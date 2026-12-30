@@ -21,6 +21,7 @@ public import LibsignalBinary.Proofs.Cli.RatchetDrop1 -- proof-setup: allow-publ
 import ProofLib.Arm64.V5
 import GeneratedLean.VDec.CliV5RatchetDrop31Decomp
 import GeneratedLean.VDec.CliV5RatchetDrop32Decomp
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # CLI Ratchet Drop Glue Proofs (Part 3: `ProtoChain` and `SessionStructure`)
@@ -33,6 +34,7 @@ ProofLib V5 (`v0.92.0`) machine-code proofs for the Rust compiler-generated drop
 namespace LibsignalBinary.Proofs.Cli.RatchetDrop3
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   AbiSpec AbiCallOk Dfrac MachineRegs SepProp SepPersistent Entails emp

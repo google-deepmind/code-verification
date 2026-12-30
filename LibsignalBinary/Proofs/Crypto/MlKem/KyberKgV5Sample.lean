@@ -32,6 +32,7 @@ import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SampleNttLoop.PureS
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.MlKemCorrectProofs
 import LibsignalBinary.Proofs.Common.RflKernel
 import ProofLib.Arm64.Sep.Tactics
+import ProofLib.Core.BV.Solve
 import ProofLib.Core.V4.Tactics.Call
 import ProofLib.Arm64.V4.Arm64WpSteps
 
@@ -1056,6 +1057,1032 @@ private theorem bufReaches_of_runKgExtPath
       · exact bufReaches_of_runKgExtPath hAlign rest tb bEnd' ts sEnd' tArgs eb' ebEnd' cs m'
           hBases' hRest (fun p hp => hConds p (List.mem_cons_of_mem _ hp)) hTArgs hM' hCont
 
+private theorem kgForceTrie_eq {α β : Type} (t : MlKemV5SymEngine.NatTrie α) (k : MlKemV5SymEngine.NatTrie α → β) :
+    MlKemV5RejKeccak.forceTrie t k = k t := by
+  cases t <;> rfl
+
+private theorem kg_land7_eq_mod8 (n : Nat) : Nat.land n 7 = n % 8 :=
+  Nat.and_two_pow_sub_one_eq_mod n 3
+
+private theorem kg_shr3_eq_div8 (n : Nat) : Nat.shiftRight n 3 = n / 8 :=
+  Nat.shiftRight_eq_div_pow n 3
+
+private def kgMemWEq : MemW → MemW → Bool
+  | .w8, .w8 | .w16, .w16 | .w32, .w32 | .w64, .w64 | .w128, .w128 => true
+  | _, _ => false
+
+private theorem kgMemWEq_eq (a b : MemW) : kgMemWEq a b = (a == b) := by
+  cases a <;> cases b <;> rfl
+
+private structure KGChunk8 (α : Type) where
+  a0 : α
+  a1 : α
+  a2 : α
+  a3 : α
+  a4 : α
+  a5 : α
+  a6 : α
+  a7 : α
+
+private def KGChunk8.get {α : Type} (c : KGChunk8 α) (k : Nat) : α :=
+  match k with
+  | 0 => c.a0 | 1 => c.a1 | 2 => c.a2 | 3 => c.a3
+  | 4 => c.a4 | 5 => c.a5 | 6 => c.a6 | _ => c.a7
+
+private def kgChunksToList {α : Type} : List (KGChunk8 α) → List α
+  | [] => []
+  | c :: rest => c.a0 :: c.a1 :: c.a2 :: c.a3 :: c.a4 :: c.a5 :: c.a6 :: c.a7 :: kgChunksToList rest
+
+private def kgChunksGetD {α : Type} (dflt : α) : List (KGChunk8 α) → Nat → Nat → α
+  | [], _, _ => dflt
+  | c :: _, 0, m => c.get m
+  | _ :: rest, q + 1, m => kgChunksGetD dflt rest q m
+
+private theorem kgChunksGetD_eq {α : Type} (dflt : α) :
+    ∀ (cs : List (KGChunk8 α)) (j : Nat),
+      kgChunksGetD dflt cs (Nat.div j 8) (Nat.mod j 8) = (kgChunksToList cs).getD j dflt
+  | [], j => by simp [kgChunksGetD, kgChunksToList]
+  | c :: rest, j => by
+      rcases j with _ | _ | _ | _ | _ | _ | _ | _ | k
+      · rfl
+      · rfl
+      · rfl
+      · rfl
+      · rfl
+      · rfl
+      · rfl
+      · rfl
+      · have hDiv : Nat.div (k + 8) 8 = Nat.div k 8 + 1 := by change (k + 8) / 8 = k / 8 + 1; omega
+        have hMod : Nat.mod (k + 8) 8 = Nat.mod k 8 := by change (k + 8) % 8 = k % 8; omega
+        rw [hDiv, hMod]; exact kgChunksGetD_eq dflt rest k
+
+private inductive KGChunkEnv (α : Type) where
+  | c0 (r : List (KGChunk8 α))
+  | c1 (a0 : α) (r : List (KGChunk8 α))
+  | c2 (a0 a1 : α) (r : List (KGChunk8 α))
+  | c3 (a0 a1 a2 : α) (r : List (KGChunk8 α))
+  | c4 (a0 a1 a2 a3 : α) (r : List (KGChunk8 α))
+  | c5 (a0 a1 a2 a3 a4 : α) (r : List (KGChunk8 α))
+  | c6 (a0 a1 a2 a3 a4 a5 : α) (r : List (KGChunk8 α))
+  | c7 (a0 a1 a2 a3 a4 a5 a6 : α) (r : List (KGChunk8 α))
+
+private def KGChunkEnv.push {α : Type} (e : KGChunkEnv α) (v : α) : KGChunkEnv α :=
+  match e with
+  | .c0 r => .c1 v r
+  | .c1 a0 r => .c2 v a0 r
+  | .c2 a0 a1 r => .c3 v a0 a1 r
+  | .c3 a0 a1 a2 r => .c4 v a0 a1 a2 r
+  | .c4 a0 a1 a2 a3 r => .c5 v a0 a1 a2 a3 r
+  | .c5 a0 a1 a2 a3 a4 r => .c6 v a0 a1 a2 a3 a4 r
+  | .c6 a0 a1 a2 a3 a4 a5 r => .c7 v a0 a1 a2 a3 a4 a5 r
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => .c0 (⟨v, a0, a1, a2, a3, a4, a5, a6⟩ :: r)
+
+private def KGChunkEnv.pushList {α : Type} (e : KGChunkEnv α) : List α → KGChunkEnv α
+  | [] => e
+  | v :: vs => pushList (e.push v) vs
+
+private def KGChunkEnv.ofArgs {α : Type} (args : List α) : KGChunkEnv α :=
+  (KGChunkEnv.c0 []).pushList args
+
+private def KGChunkEnv.getD {α : Type} (e : KGChunkEnv α) (i : Nat) (dflt : α) : α :=
+  match e with
+  | .c0 r => kgChunksGetD dflt r (Nat.div i 8) (Nat.mod i 8)
+  | .c1 a0 r => match i with | 0 => a0 | j + 1 => kgChunksGetD dflt r (Nat.div j 8) (Nat.mod j 8)
+  | .c2 a0 a1 r => match i with | 0 => a0 | 1 => a1 | j + 2 => kgChunksGetD dflt r (Nat.div j 8) (Nat.mod j 8)
+  | .c3 a0 a1 a2 r => match i with | 0 => a0 | 1 => a1 | 2 => a2 | j + 3 => kgChunksGetD dflt r (Nat.div j 8) (Nat.mod j 8)
+  | .c4 a0 a1 a2 a3 r => match i with | 0 => a0 | 1 => a1 | 2 => a2 | 3 => a3 | j + 4 => kgChunksGetD dflt r (Nat.div j 8) (Nat.mod j 8)
+  | .c5 a0 a1 a2 a3 a4 r => match i with | 0 => a0 | 1 => a1 | 2 => a2 | 3 => a3 | 4 => a4 | j + 5 => kgChunksGetD dflt r (Nat.div j 8) (Nat.mod j 8)
+  | .c6 a0 a1 a2 a3 a4 a5 r => match i with | 0 => a0 | 1 => a1 | 2 => a2 | 3 => a3 | 4 => a4 | 5 => a5 | j + 6 => kgChunksGetD dflt r (Nat.div j 8) (Nat.mod j 8)
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => match i with | 0 => a0 | 1 => a1 | 2 => a2 | 3 => a3 | 4 => a4 | 5 => a5 | 6 => a6 | j + 7 => kgChunksGetD dflt r (Nat.div j 8) (Nat.mod j 8)
+
+private def KGChunkEnv.toList {α : Type} : KGChunkEnv α → List α
+  | .c0 r => kgChunksToList r
+  | .c1 a0 r => a0 :: kgChunksToList r
+  | .c2 a0 a1 r => a0 :: a1 :: kgChunksToList r
+  | .c3 a0 a1 a2 r => a0 :: a1 :: a2 :: kgChunksToList r
+  | .c4 a0 a1 a2 a3 r => a0 :: a1 :: a2 :: a3 :: kgChunksToList r
+  | .c5 a0 a1 a2 a3 a4 r => a0 :: a1 :: a2 :: a3 :: a4 :: kgChunksToList r
+  | .c6 a0 a1 a2 a3 a4 a5 r => a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: kgChunksToList r
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: kgChunksToList r
+
+private theorem KGChunkEnv.toList_push {α : Type} (e : KGChunkEnv α) (v : α) :
+    (e.push v).toList = v :: e.toList := by cases e <;> rfl
+
+private theorem KGChunkEnv.toList_pushList {α : Type} :
+    ∀ (e : KGChunkEnv α) (vs : List α), (e.pushList vs).toList = vs.reverse ++ e.toList
+  | _, [] => rfl
+  | e, v :: vs => by simp [KGChunkEnv.pushList, toList_pushList, toList_push]
+
+private theorem KGChunkEnv.toList_ofArgs {α : Type} (args : List α) :
+    (KGChunkEnv.ofArgs args).toList = args.reverse := by
+  simpa [KGChunkEnv.ofArgs, KGChunkEnv.toList, kgChunksToList] using
+    KGChunkEnv.toList_pushList (KGChunkEnv.c0 []) args
+
+private theorem KGChunkEnv.getD_eq {α : Type} (e : KGChunkEnv α) (i : Nat) (dflt : α) :
+    e.getD i dflt = e.toList.getD i dflt := by
+  cases e <;> dsimp only [KGChunkEnv.getD, KGChunkEnv.toList]
+  · exact kgChunksGetD_eq dflt _ i
+  · rcases i with _ | j <;> first | rfl | exact kgChunksGetD_eq dflt _ j
+  · rcases i with _ | _ | j <;> first | rfl | exact kgChunksGetD_eq dflt _ j
+  · rcases i with _ | _ | _ | j <;> first | rfl | exact kgChunksGetD_eq dflt _ j
+  · rcases i with _ | _ | _ | _ | j <;> first | rfl | exact kgChunksGetD_eq dflt _ j
+  · rcases i with _ | _ | _ | _ | _ | j <;> first | rfl | exact kgChunksGetD_eq dflt _ j
+  · rcases i with _ | _ | _ | _ | _ | _ | j <;> first | rfl | exact kgChunksGetD_eq dflt _ j
+  · rcases i with _ | _ | _ | _ | _ | _ | _ | j <;> first | rfl | exact kgChunksGetD_eq dflt _ j
+
+private def kgEnvGetFE (fe : KGChunkEnv ExtVal) (v : VarId) : ExtVal :=
+  fe.getD v (.val (.int .w64 0#64))
+
+private theorem kgEnvGetFE_eq {fe : KGChunkEnv ExtVal} {senv : List ExtVal}
+    (hE : fe.toList = senv) (v : VarId) : kgEnvGetFE fe v = extEnvGet senv v := by
+  rw [← hE]; exact fe.getD_eq v (.val (.int .w64 0#64))
+
+private def strictKGFE {β : Type} (fe : KGChunkEnv ExtVal) (k : KGChunkEnv ExtVal → β) : β :=
+  match fe with
+  | .c0 r => k (.c0 r) | .c1 a0 r => k (.c1 a0 r)
+  | .c2 a0 a1 r => k (.c2 a0 a1 r) | .c3 a0 a1 a2 r => k (.c3 a0 a1 a2 r)
+  | .c4 a0 a1 a2 a3 r => k (.c4 a0 a1 a2 a3 r) | .c5 a0 a1 a2 a3 a4 r => k (.c5 a0 a1 a2 a3 a4 r)
+  | .c6 a0 a1 a2 a3 a4 a5 r => k (.c6 a0 a1 a2 a3 a4 a5 r)
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => k (.c7 a0 a1 a2 a3 a4 a5 a6 r)
+
+private theorem strictKGFE_eq {β : Type} (fe : KGChunkEnv ExtVal) (k : KGChunkEnv ExtVal → β) :
+    strictKGFE fe k = k fe := by cases fe <;> rfl
+
+private abbrev KgSlotsTrie := MlKemV5SymEngine.NatTrie (Nat × MemW × ExtVal)
+
+private def kgSlotsWf (slots : List (Nat × MemW × ExtVal)) : Prop :=
+  (∀ s ∈ slots, s.1 % 8 = 0 ∧ (s.2.1 = .w64 ∨ s.2.1 = .w128)) ∧
+  (∀ s1 ∈ slots, ∀ s2 ∈ slots, s1 = s2 ∨ s1.1 + s1.2.1.bytes ≤ s2.1 ∨ s2.1 + s2.2.1.bytes ≤ s1.1)
+
+private def kgTrieEquiv (tr : KgSlotsTrie) (slots : List (Nat × MemW × ExtVal)) : Prop :=
+  kgSlotsWf slots ∧
+  ∀ k s, tr.get? k = some s ↔ s ∈ slots ∧ (k = s.1 / 8 ∨ (s.2.1 = .w128 ∧ k = (s.1 + 8) / 8))
+
+private def kgTrieLookup (off : Nat) (w : MemW) (tr : KgSlotsTrie) : Option ExtVal :=
+  if Nat.beq (Nat.land off 7) 0 && (kgMemWEq w .w64 || kgMemWEq w .w128) then
+    match tr.get? (Nat.shiftRight off 3) with
+    | some (o, w', ev) => if Nat.beq o off && kgMemWEq w' w then some ev else none
+    | none => none
+  else none
+
+private theorem lookupSlot_eq_some_of_mem_disj {off : Nat} {w : MemW} {ev : ExtVal} :
+    ∀ {slots : List (Nat × MemW × ExtVal)},
+      (∀ s1 ∈ slots, ∀ s2 ∈ slots, s1 = s2 ∨ s1.1 + s1.2.1.bytes ≤ s2.1 ∨ s2.1 + s2.2.1.bytes ≤ s1.1) →
+      (off, w, ev) ∈ slots → lookupSlot off w slots = some ev
+  | [], _, h => nomatch h
+  | (o', w', ev') :: rest, hDisj, hMem => by
+      simp only [lookupSlot]
+      rcases List.mem_cons.mp hMem with hEq | hInRest
+      · cases hEq; simp
+      · have hD := hDisj (o', w', ev') List.mem_cons_self (off, w, ev) (List.mem_cons_of_mem _ hInRest)
+        rcases hD with hEq | hLt | hGt
+        · cases hEq; simp
+        · have hNe : o' ≠ off := by cases w' <;> simp [MemW.bytes] at hLt <;> omega
+          simp [hNe]
+          exact lookupSlot_eq_some_of_mem_disj (fun a ha b hb => hDisj a (List.mem_cons_of_mem _ ha) b (List.mem_cons_of_mem _ hb)) hInRest
+        · have hNe : o' ≠ off := by cases w <;> simp [MemW.bytes] at hGt <;> omega
+          simp [hNe]
+          exact lookupSlot_eq_some_of_mem_disj (fun a ha b hb => hDisj a (List.mem_cons_of_mem _ ha) b (List.mem_cons_of_mem _ hb)) hInRest
+
+private theorem kgTrieLookup_eq {tr : KgSlotsTrie} {slots : List (Nat × MemW × ExtVal)}
+    (hEq : kgTrieEquiv tr slots) (off : Nat) (w : MemW) :
+    kgTrieLookup off w tr = lookupSlot off w slots := by
+  unfold kgTrieLookup
+  by_cases hC : (Nat.beq (Nat.land off 7) 0 && (kgMemWEq w .w64 || kgMemWEq w .w128)) = true
+  · simp only [hC, ↓reduceIte, kg_shr3_eq_div8]
+    cases hG : tr.get? (off / 8) with
+    | none =>
+        cases hL : lookupSlot off w slots with
+        | none => rfl
+        | some ev =>
+            have hMem := MlKemV5SymEngine.lookupSlot_mem hL
+            have hSome := (hEq.2 (off / 8) (off, w, ev)).mpr ⟨hMem, Or.inl rfl⟩
+            rw [hG] at hSome; cases hSome
+    | some s =>
+        rcases s with ⟨o, w', ev⟩
+        have ⟨hMem, hK⟩ := (hEq.2 (off / 8) (o, w', ev)).mp hG
+        by_cases hMatch : (Nat.beq o off && kgMemWEq w' w) = true
+        · simp only [hMatch, ↓reduceIte]
+          simp only [Bool.and_eq_true, Nat.beq_eq, kgMemWEq_eq, beq_iff_eq] at hMatch
+          rcases hMatch with ⟨rfl, rfl⟩
+          exact (lookupSlot_eq_some_of_mem_disj hEq.1.2 hMem).symm
+        · simp only [hMatch]
+          cases hL : lookupSlot off w slots with
+          | none => rfl
+          | some ev2 =>
+              have hMem2 := MlKemV5SymEngine.lookupSlot_mem hL
+              have hSome2 := (hEq.2 (off / 8) (off, w, ev2)).mpr ⟨hMem2, Or.inl rfl⟩
+              rw [hG] at hSome2; cases hSome2
+              simp [kgMemWEq_eq] at hMatch
+  · simp only [hC]
+    cases hL : lookupSlot off w slots with
+    | none => rfl
+    | some ev =>
+        have hMem := MlKemV5SymEngine.lookupSlot_mem hL
+        have ⟨hM8, hW⟩ := hEq.1.1 (off, w, ev) hMem
+        have hCT : (Nat.beq (Nat.land off 7) 0 && (kgMemWEq w .w64 || kgMemWEq w .w128)) = true := by
+          simp only [Bool.and_eq_true, Nat.beq_eq, kg_land7_eq_mod8, Bool.or_eq_true, kgMemWEq_eq, beq_iff_eq]
+          exact ⟨hM8, hW⟩
+        exact absurd hCT hC
+
+private def kgTrieClearSlot (k : Nat) (tr : KgSlotsTrie) : KgSlotsTrie :=
+  match tr.get? k with
+  | none => tr
+  | some (o, .w128, _) => (tr.set (Nat.shiftRight o 3) none).set (Nat.shiftRight (o + 8) 3) none
+  | some _ => tr.set k none
+
+private theorem kg_mem_dropOverlapSlots (off len : Nat) :
+    ∀ (slots : List (Nat × MemW × ExtVal)) (s : Nat × MemW × ExtVal),
+      s ∈ MlKemV5SymEngine.dropOverlapSlots off len slots ↔
+        s ∈ slots ∧ (off + len ≤ s.1 ∨ s.1 + s.2.1.bytes ≤ off)
+  | [], _ => by simp [MlKemV5SymEngine.dropOverlapSlots]
+  | (o, w, ev) :: rest, s => by
+      simp only [MlKemV5SymEngine.dropOverlapSlots]
+      split
+      · rename_i hD
+        rw [MlKemV5SymEngine.disjointRange_iff] at hD
+        simp only [List.mem_cons, kg_mem_dropOverlapSlots off len rest s]
+        constructor
+        · rintro (rfl | ⟨hIn, hDisj⟩)
+          · exact ⟨Or.inl rfl, hD.symm⟩
+          · exact ⟨Or.inr hIn, hDisj⟩
+        · rintro ⟨rfl | hIn, hDisj⟩
+          · exact Or.inl rfl
+          · exact Or.inr ⟨hIn, hDisj⟩
+      · rename_i hND
+        rw [Bool.not_eq_true, Bool.eq_false_iff, ne_eq, MlKemV5SymEngine.disjointRange_iff] at hND
+        simp only [List.mem_cons, kg_mem_dropOverlapSlots off len rest s]
+        constructor
+        · rintro ⟨hIn, hDisj⟩; exact ⟨Or.inr hIn, hDisj⟩
+        · rintro ⟨rfl | hIn, hDisj⟩
+          · exact absurd hDisj.symm hND
+          · exact ⟨hIn, hDisj⟩
+
+private theorem kgTrieClearSlot_equiv {tr : KgSlotsTrie} {slots : List (Nat × MemW × ExtVal)}
+    (hEq : kgTrieEquiv tr slots) (off : Nat) (hOff : off % 8 = 0) :
+    kgTrieEquiv (kgTrieClearSlot (off / 8) tr) (MlKemV5SymEngine.dropOverlapSlots off 8 slots) := by
+  have hDropMem := kg_mem_dropOverlapSlots off 8 slots
+  have hWf : kgSlotsWf (MlKemV5SymEngine.dropOverlapSlots off 8 slots) :=
+    ⟨fun s hs => hEq.1.1 s ((hDropMem s).mp hs).1,
+     fun s1 h1 s2 h2 => hEq.1.2 s1 ((hDropMem s1).mp h1).1 s2 ((hDropMem s2).mp h2).1⟩
+  refine ⟨hWf, fun k s => ?_⟩
+  unfold kgTrieClearSlot
+  cases hG : tr.get? (off / 8) with
+  | none =>
+      rw [hEq.2 k s, hDropMem s]
+      constructor
+      · rintro ⟨hs, hk⟩
+        refine ⟨⟨hs, ?_⟩, hk⟩
+        have ⟨hS8, hSW⟩ := hEq.1.1 s hs
+        by_contra hOv
+        have hHit : off / 8 = s.1 / 8 ∨ (s.2.1 = .w128 ∧ off / 8 = (s.1 + 8) / 8) := by
+          rcases hSW with hW | hW <;> simp [hW, MemW.bytes] at hOv ⊢ <;> omega
+        have hSome := (hEq.2 (off / 8) s).mpr ⟨hs, hHit⟩
+        rw [hG] at hSome; cases hSome
+      · rintro ⟨⟨hs, _⟩, hk⟩; exact ⟨hs, hk⟩
+  | some s0 =>
+      rcases s0 with ⟨o0, w0, ev0⟩
+      have ⟨hMem0, hK0⟩ := (hEq.2 (off / 8) (o0, w0, ev0)).mp hG
+      have ⟨hO08, hW0⟩ := hEq.1.1 (o0, w0, ev0) hMem0
+      dsimp only at hO08 hW0 hK0
+      have hNotDisj0 : ¬ (off + 8 ≤ o0 ∨ o0 + w0.bytes ≤ off) := by
+        rcases hK0 with h1 | ⟨h128, h2⟩
+        · rcases hW0 with hW | hW <;> simp [hW, MemW.bytes] <;> omega
+        · simp [h128, MemW.bytes]; omega
+      cases hW0Eq : w0 with
+      | w128 =>
+          simp only [MlKemV5SymEngine.NatTrie.get?_set, kg_shr3_eq_div8]
+          by_cases hK2 : k = (o0 + 8) / 8
+          · simp only [hK2, ↓reduceIte, reduceCtorEq, false_iff, not_and]
+            intro hs hk; rw [hDropMem] at hs
+            have hSame : s = (o0, .w128, ev0) := by
+              have hSome := (hEq.2 ((o0 + 8) / 8) s).mpr ⟨hs.1, hk⟩
+              have hSome0 := (hEq.2 ((o0 + 8) / 8) (o0, .w128, ev0)).mpr ⟨hW0Eq ▸ hMem0, Or.inr ⟨rfl, rfl⟩⟩
+              rw [hSome] at hSome0; exact Option.some.inj hSome0
+            subst hSame; exact hNotDisj0 (by simpa [hW0Eq] using hs.2)
+          · simp only [hK2, ↓reduceIte]
+            by_cases hK1 : k = o0 / 8
+            · simp only [hK1, ↓reduceIte, reduceCtorEq, false_iff, not_and]
+              intro hs hk; rw [hDropMem] at hs
+              have hSame : s = (o0, .w128, ev0) := by
+                have hSome := (hEq.2 (o0 / 8) s).mpr ⟨hs.1, hk⟩
+                have hSome0 := (hEq.2 (o0 / 8) (o0, .w128, ev0)).mpr ⟨hW0Eq ▸ hMem0, Or.inl rfl⟩
+                rw [hSome] at hSome0; exact Option.some.inj hSome0
+              subst hSame; exact hNotDisj0 (by simpa [hW0Eq] using hs.2)
+            · simp only [hK1, ↓reduceIte, hEq.2 k s, hDropMem s]
+              constructor
+              · rintro ⟨hs, hk⟩
+                refine ⟨⟨hs, ?_⟩, hk⟩
+                have hNe : s ≠ (o0, .w128, ev0) := by
+                  intro hE; subst hE; rcases hk with h1 | ⟨_, h2⟩ <;> [exact hK1 h1; exact hK2 h2]
+                have hDisjS := hEq.1.2 s hs (o0, .w128, ev0) (hW0Eq ▸ hMem0)
+                dsimp only at hDisjS
+                rcases hDisjS with hE | hL | hR
+                · exact absurd hE hNe
+                · right; omega
+                · simp only [MemW.bytes] at hR; left; omega
+              · rintro ⟨⟨hs, _⟩, hk⟩; exact ⟨hs, hk⟩
+      | w64 =>
+          simp only [MlKemV5SymEngine.NatTrie.get?_set]
+          have hO0Eq : o0 = off := by
+            rcases hK0 with h1 | ⟨h128, _⟩
+            · omega
+            · rw [hW0Eq] at h128; cases h128
+          by_cases hK1 : k = off / 8
+          · simp only [hK1, ↓reduceIte, reduceCtorEq, false_iff, not_and]
+            intro hs hk; rw [hDropMem] at hs
+            have hSome := (hEq.2 (off / 8) s).mpr ⟨hs.1, hk⟩
+            rw [hG] at hSome; cases hSome
+            exact hNotDisj0 (by simpa [hW0Eq] using hs.2)
+          · simp only [hK1, ↓reduceIte, hEq.2 k s, hDropMem s]
+            constructor
+            · rintro ⟨hs, hk⟩
+              refine ⟨⟨hs, ?_⟩, hk⟩
+              have hNe : s ≠ (o0, .w64, ev0) := by
+                intro hE; subst hE; rcases hk with h1 | ⟨h128, _⟩
+                · exact hK1 (by omega)
+                · simp at h128
+              have hDisjS := hEq.1.2 s hs (o0, .w64, ev0) (hW0Eq ▸ hMem0)
+              dsimp only at hDisjS
+              rcases hDisjS with hE | hL | hR
+              · exact absurd hE hNe
+              · right; omega
+              · simp only [MemW.bytes] at hR; left; omega
+            · rintro ⟨⟨hs, _⟩, hk⟩; exact ⟨hs, hk⟩
+      | w8 | w16 | w32 => simp [hW0Eq] at hW0
+
+private def kgTrieStore (off : Nat) (w : MemW) (sv : ExtVal) (tr : KgSlotsTrie) : KgSlotsTrie :=
+  match w with
+  | .w64 =>
+      let k := Nat.shiftRight off 3
+      (kgTrieClearSlot k tr).set k (some (off, .w64, sv))
+  | .w128 =>
+      let k0 := Nat.shiftRight off 3
+      let k1 := Nat.shiftRight (off + 8) 3
+      let tr1 := kgTrieClearSlot k1 (kgTrieClearSlot k0 tr)
+      (tr1.set k0 (some (off, .w128, sv))).set k1 (some (off, .w128, sv))
+  | _ => tr
+
+private theorem kgTrieStore_equiv {tr : KgSlotsTrie} {slots : List (Nat × MemW × ExtVal)}
+    (hEq : kgTrieEquiv tr slots) {off : Nat} (hOff : off % 8 = 0)
+    {w : MemW} (hW : w = .w64 ∨ w = .w128) (sv : ExtVal) :
+    kgTrieEquiv (kgTrieStore off w sv tr) ((off, w, sv) :: MlKemV5SymEngine.dropOverlapSlots off w.bytes slots) := by
+  have hDropMem : ∀ n s, s ∈ MlKemV5SymEngine.dropOverlapSlots off n slots ↔
+      s ∈ slots ∧ (off + n ≤ s.1 ∨ s.1 + s.2.1.bytes ≤ off) := fun n s => kg_mem_dropOverlapSlots off n slots s
+  have hWfNew : kgSlotsWf ((off, w, sv) :: MlKemV5SymEngine.dropOverlapSlots off w.bytes slots) := by
+    refine ⟨fun s hs => ?_, fun s1 h1 s2 h2 => ?_⟩
+    · rcases List.mem_cons.mp hs with rfl | hR
+      · exact ⟨hOff, hW⟩
+      · exact hEq.1.1 s ((hDropMem _ s).mp hR).1
+    · rcases List.mem_cons.mp h1 with rfl | h1R <;> rcases List.mem_cons.mp h2 with rfl | h2R
+      · exact Or.inl rfl
+      · exact Or.inr ((hDropMem _ s2).mp h2R).2
+      · have hD := ((hDropMem _ s1).mp h1R).2; exact Or.inr hD.symm
+      · exact hEq.1.2 s1 ((hDropMem _ s1).mp h1R).1 s2 ((hDropMem _ s2).mp h2R).1
+  refine ⟨hWfNew, fun k s => ?_⟩
+  rcases hW with rfl | rfl
+  · have hCl := kgTrieClearSlot_equiv hEq off hOff
+    unfold kgTrieStore
+    simp only [MlKemV5SymEngine.NatTrie.get?_set, kg_shr3_eq_div8, List.mem_cons]
+    by_cases hK : k = off / 8
+    · subst hK; simp only [↓reduceIte, Option.some.injEq]
+      constructor
+      · intro hS; cases hS; exact ⟨Or.inl rfl, Or.inl rfl⟩
+      · rintro ⟨rfl | hIn, hPos⟩
+        · rfl
+        · have ⟨hS8, hSW⟩ := hCl.1.1 s hIn
+          have hD := ((hDropMem 8 s).mp hIn).2
+          rcases hPos with h1 | ⟨h128, h2⟩
+          · rcases hSW with hW | hW <;> simp [hW, MemW.bytes] at hD <;> omega
+          · simp [h128, MemW.bytes] at hD; omega
+    · simp only [hK, ↓reduceIte, hCl.2 k s]
+      constructor
+      · rintro ⟨hIn, hPos⟩; exact ⟨Or.inr hIn, hPos⟩
+      · rintro ⟨rfl | hIn, hPos⟩
+        · rcases hPos with h1 | ⟨h128, _⟩
+          · exact absurd h1 hK
+          · simp at h128
+        · exact ⟨hIn, hPos⟩
+  · have hCl1 := kgTrieClearSlot_equiv hEq off hOff
+    have hCl2 := kgTrieClearSlot_equiv hCl1 (off + 8) (by omega)
+    have hDrop16 : ∀ s, s ∈ MlKemV5SymEngine.dropOverlapSlots (off + 8) 8 (MlKemV5SymEngine.dropOverlapSlots off 8 slots) ↔
+        s ∈ MlKemV5SymEngine.dropOverlapSlots off 16 slots := fun s => by
+      rw [kg_mem_dropOverlapSlots, kg_mem_dropOverlapSlots, kg_mem_dropOverlapSlots]
+      constructor
+      · rintro ⟨⟨hs, hD1⟩, hD2⟩
+        have ⟨hS8, hSW⟩ := hEq.1.1 s hs
+        refine ⟨hs, ?_⟩
+        rcases hSW with hW | hW <;> simp [hW, MemW.bytes] at hD1 hD2 ⊢ <;> omega
+      · rintro ⟨hs, hD⟩; exact ⟨⟨hs, by omega⟩, by omega⟩
+    unfold kgTrieStore
+    simp only [MlKemV5SymEngine.NatTrie.get?_set, kg_shr3_eq_div8, List.mem_cons]
+    by_cases hK2 : k = (off + 8) / 8
+    · subst hK2; simp only [↓reduceIte, Option.some.injEq]
+      constructor
+      · intro hS; cases hS; exact ⟨Or.inl rfl, Or.inr ⟨rfl, rfl⟩⟩
+      · rintro ⟨rfl | hIn, hPos⟩
+        · rfl
+        · have ⟨hS8, hSW⟩ := hEq.1.1 s ((hDropMem 16 s).mp hIn).1
+          have hD := ((hDropMem 16 s).mp hIn).2
+          rcases hPos with h1 | ⟨h128, h2⟩
+          · rcases hSW with hW | hW <;> simp [hW, MemW.bytes] at hD <;> omega
+          · simp [h128, MemW.bytes] at hD; omega
+    · simp only [hK2, ↓reduceIte]
+      by_cases hK1 : k = off / 8
+      · subst hK1; simp only [↓reduceIte, Option.some.injEq]
+        constructor
+        · intro hS; cases hS; exact ⟨Or.inl rfl, Or.inl rfl⟩
+        · rintro ⟨rfl | hIn, hPos⟩
+          · rfl
+          · have ⟨hS8, hSW⟩ := hEq.1.1 s ((hDropMem 16 s).mp hIn).1
+            have hD := ((hDropMem 16 s).mp hIn).2
+            rcases hPos with h1 | ⟨h128, h2⟩
+            · rcases hSW with hW | hW <;> simp [hW, MemW.bytes] at hD <;> omega
+            · simp [h128, MemW.bytes] at hD; omega
+      · simp only [hK1, ↓reduceIte, hCl2.2 k s, hDrop16 s]
+        constructor
+        · rintro ⟨hIn, hPos⟩; exact ⟨Or.inr hIn, hPos⟩
+        · rintro ⟨rfl | hIn, hPos⟩
+          · rcases hPos with h1 | ⟨_, h2⟩
+            · exact absurd h1 hK1
+            · exact absurd h2 hK2
+          · exact ⟨hIn, hPos⟩
+
+private structure KgFastBuf where
+  base : BitVec 64
+  len : Nat
+  dq : Dfrac
+  constBytes : Option (List (BitVec 8))
+  readConst : Bool
+  chunk16 : Option (Nat → BitVec 128)
+  slots : KgSlotsTrie
+  clobbered : List (Nat × Nat)
+
+private def KgFastBuf.Equiv (fb : KgFastBuf) (eb : ExtBuf) : Prop :=
+  fb.base = eb.base ∧ fb.len = eb.len ∧ fb.dq = eb.dq ∧ fb.constBytes = eb.constBytes ∧
+  fb.readConst = eb.readConst ∧ fb.chunk16 = eb.chunk16 ∧ fb.clobbered = eb.clobbered ∧
+  kgTrieEquiv fb.slots eb.slots
+
+private def kgFastBufLoad (allowAny : Bool) (fb : KgFastBuf) (w : MemW) (off : Nat) : Option ExtVal :=
+  if Nat.ble (off + w.bytes) fb.len then
+    match kgTrieLookup off w fb.slots with
+    | some ev => some ev
+    | none =>
+        let fromConst :=
+          if fb.readConst && allDisjoint fb.clobbered off w.bytes then
+            fb.constBytes.map fun cb => .val (Val.decodeLE w ((cb.drop off).take w.bytes))
+          else none
+        let res :=
+          match w with
+          | .w128 =>
+              if Nat.beq (Nat.land off 15) 0 && allDisjoint fb.clobbered off 16 then
+                match fb.chunk16 with
+                | some f => some (.val (.v128 (f (Nat.shiftRight off 4))))
+                | none => fromConst
+              else fromConst
+          | _ => fromConst
+        match res with
+        | some ev => some ev
+        | none => if allowAny then some .any else none
+  else none
+
+private theorem kgFastBufLoad_eq {fb : KgFastBuf} {eb : ExtBuf} (hEq : fb.Equiv eb)
+    (allowAny : Bool) (w : MemW) (off : Nat) :
+    kgFastBufLoad allowAny fb w off = MlKemV5SymEngine.extBufLoad allowAny eb w off := by
+  rcases hEq with ⟨_, hL, _, hCb, hRc, hCh, hCl, hTr⟩
+  unfold kgFastBufLoad MlKemV5SymEngine.extBufLoad
+  have hMod16 : Nat.land off 15 = off % 16 := Nat.and_two_pow_sub_one_eq_mod off 4
+  have hDiv16 : Nat.shiftRight off 4 = off / 16 := Nat.shiftRight_eq_div_pow off 4
+  cases w <;> (simp only [kgTrieLookup_eq hTr, hL, hCb, hRc, hCh, hCl, hMod16, hDiv16]; rfl)
+
+private def kgFastBufStore (fb : KgFastBuf) (w : MemW) (off : Nat) (sv : ExtVal) : Option KgFastBuf :=
+  if MlKemV5BufSim.isDfracFull fb.dq && Nat.ble (off + w.bytes) fb.len && Nat.beq (Nat.land off 7) 0 && (kgMemWEq w .w64 || kgMemWEq w .w128) then
+    let slots' := if MlKemV5SymEngine.extValMatchesWidth w sv then kgTrieStore off w sv fb.slots
+                  else match w with
+                       | .w64 => kgTrieClearSlot (Nat.shiftRight off 3) fb.slots
+                       | .w128 => kgTrieClearSlot (Nat.shiftRight (off + 8) 3) (kgTrieClearSlot (Nat.shiftRight off 3) fb.slots)
+                       | _ => fb.slots
+    let newClob := if fb.constBytes.isSome || fb.chunk16.isSome then (off, w.bytes) :: fb.clobbered else fb.clobbered
+    MlKemV5RejKeccak.forceTrie slots' fun sl'' =>
+      some { fb with slots := sl'', clobbered := newClob }
+  else none
+
+private theorem kgFastBufStore_equiv {fb : KgFastBuf} {eb : ExtBuf} (hEq : fb.Equiv eb)
+    {w : MemW} {off : Nat} {sv : ExtVal} {fb' : KgFastBuf}
+    (hSt : kgFastBufStore fb w off sv = some fb') :
+    ∃ eb', MlKemV5SymEngine.extBufStore eb w off sv = some eb' ∧ fb'.Equiv eb' := by
+  rcases hEq with ⟨hB, hL, hDq, hCb, hRc, hCh, hCl, hTr⟩
+  unfold kgFastBufStore at hSt
+  split at hSt
+  · rename_i hCond
+    simp only [Bool.and_eq_true, Nat.ble_eq, Nat.beq_eq, kg_land7_eq_mod8, Bool.or_eq_true, kgMemWEq_eq, beq_iff_eq] at hCond
+    rcases hCond with ⟨⟨⟨hFull, hFit⟩, hOff8⟩, hW⟩
+    rw [kgForceTrie_eq] at hSt; cases hSt
+    unfold MlKemV5SymEngine.extBufStore
+    have hFull' : MlKemV5BufSim.isDfracFull eb.dq = true := by rw [← hDq]; exact hFull
+    have hFit' : Nat.ble (off + w.bytes) eb.len = true := by rw [← hL, Nat.ble_eq]; exact hFit
+    simp only [hFull', hFit', Bool.and_self, ↓reduceIte]
+    refine ⟨_, rfl, hB, hL, hDq, hCb, hRc, hCh, by simp [hCb, hCh, hCl], ?_⟩
+    cases hMW : MlKemV5SymEngine.extValMatchesWidth w sv with
+    | true =>
+        simp only [↓reduceIte]
+        exact kgTrieStore_equiv hTr hOff8 hW sv
+    | false =>
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        rcases hW with rfl | rfl
+        · change kgTrieEquiv (kgTrieClearSlot (off >>> 3) fb.slots) (MlKemV5SymEngine.dropOverlapSlots off 8 eb.slots)
+          rw [Nat.shiftRight_eq_div_pow]
+          exact kgTrieClearSlot_equiv hTr off hOff8
+        · have hCl1 := kgTrieClearSlot_equiv hTr off hOff8
+          have hCl2 := kgTrieClearSlot_equiv hCl1 (off + 8) (by omega)
+          have hDropEq : MlKemV5SymEngine.dropOverlapSlots (off + 8) 8 (MlKemV5SymEngine.dropOverlapSlots off 8 eb.slots) =
+              MlKemV5SymEngine.dropOverlapSlots off 16 eb.slots := by
+            have hGo : ∀ sl : List (Nat × MemW × ExtVal),
+                (∀ s ∈ sl, s.1 % 8 = 0 ∧ (s.2.1 = .w64 ∨ s.2.1 = .w128)) →
+                MlKemV5SymEngine.dropOverlapSlots (off + 8) 8 (MlKemV5SymEngine.dropOverlapSlots off 8 sl) =
+                  MlKemV5SymEngine.dropOverlapSlots off 16 sl := by
+              intro sl; induction sl with
+              | nil => intro _; rfl
+              | cons s rest ih =>
+                  intro hAll
+                  rcases s with ⟨o, sw, sev⟩
+                  have ⟨hS8, hSW⟩ := hAll (o, sw, sev) List.mem_cons_self
+                  dsimp only at hS8 hSW
+                  have ih' := ih fun x hx => hAll x (List.mem_cons_of_mem _ hx)
+                  simp only [MlKemV5SymEngine.dropOverlapSlots]
+                  by_cases hD1 : MlKemV5BufSim.disjointRange o sw.bytes off 8 = true
+                  · simp only [hD1, ↓reduceIte, MlKemV5SymEngine.dropOverlapSlots]
+                    by_cases hD2 : MlKemV5BufSim.disjointRange o sw.bytes (off + 8) 8 = true
+                    · have hD16 : MlKemV5BufSim.disjointRange o sw.bytes off 16 = true := by
+                        rw [MlKemV5SymEngine.disjointRange_iff] at hD1 hD2 ⊢
+                        rcases hSW with hW | hW <;> simp [hW, MemW.bytes] at hD1 hD2 ⊢ <;> omega
+                      simp [hD2, hD16, ih']
+                    · have hD16 : MlKemV5BufSim.disjointRange o sw.bytes off 16 = false := by
+                        rw [Bool.not_eq_true, Bool.eq_false_iff, ne_eq, MlKemV5SymEngine.disjointRange_iff] at hD2
+                        rw [Bool.eq_false_iff, ne_eq, MlKemV5SymEngine.disjointRange_iff]
+                        rw [MlKemV5SymEngine.disjointRange_iff] at hD1
+                        rcases hSW with hW | hW <;> simp [hW, MemW.bytes] at hD1 hD2 ⊢ <;> omega
+                      simp [hD2, hD16, ih']
+                  · have hD16 : MlKemV5BufSim.disjointRange o sw.bytes off 16 = false := by
+                      rw [Bool.not_eq_true, Bool.eq_false_iff, ne_eq, MlKemV5SymEngine.disjointRange_iff] at hD1
+                      rw [Bool.eq_false_iff, ne_eq, MlKemV5SymEngine.disjointRange_iff]
+                      rcases hSW with hW | hW <;> simp [hW, MemW.bytes] at hD1 ⊢ <;> omega
+                    simp [hD1, hD16, ih']
+            exact hGo eb.slots hTr.1.1
+          rw [hDropEq] at hCl2
+          change kgTrieEquiv (kgTrieClearSlot ((off + 8) >>> 3) (kgTrieClearSlot (off >>> 3) fb.slots))
+            (MlKemV5SymEngine.dropOverlapSlots off 16 eb.slots)
+          rw [Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow, show (2 ^ 3 : Nat) = 8 from rfl]
+          exact hCl2
+  · cases hSt
+
+private def stepKgFastOp (ecfg : ExtCfg)
+    (symMap : SymId → Int → Option ExtVal) (allocaMap : AllocaId → Int → Option ExtVal)
+    (op : Op) (fe : KGChunkEnv ExtVal) (fb0 : KgFastBuf) (roBufs : List ExtBuf) :
+    Option (KGChunkEnv ExtVal × KgFastBuf) :=
+  match op with
+  | .isaRaw id [v1, v2] =>
+      let anyRaw :=
+        if ecfg.allowAny then
+          match arm64RawTable id with
+          | some (_, _, retTys) => some (fe.pushList (List.replicate retTys.length .any), fb0)
+          | none => none
+        else none
+      if Nat.beq id 835 && Nat.beq v1 v2 then
+        match kgEnvGetFE fe v1 with
+        | .val (.v128 x) => some (fe.push (.val (.v128 x)), fb0)
+        | _ =>
+            match MlKemV5SymEngine.extractExtVals [kgEnvGetFE fe v1, kgEnvGetFE fe v2] with
+            | some vals => match evalMlKemRaw id vals with | some outs => some (fe.pushList (outs.map .val), fb0) | none => anyRaw
+            | none => anyRaw
+      else
+        match MlKemV5SymEngine.extractExtVals [kgEnvGetFE fe v1, kgEnvGetFE fe v2] with
+        | some vals => match evalMlKemRaw id vals with | some outs => some (fe.pushList (outs.map .val), fb0) | none => anyRaw
+        | none => anyRaw
+  | .isaRaw id argVars =>
+      let anyRaw :=
+        if ecfg.allowAny then
+          match arm64RawTable id with
+          | some (_, _, retTys) => some (fe.pushList (List.replicate retTys.length .any), fb0)
+          | none => none
+        else none
+      match MlKemV5SymEngine.extractExtVals (argVars.map (kgEnvGetFE fe)) with
+      | some vals => match evalMlKemRaw id vals with | some outs => some (fe.pushList (outs.map .val), fb0) | none => anyRaw
+      | none => anyRaw
+  | .pure (.bin .or .w32) [v1, v2] =>
+      match kgEnvGetFE fe v1, kgEnvGetFE fe v2 with
+      | .val (.int .w32 a), .val (.int .w32 b) =>
+          if a == 0#32 then some (fe.push (.val (.int .w32 b)), fb0)
+          else if b == 0#32 then some (fe.push (.val (.int .w32 a)), fb0)
+          else (MlKemV5SymEngine.stepExtPure ecfg symMap allocaMap (.bin .or .w32) [kgEnvGetFE fe v1, kgEnvGetFE fe v2]).map fun ev => (fe.push ev, fb0)
+      | _, _ => (MlKemV5SymEngine.stepExtPure ecfg symMap allocaMap (.bin .or .w32) [kgEnvGetFE fe v1, kgEnvGetFE fe v2]).map fun ev => (fe.push ev, fb0)
+  | .pure (.select (.int w)) [vC, vT, vF] =>
+      match kgEnvGetFE fe vC, kgEnvGetFE fe vT, kgEnvGetFE fe vF with
+      | .val (.bool b), .val (.int w1 a), .val (.int w2 c) =>
+          if h1 : w1 = w then if h2 : w2 = w then
+            some (fe.push (.val (.int w (if b then h1 ▸ a else h2 ▸ c))), fb0)
+          else (MlKemV5SymEngine.stepExtPure ecfg symMap allocaMap (.select (.int w)) [kgEnvGetFE fe vC, kgEnvGetFE fe vT, kgEnvGetFE fe vF]).map fun ev => (fe.push ev, fb0)
+          else (MlKemV5SymEngine.stepExtPure ecfg symMap allocaMap (.select (.int w)) [kgEnvGetFE fe vC, kgEnvGetFE fe vT, kgEnvGetFE fe vF]).map fun ev => (fe.push ev, fb0)
+      | _, _, _ => (MlKemV5SymEngine.stepExtPure ecfg symMap allocaMap (.select (.int w)) [kgEnvGetFE fe vC, kgEnvGetFE fe vT, kgEnvGetFE fe vF]).map fun ev => (fe.push ev, fb0)
+  | .pure p argVars =>
+      (MlKemV5SymEngine.stepExtPure ecfg symMap allocaMap p (argVars.map (kgEnvGetFE fe))).map fun ev => (fe.push ev, fb0)
+  | .load w addrVar =>
+      match kgEnvGetFE fe addrVar with
+      | .ptr 0 off => (kgFastBufLoad ecfg.allowAny fb0 w off).map fun ev => (fe.push ev, fb0)
+      | .ptr (i + 1) off =>
+          (roBufs[i]?).bind fun eb =>
+            (MlKemV5SymEngine.extBufLoad ecfg.allowAny eb w off).map fun ev => (fe.push ev, fb0)
+      | _ => none
+  | .store w addrVar valVar =>
+      match kgEnvGetFE fe addrVar with
+      | .ptr 0 off =>
+          (kgFastBufStore fb0 w off (kgEnvGetFE fe valVar)).map fun fb0' => (fe, fb0')
+      | _ => none
+  | _ => none
+
+private theorem stepKgFastOp_sound {ecfg : ExtCfg}
+    {symMap : SymId → Int → Option ExtVal} {allocaMap : AllocaId → Int → Option ExtVal}
+    {op : Op} {fe fe' : KGChunkEnv ExtVal} {senv : List ExtVal}
+    {fb0 fb0' : KgFastBuf} {eb0 : ExtBuf} {roBufs : List ExtBuf}
+    (hE : fe.toList = senv) (hB : fb0.Equiv eb0)
+    (hStep : stepKgFastOp ecfg symMap allocaMap op fe fb0 roBufs = some (fe', fb0')) :
+    ∃ eb0', MlKemV5SymEngine.stepExtOp ecfg symMap allocaMap op senv (eb0 :: roBufs) = some (fe'.toList, eb0' :: roBufs) ∧
+      fb0'.Equiv eb0' := by
+  have hMap : ∀ vs : List VarId, vs.map (kgEnvGetFE fe) = vs.map (extEnvGet senv) := fun vs =>
+    List.map_congr_left fun v _ => kgEnvGetFE_eq hE v
+  have hPureFb : ∀ p (argVars : List VarId),
+      (MlKemV5SymEngine.stepExtPure ecfg symMap allocaMap p (argVars.map (kgEnvGetFE fe))).map (fun ev => (fe.push ev, fb0)) = some (fe', fb0') →
+      ∃ eb0', MlKemV5SymEngine.stepExtOp ecfg symMap allocaMap (.pure p argVars) senv (eb0 :: roBufs) = some (fe'.toList, eb0' :: roBufs) ∧
+        fb0'.Equiv eb0' := by
+    intro p argVars h
+    simp only [Option.map_eq_some_iff, Prod.mk.injEq] at h
+    rcases h with ⟨ev, hP, rfl, rfl⟩
+    rw [hMap] at hP
+    exact ⟨eb0, by simp [MlKemV5SymEngine.stepExtOp, hP, KGChunkEnv.toList_push, hE], hB⟩
+  have hRawFb : ∀ id (argVars : List VarId),
+      (let anyRaw :=
+        if ecfg.allowAny then
+          match arm64RawTable id with
+          | some (_, _, retTys) => some (fe.pushList (List.replicate retTys.length .any), fb0)
+          | none => none
+        else none
+      match MlKemV5SymEngine.extractExtVals (argVars.map (kgEnvGetFE fe)) with
+       | some vals => match evalMlKemRaw id vals with | some outs => some (fe.pushList (outs.map .val), fb0) | none => anyRaw
+       | none => anyRaw) = some (fe', fb0') →
+      ∃ eb0', MlKemV5SymEngine.stepExtOp ecfg symMap allocaMap (.isaRaw id argVars) senv (eb0 :: roBufs) = some (fe'.toList, eb0' :: roBufs) ∧
+        fb0'.Equiv eb0' := by
+    intro id argVars h
+    rw [hMap] at h
+    have hAny : (if ecfg.allowAny then
+          match arm64RawTable id with
+          | some (_, _, retTys) => some (fe.pushList (List.replicate retTys.length .any), fb0)
+          | none => none
+        else none) = some (fe', fb0') →
+        ∃ eb0', (if ecfg.allowAny then
+          match arm64RawTable id with
+          | some (_, _, retTys) => some (List.replicate retTys.length .any ++ senv, eb0 :: roBufs)
+          | none => none
+        else none) = some (fe'.toList, eb0' :: roBufs) ∧ fb0'.Equiv eb0' := by
+      intro hA0
+      cases hA : ecfg.allowAny with
+      | false => simp [hA] at hA0
+      | true =>
+          simp only [hA, ↓reduceIte] at hA0 ⊢
+          cases hT : arm64RawTable id with
+          | none => simp [hT] at hA0
+          | some rt =>
+              rcases rt with ⟨_, _, retTys⟩
+              simp only [hT, Option.some.injEq, Prod.mk.injEq] at hA0 ⊢
+              rcases hA0 with ⟨rfl, rfl⟩
+              exact ⟨eb0, by simp [KGChunkEnv.toList_pushList, List.reverse_replicate, hE], hB⟩
+    simp only [MlKemV5SymEngine.stepExtOp]
+    cases hEx : MlKemV5SymEngine.extractExtVals (argVars.map (extEnvGet senv)) with
+    | none => rw [hEx] at h; simp only; exact hAny h
+    | some vals =>
+        rw [hEx] at h; dsimp only at h; cases hR : evalMlKemRaw id vals with
+        | none => rw [hR] at h; simp only [hR]; exact hAny h
+        | some outs =>
+            rw [hR] at h; cases h
+            exact ⟨eb0, by simp [hR, KGChunkEnv.toList_pushList, hE, List.map_reverse], hB⟩
+  cases op with
+  | isaRaw id argVars =>
+      rcases argVars with _ | ⟨v1, _ | ⟨v2, _ | _⟩⟩
+      · exact hRawFb id [] hStep
+      · exact hRawFb id [v1] hStep
+      · dsimp only [stepKgFastOp] at hStep
+        by_cases hCond : (Nat.beq id 835 && Nat.beq v1 v2) = true
+        · simp only [hCond, ↓reduceIte] at hStep
+          simp only [Bool.and_eq_true, Nat.beq_eq] at hCond; rcases hCond with ⟨rfl, rfl⟩
+          cases hG : kgEnvGetFE fe v1 with
+          | val v =>
+              cases v with
+              | v128 x =>
+                  rw [hG] at hStep; cases hStep
+                  have hG' : extEnvGet senv v1 = .val (.v128 x) := by rw [← kgEnvGetFE_eq hE v1, hG]
+                  refine ⟨eb0, ?_, hB⟩
+                  simp only [MlKemV5SymEngine.stepExtOp, List.map, hG', MlKemV5SymEngine.extractExtVals, Option.map_some]
+                  rw [show evalMlKemRaw 835 [.v128 x, .v128 x] = some [.v128 (x ||| x)] from rfl]
+                  simp [BitVec.or_self, KGChunkEnv.toList_push, hE]
+              | _ => rw [hG] at hStep; exact hRawFb 835 [v1, v1] (by simpa [List.map, hG] using hStep)
+          | _ => rw [hG] at hStep; exact hRawFb 835 [v1, v1] (by simpa [List.map, hG] using hStep)
+        · simp only [hCond, Bool.false_eq_true, ↓reduceIte] at hStep
+          exact hRawFb id [v1, v2] (by simpa [List.map] using hStep)
+      · exact hRawFb id _ hStep
+  | pure p argVars =>
+      cases p with
+      | bin bop bw =>
+          cases bop <;> try exact hPureFb _ argVars hStep
+          cases bw <;> try exact hPureFb _ argVars hStep
+          match argVars with
+          | [v1, v2] =>
+              dsimp only [stepKgFastOp] at hStep
+              cases h1 : kgEnvGetFE fe v1 <;> rw [h1] at hStep <;> try exact hPureFb _ [v1, v2] (by simpa [List.map, h1] using hStep)
+              rename_i v1v; cases v1v <;> try exact hPureFb _ [v1, v2] (by simpa [List.map, h1] using hStep)
+              rename_i w1 a; cases w1 <;> try exact hPureFb _ [v1, v2] (by simpa [List.map, h1] using hStep)
+              cases h2 : kgEnvGetFE fe v2 <;> rw [h2] at hStep <;> try exact hPureFb _ [v1, v2] (by simpa [List.map, h1, h2] using hStep)
+              rename_i v2v; cases v2v <;> try exact hPureFb _ [v1, v2] (by simpa [List.map, h1, h2] using hStep)
+              rename_i w2 b; cases w2 <;> try exact hPureFb _ [v1, v2] (by simpa [List.map, h1, h2] using hStep)
+              dsimp only at hStep
+              have h1' : extEnvGet senv v1 = .val (.int .w32 a) := by rw [← kgEnvGetFE_eq hE v1, h1]
+              have h2' : extEnvGet senv v2 = .val (.int .w32 b) := by rw [← kgEnvGetFE_eq hE v2, h2]
+              by_cases ha : a = 0#32
+              · subst ha; simp only [beq_self_eq_true, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hStep
+                rcases hStep with ⟨rfl, rfl⟩
+                refine ⟨eb0, ?_, hB⟩
+                simp only [MlKemV5SymEngine.stepExtOp, MlKemV5SymEngine.stepExtPure, MlKemV5SymEngine.stepExtPureFallback,
+                  List.map, h1', h2', MlKemV5SymEngine.extractExtVals, Option.map_some]
+                rw [show evalCorePureOp (fun _ => 0#64) (fun _ => 0#64) 0#64 (.bin .or .w32)
+                    [.int .w32 0#32, .int .w32 b] = .int .w32 (0#32 ||| b) from rfl, BitVec.zero_or]
+                simp [KGChunkEnv.toList_push, hE]
+              · simp only [beq_false_of_ne ha, Bool.false_eq_true, ↓reduceIte] at hStep
+                by_cases hb : b = 0#32
+                · subst hb; simp only [beq_self_eq_true, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hStep
+                  rcases hStep with ⟨rfl, rfl⟩
+                  refine ⟨eb0, ?_, hB⟩
+                  simp only [MlKemV5SymEngine.stepExtOp, MlKemV5SymEngine.stepExtPure, MlKemV5SymEngine.stepExtPureFallback,
+                    List.map, h1', h2', MlKemV5SymEngine.extractExtVals, Option.map_some]
+                  rw [show evalCorePureOp (fun _ => 0#64) (fun _ => 0#64) 0#64 (.bin .or .w32)
+                      [.int .w32 a, .int .w32 0#32] = .int .w32 (a ||| 0#32) from rfl, BitVec.or_zero]
+                  simp [KGChunkEnv.toList_push, hE]
+                · simp only [beq_false_of_ne hb, Bool.false_eq_true, ↓reduceIte] at hStep
+                  exact hPureFb _ [v1, v2] (by simpa [List.map, h1, h2] using hStep)
+          | [] | [_] | _ :: _ :: _ :: _ => exact hPureFb _ _ hStep
+      | select ty =>
+          cases ty <;> try exact hPureFb _ argVars hStep
+          rename_i w
+          match argVars with
+          | [vC, vT, vF] =>
+              dsimp only [stepKgFastOp] at hStep
+              cases hC : kgEnvGetFE fe vC <;> rw [hC] at hStep <;> try exact hPureFb _ [vC, vT, vF] (by simpa [List.map, hC] using hStep)
+              rename_i vCv; cases vCv <;> try exact hPureFb _ [vC, vT, vF] (by simpa [List.map, hC] using hStep)
+              rename_i b
+              cases hT : kgEnvGetFE fe vT <;> rw [hT] at hStep <;> try exact hPureFb _ [vC, vT, vF] (by simpa [List.map, hC, hT] using hStep)
+              rename_i vTv; cases vTv <;> try exact hPureFb _ [vC, vT, vF] (by simpa [List.map, hC, hT] using hStep)
+              rename_i w1 a
+              cases hF : kgEnvGetFE fe vF <;> rw [hF] at hStep <;> try exact hPureFb _ [vC, vT, vF] (by simpa [List.map, hC, hT, hF] using hStep)
+              rename_i vFv; cases vFv <;> try exact hPureFb _ [vC, vT, vF] (by simpa [List.map, hC, hT, hF] using hStep)
+              rename_i w2 c
+              dsimp only at hStep
+              by_cases h1 : w1 = w
+              · subst h1
+                by_cases h2 : w2 = w1
+                · subst h2
+                  simp only [dite_true, Option.some.injEq, Prod.mk.injEq] at hStep
+                  rcases hStep with ⟨rfl, rfl⟩
+                  have hC' : extEnvGet senv vC = .val (.bool b) := by rw [← kgEnvGetFE_eq hE vC, hC]
+                  have hT' : extEnvGet senv vT = .val (.int w2 a) := by rw [← kgEnvGetFE_eq hE vT, hT]
+                  have hF' : extEnvGet senv vF = .val (.int w2 c) := by rw [← kgEnvGetFE_eq hE vF, hF]
+                  refine ⟨eb0, ?_, hB⟩
+                  simp only [MlKemV5SymEngine.stepExtOp, MlKemV5SymEngine.stepExtPure, MlKemV5SymEngine.stepExtPureFallback,
+                    List.map, hC', hT', hF', MlKemV5SymEngine.extractExtVals, Option.map_some]
+                  cases b <;> simp [evalCorePureOp, argAt, Val.asBool, KGChunkEnv.toList_push, hE]
+                · simp only [dite_true, h2, dite_false] at hStep
+                  exact hPureFb _ [vC, vT, vF] (by simpa [List.map, hC, hT, hF] using hStep)
+              · simp only [h1, dite_false] at hStep
+                exact hPureFb _ [vC, vT, vF] (by simpa [List.map, hC, hT, hF] using hStep)
+          | [] | [_] | [_, _] | _ :: _ :: _ :: _ :: _ => exact hPureFb _ _ hStep
+      | _ => exact hPureFb _ argVars hStep
+  | load w addrVar =>
+      simp only [stepKgFastOp, kgEnvGetFE_eq hE] at hStep
+      cases hG : extEnvGet senv addrVar with
+      | ptr bi off =>
+          rw [hG] at hStep
+          cases bi with
+          | zero =>
+              simp only [Option.map_eq_some_iff, Prod.mk.injEq] at hStep
+              rcases hStep with ⟨ev, hLd, rfl, rfl⟩
+              rw [kgFastBufLoad_eq hB] at hLd
+              exact ⟨eb0, by simp [MlKemV5SymEngine.stepExtOp, hG, hLd, KGChunkEnv.toList_push, hE], hB⟩
+          | succ i =>
+              simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff, Prod.mk.injEq] at hStep
+              rcases hStep with ⟨eb, hGet, ev, hLd, rfl, rfl⟩
+              exact ⟨eb0, by simp [MlKemV5SymEngine.stepExtOp, hG, hGet, hLd, KGChunkEnv.toList_push, hE], hB⟩
+      | _ => rw [hG] at hStep; cases hStep
+  | store w addrVar valVar =>
+      simp only [stepKgFastOp, kgEnvGetFE_eq hE] at hStep
+      cases hG : extEnvGet senv addrVar with
+      | ptr bi off =>
+          rw [hG] at hStep
+          cases bi with
+          | zero =>
+              simp only [Option.map_eq_some_iff, Prod.mk.injEq] at hStep
+              rcases hStep with ⟨fb1, hSt, rfl, rfl⟩
+              obtain ⟨eb1, hEbSt, hEq1⟩ := kgFastBufStore_equiv hB hSt
+              exact ⟨eb1, by simp [MlKemV5SymEngine.stepExtOp, hG, hEbSt, hE], hEq1⟩
+          | succ _ => cases hStep
+      | _ => rw [hG] at hStep; cases hStep
+  | _ => cases hStep
+
+private def stepKgFastOps (ecfg : ExtCfg)
+    (symMap : SymId → Int → Option ExtVal) (allocaMap : AllocaId → Int → Option ExtVal) :
+    List Op → KGChunkEnv ExtVal → KgFastBuf → List ExtBuf → Option (KGChunkEnv ExtVal × KgFastBuf)
+  | [], fe, fb0, _ => some (fe, fb0)
+  | op :: rest, fe, fb0, roBufs =>
+      match stepKgFastOp ecfg symMap allocaMap op fe fb0 roBufs with
+      | none => none
+      | some (fe', fb0') =>
+          strictKGFE fe' fun fe'' => stepKgFastOps ecfg symMap allocaMap rest fe'' fb0' roBufs
+
+private theorem stepKgFastOps_sound {ecfg : ExtCfg}
+    {symMap : SymId → Int → Option ExtVal} {allocaMap : AllocaId → Int → Option ExtVal} :
+    ∀ (ops : List Op) {fe fe' : KGChunkEnv ExtVal} {senv : List ExtVal}
+      {fb0 fb0' : KgFastBuf} {eb0 : ExtBuf} {roBufs : List ExtBuf},
+      fe.toList = senv → fb0.Equiv eb0 →
+      stepKgFastOps ecfg symMap allocaMap ops fe fb0 roBufs = some (fe', fb0') →
+      ∃ eb0', MlKemV5SymEngine.stepExtOps ecfg symMap allocaMap ops senv (eb0 :: roBufs) = some (fe'.toList, eb0' :: roBufs) ∧
+        fb0'.Equiv eb0'
+  | [], _, _, _, _, _, eb0, _, hE, hB, hStep => by
+      cases hStep; exact ⟨eb0, by simp [MlKemV5SymEngine.stepExtOps, hE], hB⟩
+  | op :: rest, fe, fe', senv, fb0, fb0', eb0, roBufs, hE, hB, hStep => by
+      unfold stepKgFastOps at hStep
+      cases h1 : stepKgFastOp ecfg symMap allocaMap op fe fb0 roBufs with
+      | none => rw [h1] at hStep; cases hStep
+      | some p =>
+          rcases p with ⟨fe1, fb1⟩
+          rw [h1] at hStep; dsimp only at hStep; rw [strictKGFE_eq] at hStep
+          obtain ⟨eb1, hEb1, hEq1⟩ := stepKgFastOp_sound hE hB h1
+          obtain ⟨eb2, hEb2, hEq2⟩ := stepKgFastOps_sound rest rfl hEq1 hStep
+          exact ⟨eb2, by simp [MlKemV5SymEngine.stepExtOps, hEb1, hEb2], hEq2⟩
+
+private def stepKgFastBr (ecfg : ExtCfg)
+    (symMap : SymId → Int → Option ExtVal) (allocaMap : AllocaId → Int → Option ExtVal)
+    (blk : V4Block) (sargs : List ExtVal) (fb0 : KgFastBuf) (roBufs : List ExtBuf) :
+    Option (BlockId × List ExtVal × KgFastBuf) :=
+  match blk.term with
+  | .br nb na =>
+      match stepKgFastOps ecfg symMap allocaMap blk.ops (KGChunkEnv.ofArgs sargs) fb0 roBufs with
+      | none => none
+      | some (fe', fb0') => some (nb, forceExtValList (na.map (kgEnvGetFE fe')), fb0')
+  | _ => none
+
+private theorem stepKgFastBr_sound {ecfg : ExtCfg}
+    {symMap : SymId → Int → Option ExtVal} {allocaMap : AllocaId → Int → Option ExtVal}
+    {blk : V4Block} {sargs ns : List ExtVal} {nb : BlockId}
+    {fb0 fb0' : KgFastBuf} {eb0 : ExtBuf} {roBufs : List ExtBuf}
+    (hB : fb0.Equiv eb0)
+    (hStep : stepKgFastBr ecfg symMap allocaMap blk sargs fb0 roBufs = some (nb, ns, fb0')) :
+    ∃ eb0', stepExtBr ecfg symMap allocaMap blk sargs (eb0 :: roBufs) = some (nb, ns, eb0' :: roBufs) ∧
+      fb0'.Equiv eb0' := by
+  unfold stepKgFastBr at hStep
+  cases hT : blk.term <;> rw [hT] at hStep <;> try cases hStep
+  rename_i nb' na
+  cases hOps : stepKgFastOps ecfg symMap allocaMap blk.ops (KGChunkEnv.ofArgs sargs) fb0 roBufs with
+  | none => rw [hOps] at hStep; cases hStep
+  | some p =>
+      rcases p with ⟨fe', fb1⟩
+      rw [hOps] at hStep; simp only [Option.some.injEq, Prod.mk.injEq] at hStep
+      rcases hStep with ⟨rfl, rfl, rfl⟩
+      obtain ⟨eb1, hEb1, hEq1⟩ := stepKgFastOps_sound blk.ops (KGChunkEnv.toList_ofArgs sargs) hB hOps
+      have hMap : na.map (kgEnvGetFE fe') = na.map (extEnvGet fe'.toList) :=
+        List.map_congr_left fun v _ => kgEnvGetFE_eq rfl v
+      refine ⟨eb1, ?_, hEq1⟩
+      simp only [stepExtBr, hT, MlKemV5SymEngine.stepExtOpsFast_eq, hEb1,
+        strictExtValList_id, strictExtBufs_id, forceExtValList_eq, hMap]
+
+private def stepKgFastCondBr (ecfg : ExtCfg)
+    (symMap : SymId → Int → Option ExtVal) (allocaMap : AllocaId → Int → Option ExtVal)
+    (blk : V4Block) (sargs : List ExtVal) (fb0 : KgFastBuf) (roBufs : List ExtBuf) :
+    Option (ExtVal × BlockId × List ExtVal × BlockId × List ExtVal × KgFastBuf) :=
+  match blk.term with
+  | .condBr cv tb ta eb ea =>
+      match stepKgFastOps ecfg symMap allocaMap blk.ops (KGChunkEnv.ofArgs sargs) fb0 roBufs with
+      | none => none
+      | some (fe', fb0') =>
+          some (kgEnvGetFE fe' cv, tb, forceExtValList (ta.map (kgEnvGetFE fe')),
+                eb, forceExtValList (ea.map (kgEnvGetFE fe')), fb0')
+  | _ => none
+
+private theorem stepKgFastCondBr_sound {ecfg : ExtCfg}
+    {symMap : SymId → Int → Option ExtVal} {allocaMap : AllocaId → Int → Option ExtVal}
+    {blk : V4Block} {sargs ts fs : List ExtVal} {cv : ExtVal} {tb fb : BlockId}
+    {fb0 fb0' : KgFastBuf} {eb0 : ExtBuf} {roBufs : List ExtBuf}
+    (hB : fb0.Equiv eb0)
+    (hStep : stepKgFastCondBr ecfg symMap allocaMap blk sargs fb0 roBufs = some (cv, tb, ts, fb, fs, fb0')) :
+    ∃ eb0', stepExtCondBr ecfg symMap allocaMap blk sargs (eb0 :: roBufs) = some (cv, tb, ts, fb, fs, eb0' :: roBufs) ∧
+      fb0'.Equiv eb0' := by
+  unfold stepKgFastCondBr at hStep
+  cases hT : blk.term <;> rw [hT] at hStep <;> try cases hStep
+  rename_i cv' tb' ta eb' ea
+  cases hOps : stepKgFastOps ecfg symMap allocaMap blk.ops (KGChunkEnv.ofArgs sargs) fb0 roBufs with
+  | none => rw [hOps] at hStep; cases hStep
+  | some p =>
+      rcases p with ⟨fe', fb1⟩
+      rw [hOps] at hStep; simp only [Option.some.injEq, Prod.mk.injEq] at hStep
+      rcases hStep with ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+      obtain ⟨eb1, hEb1, hEq1⟩ := stepKgFastOps_sound blk.ops (KGChunkEnv.toList_ofArgs sargs) hB hOps
+      have hCv : kgEnvGetFE fe' cv' = extEnvGet fe'.toList cv' := kgEnvGetFE_eq rfl cv'
+      have hMapT : ta.map (kgEnvGetFE fe') = ta.map (extEnvGet fe'.toList) :=
+        List.map_congr_left fun v _ => kgEnvGetFE_eq rfl v
+      have hMapE : ea.map (kgEnvGetFE fe') = ea.map (extEnvGet fe'.toList) :=
+        List.map_congr_left fun v _ => kgEnvGetFE_eq rfl v
+      refine ⟨eb1, ?_, hEq1⟩
+      simp only [stepExtCondBr, hT, MlKemV5SymEngine.stepExtOpsFast_eq, hEb1,
+        strictExtVal_id, strictExtValList_id, strictExtBufs_id, forceExtValList_eq, hCv, hMapT, hMapE]
+
+private def runKgFastPath :
+    List (Option Bool) → BlockId → List ExtVal → KgFastBuf → List ExtBuf →
+    Option (BlockId × List ExtVal × KgFastBuf × List (ExtVal × Bool))
+  | [], b, sargs, fb0, _ => some (b, sargs, fb0, [])
+  | none :: rest, b, sargs, fb0, roBufs =>
+      (mlkemV5KyberKg_l1.blocks[b]?).bind fun blk =>
+        (stepKgFastBr kgExtCfgAny kgSymMap kgAllocaMap blk sargs fb0 roBufs).bind fun (nb, ns, fb1) =>
+          runKgFastPath rest nb ns fb1 roBufs
+  | some takeTrue :: rest, b, sargs, fb0, roBufs =>
+      (mlkemV5KyberKg_l1.blocks[b]?).bind fun blk =>
+        (stepKgFastCondBr kgExtCfgAny kgSymMap kgAllocaMap blk sargs fb0 roBufs).bind fun (cv, tb, ts, fb, fs, fb1) =>
+          let (nb, ns) := if takeTrue then (tb, ts) else (fb, fs)
+          (runKgFastPath rest nb ns fb1 roBufs).map fun (bEnd, sEnd, fbEnd, cs) =>
+            (bEnd, sEnd, fbEnd, (cv, takeTrue) :: cs)
+
+private theorem runKgFastPath_sound :
+    ∀ (path : List (Option Bool)) {b bEnd : BlockId} {sargs sEnd : List ExtVal}
+      {fb0 fbEnd : KgFastBuf} {eb0 : ExtBuf} {roBufs : List ExtBuf} {conds : List (ExtVal × Bool)},
+      fb0.Equiv eb0 →
+      runKgFastPath path b sargs fb0 roBufs = some (bEnd, sEnd, fbEnd, conds) →
+      ∃ ebEnd, runKgExtPath mlkemV5KyberKg_l1 path b sargs (eb0 :: roBufs) = some (bEnd, sEnd, ebEnd :: roBufs, conds) ∧
+        fbEnd.Equiv ebEnd
+  | [], _, _, _, _, _, _, eb0, _, _, hB, hRun => by
+      cases hRun; exact ⟨eb0, rfl, hB⟩
+  | none :: rest, b, bEnd, sargs, sEnd, fb0, fbEnd, eb0, roBufs, conds, hB, hRun => by
+      simp only [runKgFastPath, Option.bind_eq_some_iff] at hRun
+      rcases hRun with ⟨blk, hBlk, ⟨nb, ns, fb1⟩, hBr, hRest⟩
+      obtain ⟨eb1, hEbBr, hEq1⟩ := stepKgFastBr_sound hB hBr
+      obtain ⟨ebEnd, hEbRest, hEqEnd⟩ := runKgFastPath_sound rest hEq1 hRest
+      refine ⟨ebEnd, ?_, hEqEnd⟩
+      simp only [runKgExtPath, hBlk, Option.bind_some, stepKgExtBr_eq, hEbBr, hEbRest]
+  | some takeTrue :: rest, b, bEnd, sargs, sEnd, fb0, fbEnd, eb0, roBufs, conds, hB, hRun => by
+      simp only [runKgFastPath, Option.bind_eq_some_iff, Option.map_eq_some_iff] at hRun
+      rcases hRun with ⟨blk, hBlk, ⟨cv, tb, ts, fb, fs, fb1⟩, hCBr, ⟨bEnd', sEnd', fbEnd', cs⟩, hRest, hEq⟩
+      cases hEq
+      obtain ⟨eb1, hEbCBr, hEq1⟩ := stepKgFastCondBr_sound hB hCBr
+      obtain ⟨ebEnd, hEbRest, hEqEnd⟩ := runKgFastPath_sound rest hEq1 hRest
+      refine ⟨ebEnd, ?_, hEqEnd⟩
+      simp only [runKgExtPath, hBlk, Option.bind_some, stepKgExtCondBr_eq, hEbCBr, hEbRest, Option.map_some]
+
+private def kgInitSlotsAux : List (Nat × MemW × ExtVal) → KgSlotsTrie → Option KgSlotsTrie
+  | [], tr => some tr
+  | (o, w, sv) :: rest, tr =>
+      if Nat.beq (Nat.land o 7) 0 && (kgMemWEq w .w64 || kgMemWEq w .w128) then
+        let tr' := kgTrieStore o w sv tr
+        MlKemV5RejKeccak.forceTrie tr' fun tr'' => kgInitSlotsAux rest tr''
+      else none
+
+private def kgInitListAux : List (Nat × MemW × ExtVal) → List (Nat × MemW × ExtVal) → List (Nat × MemW × ExtVal)
+  | [], acc => acc
+  | (o, w, sv) :: rest, acc => kgInitListAux rest ((o, w, sv) :: MlKemV5SymEngine.dropOverlapSlots o w.bytes acc)
+
+private theorem kgInitListAux_subset :
+    ∀ (xs acc : List (Nat × MemW × ExtVal)) (s : Nat × MemW × ExtVal),
+      s ∈ kgInitListAux xs acc → s ∈ xs ∨ s ∈ acc
+  | [], acc, _, h => Or.inr h
+  | (o, w, sv) :: rest, acc, s, h => by
+      rcases kgInitListAux_subset rest _ s h with hInR | hInA
+      · exact Or.inl (List.mem_cons_of_mem _ hInR)
+      · rcases List.mem_cons.mp hInA with rfl | hInD
+        · exact Or.inl List.mem_cons_self
+        · exact Or.inr ((kg_mem_dropOverlapSlots o w.bytes acc s).mp hInD).1
+
+private theorem kgInitSlotsAux_equiv :
+    ∀ (xs : List (Nat × MemW × ExtVal)) {tr tr' : KgSlotsTrie} {acc : List (Nat × MemW × ExtVal)},
+      kgTrieEquiv tr acc → kgInitSlotsAux xs tr = some tr' →
+      kgTrieEquiv tr' (kgInitListAux xs acc)
+  | [], _, _, _, hEq, h => by cases h; exact hEq
+  | (o, w, sv) :: rest, tr, tr', acc, hEq, h => by
+      unfold kgInitSlotsAux at h
+      split at h
+      · rename_i hC
+        simp only [Bool.and_eq_true, Nat.beq_eq, kg_land7_eq_mod8, Bool.or_eq_true, kgMemWEq_eq, beq_iff_eq] at hC
+        rw [kgForceTrie_eq] at h
+        exact kgInitSlotsAux_equiv rest (kgTrieStore_equiv hEq hC.1 hC.2 sv) h
+      · cases h
+
+private def mkKgFastBuf (ab0 : BitVec 64) (inCh16 : Option (Nat → BitVec 128))
+    (inC16 : List (Nat × BitVec 128)) (inC8 : List (Nat × ExtVal)) (stack : List (BitVec 8)) : Option KgFastBuf :=
+  let raw := inC16.map (fun p => (p.1, .w128, .val (.v128 p.2))) ++ inC8.map (fun p => (p.1, .w64, p.2))
+  (kgInitSlotsAux raw.reverse .empty).map fun tr =>
+    { base := ab0, len := 25440, dq := .full, constBytes := some stack, readConst := false,
+      chunk16 := inCh16, slots := tr, clobbered := [] }
+
 private def kgPathEval (ab0 : BitVec 64) (envCtx : Arm64EnvCtx)
     (path : List (Option Bool)) (bStart : BlockId)
     (sargs sargsOut : List ExtVal) (inCh16 : Option (Nat → BitVec 128))
@@ -1063,17 +2090,19 @@ private def kgPathEval (ab0 : BitVec 64) (envCtx : Arm64EnvCtx)
     (wrBoxes : List (Nat × Nat))
     (outC16 : List (Nat × BitVec 128)) (outC8 : List (Nat × ExtVal))
     (stack : List (BitVec 8)) :=
-  match runKgExtPath mlkemV5KyberKg_l1 path bStart sargs
-      (mkKgExtBuf ab0 inCh16 inC16 inC8 stack :: kgRoExtBufs envCtx) with
-  | some (bEnd', sargs', eb0' :: roTail, conds) =>
-      some (bEnd', sargs', roTail, eb0'.base, eb0'.len, eb0'.dq, eb0'.constBytes,
-            clobInBoxes eb0'.clobbered wrBoxes,
-            extEnvAllExact sargs, extEnvAllExact sargsOut,
-            outC8.all (fun (p : Nat × ExtVal) => MlKemV5SymEngine.extValMatchesWidth .w64 p.2),
-            outC16.map (fun (p : Nat × BitVec 128) => lookupSlot p.1 .w128 eb0'.slots),
-            outC8.map (fun (p : Nat × ExtVal) => lookupSlot p.1 .w64 eb0'.slots),
-            conds)
-  | _ => none
+  match mkKgFastBuf ab0 inCh16 inC16 inC8 stack with
+  | none => none
+  | some fb0 =>
+      match runKgFastPath path bStart sargs fb0 (kgRoExtBufs envCtx) with
+      | some (bEnd', sargs', fb0', conds) =>
+          some (bEnd', sargs', kgRoExtBufs envCtx, fb0'.base, fb0'.len, fb0'.dq, fb0'.constBytes,
+                clobInBoxes fb0'.clobbered wrBoxes,
+                extEnvAllExact sargs, extEnvAllExact sargsOut,
+                outC8.all (fun (p : Nat × ExtVal) => MlKemV5SymEngine.extValMatchesWidth .w64 p.2),
+                outC16.map (fun (p : Nat × BitVec 128) => kgTrieLookup p.1 .w128 fb0'.slots),
+                outC8.map (fun (p : Nat × ExtVal) => kgTrieLookup p.1 .w64 fb0'.slots),
+                conds)
+      | none => none
 
 private structure KgPathOk (ab0 : BitVec 64) (envCtx : Arm64EnvCtx)
     (path : List (Option Bool)) (bStart bEnd : BlockId)
@@ -1116,26 +2145,64 @@ private theorem bufReaches_kgPath
       (sargs.map (ExtVal.eval (kgBasesFn (ab 0) envCtx))) rs
       (BufCell.init (ab 0) .full stack :: kgRoBufCells envCtx) arm64BufRawSem := by
   have hOk := hOkP.ok
-  cases hRun : runKgExtPath mlkemV5KyberKg_l1 path bStart sargs
-      (mkKgExtBuf (ab 0) inCh16 inC16 inC8 stack :: kgRoExtBufs envCtx) with
-  | none => simp [kgPathEval, hRun] at hOk
-  | some p =>
-      rcases p with ⟨bEnd', sargs', ebufs', conds⟩
-      cases ebufs' with
-      | nil => simp [kgPathEval, hRun] at hOk
-      | cons eb0' roTail =>
-          simp only [kgPathEval, hRun, Option.some.injEq, Prod.mk.injEq] at hOk
-          rcases hOk with ⟨rfl, rfl, hRoEq, hBase0', hLen0', hDq0', hCb0', hClob, hEx0, hExOut, hW64, hOut16Eq, hOut8Eq, hCondsEq⟩
+  unfold kgPathEval at hOk
+  cases hMk : mkKgFastBuf (ab 0) inCh16 inC16 inC8 stack with
+  | none => rw [hMk] at hOk; cases hOk
+  | some fb0 =>
+      rw [hMk] at hOk; dsimp only at hOk
+      cases hRunF : runKgFastPath path bStart sargs fb0 (kgRoExtBufs envCtx) with
+      | none => rw [hRunF] at hOk; cases hOk
+      | some p =>
+          rcases p with ⟨bEnd', sargs', fb0', conds⟩
+          rw [hRunF] at hOk
+          simp only [Option.some.injEq, Prod.mk.injEq] at hOk
+          rcases hOk with ⟨rfl, rfl, _, hBase0', hLen0', hDq0', hCb0', hClob, hEx0, hExOut, hW64, hOut16Eq, hOut8Eq, hCondsEq⟩
+          unfold mkKgFastBuf at hMk
+          simp only [Option.map_eq_some_iff] at hMk
+          rcases hMk with ⟨tr0, hInitTr, rfl⟩
+          let raw := inC16.map (fun p => (p.1, MemW.w128, ExtVal.val (.v128 p.2))) ++ inC8.map (fun p => (p.1, MemW.w64, p.2))
+          let eb0Init : ExtBuf :=
+            { base := ab 0, len := 25440, dq := .full, constBytes := some stack, readConst := false,
+              chunk16 := inCh16, slots := kgInitListAux raw.reverse [], clobbered := [] }
+          have hTr0Eq : kgTrieEquiv tr0 (kgInitListAux raw.reverse []) :=
+            kgInitSlotsAux_equiv raw.reverse
+              (And.intro (And.intro (fun _ h => (nomatch h)) (fun _ h => (nomatch h)))
+                (fun _ _ => by simp [MlKemV5SymEngine.NatTrie.get?])) hInitTr
+          let fb0Init : KgFastBuf :=
+            { base := ab 0, len := 25440, dq := .full, constBytes := some stack,
+              readConst := false, chunk16 := inCh16, slots := tr0, clobbered := [] }
+          have hFb0Eq : KgFastBuf.Equiv fb0Init eb0Init :=
+            ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, hTr0Eq⟩
+          obtain ⟨eb0', hRun, hFbEndEq⟩ := runKgFastPath_sound path hFb0Eq hRunF
+          have hM0Init : ExtBufsMatch (kgBasesFn (ab 0) envCtx) (eb0Init :: kgRoExtBufs envCtx)
+              (BufCell.init (ab 0) .full stack :: kgRoBufCells envCtx) := by
+            have hOrig := mkKgExtBufs_matches (ab 0) envCtx inCh16 inC16 inC8 hLen hInCh hIn16 hIn8
+            rcases MlKemV5SymEngine.extBufsMatch_cons_elim hOrig with ⟨c0, roM, hEqM, hM0, hMRo⟩
+            cases hEqM
+            refine MlKemV5SymEngine.extBufsMatch_cons ?_ hMRo
+            rcases hM0 with ⟨bs, hC0, hL0, hB0, hCb0, hCh0, hSl0⟩
+            refine ⟨bs, hC0, hL0, hB0, hCb0, hCh0, fun off w ev hMem => ?_⟩
+            rcases kgInitListAux_subset raw.reverse [] (off, w, ev) hMem with hInRev | hNil
+            · exact hSl0 off w ev (List.mem_reverse.mp hInRev)
+            · cases hNil
+          have hBases0 : ∀ i eb, (eb0Init :: kgRoExtBufs envCtx)[i]? = some eb → eb.base = kgBasesFn (ab 0) envCtx i :=
+            kgBasesFn_agree_with_ro (ab 0) envCtx _ rfl
+          rcases hFbEndEq with ⟨hEB, hEL, hEDq, hECb, _, _, hECl, hETr⟩
+          rw [hEB] at hBase0'; rw [hEL] at hLen0'; rw [hEDq] at hDq0'; rw [hECb] at hCb0'; rw [hECl] at hClob
+          have hOut16Eq' : outC16.map (fun (p : Nat × BitVec 128) => lookupSlot p.1 .w128 eb0'.slots) =
+              outC16.map (fun p => some (.val (.v128 p.2))) := by
+            rw [← hOut16Eq]; exact List.map_congr_left fun p _ => (kgTrieLookup_eq hETr p.1 .w128).symm
+          have hOut8Eq' : outC8.map (fun (p : Nat × ExtVal) => lookupSlot p.1 .w64 eb0'.slots) =
+              outC8.map (fun p => some p.2) := by
+            rw [← hOut8Eq]; exact List.map_congr_left fun p _ => (kgTrieLookup_eq hETr p.1 .w64).symm
           refine bufReaches_of_runKgExtPath hAlign path bStart bEnd' sargs sargs' _ _ _ conds _
-            (kgBasesFn_agree_with_ro (ab 0) envCtx _ rfl) hRun ?_
-            (MlKemV5SymEngine.extEnvMatches_map_eval hEx0)
-            (mkKgExtBufs_matches (ab 0) envCtx inCh16 inC16 inC8 hLen hInCh hIn16 hIn8) ?_
+            hBases0 hRun ?_
+            (MlKemV5SymEngine.extEnvMatches_map_eval hEx0) hM0Init ?_
           · intro q hq v hv
             rw [hCondsEq] at hq
             rcases List.mem_map.mp hq with ⟨r, hr, rfl⟩
             cases hv; exact congrArg Val.bool (hConds r hr)
           · intro argsEnd m' hArgsEnd hM'
-            rw [hRoEq] at hM'
             rcases kgExtBufsMatch_ro_tail hBase0' hDq0' hM' with ⟨stack', rfl, hM0'⟩
             have hLen' : stack'.length = 25440 := by
               rcases hM0' with ⟨_, hC, hL, _⟩; injection hC with _ _ hBsEq; subst hBsEq; omega
@@ -1143,8 +2210,8 @@ private theorem bufReaches_kgPath
               fun lo n hD => hM0'.get_untouched hCb0' (allDisjoint_of_clobInBoxes hClob hD)
             rw [MlKemV5SymEngine.extEnvMatches_eq_map_eval hExOut hArgsEnd]
             exact hCont stack' hLen' hPres'
-              (spillsMatch_of_lookupSlot_eq hM0' hLen' hOut16Eq)
-              (cache8Match_of_lookupSlot_eq hM0' hLen' hW64 hOut8Eq)
+              (spillsMatch_of_lookupSlot_eq hM0' hLen' hOut16Eq')
+              (cache8Match_of_lookupSlot_eq hM0' hLen' hW64 hOut8Eq')
 
 /-- Step a straight-line segment of `ops` inside `wpOps` via `stepExtOpsFast`, preserving `RoCtx` and `F`. -/
 private theorem wpOps_kgExt_seg
@@ -2817,6 +3884,23 @@ private def b4Lane4Raw (c3 c5 : BitVec 128) (c : BitVec 64) : BitVec 128 :=
 
 private def b4Lane4 (c : BitVec 64) : BitVec 128 := b4Lane4Raw kgCst3Vec kgCst5Vec c
 
+private theorem kgSimdIns8_zero_0 (b : BitVec 8) : Ntt768SimdBase.simdIns8 0#128 0 b = b.zeroExtend 128 := by
+  have hL : ∀ i : Fin 16,
+      LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16.lane8 (Ntt768SimdBase.simdIns8 0#128 0 b) i =
+      LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16.lane8 (b.zeroExtend 128) i := by
+    intro i
+    simp only [Ntt768SimdBase.simdIns8, MlKemV5SymEngine.lane8_pack16x8]
+    apply BitVec.eq_of_getLsbD_eq; intro k hk
+    by_cases hi : i.val = 0
+    · simp [hi, LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16.lane8, hk]; omega
+    · simp [hi, LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16.lane8, hk]
+      intro _; exact BitVec.getLsbD_of_ge b (8 * i.val + k) (by omega)
+  apply BitVec.eq_of_getLsbD_eq; intro k hk
+  have h1 := congrArg (fun x => x.getLsbD (k % 8)) (hL ⟨k / 8, by omega⟩)
+  simp only [LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16.lane8, BitVec.getLsbD_extractLsb',
+    show k % 8 < 8 by omega, decide_true, Bool.true_and, show 8 * (k / 8) + k % 8 = k by omega] at h1
+  exact h1
+
 private theorem b4Lane4_byte_ok (b : BitVec 8) :
     let v2352 := Ntt768SimdBase.simdIns8 0#128 0 b
     let c128 : BitVec 128 := 160963658725094870944756432904323103#128
@@ -2827,7 +3911,8 @@ private theorem b4Lane4_byte_ok (b : BitVec 8) :
       (b.zeroExtend 64 ||| (0#8 : BitVec 8).zeroExtend 64 <<< 8 ||| 0x00000000001f0000#64) ∧
     LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16.lane64 v 1 =
       (b.zeroExtend 64 ||| (1#8 : BitVec 8).zeroExtend 64 <<< 8 ||| 0x00000000001f0000#64) := by
-  revert b; decide
+  dsimp only; rw [kgSimdIns8_zero_0]
+  constructor <;> (simp only [LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16.lane64, bvInsertBits]; bv_solve)
 
 private theorem b4Lane4_eq_dualLane (rho : List (BitVec 8)) (c : BitVec 64) :
     b4Lane4 c = KeccakNeonDefs.dualLane (SampleNttLoopDefs.shake128InitState rho (c.truncate 8) 0#8)
@@ -2866,7 +3951,23 @@ private theorem b9Lane45_byte_ok (b : BitVec 8) :
     LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16.lane64 v4 1 =
       (b.zeroExtend 64 ||| (3#8 : BitVec 8).zeroExtend 64 <<< 8 ||| 0x00000000001f0000#64) ∧
     Ntt768SimdBase.simdZip2_2d lo hi = 0#128 := by
-  revert b; decide
+  dsimp only; rw [kgSimdIns8_zero_0]
+  refine ⟨?_, ?_, ?_⟩
+  · simp only [LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16.lane64, bvInsertBits]; bv_solve
+  · simp only [LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16.lane64, bvInsertBits]; bv_solve
+  · apply BitVec.eq_of_getLsbD_eq; intro k hk
+    have hL : ∀ i : Fin 2,
+        LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16.lane64
+          (Ntt768SimdBase.simdZip2_2d
+            (0x000000000000000000000000001f0200#128 ^^^ ((0x000000000000000000000000001f0200#128 ^^^ b.zeroExtend 128) &&& 0xffffffffffffffffffffffffff0000ff#128))
+            (((b.zeroExtend 128 ^^^ 0x000000000000000000000000001f0300#128) &&& 0xffffffffffffffffffffffffff0000ff#128) ^^^ 0x000000000000000000000000001f0300#128)) i =
+        LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16.lane64 0#128 i := by
+      intro i; fin_cases i <;>
+        (simp only [Ntt768SimdBase.simdZip2_2d, LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16.lane64]; bv_solve)
+    have h1 := congrArg (fun x => x.getLsbD (k % 64)) (hL ⟨k / 64, by omega⟩)
+    simp only [LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16.lane64, BitVec.getLsbD_extractLsb',
+      show k % 64 < 64 by omega, decide_true, Bool.true_and, show 64 * (k / 64) + k % 64 = k by omega] at h1
+    exact h1
 
 private theorem b9Lane4_eq_dualLane (rho : List (BitVec 8)) (c : BitVec 64) :
     b9Lane4 c = KeccakNeonDefs.dualLane (SampleNttLoopDefs.shake128InitState rho (c.truncate 8) 2#8)
@@ -5745,31 +6846,62 @@ private theorem extBuf_addCst7Halves_matches {bases : Nat → BitVec 64} {eb : E
     · cases hEq; exact ⟨by dsimp [addCst7Halves, MemW.bytes]; omega, by simp only [ExtVal.Matches, MemW.bytes, hHi]; exact Val.decodeLE_encodeLE .w64 rfl⟩
     · exact hSl off w ev hMem
 
+private def addCst7HalvesFast (fb : KgFastBuf) : KgFastBuf :=
+  let sl1 := kgTrieStore 2384 .w64 (.val (.int .w64 0#64)) fb.slots
+  let sl2 := kgTrieStore 2392 .w64 (.val (.int .w64 4#64)) sl1
+  { fb with slots := sl2 }
+
+private def addCst7HalvesClean (eb : ExtBuf) : ExtBuf :=
+  let s1 := (2384, MemW.w64, ExtVal.val (.int .w64 0#64)) :: MlKemV5SymEngine.dropOverlapSlots 2384 8 eb.slots
+  let s2 := (2392, MemW.w64, ExtVal.val (.int .w64 4#64)) :: MlKemV5SymEngine.dropOverlapSlots 2392 8 s1
+  { eb with slots := s2 }
+
+private theorem extBuf_addCst7HalvesClean_matches {bases : Nat → BitVec 64} {eb : ExtBuf} {c : BufCell}
+    (hM : eb.Matches bases c) (hSlot : lookupSlot 2384 .w128 eb.slots = some (.val (.v128 kgCst7Vec))) :
+    (addCst7HalvesClean eb).Matches bases c := by
+  have hOrig := extBuf_addCst7Halves_matches hM hSlot
+  rcases hOrig with ⟨bs, hC, hL, hB, hCb, hCh, hSl⟩
+  refine ⟨bs, hC, hL, hB, hCb, hCh, fun off w ev hMem => ?_⟩
+  rcases List.mem_cons.mp hMem with h1 | hR1
+  · cases h1; exact hSl 2392 .w64 _ (List.mem_cons_of_mem _ List.mem_cons_self)
+  · have hIn1 := ((kg_mem_dropOverlapSlots 2392 8 _ (off, w, ev)).mp hR1).1
+    rcases List.mem_cons.mp hIn1 with h2 | hR2
+    · cases h2; exact hSl 2384 .w64 _ List.mem_cons_self
+    · exact hSl off w ev (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ ((kg_mem_dropOverlapSlots 2384 8 _ (off, w, ev)).mp hR2).1))
+
 private def compactEval (ab0 : BitVec 64) (envCtx : Arm64EnvCtx)
     (c : BitVec 64) (f : Nat → BitVec 128) (stack : List (BitVec 8)) :=
-  match stepKgExtBr kgExtCfg kgSymMap kgAllocaMap (kgBlk 144) (b144EntrySArgs c)
-      (mkKgExtBuf ab0 (some f) [(64, kgCst7Vec)] [] stack :: kgRoExtBufs envCtx) with
-  | some (145, s145, eb145s) =>
-      match stepKgExtOps kgExtCfg kgSymMap kgAllocaMap ((kgBlk 145).ops.take 118) s145.reverse eb145s with
-      | some (e145a, eb145a :: ro145a) =>
-          match stepKgExtOps kgExtCfg kgSymMap kgAllocaMap ((kgBlk 145).ops.drop 118) e145a
-              (addCst7Halves eb145a :: ro145a) with
-          | some (e145b, eb145bs) =>
-              match (kgBlk 145).term with
-              | .br 146 argVs =>
-                  let s146 := forceExtValList (argVs.map (extEnvGet e145b))
-                  match runKgExtPath mlkemV5KyberKg_l1 [none, none, some false] 146 s146 eb145bs with
-                  | some (bEnd, sEnd, ebEnd :: roEnd, conds) =>
-                      some (lookupSlot 2384 .w128 eb145a.slots,
-                        bEnd, sEnd, roEnd, ebEnd.base, ebEnd.len, ebEnd.dq, ebEnd.constBytes,
-                        clobInBoxes ebEnd.clobbered [(2384, 2072)],
-                        (compactOutC16 f).map (fun (p : Nat × BitVec 128) => lookupSlot p.1 .w128 ebEnd.slots),
-                        conds)
-                  | _ => none
-              | _ => none
-          | _ => none
-      | _ => none
-  | _ => none
+  match mkKgFastBuf ab0 (some f) [(64, kgCst7Vec)] [] stack with
+  | none => none
+  | some fb0 =>
+      match mlkemV5KyberKg_l1.blocks[144]?, mlkemV5KyberKg_l1.blocks[145]? with
+      | some blk144, some blk145 =>
+          match stepKgFastBr kgExtCfg kgSymMap kgAllocaMap blk144 (b144EntrySArgs c) fb0 (kgRoExtBufs envCtx) with
+          | some (b145, s145, fb145) =>
+              if b145 == 145 then
+                match stepKgFastOps kgExtCfg kgSymMap kgAllocaMap (blk145.ops.take 118) (KGChunkEnv.ofArgs s145) fb145 (kgRoExtBufs envCtx) with
+                | some (fe145a, fb145a) =>
+                    match stepKgFastOps kgExtCfg kgSymMap kgAllocaMap (blk145.ops.drop 118) fe145a (addCst7HalvesFast fb145a) (kgRoExtBufs envCtx) with
+                    | some (fe145b, fb145b) =>
+                        match blk145.term with
+                        | .br nb146 argVs =>
+                            if nb146 == 146 then
+                              let s146 := forceExtValList (argVs.map (kgEnvGetFE fe145b))
+                              match runKgFastPath [none, none, some false] 146 s146 fb145b (kgRoExtBufs envCtx) with
+                              | some (bEnd, sEnd, fbEnd, conds) =>
+                                  some (kgTrieLookup 2384 .w128 fb145a.slots,
+                                    bEnd, sEnd, kgRoExtBufs envCtx, fbEnd.base, fbEnd.len, fbEnd.dq, fbEnd.constBytes,
+                                    clobInBoxes fbEnd.clobbered [(2384, 2072)],
+                                    (compactOutC16 f).map (fun (p : Nat × BitVec 128) => kgTrieLookup p.1 .w128 fbEnd.slots),
+                                    conds)
+                              | none => none
+                            else none
+                        | _ => none
+                    | none => none
+                | none => none
+              else none
+          | none => none
+      | _, _ => none
 
 set_option maxRecDepth 4096 in
 private theorem compact_path_ok (ab0 : BitVec 64) (envCtx : Arm64EnvCtx)
@@ -5844,6 +6976,13 @@ private theorem kg_stepExtBr_preserves_bases {ecfg : ExtCfg}
       rcases hBr with ⟨_, _, rfl⟩
       exact MlKemV5SymEngine.stepExtOpsFast_preserves_bases hOps hB
 
+private theorem addCst7HalvesFast_equiv {fb : KgFastBuf} {eb : ExtBuf} (hEq : fb.Equiv eb) :
+    (addCst7HalvesFast fb).Equiv (addCst7HalvesClean eb) := by
+  rcases hEq with ⟨h1, h2, h3, h4, h5, h6, h7, hTr⟩
+  refine ⟨h1, h2, h3, h4, h5, h6, h7, ?_⟩
+  have hS1 := kgTrieStore_equiv hTr (by omega : 2384 % 8 = 0) (Or.inl rfl) (.val (.int .w64 0#64))
+  exact kgTrieStore_equiv hS1 (by omega : 2392 % 8 = 0) (Or.inl rfl) (.val (.int .w64 4#64))
+
 private theorem compact_b144_b148_bufReaches
     {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {Stop : StepOutcome → BufMem → Prop} {rs : RegEnv}
@@ -5866,80 +7005,124 @@ private theorem compact_b144_b148_bufReaches
   let bases := kgBasesFn (ab 0) envCtx
   have hSp64 : SpillsMatch stack [(64, kgCst7Vec)] := fun p hp => by
     simp only [List.mem_singleton] at hp; subst hp; exact ⟨by decide, hCst64⟩
-  have hM0 := mkKgExtBufs_matches (ab 0) envCtx (some f) [(64, kgCst7Vec)] [] hLen
-    (fun g k hEq hFit => by cases hEq; exact (encodeLE_w128_word128OfBytesLE (by omega)).symm)
-    hSp64 (cache8Match_nil _ _)
-  have hB0 : ∀ i eb, (mkKgExtBuf (ab 0) (some f) [(64, kgCst7Vec)] [] stack :: kgRoExtBufs envCtx)[i]? = some eb →
-      eb.base = bases i := kgBasesFn_agree_with_ro (ab 0) envCtx _ rfl
   have hEval := compact_path_ok (ab 0) envCtx c f stack
   unfold compactEval at hEval
-  cases h144 : stepKgExtBr kgExtCfg kgSymMap kgAllocaMap (kgBlk 144) (b144EntrySArgs c)
-      (mkKgExtBuf (ab 0) (some f) [(64, kgCst7Vec)] [] stack :: kgRoExtBufs envCtx) with
-  | none => simp [h144] at hEval
-  | some p144 =>
-    rcases p144 with ⟨b145, s145, eb145s⟩
-    by_cases hB145 : b145 = 145
-    · subst hB145
-      simp only [h144] at hEval
-      cases h145a : stepKgExtOps kgExtCfg kgSymMap kgAllocaMap ((kgBlk 145).ops.take 118) s145.reverse eb145s with
-        | none => simp [h145a] at hEval
-        | some p145a =>
-          rcases p145a with ⟨e145a, eb145as⟩
-          cases eb145as with
-          | nil => simp [h145a] at hEval
-          | cons eb145a ro145a =>
-            simp only [h145a] at hEval
-            cases h145b : stepKgExtOps kgExtCfg kgSymMap kgAllocaMap ((kgBlk 145).ops.drop 118) e145a
-                (addCst7Halves eb145a :: ro145a) with
-            | none => simp [h145b] at hEval
-            | some p145b =>
-              rcases p145b with ⟨e145b, eb145bs⟩
-              simp only [h145b] at hEval
-              cases hT145 : (kgBlk 145).term with
-              | br nb146 argVs =>
-                by_cases hNb146 : nb146 = 146
-                · subst hNb146
-                  simp only [hT145] at hEval
-                  cases hRest : runKgExtPath mlkemV5KyberKg_l1 [none, none, some false] 146
-                      (forceExtValList (argVs.map (extEnvGet e145b))) eb145bs with
-                  | none => simp [hRest] at hEval
-                  | some pRest =>
-                    rcases pRest with ⟨bEnd, sEnd, ebEndS, conds⟩
-                    cases ebEndS with
-                    | nil => simp [hRest] at hEval
-                    | cons ebEnd roEnd =>
-                      simp only [hRest, Option.some.injEq, Prod.mk.injEq] at hEval
-                      rcases hEval with ⟨hSlot2384, rfl, rfl, rfl, hBaseEnd, hLenEnd, hDqEnd, hCbEnd, hClobEnd, hOut16Eq, rfl⟩
-                      rw [stepKgExtBr_eq] at h144
-                      rw [stepKgExtOps_eq] at h145a h145b
+  cases hMk : mkKgFastBuf (ab 0) (some f) [(64, kgCst7Vec)] [] stack with
+  | none => rw [hMk] at hEval; cases hEval
+  | some fb0 =>
+    rw [hMk] at hEval; dsimp only at hEval
+    cases hBlk144 : mlkemV5KyberKg_l1.blocks[144]? with
+    | none => rw [hBlk144] at hEval; cases hEval
+    | some blk144 =>
+      cases hBlk145 : mlkemV5KyberKg_l1.blocks[145]? with
+      | none => rw [hBlk144, hBlk145] at hEval; cases hEval
+      | some blk145 =>
+        rw [hBlk144, hBlk145] at hEval; dsimp only at hEval
+        cases h144F : stepKgFastBr kgExtCfg kgSymMap kgAllocaMap blk144 (b144EntrySArgs c) fb0 (kgRoExtBufs envCtx) with
+        | none => rw [h144F] at hEval; cases hEval
+        | some p144 =>
+          rcases p144 with ⟨b145, s145, fb145⟩
+          by_cases hB145 : b145 = 145
+          · subst hB145
+            simp only [h144F, beq_self_eq_true, ↓reduceIte] at hEval
+            cases h145aF : stepKgFastOps kgExtCfg kgSymMap kgAllocaMap (blk145.ops.take 118) (KGChunkEnv.ofArgs s145) fb145 (kgRoExtBufs envCtx) with
+            | none => rw [h145aF] at hEval; cases hEval
+            | some p145a =>
+              rcases p145a with ⟨fe145a, fb145a⟩
+              rw [h145aF] at hEval; dsimp only at hEval
+              cases h145bF : stepKgFastOps kgExtCfg kgSymMap kgAllocaMap (blk145.ops.drop 118) fe145a (addCst7HalvesFast fb145a) (kgRoExtBufs envCtx) with
+              | none => rw [h145bF] at hEval; cases hEval
+              | some p145b =>
+                rcases p145b with ⟨fe145b, fb145b⟩
+                rw [h145bF] at hEval; dsimp only at hEval
+                cases hT145 : blk145.term with
+                | br nb146 argVs =>
+                  by_cases hNb146 : nb146 = 146
+                  · subst hNb146
+                    simp only [hT145, beq_self_eq_true, ↓reduceIte] at hEval
+                    cases hRestF : runKgFastPath [none, none, some false] 146
+                        (forceExtValList (argVs.map (kgEnvGetFE fe145b))) fb145b (kgRoExtBufs envCtx) with
+                    | none => rw [hRestF] at hEval; cases hEval
+                    | some pRest =>
+                      rcases pRest with ⟨bEnd, sEnd, fbEnd, conds⟩
+                      rw [hRestF] at hEval
+                      simp only [Option.some.injEq, Prod.mk.injEq] at hEval
+                      rcases hEval with ⟨hSlot2384F, rfl, rfl, _, hBaseEnd, hLenEnd, hDqEnd, hCbEnd, hClobEnd, hOut16EqF, rfl⟩
+                      unfold mkKgFastBuf at hMk
+                      simp only [Option.map_eq_some_iff] at hMk
+                      rcases hMk with ⟨tr0, hInitTr, rfl⟩
+                      let raw := [(64, kgCst7Vec)].map (fun p => (p.1, MemW.w128, ExtVal.val (.v128 p.2))) ++ ([] : List (Nat × ExtVal)).map (fun p => (p.1, MemW.w64, p.2))
+                      let eb0Init : ExtBuf :=
+                        { base := ab 0, len := 25440, dq := .full, constBytes := some stack, readConst := false,
+                          chunk16 := some f, slots := kgInitListAux raw.reverse [], clobbered := [] }
+                      have hTr0Eq : kgTrieEquiv tr0 (kgInitListAux raw.reverse []) :=
+                        kgInitSlotsAux_equiv raw.reverse
+                          (And.intro (And.intro (fun _ h => (nomatch h)) (fun _ h => (nomatch h)))
+                            (fun _ _ => by simp [MlKemV5SymEngine.NatTrie.get?])) hInitTr
+                      let fb0Init : KgFastBuf :=
+                        { base := ab 0, len := 25440, dq := .full, constBytes := some stack,
+                          readConst := false, chunk16 := some f, slots := tr0, clobbered := [] }
+                      have hFb0Eq : KgFastBuf.Equiv fb0Init eb0Init :=
+                        ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, hTr0Eq⟩
+                      have hM0 : ExtBufsMatch bases (eb0Init :: kgRoExtBufs envCtx)
+                          (BufCell.init (ab 0) .full stack :: kgRoBufCells envCtx) := by
+                        have hOrig := mkKgExtBufs_matches (ab 0) envCtx (some f) [(64, kgCst7Vec)] [] hLen
+                          (fun g k hEq hFit => by cases hEq; exact (encodeLE_w128_word128OfBytesLE (by omega)).symm)
+                          hSp64 (cache8Match_nil _ _)
+                        rcases MlKemV5SymEngine.extBufsMatch_cons_elim hOrig with ⟨c0, roM, hEqM, hM0', hMRo⟩
+                        cases hEqM
+                        refine MlKemV5SymEngine.extBufsMatch_cons ?_ hMRo
+                        rcases hM0' with ⟨bs, hC0, hL0, hB0', hCb0, hCh0, hSl0⟩
+                        refine ⟨bs, hC0, hL0, hB0', hCb0, hCh0, fun off w ev hMem => ?_⟩
+                        rcases kgInitListAux_subset raw.reverse [] (off, w, ev) hMem with hInRev | hNil
+                        · exact hSl0 off w ev (List.mem_reverse.mp hInRev)
+                        · cases hNil
+                      have hB0 : ∀ i eb, (eb0Init :: kgRoExtBufs envCtx)[i]? = some eb → eb.base = bases i :=
+                        kgBasesFn_agree_with_ro (ab 0) envCtx _ rfl
+                      obtain ⟨eb145, h144, hEq145⟩ := stepKgFastBr_sound hFb0Eq h144F
+                      obtain ⟨eb145a, h145a, hEq145a⟩ := stepKgFastOps_sound _ (KGChunkEnv.toList_ofArgs s145) hEq145 h145aF
+                      have hEq145a' := addCst7HalvesFast_equiv hEq145a
+                      obtain ⟨eb145b, h145b, hEq145b⟩ := stepKgFastOps_sound _ rfl hEq145a' h145bF
+                      rw [← MlKemV5SymEngine.stepExtOpsFast_eq] at h145a h145b
+                      have hArgsMap : argVs.map (kgEnvGetFE fe145b) = argVs.map (extEnvGet fe145b.toList) :=
+                        List.map_congr_left fun v _ => kgEnvGetFE_eq rfl v
+                      rw [hArgsMap] at hRestF
+                      obtain ⟨ebEnd, hRest, hEqEnd⟩ := runKgFastPath_sound [none, none, some false] hEq145b hRestF
+                      have hSlot2384 : lookupSlot 2384 .w128 eb145a.slots = some (.val (.v128 kgCst7Vec)) := by
+                        rw [← kgTrieLookup_eq hEq145a.2.2.2.2.2.2.2 2384 .w128]; exact hSlot2384F
+                      rcases hEqEnd with ⟨hEB, hEL, hEDq, hECb, _, _, hECl, hETr⟩
+                      rw [hEB] at hBaseEnd; rw [hEL] at hLenEnd; rw [hEDq] at hDqEnd; rw [hECb] at hCbEnd; rw [hECl] at hClobEnd
+                      have hOut16Eq : (compactOutC16 f).map (fun (p : Nat × BitVec 128) => lookupSlot p.1 .w128 ebEnd.slots) =
+                          (compactOutC16 f).map (fun p => some (.val (.v128 p.2))) := by
+                        rw [← hOut16EqF]; exact List.map_congr_left fun p _ => (kgTrieLookup_eq hETr p.1 .w128).symm
                       have hB145s := kg_stepExtBr_preserves_bases h144 hB0
                       have hB145a := MlKemV5SymEngine.stepExtOpsFast_preserves_bases h145a hB145s
-                      have hB145a' : ∀ i eb, (addCst7Halves eb145a :: ro145a)[i]? = some eb → eb.base = bases i := by
+                      have hB145a' : ∀ i eb, (addCst7HalvesClean eb145a :: kgRoExtBufs envCtx)[i]? = some eb → eb.base = bases i := by
                         intro i eb hi; cases i with
                         | zero => simp only [List.getElem?_cons_zero, Option.some.injEq] at hi; subst hi; exact hB145a 0 eb145a rfl
                         | succ j => exact hB145a (j + 1) eb hi
                       have hB145b := MlKemV5SymEngine.stepExtOpsFast_preserves_bases h145b hB145a'
                       refine MlKemV5SymEngine.bufReaches_br_of_stepExtOpsFast_rel (bases := bases)
-                        (hBlk := show mlkemV5KyberKg_l1.blocks[144]? = some (kgBlk 144) from rfl)
+                        (hBlk := hBlk144)
                         (fun _ => hAlign) hB0 (kgSymMap_ok (ab 0) envCtx) (kgAllocaMap_ok ab envCtx)
                         h144 (MlKemV5SymEngine.extEnvMatches_map_eval (by rfl)) hM0 fun args145 m145 hArgs145 hM145 => ?_
-                      have hOps145 : (promoteBlock Mem2RegPlan.empty 145 (kgBlk 145)).ops =
-                          ((kgBlk 145).ops.take 118).map .orig ++ (((kgBlk 145).ops.drop 118).map .orig ++ []) := by
+                      have hOps145 : (promoteBlock Mem2RegPlan.empty 145 blk145).ops =
+                          (blk145.ops.take 118).map .orig ++ ((blk145.ops.drop 118).map .orig ++ []) := by
                         simp only [promoteBlock, Mem2RegPlan.empty, List.append_nil, ← List.map_append,
                           List.take_append_drop, kg_promoteOps_empty_eq_map_orig]
-                      refine BufReaches.step_blk_eq (b := 145) (blk := kgBlk 145) rfl hOps145 ?_
+                      refine BufReaches.step_blk_eq (b := 145) (blk := blk145) hBlk145 hOps145 ?_
                       refine MlKemV5SymEngine.bufFuncMReaches_of_stepExtOpsFast_rel (bases := bases)
                         (fun _ => hAlign) hB145s (kgSymMap_ok (ab 0) envCtx) (kgAllocaMap_ok ab envCtx)
                         h145a (List.forall₂_reverse_iff.mpr hArgs145) hM145 fun env145a m145a hEnv145a hM145a => ?_
                       rcases MlKemV5SymEngine.extBufsMatch_cons_elim hM145a with ⟨c0a, mRestA, rfl, hMc0a, hMrestA⟩
-                      have hM145a' : ExtBufsMatch bases (addCst7Halves eb145a :: ro145a) (c0a :: mRestA) :=
-                        MlKemV5SymEngine.extBufsMatch_cons (extBuf_addCst7Halves_matches hMc0a hSlot2384) hMrestA
+                      have hM145a' : ExtBufsMatch bases (addCst7HalvesClean eb145a :: kgRoExtBufs envCtx) (c0a :: mRestA) :=
+                        MlKemV5SymEngine.extBufsMatch_cons (extBuf_addCst7HalvesClean_matches hMc0a hSlot2384) hMrestA
                       refine MlKemV5SymEngine.bufFuncMReaches_of_stepExtOpsFast_rel (bases := bases)
                         (fun _ => hAlign) hB145a' (kgSymMap_ok (ab 0) envCtx) (kgAllocaMap_ok ab envCtx)
                         h145b hEnv145a hM145a' fun env145b m145b hEnv145b hM145b => ?_
                       simp only [evalPromotedOps, hT145, evalPromotedTerm]
                       refine BufFuncMReaches.ret ?_
-                      have hArgs146 : ExtEnvMatches bases (forceExtValList (argVs.map (extEnvGet e145b))) (envGetList env145b argVs) := by
+                      have hArgs146 : ExtEnvMatches bases (forceExtValList (argVs.map (extEnvGet fe145b.toList))) (envGetList env145b argVs) := by
                         rw [forceExtValList_eq]; exact MlKemV5SymEngine.extEnvGetList_matches hEnv145b argVs
                       refine bufReaches_of_runKgExtPath hAlign [none, none, some false] 146 149 _ _ _ _ _ _ _
                         hB145b hRest (fun p hp v hv => by simp only [List.mem_singleton] at hp; subst hp; simpa [ExtVal.Matches] using hv)
@@ -5959,9 +7142,10 @@ private theorem compact_b144_b148_bufReaches
                         slice512_eq_of_chunks16 hLen hLen' (by omega) (by omega) (by omega) fun j hj =>
                           (hOut16 _ (by simp only [compactOutC16, List.mem_flatMap, List.mem_map, List.mem_range]; exact ⟨r, hr, j, hj, rfl⟩)).2
                       exact hCont stack' hLen' hPres (hRow 0 (by omega)) (hRow 1 (by omega)) (hRow 2 (by omega)) (hRow 3 (by omega))
-                · rw [hT145] at hEval; split at hEval <;> simp_all
-              | _ => rw [hT145] at hEval; simp at hEval
-    · simp only [h144] at hEval; split at hEval <;> simp_all
+                  · simp only [hT145, beq_iff_eq, hNb146, ↓reduceIte] at hEval; cases hEval
+                | condBr _ _ _ _ _ | switch _ _ _ | ret _ | tailCall _ _ | tailCallInd _ _ | unreachable =>
+                    rw [hT145] at hEval; cases hEval
+          · simp only [h144F, beq_iff_eq, hB145, ↓reduceIte] at hEval; cases hEval
 
 /-! ### 7B. Writeback (`b149..b152 → b3`) via `wpOps_kgExt_seg` & `wpOps_call_memcpy_full` -/
 

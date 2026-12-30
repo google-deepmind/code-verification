@@ -9,7 +9,6 @@ limitations under the License.
 
 module
 
-public import ProofLib.Core.Pure
 public import CaseStudies.Hashbrown.Proofs.Pure.Defs
 public import CaseStudies.Hashbrown.Proofs.Pure.ControlGroup
 public import CaseStudies.Hashbrown.Proofs.Pure.CliModel
@@ -44,7 +43,7 @@ compliant — zero ISA, `Process`, `Spec.Top`, or separation-logic imports).
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace CaseStudies.Hashbrown.Pure
 
@@ -1552,11 +1551,11 @@ theorem SwissTableInv_remove_deleted {entries : List BucketEntry} {growthLeft it
         · exact hold
 
 /-- 8-bit mask of `TAG_EMPTY` lanes in the group starting at `idx` (`hashbrown_remove` `0x225f38`). -/
-def removeEmptyMaskAfter (entries : List BucketEntry) (idx : Nat) : BitVec 8 :=
+@[expose] def removeEmptyMaskAfter (entries : List BucketEntry) (idx : Nat) : BitVec 8 :=
   packMask8 (fun l => groupLaneByte entries idx l == TAG_EMPTY)
 
 /-- 8-bit mask of `TAG_EMPTY` lanes in the group ending right before `idx` (`hashbrown_remove` `0x225f48`). -/
-def removeEmptyMaskBefore (entries : List BucketEntry) (idx : Nat) : BitVec 8 :=
+@[expose] def removeEmptyMaskBefore (entries : List BucketEntry) (idx : Nat) : BitVec 8 :=
   packMask8 (fun l => groupLaneByte entries (groupBeforeOffset entries.length idx) l == TAG_EMPTY)
 
 private theorem add_sub_mod_cancel {x d B : Nat} (hd : d ≤ B) :

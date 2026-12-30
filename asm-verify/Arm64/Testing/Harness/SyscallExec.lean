@@ -15,10 +15,11 @@ public import Arm64.Trusted
 # Deterministic Executable Linux Syscall Runner for Testing (`Arm64.Testing.Harness.SyscallExec`)
 
 - **Layer / Role**: Untrusted testing harness (`Lib::Arm64Testing`, `Role::Test`, outside the TCB).
-- **Purpose & Key Exports**: Provides deterministic executable witnesses for all 15 relational Linux
-  AArch64 syscalls (`read`, `mmap`, `mremap`, `sched_getaffinity`, `clock_gettime`, `getrandom`,
-  `pread64`, `getdents64`, `readlinkat`, `ppoll`, `connect`, `sendto`, `recvfrom`, `getsockopt`,
-  `shutdown`) alongside the 42 deterministic syscall handlers in `Arm64.Trusted.Syscalls`:
+  - **Purpose & Key Exports**: Provides deterministic executable witnesses for all 18 relational Linux
+  AArch64 syscalls (`read`, `mmap`, `mremap`, `madvise`, `sched_getaffinity`, `prctl`,
+  `clock_gettime`, `getrandom`, `pread64`, `getdents64`, `readlinkat`, `ppoll`, `epoll_pwait`,
+  `connect`, `sendto`, `recvfrom`, `getsockopt`, `shutdown`) alongside the 46 deterministic syscall
+  handlers in `Arm64.Trusted.Syscalls`:
   - `findMappedByte`, `findUnmappedAreaLoop`, `findUnmappedArea`, `sanitizeMmapAddr`: low-to-high
     page-aligned unmapped-gap search and candidate sanitization over `[MMAP_MIN_ADDR, USER_VA_LIMIT)`.
   - `execReadWith` / `execReadDefault`, `execMmapWith` / `execMmapDefault`,
@@ -108,14 +109,31 @@ def execMmapWith (cand : BitVec 64) (s : State) : State :=
   let len := (s.readReg64 Reg.x1).toNat
   let prot := s.readReg64 Reg.x2
   let flags := s.readReg64 Reg.x3
-  if (prot != MMAP_PROT_RW && prot != MMAP_PROT_NONE) ||
-      (flags != MMAP_FLAGS_PRIVATE_ANON && flags != MMAP_FLAGS_PRIVATE_ANON_STACK &&
-        flags != MMAP_FLAGS_PRIVATE_ANON_FIXED) ||
+  if (prot != MMAP_PROT_RW && prot != MMAP_PROT_NONE && prot != MMAP_PROT_READ) ||
+      !mmapFlagsSupported flags ||
       s.readReg64 Reg.x5 != 0#64 then
-    s.setStatus (.Exception "unmodeled mmap (only anonymous private mappings, PROT_NONE or PROT_READ|PROT_WRITE)")
+    s.setStatus (.Exception "unmodeled mmap (only anonymous private mappings, PROT_NONE, PROT_READ, or PROT_READ|PROT_WRITE)")
   else if len == 0 then
     (s.writeReg64 Reg.x0 (-EINVAL)).advancePC
-  else if flags == MMAP_FLAGS_PRIVATE_ANON_FIXED then
+  else if !decide (len ≤ 2 ^ 64 - PAGE_SIZE) then
+    (s.writeReg64 Reg.x0 (-ENOMEM)).advancePC
+  else if (flags &&& MAP_FIXED_NOREPLACE) != 0#64 then
+    let addr := s.readReg64 Reg.x0
+    let size := pageAlignUp len
+    if !decide (addr.toNat + size ≤ 2 ^ 48) then
+      (s.writeReg64 Reg.x0 (-ENOMEM)).advancePC
+    else if addr.toNat % PAGE_SIZE != 0 then
+      (s.writeReg64 Reg.x0 (-EINVAL)).advancePC
+    else if addr.toNat < MMAP_MIN_ADDR then
+      if !s.mem.canMap addr size then
+        (s.writeReg64 Reg.x0 (-EPERM)).advancePC
+      else
+        s.setStatus (.Exception "unmodeled MAP_FIXED_NOREPLACE address below MMAP_MIN_ADDR")
+    else if !s.mem.canMap addr size then
+      (s.writeReg64 Reg.x0 (-EEXIST)).advancePC
+    else
+      execMmapAt s addr size prot
+  else if (flags &&& MAP_FIXED) != 0#64 then
     let addr := s.readReg64 Reg.x0
     let size := pageAlignUp len
     if addr.toNat % PAGE_SIZE != 0 || addr.toNat < MMAP_MIN_ADDR ||
@@ -311,8 +329,13 @@ def execClockGettimeWith (ts : Timespec) (s : State) : State :=
   let tp  := s.readReg64 Reg.x1
   if clk.toNat > 7 then
     s.setStatus (.Exception "unmodeled clock_gettime clockid")
-  else if !s.mem.canWrite tp 16 then
+  else if !decide (tp.toNat + TIMESPEC_SIZE ≤ USER_VA_LIMIT) then
     (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
+  else if !s.mem.canWrite tp TIMESPEC_SIZE then
+    if s.mem.canWrite tp 1 then
+      s.setStatus (.Exception "unmodeled clock_gettime partial-fault tp")
+    else
+      (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
   else
     ((s.setMem (s.mem.writeBytes tp (encodeTimespec ts))).writeReg64 Reg.x0 0#64).advancePC
 
@@ -352,7 +375,7 @@ def isSocketErrnoB (e : BitVec 64) : Bool :=
   e == EACCES || e == EPERM || e == EADDRINUSE || e == EADDRNOTAVAIL || e == EAFNOSUPPORT ||
   e == EAGAIN || e == EALREADY || e == EBADF || e == ECONNABORTED || e == ECONNREFUSED ||
   e == ECONNRESET || e == EFAULT || e == EHOSTDOWN || e == EHOSTUNREACH || e == EINTR ||
-  e == EISCONN || e == ENETDOWN || e == ENETUNREACH || e == ENOBUFS || e == ENOMEM ||
+  e == EISCONN || e == EMSGSIZE || e == ENETDOWN || e == ENETUNREACH || e == ENOBUFS || e == ENOMEM ||
   e == ENONET || e == ENOPROTOOPT || e == ENOTSOCK || e == EOPNOTSUPP || e == EPIPE ||
   e == EPROTO || e == EPROTOTYPE || e == ETIMEDOUT
 
@@ -423,7 +446,7 @@ def execPread64WithResult (byteFn : Nat → BitVec 8) (abi : AsmCore.SyscallAbi)
     | .ok (fd, desc) =>
       if desc.kind == .oPath then
         AsmCore.SyscallResult.retVal mem os (-EBADF)
-      else if match desc.kind with | .socket _ => true | _ => false then
+      else if match desc.kind with | .socket _ | .pipeEnd _ _ => true | _ => false then
         AsmCore.SyscallResult.retVal mem os (-ESPIPE)
       else if desc.kind == .stdio then
         match os.fs.stdioKindOf fd desc with
@@ -509,7 +532,8 @@ def execGetdents64WithResult (reverseOrder : Bool := false) (abi : AsmCore.Sysca
     match desc.kind with
     | .oPath => AsmCore.SyscallResult.retVal mem os (-EBADF)
     | .custom _ => AsmCore.SyscallResult.trap mem os "unmodeled non-file fd"
-    | .localFile | .memfd | .stdio | .socket _ | .devUrandom => AsmCore.SyscallResult.retVal mem os (-ENOTDIR)
+    | .localFile | .memfd | .stdio | .socket _ | .devUrandom | .eventfd _ | .epoll _ | .pipeEnd _ _ =>
+      AsmCore.SyscallResult.retVal mem os (-ENOTDIR)
     | .localDir =>
       match os.fs.tree.pathOf desc.ino with
       | none => AsmCore.SyscallResult.retVal mem os (-ENOENT)
@@ -705,7 +729,7 @@ def execPpollWithResult (choice : PpollChoice) (abi : AsmCore.SyscallAbi)
           if fd.slt 0#32 then true
           else
             match os.fs.fds (fd.zeroExtend 64) with
-            | none => true
+            | none => !decide (fd.toNat < 3) || os.fs.isStdioClosed fd.toNat
             | some desc =>
               match desc.kind with
               | .oPath => true
@@ -1096,22 +1120,26 @@ def execRecvfromWithResult (choice : RecvfromChoice) (abi : AsmCore.SyscallAbi)
             else
               let klen : Nat := if st == .dgram then 16 else 0
               let copyLen := min userLen.toNat klen
-              if !mem.canWrite addrlenPtr 4 ||
-                  (copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ vaLim) ||
-                    !mem.canWrite srcAddr copyLen)) then
-                if !mem.canWrite addrlenPtr 1 ||
-                    (copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ vaLim) ||
-                      !mem.canWrite srcAddr 1)) then
+              if !mem.canWrite addrlenPtr 4 then
+                if !mem.canWrite addrlenPtr 1 then
                   AsmCore.SyscallResult.retVal mem os EFAULT_RET
                 else
-                  AsmCore.SyscallResult.trap mem os "unmodeled recvfrom partial-fault srcAddr"
-              else if bufWritable then
-                let sinBytes := encodeSockaddrIn peer
-                finish fun m =>
-                  let m1 := m.writeBytes addrlenPtr (leBytes32 (BitVec.ofNat 32 klen))
-                  if copyLen > 0 then m1.writeBytes srcAddr (sinBytes.take copyLen) else m1
+                  AsmCore.SyscallResult.trap mem os "unmodeled recvfrom partial-fault addrlen"
               else
-                AsmCore.SyscallResult.retVal mem os EFAULT_RET
+                let mLen := mem.writeBytes addrlenPtr (leBytes32 (BitVec.ofNat 32 klen))
+                if copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ vaLim) ||
+                    !mem.canWrite srcAddr copyLen) then
+                  if !decide (srcAddr.toNat + copyLen ≤ vaLim) || !mem.canWrite srcAddr 1 then
+                    AsmCore.SyscallResult.retVal mLen os EFAULT_RET
+                  else
+                    AsmCore.SyscallResult.trap mem os "unmodeled recvfrom partial-fault srcAddr"
+                else if bufWritable then
+                  let sinBytes := encodeSockaddrIn peer
+                  finish fun m =>
+                    let m1 := m.writeBytes addrlenPtr (leBytes32 (BitVec.ofNat 32 klen))
+                    if copyLen > 0 then m1.writeBytes srcAddr (sinBytes.take copyLen) else m1
+                else
+                  AsmCore.SyscallResult.retVal mem os EFAULT_RET
     if len' > 0 && !mem.canWrite buf len' then
       if !mem.canWrite buf 1 then
         checkSrcAddr false
@@ -1125,7 +1153,7 @@ def execRecvfromWithResult (choice : RecvfromChoice) (abi : AsmCore.SyscallAbi)
     match os.fs.lookupFd rawFd with
     | .errno e => AsmCore.SyscallResult.retVal mem os (-e)
     | .trap msg => AsmCore.SyscallResult.trap mem os msg
-    | .ok (_, desc) =>
+    | .ok (fd, desc) =>
       match desc.kind with
       | .custom _ => AsmCore.SyscallResult.trap mem os "unmodeled custom fd"
       | .socket sock =>
@@ -1140,10 +1168,28 @@ def execRecvfromWithResult (choice : RecvfromChoice) (abi : AsmCore.SyscallAbi)
               doRecv st none
           | .inet _ (.connecting _) =>
             AsmCore.SyscallResult.trap mem os "unmodeled in-progress connect"
-          | .inet .stream .unconnected
+          | .inet .stream .unconnected =>
+            if hasTrunc then
+              AsmCore.SyscallResult.trap mem os "unmodeled recvfrom MSG_TRUNC on stream socket"
+            else if desc.sockRcvShutdown then
+              AsmCore.SyscallResult.retVal mem os 0#64
+            else
+              AsmCore.SyscallResult.retVal mem os (-ENOTCONN)
           | .inet .stream (.connectFailed _) =>
             if hasTrunc then
               AsmCore.SyscallResult.trap mem os "unmodeled recvfrom MSG_TRUNC on stream socket"
+            else if !desc.sockErrCleared then
+              let osCleared := os.setFs (os.fs.setFd fd (some { desc with sockErrCleared := true }))
+              match choice with
+              | .err e =>
+                if isSocketErrnoB e then
+                  AsmCore.SyscallResult.retVal mem osCleared (-e)
+                else
+                  AsmCore.SyscallResult.retVal mem osCleared (if desc.sockRcvShutdown then 0#64 else -ENOTCONN)
+              | _ =>
+                AsmCore.SyscallResult.retVal mem osCleared (if desc.sockRcvShutdown then 0#64 else -ENOTCONN)
+            else if desc.sockRcvShutdown then
+              AsmCore.SyscallResult.retVal mem os 0#64
             else
               AsmCore.SyscallResult.retVal mem os (-ENOTCONN)
           | .inet .stream (.connected peer) =>
@@ -1232,26 +1278,34 @@ def execShutdownWithResult (enotconn : Bool) (_abi : AsmCore.SyscallAbi)
   match os.fs.lookupFd rawFd with
   | .errno e => AsmCore.SyscallResult.retVal mem os (-e)
   | .trap msg => AsmCore.SyscallResult.trap mem os msg
-  | .ok (_, desc) =>
+  | .ok (fd, desc) =>
       match desc.kind with
       | .custom _ => AsmCore.SyscallResult.trap mem os "unmodeled custom fd"
       | .socket sock =>
         if how != SHUT_RD && how != SHUT_WR && how != SHUT_RDWR then
           AsmCore.SyscallResult.retVal mem os (-EINVAL)
         else
+          let setsRcv := how == SHUT_RD || how == SHUT_RDWR
+          let osShut :=
+            if setsRcv && !desc.sockRcvShutdown then
+              os.setFs (os.fs.setFd fd (some { desc with sockRcvShutdown := true }))
+            else os
           match sock with
           | .unix _ =>
             AsmCore.SyscallResult.retVal mem os 0#64
           | .inet _ (.connecting _) =>
             AsmCore.SyscallResult.trap mem os "unmodeled in-progress connect"
+          | .inet .stream .unconnected
+          | .inet .stream (.connectFailed _) =>
+            AsmCore.SyscallResult.retVal mem osShut (-ENOTCONN)
           | .inet _ .unconnected
           | .inet _ (.connectFailed _) =>
             AsmCore.SyscallResult.retVal mem os (-ENOTCONN)
           | .inet _ (.connected _) =>
             if enotconn then
-              AsmCore.SyscallResult.retVal mem os (-ENOTCONN)
+              AsmCore.SyscallResult.retVal mem osShut (-ENOTCONN)
             else
-              AsmCore.SyscallResult.retVal mem os 0#64
+              AsmCore.SyscallResult.retVal mem osShut 0#64
       | _ => AsmCore.SyscallResult.retVal mem os (-ENOTSOCK)
 
 /-- Deterministic executable witness for `execShutdownRel`, parameterized by `enotconn`. -/
@@ -1262,13 +1316,178 @@ def execShutdownWith (enotconn : Bool) (s : State) : State :=
 def execShutdownDefault (s : State) : State :=
   execShutdownWith false s
 
+/-- Default deterministic `SyscallResult` witness for `AsmCore.execEpollPwaitRel`:
+    returns exact ready events for `timeout == 0` level-triggered `eventfd` sets, `0` for other
+    `timeout == 0` polls, and `-EINTR` for non-zero timeouts. -/
+def execEpollPwaitDefaultResult (abi : AsmCore.SyscallAbi) (args : AsmCore.SyscallArgs)
+    (mem : Memory) (os : LinuxOsState) : AsmCore.SyscallResult :=
+  let rawEpfd    := args.a0.truncate 32
+  let eventsPtr  := args.a1
+  let maxevents  := args.a2.truncate 32
+  let timeout    := args.a3.truncate 32
+  let sigmask    := args.a4
+  let sigsetsize := args.a5
+  let evSz       := epollEventSize abi
+  let epMax      := INT_MAX / evSz
+  if sigmask != 0#64 && sigsetsize != 8#64 then
+    AsmCore.SyscallResult.retVal mem os (-EINVAL)
+  else if sigmask != 0#64 then
+    if !decide (sigmask.toNat + 8 ≤ 2 ^ 64) || !mem.allPerm (·.r) sigmask 8 then
+      AsmCore.SyscallResult.retVal mem os EFAULT_RET
+    else
+      AsmCore.SyscallResult.trap mem os "unmodeled epoll_pwait (non-null sigmask)"
+  else
+    match os.fs.lookupFd rawEpfd with
+    | .errno err => AsmCore.SyscallResult.retVal mem os (-err)
+    | .trap msg  => AsmCore.SyscallResult.trap mem os msg
+    | .ok (_, epDesc) =>
+      match epDesc.kind with
+      | .oPath => AsmCore.SyscallResult.retVal mem os (-EBADF)
+      | _ =>
+        if maxevents.slt 1#32 || decide (maxevents.toNat > epMax) then
+          AsmCore.SyscallResult.retVal mem os (-EINVAL)
+        else if !decide (eventsPtr.toNat + maxevents.toNat * evSz ≤ abi.userVaLimit.toNat) then
+          AsmCore.SyscallResult.retVal mem os EFAULT_RET
+        else
+          match epDesc.kind with
+          | .custom _ => AsmCore.SyscallResult.trap mem os "unmodeled custom fd"
+          | .epoll ep =>
+            if !epollInterestSupported os.fs ep then
+              AsmCore.SyscallResult.trap mem os "unmodeled epoll_pwait target fd"
+            else if timeout == 0#32 then
+              if epollAllLevelEventfd os.fs ep then
+                let outEvents := (epollReadyEventfdEvents os.fs ep).take maxevents.toNat
+                if outEvents.isEmpty then
+                  AsmCore.SyscallResult.retVal mem os 0#64
+                else if allEpollEventsWritable abi mem eventsPtr outEvents.length then
+                  AsmCore.SyscallResult.retVal (writeEpollEvents abi mem eventsPtr outEvents) os
+                    (BitVec.ofNat 64 outEvents.length)
+                else if !mem.canWrite eventsPtr 1 then
+                  AsmCore.SyscallResult.retVal mem os EFAULT_RET
+                else
+                  AsmCore.SyscallResult.trap mem os "unmodeled epoll_pwait partial event buffer fault"
+              else
+                AsmCore.SyscallResult.retVal mem os 0#64
+            else
+              AsmCore.SyscallResult.retVal mem os (-EINTR)
+          | _ =>
+            AsmCore.SyscallResult.retVal mem os (-EINVAL)
+
+/-- Default deterministic executable `epoll_pwait` handler. -/
+def execEpollPwaitDefault (s : State) : State :=
+  applySyscallResult s (execEpollPwaitDefaultResult arm64Abi (arm64Args s) s.mem s.os)
+
+/-- Default deterministic `SyscallResult` witness for `AsmCore.execMadviseRel`. -/
+def execMadviseDefaultResult (abi : AsmCore.SyscallAbi) (args : AsmCore.SyscallArgs)
+    (mem : Memory) (os : LinuxOsState) : AsmCore.SyscallResult :=
+  let rawStart := args.a0
+  let addr     := abi.untagAddr rawStart
+  let len      := args.a1.toNat
+  let advice   := (args.a2.truncate 32).signExtend 64
+  let size     := pageAlignUp len
+  let vaLim    := abi.userVaLimit.toNat
+  if advice == MADV_MERGEABLE || advice == MADV_UNMERGEABLE ||
+      advice == MADV_POPULATE_READ || advice == MADV_POPULATE_WRITE ||
+      advice == MADV_COLLAPSE then
+    if rawStart.toNat % PAGE_SIZE != 0 || !decide (len ≤ 2 ^ 64 - PAGE_SIZE) ||
+        !decide (rawStart.toNat + size < 2 ^ 64) then
+      AsmCore.SyscallResult.retVal mem os (-EINVAL)
+    else if len == 0 then
+      AsmCore.SyscallResult.retVal mem os 0#64
+    else if !decide (addr.toNat + size ≤ vaLim) then
+      AsmCore.SyscallResult.trap mem os "madvise range exceeds user VA space"
+    else if os.touchesUnfaultedStack mem addr size then
+      AsmCore.SyscallResult.trap mem os "madvise on unfaulted eager stack region"
+    else if !mem.allPerm (fun p => !p.frozen) addr size then
+      AsmCore.SyscallResult.trap mem os "madvise on frozen memory"
+    else if !mem.allPerm (·.mapped) addr size then
+      if mem.canMap addr size then
+        AsmCore.SyscallResult.retVal mem os (-ENOMEM)
+      else
+        AsmCore.SyscallResult.trap mem os "madvise on partially mapped range"
+    else if advice == MADV_MERGEABLE || advice == MADV_UNMERGEABLE then
+      AsmCore.SyscallResult.retVal mem os 0#64
+    else if advice == MADV_COLLAPSE then
+      AsmCore.SyscallResult.retVal mem os 0#64
+    else if advice == MADV_POPULATE_READ then
+      if !mem.allPerm (·.r) addr size then
+        AsmCore.SyscallResult.retVal mem os (-EINVAL)
+      else if !mem.allMetaReadable addr size then
+        AsmCore.SyscallResult.trap mem os "madvise MADV_POPULATE_READ on lazy-free memory"
+      else
+        AsmCore.SyscallResult.retVal mem os 0#64
+    else
+      if !mem.allPerm (·.w) addr size then
+        AsmCore.SyscallResult.retVal mem os (-EINVAL)
+      else if !mem.allMetaReadable addr size then
+        AsmCore.SyscallResult.trap mem os "madvise MADV_POPULATE_WRITE on lazy-free memory"
+      else
+        AsmCore.SyscallResult.retVal mem os 0#64
+  else
+    AsmCore.execMadvise abi args mem os
+
+/-- Default deterministic executable `madvise` handler. -/
+def execMadviseDefault (s : State) : State :=
+  applySyscallResult s (execMadviseDefaultResult arm64Abi (arm64Args s) s.mem s.os)
+
+/-- Default deterministic `SyscallResult` witness for `AsmCore.execPrctlRel`. -/
+def execPrctlDefaultResult (abi : AsmCore.SyscallAbi) (args : AsmCore.SyscallArgs)
+    (mem : Memory) (os : LinuxOsState) : AsmCore.SyscallResult :=
+  let option := args.a0.truncate 32
+  if option != PR_SET_VMA then
+    AsmCore.SyscallResult.trap mem os "unmodeled prctl option"
+  else if args.a1 != PR_SET_VMA_ANON_NAME then
+    AsmCore.SyscallResult.retVal mem os (-EINVAL)
+  else
+    let rawStart := args.a2
+    let addr     := rawStart
+    let len      := args.a3.toNat
+    let namePtr  := args.a4
+    let pageSize := 4096
+    let size     := (len + (pageSize - 1)) / pageSize * pageSize
+    let vaLim    := abi.userVaLimit.toNat
+    let checkRange : AsmCore.SyscallResult :=
+      if rawStart.toNat % pageSize != 0 || !decide (len ≤ 2 ^ 64 - pageSize) ||
+          !decide (rawStart.toNat + size < 2 ^ 64) then
+        AsmCore.SyscallResult.retVal mem os (-EINVAL)
+      else if len == 0 then
+        AsmCore.SyscallResult.retVal mem os 0#64
+      else if !decide (addr.toNat + size ≤ vaLim) then
+        AsmCore.SyscallResult.trap mem os "prctl PR_SET_VMA_ANON_NAME range exceeds user VA space"
+      else if !mem.allPerm (fun p => !p.frozen) addr size then
+        AsmCore.SyscallResult.trap mem os "prctl PR_SET_VMA_ANON_NAME on frozen memory"
+      else if !mem.allPerm (·.mapped) addr size then
+        if mem.canMap addr size then
+          AsmCore.SyscallResult.retVal mem os (-ENOMEM)
+        else
+          AsmCore.SyscallResult.trap mem os "prctl PR_SET_VMA_ANON_NAME on partially mapped range"
+      else if !mem.allAnon addr size then
+        AsmCore.SyscallResult.retVal mem os (-EBADF)
+      else
+        AsmCore.SyscallResult.retVal mem os 0#64
+    if namePtr == 0#64 then
+      checkRange
+    else
+      match readAnonVmaNameAux mem namePtr ANON_VMA_NAME_MAX_LEN [] with
+      | .trap msg => AsmCore.SyscallResult.trap mem os msg
+      | .errno err => AsmCore.SyscallResult.retVal mem os (-err)
+      | .ok bs =>
+        if !bs.all isValidAnonVmaNameChar then
+          AsmCore.SyscallResult.retVal mem os (-EINVAL)
+        else
+          checkRange
+
+/-- Default deterministic executable `prctl` handler. -/
+def execPrctlDefault (s : State) : State :=
+  applySyscallResult s (execPrctlDefaultResult arm64Abi (arm64Args s) s.mem s.os)
+
 /-- Deterministic table dispatcher matching `Syscall.dispatch` for executable test harnesses. -/
 def dispatchSyscallDefault (table : List (BitVec 64 × (State → State))) (s : State) : State :=
   match table.find? (·.1 == s.readReg64 Reg.x8) with
   | some (_, h) => h s
   | none        => s.setStatus (.Exception "unmodeled syscall (svc)")
 
-/-- Complete 57-syscall deterministic dispatch table mirroring `Syscall.standardTable`. -/
+/-- Complete 64-syscall deterministic dispatch table mirroring `Syscall.standardTable`. -/
 def standardDefaultTable : List (BitVec 64 × (State → State)) :=
   [(SYS_READ, execReadDefault),
    (SYS_WRITE, execWrite),
@@ -1287,6 +1506,7 @@ def standardDefaultTable : List (BitVec 64 × (State → State)) :=
    (SYS_LSEEK, execLseek),
    (SYS_PREAD64, execPread64Default),
    (SYS_PWRITE64, execPwrite64),
+   (SYS_NEWFSTATAT, execNewfstatat),
    (SYS_FSTAT, execFstat),
    (SYS_FSYNC, execFsync),
    (SYS_RENAMEAT2, execRenameat2),
@@ -1302,12 +1522,16 @@ def standardDefaultTable : List (BitVec 64 × (State → State)) :=
    (SYS_STATX, execStatx),
    (SYS_OPENAT2, execOpenat2),
    (SYS_PPOLL, execPpollDefault),
+   (SYS_EVENTFD2, execEventfd2),
+   (SYS_EPOLL_CREATE1, execEpollCreate1),
+   (SYS_EPOLL_CTL, execEpollCtl),
+   (SYS_EPOLL_PWAIT, execEpollPwaitDefault),
    (SYS_BRK, execBrk),
    (SYS_MUNMAP, execMunmap),
    (SYS_MREMAP, execMremapDefault),
    (SYS_MMAP, execMmapDefault),
    (SYS_MPROTECT, execMprotect),
-   (SYS_MADVISE, execMadvise),
+   (SYS_MADVISE, execMadviseDefault),
    (SYS_TKILL, execTkill),
    (SYS_TGKILL, execTgkill),
    (SYS_SIGALTSTACK, execSigaltstack),
@@ -1318,6 +1542,8 @@ def standardDefaultTable : List (BitVec 64 × (State → State)) :=
    (SYS_SET_TID_ADDRESS, execSetTidAddress),
    (SYS_FUTEX, execFutex),
    (SYS_SCHED_GETAFFINITY, execSchedGetaffinityDefault),
+   (SYS_SCHED_YIELD, execSchedYield),
+   (SYS_PRCTL, execPrctlDefault),
    (SYS_GETPID, execGetpid),
    (SYS_GETTID, execGetpid),
    (SYS_SOCKET, execSocket),
@@ -1328,8 +1554,8 @@ def standardDefaultTable : List (BitVec 64 × (State → State)) :=
    (SYS_GETSOCKOPT, execGetsockoptDefault),
    (SYS_SHUTDOWN, execShutdownDefault)]
 
-/-- Deterministic executable default Linux AArch64 syscall runner covering all 57 modeled
-    syscalls (using the `*Default` witnesses for all 15 relational syscalls). -/
+/-- Deterministic executable default Linux AArch64 syscall runner covering all 64 modeled
+    syscalls (using the `*Default` witnesses for all 18 relational syscalls). -/
 def execSyscallDefault (s : State) : State :=
   dispatchSyscallDefault standardDefaultTable s
 
@@ -1559,33 +1785,52 @@ theorem execMmapWith_rel (cand : BitVec 64) (s : State) :
   unfold execMmapRel AsmCore.execMmapRel execMmapWith
   dsimp only [arm64Abi, arm64Args]
   rw [show (BitVec.ofNat 64 USER_VA_LIMIT).toNat = 2 ^ 48 from rfl]
-  cases ((s.readReg64 Reg.x2 != MMAP_PROT_RW && s.readReg64 Reg.x2 != MMAP_PROT_NONE) ||
-      (s.readReg64 Reg.x3 != MMAP_FLAGS_PRIVATE_ANON &&
-        s.readReg64 Reg.x3 != MMAP_FLAGS_PRIVATE_ANON_STACK &&
-        s.readReg64 Reg.x3 != MMAP_FLAGS_PRIVATE_ANON_FIXED) ||
+  cases ((s.readReg64 Reg.x2 != MMAP_PROT_RW && s.readReg64 Reg.x2 != MMAP_PROT_NONE &&
+      s.readReg64 Reg.x2 != MMAP_PROT_READ) ||
+      !mmapFlagsSupported (s.readReg64 Reg.x3) ||
       s.readReg64 Reg.x5 != 0#64)
   · simp only [Bool.false_eq_true, ↓reduceIte]
     cases hlen : ((s.readReg64 Reg.x1).toNat == 0)
     · simp only [Bool.false_eq_true, ↓reduceIte]
       have hlenNe : (s.readReg64 Reg.x1).toNat ≠ 0 := by
         simpa [beq_eq_false_iff_ne] using hlen
-      cases (s.readReg64 Reg.x3 == MMAP_FLAGS_PRIVATE_ANON_FIXED)
+      cases (!decide ((s.readReg64 Reg.x1).toNat ≤ 2 ^ 64 - PAGE_SIZE))
       · simp only [Bool.false_eq_true, ↓reduceIte]
-        have ⟨hszPos, hszAlign⟩ := pageAlignUp_pos_and_aligned hlenNe
-        cases hs : sanitizeMmapAddr s.mem cand (pageAlignUp (s.readReg64 Reg.x1).toNat) with
-        | some base =>
-          exact Or.inl ⟨base, sanitizeMmapAddr_some_valid _ _ _ _ hs, rfl⟩
-        | none =>
-          exact Or.inr ⟨sanitizeMmapAddr_none_not_valid _ _ _ hszPos hszAlign hs, rfl⟩
-      · simp only [↓reduceIte]
-        cases ((s.readReg64 Reg.x0).toNat % PAGE_SIZE != 0 ||
-            (s.readReg64 Reg.x0).toNat < MMAP_MIN_ADDR ||
-            !decide ((s.readReg64 Reg.x0).toNat + pageAlignUp (s.readReg64 Reg.x1).toNat ≤ 2 ^ 48))
+        cases ((s.readReg64 Reg.x3 &&& MAP_FIXED_NOREPLACE) != 0#64)
         · simp only [Bool.false_eq_true, ↓reduceIte]
-          cases (!s.mem.allPerm (fun p => !p.frozen) (s.readReg64 Reg.x0)
-              (pageAlignUp (s.readReg64 Reg.x1).toNat)) <;>
-            (simp only [Bool.false_eq_true, ↓reduceIte]; rfl)
-        · simp only [↓reduceIte]; rfl
+          cases ((s.readReg64 Reg.x3 &&& MAP_FIXED) != 0#64)
+          · simp only [Bool.false_eq_true, ↓reduceIte]
+            have ⟨hszPos, hszAlign⟩ := pageAlignUp_pos_and_aligned hlenNe
+            cases hs : sanitizeMmapAddr s.mem cand (pageAlignUp (s.readReg64 Reg.x1).toNat) with
+            | some base =>
+              exact Or.inl ⟨base, sanitizeMmapAddr_some_valid _ _ _ _ hs, rfl⟩
+            | none =>
+              exact Or.inr ⟨sanitizeMmapAddr_none_not_valid _ _ _ hszPos hszAlign hs, rfl⟩
+          · simp only [↓reduceIte]
+            cases ((s.readReg64 Reg.x0).toNat % PAGE_SIZE != 0 ||
+                (s.readReg64 Reg.x0).toNat < MMAP_MIN_ADDR ||
+                !decide ((s.readReg64 Reg.x0).toNat + pageAlignUp (s.readReg64 Reg.x1).toNat ≤ 2 ^ 48))
+            · simp only [Bool.false_eq_true, ↓reduceIte]
+              cases (!s.mem.allPerm (fun p => !p.frozen) (s.readReg64 Reg.x0)
+                  (pageAlignUp (s.readReg64 Reg.x1).toNat)) <;>
+                (simp only [Bool.false_eq_true, ↓reduceIte]; rfl)
+            · simp only [↓reduceIte]; rfl
+        · simp only [↓reduceIte]
+          cases (!decide ((s.readReg64 Reg.x0).toNat + pageAlignUp (s.readReg64 Reg.x1).toNat ≤ 2 ^ 48))
+          · simp only [Bool.false_eq_true, ↓reduceIte]
+            cases ((s.readReg64 Reg.x0).toNat % PAGE_SIZE != 0)
+            · simp only [Bool.false_eq_true, ↓reduceIte]
+              by_cases hmin : (s.readReg64 Reg.x0).toNat < MMAP_MIN_ADDR
+              · simp only [hmin, ↓reduceIte]
+                cases (!s.mem.canMap (s.readReg64 Reg.x0) (pageAlignUp (s.readReg64 Reg.x1).toNat))
+                · simp only [Bool.false_eq_true, ↓reduceIte]; rfl
+                · simp only [↓reduceIte]; exact Or.inl rfl
+              · simp only [hmin, ↓reduceIte]
+                cases (!s.mem.canMap (s.readReg64 Reg.x0) (pageAlignUp (s.readReg64 Reg.x1).toNat)) <;>
+                  (simp only [Bool.false_eq_true, ↓reduceIte]; rfl)
+            · simp only [↓reduceIte]; rfl
+          · simp only [↓reduceIte]; rfl
+      · simp only [↓reduceIte]; rfl
     · simp only [↓reduceIte]; rfl
   · simp only [↓reduceIte]; rfl
 
@@ -1695,12 +1940,18 @@ theorem execMremapWith_rel (cand : BitVec 64) (refusal : Option MremapRefusal) (
 theorem execClockGettimeWith_rel (ts : Timespec) (s : State) :
     execClockGettimeRel s (execClockGettimeWith ts s) := by
   unfold execClockGettimeRel AsmCore.execClockGettimeRel execClockGettimeWith
-  dsimp only [CpuState.readReg32]
+  dsimp only [arm64Abi, arm64Args, CpuState.readReg32]
+  rw [show (BitVec.ofNat 64 USER_VA_LIMIT).toNat = USER_VA_LIMIT from rfl]
   by_cases h1 : ((s.readReg64 Reg.x0).truncate 32).toNat > 7
   · simp only [h1, ↓reduceIte]; rfl
   · simp only [h1, ↓reduceIte]
-    cases !s.mem.canWrite (s.readReg64 Reg.x1) 16
-    · simp only [Bool.false_eq_true, ↓reduceIte]; exact ⟨ts, rfl⟩
+    cases (!decide ((s.readReg64 Reg.x1).toNat + TIMESPEC_SIZE ≤ USER_VA_LIMIT))
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      cases !s.mem.canWrite (s.readReg64 Reg.x1) TIMESPEC_SIZE
+      · simp only [Bool.false_eq_true, ↓reduceIte]; exact ⟨ts, rfl⟩
+      · simp only [↓reduceIte]
+        cases s.mem.canWrite (s.readReg64 Reg.x1) 1 <;>
+          (simp only [Bool.false_eq_true, ↓reduceIte]; rfl)
     · simp only [↓reduceIte]; rfl
 
 /-- `execGetrandomWith byteFn` is a sound deterministic witness of `execGetrandomRel`. -/
@@ -1735,7 +1986,7 @@ theorem execGetrandomWith_rel (byteFn : Nat → BitVec 8) (s : State) :
 theorem execSchedGetaffinityWith_rel (choice : SchedAffinityChoice) (s : State) :
     execSchedGetaffinityRel s (execSchedGetaffinityWith s choice) := by
   unfold execSchedGetaffinityRel AsmCore.execSchedGetaffinityRel execSchedGetaffinityWith
-  dsimp only [arm64Abi, arm64Args, CpuState.readReg32]
+  dsimp only [liftRel, arm64Abi, arm64Args, CpuState.readReg32]
   rw [show (BitVec.ofNat 64 USER_VA_LIMIT).toNat = USER_VA_LIMIT from rfl]
   cases hlen : (((s.readReg64 Reg.x1).truncate 32 * 8#32) == 0#32 || ((s.readReg64 Reg.x1).truncate 32 &&& 7#32) != 0#32)
   · simp only [Bool.false_eq_true, ↓reduceIte]
@@ -1850,7 +2101,7 @@ private theorem validPollRevents_buildPollRevents (fs : FsState) (mem : Memory) 
        if fd.slt 0#32 then true
        else
          match fs.fds (fd.zeroExtend 64) with
-         | none => true
+         | none => !decide (fd.toNat < 3) || fs.isStdioClosed fd.toNat
          | some desc =>
            match desc.kind with
            | .oPath => true
@@ -1869,7 +2120,12 @@ private theorem validPollRevents_buildPollRevents (fs : FsState) (mem : Memory) 
       cases hslt : (mem.read32 ufds).slt 0#32
       · simp only [hslt, Bool.false_eq_true, ↓reduceIte] at h0 ⊢
         cases hfd : fs.fds ((mem.read32 ufds).zeroExtend 64) with
-        | none => rfl
+        | none =>
+          simp only [hfd, Bool.or_eq_true] at h0 ⊢
+          refine ⟨fun hlt => ?_, trivial⟩
+          rcases h0 with hge | hcl
+          · exact absurd hlt (by simpa using hge)
+          · exact hcl
         | some desc =>
           simp only [hfd] at h0 ⊢
           cases hk : desc.kind with
@@ -1877,7 +2133,7 @@ private theorem validPollRevents_buildPollRevents (fs : FsState) (mem : Memory) 
           | socket sock =>
             simp only [hk, Bool.and_eq_true] at h0 ⊢
             exact ⟨h0.1, bv16_and_and_not_self mask _⟩
-          | stdio | localFile | localDir | memfd | devUrandom | custom _ =>
+          | stdio | localFile | localDir | memfd | devUrandom | eventfd _ | epoll _ | pipeEnd _ _ | custom _ =>
             simp [hk] at h0
       · simp only [↓reduceIte]
     · have hstep := hall (j + 1) (Nat.succ_lt_succ hj)
@@ -1892,7 +2148,7 @@ private theorem validPollRevents_of_allRelOk (fs : FsState) (mem : Memory) (mask
       if fd.slt 0#32 then true
       else
         match fs.fds (fd.zeroExtend 64) with
-        | none => true
+        | none => !decide (fd.toNat < 3) || fs.isStdioClosed fd.toNat
         | some desc =>
           match desc.kind with
           | .oPath => true
@@ -2054,7 +2310,7 @@ private theorem execGetdents64WithResult_rel (reverseOrder : Bool)
     simp only [hfd] at hpost ⊢
     rcases pair with ⟨fd, desc⟩
     cases hk : desc.kind with
-    | oPath | custom _ | localFile | memfd | stdio | socket _ | devUrandom =>
+    | oPath | custom _ | localFile | memfd | stdio | socket _ | devUrandom | eventfd _ | epoll _ | pipeEnd _ _ =>
       simp only [hk] at hpost ⊢; exact hpost
     | localDir =>
       simp only [hk] at hpost ⊢
@@ -2150,7 +2406,7 @@ private theorem ppollTspZeroChoice_rel (choice : PpollChoice)
       if fd.slt 0#32 then true
       else
         match os.fs.fds (fd.zeroExtend 64) with
-        | none => true
+        | none => !decide (fd.toNat < 3) || os.fs.isStdioClosed fd.toNat
         | some desc =>
           match desc.kind with
           | .oPath => true
@@ -2440,7 +2696,7 @@ private theorem execConnectWithResult_rel (choice : ConnectChoice)
     refine ite_rel_then hpost fun _ hpost => ?_
     refine ite_rel_then hpost fun _ hpost => ?_
     cases hk : desc.kind with
-    | custom _ | stdio | localFile | localDir | memfd | oPath | devUrandom =>
+    | custom _ | stdio | localFile | localDir | memfd | oPath | devUrandom | eventfd _ | epoll _ | pipeEnd _ _ =>
       simp only [hk] at hpost ⊢; exact hpost
     | socket sock =>
       simp only [hk] at hpost ⊢
@@ -2592,7 +2848,7 @@ private theorem execSendtoWithResult_rel (choice : SendtoChoice)
     simp only [hfd] at hpost ⊢
     rcases pair with ⟨_, desc⟩
     cases hk : desc.kind with
-    | custom _ | stdio | localFile | localDir | memfd | oPath | devUrandom =>
+    | custom _ | stdio | localFile | localDir | memfd | oPath | devUrandom | eventfd _ | epoll _ | pipeEnd _ _ =>
       simp only [hk] at hpost ⊢; exact hpost
     | socket sock =>
       simp only [hk] at hpost ⊢
@@ -2620,7 +2876,7 @@ private theorem execSendtoWithResult_rel (choice : SendtoChoice)
                   | some peer =>
                     simp only [hdec] at hpost ⊢
                     refine ite_rel_then hpost fun _ hpost => ?_
-                    refine ite_rel_then hpost fun _ hpost => ?_
+                    refine ite_rel hpost (fun _ h => ⟨EMSGSIZE, Or.inl (by unfold IsSocketErrno; simp), h⟩) fun _ hpost => ?_
                     exact sendtoDoSend_rel choice mem os args.a1 _ _ .dgram post hpost)
               (fun _ hpost => hpost)
         | connectFailed _ =>
@@ -2636,7 +2892,7 @@ private theorem execSendtoWithResult_rel (choice : SendtoChoice)
                   | some peer =>
                     simp only [hdec] at hpost ⊢
                     refine ite_rel_then hpost fun _ hpost => ?_
-                    refine ite_rel_then hpost fun _ hpost => ?_
+                    refine ite_rel hpost (fun _ h => ⟨EMSGSIZE, Or.inl (by unfold IsSocketErrno; simp), h⟩) fun _ hpost => ?_
                     exact sendtoDoSend_rel choice mem os args.a1 _ _ .dgram post hpost)
               (fun _ hpost => hpost)
         | connected _ =>
@@ -2654,10 +2910,10 @@ private theorem execSendtoWithResult_rel (choice : SendtoChoice)
                   | some peer =>
                     simp only [hdec] at hpost ⊢
                     refine ite_rel_then hpost fun _ hpost => ?_
-                    refine ite_rel_then hpost fun _ hpost => ?_
+                    refine ite_rel hpost (fun _ h => ⟨EMSGSIZE, Or.inl (by unfold IsSocketErrno; simp), h⟩) fun _ hpost => ?_
                     exact sendtoDoSend_rel choice mem os args.a1 _ _ .dgram post hpost)
               (fun _ hpost =>
-                ite_rel_then hpost fun _ hpost =>
+                ite_rel hpost (fun _ h => ⟨EMSGSIZE, Or.inl (by unfold IsSocketErrno; simp), h⟩) fun _ hpost =>
                   sendtoDoSend_rel choice mem os args.a1 _ _ .dgram post hpost)
 
 /-- `execSendtoWith choice` is a sound deterministic witness of `execSendtoRel`. -/
@@ -2776,22 +3032,26 @@ private theorem recvfromCheckSrcAddr_rel (choice : RecvfromChoice)
             else
               let klen : Nat := if st == .dgram then 16 else 0
               let copyLen := min userLen.toNat klen
-              if !mem.canWrite addrlenPtr 4 ||
-                  (copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ vaLim) ||
-                    !mem.canWrite srcAddr copyLen)) then
-                if !mem.canWrite addrlenPtr 1 ||
-                    (copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ vaLim) ||
-                      !mem.canWrite srcAddr 1)) then
+              if !mem.canWrite addrlenPtr 4 then
+                if !mem.canWrite addrlenPtr 1 then
                   AsmCore.SyscallResult.retVal mem os EFAULT_RET
                 else
-                  AsmCore.SyscallResult.trap mem os "unmodeled recvfrom partial-fault srcAddr"
-              else if bufWritable then
-                let sinBytes := encodeSockaddrIn peer
-                finish fun m =>
-                  let m1 := m.writeBytes addrlenPtr (leBytes32 (BitVec.ofNat 32 klen))
-                  if copyLen > 0 then m1.writeBytes srcAddr (sinBytes.take copyLen) else m1
+                  AsmCore.SyscallResult.trap mem os "unmodeled recvfrom partial-fault addrlen"
               else
-                AsmCore.SyscallResult.retVal mem os EFAULT_RET)) :
+                let mLen := mem.writeBytes addrlenPtr (leBytes32 (BitVec.ofNat 32 klen))
+                if copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ vaLim) ||
+                    !mem.canWrite srcAddr copyLen) then
+                  if !decide (srcAddr.toNat + copyLen ≤ vaLim) || !mem.canWrite srcAddr 1 then
+                    AsmCore.SyscallResult.retVal mLen os EFAULT_RET
+                  else
+                    AsmCore.SyscallResult.trap mem os "unmodeled recvfrom partial-fault srcAddr"
+                else if bufWritable then
+                  let sinBytes := encodeSockaddrIn peer
+                  finish fun m =>
+                    let m1 := m.writeBytes addrlenPtr (leBytes32 (BitVec.ofNat 32 klen))
+                    if copyLen > 0 then m1.writeBytes srcAddr (sinBytes.take copyLen) else m1
+                else
+                  AsmCore.SyscallResult.retVal mem os EFAULT_RET)) :
     let recvErr : Prop :=
       ∃ e : BitVec 64,
         (IsSocketErrno e ∨ e = ENOTCONN ∨ (peer?.isNone ∧ st = .stream ∧ e = EINVAL)) ∧
@@ -2814,53 +3074,57 @@ private theorem recvfromCheckSrcAddr_rel (choice : RecvfromChoice)
       | none =>
         post (AsmCore.SyscallResult.trap mem os "unmodeled recvfrom srcAddr on AF_UNIX socket")
       | some peer =>
-        let failSrc (errRet : BitVec 64) : Prop :=
+        let failSrc (mBase : Memory) (errRet : BitVec 64) : Prop :=
           if bufWritable then
             (∃ outBytes : List (BitVec 8), outBytes.length ≤ len' ∧
-              post (AsmCore.SyscallResult.retVal (mem.writeBytes buf outBytes) os errRet)) ∨
+              post (AsmCore.SyscallResult.retVal (mBase.writeBytes buf outBytes) os errRet)) ∨
             recvErr
           else
-            post (AsmCore.SyscallResult.retVal mem os EFAULT_RET) ∨
-            post (AsmCore.SyscallResult.retVal mem os errRet) ∨
+            post (AsmCore.SyscallResult.retVal mBase os EFAULT_RET) ∨
+            post (AsmCore.SyscallResult.retVal mBase os errRet) ∨
             recvErr
         if !decide (addrlenPtr.toNat + 4 ≤ vaLim) || !mem.allPerm (·.r) addrlenPtr 4 then
-          failSrc EFAULT_RET
+          failSrc mem EFAULT_RET
         else if !mem.canRead addrlenPtr 4 then
           post (AsmCore.SyscallResult.trap mem os "recvfrom addrlen in lazy-free memory")
         else
           let userLen := mem.read32 addrlenPtr
           if userLen.slt 0#32 then
-            failSrc (-EINVAL)
+            failSrc mem (-EINVAL)
           else
             let klen : Nat := if st == .dgram then 16 else 0
             let copyLen := min userLen.toNat klen
-            if !mem.canWrite addrlenPtr 4 ||
-                (copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ vaLim) ||
-                  !mem.canWrite srcAddr copyLen)) then
-              if !mem.canWrite addrlenPtr 1 ||
-                  (copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ vaLim) ||
-                    !mem.canWrite srcAddr 1)) then
-                failSrc EFAULT_RET
+            if !mem.canWrite addrlenPtr 4 then
+              if !mem.canWrite addrlenPtr 1 then
+                failSrc mem EFAULT_RET
               else
-                post (AsmCore.SyscallResult.trap mem os "unmodeled recvfrom partial-fault srcAddr")
+                post (AsmCore.SyscallResult.trap mem os "unmodeled recvfrom partial-fault addrlen")
             else
-              let sinBytes := encodeSockaddrIn peer
-              let applySrc (m : Memory) : Memory :=
-                let m1 := m.writeBytes addrlenPtr (leBytes32 (BitVec.ofNat 32 klen))
-                if copyLen > 0 then m1.writeBytes srcAddr (sinBytes.take copyLen) else m1
-              if bufWritable then
-                (∃ origLen : Nat, ∃ outBytes : List (BitVec 8),
-                  (if hasTrunc && (st == .dgram || st == .seqpacket) then
-                    origLen ≤ INT_MAX ∧ outBytes.length = min len' origLen
-                   else
-                    origLen ≤ len' ∧ outBytes.length = origLen) ∧
-                  post (AsmCore.SyscallResult.retVal
-                    (applySrc (mem.writeBytes buf outBytes)) os (BitVec.ofNat 64 origLen))) ∨
-                recvErr
+              let mLen := mem.writeBytes addrlenPtr (leBytes32 (BitVec.ofNat 32 klen))
+              if copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ vaLim) ||
+                  !mem.canWrite srcAddr copyLen) then
+                if !decide (srcAddr.toNat + copyLen ≤ vaLim) || !mem.canWrite srcAddr 1 then
+                  failSrc mLen EFAULT_RET
+                else
+                  post (AsmCore.SyscallResult.trap mem os "unmodeled recvfrom partial-fault srcAddr")
               else
-                post (AsmCore.SyscallResult.retVal mem os EFAULT_RET) ∨
-                recvErr ∨
-                post (AsmCore.SyscallResult.retVal (applySrc mem) os 0#64) := by
+                let sinBytes := encodeSockaddrIn peer
+                let applySrc (m : Memory) : Memory :=
+                  let m1 := m.writeBytes addrlenPtr (leBytes32 (BitVec.ofNat 32 klen))
+                  if copyLen > 0 then m1.writeBytes srcAddr (sinBytes.take copyLen) else m1
+                if bufWritable then
+                  (∃ origLen : Nat, ∃ outBytes : List (BitVec 8),
+                    (if hasTrunc && (st == .dgram || st == .seqpacket) then
+                      origLen ≤ INT_MAX ∧ outBytes.length = min len' origLen
+                     else
+                      origLen ≤ len' ∧ outBytes.length = origLen) ∧
+                    post (AsmCore.SyscallResult.retVal
+                      (applySrc (mem.writeBytes buf outBytes)) os (BitVec.ofNat 64 origLen))) ∨
+                  recvErr
+                else
+                  post (AsmCore.SyscallResult.retVal mem os EFAULT_RET) ∨
+                  recvErr ∨
+                  post (AsmCore.SyscallResult.retVal (applySrc mem) os 0#64) := by
   refine ite_rel hpost (fun _ hpost => ?_) (fun _ hpost => ?_)
   · cases bufWritable
     · exact Or.inl hpost
@@ -2871,6 +3135,11 @@ private theorem recvfromCheckSrcAddr_rel (choice : RecvfromChoice)
       refine ite_rel hpost (fun _ h => by cases bufWritable; exact Or.inl h; exact Or.inl ⟨[], Nat.zero_le _, h⟩) (fun _ hpost => ?_)
       refine ite_rel_then hpost fun _ hpost => ?_
       refine ite_rel hpost (fun _ h => by cases bufWritable; exact Or.inl h; exact Or.inl ⟨[], Nat.zero_le _, h⟩) (fun _ hpost => ?_)
+      refine ite_rel hpost
+        (fun _ h => ite_rel h
+          (fun _ h => by cases bufWritable; exact Or.inl h; exact Or.inl ⟨[], Nat.zero_le _, h⟩)
+          (fun _ h => h))
+        (fun _ hpost => ?_)
       refine ite_rel hpost
         (fun _ h => ite_rel h
           (fun _ h => by cases bufWritable; exact Or.inl h; exact Or.inl ⟨[], Nat.zero_le _, h⟩)
@@ -2899,9 +3168,9 @@ private theorem execRecvfromWithResult_rel (choice : RecvfromChoice)
   | errno _ | trap _ => simp only [hfd] at hpost ⊢; exact hpost
   | ok pair =>
     simp only [hfd] at hpost ⊢
-    rcases pair with ⟨_, desc⟩
+    rcases pair with ⟨fd, desc⟩
     cases hk : desc.kind with
-    | custom _ | stdio | localFile | localDir | memfd | oPath | devUrandom =>
+    | custom _ | stdio | localFile | localDir | memfd | oPath | devUrandom | eventfd _ | epoll _ | pipeEnd _ _ =>
       simp only [hk] at hpost ⊢; exact hpost
     | socket sock =>
       simp only [hk] at hpost ⊢
@@ -2917,10 +3186,24 @@ private theorem execRecvfromWithResult_rel (choice : RecvfromChoice)
       | inet st sockState =>
         cases sockState with
         | connecting _ => exact hpost
-        | unconnected | connectFailed _ =>
+        | unconnected =>
           cases st with
           | seqpacket | dgram => exact hpost
-          | stream => exact ite_rel_eq hpost
+          | stream => exact ite_rel_then hpost fun _ h => ite_rel_eq h
+        | connectFailed _ =>
+          cases st with
+          | seqpacket | dgram => exact hpost
+          | stream =>
+            refine ite_rel_then hpost fun _ h => ?_
+            refine ite_rel h (fun _ h => ?_) (fun _ h => ite_rel_eq h)
+            cases choice with
+            | eof | data _ _ => exact Or.inr h
+            | err e =>
+              dsimp only at h
+              split at h
+              · rename_i he
+                exact Or.inl ⟨e, isSocketErrnoB_sound he, h⟩
+              · exact Or.inr h
         | connected peer =>
           cases st with
           | seqpacket => exact hpost
@@ -2961,7 +3244,7 @@ private theorem execGetsockoptWithResult_rel (soErr : BitVec 32)
     simp only [hfd] at hpost ⊢
     rcases pair with ⟨_, desc⟩
     cases hk : desc.kind with
-    | custom _ | stdio | localFile | localDir | memfd | oPath | devUrandom =>
+    | custom _ | stdio | localFile | localDir | memfd | oPath | devUrandom | eventfd _ | epoll _ | pipeEnd _ _ =>
       simp only [hk] at hpost ⊢; exact hpost
     | socket sock =>
       simp only [hk] at hpost ⊢
@@ -3058,16 +3341,18 @@ private theorem execShutdownWithResult_rel (enotconn : Bool)
     simp only [hfd] at hpost ⊢
     rcases pair with ⟨_, desc⟩
     cases hk : desc.kind with
-    | custom _ | stdio | localFile | localDir | memfd | oPath | devUrandom =>
+    | custom _ | stdio | localFile | localDir | memfd | oPath | devUrandom | eventfd _ | epoll _ | pipeEnd _ _ =>
       simp only [hk] at hpost ⊢; exact hpost
     | socket sock =>
       simp only [hk] at hpost ⊢
       refine ite_rel_then hpost fun _ hpost => ?_
       cases sock with
       | unix _ => exact hpost
-      | inet _ sockState =>
+      | inet st sockState =>
         cases sockState with
-        | connecting _ | unconnected | connectFailed _ => exact hpost
+        | connecting _ => exact hpost
+        | unconnected | connectFailed _ =>
+          cases st <;> exact hpost
         | connected _ =>
           cases enotconn with
           | false => exact Or.inl hpost
@@ -3123,16 +3408,173 @@ private theorem dispatchSyscallDefault_rel
   dsimp only [Syscall.dispatch, dispatchSyscallDefault]
   exact dispatchTableLookup_rel relTab fnTab h s
 
-/-- `execSyscallDefault` is a sound deterministic witness of `Syscall.standard` across all 57
+private theorem execEpollPwaitDefaultResult_rel
+    (abi : AsmCore.SyscallAbi) (args : AsmCore.SyscallArgs) (mem : Memory) (os : LinuxOsState)
+    (post : AsmCore.SyscallResult → Prop)
+    (hpost : post (execEpollPwaitDefaultResult abi args mem os)) :
+    AsmCore.execEpollPwaitRel abi args mem os post := by
+  unfold AsmCore.execEpollPwaitRel
+  unfold execEpollPwaitDefaultResult at hpost
+  refine ite_rel_then hpost fun _ hpost => ?_
+  refine ite_rel hpost (fun _ h => ite_rel_eq h) fun _ hpost => ?_
+  cases hfd : os.fs.lookupFd (args.a0.truncate 32) with
+  | errno _ | trap _ => simp only [hfd] at hpost ⊢; exact hpost
+  | ok p =>
+    simp only [hfd] at hpost ⊢
+    rcases p with ⟨_, epDesc⟩
+    cases hk : epDesc.kind with
+    | oPath => simp only [hk] at hpost ⊢; exact hpost
+    | epoll ep =>
+      simp only [hk] at hpost ⊢
+      refine ite_rel_then hpost fun _ hpost => ?_
+      refine ite_rel_then hpost fun _ hpost => ?_
+      refine ite_rel_then hpost fun _ hpost => ?_
+      refine ite_rel hpost
+        (fun _ h => ite_rel h
+          (fun _ h => ⟨epollReadyEventfdEvents os.fs ep, List.Perm.refl _, by
+            unfold AsmCore.ValidEpollDelivery
+            exact ite_rel_then h fun _ h => ite_rel h (fun _ h => h) (fun _ h => ite_rel_eq h)⟩)
+          (fun _ h => ⟨[], Nat.zero_le _, ⟨[], List.nodup_nil, (fun _ hm => by cases hm), trivial⟩, h⟩))
+        (fun _ h => by split <;> exact Or.inl h)
+    | custom _ | stdio | localFile | localDir | memfd | devUrandom | socket _ | eventfd _ | pipeEnd _ _ =>
+      simp only [hk] at hpost ⊢
+      refine ite_rel_then hpost fun _ hpost => ?_
+      refine ite_rel_then hpost fun _ hpost => ?_
+      exact hpost
+
+/-- `execEpollPwaitDefault` is a sound deterministic witness of `execEpollPwaitRel`. -/
+theorem execEpollPwaitDefault_rel (s : State) :
+    execEpollPwaitRel s (execEpollPwaitDefault s) :=
+  execEpollPwaitDefaultResult_rel arm64Abi (arm64Args s) s.mem s.os _ rfl
+
+private theorem execMadviseDefaultResult_rel
+    (abi : AsmCore.SyscallAbi) (args : AsmCore.SyscallArgs) (mem : Memory) (os : LinuxOsState)
+    (post : AsmCore.SyscallResult → Prop)
+    (hpost : post (execMadviseDefaultResult abi args mem os)) :
+    AsmCore.execMadviseRel abi args mem os post := by
+  unfold AsmCore.execMadviseRel
+  unfold execMadviseDefaultResult at hpost
+  refine ite_rel_else hpost fun _ hpost => ?_
+  refine ite_rel_then hpost fun _ hpost => ?_
+  refine ite_rel hpost ?_ fun _ hpost => ?_
+  · intro _ h
+    split
+    · exact Or.inl h
+    · exact h
+  refine ite_rel_then hpost fun _ hpost => ?_
+  refine ite_rel_then hpost fun _ hpost => ?_
+  refine ite_rel_then hpost fun _ hpost => ?_
+  refine ite_rel hpost ?_ fun _ hpost => ?_
+  · intro _ h
+    refine ite_rel_else h fun _ h => ?_
+    split
+    · exact Or.inl h
+    · exact h
+  refine ite_rel hpost (fun _ h => Or.inl h) fun _ hpost => ?_
+  refine ite_rel hpost (fun _ h => Or.inl h) fun _ hpost => ?_
+  refine ite_rel hpost
+    (fun _ h => ite_rel_then h fun _ h => ite_rel_then h fun _ h => Or.inl h)
+    (fun _ h => ite_rel_then h fun _ h => ite_rel_then h fun _ h => Or.inl h)
+
+/-- `execMadviseDefault` is a sound deterministic witness of `execMadviseRel`. -/
+theorem execMadviseDefault_rel (s : State) :
+    execMadviseRel s (execMadviseDefault s) :=
+  execMadviseDefaultResult_rel arm64Abi (arm64Args s) s.mem s.os
+    (fun r => execMadviseDefault s = applySyscallResult s r) rfl
+
+private theorem execPrctlDefaultResult_rel
+    (abi : AsmCore.SyscallAbi) (args : AsmCore.SyscallArgs) (mem : Memory) (os : LinuxOsState)
+    (post : AsmCore.SyscallResult → Prop)
+    (hpost : post (execPrctlDefaultResult abi args mem os)) :
+    AsmCore.execPrctlRel abi args mem os post := by
+  unfold AsmCore.execPrctlRel
+  unfold execPrctlDefaultResult at hpost
+  refine ite_rel_then hpost fun _ hpost => ?_
+  refine ite_rel_then hpost fun _ hpost => ?_
+  let rawStart := args.a2
+  let addr := rawStart
+  let len := args.a3.toNat
+  let pageSize := 4096
+  let size := (len + (pageSize - 1)) / pageSize * pageSize
+  let vaLim := abi.userVaLimit.toNat
+  have hcheck :
+      post (if rawStart.toNat % pageSize != 0 || !decide (len ≤ 2 ^ 64 - pageSize) ||
+            !decide (rawStart.toNat + size < 2 ^ 64) then
+          AsmCore.SyscallResult.retVal mem os (-EINVAL)
+        else if len == 0 then
+          AsmCore.SyscallResult.retVal mem os 0#64
+        else if !decide (addr.toNat + size ≤ vaLim) then
+          AsmCore.SyscallResult.trap mem os "prctl PR_SET_VMA_ANON_NAME range exceeds user VA space"
+        else if !mem.allPerm (fun p => !p.frozen) addr size then
+          AsmCore.SyscallResult.trap mem os "prctl PR_SET_VMA_ANON_NAME on frozen memory"
+        else if !mem.allPerm (·.mapped) addr size then
+          if mem.canMap addr size then
+            AsmCore.SyscallResult.retVal mem os (-ENOMEM)
+          else
+            AsmCore.SyscallResult.trap mem os "prctl PR_SET_VMA_ANON_NAME on partially mapped range"
+        else if !mem.allAnon addr size then
+          AsmCore.SyscallResult.retVal mem os (-EBADF)
+        else
+          AsmCore.SyscallResult.retVal mem os 0#64) →
+      if rawStart.toNat % pageSize != 0 || !decide (len ≤ 2 ^ 64 - pageSize) ||
+          !decide (rawStart.toNat + size < 2 ^ 64) then
+        post (AsmCore.SyscallResult.retVal mem os (-EINVAL))
+      else if len == 0 then
+        post (AsmCore.SyscallResult.retVal mem os 0#64) ∨
+        post (AsmCore.SyscallResult.retVal mem os (-EINVAL))
+      else if !decide (addr.toNat + size ≤ vaLim) then
+        post (AsmCore.SyscallResult.trap mem os "prctl PR_SET_VMA_ANON_NAME range exceeds user VA space")
+      else if !mem.allPerm (fun p => !p.frozen) addr size then
+        post (AsmCore.SyscallResult.trap mem os "prctl PR_SET_VMA_ANON_NAME on frozen memory")
+      else if !mem.allPerm (·.mapped) addr size then
+        if mem.canMap addr size then
+          post (AsmCore.SyscallResult.retVal mem os (-ENOMEM)) ∨
+          post (AsmCore.SyscallResult.retVal mem os (-EINVAL))
+        else
+          post (AsmCore.SyscallResult.trap mem os "prctl PR_SET_VMA_ANON_NAME on partially mapped range")
+      else if !mem.allAnon addr size then
+        post (AsmCore.SyscallResult.retVal mem os (-EBADF)) ∨
+        post (AsmCore.SyscallResult.retVal mem os (-EINVAL))
+      else
+        post (AsmCore.SyscallResult.retVal mem os 0#64) ∨
+        post (AsmCore.SyscallResult.retVal mem os (-EINVAL)) ∨
+        post (AsmCore.SyscallResult.retVal mem os (-ENOMEM)) ∨
+        post (AsmCore.SyscallResult.retVal mem os (-EAGAIN)) := by
+    intro h
+    refine ite_rel_then h fun _ h => ?_
+    refine ite_rel h (fun _ h => Or.inl h) fun _ h => ?_
+    refine ite_rel_then h fun _ h => ?_
+    refine ite_rel_then h fun _ h => ?_
+    refine ite_rel h (fun _ h => ite_rel_else h fun _ h => Or.inl h) fun _ h => ?_
+    refine ite_rel h (fun _ h => Or.inl h) fun _ h => Or.inl h
+  refine ite_rel hpost (fun _ h => hcheck h) fun _ hpost => ?_
+  cases hr : readAnonVmaNameAux mem args.a4 ANON_VMA_NAME_MAX_LEN [] with
+  | trap msg => simp only [hr] at hpost ⊢; exact hpost
+  | errno err => simp only [hr] at hpost ⊢; exact Or.inl hpost
+  | ok bs =>
+    simp only [hr] at hpost ⊢
+    exact ite_rel hpost (fun _ h => Or.inl h) (fun _ h => Or.inl (hcheck h))
+
+/-- `execPrctlDefault` is a sound deterministic witness of `execPrctlRel`. -/
+theorem execPrctlDefault_rel (s : State) :
+    execPrctlRel s (execPrctlDefault s) :=
+  execPrctlDefaultResult_rel arm64Abi (arm64Args s) s.mem s.os
+    (fun r => execPrctlDefault s = applySyscallResult s r) rfl
+
+/-- `execSyscallDefault` is a sound deterministic witness of `Syscall.standard` across all 64
     modeled Linux AArch64 syscalls. -/
 theorem execSyscallDefault_rel (s : State) :
     Syscall.standard s (execSyscallDefault s) := by
   apply dispatchSyscallDefault_rel Syscall.standardTable standardDefaultTable
   unfold Syscall.standardTable standardDefaultTable
-    Syscall.stdioTable Syscall.fileIoOnlyTable Syscall.pollTable Syscall.allocTable
-    Syscall.signalsTable Syscall.timeTable Syscall.randomTable Syscall.miscTable
-    Syscall.netTable
-  simp only [List.cons_append, List.nil_append]
+    Syscall.stdioTable Syscall.fileIoOnlyTable Syscall.pollTable Syscall.eventpollTable
+    Syscall.allocTable Syscall.signalsTable Syscall.timeTable Syscall.randomTable
+    Syscall.miscTable Syscall.netTable
+    AsmCore.Syscall.stdioTable AsmCore.Syscall.fileIoOnlyTable AsmCore.Syscall.pollTable
+    AsmCore.Syscall.eventpollTable AsmCore.Syscall.allocTable AsmCore.Syscall.signalsTable
+    AsmCore.Syscall.timeTable AsmCore.Syscall.randomTable AsmCore.Syscall.miscTable
+    AsmCore.Syscall.netTable
+  simp only [List.map, List.cons_append, List.nil_append, AsmCore.Syscall.overrideEntry]
   -- stdioTable (6)
   refine DispatchTableSound.cons execReadDefault_rel ?_
   refine DispatchTableSound.cons (fun _ => rfl) ?_
@@ -3140,7 +3582,7 @@ theorem execSyscallDefault_rel (s : State) :
   refine DispatchTableSound.cons (fun _ => rfl) ?_
   refine DispatchTableSound.cons (fun _ => rfl) ?_
   refine DispatchTableSound.cons (fun _ => rfl) ?_
-  -- fileIoOnlyTable (25)
+  -- fileIoOnlyTable (26)
   refine DispatchTableSound.cons (fun _ => rfl) ?_
   refine DispatchTableSound.cons (fun _ => rfl) ?_
   refine DispatchTableSound.cons (fun _ => rfl) ?_
@@ -3160,6 +3602,7 @@ theorem execSyscallDefault_rel (s : State) :
   refine DispatchTableSound.cons (fun _ => rfl) ?_
   refine DispatchTableSound.cons (fun _ => rfl) ?_
   refine DispatchTableSound.cons (fun _ => rfl) ?_
+  refine DispatchTableSound.cons (fun _ => rfl) ?_
   refine DispatchTableSound.cons execGetdents64Default_rel ?_
   refine DispatchTableSound.cons execReadlinkatDefault_rel ?_
   refine DispatchTableSound.cons (fun _ => rfl) ?_
@@ -3168,13 +3611,18 @@ theorem execSyscallDefault_rel (s : State) :
   refine DispatchTableSound.cons (fun _ => rfl) ?_
   -- pollTable (1)
   refine DispatchTableSound.cons execPpollDefault_rel ?_
+  -- eventpollTable (4)
+  refine DispatchTableSound.cons (fun _ => rfl) ?_
+  refine DispatchTableSound.cons (fun _ => rfl) ?_
+  refine DispatchTableSound.cons (fun _ => rfl) ?_
+  refine DispatchTableSound.cons execEpollPwaitDefault_rel ?_
   -- allocTable (6)
   refine DispatchTableSound.cons (fun _ => rfl) ?_
   refine DispatchTableSound.cons (fun _ => rfl) ?_
   refine DispatchTableSound.cons (execMremapWith_rel defaultMmapCandidate none) ?_
   refine DispatchTableSound.cons (execMmapWith_rel defaultMmapCandidate) ?_
   refine DispatchTableSound.cons (fun _ => rfl) ?_
-  refine DispatchTableSound.cons (fun _ => rfl) ?_
+  refine DispatchTableSound.cons execMadviseDefault_rel ?_
   -- signalsTable (5)
   refine DispatchTableSound.cons (fun _ => rfl) ?_
   refine DispatchTableSound.cons (fun _ => rfl) ?_
@@ -3185,10 +3633,12 @@ theorem execSyscallDefault_rel (s : State) :
   refine DispatchTableSound.cons (execClockGettimeWith_rel {}) ?_
   -- randomTable (1)
   refine DispatchTableSound.cons (execGetrandomWith_rel (fun _ => 0#8)) ?_
-  -- miscTable (5)
+  -- miscTable (7)
   refine DispatchTableSound.cons (fun _ => rfl) ?_
   refine DispatchTableSound.cons (fun _ => rfl) ?_
   refine DispatchTableSound.cons execSchedGetaffinityDefault_rel ?_
+  refine DispatchTableSound.cons (fun _ => rfl) ?_
+  refine DispatchTableSound.cons execPrctlDefault_rel ?_
   refine DispatchTableSound.cons (fun _ => rfl) ?_
   refine DispatchTableSound.cons (fun _ => rfl) ?_
   -- netTable (7)

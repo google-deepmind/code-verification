@@ -648,14 +648,14 @@ private theorem codeBytesLoaded_slice_eq {base : BitVec 64} {code bs : List (Bit
 
 private theorem evalResult_agrees_self (r : EvalResult LinuxOsState LinuxVmMeta) :
     r.Agrees r.state := by
-  simp [EvalResult.Agrees, RegFile.agreeExcept, RFlags.agreeExcept]
+  simp [EvalResult.Agrees, RegFile.agreeExceptMask_refl, RFlags.agreeExcept]
 
 private theorem evalResult_agrees_pure_eq {s s' : X86.State} (h : (EvalResult.pure s).Agrees s') :
     s' = s := by
   simp only [EvalResult.Agrees, EvalResult.pure] at h
   have hr : s'.regs = s.regs := by
     have he : ∀ r : Reg64, s'.regs.get r = s.regs.get r := fun r =>
-      (h.1 r (by cases r <;> decide)).symm
+      (RegFile.agreeExcept_of_agreeExceptMask_zero h.1 r (by cases r <;> decide)).symm
     have hrax := he .rax; have hrcx := he .rcx; have hrdx := he .rdx; have hrbx := he .rbx
     have hrsp := he .rsp; have hrbp := he .rbp; have hrsi := he .rsi; have hrdi := he .rdi
     have hr8  := he .r8;  have hr9  := he .r9;  have hr10 := he .r10; have hr11 := he .r11
@@ -1417,13 +1417,16 @@ private def wrapSvcPostTest (sPre sRaw : X86.State) : X86.State :=
   ((X86.wrapSvcState sPre sRaw).writeReg64 .rcx 0#64).writeReg64 .r11 0#64
 
 private def pickMmapAtOutcomeTest (os : LinuxOsState) (base : BitVec 64) (size : Nat)
-    (prot : BitVec 64) (reclaimed : Nat := 0) (oldMapped : Nat := 0) (oldData : Nat := 0) :
+    (prot : BitVec 64) (reclaimed : Nat := 0) (oldMapped : Nat := 0) (_oldData : Nat := 0) :
     SpecsX86.AllocOutcome :=
   if prot == AsmCore.MMAP_PROT_NONE then
     if decide (oldMapped < size) && os.rlimitAsExceeded (size - oldMapped) then .ret (-AsmCore.ENOMEM)
     else .ret base
+  else if prot == AsmCore.MMAP_PROT_READ then
+    if decide (oldMapped < size) && os.rlimitAsExceeded (size - oldMapped) then .ret (-AsmCore.ENOMEM)
+    else .ret base
   else if (decide (oldMapped < size) && os.rlimitAsExceeded (size - oldMapped)) ||
-      (decide (oldData < size) && os.rlimitDataExceeded (size - oldData)) then .ret (-AsmCore.ENOMEM)
+      os.rlimitDataExceeded (size - oldMapped) then .ret (-AsmCore.ENOMEM)
   else if !decide (size ≤ os.physMemAvail + reclaimed) then .oom
   else .ret base
 
@@ -1457,10 +1460,14 @@ private theorem matches_execMmapAt_test (sPre : X86.State) (m : X86.Memory) (os 
     · exact matches_wrap_ret ..
     · exact matches_wrap_ret ..
   · split
-    · exact matches_wrap_ret ..
     · split
-      · exact matches_wrap_oom ..
       · exact matches_wrap_ret ..
+      · exact matches_wrap_ret ..
+    · split
+      · exact matches_wrap_ret ..
+      · split
+        · exact matches_wrap_oom ..
+        · exact matches_wrap_ret ..
 
 private theorem allPerm_of_perm_eq_t {m₁ m₂ : X86.Memory} (hp : ∀ a, m₁.perm a = m₂.perm a)
     (p : Option Perm → Bool) (a : BitVec 64) (n : Nat) :
@@ -1498,13 +1505,22 @@ private noncomputable def baseAllocOracle : SpecsX86.AllocOracle := fun q =>
     let prot := q.a2
     let flags := q.a3
     let vaLim := X86_USER_VA_LIMIT.toNat
-    if (prot != MMAP_PROT_RW && prot != MMAP_PROT_NONE) ||
-        (flags != MMAP_FLAGS_PRIVATE_ANON &&
-          flags != MMAP_FLAGS_PRIVATE_ANON_STACK &&
-          flags != MMAP_FLAGS_PRIVATE_ANON_FIXED) ||
+    if (prot != MMAP_PROT_RW && prot != MMAP_PROT_NONE && prot != MMAP_PROT_READ) ||
+        !AsmCore.mmapFlagsSupported flags ||
         q.a5 != 0#64 then .trap
     else if len == 0 then .ret (-EINVAL)
-    else if flags == MMAP_FLAGS_PRIVATE_ANON_FIXED then
+    else if !decide (len ≤ 2 ^ 64 - PAGE_SIZE) then .ret (-ENOMEM)
+    else if (flags &&& MAP_FIXED_NOREPLACE) != 0#64 then
+      let addr := q.a0
+      let size := AsmCore.pageAlignUp len
+      if !decide (addr.toNat + size ≤ vaLim) then .ret (-ENOMEM)
+      else if addr.toNat % PAGE_SIZE != 0 then .ret (-EINVAL)
+      else if addr.toNat < MMAP_MIN_ADDR then
+        if !m.canMap addr size then .ret (-EPERM)
+        else .trap
+      else if !m.canMap addr size then .ret (-EEXIST)
+      else pickMmapAtOutcomeTest (queryOsOf q) addr size prot
+    else if (flags &&& MAP_FIXED) != 0#64 then
       let addr := q.a0
       let size := AsmCore.pageAlignUp len
       if addr.toNat % PAGE_SIZE != 0 || addr.toNat < MMAP_MIN_ADDR ||
@@ -1578,41 +1594,68 @@ private theorem baseAllocOracle_valid : baseAllocOracle.Valid := by
             pickMmapAtOutcomeTest s.os b sz prot rec om od := fun _ _ _ _ _ _ => by rw [← hq]; rfl
         dsimp only [baseAllocOracle, AsmCore.execMmapRel, X86.x86Args, X86.x86Abi, id]
         rw [ite_eq_left (by simp [hq_nr]), ← hq_a0, ← hq_a1, ← hq_a2, ← hq_a3, ← hq_a5, ← hq_stk]
-        by_cases h1 : ((q.a2 != MMAP_PROT_RW && q.a2 != MMAP_PROT_NONE) ||
-            (q.a3 != MMAP_FLAGS_PRIVATE_ANON && q.a3 != MMAP_FLAGS_PRIVATE_ANON_STACK &&
-              q.a3 != MMAP_FLAGS_PRIVATE_ANON_FIXED) || q.a5 != 0#64) = true
+        by_cases h1 : ((q.a2 != MMAP_PROT_RW && q.a2 != MMAP_PROT_NONE && q.a2 != MMAP_PROT_READ) ||
+            !AsmCore.mmapFlagsSupported q.a3 || q.a5 != 0#64) = true
         · simp only [h1, ↓reduceIte]; exact ⟨_, rfl, matches_wrap_trap ..⟩
         · have h1f := Bool.eq_false_iff.mpr h1; simp only [h1f, Bool.false_eq_true, ↓reduceIte]
           by_cases h2 : (q.a1.toNat == 0) = true
           · simp only [h2, ↓reduceIte]; exact ⟨_, rfl, matches_wrap_ret ..⟩
           · have h2f := Bool.eq_false_iff.mpr h2; simp only [h2f, Bool.false_eq_true, ↓reduceIte]
-            by_cases h3 : (q.a3 == MMAP_FLAGS_PRIVATE_ANON_FIXED) = true
-            · simp only [h3, ↓reduceIte]
-              by_cases h4 : (q.a0.toNat % PAGE_SIZE != 0 || decide (q.a0.toNat < MMAP_MIN_ADDR) ||
-                  !decide (q.a0.toNat + AsmCore.pageAlignUp q.a1.toNat ≤ X86_USER_VA_LIMIT.toNat)) = true
-              · simp only [h4, ↓reduceIte]; exact ⟨_, rfl, matches_wrap_trap ..⟩
-              · have h4f := Bool.eq_false_iff.mpr h4; simp only [h4f, Bool.false_eq_true, ↓reduceIte]
-                have hcnt : (queryMemOf q).countRw q.a0 (AsmCore.pageAlignUp q.a1.toNat) =
-                    s.mem.countRw q.a0 (AsmCore.pageAlignUp q.a1.toNat) :=
-                  countPerm_of_perm_eq_t hperm' _ _ _
-                rw [allPerm_of_perm_eq_t hperm', hcnt, countPerm_of_perm_eq_t hperm',
-                    countDataRw_of_perm_eq_t hperm']
-                by_cases h5 : (!s.mem.allPerm (fun p => !p.frozen) q.a0
-                    (AsmCore.pageAlignUp q.a1.toNat)) = true
-                · simp only [h5, ↓reduceIte]; exact ⟨_, rfl, matches_wrap_trap ..⟩
-                · have h5f := Bool.eq_false_iff.mpr h5
-                  simp only [h5f, Bool.false_eq_true, ↓reduceIte, hpick_os]
-                  exact ⟨_, rfl, matches_execMmapAt_test sPre s.mem s.os _ _ _ _ _ _ _⟩
-            · have h3f := Bool.eq_false_iff.mpr h3; simp only [h3f, Bool.false_eq_true, ↓reduceIte]
-              by_cases hex : ∃ base, X86.ValidMmapAddr (queryMemOf q) base (AsmCore.pageAlignUp q.a1.toNat)
-              · simp only [hex, ↓reduceDIte, hpick_os]
-                have hv := (validMmapAddr_iff_perm_eq_t hperm' _ _).mp (Classical.choose_spec hex)
-                exact ⟨_, Or.inl ⟨Classical.choose hex, hv, rfl⟩,
-                  matches_execMmapAt_test sPre s.mem s.os _ _ _ s.mem 0 0 0⟩
-              · simp only [hex, ↓reduceDIte]
-                have hno : ¬ ∃ base, X86.ValidMmapAddr s.mem base (AsmCore.pageAlignUp q.a1.toNat) :=
-                  fun ⟨b, hb⟩ => hex ⟨b, (validMmapAddr_iff_perm_eq_t hperm' _ _).mpr hb⟩
-                exact ⟨_, Or.inr ⟨hno, rfl⟩, matches_wrap_oom ..⟩
+            by_cases h2b : (!decide (q.a1.toNat ≤ 2 ^ 64 - PAGE_SIZE)) = true
+            · simp only [h2b, ↓reduceIte]; exact ⟨_, rfl, matches_wrap_ret ..⟩
+            · have h2bf := Bool.eq_false_iff.mpr h2b; simp only [h2bf, Bool.false_eq_true, ↓reduceIte]
+              by_cases h3n : ((q.a3 &&& MAP_FIXED_NOREPLACE) != 0#64) = true
+              · simp only [h3n, ↓reduceIte]
+                by_cases hn2 : (!decide (q.a0.toNat + AsmCore.pageAlignUp q.a1.toNat ≤ X86_USER_VA_LIMIT.toNat)) = true
+                · simp only [hn2, ↓reduceIte]; exact ⟨_, rfl, matches_wrap_ret ..⟩
+                · have hn2f := Bool.eq_false_iff.mpr hn2; simp only [hn2f, Bool.false_eq_true, ↓reduceIte]
+                  by_cases hn1 : (q.a0.toNat % PAGE_SIZE != 0) = true
+                  · simp only [hn1, ↓reduceIte]; exact ⟨_, rfl, matches_wrap_ret ..⟩
+                  · have hn1f := Bool.eq_false_iff.mpr hn1; simp only [hn1f, Bool.false_eq_true, ↓reduceIte]
+                    have hcm : (queryMemOf q).canMap q.a0 (AsmCore.pageAlignUp q.a1.toNat) =
+                        s.mem.canMap q.a0 (AsmCore.pageAlignUp q.a1.toNat) := by
+                      simp only [AsmCore.Mem.canMap, allPerm_of_perm_eq_t hperm']
+                    rw [hcm]
+                    by_cases hn3 : q.a0.toNat < MMAP_MIN_ADDR
+                    · simp only [hn3, ↓reduceIte]
+                      by_cases hn3b : (!s.mem.canMap q.a0 (AsmCore.pageAlignUp q.a1.toNat)) = true
+                      · simp only [hn3b, ↓reduceIte]; exact ⟨_, Or.inl rfl, matches_wrap_ret ..⟩
+                      · have hn3bf := Bool.eq_false_iff.mpr hn3b
+                        simp only [hn3bf, Bool.false_eq_true, ↓reduceIte]; exact ⟨_, rfl, matches_wrap_trap ..⟩
+                    · simp only [hn3, ↓reduceIte]
+                      by_cases hn4 : (!s.mem.canMap q.a0 (AsmCore.pageAlignUp q.a1.toNat)) = true
+                      · simp only [hn4, ↓reduceIte]; exact ⟨_, rfl, matches_wrap_ret ..⟩
+                      · have hn4f := Bool.eq_false_iff.mpr hn4
+                        simp only [hn4f, Bool.false_eq_true, ↓reduceIte, hpick_os]
+                        exact ⟨_, rfl, matches_execMmapAt_test sPre s.mem s.os _ _ _ _ _ _ _⟩
+              · have h3nf := Bool.eq_false_iff.mpr h3n; simp only [h3nf, Bool.false_eq_true, ↓reduceIte]
+                by_cases h3 : ((q.a3 &&& MAP_FIXED) != 0#64) = true
+                · simp only [h3, ↓reduceIte]
+                  by_cases h4 : (q.a0.toNat % PAGE_SIZE != 0 || decide (q.a0.toNat < MMAP_MIN_ADDR) ||
+                      !decide (q.a0.toNat + AsmCore.pageAlignUp q.a1.toNat ≤ X86_USER_VA_LIMIT.toNat)) = true
+                  · simp only [h4, ↓reduceIte]; exact ⟨_, rfl, matches_wrap_trap ..⟩
+                  · have h4f := Bool.eq_false_iff.mpr h4; simp only [h4f, Bool.false_eq_true, ↓reduceIte]
+                    have hcnt : (queryMemOf q).countRw q.a0 (AsmCore.pageAlignUp q.a1.toNat) =
+                        s.mem.countRw q.a0 (AsmCore.pageAlignUp q.a1.toNat) :=
+                      countPerm_of_perm_eq_t hperm' _ _ _
+                    rw [allPerm_of_perm_eq_t hperm', hcnt, countPerm_of_perm_eq_t hperm',
+                        countDataRw_of_perm_eq_t hperm']
+                    by_cases h5 : (!s.mem.allPerm (fun p => !p.frozen) q.a0
+                        (AsmCore.pageAlignUp q.a1.toNat)) = true
+                    · simp only [h5, ↓reduceIte]; exact ⟨_, rfl, matches_wrap_trap ..⟩
+                    · have h5f := Bool.eq_false_iff.mpr h5
+                      simp only [h5f, Bool.false_eq_true, ↓reduceIte, hpick_os]
+                      exact ⟨_, rfl, matches_execMmapAt_test sPre s.mem s.os _ _ _ _ _ _ _⟩
+                · have h3f := Bool.eq_false_iff.mpr h3; simp only [h3f, Bool.false_eq_true, ↓reduceIte]
+                  by_cases hex : ∃ base, X86.ValidMmapAddr (queryMemOf q) base (AsmCore.pageAlignUp q.a1.toNat)
+                  · simp only [hex, ↓reduceDIte, hpick_os]
+                    have hv := (validMmapAddr_iff_perm_eq_t hperm' _ _).mp (Classical.choose_spec hex)
+                    exact ⟨_, Or.inl ⟨Classical.choose hex, hv, rfl⟩,
+                      matches_execMmapAt_test sPre s.mem s.os _ _ _ s.mem 0 0 0⟩
+                  · simp only [hex, ↓reduceDIte]
+                    have hno : ¬ ∃ base, X86.ValidMmapAddr s.mem base (AsmCore.pageAlignUp q.a1.toNat) :=
+                      fun ⟨b, hb⟩ => hex ⟨b, (validMmapAddr_iff_perm_eq_t hperm' _ _).mpr hb⟩
+                    exact ⟨_, Or.inr ⟨hno, rfl⟩, matches_wrap_oom ..⟩
       · have hdisp : X86.Syscall.alloc sPre = X86.execMremapRel sPre := by
           funext s'; simp only [X86.Syscall.alloc, X86.Syscall.dispatch, hPreRax, hnr]; rfl
         suffices ∃ r, AsmCore.execMremapRel X86.x86Abi (X86.x86Args s) s.mem s.os
@@ -1810,10 +1853,12 @@ private theorem allocStep_mov32_imm {oracle : SpecsX86.AllocOracle}
       simp [X86.rmWriteEff, AsmCore.ctTrace?, AsmCore.ctEffect?]⟩
 
 private theorem regs_eq_of_agrees_undef0 {res : EvalResult LinuxOsState LinuxVmMeta}
-    {s' : X86.State} (hu : res.undefGpr = 0#16) (hag : res.Agrees s') :
+    {s' : X86.State} (hu : res.undefGpr = 0#16) (hag : res.Agrees s')
+    (hhi : res.undefGprHi32 = 0#16 := by rfl) :
     s'.regs = res.state.regs := by
+  have hreg := RegFile.agreeExcept_of_agreeExceptMask_zero (hhi ▸ hag.1)
   have he : ∀ r : Reg64, s'.regs.get r = res.state.regs.get r := fun r =>
-    (hag.1 r (by rw [hu]; cases r <;> decide)).symm
+    (hreg r (by rw [hu]; cases r <;> decide)).symm
   have hrax := he .rax; have hrcx := he .rcx; have hrdx := he .rdx; have hrbx := he .rbx
   have hrsp := he .rsp; have hrbp := he .rbp; have hrsi := he .rsi; have hrdi := he .rdi
   have hr8  := he .r8;  have hr9  := he .r9;  have hr10 := he .r10; have hr11 := he .r11
@@ -2023,11 +2068,12 @@ private theorem afterMmapAnon_rw_eq {vm0 : AllocVmPub} {base : BitVec 64} {len :
   have hdata : vm0.toOs.rlimitDataExceeded len = false := by
     simp [AllocVmPub.toOs, AsmCore.LinuxOsState.rlimitDataExceeded, hrlData]
   have hp_ne : (MMAP_PROT_RW == MMAP_PROT_NONE) = false := by decide
+  have hp_ne_r : (MMAP_PROT_RW == MMAP_PROT_READ) = false := by decide
   have hph : (!decide (len ≤ vm0.toOs.physMemAvail + 0)) = false := by
     have : len ≤ vm0.toOs.physMemAvail + 0 := by change len ≤ vm0.physMemAvail + 0; omega
     simp only [this, decide_true, Bool.not_true]
   unfold AllocVmPub.afterMmapAnon AsmCore.execMmapAt
-  simp only [hp_ne, has, hdata, hph, Nat.sub_zero, Bool.and_false, Bool.or_self,
+  simp only [hp_ne, hp_ne_r, has, hdata, hph, Nat.sub_zero, Bool.and_false, Bool.or_self,
     Bool.false_eq_true, ↓reduceIte, SyscallResult.retVal]
   rfl
 
@@ -3253,13 +3299,14 @@ private theorem movingAllocOracle_valid : movingAllocOracle.Valid := by
           rw [hargs_eq]
           dsimp only [AsmCore.execMmapRel, X86.x86Abi, id]
           rw [pageAlignUp_4096]
-          have hc1 : ((MMAP_PROT_RW != MMAP_PROT_RW && MMAP_PROT_RW != MMAP_PROT_NONE) ||
-              (MMAP_FLAGS_PRIVATE_ANON != MMAP_FLAGS_PRIVATE_ANON &&
-                MMAP_FLAGS_PRIVATE_ANON != MMAP_FLAGS_PRIVATE_ANON_STACK &&
-                MMAP_FLAGS_PRIVATE_ANON != MMAP_FLAGS_PRIVATE_ANON_FIXED) || (0#64 : BitVec 64) != 0#64) = false := by decide
+          have hc1 : ((MMAP_PROT_RW != MMAP_PROT_RW && MMAP_PROT_RW != MMAP_PROT_NONE &&
+                MMAP_PROT_RW != MMAP_PROT_READ) ||
+              !AsmCore.mmapFlagsSupported MMAP_FLAGS_PRIVATE_ANON || (0#64 : BitVec 64) != 0#64) = false := by decide
           have hc2 : ((4096#64 : BitVec 64).toNat == 0) = false := by decide
-          have hc3 : (MMAP_FLAGS_PRIVATE_ANON == MMAP_FLAGS_PRIVATE_ANON_FIXED) = false := by decide
-          simp only [hc1, hc2, hc3, Bool.false_eq_true, ↓reduceIte]
+          have hc2b : (!decide ((4096#64 : BitVec 64).toNat ≤ 2 ^ 64 - PAGE_SIZE)) = false := by decide
+          have hc3n : ((MMAP_FLAGS_PRIVATE_ANON &&& MAP_FIXED_NOREPLACE) != 0#64) = false := by decide
+          have hc3 : ((MMAP_FLAGS_PRIVATE_ANON &&& MAP_FIXED) != 0#64) = false := by decide
+          simp only [hc1, hc2, hc2b, hc3n, hc3, Bool.false_eq_true, ↓reduceIte]
           exact Or.inl ⟨0x400000#64, hv_s, rfl⟩
         | _ => cases halloc
     · have hval_base : movingAllocOracle q = baseAllocOracle q := by
@@ -3535,6 +3582,7 @@ theorem mmapMremapMunmap_nonvacuous_moving_oracle :
       unfold pickMmapAtOutcomeTest
       simp only [AsmCore.LinuxOsState.rlimitAsExceeded, AsmCore.LinuxOsState.rlimitDataExceeded,
         hqMm_rl, hqMm_ph, show (MMAP_PROT_RW == MMAP_PROT_NONE) = false by decide,
+        show (MMAP_PROT_RW == MMAP_PROT_READ) = false by decide,
         show (4096 ≤ 65536 : Prop) by decide, decide_true, Bool.not_true, Bool.and_false,
         Bool.or_self, Bool.false_eq_true, ↓reduceIte]
     unfold allocMmapBase
@@ -4375,7 +4423,7 @@ private theorem keepsFrozen_trans_t {m1 m2 m3 : X86.Memory}
 
 private theorem agreeExcept_zero_eq {rb1 rb2 : X86Regs}
     (h : X86Regs.agreeExcept 0#16 RFlagsMask.none rb1 rb2) : rb2 = rb1 := by
-  rcases h with ⟨hreg, hxmm, ⟨hcf, hpf, haf, hzf, hsf, hof, hdf⟩, hmx⟩
+  rcases h with ⟨hreg, hxmm, ⟨hcf, hpf, haf, hzf, hsf, hof, hdf⟩, hmx, hvh⟩
   have hr : rb2.regs = rb1.regs := by
     have he : ∀ r : Reg64, rb2.regs.get r = rb1.regs.get r := fun r =>
       (hreg r (by cases r <;> rfl)).symm
@@ -4396,8 +4444,8 @@ private theorem agreeExcept_zero_eq {rb1 rb2 : X86Regs}
     have hdf' := hdf.symm
     subst hcf'; subst hpf'; subst haf'; subst hzf'; subst hsf'; subst hof'; subst hdf'; rfl
   cases rb1; cases rb2
-  dsimp only [] at hr hxmm hf hmx
-  rw [hr, hxmm.symm, hf, hmx]
+  dsimp only [] at hr hxmm hf hmx hvh
+  rw [hr, hxmm.symm, hf, hmx, hvh]
 
 /-- Reusable single-step `X86.ReachesEffHistInv` helper for deterministic non-syscall instructions
     in `EnvModel.linuxAlloc` with `codeAt testCodeBase code` and an arbitrary resource frame `F`. -/
@@ -4423,7 +4471,8 @@ private theorem histStep_pure_det_framed (oracle : SpecsX86.AllocOracle)
       X86Regs.ofState res.state = rb' ∧
       res.state.mem = s.mem ∧ res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
       res.state.os = s.os ∧ res.undefGpr = 0#16 ∧ res.undefFlags = {})
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl) :
     let P1 : X86.State → Prop := fun st =>
       st.rip = testCodeBase + BitVec.ofNat 64 off ∧ AllocVmPub.ofState st = vm ∧
       s0.mem.KeepsFrozen st.mem ∧ Rst st
@@ -4488,7 +4537,7 @@ private theorem histStep_pure_det_framed (oracle : SpecsX86.AllocOracle)
         unfold X86.stepEffects; rw [hf, hrip]; dsimp only []; rw [heff]
       exact ⟨⟨hrip', hpres.1.trans hvm, keepsFrozen_trans_t hkf hpres.2.1, hRst s s' hrun hrip hrst hag⟩,
         by rw [hste]; rfl⟩)
-    heval hdet
+    heval hdet hnoHi32
   have hfr := X86.ReachesEffHistInv.frame (X86.codeAt testCodeBase code ∗ F) hstep
   refine X86.ReachesEffHistInv.conseq ?_ (fun _ h => h) hfr (fun pc' => ?_) (fun _ _ h => h)
   · refine X86.Entails.trans (X86.sepConj_mono (codeAt_extract_slice_t off bs hbound hle hdrop) (X86.Entails.refl _)) ?_
@@ -4815,14 +4864,14 @@ theorem histInvAlloc_computesCt :
     let r0 := rb0.regs
     let sum := r0.rdi + r0.rsi
     let addRes := X86.computeAdd .Q64 r0.rdi r0.rsi false rb0.rflags.df
-    let rb1 : X86Regs := { regs := { r0 with rdi := sum }, xmms := rb0.xmms, rflags := addRes.2, mxcsr := rb0.mxcsr }
-    let rb2 : X86Regs := { regs := { r0 with rdi := sum, r8 := sum }, xmms := rb0.xmms, rflags := addRes.2, mxcsr := rb0.mxcsr }
-    let rb3 : X86Regs := { regs := { r0 with rdi := 0#64, r8 := sum }, xmms := rb0.xmms, rflags := addRes.2, mxcsr := rb0.mxcsr }
-    let rb4 : X86Regs := { regs := { r0 with rdi := 0#64, rsi := 4096#64, r8 := sum }, xmms := rb0.xmms, rflags := addRes.2, mxcsr := rb0.mxcsr }
-    let rb5 : X86Regs := { regs := { r0 with rdi := 0#64, rsi := 4096#64, rdx := MMAP_PROT_RW, r8 := sum }, xmms := rb0.xmms, rflags := addRes.2, mxcsr := rb0.mxcsr }
-    let rb6 : X86Regs := { regs := { r0 with rdi := 0#64, rsi := 4096#64, rdx := MMAP_PROT_RW, r8 := sum, r10 := MMAP_FLAGS_PRIVATE_ANON }, xmms := rb0.xmms, rflags := addRes.2, mxcsr := rb0.mxcsr }
-    let rb7 : X86Regs := { regs := { r0 with rdi := 0#64, rsi := 4096#64, rdx := MMAP_PROT_RW, r8 := sum, r9 := 0#64, r10 := MMAP_FLAGS_PRIVATE_ANON }, xmms := rb0.xmms, rflags := addRes.2, mxcsr := rb0.mxcsr }
-    let rb8 : X86Regs := { regs := { r0 with rax := __NR_mmap, rdi := 0#64, rsi := 4096#64, rdx := MMAP_PROT_RW, r8 := sum, r9 := 0#64, r10 := MMAP_FLAGS_PRIVATE_ANON }, xmms := rb0.xmms, rflags := addRes.2, mxcsr := rb0.mxcsr }
+    let rb1 : X86Regs := { regs := { r0 with rdi := sum }, xmms := rb0.xmms, rflags := addRes.2, mxcsr := rb0.mxcsr, vecHi := rb0.vecHi }
+    let rb2 : X86Regs := { regs := { r0 with rdi := sum, r8 := sum }, xmms := rb0.xmms, rflags := addRes.2, mxcsr := rb0.mxcsr, vecHi := rb0.vecHi }
+    let rb3 : X86Regs := { regs := { r0 with rdi := 0#64, r8 := sum }, xmms := rb0.xmms, rflags := addRes.2, mxcsr := rb0.mxcsr, vecHi := rb0.vecHi }
+    let rb4 : X86Regs := { regs := { r0 with rdi := 0#64, rsi := 4096#64, r8 := sum }, xmms := rb0.xmms, rflags := addRes.2, mxcsr := rb0.mxcsr, vecHi := rb0.vecHi }
+    let rb5 : X86Regs := { regs := { r0 with rdi := 0#64, rsi := 4096#64, rdx := MMAP_PROT_RW, r8 := sum }, xmms := rb0.xmms, rflags := addRes.2, mxcsr := rb0.mxcsr, vecHi := rb0.vecHi }
+    let rb6 : X86Regs := { regs := { r0 with rdi := 0#64, rsi := 4096#64, rdx := MMAP_PROT_RW, r8 := sum, r10 := MMAP_FLAGS_PRIVATE_ANON }, xmms := rb0.xmms, rflags := addRes.2, mxcsr := rb0.mxcsr, vecHi := rb0.vecHi }
+    let rb7 : X86Regs := { regs := { r0 with rdi := 0#64, rsi := 4096#64, rdx := MMAP_PROT_RW, r8 := sum, r9 := 0#64, r10 := MMAP_FLAGS_PRIVATE_ANON }, xmms := rb0.xmms, rflags := addRes.2, mxcsr := rb0.mxcsr, vecHi := rb0.vecHi }
+    let rb8 : X86Regs := { regs := { r0 with rax := __NR_mmap, rdi := 0#64, rsi := 4096#64, rdx := MMAP_PROT_RW, r8 := sum, r9 := 0#64, r10 := MMAP_FLAGS_PRIVATE_ANON }, xmms := rb0.xmms, rflags := addRes.2, mxcsr := rb0.mxcsr, vecHi := rb0.vecHi }
     let ctPre : List X86.Effect :=
       [.pc (testCodeBase + 0#64), .pc (testCodeBase + 3#64), .pc (testCodeBase + 6#64),
        .pc (testCodeBase + 11#64), .pc (testCodeBase + 16#64), .pc (testCodeBase + 21#64),
@@ -4873,8 +4922,9 @@ theorem histInvAlloc_computesCt :
         have hrx_eq : s.regs = rb0.regs := congrArg X86Regs.regs hrb
         have hxm_eq : s.xmms = rb0.xmms := congrArg X86Regs.xmms hrb
         have hmx_eq : s.mxcsr = rb0.mxcsr := congrArg X86Regs.mxcsr hrb
+        have hvh_eq : s.vecHi = rb0.vecHi := congrArg X86Regs.vecHi hrb
         simp only [X86Regs.ofState, EvalResult.pure, CpuState.setRip, CpuState.setRFlags, CpuState.writeReg64,
-          hrdi_eq, hrsi_eq, hdf_eq, hrx_eq, hxm_eq, hmx_eq, computeAdd_Q64_fst, rb1, addRes]
+          hrdi_eq, hrsi_eq, hdf_eq, hrx_eq, hxm_eq, hmx_eq, hvh_eq, computeAdd_Q64_fst, rb1, addRes]
         rfl)
     -- Steps 1..7 (off 3..33): pure `mov` setup for `SYS_mmap`
     have hs1 := histStep_mov64_reg_framed oracle (s0 := s0) (code := histAllocBytes)
@@ -5058,7 +5108,8 @@ theorem histInvAlloc_computesCt :
       exact afterMmap_allNotFrozen (by decide) (by decide) hrlAs0 hrlData0 (by omega) hval_base.2.2.2.2.2
     let ct40 := ctPre ++ ctMmD
     let F_postMm : X86.SepProp :=
-      X86.ptsTo base .full (List.replicate 4096 0#8) ∗ X86.anonRange base 4096 ∗ F0
+      X86.ptsTo base .full (List.replicate 4096 0#8) ∗ X86.anonRange base 4096 ∗
+      X86.mappedPageRange (base.toNat / AsmCore.PAGE_SIZE) (4096 / AsmCore.PAGE_SIZE) ∗ F0
     have hPostMm :
         X86.ReachesEffHistInv (SpecsX86.EnvModel.linuxAlloc.step oracle)
           (X86.stepEffects X86.Program.pureMem) (fun _ _ => False)
@@ -5069,7 +5120,8 @@ theorem histInvAlloc_computesCt :
               base.toNat + 4096 ≤ X86_USER_VA_LIMIT.toNat⌝ ∗
              X86.Reaches.afterSyscallRegsOwn rb8 base ∗
              X86.ptsTo base .full (List.replicate 4096 0#8) ∗
-             X86.anonRange base 4096) ∗
+             X86.anonRange base 4096 ∗
+             X86.mappedPageRange (base.toNat / AsmCore.PAGE_SIZE) (4096 / AsmCore.PAGE_SIZE)) ∗
             F0 ∗ X86.ctUnboundedCtx ∗ X86.ctTraceOwn ct40)
           (fun pc' => ∃ₛ rb' : X86Regs,
             ⌜P_reg pc' rb'⌝ ∗ X86.regsOwn rb' ∗ R_post pc' rb' ∗
@@ -5089,7 +5141,9 @@ theorem histInvAlloc_computesCt :
                   X86.regsOwn (X86.Reaches.afterSyscallRegs rb8 rcx1 r11_1 base)) ∗
                 (X86.codeAt testCodeBase histAllocBytes ∗
                  X86.ptsTo base .full (List.replicate 4096 0#8) ∗
-                 X86.anonRange base 4096 ∗ F0 ∗ X86.ctUnboundedCtx ∗ X86.ctTraceOwn ct40)))) ?_
+                 X86.anonRange base 4096 ∗
+                 X86.mappedPageRange (base.toNat / AsmCore.PAGE_SIZE) (4096 / AsmCore.PAGE_SIZE) ∗
+                 F0 ∗ X86.ctUnboundedCtx ∗ X86.ctTraceOwn ct40)))) ?_
             refine X86.sepConj_mono (X86.Entails.refl _) ?_
             refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
             refine X86.sepExists_mono fun rcx1 => ?_
@@ -5101,14 +5155,14 @@ theorem histInvAlloc_computesCt :
       refine X86.ReachesEffHistInv.exists_left fun r11_1 => ?_
       let rb9 : X86Regs :=
         { regs := { r0 with rax := base, rcx := rcx1, rdi := 0#64, rsi := 4096#64, rdx := MMAP_PROT_RW, r8 := sum, r9 := 0#64, r10 := MMAP_FLAGS_PRIVATE_ANON, r11 := r11_1 },
-          xmms := rb0.xmms, rflags := addRes.2, mxcsr := rb0.mxcsr }
+          xmms := rb0.xmms, rflags := addRes.2, mxcsr := rb0.mxcsr, vecHi := rb0.vecHi }
       let rb10 : X86Regs :=
         { regs := { r0 with rax := base, rcx := rcx1, rdi := base, rsi := 4096#64, rdx := MMAP_PROT_RW, r8 := sum, r9 := 0#64, r10 := MMAP_FLAGS_PRIVATE_ANON, r11 := r11_1 },
-          xmms := rb0.xmms, rflags := addRes.2, mxcsr := rb0.mxcsr }
+          xmms := rb0.xmms, rflags := addRes.2, mxcsr := rb0.mxcsr, vecHi := rb0.vecHi }
       let rb11 : X86Regs := rb10
       let rb12 : X86Regs :=
         { regs := { r0 with rax := __NR_munmap, rcx := rcx1, rdi := base, rsi := 4096#64, rdx := MMAP_PROT_RW, r8 := sum, r9 := 0#64, r10 := MMAP_FLAGS_PRIVATE_ANON, r11 := r11_1 },
-          xmms := rb0.xmms, rflags := addRes.2, mxcsr := rb0.mxcsr }
+          xmms := rb0.xmms, rflags := addRes.2, mxcsr := rb0.mxcsr, vecHi := rb0.vecHi }
       have hs40 := histStep_mov64_reg_framed oracle (s0 := s0) (code := histAllocBytes)
         (bs := bMovRdiRax) (off := 40) (dst := .rdi) (src := .rax) (vm := vm1)
         (Rst := fun st => st.readReg64 .rsp = cenv.rsp ∧ st.readReg64 .rax = base)
@@ -5196,6 +5250,7 @@ theorem histInvAlloc_computesCt :
           have hctD : AsmCore.ctTrace? (X86.stepEffects X86.Program.pureMem s s') = some ctUnD := by
             rw [heff', hrip]; rfl
           exact ⟨⟨hrip', hvm', keepsFrozen_trans_t hkf hkf', hrsp'⟩, hctD⟩)
+      simp only [hrb12_rdi, hrb12_rsi, pageAlignUp_4096] at hstepUn_raw
       -- Post-munmap suffix (inside `rcx2, r11_2`): off 55 (`mov rax, r8`), off 58 (`ret`)
       let ct55 := ct53 ++ ctUnD
       let F_tail : X86.SepProp :=
@@ -5240,10 +5295,10 @@ theorem histInvAlloc_computesCt :
         refine X86.ReachesEffHistInv.exists_left fun r11_2 => ?_
         let rb13 : X86Regs :=
           { regs := { r0 with rax := 0#64, rcx := rcx2, rdi := base, rsi := 4096#64, rdx := MMAP_PROT_RW, r8 := sum, r9 := 0#64, r10 := MMAP_FLAGS_PRIVATE_ANON, r11 := r11_2 },
-            xmms := rb0.xmms, rflags := addRes.2, mxcsr := rb0.mxcsr }
+            xmms := rb0.xmms, rflags := addRes.2, mxcsr := rb0.mxcsr, vecHi := rb0.vecHi }
         let rb14 : X86Regs :=
           { regs := { r0 with rax := sum, rcx := rcx2, rdi := base, rsi := 4096#64, rdx := MMAP_PROT_RW, r8 := sum, r9 := 0#64, r10 := MMAP_FLAGS_PRIVATE_ANON, r11 := r11_2 },
-            xmms := rb0.xmms, rflags := addRes.2, mxcsr := rb0.mxcsr }
+            xmms := rb0.xmms, rflags := addRes.2, mxcsr := rb0.mxcsr, vecHi := rb0.vecHi }
         have hs55 := histStep_mov64_reg_framed oracle (s0 := s0) (code := histAllocBytes)
           (bs := bMovRaxR8) (off := 55) (dst := .rax) (src := .r8) (vm := vm2)
           (Rst := fun st => st.readReg64 .rsp = cenv.rsp)
@@ -5263,7 +5318,7 @@ theorem histInvAlloc_computesCt :
           (X86.ReachesEffHistInv.mono_pre (by sep_perm) hs58)
         let rbFinal : X86Regs :=
           { regs := { r0 with rax := sum, rcx := rcx2, rsp := cenv.rsp + 8#64, rdi := base, rsi := 4096#64, rdx := MMAP_PROT_RW, r8 := sum, r9 := 0#64, r10 := MMAP_FLAGS_PRIVATE_ANON, r11 := r11_2 },
-            xmms := rb0.xmms, rflags := addRes.2, mxcsr := rb0.mxcsr }
+            xmms := rb0.xmms, rflags := addRes.2, mxcsr := rb0.mxcsr, vecHi := rb0.vecHi }
         have hPreg : P_reg cenv.retAddr rbFinal :=
           ⟨rfl, by change cenv.rsp + 8#64 = s0.readReg64 .rsp + 8#64; rw [hrsp0],
             ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩,
@@ -5341,7 +5396,8 @@ theorem histInvAlloc_computesCt :
             base.toNat + 4096 ≤ X86_USER_VA_LIMIT.toNat⌝ ∗
            X86.Reaches.afterSyscallRegsOwn rb8 base ∗
            X86.ptsTo base .full (List.replicate 4096 0#8) ∗
-           X86.anonRange base 4096) ∗
+           X86.anonRange base 4096 ∗
+           X86.mappedPageRange (base.toNat / AsmCore.PAGE_SIZE) (4096 / AsmCore.PAGE_SIZE)) ∗
           F0 ∗ X86.ctUnboundedCtx ∗ X86.ctTraceOwn ct40) := by
       refine X86.ReachesEffHistInv.conseq ?_ (fun _ h => h) hstepMm_fr (fun pc' => ?_) (fun _ _ h => h)
       · refine X86.Entails.trans (X86.sepConj_mono
@@ -6117,7 +6173,8 @@ private theorem execMmapAt_rw_mem_eq {m : X86.Memory} {os : LinuxOsState} {base 
     (hdata : os.rlimitDataExceeded size = false) (hphys : size ≤ os.physMemAvail) :
     (AsmCore.execMmapAt m os base size MMAP_PROT_RW).mem = m.mapZero base size := by
   have hne : (MMAP_PROT_RW == MMAP_PROT_NONE) = false := by decide
-  simp [AsmCore.execMmapAt, SyscallResult.retVal, hne, has, hdata, hphys]
+  have hner : (MMAP_PROT_RW == MMAP_PROT_READ) = false := by decide
+  simp [AsmCore.execMmapAt, SyscallResult.retVal, hne, hner, has, hdata, hphys]
 
 /-- Build a concrete negative-test entry state with `code` at `testCodeBase`, `negRetAddr` written
     at `[testRsp, testRsp + 8)`, `rdi = p`, `rsi = s`, and `physMemAvail = 65536`. -/
@@ -7350,6 +7407,28 @@ theorem linuxAllocRand_write_traps (oracle : SpecsX86.AllocOracle) (tr : List X8
     rw [hsRaw]; rfl
 
 end NegativeTests
+
+section MappedPageTokTests
+
+open scoped _root_.X86.SepNotation
+
+/-- Sanity check: `X86.mappedPageTok` is exclusive (two copies of the same page derive `False`). -/
+theorem x86_mappedPageTok_excl_check (p : Nat) :
+    X86.Entails (X86.mappedPageTok p ∗ X86.mappedPageTok p) ⌜False⌝ :=
+  X86.mappedPageTok_excl p
+
+/-- Sanity check: `X86.mappedPageRange` splits across page-aligned byte offsets and reduces to
+    single-page `X86.mappedPageTok` tokens. -/
+theorem x86_mappedPageRange_split_check :
+    X86.mappedPageRange ((0x20000#64 : BitVec 64).toNat / AsmCore.PAGE_SIZE)
+        ((4096 + 4096) / AsmCore.PAGE_SIZE) =
+      (X86.mappedPageTok ((0x20000#64 : BitVec 64).toNat / AsmCore.PAGE_SIZE) ∗
+       X86.mappedPageTok (((0x20000#64 : BitVec 64) + BitVec.ofNat 64 4096).toNat / AsmCore.PAGE_SIZE)) := by
+  rw [X86.mappedPageRange_split_bytes (addr := 0x20000#64) (n1 := 4096) (n2 := 4096)
+    (by decide) (by decide) (by decide) (by decide)]
+  simp only [show 4096 / AsmCore.PAGE_SIZE = 1 by decide, X86.mappedPageRange_one]
+
+end MappedPageTokTests
 
 end ProofLib.X86.Testing.Effects.SubroutineCtAllocTests
 

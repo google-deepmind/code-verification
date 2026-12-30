@@ -266,10 +266,10 @@ def v5GrindDischarge? (goal : Grind.Goal) (propTy : Expr)
         return some (← mkEqRefl lhs)
       restoreState st
     catch _ => restoreState st
-  -- Fast path 2: direct local assumption.
+  -- Fast path 2: direct local assumption (reducible to avoid unfolding `BitVec.add` / `V4Arch`).
   let mvar ← mkFreshExprSyntheticOpaqueMVar propTy
   let mv0 := mvar.mvarId!
-  if ← mv0.assumptionCore then
+  if ← withTransparency .reducible mv0.assumptionCore then
     return some (← instantiateMVars mvar)
   -- Strip heavy SepProp / V4Arch / WP hypotheses before running `Grind` / tactics on pure `propTy`.
   let mv ← clearHeavySepHyps mv0

@@ -17,7 +17,7 @@ For the full trusted computing base, specification deviations, and literature co
 | [`Proofs/`](Proofs/) | Untrusted Lean proofs supporting model security, trace refinement, refinement preservation, and ELF binary assembly. |
 | [`../DyLeanLemmas/`](../DyLeanLemmas/) | Theorem-only library of lemmas for `DY.*` and `Comparse.*` definitions; isolates `import all` so specifications and proofs use plain `import`. |
 | [`../BugInjection/`](../BugInjection/) | Bug-injection suite with 33 proved disproofs across historical upstream bugs, synthetic mutants, and spec-blind natural mutants ([`BugInjection/README.md`](../BugInjection/README.md)). |
-| [`scripts/`](scripts/) | Dependency and machine-freeness checks (`check_symbolic_deps.py`, `machine_free_check.py`). |
+| [`scripts/`](scripts/) | Dependency and specification-isolation checks (`check_symbolic_deps.py`, `check_symbolic_spec_isolation.py`). |
 
 ## Reading Order
 
@@ -63,5 +63,5 @@ lake build CliElfLib
 # 3. Audit import isolation, machine-freeness, trusted closures, and comparator replay:
 python3 Symbolic/scripts/check_symbolic_deps.py
 ./scripts/trusted-closure.sh --symbolic --out-dir /tmp/closure-symbolic
-./comparator/run.sh symbolic
+./comparator/run.sh comparator/symbolic.json
 ```

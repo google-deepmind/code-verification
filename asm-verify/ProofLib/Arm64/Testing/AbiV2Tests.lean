@@ -9,8 +9,9 @@ limitations under the License.
 
 module
 
-import ProofLib.Arm64.ABI.V2
-import ProofLib.Arm64.IPM
+public import ProofLib.Arm64.ABI.V2
+public import ProofLib.Arm64.IPM
+meta import Lean
 
 /-!
 # Calling-Convention-Abstract ABI V2 Tests (`ProofLib.Testing.AbiV2Tests`)
@@ -305,5 +306,132 @@ example (onExit : ProcessOutcome → Prop) (entry : BitVec 64) :
       .fn1 (stackNeed := 16) (pre := fun _ => emp) (post := fun x r => ⌜r = x + 1#64⌝)
     FnSpecAt onExit entry bigStackSpec ⊢ FnSpecAt onExit entry addOneSpec :=
   fnSpecAt_mono (hpre := fun _ => Entails.rfl) (hpost := fun _ _ => Entails.rfl)
+
+/-! ## 11. Zero-Projection Auto-Param Regression Tests (`abi_sig_rfl` & `abi_sig_stack_le`) -/
+
+/-- Regression test: `fnSpecAt_mono` between two `CallSpec.fn1` specs with distinct `SepProp`
+    pre/post emits ZERO `GenericCallSpec`/`CallSig` projections inside `hstack`/`harg`/`hret`/`hflav`
+    (prevents `leanchecker --from-export` `is_def_eq_args` CMRA unfolding hangs). -/
+public theorem test_fnSpecAt_mono_no_proj (onExit : ProcessOutcome → Prop) (entry : BitVec 64)
+    (P Q R : SepProp) :
+    FnSpecAt onExit entry
+      (.fn1 (stackNeed := 80) (pre := fun _ => P) (post := fun _ _ => Q)) ⊢
+    FnSpecAt onExit entry
+      (.fn1 (stackNeed := 80) (pre := fun _ => P ∗ R) (post := fun _ _ => Q ∨ₛ R)) :=
+  fnSpecAt_mono
+    (hpre := fun _ => sepConj_elim_left P R)
+    (hpost := fun _ _ => sepOr_intro_left Q R)
+
+public theorem test_fnSpecAt_conseq_no_proj (onExit : ProcessOutcome → Prop) (entry : BitVec 64)
+    (P Q R : SepProp) :
+    FnSpecAt onExit entry
+      (.fn1 (stackNeed := 48) (pre := fun _ => P) (post := fun _ _ => Q)) ⊢
+    FnSpecAt onExit entry
+      (.fn1 (stackNeed := 80) (pre := fun _ => P ∗ R) (post := fun _ _ => Q ∗ R)) :=
+  fnSpecAt_conseq (hpre := fun _ => by
+    refine sepConj_mono_right P ?_
+    apply sepForall_intro; intro _
+    apply sepImp_intro
+    rw [sepConj_comm]
+    exact Entails.rfl)
+
+public theorem test_fnSpecAt_mono_sym_stack_no_proj (onExit : ProcessOutcome → Prop) (entry : BitVec 64)
+    (n : Nat) (P : SepProp) :
+    FnSpecAt onExit entry
+      (.fn1 (stackNeed := n + 16) (pre := fun _ => emp) (post := fun _ _ => emp)) ⊢
+    FnSpecAt onExit entry
+      (.fn1 (stackNeed := n + 32) (pre := fun _ => P) (post := fun _ _ => emp)) :=
+  fnSpecAt_mono (hpre := fun _ => affine_elim P) (hpost := fun _ _ => Entails.rfl)
+
+public theorem test_unwindFnSpecAt_mono_no_proj (env : UnwindEnv) (entry : BitVec 64)
+    (P Q R : SepProp) :
+    UnwindFnSpecAt env entry
+      (.fn1 (stackNeed := 80) (pre := fun _ => P) (post := fun _ _ => Q)) ⊢
+    UnwindFnSpecAt env entry
+      (.fn1 (stackNeed := 80) (pre := fun _ => P ∗ R) (post := fun _ _ => Q ∨ₛ R)) :=
+  UnwindFnSpecAt.mono
+    (hpre := fun _ => sepConj_elim_left P R)
+    (hpost := fun _ _ => sepOr_intro_left Q R)
+
+public theorem test_unwindFnSpecAt_conseq_no_proj (env : UnwindEnv) (entry : BitVec 64)
+    (P Q R : SepProp) :
+    UnwindFnSpecAt env entry
+      (.fn1 (stackNeed := 0) (pre := fun _ => P) (post := fun _ _ => Q)) ⊢
+    UnwindFnSpecAt env entry
+      (.fn1 (stackNeed := 64) (pre := fun _ => P ∗ R) (post := fun _ _ => Q ∗ R)) :=
+  UnwindFnSpecAt.conseq (hpre := fun _ => by
+    refine sepConj_mono_right P ?_
+    apply sepForall_intro; intro _
+    apply sepImp_intro
+    rw [sepConj_comm]
+    exact Entails.rfl)
+
+@[expose] public def mkV1AbiSpec (n : Nat) (P Q : SepProp) : AbiSpec where
+  stackNeed := n
+  pre := fun _ => P
+  post := fun _ _ => Q
+
+public theorem test_abiCallOk_conseq_same_stack_no_proj (onExit : ProcessOutcome → Prop)
+    (entry : BitVec 64) (ctx P Q R : SepProp) (n : Nat)
+    (hok : AbiCallOk onExit entry ctx (mkV1AbiSpec n P Q) .sysv) :
+    AbiCallOk onExit entry ctx (mkV1AbiSpec n P (Q ∨ₛ R)) .sysv :=
+  AbiCallOk.conseq_same_stack
+    (hpre := by abi_entails_rfl)
+    (hpost := fun _ _ => sepOr_intro_left Q R)
+    hok
+
+public theorem test_toAbiSpec_conseq_same_stack_no_proj (onExit : ProcessOutcome → Prop)
+    (entry : BitVec 64) (ctx P Q R : SepProp)
+    (hok : AbiCallOk onExit entry ctx
+      (CallSpec.toAbiSpec (.fn1 (stackNeed := 80) (pre := fun _ => P) (post := fun _ _ => Q))) .sysv) :
+    AbiCallOk onExit entry ctx
+      (CallSpec.toAbiSpec (.fn1 (stackNeed := 80) (pre := fun _ => P) (post := fun _ _ => Q ∨ₛ R))) .sysv :=
+  AbiCallOk.conseq_same_stack
+    (hpre := by abi_entails_rfl)
+    (hpost := fun _ _ => sepOr_intro_left Q R)
+    hok
+
+open Lean Meta Elab Command in
+#eval show CommandElabM Unit from do
+  let hasCallSpecProj (e : Expr) : Bool :=
+    (e.find? fun sub =>
+      match sub with
+      | .proj nm _ _ =>
+        nm == ``GenericCallSpec || nm == ``CallSig || nm == ``AbiSpec
+      | .const nm _ =>
+        nm == ``GenericCallSpec.sig || nm == ``GenericCallSpec.pre || nm == ``GenericCallSpec.post ||
+        nm == ``CallSig.argLocs || nm == ``CallSig.retLocs ||
+        nm == ``CallSig.stackNeed || nm == ``CallSig.flavor ||
+        nm == ``AbiSpec.stackNeed || nm == ``AbiSpec.pre || nm == ``AbiSpec.post
+      | _ => false).isSome
+  let checkDecl (declNm : Name) (combNm : Name) (argIdxs : List Nat) : CommandElabM Unit := do
+    let env := (← getEnv).setExporting false
+    let some info := env.find? declNm
+      | throwError "missing decl {declNm}"
+    let some val := info.value? (allowOpaque := true)
+      | throwError "decl {declNm} has no value"
+    let rec stripLam : Expr → Expr
+      | .lam _ _ b _ => stripLam b
+      | e => e
+    let app := stripLam val
+    if !app.getAppFn.isConstOf combNm then
+      throwError "expected head {combNm} in {declNm}, got {app.getAppFn}"
+    let args := app.getAppArgs
+    for idx in argIdxs do
+      let arg := args[idx]!
+      if hasCallSpecProj arg then
+        throwError "regression in {declNm}: arg #{idx} retains CallSpec/CallSig/AbiSpec projection: {arg}"
+  -- `fnSpecAt_mono`: onExit, entry, spec1, spec2, hpre, hpost, hstack(6), harg(7), hret(8), hflav(9)
+  checkDecl ``test_fnSpecAt_mono_no_proj ``fnSpecAt_mono [6, 7, 8, 9]
+  checkDecl ``test_fnSpecAt_mono_sym_stack_no_proj ``fnSpecAt_mono [6, 7, 8, 9]
+  -- `fnSpecAt_conseq`: onExit, entry, spec1, spec2, hpre, hstack(5), harg(6), hret(7), hflav(8)
+  checkDecl ``test_fnSpecAt_conseq_no_proj ``fnSpecAt_conseq [5, 6, 7, 8]
+  -- `UnwindFnSpecAt.mono`: env, entry, spec1, spec2, hpre, hpost, hstack(6), harg(7), hret(8), hflav(9)
+  checkDecl ``test_unwindFnSpecAt_mono_no_proj ``UnwindFnSpecAt.mono [6, 7, 8, 9]
+  -- `UnwindFnSpecAt.conseq`: env, entry, spec1, spec2, hpre, hstack(5), harg(6), hret(7), hflav(8)
+  checkDecl ``test_unwindFnSpecAt_conseq_no_proj ``UnwindFnSpecAt.conseq [5, 6, 7, 8]
+  -- `AbiCallOk.conseq_same_stack`: onExit, entry, ctx, spec, spec', flavor, hpre(6), hpost(7), hok(8), hneed(9)
+  checkDecl ``test_abiCallOk_conseq_same_stack_no_proj ``AbiCallOk.conseq_same_stack [6, 9]
+  checkDecl ``test_toAbiSpec_conseq_same_stack_no_proj ``AbiCallOk.conseq_same_stack [6, 9]
 
 end AtomSep.Testing.AbiV2Tests

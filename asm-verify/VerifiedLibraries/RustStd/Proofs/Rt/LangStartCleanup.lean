@@ -189,6 +189,7 @@ private def dropActiveCorePre (pl : LinkPlacement) (auxvPtr base : BitVec 64)
   ptsTo auxvPtr dqAuxv (encodeAuxvPairs auxPairs) ∗
   sigAltStackOwn { sp := base + 4096#64, size := altStackDataSize auxPairs, ssFlags := 0#32 } ∗
   protNoneRange base 4096 ∗ ptsToUninit (base + 4096#64) (pgLen - 4096) ∗
+  mappedPageRange (base.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE) ∗
   langStartThreadInfoGlobals pl dqPanic dqRoot dqPoison
 
 private def dropActiveCorePost (pl : LinkPlacement) (auxvPtr : BitVec 64)
@@ -207,6 +208,7 @@ private theorem drop_handler_active_cleanup_ok (onExit : ProcessOutcome → Prop
     (lseFlag : BitVec 8) (auxPairs : List (BitVec 64 × BitVec 64))
     (hlk : LangStartCleanupLinked pl)
     (hclCode : ctx ⊢ langStartCleanupCodeCtx pl)
+    (hlse : ctx ⊢ lseFlagGuard lseFlag)
     (hgetauxval : AbiCallOk onExit (pl.symAddr "getauxval") ctx
       (getauxvalSpec (pl.symAddr "__libc") auxvPtr dqLibc dqAuxv auxPairs))
     (hsas_disable : AbiCallOk onExit (pl.symAddr "sigaltstack") ctx
@@ -229,13 +231,16 @@ private theorem drop_handler_active_cleanup_ok (onExit : ProcessOutcome → Prop
           ErrnoOwn ∗
           dropActiveCorePost pl auxvPtr dqPanic dqRoot dqPoison dqPage dqLibc dqAuxv auxPairs)) := by
   have hcas4 := AbiCallOk.mono_ctx (ctx' := ctx)
-    (Entails.trans hclCode (by dsimp only [langStartCleanupCodeCtx]; sep_cancel))
+    (ctx_with_lseFlagGuard
+      (Entails.trans hclCode (by dsimp only [langStartCleanupCodeCtx]; sep_cancel)) hlse)
     (aarch64_cas4_acq_sym_ok (onExit := onExit) (dfracHalf dqLse) lseFlag 0#32 hlk.sym_cas4_acq)
   have hcas8 := AbiCallOk.mono_ctx (ctx' := ctx)
-    (Entails.trans hclCode (by dsimp only [langStartCleanupCodeCtx]; sep_cancel))
+    (ctx_with_lseFlagGuard
+      (Entails.trans hclCode (by dsimp only [langStartCleanupCodeCtx]; sep_cancel)) hlse)
     (aarch64_cas8_acq_sym_ok (onExit := onExit) (dfracHalf dqLse) lseFlag 0#64 hlk.sym_cas8_acq)
   have hswp4 := AbiCallOk.mono_ctx (ctx' := ctx)
-    (Entails.trans hclCode (by dsimp only [langStartCleanupCodeCtx]; sep_cancel))
+    (ctx_with_lseFlagGuard
+      (Entails.trans hclCode (by dsimp only [langStartCleanupCodeCtx]; sep_cancel)) hlse)
     (aarch64_swp4_rel_sym_ok (onExit := onExit) (dfracHalf dqLse) lseFlag 1#32 hlk.sym_swp4_rel)
   have hraw := drop_handler_active_ok_of_deps onExit pl ctx
     tp (pl.symAddr "__libc") auxvPtr base
@@ -270,6 +275,7 @@ theorem lang_start_once_init_ok (onExit : ProcessOutcome → Prop) (pl : LinkPla
     (dropGlueStack : Nat) (lineWriterPre lineWriterPost : SepProp)
     (hlk : LangStartCleanupLinked pl)
     (hclCode : ctx ⊢ langStartCleanupCodeCtx pl)
+    (hlse : ctx ⊢ lseFlagGuard lseFlag)
     (hab0_al : ab0.toNat % 8 = 0)
     (htls_al : (tp + currentThreadIdTlsOff pl).toNat % 8 = 0)
     (hbase_min : MMAP_MIN_ADDR ≤ base.toNat) (hbase_pg : base.toNat % PAGE_SIZE = 0)
@@ -320,12 +326,14 @@ theorem lang_start_once_init_ok (onExit : ProcessOutcome → Prop) (pl : LinkPla
   have hbase_ne0 := base_add_4096_ne_zero hbase_min hbase_lim
   have hdrop := drop_handler_active_cleanup_ok onExit pl ctx tp auxvPtr base
     dqLse dqPanic dqRoot dqPoison .full dqLibc dqAuxv lseFlag auxPairs
-    hlk hclCode hgetauxval hsas_disable hmunmap herrno
+    hlk hclCode hlse hgetauxval hsas_disable hmunmap herrno
   have hcas4_cl := AbiCallOk.mono_ctx (ctx' := ctx)
-    (Entails.trans hclCode (by dsimp only [langStartCleanupCodeCtx]; sep_cancel))
+    (ctx_with_lseFlagGuard
+      (Entails.trans hclCode (by dsimp only [langStartCleanupCodeCtx]; sep_cancel)) hlse)
     (aarch64_cas4_acq_sym_ok (onExit := onExit) (dfracHalf dqLse) lseFlag 0#32 hlk.sym_cas4_acq)
   have hswp4_cl := AbiCallOk.mono_ctx (ctx' := ctx)
-    (Entails.trans hclCode (by dsimp only [langStartCleanupCodeCtx]; sep_cancel))
+    (ctx_with_lseFlagGuard
+      (Entails.trans hclCode (by dsimp only [langStartCleanupCodeCtx]; sep_cancel)) hlse)
     (aarch64_swp4_rel_sym_ok (onExit := onExit) (dfracHalf dqLse) lseFlag 1#32 hlk.sym_swp4_rel)
   have hclos_raw := rt_cleanup_closure_init_ok_of_deps onExit pl ctx
     tp 1#64 ab0 (ab0 + 156#64) (base + 4096#64)
@@ -396,6 +404,7 @@ theorem lang_start_once_init_ok (onExit : ProcessOutcome → Prop) (pl : LinkPla
     (Entails.trans hclCode (by dsimp only [langStartCleanupCodeCtx]; sep_cancel))
     (Entails.trans hclCode (by dsimp only [langStartCleanupCodeCtx]; sep_cancel))
     (Entails.trans hclCode (by dsimp only [langStartCleanupCodeCtx]; sep_cancel))
+    hlse
     hlk.ven_once_60 hlk.ven_once_1f4 hlk.ven_once_124 hfn
 
 /-- Builds the `Once::call` cleanup contract for `lang_start_internal` when `STDOUT` was never
@@ -409,6 +418,7 @@ theorem lang_start_once_uninit_ok (onExit : ProcessOutcome → Prop) (pl : LinkP
     (initStack : Nat) (stdoutInitPre stdoutInitPost : SepProp)
     (hlk : LangStartCleanupLinked pl)
     (hclCode : ctx ⊢ langStartCleanupCodeCtx pl)
+    (hlse : ctx ⊢ lseFlagGuard lseFlag)
     (hab0_al : ab0.toNat % 8 = 0)
     (hbase_min : MMAP_MIN_ADDR ≤ base.toNat) (hbase_pg : base.toNat % PAGE_SIZE = 0)
     (hbase_lim : base.toNat + altStackTotalPgLen auxPairs ≤ USER_VA_LIMIT)
@@ -456,7 +466,7 @@ theorem lang_start_once_uninit_ok (onExit : ProcessOutcome → Prop) (pl : LinkP
   have hbase_ne0 := base_add_4096_ne_zero hbase_min hbase_lim
   have hdrop := drop_handler_active_cleanup_ok onExit pl ctx tp auxvPtr base
     dqLse dqPanic dqRoot dqPoison .full dqLibc dqAuxv lseFlag auxPairs
-    hlk hclCode hgetauxval hsas_disable hmunmap herrno
+    hlk hclCode hlse hgetauxval hsas_disable hmunmap herrno
   have hclos_raw := rt_cleanup_closure_uninit_ok_of_deps onExit pl ctx
     ab0 (ab0 + 156#64) (base + 4096#64) .full .full
     initStack 304 stdoutInitPre stdoutInitPost
@@ -523,6 +533,7 @@ theorem lang_start_once_uninit_ok (onExit : ProcessOutcome → Prop) (pl : LinkP
     (Entails.trans hclCode (by dsimp only [langStartCleanupCodeCtx]; sep_cancel))
     (Entails.trans hclCode (by dsimp only [langStartCleanupCodeCtx]; sep_cancel))
     (Entails.trans hclCode (by dsimp only [langStartCleanupCodeCtx]; sep_cancel))
+    hlse
     hlk.ven_once_60 hlk.ven_once_1f4 hlk.ven_once_124 hfn
 
 end VerifiedLibraries.RustStd

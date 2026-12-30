@@ -19,6 +19,7 @@ public import LibsignalBinary.Proofs.Protocol.RatchetCoreCtx -- proof-setup: all
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
 public import GeneratedLean.ProtocolAtoms -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Runtime.AllocShims
+import ProofLib.Arm64.Object.PlacementTransport
 import ProofLib.Arm64.V5
 import GeneratedLean.VDec.ProtoV5GrowOneChainDecomp
 import GeneratedLean.VDec.ProtoV5WireMsg6aDecomp
@@ -97,132 +98,51 @@ private theorem alloca32_off8_no_wrap {ab0 : BitVec 64} (h32 : ab0.toNat + 32 �
   rw [BitVec.toNat_add, show (8#64 : BitVec 64).toNat = 8 from rfl, Nat.mod_eq_of_lt (by omega)]; omega
 private abbrev stdFinishGrowAtom := VerifiedLibraries.RustStd.rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growCsiKaSbYLw9fL_3stdAtom
 private abbrev stdDoReserveAtom := VerifiedLibraries.RustStd.rINvNvMs2_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalECsiKaSbYLw9fL_3stdAtom
-private abbrev stdFgSym : String := "_RNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growCsiKaSbYLw9fL_3std"
-private def twinPl (pl : LinkPlacement) : LinkPlacement :=
-  { pl with
-    atomAddr := fun id =>
-      if id == stdFinishGrowAtom.id then pl.atomAddr protoFinishGrowAtom.id
-      else if id == stdDoReserveAtom.id then pl.atomAddr protoDoReserveAtom.id
-      else pl.atomAddr id
-    symAddr := fun s => if s == stdFgSym then pl.atomAddr protoFinishGrowAtom.id else pl.symAddr s
-    veneerAt := fun _ _ => none }
-private theorem twinPl_addr_fg (pl : LinkPlacement) : (twinPl pl).atomAddr stdFinishGrowAtom.id = pl.atomAddr protoFinishGrowAtom.id := by unfold twinPl; dsimp only; rw [beq_self_eq_true]; rfl
-private theorem twinPl_addr_dr (pl : LinkPlacement) : (twinPl pl).atomAddr stdDoReserveAtom.id = pl.atomAddr protoDoReserveAtom.id := by have hne : (stdDoReserveAtom.id == stdFinishGrowAtom.id) = false := (by decide +kernel); unfold twinPl; dsimp only; rw [hne, beq_self_eq_true]; rfl
-private theorem twinPl_sym {s : String} (pl : LinkPlacement) (h : (s == stdFgSym) = false := by decide +kernel) : (twinPl pl).symAddr s = pl.symAddr s := by unfold twinPl; dsimp only; rw [h]; rfl
+private def protoTwinIdMap (id : AtomSep.ObjLink.AtomId) : AtomSep.ObjLink.AtomId :=
+  if id == stdFinishGrowAtom.id then protoFinishGrowAtom.id
+  else if id == stdDoReserveAtom.id then protoDoReserveAtom.id
+  else id
+private abbrev twinPl (pl : LinkPlacement) : LinkPlacement :=
+  AtomSep.ObjLink.pullPlacement0 pl protoTwinIdMap id
+private theorem twinPl_addr_fg (pl : LinkPlacement) : (twinPl pl).atomAddr stdFinishGrowAtom.id = pl.atomAddr protoFinishGrowAtom.id := by simp [twinPl, protoTwinIdMap]
+private theorem twinPl_addr_dr (pl : LinkPlacement) : (twinPl pl).atomAddr stdDoReserveAtom.id = pl.atomAddr protoDoReserveAtom.id := by
+  have hne : (stdDoReserveAtom.id == stdFinishGrowAtom.id) = false := by decide +kernel
+  simp [twinPl, protoTwinIdMap, hne]
 private def twinMallocng {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} (m : MallocngIface onExit pl) : MallocngIface onExit (twinPl pl) :=
-  { m with
-    malloc_ok := by rw [twinPl_sym pl]; exact m.malloc_ok
-    libc_malloc_impl_ok := by rw [twinPl_sym pl]; exact m.libc_malloc_impl_ok
-    realloc_null_ok := by rw [twinPl_sym pl]; exact m.realloc_null_ok
-    libc_realloc_null_ok := by rw [twinPl_sym pl]; exact m.libc_realloc_null_ok
-    realloc_ok := by rw [twinPl_sym pl]; exact m.realloc_ok
-    libc_realloc_ok := by rw [twinPl_sym pl]; exact m.libc_realloc_ok
-    free_ok := by rw [twinPl_sym pl]; exact m.free_ok
-    libc_free_ok := by rw [twinPl_sym pl]; exact m.libc_free_ok }
-private def twinRelocOk (o1 o2 : Option RelocSite) : Bool :=
-  match o1, o2 with
-  | none, none => true
-  | some r1, some r2 =>
-    r1.kind == .call26 && r2.kind == .call26 && r1.addend == 0 && r2.addend == 0 &&
-    (match r1.target, r2.target with
-     | .sym s1 false, .sym s2 false => s1 == s2 && (s1 != stdFgSym)
-     | .atom id1 0, .sym s2 false => id1 == protoFinishGrowAtom.id && s2 == stdFgSym
-     | .atom id1 0, .atom id2 0 => id1 == protoFinishGrowAtom.id && id2 == stdFinishGrowAtom.id
-     | _, _ => false)
-  | _, _ => false
-private def twinWordsOk (a1 a2 : CodeAtom) : Nat → Nat → Bool
-  | 0, _ => true
-  | 1, off => twinRelocOk (AtomSep.ObjLink.relocSiteAt a1.relocs off) (AtomSep.ObjLink.relocSiteAt a2.relocs off)
-  | k + 2, off =>
-    match AtomSep.ObjLink.relaxableAdrpAddAt a1 off, AtomSep.ObjLink.relaxableAdrpAddAt a2 off with
-    | none, none =>
-      match AtomSep.ObjLink.relaxableGotPairAt a1 off, AtomSep.ObjLink.relaxableGotPairAt a2 off with
-      | none, none =>
-        match AtomSep.ObjLink.relaxableTlsIePairAt a1 off, AtomSep.ObjLink.relaxableTlsIePairAt a2 off with
-        | none, none =>
-          twinRelocOk (AtomSep.ObjLink.relocSiteAt a1.relocs off) (AtomSep.ObjLink.relocSiteAt a2.relocs off) &&
-          twinWordsOk a1 a2 (k + 1) (off + 4)
-        | _, _ => false
-      | _, _ => false
-    | _, _ => false
-termination_by structural n => n
-private theorem twinWord_realizes_eq {id1 : AtomSep.ObjLink.AtomId} (id2 : AtomSep.ObjLink.AtomId) {pl : LinkPlacement} {pc : BitVec 64} {off : Nat} {w0 wElf : BitVec 32} {o1 o2 : Option RelocSite} (hven : pl.veneerAt id1 off = none) : twinRelocOk o1 o2 = true →
-    (match o1 with | none => wElf == w0 | some r => AtomSep.ObjLink.singleRelocRealizesWord id1 pl pc off w0 wElf r) = (match o2 with | none => wElf == w0 | some r => AtomSep.ObjLink.singleRelocRealizesWord id2 (twinPl pl) pc off w0 wElf r) := by
-  intro hok; cases o1 <;> cases o2 <;> simp only [twinRelocOk] at hok ⊢
-  · contradiction
-  · contradiction
-  · rename_i r1 r2; simp only [Bool.and_eq_true, beq_iff_eq] at hok
-    rcases hok with ⟨⟨⟨⟨hk1, hk2⟩, ha1⟩, ha2⟩, htgt⟩
-    unfold AtomSep.ObjLink.singleRelocRealizesWord; rw [hk1, hk2, ha1, ha2, hven]; dsimp only [twinPl]
-    rcases rt1 : r1.target with ⟨idA, offA⟩ | ⟨s1, w1⟩ <;> rcases rt2 : r2.target with ⟨idB, offB⟩ | ⟨s2, w2⟩ <;> rw [rt1, rt2] at htgt
-    · cases offA <;> cases offB <;> simp only [Bool.and_eq_true, beq_iff_eq] at htgt <;> try contradiction
-      rcases htgt with ⟨rfl, rfl⟩
-      simp [AtomSep.ObjLink.LinkPlacement.isUndefWeakTarget, AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase]
-    · cases offA <;> cases w2 <;> simp only [Bool.and_eq_true, beq_iff_eq] at htgt <;> try contradiction
-      rcases htgt with ⟨rfl, rfl⟩
-      simp [AtomSep.ObjLink.LinkPlacement.isUndefWeakTarget, AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase]
-    · simp at htgt
-    · cases w1 <;> cases w2 <;> simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at htgt <;> try contradiction
-      rcases htgt with ⟨rfl, hne⟩
-      simp [AtomSep.ObjLink.LinkPlacement.isUndefWeakTarget, AtomSep.ObjLink.LinkPlacement.resolveTarget, AtomSep.ObjLink.LinkPlacement.targetBase, beq_eq_false_iff_ne.mpr hne]
-private theorem twinWords_realizes_eq (a1 a2 : CodeAtom) (pl : LinkPlacement) (hno_ven : ∀ off, pl.veneerAt a1.id off = none) (base : BitVec 64) : ∀ (n off : Nat) (r1 r2 : List (BitVec 8)), twinWordsOk a1 a2 n off = true → AtomSep.ObjLink.codeAtomRealizesWords a1 pl base n off r1 r2 =
-    AtomSep.ObjLink.codeAtomRealizesWords a2 (twinPl pl) base n off r1 r2
-  | 0, _, _, _, _ => rfl
-  | 1, off, _, _, hok => by
-    simp only [twinWordsOk] at hok; simp only [AtomSep.ObjLink.codeAtomRealizesWords]
-    exact twinWord_realizes_eq a2.id (hno_ven off) hok
-  | k + 2, off, r1, r2, hok => by
-    simp only [twinWordsOk] at hok; simp only [AtomSep.ObjLink.codeAtomRealizesWords]
-    cases had1 : AtomSep.ObjLink.relaxableAdrpAddAt a1 off <;> cases had2 : AtomSep.ObjLink.relaxableAdrpAddAt a2 off <;>
-      simp only [had1, had2] at hok ⊢ <;> try contradiction
-    cases hg1 : AtomSep.ObjLink.relaxableGotPairAt a1 off <;> cases hg2 : AtomSep.ObjLink.relaxableGotPairAt a2 off <;>
-      simp only [hg1, hg2] at hok ⊢ <;> try contradiction
-    cases ht1 : AtomSep.ObjLink.relaxableTlsIePairAt a1 off <;> cases ht2 : AtomSep.ObjLink.relaxableTlsIePairAt a2 off <;>
-      simp only [ht1, ht2, Bool.and_eq_true] at hok ⊢ <;> try contradiction
-    exact congr (congrArg (· && ·) (twinWord_realizes_eq a2.id (hno_ven off) hok.1)) (twinWords_realizes_eq a1 a2 pl hno_ven base (k + 1) (off + 4) (List.drop 4 r1) (List.drop 4 r2) hok.2)
-private theorem codeAtomLoaded_twin (a1 a2 : CodeAtom) {pl : LinkPlacement} (hpl : ProtocolPlacementCore pl) (haddr : pl.atomAddr a1.id = (twinPl pl).atomAddr a2.id) (hbytes : a1.bytes = a2.bytes) (halign : a1.align = a2.align) (hrel2 : a2.relocs.all (fun r => r.offset % 4 == 0 && decide (r.offset + 4 ≤ a2.bytes.length)) = true)
-    (hwords : twinWordsOk a1 a2 (a1.bytes.length / 4) 0 = true) : CodeAtomLoaded a1 pl ⊢ CodeAtomLoaded a2 (twinPl pl) := by
-  unfold CodeAtomLoaded; apply sepExists_elim; intro slice; apply pure_sepConj_elim_left; intro hreal1
-  have hreal2 : AtomSep.ObjLink.codeAtomRealizesSlice a2 (twinPl pl) slice = true := by
-    unfold AtomSep.ObjLink.codeAtomRealizesSlice at hreal1 ⊢; simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hreal1 ⊢
-    rcases hreal1 with ⟨⟨⟨⟨⟨hm4, hsl⟩, hal⟩, hbnd⟩, _⟩, hw1⟩
-    have hw2 := hw1; rw [twinWords_realizes_eq a1 a2 pl (hpl.no_veneers a1.id) (pl.atomAddr a1.id) (a1.bytes.length / 4) 0 a1.bytes slice hwords, haddr, hbytes] at hw2; rw [hbytes] at hm4 hsl; rw [haddr, halign] at hal; rw [haddr, hbytes] at hbnd
-    exact ⟨⟨⟨⟨⟨hm4, hsl⟩, hal⟩, hbnd⟩, hrel2⟩, hw2⟩
-  rw [haddr]
-  exact Entails.trans (pure_sepConj_intro_left hreal2 Entails.rfl) (sepExists_intro (fun s => ⌜AtomSep.ObjLink.codeAtomRealizesSlice a2 (twinPl pl) s = true⌝ ∗ AtomSep.codeAt ((twinPl pl).atomAddr a2.id) s) slice)
-set_option maxRecDepth 4096 in
-private theorem fg_twin_loaded {pl : LinkPlacement} (hpl : ProtocolPlacementCore pl) : CodeAtomLoaded protoFinishGrowAtom pl ⊢ CodeAtomLoaded stdFinishGrowAtom (twinPl pl) :=
-  codeAtomLoaded_twin protoFinishGrowAtom stdFinishGrowAtom hpl (twinPl_addr_fg pl).symm (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
-set_option maxRecDepth 4096 in
-private theorem dr_twin_loaded {pl : LinkPlacement} (hpl : ProtocolPlacementCore pl) : CodeAtomLoaded protoDoReserveAtom pl ⊢ CodeAtomLoaded stdDoReserveAtom (twinPl pl) :=
-  codeAtomLoaded_twin protoDoReserveAtom stdDoReserveAtom hpl (twinPl_addr_dr pl).symm (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  { m with malloc_ok := m.malloc_ok, libc_malloc_impl_ok := m.libc_malloc_impl_ok, realloc_null_ok := m.realloc_null_ok, libc_realloc_null_ok := m.libc_realloc_null_ok, realloc_ok := m.realloc_ok, libc_realloc_ok := m.libc_realloc_ok, free_ok := m.free_ok, libc_free_ok := m.libc_free_ok }
+private theorem fg_twin_loaded (pl : LinkPlacement) : CodeAtomLoaded protoFinishGrowAtom pl ⊢ CodeAtomLoaded stdFinishGrowAtom (twinPl pl) := by
+  rw [AtomSep.ObjLink.CodeAtomLoaded.retag0_eq (canon := stdFinishGrowAtom) (idMap := protoTwinIdMap) (symMap := id) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)]; exact Entails.rfl
+private theorem dr_twin_loaded (pl : LinkPlacement) : CodeAtomLoaded protoDoReserveAtom pl ⊢ CodeAtomLoaded stdDoReserveAtom (twinPl pl) := by
+  rw [AtomSep.ObjLink.CodeAtomLoaded.retag0_eq (canon := stdDoReserveAtom) (idMap := protoTwinIdMap) (symMap := id) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)]; exact Entails.rfl
 /-! ## 2. `RawVecInner::finish_grow` & `do_reserve_and_handle` -/
 theorem proto_finish_grow_fresh_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (outPtr : BitVec 64) (physAvail slotsAvail : Nat) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolAllocDropCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.atomAddr protoFinishGrowAtom.id) ctx (finishGrowFreshSpec m.Heap m.Block outPtr physAvail slotsAvail m.mallocStackNeed) := by
   rw [← twinPl_addr_fg pl]
-  exact finish_grow_fresh_atom_ok (twinMallocng m) outPtr physAvail slotsAvail m.mallocStackNeed (Entails.trans (Entails.trans hctx (by unfold ProtocolAllocDropCtx; sep_cancel)) (fg_twin_loaded hpl)) rfl rfl (by rw [twinPl_sym pl]; exact rust_no_alloc_shim_in_runtime_ctx (onExit := onExit) (pl := pl) hpl.runtime hrt)
-    (by rw [twinPl_sym pl]; exact rust_alloc_in_runtime_ctx m physAvail slotsAvail hpl.runtime hrt hm)
+  exact finish_grow_fresh_atom_ok (twinMallocng m) outPtr physAvail slotsAvail m.mallocStackNeed (Entails.trans (Entails.trans hctx (by unfold ProtocolAllocDropCtx; sep_cancel)) (fg_twin_loaded pl)) (by simp [twinPl, protoTwinIdMap, hpl.no_veneers]) (by simp [twinPl, protoTwinIdMap, hpl.no_veneers]) (rust_no_alloc_shim_in_runtime_ctx (onExit := onExit) (pl := pl) hpl.runtime hrt)
+    (rust_alloc_in_runtime_ctx m physAvail slotsAvail hpl.runtime hrt hm)
 theorem proto_finish_grow_fresh_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] {sym : String} (m : MallocngIface onExit pl) (outPtr : BitVec 64) (physAvail slotsAvail : Nat) (hsym : pl.symAddr sym = pl.atomAddr protoFinishGrowAtom.id)
     (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolAllocDropCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.symAddr sym) ctx (finishGrowFreshSpec m.Heap m.Block outPtr physAvail slotsAvail m.mallocStackNeed) := by rw [hsym]; exact proto_finish_grow_fresh_atom_ok m outPtr physAvail slotsAvail hpl hctx hrt hm
 theorem proto_finish_grow_realloc_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (outPtr oldPtr : BitVec 64) (bs : List (BitVec 8)) (physAvail slotsAvail : Nat) (hpl : ProtocolPlacementCore pl)
     (hctx : ctx ⊢ ProtocolAllocDropCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.atomAddr protoFinishGrowAtom.id) ctx (finishGrowReallocSpec m.Heap m.Block outPtr oldPtr bs physAvail slotsAvail (Nat.max 64 m.reallocStackNeed)) := by
   rw [← twinPl_addr_fg pl]
-  exact finish_grow_realloc_atom_ok (twinMallocng m) outPtr oldPtr bs physAvail slotsAvail (Nat.max 64 m.reallocStackNeed) (Entails.trans (Entails.trans hctx (by unfold ProtocolAllocDropCtx; sep_cancel)) (fg_twin_loaded hpl)) rfl (fun oldReq => by rw [twinPl_sym pl]; exact rust_realloc_in_runtime_ctx m oldPtr bs oldReq physAvail slotsAvail hpl.runtime hrt hm)
+  exact finish_grow_realloc_atom_ok (twinMallocng m) outPtr oldPtr bs physAvail slotsAvail (Nat.max 64 m.reallocStackNeed) (Entails.trans (Entails.trans hctx (by unfold ProtocolAllocDropCtx; sep_cancel)) (fg_twin_loaded pl)) (by simp [twinPl, protoTwinIdMap, hpl.no_veneers]) (fun oldReq => rust_realloc_in_runtime_ctx m oldPtr bs oldReq physAvail slotsAvail hpl.runtime hrt hm)
 theorem proto_finish_grow_realloc_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] {sym : String} (m : MallocngIface onExit pl) (outPtr oldPtr : BitVec 64) (bs : List (BitVec 8)) (physAvail slotsAvail : Nat) (hsym : pl.symAddr sym = pl.atomAddr protoFinishGrowAtom.id)
     (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolAllocDropCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.symAddr sym) ctx (finishGrowReallocSpec m.Heap m.Block outPtr oldPtr bs physAvail slotsAvail (Nat.max 64 m.reallocStackNeed)) := by rw [hsym]; exact proto_finish_grow_realloc_atom_ok m outPtr oldPtr bs physAvail slotsAvail hpl hctx hrt hm
 theorem proto_do_reserve_fresh_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (selfPtr oldPtr : BitVec 64) (elemAlign elemSize physAvail slotsAvail : Nat) (hpl : ProtocolPlacementCore pl)
     (hctx : ctx ⊢ ProtocolAllocDropCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.atomAddr protoDoReserveAtom.id) ctx (doReserveFreshSpec m.Heap m.Block selfPtr oldPtr elemAlign elemSize physAvail slotsAvail m.mallocStackNeed) := by
   rw [← twinPl_addr_dr pl]
-  exact do_reserve_fresh_atom_ok (twinMallocng m) selfPtr oldPtr elemAlign elemSize physAvail slotsAvail m.mallocStackNeed (Entails.trans (Entails.trans hctx (by unfold ProtocolAllocDropCtx; sep_cancel)) (dr_twin_loaded hpl)) (Entails.trans (Entails.trans hctx (by unfold ProtocolAllocDropCtx; sep_cancel)) (fg_twin_loaded hpl)) rfl rfl rfl
-    (by rw [twinPl_sym pl]; exact rust_no_alloc_shim_in_runtime_ctx (onExit := onExit) (pl := pl) hpl.runtime hrt)
-    (by rw [twinPl_sym pl]; exact rust_alloc_in_runtime_ctx m physAvail slotsAvail hpl.runtime hrt hm)
+  have hne : (stdDoReserveAtom.id == stdFinishGrowAtom.id) = false := by decide +kernel
+  exact do_reserve_fresh_atom_ok (twinMallocng m) selfPtr oldPtr elemAlign elemSize physAvail slotsAvail m.mallocStackNeed (Entails.trans (Entails.trans hctx (by unfold ProtocolAllocDropCtx; sep_cancel)) (dr_twin_loaded pl)) (Entails.trans (Entails.trans hctx (by unfold ProtocolAllocDropCtx; sep_cancel)) (fg_twin_loaded pl)) (by simp [twinPl, protoTwinIdMap, hne, hpl.no_veneers]) (by simp [twinPl, protoTwinIdMap, hpl.no_veneers]) (by simp [twinPl, protoTwinIdMap, hpl.no_veneers])
+    (rust_no_alloc_shim_in_runtime_ctx (onExit := onExit) (pl := pl) hpl.runtime hrt)
+    (rust_alloc_in_runtime_ctx m physAvail slotsAvail hpl.runtime hrt hm)
 theorem proto_do_reserve_fresh_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] {sym : String} (m : MallocngIface onExit pl) (selfPtr oldPtr : BitVec 64) (elemAlign elemSize physAvail slotsAvail : Nat) (hsym : pl.symAddr sym = pl.atomAddr protoDoReserveAtom.id)
     (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolAllocDropCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.symAddr sym) ctx (doReserveFreshSpec m.Heap m.Block selfPtr oldPtr elemAlign elemSize physAvail slotsAvail m.mallocStackNeed) := by rw [hsym]; exact proto_do_reserve_fresh_atom_ok m selfPtr oldPtr elemAlign elemSize physAvail slotsAvail hpl hctx hrt hm
 theorem proto_do_reserve_grow_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (selfPtr oldPtr : BitVec 64) (elemAlign elemSize oldCap : Nat) (bs : List (BitVec 8)) (physAvail slotsAvail : Nat)
     (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolAllocDropCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.atomAddr protoDoReserveAtom.id) ctx (doReserveGrowSpec m.Heap m.Block selfPtr oldPtr elemAlign elemSize oldCap bs physAvail slotsAvail (Nat.max 64 m.reallocStackNeed)) := by
   rw [← twinPl_addr_dr pl]
-  exact do_reserve_grow_atom_ok (twinMallocng m) selfPtr oldPtr elemAlign elemSize oldCap bs physAvail slotsAvail (Nat.max 64 m.reallocStackNeed) (Entails.trans (Entails.trans hctx (by unfold ProtocolAllocDropCtx; sep_cancel)) (dr_twin_loaded hpl)) (Entails.trans (Entails.trans hctx (by unfold ProtocolAllocDropCtx; sep_cancel)) (fg_twin_loaded hpl)) rfl rfl
-    (fun oldReq => by rw [twinPl_sym pl]; exact rust_realloc_in_runtime_ctx m oldPtr bs oldReq physAvail slotsAvail hpl.runtime hrt hm)
+  have hne : (stdDoReserveAtom.id == stdFinishGrowAtom.id) = false := by decide +kernel
+  exact do_reserve_grow_atom_ok (twinMallocng m) selfPtr oldPtr elemAlign elemSize oldCap bs physAvail slotsAvail (Nat.max 64 m.reallocStackNeed) (Entails.trans (Entails.trans hctx (by unfold ProtocolAllocDropCtx; sep_cancel)) (dr_twin_loaded pl)) (Entails.trans (Entails.trans hctx (by unfold ProtocolAllocDropCtx; sep_cancel)) (fg_twin_loaded pl)) (by simp [twinPl, protoTwinIdMap, hne, hpl.no_veneers]) (by simp [twinPl, protoTwinIdMap, hpl.no_veneers])
+    (fun oldReq => rust_realloc_in_runtime_ctx m oldPtr bs oldReq physAvail slotsAvail hpl.runtime hrt hm)
 theorem proto_do_reserve_grow_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] {sym : String} (m : MallocngIface onExit pl) (selfPtr oldPtr : BitVec 64) (elemAlign elemSize oldCap : Nat) (bs : List (BitVec 8))
     (physAvail slotsAvail : Nat) (hsym : pl.symAddr sym = pl.atomAddr protoDoReserveAtom.id) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolAllocDropCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.symAddr sym) ctx
     (doReserveGrowSpec m.Heap m.Block selfPtr oldPtr elemAlign elemSize oldCap bs physAvail slotsAvail (Nat.max 64 m.reallocStackNeed)) := by rw [hsym]; exact proto_do_reserve_grow_atom_ok m selfPtr oldPtr elemAlign elemSize oldCap bs physAvail slotsAvail hpl hctx hrt hm

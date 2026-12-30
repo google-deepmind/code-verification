@@ -450,7 +450,8 @@ namespace FastFs
 @[expose] def fdBytesForKind (ff : FastFs) (ino : InodeId) : FdKind → List (BitVec 8)
   | .stdio => ff.stdin
   | .localFile | .memfd => ff.inodeBytes ino
-  | .localDir | .oPath | .socket _ | .devUrandom | .custom _ => []
+  | .localDir | .oPath | .socket _ | .devUrandom | .eventfd _ | .epoll _
+  | .pipeEnd _ _ | .custom _ => []
 
 /-- Byte sequence backing an open `.localFile`, `.memfd`, or `.stdio` descriptor in `ff`. -/
 @[expose] def fdBytes (ff : FastFs) (desc : FdEntry) : List (BitVec 8) :=
@@ -519,14 +520,25 @@ namespace FastFs
     FastFs :=
   ff.writeLocalFileOpt ino pos data (ff.getInode ino)
 
+/-- Strictly greater upper bound (`≥ 3`) on `fd.toNat` across every key present in `fds`, used as
+    `KernelFsState.nextOfd` by `FastFs.toFsState`. -/
+@[expose] def maxFdOfd (fds : List (BitVec 64 × Option FdEntry)) : OfdId :=
+  fds.foldl (fun acc kv => max acc (kv.1.toNat + 1)) 3
+
 /-- Convert `ff : FastFs` back to its corresponding `AsmCore.FsState`. -/
 @[expose] def toFsState (ff : FastFs) : FsState where
-  tree     := { names := ff.names, inodes := fun i => ff.getInode i, nextIno := ff.nextIno }
-  umask    := 0o022#16
-  cwd      := rootInodeId
-  stdin    := ff.stdin
-  stdinPos := ff.stdinPos
-  fds      := fun fd => ff.getFd fd
+  proc :=
+    { umask       := 0o022#16
+      cwd         := rootInodeId
+      stdioClosed := 0#3
+      fds         := fun fd =>
+        (ff.getFd fd).map fun d => { ofd := fd.toNat, cloexec := d.cloexec } }
+  kernel :=
+    { tree     := { names := ff.names, inodes := fun i => ff.getInode i, nextIno := ff.nextIno }
+      ofds     := fun id => (ff.getFd (BitVec.ofNat 64 id)).map FdEntry.toOfd
+      nextOfd  := maxFdOfd ff.fds
+      stdin    := ff.stdin
+      stdinPos := ff.stdinPos }
 
 /-- Construct the closure-free initial `FastFs` matching `AsmCore.Process.initFsState inputs`. -/
 @[expose] def init (inputs : ProcessInputs) : FastFs :=
@@ -633,6 +645,22 @@ namespace FastFs
 
 /-! ## 4. Extensional Agreement (`Agrees`) & Soundness Theorems -/
 
+/-- Well-formedness of Layer 1 (`fs.proc.fds`) and Layer 2 (`fs.kernel.ofds`) required for
+    single-process `FastFs` to mirror `FsState`:
+    - no dangling `OfdId`s (`fs.proc.fds fd = some slot → (fs.kernel.ofds slot.ofd).isSome`);
+    - every open `OfdId` lies strictly below `fs.kernel.nextOfd`, with `3 ≤ fs.kernel.nextOfd`;
+    - reserved stdio `OfdId`s `1` and `2` only appear on descriptors `1#64` and `2#64`;
+    - distinct open descriptors point to distinct kernel `OfdId`s (no `dup` aliasing). -/
+@[expose] def FsUnaliased (fs : FsState) : Prop :=
+  (∀ fd slot, fs.proc.fds fd = some slot →
+    (fs.kernel.ofds slot.ofd).isSome ∧
+    slot.ofd < fs.kernel.nextOfd ∧
+    (slot.ofd = 1 → fd = 1#64) ∧
+    (slot.ofd = 2 → fd = 2#64)) ∧
+  (∀ fd₁ fd₂ s₁ s₂, fs.proc.fds fd₁ = some s₁ → fs.proc.fds fd₂ = some s₂ →
+    s₁.ofd = s₂.ofd → fd₁ = fd₂) ∧
+  3 ≤ fs.kernel.nextOfd
+
 /-- Extensional agreement between `ff : FastFs` and `fs : AsmCore.FsState`. -/
 @[expose] def Agrees (ff : FastFs) (fs : FsState) : Prop :=
   ff.names = fs.tree.names ∧
@@ -644,7 +672,8 @@ namespace FastFs
   (∀ fd : BitVec 64, (assocLookup fd ff.fds).join = fs.fds fd) ∧
   ff.stdinPos = fs.stdinPos ∧
   fs.stdioClosed = 0#3 ∧
-  fs.stdinQueue = []
+  fs.stdinQueue = [] ∧
+  FsUnaliased fs
 
 theorem names_agrees {ff : FastFs} {fs : FsState} (h : ff.Agrees fs) :
     ff.names = fs.tree.names :=
@@ -670,12 +699,83 @@ theorem stdin_agrees {ff : FastFs} {fs : FsState} (h : ff.Agrees fs) :
     ff.stdin = fs.stdin :=
   h.2.2.2.2.2.1
 
-theorem agrees_toFsState (ff : FastFs) : ff.Agrees ff.toFsState :=
-  ⟨rfl, fun _ => rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, rfl, rfl⟩
+theorem unaliased {ff : FastFs} {fs : FsState} (h : ff.Agrees fs) :
+    FsUnaliased fs :=
+  h.2.2.2.2.2.2.2.2.2.2
+
+private theorem ofSlotOfd_toOfd (id : OfdId) (d : FdEntry) :
+    FdEntry.ofSlotOfd { ofd := id, cloexec := d.cloexec } d.toOfd = d := by
+  cases d
+  rfl
+
+private theorem le_foldl_max (xs : List (BitVec 64 × Option FdEntry)) (acc : Nat) :
+    acc ≤ xs.foldl (fun a kv => max a (kv.1.toNat + 1)) acc := by
+  induction xs generalizing acc with
+  | nil => exact Nat.le_refl _
+  | cons kv rest ih => exact Nat.le_trans (Nat.le_max_left _ _) (ih _)
+
+private theorem lt_foldl_max_of_assocLookup {fd : BitVec 64} {oe : Option FdEntry}
+    (xs : List (BitVec 64 × Option FdEntry)) (acc : Nat)
+    (h : assocLookup fd xs = some oe) :
+    fd.toNat < xs.foldl (fun a kv => max a (kv.1.toNat + 1)) acc := by
+  induction xs generalizing acc with
+  | nil => cases h
+  | cons kv rest ih =>
+    simp only [assocLookup] at h
+    by_cases hfk : (fd == kv.1) = true
+    · have heq : fd = kv.1 := eq_of_beq hfk
+      simp only [List.foldl_cons]
+      rw [← heq]
+      have h1 : fd.toNat + 1 ≤ max acc (fd.toNat + 1) := Nat.le_max_right _ _
+      have h2 := le_foldl_max rest (max acc (fd.toNat + 1))
+      exact Nat.lt_of_succ_le (Nat.le_trans h1 h2)
+    · simp only [hfk, Bool.false_eq_true, ↓reduceIte] at h
+      exact ih (max acc (kv.1.toNat + 1)) h
+
+theorem agrees_toFsState (ff : FastFs) : ff.Agrees ff.toFsState := by
+  refine ⟨rfl, fun _ => rfl, rfl, rfl, rfl, rfl, fun fd => ?_, rfl, rfl, rfl, ?_⟩
+  · unfold FsState.fds toFsState
+    change ff.getFd fd = _
+    cases hfd : ff.getFd fd with
+    | none => simp [hfd]
+    | some d =>
+      simp [BitVec.ofNat_toNat, hfd, ofSlotOfd_toOfd]
+  · refine ⟨fun fd slot hslot => ?_, fun fd₁ fd₂ s₁ s₂ h₁ h₂ hofd => ?_, le_foldl_max ff.fds 3⟩
+    · unfold toFsState at hslot
+      dsimp only at hslot
+      cases hfd : ff.getFd fd with
+      | none => simp [hfd] at hslot
+      | some d =>
+        simp only [hfd, Option.map_some, Option.some.injEq] at hslot
+        subst hslot
+        refine ⟨?_, ?_, ?_, ?_⟩
+        · unfold toFsState
+          simp [BitVec.ofNat_toNat, hfd]
+        · unfold getFd at hfd
+          cases hal : assocLookup fd ff.fds with
+          | none => simp [hal] at hfd
+          | some oe => exact lt_foldl_max_of_assocLookup ff.fds 3 hal
+        · intro h1
+          exact BitVec.eq_of_toNat_eq h1
+        · intro h2
+          exact BitVec.eq_of_toNat_eq h2
+    · unfold toFsState at h₁ h₂
+      dsimp only at h₁ h₂
+      cases hf₁ : ff.getFd fd₁ with
+      | none => simp [hf₁] at h₁
+      | some d₁ =>
+        cases hf₂ : ff.getFd fd₂ with
+        | none => simp [hf₂] at h₂
+        | some d₂ =>
+          simp only [hf₁, Option.map_some, Option.some.injEq] at h₁
+          simp only [hf₂, Option.map_some, Option.some.injEq] at h₂
+          subst h₁; subst h₂
+          exact BitVec.eq_of_toNat_eq hofd
 
 theorem empty_agrees : FastFs.empty.Agrees ({} : FsState) := by
-  refine ⟨rfl, fun i => ?_, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, rfl, rfl⟩
-  simp [FastFs.empty, getInode, getInodeFromOpt, defaultRootInode]
+  refine ⟨rfl, fun i => ?_, rfl, rfl, rfl, rfl, fun _ => rfl, rfl, rfl, rfl, ?_⟩
+  · simp [FastFs.empty, getInode, getInodeFromOpt, defaultRootInode, FsState.tree]
+  · refine ⟨fun _ _ h => (by cases h), fun _ _ _ _ h => (by cases h), Nat.le_refl 3⟩
 
 theorem lookupName_agrees {ff : FastFs} {fs : FsState} (h : ff.Agrees fs) (p : FsPath) :
     ff.lookupName p = fs.tree.lookupName p := by
@@ -689,13 +789,13 @@ theorem pathOf_agrees {ff : FastFs} {fs : FsState} (h : ff.Agrees fs) (ino : Ino
 
 theorem setInode_agrees {ff : FastFs} {fs : FsState} (h : ff.Agrees fs)
     (ino : InodeId) (oi : Option FsInode) :
-    (ff.setInode ino oi).Agrees { fs with tree := fs.tree.setInode ino oi } := by
+    (ff.setInode ino oi).Agrees (fs.setTree (fs.tree.setInode ino oi)) := by
   rcases ff with ⟨ns, is, ni, si, fds, sp⟩
   simp only [setInode, forceListSpine_eq]
   refine ⟨h.1, fun q => ?_, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1,
     h.2.2.2.2.2.1, h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.1,
     h.2.2.2.2.2.2.2.2.2⟩
-  simp only [getInode, FsTree.setInode, assocLookup_fsAssocSet]
+  simp only [getInode, FsState.setTree, FsState.tree, FsTree.setInode, assocLookup_fsAssocSet]
   cases hqi : (q == ino)
   · simp only [Bool.false_eq_true, ↓reduceIte]
     exact h.2.1 q
@@ -703,27 +803,27 @@ theorem setInode_agrees {ff : FastFs} {fs : FsState} (h : ff.Agrees fs)
 
 theorem setName_agrees {ff : FastFs} {fs : FsState} (h : ff.Agrees fs)
     (p : FsPath) (ino : Option InodeId) :
-    (ff.setName p ino).Agrees { fs with tree := fs.tree.setName p ino } := by
+    (ff.setName p ino).Agrees (fs.setTree (fs.tree.setName p ino)) := by
   rcases ff with ⟨ns, is, ni, si, fds, sp⟩
-  have hns : ns = fs.tree.names := h.1
+  have hns : ns = fs.kernel.tree.names := h.1
   cases ino with
   | none =>
     simp only [setName, consNameOpt, forceListSpine_eq, FsTree.setName]
     refine ⟨?_, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1,
       h.2.2.2.2.2.1, h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.1,
       h.2.2.2.2.2.2.2.2.2⟩
-    dsimp only []
+    dsimp only [FsState.setTree, FsState.tree]
     rw [filterNamesNe_eq_filter, hns]
   | some i =>
     simp only [setName, consNameOpt, forceListSpine_eq, FsTree.setName]
     refine ⟨?_, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1,
       h.2.2.2.2.2.1, h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.1,
       h.2.2.2.2.2.2.2.2.2⟩
-    dsimp only []
+    dsimp only [FsState.setTree, FsState.tree]
     rw [filterNamesNe_eq_filter, hns]
 
 theorem allocInode_agrees {ff : FastFs} {fs : FsState} (h : ff.Agrees fs) (inode : FsInode) :
-    (ff.allocInode inode).1.Agrees { fs with tree := (fs.tree.allocInode inode).1 } ∧
+    (ff.allocInode inode).1.Agrees (fs.setTree (fs.tree.allocInode inode).1) ∧
       (ff.allocInode inode).2 = (fs.tree.allocInode inode).2 := by
   rcases ff with ⟨ns, is, ni, si, fds, sp⟩
   have hni : ni = fs.tree.nextIno := h.2.2.1
@@ -732,22 +832,24 @@ theorem allocInode_agrees {ff : FastFs} {fs : FsState} (h : ff.Agrees fs) (inode
   refine ⟨⟨h.1, fun q => ?_, rfl,
     h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1,
     h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2⟩, trivial⟩
-  simp only [getInode, assocLookup_fsAssocSet]
-  by_cases hqi : (q == fs.tree.nextIno) = true
+  simp only [getInode, FsState.setTree, FsState.tree, assocLookup_fsAssocSet]
+  by_cases hqi : (q == fs.kernel.tree.nextIno) = true
   · simp [hqi, getInodeFromOpt]
-  · simp only [hqi]
+  · simp only [hqi, Bool.false_eq_true, ↓reduceIte]
     exact h.2.1 q
 
 theorem entriesAt_agrees {ff : FastFs} {fs : FsState} (h : ff.Agrees fs) (p : FsPath) :
     ff.entriesAt p = fs.entries p := by
   unfold entriesAt FsState.entries FsTree.entries
-  rw [lookupName_agrees h p]
-  cases fs.tree.lookupName p with
+  have hlu : ff.lookupName p = fs.kernel.tree.lookupName p := lookupName_agrees h p
+  rw [hlu]
+  cases fs.kernel.tree.lookupName p with
   | none => rfl
   | some ino =>
     dsimp only [lookupInodeContent?, Option.bind_some]
-    rw [getInode_agrees h ino]
-    cases fs.tree.inodes ino <;> rfl
+    have hin : ff.getInode ino = fs.kernel.tree.inodes ino := getInode_agrees h ino
+    rw [hin]
+    cases fs.kernel.tree.inodes ino <;> rfl
 
 theorem getEntry_agrees {ff : FastFs} {fs : FsState} (h : ff.Agrees fs) (p : FsPath) :
     ff.getEntry p = fs.getEntry p := by
@@ -764,10 +866,9 @@ theorem files_agrees {ff : FastFs} {fs : FsState} (h : ff.Agrees fs) (path : Str
 private theorem setEntryAlloc_agrees {ff : FastFs} {fs : FsState} (h : ff.Agrees fs)
     (p : FsPath) (e : FsEntry) :
     (ff.setEntryAlloc p e).Agrees
-      { fs with
-        tree :=
-          (fs.tree.allocInode (FsInode.ofFsEntry e)).1.setName p
-            (some (fs.tree.allocInode (FsInode.ofFsEntry e)).2) } := by
+      (fs.setTree
+        ((fs.tree.allocInode (FsInode.ofFsEntry e)).1.setName p
+          (some (fs.tree.allocInode (FsInode.ofFsEntry e)).2))) := by
   unfold setEntryAlloc
   dsimp only []
   have ⟨ha1, ha2⟩ := allocInode_agrees h (FsInode.ofFsEntry e)
@@ -780,7 +881,8 @@ theorem setEntry_agrees {ff : FastFs} {fs : FsState} (h : ff.Agrees fs)
   cases e with
   | none => exact setName_agrees h p none
   | some entry =>
-    simp only [setEntry, setEntryLookup, FsState.setEntry, FsTree.setEntry]
+    change (ff.setEntry p (some entry)).Agrees (fs.setTree (fs.tree.setEntry p (some entry)))
+    simp only [setEntry, setEntryLookup, FsTree.setEntry]
     rw [lookupName_agrees h p]
     cases hlu : fs.tree.lookupName p with
     | none => exact setEntryAlloc_agrees h p entry
@@ -807,9 +909,9 @@ theorem setFileInode_agrees {ff : FastFs} {fs : FsState} (h : ff.Agrees fs)
     (ff.setFileInode ino newBytes).Agrees
       (match fs.tree.inodes ino with
        | some inode =>
-         { fs with tree := fs.tree.setInode ino (some { inode with content := .file newBytes }) }
+         fs.setTree (fs.tree.setInode ino (some { inode with content := .file newBytes }))
        | none =>
-         { fs with tree := fs.tree.setInode ino (some (FsInode.ofFsEntry (.file newBytes))) }) := by
+         fs.setTree (fs.tree.setInode ino (some (FsInode.ofFsEntry (.file newBytes))))) := by
   unfold setFileInode
   rw [getInode_agrees h ino]
   cases fs.tree.inodes ino with
@@ -848,18 +950,193 @@ theorem getFd_agrees {ff : FastFs} {fs : FsState} (h : ff.Agrees fs) (fd : BitVe
     ff.getFd fd = fs.fds fd :=
   h.2.2.2.2.2.2.1 fd
 
+theorem procFds_eq_none_iff {ff : FastFs} {fs : FsState} (h : ff.Agrees fs) (fd : BitVec 64) :
+    (fs.proc.fds fd == none) = (fs.fds fd == none) := by
+  unfold FsState.fds
+  cases hslot : fs.proc.fds fd with
+  | none => rfl
+  | some slot =>
+    have ⟨his, _⟩ := (unaliased h).1 fd slot hslot
+    cases hofd : fs.kernel.ofds slot.ofd with
+    | none => simp [hofd] at his
+    | some ofd => simp [hofd]
+
+theorem stdioOutputStream?_of_fd12 {ff : FastFs} {fs : FsState} (h : ff.Agrees fs)
+    {fd : BitVec 64} {slot : FdSlot}
+    (h12 : (fd == 1#64 || fd == 2#64) = true) (hslot : fs.proc.fds fd = some slot) :
+    fs.stdioOutputStream? fd slot = some (OutputStream.ofFd fd) := by
+  have hsc : fs.isStdioClosed fd = false := by
+    have h0 : fs.proc.stdioClosed = 0#3 := h.2.2.2.2.2.2.2.2.1
+    unfold FsState.isStdioClosed ProcFsState.isStdioClosed
+    rw [h0]
+    simp
+  have ⟨_, _, h1, h2⟩ := (unaliased h).1 fd slot hslot
+  unfold FsState.stdioOutputStream? OutputStream.ofFd
+  rcases Bool.or_eq_true_iff.mp h12 with hf1 | hf2
+  · have hfd : fd = 1#64 := eq_of_beq hf1
+    subst hfd
+    by_cases ho1 : (slot.ofd == 1) = true
+    · simp [ho1]
+    · have ho2 : (slot.ofd == 2) = false :=
+        Bool.eq_false_iff.mpr fun hb => by
+          have := h2 (eq_of_beq hb)
+          cases this
+      simp [ho1, ho2, hsc]
+  · have hfd : fd = 2#64 := eq_of_beq hf2
+    subst hfd
+    have ho1 : (slot.ofd == 1) = false :=
+      Bool.eq_false_iff.mpr fun hb => by
+        have := h1 (eq_of_beq hb)
+        cases this
+    by_cases ho2 : (slot.ofd == 2) = true
+    · simp [ho1, ho2]
+    · simp [ho1, ho2, hsc]
+
 theorem setFd_agrees {ff : FastFs} {fs : FsState} (h : ff.Agrees fs)
     (fd : BitVec 64) (e : Option FdEntry) :
     (ff.setFd fd e).Agrees (fs.setFd fd e) := by
+  have ⟨huSlot, huInj, huNext⟩ := unaliased h
   rcases ff with ⟨ns, is, ni, si, fds, sp⟩
-  simp only [setFd, forceListSpine_eq]
-  refine ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1,
-    fun k => ?_, h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2⟩
-  simp only [FsState.setFd, assocLookup_fsAssocSet]
-  cases hkf : (k == fd)
-  · simp only [Bool.false_eq_true, ↓reduceIte]
-    exact h.2.2.2.2.2.2.1 k
-  · simp only [↓reduceIte, Option.join_some]
+  cases e with
+  | none =>
+    simp only [setFd, forceListSpine_eq, FsState.setFd, FsState.closeFd]
+    refine ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1,
+      fun k => ?_, h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.1, ?_⟩
+    · simp only [assocLookup_fsAssocSet, FsState.fds, ProcFsState.setSlot]
+      cases hkf : (k == fd)
+      · simp only [Bool.false_eq_true, ↓reduceIte]
+        exact h.2.2.2.2.2.2.1 k
+      · simp only [↓reduceIte, Option.join_some, Option.bind_none]
+    · refine ⟨fun k slot hslot => ?_, fun fd₁ fd₂ s₁ s₂ h₁ h₂ hofd => ?_, huNext⟩
+      · simp only [ProcFsState.setSlot] at hslot
+        cases hkf : (k == fd)
+        · simp only [hkf, Bool.false_eq_true, ↓reduceIte] at hslot
+          exact huSlot k slot hslot
+        · simp only [hkf, ↓reduceIte] at hslot
+          cases hslot
+      · simp only [ProcFsState.setSlot] at h₁ h₂
+        cases hk₁ : (fd₁ == fd) <;> simp only [hk₁, Bool.false_eq_true, ↓reduceIte] at h₁
+        · cases hk₂ : (fd₂ == fd) <;> simp only [hk₂, Bool.false_eq_true, ↓reduceIte] at h₂
+          · exact huInj fd₁ fd₂ s₁ s₂ h₁ h₂ hofd
+          · cases h₂
+        · cases h₁
+  | some d =>
+    simp only [setFd, forceListSpine_eq, FsState.setFd]
+    cases hcur : fs.proc.fds fd with
+    | some slot =>
+      have ⟨_, hslotLt, hslot1, hslot2⟩ := huSlot fd slot hcur
+      refine ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1,
+        fun k => ?_, h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.1, ?_⟩
+      · simp only [assocLookup_fsAssocSet, FsState.fds, ProcFsState.setSlot, KernelFsState.setOfd]
+        by_cases hkf : (k == fd) = true
+        · simp only [hkf, ↓reduceIte, Option.join_some, Option.bind_some, beq_self_eq_true,
+            Option.map_some]
+          exact congrArg some (ofSlotOfd_toOfd slot.ofd d).symm
+        · have hkf' : (k == fd) = false := Bool.eq_false_iff.mpr hkf
+          have hkne : k ≠ fd := fun heq => hkf (beq_iff_eq.mpr heq)
+          simp only [hkf', Bool.false_eq_true, ↓reduceIte]
+          have hprev := h.2.2.2.2.2.2.1 k
+          unfold FsState.fds at hprev
+          rw [hprev]
+          cases hkslot : fs.proc.fds k with
+          | none => rfl
+          | some sk =>
+            have hofdNe : (sk.ofd == slot.ofd) = false :=
+              Bool.eq_false_iff.mpr fun hb => hkne (huInj k fd sk slot hkslot hcur (eq_of_beq hb))
+            simp only [Option.bind_some, hofdNe, Bool.false_eq_true, ↓reduceIte]
+      · refine ⟨fun k sk hsk => ?_, fun fd₁ fd₂ s₁ s₂ h₁ h₂ hofd => ?_, huNext⟩
+        · simp only [ProcFsState.setSlot] at hsk
+          by_cases hkf : (k == fd) = true
+          · have hkeq : k = fd := eq_of_beq hkf
+            subst k
+            simp only [beq_self_eq_true, ↓reduceIte, Option.some.injEq] at hsk
+            subst sk
+            refine ⟨?_, hslotLt, hslot1, hslot2⟩
+            simp [KernelFsState.setOfd]
+          · have hkf' : (k == fd) = false := Bool.eq_false_iff.mpr hkf
+            have hkne : k ≠ fd := fun heq => hkf (beq_iff_eq.mpr heq)
+            simp only [hkf', Bool.false_eq_true, ↓reduceIte] at hsk
+            have ⟨his, hlt, h1, h2⟩ := huSlot k sk hsk
+            have hofdNe : (sk.ofd == slot.ofd) = false :=
+              Bool.eq_false_iff.mpr fun hb => hkne (huInj k fd sk slot hsk hcur (eq_of_beq hb))
+            refine ⟨?_, hlt, h1, h2⟩
+            dsimp only [KernelFsState.setOfd]
+            simp [hofdNe, his]
+        · simp only [ProcFsState.setSlot] at h₁ h₂
+          by_cases hk₁ : (fd₁ == fd) = true
+          · have h1eq : fd₁ = fd := eq_of_beq hk₁
+            subst fd₁
+            simp only [beq_self_eq_true, ↓reduceIte, Option.some.injEq] at h₁
+            subst s₁
+            by_cases hk₂ : (fd₂ == fd) = true
+            · exact (eq_of_beq hk₂).symm
+            · simp only [hk₂, Bool.false_eq_true, ↓reduceIte] at h₂
+              exact huInj fd fd₂ slot s₂ hcur h₂ hofd
+          · simp only [hk₁, Bool.false_eq_true, ↓reduceIte] at h₁
+            by_cases hk₂ : (fd₂ == fd) = true
+            · have h2eq : fd₂ = fd := eq_of_beq hk₂
+              subst fd₂
+              simp only [beq_self_eq_true, ↓reduceIte, Option.some.injEq] at h₂
+              subst s₂
+              exact huInj fd₁ fd s₁ slot h₁ hcur hofd
+            · simp only [hk₂, Bool.false_eq_true, ↓reduceIte] at h₂
+              exact huInj fd₁ fd₂ s₁ s₂ h₁ h₂ hofd
+    | none =>
+      refine ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1,
+        fun k => ?_, h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.1, ?_⟩
+      · simp only [assocLookup_fsAssocSet, FsState.openNewFd, KernelFsState.allocOfd,
+          FsState.fds, ProcFsState.setSlot]
+        by_cases hkf : (k == fd) = true
+        · simp only [hkf, ↓reduceIte, Option.join_some, Option.bind_some, beq_self_eq_true,
+            Option.map_some]
+          exact congrArg some (ofSlotOfd_toOfd fs.kernel.nextOfd d).symm
+        · have hkf' : (k == fd) = false := Bool.eq_false_iff.mpr hkf
+          simp only [hkf', Bool.false_eq_true, ↓reduceIte]
+          have hprev := h.2.2.2.2.2.2.1 k
+          unfold FsState.fds at hprev
+          rw [hprev]
+          cases hkslot : fs.proc.fds k with
+          | none => rfl
+          | some sk =>
+            have hlt := (huSlot k sk hkslot).2.1
+            have hofdNe : (sk.ofd == fs.kernel.nextOfd) = false :=
+              Bool.eq_false_iff.mpr fun hb => Nat.ne_of_lt hlt (eq_of_beq hb)
+            simp only [Option.bind_some, hofdNe, Bool.false_eq_true, ↓reduceIte]
+      · refine ⟨fun k sk hsk => ?_, fun fd₁ fd₂ s₁ s₂ h₁ h₂ hofd => ?_, Nat.le_succ_of_le huNext⟩
+        · simp only [FsState.openNewFd, KernelFsState.allocOfd, ProcFsState.setSlot] at hsk ⊢
+          by_cases hkf : (k == fd) = true
+          · simp only [hkf, ↓reduceIte, Option.some.injEq] at hsk
+            subst sk
+            dsimp only
+            refine ⟨by simp, Nat.lt_succ_self _,
+              fun h1 => absurd (h1 ▸ huNext) (by decide),
+              fun h2 => absurd (h2 ▸ huNext) (by decide)⟩
+          · simp only [hkf, Bool.false_eq_true, ↓reduceIte] at hsk
+            have ⟨his, hlt, h1, h2⟩ := huSlot k sk hsk
+            have hofdNe : (sk.ofd == fs.kernel.nextOfd) = false :=
+              Bool.eq_false_iff.mpr fun hb => Nat.ne_of_lt hlt (eq_of_beq hb)
+            refine ⟨by simp [hofdNe, his], Nat.lt_succ_of_lt hlt, h1, h2⟩
+        · simp only [FsState.openNewFd, KernelFsState.allocOfd, ProcFsState.setSlot] at h₁ h₂
+          by_cases hk₁ : (fd₁ == fd) = true
+          · have h1eq : fd₁ = fd := eq_of_beq hk₁
+            subst fd₁
+            simp only [beq_self_eq_true, ↓reduceIte, Option.some.injEq] at h₁
+            subst s₁
+            by_cases hk₂ : (fd₂ == fd) = true
+            · exact (eq_of_beq hk₂).symm
+            · simp only [hk₂, Bool.false_eq_true, ↓reduceIte] at h₂
+              have hlt := (huSlot fd₂ s₂ h₂).2.1
+              exact absurd hofd.symm (Nat.ne_of_lt hlt)
+          · simp only [hk₁, Bool.false_eq_true, ↓reduceIte] at h₁
+            by_cases hk₂ : (fd₂ == fd) = true
+            · have h2eq : fd₂ = fd := eq_of_beq hk₂
+              subst fd₂
+              simp only [beq_self_eq_true, ↓reduceIte, Option.some.injEq] at h₂
+              subst s₂
+              have hlt := (huSlot fd₁ s₁ h₁).2.1
+              exact absurd hofd (Nat.ne_of_lt hlt)
+            · simp only [hk₂, Bool.false_eq_true, ↓reduceIte] at h₂
+              exact huInj fd₁ fd₂ s₁ s₂ h₁ h₂ hofd
 
 private theorem assocLookup_invalidateFdList (dirIno : InodeId) (k : BitVec 64)
     (xs : List (BitVec 64 × Option FdEntry)) :
@@ -877,20 +1154,39 @@ private theorem assocLookup_invalidateFdList (dirIno : InodeId) (k : BitVec 64)
 theorem invalidateDirSnapshots_agrees {ff : FastFs} {fs : FsState} (h : ff.Agrees fs)
     (dirIno : InodeId) :
     (ff.invalidateDirSnapshots dirIno).Agrees (fs.invalidateDirSnapshots dirIno) := by
+  have ⟨huSlot, huInj, huNext⟩ := unaliased h
   rcases ff with ⟨ns, is, ni, si, fds, sp⟩
   simp only [invalidateDirSnapshots, forceListSpine_eq]
   refine ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1,
-    fun k => ?_, h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2⟩
-  rw [assocLookup_invalidateFdList, h.2.2.2.2.2.2.1 k]
-  unfold FsState.invalidateDirSnapshots invalidateFdOpt
-  cases hfd : fs.fds k <;> simp [hfd]
+    fun k => ?_, h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.1, ?_⟩
+  · rw [assocLookup_invalidateFdList, h.2.2.2.2.2.2.1 k]
+    unfold FsState.invalidateDirSnapshots FsState.fds invalidateFdOpt
+    cases hslot : fs.proc.fds k with
+    | none => rfl
+    | some slot =>
+      dsimp only [Option.bind_some]
+      cases hofd : fs.kernel.ofds slot.ofd with
+      | none => rfl
+      | some ofd =>
+        dsimp only [Option.map_some, FdEntry.ofSlotOfd]
+        split <;> rfl
+  · refine ⟨fun k slot hslot => ?_, huInj, huNext⟩
+    have ⟨his, hlt, h1, h2⟩ := huSlot k slot hslot
+    refine ⟨?_, hlt, h1, h2⟩
+    unfold FsState.invalidateDirSnapshots
+    dsimp only
+    cases hofd : fs.kernel.ofds slot.ofd with
+    | none => simp [hofd] at his
+    | some ofd =>
+      dsimp only
+      split <;> rfl
 
 theorem setStdin_agrees {ff : FastFs} {fs : FsState} (h : ff.Agrees fs) (stdin : List (BitVec 8)) :
-    (ff.setStdin stdin).Agrees { fs with stdin := stdin } :=
+    (ff.setStdin stdin).Agrees (fs.setStdin stdin) :=
   ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, rfl, h.2.2.2.2.2.2⟩
 
 theorem setStdinPos_agrees {ff : FastFs} {fs : FsState} (h : ff.Agrees fs) (pos : Nat) :
-    (ff.setStdinPos pos).Agrees { fs with stdinPos := pos } :=
+    (ff.setStdinPos pos).Agrees (fs.setStdinPos pos) :=
   ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1,
     h.2.2.2.2.2.2.1, rfl, h.2.2.2.2.2.2.2.2⟩
 
@@ -900,24 +1196,26 @@ theorem stdinPos_agrees {ff : FastFs} {fs : FsState} (h : ff.Agrees fs) :
 
 theorem stdinQueue_eq_nil {ff : FastFs} {fs : FsState} (h : ff.Agrees fs) :
     fs.stdinQueue = [] :=
-  h.2.2.2.2.2.2.2.2.2
+  h.2.2.2.2.2.2.2.2.2.1
 
 theorem isStdioClosed_eq_false {ff : FastFs} {fs : FsState} (h : ff.Agrees fs) (fd : BitVec 64) :
     fs.isStdioClosed fd = false := by
-  unfold FsState.isStdioClosed
-  rw [h.2.2.2.2.2.2.2.2.1]
+  have h0 : fs.proc.stdioClosed = 0#3 := h.2.2.2.2.2.2.2.2.1
+  unfold FsState.isStdioClosed ProcFsState.isStdioClosed
+  rw [h0]
   simp
 
 private theorem allocFdLoop_eq_range' {ff : FastFs} {fs : FsState} (h : ff.Agrees fs)
     (k n : Nat) :
     ff.allocFdLoop (k + 3) n =
-      ((List.range' k n).find? fun i => fs.fds (BitVec.ofNat 64 (i + 3)) == none).map
+      ((List.range' k n).find? fun i => fs.proc.fds (BitVec.ofNat 64 (i + 3)) == none).map
         (fun i => BitVec.ofNat 64 (i + 3)) := by
   induction n generalizing k with
   | zero => rfl
   | succ n ih =>
-    simp only [allocFdLoop, List.range'_succ, List.find?_cons, getFd_agrees h]
-    cases hfd : (fs.fds (BitVec.ofNat 64 (k + 3)) == none)
+    simp only [allocFdLoop, List.range'_succ, List.find?_cons]
+    rw [getFd_agrees h, ← procFds_eq_none_iff h]
+    cases hfd : (fs.proc.fds (BitVec.ofNat 64 (k + 3)) == none)
     · simp only [Bool.false_eq_true, ↓reduceIte]
       have hidx : k + 3 + 1 = k + 1 + 3 := by omega
       rw [hidx]
@@ -926,11 +1224,13 @@ private theorem allocFdLoop_eq_range' {ff : FastFs} {fs : FsState} (h : ff.Agree
 
 theorem allocFd_agrees {ff : FastFs} {fs : FsState} (h : ff.Agrees fs) :
     ff.allocFd = fs.allocFd := by
-  unfold allocFd FsState.allocFd FsState.allocFdFrom
+  unfold allocFd FsState.allocFd ProcFsState.allocFdFrom
   have hge : ∀ i : Nat, decide (i + 3 ≥ 3) = true := fun _ => decide_eq_true (by omega)
-  simp only [show ¬ 3 ≥ FsState.maxOpenFds by decide, ↓reduceIte, hge, Bool.true_or, Bool.and_true]
+  simp only [show ¬ 3 ≥ ProcFsState.maxOpenFds by decide, ↓reduceIte, hge, Bool.true_or,
+    Bool.and_true]
   rw [List.range_eq_range']
-  simpa only [Nat.zero_add] using allocFdLoop_eq_range' h 0 (FsState.maxOpenFds - 3)
+  change ff.allocFdLoop (0 + 3) (ProcFsState.maxOpenFds - 3) = _
+  exact allocFdLoop_eq_range' h 0 (ProcFsState.maxOpenFds - 3)
 
 theorem optEntryBytes?_eq_match (e : Option FsEntry) :
     optEntryBytes? e = match e with | some (.file bs) => some bs | _ => none := by
@@ -978,7 +1278,8 @@ theorem fdBytes_agrees {ff : FastFs} {fs : FsState} (h : ff.Agrees fs) (desc : F
   | localFile | memfd =>
     simp only [fdBytesForKind]
     exact inodeBytes_agrees h desc.ino
-  | localDir | oPath | socket _ | devUrandom | custom _ => rfl
+  | localDir | oPath | socket _ | devUrandom | eventfd _ | epoll _
+  | pipeEnd _ _ | custom _ => rfl
 
 theorem writePos_agrees {ff : FastFs} {fs : FsState} (h : ff.Agrees fs) (desc : FdEntry) :
     ff.writePos desc = fs.writePos desc := by
@@ -1008,9 +1309,9 @@ theorem recordFileWrite_agrees {ff : FastFs} {fs : FsState} (h : ff.Agrees fs)
     (ino : InodeId) (off : Nat) (data : List (BitVec 8)) :
     (ff.recordFileWrite ino off data).Agrees
       (if data.isEmpty then fs
-       else { fs with tree := fs.tree.updateInode ino fun inode =>
+       else fs.setTree (fs.tree.updateInode ino fun inode =>
          let oldBytes := (fsEntryBytes? inode.content).getD []
-         { inode with content := .file (writeFileBytes oldBytes off data) } }) := by
+         { inode with content := .file (writeFileBytes oldBytes off data) })) := by
   unfold recordFileWrite
   cases hEmp : data.isEmpty with
   | true => simp only [↓reduceIte]; exact h
@@ -1024,7 +1325,7 @@ theorem recordFileWrite_agrees {ff : FastFs} {fs : FsState} (h : ff.Agrees fs)
 
 theorem recordFileTruncate0_agrees {ff : FastFs} {fs : FsState} (h : ff.Agrees fs) (ino : InodeId) :
     (ff.recordFileTruncate0 ino).Agrees
-      { fs with tree := fs.tree.updateInode ino fun i => { i with content := .file [] } } := by
+      (fs.setTree (fs.tree.updateInode ino fun i => { i with content := .file [] })) := by
   unfold recordFileTruncate0 FsTree.updateInode
   rw [getInode_agrees h ino]
   cases fs.tree.inodes ino with
@@ -1035,7 +1336,7 @@ theorem recordFileCreate_agrees {ff : FastFs} {fs : FsState} (h : ff.Agrees fs)
     (p : FsPath) (mode : BitVec 16 := 0o644#16) :
     (ff.recordFileCreate p mode).Agrees
       (let r := fs.tree.allocInode { mode := mode, content := .file [] }
-       { fs with tree := r.1.setName p (some r.2) }) := by
+       fs.setTree (r.1.setName p (some r.2))) := by
   unfold recordFileCreate
   dsimp only []
   have ⟨ha1, ha2⟩ := allocInode_agrees h { mode := mode, content := .file [] }
@@ -1051,10 +1352,10 @@ theorem writeLocalFile_agrees {ff : FastFs} {fs : FsState} (h : ff.Agrees fs)
            | .opaqueFile sz => .opaqueFile (max sz (pos + data.length))
            | .file bs => .file (writeFileBytes bs pos data)
            | _ => .file (writeFileBytes [] pos data)
-         { fs with tree := fs.tree.setInode ino (some { inode with content := newContent }) }
+         fs.setTree (fs.tree.setInode ino (some { inode with content := newContent }))
        | none =>
-         { fs with tree :=
-             fs.tree.setInode ino (some (FsInode.ofFsEntry (.file (writeFileBytes [] pos data)))) }) := by
+         fs.setTree
+           (fs.tree.setInode ino (some (FsInode.ofFsEntry (.file (writeFileBytes [] pos data)))))) := by
   unfold writeLocalFile writeLocalFileOpt
   rw [getInode_agrees h ino]
   cases hin : fs.tree.inodes ino with
@@ -1070,21 +1371,67 @@ private theorem foldl_rel {α β γ : Type} (R : α → β → Prop)
   | [], _, _, h => h
   | x :: xs, _, _, h => foldl_rel R f g hstep xs (hstep _ _ x h)
 
+private theorem setEntry_fds_stdinPos (ff : FastFs) (p : FsPath) (e : Option FsEntry) :
+    (ff.setEntry p e).fds = ff.fds ∧ (ff.setEntry p e).stdinPos = ff.stdinPos := by
+  cases e with
+  | none => simp [setEntry, setName]
+  | some entry =>
+    simp only [setEntry, setEntryLookup]
+    cases hlu : ff.lookupName p with
+    | none => simp [setEntryAlloc, allocInode, setName]
+    | some ino =>
+      simp only [setEntryWithInode]
+      cases hin : ff.getInode ino with
+      | none => simp [setEntryAlloc, allocInode, setName]
+      | some existing =>
+        dsimp only
+        by_cases hd : (existing.content == .dir && entry == .dir) = true
+        · simp [hd]
+        · by_cases hk : (existing.content.kind == entry.kind) = true
+          · simp [hd, hk, setInode]
+          · simp [hd, hk, setEntryAlloc, allocInode, setName]
+
+private theorem initStdio_fds_cases {fd : BitVec 64} {slot : FdSlot}
+    (h : ProcFsState.initStdio.fds fd = some slot) :
+    (fd = 0#64 ∧ slot = { ofd := 0, cloexec := false }) ∨
+    (fd = 1#64 ∧ slot = { ofd := 1, cloexec := false }) ∨
+    (fd = 2#64 ∧ slot = { ofd := 2, cloexec := false }) := by
+  simp only [ProcFsState.initStdio] at h
+  by_cases h0 : (fd == 0#64) = true
+  · simp only [h0, ↓reduceIte, Option.some.injEq] at h
+    exact Or.inl ⟨eq_of_beq h0, h.symm⟩
+  · by_cases h1 : (fd == 1#64) = true
+    · simp only [h0, h1, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h
+      exact Or.inr (Or.inl ⟨eq_of_beq h1, h.symm⟩)
+    · by_cases h2 : (fd == 2#64) = true
+      · simp only [h0, h1, h2, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h
+        exact Or.inr (Or.inr ⟨eq_of_beq h2, h.symm⟩)
+      · simp only [h0, h1, h2, Bool.false_eq_true, ↓reduceIte] at h
+        cases h
+
 /-- `FastFs.init inputs` agrees with `AsmCore.Process.initFsState inputs` for every
     `ProcessInputs`. -/
 theorem init_agrees (inputs : ProcessInputs) :
     (FastFs.init inputs).Agrees (initFsState inputs) := by
   unfold FastFs.init initFsState
   dsimp only
+  let R : FastFs → FsTree → Prop := fun ff t =>
+    ff.Agrees (FsState.ofTree t) ∧ ff.fds = [] ∧ ff.stdinPos = 0
+  have hR_step : ∀ (ff : FastFs) (t : FsTree) (p : FsPath) (e : Option FsEntry),
+      R ff t → R (ff.setEntry p e) (t.setEntry p e) := by
+    intro ff t p e ⟨hag, hfds, hsp⟩
+    have ⟨hfds', hsp'⟩ := setEntry_fds_stdinPos ff p e
+    exact ⟨setEntry_agrees hag p e, hfds'.trans hfds, hsp'.trans hsp⟩
   let stepDirF := fun (ff : FastFs) (d : String) =>
     (FsPath.nonEmptyPrefixes (normalizePath d)).foldl
       (fun acc pref => acc.setEntry pref (some .dir)) ff
-  let stepDirS := fun (fs : FsState) (d : String) =>
+  let stepDirT := fun (t : FsTree) (d : String) =>
     (FsPath.nonEmptyPrefixes (normalizePath d)).foldl
-      (fun acc pref => acc.setEntry pref (some .dir)) fs
-  have hdirs : Agrees (inputs.dirs.foldl stepDirF FastFs.empty) (inputs.dirs.foldl stepDirS {}) := by
-    refine foldl_rel Agrees stepDirF stepDirS (fun a b d hab => ?_) inputs.dirs empty_agrees
-    exact foldl_rel Agrees _ _ (fun a' b' pref h' => setEntry_agrees h' pref _)
+      (fun acc pref => acc.setEntry pref (some .dir)) t
+  have hdirs : R (inputs.dirs.foldl stepDirF FastFs.empty) (inputs.dirs.foldl stepDirT {}) := by
+    refine foldl_rel R stepDirF stepDirT (fun a b d hab => ?_) inputs.dirs
+      ⟨empty_agrees, rfl, rfl⟩
+    exact foldl_rel R _ _ (fun a' b' pref h' => hR_step a' b' pref (some .dir) h')
       (FsPath.nonEmptyPrefixes (normalizePath d)) hab
   let stepFileF := fun (ff : FastFs) (pbs : String × List (BitVec 8)) =>
     let norm := normalizePath pbs.1
@@ -1092,45 +1439,47 @@ theorem init_agrees (inputs : ProcessInputs) :
     else
       (((FsPath.nonEmptyPrefixes norm).dropLast).foldl
         (fun acc pref => acc.setEntry pref (some .dir)) ff).setEntry norm (some (.file pbs.2))
-  let stepFileS := fun (fs : FsState) (pbs : String × List (BitVec 8)) =>
+  let stepFileT := fun (t : FsTree) (pbs : String × List (BitVec 8)) =>
     let norm := normalizePath pbs.1
-    if norm.isEmpty then fs
+    if norm.isEmpty then t
     else
       (((FsPath.nonEmptyPrefixes norm).dropLast).foldl
-        (fun acc pref => acc.setEntry pref (some .dir)) fs).setEntry norm (some (.file pbs.2))
-  have hfiles : Agrees
+        (fun acc pref => acc.setEntry pref (some .dir)) t).setEntry norm (some (.file pbs.2))
+  have hfiles : R
       (inputs.files.foldl stepFileF (inputs.dirs.foldl stepDirF FastFs.empty))
-      (inputs.files.foldl stepFileS (inputs.dirs.foldl stepDirS {})) := by
-    refine foldl_rel Agrees stepFileF stepFileS (fun a b pbs hab => ?_) inputs.files hdirs
-    dsimp only [stepFileF, stepFileS]
+      (inputs.files.foldl stepFileT (inputs.dirs.foldl stepDirT {})) := by
+    refine foldl_rel R stepFileF stepFileT (fun a b pbs hab => ?_) inputs.files hdirs
+    dsimp only [stepFileF, stepFileT]
     split
     · exact hab
-    · apply setEntry_agrees
-      exact foldl_rel Agrees _ _ (fun a' b' pref h' => setEntry_agrees h' pref _)
+    · apply hR_step
+      exact foldl_rel R _ _ (fun a' b' pref h' => hR_step a' b' pref (some .dir) h')
         ((FsPath.nonEmptyPrefixes (normalizePath pbs.1)).dropLast) hab
-  let fd0 : Option FdEntry :=
-    some { accMode := .rdonly, append := false, offset := 0, kind := .stdio }
-  let fd12 : Option FdEntry :=
-    some { accMode := .wronly, append := false, offset := 0, kind := .stdio }
-  have hfd2 := setFd_agrees (setFd_agrees (setFd_agrees hfiles 0#64 fd0) 1#64 fd12) 2#64 fd12
-  have hsp : ((((inputs.files.foldl stepFileS (inputs.dirs.foldl stepDirS {})).setFd 0#64 fd0).setFd 1#64 fd12).setFd 2#64 fd12).stdinPos = 0 := by
-    change (inputs.files.foldl stepFileS (inputs.dirs.foldl stepDirS {})).stdinPos = 0
-    have hd0 : (inputs.dirs.foldl stepDirS {}).stdinPos = 0 := by
-      refine foldl_rel (α := Unit) (fun _ (b : FsState) => b.stdinPos = 0) (fun _ _ => ()) stepDirS
-        (fun _ _ d hb => ?_) inputs.dirs (a := ()) rfl
-      exact foldl_rel (α := Unit) (fun _ (b : FsState) => b.stdinPos = 0) (fun _ _ => ())
-        (fun acc pref => acc.setEntry pref (some .dir))
-        (fun _ _ _ h' => h') (FsPath.nonEmptyPrefixes (normalizePath d)) (a := ()) hb
-    refine foldl_rel (α := Unit) (fun _ (b : FsState) => b.stdinPos = 0) (fun _ _ => ()) stepFileS
-      (fun _ _ pbs hb => ?_) inputs.files (a := ()) hd0
-    dsimp only [stepFileS]
-    split
-    · exact hb
-    · exact foldl_rel (α := Unit) (fun _ (b : FsState) => b.stdinPos = 0) (fun _ _ => ())
-        (fun acc pref => acc.setEntry pref (some .dir))
-        (fun _ _ _ h' => h') ((FsPath.nonEmptyPrefixes (normalizePath pbs.1)).dropLast) (a := ()) hb
-  exact ⟨hfd2.1, hfd2.2.1, hfd2.2.2.1, hfd2.2.2.2.1, hfd2.2.2.2.2.1,
-    rfl, hfd2.2.2.2.2.2.2.1, hfd2.2.2.2.2.2.2.2.1.trans hsp, rfl, rfl⟩
+  rcases hfiles with ⟨hag, hfds, hsp⟩
+  simp only [setStdin, setFd, forceListSpine_eq]
+  refine ⟨hag.1, hag.2.1, hag.2.2.1, rfl, rfl, rfl, fun fd => ?_, hsp, rfl, rfl, ?_⟩
+  · change (assocLookup fd (fsAssocSet 2#64 _ (fsAssocSet 1#64 _ (fsAssocSet 0#64 _ _)))).join = _
+    rw [hfds]
+    simp only [FsState.fds, ProcFsState.initStdio]
+    by_cases h0 : fd = 0#64
+    · subst h0; rfl
+    · by_cases h1 : fd = 1#64
+      · subst h1; rfl
+      · by_cases h2 : fd = 2#64
+        · subst h2; rfl
+        · simp [assocLookup_fsAssocSet, beq_eq_false_iff_ne.mpr h0, beq_eq_false_iff_ne.mpr h1,
+            beq_eq_false_iff_ne.mpr h2]
+  · refine ⟨fun fd slot hslot => ?_, fun fd₁ fd₂ s₁ s₂ h₁ h₂ hofd => ?_, Nat.le_refl 3⟩
+    · rcases initStdio_fds_cases hslot with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+      · dsimp only
+        exact ⟨rfl, by decide, (fun h => by cases h), (fun h => by cases h)⟩
+      · dsimp only
+        exact ⟨rfl, by decide, (fun _ => rfl), (fun h => by cases h)⟩
+      · dsimp only
+        exact ⟨rfl, by decide, (fun h => by cases h), (fun _ => rfl)⟩
+    · rcases initStdio_fds_cases h₁ with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+        rcases initStdio_fds_cases h₂ with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+        first | rfl | cases hofd
 
 theorem initFiles_agrees (files : List (String × List (BitVec 8))) :
     (FastFs.initFiles files).Agrees (initFsState { files := files }) :=

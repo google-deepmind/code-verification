@@ -21,6 +21,7 @@ import LibsignalBinary.Proofs.Spqr.KeyHistory
 import LibsignalBinary.Proofs.Spqr.ChainAddEpochPure
 import ProofLib.Arm64.V5
 import GeneratedLean.VDec.SpqrV5ChainSendKeyDecomp
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # SPQR v1.6.0 `Chain::send_key` (`LibsignalBinary.Proofs.Spqr.ChainSend`)
@@ -34,6 +35,7 @@ ProofLib V5 (`ProofLib.Arm64.V5`, Tier 0 `MidProg` `wpProgCall`) over
 set_option autoImplicit false
 
 namespace LibsignalBinary.Proofs.Spqr.ChainSend
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64
 open Arm64.Process (ProcessOutcome)

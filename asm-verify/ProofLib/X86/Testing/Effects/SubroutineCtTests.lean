@@ -55,7 +55,8 @@ set_option autoImplicit false
 
 namespace ProofLib.X86.Testing.Effects.SubroutineCtTests
 
-open AsmCore _root_.X86 _root_.X86.Effects SpecsX86
+open AsmCore hiding EnvModel
+open _root_.X86 _root_.X86.Effects SpecsX86
 open ProofLib.V4 ProofLib.X86.V4 ProofLib.X86.Lowering
 open scoped SpecsX86
 
@@ -233,7 +234,7 @@ private theorem agreeExcept_df {uf : RFlagsMask} {rb1 rb2 : X86Regs}
 private theorem agreeExcept_mxcsr {uf : RFlagsMask} {rb1 rb2 : X86Regs}
     (h : X86Regs.agreeExcept 0#16 uf rb1 rb2) :
     rb2.mxcsr = rb1.mxcsr :=
-  h.2.2.2
+  h.2.2.2.1
 
 private theorem agreeExcept_cf {uf : RFlagsMask} {rb1 rb2 : X86Regs}
     (h : X86Regs.agreeExcept 0#16 uf rb1 rb2) (hcf : uf.cf = false) :
@@ -661,7 +662,8 @@ private theorem ctUpper_step_pure {base : BitVec 64} {off len : Nat} {inst : X86
         (X86.codeAt base x86CtUpperLoopBytes ∗ X86.regsOwn rbFinal ∗
           X86.ctUnboundedCtx ∗ X86.ctTraceOwn (ct ++ ctDelta) ∗ F)
         post)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl) :
     X86.ReachesEff Program.noSyscalls (fun _ _ => False) (base + BitVec.ofNat 64 off)
       (X86.codeAt base x86CtUpperLoopBytes ∗ X86.regsOwn rb ∗
         X86.ctUnboundedCtx ∗ X86.ctTraceOwn ct ∗ F)
@@ -676,7 +678,7 @@ private theorem ctUpper_step_pure {base : BitVec 64} {off len : Nat} {inst : X86
     (pc := base + BitVec.ofNat 64 off) (nextPc := nextPc)
     (bs := (x86CtUpperLoopBytes.drop off).take len) (inst := inst)
     (rb := rb) (rb' := rb') (ug := 0#16) (uf := uf) (ct := ct) (ctDelta := ctDelta)
-    rfl (by omega) (by omega) hdec (by rw [hlen]; exact heval) hdet
+    rfl (by omega) (by omega) hdec (by rw [hlen]; exact heval) hdet hnoHi32
   have hframed := X86.ReachesEff.frame (X86.codeAt base x86CtUpperLoopBytes ∗ F) hstep
   refine X86.ReachesEff.trans (X86.ReachesEff.mono_pre ?_ hframed) fun pc' => ?_
   · refine X86.Entails.trans
@@ -1145,6 +1147,7 @@ private theorem x86CtUpperLoop_loop_reachesEff (base rsp retAddr : BitVec 64)
           have hxmms : s.xmms = _ := congrArg X86Regs.xmms hRb
           have hfl : s.rflags = _ := congrArg X86Regs.rflags hRb
           have hmx : s.mxcsr = _ := congrArg X86Regs.mxcsr hRb
+          have hvh : s.vecHi = _ := congrArg X86Regs.vecHi hRb
           have hpcC : base + 0x09#64 + 3#64 = base + 0x0C#64 := bv64_add_add base 0x09#64 3#64
           have hal : s.readReg8 .al = b := by
             simpa [CpuState.readReg8, X86Regs.readReg8, hregs] using hAl3
@@ -1155,7 +1158,7 @@ private theorem x86CtUpperLoop_loop_reachesEff (base rsp retAddr : BitVec 64)
               X86.instEffects, X86.classicCtLeakVals, X86.instEffectsBase]
             simp [X86.readRmOperand, hal,
               X86.CpuState.writeRegSize, X86.CpuState.writeReg32, hRun, hRip, hpcC,
-              hregs, hxmms, hfl, hmx, EvalResult.pure, CpuState.setRip,
+              hregs, hxmms, hfl, hmx, hvh, EvalResult.pure, CpuState.setRip,
               X86Regs.ofState, X86Regs.writeReg64, RFlagsMask.none, X86.rmReadEff,
               AsmCore.ctTrace?, AsmCore.ctEffect?])
         fun rb4 hag4 => ?_
@@ -1187,6 +1190,7 @@ private theorem x86CtUpperLoop_loop_reachesEff (base rsp retAddr : BitVec 64)
           have hxmms : s.xmms = _ := congrArg X86Regs.xmms hRb
           have hfl : s.rflags = _ := congrArg X86Regs.rflags hRb
           have hmx : s.mxcsr = _ := congrArg X86Regs.mxcsr hRb
+          have hvh : s.vecHi = _ := congrArg X86Regs.vecHi hRb
           have hpcE : base + 0x0C#64 + 2#64 = base + 0x0E#64 := bv64_add_add base 0x0C#64 2#64
           have hrax : rb4v.regs.get .rax = b.zeroExtend 64 := regFile_get_set_eq _ .rax _
           refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, fun _ _ => ?_⟩
@@ -1196,7 +1200,7 @@ private theorem x86CtUpperLoop_loop_reachesEff (base rsp retAddr : BitVec 64)
             simp [X86.readOperand,
               X86.CpuState.readRegSize, X86.CpuState.readReg32, X86.writeRmOperand,
               X86.CpuState.writeRegSize, X86.CpuState.writeReg32, hrax,
-              hRun, hRip, hpcE, hregs, hxmms, hfl, hmx, EvalResult.pure, CpuState.setRip,
+              hRun, hRip, hpcE, hregs, hxmms, hfl, hmx, hvh, EvalResult.pure, CpuState.setRip,
               X86Regs.ofState, X86Regs.writeReg64, RFlagsMask.none, X86.rmWriteEff,
               AsmCore.ctTrace?, AsmCore.ctEffect?])
         fun rb5 hag5 => ?_
@@ -1233,6 +1237,7 @@ private theorem x86CtUpperLoop_loop_reachesEff (base rsp retAddr : BitVec 64)
           have hxmms : s.xmms = _ := congrArg X86Regs.xmms hRb
           have hfl : s.rflags = _ := congrArg X86Regs.rflags hRb
           have hmx : s.mxcsr = _ := congrArg X86Regs.mxcsr hRb
+          have hvh : s.vecHi = _ := congrArg X86Regs.vecHi hRb
           have hpc11 : base + 0x0E#64 + 3#64 = base + 0x11#64 := bv64_add_add base 0x0E#64 3#64
           have hrdx : s.readReg32 .rdx = (b.zeroExtend 64).truncate 32 := by
             simp [X86.CpuState.readReg32, hregs, rb5v, X86Regs.writeReg64, regFile_get_set_eq]
@@ -1244,7 +1249,7 @@ private theorem x86CtUpperLoop_loop_reachesEff (base rsp retAddr : BitVec 64)
             simp [X86.evalAlu, X86.readRmOperand,
               X86.readOperand, X86.CpuState.readRegSize, hrdx, h61, X86.writeRmOperand,
               X86.CpuState.writeRegSize, X86.CpuState.writeReg32, subAlu, hSubRes, hRun, hRip, hpc11,
-              hregs, hxmms, hfl, hmx, CpuState.setRip, CpuState.setRFlags,
+              hregs, hxmms, hfl, hmx, hvh, CpuState.setRip, CpuState.setRFlags,
               X86Regs.ofState, X86Regs.writeReg64, X86Regs.setRFlags, RFlagsMask.none,
               X86.rmRmwEff, AsmCore.ctTrace?, AsmCore.ctEffect?])
         fun rb6 hag6 => ?_
@@ -1283,6 +1288,7 @@ private theorem x86CtUpperLoop_loop_reachesEff (base rsp retAddr : BitVec 64)
           have hxmms : s.xmms = _ := congrArg X86Regs.xmms hRb
           have hfl : s.rflags = _ := congrArg X86Regs.rflags hRb
           have hmx : s.mxcsr = _ := congrArg X86Regs.mxcsr hRb
+          have hvh : s.vecHi = _ := congrArg X86Regs.vecHi hRb
           have hpc14 : base + 0x11#64 + 3#64 = base + 0x14#64 := bv64_add_add base 0x11#64 3#64
           have hrdx : (s.readReg32 .rdx).zeroExtend 64 = sub32.zeroExtend 64 := by
             simp only [X86.CpuState.readReg32, hregs, rb6v, X86Regs.setRFlags, X86Regs.writeReg64,
@@ -1295,7 +1301,7 @@ private theorem x86CtUpperLoop_loop_reachesEff (base rsp retAddr : BitVec 64)
               X86.instEffects, X86.classicCtLeakVals, X86.instEffectsBase]
             simp [X86.evalAlu, X86.readRmOperand,
               X86.readOperand, X86.CpuState.readRegSize, hrdx, h1A, hRun, hRip, hpc14,
-              hregs, hxmms, hfl, hmx, CpuState.setRip, CpuState.setRFlags, X86Regs.ofState,
+              hregs, hxmms, hfl, hmx, hvh, CpuState.setRip, CpuState.setRFlags, X86Regs.ofState,
               X86Regs.setRFlags, cmp2Flags, RFlagsMask.none,
               X86.opReadEff, AsmCore.ctTrace?, AsmCore.ctEffect?])
         fun rb7 hag7 => ?_
@@ -1325,6 +1331,7 @@ private theorem x86CtUpperLoop_loop_reachesEff (base rsp retAddr : BitVec 64)
           have hxmms : s.xmms = _ := congrArg X86Regs.xmms hRb
           have hfl : s.rflags = _ := congrArg X86Regs.rflags hRb
           have hmx : s.mxcsr = _ := congrArg X86Regs.mxcsr hRb
+          have hvh : s.vecHi = _ := congrArg X86Regs.vecHi hRb
           have hpc18 : base + 0x14#64 + 4#64 = base + 0x18#64 := bv64_add_add base 0x14#64 4#64
           have hrax : s.readReg64 .rax = b.zeroExtend 64 := by
             simpa [CpuState.readReg64, X86Regs.readReg64, hregs] using hRax7
@@ -1336,7 +1343,7 @@ private theorem x86CtUpperLoop_loop_reachesEff (base rsp retAddr : BitVec 64)
               X86.instEffects, X86.classicCtLeakVals, X86.instEffectsBase]
             simp [X86.evalEffectiveOffset,
               hrax, X86.CpuState.writeRegSize, X86.CpuState.writeReg32, hlea, hRun, hRip, hpc18,
-              hregs, hxmms, hfl, hmx, EvalResult.pure, CpuState.setRip,
+              hregs, hxmms, hfl, hmx, hvh, EvalResult.pure, CpuState.setRip,
               X86Regs.ofState, X86Regs.writeReg64, RFlagsMask.none,
               AsmCore.ctTrace?, AsmCore.ctEffect?])
         fun rb8 hag8 => ?_
@@ -1370,6 +1377,7 @@ private theorem x86CtUpperLoop_loop_reachesEff (base rsp retAddr : BitVec 64)
           have hxmms : s.xmms = _ := congrArg X86Regs.xmms hRb
           have hfl : s.rflags = _ := congrArg X86Regs.rflags hRb
           have hmx : s.mxcsr = _ := congrArg X86Regs.mxcsr hRb
+          have hvh : s.vecHi = _ := congrArg X86Regs.vecHi hRb
           have hpc1C : base + 0x18#64 + 4#64 = base + 0x1C#64 := bv64_add_add base 0x18#64 4#64
           have hr8 : (s.readReg32 .r8).zeroExtend 64 = upper32.zeroExtend 64 := by
             simp only [X86.CpuState.readReg32, hregs, rb8v, X86Regs.writeReg64, regFile_get_set_eq]
@@ -1401,13 +1409,13 @@ private theorem x86CtUpperLoop_loop_reachesEff (base rsp retAddr : BitVec 64)
                 X86.CpuState.readRegSize, hfl, hcondRb, hc, Bool.false_eq_true, ↓reduceIte, hd32,
                 X86.CpuState.writeReg32, CpuState.readReg32, hregs, hrax, hzeB,
                 EvalResult.pure, CpuState.setRip, X86Regs.ofState,
-                X86Regs.writeReg64, hxmms, hmx]
+                X86Regs.writeReg64, hxmms, hmx, hvh]
               rw [← hsel]; simp [hc]
             · simp only [X86.readRmOperand,
                 X86.CpuState.readRegSize, hr8, hfl, hcondRb, hc, ↓reduceIte,
                 X86.CpuState.writeRegSize, X86.CpuState.writeReg32, hzeU,
                 EvalResult.pure, CpuState.setRip, X86Regs.ofState,
-                X86Regs.writeReg64, hregs, hxmms, hmx]
+                X86Regs.writeReg64, hregs, hxmms, hmx, hvh]
               rw [← hsel]; simp [hc]
           · cases hc : sub32.ult 0x1A#32 <;>
               simp [X86.readRmOperand, X86.CpuState.readRegSize,
@@ -1468,6 +1476,7 @@ private theorem x86CtUpperLoop_loop_reachesEff (base rsp retAddr : BitVec 64)
           have hxmms : s.xmms = _ := congrArg X86Regs.xmms hRb
           have hfl : s.rflags = _ := congrArg X86Regs.rflags hRb
           have hmx : s.mxcsr = _ := congrArg X86Regs.mxcsr hRb
+          have hvh : s.vecHi = _ := congrArg X86Regs.vecHi hRb
           have hlen2 : ((x86CtUpperLoopBytes.drop 0x1C).take 2).length = 2 := rfl
           have hrdi : s.readReg64 .rdi = curAddr := by
             simpa [CpuState.readReg64, X86Regs.readReg64, hregs] using hInv9.1
@@ -1495,7 +1504,7 @@ private theorem x86CtUpperLoop_loop_reachesEff (base rsp retAddr : BitVec 64)
               X86.writeRmOperand, hea, hwr, EvalResult.pure, CpuState.setRip, CpuState.setMem, hRip, hpc1E]
           · simp [X86.readOperand, hal,
               X86.writeRmOperand, hea, hwr, EvalResult.pure, CpuState.setRip, CpuState.setMem,
-              X86Regs.ofState, hregs, hxmms, hfl, hmx]
+              X86Regs.ofState, hregs, hxmms, hfl, hmx, hvh]
           · intro a
             simp only [X86.readOperand, hal,
               X86.writeRmOperand, hea, hwr, EvalResult.pure, CpuState.setRip, CpuState.setMem,
@@ -1601,6 +1610,7 @@ private theorem x86CtUpperLoop_loop_reachesEff (base rsp retAddr : BitVec 64)
             have hxmms : s.xmms = _ := congrArg X86Regs.xmms hRb
             have hfl : s.rflags = _ := congrArg X86Regs.rflags hRb
             have hmx : s.mxcsr = _ := congrArg X86Regs.mxcsr hRb
+            have hvh : s.vecHi = _ := congrArg X86Regs.vecHi hRb
             have hpc21 : base + 0x1E#64 + 3#64 = base + 0x21#64 := bv64_add_add base 0x1E#64 3#64
             have hrdi : rb9v.regs.get .rdi = curAddr := hInv9.1
             have hres : (X86.computeAdd .Q64 curAddr 1#64 false rb9v.rflags.df).1 = curAddr + 1#64 :=
@@ -1612,7 +1622,7 @@ private theorem x86CtUpperLoop_loop_reachesEff (base rsp retAddr : BitVec 64)
               simp [X86.evalUnary, X86.readRmOperand,
                 X86.CpuState.readRegSize, CpuState.readReg64, hrdi, X86.writeRmOperand,
                 X86.CpuState.writeRegSize, hres, inc1Fl, rb10Next, hRun, hRip, hpc21,
-                hregs, hxmms, hfl, hmx, EvalResult.pure, CpuState.setRip, CpuState.writeReg64,
+                hregs, hxmms, hfl, hmx, hvh, EvalResult.pure, CpuState.setRip, CpuState.writeReg64,
                 CpuState.setRFlags, X86Regs.ofState, X86Regs.writeReg64, X86Regs.setRFlags,
                 RFlagsMask.none,
                 X86.rmRmwEff, AsmCore.ctTrace?, AsmCore.ctEffect?])
@@ -1646,6 +1656,7 @@ private theorem x86CtUpperLoop_loop_reachesEff (base rsp retAddr : BitVec 64)
             have hxmms : s.xmms = _ := congrArg X86Regs.xmms hRb
             have hfl : s.rflags = _ := congrArg X86Regs.rflags hRb
             have hmx : s.mxcsr = _ := congrArg X86Regs.mxcsr hRb
+            have hvh : s.vecHi = _ := congrArg X86Regs.vecHi hRb
             have hpc24 : base + 0x21#64 + 3#64 = base + 0x24#64 := bv64_add_add base 0x21#64 3#64
             have hrcx : rb10Next.regs.get .rcx = idx64 := hInv11.2.2.1
             have hres : (X86.computeAdd .Q64 idx64 1#64 false rb10Next.rflags.df).1 = idx64 + 1#64 :=
@@ -1657,7 +1668,7 @@ private theorem x86CtUpperLoop_loop_reachesEff (base rsp retAddr : BitVec 64)
               simp [X86.evalUnary, X86.readRmOperand,
                 X86.CpuState.readRegSize, CpuState.readReg64, hrcx, X86.writeRmOperand,
                 X86.CpuState.writeRegSize, hres, inc2Fl, rb12Next, hRun, hRip, hpc24,
-                hregs, hxmms, hfl, hmx, EvalResult.pure, CpuState.setRip, CpuState.writeReg64,
+                hregs, hxmms, hfl, hmx, hvh, EvalResult.pure, CpuState.setRip, CpuState.writeReg64,
                 CpuState.setRFlags, X86Regs.ofState, X86Regs.writeReg64, X86Regs.setRFlags,
                 RFlagsMask.none,
                 X86.rmRmwEff, AsmCore.ctTrace?, AsmCore.ctEffect?])
@@ -1689,6 +1700,7 @@ private theorem x86CtUpperLoop_loop_reachesEff (base rsp retAddr : BitVec 64)
             have hxmms : s.xmms = _ := congrArg X86Regs.xmms hRb
             have hfl : s.rflags = _ := congrArg X86Regs.rflags hRb
             have hmx : s.mxcsr = _ := congrArg X86Regs.mxcsr hRb
+            have hvh : s.vecHi = _ := congrArg X86Regs.vecHi hRb
             have hpc02 : base + 0x24#64 + 2#64 + 0xffffffffffffffdc#64 = base + 0x02#64 :=
               bv64_add_add_add base 0x24#64 2#64 0xffffffffffffffdc#64
             refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, fun _ _ => ?_⟩
@@ -1696,7 +1708,7 @@ private theorem x86CtUpperLoop_loop_reachesEff (base rsp retAddr : BitVec 64)
               dsimp only [X86.execInstPure, X86.execInstWithSvc,
                 X86.instEffects, X86.classicCtLeakVals, X86.instEffectsBase]
               simp [hRun, hRip, hpc02,
-                hregs, hxmms, hfl, hmx, EvalResult.pure, CpuState.setRip, X86Regs.ofState,
+                hregs, hxmms, hfl, hmx, hvh, EvalResult.pure, CpuState.setRip, X86Regs.ofState,
                 RFlagsMask.none,
                 AsmCore.ctTrace?, AsmCore.ctEffect?])
           fun rb13 hag13 => ?_
@@ -2322,6 +2334,7 @@ theorem shl_secret_limb_public_cl_computesCt :
       have hxmms : st.xmms = rb0.xmms := congrArg X86Regs.xmms hRb
       have hfl : st.rflags = rb0.rflags := congrArg X86Regs.rflags hRb
       have hmx : st.mxcsr = rb0.mxcsr := congrArg X86Regs.mxcsr hRb
+      have hvh : st.vecHi = rb0.vecHi := congrArg X86Regs.vecHi hRb
       have hrdi0 : rb0.regs.get .rdi = s := hrdi
       have htake3 : (shlPublicClBytes.take 3).length = 3 := rfl
       refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, fun _ _ => ?_⟩
@@ -2330,14 +2343,14 @@ theorem shl_secret_limb_public_cl_computesCt :
           X86.instEffects, X86.classicCtLeakVals, X86.instEffectsBase]
         simp [X86.readOperand,
           X86.CpuState.readRegSize, CpuState.readReg64, htake3, hrdi0, X86.writeRmOperand,
-          X86.CpuState.writeRegSize, hRun, hRip, hregs, hxmms, hfl, hmx, EvalResult.pure,
+          X86.CpuState.writeRegSize, hRun, hRip, hregs, hxmms, hfl, hmx, hvh, EvalResult.pure,
           CpuState.setRip, CpuState.writeReg64, X86Regs.ofState, X86Regs.writeReg64, RFlagsMask.none,
           X86.rmWriteEff,
           AsmCore.ctTrace?, AsmCore.ctEffect?])
   -- Step 2: `shl rax, cl` (3B, emits `.nonDit [clWord]`)
   let rb1 := rb0.writeReg64 .rax s
   let dummyS : X86.State :=
-    { regs := rb1.regs, xmms := rb1.xmms, rip := testCodeBase + 3#64,
+    { regs := rb1.regs, xmms := rb1.xmms, vecHi := rb1.vecHi, rip := testCodeBase + 3#64,
       rflags := rb1.rflags, mxcsr := rb1.mxcsr, fsBase := 0#64, gsBase := 0#64,
       mem := AsmCore.Mem.empty, status := .Running, os := {} }
   let res2 := X86.execInstPure (.shift .shl .Q64 (.reg .rax) .cl) 3 dummyS
@@ -2360,6 +2373,7 @@ theorem shl_secret_limb_public_cl_computesCt :
       have hxmms : st.xmms = rb1.xmms := by rw [← hRb]; rfl
       have hfl : st.rflags = rb1.rflags := by rw [← hRb]; rfl
       have hmx : st.mxcsr = rb1.mxcsr := by rw [← hRb]; rfl
+      have hvh : st.vecHi = rb1.vecHi := by rw [← hRb]; rfl
       have hclS : st.readReg8 .cl = p.truncate 8 := by
         simpa [X86Regs.readReg8, CpuState.readReg8, hregs] using hcl1
       have hraxS : st.readReg64 .rax = s := by
@@ -2390,7 +2404,7 @@ theorem shl_secret_limb_public_cl_computesCt :
             hdRax, X86.writeRmOperand, X86.CpuState.writeRegSize, CpuState.writeReg64,
             CpuState.setRip, dummyS, hpc6]
         refine ⟨by rw [htake3, heqS]; exact hRun, by rw [htake3, heqS]; rfl,
-          by rw [htake3, heqS, heqD]; exact X86Regs.ext (by simp [EvalResult.pure, CpuState.setRip, CpuState.writeReg64, X86Regs.ofState, hregs, dummyS]) hxmms hfl hmx,
+          by rw [htake3, heqS, heqD]; exact X86Regs.ext (by simp [EvalResult.pure, CpuState.setRip, CpuState.writeReg64, X86Regs.ofState, hregs, dummyS]) hxmms hfl hmx hvh,
           by rw [htake3, heqS]; rfl, by rw [htake3, heqS]; rfl, by rw [htake3, heqS]; rfl,
           by rw [htake3, heqS]; rfl, by rw [htake3, heqS]; rfl, by rw [htake3, heqS, heqD]; rfl,
           fun _ _ => ?_⟩
@@ -2418,7 +2432,7 @@ theorem shl_secret_limb_public_cl_computesCt :
             show dummyS.readReg64 .rax = s by simp [dummyS, CpuState.readReg64, rb1, X86Regs.writeReg64, regFile_get_set_eq],
             X86.writeRmOperand, X86.CpuState.writeRegSize, hfl, hRip, hpc6,
             CpuState.setRip, CpuState.setRFlags, CpuState.writeReg64, X86Regs.ofState,
-            hRun, hregs, hxmms, hmx, dummyS, and_self]
+            hRun, hregs, hxmms, hmx, hvh, dummyS, and_self]
         rw [htake3]
         refine ⟨hresEq.1, hresEq.2.1, hresEq.2.2.1, hresEq.2.2.2.1, hresEq.2.2.2.2.1,
           hresEq.2.2.2.2.2.1, hresEq.2.2.2.2.2.2.1, hresEq.2.2.2.2.2.2.2.1,
@@ -2763,7 +2777,7 @@ private theorem mkWitnessMem_retAddr_unmapped (code : List (BitVec 8)) (bufLen :
 
 private theorem evalResult_agrees_self {res : EvalResult AsmCore.LinuxOsState AsmCore.LinuxVmMeta} :
     res.Agrees res.state :=
-  ⟨fun _ _ => rfl, rfl, rfl, rfl, rfl,
+  ⟨RegFile.agreeExceptMask_refl _ _ _, rfl, rfl, rfl, rfl,
    ⟨fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, rfl⟩,
    rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
@@ -3282,7 +3296,11 @@ theorem addsd_hitsVarTime :
   let f := (X86.execInstPure iRet 1 m).state
   have hm_rip : m.rip = testCodeBase + 4#64 := by decide +kernel
   have hm_run : m.status = .Running := by decide +kernel
-  have hm_mem : m.mem = mkWitnessMem addsdBytes := rfl
+  have hm_mem : m.mem = mkWitnessMem addsdBytes := by
+    have hmx : mxcsrModeSupported 0x00001F80#32 = true := by decide +kernel
+    dsimp only [m, iAddsd, X86.execInstPure, X86.execInstWithSvc, X86.evalSseFpBin, st, mkWitnessState]
+    simp [hmx, X86.readXmmRm64, X86.CpuState.writeXmm, X86.CpuState.setMxcsr, X86.CpuState.setRip,
+      EvalResult.pure]
   have hf_mem : f.mem = mkWitnessMem addsdBytes := by
     change (X86.execInstPure iRet 1 m).state.mem = _
     have : m.readReg64 .rsp = testRsp := by decide +kernel
@@ -3560,7 +3578,7 @@ private theorem eq_of_pure_agrees {st s' : X86.State} (h : (EvalResult.pure st).
   rcases h with ⟨hreg, hxmm, hvhi, hkm, hrip, hfl, hmx, hfs, hgs, hmem, hst, hcpu, hos⟩
   dsimp only [EvalResult.pure] at hreg hxmm hvhi hkm hrip hfl hmx hfs hgs hmem hst hcpu hos
   have hr : ∀ g : Reg64, s'.regs.get g = st.regs.get g :=
-    fun g => (hreg g (by simp)).symm
+    fun g => (RegFile.agreeExcept_of_agreeExceptMask_zero hreg g (by simp)).symm
   have hregs_eq : s'.regs = st.regs :=
     RegFile.ext (hr .rax) (hr .rcx) (hr .rdx) (hr .rbx) (hr .rsp) (hr .rbp) (hr .rsi) (hr .rdi)
       (hr .r8) (hr .r9) (hr .r10) (hr .r11) (hr .r12) (hr .r13) (hr .r14) (hr .r15)
@@ -3576,7 +3594,7 @@ private theorem eq_of_pure_agrees {st s' : X86.State} (h : (EvalResult.pure st).
   simp_all
 
 private theorem pure_agrees_refl (st : X86.State) : (EvalResult.pure st).Agrees st :=
-  ⟨fun _ _ => rfl, rfl, rfl, rfl, rfl,
+  ⟨RegFile.agreeExceptMask_refl _ _ _, rfl, rfl, rfl, rfl,
    ⟨fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, rfl⟩,
    rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
@@ -4026,17 +4044,42 @@ private theorem execMmapRel_mono {abi : AsmCore.SyscallAbi} {args : AsmCore.Sysc
     · rename_i hc; rw [ite_eq_left hc] at h; exact himp _ h
     · rename_i hc; rw [ite_eq_right hc] at h
       split
-      · rename_i hc; rw [ite_eq_left hc] at h
+      · rename_i hc; rw [ite_eq_left hc] at h; exact himp _ h
+      · rename_i hc; rw [ite_eq_right hc] at h
         split
-        · rename_i hc; rw [ite_eq_left hc] at h; exact himp _ h
-        · rename_i hc; rw [ite_eq_right hc] at h
+        · rename_i hc; rw [ite_eq_left hc] at h
           split
           · rename_i hc; rw [ite_eq_left hc] at h; exact himp _ h
-          · rename_i hc; rw [ite_eq_right hc] at h; exact himp _ h
-      · rename_i hc; rw [ite_eq_right hc] at h
-        rcases h with ⟨b, hb, hp⟩ | ⟨hn, hp⟩
-        · exact .inl ⟨b, hb, himp _ hp⟩
-        · exact .inr ⟨hn, himp _ hp⟩
+          · rename_i hc; rw [ite_eq_right hc] at h
+            split
+            · rename_i hc; rw [ite_eq_left hc] at h; exact himp _ h
+            · rename_i hc; rw [ite_eq_right hc] at h
+              split
+              · rename_i hc; rw [ite_eq_left hc] at h
+                split
+                · rename_i hc; rw [ite_eq_left hc] at h
+                  rcases h with h1 | h2 | h3
+                  · exact Or.inl (himp _ h1)
+                  · exact Or.inr (Or.inl (himp _ h2))
+                  · exact Or.inr (Or.inr (himp _ h3))
+                · rename_i hc; rw [ite_eq_right hc] at h; exact himp _ h
+              · rename_i hc; rw [ite_eq_right hc] at h
+                split
+                · rename_i hc; rw [ite_eq_left hc] at h; exact himp _ h
+                · rename_i hc; rw [ite_eq_right hc] at h; exact himp _ h
+        · rename_i hc; rw [ite_eq_right hc] at h
+          split
+          · rename_i hc; rw [ite_eq_left hc] at h
+            split
+            · rename_i hc; rw [ite_eq_left hc] at h; exact himp _ h
+            · rename_i hc; rw [ite_eq_right hc] at h
+              split
+              · rename_i hc; rw [ite_eq_left hc] at h; exact himp _ h
+              · rename_i hc; rw [ite_eq_right hc] at h; exact himp _ h
+          · rename_i hc; rw [ite_eq_right hc] at h
+            rcases h with ⟨b, hb, hp⟩ | ⟨hn, hp⟩
+            · exact .inl ⟨b, hb, himp _ hp⟩
+            · exact .inr ⟨hn, himp _ hp⟩
 
 private theorem execMremapRel_mono {abi : AsmCore.SyscallAbi} {args : AsmCore.SyscallArgs}
     {m : X86.Memory} {os : AsmCore.LinuxOsState} {p q : AsmCore.SyscallResult → Prop}
@@ -4094,10 +4137,12 @@ private theorem execMmapAt_outcome_eq
   split
   · split <;> exact ⟨.inl ⟨rfl, rfl⟩, rfl, rfl, rfl⟩
   · split
-    · exact ⟨.inl ⟨rfl, rfl⟩, rfl, rfl, rfl⟩
+    · split <;> exact ⟨.inl ⟨rfl, rfl⟩, rfl, rfl, rfl⟩
     · split
-      · exact ⟨.inr (.inl rfl), rfl, rfl, rfl⟩
       · exact ⟨.inl ⟨rfl, rfl⟩, rfl, rfl, rfl⟩
+      · split
+        · exact ⟨.inr (.inl rfl), rfl, rfl, rfl⟩
+        · exact ⟨.inl ⟨rfl, rfl⟩, rfl, rfl, rfl⟩
 
 private theorem execMmapRel_exists_res {abi : AsmCore.SyscallAbi} {args : AsmCore.SyscallArgs}
     {m : X86.Memory} {os : AsmCore.LinuxOsState} {P : AsmCore.SyscallResult → Prop}
@@ -4111,17 +4156,42 @@ private theorem execMmapRel_exists_res {abi : AsmCore.SyscallAbi} {args : AsmCor
     · rename_i hc2; exact ⟨_, h, by rw [ite_eq_right hc1, ite_eq_left hc2]⟩
     · rename_i hc2
       split at h
-      · rename_i hc3
+      · rename_i hc2b; exact ⟨_, h, by rw [ite_eq_right hc1, ite_eq_right hc2, ite_eq_left hc2b]⟩
+      · rename_i hc2b
         split at h
-        · rename_i hc4; exact ⟨_, h, by rw [ite_eq_right hc1, ite_eq_right hc2, ite_eq_left hc3, ite_eq_left hc4]⟩
-        · rename_i hc4
+        · rename_i hc3n
           split at h
-          · rename_i hc5; exact ⟨_, h, by rw [ite_eq_right hc1, ite_eq_right hc2, ite_eq_left hc3, ite_eq_right hc4, ite_eq_left hc5]⟩
-          · rename_i hc5; exact ⟨_, h, by rw [ite_eq_right hc1, ite_eq_right hc2, ite_eq_left hc3, ite_eq_right hc4, ite_eq_right hc5]⟩
-      · rename_i hc3
-        rcases h with ⟨b, hb, hp⟩ | ⟨hn, hp⟩
-        · exact ⟨_, hp, by rw [ite_eq_right hc1, ite_eq_right hc2, ite_eq_right hc3]; exact .inl ⟨b, hb, rfl⟩⟩
-        · exact ⟨_, hp, by rw [ite_eq_right hc1, ite_eq_right hc2, ite_eq_right hc3]; exact .inr ⟨hn, rfl⟩⟩
+          · rename_i hn1; exact ⟨_, h, by rw [ite_eq_right hc1, ite_eq_right hc2, ite_eq_right hc2b, ite_eq_left hc3n, ite_eq_left hn1]⟩
+          · rename_i hn1
+            split at h
+            · rename_i hn2; exact ⟨_, h, by rw [ite_eq_right hc1, ite_eq_right hc2, ite_eq_right hc2b, ite_eq_left hc3n, ite_eq_right hn1, ite_eq_left hn2]⟩
+            · rename_i hn2
+              split at h
+              · rename_i hn3
+                split at h
+                · rename_i hn4
+                  rcases h with h1 | h2 | h3
+                  · exact ⟨_, h1, by rw [ite_eq_right hc1, ite_eq_right hc2, ite_eq_right hc2b, ite_eq_left hc3n, ite_eq_right hn1, ite_eq_right hn2, ite_eq_left hn3, ite_eq_left hn4]; exact Or.inl rfl⟩
+                  · exact ⟨_, h2, by rw [ite_eq_right hc1, ite_eq_right hc2, ite_eq_right hc2b, ite_eq_left hc3n, ite_eq_right hn1, ite_eq_right hn2, ite_eq_left hn3, ite_eq_left hn4]; exact Or.inr (Or.inl rfl)⟩
+                  · exact ⟨_, h3, by rw [ite_eq_right hc1, ite_eq_right hc2, ite_eq_right hc2b, ite_eq_left hc3n, ite_eq_right hn1, ite_eq_right hn2, ite_eq_left hn3, ite_eq_left hn4]; exact Or.inr (Or.inr rfl)⟩
+                · rename_i hn4; exact ⟨_, h, by rw [ite_eq_right hc1, ite_eq_right hc2, ite_eq_right hc2b, ite_eq_left hc3n, ite_eq_right hn1, ite_eq_right hn2, ite_eq_left hn3, ite_eq_right hn4]⟩
+              · rename_i hn3
+                split at h
+                · rename_i hn4; exact ⟨_, h, by rw [ite_eq_right hc1, ite_eq_right hc2, ite_eq_right hc2b, ite_eq_left hc3n, ite_eq_right hn1, ite_eq_right hn2, ite_eq_right hn3, ite_eq_left hn4]⟩
+                · rename_i hn4; exact ⟨_, h, by rw [ite_eq_right hc1, ite_eq_right hc2, ite_eq_right hc2b, ite_eq_left hc3n, ite_eq_right hn1, ite_eq_right hn2, ite_eq_right hn3, ite_eq_right hn4]⟩
+        · rename_i hc3n
+          split at h
+          · rename_i hc3
+            split at h
+            · rename_i hc4; exact ⟨_, h, by rw [ite_eq_right hc1, ite_eq_right hc2, ite_eq_right hc2b, ite_eq_right hc3n, ite_eq_left hc3, ite_eq_left hc4]⟩
+            · rename_i hc4
+              split at h
+              · rename_i hc5; exact ⟨_, h, by rw [ite_eq_right hc1, ite_eq_right hc2, ite_eq_right hc2b, ite_eq_right hc3n, ite_eq_left hc3, ite_eq_right hc4, ite_eq_left hc5]⟩
+              · rename_i hc5; exact ⟨_, h, by rw [ite_eq_right hc1, ite_eq_right hc2, ite_eq_right hc2b, ite_eq_right hc3n, ite_eq_left hc3, ite_eq_right hc4, ite_eq_right hc5]⟩
+          · rename_i hc3
+            rcases h with ⟨b, hb, hp⟩ | ⟨hn, hp⟩
+            · exact ⟨_, hp, by rw [ite_eq_right hc1, ite_eq_right hc2, ite_eq_right hc2b, ite_eq_right hc3n, ite_eq_right hc3]; exact .inl ⟨b, hb, rfl⟩⟩
+            · exact ⟨_, hp, by rw [ite_eq_right hc1, ite_eq_right hc2, ite_eq_right hc2b, ite_eq_right hc3n, ite_eq_right hc3]; exact .inr ⟨hn, rfl⟩⟩
 
 private theorem execMremapRel_exists_res {abi : AsmCore.SyscallAbi} {args : AsmCore.SyscallArgs}
     {m : X86.Memory} {os : AsmCore.LinuxOsState} {P : AsmCore.SyscallResult → Prop}
@@ -4180,27 +4250,57 @@ private theorem execMmapRel_transfer_post
     · rename_i hc; rw [ite_eq_left hc] at h1; exact ⟨_, h1, .inl ⟨rfl, rfl⟩, rfl, rfl, rfl⟩
     · rename_i hc; rw [ite_eq_right hc] at h1
       split
-      · rename_i hc; rw [ite_eq_left hc] at h1
-        split
-        · rename_i hc; rw [ite_eq_left hc] at h1; exact ⟨_, h1, .inr (.inr ⟨_, rfl⟩), rfl, rfl, rfl⟩
-        · rename_i hc; rw [ite_eq_right hc] at h1
-          rw [allPerm_of_perm_eq hperm] at h1
-          split
-          · rename_i hc; rw [ite_eq_left hc] at h1; exact ⟨_, h1, .inr (.inr ⟨_, rfl⟩), rfl, rfl, rfl⟩
-          · rename_i hc; rw [ite_eq_right hc] at h1
-            rw [countPerm_of_perm_eq hperm, countDataRw_of_perm_eq hperm, hstk,
-              show m₁.countRw args₂.a0 (AsmCore.pageAlignUp args₂.a1.toNat) =
-                m₂.countRw args₂.a0 (AsmCore.pageAlignUp args₂.a1.toNat) from
-                countPerm_of_perm_eq hperm _ _ _] at h1
-            exact ⟨_, h1, execMmapAt_outcome_eq hphys hrlim htot hdata⟩
+      · rename_i hc; rw [ite_eq_left hc] at h1; exact ⟨_, h1, .inl ⟨rfl, rfl⟩, rfl, rfl, rfl⟩
       · rename_i hc; rw [ite_eq_right hc] at h1
-        rcases h1 with ⟨b, hb, hp⟩ | ⟨hn, hp⟩
-        · exact .inl ⟨b, (validMmapAddr_of_perm_eq hperm _ _ _).mp hb,
-            ⟨_, hp, execMmapAt_outcome_eq hphys hrlim htot hdata⟩⟩
-        · have hn₂ : ¬ ∃ b, AsmCore.ValidMmapAddr abi.userVaLimit.toNat m₂ b
-              (AsmCore.pageAlignUp args₂.a1.toNat) := fun ⟨b, hb⟩ =>
-            hn ⟨b, (validMmapAddr_of_perm_eq hperm _ _ _).mpr hb⟩
-          exact .inr ⟨hn₂, ⟨_, hp, .inr (.inl rfl), rfl, rfl, rfl⟩⟩
+        split
+        · rename_i hc; rw [ite_eq_left hc] at h1
+          split
+          · rename_i hc; rw [ite_eq_left hc] at h1; exact ⟨_, h1, .inl ⟨rfl, rfl⟩, rfl, rfl, rfl⟩
+          · rename_i hc; rw [ite_eq_right hc] at h1
+            split
+            · rename_i hc; rw [ite_eq_left hc] at h1; exact ⟨_, h1, .inl ⟨rfl, rfl⟩, rfl, rfl, rfl⟩
+            · rename_i hc; rw [ite_eq_right hc] at h1
+              have hcm : m₁.canMap args₂.a0 (AsmCore.pageAlignUp args₂.a1.toNat) =
+                  m₂.canMap args₂.a0 (AsmCore.pageAlignUp args₂.a1.toNat) := by
+                simp only [AsmCore.Mem.canMap, allPerm_of_perm_eq hperm]
+              rw [hcm] at h1
+              split
+              · rename_i hc; rw [ite_eq_left hc] at h1
+                split
+                · rename_i hc; rw [ite_eq_left hc] at h1
+                  rcases h1 with h1 | h1 | h1
+                  · exact Or.inl ⟨_, h1, .inl ⟨rfl, rfl⟩, rfl, rfl, rfl⟩
+                  · exact Or.inr (Or.inl ⟨_, h1, .inl ⟨rfl, rfl⟩, rfl, rfl, rfl⟩)
+                  · exact Or.inr (Or.inr ⟨_, h1, .inl ⟨rfl, rfl⟩, rfl, rfl, rfl⟩)
+                · rename_i hc; rw [ite_eq_right hc] at h1; exact ⟨_, h1, .inr (.inr ⟨_, rfl⟩), rfl, rfl, rfl⟩
+              · rename_i hc; rw [ite_eq_right hc] at h1
+                split
+                · rename_i hc; rw [ite_eq_left hc] at h1; exact ⟨_, h1, .inl ⟨rfl, rfl⟩, rfl, rfl, rfl⟩
+                · rename_i hc; rw [ite_eq_right hc] at h1
+                  exact ⟨_, h1, execMmapAt_outcome_eq hphys hrlim htot hdata⟩
+        · rename_i hc; rw [ite_eq_right hc] at h1
+          split
+          · rename_i hc; rw [ite_eq_left hc] at h1
+            split
+            · rename_i hc; rw [ite_eq_left hc] at h1; exact ⟨_, h1, .inr (.inr ⟨_, rfl⟩), rfl, rfl, rfl⟩
+            · rename_i hc; rw [ite_eq_right hc] at h1
+              rw [allPerm_of_perm_eq hperm] at h1
+              split
+              · rename_i hc; rw [ite_eq_left hc] at h1; exact ⟨_, h1, .inr (.inr ⟨_, rfl⟩), rfl, rfl, rfl⟩
+              · rename_i hc; rw [ite_eq_right hc] at h1
+                rw [countPerm_of_perm_eq hperm, countDataRw_of_perm_eq hperm, hstk,
+                  show m₁.countRw args₂.a0 (AsmCore.pageAlignUp args₂.a1.toNat) =
+                    m₂.countRw args₂.a0 (AsmCore.pageAlignUp args₂.a1.toNat) from
+                    countPerm_of_perm_eq hperm _ _ _] at h1
+                exact ⟨_, h1, execMmapAt_outcome_eq hphys hrlim htot hdata⟩
+          · rename_i hc; rw [ite_eq_right hc] at h1
+            rcases h1 with ⟨b, hb, hp⟩ | ⟨hn, hp⟩
+            · exact .inl ⟨b, (validMmapAddr_of_perm_eq hperm _ _ _).mp hb,
+                ⟨_, hp, execMmapAt_outcome_eq hphys hrlim htot hdata⟩⟩
+            · have hn₂ : ¬ ∃ b, AsmCore.ValidMmapAddr abi.userVaLimit.toNat m₂ b
+                  (AsmCore.pageAlignUp args₂.a1.toNat) := fun ⟨b, hb⟩ =>
+                hn ⟨b, (validMmapAddr_of_perm_eq hperm _ _ _).mpr hb⟩
+              exact .inr ⟨hn₂, ⟨_, hp, .inr (.inl rfl), rfl, rfl, rfl⟩⟩
 
 private theorem execMremapRel_transfer_post
     {abi : AsmCore.SyscallAbi} {args₁ args₂ : AsmCore.SyscallArgs}

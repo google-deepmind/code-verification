@@ -23,6 +23,7 @@ public import ProofLib.X86.Testing.Effects.SubroutineCtTests
 public import ProofLib.X86.Testing.Effects.SubroutineCtAllocTests
 public import ProofLib.X86.Testing.Effects.SubroutineCtExtTests
 public import ProofLib.X86.Testing.Effects.CryptoAcidTestCt
+public import ProofLib.X86.Testing.Concurrency.SmokeTests
 
 /-!
 # x86-64 Machine Stepper Test Suite (`ProofLib.X86.Testing`)

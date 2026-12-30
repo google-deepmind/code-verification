@@ -11,10 +11,9 @@ module
 
 public import ProofLib.Arm64
 public import VerifiedLibraries.RustStd.Proofs.Pure.Float.Dec2FltModel
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import VerifiedLibraries.RustStd.Proofs.CcTable
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltV4
 import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltComputeFloatV4
 import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltComputeFloatWpV4
@@ -45,7 +44,7 @@ public section
 namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.RustStd.Pure.Float
 open VerifiedLibraries.RustStd.Pure.Float.Dec2Flt
 
@@ -552,15 +551,7 @@ theorem compute_float_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlace
       (by rw [← dec2fltComputeFloatAtom_eq_v4]; exact sepConj_elim_left _ _)
       (Entails.trans (sepConj_elim_right _ _) (sepConj_elim_left _ _))
       rfl
-  refine abiCallOk_of_regionLiftTerm_abiSpec_noTpidr (U := SepProp) (stSpec := shallowStateOfSep)
-    (rv := { entry := computeFloat_l2.entry, bodyBlocks := [], exits := [] })
-    (pre := fun _ args w =>
-      (∃ q w0 : BitVec 64, args = [Val.int W.w64 q, Val.int W.w64 w0]) ∧
-      w = ⟨memStateEmpty,
-        ptsTo gotAddr .discarded (Arm64.leBytes64 baseAddr) ∗
-        ptsTo baseAddr .discarded powerOfFive128Atom.bytes⟩)
-    (exitPost := fun _ _ _ => False) (v4Spec := v4Spec)
-    (Nat.le_refl 0) ?_ ?_ hLower ?_ ?_ rfl (fun _ _ _ _ h => h)
+  refine abiCallOk_of_v4_noTpidr (v4Spec := v4Spec) (Nat.le_refl 0) ?_ ?_ hLower ?_
   · intro rb
     dsimp only [AbiSpec.withPersCtx, computeFloatSpec, v4Spec, persData]
     rw [readCallConvArgs_cc2_2]
@@ -589,18 +580,8 @@ theorem compute_float_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlace
     dsimp only [v4Spec]
     have ha : allocaRes computeFloat_l2.allocas ab = emp := rfl
     rw [ha, sepConj_emp]
-    refine pure_sepConj_elim_left fun hex => ?_
-    refine Entails.trans ?_
-      (sepExists_intro _ ⟨memStateEmpty,
-        ptsTo gotAddr .discarded (Arm64.leBytes64 baseAddr) ∗
-        ptsTo baseAddr .discarded powerOfFive128Atom.bytes⟩)
-    refine pure_sepConj_intro_left ⟨hex, rfl⟩ ?_
-    rw [shallow_interpWorld_sep, memStateEmpty_interp, emp_sepConj]
-    exact Entails.refl _
-  · intro args ab w0 ⟨⟨q, w, hargs⟩, hw0⟩
-    subst hargs hw0
-    dsimp only [v4Spec]
-    refine regionLiftTerm_of_wpFnTerm_sep ?_
+    refine pure_sepConj_elim_left fun ⟨q, w, hargs⟩ => ?_
+    subst hargs
     have hwp := computeFloat_wp_ok envCtx { tlsBase := 0#64 } ab (fun out _ => onExit out)
       gotAddr baseAddr powerOfFive128Atom.bytes q w rfl powerOfFive128_bytes_len
       (fun i hi => powerOfFive128_slice hi)
@@ -765,14 +746,7 @@ theorem parse_number_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacem
     rw [dec2fltParseNumberAtom_eq_v4]
     exact parseNumber_lower_l2 onExit pl ctx envCtx
       (by rw [← dec2fltParseNumberAtom_eq_v4]; exact Entails.refl _)
-  refine abiCallOk_of_regionLiftTerm_abiSpec_noTpidr (U := SepProp) (stSpec := shallowStateOfSep)
-    (rv := { entry := parseNumber_l2.entry, bodyBlocks := [], exits := [] })
-    (pre := fun _ args w =>
-      args = [.int .w64 slicePtr, .int .w64 (BitVec.ofNat 64 bs.length), .int .w64 sretPtr] ∧
-      bs.length < 2 ^ 62 ∧
-      w = ⟨memStateEmpty, ptsToUninit sretPtr 24 ∗ ptsTo slicePtr dq bs⟩)
-    (exitPost := fun _ _ _ => False) (v4Spec := v4Spec)
-    (Nat.le_refl 16) ?_ ?_ hLower ?_ ?_ rfl (fun _ _ _ _ h => h)
+  refine abiCallOk_of_v4_noTpidr (v4Spec := v4Spec) (Nat.le_refl 16) ?_ ?_ hLower ?_
   · intro rb
     dsimp only [parseNumberSpec, v4Spec]
     rw [readCallConvArgs_ccSret2]
@@ -787,22 +761,14 @@ theorem parse_number_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacem
     have ha : allocaRes parseNumber_l2.allocas ab = emp := rfl
     rw [ha, sepConj_emp]
     refine pure_sepConj_elim_left fun ⟨hargs, hbs_lt⟩ => ?_
-    refine Entails.trans ?_
-      (sepExists_intro _ ⟨memStateEmpty, ptsToUninit sretPtr 24 ∗ ptsTo slicePtr dq bs⟩)
-    refine pure_sepConj_intro_left ⟨hargs, hbs_lt, rfl⟩ ?_
-    rw [shallow_interpWorld_sep, memStateEmpty_interp, emp_sepConj]
-    exact Entails.refl _
-  · intro args ab w0 ⟨hargs, hbs_lt, hw0⟩
-    subst hargs hw0
-    dsimp only [v4Spec]
-    refine regionLiftTerm_of_wpFnTerm_sep ?_
+    subst hargs
     have hOptEq : PnOptionAt sretPtr (pureParseNumber bs) = OptionNumberAt sretPtr (pureParseNumber bs) := rfl
     have hwp := parseNumber_wp_ok envCtx { tlsBase := 0#64 } ab (fun out _ => onExit out)
       sretPtr slicePtr dq bs hbs_lt
     refine Entails.trans hwp
       (wpFnTerm_mono arm64V4Arch .erased envCtx { tlsBase := 0#64 } parseNumber_l2 ab
         (fun rets => by
-          rw [hOptEq, show allocaRes parseNumber_l2.allocas ab = emp from rfl]
+          rw [hOptEq]
           exact Entails.trans (by sep_perm) (bupd_intro _))
         (fun _ => pure_elim fun h => h.elim)
         (fun _ _ h => h) _)

@@ -10,10 +10,8 @@ limitations under the License.
 module
 
 public import ProofLib.Arm64
-public import ProofLib.Arm64.V4.Upper
-public import ProofLib.Core.V4.Tactics
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.RustStd.Proofs.Pure.Float.Flt2DecGrisu
-import ProofLib.Arm64.V4.Arm64Raw
 import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecV4Common
 
 /-!

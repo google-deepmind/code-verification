@@ -13,7 +13,6 @@ public import ProofLib.Arm64.Logic
 public import ProofLib.Arm64.Core.ObjUnit
 
 import ProofLib.Arm64.Sep.Tactics
-import ProofLib.Arm64.IPM
 
 set_option autoImplicit false
 

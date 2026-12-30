@@ -605,16 +605,8 @@ theorem pthread_rwlock_timedrdlock_codeAtom_ok {onExit : ProcessOutcome → Prop
         | _ => ⌜False⌝)
       (fun _ rs => match rs with | [r0] => ⌜r0 = 0#64⌝ ∗ ptsToU32 lockPtr .full (cur + 1#32) | _ => ⌜False⌝)
       (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) hTry
-  let cDead1 : Arm64ExtCallee onExit ctx pthreadRwlockTimedrdlock_ccTable .sysv :=
-    Arm64ExtCallee.ofAbiCallOk 1 1 1 1 (pl.symAddr "__pthread_rwlock_tryrdlock")
-      (fun _ => ⌜False⌝) (fun _ _ => ⌜False⌝) (fun _ => Entails.refl _) (fun _ _ => Entails.refl _)
-      (abiCallOk_of_falsePre (onExit := onExit) (addr := pl.symAddr "__pthread_rwlock_tryrdlock") (ctx := ctx) 0)
-  let cDead2 : Arm64ExtCallee onExit ctx pthreadRwlockTimedrdlock_ccTable .sysv :=
-    Arm64ExtCallee.ofAbiCallOk 2 2 5 1 (pl.symAddr "__timedwait")
-      (fun _ => ⌜False⌝) (fun _ _ => ⌜False⌝) (fun _ => Entails.refl _) (fun _ _ => Entails.refl _)
-      (abiCallOk_of_falsePre (onExit := onExit) (addr := pl.symAddr "__timedwait") (ctx := ctx) 0)
   refine abiCallOk_of_midFn_ext (ccTable := pthreadRwlockTimedrdlock_ccTable) (flavor := .sysv)
-    99 0 2 1 pthreadRwlockTimedrdlock_l2 [cTry, cDead1, cDead2] 48
+    99 0 2 1 pthreadRwlockTimedrdlock_l2 [cTry] 48
     (fun xs => match xs with
       | [x0, _] => ⌜x0 = lockPtr ∧ lockPtr.toNat % 4 = 0 ∧ lockPtr.toNat + 4 ≤ 2 ^ 64 ∧
           (cur &&& 0x7fffffff#32) ≠ 0x7ffffffe#32 ∧ (cur &&& 0x7fffffff#32) ≠ 0x7fffffff#32⌝ ∗
@@ -628,18 +620,18 @@ theorem pthread_rwlock_timedrdlock_codeAtom_ok {onExit : ProcessOutcome → Prop
       have hEntry : pl'.atomAddr pthreadRwlockTimedrdlockCanonAtom.id = pl.atomAddr atom.id := rfl
       rw [← hEntry]
       exact pthreadRwlockTimedrdlock_lowerSoundWith onExit pl' ctx envCtx 0
-        (fun d => Arm64ExtCallee.stackOf 99 48 [cTry, cDead1, cDead2] d.sym) hCode' hven
+        (fun d => Arm64ExtCallee.stackOf 99 48 [cTry] d.sym) hCode' hven
         (fun d hd => by
           simp only [pthreadRwlockTimedrdlock_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
-          rcases hd with rfl | rfl | rfl | rfl <;>
-            simp [Arm64ExtCallee.stackOf, cTry, cDead1, cDead2, Arm64ExtCallee.ofAbiCallOk,
-              pthreadRwlockTryrdlockSpec])
+          rcases hd with rfl
+          simp [Arm64ExtCallee.stackOf, cTry, Arm64ExtCallee.ofAbiCallOk,
+            pthreadRwlockTryrdlockSpec])
         (Arm64ExtCallee.lowerCallsBridge hCalls fun desc hMem => by
           simp only [pthreadRwlockTimedrdlock_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
-          rcases hMem with rfl | rfl | rfl | rfl <;>
-            exact ⟨rfl, rfl, by
-              simp [Arm64ExtCallee.symAddrOf, cTry, cDead1, cDead2, Arm64ExtCallee.ofAbiCallOk,
-                pl', remapAtomPlacement, LinkPlacement.resolveTarget, LinkPlacement.targetBase]⟩))
+          rcases hMem with rfl
+          exact ⟨rfl, rfl, by
+            simp [Arm64ExtCallee.symAddrOf, cTry, Arm64ExtCallee.ofAbiCallOk,
+              pl', remapAtomPlacement, LinkPlacement.resolveTarget, LinkPlacement.targetBase]⟩))
     (fun xs hLen => by
       match xs, hLen with
       | [x0, x1], _ =>
@@ -663,8 +655,8 @@ theorem pthread_rwlock_timedrdlock_codeAtom_ok {onExit : ProcessOutcome → Prop
         prog_steps
         dsimp only [midAllocaRes, allocaRes, matchGprList]
         sep_cancel)
-    (hNodup := by dsimp only [cTry, cDead1, cDead2, List.map, Arm64ExtCallee.ofAbiCallOk]; decide)
-    (hSelfNotIn := by dsimp only [cTry, cDead1, cDead2, List.map, Arm64ExtCallee.ofAbiCallOk]; decide)
+    (hNodup := by dsimp only [cTry, List.map, Arm64ExtCallee.ofAbiCallOk]; decide)
+    (hSelfNotIn := by dsimp only [cTry, List.map, Arm64ExtCallee.ofAbiCallOk]; decide)
 
 theorem pthread_rwlock_timedrdlock_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (id : AtomId)
@@ -914,16 +906,8 @@ theorem pthread_rwlock_timedwrlock_codeAtom_ok {onExit : ProcessOutcome → Prop
         | _ => ⌜False⌝)
       (fun _ rs => match rs with | [r0] => ⌜r0 = 0#64⌝ ∗ ptsToU32 lockPtr .full 0x7fffffff#32 | _ => ⌜False⌝)
       (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) hTry
-  let cDead1 : Arm64ExtCallee onExit ctx pthreadRwlockTimedwrlock_ccTable .sysv :=
-    Arm64ExtCallee.ofAbiCallOk 1 2 5 1 (pl.symAddr "__timedwait")
-      (fun _ => ⌜False⌝) (fun _ _ => ⌜False⌝) (fun _ => Entails.refl _) (fun _ _ => Entails.refl _)
-      (abiCallOk_of_falsePre (onExit := onExit) (addr := pl.symAddr "__timedwait") (ctx := ctx) 0)
-  let cDead2 : Arm64ExtCallee onExit ctx pthreadRwlockTimedwrlock_ccTable .sysv :=
-    Arm64ExtCallee.ofAbiCallOk 2 1 1 1 (pl.symAddr "__pthread_rwlock_trywrlock")
-      (fun _ => ⌜False⌝) (fun _ _ => ⌜False⌝) (fun _ => Entails.refl _) (fun _ _ => Entails.refl _)
-      (abiCallOk_of_falsePre (onExit := onExit) (addr := pl.symAddr "__pthread_rwlock_trywrlock") (ctx := ctx) 0)
   refine abiCallOk_of_midFn_ext (ccTable := pthreadRwlockTimedwrlock_ccTable) (flavor := .sysv)
-    99 0 2 1 pthreadRwlockTimedwrlock_l2 [cTry, cDead1, cDead2] 32
+    99 0 2 1 pthreadRwlockTimedwrlock_l2 [cTry] 32
     (fun xs => match xs with
       | [x0, _] => ⌜x0 = lockPtr ∧ lockPtr.toNat % 4 = 0 ∧ lockPtr.toNat + 4 ≤ 2 ^ 64⌝ ∗
         ptsToU32 lockPtr .full 0#32
@@ -936,18 +920,18 @@ theorem pthread_rwlock_timedwrlock_codeAtom_ok {onExit : ProcessOutcome → Prop
       have hEntry : pl'.atomAddr pthreadRwlockTimedwrlockCanonAtom.id = pl.atomAddr atom.id := rfl
       rw [← hEntry]
       exact pthreadRwlockTimedwrlock_lowerSoundWith onExit pl' ctx envCtx 0
-        (fun d => Arm64ExtCallee.stackOf 99 32 [cTry, cDead1, cDead2] d.sym) hCode' hven
+        (fun d => Arm64ExtCallee.stackOf 99 32 [cTry] d.sym) hCode' hven
         (fun d hd => by
           simp only [pthreadRwlockTimedwrlock_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
-          rcases hd with rfl | rfl | rfl <;>
-            simp [Arm64ExtCallee.stackOf, cTry, cDead1, cDead2, Arm64ExtCallee.ofAbiCallOk,
-              pthreadRwlockTrywrlockSpec])
+          rcases hd with rfl
+          simp [Arm64ExtCallee.stackOf, cTry, Arm64ExtCallee.ofAbiCallOk,
+            pthreadRwlockTrywrlockSpec])
         (Arm64ExtCallee.lowerCallsBridge hCalls fun desc hMem => by
           simp only [pthreadRwlockTimedwrlock_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
-          rcases hMem with rfl | rfl | rfl <;>
-            exact ⟨rfl, rfl, by
-              simp [Arm64ExtCallee.symAddrOf, cTry, cDead1, cDead2, Arm64ExtCallee.ofAbiCallOk,
-                pl', remapAtomPlacement, LinkPlacement.resolveTarget, LinkPlacement.targetBase]⟩))
+          rcases hMem with rfl
+          exact ⟨rfl, rfl, by
+            simp [Arm64ExtCallee.symAddrOf, cTry, Arm64ExtCallee.ofAbiCallOk,
+              pl', remapAtomPlacement, LinkPlacement.resolveTarget, LinkPlacement.targetBase]⟩))
     (fun xs hLen => by
       match xs, hLen with
       | [x0, _], _ =>
@@ -969,8 +953,8 @@ theorem pthread_rwlock_timedwrlock_codeAtom_ok {onExit : ProcessOutcome → Prop
         prog_steps
         dsimp only [midAllocaRes, allocaRes, matchGprList]
         sep_cancel)
-    (hNodup := by dsimp only [cTry, cDead1, cDead2, List.map, Arm64ExtCallee.ofAbiCallOk]; decide)
-    (hSelfNotIn := by dsimp only [cTry, cDead1, cDead2, List.map, Arm64ExtCallee.ofAbiCallOk]; decide)
+    (hNodup := by dsimp only [cTry, List.map, Arm64ExtCallee.ofAbiCallOk]; decide)
+    (hSelfNotIn := by dsimp only [cTry, List.map, Arm64ExtCallee.ofAbiCallOk]; decide)
 
 theorem pthread_rwlock_timedwrlock_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (id : AtomId)

@@ -47,6 +47,82 @@ pub fn is_uncond_b(w: u32) -> bool {
     w & 0xfc00_0000 == 0x1400_0000
 }
 
+pub fn is_bl(w: u32) -> bool {
+    w & 0xfc00_0000 == 0x9400_0000
+}
+
+/// Returns the shift scale (`0..=4`) if `w` is a valid AArch64 unsigned-immediate load/store
+/// (`LDR`/`STR`/`LDRB`/`STRB`/`LDRH`/`STRH`/`LDRSB`/`LDRSH`/`LDRSW`/`PRFM` or SIMD/FP
+/// `B`/`H`/`S`/`D`/`Q` `LDR`/`STR`), or `None` otherwise.
+pub fn is_ldst_unsigned_imm(w: u32) -> Option<u32> {
+    if (w & 0x3b00_0000) != 0x3900_0000 {
+        return None;
+    }
+    let size = (w >> 30) & 0x3;
+    let v = (w >> 26) & 0x1;
+    let opc = (w >> 22) & 0x3;
+    if v == 0 {
+        match size {
+            0 | 1 => Some(size),
+            2 | 3 => (opc != 3).then_some(size),
+            _ => None,
+        }
+    } else {
+        match size {
+            0 => Some(if (opc & 2) != 0 { 4 } else { 0 }),
+            1 | 2 | 3 => (opc < 2).then_some(size),
+            _ => None,
+        }
+    }
+}
+
+/// Whether an unsigned-immediate load/store instruction writes GP register `Rt = w & 0x1f`.
+pub fn ldst_unsigned_writes_gp_rt(w: u32) -> bool {
+    if is_ldst_unsigned_imm(w).is_none() {
+        return false;
+    }
+    let size = (w >> 30) & 0x3;
+    let v = (w >> 26) & 0x1;
+    let opc = (w >> 22) & 0x3;
+    if v != 0 {
+        return false;
+    }
+    // opc == 00 is STR*; size == 3 && opc == 10 is PRFM (does not write Rt).
+    opc != 0 && !(size == 3 && opc == 2)
+}
+
+/// Map a load/store unsigned-immediate scale (`0..=4`) to its `R_AARCH64_LDST*_ABS_LO12_NC` kind.
+pub fn ldst_reloc_kind_for_scale(scale: u32) -> RelocKind {
+    match scale {
+        0 => RelocKind::Ldst8Lo12,
+        1 => RelocKind::Ldst16Lo12,
+        2 => RelocKind::Ldst32Lo12,
+        3 => RelocKind::Ldst64Lo12,
+        4 => RelocKind::Ldst128Lo12,
+        _ => RelocKind::Ldst8Lo12,
+    }
+}
+
+/// Whether `w` is an AArch64 PC-relative literal load (`LDR Wt/Xt/SW/St/Dt/Qt, label` or `PRFM`).
+pub fn is_ldr_literal(w: u32) -> bool {
+    if (w & 0x3b00_0000) != 0x1800_0000 {
+        return false;
+    }
+    let opc = (w >> 30) & 0x3;
+    let v = (w >> 26) & 0x1;
+    !(v == 1 && opc == 3)
+}
+
+/// Whether `w` is `B.cond`, `CBZ`, or `CBNZ` (19-bit PC-relative branch).
+pub fn is_cond_branch_imm19(w: u32) -> bool {
+    (w & 0xff00_0010) == 0x5400_0000 || (w & 0x7e00_0000) == 0x3400_0000
+}
+
+/// Whether `w` is `TBZ` or `TBNZ` (14-bit PC-relative branch).
+pub fn is_tst_branch_imm14(w: u32) -> bool {
+    (w & 0x7e00_0000) == 0x3600_0000
+}
+
 pub fn adr_template(rd: u32) -> u32 {
     0x1000_0000 | (rd & 0x1f)
 }
@@ -293,4 +369,43 @@ pub fn decode_adr_target(pc: u64, w: u32) -> Option<u64> {
 /// Extract the unshifted 12-bit unsigned immediate (`bits [21:10]`) scaled by `scale`.
 pub fn decode_lo12_scaled(w: u32, scale: u32) -> u64 {
     (((w >> 10) & 0xfff) as u64) << scale
+}
+
+/// Decode the PC-relative target of a `B.cond`, `CBZ`/`CBNZ`, or `LDR literal` word `w` at `pc`.
+pub fn decode_imm19_target(pc: u64, w: u32) -> Option<u64> {
+    if !is_cond_branch_imm19(w) && !is_ldr_literal(w) {
+        return None;
+    }
+    let imm19 = ((w >> 5) & 0x7ffff) as i64;
+    let signed = ((imm19 << 45) >> 45) * 4;
+    Some(pc.wrapping_add(signed as u64))
+}
+
+/// Decode the PC-relative target of a `TBZ`/`TBNZ` word `w` executed at `pc`.
+pub fn decode_tstbr14_target(pc: u64, w: u32) -> Option<u64> {
+    if !is_tst_branch_imm14(w) {
+        return None;
+    }
+    let imm14 = ((w >> 5) & 0x3fff) as i64;
+    let signed = ((imm14 << 50) >> 50) * 4;
+    Some(pc.wrapping_add(signed as u64))
+}
+
+/// Zero the relocation-patched immediate bits of instruction word `w` for `kind`, matching
+/// [`patch_reloc_word`]'s exact bit masks.
+pub fn mask_reloc_word(kind: RelocKind, w: u32) -> u32 {
+    use RelocKind::*;
+    match kind {
+        Call26 | Jump26 => w & 0xfc00_0000,
+        AdrpHi21 | AdrpHi21Nc | AdrGotPage | TlsieAdrGottprelPage21 | AdrPrelLo21 => {
+            w & 0x9f00_001f
+        }
+        AddLo12 | Ldst8Lo12 | Ldst16Lo12 | Ldst32Lo12 | Ldst64Lo12 | Ldst128Lo12
+        | Ld64GotLo12Nc | TlsieLd64GottprelLo12Nc | TlsleAddTprelLo12 | TlsleAddTprelLo12Nc
+        | TlsleLdst8TprelLo12Nc | TlsleLdst16TprelLo12Nc | TlsleLdst32TprelLo12Nc
+        | TlsleLdst64TprelLo12Nc | TlsleLdst128TprelLo12Nc | TlsleAddTprelHi12 => w & 0xffc0_03ff,
+        Condbr19 | LdPrelLo19 => w & 0xff00_001f,
+        Tstbr14 => w & 0xfff8_001f,
+        _ => w,
+    }
 }

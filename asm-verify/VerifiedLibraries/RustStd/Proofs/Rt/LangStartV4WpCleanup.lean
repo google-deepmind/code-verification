@@ -9,9 +9,8 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Upper
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.RustStd.Proofs.Rt.LangStartV4
-import ProofLib.Core.V4.Tactics
 import VerifiedLibraries.RustStd.Proofs.Rt.V4StepHelpers
 
 /-!
@@ -34,6 +33,7 @@ open AtomSep
 open ProofLib.V4
 open ProofLib.V4.Tactics
 open ProofLib.Arm64.V4
+open ProofLib.Core.V5
 
 private theorem cleanup_align_mask {a : BitVec 64} (hal : a.toNat % 4 = 0) :
     (a &&& 3#64) = 0#64 := by
@@ -161,8 +161,8 @@ private theorem wpOps_callInd_eq
         wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (retVals.reverse ++ env) k) :
     (spec.pre argVals ∗ P) ⊢
       wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.callInd tgtVar cc argVars :: rest) env k := by
-  exact wpOps_callInd_erased_rule (A := arm64V4Arch) (spec := spec) (F := P)
-    (hCall := by change envCtx.callsInd (envGet env tgtVar).as64 cc spec; rw [hTgt]; exact hCall)
+  exact wpOps_callInd_mid (A := arm64V4Arch) (spec := spec) (F := P)
+    (hInd := by change envCtx.callsInd (envGet env tgtVar).as64 cc spec; rw [hTgt]; exact hCall)
     (hPre := by rw [arm64V4Arch_logic_sepConj, hArgs]; exact Entails.rfl)
     (hCont := fun retVals => by
       rw [arm64V4Arch_logic_sepConj, hArgs]

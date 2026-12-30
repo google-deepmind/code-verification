@@ -137,15 +137,19 @@ abbrev opVal (a b : CpuFrag) : CpuFrag := CpuFragFor.opVal a b
 theorem ext {a b : CpuFrag}
     (h1 : a.regs = b.regs) (h2 : a.tpidr = b.tpidr)
     (h3 : a.dataMem = b.dataMem) (h4 : a.codeMem = b.codeMem)
-    (h5 : a.exclBound = b.exclBound) (h6 : a.rxStage = b.rxStage := by rfl) : a = b :=
-  CpuFragFor.ext h1 h2 h3 h4 h5 h6
+    (h5 : a.exclBound = b.exclBound) (h6 : a.exclMon = b.exclMon := by rfl)
+    (h7 : a.rxStage = b.rxStage := by rfl)
+    (h8 : a.hwMon = b.hwMon := by rfl) : a = b :=
+  CpuFragFor.ext h1 h2 h3 h4 h5 h6 h7 h8
 
 @[simp] theorem op_regs (a b : CpuFrag) : (a • b).regs = a.regs • b.regs := rfl
 @[simp] theorem op_tpidr (a b : CpuFrag) : (a • b).tpidr = a.tpidr • b.tpidr := rfl
 @[simp] theorem op_dataMem (a b : CpuFrag) : (a • b).dataMem = a.dataMem • b.dataMem := rfl
 @[simp] theorem op_codeMem (a b : CpuFrag) : (a • b).codeMem = a.codeMem • b.codeMem := rfl
 @[simp] theorem op_exclBound (a b : CpuFrag) : (a • b).exclBound = a.exclBound • b.exclBound := rfl
+@[simp] theorem op_exclMon (a b : CpuFrag) : (a • b).exclMon = a.exclMon • b.exclMon := rfl
 @[simp] theorem op_rxStage (a b : CpuFrag) : (a • b).rxStage = a.rxStage • b.rxStage := rfl
+@[simp] theorem op_hwMon (a b : CpuFrag) : (a • b).hwMon = a.hwMon • b.hwMon := rfl
 @[simp] theorem unit_eq : (Iris.UORA.unit : CpuFrag) = {} := rfl
 
 end CpuFrag
@@ -168,8 +172,10 @@ theorem ext {OsUR : Type} {a b : MachineFragFor OsUR}
     (h1 : MachineFragCore.regs a = MachineFragCore.regs b) (h2 : a.tpidr = b.tpidr)
     (h3 : a.dataMem = b.dataMem) (h4 : a.codeMem = b.codeMem)
     (h5 : a.exclBound = b.exclBound) (h6 : a.os = b.os)
-    (h7 : a.rxStage = b.rxStage := by rfl) : a = b :=
-  MachineFragCore.ext h1 h2 h3 h4 h5 h6 h7
+    (h7 : a.exclMon = b.exclMon := by rfl)
+    (h8 : a.rxStage = b.rxStage := by rfl)
+    (h9 : a.hwMon = b.hwMon := by rfl) : a = b :=
+  MachineFragCore.ext h1 h2 h3 h4 h5 h6 h7 h8 h9
 
 theorem ext_cpu_os {OsUR : Type} {a b : MachineFragFor OsUR}
     (hc : a.cpu = b.cpu) (ho : a.os = b.os) : a = b :=
@@ -212,7 +218,7 @@ abbrev ValidProp (f : MachineFrag) : Prop := MachineFragFor.ValidProp f
 abbrev coreVal (f : MachineFrag) : MachineFrag := MachineFragFor.coreVal f
 abbrev opVal (a b : MachineFrag) : MachineFrag := MachineFragFor.opVal a b
 
-/-- Backwards-compatible 21-field extensionality lemma for `MachineFrag`. -/
+/-- Backwards-compatible 24-field extensionality lemma for `MachineFrag` (`h20`..`h24` default to `rfl`). -/
 theorem ext {a b : MachineFrag}
     (h1 : a.regs = b.regs) (h2 : a.tpidr = b.tpidr)
     (h3 : a.dataMem = b.dataMem) (h4 : a.codeMem = b.codeMem)
@@ -224,8 +230,10 @@ theorem ext {a b : MachineFrag}
     (h15 : a.sigActions = b.sigActions) (h16 : a.sigAltStack = b.sigAltStack)
     (h17 : a.exclBound = b.exclBound) (h18 : a.sigMask = b.sigMask)
     (h19 : a.sigPending = b.sigPending) (h20 : a.oomMode = b.oomMode := by rfl)
-    (h21 : a.rxStage = b.rxStage := by rfl) : a = b :=
-  MachineFragCore.extLinux h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 h20 h21
+    (h21 : a.exclMon = b.exclMon := by rfl) (h22 : a.rxStage = b.rxStage := by rfl)
+    (h23 : a.hwMon = b.hwMon := by rfl)
+    (h24 : a.mappedPages = b.mappedPages := by rfl) : a = b :=
+  MachineFragCore.extLinux h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 h20 h21 h22 h23 h24
 
 @[simp] theorem op_regs (a b : MachineFrag) : (a • b).regs = a.regs • b.regs := rfl
 @[simp] theorem op_tpidr (a b : MachineFrag) : (a • b).tpidr = a.tpidr • b.tpidr := rfl
@@ -247,6 +255,8 @@ theorem ext {a b : MachineFrag}
 @[simp] theorem op_exclBound (a b : MachineFrag) : (a • b).exclBound = a.exclBound • b.exclBound := rfl
 @[simp] theorem op_sigMask (a b : MachineFrag) : (a • b).sigMask = a.sigMask • b.sigMask := rfl
 @[simp] theorem op_sigPending (a b : MachineFrag) : (a • b).sigPending = a.sigPending • b.sigPending := rfl
+@[simp] theorem op_exclMon (a b : MachineFrag) : (a • b).exclMon = a.exclMon • b.exclMon := rfl
+@[simp] theorem op_hwMon (a b : MachineFrag) : (a • b).hwMon = a.hwMon • b.hwMon := rfl
 
 @[simp] theorem unit_eq : (Iris.UORA.unit : MachineFrag) = ({} : MachineFrag) := rfl
 
@@ -338,6 +348,65 @@ theorem untagDataAddr_eq_of_canWrite (s : State)
   have hb := va_bound_of_canWrite hva hpos hn hcw
   exact untagDataAddr_eq_of_lt_2_48 s (by unfold USER_VA_LIMIT at hb; omega)
 
+def packBools : List Bool → Nat
+  | [] => 0
+  | b :: bs => (if b then 1 else 0) + 2 * packBools bs
+
+private theorem packBools_inj : ∀ {xs ys : List Bool}, xs.length = ys.length → packBools xs = packBools ys → xs = ys
+  | [], [], _, _ => rfl
+  | x :: xs, y :: ys, hlen, h => by
+    have hx : x = y := by cases x <;> cases y <;> simp [packBools] at h ⊢ <;> omega
+    subst hx
+    exact congrArg (x :: ·) (packBools_inj (by simpa using hlen) (by simp [packBools] at h; omega))
+
+private theorem packBools_lt : ∀ (xs : List Bool), packBools xs < 2 ^ xs.length
+  | [] => by simp [packBools]
+  | b :: bs => by
+    have ih := packBools_lt bs
+    cases b <;> simp [packBools, Nat.pow_succ] <;> omega
+
+def cpuProfileToBools (c : CpuProfile) : List Bool :=
+  [ c.zvaGranule == .b128,
+    c.cacheLine == .b128,
+    c.fpcrTrapIoe, c.fpcrTrapDze, c.fpcrTrapOfe, c.fpcrTrapUfe, c.fpcrTrapIxe, c.fpcrTrapIde,
+    c.lse, c.crc32, c.rdm, c.aes, c.pmull, c.sha1, c.sha256, c.sha512, c.sha3,
+    c.fp16, c.dotprod, c.lrcpc, c.lrcpc2, c.dit, c.sve, c.sve2,
+    match c.sveVl with | .vl256 | .vl1024 => true | _ => false,
+    match c.sveVl with | .vl512 | .vl1024 => true | _ => false,
+    match c.sveVl with | .vl2048 => true | _ => false ]
+
+/-- Bijective packing of `CpuProfile` into 64 bits for the ISA-agnostic `HwMonFrag.cpuBits`
+    persistent `Agree` token. -/
+def cpuProfileToBits (c : CpuProfile) : BitVec 64 :=
+  BitVec.ofNat 64 (packBools (cpuProfileToBools c))
+
+theorem cpuProfileToBits_injective : Function.Injective cpuProfileToBits := by
+  intro a b h
+  have hnat := congrArg BitVec.toNat h
+  simp only [cpuProfileToBits, BitVec.toNat_ofNat] at hnat
+  have ha : packBools (cpuProfileToBools a) < 2 ^ 64 :=
+    Nat.lt_trans (packBools_lt (cpuProfileToBools a)) (by change 2 ^ 27 < 2 ^ 64; decide)
+  have hb : packBools (cpuProfileToBools b) < 2 ^ 64 :=
+    Nat.lt_trans (packBools_lt (cpuProfileToBools b)) (by change 2 ^ 27 < 2 ^ 64; decide)
+  rw [Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb] at hnat
+  have hlist := packBools_inj (by rfl) hnat
+  cases a with
+  | mk az ac af0 af1 af2 af3 af4 af5 ab0 ab1 ab2 ab3 ab4 ab5 ab6 ab7 ab8 ab9 ab10 ab11 ab12 ab13 ab14 ab15 avl =>
+  cases b with
+  | mk bz bc bf0 bf1 bf2 bf3 bf4 bf5 bb0 bb1 bb2 bb3 bb4 bb5 bb6 bb7 bb8 bb9 bb10 bb11 bb12 bb13 bb14 bb15 bvl =>
+  simp only [cpuProfileToBools, List.cons.injEq, and_true] at hlist
+  rcases hlist with ⟨hz, hc, hf0, hf1, hf2, hf3, hf4, hf5,
+    hb0, hb1, hb2, hb3, hb4, hb5, hb6, hb7, hb8, hb9, hb10, hb11, hb12, hb13, hb14, hb15,
+    hvl0, hvl1, hvl2⟩
+  have hz' : az = bz := by cases az <;> cases bz <;> first | rfl | cases hz
+  have hc' : ac = bc := by cases ac <;> cases bc <;> first | rfl | cases hc
+  have hvl' : avl = bvl := by cases avl <;> cases bvl <;> simp at hvl0 hvl1 hvl2 ⊢
+  subst hz'; subst hc'; subst hf0; subst hf1; subst hf2; subst hf3; subst hf4; subst hf5
+  subst hb0; subst hb1; subst hb2; subst hb3; subst hb4; subst hb5; subst hb6; subst hb7
+  subst hb8; subst hb9; subst hb10; subst hb11; subst hb12; subst hb13; subst hb14; subst hb15
+  subst hvl'
+  rfl
+
 /-- AArch64 instantiation of `LinuxCpuView` connecting `Arm64.State` and `MachineRegs` to
     `ProofLib.Core.WorldCore`. -/
 def arm64LinuxCpuView : LinuxCpuView State MachineRegs where
@@ -349,11 +418,15 @@ def arm64LinuxCpuView : LinuxCpuView State MachineRegs where
   stateStatus    := fun s => s.status
   stateExclFails := fun s => s.exclFails
   stateIcacheRank := fun s a => (s.icache a).rank
-  stateInv       := fun s => s.fpcr = 0#32
+  stateExclMon   := fun s => s.exclMon.map (fun m => (m.addr, m.size))
+  stateZvaGranule := fun s => s.zvaGranule
+  stateCacheLine := fun s => s.cacheLine
+  stateCpuBits   := fun s => cpuProfileToBits s.cpu
+  stateInv       := fun s => s.fpcr = 0#32 ∧ s.sve.pendingMovprfx = none
   initState      := { os := {} }
   initState_va   := fun _ ha => nomatch ha
   initState_sig  := ⟨rfl, rfl, rfl⟩
-  initState_inv  := rfl
+  initState_inv  := ⟨rfl, rfl⟩
 
 /-- Authoritative-fragment relation between concrete `Arm64.State` and `MachineFrag`.
     Definitionally equal to `MachineRelPropCore arm64LinuxCpuView s f`. -/
@@ -369,15 +442,18 @@ theorem machineRelProp_iff_linux (s : State) (f : MachineFrag) :
       LinuxMemRel arm64VaSlotConfig s.mem s.os (toLinux f) :=
   machineRelPropCore_iff_linux arm64LinuxCpuView s f
 
-theorem machineRelProp_valid {s : State} {f : MachineFrag} (h : MachineRelProp s f) : ✓ f :=
-  machineRelPropCore_valid arm64LinuxCpuView h
+theorem machineRelProp_valid {s : State} {f : MachineFrag} (h : MachineRelProp s f)
+    (hmon : ✓ f.exclMon := by first | assumption | trivial)
+    (hhw : ✓ f.hwMon := by first | assumption | trivial) : ✓ f :=
+  machineRelPropCore_valid arm64LinuxCpuView h hmon hhw
 
 theorem machineRelProp_mono {s : State} {b1 b2 : MachineFrag}
     (hrel : MachineRelProp s b1) (hinc : b2 ≼ b1) : MachineRelProp s b2 :=
   machineRelPropCore_mono arm64LinuxCpuView hrel hinc
 
-/-- Step-indexed `Iris.ViewRel` wrapper combining `UserVaMapped`, `SigStateInv`, and `MachineRelPropOom`. -/
-abbrev MachineViewRel : Iris.ViewRel (DiscreteVal (State × Bool)) MachineFrag :=
+/-- Step-indexed `Iris.ViewRel` wrapper combining `UserVaMapped`, `SigStateInv`,
+    `MachineRelPropOom`, and `ExclMonOptRel` over authoritative `(s, allowOom, mon)`. -/
+abbrev MachineViewRel : Iris.ViewRel (DiscreteVal (State × Bool × Bool)) MachineFrag :=
   MachineViewRelCore arm64LinuxCpuView
 
 abbrev instIsViewRelMachine : Iris.IsViewRel MachineViewRel :=
@@ -438,7 +514,12 @@ abbrev StopTraceUR : Type := StopTraceURCore State RegWidth
 abbrev WorldUR : Type := WorldURCore arm64LinuxCpuView RegWidth
 
 def stripStop (w : WorldUR) : WorldUR := stripStopCore arm64LinuxCpuView RegWidth w
-abbrev authStateOom (allowOom : Bool) (s : State) : MachineUR := authStateOomCore arm64LinuxCpuView allowOom s
+abbrev authStateOomMon (allowOom mon : Bool) (s : State) : MachineUR :=
+  authStateOomMonCore arm64LinuxCpuView allowOom mon s
+abbrev authStateOom (allowOom : Bool) (s : State) : MachineUR :=
+  authStateOomCore arm64LinuxCpuView allowOom s
+abbrev authStateMon (mon : Bool) (s : State) : MachineUR :=
+  authStateMonCore arm64LinuxCpuView mon s
 abbrev authState (s : State) : MachineUR := authStateCore arm64LinuxCpuView s
 
 abbrev authStopTraceEff (onStop : StopPred) (tr : List State)
@@ -447,11 +528,13 @@ abbrev authStopTraceEff (onStop : StopPred) (tr : List State)
   authStopTraceEffCore onStop tr trackEff eff dit memCap horizon
 
 abbrev authStopTraceEffOom (onOomStop : State → Prop) (trackEff : Bool) (eff : List Effect)
-    (dit : Bool := false) (memCap : Option Nat := none) : StopTraceUR :=
-  authStopTraceEffOomCore onOomStop trackEff eff dit memCap
+    (dit : Bool := false) (memCap : Option Nat := none)
+    (oomDm : BitVec 64 → Option DataCellUR := fun _ => none) (synced : Bool := false) : StopTraceUR :=
+  authStopTraceEffOomCore onOomStop trackEff eff dit memCap oomDm synced
 
-abbrev authStopTraceOom (onOomStop : State → Prop) : StopTraceUR :=
-  authStopTraceOomCore onOomStop
+abbrev authStopTraceOom (onOomStop : State → Prop)
+    (oomDm : BitVec 64 → Option DataCellUR := fun _ => none) : StopTraceUR :=
+  authStopTraceOomCore onOomStop oomDm
 
 abbrev fragOomStop (onOomStop : State → Prop) : StopTraceUR :=
   fragOomStopCore onOomStop
@@ -494,18 +577,26 @@ def machineFragWorld (f : MachineFrag) : WorldUR := (◯V f, Iris.UORA.unit)
 def stopTraceWorld (x : StopTraceUR) : WorldUR := (Iris.UORA.unit, (x, Iris.UORA.unit))
 def ghostWorld (g : GhostUR) : WorldUR := (Iris.UORA.unit, (Iris.UORA.unit, g))
 
+abbrev StateInterpOomMon (allowOom mon : Bool) (s : State) : Iris.UPred WorldUR :=
+  StateInterpOomMonCore arm64LinuxCpuView RegWidth allowOom mon s
+
 abbrev StateInterpOom (allowOom : Bool) (s : State) : Iris.UPred WorldUR :=
   StateInterpOomCore arm64LinuxCpuView RegWidth allowOom s
+
+abbrev StateInterpMon (mon : Bool) (s : State) : Iris.UPred WorldUR :=
+  StateInterpMonCore arm64LinuxCpuView RegWidth mon s
 
 abbrev StateInterp (s : State) : Iris.UPred WorldUR :=
   StateInterpCore arm64LinuxCpuView RegWidth s
 
 abbrev StopTraceEffInterpOom (onOomStop : State → Prop) (trackEff : Bool) (eff : List Effect)
-    (dit : Bool := false) (memCap : Option Nat := none) : Iris.UPred WorldUR :=
-  StopTraceEffInterpOomCore arm64LinuxCpuView RegWidth onOomStop trackEff eff dit memCap
+    (dit : Bool := false) (memCap : Option Nat := none)
+    (oomDm : BitVec 64 → Option DataCellUR := fun _ => none) (synced : Bool := false) : Iris.UPred WorldUR :=
+  StopTraceEffInterpOomCore arm64LinuxCpuView RegWidth onOomStop trackEff eff dit memCap oomDm synced
 
-abbrev StopTraceInterpOom (onOomStop : State → Prop) : Iris.UPred WorldUR :=
-  StopTraceInterpOomCore arm64LinuxCpuView RegWidth onOomStop
+abbrev StopTraceInterpOom (onOomStop : State → Prop)
+    (oomDm : BitVec 64 → Option DataCellUR := fun _ => none) : Iris.UPred WorldUR :=
+  StopTraceInterpOomCore arm64LinuxCpuView RegWidth onOomStop oomDm
 
 abbrev fragOomAllowed : MachineFrag := fragOomAllowedCore
 
@@ -604,14 +695,108 @@ theorem ownFrag_oomAllowed_mint_vaSlots {k : Nat} (hk : 0 < k) (n : Nat) :
       |==> iprop(ownFrag fragOomAllowed ∗ ownFrag (fragVaSlotsCore (k + n))) :=
   ownFragCore_oomAllowed_mint_vaSlots arm64LinuxCpuView RegWidth hk n
 
+theorem stateInterpOomMon_mint_oomAllowed (mon : Bool) (s : State) :
+    StateInterpOomMon true mon s ⊢ |==> iprop(StateInterpOomMon true mon s ∗ ownFrag fragOomAllowed) :=
+  stateInterpOomMonCore_mint_oomAllowed arm64LinuxCpuView RegWidth mon s
+
+theorem stateInterpOomMon_mint_zvaGranule (allowOom mon : Bool) (s : State) :
+    StateInterpOomMon allowOom mon s ⊢
+      |==> iprop(StateInterpOomMon allowOom mon s ∗ ownFrag (fragZvaGranuleCore s.zvaGranule)) :=
+  stateInterpOomMonCore_mint_zvaGranule arm64LinuxCpuView RegWidth allowOom mon s
+
+theorem stateInterpOomMon_mint_cacheLine (allowOom mon : Bool) (s : State) :
+    StateInterpOomMon allowOom mon s ⊢
+      |==> iprop(StateInterpOomMon allowOom mon s ∗ ownFrag (fragCacheLineCore s.cacheLine)) :=
+  stateInterpOomMonCore_mint_cacheLine arm64LinuxCpuView RegWidth allowOom mon s
+
+theorem stateInterpOomMon_mint_cpuProfile (allowOom mon : Bool) (s : State) :
+    StateInterpOomMon allowOom mon s ⊢
+      |==> iprop(StateInterpOomMon allowOom mon s ∗ ownFrag (fragCpuBitsCore (cpuProfileToBits s.cpu))) :=
+  stateInterpOomMonCore_mint_cpuBits arm64LinuxCpuView RegWidth allowOom mon s
+
+theorem stateInterpOomMon_ownFrag_bupd_update_mon {allowOom mon mon' : Bool}
+    {s s' : State} {b b' : MachineFrag}
+    (hupd : ∀ bf : MachineFrag, MachineRelPropOom allowOom s (b • bf) →
+      MachineRelPropOom allowOom s' (b' • bf))
+    (hmon : ∀ bf : MachineFrag, ExclMonOptRel mon (b.exclMon • bf.exclMon) →
+      ExclMonOptRel mon' (b'.exclMon • bf.exclMon))
+    (hva : UserVaMapped s.mem → UserVaMapped s'.mem := by intro h; exact h)
+    (hsig : SigStateInv s → SigStateInv s' := by
+      intro h; exact ⟨by simpa using h.1, by simpa using h.2⟩)
+    (hinv : s.fpcr = 0#32 → s'.fpcr = 0#32 := by intro h; exact h)
+    (hmov : s.sve.pendingMovprfx = none → s'.sve.pendingMovprfx = none := by intro h; exact h)
+    (hhw : ∀ bf : MachineFrag, HwMonRel arm64LinuxCpuView s (b.hwMon • bf.hwMon) →
+      HwMonRel arm64LinuxCpuView s' (b'.hwMon • bf.hwMon) := by intro _ hr; exact hr) :
+    iprop(StateInterpOomMon allowOom mon s ∗ ownFrag b) ⊢
+      |==> iprop(StateInterpOomMon allowOom mon' s' ∗ ownFrag b') :=
+  stateInterpOomMonCore_ownFragCore_bupd_update_mon arm64LinuxCpuView RegWidth hupd hmon hva hsig
+    (fun h => ⟨hinv h.1, hmov h.2⟩) hhw
+
+theorem stateInterpOomMon_ownFrag_bupd_update {allowOom mon : Bool}
+    {s s' : State} {b b' : MachineFrag}
+    (hupd : ∀ bf, MachineRelPropOom allowOom s (b • bf) → MachineRelPropOom allowOom s' (b' • bf))
+    (hva : UserVaMapped s.mem → UserVaMapped s'.mem := by intro h; exact h)
+    (hsig : SigStateInv s → SigStateInv s' := by
+      intro h; exact ⟨by simpa using h.1, by simpa using h.2⟩)
+    (hinv : s.fpcr = 0#32 → s'.fpcr = 0#32 := by intro h; exact h)
+    (hmon : b'.exclMon = b.exclMon := by rfl)
+    (hmov : s.sve.pendingMovprfx = none → s'.sve.pendingMovprfx = none := by intro h; exact h)
+    (hhw : ∀ bf : MachineFrag, HwMonRel arm64LinuxCpuView s (b.hwMon • bf.hwMon) →
+      HwMonRel arm64LinuxCpuView s' (b'.hwMon • bf.hwMon) := by intro _ hr; exact hr) :
+    iprop(StateInterpOomMon allowOom mon s ∗ ownFrag b) ⊢
+      |==> iprop(StateInterpOomMon allowOom mon s' ∗ ownFrag b') :=
+  stateInterpOomMonCore_ownFragCore_bupd_update arm64LinuxCpuView RegWidth hupd hva hsig
+    (fun h => ⟨hinv h.1, hmov h.2⟩) hmon hhw
+
 theorem stateInterpOom_ownFrag_bupd_update {allowOom : Bool} {s s' : State} {b b' : MachineFrag}
     (hupd : ∀ bf, MachineRelPropOom allowOom s (b • bf) → MachineRelPropOom allowOom s' (b' • bf))
     (hva : UserVaMapped s.mem → UserVaMapped s'.mem)
     (hsig : SigStateInv s → SigStateInv s')
-    (hinv : s.fpcr = 0#32 → s'.fpcr = 0#32 := by intro h; exact h) :
+    (hinv : s.fpcr = 0#32 → s'.fpcr = 0#32 := by intro h; exact h)
+    (hmon : b'.exclMon = b.exclMon := by rfl)
+    (hmov : s.sve.pendingMovprfx = none → s'.sve.pendingMovprfx = none := by intro h; exact h)
+    (hhw : ∀ bf : MachineFrag, HwMonRel arm64LinuxCpuView s (b.hwMon • bf.hwMon) →
+      HwMonRel arm64LinuxCpuView s' (b'.hwMon • bf.hwMon) := by intro _ hr; exact hr) :
     iprop(StateInterpOom allowOom s ∗ ownFrag b) ⊢
       |==> iprop(StateInterpOom allowOom s' ∗ ownFrag b') :=
-  stateInterpOomCore_ownFragCore_bupd_update arm64LinuxCpuView RegWidth hupd hva hsig hinv
+  stateInterpOomCore_ownFragCore_bupd_update arm64LinuxCpuView RegWidth hupd hva hsig
+    (fun h => ⟨hinv h.1, hmov h.2⟩) hmon hhw
+
+theorem stateInterpOomMon_ownFrag_rel_va_sig_inv_mon_hw (allowOom mon : Bool) (s : State) (b : MachineFrag) :
+    iprop(StateInterpOomMon allowOom mon s ∗ ownFrag b) ⊢
+      ⌜UserVaMapped s.mem ∧ SigStateInv s ∧ (s.fpcr = 0#32 ∧ s.sve.pendingMovprfx = none) ∧
+       MachineRelPropOom allowOom s b ∧ ExclMonOptRel mon b.exclMon ∧
+       HwMonRel arm64LinuxCpuView s b.hwMon⌝ :=
+  stateInterpOomMonCore_ownFragCore_rel_va_sig_inv_mon_hw arm64LinuxCpuView RegWidth allowOom mon s b
+
+theorem stateInterpOomMon_ownFrag_rel_va_sig_mon (allowOom mon : Bool) (s : State) (b : MachineFrag) :
+    iprop(StateInterpOomMon allowOom mon s ∗ ownFrag b) ⊢
+      ⌜UserVaMapped s.mem ∧ SigStateInv s ∧ MachineRelPropOom allowOom s b ∧ ExclMonOptRel mon b.exclMon⌝ :=
+  stateInterpOomMonCore_ownFragCore_rel_va_sig_mon arm64LinuxCpuView RegWidth allowOom mon s b
+
+theorem stateInterpOomMon_ownFrag_rel_va_sig (allowOom mon : Bool) (s : State) (b : MachineFrag) :
+    iprop(StateInterpOomMon allowOom mon s ∗ ownFrag b) ⊢
+      ⌜UserVaMapped s.mem ∧ SigStateInv s ∧ MachineRelPropOom allowOom s b⌝ :=
+  stateInterpOomMonCore_ownFragCore_rel_va_sig arm64LinuxCpuView RegWidth allowOom mon s b
+
+theorem stateInterpOomMon_exclMon_eq (allowOom mon : Bool) (s : State) {b : MachineFrag} {val : Bool}
+    (hb : b.exclMon = some (.excl ⟨some val⟩)) :
+    iprop(StateInterpOomMon allowOom mon s ∗ ownFrag b) ⊢ ⌜mon = val⌝ :=
+  stateInterpOomMonCore_exclMon_eq arm64LinuxCpuView RegWidth allowOom mon s hb
+
+theorem stateInterpOomMon_ownFrag_inv_full (allowOom mon : Bool) (s : State) (b : MachineFrag) :
+    iprop(StateInterpOomMon allowOom mon s ∗ ownFrag b) ⊢
+      ⌜s.fpcr = 0#32 ∧ s.sve.pendingMovprfx = none⌝ :=
+  (stateInterpOomMon_ownFrag_rel_va_sig_inv_mon_hw allowOom mon s b).trans
+    (Iris.BI.pure_mono fun h => h.2.2.1)
+
+theorem stateInterpOomMon_ownFrag_inv (allowOom mon : Bool) (s : State) (b : MachineFrag) :
+    iprop(StateInterpOomMon allowOom mon s ∗ ownFrag b) ⊢ ⌜s.fpcr = 0#32⌝ :=
+  (stateInterpOomMon_ownFrag_inv_full allowOom mon s b).trans (Iris.BI.pure_mono fun h => h.1)
+
+theorem stateInterpOomMon_ownFrag_pendingMovprfx (allowOom mon : Bool) (s : State) (b : MachineFrag) :
+    iprop(StateInterpOomMon allowOom mon s ∗ ownFrag b) ⊢ ⌜s.sve.pendingMovprfx = none⌝ :=
+  (stateInterpOomMon_ownFrag_inv_full allowOom mon s b).trans (Iris.BI.pure_mono fun h => h.2)
 
 theorem stateInterpOom_ownFrag_rel_va_sig {allowOom : Bool} (s : State) (b : MachineFrag) :
     iprop(StateInterpOom allowOom s ∗ ownFrag b) ⊢
@@ -620,12 +805,40 @@ theorem stateInterpOom_ownFrag_rel_va_sig {allowOom : Bool} (s : State) (b : Mac
 
 theorem stateInterpOom_ownFrag_inv {allowOom : Bool} (s : State) (b : MachineFrag) :
     iprop(StateInterpOom allowOom s ∗ ownFrag b) ⊢ ⌜s.fpcr = 0#32⌝ :=
-  stateInterpOomCore_ownFragCore_inv arm64LinuxCpuView RegWidth allowOom s b
+  (stateInterpOomCore_ownFragCore_inv arm64LinuxCpuView RegWidth allowOom s b).trans
+    (Iris.BI.pure_mono fun h => h.1)
+
+theorem stateInterpOom_ownFrag_pendingMovprfx {allowOom : Bool} (s : State) (b : MachineFrag) :
+    iprop(StateInterpOom allowOom s ∗ ownFrag b) ⊢ ⌜s.sve.pendingMovprfx = none⌝ :=
+  (stateInterpOomCore_ownFragCore_inv arm64LinuxCpuView RegWidth allowOom s b).trans
+    (Iris.BI.pure_mono fun h => h.2)
+
+theorem stateInterpOomMon_pure_of_strict {mon : Bool} {s : State} {P : Iris.UPred WorldUR} {φ : Prop}
+    [hP : NoOomUPredCore arm64LinuxCpuView RegWidth P]
+    (hstrict : iprop(StateInterpMon mon s ∗ P) ⊢ |==> ⌜φ⌝) :
+    iprop(StateInterpOomMon true mon s ∗ P) ⊢ |==> ⌜φ⌝ :=
+  stateInterpOomMonCore_pure_of_strict arm64LinuxCpuView RegWidth hstrict
+
+theorem stateInterpOomMon_step_of_strict {mon mon' : Bool} {s s' : State} {P Q : Iris.UPred WorldUR}
+    [hP : NoOomUPredCore arm64LinuxCpuView RegWidth P]
+    [hQ : NoOomUPredCore arm64LinuxCpuView RegWidth Q]
+    (hstrict : iprop(StateInterpMon mon s ∗ P) ⊢ |==> iprop(StateInterpMon mon' s' ∗ Q)) :
+    iprop(StateInterpOomMon true mon s ∗ P) ⊢ |==> iprop(StateInterpOomMon true mon' s' ∗ Q) :=
+  stateInterpOomMonCore_step_of_strict arm64LinuxCpuView RegWidth hstrict
 
 /-! ## Raw CPU & Linux Fragment Constructors -/
 
+def cpuFragRegsRaw (rb : MachineRegs) : CpuFrag :=
+  cpuFragRegsRawFor rb
+
+def cpuFragExclMon (x : Option Bool) : CpuFrag :=
+  cpuFragExclMonFor x
+
 def cpuFragRegs (rb : MachineRegs) : CpuFrag :=
-  { regs := some (.excl ⟨rb⟩) }
+  cpuFragRegsFor rb
+
+def cpuFragRegsExcl (rb : MachineRegs) : CpuFrag :=
+  cpuFragRegsExclFor rb
 
 def cpuFragTpidr (dq : Iris.DFrac) (tp : BitVec 64) : CpuFrag :=
   { tpidr := some (dq, Iris.toAgree ⟨tp⟩) }
@@ -683,8 +896,81 @@ def cpuFragCodeAt (addr : BitVec 64) (bs : List (BitVec 8)) : CpuFrag :=
 def cpuFragExclFuel (k : Nat) : CpuFrag :=
   { exclBound := ⟨some k⟩ }
 
+def fragRegsRaw (rb : MachineRegs) : MachineFrag :=
+  fragRegsRawCore rb
+
+def fragExclMon (x : Option Bool) : MachineFrag :=
+  fragExclMonCore x
+
 def fragRegs (rb : MachineRegs) : MachineFrag :=
-  { regs := some (.excl ⟨rb⟩), os := {} }
+  fragRegsCore rb
+
+def fragRegsExcl (rb : MachineRegs) : MachineFrag :=
+  fragRegsExclCore rb
+
+def fragExclMonAt (ea : BitVec 64) (sz : Nat) : MachineFrag :=
+  fragExclMonAtCore ea sz
+
+def fragRegsExclAt (rb : MachineRegs) (ea : BitVec 64) (sz : Nat) : MachineFrag :=
+  fragRegsExclAtCore rb ea sz
+
+def fragZvaGranule (g : AsmCore.CacheLineSize) : MachineFrag :=
+  fragZvaGranuleCore g
+
+def fragCacheLine (c : AsmCore.CacheLineSize) : MachineFrag :=
+  fragCacheLineCore c
+
+def fragCpuProfile (c : CpuProfile) : MachineFrag :=
+  fragCpuBitsCore (cpuProfileToBits c)
+
+theorem hwMonRel_fragCpuProfile_eq {s : State} {c : CpuProfile} {h : HwMonFrag}
+    (hr : HwMonRel arm64LinuxCpuView s ((fragCpuProfile c).hwMon • h)) :
+    s.cpu = c := by
+  have h1 := (hwMonRel_mono_left arm64LinuxCpuView hr).2.2.2 (Iris.toAgree ⟨cpuProfileToBits c⟩) rfl
+  have h2 : (⟨cpuProfileToBits c⟩ : DiscreteVal (BitVec 64)) = ⟨cpuProfileToBits s.cpu⟩ :=
+    Iris.Agree.toAgree_inj h1
+  exact (cpuProfileToBits_injective (DiscreteVal.mk.inj h2)).symm
+
+theorem fragRegs_eq_raw_op_exclMon (rb : MachineRegs) :
+    fragRegs rb = fragRegsRaw rb • fragExclMon none :=
+  fragRegsCore_eq_raw_op_exclMon rb
+
+theorem fragRegsExcl_eq_raw_op_exclMon (rb : MachineRegs) :
+    fragRegsExcl rb = fragRegsRaw rb • fragExclMon (some true) :=
+  fragRegsExclCore_eq_raw_op_exclMon rb
+
+theorem fragRegsExclAt_eq_raw_op_exclMonAt (rb : MachineRegs) (ea : BitVec 64) (sz : Nat) :
+    fragRegsExclAt rb ea sz = fragRegsRaw rb • fragExclMonAt ea sz :=
+  fragRegsExclAtCore_eq_raw_op_exclMonAt rb ea sz
+
+instance instFragOomNeutral_fragRegsRaw (rb : MachineRegs) : FragOomNeutral (fragRegsRaw rb) :=
+  instFragOomNeutral_regsRaw rb
+
+instance instFragOomNeutral_fragExclMon (x : Option Bool) : FragOomNeutral (fragExclMon x) :=
+  instFragOomNeutral_exclMon x
+
+instance instFragOomNeutral_fragRegsExcl (rb : MachineRegs) : FragOomNeutral (fragRegsExcl rb) :=
+  instFragOomNeutral_regsExcl rb
+
+instance instFragOomNeutral_fragExclMonAt (ea : BitVec 64) (sz : Nat) :
+    FragOomNeutral (fragExclMonAt ea sz) :=
+  instFragOomNeutral_exclMonAt ea sz
+
+instance instFragOomNeutral_fragRegsExclAt (rb : MachineRegs) (ea : BitVec 64) (sz : Nat) :
+    FragOomNeutral (fragRegsExclAt rb ea sz) :=
+  instFragOomNeutral_regsExclAt rb ea sz
+
+instance instFragOomNeutral_fragZvaGranule (g : AsmCore.CacheLineSize) :
+    FragOomNeutral (fragZvaGranule g) :=
+  instFragOomNeutral_zvaGranule g
+
+instance instFragOomNeutral_fragCacheLine (c : AsmCore.CacheLineSize) :
+    FragOomNeutral (fragCacheLine c) :=
+  instFragOomNeutral_cacheLine c
+
+instance instFragOomNeutral_fragCpuProfile (c : CpuProfile) :
+    FragOomNeutral (fragCpuProfile c) :=
+  instFragOomNeutral_cpuBits (cpuProfileToBits c)
 
 def fragTpidr (dq : Iris.DFrac) (tp : BitVec 64) : MachineFrag :=
   { tpidr := some (dq, Iris.toAgree ⟨tp⟩), os := {} }
@@ -716,6 +1002,17 @@ def fragProtNone (addr : BitVec 64) (len : Nat) : MachineFrag :=
       if len ≤ 2 ^ 64 then
         if (a - addr).toNat < len then
           some (.inl (.excl ⟨.protNone⟩))
+        else
+          none
+      else
+        if a == 0#64 then some .invalid else none
+    os := {} }
+
+def fragProtNoneZero (addr : BitVec 64) (len : Nat) : MachineFrag :=
+  { dataMem := fun a =>
+      if len ≤ 2 ^ 64 then
+        if (a - addr).toNat < len then
+          some (.inl (.excl ⟨.protNoneZero⟩))
         else
           none
       else
@@ -756,6 +1053,14 @@ def fragAnonRange (addr : BitVec 64) (len : Nat) : MachineFrag :=
           none
       else
         if a == 0#64 then some badAgreeAnon else none } }
+
+/-- Exclusive VMA-unmap authority for 4 KiB virtual page `p` (`[p * 4096, p * 4096 + 4096)`). -/
+def fragMappedPageTok (p : Nat) : MachineFrag :=
+  fragMappedPageTokCore p
+
+/-- Exclusive VMA-unmap authority for contiguous 4 KiB virtual pages `[basePage, basePage + count)`. -/
+def fragMappedPageRange (basePage count : Nat) : MachineFrag :=
+  fragMappedPageRangeCore basePage count
 
 def fragBrk (brkStart brk : BitVec 64) : MachineFrag :=
   { os := { brk := some (.excl ⟨(brkStart, brk)⟩) } }
@@ -826,7 +1131,10 @@ def fragSigMask (mask : BitVec 64) : MachineFrag :=
 def fragSigPending (pend : BitVec 64) : MachineFrag :=
   { os := { sigPending := some (.excl ⟨pend⟩) } }
 
+@[simp] theorem toLinux_fragRegsRaw (rb : MachineRegs) : toLinux (fragRegsRaw rb) = {} := rfl
+@[simp] theorem toLinux_fragExclMon (x : Option Bool) : toLinux (fragExclMon x) = {} := rfl
 @[simp] theorem toLinux_fragRegs (rb : MachineRegs) : toLinux (fragRegs rb) = {} := rfl
+@[simp] theorem toLinux_fragRegsExcl (rb : MachineRegs) : toLinux (fragRegsExcl rb) = {} := rfl
 @[simp] theorem toLinux_fragTpidr (dq : Iris.DFrac) (tp : BitVec 64) : toLinux (fragTpidr dq tp) = {} := rfl
 @[simp] theorem toLinux_fragExclFuel (k : Nat) : toLinux (fragExclFuel k) = {} := rfl
 
@@ -836,12 +1144,18 @@ def fragSigPending (pend : BitVec 64) : MachineFrag :=
     ofLinux (LinuxMemFrag.fragPtsToUninit addr len) = fragPtsToUninit addr len := rfl
 @[simp] theorem ofLinux_fragProtNone (addr : BitVec 64) (len : Nat) :
     ofLinux (LinuxMemFrag.fragProtNone addr len) = fragProtNone addr len := rfl
+@[simp] theorem ofLinux_fragProtNoneZero (addr : BitVec 64) (len : Nat) :
+    ofLinux (LinuxMemFrag.fragProtNoneZero addr len) = fragProtNoneZero addr len := rfl
 @[simp] theorem ofLinux_fragLazyFree (addr : BitVec 64) (len : Nat) :
     ofLinux (LinuxMemFrag.fragLazyFree addr len) = fragLazyFree addr len := rfl
 @[simp] theorem ofLinux_fragCodeAt (addr : BitVec 64) (bs : List (BitVec 8)) :
     ofLinux (LinuxMemFrag.fragCodeAt addr bs) = fragCodeAt addr bs := rfl
 @[simp] theorem ofLinux_fragAnonRange (addr : BitVec 64) (len : Nat) :
     ofLinux (LinuxMemFrag.fragAnonRange addr len) = fragAnonRange addr len := rfl
+@[simp] theorem ofLinux_fragMappedPageTok (p : Nat) :
+    ofLinux (LinuxMemFrag.fragMappedPageTok p) = fragMappedPageTok p := rfl
+@[simp] theorem ofLinux_fragMappedPageRange (basePage count : Nat) :
+    ofLinux (LinuxMemFrag.fragMappedPageRange basePage count) = fragMappedPageRange basePage count := rfl
 @[simp] theorem ofLinux_fragBrk (brkStart brk : BitVec 64) :
     ofLinux (LinuxMemFrag.fragBrk brkStart brk) = fragBrk brkStart brk := rfl
 @[simp] theorem ofLinux_fragBrkUnmapped (lo hi : Nat) :
@@ -926,10 +1240,13 @@ theorem coreVal_eq_self_of_fields {f : MachineFrag}
     (h17 : Iris.ORA.core f.sigMask = f.sigMask)
     (h18 : Iris.ORA.core f.sigPending = f.sigPending)
     (h19 : Iris.ORA.core f.oomMode = f.oomMode := by rfl)
-    (h20 : ∀ a, Iris.ORA.core (f.rxStage a) = f.rxStage a := by intro _; rfl) :
+    (h20 : Iris.ORA.core f.exclMon = f.exclMon := by rfl)
+    (h21 : ∀ a, Iris.ORA.core (f.rxStage a) = f.rxStage a := by intro _; rfl)
+    (h22 : Iris.ORA.core f.hwMon = f.hwMon := by rfl)
+    (h23 : ∀ p, Iris.ORA.core (f.mappedPages p) = f.mappedPages p := by intro _; rfl) :
     Iris.ORA.CoreId (machineFragWorld f) :=
   coreValCore_eq_self_of_fields arm64LinuxCpuView RegWidth h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12
-    h13 h14 h15 h16 h17 h18 h19 h20
+    h13 h14 h15 h16 h17 h18 h19 h20 h21 h22 h23
 
 theorem coreId_fragCodeAt (addr : BitVec 64) (bs : List (BitVec 8)) :
     Iris.ORA.CoreId (machineFragWorld (fragCodeAt addr bs)) :=
@@ -967,32 +1284,116 @@ theorem coreId_fragAnonRange (addr : BitVec 64) (len : Nat) :
     Iris.ORA.CoreId (machineFragWorld (fragAnonRange addr len)) :=
   coreId_fragAnonRangeCore arm64LinuxCpuView RegWidth addr len
 
+theorem ownFrag_exclMon_forget (b : Bool) :
+    ownFrag (fragExclMon (some b)) ⊢ |==> ownFrag (fragExclMon none) :=
+  ownFragCore_exclMon_forget arm64LinuxCpuView RegWidth b
+
+theorem ownFrag_exclMonAt_forget (ea : BitVec 64) (sz : Nat) :
+    ownFrag (fragExclMonAt ea sz) ⊢ |==> ownFrag (fragExclMon none) :=
+  ownFragCore_exclMonAt_forget arm64LinuxCpuView RegWidth ea sz
+
+theorem ownFrag_regsExcl_to_regs (rb : MachineRegs) :
+    ownFrag (fragRegsExcl rb) ⊢ |==> ownFrag (fragRegs rb) :=
+  ownFragCore_regsExcl_to_regs arm64LinuxCpuView RegWidth rb
+
+theorem ownFrag_regsExclAt_to_regs (rb : MachineRegs) (ea : BitVec 64) (sz : Nat) :
+    ownFrag (fragRegsExclAt rb ea sz) ⊢ |==> ownFrag (fragRegs rb) := by
+  rw [fragRegsExclAt_eq_raw_op_exclMonAt, fragRegs_eq_raw_op_exclMon, ownFrag_op, ownFrag_op]
+  exact (Iris.BI.sep_mono .rfl (ownFrag_exclMonAt_forget ea sz)).trans
+    (Iris.BI.sep_symm.trans (Iris.BIUpdate.frame_right.trans (Iris.BIUpdate.mono Iris.BI.sep_symm)))
+
+theorem coreId_fragZvaGranule (g : AsmCore.CacheLineSize) :
+    Iris.ORA.CoreId (machineFragWorld (fragZvaGranule g)) :=
+  coreVal_eq_self_of_fields (h1 := rfl) (h2 := rfl) (h3 := fun _ => rfl) (h4 := fun _ => rfl)
+    (h5 := fun _ => rfl) (h6 := rfl) (h7 := rfl) (h8 := fun _ => rfl) (h9 := rfl)
+    (h10 := rfl) (h11 := rfl) (h12 := rfl) (h13 := rfl) (h14 := rfl) (h15 := rfl)
+    (h16 := rfl) (h17 := rfl) (h18 := rfl) (h22 := rfl)
+
+theorem coreId_fragCacheLine (c : AsmCore.CacheLineSize) :
+    Iris.ORA.CoreId (machineFragWorld (fragCacheLine c)) :=
+  coreVal_eq_self_of_fields (h1 := rfl) (h2 := rfl) (h3 := fun _ => rfl) (h4 := fun _ => rfl)
+    (h5 := fun _ => rfl) (h6 := rfl) (h7 := rfl) (h8 := fun _ => rfl) (h9 := rfl)
+    (h10 := rfl) (h11 := rfl) (h12 := rfl) (h13 := rfl) (h14 := rfl) (h15 := rfl)
+    (h16 := rfl) (h17 := rfl) (h18 := rfl) (h22 := rfl)
+
+theorem coreId_fragCpuProfile (c : CpuProfile) :
+    Iris.ORA.CoreId (machineFragWorld (fragCpuProfile c)) :=
+  coreId_fragCpuBitsCore arm64LinuxCpuView RegWidth (cpuProfileToBits c)
+
 theorem ownFrag_bupd_update {b b' : MachineFrag} [FragOomNeutral b] [FragOomNeutral b']
-    (hupd : ∀ s bf, MachineRelProp s (b • bf) → MachineRelProp s (b' • bf)) :
+    (hupd : ∀ s bf, MachineRelProp s (b • bf) → MachineRelProp s (b' • bf))
+    (hmon : b'.exclMon = b.exclMon := by rfl)
+    (hhw : b'.hwMon = b.hwMon := by rfl) :
     ownFrag b ⊢ |==> ownFrag b' :=
-  ownFragCore_bupd_update arm64LinuxCpuView RegWidth hupd
+  ownFragCore_bupd_update arm64LinuxCpuView RegWidth hupd hmon hhw
+
+theorem stateInterpMon_ownFrag_bupd_update {mon : Bool} {s s' : State} {b b' : MachineFrag}
+    (hupd : ∀ bf, MachineRelProp s (b • bf) → MachineRelProp s' (b' • bf))
+    (hva : UserVaMapped s.mem → UserVaMapped s'.mem := by intro h; exact h)
+    (hsig : SigStateInv s → SigStateInv s' := by
+      intro h; exact ⟨by simpa using h.1, by simpa using h.2⟩)
+    (hinv : s.fpcr = 0#32 → s'.fpcr = 0#32 := by intro h; exact h)
+    (hmon : b'.exclMon = b.exclMon := by rfl)
+    (hmov : s.sve.pendingMovprfx = none → s'.sve.pendingMovprfx = none := by intro h; exact h)
+    (hhw : ∀ bf : MachineFrag, HwMonRel arm64LinuxCpuView s (b.hwMon • bf.hwMon) →
+      HwMonRel arm64LinuxCpuView s' (b'.hwMon • bf.hwMon) := by intro _ hr; exact hr) :
+    iprop(StateInterpMon mon s ∗ ownFrag b) ⊢ |==> iprop(StateInterpMon mon s' ∗ ownFrag b') :=
+  stateInterpMonCore_ownFragCore_bupd_update arm64LinuxCpuView RegWidth hupd hva hsig
+    (fun h => ⟨hinv h.1, hmov h.2⟩) hmon hhw
 
 theorem stateInterp_ownFrag_bupd_update {s s' : State} {b b' : MachineFrag}
     (hupd : ∀ bf, MachineRelProp s (b • bf) → MachineRelProp s' (b' • bf))
     (hva : UserVaMapped s.mem → UserVaMapped s'.mem := by intro h; exact h)
     (hsig : SigStateInv s → SigStateInv s' := by
       intro h; exact ⟨by simpa using h.1, by simpa using h.2⟩)
-    (hinv : s.fpcr = 0#32 → s'.fpcr = 0#32 := by intro h; exact h) :
+    (hinv : s.fpcr = 0#32 → s'.fpcr = 0#32 := by intro h; exact h)
+    (hmon : b'.exclMon = b.exclMon := by rfl)
+    (hmov : s.sve.pendingMovprfx = none → s'.sve.pendingMovprfx = none := by intro h; exact h)
+    (hhw : ∀ bf : MachineFrag, HwMonRel arm64LinuxCpuView s (b.hwMon • bf.hwMon) →
+      HwMonRel arm64LinuxCpuView s' (b'.hwMon • bf.hwMon) := by intro _ hr; exact hr) :
     iprop(StateInterp s ∗ ownFrag b) ⊢ |==> iprop(StateInterp s' ∗ ownFrag b') :=
-  stateInterpCore_ownFragCore_bupd_update arm64LinuxCpuView RegWidth hupd hva hsig hinv
+  stateInterpCore_ownFragCore_bupd_update arm64LinuxCpuView RegWidth hupd hva hsig
+    (fun h => ⟨hinv h.1, hmov h.2⟩) hmon hhw
+
+theorem stateInterpMon_ownFrag_rel_va_sig (mon : Bool) (s : State) (b : MachineFrag) :
+    iprop(StateInterpMon mon s ∗ ownFrag b) ⊢
+      ⌜UserVaMapped s.mem ∧ SigStateInv s ∧ MachineRelProp s b⌝ :=
+  stateInterpMonCore_ownFragCore_rel_va_sig arm64LinuxCpuView RegWidth mon s b
+
+theorem stateInterpMon_ownFrag_inv (mon : Bool) (s : State) (b : MachineFrag) :
+    iprop(StateInterpMon mon s ∗ ownFrag b) ⊢ ⌜s.fpcr = 0#32⌝ :=
+  stateInterpOomMon_ownFrag_inv false mon s b
+
+theorem stateInterpMon_ownFrag_pendingMovprfx (mon : Bool) (s : State) (b : MachineFrag) :
+    iprop(StateInterpMon mon s ∗ ownFrag b) ⊢ ⌜s.sve.pendingMovprfx = none⌝ :=
+  stateInterpOomMon_ownFrag_pendingMovprfx false mon s b
 
 theorem stateInterp_ownFrag_inv (s : State) (b : MachineFrag) :
     iprop(StateInterp s ∗ ownFrag b) ⊢ ⌜s.fpcr = 0#32⌝ :=
-  stateInterpCore_ownFragCore_inv arm64LinuxCpuView RegWidth s b
+  (stateInterpCore_ownFragCore_inv arm64LinuxCpuView RegWidth s b).trans
+    (Iris.BI.pure_mono fun h => h.1)
+
+theorem stateInterp_ownFrag_pendingMovprfx (s : State) (b : MachineFrag) :
+    iprop(StateInterp s ∗ ownFrag b) ⊢ ⌜s.sve.pendingMovprfx = none⌝ :=
+  (stateInterpCore_ownFragCore_inv arm64LinuxCpuView RegWidth s b).trans
+    (Iris.BI.pure_mono fun h => h.2)
 
 theorem stateInterp_ownFrag_rel_va_sig (s : State) (b : MachineFrag) :
     iprop(StateInterp s ∗ ownFrag b) ⊢
       ⌜UserVaMapped s.mem ∧ SigStateInv s ∧ MachineRelProp s b⌝ :=
   stateInterpCore_ownFragCore_rel_va_sig arm64LinuxCpuView RegWidth s b
 
+theorem stateInterpMon_ownFrag_rel_va (mon : Bool) (s : State) (b : MachineFrag) :
+    iprop(StateInterpMon mon s ∗ ownFrag b) ⊢ ⌜UserVaMapped s.mem ∧ MachineRelProp s b⌝ :=
+  stateInterpMonCore_ownFragCore_rel_va arm64LinuxCpuView RegWidth mon s b
+
 theorem stateInterp_ownFrag_rel_va (s : State) (b : MachineFrag) :
     iprop(StateInterp s ∗ ownFrag b) ⊢ ⌜UserVaMapped s.mem ∧ MachineRelProp s b⌝ :=
   stateInterpCore_ownFragCore_rel_va arm64LinuxCpuView RegWidth s b
+
+theorem stateInterpMon_ownFrag_rel (mon : Bool) (s : State) (b : MachineFrag) :
+    iprop(StateInterpMon mon s ∗ ownFrag b) ⊢ ⌜MachineRelProp s b⌝ :=
+  stateInterpMonCore_ownFragCore_rel arm64LinuxCpuView RegWidth mon s b
 
 theorem stateInterp_ownFrag_rel (s : State) (b : MachineFrag) :
     iprop(StateInterp s ∗ ownFrag b) ⊢ ⌜MachineRelProp s b⌝ :=
@@ -1270,6 +1671,9 @@ theorem noStopUPred_ownM_of_strip_self {a : WorldUR} (ha : stripStop a = a) :
     NoStopUPred (UPred.ownM a) :=
   noStopUPredCore_ownM_of_strip_self arm64LinuxCpuView RegWidth ha
 
+theorem noStopUPred_stateInterpMon (mon : Bool) (s : State) : NoStopUPred (StateInterpMon mon s) :=
+  noStopUPredCore_stateInterpMon arm64LinuxCpuView RegWidth mon s
+
 theorem noStopUPred_stateInterp (s : State) : NoStopUPred (StateInterp s) :=
   noStopUPredCore_stateInterp arm64LinuxCpuView RegWidth s
 
@@ -1371,12 +1775,20 @@ theorem ownMemCap_agree {c1 c2 : Option Nat} :
     fragPtsToUninit addr 0 = {} := rfl
 @[simp] theorem fragProtNone_zero (addr : BitVec 64) :
     fragProtNone addr 0 = {} := rfl
+@[simp] theorem fragProtNoneZero_zero (addr : BitVec 64) :
+    fragProtNoneZero addr 0 = {} := rfl
 @[simp] theorem fragLazyFree_zero (addr : BitVec 64) :
     fragLazyFree addr 0 = {} := rfl
 @[simp] theorem fragCodeAt_nil (addr : BitVec 64) :
     fragCodeAt addr [] = {} := rfl
 @[simp] theorem fragAnonRange_zero (addr : BitVec 64) :
     fragAnonRange addr 0 = {} := rfl
+@[simp] theorem fragMappedPageRange_zero (basePage : Nat) :
+    fragMappedPageRange basePage 0 = {} :=
+  fragMappedPageRangeCore_zero basePage
+theorem fragMappedPageRange_one (basePage : Nat) :
+    fragMappedPageRange basePage 1 = fragMappedPageTok basePage :=
+  fragMappedPageRangeCore_one basePage
 @[simp] theorem fragPhysMem_zero : fragPhysMem 0 = {} := rfl
 @[simp] theorem fragVaSlotsAt_zero (g : VaGranularity) : fragVaSlotsAt g 0 = {} :=
   fragVaSlotsAtCore_zero g
@@ -1425,6 +1837,12 @@ theorem fragProtNone_add {addr : BitVec 64} {m n : Nat} (h : m + n ≤ 2 ^ 64) :
       fragProtNone addr m • fragProtNone (addr + BitVec.ofNat 64 m) n :=
   fragProtNoneCore_add h
 
+theorem fragProtNoneZero_add {addr : BitVec 64} {m n : Nat} (h : m + n ≤ 2 ^ 64) :
+    fragProtNoneZero addr (m + n) =
+      fragProtNoneZero addr m • fragProtNoneZero (addr + BitVec.ofNat 64 m) n := by
+  simpa only [ofLinux_op, ofLinux_fragProtNoneZero] using
+    congrArg ofLinux (LinuxMemFrag.fragProtNoneZero_add addr h)
+
 theorem fragLazyFree_add {addr : BitVec 64} {m n : Nat} (h : m + n ≤ 2 ^ 64) :
     fragLazyFree addr (m + n) =
       fragLazyFree addr m • fragLazyFree (addr + BitVec.ofNat 64 m) n :=
@@ -1434,6 +1852,24 @@ theorem fragAnonRange_add {addr : BitVec 64} {m n : Nat} (h : m + n ≤ 2 ^ 64) 
     fragAnonRange addr (m + n) =
       fragAnonRange addr m • fragAnonRange (addr + BitVec.ofNat 64 m) n :=
   fragAnonRangeCore_add h
+
+theorem fragMappedPageRange_add (basePage a b : Nat) :
+    fragMappedPageRange basePage (a + b) =
+      fragMappedPageRange basePage a • fragMappedPageRange (basePage + a) b :=
+  fragMappedPageRangeCore_add basePage a b
+
+theorem fragMappedPageRange_succ (basePage count : Nat) :
+    fragMappedPageRange basePage (count + 1) =
+      fragMappedPageTok basePage • fragMappedPageRange (basePage + 1) count :=
+  fragMappedPageRangeCore_succ basePage count
+
+instance instFragOomNeutral_fragMappedPageTok (p : Nat) :
+    FragOomNeutral (fragMappedPageTok p) :=
+  instFragOomNeutral_mappedPageTok p
+
+instance instFragOomNeutral_fragMappedPageRange (basePage count : Nat) :
+    FragOomNeutral (fragMappedPageRange basePage count) :=
+  instFragOomNeutral_mappedPageRange basePage count
 
 theorem fragPtsTo_op_dfrac (addr : BitVec 64) (dq1 dq2 : Iris.DFrac) (bs : List (BitVec 8)) :
     fragPtsTo addr (dq1 • dq2) bs = fragPtsTo addr dq1 bs • fragPtsTo addr dq2 bs :=
@@ -1618,8 +2054,9 @@ theorem cpuRelProp_unit {V : Type} [VmMeta V] (c : CpuView V) : CpuRelProp c {} 
   cpuRelPropCore_unit c.regs c.tpidrEl0 c.mem c.exclFails
 
 theorem cpuRelProp_valid {V : Type} [VmMeta V] {c : CpuView V} {f : CpuFrag}
-    (h : CpuRelProp c f) : ✓ f :=
-  cpuRelPropCore_valid h
+    (h : CpuRelProp c f) (hmon : ✓ f.exclMon := by first | assumption | trivial)
+    (hhw : ✓ f.hwMon := by first | assumption | trivial) : ✓ f :=
+  cpuRelPropCore_valid h hmon hhw
 
 theorem cpuRelProp_mono_left {V : Type} [VmMeta V] {c : CpuView V} {f1 f2 : CpuFrag}
     (h : CpuRelProp c (f1 • f2)) : CpuRelProp c f1 :=
@@ -1676,7 +2113,8 @@ end DiscreteUCMRA.Wrap
 /-- Generic authoritative-fragment view relation for any pluggable `WorldModel`. -/
 def MachineViewRelFor (W : WorldModel) :
     Iris.ViewRel (DiscreteVal W.State) (MachineFragFor (DiscreteUCMRA.Wrap W.OsUR)) :=
-  fun _ s f => W.stateInv s.val ∧ CpuRelProp (W.cpuOf s.val) f.cpu ∧ W.osRel s.val f.os.val
+  fun _ s f => W.stateInv s.val ∧ CpuRelProp (W.cpuOf s.val) f.cpu ∧ W.osRel s.val f.os.val ∧
+    ✓ f.exclMon ∧ ✓ f.hwMon
 
 instance instIsViewRelMachineFor (W : WorldModel) : Iris.IsViewRel (MachineViewRelFor W) :=
   Iris.IsViewRel.ofMonoInc
@@ -1686,12 +2124,16 @@ instance instIsViewRelMachineFor (W : WorldModel) : Iris.IsViewRel (MachineViewR
       rcases hb with ⟨bf, hbf⟩
       have hbf_eq : b1 = b2 • bf := Iris.OFE.Discrete.discrete_0 (hbf.le (Nat.zero_le _))
       rw [hbf_eq] at hrel
-      exact ⟨hrel.1, cpuRelProp_mono_left (f1 := b2.cpu) (f2 := bf.cpu) hrel.2.1, W.osRel_mono _ _ _ hrel.2.2⟩)
+      exact ⟨hrel.1, cpuRelProp_mono_left (f1 := b2.cpu) (f2 := bf.cpu) hrel.2.1,
+        W.osRel_mono _ _ _ hrel.2.2.1,
+        Iris.ORA.valid_op_left (x := b2.exclMon) (y := bf.exclMon) hrel.2.2.2.1,
+        Iris.ORA.valid_op_left (x := b2.hwMon) (y := bf.hwMon) hrel.2.2.2.2⟩)
     (rel_validN := fun _ a b hrel =>
-      MachineFragFor.validProp_of_cpu_os (cpuRelProp_valid hrel.2.1) (W.osRel_valid a.val b.os.val hrel.2.2))
+      MachineFragFor.validProp_of_cpu_os (cpuRelProp_valid hrel.2.1 hrel.2.2.2.1 hrel.2.2.2.2)
+        (W.osRel_valid a.val b.os.val hrel.2.2.1))
     (rel_unit := fun _ => by
       obtain ⟨s0, hinv⟩ := W.stateInv_inhabited
-      exact ⟨⟨s0⟩, hinv, cpuRelProp_unit (W.cpuOf s0), W.osRel_unit s0⟩)
+      exact ⟨⟨s0⟩, hinv, cpuRelProp_unit (W.cpuOf s0), W.osRel_unit s0, trivial, ⟨trivial, trivial, trivial, trivial⟩⟩)
 
 instance instIsViewRelDiscreteMachineFor (W : WorldModel) :
     Iris.IsViewRelDiscrete (MachineViewRelFor W) where
@@ -1825,7 +2267,8 @@ theorem stateInterpFor_ownFragFor_rel (W : WorldModel) (s : W.State)
       (Iris.UORA.unit : GhostUR)) : WorldURFor W) :=
     Iris.ORA.validN_of_ordN (hx.le (Nat.zero_le n))
       (Iris.ORA.validN_of_le (Nat.zero_le n) x.property)
-  exact (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelFor W) (n := 0)).mp hv0.1
+  have hrel := (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelFor W) (n := 0)).mp hv0.1
+  exact ⟨hrel.1, hrel.2.1, hrel.2.2.1⟩
 
 /-- Frame-preserving state + fragment update in `UPred (WorldURFor W)`. -/
 theorem stateInterpFor_frame_update (W : WorldModel) (s s' : W.State)
@@ -1836,7 +2279,9 @@ theorem stateInterpFor_frame_update (W : WorldModel) (s s' : W.State)
       W.osRel s (W.OsUR.op f.os.val bf.os.val) →
       W.stateInv s' ∧
       CpuRelProp (W.cpuOf s') (f'.cpu • bf.cpu) ∧
-      W.osRel s' (W.OsUR.op f'.os.val bf.os.val)) :
+      W.osRel s' (W.OsUR.op f'.os.val bf.os.val))
+    (hmon : f'.exclMon = f.exclMon := by rfl)
+    (hhw : f'.hwMon = f.hwMon := by rfl) :
     iprop(StateInterpFor W s ∗ ownFragFor W f) ⊢
       |==> iprop(StateInterpFor W s' ∗ ownFragFor W f') := by
   have h1 : iprop(StateInterpFor W s ∗ ownFragFor W f) =
@@ -1854,8 +2299,11 @@ theorem stateInterpFor_frame_update (W : WorldModel) (s s' : W.State)
   rw [h1, h2]
   apply UPred.bupd_ownM_update
   refine Iris.Update.prod _ ?_ Iris.Update.id
-  exact Iris.View.auth_one_op_frag_update (R := MachineViewRelFor W) fun _ bf hr =>
-    hupd bf hr.1 hr.2.1 hr.2.2
+  exact Iris.View.auth_one_op_frag_update (R := MachineViewRelFor W) fun _ bf hr => by
+    have hu := hupd bf hr.1 hr.2.1 hr.2.2.1
+    exact ⟨hu.1, hu.2.1, hu.2.2,
+      by change ✓ (f'.exclMon • bf.exclMon); rw [hmon]; exact hr.2.2.2.1,
+      by change ✓ (f'.hwMon • bf.hwMon); rw [hhw]; exact hr.2.2.2.2⟩
 
 /-- Frame-preserving CPU-only update on `WorldURFor W`: updates `c → c'` while framing EVERY
     untouched `CpuFrag` and `W.OsUR` fragment. -/
@@ -1865,11 +2313,13 @@ theorem stateInterpFor_cpu_update (W : WorldModel) (s s' : W.State)
     (hos : ∀ os, W.osRel s os → W.osRel s' os)
     (hcpu : ∀ bc : CpuFrag,
       CpuRelProp (W.cpuOf s) (c • bc) →
-      CpuRelProp (W.cpuOf s') (c' • bc)) :
+      CpuRelProp (W.cpuOf s') (c' • bc))
+    (hmon : c'.exclMon = c.exclMon := by rfl)
+    (hhw : c'.hwMon = c.hwMon := by rfl) :
     iprop(StateInterpFor W s ∗ ownCpuFragFor W c) ⊢
       |==> iprop(StateInterpFor W s' ∗ ownCpuFragFor W c') := by
   refine stateInterpFor_frame_update W s s'
-    (MachineFragFor.ofCpuOs c Iris.UORA.unit) (MachineFragFor.ofCpuOs c' Iris.UORA.unit) ?_
+    (MachineFragFor.ofCpuOs c Iris.UORA.unit) (MachineFragFor.ofCpuOs c' Iris.UORA.unit) ?_ hmon hhw
   intro bf hinv_s hcpu_s hos_s
   refine ⟨hinv hinv_s, hcpu bf.cpu hcpu_s, ?_⟩
   change W.osRel s (W.OsUR.op W.OsUR.unit bf.os.val) at hos_s
@@ -1909,7 +2359,7 @@ def linuxWorld : WorldModel where
   vmMeta := inferInstance
   OsUR := linuxOsUR
   cpuOf := linuxCpuView
-  stateInv s := UserVaMapped s.mem ∧ SigStateInv s ∧ (∀ a, s.icache a = .synced) ∧ s.fpcr = 0#32
+  stateInv s := UserVaMapped s.mem ∧ SigStateInv s ∧ (∀ a, s.icache a = .synced) ∧ s.fpcr = 0#32 ∧ s.sve.pendingMovprfx = none
   osRel := LinuxRelProp
   osRel_mono s x y h := by
     have hm : MachineRelProp s ((MachineFragFor.ofCpuOs {} x : MachineFrag) • MachineFragFor.ofCpuOs {} y) :=
@@ -1924,9 +2374,23 @@ def linuxWorld : WorldModel where
         ⟨cpuRelPropCore_unit _ _ _ _ _, h⟩
     exact (machineRelProp_valid hm).2.2.2.2.1
   osRel_unit s :=
-    ⟨(fun _ _ h => nomatch h), trivial, Nat.zero_le _, (fun _ _ h => nomatch h),
+    ⟨(fun _ _ h => nomatch h), trivial, Nat.zero_le _, fdsRel_unit s.os.fs,
      Nat.zero_le _, trivial, trivial, trivial, trivial, vaSlotsRel_unit s.mem,
-     trivial, trivial, trivial, trivial, (fun _ h => nomatch h)⟩
-  stateInv_inhabited := ⟨{ os := {} }, (fun _ ha => nomatch ha), ⟨rfl, rfl, rfl⟩, (fun _ => rfl), rfl⟩
+     trivial, trivial, trivial, trivial, (fun _ h => nomatch h), (fun _ => trivial)⟩
+  stateInv_inhabited := ⟨{ os := {} }, (fun _ ha => nomatch ha), ⟨rfl, rfl, rfl⟩, (fun _ => rfl), rfl, rfl⟩
+
+/-- Instructions whose `execInstCore` transition is always deterministic
+    (`execInstCore inst s = .det (execInstPure inst s)`). -/
+def _root_.Arm64.Instr.isDetPure : Instr → Bool
+  | .sve (.wrffr _) => false
+  | .sysReg false 0x5a20#15 _ => false
+  | _ => true
+
+/-- Whether an instruction is an SVE `MOVPRFX` prefix (the only instructions that set
+    `s.sve.pendingMovprfx := some _`). -/
+def _root_.Arm64.Instr.isMovprfx : Instr → Bool
+  | .sve (.movprfxUnpred _ _) => true
+  | .sve (.movprfxPred _ _ _ _ _) => true
+  | _ => false
 
 end AtomSep

@@ -61,4 +61,12 @@ def execGetrandomRel (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os 
     ∃ bytes : List (BitVec 8), bytes.length = count.toNat ∧
       post (SyscallResult.retVal (mem.writeBytes buf bytes) os count)
 
+namespace Syscall
+
+/-- ISA-neutral dispatch table for the `Random` family (`getrandom`). -/
+def randomTable (nrs : RandomNrs) : List (BitVec 64 × SyscallHandlerRel) :=
+  [(nrs.getrandom, execGetrandomRel)]
+
+end Syscall
+
 end AsmCore

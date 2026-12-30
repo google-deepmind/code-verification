@@ -386,7 +386,7 @@ fn make_readonly_bss_elf(src_elf: &Path, dst_elf: &Path) -> Result<()> {
     for (i, ph) in phdrs.iter().enumerate() {
         if ph.p_type(endian) == PT_LOAD && ph.p_filesz(endian) < ph.p_memsz(endian) {
             let flags_off = phoff + i * phentsize + 4;
-            bytes[flags_off..flags_off + 4].copy_from_slice(&PF_R.to_le_bytes());
+            bytes[flags_off..flags_off + 4].copy_from_slice(&PF_R.0.to_le_bytes());
             patched = true;
             break;
         }

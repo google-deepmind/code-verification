@@ -196,10 +196,18 @@ fn run_fuzz_campaign_with_options(cfg: &FuzzConfig, include_fp: bool) -> Result<
     }
 
     // 4. Linaro RISU patterns + 49 instruction families
+    crate::host_assumptions::enforce_host_assumptions_once(
+        crate::host_assumptions::TargetArch::Arm64,
+    )?;
     let mut lean_oracle =
         LeanOracle::new(&cfg.diff_eval_bin).map_err(|e| anyhow!("{e}"))?;
     let mut sail_oracle = SailOracle::new()?;
     let mut unicorn_oracle = UnicornOracle::new().map_err(|e| anyhow!("{e}"))?;
+    crate::host_assumptions::oracle_probe::configure_lean_oracle_cpu_profile(
+        &mut lean_oracle,
+        Some(&mut sail_oracle),
+        Some(&mut unicorn_oracle),
+    )?;
     let policy = Policy::default();
 
     let risu_patterns = load_risu_patterns(&risu_path);
@@ -373,10 +381,18 @@ pub fn run_simd_crypto_fuzz_campaign(
         ..Default::default()
     };
     let mut rng = SplitMix64::new(seed);
+    crate::host_assumptions::enforce_host_assumptions_once(
+        crate::host_assumptions::TargetArch::Arm64,
+    )?;
     let mut lean_oracle =
         LeanOracle::new(diff_eval_bin).map_err(|e| anyhow!("{e}"))?;
     let mut sail_oracle = SailOracle::new()?;
     let mut unicorn_oracle = UnicornOracle::new().map_err(|e| anyhow!("{e}"))?;
+    crate::host_assumptions::oracle_probe::configure_lean_oracle_cpu_profile(
+        &mut lean_oracle,
+        Some(&mut sail_oracle),
+        Some(&mut unicorn_oracle),
+    )?;
     let policy = Policy::default();
 
     let simd_families: [usize; 7] = [37, 39, 41, 42, 43, 49, 50];

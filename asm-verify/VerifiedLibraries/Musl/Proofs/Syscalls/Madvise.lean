@@ -234,14 +234,22 @@ theorem madvise_noop_atom_ok {onExit : ProcessOutcome → Prop}
   have hsvc := madvise_svc_word hcode
   have hlen_eq : rb0.x1.toNat = len := by
     rw [hx1, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
-  sym_frame_keep [P] as Rframe
+  sym_frame_keep [P, anonRange addr] as Rframe
+  have hanon_rw : anonRange addr (Arm64.pageAlignUp len) =
+      anonRange rb0.x0 (Arm64.pageAlignUp rb0.x1.toNat) := by rw [hx0, hlen_eq]
+  rw [hanon_rw]
+  refine Reaches.conseq
+    (show _ ⊢ _ from
+      (fun (A B C D E : SepProp) => (by sep_perm : (A ∗ B ∗ C ∗ D ∗ E) ⊢ (A ∗ C ∗ D ∗ B ∗ E)))
+      _ _ _ _ _)
+    (fun _ => Entails.refl _) ?_
   apply Reaches.step_sys_madvise_noop_in_ctx hsvc hal rfl
-    (by rw [madvise_mov_w2_eq, hx2]; exact hnoop)
-    (by rw [hx0]; exact hpg)
-    (by rw [hlen_eq]; exact hpos)
-    (by rw [hx0, hlen_eq]; exact hlim)
-    (by rw [hx0, hlen_eq]; exact hreg)
-  rw [madvise_pc_step]
+    (by dsimp only; rw [madvise_mov_w2_eq, hx2]; exact hnoop)
+    (by dsimp only; rw [hx0]; exact hpg)
+    (by dsimp only; rw [hlen_eq]; exact hpos)
+    (by dsimp only; rw [hx0, hlen_eq]; exact hlim)
+    (by dsimp only; rw [hx0, hlen_eq]; exact hreg)
+  rw [hx0, hlen_eq, madvise_pc_step]
   dsimp only [Rframe]
   norm_regs
   sym_steps

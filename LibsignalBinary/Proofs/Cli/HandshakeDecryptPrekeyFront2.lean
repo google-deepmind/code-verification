@@ -39,6 +39,8 @@ import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2e
 import ProofLib.Core.V5
 import ProofLib.Arm64.V5
 import GeneratedLean.VDec.CliV5HsMsgDecryptPrekeyDecomp
+import LibsignalBinary.Proofs.Common.IpmBalance
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-! # `message_decrypt_prekey` Stage A Part 2 (`Cli.HandshakeDecryptPrekeyFront2`, ProofLib V5)
 
@@ -54,8 +56,10 @@ set_option maxRecDepth 20000
 public section
 
 namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64 (FsTree leBytes32 word32OfBytesLE word64OfBytesLE)
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (

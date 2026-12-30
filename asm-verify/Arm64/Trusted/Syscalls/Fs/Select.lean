@@ -36,11 +36,15 @@ export AsmCore (
 def execPpollRel (s s' : State) : Prop :=
   AsmCore.execPpollRel arm64Abi (arm64Args s) s.mem s.os (fun r => s' = applySyscallResult s r)
 
+/-- Linux AArch64 syscall numbers for the `Poll` family. -/
+def arm64PollNrs : AsmCore.PollNrs where
+  ppoll := SYS_PPOLL
+
 namespace Syscall
 
 /-- Single-entry dispatch table for `ppoll` (`73`). -/
 def pollTable : List (BitVec 64 × SyscallRel) :=
-  [(SYS_PPOLL, execPpollRel)]
+  liftTable (AsmCore.Syscall.pollTable arm64PollNrs)
 
 /-- Bundle permitting `ppoll` (`73`) for deterministic zero-timeout standard-descriptor probing,
     relational `nfds = 0` finite-timeout sleeps, and relational polling over pollable sockets. -/

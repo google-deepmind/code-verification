@@ -9,7 +9,6 @@ limitations under the License.
 
 module
 
-import all Init.Data.Repr
 public import LibsignalBinary.Specifications.SignalSession.PqDir
 public import LibsignalBinary.UntrustedSpecs.SignalSession.FsFoldDefs
 public import Symbolic.Specifications.Concrete.MachineEvents
@@ -90,13 +89,9 @@ theorem normalizePath_two {d s : String}
     splitSlash_go_noSlash s.toList [] hs_sl]
   simp [String.ofList_toList, hd_emp, hd_dot, hs_emp, hs_dot]
 
-private theorem toDigitsCore_ne_nil :
-    ∀ (fuel n : Nat) (acc : List Char), acc ≠ [] → Nat.toDigitsCore 10 fuel n acc ≠ []
-  | 0, _, acc, h => by simpa [Nat.toDigitsCore] using h
-  | fuel + 1, n, acc, _ => by
-    unfold Nat.toDigitsCore; dsimp only; split_ifs
-    · simp
-    · exact toDigitsCore_ne_nil fuel (n / 10) (_ :: acc) (by simp)
+private theorem toString_nat_one : toString (1 : Nat) = "1" := by
+  rw [Nat.toString_eq_ofList_toDigits, Nat.toDigits_of_lt_base (by decide : 1 < 10),
+    Nat.digitChar_eq_one.mpr rfl]
 
 theorem toString_nat_seg (n : Nat) :
     '/' ∉ (toString n).toList ∧ '.' ∉ (toString n).toList ∧
@@ -107,43 +102,17 @@ theorem toString_nat_seg (n : Nat) :
     rw [hc] at this; cases this
   have hne : (toString n).toList ≠ [] := by
     rw [Nat.toString_eq_ofList_toDigits, String.toList_ofList]
-    unfold Nat.toDigits Nat.toDigitsCore; dsimp only
-    split_ifs <;> [simp; exact toDigitsCore_ne_nil _ _ _ (by simp)]
+    exact Nat.toDigits_ne_nil
   have hdot := hnod '.' (by decide)
   exact ⟨hnod '/' (by decide), hdot,
     Bool.eq_false_iff.mpr fun he => hne (by rw [String.isEmpty_iff.mp he]; rfl),
     bne_iff_ne.mpr fun he => hdot (by rw [he]; decide)⟩
 
-private def parseDecCore : List Char → Nat → Nat
-  | [], acc => acc
-  | c :: cs, acc => parseDecCore cs (acc * 10 + (c.toNat - 48))
-
-private theorem parseDecCore_toDigitsCore :
-    ∀ (fuel n : Nat) (ds : List Char), n < fuel →
-      parseDecCore (Nat.toDigitsCore 10 fuel n ds) 0 = parseDecCore ds n
-  | 0, _, _, h => absurd h (Nat.not_lt_zero _)
-  | fuel + 1, n, ds, h => by
-    unfold Nat.toDigitsCore; dsimp only
-    have hrem : (Nat.digitChar (n % 10)).toNat - 48 = n % 10 := by
-      have hm := Nat.mod_lt n (by omega : 0 < 10)
-      match h0 : n % 10 with
-      | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 => decide
-      | k + 10 => omega
-    split
-    · simp only [parseDecCore, hrem, Nat.zero_mul, Nat.zero_add]
-      rw [Nat.mod_eq_of_lt (by omega : n < 10)]
-    · rw [parseDecCore_toDigitsCore fuel (n / 10) _ (by omega)]
-      simp only [parseDecCore, hrem, show n / 10 * 10 + n % 10 = n by omega]
-
 theorem toString_nat_inj {n m : Nat} (h : toString n = toString m) : n = m := by
   have hl := congrArg String.toList h
   rw [Nat.toString_eq_ofList_toDigits, Nat.toString_eq_ofList_toDigits,
     String.toList_ofList, String.toList_ofList] at hl
-  have h1 := parseDecCore_toDigitsCore (n + 1) n [] (Nat.lt_succ_self n)
-  have h2 := parseDecCore_toDigitsCore (m + 1) m [] (Nat.lt_succ_self m)
-  change parseDecCore (Nat.toDigits 10 n) 0 = n at h1
-  change parseDecCore (Nat.toDigits 10 m) 0 = m at h2
-  rw [hl] at h1; exact h1.symm.trans h2
+  simpa using congrArg (fun l => Nat.ofDigitChars 10 l 0) hl
 
 theorem normalizePath_dir_nat_suf {d suf : String} (n : Nat)
     (hd_sl : '/' ∉ d.toList := by decide) (hd_emp : d.isEmpty = false := by decide)
@@ -253,8 +222,12 @@ private theorem encodeDir_norm_shape (W : PEParams) (st : PqParty) {f : String �
   · cases hs : st.session <;> simp only [hs, List.not_mem_nil, List.mem_singleton] at h
     subst h; dsimp only
     cases st.party
-    · exact .inr ⟨"sessions", (partyAddress .B).text, by decide, by decide⟩
-    · exact .inr ⟨"sessions", (partyAddress .A).text, by decide, by decide⟩
+    · exact .inr ⟨"sessions", (partyAddress .B).text,
+        by simp only [sessionFile, partyAddress, CryptoGames.Party.other, Address.text, toString_nat_one]; decide,
+        by decide⟩
+    · exact .inr ⟨"sessions", (partyAddress .A).text,
+        by simp only [sessionFile, partyAddress, CryptoGames.Party.other, Address.text, toString_nat_one]; decide,
+        by decide⟩
   · exact .inr ⟨_, _, norm_signedPreKeyFile i, by decide⟩
   · exact .inr ⟨_, _, norm_oneTimePreKeyFile i, by decide⟩
   · exact .inr ⟨_, _, norm_oneTimeKyberPreKeyFile i, by decide⟩
@@ -375,7 +348,7 @@ theorem setDirs_entries (ps : List Arm64.FsPath) (a : Arm64.FsState) (ha : FsTre
   | cons p ps ih =>
     rw [setDirs, List.foldl_cons]
     change (setDirs ps (a.setEntry p (some .dir))).entries q = _
-    rw [ih _ (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry ha p (some .dir))]
+    rw [ih (a.setEntry p (some .dir)) (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry ha p (some .dir))]
     by_cases hmem : q ∈ ps
     · simp [hmem]
     · simp only [hmem, ↓reduceIte, List.mem_cons, or_false]
@@ -398,7 +371,9 @@ private theorem fileOfEntry_filesFold_dirOnly {files : List (String × HwBytes)}
       split
       · exact ha_wf
       · exact LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry
-          (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.foldl_dir ha_wf _) _ _
+          (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.foldl_dir ha_wf
+            (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath f.1)).dropLast)
+          (Arm64.normalizePath f.1) (some (.file f.2))
     · change fileOfEntry ((if (Arm64.normalizePath f.1).isEmpty then a else _).entries q) = none
       split
       · exact ha
@@ -424,7 +399,8 @@ private theorem fileOfEntry_filesFold_nonDir {files : List (String × HwBytes)} 
       LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.foldl_dir ha_wf _
     have hstep_wf : FsTreeWf ((setDirs (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath f.1)).dropLast
         a).setEntry (Arm64.normalizePath f.1) (some (.file f.2))).tree :=
-      LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry hdir_wf _ _
+      LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry hdir_wf
+        (Arm64.normalizePath f.1) (some (.file f.2))
     have hstep : fileOfEntry (((setDirs (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath f.1)).dropLast
         a).setEntry (Arm64.normalizePath f.1) (some (.file f.2))).entries q) =
         if q == Arm64.normalizePath f.1 then some f.2 else fileOfEntry (a.entries q) := by
@@ -448,6 +424,9 @@ theorem filesOf_eq_pFold_flat {files : List (String × HwBytes)}
       exact (pFold_eq_none_of_forall_ne fun f hf he =>
         (hflat.1 f hf).1 (he ▸ List.isEmpty_iff.mp hemp)).symm
     · simp only [hemp, Bool.false_eq_true, ↓reduceIte]
+      have htr := LibsignalBinary.UntrustedSpecs.SignalSession.initFsState_tree { files := files }
+      change fileOfEntry ((Arm64.Process.initFsState { files := files }).tree.entries (Arm64.normalizePath p)) = _
+      rw [htr]
       change fileOfEntry ((filesFold files {}).entries (Arm64.normalizePath p)) = _
       by_cases hdir : ∃ g ∈ files,
           Arm64.normalizePath p ∈ (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath g.1)).dropLast

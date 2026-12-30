@@ -10,13 +10,12 @@ limitations under the License.
 module
 
 public import ProofLib.Arm64
-public import ProofLib.Arm64.V4.Upper
-public import ProofLib.Core.V4.Tactics
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.MuslRust.Proofs.Contracts
-public import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
 public import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecV4Common
 public import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecDragonModel
 public import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecDragonV4
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 
 /-!
 # V4 `dragon::format_shortest` Pure Helpers, Stack Layout, & Tail / `round_up` WP
@@ -35,7 +34,7 @@ public section
 namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
 open VerifiedLibraries.MuslRust VerifiedLibraries.RustStd.FloatV4
 
 /-! ## 1. Pure BitVec, `Big32x40`, & `round_up` Lemmas -/

@@ -13,7 +13,6 @@ public import ProofLib.Arm64.ABI.V2
 public import VerifiedLibraries.RustStd.Proofs.Collections.BTreeSetDefs
 public import VerifiedLibraries.RustStd.Proofs.Collections.BTreeSetAtoms
 import ProofLib.Arm64.V5
-import ProofLib.Arm64.IPM
 import VerifiedLibraries.RustStd.Generated.Collections.BTreeBulkStealLeftUsizeDecomp
 import VerifiedLibraries.RustStd.Generated.Collections.BTreeBulkStealRightUsizeDecomp
 

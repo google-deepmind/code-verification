@@ -35,7 +35,8 @@ open Computational.Proofs.ReductionDsl.StepSim (bind_congr_support bumpPred)
 open Computational.Proofs.ReductionDsl.StepSimTwoStage (TwoStageForgetSim forgetPreOut)
 open Computational.Proofs.SignalPqxdh.AtomicLift (
   compRename compRename_eval comp_queries_zero_of_zero embedCtx embedEnv embedTy embedVal embedVal_projVal
-  exprRename liftAuth2Stage liftAuthHandle_eval mapComp mapComp_eval projVal projVal_embedVal tlAuthPrim
+  exprRename liftAuth2Stage liftAuthHandle_eval liftRen mapComp mapComp_eval projVal projVal_embedVal
+  tlAuthPrim
 )
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK (
   AuthKindFuels authBaseShadowStTy authRecvQAtomicTy authRespAtomicTy authSendQAtomicTy baseRoCacheE
@@ -72,9 +73,10 @@ open _root_.SignalPqxdh.Security.ReductionDsl (
   authQueryTy authRespTy authStateTy principalEntryTy sessionIdTy spkBundleEntryTy
 )
 open _root_.SignalPqxdh.Security.ReductionDsl.AuthHs (
-  Ext RS SCS bindV buPqspkB caseOptV caseSumV corruptB eAny eCaseOpt eFind eLet eLet2 eMap emptyAuthStE
-  finishC genOpkB genSpkB hkdfOrRoC initPrin1KeyB koskSenderOkC kyberCheckE letV onBase pauseCheckC
-  pauseTy pdBu recvB recvQTy recvTailC registerB roB roRootB rootRoC rs sendQTy shcrAcceptB
+  Ext RS SCS bindV buPqspkB caseOptV caseSumV checkSigsC corruptB eAny eCaseOpt eFind eLet eLet2 eMap
+  emptyAuthStE findHonestC finishC genOpkB genSpkB hkdfOrRoC initPrin1KeyB isAdvRegC isGameOpkC
+  isGameSpkC koskBundleOkC koskSenderOkC kyberCheckE letV onBase pauseCheckC pauseTy pdBu preCheckC
+  recvB recvQTy recvTailC registerB resolveSigPkC roB roRootB rootRoC rs sendQTy shcrAcceptB
   shcrAuth1KeyDslProg shcrFinC shcrGenSpkB shcrInit1KeyC shcrPost1KeyC shcrPre1KeyC shcrReductionAuthProg
   shcrReductionAuthProg1Key shcrResumeC shcrSendC shcrStTy stMk stOpks stRo stRoot stUpd stUsedN stUsedO
   tryPauseC v
@@ -708,23 +710,106 @@ private theorem shcrFinC_sim {n : ℕ} {Γ₁ Γ₂ Γ₃ Δ : List PT}
 
 section CompRenameLemmas
 
-variable (K : ℕ) {Γ₁ Γ₂ Γ₃ Γ₄ Δ₁ Δ₂ : List PT}
+private theorem cr_bindV {Δ₁ Δ₂ : List PT} {σ τ : PT} (r : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    {m₁ : CP Δ₁ σ} {m₂ : CP Δ₂ σ} {k₁ : Var (σ :: Δ₁) σ → CP (σ :: Δ₁) τ}
+    {k₂ : Var (σ :: Δ₂) σ → CP (σ :: Δ₂) τ}
+    (hm : compRename r m₁ = m₂) (hk : compRename (liftRen r) (k₁ .zero) = k₂ .zero) :
+    compRename r (bindV m₁ k₁) = bindV m₂ k₂ := congr (congrArg Comp.bind hm) hk
+
+private theorem cr_letV {Δ₁ Δ₂ : List PT} {σ τ : PT} (r : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    {e₁ : E Δ₁ σ} {e₂ : E Δ₂ σ} {k₁ : Var (σ :: Δ₁) σ → CP (σ :: Δ₁) τ}
+    {k₂ : Var (σ :: Δ₂) σ → CP (σ :: Δ₂) τ}
+    (he : exprRename r e₁ = e₂) (hk : compRename (liftRen r) (k₁ .zero) = k₂ .zero) :
+    compRename r (letV e₁ k₁) = letV e₂ k₂ :=
+  congr (congrArg Comp.bind (congrArg Comp.ret he)) hk
+
+private theorem cr_ret {Δ₁ Δ₂ : List PT} {τ : PT} (r : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    {e₁ : E Δ₁ τ} {e₂ : E Δ₂ τ} (he : exprRename r e₁ = e₂) :
+    compRename r (Comp.ret e₁ : CP Δ₁ τ) = Comp.ret e₂ := congrArg Comp.ret he
+
+private theorem cr_iteC {Δ₁ Δ₂ : List PT} {τ : PT} (r : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    {b₁ : E Δ₁ .bool} {b₂ : E Δ₂ .bool} {t₁ f₁ : CP Δ₁ τ} {t₂ f₂ : CP Δ₂ τ}
+    (hb : exprRename r b₁ = b₂) (ht : compRename r t₁ = t₂) (hf : compRename r f₁ = f₂) :
+    compRename r (.iteC b₁ t₁ f₁) = .iteC b₂ t₂ f₂ := by
+  simp only [Comp.iteC, compRename, hb, ht, hf]
+
+private theorem cr_caseOptV {Δ₁ Δ₂ : List PT} {σ τ : PT} (r : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    {o₁ : E Δ₁ (.opt σ)} {o₂ : E Δ₂ (.opt σ)} {n₁ : CP Δ₁ τ} {n₂ : CP Δ₂ τ}
+    {s₁ : Var (σ :: Δ₁) σ → CP (σ :: Δ₁) τ} {s₂ : Var (σ :: Δ₂) σ → CP (σ :: Δ₂) τ}
+    (ho : exprRename r o₁ = o₂) (hn : compRename r n₁ = n₂)
+    (hs : compRename (liftRen r) (s₁ .zero) = s₂ .zero) :
+    compRename r (caseOptV o₁ n₁ s₁) = caseOptV o₂ n₂ s₂ := by
+  simp only [caseOptV, Comp.caseOptC, compRename, ho, hn, hs]
+
+private theorem cr_onBase {Γ₁ Δ₁ Δ₂ : List PT} [h₁ : Ext Γ₁ Δ₁] (r : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    (s : Var Γ₁ shcrStTy)
+    {f₁ : Var (authStateTy :: Δ₁) authStateTy → CP (authStateTy :: Δ₁) RS}
+    {f₂ : Var (authStateTy :: Δ₂) authStateTy → CP (authStateTy :: Δ₂) RS}
+    (hf : compRename (liftRen r) (f₁ .zero) = f₂ .zero) :
+    compRename r (onBase s f₁) = onBase (Γ₁ := Δ₂) (Δ := Δ₂) (r (h₁.wk s)) f₂ :=
+  cr_bindV r (cr_letV r rfl hf) rfl
+
+private theorem er_rs {Δ₁ Δ₂ : List PT} (r : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    {a₁ : E Δ₁ authRespTy} {a₂ : E Δ₂ authRespTy} {b₁ : E Δ₁ authStateTy} {b₂ : E Δ₂ authStateTy}
+    (ha : exprRename r a₁ = a₂) (hb : exprRename r b₁ = b₂) :
+    exprRename r (rs a₁ b₁) = rs a₂ b₂ := congr (congrArg Expr.pair ha) hb
+
+private theorem er_stUpd {Δ₁ Δ₂ : List PT} (r : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+    (e : E Δ₁ authStateTy)
+    (secb : E Δ₁ .bool) (hasWon : E Δ₁ .bool) (prin : E Δ₁ _) (spks : E Δ₁ _)
+    (opks : E Δ₁ _) (sess : E Δ₁ _) (usedS : E Δ₁ _) (usedO : E Δ₁ _)
+    (usedN : E Δ₁ _) (kyb : E Δ₁ _) (soe : E Δ₁ _) (sne : E Δ₁ _)
+    (roe : E Δ₁ _) (rne : E Δ₁ _) (ro : E Δ₁ _) (root : E Δ₁ _) (adv : E Δ₁ _) :
+    exprRename r (stUpd e secb hasWon prin spks opks sess usedS usedO usedN kyb soe sne roe rne ro root adv) =
+      stUpd (exprRename r e) (exprRename r secb) (exprRename r hasWon) (exprRename r prin)
+        (exprRename r spks) (exprRename r opks) (exprRename r sess) (exprRename r usedS)
+        (exprRename r usedO) (exprRename r usedN) (exprRename r kyb) (exprRename r soe)
+        (exprRename r sne) (exprRename r roe) (exprRename r rne) (exprRename r ro)
+        (exprRename r root) (exprRename r adv) := rfl
+
+variable (S : Setup) (K : ℕ) {Γ₁ Γ₂ Γ₃ Γ₄ Δ₁ Δ₂ : List PT}
 variable [h₁ : Ext Γ₁ Δ₁] [h₂ : Ext Γ₂ Δ₁] [h₃ : Ext Γ₃ Δ₁] [h₄ : Ext Γ₄ Δ₁]
-
-private theorem finishC_flat (st : Var Γ₁ authStateTy) (d : Var Γ₂ pauseTy)
-    (ks : Var Γ₃ ksTy) (sc : Var Γ₄ scTy) :
-    finishC K st d ks sc = finishC K (Γ₁ := Δ₁) (Γ₂ := Δ₁) (Γ₃ := Δ₁) (Γ₄ := Δ₁) (Δ := Δ₁)
-      (h₁.wk st) (h₂.wk d) (h₃.wk ks) (h₄.wk sc) := rfl
-
-private theorem recvTailC_flat (S : Setup) (opk : Bool) (st : Var Γ₁ authStateTy)
-    (x : Var Γ₂ recvQTy) (kE : Var Γ₃ principalEntryTy) (bE : Var Γ₄ spkBundleEntryTy)
-    (oSk? : E Δ₁ (.opt (B 32))) :
-    recvTailC S K opk st x kE bE oSk? = recvTailC S K opk (Γ₁ := Δ₁) (Γ₂ := Δ₁) (Γ₃ := Δ₁)
-      (Γ₄ := Δ₁) (Δ := Δ₁) (h₁.wk st) (h₂.wk x) (h₃.wk kE) (h₄.wk bE) oSk? := by
-  cases opk
-  all_goals rfl
-
 variable (r : ∀ {t}, Var Δ₁ t → Var Δ₂ t)
+
+private theorem compRename_findHonestC (st : Var Γ₁ authStateTy) (ik : E Δ₁ (B 32)) :
+    compRename r (findHonestC S K st ik) =
+      findHonestC S K (Γ := Δ₂) (Δ := Δ₂) (r (h₁.wk st)) (exprRename r ik) := rfl
+
+private theorem compRename_isAdvRegC (st : Var Γ₁ authStateTy) (pk : E Δ₁ (B 32)) :
+    compRename r (isAdvRegC K st pk) =
+      isAdvRegC K (Γ := Δ₂) (Δ := Δ₂) (r (h₁.wk st)) (exprRename r pk) := rfl
+
+private theorem compRename_isGameSpkC (st : Var Γ₁ authStateTy) (pk : E Δ₁ (B 32)) :
+    compRename r (isGameSpkC S K st pk) =
+      isGameSpkC S K (Γ := Δ₂) (Δ := Δ₂) (r (h₁.wk st)) (exprRename r pk) := rfl
+
+private theorem compRename_isGameOpkC (st : Var Γ₁ authStateTy) (pk : E Δ₁ (B 32)) :
+    compRename r (isGameOpkC S K st pk) =
+      isGameOpkC S K (Γ := Δ₂) (Δ := Δ₂) (r (h₁.wk st)) (exprRename r pk) := rfl
+
+private theorem compRename_koskBundleOkC (st : Var Γ₁ authStateTy) (bu : Var Γ₂ _) :
+    compRename r (koskBundleOkC S K st bu) =
+      koskBundleOkC S K (Γ₁ := Δ₂) (Γ₂ := Δ₂) (Δ := Δ₂) (r (h₁.wk st)) (r (h₂.wk bu)) :=
+  cr_bindV r (compRename_findHonestC S K r st _) <| cr_bindV _ (compRename_isAdvRegC K _ st _) <|
+  cr_bindV _ (compRename_isGameSpkC S K _ st _) <| cr_bindV _ (compRename_isAdvRegC K _ st _) <|
+  cr_caseOptV _ rfl rfl (cr_bindV _ (compRename_isGameOpkC S K _ st _) <|
+    cr_bindV _ (compRename_isAdvRegC K _ st _) rfl)
+
+private theorem compRename_koskSenderOkC (st : Var Γ₁ authStateTy) (ik : E Δ₁ (B 32)) :
+    compRename r (koskSenderOkC S K st ik) =
+      koskSenderOkC S K (Γ := Δ₂) (Δ := Δ₂) (r (h₁.wk st)) (exprRename r ik) :=
+  cr_letV r rfl <| cr_bindV _ (compRename_findHonestC S K _ st _) <|
+    cr_bindV _ (compRename_isAdvRegC K _ st _) rfl
+
+private theorem compRename_resolveSigPkC (st : Var Γ₁ authStateTy) (ik : E Δ₁ (B 32)) :
+    compRename r (resolveSigPkC S K st ik) =
+      resolveSigPkC S K (Γ := Δ₂) (Δ := Δ₂) (r (h₁.wk st)) (exprRename r ik) :=
+  cr_letV r rfl <| cr_bindV _ (compRename_findHonestC S K _ st _) rfl
+
+private theorem compRename_checkSigsC (st : Var Γ₁ authStateTy) (bu : Var Γ₂ _) :
+    compRename r (checkSigsC S K st bu) =
+      checkSigsC S K (Γ₁ := Δ₂) (Γ₂ := Δ₂) (Δ := Δ₂) (r (h₁.wk st)) (r (h₂.wk bu)) :=
+  cr_bindV r (compRename_resolveSigPkC S K r st _) <| cr_bindV _ rfl <| cr_bindV _ rfl rfl
 
 private theorem compRename_hkdfOrRoC (useRo : Bool) (st : Var Γ₁ authStateTy) (sec : E Δ₁ (B 192)) :
     compRename r (hkdfOrRoC K useRo st sec) =
@@ -736,26 +821,177 @@ private theorem compRename_rootRoC (st : Var Γ₁ authStateTy) (rk dh : E Δ₁
     compRename r (rootRoC K st rk dh) =
       rootRoC K (Γ := Δ₂) (Δ := Δ₂) (r (h₁.wk st)) (exprRename r rk) (exprRename r dh) := rfl
 
+private theorem compRename_preCheckC (opk : Bool) (st : Var Γ₁ authStateTy) (x : Var Γ₂ sendQTy) :
+    compRename r (preCheckC S K opk st x) =
+      preCheckC S K opk (Γ₁ := Δ₂) (Γ₂ := Δ₂) (Δ := Δ₂) (r (h₁.wk st)) (r (h₂.wk x)) := by
+  unfold preCheckC
+  refine cr_letV r rfl <| cr_letV _ rfl <| cr_letV _ rfl <| cr_letV _ (by cases opk <;> rfl) <|
+    cr_iteC _ rfl rfl <| cr_iteC _ rfl rfl <| cr_caseOptV _ rfl rfl <|
+    cr_bindV _ (compRename_findHonestC S K _ st _) <| cr_letV _ rfl <| cr_iteC _ rfl rfl <|
+    cr_bindV _ (compRename_koskBundleOkC S K _ st _) <| cr_iteC _ rfl rfl rfl
+
 private theorem compRename_finishC (st : Var Γ₁ authStateTy) (d : Var Γ₂ pauseTy)
     (ks : Var Γ₃ ksTy) (sc : Var Γ₄ scTy) :
     compRename r (finishC K st d ks sc) =
       finishC K (Γ₁ := Δ₂) (Γ₂ := Δ₂) (Γ₃ := Δ₂) (Γ₄ := Δ₂) (Δ := Δ₂)
         (r (h₁.wk st)) (r (h₂.wk d)) (r (h₃.wk ks)) (r (h₄.wk sc)) := by
-  simp only [finishC, letV, Comp.letC, bindV, caseOptV, Comp.caseOptC, compRename,
-    compRename_hkdfOrRoC, compRename_rootRoC]
-  rfl
+  unfold finishC
+  exact cr_letV r rfl <| cr_letV _ rfl <| cr_letV _ rfl <| cr_letV _ rfl <| cr_letV _ rfl <|
+    cr_letV _ rfl <| cr_letV _ rfl <| cr_letV _ rfl <| cr_letV _ rfl <| cr_letV _ rfl <|
+    cr_letV _ rfl <| cr_bindV _ rfl <| cr_bindV _ rfl <| cr_bindV _ rfl <| cr_bindV _ rfl <|
+    cr_bindV _ rfl <| cr_bindV _ (compRename_hkdfOrRoC K _ true st _) <| cr_bindV _ rfl <|
+    cr_bindV _ rfl <| cr_bindV _ (compRename_rootRoC K _ st _ _) rfl
 
-private theorem compRename_recvTailC (S : Setup) (opk : Bool) (st : Var Γ₁ authStateTy)
+private theorem compRename_recvTailC (opk : Bool) (st : Var Γ₁ authStateTy)
     (x : Var Γ₂ recvQTy) (kE : Var Γ₃ principalEntryTy) (bE : Var Γ₄ spkBundleEntryTy)
     (oSk? : E Δ₁ (.opt (B 32))) :
     compRename r (recvTailC S K opk st x kE bE oSk?) =
       recvTailC S K opk (Γ₁ := Δ₂) (Γ₂ := Δ₂) (Γ₃ := Δ₂) (Γ₄ := Δ₂) (Δ := Δ₂)
         (r (h₁.wk st)) (r (h₂.wk x)) (r (h₃.wk kE)) (r (h₄.wk bE)) (exprRename r oSk?) := by
   cases opk
-  all_goals
-    simp only [recvTailC, letV, Comp.letC, bindV, caseOptV, Comp.caseOptC, Comp.iteC, compRename,
-      compRename_hkdfOrRoC, compRename_rootRoC]
-    rfl
+  all_goals rfl
+
+private theorem compRename_recvB (opk : Bool) (st : Var Γ₁ authStateTy) (x : Var Γ₂ recvQTy) :
+    compRename r (recvB S K opk st x) =
+      recvB S K opk (Γ₁ := Δ₂) (Γ₂ := Δ₂) (Δ := Δ₂) (r (h₁.wk st)) (r (h₂.wk x)) := by
+  unfold recvB
+  refine cr_letV r rfl <| cr_letV _ rfl <| cr_letV _ rfl <|
+    cr_iteC _ (by cases opk <;> rfl) rfl <| cr_iteC _ (by cases opk <;> rfl) rfl <|
+    cr_bindV _ (compRename_koskSenderOkC S K _ st _) <| cr_iteC _ rfl rfl <|
+    cr_caseOptV _ rfl rfl <| cr_caseOptV _ rfl rfl <| cr_letV _ rfl <| cr_letV _ rfl ?_
+  cases opk
+  · simp only [Bool.false_eq_true, ↓reduceIte]
+    exact compRename_recvTailC S K _ false st x _ _ _
+  · simp only [↓reduceIte]
+    exact cr_caseOptV _ rfl rfl <| cr_iteC _ rfl rfl <| compRename_recvTailC S K _ true st x _ _ _
+
+private theorem compRename_tryPauseC (opk : Bool) (s : Var Γ₁ shcrStTy) (x : Var Γ₂ sendQTy) :
+    compRename r (tryPauseC S K opk s x) =
+      tryPauseC S K opk (Γ₁ := Δ₂) (Γ₂ := Δ₂) (Δ := Δ₂) (r (h₁.wk s)) (r (h₂.wk x)) := by
+  unfold tryPauseC
+  exact cr_iteC r (by cases opk <;> rfl) rfl <| cr_letV _ rfl <|
+    cr_bindV _ (compRename_preCheckC S K _ opk _ x) <| cr_caseOptV _ rfl rfl <|
+    cr_letV _ rfl <| cr_bindV _ (compRename_checkSigsC S K _ _ _) rfl
+
+private theorem compRename_shcrSendC (opk : Bool) (s : Var Γ₁ shcrStTy) (x : Var Γ₂ sendQTy) :
+    compRename r (shcrSendC S K opk s x) =
+      shcrSendC S K opk (Γ₁ := Δ₂) (Γ₂ := Δ₂) (Δ := Δ₂) (r (h₁.wk s)) (r (h₂.wk x)) := by
+  unfold shcrSendC
+  exact cr_iteC r (by cases opk <;> rfl) rfl <| cr_letV _ rfl <|
+    cr_bindV _ (compRename_preCheckC S K _ opk _ x) <| cr_caseOptV _ rfl rfl <|
+    cr_bindV _ rfl <| cr_bindV _ rfl <| cr_bindV _ rfl <| cr_bindV _ rfl <| cr_letV _ rfl <|
+    cr_bindV _ (compRename_checkSigsC S K _ _ _) <| cr_iteC _ rfl rfl <| cr_bindV _ rfl <|
+    cr_caseOptV _ rfl rfl <| cr_letV _ rfl <| cr_bindV _ (compRename_finishC K _ _ _ _ _) rfl
+
+private theorem compRename_shcrAcceptB (opk : Bool) (s : Var Γ₁ shcrStTy) (x : Var Γ₂ recvQTy) :
+    compRename r (shcrAcceptB S K opk s x) =
+      shcrAcceptB S K opk (Γ₁ := Δ₂) (Γ₂ := Δ₂) (Δ := Δ₂) (r (h₁.wk s)) (r (h₂.wk x)) := by
+  unfold shcrAcceptB
+  exact cr_bindV r (cr_onBase r s (compRename_recvB S K _ opk _ x)) rfl
+
+private theorem compRename_genSpkB (st : Var Γ₁ authStateTy) (x : Var Γ₂ (.prod .nat .nat)) :
+    compRename r (genSpkB K st x) =
+      genSpkB K (Γ₁ := Δ₂) (Γ₂ := Δ₂) (Δ := Δ₂) (r (h₁.wk st)) (r (h₂.wk x)) := by
+  unfold genSpkB
+  exact cr_iteC r rfl rfl <| cr_caseOptV r rfl rfl <| cr_bindV _ rfl <| cr_bindV _ rfl <|
+    cr_bindV _ rfl <| cr_bindV _ rfl <| cr_bindV _ rfl <| cr_bindV _ rfl <|
+    cr_bindV _ rfl <| cr_bindV _ rfl <|
+    cr_ret _ (er_rs _ rfl (er_stUpd _ (v st) _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _))
+
+private theorem compRename_shcrGenSpkB (s : Var Γ₁ shcrStTy) (x : Var Γ₂ (.prod .nat .nat)) :
+    compRename r (shcrGenSpkB S K s x) =
+      shcrGenSpkB S K (Γ₁ := Δ₂) (Γ₂ := Δ₂) (Δ := Δ₂) (r (h₁.wk s)) (r (h₂.wk x)) := by
+  unfold shcrGenSpkB
+  exact cr_caseOptV r rfl (cr_onBase r s (compRename_genSpkB K _ _ x)) <|
+    cr_iteC _ rfl (cr_onBase _ s (compRename_genSpkB K _ _ x)) <|
+    cr_iteC _ rfl rfl <| cr_caseOptV _ rfl rfl <|
+    cr_bindV _ rfl <| cr_bindV _ rfl <| cr_bindV _ rfl <| cr_bindV _ rfl <| cr_bindV _ rfl <|
+    cr_bindV _ rfl rfl
+
+private theorem compRename_shcrResumeC {Γ₁' Γ₂' Γ₃' : List PT}
+    [h₁' : Ext Γ₁' Δ₂] [h₂' : Ext Γ₂' Δ₂] [h₃' : Ext Γ₃' Δ₂]
+    (sc : Var Γ₁ scTy) (d : Var Γ₂ pauseTy) (s : Var Γ₃ shcrStTy)
+    (sc' : Var Γ₁' scTy) (d' : Var Γ₂' pauseTy) (s' : Var Γ₃' shcrStTy)
+    (hsc : r (h₁.wk sc) = h₁'.wk sc') (hd : r (h₂.wk d) = h₂'.wk d')
+    (hs : r (h₃.wk s) = h₃'.wk s') :
+    compRename r (shcrResumeC K sc d s) = shcrResumeC K (Δ := Δ₂) sc' d' s' := by
+  have hFlat : shcrResumeC K (Γ₁ := Δ₂) (Γ₂ := Δ₂) (Γ₃ := Δ₂) (Δ := Δ₂)
+      (r (h₁.wk sc)) (r (h₂.wk d)) (r (h₃.wk s)) = shcrResumeC K (Δ := Δ₂) sc' d' s' := by
+    rw [hsc, hd, hs]; rfl
+  rw [← hFlat]
+  unfold shcrResumeC
+  exact cr_letV r rfl <| cr_bindV _ rfl <| cr_bindV _ rfl <| cr_bindV _ rfl <|
+    cr_letV _ rfl <| cr_bindV _ (compRename_finishC K _ _ d _ sc) rfl
+
+private theorem compRename_initPrin1KeyB {Γ₁' Γ₂' : List PT} [h₁' : Ext Γ₁' Δ₂] [h₂' : Ext Γ₂' Δ₂]
+    (st : Var Γ₁ authStateTy) (u : Var Γ₂ .nat)
+    (st' : Var Γ₁' authStateTy) (u' : Var Γ₂' .nat)
+    (hst : r (h₁.wk st) = h₁'.wk st') (hu : r (h₂.wk u) = h₂'.wk u') :
+    compRename r (initPrin1KeyB K st u) = initPrin1KeyB K (Δ := Δ₂) st' u' := by
+  have hFlat : initPrin1KeyB K (Γ₁ := Δ₂) (Γ₂ := Δ₂) (Δ := Δ₂) (r (h₁.wk st)) (r (h₂.wk u)) =
+      initPrin1KeyB K (Δ := Δ₂) st' u' := by rw [hst, hu]; rfl
+  rw [← hFlat]
+  unfold initPrin1KeyB
+  exact cr_iteC r rfl rfl <| cr_bindV r rfl <| cr_bindV _ rfl <|
+    cr_ret _ (er_rs _ rfl (er_stUpd _ (v st) _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _))
+
+private theorem compRename_corruptB {Γ₁' Γ₂' : List PT} [h₁' : Ext Γ₁' Δ₂] [h₂' : Ext Γ₂' Δ₂]
+    (st : Var Γ₁ authStateTy) (u : Var Γ₂ .nat)
+    (st' : Var Γ₁' authStateTy) (u' : Var Γ₂' .nat)
+    (hst : r (h₁.wk st) = h₁'.wk st') (hu : r (h₂.wk u) = h₂'.wk u') :
+    compRename r (corruptB K st u) = corruptB K (Δ := Δ₂) st' u' := by
+  have hFlat : corruptB K (Γ₁ := Δ₂) (Γ₂ := Δ₂) (Δ := Δ₂) (r (h₁.wk st)) (r (h₂.wk u)) =
+      corruptB K (Δ := Δ₂) st' u' := by rw [hst, hu]; rfl
+  rw [← hFlat]
+  unfold corruptB
+  exact cr_caseOptV r rfl rfl <|
+    cr_ret _ (er_rs _ rfl (er_stUpd _ (v st) _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _))
+
+private theorem compRename_genOpkB {Γ₁' Γ₂' : List PT} [h₁' : Ext Γ₁' Δ₂] [h₂' : Ext Γ₂' Δ₂]
+    (st : Var Γ₁ authStateTy) (x : Var Γ₂ (.prod .nat (.prod .nat .nat)))
+    (st' : Var Γ₁' authStateTy) (x' : Var Γ₂' (.prod .nat (.prod .nat .nat)))
+    (hst : r (h₁.wk st) = h₁'.wk st') (hx : r (h₂.wk x) = h₂'.wk x') :
+    compRename r (genOpkB K st x) = genOpkB K (Δ := Δ₂) st' x' := by
+  have hFlat : genOpkB K (Γ₁ := Δ₂) (Γ₂ := Δ₂) (Δ := Δ₂) (r (h₁.wk st)) (r (h₂.wk x)) =
+      genOpkB K (Δ := Δ₂) st' x' := by rw [hst, hx]; rfl
+  rw [← hFlat]
+  unfold genOpkB
+  exact cr_iteC r rfl rfl <| cr_bindV r rfl <| cr_bindV _ rfl <|
+    cr_ret _ (er_rs _ rfl (er_stUpd _ (v st) _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _))
+
+private theorem compRename_registerB {Γ₁' Γ₂' : List PT} [h₁' : Ext Γ₁' Δ₂] [h₂' : Ext Γ₂' Δ₂]
+    (st : Var Γ₁ authStateTy) (sk : Var Γ₂ (B 32))
+    (st' : Var Γ₁' authStateTy) (sk' : Var Γ₂' (B 32))
+    (hst : r (h₁.wk st) = h₁'.wk st') (hsk : r (h₂.wk sk) = h₂'.wk sk') :
+    compRename r (registerB st sk) = registerB (Δ := Δ₂) st' sk' := by
+  have hFlat : registerB (Γ₁ := Δ₂) (Γ₂ := Δ₂) (Δ := Δ₂) (r (h₁.wk st)) (r (h₂.wk sk)) =
+      registerB (Δ := Δ₂) st' sk' := by rw [hst, hsk]; rfl
+  rw [← hFlat]
+  unfold registerB
+  exact cr_iteC r rfl rfl <| cr_bindV r rfl <| cr_bindV _ rfl <|
+    cr_ret _ (er_rs _ rfl (er_stUpd _ (v st) _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _))
+
+private theorem compRename_roB {Γ₁' Γ₂' : List PT} [h₁' : Ext Γ₁' Δ₂] [h₂' : Ext Γ₂' Δ₂]
+    (st : Var Γ₁ authStateTy) (sec : Var Γ₂ (B 192))
+    (st' : Var Γ₁' authStateTy) (sec' : Var Γ₂' (B 192))
+    (hst : r (h₁.wk st) = h₁'.wk st') (hsec : r (h₂.wk sec) = h₂'.wk sec') :
+    compRename r (roB K st sec) = roB K (Δ := Δ₂) st' sec' := by
+  have hFlat : roB K (Γ₁ := Δ₂) (Γ₂ := Δ₂) (Δ := Δ₂) (r (h₁.wk st)) (r (h₂.wk sec)) =
+      roB K (Δ := Δ₂) st' sec' := by rw [hst, hsec]; rfl
+  rw [← hFlat]
+  exact cr_bindV r (compRename_hkdfOrRoC K r true st _) <|
+    cr_ret _ (er_rs _ rfl (er_stUpd _ (v st) _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _))
+
+private theorem compRename_roRootB {Γ₁' Γ₂' : List PT} [h₁' : Ext Γ₁' Δ₂] [h₂' : Ext Γ₂' Δ₂]
+    (st : Var Γ₁ authStateTy) (x : Var Γ₂ (.prod (B 32) (B 32)))
+    (st' : Var Γ₁' authStateTy) (x' : Var Γ₂' (.prod (B 32) (B 32)))
+    (hst : r (h₁.wk st) = h₁'.wk st') (hx : r (h₂.wk x) = h₂'.wk x') :
+    compRename r (roRootB K st x) = roRootB K (Δ := Δ₂) st' x' := by
+  have hFlat : roRootB K (Γ₁ := Δ₂) (Γ₂ := Δ₂) (Δ := Δ₂) (r (h₁.wk st)) (r (h₂.wk x)) =
+      roRootB K (Δ := Δ₂) st' x' := by rw [hst, hx]; rfl
+  rw [← hFlat]
+  exact cr_bindV r (compRename_rootRoC K r st _ _) <|
+    cr_ret _ (er_rs _ rfl (er_stUpd _ (v st) _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _))
 
 end CompRenameLemmas
 
@@ -918,10 +1154,8 @@ private theorem shcrResumeC_env_eq (Q : ℕ) (sL : shcrStTy.denote) (pL : pauseT
       (shcrResumeRef Q).eval (.cons sL (.cons pL (.cons yL .nil))) := by
   have hc : compRename (threeVarRen (.succ (.succ .zero)) (.succ .zero) .zero) (shcrResumeRef Q) =
       shcrResumeC Q (Γ₁ := resumeArmCtx) (Γ₂ := [pauseTy, shcrStTy, .prod shcrStTy (.prod pauseTy scTy)])
-        (Γ₃ := [shcrStTy, .prod shcrStTy (.prod pauseTy scTy)]) (Δ := resumeArmCtx) .zero .zero .zero := by
-    simp only [shcrResumeRef, shcrResumeC, letV, Comp.letC, bindV, compRename, compRename_finishC]
-    conv_rhs => rw [finishC_flat]
-    rfl
+        (Γ₃ := [shcrStTy, .prod shcrStTy (.prod pauseTy scTy)]) (Δ := resumeArmCtx) .zero .zero .zero :=
+    compRename_shcrResumeC Q _ .vz .vz .vz .zero .zero .zero rfl rfl rfl
   rw [← hc]
   have hGet {A β C : PT} {Δ' : List PT} {ρ : Env Δ'} {vA : Var Δ' A} {vB : Var Δ' β} {vC : Var Δ' C} :
       ∀ {t} (w : Var [A, β, C] t),
@@ -1078,36 +1312,24 @@ variable (S : Setup) (K : ℕ) {Γ₁ Δ : List PT}
 private theorem tryPauseC_env_eq (opk : Bool) (s : Var Γ₁ shcrStTy)
     [h₁ : Ext Γ₁ (sendQTy :: Δ)] (env : Env (sendQTy :: Δ)) :
     (tryPauseC S K opk s (Var.zero : Var (sendQTy :: Δ) _)).eval env =
-      (shcrStep (fun s x => tryPauseC S K opk s x)).eval (shcrEnv (env.get .zero) (env.get (h₁.wk s))) := by
-  refine twoVarRen_eval _ .zero (h₁.wk s) env ?_
-  cases opk
-  all_goals rfl
+      (shcrStep (fun s x => tryPauseC S K opk s x)).eval (shcrEnv (env.get .zero) (env.get (h₁.wk s))) :=
+  twoVarRen_eval _ .zero (h₁.wk s) env (compRename_tryPauseC S K _ opk .vz .vz)
 
 private theorem shcrSendC_env_eq (opk : Bool) (s : Var Γ₁ shcrStTy)
     [h₁ : Ext Γ₁ (sendQTy :: Δ)] (env : Env (sendQTy :: Δ)) :
     (shcrSendC S K opk s (Var.zero : Var (sendQTy :: Δ) _)).eval env =
-      (shcrStep (fun s x => shcrSendC S K opk s x)).eval (shcrEnv (env.get .zero) (env.get (h₁.wk s))) := by
-  refine twoVarRen_eval _ .zero (h₁.wk s) env ?_
-  cases opk
-  all_goals
-    simp only [shcrStep, shcrSendC, letV, Comp.letC, bindV, caseOptV, Comp.caseOptC, Comp.iteC,
-      compRename, compRename_finishC]
-    conv_rhs => rw [finishC_flat]
-    rfl
+      (shcrStep (fun s x => shcrSendC S K opk s x)).eval (shcrEnv (env.get .zero) (env.get (h₁.wk s))) :=
+  twoVarRen_eval _ .zero (h₁.wk s) env (compRename_shcrSendC S K _ opk .vz .vz)
 
 private theorem shcrAcceptB_env_eq (opk : Bool) (s : Var Γ₁ shcrStTy)
     [h₁ : Ext Γ₁ (recvQTy :: Δ)] (env : Env (recvQTy :: Δ)) :
     (shcrAcceptB S K opk s (Var.zero : Var (recvQTy :: Δ) _)).eval env =
-      (shcrStep (fun s x => shcrAcceptB S K opk s x)).eval (shcrEnv (env.get .zero) (env.get (h₁.wk s))) := by
-  refine twoVarRen_eval _ .zero (h₁.wk s) env ?_
-  cases opk
-  all_goals
-    simp only [shcrStep, shcrAcceptB, onBase, recvB, Bool.false_eq_true, ↓reduceIte, letV,
-      Comp.letC, bindV, caseOptV, Comp.caseOptC, Comp.iteC, compRename, compRename_recvTailC]
-    conv_rhs => rw [recvTailC_flat]
-    rfl
+      (shcrStep (fun s x => shcrAcceptB S K opk s x)).eval (shcrEnv (env.get .zero) (env.get (h₁.wk s))) :=
+  twoVarRen_eval _ .zero (h₁.wk s) env (compRename_shcrAcceptB S K _ opk .vz .vz)
 
 end EnvEqLemmas
+
+attribute [local irreducible] tryPauseC shcrSendC shcrAcceptB
 
 private theorem shcrPost1KeyC_eval_match (S : Setup) (K : ℕ) {Γ₁ Γ₂ Δ : List PT}
     (s : Var Γ₁ shcrStTy) (q : Var Γ₂ authQueryTy) [h₁ : Ext Γ₁ Δ] [h₂ : Ext Γ₂ Δ]
@@ -1134,18 +1356,66 @@ private theorem shcrPost1KeyC_eval_match (S : Setup) (K : ℕ) {Γ₁ Γ₂ Δ :
       | .registerKey sk => (onBaseStep (fun g x => registerB g x)).eval (shcrEnv sk s0) := by
   have hq' : (v q).eval env = (_root_.SignalPqxdh.LegacyCosted.authCodec S).qenc t := hq
   dsimp only [shcrPost1KeyC]
-  cases t
-  all_goals
-    first
-    | rw [hs_caseSumV_inl_eval _ _ _ hq']
-    | rw [hs_caseSumV_inr_eval _ _ _ hq']
-    repeat rw [hs_caseSumV_inr_eval _ _ _ rfl]
-    try rw [hs_caseSumV_inl_eval _ _ _ rfl]
-    first
-    | exact shcrSendC_env_eq S K _ s _
-    | exact shcrAcceptB_env_eq S K _ s _
-    | exact twoVarRen_eval _ .zero (Ext.wk s) _ rfl
-    | rfl
+  cases t with
+  | initPrin u =>
+    rw [hs_caseSumV_inl_eval _ _ _ hq']
+    exact twoVarRen_eval _ .zero (Ext.wk s) _
+      (cr_onBase _ .vz (compRename_initPrin1KeyB K _ .zero .vz .zero .zero rfl rfl))
+  | corruptIK u =>
+    rw [hs_caseSumV_inr_eval _ _ _ hq', hs_caseSumV_inl_eval _ _ _ rfl]
+    exact twoVarRen_eval _ .zero (Ext.wk s) _
+      (cr_onBase _ .vz (compRename_corruptB K _ .zero .vz .zero .zero rfl rfl))
+  | genSPK u j =>
+    rw [hs_caseSumV_inr_eval _ _ _ hq', hs_caseSumV_inr_eval _ _ _ rfl, hs_caseSumV_inl_eval _ _ _ rfl]
+    exact twoVarRen_eval _ .zero (Ext.wk s) _ (compRename_shcrGenSpkB S K _ .vz .vz)
+  | genOPK u j o =>
+    rw [hs_caseSumV_inr_eval _ _ _ hq']
+    iterate 2 rw [hs_caseSumV_inr_eval _ _ _ rfl]
+    rw [hs_caseSumV_inl_eval _ _ _ rfl]
+    exact twoVarRen_eval _ .zero (Ext.wk s) _
+      (cr_onBase _ .vz (compRename_genOpkB K _ .zero .vz .zero .zero rfl rfl))
+  | sendOPK u i bu m0 m1 =>
+    rw [hs_caseSumV_inr_eval _ _ _ hq']
+    iterate 3 rw [hs_caseSumV_inr_eval _ _ _ rfl]
+    rw [hs_caseSumV_inl_eval _ _ _ rfl]
+    exact shcrSendC_env_eq S K true s _
+  | sendNoOPK u i bu m0 m1 =>
+    rw [hs_caseSumV_inr_eval _ _ _ hq']
+    iterate 4 rw [hs_caseSumV_inr_eval _ _ _ rfl]
+    rw [hs_caseSumV_inl_eval _ _ _ rfl]
+    exact shcrSendC_env_eq S K false s _
+  | recvOPK k j o msg =>
+    rw [hs_caseSumV_inr_eval _ _ _ hq']
+    iterate 5 rw [hs_caseSumV_inr_eval _ _ _ rfl]
+    rw [hs_caseSumV_inl_eval _ _ _ rfl]
+    exact shcrAcceptB_env_eq S K true s _
+  | recvNoOPK k j l msg =>
+    rw [hs_caseSumV_inr_eval _ _ _ hq']
+    iterate 6 rw [hs_caseSumV_inr_eval _ _ _ rfl]
+    rw [hs_caseSumV_inl_eval _ _ _ rfl]
+    exact shcrAcceptB_env_eq S K false s _
+  | roQuery sec =>
+    rw [hs_caseSumV_inr_eval _ _ _ hq']
+    iterate 7 rw [hs_caseSumV_inr_eval _ _ _ rfl]
+    rw [hs_caseSumV_inl_eval _ _ _ rfl]
+    exact twoVarRen_eval _ .zero (Ext.wk s) _
+      (cr_onBase _ .vz (compRename_roB K _ .zero .vz .zero .zero rfl rfl))
+  | roRootQuery rk dh =>
+    rw [hs_caseSumV_inr_eval _ _ _ hq']
+    iterate 8 rw [hs_caseSumV_inr_eval _ _ _ rfl]
+    rw [hs_caseSumV_inl_eval _ _ _ rfl]
+    exact twoVarRen_eval _ .zero (Ext.wk s) _
+      (cr_onBase _ .vz (compRename_roRootB K _ .zero .vz .zero .zero rfl rfl))
+  | revealDhSecrets =>
+    rw [hs_caseSumV_inr_eval _ _ _ hq']
+    iterate 9 rw [hs_caseSumV_inr_eval _ _ _ rfl]
+    rw [hs_caseSumV_inl_eval _ _ _ rfl]
+    rfl
+  | registerKey sk =>
+    rw [hs_caseSumV_inr_eval _ _ _ hq']
+    iterate 10 rw [hs_caseSumV_inr_eval _ _ _ rfl]
+    exact twoVarRen_eval _ .zero (Ext.wk s) _
+      (cr_onBase _ .vz (compRename_registerB _ .zero .vz .zero .zero rfl rfl))
 
 private theorem shcrPost1KeyC_wk_eval (S : Setup) (K : ℕ) (p : (Ty.opt pauseTy).denote)
     (s0 : shcrStTy.denote) (t : AuthQuery S) :
@@ -1342,7 +1612,8 @@ private theorem shcrGenSpk_sim (u : Fin S.N_id) (j : Fin S.N_recv)
       rw [show shcrPostOld S b.q_total s0 (.genSPK u j) =
           (arm3Step (fun s x => shcrGenSpkB S b.q_total s x)).eval e3 from
         (shcrPost1KeyC_eval_match S b.q_total .vz .vz _ (.genSPK u j) rfl).trans
-          (twoVarRen_eval (A := .prod .nat .nat) _ .zero (.succ .zero) e3 rfl).symm, hArm]
+          (twoVarRen_eval (A := .prod .nat .nat) _ .zero (.succ .zero) e3
+            (compRename_shcrGenSpkB S b.q_total _ .vz .vz)).symm, hArm]
       erw [bind_map_left, map_bind, map_eq_bind_pure_comp]
       exact OracleComp.bind_congr_of_forall_mem_support _ fun _ _ => map_pure _ _,
     fun p hp => by
@@ -1442,8 +1713,8 @@ private theorem shcrSyncArm_sim {arg : PT} {Γ : List AT} (xL : arg.denote) (ρ 
 end HandlePostSims
 
 attribute [local irreducible]
-  liftAuthPrim1 syncShcrShadowRespC shcrSendKC shcrSendC shcrAcceptKB shcrAcceptB shcrGenSpkB
-  roBaseShadowArmC roRootBaseShadowArmC
+  liftAuthPrim1 syncShcrShadowRespC shcrSendKC shcrAcceptKB shcrGenSpkB
+  roBaseShadowArmC roRootBaseShadowArmC initPrin1KeyB corruptB genOpkB registerB roB roRootB
 
 section HandlePostCases
 
@@ -1490,6 +1761,8 @@ private theorem shcr_hPost (c : Fin 4 → ℕ) (s' : authShcrShadowStTy.denote) 
       (fun st x => initPrin1KeyB b.q_total st x) hroom hInv
       (fun hb hOnK => initPrin1KeyKB_fuel_eq S b .zero .zero _ hb hOnK)
       (fun hb => initPrin1KeyB_preserves_online_ro b.q_total .zero .zero _ hb) hPost
+      (hRen1 := compRename_initPrin1KeyB b.q_total _ .vz .vz .zero .zero rfl rfl)
+      (hRen2 := compRename_initPrin1KeyB b.q_total _ .vz .vz .zero .zero rfl rfl)
   | corruptIK u =>
     exact shcrBaseArmC_sim S b c s' (.corruptIK u) (arg := .nat) u.val
       (fun st x => corruptKB (AuthKindFuels.ofBudget S b) st x)
@@ -1498,6 +1771,8 @@ private theorem shcr_hPost (c : Fin 4 → ℕ) (s' : authShcrShadowStTy.denote) 
       (fun hb r hr =>
         let ⟨hbN, hRo, hRt⟩ := corruptB_preserves_online_ro b.q_total .zero .zero _ hb r hr
         ⟨hbN.mono (Nat.le_succ _), hRo, hRt⟩) hPost
+      (hRen1 := compRename_corruptB b.q_total _ .vz .vz .zero .zero rfl rfl)
+      (hRen2 := compRename_corruptB b.q_total _ .vz .vz .zero .zero rfl rfl)
   | genSPK u j => exact shcrGenSpk_sim S b c s' u j hroom hInv
   | genOPK u j o =>
     exact shcrBaseArmC_sim S b c s' (.genOPK u j o) (arg := .prod .nat (.prod .nat .nat))
@@ -1505,6 +1780,8 @@ private theorem shcr_hPost (c : Fin 4 → ℕ) (s' : authShcrShadowStTy.denote) 
       (fun st x => genOpkB b.q_total st x) hroom hInv
       (fun hb hOnK => genOpkKB_fuel_eq S b .zero .zero _ hb hOnK)
       (fun hb => genOpkB_preserves_online_ro b.q_total .zero .zero _ hb) hPost
+      (hRen1 := compRename_genOpkB b.q_total _ .vz .vz .zero .zero rfl rfl)
+      (hRen2 := compRename_genOpkB b.q_total _ .vz .vz .zero .zero rfl rfl)
   | sendOPK u i bu m0 m1 | sendNoOPK u i bu m0 m1 =>
     exact shcrSyncArm_sim S b c s' _ (arg := sendQTy) (u.val, (i.val, (bundleV bu, (m0, m1)))) _
       (.pair (.fst .v1) .v0) (.snd .v2) (fun s x => shcrSendKC S (kOn S b) (kRo S b) _ s x)
@@ -1523,6 +1800,7 @@ private theorem shcr_hPost (c : Fin 4 → ℕ) (s' : authShcrShadowStTy.denote) 
       hroom hInv hc0 (by omega) (by omega)
       (roBaseShadowArmC_sim S b (.pair (.fst (.fst .v1)) (.snd .v1)) .v0 _ (shcrShadowBase s')
         (embedVal (B 192) sec) rfl rfl hInv.shadow_ok.base_ok (by omega) (by omega)) hPost
+      (hRen := compRename_roB b.q_total _ .vz .vz .zero .zero rfl rfl)
   | roRootQuery rk dh =>
     obtain ⟨_, _, _⟩ := hInv.counter_inv.roRoot_step_bounds (t := .roRootQuery rk dh) trivial hroom
     obtain ⟨hc0, hc1, hc2⟩ := (bumpPred_slots c (.roRootQuery rk dh)).2.2 nofun nofun trivial
@@ -1531,6 +1809,7 @@ private theorem shcr_hPost (c : Fin 4 → ℕ) (s' : authShcrShadowStTy.denote) 
       (roRootBaseShadowArmC_sim S b (.pair (.fst (.fst .v1)) (.snd .v1)) .v0 _ (shcrShadowBase s')
         (embedVal (.prod (B 32) (B 32)) (rk, dh)) rfl rfl hInv.shadow_ok.base_ok (by omega) (by omega))
       hPost
+      (hRen := compRename_roRootB b.q_total _ .vz .vz .zero .zero rfl rfl)
   | revealDhSecrets =>
     obtain ⟨hc0, hc1, hc2⟩ := (bumpPred_slots c .revealDhSecrets).1 ⟨trivial, nofun, nofun⟩
     refine ⟨by
@@ -1549,6 +1828,8 @@ private theorem shcr_hPost (c : Fin 4 → ℕ) (s' : authShcrShadowStTy.denote) 
     exact shcrBaseArmC_sim S b c s' (.registerKey sk) (arg := B 32) sk
       (fun st x => registerKB st x) (fun st x => registerB st x) hroom hInv (fun _ _ => rfl)
       (fun hb => registerKB_preserves_online_ro .zero .zero _ hb) hPost
+      (hRen1 := compRename_registerB _ .vz .vz .zero .zero rfl rfl)
+      (hRen2 := compRename_registerB _ .vz .vz .zero .zero rfl rfl)
 
 end HandlePostCases
 

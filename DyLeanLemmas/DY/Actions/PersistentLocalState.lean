@@ -11,6 +11,8 @@ module
 
 public import DY.Actions.PersistentLocalState
 import all DY.Actions.PersistentLocalState
+import DyLeanLemmas.DY.Comparse
+import DyLeanLemmas.Comparse.Formats.Derived
 
 public section
 
@@ -31,5 +33,18 @@ theorem DY.PersistentLocalState.storeLocalState_eq_1 :
       DY.PersistentLocalState.storeLocalState participant state =
         DY.PersistentGlobalState.storeGlobalState ({ participant := participant, state := state } : DY.PersistentLocalState.LocalState StateT) :=
   @_root_.DY.PersistentLocalState.storeLocalState.eq_1
+
+theorem DY.PersistentLocalState.LocalState.serialize_eq
+    [DY.BytesFunctor] [DY.BytesLength]
+    [DY.BytesFunctor.Has DY.Literal.SubF] [DY.BytesLength.Has DY.Literal.SubF.length]
+    [DY.BytesFunctor.Has DY.Concat.SubF] [DY.BytesLength.Has DY.Concat.SubF.length]
+    {StateT : Type} [DY.Comparse.ParseableSerializeable StateT]
+    (ls : DY.PersistentLocalState.LocalState StateT) :
+    DY.Comparse.serialize ls =
+      Comparse.concatPrefixes (Comparse.NonExtensibleMessageFormat.slowString.serialize ls.participant)
+        (DY.Comparse.serialize ls.state) := by
+  rw [DY.Comparse.serialize_eq_1, DY.Comparse.serialize_eq_1]
+  exact Comparse.ExtensibleMessageFormat.triviallyIsomorphic_serialize _ _ _ _ _ ls |>.trans
+    (Comparse.ExtensibleMessageFormat.prod_serialize _ _ (ls.participant, ls.state))
 
 end

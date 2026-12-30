@@ -17,7 +17,6 @@ public import LibsignalBinary.Proofs.LinkBase
 public import LibsignalBinary.Proofs.Runtime.Spec
 public import LibsignalBinary.Proofs.Runtime.PanicHookSpec
 public import LibsignalBinary.Proofs.Runtime.StartupCli.Top
-public import LibsignalBinary.Proofs.ExecveLink
 public import LibsignalBinary.Proofs.Cli.LinkPanicHook
 public import LibsignalBinary.Proofs.Cli.MainExecStartup1
 public import LibsignalBinary.Proofs.Cli.MainExecStartup2
@@ -42,15 +41,18 @@ namespace BugInjection.Proofs.Computational.NatTail.AnyBannerAbort
 
 open Arm64 ProofLib
 open Arm64.Process (
-  ElfImage ProcessInit ProcessOutcome ProcessRunsTo STACK_BASE_MIN bytesOfString initFsState
+  ElfImage MtState ProcessInit ProcessOutcome ProcessRunsTo SingleProcessRunsTo STACK_BASE_MIN
+  bytesOfString initFsState
 )
 open AtomSep (
   AbiCallOk AbiSpec BssDataAtomInit CalleeSavedPreserved CodeAtomLoaded Dfrac Entails
   ExecAt GName MachineRegs RODataAtomLoaded RWDataAtomInit Reaches SepPersistent SepProp
   VaGranularity emp false_elim fsEntries fullStateWorldTreeAt memPool ptsTo ptsToU8 ptsToU32
-  ptsTo_append pure_sepConj_intro_left sepConj_elim_left sepConj_mono_left sepExists_elim
-  sepExists_intro sigActionsOwn sigAltStackOwn sigMaskOwn sigPendingOwn stackBelow_shrink
-  stderrStream stdoutStream stdioOutFdEntry fdOwn tpidrOwn elf_loadState_adequacy_fsTree_at
+  ptsTo_append pure_sepConj_intro_left sepConj_elim_left sepConj_elim_right sepConj_mono_left
+  sepExists_elim sepExists_intro sigActionsOwn sigAltStackOwn sigMaskOwn sigPendingOwn
+  singleThreadMode stackBelow_shrink stderrStream stdoutStream stdioOutFdEntry fdOwn tpidrOwn
+  cpuProfileOwn elf_loadState_adequacy_fsTree_at_cpu
+  elf_loadState_adequacy_singleState_fsTree_at_cpu
 )
 open AtomSep.ObjLink (LinkPlacement)
 open AtomSep.Process (execveArgvPtr execveAuxvPtr)
@@ -89,7 +91,9 @@ open LibsignalBinary.Generated.Runtime (
 open LibsignalBinary.Proofs.Protocol.PoolAllocRatchet2a (mallocngWithFrame)
 open LibsignalBinary.Proofs.Cli.MainExecStartup1 (
   brk_bounds_of_wellFormed cliInputs0 cliMainSym cliMuslAllocDepsGib2
-  cliMuslAllocDepsGib2_ctx cli_loadState_ok cli_loadState_sp_and_cap
+  cliMuslAllocDepsGib2_ctx cliRun_eq_none_of_runsTo_unmatched_at_cpu
+  cli_loadState_ok cli_loadState_sp_and_cap loadState_carve_of_baseline
+  loadState_ok_of_baseline loadState_sp_eq_of_cpu
 )
 open LibsignalBinary.Proofs.Cli.MainExecStartup2 (
   CliAbortEnv CliAbortPre CliMainSpatialPre CliMainStartupCtx
@@ -146,7 +150,9 @@ theorem anyBanner_panic_const_sub_ok {onExit : ProcessOutcome → Prop} {pl : Li
     (hctxPh : ctx ⊢ PanicHookLoadedCtx pl) (hctxRt : ctx ⊢ RuntimeLoadedCtx pl)
     (hctxEx : ctx ⊢ PanicHookExtraCtx pl) (htp : ctx ⊢ tpidrOwn .discarded tp)
     (htid : ctx ⊢ ptsToU32 (tp - 0xa8#64) .discarded 1#32)
+    (hmain : ctx ⊢ AtomSep.singleThreadMode)
     (hlse : ctx ⊢ ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag)
+    (hlse_cpu : ctx ⊢ VerifiedLibraries.RustStd.lseFlagGuard lseFlag)
     (henv : ctx ⊢ EmptyEnviron pl .discarded .discarded envpPtr)
     (habort : abortPre ⊢ AnyBannerAbortPre onExit pl tp banner)
     (his_zero : AbiCallOk onExit (pl.symAddr isZeroSlowPathSym) ctx
@@ -168,7 +174,7 @@ theorem anyBanner_panic_const_sub_ok {onExit : ProcessOutcome → Prop} {pl : Li
   have hpfmt := panic_fmt_static_banner_ok lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_228Atom tp envpPtr
     locPtr lseFlag fileBytes banner line col (hmsg228 ▸ hban) hro rfl
     (by change 33 < 2 ^ 63; decide) rfl h381_ne0 hplPh hplRt hplEx hctxPh hctxRt hctxEx
-    htp htid hlse henv his_zero
+    htp htid hmain hlse hlse_cpu henv his_zero
   change AbiCallOk onExit _ ctx (Tier1b.PanicFmtAny.panicFmtArgsSpec 1680
     (pl.atomAddr lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_228Atom.id) 67#64 locPtr
     (locHold locPtr fileBytes line col ∗ PanicHookAbortPreBanner onExit pl tp banner)) at hpfmt
@@ -318,19 +324,30 @@ theorem cli_mutant_abort_runsTo_gib2 {elf : ElfImage} {i : Inputs}
       AnyBannerMainStepAt .gib2 pl onExit (LoadedCtx ∗ emp) s0.sp i
         (mutantMkMallocngGib2OnExit hpl s0.sp i onExit phdrAddr phnum)
         phdrAddr entryAddr phnum tdataBytes) :
-    ∃ s0, elf.loadState (cliProcessInputs i) = .ok s0 ∧
-      ProcessRunsTo Program.pureMem s0 onExit := by
-  obtain ⟨s0, hload⟩ := cli_loadState_ok hwf hbrk hascii hfit hdirs hfiles
-  have hwf' := (cli_loadState_sp_and_cap hbrk hascii hfit hload).1
+    ∀ cpu : Arm64.CpuProfile, cpu.Valid → cpu.AuxvConsistent (cliProcessInputs i).init.auxv →
+      ∃ s0, elf.loadState (cliProcessInputs i) cpu = .ok s0 ∧
+        ProcessRunsTo Program.pureMem (MtState.ofSingle s0) onExit (fun _ => False) ∧
+        SingleProcessRunsTo Program.pureMem s0 onExit (fun _ => False) := by
+  obtain ⟨sBase, hloadBase⟩ := cli_loadState_ok hwf hbrk hascii hfit hdirs hfiles
+  have hwf' := (cli_loadState_sp_and_cap hbrk hascii hfit hloadBase).1
   obtain ⟨hb_min, hb_lim⟩ := brk_bounds_of_wellFormed hwf' hentry hpl.entry_ge_mmap_min hbrk
   let muslDeps := cliMuslAllocDepsGib2 onExit hpl.cliAll hpl.sym_errno
-  have hexec : fullStateWorldTreeAt .gib2 s0 ⊢ ExecAt onExit elf.entry := by
-    rw [← AtomSep.sepConj_emp (fullStateWorldTreeAt .gib2 s0)]
+  have htop : (cliProcessInputs i).init.stackTop.toNat ≤ USER_VA_LIMIT := by
+    change ({ stackSize := 8388608, auxv := { hwcap := 0x2319fb#64 } } : ProcessInit).stackTop.toNat ≤
+      USER_VA_LIMIT
+    decide
+  intro cpu hvalid hauxv
+  obtain ⟨s0, hload⟩ := loadState_ok_of_baseline hloadBase cpu
+  have hsp_eq : s0.sp = sBase.sp := loadState_sp_eq_of_cpu hloadBase hload
+  have hexec : (fullStateWorldTreeAt .gib2 s0 ∗ cpuProfileOwn s0.cpu) ⊢ ExecAt onExit elf.entry := by
+    refine Entails.trans (by sep_perm :
+        (fullStateWorldTreeAt .gib2 s0 ∗ cpuProfileOwn s0.cpu) ⊢
+          fullStateWorldTreeAt .gib2 s0 ∗ cpuProfileOwn s0.cpu ∗ emp) ?_
     exact BugInjection.Proofs.Computational.Tier1b.MutantStartup.cli_mutant_start_execAt_core .gib2
       (finalOut := []) (finalEntries := (initFsState (cliProcessInputs i)).entries)
       (outerPost := fun _ => ⌜False⌝)
       hpl htls hentry hphdr hphent hphnum
-      hbrk hascii hfit hload (hcarve s0 hload)
+      hbrk hascii hfit hvalid hauxv hload (loadState_carve_of_baseline hcarve hload)
       (Entails.trans hloaded_core (by unfold AnyBannerCoreLoaded; sep_cancel))
       hloaded_cli hwritable
       (mutantMkMallocngGib2OnExit hpl s0.sp i onExit phdrAddr phnum)
@@ -351,24 +368,23 @@ theorem cli_mutant_abort_runsTo_gib2 {elf : ElfImage} {i : Inputs}
         refine Entails.trans (AtomSep.bupd_frame_r _ (cliShaHwStorageInv pl)) (AtomSep.bupd_mono ?_)
         rw [AtomSep.sepExists_sepConj_left]; exact Entails.rfl)
       (fun γ lse feat hnz =>
-        let ⟨s, R, h1, h2, h3, h4⟩ := hmain s0 hload γ lse feat hnz
+        let ⟨s, R, h1, h2, h3, h4⟩ := (hsp_eq.symm ▸ hmain sBase hloadBase) γ lse feat hnz
         ⟨s, true, R, h1, h2, h3, fun rb0 rb' hcs hx0 hx1 =>
           Entails.trans (by sep_perm : (s.post rb0 rb' ∗ R ∗ emp) ⊢ s.post rb0 rb' ∗ R)
             (h4 rb0 rb' hcs hx0 hx1)⟩)
       (fun _ => AtomSep.pure_elim fun hf => False.elim hf)
-  have htop : (cliProcessInputs i).init.stackTop.toNat ≤ USER_VA_LIMIT := by
-    change ({ stackSize := 8388608, auxv := { hwcap := 0x2319fb#64 } } : ProcessInit).stackTop.toNat ≤
-      USER_VA_LIMIT
-    decide
-  exact ⟨s0, hload, elf_loadState_adequacy_fsTree_at .gib2 htop rfl hload hexec⟩
+  exact ⟨s0, hload,
+    elf_loadState_adequacy_fsTree_at_cpu .gib2 (oom := fun _ => False) htop rfl hload hexec,
+    elf_loadState_adequacy_singleState_fsTree_at_cpu .gib2 (oom := fun _ => False) htop rfl hload
+      (Entails.trans (sepConj_elim_right singleThreadMode _) hexec)⟩
 
 /-! ## 4. Disjoint `ProcessRunsTo` Contradiction → `cliRun elf i = none` -/
 
 /-- Two total `ProcessRunsTo` derivations from the same state with disjoint outcome
 predicates contradict each other. -/
-theorem processRunsTo_disjoint_false {prog : Program} {s0 : State}
+theorem processRunsTo_disjoint_false {prog : Program} {ms0 : MtState}
     {P1 P2 : ProcessOutcome → Prop}
-    (h1 : ProcessRunsTo prog s0 P1) (h2 : ProcessRunsTo prog s0 P2)
+    (h1 : ProcessRunsTo prog ms0 P1) (h2 : ProcessRunsTo prog ms0 P2)
     (hdisj : ∀ out, P1 out → P2 out → False) : False := by
   unfold ProcessRunsTo AsmCore.Process.ProcessRunsTo at h1 h2
   generalize ([] : List Effect) = tr at h1 h2
@@ -395,24 +411,19 @@ theorem processRunsTo_disjoint_false {prog : Program} {s0 : State}
           (dsimp only [Process.arm64Machine] at hs; rw [hrun] at hs; cases hs)
       · dsimp only [Process.arm64Machine] at hoom; rw [hrun] at hoom; cases hoom
     | step _ _ hnext2 =>
-      obtain ⟨s', hstep⟩ := hprog
-      exact ih s' hstep (hnext2 s' hstep)
+      obtain ⟨tid, s', hstep⟩ := hprog
+      exact ih tid s' hstep (hnext2 tid s' hstep)
 
-/-- If `elf` loads to `s0` on `i` and `ProcessRunsTo Program.pureMem s0 onExit` holds for an
-`onExit` predicate matching NO `Outcome`, then `cliRun elf i = none`. -/
-theorem cliRun_eq_none_of_processRunsTo_unmatched {elf : ElfImage} {i : Inputs} {s0 : State}
-    {onExit : ProcessOutcome → Prop}
-    (hload : elf.loadState (cliProcessInputs i) = .ok s0)
-    (hruns : ProcessRunsTo Program.pureMem s0 onExit)
+/-- If `elf` loads to `s0` on `i` and `ProcessRunsTo Program.pureMem (MtState.ofSingle s0) onExit`
+holds for an `onExit` predicate matching NO `Outcome`, then `cliRun elf i = none`. -/
+theorem cliRun_eq_none_of_processRunsTo_unmatched {elf : ElfImage} {i : Inputs}
+    {cpu : Arm64.CpuProfile} {s0 : State} {onExit : ProcessOutcome → Prop}
+    (hvalid : cpu.Valid) (hauxv : cpu.AuxvConsistent (cliProcessInputs i).init.auxv)
+    (hload : elf.loadState (cliProcessInputs i) cpu = .ok s0)
+    (hruns : ProcessRunsTo Program.pureMem (MtState.ofSingle s0) onExit (fun _ => False))
     (hunmatched : ∀ o out, onExit out → ¬ OutcomeMatchesProcess o out) :
-    cliRun elf i = none := by
-  unfold cliRun
-  split
-  · rename_i hex
-    exfalso
-    obtain ⟨o, s0', hload', hruns'⟩ := hex
-    rw [hload] at hload'; injection hload' with heq; subst heq
-    exact processRunsTo_disjoint_false hruns hruns' (fun out h1 h2 => hunmatched o out h1 h2)
-  · rfl
+    cliRun elf i = none :=
+  cliRun_eq_none_of_runsTo_unmatched_at_cpu hvalid hauxv hload hruns
+    (fun out h1 o => hunmatched o out h1)
 
 end BugInjection.Proofs.Computational.NatTail.AnyBannerAbort

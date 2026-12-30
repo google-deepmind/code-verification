@@ -321,6 +321,7 @@ fn ok_fd_val(r: i128) -> i128 {
 /// cannot race with sibling test threads reusing the freed file descriptor slot.
 #[test]
 fn net_syscall_trace_matches_linux_kernel() {
+    crate::host_assumptions::assert_host_linux_assumptions_once();
     const PROT_NONE: i32 = 0;
     const PROT_RW: i32 = 3;
     const MAP_PRIVATE_ANON: i32 = 0x22;
@@ -907,6 +908,7 @@ fn net_syscall_trace_matches_linux_kernel() {
 /// the deterministic outcomes of `AsmCore.execSetsockopt` (`Arm64/Trusted/Syscalls/Net/Socket.lean`).
 #[test]
 fn setsockopt_live_kernel_matches_model() {
+    crate::host_assumptions::assert_host_linux_assumptions_once();
     const PROT_NONE: i32 = 0;
     const PROT_RW: i32 = 3;
     const MAP_PRIVATE_ANON: i32 = 0x22;
@@ -1321,6 +1323,7 @@ fn setsockopt_live_kernel_matches_model() {
 /// `checkNondetSyscallRel_sound`), and asserts that synthetic invalid outcomes are rejected.
 #[test]
 fn nondet_net_and_fs_real_linux_relational_diff_test() {
+    crate::host_assumptions::assert_host_linux_assumptions_once();
     const PAGE: usize = 0x1000;
     const BUF_ADDR: u64 = 0x20000;
     const SA_ADDR: u64 = 0x20100;

@@ -29,7 +29,6 @@ pub mod equiv_emit;
 pub mod fn_lift;
 pub mod high_emit;
 pub mod infer;
-pub mod inv_synth;
 pub mod ir_pretty;
 pub mod lens_emit;
 pub mod lift;

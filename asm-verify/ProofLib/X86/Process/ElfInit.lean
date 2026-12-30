@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import ProofLib.X86.Object.ObjUnit
+public import ProofLib.X86.Process.MtSingleBridge
 public import ProofLib.Core.Process.ElfInitCore
 public import ProofLib.Core.Process.ElfInitWorldCore
 import ProofLib.Core.LinuxMemHelpers
@@ -99,7 +100,7 @@ abbrev execveFrameBytes (inputs : ProcessInputs) (phdrAddr : BitVec 64) (phent p
 /-- Extract `inputs.init.rlimits = {}` from `inputs.Valid`. -/
 theorem rlimits_eq_default_of_valid {inputs : ProcessInputs} (hv : ProcessInputs.Valid inputs) :
     inputs.init.rlimits = {} := by
-  obtain ⟨hr1, hr2, hr3⟩ := hv.2.1.2.2
+  obtain ⟨hr1, hr2, hr3⟩ := hv.2.1.2.2.1
   cases h : inputs.init.rlimits with
   | mk a d f =>
     simp only [h] at hr1 hr2 hr3
@@ -240,6 +241,8 @@ theorem loadState_state_props {img : ElfImage} {inputs : ProcessInputs} {cpu : C
   have hbase_ge : STACK_BASE_MIN ≤ execveStackBaseNat inputs := hvalid.2.1.2.1.base_floor
   have hbld := buildInitialStack_eq_ok hvalid (Nat.le_trans hbrk hbase_ge)
   have hrlim := rlimits_eq_default_of_valid hvalid
+  have hsigMask : inputs.init.initSigMask &&& ~~~0x40100#64 = 0#64 := by
+    rw [hvalid.2.1.2.2.2]; rfl
   unfold loadState at hload
   cases hwf : imageWellFormed img with
   | false => simp only [hwf, Bool.not_false, ↓reduceIte, bind, Except.bind] at hload; cases hload
@@ -259,7 +262,7 @@ theorem loadState_state_props {img : ElfImage} {inputs : ProcessInputs} {cpu : C
         change Except.ok _ = Except.ok s0 at hload
         injection hload with hs0
         subst hs0
-        refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hrlim, ?_⟩
+        refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hsigMask, rfl, hrlim, ?_⟩
         simp only [hrlim, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
         rfl
 /-- Concrete VM and signal field identities for a freshly loaded x86-64 process state `s0`. -/
@@ -747,20 +750,22 @@ theorem loadState_world_init_brk {lo hi : Nat}
     `cpu` as `AsmCore.Process.ElfRunsTo (x86MachineFor cpu)`. -/
 theorem ElfRunsTo.toMachine {elfBytes : List (BitVec 8)}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → X86.State → Prop} {prog : X86.Program}
+    {oom : ProcessInputs → MtState → Prop} {prog : X86.Program}
     {tracePost : ProcessInputs → ProcessOutcome → List X86.Effect → Prop}
     {cpuPre : CpuProfile → Prop}
     (h : ElfRunsTo elfBytes pre post oom prog tracePost cpuPre)
     {cpu : CpuProfile} (hcpu : cpuPre cpu) :
     AsmCore.Process.ElfRunsTo (x86MachineFor cpu) elfBytes pre post oom prog tracePost := by
   rcases h with ⟨img, hparse, hall⟩
-  exact ⟨img, hparse, hall cpu hcpu⟩
+  refine ⟨img, hparse, fun inputs hpre => ?_⟩
+  obtain ⟨s0, hs0, hrun⟩ := hall cpu hcpu inputs hpre
+  exact ⟨MtState.ofSingle s0, by simp [x86MachineFor, hs0, Except.map], hrun⟩
 
 /-- Specialize universally quantified `X86.Process.ElfRunsTo` (under `CpuProfile.Valid`) to the
     baseline `x86Machine` (`CpuProfile.baseline`). -/
 theorem ElfRunsTo.toBaseline {elfBytes : List (BitVec 8)}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → X86.State → Prop} {prog : X86.Program}
+    {oom : ProcessInputs → MtState → Prop} {prog : X86.Program}
     {tracePost : ProcessInputs → ProcessOutcome → List X86.Effect → Prop}
     (h : ElfRunsTo elfBytes pre post oom prog tracePost) :
     AsmCore.Process.ElfRunsTo x86Machine elfBytes pre post oom prog tracePost :=
@@ -789,82 +794,113 @@ private theorem reaches_false_to_execAt {cfg : X86.RunCfg} {pc : BitVec 64} {P :
 /-- Whole-binary adequacy from `X86.fullStateWorld s0 ⊢ X86.ExecAt ... img.entry`. -/
 theorem elfRunsTo_of_loadState_execAt {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → X86.State → Prop} {prog : X86.Program}
+    {oom : ProcessInputs → MtState → Prop} {prog : X86.Program}
     {cpuPre : CpuProfile → Prop}
     (hparse : parseElf elfBytes = .ok img) (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → ProcessInputs.Valid inputs)
     (hexec : ∀ {cpu : CpuProfile} (inputs : ProcessInputs) (s0 : X86.State),
       pre inputs → loadState img inputs cpu = .ok s0 →
-      X86.fullStateWorld s0 ⊢ X86.ExecAt ⟨prog, post inputs, oom inputs, fun _ => False⟩ img.entry) :
+      X86.fullStateWorld s0 ⊢
+        X86.ExecAt ⟨prog, post inputs, fun s => oom inputs (MtState.ofSingle s), fun _ => False⟩ img.entry)
+    (hNoExt : ∀ pc, prog.externAt? pc = none := by exact fun _ => rfl)
+    (hMode : prog.threading = .singleThread ∨ prog.svc = X86.Syscall.standard := by
+      first | exact Or.inl rfl | exact Or.inr rfl)
+    (hOom : ∀ inputs sf ctid, sf.status = .OutOfMemory →
+      oom inputs (MtState.ofSingle sf) → oom inputs (singleThreadMs sf ctid) := by exact fun _ _ _ _ h => h) :
     ElfRunsTo elfBytes pre post oom prog (cpuPre := cpuPre) := by
   refine ⟨img, hparse, fun cpu _ inputs hpre => ?_⟩
   have hv := hvalid inputs hpre
   obtain ⟨s0, hs0⟩ := loadState_ok_of_valid (parseElf_props hparse).1 hbrk hv cpu
   obtain ⟨hrun, hrip, hva, hsig, hfs⟩ := loadState_adequacy_setup hv hbrk hs0
-  refine ⟨s0, hs0, X86.execAt_adequacy_fullStateWorld hrun hva hsig (by rw [hfs]; rfl) ?_
-    (by rw [hfs]; rfl) (by rw [hfs]; rfl) (by rw [hfs]; rfl) (by rw [hfs]; rfl) (by rw [hfs]; rfl)
-    (by rw [hfs]; exact AtomSep.initFsState_cwd_core inputs) (by rw [hfs]; exact AtomSep.initFsState_umask_core inputs)⟩
+  refine ⟨s0, hs0, processRunsTo_of_singleThread hNoExt hMode (hOom inputs)
+    (X86.execAt_adequacy_fullStateWorld hrun hva hsig (by rw [hfs]; rfl) ?_
+      (by rw [hfs]; rfl) (by rw [hfs]; rfl) (by rw [hfs]; rfl) (by rw [hfs]; rfl) (by rw [hfs]; rfl)
+      (by rw [hfs]; exact AtomSep.initFsState_cwd_core inputs) (by rw [hfs]; exact AtomSep.initFsState_umask_core inputs)
+      (by rw [hfs]; exact X86.fsOfdValid_initFsState inputs))⟩
   rw [hrip]; exact hexec inputs s0 hpre hs0
 /-- Whole-binary adequacy from `X86.Reaches ... img.entry (X86.fullStateWorld s0) (fun _ => ⌜False⌝)`. -/
 theorem elfRunsTo_of_loadState_reaches {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → X86.State → Prop} {prog : X86.Program}
+    {oom : ProcessInputs → MtState → Prop} {prog : X86.Program}
     {cpuPre : CpuProfile → Prop}
     (hparse : parseElf elfBytes = .ok img) (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → ProcessInputs.Valid inputs)
     (hreach : ∀ {cpu : CpuProfile} (inputs : ProcessInputs) (s0 : X86.State),
       pre inputs → loadState img inputs cpu = .ok s0 →
-      X86.Reaches ⟨prog, post inputs, oom inputs, fun _ => False⟩ img.entry
-        (X86.fullStateWorld s0) (fun _ => ⌜False⌝)) :
+      X86.Reaches ⟨prog, post inputs, fun s => oom inputs (MtState.ofSingle s), fun _ => False⟩ img.entry
+        (X86.fullStateWorld s0) (fun _ => ⌜False⌝))
+    (hNoExt : ∀ pc, prog.externAt? pc = none := by exact fun _ => rfl)
+    (hMode : prog.threading = .singleThread ∨ prog.svc = X86.Syscall.standard := by
+      first | exact Or.inl rfl | exact Or.inr rfl)
+    (hOom : ∀ inputs sf ctid, sf.status = .OutOfMemory →
+      oom inputs (MtState.ofSingle sf) → oom inputs (singleThreadMs sf ctid) := by exact fun _ _ _ _ h => h) :
     ElfRunsTo elfBytes pre post oom prog (cpuPre := cpuPre) :=
-  elfRunsTo_of_loadState_execAt hparse hbrk hvalid fun inputs s0 hpre hs0 =>
-    reaches_false_to_execAt (hreach inputs s0 hpre hs0)
+  elfRunsTo_of_loadState_execAt hparse hbrk hvalid (fun inputs s0 hpre hs0 =>
+    reaches_false_to_execAt (hreach inputs s0 hpre hs0)) hNoExt hMode hOom
 /-- Whole-binary adequacy from `X86.fullStateWorldAt g s0 ⊢ X86.ExecAt ... img.entry`. -/
 theorem elfRunsTo_of_loadState_execAt_at (g : AtomSep.VaGranularity)
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → X86.State → Prop} {prog : X86.Program}
+    {oom : ProcessInputs → MtState → Prop} {prog : X86.Program}
     {cpuPre : CpuProfile → Prop}
     (hparse : parseElf elfBytes = .ok img) (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → ProcessInputs.Valid inputs)
     (hexec : ∀ {cpu : CpuProfile} (inputs : ProcessInputs) (s0 : X86.State),
       pre inputs → loadState img inputs cpu = .ok s0 →
-      X86.fullStateWorldAt g s0 ⊢ X86.ExecAt ⟨prog, post inputs, oom inputs, fun _ => False⟩ img.entry) :
+      X86.fullStateWorldAt g s0 ⊢
+        X86.ExecAt ⟨prog, post inputs, fun s => oom inputs (MtState.ofSingle s), fun _ => False⟩ img.entry)
+    (hNoExt : ∀ pc, prog.externAt? pc = none := by exact fun _ => rfl)
+    (hMode : prog.threading = .singleThread ∨ prog.svc = X86.Syscall.standard := by
+      first | exact Or.inl rfl | exact Or.inr rfl)
+    (hOom : ∀ inputs sf ctid, sf.status = .OutOfMemory →
+      oom inputs (MtState.ofSingle sf) → oom inputs (singleThreadMs sf ctid) := by exact fun _ _ _ _ h => h) :
     ElfRunsTo elfBytes pre post oom prog (cpuPre := cpuPre) := by
   refine ⟨img, hparse, fun cpu _ inputs hpre => ?_⟩
   have hv := hvalid inputs hpre
   obtain ⟨s0, hs0⟩ := loadState_ok_of_valid (parseElf_props hparse).1 hbrk hv cpu
   obtain ⟨hrun, hrip, hva, hsig, hfs⟩ := loadState_adequacy_setup hv hbrk hs0
-  refine ⟨s0, hs0, X86.execAt_adequacy_fullStateWorldAt g hrun hva hsig (by rw [hfs]; rfl) ?_
-    (by rw [hfs]; rfl) (by rw [hfs]; rfl) (by rw [hfs]; rfl) (by rw [hfs]; rfl) (by rw [hfs]; rfl)
-    (by rw [hfs]; exact AtomSep.initFsState_cwd_core inputs) (by rw [hfs]; exact AtomSep.initFsState_umask_core inputs)⟩
+  refine ⟨s0, hs0, processRunsTo_of_singleThread hNoExt hMode (hOom inputs)
+    (X86.execAt_adequacy_fullStateWorldAt g hrun hva hsig (by rw [hfs]; rfl) ?_
+      (by rw [hfs]; rfl) (by rw [hfs]; rfl) (by rw [hfs]; rfl) (by rw [hfs]; rfl) (by rw [hfs]; rfl)
+      (by rw [hfs]; exact AtomSep.initFsState_cwd_core inputs) (by rw [hfs]; exact AtomSep.initFsState_umask_core inputs)
+      (by rw [hfs]; exact X86.fsOfdValid_initFsState inputs))⟩
   rw [hrip]; exact hexec inputs s0 hpre hs0
 /-- Whole-binary adequacy from `X86.Reaches ... img.entry (X86.fullStateWorldAt g s0) (fun _ => ⌜False⌝)`. -/
 theorem elfRunsTo_of_loadState_reaches_at (g : AtomSep.VaGranularity)
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → X86.State → Prop} {prog : X86.Program}
+    {oom : ProcessInputs → MtState → Prop} {prog : X86.Program}
     {cpuPre : CpuProfile → Prop}
     (hparse : parseElf elfBytes = .ok img) (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → ProcessInputs.Valid inputs)
     (hreach : ∀ {cpu : CpuProfile} (inputs : ProcessInputs) (s0 : X86.State),
       pre inputs → loadState img inputs cpu = .ok s0 →
-      X86.Reaches ⟨prog, post inputs, oom inputs, fun _ => False⟩ img.entry
-        (X86.fullStateWorldAt g s0) (fun _ => ⌜False⌝)) :
+      X86.Reaches ⟨prog, post inputs, fun s => oom inputs (MtState.ofSingle s), fun _ => False⟩ img.entry
+        (X86.fullStateWorldAt g s0) (fun _ => ⌜False⌝))
+    (hNoExt : ∀ pc, prog.externAt? pc = none := by exact fun _ => rfl)
+    (hMode : prog.threading = .singleThread ∨ prog.svc = X86.Syscall.standard := by
+      first | exact Or.inl rfl | exact Or.inr rfl)
+    (hOom : ∀ inputs sf ctid, sf.status = .OutOfMemory →
+      oom inputs (MtState.ofSingle sf) → oom inputs (singleThreadMs sf ctid) := by exact fun _ _ _ _ h => h) :
     ElfRunsTo elfBytes pre post oom prog (cpuPre := cpuPre) :=
-  elfRunsTo_of_loadState_execAt_at g hparse hbrk hvalid fun inputs s0 hpre hs0 =>
-    reaches_false_to_execAt (hreach inputs s0 hpre hs0)
+  elfRunsTo_of_loadState_execAt_at g hparse hbrk hvalid (fun inputs s0 hpre hs0 =>
+    reaches_false_to_execAt (hreach inputs s0 hpre hs0)) hNoExt hMode hOom
 /-- Whole-binary adequacy from `X86.fullStateWorldBrk (AsmCore.pageAlignUp img.brkStart.toNat) STACK_BASE_MIN s0 ⊢ X86.ExecAt ... img.entry`. -/
 theorem elfRunsTo_of_loadState_execAt_brk {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → X86.State → Prop} {prog : X86.Program}
+    {oom : ProcessInputs → MtState → Prop} {prog : X86.Program}
     {cpuPre : CpuProfile → Prop}
     (hparse : parseElf elfBytes = .ok img) (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → ProcessInputs.Valid inputs)
     (hexec : ∀ {cpu : CpuProfile} (inputs : ProcessInputs) (s0 : X86.State),
       pre inputs → loadState img inputs cpu = .ok s0 →
       X86.fullStateWorldBrk (AsmCore.pageAlignUp img.brkStart.toNat) STACK_BASE_MIN s0 ⊢
-        X86.ExecAt ⟨prog, post inputs, oom inputs, fun _ => False⟩ img.entry) :
+        X86.ExecAt ⟨prog, post inputs, fun s => oom inputs (MtState.ofSingle s), fun _ => False⟩ img.entry)
+    (hNoExt : ∀ pc, prog.externAt? pc = none := by exact fun _ => rfl)
+    (hMode : prog.threading = .singleThread ∨ prog.svc = X86.Syscall.standard := by
+      first | exact Or.inl rfl | exact Or.inr rfl)
+    (hOom : ∀ inputs sf ctid, sf.status = .OutOfMemory →
+      oom inputs (MtState.ofSingle sf) → oom inputs (singleThreadMs sf ctid) := by exact fun _ _ _ _ h => h) :
     ElfRunsTo elfBytes pre post oom prog (cpuPre := cpuPre) := by
   refine ⟨img, hparse, fun cpu _ inputs hpre => ?_⟩
   have hv := hvalid inputs hpre
@@ -872,36 +908,43 @@ theorem elfRunsTo_of_loadState_execAt_brk {elfBytes : List (BitVec 8)} {img : El
   obtain ⟨hrun, hrip, hva, hsig, hfs⟩ := loadState_adequacy_setup hv hbrk hs0
   have hlo : AsmCore.pageAlignUp img.brkStart.toNat ≤ STACK_BASE_MIN :=
     Nat.le_trans (AtomSep.pageAlignUp_mono hbrk) (Nat.le_of_eq (AtomSep.pageAlignUp_eq_self (by decide)))
-  refine ⟨s0, hs0, X86.execAt_adequacy_fullStateWorldBrk hrun hva hsig (by rw [hfs]; rfl) hlo (by decide)
-    (fun a h1 h2 => loadState_unmapped_brk_gap hv hbrk hs0 a (Nat.le_trans (AtomSep.le_pageAlignUp _) h1) h2) ?_
-    (by rw [hfs]; rfl) (by rw [hfs]; rfl) (by rw [hfs]; rfl) (by rw [hfs]; rfl) (by rw [hfs]; rfl)
-    (by rw [hfs]; exact AtomSep.initFsState_cwd_core inputs) (by rw [hfs]; exact AtomSep.initFsState_umask_core inputs)⟩
+  refine ⟨s0, hs0, processRunsTo_of_singleThread hNoExt hMode (hOom inputs)
+    (X86.execAt_adequacy_fullStateWorldBrk hrun hva hsig (by rw [hfs]; rfl) hlo (by decide)
+      (fun a h1 h2 => loadState_unmapped_brk_gap hv hbrk hs0 a (Nat.le_trans (AtomSep.le_pageAlignUp _) h1) h2) ?_
+      (by rw [hfs]; rfl) (by rw [hfs]; rfl) (by rw [hfs]; rfl) (by rw [hfs]; rfl) (by rw [hfs]; rfl)
+      (by rw [hfs]; exact AtomSep.initFsState_cwd_core inputs) (by rw [hfs]; exact AtomSep.initFsState_umask_core inputs)
+      (by rw [hfs]; exact X86.fsOfdValid_initFsState inputs))⟩
   rw [hrip]; exact hexec inputs s0 hpre hs0
 /-- Whole-binary adequacy from `X86.Reaches ... img.entry (X86.fullStateWorldBrk (AsmCore.pageAlignUp img.brkStart.toNat) STACK_BASE_MIN s0) (fun _ => ⌜False⌝)`. -/
 theorem elfRunsTo_of_loadState_reaches_brk {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → X86.State → Prop} {prog : X86.Program}
+    {oom : ProcessInputs → MtState → Prop} {prog : X86.Program}
     {cpuPre : CpuProfile → Prop}
     (hparse : parseElf elfBytes = .ok img) (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → ProcessInputs.Valid inputs)
     (hreach : ∀ {cpu : CpuProfile} (inputs : ProcessInputs) (s0 : X86.State),
       pre inputs → loadState img inputs cpu = .ok s0 →
-      X86.Reaches ⟨prog, post inputs, oom inputs, fun _ => False⟩ img.entry
-        (X86.fullStateWorldBrk (AsmCore.pageAlignUp img.brkStart.toNat) STACK_BASE_MIN s0) (fun _ => ⌜False⌝)) :
+      X86.Reaches ⟨prog, post inputs, fun s => oom inputs (MtState.ofSingle s), fun _ => False⟩ img.entry
+        (X86.fullStateWorldBrk (AsmCore.pageAlignUp img.brkStart.toNat) STACK_BASE_MIN s0) (fun _ => ⌜False⌝))
+    (hNoExt : ∀ pc, prog.externAt? pc = none := by exact fun _ => rfl)
+    (hMode : prog.threading = .singleThread ∨ prog.svc = X86.Syscall.standard := by
+      first | exact Or.inl rfl | exact Or.inr rfl)
+    (hOom : ∀ inputs sf ctid, sf.status = .OutOfMemory →
+      oom inputs (MtState.ofSingle sf) → oom inputs (singleThreadMs sf ctid) := by exact fun _ _ _ _ h => h) :
     ElfRunsTo elfBytes pre post oom prog (cpuPre := cpuPre) :=
-  elfRunsTo_of_loadState_execAt_brk hparse hbrk hvalid fun inputs s0 hpre hs0 =>
-    reaches_false_to_execAt (hreach inputs s0 hpre hs0)
+  elfRunsTo_of_loadState_execAt_brk hparse hbrk hvalid (fun inputs s0 hpre hs0 =>
+    reaches_false_to_execAt (hreach inputs s0 hpre hs0)) hNoExt hMode hOom
 /-- End-to-end initial-state separation-logic soundness theorem: prove `X86.Reaches` from the carved initial x86-64 registers, `fsBase`/`gsBase`, stdio/FS, lower `memPool`, stack, and `ExecveStackLayout` to establish whole-binary `X86.Process.ElfRunsTo`. -/
 theorem elfInit_sound {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → X86.State → Prop} {prog : X86.Program}
+    {oom : ProcessInputs → MtState → Prop} {prog : X86.Program}
     {cpuPre : CpuProfile → Prop}
     (hparse : parseElf elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → ProcessInputs.Valid inputs)
     (hreach : ∀ {cpu : CpuProfile} (inputs : ProcessInputs) (s0 : X86.State),
       pre inputs → loadState img inputs cpu = .ok s0 →
-      X86.Reaches ⟨prog, post inputs, oom inputs, fun _ => False⟩ img.entry
+      X86.Reaches ⟨prog, post inputs, fun s => oom inputs (MtState.ofSingle s), fun _ => False⟩ img.entry
         (X86.regsOwn (initX86Regs (s0.regs.get .rsp)) ∗
          X86.fsBaseOwn 0#64 ∗
          X86.gsBaseOwn 0#64 ∗
@@ -912,11 +955,16 @@ theorem elfInit_sound {elfBytes : List (BitVec 8)} {img : ElfImage}
          X86.memPool s0.mem (fun a => decide (a.toNat < STACK_BASE_MIN)) ∗
          StackBelow (s0.regs.get .rsp) ((s0.regs.get .rsp).toNat - execveStackBaseNat inputs) ∗
          ExecveStackLayout (s0.regs.get .rsp) inputs img.phdrVaddr img.phent img.phnum img.entry)
-        (fun _ => ⌜False⌝)) :
+        (fun _ => ⌜False⌝))
+    (hNoExt : ∀ pc, prog.externAt? pc = none := by exact fun _ => rfl)
+    (hMode : prog.threading = .singleThread ∨ prog.svc = X86.Syscall.standard := by
+      first | exact Or.inl rfl | exact Or.inr rfl)
+    (hOom : ∀ inputs sf ctid, sf.status = .OutOfMemory →
+      oom inputs (MtState.ofSingle sf) → oom inputs (singleThreadMs sf ctid) := by exact fun _ _ _ _ h => h) :
     ElfRunsTo elfBytes pre post oom prog (cpuPre := cpuPre) :=
-  elfRunsTo_of_loadState_reaches hparse hbrk hvalid fun inputs s0 hpre hs0 =>
+  elfRunsTo_of_loadState_reaches hparse hbrk hvalid (fun inputs s0 hpre hs0 =>
     X86.Reaches.bupd_left (loadState_world_init (hvalid inputs hpre) hbrk hs0)
-      (hreach inputs s0 hpre hs0)
+      (hreach inputs s0 hpre hs0)) hNoExt hMode hOom
 /-- Whole-binary `ElfCorrect` adequacy from `X86.Reaches`. -/
 theorem elfCorrect_of_loadState_reaches {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
@@ -930,10 +978,13 @@ theorem elfCorrect_of_loadState_reaches {elfBytes : List (BitVec 8)} {img : ElfI
       loadState img inputs cpu = .ok s0 →
       X86.Reaches ⟨prog, fun out => out.exitCode = 0#64 ∧ out.signal = none ∧ post inputs out,
         fun _ => False, fun _ => False⟩ img.entry
-        (X86.fullStateWorld s0) (fun _ => ⌜False⌝)) :
+        (X86.fullStateWorld s0) (fun _ => ⌜False⌝))
+    (hNoExt : ∀ pc, prog.externAt? pc = none := by exact fun _ => rfl)
+    (hMode : prog.threading = .singleThread ∨ prog.svc = X86.Syscall.standard := by
+      first | exact Or.inl rfl | exact Or.inr rfl) :
     ElfCorrect elfBytes pre post prog minPhysMem cpuPre :=
   elfRunsTo_of_loadState_reaches hparse hbrk (fun inputs h => hvalid inputs h.2)
-    fun inputs s0 h hs0 => hreach inputs s0 h.2 h.1 hs0
+    (fun inputs s0 h hs0 => hreach inputs s0 h.2 h.1 hs0) hNoExt hMode (fun _ _ _ _ h => h)
 /-- Whole-binary `ElfSafe` adequacy from `X86.Reaches`. -/
 theorem elfSafe_of_loadState_reaches {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {prog : X86.Program} {minPhysMem : ProcessInputs → Nat}
@@ -946,11 +997,14 @@ theorem elfSafe_of_loadState_reaches {elfBytes : List (BitVec 8)} {img : ElfImag
       loadState img inputs cpu = .ok s0 →
       X86.Reaches ⟨prog, fun out => out.exitCode = 0#64 ∧ out.signal = none,
         fun _ => False, fun _ => False⟩ img.entry
-        (X86.fullStateWorld s0) (fun _ => ⌜False⌝)) :
+        (X86.fullStateWorld s0) (fun _ => ⌜False⌝))
+    (hNoExt : ∀ pc, prog.externAt? pc = none := by exact fun _ => rfl)
+    (hMode : prog.threading = .singleThread ∨ prog.svc = X86.Syscall.standard := by
+      first | exact Or.inl rfl | exact Or.inr rfl) :
     ElfSafe elfBytes pre prog minPhysMem cpuPre :=
-  elfCorrect_of_loadState_reaches hparse hbrk hvalid fun inputs s0 hpre hmem hs0 =>
+  elfCorrect_of_loadState_reaches hparse hbrk hvalid (fun inputs s0 hpre hmem hs0 =>
     X86.Reaches.conseq X86.Entails.rfl (fun _ => X86.Entails.rfl) (by
-      simpa only [and_true] using hreach inputs s0 hpre hmem hs0)
+      simpa only [and_true] using hreach inputs s0 hpre hmem hs0)) hNoExt hMode
 
 end X86.Process
 

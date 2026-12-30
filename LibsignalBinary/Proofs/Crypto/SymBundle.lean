@@ -284,6 +284,7 @@ structure CryptoSymContracts (pl : LinkPlacement) : Prop where
       (ekPtr inPtr outPtr : BitVec 64) (dqEk dqIn : Dfrac)
       (ek : Vector (BitVec 128) 15) (blk oldOut : BitVec 128),
       (ctx ⊢ CryptoSymLoadedCtx pl) →
+      (ctx ⊢ AtomSep.cpuAes) →
       AbiCallOk onExit (pl.atomAddr armv8Encrypt15Atom.id) ctx
         (armv8Encrypt15DisjointSpec ekPtr inPtr outPtr dqEk dqIn ek blk oldOut)
   armv8_encrypt15_inplace_ok :
@@ -291,6 +292,7 @@ structure CryptoSymContracts (pl : LinkPlacement) : Prop where
       (ekPtr blkPtr : BitVec 64) (dqEk : Dfrac)
       (ek : Vector (BitVec 128) 15) (blk : BitVec 128),
       (ctx ⊢ CryptoSymLoadedCtx pl) →
+      (ctx ⊢ AtomSep.cpuAes) →
       AbiCallOk onExit (pl.atomAddr armv8Encrypt15Atom.id) ctx
         (armv8Encrypt15InPlaceSpec ekPtr blkPtr dqEk ek blk)
   armv8_decrypt15_disjoint_ok :
@@ -298,6 +300,7 @@ structure CryptoSymContracts (pl : LinkPlacement) : Prop where
       (dkPtr inPtr outPtr : BitVec 64) (dqDk dqIn : Dfrac)
       (dk : Vector (BitVec 128) 15) (blk oldOut : BitVec 128),
       (ctx ⊢ CryptoSymLoadedCtx pl) →
+      (ctx ⊢ AtomSep.cpuAes) →
       AbiCallOk onExit (pl.atomAddr armv8Decrypt15Atom.id) ctx
         (armv8Decrypt15DisjointSpec dkPtr inPtr outPtr dqDk dqIn dk blk oldOut)
   armv8_decrypt15_inplace_ok :
@@ -305,6 +308,7 @@ structure CryptoSymContracts (pl : LinkPlacement) : Prop where
       (dkPtr blkPtr : BitVec 64) (dqDk : Dfrac)
       (dk : Vector (BitVec 128) 15) (blk : BitVec 128),
       (ctx ⊢ CryptoSymLoadedCtx pl) →
+      (ctx ⊢ AtomSep.cpuAes) →
       AbiCallOk onExit (pl.atomAddr armv8Decrypt15Atom.id) ctx
         (armv8Decrypt15InPlaceSpec dkPtr blkPtr dqDk dk blk)
   armv8_decrypt_par17_disjoint_ok :
@@ -312,6 +316,7 @@ structure CryptoSymContracts (pl : LinkPlacement) : Prop where
       (dkPtr inPtr outPtr : BitVec 64) (dqDk dqIn : Dfrac)
       (dk : Vector (BitVec 128) 15) (blks oldOut : Vector (BitVec 128) 17),
       (ctx ⊢ CryptoSymLoadedCtx pl) →
+      (ctx ⊢ AtomSep.cpuAes) →
       AbiCallOk onExit (pl.atomAddr armv8DecryptPar17Atom.id) ctx
         (armv8DecryptPar17DisjointSpec dkPtr inPtr outPtr dqDk dqIn dk blks oldOut)
   armv8_decrypt_par17_inplace_ok :
@@ -319,18 +324,21 @@ structure CryptoSymContracts (pl : LinkPlacement) : Prop where
       (dkPtr bufPtr : BitVec 64) (dqDk : Dfrac)
       (dk : Vector (BitVec 128) 15) (blks : Vector (BitVec 128) 17),
       (ctx ⊢ CryptoSymLoadedCtx pl) →
+      (ctx ⊢ AtomSep.cpuAes) →
       AbiCallOk onExit (pl.atomAddr armv8DecryptPar17Atom.id) ctx
         (armv8DecryptPar17InPlaceSpec dkPtr bufPtr dqDk dk blks)
   armv8_inv_expanded_keys15_uninit_ok :
     ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
       (dkPtr ekPtr : BitVec 64) (dqEk : Dfrac) (ek : Vector (BitVec 128) 15),
       (ctx ⊢ CryptoSymLoadedCtx pl) →
+      (ctx ⊢ AtomSep.cpuAes) →
       AbiCallOk onExit (pl.atomAddr armv8InvExpandedKeysAtom.id) ctx
         (armv8InvExpandedKeys15UninitSpec dkPtr ekPtr dqEk ek)
   armv8_expand_key15_uninit_ok :
     ∀ {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
       (outPtr keyPtr : BitVec 64) (dqKey : Dfrac) (keyBytes : List (BitVec 8)),
       (ctx ⊢ CryptoSymLoadedCtx pl) →
+      (ctx ⊢ AtomSep.cpuAes) →
       AbiCallOk onExit (pl.atomAddr armv8ExpandKeyAtom.id) ctx
         (armv8ExpandKey15UninitSpec outPtr keyPtr dqKey keyBytes)
   drop_decryptor_aes256_uninit_ok :
@@ -350,6 +358,7 @@ structure CryptoSymContracts (pl : LinkPlacement) : Prop where
       (ctx ⊢ RuntimeLoadedCtx pl) →
       RuntimeSatisfiesModule pl →
       (ctx ⊢ CryptoSymLoadedCtx pl) →
+      (ctx ⊢ AtomSep.cpuAes) →
       AbiCallOk onExit (pl.symAddr "calloc") ctx
         (callocNonOomSpec m.Heap m.Block maxReq physAvail slotsAvail callocStack) →
       AbiCallOk onExit (pl.symAddr aes256CbcEncryptSym) ctx
@@ -367,6 +376,7 @@ structure CryptoSymContracts (pl : LinkPlacement) : Prop where
       RuntimeSatisfiesModule pl →
       (ctx ⊢ m.Ctx) →
       (ctx ⊢ CryptoSymLoadedCtx pl) →
+      (ctx ⊢ AtomSep.cpuAes) →
       AbiCallOk onExit (pl.symAddr "calloc") ctx
         (callocNonOomSpec m.Heap m.Block maxReq physAvail slotsAvail callocStack) →
       AbiCallOk onExit (pl.symAddr aes256CbcDecryptSym) ctx
@@ -557,39 +567,47 @@ theorem crypto_sym_holds {pl : LinkPlacement} (hpl : CryptoSymPlacement pl) :
       (Entails.trans hctx (by unfold CryptoSymLoadedCtx AesCbcHwCtx; sep_cancel))
       hpl.aesCbc.ven_init_inner hauxv_ptr hauxv_mem htags hbnd hhw
   armv8_encrypt15_disjoint_ok :=
-    fun {onExit} {_} [_] ekPtr inPtr outPtr dqEk dqIn ek blk oldOut hctx =>
+    fun {onExit} {_} [_] ekPtr inPtr outPtr dqEk dqIn ek blk oldOut hctx hcpu =>
       AbiCallOk.mono_ctx
-        (Entails.trans hctx (by unfold CryptoSymLoadedCtx AesCbcHwCtx; sep_cancel))
+        (Entails.trans (Entails.of_eq (pers_dup _))
+          (sepConj_mono (Entails.trans hctx (by unfold CryptoSymLoadedCtx AesCbcHwCtx; sep_cancel)) hcpu))
         (armv8_encrypt15_disjoint_atom_ok onExit pl ekPtr inPtr outPtr dqEk dqIn ek blk oldOut)
-  armv8_encrypt15_inplace_ok := fun {onExit} {_} [_] ekPtr blkPtr dqEk ek blk hctx =>
+  armv8_encrypt15_inplace_ok := fun {onExit} {_} [_] ekPtr blkPtr dqEk ek blk hctx hcpu =>
     AbiCallOk.mono_ctx
-      (Entails.trans hctx (by unfold CryptoSymLoadedCtx AesCbcHwCtx; sep_cancel))
+      (Entails.trans (Entails.of_eq (pers_dup _))
+        (sepConj_mono (Entails.trans hctx (by unfold CryptoSymLoadedCtx AesCbcHwCtx; sep_cancel)) hcpu))
       (armv8_encrypt15_inplace_atom_ok onExit pl ekPtr blkPtr dqEk ek blk)
   armv8_decrypt15_disjoint_ok :=
-    fun {onExit} {_} [_] dkPtr inPtr outPtr dqDk dqIn dk blk oldOut hctx =>
+    fun {onExit} {_} [_] dkPtr inPtr outPtr dqDk dqIn dk blk oldOut hctx hcpu =>
       AbiCallOk.mono_ctx
-        (Entails.trans hctx (by unfold CryptoSymLoadedCtx AesCbcHwCtx; sep_cancel))
+        (Entails.trans (Entails.of_eq (pers_dup _))
+          (sepConj_mono (Entails.trans hctx (by unfold CryptoSymLoadedCtx AesCbcHwCtx; sep_cancel)) hcpu))
         (armv8_decrypt15_disjoint_atom_ok onExit pl dkPtr inPtr outPtr dqDk dqIn dk blk oldOut)
-  armv8_decrypt15_inplace_ok := fun {onExit} {_} [_] dkPtr blkPtr dqDk dk blk hctx =>
+  armv8_decrypt15_inplace_ok := fun {onExit} {_} [_] dkPtr blkPtr dqDk dk blk hctx hcpu =>
     AbiCallOk.mono_ctx
-      (Entails.trans hctx (by unfold CryptoSymLoadedCtx AesCbcHwCtx; sep_cancel))
+      (Entails.trans (Entails.of_eq (pers_dup _))
+        (sepConj_mono (Entails.trans hctx (by unfold CryptoSymLoadedCtx AesCbcHwCtx; sep_cancel)) hcpu))
       (armv8_decrypt15_inplace_atom_ok onExit pl dkPtr blkPtr dqDk dk blk)
   armv8_decrypt_par17_disjoint_ok :=
-    fun {onExit} {_} [_] dkPtr inPtr outPtr dqDk dqIn dk blks oldOut hctx =>
+    fun {onExit} {_} [_] dkPtr inPtr outPtr dqDk dqIn dk blks oldOut hctx hcpu =>
       AbiCallOk.mono_ctx
-        (Entails.trans hctx (by unfold CryptoSymLoadedCtx AesCbcHwCtx; sep_cancel))
+        (Entails.trans (Entails.of_eq (pers_dup _))
+          (sepConj_mono (Entails.trans hctx (by unfold CryptoSymLoadedCtx AesCbcHwCtx; sep_cancel)) hcpu))
         (armv8_decrypt_par17_disjoint_atom_ok onExit pl dkPtr inPtr outPtr dqDk dqIn dk blks oldOut)
-  armv8_decrypt_par17_inplace_ok := fun {onExit} {_} [_] dkPtr bufPtr dqDk dk blks hctx =>
+  armv8_decrypt_par17_inplace_ok := fun {onExit} {_} [_] dkPtr bufPtr dqDk dk blks hctx hcpu =>
     AbiCallOk.mono_ctx
-      (Entails.trans hctx (by unfold CryptoSymLoadedCtx AesCbcHwCtx; sep_cancel))
+      (Entails.trans (Entails.of_eq (pers_dup _))
+        (sepConj_mono (Entails.trans hctx (by unfold CryptoSymLoadedCtx AesCbcHwCtx; sep_cancel)) hcpu))
       (armv8_decrypt_par17_inplace_atom_ok onExit pl dkPtr bufPtr dqDk dk blks)
-  armv8_inv_expanded_keys15_uninit_ok := fun {onExit} {_} [_] dkPtr ekPtr dqEk ek hctx =>
+  armv8_inv_expanded_keys15_uninit_ok := fun {onExit} {_} [_] dkPtr ekPtr dqEk ek hctx hcpu =>
     AbiCallOk.mono_ctx
-      (Entails.trans hctx (by unfold CryptoSymLoadedCtx AesCbcHwCtx; sep_cancel))
+      (Entails.trans (Entails.of_eq (pers_dup _))
+        (sepConj_mono (Entails.trans hctx (by unfold CryptoSymLoadedCtx AesCbcHwCtx; sep_cancel)) hcpu))
       (armv8_inv_expanded_keys15_uninit_atom_ok onExit pl dkPtr ekPtr dqEk ek)
-  armv8_expand_key15_uninit_ok := fun {onExit} {_} [_] outPtr keyPtr dqKey keyBytes hctx =>
+  armv8_expand_key15_uninit_ok := fun {onExit} {_} [_] outPtr keyPtr dqKey keyBytes hctx hcpu =>
     AbiCallOk.mono_ctx
-      (Entails.trans hctx (by unfold CryptoSymLoadedCtx AesCbcHwCtx; sep_cancel))
+      (Entails.trans (Entails.of_eq (pers_dup _))
+        (sepConj_mono (Entails.trans hctx (by unfold CryptoSymLoadedCtx AesCbcHwCtx; sep_cancel)) hcpu))
       (armv8_expand_key15_uninit_atom_ok onExit pl outPtr keyPtr dqKey keyBytes)
   drop_decryptor_aes256_uninit_ok := fun {onExit} {_} [_] decryptorPtr dqSt hctx =>
     AbiCallOk.mono_ctx
@@ -598,10 +616,11 @@ theorem crypto_sym_holds {pl : LinkPlacement} (hpl : CryptoSymPlacement pl) :
   aes_256_cbc_encrypt_hw1_ok :=
     fun {onExit} {_} [_] m sretPtr ptPtr keyPtr ivPtr dqSt dqPt dqKey dqIv
         pt keyBytes ivBytes maxReq physAvail slotsAvail callocStack
-        hmusl hleaves hrt_ctx hrt hctx hcalloc => by
+        hmusl hleaves hrt_ctx hrt hctx hcpu hcalloc => by
       rw [hpl.aesCbc.sym_aes_cbc_encrypt]
       exact aes_256_cbc_encrypt_hw1_atom_ok hpl.aesCbc
         (Entails.trans hctx (by unfold CryptoSymLoadedCtx; sep_cancel))
+        hcpu
         m.Heap m.Block sretPtr ptPtr keyPtr ivPtr dqSt dqPt dqKey dqIv
         pt keyBytes ivBytes maxReq physAvail slotsAvail (Nat.max 48 callocStack)
         (fun dq srcBs => AbiCallOk.mono_ctx
@@ -615,9 +634,10 @@ theorem crypto_sym_holds {pl : LinkPlacement} (hpl : CryptoSymPlacement pl) :
   aes_256_cbc_decrypt_hw1_ok :=
     fun {onExit} {_} [_] m sretPtr ctPtr keyPtr ivPtr dqSt dqCt dqKey dqIv
         ct keyBytes ivBytes maxReq physAvail slotsAvail callocStack
-        hmusl hleaves hrt_ctx hrt hm_ctx hctx hcalloc =>
+        hmusl hleaves hrt_ctx hrt hm_ctx hctx hcpu hcalloc =>
       aes_256_cbc_decrypt_hw1_sym_ok hpl.aesCbc
         (Entails.trans hctx (by unfold CryptoSymLoadedCtx; sep_cancel))
+        hcpu
         m.Heap m.Block sretPtr ctPtr keyPtr ivPtr dqSt dqCt dqKey dqIv
         ct keyBytes ivBytes maxReq physAvail slotsAvail (Nat.max 48 callocStack) m.freeStackNeed
         (fun dq srcBs => AbiCallOk.mono_ctx

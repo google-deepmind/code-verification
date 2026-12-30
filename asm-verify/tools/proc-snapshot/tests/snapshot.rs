@@ -311,7 +311,7 @@ fn snapshot_tiny_static_elf() {
         // modified by libc start-up before `main`, so only check them at exec entry).
         for ph in elf.elf_program_headers() {
             if ph.p_type(e) != object::elf::PT_LOAD
-                || (stop == "main" && ph.p_flags(e) & object::elf::PF_W != 0)
+                || (stop == "main" && ph.p_flags(e).0 & object::elf::PF_W.0 != 0)
             {
                 continue;
             }

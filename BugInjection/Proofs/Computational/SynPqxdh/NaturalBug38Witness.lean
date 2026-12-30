@@ -1271,8 +1271,7 @@ theorem natBug38_recv_exec :
       oneTime := [],
       sessions := [(addressTextBytes rName rDev, serBsBug38)] }
   have hfs_eq : fsView
-      { fs0 with tree :=
-        LibsignalBinary.Proofs.Cli.MainExecDefs.commitStoresTree fs0.tree stMutStores }
+      (fs0.setTree (LibsignalBinary.Proofs.Cli.MainExecDefs.commitStoresTree fs0.tree stMutStores))
       (sessionFile (partyAddress .A)) =
       filesOf (bug10RecvInp.files ++ encodeDir realPEParams stClean)
         (sessionFile (partyAddress .A)) := by

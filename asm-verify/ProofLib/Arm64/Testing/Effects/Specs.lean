@@ -81,8 +81,8 @@ def CatCReadDiffDataEquivStmt : Prop :=
     ∀ i₁ i₂ s0₁ s0₂ out₁ out₂ tr₁ tr₂,
       i₁.Valid → i₂.Valid →
       publicStdinLenView i₁ = publicStdinLenView i₂ →
-      img.loadState i₁ = .ok s0₁ → ProcessExitsWithTrace Program.pureMem s0₁ out₁ tr₁ →
-      img.loadState i₂ = .ok s0₂ → ProcessExitsWithTrace Program.pureMem s0₂ out₂ tr₂ →
+      img.loadState i₁ = .ok s0₁ → ProcessExitsWithTrace Program.pureMem (MtState.ofSingle s0₁) out₁ tr₁ →
+      img.loadState i₂ = .ok s0₂ → ProcessExitsWithTrace Program.pureMem (MtState.ofSingle s0₂) out₂ tr₂ →
       readSyscalls tr₁ = readSyscalls tr₂
 
 /-- Demo 3: `ct_upper.elf` is functionally correct and satisfies an exact linear memory-access
@@ -101,6 +101,7 @@ def CtUpperLinearBoundsStmt : Prop :=
     Program.pureMem
     (fun inputs _ tr =>
       memAccessBytes tr = 4 * inputs.stdin.length)
+    (cpuPre := fun c => c.Valid ∧ c.dit = true)
 
 end ProofLib.Testing.Effects
 

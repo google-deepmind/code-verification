@@ -15,9 +15,8 @@ public import ProofLib.Arm64.Core.ObjUnit
 public import VerifiedLibraries.Libcxx.Proofs.Containers.RbPtrTreeAt
 public import VerifiedLibraries.Libcxx.Proofs.V4.RbTreeAtoms
 
-import ProofLib.Arm64.V4.Upper
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
-import VerifiedLibraries.Libcxx.Proofs.ShallowHelpers
 import VerifiedLibraries.Libcxx.Generated.TreeBalanceAfterInsertDecomp
 import VerifiedLibraries.Libcxx.Generated.TreeRemoveDecomp
 import VerifiedLibraries.Libcxx.Proofs.V4.RbTreeBalanceWp
@@ -26,7 +25,7 @@ import VerifiedLibraries.Libcxx.Proofs.V4.RbTreeRemoveWp
 /-!
 # LLVM `libc++` `std::__tree` Red-Black Tree Runtime Operations (`VerifiedLibraries.Libcxx.Proofs.Runtime.RbTreeOps`)
 
-ProofLib V4 machine-code `AbiCallOk` and `FnSpecAt` templates for the canonical zero-relocation
+ProofLib V5 machine-code `AbiCallOk` and `FnSpecAt` templates for the canonical zero-relocation
 LLVM `libc++` `<__tree>` rebalancing and removal routines (byte-identical across `-fexceptions`
 and `-fno-exceptions` LLVM 22 `libc++` builds), parameterized over arbitrary payload predicates
 `pay : BitVec 64 → α → SepProp`, arbitrary `pl : LinkPlacement`, and any carved `CodeAtom`
@@ -51,7 +50,7 @@ set_option autoImplicit false
 namespace VerifiedLibraries.Libcxx
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2
-open ProofLib.V4 ProofLib.Arm64.V4
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.Libcxx.Generated.TreeBalanceAfterInsertDecomp
 open VerifiedLibraries.Libcxx.Generated.TreeRemoveDecomp
 open VerifiedLibraries.Libcxx.Pure
@@ -148,7 +147,7 @@ public section
       RbPtrTreeOwn pay xPtr xr)
     (post := fun _ _ => RbBalPost pay endNode refTree)
 
-/-- ProofLib V4 machine-code verification (`AbiCallOk`) of any byte-matched `CodeAtom` realizing
+/-- ProofLib V5 machine-code verification (`AbiCallOk`) of any byte-matched `CodeAtom` realizing
     `std::__1::__tree_balance_after_insert<__tree_node_base<void*>*>` (`460` B, `115` insns,
     `0` relocs, `stackNeed = 0`), parametric over `pl : LinkPlacement` and payload `pay`. -/
 theorem libcxx_tree_balance_after_insert_abi_ok {α : Type} {onExit : ProcessOutcome → Prop}
@@ -185,8 +184,8 @@ theorem libcxx_tree_balance_after_insert_abi_ok {α : Type} {onExit : ProcessOut
   }
   have hLower := treeBalanceAfterInsert_lower_l2 (onExit := onExit)
     atom pl ctx rbTreeEmptyEnvCtx hMatch hCode
-  refine abiCallOk_of_v4_noTpidr (cc := treeBalanceAfterInsert_cc) (stackNeed := 0)
-    (v4Spec := v4Spec) (Nat.le_refl 0) ?_ ?_ hLower ?_
+  refine abiCallOk_of_abiLowerSoundTermNoTpidr_conseq (cc := treeBalanceAfterInsert_cc)
+    (stackNeed := 0) (v4Spec := v4Spec) (Nat.le_refl 0) ?_ ?_ hLower ?_
   · intro rb
     dsimp only [rbTreeBalanceCallSpec, CallSpec.toAbiSpec, CallSpec.fn2_void, v4Spec]
     rw [readCallConvArgs_treeBalanceAfterInsert_cc, fn2_readArg0, fn2_readArg1]
@@ -204,7 +203,7 @@ theorem libcxx_tree_balance_after_insert_abi_ok {α : Type} {onExit : ProcessOut
     exact treeBalanceAfterInsert_wpFnTerm pay endNode xPtr xData xl xr zctx bh
       hend hxl_b hxr_b hxl_cwf hxr_cwf hxl_bh hxr_bh hz_cwf hz_bh hallNe
 
-/-- ProofLib V2/V4 `FnSpecAt` lift of `libcxx_tree_balance_after_insert_abi_ok`. -/
+/-- ProofLib V2/V5 `FnSpecAt` lift of `libcxx_tree_balance_after_insert_abi_ok`. -/
 theorem libcxx_tree_balance_after_insert_fnSpecAt {α : Type} {onExit : ProcessOutcome → Prop}
     {atom : CodeAtom} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (pay : BitVec 64 → α → SepProp)
@@ -246,7 +245,7 @@ theorem libcxx_tree_balance_after_insert_fnSpecAt {α : Type} {onExit : ProcessO
       RbPtrTreeOwn pay (rbZipperPar endNode zctx) zNode)
     (post := fun _ _ => RbRemPost pay endNode z zData remEntries)
 
-/-- ProofLib V4 machine-code verification (`AbiCallOk`) of any byte-matched `CodeAtom` realizing
+/-- ProofLib V5 machine-code verification (`AbiCallOk`) of any byte-matched `CodeAtom` realizing
     `std::__1::__tree_remove<__tree_node_base<void*>*>` (`968` B, `242` insns, `0` relocs,
     `stackNeed = 0`), parametric over `pl : LinkPlacement`, payload `pay`, and any focused node `z`. -/
 theorem libcxx_tree_remove_abi_ok {α : Type} {onExit : ProcessOutcome → Prop}
@@ -279,8 +278,8 @@ theorem libcxx_tree_remove_abi_ok {α : Type} {onExit : ProcessOutcome → Prop}
   }
   have hLower := treeRemove_lower_l2 (onExit := onExit)
     atom pl ctx rbTreeEmptyEnvCtx hMatch hCode
-  refine abiCallOk_of_v4_noTpidr (cc := treeRemove_cc) (stackNeed := 0)
-    (v4Spec := v4Spec) (Nat.le_refl 0) ?_ ?_ hLower ?_
+  refine abiCallOk_of_abiLowerSoundTermNoTpidr_conseq (cc := treeRemove_cc)
+    (stackNeed := 0) (v4Spec := v4Spec) (Nat.le_refl 0) ?_ ?_ hLower ?_
   · intro rb
     dsimp only [rbTreeRemoveCallSpec, CallSpec.toAbiSpec, CallSpec.fn2_void, v4Spec]
     rw [readCallConvArgs_treeRemove_cc, fn2_readArg0, fn2_readArg1]
@@ -298,7 +297,7 @@ theorem libcxx_tree_remove_abi_ok {α : Type} {onExit : ProcessOutcome → Prop}
     exact treeRemove_wpFnTerm pay endNode z zB zData zl zr zctx bhZ
       hend hz_cwf hz_bh hzctx_cwf hzctx_bh hz_compat hallNe
 
-/-- ProofLib V2/V4 `FnSpecAt` lift of `libcxx_tree_remove_abi_ok`. -/
+/-- ProofLib V2/V5 `FnSpecAt` lift of `libcxx_tree_remove_abi_ok`. -/
 theorem libcxx_tree_remove_fnSpecAt {α : Type} {onExit : ProcessOutcome → Prop}
     {atom : CodeAtom} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (pay : BitVec 64 → α → SepProp)
@@ -375,7 +374,7 @@ theorem libcxx_tree_remove_leftmost_abi_ok {α : Type} {onExit : ProcessOutcome 
       (Entails.trans (sepConj_elim_right _ _) ?_))
     refine pure_sepConj_elim_left fun ⟨_, _, _, h, _⟩ => False.elim (hallLeft h)
 
-/-- ProofLib V2/V4 `FnSpecAt` corollary for leftmost-node removal (`map::erase(map.begin())`),
+/-- ProofLib V2/V5 `FnSpecAt` corollary for leftmost-node removal (`map::erase(map.begin())`),
     derived directly from `libcxx_tree_remove_leftmost_abi_ok`. -/
 theorem libcxx_tree_remove_leftmost_fnSpecAt {α : Type} {onExit : ProcessOutcome → Prop}
     {atom : CodeAtom} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]

@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import ProofLib.Arm64.ABI.V2
-public import VerifiedLibraries.Musl.Proofs.F128.Extend
+public import VerifiedLibraries.Musl.Proofs.F128.Specs
 public import VerifiedLibraries.Musl.Proofs.Snprintf.ZigAtoms
 public import VerifiedLibraries.Musl.Proofs.Snprintf.ZigDefs
 

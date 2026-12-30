@@ -74,7 +74,7 @@ private theorem isSocketErrno_bounds {e : BitVec 64} (he : IsSocketErrno e) :
   unfold IsSocketErrno at he
   rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
 
 private theorem neg_errno_msb {e : BitVec 64}
     (hlo : 1 ≤ e.toNat) (hhi : e.toNat ≤ MAX_ERRNO.toNat) :
@@ -216,6 +216,10 @@ private theorem execMmapAt_def (s : State) (base : BitVec 64) (size : Nat) (prot
         let os1 := if reclaimed == 0 then s.os else s.os.setPhysMemAvail (s.physMemAvail + reclaimed)
         let os' := (os1.setVmAccounting (s.os.totalVm + size) (s.os.dataVm)).clearStackRange base size
         (({ (s.setMem ((baseMem.mapZero base size).setPermNonFrozen base size Perm.protNone)) with os := os' }).writeReg64 Reg.x0 base).advancePC
+      else if prot == MMAP_PROT_READ then
+        let os1 := if reclaimed == 0 then s.os else s.os.setPhysMemAvail (s.physMemAvail + reclaimed)
+        let os' := (os1.setVmAccounting (s.os.totalVm + size) (s.os.dataVm)).clearStackRange base size
+        (({ (s.setMem ((baseMem.mapZero base size).setPermNonFrozen base size Perm.ro)) with os := os' }).writeReg64 Reg.x0 base).advancePC
       else if !decide (size ≤ s.physMemAvail + reclaimed) then
         s.setStatus .OutOfMemory
       else
@@ -231,9 +235,12 @@ private theorem execMmapAt_def (s : State) (base : BitVec 64) (size : Nat) (prot
   by_cases h1 : (prot == MMAP_PROT_NONE) = true
   · simp only [h1, ↓reduceIte, hAs, Bool.and_false, Bool.false_eq_true, Nat.sub_zero]
     by_cases h2 : (reclaimed == 0) = true <;> simp only [h2, Bool.false_eq_true, ↓reduceIte] <;> rfl
-  · simp only [h1, Bool.false_eq_true, ↓reduceIte, hAs, hData, Bool.and_false, Bool.or_self, Nat.sub_zero]
-    by_cases h2 : (!decide (size ≤ s.physMemAvail + reclaimed)) = true <;>
-      simp only [h2, Bool.false_eq_true, ↓reduceIte] <;> rfl
+  · by_cases h1r : (prot == MMAP_PROT_READ) = true
+    · simp only [h1, h1r, ↓reduceIte, hAs, Bool.and_false, Bool.false_eq_true, Nat.sub_zero]
+      by_cases h2 : (reclaimed == 0) = true <;> simp only [h2, Bool.false_eq_true, ↓reduceIte] <;> rfl
+    · simp only [h1, h1r, Bool.false_eq_true, ↓reduceIte, hAs, hData, Bool.and_false, Bool.or_self, Nat.sub_zero]
+      by_cases h2 : (!decide (size ≤ s.physMemAvail + reclaimed)) = true <;>
+        simp only [h2, Bool.false_eq_true, ↓reduceIte] <;> rfl
 
 private theorem execClockGettimeRel_def (s s' : State) :
     execClockGettimeRel s s' =
@@ -241,13 +248,19 @@ private theorem execClockGettimeRel_def (s s' : State) :
       let tp  := s.readReg64 Reg.x1
       if clk.toNat > 7 then
         s' = s.setStatus (.Exception "unmodeled clock_gettime clockid")
-      else if !s.mem.canWrite tp 16 then
+      else if !decide (tp.toNat + 16 ≤ USER_VA_LIMIT) then
         s' = (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
+      else if !s.mem.canWrite tp 16 then
+        if s.mem.canWrite tp 1 then
+          s' = s.setStatus (.Exception "unmodeled clock_gettime partial-fault tp")
+        else
+          s' = (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
       else
         ∃ ts : Timespec,
           s' = ((s.setMem (s.mem.writeBytes tp (encodeTimespec ts))).writeReg64 Reg.x0 0#64).advancePC := by
   unfold execClockGettimeRel AsmCore.execClockGettimeRel
   dsimp only [arm64Abi, arm64Args, CpuState.readReg32]
+  rw [show (BitVec.ofNat 64 USER_VA_LIMIT).toNat = USER_VA_LIMIT from rfl]
   rfl
 
 private theorem execGetrandomRel_def (s s' : State) :
@@ -310,7 +323,7 @@ private theorem execSchedGetaffinityRel_def (s s' : State) :
                   s' = ((s.setMem (s.mem.writeBytes mask outBytes)).writeReg64
                     Reg.x0 (BitVec.ofNat 64 retlen)).advancePC := by
   unfold execSchedGetaffinityRel AsmCore.execSchedGetaffinityRel
-  dsimp only [arm64Abi, arm64Args, CpuState.readReg32]
+  dsimp only [liftRel, arm64Abi, arm64Args, CpuState.readReg32]
   rw [show (BitVec.ofNat 64 USER_VA_LIMIT).toNat = USER_VA_LIMIT from rfl]
   rfl
 
@@ -319,14 +332,33 @@ private theorem execMmapRel_def (s s' : State) :
       let len := (s.readReg64 Reg.x1).toNat
       let prot := s.readReg64 Reg.x2
       let flags := s.readReg64 Reg.x3
-      if (prot != MMAP_PROT_RW && prot != MMAP_PROT_NONE) ||
-          (flags != MMAP_FLAGS_PRIVATE_ANON && flags != MMAP_FLAGS_PRIVATE_ANON_STACK &&
-            flags != MMAP_FLAGS_PRIVATE_ANON_FIXED) ||
+      if (prot != MMAP_PROT_RW && prot != MMAP_PROT_NONE && prot != MMAP_PROT_READ) ||
+          !mmapFlagsSupported flags ||
           s.readReg64 Reg.x5 != 0#64 then
-        s' = s.setStatus (.Exception "unmodeled mmap (only anonymous private mappings, PROT_NONE or PROT_READ|PROT_WRITE)")
+        s' = s.setStatus (.Exception "unmodeled mmap (only anonymous private mappings, PROT_NONE, PROT_READ, or PROT_READ|PROT_WRITE)")
       else if len == 0 then
         s' = (s.writeReg64 Reg.x0 (-EINVAL)).advancePC
-      else if flags == MMAP_FLAGS_PRIVATE_ANON_FIXED then
+      else if !decide (len ≤ 2 ^ 64 - PAGE_SIZE) then
+        s' = (s.writeReg64 Reg.x0 (-ENOMEM)).advancePC
+      else if (flags &&& MAP_FIXED_NOREPLACE) != 0#64 then
+        let addr := s.readReg64 Reg.x0
+        let size := pageAlignUp len
+        if !decide (addr.toNat + size ≤ 2 ^ 48) then
+          s' = (s.writeReg64 Reg.x0 (-ENOMEM)).advancePC
+        else if addr.toNat % PAGE_SIZE != 0 then
+          s' = (s.writeReg64 Reg.x0 (-EINVAL)).advancePC
+        else if addr.toNat < MMAP_MIN_ADDR then
+          if !s.mem.canMap addr size then
+            s' = (s.writeReg64 Reg.x0 (-EPERM)).advancePC ∨
+            s' = (s.writeReg64 Reg.x0 (-EACCES)).advancePC ∨
+            s' = (s.writeReg64 Reg.x0 (-EEXIST)).advancePC
+          else
+            s' = s.setStatus (.Exception "unmodeled MAP_FIXED_NOREPLACE address below MMAP_MIN_ADDR")
+        else if !s.mem.canMap addr size then
+          s' = (s.writeReg64 Reg.x0 (-EEXIST)).advancePC
+        else
+          s' = execMmapAt s addr size prot
+      else if (flags &&& MAP_FIXED) != 0#64 then
         let addr := s.readReg64 Reg.x0
         let size := pageAlignUp len
         if addr.toNat % PAGE_SIZE != 0 || addr.toNat < MMAP_MIN_ADDR ||
@@ -335,9 +367,9 @@ private theorem execMmapRel_def (s s' : State) :
         else if !s.mem.allPerm (fun p => !p.frozen) addr size then
           s' = s.setStatus (.Exception "MAP_FIXED on frozen memory")
         else
-          let reclaimed := s.mem.countRw addr size
           let oldMapped := s.mem.countPerm (fun p => p.mapped) addr size
           let oldData := s.mem.countDataRw s.os.isStackByte addr size
+          let reclaimed := s.mem.countRw addr size
           s' = applySyscallResult s (AsmCore.execMmapAt s.mem s.os addr size prot (s.mem.unmapNonFrozen addr size) reclaimed oldMapped oldData)
       else
         let size := pageAlignUp len
@@ -460,10 +492,11 @@ private theorem readReg64_execMmapAt_rw (s : State) (base : BitVec 64) (size : N
     (execMmapAt s base size MMAP_PROT_RW).physMemAvail = s.physMemAvail - size ∧
     (execMmapAt s base size MMAP_PROT_RW).status = .Running := by
   have hne : (MMAP_PROT_RW == MMAP_PROT_NONE) = false := by decide
+  have hner : (MMAP_PROT_RW == MMAP_PROT_READ) = false := by decide
   have hle : (!decide (size ≤ s.physMemAvail + 0)) = false := by
     simp only [Nat.add_zero, hmem, decide_true, Bool.not_true]
   rw [execMmapAt_def (hrlim := hrlim)]
-  simp only [hne, Bool.false_eq_true, ↓reduceIte, hle]
+  simp only [hne, hner, Bool.false_eq_true, ↓reduceIte, hle]
   refine ⟨?_, ?_, ?_⟩
   · simp [CpuState.advancePC, CpuState.writeReg64, CpuState.readReg64, RegFile.read, RegFile.write]
   · change s.physMemAvail + 0 - size = s.physMemAvail - size; omega
@@ -473,10 +506,11 @@ private theorem execMmapAt_rw_oom (s : State) (base : BitVec 64) (size : Nat)
     (hoom : ¬ size ≤ s.physMemAvail) (hrlim : s.os.rlimits = {} := by rfl) :
     execMmapAt s base size MMAP_PROT_RW = s.setStatus .OutOfMemory := by
   have hne : (MMAP_PROT_RW == MMAP_PROT_NONE) = false := by decide
+  have hner : (MMAP_PROT_RW == MMAP_PROT_READ) = false := by decide
   have hle : (!decide (size ≤ s.physMemAvail + 0)) = true := by
     simp only [Nat.add_zero, hoom, decide_false, Bool.not_false]
   rw [execMmapAt_def (hrlim := hrlim)]
-  simp only [hne, Bool.false_eq_true, ↓reduceIte, hle]
+  simp only [hne, hner, Bool.false_eq_true, ↓reduceIte, hle]
 
 /-! ## 1. Negative Rejection Tests (`¬ exec*Rel s bad`) -/
 
@@ -507,13 +541,14 @@ private theorem execMmapRel_nonfixed_rw_elim {m : Memory} {physMem : Nat} {bad :
   have hsz : pageAlignUp (4096#64 : BitVec 64).toNat = 4096 := by decide
   rw [hx1, hx2, hx3, hx5] at hrel
   simp only [
-    show ((MMAP_PROT_RW != MMAP_PROT_RW && MMAP_PROT_RW != MMAP_PROT_NONE) ||
-      (MMAP_FLAGS_PRIVATE_ANON != MMAP_FLAGS_PRIVATE_ANON &&
-        MMAP_FLAGS_PRIVATE_ANON != MMAP_FLAGS_PRIVATE_ANON_STACK &&
-        MMAP_FLAGS_PRIVATE_ANON != MMAP_FLAGS_PRIVATE_ANON_FIXED) ||
+    show ((MMAP_PROT_RW != MMAP_PROT_RW && MMAP_PROT_RW != MMAP_PROT_NONE &&
+        MMAP_PROT_RW != MMAP_PROT_READ) ||
+      !mmapFlagsSupported MMAP_FLAGS_PRIVATE_ANON ||
       0#64 != 0#64) = false by decide,
     show ((4096#64 : BitVec 64).toNat == 0) = false by decide,
-    show (MMAP_FLAGS_PRIVATE_ANON == MMAP_FLAGS_PRIVATE_ANON_FIXED) = false by decide,
+    show (!decide ((4096#64 : BitVec 64).toNat ≤ 2 ^ 64 - PAGE_SIZE)) = false by decide,
+    show ((MMAP_FLAGS_PRIVATE_ANON &&& MAP_FIXED_NOREPLACE) != 0#64) = false by decide,
+    show ((MMAP_FLAGS_PRIVATE_ANON &&& MAP_FIXED) != 0#64) = false by decide,
     Bool.false_eq_true, ↓reduceIte, hsz, hmem] at hrel
   exact hrel
 
@@ -1162,6 +1197,7 @@ theorem clock_gettime_rejects_nsec_overflow :
   rw [hx0, hx1] at hrel
   simp only [
     show ¬ ((1#32 : BitVec 32).toNat > 7) by decide,
+    show (!decide ((0x20000#64 : BitVec 64).toNat + 16 ≤ USER_VA_LIMIT)) = false by decide,
     show (!s.mem.canWrite 0x20000#64 16) = false by decide,
     Bool.false_eq_true, ↓reduceIte] at hrel
   rcases hrel with ⟨ts, heq⟩
@@ -1189,6 +1225,7 @@ theorem clock_gettime_rejects_nonzero_ret :
   rw [hx0, hx1] at hrel
   simp only [
     show ¬ ((0#32 : BitVec 32).toNat > 7) by decide,
+    show (!decide ((0x20000#64 : BitVec 64).toNat + 16 ≤ USER_VA_LIMIT)) = false by decide,
     show (!s.mem.canWrite 0x20000#64 16) = false by decide,
     Bool.false_eq_true, ↓reduceIte] at hrel
   rcases hrel with ⟨ts, heq⟩
@@ -1210,8 +1247,10 @@ theorem clock_gettime_rejects_non_efault_unwritable :
   rw [hx0, hx1] at hrel
   simp only [
     show ¬ ((0#32 : BitVec 32).toNat > 7) by decide,
+    show (!decide ((0x20000#64 : BitVec 64).toNat + 16 ≤ USER_VA_LIMIT)) = false by decide,
     show (!s.mem.canWrite 0x20000#64 16) = true by decide,
-    ↓reduceIte] at hrel
+    show (s.mem.canWrite 0x20000#64 1) = false by decide,
+    Bool.false_eq_true, ↓reduceIte] at hrel
   have hret : bad.readReg64 .x0 = 0#64 := by decide
   rw [hrel] at hret; revert hret; decide
 
@@ -1427,8 +1466,7 @@ private theorem read32_writeBytes_leBytes32 (m : Memory) (addr : BitVec 64) (w :
 
 private def opaqueFileFs : FsState :=
   let fs1 : FsState :=
-    { ({} : FsState) with
-      tree := ({} : FsState).tree.setInode 2 (some { mode := 0o644#16, content := .opaqueFile 10 }) }
+    FsState.ofTree (({} : FsState).tree.setInode 2 (some { mode := 0o644#16, content := .opaqueFile 10 }))
   fs1.setFd 3#64 (some { ino := 2, accMode := .rdonly, offset := 7, kind := .localFile })
 
 private def pread64OpaqueState : State :=
@@ -1866,10 +1904,6 @@ private theorem connect_unconn_tcp_elim (nb : Bool) {s' : State}
   have hcr : (!connectSockaddrMem.canRead 0x20000#64 16) = false := by decide
   have hfam : (word16OfBytesLE (connectSockaddrMem.readBytes 0x20000#64 2) 0 == 0#16) = false := by decide
   have hdec : decodeSockaddrIn? (connectSockaddrMem.readBytes 0x20000#64 16) = some loopbackPeer := by decide
-  have hfd : s.os.fs.fds 3#64 =
-      some { accMode := .rdwr, nonblock := nb, kind := .socket (.inet .stream .unconnected) } := by
-    change (unconnTcpFs nb).fds 3#64 = _
-    simp [unconnTcpFs, FsState.setFd]
   rw [ha0, ha1, ha2] at hrel
   dsimp only at hrel
   simp only [
@@ -2256,14 +2290,12 @@ theorem shutdown_unix_rejects_enotconn :
   unfold execShutdownRel AsmCore.execShutdownRel at hrel
   have ha0 : (arm64Args s).a0 = 3#64 := by decide
   have ha1 : (arm64Args s).a1 = 2#64 := by decide
-  have hfd : s.os.fs.fds 3#64 =
-      some { accMode := .rdwr, kind := .socket (.unix .stream) } := rfl
+  have hlk : s.os.fs.lookupFd ((3#64 : BitVec 64).truncate 32) =
+      .ok (3#64, { accMode := .rdwr, kind := .socket (.unix .stream) }) := rfl
   rw [ha0, ha1] at hrel
-  dsimp only [FsState.lookupFd] at hrel
+  dsimp only at hrel
+  rw [hlk] at hrel
   simp only [
-    show (((3#64 : BitVec 64).truncate 32).slt 0#32) = false by decide,
-    show (((3#64 : BitVec 64).truncate 32).zeroExtend 64) = 3#64 by decide,
-    hfd,
     show (((2#64 : BitVec 64).truncate 32 != SHUT_RD &&
       (2#64 : BitVec 64).truncate 32 != SHUT_WR &&
       (2#64 : BitVec 64).truncate 32 != SHUT_RDWR)) = false by decide,
@@ -2282,18 +2314,16 @@ theorem shutdown_rejects_how_3 :
   unfold execShutdownRel AsmCore.execShutdownRel at hrel
   have ha0 : (arm64Args s).a0 = 3#64 := by decide
   have ha1 : (arm64Args s).a1 = 3#64 := by decide
-  have hfd : s.os.fs.fds 3#64 =
-      some { accMode := .rdwr, kind := .socket (.inet .stream (.connected loopbackPeer)) } := rfl
+  have hlk : s.os.fs.lookupFd ((3#64 : BitVec 64).truncate 32) =
+      .ok (3#64, { accMode := .rdwr, kind := .socket (.inet .stream (.connected loopbackPeer)) }) := rfl
   rw [ha0, ha1] at hrel
-  dsimp only [FsState.lookupFd] at hrel
+  dsimp only at hrel
+  rw [hlk] at hrel
   simp only [
-    show (((3#64 : BitVec 64).truncate 32).slt 0#32) = false by decide,
-    show (((3#64 : BitVec 64).truncate 32).zeroExtend 64) = 3#64 by decide,
-    hfd,
     show (((3#64 : BitVec 64).truncate 32 != SHUT_RD &&
       (3#64 : BitVec 64).truncate 32 != SHUT_WR &&
       (3#64 : BitVec 64).truncate 32 != SHUT_RDWR)) = true by decide,
-    Bool.false_eq_true, ↓reduceIte] at hrel
+    ↓reduceIte] at hrel
   have hret : bad.readReg64 .x0 = 0#64 := readReg64_writeReg64_advancePC_x0 _ _
   rw [hrel, readReg64_applySyscallResult_retVal] at hret
   exact absurd hret (by decide)
@@ -2356,7 +2386,7 @@ theorem getrandom_error_uniqueness :
 /-- `mmap` deterministic error/trap paths (bad prot, bad flags, `len = 0`, `MAP_FIXED` frozen). -/
 theorem mmap_error_uniqueness :
     let mFrozen := Mem.empty.mapFresh 0x20000#64 4096 Perm.rx
-    let sBadProt := mkSyscallState Mem.empty 65536 SYS_MMAP 0#64 4096#64 0x1#64 MMAP_FLAGS_PRIVATE_ANON 0#64 0#64
+    let sBadProt := mkSyscallState Mem.empty 65536 SYS_MMAP 0#64 4096#64 0x4#64 MMAP_FLAGS_PRIVATE_ANON 0#64 0#64
     let sBadFlags := mkSyscallState Mem.empty 65536 SYS_MMAP 0#64 4096#64 MMAP_PROT_RW 0x1#64 0#64 0#64
     let sLen0 := mkSyscallState Mem.empty 65536 SYS_MMAP 0#64 0#64 MMAP_PROT_RW MMAP_FLAGS_PRIVATE_ANON 0#64 0#64
     let sFrozen := mkSyscallState mFrozen 65536 SYS_MMAP 0x20000#64 4096#64 MMAP_PROT_RW MMAP_FLAGS_PRIVATE_ANON_FIXED 0#64 0#64
@@ -2367,12 +2397,10 @@ theorem mmap_error_uniqueness :
   intro mFrozen sBadProt sBadFlags sLen0 sFrozen
   refine ⟨?_, ?_, ?_, ?_⟩
   · intro s' h; rw [execMmapRel_def] at h
-    have hx2 : sBadProt.readReg64 .x2 = 0x1#64 := by decide
+    have hx2 : sBadProt.readReg64 .x2 = 0x4#64 := by decide
     rw [hx2] at h
-    simp only [show ((0x1#64 != MMAP_PROT_RW && 0x1#64 != MMAP_PROT_NONE) ||
-      (sBadProt.readReg64 .x3 != MMAP_FLAGS_PRIVATE_ANON &&
-        sBadProt.readReg64 .x3 != MMAP_FLAGS_PRIVATE_ANON_STACK &&
-        sBadProt.readReg64 .x3 != MMAP_FLAGS_PRIVATE_ANON_FIXED) ||
+    simp only [show ((0x4#64 != MMAP_PROT_RW && 0x4#64 != MMAP_PROT_NONE && 0x4#64 != MMAP_PROT_READ) ||
+      !mmapFlagsSupported (sBadProt.readReg64 .x3) ||
       sBadProt.readReg64 .x5 != 0#64) = true by decide, ↓reduceIte] at h
     rw [h]; decide
   · intro s' h; rw [execMmapRel_def] at h
@@ -2380,9 +2408,9 @@ theorem mmap_error_uniqueness :
     have hx3 : sBadFlags.readReg64 .x3 = 0x1#64 := by decide
     have hx5 : sBadFlags.readReg64 .x5 = 0#64 := by decide
     rw [hx2, hx3, hx5] at h
-    simp only [show ((MMAP_PROT_RW != MMAP_PROT_RW && MMAP_PROT_RW != MMAP_PROT_NONE) ||
-      (0x1#64 != MMAP_FLAGS_PRIVATE_ANON && 0x1#64 != MMAP_FLAGS_PRIVATE_ANON_STACK &&
-        0x1#64 != MMAP_FLAGS_PRIVATE_ANON_FIXED) || 0#64 != 0#64) = true by decide, ↓reduceIte] at h
+    simp only [show ((MMAP_PROT_RW != MMAP_PROT_RW && MMAP_PROT_RW != MMAP_PROT_NONE &&
+        MMAP_PROT_RW != MMAP_PROT_READ) ||
+      !mmapFlagsSupported 0x1#64 || 0#64 != 0#64) = true by decide, ↓reduceIte] at h
     rw [h]; decide
   · intro s' h; rw [execMmapRel_def] at h
     have hx1 : sLen0.readReg64 .x1 = 0#64 := by decide
@@ -2390,10 +2418,9 @@ theorem mmap_error_uniqueness :
     have hx3 : sLen0.readReg64 .x3 = MMAP_FLAGS_PRIVATE_ANON := by decide
     have hx5 : sLen0.readReg64 .x5 = 0#64 := by decide
     rw [hx1, hx2, hx3, hx5] at h
-    simp only [show ((MMAP_PROT_RW != MMAP_PROT_RW && MMAP_PROT_RW != MMAP_PROT_NONE) ||
-        (MMAP_FLAGS_PRIVATE_ANON != MMAP_FLAGS_PRIVATE_ANON &&
-          MMAP_FLAGS_PRIVATE_ANON != MMAP_FLAGS_PRIVATE_ANON_STACK &&
-          MMAP_FLAGS_PRIVATE_ANON != MMAP_FLAGS_PRIVATE_ANON_FIXED) || 0#64 != 0#64) = false by decide,
+    simp only [show ((MMAP_PROT_RW != MMAP_PROT_RW && MMAP_PROT_RW != MMAP_PROT_NONE &&
+          MMAP_PROT_RW != MMAP_PROT_READ) ||
+        !mmapFlagsSupported MMAP_FLAGS_PRIVATE_ANON || 0#64 != 0#64) = false by decide,
       show ((0#64 : BitVec 64).toNat == 0) = true by decide, Bool.false_eq_true, ↓reduceIte] at h
     exact h
   · intro s' h; rw [execMmapRel_def] at h
@@ -2407,12 +2434,13 @@ theorem mmap_error_uniqueness :
       apply allPerm_eq_false_of_exists _ _ 0x20000#64 4096 0 (by omega)
       decide
     rw [hx0, hx1, hx2, hx3, hx5] at h
-    simp only [show ((MMAP_PROT_RW != MMAP_PROT_RW && MMAP_PROT_RW != MMAP_PROT_NONE) ||
-        (MMAP_FLAGS_PRIVATE_ANON_FIXED != MMAP_FLAGS_PRIVATE_ANON &&
-          MMAP_FLAGS_PRIVATE_ANON_FIXED != MMAP_FLAGS_PRIVATE_ANON_STACK &&
-          MMAP_FLAGS_PRIVATE_ANON_FIXED != MMAP_FLAGS_PRIVATE_ANON_FIXED) || 0#64 != 0#64) = false by decide,
+    simp only [show ((MMAP_PROT_RW != MMAP_PROT_RW && MMAP_PROT_RW != MMAP_PROT_NONE &&
+          MMAP_PROT_RW != MMAP_PROT_READ) ||
+        !mmapFlagsSupported MMAP_FLAGS_PRIVATE_ANON_FIXED || 0#64 != 0#64) = false by decide,
       show ((4096#64 : BitVec 64).toNat == 0) = false by decide,
-      show (MMAP_FLAGS_PRIVATE_ANON_FIXED == MMAP_FLAGS_PRIVATE_ANON_FIXED) = true by decide,
+      show (!decide ((4096#64 : BitVec 64).toNat ≤ 2 ^ 64 - PAGE_SIZE)) = false by decide,
+      show ((MMAP_FLAGS_PRIVATE_ANON_FIXED &&& MAP_FIXED_NOREPLACE) != 0#64) = false by decide,
+      show ((MMAP_FLAGS_PRIVATE_ANON_FIXED &&& MAP_FIXED) != 0#64) = true by decide,
       hsz,
       show ((0x20000#64 : BitVec 64).toNat % PAGE_SIZE != 0 ||
         (0x20000#64 : BitVec 64).toNat < MMAP_MIN_ADDR ||
@@ -2490,7 +2518,10 @@ theorem clock_gettime_error_uniqueness :
     have hx1 : sEfault.readReg64 .x1 = 0x20000#64 := by decide
     rw [hx0, hx1] at h
     simp only [show ¬ ((0#32 : BitVec 32).toNat > 7) by decide,
-      show (!sEfault.mem.canWrite 0x20000#64 16) = true by decide, ↓reduceIte] at h
+      show (!decide ((0x20000#64 : BitVec 64).toNat + 16 ≤ USER_VA_LIMIT)) = false by decide,
+      show (!sEfault.mem.canWrite 0x20000#64 16) = true by decide,
+      show (sEfault.mem.canWrite 0x20000#64 1) = false by decide,
+      Bool.false_eq_true, ↓reduceIte] at h
     exact h
 
 /-- `sched_getaffinity` deterministic `-EINVAL` paths (misaligned `len`, wrap-to-zero `len`). -/
@@ -2790,8 +2821,8 @@ theorem connect_error_uniqueness :
   refine ⟨?_, ?_, ?_, ?_⟩
   · intro s' h; unfold execConnectRel AsmCore.execConnectRel at h
     have ha0 : (arm64Args sBadFd).a0 = -1#64 := by decide
-    rw [ha0] at h; dsimp only [FsState.lookupFd] at h
-    simp only [show (((-1#64 : BitVec 64).truncate 32).slt 0#32) = true by decide, ↓reduceIte] at h
+    have hlk : sBadFd.os.fs.lookupFd ((-1#64 : BitVec 64).truncate 32) = .errno 9#64 := by decide
+    rw [ha0] at h; dsimp only at h; rw [hlk] at h
     exact h
   · intro s' h; unfold execConnectRel AsmCore.execConnectRel at h
     have ha0 : (arm64Args sBadLen).a0 = 3#64 := by decide
@@ -3018,17 +3049,14 @@ theorem getsockopt_error_uniqueness :
   refine ⟨?_, ?_, ?_, ?_⟩
   · intro s' h; unfold execGetsockoptRel AsmCore.execGetsockoptRel at h
     have ha0 : (arm64Args sBadFd).a0 = -1#64 := by decide
-    rw [ha0] at h; dsimp only [FsState.lookupFd] at h
-    simp only [show (((-1#64 : BitVec 64).truncate 32).slt 0#32) = true by decide, ↓reduceIte] at h
+    have hlk : sBadFd.os.fs.lookupFd ((-1#64 : BitVec 64).truncate 32) = .errno 9#64 := by decide
+    rw [ha0] at h; dsimp only at h; rw [hlk] at h
     exact h
   · intro s' h; unfold execGetsockoptRel AsmCore.execGetsockoptRel at h
     have ha0 : (arm64Args sNotSock).a0 = 3#64 := by decide
-    have hfd : sNotSock.os.fs.fds 3#64 =
-        some { ino := 2, accMode := .rdonly, offset := 7, kind := .localFile } := rfl
-    rw [ha0] at h; dsimp only [FsState.lookupFd] at h
-    simp only [show (((3#64 : BitVec 64).truncate 32).slt 0#32) = false by decide,
-      show (((3#64 : BitVec 64).truncate 32).zeroExtend 64) = 3#64 by decide,
-      hfd, Bool.false_eq_true, ↓reduceIte] at h
+    have hlk : sNotSock.os.fs.lookupFd ((3#64 : BitVec 64).truncate 32) =
+        .ok (3#64, { ino := 2, accMode := .rdonly, offset := 7, kind := .localFile }) := rfl
+    rw [ha0] at h; dsimp only at h; rw [hlk] at h
     exact h
   · intro s' h; unfold execGetsockoptRel AsmCore.execGetsockoptRel at h
     have ha0 : (arm64Args sNegLen).a0 = 3#64 := by decide
@@ -3073,110 +3101,1179 @@ theorem shutdown_error_uniqueness :
     let sNotSock := mkSyscallStateFs Mem.empty opaqueFileFs 65536 SYS_SHUTDOWN 3#64 2#64 0#64 0#64 0#64 0#64
     let sBadHow := mkSyscallStateFs Mem.empty pollSockFs 65536 SYS_SHUTDOWN 3#64 3#64 0#64 0#64 0#64 0#64
     let sUnconn := mkSyscallStateFs Mem.empty (unconnTcpFs false) 65536 SYS_SHUTDOWN 3#64 2#64 0#64 0#64 0#64 0#64
+    let osUnconnShut := sUnconn.os.setFs (sUnconn.os.fs.setFd 3#64
+      (some { accMode := .rdwr, nonblock := false,
+              kind := .socket (.inet .stream .unconnected), sockRcvShutdown := true }))
     let sCustom := mkSyscallStateFs Mem.empty customFdFs 65536 SYS_SHUTDOWN 3#64 0#64 0#64 0#64 0#64 0#64
     (∀ s', execShutdownRel sBadFd s' → s' = (sBadFd.writeReg64 .x0 (-EBADF)).advancePC) ∧
     (∀ s', execShutdownRel sNotSock s' → s' = (sNotSock.writeReg64 .x0 (-ENOTSOCK)).advancePC) ∧
     (∀ s', execShutdownRel sBadHow s' → s' = (sBadHow.writeReg64 .x0 (-EINVAL)).advancePC) ∧
-    (∀ s', execShutdownRel sUnconn s' → s' = (sUnconn.writeReg64 .x0 (-ENOTCONN)).advancePC) ∧
+    (∀ s', execShutdownRel sUnconn s' →
+      s' = applySyscallResult sUnconn (AsmCore.SyscallResult.retVal sUnconn.mem osUnconnShut (-ENOTCONN))) ∧
     (∀ s', execShutdownRel sCustom s' → s' = sCustom.setStatus (.Exception "unmodeled custom fd")) := by
-  intro sBadFd sNotSock sBadHow sUnconn sCustom
+  intro sBadFd sNotSock sBadHow sUnconn osUnconnShut sCustom
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · intro s' h; unfold execShutdownRel AsmCore.execShutdownRel at h
     have ha0 : (arm64Args sBadFd).a0 = -1#64 := by decide
-    rw [ha0] at h; dsimp only [FsState.lookupFd] at h
-    simp only [show (((-1#64 : BitVec 64).truncate 32).slt 0#32) = true by decide, ↓reduceIte] at h
+    have hlk : sBadFd.os.fs.lookupFd ((-1#64 : BitVec 64).truncate 32) = .errno 9#64 := by decide
+    rw [ha0] at h; dsimp only at h; rw [hlk] at h
     exact h
   · intro s' h; unfold execShutdownRel AsmCore.execShutdownRel at h
     have ha0 : (arm64Args sNotSock).a0 = 3#64 := by decide
-    have hfd : sNotSock.os.fs.fds 3#64 =
-        some { ino := 2, accMode := .rdonly, offset := 7, kind := .localFile } := rfl
-    rw [ha0] at h; dsimp only [FsState.lookupFd] at h
-    simp only [show (((3#64 : BitVec 64).truncate 32).slt 0#32) = false by decide,
-      show (((3#64 : BitVec 64).truncate 32).zeroExtend 64) = 3#64 by decide,
-      hfd, Bool.false_eq_true, ↓reduceIte] at h
+    have hlk : sNotSock.os.fs.lookupFd ((3#64 : BitVec 64).truncate 32) =
+        .ok (3#64, { ino := 2, accMode := .rdonly, offset := 7, kind := .localFile }) := rfl
+    rw [ha0] at h; dsimp only at h; rw [hlk] at h
     exact h
   · intro s' h; unfold execShutdownRel AsmCore.execShutdownRel at h
     have ha0 : (arm64Args sBadHow).a0 = 3#64 := by decide
     have ha1 : (arm64Args sBadHow).a1 = 3#64 := by decide
-    have hfd : sBadHow.os.fs.fds 3#64 = some { accMode := .rdwr, kind := .socket (.unix .stream) } := rfl
-    rw [ha0, ha1] at h; dsimp only [FsState.lookupFd] at h
-    simp only [show (((3#64 : BitVec 64).truncate 32).slt 0#32) = false by decide,
-      show (((3#64 : BitVec 64).truncate 32).zeroExtend 64) = 3#64 by decide,
-      hfd,
-      show (((3#64 : BitVec 64).truncate 32 != SHUT_RD &&
+    have hlk : sBadHow.os.fs.lookupFd ((3#64 : BitVec 64).truncate 32) =
+        .ok (3#64, { accMode := .rdwr, kind := .socket (.unix .stream) }) := rfl
+    rw [ha0, ha1] at h; dsimp only at h; rw [hlk] at h
+    simp only [show (((3#64 : BitVec 64).truncate 32 != SHUT_RD &&
         (3#64 : BitVec 64).truncate 32 != SHUT_WR &&
         (3#64 : BitVec 64).truncate 32 != SHUT_RDWR)) = true by decide,
-      Bool.false_eq_true, ↓reduceIte] at h
+      ↓reduceIte] at h
     exact h
   · intro s' h; unfold execShutdownRel AsmCore.execShutdownRel at h
     have ha0 : (arm64Args sUnconn).a0 = 3#64 := by decide
     have ha1 : (arm64Args sUnconn).a1 = 2#64 := by decide
-    have hfd : sUnconn.os.fs.fds 3#64 =
-        some { accMode := .rdwr, nonblock := false, kind := .socket (.inet .stream .unconnected) } := rfl
-    rw [ha0, ha1] at h; dsimp only [FsState.lookupFd] at h
-    simp only [show (((3#64 : BitVec 64).truncate 32).slt 0#32) = false by decide,
-      show (((3#64 : BitVec 64).truncate 32).zeroExtend 64) = 3#64 by decide,
-      hfd,
-      show (((2#64 : BitVec 64).truncate 32 != SHUT_RD &&
+    have hlk : sUnconn.os.fs.lookupFd ((3#64 : BitVec 64).truncate 32) =
+        .ok (3#64, { accMode := .rdwr, nonblock := false, kind := .socket (.inet .stream .unconnected) }) := rfl
+    rw [ha0, ha1] at h; dsimp only at h; rw [hlk] at h
+    simp only [show (((2#64 : BitVec 64).truncate 32 != SHUT_RD &&
         (2#64 : BitVec 64).truncate 32 != SHUT_WR &&
         (2#64 : BitVec 64).truncate 32 != SHUT_RDWR)) = false by decide,
+      show (((2#64 : BitVec 64).truncate 32 == SHUT_RD ||
+        (2#64 : BitVec 64).truncate 32 == SHUT_RDWR) && !false) = true by decide,
       Bool.false_eq_true, ↓reduceIte] at h
     exact h
   · intro s' h; unfold execShutdownRel AsmCore.execShutdownRel at h
     have ha0 : (arm64Args sCustom).a0 = 3#64 := by decide
-    have hfd : sCustom.os.fs.fds 3#64 = some { accMode := .rdwr, kind := .custom 0 } := rfl
-    rw [ha0] at h; dsimp only [FsState.lookupFd] at h
-    simp only [show (((3#64 : BitVec 64).truncate 32).slt 0#32) = false by decide,
-      show (((3#64 : BitVec 64).truncate 32).zeroExtend 64) = 3#64 by decide,
-      hfd, Bool.false_eq_true, ↓reduceIte] at h
+    have hlk : sCustom.os.fs.lookupFd ((3#64 : BitVec 64).truncate 32) =
+        .ok (3#64, { accMode := .rdwr, kind := .custom 0 }) := rfl
+    rw [ha0] at h; dsimp only at h; rw [hlk] at h
     exact h
 
 /-! ## 3. Demonic `StepReaches` & `ProcessRunsTo` Nondeterminism Tests -/
 
-private theorem stepReaches_mono {prog : Program} {p q : State → Prop} {s : State}
-    (hpq : ∀ sf, p sf → q sf) (h : StepReaches prog p s) : StepReaches prog q s := by
+private def isSimpleInstr : Instr → Bool
+  | .moveWide .. | .ldr .. | .str .. | .tbz .. | .cbz ..
+  | .addSubImm .. | .addSubShift .. | .bCond .. | .b .. => true
+  | _ => false
+
+private def isSimpleSvcNr (nr : BitVec 64) : Bool :=
+  nr == SYS_EXIT || nr == SYS_GETRANDOM || nr == SYS_MREMAP ||
+  nr == SYS_PPOLL || nr == SYS_CONNECT || nr == SYS_RECVFROM
+
+private def isSimpleSingleState (s : State) : Bool :=
+  match Program.pureMem.fetchState s with
+  | none => true
+  | some (.system false 0#16) => isSimpleSvcNr (s.readReg64 .x8)
+  | some inst => isSimpleInstr inst
+
+private theorem toThreadSingle_ofSingle (s : State) :
+    (MtState.ofSingle s).toThreadSingle (ThreadState.ofSingle s) = s := by
+  cases s with | mk regs vregs sp pc pstate mem tpidrEl0 fpsr fpcr tbi0 dit exclFails exclMon cpu sve icache status os =>
+  cases os
+  rfl
+
+private theorem procStatus_ofSingle (s : State) :
+    (MtState.ofSingle s).procStatus = s.status := by
+  cases h : s.status <;> simp [MtState.procStatus, MtState.ofSingle, SharedState.ofSingle, h]
+
+private theorem applyThreadSingle_ofSingle {s : State} (hrun : s.status = .Running)
+    (s' : State) (inv : Bool) :
+    (MtState.ofSingle s).applyThreadSingle mainTid (ThreadState.ofSingle s) s' s'.exclMon inv =
+      MtState.ofSingle s' := by
+  apply MtState.ext
+  · apply SharedState.ext
+    all_goals
+      try (simp [MtState.applyThreadSingle, MtState.ofSingle, SharedState.ofSingle]; done)
+    cases h' : s'.status <;>
+      simp [MtState.applyThreadSingle, MtState.ofSingle, SharedState.ofSingle, hrun, h']
+  · funext t
+    by_cases ht : t = mainTid
+    · subst ht
+      cases inv <;> simp [MtState.applyThreadSingle, MtState.ofSingle,
+        MtState.invalidateOtherMonitors, ThreadState.ofSingle]
+    · cases inv <;> simp [MtState.applyThreadSingle, MtState.ofSingle,
+        MtState.invalidateOtherMonitors, ht]
+
+private theorem noOtherLiveThreads_ofSingle (s : State) :
+    (MtState.ofSingle s).noOtherLiveThreads mainTid := by
+  intro t ts hne ht
+  simp [MtState.ofSingle, hne] at ht
+
+private theorem applyThreadExec_ofSingle {s : State} (hrun : s.status = .Running)
+    (inst : Instr) (s' : State) :
+    applyThreadExec (MtState.ofSingle s) mainTid (ThreadState.ofSingle s) inst s' =
+      MtState.ofSingle s' := by
+  unfold applyThreadExec
+  exact applyThreadSingle_ofSingle hrun s' _
+
+private theorem wrapSvcState_execExit (s : State) :
+    wrapSvcState s (execExit s) = { execExit s with exclMon := none } := by
+  have hmem : (⟨fun a => if (s.mem.perm a).frozen then s.mem.cells a else (execExit s).mem.cells a⟩ : Memory) = s.mem := by
+    cases hm : s.mem with | mk cells =>
+    congr 1; funext a
+    simp [execExit_def, CpuState.setStatus, hm]
+  have hic : (fun a => if ((s.mem.perm a).frozen && (s.icache a == .synced)) = true then ICacheState.synced else (execExit s).icache a) = s.icache := by
+    funext a
+    simp only [execExit_def, CpuState.setStatus]
+    by_cases h : ((s.mem.perm a).frozen && (s.icache a == .synced)) = true
+    · simp only [h, ↓reduceIte]
+      have h2 := (Bool.and_eq_true _ _).mp h
+      exact (beq_iff_eq.mp h2.2).symm
+    · simp only [h, Bool.false_eq_true, ↓reduceIte]
+  simp only [wrapSvcState, hmem, hic]
+  simp [execExit_def, CpuState.setStatus]
+
+private theorem standard_exit (s s' : State) (hnr : s.readReg64 .x8 = SYS_EXIT) :
+    Syscall.standard s s' = (s' = execExit s) := by
+  dsimp only [Syscall.standard, Syscall.dispatch]; rw [hnr]; rfl
+
+private theorem evalSvcRel_exclMon_none {OsExt VmExt : Type}
+    {svc : SvcRel OsExt VmExt} {s s' : CpuState OsExt VmExt}
+    (h : evalSvcRel svc s s') : s'.exclMon = none := by
+  rcases h with ⟨_, _, _, _, _, rfl⟩
+  rfl
+
+private theorem mtSvcStep_ofSingle_iff {s : State} (hrun : s.status = .Running)
+    (hnr : isSimpleSvcNr (s.readReg64 .x8) = true) {ms' : MtState} :
+    MtSvcStep Program.pureMem (MtState.ofSingle s) mainTid (ThreadState.ofSingle s) ms' ↔
+      ∃ s', evalSvcRel Program.pureMem.svc s s' ∧ ms' = MtState.ofSingle s' := by
+  unfold MtSvcStep
+  simp only [toThreadSingle_ofSingle, Program.pureMem, Program.pureWithSvc]
+  by_cases hexit : s.readReg64 .x8 = SYS_EXIT
+  · have hnotclone : (SYS_EXIT == SYS_CLONE) = false := by decide
+    simp only [hexit, hnotclone, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true,
+      MtExitThreadStep, toThreadSingle_ofSingle]
+    constructor
+    · rintro ⟨isLast, sve', hvl, hmp, hisLast, hms'⟩
+      have hlast : isLast = true := hisLast.mpr (noOtherLiveThreads_ofSingle s)
+      subst hlast
+      simp only [Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hms'
+      refine ⟨{ execExit s with exclMon := none, sve := sve' }, ?_, ?_⟩
+      · refine ⟨execExit s, sve', ?_, hvl, hmp, by rw [wrapSvcState_execExit]⟩
+        change Syscall.standard s (execExit s)
+        exact (standard_exit s (execExit s) hexit).mpr rfl
+      · rw [hms']
+        apply MtState.ext
+        · apply SharedState.ext <;>
+            simp [MtState.ofSingle, SharedState.ofSingle, execExit_def, CpuState.setStatus]
+        · funext t
+          by_cases ht : t = mainTid
+          · subst ht
+            simp [MtState.ofSingle, ThreadState.ofSingle, execExit_def, CpuState.setStatus]
+          · simp [MtState.ofSingle, ht]
+    · rintro ⟨s', ⟨sRaw, sve', hrel, hvl, hmp, rfl⟩, rfl⟩
+      change Syscall.standard s sRaw at hrel
+      rw [standard_exit s sRaw hexit] at hrel
+      subst hrel
+      rw [wrapSvcState_execExit]
+      refine ⟨true, sve', hvl, hmp, ⟨fun _ => noOtherLiveThreads_ofSingle s, fun _ => rfl⟩, ?_⟩
+      simp only [Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+      apply MtState.ext
+      · apply SharedState.ext <;>
+          simp [MtState.ofSingle, SharedState.ofSingle, execExit_def, CpuState.setStatus]
+      · funext t
+        by_cases ht : t = mainTid
+        · subst ht
+          simp [MtState.ofSingle, ThreadState.ofSingle, execExit_def, CpuState.setStatus]
+        · simp [MtState.ofSingle, ht]
+  · have hbeq_exit : (s.readReg64 .x8 == SYS_EXIT) = false := beq_false_of_ne hexit
+    simp only [isSimpleSvcNr, hbeq_exit, Bool.false_or, Bool.or_eq_true, beq_iff_eq] at hnr
+    have hmono : (MtState.ofSingle s).shared.monoNs = none := rfl
+    have hnot_mt : ∀ nr,
+        (nr = SYS_GETRANDOM ∨ nr = SYS_MREMAP ∨ nr = SYS_PPOLL ∨ nr = SYS_CONNECT ∨ nr = SYS_RECVFROM) →
+        (nr == SYS_CLONE) = false ∧ (nr == SYS_EXIT) = false ∧ (nr == SYS_EXIT_GROUP) = false ∧
+        (nr == SYS_GETTID) = false ∧ (nr == SYS_SET_TID_ADDRESS) = false ∧ (nr == SYS_FUTEX) = false ∧
+        (nr == SYS_TGKILL) = false ∧ (nr == SYS_RT_SIGPROCMASK) = false ∧
+        (nr == SYS_RT_SIGRETURN) = false ∧ (nr == SYS_RT_SIGACTION) = false ∧
+        (nr == SYS_CLOCK_GETTIME) = false ∧ (nr == SYS_TKILL) = false := by
+      intro nr h
+      rcases h with rfl | rfl | rfl | rfl | rfl <;> decide
+    have hnr' : s.readReg64 .x8 = SYS_GETRANDOM ∨ s.readReg64 .x8 = SYS_MREMAP ∨
+        s.readReg64 .x8 = SYS_PPOLL ∨ s.readReg64 .x8 = SYS_CONNECT ∨
+        s.readReg64 .x8 = SYS_RECVFROM := by
+      rcases hnr with (((h | h) | h) | h) | h
+      · exact Or.inl h
+      · exact Or.inr (Or.inl h)
+      · exact Or.inr (Or.inr (Or.inl h))
+      · exact Or.inr (Or.inr (Or.inr (Or.inl h)))
+      · exact Or.inr (Or.inr (Or.inr (Or.inr h)))
+    have ⟨hc1, hc2, hc3, hc4, hc5, hc6, hc7, hc8, hc9, hc10, hc11, hc12⟩ :=
+      hnot_mt (s.readReg64 .x8) hnr'
+    simp only [hc1, hc2, hc3, hc4, hc5, hc6, hc7, hc8, hc9, hc10, hc11, hc12, hmono,
+      Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+    constructor
+    · rintro ⟨s', heval, rfl⟩
+      have hmon := evalSvcRel_exclMon_none heval
+      refine ⟨s', heval, ?_⟩
+      rw [← hmon]
+      exact applyThreadSingle_ofSingle hrun s' true
+    · rintro ⟨s', heval, rfl⟩
+      have hmon := evalSvcRel_exclMon_none heval
+      refine ⟨s', heval, ?_⟩
+      rw [← hmon]
+      exact (applyThreadSingle_ofSingle hrun s' true).symm
+
+private theorem execInstPure_os_of_isSimpleInstr {inst : Instr} {s : State}
+    (h : isSimpleInstr inst = true) :
+    (execInstPure inst s).os = s.os := by
+  cases inst <;> simp only [isSimpleInstr] at h <;> try cases h
+  all_goals
+    simp only [execInstPure, execMoveWide, execLdr, execStr, execAddSubImm, execAddSubShift,
+      CpuState.writeReg, CpuState.writeReg64, CpuState.storeMem,
+      CpuState.setPState, CpuState.advancePC, CpuState.setPC, CpuState.setStatus]
+    repeat (first | rfl | split)
+
+private theorem execInst_os_of_isSimpleInstr {inst : Instr} {s s' : State}
+    (h : isSimpleInstr inst = true) (hr : (execInst inst s).Rel s') :
+    s'.os = s.os := by
+  unfold execInst at hr
+  cases hmp : s.sve.pendingMovprfx with
+  | none =>
+    simp only [hmp, execInstCore] at hr
+    split at hr
+    · simp [isSimpleInstr] at h
+    · rw [ExecResult.Rel] at hr; rw [hr]; exact execInstPure_os_of_isSimpleInstr h
+  | some mp =>
+    simp only [hmp] at hr
+    split at hr
+    · simp only [execInstCore] at hr
+      split at hr
+      · simp [isSimpleInstr] at h
+      · rw [ExecResult.Rel] at hr; rw [hr]; exact execInstPure_os_of_isSimpleInstr h
+    · rw [ExecResult.Rel] at hr; rw [hr]; rfl
+
+private theorem applySyscallResult_os (s : State) (r : AsmCore.SyscallResult) :
+    (applySyscallResult s r).os = r.os := by
+  unfold applySyscallResult
+  split <;> rfl
+
+private theorem execGetrandomRel_sigPending {abi args mem os} {post : SyscallResult → Prop}
+    (h : AsmCore.execGetrandomRel abi args mem os post) :
+    ∃ r, post r ∧ r.os.sigPending = os.sigPending := by
+  unfold AsmCore.execGetrandomRel at h
+  dsimp +zetaHave only at h
+  split at h; · exact ⟨_, h, rfl⟩
+  split at h; · exact ⟨_, h, rfl⟩
+  split at h
+  · split at h <;> exact ⟨_, h, rfl⟩
+  split at h
+  · split at h <;> exact ⟨_, h, rfl⟩
+  rcases h with ⟨_, _, hp⟩; exact ⟨_, hp, rfl⟩
+
+private theorem ite_elim {c : Prop} [inst : Decidable c] {A B Q : Prop}
+    (h : if c then A else B) (hA : A → Q) (hB : B → Q) : Q := by
+  cases inst with
+  | isTrue _ => exact hA h
+  | isFalse _ => exact hB h
+
+private theorem execMremapRel_sigPending {abi args mem os} {post : SyscallResult → Prop}
+    (h : AsmCore.execMremapRel abi args mem os post) :
+    ∃ r, post r ∧ r.os.sigPending = os.sigPending := by
+  unfold AsmCore.execMremapRel at h
+  refine ite_elim h (fun h => ⟨_, h, rfl⟩) fun h => ?_
+  refine ite_elim h (fun h => ⟨_, h, rfl⟩) fun h => ?_
+  refine ite_elim h (fun h => ⟨_, h, rfl⟩) fun h => ?_
+  rcases h with hp | h
+  · exact ⟨_, hp, rfl⟩
+  refine ite_elim h (fun h => ?_) fun h => ?_
+  · refine ite_elim h (fun h => ⟨_, h, rfl⟩) fun h => ?_
+    refine ite_elim h (fun h => ⟨_, h, rfl⟩) fun h => ?_
+    exact ite_elim h (fun h => ⟨_, h, rfl⟩) (fun h => ⟨_, h, rfl⟩)
+  refine ite_elim h (fun h => ⟨_, h, rfl⟩) fun h => ?_
+  refine ite_elim h (fun h => ⟨_, h, rfl⟩) fun h => ?_
+  refine ite_elim h (fun h => ⟨_, h, rfl⟩) fun h => ?_
+  refine ite_elim h (fun h => ⟨_, h, rfl⟩) fun h => ?_
+  rcases h with hp | h
+  · exact ⟨_, hp, rfl⟩
+  refine ite_elim h (fun h => ?_) fun h => ?_
+  · refine ite_elim h (fun h => ⟨_, h, rfl⟩) fun h => ?_
+    refine ite_elim h (fun h => ⟨_, h, rfl⟩) fun h => ?_
+    refine ite_elim h (fun h => ⟨_, h, rfl⟩) fun h => ?_
+    exact ite_elim h (fun h => ⟨_, h, rfl⟩) (fun h => ⟨_, h, rfl⟩)
+  refine ite_elim h (fun h => ⟨_, h, rfl⟩) fun h => ?_
+  rcases h with ⟨_, _, hp⟩ | ⟨_, hp⟩
+  · exact ⟨_, hp, by split <;> rfl⟩
+  · exact ⟨_, hp, rfl⟩
+
+private theorem execPpollRel_sigPending {abi args mem os} {post : SyscallResult → Prop}
+    (h : AsmCore.execPpollRel abi args mem os post) :
+    ∃ r, post r ∧ r.os.sigPending = os.sigPending := by
+  unfold AsmCore.execPpollRel at h
+  have hFinish : ∀ (tvSec tvNsec : BitVec 64) (isZero : Bool) (m1 : Memory) (ret : BitVec 64),
+      (if args.a2 == 0#64 || isZero then post (SyscallResult.retVal m1 os ret)
+       else if !mem.canWrite args.a2 16 then
+         if !mem.canWrite args.a2 1 then post (SyscallResult.retVal m1 os ret)
+         else post (SyscallResult.trap mem os "unmodeled ppoll partial tsp writeback fault")
+       else ∃ remSec remNsec : BitVec 64,
+         !remSec.slt 0#64 ∧ !remNsec.slt 0#64 ∧ remNsec.toNat < NSEC_PER_SEC ∧
+         (remSec.slt tvSec ∨ (remSec = tvSec ∧ !tvNsec.slt remNsec)) ∧
+         post (SyscallResult.retVal (m1.writeBytes args.a2 (leBytes64 remSec ++ leBytes64 remNsec)) os ret)) →
+      ∃ r, post r ∧ r.os.sigPending = os.sigPending := by
+    intro tvSec tvNsec isZero m1 ret hf
+    split at hf; · exact ⟨_, hf, rfl⟩
+    split at hf
+    · split at hf <;> exact ⟨_, hf, rfl⟩
+    rcases hf with ⟨_, _, _, _, _, _, hp⟩; exact ⟨_, hp, rfl⟩
+  have hCheck : ∀ (tvSec tvNsec : BitVec 64) (isZero : Bool),
+      (let ufds := args.a0
+       let nfds := (args.a1.truncate 32).toNat
+       let tsp := args.a2
+       let sigmask := args.a3
+       let sigsetsize := args.a4
+       let vaLim := abi.userVaLimit.toNat
+       let finishTsp (tvSec tvNsec : BitVec 64) (isZeroTimeout : Bool) (m1 : Memory) (ret : BitVec 64) : Prop :=
+         if tsp == 0#64 || isZeroTimeout then post (SyscallResult.retVal m1 os ret)
+         else if !mem.canWrite tsp 16 then
+           if !mem.canWrite tsp 1 then post (SyscallResult.retVal m1 os ret)
+           else post (SyscallResult.trap mem os "unmodeled ppoll partial tsp writeback fault")
+         else ∃ remSec remNsec : BitVec 64,
+           !remSec.slt 0#64 ∧ !remNsec.slt 0#64 ∧ remNsec.toNat < NSEC_PER_SEC ∧
+           (remSec.slt tvSec ∨ (remSec = tvSec ∧ !tvNsec.slt remNsec)) ∧
+           post (SyscallResult.retVal (m1.writeBytes tsp (leBytes64 remSec ++ leBytes64 remNsec)) os ret)
+       if sigmask != 0#64 && sigsetsize != 8#64 then post (SyscallResult.retVal mem os (-EINVAL))
+       else if sigmask != 0#64 then
+         if !decide (sigmask.toNat + 8 ≤ 2 ^ 64) || !mem.allPerm (·.r) sigmask 8 then
+           post (SyscallResult.retVal mem os EFAULT_RET)
+         else post (SyscallResult.trap mem os "unmodeled ppoll (non-null sigmask)")
+       else if nfds > FsState.maxOpenFds then finishTsp tvSec tvNsec isZero mem (-EINVAL)
+       else if nfds == 0 then
+         if !decide (ufds.toNat ≤ vaLim) then finishTsp tvSec tvNsec isZero mem EFAULT_RET
+         else if isZero then post (SyscallResult.retVal mem os 0#64)
+         else if tsp == 0#64 then post (SyscallResult.trap mem os "unmodeled ppoll (null timeout)")
+         else finishTsp tvSec tvNsec false mem 0#64 ∨ finishTsp tvSec tvNsec false mem (-EINTR)
+       else if !decide (ufds.toNat + nfds * 8 ≤ 2 ^ 64) || !mem.allPerm (·.r) ufds (nfds * 8) then
+         finishTsp tvSec tvNsec isZero mem EFAULT_RET
+       else if !mem.canRead ufds (nfds * 8) then
+         post (SyscallResult.trap mem os "ppoll ufds in lazy-free memory")
+       else
+         let runRel : Prop :=
+           let allRelOk := (List.range nfds).all fun i =>
+             let entry := ufds + BitVec.ofNat 64 (i * 8)
+             let fd := mem.read32 entry
+             let events := mem.read16 (entry + 4#64)
+             if fd.slt 0#32 then true
+             else match os.fs.fds (fd.zeroExtend 64) with
+               | none => !decide (fd.toNat < 3) || os.fs.isStdioClosed fd.toNat
+               | some desc => match desc.kind with
+                 | .oPath => true
+                 | .socket sock => sock.isPollable && (events &&& ~~~(POLLIN ||| POLLOUT ||| POLLERR ||| POLLHUP)) == 0#16
+                 | _ => false
+           let hasPollableSock := (List.range nfds).any fun i =>
+             let fd := mem.read32 (ufds + BitVec.ofNat 64 (i * 8))
+             if fd.slt 0#32 then false
+             else match os.fs.fds (fd.zeroExtend 64) with
+               | some desc => match desc.kind with | .socket sock => sock.isPollable | _ => false
+               | none => false
+           if allRelOk && hasPollableSock then
+             if !allPpollReventsWritable mem ufds nfds then
+               if !anyPpollReventsWritable mem ufds nfds then finishTsp tvSec tvNsec isZero mem EFAULT_RET
+               else post (SyscallResult.trap mem os "unmodeled ppoll partial revents fault")
+             else if isZero then
+               ∃ revs : List (BitVec 16), revs.length = nfds ∧ ValidPollRevents os.fs ufds mem revs ∧
+                 post (SyscallResult.retVal (writePollRevents mem ufds revs) os (BitVec.ofNat 64 (revs.countP (· != 0#16))))
+             else if tsp == 0#64 then
+               post (SyscallResult.retVal (writePollRevents mem ufds (List.replicate nfds 0#16)) os (-EINTR)) ∨
+               ∃ revs : List (BitVec 16), revs.length = nfds ∧ ValidPollRevents os.fs ufds mem revs ∧
+                 revs.countP (· != 0#16) > 0 ∧
+                 post (SyscallResult.retVal (writePollRevents mem ufds revs) os (BitVec.ofNat 64 (revs.countP (· != 0#16))))
+             else
+               finishTsp tvSec tvNsec false (writePollRevents mem ufds (List.replicate nfds 0#16)) (-EINTR) ∨
+               ∃ revs : List (BitVec 16), revs.length = nfds ∧ ValidPollRevents os.fs ufds mem revs ∧
+                 finishTsp tvSec tvNsec false (writePollRevents mem ufds revs) (BitVec.ofNat 64 (revs.countP (· != 0#16)))
+           else if tsp == 0#64 then post (SyscallResult.trap mem os "unmodeled ppoll (null timeout)")
+           else if !isZero then post (SyscallResult.trap mem os "unmodeled ppoll (non-zero timeout)")
+           else post (SyscallResult.trap mem os "unmodeled ppoll")
+         if isZero then
+           match evalPpollEntries os.fs mem ufds nfds 0 0 with
+           | some (m', count) =>
+             if !allPpollReventsWritable mem ufds nfds then
+               if !anyPpollReventsWritable mem ufds nfds then post (SyscallResult.retVal mem os EFAULT_RET)
+               else post (SyscallResult.trap mem os "unmodeled ppoll partial revents fault")
+             else post (SyscallResult.retVal m' os (BitVec.ofNat 64 count))
+           | none => runRel
+         else runRel) →
+      ∃ r, post r ∧ r.os.sigPending = os.sigPending := by
+    intro tvSec tvNsec isZero hc
+    let ufds := args.a0
+    let nfds := (args.a1.truncate 32).toNat
+    let tsp := args.a2
+    let sigmask := args.a3
+    let sigsetsize := args.a4
+    let vaLim := abi.userVaLimit.toNat
+    let finishTsp (tvSec tvNsec : BitVec 64) (isZeroTimeout : Bool) (m1 : Memory) (ret : BitVec 64) : Prop :=
+      if tsp == 0#64 || isZeroTimeout then post (SyscallResult.retVal m1 os ret)
+      else if !mem.canWrite tsp 16 then
+        if !mem.canWrite tsp 1 then post (SyscallResult.retVal m1 os ret)
+        else post (SyscallResult.trap mem os "unmodeled ppoll partial tsp writeback fault")
+      else ∃ remSec remNsec : BitVec 64,
+        !remSec.slt 0#64 ∧ !remNsec.slt 0#64 ∧ remNsec.toNat < NSEC_PER_SEC ∧
+        (remSec.slt tvSec ∨ (remSec = tvSec ∧ !tvNsec.slt remNsec)) ∧
+        post (SyscallResult.retVal (m1.writeBytes tsp (leBytes64 remSec ++ leBytes64 remNsec)) os ret)
+    let allRelOk := (List.range nfds).all fun i =>
+      let entry := ufds + BitVec.ofNat 64 (i * 8)
+      let fd := mem.read32 entry
+      let events := mem.read16 (entry + 4#64)
+      if fd.slt 0#32 then true
+      else match os.fs.fds (fd.zeroExtend 64) with
+        | none => !decide (fd.toNat < 3) || os.fs.isStdioClosed fd.toNat
+        | some desc => match desc.kind with
+          | .oPath => true
+          | .socket sock => sock.isPollable && (events &&& ~~~(POLLIN ||| POLLOUT ||| POLLERR ||| POLLHUP)) == 0#16
+          | _ => false
+    let hasPollableSock := (List.range nfds).any fun i =>
+      let fd := mem.read32 (ufds + BitVec.ofNat 64 (i * 8))
+      if fd.slt 0#32 then false
+      else match os.fs.fds (fd.zeroExtend 64) with
+        | some desc => match desc.kind with | .socket sock => sock.isPollable | _ => false
+        | none => false
+    let runRel : Prop :=
+      if allRelOk && hasPollableSock then
+        if !allPpollReventsWritable mem ufds nfds then
+          if !anyPpollReventsWritable mem ufds nfds then finishTsp tvSec tvNsec isZero mem EFAULT_RET
+          else post (SyscallResult.trap mem os "unmodeled ppoll partial revents fault")
+        else if isZero then
+          ∃ revs : List (BitVec 16), revs.length = nfds ∧ ValidPollRevents os.fs ufds mem revs ∧
+            post (SyscallResult.retVal (writePollRevents mem ufds revs) os (BitVec.ofNat 64 (revs.countP (· != 0#16))))
+        else if tsp == 0#64 then
+          post (SyscallResult.retVal (writePollRevents mem ufds (List.replicate nfds 0#16)) os (-EINTR)) ∨
+          ∃ revs : List (BitVec 16), revs.length = nfds ∧ ValidPollRevents os.fs ufds mem revs ∧
+            revs.countP (· != 0#16) > 0 ∧
+            post (SyscallResult.retVal (writePollRevents mem ufds revs) os (BitVec.ofNat 64 (revs.countP (· != 0#16))))
+        else
+          finishTsp tvSec tvNsec false (writePollRevents mem ufds (List.replicate nfds 0#16)) (-EINTR) ∨
+          ∃ revs : List (BitVec 16), revs.length = nfds ∧ ValidPollRevents os.fs ufds mem revs ∧
+            finishTsp tvSec tvNsec false (writePollRevents mem ufds revs) (BitVec.ofNat 64 (revs.countP (· != 0#16)))
+      else if tsp == 0#64 then post (SyscallResult.trap mem os "unmodeled ppoll (null timeout)")
+      else if !isZero then post (SyscallResult.trap mem os "unmodeled ppoll (non-zero timeout)")
+      else post (SyscallResult.trap mem os "unmodeled ppoll")
+    have hRun : runRel → ∃ r, post r ∧ r.os.sigPending = os.sigPending := by
+      intro hrr
+      dsimp only [runRel] at hrr
+      split at hrr
+      · split at hrr
+        · split at hrr; · exact hFinish _ _ _ _ _ hrr
+          · exact ⟨_, hrr, rfl⟩
+        split at hrr; · rcases hrr with ⟨_, _, _, hp⟩; exact ⟨_, hp, rfl⟩
+        split at hrr
+        · rcases hrr with hp | ⟨_, _, _, _, hp⟩ <;> exact ⟨_, hp, rfl⟩
+        · rcases hrr with hf | ⟨_, _, _, hf⟩ <;> exact hFinish _ _ _ _ _ hf
+      · split at hrr; · exact ⟨_, hrr, rfl⟩
+        split at hrr <;> exact ⟨_, hrr, rfl⟩
+    change
+      (if sigmask != 0#64 && sigsetsize != 8#64 then post (SyscallResult.retVal mem os (-EINVAL))
+       else if sigmask != 0#64 then
+         if !decide (sigmask.toNat + 8 ≤ 2 ^ 64) || !mem.allPerm (·.r) sigmask 8 then
+           post (SyscallResult.retVal mem os EFAULT_RET)
+         else post (SyscallResult.trap mem os "unmodeled ppoll (non-null sigmask)")
+       else if nfds > FsState.maxOpenFds then finishTsp tvSec tvNsec isZero mem (-EINVAL)
+       else if nfds == 0 then
+         if !decide (ufds.toNat ≤ vaLim) then finishTsp tvSec tvNsec isZero mem EFAULT_RET
+         else if isZero then post (SyscallResult.retVal mem os 0#64)
+         else if tsp == 0#64 then post (SyscallResult.trap mem os "unmodeled ppoll (null timeout)")
+         else finishTsp tvSec tvNsec false mem 0#64 ∨ finishTsp tvSec tvNsec false mem (-EINTR)
+       else if !decide (ufds.toNat + nfds * 8 ≤ 2 ^ 64) || !mem.allPerm (·.r) ufds (nfds * 8) then
+         finishTsp tvSec tvNsec isZero mem EFAULT_RET
+       else if !mem.canRead ufds (nfds * 8) then
+         post (SyscallResult.trap mem os "ppoll ufds in lazy-free memory")
+       else if isZero then
+         match evalPpollEntries os.fs mem ufds nfds 0 0 with
+         | some (m', count) =>
+           if !allPpollReventsWritable mem ufds nfds then
+             if !anyPpollReventsWritable mem ufds nfds then post (SyscallResult.retVal mem os EFAULT_RET)
+             else post (SyscallResult.trap mem os "unmodeled ppoll partial revents fault")
+           else post (SyscallResult.retVal m' os (BitVec.ofNat 64 count))
+         | none => runRel
+       else runRel) at hc
+    split at hc; · exact ⟨_, hc, rfl⟩
+    split at hc; · split at hc <;> exact ⟨_, hc, rfl⟩
+    split at hc; · exact hFinish _ _ _ _ _ hc
+    split at hc
+    · split at hc; · exact hFinish _ _ _ _ _ hc
+      split at hc; · exact ⟨_, hc, rfl⟩
+      split at hc; · exact ⟨_, hc, rfl⟩
+      rcases hc with hf | hf <;> exact hFinish _ _ _ _ _ hf
+    split at hc; · exact hFinish _ _ _ _ _ hc
+    split at hc; · exact ⟨_, hc, rfl⟩
+    split at hc
+    · split at hc
+      · split at hc
+        · split at hc <;> exact ⟨_, hc, rfl⟩
+        · exact ⟨_, hc, rfl⟩
+      · exact hRun hc
+    · exact hRun hc
+  let checkPostTsp (tvSec tvNsec : BitVec 64) (isZero : Bool) : Prop :=
+    let ufds := args.a0
+    let nfds := (args.a1.truncate 32).toNat
+    let tsp := args.a2
+    let sigmask := args.a3
+    let sigsetsize := args.a4
+    let vaLim := abi.userVaLimit.toNat
+    let finishTsp (tvSec tvNsec : BitVec 64) (isZeroTimeout : Bool) (m1 : Memory) (ret : BitVec 64) : Prop :=
+      if tsp == 0#64 || isZeroTimeout then post (SyscallResult.retVal m1 os ret)
+      else if !mem.canWrite tsp 16 then
+        if !mem.canWrite tsp 1 then post (SyscallResult.retVal m1 os ret)
+        else post (SyscallResult.trap mem os "unmodeled ppoll partial tsp writeback fault")
+      else ∃ remSec remNsec : BitVec 64,
+        !remSec.slt 0#64 ∧ !remNsec.slt 0#64 ∧ remNsec.toNat < NSEC_PER_SEC ∧
+        (remSec.slt tvSec ∨ (remSec = tvSec ∧ !tvNsec.slt remNsec)) ∧
+        post (SyscallResult.retVal (m1.writeBytes tsp (leBytes64 remSec ++ leBytes64 remNsec)) os ret)
+    if sigmask != 0#64 && sigsetsize != 8#64 then post (SyscallResult.retVal mem os (-EINVAL))
+    else if sigmask != 0#64 then
+      if !decide (sigmask.toNat + 8 ≤ 2 ^ 64) || !mem.allPerm (·.r) sigmask 8 then
+        post (SyscallResult.retVal mem os EFAULT_RET)
+      else post (SyscallResult.trap mem os "unmodeled ppoll (non-null sigmask)")
+    else if nfds > FsState.maxOpenFds then finishTsp tvSec tvNsec isZero mem (-EINVAL)
+    else if nfds == 0 then
+      if !decide (ufds.toNat ≤ vaLim) then finishTsp tvSec tvNsec isZero mem EFAULT_RET
+      else if isZero then post (SyscallResult.retVal mem os 0#64)
+      else if tsp == 0#64 then post (SyscallResult.trap mem os "unmodeled ppoll (null timeout)")
+      else finishTsp tvSec tvNsec false mem 0#64 ∨ finishTsp tvSec tvNsec false mem (-EINTR)
+    else if !decide (ufds.toNat + nfds * 8 ≤ 2 ^ 64) || !mem.allPerm (·.r) ufds (nfds * 8) then
+      finishTsp tvSec tvNsec isZero mem EFAULT_RET
+    else if !mem.canRead ufds (nfds * 8) then
+      post (SyscallResult.trap mem os "ppoll ufds in lazy-free memory")
+    else
+      let runRel : Prop :=
+        let allRelOk := (List.range nfds).all fun i =>
+          let entry := ufds + BitVec.ofNat 64 (i * 8)
+          let fd := mem.read32 entry
+          let events := mem.read16 (entry + 4#64)
+          if fd.slt 0#32 then true
+          else match os.fs.fds (fd.zeroExtend 64) with
+            | none => !decide (fd.toNat < 3) || os.fs.isStdioClosed fd.toNat
+            | some desc => match desc.kind with
+              | .oPath => true
+              | .socket sock => sock.isPollable && (events &&& ~~~(POLLIN ||| POLLOUT ||| POLLERR ||| POLLHUP)) == 0#16
+              | _ => false
+        let hasPollableSock := (List.range nfds).any fun i =>
+          let fd := mem.read32 (ufds + BitVec.ofNat 64 (i * 8))
+          if fd.slt 0#32 then false
+          else match os.fs.fds (fd.zeroExtend 64) with
+            | some desc => match desc.kind with | .socket sock => sock.isPollable | _ => false
+            | none => false
+        if allRelOk && hasPollableSock then
+          if !allPpollReventsWritable mem ufds nfds then
+            if !anyPpollReventsWritable mem ufds nfds then finishTsp tvSec tvNsec isZero mem EFAULT_RET
+            else post (SyscallResult.trap mem os "unmodeled ppoll partial revents fault")
+          else if isZero then
+            ∃ revs : List (BitVec 16), revs.length = nfds ∧ ValidPollRevents os.fs ufds mem revs ∧
+              post (SyscallResult.retVal (writePollRevents mem ufds revs) os (BitVec.ofNat 64 (revs.countP (· != 0#16))))
+          else if tsp == 0#64 then
+            post (SyscallResult.retVal (writePollRevents mem ufds (List.replicate nfds 0#16)) os (-EINTR)) ∨
+            ∃ revs : List (BitVec 16), revs.length = nfds ∧ ValidPollRevents os.fs ufds mem revs ∧
+              revs.countP (· != 0#16) > 0 ∧
+              post (SyscallResult.retVal (writePollRevents mem ufds revs) os (BitVec.ofNat 64 (revs.countP (· != 0#16))))
+          else
+            finishTsp tvSec tvNsec false (writePollRevents mem ufds (List.replicate nfds 0#16)) (-EINTR) ∨
+            ∃ revs : List (BitVec 16), revs.length = nfds ∧ ValidPollRevents os.fs ufds mem revs ∧
+              finishTsp tvSec tvNsec false (writePollRevents mem ufds revs) (BitVec.ofNat 64 (revs.countP (· != 0#16)))
+        else if tsp == 0#64 then post (SyscallResult.trap mem os "unmodeled ppoll (null timeout)")
+        else if !isZero then post (SyscallResult.trap mem os "unmodeled ppoll (non-zero timeout)")
+        else post (SyscallResult.trap mem os "unmodeled ppoll")
+      if isZero then
+        match evalPpollEntries os.fs mem ufds nfds 0 0 with
+        | some (m', count) =>
+          if !allPpollReventsWritable mem ufds nfds then
+            if !anyPpollReventsWritable mem ufds nfds then post (SyscallResult.retVal mem os EFAULT_RET)
+            else post (SyscallResult.trap mem os "unmodeled ppoll partial revents fault")
+          else post (SyscallResult.retVal m' os (BitVec.ofNat 64 count))
+        | none => runRel
+      else runRel
+  change
+    (if args.a2 == 0#64 then checkPostTsp 0#64 0#64 false
+     else match readTimespec mem args.a2 with
+       | .errno e => post (SyscallResult.retVal mem os (-e))
+       | .trap msg => post (SyscallResult.trap mem os msg)
+       | .ok (tvSec, tvNsec) =>
+         if tvSec.slt 0#64 || tvNsec.slt 0#64 || !decide (tvNsec.toNat < NSEC_PER_SEC) then
+           post (SyscallResult.retVal mem os (-EINVAL))
+         else checkPostTsp tvSec tvNsec (tvSec == 0#64 && tvNsec == 0#64)) at h
+  split at h; · exact hCheck _ _ _ h
+  split at h; · exact ⟨_, h, rfl⟩
+  · exact ⟨_, h, rfl⟩
+  · split at h; · exact ⟨_, h, rfl⟩
+    · exact hCheck _ _ _ h
+
+private theorem execConnectRel_sigPending {abi args mem os} {post : SyscallResult → Prop}
+    (h : AsmCore.execConnectRel abi args mem os post) :
+    ∃ r, post r ∧ r.os.sigPending = os.sigPending := by
+  unfold AsmCore.execConnectRel at h
+  dsimp +zetaHave only at h
+  split at h; · exact ⟨_, h, rfl⟩
+  · exact ⟨_, h, rfl⟩
+  · split at h; · exact ⟨_, h, rfl⟩
+    split at h; · exact ⟨_, h, rfl⟩
+    split at h; · exact ⟨_, h, rfl⟩
+    split at h
+    · exact ⟨_, h, rfl⟩
+    · split at h
+      · exact ⟨_, h, rfl⟩
+      · split at h; · exact ⟨_, h, rfl⟩
+        split at h; · exact ⟨_, h, rfl⟩
+        split at h
+        · exact ⟨_, h, rfl⟩
+        · exact ⟨_, h, rfl⟩
+        · exact ⟨_, h, rfl⟩
+        · exact ⟨_, h, rfl⟩
+        all_goals
+          split at h; · exact ⟨_, h, rfl⟩
+          split at h; · exact ⟨_, h, rfl⟩
+          rcases h with hp | ⟨_, _, hp⟩ | ⟨_, _, hp⟩
+          · exact ⟨_, hp, rfl⟩
+          · exact ⟨_, hp, rfl⟩
+          · exact ⟨_, hp, by split <;> rfl⟩
+    · exact ⟨_, h, rfl⟩
+
+private theorem execRecvfromRel_sigPending {abi args mem os} {post : SyscallResult → Prop}
+    (h : AsmCore.execRecvfromRel abi args mem os post) :
+    ∃ r, post r ∧ r.os.sigPending = os.sigPending := by
+  unfold AsmCore.execRecvfromRel at h
+  have hErr : ∀ {P : BitVec 64 → Prop},
+      (∃ e : BitVec 64, P e ∧ post (SyscallResult.retVal mem os (-e))) →
+      ∃ r, post r ∧ r.os.sigPending = os.sigPending :=
+    fun ⟨_, _, hp⟩ => ⟨_, hp, rfl⟩
+  have hFail : ∀ {P : BitVec 64 → Prop} (bw : Bool) (mBase : Memory) (errRet : BitVec 64),
+      (if bw then
+         (∃ outBytes : List (BitVec 8), outBytes.length ≤ min args.a2.toNat MAX_RW_COUNT ∧
+           post (SyscallResult.retVal (mBase.writeBytes args.a1 outBytes) os errRet)) ∨
+         (∃ e : BitVec 64, P e ∧ post (SyscallResult.retVal mem os (-e)))
+       else
+         post (SyscallResult.retVal mBase os EFAULT_RET) ∨
+         post (SyscallResult.retVal mBase os errRet) ∨
+         (∃ e : BitVec 64, P e ∧ post (SyscallResult.retVal mem os (-e)))) →
+      ∃ r, post r ∧ r.os.sigPending = os.sigPending := by
+    intro P bw mBase errRet hf
+    refine ite_elim hf (fun hf => ?_) (fun hf => ?_)
+    · rcases hf with ⟨_, _, hp⟩ | he
+      · exact ⟨_, hp, rfl⟩
+      · exact hErr he
+    · rcases hf with hp | hp | he
+      · exact ⟨_, hp, rfl⟩
+      · exact ⟨_, hp, rfl⟩
+      · exact hErr he
+  have hCheck : ∀ (st : SocketType) (peer? : Option SockaddrIn) (bw : Bool),
+      (if args.a4 == 0#64 then
+         if bw then
+           (∃ origLen : Nat, ∃ outBytes : List (BitVec 8),
+             (if ((args.a3.truncate 32 &&& MSG_TRUNC) != 0#32) && (st == .dgram || st == .seqpacket) then
+               origLen ≤ INT_MAX ∧ outBytes.length = min (min args.a2.toNat MAX_RW_COUNT) origLen
+              else origLen ≤ min args.a2.toNat MAX_RW_COUNT ∧ outBytes.length = origLen) ∧
+             post (SyscallResult.retVal (mem.writeBytes args.a1 outBytes) os (BitVec.ofNat 64 origLen))) ∨
+           (∃ e : BitVec 64,
+             (IsSocketErrno e ∨ e = ENOTCONN ∨ (peer?.isNone ∧ st = .stream ∧ e = EINVAL)) ∧
+             post (SyscallResult.retVal mem os (-e)))
+         else
+           post (SyscallResult.retVal mem os EFAULT_RET) ∨
+           (∃ e : BitVec 64,
+             (IsSocketErrno e ∨ e = ENOTCONN ∨ (peer?.isNone ∧ st = .stream ∧ e = EINVAL)) ∧
+             post (SyscallResult.retVal mem os (-e))) ∨
+           post (SyscallResult.retVal mem os 0#64)
+       else
+         match peer? with
+         | none => post (SyscallResult.trap mem os "unmodeled recvfrom srcAddr on AF_UNIX socket")
+         | some peer =>
+           let failSrc (mBase : Memory) (errRet : BitVec 64) : Prop :=
+             if bw then
+               (∃ outBytes : List (BitVec 8), outBytes.length ≤ min args.a2.toNat MAX_RW_COUNT ∧
+                 post (SyscallResult.retVal (mBase.writeBytes args.a1 outBytes) os errRet)) ∨
+               (∃ e : BitVec 64,
+                 (IsSocketErrno e ∨ e = ENOTCONN ∨ (peer?.isNone ∧ st = .stream ∧ e = EINVAL)) ∧
+                 post (SyscallResult.retVal mem os (-e)))
+             else
+               post (SyscallResult.retVal mBase os EFAULT_RET) ∨ post (SyscallResult.retVal mBase os errRet) ∨
+               (∃ e : BitVec 64,
+                 (IsSocketErrno e ∨ e = ENOTCONN ∨ (peer?.isNone ∧ st = .stream ∧ e = EINVAL)) ∧
+                 post (SyscallResult.retVal mem os (-e)))
+           if !decide (args.a5.toNat + 4 ≤ abi.userVaLimit.toNat) || !mem.allPerm (·.r) args.a5 4 then failSrc mem EFAULT_RET
+           else if !mem.canRead args.a5 4 then post (SyscallResult.trap mem os "recvfrom addrlen in lazy-free memory")
+           else
+             let userLen := mem.read32 args.a5
+             if userLen.slt 0#32 then failSrc mem (-EINVAL)
+             else
+               let klen : Nat := if st == .dgram then 16 else 0
+               let copyLen := min userLen.toNat klen
+               if !mem.canWrite args.a5 4 then
+                 if !mem.canWrite args.a5 1 then failSrc mem EFAULT_RET
+                 else post (SyscallResult.trap mem os "unmodeled recvfrom partial-fault addrlen")
+               else
+                 let mLen := mem.writeBytes args.a5 (leBytes32 (BitVec.ofNat 32 klen))
+                 if copyLen > 0 && (!decide (args.a4.toNat + copyLen ≤ abi.userVaLimit.toNat) || !mem.canWrite args.a4 copyLen) then
+                   if !decide (args.a4.toNat + copyLen ≤ abi.userVaLimit.toNat) || !mem.canWrite args.a4 1 then
+                     failSrc mLen EFAULT_RET
+                   else post (SyscallResult.trap mem os "unmodeled recvfrom partial-fault srcAddr")
+                 else
+                   let sinBytes := encodeSockaddrIn peer
+                   let applySrc (m : Memory) : Memory :=
+                     let m1 := m.writeBytes args.a5 (leBytes32 (BitVec.ofNat 32 klen))
+                     if copyLen > 0 then m1.writeBytes args.a4 (sinBytes.take copyLen) else m1
+                   if bw then
+                     (∃ origLen : Nat, ∃ outBytes : List (BitVec 8),
+                       (if ((args.a3.truncate 32 &&& MSG_TRUNC) != 0#32) && (st == .dgram || st == .seqpacket) then
+                         origLen ≤ INT_MAX ∧ outBytes.length = min (min args.a2.toNat MAX_RW_COUNT) origLen
+                        else origLen ≤ min args.a2.toNat MAX_RW_COUNT ∧ outBytes.length = origLen) ∧
+                       post (SyscallResult.retVal (applySrc (mem.writeBytes args.a1 outBytes)) os (BitVec.ofNat 64 origLen))) ∨
+                     (∃ e : BitVec 64,
+                       (IsSocketErrno e ∨ e = ENOTCONN ∨ (peer?.isNone ∧ st = .stream ∧ e = EINVAL)) ∧
+                       post (SyscallResult.retVal mem os (-e)))
+                   else
+                     post (SyscallResult.retVal mem os EFAULT_RET) ∨
+                     (∃ e : BitVec 64,
+                       (IsSocketErrno e ∨ e = ENOTCONN ∨ (peer?.isNone ∧ st = .stream ∧ e = EINVAL)) ∧
+                       post (SyscallResult.retVal mem os (-e))) ∨
+                     post (SyscallResult.retVal (applySrc mem) os 0#64)) →
+      ∃ r, post r ∧ r.os.sigPending = os.sigPending := by
+    intro st peer? bw hc
+    refine ite_elim hc (fun hc => ?_) (fun hc => ?_)
+    · refine ite_elim hc (fun hc => ?_) (fun hc => ?_)
+      · rcases hc with ⟨_, _, _, hp⟩ | he
+        · exact ⟨_, hp, rfl⟩
+        · exact hErr he
+      · rcases hc with hp | he | hp
+        · exact ⟨_, hp, rfl⟩
+        · exact hErr he
+        · exact ⟨_, hp, rfl⟩
+    · cases peer? with
+      | none => exact ⟨_, hc, rfl⟩
+      | some peer =>
+        refine ite_elim hc (fun hf => hFail bw _ _ hf) fun hc => ?_
+        refine ite_elim hc (fun h => ⟨_, h, rfl⟩) fun hc => ?_
+        refine ite_elim hc (fun hf => hFail bw _ _ hf) fun hc => ?_
+        refine ite_elim hc (fun hc => ite_elim hc (fun hf => hFail bw _ _ hf) (fun h => ⟨_, h, rfl⟩)) fun hc => ?_
+        refine ite_elim hc (fun hc => ite_elim hc (fun hf => hFail bw _ _ hf) (fun h => ⟨_, h, rfl⟩)) fun hc => ?_
+        refine ite_elim hc (fun hc => ?_) fun hc => ?_
+        · rcases hc with ⟨_, _, _, hp⟩ | he
+          · exact ⟨_, hp, rfl⟩
+          · exact hErr he
+        · rcases hc with hp | he | hp
+          · exact ⟨_, hp, rfl⟩
+          · exact hErr he
+          · exact ⟨_, hp, rfl⟩
+  have hDoRecv : ∀ (st : SocketType) (peer? : Option SockaddrIn),
+      (if min args.a2.toNat MAX_RW_COUNT > 0 && !mem.canWrite args.a1 (min args.a2.toNat MAX_RW_COUNT) then
+         if !mem.canWrite args.a1 1 then
+           (if args.a4 == 0#64 then
+              post (SyscallResult.retVal mem os EFAULT_RET) ∨
+              (∃ e : BitVec 64,
+                (IsSocketErrno e ∨ e = ENOTCONN ∨ (peer?.isNone ∧ st = .stream ∧ e = EINVAL)) ∧
+                post (SyscallResult.retVal mem os (-e))) ∨
+              post (SyscallResult.retVal mem os 0#64)
+            else
+              match peer? with
+              | none => post (SyscallResult.trap mem os "unmodeled recvfrom srcAddr on AF_UNIX socket")
+              | some peer =>
+                let failSrc (mBase : Memory) (errRet : BitVec 64) : Prop :=
+                  post (SyscallResult.retVal mBase os EFAULT_RET) ∨ post (SyscallResult.retVal mBase os errRet) ∨
+                  (∃ e : BitVec 64,
+                    (IsSocketErrno e ∨ e = ENOTCONN ∨ (peer?.isNone ∧ st = .stream ∧ e = EINVAL)) ∧
+                    post (SyscallResult.retVal mem os (-e)))
+                if !decide (args.a5.toNat + 4 ≤ abi.userVaLimit.toNat) || !mem.allPerm (·.r) args.a5 4 then failSrc mem EFAULT_RET
+                else if !mem.canRead args.a5 4 then post (SyscallResult.trap mem os "recvfrom addrlen in lazy-free memory")
+                else
+                  let userLen := mem.read32 args.a5
+                  if userLen.slt 0#32 then failSrc mem (-EINVAL)
+                  else
+                    let klen : Nat := if st == .dgram then 16 else 0
+                    let copyLen := min userLen.toNat klen
+                    if !mem.canWrite args.a5 4 then
+                      if !mem.canWrite args.a5 1 then failSrc mem EFAULT_RET
+                      else post (SyscallResult.trap mem os "unmodeled recvfrom partial-fault addrlen")
+                    else
+                      let mLen := mem.writeBytes args.a5 (leBytes32 (BitVec.ofNat 32 klen))
+                      if copyLen > 0 && (!decide (args.a4.toNat + copyLen ≤ abi.userVaLimit.toNat) || !mem.canWrite args.a4 copyLen) then
+                        if !decide (args.a4.toNat + copyLen ≤ abi.userVaLimit.toNat) || !mem.canWrite args.a4 1 then
+                          failSrc mLen EFAULT_RET
+                        else post (SyscallResult.trap mem os "unmodeled recvfrom partial-fault srcAddr")
+                      else
+                        let sinBytes := encodeSockaddrIn peer
+                        let applySrc (m : Memory) : Memory :=
+                          let m1 := m.writeBytes args.a5 (leBytes32 (BitVec.ofNat 32 klen))
+                          if copyLen > 0 then m1.writeBytes args.a4 (sinBytes.take copyLen) else m1
+                        post (SyscallResult.retVal mem os EFAULT_RET) ∨
+                        (∃ e : BitVec 64,
+                          (IsSocketErrno e ∨ e = ENOTCONN ∨ (peer?.isNone ∧ st = .stream ∧ e = EINVAL)) ∧
+                          post (SyscallResult.retVal mem os (-e))) ∨
+                        post (SyscallResult.retVal (applySrc mem) os 0#64))
+         else post (SyscallResult.trap mem os "unmodeled recvfrom partial-fault buf")
+       else
+         (if args.a4 == 0#64 then
+            (∃ origLen : Nat, ∃ outBytes : List (BitVec 8),
+              (if ((args.a3.truncate 32 &&& MSG_TRUNC) != 0#32) && (st == .dgram || st == .seqpacket) then
+                origLen ≤ INT_MAX ∧ outBytes.length = min (min args.a2.toNat MAX_RW_COUNT) origLen
+               else origLen ≤ min args.a2.toNat MAX_RW_COUNT ∧ outBytes.length = origLen) ∧
+              post (SyscallResult.retVal (mem.writeBytes args.a1 outBytes) os (BitVec.ofNat 64 origLen))) ∨
+            (∃ e : BitVec 64,
+              (IsSocketErrno e ∨ e = ENOTCONN ∨ (peer?.isNone ∧ st = .stream ∧ e = EINVAL)) ∧
+              post (SyscallResult.retVal mem os (-e)))
+          else
+            match peer? with
+            | none => post (SyscallResult.trap mem os "unmodeled recvfrom srcAddr on AF_UNIX socket")
+            | some peer =>
+              let failSrc (mBase : Memory) (errRet : BitVec 64) : Prop :=
+                (∃ outBytes : List (BitVec 8), outBytes.length ≤ min args.a2.toNat MAX_RW_COUNT ∧
+                  post (SyscallResult.retVal (mBase.writeBytes args.a1 outBytes) os errRet)) ∨
+                (∃ e : BitVec 64,
+                  (IsSocketErrno e ∨ e = ENOTCONN ∨ (peer?.isNone ∧ st = .stream ∧ e = EINVAL)) ∧
+                  post (SyscallResult.retVal mem os (-e)))
+              if !decide (args.a5.toNat + 4 ≤ abi.userVaLimit.toNat) || !mem.allPerm (·.r) args.a5 4 then failSrc mem EFAULT_RET
+              else if !mem.canRead args.a5 4 then post (SyscallResult.trap mem os "recvfrom addrlen in lazy-free memory")
+              else
+                let userLen := mem.read32 args.a5
+                if userLen.slt 0#32 then failSrc mem (-EINVAL)
+                else
+                  let klen : Nat := if st == .dgram then 16 else 0
+                  let copyLen := min userLen.toNat klen
+                  if !mem.canWrite args.a5 4 then
+                    if !mem.canWrite args.a5 1 then failSrc mem EFAULT_RET
+                    else post (SyscallResult.trap mem os "unmodeled recvfrom partial-fault addrlen")
+                  else
+                    let mLen := mem.writeBytes args.a5 (leBytes32 (BitVec.ofNat 32 klen))
+                    if copyLen > 0 && (!decide (args.a4.toNat + copyLen ≤ abi.userVaLimit.toNat) || !mem.canWrite args.a4 copyLen) then
+                      if !decide (args.a4.toNat + copyLen ≤ abi.userVaLimit.toNat) || !mem.canWrite args.a4 1 then
+                        failSrc mLen EFAULT_RET
+                      else post (SyscallResult.trap mem os "unmodeled recvfrom partial-fault srcAddr")
+                    else
+                      let sinBytes := encodeSockaddrIn peer
+                      let applySrc (m : Memory) : Memory :=
+                        let m1 := m.writeBytes args.a5 (leBytes32 (BitVec.ofNat 32 klen))
+                        if copyLen > 0 then m1.writeBytes args.a4 (sinBytes.take copyLen) else m1
+                      (∃ origLen : Nat, ∃ outBytes : List (BitVec 8),
+                        (if ((args.a3.truncate 32 &&& MSG_TRUNC) != 0#32) && (st == .dgram || st == .seqpacket) then
+                          origLen ≤ INT_MAX ∧ outBytes.length = min (min args.a2.toNat MAX_RW_COUNT) origLen
+                         else origLen ≤ min args.a2.toNat MAX_RW_COUNT ∧ outBytes.length = origLen) ∧
+                        post (SyscallResult.retVal (applySrc (mem.writeBytes args.a1 outBytes)) os (BitVec.ofNat 64 origLen))) ∨
+                      (∃ e : BitVec 64,
+                        (IsSocketErrno e ∨ e = ENOTCONN ∨ (peer?.isNone ∧ st = .stream ∧ e = EINVAL)) ∧
+                        post (SyscallResult.retVal mem os (-e))))) →
+      ∃ r, post r ∧ r.os.sigPending = os.sigPending := by
+    intro st peer? hd
+    refine ite_elim hd (fun hd => ?_) (fun hd => hCheck st peer? true hd)
+    exact ite_elim hd (fun hd => hCheck st peer? false hd) (fun h => ⟨_, h, rfl⟩)
+  refine ite_elim h (fun h => ⟨_, h, rfl⟩) fun h => ?_
+  cases hlu : os.fs.lookupFd (args.a0.truncate 32) with
+  | errno e => rw [hlu] at h; exact ⟨_, h, rfl⟩
+  | trap msg => rw [hlu] at h; exact ⟨_, h, rfl⟩
+  | ok p =>
+    rcases p with ⟨_, desc⟩
+    rw [hlu] at h
+    dsimp only at h
+    cases hk : desc.kind with
+    | custom _ => simp only [hk] at h; exact ⟨_, h, rfl⟩
+    | socket sock =>
+      rw [hk] at h
+      dsimp only at h
+      refine ite_elim h (fun h => ⟨_, h, rfl⟩) fun h => ?_
+      cases sock with
+      | unix st =>
+        exact ite_elim h (fun h => ⟨_, h, rfl⟩) (fun h => hDoRecv st none h)
+      | inet st ss =>
+        cases st with
+        | stream =>
+          cases ss with
+          | unconnected => exact ite_elim h (fun h => ⟨_, h, rfl⟩) (fun h => ite_elim h (fun h => ⟨_, h, rfl⟩) (fun h => ⟨_, h, rfl⟩))
+          | connecting _ => exact ⟨_, h, rfl⟩
+          | connected peer =>
+            refine ite_elim h ?_ ?_
+            · intro h; exact ⟨_, h, rfl⟩
+            · intro h; exact hDoRecv .stream (some peer) h
+          | connectFailed _ =>
+            refine ite_elim h (fun h => ⟨_, h, rfl⟩) fun h =>
+              ite_elim h
+                (fun h => h.elim (fun ⟨_, _, h⟩ => ⟨_, h, rfl⟩) (fun h => ⟨_, h, rfl⟩))
+                (fun h => ite_elim h (fun h => ⟨_, h, rfl⟩) (fun h => ⟨_, h, rfl⟩))
+        | dgram =>
+          cases ss with
+          | connected peer => exact hDoRecv .dgram (some peer) h
+          | _ => exact ⟨_, h, rfl⟩
+        | seqpacket => cases ss <;> exact ⟨_, h, rfl⟩
+    | _ => simp only [hk] at h; exact ⟨_, h, rfl⟩
+
+private theorem standard_simple_sigPending {s sRaw : State}
+    (hnr : isSimpleSvcNr (s.readReg64 .x8) = true)
+    (hrel : Syscall.standard s sRaw) :
+    sRaw.os.sigPending = s.os.sigPending := by
+  have h1 : s.readReg64 .x8 = SYS_EXIT ∨ s.readReg64 .x8 = SYS_GETRANDOM ∨
+      s.readReg64 .x8 = SYS_MREMAP ∨ s.readReg64 .x8 = SYS_PPOLL ∨
+      s.readReg64 .x8 = SYS_CONNECT ∨ s.readReg64 .x8 = SYS_RECVFROM := by
+    simp only [isSimpleSvcNr, Bool.or_eq_true, beq_iff_eq] at hnr
+    rcases hnr with ((((h | h) | h) | h) | h) | h
+    · exact Or.inl h
+    · exact Or.inr (Or.inl h)
+    · exact Or.inr (Or.inr (Or.inl h))
+    · exact Or.inr (Or.inr (Or.inr (Or.inl h)))
+    · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl h))))
+    · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr h))))
+  rcases h1 with hnr' | hnr' | hnr' | hnr' | hnr' | hnr'
+  · rw [standard_exit s sRaw hnr'] at hrel
+    rw [hrel]; simp [execExit_def, CpuState.setStatus]
+  · change Syscall.dispatch _ _ _ at hrel; dsimp only [Syscall.dispatch] at hrel; rw [hnr'] at hrel
+    change execGetrandomRel s sRaw at hrel
+    obtain ⟨r, hr, hsp⟩ := execGetrandomRel_sigPending hrel; rw [hr, applySyscallResult_os, hsp]
+  · change Syscall.dispatch _ _ _ at hrel; dsimp only [Syscall.dispatch] at hrel; rw [hnr'] at hrel
+    change execMremapRel s sRaw at hrel
+    obtain ⟨r, hr, hsp⟩ := execMremapRel_sigPending hrel; rw [hr, applySyscallResult_os, hsp]
+  · change Syscall.dispatch _ _ _ at hrel; dsimp only [Syscall.dispatch] at hrel; rw [hnr'] at hrel
+    change execPpollRel s sRaw at hrel
+    obtain ⟨r, hr, hsp⟩ := execPpollRel_sigPending hrel; rw [hr, applySyscallResult_os, hsp]
+  · change Syscall.dispatch _ _ _ at hrel; dsimp only [Syscall.dispatch] at hrel; rw [hnr'] at hrel
+    change execConnectRel s sRaw at hrel
+    obtain ⟨r, hr, hsp⟩ := execConnectRel_sigPending hrel; rw [hr, applySyscallResult_os, hsp]
+  · change Syscall.dispatch _ _ _ at hrel; dsimp only [Syscall.dispatch] at hrel; rw [hnr'] at hrel
+    change execRecvfromRel s sRaw at hrel
+    obtain ⟨r, hr, hsp⟩ := execRecvfromRel_sigPending hrel; rw [hr, applySyscallResult_os, hsp]
+
+private theorem step_simple_preserves_sigPending {s s' : State}
+    (hsimp : isSimpleSingleState s = true) (hstep : Step Program.pureMem s s')
+    (hsig : s.os.sigPending = 0#64) : s'.os.sigPending = 0#64 := by
+  cases hstep with
+  | exec _hrun hfetch hns hexec =>
+    rename_i inst
+    unfold isSimpleSingleState at hsimp
+    rw [hfetch] at hsimp
+    have hsi : isSimpleInstr inst = true := by
+      cases inst with
+      | system isHvc imm =>
+        cases isHvc
+        · by_cases himm : imm = 0#16
+          · subst himm; exact absurd rfl hns
+          · simp [isSimpleInstr] at hsimp
+        · simp [isSimpleInstr] at hsimp
+      | _ => exact hsimp
+    rw [execInst_os_of_isSimpleInstr hsi hexec, hsig]
+  | exec_svc _ hfetch _ hsvc =>
+    unfold isSimpleSingleState at hsimp
+    rw [hfetch] at hsimp
+    rcases hsvc with ⟨sRaw, sve', hrel, _, _, rfl⟩
+    change (wrapSvcState s sRaw).os.sigPending = 0#64
+    simp only [wrapSvcState]
+    rw [standard_simple_sigPending hsimp hrel, hsig]
+  | exec_svc_movprfx _ _ _ => exact hsig
+  | halt_unmapped _ _ => exact hsig
+
+private theorem ofSingle_threads_eq_some {s : State} {tid : Tid} {ts : ThreadState}
+    (h : (MtState.ofSingle s).threads tid = some ts) :
+    tid = mainTid ∧ ts = ThreadState.ofSingle s := by
+  by_cases ht : tid = mainTid
+  · subst ht
+    simp only [MtState.ofSingle, beq_self_eq_true, ↓reduceIte, Option.some.injEq] at h
+    exact ⟨rfl, h.symm⟩
+  · simp [MtState.ofSingle, ht] at h
+
+private theorem mtStep_ofSingle_of_step {s s' : State} (hsimp : isSimpleSingleState s = true)
+    (hstep : Step Program.pureMem s s') :
+    MtStep Program.pureMem (MtState.ofSingle s) mainTid (MtState.ofSingle s') := by
+  cases hstep with
+  | exec hrun hfetch hns hexec =>
+    rename_i inst
+    rw [← applyThreadExec_ofSingle hrun inst s']
+    exact MtStep.exec (ts := ThreadState.ofSingle s)
+      (by simp [MtState.ofSingle, SharedState.ofSingle, hrun])
+      (by simp [MtState.ofSingle]) hrun rfl
+      (by rw [toThreadSingle_ofSingle]; exact hfetch) hns
+      (by rw [toThreadSingle_ofSingle]; exact hexec)
+  | exec_svc hrun hfetch hno_mp heval =>
+    have hnr : isSimpleSvcNr (s.readReg64 .x8) = true := by
+      unfold isSimpleSingleState at hsimp
+      rw [hfetch] at hsimp
+      exact hsimp
+    exact MtStep.exec_svc (ts := ThreadState.ofSingle s)
+      (by simp [MtState.ofSingle, SharedState.ofSingle, hrun])
+      (by simp [MtState.ofSingle]) hrun rfl (by rw [toThreadSingle_ofSingle]; exact hfetch)
+      hno_mp ((mtSvcStep_ofSingle_iff hrun hnr).mpr ⟨s', heval, rfl⟩)
+  | exec_svc_movprfx hrun hfetch hmp =>
+    have h := MtStep.exec_svc_movprfx (prog := Program.pureMem)
+      (ms := MtState.ofSingle s) (tid := mainTid) (ts := ThreadState.ofSingle s)
+      (by simp [MtState.ofSingle, SharedState.ofSingle, hrun])
+      (by simp [MtState.ofSingle]) hrun rfl (by rw [toThreadSingle_ofSingle]; exact hfetch) hmp
+    rw [toThreadSingle_ofSingle] at h
+    change MtStep Program.pureMem (MtState.ofSingle s) mainTid
+      ((MtState.ofSingle s).applyThreadSingle mainTid (ThreadState.ofSingle s)
+        (s.setStatus (.Exception "CONSTRAINED UNPREDICTABLE MOVPRFX"))
+        (s.setStatus (.Exception "CONSTRAINED UNPREDICTABLE MOVPRFX")).exclMon false) at h
+    rw [applyThreadSingle_ofSingle hrun _ false] at h
+    exact h
+  | halt_unmapped hrun hfetch =>
+    have h := MtStep.halt_unmapped (prog := Program.pureMem)
+      (ms := MtState.ofSingle s) (tid := mainTid) (ts := ThreadState.ofSingle s)
+      (by simp [MtState.ofSingle, SharedState.ofSingle, hrun])
+      (by simp [MtState.ofSingle]) hrun rfl (fun _ hd => absurd hd (Nat.lt_irrefl 0))
+      (by rw [toThreadSingle_ofSingle]; exact hfetch)
+    rw [toThreadSingle_ofSingle] at h
+    change MtStep Program.pureMem (MtState.ofSingle s) mainTid
+      ((MtState.ofSingle s).applyThreadSingle mainTid (ThreadState.ofSingle s)
+        { s with status := .Halted } { s with status := .Halted }.exclMon false) at h
+    rw [applyThreadSingle_ofSingle hrun _ false] at h
+    exact h
+
+private theorem mtStep_ofSingle_mp {s : State} (hsimp : isSimpleSingleState s = true)
+    (hsig : s.os.sigPending = 0#64) {tid : Tid} {ms' : MtState}
+    (hstep : MtStep Program.pureMem (MtState.ofSingle s) tid ms') :
+    tid = mainTid ∧ ∃ s', Step Program.pureMem s s' ∧ ms' = MtState.ofSingle s' := by
+  cases hstep with
+  | exec _hproc htid hrun _hawake hfetch hns hexec =>
+    rcases ofSingle_threads_eq_some htid with ⟨rfl, rfl⟩
+    rename_i inst s'
+    have hrun' : s.status = .Running := hrun
+    have hfetch' : Program.pureMem.fetchState s = some inst := by
+      rw [toThreadSingle_ofSingle] at hfetch; exact hfetch
+    have hexec' : (execInst inst s).Rel s' := by
+      rw [toThreadSingle_ofSingle] at hexec; exact hexec
+    exact ⟨rfl, s', Step.exec hrun' hfetch' hns hexec',
+      applyThreadExec_ofSingle hrun' inst s'⟩
+  | exec_svc _hproc htid hrun _hawake hfetch hno_mp hsvc =>
+    rcases ofSingle_threads_eq_some htid with ⟨rfl, rfl⟩
+    have hrun' : s.status = .Running := hrun
+    have hfetch' : Program.pureMem.fetchState s = some (.system false 0#16) := by
+      rw [toThreadSingle_ofSingle] at hfetch; exact hfetch
+    have hnr : isSimpleSvcNr (s.readReg64 .x8) = true := by
+      unfold isSimpleSingleState at hsimp
+      rw [hfetch'] at hsimp
+      exact hsimp
+    rcases (mtSvcStep_ofSingle_iff hrun' hnr).mp hsvc with ⟨s', heval, rfl⟩
+    exact ⟨rfl, s', Step.exec_svc hrun' hfetch' hno_mp heval, rfl⟩
+  | exec_svc_movprfx _hproc htid hrun _hawake hfetch hmp =>
+    rcases ofSingle_threads_eq_some htid with ⟨rfl, rfl⟩
+    have hrun' : s.status = .Running := hrun
+    have hfetch' : Program.pureMem.fetchState s = some (.system false 0#16) := by
+      rw [toThreadSingle_ofSingle] at hfetch; exact hfetch
+    refine ⟨rfl, s.setStatus (.Exception "CONSTRAINED UNPREDICTABLE MOVPRFX"),
+      Step.exec_svc_movprfx hrun' hfetch' hmp, ?_⟩
+    rw [toThreadSingle_ofSingle]
+    exact applyThreadSingle_ofSingle hrun' _ false
+  | halt_unmapped _hproc htid hrun _hawake _hnotSigret hfetch =>
+    rcases ofSingle_threads_eq_some htid with ⟨rfl, rfl⟩
+    have hrun' : s.status = .Running := hrun
+    have hfetch' : Program.pureMem.fetchState s = none := by
+      rw [toThreadSingle_ofSingle] at hfetch; exact hfetch
+    refine ⟨rfl, { s with status := .Halted }, Step.halt_unmapped hrun' hfetch', ?_⟩
+    rw [toThreadSingle_ofSingle]
+    exact applyThreadSingle_ofSingle hrun' _ false
+  | deliver_sig _ _hproc htid _ _ _ hdeliv _ =>
+    rcases ofSingle_threads_eq_some htid with ⟨rfl, rfl⟩
+    simp [isDeliverableSig, deliverableStdSigs, MtState.ofSingle, SharedState.ofSingle,
+      SharedLinuxState.ofSingle, ThreadState.ofSingle, hsig] at hdeliv
+  | exec_rt_sigreturn_trampoline _ _hproc htid _ _ hdepth _ _ =>
+    rcases ofSingle_threads_eq_some htid with ⟨rfl, rfl⟩
+    simp [ThreadState.ofSingle] at hdepth
+  | futex_signal_wake _ _hproc htid _ hwait _ _ =>
+    rcases ofSingle_threads_eq_some htid with ⟨rfl, rfl⟩
+    simp [ThreadState.ofSingle] at hwait
+  | futex_spurious_wake _hproc htid _hrun hwait _hsve _hsve_mp =>
+    rcases ofSingle_threads_eq_some htid with ⟨rfl, rfl⟩
+    simp [ThreadState.ofSingle] at hwait
+  | futex_deadlock_stutter _hproc htid _hrun hwait _hnone _hnosig =>
+    rcases ofSingle_threads_eq_some htid with ⟨rfl, rfl⟩
+    simp [ThreadState.ofSingle] at hwait
+
+private inductive SimpleStepReaches (done : State → Prop) : State → Prop where
+  | here {s : State} (hdone : done s) : SimpleStepReaches done s
+  | step {s : State}
+      (hrun : s.status = .Running)
+      (hsimp : isSimpleSingleState s = true)
+      (hprog : ∃ s', Step Program.pureMem s s')
+      (hnext : ∀ s', Step Program.pureMem s s' → SimpleStepReaches done s') :
+      SimpleStepReaches done s
+
+private theorem SimpleStepReaches.mono {p q : State → Prop} {s : State}
+    (hpq : ∀ sf, p sf → q sf) (h : SimpleStepReaches p s) : SimpleStepReaches q s := by
   induction h with
   | here hdone => exact .here (hpq _ hdone)
-  | step hrun hprog _ ih => exact .step hrun hprog (fun s' hs' => ih s' hs')
+  | step hrun hsimp hprog _ ih => exact .step hrun hsimp hprog (fun s' hs' => ih s' hs')
 
-private theorem stepReachesTrace_mono {prog : Program} {p q : State → List Effect → Prop}
-    {s : State} {tr : List Effect}
-    (hpq : ∀ sf tr', p sf tr' → q sf tr') (h : StepReachesTrace prog p s tr) :
-    StepReachesTrace prog q s tr := by
+private theorem SimpleStepReaches.toStepReaches {done : State → Prop} {s : State}
+    (h : SimpleStepReaches done s) : StepReaches Program.pureMem done s := by
+  induction h with
+  | here hdone => exact .here hdone
+  | step hrun _ hprog _ ih => exact .step hrun hprog (fun s' hs' => ih s' hs')
+
+private theorem SimpleStepReaches.toMtStepReachesTrace {done : State → Prop} {s : State}
+    (h : SimpleStepReaches done s) (tr : List Effect) (hsig : s.os.sigPending = 0#64 := by rfl) :
+    MtStepReachesTrace Program.pureMem
+      (fun msf _ => ∃ sf, msf = MtState.ofSingle sf ∧ done sf)
+      (MtState.ofSingle s) tr := by
+  induction h generalizing tr with
+  | here hdone => exact .here ⟨_, rfl, hdone⟩
+  | step hrun hsimp hprog _ ih =>
+    obtain ⟨s', hs'⟩ := hprog
+    refine .step (by rw [procStatus_ofSingle, hrun])
+      ⟨mainTid, MtState.ofSingle s', mtStep_ofSingle_of_step hsimp hs'⟩ ?_
+    intro tid ms' hmt
+    rcases mtStep_ofSingle_mp hsimp hsig hmt with ⟨rfl, s1, hs1, rfl⟩
+    exact ih s1 hs1 _ (step_simple_preserves_sigPending hsimp hs1 hsig)
+
+private theorem mtStepReachesTrace_mono {prog : Program} {p q : MtState → List Effect → Prop}
+    {ms : MtState} {tr : List Effect}
+    (hpq : ∀ msf tr', p msf tr' → q msf tr') (h : MtStepReachesTrace prog p ms tr) :
+    MtStepReachesTrace prog q ms tr := by
   induction h with
   | here hdone => exact .here (hpq _ _ hdone)
-  | step hrun hprog _ ih => exact .step hrun hprog (fun s' hs' => ih s' hs')
+  | step hrun hprog _ ih => exact .step hrun hprog (fun tid ms' hmt => ih tid ms' hmt)
 
-private theorem stepReaches_of_stepReachesTrace {prog : Program} {done : State → Prop}
-    {s : State} {tr : List Effect}
-    (h : StepReachesTrace prog (fun sf _ => done sf) s tr) :
-    StepReaches prog done s := by
-  induction h with
-  | here hdone => exact .here hdone
-  | step hrun hprog _ ih => exact .step hrun hprog (fun s' hs' => ih s' hs')
+private theorem mtStepReachesTrace_advance {prog : Program} {p : MtState → List Effect → Prop}
+    {ms ms' : MtState} {tid : Tid} {tr : List Effect}
+    (hreach : MtStepReachesTrace prog p ms tr)
+    (hnot : ¬ p ms tr)
+    (hstep : MtStep prog ms tid ms') :
+    MtStepReachesTrace prog p ms' (tr ++ mtStepEffects prog ms tid ms') := by
+  cases hreach with
+  | here hdone => exact absurd hdone hnot
+  | step _ _ hnext => exact hnext tid ms' hstep
 
-private theorem stepReachesTrace_of_stepReaches {prog : Program} {done : State → Prop}
-    {s : State} (tr : List Effect)
-    (h : StepReaches prog done s) :
-    StepReachesTrace prog (fun sf _ => done sf) s tr := by
-  induction h generalizing tr with
-  | here hdone => exact .here hdone
-  | step hrun hprog _ ih => exact .step hrun hprog (fun s' hs' => ih s' hs' _)
+private theorem not_exit0Done_of_running {s : State} (hrun : s.status = .Running) :
+    ¬ ((∃ out, ProcessTerminatedOutcome (MtState.ofSingle s) out ∧ out.exitCode = 0#64 ∧ True) ∨
+        ((MtState.ofSingle s).procStatus = .OutOfMemory ∧ False)) := by
+  rintro (⟨out, hterm, _, _⟩ | ⟨_, hfalse⟩)
+  · rcases hterm with ⟨_, hst, _⟩ | ⟨_, hst, _⟩ <;>
+      (change (MtState.ofSingle s).procStatus = _ at hst; rw [procStatus_ofSingle, hrun] at hst; cases hst)
+  · exact hfalse
 
-private theorem processRunsTo_exit0_implies_stepReaches {s : State}
-    (h : ProcessRunsTo Program.pureMem s (fun out => out.exitCode = 0#64)) :
-    StepReaches Program.pureMem (fun sf => sf.status = .Exited 0#64) s := by
-  unfold ProcessRunsTo at h
-  refine stepReaches_mono ?_ (stepReaches_of_stepReachesTrace h)
-  rintro sf (⟨out, hterm, hcode, _⟩ | ⟨_, hfalse⟩)
-  · rcases hterm with ⟨c, hst, rfl⟩ | ⟨sig, _, rfl⟩
-    · simp [ProcessOutcome.ofOsState] at hcode; subst hcode; exact hst
-    · simp [ProcessOutcome.ofOsSignal] at hcode
-      have hval := congrArg BitVec.toNat hcode
-      have hsig := sig.isLt
-      simp [BitVec.toNat_ofNat] at hval
-      omega
-  · exact False.elim hfalse
+private theorem not_mtStepReachesTrace_exit0 {s : State} {tr : List Effect}
+    (h : MtStepReachesTrace Program.pureMem
+      (fun msf _ =>
+        (∃ out, ProcessTerminatedOutcome msf out ∧ out.exitCode = 0#64 ∧ True) ∨
+        (msf.procStatus = .OutOfMemory ∧ False))
+      (MtState.ofSingle s) tr)
+    (hnotRun : s.status ≠ .Running) (hnotExit0 : s.status ≠ .Exited 0#64) :
+    False := by
+  cases h with
+  | here hdone =>
+    rcases hdone with ⟨out, hterm, hcode, _⟩ | ⟨_, hfalse⟩
+    · rcases hterm with ⟨c, hst, rfl⟩ | ⟨sig, _, rfl⟩
+      · simp [ProcessOutcome.ofOsState] at hcode
+        subst hcode
+        change (MtState.ofSingle s).procStatus = .Exited 0#64 at hst
+        rw [procStatus_ofSingle] at hst
+        exact hnotExit0 hst
+      · simp [ProcessOutcome.ofOsSignal] at hcode
+        have hval := congrArg BitVec.toNat hcode
+        have hsig := sig.isLt
+        simp [BitVec.toNat_ofNat] at hval
+        omega
+    · exact hfalse
+  | step hrun _ _ =>
+    rw [procStatus_ofSingle] at hrun
+    exact hnotRun hrun
+
+private theorem not_mtStepReachesTrace_exit0_of_simple {s : State} {tr : List Effect}
+    (h0 : MtStepReachesTrace Program.pureMem
+      (fun msf _ =>
+        (∃ out, ProcessTerminatedOutcome msf out ∧ out.exitCode = 0#64 ∧ True) ∨
+        (msf.procStatus = .OutOfMemory ∧ False))
+      (MtState.ofSingle s) tr)
+    (h1 : SimpleStepReaches (fun sf => sf.status ≠ .Running ∧ sf.status ≠ .Exited 0#64) s) :
+    False := by
+  induction h1 generalizing tr with
+  | @here sf hbad =>
+    exact not_mtStepReachesTrace_exit0 h0 hbad.1 hbad.2
+  | @step u hrun hsimp hprog _ ih =>
+    obtain ⟨u', hu'⟩ := hprog
+    have hmt := mtStep_ofSingle_of_step hsimp hu'
+    exact ih u' hu' (mtStepReachesTrace_advance h0 (not_exit0Done_of_running hrun) hmt)
 
 private def loadRxWords (base : BitVec 64) (words : List (BitVec 32)) (m : Memory) : Memory :=
   let bytes : List (BitVec 8) := words.flatMap fun w =>
@@ -3205,73 +4302,60 @@ private theorem loadRxWords_isAnon_outside (base : BitVec 64) (words : List (Bit
     (loadRxWords base words m).isAnon a = m.isAnon a := by
   simp only [loadRxWords, Mem.isAnon, ha, ↓reduceDIte]
 
+private theorem execInst_det_of_no_mp {inst : Instr} {s : State}
+    (hmp : s.sve.pendingMovprfx = none)
+    (hnot_wrffr : ∀ pn, inst ≠ .sve (.wrffr pn) := by intro _ h; cases h)
+    (_hnot_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro _ h; cases h) :
+    execInst inst s = .det (execInstPure inst s) := by
+  unfold execInst execInstCore
+  rw [hmp]
+  dsimp only
+  split
+  · rename_i pn; exact absurd rfl (hnot_wrffr pn)
+  · rfl
+
 private theorem step_det_non_svc {prog : Program} {s s' : State} {inst : Instr}
     (hstep : Step prog s s') (hfetch : prog.fetchState s = some inst)
-    (hnot_svc : inst ≠ .system false 0#16) :
+    (hnot_svc : inst ≠ .system false 0#16)
+    (hdet : execInst inst s = .det (execInstPure inst s)) :
     s' = execInstPure inst s := by
   cases hstep with
-  | exec _ hf _ => rw [hfetch] at hf; injection hf with hi; subst hi; rfl
-  | exec_svc _ hf _ => rw [hfetch] at hf; injection hf with hi; exact absurd hi hnot_svc
+  | exec _ hf _ hexec =>
+    rw [hfetch] at hf; injection hf with hi; subst hi
+    rw [hdet] at hexec; exact hexec
+  | exec_svc _ hf _ _ => rw [hfetch] at hf; injection hf with hi; exact absurd hi hnot_svc
+  | exec_svc_movprfx _ hf _ => rw [hfetch] at hf; injection hf with hi; exact absurd hi hnot_svc
   | halt_unmapped _ hf => rw [hfetch] at hf; cases hf
 
 private theorem step_svc_only {prog : Program} {s s' : State}
-    (hstep : Step prog s s') (hfetch : prog.fetchState s = some (.system false 0#16)) :
+    (hstep : Step prog s s') (hfetch : prog.fetchState s = some (.system false 0#16))
+    (hno_mp : s.sve.pendingMovprfx = none) :
     evalSvcRel prog.svc s s' := by
   cases hstep with
-  | exec _ hf hns => rw [hfetch] at hf; injection hf with hi; exact absurd hi.symm hns
-  | exec_svc _ _ hsvc => exact hsvc
+  | exec _ hf hns _ => rw [hfetch] at hf; injection hf with hi; exact absurd hi.symm hns
+  | exec_svc _ _ _ hsvc => exact hsvc
+  | exec_svc_movprfx _ _ hmp => rw [hno_mp] at hmp; cases hmp
   | halt_unmapped _ hf => rw [hfetch] at hf; cases hf
 
 private theorem standard_getrandom (s s' : State) (hnr : s.readReg64 .x8 = SYS_GETRANDOM) :
     Syscall.standard s s' = execGetrandomRel s s' := by
-  unfold Syscall.standard Syscall.standardTable Syscall.dispatch
-    Syscall.stdioTable Syscall.fileIoOnlyTable Syscall.pollTable Syscall.allocTable
-    Syscall.signalsTable Syscall.timeTable Syscall.randomTable Syscall.miscTable
-  simp only [List.cons_append, List.nil_append, List.find?_cons, hnr]
-  rfl
-
-private theorem standard_exit (s s' : State) (hnr : s.readReg64 .x8 = SYS_EXIT) :
-    Syscall.standard s s' = (s' = execExit s) := by
-  unfold Syscall.standard Syscall.standardTable Syscall.dispatch
-    Syscall.stdioTable Syscall.fileIoOnlyTable Syscall.pollTable Syscall.allocTable
-    Syscall.signalsTable Syscall.timeTable Syscall.randomTable Syscall.miscTable
-  simp only [List.cons_append, List.nil_append, List.find?_cons, hnr]
-  rfl
+  dsimp only [Syscall.standard, Syscall.dispatch]; rw [hnr]; rfl
 
 private theorem standard_mremap (s s' : State) (hnr : s.readReg64 .x8 = SYS_MREMAP) :
     Syscall.standard s s' = execMremapRel s s' := by
-  unfold Syscall.standard Syscall.standardTable Syscall.dispatch
-    Syscall.stdioTable Syscall.fileIoOnlyTable Syscall.pollTable Syscall.allocTable
-    Syscall.signalsTable Syscall.timeTable Syscall.randomTable Syscall.miscTable
-  simp only [List.cons_append, List.nil_append, List.find?_cons, hnr]
-  rfl
+  dsimp only [Syscall.standard, Syscall.dispatch]; rw [hnr]; rfl
 
 private theorem standard_ppoll (s s' : State) (hnr : s.readReg64 .x8 = SYS_PPOLL) :
     Syscall.standard s s' = execPpollRel s s' := by
-  unfold Syscall.standard Syscall.standardTable Syscall.dispatch
-    Syscall.stdioTable Syscall.fileIoOnlyTable Syscall.pollTable Syscall.allocTable
-    Syscall.signalsTable Syscall.timeTable Syscall.randomTable Syscall.miscTable
-    Syscall.netTable
-  simp only [List.cons_append, List.nil_append, List.find?_cons, hnr]
-  rfl
+  dsimp only [Syscall.standard, Syscall.dispatch]; rw [hnr]; rfl
 
 private theorem standard_connect (s s' : State) (hnr : s.readReg64 .x8 = SYS_CONNECT) :
     Syscall.standard s s' = execConnectRel s s' := by
-  unfold Syscall.standard Syscall.standardTable Syscall.dispatch
-    Syscall.stdioTable Syscall.fileIoOnlyTable Syscall.pollTable Syscall.allocTable
-    Syscall.signalsTable Syscall.timeTable Syscall.randomTable Syscall.miscTable
-    Syscall.netTable
-  simp only [List.cons_append, List.nil_append, List.find?_cons, hnr]
-  rfl
+  dsimp only [Syscall.standard, Syscall.dispatch]; rw [hnr]; rfl
 
 private theorem standard_recvfrom (s s' : State) (hnr : s.readReg64 .x8 = SYS_RECVFROM) :
     Syscall.standard s s' = execRecvfromRel s s' := by
-  unfold Syscall.standard Syscall.standardTable Syscall.dispatch
-    Syscall.stdioTable Syscall.fileIoOnlyTable Syscall.pollTable Syscall.allocTable
-    Syscall.signalsTable Syscall.timeTable Syscall.randomTable Syscall.miscTable
-    Syscall.netTable
-  simp only [List.cons_append, List.nil_append, List.find?_cons, hnr]
-  rfl
+  dsimp only [Syscall.standard, Syscall.dispatch]; rw [hnr]; rfl
 
 private theorem icache_synced_wrap (s sRaw : State)
     (hraw : sRaw.icache = fun _ => .synced := by rfl) :
@@ -3323,34 +4407,46 @@ private theorem execAddSubImm_adds_xzr (s : State) (imm : BitVec 12) (v : BitVec
     let s' := execInstPure (.addSubImm .W64 .ADDS .xzr (.gpr 0#5) imm false) s
     s'.status = s.status ∧ s'.pc = s.pc + 4#64 ∧ s'.mem = s.mem ∧ s'.icache = s.icache ∧
     s'.pstate = (AddWithCarry64 v (imm.zeroExtend 64) false).2 ∧
+    s'.sve = s.sve ∧
     (∀ r, s'.readReg64 r = s.readReg64 r) := by
   dsimp only
   simp only [execInstPure, execAddSubImm, CpuState.readReg, hx0, evalAddSub,
     CpuState.writeReg, CpuState.writeReg64, CpuState.setPState, CpuState.advancePC,
     Bool.false_eq_true, ↓reduceIte]
-  exact ⟨trivial, trivial, trivial, trivial, trivial, fun r => by cases r <;> rfl⟩
+  exact ⟨trivial, trivial, trivial, trivial, trivial, trivial, fun r => by cases r <;> rfl⟩
 
 private theorem execAddSubImm_subs_xzr (s : State) (imm : BitVec 12) (v : BitVec 64)
     (hx0 : s.readReg64 (.gpr 0#5) = v) :
     let s' := execInstPure (.addSubImm .W64 .SUBS .xzr (.gpr 0#5) imm false) s
     s'.status = s.status ∧ s'.pc = s.pc + 4#64 ∧ s'.mem = s.mem ∧ s'.icache = s.icache ∧
     s'.pstate = (AddWithCarry64 v (~~~(imm.zeroExtend 64)) true).2 ∧
+    s'.sve = s.sve ∧
     (∀ r, s'.readReg64 r = s.readReg64 r) := by
   dsimp only
   simp only [execInstPure, execAddSubImm, CpuState.readReg, hx0, evalAddSub,
     CpuState.writeReg, CpuState.writeReg64, CpuState.setPState, CpuState.advancePC,
     Bool.false_eq_true, ↓reduceIte]
-  exact ⟨trivial, trivial, trivial, trivial, trivial, fun r => by cases r <;> rfl⟩
+  exact ⟨trivial, trivial, trivial, trivial, trivial, trivial, fun r => by cases r <;> rfl⟩
 
 private theorem stepReaches_exec {p : State → Prop} {s : State} {inst : Instr}
     (hrun : s.status = .Running)
     (hfetch : Program.pureMem.fetchState s = some inst)
     (hns : inst ≠ .system false 0#16)
-    (hnext : StepReaches Program.pureMem p (execInstPure inst s)) :
-    StepReaches Program.pureMem p s := by
-  refine StepReaches.step hrun ⟨execInstPure inst s, Step.exec hrun hfetch hns⟩ ?_
+    (hdet : execInst inst s = .det (execInstPure inst s))
+    (hnext : SimpleStepReaches p (execInstPure inst s))
+    (hsimp : isSimpleInstr inst = true := by rfl) :
+    SimpleStepReaches p s := by
+  have hss : isSimpleSingleState s = true := by
+    unfold isSimpleSingleState
+    rw [hfetch]
+    cases inst with
+    | system isHvc imm =>
+      simp [isSimpleInstr] at hsimp
+    | _ => exact hsimp
+  refine SimpleStepReaches.step hrun hss
+    ⟨execInstPure inst s, Step.exec hrun hfetch hns (by rw [hdet]; rfl)⟩ ?_
   intro s' hs'
-  rw [step_det_non_svc hs' hfetch hns]
+  rw [step_det_non_svc hs' hfetch hns hdet]
   exact hnext
 
 private theorem exit_svc_tail_reaches (s : State) (baseMem : Memory) (pc code : BitVec 64)
@@ -3364,18 +4460,20 @@ private theorem exit_svc_tail_reaches (s : State) (baseMem : Memory) (pc code : 
     (hw0 : baseMem.read32 pc = 0xd2800ba8#32)
     (he1 : baseMem.canExec (pc + 4#64) 4 = true)
     (hw1 : baseMem.read32 (pc + 4#64) = 0xd4000001#32)
+    (hmp : s.sve.pendingMovprfx = none)
     (halign : pc.toNat % 4 = 0 := by decide) :
-    StepReaches Program.pureMem (fun sf => sf.status = .Exited code) s := by
+    SimpleStepReaches (fun sf => sf.status = .Exited code) s := by
   have hfetch1 : Program.pureMem.fetchState s =
       some (.moveWide .W64 .MOVZ (.gpr 8#5) 93#16 0) :=
     fetchMem_of_code_eq s baseMem pc 0xd2800ba8#32 _ hpc
       (fun a ha => hcode a (by omega)) he0 hw0 (by decide) halign hic
-  apply stepReaches_exec hrun hfetch1 (by intro h; cases h)
+  apply stepReaches_exec hrun hfetch1 (by intro h; cases h) (execInst_det_of_no_mp hmp)
   let s1 := execInstPure (.moveWide .W64 .MOVZ (.gpr 8#5) 93#16 0) s
   have hs1_eq : s1 = (s.writeReg64 (.gpr 8#5) 93#64).advancePC := by
     simp [s1, execInstPure, execMoveWide, CpuState.writeReg]
   have hs1_run : s1.status = .Running := by rw [hs1_eq]; exact hrun
   have hs1_pc : s1.pc = pc + 4#64 := by rw [hs1_eq]; simp [CpuState.advancePC, CpuState.writeReg64, hpc]
+  have hs1_mp : s1.sve.pendingMovprfx = none := by rw [hs1_eq]; exact hmp
   have hcode1 : ∀ a, (a - (pc + 4#64)).toNat < 4 → s1.mem.cells a = baseMem.cells a := by
     intro a ha; rw [hs1_eq]; exact hcode a (by bv_omega)
   have hs1_ic : s1.icache = fun _ => .synced := by rw [hs1_eq]; exact hic
@@ -3389,16 +4487,18 @@ private theorem exit_svc_tail_reaches (s : State) (baseMem : Memory) (pc code : 
     rw [hs1_eq]
     simpa [CpuState.advancePC, CpuState.writeReg64, CpuState.readReg64, RegFile.read, RegFile.write] using hx0
   have hstep : Step Program.pureMem s1 (wrapSvcState s1 (execExit s1)) := by
-    refine Step.exec_svc hs1_run hfetch2 ⟨execExit s1, s1.sve, ?_, rfl, rfl⟩
+    refine Step.exec_svc hs1_run hfetch2 hs1_mp ⟨execExit s1, s1.sve, ?_, rfl, hs1_mp, rfl⟩
     change Syscall.standard s1 (execExit s1)
     rw [standard_exit _ _ hs1_x8]
-  refine StepReaches.step hs1_run ⟨_, hstep⟩ ?_
+  refine SimpleStepReaches.step hs1_run
+    (by unfold isSimpleSingleState; rw [hfetch2, hs1_x8]; decide)
+    ⟨_, hstep⟩ ?_
   intro s2 hs2
-  rcases step_svc_only hs2 hfetch2 with ⟨sRaw, sve2, hrel2, _, rfl⟩
+  rcases step_svc_only hs2 hfetch2 hs1_mp with ⟨sRaw, sve2, hrel2, _, _, rfl⟩
   change Syscall.standard s1 sRaw at hrel2
   rw [standard_exit _ _ hs1_x8] at hrel2
   subst hrel2
-  exact StepReaches.here (by simp [wrapSvcState, execExit_def, CpuState.setStatus, hs1_x0, hmask])
+  exact SimpleStepReaches.here (by simp [wrapSvcState, execExit_def, CpuState.setStatus, hs1_x0, hmask])
 
 private theorem movz_x0_exit_tail_reaches (s : State) (baseMem : Memory) (pc : BitVec 64)
     (imm : BitVec 16) (movzWord : BitVec 32)
@@ -3414,12 +4514,13 @@ private theorem movz_x0_exit_tail_reaches (s : State) (baseMem : Memory) (pc : B
     (hw1 : baseMem.read32 (pc + 4#64) = 0xd2800ba8#32)
     (he2 : baseMem.canExec (pc + 8#64) 4 = true)
     (hw2 : baseMem.read32 (pc + 8#64) = 0xd4000001#32)
+    (hmp : s.sve.pendingMovprfx = none)
     (halign : pc.toNat % 4 = 0 := by decide) :
-    StepReaches Program.pureMem (fun sf => sf.status = .Exited (imm.zeroExtend 64)) s := by
+    SimpleStepReaches (fun sf => sf.status = .Exited (imm.zeroExtend 64)) s := by
   have hfetch : Program.pureMem.fetchState s =
       some (.moveWide .W64 .MOVZ (.gpr 0#5) imm 0) :=
     fetchMem_of_code_eq s baseMem pc movzWord _ hpc (fun a ha => hcode a (by omega)) he0 hw0 hdec halign hic
-  apply stepReaches_exec hrun hfetch (by intro h; cases h)
+  apply stepReaches_exec hrun hfetch (by intro h; cases h) (execInst_det_of_no_mp hmp)
   let s1 := execInstPure (.moveWide .W64 .MOVZ (.gpr 0#5) imm 0) s
   have hs1_eq : s1 = (s.writeReg64 (.gpr 0#5) (imm.zeroExtend 64)).advancePC := by
     simp [s1, execInstPure, execMoveWide, CpuState.writeReg]
@@ -3434,14 +4535,61 @@ private theorem movz_x0_exit_tail_reaches (s : State) (baseMem : Memory) (pc : B
   · exact hw1
   · simpa [show pc + 4#64 + 4#64 = pc + 8#64 by bv_omega] using he2
   · simpa [show pc + 4#64 + 4#64 = pc + 8#64 by bv_omega] using hw2
+  · rw [hs1_eq]; exact hmp
 
-private theorem processRunsTo_of_stepReaches_exit0 {s : State}
-    (h : StepReaches Program.pureMem (fun sf => sf.status = .Exited 0#64) s) :
-    ProcessRunsTo Program.pureMem s (fun out => out.exitCode = 0#64 ∧ out.signal = none) := by
+private theorem processRunsTo_of_simpleStepReaches_exit0 {s : State}
+    (h : SimpleStepReaches (fun sf => sf.status = .Exited 0#64) s)
+    (hsig : s.os.sigPending = 0#64 := by rfl) :
+    ProcessRunsTo Program.pureMem (MtState.ofSingle s)
+      (fun out => out.exitCode = 0#64 ∧ out.signal = none) := by
   unfold ProcessRunsTo
-  refine stepReachesTrace_mono ?_ (stepReachesTrace_of_stepReaches [] h)
-  intro sf _ hst
-  exact Or.inl ⟨ProcessOutcome.ofState 0#64 sf, Or.inl ⟨0#64, hst, rfl⟩, ⟨rfl, rfl⟩, trivial⟩
+  refine mtStepReachesTrace_mono ?_ (h.toMtStepReachesTrace [] hsig)
+  rintro msf _ ⟨sf, rfl, hst⟩
+  exact Or.inl ⟨ProcessOutcome.ofOsState 0#64 (MtState.ofSingle sf).toLinuxOsState,
+    Or.inl ⟨0#64, by change (MtState.ofSingle sf).procStatus = _; rw [procStatus_ofSingle, hst], rfl⟩,
+    ⟨rfl, rfl⟩, trivial⟩
+
+private inductive SimpleBadPath : State → Prop where
+  | bad {s : State} (hnotRun : s.status ≠ .Running) (hnotExit0 : s.status ≠ .Exited 0#64) :
+      SimpleBadPath s
+  | step {s s' : State}
+      (hrun : s.status = .Running)
+      (hsimp : isSimpleSingleState s = true)
+      (hstep : Step Program.pureMem s s')
+      (hnext : SimpleBadPath s') :
+      SimpleBadPath s
+
+private theorem SimpleBadPath.not_stepReaches {s : State} (h : SimpleBadPath s) :
+    ¬ StepReaches Program.pureMem (fun sf => sf.status = .Exited 0#64) s := by
+  induction h with
+  | bad hnotRun hnotExit0 =>
+    intro hr
+    cases hr with
+    | here hdone => exact hnotExit0 hdone
+    | step hrun _ _ => exact hnotRun hrun
+  | step hrun _ hstep _ ih =>
+    intro hr
+    cases hr with
+    | here hdone => rw [hrun] at hdone; cases hdone
+    | step _ _ hnext => exact ih (hnext _ hstep)
+
+private theorem SimpleBadPath.not_processRunsTo {s : State} (h : SimpleBadPath s) :
+    ¬ ProcessRunsTo Program.pureMem (MtState.ofSingle s) (fun out => out.exitCode = 0#64) := by
+  intro hproc
+  unfold ProcessRunsTo at hproc
+  have hgo : ∀ {u : State} {tr : List Effect}, SimpleBadPath u →
+      MtStepReachesTrace Program.pureMem
+        (fun msf _ =>
+          (∃ out, ProcessTerminatedOutcome msf out ∧ out.exitCode = 0#64 ∧ True) ∨
+          (msf.procStatus = .OutOfMemory ∧ False))
+        (MtState.ofSingle u) tr → False := by
+    intro u tr hb hr
+    induction hb generalizing tr with
+    | bad hnotRun hnotExit0 => exact not_mtStepReachesTrace_exit0 hr hnotRun hnotExit0
+    | step hrun hsimp hstep _ ih =>
+      have hmt := mtStep_ofSingle_of_step hsimp hstep
+      exact ih (mtStepReachesTrace_advance hr (not_exit0Done_of_running hrun) hmt)
+  exact hgo h hproc
 
 /-! ### 3a. Test A: `getrandom` Demonic Branching -/
 
@@ -3473,12 +4621,13 @@ private def getrandomPostState (b : BitVec 8) (sve' : SveState := getrandomExitI
 private theorem getrandomExit_step1_iff (s1 : State) :
     Step Program.pureMem getrandomExitInit s1 ↔
       ∃ (b : BitVec 8) (sve' : SveState),
-        sve'.vlLen = getrandomExitInit.sve.vlLen ∧ s1 = getrandomPostState b sve' := by
+        sve'.vlLen = getrandomExitInit.sve.vlLen ∧ sve'.pendingMovprfx = none ∧
+        s1 = getrandomPostState b sve' := by
   have hfetch : Program.pureMem.fetchState getrandomExitInit =
       some (.system false 0#16) := by decide
   constructor
   · intro hstep
-    rcases step_svc_only hstep hfetch with ⟨sRaw, sve', hrel, hvl, rfl⟩
+    rcases step_svc_only hstep hfetch rfl with ⟨sRaw, sve', hrel, hvl, hmp, rfl⟩
     have hnr : getrandomExitInit.readReg64 .x8 = SYS_GETRANDOM := by decide
     change Syscall.standard getrandomExitInit sRaw at hrel
     rw [standard_getrandom _ _ hnr] at hrel
@@ -3499,12 +4648,12 @@ private theorem getrandomExit_step1_iff (s1 : State) :
     | nil => simp at hlen
     | cons b rest =>
       cases rest with
-      | nil => exact ⟨b, sve', hvl, rfl⟩
+      | nil => exact ⟨b, sve', hvl, hmp, rfl⟩
       | cons _ _ => simp at hlen
-  · rintro ⟨b, sve', hvl, rfl⟩
-    refine Step.exec_svc rfl hfetch ?_
+  · rintro ⟨b, sve', hvl, hmp, rfl⟩
+    refine Step.exec_svc rfl hfetch rfl ?_
     refine ⟨(((getrandomExitInit.setMem (getrandomExitInit.mem.writeBytes 0x20000#64 [b])).writeReg64
-      .x0 1#64).advancePC), sve', ?_, hvl, rfl⟩
+      .x0 1#64).advancePC), sve', ?_, hvl, hmp, rfl⟩
     have hnr : getrandomExitInit.readReg64 .x8 = SYS_GETRANDOM := by decide
     change Syscall.standard getrandomExitInit _
     rw [standard_getrandom _ _ hnr]
@@ -3523,13 +4672,14 @@ private theorem getrandomExit_step1_iff (s1 : State) :
     exact ⟨[b], rfl, rfl⟩
 
 private theorem getrandomPostState_reaches_exit (b : BitVec 8)
-    (sve' : SveState := getrandomExitInit.sve) :
-    StepReaches Program.pureMem
+    (sve' : SveState := getrandomExitInit.sve) (hmp : sve'.pendingMovprfx = none) :
+    SimpleStepReaches
       (fun sf => sf.status = .Exited (b.zeroExtend 64))
       (getrandomPostState b sve') := by
   let s1 := getrandomPostState b sve'
   have hs1_run : s1.status = .Running := rfl
   have hs1_pc : s1.pc = 0x10004#64 := rfl
+  have hs1_mp : s1.sve.pendingMovprfx = none := hmp
   have hcode : ∀ a, (a - 0x10000#64).toNat < 16 →
       s1.mem.cells a = getrandomExitInit.mem.cells a := by
     intro a ha
@@ -3553,9 +4703,14 @@ private theorem getrandomPostState_reaches_exit (b : BitVec 8)
     simp [hexec, hread]; decide
   let inst1 : Instr := .ldr .W32 .B8 false (.gpr 0#5) (.Offset (.gpr 19#5) 0#64)
   let s2 := execInstPure inst1 s1
-  refine StepReaches.step hs1_run ⟨s2, Step.exec hs1_run hfetch1 (by decide)⟩ ?_
+  have hdet1 : execInst inst1 s1 = .det s2 :=
+    execInst_det_of_no_mp hs1_mp (by intro _ h; dsimp only [inst1] at h; cases h)
+      (by intro _ h; dsimp only [inst1] at h; cases h)
+  refine SimpleStepReaches.step hs1_run
+    (by unfold isSimpleSingleState; rw [hfetch1]; rfl)
+    ⟨s2, Step.exec hs1_run hfetch1 (by decide) (by rw [hdet1]; rfl)⟩ ?_
   intro s2' hs2'
-  rw [step_det_non_svc hs2' hfetch1 (by decide)]
+  rw [step_det_non_svc hs2' hfetch1 (by decide) hdet1]
   have hs1_x19 : s1.readReg64 (.gpr 19#5) = 0x20000#64 := by
     simp [s1, getrandomPostState, wrapSvcState, CpuState.advancePC, CpuState.writeReg64,
       CpuState.setMem, CpuState.readReg64, RegFile.read, RegFile.write, getrandomExitInit]
@@ -3600,12 +4755,19 @@ private theorem getrandomPostState_reaches_exit (b : BitVec 8)
     simp [hexec, hread]; decide
   let inst2 : Instr := .moveWide .W64 .MOVZ (.gpr 8#5) 93#16 0
   let s3 := execInstPure inst2 s2
-  refine StepReaches.step hs2_run ⟨s3, Step.exec hs2_run hfetch2 (by decide)⟩ ?_
+  have hs2_mp : s2.sve.pendingMovprfx = none := by rw [hs2_eq]; exact hs1_mp
+  have hdet2 : execInst inst2 s2 = .det s3 :=
+    execInst_det_of_no_mp hs2_mp (by intro _ h; dsimp only [inst2] at h; cases h)
+      (by intro _ h; dsimp only [inst2] at h; cases h)
+  refine SimpleStepReaches.step hs2_run
+    (by unfold isSimpleSingleState; rw [hfetch2]; rfl)
+    ⟨s3, Step.exec hs2_run hfetch2 (by decide) (by rw [hdet2]; rfl)⟩ ?_
   intro s3' hs3'
-  rw [step_det_non_svc hs3' hfetch2 (by decide)]
+  rw [step_det_non_svc hs3' hfetch2 (by decide) hdet2]
   have hs3_eq : s3 = (s2.writeReg64 (.gpr 8#5) 93#64).advancePC := by
     simp [s3, inst2, execInstPure, execMoveWide, CpuState.writeReg]
   have hs3_run : s3.status = .Running := by rw [hs3_eq]; exact hs2_run
+  have hs3_mp : s3.sve.pendingMovprfx = none := by rw [hs3_eq]; exact hs2_mp
   have hs3_pc : s3.pc = 0x1000c#64 := by rw [hs3_eq]; simp [CpuState.advancePC, CpuState.writeReg64, hs2_pc]
   have hcode3 : ∀ a, (a - 0x10000#64).toNat < 16 →
       s3.mem.cells a = getrandomExitInit.mem.cells a := by
@@ -3631,16 +4793,18 @@ private theorem getrandomPostState_reaches_exit (b : BitVec 8)
     rw [hs3_eq, hs2_eq]
     simp [CpuState.advancePC, CpuState.writeReg64, CpuState.readReg64, RegFile.read, RegFile.write]
   have hstep4 : Step Program.pureMem s3 (wrapSvcState s3 (execExit s3)) := by
-    refine Step.exec_svc hs3_run hfetch3 ⟨execExit s3, s3.sve, ?_, rfl, rfl⟩
+    refine Step.exec_svc hs3_run hfetch3 hs3_mp ⟨execExit s3, s3.sve, ?_, rfl, hs3_mp, rfl⟩
     change Syscall.standard s3 (execExit s3)
     rw [standard_exit _ _ hs3_x8]
-  refine StepReaches.step hs3_run ⟨_, hstep4⟩ ?_
+  refine SimpleStepReaches.step hs3_run
+    (by unfold isSimpleSingleState; rw [hfetch3, hs3_x8]; decide)
+    ⟨_, hstep4⟩ ?_
   intro s4 hs4
-  rcases step_svc_only hs4 hfetch3 with ⟨sRaw, sve4, hrel4, _, rfl⟩
+  rcases step_svc_only hs4 hfetch3 hs3_mp with ⟨sRaw, sve4, hrel4, _, _, rfl⟩
   change Syscall.standard s3 sRaw at hrel4
   rw [standard_exit _ _ hs3_x8] at hrel4
   subst hrel4
-  exact StepReaches.here (by
+  exact SimpleStepReaches.here (by
     have hmask : ∀ x : BitVec 8, x.zeroExtend 64 &&& 0xff#64 = x.zeroExtend 64 := by decide
     simp [wrapSvcState, execExit_def, CpuState.setStatus, hs3_x0, hmask b])
 
@@ -3651,39 +4815,43 @@ theorem getrandom_demonic_positive :
     StepReaches Program.pureMem
       (fun sf => ∃ code : BitVec 64, sf.status = .Exited code ∧ code.toNat < 256)
       getrandomExitInit ∧
-    ProcessRunsTo Program.pureMem getrandomExitInit
+    ProcessRunsTo Program.pureMem (MtState.ofSingle getrandomExitInit)
       (fun out => out.exitCode.toNat < 256 ∧ out.signal = none) := by
-  have hreach : StepReaches Program.pureMem
+  have hreach : SimpleStepReaches
       (fun sf => ∃ code : BitVec 64, sf.status = .Exited code ∧ code.toNat < 256)
       getrandomExitInit := by
-    refine StepReaches.step rfl ⟨getrandomPostState 0#8,
-      (getrandomExit_step1_iff _).mpr ⟨0#8, getrandomExitInit.sve, rfl, rfl⟩⟩ ?_
+    refine SimpleStepReaches.step rfl (by decide) ⟨getrandomPostState 0#8,
+      (getrandomExit_step1_iff _).mpr ⟨0#8, getrandomExitInit.sve, rfl, rfl, rfl⟩⟩ ?_
     intro s1 hs1
-    rcases (getrandomExit_step1_iff s1).mp hs1 with ⟨b, sve', _, rfl⟩
-    refine stepReaches_mono ?_ (getrandomPostState_reaches_exit b sve')
+    rcases (getrandomExit_step1_iff s1).mp hs1 with ⟨b, sve', _, hmp, rfl⟩
+    refine SimpleStepReaches.mono ?_ (getrandomPostState_reaches_exit b sve' hmp)
     intro sf hst
     exact ⟨b.zeroExtend 64, hst, by
       have : (b.zeroExtend 64).toNat = b.toNat := by bv_omega
       omega⟩
-  refine ⟨hreach, ?_⟩
+  refine ⟨hreach.toStepReaches, ?_⟩
   unfold ProcessRunsTo
-  refine stepReachesTrace_mono ?_ (stepReachesTrace_of_stepReaches [] hreach)
-  rintro sf _ ⟨code, hst, hlt⟩
-  exact Or.inl ⟨ProcessOutcome.ofState code sf, Or.inl ⟨code, hst, rfl⟩, ⟨hlt, rfl⟩, trivial⟩
+  refine mtStepReachesTrace_mono ?_ (hreach.toMtStepReachesTrace [])
+  rintro msf _ ⟨sf, rfl, code, hst, hlt⟩
+  exact Or.inl ⟨ProcessOutcome.ofOsState code (MtState.ofSingle sf).toLinuxOsState,
+    Or.inl ⟨code, by change (MtState.ofSingle sf).procStatus = _; rw [procStatus_ofSingle, hst], rfl⟩,
+    ⟨hlt, rfl⟩, trivial⟩
 
 /-- **Negative demonic disproof (`¬ StepReaches` & `¬ ProcessRunsTo`) for `getrandom`:**
     Requiring `exitCode = 0#64` fails because the valid `buf[0] = 1#8` branch exits with `1#64`. -/
 theorem getrandom_demonic_negative :
     ¬ StepReaches Program.pureMem (fun sf => sf.status = .Exited 0#64) getrandomExitInit ∧
-    ¬ ProcessRunsTo Program.pureMem getrandomExitInit (fun out => out.exitCode = 0#64) := by
+    ¬ ProcessRunsTo Program.pureMem (MtState.ofSingle getrandomExitInit)
+        (fun out => out.exitCode = 0#64) := by
+  have hstep1 : Step Program.pureMem getrandomExitInit (getrandomPostState 1#8) :=
+    (getrandomExit_step1_iff _).mpr ⟨1#8, getrandomExitInit.sve, rfl, rfl, rfl⟩
   have hneg : ¬ StepReaches Program.pureMem (fun sf => sf.status = .Exited 0#64) getrandomExitInit := by
     intro hreach
     cases hreach with
     | here hdone => cases hdone
     | step _ _ hnext =>
-      have h1 := hnext (getrandomPostState 1#8)
-        ((getrandomExit_step1_iff _).mpr ⟨1#8, getrandomExitInit.sve, rfl, rfl⟩)
-      have h2 := getrandomPostState_reaches_exit 1#8
+      have h1 := hnext (getrandomPostState 1#8) hstep1
+      have h2 := (getrandomPostState_reaches_exit 1#8 getrandomExitInit.sve rfl).toStepReaches
       have hcontr : ∀ s, StepReaches Program.pureMem (fun sf => sf.status = .Exited 0#64) s →
           StepReaches Program.pureMem (fun sf => sf.status = .Exited (BitVec.zeroExtend 64 1#8)) s →
           False := by
@@ -3700,7 +4868,15 @@ theorem getrandom_demonic_negative :
             obtain ⟨s', hs'⟩ := hprog
             exact ih s' hs' (hnext0 s' hs')
       exact hcontr _ h1 h2
-  exact ⟨hneg, fun hproc => hneg (processRunsTo_exit0_implies_stepReaches hproc)⟩
+  refine ⟨hneg, fun hproc => ?_⟩
+  unfold ProcessRunsTo at hproc
+  have hmt1 : MtStep Program.pureMem (MtState.ofSingle getrandomExitInit) mainTid
+      (MtState.ofSingle (getrandomPostState 1#8)) :=
+    mtStep_ofSingle_of_step (by decide) hstep1
+  have h1 := mtStepReachesTrace_advance hproc (not_exit0Done_of_running rfl) hmt1
+  exact not_mtStepReachesTrace_exit0_of_simple h1
+    ((getrandomPostState_reaches_exit 1#8 getrandomExitInit.sve rfl).mono fun sf hst =>
+      ⟨by rw [hst]; decide, by rw [hst]; decide⟩)
 
 /-! ### 3b. Test B: `mremap` Nondeterministic Refusal (`-ENOMEM` / `-EFAULT`) -/
 
@@ -3729,49 +4905,58 @@ private def mremapUnsafeInit : State :=
     faults with `.Exception` on the `-ENOMEM` refusal branch. -/
 theorem mremap_unchecked_demonic_negative :
     ¬ StepReaches Program.pureMem (fun sf => sf.status = .Exited 0#64) mremapUnsafeInit ∧
-    ¬ ProcessRunsTo Program.pureMem mremapUnsafeInit (fun out => out.exitCode = 0#64) := by
+    ¬ ProcessRunsTo Program.pureMem (MtState.ofSingle mremapUnsafeInit)
+        (fun out => out.exitCode = 0#64) := by
+  let s1Raw := (mremapUnsafeInit.writeReg64 .x0 (-ENOMEM)).advancePC
+  let s1 := wrapSvcState mremapUnsafeInit s1Raw
+  have hfetch0 : Program.pureMem.fetchState mremapUnsafeInit =
+      some (.system false 0#16) := by decide
+  have hstep1 : Step Program.pureMem mremapUnsafeInit s1 := by
+    refine Step.exec_svc rfl hfetch0 rfl ⟨s1Raw, mremapUnsafeInit.sve, ?_, rfl, rfl, rfl⟩
+    have hnr : mremapUnsafeInit.readReg64 .x8 = SYS_MREMAP := by decide
+    change Syscall.standard mremapUnsafeInit s1Raw
+    rw [standard_mremap _ _ hnr]
+    rw [execMremapRel_def]
+    have hx0 : mremapUnsafeInit.readReg64 .x0 = 0x20000#64 := by decide
+    have hx1 : mremapUnsafeInit.readReg64 .x1 = 4096#64 := by decide
+    have hx2 : mremapUnsafeInit.readReg64 .x2 = 8192#64 := by decide
+    have hx3 : mremapUnsafeInit.readReg64 .x3 = MREMAP_MAYMOVE := by decide
+    rw [hx0, hx1, hx2, hx3]
+    simp only [
+      show (MREMAP_MAYMOVE != 0#64 && MREMAP_MAYMOVE != MREMAP_MAYMOVE) = false by decide,
+      show ((untaggedAddr 0x20000#64).toNat % PAGE_SIZE != 0 || (8192#64 : BitVec 64).toNat == 0 ||
+        !decide ((8192#64 : BitVec 64).toNat ≤ USER_VA_LIMIT)) = false by decide,
+      show ((4096#64 : BitVec 64).toNat == 0 || !decide ((4096#64 : BitVec 64).toNat ≤ 2 ^ 64 - PAGE_SIZE)) = false by decide,
+      Bool.false_eq_true, ↓reduceIte]
+    exact Or.inl rfl
+  have hfetch1 : Program.pureMem.fetchState s1 =
+      some (.str .X64 .xzr (.Offset (.gpr 0#5) 0#64)) := by decide
+  let s2 := execInstPure (.str .X64 .xzr (.Offset (.gpr 0#5) 0#64)) s1
+  have hstep2 : Step Program.pureMem s1 s2 :=
+    Step.exec rfl hfetch1 (by intro h; cases h) rfl
+  have hfault : s2.status ≠ .Running ∧ s2.status ≠ .Exited 0#64 := by decide
   have hneg : ¬ StepReaches Program.pureMem (fun sf => sf.status = .Exited 0#64) mremapUnsafeInit := by
     intro hreach
     cases hreach with
     | here hdone => cases hdone
     | step _ _ hnext =>
-      let s1Raw := (mremapUnsafeInit.writeReg64 .x0 (-ENOMEM)).advancePC
-      let s1 := wrapSvcState mremapUnsafeInit s1Raw
-      have hfetch0 : Program.pureMem.fetchState mremapUnsafeInit =
-          some (.system false 0#16) := by decide
-      have hstep1 : Step Program.pureMem mremapUnsafeInit s1 := by
-        refine Step.exec_svc rfl hfetch0 ⟨s1Raw, mremapUnsafeInit.sve, ?_, rfl, rfl⟩
-        have hnr : mremapUnsafeInit.readReg64 .x8 = SYS_MREMAP := by decide
-        change Syscall.standard mremapUnsafeInit s1Raw
-        rw [standard_mremap _ _ hnr]
-        rw [execMremapRel_def]
-        have hx0 : mremapUnsafeInit.readReg64 .x0 = 0x20000#64 := by decide
-        have hx1 : mremapUnsafeInit.readReg64 .x1 = 4096#64 := by decide
-        have hx2 : mremapUnsafeInit.readReg64 .x2 = 8192#64 := by decide
-        have hx3 : mremapUnsafeInit.readReg64 .x3 = MREMAP_MAYMOVE := by decide
-        rw [hx0, hx1, hx2, hx3]
-        simp only [
-          show (MREMAP_MAYMOVE != 0#64 && MREMAP_MAYMOVE != MREMAP_MAYMOVE) = false by decide,
-          show ((untaggedAddr 0x20000#64).toNat % PAGE_SIZE != 0 || (8192#64 : BitVec 64).toNat == 0 ||
-            !decide ((8192#64 : BitVec 64).toNat ≤ USER_VA_LIMIT)) = false by decide,
-          show ((4096#64 : BitVec 64).toNat == 0 || !decide ((4096#64 : BitVec 64).toNat ≤ 2 ^ 64 - PAGE_SIZE)) = false by decide,
-          Bool.false_eq_true, ↓reduceIte]
-        exact Or.inl rfl
       have hr1 := hnext s1 hstep1
       cases hr1 with
       | here hdone => cases hdone
       | step _ _ hnext2 =>
-        have hfetch1 : Program.pureMem.fetchState s1 =
-            some (.str .X64 .xzr (.Offset (.gpr 0#5) 0#64)) := by decide
-        let s2 := execInstPure (.str .X64 .xzr (.Offset (.gpr 0#5) 0#64)) s1
-        have hstep2 : Step Program.pureMem s1 s2 :=
-          Step.exec rfl hfetch1 (by intro h; cases h)
         have hr2 := hnext2 s2 hstep2
-        have hfault : s2.status ≠ .Running ∧ s2.status ≠ .Exited 0#64 := by decide
         cases hr2 with
         | here hdone => exact hfault.2 hdone
         | step hrun _ _ => exact hfault.1 hrun
-  exact ⟨hneg, fun hproc => hneg (processRunsTo_exit0_implies_stepReaches hproc)⟩
+  refine ⟨hneg, fun hproc => ?_⟩
+  unfold ProcessRunsTo at hproc
+  have hmt1 : MtStep Program.pureMem (MtState.ofSingle mremapUnsafeInit) mainTid (MtState.ofSingle s1) :=
+    mtStep_ofSingle_of_step (by decide) hstep1
+  have hmt2 : MtStep Program.pureMem (MtState.ofSingle s1) mainTid (MtState.ofSingle s2) :=
+    mtStep_ofSingle_of_step (by unfold isSimpleSingleState; rw [hfetch1]; rfl) hstep2
+  have h1 := mtStepReachesTrace_advance hproc (not_exit0Done_of_running rfl) hmt1
+  have h2 := mtStepReachesTrace_advance h1 (not_exit0Done_of_running rfl) hmt2
+  exact not_mtStepReachesTrace_exit0 h2 hfault.1 hfault.2
 
 /-- Safe 6-instruction `mremap` program that checks `X0 < 0` (`TBNZ X0, #63, +8`) before storing:
     - `0x10000`: `SVC #0` (`mremap(0x20000, 4096, 8192, MREMAP_MAYMOVE)`)
@@ -3807,8 +4992,9 @@ private theorem mremapSafe_tail_reaches_exit (s : State)
     (hrun : s.status = .Running)
     (hpc : s.pc = 0x1000c#64)
     (hcode : ∀ a, (a - 0x1000c#64).toNat < 12 → s.mem.cells a = mremapSafeInit.mem.cells a)
-    (hic : s.icache = fun _ => .synced) :
-    StepReaches Program.pureMem (fun sf => sf.status = .Exited 0#64) s := by
+    (hic : s.icache = fun _ => .synced)
+    (hmp : s.sve.pendingMovprfx = none) :
+    SimpleStepReaches (fun sf => sf.status = .Exited 0#64) s := by
   have hfetch1 : Program.pureMem.fetchState s =
       some (.moveWide .W64 .MOVZ (.gpr 0#5) 0#16 0) := by
     rw [fetchState_eq_fetchMem_of_synced hic, hpc]; unfold CpuProgram.fetchMem
@@ -3824,12 +5010,17 @@ private theorem mremapSafe_tail_reaches_exit (s : State)
       decide
     simp [hexec, hread]; decide
   let s1 := execInstPure (.moveWide .W64 .MOVZ (.gpr 0#5) 0#16 0) s
-  refine StepReaches.step hrun ⟨s1, Step.exec hrun hfetch1 (by intro h; cases h)⟩ ?_
+  have hdet1 : execInst (.moveWide .W64 .MOVZ (.gpr 0#5) 0#16 0) s = .det s1 :=
+    execInst_det_of_no_mp hmp
+  refine SimpleStepReaches.step hrun
+    (by unfold isSimpleSingleState; rw [hfetch1]; rfl)
+    ⟨s1, Step.exec hrun hfetch1 (by intro h; cases h) (by rw [hdet1]; rfl)⟩ ?_
   intro s1' hs1'
-  rw [step_det_non_svc hs1' hfetch1 (by intro h; cases h)]
+  rw [step_det_non_svc hs1' hfetch1 (by intro h; cases h) hdet1]
   have hs1_eq : s1 = (s.writeReg64 (.gpr 0#5) 0#64).advancePC := by
     simp [s1, execInstPure, execMoveWide, CpuState.writeReg]
   have hs1_run : s1.status = .Running := by rw [hs1_eq]; exact hrun
+  have hs1_mp : s1.sve.pendingMovprfx = none := by rw [hs1_eq]; exact hmp
   have hs1_pc : s1.pc = 0x10010#64 := by rw [hs1_eq]; simp [CpuState.advancePC, CpuState.writeReg64, hpc]
   have hcode1 : ∀ a, (a - 0x1000c#64).toNat < 12 → s1.mem.cells a = mremapSafeInit.mem.cells a := by
     intro a ha; rw [hs1_eq]; exact hcode a ha
@@ -3848,12 +5039,17 @@ private theorem mremapSafe_tail_reaches_exit (s : State)
       decide
     simp [hexec, hread]; decide
   let s2 := execInstPure (.moveWide .W64 .MOVZ (.gpr 8#5) 93#16 0) s1
-  refine StepReaches.step hs1_run ⟨s2, Step.exec hs1_run hfetch2 (by intro h; cases h)⟩ ?_
+  have hdet2 : execInst (.moveWide .W64 .MOVZ (.gpr 8#5) 93#16 0) s1 = .det s2 :=
+    execInst_det_of_no_mp hs1_mp
+  refine SimpleStepReaches.step hs1_run
+    (by unfold isSimpleSingleState; rw [hfetch2]; rfl)
+    ⟨s2, Step.exec hs1_run hfetch2 (by intro h; cases h) (by rw [hdet2]; rfl)⟩ ?_
   intro s2' hs2'
-  rw [step_det_non_svc hs2' hfetch2 (by intro h; cases h)]
+  rw [step_det_non_svc hs2' hfetch2 (by intro h; cases h) hdet2]
   have hs2_eq : s2 = (s1.writeReg64 (.gpr 8#5) 93#64).advancePC := by
     simp [s2, execInstPure, execMoveWide, CpuState.writeReg]
   have hs2_run : s2.status = .Running := by rw [hs2_eq]; exact hs1_run
+  have hs2_mp : s2.sve.pendingMovprfx = none := by rw [hs2_eq]; exact hs1_mp
   have hs2_pc : s2.pc = 0x10014#64 := by rw [hs2_eq]; simp [CpuState.advancePC, CpuState.writeReg64, hs1_pc]
   have hcode2 : ∀ a, (a - 0x1000c#64).toNat < 12 → s2.mem.cells a = mremapSafeInit.mem.cells a := by
     intro a ha; rw [hs2_eq]; exact hcode1 a ha
@@ -3878,23 +5074,26 @@ private theorem mremapSafe_tail_reaches_exit (s : State)
     rw [hs2_eq, hs1_eq]
     simp [CpuState.advancePC, CpuState.writeReg64, CpuState.readReg64, RegFile.read, RegFile.write]
   have hstep3 : Step Program.pureMem s2 (wrapSvcState s2 (execExit s2)) := by
-    refine Step.exec_svc hs2_run hfetch3 ⟨execExit s2, s2.sve, ?_, rfl, rfl⟩
+    refine Step.exec_svc hs2_run hfetch3 hs2_mp ⟨execExit s2, s2.sve, ?_, rfl, hs2_mp, rfl⟩
     change Syscall.standard s2 (execExit s2)
     rw [standard_exit _ _ hs2_x8]
-  refine StepReaches.step hs2_run ⟨_, hstep3⟩ ?_
+  refine SimpleStepReaches.step hs2_run
+    (by unfold isSimpleSingleState; rw [hfetch3, hs2_x8]; decide)
+    ⟨_, hstep3⟩ ?_
   intro s3 hs3
-  rcases step_svc_only hs3 hfetch3 with ⟨sRaw, sve3, hrel3, _, rfl⟩
+  rcases step_svc_only hs3 hfetch3 hs2_mp with ⟨sRaw, sve3, hrel3, _, _, rfl⟩
   change Syscall.standard s2 sRaw at hrel3
   rw [standard_exit _ _ hs2_x8] at hrel3
   subst hrel3
-  exact StepReaches.here (by simp [wrapSvcState, execExit_def, CpuState.setStatus, hs2_x0])
+  exact SimpleStepReaches.here (by simp [wrapSvcState, execExit_def, CpuState.setStatus, hs2_x0])
 
 /-- **Positive demonic `StepReaches` & `ProcessRunsTo` for error-checked `mremap`:**
     Checking `X0 < 0` (`TBNZ X0, #63, +8`) before dereferencing guarantees clean `exit(0)` across
     every nondeterministic `execMremapRel` outcome (`-ENOMEM`, `-EFAULT`, and any valid `newBase`). -/
 theorem mremap_checked_demonic_positive :
     StepReaches Program.pureMem (fun sf => sf.status = .Exited 0#64) mremapSafeInit ∧
-    ProcessRunsTo Program.pureMem mremapSafeInit (fun out => out.exitCode = 0#64 ∧ out.signal = none) := by
+    ProcessRunsTo Program.pureMem (MtState.ofSingle mremapSafeInit)
+      (fun out => out.exitCode = 0#64 ∧ out.signal = none) := by
   have hfetch0 : Program.pureMem.fetchState mremapSafeInit =
       some (.system false 0#16) := by decide
   have hnr0 : mremapSafeInit.readReg64 .x8 = SYS_MREMAP := by
@@ -3918,8 +5117,8 @@ theorem mremap_checked_demonic_positive :
   have ⟨hg1, hg2, hg3, hg4⟩ := mremap_single_page_guards mremapSafeInit.mem hpage
   have hstep_enomem : Step Program.pureMem mremapSafeInit
       (wrapSvcState mremapSafeInit ((mremapSafeInit.writeReg64 .x0 (-ENOMEM)).advancePC)) := by
-    refine Step.exec_svc rfl hfetch0
-      ⟨(mremapSafeInit.writeReg64 .x0 (-ENOMEM)).advancePC, mremapSafeInit.sve, ?_, rfl, rfl⟩
+    refine Step.exec_svc rfl hfetch0 rfl
+      ⟨(mremapSafeInit.writeReg64 .x0 (-ENOMEM)).advancePC, mremapSafeInit.sve, ?_, rfl, rfl, rfl⟩
     change Syscall.standard mremapSafeInit _
     rw [standard_mremap _ _ hnr0]
     rw [execMremapRel_def]
@@ -3931,10 +5130,12 @@ theorem mremap_checked_demonic_positive :
       show ((4096#64 : BitVec 64).toNat == 0 || !decide ((4096#64 : BitVec 64).toNat ≤ 2 ^ 64 - PAGE_SIZE)) = false by decide,
       Bool.false_eq_true, ↓reduceIte]
     exact Or.inl trivial
-  have hreach : StepReaches Program.pureMem (fun sf => sf.status = .Exited 0#64) mremapSafeInit := by
-    refine StepReaches.step rfl ⟨_, hstep_enomem⟩ ?_
+  have hreach : SimpleStepReaches (fun sf => sf.status = .Exited 0#64) mremapSafeInit := by
+    refine SimpleStepReaches.step rfl
+      (by unfold isSimpleSingleState; rw [hfetch0, hnr0]; decide)
+      ⟨_, hstep_enomem⟩ ?_
     intro s1 hs1
-    rcases step_svc_only hs1 hfetch0 with ⟨sRaw, sve1, hrel, _, rfl⟩
+    rcases step_svc_only hs1 hfetch0 rfl with ⟨sRaw, sve1, hrel, _, hmp1, rfl⟩
     change Syscall.standard mremapSafeInit sRaw at hrel
     rw [standard_mremap _ _ hnr0] at hrel
     rw [execMremapRel_def] at hrel
@@ -3951,7 +5152,7 @@ theorem mremap_checked_demonic_positive :
       Bool.false_eq_true, ↓reduceIte, ha1, ha2] at hrel
     have hNegBranch : ∀ (err : BitVec 64), err.getLsbD 63 = true →
         sRaw = (mremapSafeInit.writeReg64 .x0 err).advancePC →
-        StepReaches Program.pureMem (fun sf => sf.status = .Exited 0#64)
+        SimpleStepReaches (fun sf => sf.status = .Exited 0#64)
           { wrapSvcState mremapSafeInit sRaw with sve := sve1 } := by
       intro err herr heq
       subst heq
@@ -3978,9 +5179,13 @@ theorem mremap_checked_demonic_positive :
           decide
         simp [hexec, hread]; decide
       let s2 := execInstPure (.tbz .W64 true (.gpr 0#5) 63 8#64) s1
-      refine StepReaches.step hs1_run ⟨s2, Step.exec hs1_run hfetch1 (by intro h; cases h)⟩ ?_
+      have hdet1 : execInst (.tbz .W64 true (.gpr 0#5) 63 8#64) s1 = .det s2 :=
+        execInst_det_of_no_mp hmp1
+      refine SimpleStepReaches.step hs1_run
+        (by unfold isSimpleSingleState; rw [hfetch1]; rfl)
+        ⟨s2, Step.exec hs1_run hfetch1 (by intro h; cases h) (by rw [hdet1]; rfl)⟩ ?_
       intro s2' hs2'
-      rw [step_det_non_svc hs2' hfetch1 (by intro h; cases h)]
+      rw [step_det_non_svc hs2' hfetch1 (by intro h; cases h) hdet1]
       have hs1_x0 : s1.readReg64 (.gpr 0#5) = err := by
         simp [s1, wrapSvcState, CpuState.advancePC, CpuState.writeReg64, CpuState.readReg64,
           RegFile.read, RegFile.write]
@@ -3992,6 +5197,7 @@ theorem mremap_checked_demonic_positive :
       · intro a ha; rw [hs2_eq]
         exact wrapSvc_preserves_mremapSafe_code _ a (by bv_omega)
       · rw [hs2_eq]; exact hs1_ic
+      · rw [hs2_eq]; exact hmp1
     rcases hrel with hen | hrest
     · exact hNegBranch (-ENOMEM) (by decide) hen
     · simp only [
@@ -4042,9 +5248,13 @@ theorem mremap_checked_demonic_positive :
               decide
             simp [hexec, hread]; decide
           let s2 := execInstPure (.tbz .W64 true (.gpr 0#5) 63 8#64) s1
-          refine StepReaches.step hs1_run ⟨s2, Step.exec hs1_run hfetch1 (by intro h; cases h)⟩ ?_
+          have hdet1 : execInst (.tbz .W64 true (.gpr 0#5) 63 8#64) s1 = .det s2 :=
+            execInst_det_of_no_mp hmp1
+          refine SimpleStepReaches.step hs1_run
+            (by unfold isSimpleSingleState; rw [hfetch1]; rfl)
+            ⟨s2, Step.exec hs1_run hfetch1 (by intro h; cases h) (by rw [hdet1]; rfl)⟩ ?_
           intro s2' hs2'
-          rw [step_det_non_svc hs2' hfetch1 (by intro h; cases h)]
+          rw [step_det_non_svc hs2' hfetch1 (by intro h; cases h) hdet1]
           have hs1_x0 : s1.readReg64 (.gpr 0#5) = newBase := by
             simp [s1, wrapSvcState, CpuState.advancePC, CpuState.writeReg64, CpuState.readReg64,
               RegFile.read, RegFile.write]
@@ -4079,9 +5289,14 @@ theorem mremap_checked_demonic_positive :
               decide
             simp [hexec, hread]; decide
           let s3 := execInstPure (.str .X64 .xzr (.Offset (.gpr 0#5) 0#64)) s2
-          refine StepReaches.step hs2_run ⟨s3, Step.exec hs2_run hfetch2 (by intro h; cases h)⟩ ?_
+          have hs2_mp : s2.sve.pendingMovprfx = none := by rw [hs2_eq]; exact hmp1
+          have hdet2 : execInst (.str .X64 .xzr (.Offset (.gpr 0#5) 0#64)) s2 = .det s3 :=
+            execInst_det_of_no_mp hs2_mp
+          refine SimpleStepReaches.step hs2_run
+            (by unfold isSimpleSingleState; rw [hfetch2]; rfl)
+            ⟨s3, Step.exec hs2_run hfetch2 (by intro h; cases h) (by rw [hdet2]; rfl)⟩ ?_
           intro s3' hs3'
-          rw [step_det_non_svc hs3' hfetch2 (by intro h; cases h)]
+          rw [step_det_non_svc hs3' hfetch2 (by intro h; cases h) hdet2]
           have hbyteRw : ∀ i : Nat, i < 8 →
               (mremapSafeInit.mem.perm (newBase + BitVec.ofNat 64 i)).frozen = false ∧
               (s1.mem.perm (newBase + BitVec.ofNat 64 i)).w = true ∧
@@ -4123,13 +5338,13 @@ theorem mremap_checked_demonic_positive :
           have hs2_untag : s2.untagDataAddr newBase = newBase := by
             have htbi : s2.tbi0 = false := by rw [hs2_eq]; rfl
             simp [CpuState.untagDataAddr, htbi]
-          have hs3_eq : s3 = (s2.setMem (s2.mem.writeSized .X64 newBase 0#64)).advancePC := by
+          have hs3_eq : s3 = (s2.storeMem (s2.mem.writeSized .X64 newBase 0#64)).advancePC := by
             simp only [s3, execInstPure, execStr, checkAddrSPAligned, checkRegSPAligned,
               AddrMode.baseReg, evalAddrMode, hs2_x0, hs2_xzr, BitVec.add_zero, hs2_untag,
               MemWidth.bytes, hcanWrite, ↓reduceIte, Bool.not_true, Bool.false_eq_true]
           apply mremapSafe_tail_reaches_exit s3
           · rw [hs3_eq]; exact hs2_run
-          · rw [hs3_eq]; simp [CpuState.advancePC, CpuState.setMem, hs2_pc]
+          · rw [hs3_eq]; simp [CpuState.advancePC, CpuState.storeMem, hs2_pc]
           · intro a ha
             have haFrozen : (mremapSafeInit.mem.perm a).frozen = true :=
               mremapSafe_code_frozen a (by bv_omega)
@@ -4139,7 +5354,7 @@ theorem mremap_checked_demonic_positive :
               have hnf := (hbyteRw i hi).1
               rw [haFrozen] at hnf; cases hnf
             rw [hs3_eq, hs2_eq]
-            simp only [CpuState.advancePC, CpuState.setMem, Mem.writeSized, Mem.write64, Mem.write8,
+            simp only [CpuState.advancePC, CpuState.storeMem, Mem.writeSized, Mem.write64, Mem.write8,
               show a ≠ newBase + 7#64 from hne 7 (by omega),
               show a ≠ newBase + 6#64 from hne 6 (by omega),
               show a ≠ newBase + 5#64 from hne 5 (by omega),
@@ -4151,12 +5366,15 @@ theorem mremap_checked_demonic_positive :
               ↓reduceIte]
             exact wrapSvc_preserves_mremapSafe_code _ a (by bv_omega)
           · rw [hs3_eq, hs2_eq]; exact hs1_ic
+          · rw [hs3_eq]; exact hs2_mp
         · exact hNegBranch (-ENOMEM) (by decide) henomem
-  refine ⟨hreach, ?_⟩
+  refine ⟨hreach.toStepReaches, ?_⟩
   unfold ProcessRunsTo
-  refine stepReachesTrace_mono ?_ (stepReachesTrace_of_stepReaches [] hreach)
-  intro sf _ hst
-  exact Or.inl ⟨ProcessOutcome.ofState 0#64 sf, Or.inl ⟨0#64, hst, rfl⟩, ⟨rfl, rfl⟩, trivial⟩
+  refine mtStepReachesTrace_mono ?_ (hreach.toMtStepReachesTrace [])
+  rintro msf _ ⟨sf, rfl, hst⟩
+  exact Or.inl ⟨ProcessOutcome.ofOsState 0#64 (MtState.ofSingle sf).toLinuxOsState,
+    Or.inl ⟨0#64, by change (MtState.ofSingle sf).procStatus = _; rw [procStatus_ofSingle, hst], rfl⟩,
+    ⟨rfl, rfl⟩, trivial⟩
 
 /-! ### 3c. Test C: `connect` Demonic Branching (`0` / `-EINPROGRESS` / Sync Errno) -/
 
@@ -4165,14 +5383,14 @@ private theorem isSocketErrno_ne_einprogress {e : BitVec 64} (he : IsSocketErrno
   unfold IsSocketErrno at he
   rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
 
 private theorem cmn115_eq_false_of_sync {e : BitVec 64} (he : IsSocketErrno e) :
     ConditionHolds .EQ (AddWithCarry64 (-e) (BitVec.zeroExtend 64 115#12) false).2 = false := by
   unfold IsSocketErrno at he
   rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
 
 /-- Safe 9-instruction non-blocking `connect` program dispatching all 3 outcomes:
     - `0x10000`: `SVC #0` (`connect(3, 0x20000, 16)` on non-blocking TCP socket)
@@ -4248,7 +5466,7 @@ theorem connect_demonic_positive :
     StepReaches Program.pureMem
       (fun sf => sf.status = .Exited 0#64 ∨ sf.status = .Exited 1#64 ∨ sf.status = .Exited 2#64)
       connectSafeInit ∧
-    ProcessRunsTo Program.pureMem connectSafeInit
+    ProcessRunsTo Program.pureMem (MtState.ofSingle connectSafeInit)
       (fun out => (out.exitCode = 0#64 ∨ out.exitCode = 1#64 ∨ out.exitCode = 2#64) ∧ out.signal = none) := by
   have hfetch0 : Program.pureMem.fetchState connectSafeInit =
       some (.system false 0#16) := by decide
@@ -4257,7 +5475,7 @@ theorem connect_demonic_positive :
     (some { accMode := .rdwr, nonblock := true, kind := .socket (.inet .stream (.connected loopbackPeer)) }))
   let s0Raw := applySyscallResult connectSafeInit (.retVal connectSafeInit.mem osConn 0#64)
   have hstep0 : Step Program.pureMem connectSafeInit (wrapSvcState connectSafeInit s0Raw) := by
-    refine Step.exec_svc rfl hfetch0 ⟨s0Raw, connectSafeInit.sve, ?_, rfl, rfl⟩
+    refine Step.exec_svc rfl hfetch0 rfl ⟨s0Raw, connectSafeInit.sve, ?_, rfl, rfl, rfl⟩
     change Syscall.standard connectSafeInit _
     rw [standard_connect _ _ hnr0]
     unfold execConnectRel AsmCore.execConnectRel
@@ -4293,17 +5511,19 @@ theorem connect_demonic_positive :
     have hf : (connectSafeInit.mem.perm a).frozen = true :=
       loadRxWords_perm_inside 0x10000#64 connectSafeWords _ a ha
     simp only [wrapSvcState, hf, ↓reduceIte]
-  have hreach : StepReaches Program.pureMem
+  have hreach : SimpleStepReaches
       (fun sf => sf.status = .Exited 0#64 ∨ sf.status = .Exited 1#64 ∨ sf.status = .Exited 2#64)
       connectSafeInit := by
-    refine StepReaches.step rfl ⟨_, hstep0⟩ ?_
+    refine SimpleStepReaches.step rfl
+      (by unfold isSimpleSingleState; rw [hfetch0, hnr0]; decide)
+      ⟨_, hstep0⟩ ?_
     intro s1 hs1
-    rcases step_svc_only hs1 hfetch0 with ⟨sRaw, sve1, hrel, _, rfl⟩
+    rcases step_svc_only hs1 hfetch0 rfl with ⟨sRaw, sve1, hrel, _, hmp1, rfl⟩
     change Syscall.standard connectSafeInit sRaw at hrel
     rw [standard_connect _ _ hnr0] at hrel
     have hbranch : ∀ (os' : LinuxOsState) (ret : BitVec 64),
         (ret = 0#64 ∨ ret = -EINPROGRESS ∨ (∃ e, IsSocketErrno e ∧ ret = -e)) →
-        StepReaches Program.pureMem
+        SimpleStepReaches
           (fun sf => sf.status = .Exited 0#64 ∨ sf.status = .Exited 1#64 ∨ sf.status = .Exited 2#64)
           { wrapSvcState connectSafeInit (applySyscallResult connectSafeInit (.retVal connectSafeInit.mem os' ret)) with
             sve := sve1 } := by
@@ -4320,12 +5540,12 @@ theorem connect_demonic_positive :
           some (.cbz .W64 false (.gpr 0#5) 24#64) :=
         fetchMem_of_code_eq s1 connectSafeInit.mem 0x10004#64 0xb40000c0#32 _ hs1_pc
           (fun a ha => hcodeWrap _ a (by bv_omega)) (by decide) (by decide) (by decide) (hic := hs1_ic)
-      apply stepReaches_exec hs1_run hfetch1 (by intro h; cases h)
+      apply stepReaches_exec hs1_run hfetch1 (by intro h; cases h) (execInst_det_of_no_mp hmp1)
       let s2 := execInstPure (.cbz .W64 false (.gpr 0#5) 24#64) s1
       rcases hret with rfl | rfl | ⟨e, he, rfl⟩
       · have hs2_eq : s2 = s1.setPC (s1.pc + 24#64) := by
           simp [s2, execInstPure, CpuState.readReg, hs1_x0]
-        refine stepReaches_mono (fun sf h => Or.inl h) ?_
+        refine SimpleStepReaches.mono (fun sf h => Or.inl h) ?_
         apply exit_svc_tail_reaches s2 connectSafeInit.mem 0x1001c#64 0#64
         · rw [hs2_eq]; rfl
         · rw [hs2_eq]; rfl
@@ -4337,33 +5557,36 @@ theorem connect_demonic_positive :
         · decide
         · decide
         · decide
+        · rw [hs2_eq]; exact hmp1
       · have hs2_eq : s2 = s1.advancePC := by
           simp only [s2, execInstPure, CpuState.readReg, hs1_x0,
             show ((-EINPROGRESS : BitVec 64) == 0#64) = false by decide]
           rfl
         have hs2_run : s2.status = .Running := by rw [hs2_eq]; rfl
         have hs2_pc : s2.pc = 0x10008#64 := by rw [hs2_eq]; rfl
+        have hs2_mp : s2.sve.pendingMovprfx = none := by rw [hs2_eq]; exact hmp1
         have hfetch2 : Program.pureMem.fetchState s2 =
             some (.addSubImm .W64 .ADDS .xzr (.gpr 0#5) 115#12 false) :=
           fetchMem_of_code_eq s2 connectSafeInit.mem 0x10008#64 0xb101cc1f#32 _ hs2_pc
             (fun a ha => by rw [hs2_eq]; exact hcodeWrap _ a (by bv_omega)) (by decide) (by decide) (by decide)
             (hic := by rw [hs2_eq]; exact hs1_ic)
-        apply stepReaches_exec hs2_run hfetch2 (by intro h; cases h)
+        apply stepReaches_exec hs2_run hfetch2 (by intro h; cases h) (execInst_det_of_no_mp hs2_mp)
         let s3 := execInstPure (.addSubImm .W64 .ADDS .xzr (.gpr 0#5) 115#12 false) s2
         have hs2_x0 : s2.readReg64 (.gpr 0#5) = -EINPROGRESS := by rw [hs2_eq]; exact hs1_x0
-        have ⟨hs3_run', hs3_pc', hs3_mem, hs3_ic, hs3_ps, _⟩ := execAddSubImm_adds_xzr s2 115#12 (-EINPROGRESS) hs2_x0
+        have ⟨hs3_run', hs3_pc', hs3_mem, hs3_ic, hs3_ps, hs3_sve, _⟩ := execAddSubImm_adds_xzr s2 115#12 (-EINPROGRESS) hs2_x0
         have hs3_run : s3.status = .Running := hs3_run'.trans hs2_run
         have hs3_pc : s3.pc = 0x1000c#64 := by rw [hs3_pc', hs2_pc]; decide
+        have hs3_mp : s3.sve.pendingMovprfx = none := by rw [hs3_sve]; exact hs2_mp
         have hfetch3 : Program.pureMem.fetchState s3 = some (.bCond .EQ 12#64) :=
           fetchMem_of_code_eq s3 connectSafeInit.mem 0x1000c#64 0x54000060#32 _ hs3_pc
             (fun a ha => by rw [hs3_mem, hs2_eq]; exact hcodeWrap _ a (by bv_omega))
             (by decide) (by decide) (by decide) (hic := hs3_ic.trans (by rw [hs2_eq]; exact hs1_ic))
-        apply stepReaches_exec hs3_run hfetch3 (by intro h; cases h)
+        apply stepReaches_exec hs3_run hfetch3 (by intro h; cases h) (execInst_det_of_no_mp hs3_mp)
         let s4 := execInstPure (.bCond .EQ 12#64) s3
         have hcond : ConditionHolds .EQ s3.pstate = true := by rw [hs3_ps]; decide
         have hs4_eq : s4 = s3.setPC (s3.pc + 12#64) := by
           simp only [s4, execInstPure, hcond, ↓reduceIte]
-        refine stepReaches_mono (fun sf h => Or.inr (Or.inl h)) ?_
+        refine SimpleStepReaches.mono (fun sf h => Or.inr (Or.inl h)) ?_
         apply movz_x0_exit_tail_reaches s4 connectSafeInit.mem 0x10018#64 1#16 0xd2800020#32
         · rw [hs4_eq]; exact hs3_run
         · rw [hs4_eq]; simp [CpuState.setPC, hs3_pc]
@@ -4377,6 +5600,7 @@ theorem connect_demonic_positive :
         · decide
         · decide
         · decide
+        · rw [hs4_eq]; exact hs3_mp
       · have hne0 : ((-e : BitVec 64) == 0#64) = false := by
           have ⟨hlo, hhi⟩ := isSocketErrno_bounds he
           exact beq_eq_false_iff_ne.mpr (neg_errno_ne_ofNat hlo hhi (by unfold INT_MAX; omega))
@@ -4385,24 +5609,26 @@ theorem connect_demonic_positive :
           rfl
         have hs2_run : s2.status = .Running := by rw [hs2_eq]; rfl
         have hs2_pc : s2.pc = 0x10008#64 := by rw [hs2_eq]; rfl
+        have hs2_mp : s2.sve.pendingMovprfx = none := by rw [hs2_eq]; exact hmp1
         have hfetch2 : Program.pureMem.fetchState s2 =
             some (.addSubImm .W64 .ADDS .xzr (.gpr 0#5) 115#12 false) :=
           fetchMem_of_code_eq s2 connectSafeInit.mem 0x10008#64 0xb101cc1f#32 _ hs2_pc
             (fun a ha => by rw [hs2_eq]; exact hcodeWrap _ a (by bv_omega)) (by decide) (by decide) (by decide)
             (hic := by rw [hs2_eq]; exact hs1_ic)
-        apply stepReaches_exec hs2_run hfetch2 (by intro h; cases h)
+        apply stepReaches_exec hs2_run hfetch2 (by intro h; cases h) (execInst_det_of_no_mp hs2_mp)
         let s3 := execInstPure (.addSubImm .W64 .ADDS .xzr (.gpr 0#5) 115#12 false) s2
         have hs2_x0 : s2.readReg64 (.gpr 0#5) = -e := by rw [hs2_eq]; exact hs1_x0
-        have ⟨hs3_run', hs3_pc', hs3_mem, hs3_ic0, hs3_ps, _⟩ := execAddSubImm_adds_xzr s2 115#12 (-e) hs2_x0
+        have ⟨hs3_run', hs3_pc', hs3_mem, hs3_ic0, hs3_ps, hs3_sve, _⟩ := execAddSubImm_adds_xzr s2 115#12 (-e) hs2_x0
         have hs3_run : s3.status = .Running := hs3_run'.trans hs2_run
         have hs3_pc : s3.pc = 0x1000c#64 := by rw [hs3_pc', hs2_pc]; decide
+        have hs3_mp : s3.sve.pendingMovprfx = none := by rw [hs3_sve]; exact hs2_mp
         have hs3_ic : s3.icache = fun _ => .synced :=
           hs3_ic0.trans (by rw [hs2_eq]; exact hs1_ic)
         have hfetch3 : Program.pureMem.fetchState s3 = some (.bCond .EQ 12#64) :=
           fetchMem_of_code_eq s3 connectSafeInit.mem 0x1000c#64 0x54000060#32 _ hs3_pc
             (fun a ha => by rw [hs3_mem, hs2_eq]; exact hcodeWrap _ a (by bv_omega))
             (by decide) (by decide) (by decide) (hic := hs3_ic)
-        apply stepReaches_exec hs3_run hfetch3 (by intro h; cases h)
+        apply stepReaches_exec hs3_run hfetch3 (by intro h; cases h) (execInst_det_of_no_mp hs3_mp)
         let s4 := execInstPure (.bCond .EQ 12#64) s3
         have hcond : ConditionHolds .EQ s3.pstate = false := by
           rw [hs3_ps]; exact cmn115_eq_false_of_sync he
@@ -4410,6 +5636,7 @@ theorem connect_demonic_positive :
           simp only [s4, execInstPure, hcond, Bool.false_eq_true, ↓reduceIte]
         have hs4_run : s4.status = .Running := by rw [hs4_eq]; exact hs3_run
         have hs4_pc : s4.pc = 0x10010#64 := by rw [hs4_eq]; simp [CpuState.advancePC, hs3_pc]
+        have hs4_mp : s4.sve.pendingMovprfx = none := by rw [hs4_eq]; exact hs3_mp
         have hs4_ic : s4.icache = fun _ => .synced := by
           rw [hs4_eq]; simp only [CpuState.advancePC]; exact hs3_ic
         have hfetch4 : Program.pureMem.fetchState s4 =
@@ -4417,12 +5644,13 @@ theorem connect_demonic_positive :
           fetchMem_of_code_eq s4 connectSafeInit.mem 0x10010#64 0xd2800040#32 _ hs4_pc
             (fun a ha => by rw [hs4_eq, CpuState.advancePC, hs3_mem, hs2_eq]; exact hcodeWrap _ a (by bv_omega))
             (by decide) (by decide) (by decide) (hic := hs4_ic)
-        apply stepReaches_exec hs4_run hfetch4 (by intro h; cases h)
+        apply stepReaches_exec hs4_run hfetch4 (by intro h; cases h) (execInst_det_of_no_mp hs4_mp)
         let s5 := execInstPure (.moveWide .W64 .MOVZ (.gpr 0#5) 2#16 0) s4
         have hs5_eq : s5 = (s4.writeReg64 (.gpr 0#5) 2#64).advancePC := by
           simp [s5, execInstPure, execMoveWide, CpuState.writeReg]
         have hs5_run : s5.status = .Running := by rw [hs5_eq]; exact hs4_run
         have hs5_pc : s5.pc = 0x10014#64 := by rw [hs5_eq]; simp [CpuState.advancePC, CpuState.writeReg64, hs4_pc]
+        have hs5_mp : s5.sve.pendingMovprfx = none := by rw [hs5_eq]; exact hs4_mp
         have hs5_ic : s5.icache = fun _ => .synced := by
           rw [hs5_eq]; simp only [CpuState.advancePC, CpuState.writeReg64]; exact hs4_ic
         have hfetch5 : Program.pureMem.fetchState s5 = some (.b 8#64) :=
@@ -4430,10 +5658,10 @@ theorem connect_demonic_positive :
             (fun a ha => by rw [hs5_eq, CpuState.advancePC, CpuState.writeReg64, hs4_eq, CpuState.advancePC,
               hs3_mem, hs2_eq]; exact hcodeWrap _ a (by bv_omega))
             (by decide) (by decide) (by decide) (hic := hs5_ic)
-        apply stepReaches_exec hs5_run hfetch5 (by intro h; cases h)
+        apply stepReaches_exec hs5_run hfetch5 (by intro h; cases h) (execInst_det_of_no_mp hs5_mp)
         let s6 := execInstPure (.b 8#64) s5
         have hs6_eq : s6 = s5.setPC (s5.pc + 8#64) := rfl
-        refine stepReaches_mono (fun sf h => Or.inr (Or.inr h)) ?_
+        refine SimpleStepReaches.mono (fun sf h => Or.inr (Or.inr h)) ?_
         apply exit_svc_tail_reaches s6 connectSafeInit.mem 0x1001c#64 2#64
         · rw [hs6_eq]; exact hs5_run
         · rw [hs6_eq]; simp [CpuState.setPC, hs5_pc]
@@ -4447,17 +5675,24 @@ theorem connect_demonic_positive :
         · decide
         · decide
         · decide
+        · rw [hs6_eq]; exact hs5_mp
     rcases connectSafe_step1_elim hrel with rfl | rfl | ⟨e, he, rfl⟩
     · exact hbranch _ 0#64 (Or.inl rfl)
     · exact hbranch _ (-EINPROGRESS) (Or.inr (Or.inl rfl))
     · exact hbranch _ (-e) (Or.inr (Or.inr ⟨e, he, rfl⟩))
-  refine ⟨hreach, ?_⟩
+  refine ⟨hreach.toStepReaches, ?_⟩
   unfold ProcessRunsTo
-  refine stepReachesTrace_mono ?_ (stepReachesTrace_of_stepReaches [] hreach)
-  rintro sf _ (hst | hst | hst)
-  · exact Or.inl ⟨ProcessOutcome.ofState 0#64 sf, Or.inl ⟨0#64, hst, rfl⟩, ⟨Or.inl rfl, rfl⟩, trivial⟩
-  · exact Or.inl ⟨ProcessOutcome.ofState 1#64 sf, Or.inl ⟨1#64, hst, rfl⟩, ⟨Or.inr (Or.inl rfl), rfl⟩, trivial⟩
-  · exact Or.inl ⟨ProcessOutcome.ofState 2#64 sf, Or.inl ⟨2#64, hst, rfl⟩, ⟨Or.inr (Or.inr rfl), rfl⟩, trivial⟩
+  refine mtStepReachesTrace_mono ?_ (hreach.toMtStepReachesTrace [])
+  rintro msf _ ⟨sf, rfl, hst | hst | hst⟩
+  · exact Or.inl ⟨ProcessOutcome.ofOsState 0#64 (MtState.ofSingle sf).toLinuxOsState,
+      Or.inl ⟨0#64, by change (MtState.ofSingle sf).procStatus = _; rw [procStatus_ofSingle, hst], rfl⟩,
+      ⟨Or.inl rfl, rfl⟩, trivial⟩
+  · exact Or.inl ⟨ProcessOutcome.ofOsState 1#64 (MtState.ofSingle sf).toLinuxOsState,
+      Or.inl ⟨1#64, by change (MtState.ofSingle sf).procStatus = _; rw [procStatus_ofSingle, hst], rfl⟩,
+      ⟨Or.inr (Or.inl rfl), rfl⟩, trivial⟩
+  · exact Or.inl ⟨ProcessOutcome.ofOsState 2#64 (MtState.ofSingle sf).toLinuxOsState,
+      Or.inl ⟨2#64, by change (MtState.ofSingle sf).procStatus = _; rw [procStatus_ofSingle, hst], rfl⟩,
+      ⟨Or.inr (Or.inr rfl), rfl⟩, trivial⟩
 
 /-- Unsafe 8-instruction non-blocking `connect` program that handles `0` and `-EINPROGRESS` but
     mishandles synchronous errors (`STR XZR, [X0]` faults when `X0 = -ECONNREFUSED`). -/
@@ -4480,84 +5715,67 @@ private def connectUnsafeInit : State :=
     reaches `STR XZR, [X0]` and faults with `.Exception`. -/
 theorem connect_demonic_negative :
     ¬ StepReaches Program.pureMem (fun sf => sf.status = .Exited 0#64) connectUnsafeInit ∧
-    ¬ ProcessRunsTo Program.pureMem connectUnsafeInit (fun out => out.exitCode = 0#64) := by
-  have hneg : ¬ StepReaches Program.pureMem (fun sf => sf.status = .Exited 0#64) connectUnsafeInit := by
-    intro hreach
-    cases hreach with
-    | here hdone => cases hdone
-    | step _ _ hnext =>
-      let osFail := connectUnsafeInit.os.setFs (connectUnsafeInit.os.fs.setFd 3#64
-        (some { accMode := .rdwr, nonblock := true,
-                kind := .socket (.inet .stream (.connectFailed loopbackPeer)) }))
-      let s1Raw := applySyscallResult connectUnsafeInit (.retVal connectUnsafeInit.mem osFail (-ECONNREFUSED))
-      let s1 := wrapSvcState connectUnsafeInit s1Raw
-      have hfetch0 : Program.pureMem.fetchState connectUnsafeInit =
-          some (.system false 0#16) := by decide
-      have hstep1 : Step Program.pureMem connectUnsafeInit s1 := by
-        refine Step.exec_svc rfl hfetch0 ⟨s1Raw, connectUnsafeInit.sve, ?_, rfl, rfl⟩
-        have hnr : connectUnsafeInit.readReg64 .x8 = SYS_CONNECT := by decide
-        change Syscall.standard connectUnsafeInit s1Raw
-        rw [standard_connect _ _ hnr]
-        unfold execConnectRel AsmCore.execConnectRel
-        have ha0 : (arm64Args connectUnsafeInit).a0 = 3#64 := by decide
-        have ha1 : (arm64Args connectUnsafeInit).a1 = 0x20000#64 := by decide
-        have ha2 : (arm64Args connectUnsafeInit).a2 = 16#64 := by decide
-        have hr : (!decide ((0x20000#64 : BitVec 64).toNat + 16 ≤ arm64Abi.userVaLimit.toNat) ||
-            !connectUnsafeInit.mem.allPerm (·.r) 0x20000#64 16) = false := by decide
-        have hcr : (!connectUnsafeInit.mem.canRead 0x20000#64 16) = false := by decide
-        have hfam : (word16OfBytesLE (connectUnsafeInit.mem.readBytes 0x20000#64 2) 0 == 0#16) = false := by decide
-        have hdec : decodeSockaddrIn? (connectUnsafeInit.mem.readBytes 0x20000#64 16) = some loopbackPeer := by decide
-        have hfd : connectUnsafeInit.os.fs.fds 3#64 =
-            some { accMode := .rdwr, nonblock := true, kind := .socket (.inet .stream .unconnected) } := rfl
-        rw [ha0, ha1, ha2]; dsimp only
-        simp only [
-          
-          
-          
-          show (((16#64 : BitVec 64).truncate 32).toNat) = 16 by decide,
-          show (((16#64 : BitVec 64).truncate 32).slt 0#32) = false by decide,
-          show decide (16 > 128) = false by decide,
-          show decide (16 > 0) = true by decide,
-          hr, hcr,
-          show ¬ (16 < 2) by decide,
-          hfam,
-          show ¬ (16 < 16) by decide,
-          hdec,
-          Bool.false_or, Bool.true_and, Bool.false_eq_true, ↓reduceIte]
-        exact Or.inr (Or.inr ⟨ECONNREFUSED, by unfold IsSocketErrno; simp, rfl⟩)
-      have hr1 := hnext s1 hstep1
-      cases hr1 with
-      | here hdone => cases hdone
-      | step _ _ hnext2 =>
-        have hfetch1 : Program.pureMem.fetchState s1 =
-            some (.cbz .W64 false (.gpr 0#5) 16#64) := by decide
-        let s2 := execInstPure (.cbz .W64 false (.gpr 0#5) 16#64) s1
-        have hr2 := hnext2 s2 (Step.exec rfl hfetch1 (by intro h; cases h))
-        cases hr2 with
-        | here hdone => exact absurd hdone (by decide)
-        | step _ _ hnext3 =>
-          have hfetch2 : Program.pureMem.fetchState s2 =
-              some (.addSubImm .W64 .ADDS .xzr (.gpr 0#5) 115#12 false) := by decide
-          let s3 := execInstPure (.addSubImm .W64 .ADDS .xzr (.gpr 0#5) 115#12 false) s2
-          have hr3 := hnext3 s3 (Step.exec (by decide) hfetch2 (by intro h; cases h))
-          cases hr3 with
-          | here hdone => exact absurd hdone (by decide)
-          | step _ _ hnext4 =>
-            have hfetch3 : Program.pureMem.fetchState s3 = some (.bCond .EQ 8#64) := by decide
-            let s4 := execInstPure (.bCond .EQ 8#64) s3
-            have hr4 := hnext4 s4 (Step.exec (by decide) hfetch3 (by intro h; cases h))
-            cases hr4 with
-            | here hdone => exact absurd hdone (by decide)
-            | step _ _ hnext5 =>
-              have hfetch4 : Program.pureMem.fetchState s4 =
-                  some (.str .X64 .xzr (.Offset (.gpr 0#5) 0#64)) := by decide
-              let s5 := execInstPure (.str .X64 .xzr (.Offset (.gpr 0#5) 0#64)) s4
-              have hr5 := hnext5 s5 (Step.exec (by decide) hfetch4 (by intro h; cases h))
-              have hfault : s5.status ≠ .Running ∧ s5.status ≠ .Exited 0#64 := by decide
-              cases hr5 with
-              | here hdone => exact hfault.2 hdone
-              | step hrun _ _ => exact hfault.1 hrun
-  exact ⟨hneg, fun hproc => hneg (processRunsTo_exit0_implies_stepReaches hproc)⟩
+    ¬ ProcessRunsTo Program.pureMem (MtState.ofSingle connectUnsafeInit) (fun out => out.exitCode = 0#64) := by
+  let osFail := connectUnsafeInit.os.setFs (connectUnsafeInit.os.fs.setFd 3#64
+    (some { accMode := .rdwr, nonblock := true,
+            kind := .socket (.inet .stream (.connectFailed loopbackPeer)) }))
+  let s1Raw := applySyscallResult connectUnsafeInit (.retVal connectUnsafeInit.mem osFail (-ECONNREFUSED))
+  let s1 := wrapSvcState connectUnsafeInit s1Raw
+  have hfetch0 : Program.pureMem.fetchState connectUnsafeInit =
+      some (.system false 0#16) := by decide
+  have hnr : connectUnsafeInit.readReg64 .x8 = SYS_CONNECT := by decide
+  have hstep1 : Step Program.pureMem connectUnsafeInit s1 := by
+    refine Step.exec_svc rfl hfetch0 rfl ⟨s1Raw, connectUnsafeInit.sve, ?_, rfl, rfl, rfl⟩
+    change Syscall.standard connectUnsafeInit s1Raw
+    rw [standard_connect _ _ hnr]
+    unfold execConnectRel AsmCore.execConnectRel
+    have ha0 : (arm64Args connectUnsafeInit).a0 = 3#64 := by decide
+    have ha1 : (arm64Args connectUnsafeInit).a1 = 0x20000#64 := by decide
+    have ha2 : (arm64Args connectUnsafeInit).a2 = 16#64 := by decide
+    have hr : (!decide ((0x20000#64 : BitVec 64).toNat + 16 ≤ arm64Abi.userVaLimit.toNat) ||
+        !connectUnsafeInit.mem.allPerm (·.r) 0x20000#64 16) = false := by decide
+    have hcr : (!connectUnsafeInit.mem.canRead 0x20000#64 16) = false := by decide
+    have hfam : (word16OfBytesLE (connectUnsafeInit.mem.readBytes 0x20000#64 2) 0 == 0#16) = false := by decide
+    have hdec : decodeSockaddrIn? (connectUnsafeInit.mem.readBytes 0x20000#64 16) = some loopbackPeer := by decide
+    have hfd : connectUnsafeInit.os.fs.fds 3#64 =
+        some { accMode := .rdwr, nonblock := true, kind := .socket (.inet .stream .unconnected) } := rfl
+    rw [ha0, ha1, ha2]; dsimp only
+    simp only [
+      show (((16#64 : BitVec 64).truncate 32).toNat) = 16 by decide,
+      show (((16#64 : BitVec 64).truncate 32).slt 0#32) = false by decide,
+      show decide (16 > 128) = false by decide,
+      show decide (16 > 0) = true by decide,
+      hr, hcr,
+      show ¬ (16 < 2) by decide,
+      hfam,
+      show ¬ (16 < 16) by decide,
+      hdec,
+      Bool.false_or, Bool.true_and, Bool.false_eq_true, ↓reduceIte]
+    exact Or.inr (Or.inr ⟨ECONNREFUSED, by unfold IsSocketErrno; simp, rfl⟩)
+  have hfetch1 : Program.pureMem.fetchState s1 =
+      some (.cbz .W64 false (.gpr 0#5) 16#64) := by decide
+  let s2 := execInstPure (.cbz .W64 false (.gpr 0#5) 16#64) s1
+  have hfetch2 : Program.pureMem.fetchState s2 =
+      some (.addSubImm .W64 .ADDS .xzr (.gpr 0#5) 115#12 false) := by decide
+  let s3 := execInstPure (.addSubImm .W64 .ADDS .xzr (.gpr 0#5) 115#12 false) s2
+  have hfetch3 : Program.pureMem.fetchState s3 = some (.bCond .EQ 8#64) := by decide
+  let s4 := execInstPure (.bCond .EQ 8#64) s3
+  have hfetch4 : Program.pureMem.fetchState s4 =
+      some (.str .X64 .xzr (.Offset (.gpr 0#5) 0#64)) := by decide
+  let s5 := execInstPure (.str .X64 .xzr (.Offset (.gpr 0#5) 0#64)) s4
+  have hfault : s5.status ≠ .Running ∧ s5.status ≠ .Exited 0#64 := by decide
+  have hbad : SimpleBadPath connectUnsafeInit :=
+    .step rfl (by unfold isSimpleSingleState; rw [hfetch0, hnr]; decide) hstep1
+      (.step rfl (by unfold isSimpleSingleState; rw [hfetch1]; rfl)
+        (Step.exec rfl hfetch1 (by intro h; cases h) (by rw [execInst_det_of_no_mp (by decide)]; rfl))
+        (.step (by decide) (by unfold isSimpleSingleState; rw [hfetch2]; rfl)
+          (Step.exec (by decide) hfetch2 (by intro h; cases h) (by rw [execInst_det_of_no_mp (by decide)]; rfl))
+          (.step (by decide) (by unfold isSimpleSingleState; rw [hfetch3]; rfl)
+            (Step.exec (by decide) hfetch3 (by intro h; cases h) (by rw [execInst_det_of_no_mp (by decide)]; rfl))
+            (.step (by decide) (by unfold isSimpleSingleState; rw [hfetch4]; rfl)
+              (Step.exec (by decide) hfetch4 (by intro h; cases h) (by rw [execInst_det_of_no_mp (by decide)]; rfl))
+              (.bad hfault.1 hfault.2)))))
+  exact ⟨hbad.not_stepReaches, hbad.not_processRunsTo⟩
 
 /-! ### 3d. Test D: `recvfrom` Demonic Branching (`EOF` / Short / `MSG_TRUNC` / Error) -/
 
@@ -4718,14 +5936,15 @@ private theorem recvfromSafe_step1_elim {sRaw : State} (hrel : execRecvfromRel r
     guarantees clean `exit(0)` across all 4 nondeterministic outcomes. -/
 theorem recvfrom_demonic_positive :
     StepReaches Program.pureMem (fun sf => sf.status = .Exited 0#64) recvfromSafeInit ∧
-    ProcessRunsTo Program.pureMem recvfromSafeInit (fun out => out.exitCode = 0#64 ∧ out.signal = none) := by
+    ProcessRunsTo Program.pureMem (MtState.ofSingle recvfromSafeInit)
+      (fun out => out.exitCode = 0#64 ∧ out.signal = none) := by
   have hfetch0 : Program.pureMem.fetchState recvfromSafeInit =
       some (.system false 0#16) := by decide
   have hnr0 : recvfromSafeInit.readReg64 .x8 = SYS_RECVFROM := by decide
   let s0Raw := applySyscallResult recvfromSafeInit
     (.retVal (recvfromSafeInit.mem.writeBytes 0x20ffc#64 []) recvfromSafeInit.os 0#64)
   have hstep0 : Step Program.pureMem recvfromSafeInit (wrapSvcState recvfromSafeInit s0Raw) := by
-    refine Step.exec_svc rfl hfetch0 ⟨s0Raw, recvfromSafeInit.sve, ?_, rfl, rfl⟩
+    refine Step.exec_svc rfl hfetch0 rfl ⟨s0Raw, recvfromSafeInit.sve, ?_, rfl, rfl, rfl⟩
     change Syscall.standard recvfromSafeInit _
     rw [standard_recvfrom _ _ hnr0]
     unfold execRecvfromRel AsmCore.execRecvfromRel
@@ -4762,15 +5981,18 @@ theorem recvfrom_demonic_positive :
   have htail : ∀ (s : State), s.status = .Running → s.pc = 0x1001c#64 →
       (∀ a, (a - 0x1001c#64).toNat < 12 → s.mem.cells a = recvfromSafeInit.mem.cells a) →
       s.icache = (fun _ => .synced) →
-      StepReaches Program.pureMem (fun sf => sf.status = .Exited 0#64) s := by
-    intro s hrun hpc hc hic
+      s.sve.pendingMovprfx = none →
+      SimpleStepReaches (fun sf => sf.status = .Exited 0#64) s := by
+    intro s hrun hpc hc hic hmp
     exact movz_x0_exit_tail_reaches s recvfromSafeInit.mem 0x1001c#64 0#16 0xd2800000#32
       hrun hpc (by decide) (by decide) hc hic
-      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-  have hreach : StepReaches Program.pureMem (fun sf => sf.status = .Exited 0#64) recvfromSafeInit := by
-    refine StepReaches.step rfl ⟨_, hstep0⟩ ?_
+      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) hmp
+  have hreach : SimpleStepReaches (fun sf => sf.status = .Exited 0#64) recvfromSafeInit := by
+    refine SimpleStepReaches.step rfl
+      (by unfold isSimpleSingleState; rw [hfetch0, hnr0]; decide)
+      ⟨_, hstep0⟩ ?_
     intro s1 hs1
-    rcases step_svc_only hs1 hfetch0 with ⟨sRaw, sve1, hrel, _, rfl⟩
+    rcases step_svc_only hs1 hfetch0 rfl with ⟨sRaw, sve1, hrel, _, hmp1, rfl⟩
     change Syscall.standard recvfromSafeInit sRaw at hrel
     rw [standard_recvfrom _ _ hnr0] at hrel
     rcases recvfromSafe_step1_elim hrel with ⟨origLen, outBytes, ⟨hleMax, _⟩, rfl⟩ | ⟨e, he, rfl⟩
@@ -4791,7 +6013,7 @@ theorem recvfrom_demonic_positive :
           some (.tbz .W64 true (.gpr 0#5) 63 24#64) :=
         fetchMem_of_code_eq s1 recvfromSafeInit.mem 0x10004#64 0xb7f800c0#32 _ hs1_pc
           (fun a ha => hcodeWrap _ a (by bv_omega)) (by decide) (by decide) (by decide) (hic := hs1_ic)
-      apply stepReaches_exec hs1_run hfetch1 (by intro h; cases h)
+      apply stepReaches_exec hs1_run hfetch1 (by intro h; cases h) (execInst_det_of_no_mp hmp1)
       let s2 := execInstPure (.tbz .W64 true (.gpr 0#5) 63 24#64) s1
       have hbit63 : (BitVec.ofNat 64 origLen).getLsbD 63 = false := by
         have hlt : (BitVec.ofNat 64 origLen).toNat < 2 ^ 63 := by
@@ -4804,13 +6026,14 @@ theorem recvfrom_demonic_positive :
         rfl
       have hs2_run : s2.status = .Running := by rw [hs2_eq]; rfl
       have hs2_pc : s2.pc = 0x10008#64 := by rw [hs2_eq]; rfl
+      have hs2_mp : s2.sve.pendingMovprfx = none := by rw [hs2_eq]; exact hmp1
       have hs2_x0 : s2.readReg64 (.gpr 0#5) = BitVec.ofNat 64 origLen := by rw [hs2_eq]; exact hs1_x0
       have hfetch2 : Program.pureMem.fetchState s2 =
           some (.cbz .W64 false (.gpr 0#5) 20#64) :=
         fetchMem_of_code_eq s2 recvfromSafeInit.mem 0x10008#64 0xb40000a0#32 _ hs2_pc
           (fun a ha => by rw [hs2_eq]; exact hcodeWrap _ a (by bv_omega)) (by decide) (by decide) (by decide)
           (hic := by rw [hs2_eq]; exact hs1_ic)
-      apply stepReaches_exec hs2_run hfetch2 (by intro h; cases h)
+      apply stepReaches_exec hs2_run hfetch2 (by intro h; cases h) (execInst_det_of_no_mp hs2_mp)
       let s3 := execInstPure (.cbz .W64 false (.gpr 0#5) 20#64) s2
       by_cases h0 : origLen = 0
       · subst h0
@@ -4821,6 +6044,7 @@ theorem recvfrom_demonic_positive :
         · rw [hs3_eq]; simp [CpuState.setPC, hs2_pc]
         · intro a ha; rw [hs3_eq, CpuState.setPC, hs2_eq]; exact hcodeWrap _ a (by bv_omega)
         · rw [hs3_eq, hs2_eq]; exact hs1_ic
+        · rw [hs3_eq]; exact hs2_mp
       · have hne0 : (BitVec.ofNat 64 origLen == 0#64) = false := by
           rw [beq_eq_false_iff_ne]
           intro heq
@@ -4833,25 +6057,27 @@ theorem recvfrom_demonic_positive :
           rfl
         have hs3_run : s3.status = .Running := by rw [hs3_eq]; exact hs2_run
         have hs3_pc : s3.pc = 0x1000c#64 := by rw [hs3_eq]; simp [CpuState.advancePC, hs2_pc]
+        have hs3_mp : s3.sve.pendingMovprfx = none := by rw [hs3_eq]; exact hs2_mp
         have hs3_x0 : s3.readReg64 (.gpr 0#5) = BitVec.ofNat 64 origLen := by rw [hs3_eq]; exact hs2_x0
         have hfetch3 : Program.pureMem.fetchState s3 =
             some (.addSubImm .W64 .SUBS .xzr (.gpr 0#5) 4#12 false) :=
           fetchMem_of_code_eq s3 recvfromSafeInit.mem 0x1000c#64 0xf100101f#32 _ hs3_pc
             (fun a ha => by rw [hs3_eq, hs2_eq]; exact hcodeWrap _ a (by bv_omega))
             (by decide) (by decide) (by decide) (hic := by rw [hs3_eq, hs2_eq]; exact hs1_ic)
-        apply stepReaches_exec hs3_run hfetch3 (by intro h; cases h)
+        apply stepReaches_exec hs3_run hfetch3 (by intro h; cases h) (execInst_det_of_no_mp hs3_mp)
         let s4 := execInstPure (.addSubImm .W64 .SUBS .xzr (.gpr 0#5) 4#12 false) s3
-        have ⟨hs4_run', hs4_pc', hs4_mem', hs4_ic', hs4_ps, hs4_regs⟩ :=
+        have ⟨hs4_run', hs4_pc', hs4_mem', hs4_ic', hs4_ps, hs4_sve, hs4_regs⟩ :=
           execAddSubImm_subs_xzr s3 4#12 (BitVec.ofNat 64 origLen) hs3_x0
         have hs4_run : s4.status = .Running := hs4_run'.trans hs3_run
         have hs4_pc : s4.pc = 0x10010#64 := by rw [hs4_pc', hs3_pc]; decide
         have hs4_mem : s4.mem = s1.mem := by rw [hs4_mem', hs3_eq, hs2_eq]; rfl
         have hs4_ic : s4.icache = fun _ => .synced := hs4_ic'.trans (by rw [hs3_eq, hs2_eq]; exact hs1_ic)
+        have hs4_mp : s4.sve.pendingMovprfx = none := by rw [hs4_sve]; exact hs3_mp
         have hfetch4 : Program.pureMem.fetchState s4 = some (.bCond .HI 12#64) :=
           fetchMem_of_code_eq s4 recvfromSafeInit.mem 0x10010#64 0x54000068#32 _ hs4_pc
             (fun a ha => by rw [hs4_mem]; exact hcodeWrap _ a (by bv_omega))
             (by decide) (by decide) (by decide) (hic := hs4_ic)
-        apply stepReaches_exec hs4_run hfetch4 (by intro h; cases h)
+        apply stepReaches_exec hs4_run hfetch4 (by intro h; cases h) (execInst_det_of_no_mp hs4_mp)
         let s5 := execInstPure (.bCond .HI 12#64) s4
         by_cases hgt4 : 4 < origLen
         · have hcond : ConditionHolds .HI s4.pstate = true := by
@@ -4863,14 +6089,19 @@ theorem recvfrom_demonic_positive :
           · rw [hs5_eq]; simp [CpuState.setPC, hs4_pc]
           · intro a ha; rw [hs5_eq, CpuState.setPC, hs4_mem]; exact hcodeWrap _ a (by bv_omega)
           · rw [hs5_eq]; exact hs4_ic
+          · rw [hs5_eq]; exact hs4_mp
         · have hsmall : origLen = 1 ∨ origLen = 2 ∨ origLen = 3 ∨ origLen = 4 := by omega
           have hcond : ConditionHolds .HI s4.pstate = false := by
             rw [hs4_ps]; rcases hsmall with rfl | rfl | rfl | rfl <;> decide
           have hs5_eq : s5 = s4.advancePC := by
             simp only [s5, execInstPure, hcond, Bool.false_eq_true, ↓reduceIte]
-          have hs5_run : s5.status = .Running := by rw [hs5_eq]; exact hs4_run
+          have hs5_run : s5.status = .Running := by
+            rw [hs5_eq]; simp only [CpuState.advancePC]; exact hs4_run
           have hs5_pc : s5.pc = 0x10014#64 := by rw [hs5_eq]; simp [CpuState.advancePC, hs4_pc]
-          have hs5_mem : s5.mem = s1.mem := by rw [hs5_eq]; exact hs4_mem
+          have hs5_mem : s5.mem = s1.mem := by
+            rw [hs5_eq]; simp only [CpuState.advancePC]; exact hs4_mem
+          have hs5_mp : s5.sve.pendingMovprfx = none := by
+            rw [hs5_eq]; simp only [CpuState.advancePC]; exact hs4_mp
           have hs5_ic : s5.icache = fun _ => .synced := by
             rw [hs5_eq]; simp only [CpuState.advancePC]; exact hs4_ic
           have hfetch5 : Program.pureMem.fetchState s5 =
@@ -4878,7 +6109,7 @@ theorem recvfrom_demonic_positive :
             fetchMem_of_code_eq s5 recvfromSafeInit.mem 0x10014#64 0x8b000261#32 _ hs5_pc
               (fun a ha => by rw [hs5_mem]; exact hcodeWrap _ a (by bv_omega))
               (by decide) (by decide) (by decide) (hic := hs5_ic)
-          apply stepReaches_exec hs5_run hfetch5 (by intro h; cases h)
+          apply stepReaches_exec hs5_run hfetch5 (by intro h; cases h) (execInst_det_of_no_mp hs5_mp)
           let s6 := execInstPure (.addSubShift .W64 .ADD (.gpr 1#5) (.gpr 19#5) (.gpr 0#5) .LSL 0) s5
           have hs5_x0 : s5.readReg64 (.gpr 0#5) = BitVec.ofNat 64 origLen := by
             rw [hs5_eq]; simp only [CpuState.advancePC, CpuState.readReg64]
@@ -4893,9 +6124,13 @@ theorem recvfrom_demonic_positive :
             simp only [s6, execInstPure, execAddSubShift, CpuState.readReg, hs5_x19, hs5_x0, hsum_val,
               CpuState.writeReg]
             rfl
-          have hs6_run : s6.status = .Running := by rw [hs6_eq]; exact hs5_run
+          have hs6_run : s6.status = .Running := by
+            rw [hs6_eq]; simp only [CpuState.advancePC, CpuState.writeReg64]; exact hs5_run
           have hs6_pc : s6.pc = 0x10018#64 := by rw [hs6_eq]; simp [CpuState.advancePC, CpuState.writeReg64, hs5_pc]
-          have hs6_mem : s6.mem = s1.mem := by rw [hs6_eq]; exact hs5_mem
+          have hs6_mem : s6.mem = s1.mem := by
+            rw [hs6_eq]; simp only [CpuState.advancePC, CpuState.writeReg64]; exact hs5_mem
+          have hs6_mp : s6.sve.pendingMovprfx = none := by
+            rw [hs6_eq]; simp only [CpuState.advancePC, CpuState.writeReg64]; exact hs5_mp
           have hs6_ic : s6.icache = fun _ => .synced := by
             rw [hs6_eq]; simp only [CpuState.advancePC, CpuState.writeReg64]; exact hs5_ic
           have hs6_x1 : s6.readReg64 (.gpr 1#5) = 0x20ffb#64 + BitVec.ofNat 64 origLen := by
@@ -4905,7 +6140,7 @@ theorem recvfrom_demonic_positive :
             fetchMem_of_code_eq s6 recvfromSafeInit.mem 0x10018#64 0x39400021#32 _ hs6_pc
               (fun a ha => by rw [hs6_mem]; exact hcodeWrap _ a (by bv_omega))
               (by decide) (by decide) (by decide) (hic := hs6_ic)
-          apply stepReaches_exec hs6_run hfetch6 (by intro h; cases h)
+          apply stepReaches_exec hs6_run hfetch6 (by intro h; cases h) (execInst_det_of_no_mp hs6_mp)
           let s7 := execInstPure (.ldr .W32 .B8 false (.gpr 1#5) (.Offset (.gpr 1#5) 0#64)) s6
           have hcanRead : s6.mem.canRead (0x20ffb#64 + BitVec.ofNat 64 origLen) 1 = true := by
             rw [hs6_mem]
@@ -4914,21 +6149,27 @@ theorem recvfrom_demonic_positive :
             · rcases hsmall with rfl | rfl | rfl | rfl <;> decide
           have hs6_untag : s6.untagDataAddr (0x20ffb#64 + BitVec.ofNat 64 origLen) =
               0x20ffb#64 + BitVec.ofNat 64 origLen := by
-            unfold CpuState.untagDataAddr
-            cases s6.tbi0 <;> (rcases hsmall with rfl | rfl | rfl | rfl <;> decide)
+            have hmask : ∀ n : Nat, n = 1 ∨ n = 2 ∨ n = 3 ∨ n = 4 →
+                ∀ b : Bool, (if (b && !(0x20ffb#64 + BitVec.ofNat 64 n).getLsbD 55) then
+                  (0x20ffb#64 + BitVec.ofNat 64 n) &&& 0x00ffffffffffffff#64
+                else 0x20ffb#64 + BitVec.ofNat 64 n) = 0x20ffb#64 + BitVec.ofNat 64 n := by
+              rintro n (rfl | rfl | rfl | rfl) (_ | _) <;> decide
+            exact hmask origLen hsmall s6.tbi0
           have hs7_eq : s7 = (s6.writeReg .W32 (.gpr 1#5)
               (s6.mem.readSized .B8 false (0x20ffb#64 + BitVec.ofNat 64 origLen))).advancePC := by
             simp only [s7, execInstPure, execLdr, checkAddrSPAligned, checkRegSPAligned,
               evalAddrMode, hs6_x1, BitVec.add_zero, hs6_untag, MemWidth.bytes, hcanRead]
             rfl
           apply htail s7
-          · rw [hs7_eq]; exact hs6_run
+          · rw [hs7_eq]; simp only [CpuState.advancePC, CpuState.writeReg, CpuState.writeReg64]; exact hs6_run
           · rw [hs7_eq]; simp [CpuState.advancePC, CpuState.writeReg, CpuState.writeReg64, hs6_pc]
           · intro a ha
             rw [hs7_eq]; simp only [CpuState.advancePC, CpuState.writeReg, CpuState.writeReg64]
             rw [hs6_mem]; exact hcodeWrap _ a (by bv_omega)
           · rw [hs7_eq]; simp only [CpuState.advancePC, CpuState.writeReg, CpuState.writeReg64]
             exact hs6_ic
+          · rw [hs7_eq]; simp only [CpuState.advancePC, CpuState.writeReg, CpuState.writeReg64]
+            exact hs6_mp
     · let s1 := { wrapSvcState recvfromSafeInit
         (applySyscallResult recvfromSafeInit (.retVal recvfromSafeInit.mem recvfromSafeInit.os (-e))) with
         sve := sve1 }
@@ -4942,7 +6183,7 @@ theorem recvfrom_demonic_positive :
           some (.tbz .W64 true (.gpr 0#5) 63 24#64) :=
         fetchMem_of_code_eq s1 recvfromSafeInit.mem 0x10004#64 0xb7f800c0#32 _ hs1_pc
           (fun a ha => hcodeWrap _ a (by bv_omega)) (by decide) (by decide) (by decide) (hic := hs1_ic)
-      apply stepReaches_exec hs1_run hfetch1 (by intro h; cases h)
+      apply stepReaches_exec hs1_run hfetch1 (by intro h; cases h) (execInst_det_of_no_mp hmp1)
       let s2 := execInstPure (.tbz .W64 true (.gpr 0#5) 63 24#64) s1
       have hbounds : 1 ≤ e.toNat ∧ e.toNat ≤ MAX_ERRNO.toNat := by
         rcases he with hs | rfl
@@ -4956,7 +6197,8 @@ theorem recvfrom_demonic_positive :
       · rw [hs2_eq]; rfl
       · intro a ha; rw [hs2_eq]; exact hcodeWrap _ a (by bv_omega)
       · rw [hs2_eq]; exact hs1_ic
-  exact ⟨hreach, processRunsTo_of_stepReaches_exit0 hreach⟩
+      · rw [hs2_eq]; exact hmp1
+  exact ⟨hreach.toStepReaches, processRunsTo_of_simpleStepReaches_exit0 hreach⟩
 
 /-- Unsafe 8-instruction `recvfrom(..., MSG_TRUNC)` program that checks error (`< 0`) and EOF
     (`== 0`) but omits the `MSG_TRUNC` (`> len`) check, faulting on unmapped `0x21000` when
@@ -4982,81 +6224,63 @@ private def recvfromUnsafeInit : State :=
     on the valid `origLen = 5` truncated-datagram branch. -/
 theorem recvfrom_demonic_negative :
     ¬ StepReaches Program.pureMem (fun sf => sf.status = .Exited 0#64) recvfromUnsafeInit ∧
-    ¬ ProcessRunsTo Program.pureMem recvfromUnsafeInit (fun out => out.exitCode = 0#64) := by
-  have hneg : ¬ StepReaches Program.pureMem (fun sf => sf.status = .Exited 0#64) recvfromUnsafeInit := by
-    intro hreach
-    cases hreach with
-    | here hdone => cases hdone
-    | step _ _ hnext =>
-      let s1Raw := applySyscallResult recvfromUnsafeInit
-        (.retVal (recvfromUnsafeInit.mem.writeBytes 0x20ffc#64 [1#8, 2#8, 3#8, 4#8]) recvfromUnsafeInit.os 5#64)
-      let s1 := wrapSvcState recvfromUnsafeInit s1Raw
-      have hfetch0 : Program.pureMem.fetchState recvfromUnsafeInit =
-          some (.system false 0#16) := by decide
-      have hstep1 : Step Program.pureMem recvfromUnsafeInit s1 := by
-        refine Step.exec_svc rfl hfetch0 ⟨s1Raw, recvfromUnsafeInit.sve, ?_, rfl, rfl⟩
-        have hnr : recvfromUnsafeInit.readReg64 .x8 = SYS_RECVFROM := by decide
-        change Syscall.standard recvfromUnsafeInit s1Raw
-        rw [standard_recvfrom _ _ hnr]
-        unfold execRecvfromRel AsmCore.execRecvfromRel
-        have ha0 : (arm64Args recvfromUnsafeInit).a0 = 3#64 := by decide
-        have ha1 : (arm64Args recvfromUnsafeInit).a1 = 0x20ffc#64 := by decide
-        have ha2 : (arm64Args recvfromUnsafeInit).a2 = 4#64 := by decide
-        have ha3 : (arm64Args recvfromUnsafeInit).a3 = MSG_TRUNC.zeroExtend 64 := by decide
-        have ha4 : (arm64Args recvfromUnsafeInit).a4 = 0#64 := by decide
-        have hfd : recvfromUnsafeInit.os.fs.fds 3#64 =
-            some { accMode := .rdwr, kind := .socket (.unix .dgram) } := rfl
-        have hcw : (!recvfromUnsafeInit.mem.canWrite 0x20ffc#64 4) = false := by decide
-        rw [ha0, ha1, ha2, ha3, ha4]; dsimp only
-        simp only [
-          show min (4#64 : BitVec 64).toNat MAX_RW_COUNT = 4 by decide,
-          show (!decide ((0x20ffc#64 : BitVec 64).toNat + 4 ≤ arm64Abi.userVaLimit.toNat)) = false by decide,
-          
-          
-          
-          show (((MSG_TRUNC.zeroExtend 64).truncate 32 &&& ~~~(MSG_TRUNC ||| MSG_DONTWAIT ||| MSG_NOSIGNAL)) != 0#32) = false by decide,
-          show (((MSG_TRUNC.zeroExtend 64).truncate 32 &&& MSG_TRUNC) != 0#32) = true by decide,
-          
-          show (SocketType.dgram == SocketType.dgram || SocketType.dgram == SocketType.seqpacket) = true by decide,
-          show decide (4 > 0) = true by decide,
-          hcw,
-          show ((0#64 : BitVec 64) == 0#64) = true by decide,
-          Bool.true_and, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
-        exact Or.inl ⟨5, [1#8, 2#8, 3#8, 4#8], ⟨by decide, rfl⟩, rfl⟩
-      have hr1 := hnext s1 hstep1
-      cases hr1 with
-      | here hdone => cases hdone
-      | step _ _ hnext2 =>
-        have hfetch1 : Program.pureMem.fetchState s1 =
-            some (.tbz .W64 true (.gpr 0#5) 63 16#64) := by decide
-        let s2 := execInstPure (.tbz .W64 true (.gpr 0#5) 63 16#64) s1
-        have hr2 := hnext2 s2 (Step.exec rfl hfetch1 (by intro h; cases h))
-        cases hr2 with
-        | here hdone => exact absurd hdone (by decide)
-        | step _ _ hnext3 =>
-          have hfetch2 : Program.pureMem.fetchState s2 =
-              some (.cbz .W64 false (.gpr 0#5) 12#64) := by decide
-          let s3 := execInstPure (.cbz .W64 false (.gpr 0#5) 12#64) s2
-          have hr3 := hnext3 s3 (Step.exec (by decide) hfetch2 (by intro h; cases h))
-          cases hr3 with
-          | here hdone => exact absurd hdone (by decide)
-          | step _ _ hnext4 =>
-            have hfetch3 : Program.pureMem.fetchState s3 =
-                some (.addSubShift .W64 .ADD (.gpr 1#5) (.gpr 19#5) (.gpr 0#5) .LSL 0) := by decide
-            let s4 := execInstPure (.addSubShift .W64 .ADD (.gpr 1#5) (.gpr 19#5) (.gpr 0#5) .LSL 0) s3
-            have hr4 := hnext4 s4 (Step.exec (by decide) hfetch3 (by intro h; cases h))
-            cases hr4 with
-            | here hdone => exact absurd hdone (by decide)
-            | step _ _ hnext5 =>
-              have hfetch4 : Program.pureMem.fetchState s4 =
-                  some (.ldr .W32 .B8 false (.gpr 1#5) (.Offset (.gpr 1#5) 0#64)) := by decide
-              let s5 := execInstPure (.ldr .W32 .B8 false (.gpr 1#5) (.Offset (.gpr 1#5) 0#64)) s4
-              have hr5 := hnext5 s5 (Step.exec (by decide) hfetch4 (by intro h; cases h))
-              have hfault : s5.status ≠ .Running ∧ s5.status ≠ .Exited 0#64 := by decide
-              cases hr5 with
-              | here hdone => exact hfault.2 hdone
-              | step hrun _ _ => exact hfault.1 hrun
-  exact ⟨hneg, fun hproc => hneg (processRunsTo_exit0_implies_stepReaches hproc)⟩
+    ¬ ProcessRunsTo Program.pureMem (MtState.ofSingle recvfromUnsafeInit) (fun out => out.exitCode = 0#64) := by
+  let s1Raw := applySyscallResult recvfromUnsafeInit
+    (.retVal (recvfromUnsafeInit.mem.writeBytes 0x20ffc#64 [1#8, 2#8, 3#8, 4#8]) recvfromUnsafeInit.os 5#64)
+  let s1 := wrapSvcState recvfromUnsafeInit s1Raw
+  have hfetch0 : Program.pureMem.fetchState recvfromUnsafeInit =
+      some (.system false 0#16) := by decide
+  have hnr : recvfromUnsafeInit.readReg64 .x8 = SYS_RECVFROM := by decide
+  have hstep1 : Step Program.pureMem recvfromUnsafeInit s1 := by
+    refine Step.exec_svc rfl hfetch0 rfl ⟨s1Raw, recvfromUnsafeInit.sve, ?_, rfl, rfl, rfl⟩
+    change Syscall.standard recvfromUnsafeInit s1Raw
+    rw [standard_recvfrom _ _ hnr]
+    unfold execRecvfromRel AsmCore.execRecvfromRel
+    have ha0 : (arm64Args recvfromUnsafeInit).a0 = 3#64 := by decide
+    have ha1 : (arm64Args recvfromUnsafeInit).a1 = 0x20ffc#64 := by decide
+    have ha2 : (arm64Args recvfromUnsafeInit).a2 = 4#64 := by decide
+    have ha3 : (arm64Args recvfromUnsafeInit).a3 = MSG_TRUNC.zeroExtend 64 := by decide
+    have ha4 : (arm64Args recvfromUnsafeInit).a4 = 0#64 := by decide
+    have hfd : recvfromUnsafeInit.os.fs.fds 3#64 =
+        some { accMode := .rdwr, kind := .socket (.unix .dgram) } := rfl
+    have hcw : (!recvfromUnsafeInit.mem.canWrite 0x20ffc#64 4) = false := by decide
+    rw [ha0, ha1, ha2, ha3, ha4]; dsimp only
+    simp only [
+      show min (4#64 : BitVec 64).toNat MAX_RW_COUNT = 4 by decide,
+      show (!decide ((0x20ffc#64 : BitVec 64).toNat + 4 ≤ arm64Abi.userVaLimit.toNat)) = false by decide,
+      show (((MSG_TRUNC.zeroExtend 64).truncate 32 &&& ~~~(MSG_TRUNC ||| MSG_DONTWAIT ||| MSG_NOSIGNAL)) != 0#32) = false by decide,
+      show (((MSG_TRUNC.zeroExtend 64).truncate 32 &&& MSG_TRUNC) != 0#32) = true by decide,
+      show (SocketType.dgram == SocketType.dgram || SocketType.dgram == SocketType.seqpacket) = true by decide,
+      show decide (4 > 0) = true by decide,
+      hcw,
+      show ((0#64 : BitVec 64) == 0#64) = true by decide,
+      Bool.true_and, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+    exact Or.inl ⟨5, [1#8, 2#8, 3#8, 4#8], ⟨by decide, rfl⟩, rfl⟩
+  have hfetch1 : Program.pureMem.fetchState s1 =
+      some (.tbz .W64 true (.gpr 0#5) 63 16#64) := by decide
+  let s2 := execInstPure (.tbz .W64 true (.gpr 0#5) 63 16#64) s1
+  have hfetch2 : Program.pureMem.fetchState s2 =
+      some (.cbz .W64 false (.gpr 0#5) 12#64) := by decide
+  let s3 := execInstPure (.cbz .W64 false (.gpr 0#5) 12#64) s2
+  have hfetch3 : Program.pureMem.fetchState s3 =
+      some (.addSubShift .W64 .ADD (.gpr 1#5) (.gpr 19#5) (.gpr 0#5) .LSL 0) := by decide
+  let s4 := execInstPure (.addSubShift .W64 .ADD (.gpr 1#5) (.gpr 19#5) (.gpr 0#5) .LSL 0) s3
+  have hfetch4 : Program.pureMem.fetchState s4 =
+      some (.ldr .W32 .B8 false (.gpr 1#5) (.Offset (.gpr 1#5) 0#64)) := by decide
+  let s5 := execInstPure (.ldr .W32 .B8 false (.gpr 1#5) (.Offset (.gpr 1#5) 0#64)) s4
+  have hfault : s5.status ≠ .Running ∧ s5.status ≠ .Exited 0#64 := by decide
+  have hbad : SimpleBadPath recvfromUnsafeInit :=
+    .step rfl (by unfold isSimpleSingleState; rw [hfetch0, hnr]; decide) hstep1
+      (.step rfl (by unfold isSimpleSingleState; rw [hfetch1]; rfl)
+        (Step.exec rfl hfetch1 (by intro h; cases h) (by rw [execInst_det_of_no_mp (by decide)]; rfl))
+        (.step (by decide) (by unfold isSimpleSingleState; rw [hfetch2]; rfl)
+          (Step.exec (by decide) hfetch2 (by intro h; cases h) (by rw [execInst_det_of_no_mp (by decide)]; rfl))
+          (.step (by decide) (by unfold isSimpleSingleState; rw [hfetch3]; rfl)
+            (Step.exec (by decide) hfetch3 (by intro h; cases h) (by rw [execInst_det_of_no_mp (by decide)]; rfl))
+            (.step (by decide) (by unfold isSimpleSingleState; rw [hfetch4]; rfl)
+              (Step.exec (by decide) hfetch4 (by intro h; cases h) (by rw [execInst_det_of_no_mp (by decide)]; rfl))
+              (.bad hfault.1 hfault.2)))))
+  exact ⟨hbad.not_stepReaches, hbad.not_processRunsTo⟩
 
 /-! ### 3e. Test E: `ppoll` Live Pollable Socket Demonic Branching (`0` / Ready / `-EINTR`) -/
 
@@ -5238,7 +6462,8 @@ private def ppollSafeInit : State :=
     clean `exit(0)` across all 3 outcomes (`0`, ready `1`, and `-EINTR`). -/
 theorem ppoll_demonic_positive :
     StepReaches Program.pureMem (fun sf => sf.status = .Exited 0#64) ppollSafeInit ∧
-    ProcessRunsTo Program.pureMem ppollSafeInit (fun out => out.exitCode = 0#64 ∧ out.signal = none) := by
+    ProcessRunsTo Program.pureMem (MtState.ofSingle ppollSafeInit)
+      (fun out => out.exitCode = 0#64 ∧ out.signal = none) := by
   have hfetch0 : Program.pureMem.fetchState ppollSafeInit =
       some (.system false 0#16) := by decide
   have hnr0 : ppollSafeInit.readReg64 .x8 = SYS_PPOLL := by decide
@@ -5261,7 +6486,7 @@ theorem ppoll_demonic_positive :
     (.retVal ((ppollSafeInit.mem.write16 (0x20000#64 + 6#64) 0#16).writeBytes 0x20100#64
       (leBytes64 0#64 ++ leBytes64 0#64)) ppollSafeInit.os (-EINTR))
   have hstep0 : Step Program.pureMem ppollSafeInit (wrapSvcState ppollSafeInit s0Raw) := by
-    refine Step.exec_svc rfl hfetch0 ⟨s0Raw, ppollSafeInit.sve, ?_, rfl, rfl⟩
+    refine Step.exec_svc rfl hfetch0 rfl ⟨s0Raw, ppollSafeInit.sve, ?_, rfl, rfl, rfl⟩
     change Syscall.standard ppollSafeInit _
     rw [standard_ppoll _ _ hnr0, hiff]
     exact Or.inl ⟨0#64, 0#64, ⟨by decide, by decide, by decide, Or.inl (by decide)⟩, rfl⟩
@@ -5274,15 +6499,18 @@ theorem ppoll_demonic_positive :
   have htail : ∀ (s : State), s.status = .Running → s.pc = 0x10010#64 →
       (∀ a, (a - 0x10010#64).toNat < 12 → s.mem.cells a = ppollSafeInit.mem.cells a) →
       s.icache = (fun _ => .synced) →
-      StepReaches Program.pureMem (fun sf => sf.status = .Exited 0#64) s := by
-    intro s hrun hpc hc hic
+      s.sve.pendingMovprfx = none →
+      SimpleStepReaches (fun sf => sf.status = .Exited 0#64) s := by
+    intro s hrun hpc hc hic hmp
     exact movz_x0_exit_tail_reaches s ppollSafeInit.mem 0x10010#64 0#16 0xd2800000#32
       hrun hpc (by decide) (by decide) hc hic
-      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-  have hreach : StepReaches Program.pureMem (fun sf => sf.status = .Exited 0#64) ppollSafeInit := by
-    refine StepReaches.step rfl ⟨_, hstep0⟩ ?_
+      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) hmp
+  have hreach : SimpleStepReaches (fun sf => sf.status = .Exited 0#64) ppollSafeInit := by
+    refine SimpleStepReaches.step rfl
+      (by unfold isSimpleSingleState; rw [hfetch0, hnr0]; decide)
+      ⟨_, hstep0⟩ ?_
     intro s1 hs1
-    rcases step_svc_only hs1 hfetch0 with ⟨sRaw, sve1, hrel, _, rfl⟩
+    rcases step_svc_only hs1 hfetch0 rfl with ⟨sRaw, sve1, hrel, _, hmp1, rfl⟩
     change Syscall.standard ppollSafeInit sRaw at hrel
     rw [standard_ppoll _ _ hnr0, hiff] at hrel
     rcases hrel with ⟨remSec, remNsec, _, rfl⟩ | ⟨rev, _, remSec, remNsec, _, rfl⟩
@@ -5301,7 +6529,7 @@ theorem ppoll_demonic_positive :
           some (.tbz .W64 true (.gpr 0#5) 63 12#64) :=
         fetchMem_of_code_eq s1 ppollSafeInit.mem 0x10004#64 0xb7f80060#32 _ hs1_pc
           (fun a ha => hcodeWrap _ a (by bv_omega)) (by decide) (by decide) (by decide) (hic := hs1_ic)
-      apply stepReaches_exec hs1_run hfetch1 (by intro h; cases h)
+      apply stepReaches_exec hs1_run hfetch1 (by intro h; cases h) (execInst_det_of_no_mp hmp1)
       let s2 := execInstPure (.tbz .W64 true (.gpr 0#5) 63 12#64) s1
       have hs2_eq : s2 = s1.setPC (s1.pc + 12#64) := by
         simp only [s2, execInstPure, hs1_x0, show (-EINTR : BitVec 64).getLsbD 63 = true by decide]
@@ -5311,6 +6539,7 @@ theorem ppoll_demonic_positive :
       · rw [hs2_eq]; rfl
       · intro a ha; rw [hs2_eq]; exact hcodeWrap _ a (by bv_omega)
       · rw [hs2_eq]; exact hs1_ic
+      · rw [hs2_eq]; exact hmp1
     · by_cases hnz : (rev != 0#16) = true
       · let s1 := { wrapSvcState ppollSafeInit
           (applySyscallResult ppollSafeInit
@@ -5330,20 +6559,21 @@ theorem ppoll_demonic_positive :
             some (.tbz .W64 true (.gpr 0#5) 63 12#64) :=
           fetchMem_of_code_eq s1 ppollSafeInit.mem 0x10004#64 0xb7f80060#32 _ hs1_pc
             (fun a ha => hcodeWrap _ a (by bv_omega)) (by decide) (by decide) (by decide) (hic := hs1_ic)
-        apply stepReaches_exec hs1_run hfetch1 (by intro h; cases h)
+        apply stepReaches_exec hs1_run hfetch1 (by intro h; cases h) (execInst_det_of_no_mp hmp1)
         let s2 := execInstPure (.tbz .W64 true (.gpr 0#5) 63 12#64) s1
         have hs2_eq : s2 = s1.advancePC := by
           simp only [s2, execInstPure, hs1_x0, show (1#64 : BitVec 64).getLsbD 63 = false by decide]
           rfl
         have hs2_run : s2.status = .Running := by rw [hs2_eq]; rfl
         have hs2_pc : s2.pc = 0x10008#64 := by rw [hs2_eq]; rfl
+        have hs2_mp : s2.sve.pendingMovprfx = none := by rw [hs2_eq]; exact hmp1
         have hs2_x0 : s2.readReg64 (.gpr 0#5) = 1#64 := by rw [hs2_eq]; exact hs1_x0
         have hfetch2 : Program.pureMem.fetchState s2 =
             some (.cbz .W64 false (.gpr 0#5) 8#64) :=
           fetchMem_of_code_eq s2 ppollSafeInit.mem 0x10008#64 0xb4000040#32 _ hs2_pc
             (fun a ha => by rw [hs2_eq]; exact hcodeWrap _ a (by bv_omega)) (by decide) (by decide) (by decide)
             (hic := by rw [hs2_eq]; exact hs1_ic)
-        apply stepReaches_exec hs2_run hfetch2 (by intro h; cases h)
+        apply stepReaches_exec hs2_run hfetch2 (by intro h; cases h) (execInst_det_of_no_mp hs2_mp)
         let s3 := execInstPure (.cbz .W64 false (.gpr 0#5) 8#64) s2
         have hs3_eq : s3 = s2.advancePC := by
           simp only [s3, execInstPure, CpuState.readReg, hs2_x0,
@@ -5351,13 +6581,14 @@ theorem ppoll_demonic_positive :
           rfl
         have hs3_run : s3.status = .Running := by rw [hs3_eq]; exact hs2_run
         have hs3_pc : s3.pc = 0x1000c#64 := by rw [hs3_eq]; simp [CpuState.advancePC, hs2_pc]
+        have hs3_mp : s3.sve.pendingMovprfx = none := by rw [hs3_eq]; exact hs2_mp
         have hs3_x19 : s3.readReg64 (.gpr 19#5) = 0x20000#64 := by rw [hs3_eq, hs2_eq]; exact hs1_x19
         have hfetch3 : Program.pureMem.fetchState s3 =
             some (.ldr .W32 .H16 false (.gpr 1#5) (.Offset (.gpr 19#5) 6#64)) :=
           fetchMem_of_code_eq s3 ppollSafeInit.mem 0x1000c#64 0x79400e61#32 _ hs3_pc
             (fun a ha => by rw [hs3_eq, hs2_eq]; exact hcodeWrap _ a (by bv_omega))
             (by decide) (by decide) (by decide) (hic := by rw [hs3_eq, hs2_eq]; exact hs1_ic)
-        apply stepReaches_exec hs3_run hfetch3 (by intro h; cases h)
+        apply stepReaches_exec hs3_run hfetch3 (by intro h; cases h) (execInst_det_of_no_mp hs3_mp)
         let s4 := execInstPure (.ldr .W32 .H16 false (.gpr 1#5) (.Offset (.gpr 19#5) 6#64)) s3
         have hcanRead : s3.mem.canRead (0x20000#64 + 6#64) 2 = true := by
           rw [hs3_eq, hs2_eq]
@@ -5378,6 +6609,7 @@ theorem ppoll_demonic_positive :
           exact hcodeWrap _ a (by bv_omega)
         · rw [hs4_eq]; simp only [CpuState.advancePC, CpuState.writeReg, CpuState.writeReg64]
           rw [hs3_eq, hs2_eq]; exact hs1_ic
+        · rw [hs4_eq]; exact hs3_mp
       · let s1 := { wrapSvcState ppollSafeInit
           (applySyscallResult ppollSafeInit
             (.retVal ((ppollSafeInit.mem.write16 (0x20000#64 + 6#64) rev).writeBytes 0x20100#64
@@ -5393,20 +6625,21 @@ theorem ppoll_demonic_positive :
             some (.tbz .W64 true (.gpr 0#5) 63 12#64) :=
           fetchMem_of_code_eq s1 ppollSafeInit.mem 0x10004#64 0xb7f80060#32 _ hs1_pc
             (fun a ha => hcodeWrap _ a (by bv_omega)) (by decide) (by decide) (by decide) (hic := hs1_ic)
-        apply stepReaches_exec hs1_run hfetch1 (by intro h; cases h)
+        apply stepReaches_exec hs1_run hfetch1 (by intro h; cases h) (execInst_det_of_no_mp hmp1)
         let s2 := execInstPure (.tbz .W64 true (.gpr 0#5) 63 12#64) s1
         have hs2_eq : s2 = s1.advancePC := by
           simp only [s2, execInstPure, hs1_x0, show (0#64 : BitVec 64).getLsbD 63 = false by decide]
           rfl
         have hs2_run : s2.status = .Running := by rw [hs2_eq]; rfl
         have hs2_pc : s2.pc = 0x10008#64 := by rw [hs2_eq]; rfl
+        have hs2_mp : s2.sve.pendingMovprfx = none := by rw [hs2_eq]; exact hmp1
         have hs2_x0 : s2.readReg64 (.gpr 0#5) = 0#64 := by rw [hs2_eq]; exact hs1_x0
         have hfetch2 : Program.pureMem.fetchState s2 =
             some (.cbz .W64 false (.gpr 0#5) 8#64) :=
           fetchMem_of_code_eq s2 ppollSafeInit.mem 0x10008#64 0xb4000040#32 _ hs2_pc
             (fun a ha => by rw [hs2_eq]; exact hcodeWrap _ a (by bv_omega)) (by decide) (by decide) (by decide)
             (hic := by rw [hs2_eq]; exact hs1_ic)
-        apply stepReaches_exec hs2_run hfetch2 (by intro h; cases h)
+        apply stepReaches_exec hs2_run hfetch2 (by intro h; cases h) (execInst_det_of_no_mp hs2_mp)
         let s3 := execInstPure (.cbz .W64 false (.gpr 0#5) 8#64) s2
         have hs3_eq : s3 = s2.setPC (s2.pc + 8#64) := by
           simp [s3, execInstPure, CpuState.readReg, hs2_x0]
@@ -5415,7 +6648,8 @@ theorem ppoll_demonic_positive :
         · rw [hs3_eq]; simp [CpuState.setPC, hs2_pc]
         · intro a ha; rw [hs3_eq, CpuState.setPC, hs2_eq]; exact hcodeWrap _ a (by bv_omega)
         · rw [hs3_eq, hs2_eq]; exact hs1_ic
-  exact ⟨hreach, processRunsTo_of_stepReaches_exit0 hreach⟩
+        · rw [hs3_eq]; exact hs2_mp
+  exact ⟨hreach.toStepReaches, processRunsTo_of_simpleStepReaches_exit0 hreach⟩
 
 /-- Unsafe 8-instruction `ppoll` program over a live pollable socket that handles timeout `0` and
     ready `1`, but mishandles `-EINTR` (`STR XZR, [X0]` faults when `X0 = -4`). -/
@@ -5439,60 +6673,46 @@ private def ppollUnsafeInit : State :=
     `STR XZR, [X0]` and faults with `.Exception`. -/
 theorem ppoll_demonic_negative :
     ¬ StepReaches Program.pureMem (fun sf => sf.status = .Exited 0#64) ppollUnsafeInit ∧
-    ¬ ProcessRunsTo Program.pureMem ppollUnsafeInit (fun out => out.exitCode = 0#64) := by
-  have hneg : ¬ StepReaches Program.pureMem (fun sf => sf.status = .Exited 0#64) ppollUnsafeInit := by
-    intro hreach
-    cases hreach with
-    | here hdone => cases hdone
-    | step _ _ hnext =>
-      let s1Raw := applySyscallResult ppollUnsafeInit
-        (.retVal ((ppollUnsafeInit.mem.write16 (0x20000#64 + 6#64) 0#16).writeBytes 0x20100#64
-          (leBytes64 0#64 ++ leBytes64 0#64)) ppollUnsafeInit.os (-EINTR))
-      let s1 := wrapSvcState ppollUnsafeInit s1Raw
-      have hfetch0 : Program.pureMem.fetchState ppollUnsafeInit =
-          some (.system false 0#16) := by decide
-      have hstep1 : Step Program.pureMem ppollUnsafeInit s1 := by
-        refine Step.exec_svc rfl hfetch0 ⟨s1Raw, ppollUnsafeInit.sve, ?_, rfl, rfl⟩
-        have hnr : ppollUnsafeInit.readReg64 .x8 = SYS_PPOLL := by decide
-        change Syscall.standard ppollUnsafeInit s1Raw
-        rw [standard_ppoll _ _ hnr]
-        rw [execPpollRel_pos_sock_iff ppollUnsafeInit s1Raw
-          (by decide) (by decide) (by decide) (by decide) (by decide)
-          (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) rfl]
-        exact Or.inl ⟨0#64, 0#64, ⟨by decide, by decide, by decide, Or.inl (by decide)⟩, rfl⟩
-      have hr1 := hnext s1 hstep1
-      cases hr1 with
-      | here hdone => cases hdone
-      | step _ _ hnext2 =>
-        have hfetch1 : Program.pureMem.fetchState s1 =
-            some (.cbz .W64 false (.gpr 0#5) 16#64) := by decide
-        let s2 := execInstPure (.cbz .W64 false (.gpr 0#5) 16#64) s1
-        have hr2 := hnext2 s2 (Step.exec rfl hfetch1 (by intro h; cases h))
-        cases hr2 with
-        | here hdone => exact absurd hdone (by decide)
-        | step _ _ hnext3 =>
-          have hfetch2 : Program.pureMem.fetchState s2 =
-              some (.addSubImm .W64 .SUBS .xzr (.gpr 0#5) 1#12 false) := by decide
-          let s3 := execInstPure (.addSubImm .W64 .SUBS .xzr (.gpr 0#5) 1#12 false) s2
-          have hr3 := hnext3 s3 (Step.exec (by decide) hfetch2 (by intro h; cases h))
-          cases hr3 with
-          | here hdone => exact absurd hdone (by decide)
-          | step _ _ hnext4 =>
-            have hfetch3 : Program.pureMem.fetchState s3 = some (.bCond .EQ 8#64) := by decide
-            let s4 := execInstPure (.bCond .EQ 8#64) s3
-            have hr4 := hnext4 s4 (Step.exec (by decide) hfetch3 (by intro h; cases h))
-            cases hr4 with
-            | here hdone => exact absurd hdone (by decide)
-            | step _ _ hnext5 =>
-              have hfetch4 : Program.pureMem.fetchState s4 =
-                  some (.str .X64 .xzr (.Offset (.gpr 0#5) 0#64)) := by decide
-              let s5 := execInstPure (.str .X64 .xzr (.Offset (.gpr 0#5) 0#64)) s4
-              have hr5 := hnext5 s5 (Step.exec (by decide) hfetch4 (by intro h; cases h))
-              have hfault : s5.status ≠ .Running ∧ s5.status ≠ .Exited 0#64 := by decide
-              cases hr5 with
-              | here hdone => exact hfault.2 hdone
-              | step hrun _ _ => exact hfault.1 hrun
-  exact ⟨hneg, fun hproc => hneg (processRunsTo_exit0_implies_stepReaches hproc)⟩
+    ¬ ProcessRunsTo Program.pureMem (MtState.ofSingle ppollUnsafeInit) (fun out => out.exitCode = 0#64) := by
+  let s1Raw := applySyscallResult ppollUnsafeInit
+    (.retVal ((ppollUnsafeInit.mem.write16 (0x20000#64 + 6#64) 0#16).writeBytes 0x20100#64
+      (leBytes64 0#64 ++ leBytes64 0#64)) ppollUnsafeInit.os (-EINTR))
+  let s1 := wrapSvcState ppollUnsafeInit s1Raw
+  have hfetch0 : Program.pureMem.fetchState ppollUnsafeInit =
+      some (.system false 0#16) := by decide
+  have hnr : ppollUnsafeInit.readReg64 .x8 = SYS_PPOLL := by decide
+  have hstep1 : Step Program.pureMem ppollUnsafeInit s1 := by
+    refine Step.exec_svc rfl hfetch0 rfl ⟨s1Raw, ppollUnsafeInit.sve, ?_, rfl, rfl, rfl⟩
+    change Syscall.standard ppollUnsafeInit s1Raw
+    rw [standard_ppoll _ _ hnr]
+    rw [execPpollRel_pos_sock_iff ppollUnsafeInit s1Raw
+      (by decide) (by decide) (by decide) (by decide) (by decide)
+      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) rfl]
+    exact Or.inl ⟨0#64, 0#64, ⟨by decide, by decide, by decide, Or.inl (by decide)⟩, rfl⟩
+  have hfetch1 : Program.pureMem.fetchState s1 =
+      some (.cbz .W64 false (.gpr 0#5) 16#64) := by decide
+  let s2 := execInstPure (.cbz .W64 false (.gpr 0#5) 16#64) s1
+  have hfetch2 : Program.pureMem.fetchState s2 =
+      some (.addSubImm .W64 .SUBS .xzr (.gpr 0#5) 1#12 false) := by decide
+  let s3 := execInstPure (.addSubImm .W64 .SUBS .xzr (.gpr 0#5) 1#12 false) s2
+  have hfetch3 : Program.pureMem.fetchState s3 = some (.bCond .EQ 8#64) := by decide
+  let s4 := execInstPure (.bCond .EQ 8#64) s3
+  have hfetch4 : Program.pureMem.fetchState s4 =
+      some (.str .X64 .xzr (.Offset (.gpr 0#5) 0#64)) := by decide
+  let s5 := execInstPure (.str .X64 .xzr (.Offset (.gpr 0#5) 0#64)) s4
+  have hfault : s5.status ≠ .Running ∧ s5.status ≠ .Exited 0#64 := by decide
+  have hbad : SimpleBadPath ppollUnsafeInit :=
+    .step rfl (by unfold isSimpleSingleState; rw [hfetch0, hnr]; decide) hstep1
+      (.step rfl (by unfold isSimpleSingleState; rw [hfetch1]; rfl)
+        (Step.exec rfl hfetch1 (by intro h; cases h) (by rw [execInst_det_of_no_mp (by decide)]; rfl))
+        (.step (by decide) (by unfold isSimpleSingleState; rw [hfetch2]; rfl)
+          (Step.exec (by decide) hfetch2 (by intro h; cases h) (by rw [execInst_det_of_no_mp (by decide)]; rfl))
+          (.step (by decide) (by unfold isSimpleSingleState; rw [hfetch3]; rfl)
+            (Step.exec (by decide) hfetch3 (by intro h; cases h) (by rw [execInst_det_of_no_mp (by decide)]; rfl))
+            (.step (by decide) (by unfold isSimpleSingleState; rw [hfetch4]; rfl)
+              (Step.exec (by decide) hfetch4 (by intro h; cases h) (by rw [execInst_det_of_no_mp (by decide)]; rfl))
+              (.bad hfault.1 hfault.2)))))
+  exact ⟨hbad.not_stepReaches, hbad.not_processRunsTo⟩
 
 /-! ## 4. `ppoll(nfds = 0, timeout > 0)` & Relational `getdents64` Tests -/
 
@@ -5795,5 +7015,66 @@ theorem getdents64_error_and_trap_uniqueness :
         show ((8#64 : BitVec 64).truncate 32).toNat = 8 by decide,
         packLinuxDirents64, hgt, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true] at hserve
       exact hserve
+
+/-! ## S3: `USER_VA_LIMIT` (`2^48`) Bounds for Signal Syscalls & `utimensat` -/
+
+/-- Decidable check verifying S3 (`abi.userVaLimit` enforcement):
+    `rt_sigprocmask`, `sigaltstack`, `rt_sigaction`, and `utimensat` succeed (`0`) on a valid
+    low user address (`0x20000#64`) and return `-EFAULT` (staying `.Running`, never succeeding or
+    trapping on partial-fault) for non-wrapping addresses `≥ USER_VA_LIMIT`
+    (`0x0001_0000_0000_0000#64`) and addresses straddling `USER_VA_LIMIT`, both when memory is
+    unmapped and when RW memory is artificially mapped across the boundary. -/
+private def checkSignalAndUtimesUserVaLimit : Bool :=
+  let vaValid : BitVec 64 := 0x20000#64
+  let vaAbove : BitVec 64 := 0x0001000000000000#64
+  let vaStraddle8 : BitVec 64 := 0x0000fffffffffffc#64
+  let vaStraddle24 : BitVec 64 := 0x0000fffffffffff0#64
+  let vaStraddle32 : BitVec 64 := 0x0000fffffffffff0#64
+  let vaStraddleTs0 : BitVec 64 := 0x0000fffffffffff8#64
+  let vaStraddleTs1 : BitVec 64 := 0x0000ffffffffffe8#64
+  let fsFile : FsState :=
+    ({} : FsState).setFd 3#64 (some { ino := 2, accMode := .rdwr, kind := .localFile })
+  let validMem : Memory :=
+    loadRwBytes vaValid (List.replicate 64 0#8) Mem.empty
+  let hiMapped : Memory :=
+    loadRwBytes 0x0000ffffffffffe0#64 (List.replicate 64 0#8) Mem.empty
+  let hiPartial : Memory :=
+    loadRwBytes 0x0000ffffffffffe0#64 (List.replicate 32 0#8) Mem.empty
+  let isOk (st : State) : Bool :=
+    st.status == .Running && st.readReg64 .x0 == 0#64
+  let isEfault (st : State) : Bool :=
+    st.status == .Running && st.readReg64 .x0 == -EFAULT
+  let checkPositive : Bool :=
+    isOk (execRtSigprocmask (mkSyscallState validMem 0 SYS_RT_SIGPROCMASK 0#64 vaValid vaValid 8#64 0#64 0#64)) &&
+    isOk (execSigaltstack (mkSyscallState validMem 0 SYS_SIGALTSTACK 0#64 vaValid 0#64 0#64 0#64 0#64)) &&
+    isOk (execRtSigaction (mkSyscallState validMem 0 SYS_RT_SIGACTION 10#64 vaValid vaValid 8#64 0#64 0#64)) &&
+    isOk (execUtimensat (mkSyscallStateFs validMem fsFile 0 SYS_UTIMENSAT 3#64 0#64 vaValid 0#64 0#64 0#64))
+  let checkMem (m : Memory) : Bool :=
+    -- rt_sigprocmask(how=0, set, oldset, sigsetsize=8)
+    isEfault (execRtSigprocmask (mkSyscallState m 0 SYS_RT_SIGPROCMASK 0#64 vaAbove 0#64 8#64 0#64 0#64)) &&
+    isEfault (execRtSigprocmask (mkSyscallState m 0 SYS_RT_SIGPROCMASK 0#64 vaStraddle8 0#64 8#64 0#64 0#64)) &&
+    isEfault (execRtSigprocmask (mkSyscallState m 0 SYS_RT_SIGPROCMASK 0#64 0#64 vaAbove 8#64 0#64 0#64)) &&
+    isEfault (execRtSigprocmask (mkSyscallState m 0 SYS_RT_SIGPROCMASK 0#64 0#64 vaStraddle8 8#64 0#64 0#64)) &&
+    -- sigaltstack(uss, uoss)
+    isEfault (execSigaltstack (mkSyscallState m 0 SYS_SIGALTSTACK vaAbove 0#64 0#64 0#64 0#64 0#64)) &&
+    isEfault (execSigaltstack (mkSyscallState m 0 SYS_SIGALTSTACK vaStraddle24 0#64 0#64 0#64 0#64 0#64)) &&
+    isEfault (execSigaltstack (mkSyscallState m 0 SYS_SIGALTSTACK 0#64 vaAbove 0#64 0#64 0#64 0#64)) &&
+    isEfault (execSigaltstack (mkSyscallState m 0 SYS_SIGALTSTACK 0#64 vaStraddle24 0#64 0#64 0#64 0#64)) &&
+    -- rt_sigaction(signum=10, act, oldact, sigsetsize=8)
+    isEfault (execRtSigaction (mkSyscallState m 0 SYS_RT_SIGACTION 10#64 vaAbove 0#64 8#64 0#64 0#64)) &&
+    isEfault (execRtSigaction (mkSyscallState m 0 SYS_RT_SIGACTION 10#64 vaStraddle32 0#64 8#64 0#64 0#64)) &&
+    isEfault (execRtSigaction (mkSyscallState m 0 SYS_RT_SIGACTION 10#64 0#64 vaAbove 8#64 0#64 0#64)) &&
+    isEfault (execRtSigaction (mkSyscallState m 0 SYS_RT_SIGACTION 10#64 0#64 vaStraddle32 8#64 0#64 0#64)) &&
+    -- utimensat(dfd=3 (open .localFile), pathname=0, times, flags=0)
+    isEfault (execUtimensat (mkSyscallStateFs m fsFile 0 SYS_UTIMENSAT 3#64 0#64 vaAbove 0#64 0#64 0#64)) &&
+    isEfault (execUtimensat (mkSyscallStateFs m fsFile 0 SYS_UTIMENSAT 3#64 0#64 vaStraddleTs0 0#64 0#64 0#64)) &&
+    isEfault (execUtimensat (mkSyscallStateFs m fsFile 0 SYS_UTIMENSAT 3#64 0#64 vaStraddleTs1 0#64 0#64 0#64))
+  checkPositive && checkMem Mem.empty && checkMem hiMapped && checkMem hiPartial
+
+/-- S3 regression: `rt_sigprocmask`, `sigaltstack`, `rt_sigaction`, and `utimensat` enforce
+    `USER_VA_LIMIT` (`2^48`) on all pointer arguments, returning `-EFAULT` for non-wrapping
+    addresses `≥ USER_VA_LIMIT` and straddling addresses regardless of memory permissions. -/
+theorem signal_and_utimes_user_va_limit_ok : checkSignalAndUtimesUserVaLimit = true := by
+  decide +kernel
 
 end Arm64.Testing.Regression.RelationalSyscalls

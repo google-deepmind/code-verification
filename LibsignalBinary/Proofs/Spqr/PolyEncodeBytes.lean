@@ -21,6 +21,7 @@ public import LibsignalBinary.Proofs.Spqr.PolyBase -- proof-setup: allow-public-
 public import LibsignalBinary.Proofs.Spqr.StatesDefs -- proof-setup: allow-public-import
 import ProofLib.Arm64.V5
 import GeneratedLean.VDec.SpqrV5PolyEncBytesDecomp
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # SPQR v1.6.0 `<PolyEncoder as Encoder>::encode_bytes` (`LibsignalBinary.Proofs.Spqr.PolyEncodeBytes`)
@@ -36,6 +37,7 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.PolyEncodeBytes
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64.Process (ProcessOutcome)
 open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
@@ -214,14 +216,17 @@ private theorem pointCapOwn_reloc {block : BitVec 64 → Nat → SepProp} {cap :
   refine Entails.trans ?_ (sepExists_intro _ hdrBs); refine Entails.trans ?_ (sepExists_intro _ H)
   refine pure_sepConj_intro_left ⟨by simp [hdrBs], hrec⟩ ?_; rw [hmerge src hsrc24]; dsimp only [H]; sep_cancel
 
-private theorem pull_pure_3rd {A B C : SepProp} {φ : Prop} : (A ∗ B ∗ (⌜φ⌝ ∗ C)) ⊢ (⌜φ⌝ ∗ (A ∗ B ∗ C)) := by sep_perm
+private theorem pull_pure_3rd {A B C : SepProp} {φ : Prop} : (A ∗ B ∗ (⌜φ⌝ ∗ C)) ⊢ (⌜φ⌝ ∗ (A ∗ B ∗ C)) := by
+  rw [← sepConj_assoc B, AtomSep.sepConj_comm B ⌜φ⌝, sepConj_assoc,
+      ← sepConj_assoc A, AtomSep.sepConj_comm A ⌜φ⌝, sepConj_assoc]
+  exact Entails.rfl
 private theorem pointCapSliceOwn_reloc {block : BitVec 64 → Nat → SepProp} {cap : Nat} (pts : List Point) (src : BitVec 64) (hsrc : src.toNat + 24 * pts.length ≤ 2 ^ 64) :
     PointCapSliceOwn block cap src pts ⊢ ∃ₛ hdrBs : List (BitVec 8), ∃ₛ H : SepProp,
       ⌜hdrBs.length = 24 * pts.length ∧ (∀ dst : BitVec 64, dst.toNat + 24 * pts.length ≤ 2 ^ 64 → (ptsTo dst .full hdrBs ∗ H) ⊢ PointSliceOwn block dst .full pts)⌝ ∗ ptsTo src .full hdrBs ∗ H := by
   induction pts generalizing src with
   | nil =>
     dsimp only [PointCapSliceOwn]; refine Entails.trans ?_ (sepExists_intro _ []); refine Entails.trans ?_ (sepExists_intro _ emp)
-    refine pure_sepConj_intro_left ⟨rfl, fun _ _ => by simp only [ptsTo_nil, PointSliceOwn]; sep_cancel⟩ (by rw [ptsTo_nil]; sep_cancel)
+    refine pure_sepConj_intro_left ⟨rfl, fun _ _ => by simp only [ptsTo_nil, PointSliceOwn, sepConj_emp]; exact Entails.rfl⟩ (by rw [ptsTo_nil, sepConj_emp]; exact Entails.rfl)
   | cons pt rest ih =>
     simp only [List.length_cons] at hsrc ⊢; dsimp only [PointCapSliceOwn]
     refine Entails.trans (sepConj_mono pointCapOwn_reloc (ih (src + 24#64) (add_ofNat_bound (n1 := 24) (n2 := 24 * rest.length) (by omega)))) ?_
@@ -269,6 +274,24 @@ private def BufInitOwn (block : BitVec 64 → Nat → SepProp) (cap : Nat) (bufP
 
 private theorem bufInitOwn_zero (block : BitVec 64 → Nat → SepProp) : emp ⊢ BufInitOwn block 0 2#64 :=
   pure_sepConj_intro_left ⟨by decide, by decide, by decide, by decide, by decide⟩ (by simp; sep_cancel)
+
+private theorem bufInitOwn_zero_4 (block : BitVec 64 → Nat → SepProp) :
+    emp ⊢ BufInitOwn block 0 2#64 ∗ BufInitOwn block 0 2#64 ∗ BufInitOwn block 0 2#64 ∗ BufInitOwn block 0 2#64 := by
+  have hz := bufInitOwn_zero block
+  have h2 : emp ⊢ BufInitOwn block 0 2#64 ∗ BufInitOwn block 0 2#64 :=
+    Entails.trans (Entails.of_eq (emp_sepConj emp).symm) (sepConj_mono hz hz)
+  exact Entails.trans (Entails.of_eq (emp_sepConj emp).symm)
+    (Entails.trans (sepConj_mono h2 h2) (Entails.of_eq (sepConj_assoc _ _ _)))
+
+private theorem bufInitOwn_zero_16 (block : BitVec 64 → Nat → SepProp) :
+    emp ⊢ (BufInitOwn block 0 2#64 ∗ BufInitOwn block 0 2#64 ∗ BufInitOwn block 0 2#64 ∗ BufInitOwn block 0 2#64) ∗
+      (BufInitOwn block 0 2#64 ∗ BufInitOwn block 0 2#64 ∗ BufInitOwn block 0 2#64 ∗ BufInitOwn block 0 2#64) ∗
+      (BufInitOwn block 0 2#64 ∗ BufInitOwn block 0 2#64 ∗ BufInitOwn block 0 2#64 ∗ BufInitOwn block 0 2#64) ∗
+      (BufInitOwn block 0 2#64 ∗ BufInitOwn block 0 2#64 ∗ BufInitOwn block 0 2#64 ∗ BufInitOwn block 0 2#64) := by
+  have h4 := bufInitOwn_zero_4 block
+  have h8 := Entails.trans (Entails.of_eq (emp_sepConj emp).symm) (sepConj_mono h4 h4)
+  exact Entails.trans (Entails.of_eq (emp_sepConj emp).symm)
+    (Entails.trans (sepConj_mono h8 h8) (Entails.of_eq (sepConj_assoc _ _ _)))
 
 private theorem bufInitOwn_of_alloc {block : BitVec 64 → Nat → SepProp} {N : Nat} {ptr : BitVec 64}
     (hpos : 1 ≤ N) (hmax : N ≤ 0x80000) (hne : ptr ≠ 0#64) (hal16 : ptr.toNat % 16 = 0) (hbnd : ptr.toNat + 2 * N ≤ 2 ^ 64) :
@@ -418,7 +441,7 @@ private abbrev peFn1 : V4Fn :=
   GeneratedLean.VDec.SpqrV5PolyEncBytesDecomp.spqrPolyEncBytes_l1
 
 private abbrev peFn : V4Fn :=
-  GeneratedLean.VDec.SpqrV5PolyEncBytesDecomp.spqrPolyEncBytes_l2
+  GeneratedLean.VDec.SpqrV5PolyEncBytesDecomp.spqrPolyEncBytes_l1
 
 private theorem peFn1_no_tls : fnUsesTlsBase peFn1 = false := rfl
 
@@ -603,15 +626,7 @@ private theorem peLinked {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     · intro _ _ _ _ _ hd; exact False.elim (List.not_mem_nil hd)
     · intro d hd; exact False.elim (List.not_mem_nil hd)
   have hLower1' := hLower1.forget
-  have hRef : ProofLib.V4.FnRefinesTerm arm64V4Arch .erased emp (ProofLib.V4.pers_emp_persistent arm64V4Arch.logic) peFn peFn1 :=
-    ProofLib.V4.L2.raiseFn_refines_term arm64V4Arch .erased emp (ProofLib.V4.pers_emp_persistent arm64V4Arch.logic)
-      peFn1 ProofLib.V4.L2.L2Hints.default (ProofLib.V4.L2.rodataCtxOk_nil _ _) (ProofLib.V4.L2.rawTableConsistent_empty _)
-  have hLower2 := (ProofLib.Arm64.V5.arm64NoTpidr_to_with hLower1').of_refines
-    (fnHi := peFn) (ctxRef := emp)
-    (hAlloc := (ProofLib.V4.L2.raiseFn_meta .erased peFn1 ProofLib.V4.L2.L2Hints.default).2.2)
-    (hCtx := by sep_cancel)
-    hRef
-  exact hLower2
+  exact ProofLib.Arm64.V5.arm64NoTpidr_to_with hLower1'
 
 private abbrev peKpost {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp}
     (A : AllocIface onExit pl ctx) (sretPtr msgPtr : BitVec 64) (dqMsg : Dfrac) (msg : List (BitVec 8))
@@ -804,14 +819,14 @@ private theorem pe_loop_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     rw [hslot_eq]
     refine pe_load64 (pe_sep_pull3 _ _ _ _) rfl ?_
     refine pe_load64 rfl rfl ?_
-    prog_pure; prog_term; prog_term
-    have hne_cap : (BitVec.ofNat 64 pts[idx % 16].value.length != BitVec.ofNat 64 cap) = true := by
-      simp only [bne_iff_ne, ne_eq]
+    prog_steps_block
+    have hne_cap : (!(BitVec.ofNat 64 pts[idx % 16].value.length - BitVec.ofNat 64 cap == 0#64)) = true := by
+      simp only [Bool.not_eq_true', beq_eq_false_iff_ne, ne_eq]
       intro h
       have hnat := congrArg BitVec.toNat h
-      simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : cap < 2 ^ 64),
+      simp only [BitVec.toNat_sub, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : cap < 2 ^ 64),
         Nat.mod_eq_of_lt (by omega : pts[idx % 16].value.length < 2 ^ 64)] at hnat
-      change pt.value.length = cap at hnat; omega
+      change (2 ^ 64 - cap + pt.value.length) % 2 ^ 64 = 0 at hnat; omega
     simp only [hne_cap, ↓reduceIte]
     have hu_sp : ptsToUninit (bufPtr + BitVec.ofNat 64 (pt.value.length * 2)) ((cap - pt.value.length) * 2) =
         (ptsToUninit (bufPtr + BitVec.ofNat 64 (pt.value.length * 2)) 2 ∗
@@ -825,12 +840,14 @@ private theorem pe_loop_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     rw [hu_sp, sepConj_assoc (ptsToUninit _ 2)]
     prog_enter; prog_pure_n 2
     refine pe_load64 (pe_sep_lcomm _ _ _) rfl ?_
-    prog_pure_n 19
+    prog_steps_block
     rw [hshl1]
     refine pe_store16_uninit (pe_sep_pull5 _ _ _ _ _ _) rfl rfl ?_
-    prog_pure_n 2
-    refine pe_store64_full (pe_sep_pull4 _ _ _ _ _) rfl rfl ?_
-    prog_term; prog_term
+    prog_steps_block
+    simp only [ProofLib.V4.Val.encodeLE, ProofLib.V4.Val.as64,
+      show ∀ x : BitVec 32, BitVec.truncate 16 (BitVec.zeroExtend 64 x) = BitVec.truncate 16 x from fun x => by
+        apply BitVec.eq_of_toNat_eq
+        simp [BitVec.truncate_eq_setWidth]]
     let gVal : GF16 := GF16.new ((c0.zeroExtend 16 <<< 8) + c1.zeroExtend 16)
     let pt' : Point := { value := pt.value ++ [gVal] }
     have hbuf_app :
@@ -875,14 +892,18 @@ private theorem pe_loop_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
         ptsTo msgPtr dqMsg (msg.take (2 * (idx + 1))) := by
       rw [htake_step, ptsTo_append (by rw [List.length_take_of_le (by omega)]; simp; omega),
         List.length_take_of_le (by omega)]; unfold ptsToU16; rw [leBytes16_append_bytes]
-    have hbr_nat_iff : (BitVec.ofNat 64 cap == BitVec.ofNat 64 idx + 1#64) = true ↔ idx + 1 = cap := by
+    have hbr_nat_iff : (BitVec.ofNat 64 cap - (BitVec.ofNat 64 idx + 1#64) == 0#64) = true ↔ idx + 1 = cap := by
       rw [beq_iff_eq]; constructor
       · intro h; have := congrArg BitVec.toNat h
-        rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-          Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at this; omega
+        simp only [BitVec.toNat_sub, BitVec.toNat_add, BitVec.toNat_ofNat,
+          Nat.mod_eq_of_lt (by omega : cap < 2 ^ 64),
+          Nat.mod_eq_of_lt (by omega : idx < 2 ^ 64)] at this
+        omega
       · intro h; apply BitVec.eq_of_toNat_eq
-        rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-          Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+        simp only [BitVec.toNat_sub, BitVec.toNat_add, BitVec.toNat_ofNat,
+          Nat.mod_eq_of_lt (by omega : cap < 2 ^ 64),
+          Nat.mod_eq_of_lt (by omega : idx < 2 ^ 64)]
+        omega
     prog_branch
     · -- Done (cap = idx + 1): exit to B24
       rename_i hbr_eq
@@ -1016,7 +1037,7 @@ private theorem pe_b23_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     have hcap_pos : 1 ≤ cap := by
       simp only [BitVec.ule, decide_eq_true_eq, BitVec.toNat_ofNat] at hbr_ge2
       rw [Nat.mod_eq_of_lt (by omega : msg.length < 2 ^ 64)] at hbr_ge2; omega
-    prog_enter; prog_pure_n 7; prog_term
+    prog_enter; prog_steps_block
     have hN_eq : (BitVec.ofNat 64 msg.length - 2#64) >>> 1 + 1#64 = BitVec.ofNat 64 cap := by
       have h2le : (2#64 : BitVec 64) ≤ BitVec.ofNat 64 msg.length := by
         simp only [BitVec.le_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : msg.length < 2 ^ 64)]; omega
@@ -1047,6 +1068,90 @@ private theorem pe_b23_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     exact Entails.trans (by sep_perm) (pe_b24_ok A sretPtr msgPtr dqMsg msg physAvail slotsAvail ab hsret_bnd ha464
       R72 hR72 (List.replicate 16 { value := [] }) cap pa sa (by simp) heq_val0 hpa hsa)
 
+private theorem pe_hi_iff {n : Nat} (hn : n < 2 ^ 64) :
+    (!(BitVec.ule 0x100000#64 (BitVec.ofNat 64 n) && !(BitVec.ofNat 64 n - 0x100000#64 == 0#64))) = true ↔
+    n ≤ 0x100000 := by
+  simp only [Bool.not_eq_true', Bool.and_eq_false_iff, Bool.not_eq_false', beq_iff_eq,
+    BitVec.ule, decide_eq_false_iff_not, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn,
+    show (0x100000 % 2 ^ 64 : Nat) = 0x100000 from rfl]
+  constructor
+  · rintro (h | h)
+    · omega
+    · have h0 := congrArg BitVec.toNat h
+      simp only [BitVec.toNat_sub, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn] at h0
+      omega
+  · intro hle
+    by_cases heq : n = 0x100000
+    · right; subst heq; rfl
+    · left; omega
+
+private theorem pe_shim_alloc {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp}
+    [SepPersistent ctx] (A : AllocIface onExit pl ctx) (msg : List (BitVec 8))
+    (physAvail slotsAvail : Nat) (ab : AllocaId → BitVec 64)
+    (hmaxReq : 0x100000 ≤ A.maxReq) (hle_max : msg.length ≤ 0x100000) (hlen_pos : 0 < msg.length)
+    (hmsg_toNat : (BitVec.ofNat 64 msg.length).toNat = msg.length)
+    (cap : Nat) (h2cap : msg.length = 2 * cap) (hcap_pos : 1 ≤ cap) (hcap_le : cap ≤ 0x80000)
+    (hphys16 : 16 * A.allocPhys msg.length ≤ physAvail) (hslots16 : 16 * A.allocSlots msg.length ≤ slotsAvail)
+    (k : Nat) (hk : k < 16) (R : SepProp) (rest : List Op) (env : List Val)
+    (kCont : List Val → SepProp) (vOr : ProofLib.V4.VarId)
+    (hv : ProofLib.V4.envGet env vOr = .int .w64 (BitVec.ofNat 64 msg.length))
+    (hnext : ∀ p : BitVec 64, p ≠ 0#64 →
+      (BufInitOwn A.Block cap p ∗ A.Heap (physAvail - (k + 1) * A.allocPhys msg.length)
+        (slotsAvail - (k + 1) * A.allocSlots msg.length) ∗ R) ⊢
+      ProofLib.V4.wpOps (ProofLib.Core.V5.progArch arm64V4Arch .erased peProg (peExt A) { tlsBase := 0#64 } (fun o _ => onExit o))
+        .erased (peExt A) { tlsBase := 0#64 } ab (fun o _ => onExit o) rest
+        (.int .w64 p :: .int .w64 2#64 :: .int .w32 2#32 :: .int .w64 (BitVec.ofNat 64 msg.length) :: .int .w64 0#64 :: env) kCont) :
+    (A.Heap (physAvail - k * A.allocPhys msg.length) (slotsAvail - k * A.allocSlots msg.length) ∗ R) ⊢
+    ProofLib.V4.wpOps (ProofLib.Core.V5.progArch arm64V4Arch .erased peProg (peExt A) { tlsBase := 0#64 } (fun o _ => onExit o))
+      .erased (peExt A) { tlsBase := 0#64 } ab (fun o _ => onExit o)
+      (.call 0 1 [] :: .pure (.const .w64 0#64) [] :: .pure (.bin .or .w64) [0, vOr + 1] ::
+       .pure (.const .w32 2#32) [] :: .pure (.zext .w32 .w64) [0] :: .call 1 2 [2, 0] :: rest) env kCont := by
+  let cP := A.allocPhys msg.length
+  let cS := A.allocSlots msg.length
+  refine wpProgOps_call_ext_gpr0 (P := peProg) (ext := peExt A)
+    (xs := []) (preFn := fun _ => emp) (postFn := fun _ _ => emp)
+    rfl (Or.inl ⟨rfl, rfl, rfl⟩) rfl rfl (by rw [emp_sepConj]; exact Entails.rfl) ?_
+  rw [emp_sepConj]
+  prog_pure
+  refine ProofLib.V4.Tactics.wpOps_pure_erased_step_val
+    (A := ProofLib.Core.V5.progArch arm64V4Arch .erased peProg (peExt A) { tlsBase := 0#64 } (fun o _ => onExit o))
+    (v := .int .w64 (BitVec.ofNat 64 msg.length)) ?_ ?_
+  · dsimp only [ProofLib.V4.evalCorePureOp, ProofLib.V4.envGetList, List.map]
+    rw [show ProofLib.V4.envGet (.int .w64 0#64 :: env) (vOr + 1) = .int .w64 (BitVec.ofNat 64 msg.length) from hv]
+    simp [ProofLib.V4.evalBinOp, ProofLib.V4.Val.asInt, ProofLib.V4.argAt, ProofLib.V4.envGet]
+  prog_pure_n 2
+  have h16p : (k + 1) * cP ≤ 16 * cP := Nat.mul_le_mul_right cP hk
+  have h16s : (k + 1) * cS ≤ 16 * cS := Nat.mul_le_mul_right cS hk
+  have hk1p : (k + 1) * cP = k * cP + cP := Nat.succ_mul k cP
+  have hk1s : (k + 1) * cS = k * cS + cS := Nat.succ_mul k cS
+  have hcp_le : cP ≤ physAvail - k * cP := by
+    have h := Nat.sub_le_sub_right (Nat.le_trans (hk1p ▸ h16p) hphys16) (k * cP)
+    rwa [Nat.add_sub_cancel_left] at h
+  have hcs_le : cS ≤ slotsAvail - k * cS := by
+    have h := Nat.sub_le_sub_right (Nat.le_trans (hk1s ▸ h16s) hslots16) (k * cS)
+    rwa [Nat.add_sub_cancel_left] at h
+  have h2le : 2 ≤ msg.length := h2cap ▸ Nat.mul_le_mul_left 2 hcap_pos
+  refine wpProgOps_call_ext_gpr1 (P := peProg) (ext := peExt A)
+    (xs := [BitVec.ofNat 64 msg.length, 2#64])
+    (preFn := peAllocPre A (physAvail - k * cP) (slotsAvail - k * cS))
+    (postFn := peAllocPost A (physAvail - k * cP) (slotsAvail - k * cS))
+    rfl (Or.inr (Or.inl ⟨rfl, rfl, physAvail - k * cP, slotsAvail - k * cS, rfl⟩)) rfl rfl
+    (by dsimp only [peAllocPre]; exact sepConj_mono_left _ (pure_sepConj_intro_left
+      ⟨by rw [hmsg_toNat]; exact hlen_pos, by rw [hmsg_toNat]; exact Nat.le_trans hle_max hmaxReq, by decide,
+       by rw [hmsg_toNat, show (2#64 : BitVec 64).toNat = 2 from rfl]; exact h2le,
+       by rw [hmsg_toNat]; exact hcp_le, by rw [hmsg_toNat]; exact hcs_le⟩ Entails.rfl)) ?_
+  intro p
+  dsimp only [peAllocPost]; simp only [hmsg_toNat]
+  rw [sepConj_assoc, sepConj_assoc, sepConj_assoc]
+  refine pure_sepConj_elim_left fun ⟨hne, hal16, _, hbd⟩ => ?_
+  change (ptsToUninit p msg.length ∗ A.Block p msg.length ∗
+    A.Heap (physAvail - k * cP - cP) (slotsAvail - k * cS - cS) ∗ R) ⊢ _
+  rw [show physAvail - k * cP - cP = physAvail - (k + 1) * cP by rw [hk1p, Nat.sub_add_eq],
+      show slotsAvail - k * cS - cS = slotsAvail - (k + 1) * cS by rw [hk1s, Nat.sub_add_eq]]
+  rw [← sepConj_assoc (ptsToUninit p msg.length)]
+  refine Entails.trans (sepConj_mono_left _ (show (ptsToUninit p msg.length ∗ A.Block p msg.length) ⊢ BufInitOwn A.Block cap p by
+    rw [h2cap]; exact bufInitOwn_of_alloc hcap_pos hcap_le hne hal16 (h2cap ▸ hbd))) (hnext p hne)
+
 local macro "pe_alloc_step" h:ident k:num p:ident : tactic => `(tactic| (
   prog_enter
   try prog_steps_block
@@ -1055,6 +1160,99 @@ local macro "pe_alloc_step" h:ident k:num p:ident : tactic => `(tactic| (
   rw [ite_eq_right (fun h => False.elim (hne (by simpa [beq_iff_eq] using h)))]
   try rw [← sepConj_assoc (ptsTo _ _ _)]
   rw [pe_sep_lcomm]))
+
+private theorem pe_b5_to_b9 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp}
+    [SepPersistent ctx] (A : AllocIface onExit pl ctx) (sretPtr msgPtr : BitVec 64)
+    (dqMsg : Dfrac) (msg : List (BitVec 8)) (physAvail slotsAvail : Nat) (ab : AllocaId → BitVec 64)
+    (hmaxReq : 0x100000 ≤ A.maxReq) (hle_max : msg.length ≤ 0x100000) (hlen_pos : 0 < msg.length)
+    (hmsg_toNat : (BitVec.ofNat 64 msg.length).toNat = msg.length)
+    (cap : Nat) (h2cap : msg.length = 2 * cap) (hcap_pos : 1 ≤ cap) (hcap_le : cap ≤ 0x80000)
+    (hphys16 : 16 * A.allocPhys msg.length ≤ physAvail) (hslots16 : 16 * A.allocSlots msg.length ≤ slotsAvail)
+    (R : SepProp)
+    (hB9 : ∀ q0 q1 q2 q3 : BitVec 64,
+      (A.Heap (physAvail - 4 * A.allocPhys msg.length) (slotsAvail - 4 * A.allocSlots msg.length) ∗
+       BufInitOwn A.Block cap q3 ∗ ptsTo (ab 0 + 40#64) .full (leBytes64 q3) ∗
+       BufInitOwn A.Block cap q2 ∗ ptsTo (ab 0 + 48#64) .full (leBytes64 q2) ∗
+       BufInitOwn A.Block cap q1 ∗ ptsTo (ab 0 + 56#64) .full (leBytes64 q1) ∗
+       BufInitOwn A.Block cap q0 ∗ ptsTo (ab 0 + 64#64) .full (leBytes64 q0) ∗ R) ⊢
+      ProofLib.V4.wpBlockTerm (ProofLib.Core.V5.progArch arm64V4Arch .erased peProg (peExt A) { tlsBase := 0#64 } (fun o _ => onExit o))
+        .erased (peExt A) { tlsBase := 0#64 } peFn ab
+        (peKpost A sretPtr msgPtr dqMsg msg physAvail slotsAvail ab)
+        (peKpost A sretPtr msgPtr dqMsg msg physAvail slotsAvail ab)
+        (fun o _ => onExit o) 9 [.int .w64 sretPtr, .int .w64 (BitVec.ofNat 64 msg.length), .int .w64 msgPtr]) :
+    (A.Heap (physAvail - 0 * A.allocPhys msg.length) (slotsAvail - 0 * A.allocSlots msg.length) ∗
+     ptsToUninit (ab 0 + 40#64) 8 ∗ ptsToUninit (ab 0 + 48#64) 8 ∗
+     ptsToUninit (ab 0 + 56#64) 8 ∗ ptsToUninit (ab 0 + 64#64) 8 ∗ R) ⊢
+    ProofLib.V4.wpBlockTerm (ProofLib.Core.V5.progArch arm64V4Arch .erased peProg (peExt A) { tlsBase := 0#64 } (fun o _ => onExit o))
+      .erased (peExt A) { tlsBase := 0#64 } peFn ab
+      (peKpost A sretPtr msgPtr dqMsg msg physAvail slotsAvail ab)
+      (peKpost A sretPtr msgPtr dqMsg msg physAvail slotsAvail ab)
+      (fun o _ => onExit o) 5 [.int .w64 sretPtr, .int .w64 (BitVec.ofNat 64 msg.length), .int .w64 msgPtr] := by
+  have hS := pe_shim_alloc A msg physAvail slotsAvail ab hmaxReq hle_max hlen_pos hmsg_toNat cap h2cap hcap_pos hcap_le hphys16 hslots16
+  pe_alloc_step hS 0 q0; pe_alloc_step hS 1 q1; pe_alloc_step hS 2 q2; pe_alloc_step hS 3 q3
+  exact Entails.trans (by sep_perm) (hB9 q0 q1 q2 q3)
+
+private theorem pe_b9_to_b13 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp}
+    [SepPersistent ctx] (A : AllocIface onExit pl ctx) (sretPtr msgPtr : BitVec 64)
+    (dqMsg : Dfrac) (msg : List (BitVec 8)) (physAvail slotsAvail : Nat) (ab : AllocaId → BitVec 64)
+    (hmaxReq : 0x100000 ≤ A.maxReq) (hle_max : msg.length ≤ 0x100000) (hlen_pos : 0 < msg.length)
+    (hmsg_toNat : (BitVec.ofNat 64 msg.length).toNat = msg.length)
+    (cap : Nat) (h2cap : msg.length = 2 * cap) (hcap_pos : 1 ≤ cap) (hcap_le : cap ≤ 0x80000)
+    (hphys16 : 16 * A.allocPhys msg.length ≤ physAvail) (hslots16 : 16 * A.allocSlots msg.length ≤ slotsAvail)
+    (R : SepProp)
+    (hB13 : ∀ q4 q5 q6 q7 : BitVec 64,
+      (A.Heap (physAvail - 8 * A.allocPhys msg.length) (slotsAvail - 8 * A.allocSlots msg.length) ∗
+       BufInitOwn A.Block cap q7 ∗ ptsTo (ab 0 + 8#64) .full (leBytes64 q7) ∗
+       BufInitOwn A.Block cap q6 ∗ ptsTo (ab 0 + 16#64) .full (leBytes64 q6) ∗
+       BufInitOwn A.Block cap q5 ∗ ptsTo (ab 0 + 24#64) .full (leBytes64 q5) ∗
+       BufInitOwn A.Block cap q4 ∗ ptsTo (ab 0 + 32#64) .full (leBytes64 q4) ∗ R) ⊢
+      ProofLib.V4.wpBlockTerm (ProofLib.Core.V5.progArch arm64V4Arch .erased peProg (peExt A) { tlsBase := 0#64 } (fun o _ => onExit o))
+        .erased (peExt A) { tlsBase := 0#64 } peFn ab
+        (peKpost A sretPtr msgPtr dqMsg msg physAvail slotsAvail ab)
+        (peKpost A sretPtr msgPtr dqMsg msg physAvail slotsAvail ab)
+        (fun o _ => onExit o) 13 [.int .w64 sretPtr, .int .w64 (BitVec.ofNat 64 msg.length), .int .w64 msgPtr]) :
+    (A.Heap (physAvail - 4 * A.allocPhys msg.length) (slotsAvail - 4 * A.allocSlots msg.length) ∗
+     ptsToUninit (ab 0 + 8#64) 8 ∗ ptsToUninit (ab 0 + 16#64) 8 ∗
+     ptsToUninit (ab 0 + 24#64) 8 ∗ ptsToUninit (ab 0 + 32#64) 8 ∗ R) ⊢
+    ProofLib.V4.wpBlockTerm (ProofLib.Core.V5.progArch arm64V4Arch .erased peProg (peExt A) { tlsBase := 0#64 } (fun o _ => onExit o))
+      .erased (peExt A) { tlsBase := 0#64 } peFn ab
+      (peKpost A sretPtr msgPtr dqMsg msg physAvail slotsAvail ab)
+      (peKpost A sretPtr msgPtr dqMsg msg physAvail slotsAvail ab)
+      (fun o _ => onExit o) 9 [.int .w64 sretPtr, .int .w64 (BitVec.ofNat 64 msg.length), .int .w64 msgPtr] := by
+  have hS := pe_shim_alloc A msg physAvail slotsAvail ab hmaxReq hle_max hlen_pos hmsg_toNat cap h2cap hcap_pos hcap_le hphys16 hslots16
+  pe_alloc_step hS 4 q4; pe_alloc_step hS 5 q5; pe_alloc_step hS 6 q6; pe_alloc_step hS 7 q7
+  exact Entails.trans (by sep_perm) (hB13 q4 q5 q6 q7)
+
+private theorem pe_b13_to_b21 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp}
+    [SepPersistent ctx] (A : AllocIface onExit pl ctx) (sretPtr msgPtr : BitVec 64)
+    (dqMsg : Dfrac) (msg : List (BitVec 8)) (physAvail slotsAvail : Nat) (ab : AllocaId → BitVec 64)
+    (hmaxReq : 0x100000 ≤ A.maxReq) (hle_max : msg.length ≤ 0x100000) (hlen_pos : 0 < msg.length)
+    (hmsg_toNat : (BitVec.ofNat 64 msg.length).toNat = msg.length)
+    (cap : Nat) (h2cap : msg.length = 2 * cap) (hcap_pos : 1 ≤ cap) (hcap_le : cap ≤ 0x80000)
+    (hphys16 : 16 * A.allocPhys msg.length ≤ physAvail) (hslots16 : 16 * A.allocSlots msg.length ≤ slotsAvail)
+    (R : SepProp)
+    (hB21 : ∀ q8 q9 q10 q11 q12 q13 q14 q15 : BitVec 64,
+      (A.Heap (physAvail - 16 * A.allocPhys msg.length) (slotsAvail - 16 * A.allocSlots msg.length) ∗
+       BufInitOwn A.Block cap q15 ∗ BufInitOwn A.Block cap q14 ∗ BufInitOwn A.Block cap q13 ∗
+       BufInitOwn A.Block cap q12 ∗ BufInitOwn A.Block cap q11 ∗ BufInitOwn A.Block cap q10 ∗
+       BufInitOwn A.Block cap q9 ∗ BufInitOwn A.Block cap q8 ∗ R) ⊢
+      ProofLib.V4.wpBlockTerm (ProofLib.Core.V5.progArch arm64V4Arch .erased peProg (peExt A) { tlsBase := 0#64 } (fun o _ => onExit o))
+        .erased (peExt A) { tlsBase := 0#64 } peFn ab
+        (peKpost A sretPtr msgPtr dqMsg msg physAvail slotsAvail ab)
+        (peKpost A sretPtr msgPtr dqMsg msg physAvail slotsAvail ab)
+        (fun o _ => onExit o) 21
+        [.int .w64 q15, .int .w64 sretPtr, .int .w64 (BitVec.ofNat 64 msg.length), .int .w64 msgPtr,
+         .int .w64 q14, .int .w64 q8, .int .w64 q9, .int .w64 q10, .int .w64 q11, .int .w64 q12, .int .w64 q13]) :
+    (A.Heap (physAvail - 8 * A.allocPhys msg.length) (slotsAvail - 8 * A.allocSlots msg.length) ∗ R) ⊢
+    ProofLib.V4.wpBlockTerm (ProofLib.Core.V5.progArch arm64V4Arch .erased peProg (peExt A) { tlsBase := 0#64 } (fun o _ => onExit o))
+      .erased (peExt A) { tlsBase := 0#64 } peFn ab
+      (peKpost A sretPtr msgPtr dqMsg msg physAvail slotsAvail ab)
+      (peKpost A sretPtr msgPtr dqMsg msg physAvail slotsAvail ab)
+      (fun o _ => onExit o) 13 [.int .w64 sretPtr, .int .w64 (BitVec.ofNat 64 msg.length), .int .w64 msgPtr] := by
+  have hS := pe_shim_alloc A msg physAvail slotsAvail ab hmaxReq hle_max hlen_pos hmsg_toNat cap h2cap hcap_pos hcap_le hphys16 hslots16
+  pe_alloc_step hS 8 q8; pe_alloc_step hS 9 q9; pe_alloc_step hS 10 q10; pe_alloc_step hS 11 q11
+  pe_alloc_step hS 12 q12; pe_alloc_step hS 13 q13; pe_alloc_step hS 14 q14; pe_alloc_step hS 15 q15
+  exact Entails.trans (by sep_perm) (hB21 q8 q9 q10 q11 q12 q13 q14 q15)
 
 theorem poly_encoder_encode_bytes_unified_tag64_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (A : AllocIface onExit pl ctx) (sretPtr msgPtr : BitVec 64)
@@ -1149,9 +1347,7 @@ theorem poly_encoder_encode_bytes_unified_tag64_atom_ok {onExit : ProcessOutcome
       prog_branch
       · -- B4: msg.length ≤ 0x100000
         rename_i hbr_le
-        have hle_max : msg.length ≤ 0x100000 := by
-          simp only [BitVec.ule, decide_eq_true_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hmsg_lt64] at hbr_le
-          exact hbr_le
+        have hle_max : msg.length ≤ 0x100000 := (pe_hi_iff hmsg_lt64).mp hbr_le
         prog_enter; prog_steps_block
         prog_branch
         · -- B22: msg.length = 0
@@ -1160,15 +1356,14 @@ theorem poly_encoder_encode_bytes_unified_tag64_atom_ok {onExit : ProcessOutcome
             simp only [beq_iff_eq] at hbr_z
             have h0 := congrArg BitVec.toNat hbr_z
             rwa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hmsg_lt64] at h0
-          prog_enter; prog_pure_n 16; prog_term
+          prog_enter; prog_steps_block
           rw [pe_uninit_split464 (ab 0)]
           refine Entails.trans ?_ (pe_b23_ok A sretPtr msgPtr dqMsg msg physAvail slotsAvail ab hsret_bnd hmsg_bnd ha464
             (ptsToUninit (ab 0) 72) (bupd_intro _)
             0 physAvail slotsAvail 2#64 2#64 2#64 2#64 2#64 2#64 2#64 2#64 2#64 2#64 2#64 2#64 2#64 2#64 2#64 2#64
             (by omega) (by decide) (by simp [hlen0, encodeBytesPhysCostGen]) (by simp [hlen0, encodeBytesSlotsCostGen]))
-          have hz := bufInitOwn_zero A.Block
-          iterate 16 (rw [← emp_sepConj (A.Heap _ _)]; sep_rw [hz])
-          sep_perm
+          refine Entails.trans (Entails.of_eq (emp_sepConj _).symm)
+            (Entails.trans (sepConj_mono_left _ (bufInitOwn_zero_16 A.Block)) (by sep_perm))
         · -- B5..B21 -> B23: 16 allocations (8 spilled at ab 0 + 64..8, 8 in SSA regs)
           rename_i hbr_z
           have hlen_pos : 0 < msg.length := by
@@ -1188,70 +1383,30 @@ theorem poly_encoder_encode_bytes_unified_tag64_atom_ok {onExit : ProcessOutcome
           have hslots16 : 16 * cS ≤ slotsAvail := by
             simpa only [encodeBytesSlotsCostGen, heven, hlen_pos, hle_max, and_self, ↓reduceIte, cS] using hslots
           rw [pe_uninit_split464 (ab 0), pe_uninit_split72_8 (ab 0)]
-          refine Entails.trans (by simp only [Nat.zero_mul, Nat.sub_zero]; sep_perm : _ ⊢ A.Heap (physAvail - 0 * cP) (slotsAvail - 0 * cS) ∗
+          refine Entails.trans (by simp only [Nat.zero_mul, Nat.sub_zero]; sep_perm : _ ⊢
+            A.Heap (physAvail - 0 * cP) (slotsAvail - 0 * cS) ∗
+            ptsToUninit (ab 0 + 40#64) 8 ∗ ptsToUninit (ab 0 + 48#64) 8 ∗
+            ptsToUninit (ab 0 + 56#64) 8 ∗ ptsToUninit (ab 0 + 64#64) 8 ∗
             (ptsToUninit (ab 0) 8 ∗ ptsToUninit (ab 0 + 8#64) 8 ∗ ptsToUninit (ab 0 + 16#64) 8 ∗
-             ptsToUninit (ab 0 + 24#64) 8 ∗ ptsToUninit (ab 0 + 32#64) 8 ∗ ptsToUninit (ab 0 + 40#64) 8 ∗
-             ptsToUninit (ab 0 + 48#64) 8 ∗ ptsToUninit (ab 0 + 56#64) 8 ∗ ptsToUninit (ab 0 + 64#64) 8 ∗
+             ptsToUninit (ab 0 + 24#64) 8 ∗ ptsToUninit (ab 0 + 32#64) 8 ∗
              ptsToUninit (ab 0 + 72#64) 384 ∗ ptsToUninit (ab 0 + 456#64) 8 ∗
              ptsToUninit sretPtr 0x190 ∗ ptsTo msgPtr dqMsg msg)) ?_
-          have hShimAlloc (k : Nat) (hk : k < 16) (R : SepProp) (rest : List Op) (env : List Val)
-              (kCont : List Val → SepProp) (vOr : ProofLib.V4.VarId)
-              (hv : ProofLib.V4.envGet env vOr = .int .w64 (BitVec.ofNat 64 msg.length))
-              (hnext : ∀ p : BitVec 64, p ≠ 0#64 →
-                (BufInitOwn A.Block cap p ∗ A.Heap (physAvail - (k + 1) * cP) (slotsAvail - (k + 1) * cS) ∗ R) ⊢
-                ProofLib.V4.wpOps (ProofLib.Core.V5.progArch arm64V4Arch .erased peProg (peExt A) { tlsBase := 0#64 } (fun o _ => onExit o))
-                  .erased (peExt A) { tlsBase := 0#64 } ab (fun o _ => onExit o) rest
-                  (.int .w64 p :: .int .w64 2#64 :: .int .w32 2#32 :: .int .w64 (BitVec.ofNat 64 msg.length) :: .int .w64 0#64 :: env) kCont) :
-              (A.Heap (physAvail - k * cP) (slotsAvail - k * cS) ∗ R) ⊢
-              ProofLib.V4.wpOps (ProofLib.Core.V5.progArch arm64V4Arch .erased peProg (peExt A) { tlsBase := 0#64 } (fun o _ => onExit o))
-                .erased (peExt A) { tlsBase := 0#64 } ab (fun o _ => onExit o)
-                (.call 0 1 [] :: .pure (.const .w64 0#64) [] :: .pure (.bin .or .w64) [0, vOr + 1] ::
-                 .pure (.const .w32 2#32) [] :: .pure (.const .w64 2#64) [] :: .call 1 2 [2, 0] :: rest) env kCont := by
-            refine wpProgOps_call_ext_gpr0 (P := peProg) (ext := peExt A)
-              (xs := []) (preFn := fun _ => emp) (postFn := fun _ _ => emp)
-              rfl (Or.inl ⟨rfl, rfl, rfl⟩) rfl rfl (by rw [emp_sepConj]; exact Entails.rfl) ?_
-            rw [emp_sepConj]
-            prog_pure
-            have hor : ProofLib.V4.evalCorePureOp (peExt A).symAddr ab 0#64 (.bin .or .w64)
-                (ProofLib.V4.envGetList (.int .w64 0#64 :: env) [0, vOr + 1]) = .int .w64 (BitVec.ofNat 64 msg.length) := by
-              dsimp only [ProofLib.V4.evalCorePureOp, ProofLib.V4.envGetList, List.map]
-              rw [show ProofLib.V4.envGet (.int .w64 0#64 :: env) (vOr + 1) = .int .w64 (BitVec.ofNat 64 msg.length) from hv]
-              simp [ProofLib.V4.evalBinOp, ProofLib.V4.Val.asInt, ProofLib.V4.argAt, ProofLib.V4.envGet]
-            change _ ⊢ ProofLib.V4.wpOps (ProofLib.Core.V5.progArch arm64V4Arch .erased peProg (peExt A) { tlsBase := 0#64 } (fun o _ => onExit o))
-              .erased (peExt A) { tlsBase := 0#64 } ab (fun o _ => onExit o)
-              (.pure (.const .w32 2#32) [] :: .pure (.const .w64 2#64) [] :: .call 1 2 [2, 0] :: rest)
-              (ProofLib.V4.evalCorePureOp (peExt A).symAddr ab 0#64 (.bin .or .w64)
-                (ProofLib.V4.envGetList (.int .w64 0#64 :: env) [0, vOr + 1]) :: .int .w64 0#64 :: env) kCont
-            rw [hor]
-            prog_pure_n 2
-            have h16p : (k + 1) * cP ≤ 16 * cP := Nat.mul_le_mul_right cP hk
-            have h16s : (k + 1) * cS ≤ 16 * cS := Nat.mul_le_mul_right cS hk
-            have hk1p : (k + 1) * cP = k * cP + cP := Nat.succ_mul k cP
-            have hk1s : (k + 1) * cS = k * cS + cS := Nat.succ_mul k cS
-            refine wpProgOps_call_ext_gpr1 (P := peProg) (ext := peExt A)
-              (xs := [BitVec.ofNat 64 msg.length, 2#64])
-              (preFn := peAllocPre A (physAvail - k * cP) (slotsAvail - k * cS))
-              (postFn := peAllocPost A (physAvail - k * cP) (slotsAvail - k * cS))
-              rfl (Or.inr (Or.inl ⟨rfl, rfl, physAvail - k * cP, slotsAvail - k * cS, rfl⟩)) rfl rfl
-              (by dsimp only [peAllocPre]; exact sepConj_mono_left _ (pure_sepConj_intro_left
-                ⟨by rw [hmsg_toNat]; omega, by rw [hmsg_toNat]; omega, by decide,
-                 by rw [hmsg_toNat, show (2#64 : BitVec 64).toNat = 2 from rfl]; omega,
-                 by rw [hmsg_toNat]; change cP ≤ _; omega, by rw [hmsg_toNat]; change cS ≤ _; omega⟩ Entails.rfl)) ?_
-            intro p
-            dsimp only [peAllocPost]; simp only [hmsg_toNat]
-            rw [sepConj_assoc, sepConj_assoc, sepConj_assoc]
-            refine pure_sepConj_elim_left fun ⟨hne, hal16, _, hbd⟩ => ?_
-            change (ptsToUninit p msg.length ∗ A.Block p msg.length ∗
-              A.Heap (physAvail - k * cP - cP) (slotsAvail - k * cS - cS) ∗ R) ⊢ _
-            rw [show physAvail - k * cP - cP = physAvail - (k + 1) * cP by omega,
-                show slotsAvail - k * cS - cS = slotsAvail - (k + 1) * cS by omega]
-            rw [← sepConj_assoc (ptsToUninit p msg.length)]
-            refine Entails.trans (sepConj_mono_left _ (show (ptsToUninit p msg.length ∗ A.Block p msg.length) ⊢ BufInitOwn A.Block cap p by
-              rw [h2cap]; exact bufInitOwn_of_alloc hcap_pos hcap_le hne hal16 (by omega))) (hnext p hne)
-          pe_alloc_step hShimAlloc 0 q0; pe_alloc_step hShimAlloc 1 q1; pe_alloc_step hShimAlloc 2 q2; pe_alloc_step hShimAlloc 3 q3
-          pe_alloc_step hShimAlloc 4 q4; pe_alloc_step hShimAlloc 5 q5; pe_alloc_step hShimAlloc 6 q6; pe_alloc_step hShimAlloc 7 q7
-          pe_alloc_step hShimAlloc 8 q8; pe_alloc_step hShimAlloc 9 q9; pe_alloc_step hShimAlloc 10 q10; pe_alloc_step hShimAlloc 11 q11
-          pe_alloc_step hShimAlloc 12 q12; pe_alloc_step hShimAlloc 13 q13; pe_alloc_step hShimAlloc 14 q14; pe_alloc_step hShimAlloc 15 q15
+          refine pe_b5_to_b9 A sretPtr msgPtr dqMsg msg physAvail slotsAvail ab
+            hmaxReq hle_max hlen_pos hmsg_toNat cap h2cap hcap_pos hcap_le hphys16 hslots16 _ fun q0 q1 q2 q3 => ?_
+          refine Entails.trans (by sep_perm : _ ⊢
+            A.Heap (physAvail - 4 * cP) (slotsAvail - 4 * cS) ∗
+            ptsToUninit (ab 0 + 8#64) 8 ∗ ptsToUninit (ab 0 + 16#64) 8 ∗
+            ptsToUninit (ab 0 + 24#64) 8 ∗ ptsToUninit (ab 0 + 32#64) 8 ∗
+            (BufInitOwn A.Block cap q3 ∗ ptsTo (ab 0 + 40#64) .full (leBytes64 q3) ∗
+             BufInitOwn A.Block cap q2 ∗ ptsTo (ab 0 + 48#64) .full (leBytes64 q2) ∗
+             BufInitOwn A.Block cap q1 ∗ ptsTo (ab 0 + 56#64) .full (leBytes64 q1) ∗
+             BufInitOwn A.Block cap q0 ∗ ptsTo (ab 0 + 64#64) .full (leBytes64 q0) ∗
+             ptsToUninit (ab 0) 8 ∗ ptsToUninit (ab 0 + 72#64) 384 ∗ ptsToUninit (ab 0 + 456#64) 8 ∗
+             ptsToUninit sretPtr 0x190 ∗ ptsTo msgPtr dqMsg msg)) ?_
+          refine pe_b9_to_b13 A sretPtr msgPtr dqMsg msg physAvail slotsAvail ab
+            hmaxReq hle_max hlen_pos hmsg_toNat cap h2cap hcap_pos hcap_le hphys16 hslots16 _ fun q4 q5 q6 q7 => ?_
+          refine pe_b13_to_b21 A sretPtr msgPtr dqMsg msg physAvail slotsAvail ab
+            hmaxReq hle_max hlen_pos hmsg_toNat cap h2cap hcap_pos hcap_le hphys16 hslots16 _ fun q8 q9 q10 q11 q12 q13 q14 q15 => ?_
           -- B21: reload 8 spilled pointers -> B23
           prog_enter
           iterate 4 (prog_pure; prog_load; prog_pure_n 2; prog_load)
@@ -1266,8 +1421,7 @@ theorem poly_encoder_encode_bytes_unified_tag64_atom_ok {onExit : ProcessOutcome
       · -- B2: msg.length > 0x100000
         rename_i hbr_le
         have hlong : msg.length > 0x100000 := by
-          simp only [BitVec.ule, decide_eq_true_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hmsg_lt64] at hbr_le
-          omega
+          have := mt (pe_hi_iff hmsg_lt64).mpr hbr_le; omega
         have hnle : ¬ (msg.length ≤ 0x100000) := by omega
         rw [pe_sret_err_split sretPtr]
         prog_enter; prog_steps_block; prog_steps_block

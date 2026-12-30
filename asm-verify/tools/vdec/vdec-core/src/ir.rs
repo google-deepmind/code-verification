@@ -750,6 +750,12 @@ pub enum Op {
         expected: VarId,
         desired: VarId,
     },
+    /// LL/SC exclusive load (arms the local exclusive monitor; returns `w.val_ty()`).
+    LoadExcl {
+        w: MemW,
+        order: MemOrder,
+        addr: VarId,
+    },
     /// LL/SC status-returning exclusive store (returns `Ty::Bool`: `true` = committed, `false` = failed).
     StoreExcl {
         w: MemW,
@@ -786,7 +792,9 @@ impl Op {
             Op::Pure { args, .. } | Op::IsaRaw { args, .. } => args.clone(),
             Op::Undef(_) => Vec::new(),
             Op::Assert { cond } => vec![*cond],
-            Op::Load { addr, .. } | Op::LoadAtm { addr, .. } => vec![*addr],
+            Op::Load { addr, .. } | Op::LoadAtm { addr, .. } | Op::LoadExcl { addr, .. } => {
+                vec![*addr]
+            }
             Op::Store { addr, val, .. }
             | Op::StoreAtm { addr, val, .. }
             | Op::RmwAtm { addr, val, .. }
@@ -822,7 +830,9 @@ impl Op {
             }
             Op::Undef(_) => {}
             Op::Assert { cond } => *cond = f(*cond),
-            Op::Load { addr, .. } | Op::LoadAtm { addr, .. } => *addr = f(*addr),
+            Op::Load { addr, .. } | Op::LoadAtm { addr, .. } | Op::LoadExcl { addr, .. } => {
+                *addr = f(*addr)
+            }
             Op::Store { addr, val, .. }
             | Op::StoreAtm { addr, val, .. }
             | Op::RmwAtm { addr, val, .. }
@@ -1265,7 +1275,9 @@ impl V4Fn {
                             );
                         }
                     }
-                    Op::Load { w, addr } | Op::LoadAtm { w, addr, .. } => {
+                    Op::Load { w, addr }
+                    | Op::LoadAtm { w, addr, .. }
+                    | Op::LoadExcl { w, addr, .. } => {
                         if env[addr] != Ty::Int(W::W64) {
                             bail!(
                                 "V4Fn `{}` block {} stmt {} Load addr must be Int(W64)",

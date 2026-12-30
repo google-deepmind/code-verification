@@ -1242,13 +1242,14 @@ private theorem step_atom_pure_noReloc {onExit : ProcessOutcome → Prop}
     (halign_atom : Nat.max atom.align 4 % 4 = 0 := by decide)
     (hdec : Arm64.decode (word32OfBytesLE atom.bytes off) = some inst)
     (heval : evalPureInstr? (pl.atomAddr atom.id + BitVec.ofNat 64 off) inst rb = some (nextPc, rb'))
-    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ R) post) :
+    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ R) post)
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off) (ctx ∗ regsOwn rb ∗ R) post := by
   have hw := Entails.trans hctx (codeAtomLoaded_word_noReloc hoff_align hoff_bound hnone halign_atom)
   have hpure : (ctx ∗ regsOwn rb ∗ R) ⊢ ⌜(pl.atomAddr atom.id + BitVec.ofNat 64 off).toNat % 4 = 0⌝ :=
     Entails.trans (sepConj_elim_left ctx _) (Entails.trans hw (sepConj_elim_left _ _))
   have hcode := Entails.trans hw (sepConj_elim_right _ _)
-  exact Reaches.assert_pure hpure fun halign => Reaches.step_pure_in_ctx hcode halign hdec heval hcont
+  exact Reaches.assert_pure hpure fun halign => Reaches.step_pure_in_ctx hcode halign hdec heval hcont hcpu
 
 private theorem uc_slice_prefix_valid {atom : CodeAtom}
     (halign : Nat.max atom.align 4 % 4 = 0)
@@ -1731,7 +1732,10 @@ private theorem step_atom_single_adr {onExit : ProcessOutcome → Prop}
       beq_iff_eq] at hsr
     rcases hsr with ⟨hrange, hwElf⟩
     rw [hwElf]
-    rcases decode_adrWord_eval rb hw0_hdr hrange with ⟨inst, hdec, hev⟩
+    have hdec := decode_adrWord hw0_hdr hrange
+    have hev := evalPureInstr?_adr (pl.atomAddr atom.id + BitVec.ofNat 64 off)
+      (pl.resolveTarget r.target r.addend)
+      (Reg.fromZRBits ((word32OfBytesLE atom.bytes off).extractLsb' 0 5)) rb
     have hcode_w : (codeAt (pl.atomAddr atom.id + BitVec.ofNat 64 off)
         (leBytes32 (Arm64.Obj.adrWord (word32OfBytesLE atom.bytes off)
           (pl.atomAddr atom.id + BitVec.ofNat 64 off) (pl.resolveTarget r.target r.addend))) ∗ ctx) ⊢

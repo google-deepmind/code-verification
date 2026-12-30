@@ -528,8 +528,195 @@ private theorem flatCliStage2AdvLoop_nonquery {c_A : RAMCfg r_A} {instr : RAMIns
         | .fault => flatCliStage2FinRun w R₁ R₂ fPost decR2 flip false snap₁ qF2 snap₂) := by
   conv_lhs => unfold flatCliStage2AdvLoop; rw [hp]
   cases instr <;> first | exact absurd rfl (hNQ _ _ _ _) | rfl
+private theorem ite_true_of {α : Sort _} {c : Prop} {inst : Decidable c} {a b : α} (h : c) :
+    @ite α c inst a b = a := by
+  cases inst with
+  | isTrue _ => rfl
+  | isFalse h' => exact absurd h h'
+
+private theorem ite_and_ite_true {α : Sort _} {p q r : Prop}
+    {ip : Decidable p} {iq : Decidable q} {ir : Decidable r} {a b : α}
+    (hp : p) (hq : q) (hr : r) :
+    @ite α (p ∧ q) (@instDecidableAnd p q ip iq) (@ite α r ir a b) b = a := by
+  cases ip with
+  | isFalse hp' => exact absurd hp hp'
+  | isTrue _ =>
+      cases iq with
+      | isFalse hq' => exact absurd hq hq'
+      | isTrue _ =>
+          cases ir with
+          | isFalse hr' => exact absurd hr hr'
+          | isTrue _ => rfl
+
+private theorem nat_sub_le_trans {a b c : ℕ} (h : a ≤ c) : a - b ≤ c :=
+  Nat.le_trans (Nat.sub_le a b) h
+
+private theorem nat_add_sub_eq_of_add {a b c : ℕ} (h : b + a = c) : a = c - b := by omega
+
+private theorem nat_sub_succ_add {a b : ℕ} (h : b + 1 ≤ a) : b + (a - (b + 1)) + 1 = a := by omega
+
+private theorem flatCliStage1R1Run_query_inl {β : Type} {onPause onFZ onAbort onHalt}
+    {c : RAMCfg r₁} {ptr len outR outLen : Fin r₁} {pq : (MPrimGA ℓ Pt).Domain} {rem : List Bool}
+    (hp : p₁[c.pc]? = some (.query ptr len outR outLen))
+    (hPre : c.time + 1 + wordsFor w (c.data.regs len) ≤ T₁)
+    (hFit : Fits w (c.data.regs ptr + wordsFor w (c.data.regs len)))
+    (hDec : BitCodec.decode (α := (spMG).Domain)
+      (unpackWords w c.data.mem (c.data.regs ptr) (c.data.regs len)) = some (.inl pq, rem)) :
+    flatCliStage1R1Run (Pt := Pt) (ℓ := ℓ) (β := β) w p₁ T₁ R₂ fPre decR1 onPause onFZ onAbort onHalt (fuel + 1) c qF1 snap₂ =
+      ((OracleSpec.query (spec := unifSpec + spMS) (.inr (.inl pq)) :
+          OracleComp (unifSpec + spMS) ((MPrimGA ℓ Pt).Range pq)) >>= fun ans =>
+        let bits := BitCodec.encode (⟨.inl pq, ans⟩ : Σ q' : (spMG).Domain, (spMG).Range q')
+        let c' := relocQNextCfg w c ptr len outR outLen bits
+        if Fits w bits.length ∧ Fits w (c.data.regs outR + (packBits w bits).length) then
+          if c'.time ≤ T₁ then
+            flatCliStage1R1Run w p₁ T₁ R₂ fPre decR1 onPause onFZ onAbort onHalt fuel c' qF1 snap₂
+          else onAbort
+        else onAbort) := by
+  conv_lhs => unfold flatCliStage1R1Run
+  simp only [hp, hPre, hFit, hDec, ↓reduceIte]
+
+private theorem flatCliStage1R1Run_query_inr_zero {β : Type} {onPause onFZ onAbort onHalt}
+    {c : RAMCfg r₁} {ptr len outR outLen : Fin r₁} {g1q : G₁.Domain} {rem : List Bool}
+    (hp : p₁[c.pc]? = some (.query ptr len outR outLen))
+    (hPre : c.time + 1 + wordsFor w (c.data.regs len) ≤ T₁)
+    (hFit : Fits w (c.data.regs ptr + wordsFor w (c.data.regs len)))
+    (hDec : BitCodec.decode (α := (spMG).Domain)
+      (unpackWords w c.data.mem (c.data.regs ptr) (c.data.regs len)) = some (.inr g1q, rem)) :
+    flatCliStage1R1Run (Pt := Pt) (ℓ := ℓ) (β := β) w p₁ T₁ R₂ fPre decR1 onPause onFZ onAbort onHalt (fuel + 1) c 0 snap₂ =
+      onFZ snap₂ := by
+  conv_lhs => unfold flatCliStage1R1Run
+  simp only [hp, hPre, hFit, hDec, ↓reduceIte]
+
+private theorem flatCliStage1R1Run_query_inr_succ {β : Type} {onPause onFZ onAbort onHalt}
+    {c : RAMCfg r₁} {ptr len outR outLen : Fin r₁} {g1q : G₁.Domain} {rem : List Bool}
+    (hp : p₁[c.pc]? = some (.query ptr len outR outLen))
+    (hPre : c.time + 1 + wordsFor w (c.data.regs len) ≤ T₁)
+    (hFit : Fits w (c.data.regs ptr + wordsFor w (c.data.regs len)))
+    (hDec : BitCodec.decode (α := (spMG).Domain)
+      (unpackWords w c.data.mem (c.data.regs ptr) (c.data.regs len)) = some (.inr g1q, rem)) :
+    flatCliStage1R1Run (Pt := Pt) (ℓ := ℓ) (β := β) w p₁ T₁ R₂ fPre decR1 onPause onFZ onAbort onHalt (fuel + 1) c (qF1 + 1) snap₂ =
+      (evalRAMPhase (spec := spMS) w RAMMacros.none R₂.handlePreP (fPre g1q) snap₂ (BitCodec.encode g1q) >>=
+        fun (outBits, snap₂') =>
+        match outBits with
+        | [] => onAbort
+        | true :: chBits =>
+            let k1 := (advQuerySitesAux 0 p₁).findIdx (fun s => s.1 == c.pc)
+            onPause g1q chBits snap₂' c fuel ptr len outR outLen k1
+        | false :: respBits =>
+            let bits := BitCodec.encode (⟨.inr g1q, decR1 g1q respBits⟩ : Σ q' : (spMG).Domain, (spMG).Range q')
+            let c' := relocQNextCfg w c ptr len outR outLen bits
+            if Fits w bits.length ∧ Fits w (c.data.regs outR + (packBits w bits).length) then
+              if c'.time ≤ T₁ then
+                flatCliStage1R1Run w p₁ T₁ R₂ fPre decR1 onPause onFZ onAbort onHalt fuel c' qF1 snap₂'
+              else onAbort
+            else onAbort) := by
+  conv_lhs => unfold flatCliStage1R1Run
+  simp only [hp, hPre, hFit, hDec, ↓reduceIte]; rfl
+
+private theorem flatCliStage1AdvLoop_query_zero {c_A : RAMCfg r_A} {ptr len outR outLen : Fin r_A}
+    {g0q : G₀.Domain} {rem : List Bool}
+    (hp : p_A[c_A.pc]? = some (.query ptr len outR outLen))
+    (hPre : c_A.time + 1 + wordsFor w (c_A.data.regs len) ≤ T_A)
+    (hFit : Fits w (c_A.data.regs ptr + wordsFor w (c_A.data.regs len)))
+    (hDec : BitCodec.decode (α := G₀.Domain)
+      (unpackWords w c_A.data.mem (c_A.data.regs ptr) (c_A.data.regs len)) = some (g0q, rem)) :
+    flatCliStage1AdvLoop (Pt := Pt) (ℓ := ℓ) w T_A p_A R₁ fStep1 decR0 R₂ fPre decR1 dfltCtx (fuelA + 1) c_A 0 snap₁ qF1 snap₂ =
+      flatCliStage1FinRun w R₁ R₂ fPre decR1 dfltCtx false snap₁ qF1 snap₂ := by
+  conv_lhs => unfold flatCliStage1AdvLoop
+  simp only [hp, hPre, hFit, hDec, ↓reduceIte]
+
+private theorem flatCliStage2R1Run_query_inl {onHalt}
+    {c : RAMCfg r₁} {ptr len outR outLen : Fin r₁} {pq : (MPrimGA ℓ Pt).Domain} {rem : List Bool}
+    (hp : p₁[c.pc]? = some (.query ptr len outR outLen))
+    (hPre : c.time + 1 + wordsFor w (c.data.regs len) ≤ T₁)
+    (hFit : Fits w (c.data.regs ptr + wordsFor w (c.data.regs len)))
+    (hDec : BitCodec.decode (α := (spMG).Domain)
+      (unpackWords w c.data.mem (c.data.regs ptr) (c.data.regs len)) = some (.inl pq, rem)) :
+    flatCliStage2R1Run (Pt := Pt) (ℓ := ℓ) w p₁ T₁ R₂ fPost decR2 flip onHalt (fuel + 1) c qF2 snap₂ =
+      (liftM (OracleSpec.query (spec := spMS) (.inl pq)) >>= fun ans =>
+        let bits := BitCodec.encode (⟨.inl pq, ans⟩ : Σ q' : (spMG).Domain, (spMG).Range q')
+        let c' := relocQNextCfg w c ptr len outR outLen bits
+        if Fits w bits.length ∧ Fits w (c.data.regs outR + (packBits w bits).length) then
+          if c'.time ≤ T₁ then
+            flatCliStage2R1Run w p₁ T₁ R₂ fPost decR2 flip onHalt fuel c' qF2 snap₂
+          else pure false
+        else pure false) := by
+  conv_lhs => unfold flatCliStage2R1Run
+  simp only [hp, hPre, hFit, hDec, ↓reduceIte]; rfl
+
+private theorem flatCliStage2R1Run_query_inr_zero {onHalt}
+    {c : RAMCfg r₁} {ptr len outR outLen : Fin r₁} {g1q : G₁.Domain} {rem : List Bool}
+    (hp : p₁[c.pc]? = some (.query ptr len outR outLen))
+    (hPre : c.time + 1 + wordsFor w (c.data.regs len) ≤ T₁)
+    (hFit : Fits w (c.data.regs ptr + wordsFor w (c.data.regs len)))
+    (hDec : BitCodec.decode (α := (spMG).Domain)
+      (unpackWords w c.data.mem (c.data.regs ptr) (c.data.regs len)) = some (.inr g1q, rem)) :
+    flatCliStage2R1Run (Pt := Pt) (ℓ := ℓ) w p₁ T₁ R₂ fPost decR2 flip onHalt (fuel + 1) c 0 snap₂ =
+      flatCliStage2R2Fin w R₂ flip false snap₂ := by
+  conv_lhs => unfold flatCliStage2R1Run
+  simp only [hp, hPre, hFit, hDec, ↓reduceIte]
+
+private theorem flatCliStage2R1Run_query_inr_succ {onHalt}
+    {c : RAMCfg r₁} {ptr len outR outLen : Fin r₁} {g1q : G₁.Domain} {rem : List Bool}
+    (hp : p₁[c.pc]? = some (.query ptr len outR outLen))
+    (hPre : c.time + 1 + wordsFor w (c.data.regs len) ≤ T₁)
+    (hFit : Fits w (c.data.regs ptr + wordsFor w (c.data.regs len)))
+    (hDec : BitCodec.decode (α := (spMG).Domain)
+      (unpackWords w c.data.mem (c.data.regs ptr) (c.data.regs len)) = some (.inr g1q, rem)) :
+    flatCliStage2R1Run (Pt := Pt) (ℓ := ℓ) w p₁ T₁ R₂ fPost decR2 flip onHalt (fuel + 1) c (qF2 + 1) snap₂ =
+      (evalRAMPhase (spec := spMS) w RAMMacros.none R₂.handlePostP (fPost g1q) snap₂ (BitCodec.encode g1q) >>= fun p =>
+        match p.1 with
+        | [] => pure false
+        | _ :: _ =>
+            let bits := BitCodec.encode (⟨.inr g1q, decR2 g1q p.1⟩ : Σ q' : (spMG).Domain, (spMG).Range q')
+            let c' := relocQNextCfg w c ptr len outR outLen bits
+            if Fits w bits.length ∧ Fits w (c.data.regs outR + (packBits w bits).length) then
+              if c'.time ≤ T₁ then
+                flatCliStage2R1Run w p₁ T₁ R₂ fPost decR2 flip onHalt fuel c' qF2 p.2
+              else pure false
+            else pure false) := by
+  conv_lhs => unfold flatCliStage2R1Run
+  simp only [hp, hPre, hFit, hDec, ↓reduceIte]; rfl
+
+private theorem flatCliStage2AdvLoop_query_zero {c_A : RAMCfg r_A} {ptr len outR outLen : Fin r_A}
+    {g0q : G₀.Domain} {rem : List Bool}
+    (hp : p_A[c_A.pc]? = some (.query ptr len outR outLen))
+    (hPre : c_A.time + 1 + wordsFor w (c_A.data.regs len) ≤ T_A)
+    (hFit : Fits w (c_A.data.regs ptr + wordsFor w (c_A.data.regs len)))
+    (hDec : BitCodec.decode (α := G₀.Domain)
+      (unpackWords w c_A.data.mem (c_A.data.regs ptr) (c_A.data.regs len)) = some (g0q, rem)) :
+    flatCliStage2AdvLoop (Pt := Pt) (ℓ := ℓ) w T_A p_A R₁ fStep1 decR0 R₂ fPost decR2 flip (fuelA + 1) c_A 0 snap₁ qF2 snap₂ =
+      flatCliStage2FinRun w R₁ R₂ fPost decR2 flip false snap₁ qF2 snap₂ := by
+  conv_lhs => unfold flatCliStage2AdvLoop
+  simp only [hp, hPre, hFit, hDec, ↓reduceIte]
+
+private theorem flatCliStage2AdvLoop_query_succ {c_A : RAMCfg r_A} {ptr len outR outLen : Fin r_A}
+    {g0q : G₀.Domain} {rem : List Bool} {c₀_h : RAMCfg R₁.r}
+    (hp : p_A[c_A.pc]? = some (.query ptr len outR outLen))
+    (hPre : c_A.time + 1 + wordsFor w (c_A.data.regs len) ≤ T_A)
+    (hFit : Fits w (c_A.data.regs ptr + wordsFor w (c_A.data.regs len)))
+    (hDec : BitCodec.decode (α := G₀.Domain)
+      (unpackWords w c_A.data.mem (c_A.data.regs ptr) (c_A.data.regs len)) = some (g0q, rem))
+    (hLoadH : ramLoad w snap₁ (BitCodec.encode g0q) = some c₀_h) :
+    flatCliStage2AdvLoop (Pt := Pt) (ℓ := ℓ) w T_A p_A R₁ fStep1 decR0 R₂ fPost decR2 flip (fuelA + 1) c_A (qFA + 1) snap₁ qF2 snap₂ =
+      flatCliStage2R1Run (G₁ := G₁) w R₁.handleP (fStep1 g0q) R₂ fPost decR2 flip
+        (fun outR1 c_R1' qF2' snap₂' =>
+          let bits := BitCodec.encode (⟨g0q, decR0 g0q outR1⟩ : Σ q', G₀.Range q')
+          let c_A' := relocQNextCfg w c_A ptr len outR outLen bits
+          let sn₁' : RAMSnapshot R₁.r := ⟨c_R1'.data, c_R1'.touched⟩
+          if Fits w bits.length ∧ Fits w (c_A.data.regs outR + (packBits w bits).length) then
+            if c_A'.time ≤ T_A then
+              flatCliStage2AdvLoop w T_A p_A R₁ fStep1 decR0 R₂ fPost decR2 flip
+                fuelA c_A' qFA sn₁' qF2' snap₂'
+            else flatCliStage2FinRun (G₁ := G₁) w R₁ R₂ fPost decR2 flip false sn₁' qF2' snap₂'
+          else flatCliStage2FinRun (G₁ := G₁) w R₁ R₂ fPost decR2 flip false sn₁' qF2' snap₂')
+        (fStep1 g0q) c₀_h qF2 snap₂ := by
+  conv_lhs => unfold flatCliStage2AdvLoop
+  simp only [hp, hPre, hFit, hDec, hLoadH, ↓reduceIte]; rfl
+
 end NonQueryLemmas
 
+set_option genInjectivity false in
 private structure CliR1Pkg (R₁ : OracleRAMTransducer) (K₁ : ℕ) where
   p₁ : RAMProgram R₁.r
   (T₁ tR1_0 qP1_0 qG1_0 wP1_0 qG_max : ℕ)
@@ -849,8 +1036,8 @@ private structure CliStageOps {γ PArg : Type}
       (List Bool → RAMCfg R₁.r → ℕ → Sn2 → CompMS γ) →
       ℕ → RAMCfg R₁.r → ℕ → Sn2 → CompMS γ)
     (finRun : Bool → Sn1 → ℕ → Sn2 → CompMS γ)
-    (advLoop : ℕ → RAMCfg r_A → ℕ → Sn1 → ℕ → Sn2 → CompMS γ) where
-  Goal : ℕ → ℕ → CompMS γ → CompMG Bool → ℕ → Sn2 → Prop
+    (advLoop : ℕ → RAMCfg r_A → ℕ → Sn1 → ℕ → Sn2 → CompMS γ)
+    (Goal : ℕ → ℕ → CompMS γ → CompMG Bool → ℕ → Sn2 → Prop) : Prop where
   hMPrim : ∀ (KP : CliR1Pkg R₁ K₁) pa onHalt tail f qP (_qG _wP : ℕ) rem₁
     c ptr len outR outLen pq rem qF tR2 qP2 wP2 sn2,
     r1QAt(KP.p₁, KP.T₁, c, ptr, len, outR, outLen, .inl pq, rem) → qP < KP.qP1_0 →
@@ -893,8 +1080,8 @@ local notation "StageOps" => CliStageOps (Pt := Pt) (ℓ := ℓ) (w := w) (K₀ 
   (T_A := T_A) (ans_A := ans_A) (p_A := p_A) (dOut := dOut) (R₁ := R₁) (ws₁ := ws₁)
   (ansG1 := ansG1) (R₂ := R₂)
 
-private theorem CliStageOps.execR1 {γ PArg : Type} {R2Inv r1Run finRun advLoop}
-    (O : StageOps R2Inv r1Run finRun advLoop)
+private theorem CliStageOps.execR1 {γ PArg : Type} {R2Inv r1Run finRun advLoop Goal}
+    (O : StageOps R2Inv r1Run finRun advLoop Goal)
     (KP : CliR1Pkg R₁ K₁) (pa : PArg)
     (onHalt : List Bool → RAMCfg R₁.r → ℕ → Sn2 → CompMS γ)
     (tail : List Bool × Sn1 → CompMG Bool)
@@ -909,14 +1096,14 @@ private theorem CliStageOps.execR1 {γ PArg : Type} {R2Inv r1Run finRun advLoop}
         let c' := relocQNextCfg w c ptr len outR outLen bits
         r1Fits(KP.T₁, c, ptr, len, outR, outLen, bits) ∧
         ∀ qF' tR2' qP2' wP2' sn2', R2Inv qF' dec1(rem₁, g1q) tR2' qP2' wP2' sn2' →
-          O.Goal (KP.qP1_0 - qP) qP2' (r1Run pa KP.p₁ KP.T₁ onHalt f c' qF' sn2')
+          Goal (KP.qP1_0 - qP) qP2' (r1Run pa KP.p₁ KP.T₁ onHalt f c' qF' sn2')
             (r1Cont(KP.T₁, KP.p₁) f c' >>= tail) qF' sn2') →
-      O.Goal (KP.qP1_0 - qP) qP2 (r1Run pa KP.p₁ KP.T₁ onHalt (f + 1) c qF sn2)
+      Goal (KP.qP1_0 - qP) qP2 (r1Run pa KP.p₁ KP.T₁ onHalt (f + 1) c qF sn2)
         (r1Cont(KP.T₁, KP.p₁) (f + 1) c >>= tail) qF sn2)
     (hOH : ∀ out c' t qP qG wP qF' rem₁' tR2' qP2' wP2' sn2',
       KP.post₁ out ⟨c'.data, c'.touched⟩ t qP qG wP → RemDecN KP.g1KindOK qG KP.rem₁_0 rem₁' →
       R2Inv qF' rem₁' tR2' qP2' wP2' sn2' →
-      O.Goal (KP.qP1_0 - qP) qP2' (onHalt out c' qF' sn2')
+      Goal (KP.qP1_0 - qP) qP2' (onHalt out c' qF' sn2')
         (tail (out, ⟨c'.data, c'.touched⟩)) qF' sn2') :
     ∀ fuel qP qG wP qF tR2 qP2 wP2 rem₁ c sn2,
       ramRunHaltsFlat spMG w KP.p₁ KP.T₁ KP.T₁ (flatCliR1Sz w slotWords r1InHi3) (bMG ansG1)
@@ -924,11 +1111,11 @@ private theorem CliStageOps.execR1 {γ PArg : Type} {R2Inv r1Run finRun advLoop}
       ramCanonQueriesWhere spMG w (flatR1QBufOK G₁ Pt ℓ n_1 kindOf1 KP.g1KindOK)
         KP.p₁ KP.T₁ (bMG ansG1) fuel c →
       RemDecN KP.g1KindOK qG KP.rem₁_0 rem₁ → R2Inv qF rem₁ tR2 qP2 wP2 sn2 →
-      O.Goal (KP.qP1_0 - qP) qP2 (r1Run pa KP.p₁ KP.T₁ onHalt fuel c qF sn2)
+      Goal (KP.qP1_0 - qP) qP2 (r1Run pa KP.p₁ KP.T₁ onHalt fuel c qF sn2)
         (r1Cont(KP.T₁, KP.p₁) fuel c >>= tail) qF sn2 :=
   fun fuel qP qG wP qF tR2 qP2 wP2 rem₁ c sn2 hH hC hDec hR2 =>
     cli_r1Run_ind S KP (fun f qP' _ _ rm c => ∀ qF tR2 qP2 wP2 sn2, R2Inv qF rm tR2 qP2 wP2 sn2 →
-        O.Goal (KP.qP1_0 - qP') qP2 (r1Run pa KP.p₁ KP.T₁ onHalt f c qF sn2)
+        Goal (KP.qP1_0 - qP') qP2 (r1Run pa KP.p₁ KP.T₁ onHalt f c qF sn2)
           (r1Cont(KP.T₁, KP.p₁) f c >>= tail) qF sn2)
       (fun f qP qG wP rm c p l o ol pq rem hQA hLt hSt qF t q wp sn hI =>
         O.hMPrim KP pa onHalt tail f qP qG wP rm c p l o ol pq rem qF t q wp sn hQA hLt hI
@@ -950,10 +1137,11 @@ private theorem CliStageOps.execAdv {γ PArg : Type}
       ℕ → RAMCfg R₁.r → ℕ → Sn2 → CompMS γ}
     {finRun : Bool → Sn1 → ℕ → Sn2 → CompMS γ}
     {advLoop : ℕ → RAMCfg r_A → ℕ → Sn1 → ℕ → Sn2 → CompMS γ}
-    (O : StageOps R2Inv r1Run finRun advLoop)
+    {Goal : ℕ → ℕ → CompMS γ → CompMG Bool → ℕ → Sn2 → Prop}
+    (O : StageOps R2Inv r1Run finRun advLoop Goal)
     (hFin : ∀ fuelA rem₀ tR1 qP1 qG1 wP1 rem₁ qF tR2 qP2 wP2 sn1 sn2 b₁,
       qP1 ≤ Q_P1_tot → InvR1 fuelA rem₀ tR1 qP1 qG1 wP1 rem₁ sn1 → R2Inv qF rem₁ tR2 qP2 wP2 sn2 →
-      O.Goal qP1 qP2 (finRun b₁ sn1 qF sn2)
+      Goal qP1 qP2 (finRun b₁ sn1 qF sn2)
         (evMG R₁.finishP R₁.tFin sn1 (ws₁.cAOut.encode b₁) >>=
           fun p => pure (ws₁.cOut.decodeOut p.1)) qF sn2)
     (hAdvZero : ∀ fA c_A ptr len outR outLen g0q rem sn1 qF sn2,
@@ -981,18 +1169,18 @@ private theorem CliStageOps.execAdv {γ PArg : Type}
         ∀ qFA tR1' qP1' qG1' wP1' rem₁' qF' tR2' qP2' wP2' sn1' sn2',
           qP1' ≤ Q_P1_tot → InvR1 qFA dec0(rem₀, g0q) tR1' qP1' qG1' wP1' rem₁' sn1' →
           R2Inv qF' rem₁' tR2' qP2' wP2' sn2' →
-          O.Goal qP1' qP2' (advLoop fA c_A' qFA sn1' qF' sn2')
+          Goal qP1' qP2' (advLoop fA c_A' qFA sn1' qF' sn2')
             (r1Tail (advCont fA c_A') qFA sn1') qF' sn2') →
-      O.Goal qP1 qP2 (advLoop (fA + 1) c_A (qFA' + 1) sn1 qF sn2)
+      Goal qP1 qP2 (advLoop (fA + 1) c_A (qFA' + 1) sn1 qF sn2)
         (evMG R₁.handleP (fStep1 g0q) sn1 (BitCodec.encode g0q) >>= fun p =>
           r1Tail (advQueryCont w T_A p_A dOut fA c_A ptr len outR outLen g0q
             (ws₁.game.decR g0q p.1)) qFA' p.2) qF sn2) :
     ∀ fuelA rem₀ c_A, AdvOK fuelA rem₀ c_A →
       ∀ qFA tR1 qP1 qG1 wP1 rem₁ qF tR2 qP2 wP2 sn1 sn2,
         qP1 ≤ Q_P1_tot → InvR1 qFA rem₀ tR1 qP1 qG1 wP1 rem₁ sn1 → R2Inv qF rem₁ tR2 qP2 wP2 sn2 →
-        O.Goal qP1 qP2 (advLoop fuelA c_A qFA sn1 qF sn2)
+        Goal qP1 qP2 (advLoop fuelA c_A qFA sn1 qF sn2)
           (r1Tail (advCont fuelA c_A) qFA sn1) qF sn2 := by
-  refine flatAdvLoop_ind (by have := G_geom.hw_lo; omega) S.hLawG0 _ ?_ ?_
+  refine flatAdvLoop_ind (Nat.lt_of_lt_of_le (by decide : 0 < 64) G_geom.hw_lo) S.hLawG0 _ ?_ ?_
   · intro fA rem₀ c_A ptr len outR outLen g0q hp hPre hFit hDec hLen hPos hAdvOK hStep
       qFA tR1 qP1 qG1 wP1 rem₁ qF tR2 qP2 wP2 sn1 sn2 hq1 hIR1 hR2
     rw [advContOfCfg_at_query hp hPre hFit hDec]
@@ -1018,11 +1206,12 @@ private theorem CliStageOps.execAdv {γ PArg : Type}
 
 private theorem cli_stage1_raw (HPre : ℕ → (Fin K₁ → ℕ) → Sn2 → Prop)
     (HPau : G₁.Domain → (Fin K₁ → ℕ) → Sn2 → Prop) (allowAbort : Bool)
+    (Goal : ℕ → ℕ → CompMS CliCtx → CompMG Bool → ℕ → Sn2 → Prop)
     (O : StageOps (fun qF rm t q w sn => q ≤ Q_P2_tot ∧ InvPre qF rm t q w sn ∧ HPre qF rm sn)
-      (fun onPause p1 T1 => s1R1Std(p1, T1, onPause)) s1Fin s1Adv)
+      (fun onPause p1 T1 => s1R1Std(p1, T1, onPause)) s1Fin s1Adv Goal)
     (GoalTop : CompMS CliCtx → Prop)
     (hCD : ∀ qF1 rem₁ tR2 qP2 wP2 sn2 b₂ qP1, qP2 ≤ Q_P2_tot → InvPre qF1 rem₁ tR2 qP2 wP2 sn2 →
-      O.Goal qP1 qP2 (evMS R₂.chDoneP R₂.tCD sn2 [b₂] >>=
+      Goal qP1 qP2 (evMS R₂.chDoneP R₂.tCD sn2 [b₂] >>=
         fun (chBits, sn2') => pure (decodeOrDefault dfltCtx chBits, .done b₂ sn2'))
         (pure b₂) qF1 sn2)
     (hR2Pre : ∀ (KP : CliR1Pkg R₁ K₁) onPause onHalt tail f qP (_qG _wP : ℕ) rem₁
@@ -1043,16 +1232,16 @@ private theorem cli_stage1_raw (HPre : ℕ → (Fin K₁ → ℕ) → Sn2 → Pr
         r1Fits(KP.T₁, c, ptr, len, outR, outLen, bits) ∧
         ∀ qF1' tR2' qP2' wP2' sn2', qP2' ≤ Q_P2_tot →
           InvPre qF1' dec1(rem₁, g1q) tR2' qP2' wP2' sn2' → HPre qF1' dec1(rem₁, g1q) sn2' →
-          O.Goal (KP.qP1_0 - qP) qP2' (s1R1Std(KP.p₁, KP.T₁, onPause) onHalt f c' qF1' sn2')
+          Goal (KP.qP1_0 - qP) qP2' (s1R1Std(KP.p₁, KP.T₁, onPause) onHalt f c' qF1' sn2')
             (r1Cont(KP.T₁, KP.p₁) f c' >>= tail) qF1' sn2') →
-      O.Goal (KP.qP1_0 - qP) qP2 (s1R1Std(KP.p₁, KP.T₁, onPause) onHalt (f + 1) c qF1 sn2)
+      Goal (KP.qP1_0 - qP) qP2 (s1R1Std(KP.p₁, KP.T₁, onPause) onHalt (f + 1) c qF1 sn2)
         (r1Cont(KP.T₁, KP.p₁) (f + 1) c >>= tail) qF1 sn2)
     (hInitBind : ∀ c_R1_0 c_A0 (_hLoad1 : ramLoad w (RAMSnapshot.empty R₁.r) [] = some c_R1_0)
       (_hLA : ramLoad w (RAMSnapshot.empty r_A) [] = some c_A0) (onPause onHalt : _),
       (∀ tU2 qP2' wP2' sn2_0, qP2' ≤ Q_P2_tot →
         InvPre qFuel₁ counts1 (T_R2_tot - tU2) (Q_P2_tot - qP2') (W_P2_tot - wP2') sn2_0 →
         HPre qFuel₁ counts1 sn2_0 →
-        O.Goal Q_P1_tot (Q_P2_tot - qP2')
+        Goal Q_P1_tot (Q_P2_tot - qP2')
           (s1R1Std(R₁.initP, R₁.tInit, onPause) onHalt R₁.tInit c_R1_0 qFuel₁ sn2_0)
           (r1Cont(R₁.tInit, R₁.initP) R₁.tInit c_R1_0 >>= fun q =>
             r1Tail (evalOracleRAM (spec := G₀) w RAMMacros.none p_A dOut T_A ()) qFuelA q.2)
@@ -1085,7 +1274,7 @@ private theorem cli_stage1_raw (HPre : ℕ → (Fin K₁ → ℕ) → Sn2 → Pr
   have hFin : ∀ fuelA rem₀ tR1 qP1 qG1 wP1 rem₁ qF tR2 qP2 wP2 sn1 sn2 b₁,
       qP1 ≤ Q_P1_tot → InvR1 fuelA rem₀ tR1 qP1 qG1 wP1 rem₁ sn1 →
       (qP2 ≤ Q_P2_tot ∧ InvPre qF rem₁ tR2 qP2 wP2 sn2 ∧ HPre qF rem₁ sn2) →
-      O.Goal qP1 qP2 (s1Fin b₁ sn1 qF sn2)
+      Goal qP1 qP2 (s1Fin b₁ sn1 qF sn2)
         (evMG R₁.finishP R₁.tFin sn1 (ws₁.cAOut.encode b₁) >>=
           fun p => pure (ws₁.cOut.decodeOut p.1)) qF sn2 :=
     fun fuelA rem₀ tR1 qP1 qG1 wP1 rem₁ qF tR2 qP2 wP2 sn1 sn2 b₁ hq1 hIR1 hI => by
@@ -1101,15 +1290,14 @@ private theorem cli_stage1_raw (HPre : ℕ → (Fin K₁ → ℕ) → Sn2 → Pr
             ht hqP hqG hwP hq2' hIPau hHPau hOK => by
           dsimp only [cli_r1PkgFin, cli_r1PkgPausedFin] at hqP hqG hwP ⊢
           exact ⟨_, rfl, ⟨rem₁', tR1 - c.time, qG1 - (qG + 1), wP1 - wP, tR2', wP2',
-            ⟨by omega, hq2', hIPau, tR1, qP1, qG1, wP1, qP, qG, wP, rem₁, ht, rfl,
-              by omega, hq1, by omega, by omega, hOK⟩, hHPau⟩, fun _ => rfl⟩)
+            ⟨nat_sub_le_trans hq1, hq2', hIPau, tR1, qP1, qG1, wP1, qP, qG, wP, rem₁, ht, rfl,
+              Nat.add_sub_of_le hqP, hq1, Nat.add_sub_of_le hqG, Nat.add_sub_of_le hwP, hOK⟩, hHPau⟩, fun _ => rfl⟩)
         (fun out _ _ _ _ _ qF' rem₁' tR2' qP2' wP2' sn2' _ _ hI' => by
           dsimp only; rw [S.hWire1.hOutDec]
           exact hCD qF' rem₁' tR2' qP2' wP2' sn2' _ _ hI'.1 hI'.2.1)
         R₁.tFin 0 0 0 qF tR2 qP2 wP2 rem₁ c₀ sn2 hHFin (hCFin c₀ hLoad) (.zero rem₁) hI
   have hAdv := O.execAdv S hFin
-    (fun _ _ _ _ _ _ _ _ _ _ _ hp hPre hFit hDec => by
-      unfold flatCliStage1AdvLoop; simp only [hp, hPre, hFit, hDec, ↓reduceIte])
+    (fun _ _ _ _ _ _ _ _ _ _ _ hp hPre hFit hDec => flatCliStage1AdvLoop_query_zero hp hPre hFit hDec)
     fun fA rem₀ c_A ptr len outR outLen g0q _ qFA' tR1 qP1 qG1 wP1 rem₁ qF tR2 qP2 wP2 sn1 sn2
         hp hPre hFit hDec hLen hPos hq1 hIR1 hI hAdvOK hStep => by
       obtain ⟨⟨c₀_h, hLoadH, hHH⟩, hCH⟩ :=
@@ -1125,15 +1313,15 @@ private theorem cli_stage1_raw (HPre : ℕ → (Fin K₁ → ℕ) → Sn2 → Pr
             ht hqP hqG hwP hq2' hIPau hHPau hOK => by
           dsimp only [cli_r1PkgHandle, cli_r1PkgPausedHandle] at hqP hqG hwP ⊢
           exact ⟨_, rfl, ⟨_, rem₁', tR1 - c.time, qG1 - (qG + 1), wP1 - wP, tR2', wP2',
-            ⟨by omega, hq2', hIPau, hAdvOK, tR1, qP1, qG1, wP1, qP, qG, wP, rem₁, ht, rfl,
-              by omega, hq1, by omega, by omega, hOK⟩, hHPau⟩, fun _ => rfl⟩)
+            ⟨nat_sub_le_trans hq1, hq2', hIPau, hAdvOK, tR1, qP1, qG1, wP1, qP, qG, wP, rem₁, ht, rfl,
+              Nat.add_sub_of_le hqP, hq1, Nat.add_sub_of_le hqG, Nat.add_sub_of_le hwP, hOK⟩, hHPau⟩, fun _ => rfl⟩)
         (fun outR1 c_R1' tU qP' qG' wP' qF' rem₁' tR2' qP2' wP2' sn2' hP hDec' hI' => ?_)
         (fStep1 g0q) 0 0 0 qF tR2 qP2 wP2 rem₁ c₀_h sn2 hHH (hCH c₀_h hLoadH) (.zero rem₁) hI
       obtain ⟨_, hqP', _, _, _, hOutLen, hPairEnc, hIR1Next⟩ := hP
       obtain ⟨⟨hFb, hFo, hT'⟩, hIH⟩ := hStep _ (shortAnsAt_of_pair_encode_append hOutLen hPairEnc)
-      dsimp only [advQueryCont]; simp only [hFb, hFo, and_self, hT', ↓reduceIte]
+      dsimp only [advQueryCont]; rw [ite_and_ite_true hFb hFo hT', ite_and_ite_true hFb hFo hT']
       exact hIH qFA' (tR1 - tU) (qP1 - qP') (qG1 - qG') (wP1 - wP') rem₁'
-        qF' tR2' qP2' wP2' ⟨c_R1'.data, c_R1'.touched⟩ sn2' (by omega) (hIR1Next rem₁' hDec') hI'
+        qF' tR2' qP2' wP2' ⟨c_R1'.data, c_R1'.touched⟩ sn2' (nat_sub_le_trans hq1) (hIR1Next rem₁' hDec') hI'
   obtain ⟨c_R1_0, hLoad1, hHR1⟩ := S.hR1Init.1; obtain ⟨c_A0, hLA, hHA0⟩ := S.hAdvHalts
   have hRawEq : s1Raw = (evMS R₂.initP R₂.tInit (RAMSnapshot.empty R₂.r) [] >>= fun (_, sn2_0) =>
       s1R1Std(R₁.initP, R₁.tInit, fun g1q ch sn2' c f ptr len outR outLen k1 =>
@@ -1149,24 +1337,25 @@ private theorem cli_stage1_raw (HPre : ℕ → (Fin K₁ → ℕ) → Sn2 → Pr
       dsimp only [cli_r1PkgInit] at hqP hqG hwP ⊢
       exact ⟨.pausedInit g1q sn2' c f ptr len outR outLen k1, rfl,
         ⟨rem₁', T_R1_tot - c.time, Q_G1_tot - (qG + 1), W_P1_tot - wP, tR2', wP2'',
-        ⟨ht, by omega, by omega, by omega, hq2'', rfl, hIPau, qP, qG, wP,
-          by omega, by omega, by omega, hOK⟩, hHPau⟩, fun _ => rfl⟩)
+        ⟨ht, Nat.sub_le _ _, Nat.sub_le _ _, Nat.sub_le _ _, hq2'', rfl, hIPau, qP, qG, wP,
+          Nat.add_sub_of_le hqP, Nat.add_sub_of_le hqG, Nat.add_sub_of_le hwP, hOK⟩, hHPau⟩, fun _ => rfl⟩)
     (fun _ c_R1' tU qP' qG' wP' qF1' rem₁' tR2' qP2'' wP2'' sn2' hPost0 hDec' hI' => by
       rw [← advContOfCfg_eq_evalOracleRAM p_A dOut hLA]
       exact hAdv T_A counts0 c_A0 ⟨hHA0, S.hAdvCanon c_A0 hLA, S.hAdvKind c_A0 hLA⟩
         qFuelA (T_R1_tot - tU) (Q_P1_tot - qP') (Q_G1_tot - qG') (W_P1_tot - wP') rem₁'
-        qF1' tR2' qP2'' wP2'' ⟨c_R1'.data, c_R1'.touched⟩ sn2' (by omega)
+        qF1' tR2' qP2'' wP2'' ⟨c_R1'.data, c_R1'.touched⟩ sn2' (Nat.sub_le _ _)
         (hPost0.2.2.2.2.2 rem₁' hDec') hI')
     R₁.tInit 0 0 0 qFuel₁ (T_R2_tot - tU2) (Q_P2_tot - qP2') (W_P2_tot - wP2') counts1 c_R1_0 sn2_0
-    hHR1 (S.hR1Init.2 c_R1_0 hLoad1) (.zero counts1) ⟨by omega, hInv0, hH0⟩
+    hHR1 (S.hR1Init.2 c_R1_0 hLoad1) (.zero counts1) ⟨Nat.sub_le _ _, hInv0, hH0⟩
 
 private theorem cli_stage2_raw (HPau : G₁.Domain → (Fin K₁ → ℕ) → Sn2 → Prop)
     (HPost : ℕ → (Fin K₁ → ℕ) → Sn2 → Prop) (allowAbort : Bool)
+    (Goal : ℕ → ℕ → CompMS Bool → CompMG Bool → ℕ → Sn2 → Prop)
     (O : StageOps (fun qF rm t q w sn => InvPost qF rm t q w sn ∧ HPost qF rm sn)
-      (fun (_ : Unit) p1 T1 => s2R1(p1, T1)) s2Fin s2Adv)
+      (fun (_ : Unit) p1 T1 => s2R1(p1, T1)) s2Fin s2Adv Goal)
     (GoalTop : ℕ → ℕ → CompMS Bool → FlatCliMid G₀ G₁ r_A R₁.r R₂.r → Prop)
     (hR2Fin : ∀ qP1 tR2 qP2 wP2 qF2 sn2 b₂, InvFin tR2 qP2 wP2 sn2 →
-      O.Goal qP1 qP2 (flatCliStage2R2Fin w R₂ flip b₂ sn2) (pure b₂) qF2 sn2)
+      Goal qP1 qP2 (flatCliStage2R2Fin w R₂ flip b₂ sn2) (pure b₂) qF2 sn2)
     (hR2Post : ∀ (KP : CliR1Pkg R₁ K₁) onHalt tail f qP (_qG _wP : ℕ) rem₁
       c ptr len outR outLen g1q rem qF2 tR2 qP2 wP2 sn2,
       r1QAt(KP.p₁, KP.T₁, c, ptr, len, outR, outLen, .inr g1q, rem) →
@@ -1178,9 +1367,9 @@ private theorem cli_stage2_raw (HPau : G₁.Domain → (Fin K₁ → ℕ) → Sn
         r1Fits(KP.T₁, c, ptr, len, outR, outLen, bits) ∧
         ∀ qF2' tR2' qP2' wP2' sn2',
           InvPost qF2' dec1(rem₁, g1q) tR2' qP2' wP2' sn2' → HPost qF2' dec1(rem₁, g1q) sn2' →
-          O.Goal (KP.qP1_0 - qP) qP2' (s2R1(KP.p₁, KP.T₁) onHalt f c' qF2' sn2')
+          Goal (KP.qP1_0 - qP) qP2' (s2R1(KP.p₁, KP.T₁) onHalt f c' qF2' sn2')
             (r1Cont(KP.T₁, KP.p₁) f c' >>= tail) qF2' sn2') →
-      O.Goal (KP.qP1_0 - qP) qP2 (s2R1(KP.p₁, KP.T₁) onHalt (f + 1) c qF2 sn2)
+      Goal (KP.qP1_0 - qP) qP2 (s2R1(KP.p₁, KP.T₁) onHalt (f + 1) c qF2 sn2)
         (r1Cont(KP.T₁, KP.p₁) (f + 1) c >>= tail) qF2 sn2)
     (hR2Res : ∀ (KP : CliR1Pkg R₁ K₁) g1q sn2 c_R1 fuelR1 ptr1 len1 outR1 outLen1
       qP1 qP_u qG_u wP_u tR2 qP2 wP2 rem₁ onHalt tail (mid : FlatCliMid G₀ G₁ r_A R₁.r R₂.r),
@@ -1193,7 +1382,7 @@ private theorem cli_stage2_raw (HPau : G₁.Domain → (Fin K₁ → ℕ) → Sn
         let c' := relocQNextCfg w c_R1 ptr1 len1 outR1 outLen1 bits
         r1Fits(KP.T₁, c_R1, ptr1, len1, outR1, outLen1, bits) ∧
         ∀ tR2' qP2' wP2' sn2', InvPost qFuel₂ rem₁ tR2' qP2' wP2' sn2' → HPost qFuel₂ rem₁ sn2' →
-          O.Goal (KP.qP1_0 - qP_u) qP2' (s2R1(KP.p₁, KP.T₁) onHalt fuelR1 c' qFuel₂ sn2')
+          Goal (KP.qP1_0 - qP_u) qP2' (s2R1(KP.p₁, KP.T₁) onHalt fuelR1 c' qFuel₂ sn2')
             (r1Cont(KP.T₁, KP.p₁) fuelR1 c' >>= tail) qFuel₂ sn2') →
       GoalTop qP1 qP2 (flatCliStage2Res w R₂ ws₂ flip qFuel₂ KP.p₁ KP.T₁
         g1q sn2 c_R1 fuelR1 ptr1 len1 outR1 outLen1 onHalt) mid)
@@ -1212,7 +1401,7 @@ private theorem cli_stage2_raw (HPau : G₁.Domain → (Fin K₁ → ℕ) → Sn
   have hFin : ∀ fuelA rem₀ tR1 qP1 qG1 wP1 rem₁ qF tR2 qP2 wP2 sn1 sn2 b₁,
       qP1 ≤ Q_P1_tot → InvR1 fuelA rem₀ tR1 qP1 qG1 wP1 rem₁ sn1 →
       (InvPost qF rem₁ tR2 qP2 wP2 sn2 ∧ HPost qF rem₁ sn2) →
-      O.Goal qP1 qP2 (s2Fin b₁ sn1 qF sn2)
+      Goal qP1 qP2 (s2Fin b₁ sn1 qF sn2)
         (evMG R₁.finishP R₁.tFin sn1 (ws₁.cAOut.encode b₁) >>=
           fun p => pure (ws₁.cOut.decodeOut p.1)) qF sn2 :=
     fun fuelA rem₀ tR1 qP1 qG1 wP1 rem₁ qF tR2 qP2 wP2 sn1 sn2 b₁ _ hIR1 hI => by
@@ -1226,21 +1415,20 @@ private theorem cli_stage2_raw (HPau : G₁.Domain → (Fin K₁ → ℕ) → Sn
           exact hR2Fin _ tR2' qP2' wP2' qF2' sn2' _ (S.hR2PostToFin _ _ _ _ _ _ hI'.1))
         R₁.tFin 0 0 0 qF tR2 qP2 wP2 rem₁ c₀ sn2 hHFin (hCFin c₀ hLoad) (.zero rem₁) hI
   have hAdvLoop := O.execAdv S hFin
-    (fun _ _ _ _ _ _ _ _ _ _ _ hp hPre hFit hDec => by
-      unfold flatCliStage2AdvLoop; simp only [hp, hPre, hFit, hDec, ↓reduceIte])
+    (fun _ _ _ _ _ _ _ _ _ _ _ hp hPre hFit hDec => flatCliStage2AdvLoop_query_zero hp hPre hFit hDec)
     fun fA rem₀ c_A ptr len outR outLen g0q _ qFA' tR1 qP1 qG1 wP1 rem₁ qF tR2 qP2 wP2 sn1 sn2
-        hp hPre hFit hDec hLen hPos _ hIR1 hI _ hStep => by
+        hp hPre hFit hDec hLen hPos hq1 hIR1 hI _ hStep => by
       obtain ⟨⟨c₀_h, hLoadH, hHH⟩, hCH⟩ :=
         S.hR1Handle qFA' rem₀ tR1 qP1 qG1 wP1 rem₁ sn1 g0q hIR1 hPos hLen
-      rw [evalRAMPhase_eq_r1Cont hLoadH, ← Nat.sub_zero qP1]
-      unfold flatCliStage2AdvLoop; simp only [hp, hPre, hFit, hDec, hLoadH, ↓reduceIte]
+      rw [evalRAMPhase_eq_r1Cont hLoadH, ← Nat.sub_zero qP1,
+        flatCliStage2AdvLoop_query_succ hp hPre hFit hDec hLoadH]
       exact hR1Run (cli_r1PkgHandle S hIR1 hPos hLen) _ _
         (fun outR1 c_R1' tU qP' qG' wP' qF' rem₁' tR2' qP2' wP2' sn2' hP hDec' hI' => by
-          obtain ⟨_, hqP', _, _, _, hOutLen, hPairEnc, hIR1Next⟩ := hP
+          obtain ⟨_, _, _, _, _, hOutLen, hPairEnc, hIR1Next⟩ := hP
           obtain ⟨⟨hFb, hFo, hT'⟩, hIH⟩ := hStep _ (shortAnsAt_of_pair_encode_append hOutLen hPairEnc)
-          dsimp only [advQueryCont, cli2QNextCfg, relocQNextCfg] at hT' ⊢; simp only [hFb, hFo, and_self, hT', ↓reduceIte]
+          dsimp only [advQueryCont]; rw [ite_and_ite_true hFb hFo hT', ite_and_ite_true hFb hFo hT']
           exact hIH qFA' (tR1 - tU) (qP1 - qP') (qG1 - qG') (wP1 - wP') rem₁'
-            qF' tR2' qP2' wP2' ⟨c_R1'.data, c_R1'.touched⟩ sn2' (by omega) (hIR1Next rem₁' hDec') hI')
+            qF' tR2' qP2' wP2' ⟨c_R1'.data, c_R1'.touched⟩ sn2' (nat_sub_le_trans hq1) (hIR1Next rem₁' hDec') hI')
         (fStep1 g0q) 0 0 0 qF tR2 qP2 wP2 rem₁ c₀_h sn2 hHH (hCH c₀_h hLoadH) (.zero rem₁) hI
   have hResUse := fun (KP : CliR1Pkg R₁ K₁) g1q sn2 c_R1 fuelR1 ptr1 len1 outR1 outLen1
       qP1 qP_u qG_u wP_u tR2 qP2 wP2 rem₁ onHalt tail mid hMid hqEq hIPau hHPau hPR1 hOnHalt =>
@@ -1255,11 +1443,11 @@ private theorem cli_stage2_raw (HPau : G₁.Domain → (Fin K₁ → ℕ) → Sn
   | aborted => exact hAborted qP1 qP2 hValid
   | done b₂ sn2 =>
       dsimp only; obtain ⟨tR2, wP2, hDV⟩ := hValid
-      split_ifs with h'; swap; · exact absurd ⟨tR2, qP2, wP2, hDV⟩ h'
+      rw [ite_true_of ⟨tR2, qP2, wP2, hDV⟩]
       exact hDone qP1 b₂ sn2 tR2 qP2 wP2 hDV
   | pausedInit g1q sn2 c_R1 fuelR1 ptr1 len1 outR1 outLen1 _ =>
       dsimp only; obtain ⟨rem₁, tR1, qG1, wP1, tR2, wP2, hPV, hHPau⟩ := hValid
-      split_ifs with h'; swap; · exact absurd ⟨_, _, _, _, _, _, _, _, hPV⟩ h'
+      rw [ite_true_of ⟨rem₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hPV⟩]
       rcases hPV with ⟨_, _, _, _, _, _, hIPau, qP_u, qG_u, wP_u, hqEq, _, _, hPR1⟩
       exact hResUse (cli_r1PkgInit S) g1q sn2 c_R1 fuelR1 ptr1 len1 outR1 outLen1
         qP1 qP_u qG_u wP_u tR2 qP2 wP2 rem₁ _ _ _ (fun _ => rfl) hqEq hIPau hHPau hPR1
@@ -1268,12 +1456,12 @@ private theorem cli_stage2_raw (HPau : G₁.Domain → (Fin K₁ → ℕ) → Sn
           rw [hLoadA0, ← advContOfCfg_eq_evalOracleRAM p_A dOut hLoadA0]
           exact hAdvLoop T_A counts0 c_A0 ⟨hHA0, S.hAdvCanon c_A0 hLoadA0, S.hAdvKind c_A0 hLoadA0⟩
             qFuelA (T_R1_tot - tU) (Q_P1_tot - qP') (Q_G1_tot - qG') (W_P1_tot - wP') rem₁'
-            qF2' tR2' qP2' wP2' ⟨c_R1'.data, c_R1'.touched⟩ sn2'' (by omega)
+            qF2' tR2' qP2' wP2' ⟨c_R1'.data, c_R1'.touched⟩ sn2'' (Nat.sub_le _ _)
             (hP.2.2.2.2.2 rem₁' hDec') hI'
   | pausedHandle g1q sn2 c_R1 fuelR1 ptr1 len1 outR1 outLen1 _
       g0q c_A fuelA qFuelA_rem ptr0 len0 outR0 outLen0 _ =>
       dsimp only; obtain ⟨rem₀, rem₁, tR1, qG1, wP1, tR2, wP2, hPV, hHPau⟩ := hValid
-      split_ifs with h'; swap; · exact absurd ⟨_, _, _, _, _, _, _, _, _, hPV⟩ h'
+      rw [ite_true_of ⟨rem₀, rem₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hPV⟩]
       rcases hPV with ⟨_, _, hIPau, hAdvOK, tR1_0, qP1_0, qG1_0, wP1_0, qP_u, qG_u, wP_u,
         rem₁_0, _, _, hqEq, hq1Le, _, _, hPR1⟩
       exact hResUse (cli_r1PkgPausedHandle g0q qFuelA_rem rem₀ tR1_0 qP1_0 qG1_0 wP1_0 rem₁_0 hPR1.1)
@@ -1283,14 +1471,14 @@ private theorem cli_stage2_raw (HPau : G₁.Domain → (Fin K₁ → ℕ) → Sn
           obtain ⟨_, _, _, _, _, hOutLen, hPairEnc0, hIR1Next⟩ := hP
           obtain ⟨hFb0, hFo0, hT0', _, hHA', hCA', hKA'⟩ :=
             hAdvOK _ (shortAnsAt_of_pair_encode_append hOutLen hPairEnc0)
-          dsimp only [advQueryCont, cli2QNextCfg, relocQNextCfg] at hT0' ⊢; simp only [hFb0, hFo0, and_self, hT0', ↓reduceIte]
+          dsimp only [advQueryCont]; rw [ite_and_ite_true hFb0 hFo0 hT0', ite_and_ite_true hFb0 hFo0 hT0']
           exact hAdvLoop fuelA rem₀ _ ⟨hHA', hCA', hKA'⟩ qFuelA_rem
             (tR1_0 - tU) (qP1_0 - qP') (qG1_0 - qG') (wP1_0 - wP') rem₁'
-            qF2' tR2' qP2' wP2' ⟨c_R1'.data, c_R1'.touched⟩ sn2'' (by omega)
+            qF2' tR2' qP2' wP2' ⟨c_R1'.data, c_R1'.touched⟩ sn2'' (nat_sub_le_trans hq1Le)
             (hIR1Next rem₁' hDec') hI'
   | pausedFin g1q sn2 c_R1 fuelR1 ptr1 len1 outR1 outLen1 _ _ =>
       dsimp only; obtain ⟨rem₁, tR1, qG1, wP1, tR2, wP2, hPV, hHPau⟩ := hValid
-      split_ifs with h'; swap; · exact absurd ⟨_, _, _, _, _, _, _, _, hPV⟩ h'
+      rw [ite_true_of ⟨rem₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hPV⟩]
       rcases hPV with ⟨_, _, hIPau, tR1_0, qP1_0, qG1_0, wP1_0, qP_u, qG_u, wP_u,
         rem₁_0, _, _, hqEq, _, _, _, hPR1⟩
       exact hResUse (cli_r1PkgPausedFin tR1_0 qP1_0 qG1_0 wP1_0 rem₁_0 hPR1.1)
@@ -1342,13 +1530,12 @@ private theorem cli_stage2_prop (P : ℕ → CompMS Bool → Prop)
           · cases hNil
           · exact hK b rb sn2' _ _ _ (shortAnsAt_of_pair_encode_append hRLen hPairEnc) hIPNext⟩
   exact cli_stage2_raw S (fun _ _ _ => True) (fun _ _ _ => True) true
-    ⟨fun qP1 qP2 mx _ _ _ => P (qP1 + qP2) mx,
-     fun KP _ _ _ _ qP _ _ _ c ptr len outR outLen pq _ _ _ qP2 _ _
+    (fun qP1 qP2 mx _ _ _ => P (qP1 + qP2) mx)
+    ⟨fun KP _ _ _ _ qP _ _ _ c ptr len outR outLen pq _ _ _ qP2 _ _
          ⟨hp, hPre, hFit, hDec⟩ hQPLt _ hStep => by
-       unfold flatCliStage2R1Run; simp only [hp, hPre, hFit, hDec, ↓reduceIte]
+       rw [flatCliStage2R1Run_query_inl hp hPre hFit hDec]
        exact hStepMP hQPLt fun a hSh => let ⟨⟨hF1, hF2, hT'⟩, hIH⟩ := hStep a hSh
-         by dsimp only [cli2QNextCfg, relocQNextCfg] at hT' ⊢
-            simpa only [relocQNextCfg, hF1, hF2, and_self, hT', ↓reduceIte] using hIH,
+         by dsimp only; rw [ite_and_ite_true hF1 hF2 hT']; exact hIH,
      fun KP _ _ _ _ _ _ _ _ c instr _ _ _ _ _ hp hNQ hNF hNext hHalt => by
        rw [flatCliStage2R1Run_nonquery hp hNQ]; exact hStepNQ spMG hp hNQ hNF hNext hHalt,
      fun _ _ c_A instr _ _ _ _ _ _ _ _ _ _ _ _ hp hNQ hNF hNext hHalt => by
@@ -1358,21 +1545,23 @@ private theorem cli_stage2_prop (P : ℕ → CompMS Bool → Prop)
     (fun qP1 tR2 qP2 wP2 _ sn2 b₂ hIF => hR2FinP qP1 tR2 qP2 wP2 sn2 b₂ hIF)
     (fun KP _ _ _ qP _ _ rem₁ c ptr len outR outLen g1q _ qF2 tR2 qP2 wP2 sn2
         ⟨hp, hPre, hFit, hDec⟩ hLen hPos hIP _ hStep => by
-      unfold flatCliStage2R1Run; simp only [hp, hPre, hFit, hDec, ↓reduceIte]
       cases qF2 with
-      | zero => exact hR2FinP _ _ _ _ sn2 false (S.hR2PostToFin _ _ _ _ _ _ hIP)
+      | zero =>
+          rw [flatCliStage2R1Run_query_inr_zero hp hPre hFit hDec]
+          exact hR2FinP _ _ _ _ sn2 false (S.hR2PostToFin _ _ _ _ _ _ hIP)
       | succ qF2' =>
-          dsimp only; obtain ⟨hH, hC⟩ := S.hR2Post qF2' rem₁ tR2 qP2 wP2 sn2 g1q hIP hPos hLen
+          rw [flatCliStage2R1Run_query_inr_succ hp hPre hFit hDec]
+          obtain ⟨hH, hC⟩ := S.hR2Post qF2' rem₁ tR2 qP2 wP2 sn2 g1q hIP hPos hLen
           refine hR2RespP hH hC fun _ _ sn2' _ _ _ hSh hIP' => ?_
           obtain ⟨⟨hF1, hF2, hT'⟩, hIH⟩ := hStep _ hSh
-          dsimp only [cli2QNextCfg, relocQNextCfg] at hT' ⊢; simp only [hF1, hF2, and_self, hT', ↓reduceIte]
+          dsimp only; rw [ite_and_ite_true hF1 hF2 hT']
           exact hIH qF2' _ _ _ sn2' hIP' trivial)
     (fun KP g1q sn2 _ _ _ _ _ _ qP1 qP_u _ _ tR2 qP2 wP2 rem₁ _ _ _ _ hqEq hIPau _ _ hStep => by
       dsimp only [flatCliStage2Res]; obtain ⟨hH, hC⟩ := S.hR2Res g1q rem₁ tR2 qP2 wP2 sn2 hIPau
-      rw [show qP1 + qP2 = (KP.qP1_0 - qP_u) + qP2 by omega]
+      rw [nat_add_sub_eq_of_add hqEq]
       refine hR2RespP hH hC fun _ _ sn2' _ _ _ hSh hIP' => ?_
       obtain ⟨⟨hF1, hF2, hT'⟩, hIH⟩ := hStep _ hSh
-      simp only [hF1, hF2, and_self, hT', ↓reduceIte]; exact hIH _ _ _ sn2' hIP' trivial)
+      dsimp only; rw [ite_and_ite_true hF1 hF2 hT']; exact hIH _ _ _ sn2' hIP' trivial)
     (fun qP1 b₂ sn2 tR2 qP2 wP2 hDV => hR2FinP qP1 tR2 qP2 wP2 sn2 b₂ (S.hR2DoneToFin _ _ _ _ hDV.2))
     (fun _ _ _ => hPure _ _) o hValid
 
@@ -1489,19 +1678,19 @@ private theorem flatCliStage1Raw_qb (isM : Bool) {γ : Type} (K : CliCtx → Com
   have hCD : ∀ qF1 rem₁ tR2 qP2 wP2 sn2 b₂ qP1, qP2 ≤ Q_P2_tot → InvPre qF1 rem₁ tR2 qP2 wP2 sn2 →
       IsQueryBoundP (resMS ((evMS R₂.chDoneP R₂.tCD sn2 [b₂] >>=
         fun (chBits, sn2') => pure (decodeOrDefault dfltCtx chBits, FlatCliMid.done b₂ sn2')) >>= K))
-        (flatQBPred isM) (if isM then qP1 + qP2 else 0) := fun qF1 rem₁ tR2 qP2 wP2 sn2 b₂ qP1 _ hIP => by
+        (flatQBPred isM) (if isM then qP1 + qP2 else 0) := fun qF1 rem₁ tR2 qP2 wP2 sn2 b₂ qP1 hq2 hIP => by
     obtain ⟨hH, hC⟩ := S.hR2CD qF1 rem₁ tR2 qP2 wP2 sn2 b₂ hIP; rw [bind_assoc]
     refine hBindR2 _ hH hC fun _ sn2' tU2 qP2' _ wP2' hP => ⟨fun _ => hP.2.2.1, ?_⟩
     simp only [pure_bind]
-    exact hK _ qP1 (qP2 - qP2') ⟨tR2 - tU2, wP2 - wP2', by omega, hP.2.2.2.2.2⟩
+    exact hK _ qP1 (qP2 - qP2') ⟨tR2 - tU2, wP2 - wP2', nat_sub_le_trans hq2, hP.2.2.2.2.2⟩
   refine cli_stage1_raw S (fun _ _ _ => True) (fun _ _ _ => True) true
-    ⟨fun qP1 qP2 mx _ _ _ =>
-        IsQueryBoundP (resMS (mx >>= K)) (flatQBPred isM) (if isM then qP1 + qP2 else 0),
-     fun KP _ _ _ _ qP _ _ _ c ptr len outR outLen pq _ _ _ qP2 _ _
+    (fun qP1 qP2 mx _ _ _ =>
+        IsQueryBoundP (resMS (mx >>= K)) (flatQBPred isM) (if isM then qP1 + qP2 else 0))
+    ⟨fun KP _ _ _ _ qP _ _ _ c ptr len outR outLen pq _ _ _ qP2 _ _
          ⟨hp, hPre, hFit, hDec⟩ hQPLt _ hStep => by
-       unfold flatCliStage1R1Run; simp only [hp, hPre, hFit, hDec, ↓reduceIte, bind_assoc]
+       rw [flatCliStage1R1Run_query_inl hp hPre hFit hDec, bind_assoc]
        exact cli_qb_mprim_step hQPLt fun a hSh => let ⟨⟨hF1, hF2, hT'⟩, hIH⟩ := hStep a hSh
-         by simpa only [hF1, hF2, and_self, hT', ↓reduceIte] using hIH,
+         by dsimp only; rw [ite_and_ite_true hF1 hF2 hT']; exact hIH,
      fun KP _ _ _ _ _ _ _ _ c instr _ _ _ _ _ hp hNQ hNF hNext hHalt => by
        rw [flatCliStage1R1Run_nonquery hp hNQ, bind_assoc]
        exact cli_qb_nonq spMG hp hNQ hNF hNext hHalt,
@@ -1512,11 +1701,13 @@ private theorem flatCliStage1Raw_qb (isM : Bool) {γ : Type} (K : CliCtx → Com
       (if isM then Q_P1_tot + Q_P2_tot else 0)) hCD
     (fun KP _ _ _ _ qP _ _ rem₁ c ptr len outR outLen g1q _ qF1 tR2 qP2 wP2 sn2
         ⟨hp, hPre, hFit, hDec⟩ hLen hPos hq2 hIP _ hPause hStep => by
-      unfold flatCliStage1R1Run; simp only [hp, hPre, hFit, hDec, ↓reduceIte]
       cases qF1 with
-      | zero => exact hCD 0 rem₁ tR2 qP2 wP2 sn2 false (KP.qP1_0 - qP) hq2 hIP
+      | zero =>
+          rw [flatCliStage1R1Run_query_inr_zero hp hPre hFit hDec]
+          exact hCD 0 rem₁ tR2 qP2 wP2 sn2 false (KP.qP1_0 - qP) hq2 hIP
       | succ qF1' =>
-          obtain ⟨hH, hC⟩ := S.hR2Pre qF1' rem₁ tR2 qP2 wP2 sn2 g1q hIP hPos hLen; rw [bind_assoc]
+          rw [flatCliStage1R1Run_query_inr_succ hp hPre hFit hDec, bind_assoc]
+          obtain ⟨hH, hC⟩ := S.hR2Pre qF1' rem₁ tR2 qP2 wP2 sn2 g1q hIP hPos hLen
           refine hBindR2 _ hH hC fun outBits sn2' tU2 qP2' _ wP2' hP => ⟨fun _ => hP.2.2.1, ?_⟩
           cases outBits with
           | nil => simp only [pure_bind]; exact hAbort _
@@ -1525,18 +1716,18 @@ private theorem flatCliStage1Raw_qb (isM : Bool) {γ : Type} (K : CliCtx → Com
               | true =>
                   obtain ⟨mid, hEq, hMV, _⟩ := hPause tl sn2' (tR2 - tU2) (qP2 - qP2') (wP2 - wP2')
                     ((advQuerySitesAux 0 KP.p₁).findIdx (fun s => s.1 == c.pc))
-                    (by omega) hP.2.2.2.2.2.2 trivial
+                    (nat_sub_le_trans hq2) hP.2.2.2.2.2.2 trivial
                   dsimp only; rw [hEq, pure_bind]; exact hK _ _ _ hMV
               | false =>
                   obtain ⟨hRLen, hPairEnc, hIPNext⟩ := hP.2.2.2.2
                   obtain ⟨⟨hF1, hF2, hT'⟩, hIH⟩ :=
                     hStep _ (shortAnsAt_of_pair_encode_append hRLen hPairEnc)
-                  simp only [hF1, hF2, and_self, hT', ↓reduceIte]
-                  exact hIH qF1' (tR2 - tU2) (qP2 - qP2') (wP2 - wP2') sn2' (by omega) hIPNext trivial)
+                  dsimp only; rw [ite_and_ite_true hF1 hF2 hT']
+                  exact hIH qF1' (tR2 - tU2) (qP2 - qP2') (wP2 - wP2') sn2' (nat_sub_le_trans hq2) hIPNext trivial)
     fun _ _ _ _ _ _ hCont => by
       rw [bind_assoc]
       exact hBindR2 _ S.hR2Init.1 S.hR2Init.2 fun _ sn2_0 tU2 qP2' _ wP2' hP =>
-        ⟨fun _ => hP.2.2.1, hCont tU2 qP2' wP2' sn2_0 (by omega) hP.2.2.2.2 trivial⟩
+        ⟨fun _ => hP.2.2.1, hCont tU2 qP2' wP2' sn2_0 hP.2.2.1 hP.2.2.2.2 trivial⟩
 
 /-- Stage-1 raw computation `flatCliStage1Raw` makes `0` `SessGA` queries under `restrictAnsAt`. -/
 theorem flatCliStage1Raw_zero_inr : IsQueryBoundP (resMS s1Raw) flatSessPred 0 := by
@@ -1632,7 +1823,7 @@ theorem flatCli_honest_stage1_both
         obtain ⟨tU, qP', _, wP', _, _, hqP', _, _, hDone⟩ := support_evalRAMPhase_of_haltsFlat
           (S.hR2CD qF1 rem₁ tR2 qP2 wP2 sn2 b₂ hIP).1 (chBits, sn2')
           (mem_supportAnsAt_of_mem_support_simMPrimAdv MP hPtLe hP hSpqr hres)
-        exact ⟨0, qP2 - qP', tR2 - tU, wP2 - wP', by omega, hDone⟩⟩
+        exact ⟨0, qP2 - qP', tR2 - tU, wP2 - wP', nat_sub_le_trans hq2, hDone⟩⟩
   have hNonQSup : ∀ {ιS : Type} {S₁ : OracleSpec ιS}
       [BitCodec S₁.Domain] [BitCodec (Σ q : S₁.Domain, S₁.Range q)]
       {r₀ T₀ : ℕ} {ans₁ : S₁.Domain → ℕ} {p₀ : RAMProgram r₀} {c₀ : RAMCfg r₀}
@@ -1664,18 +1855,18 @@ theorem flatCli_honest_stage1_both
       runRAMStage1Loop_liftComp_bind, simulateQ_simMPrimAdv_liftComp_unif]; rfl
   have hBothRaw : eqAns (toMid <$> simSess s1Raw) rhs1 ∧ ∀ o ∈ supS(s1Raw), validH o :=
     cli_stage1_raw S HPre HPaused false
-      ⟨fun _ _ run oa qF1 sn2 =>
+      (fun _ _ run oa qF1 sn2 =>
          eqAns (toMid <$> simSess run) (simSess (runS1 (simG1 oa) qF1 sn2)) ∧
-         ∀ o ∈ supS(run), validH o,
-       fun KP onPause onHalt tail f _ _ _ _ c ptr len outR outLen pq _ qF1 _ _ _ sn2
+         ∀ o ∈ supS(run), validH o)
+      ⟨fun KP onPause onHalt tail f _ _ _ _ c ptr len outR outLen pq _ qF1 _ _ _ sn2
            ⟨hp, hPre, hFit, hDec⟩ _ _ hStep => by
-         unfold flatCliStage1R1Run; simp only [hp, hPre, hFit, hDec, ↓reduceIte]
-         rw [r1PhaseContOfCfg_at_query hp hPre hFit hDec, bind_assoc, hRunS1_inl]
+         rw [flatCliStage1R1Run_query_inl hp hPre hFit hDec,
+           r1PhaseContOfCfg_at_query hp hPre hFit hDec, bind_assoc, hRunS1_inl]
          refine hBothBind fun a ha => ?_
          simp only [simulateQ_spec_query, simMPrimAdv_inl_eq_liftComp,
            simulateQ_restrictAnsAt_liftComp_unif, support_liftComp] at ha
          obtain ⟨⟨hF1, hF2, hT1⟩, hIH⟩ := hStep a (hMp pq a ha)
-         simpa only [hF1, hF2, and_self, hT1, ↓reduceIte] using hIH,
+         dsimp only; rw [ite_and_ite_true hF1 hF2 hT1, ite_and_ite_true hF1 hF2 hT1]; exact hIH,
        fun KP _ _ tail _ _ _ _ _ c instr qF1 _ _ _ sn2 hp hNQ hNF hNext hHalt => by
          rw [flatCliStage1R1Run_nonquery hp hNQ]
          refine ⟨?_, hNonQSup hp hNQ hNF (fun c' h => (hNext c' h).2)
@@ -1722,12 +1913,12 @@ theorem flatCli_honest_stage1_both
         change eqAns _ (simSess (runS1 (liftM (OracleSpec.query (spec := unifSpec + G₁) (.inr g1q)) >>= _) _ _)) ∧ _
         cases qF1 with
         | zero =>
-            unfold flatCliStage1R1Run; rw [runRAMStage1Loop_query_zero]
-            simp only [hp, hPre, hFit, hDec, ↓reduceIte, S.hWire2.hAOutDef]
+            rw [flatCliStage1R1Run_query_inr_zero hp hPre hFit hDec, runRAMStage1Loop_query_zero]
+            simp only [S.hWire2.hAOutDef]
             exact hCD 0 rem₁ tR2 qP2 wP2 sn2 false hq2 hIP
         | succ qF1' =>
-            unfold flatCliStage1R1Run; rw [runRAMStage1Loop_query_succ, S.hWire2.hGameEnc]
-            simp only [hp, hPre, hFit, hDec, ↓reduceIte]
+            rw [flatCliStage1R1Run_query_inr_succ hp hPre hFit hDec, runRAMStage1Loop_query_succ,
+              S.hWire2.hGameEnc]
             refine hBothBind fun ⟨outBits, sn2'⟩ hres => ?_
             obtain ⟨tU, qP', _, wP', _, _, hqP', _, hMatch⟩ := support_evalRAMPhase_of_haltsFlat
               (S.hR2Pre qF1' rem₁ tR2 qP2 wP2 sn2 g1q hIP hPos hLen).1 (outBits, sn2')
@@ -1740,7 +1931,7 @@ theorem flatCli_honest_stage1_both
                 | true =>
                     obtain ⟨mid, hEq, hMV, hTo⟩ := hPause rest sn2' (tR2 - tU) (qP2 - qP') (wP2 - wP')
                       ((advQuerySitesAux 0 KP.p₁).findIdx (fun s => s.1 == c.pc))
-                      (by omega) hMatch.2.2 hNA
+                      (nat_sub_le_trans hq2) hMatch.2.2 hNA
                     dsimp only; rw [hEq]
                     refine ⟨by unfold eqOnAnsAt; simp only [simulateQ_pure, map_pure,
                         Prod.map_apply, id_eq, hTo, S.hWire2.hChDec]; rfl,
@@ -1751,8 +1942,9 @@ theorem flatCli_honest_stage1_both
                     obtain ⟨hRLen, hPairEnc, hInvNext⟩ := hMatch
                     obtain ⟨⟨hF1, hF2, hT1⟩, hIH⟩ :=
                       hStep _ (shortAnsAt_of_pair_encode_append hRLen hPairEnc)
-                    simpa only [r1PhaseQueryCont, hF1, hF2, and_self, hT1, ↓reduceIte] using
-                      hIH qF1' (tR2 - tU) (qP2 - qP') (wP2 - wP') sn2' (by omega) hInvNext hNA)
+                    dsimp only [r1PhaseQueryCont]
+                    rw [ite_and_ite_true hF1 hF2 hT1, ite_and_ite_true hF1 hF2 hT1]
+                    exact hIH qF1' (tR2 - tU) (qP2 - qP') (wP2 - wP') sn2' (nat_sub_le_trans hq2) hInvNext hNA)
       fun _ _ hLoad1 _ _ _ hCont => by
         dsimp only [rhs1]
         unfold MainSecurity.TwoStageRAMTransducer.eval1Kernel MainSecurity.OracleRAMTransducer.evalKernel
@@ -1760,7 +1952,7 @@ theorem flatCli_honest_stage1_both
         refine hBothBind (m := evMS R₂.initP R₂.tInit (RAMSnapshot.empty R₂.r) []) fun ⟨_, sn2_0⟩ hres => ?_
         obtain ⟨tU2, qP2, _, wP2, _, _, hqP2, _, hInv0⟩ := support_evalRAMPhase_of_haltsFlat
           S.hR2Init.1 (_, sn2_0) (mem_supportAnsAt_of_mem_support_simMPrimAdv MP hPtLe hP hSpqr hres)
-        exact hCont tU2 qP2 wP2 sn2_0 (by omega) hInv0 (hInitH (_, sn2_0) hres)
+        exact hCont tU2 qP2 wP2 sn2_0 hqP2 hInv0 (hInitH (_, sn2_0) hres)
   exact ⟨stageOneAsProbComp_map_eq_of_eqOnAnsAt MP hPtLe hP hSpqr
     (dfltCtx, .done false (RAMSnapshot.empty R₂.r)) _ _ _ (flatCliStage1Raw_zero_inr S) hBothRaw.1,
     hBothRaw.2⟩
@@ -1811,17 +2003,18 @@ theorem flatCli_honest_stage2_comp_eq_pred {HPost : ℕ → (Fin K₁ → ℕ) �
           · exact hK _ sn2' _ _ _ hNE (shortAnsAt_of_pair_encode_append hRLen hPairEnc) hInv hHP
   obtain ⟨qP1, qP2, hV⟩ := hValid
   exact cli_stage2_raw S HPaused HPost false
-    ⟨fun _ _ mx oa qF sn => eqOnAnsPred (spec := SessGA ℓ) ansPred (simSess mx) (r2Exec oa qF sn),
-     fun KP _ _ _ _ _ _ _ _ c ptr len outR outLen pq _ _ _ _ _ _ ⟨hp, hPre, hFit, hDec⟩ _ _ hStep => by
-       rw [r1PhaseContOfCfg_at_query hp hPre hFit hDec, bind_assoc]
-       unfold flatCliStage2R1Run eqOnAnsPred; dsimp only [r2Exec]
-       simp only [hp, hPre, hFit, hDec, ↓reduceIte, simulateQ_bind, simulateQ_spec_query,
+    (fun _ _ mx oa qF sn => eqOnAnsPred (spec := SessGA ℓ) ansPred (simSess mx) (r2Exec oa qF sn))
+    ⟨fun KP _ _ _ _ _ _ _ _ c ptr len outR outLen pq _ _ _ _ _ _ ⟨hp, hPre, hFit, hDec⟩ _ _ hStep => by
+       rw [flatCliStage2R1Run_query_inl hp hPre hFit hDec,
+         r1PhaseContOfCfg_at_query hp hPre hFit hDec, bind_assoc]
+       unfold eqOnAnsPred; dsimp only [r2Exec]
+       simp only [simulateQ_bind, simulateQ_spec_query,
          simMPrimAdv_liftM_inl, simMPrimAdv_inl_eq_liftComp, runRAMHandleLoop_liftComp_bind,
          simulateQ_simMPrimAdv_liftComp_unif, simulateQ_restrictAnsPred_liftComp_unif, bind_assoc]
        refine oracleComp_bind_congr_support _ _ _ fun a ha => ?_
        obtain ⟨⟨hF1, hF2, hT1⟩, hL⟩ := hStep a (hMp pq a (by simpa only [support_liftComp] using ha))
-       dsimp only [cli2QNextCfg, relocQNextCfg] at hT1 ⊢; simp only [hF1, hF2, and_self, hT1, ↓reduceIte]
-       unfold eqOnAnsPred at hL; simpa only [relocQNextCfg, r2Exec, simulateQ_bind, bind_assoc] using hL,
+       rw [ite_and_ite_true hF1 hF2 hT1, ite_and_ite_true hF1 hF2 hT1]
+       unfold eqOnAnsPred at hL; simpa only [r2Exec, simulateQ_bind, bind_assoc] using hL,
      fun KP _ _ tail _ _ _ _ _ c instr qF2 _ _ _ sn2 hp hNQ hNF hNext hHalt => by
        rw [flatCliStage2R1Run_nonquery hp hNQ, r1PhaseContOfCfg_at_nonquery]
        exact ramStepWithin_nonquery_bind_congr spMG spMS (ans₁ := bMG ansG1)
@@ -1868,19 +2061,20 @@ theorem flatCli_honest_stage2_comp_eq_pred {HPost : ℕ → (Fin K₁ → ℕ) �
         (liftM (OracleSpec.query (spec := unifSpec + G₁) (.inr g1q)) >>= _) _ _ >>= _))
       cases qF2 with
       | zero =>
-          unfold flatCliStage2R1Run flatCliStage2R2Fin; rw [runRAMHandleLoop_query_zero]
-          simp only [hp, hPre, hFit, hDec, ↓reduceIte, pure_bind, S.hWire2.hAOutDef,
+          rw [flatCliStage2R1Run_query_inr_zero hp hPre hFit hDec, runRAMHandleLoop_query_zero]
+          unfold flatCliStage2R2Fin
+          simp only [pure_bind, S.hWire2.hAOutDef,
             S.hWire2.hAOutEnc, S.hWire2.hIn2Enc, S.hWire2.hOutDec, List.cons_append, List.nil_append]
           rfl
       | succ qF2' =>
-          unfold flatCliStage2R1Run; rw [runRAMHandleLoop_query_succ]
-          simp only [hp, hPre, hFit, hDec, ↓reduceIte, S.hWire2.hGameEnc, bind_assoc]
+          rw [flatCliStage2R1Run_query_inr_succ hp hPre hFit hDec, runRAMHandleLoop_query_succ]
+          simp only [S.hWire2.hGameEnc, bind_assoc]
           refine hResp (S.hR2Post qF2' rem₁ tR2 qP2 wP2 sn2 g1q hIP hPos hLen).1
             (hNoAb.hPostNoAbort qF2' rem₁ tR2 qP2 wP2 sn2 g1q hIP hHP hPos hLen)
             fun _ sn2' _ _ _ _ hSh hInv hHP' => ?_
           obtain ⟨⟨hF1, hF2, hT1⟩, hIH⟩ := hStep _ hSh
-          dsimp only [cli2QNextCfg, relocQNextCfg] at hT1 ⊢; simp only [hF1, hF2, and_self, hT1, ↓reduceIte]
-          simpa only [relocQNextCfg, r2Exec, bind_assoc] using hIH qF2' _ _ _ sn2' hInv hHP')
+          dsimp only; rw [ite_and_ite_true hF1 hF2 hT1, ite_and_ite_true hF1 hF2 hT1]
+          simpa only [r2Exec, bind_assoc] using hIH qF2' _ _ _ sn2' hInv hHP')
     (fun KP g1q sn2 c_R1 fuelR1 ptr1 len1 outR1 outLen1 _ _ _ _ tR2 qP2 wP2 rem₁
         _ tail mid hMid _ hIPau hHPau _ hStep => by
       rw [hMid]; unfold MainSecurity.TwoStageRAMTransducer.eval2Kernel; simp only [S.hWire2.hIn2Enc]
@@ -1888,7 +2082,7 @@ theorem flatCli_honest_stage2_comp_eq_pred {HPost : ℕ → (Fin K₁ → ℕ) �
         (hNoAb.hResNoAbort g1q rem₁ tR2 qP2 wP2 sn2 hIPau hHPau)
         fun _ sn2' _ _ _ _ hSh hInv hHP0 => ?_
       obtain ⟨⟨hF1, hF2, hT1⟩, hIH⟩ := hStep _ hSh
-      dsimp only [r1PhaseQueryCont]; simp only [hF1, hF2, and_self, hT1, ↓reduceIte]
+      dsimp only [r1PhaseQueryCont]; rw [ite_and_ite_true hF1 hF2 hT1, ite_and_ite_true hF1 hF2 hT1]
       simpa only [r2Exec, bind_assoc, S.hWire2.hIn2Enc] using hIH _ _ _ sn2' hInv hHP0)
     (fun _ _ _ _ _ _ _ => by
       unfold flatCliStage2R2Fin MainSecurity.TwoStageRAMTransducer.eval2Kernel

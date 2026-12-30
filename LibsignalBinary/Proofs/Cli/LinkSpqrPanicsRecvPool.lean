@@ -30,6 +30,7 @@ import LibsignalBinary.Proofs.Spqr.ChainRecvKeyAdvance
 import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.ChainRecv
 import ProofLib.Arm64.V5
 import GeneratedLean.VDec.CliV5SpqrChainRecvKeyDecomp
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # Pooled `Chain::recv_key` Panic Classification & Contracts (`Cli.LinkSpqrPanicsRecvPool`)
@@ -45,6 +46,7 @@ set_option autoImplicit false
 public section
 
 namespace LibsignalBinary.Proofs.Cli.LinkSpqrPanicsRecvPool
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64
 open Arm64.Process (ProcessOutcome)

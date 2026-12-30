@@ -882,10 +882,6 @@ theorem word128OfBytesLE_append_leBytes128_sixteen (v1 : BitVec 128) (rest : Lis
           rb.writeReg64 rn (ea + inc)
         else rb
       some (ea, newBs, pc + 4#64, rb')
-  | .dcZva rt =>
-    let ea := rb.readReg64 rt &&& ~~~63#64
-    let newBs := simdStoreRegsBytes .Q128 (fun _ => 0#128) 4 0#5
-    some (ea, newBs, pc + 4#64, rb)
   | .ldarStlr sz false rn rt =>
     let ea := rb.readReg64 rn
     let newBs := encodeMemSizedPure sz (rb.readReg64 rt)
@@ -1133,6 +1129,9 @@ private theorem simdStoreRegs_eq_writeBytes (sz : SimdMemSize) (rd : BitVec 5 �
 
 @[simp] private theorem advancePC_eq_setPC' (s : State) : s.advancePC = s.setPC (s.pc + 4#64) := rfl
 @[simp] private theorem pc_setMem (s : State) (m : Memory) : (s.setMem m).pc = s.pc := rfl
+@[simp] private theorem pc_storeMem (s : State) (m : Memory) : (s.storeMem m).pc = s.pc := rfl
+@[simp] private theorem pc_setExclMon (s : State) (mon : Option ExclMonitor) :
+    (s.setExclMon mon).pc = s.pc := rfl
 @[simp] private theorem pc_writeReg64 (s : State) (r : Reg) (v : BitVec 64) :
     (s.writeReg64 r v).pc = s.pc := by
   cases r <;> simp [CpuState.writeReg64]
@@ -1150,6 +1149,10 @@ private theorem setMem_eq_applyToState_ofState (s : State) (m : Memory) :
     s.setMem m = (MachineRegs.ofState s).applyToState (s.setMem m) := by
   have h := (MachineRegs.applyToState_ofState (s.setMem m)).symm
   simpa using h
+
+private theorem storeMem_eq_applyToState_ofState (s : State) (m : Memory) :
+    s.storeMem m = (MachineRegs.ofState s).applyToState (s.storeMem m) :=
+  (MachineRegs.applyToState_ofState (s.storeMem m)).symm
 
 private theorem testBit_false_of_lt {n k : Nat} (h : n < 2 ^ k) : n.testBit k = false := by
   simp only [Nat.testBit, Nat.shiftRight_eq_div_pow, Nat.div_eq_of_lt h]; rfl
@@ -1507,8 +1510,8 @@ private theorem execLdp_read_eq {pc : BitVec 64} {s : State}
 
 private theorem of_exists_setSve_mem {lhs s : State} {rb' : MachineRegs} {pc' : BitVec 64}
     (h : ∃ sve', lhs = ((rb'.applyToState s).setSve sve').setPC pc') :
-    lhs = ((rb'.applyToState s).setSve lhs.sve).setPC pc' := by
-  rcases h with ⟨_, h⟩; subst h; rfl
+    lhs = (((rb'.applyToState s).setSve lhs.sve).setExclMon s.exclMon).setPC pc' := by
+  rcases h with ⟨_, h⟩; subst h; cases s; rfl
 
 private theorem writeReg64_setSve (s : State) (r : Reg) (v : BitVec 64) (sve : SveState) :
     (s.setSve sve).writeReg64 r v = (s.writeReg64 r v).setSve sve := by
@@ -1544,8 +1547,36 @@ theorem evalMemRead_evalInst_eq {pc nextPc addr : BitVec 64}
     (hlen : bs.length = width)
     (hfin : evalMemReadFinish? pc inst rb bs = some (nextPc, rb'))
     (hcan : s.mem.canRead addr bs.length = true)
-    (hread8 : ∀ (i : Nat) (hi : i < bs.length), s.mem.read8 (addr + BitVec.ofNat 64 i) = bs[i]'hi) :
-    execInstPure inst s = ((rb'.applyToState s).setSve (execInstPure inst s).sve).setPC nextPc := by
+    (hread8 : ∀ (i : Nat) (hi : i < bs.length), s.mem.read8 (addr + BitVec.ofNat 64 i) = bs[i]'hi)
+    (hcpu : instrSupportedBy s.cpu inst = true := by rfl) :
+    execInstPure inst s =
+      (((rb'.applyToState s).setSve (execInstPure inst s).sve).setExclMon
+        (match (generalizing := false) inst with
+         | .ldxr sz _ _ _ => some ⟨addr, sz.bytes⟩
+         | _ => s.exclMon)).setPC nextPc := by
+  by_cases hld : ∃ sz acq rn rt, inst = .ldxr sz acq rn rt
+  · rcases hld with ⟨sz, acq, rn, rt, rfl⟩
+    subst hrb
+    dsimp only [evalMemReadAddr?] at had
+    injection had with hp; rcases Prod.mk.inj hp with ⟨rfl, rfl⟩
+    dsimp only [evalMemReadFinish?] at hfin
+    injection hfin with hp; rcases Prod.mk.inj hp with ⟨rfl, rfl⟩
+    rw [MachineRegs.readReg64_ofState] at hcan hread8
+    have hsp_pair : checkRegSPAligned s rn = true ∧ sz.isAligned (s.readReg64 rn) = true := by
+      simpa [checkMemSPAligned, Bool.and_eq_true] using hsp
+    have hcan' : s.mem.canRead (s.readReg64 rn) sz.bytes = true := by simpa [hlen] using hcan
+    have huntag : s.untagDataAddr (s.readReg64 rn) = s.readReg64 rn :=
+      untagDataAddr_eq_of_canReadMem s hva (by cases sz <;> decide) hcan'
+    have hv : s.mem.readSized sz false (s.readReg64 rn) = decodeMemSizedPure sz false bs 0 :=
+      mem_readSized_zero s.mem _ bs hread8 sz false (by omega)
+    dsimp only [execInstPure]
+    simp only [hsp_pair.1, huntag, hsp_pair.2, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hcan', hv,
+               MachineRegs.applyToState_writeReg, MachineRegs.applyToState_ofState,
+               MachineRegs.readReg64_ofState, advancePC_eq_setPC', pc_setExclMon, pc_writeReg, hpc]
+    cases s; rfl
+  suffices h : execInstPure inst s =
+      (((rb'.applyToState s).setSve (execInstPure inst s).sve).setExclMon s.exclMon).setPC nextPc by
+    cases inst <;> first | exact h | exact absurd ⟨_, _, _, _, rfl⟩ hld
   apply of_exists_setSve_mem
   subst hrb
   dsimp only [evalMemReadAddr?] at had
@@ -2038,22 +2069,7 @@ theorem evalMemRead_evalInst_eq {pc nextPc addr : BitVec 64}
                MachineRegs.applyToState_writeReg, MachineRegs.applyToState_ofState,
                advancePC_eq_setPC', pc_writeReg, hpc]; rfl
   · rename_i sz acq rn rt
-    injection had with hp; rcases Prod.mk.inj hp with ⟨rfl, rfl⟩
-    dsimp only [evalMemReadFinish?] at hfin
-    injection hfin with hp; rcases Prod.mk.inj hp with ⟨rfl, rfl⟩
-    rw [MachineRegs.readReg64_ofState] at hcan hread8
-    have hsp_pair : checkRegSPAligned s rn = true ∧ sz.isAligned (s.readReg64 rn) = true := by
-      simpa [checkMemSPAligned, Bool.and_eq_true] using hsp
-    have hcan' : s.mem.canRead (s.readReg64 rn) sz.bytes = true := by simpa [hlen] using hcan
-    have huntag : s.untagDataAddr (s.readReg64 rn) = s.readReg64 rn :=
-      untagDataAddr_eq_of_canReadMem s hva (by cases sz <;> decide) hcan'
-    have hv : s.mem.readSized sz false (s.readReg64 rn) = decodeMemSizedPure sz false bs 0 :=
-      mem_readSized_zero s.mem _ bs hread8 sz false (by omega)
-    refine ⟨s.sve, ?_⟩
-    dsimp only [execInstPure]
-    simp only [hsp_pair.1, huntag, hsp_pair.2, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hcan', hv,
-               MachineRegs.applyToState_writeReg, MachineRegs.applyToState_ofState,
-               advancePC_eq_setPC', pc_writeReg, hpc]; rfl
+    exact absurd ⟨sz, acq, rn, rt, rfl⟩ hld
   · rename_i sz rn rt
     injection had with hp; rcases Prod.mk.inj hp with ⟨rfl, rfl⟩
     dsimp only [evalMemReadFinish?] at hfin
@@ -2067,8 +2083,9 @@ theorem evalMemRead_evalInst_eq {pc nextPc addr : BitVec 64}
     have hv : s.mem.readSized sz false (s.readReg64 rn) = decodeMemSizedPure sz false bs 0 :=
       mem_readSized_zero s.mem _ bs hread8 sz false (by omega)
     refine ⟨s.sve, ?_⟩
+    dsimp only [instrSupportedBy] at hcpu
     dsimp only [execInstPure]
-    simp only [hsp_pair.1, huntag, hsp_pair.2, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hcan', hv,
+    simp only [hcpu, hsp_pair.1, huntag, hsp_pair.2, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hcan', hv,
                MachineRegs.applyToState_writeReg, MachineRegs.applyToState_ofState,
                advancePC_eq_setPC', pc_writeReg, hpc]; rfl
   · rename_i sz opc rn rt offset
@@ -2089,8 +2106,9 @@ theorem evalMemRead_evalInst_eq {pc nextPc addr : BitVec 64}
       have hvT : s.mem.readSized sz true (s.readReg64 rn + offset) = decodeMemSizedPure sz true bs 0 :=
         mem_readSized_zero s.mem _ bs hread8 sz true (by omega)
       refine ⟨s.sve, ?_⟩
+      dsimp only [instrSupportedBy] at hcpu
       dsimp only [execInstPure]
-      simp only [hsp_pair.1, huntag, hsp_pair.2, hopc0, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hcan']
+      simp only [hcpu, hsp_pair.1, huntag, hsp_pair.2, hopc0, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hcan']
       cases hopc1 : (opc == 1#2) <;> cases hopc2 : (opc == 2#2) <;> (
         simp only [hopc1, hopc2, Bool.false_eq_true, ↓reduceIte] at hfin ⊢
         injection hfin with hp; rcases Prod.mk.inj hp with ⟨rfl, rfl⟩
@@ -2108,7 +2126,8 @@ theorem evalMemRead_sound {pc nextPc addr : BitVec 64}
     (hsp : checkMemSPAligned inst rb = true)
     (had : evalMemReadAddr? pc inst rb = some (addr, width))
     (hlen : bs.length = width)
-    (hfin : evalMemReadFinish? pc inst rb bs = some (nextPc, rb')) :
+    (hfin : evalMemReadFinish? pc inst rb bs = some (nextPc, rb'))
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     ∀ s : State,
       s.status = .Running →
       s.pc = pc →
@@ -2136,6 +2155,7 @@ theorem evalMemRead_sound {pc nextPc addr : BitVec 64}
       s'.fpcr = s.fpcr := by
   intro s hrun hpc hrb hva hcan _hbytes hread8
   have heq := evalMemRead_evalInst_eq hpc hrb hva hsp had hlen hfin hcan hread8
+    (instrSupportedBy_of_baseline hcpu s.cpu)
   dsimp only
   rw [heq]
   exact ⟨hrun, rfl, MachineRegs.ofState_applyToState _ _,
@@ -2151,7 +2171,7 @@ private theorem execStr_write_eq {pc : BitVec 64} {s : State}
     execStr sz rt addr s =
       ((applyAddrWritebackPure (MachineRegs.ofState s)
           (evalAddrModePure (MachineRegs.ofState s) addr).2).applyToState
-        (s.setMem (s.mem.writeBytes (evalAddrModePure (MachineRegs.ofState s) addr).1
+        (s.storeMem (s.mem.writeBytes (evalAddrModePure (MachineRegs.ofState s) addr).1
           (encodeMemSizedPure sz ((MachineRegs.ofState s).readReg64 rt))))).setPC (pc + 4#64) := by
   have hsp' : checkAddrSPAligned s addr = true := by simpa using hsp
   have hcan' : s.mem.canWrite (evalAddrMode s addr).1 sz.bytes = true := by simpa using hcan
@@ -2160,7 +2180,7 @@ private theorem execStr_write_eq {pc : BitVec 64} {s : State}
   simp only [execStr, hsp', Bool.not_true, Bool.false_eq_true, ↓reduceIte, huntag, hcan',
              mem_writeSized_eq_writeBytes, MachineRegs.readReg64_ofState,
              evalAddrModePure_ofState, applyToState_applyAddrWritebackPure]
-  rw [← setMem_eq_applyToState_ofState]
+  rw [← storeMem_eq_applyToState_ofState]
   cases (evalAddrMode s addr).2 with
   | none => simp [hpc]
   | some p => cases p; simp [hpc]
@@ -2179,7 +2199,7 @@ private theorem execStp_write_eq {pc : BitVec 64} {s : State}
     execStp w rt1 rt2 addr s =
       ((applyAddrWritebackPure (MachineRegs.ofState s)
           (evalAddrModePure (MachineRegs.ofState s) addr).2).applyToState
-        (s.setMem (s.mem.writeBytes (evalAddrModePure (MachineRegs.ofState s) addr).1
+        (s.storeMem (s.mem.writeBytes (evalAddrModePure (MachineRegs.ofState s) addr).1
           (encodeMemSizedPure (stpMemWidth w) ((MachineRegs.ofState s).readReg64 rt1) ++
            encodeMemSizedPure (stpMemWidth w) ((MachineRegs.ofState s).readReg64 rt2))))).setPC
       (pc + 4#64) := by
@@ -2212,7 +2232,7 @@ private theorem execStp_write_eq {pc : BitVec 64} {s : State}
     simp only [hsp', Bool.not_true, Bool.false_eq_true, ↓reduceIte, huntag1, huntag2, hcan2, hmem,
                MachineRegs.readReg64_ofState, evalAddrModePure_ofState,
                applyToState_applyAddrWritebackPure]
-    rw [← setMem_eq_applyToState_ofState]
+    rw [← storeMem_eq_applyToState_ofState]
     cases (evalAddrMode s addr).2 with
     | none => simp [hpc]
     | some p => cases p; simp [hpc]
@@ -2243,7 +2263,7 @@ private theorem execStp_write_eq {pc : BitVec 64} {s : State}
     simp only [hsp', Bool.not_true, Bool.false_eq_true, ↓reduceIte, huntag1, huntag2, hcan2, hmem,
                MachineRegs.readReg64_ofState, evalAddrModePure_ofState,
                applyToState_applyAddrWritebackPure]
-    rw [← setMem_eq_applyToState_ofState]
+    rw [← storeMem_eq_applyToState_ofState]
     cases (evalAddrMode s addr).2 with
     | none => simp [hpc]
     | some p => cases p; simp [hpc]
@@ -2257,9 +2277,10 @@ theorem evalMemWrite_evalInst_eq {pc nextPc addr : BitVec 64}
     (hva : UserVaMappedMem s.mem)
     (hsp : checkMemSPAligned inst rb = true)
     (heval : evalMemWrite? pc inst rb = some (addr, newBs, nextPc, rb'))
-    (hcan : s.mem.canWrite addr newBs.length = true) :
+    (hcan : s.mem.canWrite addr newBs.length = true)
+    (hcpu : instrSupportedBy s.cpu inst = true := by rfl) :
     execInstPure inst s =
-      (rb'.applyToState (s.setMem (s.mem.writeBytes addr newBs))).setPC nextPc := by
+      (rb'.applyToState (s.storeMem (s.mem.writeBytes addr newBs))).setPC nextPc := by
   subst hrb
   dsimp only [evalMemWrite?] at heval
   split at heval
@@ -2290,7 +2311,7 @@ theorem evalMemWrite_evalInst_eq {pc nextPc addr : BitVec 64}
     simp only [hsp', Bool.not_true, Bool.false_eq_true, ↓reduceIte,
                huntag, hcan', mem_writeSimdSized_eq_writeBytes, MachineRegs.readVReg128_ofState,
                evalAddrModePure_ofState, applyToState_applyAddrWritebackPure]
-    rw [← setMem_eq_applyToState_ofState]
+    rw [← storeMem_eq_applyToState_ofState]
     cases (evalAddrMode s addrMode).2 with
     | none => simp [hpc]
     | some p => cases p; simp [hpc]
@@ -2324,7 +2345,7 @@ theorem evalMemWrite_evalInst_eq {pc nextPc addr : BitVec 64}
       simp only [hsp', Bool.not_true, Bool.false_eq_true, ↓reduceIte, huntag1, huntag2, hcan2, hmem,
                  MachineRegs.readVReg128_ofState,
                  evalAddrModePure_ofState, applyToState_applyAddrWritebackPure]
-      rw [← setMem_eq_applyToState_ofState]
+      rw [← storeMem_eq_applyToState_ofState]
       cases (evalAddrMode s addrMode).2 with
       | none => simp [hpc]
       | some p => cases p; simp [hpc])
@@ -2356,7 +2377,7 @@ theorem evalMemWrite_evalInst_eq {pc nextPc addr : BitVec 64}
     dsimp only [execInstPure]
     simp only [hsp', Bool.not_true, Bool.false_eq_true, ↓reduceIte,
                huntag1, huntag2, hcan2, hmem, MachineRegs.readVReg128_ofState, MachineRegs.readReg64_ofState]
-    rw [← setMem_eq_applyToState_ofState]
+    rw [← storeMem_eq_applyToState_ofState]
     simp [hpc]
   · rename_i q rm opcode sBit size rn vt
     cases hval : validSimdLdSt1Single opcode sBit size
@@ -2381,8 +2402,8 @@ theorem evalMemWrite_evalInst_eq {pc nextPc addr : BitVec 64}
         dsimp only [st1SinglePostPayload]
         simp only [h0, ↓reduceIte, huntag, hcan', Bool.not_true, Bool.false_eq_true,
                    MachineRegs.applyToState_writeReg64]
-        rw [← setMem_eq_applyToState_ofState]
-        simp only [Mem.writeBytes, advancePC_eq_setPC', pc_writeReg64, pc_setMem, hpc]
+        rw [← storeMem_eq_applyToState_ofState]
+        simp only [Mem.writeBytes, advancePC_eq_setPC', pc_writeReg64, pc_storeMem, hpc]
       · by_cases h1 : opcode.extractLsb' 1 2 == 1#2
         · have hcan' : s.mem.canWrite (s.readReg64 rn) 2 = true := by
             simpa [st1SinglePostPayload, h0, h1] using hcan
@@ -2391,8 +2412,8 @@ theorem evalMemWrite_evalInst_eq {pc nextPc addr : BitVec 64}
           dsimp only [st1SinglePostPayload]
           simp only [h0, h1, Bool.false_eq_true, ↓reduceIte, huntag, hcan', Bool.not_true,
                      mem_write16_eq_writeBytes, MachineRegs.applyToState_writeReg64]
-          rw [← setMem_eq_applyToState_ofState]
-          simp only [advancePC_eq_setPC', pc_writeReg64, pc_setMem, hpc]
+          rw [← storeMem_eq_applyToState_ofState]
+          simp only [advancePC_eq_setPC', pc_writeReg64, pc_storeMem, hpc]
         · by_cases hs0 : (size.extractLsb' 0 1) == 0#1
           · have hcan' : s.mem.canWrite (s.readReg64 rn) 4 = true := by
               simpa [st1SinglePostPayload, h0, h1, hs0] using hcan
@@ -2401,8 +2422,8 @@ theorem evalMemWrite_evalInst_eq {pc nextPc addr : BitVec 64}
             dsimp only [st1SinglePostPayload]
             simp only [h0, h1, hs0, Bool.false_eq_true, ↓reduceIte, huntag, hcan', Bool.not_true,
                        mem_write32_eq_writeBytes, MachineRegs.applyToState_writeReg64]
-            rw [← setMem_eq_applyToState_ofState]
-            simp only [advancePC_eq_setPC', pc_writeReg64, pc_setMem, hpc]
+            rw [← storeMem_eq_applyToState_ofState]
+            simp only [advancePC_eq_setPC', pc_writeReg64, pc_storeMem, hpc]
           · have hcan' : s.mem.canWrite (s.readReg64 rn) 8 = true := by
               simpa [st1SinglePostPayload, h0, h1, hs0] using hcan
             have huntag : s.untagDataAddr (s.readReg64 rn) = s.readReg64 rn :=
@@ -2410,8 +2431,8 @@ theorem evalMemWrite_evalInst_eq {pc nextPc addr : BitVec 64}
             dsimp only [st1SinglePostPayload]
             simp only [h0, h1, hs0, Bool.false_eq_true, ↓reduceIte, huntag, hcan', Bool.not_true,
                        mem_write64_eq_writeBytes, MachineRegs.applyToState_writeReg64]
-            rw [← setMem_eq_applyToState_ofState]
-            simp only [advancePC_eq_setPC', pc_writeReg64, pc_setMem, hpc]
+            rw [← storeMem_eq_applyToState_ofState]
+            simp only [advancePC_eq_setPC', pc_writeReg64, pc_storeMem, hpc]
   · rename_i q postIdx rm opcode sBit size rn vt
     cases hval : validSimdLdSt1Single opcode sBit size
     · simp [hval] at heval
@@ -2434,7 +2455,7 @@ theorem evalMemWrite_evalInst_eq {pc nextPc addr : BitVec 64}
                 else
                   let lane := (getSimdLane (s.readVReg128 vt) (msz.bytes * 8)
                     (simdLdSt1SingleLaneIdx q opcode sBit size)).truncate 64
-                  let s1 := s.setMem (s.mem.writeSized msz ea lane)
+                  let s1 := s.storeMem (s.mem.writeSized msz ea lane)
                   let inc := if rm == 31#5 then BitVec.ofNat 64 msz.bytes else s.readReg64 (Reg.fromZRBits rm)
                   if postIdx then (s1.writeReg64 rn (s.readReg64 rn + inc)).advancePC else s1.advancePC) = _
       dsimp only
@@ -2443,8 +2464,8 @@ theorem evalMemWrite_evalInst_eq {pc nextPc addr : BitVec 64}
                  MachineRegs.readVReg128_ofState]
       cases postIdx <;> (
         simp only [↓reduceIte, Bool.false_eq_true, MachineRegs.applyToState_writeReg64]
-        rw [← setMem_eq_applyToState_ofState]
-        simp only [advancePC_eq_setPC', pc_writeReg64, pc_setMem, hpc])
+        rw [← storeMem_eq_applyToState_ofState]
+        simp only [advancePC_eq_setPC', pc_writeReg64, pc_storeMem, hpc])
   · rename_i q postIdx selem rm scale sBit size rn vt
     cases hbad : (!validSimdLdStSingle scale sBit size || !(selem == 2 || selem == 3 || selem == 4))
     · simp only [hbad, Bool.false_eq_true, ↓reduceIte] at heval
@@ -2523,8 +2544,8 @@ theorem evalMemWrite_evalInst_eq {pc nextPc addr : BitVec 64}
                  hm_eq, hrd, MachineRegs.readReg64_ofState]
       cases postIdx <;> (
         simp only [↓reduceIte, Bool.false_eq_true, MachineRegs.applyToState_writeReg64]
-        rw [← setMem_eq_applyToState_ofState]
-        simp only [advancePC_eq_setPC', pc_writeReg64, pc_setMem, hpc])
+        rw [← storeMem_eq_applyToState_ofState]
+        simp only [advancePC_eq_setPC', pc_writeReg64, pc_storeMem, hpc])
     · simp only [hbad, ↓reduceIte] at heval; cases heval
   · rename_i q _size nregs rn postIdx rm vt
     cases hbad : !(nregs == 1 || nregs == 2 || nregs == 3 || nregs == 4)
@@ -2548,8 +2569,8 @@ theorem evalMemWrite_evalInst_eq {pc nextPc addr : BitVec 64}
                  simdStoreRegs_eq_writeBytes, hrd, MachineRegs.readReg64_ofState]
       cases postIdx <;> (
         simp only [↓reduceIte, Bool.false_eq_true, MachineRegs.applyToState_writeReg64]
-        rw [← setMem_eq_applyToState_ofState]
-        simp only [advancePC_eq_setPC', pc_writeReg64, pc_setMem, hpc])
+        rw [← storeMem_eq_applyToState_ofState]
+        simp only [advancePC_eq_setPC', pc_writeReg64, pc_storeMem, hpc])
     · simp only [hbad, ↓reduceIte] at heval; cases heval
   · rename_i q size selem rn postIdx rm vt
     cases hbad : ((size == 3#2 && !q) || !(selem == 2 || selem == 3 || selem == 4))
@@ -2582,20 +2603,9 @@ theorem evalMemWrite_evalInst_eq {pc nextPc addr : BitVec 64}
                  simdStoreRegs_eq_writeBytes, hrd, MachineRegs.readReg64_ofState]
       cases postIdx <;> (
         simp only [↓reduceIte, Bool.false_eq_true, MachineRegs.applyToState_writeReg64]
-        rw [← setMem_eq_applyToState_ofState]
-        simp only [advancePC_eq_setPC', pc_writeReg64, pc_setMem, hpc])
+        rw [← storeMem_eq_applyToState_ofState]
+        simp only [advancePC_eq_setPC', pc_writeReg64, pc_storeMem, hpc])
     · simp only [hbad, ↓reduceIte] at heval; cases heval
-  · rename_i rt
-    injection heval with hp; rcases hp with ⟨⟩
-    rw [MachineRegs.readReg64_ofState] at hcan
-    have hcan' : s.mem.canWrite (s.readReg64 rt &&& ~~~63#64) 64 = true := by simpa using hcan
-    have huntag : s.untagDataAddr (s.readReg64 rt) = s.readReg64 rt :=
-      untagDataAddr_eq_of_canWrite_align64 s hva (by decide) hcan'
-    dsimp only [execInstPure]
-    simp only [huntag, hcan', Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-               simdStoreRegs_eq_writeBytes, MachineRegs.readReg64_ofState]
-    rw [← setMem_eq_applyToState_ofState]
-    simp only [advancePC_eq_setPC', pc_setMem, hpc]
   · rename_i sz rn rt
     injection heval with hp; rcases hp with ⟨⟩
     rw [MachineRegs.readReg64_ofState] at hcan
@@ -2608,8 +2618,8 @@ theorem evalMemWrite_evalInst_eq {pc nextPc addr : BitVec 64}
     dsimp only [execInstPure]
     simp only [hsp_pair.1, huntag, hsp_pair.2, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hcan',
                mem_writeSized_eq_writeBytes, MachineRegs.readReg64_ofState]
-    rw [← setMem_eq_applyToState_ofState]
-    simp only [advancePC_eq_setPC', pc_setMem, hpc]
+    rw [← storeMem_eq_applyToState_ofState]
+    simp only [advancePC_eq_setPC', pc_storeMem, hpc]
   · rename_i sz opc rn rt offset
     cases hopc0 : (opc == 0#2)
     · simp only [hopc0, Bool.false_eq_true, ↓reduceIte] at heval; cases heval
@@ -2622,11 +2632,12 @@ theorem evalMemWrite_evalInst_eq {pc nextPc addr : BitVec 64}
         simpa [length_encodeMemSizedPure] using hcan
       have huntag : s.untagDataAddr (s.readReg64 rn + offset) = s.readReg64 rn + offset :=
         untagDataAddr_eq_of_canWriteMem s hva (by cases sz <;> decide) hcan'
+      dsimp only [instrSupportedBy] at hcpu
       dsimp only [execInstPure]
-      simp only [hsp_pair.1, huntag, hsp_pair.2, hopc0, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hcan',
+      simp only [hcpu, hsp_pair.1, huntag, hsp_pair.2, hopc0, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hcan',
                  mem_writeSized_eq_writeBytes, MachineRegs.readReg64_ofState]
-      rw [← setMem_eq_applyToState_ofState]
-      simp only [advancePC_eq_setPC', pc_setMem, hpc]
+      rw [← storeMem_eq_applyToState_ofState]
+      simp only [advancePC_eq_setPC', pc_storeMem, hpc]
   · cases heval
 
 /-- Master soundness theorem for `evalMemWrite?`, matching the `heval` premise of
@@ -2635,7 +2646,8 @@ theorem evalMemWrite_evalInst_eq {pc nextPc addr : BitVec 64}
 theorem evalMemWrite_sound {pc nextPc addr : BitVec 64}
     {inst : Instr} {rb rb' : MachineRegs} {newBs : List (BitVec 8)}
     (hsp : checkMemSPAligned inst rb = true)
-    (heval : evalMemWrite? pc inst rb = some (addr, newBs, nextPc, rb')) :
+    (heval : evalMemWrite? pc inst rb = some (addr, newBs, nextPc, rb'))
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     ∀ s : State,
       s.status = .Running →
       s.pc = pc →
@@ -2661,6 +2673,7 @@ theorem evalMemWrite_sound {pc nextPc addr : BitVec 64}
       s'.fpcr = s.fpcr := by
   intro s hrun hpc hrb hva hcan
   have heq := evalMemWrite_evalInst_eq hpc hrb hva hsp heval hcan
+    (instrSupportedBy_of_baseline hcpu s.cpu)
   dsimp only
   rw [heq]
   exact ⟨hrun, rfl, MachineRegs.ofState_applyToState _ _,
@@ -2736,12 +2749,34 @@ theorem step_evalMemRead {onExit : ProcessOutcome → Prop} {pc nextPc addr : Bi
     (hsp : checkMemSPAligned inst rb = true)
     (had : evalMemReadAddr? pc inst rb = some (addr, width))
     (hlen : bs.length = width)
-    (hfin : evalMemReadFinish? pc inst rb bs = some (nextPc, rb')) :
+    (hfin : evalMemReadFinish? pc inst rb bs = some (nextPc, rb'))
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     Reaches onExit pc
       (codeAt pc (leBytes32 word) ∗ regsOwn rb ∗ ptsTo addr dq bs)
-      (fun pc' => ⌜pc' = nextPc⌝ ∗ regsOwn rb' ∗ ptsTo addr dq bs) :=
-  step_mem_read_va halign hdec (evalMemRead_sound hsp had hlen hfin)
-    (by intro h; subst h; simp [evalMemReadAddr?] at had)
+      (fun pc' => ⌜pc' = nextPc⌝ ∗ regsOwn rb' ∗ ptsTo addr dq bs) := by
+  by_cases hld : ∃ sz acq rn rt, inst = .ldxr sz acq rn rt
+  · rcases hld with ⟨sz, acq, rn, rt, rfl⟩
+    have hstep := step_ldxr_mem_read_at (onExit := onExit) (dq := dq) halign hdec
+      (fun s hrun hpc hrb hva hcan hbytes hread8 =>
+        let h := evalMemRead_sound hsp had hlen hfin hcpu s hrun hpc hrb hva hcan hbytes hread8
+        ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1,
+         h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.1,
+         h.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.1,
+         h.2.2.2.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+         h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+         by rw [evalMemRead_evalInst_eq hpc hrb hva hsp had hlen hfin hcan hread8 (instrSupportedBy_of_baseline hcpu s.cpu)]; rfl⟩)
+    refine Reaches.bind_at hstep ?_
+    refine Reaches.weaken_regsOwnExclAt ?_
+    exact Reaches.refl onExit nextPc _
+  · exact step_mem_read_va halign hdec (evalMemRead_sound hsp had hlen hfin hcpu)
+      (by intro h; subst h; simp [evalMemReadAddr?] at had)
+      (by split <;> first | rfl | exact nomatch had)
+      (by unfold isDetPureInst; split <;> first | rfl | exact nomatch had)
+      (by unfold isMovprfxInst; split <;> first | rfl | exact nomatch had)
+      (by unfold isExclLoadInst; split
+          · exact False.elim (hld ⟨_, _, _, _, rfl⟩)
+          · exact nomatch had
+          · rfl)
 
 /-- Primitive `Reaches` memory store step into `ptsToUninit` driven by `evalMemWrite?`. -/
 theorem step_evalMemWrite_uninit {onExit : ProcessOutcome → Prop} {pc nextPc addr : BitVec 64}
@@ -2750,12 +2785,16 @@ theorem step_evalMemWrite_uninit {onExit : ProcessOutcome → Prop} {pc nextPc a
     (halign : pc.toNat % 4 = 0)
     (hdec : Arm64.decode word = some inst)
     (hsp : checkMemSPAligned inst rb = true)
-    (heval : evalMemWrite? pc inst rb = some (addr, newBs, nextPc, rb')) :
+    (heval : evalMemWrite? pc inst rb = some (addr, newBs, nextPc, rb'))
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     Reaches onExit pc
       (codeAt pc (leBytes32 word) ∗ regsOwn rb ∗ ptsToUninit addr newBs.length)
       (fun pc' => ⌜pc' = nextPc⌝ ∗ regsOwn rb' ∗ ptsTo addr .full newBs) :=
-  step_mem_write_uninit_va halign hdec (evalMemWrite_sound hsp heval)
+  step_mem_write_uninit_va halign hdec (evalMemWrite_sound hsp heval hcpu)
     (by intro h; subst h; simp [evalMemWrite?] at heval)
+    (by split <;> first | rfl | exact nomatch heval)
+    (by unfold isDetPureInst; split <;> first | rfl | exact nomatch heval)
+    (by unfold isMovprfxInst; split <;> first | rfl | exact nomatch heval)
 
 /-- Primitive `Reaches` memory store step overwriting `ptsTo addr .full oldBs` driven by
     `evalMemWrite?`. -/
@@ -2766,12 +2805,16 @@ theorem step_evalMemWrite_ptsTo {onExit : ProcessOutcome → Prop} {pc nextPc ad
     (hdec : Arm64.decode word = some inst)
     (hsp : checkMemSPAligned inst rb = true)
     (heval : evalMemWrite? pc inst rb = some (addr, newBs, nextPc, rb'))
-    (hlen : oldBs.length = newBs.length) :
+    (hlen : oldBs.length = newBs.length)
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     Reaches onExit pc
       (codeAt pc (leBytes32 word) ∗ regsOwn rb ∗ ptsTo addr .full oldBs)
       (fun pc' => ⌜pc' = nextPc⌝ ∗ regsOwn rb' ∗ ptsTo addr .full newBs) :=
-  step_mem_write_ptsTo_va halign hdec hlen (evalMemWrite_sound hsp heval)
+  step_mem_write_ptsTo_va halign hdec hlen (evalMemWrite_sound hsp heval hcpu)
     (by intro h; subst h; simp [evalMemWrite?] at heval)
+    (by split <;> first | rfl | exact nomatch heval)
+    (by unfold isDetPureInst; split <;> first | rfl | exact nomatch heval)
+    (by unfold isMovprfxInst; split <;> first | rfl | exact nomatch heval)
 
 /-- Exact-match memory load step over `ptsTo addr dq bs` in persistent code context `ctx`. -/
 theorem step_evalMemRead_in_ctx {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64}
@@ -2786,10 +2829,15 @@ theorem step_evalMemRead_in_ctx {onExit : ProcessOutcome → Prop} {pc nextPc : 
     (had : evalMemReadAddr? pc inst rb = some (addr, width))
     (hlen : bs.length = width)
     (hfin : evalMemReadFinish? pc inst rb bs = some (nextPc, rb'))
-    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo addr dq bs ∗ R) post) :
-    Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsTo addr dq bs ∗ R) post :=
-  step_mem_read_va_in_ctx hcode halign hdec (evalMemRead_sound hsp had hlen hfin) hcont
-    (by intro h; subst h; simp [evalMemReadAddr?] at had)
+    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo addr dq bs ∗ R) post)
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
+    Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsTo addr dq bs ∗ R) post := by
+  have hstep := Reaches.frame (ctx ∗ R) (step_evalMemRead (onExit := onExit) (dq := dq)
+    halign hdec hsp had hlen hfin hcpu)
+  refine Reaches.bind_at (Reaches.conseq ?_ (fun _ => Entails.of_eq (by ac_rfl)) hstep) hcont
+  refine Entails.trans (sepConj_mono_left _ (Entails.trans (Entails.of_eq (pers_dup ctx))
+    (sepConj_mono_left ctx hcode))) ?_
+  exact Entails.of_eq (by ac_rfl)
 
 /-- Exact-match memory store step overwriting `ptsTo addr .full oldBs` in persistent code
     context `ctx`. -/
@@ -2804,10 +2852,14 @@ theorem step_evalMemWrite_ptsTo_in_ctx {onExit : ProcessOutcome → Prop} {pc ne
     (hsp : checkMemSPAligned inst rb = true)
     (heval : evalMemWrite? pc inst rb = some (addr, newBs, nextPc, rb'))
     (hlen : oldBs.length = newBs.length)
-    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo addr .full newBs ∗ R) post) :
+    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo addr .full newBs ∗ R) post)
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsTo addr .full oldBs ∗ R) post :=
-  step_mem_write_ptsTo_va_in_ctx hcode halign hdec hlen (evalMemWrite_sound hsp heval) hcont
+  step_mem_write_ptsTo_va_in_ctx hcode halign hdec hlen (evalMemWrite_sound hsp heval hcpu) hcont
     (by intro h; subst h; simp [evalMemWrite?] at heval)
+    (by split <;> first | rfl | exact nomatch heval)
+    (by unfold isDetPureInst; split <;> first | rfl | exact nomatch heval)
+    (by unfold isMovprfxInst; split <;> first | rfl | exact nomatch heval)
 
 /-- Exact-match memory store step into `ptsToUninit addr newBs.length` in persistent code
     context `ctx`. -/
@@ -2821,10 +2873,14 @@ theorem step_evalMemWrite_uninit_in_ctx {onExit : ProcessOutcome → Prop} {pc n
     (hdec : Arm64.decode word = some inst)
     (hsp : checkMemSPAligned inst rb = true)
     (heval : evalMemWrite? pc inst rb = some (addr, newBs, nextPc, rb'))
-    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo addr .full newBs ∗ R) post) :
+    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo addr .full newBs ∗ R) post)
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsToUninit addr newBs.length ∗ R) post :=
-  step_mem_write_uninit_va_in_ctx hcode halign hdec (evalMemWrite_sound hsp heval) hcont
+  step_mem_write_uninit_va_in_ctx hcode halign hdec (evalMemWrite_sound hsp heval hcpu) hcont
     (by intro h; subst h; simp [evalMemWrite?] at heval)
+    (by split <;> first | rfl | exact nomatch heval)
+    (by unfold isDetPureInst; split <;> first | rfl | exact nomatch heval)
+    (by unfold isMovprfxInst; split <;> first | rfl | exact nomatch heval)
 
 private theorem extract_ptsTo_length_le {ctx R : SepProp} {rb : MachineRegs}
     {base : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)} :
@@ -2858,7 +2914,8 @@ theorem step_evalMemRead_slice_in_ctx {onExit : ProcessOutcome → Prop} {pc nex
     (hbnd : off + width ≤ fullBs.length)
     (hfin : evalMemReadFinish? pc inst rb (AtomSep.Pure.readSlice fullBs off width) =
       some (nextPc, rb'))
-    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo base dq fullBs ∗ R) post) :
+    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo base dq fullBs ∗ R) post)
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsTo base dq fullBs ∗ R) post := by
   refine assert_pure extract_ptsTo_length_le fun hlen64 => ?_
   subst haddr
@@ -2878,7 +2935,7 @@ theorem step_evalMemRead_slice_in_ctx {onExit : ProcessOutcome → Prop} {pc nex
     rw [hsplit]; dsimp only [preBs, midBs, sufBs]; ac_rfl
   rw [hpre_eq]
   refine step_evalMemRead_in_ctx hcode halign hdec hsp had
-    (AtomSep.Pure.readSlice_length hbnd) hfin ?_
+    (AtomSep.Pure.readSlice_length hbnd) hfin ?_ hcpu
   rw [hpost_eq]
   exact hcont
 
@@ -2900,7 +2957,8 @@ theorem step_evalMemWrite_slice_in_ctx {onExit : ProcessOutcome → Prop} {pc ne
     (hbnd : off + newBs.length ≤ fullBs.length)
     (hcont : Reaches onExit nextPc
       (ctx ∗ regsOwn rb' ∗ ptsTo base .full (AtomSep.Pure.writeSlice fullBs off newBs) ∗ R)
-      post) :
+      post)
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsTo base .full fullBs ∗ R) post := by
   refine assert_pure extract_ptsTo_length_le fun hlen64 => ?_
   subst haddr
@@ -2923,7 +2981,7 @@ theorem step_evalMemWrite_slice_in_ctx {onExit : ProcessOutcome → Prop} {pc ne
     rw [← hrecomb]; dsimp only [preBs, sufBs]; ac_rfl
   rw [hpre_eq]
   refine step_evalMemWrite_ptsTo_in_ctx hcode halign hdec hsp heval
-    (AtomSep.Pure.readSlice_length hbnd) ?_
+    (AtomSep.Pure.readSlice_length hbnd) ?_ hcpu
   rw [hpost_eq]
   exact hcont
 
@@ -2952,7 +3010,8 @@ theorem step_evalMemWrite_uninit_slice_in_ctx {onExit : ProcessOutcome → Prop}
         ptsToUninit (base + BitVec.ofNat 64 (off + newBs.length))
           (totalLen - (off + newBs.length)) ∗
         R)
-      post) :
+      post)
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsToUninit base totalLen ∗ R) post := by
   refine assert_pure extract_ptsToUninit_length_le fun hlen64 => ?_
   subst haddr
@@ -2977,7 +3036,7 @@ theorem step_evalMemWrite_uninit_slice_in_ctx {onExit : ProcessOutcome → Prop}
           R) := by
     ac_rfl
   rw [hpre_eq]
-  refine step_evalMemWrite_uninit_in_ctx hcode halign hdec hsp heval ?_
+  refine step_evalMemWrite_uninit_in_ctx hcode halign hdec hsp heval ?_ hcpu
   rw [hpost_eq]
   exact hcont
 
@@ -3002,11 +3061,12 @@ theorem step_evalMemWrite_uninit_prefix_in_ctx {onExit : ProcessOutcome → Prop
         ptsTo base .full newBs ∗
         ptsToUninit (base + BitVec.ofNat 64 newBs.length) (totalLen - newBs.length) ∗
         R)
-      post) :
+      post)
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsToUninit base totalLen ∗ R) post := by
   subst haddr
   refine step_evalMemWrite_uninit_slice_in_ctx (off := 0) hcode halign hdec hsp heval
-    (BitVec.add_zero _).symm (by omega) ?_
+    (BitVec.add_zero _).symm (by omega) ?_ hcpu
   simpa [BitVec.add_zero] using hcont
 
 /-- Fast-path `off + newBs.length = totalLen` specialization of
@@ -3026,9 +3086,10 @@ theorem step_evalMemWrite_uninit_suffix_in_ctx {onExit : ProcessOutcome → Prop
     (haddr : addr = base + BitVec.ofNat 64 off)
     (hbnd : off + newBs.length = totalLen)
     (hcont : Reaches onExit nextPc
-      (ctx ∗ regsOwn rb' ∗ ptsToUninit base off ∗ ptsTo addr .full newBs ∗ R) post) :
+      (ctx ∗ regsOwn rb' ∗ ptsToUninit base off ∗ ptsTo addr .full newBs ∗ R) post)
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsToUninit base totalLen ∗ R) post := by
-  refine step_evalMemWrite_uninit_slice_in_ctx hcode halign hdec hsp heval haddr (by omega) ?_
+  refine step_evalMemWrite_uninit_slice_in_ctx hcode halign hdec hsp heval haddr (by omega) ?_ hcpu
   simpa [hbnd] using hcont
 
 /-- Fast-path exact-full specialization (`addr = base`, `newBs.length = totalLen`) of
@@ -3048,10 +3109,11 @@ theorem step_evalMemWrite_uninit_exact_in_ctx {onExit : ProcessOutcome → Prop}
     (heval : evalMemWrite? pc inst rb = some (addr, newBs, nextPc, rb'))
     (haddr : addr = base)
     (hlen : newBs.length = totalLen)
-    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo base .full newBs ∗ R) post) :
+    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo base .full newBs ∗ R) post)
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsToUninit base totalLen ∗ R) post := by
   subst haddr; subst hlen
-  exact step_evalMemWrite_uninit_in_ctx hcode halign hdec hsp heval hcont
+  exact step_evalMemWrite_uninit_in_ctx hcode halign hdec hsp heval hcont hcpu
 
 /-- Exact-match memory load step over `ptsTo base dq bs` with an explicit address equality
     `haddr : addr = base` (symmetric with `step_evalMemWrite_uninit_exact_in_ctx`). -/
@@ -3068,10 +3130,11 @@ theorem step_evalMemRead_exact_in_ctx {onExit : ProcessOutcome → Prop} {pc nex
     (haddr : addr = base)
     (hlen : bs.length = width)
     (hfin : evalMemReadFinish? pc inst rb bs = some (nextPc, rb'))
-    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo base dq bs ∗ R) post) :
+    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo base dq bs ∗ R) post)
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsTo base dq bs ∗ R) post := by
   subst haddr
-  exact step_evalMemRead_in_ctx hcode halign hdec hsp had hlen hfin hcont
+  exact step_evalMemRead_in_ctx hcode halign hdec hsp had hlen hfin hcont hcpu
 
 /-- Exact-match memory store step overwriting `ptsTo base .full oldBs` with an explicit address
     equality `haddr : addr = base` (symmetric with `step_evalMemWrite_uninit_exact_in_ctx`). -/
@@ -3088,10 +3151,11 @@ theorem step_evalMemWrite_ptsTo_exact_in_ctx {onExit : ProcessOutcome → Prop}
     (heval : evalMemWrite? pc inst rb = some (addr, newBs, nextPc, rb'))
     (haddr : addr = base)
     (hlen : oldBs.length = newBs.length)
-    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo base .full newBs ∗ R) post) :
+    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo base .full newBs ∗ R) post)
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsTo base .full oldBs ∗ R) post := by
   subst haddr
-  exact step_evalMemWrite_ptsTo_in_ctx hcode halign hdec hsp heval hlen hcont
+  exact step_evalMemWrite_ptsTo_in_ctx hcode halign hdec hsp heval hlen hcont hcpu
 
 /-- Subslice-at-`BitVec 64`-offset memory load step: reads
     `bs := AtomSep.Pure.readSlice fullBs offBv.toNat width` at `addr = base + offBv`
@@ -3112,10 +3176,11 @@ theorem step_evalMemRead_bvSlice_in_ctx {onExit : ProcessOutcome → Prop} {pc n
     (hbnd : offBv.toNat + width ≤ fullBs.length)
     (hfin : evalMemReadFinish? pc inst rb (AtomSep.Pure.readSlice fullBs offBv.toNat width) =
       some (nextPc, rb'))
-    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo base dq fullBs ∗ R) post) :
+    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo base dq fullBs ∗ R) post)
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsTo base dq fullBs ∗ R) post :=
   step_evalMemRead_slice_in_ctx hcode halign hdec hsp had
-    (by rw [BitVec.ofNat_toNat]; exact haddr) hbnd hfin hcont
+    (by rw [BitVec.ofNat_toNat]; exact haddr) hbnd hfin hcont hcpu
 
 /-- Subslice-at-`BitVec 64`-offset memory store step: overwrites
     `[offBv.toNat, offBv.toNat + newBs.length)` inside `ptsTo base .full fullBs`
@@ -3135,10 +3200,11 @@ theorem step_evalMemWrite_bvSlice_in_ctx {onExit : ProcessOutcome → Prop} {pc 
     (hbnd : offBv.toNat + newBs.length ≤ fullBs.length)
     (hcont : Reaches onExit nextPc
       (ctx ∗ regsOwn rb' ∗ ptsTo base .full (AtomSep.Pure.writeSlice fullBs offBv.toNat newBs) ∗ R)
-      post) :
+      post)
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsTo base .full fullBs ∗ R) post :=
   step_evalMemWrite_slice_in_ctx hcode halign hdec hsp heval
-    (by rw [BitVec.ofNat_toNat]; exact haddr) hbnd hcont
+    (by rw [BitVec.ofNat_toNat]; exact haddr) hbnd hcont hcpu
 
 /-- Subslice-at-`BitVec 64`-offset memory store step into uninitialized memory
     `ptsToUninit base totalLen` (`addr = base + offBv`, `offBv.toNat + newBs.length ≤ totalLen`),
@@ -3166,10 +3232,11 @@ theorem step_evalMemWrite_uninit_bvSlice_in_ctx {onExit : ProcessOutcome → Pro
         ptsToUninit (base + BitVec.ofNat 64 (offBv.toNat + newBs.length))
           (totalLen - (offBv.toNat + newBs.length)) ∗
         R)
-      post) :
+      post)
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsToUninit base totalLen ∗ R) post :=
   step_evalMemWrite_uninit_slice_in_ctx hcode halign hdec hsp heval
-    (by rw [BitVec.ofNat_toNat]; exact haddr) hbnd hcont
+    (by rw [BitVec.ofNat_toNat]; exact haddr) hbnd hcont hcpu
 
 end Reaches
 

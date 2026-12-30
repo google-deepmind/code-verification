@@ -13,7 +13,6 @@ public import ProofLib.Arm64.Logic
 public import ProofLib.Arm64.ABI.V2
 public import ProofLib.Arm64.Core.ObjUnit
 public import ProofLib.Arm64.Object.PlacementTransport
-import ProofLib.Arm64.IPM
 
 /-!
 # Canonical Byte-Matched `CodeAtom` Templates for LLVM 22 `libc++` `<vector>`
@@ -123,6 +122,16 @@ open Arm64 AtomSep AtomSep.ObjLink AtomSep.ABI.V2
 
 /-- Canonical `AtomId` for 16-byte POD `std::__1::vector<T>::__insert_with_size`. -/
 @[expose] def canonVecPod16InsertWithSizeId : AtomId := AtomId.mk "libcxx_vector_canon" 14
+
+/-- Canonical `AtomId` for 4-byte POD `std::__1::vector<T>::emplace_back` 1-arg slow path. -/
+@[expose] def canonVecPod4EmplaceBackId : AtomId := AtomId.mk "libcxx_vector_canon" 15
+
+/-- Canonical `AtomId` for 4-byte POD `std::__1::vector<T>::emplace_back` 0-arg zero-init slow path. -/
+@[expose] def canonVecPod4ZeroEmplaceBackId : AtomId := AtomId.mk "libcxx_vector_canon" 16
+
+/-- Canonical mangled symbol name for 4-byte POD `std::__1::vector<Pod4>::__throw_length_error()`. -/
+@[expose] def vecPod4ThrowLengthErrorSym : String :=
+  "_ZNSt3__16vectorI4Pod4NS_9allocatorIS0_EEE20__throw_length_errorB9nqn220108Ev"
 
 /-- Canonical mangled symbol name for 8-byte POD `std::__1::vector<Pod8>::__throw_length_error()`. -/
 @[expose] def vecPod8ThrowLengthErrorSym : String :=
@@ -681,6 +690,69 @@ open Arm64 AtomSep AtomSep.ObjLink AtomSep.ABI.V2
   ]
 }
 
+/-- Canonical `CodeAtom` (`216` B, `54` insns) for LLVM 22 `libc++` `-fno-exceptions` 4-byte
+    trivially-copyable POD `std::__1::vector<T>::emplace_back` 1-arg slow-path growth lambda
+    (identical machine code for both value and const-ref 4-byte POD arguments). -/
+@[expose] def vecPod4EmplaceBackCanonAtom : CodeAtom := {
+  id := canonVecPod4EmplaceBackId,
+  align := 4,
+  debugName := ".text._ZZNSt3__16vectorI4Pod4NS_9allocatorIS0_EEE12emplace_backIJRKS0_EEERS0_DpOT_ENKUlvE0_clEv",
+  bytes := [
+      0xfd#8, 0x7b#8, 0xbb#8, 0xa9#8, 0xfa#8, 0x67#8, 0x01#8, 0xa9#8, 0x19#8, 0x08#8, 0x40#8, 0xf9#8, 0xfd#8, 0x03#8, 0x00#8, 0x91#8,
+      0xf4#8, 0x4f#8, 0x04#8, 0xa9#8, 0x34#8, 0x23#8, 0x40#8, 0xa9#8, 0xf6#8, 0x57#8, 0x03#8, 0xa9#8, 0xf8#8, 0x5f#8, 0x02#8, 0xa9#8,
+      0x16#8, 0x01#8, 0x14#8, 0xcb#8, 0xd8#8, 0xfe#8, 0x42#8, 0x93#8, 0x08#8, 0x07#8, 0x00#8, 0x91#8, 0x09#8, 0xfd#8, 0x7e#8, 0xd3#8,
+      0x09#8, 0x05#8, 0x00#8, 0xb5#8, 0x29#8, 0x0b#8, 0x40#8, 0xf9#8, 0xea#8, 0xf3#8, 0x7e#8, 0xb2#8, 0x35#8, 0x01#8, 0x14#8, 0xcb#8,
+      0xa9#8, 0xfe#8, 0x41#8, 0x93#8, 0x3f#8, 0x01#8, 0x08#8, 0xeb#8, 0x28#8, 0x81#8, 0x88#8, 0x9a#8, 0xbf#8, 0x02#8, 0x0a#8, 0xeb#8,
+      0x09#8, 0x00#8, 0xf8#8, 0x92#8, 0x08#8, 0x31#8, 0x89#8, 0x9a#8, 0x09#8, 0xfd#8, 0x7e#8, 0xd3#8, 0xc9#8, 0x03#8, 0x00#8, 0xb5#8,
+      0x17#8, 0xf5#8, 0x7e#8, 0xd3#8, 0xf3#8, 0x03#8, 0x00#8, 0xaa#8, 0x1a#8, 0x04#8, 0x40#8, 0xf9#8, 0xe0#8, 0x03#8, 0x17#8, 0xaa#8,
+      0x00#8, 0x00#8, 0x00#8, 0x94#8, 0x48#8, 0x03#8, 0x40#8, 0xb9#8, 0x1a#8, 0x00#8, 0x16#8, 0x8b#8, 0x17#8, 0x00#8, 0x17#8, 0x8b#8,
+      0x58#8, 0x0b#8, 0x18#8, 0xcb#8, 0xe1#8, 0x03#8, 0x14#8, 0xaa#8, 0xe2#8, 0x03#8, 0x16#8, 0xaa#8, 0x48#8, 0x47#8, 0x00#8, 0xb8#8,
+      0xe0#8, 0x03#8, 0x18#8, 0xaa#8, 0x00#8, 0x00#8, 0x00#8, 0x94#8, 0x38#8, 0x6b#8, 0x00#8, 0xa9#8, 0x37#8, 0x0b#8, 0x00#8, 0xf9#8,
+      0x94#8, 0x00#8, 0x00#8, 0xb4#8, 0xe0#8, 0x03#8, 0x14#8, 0xaa#8, 0xe1#8, 0x03#8, 0x15#8, 0xaa#8, 0x00#8, 0x00#8, 0x00#8, 0x94#8,
+      0x68#8, 0x02#8, 0x40#8, 0xf9#8, 0xf4#8, 0x4f#8, 0x44#8, 0xa9#8, 0xf6#8, 0x57#8, 0x43#8, 0xa9#8, 0x1a#8, 0x01#8, 0x00#8, 0xf9#8,
+      0xf8#8, 0x5f#8, 0x42#8, 0xa9#8, 0xfa#8, 0x67#8, 0x41#8, 0xa9#8, 0xfd#8, 0x7b#8, 0xc5#8, 0xa8#8, 0xc0#8, 0x03#8, 0x5f#8, 0xd6#8,
+      0x00#8, 0x00#8, 0x00#8, 0x94#8, 0x00#8, 0x00#8, 0x00#8, 0x94#8
+  ],
+  relocs := [
+      { offset := 0x70, kind := .call26, target := .sym "_Znwm" false, addend := 0 },
+      { offset := 0x94, kind := .call26, target := .sym "memcpy" false, addend := 0 },
+      { offset := 0xac, kind := .call26, target := .sym "_ZdlPvm" false, addend := 0 },
+      { offset := 0xd0, kind := .call26, target := .sym vecPod4ThrowLengthErrorSym true, addend := 0 },
+      { offset := 0xd4, kind := .call26, target := .sym stdThrowBadArrayNewLengthSym true, addend := 0 }
+  ]
+}
+
+/-- Canonical `CodeAtom` (`208` B, `52` insns) for LLVM 22 `libc++` `-fno-exceptions` 4-byte
+    trivially-copyable POD `std::__1::vector<T>::emplace_back()` 0-arg zero-initializing
+    slow-path growth lambda. -/
+@[expose] def vecPod4ZeroEmplaceBackCanonAtom : CodeAtom := {
+  id := canonVecPod4ZeroEmplaceBackId,
+  align := 4,
+  debugName := ".text._ZZNSt3__16vectorI4Pod4NS_9allocatorIS0_EEE12emplace_backIJEEERS0_DpOT_ENKUlvE0_clEv",
+  bytes := [
+      0xfd#8, 0x7b#8, 0xbb#8, 0xa9#8, 0xfa#8, 0x67#8, 0x01#8, 0xa9#8, 0x19#8, 0x04#8, 0x40#8, 0xf9#8, 0xfd#8, 0x03#8, 0x00#8, 0x91#8,
+      0xf4#8, 0x4f#8, 0x04#8, 0xa9#8, 0x34#8, 0x23#8, 0x40#8, 0xa9#8, 0xf6#8, 0x57#8, 0x03#8, 0xa9#8, 0xf8#8, 0x5f#8, 0x02#8, 0xa9#8,
+      0x16#8, 0x01#8, 0x14#8, 0xcb#8, 0xd8#8, 0xfe#8, 0x42#8, 0x93#8, 0x08#8, 0x07#8, 0x00#8, 0x91#8, 0x09#8, 0xfd#8, 0x7e#8, 0xd3#8,
+      0xc9#8, 0x04#8, 0x00#8, 0xb5#8, 0x29#8, 0x0b#8, 0x40#8, 0xf9#8, 0xea#8, 0xf3#8, 0x7e#8, 0xb2#8, 0x35#8, 0x01#8, 0x14#8, 0xcb#8,
+      0xa9#8, 0xfe#8, 0x41#8, 0x93#8, 0x3f#8, 0x01#8, 0x08#8, 0xeb#8, 0x28#8, 0x81#8, 0x88#8, 0x9a#8, 0xbf#8, 0x02#8, 0x0a#8, 0xeb#8,
+      0x09#8, 0x00#8, 0xf8#8, 0x92#8, 0x08#8, 0x31#8, 0x89#8, 0x9a#8, 0x09#8, 0xfd#8, 0x7e#8, 0xd3#8, 0x89#8, 0x03#8, 0x00#8, 0xb5#8,
+      0x17#8, 0xf5#8, 0x7e#8, 0xd3#8, 0xf3#8, 0x03#8, 0x00#8, 0xaa#8, 0xe0#8, 0x03#8, 0x17#8, 0xaa#8, 0x00#8, 0x00#8, 0x00#8, 0x94#8,
+      0x1a#8, 0x00#8, 0x16#8, 0x8b#8, 0x17#8, 0x00#8, 0x17#8, 0x8b#8, 0xe1#8, 0x03#8, 0x14#8, 0xaa#8, 0x58#8, 0x0b#8, 0x18#8, 0xcb#8,
+      0xe2#8, 0x03#8, 0x16#8, 0xaa#8, 0x5f#8, 0x47#8, 0x00#8, 0xb8#8, 0xe0#8, 0x03#8, 0x18#8, 0xaa#8, 0x00#8, 0x00#8, 0x00#8, 0x94#8,
+      0x38#8, 0x6b#8, 0x00#8, 0xa9#8, 0x37#8, 0x0b#8, 0x00#8, 0xf9#8, 0x94#8, 0x00#8, 0x00#8, 0xb4#8, 0xe0#8, 0x03#8, 0x14#8, 0xaa#8,
+      0xe1#8, 0x03#8, 0x15#8, 0xaa#8, 0x00#8, 0x00#8, 0x00#8, 0x94#8, 0x68#8, 0x02#8, 0x40#8, 0xf9#8, 0xf4#8, 0x4f#8, 0x44#8, 0xa9#8,
+      0xf6#8, 0x57#8, 0x43#8, 0xa9#8, 0x1a#8, 0x01#8, 0x00#8, 0xf9#8, 0xf8#8, 0x5f#8, 0x42#8, 0xa9#8, 0xfa#8, 0x67#8, 0x41#8, 0xa9#8,
+      0xfd#8, 0x7b#8, 0xc5#8, 0xa8#8, 0xc0#8, 0x03#8, 0x5f#8, 0xd6#8, 0x00#8, 0x00#8, 0x00#8, 0x94#8, 0x00#8, 0x00#8, 0x00#8, 0x94#8
+  ],
+  relocs := [
+      { offset := 0x6c, kind := .call26, target := .sym "_Znwm" false, addend := 0 },
+      { offset := 0x8c, kind := .call26, target := .sym "memcpy" false, addend := 0 },
+      { offset := 0xa4, kind := .call26, target := .sym "_ZdlPvm" false, addend := 0 },
+      { offset := 0xc8, kind := .call26, target := .sym vecPod4ThrowLengthErrorSym true, addend := 0 },
+      { offset := 0xcc, kind := .call26, target := .sym stdThrowBadArrayNewLengthSym true, addend := 0 }
+  ]
+}
+
 /-! ## 3. Canonical Byte-Length & Non-GOT Relocation Sanity Theorems -/
 
 theorem vecU8EmplaceBackCanonAtom_bytes_length :
@@ -783,6 +855,18 @@ theorem vecPod8ReserveCanonAtom_nonGot :
 
 theorem vecPod16InsertWithSizeCanonAtom_nonGot :
     nonGotRelocs vecPod16InsertWithSizeCanonAtom.relocs = true := by decide
+
+theorem vecPod4EmplaceBackCanonAtom_bytes_length :
+    vecPod4EmplaceBackCanonAtom.bytes.length = 216 := by decide
+
+theorem vecPod4ZeroEmplaceBackCanonAtom_bytes_length :
+    vecPod4ZeroEmplaceBackCanonAtom.bytes.length = 208 := by decide
+
+theorem vecPod4EmplaceBackCanonAtom_nonGot :
+    nonGotRelocs vecPod4EmplaceBackCanonAtom.relocs = true := by decide
+
+theorem vecPod4ZeroEmplaceBackCanonAtom_nonGot :
+    nonGotRelocs vecPod4ZeroEmplaceBackCanonAtom.relocs = true := by decide
 
 /-! ## 4. Placement Maps & Decidable (`by decide`) Atom Matchers -/
 
@@ -1085,6 +1169,151 @@ theorem vecPod16InsertWithSizeCanonAtom_nonGot :
   atom.relocs == vecPod16InsertWithSizeCanonAtom.relocs.map (remapReloc0 idMap symMap) &&
   (Nat.max atom.align 4 % 4 == 0)
 
+/-- Symbol remapper for 4-byte POD `std::__1::vector<T>::emplace_back` slow paths
+    (both 1-arg and 0-arg zero-init). -/
+@[expose] def vecPod4EmplaceBackSymMap
+    (throwLenSym : String := vecPod4ThrowLengthErrorSym)
+    (throwBadArraySym : String := stdThrowBadArrayNewLengthSym) : String → String :=
+  fun s =>
+    if s == vecPod4ThrowLengthErrorSym then throwLenSym
+    else if s == stdThrowBadArrayNewLengthSym then throwBadArraySym
+    else s
+
+/-- Decidable (`by decide`) matcher for `-fno-exceptions` 4-byte POD
+    `std::__1::vector<T>::emplace_back` 1-arg slow-path growth lambda. -/
+@[expose] def isVecPod4EmplaceBackAtom (atom : CodeAtom)
+    (throwLenSym : String := vecPod4ThrowLengthErrorSym)
+    (throwBadArraySym : String := stdThrowBadArrayNewLengthSym) : Bool :=
+  let idMap := vectorIdMap1 canonVecPod4EmplaceBackId atom.id
+  let symMap := vecPod4EmplaceBackSymMap throwLenSym throwBadArraySym
+  atom.bytes == vecPod4EmplaceBackCanonAtom.bytes &&
+  atom.relocs == vecPod4EmplaceBackCanonAtom.relocs.map (remapReloc0 idMap symMap) &&
+  (Nat.max atom.align 4 % 4 == 0)
+
+/-- Decidable (`by decide`) matcher for `-fno-exceptions` 4-byte POD
+    `std::__1::vector<T>::emplace_back()` 0-arg zero-init slow-path growth lambda. -/
+@[expose] def isVecPod4ZeroEmplaceBackAtom (atom : CodeAtom)
+    (throwLenSym : String := vecPod4ThrowLengthErrorSym)
+    (throwBadArraySym : String := stdThrowBadArrayNewLengthSym) : Bool :=
+  let idMap := vectorIdMap1 canonVecPod4ZeroEmplaceBackId atom.id
+  let symMap := vecPod4EmplaceBackSymMap throwLenSym throwBadArraySym
+  atom.bytes == vecPod4ZeroEmplaceBackCanonAtom.bytes &&
+  atom.relocs == vecPod4ZeroEmplaceBackCanonAtom.relocs.map (remapReloc0 idMap symMap) &&
+  (Nat.max atom.align 4 % 4 == 0)
+
+/-- Pullback placement mapping `canonId ↦ realId` and resolving the two dead throw symbols
+    (`vecPod4ThrowLengthErrorSym`, `stdThrowBadArrayNewLengthSym`) to arbitrary dead `.call26`
+    relocation sites `(r3, r4)` (supporting `.sym` weak/non-weak and section-local `.atom` stubs)
+    while leaving `_Znwm`, `memcpy`, and `_ZdlPvm` unchanged. -/
+@[expose] def vecPod4DeadRelocPlacement (pl : LinkPlacement)
+    (canonId realId : AtomId) (r3 r4 : RelocSite) : LinkPlacement :=
+  let base := pullPlacement0 pl (vectorIdMap1 canonId realId) id
+  { base with
+    symAddr := fun s =>
+      if s == vecPod4ThrowLengthErrorSym then pl.resolveTarget r3.target r3.addend
+      else if s == stdThrowBadArrayNewLengthSym then pl.resolveTarget r4.target r4.addend
+      else base.symAddr s
+    undefWeak := fun s =>
+      if s == vecPod4ThrowLengthErrorSym then pl.isUndefWeakTarget r3.target
+      else if s == stdThrowBadArrayNewLengthSym then pl.isUndefWeakTarget r4.target
+      else base.undefWeak s }
+
+@[simp] theorem vecPod4DeadRelocPlacement_atomAddr (pl : LinkPlacement)
+    (canonId realId : AtomId) (r3 r4 : RelocSite) :
+    (vecPod4DeadRelocPlacement pl canonId realId r3 r4).atomAddr canonId =
+      pl.atomAddr realId := by
+  simp [vecPod4DeadRelocPlacement, vectorIdMap1]
+
+@[simp] theorem vecPod4DeadRelocPlacement_veneerAt (pl : LinkPlacement)
+    (canonId realId : AtomId) (r3 r4 : RelocSite) (off : Nat) :
+    (vecPod4DeadRelocPlacement pl canonId realId r3 r4).veneerAt canonId off =
+      pl.veneerAt realId off := by
+  simp [vecPod4DeadRelocPlacement, vectorIdMap1]
+
+@[simp] theorem vecPod4DeadRelocPlacement_symAddr_new (pl : LinkPlacement)
+    (canonId realId : AtomId) (r3 r4 : RelocSite) :
+    (vecPod4DeadRelocPlacement pl canonId realId r3 r4).symAddr "_Znwm" =
+      pl.symAddr "_Znwm" := by
+  simp [vecPod4DeadRelocPlacement, vecPod4ThrowLengthErrorSym, stdThrowBadArrayNewLengthSym]
+
+@[simp] theorem vecPod4DeadRelocPlacement_symAddr_memcpy (pl : LinkPlacement)
+    (canonId realId : AtomId) (r3 r4 : RelocSite) :
+    (vecPod4DeadRelocPlacement pl canonId realId r3 r4).symAddr "memcpy" =
+      pl.symAddr "memcpy" := by
+  simp [vecPod4DeadRelocPlacement, vecPod4ThrowLengthErrorSym, stdThrowBadArrayNewLengthSym]
+
+@[simp] theorem vecPod4DeadRelocPlacement_symAddr_delete (pl : LinkPlacement)
+    (canonId realId : AtomId) (r3 r4 : RelocSite) :
+    (vecPod4DeadRelocPlacement pl canonId realId r3 r4).symAddr "_ZdlPvm" =
+      pl.symAddr "_ZdlPvm" := by
+  simp [vecPod4DeadRelocPlacement, vecPod4ThrowLengthErrorSym, stdThrowBadArrayNewLengthSym]
+
+/-- Dummy default `RelocSite` used by dead-reloc-agnostic matchers. -/
+@[expose] def vecPod4DummyReloc : RelocSite :=
+  { offset := 0, kind := .call26, target := .sym "" false, addend := 0 }
+
+/-- Dead-reloc-agnostic decidable (`by decide`) matcher for `-fno-exceptions` 4-byte POD
+    `std::__1::vector<T>::emplace_back` 1-arg slow-path growth lambda: matches exact bytes,
+    alignment, and live relocs (`0x70` `_Znwm`, `0x94` `memcpy`, `0xac` `_ZdlPvm`), while allowing
+    any `.call26` relocation target (`.sym` weak/non-weak or section-local `.atom`) at dead throw
+    offsets `0xd0` and `0xd4`. -/
+@[expose] def isVecPod4EmplaceBackDeadAgnosticAtom (atom : CodeAtom) : Bool :=
+  let d := vecPod4DummyReloc
+  atom.bytes == vecPod4EmplaceBackCanonAtom.bytes &&
+  atom.relocs.length == 5 &&
+  atom.relocs.getD 0 d == { offset := 0x70, kind := .call26, target := .sym "_Znwm" false, addend := 0 } &&
+  atom.relocs.getD 1 d == { offset := 0x94, kind := .call26, target := .sym "memcpy" false, addend := 0 } &&
+  atom.relocs.getD 2 d == { offset := 0xac, kind := .call26, target := .sym "_ZdlPvm" false, addend := 0 } &&
+  (atom.relocs.getD 3 d).offset == 0xd0 &&
+  (atom.relocs.getD 3 d).kind == .call26 &&
+  (atom.relocs.getD 4 d).offset == 0xd4 &&
+  (atom.relocs.getD 4 d).kind == .call26 &&
+  (Nat.max atom.align 4 % 4 == 0)
+
+/-- Dead-reloc-agnostic decidable (`by decide`) matcher for `-fno-exceptions` 4-byte POD
+    `std::__1::vector<T>::emplace_back()` 0-arg zero-init slow-path growth lambda: matches exact
+    bytes, alignment, and live relocs (`0x6c` `_Znwm`, `0x8c` `memcpy`, `0xa4` `_ZdlPvm`), while
+    allowing any `.call26` relocation target (`.sym` weak/non-weak or section-local `.atom`) at
+    dead throw offsets `0xc8` and `0xcc`. -/
+@[expose] def isVecPod4ZeroEmplaceBackDeadAgnosticAtom (atom : CodeAtom) : Bool :=
+  let d := vecPod4DummyReloc
+  atom.bytes == vecPod4ZeroEmplaceBackCanonAtom.bytes &&
+  atom.relocs.length == 5 &&
+  atom.relocs.getD 0 d == { offset := 0x6c, kind := .call26, target := .sym "_Znwm" false, addend := 0 } &&
+  atom.relocs.getD 1 d == { offset := 0x8c, kind := .call26, target := .sym "memcpy" false, addend := 0 } &&
+  atom.relocs.getD 2 d == { offset := 0xa4, kind := .call26, target := .sym "_ZdlPvm" false, addend := 0 } &&
+  (atom.relocs.getD 3 d).offset == 0xc8 &&
+  (atom.relocs.getD 3 d).kind == .call26 &&
+  (atom.relocs.getD 4 d).offset == 0xcc &&
+  (atom.relocs.getD 4 d).kind == .call26 &&
+  (Nat.max atom.align 4 % 4 == 0)
+
+/-- Exact symbol-remapped `isVecPod4EmplaceBackAtom` implies dead-reloc-agnostic match. -/
+theorem isVecPod4EmplaceBackDeadAgnosticAtom_of_exact {real : CodeAtom}
+    {throwLenSym throwBadArraySym : String}
+    (hMatch : isVecPod4EmplaceBackAtom real throwLenSym throwBadArraySym = true) :
+    isVecPod4EmplaceBackDeadAgnosticAtom real = true := by
+  unfold isVecPod4EmplaceBackAtom at hMatch
+  simp only [Bool.and_eq_true, beq_iff_eq] at hMatch
+  obtain ⟨⟨hBytes, hRels⟩, hAlign⟩ := hMatch
+  unfold isVecPod4EmplaceBackDeadAgnosticAtom
+  rw [hBytes, hRels]
+  simp [vecPod4EmplaceBackCanonAtom, vecPod4EmplaceBackSymMap, vecPod4ThrowLengthErrorSym,
+    stdThrowBadArrayNewLengthSym, remapReloc0, remapReloc0For, remapTarget, hAlign]
+
+/-- Exact symbol-remapped `isVecPod4ZeroEmplaceBackAtom` implies dead-reloc-agnostic match. -/
+theorem isVecPod4ZeroEmplaceBackDeadAgnosticAtom_of_exact {real : CodeAtom}
+    {throwLenSym throwBadArraySym : String}
+    (hMatch : isVecPod4ZeroEmplaceBackAtom real throwLenSym throwBadArraySym = true) :
+    isVecPod4ZeroEmplaceBackDeadAgnosticAtom real = true := by
+  unfold isVecPod4ZeroEmplaceBackAtom at hMatch
+  simp only [Bool.and_eq_true, beq_iff_eq] at hMatch
+  obtain ⟨⟨hBytes, hRels⟩, hAlign⟩ := hMatch
+  unfold isVecPod4ZeroEmplaceBackDeadAgnosticAtom
+  rw [hBytes, hRels]
+  simp [vecPod4ZeroEmplaceBackCanonAtom, vecPod4EmplaceBackSymMap, vecPod4ThrowLengthErrorSym,
+    stdThrowBadArrayNewLengthSym, remapReloc0, remapReloc0For, remapTarget, hAlign]
+
 /-! ## 5. Placement Transport Lemmas (`pullPlacement0`) -/
 
 /-- Transport `CodeAtomLoaded real pl` to `CodeAtomLoaded canon (pullPlacement0 pl idMap symMap)`
@@ -1117,12 +1346,13 @@ theorem atomVeneersLoaded_of_retag0 {real canon : CodeAtom} {pl : LinkPlacement}
     (hid : real.id = idMap canon.id)
     (hrels : real.relocs = canon.relocs.map (remapReloc0 idMap symMap)) :
     AtomVeneersLoaded real pl ⊢ AtomVeneersLoaded canon (pullPlacement0 pl idMap symMap) := by
-  have hget := @AtomVeneersLoaded.get real pl
-  unfold AtomVeneersLoaded at hget ⊢
-  ipm intro pers hV
-  ipm update intro
-  ipm intro pure r, pure v, pure h
-  rcases h with ⟨hmem, hkind, hven⟩
+  unfold AtomVeneersLoaded
+  apply pers_mono
+  apply sepForall_intro; intro r
+  apply sepForall_intro; intro v
+  apply sepImp_intro
+  rw [sepConj_comm]
+  refine pure_sepConj_elim_left fun ⟨hmem, hkind, hven⟩ => ?_
   have hmem' : remapReloc0 idMap symMap r ∈ real.relocs := by
     rw [hrels]; exact List.mem_map_of_mem hmem
   have hkind' : (remapReloc0 idMap symMap r).kind = .call26 ∨
@@ -1133,9 +1363,12 @@ theorem atomVeneersLoaded_of_retag0 {real canon : CodeAtom} {pl : LinkPlacement}
   have hres : (pullPlacement0 pl idMap symMap).resolveTarget r.target r.addend =
       pl.resolveTarget (remapReloc0 idMap symMap r).target (remapReloc0 idMap symMap r).addend := by
     simp [pullPlacement0_resolveTarget, remapReloc0, remapReloc0For]
+  refine Entails.trans (sepForall_elim _ (remapReloc0 idMap symMap r)) ?_
+  refine Entails.trans (sepForall_elim _ v) ?_
   rw [hres]
-  ipm goal apply by (hget hmem' hkind' hven')
-  ipm goal exact hV
+  exact Entails.trans
+    (pure_sepConj_intro_left ⟨hmem', hkind', hven'⟩ Entails.rfl)
+    (sepImp_mp_symm _ _)
 
 /-- Transport `CodeAtomLoaded real pl` onto `vecU8EmplaceBackCanonAtom` under `pullPlacement0`. -/
 theorem codeAtomLoaded_of_vecU8EmplaceBack_match {real : CodeAtom} {pl : LinkPlacement}
@@ -1531,12 +1764,13 @@ theorem atomVeneersLoaded_of_vecPod40EmplaceBackEhLocalThrow_match {real : CodeA
   unfold isVecPod40EmplaceBackEhLocalThrowAtom at hMatch
   simp only [Bool.and_eq_true, beq_iff_eq] at hMatch
   obtain ⟨⟨_, hRels⟩, _⟩ := hMatch
-  have hget := @AtomVeneersLoaded.get real pl
-  unfold AtomVeneersLoaded at hget ⊢
-  ipm intro pers hV
-  ipm update intro
-  ipm intro pure r, pure v, pure h
-  rcases h with ⟨hmem, hkind, hven⟩
+  unfold AtomVeneersLoaded
+  apply pers_mono
+  apply sepForall_intro; intro r
+  apply sepForall_intro; intro v
+  apply sepImp_intro
+  rw [sepConj_comm]
+  refine pure_sepConj_elim_left fun ⟨hmem, hkind, hven⟩ => ?_
   have hmem' : vecPod40LocalThrowReloc throwLenId throwBadArraySym r ∈ real.relocs := by
     rw [hRels]; exact List.mem_map_of_mem hmem
   have hkind' : (vecPod40LocalThrowReloc throwLenId throwBadArraySym r).kind = .call26 ∨
@@ -1556,9 +1790,12 @@ theorem atomVeneersLoaded_of_vecPod40EmplaceBackEhLocalThrow_match {real : CodeA
       simp [vecPod40LocalThrowReloc, vecPod40LocalThrowPlacement, vecPod40EmplaceBackSymMap,
         vecPod40ThrowLengthErrorSym, stdThrowBadArrayNewLengthSym, LinkPlacement.resolveTarget,
         LinkPlacement.targetBase]
+  refine Entails.trans (sepForall_elim _ (vecPod40LocalThrowReloc throwLenId throwBadArraySym r)) ?_
+  refine Entails.trans (sepForall_elim _ v) ?_
   rw [hres]
-  ipm goal apply by (hget hmem' hkind' hven')
-  ipm goal exact hV
+  exact Entails.trans
+    (pure_sepConj_intro_left ⟨hmem', hkind', hven'⟩ Entails.rfl)
+    (sepImp_mp_symm _ _)
 
 /-- Transport `CodeAtomLoaded real pl` onto `vecPod8EmplaceBackCanonAtom` under `pullPlacement0`. -/
 theorem codeAtomLoaded_of_vecPod8EmplaceBack_match {real : CodeAtom} {pl : LinkPlacement}
@@ -1683,6 +1920,292 @@ theorem atomVeneersLoaded_of_vecPod16InsertWithSize_match {real : CodeAtom} {pl 
   obtain ⟨⟨_, hRels⟩, _⟩ := hMatch
   exact atomVeneersLoaded_of_retag0
     (by simp [vectorIdMap1, vecPod16InsertWithSizeCanonAtom, canonVecPod16InsertWithSizeId]) hRels
+
+/-- Transport `CodeAtomLoaded real pl` onto `vecPod4EmplaceBackCanonAtom` under `pullPlacement0`. -/
+theorem codeAtomLoaded_of_vecPod4EmplaceBack_match {real : CodeAtom} {pl : LinkPlacement}
+    {throwLenSym throwBadArraySym : String}
+    (hMatch : isVecPod4EmplaceBackAtom real throwLenSym throwBadArraySym = true) :
+    CodeAtomLoaded real pl ⊢
+      CodeAtomLoaded vecPod4EmplaceBackCanonAtom
+        (pullPlacement0 pl
+          (vectorIdMap1 canonVecPod4EmplaceBackId real.id)
+          (vecPod4EmplaceBackSymMap throwLenSym throwBadArraySym)) := by
+  unfold isVecPod4EmplaceBackAtom at hMatch
+  simp only [Bool.and_eq_true, beq_iff_eq] at hMatch
+  obtain ⟨⟨hBytes, hRels⟩, hAlign⟩ := hMatch
+  exact codeAtomLoaded_of_retag0_match
+    (by simp [vectorIdMap1, vecPod4EmplaceBackCanonAtom, canonVecPod4EmplaceBackId])
+    rfl hAlign hBytes hRels vecPod4EmplaceBackCanonAtom_nonGot
+
+/-- Transport `AtomVeneersLoaded real pl` onto `vecPod4EmplaceBackCanonAtom` under `pullPlacement0`. -/
+theorem atomVeneersLoaded_of_vecPod4EmplaceBack_match {real : CodeAtom} {pl : LinkPlacement}
+    {throwLenSym throwBadArraySym : String}
+    (hMatch : isVecPod4EmplaceBackAtom real throwLenSym throwBadArraySym = true) :
+    AtomVeneersLoaded real pl ⊢
+      AtomVeneersLoaded vecPod4EmplaceBackCanonAtom
+        (pullPlacement0 pl
+          (vectorIdMap1 canonVecPod4EmplaceBackId real.id)
+          (vecPod4EmplaceBackSymMap throwLenSym throwBadArraySym)) := by
+  unfold isVecPod4EmplaceBackAtom at hMatch
+  simp only [Bool.and_eq_true, beq_iff_eq] at hMatch
+  obtain ⟨⟨_, hRels⟩, _⟩ := hMatch
+  exact atomVeneersLoaded_of_retag0
+    (by simp [vectorIdMap1, vecPod4EmplaceBackCanonAtom, canonVecPod4EmplaceBackId]) hRels
+
+/-- Transport `CodeAtomLoaded real pl` onto `vecPod4ZeroEmplaceBackCanonAtom` under `pullPlacement0`. -/
+theorem codeAtomLoaded_of_vecPod4ZeroEmplaceBack_match {real : CodeAtom} {pl : LinkPlacement}
+    {throwLenSym throwBadArraySym : String}
+    (hMatch : isVecPod4ZeroEmplaceBackAtom real throwLenSym throwBadArraySym = true) :
+    CodeAtomLoaded real pl ⊢
+      CodeAtomLoaded vecPod4ZeroEmplaceBackCanonAtom
+        (pullPlacement0 pl
+          (vectorIdMap1 canonVecPod4ZeroEmplaceBackId real.id)
+          (vecPod4EmplaceBackSymMap throwLenSym throwBadArraySym)) := by
+  unfold isVecPod4ZeroEmplaceBackAtom at hMatch
+  simp only [Bool.and_eq_true, beq_iff_eq] at hMatch
+  obtain ⟨⟨hBytes, hRels⟩, hAlign⟩ := hMatch
+  exact codeAtomLoaded_of_retag0_match
+    (by simp [vectorIdMap1, vecPod4ZeroEmplaceBackCanonAtom, canonVecPod4ZeroEmplaceBackId])
+    rfl hAlign hBytes hRels vecPod4ZeroEmplaceBackCanonAtom_nonGot
+
+/-- Transport `AtomVeneersLoaded real pl` onto `vecPod4ZeroEmplaceBackCanonAtom` under `pullPlacement0`. -/
+theorem atomVeneersLoaded_of_vecPod4ZeroEmplaceBack_match {real : CodeAtom} {pl : LinkPlacement}
+    {throwLenSym throwBadArraySym : String}
+    (hMatch : isVecPod4ZeroEmplaceBackAtom real throwLenSym throwBadArraySym = true) :
+    AtomVeneersLoaded real pl ⊢
+      AtomVeneersLoaded vecPod4ZeroEmplaceBackCanonAtom
+        (pullPlacement0 pl
+          (vectorIdMap1 canonVecPod4ZeroEmplaceBackId real.id)
+          (vecPod4EmplaceBackSymMap throwLenSym throwBadArraySym)) := by
+  unfold isVecPod4ZeroEmplaceBackAtom at hMatch
+  simp only [Bool.and_eq_true, beq_iff_eq] at hMatch
+  obtain ⟨⟨_, hRels⟩, _⟩ := hMatch
+  exact atomVeneersLoaded_of_retag0
+    (by simp [vectorIdMap1, vecPod4ZeroEmplaceBackCanonAtom, canonVecPod4ZeroEmplaceBackId]) hRels
+
+/-- Transport `CodeAtomLoaded real pl` onto `vecPod4EmplaceBackCanonAtom` under
+    `vecPod4DeadRelocPlacement`, allowing arbitrary `.call26` dead relocations at `0xd0`/`0xd4`. -/
+theorem codeAtomLoaded_of_vecPod4EmplaceBackDeadAgnostic_match {real : CodeAtom}
+    {pl : LinkPlacement}
+    (hMatch : isVecPod4EmplaceBackDeadAgnosticAtom real = true) :
+    CodeAtomLoaded real pl ⊢
+      CodeAtomLoaded vecPod4EmplaceBackCanonAtom
+        (vecPod4DeadRelocPlacement pl canonVecPod4EmplaceBackId real.id
+          (real.relocs.getD 3 vecPod4DummyReloc)
+          (real.relocs.getD 4 vecPod4DummyReloc)) := by
+  unfold isVecPod4EmplaceBackDeadAgnosticAtom at hMatch
+  simp only [Bool.and_eq_true, beq_iff_eq] at hMatch
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨hBytes, hLen⟩, hR0⟩, hR1⟩, hR2⟩, hO3⟩, hK3⟩, hO4⟩, hK4⟩, hAlign⟩ := hMatch
+  rcases hEq : real.relocs with _ | ⟨r0, _ | ⟨r1, _ | ⟨r2, _ | ⟨r3, _ | ⟨r4, _ | _⟩⟩⟩⟩⟩
+  · simp [hEq] at hLen
+  · simp [hEq] at hLen
+  · simp [hEq] at hLen
+  · simp [hEq] at hLen
+  · simp [hEq] at hLen
+  · simp only [hEq, List.getD_cons_zero, List.getD_cons_succ] at hR0 hR1 hR2 hO3 hK3 hO4 hK4 ⊢
+    subst hR0; subst hR1; subst hR2
+    have hCompat : ListForall₂
+        (RelocCompat pl
+          (vecPod4DeadRelocPlacement pl canonVecPod4EmplaceBackId real.id r3 r4)
+          real.id vecPod4EmplaceBackCanonAtom.id)
+        real.relocs vecPod4EmplaceBackCanonAtom.relocs := by
+      rw [hEq]
+      simp only [vecPod4EmplaceBackCanonAtom]
+      refine ListForall₂.cons ?_ (ListForall₂.cons ?_ (ListForall₂.cons ?_
+        (ListForall₂.cons ?_ (ListForall₂.cons ?_ ListForall₂.nil))))
+      all_goals
+        simp [RelocCompat, vecPod4DeadRelocPlacement, vecPod4ThrowLengthErrorSym,
+          stdThrowBadArrayNewLengthSym, vectorIdMap1, canonVecPod4EmplaceBackId,
+          LinkPlacement.resolveTarget, LinkPlacement.targetBase, LinkPlacement.isUndefWeakTarget,
+          Arm64.Obj.RelocKind.isGotOrTlsIe, hO3, hK3, hO4, hK4]
+    have hPairs : relocPairTargetsAgree real.relocs vecPod4EmplaceBackCanonAtom.relocs = true := by
+      rw [hEq]
+      simp [relocPairTargetsAgree, vecPod4EmplaceBackCanonAtom, isRelaxPairHead,
+        Arm64.Obj.RelocKind.isGotOrTlsIe, hK3, hK4]
+    exact CodeAtomLoaded.transport (by simpa [vecPod4EmplaceBackCanonAtom] using hAlign)
+      hBytes (by simp [vecPod4EmplaceBackCanonAtom]) hCompat hPairs
+  · simp [hEq] at hLen
+
+/-- Transport `AtomVeneersLoaded real pl` onto `vecPod4EmplaceBackCanonAtom` under
+    `vecPod4DeadRelocPlacement`. -/
+theorem atomVeneersLoaded_of_vecPod4EmplaceBackDeadAgnostic_match {real : CodeAtom}
+    {pl : LinkPlacement}
+    (hMatch : isVecPod4EmplaceBackDeadAgnosticAtom real = true) :
+    AtomVeneersLoaded real pl ⊢
+      AtomVeneersLoaded vecPod4EmplaceBackCanonAtom
+        (vecPod4DeadRelocPlacement pl canonVecPod4EmplaceBackId real.id
+          (real.relocs.getD 3 vecPod4DummyReloc)
+          (real.relocs.getD 4 vecPod4DummyReloc)) := by
+  unfold isVecPod4EmplaceBackDeadAgnosticAtom at hMatch
+  simp only [Bool.and_eq_true, beq_iff_eq] at hMatch
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨_, hLen⟩, hR0⟩, hR1⟩, hR2⟩, hO3⟩, hK3⟩, hO4⟩, hK4⟩, _⟩ := hMatch
+  rcases hEq : real.relocs with _ | ⟨r0, _ | ⟨r1, _ | ⟨r2, _ | ⟨r3, _ | ⟨r4, _ | _⟩⟩⟩⟩⟩
+  · simp [hEq] at hLen
+  · simp [hEq] at hLen
+  · simp [hEq] at hLen
+  · simp [hEq] at hLen
+  · simp [hEq] at hLen
+  · simp only [hEq, List.getD_cons_zero, List.getD_cons_succ] at hR0 hR1 hR2 hO3 hK3 hO4 hK4 ⊢
+    subst hR0; subst hR1; subst hR2
+    unfold AtomVeneersLoaded
+    refine pers_mono (sepForall_intro fun r => sepForall_intro fun v => sepImp_intro ?_)
+    refine pure_sepConj_elim_right fun ⟨hmem, _, hven⟩ => ?_
+    have hElim : ∀ (r' : RelocSite), r' ∈ real.relocs →
+        (r'.kind = .call26 ∨ r'.kind = .jump26) →
+        pl.veneerAt real.id r'.offset = some v →
+        (∀ₛ (r0 : RelocSite) (v0 : BitVec 64),
+          ⌜r0 ∈ real.relocs ∧ (r0.kind = .call26 ∨ r0.kind = .jump26) ∧
+           pl.veneerAt real.id r0.offset = some v0⌝ -∗
+          (⌜v0.toNat % 4 = 0⌝ ∗ VeneerLoaded v0 (pl.resolveTarget r0.target r0.addend))) ⊢
+        (⌜v.toNat % 4 = 0⌝ ∗ VeneerLoaded v (pl.resolveTarget r'.target r'.addend)) := by
+      intro r' hM hK hV
+      exact Entails.trans (Entails.trans (sepForall_elim _ r') (sepForall_elim _ v))
+        (Entails.trans (Entails.of_eq (sepConj_emp _).symm)
+          (Entails.trans (sepConj_mono_right _ (pure_intro ⟨hM, hK, hV⟩)) (sepImp_mp _ _)))
+    have hIdEq : vecPod4EmplaceBackCanonAtom.id = canonVecPod4EmplaceBackId := rfl
+    rw [hIdEq, vecPod4DeadRelocPlacement_veneerAt] at hven
+    simp only [vecPod4EmplaceBackCanonAtom, List.mem_cons, List.not_mem_nil, or_false] at hmem
+    rcases hmem with rfl | rfl | rfl | rfl | rfl <;> dsimp only [] at hven ⊢
+    · have hres : (vecPod4DeadRelocPlacement pl canonVecPod4EmplaceBackId real.id r3 r4).resolveTarget (.sym "_Znwm" false) 0 =
+          pl.resolveTarget (.sym "_Znwm" false) 0 := by
+        simp [LinkPlacement.resolveTarget, LinkPlacement.targetBase]
+      rw [hres]
+      exact hElim { offset := 0x70, kind := .call26, target := .sym "_Znwm" false, addend := 0 }
+        (by simp [hEq]) (Or.inl rfl) hven
+    · have hres : (vecPod4DeadRelocPlacement pl canonVecPod4EmplaceBackId real.id r3 r4).resolveTarget (.sym "memcpy" false) 0 =
+          pl.resolveTarget (.sym "memcpy" false) 0 := by
+        simp [LinkPlacement.resolveTarget, LinkPlacement.targetBase]
+      rw [hres]
+      exact hElim { offset := 0x94, kind := .call26, target := .sym "memcpy" false, addend := 0 }
+        (by simp [hEq]) (Or.inl rfl) hven
+    · have hres : (vecPod4DeadRelocPlacement pl canonVecPod4EmplaceBackId real.id r3 r4).resolveTarget (.sym "_ZdlPvm" false) 0 =
+          pl.resolveTarget (.sym "_ZdlPvm" false) 0 := by
+        simp [LinkPlacement.resolveTarget, LinkPlacement.targetBase]
+      rw [hres]
+      exact hElim { offset := 0xac, kind := .call26, target := .sym "_ZdlPvm" false, addend := 0 }
+        (by simp [hEq]) (Or.inl rfl) hven
+    · have hres : (vecPod4DeadRelocPlacement pl canonVecPod4EmplaceBackId real.id r3 r4).resolveTarget
+          (.sym vecPod4ThrowLengthErrorSym true) 0 = pl.resolveTarget r3.target r3.addend := by
+        simp [vecPod4DeadRelocPlacement, LinkPlacement.resolveTarget, LinkPlacement.targetBase]
+      rw [hres]; exact hElim r3 (by simp [hEq]) (Or.inl hK3) (by simpa [hO3] using hven)
+    · have hres : (vecPod4DeadRelocPlacement pl canonVecPod4EmplaceBackId real.id r3 r4).resolveTarget
+          (.sym stdThrowBadArrayNewLengthSym true) 0 = pl.resolveTarget r4.target r4.addend := by
+        simp [vecPod4DeadRelocPlacement, vecPod4ThrowLengthErrorSym, stdThrowBadArrayNewLengthSym,
+          LinkPlacement.resolveTarget, LinkPlacement.targetBase]
+      rw [hres]; exact hElim r4 (by simp [hEq]) (Or.inl hK4) (by simpa [hO4] using hven)
+  · simp [hEq] at hLen
+
+/-- Transport `CodeAtomLoaded real pl` onto `vecPod4ZeroEmplaceBackCanonAtom` under
+    `vecPod4DeadRelocPlacement`, allowing arbitrary `.call26` dead relocations at `0xc8`/`0xcc`. -/
+theorem codeAtomLoaded_of_vecPod4ZeroEmplaceBackDeadAgnostic_match {real : CodeAtom}
+    {pl : LinkPlacement}
+    (hMatch : isVecPod4ZeroEmplaceBackDeadAgnosticAtom real = true) :
+    CodeAtomLoaded real pl ⊢
+      CodeAtomLoaded vecPod4ZeroEmplaceBackCanonAtom
+        (vecPod4DeadRelocPlacement pl canonVecPod4ZeroEmplaceBackId real.id
+          (real.relocs.getD 3 vecPod4DummyReloc)
+          (real.relocs.getD 4 vecPod4DummyReloc)) := by
+  unfold isVecPod4ZeroEmplaceBackDeadAgnosticAtom at hMatch
+  simp only [Bool.and_eq_true, beq_iff_eq] at hMatch
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨hBytes, hLen⟩, hR0⟩, hR1⟩, hR2⟩, hO3⟩, hK3⟩, hO4⟩, hK4⟩, hAlign⟩ := hMatch
+  rcases hEq : real.relocs with _ | ⟨r0, _ | ⟨r1, _ | ⟨r2, _ | ⟨r3, _ | ⟨r4, _ | _⟩⟩⟩⟩⟩
+  · simp [hEq] at hLen
+  · simp [hEq] at hLen
+  · simp [hEq] at hLen
+  · simp [hEq] at hLen
+  · simp [hEq] at hLen
+  · simp only [hEq, List.getD_cons_zero, List.getD_cons_succ] at hR0 hR1 hR2 hO3 hK3 hO4 hK4 ⊢
+    subst hR0; subst hR1; subst hR2
+    have hCompat : ListForall₂
+        (RelocCompat pl
+          (vecPod4DeadRelocPlacement pl canonVecPod4ZeroEmplaceBackId real.id r3 r4)
+          real.id vecPod4ZeroEmplaceBackCanonAtom.id)
+        real.relocs vecPod4ZeroEmplaceBackCanonAtom.relocs := by
+      rw [hEq]
+      simp only [vecPod4ZeroEmplaceBackCanonAtom]
+      refine ListForall₂.cons ?_ (ListForall₂.cons ?_ (ListForall₂.cons ?_
+        (ListForall₂.cons ?_ (ListForall₂.cons ?_ ListForall₂.nil))))
+      all_goals
+        simp [RelocCompat, vecPod4DeadRelocPlacement, vecPod4ThrowLengthErrorSym,
+          stdThrowBadArrayNewLengthSym, vectorIdMap1, canonVecPod4ZeroEmplaceBackId,
+          LinkPlacement.resolveTarget, LinkPlacement.targetBase, LinkPlacement.isUndefWeakTarget,
+          Arm64.Obj.RelocKind.isGotOrTlsIe, hO3, hK3, hO4, hK4]
+    have hPairs : relocPairTargetsAgree real.relocs vecPod4ZeroEmplaceBackCanonAtom.relocs = true := by
+      rw [hEq]
+      simp [relocPairTargetsAgree, vecPod4ZeroEmplaceBackCanonAtom, isRelaxPairHead,
+        Arm64.Obj.RelocKind.isGotOrTlsIe, hK3, hK4]
+    exact CodeAtomLoaded.transport (by simpa [vecPod4ZeroEmplaceBackCanonAtom] using hAlign)
+      hBytes (by simp [vecPod4ZeroEmplaceBackCanonAtom]) hCompat hPairs
+  · simp [hEq] at hLen
+
+/-- Transport `AtomVeneersLoaded real pl` onto `vecPod4ZeroEmplaceBackCanonAtom` under
+    `vecPod4DeadRelocPlacement`. -/
+theorem atomVeneersLoaded_of_vecPod4ZeroEmplaceBackDeadAgnostic_match {real : CodeAtom}
+    {pl : LinkPlacement}
+    (hMatch : isVecPod4ZeroEmplaceBackDeadAgnosticAtom real = true) :
+    AtomVeneersLoaded real pl ⊢
+      AtomVeneersLoaded vecPod4ZeroEmplaceBackCanonAtom
+        (vecPod4DeadRelocPlacement pl canonVecPod4ZeroEmplaceBackId real.id
+          (real.relocs.getD 3 vecPod4DummyReloc)
+          (real.relocs.getD 4 vecPod4DummyReloc)) := by
+  unfold isVecPod4ZeroEmplaceBackDeadAgnosticAtom at hMatch
+  simp only [Bool.and_eq_true, beq_iff_eq] at hMatch
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨_, hLen⟩, hR0⟩, hR1⟩, hR2⟩, hO3⟩, hK3⟩, hO4⟩, hK4⟩, _⟩ := hMatch
+  rcases hEq : real.relocs with _ | ⟨r0, _ | ⟨r1, _ | ⟨r2, _ | ⟨r3, _ | ⟨r4, _ | _⟩⟩⟩⟩⟩
+  · simp [hEq] at hLen
+  · simp [hEq] at hLen
+  · simp [hEq] at hLen
+  · simp [hEq] at hLen
+  · simp [hEq] at hLen
+  · simp only [hEq, List.getD_cons_zero, List.getD_cons_succ] at hR0 hR1 hR2 hO3 hK3 hO4 hK4 ⊢
+    subst hR0; subst hR1; subst hR2
+    unfold AtomVeneersLoaded
+    refine pers_mono (sepForall_intro fun r => sepForall_intro fun v => sepImp_intro ?_)
+    refine pure_sepConj_elim_right fun ⟨hmem, _, hven⟩ => ?_
+    have hElim : ∀ (r' : RelocSite), r' ∈ real.relocs →
+        (r'.kind = .call26 ∨ r'.kind = .jump26) →
+        pl.veneerAt real.id r'.offset = some v →
+        (∀ₛ (r0 : RelocSite) (v0 : BitVec 64),
+          ⌜r0 ∈ real.relocs ∧ (r0.kind = .call26 ∨ r0.kind = .jump26) ∧
+           pl.veneerAt real.id r0.offset = some v0⌝ -∗
+          (⌜v0.toNat % 4 = 0⌝ ∗ VeneerLoaded v0 (pl.resolveTarget r0.target r0.addend))) ⊢
+        (⌜v.toNat % 4 = 0⌝ ∗ VeneerLoaded v (pl.resolveTarget r'.target r'.addend)) := by
+      intro r' hM hK hV
+      exact Entails.trans (Entails.trans (sepForall_elim _ r') (sepForall_elim _ v))
+        (Entails.trans (Entails.of_eq (sepConj_emp _).symm)
+          (Entails.trans (sepConj_mono_right _ (pure_intro ⟨hM, hK, hV⟩)) (sepImp_mp _ _)))
+    have hIdEq : vecPod4ZeroEmplaceBackCanonAtom.id = canonVecPod4ZeroEmplaceBackId := rfl
+    rw [hIdEq, vecPod4DeadRelocPlacement_veneerAt] at hven
+    simp only [vecPod4ZeroEmplaceBackCanonAtom, List.mem_cons, List.not_mem_nil, or_false] at hmem
+    rcases hmem with rfl | rfl | rfl | rfl | rfl <;> dsimp only [] at hven ⊢
+    · have hres : (vecPod4DeadRelocPlacement pl canonVecPod4ZeroEmplaceBackId real.id r3 r4).resolveTarget (.sym "_Znwm" false) 0 =
+          pl.resolveTarget (.sym "_Znwm" false) 0 := by
+        simp [LinkPlacement.resolveTarget, LinkPlacement.targetBase]
+      rw [hres]
+      exact hElim { offset := 0x6c, kind := .call26, target := .sym "_Znwm" false, addend := 0 }
+        (by simp [hEq]) (Or.inl rfl) hven
+    · have hres : (vecPod4DeadRelocPlacement pl canonVecPod4ZeroEmplaceBackId real.id r3 r4).resolveTarget (.sym "memcpy" false) 0 =
+          pl.resolveTarget (.sym "memcpy" false) 0 := by
+        simp [LinkPlacement.resolveTarget, LinkPlacement.targetBase]
+      rw [hres]
+      exact hElim { offset := 0x8c, kind := .call26, target := .sym "memcpy" false, addend := 0 }
+        (by simp [hEq]) (Or.inl rfl) hven
+    · have hres : (vecPod4DeadRelocPlacement pl canonVecPod4ZeroEmplaceBackId real.id r3 r4).resolveTarget (.sym "_ZdlPvm" false) 0 =
+          pl.resolveTarget (.sym "_ZdlPvm" false) 0 := by
+        simp [LinkPlacement.resolveTarget, LinkPlacement.targetBase]
+      rw [hres]
+      exact hElim { offset := 0xa4, kind := .call26, target := .sym "_ZdlPvm" false, addend := 0 }
+        (by simp [hEq]) (Or.inl rfl) hven
+    · have hres : (vecPod4DeadRelocPlacement pl canonVecPod4ZeroEmplaceBackId real.id r3 r4).resolveTarget
+          (.sym vecPod4ThrowLengthErrorSym true) 0 = pl.resolveTarget r3.target r3.addend := by
+        simp [vecPod4DeadRelocPlacement, LinkPlacement.resolveTarget, LinkPlacement.targetBase]
+      rw [hres]; exact hElim r3 (by simp [hEq]) (Or.inl hK3) (by simpa [hO3] using hven)
+    · have hres : (vecPod4DeadRelocPlacement pl canonVecPod4ZeroEmplaceBackId real.id r3 r4).resolveTarget
+          (.sym stdThrowBadArrayNewLengthSym true) 0 = pl.resolveTarget r4.target r4.addend := by
+        simp [vecPod4DeadRelocPlacement, vecPod4ThrowLengthErrorSym, stdThrowBadArrayNewLengthSym,
+          LinkPlacement.resolveTarget, LinkPlacement.targetBase]
+      rw [hres]; exact hElim r4 (by simp [hEq]) (Or.inl hK4) (by simpa [hO4] using hven)
+  · simp [hEq] at hLen
 
 end VerifiedLibraries.Libcxx.Vector
 
@@ -1841,5 +2364,39 @@ private example : isVecPod8AssignWithSizeAtom vecPod8AssignWithSizeCanonAtom = t
 private example : isVecPod8ReserveAtom vecPod8ReserveCanonAtom = true := by decide
 
 private example : isVecPod16InsertWithSizeAtom vecPod16InsertWithSizeCanonAtom = true := by decide
+
+private example : isVecPod4EmplaceBackAtom vecPod4EmplaceBackCanonAtom = true := by decide
+
+private example : isVecPod4ZeroEmplaceBackAtom vecPod4ZeroEmplaceBackCanonAtom = true := by decide
+
+private example : isVecPod4EmplaceBackDeadAgnosticAtom vecPod4EmplaceBackCanonAtom = true := by decide
+
+private example : isVecPod4ZeroEmplaceBackDeadAgnosticAtom vecPod4ZeroEmplaceBackCanonAtom = true := by decide
+
+private example :
+    isVecPod4EmplaceBackDeadAgnosticAtom
+      { vecPod4EmplaceBackCanonAtom with
+        id := ⟨"other_obj", 22⟩
+        relocs := [
+          { offset := 0x70, kind := .call26, target := .sym "_Znwm" false, addend := 0 },
+          { offset := 0x94, kind := .call26, target := .sym "memcpy" false, addend := 0 },
+          { offset := 0xac, kind := .call26, target := .sym "_ZdlPvm" false, addend := 0 },
+          { offset := 0xd0, kind := .call26, target := .atom ⟨"other_obj", 23⟩ 0, addend := 0 },
+          { offset := 0xd4, kind := .call26, target := .sym "_ZSt28__throw_bad_array_new_lengthB9nin220108v" true, addend := 0 }
+        ] } = true := by
+  decide
+
+private example :
+    isVecPod4ZeroEmplaceBackDeadAgnosticAtom
+      { vecPod4ZeroEmplaceBackCanonAtom with
+        id := ⟨"other_obj", 24⟩
+        relocs := [
+          { offset := 0x6c, kind := .call26, target := .sym "_Znwm" false, addend := 0 },
+          { offset := 0x8c, kind := .call26, target := .sym "memcpy" false, addend := 0 },
+          { offset := 0xa4, kind := .call26, target := .sym "_ZdlPvm" false, addend := 0 },
+          { offset := 0xc8, kind := .call26, target := .atom ⟨"other_obj", 25⟩ 0, addend := 0 },
+          { offset := 0xcc, kind := .call26, target := .sym "_ZSt28__throw_bad_array_new_lengthB9nin220108v" true, addend := 0 }
+        ] } = true := by
+  decide
 
 end VerifiedLibraries.Libcxx.Vector

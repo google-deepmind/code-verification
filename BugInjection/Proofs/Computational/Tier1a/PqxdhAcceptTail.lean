@@ -661,7 +661,8 @@ theorem pqxdhMut_lowerSound_of_check {onExit : ProcessOutcome → Prop} {pl : Li
     (hcode : ctx ⊢ CodeAtomLoaded atom pl)
     (hnoVen : ∀ off, pl.veneerAt atom.id off = none)
     (hchk : checkArm64AtomNoTpidr atom pqxdhAccept_ccTable pqxdhAccept_hints fn = true)
-    (hNoJump26 : atom.relocs.all (fun r => r.kind != .jump26) = true) :
+    (hNoJump26 : atom.relocs.all (fun r => r.kind != .jump26) = true)
+    (hNoStxr : ProofLib.V4.fnHasNoStoreExcl fn = true := by decide +kernel) :
     Arm64AbiLowerSoundTermNoTpidrWith onExit (pl.atomAddr atom.id) ctx
       (machEnvCtx onExit ctx (pqxdhMutExt pl F kyberDecaps m) (pqxdhMutStackOf m) .sysv)
       pqxdhAccept_cc (4944 + pqxdhAcceptSubStack m) .sysv
@@ -682,6 +683,7 @@ theorem pqxdhMut_lowerSound_of_check {onExit : ProcessOutcome → Prop} {pl : Li
     hcode hven hPair.1 hPair.2
     (fun _ _ => Nat.le_refl _)
     (hCalls := ?_) (hDataRefs := ?_) (hSyms := ?_) (hTailTop := Or.inr (Or.inl hNoJump26))
+    (hNoStxr := hNoStxr)
   · intro desc calleeCc sig spec hmem hlk hsig hcall
     dsimp only [pqxdhAccept_hints] at hmem
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem

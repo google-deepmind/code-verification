@@ -134,7 +134,7 @@ private theorem agreeExcept_af_preserves {rb rb' : X86Regs}
     rb'.regs = rb.regs ∧ rb'.xmms = rb.xmms ∧ rb'.mxcsr = rb.mxcsr ∧
     rb'.rflags.df = rb.rflags.df ∧ rb'.rflags.zf = rb.rflags.zf ∧
     rb'.rflags.sf = rb.rflags.sf ∧ rb'.rflags.cf = rb.rflags.cf := by
-  rcases h with ⟨hregs, hxmms, ⟨hcf, _, _, hzf, hsf, _, hdf⟩, hmx⟩
+  rcases h with ⟨hregs, hxmms, ⟨hcf, _, _, hzf, hsf, _, hdf⟩, hmx, _⟩
   refine ⟨?_, hxmms, hmx, hdf.symm, (hzf rfl).symm, (hsf rfl).symm, (hcf rfl).symm⟩
   apply RegFile.ext
   all_goals first

@@ -447,7 +447,7 @@ private theorem bug02_commit_and_session_fsView (serBs : List (BitVec 8))
         identityPeers := [(bytesOfString peerAddr.name, (⟨⟨certPk6⟩⟩ : IdentityKey).publicKey.serialize)],
         sessions := [(addressTextBytes (bytesOfString peerAddr.name) (BitVec.ofNat 8 peerAddr.device), serBs)] }
     CommitStoresValid (initFsState pi).tree stStores ∧
-    fsView { initFsState pi with tree := commitStoresTree (initFsState pi).tree stStores }
+    fsView ((initFsState pi).setTree (commitStoresTree (initFsState pi).tree stStores))
       (sessionFile peerAddr) = some serBs := by
   intro pi peerAddr stStores
   have hpair := validAddressPair_partyAddress
@@ -821,18 +821,16 @@ private theorem bug02_init_eval_and_ne_abstract
           sessions := [(addressTextBytes (bytesOfString (partyAddress .B).name)
             (BitVec.ofNat 8 (partyAddress .B).device), serBug)] } ∧
       fsView
-        { fs0 with
-          tree := commitStoresTree fs0.tree
+        (fs0.setTree (commitStoresTree fs0.tree
             { identityPeers := [(bytesOfString (partyAddress .B).name, peerIkBs)],
               sessions := [(addressTextBytes (bytesOfString (partyAddress .B).name)
-                (BitVec.ofNat 8 (partyAddress .B).device), serBug)] } }
+                (BitVec.ofNat 8 (partyAddress .B).device), serBug)] }))
         (sessionFile (partyAddress .B)) = some serBug)
     (hclean_fs : fsView
-        { fs0 with
-          tree := commitStoresTree fs0.tree
+        (fs0.setTree (commitStoresTree fs0.tree
             { identityPeers := [(bytesOfString (partyAddress .B).name, peerIkBs)],
               sessions := [(addressTextBytes (bytesOfString (partyAddress .B).name)
-                (BitVec.ofNat 8 (partyAddress .B).device), serClean)] } }
+                (BitVec.ofNat 8 (partyAddress .B).device), serClean)] }))
         (sessionFile (partyAddress .B)) = some serClean)
     (hclean_exp : cliExecEval (cliRunEval (concreteHrmModelOps cliProtocolOps cliStoresSpqrOps
         0 0 (fun _ => 0) (fun _ => 0) 0)) (Cmd.init (partyAddress .B) bundleDir) fs0 tape [] = expOut)
@@ -862,7 +860,7 @@ private theorem bug02_init_eval_and_ne_abstract
       injection hok with h'; rcases Prod.mk.inj h' with ⟨rfl, _⟩; exact hcomm.1)
   have hev_clean : cliExecEval (cliRunEval (concreteHrmModelOps cliProtocolOps cliStoresSpqrOps
       0 0 (fun _ => 0) (fun _ => 0) 0)) cmd fs0 tape [] =
-      Outcome.exited 0 [] (fsView { fs0 with tree := commitStoresTree fs0.tree stClean }) := by
+      Outcome.exited 0 [] (fsView (fs0.setTree (commitStoresTree fs0.tree stClean))) := by
     unfold cliExecEval
     rw [show LibsignalBinary.Proofs.Cli.ExtDepsTypes.parseCliAddress
           CryptoVerification.LibsignalTripleRatchetRepr.uuidTryParse

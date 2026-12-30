@@ -18,6 +18,7 @@ public import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Defs -- proof-setup: al
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.MlKemCorrectProofs
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Deser12Base
 import ProofLib.Arm64.Sep.Tactics
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # ProofLib V5 Phase 1 for `neon::kyber_encapsulate` (`b0..b10` -> `b11`)
@@ -50,6 +51,7 @@ set_option autoImplicit false
 public section
 
 namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberEncV5Prologue
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64 (leBytes32 leBytes64 leBytes128)
 open Arm64.Process (ProcessOutcome)
@@ -828,7 +830,7 @@ private theorem bufFuncMReaches_of_stepByteOps
                   | _ => simp [hAddr] at hOp
               | _ => simp [hAddr] at hOp
           | undef _ | assert _ | loadAtm _ _ _ | storeAtm _ _ _ _ | rmwAtm _ _ _ _ _
-          | casAtm _ _ _ _ _ _ | storeExcl _ _ _ _ | call _ _ _ | callInd _ _ _
+          | casAtm _ _ _ _ _ _ | loadExcl _ _ _ | storeExcl _ _ _ _ | call _ _ _ | callInd _ _ _
           | syscall _ _ | isaRaw _ _ => simp [stepByteOp] at hOp
 
 private theorem arm64WpFuncM_of_stepByteOps
@@ -1118,7 +1120,7 @@ private theorem wpOps_of_stepUninitOps
                         exact AtomSep.sepConj_mono (AtomSep.sepImp_elim (Entails.refl _)) (Entails.refl F)
               | _ => simp [hAddr] at hOp
           | undef _ | assert _ | load _ _ | loadAtm _ _ _ | storeAtm _ _ _ _ | rmwAtm _ _ _ _ _
-          | casAtm _ _ _ _ _ _ | storeExcl _ _ _ _ | call _ _ _ | callInd _ _ _
+          | casAtm _ _ _ _ _ _ | loadExcl _ _ _ | storeExcl _ _ _ _ | call _ _ _ | callInd _ _ _
           | syscall _ _ | isaRaw _ _ => simp [stepUninitOp] at hOp
 
 private theorem wpOps_load_materialize_cells
@@ -1949,7 +1951,7 @@ private theorem bufFuncMReaches_of_stepPureStoreOps
                       · simp at hOp
               | _ => simp [hAddr] at hOp
           | undef _ | assert _ | load _ _ | loadAtm _ _ _ | storeAtm _ _ _ _ | rmwAtm _ _ _ _ _
-          | casAtm _ _ _ _ _ _ | storeExcl _ _ _ _ | call _ _ _ | callInd _ _ _
+          | casAtm _ _ _ _ _ _ | loadExcl _ _ _ | storeExcl _ _ _ _ | call _ _ _ | callInd _ _ _
           | syscall _ _ | isaRaw _ _ => simp [stepPureStoreOp] at hOp
 
 private theorem arm64WpFuncM_of_stepPureStoreOps

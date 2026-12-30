@@ -30,13 +30,10 @@ namespace LibsignalBinary.Proofs.Cli.LinkPanicHookFmt2
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open AtomSep (AbiSpec AbiCallOk CodeAtomLoaded Dfrac Entails SepPersistent SepProp emp ptsTo
-  ptsToU32)
+open AtomSep (AbiSpec AbiCallOk Dfrac Entails SepPersistent SepProp emp ptsTo ptsToU32)
 open AtomSep.ObjLink (CodeAtom LinkPlacement RODataAtomLoaded roDataAtomLoaded_extract_slice)
 open VerifiedLibraries.RustStd (FmtWriteVtable defaultFmtFlags fmtArgSpec formatterBytes
-  lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_203Atom
-  rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter12pad_integralAtom
-  rNvNvMsa_NtCs2kXltWtc1W_4core3fmtNtB7_9Formatter12pad_integral12write_prefixAtom)
+  lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_203Atom)
 open VerifiedLibraries.RustStd.Pure (decDigitsLut)
 open LibsignalBinary.Proofs.Runtime.PanicHookSpec (PanicHookLoadedCtx PanicHookPlacement
   PanicHookChunk4 PanicHookChunk5)

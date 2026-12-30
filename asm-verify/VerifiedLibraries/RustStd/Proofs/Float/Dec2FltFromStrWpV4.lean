@@ -9,17 +9,14 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Upper
-public import ProofLib.Core.V4.Tactics
-public import VerifiedLibraries.RustStd.Proofs.CcTable
-public import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.RustStd.Proofs.Pure.Float.Dec2FltModel
 public import VerifiedLibraries.RustStd.Proofs.Pure.Float.Dec2FltTables
 public import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltBase
 public import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltLemire
 public import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltFromStrV4
 public import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltFromStrV4Ops
-public import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltV4
+import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltV4
 import VerifiedLibraries.RustStd.Proofs.Pure.Float.Dec2FltDecimal
 import VerifiedLibraries.RustStd.Proofs.Pure.Float.Dec2FltDecimalSound
 import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltV4Ops
@@ -40,7 +37,7 @@ public section
 namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.RustStd.Pure.Float
 open VerifiedLibraries.RustStd.Pure.Float.Dec2Flt
 
@@ -891,7 +888,7 @@ private theorem ffs_blk11_wp
           refine wpOps_load_u64_slice_erased envCtx cfg ab onExit 0 _ _ _ _ intPow10Addr .discarded
             intPow10Bytes (8 * k) (intPow10 k) (by v4_eval; exact hAddr30) (by omega)
             (by rw [hIntPow10Len]; exact hIntPow10Va) (hIntPow10Slice k hk) ?_
-          refine wpOps_cons_umulh_erased rfl ?_
+          refine ProofLib.Arm64.V5.wpOps_isaRaw_umulh (A := arm64V4Arch) rfl ?_
           refine wpOps_skipPure_direct rfl ?_
           apply wpOps_nil_erased; apply wpTerm_condBr_erased; v4_eval
           refine Entails.trans (by sep_perm :

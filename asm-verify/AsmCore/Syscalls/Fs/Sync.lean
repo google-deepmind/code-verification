@@ -92,14 +92,14 @@ def execFtruncate (_abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : 
               | some inode =>
                 match inode.content with
                 | .opaqueFile _ =>
-                  let fs' := { os.fs with tree := os.fs.tree.setInode desc.ino (some { inode with content := .opaqueFile newLen }) }
+                  let fs' := os.fs.setTree (os.fs.tree.setInode desc.ino (some { inode with content := .opaqueFile newLen }))
                   let os1 := os.setFs fs'
                   let os' := match path? with
                     | some path => os1.appendTrace [.fileChanged path.toPathString]
                     | none => os1
                   SyscallResult.retVal mem os' 0#64
                 | .file bs =>
-                  let fs' := { os.fs with tree := os.fs.tree.setInode desc.ino (some { inode with content := .file (truncateFileBytes bs newLen) }) }
+                  let fs' := os.fs.setTree (os.fs.tree.setInode desc.ino (some { inode with content := .file (truncateFileBytes bs newLen) }))
                   let os1 := os.setFs fs'
                   let os' := match path? with
                     | some path => os1.appendTrace [.fileChanged path.toPathString]
@@ -108,7 +108,7 @@ def execFtruncate (_abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : 
                 | _ =>
                   SyscallResult.retVal mem os 0#64
               | none =>
-                let fs' := { os.fs with tree := os.fs.tree.setInode desc.ino (some (FsInode.ofFsEntry (.file (List.replicate newLen 0#8)))) }
+                let fs' := os.fs.setTree (os.fs.tree.setInode desc.ino (some (FsInode.ofFsEntry (.file (List.replicate newLen 0#8)))))
                 let os1 := os.setFs fs'
                 let os' := match path? with
                   | some path => os1.appendTrace [.fileChanged path.toPathString]
@@ -130,7 +130,7 @@ def execFsync (_abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : Linu
   | .ok (fd, desc) =>
     match desc.kind with
     | .oPath => SyscallResult.retVal mem os (-EBADF)
-    | .socket _ | .devUrandom => SyscallResult.retVal mem os (-EINVAL)
+    | .socket _ | .devUrandom | .eventfd _ | .epoll _ | .pipeEnd _ _ => SyscallResult.retVal mem os (-EINVAL)
     | .memfd | .localDir | .localFile => SyscallResult.retVal mem os 0#64
     | .stdio =>
       match os.fs.stdioKindOf fd desc with

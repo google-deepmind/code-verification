@@ -35,7 +35,6 @@ public import VerifiedLibraries.MuslRust.Proofs.Scan.ScanIntPure
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 600000
 
 namespace VerifiedLibraries.MuslRust
 

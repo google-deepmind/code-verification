@@ -50,14 +50,15 @@ namespace Symbolic.BugInjection.Proofs.CliExec.Stage1HookRules
 open Arm64
 open AtomSep (
   AbiCallOk AbiSpec Entails GroundHoldsAt MachineRegs Reaches SepNoStop SepPersistent SepProp
-  SigStateInvState StackBelow UserVaMappedMem bupd_frame_r bupd_mono memPool ptsTo ptsToU8
-  ptsToU32 ptsToU64 pure_sepConj_elim_left pure_sepConj_intro_left pure_sepConj_intro_right
-  regsOwn sepConj_comm sepConj_elim_left sepConj_elim_right sepConj_emp sepConj_mono
-  sepConj_mono_left sepConj_mono_right sepExists_intro tpidrOwn
+  SigStateInvState StackBelow UserVaMappedMem bupd_frame_r bupd_mono cpuProfileOwn
+  cpuSha512_of_profile memPool ptsTo ptsToU8 ptsToU32 ptsToU64 pure_sepConj_elim_left
+  pure_sepConj_intro_left pure_sepConj_intro_right regsOwn sepConj_comm sepConj_elim_left
+  sepConj_elim_right sepConj_emp sepConj_mono sepConj_mono_left sepConj_mono_right sepExists_intro
+  tpidrOwn
 )
 open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open ProofLib.Arm64.FastExec (
-  NoSvcInMem groundHoldsAt_ptsTo_full_readBytes maskMem stepReaches_mono
+  NoSvcInMem groundHoldsAt_ptsTo_full_readBytes maskMem monStepReachesTrace_mono
 )
 open CryptoGames.LibsignalSession (PublicKey)
 open VerifiedLibraries.MuslRust (
@@ -110,7 +111,7 @@ open LibsignalBinary.Proofs.HookDischarge.CryptoSha512.Sha512Math (
   chunks128_eq_map_range
 )
 open Symbolic.BugInjection.Proofs.CliExec.StageHookBase (
-  StageHookPost abiCallOk_slices_stepReaches abiCallOk_sret_stepReaches
+  StageHookPost abiCallOk_slices_stepReaches_cpu abiCallOk_sret_stepReaches
   leBytes32_read32_eq_readBytes4 ptsTo_stack_bupd_stackBelow readBytes_length roListSep
   rwListDom rwListSep
 )
@@ -146,7 +147,7 @@ private theorem encodeAuxvPairs_length (pairs : List (BitVec 64 × BitVec 64)) :
 /-- `Arm64.State`-level `StepReaches Program.pureMem` hook transition rule for
     `x25519_dalek::x25519::StaticSecret::diffie_hellman` (`stackNeed = 1808`). -/
 theorem hook_x25519_dh_stepReaches
-    {s0 : State} {pl : LinkPlacement} {frozenDom : BitVec 64 → Bool}
+    {s0 : State} {pl : LinkPlacement} {frozenDom : BitVec 64 → Bool} {mon : Bool} {tr : List Effect}
     {skPtr pkPtr sretPtr : BitVec 64} {skBs pkBs : List (BitVec 8)}
     (hrun : s0.status = .Running)
     (hpc : s0.pc = pl.symAddr x25519DiffieHellmanSym)
@@ -189,10 +190,17 @@ theorem hook_x25519_dh_stepReaches
       first
       | rfl
       | (with_reducible assumption)
-      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
-    StepReaches Program.pureMem (fun sf =>
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (exact _root_.ProofLib.Arm64.FastExec.Arm64PartialFastState.Agrees.pendingMovprfx
+          (by with_reducible assumption))
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
+    Arm64.Process.MonStepReachesTrace Program.pureMem (fun _ sf _ =>
       Stage1HookPost (x25519DhWritableDom s0.sp sretPtr) s0 sf ∧
-      sf.mem.readBytes sretPtr 32 = CryptoGames.RFC7748.x25519 skBs pkBs) s0 := by
+      sf.mem.readBytes sretPtr 32 = CryptoGames.RFC7748.x25519 skBs pkBs) mon s0 tr := by
   let spec : AbiSpec := x25519Rfc7748DhCallSpec 1808 skPtr pkPtr sretPtr .discarded .discarded skBs pkBs
   have : ∀ rb', SepNoStop (spec.post (MachineRegs.ofState s0) rb') := fun _ => by
     dsimp only [spec, x25519Rfc7748DhCallSpec]; infer_instance
@@ -222,7 +230,7 @@ theorem hook_x25519_dh_stepReaches
       rcases hr with rfl | rfl
       · exact sepConj_elim_left _ _
       · exact Entails.trans (sepConj_elim_right _ _) (sepConj_elim_left _ _))
-    hicache hfpcr
+    hicache hfpcr hmov
   dsimp only [spec, x25519Rfc7748DhCallSpec, roListSep]
   simp only [sepConj_emp]
   exact pure_sepConj_intro_left
@@ -239,7 +247,7 @@ theorem hook_x25519_dh_stepReaches
 /-- `Arm64.State`-level `StepReaches Program.pureMem` hook transition rule for
     `libsignal_core::curve::curve25519::PrivateKey::derive_public_key_bytes` (`stackNeed = 1920`). -/
 theorem hook_derive_pk_stepReaches
-    {s0 : State} {pl : LinkPlacement} {frozenDom : BitVec 64 → Bool}
+    {s0 : State} {pl : LinkPlacement} {frozenDom : BitVec 64 → Bool} {mon : Bool} {tr : List Effect}
     {skPtr sretPtr : BitVec 64} {skBs : List (BitVec 8)}
     (hrun : s0.status = .Running)
     (hpc : s0.pc = pl.symAddr derivePublicKeyBytesSym)
@@ -278,10 +286,17 @@ theorem hook_derive_pk_stepReaches
       first
       | rfl
       | (with_reducible assumption)
-      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
-    StepReaches Program.pureMem (fun sf =>
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (exact _root_.ProofLib.Arm64.FastExec.Arm64PartialFastState.Agrees.pendingMovprfx
+          (by with_reducible assumption))
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
+    Arm64.Process.MonStepReachesTrace Program.pureMem (fun _ sf _ =>
       Stage1HookPost (derivePkWritableDom s0.sp sretPtr) s0 sf ∧
-      sf.mem.readBytes sretPtr 32 = CryptoGames.RFC7748.x25519Pubkey skBs) s0 := by
+      sf.mem.readBytes sretPtr 32 = CryptoGames.RFC7748.x25519Pubkey skBs) mon s0 tr := by
   let spec : AbiSpec := x25519PublicFromStaticCallSpec sretPtr skPtr .discarded skBs 1920
   let ctx : SepProp := Curve25519LoadedCtx pl ∗ ProtocolExtraCtx pl
   have hpk0 := ((curve25519_holds hpl).montgomery (onExit := fun _ => False) (ctx := ctx)
@@ -311,7 +326,7 @@ theorem hook_derive_pk_stepReaches
     (fun _ r hr => by
       rcases List.mem_singleton.mp hr with rfl
       dsimp only [spec, x25519PublicFromStaticCallSpec]; exact sepConj_elim_right _ _)
-    hicache hfpcr
+    hicache hfpcr hmov
   dsimp only [spec, x25519PublicFromStaticCallSpec, roListSep]
   simp only [sepConj_emp]
   exact pure_sepConj_intro_left ⟨hx8, hx0, hsk_len, hsret_bnd, hsk_bnd⟩ Entails.rfl
@@ -497,7 +512,7 @@ private theorem verify_sig_abiCallOk
 /-- `Arm64.State`-level `StepReaches Program.pureMem` hook transition rule for
     `libsignal_core::curve::PublicKey::verify_signature` (`stackNeed = 9472`, zero `mallocng` heap). -/
 theorem hook_verify_sig_stepReaches
-    {s0 : State} {pl : LinkPlacement} {frozenDom : BitVec 64 → Bool}
+    {s0 : State} {pl : LinkPlacement} {frozenDom : BitVec 64 → Bool} {mon : Bool} {tr : List Effect}
     {pkPtr msgPtr sigPtr auxvPtr : BitVec 64}
     {pk : PublicKey} {msgBs sigBs : List (BitVec 8)}
     {pairs : List (BitVec 64 × BitVec 64)}
@@ -546,6 +561,7 @@ theorem hook_verify_sig_stepReaches
     (hctx : ∀ m : Memory,
       (∀ a, frozenDom a = true → m.cells a = s0.mem.cells a) →
       memPool m frozenDom ⊢ |==> VerifySigLoadedCtx pl)
+    (hsha512 : s0.cpu.sha512Enabled = true)
     (hicache : ∀ a, s0.icache a = .synced := by
       first
       | (intro _; rfl)
@@ -558,12 +574,19 @@ theorem hook_verify_sig_stepReaches
       first
       | rfl
       | (with_reducible assumption)
-      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl)) :
-    StepReaches Program.pureMem (fun sf =>
+      | (apply _root_.AtomSep.loadState_fpcr_of_eq; (with_reducible assumption); rfl))
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (exact _root_.ProofLib.Arm64.FastExec.Arm64PartialFastState.Agrees.pendingMovprfx
+          (by with_reducible assumption))
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
+    Arm64.Process.MonStepReachesTrace Program.pureMem (fun _ sf _ =>
       Stage1HookPost (verifySigWritableDom pl s0.sp s0.tpidrEl0) s0 sf ∧
       sf.readReg64 Reg.x0 = (if publicKeyVerifySigPure pk msgBs sigBs then 1#64 else 0#64) ∧
       (sf.mem.read8 (sha512HwStorageAddr pl) = 0xff#8 ∨
-       sf.mem.read8 (sha512HwStorageAddr pl) = 1#8)) s0 := by
+       sf.mem.read8 (sha512HwStorageAddr pl) = 1#8)) mon s0 tr := by
   let storageAddr := sha512HwStorageAddr pl
   let errnoAddr := s0.tpidrEl0 - 0xa4#64
   let libcAuxvAddr := pl.symAddr "__libc" + 8#64
@@ -624,10 +647,14 @@ theorem hook_verify_sig_stepReaches
     · exact hlibc_len.symm ▸ hdisj_w_libc a hw
     · exact hauxv_len.symm ▸ hdisj_w_auxv a hw
   have hbupd :
-      ((rwListSep s0.mem rwSlices ∗ roListSep roSlices) ∗ tpidrOwn .discarded s0.tpidrEl0) ⊢
+      ((rwListSep s0.mem rwSlices ∗ roListSep roSlices) ∗
+        tpidrOwn .discarded s0.tpidrEl0 ∗ cpuProfileOwn s0.cpu) ⊢
         |==> (StackBelow s0.sp 9472 ∗ spec.pre (MachineRegs.ofState s0)) := by
-    have hst_inv : ptsTo storageAddr .full (s0.mem.readBytes storageAddr 1) ⊢ Sha512HwStorageInv pl := by
+    have hst_inv :
+        (ptsTo storageAddr .full (s0.mem.readBytes storageAddr 1) ∗ cpuProfileOwn s0.cpu) ⊢
+          Sha512HwStorageInv pl := by
       unfold Sha512HwStorageInv
+      refine sepConj_mono ?_ (cpuSha512_of_profile hsha512)
       refine Entails.trans (pure_sepConj_intro_right hstorage_val Entails.rfl) ?_
       exact sepExists_intro (fun b => ptsToU8 storageAddr .full b ∗ ⌜b = 0xff#8 ∨ b = 1#8⌝) _
     have herr_inv :
@@ -640,11 +667,12 @@ theorem hook_verify_sig_stepReaches
         (sepExists_intro (fun tp => ∃ₛ v, tpidrOwn .discarded tp ∗ ptsToU32 (tp - 0xa4#64) .full v)
           s0.tpidrEl0)
     have hrearr :
-        ((rwListSep s0.mem rwSlices ∗ roListSep roSlices) ∗ tpidrOwn .discarded s0.tpidrEl0) =
+        ((rwListSep s0.mem rwSlices ∗ roListSep roSlices) ∗
+          tpidrOwn .discarded s0.tpidrEl0 ∗ cpuProfileOwn s0.cpu) =
           (ptsTo (s0.sp - 9472#64) .full (s0.mem.readBytes (s0.sp - 9472#64) 9472) ∗
             (ptsTo pkPtr .discarded pk.bytes.toList ∗ ptsTo msgPtr .discarded msgBs ∗
               ptsTo sigPtr .discarded sigBs ∗
-              ptsTo storageAddr .full (s0.mem.readBytes storageAddr 1) ∗
+              (ptsTo storageAddr .full (s0.mem.readBytes storageAddr 1) ∗ cpuProfileOwn s0.cpu) ∗
               ptsTo libcAuxvAddr .discarded (Arm64.leBytes64 auxvPtr) ∗
               ptsTo auxvPtr .discarded (encodeAuxvPairs pairs) ∗
               (tpidrOwn .discarded s0.tpidrEl0 ∗ ptsTo errnoAddr .full (s0.mem.readBytes errnoAddr 4)))) := by
@@ -660,7 +688,7 @@ theorem hook_verify_sig_stepReaches
   have : ∀ rb', SepNoStop (spec.post (MachineRegs.ofState s0) rb') := fun _ => by
     dsimp only [spec, publicKeyVerifySigSpec, heap, hwcapInv]
     unfold PublicKeyAt Sha512HwStorageInv ErrnoOwn ptsToU8 ptsToU32 ptsToU64; infer_instance
-  have hreach := abiCallOk_slices_stepReaches (cap := 9472) (spec := spec)
+  have hreach := abiCallOk_slices_stepReaches_cpu (cap := 9472) (mon := mon) (tr := tr) (spec := spec)
     hwDom hrun hpc hsp16 (Nat.le_refl 9472) hva hsig hfrozen hns_svc
     hrw hrw_disj hro hdisj_wr hctx hbupd
     (verify_sig_abiCallOk hpl pkPtr msgPtr sigPtr auxvPtr pk msgBs sigBs pairs
@@ -678,15 +706,15 @@ theorem hook_verify_sig_stepReaches
       · exact Entails.trans (sepConj_elim_right _ _) (Entails.trans (sepConj_elim_right _ _)
           (Entails.trans (sepConj_elim_right _ _) (Entails.trans (sepConj_elim_right _ _)
             (Entails.trans (sepConj_elim_right _ _) (sepConj_elim_left _ _))))))
-    hicache hfpcr
-  refine stepReaches_mono ?_ hreach
-  intro sf ⟨hpost, _, _, _, hrel, hpost_spec⟩
+    hicache hfpcr hmov
+  refine monStepReachesTrace_mono ?_ hreach
+  intro _ sf _ ⟨hpost, _, _, _, hrel, hpost_spec⟩
   dsimp only [spec, publicKeyVerifySigSpec, heap, hwcapInv] at hpost_spec
   obtain ⟨hx0_out, hrest⟩ := GroundHoldsAt.pure_sep_elim hpost_spec
   have hstorage_post := hrest.entails (Entails.trans (sepConj_elim_right _ _)
     (Entails.trans (sepConj_elim_right _ _) (Entails.trans (sepConj_elim_right _ _) (sepConj_elim_left _ _))))
   unfold Sha512HwStorageInv at hstorage_post
-  obtain ⟨b_st, hst_at⟩ := GroundHoldsAt.exists_elim hstorage_post
+  obtain ⟨b_st, hst_at⟩ := GroundHoldsAt.exists_elim (hstorage_post.entails (sepConj_elim_left _ _))
   obtain ⟨hb_st, hst_pts⟩ := GroundHoldsAt.pure_sep_elim (hst_at.entails (Entails.of_eq (sepConj_comm _ _)))
   have hst_rb : sf.mem.readBytes storageAddr 1 = [b_st] := groundHoldsAt_ptsTo_full_readBytes hrel hst_pts
   have hst_eq : sf.mem.read8 storageAddr = b_st := by simpa [Mem.readBytes] using hst_rb

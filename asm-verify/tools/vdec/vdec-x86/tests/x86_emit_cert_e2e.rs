@@ -1803,6 +1803,43 @@ cc = "sysv6"
     assert!(gen_dir.join("DirectCliCerts/S1.lean").is_file());
     assert!(cli_out.is_file());
 
+    // 4. Direct CLI `--emit-certs --shards 2 --shard-dir --shard-dir-sibling --out ...`
+    //    places shards in `<Stem>Shards/` and removes the old `<Stem>/` directory.
+    let out5 = Command::new(exe)
+        .args([
+            "--emit-certs",
+            "--elf",
+            obj_path.to_str().unwrap(),
+            "--fn",
+            "ct_upper_loop",
+            "--module",
+            "CaseStudies.Foo.Generated.X86.DirectCliCerts",
+            "--shards",
+            "2",
+            "--shard-dir",
+            "--shard-dir-sibling",
+            "--out",
+            cli_out.to_str().unwrap(),
+        ])
+        .output()
+        .expect("run x86-decompile --emit-certs --shard-dir --shard-dir-sibling");
+    assert!(
+        out5.status.success(),
+        "direct CLI --shard-dir-sibling failed: {}",
+        String::from_utf8_lossy(&out5.stderr)
+    );
+    assert!(
+        !gen_dir.join("DirectCliCerts").exists(),
+        "old prefix DirectCliCerts/ dir should be cleaned up on sibling switch"
+    );
+    assert!(gen_dir.join("DirectCliCertsShards/Defs.lean").is_file());
+    assert!(gen_dir.join("DirectCliCertsShards/S0.lean").is_file());
+    assert!(gen_dir.join("DirectCliCertsShards/S1.lean").is_file());
+    let sib_top = std::fs::read_to_string(&cli_out).unwrap();
+    assert!(sib_top.contains("public import CaseStudies.Foo.Generated.X86.DirectCliCertsShards.Defs"));
+    assert!(sib_top.contains("import CaseStudies.Foo.Generated.X86.DirectCliCertsShards.S0"));
+    assert!(sib_top.contains("namespace CaseStudies.Foo.Generated.X86.DirectCliCerts"));
+
     let _ = std::fs::remove_dir_all(&tmp_root);
 }
 
@@ -1893,4 +1930,164 @@ fn emit_reloc_call_ind_abs32s_and_pc32() {
     let pc_lean = emit_x86_atom_certs_lean(&[pc_cert], &cfg);
     assert_lean_cert_hygiene(&pc_lean, "call_ind_pc32");
     assert!(pc_lean.contains("kind := .pc32CallInd"));
+}
+
+#[test]
+fn emit_ssse3_and_avx2_certs_with_req_cpu_and_ymm_hi() {
+    use vdec_x86::X86CpuReq;
+
+    let cfg = X86CertEmitConfig {
+        module_name: "Test.SimdCpuReq".to_string(),
+        leak_mode: X86CertLeakMode::Erased,
+        entry_cc: X86CertCc::Sysv6,
+        ..X86CertEmitConfig::default()
+    };
+
+    // 1. Baseline SSE2-only (`pmulhuw`, `pmullw`, `psubusb`, `pmaddwd`) omits `reqCpu`.
+    let sse2_in = X86AtomInput {
+        ident: "sse2_ext_baseline".to_string(),
+        atom_expr: None,
+        atoms_ns: None,
+        unit_name: "simd.o".to_string(),
+        atom_idx: 40,
+        debug_name: "sse2_ext_baseline".to_string(),
+        export_names: vec!["sse2_ext_baseline".to_string()],
+        align: 16,
+        bytes: vec![
+            0x66, 0x0F, 0x6F, 0x07, // movdqa xmm0, [rdi]
+            0x66, 0x0F, 0x6F, 0x4F, 0x10, // movdqa xmm1, [rdi+16]
+            0x66, 0x0F, 0xE4, 0xC1, // pmulhuw xmm0, xmm1
+            0x66, 0x0F, 0xD5, 0xC1, // pmullw xmm0, xmm1
+            0x66, 0x0F, 0xD8, 0xC1, // psubusb xmm0, xmm1
+            0x66, 0x0F, 0xF5, 0xC1, // pmaddwd xmm0, xmm1
+            0xF3, 0x0F, 0x7F, 0x06, // movdqu [rsi], xmm0
+            0x31, 0xC0, // xor eax, eax
+            0xC3, // ret
+        ],
+        relocs: vec![],
+        switch_tables: BTreeMap::new(),
+    };
+    let sse2_cert = build_x86_atom_cert(&sse2_in, &cfg).expect("SSE2 ext cert should build");
+    assert_eq!(sse2_cert.req_cpu, X86CpuReq::Baseline);
+    let sse2_lean = emit_x86_atom_certs_lean(&[sse2_cert], &cfg);
+    assert!(!sse2_lean.contains("reqCpu :="));
+    assert!(sse2_lean.contains("rawSsePmulhuw"));
+    assert!(sse2_lean.contains("rawSsePmullw"));
+    assert!(sse2_lean.contains("rawSsePsubusb"));
+    assert!(sse2_lean.contains("rawSsePmaddwd"));
+
+    // 2. SSSE3 (`pshufb [rip+sym], xmm0` + `pmaddubsw`) emits `reqCpu := .ssse3`.
+    let ssse3_in = X86AtomInput {
+        ident: "ssse3_reloc_kernel".to_string(),
+        atom_expr: None,
+        atoms_ns: None,
+        unit_name: "simd.o".to_string(),
+        atom_idx: 41,
+        debug_name: "ssse3_reloc_kernel".to_string(),
+        export_names: vec!["ssse3_reloc_kernel".to_string()],
+        align: 16,
+        bytes: vec![
+            0xF3, 0x0F, 0x6F, 0x07, // movdqu xmm0, [rdi]
+            0x66, 0x0F, 0x38, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00, // pshufb xmm0, [rip+tbl] (reloc at +9)
+            0x66, 0x0F, 0x38, 0x04, 0xC0, // pmaddubsw xmm0, xmm0
+            0xF3, 0x0F, 0x7F, 0x06, // movdqu [rsi], xmm0
+            0x31, 0xC0, // xor eax, eax
+            0xC3, // ret
+        ],
+        relocs: vec![X86AtomReloc {
+            offset: 9,
+            kind: X86RelocKindLean::Pc32,
+            target: X86TargetRef::Sym {
+                name: "shuf_lut".to_string(),
+                weak: false,
+            },
+            addend: -4,
+        }],
+        switch_tables: BTreeMap::new(),
+    };
+    let ssse3_cert = build_x86_atom_cert(&ssse3_in, &cfg).expect("SSSE3 cert should build");
+    assert_eq!(ssse3_cert.req_cpu, X86CpuReq::Ssse3);
+    let ssse3_lean = emit_x86_atom_certs_lean(&[ssse3_cert], &cfg);
+    assert!(ssse3_lean.contains("reqCpu := .ssse3"));
+    assert!(ssse3_lean.contains("rawSsePshufb"));
+    assert!(ssse3_lean.contains("rawSsePmaddubsw"));
+    assert!(ssse3_lean.contains("kind := .pc32DispExt"));
+
+    // 3. AVX-only (`vmovdqu` + `vzeroupper`) emits `reqCpu := .avx`.
+    let avx_in = X86AtomInput {
+        ident: "avx_copy_kernel".to_string(),
+        atom_expr: None,
+        atoms_ns: None,
+        unit_name: "simd.o".to_string(),
+        atom_idx: 42,
+        debug_name: "avx_copy_kernel".to_string(),
+        export_names: vec!["avx_copy_kernel".to_string()],
+        align: 16,
+        bytes: vec![
+            0xC5, 0xFE, 0x6F, 0x07, // vmovdqu ymm0, [rdi]
+            0xC5, 0xFE, 0x7F, 0x06, // vmovdqu [rsi], ymm0
+            0xC5, 0xF8, 0x77, // vzeroupper
+            0x31, 0xC0, // xor eax, eax
+            0xC3, // ret
+        ],
+        relocs: vec![],
+        switch_tables: BTreeMap::new(),
+    };
+    let avx_cert = build_x86_atom_cert(&avx_in, &cfg).expect("AVX cert should build");
+    assert_eq!(avx_cert.req_cpu, X86CpuReq::Avx);
+    let avx_lean = emit_x86_atom_certs_lean(&[avx_cert], &cfg);
+    assert!(avx_lean.contains("reqCpu := .avx\n"));
+
+    // 4. AVX2 loop with live YMM across backedge (exercises `.ymmHi .xmm*` in `blkParamLocs`),
+    //    relocated `vpbroadcastd [rip+c]` + `vpblendd` + `vpermd` + `vptest` + `vzeroupper`.
+    let avx2_in = X86AtomInput {
+        ident: "avx2_loop_kernel".to_string(),
+        atom_expr: None,
+        atoms_ns: None,
+        unit_name: "simd.o".to_string(),
+        atom_idx: 43,
+        debug_name: "avx2_loop_kernel".to_string(),
+        export_names: vec!["avx2_loop_kernel".to_string()],
+        align: 16,
+        bytes: vec![
+            0xC4, 0xE2, 0x7D, 0x58, 0x05, 0x00, 0x00, 0x00, 0x00, // 0x00: vpbroadcastd ymm0, [rip+c] (reloc at +5)
+            0xC5, 0xE9, 0xEF, 0xD2, // 0x09: vpxor xmm2, xmm2, xmm2
+            // loop (0x0d):
+            0xC5, 0xFD, 0x6F, 0x0F, // 0x0d: vmovdqa ymm1, [rdi]
+            0xC4, 0xE3, 0x75, 0x02, 0xCA, 0xC0, // 0x11: vpblendd ymm1, ymm1, ymm2, 0xC0
+            0xC4, 0xE2, 0x7D, 0x36, 0xC9, // 0x17: vpermd ymm1, ymm0, ymm1
+            0xC4, 0xE2, 0x7D, 0x17, 0xC8, // 0x1c: vptest ymm1, ymm0
+            0xC5, 0xFE, 0x7F, 0x0E, // 0x21: vmovdqu [rsi], ymm1
+            0x75, 0xE6, // 0x25: jne 0x0d (-26 = 0xE6)
+            0xC5, 0xF8, 0x77, // 0x27: vzeroupper
+            0x31, 0xC0, // 0x2a: xor eax, eax
+            0xC3, // 0x2c: ret
+        ],
+        relocs: vec![X86AtomReloc {
+            offset: 5,
+            kind: X86RelocKindLean::Pc32,
+            target: X86TargetRef::Sym {
+                name: "bcast_const".to_string(),
+                weak: false,
+            },
+            addend: -4,
+        }],
+        switch_tables: BTreeMap::new(),
+    };
+    let avx2_cert = build_x86_atom_cert(&avx2_in, &cfg).expect("AVX2 loop cert should build");
+    assert_eq!(avx2_cert.req_cpu, X86CpuReq::Avx2);
+    let avx2_lean = emit_x86_atom_certs_lean(&[avx2_cert], &cfg);
+    assert!(avx2_lean.contains("reqCpu := .avx2"));
+    assert!(avx2_lean.contains(".ymmHi .xmm0"));
+    assert!(avx2_lean.contains("rawBroadcastD"));
+    assert!(avx2_lean.contains("rawSsePblendd"));
+    assert!(avx2_lean.contains("rawAvxVpermd"));
+    assert!(avx2_lean.contains("rawAvxVptest256"));
+    assert!(avx2_lean.contains("retTys := [.v128, .v128]"));
+    assert!(avx2_lean.contains("retTys := [.bool, .bool]"));
+    // Check `vpblendd` splits `0xC0` into lo=`0x0#64` and hi=`0xc#64`.
+    assert!(avx2_lean.contains(".pure (.const .w64 0x0#64) []"));
+    assert!(avx2_lean.contains(".pure (.const .w64 0xc#64) []"));
+    // Check `vmovdqa ymm1, [rdi]` emits 32-byte alignment check (`31#64`).
+    assert!(avx2_lean.contains(".pure (.const .w64 31#64) []"));
 }

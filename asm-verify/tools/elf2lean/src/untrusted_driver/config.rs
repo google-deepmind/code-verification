@@ -66,6 +66,7 @@ pub const DETERMINISTIC_CODEGEN_FLAGS: &[&str] = &[
 
 /// Environment variable fallback for `--perturb-layout <BYTES>` when not passed on the CLI.
 pub const PERTURB_LAYOUT_ENV: &str = "ELF2LEAN_PERTURB_BYTES";
+/// Deprecated compat alias for `ELF2LEAN_PERTURB_BYTES` (still used by downstream repos).
 const LEGACY_PERTURB_LAYOUT_ENV: &str = "RUST_OBJ2LEAN_PERTURB_BYTES";
 
 /// Validate that a layout-perturbation byte count is a multiple of 4.
@@ -125,6 +126,7 @@ pub struct Cli {
     pub config: Vec<PathBuf>,
 
     /// Output base directory for generated `.lean` files (resolves each target's relative `lean_file` under `<DIR>`).
+    // Deprecated CLI alias `--out-root` is retained for downstream compatibility.
     #[arg(long = "out-dir", alias = "out-root", value_name = "DIR", global = true)]
     pub out_dir: Option<PathBuf>,
 
@@ -177,20 +179,12 @@ pub struct Cli {
 
     /// Linked static ELF64 binary to emit `<ObjName>Placement.lean` (`LinkPlacement` +
     /// `PT_LOAD` slice theorems) against.
-    #[arg(long = "elf", value_name = "ELF_FILE", global = true)]
+    #[arg(long = "elf", value_name = "ELF_FILE")]
     pub elf: Option<PathBuf>,
 
     /// Do not write: fail if a generated file differs from what the compiler produces now.
     #[arg(long)]
     pub check: bool,
-
-    /// Print the verification-friendly C compiler flags (`NATIVE_CFLAGS`) and exit.
-    #[arg(long = "print-cflags", hide = true)]
-    pub print_cflags: bool,
-
-    /// Print the verification-friendly C++ compiler flags (`NATIVE_CFLAGS` + `NATIVE_CXX_EXTRA_FLAGS`) and exit.
-    #[arg(long = "print-cxxflags", hide = true)]
-    pub print_cxxflags: bool,
 
     /// Only export the named target(s) from the translation config(s).
     #[arg(long = "only", value_name = "NAME")]
@@ -207,6 +201,11 @@ pub enum CommandName {
         after_help = "Examples:\n  tools/target/release/elf2lean export --config CaseStudies/<Campaign>/Implementation/translation.toml\n  tools/target/release/elf2lean export --check --only MyTarget"
     )]
     Export {
+        /// Linked static ELF64 binary to emit `<ObjName>Placement.lean` (`LinkPlacement` +
+        /// `PT_LOAD` slice theorems) against.
+        #[arg(long = "elf", value_name = "ELF_FILE")]
+        elf: Option<PathBuf>,
+
         /// Do not write: fail if a generated file differs from what the compiler produces now.
         #[arg(long)]
         check: bool,
@@ -214,6 +213,69 @@ pub enum CommandName {
         /// Only export the named target(s) from the translation config(s).
         #[arg(long = "only", value_name = "NAME")]
         only: Vec<String>,
+    },
+    /// Extract placement-generic `CodeAtom`s (and optionally Go `ObjDataAtom`s) directly from a
+    /// static AArch64 `ET_EXEC` ELF64 binary (unstripped or `-s -w` stripped via `.gopclntab`).
+    #[command(name = "extract-elf")]
+    ExtractElf {
+        /// Linked static AArch64 `ET_EXEC` ELF64 binary to extract atoms from.
+        #[arg(long = "elf", value_name = "ELF_FILE")]
+        elf_file: PathBuf,
+
+        /// Optional companion unstripped ELF supplying `.symtab` symbols for a stripped `--elf`.
+        #[arg(long = "sym-elf", value_name = "SYM_ELF_FILE")]
+        sym_elf: Option<PathBuf>,
+
+        /// Symbol-name prefix filter (repeatable; e.g. `--prefix main. --prefix runtime.`).
+        #[arg(long = "prefix", value_name = "PREFIX")]
+        prefixes: Vec<String>,
+
+        /// Root function symbols (exact name or prefix ending in `.` or `*`) for reachable
+        /// call-graph cone slicing (repeatable).
+        #[arg(long = "root", value_name = "SYM")]
+        roots: Vec<String>,
+
+        /// When combined with `--root` and `--prefix`, restrict to the intersection of the
+        /// reachable cone and `--prefix`.
+        #[arg(long = "cone-only")]
+        cone_only: bool,
+
+        /// Extract all executable functions in the ELF (ignoring `--prefix` / `--root`).
+        #[arg(long)]
+        all: bool,
+
+        /// Also extract Go static `ObjDataAtom`s (`firstmoduledata`, `gcdata`/`gcbss`,
+        /// `..inittask`, referenced `go:funcdesc`/`go:itab`/`go:type`, and `.rodata`/`.data`/`.bss`).
+        #[arg(long = "extract-data")]
+        extract_data: bool,
+
+        /// Additional data symbol prefixes to extract unconditionally with `--extract-data`.
+        #[arg(long = "extra-data-prefix", value_name = "PREFIX")]
+        extra_data_prefixes: Vec<String>,
+
+        /// Optional second static ELF64 binary for 2-ELF differential relocation verification.
+        #[arg(long = "verify-elf", value_name = "ELF2_FILE")]
+        verify_elf: Option<PathBuf>,
+
+        /// Optional Lean namespace wrapping the emitted atoms module.
+        #[arg(long = "module-name", value_name = "NAMESPACE")]
+        module_name: Option<String>,
+
+        /// Output `.lean` file path (omit to print extraction/verification summary only).
+        #[arg(long = "out", value_name = "LEAN_FILE")]
+        out: Option<PathBuf>,
+
+        /// `AtomId.unit` name for extracted atoms (defaults to the ELF file stem).
+        #[arg(long = "unit-name", value_name = "UNIT")]
+        unit_name: Option<String>,
+
+        /// Emit all atom byte arrays inline (no companion `.bin` sidecar).
+        #[arg(long = "inline-all")]
+        inline_all: bool,
+
+        /// Do not write: fail if `--out` differs from disk.
+        #[arg(long)]
+        check: bool,
     },
     /// Emit a single unified ELF64 `LinkPlacement` + `PT_LOAD` slice witness across one or more
     /// separately compiled atom bundles (`VerifiedLibraries/*`, `CaseStudies/*`, `main.c`).
@@ -226,6 +288,10 @@ pub enum CommandName {
         /// Optional expected lowercase hex SHA-256 of `--elf`.
         #[arg(long = "elf-sha256", value_name = "HEX")]
         elf_sha256: Option<String>,
+
+        /// Optional companion unstripped ELF supplying `.symtab` symbols for a stripped `--elf`.
+        #[arg(long = "sym-elf", value_name = "SYM_ELF_FILE")]
+        sym_elf: Option<PathBuf>,
 
         /// Output `.lean` file path for the combined placement witness.
         #[arg(long = "placement-out", value_name = "LEAN_FILE")]
@@ -240,8 +306,16 @@ pub enum CommandName {
         placement_namespace: Option<String>,
 
         /// Atom bundle unit specification `<config.toml>=<AtomsLeanModule>[:<AtomsLeanNamespace>]`.
-        #[arg(long = "unit", value_name = "SPEC", required = true)]
+        #[arg(long = "unit", value_name = "SPEC")]
         units: Vec<String>,
+
+        /// Direct static-ELF atom unit `<src.elf>=<AtomsLeanModule>[:<AtomsLeanNamespace>]`.
+        #[arg(long = "elf-unit", value_name = "SPEC")]
+        elf_units: Vec<String>,
+
+        /// Symbol-name prefix filter applied when extracting `--elf-unit` bundles.
+        #[arg(long = "elf-unit-prefix", value_name = "PREFIX")]
+        elf_unit_prefixes: Vec<String>,
 
         /// Additional required exported symbol names to verify in `--elf`.
         #[arg(long = "require-export", value_name = "SYM")]
@@ -253,6 +327,91 @@ pub enum CommandName {
         carve_unwind_tables: bool,
 
         /// Do not write: fail if `--placement-out` differs from disk.
+        #[arg(long)]
+        check: bool,
+    },
+    /// Emit a Go static ELF64 `LinkPlacement` + `StaticElfConfig` + Go `firstmoduledata` /
+    /// `gcdata`/`gcbss` / `..inittask` placement witness directly consumable by `elab_static_carve`.
+    #[command(name = "place-go-elf")]
+    PlaceGoElf {
+        /// Linked static AArch64 Go `ET_EXEC` ELF64 binary (stripped or unstripped).
+        #[arg(long = "elf", value_name = "ELF_FILE")]
+        elf_file: PathBuf,
+
+        /// Optional expected lowercase hex SHA-256 of `--elf`.
+        #[arg(long = "elf-sha256", value_name = "HEX")]
+        elf_sha256: Option<String>,
+
+        /// Optional companion unstripped Go ELF supplying `.symtab` symbols for a stripped `--elf`.
+        #[arg(long = "sym-elf", value_name = "SYM_ELF_FILE")]
+        sym_elf: Option<PathBuf>,
+
+        /// Output `.lean` file path for the Go placement witness (`StaticElfConfig` + Go metadata).
+        #[arg(long = "placement-out", value_name = "LEAN_FILE")]
+        placement_out: PathBuf,
+
+        /// Identifier prefix `<p>` for `<p>HdrBytes`, `<p>Pl`, `<p>StaticConfig`, `<p>GoInitTasks`, ...
+        #[arg(long = "prefix", value_name = "IDENT")]
+        prefix: String,
+
+        /// Optional Lean namespace wrapping the emitted module.
+        #[arg(long = "placement-namespace", value_name = "NAMESPACE")]
+        placement_namespace: Option<String>,
+
+        /// Optional `translation.toml` unit specs `<config.toml>=<AtomsLeanModule>[:<AtomsNs>]`.
+        #[arg(long = "unit", value_name = "SPEC")]
+        units: Vec<String>,
+
+        /// Optional pre-extracted Go ELF unit specs `<src.elf>=<AtomsLeanModule>[:<AtomsNs>]`.
+        #[arg(long = "elf-unit", value_name = "SPEC")]
+        elf_units: Vec<String>,
+
+        /// Symbol-name prefix filter applied when extracting `--elf-unit` or single-ELF atoms.
+        #[arg(long = "elf-unit-prefix", alias = "extract-prefix", value_name = "PREFIX")]
+        extract_prefixes: Vec<String>,
+
+        /// Root function symbols for call-graph cone slicing in single-ELF mode.
+        #[arg(long = "root", value_name = "SYM")]
+        roots: Vec<String>,
+
+        /// In single-ELF mode (when no `--unit`/`--elf-unit` is given), write extracted atoms to
+        /// this `.lean` path and import `--atoms-module` in the placement witness.
+        #[arg(long = "atoms-out", value_name = "LEAN_FILE")]
+        atoms_out: Option<PathBuf>,
+
+        /// Lean module import name for `--atoms-out` (inferred from `--atoms-out` if omitted).
+        #[arg(long = "atoms-module", value_name = "MODULE")]
+        atoms_module: Option<String>,
+
+        /// `AtomId.unit` name for single-ELF extraction (defaults to `--prefix`).
+        #[arg(long = "unit-name", value_name = "UNIT")]
+        unit_name: Option<String>,
+
+        /// Also extract Go static `ObjDataAtom`s in single-ELF mode.
+        #[arg(long = "extract-data")]
+        extract_data: bool,
+
+        /// Disable automatic `.gopclntab` (`pcHeader`/`findfunctab`) raw RO slice carving.
+        #[arg(long = "no-carve-gopclntab")]
+        no_carve_gopclntab: bool,
+
+        /// Disable automatic `runtime.gcdata` / `runtime.gcbss` raw RO slice carving.
+        #[arg(long = "no-carve-gc-bitmaps")]
+        no_carve_gc_bitmaps: bool,
+
+        /// Disable emitting `<p>GoInitTasks` ordered init-task witness.
+        #[arg(long = "no-inittask-witness")]
+        no_inittask_witness: bool,
+
+        /// Disable emitting `<p>Go*` `firstmoduledata` section-bound constants.
+        #[arg(long = "no-data-split")]
+        no_data_split: bool,
+
+        /// Additional required exported symbol names to verify in `--elf`.
+        #[arg(long = "require-export", value_name = "SYM")]
+        require_exports: Vec<String>,
+
+        /// Do not write: fail if generated file(s) differ from disk.
         #[arg(long)]
         check: bool,
     },
@@ -294,41 +453,33 @@ pub struct TranslationConfig {
     /// Rust crates whose `.o` files are extracted (default: the package in `crate_dir`;
     /// must be omitted for pure-C configurations).
     pub crates: Option<Vec<String>>,
-    /// Stem of the generated Lean names: `<obj_name>Obj`, `<obj_name>Image`, `<obj_name>Code`.
+    /// Stem of the generated Lean names: `<obj_name>Atoms`, `<obj_name>Placement`, `<obj_name>ExtractedObj`.
     pub obj_name: String,
-    /// Trusted `Obj` module path (default: `<dir of first lean_file>/<ObjName>Obj.lean`, or
-    /// `Examples/Generated/<ObjName>Obj.lean` when `targets` is empty).
+    /// Deprecated compat shim for downstream `translation.toml` files (anchors `<ObjName>ExtractedObj.lean`
+    /// and fallback `Generated/` directory when `targets` is empty).
     pub obj_file: Option<PathBuf>,
-    /// Untrusted `Code` module path (default: `<dir of first lean_file>/<ObjName>Code.lean`).
+    /// Deprecated compat shim for downstream `translation.toml` files (ignored).
     pub code_file: Option<PathBuf>,
-    /// Whether to emit `<ObjName>RegistryFacts.lean` containing `.rodata` / `.data.rel.ro`
-    /// `R_AARCH64_ABS64` relocation pointer equations (`rodataPtr img (sym + off) = img.fnAddr target`).
-    #[serde(default)]
-    pub registry_facts: bool,
-    /// Optional explicit output path for `<ObjName>RegistryFacts.lean`.
-    pub registry_facts_file: Option<PathBuf>,
-    /// Whether to emit `relocFns` and `dataSyms` on `ObjectInfo` in `<ObjName>Obj.lean`.
+    /// Deprecated compat shim for downstream `translation.toml` files (ignored).
     #[serde(default)]
     pub layout_generic_relocs: bool,
-    /// Whether to emit `<c>_lookup_0x<off>` and `<c>_unique_0x<off>` lemmas for all symbols in `<ObjName>Code.lean`.
-    #[serde(default)]
-    pub emit_symbol_unique_lemmas: bool,
-    /// Whether `<code>` in `<ObjName>Code.lean` slices `.code` to `<imgName>.code.take <code>TextEnd`
-    /// so external stub slots after `.text` are excluded from `CodeLoaded`.
+    /// Deprecated compat shim for downstream `translation.toml` files (ignored).
     #[serde(default)]
     pub slice_stubs_in_code: bool,
-    /// Whether to place non-empty `.rodata`, writable `.data`/`.bss`/extern-data, and the GOT on
-    /// separate 4 KiB pages (`DataLayout::PageSeparated`; default `false` = `DataLayout::Interleaved`).
+    /// Deprecated compat shim for downstream `translation.toml` files (still forwarded to `snapshot-link`
+    /// and `spec-oracle` for `DataLayout::PageSeparated`).
     #[serde(default)]
     pub page_separate_data: bool,
     /// Opt in to skipping `.gcc_except_table*` LSDA sections during per-object atom extraction
     /// for C++ exception-handling targets (carved at link time via `place-elf --carve-unwind-tables`).
     #[serde(default)]
     pub allow_exceptions: bool,
-    /// Opt in to deprecated legacy `Arm64.Obj.LinkedImage` (`<ObjName>Obj.lean`) emission when
-    /// `[placed] placed_only = true` is not set.
+    /// Deprecated compat shim for downstream `translation.toml` files (ignored).
     #[serde(default)]
     pub legacy_linked_image: bool,
+    /// Deprecated compat shim for downstream `translation.toml` files (also accepted inside `[placed]`).
+    #[serde(default)]
+    pub placed_only: bool,
     pub namespace_prefix: Option<String>,
     pub title: Option<String>,
     #[serde(default)]
@@ -388,15 +539,89 @@ pub struct TranslationConfig {
     pub externs: Vec<ExternConfig>,
     #[serde(default)]
     pub targets: Vec<TargetConfig>,
+    /// `[go_binary]`: deterministic Go static ELF64 build & extraction driver configuration.
+    pub go_binary: Option<GoBinaryTomlConfig>,
     /// `[atoms]`: fine-grained `AtomSep.ObjLink` atom and ELF64 placement witness outputs.
     pub atoms: Option<AtomsTomlConfig>,
-    /// `[placed]`: optional placement configuration table kept deserializable for `snapshot-link`
-    /// and existing `translation.toml` manifests.
-    pub placed: Option<PlacedTomlConfig>,
+    /// Deprecated compat shim for downstream `translation.toml` files carrying a `[placed]` table.
+    /// Accepts any TOML table; `exports`, `elf`, `elf_sha256`, `extern_boundary`, `placed_only`,
+    /// and `emit_extracted_obj` fall back into `[atoms]` when not explicitly set there.
+    pub placed: Option<toml::Value>,
 }
 
 fn default_true() -> bool {
     true
+}
+
+fn default_goos() -> String {
+    "linux".to_string()
+}
+
+fn default_goarch() -> String {
+    "arm64".to_string()
+}
+
+/// `[go_binary]`: deterministic Go static ELF64 build configuration in `translation.toml`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GoBinaryTomlConfig {
+    /// Go main package path passed to `go build` (e.g. `"./my_app"` or `"."`).
+    pub package: String,
+    /// Directory containing `go.mod` (relative to the config directory; auto-detected when omitted).
+    pub module_dir: Option<PathBuf>,
+    /// Required Go toolchain version (e.g. `"go1.28rc1"` or `"1.28rc1"`).
+    pub go_version: Option<String>,
+    /// Explicit path to the `go` binary (overrides `$GO` and `$HOME/.local/opt/go-<ver>/bin/go`).
+    pub go_bin: Option<PathBuf>,
+    /// `GOOS` environment variable (default `"linux"`).
+    #[serde(default = "default_goos")]
+    pub goos: String,
+    /// `GOARCH` environment variable (default `"arm64"`).
+    #[serde(default = "default_goarch")]
+    pub goarch: String,
+    /// `CGO_ENABLED` flag (default `false` for static `ET_EXEC` binaries).
+    #[serde(default)]
+    pub cgo_enabled: bool,
+    /// Pass `-trimpath` for reproducible builds (default `true`).
+    #[serde(default = "default_true")]
+    pub trimpath: bool,
+    /// Pass `-buildvcs=false` when `false` (default `false` for reproducibility).
+    #[serde(default)]
+    pub buildvcs: bool,
+    /// Go linker `-ldflags` string (default `"-s -w"`).
+    pub ldflags: Option<String>,
+    /// Optional Go compiler `-gcflags` string.
+    pub gcflags: Option<String>,
+    /// Optional Go build tags (`-tags=...`).
+    #[serde(default)]
+    pub tags: Vec<String>,
+    /// Optional output path (relative to config directory) to persist the compiled ELF binary.
+    pub elf_out: Option<PathBuf>,
+    /// Optional output path (relative to config directory) to persist the companion unstripped
+    /// symbol+DWARF ELF binary.
+    pub sym_elf_out: Option<PathBuf>,
+    /// Optional expected lowercase hex SHA-256 of the compiled ELF (checked fail-closed).
+    pub sha256: Option<String>,
+}
+
+/// Resolved `[go_binary]` configuration on [`ExportConfig`].
+#[derive(Clone, Debug)]
+pub struct GoBinaryConfig {
+    pub package: String,
+    pub module_dir: PathBuf,
+    pub go_version: Option<String>,
+    pub go_bin: Option<PathBuf>,
+    pub goos: String,
+    pub goarch: String,
+    pub cgo_enabled: bool,
+    pub trimpath: bool,
+    pub buildvcs: bool,
+    pub ldflags: Option<String>,
+    pub gcflags: Option<String>,
+    pub tags: Vec<String>,
+    pub elf_out: Option<PathBuf>,
+    pub sym_elf_out: Option<PathBuf>,
+    pub sha256: Option<String>,
 }
 
 /// `[atoms]`: fine-grained `AtomSep.ObjLink` atom and ELF64 placement witness outputs.
@@ -436,6 +661,38 @@ pub struct AtomsTomlConfig {
     pub oracle_dir: Option<PathBuf>,
     /// Byte threshold above which atom contents use a companion `.bin` sidecar + `include_bytes%`.
     pub inline_bytes_threshold: Option<usize>,
+    /// Optional shared verified bundle directories referenced by a `[go_binary]` target.
+    #[serde(default)]
+    pub shared_bundles: Vec<PathBuf>,
+    /// Symbol-name prefixes extracted by `[go_binary]` (e.g. `["main."]`).
+    #[serde(default)]
+    pub extract_prefixes: Vec<String>,
+    /// Root function symbols for call-graph cone slicing in `[go_binary]` mode.
+    #[serde(default)]
+    pub extract_roots: Vec<String>,
+    /// Whether `[go_binary]` extracts Go static `ObjDataAtom`s (defaults to `true` for Go).
+    pub extract_data: Option<bool>,
+    /// Additional data symbol prefixes extracted unconditionally in `[go_binary]` mode.
+    #[serde(default)]
+    pub extra_data_prefixes: Vec<String>,
+    /// Optional output `.lean` file path for `.gopclntab` + Go ABI metadata (`[go_binary]`).
+    pub gopclntab_file: Option<PathBuf>,
+    /// Optional regex filtering functions emitted into `gopclntab_file`.
+    pub gopclntab_func_regex: Option<String>,
+    /// Include raw `pctab` / `stackmap` bytes in `gopclntab_file`.
+    #[serde(default)]
+    pub gopclntab_emit_raw: bool,
+    /// Emit Go `ABIInternal`/`ABI0` + `morestack` + `gcWriteBarrier` metadata in `gopclntab_file`
+    /// (defaults to `true`).
+    pub gopclntab_emit_abi: Option<bool>,
+    /// Optional output `.lean` file path for Go DWARF struct layouts (`[go_binary]`).
+    pub layout_file: Option<PathBuf>,
+    /// Optional struct-name filter for `layout_file`.
+    pub layout_filter: Option<String>,
+    /// Emit `<p>GoInitTasks` ordered init-task witness in the Go placement module (defaults to `true`).
+    pub emit_inittask_witness: Option<bool>,
+    /// Emit `<p>Go*` `firstmoduledata` section-bound constants in the Go placement module (defaults to `true`).
+    pub emit_data_split: Option<bool>,
 }
 
 /// Resolved `[atoms]` configuration on [`ExportConfig`].
@@ -456,6 +713,19 @@ pub struct AtomsConfig {
     pub emit_oracle: bool,
     pub oracle_dir: Option<PathBuf>,
     pub inline_bytes_threshold: usize,
+    pub shared_bundles: Vec<PathBuf>,
+    pub extract_prefixes: Vec<String>,
+    pub extract_roots: Vec<String>,
+    pub extract_data: bool,
+    pub extra_data_prefixes: Vec<String>,
+    pub gopclntab_file: Option<PathBuf>,
+    pub gopclntab_func_regex: Option<String>,
+    pub gopclntab_emit_raw: bool,
+    pub gopclntab_emit_abi: bool,
+    pub layout_file: Option<PathBuf>,
+    pub layout_filter: Option<String>,
+    pub emit_inittask_witness: bool,
+    pub emit_data_split: bool,
 }
 
 impl AtomsConfig {
@@ -471,235 +741,6 @@ impl AtomsConfig {
                 parent.join(".oracle")
             }
         })
-    }
-}
-
-/// `[placed]`: placement metadata table in `translation.toml`.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PlacedTomlConfig {
-    /// Raw `.symtab` names of the exported functions.
-    pub exports: Vec<String>,
-    /// Stock-linked ELF (relative to the config directory) to read the placement witness from.
-    pub elf: Option<PathBuf>,
-    /// Expected lowercase hex SHA-256 of `elf` (required with `elf`). The generator fails closed
-    /// when it is missing or does not match the file, and pins the emitted `file_bytes%` to it.
-    pub elf_sha256: Option<String>,
-    /// With `elf`: an existing Lean constant holding the ELF's bytes (pinned there by
-    /// `file_bytes%`) and the module that defines it, used instead of emitting
-    /// `<ObjName>ElfObj.lean`, so that several configs can name the same bytes constant. Set both
-    /// or neither.
-    pub elf_bytes: Option<String>,
-    pub elf_bytes_module: Option<String>,
-    /// With `elf` and `linked`: module stem of an existing per-ELF facts module (`<…>ElfFacts`,
-    /// emitted by another config in the same generated directory) to import instead of emitting
-    /// one. The generator fails closed unless that module exists and records the same ELF bytes
-    /// constant, defining module and SHA-256.
-    pub elf_facts_module: Option<String>,
-    /// With `elf`: also put the kernel-checked `Obj.PlacedLib.LinkedIn` proof for the witness
-    /// (via `ProofLib.Placed.Check`) in `<ObjName>PlacedWitness.lean`.
-    #[serde(default)]
-    pub linked: bool,
-    /// Emit a multi-block placed library (`Obj.MultiPlacedLib`, one `CodeBlock` per `.text.<fn>`
-    /// section and per-symbol `SymDataInfo` entries) instead of a single concatenated `CodeBlock`.
-    #[serde(default, alias = "multi_placed")]
-    pub multi: bool,
-    /// Emit `noncomputable def` for the code bytes, the text block and the library of a
-    /// single-block `<ObjName>PlacedObj.lean`, so that Lean skips compiling them. Compiling the
-    /// `include_bytes%` literal of a large code image takes time superlinear in its size; proofs
-    /// only need the kernel to reduce these constants. With it, `#guard`/`#eval` over the library
-    /// and computable definitions built on it are unavailable. Not supported with `multi` or a
-    /// placement witness (default `false`).
-    #[serde(default)]
-    pub noncomputable_code: bool,
-    /// With `multi`: split the code blocks of `<ObjName>PlacedObj.lean` over this many sibling
-    /// shard modules `<ObjName>PlacedObjShard<k>.lean` (balanced by code size), each defining
-    /// its blocks' code constants and a `List Obj.CodeBlock`; `<ObjName>PlacedObj.lean` imports
-    /// them and joins the lists. The resulting `Obj.MultiPlacedLib` is the same value. Omitted
-    /// or `1` emits the single module unchanged.
-    pub placed_shards: Option<usize>,
-    /// With `multi`: functions defined in this library (raw `.symtab` or demangled block names)
-    /// at which the reachability search from `exports` stops. Their blocks, and code reachable
-    /// only through them, are left out, and direct calls to them become ordinary externs (hooks)
-    /// resolved from the stock-linked ELF. Each must be a non-exported function with exactly one
-    /// global `.symtab` entry in every witness ELF; a proof composing this library still needs
-    /// a contract for each boundary function, typically another config's export.
-    #[serde(default)]
-    pub extern_boundary: Vec<String>,
-    /// Emit only the placement artifacts without emitting `<ObjName>Obj.lean`.
-    #[serde(default)]
-    pub placed_only: bool,
-    /// Emit `<ObjName>ExtractedObj.lean` and `<ObjName>ExtractedObj.bin` directly from the
-    /// extracted `.o` files (`trusted_extractor`) without invoking a static linker.
-    #[serde(default, alias = "extracted_obj")]
-    pub emit_extracted_obj: bool,
-    /// Without `elf`: synthesize a canonical valid `Placement` and emit `<ObjName>PlacedWitness.lean`
-    /// proving `<obj>Lib_placeable : ∃ pl, <obj>Lib.Placeable pl ∧ (<obj>Lib.text.externs.map pl.ρ).Nodup`
-    /// via `Obj.Interned.checkPlaceableExt` (`by decide +kernel`).
-    #[serde(default, alias = "placeable_witness")]
-    pub witness: bool,
-    /// Optional explicit output `.lean` path for `<ObjName>PlacedWitness.lean` (relative to the
-    /// output base directory). Setting this without `elf` also enables ELF-free witness emission.
-    #[serde(default, alias = "witness_out", alias = "placeable_witness_out")]
-    pub placed_witness_out: Option<PathBuf>,
-    /// `[[placed.extra_witnesses]]`: further placement witnesses of the same library, each in
-    /// another ELF whose bytes are already defined by an existing (SHA-pinned) Lean module.
-    #[serde(default)]
-    pub extra_witnesses: Vec<ExtraWitnessTomlConfig>,
-    /// With `multi` and `linked`: full name of a Lean module (e.g. `ProofLib.Placed.Split`, or a
-    /// module re-exporting it) whose namespace of the same name provides `seg_lens%`, `rLen`,
-    /// the chunked walks (`lTextChunk`, `lTextTail`, `lDataChunk`, ...), the per-check `Bool`s
-    /// (`textPlaceableAllB`, ...) and `checkMultiDisjoint_spec_chunks`. Every linked multi-block
-    /// witness then proves its `<p>_ok` theorem from separate top-level kernel facts (segment
-    /// lengths, one per text or data walk chunk, and one per segment-free check, each in its own
-    /// shard module) instead of one `decide +kernel` over
-    /// `Obj.Interned.checkMultiDisjoint`, so the kernel's peak memory is that of the largest fact
-    /// rather than of the whole check (needed for multi-megabyte ELFs).
-    pub split_check_module: Option<String>,
-    /// Single-block (`multi = false`) linked witnesses only (`linked = true` or
-    /// `[[placed.extra_witnesses]]`): prove each witness's placement theorem from separate
-    /// top-level kernel facts (`ProofLib.Placed.SplitSingleFast`: a literal symbol tree checked
-    /// in index chunks, the text walk in word chunks, the data walk in object chunks, and one fact
-    /// per segment-free check, each in its own shard module) instead of one `decide +kernel` over
-    /// `Obj.Interned.check`, so the kernel's peak memory is that of the largest fact.
-    #[serde(default)]
-    pub chunked_check: bool,
-    /// With `elf` and `linked`: full name of a Lean module whose namespace of the same name
-    /// provides `suffix_of%`, `TailsOk`, `drop_of_rDrop`, `drop_chain`, `length_of_drop`,
-    /// `hdrOk`, `phdrsOf`, `symtabOf` and `parse_of_parts`. Every emitted facts module then proves
-    /// its parse theorem from separate top-level kernel facts (file length, ELF header, program
-    /// headers, symbol table, well-formedness) over suffix constants of the bytes at the far
-    /// offsets the symbol-table parse seeks to, instead of one `rfl_kernel` over
-    /// `ElfImage.fastParse`, so the kernel's peak memory is that of the largest fact.
-    pub split_parse_module: Option<String>,
-}
-
-/// `[[placed.extra_witnesses]]`: a placement witness of the library in a further ELF.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ExtraWitnessTomlConfig {
-    /// Module stem of the generated witness (`<module>.lean` next to `<ObjName>PlacedWitness.lean`).
-    pub module: String,
-    /// Name prefix of the definitions it emits (`<prefix>Placement`, `<prefix>Elf`,
-    /// `<prefix>_parse`, `<prefix>_linkedIn`, …).
-    pub prefix: String,
-    /// Lean namespace of the generated module (default: the generated-code namespace).
-    pub namespace: Option<String>,
-    /// The ELF (relative to the config directory).
-    pub elf: PathBuf,
-    /// Expected lowercase hex SHA-256 of `elf` (fail closed).
-    pub elf_sha256: String,
-    /// The existing Lean constant holding the ELF's bytes (pinned there by `file_bytes%`), and
-    /// the module that defines it.
-    pub elf_bytes: String,
-    pub elf_bytes_module: String,
-    /// Module stem of an existing per-ELF facts module to import instead of emitting one (see
-    /// [`PlacedTomlConfig::elf_facts_module`]).
-    pub elf_facts_module: Option<String>,
-}
-
-/// Resolved `[[placed.extra_witnesses]]` entry.
-#[derive(Clone, Debug)]
-pub struct ExtraWitnessConfig {
-    pub prefix: String,
-    pub namespace: Option<String>,
-    /// Absolute path of the ELF.
-    pub elf: PathBuf,
-    pub elf_sha256: String,
-    pub elf_bytes: String,
-    pub elf_bytes_module: String,
-    /// Module stem of an existing per-ELF facts module to import instead of emitting one.
-    pub elf_facts_module: Option<String>,
-    /// Output path and Lean module name of the witness.
-    pub witness_file: PathBuf,
-    pub witness_module: String,
-}
-
-/// Resolved `[placed]` outputs.
-#[derive(Clone, Debug)]
-pub struct PlacedConfig {
-    pub exports: Vec<String>,
-    /// Absolute path of the stock-linked ELF.
-    pub elf: Option<PathBuf>,
-    /// Pinned SHA-256 of `elf` (`[placed] elf_sha256`).
-    pub elf_sha256: Option<String>,
-    /// Output path and Lean module name of `<ObjName>PlacedObj.lean` (the `PlacedLib`).
-    pub lib_file: PathBuf,
-    pub lib_module: String,
-    /// Output path and Lean module name of `<ObjName>ElfObj.lean` (the pinned ELF bytes).
-    pub elf_file: PathBuf,
-    pub elf_module: String,
-    /// `[placed] elf_bytes` / `elf_bytes_module`: an existing bytes constant and its module, used
-    /// instead of emitting `<ObjName>ElfObj.lean`.
-    pub elf_bytes_override: Option<(String, String)>,
-    /// `[placed] elf_facts_module`: module stem of an existing per-ELF facts module to import.
-    pub elf_facts_module: Option<String>,
-    /// Output path and Lean module name of `<ObjName>PlacedWitness.lean`.
-    pub witness_file: PathBuf,
-    pub witness_module: String,
-    /// Put the `LinkedIn` proof in `<ObjName>PlacedWitness.lean` (requires `elf`).
-    pub linked: bool,
-    /// Emit a synthesized ELF-free interned placement witness when `elf` is `None`.
-    pub emit_placeable_witness: bool,
-    /// Emit a multi-block `Obj.MultiPlacedLib` instead of a single-block `Obj.PlacedLib`.
-    pub multi: bool,
-    /// `[placed] noncomputable_code`: emit the single-block code, text and library as
-    /// `noncomputable def`.
-    pub noncomputable_code: bool,
-    /// Number of shard modules for the multi-block library's code blocks (`1`: no shards).
-    pub placed_shards: usize,
-    /// `[placed] extern_boundary`: functions at which the reachability cone stops (`multi` only).
-    pub extern_boundary: Vec<String>,
-    /// Emit only the placement artifacts without emitting `<ObjName>Obj.lean`.
-    pub placed_only: bool,
-    /// Emit `<ObjName>ExtractedObj.lean` and `<ObjName>ExtractedObj.bin` from `trusted_extractor`.
-    pub emit_extracted_obj: bool,
-    /// Further linked placement witnesses (`[[placed.extra_witnesses]]`).
-    pub extra_witnesses: Vec<ExtraWitnessConfig>,
-    /// `[placed] split_check_module`: module (and namespace) of the split multi-block check.
-    pub split_check_module: Option<String>,
-    /// `[placed] chunked_check`: chunked kernel check of the single-block linked witnesses.
-    pub chunked_check: bool,
-    /// `[placed] split_parse_module`: module (and namespace) of the split ELF parse.
-    pub split_parse_module: Option<String>,
-}
-
-impl PlacedConfig {
-    /// Output path of shard module `k` of `<ObjName>PlacedObj.lean` (`<ObjName>PlacedObjShard<k>.lean`).
-    pub fn shard_file(&self, k: usize) -> PathBuf {
-        let stem = self
-            .lib_file
-            .file_stem()
-            .unwrap_or_default()
-            .to_string_lossy();
-        self.lib_file.with_file_name(format!("{stem}Shard{k}.lean"))
-    }
-
-    /// Lean module name of shard module `k` (`<lib_module>Shard<k>`).
-    pub fn shard_module(&self, k: usize) -> String {
-        format!("{}Shard{k}", self.lib_module)
-    }
-
-    /// The shard module paths (empty when `placed_shards <= 1`).
-    pub fn shard_files(&self) -> Vec<PathBuf> {
-        if self.placed_shards <= 1 {
-            return vec![];
-        }
-        (0..self.placed_shards).map(|k| self.shard_file(k)).collect()
-    }
-
-    /// Output path of the generated module with stem `stem` next to `<ObjName>PlacedObj.lean`
-    /// (e.g. a per-ELF facts module).
-    pub fn sibling_file(&self, stem: &str) -> PathBuf {
-        self.lib_file.with_file_name(format!("{stem}.lean"))
-    }
-
-    /// Lean module name of the generated module with stem `stem` next to `<ObjName>PlacedObj`.
-    pub fn sibling_module(&self, stem: &str) -> String {
-        match self.lib_module.rsplit_once('.') {
-            Some((prefix, _)) => format!("{prefix}.{stem}"),
-            None => stem.to_string(),
-        }
     }
 }
 
@@ -746,6 +787,7 @@ pub struct NativeCompilerConfig {
     pub driver: Option<NativeDriver>,
     pub llvm_version: Option<String>,
     pub sysroot: Option<PathBuf>,
+    /// Deprecated compat shim for downstream `translation.toml` files using `zig cc`.
     pub zig_version: Option<String>,
 }
 
@@ -1054,29 +1096,13 @@ pub struct ExportConfig {
     pub target: String,
     pub crates: Vec<String>,
     pub obj_name: String,
-    /// Output path and Lean module name of the trusted `Obj` module.
+    /// Anchor path used by `trusted_extractor::extracted_obj_files` (`<ObjName>ExtractedObj.lean`).
     pub obj_file: PathBuf,
-    pub obj_module: String,
-    /// Output path and Lean module name of the untrusted `Code` module.
-    pub code_file: PathBuf,
-    pub code_module: String,
-    /// Optional output path and Lean module name of `<ObjName>RegistryFacts.lean`.
-    pub registry_facts_file: Option<PathBuf>,
-    pub registry_facts_module: Option<String>,
-    /// Whether to emit `relocFns` and `dataSyms` on `ObjectInfo` in `<ObjName>Obj.lean`.
-    pub layout_generic_relocs: bool,
-    /// Whether to emit `<c>_lookup_0x<off>` and `<c>_unique_0x<off>` lemmas for all symbols in `<ObjName>Code.lean`.
-    pub emit_symbol_unique_lemmas: bool,
-    /// Whether `<code>` in `<ObjName>Code.lean` slices `.code` to `<imgName>.code.take <code>TextEnd`.
-    pub slice_stubs_in_code: bool,
     /// Whether to place non-empty `.rodata`, writable `.data`/`.bss`/extern-data, and the GOT on
     /// separate 4 KiB pages (`DataLayout::PageSeparated`; default `false` = `DataLayout::Interleaved`).
     pub page_separate_data: bool,
     /// Opt in to skipping `.gcc_except_table*` LSDA sections during per-object atom extraction.
     pub allow_exceptions: bool,
-    /// Opt in to deprecated legacy `Arm64.Obj.LinkedImage` (`<ObjName>Obj.lean`) emission when
-    /// `[placed] placed_only = true` is not set.
-    pub legacy_linked_image: bool,
     /// Deterministic layout perturbation shift in bytes (`0` for normal layout, else multiple of 4).
     pub perturb_layout_bytes: u64,
     pub namespace_prefix: String,
@@ -1098,8 +1124,8 @@ pub struct ExportConfig {
     pub build_command: Option<Vec<String>>,
     pub externs: Vec<ConfiguredExtern>,
     pub targets: Vec<ExportTarget>,
+    pub go_binary: Option<GoBinaryConfig>,
     pub atoms: AtomsConfig,
-    pub placed: Option<PlacedConfig>,
 }
 
 /// A resolved lemma file.
@@ -1159,41 +1185,9 @@ impl ExportConfig {
             .collect()
     }
 
-    /// `<obj_name>Obj` (single object) or `<obj_name><Crate>Obj` (several objects).
-    pub fn obj_def_name(&self, crate_name: &str) -> String {
-        self.obj_def_name_for(
-            crate_name,
-            if self.c_archives.is_empty()
-                && self
-                    .c_objects
-                    .iter()
-                    .all(|p| p.extension().is_none_or(|e| e != "a"))
-            {
-                self.object_names().len()
-            } else {
-                2
-            },
-        )
-    }
-
-    /// `<obj_name>Obj` when `num_objects == 1`, or `<obj_name><Crate>Obj` when `num_objects > 1`.
-    pub fn obj_def_name_for(&self, crate_name: &str, num_objects: usize) -> String {
-        self.obj_meta().obj_def_name_for(crate_name, num_objects)
-    }
-
-    /// `<obj_name>Image : Obj.LinkedImage`, the linked image of all objects.
+    /// `<obj_name>Image` identifier derived from `obj_name` (used by `spec-oracle`).
     pub fn image_def_name(&self) -> String {
         self.obj_meta().image_def_name()
-    }
-
-    /// File next to `obj_file` holding the linked code bytes: `<ObjStem>.code.bin`.
-    pub fn code_bin_file(&self) -> PathBuf {
-        self.obj_meta().code_bin_file()
-    }
-
-    /// File next to `obj_file` holding the linked data bytes: `<ObjStem>.data.bin`.
-    pub fn data_bin_file(&self) -> PathBuf {
-        self.obj_meta().data_bin_file()
     }
 }
 
@@ -1387,89 +1381,6 @@ fn default_generated_file(first_lean_file: &Path, stem: &str) -> PathBuf {
         .join(format!("{stem}.lean"))
 }
 
-/// Is `s` a bare Lean module stem (one non-empty component of ASCII letters, digits and `_`)?
-fn is_module_stem(s: &str) -> bool {
-    !s.is_empty()
-        && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-        && !s.as_bytes()[0].is_ascii_digit()
-}
-
-/// Consistency of the `[placed]` ELF keys: `elf_bytes` / `elf_bytes_module` come together and
-/// need `elf`; `elf_facts_module` needs a linked witness and is a bare module stem;
-/// `split_check_module` needs a linked multi-block witness and is a dotted module name;
-/// `chunked_check` needs a linked single-block witness;
-/// `split_parse_module` needs a linked witness and is a dotted module name;
-/// `noncomputable_code` needs a single-block library without a placement witness.
-pub(crate) fn validate_placed_elf_keys(p: &PlacedTomlConfig) -> Result<()> {
-    if p.noncomputable_code
-        && (p.multi
-            || p.elf.is_some()
-            || p.linked
-            || p.witness
-            || p.placed_witness_out.is_some()
-            || !p.extra_witnesses.is_empty())
-    {
-        bail!(
-            "`noncomputable_code` is only supported for a single-block library without a \
-             placement witness (no `multi`, `elf`, `linked`, `witness`, `placed_witness_out` or \
-             `extra_witnesses`)"
-        );
-    }
-    match (&p.elf_bytes, &p.elf_bytes_module) {
-        (Some(_), None) | (None, Some(_)) => {
-            bail!("`elf_bytes` and `elf_bytes_module` must be set together")
-        }
-        (Some(_), Some(_)) if p.elf.is_none() => {
-            bail!("`elf_bytes` / `elf_bytes_module` require `elf`")
-        }
-        _ => {}
-    }
-    if let Some(m) = &p.elf_facts_module {
-        if p.elf.is_none() || !p.linked {
-            bail!("`elf_facts_module` requires `elf` and `linked = true`");
-        }
-        if !is_module_stem(m) {
-            bail!("`elf_facts_module = {m:?}` must be a bare module stem (no `.` or `/`)");
-        }
-    }
-    for x in &p.extra_witnesses {
-        if let Some(m) = &x.elf_facts_module
-            && !is_module_stem(m)
-        {
-            bail!(
-                "`[[placed.extra_witnesses]] elf_facts_module = {m:?}` (module `{}`) must be a \
-                 bare module stem (no `.` or `/`)",
-                x.module
-            );
-        }
-    }
-    if let Some(m) = &p.split_check_module {
-        if !p.multi || !p.linked {
-            bail!("`split_check_module` requires `multi = true` and `linked = true`");
-        }
-        if !m.split('.').all(is_module_stem) {
-            bail!("`split_check_module = {m:?}` must be a dotted Lean module name");
-        }
-    }
-    if p.chunked_check
-        && (p.multi || !((p.elf.is_some() && p.linked) || !p.extra_witnesses.is_empty()))
-    {
-        bail!(
-            "`chunked_check` requires `multi = false` and a linked witness (`elf` with \
-             `linked = true`, or `[[extra_witnesses]]`)"
-        );
-    }
-    if let Some(m) = &p.split_parse_module {
-        if p.elf.is_none() || !p.linked {
-            bail!("`split_parse_module` requires `elf` and `linked = true`");
-        }
-        if !m.split('.').all(is_module_stem) {
-            bail!("`split_parse_module = {m:?}` must be a dotted Lean module name");
-        }
-    }
-    Ok(())
-}
-
 pub fn load_config(
     config_path: &Path,
     repo_root: &Path,
@@ -1556,7 +1467,16 @@ pub fn load_config(
             config_path.display()
         );
     }
-    let crates: Vec<String> = if is_c_config && cfg.crates.is_none() {
+    let is_go_config = cfg.go_binary.is_some();
+    if is_go_config && (is_c_config || cfg.crates.is_some() || !cfg.rustflags.is_empty()) {
+        bail!(
+            "`[go_binary]` cannot be combined with Rust crates or C/C++ native inputs (in `{}`)",
+            config_path.display()
+        );
+    }
+    let crates: Vec<String> = if is_go_config {
+        Vec::new()
+    } else if is_c_config && cfg.crates.is_none() {
         if !cfg.rustflags.is_empty() || crate_dir.join("Cargo.toml").is_file() {
             bail!(
                 "translation config `{}` cannot combine Rust crates (`Cargo.toml` / `rustflags`) with C/C++ `[[native_objects]]` / `c_sources` / `cxx_sources` / `c_objects` / `c_archives` unless `crates = [...]` is explicitly listed",
@@ -1886,14 +1806,30 @@ pub fn load_config(
         .or_else(|| infer_namespace_prefix_from_out_dir(out_dir))
         .unwrap_or_else(|| "Examples".to_string());
 
-    let placed_only = cfg.placed.as_ref().is_some_and(|p| p.placed_only);
+    let placed_tbl = cfg.placed.as_ref().and_then(toml::Value::as_table);
+    let placed_str_vec = |key: &str| -> Vec<String> {
+        placed_tbl
+            .and_then(|t| t.get(key))
+            .and_then(toml::Value::as_array)
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let placed_only = cfg.placed_only
+        || placed_tbl
+            .and_then(|t| t.get("placed_only"))
+            .and_then(toml::Value::as_bool)
+            .unwrap_or(false);
     let stem = upper_camel(&cfg.obj_name);
     let anchor_lean_file = match cfg.targets.first() {
         Some(first) => first.lean_file.clone(),
-        None if cfg.atoms.is_some() || placed_only || cfg.obj_file.is_some() => cfg
+        None if cfg.atoms.is_some() || placed_only || cfg.obj_file.is_some() || is_go_config => cfg
             .atoms
             .as_ref()
-            .and_then(|a| a.atoms_file.clone())
+            .and_then(|a| a.atoms_file.clone().or_else(|| a.placement_file.clone()))
             .or_else(|| cfg.obj_file.clone())
             .unwrap_or_else(|| PathBuf::from(format!("Generated/{stem}Atoms.lean"))),
         None => {
@@ -1907,98 +1843,13 @@ pub fn load_config(
         .obj_file
         .clone()
         .unwrap_or_else(|| default_generated_file(&anchor_lean_file, &format!("{stem}Obj")));
-    let code_rel = cfg
-        .code_file
-        .clone()
-        .unwrap_or_else(|| default_generated_file(&anchor_lean_file, &format!("{stem}Code")));
-    let (registry_facts_file, registry_facts_module) =
-        if cfg.registry_facts || cfg.registry_facts_file.is_some() {
-            let reg_rel = cfg.registry_facts_file.clone().unwrap_or_else(|| {
-                default_generated_file(&anchor_lean_file, &format!("{stem}RegistryFacts"))
-            });
-            (
-                Some(resolve_target_lean_file(out_base, &reg_rel)),
-                Some(resolve_mod(&reg_rel)),
-            )
-        } else {
-            (None, None)
-        };
-
-    if let Some(p) = &cfg.placed
-        && p.placed_shards.is_some_and(|n| n > 1)
-        && !p.multi
-    {
-        bail!(
-            "`[placed] placed_shards` requires `multi = true` in `{}`",
-            config_path.display()
-        );
-    }
-    if let Some(p) = &cfg.placed
-        && !p.extern_boundary.is_empty()
-        && !p.multi
-    {
-        bail!(
-            "`[placed] extern_boundary` requires `multi = true` in `{}`",
-            config_path.display()
-        );
-    }
-    if let Some(p) = &cfg.placed {
-        validate_placed_elf_keys(p)
-            .with_context(|| format!("invalid `[placed]` in `{}`", config_path.display()))?;
-    }
-    let placed = cfg.placed.as_ref().map(|p| {
-        let config_dir = config_path.parent().unwrap_or_else(|| Path::new("."));
-        let lib_rel = default_generated_file(&anchor_lean_file, &format!("{stem}PlacedObj"));
-        let elf_rel = default_generated_file(&anchor_lean_file, &format!("{stem}ElfObj"));
-        let wit_rel = p
-            .placed_witness_out
-            .clone()
-            .unwrap_or_else(|| default_generated_file(&anchor_lean_file, &format!("{stem}PlacedWitness")));
-        let emit_placeable_witness =
-            p.witness || p.placed_witness_out.is_some() || (p.elf.is_none() && p.linked);
-        PlacedConfig {
-            exports: p.exports.clone(),
-            elf: p.elf.as_ref().map(|e| normalize_path(&config_dir.join(e))),
-            elf_sha256: p.elf_sha256.clone(),
-            lib_file: resolve_target_lean_file(out_base, &lib_rel),
-            lib_module: resolve_mod(&lib_rel),
-            elf_file: resolve_target_lean_file(out_base, &elf_rel),
-            elf_module: resolve_mod(&elf_rel),
-            elf_bytes_override: p.elf_bytes.clone().zip(p.elf_bytes_module.clone()),
-            elf_facts_module: p.elf_facts_module.clone(),
-            witness_file: resolve_target_lean_file(out_base, &wit_rel),
-            witness_module: resolve_mod(&wit_rel),
-            linked: p.linked,
-            emit_placeable_witness,
-            multi: p.multi,
-            noncomputable_code: p.noncomputable_code,
-            placed_shards: p.placed_shards.unwrap_or(1).max(1),
-            extern_boundary: p.extern_boundary.clone(),
-            placed_only: p.placed_only,
-            emit_extracted_obj: p.emit_extracted_obj,
-            extra_witnesses: p
-                .extra_witnesses
-                .iter()
-                .map(|x| {
-                    let rel = default_generated_file(&anchor_lean_file, &x.module);
-                    ExtraWitnessConfig {
-                        prefix: x.prefix.clone(),
-                        namespace: x.namespace.clone(),
-                        elf: normalize_path(&config_dir.join(&x.elf)),
-                        elf_sha256: x.elf_sha256.clone(),
-                        elf_bytes: x.elf_bytes.clone(),
-                        elf_bytes_module: x.elf_bytes_module.clone(),
-                        elf_facts_module: x.elf_facts_module.clone(),
-                        witness_file: resolve_target_lean_file(out_base, &rel),
-                        witness_module: resolve_mod(&rel),
-                    }
-                })
-                .collect(),
-            split_check_module: p.split_check_module.clone(),
-            chunked_check: p.chunked_check,
-            split_parse_module: p.split_parse_module.clone(),
-        }
-    });
+    // Deprecated compat shims retained on `TranslationConfig` for downstream `translation.toml` files.
+    let _ = (
+        &cfg.code_file,
+        cfg.layout_generic_relocs,
+        cfg.slice_stubs_in_code,
+        cfg.legacy_linked_image,
+    );
 
     let config_dir = config_path.parent().unwrap_or_else(|| Path::new("."));
     let atoms_toml = cfg.atoms.clone().unwrap_or_default();
@@ -2012,29 +1863,80 @@ pub fn load_config(
         .elf
         .as_ref()
         .map(|e| normalize_path(&config_dir.join(e)))
-        .or_else(|| placed.as_ref().and_then(|p| p.elf.clone()));
-    let atoms_elf_sha = atoms_toml
-        .elf_sha256
-        .or_else(|| placed.as_ref().and_then(|p| p.elf_sha256.clone()));
+        .or_else(|| {
+            placed_tbl
+                .and_then(|t| t.get("elf"))
+                .and_then(toml::Value::as_str)
+                .map(|e| normalize_path(&config_dir.join(e)))
+        });
+    let atoms_elf_sha = atoms_toml.elf_sha256.or_else(|| {
+        placed_tbl
+            .and_then(|t| t.get("elf_sha256"))
+            .and_then(toml::Value::as_str)
+            .map(str::to_string)
+    });
     let atoms_exports = if !atoms_toml.exports.is_empty() {
         atoms_toml.exports
     } else {
-        placed
-            .as_ref()
-            .map(|p| p.exports.clone())
-            .unwrap_or_default()
+        placed_str_vec("exports")
     };
     let atoms_boundary = if !atoms_toml.extern_boundary.is_empty() {
         atoms_toml.extern_boundary
     } else {
-        placed
-            .as_ref()
-            .map(|p| p.extern_boundary.clone())
-            .unwrap_or_default()
+        placed_str_vec("extern_boundary")
     };
+    let placed_emit_extracted_obj = placed_tbl
+        .and_then(|t| t.get("emit_extracted_obj").or_else(|| t.get("extracted_obj")))
+        .and_then(toml::Value::as_bool)
+        .unwrap_or(false);
     let resolved_atoms_file = resolve_target_lean_file(out_base, &atoms_rel);
     let resolved_oracle_dir = atoms_toml
         .oracle_dir
+        .as_ref()
+        .map(|rel| resolve_target_lean_file(out_base, rel));
+    let go_binary = cfg.go_binary.as_ref().map(|g| {
+        let module_dir = if let Some(ref md) = g.module_dir {
+            normalize_path(&config_dir.join(md))
+        } else if config_dir.join("go.mod").is_file() {
+            config_dir.to_path_buf()
+        } else if config_dir.join("go/go.mod").is_file() {
+            config_dir.join("go")
+        } else {
+            config_dir.to_path_buf()
+        };
+        GoBinaryConfig {
+            package: g.package.clone(),
+            module_dir,
+            go_version: g.go_version.clone(),
+            go_bin: g.go_bin.as_ref().map(|p| {
+                if p.is_absolute() {
+                    p.clone()
+                } else {
+                    normalize_path(&config_dir.join(p))
+                }
+            }),
+            goos: g.goos.clone(),
+            goarch: g.goarch.clone(),
+            cgo_enabled: g.cgo_enabled,
+            trimpath: g.trimpath,
+            buildvcs: g.buildvcs,
+            ldflags: Some(g.ldflags.clone().unwrap_or_else(|| "-s -w".to_string())),
+            gcflags: g.gcflags.clone(),
+            tags: g.tags.clone(),
+            elf_out: g.elf_out.as_ref().map(|p| normalize_path(&config_dir.join(p))),
+            sym_elf_out: g
+                .sym_elf_out
+                .as_ref()
+                .map(|p| normalize_path(&config_dir.join(p))),
+            sha256: g.sha256.clone(),
+        }
+    });
+    let resolved_gopclntab_file = atoms_toml
+        .gopclntab_file
+        .as_ref()
+        .map(|rel| resolve_target_lean_file(out_base, rel));
+    let resolved_layout_file = atoms_toml
+        .layout_file
         .as_ref()
         .map(|rel| resolve_target_lean_file(out_base, rel));
     let atoms = AtomsConfig {
@@ -2049,13 +1951,25 @@ pub fn load_config(
         extern_boundary: atoms_boundary,
         bind_strong_exports: atoms_toml.bind_strong_exports,
         cone_only: atoms_toml.cone_only,
-        emit_extracted_obj: atoms_toml.emit_extracted_obj
-            || placed.as_ref().is_some_and(|p| p.emit_extracted_obj),
+        emit_extracted_obj: atoms_toml.emit_extracted_obj || placed_emit_extracted_obj,
         emit_oracle: atoms_toml.emit_oracle,
         oracle_dir: resolved_oracle_dir,
         inline_bytes_threshold: atoms_toml
             .inline_bytes_threshold
             .unwrap_or(crate::untrusted_atoms::emit::DEFAULT_INLINE_BYTES_THRESHOLD),
+        shared_bundles: atoms_toml.shared_bundles,
+        extract_prefixes: atoms_toml.extract_prefixes,
+        extract_roots: atoms_toml.extract_roots,
+        extract_data: atoms_toml.extract_data.unwrap_or(is_go_config),
+        extra_data_prefixes: atoms_toml.extra_data_prefixes,
+        gopclntab_file: resolved_gopclntab_file,
+        gopclntab_func_regex: atoms_toml.gopclntab_func_regex,
+        gopclntab_emit_raw: atoms_toml.gopclntab_emit_raw,
+        gopclntab_emit_abi: atoms_toml.gopclntab_emit_abi.unwrap_or(true),
+        layout_file: resolved_layout_file,
+        layout_filter: atoms_toml.layout_filter,
+        emit_inittask_witness: atoms_toml.emit_inittask_witness.unwrap_or(true),
+        emit_data_split: atoms_toml.emit_data_split.unwrap_or(true),
     };
 
     let mut targets = Vec::new();
@@ -2098,17 +2012,8 @@ pub fn load_config(
         target,
         crates,
         obj_file: resolve_target_lean_file(out_base, &obj_rel),
-        obj_module: resolve_mod(&obj_rel),
-        code_file: resolve_target_lean_file(out_base, &code_rel),
-        code_module: resolve_mod(&code_rel),
-        registry_facts_file,
-        registry_facts_module,
-        layout_generic_relocs: cfg.layout_generic_relocs,
-        emit_symbol_unique_lemmas: cfg.emit_symbol_unique_lemmas,
-        slice_stubs_in_code: cfg.slice_stubs_in_code,
         page_separate_data: cfg.page_separate_data,
         allow_exceptions: cfg.allow_exceptions,
-        legacy_linked_image: cfg.legacy_linked_image,
         perturb_layout_bytes,
         title: cfg.title.unwrap_or_else(|| {
             targets
@@ -2135,8 +2040,8 @@ pub fn load_config(
         build_command: cfg.build_command,
         externs: configured_externs,
         targets,
+        go_binary,
         atoms,
-        placed,
     })
 }
 
@@ -2170,8 +2075,22 @@ pub fn load_configs(
             }
         }
         let mut files = vec![loaded.atoms.atoms_file.clone()];
-        if loaded.atoms.elf.is_some() {
+        if loaded.atoms.elf.is_some() || loaded.go_binary.is_some() {
             files.push(loaded.atoms.placement_file.clone());
+        }
+        if let Some(ref p) = loaded.atoms.gopclntab_file {
+            files.push(p.clone());
+        }
+        if let Some(ref p) = loaded.atoms.layout_file {
+            files.push(p.clone());
+        }
+        if let Some(ref go) = loaded.go_binary {
+            if let Some(ref p) = go.elf_out {
+                files.push(p.clone());
+            }
+            if let Some(ref p) = go.sym_elf_out {
+                files.push(p.clone());
+            }
         }
         if loaded.atoms.emit_extracted_obj {
             let (lean_path, bin_path) =
@@ -2234,20 +2153,13 @@ pub fn apply_overrides(
         let dir = out_file.parent().unwrap_or_else(|| Path::new(""));
         let stem = upper_camel(&cfg.obj_name);
         cfg.obj_file = dir.join(format!("{stem}Obj.lean"));
-        cfg.code_file = dir.join(format!("{stem}Code.lean"));
         cfg.atoms.atoms_file = dir.join(format!("{stem}Atoms.lean"));
         cfg.atoms.placement_file = dir.join(format!("{stem}Placement.lean"));
-        if cfg.registry_facts_file.is_some() {
-            cfg.registry_facts_file = Some(dir.join(format!("{stem}RegistryFacts.lean")));
+        if cfg.atoms.gopclntab_file.is_some() {
+            cfg.atoms.gopclntab_file = Some(dir.join(format!("{stem}Pcln.lean")));
         }
-        if let Some(p) = &mut cfg.placed {
-            p.lib_file = dir.join(format!("{stem}PlacedObj.lean"));
-            p.elf_file = dir.join(format!("{stem}ElfObj.lean"));
-            p.witness_file = dir.join(format!("{stem}PlacedWitness.lean"));
-            for x in &mut p.extra_witnesses {
-                let name = x.witness_module.rsplit('.').next().unwrap_or_default();
-                x.witness_file = dir.join(format!("{name}.lean"));
-            }
+        if cfg.atoms.layout_file.is_some() {
+            cfg.atoms.layout_file = Some(dir.join(format!("{stem}Layout.lean")));
         }
         cfg.targets[0].lean_file = out_file.to_path_buf();
     }
@@ -2272,27 +2184,8 @@ pub fn apply_module_prefix_override(configs: &mut [ExportConfig], module_prefix:
     let mp = mp.trim_end_matches('.');
     for cfg in configs.iter_mut() {
         let stem = upper_camel(&cfg.obj_name);
-        cfg.obj_module = format!("{mp}.{stem}Obj");
-        cfg.code_module = format!("{mp}.{stem}Code");
         cfg.atoms.atoms_module = format!("{mp}.{stem}Atoms");
         cfg.atoms.placement_module = format!("{mp}.{stem}Placement");
-        if cfg.registry_facts_module.is_some() {
-            cfg.registry_facts_module = Some(format!("{mp}.{stem}RegistryFacts"));
-        }
-        if let Some(p) = &mut cfg.placed {
-            p.lib_module = format!("{mp}.{stem}PlacedObj");
-            p.elf_module = format!("{mp}.{stem}ElfObj");
-            p.witness_module = format!("{mp}.{stem}PlacedWitness");
-            for x in &mut p.extra_witnesses {
-                let name = x
-                    .witness_module
-                    .rsplit('.')
-                    .next()
-                    .unwrap_or_default()
-                    .to_string();
-                x.witness_module = format!("{mp}.{name}");
-            }
-        }
         for tgt in &mut cfg.targets {
             let leaf = tgt
                 .lean_module
@@ -2373,27 +2266,63 @@ mod cli_alias_tests {
             .expect("cxxflags alias should parse");
         assert!(matches!(c2.command, Some(CommandName::PrintCxxflags)));
 
-        let c3 = Cli::try_parse_from(["elf2lean", "--print-cflags"])
-            .expect("--print-cflags compat flag should parse");
-        assert!(c3.print_cflags);
-
-        let c4 = Cli::try_parse_from(["elf2lean", "--print-cxxflags"])
-            .expect("--print-cxxflags compat flag should parse");
-        assert!(c4.print_cxxflags);
+        assert!(
+            Cli::try_parse_from(["elf2lean", "--print-cflags"]).is_err(),
+            "removed --print-cflags flag should be rejected"
+        );
+        assert!(
+            Cli::try_parse_from(["elf2lean", "--print-cxxflags"]).is_err(),
+            "removed --print-cxxflags flag should be rejected"
+        );
 
         let help = Cli::command().render_long_help().to_string();
         assert!(help.contains("--out-dir"));
         assert!(help.contains("print-cflags"));
         assert!(help.contains("print-cxxflags"));
-        for hidden in [
-            "[aliases:",
-            "out-root",
-            "--print-cflags",
-            "--print-cxxflags",
-        ] {
+        for hidden in ["[aliases:", "out-root"] {
             assert!(
                 !help.contains(hidden),
                 "elf2lean --help should hide `{hidden}`:\n{help}"
+            );
+        }
+    }
+
+    #[test]
+    fn downstream_compat_toml_keys_parse_and_removed_keys_fail() {
+        let compat: TranslationConfig = toml::from_str(
+            r#"
+obj_name = "compatLib"
+obj_file = "Generated/CompatLibObj.lean"
+code_file = "Generated/CompatLibCode.lean"
+layout_generic_relocs = true
+slice_stubs_in_code = true
+page_separate_data = true
+legacy_linked_image = false
+placed_only = true
+
+[native_compiler]
+zig_version = "0.17.1"
+
+[placed]
+placed_only = true
+multi = true
+exports = ["foo"]
+elf = "foo.elf"
+elf_sha256 = "00"
+linked = true
+"#,
+        )
+        .expect("downstream compat translation.toml keys should deserialize");
+        assert!(compat.page_separate_data);
+        assert!(compat.placed.is_some());
+
+        for removed in [
+            "obj_name = \"x\"\nregistry_facts = true\n",
+            "obj_name = \"x\"\nemit_symbol_unique_lemmas = true\n",
+        ] {
+            assert!(
+                toml::from_str::<TranslationConfig>(removed).is_err(),
+                "removed key should be rejected: {removed}"
             );
         }
     }

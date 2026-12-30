@@ -14,7 +14,6 @@ public import VerifiedLibraries.MuslRust.Proofs.Extra.BsearchAtoms
 public import VerifiedLibraries.MuslRust.Proofs.Extra.Template
 public import VerifiedLibraries.MuslRust.Proofs.Pure.Bsearch
 import ProofLib.Arm64.V5
-import ProofLib.Core.V4.Tactics.Call
 import ProofLib.Arm64.Sep.Tactics
 import VerifiedLibraries.MuslRust.Generated.ExtraBsearchDecomp
 
@@ -35,7 +34,7 @@ set_option autoImplicit false
 namespace VerifiedLibraries.MuslRust.Extra
 
 open Arm64 Arm64.Process AtomSep AtomSep.Pure AtomSep.ObjLink AtomSep.ABI.V2
-open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
 open ProofLib.Arm64.V5 ProofLib.Core.V5
 open VerifiedLibraries.MuslRust.Pure
 open VerifiedLibraries.MuslRust.Generated.ExtraBsearchDecomp
@@ -193,11 +192,10 @@ private theorem bsearch_loop_wp
           base + BitVec.ofNat 64 mid * size := by
       rw [hHalfBv, BitVec.add_assoc, ← BitVec.add_mul, ← BitVec.ofNat_add]
     have hMidLt : mid < nel := by omega
-    refine wpOps_callInd_erased_rule_args
+    refine wpOps_callInd_mid
       (A := progArch arm64V4Arch .erased bsearchProg ext { tlsBase := 0#64 } (fun o _ => onExit o))
-      ext { tlsBase := 0#64 } ab (fun o _ => onExit o)
-      (tgt := cmpPtr) (spec := bsearchCmpV4Spec Inv cmpOrd keyPtr base size nel) (F := emp)
-      rfl rfl (Arm64EnvCtx.withCallInd_hasCallInd_self _ _ _ _) ?_ ?_
+      (spec := bsearchCmpV4Spec Inv cmpOrd keyPtr base size nel) (F := emp)
+      (Arm64EnvCtx.withCallInd_hasCallInd_self _ _ _ _) ?_ ?_
     · dsimp only [bsearchCmpV4Spec, mkV4GprSpec, matchGprList, envGetList, envGet,
         List.getElem!_cons_zero, List.getElem!_cons_succ]
       change Inv ⊢ (Inv ∗ ⌜keyPtr = keyPtr ∧ ∃ idx, idx < nel ∧
@@ -302,13 +300,7 @@ private theorem bsearch_wp
   subst x0 x1 x2 x3 x4
   prog_inline
   intro ab _
-  prog_enter
-  prog_enter
-  prog_pure_n 11
-  prog_term
-  refine Entails.trans ?_ (wpTerm_br_erased (A := progArch arm64V4Arch .erased bsearchProg ext
-    { tlsBase := 0#64 } (fun o _ => onExit o)) (Entails.refl _))
-  dsimp only [envGetList, envGet]
+  prog_steps_block
   refine Entails.trans ?_ (bsearch_loop_wp entry Inv cmpOrd keyPtr base size cmpPtr nel hNel ab nel _)
   refine Entails.trans ?_ (sepExists_intro _ 0)
   refine pure_sepConj_intro_right ?_ (Entails.refl _)

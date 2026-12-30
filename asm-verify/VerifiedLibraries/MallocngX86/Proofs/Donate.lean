@@ -10,14 +10,14 @@ limitations under the License.
 module
 
 public import ProofLib.X86.ABI.Contract
-public import ProofLib.X86.Lowering.Cert
 public import VerifiedLibraries.MallocngX86.Proofs.Spec
 public import VerifiedLibraries.MallocngX86.Proofs.Deps
-public import VerifiedLibraries.MallocngX86.Proofs.PosixMemalign
-public import VerifiedLibraries.MallocngX86.Proofs.HeapOps
 
+import ProofLib.X86.Lowering.Cert
 import ProofLib.X86.Program.Tiers
 import ProofLib.X86.Sep.Tactics
+import VerifiedLibraries.MallocngX86.Proofs.PosixMemalign
+import VerifiedLibraries.MallocngX86.Proofs.HeapOps
 import VerifiedLibraries.MallocngX86.Generated.X86.DonateCert
 
 /-!
@@ -160,7 +160,6 @@ private theorem donate_aligned_start_eq' (s : BitVec 64) :
   rw [BitVec.add_comm]
   exact donate_aligned_start_eq s
 
-set_option maxRecDepth 4096 in
 private theorem donate_small_scan_loop {runCfg : X86.RunCfg} {P : MidProg}
     {pl : LinkPlacement} {env : ProofLib.X86.Program.X86EnvCtx} {ab : AllocaId → BitVec 64}
     {postDonate : List Val → X86.SepProp} {R : X86.SepProp}
@@ -257,7 +256,6 @@ private theorem donate_small_scan_loop {runCfg : X86.RunCfg} {P : MidProg}
       rw [hNextR13]
       exact X86.Entails.trans (X86.sepConj_elim_right _ _) (ih (by omega) _ _)
 
-set_option maxRecDepth 4096 in
 /-- Verified `__malloc_donate(start, end)` on small/empty intervals (`b ≤ a` or `b - a < 80`):
     zeroes `[start, end)` via `memset` and exits the 12-class loop cleanly without invoking
     `__malloc_alloc_meta`. -/

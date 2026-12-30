@@ -511,7 +511,7 @@ def evalAesOp (op : AesOp) (vd vn : BitVec 128) : BitVec 128 := Id.run do
       s.setStatus (.Exception "permission fault")
     else
     let val := s.readReg64 rt
-    let s1 := s.setMem (s.mem.writeSized size ea val)
+    let s1 := s.storeMem (s.mem.writeSized size ea val)
     let s2 := match wb with | some (base, newBase) => s1.writeReg64 base newBase | none => s1
     s2.advancePC
 
@@ -553,7 +553,7 @@ def evalAesOp (op : AesOp) (vd vn : BitVec 128) : BitVec 128 := Id.run do
     let v2 := s.readReg64 rt2
     let m1 := s.mem.writeSized sz ea1 v1
     let m2 := m1.writeSized sz ea2 v2
-    let s1 := s.setMem m2
+    let s1 := s.storeMem m2
     let s2 := match wb with | some (base, newBase) => s1.writeReg64 base newBase | none => s1
     s2.advancePC
 
@@ -1333,9 +1333,26 @@ def isSimdScalarFpControlOp : SimdScalarInstr → Bool
     (!u && (opcode == 0b01110#5 || opcode == 0b11111#5))
   | .pairwise .. => true
 
+/-- Pure architectural NOP hints in the `HINT #imm7` (`CRm:op2`) space (`HINT_HM_hints`,
+    `ISA_A64_xml_A_profile-2026-06`). Includes `NOP` (0), `YIELD` (1), `WFE` (2), `WFI` (3),
+    `SEV` (4), `SEVL` (5), `DGH` (6), `ESB` (16), `PSB` (17), `TSB` (18), `GCSB` (19), `CSDB`
+    (20), `CLRBHB` (22), `BTI` variants (32, 34, 36, 38), `STSHH` (48, 49), `SHUH` (50, 51),
+    and `STCPH` (52). Excludes state-mutating pointer-authentication / feature-check hints
+    (`XPACLRI` = 7, `PAC*1716`/`AUT*1716` = 8/10/12/14, `PACI*`/`AUTI*` = 24..31, `PACM` = 39,
+    `CHKFEAT` = 40) and unallocated future hint encodings. -/
+@[inline] def isPureNopHint (imm : BitVec 7) : Bool :=
+  match imm.toNat with
+  | 0 | 1 | 2 | 3 | 4 | 5 | 6
+  | 16 | 17 | 18 | 19 | 20 | 22
+  | 32 | 34 | 36 | 38
+  | 48 | 49 | 50 | 51 | 52 => true
+  | _ => false
+
 /-- Execute a single non-`SVC #0` AArch64 `Instr` deterministically on machine state `s`.
     Supervisor calls (`SVC #0`, `.system false 0#16`) are dispatched relationally via
-    `Step.exec_svc`; `execInstPure` traps on all `BRK` and non-`SVC #0` `.system` instructions. -/
+    `Step.exec_svc`; `execInstPure` traps on all `BRK` and non-`SVC #0` `.system` instructions.
+    For the small set of architecturally nondeterministic instructions (non-monotonic SVE `WRFFR`,
+    `MSR FPCR` `ImpDefBool` trap-enable bits) and SVE `MOVPRFX` pairing checks, see `execInst`. -/
 def execInstPure [VmMeta VmExt]
     (inst : Instr) (s : CpuState OsExt VmExt) : CpuState OsExt VmExt :=
   match inst with
@@ -1468,11 +1485,10 @@ def execInstPure [VmMeta VmExt]
           s.setStatus (.Exception "permission fault")
         else
         let val := s.readReg64 rt
-        (s.setMem (s.mem.writeSized sz ea val)).advancePC
+        (s.storeMem (s.mem.writeSized sz ea val)).advancePC
 
-  -- Load-Exclusive (`LDXR*` / `LDAXR*`). Single-threaded model with no other observers: the
-  -- exclusive monitor is not represented, so this is a plain load (acquire is identical).
-  -- Exclusive accesses require natural alignment regardless of `SCTLR_EL1.A`, like `LDAR`.
+  -- Load-Exclusive (`LDXR*` / `LDAXR*`): reads naturally aligned memory and establishes the
+  -- local exclusive monitor `exclMon := some ⟨ea, sz.bytes⟩` (with untagged `ea`).
   | .ldxr sz _acq rn rt =>
     if !checkRegSPAligned s rn then
       s.setStatus (.Exception "SP alignment fault")
@@ -1485,14 +1501,15 @@ def execInstPure [VmMeta VmExt]
       else
         let w : Width := match sz with | .X64 => .W64 | _ => .W32
         let val := s.mem.readSized sz false ea
-        (s.writeReg w rt val).advancePC
+        ((s.writeReg w rt val).setExclMon (some ⟨ea, sz.bytes⟩)).advancePC
 
-  -- Store-Exclusive (`STXR*` / `STLXR*`). Single-threaded model without an exclusive monitor:
-  -- spurious hardware failures are drawn from the finite oracle stream `s.exclFails` (`headD false`,
-  -- consumed via `s.stepExclOracle`). On failure (`s.exclWillFail = true`), memory is unchanged and
-  -- the status register is written `Ws := 1`; on success (`s.exclWillFail = false`), the store is
-  -- performed and `Ws := 0`. Decode rejects the CONSTRAINED UNPREDICTABLE overlaps `rs == rt` and
-  -- `rs == rn` (`rn != SP`).
+  -- Store-Exclusive (`STXR*` / `STLXR*`): checks SP alignment, natural alignment, write
+  -- permission, and `s.exclMon`.
+  -- - `none`: no active reservation; always fails (`Ws := 1`, memory and `exclFails` unchanged).
+  -- - `some mon` with mismatched `(ea, sz.bytes)`: fails closed (ARM ARM B2.9.2 CONSTRAINED
+  --   UNPREDICTABLE).
+  -- - `some mon` matching `(ea, sz.bytes)`: consumes `s.exclFails` (`headD false`), failing
+  --   (`Ws := 1`) on `true` or committing (`Ws := 0`) on `false`, and clears `exclMon := none`.
   | .stxr sz _rel rs rn rt =>
     if !checkRegSPAligned s rn then
       s.setStatus (.Exception "SP alignment fault")
@@ -1503,11 +1520,18 @@ def execInstPure [VmMeta VmExt]
       else if !s.mem.canWrite ea sz.bytes then
         s.setStatus (.Exception "permission fault")
       else
-        let val := s.readReg64 rt
-        if s.exclWillFail then
-          ((s.stepExclOracle).writeReg .W32 rs 1#64).advancePC
-        else
-          (((s.stepExclOracle).setMem (s.mem.writeSized sz ea val)).writeReg .W32 rs 0#64).advancePC
+        match s.exclMon with
+        | none =>
+          ((s.clearExclMon).writeReg .W32 rs 1#64).advancePC
+        | some mon =>
+          if mon.addr != ea || mon.size != sz.bytes then
+            s.setStatus (.Exception "CONSTRAINED UNPREDICTABLE mismatched STXR")
+          else
+            let val := s.readReg64 rt
+            if s.exclWillFail then
+              (((s.stepExclOracle).clearExclMon).writeReg .W32 rs 1#64).advancePC
+            else
+              (((s.stepExclOracle).storeMem (s.mem.writeSized sz ea val)).writeReg .W32 rs 0#64).advancePC
 
   | .sysReg isRead sysreg rt =>
     if sysreg == 0x5e82#15 then
@@ -1524,11 +1548,18 @@ def execInstPure [VmMeta VmExt]
       else
         (s.setPState (PState.ofBits4 ((s.readReg64 rt).extractLsb' 28 4))).advancePC
     else if sysreg == 0x5a20#15 then
-      -- `FPCR`: reads zero-extended 32-bit `s.fpcr`; writes mask to `fpcrMask` (`0x07c89f00`).
+      -- `FPCR`: reads zero-extended 32-bit `s.fpcr`. Writes fail closed on unmodeled `FEAT_AFP` /
+      -- `FEAT_EBF16` bits (`fpcrUnsupportedExtMask`) and latch `s.cpu.fpcrWriteMask` (baseline
+      -- `fpcrArchMask = 0x07c00000`, `FZ16` bit 19 iff `s.cpu.fp16`, and silicon-implemented
+      -- `ImpDefBool` trap-enable bits `s.cpu.fpcrTrapEnableMask`).
       if isRead then
         (s.writeReg64 rt (s.fpcr.zeroExtend 64)).advancePC
       else
-        (s.setFpcr ((s.readReg64 rt).truncate 32 &&& fpcrMask)).advancePC
+        let raw := (s.readReg64 rt).truncate 32
+        if (raw &&& fpcrUnsupportedExtMask) != 0#32 then
+          s.setStatus (.Exception "unsupported FPCR extension bits")
+        else
+          (s.setFpcr (raw &&& s.cpu.fpcrWriteMask)).advancePC
     else if sysreg == 0x5a21#15 then
       -- `FPSR`: reads zero-extended 32-bit `s.fpsr`; writes mask to modeled bits `fpsrMask` (`0x0800009f`).
       if isRead then
@@ -1536,21 +1567,22 @@ def execInstPure [VmMeta VmExt]
       else
         (s.setFpsr ((s.readReg64 rt).truncate 32 &&& fpsrMask)).advancePC
     else if sysreg == 0x5807#15 then
-      -- `DCZID_EL0` (read-only): `DZP = 0` (DC ZVA permitted), `BS = 4` (2^4 words = 64 bytes).
+      -- `DCZID_EL0` (read-only): `DZP = 0`, `BS = s.zvaGranule.log2Words` (`4` = 64B, `5` = 128B).
       if isRead then
-        (s.writeReg64 rt 4#64).advancePC
+        (s.writeReg64 rt (dczidVal s.zvaGranule)).advancePC
       else
         { s with status := .Exception "unmodeled system register" }
     else if sysreg == 0x5801#15 then
-      -- `CTR_EL0` (read-only): 64-byte D-cache/I-cache lines (`DminLine = IminLine = 4`),
-      -- `IDC = 0`, `DIC = 0` (`ctrEl0Val = 0x8444c004`).
+      -- `CTR_EL0` (read-only): parameterized by `s.cacheLine` (`64B` or `128B`), `IDC = 0`, `DIC = 0`.
       if isRead then
-        (s.writeReg64 rt ctrEl0Val).advancePC
+        (s.writeReg64 rt (ctrEl0ValOf s.cacheLine)).advancePC
       else
         { s with status := .Exception "unmodeled system register" }
     else if sysreg == 0x5a15#15 then
-      -- `DIT` (`PSTATE.DIT` at bit 24; other bits RES0).
-      if isRead then
+      -- `DIT` (`PSTATE.DIT` at bit 24; other bits RES0; requires `FEAT_DIT`).
+      if !s.cpu.dit then
+        s.setStatus (.Exception "unimplemented ISA feature: FEAT_DIT")
+      else if isRead then
         (s.writeReg64 rt (if s.dit then 1#64 <<< 24 else 0#64)).advancePC
       else
         (s.setDit ((s.readReg64 rt).getLsbD 24)).advancePC
@@ -1558,10 +1590,16 @@ def execInstPure [VmMeta VmExt]
       { s with status := .Exception "unmodeled system register" }
 
   | .msrDitImm imm4 =>
-    (s.setDit (imm4.getLsbD 0)).advancePC
+    if !s.cpu.dit then
+      s.setStatus (.Exception "unimplemented ISA feature: FEAT_DIT")
+    else
+      (s.setDit (imm4.getLsbD 0)).advancePC
 
   | .barrier crm op2 =>
-    if op2 == 4#3 && (crm == 0xb#4 || crm == 0x3#4 || crm == 0xf#4) then
+    if op2 == 2#3 then
+      -- `CLREX`: clears the local exclusive reservation monitor.
+      s.clearExclMon.advancePC
+    else if op2 == 4#3 && (crm == 0xb#4 || crm == 0x3#4 || crm == 0xf#4) then
       s.dsbIcache.advancePC
     else if op2 == 6#3 then
       s.isbIcache.advancePC
@@ -1603,7 +1641,7 @@ def execInstPure [VmMeta VmExt]
       let v2 := s.readVReg128 vt2
       let m1 := s.mem.writeSimdSized sz ea1 v1
       let m2 := m1.writeSimdSized sz ea2 v2
-      let s1 := s.setMem m2
+      let s1 := s.storeMem m2
       let s2 := match wb with | some (base, newBase) => s1.writeReg64 base newBase | none => s1
       s2.advancePC
 
@@ -1630,7 +1668,7 @@ def execInstPure [VmMeta VmExt]
         s.setStatus (.Exception "permission fault")
       else
       let val := s.readVReg128 vt
-      let s1 := s.setMem (s.mem.writeSimdSized sz ea val)
+      let s1 := s.storeMem (s.mem.writeSimdSized sz ea val)
       let s2 := match wb with | some (base, newBase) => s1.writeReg64 base newBase | none => s1
       s2.advancePC
 
@@ -1674,14 +1712,17 @@ def execInstPure [VmMeta VmExt]
           let d64 := (v >>> (idx * 64)).truncate 64
           (s.mem.write64 ea d64, 8#64)
       let inc := if rm == 31#5 then stepBytes else s.readReg64 (Reg.fromZRBits rm)
-      let s1 := s.setMem m1
+      let s1 := s.storeMem m1
       (s1.writeReg64 rn (rawEa + inc)).advancePC
 
   | .aes op vd vn =>
-    let dVal := s.readVReg128 vd
-    let nVal := s.readVReg128 vn
-    let res := evalAesOp op dVal nVal
-    (s.writeVReg128 vd res).advancePC
+    if !s.cpu.aes then
+      s.setStatus (.Exception "unimplemented ISA feature: FEAT_AES")
+    else
+      let dVal := s.readVReg128 vd
+      let nVal := s.readVReg128 vn
+      let res := evalAesOp op dVal nVal
+      (s.writeVReg128 vd res).advancePC
 
   | .fmovGprVec sf ftype rmode opcode rn rd =>
     if opcode == 0b110#3 then
@@ -2357,7 +2398,7 @@ def execInstPure [VmMeta VmExt]
 
   -- ===== Sequential atomics (single-threaded model; see `Arm64/Trusted/ISA/README.md`) =====
 
-  -- Load-Exclusive pair: plain aligned pair load (no exclusive monitor).
+  -- Load-Exclusive pair (`LDXP` / `LDAXP`): aligned pair load establishing `exclMon := some ⟨ea, 2 * sz.bytes⟩`.
   | .ldxp sz _acq rn rt rt2 =>
     if !checkRegSPAligned s rn then
       s.setStatus (.Exception "SP alignment fault")
@@ -2372,11 +2413,11 @@ def execInstPure [VmMeta VmExt]
         let w : Width := match sz with | .X64 => .W64 | _ => .W32
         let v1 := s.mem.readSized sz false ea
         let v2 := s.mem.readSized sz false (ea + step)
-        ((s.writeReg w rt v1).writeReg w rt2 v2).advancePC
+        (((s.writeReg w rt v1).writeReg w rt2 v2).setExclMon (some ⟨ea, 2 * sz.bytes⟩)).advancePC
 
-  -- Store-Exclusive pair (`STXP` / `STLXP`): spurious hardware failures are drawn from `s.exclFails`
-  -- (`s.exclWillFail`, consumed via `s.stepExclOracle`). On failure, memory is unchanged and
-  -- `Ws := 1`; on success, the pair is stored and `Ws := 0`.
+  -- Store-Exclusive pair (`STXP` / `STLXP`): enforces `s.exclMon` matching `(ea, 2 * sz.bytes)`,
+  -- fails without writing when `exclMon = none`, fails closed on mismatched `(addr, size)`, and
+  -- consults `s.exclFails` (`s.exclWillFail`) on a matching monitor before clearing `exclMon`.
   | .stxp sz _rel rs rn rt rt2 =>
     if !checkRegSPAligned s rn then
       s.setStatus (.Exception "SP alignment fault")
@@ -2388,12 +2429,18 @@ def execInstPure [VmMeta VmExt]
       else if !s.mem.canWrite ea (2 * sz.bytes) then
         s.setStatus (.Exception "permission fault")
       else
-        if s.exclWillFail then
-          ((s.stepExclOracle).writeReg .W32 rs 1#64).advancePC
-        else
-          let m1 := s.mem.writeSized sz ea (s.readReg64 rt)
-          let m2 := m1.writeSized sz (ea + step) (s.readReg64 rt2)
-          (((s.stepExclOracle).setMem m2).writeReg .W32 rs 0#64).advancePC
+        match s.exclMon with
+        | none =>
+          ((s.clearExclMon).writeReg .W32 rs 1#64).advancePC
+        | some mon =>
+          if mon.addr != ea || mon.size != 2 * sz.bytes then
+            s.setStatus (.Exception "CONSTRAINED UNPREDICTABLE mismatched STXP")
+          else if s.exclWillFail then
+            (((s.stepExclOracle).clearExclMon).writeReg .W32 rs 1#64).advancePC
+          else
+            let m1 := s.mem.writeSized sz ea (s.readReg64 rt)
+            let m2 := m1.writeSized sz (ea + step) (s.readReg64 rt2)
+            (((s.stepExclOracle).storeMem m2).writeReg .W32 rs 0#64).advancePC
 
   -- Compare-and-swap: `old := mem[ea]`; if `old == rs<size>` then `mem[ea] := rt`; `rs := old`.
   -- Read and write permission are both required up front, even if the compare fails: per the ASL,
@@ -2401,7 +2448,9 @@ def execInstPure [VmMeta VmExt]
   -- a fault) before comparing. Not writing back on a failed compare is an allowed
   -- `Unpredictable_WRITEFAILEDCAS` choice.
   | .cas sz _acq _rel rs rn rt =>
-    if !checkRegSPAligned s rn then
+    if !s.cpu.lse then
+      s.setStatus (.Exception "unimplemented ISA feature: FEAT_LSE")
+    else if !checkRegSPAligned s rn then
       s.setStatus (.Exception "SP alignment fault")
     else
       let ea := s.untagDataAddr (s.readReg64 rn)
@@ -2419,12 +2468,14 @@ def execInstPure [VmMeta VmExt]
           | .H16 => (rsv.truncate 16).zeroExtend 64
           | .W32 => (rsv.truncate 32).zeroExtend 64
           | .X64 => rsv
-        let s1 := if old == expected then s.setMem (s.mem.writeSized sz ea (s.readReg64 rt)) else s
+        let s1 := if old == expected then s.storeMem (s.mem.writeSized sz ea (s.readReg64 rt)) else s.clearExclMon
         (s1.writeReg w rs old).advancePC
 
   -- Compare-and-swap pair (little-endian: `rs`/`rt` at `ea`, `rs2`/`rt2` at `ea + size`).
   | .casp sz _acq _rel rs rs2 rn rt rt2 =>
-    if !checkRegSPAligned s rn then
+    if !s.cpu.lse then
+      s.setStatus (.Exception "unimplemented ISA feature: FEAT_LSE")
+    else if !checkRegSPAligned s rn then
       s.setStatus (.Exception "SP alignment fault")
     else
       let ea := s.untagDataAddr (s.readReg64 rn)
@@ -2440,13 +2491,15 @@ def execInstPure [VmMeta VmExt]
         let cmp := old1 == (s.readReg w rs) && old2 == (s.readReg w rs2)
         let s1 :=
           if cmp then
-            s.setMem ((s.mem.writeSized sz ea (s.readReg64 rt)).writeSized sz (ea + step) (s.readReg64 rt2))
-          else s
+            s.storeMem ((s.mem.writeSized sz ea (s.readReg64 rt)).writeSized sz (ea + step) (s.readReg64 rt2))
+          else s.clearExclMon
         ((s1.writeReg w rs old1).writeReg w rs2 old2).advancePC
 
   -- LSE atomic RMW / SWP: `old := mem[ea]`; `mem[ea] := op(old, rs)`; `rt := old`.
   | .atomicRmw op sz _acq _rel rs rn rt =>
-    if !checkRegSPAligned s rn then
+    if !s.cpu.lse then
+      s.setStatus (.Exception "unimplemented ISA feature: FEAT_LSE")
+    else if !checkRegSPAligned s rn then
       s.setStatus (.Exception "SP alignment fault")
     else
       let ea := s.untagDataAddr (s.readReg64 rn)
@@ -2458,11 +2511,13 @@ def execInstPure [VmMeta VmExt]
         let w : Width := match sz with | .X64 => .W64 | _ => .W32
         let old := s.mem.readSized sz false ea
         let new := evalAtomicOp op sz old (s.readReg64 rs)
-        ((s.setMem (s.mem.writeSized sz ea new)).writeReg w rt old).advancePC
+        ((s.storeMem (s.mem.writeSized sz ea new)).writeReg w rt old).advancePC
 
   -- Load-Acquire RCpc (`LDAPR*`): sequentially identical to `LDAR*` (naturally aligned load).
   | .ldapr sz rn rt =>
-    if !checkRegSPAligned s rn then
+    if !s.cpu.lrcpc then
+      s.setStatus (.Exception "unimplemented ISA feature: FEAT_LRCPC")
+    else if !checkRegSPAligned s rn then
       s.setStatus (.Exception "SP alignment fault")
     else
       let ea := s.untagDataAddr (s.readReg64 rn)
@@ -2477,7 +2532,9 @@ def execInstPure [VmMeta VmExt]
   -- RCpc unscaled `STLUR*` / `LDAPUR*` / `LDAPURS*`. The model requires natural alignment
   -- (a conservative under-approximation of `FEAT_LSE2` unaligned single-copy-atomic accesses).
   | .ldapurStlur sz opc rn rt offset =>
-    if !checkRegSPAligned s rn then
+    if !s.cpu.lrcpc2Enabled then
+      s.setStatus (.Exception "unimplemented ISA feature: FEAT_LRCPC2")
+    else if !checkRegSPAligned s rn then
       s.setStatus (.Exception "SP alignment fault")
     else
       let ea := s.untagDataAddr (s.readReg64 rn + offset)
@@ -2487,7 +2544,7 @@ def execInstPure [VmMeta VmExt]
         if !s.mem.canWrite ea sz.bytes then
           s.setStatus (.Exception "permission fault")
         else
-          (s.setMem (s.mem.writeSized sz ea (s.readReg64 rt))).advancePC
+          (s.storeMem (s.mem.writeSized sz ea (s.readReg64 rt))).advancePC
       else if !s.mem.canRead ea sz.bytes then
         s.setStatus (.Exception "permission fault")
       else if opc == 1#2 then
@@ -2498,9 +2555,13 @@ def execInstPure [VmMeta VmExt]
       else
         (s.writeReg .W32 rt (s.mem.readSized sz true ea)).advancePC
 
-  -- Hint space (`YIELD`, `WFE`, `WFI`, `SEV`, `SEVL`, `PACIASP`, `AUTIASP`, `BTI`, ...): no-op.
-  | .hint _imm =>
-    s.advancePC
+  -- Hint space: pure architectural NOP hints (`NOP`, `YIELD`, `WFE`, `WFI`, `SEV`, `SEVL`, `DGH`,
+  -- `ESB`, `PSB`, `TSB`, `GCSB`, `CSDB`, `CLRBHB`, `BTI*`, `STSHH`, `SHUH`, `STCPH`) advance `PC`;
+  -- state-mutating hints (`XPACLRI`, `PAC*`, `AUT*`, `PACM`, `CHKFEAT`) and unallocated encodings
+  -- fail closed rather than silently executing as NOP.
+  | .hint imm =>
+    if isPureNopHint imm then s.advancePC
+    else s.setStatus (.Exception "unsupported HINT")
 
   -- Prefetch: no architectural effect (ASL `Prefetch` is a hint with no `CheckSPAlignment`).
   | .prfm _prfop _addr =>
@@ -2548,11 +2609,14 @@ def execInstPure [VmMeta VmExt]
       else
         let m1 := s.mem.writeSimdSized sz ea1 (s.readVReg128 vt1)
         let m2 := m1.writeSimdSized sz ea2 (s.readVReg128 vt2)
-        (s.setMem m2).advancePC
+        (s.storeMem m2).advancePC
 
-  -- Hardware CRC32 / CRC32C.
+  -- Hardware CRC32 / CRC32C (`FEAT_CRC32`).
   | .crc32 c sz rd rn rm =>
-    (s.writeReg32 rd (evalCrc32 c sz (s.readReg32 rn) (s.readReg64 rm))).advancePC
+    if !s.cpu.crc32 then
+      s.setStatus (.Exception "unimplemented ISA feature: FEAT_CRC32")
+    else
+      (s.writeReg32 rd (evalCrc32 c sz (s.readReg32 rn) (s.readReg64 rm))).advancePC
 
   -- SIMD table lookup `TBL` / `TBX` over `len + 1` consecutive table registers (mod 32).
   | .simdTbl q rm len isTbx rn rd =>
@@ -2619,7 +2683,7 @@ def execInstPure [VmMeta VmExt]
           s.setStatus (.Exception "permission fault")
         else
           let lane := (getSimdLane (s.readVReg128 vt) (msz.bytes * 8) idx).truncate 64
-          let s1 := s.setMem (s.mem.writeSized msz ea lane)
+          let s1 := s.storeMem (s.mem.writeSized msz ea lane)
           if postIdx then (s1.writeReg64 rn (rawEa + inc)).advancePC else s1.advancePC
 
   -- `LD2`–`LD4` / `ST2`–`ST4` (single-structure lane transfer, `selem ∈ {2, 3, 4}`, no-offset or post-indexed).
@@ -2677,7 +2741,7 @@ def execInstPure [VmMeta VmExt]
             let l3 := (getSimdLane (s.readVReg128 (vt + 3#5)) esize idx).truncate 64
             m2.writeSized msz ea3 l3
           else m2
-          finish (s.setMem m3)
+          finish (s.storeMem m3)
 
   -- `LD1` / `ST1` (multiple structures, 1–4 registers): contiguous transfer of `nregs` whole
   -- registers (little-endian element order equals byte order, so `size` does not affect layout).
@@ -2702,7 +2766,7 @@ def execInstPure [VmMeta VmExt]
       else
         if !simdCanWriteElems s rawEa sz.bytes nregs then
           s.setStatus (.Exception "permission fault")
-        else finish (s.setMem (simdStoreRegsUntag s.untagDataAddr sz s.readVReg128 nregs vt rawEa s.mem))
+        else finish (s.storeMem (simdStoreRegsUntag s.untagDataAddr sz s.readVReg128 nregs vt rawEa s.mem))
 
   -- `LD2`–`LD4` / `ST2`–`ST4` (multiple structures, `selem ∈ {2, 3, 4}` interleaved registers).
   | .simdLdStMulti isLoad q size selem rn postIdx rm vt =>
@@ -2745,7 +2809,7 @@ def execInstPure [VmMeta VmExt]
         if !simdCanWriteElems s rawEa sz.bytes selem then
           s.setStatus (.Exception "permission fault")
         else
-          finish (s.setMem (simdStoreRegsUntag s.untagDataAddr sz (simdInterleaveChunk q size selem vt s.readVReg128) selem vt rawEa s.mem))
+          finish (s.storeMem (simdStoreRegsUntag s.untagDataAddr sz (simdInterleaveChunk q size selem vt s.readVReg128) selem vt rawEa s.mem))
 
   -- `LD1R`: load one element and replicate it to every lane.
   | .simdLd1r q size rn postIdx rm vt =>
@@ -2828,26 +2892,27 @@ def execInstPure [VmMeta VmExt]
           (s1.writeReg64 rn (rawEa + inc)).advancePC
         else s1.advancePC
 
-  -- `DC ZVA, Xt`: zero the 64-byte block (`DCZID_EL0.BS = 4`) containing `Xt`.
+  -- `DC ZVA, Xt`: zero the `s.zvaGranule.bytes`-byte block (`DCZID_EL0.BS`) containing `Xt`.
   | .dcZva rt =>
-    let ea := s.untagDataAddr (s.readReg64 rt) &&& ~~~63#64
-    if !s.mem.canWrite ea 64 then
+    let ea := s.untagDataAddr (s.readReg64 rt) &&& s.zvaGranule.alignMask
+    let n := s.zvaGranule.bytes
+    if !s.mem.canWrite ea n then
       s.setStatus (.Exception "permission fault")
     else
-      (s.setMem (simdStoreRegs .Q128 (fun _ => 0#128) 4 0#5 ea s.mem)).advancePC
+      (s.storeMem (simdStoreRegs .Q128 (fun _ => 0#128) s.zvaGranule.quads 0#5 ea s.mem)).advancePC
 
-  -- `DC CVAU, Xt`: clean the 64-byte D-cache line (`CTR_EL0.DminLine = 4`) containing `Xt` to PoU.
+  -- `DC CVAU, Xt`: clean the `s.cacheLine.bytes`-byte D-cache line (`CTR_EL0.DminLine`) to PoU.
   | .dcCvau rt =>
-    let ea := s.untagDataAddr (s.readReg64 rt) &&& ~~~63#64
-    if !s.mem.canRead ea 64 then
+    let ea := s.untagDataAddr (s.readReg64 rt) &&& s.cacheLine.alignMask
+    if !s.mem.canRead ea s.cacheLine.bytes then
       s.setStatus (.Exception "permission fault")
     else
       (s.dcCvauLine ea).advancePC
 
-  -- `IC IVAU, Xt`: invalidate the 64-byte I-cache line (`CTR_EL0.IminLine = 4`) containing `Xt` to PoU.
+  -- `IC IVAU, Xt`: invalidate the `s.cacheLine.bytes`-byte I-cache line (`CTR_EL0.IminLine`) to PoU.
   | .icIvau rt =>
-    let ea := s.untagDataAddr (s.readReg64 rt) &&& ~~~63#64
-    if !s.mem.canRead ea 64 then
+    let ea := s.untagDataAddr (s.readReg64 rt) &&& s.cacheLine.alignMask
+    if !s.mem.canRead ea s.cacheLine.bytes then
       s.setStatus (.Exception "permission fault")
     else
       (s.icIvauLine ea).advancePC
@@ -2856,9 +2921,12 @@ def execInstPure [VmMeta VmExt]
   | .udf _imm =>
     s.setStatus (.Exception "udf")
 
-  -- SIMD polynomial multiply long `PMULL` / `PMULL2`.
+  -- SIMD polynomial multiply long `PMULL` / `PMULL2` (64-bit form requires `FEAT_PMULL`).
   | .simdPmull q is64 rm rn rd =>
-    (s.writeVReg128 rd (evalPmull q is64 (s.readVReg128 rn) (s.readVReg128 rm))).advancePC
+    if is64 && !s.cpu.pmullEnabled then
+      s.setStatus (.Exception "unimplemented ISA feature: FEAT_PMULL")
+    else
+      (s.writeVReg128 rd (evalPmull q is64 (s.readVReg128 rn) (s.readVReg128 rm))).advancePC
 
   -- SIMD three-different (`SADDL`/`UADDL`, `SADDW`/`UADDW`, `SSUBL`/`USUBL`, `SSUBW`/`USUBW`,
   -- `ADDHN`/`RADDHN`, `SABAL`/`UABAL`, `SUBHN`/`RSUBHN`, `SABDL`/`UABDL`, `SMLAL`/`UMLAL`,
@@ -2871,28 +2939,52 @@ def execInstPure [VmMeta VmExt]
 
   -- `FEAT_SHA1` / `FEAT_SHA256` 2-register SHA (`SHA1H`, `SHA1SU1`, `SHA256SU0`).
   | .cryptoSha2Reg opcode rn rd =>
-    applySimdResult s rd (evalCryptoSha2Reg opcode (s.readVReg128 rd) (s.readVReg128 rn))
+    if (opcode == 0#5 || opcode == 1#5) && !s.cpu.sha1 then
+      s.setStatus (.Exception "unimplemented ISA feature: FEAT_SHA1")
+    else if opcode == 2#5 && !s.cpu.sha256 then
+      s.setStatus (.Exception "unimplemented ISA feature: FEAT_SHA256")
+    else
+      applySimdResult s rd (evalCryptoSha2Reg opcode (s.readVReg128 rd) (s.readVReg128 rn))
 
   -- `FEAT_SHA1` / `FEAT_SHA256` 3-register SHA (`SHA1C`, `SHA1P`, `SHA1M`, `SHA1SU0`,
   -- `SHA256H`, `SHA256H2`, `SHA256SU1`).
   | .cryptoSha3Reg opcode rm rn rd =>
-    applySimdResult s rd (evalCryptoSha3Reg opcode (s.readVReg128 rd) (s.readVReg128 rn) (s.readVReg128 rm))
+    if (opcode == 0#3 || opcode == 1#3 || opcode == 2#3 || opcode == 3#3) && !s.cpu.sha1 then
+      s.setStatus (.Exception "unimplemented ISA feature: FEAT_SHA1")
+    else if (opcode == 4#3 || opcode == 5#3 || opcode == 6#3) && !s.cpu.sha256 then
+      s.setStatus (.Exception "unimplemented ISA feature: FEAT_SHA256")
+    else
+      applySimdResult s rd (evalCryptoSha3Reg opcode (s.readVReg128 rd) (s.readVReg128 rn) (s.readVReg128 rm))
 
   -- `FEAT_SHA512` 2-register schedule update 0 (`SHA512SU0`).
   | .cryptoSha512Reg2 rn rd =>
-    (s.writeVReg128 rd (evalCryptoSha512Reg2 (s.readVReg128 rd) (s.readVReg128 rn))).advancePC
+    if !s.cpu.sha512Enabled then
+      s.setStatus (.Exception "unimplemented ISA feature: FEAT_SHA512")
+    else
+      (s.writeVReg128 rd (evalCryptoSha512Reg2 (s.readVReg128 rd) (s.readVReg128 rn))).advancePC
 
   -- `FEAT_SHA512` / `FEAT_SHA3` 3-register (`SHA512H`, `SHA512H2`, `SHA512SU1`, `RAX1`).
   | .cryptoSha512Reg3 opcode rm rn rd =>
-    (s.writeVReg128 rd (evalCryptoSha512Reg3 opcode (s.readVReg128 rd) (s.readVReg128 rn) (s.readVReg128 rm))).advancePC
+    if opcode == 3#2 && !s.cpu.sha3 then
+      s.setStatus (.Exception "unimplemented ISA feature: FEAT_SHA3")
+    else if opcode != 3#2 && !s.cpu.sha512Enabled then
+      s.setStatus (.Exception "unimplemented ISA feature: FEAT_SHA512")
+    else
+      (s.writeVReg128 rd (evalCryptoSha512Reg3 opcode (s.readVReg128 rd) (s.readVReg128 rn) (s.readVReg128 rm))).advancePC
 
   -- `FEAT_SHA3` 4-register bitwise (`EOR3`, `BCAX`).
   | .cryptoSha3FourReg isBcax rm ra rn rd =>
-    (s.writeVReg128 rd (evalCryptoSha3FourReg isBcax (s.readVReg128 rn) (s.readVReg128 rm) (s.readVReg128 ra))).advancePC
+    if !s.cpu.sha3 then
+      s.setStatus (.Exception "unimplemented ISA feature: FEAT_SHA3")
+    else
+      (s.writeVReg128 rd (evalCryptoSha3FourReg isBcax (s.readVReg128 rn) (s.readVReg128 rm) (s.readVReg128 ra))).advancePC
 
   -- `FEAT_SHA3` Exclusive-OR and Rotate (`XAR`).
   | .cryptoXar rm imm6 rn rd =>
-    (s.writeVReg128 rd (evalCryptoXar imm6 (s.readVReg128 rn) (s.readVReg128 rm))).advancePC
+    if !s.cpu.sha3 then
+      s.setStatus (.Exception "unimplemented ISA feature: FEAT_SHA3")
+    else
+      (s.writeVReg128 rd (evalCryptoXar imm6 (s.readVReg128 rn) (s.readVReg128 rm))).advancePC
 
   -- AdvSIMD scalar `FABD <Sd>, <Sn>, <Sm>` / `<Dd>, <Dn>, <Dm>`.
   | .simdFabdScalar is64 rm rn rd =>
@@ -2958,15 +3050,27 @@ def execInstPure [VmMeta VmExt]
       let e1 := vn.extractLsb' 32 32
       ((s.writeVReg32 rd (fpAdd32 e0 e1)).orFpsr (fpAdd32Flags e0 e1)).advancePC
 
-  -- AdvSIMD vector and scalar by indexed element.
+  -- AdvSIMD vector and scalar by indexed element (`FEAT_RDM`, `FEAT_DotProd`, `FEAT_FP16` gated).
   | .simdElem op =>
-    let isFp := match op with | .fp .. => true | _ => false
-    if isFp && s.fpcr != 0#32 then
-      s.setStatus (.Exception "unsupported non-zero FPCR")
-    else
-      let (rm, rn, rd) := op.regs
-      let (res, flags) := evalSimdElem op (s.readVReg128 rd) (s.readVReg128 rn) (s.readVReg128 rm)
-      applySimdSatResult s rd res flags
+    let featErr : Option String :=
+      match op with
+      | .int _ _ .sqrdmlah .. | .int _ _ .sqrdmlsh .. =>
+        if s.cpu.rdm then none else some "unimplemented ISA feature: FEAT_RDM"
+      | .dot .. =>
+        if s.cpu.dotprod then none else some "unimplemented ISA feature: FEAT_DotProd"
+      | .fp _ _ _ .h .. =>
+        if s.cpu.fp16 then none else some "unimplemented ISA feature: FEAT_FP16"
+      | _ => none
+    match featErr with
+    | some msg => s.setStatus (.Exception msg)
+    | none =>
+      let isFp := match op with | .fp .. => true | _ => false
+      if isFp && s.fpcr != 0#32 then
+        s.setStatus (.Exception "unsupported non-zero FPCR")
+      else
+        let (rm, rn, rd) := op.regs
+        let (res, flags) := evalSimdElem op (s.readVReg128 rd) (s.readVReg128 rn) (s.readVReg128 rm)
+        applySimdSatResult s rd res flags
 
   -- AdvSIMD scalar shift-imm, three-same, three-different, two-register misc, and pairwise FP.
   | .simdScalar op =>
@@ -2979,5 +3083,62 @@ def execInstPure [VmMeta VmExt]
 
   -- ARMv9 SVE / SVE2 instructions (`op0 = 0b0010`).
   | .sve op => execSveInst op s
+
+/-- Mostly-functional result of executing one non-`SVC #0` AArch64 instruction:
+    - `det s'`: deterministic architectural transition to `s'` (the common case for >99% of
+      instructions).
+    - `nondet P`: architectural transition to any post-state `s'` satisfying `P s'` (used for
+      architecturally nondeterministic corners such as non-monotonic SVE `WRFFR`). -/
+inductive ExecResult (OsExt VmExt : Type) where
+  | det (s' : CpuState OsExt VmExt)
+  | nondet (P : CpuState OsExt VmExt → Prop)
+
+namespace ExecResult
+
+/-- Relational interpretation of an `ExecResult`: `det s'` relates uniquely to `s'`, and
+    `nondet P` relates to every post-state satisfying `P`. -/
+def Rel {OsExt VmExt : Type} : ExecResult OsExt VmExt → CpuState OsExt VmExt → Prop
+  | .det s',   s'' => s'' = s'
+  | .nondet P, s'' => P s''
+
+end ExecResult
+
+/-- Core mostly-functional instruction evaluator assuming `s.sve.pendingMovprfx = none`.
+    Delegates >99% of instructions deterministically via `.det (execInstPure inst s)` and returns
+    `.nondet` only on non-monotonic SVE `WRFFR`. -/
+def execInstCore {OsExt VmExt : Type} [VmMeta VmExt]
+    (inst : Instr) (s : CpuState OsExt VmExt) : ExecResult OsExt VmExt :=
+  match inst with
+  | .sve (.wrffr pn) =>
+    if !s.cpu.sve then
+      .det (s.setStatus (.Exception "unimplemented ISA feature: FEAT_SVE"))
+    else
+      let op := s.readPReg pn
+      if Sve.isMonotonicPred op then
+        .det ((s.writeFfr op).advancePC)
+      else
+        -- ARM ASL `wrffr_f_p`: non-monotonic source sets `FFR` to `ARBITRARY : bits(PL)`.
+        .nondet (fun s' => ∃ ffr' : BitVec 256, s' = (s.writeFfr ffr').advancePC)
+  | _ => .det (execInstPure inst s)
+
+/-- Mostly-functional AArch64 instruction evaluator returning `ExecResult`:
+    1. Enforces ARMv9 SVE `MOVPRFX` pairing rules (`s.sve.pendingMovprfx`): if a `MOVPRFX` is
+       pending, `inst` must satisfy `Sve.isValidMovprfxTarget`; otherwise fails closed to
+       `.Exception "CONSTRAINED UNPREDICTABLE MOVPRFX"`. On a legal paired instruction, clears
+       `pendingMovprfx := none` before executing `inst`.
+    2. Dispatches `execInstCore` (deterministic `.det` for all instructions except architecturally
+       nondeterministic non-monotonic SVE `WRFFR`, since `MSR FPCR` `ImpDefBool` trap-enable
+       support is fixed per `s.cpu : CpuProfile`). -/
+def execInst {OsExt VmExt : Type} [VmMeta VmExt]
+    (inst : Instr) (s : CpuState OsExt VmExt) : ExecResult OsExt VmExt :=
+  match s.sve.pendingMovprfx with
+  | some mp =>
+    if Sve.isValidMovprfxTarget mp inst then
+      let s0 := { s with sve := { s.sve with pendingMovprfx := none } }
+      execInstCore inst s0
+    else
+      .det (s.setStatus (.Exception "CONSTRAINED UNPREDICTABLE MOVPRFX"))
+  | none =>
+    execInstCore inst s
 
 end Arm64

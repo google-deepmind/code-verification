@@ -12,20 +12,19 @@ module
 public import VerifiedLibraries.Mallocng.Proofs.V4.FreeV4
 public import VerifiedLibraries.Mallocng.Proofs.NontrivialFreeNestedQueue
 
-import VerifiedLibraries.Mallocng.Proofs.ShallowHelpers
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
 
 /-!
-# `__libc_free` V4 Validation, `get_meta`, `get_stride`, & IB Canaries (`FreeFastMid`)
+# `__libc_free` V5 Validation, `get_meta`, `get_stride`, & IB Canaries (`FreeFastMid`)
 
-ProofLib V4 `wpBlockTerm` / `wpOps` proofs for `libcFreeV4Fn`:
+ProofLib V5 `MidProg` (`libcFreeArch`) `wpBlockTerm` / `wpOps` proofs for `libcFreeV4Fn`:
 1. `wp_libc_free_null`: null early-return path (blocks `0 -> 59`).
 2. `wp_libc_free_validate_0_to_38`: full non-null pre-vacate validation (blocks `0 -> 1 -> 3 -> 8
    -> 10 -> 12 -> 14 -> 16 -> 18 -> (19 -> 21 | 23) -> 25 -> (55 | 26 -> 54 -> (56 | 55)) -> 56
    -> (32 | 57 -> 28 -> 30 -> 32) -> 34 -> 36 -> 38`), leaving execution at block `38` (`+0x200`).
-3. Pure `MallocngStateInv` / `packMetaFlags` / IB-header / fast-path ring helpers shared with
-   `FreeFast.lean`.
+3. Pure `MallocngStateInv` / `packMetaFlags` / IB-header / fast-path ring helpers and V5 `midArch`
+   load/store steppers shared with `FreeFast.lean` and `FreeBase.lean`.
 -/
 
 set_option autoImplicit false
@@ -39,6 +38,8 @@ open AtomSep.ObjLink
 open ProofLib.V4
 open ProofLib.V4.Tactics
 open ProofLib.Arm64.V4
+open ProofLib.Core.V5
+open ProofLib.Arm64.V5
 
 public section
 
@@ -412,23 +413,166 @@ private theorem free_lsr32_bit0_eq_zero {m : BitVec 32} {idx : Nat}
       getLsbD_ofNat_false_f (Nat.lt_of_lt_of_le (by decide : 1 < 2 ^ 1) (Nat.pow_le_pow_right (by decide) (by omega)))
     simp [h1]
 
-theorem wpBlockTerm_args_eq {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+theorem wpBlockTerm_args_eq {Φ : CallHandler SepProp} {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     {fn : V4Fn} {ab : AllocaId → BitVec 64} {post tailPost : List Val → SepProp}
     {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
     {P : SepProp} {bid : BlockId} {args1 args2 : List Val}
     (hEq : args1 = args2)
-    (h : P ⊢ wpBlockTerm arm64V4Arch .erased envCtx cfg fn ab post tailPost onExit bid args2) :
-    P ⊢ wpBlockTerm arm64V4Arch .erased envCtx cfg fn ab post tailPost onExit bid args1 := by
+    (h : P ⊢ wpBlockTerm (midArch arm64V4Arch Φ) .erased envCtx cfg fn ab post tailPost onExit bid args2) :
+    P ⊢ wpBlockTerm (midArch arm64V4Arch Φ) .erased envCtx cfg fn ab post tailPost onExit bid args1 := by
   rw [hEq]; exact h
 
-theorem wpOps_pure_cons_eq {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+theorem wpOps_pure_cons_eq {Φ : CallHandler SepProp} {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     {ab : AllocaId → BitVec 64} {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
     {P : SepProp} {op : CorePureOp} {argVars : List VarId} {rest : List Op} {env : List Val}
     {k : List Val → SepProp} {v : Val}
     (hv : evalCorePureOp envCtx.symAddr ab cfg.tlsBase op (envGetList env argVars) = v)
-    (h : P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (v :: env) k) :
-    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.pure op argVars :: rest) env k := by
-  exact wpOps_pure_erased_step_val (A := arm64V4Arch) hv h
+    (h : P ⊢ wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit rest (v :: env) k) :
+    P ⊢ wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit (.pure op argVars :: rest) env k :=
+  wpOps_pure_erased_step_val (A := midArch arm64V4Arch Φ) hv h
+
+section MidArchMemSteppers
+
+variable {Φ : CallHandler SepProp} {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+  {ab : AllocaId → BitVec 64}
+  {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+  {rest : List Op} {env : List Val} {k : List Val → SepProp} {P : SepProp}
+
+theorem wpMidOps_load_u8 {addrVar : VarId} {addr : BitVec 64} {dq : Dfrac} {v : BitVec 8}
+    (hAddr : (envGet env addrVar).as64 = addr)
+    (hCont : (ptsToU8 addr dq v ∗ P) ⊢
+      wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit rest (.int .w8 v :: env) k) :
+    (ptsToU8 addr dq v ∗ P) ⊢
+      wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit (.load .w8 addrVar :: rest) env k := by
+  unfold ptsToU8 at hCont ⊢
+  have h := wpOp_load_intro (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit .w8 addrVar env
+    (fun env' => wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit rest env' k) dq [v] rfl
+    (P := P) (by
+      change (P ∗ ptsTo (envGet env addrVar).as64 dq [v]) ⊢ _
+      rw [hAddr]
+      have hDec : Val.decodeLE .w8 [v] = .int .w8 v := by simp [Val.decodeLE]
+      rw [hDec]; exact Entails.trans (by sep_perm) hCont)
+  change (emp ∗ ptsTo (envGet env addrVar).as64 dq [v] ∗ P) ⊢ _ at h
+  rw [hAddr] at h; exact Entails.trans (by sep_perm) h
+
+theorem wpMidOps_load_u16 {addrVar : VarId} {addr : BitVec 64} {dq : Dfrac} {v : BitVec 16}
+    (hAddr : (envGet env addrVar).as64 = addr)
+    (hCont : (ptsToU16 addr dq v ∗ P) ⊢
+      wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit rest (.int .w16 v :: env) k) :
+    (ptsToU16 addr dq v ∗ P) ⊢
+      wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit (.load .w16 addrVar :: rest) env k := by
+  unfold ptsToU16 at hCont ⊢
+  have h := wpOp_load_intro (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit .w16 addrVar env
+    (fun env' => wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit rest env' k) dq (leBytes16 v)
+    (AtomSep.Pure.leBytes16_length v) (P := P) (by
+      change (P ∗ ptsTo (envGet env addrVar).as64 dq (leBytes16 v)) ⊢ _
+      rw [hAddr]
+      have hDec : Val.decodeLE .w16 (leBytes16 v) = .int .w16 v := by
+        simp only [Val.decodeLE, AtomSep.Pure.word16OfBytesLE_leBytes16]
+      rw [hDec]; exact Entails.trans (by sep_perm) hCont)
+  change (emp ∗ ptsTo (envGet env addrVar).as64 dq (leBytes16 v) ∗ P) ⊢ _ at h
+  rw [hAddr] at h; exact Entails.trans (by sep_perm) h
+
+theorem wpMidOps_load_u32 {addrVar : VarId} {addr : BitVec 64} {dq : Dfrac} {v : BitVec 32}
+    (hAddr : (envGet env addrVar).as64 = addr)
+    (hCont : (ptsToU32 addr dq v ∗ P) ⊢
+      wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit rest (.int .w32 v :: env) k) :
+    (ptsToU32 addr dq v ∗ P) ⊢
+      wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit (.load .w32 addrVar :: rest) env k := by
+  unfold ptsToU32 at hCont ⊢
+  have h := wpOp_load_intro (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit .w32 addrVar env
+    (fun env' => wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit rest env' k) dq (leBytes32 v)
+    (AtomSep.Pure.leBytes32_length v) (P := P) (by
+      change (P ∗ ptsTo (envGet env addrVar).as64 dq (leBytes32 v)) ⊢ _
+      rw [hAddr]
+      have hDec : Val.decodeLE .w32 (leBytes32 v) = .int .w32 v := by
+        simp only [Val.decodeLE, AtomSep.Pure.word32OfBytesLE_leBytes32]
+      rw [hDec]; exact Entails.trans (by sep_perm) hCont)
+  change (emp ∗ ptsTo (envGet env addrVar).as64 dq (leBytes32 v) ∗ P) ⊢ _ at h
+  rw [hAddr] at h; exact Entails.trans (by sep_perm) h
+
+theorem wpMidOps_load_u64 {addrVar : VarId} {addr : BitVec 64} {dq : Dfrac} {v : BitVec 64}
+    (hAddr : (envGet env addrVar).as64 = addr)
+    (hCont : (ptsToU64 addr dq v ∗ P) ⊢
+      wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit rest (.int .w64 v :: env) k) :
+    (ptsToU64 addr dq v ∗ P) ⊢
+      wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit (.load .w64 addrVar :: rest) env k := by
+  unfold ptsToU64 at hCont ⊢
+  have h := wpOp_load_intro (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit .w64 addrVar env
+    (fun env' => wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit rest env' k) dq (leBytes64 v)
+    (AtomSep.Pure.leBytes64_length v) (P := P) (by
+      change (P ∗ ptsTo (envGet env addrVar).as64 dq (leBytes64 v)) ⊢ _
+      rw [hAddr]
+      have hDec : Val.decodeLE .w64 (leBytes64 v) = .int .w64 v := by
+        simp only [Val.decodeLE, AtomSep.Pure.word64OfBytesLE_leBytes64]
+      rw [hDec]; exact Entails.trans (by sep_perm) hCont)
+  change (emp ∗ ptsTo (envGet env addrVar).as64 dq (leBytes64 v) ∗ P) ⊢ _ at h
+  rw [hAddr] at h; exact Entails.trans (by sep_perm) h
+
+theorem wpMidOps_store_u8 {addrVar valVar : VarId} {addr : BitVec 64} {oldV newV : BitVec 8}
+    (hAddr : (envGet env addrVar).as64 = addr) (hVal : envGet env valVar = .int .w8 newV)
+    (hCont : (ptsToU8 addr .full newV ∗ P) ⊢
+      wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit rest env k) :
+    (ptsToU8 addr .full oldV ∗ P) ⊢
+      wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit (.store .w8 addrVar valVar :: rest) env k := by
+  unfold ptsToU8 at hCont ⊢
+  have h := wpOp_store_intro_full (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit .w8 addrVar valVar env
+    (fun env' => wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit rest env' k) [oldV] rfl
+    (P := P) (by
+      change (P ∗ ptsTo (envGet env addrVar).as64 .full (Val.encodeLE .w8 (envGet env valVar))) ⊢ _
+      rw [hAddr, hVal]; change (P ∗ ptsTo addr .full [newV]) ⊢ _; exact Entails.trans (by sep_perm) hCont)
+  change (emp ∗ ptsTo (envGet env addrVar).as64 .full [oldV] ∗ P) ⊢ _ at h
+  rw [hAddr] at h; exact Entails.trans (by sep_perm) h
+
+theorem wpMidOps_store_u16 {addrVar valVar : VarId} {addr : BitVec 64} {oldV newV : BitVec 16}
+    (hAddr : (envGet env addrVar).as64 = addr) (hVal : envGet env valVar = .int .w16 newV)
+    (hCont : (ptsToU16 addr .full newV ∗ P) ⊢
+      wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit rest env k) :
+    (ptsToU16 addr .full oldV ∗ P) ⊢
+      wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit (.store .w16 addrVar valVar :: rest) env k := by
+  unfold ptsToU16 at hCont ⊢
+  have h := wpOp_store_intro_full (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit .w16 addrVar valVar env
+    (fun env' => wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit rest env' k) (leBytes16 oldV)
+    (AtomSep.Pure.leBytes16_length oldV) (P := P) (by
+      change (P ∗ ptsTo (envGet env addrVar).as64 .full (Val.encodeLE .w16 (envGet env valVar))) ⊢ _
+      rw [hAddr, hVal]; change (P ∗ ptsTo addr .full (leBytes16 newV)) ⊢ _; exact Entails.trans (by sep_perm) hCont)
+  change (emp ∗ ptsTo (envGet env addrVar).as64 .full (leBytes16 oldV) ∗ P) ⊢ _ at h
+  rw [hAddr] at h; exact Entails.trans (by sep_perm) h
+
+theorem wpMidOps_store_u32 {addrVar valVar : VarId} {addr : BitVec 64} {oldV newV : BitVec 32}
+    (hAddr : (envGet env addrVar).as64 = addr) (hVal : envGet env valVar = .int .w32 newV)
+    (hCont : (ptsToU32 addr .full newV ∗ P) ⊢
+      wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit rest env k) :
+    (ptsToU32 addr .full oldV ∗ P) ⊢
+      wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit (.store .w32 addrVar valVar :: rest) env k := by
+  unfold ptsToU32 at hCont ⊢
+  have h := wpOp_store_intro_full (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit .w32 addrVar valVar env
+    (fun env' => wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit rest env' k) (leBytes32 oldV)
+    (AtomSep.Pure.leBytes32_length oldV) (P := P) (by
+      change (P ∗ ptsTo (envGet env addrVar).as64 .full (Val.encodeLE .w32 (envGet env valVar))) ⊢ _
+      rw [hAddr, hVal]; change (P ∗ ptsTo addr .full (leBytes32 newV)) ⊢ _; exact Entails.trans (by sep_perm) hCont)
+  change (emp ∗ ptsTo (envGet env addrVar).as64 .full (leBytes32 oldV) ∗ P) ⊢ _ at h
+  rw [hAddr] at h; exact Entails.trans (by sep_perm) h
+
+theorem wpMidOps_store_bupd {w : MemW} {addrVar valVar : VarId} {F : SepProp} {addr : BitVec 64}
+    (hAddr : (envGet env addrVar).as64 = addr)
+    (hBupd : P ⊢ |==> (ptsToUninit addr w.bytes ∗ F))
+    (hCont : (ptsTo addr .full (Val.encodeLE w (envGet env valVar)) ∗ F) ⊢
+      wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit rest env k) :
+    P ⊢ wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit (.store w addrVar valVar :: rest) env k := by
+  have h := wpOp_store_bupd_intro (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit w addrVar valVar env
+    (fun env' => wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit rest env' k) (P := P) (by
+      rw [hAddr]
+      refine Entails.trans hBupd (bupd_mono (sepConj_mono ?_ (sepImp_intro ?_)))
+      · unfold wpWritable
+        change ptsToUninit addr w.bytes ⊢ ptsToUninit addr w.bytes ∨ₛ _
+        exact sepOr_intro_left _ _
+      · change (F ∗ ptsTo addr .full (Val.encodeLE w (envGet env valVar))) ⊢ _
+        exact Entails.trans (by sep_perm) hCont)
+  change (emp ∗ P) ⊢ _ at h
+  exact Entails.trans (by sep_perm) h
+
+end MidArchMemSteppers
 
 local macro "v4_pure" : tactic =>
   `(tactic| (
@@ -440,12 +584,12 @@ local macro "v4_pure" : tactic =>
         W.bits, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod, ↓reduceDIte]; rfl) ?_)))
 
 local macro "v4_cond" : tactic =>
-  `(tactic| refine wpOps_nil_erased (A := arm64V4Arch) (wpTerm_condBr_erased (A := arm64V4Arch) ?_) <;>
+  `(tactic| refine wpOps_nil_erased (A := libcFreeArch _ _ _) (wpTerm_condBr_erased (A := libcFreeArch _ _ _) ?_) <;>
     dsimp only [envGetList, envGet, Val.asBool, List.map,
       List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some])
 
 local macro "v4_br" : tactic =>
-  `(tactic| refine wpOps_nil_erased (A := arm64V4Arch) (wpTerm_br_erased (A := arm64V4Arch) ?_) <;>
+  `(tactic| refine wpOps_nil_erased (A := libcFreeArch _ _ _) (wpTerm_br_erased (A := libcFreeArch _ _ _) ?_) <;>
     dsimp only [envGetList, envGet, List.map,
       List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some])
 
@@ -457,14 +601,14 @@ theorem wp_libc_free_null {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
     {P : SepProp}
     (hRet : P ⊢ post []) :
-    P ⊢ wpBlockTerm arm64V4Arch .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit
+    P ⊢ wpBlockTerm (libcFreeArch envCtx cfg onExit) .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit
       0 [.int .w64 0#64] := by
-  refine wpBlockTerm_enter_erased (A := arm64V4Arch) (blk := libcFreeV4Fn.blocks[0]) rfl ?_
+  refine wpBlockTerm_enter_erased (A := libcFreeArch envCtx cfg onExit) (blk := libcFreeV4Fn.blocks[0]) rfl ?_
   v4_pure
   v4_cond
-  change P ⊢ wpBlockTerm arm64V4Arch .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 59 []
-  refine wpBlockTerm_enter_erased (A := arm64V4Arch) (blk := libcFreeV4Fn.blocks[59]) rfl ?_
-  exact wpOps_nil_erased (A := arm64V4Arch) (wpTerm_ret_erased (A := arm64V4Arch) hRet)
+  change P ⊢ wpBlockTerm (libcFreeArch envCtx cfg onExit) .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 59 []
+  refine wpBlockTerm_enter_erased (A := libcFreeArch envCtx cfg onExit) (blk := libcFreeV4Fn.blocks[59]) rfl ?_
+  exact wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit) (wpTerm_ret_erased (A := libcFreeArch envCtx cfg onExit) hRet)
 
 /-! ## 3. V4 Non-Null Validation: `get_meta`, `get_stride`, & IB Canaries (Blocks `0 -> 38`) -/
 
@@ -484,7 +628,7 @@ private theorem wp_libc_free_getmeta_0_to_8
       let remSlack := (g.stride - 4) - (16 * off + req)
       let offset16 := idx * (g.stride / 16) + off
       (ptsTo (ptr - 4#64) .full (Pure.ibHeaderBytes idx remSlack offset16) ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 8
+      wpBlockTerm (libcFreeArch envCtx cfg onExit) .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 8
         [.int .w64 ptr,
          .int .w64 ((Pure.ibHdrByte idx remSlack).zeroExtend 64),
          .int .w64 (BitVec.ofNat 64 offset16),
@@ -493,7 +637,7 @@ private theorem wp_libc_free_getmeta_0_to_8
     let remSlack := (g.stride - 4) - (16 * off + req)
     let offset16 := idx * (g.stride / 16) + off
     (ptsTo (ptr - 4#64) .full (Pure.ibHeaderBytes idx remSlack offset16) ∗ F) ⊢
-    wpBlockTerm arm64V4Arch .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit
+    wpBlockTerm (libcFreeArch envCtx cfg onExit) .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit
       0 [.int .w64 ptr] := by
   intro g remSlack offset16
   have hg_mem : g ∈ st.groups := List.getElem_mem hgPos
@@ -501,41 +645,41 @@ private theorem wp_libc_free_getmeta_0_to_8
   have hsf := Pure.reallocSlotFacts_of_userAlloc hgw hidx hsl
   have hidx_lt32 : idx < 32 := Nat.lt_of_le_of_lt (Nat.le_trans hsf.idx_le_act hsf.act_le_last) hsf.last_lt32
   -- Block 0 (`cbz x0, 0x358`): `ptr ≠ 0` -> Block 1
-  refine wpBlockTerm_enter_erased (A := arm64V4Arch) (blk := libcFreeV4Fn.blocks[0]) rfl ?_
+  refine wpBlockTerm_enter_erased (A := libcFreeArch envCtx cfg onExit) (blk := libcFreeV4Fn.blocks[0]) rfl ?_
   v4_pure
-  refine wpOps_nil_erased (A := arm64V4Arch) (wpTerm_condBr_false_erased (A := arm64V4Arch) (by simp [envGet, Val.asBool, beq_false_of_ne hptr_nz]) ?_)
+  refine wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit) (wpTerm_condBr_false_erased (A := libcFreeArch envCtx cfg onExit) (by simp [envGet, Val.asBool, beq_false_of_ne hptr_nz]) ?_)
   dsimp only [envGetList, envGet, List.map, List.getD, List.getElem?_cons_zero,
     List.getElem?_cons_succ, Option.getD_some]
   -- Block 1 (`ands x5, x0, #0xf; b.eq 0x18`): `ptr % 16 = 0` -> Block 3
-  refine wpBlockTerm_enter_erased (A := arm64V4Arch) (blk := libcFreeV4Fn.blocks[1]) rfl ?_
+  refine wpBlockTerm_enter_erased (A := libcFreeArch envCtx cfg onExit) (blk := libcFreeV4Fn.blocks[1]) rfl ?_
   v4_pure
   have hal_eq : (ptr &&& 0xf#64) = 0#64 := by
     apply BitVec.eq_of_toNat_eq
     change (ptr.toNat &&& (2 ^ 4 - 1)) = 0
     rw [Nat.and_two_pow_sub_one_eq_mod]; exact hptr_al
-  refine wpOps_nil_erased (A := arm64V4Arch) (wpTerm_condBr_true_erased (A := arm64V4Arch) (by simp [envGet, Val.asBool, hal_eq]) ?_)
+  refine wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit) (wpTerm_condBr_true_erased (A := libcFreeArch envCtx cfg onExit) (by simp [envGet, Val.asBool, hal_eq]) ?_)
   dsimp only [envGetList, envGet, List.map, List.getD, List.getElem?_cons_zero,
     List.getElem?_cons_succ, Option.getD_some]
   -- Block 3 (`+0x18 .. +0x38`): load `[ptr - 4]`, `[ptr - 3]`, `[ptr - 2]` -> Block 8
-  refine wpBlockTerm_enter_erased (A := arm64V4Arch) (blk := libcFreeV4Fn.blocks[3]) rfl ?_
+  refine wpBlockTerm_enter_erased (A := libcFreeArch envCtx cfg onExit) (blk := libcFreeV4Fn.blocks[3]) rfl ?_
   rw [ibHeaderBytes_split_free ptr idx remSlack offset16]
   v4_pure
   refine Entails.trans (by sep_perm)
-    (ShallowHelpers.wpOps_load_u8_erased (addr := ptr - 4#64) (dq := .full) (v := 0#8)
+    (wpMidOps_load_u8 (addr := ptr - 4#64) (dq := .full) (v := 0#8)
       (by
         dsimp only [envGet, Val.as64, List.getD, List.getElem?_cons_zero,
           List.getElem?_cons_succ, Option.getD_some, dite_true]
         exact (BitVec.sub_eq_add_neg ptr 4#64).symm) ?_)
   v4_pure
   refine Entails.trans (by sep_perm)
-    (ShallowHelpers.wpOps_load_u8_erased (addr := ptr - 3#64) (dq := .full) (v := Pure.ibHdrByte idx remSlack)
+    (wpMidOps_load_u8 (addr := ptr - 3#64) (dq := .full) (v := Pure.ibHdrByte idx remSlack)
       (by
         dsimp only [envGet, Val.as64, List.getD, List.getElem?_cons_zero,
           List.getElem?_cons_succ, Option.getD_some, dite_true]
         exact (BitVec.sub_eq_add_neg ptr 3#64).symm) ?_)
   v4_pure
   refine Entails.trans (by sep_perm)
-    (ShallowHelpers.wpOps_load_u16_erased (addr := ptr - 2#64) (dq := .full) (v := BitVec.ofNat 16 offset16)
+    (wpMidOps_load_u16 (addr := ptr - 2#64) (dq := .full) (v := BitVec.ofNat 16 offset16)
       (by
         dsimp only [envGet, Val.as64, List.getD, List.getElem?_cons_zero,
           List.getElem?_cons_succ, Option.getD_some, dite_true]
@@ -550,7 +694,7 @@ private theorem wp_libc_free_getmeta_0_to_8
     apply BitVec.eq_of_toNat_eq
     simp [BitVec.zeroExtend, Nat.mod_eq_of_lt (by omega : offset16 < 2 ^ 16),
       Nat.mod_eq_of_lt (by omega : offset16 < 2 ^ 64)]
-  refine wpOps_nil_erased (A := arm64V4Arch) (wpTerm_condBr_true_erased (A := arm64V4Arch) (by
+  refine wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit) (wpTerm_condBr_true_erased (A := libcFreeArch envCtx cfg onExit) (by
     dsimp only [envGet, Val.asBool, List.getD, List.getElem?_cons_zero,
       List.getElem?_cons_succ, Option.getD_some]; rfl) (wpBlockTerm_args_eq (by
     conv =>
@@ -615,7 +759,7 @@ private theorem wp_libc_free_blk8_a
       let x := ptr + (0xfffffffffffffff0#64 -
         BitVec.signExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 offset16) <<< 4))
       let s := BitVec.signExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 offset16) <<< 4)
-      P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit
+      P ⊢ wpOps (libcFreeArch envCtx cfg onExit) .erased envCtx cfg ab onExit
         [.load .w64 0,
          .pure (.const .w64 16#64) [],
          .pure (.bin .add .w64) [1, 0],
@@ -630,7 +774,7 @@ private theorem wp_libc_free_blk8_a
          .int .w64 (BitVec.ofNat 64 offset16),
          .int .w64 ((Pure.ibHdrByte idx remSlack).zeroExtend 64),
          .int .w64 ptr] k) :
-    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit
+    P ⊢ wpOps (libcFreeArch envCtx cfg onExit) .erased envCtx cfg ab onExit
       libcFreeV4Fn.blocks[8].ops
       [.int .w64 (BitVec.ofNat 64 idx),
        .int .w64 (BitVec.ofNat 64 offset16),
@@ -649,7 +793,7 @@ private theorem wp_libc_free_blk8
       BitVec.signExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 offset16) <<< 4)) = g.groupAddr)
     (hcont10 :
       (groupMetaOnlySep g ∗ groupHdrOnlySep g ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 10
+      wpBlockTerm (libcFreeArch envCtx cfg onExit) .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 10
         [.int .w64 ptr,
          .int .w64 ((Pure.ibHdrByte idx remSlack).zeroExtend 64),
          .int .w64 (BitVec.ofNat 64 offset16),
@@ -657,12 +801,12 @@ private theorem wp_libc_free_blk8
          .int .w64 g.metaAddr,
          .int .w64 (BitVec.ofNat 64 idx)]) :
     (groupMetaOnlySep g ∗ groupHdrOnlySep g ∗ F) ⊢
-    wpBlockTerm arm64V4Arch .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 8
+    wpBlockTerm (libcFreeArch envCtx cfg onExit) .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 8
       [.int .w64 ptr,
        .int .w64 ((Pure.ibHdrByte idx remSlack).zeroExtend 64),
        .int .w64 (BitVec.ofNat 64 offset16),
        .int .w64 (BitVec.ofNat 64 idx)] := by
-  refine wpBlockTerm_enter_erased (A := arm64V4Arch) (blk := libcFreeV4Fn.blocks[8]) rfl ?_
+  refine wpBlockTerm_enter_erased (A := libcFreeArch envCtx cfg onExit) (blk := libcFreeV4Fn.blocks[8]) rfl ?_
   dsimp only [List.reverse, List.reverseAux]
   refine wp_libc_free_blk8_a idx remSlack offset16 ptr ?_
   dsimp only
@@ -670,12 +814,12 @@ private theorem wp_libc_free_blk8
   obtain ⟨HdrRest, hhdr_split⟩ : ∃ R, groupHdrOnlySep g = (ptsToU64 g.groupAddr .full g.metaAddr ∗ R) := ⟨_, rfl⟩
   rw [hhdr_split]; unfold groupMetaOnlySep
   refine Entails.trans (by sep_perm)
-    (ShallowHelpers.wpOps_load_u64_erased (addr := g.groupAddr) (dq := .full) (v := g.metaAddr) rfl ?_)
+    (wpMidOps_load_u64 (addr := g.groupAddr) (dq := .full) (v := g.metaAddr) rfl ?_)
   v4_pure
   refine Entails.trans (by sep_perm)
-    (ShallowHelpers.wpOps_load_u64_erased (addr := g.metaAddr + 16#64) (dq := .full) (v := g.groupAddr) rfl ?_)
+    (wpMidOps_load_u64 (addr := g.metaAddr + 16#64) (dq := .full) (v := g.groupAddr) rfl ?_)
   v4_pure
-  refine wpOps_nil_erased (A := arm64V4Arch) (wpTerm_condBr_true_erased (A := arm64V4Arch) (by simp only [envGet, Val.asBool, List.getD, List.getElem?_cons_zero, Option.getD_some, beq_self_eq_true]) ?_)
+  refine wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit) (wpTerm_condBr_true_erased (A := libcFreeArch envCtx cfg onExit) (by simp only [envGet, Val.asBool, List.getD, List.getElem?_cons_zero, Option.getD_some, beq_self_eq_true]) ?_)
   refine wpBlockTerm_args_eq
     (args2 :=
       [.int .w64 ptr,
@@ -703,7 +847,7 @@ private theorem wp_libc_free_getmeta_8_to_10
       let remSlack := (g.stride - 4) - (16 * off + req)
       let offset16 := idx * (g.stride / 16) + off
       (groupMetaOnlySep g ∗ groupHdrOnlySep g ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 10
+      wpBlockTerm (libcFreeArch envCtx cfg onExit) .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 10
         [.int .w64 ptr,
          .int .w64 ((Pure.ibHdrByte idx remSlack).zeroExtend 64),
          .int .w64 (BitVec.ofNat 64 offset16),
@@ -714,7 +858,7 @@ private theorem wp_libc_free_getmeta_8_to_10
     let remSlack := (g.stride - 4) - (16 * off + req)
     let offset16 := idx * (g.stride / 16) + off
     (groupMetaOnlySep g ∗ groupHdrOnlySep g ∗ F) ⊢
-    wpBlockTerm arm64V4Arch .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 8
+    wpBlockTerm (libcFreeArch envCtx cfg onExit) .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 8
       [.int .w64 ptr,
        .int .w64 ((Pure.ibHdrByte idx remSlack).zeroExtend 64),
        .int .w64 (BitVec.ofNat 64 offset16),
@@ -747,7 +891,7 @@ private theorem wp_libc_free_getmeta_10_to_12
       let offset16 := idx * (g.stride / 16) + off
       let flags := Pure.packMetaFlags g.lastIdx g.freeable g.sc g.mapPages
       (groupMetaOnlySep g ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 12
+      wpBlockTerm (libcFreeArch envCtx cfg onExit) .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 12
         [.int .w64 ptr,
          .int .w64 ((Pure.ibHdrByte idx remSlack).zeroExtend 64),
          .int .w64 (BitVec.ofNat 64 offset16),
@@ -760,7 +904,7 @@ private theorem wp_libc_free_getmeta_10_to_12
     let remSlack := (g.stride - 4) - (16 * off + req)
     let offset16 := idx * (g.stride / 16) + off
     (groupMetaOnlySep g ∗ F) ⊢
-    wpBlockTerm arm64V4Arch .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 10
+    wpBlockTerm (libcFreeArch envCtx cfg onExit) .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 10
       [.int .w64 ptr,
        .int .w64 ((Pure.ibHdrByte idx remSlack).zeroExtend 64),
        .int .w64 (BitVec.ofNat 64 offset16),
@@ -772,12 +916,12 @@ private theorem wp_libc_free_getmeta_10_to_12
   have hg_mem : g ∈ st.groups := List.getElem_mem hgPos
   have hgw : Pure.GroupWf st g := inv_groups_wf hinv g hg_mem
   have hsf := Pure.reallocSlotFacts_of_userAlloc hgw hidx hsl
-  refine wpBlockTerm_enter_erased (A := arm64V4Arch) (blk := libcFreeV4Fn.blocks[10]) rfl ?_
+  refine wpBlockTerm_enter_erased (A := libcFreeArch envCtx cfg onExit) (blk := libcFreeV4Fn.blocks[10]) rfl ?_
   unfold groupMetaOnlySep
   rw [free_ptsToU64_eq_u8_rest (g.metaAddr + 32#64) .full flags]
   v4_pure
   refine Entails.trans (by sep_perm)
-    (ShallowHelpers.wpOps_load_u8_erased (addr := g.metaAddr + 32#64) (dq := .full) (v := flags.extractLsb' 0 8)
+    (wpMidOps_load_u8 (addr := g.metaAddr + 32#64) (dq := .full) (v := flags.extractLsb' 0 8)
       (by
         dsimp only [envGet, Val.as64, List.getD, List.getElem?_cons_zero,
           List.getElem?_cons_succ, Option.getD_some, dite_true]) ?_)
@@ -790,7 +934,7 @@ private theorem wp_libc_free_getmeta_10_to_12
     free_packMetaFlags_lo8_and1f hsf.last_lt32
   have hfl_last32 : BitVec.zeroExtend 32 (flags.extractLsb' 0 8) &&& 0x1f#32 = BitVec.ofNat 32 g.lastIdx :=
     free_packMetaFlags_lo8_and1f_w32 hsf.last_lt32
-  refine wpOps_nil_erased (A := arm64V4Arch) (wpTerm_condBr_true_erased (A := arm64V4Arch) (by
+  refine wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit) (wpTerm_condBr_true_erased (A := libcFreeArch envCtx cfg onExit) (by
     dsimp only [envGet, Val.asBool, List.getD, List.getElem?_cons_zero,
       List.getElem?_cons_succ, Option.getD_some]
     rw [hfl_last32, htr_idx, hsle])
@@ -828,7 +972,7 @@ private theorem wp_libc_free_getmeta_12_to_25 {trackVma : Bool} {pl : LinkPlacem
         groupMetaOnlySep g ∗
         mallocCtxSep (pl.atomAddr malloc_contextAtom.id) st ∗
         sepList (metaAreaSepOpt trackVma st.secret) st.metaAreas ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 25
+      wpBlockTerm (libcFreeArch envCtx cfg onExit) .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 25
         [.int .w64 ptr,
          .int .w64 ((Pure.ibHdrByte idx remSlack).zeroExtend 64),
          .int .w64 (BitVec.ofNat 64 offset16),
@@ -846,7 +990,7 @@ private theorem wp_libc_free_getmeta_12_to_25 {trackVma : Bool} {pl : LinkPlacem
       groupMetaOnlySep g ∗
       mallocCtxSep (pl.atomAddr malloc_contextAtom.id) st ∗
       sepList (metaAreaSepOpt trackVma st.secret) st.metaAreas ∗ F) ⊢
-    wpBlockTerm arm64V4Arch .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 12
+    wpBlockTerm (libcFreeArch envCtx cfg onExit) .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 12
       [.int .w64 ptr,
        .int .w64 ((Pure.ibHdrByte idx remSlack).zeroExtend 64),
        .int .w64 (BitVec.ofNat 64 offset16),
@@ -869,13 +1013,13 @@ private theorem wp_libc_free_getmeta_12_to_25 {trackVma : Bool} {pl : LinkPlacem
     simp [Nat.mod_eq_of_lt (by omega : idx < 2 ^ 32), Nat.mod_eq_of_lt hidx_lt32]
   -- Block 12 (`+0xac .. +0xb4`): load `availMask`, check `(availMask >>> idx) &&& 1 == 0`
   unfold groupMetaOnlySep
-  refine wpBlockTerm_enter_erased (A := arm64V4Arch) (blk := libcFreeV4Fn.blocks[12]) rfl ?_
+  refine wpBlockTerm_enter_erased (A := libcFreeArch envCtx cfg onExit) (blk := libcFreeV4Fn.blocks[12]) rfl ?_
   v4_pure
   refine Entails.trans (by sep_perm)
-    (ShallowHelpers.wpOps_load_u32_erased (addr := g.metaAddr + 24#64) (dq := .full) (v := g.availMask)
+    (wpMidOps_load_u32 (addr := g.metaAddr + 24#64) (dq := .full) (v := g.availMask)
       (by simp [envGet]) ?_)
   v4_pure
-  refine wpOps_nil_erased (A := arm64V4Arch) (wpTerm_condBr_true_erased (A := arm64V4Arch) (by
+  refine wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit) (wpTerm_condBr_true_erased (A := libcFreeArch envCtx cfg onExit) (by
     dsimp only [envGet, Val.asBool, List.getD, List.getElem?_cons_zero,
       List.getElem?_cons_succ, Option.getD_some]
     rw [htr_idx, hidx_mod32, free_lsr32_bit0_eq_zero hidx_lt32 hsf.avail_false]
@@ -883,13 +1027,13 @@ private theorem wp_libc_free_getmeta_12_to_25 {trackVma : Bool} {pl : LinkPlacem
   dsimp only [envGetList, envGet, List.map, List.getD, List.getElem?_cons_zero,
     List.getElem?_cons_succ, Option.getD_some]
   -- Block 14 (`+0xc4 .. +0xcc`): load `freedMask`, check `(freedMask >>> idx) &&& 1 == 0`
-  refine wpBlockTerm_enter_erased (A := arm64V4Arch) (blk := libcFreeV4Fn.blocks[14]) rfl ?_
+  refine wpBlockTerm_enter_erased (A := libcFreeArch envCtx cfg onExit) (blk := libcFreeV4Fn.blocks[14]) rfl ?_
   v4_pure
   refine Entails.trans (by sep_perm)
-    (ShallowHelpers.wpOps_load_u32_erased (addr := g.metaAddr + 28#64) (dq := .full) (v := g.freedMask)
+    (wpMidOps_load_u32 (addr := g.metaAddr + 28#64) (dq := .full) (v := g.freedMask)
       (by simp [envGet]) ?_)
   v4_pure
-  refine wpOps_nil_erased (A := arm64V4Arch) (wpTerm_condBr_true_erased (A := arm64V4Arch) (by
+  refine wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit) (wpTerm_condBr_true_erased (A := libcFreeArch envCtx cfg onExit) (by
     dsimp only [envGet, Val.asBool, List.getD, List.getElem?_cons_zero,
       List.getElem?_cons_succ, Option.getD_some]
     rw [htr_idx, hidx_mod32, free_lsr32_bit0_eq_zero hidx_lt32 hsf.freed_false]
@@ -897,7 +1041,7 @@ private theorem wp_libc_free_getmeta_12_to_25 {trackVma : Bool} {pl : LinkPlacem
   dsimp only [envGetList, envGet, List.map, List.getD, List.getElem?_cons_zero,
     List.getElem?_cons_succ, Option.getD_some]
   -- Block 16 (`+0xdc .. +0xf0`): load `meta_area.check` and `ctx.secret`, check equal
-  refine wpBlockTerm_enter_erased (A := arm64V4Arch) (blk := libcFreeV4Fn.blocks[16]) rfl ?_
+  refine wpBlockTerm_enter_erased (A := libcFreeArch envCtx cfg onExit) (blk := libcFreeV4Fn.blocks[16]) rfl ?_
   obtain ⟨ma, hma_mem, k, hk_lt, hmeta_eq⟩ := hgw.2.2.1
   obtain ⟨maPos, hmaPos, hma_get⟩ := List.mem_iff_getElem.mp hma_mem
   have ⟨_, hma_al, _, hma_va, hma_cs⟩ := (mallocngStateInv_group_props hinv).2.1 ma hma_mem
@@ -914,16 +1058,16 @@ private theorem wp_libc_free_getmeta_12_to_25 {trackVma : Bool} {pl : LinkPlacem
   rw [hma_split, hctx_split]
   v4_pure
   refine Entails.trans (by sep_perm)
-    (ShallowHelpers.wpOps_load_u64_erased (addr := pl.atomAddr malloc_contextAtom.id) (dq := .full) (v := st.secret)
+    (wpMidOps_load_u64 (addr := pl.atomAddr malloc_contextAtom.id) (dq := .full) (v := st.secret)
       (by
         dsimp only [lfSymMallocContext] at hSymCtx
         simp [envGet, hSymCtx, free_page_lo12_add]) ?_)
   v4_pure
   refine Entails.trans (by sep_perm)
-    (ShallowHelpers.wpOps_load_u64_erased (addr := ma.base) (dq := .full) (v := st.secret)
+    (wpMidOps_load_u64 (addr := ma.base) (dq := .full) (v := st.secret)
       (by simp [envGet, hma_mask]) ?_)
   v4_pure
-  refine wpOps_nil_erased (A := arm64V4Arch) (wpTerm_condBr_true_erased (A := arm64V4Arch) (by simp [envGet, Val.asBool]) ?_)
+  refine wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit) (wpTerm_condBr_true_erased (A := libcFreeArch envCtx cfg onExit) (by simp [envGet, Val.asBool]) ?_)
   dsimp only [envGetList, envGet, List.map, List.getD, List.getElem?_cons_zero,
     List.getElem?_cons_succ, Option.getD_some]
   -- Reassemble `mallocCtxSep` and `metaAreaSepOpt` before Block 18
@@ -941,11 +1085,11 @@ private theorem wp_libc_free_getmeta_12_to_25 {trackVma : Bool} {pl : LinkPlacem
         hma_split, hctx_split]
       dsimp only [flags]; sep_perm) ?_
   -- Block 18 (`+0x100 .. +0x10c`): load `u16` at `meta + 32`, extract `sc`, branch `sc > 47`
-  refine wpBlockTerm_enter_erased (A := arm64V4Arch) (blk := libcFreeV4Fn.blocks[18]) rfl ?_
+  refine wpBlockTerm_enter_erased (A := libcFreeArch envCtx cfg onExit) (blk := libcFreeV4Fn.blocks[18]) rfl ?_
   rw [free_ptsToU64_eq_u16_rest (g.metaAddr + 32#64) .full flags]
   v4_pure
   refine Entails.trans (by sep_perm)
-    (ShallowHelpers.wpOps_load_u16_erased (addr := g.metaAddr + 32#64) (dq := .full) (v := flags.extractLsb' 0 16)
+    (wpMidOps_load_u16 (addr := g.metaAddr + 32#64) (dq := .full) (v := flags.extractLsb' 0 16)
       (by simp [envGet]) ?_)
   v4_pure
   have htr_sc : BitVec.truncate 32 (BitVec.ofNat 64 g.sc) = BitVec.ofNat 32 g.sc := by
@@ -964,7 +1108,7 @@ private theorem wp_libc_free_getmeta_12_to_25 {trackVma : Bool} {pl : LinkPlacem
   · -- `sc < 48`: `sc > 47` is false -> Block 19 -> Block 21 -> Block 25
     have hgt_f : BitVec.ult 0x2f#32 (BitVec.ofNat 32 g.sc) = false := by
       simp [BitVec.ult, Nat.mod_eq_of_lt (by omega : g.sc < 2 ^ 32)]; omega
-    refine wpOps_nil_erased (A := arm64V4Arch) (wpTerm_condBr_false_erased (A := arm64V4Arch)
+    refine wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit) (wpTerm_condBr_false_erased (A := libcFreeArch envCtx cfg onExit)
       (by simp [envGet, Val.asBool, hfl_sc, htr_sc, hgt_f])
       (wpBlockTerm_args_eq (by
         conv =>
@@ -973,7 +1117,7 @@ private theorem wp_libc_free_getmeta_12_to_25 {trackVma : Bool} {pl : LinkPlacem
             List.getElem?_cons_succ, Option.getD_some]
           rw [hfl_sc]
         try rfl) ?_))
-    refine wpBlockTerm_enter_erased (A := arm64V4Arch) (blk := libcFreeV4Fn.blocks[19]) rfl ?_
+    refine wpBlockTerm_enter_erased (A := libcFreeArch envCtx cfg onExit) (blk := libcFreeV4Fn.blocks[19]) rfl ?_
     obtain ⟨u, hu_eq⟩ : ∃ u, Pure.sizeClassUnits g.sc = u := ⟨_, rfl⟩
     have hu_bnds := hu_eq ▸ free_sizeClassUnits_bounds hsc48
     have hidx_u_lt : idx * u < 2 ^ 32 := by
@@ -988,7 +1132,7 @@ private theorem wp_libc_free_getmeta_12_to_25 {trackVma : Bool} {pl : LinkPlacem
     refine Entails.trans (sepConj_mono_left _ hsc_u16) ?_
     v4_pure
     refine Entails.trans (by sep_perm)
-      (ShallowHelpers.wpOps_load_u16_erased
+      (wpMidOps_load_u16
         (addr := pl.atomAddr malloc_size_classesAtom.id + BitVec.ofNat 64 (2 * g.sc))
         (dq := .discarded) (v := BitVec.ofNat 16 u)
         (by
@@ -1012,7 +1156,7 @@ private theorem wp_libc_free_getmeta_12_to_25 {trackVma : Bool} {pl : LinkPlacem
       dsimp only [offset16]; rw [← hu_eq]; have := hsc_bnds.2; rw [Nat.succ_mul] at this; exact this
     have hsge : (BitVec.ofNat 32 (idx * u)).sle (BitVec.ofNat 32 offset16) = true :=
       bv32_sle_ofNat_true (by have := hsf.offset16_le; omega) hoff_ge
-    refine wpOps_nil_erased (A := arm64V4Arch) (wpTerm_condBr_true_erased (A := arm64V4Arch) (by
+    refine wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit) (wpTerm_condBr_true_erased (A := libcFreeArch envCtx cfg onExit) (by
       dsimp only [envGet, Val.asBool, List.getD, List.getElem?_cons_zero,
         List.getElem?_cons_succ, Option.getD_some]
       rw [hmul_eq, htr_off, hsge])
@@ -1024,7 +1168,7 @@ private theorem wp_libc_free_getmeta_12_to_25 {trackVma : Bool} {pl : LinkPlacem
           rw [hmul_eq]
         try rfl) ?_))
     -- Block 21 (`+0x134 .. +0x13c`): `offset16 < u + idx * u` -> Block 25
-    refine wpBlockTerm_enter_erased (A := arm64V4Arch) (blk := libcFreeV4Fn.blocks[21]) rfl ?_
+    refine wpBlockTerm_enter_erased (A := libcFreeArch envCtx cfg onExit) (blk := libcFreeV4Fn.blocks[21]) rfl ?_
     v4_pure
     have hadd_lt31 : u + idx * u < 2 ^ 31 := by
       have := Nat.mul_le_mul (Nat.le_of_lt hidx_lt32) hu_bnds.2
@@ -1039,7 +1183,7 @@ private theorem wp_libc_free_getmeta_12_to_25 {trackVma : Bool} {pl : LinkPlacem
         Nat.mod_eq_of_lt (by omega : u + idx * u < 2 ^ 32)]
     have hslt : (BitVec.ofNat 32 offset16).slt (BitVec.ofNat 32 (u + idx * u)) = true :=
       bv32_slt_ofNat_true hadd_lt31 (by omega)
-    refine wpOps_nil_erased (A := arm64V4Arch) (wpTerm_condBr_true_erased (A := arm64V4Arch) (by
+    refine wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit) (wpTerm_condBr_true_erased (A := libcFreeArch envCtx cfg onExit) (by
       dsimp only [envGet, Val.asBool, List.getD, List.getElem?_cons_zero,
         List.getElem?_cons_succ, Option.getD_some]
       rw [htr_off, hadd_eq, hslt]) ?_)
@@ -1049,7 +1193,7 @@ private theorem wp_libc_free_getmeta_12_to_25 {trackVma : Bool} {pl : LinkPlacem
   · -- `sc = 63`: `sc > 47` is true -> Block 23 -> Block 25
     have h63 : g.sc = 63 := hsc63
     have hgt_t : BitVec.ult 0x2f#32 (BitVec.ofNat 32 g.sc) = true := by rw [h63]; decide
-    refine wpOps_nil_erased (A := arm64V4Arch) (wpTerm_condBr_true_erased (A := arm64V4Arch)
+    refine wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit) (wpTerm_condBr_true_erased (A := libcFreeArch envCtx cfg onExit)
       (by simp [envGet, Val.asBool, hfl_sc, htr_sc, hgt_t])
       (wpBlockTerm_args_eq (by
         conv =>
@@ -1058,11 +1202,11 @@ private theorem wp_libc_free_getmeta_12_to_25 {trackVma : Bool} {pl : LinkPlacem
             List.getElem?_cons_succ, Option.getD_some]
           rw [hfl_sc]
         try rfl) ?_))
-    refine wpBlockTerm_enter_erased (A := arm64V4Arch) (blk := libcFreeV4Fn.blocks[23]) rfl ?_
+    refine wpBlockTerm_enter_erased (A := libcFreeArch envCtx cfg onExit) (blk := libcFreeV4Fn.blocks[23]) rfl ?_
     v4_pure
     have hfc0 : BitVec.truncate 32 (BitVec.zeroExtend 64 (flags.extractLsb' 0 16)) &&& 0xfc0#32 = 0xfc0#32 := by
       dsimp only [flags]; rw [h63]; exact free_packMetaFlags_lo16_and_fc0_w32
-    refine wpOps_nil_erased (A := arm64V4Arch) (wpTerm_condBr_true_erased (A := arm64V4Arch) (by
+    refine wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit) (wpTerm_condBr_true_erased (A := libcFreeArch envCtx cfg onExit) (by
       dsimp only [envGet, Val.asBool, List.getD, List.getElem?_cons_zero,
         List.getElem?_cons_succ, Option.getD_some]
       rw [hfc0]; exact beq_self_eq_true _) ?_)
@@ -1085,7 +1229,7 @@ private theorem wp_libc_free_stride_25_to_56 {pl : LinkPlacement}
       let g := st.groups[gPos]'hgPos
       let remSlack := (g.stride - 4) - (16 * off + req)
       (RODataAtomLoaded malloc_size_classesAtom pl ∗ groupMetaOnlySep g ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 56
+      wpBlockTerm (libcFreeArch envCtx cfg onExit) .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 56
         [.int .w64 ptr,
          .int .w64 ((Pure.ibHdrByte idx remSlack).zeroExtend 64),
          .int .w64 (BitVec.ofNat 64 g.stride),
@@ -1098,7 +1242,7 @@ private theorem wp_libc_free_stride_25_to_56 {pl : LinkPlacement}
     let offset16 := idx * (g.stride / 16) + off
     let flags := Pure.packMetaFlags g.lastIdx g.freeable g.sc g.mapPages
     (RODataAtomLoaded malloc_size_classesAtom pl ∗ groupMetaOnlySep g ∗ F) ⊢
-    wpBlockTerm arm64V4Arch .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 25
+    wpBlockTerm (libcFreeArch envCtx cfg onExit) .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 25
       [.int .w64 ptr,
        .int .w64 ((Pure.ibHdrByte idx remSlack).zeroExtend 64),
        .int .w64 (BitVec.ofNat 64 offset16),
@@ -1120,7 +1264,7 @@ private theorem wp_libc_free_stride_25_to_56 {pl : LinkPlacement}
   -- Helper for Block 55 (`+0x310`: load `sizeClassStride g.sc`)
   have hblk55 : g.sc < 48 → g.stride = Pure.sizeClassStride g.sc →
       (RODataAtomLoaded malloc_size_classesAtom pl ∗ groupMetaOnlySep g ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 55
+      wpBlockTerm (libcFreeArch envCtx cfg onExit) .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 55
         [.int .w64 ptr,
          .int .w64 ((Pure.ibHdrByte idx remSlack).zeroExtend 64),
          .int .w64 g.groupAddr,
@@ -1129,7 +1273,7 @@ private theorem wp_libc_free_stride_25_to_56 {pl : LinkPlacement}
          .int .w64 g.metaAddr,
          .int .w64 (BitVec.ofNat 64 idx)] := by
     intro hsc48 hstr_eq
-    refine wpBlockTerm_enter_erased (A := arm64V4Arch) (blk := libcFreeV4Fn.blocks[55]) rfl ?_
+    refine wpBlockTerm_enter_erased (A := libcFreeArch envCtx cfg onExit) (blk := libcFreeV4Fn.blocks[55]) rfl ?_
     have hsc_u16 : RODataAtomLoaded malloc_size_classesAtom pl ⊢
         RODataAtomLoaded malloc_size_classesAtom pl ∗
           ptsToU16 (pl.atomAddr malloc_size_classesAtom.id + BitVec.ofNat 64 (2 * g.sc))
@@ -1140,14 +1284,14 @@ private theorem wp_libc_free_stride_25_to_56 {pl : LinkPlacement}
     refine Entails.trans (sepConj_mono_left _ hsc_u16) ?_
     v4_pure
     refine Entails.trans (by sep_perm)
-      (ShallowHelpers.wpOps_load_u16_erased
+      (wpMidOps_load_u16
         (addr := pl.atomAddr malloc_size_classesAtom.id + BitVec.ofNat 64 (2 * g.sc))
         (dq := .discarded) (v := BitVec.ofNat 16 (Pure.sizeClassUnits g.sc))
         (by
           dsimp only [lfSymSizeClasses] at hSymSc
           simp [envGet, hSymSc, free_sxtw32_lsl1_ofNat hsc48]) ?_)
     v4_pure
-    refine wpOps_nil_erased (A := arm64V4Arch) (wpTerm_br_erased (A := arm64V4Arch) (wpBlockTerm_args_eq
+    refine wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit) (wpTerm_br_erased (A := libcFreeArch envCtx cfg onExit) (wpBlockTerm_args_eq
       (by
         conv =>
           lhs
@@ -1161,18 +1305,18 @@ private theorem wp_libc_free_stride_25_to_56 {pl : LinkPlacement}
     free_packMetaFlags_and_hi52 hmp_lt52
   have hfl_last64 : BitVec.zeroExtend 64 (flags.extractLsb' 0 8) &&& 0x1f#64 = BitVec.ofNat 64 g.lastIdx :=
     free_packMetaFlags_lo8_and1f hsf.last_lt32
-  refine wpBlockTerm_enter_erased (A := arm64V4Arch) (blk := libcFreeV4Fn.blocks[25]) rfl ?_
+  refine wpBlockTerm_enter_erased (A := libcFreeArch envCtx cfg onExit) (blk := libcFreeV4Fn.blocks[25]) rfl ?_
   unfold groupMetaOnlySep
   v4_pure
   refine Entails.trans (by sep_perm)
-    (ShallowHelpers.wpOps_load_u64_erased (addr := g.metaAddr + 32#64) (dq := .full) (v := flags)
+    (wpMidOps_load_u64 (addr := g.metaAddr + 32#64) (dq := .full) (v := flags)
       (by simp [envGet]) ?_)
   v4_pure
   refine Entails.trans
     (show _ ⊢ RODataAtomLoaded malloc_size_classesAtom pl ∗ groupMetaOnlySep g ∗ F by
       unfold groupMetaOnlySep; sep_perm) ?_
   by_cases hmp0 : g.mapPages = 0
-  · refine wpOps_nil_erased (A := arm64V4Arch) (wpTerm_condBr_true_erased (A := arm64V4Arch)
+  · refine wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit) (wpTerm_condBr_true_erased (A := libcFreeArch envCtx cfg onExit)
       (by simp [envGet, Val.asBool, hfl_hi52, hmp0]) ?_)
     dsimp only [envGetList, envGet, List.map, List.getD, List.getElem?_cons_zero,
       List.getElem?_cons_succ, Option.getD_some]
@@ -1188,12 +1332,12 @@ private theorem wp_libc_free_stride_25_to_56 {pl : LinkPlacement}
       have htn := congrArg BitVec.toNat hz
       simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : g.mapPages * 4096 < 2 ^ 64)] at htn
       omega
-    refine wpOps_nil_erased (A := arm64V4Arch) (wpTerm_condBr_false_erased (A := arm64V4Arch)
+    refine wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit) (wpTerm_condBr_false_erased (A := libcFreeArch envCtx cfg onExit)
       (by simp [envGet, Val.asBool, hfl_hi52, hnz]) ?_)
     dsimp only [envGetList, envGet, List.map, List.getD, List.getElem?_cons_zero,
       List.getElem?_cons_succ, Option.getD_some]
     -- Block 26 (`+0x170`): check `((mapPages * 4096) >>> 4) - 1 ≥ offset16` -> Block 54
-    refine wpBlockTerm_enter_erased (A := arm64V4Arch) (blk := libcFreeV4Fn.blocks[26]) rfl ?_
+    refine wpBlockTerm_enter_erased (A := libcFreeArch envCtx cfg onExit) (blk := libcFreeV4Fn.blocks[26]) rfl ?_
     v4_pure
     have hoff_mp : offset16 ≤ g.mapPages * 256 - 1 := hsf.mp_offset_bound hmp_pos
     have hlsr_mp : (BitVec.ofNat 64 (g.mapPages * 4096) >>> 4) - 1#64 =
@@ -1220,7 +1364,7 @@ private theorem wp_libc_free_stride_25_to_56 {pl : LinkPlacement}
       have := hsf.offset16_le
       simp [BitVec.ule, Nat.mod_eq_of_lt (by omega : offset16 < 2 ^ 64),
         Nat.mod_eq_of_lt (by omega : g.mapPages * 256 - 1 < 2 ^ 64), hoff_mp]
-    refine wpOps_nil_erased (A := arm64V4Arch) (wpTerm_condBr_true_erased (A := arm64V4Arch)
+    refine wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit) (wpTerm_condBr_true_erased (A := libcFreeArch envCtx cfg onExit)
       (by simp [envGet, Val.asBool, hfl_hi52, hlsr_mp, hsxtw_off, huge_t])
       (wpBlockTerm_args_eq (by
         conv =>
@@ -1230,7 +1374,7 @@ private theorem wp_libc_free_stride_25_to_56 {pl : LinkPlacement}
           rw [hfl_hi52]
         try rfl) ?_))
     -- Block 54 (`+0x304`): `stride = mapPages * 4096 - 16`, branch `lastIdx == 0`
-    refine wpBlockTerm_enter_erased (A := arm64V4Arch) (blk := libcFreeV4Fn.blocks[54]) rfl ?_
+    refine wpBlockTerm_enter_erased (A := libcFreeArch envCtx cfg onExit) (blk := libcFreeV4Fn.blocks[54]) rfl ?_
     v4_pure
     have hsub16 : BitVec.ofNat 64 (g.mapPages * 4096) - 16#64 = BitVec.ofNat 64 (g.mapPages * 4096 - 16) := by
       apply BitVec.eq_of_toNat_eq
@@ -1241,7 +1385,7 @@ private theorem wp_libc_free_stride_25_to_56 {pl : LinkPlacement}
     by_cases hl0 : g.lastIdx = 0
     · have hstr_mp : g.stride = g.mapPages * 4096 - 16 := by
         unfold Pure.GroupDesc.stride Pure.groupStride; simp [hl0, hmp_pos]
-      refine wpOps_nil_erased (A := arm64V4Arch) (wpTerm_condBr_true_erased (A := arm64V4Arch)
+      refine wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit) (wpTerm_condBr_true_erased (A := libcFreeArch envCtx cfg onExit)
         (by simp [envGet, Val.asBool, hfl_last64, hl0])
         (wpBlockTerm_args_eq (by
           conv =>
@@ -1257,7 +1401,7 @@ private theorem wp_libc_free_stride_25_to_56 {pl : LinkPlacement}
         have := hsf.last_lt32
         simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : g.lastIdx < 2 ^ 64)] at htn
         exact hl0 htn
-      refine wpOps_nil_erased (A := arm64V4Arch) (wpTerm_condBr_false_erased (A := arm64V4Arch)
+      refine wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit) (wpTerm_condBr_false_erased (A := libcFreeArch envCtx cfg onExit)
         (by simp [envGet, Val.asBool, hfl_last64, hnz_l]) ?_)
       dsimp only [envGetList, envGet, List.map, List.getD, List.getElem?_cons_zero,
         List.getElem?_cons_succ, Option.getD_some]
@@ -1285,7 +1429,7 @@ private theorem wp_libc_free_canaries_56_to_38 {ovg : Option VaGranularity}
       (activeSlotSuffixSep (ptr + BitVec.ofNat 64 req) (g.slotEndAddr idx) remSlack ∗
         sepList (slotSep g) (Pure.eraseAt g.slots.zipIdx idx) ∗ groupTailSepOpt ovg g ∗
         sepList (groupSepOpt ovg) (Pure.eraseAt st.groups gPos) ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 38
+      wpBlockTerm (libcFreeArch envCtx cfg onExit) .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 38
         [.int .w64 ptr,
          .int .w64 (BitVec.ofNat 64 g.lastIdx),
          .int .w64 g.metaAddr,
@@ -1295,7 +1439,7 @@ private theorem wp_libc_free_canaries_56_to_38 {ovg : Option VaGranularity}
     (activeSlotSuffixSep (ptr + BitVec.ofNat 64 req) (g.slotEndAddr idx) remSlack ∗
       sepList (slotSep g) (Pure.eraseAt g.slots.zipIdx idx) ∗ groupTailSepOpt ovg g ∗
       sepList (groupSepOpt ovg) (Pure.eraseAt st.groups gPos) ∗ F) ⊢
-    wpBlockTerm arm64V4Arch .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 56
+    wpBlockTerm (libcFreeArch envCtx cfg onExit) .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 56
       [.int .w64 ptr,
        .int .w64 ((Pure.ibHdrByte idx remSlack).zeroExtend 64),
        .int .w64 (BitVec.ofNat 64 g.stride),
@@ -1339,7 +1483,7 @@ private theorem wp_libc_free_canaries_56_to_38 {ovg : Option VaGranularity}
       (activeSlotSuffixSep pEnd slotEnd remSlack ∗
         sepList (slotSep g) (Pure.eraseAt g.slots.zipIdx idx) ∗ groupTailSepOpt ovg g ∗
         sepList (groupSepOpt ovg) (Pure.eraseAt st.groups gPos) ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 32
+      wpBlockTerm (libcFreeArch envCtx cfg onExit) .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 32
         [.int .w64 ptr,
          .int .w64 (BitVec.ofNat 64 remSlack),
          .int .w64 (BitVec.ofNat 64 endOff),
@@ -1348,7 +1492,7 @@ private theorem wp_libc_free_canaries_56_to_38 {ovg : Option VaGranularity}
          .int .w64 (BitVec.ofNat 64 g.lastIdx),
          .int .w64 g.metaAddr,
          .int .w64 (BitVec.ofNat 64 idx)] := by
-    refine wpBlockTerm_enter_erased (A := arm64V4Arch) (blk := libcFreeV4Fn.blocks[32]) rfl ?_
+    refine wpBlockTerm_enter_erased (A := libcFreeArch envCtx cfg onExit) (blk := libcFreeV4Fn.blocks[32]) rfl ?_
     v4_pure
     have hsub_max : slotEnd - ptr = BitVec.ofNat 64 maxReq := by
       rw [← hpEnd_add_rem]; dsimp only [pEnd]
@@ -1356,7 +1500,7 @@ private theorem wp_libc_free_canaries_56_to_38 {ovg : Option VaGranularity}
     have huge_max : BitVec.ule (BitVec.ofNat 64 remSlack) (BitVec.ofNat 64 maxReq) = true := by
       simp [BitVec.ule, Nat.mod_eq_of_lt (by omega : remSlack < 2 ^ 64),
         Nat.mod_eq_of_lt (by omega : maxReq < 2 ^ 64)]; omega
-    refine wpOps_nil_erased (A := arm64V4Arch) (wpTerm_condBr_true_erased (A := arm64V4Arch)
+    refine wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit) (wpTerm_condBr_true_erased (A := libcFreeArch envCtx cfg onExit)
       (by simp [envGet, Val.asBool, hsub_max, huge_max]) ?_)
     dsimp only [envGetList, envGet, List.map, List.getD, List.getElem?_cons_zero,
       List.getElem?_cons_succ, Option.getD_some]
@@ -1366,7 +1510,7 @@ private theorem wp_libc_free_canaries_56_to_38 {ovg : Option VaGranularity}
     obtain ⟨CanRest, hcan⟩ := slotEndCanary_extract_opt (ovg := ovg) hinv hgPos hidx
     change (sepList (slotSep g) (Pure.eraseAt g.slots.zipIdx idx) ∗ groupTailSepOpt ovg g ∗
       sepList (groupSepOpt ovg) (Pure.eraseAt st.groups gPos)) = (ptsToU8 slotEnd .full 0#8 ∗ CanRest) at hcan
-    refine wpBlockTerm_enter_erased (A := arm64V4Arch) (blk := libcFreeV4Fn.blocks[34]) rfl ?_
+    refine wpBlockTerm_enter_erased (A := libcFreeArch envCtx cfg onExit) (blk := libcFreeV4Fn.blocks[34]) rfl ?_
     by_cases hr0 : remSlack = 0
     · have hpEnd_eq : pEnd = slotEnd := by have h := hpEnd_add_rem; rw [hr0] at h; simpa using h
       refine Entails.trans
@@ -1378,17 +1522,17 @@ private theorem wp_libc_free_canaries_56_to_38 {ovg : Option VaGranularity}
               (activeSlotSuffixSep slotEnd slotEnd remSlack ∗ F) by sep_perm) ?_
           rw [hcan]; sep_perm) ?_
       v4_pure
-      refine ShallowHelpers.wpOps_load_u8_erased (addr := pEnd) (dq := .full) (v := 0#8) (by simp [envGet, hsub_pEnd]) ?_
+      refine wpMidOps_load_u8 (addr := pEnd) (dq := .full) (v := 0#8) (by simp [envGet, hsub_pEnd]) ?_
       v4_pure
-      refine wpOps_nil_erased (A := arm64V4Arch) (wpTerm_condBr_true_erased (A := arm64V4Arch) (by simp [envGet, Val.asBool]) ?_)
+      refine wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit) (wpTerm_condBr_true_erased (A := libcFreeArch envCtx cfg onExit) (by simp [envGet, Val.asBool]) ?_)
       dsimp only [envGetList, envGet, List.map, List.getD, List.getElem?_cons_zero,
         List.getElem?_cons_succ, Option.getD_some]
-      refine wpBlockTerm_enter_erased (A := arm64V4Arch) (blk := libcFreeV4Fn.blocks[36]) rfl ?_
+      refine wpBlockTerm_enter_erased (A := libcFreeArch envCtx cfg onExit) (blk := libcFreeV4Fn.blocks[36]) rfl ?_
       v4_pure
-      refine ShallowHelpers.wpOps_load_u8_erased (addr := pEnd) (dq := .full) (v := 0#8)
+      refine wpMidOps_load_u8 (addr := pEnd) (dq := .full) (v := 0#8)
         (by simp [envGet, hslotEnd_x5x3, hpEnd_eq]) ?_
       v4_pure
-      refine wpOps_nil_erased (A := arm64V4Arch) (wpTerm_condBr_true_erased (A := arm64V4Arch) (by simp [envGet, Val.asBool]) ?_)
+      refine wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit) (wpTerm_condBr_true_erased (A := libcFreeArch envCtx cfg onExit) (by simp [envGet, Val.asBool]) ?_)
       dsimp only [envGetList, envGet, List.map, List.getD, List.getElem?_cons_zero,
         List.getElem?_cons_succ, Option.getD_some]
       refine Entails.trans ?_ hcont38
@@ -1410,18 +1554,18 @@ private theorem wp_libc_free_canaries_56_to_38 {ovg : Option VaGranularity}
                 sepList (groupSepOpt ovg) (Pure.eraseAt st.groups gPos)) ∗ F by sep_perm) ?_
           rw [hsuf, hcan]; sep_perm) ?_
       v4_pure
-      refine ShallowHelpers.wpOps_load_u8_erased (addr := pEnd) (dq := .full) (v := 0#8) (by simp [envGet, hsub_pEnd]) ?_
+      refine wpMidOps_load_u8 (addr := pEnd) (dq := .full) (v := 0#8) (by simp [envGet, hsub_pEnd]) ?_
       v4_pure
-      refine wpOps_nil_erased (A := arm64V4Arch) (wpTerm_condBr_true_erased (A := arm64V4Arch) (by simp [envGet, Val.asBool]) ?_)
+      refine wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit) (wpTerm_condBr_true_erased (A := libcFreeArch envCtx cfg onExit) (by simp [envGet, Val.asBool]) ?_)
       dsimp only [envGetList, envGet, List.map, List.getD, List.getElem?_cons_zero,
         List.getElem?_cons_succ, Option.getD_some]
-      refine wpBlockTerm_enter_erased (A := arm64V4Arch) (blk := libcFreeV4Fn.blocks[36]) rfl ?_
+      refine wpBlockTerm_enter_erased (A := libcFreeArch envCtx cfg onExit) (blk := libcFreeV4Fn.blocks[36]) rfl ?_
       v4_pure
       refine Entails.trans (by sep_perm)
-        (ShallowHelpers.wpOps_load_u8_erased (addr := slotEnd) (dq := .full) (v := 0#8)
+        (wpMidOps_load_u8 (addr := slotEnd) (dq := .full) (v := 0#8)
           (by simp [envGet, hslotEnd_x5x3]) ?_)
       v4_pure
-      refine wpOps_nil_erased (A := arm64V4Arch) (wpTerm_condBr_true_erased (A := arm64V4Arch) (by simp [envGet, Val.asBool]) ?_)
+      refine wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit) (wpTerm_condBr_true_erased (A := libcFreeArch envCtx cfg onExit) (by simp [envGet, Val.asBool]) ?_)
       dsimp only [envGetList, envGet, List.map, List.getD, List.getElem?_cons_zero,
         List.getElem?_cons_succ, Option.getD_some]
       refine Entails.trans ?_ hcont38
@@ -1433,7 +1577,7 @@ private theorem wp_libc_free_canaries_56_to_38 {ovg : Option VaGranularity}
         (show _ ⊢ (ptsToU8 pEnd .full 0#8 ∗ SufRest) ∗ (ptsToU8 slotEnd .full 0#8 ∗ CanRest) ∗ F by sep_perm)
         (by rw [hback1, hback2]; sep_perm)
   -- Block 56 (`+0x320 .. +0x340`): compute `endOff`, `slotEnd`, `tag = ibHdrByte >>> 5`, branch `ibHdrByte ≤ 0x9f`
-  refine wpBlockTerm_enter_erased (A := arm64V4Arch) (blk := libcFreeV4Fn.blocks[56]) rfl ?_
+  refine wpBlockTerm_enter_erased (A := libcFreeArch envCtx cfg onExit) (blk := libcFreeV4Fn.blocks[56]) rfl ?_
   v4_pure
   have hand_idx : BitVec.ofNat 64 idx &&& 0xff#64 = BitVec.ofNat 64 idx := by
     apply BitVec.eq_of_toNat_eq
@@ -1483,7 +1627,7 @@ private theorem wp_libc_free_canaries_56_to_38 {ovg : Option VaGranularity}
     have hule_t : BitVec.ule (BitVec.truncate 32 (BitVec.zeroExtend 64 (Pure.ibHdrByte idx remSlack))) 0x9f#32 = true := by
       simp [BitVec.ule, BitVec.truncate, BitVec.zeroExtend, htn_ib, htag_eq,
         Nat.mod_eq_of_lt (by omega : idx + 32 * remSlack < 2 ^ 32)]; omega
-    refine wpOps_nil_erased (A := arm64V4Arch) (wpTerm_condBr_true_erased (A := arm64V4Arch)
+    refine wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit) (wpTerm_condBr_true_erased (A := libcFreeArch envCtx cfg onExit)
       (by dsimp only [envGet, Val.asBool, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]; exact hule_t)
       (wpBlockTerm_args_eq (by
         conv =>
@@ -1499,7 +1643,7 @@ private theorem wp_libc_free_canaries_56_to_38 {ovg : Option VaGranularity}
     have hule_f : BitVec.ule (BitVec.truncate 32 (BitVec.zeroExtend 64 (Pure.ibHdrByte idx remSlack))) 0x9f#32 = false := by
       simp [BitVec.ule, BitVec.truncate, BitVec.zeroExtend, htn_ib, htag5,
         Nat.mod_eq_of_lt (by omega : idx + 32 * 5 < 2 ^ 32)]
-    refine wpOps_nil_erased (A := arm64V4Arch) (wpTerm_condBr_false_erased (A := arm64V4Arch)
+    refine wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit) (wpTerm_condBr_false_erased (A := libcFreeArch envCtx cfg onExit)
       (by dsimp only [envGet, Val.asBool, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]; exact hule_f)
       (wpBlockTerm_args_eq (by
         conv =>
@@ -1509,18 +1653,18 @@ private theorem wp_libc_free_canaries_56_to_38 {ovg : Option VaGranularity}
           rw [hand_idx, hstr_sub4, hmadd_endOff, hslotEnd_x5x3, htag_w32, htag5]
         try rfl) ?_))
     -- Block 57 (`+0x344`): `tag == 5` -> Block 28
-    refine wpBlockTerm_enter_erased (A := arm64V4Arch) (blk := libcFreeV4Fn.blocks[57]) rfl ?_
+    refine wpBlockTerm_enter_erased (A := libcFreeArch envCtx cfg onExit) (blk := libcFreeV4Fn.blocks[57]) rfl ?_
     v4_pure
-    refine wpOps_nil_erased (A := arm64V4Arch) (wpTerm_condBr_true_erased (A := arm64V4Arch) (by simp [envGet, Val.asBool]) ?_)
+    refine wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit) (wpTerm_condBr_true_erased (A := libcFreeArch envCtx cfg onExit) (by simp [envGet, Val.asBool]) ?_)
     dsimp only [envGetList, envGet, List.map, List.getD, List.getElem?_cons_zero,
       List.getElem?_cons_succ, Option.getD_some]
     -- Block 28 (`+0x190`): load `u32` at `slotEnd - 4` (`remSlack > 4`) -> Block 30 (`+0x1a8`): load `u8` at `slotEnd - 5` (`0#8`) -> Block 32
     obtain ⟨MidSuf, hsuf5⟩ := activeSlotSuffix_ge5_split_free pEnd slotEnd hge5
-    refine wpBlockTerm_enter_erased (A := arm64V4Arch) (blk := libcFreeV4Fn.blocks[28]) rfl ?_
+    refine wpBlockTerm_enter_erased (A := libcFreeArch envCtx cfg onExit) (blk := libcFreeV4Fn.blocks[28]) rfl ?_
     rw [hsuf5]
     v4_pure
     refine Entails.trans (by sep_perm)
-      (ShallowHelpers.wpOps_load_u32_erased (addr := slotEnd - 4#64) (dq := .full) (v := BitVec.ofNat 32 remSlack)
+      (wpMidOps_load_u32 (addr := slotEnd - 4#64) (dq := .full) (v := BitVec.ofNat 32 remSlack)
         (by simp [envGet]; bv_omega) ?_)
     v4_pure
     have hze_rem : BitVec.zeroExtend 64 (BitVec.ofNat 32 remSlack) = BitVec.ofNat 64 remSlack := by
@@ -1529,7 +1673,7 @@ private theorem wp_libc_free_canaries_56_to_38 {ovg : Option VaGranularity}
         Nat.mod_eq_of_lt (by omega : remSlack < 2 ^ 64)]
     have hugt4 : BitVec.ult 4#64 (BitVec.ofNat 64 remSlack) = true := by
       simp [BitVec.ult, Nat.mod_eq_of_lt (by omega : remSlack < 2 ^ 64)]; omega
-    refine wpOps_nil_erased (A := arm64V4Arch) (wpTerm_condBr_true_erased (A := arm64V4Arch)
+    refine wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit) (wpTerm_condBr_true_erased (A := libcFreeArch envCtx cfg onExit)
       (by simp [envGet, Val.asBool, hze_rem, hugt4])
       (wpBlockTerm_args_eq (by
         conv =>
@@ -1538,13 +1682,13 @@ private theorem wp_libc_free_canaries_56_to_38 {ovg : Option VaGranularity}
             List.getElem?_cons_succ, Option.getD_some]
           rw [hze_rem]
         try rfl) ?_))
-    refine wpBlockTerm_enter_erased (A := arm64V4Arch) (blk := libcFreeV4Fn.blocks[30]) rfl ?_
+    refine wpBlockTerm_enter_erased (A := libcFreeArch envCtx cfg onExit) (blk := libcFreeV4Fn.blocks[30]) rfl ?_
     v4_pure
     refine Entails.trans (by sep_perm)
-      (ShallowHelpers.wpOps_load_u8_erased (addr := slotEnd - 5#64) (dq := .full) (v := 0#8)
+      (wpMidOps_load_u8 (addr := slotEnd - 5#64) (dq := .full) (v := 0#8)
         (by simp [envGet]; bv_omega) ?_)
     v4_pure
-    refine wpOps_nil_erased (A := arm64V4Arch) (wpTerm_condBr_true_erased (A := arm64V4Arch) (by simp [envGet, Val.asBool]) ?_)
+    refine wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit) (wpTerm_condBr_true_erased (A := libcFreeArch envCtx cfg onExit) (by simp [envGet, Val.asBool]) ?_)
     dsimp only [envGetList, envGet, List.map, List.getD, List.getElem?_cons_zero,
       List.getElem?_cons_succ, Option.getD_some]
     refine Entails.trans ?_ hjoin32
@@ -1578,7 +1722,7 @@ theorem wp_libc_free_validate_0_to_38_opt {ovg : Option VaGranularity} {pl : Lin
         mallocCtxSep (pl.atomAddr malloc_contextAtom.id) st ∗
         sepList (metaAreaSepOpt ovg.isSome st.secret) st.metaAreas ∗
         sepList (groupSepOpt ovg) (Pure.eraseAt st.groups gPos) ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 38
+      wpBlockTerm (libcFreeArch envCtx cfg onExit) .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 38
         [.int .w64 ptr,
          .int .w64 (BitVec.ofNat 64 g.lastIdx),
          .int .w64 g.metaAddr,
@@ -1594,7 +1738,7 @@ theorem wp_libc_free_validate_0_to_38_opt {ovg : Option VaGranularity} {pl : Lin
       mallocCtxSep (pl.atomAddr malloc_contextAtom.id) st ∗
       sepList (metaAreaSepOpt ovg.isSome st.secret) st.metaAreas ∗
       sepList (groupSepOpt ovg) (Pure.eraseAt st.groups gPos) ∗ F) ⊢
-    wpBlockTerm arm64V4Arch .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit
+    wpBlockTerm (libcFreeArch envCtx cfg onExit) .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit
       0 [.int .w64 ptr] := by
   intro g remSlack offset16
   refine Entails.trans (by sep_perm)
@@ -1636,7 +1780,7 @@ theorem wp_libc_free_validate_0_to_38 {vg : VaGranularity} {pl : LinkPlacement}
         mallocCtxSep (pl.atomAddr malloc_contextAtom.id) st ∗
         sepList (metaAreaSep st.secret) st.metaAreas ∗
         sepList (groupSepAt vg) (Pure.eraseAt st.groups gPos) ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 38
+      wpBlockTerm (libcFreeArch envCtx cfg onExit) .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 38
         [.int .w64 ptr,
          .int .w64 (BitVec.ofNat 64 g.lastIdx),
          .int .w64 g.metaAddr,
@@ -1652,7 +1796,7 @@ theorem wp_libc_free_validate_0_to_38 {vg : VaGranularity} {pl : LinkPlacement}
       mallocCtxSep (pl.atomAddr malloc_contextAtom.id) st ∗
       sepList (metaAreaSep st.secret) st.metaAreas ∗
       sepList (groupSepAt vg) (Pure.eraseAt st.groups gPos) ∗ F) ⊢
-    wpBlockTerm arm64V4Arch .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit
+    wpBlockTerm (libcFreeArch envCtx cfg onExit) .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit
       0 [.int .w64 ptr] :=
   wp_libc_free_validate_0_to_38_opt (ovg := some vg) hSymCtx hSymSc hinv hgPos hidx hsl hptr hptr_nz hptr_al hcont38
 

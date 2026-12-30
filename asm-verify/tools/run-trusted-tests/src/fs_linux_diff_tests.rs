@@ -497,6 +497,7 @@ fn lean_diff_eval_bin() -> PathBuf {
 /// and missing path -> `-ENOENT`) and verifies exact agreement with the Lean model.
 #[test]
 fn c_read_file_loop_matches_linux_kernel() {
+    crate::host_assumptions::assert_host_linux_assumptions_once();
     let c_read_file_loop_words: [u32; 29] = [
         0xaa0003e1, 0x92800c60, 0x52800708, 0xaa1f03e2, 0xaa1f03e3, 0xd4000001, 0xaa0003e9,
         0xb7f80280, 0xd10103ff, 0xaa1f03eb, 0xaa0903e0, 0x910003e1, 0x528007e8, 0x52800802,
@@ -557,6 +558,7 @@ fn c_read_file_loop_matches_linux_kernel() {
 /// `execSyscallDefault` evaluator (`diff_eval --fs-diff-trace`).
 #[test]
 fn fs_syscall_trace_matches_linux_kernel() {
+    crate::host_assumptions::assert_host_linux_assumptions_once();
     // Prefer `/dev/shm` (`tmpfs`, where `sb->s_maxbytes == MAX_LFS_FILESIZE == LLONG_MAX`) over
     // `/tmp` (which on CI runners may be `ext4` with `s_maxbytes = 16 TiB < MAX_LFS_FILESIZE`).
     let tmp = tempfile::tempdir_in("/dev/shm")
@@ -903,6 +905,7 @@ fn host_errno() -> i128 {
 /// `0x50000`).
 #[test]
 fn mmap_guard_trace_matches_linux_kernel() {
+    crate::host_assumptions::assert_host_linux_assumptions_once();
     const PAGE: usize = 0x1000;
     const PROT_NONE: i32 = 0;
     const PROT_RW: i32 = 3;
@@ -1012,6 +1015,7 @@ struct HostStackT {
 #[test]
 #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
 fn sigaltstack_and_map_stack_trace_matches_linux_kernel() {
+    crate::host_assumptions::assert_host_linux_assumptions_once();
     const PAGE: usize = 0x1000;
     const PROT_NONE: i32 = 0;
     const PROT_RW: i32 = 3;
@@ -1316,6 +1320,7 @@ static FRESH_SIGNAL_PROBE_CTOR: extern "C" fn() = {
 #[test]
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 fn fresh_process_sigaltstack_early_return_and_sa_flags_mask_match_linux_kernel() {
+    crate::host_assumptions::assert_host_linux_assumptions_once();
     use std::os::unix::process::CommandExt;
     // The early return landed in Linux 5.16 and the mask in 5.11; older kernels and sandboxes
     // that report an older release (e.g. gVisor's `4.4.0`) are not the modeled kernel.
@@ -1401,12 +1406,12 @@ fn madvise_wipeonfork_and_einval_trace_matches_linux_kernel() {
         fn __errno_location() -> *mut i32;
     }
 
-    if unsafe { sysconf(SC_PAGESIZE) } != PAGE as i64 {
-        eprintln!(
-            "skipping madvise_wipeonfork_and_einval_trace_matches_linux_kernel: host page size is not 4 KiB"
-        );
-        return;
-    }
+    crate::host_assumptions::assert_host_linux_assumptions_once();
+    assert_eq!(
+        unsafe { sysconf(SC_PAGESIZE) },
+        PAGE as i64,
+        "madvise_wipeonfork_and_einval_trace_matches_linux_kernel requires 4 KiB host page size"
+    );
 
     let tmp = tempfile::tempdir().expect("create tempdir");
     let backing_path = tmp.path().join("data_seg.bin");
@@ -1614,6 +1619,7 @@ fn bytes_to_hex(bytes: &[u8]) -> String {
 /// strictly rejected.
 #[test]
 fn nondet_syscalls_real_linux_relational_diff_test() {
+    crate::host_assumptions::assert_host_linux_assumptions_once();
     #[cfg(target_arch = "x86_64")]
     const HOST_NR_MMAP: i64 = 9;
     #[cfg(target_arch = "x86_64")]

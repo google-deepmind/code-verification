@@ -359,7 +359,10 @@ def execSendtoRel (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : L
                   if peer.port == 0#16 then
                     post (SyscallResult.retVal mem os (-EINVAL))
                   else if len' > 65507 then
-                    post (SyscallResult.retVal mem os (-EMSGSIZE))
+                    -- `udp_sendmsg` checks `ip_route_output_flow` / `RTCF_BROADCAST` (`-EACCES`,
+                    -- `-ENETUNREACH`, ...) before `ip_make_skb` (`len > 65507 -> -EMSGSIZE`).
+                    ∃ e : BitVec 64, (IsSocketErrno e ∨ e = ENOTCONN) ∧
+                      post (SyscallResult.retVal mem os (-e))
                   else
                     doSend .dgram
             else
@@ -370,7 +373,8 @@ def execSendtoRel (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : L
                 post (SyscallResult.retVal mem os (-EDESTADDRREQ))
               | .connected _ =>
                 if len' > 65507 then
-                  post (SyscallResult.retVal mem os (-EMSGSIZE))
+                  ∃ e : BitVec 64, (IsSocketErrno e ∨ e = ENOTCONN) ∧
+                    post (SyscallResult.retVal mem os (-e))
                 else
                   doSend .dgram
           | .inet .seqpacket _ =>
@@ -435,53 +439,60 @@ def execRecvfromRel (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os :
         | none =>
           post (SyscallResult.trap mem os "unmodeled recvfrom srcAddr on AF_UNIX socket")
         | some peer =>
-          let failSrc (errRet : BitVec 64) : Prop :=
+          let failSrc (mBase : Memory) (errRet : BitVec 64) : Prop :=
             if bufWritable then
               (∃ outBytes : List (BitVec 8), outBytes.length ≤ len' ∧
-                post (SyscallResult.retVal (mem.writeBytes buf outBytes) os errRet)) ∨
+                post (SyscallResult.retVal (mBase.writeBytes buf outBytes) os errRet)) ∨
               recvErr
             else
-              post (SyscallResult.retVal mem os EFAULT_RET) ∨
-              post (SyscallResult.retVal mem os errRet) ∨
+              post (SyscallResult.retVal mBase os EFAULT_RET) ∨
+              post (SyscallResult.retVal mBase os errRet) ∨
               recvErr
           if !decide (addrlenPtr.toNat + 4 ≤ vaLim) || !mem.allPerm (·.r) addrlenPtr 4 then
-            failSrc EFAULT_RET
+            failSrc mem EFAULT_RET
           else if !mem.canRead addrlenPtr 4 then
             post (SyscallResult.trap mem os "recvfrom addrlen in lazy-free memory")
           else
             let userLen := mem.read32 addrlenPtr
             if userLen.slt 0#32 then
-              failSrc (-EINVAL)
+              failSrc mem (-EINVAL)
             else
               let klen : Nat := if st == .dgram then 16 else 0
               let copyLen := min userLen.toNat klen
-              if !mem.canWrite addrlenPtr 4 ||
-                  (copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ vaLim) ||
-                    !mem.canWrite srcAddr copyLen)) then
-                if !mem.canWrite addrlenPtr 1 ||
-                    (copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ vaLim) ||
-                      !mem.canWrite srcAddr 1)) then
-                  failSrc EFAULT_RET
+              if !mem.canWrite addrlenPtr 4 then
+                if !mem.canWrite addrlenPtr 1 then
+                  failSrc mem EFAULT_RET
                 else
-                  post (SyscallResult.trap mem os "unmodeled recvfrom partial-fault srcAddr")
+                  post (SyscallResult.trap mem os "unmodeled recvfrom partial-fault addrlen")
               else
-                let sinBytes := encodeSockaddrIn peer
-                let applySrc (m : Memory) : Memory :=
-                  let m1 := m.writeBytes addrlenPtr (leBytes32 (BitVec.ofNat 32 klen))
-                  if copyLen > 0 then m1.writeBytes srcAddr (sinBytes.take copyLen) else m1
-                if bufWritable then
-                  (∃ origLen : Nat, ∃ outBytes : List (BitVec 8),
-                    (if hasTrunc && (st == .dgram || st == .seqpacket) then
-                      origLen ≤ INT_MAX ∧ outBytes.length = min len' origLen
-                     else
-                      origLen ≤ len' ∧ outBytes.length = origLen) ∧
-                    post (SyscallResult.retVal
-                      (applySrc (mem.writeBytes buf outBytes)) os (BitVec.ofNat 64 origLen))) ∨
-                  recvErr
+                -- `move_addr_to_user` (`net/socket.c:294`) writes `klen` to `*addrlenPtr` before
+                -- copying `srcAddr`, so a subsequent `copy_to_user(srcAddr, ...)` fault preserves
+                -- the updated `*addrlenPtr`.
+                let mLen := mem.writeBytes addrlenPtr (leBytes32 (BitVec.ofNat 32 klen))
+                if copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ vaLim) ||
+                    !mem.canWrite srcAddr copyLen) then
+                  if !decide (srcAddr.toNat + copyLen ≤ vaLim) || !mem.canWrite srcAddr 1 then
+                    failSrc mLen EFAULT_RET
+                  else
+                    post (SyscallResult.trap mem os "unmodeled recvfrom partial-fault srcAddr")
                 else
-                  post (SyscallResult.retVal mem os EFAULT_RET) ∨
-                  recvErr ∨
-                  post (SyscallResult.retVal (applySrc mem) os 0#64)
+                  let sinBytes := encodeSockaddrIn peer
+                  let applySrc (m : Memory) : Memory :=
+                    let m1 := m.writeBytes addrlenPtr (leBytes32 (BitVec.ofNat 32 klen))
+                    if copyLen > 0 then m1.writeBytes srcAddr (sinBytes.take copyLen) else m1
+                  if bufWritable then
+                    (∃ origLen : Nat, ∃ outBytes : List (BitVec 8),
+                      (if hasTrunc && (st == .dgram || st == .seqpacket) then
+                        origLen ≤ INT_MAX ∧ outBytes.length = min len' origLen
+                       else
+                        origLen ≤ len' ∧ outBytes.length = origLen) ∧
+                      post (SyscallResult.retVal
+                        (applySrc (mem.writeBytes buf outBytes)) os (BitVec.ofNat 64 origLen))) ∨
+                    recvErr
+                  else
+                    post (SyscallResult.retVal mem os EFAULT_RET) ∨
+                    recvErr ∨
+                    post (SyscallResult.retVal (applySrc mem) os 0#64)
     if len' > 0 && !mem.canWrite buf len' then
       if !mem.canWrite buf 1 then
         checkSrcAddr false
@@ -495,7 +506,7 @@ def execRecvfromRel (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os :
     match os.fs.lookupFd rawFd with
     | .errno e => post (SyscallResult.retVal mem os (-e))
     | .trap msg => post (SyscallResult.trap mem os msg)
-    | .ok (_, desc) =>
+    | .ok (fd, desc) =>
       match desc.kind with
       | .custom _ => post (SyscallResult.trap mem os "unmodeled custom fd")
       | .socket sock =>
@@ -510,10 +521,26 @@ def execRecvfromRel (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os :
               doRecv st none
           | .inet _ (.connecting _) =>
             post (SyscallResult.trap mem os "unmodeled in-progress connect")
-          | .inet .stream .unconnected
+          | .inet .stream .unconnected =>
+            if hasTrunc then
+              post (SyscallResult.trap mem os "unmodeled recvfrom MSG_TRUNC on stream socket")
+            else if desc.sockRcvShutdown then
+              -- `tcp_recvmsg_locked` (`net/ipv4/tcp.c:2769-2777`) checks `RCV_SHUTDOWN` (`0`)
+              -- before `TCP_CLOSE` (`-ENOTCONN`).
+              post (SyscallResult.retVal mem os 0#64)
+            else
+              post (SyscallResult.retVal mem os (-ENOTCONN))
           | .inet .stream (.connectFailed _) =>
             if hasTrunc then
               post (SyscallResult.trap mem os "unmodeled recvfrom MSG_TRUNC on stream socket")
+            else if !desc.sockErrCleared then
+              -- Pending `sk_err` on a failed `connect` may be reported once (`sock_error(sk)`)
+              -- before subsequent `recvfrom` calls see `0` (`RCV_SHUTDOWN`) or `-ENOTCONN`.
+              let osCleared := os.setFs (os.fs.setFd fd (some { desc with sockErrCleared := true }))
+              (∃ e : BitVec 64, IsSocketErrno e ∧ post (SyscallResult.retVal mem osCleared (-e))) ∨
+              post (SyscallResult.retVal mem osCleared (if desc.sockRcvShutdown then 0#64 else -ENOTCONN))
+            else if desc.sockRcvShutdown then
+              post (SyscallResult.retVal mem os 0#64)
             else
               post (SyscallResult.retVal mem os (-ENOTCONN))
           | .inet .stream (.connected peer) =>
@@ -665,24 +692,49 @@ def execShutdownRel (_abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os 
   match os.fs.lookupFd rawFd with
   | .errno e => post (SyscallResult.retVal mem os (-e))
   | .trap msg => post (SyscallResult.trap mem os msg)
-  | .ok (_, desc) =>
+  | .ok (fd, desc) =>
       match desc.kind with
       | .custom _ => post (SyscallResult.trap mem os "unmodeled custom fd")
       | .socket sock =>
         if how != SHUT_RD && how != SHUT_WR && how != SHUT_RDWR then
           post (SyscallResult.retVal mem os (-EINVAL))
         else
+          let setsRcv := how == SHUT_RD || how == SHUT_RDWR
+          let osShut :=
+            if setsRcv && !desc.sockRcvShutdown then
+              os.setFs (os.fs.setFd fd (some { desc with sockRcvShutdown := true }))
+            else os
           match sock with
           | .unix _ =>
             post (SyscallResult.retVal mem os 0#64)
           | .inet _ (.connecting _) =>
             post (SyscallResult.trap mem os "unmodeled in-progress connect")
+          | .inet .stream .unconnected
+          | .inet .stream (.connectFailed _) =>
+            -- `inet_shutdown` (`net/ipv4/af_inet.c:922-929`) returns `-ENOTCONN` on `TCP_CLOSE`
+            -- while falling through to `sk->sk_shutdown |= how`.
+            post (SyscallResult.retVal mem osShut (-ENOTCONN))
           | .inet _ .unconnected
           | .inet _ (.connectFailed _) =>
             post (SyscallResult.retVal mem os (-ENOTCONN))
           | .inet _ (.connected _) =>
-            post (SyscallResult.retVal mem os 0#64) ∨
-            post (SyscallResult.retVal mem os (-ENOTCONN))
+            post (SyscallResult.retVal mem osShut 0#64) ∨
+            post (SyscallResult.retVal mem osShut (-ENOTCONN))
       | _ => post (SyscallResult.retVal mem os (-ENOTSOCK))
+
+namespace Syscall
+
+/-- ISA-neutral dispatch table for the `Net` socket family (`socket`, `connect`, `sendto`,
+    `recvfrom`, `setsockopt`, `getsockopt`, `shutdown`). -/
+def netTable (nrs : NetNrs) : List (BitVec 64 × SyscallHandlerRel) :=
+  [(nrs.socket,     SyscallHandlerRel.ofFn execSocket),
+   (nrs.connect,    execConnectRel),
+   (nrs.sendto,     execSendtoRel),
+   (nrs.recvfrom,   execRecvfromRel),
+   (nrs.setsockopt, SyscallHandlerRel.ofFn execSetsockopt),
+   (nrs.getsockopt, execGetsockoptRel),
+   (nrs.shutdown,   execShutdownRel)]
+
+end Syscall
 
 end AsmCore

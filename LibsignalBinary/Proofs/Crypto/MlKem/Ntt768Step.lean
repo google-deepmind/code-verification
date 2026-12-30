@@ -156,12 +156,13 @@ theorem step_bal_word_memRead {onExit : Arm64.Process.ProcessOutcome → Prop}
     (hlen : bs.length = width)
     (hfin : AtomSep.evalMemReadFinish? (pl.atomAddr atomId + BitVec.ofNat 64 off) inst rb bs = some (nextPc, rb'))
     (hhas : HasSep (AtomSep.ptsTo addr dq bs) M)
-    (hcont : AtomSep.Reaches onExit nextPc (ctx ∗ AtomSep.regsOwn rb' ∗ M) post) :
+    (hcont : AtomSep.Reaches onExit nextPc (ctx ∗ AtomSep.regsOwn rb' ∗ M) post)
+    (hcpu : AtomSep.instrSupportedBy .baseline inst = true := by rfl) :
     AtomSep.Reaches onExit (pl.atomAddr atomId + BitVec.ofNat 64 off)
       (ctx ∗ AtomSep.regsOwn rb ∗ M) post := by
   rcases hhas with ⟨Rest, hM⟩
   rw [hM]
-  refine AtomSep.step_word_memRead hctx hdec hsp had hlen hfin ?_
+  refine AtomSep.step_word_memRead hctx hdec hsp had hlen hfin ?_ hcpu
   rw [← hM]; exact hcont
 
 theorem step_bal_word_memWrite {onExit : Arm64.Process.ProcessOutcome → Prop}
@@ -176,12 +177,13 @@ theorem step_bal_word_memWrite {onExit : Arm64.Process.ProcessOutcome → Prop}
       some (addr, newBs, nextPc, rb'))
     (hlen : oldBs.length = newBs.length)
     (hset : SetSep (AtomSep.ptsTo addr .full oldBs) (AtomSep.ptsTo addr .full newBs) M M')
-    (hcont : AtomSep.Reaches onExit nextPc (ctx ∗ AtomSep.regsOwn rb' ∗ M') post) :
+    (hcont : AtomSep.Reaches onExit nextPc (ctx ∗ AtomSep.regsOwn rb' ∗ M') post)
+    (hcpu : AtomSep.instrSupportedBy .baseline inst = true := by rfl) :
     AtomSep.Reaches onExit (pl.atomAddr atomId + BitVec.ofNat 64 off)
       (ctx ∗ AtomSep.regsOwn rb ∗ M) post := by
   rcases hset with ⟨Rest, hM, hM'⟩
   rw [hM]
-  refine AtomSep.step_word_memWrite_ptsTo hctx hdec hsp heval hlen ?_
+  refine AtomSep.step_word_memWrite_ptsTo hctx hdec hsp heval hlen ?_ hcpu
   rw [← hM']; exact hcont
 
 theorem step_bal_atom_memRead_noReloc {onExit : Arm64.Process.ProcessOutcome → Prop}
@@ -199,11 +201,12 @@ theorem step_bal_atom_memRead_noReloc {onExit : Arm64.Process.ProcessOutcome →
     (hlen : bs.length = width)
     (hfin : AtomSep.evalMemReadFinish? (pl.atomAddr atom.id + BitVec.ofNat 64 off) inst rb bs = some (nextPc, rb'))
     (hhas : HasSep (AtomSep.ptsTo addr dq bs) M)
-    (hcont : AtomSep.Reaches onExit nextPc (ctx ∗ AtomSep.regsOwn rb' ∗ M) post) :
+    (hcont : AtomSep.Reaches onExit nextPc (ctx ∗ AtomSep.regsOwn rb' ∗ M) post)
+    (hcpu : AtomSep.instrSupportedBy .baseline inst = true := by rfl) :
     AtomSep.Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
       (ctx ∗ AtomSep.regsOwn rb ∗ M) post := by
   rcases hhas with ⟨Rest, hM⟩; rw [hM]
-  refine AtomSep.step_atom_memRead_noReloc hctx hoff_align hoff_bound hnone halign_atom hdec hsp had hlen hfin ?_
+  refine AtomSep.step_atom_memRead_noReloc hctx hoff_align hoff_bound hnone halign_atom hdec hsp had hlen hfin ?_ hcpu
   rw [← hM]; exact hcont
 
 theorem step_bal_atom_memWrite_noReloc {onExit : Arm64.Process.ProcessOutcome → Prop}
@@ -221,11 +224,12 @@ theorem step_bal_atom_memWrite_noReloc {onExit : Arm64.Process.ProcessOutcome �
       some (addr, newBs, nextPc, rb'))
     (hlen : oldBs.length = newBs.length)
     (hset : SetSep (AtomSep.ptsTo addr .full oldBs) (AtomSep.ptsTo addr .full newBs) M M')
-    (hcont : AtomSep.Reaches onExit nextPc (ctx ∗ AtomSep.regsOwn rb' ∗ M') post) :
+    (hcont : AtomSep.Reaches onExit nextPc (ctx ∗ AtomSep.regsOwn rb' ∗ M') post)
+    (hcpu : AtomSep.instrSupportedBy .baseline inst = true := by rfl) :
     AtomSep.Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
       (ctx ∗ AtomSep.regsOwn rb ∗ M) post := by
   rcases hset with ⟨Rest, hM, hM'⟩; rw [hM]
-  refine AtomSep.step_atom_memWrite_ptsTo_noReloc hctx hoff_align hoff_bound hnone halign_atom hdec hsp heval hlen ?_
+  refine AtomSep.step_atom_memWrite_ptsTo_noReloc hctx hoff_align hoff_bound hnone halign_atom hdec hsp heval hlen ?_ hcpu
   rw [← hM']; exact hcont
 
 theorem writeVReg128_orFpsr_eq (rb : AtomSep.MachineRegs) (rd : Arm64.VReg) (v : BitVec 128)

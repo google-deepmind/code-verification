@@ -14,11 +14,9 @@ public import ProofLib.Arm64.ABI.V2
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.RustStd.Proofs.Pure.CharEscapePure
 public import VerifiedLibraries.RustStd.Proofs.Unicode.SkipSearch
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Arm64.V4.Arm64WpSteps
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Str.CharEscapeV4
 import VerifiedLibraries.RustStd.Proofs.Unicode.CnLookupSlow
 
@@ -45,7 +43,7 @@ public section
 namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.RustStd.Pure VerifiedLibraries.RustStd.StrV4
 
 /-! ## 1. Specifications -/
@@ -238,51 +236,23 @@ theorem coreUnicodeWhiteSpaceLookup_atom_ok {onExit : ProcessOutcome → Prop} {
   have hLower := whiteSpaceLookup_lower_l2 (onExit := onExit) pl ctx (whiteSpaceEnvCtx pl) hcode hgot rfl
   refine whiteSpace_fnSpecAt_of_v4 hGotPts hMapPts hLower ?_
   intro a0 ab hx0 hc
-  refine Entails.trans (sepConj_mono (shallow_ptsTo_noWrap gotAddr .discarded (Arm64.leBytes64 mapAddr))
-    (shallow_ptsTo_noWrap mapAddr .discarded rustWhitespaceMapBytes)) ?_
-  refine Entails.trans (by sep_perm : _ ⊢ ⌜(⟨gotAddr, (Arm64.leBytes64 mapAddr).length⟩ : Extent).NoWrap⌝ ∗
-    ⌜(⟨mapAddr, rustWhitespaceMapBytes.length⟩ : Extent).NoWrap⌝ ∗
-    (ptsTo gotAddr .discarded (Arm64.leBytes64 mapAddr) ∗ ptsTo mapAddr .discarded rustWhitespaceMapBytes)) ?_
-  refine pure_sepConj_elim_left fun hNwGot => pure_sepConj_elim_left fun hNwMap => ?_
-  wp_erased_steps
+  prog_steps
   rw [hx0]
   by_cases hgt : (31#32).slt (c >>> 8) = true
   · simp only [hgt, ↓reduceIte]
     have hhi_gt : 0x1f < (c >>> 8).toNat := (bv32_slt_31_iff hc).mp hgt
-    wp_erased_steps
-    rw [bv32_trunc_zext]
+    prog_steps
     by_cases h20 : (c >>> 8 == 0x20#32) = true
     · simp only [h20, ↓reduceIte]
       have hhi_eq20 : (c >>> 8).toNat = 0x20 := by
         have := congrArg BitVec.toNat (beq_iff_eq.mp h20)
         simpa [BitVec.toNat_ofNat] using this
-      let st := memState2 ⟨.immut .discarded, ⟨gotAddr, (Arm64.leBytes64 mapAddr).length⟩⟩ (Arm64.leBytes64 mapAddr)
-        ⟨.immut .discarded, ⟨mapAddr, rustWhitespaceMapBytes.length⟩⟩ rustWhitespaceMapBytes
-      have hStEq : (ptsTo gotAddr .discarded (Arm64.leBytes64 mapAddr) ∗
-          ptsTo mapAddr .discarded rustWhitespaceMapBytes) =
-          Shallow.interp (L := arm64V4Arch.logic) st ∗ emp := by
-        change _ = (ptsTo gotAddr .discarded (Arm64.leBytes64 mapAddr) ∗
-          (ptsTo mapAddr .discarded rustWhitespaceMapBytes ∗ emp)) ∗ emp
-        rw [sepConj_emp, sepConj_emp]
-      have hWs : st.WellSized := memStateOfEntries_wellSized _ fun i o bs h => by
-        match i with
-        | 0 => simp only [List.getElem?_cons_zero, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩; rfl
-        | 1 => simp only [List.getElem?_cons_succ, List.getElem?_cons_zero, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩; rfl
-        | _ + 2 => simp only [List.getElem?_cons_succ, List.getElem?_nil, reduceCtorEq] at h
-      rw [hStEq]
-      wp_erased_enter
-      wp_erased_pure
-      refine wpOps_cons_load_shallow_off_erased (st := st) (oid := 0) (off := 0)
-        rfl hNwGot hWs (by
-          change (gotAddr &&& 0xfffffffffffff000#64) + (gotAddr &&& 0xfff#64) = gotAddr + 0#64
-          rw [BitVec.add_zero]
-          simpa [Obj.pageOf, Obj.lo12Of] using AtomSep.Pure.pageOf_add_lo12Of gotAddr)
-        (by simp [Arm64.leBytes64, MemW.bytes]) ?_
-      have hLdGot : st.loadVal .w64 ⟨0, 0, MemW.w64.bytes⟩ = .int .w64 mapAddr := by
-        refine loadVal_w64_eq ?_
-        simp [st, MemState.readSlice, memState2, memStateOfEntries, MemW.bytes, Arm64.leBytes64]
-      rw [hLdGot]
-      wp_erased_pure
+      prog_enter
+      prog_pure_n 512
+      refine wpOps_load_ptsTo_val_pulled_erased (A := arm64V4Arch) rfl rfl
+        (by simp [Arm64.leBytes64, MemW.bytes]) (val_decodeLE_leBytes64 mapAddr) ?_
+      change _ ⊢ _
+      prog_pure_n 512
       have hlo_eq : (a0 &&& 0xff#64) = BitVec.ofNat 64 (c.toNat % 256) := by
         apply BitVec.eq_of_toNat_eq
         have htr : a0.toNat % 2 ^ 32 = c.toNat := by
@@ -292,16 +262,17 @@ theorem coreUnicodeWhiteSpaceLookup_atom_ok {onExit : ProcessOutcome → Prop} {
         rw [h255, Nat.and_two_pow_sub_one_eq_mod]
         omega
       have hlo_lt : c.toNat % 256 < 256 := Nat.mod_lt _ (by omega)
-      refine wpOps_cons_load_shallow_off_erased (st := st) (oid := 1) (off := c.toNat % 256)
-        rfl hNwMap hWs (by change mapAddr + (a0 &&& 0xff#64) = mapAddr + BitVec.ofNat 64 (c.toNat % 256); rw [hlo_eq])
-        (by rw [rustWhitespaceMapBytes_length]; simp only [MemW.bytes]; omega) ?_
-      have hLdMap : st.loadVal .w8 ⟨1, c.toNat % 256, MemW.w8.bytes⟩ =
-          .int .w8 (rustWhitespaceMapBytes.getD (c.toNat % 256) 0#8) := by
-        simp only [st, MemState.loadVal, MemState.readSlice, memState2, memStateOfEntries,
-          List.getElem?_cons_succ, List.getElem?_cons_zero, Val.decodeLE]
-        simp [MemW.bytes, List.getD_eq_getElem?_getD]
+      refine Entails.trans (Entails.of_eq (sepConj_comm _ _)) ?_
+      refine wpOps_load_slice_u8_erased (A := arm64V4Arch)
+        (by change mapAddr + (a0 &&& 0xff#64) = mapAddr + BitVec.ofNat 64 (c.toNat % 256); rw [hlo_eq])
+        (by rw [rustWhitespaceMapBytes_length]; omega) ?_
+      change _ ⊢ _
+      have hLdMap : rustWhitespaceMapBytes[c.toNat % 256]'(by rw [rustWhitespaceMapBytes_length]; omega) =
+          rustWhitespaceMapBytes.getD (c.toNat % 256) 0#8 := by
+        simp [List.getD_eq_getElem?_getD,
+          List.getElem?_eq_getElem (by rw [rustWhitespaceMapBytes_length]; omega)]
       rw [hLdMap]
-      wp_erased_pure
+      prog_pure_n 512
       refine wpOps_nil_erased (A := arm64V4Arch) ?_
       refine wpTerm_ret_erased (A := arm64V4Arch) ?_
       refine Entails.trans (affine_elim _) ?_
@@ -319,14 +290,13 @@ theorem coreUnicodeWhiteSpaceLookup_atom_ok {onExit : ProcessOutcome → Prop} {
       have hhi_ne20 : (c >>> 8).toNat ≠ 0x20 := by
         intro heq; apply h20
         apply beq_iff_eq.mpr; apply BitVec.eq_of_toNat_eq; simpa [BitVec.toNat_ofNat] using heq
-      wp_erased_steps
-      rw [bv32_trunc_zext]
+      prog_steps
       by_cases h30 : (c >>> 8 != 0x30#32) = true
       · simp only [h30, ↓reduceIte]
         have hhi_ne30 : (c >>> 8).toNat ≠ 0x30 := by
           have hne := bne_iff_ne.mp h30
           intro heq; apply hne; apply BitVec.eq_of_toNat_eq; simpa [BitVec.toNat_ofNat] using heq
-        wp_erased_steps
+        prog_steps
         refine Entails.trans (affine_elim _) (Entails.trans ?_ (bupd_intro _))
         rw [emp_sepConj]
         refine pure_intro ?_
@@ -337,7 +307,7 @@ theorem coreUnicodeWhiteSpaceLookup_atom_ok {onExit : ProcessOutcome → Prop} {
           have heq := bne_eq_false_iff_eq.mp (Bool.eq_false_iff.mpr h30)
           have := congrArg BitVec.toNat heq
           simpa [BitVec.toNat_ofNat] using this
-        wp_erased_steps
+        prog_steps
         refine Entails.trans (affine_elim _) (Entails.trans ?_ (bupd_intro _))
         rw [emp_sepConj]
         refine pure_intro ?_
@@ -352,12 +322,12 @@ theorem coreUnicodeWhiteSpaceLookup_atom_ok {onExit : ProcessOutcome → Prop} {
   · simp only [hgt, Bool.false_eq_true, ↓reduceIte]
     have hhi_le : (c >>> 8).toNat ≤ 0x1f := by
       have := mt (bv32_slt_31_iff hc).mpr hgt; omega
-    wp_erased_steps
+    prog_steps
     refine Entails.trans (affine_elim _) (Entails.trans ?_ (bupd_intro _))
     rw [emp_sepConj]
     refine pure_intro ?_
     have hlow := whiteSpaceLookup_lowPages_eq c hhi_le
-    rw [hx0, bv32_trunc_zext]
+    rw [hx0]
     have hccmp : (if (!if (c &&& 0xff#32 != 0x85#32) = true then c &&& 0xff#32 == 0xa0#32 else true) = true
         then 0#32 else 1#32) =
         (if (c &&& 0xff#32 == 0x85#32 || c &&& 0xff#32 == 0xa0#32) = true then 1#32 else 0#32) := by
@@ -410,6 +380,18 @@ private def charIsAssignedEnvCtx (c : BitVec 32) : Arm64EnvCtx where
                | _ => ⌜False⌝ }
   callsInd := fun _ _ _ => False
 
+private theorem wpOps_call_v5 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {sym : SymId} {cc : CallConvId} {argVars : List VarId} {rest : List Op} {env : List Val}
+    {k : List Val → SepProp} {spec : V4CallSpec SepProp} {P : SepProp}
+    (hCall : envCtx.calls sym cc spec)
+    (hCont : ∀ retVals : List Val,
+      (P ∗ spec.post (envGetList env argVars) retVals) ⊢
+        wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (retVals.reverse ++ env) k) :
+    (spec.pre (envGetList env argVars) ∗ P) ⊢
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit (.call sym cc argVars :: rest) env k :=
+  wpOp_call_intro arm64V4Arch .erased envCtx cfg ab onExit sym cc argVars env _ spec hCall hCont
+
 /-- Callee-parametric ProofLib V4 Shallow proof of `core::char::methods::<impl char>::is_assigned`. -/
 theorem charIsAssigned_atom_ok_of_callee {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -456,27 +438,24 @@ theorem charIsAssigned_atom_ok_of_callee {onExit : ProcessOutcome → Prop} {pl 
             have hEntry : charIsAssigned_l2.entry = 0 := rfl
             simp only [v4Spec, allocaRes, hAlloc, allocaResAux, sepConj_emp, wpFnTerm, hEntry]
             refine pure_elim fun ⟨hx0, hc⟩ => ?_
-            wp_erased_steps
+            prog_steps
             rw [hx0]
             by_cases hlt1 : (0x378#32).ule c = true
             · simp only [hlt1, ↓reduceIte]
               have hge1 : 0x378 ≤ c.toNat := by
                 simpa [BitVec.ule, decide_eq_true_eq, BitVec.toNat_ofNat] using hlt1
-              wp_erased_steps
+              prog_steps
               rw [hx0]
               by_cases hlt2 : (0x3fffe#32).ule c = true
               · simp only [hlt2, ↓reduceIte]
                 have hge2 : 0x3fffe ≤ c.toNat := by
                   simpa [BitVec.ule, decide_eq_true_eq, BitVec.toNat_ofNat] using hlt2
-                wp_erased_steps
-                rw [bv32_trunc_zext]
-                have hmovk : bvInsertBits 16 16 1#32 0xe#32 = 0xe0001#32 := by decide
-                rw [hmovk]
+                prog_steps
                 by_cases he0001 : (c == 0xe0001#32) = true
                 · simp only [he0001, ↓reduceIte]
                   have hc_eq : c.toNat = 0xe0001 := by
                     simpa [BitVec.toNat_ofNat] using congrArg BitVec.toNat (beq_iff_eq.mp he0001)
-                  wp_erased_steps
+                  prog_steps
                   refine Entails.trans ?_ (bupd_intro _)
                   rw [emp_sepConj]
                   refine pure_intro ?_
@@ -485,12 +464,13 @@ theorem charIsAssigned_atom_ok_of_callee {onExit : ProcessOutcome → Prop} {pl 
                   have hc_ne1 : c.toNat ≠ 0xe0001 := by
                     intro h; apply he0001
                     apply beq_iff_eq.mpr; apply BitVec.eq_of_toNat_eq; simpa [BitVec.toNat_ofNat] using h
-                  wp_erased_steps
-                  rw [bv32_trunc_zext]
+                  prog_steps
+                  have hfold1 : c + 4294049760#32 = ((c - 0xe0000#32) - 0x100#32) + 0xe0#32 := by bv_solve
+                  rw [hfold1]
                   by_cases he0020 : BitVec.ult (((c - 0xe0000#32) - 0x100#32) + 0xe0#32) 0x60#32 = true
                   · simp only [he0020, ↓reduceIte]
                     have hr := (charIsAssigned_sub_e0020_iff c).mp he0020
-                    wp_erased_steps
+                    prog_steps
                     refine Entails.trans ?_ (bupd_intro _)
                     rw [emp_sepConj]
                     refine pure_intro ?_
@@ -499,12 +479,13 @@ theorem charIsAssigned_atom_ok_of_callee {onExit : ProcessOutcome → Prop} {pl 
                   · simp only [he0020, Bool.false_eq_true, ↓reduceIte]
                     have hnr1 : ¬(0xe0020 ≤ c.toNat ∧ c.toNat < 0xe0080) :=
                       mt (charIsAssigned_sub_e0020_iff c).mpr he0020
-                    wp_erased_steps
-                    rw [bv32_trunc_zext]
+                    prog_steps
+                    have hfold2 : c - 917760#32 = (c - 0xe0000#32) - 0x100#32 := by bv_solve
+                    rw [hfold2]
                     by_cases he0100 : BitVec.ult ((c - 0xe0000#32) - 0x100#32) 0xf0#32 = true
                     · simp only [he0100, ↓reduceIte]
                       have hr := (charIsAssigned_sub_e0100_iff c).mp he0100
-                      wp_erased_steps
+                      prog_steps
                       refine Entails.trans ?_ (bupd_intro _)
                       rw [emp_sepConj]
                       refine pure_intro ?_
@@ -515,12 +496,11 @@ theorem charIsAssigned_atom_ok_of_callee {onExit : ProcessOutcome → Prop} {pl 
                     · simp only [he0100, Bool.false_eq_true, ↓reduceIte]
                       have hnr2 : ¬(0xe0100 ≤ c.toNat ∧ c.toNat < 0xe01f0) :=
                         mt (charIsAssigned_sub_e0100_iff c).mpr he0100
-                      wp_erased_steps
-                      rw [bv32_trunc_zext]
+                      prog_steps
                       by_cases hf0000 : BitVec.ult (c - 0xf0000#32) 0xfffe#32 = true
                       · simp only [hf0000, ↓reduceIte]
                         have hr := (charIsAssigned_sub_f0000_iff c).mp hf0000
-                        wp_erased_steps
+                        prog_steps
                         refine Entails.trans ?_ (bupd_intro _)
                         rw [emp_sepConj]
                         refine pure_intro ?_
@@ -533,14 +513,10 @@ theorem charIsAssigned_atom_ok_of_callee {onExit : ProcessOutcome → Prop} {pl 
                       · simp only [hf0000, Bool.false_eq_true, ↓reduceIte]
                         have hnr3 : ¬(0xf0000 ≤ c.toNat ∧ c.toNat < 0xffffe) :=
                           mt (charIsAssigned_sub_f0000_iff c).mpr hf0000
-                        wp_erased_steps
-                        wp_erased_steps
+                        prog_steps
                         refine Entails.trans ?_ (bupd_intro _)
                         rw [emp_sepConj]
                         refine pure_intro ?_
-                        rw [bv32_trunc_zext]
-                        have htr_fffe : (65534#64 : BitVec 64).truncate 32 = 0xfffe#32 := rfl
-                        rw [htr_fffe]
                         have hiff := charIsAssigned_sub_100000_iff c
                         have hule_eq : (if (0xfffe#32).ule (c - 0x100000#32) = true then 0#32 else 1#32) =
                             (if (decide (0x100000 ≤ c.toNat) && decide (c.toNat < 0x10fffe)) = true then 1#32 else 0#32) := by
@@ -572,9 +548,8 @@ theorem charIsAssigned_atom_ok_of_callee {onExit : ProcessOutcome → Prop} {pl 
                     intro h; simpa [BitVec.ule, decide_eq_true_eq, BitVec.toNat_ofNat] using h :
                     0x3fffe ≤ c.toNat → (0x3fffe#32).ule c = true) hlt2
                   omega
-                wp_erased_enter
-                wp_erased_pure
-                rw [bv32_trunc_zext]
+                prog_enter
+                prog_pure_n 512
                 let cnSpec : V4CallSpec SepProp :=
                   { cc := ccId_gpr 1 1
                     pre := fun args => match args with
@@ -585,8 +560,8 @@ theorem charIsAssigned_atom_ok_of_callee {onExit : ProcessOutcome → Prop} {pl 
                       | _ => ⌜False⌝ }
                 refine Entails.trans (P := emp)
                   (by rw [sepConj_emp]; exact pure_intro ⟨bv32_trunc_zext c, hc⟩)
-                  (ProofLib.Arm64.V4.wpOps_cons_call_erased (envCtx := charIsAssignedEnvCtx c)
-                    (spec := cnSpec) (P := emp) ⟨rfl, rfl, rfl⟩ ?_)
+                  (wpOps_call_v5 (envCtx := charIsAssignedEnvCtx c) (spec := cnSpec) (P := emp)
+                    ⟨rfl, rfl, rfl⟩ ?_)
                 intro rets
                 rcases rets with _ | ⟨rv, _ | _⟩
                 · simp only [cnSpec, emp_sepConj]; exact pure_elim fun (h : False) => h.elim
@@ -597,7 +572,7 @@ theorem charIsAssigned_atom_ok_of_callee {onExit : ProcessOutcome → Prop} {pl 
                       simp only [cnSpec, emp_sepConj, List.reverse_cons, List.reverse_nil,
                         List.nil_append, List.cons_append]
                       refine pure_elim fun hr0 => ?_
-                      wp_erased_pure
+                      prog_pure_n 512
                       refine wpOps_nil_erased (A := arm64V4Arch) ?_
                       refine wpTerm_ret_erased (A := arm64V4Arch) ?_
                       refine Entails.trans ?_ (bupd_intro _)
@@ -616,7 +591,7 @@ theorem charIsAssigned_atom_ok_of_callee {onExit : ProcessOutcome → Prop} {pl 
                   intro h; simpa [BitVec.ule, decide_eq_true_eq, BitVec.toNat_ofNat] using h :
                   0x378 ≤ c.toNat → (0x378#32).ule c = true) hlt1
                 omega
-              wp_erased_steps
+              prog_steps
               refine Entails.trans ?_ (bupd_intro _)
               rw [emp_sepConj]
               refine pure_intro ?_

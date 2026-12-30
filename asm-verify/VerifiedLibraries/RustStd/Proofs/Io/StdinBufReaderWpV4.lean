@@ -9,11 +9,9 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Upper
-public import ProofLib.Core.V4.Tactics
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.RustStd.Proofs.Io.StdinBufReaderV4
 public import VerifiedLibraries.RustStd.Proofs.Io.StdinCoreWpV4
-public import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
 import ProofLib.Arm64.Sep.Tactics
 
 /-!
@@ -32,7 +30,7 @@ public section
 namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics
+open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Core.V5
 open ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
 
 theorem bufReaderStdinReadToEnd_wp
@@ -64,15 +62,15 @@ theorem bufReaderStdinReadToEnd_wp
   -- Block 0: load br[+24], br[+16], vec[+16], vec[+0], br[+0]; check 0 <= 0 -> block 2
   refine wpBlockTerm_enter_erased (A := arm64V4Arch) rfl ?_
   change _ ⊢ wpOps _ _ _ _ _ _ _ [.int .w64 vecPtr, .int .w64 brPtr] _
-  wp_erased_pure
+  prog_pure_n 64
   refine wpOps_load_at envCtx cfg ab onExit .w64 0 _ _ _ _ _ (brPtr + 24#64) .full
     (leBytes64 0#64) (.int .w64 0#64) (by simp [envGet]) rfl (decodeLE_leBytes64 0#64)
     (by sep_frame; exact Entails.rfl) ?_
-  wp_erased_pure
+  prog_pure_n 64
   refine wpOps_load_at envCtx cfg ab onExit .w64 0 _ _ _ _ _ (vecPtr + 16#64) .full
     (leBytes64 0#64) (.int .w64 0#64) rfl rfl (decodeLE_leBytes64 0#64)
     (by sep_frame; exact Entails.rfl) ?_
-  wp_erased_pure
+  prog_pure_n 64
   refine wpOps_load_at envCtx cfg ab onExit .w64 0 _ _ _ _ _ (brPtr + 16#64) .full
     (leBytes64 0#64) (.int .w64 0#64) (by simp [envGet]) rfl (decodeLE_leBytes64 0#64)
     (by sep_frame; exact Entails.rfl) ?_
@@ -82,16 +80,15 @@ theorem bufReaderStdinReadToEnd_wp
   refine wpOps_load_at envCtx cfg ab onExit .w64 13 _ _ _ _ _ brPtr dqBr
     (leBytes64 bufPtr) (.int .w64 bufPtr) (by simp [envGet]) rfl (decodeLE_leBytes64 bufPtr)
     (by sep_frame; exact Entails.rfl) ?_
-  wp_erased_pure
+  prog_pure_n 64
   refine wpOps_nil_erased (A := arm64V4Arch) ?_
   refine wpTerm_condBr_true_erased (A := arm64V4Arch) rfl ?_
   dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
     List.getElem?_cons_succ, Option.getD_some]
-  simp only [BitVec.zero_or]
   -- Block 2: cmp eq (0, 0) = true -> block 4
   refine wpBlockTerm_enter_erased (A := arm64V4Arch) rfl ?_
   dsimp only [List.reverse, List.reverseAux]
-  wp_erased_pure
+  prog_pure_n 64
   refine wpOps_nil_erased (A := arm64V4Arch) ?_
   refine wpTerm_condBr_true_erased (A := arm64V4Arch) rfl ?_
   dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
@@ -99,7 +96,7 @@ theorem bufReaderStdinReadToEnd_wp
   -- Block 4: store 0 to br+16, br+24, vec+16; call default_read_to_end(vecPtr, 0); check ok -> block 8
   refine wpBlockTerm_enter_erased (A := arm64V4Arch) rfl ?_
   dsimp only [List.reverse, List.reverseAux]
-  wp_erased_pure
+  prog_pure_n 64
   refine wpOps_store_full_at envCtx cfg ab onExit .w64 6 1 _ _ _ _ _ (brPtr + 16#64)
     (leBytes64 0#64) (leBytes64 0#64) rfl rfl rfl (by sep_frame; exact Entails.rfl) ?_
   refine wpOps_pure_step envCtx cfg ab onExit _ _ _ _ _ _ (.int .w64 8#64) rfl ?_
@@ -108,10 +105,10 @@ theorem bufReaderStdinReadToEnd_wp
     (by change Val.int .w64 ((brPtr + 16#64) + 8#64) = Val.int .w64 (brPtr + 24#64); rw [ha24]) ?_
   refine wpOps_store_full_at envCtx cfg ab onExit .w64 0 2 _ _ _ _ _ (brPtr + 24#64)
     (leBytes64 0#64) (leBytes64 0#64) rfl rfl rfl (by sep_frame; exact Entails.rfl) ?_
-  wp_erased_pure
+  prog_pure_n 64
   refine wpOps_store_full_at envCtx cfg ab onExit .w64 0 8 _ _ _ _ _ (vecPtr + 16#64)
     (leBytes64 0#64) (leBytes64 0#64) (by simp [envGet]) rfl rfl (by sep_frame; exact Entails.rfl) ?_
-  wp_erased_pure
+  prog_pure_n 64
   let Fcall : SepProp :=
     ptsToU64 brPtr dqBr bufPtr ∗
     ptsToU64 (brPtr + 16#64) .full 0#64 ∗
@@ -126,7 +123,7 @@ theorem bufReaderStdinReadToEnd_wp
   refine pure_sepConj_elim_left fun hrvDr => ?_
   subst hrvDr
   dsimp only [List.reverse, List.reverseAux, List.cons_append, List.nil_append]
-  wp_erased_pure
+  prog_pure_n 64
   refine wpOps_nil_erased (A := arm64V4Arch) ?_
   refine wpTerm_condBr_true_erased (A := arm64V4Arch) rfl ?_
   dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
@@ -134,7 +131,7 @@ theorem bufReaderStdinReadToEnd_wp
   -- Block 8: push 0#64, br 10 [0, 2, 1]
   refine wpBlockTerm_enter_erased (A := arm64V4Arch) rfl ?_
   dsimp only [List.reverse, List.reverseAux]
-  wp_erased_pure
+  prog_pure_n 64
   refine wpOps_nil_erased (A := arm64V4Arch) ?_
   refine wpTerm_br_erased (A := arm64V4Arch) ?_
   dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
@@ -142,12 +139,11 @@ theorem bufReaderStdinReadToEnd_wp
   -- Block 10: add lenVal + 0, ret [0#64, lenVal]
   refine wpBlockTerm_enter_erased (A := arm64V4Arch) rfl ?_
   dsimp only [List.reverse, List.reverseAux]
-  wp_erased_pure
+  prog_pure_n 64
   refine wpOps_nil_erased (A := arm64V4Arch) ?_
   refine wpTerm_ret_erased (A := arm64V4Arch) ?_
   dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
     List.getElem?_cons_succ, Option.getD_some]
-  simp only [BitVec.sub_zero, BitVec.zero_add]
   refine Entails.trans ?_ hPost
   dsimp only [Fcall]; sep_cancel
 

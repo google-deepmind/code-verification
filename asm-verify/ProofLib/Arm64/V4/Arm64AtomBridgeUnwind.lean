@@ -872,7 +872,9 @@ theorem lowerSoundUnwindNoTpidrWithEnv_liveVeneers
       FrameChunksAbLayout hints.frameSize hints.chunks ab →
       d ∈ hints.jumpTablesExt →
       ctx ⊢ ptsTo ((envCtx ab).symAddr d.tblSym + BitVec.ofInt 64 d.tblAddend) .discarded
-        (d.entries.flatMap AsmCore.leBytes16) := by intro _ _ _ h; cases h) :
+        (d.entries.flatMap AsmCore.leBytes16) := by intro _ _ _ h; cases h)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64AbiLowerSoundTermUnwindNoTpidrWithEnv onExit onUnwind (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack) .sysv
       (FrameChunksAbLayout hints.frameSize hints.chunks) fn := by
@@ -893,7 +895,7 @@ theorem lowerSoundUnwindNoTpidrWithEnv_liveVeneers
     (fun ab desc calleeCc sig spec hLay _ => hCalls ab desc calleeCc sig spec hLay)
     hDataRefs hSyms hIndCalls hCallsInd
     (fun _ d _ _ _ _ _ hd => False.elim (hIndExtEmpty d hd))
-    hJumpTablesExt hGotRefs hGotPairs hTlsDescRefs
+    hJumpTablesExt hGotRefs hGotPairs hTlsDescRefs (hNoStxr := hNoStxr)
   intro tp rb cap post tailPost hSpAl hCap
   obtain ⟨ab, hLay, hReach⟩ := hCore tp rb cap post tailPost hSpAl hCap
   rw [show pl.atomAddr atom.id + BitVec.ofNat 64 0 = pl.atomAddr atom.id by bv_omega] at hReach
@@ -992,7 +994,9 @@ theorem lowerSoundUnwindNoTpidrWithEnv
       FrameChunksAbLayout hints.frameSize hints.chunks ab →
       d ∈ hints.jumpTablesExt →
       ctx ⊢ ptsTo ((envCtx ab).symAddr d.tblSym + BitVec.ofInt 64 d.tblAddend) .discarded
-        (d.entries.flatMap AsmCore.leBytes16) := by intro _ _ _ h; cases h) :
+        (d.entries.flatMap AsmCore.leBytes16) := by intro _ _ _ h; cases h)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64AbiLowerSoundTermUnwindNoTpidrWithEnv onExit onUnwind (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack) .sysv
       (FrameChunksAbLayout hints.frameSize hints.chunks) fn :=
@@ -1001,6 +1005,7 @@ theorem lowerSoundUnwindNoTpidrWithEnv
     (Entails.trans hVen atomLiveVeneersLoaded_of_atomVeneersLoaded)
     hChk hNoTp hStackLe hCalls hDataRefs hIndCalls hGotRefs hSyms hTailTop indCalleeStack
     hIndStackLe hCallsInd hGotPairs hTlsDescRefs hNoTailAlloc hIndExtEmpty hNoTailInd hJumpTablesExt
+    (hNoStxr := hNoStxr)
 
 /-- `tpidr`-free placement-generic Cert 1 total-correctness dual-exit unwind lowering theorem
     with live-only veneers (`AtomLiveVeneersLoaded`). -/
@@ -1081,7 +1086,9 @@ theorem lowerSoundUnwindNoTpidrWith_liveVeneers
     (hNoTailInd : hints.tailAllocIndCallees = [] := by rfl)
     (hJumpTablesExt : ∀ (d : Arm64JumpTableDesc), d ∈ hints.jumpTablesExt →
       ctx ⊢ ptsTo (envCtx.symAddr d.tblSym + BitVec.ofInt 64 d.tblAddend) .discarded
-        (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h) :
+        (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64AbiLowerSoundTermUnwindNoTpidrWith onExit onUnwind (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack) .sysv
       (FrameChunksAbLayout hints.frameSize hints.chunks) fn :=
@@ -1090,6 +1097,7 @@ theorem lowerSoundUnwindNoTpidrWith_liveVeneers
     hCalls (fun _ d _ => hDataRefs d) hIndCalls (fun _ d _ => hGotRefs d) (fun _ d _ => hSyms d)
     hTailTop indCalleeStack hIndStackLe hCallsInd (fun _ d _ => hGotPairs d)
     (fun _ d _ => hTlsDescRefs d) hNoTailAlloc hIndExtEmpty hNoTailInd (fun _ d _ => hJumpTablesExt d)
+    (hNoStxr := hNoStxr)
 
 /-- `tpidr`-free placement-generic Cert 1 total-correctness dual-exit unwind lowering theorem
     over `checkArm64Atom = true` with full `AtomVeneersLoaded`. -/
@@ -1170,7 +1178,9 @@ theorem lowerSoundUnwindNoTpidrWith
     (hNoTailInd : hints.tailAllocIndCallees = [] := by rfl)
     (hJumpTablesExt : ∀ (d : Arm64JumpTableDesc), d ∈ hints.jumpTablesExt →
       ctx ⊢ ptsTo (envCtx.symAddr d.tblSym + BitVec.ofInt 64 d.tblAddend) .discarded
-        (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h) :
+        (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64AbiLowerSoundTermUnwindNoTpidrWith onExit onUnwind (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack) .sysv
       (FrameChunksAbLayout hints.frameSize hints.chunks) fn :=
@@ -1179,6 +1189,7 @@ theorem lowerSoundUnwindNoTpidrWith
     (Entails.trans hVen atomLiveVeneersLoaded_of_atomVeneersLoaded)
     hChk hNoTp hStackLe hCalls hDataRefs hIndCalls hGotRefs hSyms hTailTop indCalleeStack
     hIndStackLe hCallsInd hGotPairs hTlsDescRefs hNoTailAlloc hIndExtEmpty hNoTailInd hJumpTablesExt
+    (hNoStxr := hNoStxr)
 
 /-- Primary dual-exit total-correctness lowering entry point (`lowerSoundUnwindWith`):
     consumes an unchanged `checkArm64Atom = true` certificate and lowers to
@@ -1263,7 +1274,9 @@ theorem lowerSoundUnwindTpidrWith_liveVeneers
     (hNoTailInd : hints.tailAllocIndCallees = [] := by rfl)
     (hJumpTablesExt : ∀ (d : Arm64JumpTableDesc), d ∈ hints.jumpTablesExt →
       ctx ⊢ ptsTo (envCtx.symAddr d.tblSym + BitVec.ofInt 64 d.tblAddend) .discarded
-        (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h) :
+        (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64AbiLowerSoundTermUnwindTpidrWith onExit onUnwind (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack) .sysv
       (FrameChunksAbLayout hints.frameSize hints.chunks) fn := by
@@ -1284,7 +1297,7 @@ theorem lowerSoundUnwindTpidrWith_liveVeneers
     (fun _ d _ => hDataRefs d) (fun _ d _ => hSyms d) hIndCalls hCallsInd
     (fun _ d _ _ _ _ _ hd => False.elim (hIndExtEmpty d hd))
     (fun _ d _ => hJumpTablesExt d) (fun _ d _ => hGotRefs d) (fun _ d _ => hGotPairs d)
-    (fun _ d _ => hTlsDescRefs d)
+    (fun _ d _ => hTlsDescRefs d) (hNoStxr := hNoStxr)
   intro tp rb cap post tailPost hSpAl hCap
   obtain ⟨ab, hLay, hReach⟩ := hCore tp rb cap post tailPost hSpAl hCap
   rw [show pl.atomAddr atom.id + BitVec.ofNat 64 0 = pl.atomAddr atom.id by bv_omega] at hReach
@@ -1368,7 +1381,9 @@ theorem lowerSoundUnwindTpidrWith
     (hNoTailInd : hints.tailAllocIndCallees = [] := by rfl)
     (hJumpTablesExt : ∀ (d : Arm64JumpTableDesc), d ∈ hints.jumpTablesExt →
       ctx ⊢ ptsTo (envCtx.symAddr d.tblSym + BitVec.ofInt 64 d.tblAddend) .discarded
-        (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h) :
+        (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64AbiLowerSoundTermUnwindTpidrWith onExit onUnwind (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack) .sysv
       (FrameChunksAbLayout hints.frameSize hints.chunks) fn :=
@@ -1377,6 +1392,7 @@ theorem lowerSoundUnwindTpidrWith
     (Entails.trans hVen atomLiveVeneersLoaded_of_atomVeneersLoaded)
     hChk hStackLe hCalls hDataRefs hIndCalls hGotRefs hSyms hTailTop indCalleeStack
     hIndStackLe hCallsInd hGotPairs hTlsDescRefs hNoTailAlloc hIndExtEmpty hNoTailInd hJumpTablesExt
+    (hNoStxr := hNoStxr)
 
 /-! ## 5. Partial-Correctness Dual-Exit Lowering Theorems (`lowerSoundPartialUnwindWith`) -/
 
@@ -1477,7 +1493,9 @@ theorem lowerSoundPartialUnwindNoTpidrWithEnv_liveVeneers
       d ∈ hints.jumpTablesExt →
       ctx ⊢ ptsTo ((envCtx ab).symAddr d.tblSym + BitVec.ofInt 64 d.tblAddend) .discarded
         (d.entries.flatMap AsmCore.leBytes16) := by intro _ _ _ h; cases h)
-    (hProg : checkArm64AtomPartialProgress hints fn = true := by decide) :
+    (hProg : checkArm64AtomPartialProgress hints fn = true := by decide)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64AbiLowerSoundPartialUnwindNoTpidrWithEnv onExit onUnwind (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack) .sysv
       (FrameChunksAbLayout hints.frameSize hints.chunks) fn := by
@@ -1496,7 +1514,7 @@ theorem lowerSoundPartialUnwindNoTpidrWithEnv_liveVeneers
     (fun ab desc calleeCc sig spec hLay _ => hCalls ab desc calleeCc sig spec hLay)
     hDataRefs hSyms hIndCalls hCallsInd
     (fun _ d _ _ _ _ _ hd => False.elim (hIndExtEmpty d hd))
-    hJumpTablesExt hGotRefs hGotPairs hTlsDescRefs
+    hJumpTablesExt hGotRefs hGotPairs hTlsDescRefs (hNoStxr := hNoStxr)
   intro tp rb cap post tailPost hSpAl hCap
   obtain ⟨ab, hLay, hReach⟩ := hCore tp rb cap post tailPost hSpAl hCap
   rw [show pl.atomAddr atom.id + BitVec.ofNat 64 0 = pl.atomAddr atom.id by bv_omega] at hReach
@@ -1599,7 +1617,9 @@ theorem lowerSoundPartialUnwindNoTpidrWithEnv
       d ∈ hints.jumpTablesExt →
       ctx ⊢ ptsTo ((envCtx ab).symAddr d.tblSym + BitVec.ofInt 64 d.tblAddend) .discarded
         (d.entries.flatMap AsmCore.leBytes16) := by intro _ _ _ h; cases h)
-    (hProg : checkArm64AtomPartialProgress hints fn = true := by decide) :
+    (hProg : checkArm64AtomPartialProgress hints fn = true := by decide)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64AbiLowerSoundPartialUnwindNoTpidrWithEnv onExit onUnwind (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack) .sysv
       (FrameChunksAbLayout hints.frameSize hints.chunks) fn :=
@@ -1608,7 +1628,7 @@ theorem lowerSoundPartialUnwindNoTpidrWithEnv
     (Entails.trans hVen atomLiveVeneersLoaded_of_atomVeneersLoaded)
     hChk hNoTp hStackLe hCalls hDataRefs hIndCalls hGotRefs hSyms hTailTop indCalleeStack
     hIndStackLe hCallsInd hGotPairs hTlsDescRefs hNoTailAlloc hIndExtEmpty hNoTailInd
-    hJumpTablesExt hProg
+    hJumpTablesExt hProg (hNoStxr := hNoStxr)
 
 /-- `tpidr`-free placement-generic Cert 1 partial-correctness dual-exit unwind lowering theorem
     with live-only veneers (`AtomLiveVeneersLoaded`). -/
@@ -1693,7 +1713,9 @@ theorem lowerSoundPartialUnwindNoTpidrWith_liveVeneers
     (hJumpTablesExt : ∀ (d : Arm64JumpTableDesc), d ∈ hints.jumpTablesExt →
       ctx ⊢ ptsTo (envCtx.symAddr d.tblSym + BitVec.ofInt 64 d.tblAddend) .discarded
         (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h)
-    (hProg : checkArm64AtomPartialProgress hints fn = true := by decide) :
+    (hProg : checkArm64AtomPartialProgress hints fn = true := by decide)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64AbiLowerSoundPartialUnwindNoTpidrWith onExit onUnwind (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack) .sysv
       (FrameChunksAbLayout hints.frameSize hints.chunks) fn :=
@@ -1702,7 +1724,7 @@ theorem lowerSoundPartialUnwindNoTpidrWith_liveVeneers
     hCalls (fun _ d _ => hDataRefs d) hIndCalls (fun _ d _ => hGotRefs d) (fun _ d _ => hSyms d)
     hTailTop indCalleeStack hIndStackLe hCallsInd (fun _ d _ => hGotPairs d)
     (fun _ d _ => hTlsDescRefs d) hNoTailAlloc hIndExtEmpty hNoTailInd
-    (fun _ d _ => hJumpTablesExt d) hProg
+    (fun _ d _ => hJumpTablesExt d) hProg (hNoStxr := hNoStxr)
 
 /-- `tpidr`-free placement-generic Cert 1 partial-correctness dual-exit unwind lowering theorem
     over `checkArm64Atom = true` and `checkArm64AtomPartialProgress = true` with full
@@ -1788,7 +1810,9 @@ theorem lowerSoundPartialUnwindNoTpidrWith
     (hJumpTablesExt : ∀ (d : Arm64JumpTableDesc), d ∈ hints.jumpTablesExt →
       ctx ⊢ ptsTo (envCtx.symAddr d.tblSym + BitVec.ofInt 64 d.tblAddend) .discarded
         (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h)
-    (hProg : checkArm64AtomPartialProgress hints fn = true := by decide) :
+    (hProg : checkArm64AtomPartialProgress hints fn = true := by decide)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64AbiLowerSoundPartialUnwindNoTpidrWith onExit onUnwind (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack) .sysv
       (FrameChunksAbLayout hints.frameSize hints.chunks) fn :=
@@ -1797,7 +1821,7 @@ theorem lowerSoundPartialUnwindNoTpidrWith
     (Entails.trans hVen atomLiveVeneersLoaded_of_atomVeneersLoaded)
     hChk hNoTp hStackLe hCalls hDataRefs hIndCalls hGotRefs hSyms hTailTop indCalleeStack
     hIndStackLe hCallsInd hGotPairs hTlsDescRefs hNoTailAlloc hIndExtEmpty hNoTailInd
-    hJumpTablesExt hProg
+    hJumpTablesExt hProg (hNoStxr := hNoStxr)
 
 /-- Primary dual-exit partial-correctness lowering entry point (`lowerSoundPartialUnwindWith`):
     consumes unchanged `checkArm64Atom = true` and `checkArm64AtomPartialProgress = true`
@@ -1886,7 +1910,9 @@ theorem lowerSoundPartialUnwindTpidrWith_liveVeneers
     (hJumpTablesExt : ∀ (d : Arm64JumpTableDesc), d ∈ hints.jumpTablesExt →
       ctx ⊢ ptsTo (envCtx.symAddr d.tblSym + BitVec.ofInt 64 d.tblAddend) .discarded
         (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h)
-    (hProg : checkArm64AtomPartialProgress hints fn = true := by decide) :
+    (hProg : checkArm64AtomPartialProgress hints fn = true := by decide)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64AbiLowerSoundPartialUnwindTpidrWith onExit onUnwind (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack) .sysv
       (FrameChunksAbLayout hints.frameSize hints.chunks) fn := by
@@ -1905,7 +1931,7 @@ theorem lowerSoundPartialUnwindTpidrWith_liveVeneers
     (fun _ d _ => hDataRefs d) (fun _ d _ => hSyms d) hIndCalls hCallsInd
     (fun _ d _ _ _ _ _ hd => False.elim (hIndExtEmpty d hd))
     (fun _ d _ => hJumpTablesExt d) (fun _ d _ => hGotRefs d) (fun _ d _ => hGotPairs d)
-    (fun _ d _ => hTlsDescRefs d)
+    (fun _ d _ => hTlsDescRefs d) (hNoStxr := hNoStxr)
   intro tp rb cap post tailPost hSpAl hCap
   obtain ⟨ab, hLay, hReach⟩ := hCore tp rb cap post tailPost hSpAl hCap
   rw [show pl.atomAddr atom.id + BitVec.ofNat 64 0 = pl.atomAddr atom.id by bv_omega] at hReach
@@ -1994,7 +2020,9 @@ theorem lowerSoundPartialUnwindTpidrWith
     (hJumpTablesExt : ∀ (d : Arm64JumpTableDesc), d ∈ hints.jumpTablesExt →
       ctx ⊢ ptsTo (envCtx.symAddr d.tblSym + BitVec.ofInt 64 d.tblAddend) .discarded
         (d.entries.flatMap AsmCore.leBytes16) := by intro _ h; cases h)
-    (hProg : checkArm64AtomPartialProgress hints fn = true := by decide) :
+    (hProg : checkArm64AtomPartialProgress hints fn = true := by decide)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64AbiLowerSoundPartialUnwindTpidrWith onExit onUnwind (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack) .sysv
       (FrameChunksAbLayout hints.frameSize hints.chunks) fn :=
@@ -2003,7 +2031,7 @@ theorem lowerSoundPartialUnwindTpidrWith
     (Entails.trans hVen atomLiveVeneersLoaded_of_atomVeneersLoaded)
     hChk hStackLe hCalls hDataRefs hIndCalls hGotRefs hSyms hTailTop indCalleeStack
     hIndStackLe hCallsInd hGotPairs hTlsDescRefs hNoTailAlloc hIndExtEmpty hNoTailInd
-    hJumpTablesExt hProg
+    hJumpTablesExt hProg (hNoStxr := hNoStxr)
 
 end -- public section
 

@@ -48,8 +48,8 @@ public section
 
 namespace LibsignalBinary.Proofs.Crypto.MlKem.SampleNttDivInc768
 
-open Arm64 (State Steps Program)
-open Arm64.Process (ProcessOutcome)
+open Arm64 (State Program)
+open Arm64.Process (IsSingleThreadMonOf MtState MtSteps ProcessOutcome)
 open AtomSep (AbiCallOk AbiSpec Dfrac Entails ExecAt MachineRegs Reaches SepNoStop SepPersistent SepProp
   StackBelow affine_elim emp pers_dup ptsTo ptsToUninit pure_sepConj_elim_left
   pure_sepConj_intro_left regsOwn sepConj_emp sepConj_mono_left sepConj_mono_right
@@ -100,7 +100,8 @@ theorem step_from_seed_diverge_execAt_of_onStop {onExit : ProcessOutcome → Pro
     (hsp : rb.sp.toNat % 16 = 0) (hstack : 33712 ≤ stackNeed) (hdiv : ¬ Mlkem768FromSeedTerminates seed)
     (hstop : ∀ u : State, u.status = .Running → u.pc = pl.symAddr mlkemFromSeedSym →
       MachineRegs.ofState u = rb → u.mem.readBytes rb.x0 64 = seed.toList →
-      (∀ sf, Steps Program.pureMem u sf → sf.status = .Running) → onStop u) :
+      (∀ (mu : MtState) (mon : Bool), IsSingleThreadMonOf mu u mon →
+        ∀ msf : MtState, MtSteps Program.pureMem mu msf → msf.procStatus = .Running) → onStop u) :
     (stopAllowed onStop ∗ (FromSeedLoadedCtx pl ∗ regsOwn rb ∗ StackBelow rb.sp stackNeed ∗ ptsTo rb.x0 dqSeed seed.toList)) ⊢
       ExecAt onExit (pl.symAddr mlkemFromSeedSym) :=
   SampleNttDivInc768V5GenKp.step_from_seed_diverge_execAt_of_onStop hpl hsp hstack hdiv hstop
@@ -114,7 +115,8 @@ theorem step_encaps1_diverge_execAt_of_onStop {onExit : ProcessOutcome → Prop}
     (hrand : rand.length = 32) (hdiv : ¬ Mlkem768Encaps1Terminates hdr)
     (hstop : ∀ u : State, u.status = .Running → u.pc = pl.symAddr mlkemEncaps1Sym →
       MachineRegs.ofState u = rb → u.mem.readBytes rb.x0 hdr.length = hdr →
-      (∀ sf, Steps Program.pureMem u sf → sf.status = .Running) → onStop u) :
+      (∀ (mu : MtState) (mon : Bool), IsSingleThreadMonOf mu u mon →
+        ∀ msf : MtState, MtSteps Program.pureMem mu msf → msf.procStatus = .Running) → onStop u) :
     (stopAllowed onStop ∗ (Encaps1LoadedCtx pl ∗ regsOwn rb ∗ StackBelow rb.sp stackNeed ∗
       ptsTo rb.x0 dqHdr hdr ∗ ptsTo rb.x2 dqRand rand)) ⊢
       ExecAt onExit (pl.symAddr mlkemEncaps1Sym) :=
@@ -128,7 +130,8 @@ theorem step_decaps_diverge_execAt_of_onStop {onExit : ProcessOutcome → Prop} 
     (hct1 : ct1Bs.length = 960) (hct2 : ct2Bs.length = 128) (hdiv : ¬ Mlkem768DecapsTerminates dkVec)
     (hstop : ∀ u : State, u.status = .Running → u.pc = pl.symAddr mlkemDecapsSym →
       MachineRegs.ofState u = rb → u.mem.readBytes rb.x0 2400 = dkVec.toList →
-      (∀ sf, Steps Program.pureMem u sf → sf.status = .Running) → onStop u) :
+      (∀ (mu : MtState) (mon : Bool), IsSingleThreadMonOf mu u mon →
+        ∀ msf : MtState, MtSteps Program.pureMem mu msf → msf.procStatus = .Running) → onStop u) :
     (stopAllowed onStop ∗ (Decaps768LoadedCtx pl ∗ regsOwn rb ∗ StackBelow rb.sp stackNeed ∗
       ptsTo rb.x0 dqDk dkVec.toList ∗ ptsTo rb.x1 dqCt1 ct1Bs ∗ ptsTo rb.x2 dqCt2 ct2Bs)) ⊢
       ExecAt onExit (pl.symAddr mlkemDecapsSym) :=

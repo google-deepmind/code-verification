@@ -15,6 +15,7 @@ public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyG
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthHandshakeShCrProofs
 import Computational.Proofs.ReductionDsl.Size
+import Computational.Proofs.Tactics.RdslBoundTactic
 import Computational.Proofs.SignalPqxdh.Security.AuthGapDhHop
 import Computational.Proofs.SignalPqxdh.Security.AuthGapDhHopA
 import Computational.Proofs.SignalPqxdh.Security.AuthGapDhHopB2
@@ -105,6 +106,7 @@ theorem a1g_wsZero_eq : KeyIndGapDh.wsZero = gdhWS := rfl
 /-! ## Step cost -/
 
 section
+set_option linter.unusedSimpArgs false
 local macro "a1g_step_cost_simp" : tactic => `(tactic|
   simp only [a1gStepC, a1gPreC, a1gInitPrinC, a1gGenSpkC, a1gStep2C, a1gPre2C, a1gInitPrin2C, a1gGenSpk2C,
     KeyInd1KeyGapDh.liftGdhComp_costUB, KeyInd1KeyGapDh.sigChalQ_dsl_costUB, onBaseF_costUB, fgInitPrinC_costUB,
@@ -112,8 +114,7 @@ local macro "a1g_step_cost_simp" : tactic => `(tactic|
     fgRoC_costUB, fgRoRootC_costUB, fgRegisterC_costUB, corruptB_costUB, genOpkB_costUB, findHonestC_costUB,
     isGameSpkC_costUB, isGameOpkC_costUB, resolveSigPkC_costUB, koskBundleOkPowsC_costUB, lookupSpkSkC_costUB,
     twoSideC_costUB, twoSideOptC_costUB, patchC_costUB, mkSecretPosC_costUB, rootPatchC_costUB, firstMsgADE_costUB,
-    sidEq_costUB, optU32Eq_costUB, kyberCheckE_costUB, fgStepC, fgStep2C, fgInitPrin2C, fgGenSpk2C, fgSend2C,
-      sendGuardE,
+    sidEq_costUB, optU32Eq_costUB, kyberCheckE_costUB, sendGuardE,
     bindV, letV, caseOptV, caseSumV, findMV, eCaseOpt, eCaseSum, eFind, eAny, eMap, natEq, nat2Eq, nat3Eq, isSomeE,
     optFst, optSnd, bytesEmpty, slice32, q4, stSecb, stHasWon, stPrin, stSpks, stOpks, stSess, stUsedS, stUsedO,
       stUsedN,
@@ -130,10 +131,33 @@ local macro "a1g_step_cost_simp" : tactic => `(tactic|
     costUB_queryDdh, Ty.wd, costUB_v, Comp.costUB, Expr.costUB, PNat.val_ofNat, F_X25519_length, List.length_nil,
     bits_0, bits_1, bits_32, bits_64, bits_96, bits_128, bits_160, bits_192, ite_true, ite_false, Bool.false_eq_true])
 
-set_option maxRecDepth 1024 in
-theorem a1gStepC_costUB_le (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ]
-    (st : Var Γ₁ a1gStTy) (q : Var Γ₂ authQueryTy) :
-    (a1gStepC S K (Δ := Δ) st q).costUB ≤ 365000 + 30000 * K + 10000 * S.N_dh := by
+private theorem a1g_caseSumV_v_costUB_le {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T} {Γs Γ : List (Ty pqSig)}
+    [Ext Γs Γ] {τ₁ τ₂ τ : Ty pqSig}
+    (q : Var Γs (.sum τ₁ τ₂)) (kl : Var (τ₁ :: Γ) τ₁ → Comp pqxdhOps I (τ₁ :: Γ) τ)
+    (kr : Var (τ₂ :: Γ) τ₂ → Comp pqxdhOps I (τ₂ :: Γ) τ)
+    {bl br : Nat} (hl : (kl .vz).costUB ≤ bl) (hr : (kr .vz).costUB ≤ br) :
+    (caseSumV (v (Δ := Γ) q) kl kr).costUB ≤ bl + br + 2 := by
+  simp only [caseSumV, Comp.caseSumC, Comp.costUB, costUB_v]
+  omega
+
+private theorem a1g_fgInitPrin2C_costUB_le (K : Nat) {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ]
+    (pa : Var Γ₁ a1gParams2Ty) (sim : Var Γ₂ fgSimTy) (u : Var Γ₃ .nat) :
+    (fgInitPrin2C (Δ := Δ) K pa sim u).costUB ≤ 600 + 20 * K := by
+  unfold fgInitPrin2C; a1g_step_cost_simp; omega
+
+private theorem a1g_fgGenSpk2C_costUB_le (K : Nat) {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ]
+    (pa : Var Γ₁ a1gParams2Ty) (sim : Var Γ₂ fgSimTy) (x : Var Γ₃ (.prod .nat .nat)) :
+    (fgGenSpk2C (Δ := Δ) K pa sim x).costUB ≤ 9500 + 30 * K := by
+  unfold fgGenSpk2C; a1g_step_cost_simp; omega
+
+private theorem a1g_fgSend2C_costUB_le (S : Setup) (K : Nat) (opk : Bool) {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)}
+    [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] (pa : Var Γ₁ a1gParams2Ty) (sim : Var Γ₂ fgSimTy) (x : Var Γ₃ sendQTy) :
+    (fgSend2C (Δ := Δ) S K opk pa sim x).costUB ≤ 92000 + 6900 * K + 1200 * min K S.N_dh := by
+  cases opk <;> (unfold fgSend2C; a1g_step_cost_simp; simp only [authMaxMsgLen_val, authMaxWireLen_val, bits_4096]; generalize min K S.N_dh = md; omega)
+
+private theorem a1g_fgStepC_costUB_le (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)}
+    [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] (pa : Var Γ₁ paramsTy) (sim : Var Γ₂ fgSimTy) (q : Var Γ₃ authQueryTy) :
+    (fgStepC (Δ := Δ) S K pa sim q).costUB ≤ 355000 + 29000 * K + 9500 * S.N_dh := by
   have := bits_le_succ (nRecvEff S)
   have := nRecvEff_le_N_dh S
   have := bits_le_succ (nSendOpkEff S)
@@ -145,16 +169,89 @@ theorem a1gStepC_costUB_le (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSi
     unfold Setup.N_dh Setup.N_send_tot
     omega
   have := Nat.min_le_right K S.N_dh
+  unfold fgStepC
+  refine le_trans (a1g_caseSumV_v_costUB_le _ _ _ (le_of_eq (fgInitPrinC_costUB K pa sim _)) <|
+    a1g_caseSumV_v_costUB_le _ _ _ (le_of_eq (by rw [onBaseF_costUB, corruptB_costUB])) <|
+    a1g_caseSumV_v_costUB_le _ _ _ (le_of_eq (fgGenSpkC_costUB S K pa sim _)) <|
+    a1g_caseSumV_v_costUB_le _ _ _ (le_of_eq (by rw [onBaseF_costUB, genOpkB_costUB])) <|
+    a1g_caseSumV_v_costUB_le _ _ _ (le_of_eq (fgSendC_true_costUB S K pa sim _)) <|
+    a1g_caseSumV_v_costUB_le _ _ _ (le_of_eq (fgSendC_false_costUB S K pa sim _)) <|
+    a1g_caseSumV_v_costUB_le _ _ _ (le_of_eq (fgRecvB_true_costUB S K sim _)) <|
+    a1g_caseSumV_v_costUB_le _ _ _ (le_of_eq (fgRecvB_false_costUB S K sim _)) <|
+    a1g_caseSumV_v_costUB_le _ _ _ (le_of_eq (fgRoC_costUB K sim _)) <|
+    a1g_caseSumV_v_costUB_le _ _ _ (le_of_eq (fgRoRootC_costUB K sim _)) <|
+    a1g_caseSumV_v_costUB_le _ _ _ (show ((Comp.ret (.pair aNone (v sim)) : CG _ RSF)).costUB ≤ 20 by a1g_step_cost_simp; omega)
+      (le_of_eq (fgRegisterC_costUB sim _))) ?_
+  omega
+
+private theorem a1g_fgStep2C_costUB_le (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)}
+    [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] (pa : Var Γ₁ a1gParams2Ty) (sim : Var Γ₂ fgSimTy) (q : Var Γ₃ authQueryTy) :
+    (fgStep2C (Δ := Δ) S K pa sim q).costUB ≤ 355000 + 29000 * K + 9500 * min K S.N_dh := by
+  unfold fgStep2C
+  refine le_trans (a1g_caseSumV_v_costUB_le _ _ _ (a1g_fgInitPrin2C_costUB_le K pa sim _) <|
+    a1g_caseSumV_v_costUB_le _ _ _ (le_of_eq (by rw [onBaseF_costUB, corruptB_costUB])) <|
+    a1g_caseSumV_v_costUB_le _ _ _ (a1g_fgGenSpk2C_costUB_le K pa sim _) <|
+    a1g_caseSumV_v_costUB_le _ _ _ (le_of_eq (by rw [onBaseF_costUB, genOpkB_costUB])) <|
+    a1g_caseSumV_v_costUB_le _ _ _ (a1g_fgSend2C_costUB_le S K true pa sim _) <|
+    a1g_caseSumV_v_costUB_le _ _ _ (a1g_fgSend2C_costUB_le S K false pa sim _) <|
+    a1g_caseSumV_v_costUB_le _ _ _ (le_of_eq (fgRecvB_true_costUB S K sim _)) <|
+    a1g_caseSumV_v_costUB_le _ _ _ (le_of_eq (fgRecvB_false_costUB S K sim _)) <|
+    a1g_caseSumV_v_costUB_le _ _ _ (le_of_eq (fgRoC_costUB K sim _)) <|
+    a1g_caseSumV_v_costUB_le _ _ _ (le_of_eq (fgRoRootC_costUB K sim _)) <|
+    a1g_caseSumV_v_costUB_le _ _ _ (show ((Comp.ret (.pair aNone (v sim)) : CG _ RSF)).costUB ≤ 20 by a1g_step_cost_simp; omega)
+      (le_of_eq (fgRegisterC_costUB sim _))) ?_
+  generalize min K S.N_dh = md
+  omega
+
+private theorem a1g_a1gPreC_costUB_le (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List (Ty pqSig)}
+    [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ]
+    (pa : Var Γ₁ paramsTy) (sim : Var Γ₂ fgSimTy) (sigB : Var Γ₃ .nat) (q : Var Γ₄ authQueryTy) :
+    (a1gPreC (Δ := Δ) S K pa sim sigB q).costUB ≤ 9500 + 80 * K + 30 * S.N_dh := by
+  have := bits_le_succ (nRecvEff S)
+  have := nRecvEff_le_N_dh S
+  unfold a1gPreC
   a1g_step_cost_simp
   omega
 
-set_option maxRecDepth 1024 in
+private theorem a1g_a1gPre2C_costUB_le (K : Nat) {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List (Ty pqSig)}
+    [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ]
+    (pa : Var Γ₁ a1gParams2Ty) (sim : Var Γ₂ fgSimTy) (sigB : Var Γ₃ .nat) (q : Var Γ₄ authQueryTy) :
+    (a1gPre2C (Δ := Δ) K pa sim sigB q).costUB ≤ 9500 + 80 * K := by
+  unfold a1gPre2C
+  a1g_step_cost_simp
+  omega
+
+theorem a1gStepC_costUB_le (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ]
+    (st : Var Γ₁ a1gStTy) (q : Var Γ₂ authQueryTy) :
+    (a1gStepC S K (Δ := Δ) st q).costUB ≤ 365000 + 30000 * K + 10000 * S.N_dh := by
+  unfold a1gStepC
+  simp only [letV, bindV, caseSumV, Comp.letC, Comp.iteC, Comp.caseSumC, Comp.costUB,
+    KeyInd1KeyGapDh.liftGdhComp_costUB, aNone, stPrin, fsBase, paDh1, paTI, peCorrupted,
+    eCaseOpt, eFind, natEq, costUB_v, Expr.costUB, Ty.wd, PNat.val_ofNat, bits_0, bits_1]
+  have hPre := a1g_a1gPreC_costUB_le S K
+    (Δ := .nat :: fgSimTy :: paramsTy :: Δ) (.vz : Var (paramsTy :: Δ) _) (.vz : Var (fgSimTy :: paramsTy :: Δ) _)
+    (.vz : Var (.nat :: fgSimTy :: paramsTy :: Δ) _) q
+  have hStep := a1g_fgStepC_costUB_le S K
+    (Δ := .unit :: (.sum RSB .unit) :: .nat :: fgSimTy :: paramsTy :: Δ)
+    (.vz : Var (paramsTy :: Δ) _) (.vz : Var (fgSimTy :: paramsTy :: Δ) _) q
+  clear * - hPre hStep
+  omega
+
 theorem a1gStep2C_costUB_le (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ]
     (st : Var Γ₁ a1g2StTy) (q : Var Γ₂ authQueryTy) :
     (a1gStep2C S K (Δ := Δ) st q).costUB ≤ 365000 + 30000 * K + 10000 * min K S.N_dh := by
-  a1g_step_cost_simp
-  simp only [authMaxMsgLen_val, authMaxWireLen_val, bits_4096]
-  generalize min K S.N_dh = md
+  unfold a1gStep2C
+  simp only [letV, bindV, caseSumV, Comp.letC, Comp.iteC, Comp.caseSumC, Comp.costUB,
+    KeyInd1KeyGapDh.liftGdhComp_costUB, aNone, stPrin, fsBase, pa2Role, peCorrupted,
+    eCaseSum, eCaseOpt, eFind, natEq, costUB_v, Expr.costUB, Ty.wd, PNat.val_ofNat, bits_0, bits_1]
+  have hPre := a1g_a1gPre2C_costUB_le K
+    (Δ := .nat :: fgSimTy :: a1gParams2Ty :: Δ) (.vz : Var (a1gParams2Ty :: Δ) _) (.vz : Var (fgSimTy :: a1gParams2Ty :: Δ) _)
+    (.vz : Var (.nat :: fgSimTy :: a1gParams2Ty :: Δ) _) q
+  have hStep := a1g_fgStep2C_costUB_le S K
+    (Δ := .unit :: (.sum RSB .unit) :: .nat :: fgSimTy :: a1gParams2Ty :: Δ)
+    (.vz : Var (a1gParams2Ty :: Δ) _) (.vz : Var (fgSimTy :: a1gParams2Ty :: Δ) _) q
+  clear * - hPre hStep
+  generalize min K S.N_dh = md at hStep ⊢
   omega
 
 theorem a1g_handle_cost_le_v2 (S : Setup) (K : Nat) :
@@ -341,6 +438,7 @@ theorem fgAuth1KeyGapDhProg_totalCost_le_security (S : Setup) (b : QueryBudget) 
 /-! ## Query counts -/
 
 section
+set_option linter.unusedSimpArgs false
 local macro "a1g_sig_q_simp" : tactic => `(tactic|
   simp only [a1gStepC, a1gPreC, a1gInitPrinC, a1gGenSpkC, a1gStep2C, a1gPre2C, a1gInitPrin2C, a1gGenSpk2C, Comp.letC,
     Comp.iteC,
@@ -380,38 +478,162 @@ local macro "a1g_prim_q_simp" : tactic => `(tactic|
       ite_false,
     Bool.false_eq_true, Nat.zero_max, Nat.max_zero, max_self, Nat.add_zero, Nat.zero_add, Nat.mul_zero, Nat.mul_one])
 
+private theorem a1g_caseSumV_v_queries_le {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T} {Γs Γ : List (Ty pqSig)}
+    [Ext Γs Γ] {τ₁ τ₂ τ : Ty pqSig} {w : I.Tag → Nat} {ws : I.smp.Samp → Nat}
+    (q : Var Γs (.sum τ₁ τ₂)) (kl : Var (τ₁ :: Γ) τ₁ → Comp pqxdhOps I (τ₁ :: Γ) τ)
+    (kr : Var (τ₂ :: Γ) τ₂ → Comp pqxdhOps I (τ₂ :: Γ) τ)
+    {b : Nat} (hl : (kl .vz).queries w ws ≤ b) (hr : (kr .vz).queries w ws ≤ b) :
+    (caseSumV (v (Δ := Γ) q) kl kr).queries w ws ≤ b :=
+  Nat.max_le.2 ⟨hl, hr⟩
+
+private theorem fgStepC_queries_ddh_le (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)}
+    [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] (pa : Var Γ₁ paramsTy) (sim : Var Γ₂ fgSimTy) (q : Var Γ₃ authQueryTy) :
+    (fgStepC (Δ := Δ) S K pa sim q).queries gdhChalW gdhWS ≤ 5 * K := by
+  unfold fgStepC
+  refine a1g_caseSumV_v_queries_le _ _ _ (by rw [fgInitPrinC_chal]; omega) <|
+    a1g_caseSumV_v_queries_le _ _ _ (by rw [onBaseF_chal]; omega) <|
+    a1g_caseSumV_v_queries_le _ _ _ (by rw [fgGenSpkC_chal]; omega) <|
+    a1g_caseSumV_v_queries_le _ _ _ (by rw [onBaseF_chal]; omega) <|
+    a1g_caseSumV_v_queries_le _ _ _ (le_of_eq (fgSendC_chal S K true pa sim _)) <|
+    a1g_caseSumV_v_queries_le _ _ _ (le_of_eq (fgSendC_chal S K false pa sim _)) <|
+    a1g_caseSumV_v_queries_le _ _ _ (le_of_eq (fgRecvB_chal S K true sim _)) <|
+    a1g_caseSumV_v_queries_le _ _ _ (le_of_eq (fgRecvB_chal S K false sim _)) <|
+    a1g_caseSumV_v_queries_le _ _ _ (by rw [fgRoC_chal]; omega) <|
+    a1g_caseSumV_v_queries_le _ _ _ (by rw [fgRoRootC_chal]; omega) <|
+    a1g_caseSumV_v_queries_le _ _ _ (Nat.zero_le _) (by rw [fgRegisterC_chal]; omega)
+
+private theorem fgSend2C_queries_ddh_le (S : Setup) (K : Nat) (opk : Bool) {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)}
+    [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] (pa : Var Γ₁ a1gParams2Ty) (sim : Var Γ₂ fgSimTy) (x : Var Γ₃ sendQTy) :
+    (fgSend2C (Δ := Δ) S K opk pa sim x).queries gdhChalW gdhWS ≤ 5 * K := by
+  unfold fgSend2C
+  simp only [Comp.queries_letC, Comp.iteC, queries_liftChal_gdhChalW, twoSideC_chal, twoSideOptC_chal,
+    patchC_chal, mkSecretPosC_chal, rootPatchC_chal, bindV, letV, caseOptV, Comp.sampleBytes32C,
+    Comp.queryPrimC, gdhChalW, gdhWS, Comp.queries, Nat.zero_max, Nat.max_zero, max_self,
+    Nat.add_zero, Nat.zero_add, Nat.mul_one]
+  clear * -; omega
+
+private theorem fgStep2C_queries_ddh_le (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)}
+    [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] (pa : Var Γ₁ a1gParams2Ty) (sim : Var Γ₂ fgSimTy) (q : Var Γ₃ authQueryTy) :
+    (fgStep2C (Δ := Δ) S K pa sim q).queries gdhChalW gdhWS ≤ 5 * K := by
+  unfold fgStep2C
+  refine a1g_caseSumV_v_queries_le _ _ _ (by unfold fgInitPrin2C; a1g_ddh_q_simp; clear * -; omega) <|
+    a1g_caseSumV_v_queries_le _ _ _ (by rw [onBaseF_chal]; omega) <|
+    a1g_caseSumV_v_queries_le _ _ _ (by unfold fgGenSpk2C; a1g_ddh_q_simp; clear * -; omega) <|
+    a1g_caseSumV_v_queries_le _ _ _ (by rw [onBaseF_chal]; omega) <|
+    a1g_caseSumV_v_queries_le _ _ _ (fgSend2C_queries_ddh_le S K true pa sim _) <|
+    a1g_caseSumV_v_queries_le _ _ _ (fgSend2C_queries_ddh_le S K false pa sim _) <|
+    a1g_caseSumV_v_queries_le _ _ _ (le_of_eq (fgRecvB_chal S K true sim _)) <|
+    a1g_caseSumV_v_queries_le _ _ _ (le_of_eq (fgRecvB_chal S K false sim _)) <|
+    a1g_caseSumV_v_queries_le _ _ _ (by rw [fgRoC_chal]; omega) <|
+    a1g_caseSumV_v_queries_le _ _ _ (by rw [fgRoRootC_chal]; omega) <|
+    a1g_caseSumV_v_queries_le _ _ _ (Nat.zero_le _) (by rw [fgRegisterC_chal]; omega)
+
+private theorem fgStepC_queries_prim_le (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)}
+    [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] (pa : Var Γ₁ paramsTy) (sim : Var Γ₂ fgSimTy) (q : Var Γ₃ authQueryTy) :
+    (fgStepC (Δ := Δ) S K pa sim q).queries gdhPrimW gdhWS ≤ 100 + S.N_dh * 24 := by
+  have hm := Nat.min_le_right K S.N_dh
+  unfold fgStepC
+  refine a1g_caseSumV_v_queries_le _ _ _ (by rw [fgInitPrinC_prim]; clear * - hm; omega) <|
+    a1g_caseSumV_v_queries_le _ _ _ (by rw [onBaseF_prim, corruptB_queries]; clear * - hm; omega) <|
+    a1g_caseSumV_v_queries_le _ _ _ (by rw [fgGenSpkC_prim]; clear * - hm; omega) <|
+    a1g_caseSumV_v_queries_le _ _ _ (by rw [onBaseF_prim, genOpkB_queries]; clear * - hm; omega) <|
+    a1g_caseSumV_v_queries_le _ _ _ (by rw [fgSendC_prim]; clear * - hm; omega) <|
+    a1g_caseSumV_v_queries_le _ _ _ (by rw [fgSendC_prim]; clear * - hm; omega) <|
+    a1g_caseSumV_v_queries_le _ _ _ (by rw [fgRecvB_prim]; clear * - hm; omega) <|
+    a1g_caseSumV_v_queries_le _ _ _ (by rw [fgRecvB_prim]; clear * - hm; omega) <|
+    a1g_caseSumV_v_queries_le _ _ _ (by rw [fgRoC_prim]; clear * - hm; omega) <|
+    a1g_caseSumV_v_queries_le _ _ _ (by rw [fgRoRootC_prim]; clear * - hm; omega) <|
+    a1g_caseSumV_v_queries_le _ _ _ (Nat.zero_le _) (by rw [fgRegisterC_prim]; clear * -; omega)
+
+private theorem fgSend2C_queries_prim_le (S : Setup) (K : Nat) (opk : Bool) {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)}
+    [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] (pa : Var Γ₁ a1gParams2Ty) (sim : Var Γ₂ fgSimTy) (x : Var Γ₃ sendQTy) :
+    (fgSend2C (Δ := Δ) S K opk pa sim x).queries gdhPrimW gdhWS ≤ 100 + S.N_dh * 24 := by
+  have hm := Nat.min_le_right K S.N_dh
+  unfold fgSend2C
+  simp only [Comp.queries_letC, Comp.iteC, findHonestC_queries, resolveSigPkC_queries,
+    queries_liftChal_gdhPrimW, twoSideC_prim, twoSideOptC_prim, patchC_prim, mkSecretPosC_prim,
+    rootPatchC_prim, koskBundleOkPowsC_prim, lookupSpkSkC_prim, bindV, letV, caseOptV,
+    Comp.sampleBytes32C, Comp.queryPrimC, gdhPrimW, gdhWS, Comp.queries,
+    Nat.zero_max, Nat.max_zero, max_self, Nat.add_zero, Nat.zero_add, Nat.mul_zero, Nat.mul_one]
+  clear * - hm; omega
+
+private theorem fgStep2C_queries_prim_le (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)}
+    [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] (pa : Var Γ₁ a1gParams2Ty) (sim : Var Γ₂ fgSimTy) (q : Var Γ₃ authQueryTy) :
+    (fgStep2C (Δ := Δ) S K pa sim q).queries gdhPrimW gdhWS ≤ 100 + S.N_dh * 24 := by
+  have hm := Nat.min_le_right K S.N_dh
+  unfold fgStep2C
+  refine a1g_caseSumV_v_queries_le _ _ _ (by unfold fgInitPrin2C; a1g_prim_q_simp; clear * - hm; omega) <|
+    a1g_caseSumV_v_queries_le _ _ _ (by rw [onBaseF_prim, corruptB_queries]; clear * - hm; omega) <|
+    a1g_caseSumV_v_queries_le _ _ _ (by unfold fgGenSpk2C; a1g_prim_q_simp; clear * - hm; omega) <|
+    a1g_caseSumV_v_queries_le _ _ _ (by rw [onBaseF_prim, genOpkB_queries]; clear * - hm; omega) <|
+    a1g_caseSumV_v_queries_le _ _ _ (fgSend2C_queries_prim_le S K true pa sim _) <|
+    a1g_caseSumV_v_queries_le _ _ _ (fgSend2C_queries_prim_le S K false pa sim _) <|
+    a1g_caseSumV_v_queries_le _ _ _ (by rw [fgRecvB_prim]; clear * - hm; omega) <|
+    a1g_caseSumV_v_queries_le _ _ _ (by rw [fgRecvB_prim]; clear * - hm; omega) <|
+    a1g_caseSumV_v_queries_le _ _ _ (by rw [fgRoC_prim]; clear * - hm; omega) <|
+    a1g_caseSumV_v_queries_le _ _ _ (by rw [fgRoRootC_prim]; clear * - hm; omega) <|
+    a1g_caseSumV_v_queries_le _ _ _ (Nat.zero_le _) (by rw [fgRegisterC_prim]; clear * -; omega)
+
 theorem a1gStepC_queries_sig_le (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ]
     (st : Var Γ₁ a1gStTy) (q : Var Γ₂ authQueryTy) :
     (a1gStepC S K (Δ := Δ) st q).queries KeyInd1KeyGapDh.wSig1Key KeyInd1KeyGapDh.wsZero1Key ≤ 2 := by
   a1g_sig_q_simp
-  omega
+  clear * -; omega
 theorem a1g_handle_sig_le (S : Setup) (K : Nat) :
     (fgAuth1KeyGapDhProg S K).handle.queries KeyInd1KeyGapDh.wSig1Key KeyInd1KeyGapDh.wsZero1Key ≤ 2 := by
   dsimp only [fgAuth1KeyGapDhProg, a1g2HandleDsl, authCodec]
   a1g_sig_q_simp
-  omega
+  clear * -; omega
 theorem a1gStepC_queries_ddh_le (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ]
     (st : Var Γ₁ a1gStTy) (q : Var Γ₂ authQueryTy) :
     (a1gStepC S K (Δ := Δ) st q).queries KeyInd1KeyGapDh.wDdh1Key KeyInd1KeyGapDh.wsZero1Key ≤ 5 * K := by
-  a1g_ddh_q_simp
-  omega
+  unfold a1gStepC
+  simp only [a1gPreC, a1gInitPrinC, a1gGenSpkC, Comp.queries_letC, Comp.iteC, a1g_liftGdhComp_queries_ddh,
+    KeyInd1KeyGapDh.sigChalQ_dsl_queries_ddh, queries_liftChal_gdhChalW, queries_queryDdh_chal,
+    bindV, letV, caseOptV, caseSumV, Comp.sampleBytes32C, Comp.sampleRandom64C, Comp.sampleDrKey96C,
+    Comp.queryPrimC, gdhChalW, gdhWS, a1g_wDdh_inl, a1g_wsZero1Key, Comp.queries,
+    ite_true, ite_false, Bool.false_eq_true, Nat.zero_max, Nat.max_zero, max_self,
+    Nat.add_zero, Nat.zero_add, Nat.mul_one]
+  exact fgStepC_queries_ddh_le S K _ _ _
 theorem a1g_handle_ddh_le (S : Setup) (K : Nat) :
     (fgAuth1KeyGapDhProg S K).handle.queries KeyInd1KeyGapDh.wDdh1Key KeyInd1KeyGapDh.wsZero1Key ≤ 5 * K := by
   dsimp only [fgAuth1KeyGapDhProg, a1g2HandleDsl, authCodec]
-  a1g_ddh_q_simp
-  omega
+  unfold a1gStep2C
+  simp only [a1gPre2C, a1gInitPrin2C, a1gGenSpk2C, Comp.queries_letC, Comp.iteC, a1g_liftGdhComp_queries_ddh,
+    KeyInd1KeyGapDh.sigChalQ_dsl_queries_ddh, queries_liftChal_gdhChalW, queries_queryDdh_chal,
+    bindV, letV, caseOptV, caseSumV, Comp.sampleBytes32C, Comp.sampleRandom64C, Comp.sampleDrKey96C,
+    Comp.queryPrimC, gdhChalW, gdhWS, a1g_wDdh_inl, a1g_wsZero1Key, Comp.queries,
+    ite_true, ite_false, Bool.false_eq_true, Nat.zero_max, Nat.max_zero, max_self,
+    Nat.add_zero, Nat.zero_add, Nat.mul_one]
+  exact fgStep2C_queries_ddh_le S K _ _ _
 theorem a1gStepC_queries_prim_le (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ]
     (st : Var Γ₁ a1gStTy) (q : Var Γ₂ authQueryTy) :
-    (a1gStepC S K (Δ := Δ) st q).queries KeyInd1KeyGapDh.wPrim1Key KeyInd1KeyGapDh.wsZero1Key ≤ 174 + S.N_dh * 30 :=
-    by
-  a1g_prim_q_simp
-  omega
+    (a1gStepC S K (Δ := Δ) st q).queries KeyInd1KeyGapDh.wPrim1Key KeyInd1KeyGapDh.wsZero1Key ≤ 174 + S.N_dh * 30 := by
+  have hm := Nat.min_le_right K S.N_dh
+  unfold a1gStepC
+  simp only [a1gPreC, a1gInitPrinC, a1gGenSpkC, Comp.queries_letC, Comp.iteC, a1g_liftGdhComp_queries_prim,
+    KeyInd1KeyGapDh.sigChalQ_dsl_queries_prim, findHonestC_queries, isGameSpkC_queries, isGameOpkC_queries,
+    resolveSigPkC_queries, queries_liftChal_gdhPrimW, queries_queryDdh_prim, bindV, letV, caseOptV, caseSumV,
+    Comp.sampleBytes32, Comp.sampleBytes32C, Comp.sampleRandom64C, Comp.sampleDrKey96C, Comp.queryPrim,
+    Comp.queryPrimC, primW, primWS, gdhPrimW, gdhWS, a1g_wPrim_inl, a1g_wsZero1Key, Comp.queries,
+    ite_true, ite_false, Bool.false_eq_true, Nat.zero_max, Nat.max_zero, max_self,
+    Nat.add_zero, Nat.zero_add, Nat.mul_zero, Nat.mul_one]
+  refine Nat.le_trans (Nat.add_le_add_left (fgStepC_queries_prim_le S K _ _ _) _) ?_
+  clear * - hm; omega
 theorem a1g_handle_prim_le (S : Setup) (K : Nat) :
     (fgAuth1KeyGapDhProg S K).handle.queries KeyInd1KeyGapDh.wPrim1Key KeyInd1KeyGapDh.wsZero1Key ≤
     174 + S.N_dh * 30 := by
+  have hm := Nat.min_le_right K S.N_dh
   dsimp only [fgAuth1KeyGapDhProg, a1g2HandleDsl, authCodec]
-  a1g_prim_q_simp
-  have := Nat.min_le_right K S.N_dh
+  unfold a1gStep2C
+  simp only [a1gPre2C, a1gInitPrin2C, a1gGenSpk2C, Comp.queries_letC, Comp.iteC, a1g_liftGdhComp_queries_prim,
+    KeyInd1KeyGapDh.sigChalQ_dsl_queries_prim, findHonestC_queries, isGameSpkC_queries, isGameOpkC_queries,
+    resolveSigPkC_queries, queries_liftChal_gdhPrimW, queries_queryDdh_prim, bindV, letV, caseOptV, caseSumV,
+    Comp.sampleBytes32, Comp.sampleBytes32C, Comp.sampleRandom64C, Comp.sampleDrKey96C, Comp.queryPrim,
+    Comp.queryPrimC, primW, primWS, gdhPrimW, gdhWS, a1g_wPrim_inl, a1g_wsZero1Key, Comp.queries,
+    ite_true, ite_false, Bool.false_eq_true, Nat.zero_max, Nat.max_zero, max_self,
+    Nat.add_zero, Nat.zero_add, Nat.mul_zero, Nat.mul_one]
+  refine Nat.le_trans (Nat.add_le_add_left (fgStep2C_queries_prim_le S K _ _ _) _) ?_
   omega
 end
 
@@ -673,12 +895,8 @@ private theorem a1g_renameComp_size_aux {ι : Type} {T : OracleSpec ι} {I : Ifa
   rfl
 
 section A1gAtomicSizeSimp
-variable {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T} {C : ChallengerOracle} {Γ Δ : List (Ty pqSig)}
-  {τ τ₁ τ₂ : Ty pqSig}
+variable {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T} {C : ChallengerOracle} {Γ Δ : List (Ty pqSig)} {τ τ₁ τ₂ : Ty pqSig}
 @[simp] private theorem a1g_v_size [Ext Γ Δ] (x : Var Γ τ) : (v (Δ := Δ) x).size = 1 := rfl
-@[simp] private theorem a1g_letC_size (e : Expr pqxdhOps Γ τ₁) (k : Comp pqxdhOps I (τ₁ :: Γ) τ₂) :
-    (Comp.letC e k).size = e.size + 1 + k.size + 1 :=
-  rfl
 @[simp] private theorem a1g_bindV_size (m : Comp pqxdhOps I Γ τ₁)
     (k : Var (τ₁ :: Γ) τ₁ → Comp pqxdhOps I (τ₁ :: Γ) τ₂) :
     (bindV m k).size = m.size + (k .vz).size + 1 :=
@@ -686,104 +904,12 @@ variable {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T} {C : ChallengerOrac
 @[simp] private theorem a1g_letV_size (e : Expr pqxdhOps Γ τ₁) (k : Var (τ₁ :: Γ) τ₁ → Comp pqxdhOps I (τ₁ :: Γ) τ₂) :
     (letV (I := I) e k).size = e.size + 1 + (k .vz).size + 1 :=
   rfl
-@[simp] private theorem a1g_caseOptV_size (o : Expr pqxdhOps Γ (.opt τ₁)) (kn : Comp pqxdhOps I Γ τ₂)
-    (ks : Var (τ₁ :: Γ) τ₁ → Comp pqxdhOps I (τ₁ :: Γ) τ₂) :
-    (caseOptV o kn ks).size = o.size + kn.size + (ks .vz).size + 1 :=
-  rfl
 @[simp] private theorem a1g_caseSumV_size (s : Expr pqxdhOps Γ (.sum τ₁ τ₂))
     (kl : Var (τ₁ :: Γ) τ₁ → Comp pqxdhOps I (τ₁ :: Γ) τ) (kr : Var (τ₂ :: Γ) τ₂ → Comp pqxdhOps I (τ₂ :: Γ) τ) :
     (caseSumV s kl kr).size = s.size + (kl .vz).size + (kr .vz).size + 1 :=
   rfl
-@[simp] private theorem a1g_findMV_size (K : Nat) (xs : Expr pqxdhOps Γ (.list τ))
-    (p : Var (τ :: Γ) τ → Comp pqxdhOps I (τ :: Γ) .bool) :
-    (findMV K xs p).size = xs.size + (p .vz).size + bits K + 1 :=
-  rfl
-@[simp] private theorem a1g_anyMV_size (K : Nat) (xs : Expr pqxdhOps Γ (.list τ))
-    (p : Var (τ :: Γ) τ → Comp pqxdhOps I (τ :: Γ) .bool) :
-    (anyMV K xs p).size = xs.size + (p .vz).size + bits K + 1 :=
-  rfl
-@[simp] private theorem a1g_mapMV_size (K : Nat) (xs : Expr pqxdhOps Γ (.list τ₁))
-    (f : Var (τ₁ :: Γ) τ₁ → Comp pqxdhOps I (τ₁ :: Γ) τ₂) :
-    (mapMV K xs f).size = xs.size + (f .vz).size + bits K + 1 :=
-  rfl
-@[simp] private theorem a1g_foldMV_size (K : Nat) (xs : Expr pqxdhOps Γ (.list τ₁)) (init : Expr pqxdhOps Γ τ₂)
-    (f : Var (τ₁ :: τ₂ :: Γ) τ₁ → Var (τ₁ :: τ₂ :: Γ) τ₂ → Comp pqxdhOps I (τ₁ :: τ₂ :: Γ) τ₂) :
-    (foldMV K xs init f).size = xs.size + init.size + (f .vz (.vs .vz)).size + bits K + 1 :=
-  rfl
-@[simp] private theorem a1g_eLet_size (e : Expr pqxdhOps Γ τ₁) (k : Var (τ₁ :: Γ) τ₁ → Expr pqxdhOps (τ₁ :: Γ) τ₂) :
-    (eLet e k).size = e.size + (k .vz).size + 1 :=
-  rfl
-@[simp] private theorem a1g_eCaseOpt_size (o : Expr pqxdhOps Γ (.opt τ₁)) (kn : Expr pqxdhOps Γ τ₂)
-    (ks : Var (τ₁ :: Γ) τ₁ → Expr pqxdhOps (τ₁ :: Γ) τ₂) :
-    (eCaseOpt o kn ks).size = o.size + kn.size + (ks .vz).size + 1 :=
-  rfl
-@[simp] private theorem a1g_eCaseSum_size (s : Expr pqxdhOps Γ (.sum τ₁ τ₂))
-    (kl : Var (τ₁ :: Γ) τ₁ → Expr pqxdhOps (τ₁ :: Γ) τ) (kr : Var (τ₂ :: Γ) τ₂ → Expr pqxdhOps (τ₂ :: Γ) τ) :
-    (eCaseSum s kl kr).size = s.size + (kl .vz).size + (kr .vz).size + 1 :=
-  rfl
-@[simp] private theorem a1g_eFind_size (K : Nat) (xs : Expr pqxdhOps Γ (.list τ))
-    (p : Var (τ :: Γ) τ → Expr pqxdhOps (τ :: Γ) .bool) :
-    (eFind K xs p).size = xs.size + (p .vz).size + bits K + 1 :=
-  rfl
-@[simp] private theorem a1g_eAny_size (K : Nat) (xs : Expr pqxdhOps Γ (.list τ))
-    (p : Var (τ :: Γ) τ → Expr pqxdhOps (τ :: Γ) .bool) :
-    (eAny K xs p).size = xs.size + (p .vz).size + bits K + 1 :=
-  rfl
-@[simp] private theorem a1g_eMap_size (K : Nat) (xs : Expr pqxdhOps Γ (.list τ₁))
-    (f : Var (τ₁ :: Γ) τ₁ → Expr pqxdhOps (τ₁ :: Γ) τ₂) :
-    (eMap K xs f).size = xs.size + (f .vz).size + bits K + 1 :=
-  rfl
-@[simp] private theorem a1g_litBytes_size (w : ℕ+) (bs : Bytes) : (Expr.litBytes w bs (Γ := Γ)).size = 2 := rfl
-@[simp] private theorem a1g_bytesAppend_size {m n : ℕ+} (a : Expr pqxdhOps Γ (B m)) (b : Expr pqxdhOps Γ (B n)) :
-    (Expr.bytesAppend a b).size = a.size + b.size + 2 :=
-  rfl
-@[simp] private theorem a1g_bytesCons_size {w : ℕ+} (b : UInt8) (a : Expr pqxdhOps Γ (B w)) :
-    (Expr.bytesCons b a).size = a.size + 1 :=
-  rfl
-@[simp] private theorem a1g_bytesWiden_size (w d : ℕ+) (a : Expr pqxdhOps Γ (B w)) :
-    (Expr.bytesWiden w d a).size = a.size + 1 :=
-  rfl
-@[simp] private theorem a1g_bytesTakeK_size {w : ℕ+} (k : ℕ+) (a : Expr pqxdhOps Γ (B w)) :
-    (Expr.bytesTakeK k a).size = a.size + 1 :=
-  rfl
-@[simp] private theorem a1g_bytesDrop_size {w : ℕ+} (n : Expr pqxdhOps Γ .nat) (a : Expr pqxdhOps Γ (B w)) :
-    (Expr.bytesDrop n a).size = n.size + a.size + 2 :=
-  rfl
-@[simp] private theorem a1g_bytesLen_size {w : ℕ+} (a : Expr pqxdhOps Γ (B w)) :
-    (Expr.bytesLen a).size = a.size + 1 :=
-  rfl
-@[simp] private theorem a1g_bytesBeq_size {m n : ℕ+} (a : Expr pqxdhOps Γ (B m)) (b : Expr pqxdhOps Γ (B n)) :
-    (Expr.bytesBeq a b).size = a.size + b.size + 2 :=
-  rfl
-@[simp] private theorem a1g_bytesVarint_size (n : Expr pqxdhOps Γ .nat) : (Expr.bytesVarint n).size = n.size + 1 :=
-  rfl
-@[simp] private theorem a1g_u32OfNat_size (n : Expr pqxdhOps Γ .nat) : (Expr.u32OfNat n).size = n.size + 1 := rfl
-@[simp] private theorem a1g_u32Beq_size (a b : Expr pqxdhOps Γ U32) : (Expr.u32Beq a b).size = a.size + b.size + 2 :=
-  rfl
-@[simp] private theorem a1g_sampleBool_size : (Comp.sampleBool (Γ := Γ)).size = 2 := rfl
-@[simp] private theorem a1g_sampleBytes32_size : (Comp.sampleBytes32 (Γ := Γ)).size = 2 := rfl
-@[simp] private theorem a1g_sampleRandom64_size : (Comp.sampleRandom64 (Γ := Γ)).size = 2 := rfl
-@[simp] private theorem a1g_sampleDrKey96_size : (Comp.sampleDrKey96 (Γ := Γ)).size = 2 := rfl
-@[simp] private theorem a1g_sampleIndex_size (N : ℕ) : (Comp.sampleIndex N (Γ := Γ)).size = 2 := rfl
-@[simp] private theorem a1g_queryPrim_size (g : PTag) (e : Expr pqxdhOps Γ g.dom) :
-    (Comp.queryPrim g e).size = e.size + 1 :=
-  rfl
 @[simp] private theorem a1g_sampleBoolC_size : (Comp.sampleBoolC (C := C) (Γ := Γ)).size = 2 := rfl
-@[simp] private theorem a1g_sampleBytes32C_size : (Comp.sampleBytes32C (C := C) (Γ := Γ)).size = 2 := rfl
-@[simp] private theorem a1g_sampleRandom64C_size : (Comp.sampleRandom64C (C := C) (Γ := Γ)).size = 2 := rfl
-@[simp] private theorem a1g_sampleDrKey96C_size : (Comp.sampleDrKey96C (C := C) (Γ := Γ)).size = 2 := rfl
 @[simp] private theorem a1g_sampleIndexC_size (N : ℕ) : (Comp.sampleIndexC (C := C) N (Γ := Γ)).size = 2 := rfl
-@[simp] private theorem a1g_queryPrimC_size (g : PTag) (e : Expr pqxdhOps Γ g.dom) :
-    (Comp.queryPrimC (C := C) g e).size = e.size + 1 :=
-  rfl
-@[simp] private theorem a1g_queryChal_size (g : C.Tag) (e : Expr pqxdhOps Γ (C.dom g)) :
-    (Comp.queryChal (C := C) g e).size = e.size + 1 :=
-  rfl
-@[simp] private theorem a1g_queryDdh_size (e : Expr pqxdhOps Γ (.prod (B 32) (.prod (B 32) (B 32)))) :
-    (Comp.queryDdh e).size = e.size + 1 :=
-  rfl
-@[simp] private theorem a1g_encEC_size (e : Expr pqxdhOps Γ (B 32)) : (encEC e).size = e.size + 1 := rfl
-@[simp] private theorem a1g_encKEM_size (e : Expr pqxdhOps Γ (B 1568)) : (encKEM e).size = e.size + 1 := rfl
 end A1gAtomicSizeSimp
 
 private theorem fg2InitDsl_size_le (S : Setup) : (fg2InitDsl S).size ≤ 200 := by
@@ -827,30 +953,17 @@ private theorem fgInit2Dsl_size_le (S : Setup) : (fgInit2Dsl S).size ≤ 200 := 
     Expr.listNil, a1g_v_size, a1g_bindV_size, a1g_sampleBoolC_size, Comp.size, Expr.size, a1g_pqxdhOps_opSize, bits_0]
   omega
 
-local macro "a1g_fin_size_simp" : tactic => `(tactic|
-  simp only [fg2FinishDsl, fg2ExtractC, fg2InitDh1CandC, fg2RespCandC, fg2LogScanC, fg2FindMapC, fgFinish2Dsl,
-    fgExtract2C,
-    initDh1Cand2C, respCand2C, logScan2C, findMap2C, fg2PaDh1, fg2PaU, fg2PaV, pa2Dh1, pa2U, pa2V, fsLog, fsBase,
-      fsPows,
-    fsResp, stSpks, stSess, stPrin, sbSpkPk, sbSpkSk, sePeerSpk, seSid, seEkASk, peIkAPk, slice32, bytesEmpty, zero32,
-      natEq,
-    nat2Eq, Expr.noneE, Expr.someE, Expr.boolNot, Expr.boolAnd, Comp.iteC, a1g_v_size, a1g_bindV_size, a1g_letV_size,
-    a1g_caseOptV_size, a1g_findMV_size, a1g_mapMV_size, a1g_foldMV_size, a1g_eCaseOpt_size, a1g_eCaseSum_size,
-      a1g_eFind_size,
-    a1g_eMap_size, a1g_litBytes_size, a1g_bytesTakeK_size, a1g_bytesDrop_size, a1g_bytesLen_size, a1g_bytesBeq_size,
-    a1g_queryPrimC_size, a1g_queryDdh_size, Comp.size, Expr.size, a1g_pqxdhOps_opSize, bits_0])
+private theorem a1g_sum_elim_zero {α β : Type} (x : α ⊕ β) :
+    Sum.elim (fun _ => 0) (fun _ => 0) x = 0 := by
+  cases x <;> rfl
 
 private theorem fg2FinishDsl_size_le (S : Setup) (K : Nat) :
     (fg2FinishDsl S K).size ≤ 10 * bits K + 10 * bits (min K S.N_dh) + 4 * bits (min K S.N_sess_tot) + 800 := by
-  have : bits 32 = 6 ∧ bits 96 = 7 := by decide
-  a1g_fin_size_simp
-  omega
+  rdsl_ub! using [a1g_sum_elim_zero]
 
 private theorem fgFinish2Dsl_size_le (S : Setup) (K : Nat) :
     (fgFinish2Dsl S K).size ≤ 10 * bits K + 10 * bits (min K S.N_dh) + 4 * bits (min K S.N_sess_tot) + 800 := by
-  have : bits 32 = 6 ∧ bits 96 = 7 := by decide
-  a1g_fin_size_simp
-  omega
+  rdsl_ub! using [a1g_sum_elim_zero]
 
 private theorem a1g_firstMsgADE_size {Γ : List (Ty pqSig)} (ikA ikB eph : Expr pqxdhOps Γ (B 32))
     (pq : Expr pqxdhOps Γ (B authMaxWireLen)) :
@@ -862,79 +975,73 @@ private theorem a1g_firstMsgADE_size {Γ : List (Ty pqSig)} (ikA ikB eph : Expr 
   dsimp only [pqxdhOps, Ops.sum, pqBytesOps, pqU32Ops, Sum.elim]
   omega
 
-private theorem hb_32 : bits 32 = 6 := by decide
-private theorem hb_64 : bits 64 = 7 := by decide
-private theorem hb_96 : bits 96 = 7 := by decide
-private theorem hb_128 : bits 128 = 8 := by decide
-private theorem hb_160 : bits 160 = 8 := by decide
-private theorem hb_192 : bits 192 = 8 := by decide
+private theorem a1g_firstMsgADE_size_le {Γ : List (Ty pqSig)} (ikA ikB eph : Expr pqxdhOps Γ (B 32))
+    (pq : Expr pqxdhOps Γ (B authMaxWireLen)) :
+    (firstMsgADE ikA ikB eph pq).size ≤ ikA.size + ikB.size + eph.size + 3 * pq.size + 36 :=
+  le_of_eq (a1g_firstMsgADE_size ikA ikB eph pq)
 
-set_option maxRecDepth 1024 in
-local macro "a1g_fgstep_leaf_size_simp" : tactic => `(tactic|
-  simp (config := { maxSteps := 1000000 }) only [
-    onBaseF, sendGuardE, isAdvPowsC, koskSenderOkPowsC, lookupSpkSkC, mkSecretPosC, mkPairPosC, twoSideC, twoSideOptC,
-    ddhEqC, ddhEqOptC, patchC, rootPatchC, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, fsMk, fsUpd,
-    paU, paV, paDh1, paTI, paTS, fg2PaU, fg2PaV, fg2PaDh1, fg2PaTI, fg2PaSendOpk, fg2PaSendIdx, fg2PaTS, pa2U, pa2V,
-    pa2Role, pa2TS, pa2Dh1, feP1, feP2, feP3, feP4, feSs, feDk, pkP1, pkP2, pkP3, pkP4, pkSs, reRk, rePos, reRk1,
-      reCk,
-    q4, bytesEmpty, slice32, zero32, emptySimE, findHonestC, isAdvRegC, isGameSpkC, isGameOpkC, koskBundleOkC,
-    koskSenderOkC, resolveSigPkC, honestPeerC, hkdfOrRoC, rootRoC, stSecb, stHasWon, stPrin, stSpks, stOpks, stSess,
-    stUsedS, stUsedO, stUsedN, stKyb, stSOE, stSNE, stROE, stRNE, stRo, stRoot, stAdv, stMk, stUpd, seSid, sePeerIk,
-    sePeerSpk, sePeerOpk, sePeerPqspk, seSpkHon, seOpkHon, sePqspkHon, seEkASk, seEphASk, seFresh, seChal, seMk,
-    pmHdr, pmEphAPk, pmPqMsg, pmAeadCt, pmMk, pmUpd, peSecIKA0, peIkAPk, peSecIKAsign, peIkSignPk, peCorrupted, peMk,
-    peUpd, sbSpkSk, sbSpkPk, sbSpkSig, sbPqspkSk, sbPqspkPk, sbPqspkSig, sbRevealed, sbMk, oeOpkSk, oeOpkPk,
-      oeConsumed,
-    oeMk, oeUpd, buIkB, buSpkId, buSpkB, buSpkSig, buOpkB, buPqspkId, buPqspkB, buPqspkSig, buMk, buUpd, hdIkAPk,
-      hdEkAPk,
-    hdSpkId, hdOpkId, hdPqspkId, hdKemCt, hdMk, hdUpd, aNone, aInitPrin, aPk, aCorr, aBundle, aSendFresh,
-      aSendUnfresh,
-    aRecvHonest, aRecvUnfresh, aDrKey, aRootKdf, rs, a1g_firstMsgADE_size, bytes2Eq, emptyAuthStE, isSomeE, getDBytes,
-    optFst, optSnd, dhOptNZ, guardE, kyberCheckE, natEq, nat2Eq, nat3Eq, optBytesEq, optU32Eq, sidEq, kyberEq,
-      nonZero32,
-    buildSecretsE, eLet2, Expr.litUnit, Expr.litBool, Expr.litNat, Expr.noneE, Expr.someE, Expr.boolNot, Expr.boolAnd,
-    Expr.boolOr, Expr.listNil, Expr.listCons, Expr.findBounded, Expr.anyBounded, Expr.mapBounded, Comp.iteC,
-      Comp.caseOptC,
-    Comp.caseSumC, Comp.findBoundedM, Comp.anyBoundedM, Comp.mapBoundedM, Comp.foldBoundedM, a1g_liftChal_size,
-    a1g_v_size, a1g_letC_size, a1g_bindV_size, a1g_letV_size, a1g_caseOptV_size, a1g_caseSumV_size, a1g_findMV_size,
-    a1g_anyMV_size, a1g_mapMV_size, a1g_foldMV_size, a1g_eLet_size, a1g_eCaseOpt_size, a1g_eCaseSum_size,
-      a1g_eFind_size,
-    a1g_eAny_size, a1g_eMap_size, a1g_litBytes_size, a1g_bytesAppend_size, a1g_bytesCons_size, a1g_bytesWiden_size,
-    a1g_bytesTakeK_size, a1g_bytesDrop_size, a1g_bytesLen_size, a1g_bytesBeq_size, a1g_bytesVarint_size,
-      a1g_u32OfNat_size,
-    a1g_u32Beq_size, a1g_sampleBool_size, a1g_sampleBytes32_size, a1g_sampleRandom64_size, a1g_sampleDrKey96_size,
-    a1g_sampleIndex_size, a1g_queryPrim_size, a1g_sampleBoolC_size, a1g_sampleBytes32C_size, a1g_sampleRandom64C_size,
-    a1g_sampleDrKey96C_size, a1g_sampleIndexC_size, a1g_queryPrimC_size, a1g_queryChal_size, a1g_queryDdh_size,
-    a1g_encEC_size, a1g_encKEM_size, Comp.size, Expr.size, a1g_pqxdhOps_opSize, bits_0, bits_1, hb_32, hb_64, hb_96,
-    hb_128, hb_160, hb_192, ↓reduceIte, Bool.false_eq_true])
-
-private def entryMatchesC_sz : Nat :=
-  (entryMatchesC (Γ₁ := [patchKeyTy]) (Γ₂ := [fgPatchEntryTy, patchKeyTy]) (Δ := [fgPatchEntryTy,
-  patchKeyTy]) .vz .vz).size
-@[simp] private theorem entryMatchesC_size_eq {Γ₁ Γ₂ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ]
+private theorem entryMatchesC_size_le {Γ₁ Γ₂ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ]
     (k : Var Γ₁ patchKeyTy) (e : Var Γ₂ fgPatchEntryTy) :
-    (entryMatchesC (Δ := Δ) k e).size = entryMatchesC_sz := by
-  unfold entryMatchesC_sz entryMatchesC
-  a1g_fgstep_leaf_size_simp
-private theorem entryMatchesC_sz_le : entryMatchesC_sz ≤ 800 := by
-  unfold entryMatchesC_sz entryMatchesC
-  a1g_fgstep_leaf_size_simp
-  omega
+    (entryMatchesC (Δ := Δ) k e).size ≤ 800 := by
+  rdsl_ub! using [a1g_liftChal_size, a1g_sum_elim_zero]
 
-private def koskBundleOkPowsC_sz (S : Setup) (K : Nat) : Nat :=
-  (koskBundleOkPowsC (Γ₁ := [authStateTy]) (Γ₂ := [.list (.prod (B 32) (B 32)), authStateTy]) (Γ₃ := [preKeyBundleTy,
-  .list (.prod (B 32) (B 32)), authStateTy]) (Δ := [preKeyBundleTy, .list (.prod (B 32) (B 32)),
-  authStateTy]) S K .vz .vz .vz).size
-@[simp] private theorem koskBundleOkPowsC_size_eq (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)} [Ext Γ₁ Δ]
+private theorem findHonestC_size_le (S : Setup) (K : Nat) {Γ Δ : List (Ty pqSig)} [Ext Γ Δ]
+    (st : Var Γ authStateTy) (ik : Expr pqxdhOps Δ (B 32)) :
+    (findHonestC (Δ := Δ) S K st ik).size ≤ ik.size + bits (min K S.N_dh) + 40 := by
+  rdsl_ub! using [a1g_liftChal_size, a1g_sum_elim_zero]
+
+private theorem resolveSigPkC_size_le (S : Setup) (K : Nat) {Γ Δ : List (Ty pqSig)} [Ext Γ Δ]
+    (st : Var Γ authStateTy) (ik : Expr pqxdhOps Δ (B 32)) :
+    (resolveSigPkC (Δ := Δ) S K st ik).size ≤ ik.size + bits (min K S.N_dh) + 60 := by
+  rdsl_ub! keeping [findHonestC] using [a1g_liftChal_size, a1g_sum_elim_zero, findHonestC_size_le]
+
+private theorem lookupSpkSkC_size_le (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ]
+    (st : Var Γ₁ authStateTy) (pows : Var Γ₂ (.list (.prod (B 32) (B 32)))) (pk : Expr pqxdhOps Δ (B 32)) :
+    (lookupSpkSkC (Δ := Δ) S K st pows pk).size ≤ pk.size + bits K + bits (min K S.N_dh) + 80 := by
+  have hpk : @Expr.size pqSig pqxdhOps Δ (pqPrimIface.dom .pow8) pk = pk.size := rfl
+  simp only [lookupSpkSkC, bindV, findMV, eCaseOpt, eFind, stSpks, sbSpkPk, sbSpkSk,
+    Comp.queryPrim, Comp.findBoundedM, Expr.findBounded, Expr.bytesBeq, Expr.litBytes,
+    Comp.size, Expr.size, v, hpk]
+  rw [show pqxdhOps.opSize (Sum.inl (.eq 32 32)) = 0 from rfl,
+      show pqxdhOps.opSize (Sum.inl (.lit 32 [])) = 0 from rfl]
+  clear * -; omega
+
+private theorem mkSecretPosC_size_le {Δ : List (Ty pqSig)} (z : Expr pqxdhOps Δ (B 32)) :
+    (mkSecretPosC z).size ≤ z.size + 25 := by
+  rdsl_ub! using [a1g_liftChal_size, a1g_sum_elim_zero]
+
+private theorem twoSideC_size_le {Δ : List (Ty pqSig)} (a : Expr pqxdhOps Δ quadTy) :
+    (twoSideC a).size ≤ a.size + 120 := by
+  rdsl_ub! keeping [mkSecretPosC] using [a1g_liftChal_size, a1g_sum_elim_zero, mkSecretPosC_size_le]
+
+private theorem twoSideOptC_size_le {Δ : List (Ty pqSig)} (o : Expr pqxdhOps Δ (.opt quadTy)) :
+    (twoSideOptC o).size ≤ o.size + 140 := by
+  rdsl_ub! keeping [twoSideC] using [a1g_liftChal_size, a1g_sum_elim_zero, twoSideC_size_le]
+
+private theorem patchC_size_le (maxLen : Nat) {Γ₁ Δ : List (Ty pqSig)} [Ext Γ₁ Δ]
+    (k : Var Γ₁ patchKeyTy) (L : Expr pqxdhOps Δ (.list fgPatchEntryTy)) :
+    (patchC (Δ := Δ) maxLen k L).size ≤ L.size + bits maxLen + 860 := by
+  rdsl_ub! keeping [entryMatchesC] using [a1g_liftChal_size, a1g_sum_elim_zero, entryMatchesC_size_le]
+
+private theorem rootPatchC_size_le (maxLen : Nat) {Δ : List (Ty pqSig)}
+    (rk : Expr pqxdhOps Δ (B 32)) (pos : Expr pqxdhOps Δ fgPosTy) (L : Expr pqxdhOps Δ (.list rootEntryTy)) :
+    (rootPatchC maxLen rk pos L).size ≤ rk.size + pos.size + L.size + bits maxLen + 260 := by
+  rdsl_ub! using [a1g_liftChal_size, a1g_sum_elim_zero]
+
+private theorem sendGuardE_size_le {Γ : List (Ty pqSig)} (opk : Bool) (x : Expr pqxdhOps Γ sendQTy) :
+    (sendGuardE opk x).size ≤ x.size + 20 := by
+  cases opk <;> rdsl_ub! using [a1g_sum_elim_zero]
+
+private theorem koskSenderOkPowsC_size_le (S : Setup) (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ]
+    (st : Var Γ₁ authStateTy) (pows : Var Γ₂ (.list (.prod (B 32) (B 32)))) (ik : Expr pqxdhOps Δ (B 32)) :
+    (koskSenderOkPowsC (Δ := Δ) S K st pows ik).size ≤ ik.size + bits K + bits (min K S.N_dh) + 80 := by
+  rdsl_ub! keeping [findHonestC] using [a1g_liftChal_size, a1g_sum_elim_zero, findHonestC_size_le]
+
+private theorem koskBundleOkPowsC_size_le (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)} [Ext Γ₁ Δ]
     [Ext Γ₂ Δ] [Ext Γ₃ Δ] (st : Var Γ₁ authStateTy) (pows : Var Γ₂ (.list (.prod (B 32) (B 32))))
     (bu : Var Γ₃ preKeyBundleTy) :
-    (koskBundleOkPowsC (Δ := Δ) S K st pows bu).size = koskBundleOkPowsC_sz S K := by
-  unfold koskBundleOkPowsC_sz koskBundleOkPowsC
-  a1g_fgstep_leaf_size_simp
-private theorem koskBundleOkPowsC_sz_le (S : Setup) (K : Nat) :
-    koskBundleOkPowsC_sz S K ≤ 3 * bits K + 3 * bits (min K S.N_dh) + 200 := by
-  unfold koskBundleOkPowsC_sz koskBundleOkPowsC
-  a1g_fgstep_leaf_size_simp
-  omega
+    (koskBundleOkPowsC (Δ := Δ) S K st pows bu).size ≤ 3 * bits K + 3 * bits (min K S.N_dh) + 200 := by
+  rdsl_ub! keeping [findHonestC] using [a1g_liftChal_size, a1g_sum_elim_zero, findHonestC_size_le]
 
 private theorem a1g_caseSumV_v_size_le {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T} {Γs Γ : List (Ty pqSig)}
     [Ext Γs Γ] {τ₁ τ₂ τ : Ty pqSig}
@@ -953,102 +1060,83 @@ private theorem a1g_onBaseF_size_le {Γ₁ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] 
   omega
 private theorem a1g_ret_aNone_size_le {Γ₁ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] (sim : Var Γ₁ fgSimTy) :
     ((Comp.ret (.pair aNone (v sim)) : CG Δ RSF)).size ≤ 50 := by
-  a1g_fgstep_leaf_size_simp
-  omega
+  rdsl_ub! using [a1g_sum_elim_zero]
 
 private theorem fgInitPrinC_size_le (K : Nat) {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ]
     (pa : Var Γ₁ paramsTy) (sim : Var Γ₂ fgSimTy) (u : Var Γ₃ .nat) :
     (fgInitPrinC (Δ := Δ) K pa sim u).size ≤ bits K + 300 := by
-  unfold fgInitPrinC
-  a1g_fgstep_leaf_size_simp
-  omega
+  rdsl_ub! using [a1g_liftChal_size, a1g_sum_elim_zero]
 private theorem fgGenSpkC_size_le (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ]
     [Ext Γ₃ Δ] (pa : Var Γ₁ paramsTy) (sim : Var Γ₂ fgSimTy) (x : Var Γ₃ (.prod .nat .nat)) :
     (fgGenSpkC (Δ := Δ) S K pa sim x).size ≤ 2 * bits K + bits (nRecvEff S) + 400 := by
-  unfold fgGenSpkC
-  a1g_fgstep_leaf_size_simp
-  omega
+  rdsl_ub! using [a1g_liftChal_size, a1g_sum_elim_zero]
 private theorem fg2InitPrinC_size_le (K : Nat) {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ]
     (pa : Var Γ₁ fg2ParamsTy) (sim : Var Γ₂ fgSimTy) (u : Var Γ₃ .nat) :
     (fg2InitPrinC (Δ := Δ) K pa sim u).size ≤ bits K + 300 := by
-  unfold fg2InitPrinC
-  a1g_fgstep_leaf_size_simp
-  omega
+  rdsl_ub! using [a1g_liftChal_size, a1g_sum_elim_zero]
 private theorem fg2GenSpkC_size_le (K : Nat) {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ]
     (pa : Var Γ₁ fg2ParamsTy) (sim : Var Γ₂ fgSimTy) (x : Var Γ₃ (.prod .nat .nat)) :
     (fg2GenSpkC (Δ := Δ) K pa sim x).size ≤ 2 * bits K + 400 := by
-  unfold fg2GenSpkC
-  a1g_fgstep_leaf_size_simp
-  omega
+  rdsl_ub! using [a1g_liftChal_size, a1g_sum_elim_zero]
 private theorem fgInitPrin2C_size_le (K : Nat) {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ]
     (pa : Var Γ₁ a1gParams2Ty) (sim : Var Γ₂ fgSimTy) (u : Var Γ₃ .nat) :
     (fgInitPrin2C (Δ := Δ) K pa sim u).size ≤ bits K + 300 := by
-  unfold fgInitPrin2C
-  a1g_fgstep_leaf_size_simp
-  omega
+  rdsl_ub! using [a1g_liftChal_size, a1g_sum_elim_zero]
 private theorem fgGenSpk2C_size_le (K : Nat) {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ]
     (pa : Var Γ₁ a1gParams2Ty) (sim : Var Γ₂ fgSimTy) (x : Var Γ₃ (.prod .nat .nat)) :
     (fgGenSpk2C (Δ := Δ) K pa sim x).size ≤ 2 * bits K + 400 := by
-  unfold fgGenSpk2C
-  a1g_fgstep_leaf_size_simp
-  omega
+  rdsl_ub! using [a1g_liftChal_size, a1g_sum_elim_zero]
 private theorem corruptB_size_le (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ] (st : Var Γ₁ authStateTy)
     (u : Var Γ₂ .nat) :
     (corruptB (Δ := Δ) K st u).size ≤ 2 * bits K + 350 := by
-  unfold corruptB
-  a1g_fgstep_leaf_size_simp
-  omega
+  rdsl_ub! using [a1g_liftChal_size, a1g_sum_elim_zero]
 private theorem genOpkB_size_le (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ] (st : Var Γ₁ authStateTy)
     (x : Var Γ₂ (.prod .nat (.prod .nat .nat))) :
     (genOpkB (Δ := Δ) K st x).size ≤ bits K + 350 := by
-  unfold genOpkB
-  a1g_fgstep_leaf_size_simp
-  omega
+  rdsl_ub! using [a1g_liftChal_size, a1g_sum_elim_zero]
 private theorem fgRoC_size_le (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ] (sim : Var Γ₁ fgSimTy)
     (sec : Var Γ₂ (B 192)) :
     (fgRoC (Δ := Δ) K sim sec).size ≤ 2 * bits K + 1300 := by
-  unfold fgRoC
-  a1g_fgstep_leaf_size_simp
-  simp only [entryMatchesC_size_eq]
-  have := entryMatchesC_sz_le
-  omega
+  rdsl_ub! keeping [patchC, mkSecretPosC] using [a1g_liftChal_size, a1g_sum_elim_zero, patchC_size_le, mkSecretPosC_size_le]
 private theorem fgRoRootC_size_le (K : Nat) {Γ₁ Γ₂ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ] (sim : Var Γ₁ fgSimTy)
     (x : Var Γ₂ (.prod (B 32) (B 32))) :
     (fgRoRootC (Δ := Δ) K sim x).size ≤ bits K + 450 := by
-  unfold fgRoRootC
-  a1g_fgstep_leaf_size_simp
-  omega
+  rdsl_ub! keeping [rootPatchC, mkSecretPosC] using [a1g_liftChal_size, a1g_sum_elim_zero, rootPatchC_size_le, mkSecretPosC_size_le]
 private theorem fgRegisterC_size_le {Γ₁ Γ₂ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ] (sim : Var Γ₁ fgSimTy)
     (sk : Var Γ₂ (B 32)) :
     (fgRegisterC (Δ := Δ) sim sk).size ≤ 300 := by
-  unfold fgRegisterC
-  a1g_fgstep_leaf_size_simp
-  omega
+  rdsl_ub! using [a1g_liftChal_size, a1g_sum_elim_zero]
 private theorem fgRecvB_size_le (S : Setup) (K : Nat) (opk : Bool) {Γ₁ Γ₂ Δ : List (Ty pqSig)} [Ext Γ₁ Δ] [Ext Γ₂ Δ]
     (sim : Var Γ₁ fgSimTy) (x : Var Γ₂ recvQTy) :
     (fgRecvB (Δ := Δ) S K opk sim x).size ≤ 10 * bits K + 2 * bits (min K S.N_dh) + 3100 := by
-  cases opk <;> (
-    unfold fgRecvB fgRecvC
-    a1g_fgstep_leaf_size_simp
-    simp only [entryMatchesC_size_eq]
-    have := entryMatchesC_sz_le
-    omega)
+  cases opk <;> rdsl_ub! keeping [koskSenderOkPowsC, findHonestC, twoSideC, twoSideOptC, patchC, mkSecretPosC, rootPatchC, firstMsgADE]
+    using [a1g_liftChal_size, a1g_sum_elim_zero, koskSenderOkPowsC_size_le, findHonestC_size_le,
+      twoSideC_size_le, twoSideOptC_size_le, patchC_size_le, mkSecretPosC_size_le, rootPatchC_size_le, a1g_firstMsgADE_size_le]
 private theorem fgSendC_size_le (S : Setup) (K : Nat) (opk : Bool) {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)} [Ext Γ₁ Δ]
     [Ext Γ₂ Δ] [Ext Γ₃ Δ] (pa : Var Γ₁ paramsTy) (sim : Var Γ₂ fgSimTy) (x : Var Γ₃ sendQTy) :
     (fgSendC (Δ := Δ) S K opk pa sim x).size ≤ 10 * bits K + 6 * bits (min K S.N_dh) + bits (nSendOpkEff S) + bits
     (nSendNoOpkEff S) + bits S.N_send_opk_tot + 3600 := by
-  cases opk <;> (unfold fgSendC; a1g_fgstep_leaf_size_simp; simp only [entryMatchesC_size_eq,
-    koskBundleOkPowsC_size_eq]; have := entryMatchesC_sz_le; have := koskBundleOkPowsC_sz_le S K; omega)
+  cases opk <;> rdsl_ub! keeping [sendGuardE, findHonestC, koskBundleOkPowsC, resolveSigPkC, lookupSpkSkC,
+      twoSideC, twoSideOptC, patchC, mkSecretPosC, rootPatchC, firstMsgADE]
+    using [a1g_liftChal_size, a1g_sum_elim_zero, sendGuardE_size_le, findHonestC_size_le, koskBundleOkPowsC_size_le,
+      resolveSigPkC_size_le, lookupSpkSkC_size_le, twoSideC_size_le, twoSideOptC_size_le, patchC_size_le,
+      mkSecretPosC_size_le, rootPatchC_size_le, a1g_firstMsgADE_size_le]
 private theorem fg2SendC_size_le (S : Setup) (K : Nat) (opk : Bool) {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)} [Ext Γ₁ Δ]
     [Ext Γ₂ Δ] [Ext Γ₃ Δ] (pa : Var Γ₁ fg2ParamsTy) (sim : Var Γ₂ fgSimTy) (x : Var Γ₃ sendQTy) :
     (fg2SendC (Δ := Δ) S K opk pa sim x).size ≤ 10 * bits K + 6 * bits (min K S.N_dh) + 3600 := by
-  cases opk <;> (unfold fg2SendC; a1g_fgstep_leaf_size_simp; simp only [entryMatchesC_size_eq,
-    koskBundleOkPowsC_size_eq]; have := entryMatchesC_sz_le; have := koskBundleOkPowsC_sz_le S K; omega)
+  cases opk <;> rdsl_ub! keeping [sendGuardE, findHonestC, koskBundleOkPowsC, resolveSigPkC, lookupSpkSkC,
+      twoSideC, twoSideOptC, patchC, mkSecretPosC, rootPatchC, firstMsgADE]
+    using [a1g_liftChal_size, a1g_sum_elim_zero, sendGuardE_size_le, findHonestC_size_le, koskBundleOkPowsC_size_le,
+      resolveSigPkC_size_le, lookupSpkSkC_size_le, twoSideC_size_le, twoSideOptC_size_le, patchC_size_le,
+      mkSecretPosC_size_le, rootPatchC_size_le, a1g_firstMsgADE_size_le]
 private theorem fgSend2C_size_le (S : Setup) (K : Nat) (opk : Bool) {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)} [Ext Γ₁ Δ]
     [Ext Γ₂ Δ] [Ext Γ₃ Δ] (pa : Var Γ₁ a1gParams2Ty) (sim : Var Γ₂ fgSimTy) (x : Var Γ₃ sendQTy) :
     (fgSend2C (Δ := Δ) S K opk pa sim x).size ≤ 10 * bits K + 6 * bits (min K S.N_dh) + 3600 := by
-  cases opk <;> (unfold fgSend2C; a1g_fgstep_leaf_size_simp; simp only [entryMatchesC_size_eq,
-    koskBundleOkPowsC_size_eq]; have := entryMatchesC_sz_le; have := koskBundleOkPowsC_sz_le S K; omega)
+  cases opk <;> rdsl_ub! keeping [sendGuardE, findHonestC, koskBundleOkPowsC, resolveSigPkC, lookupSpkSkC,
+      twoSideC, twoSideOptC, patchC, mkSecretPosC, rootPatchC, firstMsgADE]
+    using [a1g_liftChal_size, a1g_sum_elim_zero, sendGuardE_size_le, findHonestC_size_le, koskBundleOkPowsC_size_le,
+      resolveSigPkC_size_le, lookupSpkSkC_size_le, twoSideC_size_le, twoSideOptC_size_le, patchC_size_le,
+      mkSecretPosC_size_le, rootPatchC_size_le, a1g_firstMsgADE_size_le]
 
 local macro "a1g_step11_chain" S:ident "," K:ident "," hI:term "," hG:term "," hST:term "," hSF:term : tactic =>
   `(tactic|
@@ -1091,50 +1179,25 @@ private theorem fgStep2C_size_le (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Δ : L
     fgSend2C_size_le S K true pa sim _, fgSend2C_size_le S K false pa sim _
   omega
 
-local macro "a1g_step_size_simp" : tactic => `(tactic|
-  simp only [a1gStepC, a1gPreC, a1gInitPrinC, a1gGenSpkC, a1gStep2C, a1gPre2C, a1gInitPrin2C, a1gGenSpk2C,
-    a1g_liftGdhComp_size, a1g_sigChalQ_dsl_size, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, fsMk, fsUpd,
-    paU, paV, paDh1, paTI, paTS, pa2U, pa2V, pa2Role, pa2TS, pa2Dh1, stSecb, stHasWon, stPrin, stSpks, stOpks, stSess,
-    stUsedS, stUsedO, stUsedN, stKyb, stSOE, stSNE, stROE, stRNE, stRo, stRoot, stAdv, stMk, stUpd, peSecIKA0,
-      peIkAPk,
-    peSecIKAsign, peIkSignPk, peCorrupted, peMk, peUpd, sbSpkSk, sbSpkPk, sbSpkSig, sbPqspkSk, sbPqspkPk, sbPqspkSig,
-    sbRevealed, sbMk, buIkB, buSpkId, buSpkB, buSpkSig, buOpkB, buPqspkId, buPqspkB, buPqspkSig, buMk, aNone,
-      aInitPrin,
-    aBundle, natEq, nat2Eq, Expr.litUnit, Expr.litBool, Expr.litNat, Expr.noneE, Expr.someE, Expr.boolNot,
-      Expr.boolAnd,
-    Expr.boolOr, Expr.listNil, Expr.listCons, Comp.iteC, a1g_v_size, a1g_letC_size, a1g_bindV_size, a1g_letV_size,
-    a1g_caseOptV_size, a1g_caseSumV_size, a1g_eCaseOpt_size, a1g_eCaseSum_size, a1g_eFind_size, a1g_eAny_size,
-    a1g_litBytes_size, a1g_u32OfNat_size, a1g_sampleBytes32C_size, a1g_sampleRandom64C_size, a1g_queryPrimC_size,
-    a1g_encEC_size, a1g_encKEM_size, Comp.size, Expr.size, a1g_pqxdhOps_opSize, bits_0, bits_1])
-
 theorem a1gStepC_size_le (S : Setup) (K : Nat) {Γs Γq Δ : List (Ty pqSig)} [Ext Γs Δ] [Ext Γq Δ] (st : Var Γs a1gStTy)
     (q : Var Γq authQueryTy) :
     (a1gStepC S K (Δ := Δ) st q).size ≤ 115 * bits K + 50 * bits S.N_dh + 15 * bits S.N_sess_tot + 20000 := by
   have := bits_mono (nRecvEff_le_N_dh S)
-  have := fgStepC_size_le S K (Γ₁ := paramsTy :: Δ) (Γ₂ := fgSimTy :: paramsTy :: Δ) (Γ₃ := Γq)
-    (Δ := .unit :: (.sum RSB .unit) :: .nat :: fgSimTy :: paramsTy :: Δ) .vz .vz q
-  a1g_step_size_simp
-  omega
+  rdsl_ub! keeping [fgStepC] using [a1g_liftGdhComp_size, a1g_sigChalQ_dsl_size, a1g_sum_elim_zero, fgStepC_size_le]
 
 private theorem a1gStep2C_size_le (S : Setup) (K : Nat) {Γs Γq Δ : List (Ty pqSig)} [Ext Γs Δ] [Ext Γq Δ]
     (st : Var Γs a1g2StTy) (q : Var Γq authQueryTy) :
     (a1gStep2C S K (Δ := Δ) st q).size ≤ 115 * bits K + 45 * bits (min K S.N_dh) + 20000 := by
-  have := fgStep2C_size_le S K (Γ₁ := a1gParams2Ty :: Δ) (Γ₂ := fgSimTy :: a1gParams2Ty :: Δ) (Γ₃ := Γq)
-    (Δ := .unit :: (.sum RSB .unit) :: .nat :: fgSimTy :: a1gParams2Ty :: Δ) .vz .vz q
-  a1g_step_size_simp
-  omega
+  rdsl_ub! keeping [fgStep2C] using [a1g_liftGdhComp_size, a1g_sigChalQ_dsl_size, a1g_sum_elim_zero, fgStep2C_size_le]
 
 private theorem a1g_fgAuthGapDhProg_size_le_clamped (S : Setup) (K : Nat) :
     (fgAuthGapDhProg S K).size ≤ 120 * bits K + 60 * bits (min K S.N_dh) + 20 * bits
     (min K S.N_sess_tot) + 20000 := by
-  have := fg2InitDsl_size_le S
-  have := fg2FinishDsl_size_le S K
-  have := fg2StepC_size_le S K (Γ₁ := fg2ParamsTy :: [fg2GsTy,
-    authQueryTy]) (Γ₂ := fgSimTy :: fg2ParamsTy :: [fg2GsTy, authQueryTy]) (Γ₃ := [fg2GsTy,
-    authQueryTy]) (Δ := fgSimTy :: fg2ParamsTy :: [fg2GsTy, authQueryTy]) .vz .vz (.vs .vz)
-  simp only [CostedReduction.size, fgAuthGapDhProg, fg2HandleDsl, authCodec, fg2PaDh1, fg2PaTI, fsBase, stPrin,
-    peCorrupted, aNone, natEq, Expr.litBool, Expr.boolAnd, Comp.iteC, a1g_v_size, a1g_bindV_size, a1g_letV_size,
-    a1g_eCaseOpt_size, a1g_eFind_size, Comp.size, Expr.size, a1g_pqxdhOps_opSize]
+  have hI := fg2InitDsl_size_le S
+  have hF := fg2FinishDsl_size_le S K
+  have hH : (fg2HandleDsl S K).size ≤ 106 * bits K + 45 * bits (min K S.N_dh) + 18800 := by
+    rdsl_ub! keeping [fg2StepC] using [fg2StepC_size_le, a1g_sum_elim_zero]
+  change (fg2InitDsl S).size + (fg2HandleDsl S K).size + (fg2FinishDsl S K).size ≤ _
   omega
 
 theorem fgAuthGapDhProg_size_le_v2 (S : Setup) (K : Nat) : (fgAuthGapDhProg S K).size ≤ 200 * bits K + 20000 := by

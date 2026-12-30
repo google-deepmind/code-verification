@@ -166,17 +166,26 @@ theorem pos_unfold (e2 m sh : Nat) (ab : Bool) :
 
 /-- `10^q ≤ 2^e2 < 10^(q+1)`, `q ≤ e2` and `q < 32` for every `e2 < 103`. -/
 @[expose] def posRange (e2 : Nat) : Bool :=
-  decide (10 ^ log10Pow2 e2 ≤ 2 ^ e2) && decide (2 ^ e2 < 10 ^ (log10Pow2 e2 + 1)) &&
-    decide (log10Pow2 e2 ≤ e2) && decide (log10Pow2 e2 < 32)
+  withNat (log10Pow2 e2) fun q =>
+  withNat (2 ^ e2) fun p2 =>
+  Nat.ble (10 ^ q) p2 && Nat.blt p2 (10 ^ (q + 1)) &&
+    Nat.ble q e2 && Nat.blt q 32
 
-set_option maxRecDepth 100000 in
-theorem posRange_all : allBelow posRange 103 = true := by decide +kernel
+private theorem posRange_c1 : checkRange posRange 0 35 = true := by decide +kernel
+private theorem posRange_c2 : checkRange posRange 35 35 = true := by decide +kernel
+private theorem posRange_c3 : checkRange posRange 70 33 = true := by decide +kernel
+
+theorem posRange_all : allBelow posRange 103 = true :=
+  allBelow_of_checkRange <|
+    checkRange_add posRange 0 70 33
+      (checkRange_add posRange 0 35 35 posRange_c1 posRange_c2)
+      posRange_c3
 
 theorem pos_range (e2 : Nat) (he : e2 < 103) :
     10 ^ log10Pow2 e2 ≤ 2 ^ e2 ∧ 2 ^ e2 < 10 ^ (log10Pow2 e2 + 1) ∧ log10Pow2 e2 ≤ e2 ∧
       log10Pow2 e2 < 32 := by
   have h := allBelow_spec posRange_all he
-  simp only [posRange, Bool.and_eq_true, decide_eq_true_eq] at h
+  simp only [posRange, withNat_eq, Bool.and_eq_true, Nat.ble_eq, Nat.blt_eq] at h
   exact ⟨h.1.1.1, h.1.1.2, h.1.2, h.2⟩
 
 theorem pP_eq (e2 v : Nat) (he : e2 < 103) (hv : v ≤ 2 ^ 26) :

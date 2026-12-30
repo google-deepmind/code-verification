@@ -280,6 +280,7 @@ private theorem merge_prog_linked {onExit : ProcessOutcome → Prop} {pl : LinkP
   have hChk : checkArm64Atom kind.atom prostInt32Merge_ccTable prostInt32Merge_hints kind.l1 = true := by
     cases kind; exact prostInt32Merge_atom_ok; exact prostUint64Merge_atom_ok
   have hNoTls : fnUsesTlsBase kind.l1 = false := by cases kind <;> (dsimp only [MergeKind.l1]; decide)
+  have hNoStxr : ProofLib.V4.fnHasNoStoreExcl kind.l1 = true := by cases kind <;> (dsimp only [MergeKind.l1]; decide +kernel)
   have hNoJump : kind.atom.relocs.all (fun r => r.kind != .jump26) = true := by
     cases kind <;> (dsimp only [MergeKind.atom]; decide)
   have hL1Eq : kind.l1 = mergeFnOf kind.b7 kind.b14 := by cases kind <;> rfl
@@ -301,6 +302,7 @@ private theorem merge_prog_linked {onExit : ProcessOutcome → Prop} {pl : LinkP
         · exact ⟨rfl, by simpa [mergeExt, mergeSymAddr, LinkPlacement.resolveTarget, LinkPlacement.targetBase, BitVec.add_zero] using hEnvCalls 1 2 calleeCc sig spec hLk hSig hCall⟩
         · exact ⟨rfl, by simpa [mergeExt, mergeSymAddr, decodeVarintSlowSym] using hEnvCalls 2 3 calleeCc sig spec hLk hSig hCall⟩)
     (hTailTop := Or.inr (Or.inl hNoJump))
+    (hNoStxr := hNoStxr)
   dsimp only [mergeExt, mergeSymAddr, mergeStackOf, prostInt32Merge_hints] at hLowerL1 ⊢
   simpa only [hL1Eq] using hLowerL1
 

@@ -11,7 +11,6 @@ module
 
 public import VerifiedLibraries.RustStd.Proofs.Collections.BTreeSetDefs
 import ProofLib.Arm64.Sep.Tactics
-import ProofLib.Arm64.IPM
 
 /-!
 # Budget Predicates, Pure Split Lemmas, & Spatial Helpers for `BTreeSet<usize>::insert`

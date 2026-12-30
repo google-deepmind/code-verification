@@ -13,7 +13,6 @@ public import ProofLib.Arm64.Logic
 public import ProofLib.Arm64.ABI.V2
 public import VerifiedLibraries.Libcxx.Proofs.Pure.Introsort
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.Pod16Defs
-import ProofLib.Arm64.IPM
 
 /-!
 # `CallSpec` Contracts for LLVM 22 `libc++` 16-Byte Slice Sort (Inlined Lexicographical Comparator)

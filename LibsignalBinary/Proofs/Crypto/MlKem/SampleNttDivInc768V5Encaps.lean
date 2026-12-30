@@ -35,6 +35,8 @@ import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1V5Sample
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SampleNttLoop.PureSpec
 import LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5SymEngine
 import LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5RejKeccak
+import LibsignalBinary.Proofs.Common.FastSep
+import LibsignalBinary.Proofs.Common.RflKernel
 
 /-!
 # ProofLib V5 SampleNTT Divergence for ML-KEM-768 `encapsulate1`
@@ -42,11 +44,13 @@ import LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5RejKeccak
 Proves `step_encaps1_diverge_execAt_of_onStop` for `mlkem768::incremental::encapsulate1`
 (`cryptoMlKemEncaps1Top_l1` calling `mlkemV5Encaps1_l1`) directly in ProofLib V5 using
 coinductive partial correctness (`wpBlockPartial`,
-`arm64AtomBridge_abiLowerSoundPartialNoTpidrWith_liveVeneers`, and
-`AtomSep.ExecAt.stop_of_partial_false`), with zero legacy AtomSep stepping dependencies.
+`arm64AtomBridge_abiLowerSoundPartialMonNoTpidrWith_liveVeneers`, and
+`AtomSep.ExecAt.stop_of_partial_false_mt`), with zero legacy AtomSep stepping dependencies.
 -/
 
 namespace LibsignalBinary.Proofs.Crypto.MlKem.SampleNttDivInc768V5Encaps
+open scoped LibsignalBinary.Proofs.Common.FastSep
+open scoped LibsignalBinary.Proofs.Common.RflKernel
 
 open Arm64 (State Program Steps)
 open AsmCore (leBytes64 leBytes128 word64OfBytesLE word128OfBytesLE)
@@ -54,7 +58,7 @@ open AsmCore.Process (ProcessOutcome)
 open AtomSep (Dfrac MachineRegs SepProp SepNoStop SepPersistent StackBelow
   CodeAtomLoaded RODataAtomLoaded
   AbiFlavor AbiSpec AbiCallOk ExecAt
-  emp ptsTo ptsToUninit regsOwn stopAllowed partialStop
+  emp ptsTo ptsToUninit regsOwn stopAllowed partialStopMon stopAllowedMon
   Entails
   sepConj_mono sepConj_comm sepConj_assoc emp_sepConj sepConj_emp
   pure_sepConj_elim_left pure_sepConj_intro_left false_elim
@@ -504,16 +508,36 @@ private def cfgB34 : KeccakLoopCfg := KeccakLoopCfg.ofKeccakLoopSpec specB34
 private def cfgB89 : KeccakLoopCfg := KeccakLoopCfg.ofKeccakLoopSpec specB89
 private def cfgB95 : KeccakLoopCfg := KeccakLoopCfg.ofKeccakLoopSpec specB95
 
-private theorem check_cfgB9 : checkKeccak24Flat mlkemV5Encaps1_l1 9 13 16896 cfgB9 10 = true := by decide
-private theorem check_cfgB14 : checkKeccak24Flat mlkemV5Encaps1_l1 14 18 16896 cfgB14 10 = true := by decide
-private theorem check_cfgB19 : checkKeccak24Flat mlkemV5Encaps1_l1 19 23 16896 cfgB19 10 = true := by decide
-private theorem check_cfgB24 : checkKeccak24Flat mlkemV5Encaps1_l1 24 28 16896 cfgB24 10 = true := by decide
-private theorem check_cfgB29 : checkKeccak24Flat mlkemV5Encaps1_l1 29 33 16896 cfgB29 10 = true := by decide
-private theorem check_cfgB34 : checkKeccak24Flat mlkemV5Encaps1_l1 34 38 16896 cfgB34 10 = true := by decide
-private theorem check_cfgB89 : checkKeccak24Flat mlkemV5Encaps1_l1 89 93 16896 cfgB89 10 = true := by decide
-private theorem check_cfgB95 : checkKeccak24Flat mlkemV5Encaps1_l1 95 99 16896 cfgB95 10 = true := by decide
+private def encForceNat {β : Type} (n : Nat) (k : Nat → β) : β :=
+  match n with | 0 => k 0 | m + 1 => k (m + 1)
 
-/-! ### Section 4: Shared `MlKemV5RejKeccak` 24-byte Rejection Sampling DAG & Loops -/
+private theorem encForceNat_eq {β : Type} (n : Nat) (k : Nat → β) : encForceNat n k = k n := by
+  cases n <;> rfl
+
+private def encForceIdxTree {α β : Type} : ProofLib.Arm64.V4.IdxTree α → (ProofLib.Arm64.V4.IdxTree α → β) → β
+  | .empty, k => k .empty
+  | .leaf a, k => k (.leaf a)
+  | .node s l r, k => encForceNat s fun s' => encForceIdxTree l fun l' => encForceIdxTree r fun r' => k (.node s' l' r')
+
+private theorem encForceIdxTree_eq {α β : Type} :
+    ∀ (t : ProofLib.Arm64.V4.IdxTree α) (k : ProofLib.Arm64.V4.IdxTree α → β), encForceIdxTree t k = k t
+  | .empty, _ => rfl
+  | .leaf _, _ => rfl
+  | .node s l r, k => by dsimp only [encForceIdxTree]; rw [encForceNat_eq, encForceIdxTree_eq l, encForceIdxTree_eq r]
+
+private def encaps1BlkTree : ProofLib.Arm64.V4.IdxTree V4Block :=
+  MlKemV5SymEngine.idxTreeOfList mlkemV5Encaps1_l1.blocks
+
+private theorem encaps1BlkTree_get? (bid : BlockId) :
+    encaps1BlkTree.get? bid = mlkemV5Encaps1_l1.blocks[bid]? :=
+  MlKemV5SymEngine.get?_idxTreeOfList mlkemV5Encaps1_l1.blocks bid
+
+private def checkKeccak24FlatWith (bt : ProofLib.Arm64.V4.IdxTree V4Block)
+    (bid exitBid : BlockId) (stkLen : Nat) (cfg : KeccakLoopCfg) (fuel : Nat := 10) : Bool :=
+  cfg.flatValid stkLen &&
+  MlKemV5RejKeccak.simKeccak24ChainFast bt bid exitBid cfg fuel bid
+    (MlKemV5RejKeccak.ChunkEnv.ofArgs (cfg.params.map (fun p => .base p.initKVal)))
+    (KeccakNeonPermute.initSymSlots 0 cfg.inSlots)
 
 private def rejInitEnv (nPre : Nat) : List RVal :=
   (List.range nPre).map .pass ++ [.sampled, .slotPtr, .ldAddr 11, .pass nPre]
@@ -525,12 +549,92 @@ private def encaps1RejTopoOffs : List Nat :=
   [0, 1, 2, 3, 4, 5, 20, 6, 21, 7, 22, 8, 23, 9, 24, 10, 25, 11, 26, 12, 27, 13, 28,
    14, 29, 15, 30, 16, 31, 17, 32, 18, 19, 33]
 
+private def checkRejDagWith (bt : ProofLib.Arm64.V4.IdxTree V4Block) (base nPre : Nat) : Bool :=
+  let exitEnv := rejExitEnv nPre
+  let initEnv := rejInitEnv nPre
+  let topoBids := encaps1RejTopoOffs.map (· + (base + 3))
+  if !exitEnv.all RVal.isLive then false
+  else
+    match MlKemV5RejKeccak.buildRejRankTrie topoBids 0 MlKemV5SymEngine.NatTrie.empty with
+    | none => false
+    | some rank =>
+      match rank.get? (base + 3) with
+      | none => false
+      | some _ =>
+        let init : MlKemV5RejKeccak.RejNode :=
+          { bid := base + 3, envIn := initEnv, stage := 0, pend := none, accIsZero := true }
+        MlKemV5RejKeccak.checkRejTopoFast bt base exitEnv rank 0
+          (MlKemV5SymEngine.NatTrie.empty.set (base + 3) (some init)) topoBids
+
+private theorem check_keccak_rej_all :
+    (checkKeccak24FlatWith encaps1BlkTree 9 13 16896 cfgB9 10 &&
+     checkKeccak24FlatWith encaps1BlkTree 14 18 16896 cfgB14 10 &&
+     checkKeccak24FlatWith encaps1BlkTree 19 23 16896 cfgB19 10 &&
+     checkKeccak24FlatWith encaps1BlkTree 24 28 16896 cfgB24 10 &&
+     checkKeccak24FlatWith encaps1BlkTree 29 33 16896 cfgB29 10 &&
+     checkKeccak24FlatWith encaps1BlkTree 34 38 16896 cfgB34 10 &&
+     checkKeccak24FlatWith encaps1BlkTree 89 93 16896 cfgB89 10 &&
+     checkKeccak24FlatWith encaps1BlkTree 95 99 16896 cfgB95 10 &&
+     checkRejDagWith encaps1BlkTree 46 36 &&
+     checkRejDagWith encaps1BlkTree 103 35) = true := by
+  have h : encForceIdxTree encaps1BlkTree (fun bt =>
+      checkKeccak24FlatWith bt 9 13 16896 cfgB9 10 &&
+      checkKeccak24FlatWith bt 14 18 16896 cfgB14 10 &&
+      checkKeccak24FlatWith bt 19 23 16896 cfgB19 10 &&
+      checkKeccak24FlatWith bt 24 28 16896 cfgB24 10 &&
+      checkKeccak24FlatWith bt 29 33 16896 cfgB29 10 &&
+      checkKeccak24FlatWith bt 34 38 16896 cfgB34 10 &&
+      checkKeccak24FlatWith bt 89 93 16896 cfgB89 10 &&
+      checkKeccak24FlatWith bt 95 99 16896 cfgB95 10 &&
+      checkRejDagWith bt 46 36 &&
+      checkRejDagWith bt 103 35) = true := by
+    rfl_kernel
+  rw [encForceIdxTree_eq] at h
+  exact h
+
+private theorem check_cfgB9 : checkKeccak24Flat mlkemV5Encaps1_l1 9 13 16896 cfgB9 10 = true :=
+  ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp
+    ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp
+    ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp
+      check_keccak_rej_all).1).1).1).1).1).1).1).1).1
+private theorem check_cfgB14 : checkKeccak24Flat mlkemV5Encaps1_l1 14 18 16896 cfgB14 10 = true :=
+  ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp
+    ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp
+    ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp
+      check_keccak_rej_all).1).1).1).1).1).1).1).1).2
+private theorem check_cfgB19 : checkKeccak24Flat mlkemV5Encaps1_l1 19 23 16896 cfgB19 10 = true :=
+  ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp
+    ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp
+    ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp
+      check_keccak_rej_all).1).1).1).1).1).1).1).2
+private theorem check_cfgB24 : checkKeccak24Flat mlkemV5Encaps1_l1 24 28 16896 cfgB24 10 = true :=
+  ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp
+    ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp
+    ((Bool.and_eq_true _ _).mp check_keccak_rej_all).1).1).1).1).1).1).2
+private theorem check_cfgB29 : checkKeccak24Flat mlkemV5Encaps1_l1 29 33 16896 cfgB29 10 = true :=
+  ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp
+    ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp
+    ((Bool.and_eq_true _ _).mp check_keccak_rej_all).1).1).1).1).1).2
+private theorem check_cfgB34 : checkKeccak24Flat mlkemV5Encaps1_l1 34 38 16896 cfgB34 10 = true :=
+  ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp
+    ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp check_keccak_rej_all).1).1).1).1).2
+private theorem check_cfgB89 : checkKeccak24Flat mlkemV5Encaps1_l1 89 93 16896 cfgB89 10 = true :=
+  ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp
+    ((Bool.and_eq_true _ _).mp check_keccak_rej_all).1).1).1).2
+private theorem check_cfgB95 : checkKeccak24Flat mlkemV5Encaps1_l1 95 99 16896 cfgB95 10 = true :=
+  ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp
+    ((Bool.and_eq_true _ _).mp check_keccak_rej_all).1).1).2
+
+/-! ### Section 4: Shared `MlKemV5RejKeccak` 24-byte Rejection Sampling DAG & Loops -/
+
 private def checkRejDag (fn : V4Fn) (base nPre : Nat) : Bool :=
   MlKemV5RejKeccak.checkRejLadderWith fn (base + 3) base (rejInitEnv nPre) (rejExitEnv nPre)
     (encaps1RejTopoOffs.map (· + (base + 3)))
 
-private theorem checkRejDag_init : checkRejDag mlkemV5Encaps1_l1 46 36 = true := by decide
-private theorem checkRejDag_refill : checkRejDag mlkemV5Encaps1_l1 103 35 = true := by decide
+private theorem checkRejDag_init : checkRejDag mlkemV5Encaps1_l1 46 36 = true :=
+  ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp check_keccak_rej_all).1).2
+private theorem checkRejDag_refill : checkRejDag mlkemV5Encaps1_l1 103 35 = true :=
+  ((Bool.and_eq_true _ _).mp check_keccak_rej_all).2
 
 private theorem exists_hws_packHalfwordsLE : ∀ {n : Nat} {bs : List (BitVec 8)},
     bs.length = 2 * n →
@@ -1248,6 +1352,7 @@ private theorem encaps1_stepBr
   rw [hEbBase, hEbDq] at hC0; rw [hEbLen] at hL1; subst hC0
   exact hCont st1 hL1 hM0
 
+
 private theorem encaps1_stepCondBr
     {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec 64} {tls rcPtr : BitVec 64}
     {rcBytes stack : List (BitVec 8)} {Stop : StepOutcome → BufMem → Prop} {rs : RegEnv}
@@ -1331,6 +1436,1227 @@ private theorem encaps1_runBrChain
   have ⟨st1, hC0, hL1, _⟩ := hM0
   rw [hEbBase, hEbDq] at hC0; rw [hEbLen] at hL1; subst hC0
   exact hCont st1 hL1 hM0
+
+/-! ### Section 5b: Kernel-Fast `DChunkEnv` + `NatTrie` (`off >>> 3`) + `IdxTree` Log Engine -/
+
+private structure EChunk8 (α : Type) where
+  a0 : α
+  a1 : α
+  a2 : α
+  a3 : α
+  a4 : α
+  a5 : α
+  a6 : α
+  a7 : α
+
+private def EChunk8.get {α : Type} (c : EChunk8 α) (k : Nat) : α :=
+  match k with
+  | 0 => c.a0 | 1 => c.a1 | 2 => c.a2 | 3 => c.a3
+  | 4 => c.a4 | 5 => c.a5 | 6 => c.a6 | _ => c.a7
+
+private def eChunksToList {α : Type} : List (EChunk8 α) → List α
+  | [] => []
+  | c :: rest => c.a0 :: c.a1 :: c.a2 :: c.a3 :: c.a4 :: c.a5 :: c.a6 :: c.a7 :: eChunksToList rest
+
+private def eChunksGetD {α : Type} (dflt : α) : List (EChunk8 α) → Nat → Nat → α
+  | [], _, _ => dflt
+  | c :: _, 0, m => c.get m
+  | _ :: rest, q + 1, m => eChunksGetD dflt rest q m
+
+private theorem eChunksGetD_eq {α : Type} (dflt : α) :
+    ∀ (cs : List (EChunk8 α)) (j : Nat),
+      eChunksGetD dflt cs (Nat.div j 8) (Nat.mod j 8) = (eChunksToList cs).getD j dflt
+  | [], _ => by simp [eChunksGetD, eChunksToList]
+  | c :: rest, j => by
+      rcases j with _ | _ | _ | _ | _ | _ | _ | _ | k
+      · rfl
+      · rfl
+      · rfl
+      · rfl
+      · rfl
+      · rfl
+      · rfl
+      · rfl
+      · have hDiv : Nat.div (k + 8) 8 = Nat.div k 8 + 1 := by change (k + 8) / 8 = k / 8 + 1; omega
+        have hMod : Nat.mod (k + 8) 8 = Nat.mod k 8 := by change (k + 8) % 8 = k % 8; omega
+        rw [hDiv, hMod]
+        exact eChunksGetD_eq dflt rest k
+
+private inductive EChunkEnv (α : Type) where
+  | c0 (r : List (EChunk8 α))
+  | c1 (a0 : α) (r : List (EChunk8 α))
+  | c2 (a0 a1 : α) (r : List (EChunk8 α))
+  | c3 (a0 a1 a2 : α) (r : List (EChunk8 α))
+  | c4 (a0 a1 a2 a3 : α) (r : List (EChunk8 α))
+  | c5 (a0 a1 a2 a3 a4 : α) (r : List (EChunk8 α))
+  | c6 (a0 a1 a2 a3 a4 a5 : α) (r : List (EChunk8 α))
+  | c7 (a0 a1 a2 a3 a4 a5 a6 : α) (r : List (EChunk8 α))
+
+private def EChunkEnv.push {α : Type} (e : EChunkEnv α) (v : α) : EChunkEnv α :=
+  match e with
+  | .c0 r => .c1 v r
+  | .c1 a0 r => .c2 v a0 r
+  | .c2 a0 a1 r => .c3 v a0 a1 r
+  | .c3 a0 a1 a2 r => .c4 v a0 a1 a2 r
+  | .c4 a0 a1 a2 a3 r => .c5 v a0 a1 a2 a3 r
+  | .c5 a0 a1 a2 a3 a4 r => .c6 v a0 a1 a2 a3 a4 r
+  | .c6 a0 a1 a2 a3 a4 a5 r => .c7 v a0 a1 a2 a3 a4 a5 r
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => .c0 (⟨v, a0, a1, a2, a3, a4, a5, a6⟩ :: r)
+
+private def EChunkEnv.pushList {α : Type} (e : EChunkEnv α) : List α → EChunkEnv α
+  | [] => e
+  | v :: vs => pushList (e.push v) vs
+
+private def EChunkEnv.ofArgs {α : Type} (args : List α) : EChunkEnv α :=
+  (EChunkEnv.c0 []).pushList args
+
+private def EChunkEnv.getD {α : Type} (e : EChunkEnv α) (i : Nat) (dflt : α) : α :=
+  match e with
+  | .c0 r => eChunksGetD dflt r (Nat.div i 8) (Nat.mod i 8)
+  | .c1 a0 r => match i with | 0 => a0 | j + 1 => eChunksGetD dflt r (Nat.div j 8) (Nat.mod j 8)
+  | .c2 a0 a1 r => match i with | 0 => a0 | 1 => a1 | j + 2 => eChunksGetD dflt r (Nat.div j 8) (Nat.mod j 8)
+  | .c3 a0 a1 a2 r => match i with | 0 => a0 | 1 => a1 | 2 => a2 | j + 3 => eChunksGetD dflt r (Nat.div j 8) (Nat.mod j 8)
+  | .c4 a0 a1 a2 a3 r => match i with | 0 => a0 | 1 => a1 | 2 => a2 | 3 => a3 | j + 4 => eChunksGetD dflt r (Nat.div j 8) (Nat.mod j 8)
+  | .c5 a0 a1 a2 a3 a4 r => match i with | 0 => a0 | 1 => a1 | 2 => a2 | 3 => a3 | 4 => a4 | j + 5 => eChunksGetD dflt r (Nat.div j 8) (Nat.mod j 8)
+  | .c6 a0 a1 a2 a3 a4 a5 r => match i with | 0 => a0 | 1 => a1 | 2 => a2 | 3 => a3 | 4 => a4 | 5 => a5 | j + 6 => eChunksGetD dflt r (Nat.div j 8) (Nat.mod j 8)
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => match i with | 0 => a0 | 1 => a1 | 2 => a2 | 3 => a3 | 4 => a4 | 5 => a5 | 6 => a6 | j + 7 => eChunksGetD dflt r (Nat.div j 8) (Nat.mod j 8)
+
+private def EChunkEnv.toList {α : Type} : EChunkEnv α → List α
+  | .c0 r => eChunksToList r
+  | .c1 a0 r => a0 :: eChunksToList r
+  | .c2 a0 a1 r => a0 :: a1 :: eChunksToList r
+  | .c3 a0 a1 a2 r => a0 :: a1 :: a2 :: eChunksToList r
+  | .c4 a0 a1 a2 a3 r => a0 :: a1 :: a2 :: a3 :: eChunksToList r
+  | .c5 a0 a1 a2 a3 a4 r => a0 :: a1 :: a2 :: a3 :: a4 :: eChunksToList r
+  | .c6 a0 a1 a2 a3 a4 a5 r => a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: eChunksToList r
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: eChunksToList r
+
+private theorem EChunkEnv.toList_push {α : Type} (e : EChunkEnv α) (v : α) :
+    (e.push v).toList = v :: e.toList := by cases e <;> rfl
+
+private theorem EChunkEnv.toList_pushList {α : Type} :
+    ∀ (e : EChunkEnv α) (vs : List α), (e.pushList vs).toList = vs.reverse ++ e.toList
+  | _, [] => rfl
+  | e, v :: vs => by simp [EChunkEnv.pushList, toList_pushList, toList_push]
+
+private theorem EChunkEnv.toList_ofArgs {α : Type} (args : List α) :
+    (EChunkEnv.ofArgs args).toList = args.reverse := by
+  simpa [EChunkEnv.ofArgs, EChunkEnv.toList, eChunksToList] using
+    EChunkEnv.toList_pushList (EChunkEnv.c0 []) args
+
+private theorem EChunkEnv.getD_eq {α : Type} (e : EChunkEnv α) (i : Nat) (dflt : α) :
+    e.getD i dflt = e.toList.getD i dflt := by
+  cases e <;> dsimp only [EChunkEnv.getD, EChunkEnv.toList]
+  · exact eChunksGetD_eq dflt _ i
+  · rcases i with _ | j <;> first | rfl | exact eChunksGetD_eq dflt _ j
+  · rcases i with _ | _ | j <;> first | rfl | exact eChunksGetD_eq dflt _ j
+  · rcases i with _ | _ | _ | j <;> first | rfl | exact eChunksGetD_eq dflt _ j
+  · rcases i with _ | _ | _ | _ | j <;> first | rfl | exact eChunksGetD_eq dflt _ j
+  · rcases i with _ | _ | _ | _ | _ | j <;> first | rfl | exact eChunksGetD_eq dflt _ j
+  · rcases i with _ | _ | _ | _ | _ | _ | j <;> first | rfl | exact eChunksGetD_eq dflt _ j
+  · rcases i with _ | _ | _ | _ | _ | _ | _ | j <;> first | rfl | exact eChunksGetD_eq dflt _ j
+
+private def extEnvGetEFE (fe : EChunkEnv MlKemV5SymEngine.ExtVal) (v : VarId) : MlKemV5SymEngine.ExtVal :=
+  fe.getD v (.val (.int .w64 0#64))
+
+private theorem extEnvGetEFE_eq {fe : EChunkEnv MlKemV5SymEngine.ExtVal} {senv : List MlKemV5SymEngine.ExtVal}
+    (hE : fe.toList = senv) (v : VarId) : extEnvGetEFE fe v = MlKemV5SymEngine.extEnvGet senv v := by
+  rw [← hE]; exact fe.getD_eq v (.val (.int .w64 0#64))
+
+private def strictEFE {β : Type} (fe : EChunkEnv MlKemV5SymEngine.ExtVal)
+    (k : EChunkEnv MlKemV5SymEngine.ExtVal → β) : β :=
+  match fe with
+  | .c0 r => k (.c0 r) | .c1 a0 r => k (.c1 a0 r)
+  | .c2 a0 a1 r => k (.c2 a0 a1 r) | .c3 a0 a1 a2 r => k (.c3 a0 a1 a2 r)
+  | .c4 a0 a1 a2 a3 r => k (.c4 a0 a1 a2 a3 r) | .c5 a0 a1 a2 a3 a4 r => k (.c5 a0 a1 a2 a3 a4 r)
+  | .c6 a0 a1 a2 a3 a4 a5 r => k (.c6 a0 a1 a2 a3 a4 a5 r)
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => k (.c7 a0 a1 a2 a3 a4 a5 a6 r)
+
+private theorem strictEFE_eq {β : Type} (fe : EChunkEnv MlKemV5SymEngine.ExtVal)
+    (k : EChunkEnv MlKemV5SymEngine.ExtVal → β) : strictEFE fe k = k fe := by
+  cases fe <;> rfl
+
+private theorem eForceTrie_eq {α β : Type} (t : MlKemV5SymEngine.NatTrie α)
+    (k : MlKemV5SymEngine.NatTrie α → β) : MlKemV5RejKeccak.forceTrie t k = k t := by
+  cases t <;> rfl
+
+private def eMemWEq : MemW → MemW → Bool
+  | .w8, .w8 | .w16, .w16 | .w32, .w32 | .w64, .w64 | .w128, .w128 => true
+  | _, _ => false
+
+private theorem eMemWEq_iff (a b : MemW) : eMemWEq a b = true ↔ a = b := by
+  cases a <;> cases b <;> decide
+
+private theorem e_land7_eq_mod8 (n : Nat) : Nat.land n 7 = n % 8 :=
+  Nat.and_two_pow_sub_one_eq_mod n 3
+
+private theorem e_shr3_eq_div8 (n : Nat) : Nat.shiftRight n 3 = n / 8 :=
+  Nat.shiftRight_eq_div_pow n 3
+
+private theorem e_or_ble_false {a b c d : Nat} (h1 : ¬ a ≤ b) (h2 : ¬ c ≤ d) :
+    (Nat.ble a b || Nat.ble c d) = false := by
+  cases ha : Nat.ble a b <;> cases hc : Nat.ble c d <;> simp_all [Nat.ble_eq] <;> omega
+
+private def eWlogAllAligned8 : List MlKemV5SymEngine.WriteEntry → Bool
+  | [] => true
+  | e :: rest =>
+      Nat.beq (Nat.land e.off 7) 0 && (eMemWEq e.w .w64 || eMemWEq e.w .w128) && eWlogAllAligned8 rest
+
+private def eWlogTrieInsert (e : MlKemV5SymEngine.WriteEntry)
+    (t : MlKemV5SymEngine.NatTrie MlKemV5SymEngine.WriteEntry) :
+    MlKemV5SymEngine.NatTrie MlKemV5SymEngine.WriteEntry :=
+  let t1 := t.set (Nat.shiftRight e.off 3) (some e)
+  match e.w with
+  | .w128 => t1.set (Nat.shiftRight (e.off + 8) 3) (some e)
+  | _ => t1
+
+private def eWlogToTrie : List MlKemV5SymEngine.WriteEntry →
+    MlKemV5SymEngine.NatTrie MlKemV5SymEngine.WriteEntry
+  | [] => .empty
+  | e :: rest => eWlogTrieInsert e (eWlogToTrie rest)
+
+private def eLoadWlogSpec (off : Nat) (w : MemW)
+    (rd0 : MemW → Nat → Option MlKemV5SymEngine.ExtVal)
+    (wlog : List MlKemV5SymEngine.WriteEntry) : Option MlKemV5SymEngine.ExtVal :=
+  match MlKemV5SymEngine.lookupWlog off w wlog with
+  | some ev => some ev
+  | none =>
+      if MlKemV5SymEngine.wlogDisjoint off w.bytes wlog then
+        (rd0 w off).bind fun ev => if MlKemV5SymEngine.extValIsExact ev then some ev else none
+      else none
+
+private def eLoadWlogTrie (off : Nat) (w : MemW)
+    (rd0 : MemW → Nat → Option MlKemV5SymEngine.ExtVal)
+    (wt : MlKemV5SymEngine.NatTrie MlKemV5SymEngine.WriteEntry) : Option MlKemV5SymEngine.ExtVal :=
+  match w with
+  | .w64 =>
+      match wt.get? (Nat.shiftRight off 3) with
+      | none => (rd0 .w64 off).bind fun ev => if MlKemV5SymEngine.extValIsExact ev then some ev else none
+      | some e =>
+          if Nat.beq e.off off && eMemWEq e.w .w64 && MlKemV5SymEngine.extValMatchesWidth .w64 e.sval then some e.sval
+          else none
+  | .w128 =>
+      match wt.get? (Nat.shiftRight off 3), wt.get? (Nat.shiftRight (off + 8) 3) with
+      | none, none => (rd0 .w128 off).bind fun ev => if MlKemV5SymEngine.extValIsExact ev then some ev else none
+      | some e1, some e2 =>
+          if Nat.beq e1.off off && Nat.beq e2.off off && eMemWEq e1.w .w128 && eMemWEq e2.w .w128 &&
+              MlKemV5SymEngine.extValMatchesWidth .w128 e1.sval then some e1.sval
+          else none
+      | _, _ => none
+  | _ => none
+
+private def eLookupWlogTrie (off : Nat) (w : MemW)
+    (wt : MlKemV5SymEngine.NatTrie MlKemV5SymEngine.WriteEntry) : Option MlKemV5SymEngine.ExtVal :=
+  match w with
+  | .w64 =>
+      match wt.get? (Nat.shiftRight off 3) with
+      | some e =>
+          if Nat.beq e.off off && eMemWEq e.w .w64 && MlKemV5SymEngine.extValMatchesWidth .w64 e.sval then some e.sval
+          else none
+      | none => none
+  | .w128 =>
+      match wt.get? (Nat.shiftRight off 3), wt.get? (Nat.shiftRight (off + 8) 3) with
+      | some e1, some e2 =>
+          if Nat.beq e1.off off && Nat.beq e2.off off && eMemWEq e1.w .w128 && eMemWEq e2.w .w128 &&
+              MlKemV5SymEngine.extValMatchesWidth .w128 e1.sval then some e1.sval
+          else none
+      | _, _ => none
+  | _ => none
+
+private theorem eWlogDisjoint_cons (off len : Nat) (e : MlKemV5SymEngine.WriteEntry)
+    (rest : List MlKemV5SymEngine.WriteEntry) :
+    MlKemV5SymEngine.wlogDisjoint off len (e :: rest) =
+      (MlKemV5BufSim.disjointRange off len e.off e.w.bytes && MlKemV5SymEngine.wlogDisjoint off len rest) := rfl
+
+private theorem eLoadWlogTrie_eq (off : Nat) (hOff : off % 8 = 0) (w : MemW)
+    (hW0 : w = .w64 ∨ w = .w128) (rd0 : MemW → Nat → Option MlKemV5SymEngine.ExtVal) :
+    ∀ (wlog : List MlKemV5SymEngine.WriteEntry), eWlogAllAligned8 wlog = true →
+      eLoadWlogTrie off w rd0 (eWlogToTrie wlog) = eLoadWlogSpec off w rd0 wlog
+  | [], _ => by
+      rcases hW0 with rfl | rfl <;>
+        simp [eLoadWlogTrie, eLoadWlogSpec, eWlogToTrie, MlKemV5SymEngine.lookupWlog,
+          MlKemV5SymEngine.wlogDisjoint, MlKemV5SymEngine.NatTrie.get?]
+  | e :: rest, hAl => by
+      simp only [eWlogAllAligned8, Bool.and_eq_true, Nat.beq_eq, e_land7_eq_mod8] at hAl
+      rcases hAl with ⟨⟨hEOff, hEW⟩, hRest⟩
+      have ih := eLoadWlogTrie_eq off hOff w hW0 rd0 rest hRest
+      rcases hW0 with rfl | rfl
+      · unfold eLoadWlogTrie eLoadWlogSpec eWlogToTrie eWlogTrieInsert MlKemV5SymEngine.lookupWlog
+        rw [eWlogDisjoint_cons]
+        cases hW : e.w with
+        | w64 =>
+            simp only [MlKemV5SymEngine.NatTrie.get?_set, e_shr3_eq_div8, MemW.bytes, eMemWEq, MlKemV5BufSim.disjointRange]
+            by_cases hEq : e.off = off
+            · have hDiv : off / 8 = e.off / 8 := by omega
+              have hNoD : (Nat.ble (off + 8) e.off || Nat.ble (e.off + 8) off) = false := e_or_ble_false (by omega) (by omega)
+              cases hMW : MlKemV5SymEngine.extValMatchesWidth .w64 e.sval <;> simp [hW, hDiv, hEq, hMW]
+            · have hNeDiv : off / 8 ≠ e.off / 8 := by omega
+              have hDisj : (Nat.ble (off + 8) e.off || Nat.ble (e.off + 8) off) = true := by simp only [Bool.or_eq_true, Nat.ble_eq]; omega
+              have hBeqF : Nat.beq e.off off = false := by cases hB : Nat.beq e.off off with | false => rfl | true => exact absurd (Nat.eq_of_beq_eq_true hB) hEq
+              simp only [hNeDiv, ↓reduceIte, hBeqF, Bool.false_and, Bool.false_eq_true, hDisj, Bool.true_and]
+              simpa only [eLoadWlogTrie, eLoadWlogSpec, e_shr3_eq_div8, MemW.bytes, eMemWEq] using ih
+        | w128 =>
+            simp only [MlKemV5SymEngine.NatTrie.get?_set, e_shr3_eq_div8, MemW.bytes, eMemWEq, MlKemV5BufSim.disjointRange]
+            by_cases h1 : e.off = off
+            · have hDiv : off / 8 = e.off / 8 := by omega
+              have hNoD : (Nat.ble (off + 8) e.off || Nat.ble (e.off + 16) off) = false := e_or_ble_false (by omega) (by omega)
+              simp [hW, hDiv, hNoD]
+            · by_cases h2 : e.off + 8 = off
+              · have hDiv : off / 8 = (e.off + 8) / 8 := by omega
+                have hNoD : (Nat.ble (off + 8) e.off || Nat.ble (e.off + 16) off) = false := e_or_ble_false (by omega) (by omega)
+                simp [hW, hDiv, hNoD]
+              · have hNeA : off / 8 ≠ (e.off + 8) / 8 := by omega
+                have hNeB : off / 8 ≠ e.off / 8 := by omega
+                have hDisj : (Nat.ble (off + 8) e.off || Nat.ble (e.off + 16) off) = true := by simp only [Bool.or_eq_true, Nat.ble_eq]; omega
+                have hBeqF : Nat.beq e.off off = false := by cases hB : Nat.beq e.off off with | false => rfl | true => exact absurd (Nat.eq_of_beq_eq_true hB) h1
+                simp only [hNeA, hNeB, ↓reduceIte, hBeqF, Bool.false_and, Bool.false_eq_true, hDisj, Bool.true_and]
+                simpa only [eLoadWlogTrie, eLoadWlogSpec, e_shr3_eq_div8, MemW.bytes, eMemWEq] using ih
+        | w8 | w16 | w32 => simp [hW, eMemWEq] at hEW
+      · unfold eLoadWlogTrie eLoadWlogSpec eWlogToTrie eWlogTrieInsert MlKemV5SymEngine.lookupWlog
+        rw [eWlogDisjoint_cons]
+        cases hW : e.w with
+        | w64 =>
+            simp only [MlKemV5SymEngine.NatTrie.get?_set, e_shr3_eq_div8, MemW.bytes, eMemWEq, MlKemV5BufSim.disjointRange]
+            by_cases h1 : e.off = off
+            · have hDiv : off / 8 = e.off / 8 := by omega
+              have hNe : (off + 8) / 8 ≠ e.off / 8 := by omega
+              have hNoD : (Nat.ble (off + 16) e.off || Nat.ble (e.off + 8) off) = false := e_or_ble_false (by omega) (by omega)
+              simp only [hDiv, hNe, ↓reduceIte, hNoD, Bool.false_and, Bool.false_eq_true]
+              cases (eWlogToTrie rest).get? ((off + 8) / 8) <;> simp [hW]
+            · by_cases h2 : e.off = off + 8
+              · have hDiv : (off + 8) / 8 = e.off / 8 := by omega
+                have hNe : off / 8 ≠ e.off / 8 := by omega
+                have hNoD : (Nat.ble (off + 16) e.off || Nat.ble (e.off + 8) off) = false := e_or_ble_false (by omega) (by omega)
+                have hBeqF : Nat.beq e.off off = false := by cases hB : Nat.beq e.off off with | false => rfl | true => exact absurd (Nat.eq_of_beq_eq_true hB) h1
+                simp only [hNe, hDiv, ↓reduceIte, hNoD, hBeqF, Bool.false_and, Bool.false_eq_true]
+                cases (eWlogToTrie rest).get? (off / 8) <;> simp [hW, hBeqF]
+              · have hNeA : off / 8 ≠ e.off / 8 := by omega
+                have hNeB : (off + 8) / 8 ≠ e.off / 8 := by omega
+                have hDisj : (Nat.ble (off + 16) e.off || Nat.ble (e.off + 8) off) = true := by simp only [Bool.or_eq_true, Nat.ble_eq]; omega
+                have hBeqF : Nat.beq e.off off = false := by cases hB : Nat.beq e.off off with | false => rfl | true => exact absurd (Nat.eq_of_beq_eq_true hB) h1
+                simp only [hNeA, hNeB, ↓reduceIte, hBeqF, Bool.false_and, Bool.false_eq_true, hDisj, Bool.true_and]
+                simpa only [eLoadWlogTrie, eLoadWlogSpec, e_shr3_eq_div8, MemW.bytes, eMemWEq] using ih
+        | w128 =>
+            simp only [MlKemV5SymEngine.NatTrie.get?_set, e_shr3_eq_div8, MemW.bytes, eMemWEq, MlKemV5BufSim.disjointRange]
+            by_cases h1 : e.off = off
+            · have hDiv1 : off / 8 = e.off / 8 := by omega
+              have hDiv2 : (off + 8) / 8 = (e.off + 8) / 8 := by omega
+              cases hMW : MlKemV5SymEngine.extValMatchesWidth .w128 e.sval <;> simp [hW, hDiv1, hDiv2, h1, hMW]
+            · by_cases h2 : e.off + 8 = off
+              · have hDiv : off / 8 = (e.off + 8) / 8 := by omega
+                have hNoD : (Nat.ble (off + 16) e.off || Nat.ble (e.off + 16) off) = false := e_or_ble_false (by omega) (by omega)
+                have hBeqF : Nat.beq e.off off = false := by cases hB : Nat.beq e.off off with | false => rfl | true => exact absurd (Nat.eq_of_beq_eq_true hB) h1
+                simp only [hDiv, ↓reduceIte, hBeqF, Bool.false_and, Bool.false_eq_true, hNoD]
+                cases (if (off + 8) / 8 = (e.off + 8) / 8 then some e
+                       else if (off + 8) / 8 = e.off / 8 then some e else (eWlogToTrie rest).get? ((off + 8) / 8)) <;> simp [hBeqF]
+              · by_cases h3 : e.off = off + 8
+                · have hNoD : (Nat.ble (off + 16) e.off || Nat.ble (e.off + 16) off) = false := e_or_ble_false (by omega) (by omega)
+                  have hNe1 : off / 8 ≠ (e.off + 8) / 8 := by omega
+                  have hNe2 : off / 8 ≠ e.off / 8 := by omega
+                  have hDiv4 : (off + 8) / 8 = e.off / 8 := by omega
+                  have hBeqF : Nat.beq e.off off = false := by cases hB : Nat.beq e.off off with | false => rfl | true => exact absurd (Nat.eq_of_beq_eq_true hB) h1
+                  simp only [hNe1, hNe2, hDiv4, ↓reduceIte, hBeqF, Bool.false_and, Bool.false_eq_true, hNoD]
+                  cases (eWlogToTrie rest).get? (off / 8) <;> simp [hBeqF]
+                · have hNeA : off / 8 ≠ (e.off + 8) / 8 := by omega
+                  have hNeB : off / 8 ≠ e.off / 8 := by omega
+                  have hNeC : (off + 8) / 8 ≠ (e.off + 8) / 8 := by omega
+                  have hNeD : (off + 8) / 8 ≠ e.off / 8 := by omega
+                  have hDisj : (Nat.ble (off + 16) e.off || Nat.ble (e.off + 16) off) = true := by simp only [Bool.or_eq_true, Nat.ble_eq]; omega
+                  have hBeqF : Nat.beq e.off off = false := by cases hB : Nat.beq e.off off with | false => rfl | true => exact absurd (Nat.eq_of_beq_eq_true hB) h1
+                  simp only [hNeA, hNeB, hNeC, hNeD, ↓reduceIte, hBeqF, Bool.false_and, Bool.false_eq_true, hDisj, Bool.true_and]
+                  simpa only [eLoadWlogTrie, eLoadWlogSpec, e_shr3_eq_div8, MemW.bytes, eMemWEq] using ih
+        | w8 | w16 | w32 => simp [hW, eMemWEq] at hEW
+
+private theorem eLookupWlogTrie_eq (off : Nat) (hOff : off % 8 = 0) (w : MemW)
+    (hW0 : w = .w64 ∨ w = .w128) (wlog : List MlKemV5SymEngine.WriteEntry) (hAl : eWlogAllAligned8 wlog = true) :
+    eLookupWlogTrie off w (eWlogToTrie wlog) = MlKemV5SymEngine.lookupWlog off w wlog := by
+  have h := eLoadWlogTrie_eq off hOff w hW0 (fun _ _ => none) wlog hAl
+  have h1 : eLoadWlogTrie off w (fun _ _ => none) (eWlogToTrie wlog) = eLookupWlogTrie off w (eWlogToTrie wlog) := by
+    rcases hW0 with rfl | rfl <;> unfold eLoadWlogTrie eLookupWlogTrie
+    · cases (eWlogToTrie wlog).get? (Nat.shiftRight off 3) <;> rfl
+    · cases (eWlogToTrie wlog).get? (Nat.shiftRight off 3) <;>
+        cases (eWlogToTrie wlog).get? (Nat.shiftRight (off + 8) 3) <;> rfl
+  have h2 : eLoadWlogSpec off w (fun _ _ => none) wlog = MlKemV5SymEngine.lookupWlog off w wlog := by
+    unfold eLoadWlogSpec; cases MlKemV5SymEngine.lookupWlog off w wlog <;> simp
+  rw [← h1, h, h2]
+
+private theorem eExtValMatchesWidth_ty {bases : Nat → BitVec 64} {w : MemW} {ev : MlKemV5SymEngine.ExtVal} {v : Val}
+    (hW : MlKemV5SymEngine.extValMatchesWidth w ev = true) (hM : ev.Matches bases v) : v.ty = w.toTy := by
+  cases w <;> cases ev <;> try (simp [MlKemV5SymEngine.extValMatchesWidth] at hW; done)
+  case w8.val x => cases x with | int wi _ => cases wi <;> simp [MlKemV5SymEngine.extValMatchesWidth] at hW; subst hM; rfl | _ => simp [MlKemV5SymEngine.extValMatchesWidth] at hW
+  case w16.val x => cases x with | int wi _ => cases wi <;> simp [MlKemV5SymEngine.extValMatchesWidth] at hW; subst hM; rfl | _ => simp [MlKemV5SymEngine.extValMatchesWidth] at hW
+  case w32.val x => cases x with | int wi _ => cases wi <;> simp [MlKemV5SymEngine.extValMatchesWidth] at hW; subst hM; rfl | _ => simp [MlKemV5SymEngine.extValMatchesWidth] at hW
+  case w64.val x => cases x with | int wi _ => cases wi <;> simp [MlKemV5SymEngine.extValMatchesWidth] at hW; subst hM; rfl | _ => simp [MlKemV5SymEngine.extValMatchesWidth] at hW
+  case w64.ptr _ _ | w64.ptrPage _ _ | w64.ptrPageOff _ _ => subst hM; rfl
+  case w128.val x => cases x with | v128 _ => subst hM; rfl | _ => simp [MlKemV5SymEngine.extValMatchesWidth] at hW
+
+private theorem eLookupWlog_sound (bases : Nat → BitVec 64) (bs : List (BitVec 8))
+    {off : Nat} {w : MemW} {ev : MlKemV5SymEngine.ExtVal} :
+    ∀ {wlog : List MlKemV5SymEngine.WriteEntry},
+      MlKemV5SymEngine.wlogValid bs.length wlog = true →
+      MlKemV5SymEngine.lookupWlog off w wlog = some ev →
+      off + w.bytes ≤ bs.length ∧ MlKemV5SymEngine.extValIsExact ev = true ∧
+      Val.decodeLE w (((MlKemV5SymEngine.applyWritesRev bases bs wlog).drop off).take w.bytes) = ev.eval bases
+  | [], _, h => by cases h
+  | e :: rest, hVal, h => by
+      simp only [MlKemV5SymEngine.wlogValid, List.all_cons, Bool.and_eq_true, Nat.ble_eq] at hVal
+      have hRestLen := MlKemV5SymEngine.applyWritesRev_length bases bs rest hVal.2
+      simp only [MlKemV5SymEngine.lookupWlog] at h; split at h
+      · rename_i hCond; simp only [Bool.and_eq_true, Nat.beq_eq, beq_iff_eq] at hCond
+        rcases hCond with ⟨⟨rfl, rfl⟩, hMW⟩; cases h
+        refine ⟨hVal.1.1, hVal.1.2, ?_⟩; simp only [MlKemV5SymEngine.applyWritesRev]
+        have hPLen : (Val.encodeLE e.w (e.sval.eval bases)).length = e.w.bytes := Val.encodeLE_length _ _
+        rw [← hPLen, MlKemV5SymEngine.updateBytes_slice_eq (by rw [hPLen, hRestLen]; exact hVal.1.1)]
+        exact Val.decodeLE_encodeLE e.w
+          (eExtValMatchesWidth_ty hMW (MlKemV5SymEngine.ExtVal.matches_of_exact hVal.1.2))
+      · split at h
+        · rename_i _ hDisj
+          have ⟨hLe, hEx, hDec⟩ := eLookupWlog_sound bases bs hVal.2 h
+          have hD := (MlKemV5SymEngine.disjointRange_iff off w.bytes e.off e.w.bytes).mp hDisj
+          refine ⟨hLe, hEx, ?_⟩; simp only [MlKemV5SymEngine.applyWritesRev]
+          rw [MlKemV5SymEngine.updateBytes_slice_disjoint (by rw [Val.encodeLE_length, hRestLen]; exact hVal.1.1)
+                (by rw [Val.encodeLE_length]; omega)]
+          exact hDec
+        · cases h
+
+private def encStepLogOpFE (rd : Nat → MemW → Nat → Option MlKemV5SymEngine.ExtVal)
+    (op : Op) (fe : EChunkEnv MlKemV5SymEngine.ExtVal) (wlog : List MlKemV5SymEngine.WriteEntry) :
+    Option (EChunkEnv MlKemV5SymEngine.ExtVal × List MlKemV5SymEngine.WriteEntry) :=
+  match op with
+  | .pure p argVars =>
+      match MlKemV5SymEngine.stepExtPure { align0 := true, allowAny := false } (fun _ _ => none) encAllocaMap p
+          (argVars.map (extEnvGetEFE fe)) with
+      | some ev => if MlKemV5SymEngine.extValIsExact ev then some (fe.push ev, wlog) else none
+      | none => none
+  | .isaRaw id argVars =>
+      match argVars with
+      | [v1, v2] =>
+          if Nat.beq id 835 && Nat.beq v1 v2 then
+            match extEnvGetEFE fe v1 with
+            | .val (.v128 x) => some (fe.push (.val (.v128 x)), wlog)
+            | _ =>
+              (MlKemV5SymEngine.extractExtVals (argVars.map (extEnvGetEFE fe))).bind fun vals =>
+                (MlKemV5BufSim.evalMlKemRaw id vals).map fun outs => (fe.pushList (outs.map .val), wlog)
+          else
+            (MlKemV5SymEngine.extractExtVals (argVars.map (extEnvGetEFE fe))).bind fun vals =>
+              (MlKemV5BufSim.evalMlKemRaw id vals).map fun outs => (fe.pushList (outs.map .val), wlog)
+      | _ =>
+          (MlKemV5SymEngine.extractExtVals (argVars.map (extEnvGetEFE fe))).bind fun vals =>
+            (MlKemV5BufSim.evalMlKemRaw id vals).map fun outs => (fe.pushList (outs.map .val), wlog)
+  | .load w addrVar =>
+      match extEnvGetEFE fe addrVar with
+      | .ptr 0 off =>
+          match MlKemV5SymEngine.lookupWlog off w wlog with
+          | some ev => some (fe.push ev, wlog)
+          | none =>
+              if MlKemV5SymEngine.wlogDisjoint off w.bytes wlog then
+                (rd 0 w off).bind fun ev => if MlKemV5SymEngine.extValIsExact ev then some (fe.push ev, wlog) else none
+              else none
+      | .ptr bi off =>
+          (rd bi w off).bind fun ev => if MlKemV5SymEngine.extValIsExact ev then some (fe.push ev, wlog) else none
+      | _ => none
+  | .store w addrVar valVar =>
+      match extEnvGetEFE fe addrVar with
+      | .ptr 0 off =>
+          let sv := extEnvGetEFE fe valVar
+          if Nat.ble (off + w.bytes) 16896 && MlKemV5SymEngine.extValIsExact sv then
+            some (fe, { off := off, w := w, sval := sv } :: wlog)
+          else none
+      | _ => none
+  | _ => none
+
+private theorem encStepLogOpFE_eq {rd : Nat → MemW → Nat → Option MlKemV5SymEngine.ExtVal}
+    {op : Op} {fe : EChunkEnv MlKemV5SymEngine.ExtVal} {senv : List MlKemV5SymEngine.ExtVal}
+    {wlog : List MlKemV5SymEngine.WriteEntry} (hE : fe.toList = senv) :
+    match encStepLogOpFE rd op fe wlog,
+          MlKemV5SymEngine.stepLogOp { align0 := true, allowAny := false } 16896 (fun _ _ => none) encAllocaMap rd op senv wlog with
+    | none, none => True
+    | some (fe', wl1), some (senv', wl2) => fe'.toList = senv' ∧ wl1 = wl2
+    | _, _ => False := by
+  have hMap : ∀ vs : List VarId, vs.map (extEnvGetEFE fe) = vs.map (MlKemV5SymEngine.extEnvGet senv) :=
+    fun vs => List.map_congr_left fun v _ => extEnvGetEFE_eq hE v
+  cases op with
+  | pure p argVars =>
+      simp only [encStepLogOpFE, MlKemV5SymEngine.stepLogOp, hMap]
+      cases MlKemV5SymEngine.stepExtPure { align0 := true, allowAny := false } (fun _ _ => none) encAllocaMap p
+          (argVars.map (MlKemV5SymEngine.extEnvGet senv)) with
+      | none => trivial
+      | some ev => cases hEx : MlKemV5SymEngine.extValIsExact ev <;> simp [hEx, EChunkEnv.toList_push, hE]
+  | isaRaw id argVars =>
+      have hFallback : match (MlKemV5SymEngine.extractExtVals (argVars.map (extEnvGetEFE fe))).bind fun vals =>
+            (MlKemV5BufSim.evalMlKemRaw id vals).map fun outs => (fe.pushList (outs.map .val), wlog),
+            MlKemV5SymEngine.stepLogOp { align0 := true, allowAny := false } 16896 (fun _ _ => none) encAllocaMap rd (.isaRaw id argVars) senv wlog with
+          | none, none => True
+          | some (fe', wl1), some (senv', wl2) => fe'.toList = senv' ∧ wl1 = wl2
+          | _, _ => False := by
+        simp only [MlKemV5SymEngine.stepLogOp, hMap]
+        cases MlKemV5SymEngine.extractExtVals (argVars.map (MlKemV5SymEngine.extEnvGet senv)) with
+        | none => trivial
+        | some vals =>
+            simp only [Option.bind_some]
+            cases MlKemV5BufSim.evalMlKemRaw id vals with
+            | none => trivial
+            | some outs => simp [EChunkEnv.toList_pushList, hE, List.map_reverse]
+      rcases argVars with _ | ⟨v1, _ | ⟨v2, _ | _⟩⟩
+      · exact hFallback
+      · exact hFallback
+      · dsimp only [encStepLogOpFE]
+        by_cases hCond : (Nat.beq id 835 && Nat.beq v1 v2) = true
+        · simp only [hCond, ↓reduceIte]
+          simp only [Bool.and_eq_true, Nat.beq_eq] at hCond; rcases hCond with ⟨rfl, rfl⟩
+          cases hG : extEnvGetEFE fe v1 with
+          | val v =>
+              cases v with
+              | v128 x =>
+                  have hG' : MlKemV5SymEngine.extEnvGet senv v1 = .val (.v128 x) := by rw [← extEnvGetEFE_eq hE v1, hG]
+                  simp only [MlKemV5SymEngine.stepLogOp, List.map, hG', MlKemV5SymEngine.extractExtVals, Option.map_some, Option.bind_some]
+                  rw [show MlKemV5BufSim.evalMlKemRaw 835 [.v128 x, .v128 x] = some [.v128 (x ||| x)] from rfl]
+                  simp [BitVec.or_self, EChunkEnv.toList_push, hE]
+              | _ => exact hFallback
+          | _ => exact hFallback
+        · simp only [hCond]; exact hFallback
+      · exact hFallback
+  | load w addrVar =>
+      simp only [encStepLogOpFE, MlKemV5SymEngine.stepLogOp, extEnvGetEFE_eq hE]
+      cases MlKemV5SymEngine.extEnvGet senv addrVar with
+      | ptr bi off =>
+          cases bi with
+          | zero =>
+              cases hLk : MlKemV5SymEngine.lookupWlog off w wlog with
+              | some ev => simp [hLk, EChunkEnv.toList_push, hE]
+              | none =>
+                  simp only [hLk]
+                  cases hD : MlKemV5SymEngine.wlogDisjoint off w.bytes wlog with
+                  | false => simp
+                  | true =>
+                      simp only [↓reduceIte]
+                      cases hR : rd 0 w off with
+                      | none => simp
+                      | some ev => cases hEx : MlKemV5SymEngine.extValIsExact ev <;> simp [hEx, EChunkEnv.toList_push, hE]
+          | succ bi' =>
+              cases hR : rd (bi' + 1) w off with
+              | none => simp [hR]
+              | some ev => cases hEx : MlKemV5SymEngine.extValIsExact ev <;> simp [hR, hEx, EChunkEnv.toList_push, hE]
+      | _ => trivial
+  | store w addrVar valVar =>
+      simp only [encStepLogOpFE, MlKemV5SymEngine.stepLogOp, extEnvGetEFE_eq hE]
+      cases MlKemV5SymEngine.extEnvGet senv addrVar with
+      | ptr bi off =>
+          cases bi with
+          | zero =>
+              cases hOk : (Nat.ble (off + w.bytes) 16896 && MlKemV5SymEngine.extValIsExact (MlKemV5SymEngine.extEnvGet senv valVar)) <;>
+                simp [hOk, hE]
+          | succ _ => trivial
+      | _ => trivial
+  | _ => trivial
+
+private def encStepLogOpsFE (rd : Nat → MemW → Nat → Option MlKemV5SymEngine.ExtVal) :
+    List Op → EChunkEnv MlKemV5SymEngine.ExtVal → List MlKemV5SymEngine.WriteEntry →
+    Option (EChunkEnv MlKemV5SymEngine.ExtVal × List MlKemV5SymEngine.WriteEntry)
+  | [], fe, wlog => some (fe, wlog)
+  | op :: rest, fe, wlog =>
+      match encStepLogOpFE rd op fe wlog with
+      | none => none
+      | some (fe', wlog') =>
+          strictEFE fe' fun fe'' => MlKemV5SymEngine.strictWlog wlog' fun wlog'' =>
+            encStepLogOpsFE rd rest fe'' wlog''
+
+private theorem encStepLogOpsFE_eq {rd : Nat → MemW → Nat → Option MlKemV5SymEngine.ExtVal} :
+    ∀ (ops : List Op) {fe : EChunkEnv MlKemV5SymEngine.ExtVal} {senv : List MlKemV5SymEngine.ExtVal}
+      {wlog : List MlKemV5SymEngine.WriteEntry},
+      fe.toList = senv →
+      match encStepLogOpsFE rd ops fe wlog,
+            MlKemV5SymEngine.stepLogOps { align0 := true, allowAny := false } 16896 (fun _ _ => none) encAllocaMap rd ops senv wlog with
+      | none, none => True
+      | some (fe', wl1), some (senv', wl2) => fe'.toList = senv' ∧ wl1 = wl2
+      | _, _ => False
+  | [], _, _, _, hE => ⟨hE, rfl⟩
+  | op :: rest, fe, senv, wlog, hE => by
+      simp only [encStepLogOpsFE, MlKemV5SymEngine.stepLogOps]
+      have h1 := encStepLogOpFE_eq (rd := rd) (op := op) (wlog := wlog) hE
+      cases hA : encStepLogOpFE rd op fe wlog <;>
+        cases hB : MlKemV5SymEngine.stepLogOp { align0 := true, allowAny := false } 16896 (fun _ _ => none) encAllocaMap rd op senv wlog <;>
+        simp only [hA, hB] at h1
+      · trivial
+      · rename_i p1 p2; rcases p1 with ⟨fe1, wl1⟩; rcases p2 with ⟨senv1, wl2⟩
+        rcases h1 with ⟨hE1, rfl⟩
+        simp only [strictEFE_eq, MlKemV5SymEngine.strictWlog_eq, Option.bind_some]
+        exact encStepLogOpsFE_eq rest hE1
+
+private def encStepLogOpFET (rd : Nat → MemW → Nat → Option MlKemV5SymEngine.ExtVal)
+    (op : Op) (fe : EChunkEnv MlKemV5SymEngine.ExtVal) (wlog : List MlKemV5SymEngine.WriteEntry)
+    (wt : MlKemV5SymEngine.NatTrie MlKemV5SymEngine.WriteEntry) (al : Bool) :
+    Option (EChunkEnv MlKemV5SymEngine.ExtVal × List MlKemV5SymEngine.WriteEntry ×
+      MlKemV5SymEngine.NatTrie MlKemV5SymEngine.WriteEntry × Bool) :=
+  match op with
+  | .load w addrVar =>
+      match extEnvGetEFE fe addrVar with
+      | .ptr 0 off =>
+          let res :=
+            if al && Nat.beq (Nat.land off 7) 0 && (eMemWEq w .w64 || eMemWEq w .w128) then
+              eLoadWlogTrie off w (rd 0) wt
+            else eLoadWlogSpec off w (rd 0) wlog
+          res.map fun ev => (fe.push ev, wlog, wt, al)
+      | .ptr bi off =>
+          (rd bi w off).bind fun ev => if MlKemV5SymEngine.extValIsExact ev then some (fe.push ev, wlog, wt, al) else none
+      | _ => none
+  | .store w addrVar valVar =>
+      match extEnvGetEFE fe addrVar with
+      | .ptr 0 off =>
+          let sv := extEnvGetEFE fe valVar
+          if Nat.ble (off + w.bytes) 16896 && MlKemV5SymEngine.extValIsExact sv then
+            let entry : MlKemV5SymEngine.WriteEntry := { off := off, w := w, sval := sv }
+            let al' := al && Nat.beq (Nat.land off 7) 0 && (eMemWEq w .w64 || eMemWEq w .w128)
+            let wt' := if al' then eWlogTrieInsert entry wt else .empty
+            some (fe, entry :: wlog, wt', al')
+          else none
+      | _ => none
+  | _ => (encStepLogOpFE rd op fe wlog).map fun (fe', wl') => (fe', wl', wt, al)
+
+private theorem encStepLogOpFET_eq {rd : Nat → MemW → Nat → Option MlKemV5SymEngine.ExtVal}
+    {op : Op} {fe : EChunkEnv MlKemV5SymEngine.ExtVal}
+    {wlog : List MlKemV5SymEngine.WriteEntry}
+    {wt : MlKemV5SymEngine.NatTrie MlKemV5SymEngine.WriteEntry} {al : Bool}
+    (hAl : al = eWlogAllAligned8 wlog) (hWt : al = true → wt = eWlogToTrie wlog) :
+    match encStepLogOpFET rd op fe wlog wt al, encStepLogOpFE rd op fe wlog with
+    | none, none => True
+    | some (fe1, wl1, wt1, al1), some (fe2, wl2) =>
+        fe1 = fe2 ∧ wl1 = wl2 ∧ al1 = eWlogAllAligned8 wl1 ∧ (al1 = true → wt1 = eWlogToTrie wl1)
+    | _, _ => False := by
+  subst hAl
+  cases op with
+  | load w addrVar =>
+      cases hG : extEnvGetEFE fe addrVar with
+      | ptr bi off =>
+          cases bi with
+          | zero =>
+              simp only [encStepLogOpFET, encStepLogOpFE, hG]
+              have hEq : (if eWlogAllAligned8 wlog && Nat.beq (Nat.land off 7) 0 && (eMemWEq w .w64 || eMemWEq w .w128) then
+                    eLoadWlogTrie off w (rd 0) wt else eLoadWlogSpec off w (rd 0) wlog) =
+                  eLoadWlogSpec off w (rd 0) wlog := by
+                split
+                · rename_i hC
+                  simp only [Bool.and_eq_true, Nat.beq_eq, e_land7_eq_mod8, Bool.or_eq_true] at hC
+                  have hWOr : w = .w64 ∨ w = .w128 := by cases w <;> simp [eMemWEq] at hC ⊢
+                  rw [hWt hC.1.1]; exact eLoadWlogTrie_eq off hC.1.2 w hWOr (rd 0) wlog hC.1.1
+                · rfl
+              rw [hEq]
+              unfold eLoadWlogSpec
+              cases MlKemV5SymEngine.lookupWlog off w wlog with
+              | some ev => simp; exact hWt
+              | none =>
+                  cases MlKemV5SymEngine.wlogDisjoint off w.bytes wlog with
+                  | false => simp
+                  | true =>
+                      simp only [↓reduceIte]
+                      cases rd 0 w off with
+                      | none => simp
+                      | some ev => cases hEx : MlKemV5SymEngine.extValIsExact ev with
+                        | false => simp [hEx]
+                        | true => simp [hEx]; exact hWt
+          | succ bi' =>
+              simp only [encStepLogOpFET, encStepLogOpFE, hG]
+              cases rd (bi' + 1) w off with
+              | none => simp
+              | some ev => cases hEx : MlKemV5SymEngine.extValIsExact ev with
+                | false => simp [hEx]
+                | true => simp [hEx]; exact hWt
+      | _ => simp only [encStepLogOpFET, encStepLogOpFE, hG]
+  | store w addrVar valVar =>
+      simp only [encStepLogOpFET, encStepLogOpFE]
+      cases extEnvGetEFE fe addrVar with
+      | ptr bi off =>
+          cases bi with
+          | zero =>
+              cases hOk : (Nat.ble (off + w.bytes) 16896 && MlKemV5SymEngine.extValIsExact (extEnvGetEFE fe valVar)) with
+              | false => simp [hOk]
+              | true =>
+                  simp only [hOk, ↓reduceIte]
+                  refine ⟨trivial, trivial, by simp [eWlogAllAligned8, Bool.and_comm, Bool.and_left_comm, Bool.and_assoc], ?_⟩
+                  intro hAl'
+                  simp only [hAl', ↓reduceIte]
+                  simp only [Bool.and_eq_true] at hAl'
+                  rw [hWt hAl'.1.1]; rfl
+          | succ _ => trivial
+      | _ => trivial
+  | pure p argVars =>
+      simp only [encStepLogOpFET, encStepLogOpFE]
+      cases MlKemV5SymEngine.stepExtPure { align0 := true, allowAny := false } (fun _ _ => none) encAllocaMap p
+          (argVars.map (extEnvGetEFE fe)) with
+      | none => trivial
+      | some ev => cases hEx : MlKemV5SymEngine.extValIsExact ev with
+        | false => simp [hEx]
+        | true => simp [hEx]; exact hWt
+  | isaRaw id argVars =>
+      have hFb : ∀ h : Option (EChunkEnv MlKemV5SymEngine.ExtVal × List MlKemV5SymEngine.WriteEntry),
+          (∀ fe1 wl1, h = some (fe1, wl1) → wl1 = wlog) →
+          match h.map (fun (fe', wl') => (fe', wl', wt, eWlogAllAligned8 wlog)), h with
+          | none, none => True
+          | some (fe1, wl1, wt1, al1), some (fe2, wl2) =>
+              fe1 = fe2 ∧ wl1 = wl2 ∧ al1 = eWlogAllAligned8 wl1 ∧ (al1 = true → wt1 = eWlogToTrie wl1)
+          | _, _ => False := by
+        intro h hW; cases h with
+        | none => trivial
+        | some p => rcases p with ⟨fe1, wl1⟩; have := hW fe1 wl1 rfl; subst this; exact ⟨rfl, rfl, rfl, hWt⟩
+      refine hFb _ fun fe1 wl1 h => ?_
+      have hSub : ∀ (_ : True),
+          ((MlKemV5SymEngine.extractExtVals (argVars.map (extEnvGetEFE fe))).bind fun vals =>
+            (MlKemV5BufSim.evalMlKemRaw id vals).map fun outs => (fe.pushList (outs.map .val), wlog)) = some (fe1, wl1) →
+          wl1 = wlog := by
+        intro _ h0
+        simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff, Prod.mk.injEq] at h0
+        rcases h0 with ⟨_, _, _, _, _, rfl⟩; rfl
+      unfold encStepLogOpFE at h
+      match argVars with
+      | [v1, v2] =>
+          dsimp only at h
+          split at h
+          · cases hG : extEnvGetEFE fe v1 with
+            | val v => cases v with
+              | v128 x => rw [hG] at h; cases h; rfl
+              | _ => rw [hG] at h; exact hSub trivial h
+            | _ => rw [hG] at h; exact hSub trivial h
+          · exact hSub trivial h
+      | [] | [_] | _ :: _ :: _ :: _ => exact hSub trivial h
+  | _ => trivial
+
+private def encStepLogOpsFET (rd : Nat → MemW → Nat → Option MlKemV5SymEngine.ExtVal) :
+    List Op → EChunkEnv MlKemV5SymEngine.ExtVal → List MlKemV5SymEngine.WriteEntry →
+    MlKemV5SymEngine.NatTrie MlKemV5SymEngine.WriteEntry → Bool →
+    Option (EChunkEnv MlKemV5SymEngine.ExtVal × List MlKemV5SymEngine.WriteEntry ×
+      MlKemV5SymEngine.NatTrie MlKemV5SymEngine.WriteEntry × Bool)
+  | [], fe, wlog, wt, al => some (fe, wlog, wt, al)
+  | op :: rest, fe, wlog, wt, al =>
+      match encStepLogOpFET rd op fe wlog wt al with
+      | none => none
+      | some (fe', wlog', wt', al') =>
+          match op with
+          | .store _ _ _ =>
+              MlKemV5RejKeccak.forceTrie wt' fun wt'' =>
+                encStepLogOpsFET rd rest fe' wlog' wt'' al'
+          | _ =>
+              strictEFE fe' fun fe'' =>
+                encStepLogOpsFET rd rest fe'' wlog' wt' al'
+
+private theorem encStepLogOpsFET_eq {rd : Nat → MemW → Nat → Option MlKemV5SymEngine.ExtVal} :
+    ∀ (ops : List Op) {fe : EChunkEnv MlKemV5SymEngine.ExtVal} {wlog : List MlKemV5SymEngine.WriteEntry}
+      {wt : MlKemV5SymEngine.NatTrie MlKemV5SymEngine.WriteEntry} {al : Bool},
+      al = eWlogAllAligned8 wlog → (al = true → wt = eWlogToTrie wlog) →
+      match encStepLogOpsFET rd ops fe wlog wt al, encStepLogOpsFE rd ops fe wlog with
+      | none, none => True
+      | some (fe1, wl1, wt1, al1), some (fe2, wl2) =>
+          fe1 = fe2 ∧ wl1 = wl2 ∧ al1 = eWlogAllAligned8 wl1 ∧ (al1 = true → wt1 = eWlogToTrie wl1)
+      | _, _ => False
+  | [], _, _, _, _, hAl, hWt => ⟨rfl, rfl, hAl, hWt⟩
+  | op :: rest, fe, wlog, wt, al, hAl, hWt => by
+      simp only [encStepLogOpsFET, encStepLogOpsFE]
+      have h1 := encStepLogOpFET_eq (rd := rd) (op := op) (fe := fe) hAl hWt
+      cases hA : encStepLogOpFET rd op fe wlog wt al <;>
+        cases hB : encStepLogOpFE rd op fe wlog <;>
+        simp only [hA, hB] at h1
+      · trivial
+      · rename_i p1 p2; rcases p1 with ⟨fe1, wl1, wt1, al1⟩; rcases p2 with ⟨fe2, wl2⟩
+        rcases h1 with ⟨rfl, rfl, hAl1, hWt1⟩
+        cases op <;> simp only [strictEFE_eq, eForceTrie_eq, MlKemV5SymEngine.strictWlog_eq] <;>
+          exact encStepLogOpsFET_eq rest hAl1 hWt1
+
+private def encStepLogBrT (rd : Nat → MemW → Nat → Option MlKemV5SymEngine.ExtVal)
+    (bid : BlockId) (sargs : List MlKemV5SymEngine.ExtVal)
+    (wlog : List MlKemV5SymEngine.WriteEntry)
+    (wt : MlKemV5SymEngine.NatTrie MlKemV5SymEngine.WriteEntry) (al : Bool) :
+    Option (BlockId × List MlKemV5SymEngine.ExtVal × List MlKemV5SymEngine.WriteEntry ×
+      MlKemV5SymEngine.NatTrie MlKemV5SymEngine.WriteEntry × Bool) :=
+  match mlkemV5Encaps1_l1.blocks[bid]? with
+  | none => none
+  | some blk =>
+      match blk.term with
+      | .br nb na =>
+          match encStepLogOpsFET rd blk.ops (EChunkEnv.ofArgs sargs) wlog wt al with
+          | none => none
+          | some (fe', wlog', wt', al') => some (nb, na.map (extEnvGetEFE fe'), wlog', wt', al')
+      | _ => none
+
+private def encStepLogCondBrT (rd : Nat → MemW → Nat → Option MlKemV5SymEngine.ExtVal)
+    (bid : BlockId) (sargs : List MlKemV5SymEngine.ExtVal)
+    (wlog : List MlKemV5SymEngine.WriteEntry)
+    (wt : MlKemV5SymEngine.NatTrie MlKemV5SymEngine.WriteEntry) (al : Bool) :
+    Option (MlKemV5SymEngine.ExtVal × BlockId × List MlKemV5SymEngine.ExtVal ×
+      BlockId × List MlKemV5SymEngine.ExtVal × List MlKemV5SymEngine.WriteEntry ×
+      MlKemV5SymEngine.NatTrie MlKemV5SymEngine.WriteEntry × Bool) :=
+  match mlkemV5Encaps1_l1.blocks[bid]? with
+  | none => none
+  | some blk =>
+      match blk.term with
+      | .condBr cv tb ta eb ea =>
+          match encStepLogOpsFET rd blk.ops (EChunkEnv.ofArgs sargs) wlog wt al with
+          | none => none
+          | some (fe', wlog', wt', al') =>
+              some (extEnvGetEFE fe' cv, tb, ta.map (extEnvGetEFE fe'), eb, ea.map (extEnvGetEFE fe'), wlog', wt', al')
+      | _ => none
+
+private def encRunLogBrChainT (rd : Nat → MemW → Nat → Option MlKemV5SymEngine.ExtVal) :
+    Nat → BlockId → List MlKemV5SymEngine.ExtVal → List MlKemV5SymEngine.WriteEntry →
+    MlKemV5SymEngine.NatTrie MlKemV5SymEngine.WriteEntry → Bool →
+    Option (BlockId × List MlKemV5SymEngine.ExtVal × List MlKemV5SymEngine.WriteEntry ×
+      MlKemV5SymEngine.NatTrie MlKemV5SymEngine.WriteEntry × Bool)
+  | 0, b, sargs, wlog, wt, al => some (b, sargs, wlog, wt, al)
+  | n + 1, b, sargs, wlog, wt, al =>
+      match encStepLogBrT rd b sargs wlog wt al with
+      | none => none
+      | some (nb, ns, nw, wt', al') =>
+          if MlKemV5SymEngine.extEnvAllExact ns then
+            encRunLogBrChainT rd n nb ns nw wt' al'
+          else none
+
+private theorem eExtEnvAllExact_append (a b : List MlKemV5SymEngine.ExtVal) :
+    MlKemV5SymEngine.extEnvAllExact (a ++ b) =
+      (MlKemV5SymEngine.extEnvAllExact a && MlKemV5SymEngine.extEnvAllExact b) := by
+  induction a with
+  | nil => rfl
+  | cons x xs ih => simp [MlKemV5SymEngine.extEnvAllExact, ih, Bool.and_assoc]
+
+private theorem eExtEnvAllExact_reverse (xs : List MlKemV5SymEngine.ExtVal) :
+    MlKemV5SymEngine.extEnvAllExact xs.reverse = MlKemV5SymEngine.extEnvAllExact xs := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+      rw [List.reverse_cons, eExtEnvAllExact_append, ih]
+      simp [MlKemV5SymEngine.extEnvAllExact, Bool.and_comm]
+
+private theorem encaps1_bufReaches_br_of_stepLogBrT
+    {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec 64} {tls rcPtr : BitVec 64}
+    {rcBytes stack0 : List (BitVec 8)} {Stop : StepOutcome → BufMem → Prop} {rs : RegEnv}
+    {rd : Nat → MemW → Nat → Option MlKemV5SymEngine.ExtVal}
+    {bid nb : BlockId} {sargs ns : List MlKemV5SymEngine.ExtVal}
+    {wlog wlog' : List MlKemV5SymEngine.WriteEntry}
+    {wt wt' : MlKemV5SymEngine.NatTrie MlKemV5SymEngine.WriteEntry} {al al' : Bool}
+    (hAlign0 : (ab 0).toNat % 16 = 0) (hLen0 : stack0.length = 16896)
+    (hRd0 : ∀ w off ev, rd 0 w off = some ev →
+      off + w.bytes ≤ 16896 ∧ Val.decodeLE w ((stack0.drop off).take w.bytes) = ev.eval (refillBases (ab 0) rcPtr))
+    (hRdTail : ∀ bi w off ev, rd (bi + 1) w off = some ev → False)
+    (hEx0 : MlKemV5SymEngine.extEnvAllExact sargs = true)
+    (hVal0 : MlKemV5SymEngine.wlogValid 16896 wlog = true)
+    (hAl0 : al = eWlogAllAligned8 wlog) (hWt0 : al = true → wt = eWlogToTrie wlog)
+    (hStep : encStepLogBrT rd bid sargs wlog wt al = some (nb, ns, wlog', wt', al'))
+    (hCont : MlKemV5SymEngine.wlogValid 16896 wlog' = true →
+      al' = eWlogAllAligned8 wlog' → (al' = true → wt' = eWlogToTrie wlog') →
+      EncReach symAddr ab tls rcPtr rcBytes Stop rs nb (encEval (ab 0) rcPtr ns)
+        (MlKemV5SymEngine.applyWritesRev (refillBases (ab 0) rcPtr) stack0 wlog')) :
+    EncReach symAddr ab tls rcPtr rcBytes Stop rs bid (encEval (ab 0) rcPtr sargs)
+      (MlKemV5SymEngine.applyWritesRev (refillBases (ab 0) rcPtr) stack0 wlog) := by
+  unfold encStepLogBrT at hStep
+  cases hBlk : mlkemV5Encaps1_l1.blocks[bid]? with
+  | none => rw [hBlk] at hStep; cases hStep
+  | some blk =>
+      rw [hBlk] at hStep; dsimp only at hStep
+      cases hTerm : blk.term with
+      | br nb0 argVars =>
+          rw [hTerm] at hStep
+          cases hFET : encStepLogOpsFET rd blk.ops (EChunkEnv.ofArgs sargs) wlog wt al with
+          | none => simp [hFET] at hStep
+          | some p1 =>
+              rcases p1 with ⟨fe', wlog1, wt1, al1⟩
+              simp only [hFET, Option.some.injEq, Prod.mk.injEq] at hStep
+              rcases hStep with ⟨rfl, rfl, rfl, rfl, rfl⟩
+              have hEqT := encStepLogOpsFET_eq (rd := rd) blk.ops (fe := EChunkEnv.ofArgs sargs) hAl0 hWt0
+              rw [hFET] at hEqT
+              cases hFE : encStepLogOpsFE rd blk.ops (EChunkEnv.ofArgs sargs) wlog with
+              | none => rw [hFE] at hEqT; exact False.elim hEqT
+              | some p2 =>
+                  rcases p2 with ⟨fe2, wl2⟩
+                  rw [hFE] at hEqT; rcases hEqT with ⟨rfl, rfl, hAl', hWt'⟩
+                  have hEqO := encStepLogOpsFE_eq (rd := rd) blk.ops (EChunkEnv.toList_ofArgs sargs) (wlog := wlog)
+                  rw [hFE] at hEqO
+                  cases hO : MlKemV5SymEngine.stepLogOps { align0 := true, allowAny := false } 16896
+                      (fun _ _ => none) encAllocaMap rd blk.ops sargs.reverse wlog with
+                  | none => rw [hO] at hEqO; exact False.elim hEqO
+                  | some p3 =>
+                      rcases p3 with ⟨senv', wl3⟩
+                      rw [hO] at hEqO; rcases hEqO with ⟨hE', rfl⟩
+                      have hOpsFast : MlKemV5SymEngine.stepLogOpsFast { align0 := true, allowAny := false } 16896
+                          (fun _ _ => none) encAllocaMap rd blk.ops sargs.reverse wlog = some (senv', wlog1) := by
+                        rw [MlKemV5SymEngine.stepLogOpsFast_eq]; exact hO
+                      have hExRev : MlKemV5SymEngine.extEnvAllExact sargs.reverse = true := by
+                        rwa [eExtEnvAllExact_reverse]
+                      have hMapEq : argVars.map (extEnvGetEFE fe') = argVars.map (MlKemV5SymEngine.extEnvGet senv') :=
+                        List.map_congr_left fun v _ => extEnvGetEFE_eq hE' v
+                      refine BufReaches.step_blk_eq hBlk (promoteBlock_empty_ops bid blk) ?_
+                      rw [hTerm, ← List.map_reverse, ← List.append_nil (blk.ops.map PromotedOp.orig)]
+                      refine MlKemV5SymEngine.bufFuncMReaches_of_stepLogOpsFast
+                        (ecfg := { align0 := true, allowAny := false }) (bases := refillBases (ab 0) rcPtr)
+                        (stackLen := 16896) (symMap := fun _ _ => none) (allocaMap := encAllocaMap) (rd := rd)
+                        (fun _ => hAlign0) hLen0 (by omega) (fun _ _ _ h => by cases h) encAllocaMap_ok
+                        hRd0 (fun bi w off ev h => False.elim (hRdTail bi w off ev h)) hExRev hVal0 hOpsFast ?_
+                      intro hVal'
+                      simp only [evalPromotedOps, evalPromotedTerm]
+                      rw [envGetList_map_extEval, ← hMapEq]
+                      exact .ret (hCont hVal' hAl' hWt')
+      | condBr _ _ _ _ _ | ret _ | switch _ _ _ | tailCall _ _ | tailCallInd _ _ | unreachable =>
+          rw [hTerm] at hStep; cases hStep
+
+private theorem encaps1_bufReaches_condBr_of_stepLogCondBrT
+    {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec 64} {tls rcPtr : BitVec 64}
+    {rcBytes stack0 : List (BitVec 8)} {Stop : StepOutcome → BufMem → Prop} {rs : RegEnv}
+    {rd : Nat → MemW → Nat → Option MlKemV5SymEngine.ExtVal}
+    {bid tb eb : BlockId} {cv : MlKemV5SymEngine.ExtVal} {cond : Bool}
+    {sargs tS eS : List MlKemV5SymEngine.ExtVal}
+    {wlog wlog' : List MlKemV5SymEngine.WriteEntry}
+    {wt wt' : MlKemV5SymEngine.NatTrie MlKemV5SymEngine.WriteEntry} {al al' : Bool}
+    (hAlign0 : (ab 0).toNat % 16 = 0) (hLen0 : stack0.length = 16896)
+    (hRd0 : ∀ w off ev, rd 0 w off = some ev →
+      off + w.bytes ≤ 16896 ∧ Val.decodeLE w ((stack0.drop off).take w.bytes) = ev.eval (refillBases (ab 0) rcPtr))
+    (hRdTail : ∀ bi w off ev, rd (bi + 1) w off = some ev → False)
+    (hEx0 : MlKemV5SymEngine.extEnvAllExact sargs = true)
+    (hVal0 : MlKemV5SymEngine.wlogValid 16896 wlog = true)
+    (hAl0 : al = eWlogAllAligned8 wlog) (hWt0 : al = true → wt = eWlogToTrie wlog)
+    (hStep : encStepLogCondBrT rd bid sargs wlog wt al = some (cv, tb, tS, eb, eS, wlog', wt', al'))
+    (hCond : cv.eval (refillBases (ab 0) rcPtr) = .bool cond)
+    (hCont : MlKemV5SymEngine.wlogValid 16896 wlog' = true →
+      al' = eWlogAllAligned8 wlog' → (al' = true → wt' = eWlogToTrie wlog') →
+      EncReach symAddr ab tls rcPtr rcBytes Stop rs (if cond then tb else eb)
+        (encEval (ab 0) rcPtr (if cond then tS else eS))
+        (MlKemV5SymEngine.applyWritesRev (refillBases (ab 0) rcPtr) stack0 wlog')) :
+    EncReach symAddr ab tls rcPtr rcBytes Stop rs bid (encEval (ab 0) rcPtr sargs)
+      (MlKemV5SymEngine.applyWritesRev (refillBases (ab 0) rcPtr) stack0 wlog) := by
+  unfold encStepLogCondBrT at hStep
+  cases hBlk : mlkemV5Encaps1_l1.blocks[bid]? with
+  | none => rw [hBlk] at hStep; cases hStep
+  | some blk =>
+      rw [hBlk] at hStep; dsimp only at hStep
+      cases hTerm : blk.term with
+      | condBr cvIdx tb0 ta0 eb0 ea0 =>
+          rw [hTerm] at hStep
+          cases hFET : encStepLogOpsFET rd blk.ops (EChunkEnv.ofArgs sargs) wlog wt al with
+          | none => simp [hFET] at hStep
+          | some p1 =>
+              rcases p1 with ⟨fe', wlog1, wt1, al1⟩
+              simp only [hFET, Option.some.injEq, Prod.mk.injEq] at hStep
+              rcases hStep with ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+              have hEqT := encStepLogOpsFET_eq (rd := rd) blk.ops (fe := EChunkEnv.ofArgs sargs) hAl0 hWt0
+              rw [hFET] at hEqT
+              cases hFE : encStepLogOpsFE rd blk.ops (EChunkEnv.ofArgs sargs) wlog with
+              | none => rw [hFE] at hEqT; exact False.elim hEqT
+              | some p2 =>
+                  rcases p2 with ⟨fe2, wl2⟩
+                  rw [hFE] at hEqT; rcases hEqT with ⟨rfl, rfl, hAl', hWt'⟩
+                  have hEqO := encStepLogOpsFE_eq (rd := rd) blk.ops (EChunkEnv.toList_ofArgs sargs) (wlog := wlog)
+                  rw [hFE] at hEqO
+                  cases hO : MlKemV5SymEngine.stepLogOps { align0 := true, allowAny := false } 16896
+                      (fun _ _ => none) encAllocaMap rd blk.ops sargs.reverse wlog with
+                  | none => rw [hO] at hEqO; exact False.elim hEqO
+                  | some p3 =>
+                      rcases p3 with ⟨senv', wl3⟩
+                      rw [hO] at hEqO; rcases hEqO with ⟨hE', rfl⟩
+                      have hOpsFast : MlKemV5SymEngine.stepLogOpsFast { align0 := true, allowAny := false } 16896
+                          (fun _ _ => none) encAllocaMap rd blk.ops sargs.reverse wlog = some (senv', wlog1) := by
+                        rw [MlKemV5SymEngine.stepLogOpsFast_eq]; exact hO
+                      have hExRev : MlKemV5SymEngine.extEnvAllExact sargs.reverse = true := by
+                        rwa [eExtEnvAllExact_reverse]
+                      have hCvEq : envGet (senv'.map (MlKemV5SymEngine.ExtVal.eval (refillBases (ab 0) rcPtr))) cvIdx =
+                          (extEnvGetEFE fe' cvIdx).eval (refillBases (ab 0) rcPtr) := by
+                        rw [extEnvGetEFE_eq hE' cvIdx]
+                        simp only [envGet, MlKemV5SymEngine.extEnvGet, List.getD_eq_getElem?_getD, List.getElem?_map]
+                        cases senv'[cvIdx]? <;> rfl
+                      have hMapT : ta0.map (extEnvGetEFE fe') = ta0.map (MlKemV5SymEngine.extEnvGet senv') :=
+                        List.map_congr_left fun v _ => extEnvGetEFE_eq hE' v
+                      have hMapE : ea0.map (extEnvGetEFE fe') = ea0.map (MlKemV5SymEngine.extEnvGet senv') :=
+                        List.map_congr_left fun v _ => extEnvGetEFE_eq hE' v
+                      refine BufReaches.step_blk_eq hBlk (promoteBlock_empty_ops bid blk) ?_
+                      rw [hTerm, ← List.map_reverse, ← List.append_nil (blk.ops.map PromotedOp.orig)]
+                      refine MlKemV5SymEngine.bufFuncMReaches_of_stepLogOpsFast
+                        (ecfg := { align0 := true, allowAny := false }) (bases := refillBases (ab 0) rcPtr)
+                        (stackLen := 16896) (symMap := fun _ _ => none) (allocaMap := encAllocaMap) (rd := rd)
+                        (fun _ => hAlign0) hLen0 (by omega) (fun _ _ _ h => by cases h) encAllocaMap_ok
+                        hRd0 (fun bi w off ev h => False.elim (hRdTail bi w off ev h)) hExRev hVal0 hOpsFast ?_
+                      intro hVal'
+                      simp only [evalPromotedOps, evalPromotedTerm, hCvEq, hCond, Val.asBool]
+                      cases cond <;> simp only [Bool.false_eq_true, ↓reduceIte, envGetList_map_extEval, ← hMapT, ← hMapE]
+                      · exact .ret (by simpa only [Bool.false_eq_true, ↓reduceIte, EncReach, encEval, refillBases] using hCont hVal' hAl' hWt')
+                      · exact .ret (by simpa only [↓reduceIte, EncReach, encEval, refillBases] using hCont hVal' hAl' hWt')
+      | br _ _ | ret _ | switch _ _ _ | tailCall _ _ | tailCallInd _ _ | unreachable =>
+          rw [hTerm] at hStep; cases hStep
+
+private theorem encaps1_bufReaches_runLogBrChainT
+    {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec 64} {tls rcPtr : BitVec 64}
+    {rcBytes stack0 : List (BitVec 8)} {Stop : StepOutcome → BufMem → Prop} {rs : RegEnv}
+    {rd : Nat → MemW → Nat → Option MlKemV5SymEngine.ExtVal}
+    (n : Nat) {bid endBid : BlockId} {sargs endS : List MlKemV5SymEngine.ExtVal}
+    {wlog wlog' : List MlKemV5SymEngine.WriteEntry}
+    {wt wt' : MlKemV5SymEngine.NatTrie MlKemV5SymEngine.WriteEntry} {al al' : Bool}
+    (hAlign0 : (ab 0).toNat % 16 = 0) (hLen0 : stack0.length = 16896)
+    (hRd0 : ∀ w off ev, rd 0 w off = some ev →
+      off + w.bytes ≤ 16896 ∧ Val.decodeLE w ((stack0.drop off).take w.bytes) = ev.eval (refillBases (ab 0) rcPtr))
+    (hRdTail : ∀ bi w off ev, rd (bi + 1) w off = some ev → False)
+    (hEx0 : MlKemV5SymEngine.extEnvAllExact sargs = true)
+    (hVal0 : MlKemV5SymEngine.wlogValid 16896 wlog = true)
+    (hAl0 : al = eWlogAllAligned8 wlog) (hWt0 : al = true → wt = eWlogToTrie wlog)
+    (hChain : encRunLogBrChainT rd n bid sargs wlog wt al = some (endBid, endS, wlog', wt', al'))
+    (hCont : MlKemV5SymEngine.wlogValid 16896 wlog' = true →
+      al' = eWlogAllAligned8 wlog' → (al' = true → wt' = eWlogToTrie wlog') →
+      EncReach symAddr ab tls rcPtr rcBytes Stop rs endBid (encEval (ab 0) rcPtr endS)
+        (MlKemV5SymEngine.applyWritesRev (refillBases (ab 0) rcPtr) stack0 wlog')) :
+    EncReach symAddr ab tls rcPtr rcBytes Stop rs bid (encEval (ab 0) rcPtr sargs)
+      (MlKemV5SymEngine.applyWritesRev (refillBases (ab 0) rcPtr) stack0 wlog) := by
+  induction n generalizing bid sargs wlog wt al with
+  | zero =>
+      cases hChain
+      exact hCont hVal0 hAl0 hWt0
+  | succ k ih =>
+      unfold encRunLogBrChainT at hChain
+      cases hSt : encStepLogBrT rd bid sargs wlog wt al with
+      | none => rw [hSt] at hChain; cases hChain
+      | some p =>
+          rcases p with ⟨nb, ns, nw, wt1, al1⟩
+          rw [hSt] at hChain
+          cases hEx1 : MlKemV5SymEngine.extEnvAllExact ns with
+          | false => simp [hEx1] at hChain
+          | true =>
+              simp only [hEx1, ↓reduceIte] at hChain
+              exact encaps1_bufReaches_br_of_stepLogBrT hAlign0 hLen0 hRd0 hRdTail hEx0 hVal0 hAl0 hWt0 hSt
+                fun hVal1 hAl1 hWt1 => ih hEx1 hVal1 hAl1 hWt1 hChain
+
+private def encSlotsToRdTrie : List EncSlot → MlKemV5SymEngine.NatTrie (MemW × MlKemV5SymEngine.ExtVal)
+  | [] => .empty
+  | (o, w, ev) :: rest => (encSlotsToRdTrie rest).set o (some (w, ev))
+
+private theorem encSlotsToRdTrie_mem :
+    ∀ {es : List EncSlot} {o : Nat} {w : MemW} {ev : MlKemV5SymEngine.ExtVal},
+      (encSlotsToRdTrie es).get? o = some (w, ev) → (o, w, ev) ∈ es
+  | [], _, _, _, h => by simp [encSlotsToRdTrie, MlKemV5SymEngine.NatTrie.get?] at h
+  | (o0, w0, ev0) :: rest, o, w, ev, h => by
+      simp only [encSlotsToRdTrie, MlKemV5SymEngine.NatTrie.get?_set] at h
+      by_cases hEq : o = o0
+      · subst hEq; simp only [↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
+        rcases h with ⟨rfl, rfl⟩; exact List.mem_cons_self ..
+      · simp only [hEq, ↓reduceIte] at h
+        exact List.mem_cons_of_mem _ (encSlotsToRdTrie_mem h)
+
+private def rdOfSlotsTrie (t : MlKemV5SymEngine.NatTrie (MemW × MlKemV5SymEngine.ExtVal))
+    (bi : Nat) (w : MemW) (off : Nat) : Option MlKemV5SymEngine.ExtVal :=
+  match bi with
+  | 0 =>
+      match t.get? off with
+      | some (w', ev) => if eMemWEq w w' && MlKemV5SymEngine.extValIsExact ev then some ev else none
+      | none => none
+  | _ => none
+
+private theorem rdOfSlotsTrie_sound {bases : Nat → BitVec 64} {stack : List (BitVec 8)}
+    {es : List EncSlot} (hLen : stack.length = 16896) (hIn : SlotsInv bases stack es) :
+    ∀ w off ev, rdOfSlotsTrie (encSlotsToRdTrie es) 0 w off = some ev →
+      off + w.bytes ≤ 16896 ∧ Val.decodeLE w ((stack.drop off).take w.bytes) = ev.eval bases := by
+  intro w off ev h
+  dsimp only [rdOfSlotsTrie] at h
+  cases hG : (encSlotsToRdTrie es).get? off with
+  | none => rw [hG] at h; cases h
+  | some p =>
+      rcases p with ⟨w', ev'⟩; rw [hG] at h; dsimp only at h
+      cases hC : (eMemWEq w w' && MlKemV5SymEngine.extValIsExact ev') with
+      | false => rw [hC] at h; cases h
+      | true =>
+          rw [hC] at h; simp only [↓reduceIte, Option.some.injEq] at h; subst h
+          simp only [Bool.and_eq_true, eMemWEq_iff] at hC; rcases hC with ⟨rfl, hEx⟩
+          have ⟨hLe, hM⟩ := hIn off w ev' (encSlotsToRdTrie_mem hG)
+          exact ⟨by omega, MlKemV5SymEngine.ExtVal.eq_eval_of_matches hEx hM⟩
+
+private def eLookupFinal (wt : MlKemV5SymEngine.NatTrie MlKemV5SymEngine.WriteEntry)
+    (wlog : List MlKemV5SymEngine.WriteEntry)
+    (rdTrie : MlKemV5SymEngine.NatTrie (MemW × MlKemV5SymEngine.ExtVal))
+    (off : Nat) (w : MemW) : Option MlKemV5SymEngine.ExtVal :=
+  match eLookupWlogTrie off w wt with
+  | some ev => some ev
+  | none =>
+      if MlKemV5SymEngine.wlogDisjoint off w.bytes wlog then
+        match rdTrie.get? off with
+        | some (w', ev) => if eMemWEq w w' && MlKemV5SymEngine.extValIsExact ev then some ev else none
+        | none => none
+      else none
+
+private def SlotsMatchFinal (wt : MlKemV5SymEngine.NatTrie MlKemV5SymEngine.WriteEntry)
+    (wlog : List MlKemV5SymEngine.WriteEntry)
+    (rdTrie : MlKemV5SymEngine.NatTrie (MemW × MlKemV5SymEngine.ExtVal)) : List EncSlot → Prop
+  | [] => True
+  | (o, w, ev) :: rest =>
+      (o % 8 = 0 ∧ (w = .w64 ∨ w = .w128)) ∧
+      eLookupFinal wt wlog rdTrie o w = some ev ∧ SlotsMatchFinal wt wlog rdTrie rest
+
+private theorem eLookupFinal_sound {bases : Nat → BitVec 64} {stack : List (BitVec 8)}
+    {inSlots : List EncSlot} {wlog : List MlKemV5SymEngine.WriteEntry}
+    {wt : MlKemV5SymEngine.NatTrie MlKemV5SymEngine.WriteEntry}
+    (hLen : stack.length = 16896) (hIn : SlotsInv bases stack inSlots)
+    (hVal : MlKemV5SymEngine.wlogValid 16896 wlog = true)
+    (hAl : eWlogAllAligned8 wlog = true) (hWt : wt = eWlogToTrie wlog)
+    {o : Nat} {w : MemW} {ev : MlKemV5SymEngine.ExtVal}
+    (hO : o % 8 = 0) (hW : w = .w64 ∨ w = .w128)
+    (hLk : eLookupFinal wt wlog (encSlotsToRdTrie inSlots) o w = some ev) :
+    o + w.bytes ≤ (MlKemV5SymEngine.applyWritesRev bases stack wlog).length ∧
+    ev.Matches bases (Val.decodeLE w (((MlKemV5SymEngine.applyWritesRev bases stack wlog).drop o).take w.bytes)) := by
+  have hValS : MlKemV5SymEngine.wlogValid stack.length wlog = true := hLen.symm ▸ hVal
+  have hLen1 : (MlKemV5SymEngine.applyWritesRev bases stack wlog).length = stack.length :=
+    MlKemV5SymEngine.applyWritesRev_length bases stack wlog hValS
+  unfold eLookupFinal at hLk
+  cases hT : eLookupWlogTrie o w wt with
+  | some ev' =>
+      rw [hT] at hLk; cases hLk
+      rw [hWt, eLookupWlogTrie_eq o hO w hW wlog hAl] at hT
+      have ⟨hLe, hEx, hDec⟩ := eLookupWlog_sound bases stack hValS hT
+      refine ⟨by omega, ?_⟩
+      rw [hDec]
+      exact MlKemV5SymEngine.ExtVal.matches_of_exact hEx
+  | none =>
+      rw [hT] at hLk
+      cases hD : MlKemV5SymEngine.wlogDisjoint o w.bytes wlog with
+      | false => simp [hD] at hLk
+      | true =>
+          simp only [hD, ↓reduceIte] at hLk
+          have ⟨hLe, hDec⟩ := rdOfSlotsTrie_sound hLen hIn w o ev (by simpa [rdOfSlotsTrie] using hLk)
+          have hEx : MlKemV5SymEngine.extValIsExact ev = true := by
+            cases hG : (encSlotsToRdTrie inSlots).get? o with
+            | none => rw [hG] at hLk; cases hLk
+            | some p =>
+                rcases p with ⟨w', ev'⟩; rw [hG] at hLk; dsimp only at hLk
+                cases hC : (eMemWEq w w' && MlKemV5SymEngine.extValIsExact ev') with
+                | false => rw [hC] at hLk; cases hLk
+                | true =>
+                    rw [hC] at hLk; simp only [↓reduceIte, Option.some.injEq] at hLk; subst hLk
+                    exact (Bool.and_eq_true _ _).mp hC |>.2
+          refine ⟨by omega, ?_⟩
+          rw [MlKemV5SymEngine.applyWritesRev_disjoint bases stack wlog hValS hD, hDec]
+          exact MlKemV5SymEngine.ExtVal.matches_of_exact hEx
+
+private theorem slotsInv_of_matchFinal {bases : Nat → BitVec 64} {stack : List (BitVec 8)}
+    {inSlots : List EncSlot} {wlog : List MlKemV5SymEngine.WriteEntry}
+    {wt : MlKemV5SymEngine.NatTrie MlKemV5SymEngine.WriteEntry}
+    (hLen : stack.length = 16896) (hIn : SlotsInv bases stack inSlots)
+    (hVal : MlKemV5SymEngine.wlogValid 16896 wlog = true)
+    (hAl : eWlogAllAligned8 wlog = true) (hWt : wt = eWlogToTrie wlog) :
+    ∀ {es : List EncSlot},
+      SlotsMatchFinal wt wlog (encSlotsToRdTrie inSlots) es →
+      SlotsInv bases (MlKemV5SymEngine.applyWritesRev bases stack wlog) es
+  | [], _ => slotsInv_nil
+  | (_, _, _) :: _, ⟨⟨hO, hW⟩, hLk, hRest⟩ =>
+      slotsInv_cons_iff.mpr ⟨eLookupFinal_sound hLen hIn hVal hAl hWt hO hW hLk,
+        slotsInv_of_matchFinal hLen hIn hVal hAl hWt hRest⟩
+
+private theorem slotsInv_of_lookupFinal_map {bases : Nat → BitVec 64} {stack : List (BitVec 8)}
+    {inSlots : List EncSlot} {wlog : List MlKemV5SymEngine.WriteEntry}
+    {wt : MlKemV5SymEngine.NatTrie MlKemV5SymEngine.WriteEntry}
+    (hLen : stack.length = 16896) (hIn : SlotsInv bases stack inSlots)
+    (hVal : MlKemV5SymEngine.wlogValid 16896 wlog = true)
+    (hAl : eWlogAllAligned8 wlog = true) (hWt : wt = eWlogToTrie wlog) :
+    ∀ {es : List EncSlot},
+      (es.all fun e => Nat.beq (Nat.land e.1 7) 0 && (eMemWEq e.2.1 .w64 || eMemWEq e.2.1 .w128)) = true →
+      (es.map fun e => eLookupFinal wt wlog (encSlotsToRdTrie inSlots) e.1 e.2.1) =
+        es.map (fun e => some e.2.2) →
+      SlotsInv bases (MlKemV5SymEngine.applyWritesRev bases stack wlog) es
+  | [], _, _ => slotsInv_nil
+  | (o, w, ev) :: rest, hAlEs, hMap => by
+      simp only [List.all_cons, Bool.and_eq_true] at hAlEs
+      have hMod : o % 8 = 0 := by simpa only [Nat.beq_eq, e_land7_eq_mod8] using hAlEs.1.1
+      have hWOr : w = .w64 ∨ w = .w128 := by
+        have hW := hAlEs.1.2
+        cases w <;> simp [eMemWEq] at hW ⊢
+      simp only [List.map_cons, List.cons.injEq] at hMap
+      exact slotsInv_cons_iff.mpr
+        ⟨eLookupFinal_sound hLen hIn hVal hAl hWt hMod hWOr hMap.1,
+         slotsInv_of_lookupFinal_map hLen hIn hVal hAl hWt hAlEs.2 hMap.2⟩
+
+private theorem list_range_map_getElem {α : Type} {n : Nat} {f g : Nat → α}
+    (h : (List.range n).map f = (List.range n).map g) (k : Nat) (hk : k < n) : f k = g k := by
+  have h1 := congrArg (fun l => l[k]?) h
+  simp only [List.getElem?_map, List.getElem?_range hk, Option.map_some, Option.some.injEq] at h1
+  exact h1
+
+private def wlogDisjointSlots (wlog : List MlKemV5SymEngine.WriteEntry) (es : List EncSlot) : Bool :=
+  es.all fun e => MlKemV5SymEngine.wlogDisjoint e.1 e.2.1.bytes wlog
+
+private theorem slotsInv_pres_of_wlog {bases : Nat → BitVec 64} {stack : List (BitVec 8)}
+    {wlog : List MlKemV5SymEngine.WriteEntry} {es : List EncSlot}
+    (hLen : stack.length = 16896) (hVal : MlKemV5SymEngine.wlogValid 16896 wlog = true)
+    (hPrev : SlotsInv bases stack es) (hDisj : wlogDisjointSlots wlog es = true) :
+    SlotsInv bases (MlKemV5SymEngine.applyWritesRev bases stack wlog) es := by
+  have hValS : MlKemV5SymEngine.wlogValid stack.length wlog = true := hLen.symm ▸ hVal
+  have hLen1 := MlKemV5SymEngine.applyWritesRev_length bases stack wlog hValS
+  intro o w ev hm
+  have h0 := hPrev o w ev hm
+  have hD : MlKemV5SymEngine.wlogDisjoint o w.bytes wlog = true :=
+    (List.all_eq_true.mp hDisj) (o, w, ev) hm
+  exact ⟨by omega, by rw [MlKemV5SymEngine.applyWritesRev_disjoint bases stack wlog hValS hD]; exact h0.2⟩
+
+private theorem slice168_of_wlog_trie {bases : Nat → BitVec 64} {stack : List (BitVec 8)}
+    {wlog : List MlKemV5SymEngine.WriteEntry}
+    {wt : MlKemV5SymEngine.NatTrie MlKemV5SymEngine.WriteEntry}
+    {base : Nat} {s : KeccakState}
+    (hLen : stack.length = 16896) (hVal : MlKemV5SymEngine.wlogValid 16896 wlog = true)
+    (hAl : eWlogAllAligned8 wlog = true) (hWt : wt = eWlogToTrie wlog) (hBase8 : base % 8 = 0)
+    (h16 : ∀ k < 10, ∃ v : BitVec 128, eLookupWlogTrie (base + 16 * k) .w128 wt = some (.val (.v128 v)) ∧
+      leBytes128 v = leBytes64 (s.getD (2 * k) 0#64) ++ leBytes64 (s.getD (2 * k + 1) 0#64))
+    (h20 : ∃ v : BitVec 64, eLookupWlogTrie (base + 160) .w64 wt = some (.val (.int .w64 v)) ∧
+      v = s.getD 20 0#64) :
+    ((MlKemV5SymEngine.applyWritesRev bases stack wlog).drop base).take 168 = keccakExtractRate 21 s := by
+  have hValS : MlKemV5SymEngine.wlogValid stack.length wlog = true := hLen.symm ▸ hVal
+  have hLen1 : (MlKemV5SymEngine.applyWritesRev bases stack wlog).length = 16896 :=
+    (MlKemV5SymEngine.applyWritesRev_length bases stack wlog hValS).trans hLen
+  have hChunk16 : ∀ k < 10, ((MlKemV5SymEngine.applyWritesRev bases stack wlog).drop (base + 16 * k)).take 16 =
+      leBytes64 (s.getD (2 * k) 0#64) ++ leBytes64 (s.getD (2 * k + 1) 0#64) := by
+    intro k hk
+    obtain ⟨v, hLk, hEq⟩ := h16 k hk
+    rw [hWt, eLookupWlogTrie_eq (base + 16 * k) (by omega) .w128 (Or.inr rfl) wlog hAl] at hLk
+    have ⟨hLe, _, hDec⟩ := eLookupWlog_sound bases stack hValS hLk
+    have hBs : ((MlKemV5SymEngine.applyWritesRev bases stack wlog).drop (base + 16 * k)).take 16 = leBytes128 v := by
+      have hSLen : (((MlKemV5SymEngine.applyWritesRev bases stack wlog).drop (base + 16 * k)).take 16).length = 16 := by
+        dsimp only [MemW.bytes] at hLe; simp [hLen1]; omega
+      have hV := congrArg (Val.encodeLE .w128) hDec
+      rw [ProofLib.V4.Val.encodeLE_decodeLE .w128 hSLen] at hV
+      exact hV
+    exact hBs.trans hEq
+  have hLane20 : ((MlKemV5SymEngine.applyWritesRev bases stack wlog).drop (base + 160)).take 8 = leBytes64 (s.getD 20 0#64) := by
+    obtain ⟨v, hLk, rfl⟩ := h20
+    rw [hWt, eLookupWlogTrie_eq (base + 160) (by omega) .w64 (Or.inl rfl) wlog hAl] at hLk
+    have ⟨hLe, _, hDec⟩ := eLookupWlog_sound bases stack hValS hLk
+    have hSLen : (((MlKemV5SymEngine.applyWritesRev bases stack wlog).drop (base + 160)).take 8).length = 8 := by
+      dsimp only [MemW.bytes] at hLe; simp [hLen1]; omega
+    have hV := congrArg (Val.encodeLE .w64) hDec
+    rw [ProofLib.V4.Val.encodeLE_decodeLE .w64 hSLen] at hV
+    exact hV
+  have h160 : ∀ n ≤ 10, ((MlKemV5SymEngine.applyWritesRev bases stack wlog).drop base).take (16 * n) =
+      keccakExtractRate (2 * n) s := by
+    intro n; induction n with
+    | zero => intro _; simp [keccakExtractRate]
+    | succ m ih =>
+      intro hm
+      rw [show 16 * (m + 1) = 16 * m + 16 by omega, List.take_add, List.drop_drop, ih (by omega), hChunk16 m (by omega)]
+      rw [show 2 * (m + 1) = 2 * m + 2 by omega]
+      simp [keccakExtractRate, List.range_succ, List.append_assoc, leBytes64_eq_unpackLane64]
+  rw [show (168 : Nat) = 16 * 10 + 8 from rfl, List.take_add, List.drop_drop, h160 10 (Nat.le_refl _), hLane20]
+  simp [keccakExtractRate, List.range_succ, leBytes64_eq_unpackLane64]
+
+private def encChunk16Rd (st : List (BitVec 8)) (bi : Nat) (w : MemW) (off : Nat) : Option MlKemV5SymEngine.ExtVal :=
+  match bi, w with
+  | 0, .w128 =>
+      if Nat.beq (Nat.land off 15) 0 && Nat.ble (off + 16) 16896 then
+        some (.val (.v128 (word128OfBytesLE st off)))
+      else none
+  | _, _ => none
+
+private theorem encChunk16Rd_sound {bases : Nat → BitVec 64} {st : List (BitVec 8)} (hLen : st.length = 16896) :
+    ∀ w off ev, encChunk16Rd st 0 w off = some ev →
+      off + w.bytes ≤ 16896 ∧ Val.decodeLE w ((st.drop off).take w.bytes) = ev.eval bases := by
+  intro w off ev h
+  cases w with
+  | w128 =>
+      dsimp only [encChunk16Rd] at h
+      cases hC : (Nat.beq (Nat.land off 15) 0 && Nat.ble (off + 16) 16896) with
+      | false => rw [hC] at h; cases h
+      | true =>
+          simp only [hC, ↓reduceIte, Option.some.injEq] at h; subst h
+          have hLe : off + 16 ≤ 16896 := Nat.ble_eq.mp ((Bool.and_eq_true _ _).mp hC).2
+          refine ⟨hLe, ?_⟩
+          have hEq : (st.drop off).take 16 = leBytes128 (word128OfBytesLE st off) :=
+            (AtomSep.Pure.leBytes128_word128OfBytesLE (xs := st) (off := off) (by omega)).symm
+          dsimp only [MemW.bytes, MlKemV5SymEngine.ExtVal.eval]
+          rw [hEq]
+          exact ProofLib.V4.Val.decodeLE_encodeLE .w128 (v := .v128 (word128OfBytesLE st off)) rfl
+  | w8 | w16 | w32 | w64 => cases h
 
 /-! ### Section 4b: Outer 3-Polynomial Rejection Loops (`b45 → b83` and `b102 → b140`) -/
 
@@ -2783,6 +4109,28 @@ private theorem zeroCntInv_of_clob {bases : Nat → BitVec 64} {eb : MlKemV5SymE
     (hDisj : MlKemV5SymEngine.allDisjoint eb.clobbered 12480 24 = true) : ZeroCntInv st1 := by
   unfold ZeroCntInv at hZ ⊢; rw [hM.get_untouched hCb hDisj]; exact hZ
 
+private theorem phase1ConstsInv_of_wlog {ab0 rcPtr : BitVec 64} {rho stack : List (BitVec 8)}
+    {wlog : List MlKemV5SymEngine.WriteEntry}
+    (hLen : stack.length = 16896) (hVal : MlKemV5SymEngine.wlogValid 16896 wlog = true)
+    (hP1 : Phase1ConstsInv ab0 rho stack) (hDisj : wlogDisjointSlots wlog (phase1ConstEntries rho) = true) :
+    Phase1ConstsInv ab0 rho (MlKemV5SymEngine.applyWritesRev (refillBases ab0 rcPtr) stack wlog) := by
+  have hValS : MlKemV5SymEngine.wlogValid stack.length wlog = true := hLen.symm ▸ hVal
+  have hLen1 := MlKemV5SymEngine.applyWritesRev_length (refillBases ab0 rcPtr) stack wlog hValS
+  intro o w ev hm
+  have h0 := hP1 o w ev hm
+  have hD : MlKemV5SymEngine.wlogDisjoint o w.bytes wlog = true :=
+    (List.all_eq_true.mp hDisj) (o, w, ev) hm
+  exact ⟨by omega, by rw [MlKemV5SymEngine.applyWritesRev_disjoint (refillBases ab0 rcPtr) stack wlog hValS hD]; exact h0.2⟩
+
+private theorem zeroCntInv_of_wlog {ab0 rcPtr : BitVec 64} {stack : List (BitVec 8)}
+    {wlog : List MlKemV5SymEngine.WriteEntry}
+    (hLen : stack.length = 16896) (hVal : MlKemV5SymEngine.wlogValid 16896 wlog = true)
+    (hZ : ZeroCntInv stack) (hDisj : MlKemV5SymEngine.wlogDisjoint 12480 24 wlog = true) :
+    ZeroCntInv (MlKemV5SymEngine.applyWritesRev (refillBases ab0 rcPtr) stack wlog) := by
+  have hValS : MlKemV5SymEngine.wlogValid stack.length wlog = true := hLen.symm ▸ hVal
+  unfold ZeroCntInv at hZ ⊢
+  rwa [MlKemV5SymEngine.applyWritesRev_disjoint (refillBases ab0 rcPtr) stack wlog hValS hDisj]
+
 private theorem zeroCntInv_of_keccak {kslots : List (BitVec 64 × Option Nat)}
     {st0 st1 : List (BitVec 8)} (hZ : ZeroCntInv st0)
     (hPres : ∀ off n, (∀ p ∈ kslots, off + n ≤ p.1.toNat ∨ p.1.toNat + 16 ≤ off) →
@@ -3346,7 +4694,7 @@ set_option maxRecDepth 12000
 /-- Stage 7g–7l (collapsed 6-block chain): `b38 → b39 → b40 → b41 → b42 → b43 → b45`. -/
 private theorem row_b38_to_b45
     {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec 64} {tls rcPtr : BitVec 64}
-    {rcBytes : List (BitVec 8)} (hAlign0 : (ab 0).toNat % 16 = 0) (hRcLen : rcBytes.length = 192)
+    {rcBytes : List (BitVec 8)} (hAlign0 : (ab 0).toNat % 16 = 0) (_hRcLen : rcBytes.length = 192)
     {rho stack : List (BitVec 8)} {r : Nat} {a0 a1 a2 p1_0 p1_1 p2_0 p2_1 p1_2 p2_2 : KeccakState}
     (hLen : stack.length = 16896) (hP1 : Phase1ConstsInv (ab 0) rho stack) (hZ : ZeroCntInv stack)
     (hA01Core : SlotsInv (refillBases (ab 0) rcPtr) stack (rowA01CoreEntries a0 a1))
@@ -3375,80 +4723,124 @@ private theorem row_b38_to_b45
     exact slotsInv_append_iff.mpr ⟨hA01Core, slotsInv_append_iff.mpr ⟨hA22Core,
       slotsInv_append_iff.mpr ⟨hP1_01, slotsInv_append_iff.mpr ⟨hP2_01,
         slotsInv_append_iff.mpr ⟨hP1_22, hP2_22Slots⟩⟩⟩⟩⟩
-  have hChain38 : ∃ nextS sl6 cl6,
-      encRunBrChain 6 38 (mkB38Sym r p2_2) (encBufs (ab 0) rcPtr stack rcBytes in38) =
-        some (45, nextS,
-          [{ base := ab 0, len := 16896, dq := .full, constBytes := some stack, readConst := false, chunk16 := none, slots := sl6, clobbered := cl6 },
-           encRcBuf rcPtr rcBytes]) ∧
-      MlKemV5SymEngine.extEnvAllExact nextS = true ∧
-      slotsDisjointClob cl6 (phase1ConstEntries rho) = true ∧
-      MlKemV5SymEngine.allDisjoint cl6 12480 24 = true ∧
-      SlotsMatchList sl6 (refillB99S01Entries p2_0 p2_1) ∧
-      SlotsMatchList sl6 (rowP2_22AllEntries p2_2) ∧
-      (∀ k < 10, ∃ v : BitVec 128, MlKemV5SymEngine.lookupSlot (2224 + 16 * k) .w128 sl6 = some (.val (.v128 v)) ∧ leBytes128 v = leBytes64 (a0.getD (2 * k) 0#64) ++ leBytes64 (a0.getD (2 * k + 1) 0#64)) ∧
-      (∃ v : BitVec 64, MlKemV5SymEngine.lookupSlot 2384 .w64 sl6 = some (.val (.int .w64 v)) ∧ v = a0.getD 20 0#64) ∧
-      (∀ k < 10, ∃ v : BitVec 128, MlKemV5SymEngine.lookupSlot (2392 + 16 * k) .w128 sl6 = some (.val (.v128 v)) ∧ leBytes128 v = leBytes64 (p1_0.getD (2 * k) 0#64) ++ leBytes64 (p1_0.getD (2 * k + 1) 0#64)) ∧
-      (∃ v : BitVec 64, MlKemV5SymEngine.lookupSlot 2552 .w64 sl6 = some (.val (.int .w64 v)) ∧ v = p1_0.getD 20 0#64) ∧
-      (∀ k < 10, ∃ v : BitVec 128, MlKemV5SymEngine.lookupSlot (2560 + 16 * k) .w128 sl6 = some (.val (.v128 v)) ∧ leBytes128 v = leBytes64 (p2_0.getD (2 * k) 0#64) ++ leBytes64 (p2_0.getD (2 * k + 1) 0#64)) ∧
-      (∃ v : BitVec 64, MlKemV5SymEngine.lookupSlot 2720 .w64 sl6 = some (.val (.int .w64 v)) ∧ v = p2_0.getD 20 0#64) ∧
-      (∀ k < 10, ∃ v : BitVec 128, MlKemV5SymEngine.lookupSlot (2728 + 16 * k) .w128 sl6 = some (.val (.v128 v)) ∧ leBytes128 v = leBytes64 (a1.getD (2 * k) 0#64) ++ leBytes64 (a1.getD (2 * k + 1) 0#64)) ∧
-      (∃ v : BitVec 64, MlKemV5SymEngine.lookupSlot 2888 .w64 sl6 = some (.val (.int .w64 v)) ∧ v = a1.getD 20 0#64) ∧
-      (∀ k < 10, ∃ v : BitVec 128, MlKemV5SymEngine.lookupSlot (2896 + 16 * k) .w128 sl6 = some (.val (.v128 v)) ∧ leBytes128 v = leBytes64 (p1_1.getD (2 * k) 0#64) ++ leBytes64 (p1_1.getD (2 * k + 1) 0#64)) ∧
-      (∃ v : BitVec 64, MlKemV5SymEngine.lookupSlot 3056 .w64 sl6 = some (.val (.int .w64 v)) ∧ v = p1_1.getD 20 0#64) ∧
-      (∀ k < 10, ∃ v : BitVec 128, MlKemV5SymEngine.lookupSlot (3064 + 16 * k) .w128 sl6 = some (.val (.v128 v)) ∧ leBytes128 v = leBytes64 (p2_1.getD (2 * k) 0#64) ++ leBytes64 (p2_1.getD (2 * k + 1) 0#64)) ∧
-      (∃ v : BitVec 64, MlKemV5SymEngine.lookupSlot 3224 .w64 sl6 = some (.val (.int .w64 v)) ∧ v = p2_1.getD 20 0#64) ∧
-      (∀ k < 10, ∃ v : BitVec 128, MlKemV5SymEngine.lookupSlot (3232 + 16 * k) .w128 sl6 = some (.val (.v128 v)) ∧ leBytes128 v = leBytes64 (a2.getD (2 * k) 0#64) ++ leBytes64 (a2.getD (2 * k + 1) 0#64)) ∧
-      (∃ v : BitVec 64, MlKemV5SymEngine.lookupSlot 3392 .w64 sl6 = some (.val (.int .w64 v)) ∧ v = a2.getD 20 0#64) ∧
-      (∀ k < 10, ∃ v : BitVec 128, MlKemV5SymEngine.lookupSlot (3400 + 16 * k) .w128 sl6 = some (.val (.v128 v)) ∧ leBytes128 v = leBytes64 (p1_2.getD (2 * k) 0#64) ++ leBytes64 (p1_2.getD (2 * k + 1) 0#64)) ∧
-      (∃ v : BitVec 64, MlKemV5SymEngine.lookupSlot 3560 .w64 sl6 = some (.val (.int .w64 v)) ∧ v = p1_2.getD 20 0#64) ∧
-      (∀ k < 10, ∃ v : BitVec 128, MlKemV5SymEngine.lookupSlot (3568 + 16 * k) .w128 sl6 = some (.val (.v128 v)) ∧ leBytes128 v = leBytes64 (p2_2.getD (2 * k) 0#64) ++ leBytes64 (p2_2.getD (2 * k + 1) 0#64)) ∧
-      (∃ v : BitVec 64, MlKemV5SymEngine.lookupSlot 3728 .w64 sl6 = some (.val (.int .w64 v)) ∧ v = p2_2.getD 20 0#64) ∧
-      nextS = mkB45Sym r p2_0 p2_1 p2_2 := by
-    refine ⟨_, _, _, rfl, ?_⟩
-    refine ⟨rfl, rfl, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-    · dsimp only [SlotsMatchList, refillB99S01Entries]; repeat refine ⟨rfl, ?_⟩; trivial
-    · dsimp only [SlotsMatchList, rowP2_22AllEntries, rowP2_22SlotEntries, List.cons_append, List.nil_append]; repeat refine ⟨rfl, ?_⟩; trivial
-    · intro k hk; match k with | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 => exact ⟨_, rfl, by simp [leBytes128_simdZip1_2d_dualLane]⟩ | _ + 10 => omega
-    · exact ⟨_, rfl, by simp [truncate64_dualLane]⟩
-    · intro k hk; match k with | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 => exact ⟨_, rfl, by simp [leBytes128_simdZip1_2d_dualLane]⟩ | _ + 10 => omega
-    · exact ⟨_, rfl, by simp [truncate64_dualLane]⟩
-    · intro k hk; match k with | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 => exact ⟨_, rfl, by simp [leBytes128_simdZip1_2d_dualLane]⟩ | _ + 10 => omega
-    · exact ⟨_, rfl, by simp [truncate64_dualLane]⟩
-    · intro k hk; match k with | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 => exact ⟨_, rfl, by simp [leBytes128_simdZip2_2d_dualLane]⟩ | _ + 10 => omega
-    · exact ⟨_, rfl, by simp⟩
-    · intro k hk; match k with | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 => exact ⟨_, rfl, by simp [leBytes128_simdZip2_2d_dualLane]⟩ | _ + 10 => omega
-    · exact ⟨_, rfl, by simp⟩
-    · intro k hk; match k with | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 => exact ⟨_, rfl, by simp [leBytes128_simdZip2_2d_dualLane]⟩ | _ + 10 => omega
-    · exact ⟨_, rfl, by simp⟩
-    · intro k hk; match k with | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 => exact ⟨_, rfl, by simp [leBytes128_simdZip1_2d_dualLane]⟩ | _ + 10 => omega
-    · exact ⟨_, rfl, by simp [truncate64_dualLane]⟩
-    · intro k hk; match k with | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 => exact ⟨_, rfl, by simp [leBytes128_simdZip1_2d_dualLane]⟩ | _ + 10 => omega
-    · exact ⟨_, rfl, by simp [truncate64_dualLane]⟩
-    · intro k hk; match k with | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 => exact ⟨_, rfl, by simp [leBytes128_simdZip1_2d_dualLane]⟩ | _ + 10 => omega
-    · exact ⟨_, rfl, by simp [truncate64_dualLane]⟩
-    · simp [mkB45Sym, evalCorePureOp, evalBinOp, Val.asInt, BitVec.or_self, ← BitVec.ofNat_add]
-  rcases hChain38 with ⟨nextS, sl6, cl6, hCh, hEx1, hDisP1, hDisZ, hP201L, hP222L,
-    h0a, h0a20, h0b, h0b20, h0c, h0c20, h1a, h1a20, h1b, h1b20, h1c, h1c20, h2a, h2a20, h2b, h2b20, h2c, h2c20, hNS⟩
-  let eb1 : MlKemV5SymEngine.ExtBuf := { base := ab 0, len := 16896, dq := .full, constBytes := some stack, readConst := false, chunk16 := none, slots := sl6, clobbered := cl6 }
-  have hP201 : SlotsMatchExtBuf eb1 (refillB99S01Entries p2_0 p2_1) := slotsMatchExtBuf_of_list rfl hP201L
-  have hP222 : SlotsMatchExtBuf eb1 (rowP2_22AllEntries p2_2) := slotsMatchExtBuf_of_list rfl hP222L
-  have hB1 : eb1.base = ab 0 := rfl; have hL1e : eb1.len = 16896 := rfl
-  have hD1 : eb1.dq = .full := rfl; have hCb1 : eb1.constBytes = some stack := rfl
-  refine encaps1_runBrChain (allowAny := false) 6 hAlign0 hLen hRcLen hIn hCh rfl hEx1 hB1 hL1e hD1 fun st1 hL1 hM1 => ?_
-  rw [hNS]
-  have hJoin504 : ∀ (base : Nat) (x y z : KeccakState),
-      (st1.drop base).take 168 = keccakExtractRate 21 x →
-      (st1.drop (base + 168)).take 168 = keccakExtractRate 21 y →
-      (st1.drop (base + 336)).take 168 = keccakExtractRate 21 z →
-      (st1.drop base).take 504 = keccakExtractRate 21 x ++ keccakExtractRate 21 y ++ keccakExtractRate 21 z := by
-    intro base x y z hx hy hz
-    rw [show (504 : Nat) = 168 + 336 from rfl, List.take_add, List.drop_drop,
-      show (336 : Nat) = 168 + 168 from rfl, List.take_add, List.drop_drop, Nat.add_assoc, hx, hy, hz, List.append_assoc]
-  exact hCont st1 hL1 (phase1ConstsInv_of_clob (by omega) hM1 hCb1 hP1 hDisP1) (zeroCntInv_of_clob hZ hM1 hCb1 hDisZ)
-    (slotsInv_of_matchExtBuf hM1 hP201) (slotsInv_of_matchExtBuf hM1 hP222)
-    (hJoin504 2224 a0 p1_0 p2_0 (slice168_of_eb hM1 h0a h0a20) (slice168_of_eb hM1 h0b h0b20) (slice168_of_eb hM1 h0c h0c20))
-    (hJoin504 2728 a1 p1_1 p2_1 (slice168_of_eb hM1 h1a h1a20) (slice168_of_eb hM1 h1b h1b20) (slice168_of_eb hM1 h1c h1c20))
-    (hJoin504 3232 a2 p1_2 p2_2 (slice168_of_eb hM1 h2a h2a20) (slice168_of_eb hM1 h2b h2b20) (slice168_of_eb hM1 h2c h2c20))
+  let rd38 := encSlotsToRdTrie in38
+  have hEval :
+      (MlKemV5RejKeccak.forceTrie rd38 fun tr38 =>
+        match encRunLogBrChainT (rdOfSlotsTrie tr38) 6 38 (mkB38Sym r p2_2) [] .empty true with
+        | some (b', nextS, wlog6, wt6, al6) =>
+            if Nat.beq b' 45 && al6 then
+              some (nextS,
+                (wlogDisjointSlots wlog6 (phase1ConstEntries rho) &&
+                 MlKemV5SymEngine.wlogDisjoint 12480 24 wlog6),
+                (refillB99S01Entries p2_0 p2_1).map (fun e => eLookupFinal wt6 wlog6 tr38 e.1 e.2.1),
+                (rowP2_22AllEntries p2_2).map (fun e => eLookupFinal wt6 wlog6 tr38 e.1 e.2.1),
+                (List.range 10).map (fun k => eLookupWlogTrie (2224 + 16 * k) .w128 wt6),
+                eLookupWlogTrie 2384 .w64 wt6,
+                (List.range 10).map (fun k => eLookupWlogTrie (2392 + 16 * k) .w128 wt6),
+                eLookupWlogTrie 2552 .w64 wt6,
+                (List.range 10).map (fun k => eLookupWlogTrie (2560 + 16 * k) .w128 wt6),
+                eLookupWlogTrie 2720 .w64 wt6,
+                (List.range 10).map (fun k => eLookupWlogTrie (2728 + 16 * k) .w128 wt6),
+                eLookupWlogTrie 2888 .w64 wt6,
+                (List.range 10).map (fun k => eLookupWlogTrie (2896 + 16 * k) .w128 wt6),
+                eLookupWlogTrie 3056 .w64 wt6,
+                (List.range 10).map (fun k => eLookupWlogTrie (3064 + 16 * k) .w128 wt6),
+                eLookupWlogTrie 3224 .w64 wt6,
+                (List.range 10).map (fun k => eLookupWlogTrie (3232 + 16 * k) .w128 wt6),
+                eLookupWlogTrie 3392 .w64 wt6,
+                (List.range 10).map (fun k => eLookupWlogTrie (3400 + 16 * k) .w128 wt6),
+                eLookupWlogTrie 3560 .w64 wt6,
+                (List.range 10).map (fun k => eLookupWlogTrie (3568 + 16 * k) .w128 wt6),
+                eLookupWlogTrie 3728 .w64 wt6)
+            else none
+        | none => none) =
+      some (mkB45Sym r p2_0 p2_1 p2_2, true,
+        (refillB99S01Entries p2_0 p2_1).map (fun e => some e.2.2),
+        (rowP2_22AllEntries p2_2).map (fun e => some e.2.2),
+        (List.range 10).map (fun k => some (.val (.v128 (Ntt768SimdBase.simdZip1_2d (dualLane a0 a1 (2 * k)) (dualLane a0 a1 (2 * k + 1)))))),
+        some (.val (.int .w64 ((dualLane a0 a1 20).truncate 64))),
+        (List.range 10).map (fun k => some (.val (.v128 (Ntt768SimdBase.simdZip1_2d (dualLane p1_0 p1_1 (2 * k)) (dualLane p1_0 p1_1 (2 * k + 1)))))),
+        some (.val (.int .w64 ((dualLane p1_0 p1_1 20).truncate 64))),
+        (List.range 10).map (fun k => some (.val (.v128 (Ntt768SimdBase.simdZip1_2d (dualLane p2_0 p2_1 (2 * k)) (dualLane p2_0 p2_1 (2 * k + 1)))))),
+        some (.val (.int .w64 ((dualLane p2_0 p2_1 20).truncate 64))),
+        (List.range 10).map (fun k => some (.val (.v128 (Ntt768SimdBase.simdZip2_2d (dualLane a0 a1 (2 * k)) (dualLane a0 a1 (2 * k + 1)))))),
+        some (.val (.int .w64 (((lane64 (dualLane a0 a1 20) ⟨1, by decide⟩).zeroExtend 128).truncate 64))),
+        (List.range 10).map (fun k => some (.val (.v128 (Ntt768SimdBase.simdZip2_2d (dualLane p1_0 p1_1 (2 * k)) (dualLane p1_0 p1_1 (2 * k + 1)))))),
+        some (.val (.int .w64 (((lane64 (dualLane p1_0 p1_1 20) ⟨1, by decide⟩).zeroExtend 128).truncate 64))),
+        (List.range 10).map (fun k => some (.val (.v128 (Ntt768SimdBase.simdZip2_2d (dualLane p2_0 p2_1 (2 * k)) (dualLane p2_0 p2_1 (2 * k + 1)))))),
+        some (.val (.int .w64 (((lane64 (dualLane p2_0 p2_1 20) ⟨1, by decide⟩).zeroExtend 128).truncate 64))),
+        (List.range 10).map (fun k => some (.val (.v128 (Ntt768SimdBase.simdZip1_2d (dualLane a2 a2 (2 * k)) (dualLane a2 a2 (2 * k + 1)))))),
+        some (.val (.int .w64 ((dualLane a2 a2 20).truncate 64))),
+        (List.range 10).map (fun k => some (.val (.v128 (Ntt768SimdBase.simdZip1_2d (dualLane p1_2 p1_2 (2 * k)) (dualLane p1_2 p1_2 (2 * k + 1)))))),
+        some (.val (.int .w64 ((dualLane p1_2 p1_2 20).truncate 64))),
+        (List.range 10).map (fun k => some (.val (.v128 (Ntt768SimdBase.simdZip1_2d (dualLane p2_2 p2_2 (2 * k)) (dualLane p2_2 p2_2 (2 * k + 1)))))),
+        some (.val (.int .w64 ((dualLane p2_2 p2_2 20).truncate 64)))) := by
+    conv_rhs => simp only [mkB45Sym, BitVec.ofNat_add]
+    rfl_kernel
+  rw [eForceTrie_eq] at hEval
+  cases hCh : encRunLogBrChainT (rdOfSlotsTrie rd38) 6 38 (mkB38Sym r p2_2) [] .empty true with
+  | none => rw [hCh] at hEval; cases hEval
+  | some p =>
+  rcases p with ⟨b', nextS, wlog6, wt6, al6⟩
+  rw [hCh] at hEval; dsimp only at hEval
+  split at hEval
+  · rename_i hBAl
+    simp only [Bool.and_eq_true, Nat.beq_eq] at hBAl
+    rcases hBAl with ⟨rfl, rfl⟩
+    simp only [Option.some.injEq, Prod.mk.injEq, Bool.and_eq_true] at hEval
+    rcases hEval with ⟨rfl, ⟨hDisP1, hDisZ⟩, hP201M, hP222M,
+      h0a, h0a20, h0b, h0b20, h0c, h0c20, h1a, h1a20, h1b, h1b20, h1c, h1c20, h2a, h2a20, h2b, h2b20, h2c, h2c20⟩
+    refine encaps1_bufReaches_runLogBrChainT 6 hAlign0 hLen (rdOfSlotsTrie_sound hLen hIn)
+      (fun _ _ _ _ h => by cases h) rfl rfl rfl (fun _ => rfl) hCh fun hVal6 hAl6 hWt6 => ?_
+    have hWt6' : wt6 = eWlogToTrie wlog6 := hWt6 rfl
+    have hAl6' : eWlogAllAligned8 wlog6 = true := hAl6.symm
+    have hL1 : (MlKemV5SymEngine.applyWritesRev (refillBases (ab 0) rcPtr) stack wlog6).length = 16896 :=
+      (MlKemV5SymEngine.applyWritesRev_length _ _ _ (hLen.symm ▸ hVal6)).trans hLen
+    have hJoin504 : ∀ (base : Nat) (x y z : KeccakState),
+        ((MlKemV5SymEngine.applyWritesRev (refillBases (ab 0) rcPtr) stack wlog6).drop base).take 168 = keccakExtractRate 21 x →
+        ((MlKemV5SymEngine.applyWritesRev (refillBases (ab 0) rcPtr) stack wlog6).drop (base + 168)).take 168 = keccakExtractRate 21 y →
+        ((MlKemV5SymEngine.applyWritesRev (refillBases (ab 0) rcPtr) stack wlog6).drop (base + 336)).take 168 = keccakExtractRate 21 z →
+        ((MlKemV5SymEngine.applyWritesRev (refillBases (ab 0) rcPtr) stack wlog6).drop base).take 504 = keccakExtractRate 21 x ++ keccakExtractRate 21 y ++ keccakExtractRate 21 z := by
+      intro base x y z hx hy hz
+      rw [show (504 : Nat) = 168 + 336 from rfl, List.take_add, List.drop_drop,
+        show (336 : Nat) = 168 + 168 from rfl, List.take_add, List.drop_drop, Nat.add_assoc, hx, hy, hz, List.append_assoc]
+    have hZ1 : ∀ (x y : KeccakState),
+        (((lane64 (dualLane x y 20) ⟨1, by decide⟩).zeroExtend 128).truncate 64) = y.getD 20 0#64 := fun x y => by
+      rw [lane64_dualLane_1]; simp
+    exact hCont _ hL1 (phase1ConstsInv_of_wlog hLen hVal6 hP1 hDisP1) (zeroCntInv_of_wlog hLen hVal6 hZ hDisZ)
+      (slotsInv_of_lookupFinal_map hLen hIn hVal6 hAl6' hWt6' (by rfl_kernel) hP201M)
+      (slotsInv_of_lookupFinal_map hLen hIn hVal6 hAl6' hWt6' (by rfl_kernel) hP222M)
+      (hJoin504 2224 a0 p1_0 p2_0
+        (slice168_of_wlog_trie hLen hVal6 hAl6' hWt6' rfl
+          (fun k hk => ⟨_, list_range_map_getElem h0a k hk, leBytes128_simdZip1_2d_dualLane a0 a1 _ _⟩)
+          ⟨_, h0a20, truncate64_dualLane a0 a1 20⟩)
+        (slice168_of_wlog_trie hLen hVal6 hAl6' hWt6' rfl
+          (fun k hk => ⟨_, list_range_map_getElem h0b k hk, leBytes128_simdZip1_2d_dualLane p1_0 p1_1 _ _⟩)
+          ⟨_, h0b20, truncate64_dualLane p1_0 p1_1 20⟩)
+        (slice168_of_wlog_trie hLen hVal6 hAl6' hWt6' rfl
+          (fun k hk => ⟨_, list_range_map_getElem h0c k hk, leBytes128_simdZip1_2d_dualLane p2_0 p2_1 _ _⟩)
+          ⟨_, h0c20, truncate64_dualLane p2_0 p2_1 20⟩))
+      (hJoin504 2728 a1 p1_1 p2_1
+        (slice168_of_wlog_trie hLen hVal6 hAl6' hWt6' rfl
+          (fun k hk => ⟨_, list_range_map_getElem h1a k hk, leBytes128_simdZip2_2d_dualLane a0 a1 _ _⟩)
+          ⟨_, h1a20, hZ1 a0 a1⟩)
+        (slice168_of_wlog_trie hLen hVal6 hAl6' hWt6' rfl
+          (fun k hk => ⟨_, list_range_map_getElem h1b k hk, leBytes128_simdZip2_2d_dualLane p1_0 p1_1 _ _⟩)
+          ⟨_, h1b20, hZ1 p1_0 p1_1⟩)
+        (slice168_of_wlog_trie hLen hVal6 hAl6' hWt6' rfl
+          (fun k hk => ⟨_, list_range_map_getElem h1c k hk, leBytes128_simdZip2_2d_dualLane p2_0 p2_1 _ _⟩)
+          ⟨_, h1c20, hZ1 p2_0 p2_1⟩))
+      (hJoin504 3232 a2 p1_2 p2_2
+        (slice168_of_wlog_trie hLen hVal6 hAl6' hWt6' rfl
+          (fun k hk => ⟨_, list_range_map_getElem h2a k hk, leBytes128_simdZip1_2d_dualLane a2 a2 _ _⟩)
+          ⟨_, h2a20, truncate64_dualLane a2 a2 20⟩)
+        (slice168_of_wlog_trie hLen hVal6 hAl6' hWt6' rfl
+          (fun k hk => ⟨_, list_range_map_getElem h2b k hk, leBytes128_simdZip1_2d_dualLane p1_2 p1_2 _ _⟩)
+          ⟨_, h2b20, truncate64_dualLane p1_2 p1_2 20⟩)
+        (slice168_of_wlog_trie hLen hVal6 hAl6' hWt6' rfl
+          (fun k hk => ⟨_, list_range_map_getElem h2c k hk, leBytes128_simdZip1_2d_dualLane p2_2 p2_2 _ _⟩)
+          ⟨_, h2c20, truncate64_dualLane p2_2 p2_2 20⟩))
+  · cases hEval
 
 end
 
@@ -3709,7 +5101,7 @@ private theorem row_init_wpBlockPartial
 /-- Stage 7n: Row epilogue `b5 → b6 → b7 → b8` for `r = 0 ∨ r = 1` using `chunk16` stack reads. -/
 private theorem row_epilogue_buf_sound
     {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec 64} {tls rcPtr : BitVec 64}
-    {rcBytes : List (BitVec 8)} (hAlign0 : (ab 0).toNat % 16 = 0) (hRcLen : rcBytes.length = 192)
+    {rcBytes : List (BitVec 8)} (hAlign0 : (ab 0).toNat % 16 = 0) (_hRcLen : rcBytes.length = 192)
     {rho stack : List (BitVec 8)} {r : Nat} (hr : r = 0 ∨ r = 1)
     (hLen : stack.length = 16896) (hP1 : Phase1ConstsInv (ab 0) rho stack)
     {Stop : StepOutcome → BufMem → Prop} {rs : RegEnv}
@@ -3718,95 +5110,84 @@ private theorem row_epilogue_buf_sound
         ((mkB8Sym (r + 1)).map (MlKemV5SymEngine.ExtVal.eval (refillBases (ab 0) rcPtr)))
         rs [.init (ab 0) .full stack', .init rcPtr .discarded rcBytes] arm64BufRawSem) :
     EncReach symAddr ab tls rcPtr rcBytes Stop rs 5 ((encEval (ab 0) rcPtr (mkA5Sym r))) stack := by
-  have hMkChunk : ∀ (st : List (BitVec 8)), st.length = 16896 →
-      MlKemV5SymEngine.ExtBufsMatch (refillBases (ab 0) rcPtr)
-        [{ base := ab 0, len := 16896, constBytes := some st, readConst := false,
-           chunk16 := some (fun k => word128OfBytesLE st (16 * k)) },
-         encRcBuf rcPtr rcBytes]
-        [.init (ab 0) .full st, .init rcPtr .discarded rcBytes] := by
-    intro st hL
-    refine MlKemV5SymEngine.extBufsMatch_cons ?_ (MlKemV5SymEngine.extBufsMatch_cons ?_ (MlKemV5SymEngine.extBufsMatch_nil _))
-    · refine ⟨st, rfl, hL, by dsimp; omega, fun cb o l hcb _ => by cases hcb; rfl,
-        fun f k hf hk _ => by
-          cases hf; dsimp at hk; exact (AtomSep.Pure.leBytes128_word128OfBytesLE (xs := st) (off := 16 * k) (by omega)).symm,
-        fun _ _ _ hm => by cases hm⟩
-    · simpa [hRcLen] using MlKemV5SymEngine.ExtBuf.Matches.init_constBytes (bases := refillBases (ab 0) rcPtr)
-        (base := rcPtr) (dq := .discarded) (bs := rcBytes) (by omega) (readConst := false)
-  have hStepCh : ∀ {bid nextBid : BlockId} {sargs nextS : List MlKemV5SymEngine.ExtVal}
-      {st : List (BitVec 8)} {eb : MlKemV5SymEngine.ExtBuf},
-      st.length = 16896 →
-      mlkemV5Encaps1_l1.blocks[bid]? = some (mlkemV5Encaps1_l1.blocks.getD bid ⟨[], [], .unreachable⟩) →
-      encStepBr bid sargs
-        [{ base := ab 0, len := 16896, constBytes := some st, readConst := false,
-           chunk16 := some (fun k => word128OfBytesLE st (16 * k)) },
-         encRcBuf rcPtr rcBytes] =
-        some (nextBid, nextS, [eb, encRcBuf rcPtr rcBytes]) →
-      MlKemV5SymEngine.extEnvAllExact sargs = true → MlKemV5SymEngine.extEnvAllExact nextS = true →
-      eb.base = ab 0 → eb.len = 16896 → eb.dq = .full →
-      (∀ st', st'.length = 16896 → eb.Matches (refillBases (ab 0) rcPtr) (.init (ab 0) .full st') →
-        BufReaches (promoteFn mlkemV5Encaps1_l1 Mem2RegPlan.empty) symAddr ab tls Stop nextBid
-          (encEval (ab 0) rcPtr nextS)
-          rs [.init (ab 0) .full st', .init rcPtr .discarded rcBytes] arm64BufRawSem) →
-      EncReach symAddr ab tls rcPtr rcBytes Stop rs bid ((encEval (ab 0) rcPtr sargs)) st := by
-    intro bid nextBid sargs nextS st eb hL hBlk hSt hEx0 hEx1 hB hLe hD hC
-    refine MlKemV5SymEngine.bufReaches_br_of_stepExtOpsFast (ecfg := { align0 := true, allowAny := false })
-      (bases := refillBases (ab 0) rcPtr) (symMap := fun _ _ => none) (allocaMap := encAllocaMap)
-      hBlk (fun _ => hAlign0) (encaps1_ebufs_agree (ab 0) rcPtr _ rfl rcBytes)
-      (fun _ _ _ h => by cases h) encAllocaMap_ok hEx0 hEx1 hSt (hMkChunk st hL) fun m' hM' => ?_
-    obtain ⟨c0, r1, rfl, hM0, hMR⟩ := MlKemV5SymEngine.extBufsMatch_cons_elim hM'
-    obtain ⟨c1, r2, rfl, hM1c, hMN⟩ := MlKemV5SymEngine.extBufsMatch_cons_elim hMR
-    have hNil := MlKemV5SymEngine.extBufsMatch_nil_elim hMN; subst hNil
-    have hC1 := extBuf_unchanged_eq hM1c rfl (by omega) rfl; subst hC1
-    have ⟨st', hC0, hL', _⟩ := hM0; rw [hB, hD] at hC0; rw [hLe] at hL'; subst hC0
-    exact hC st' hL' hM0
-  let mkEB : List (BitVec 8) → List MlKemV5SymEngine.ExtBuf := fun st =>
-    [{ base := ab 0, len := 16896, constBytes := some st, readConst := false,
-       chunk16 := some (fun k => word128OfBytesLE st (16 * k)) },
-     encRcBuf rcPtr rcBytes]
-  have hRun : ∀ (r' : Nat),
-      (∃ s6 eb1,
-        encStepBr 5 (mkA5Sym r') (mkEB stack) =
-          some (6, s6, [eb1, encRcBuf rcPtr rcBytes]) ∧
-        MlKemV5SymEngine.extEnvAllExact s6 = true ∧
-        eb1.base = ab 0 ∧ eb1.len = 16896 ∧ eb1.dq = .full ∧ eb1.constBytes = some stack ∧
-        slotsDisjointClob eb1.clobbered (phase1ConstEntries rho) = true ∧
-        ∀ st1 : List (BitVec 8), ∃ s7 eb2,
-          encStepBr 6 s6 (mkEB st1) =
-            some (7, s7, [eb2, encRcBuf rcPtr rcBytes]) ∧
-          MlKemV5SymEngine.extEnvAllExact s7 = true ∧
-          eb2.base = ab 0 ∧ eb2.len = 16896 ∧ eb2.dq = .full ∧ eb2.constBytes = some st1 ∧
-          slotsDisjointClob eb2.clobbered (phase1ConstEntries rho) = true ∧
-          ∀ st2 : List (BitVec 8), ∃ tb cv tS eS eb3,
-            encStepCondBr 7 s7 (mkEB st2) =
-              some (cv, tb, tS, 8, eS, [eb3, encRcBuf rcPtr rcBytes]) ∧
-            MlKemV5SymEngine.extEnvAllExact tS = true ∧ MlKemV5SymEngine.extEnvAllExact eS = true ∧
-            MlKemV5SymEngine.extValIsExact cv = true ∧ cv.eval (refillBases (ab 0) rcPtr) = .bool false ∧
-            eb3.base = ab 0 ∧ eb3.len = 16896 ∧ eb3.dq = .full ∧ eb3.constBytes = some st2 ∧
-            slotsDisjointClob eb3.clobbered (phase1ConstEntries rho) = true ∧ eS = mkB8Sym (r' + 1)) →
-      (∀ st3, st3.length = 16896 → Phase1ConstsInv (ab 0) rho st3 →
-        EncReach symAddr ab tls rcPtr rcBytes Stop rs 8 (((mkB8Sym (r' + 1)).map (MlKemV5SymEngine.ExtVal.eval (refillBases (ab 0) rcPtr)))) st3) →
-      EncReach symAddr ab tls rcPtr rcBytes Stop rs 5 ((encEval (ab 0) rcPtr (mkA5Sym r'))) stack := by
-    rintro r' ⟨s6, eb1, hSt5, hEx6, hB1, hL1e, hD1, hCb1, hDis1, hNext6⟩ hC
-    refine hStepCh hLen rfl hSt5 rfl hEx6 hB1 hL1e hD1 fun st1 hL1 hM1 => ?_
-    rcases hNext6 st1 with ⟨s7, eb2, hSt6, hEx7, hB2, hL2e, hD2, hCb2, hDis2, hNext7⟩
-    refine hStepCh hL1 rfl hSt6 hEx6 hEx7 hB2 hL2e hD2 fun st2 hL2 hM2 => ?_
-    rcases hNext7 st2 with ⟨tb, cv, tS, eS, eb3, hSt7, hExT, hExE, hCEx, hCond, hB3, hL3e, hD3, hCb3, hDis3, hES⟩
-    refine MlKemV5SymEngine.bufReaches_condBr_of_stepExtOpsFast (ecfg := { align0 := true, allowAny := false })
-      (bases := refillBases (ab 0) rcPtr) (symMap := fun _ _ => none) (allocaMap := encAllocaMap)
-      rfl (fun _ => hAlign0) (encaps1_ebufs_agree (ab 0) rcPtr _ rfl rcBytes)
-      (fun _ _ _ h => by cases h) encAllocaMap_ok hEx7 hExT hExE hSt7 hCEx hCond (hMkChunk st2 hL2) fun m' hM' => ?_
-    obtain ⟨c0, r1, rfl, hM0, hMR⟩ := MlKemV5SymEngine.extBufsMatch_cons_elim hM'
-    obtain ⟨c1, r2, rfl, hM1c, hMN⟩ := MlKemV5SymEngine.extBufsMatch_cons_elim hMR
-    have hNil := MlKemV5SymEngine.extBufsMatch_nil_elim hMN; subst hNil
-    have hC1 := extBuf_unchanged_eq hM1c rfl (by omega) rfl; subst hC1
-    have ⟨st3, hC0, hL3, _⟩ := hM0; rw [hB3, hD3] at hC0; rw [hL3e] at hL3; subst hC0
-    simp only [Bool.false_eq_true, ↓reduceIte, hES]
-    exact hC st3 hL3 (phase1ConstsInv_of_clob (by omega) hM0 hCb3
-      (phase1ConstsInv_of_clob (by omega) hM2 hCb2 (phase1ConstsInv_of_clob (by omega) hM1 hCb1 hP1 hDis1) hDis2) hDis3)
-  rcases hr with rfl | rfl <;>
-    exact hRun _ ⟨_, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-      fun _ => ⟨_, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-        fun _ => ⟨_, _, _, _, _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩⟩ hCont
+  have hEval : ∀ (st1 st2 : List (BitVec 8)),
+      (match encStepLogBrT (encChunk16Rd stack) 5 (mkA5Sym r) [] .empty true with
+       | some (b6, s6, wl1, _, al1) =>
+           if Nat.beq b6 6 && al1 && MlKemV5SymEngine.extEnvAllExact s6 && wlogDisjointSlots wl1 (phase1ConstEntries rho) then
+             match encStepLogBrT (encChunk16Rd st1) 6 s6 [] .empty true with
+             | some (b7, s7, wl2, _, al2) =>
+                 if Nat.beq b7 7 && al2 && MlKemV5SymEngine.extEnvAllExact s7 && wlogDisjointSlots wl2 (phase1ConstEntries rho) then
+                   match encStepLogCondBrT (encChunk16Rd st2) 7 s7 [] .empty true with
+                   | some (cv, _, _, eb, eS, wl3, _, al3) =>
+                       if Nat.beq eb 8 && al3 && wlogDisjointSlots wl3 (phase1ConstEntries rho) then
+                         some (cv, eS)
+                       else none
+                   | none => none
+                 else none
+             | none => none
+           else none
+       | none => none) = some (.val (.bool false), mkB8Sym (r + 1)) := by
+    intro st1 st2; rcases hr with rfl | rfl <;> rfl_kernel
+  have h50 := hEval [] []
+  cases hSt5 : encStepLogBrT (encChunk16Rd stack) 5 (mkA5Sym r) [] .empty true with
+  | none => rw [hSt5] at h50; cases h50
+  | some p5 =>
+  rcases p5 with ⟨b6, s6, wl1, wt1, al1⟩
+  rw [hSt5] at h50; dsimp only at h50
+  split at h50
+  · rename_i hC5
+    have hC5' := hC5
+    simp only [Bool.and_eq_true, Nat.beq_eq] at hC5'
+    rcases hC5' with ⟨⟨⟨rfl, rfl⟩, hEx6⟩, hDis1⟩
+    refine encaps1_bufReaches_br_of_stepLogBrT (stack0 := stack) (wlog := []) hAlign0 hLen (encChunk16Rd_sound hLen)
+      (fun _ _ _ _ h => by cases h) (by rcases hr with rfl | rfl <;> rfl) rfl rfl (fun _ => rfl) hSt5 fun hVal1 _ _ => ?_
+    set st1 := MlKemV5SymEngine.applyWritesRev (refillBases (ab 0) rcPtr) stack wl1
+    have hL1 : st1.length = 16896 :=
+      (MlKemV5SymEngine.applyWritesRev_length _ _ _ (hLen.symm ▸ hVal1)).trans hLen
+    have hP1_1 := phase1ConstsInv_of_wlog (rcPtr := rcPtr) hLen hVal1 hP1 hDis1
+    have h60 := hEval st1 []
+    rw [hSt5] at h60; dsimp only at h60
+    simp only [hC5, ↓reduceIte] at h60
+    cases hSt6 : encStepLogBrT (encChunk16Rd st1) 6 s6 [] .empty true with
+    | none => rw [hSt6] at h60; cases h60
+    | some p6 =>
+    rcases p6 with ⟨b7, s7, wl2, wt2, al2⟩
+    rw [hSt6] at h60; dsimp only at h60
+    split at h60
+    · rename_i hC6
+      have hC6' := hC6
+      simp only [Bool.and_eq_true, Nat.beq_eq] at hC6'
+      rcases hC6' with ⟨⟨⟨rfl, rfl⟩, hEx7⟩, hDis2⟩
+      refine encaps1_bufReaches_br_of_stepLogBrT (stack0 := st1) (wlog := []) hAlign0 hL1 (encChunk16Rd_sound hL1)
+        (fun _ _ _ _ h => by cases h) hEx6 rfl rfl (fun _ => rfl) hSt6 fun hVal2 _ _ => ?_
+      set st2 := MlKemV5SymEngine.applyWritesRev (refillBases (ab 0) rcPtr) st1 wl2
+      have hL2 : st2.length = 16896 :=
+        (MlKemV5SymEngine.applyWritesRev_length _ _ _ (hL1.symm ▸ hVal2)).trans hL1
+      have hP1_2 := phase1ConstsInv_of_wlog (rcPtr := rcPtr) hL1 hVal2 hP1_1 hDis2
+      have h70 := hEval st1 st2
+      rw [hSt5] at h70; dsimp only at h70
+      simp only [hC5, ↓reduceIte, hSt6, hC6] at h70
+      cases hSt7 : encStepLogCondBrT (encChunk16Rd st2) 7 s7 [] .empty true with
+      | none => rw [hSt7] at h70; cases h70
+      | some p7 =>
+      rcases p7 with ⟨cv, tb, tS, eb, eS, wl3, wt3, al3⟩
+      rw [hSt7] at h70; dsimp only at h70
+      split at h70
+      · rename_i hC7
+        simp only [Bool.and_eq_true, Nat.beq_eq] at hC7
+        rcases hC7 with ⟨⟨rfl, rfl⟩, hDis3⟩
+        simp only [Option.some.injEq, Prod.mk.injEq] at h70
+        rcases h70 with ⟨rfl, rfl⟩
+        refine encaps1_bufReaches_condBr_of_stepLogCondBrT (stack0 := st2) (wlog := []) hAlign0 hL2 (encChunk16Rd_sound hL2)
+          (fun _ _ _ _ h => by cases h) hEx7 rfl rfl (fun _ => rfl) hSt7 rfl fun hVal3 _ _ => ?_
+        set st3 := MlKemV5SymEngine.applyWritesRev (refillBases (ab 0) rcPtr) st2 wl3
+        have hL3 : st3.length = 16896 :=
+          (MlKemV5SymEngine.applyWritesRev_length _ _ _ (hL2.symm ▸ hVal3)).trans hL2
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        exact hCont st3 hL3 (phase1ConstsInv_of_wlog (rcPtr := rcPtr) hL2 hVal3 hP1_2 hDis3)
+      · cases h70
+    · cases h60
+  · cases h50
 end
 
 /-- Row driver from `b8` (`r = 0`): runs terminating rows `0 .. r₀ - 1` and diverges inside row `r₀`. -/
@@ -4771,6 +6152,28 @@ section
 set_option maxRecDepth 2000
 set_option maxHeartbeats 400000
 
+private def encForceBlocks {β : Type} : List ProofLib.Arm64.V4.Arm64AtomBlockHint →
+    (List ProofLib.Arm64.V4.Arm64AtomBlockHint → β) → β
+  | [], k => k []
+  | b :: bs, k => encForceBlocks bs fun bs' => k (b :: bs')
+
+private theorem encForceBlocks_eq {β : Type} :
+    ∀ (bs : List ProofLib.Arm64.V4.Arm64AtomBlockHint) (k : List ProofLib.Arm64.V4.Arm64AtomBlockHint → β),
+      encForceBlocks bs k = k bs
+  | [], _ => rfl
+  | _ :: _, _ => by simp only [encForceBlocks, encForceBlocks_eq]
+
+private theorem isLiveAtomOffsetB_eq_live (hints : ProofLib.Arm64.V4.Arm64AtomHints) (off : Nat) :
+    isLiveAtomOffsetB hints off =
+      (hints.blocks.filter fun b => !b.dead).any
+        (fun b => Nat.ble b.off off && Nat.blt off (b.off + b.insnsLen * 4)) := by
+  unfold isLiveAtomOffsetB
+  induction hints.blocks with
+  | nil => rfl
+  | cons b bs ih =>
+      simp only [List.filter_cons, List.any_cons]
+      cases b.dead <;> simp [ih]
+
 private theorem encaps1Div_liveRelocs_subset :
     encapsulate1SerializedAtom.relocs.all (fun r =>
       if r.kind == .call26 || r.kind == .jump26 then
@@ -4778,7 +6181,16 @@ private theorem encaps1Div_liveRelocs_subset :
           encaps1DivLiveRelocOffsets.contains r.offset
         else true
       else true) = true := by
-  decide
+  have h : encForceBlocks (mlkemV5Encaps1_hints.blocks.filter fun b => !b.dead) (fun liveBlks =>
+      encapsulate1SerializedAtom.relocs.all (fun r =>
+        if r.kind == .call26 || r.kind == .jump26 then
+          if liveBlks.any (fun b => Nat.ble b.off r.offset && Nat.blt r.offset (b.off + b.insnsLen * 4)) then
+            encaps1DivLiveRelocOffsets.contains r.offset
+          else true
+        else true)) = true := by
+    rfl_kernel
+  rw [encForceBlocks_eq] at h
+  simpa only [← isLiveAtomOffsetB_eq_live] using h
 
 private theorem encaps1Div_liveVeneers_ok {pl : LinkPlacement} (hpl : Encaps1Placement pl) :
     Encaps1LoadedCtx pl ⊢ ProofLib.Arm64.V4.AtomLiveVeneersLoaded encapsulate1SerializedAtom mlkemV5Encaps1_hints pl := by
@@ -4845,13 +6257,13 @@ private theorem encaps1Div_syms_ok (pl : LinkPlacement) :
 
 private theorem encaps1Div_lowerSoundPartial (onExit : ProcessOutcome → Prop)
     {pl : LinkPlacement} (hpl : Encaps1Placement pl) :
-    ProofLib.Arm64.V4.Arm64AbiLowerSoundPartialNoTpidrWith onExit
+    ProofLib.Arm64.V4.Arm64AbiLowerSoundPartialMonNoTpidrWith onExit
       (pl.atomAddr encapsulate1SerializedAtom.id) (Encaps1LoadedCtx pl)
       (encaps1DivEnvCtx pl) mlkemV5Encaps1_cc (17056 + 1136) .sysv
       (ProofLib.Arm64.V4.FrameChunksAbLayout 17056 mlkemV5Encaps1_hints.chunks)
       mlkemV5Encaps1_l1 := by
   have hk := LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeon.keccak_neon_holds hpl.toKeccak
-  refine ProofLib.Arm64.V4.arm64AtomBridge_abiLowerSoundPartialNoTpidrWith_liveVeneers
+  refine ProofLib.Arm64.V4.arm64AtomBridge_abiLowerSoundPartialMonNoTpidrWith_liveVeneers
     onExit encapsulate1SerializedAtom pl (Encaps1LoadedCtx pl)
     mlkemV5Encaps1_ccTable mlkemV5Encaps1_cc mlkemV5Encaps1_hints mlkemV5Encaps1_l1
     (encaps1DivEnvCtx pl) 1136 (fun d => if d.sym == 0 then 720 else 0)
@@ -4955,14 +6367,14 @@ private def encaps1DivSerV4Spec (pl : LinkPlacement) (dqHdr dqRand : Dfrac)
 private theorem encaps1Div_fnSpecAt (onExit : ProcessOutcome → Prop)
     {pl : LinkPlacement} (hpl : Encaps1Placement pl)
     (dqHdr dqRand : Dfrac) (hdr64 randBytes : List (BitVec 8)) :
-    (stopAllowed (partialStop onExit) ∗ Encaps1LoadedCtx pl) ⊢
+    (stopAllowedMon (partialStopMon onExit) ∗ Encaps1LoadedCtx pl) ⊢
       AtomSep.ABI.V2.FnSpecAt onExit (pl.atomAddr encapsulate1SerializedAtom.id)
         (ProofLib.Arm64.V4.V4CallSpec.toCallSpec
           (AtomSep.ABI.V2.CallSig.c 7 1 18192 .sysv)
           (encaps1DivSerV4Spec pl dqHdr dqRand hdr64 randBytes)) := by
   have hSig : ProofLib.Arm64.V4.callConvToCallSig? mlkemV5Encaps1_cc 18192 .sysv =
       some (AtomSep.ABI.V2.CallSig.c 7 1 18192 .sysv) := rfl
-  refine ProofLib.Arm64.V4.fnSpecAt_of_abiLowerSoundPartialNoTpidrWith hSig
+  refine ProofLib.Arm64.V4.fnSpecAt_of_abiLowerSoundPartialMonNoTpidrWith hSig
     (encaps1Div_lowerSoundPartial onExit hpl) fun args ab hLay => ?_
   have hAlign0 : (ab 0).toNat % 16 = 0 := by
     rcases hLay with ⟨sp0, hsp0, rfl⟩
@@ -4970,7 +6382,7 @@ private theorem encaps1Div_fnSpecAt (onExit : ProcessOutcome → Prop)
       BitVec.toNat_add, show (BitVec.ofInt 64 (-17056)).toNat = 2 ^ 64 - 17056 by decide]; omega
   rw [show ProofLib.Arm64.V4.allocaRes mlkemV5Encaps1_l1.allocas ab = (⌜(ab 0).toNat + 16896 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 16896 ∗ emp) from rfl,
     sepConj_emp]; dsimp only [encaps1DivSerV4Spec]
-  refine Entails.trans (Entails.of_eq (by rw [sepConj_comm (stopAllowed _), sepConj_assoc])) ?_
+  refine Entails.trans (Entails.of_eq (by rw [sepConj_comm (stopAllowedMon _), sepConj_assoc])) ?_
   rw [AtomSep.sepExists_sepConj_left]; refine sepExists_elim fun sretPtr => ?_
   rw [AtomSep.sepExists_sepConj_left]; refine sepExists_elim fun hdrPtr => ?_
   rw [AtomSep.sepExists_sepConj_left]; refine sepExists_elim fun randPtr => ?_
@@ -4981,7 +6393,7 @@ private theorem encaps1Div_fnSpecAt (onExit : ProcessOutcome → Prop)
   rw [sepConj_assoc]; refine pure_sepConj_elim_left fun ⟨hArgs, hss, hHdr, hRand, hDiv⟩ => ?_
   refine Entails.trans (by sep_perm : _ ⊢
     (⌜(ab 0).toNat + 16896 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 16896 ∗
-     ptsTo hdrPtr dqHdr hdr64 ∗ ptsTo randPtr dqRand randBytes ∗ encaps1RoPts pl ∗ stopAllowed (partialStop onExit))) ?_
+     ptsTo hdrPtr dqHdr hdr64 ∗ ptsTo randPtr dqRand randBytes ∗ encaps1RoPts pl ∗ stopAllowedMon (partialStopMon onExit))) ?_
   refine pure_sepConj_elim_left fun hab => ?_
   subst hArgs
   have hS3 : (encaps1DivEnvCtx pl).symAddr 3 = pl.atomAddr LibsignalBinary.Generated.Crypto.libcrux_ml_kem_cst16_off0Atom.id := by
@@ -5031,12 +6443,12 @@ private theorem topDiv_veneers_ok {pl : LinkPlacement} (hpl : Encaps1Placement p
 
 private theorem topDiv_lowerSoundPartial (onExit : ProcessOutcome → Prop)
     {pl : LinkPlacement} (hpl : Encaps1Placement pl) :
-    ProofLib.Arm64.V4.Arm64AbiLowerSoundPartialNoTpidrWith onExit
+    ProofLib.Arm64.V4.Arm64AbiLowerSoundPartialMonNoTpidrWith onExit
       (pl.atomAddr encapsulate1Atom.id) (Encaps1LoadedCtx pl)
       (topDivEnvCtx pl) cryptoMlKemEncaps1Top_cc (144 + 18192) .sysv
       (ProofLib.Arm64.V4.FrameChunksAbLayout 144 cryptoMlKemEncaps1Top_hints.chunks)
       cryptoMlKemEncaps1Top_l1 := by
-  refine ProofLib.Arm64.V4.arm64AtomBridge_abiLowerSoundPartialNoTpidrWith
+  refine ProofLib.Arm64.V4.arm64AtomBridge_abiLowerSoundPartialMonNoTpidrWith
     onExit encapsulate1Atom pl (Encaps1LoadedCtx pl)
     cryptoMlKemEncaps1Top_ccTable cryptoMlKemEncaps1Top_cc cryptoMlKemEncaps1Top_hints
     cryptoMlKemEncaps1Top_l1 (topDivEnvCtx pl) 18192 (fun _ => 18192)
@@ -5390,14 +6802,14 @@ private theorem topDiv_abiCallOk (onExit : ProcessOutcome → Prop)
     {pl : LinkPlacement} (hpl : Encaps1Placement pl)
     (dqHdr dqRand : Dfrac) (hdr randBytes : List (BitVec 8)) :
     AbiCallOk onExit (pl.atomAddr encapsulate1Atom.id)
-      (stopAllowed (partialStop onExit) ∗ Encaps1LoadedCtx pl)
+      (stopAllowedMon (partialStopMon onExit) ∗ Encaps1LoadedCtx pl)
       (ProofLib.Arm64.V4.V4CallSpec.toAbiSpec cryptoMlKemEncaps1Top_cc 18336
         (topDivV4Spec pl dqHdr dqRand hdr randBytes)) .sysv := by
-  refine ProofLib.Arm64.V4.abiCallOk_of_abiLowerSoundPartialNoTpidrWith
+  refine ProofLib.Arm64.V4.abiCallOk_of_abiLowerSoundPartialMonNoTpidrWith
     (topDiv_lowerSoundPartial onExit hpl) fun args ab _ => ?_
   rw [show ProofLib.Arm64.V4.allocaRes cryptoMlKemEncaps1Top_l1.allocas ab = (⌜(ab 0).toNat + 128 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 128 ∗ emp) from rfl,
     sepConj_emp]; dsimp only [topDivV4Spec]
-  refine Entails.trans (Entails.of_eq (by rw [sepConj_comm (stopAllowed _), sepConj_assoc])) ?_
+  refine Entails.trans (Entails.of_eq (by rw [sepConj_comm (stopAllowedMon _), sepConj_assoc])) ?_
   rw [AtomSep.sepExists_sepConj_left]; refine sepExists_elim fun sretPtr => ?_
   rw [AtomSep.sepExists_sepConj_left]; refine sepExists_elim fun hdrPtr => ?_
   rw [AtomSep.sepExists_sepConj_left]; refine sepExists_elim fun hdrLen => ?_
@@ -5409,7 +6821,7 @@ private theorem topDiv_abiCallOk (onExit : ProcessOutcome → Prop)
   rw [sepConj_assoc]; refine pure_sepConj_elim_left fun ⟨hArgs, hx1, hss, hRand, hdiv⟩ => ?_
   refine Entails.trans (by sep_perm : _ ⊢
     (⌜(ab 0).toNat + 128 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 128 ∗
-     ptsTo hdrPtr dqHdr hdr ∗ ptsTo randPtr dqRand randBytes ∗ encaps1RoPts pl ∗ stopAllowed (partialStop onExit))) ?_
+     ptsTo hdrPtr dqHdr hdr ∗ ptsTo randPtr dqRand randBytes ∗ encaps1RoPts pl ∗ stopAllowedMon (partialStopMon onExit))) ?_
   refine pure_sepConj_elim_left fun _ => ?_
   subst hArgs
   have hHdr64 : 64 ≤ hdr.length := Nat.le_of_not_lt fun hlt => hdiv (Or.inl hlt)
@@ -5453,11 +6865,13 @@ public theorem step_encaps1_diverge_execAt_of_onStop
     (hdiv : ¬ CryptoGames.MLKEM.Mlkem768Encaps1Terminates hdr)
     (hstop : ∀ u : State, u.status = .Running → u.pc = pl.symAddr mlkemEncaps1Sym →
       MachineRegs.ofState u = rb → u.mem.readBytes rb.x0 hdr.length = hdr →
-      (∀ sf, Steps Program.pureMem u sf → sf.status = .Running) → onStop u) :
+      (∀ (mu : Arm64.Process.MtState) (mon : Bool), Arm64.Process.IsSingleThreadMonOf mu u mon →
+        ∀ msf : Arm64.Process.MtState, Arm64.Process.MtSteps Program.pureMem mu msf →
+          msf.procStatus = .Running) → onStop u) :
     (stopAllowed onStop ∗ (Encaps1LoadedCtx pl ∗ regsOwn rb ∗ StackBelow rb.sp stackNeed ∗
       ptsTo rb.x0 dqHdr hdr ∗ ptsTo rb.x2 dqRand rand)) ⊢
       ExecAt onExit (pl.symAddr mlkemEncaps1Sym) := by
-  refine AtomSep.ExecAt.stop_of_partial_false (rb := rb) (ptr := rb.x0) (dq := dqHdr) (bs := hdr)
+  refine AtomSep.ExecAt.stop_of_partial_false_mt (rb := rb) (ptr := rb.x0) (dq := dqHdr) (bs := hdr)
     (Entails.trans (by sep_perm) (AtomSep.sepConj_elim_left _ _)) ?_ hstop
   rw [hpl.sym_encaps1]
   have hContFalse : emp ⊢ (∀ₛ pc',
@@ -5471,9 +6885,9 @@ public theorem step_encaps1_diverge_execAt_of_onStop
     (Entails.trans (sepConj_mono ?_ hContFalse) (AtomSep.Reaches.iff_execAt.mp (topDiv_abiCallOk (fun _ => False) hpl dqHdr dqRand hdr rand rb stackNeed hsp hstack)))
   refine Entails.trans (sepConj_mono (Entails.refl _) (sepConj_mono (encaps1LoadedCtx_extract_ro pl) (Entails.refl _))) ?_
   refine Entails.trans (by sep_perm :
-    (stopAllowed (partialStop (fun _ => False)) ∗ (Encaps1LoadedCtx pl ∗ encaps1RoPts pl) ∗
+    (stopAllowedMon (partialStopMon (fun _ => False)) ∗ (Encaps1LoadedCtx pl ∗ encaps1RoPts pl) ∗
       regsOwn rb ∗ StackBelow rb.sp stackNeed ∗ ptsTo rb.x0 dqHdr hdr ∗ ptsTo rb.x2 dqRand rand) ⊢
-    ((stopAllowed (partialStop (fun _ => False)) ∗ Encaps1LoadedCtx pl) ∗
+    ((stopAllowedMon (partialStopMon (fun _ => False)) ∗ Encaps1LoadedCtx pl) ∗
       regsOwn rb ∗ StackBelow rb.sp stackNeed ∗ (ptsTo rb.x0 dqHdr hdr ∗ ptsTo rb.x2 dqRand rand ∗ encaps1RoPts pl))) ?_
   refine sepConj_mono (Entails.refl _) (sepConj_mono (Entails.refl _) (sepConj_mono (Entails.refl _) ?_))
   dsimp only [ProofLib.Arm64.V4.V4CallSpec.toAbiSpec, topDivV4Spec]

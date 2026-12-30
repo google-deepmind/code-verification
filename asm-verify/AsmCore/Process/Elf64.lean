@@ -125,7 +125,7 @@ def parseProgramHeaderFor (cfg : ElfArchConfig) (bytes : List (BitVec 8)) (fileS
     pure (accRegions, accPhdrVaddr, accMaxEnd)
   else if pType == 1 then
     if pMemsz == 0 then
-      pure (accRegions, accPhdrVaddr, accMaxEnd)
+      .error "ElfImage.parse: zero-size PT_LOAD segment is not supported"
     else
       if pOffset + pFilesz > fileSize then
         .error "ElfImage.parse: PT_LOAD segment exceeds file size"
@@ -515,34 +515,40 @@ def buildInitialStackFor (cfg : ElfArchConfig) (img : ElfImage) (inputs : Proces
       skipped so root/CWD `[]` stays `.dir` bound to `rootInodeId`; standard streams never pollute
       the CWD file namespace). -/
 def initFsState (inputs : ProcessInputs) : FsState :=
-  let withDirs := inputs.dirs.foldl
-    (fun fs d => (FsPath.nonEmptyPrefixes (normalizePath d)).foldl
-      (fun acc pref => acc.setEntry pref (some .dir)) fs) ({} : FsState)
-  let withFiles := inputs.files.foldl
-    (fun fs (p, bs) =>
+  let treeDirs := inputs.dirs.foldl
+    (fun t d => (FsPath.nonEmptyPrefixes (normalizePath d)).foldl
+      (fun acc pref => acc.setEntry pref (some .dir)) t) ({} : FsTree)
+  let treeFiles := inputs.files.foldl
+    (fun t (p, bs) =>
       let norm := normalizePath p
-      if norm.isEmpty then fs
+      if norm.isEmpty then t
       else
         let withAnc := ((FsPath.nonEmptyPrefixes norm).dropLast).foldl
-          (fun acc pref => acc.setEntry pref (some .dir)) fs
-        withAnc.setEntry norm (some (.file bs))) withDirs
-  let fs1 := withFiles.setFd 0#64
-    (some { accMode := .rdonly, append := false, offset := 0, kind := .stdio })
-  let fs2 := fs1.setFd 1#64
-    (some { accMode := .wronly, append := false, offset := 0, kind := .stdio })
-  { (fs2.setFd 2#64
-      (some { accMode := .wronly, append := false, offset := 0, kind := .stdio })) with
-    stdin := inputs.stdin
-    stdinQueue := []
-    stdinPos := 0
-    stdinKind := inputs.stdinKind
-    stdoutKind := inputs.stdoutKind
-    stderrKind := inputs.stderrKind
-    ttyWinsize := inputs.ttyWinsize
-    ttyTermios := inputs.ttyTermios
-    stdinFlags := inputs.stdinFlags
-    stdoutFlags := inputs.stdoutFlags
-    stderrFlags := inputs.stderrFlags
-    stdioClosed := 0#3 }
+          (fun acc pref => acc.setEntry pref (some .dir)) t
+        withAnc.setEntry norm (some (.file bs))) treeDirs
+  let initOfds : OfdId → Option OpenFileDesc
+    | 0 => some { accMode := .rdonly, append := false, offset := 0, kind := .stdio }
+    | 1 => some { accMode := .wronly, append := false, offset := 0, kind := .stdio }
+    | 2 => some { accMode := .wronly, append := false, offset := 0, kind := .stdio }
+    | _ => none
+  { proc := ProcFsState.initStdio
+    kernel := {
+      tree        := treeFiles
+      ofds        := initOfds
+      nextOfd     := 3
+      pipes       := fun _ => none
+      nextPipe    := 0
+      stdin       := inputs.stdin
+      stdinQueue  := []
+      stdinPos    := 0
+      stdinKind   := inputs.stdinKind
+      stdoutKind  := inputs.stdoutKind
+      stderrKind  := inputs.stderrKind
+      ttyWinsize  := inputs.ttyWinsize
+      ttyTermios  := inputs.ttyTermios
+      stdinFlags  := inputs.stdinFlags
+      stdoutFlags := inputs.stdoutFlags
+      stderrFlags := inputs.stderrFlags
+    } }
 
 end AsmCore.Process

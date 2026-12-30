@@ -38,6 +38,7 @@ import LibsignalBinary.Proofs.Cli.RatchetEncrypt4
 import LibsignalBinary.Proofs.Cli.RatchetDecrypt3
 import GeneratedLean.CliAtoms
 import GeneratedLean.VDec.CliV5RatchetDecryptDecomp
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `libsignal_cli_ratchet::decrypt_signal` Load Copy/Drop, `SessionNotFound`, & Loaded Dispatch (`Cli.RatchetDecrypt4a`)
@@ -55,6 +56,7 @@ public section
 namespace LibsignalBinary.Proofs.Cli.RatchetDecrypt4a
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (Dfrac Entails SepPersistent SepProp emp emp_sepConj fsTreeOwn ptsTo ptsToU128 ptsToU32
@@ -528,7 +530,8 @@ theorem dec_load_copy_and_drop_b6_v5 {F : ShaCompress} {K : MlKem} {abortEnv abo
     ipm intro hhp1
     v5_ipm_do (dsimp only [ProofLib.V4.wpOps]; prog_term)
     ipm exit
-    refine Entails.trans (sepConj_mono_left _ (Entails.trans (AtomSep.pers_elim _) (by sep_cancel : _ ⊢ ctx))) ?_
+    refine Entails.trans (sepConj_mono_left _ (AtomSep.pers_elim _)) ?_
+    rw [emp_sepConj]
     have hforg : (ptsToU64 (ab 0 + 752#64) .full futPtr ∗
         ptsToU64 (ab 0 + 760#64) .full (pl.atomAddr loadSessionFutVtAtom.id) ∗
         ptsToU64 (ab 0 + 1552#64) .full w610 ∗ ptsToU64 (ab 0 + 1560#64) .full w618 ∗
@@ -635,8 +638,9 @@ theorem dec_session_not_found_b21_v5 {F : ShaCompress} {K : MlKem} {abortEnv abo
   refine Entails.trans (by sep_perm) (sepConj_mono_right _ (AtomSep.sepForall_intro fun pad7 => sepImp_intro ?_))
   refine Entails.trans (Entails.of_eq (sepConj_comm _ _)) (pure_sepConj_elim_left fun hpad7 => sepImp_intro ?_)
   simp only [sepConj_assoc]
-  ipm enter as [hctxP, hfr, hhp, hrem, hu1600, hu1592, hu1584, hu1576, hu1552,
-    hu1476, hu1472, hu1456, hu1440, hu792, hwk, hu320, harg, hu0, hsr, hpad7Pts]
+  ipm enter as [_, hctxP, hsr, hu0, harg, hu320, hwk,
+    hu792, hu1440, hu1456, hu1472, hu1476, hu1552, hu1576, hu1584, hu1592, hu1600,
+    hrem, hhp, hfr, hpad7Pts]
   ipm have [pure hrem32, hremVec, hremDev] consuming [hrem] by
     Entails.of_eq (show CliAddressRef m.Block remotePtr dqR rName rDev = _ from rfl)
   have h1552_al : (ab 0 + 1552#64).toNat % 8 = 0 := ab0_align8 hab 1552 (by decide)

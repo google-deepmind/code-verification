@@ -20,8 +20,8 @@ public import VerifiedLibraries.RustStd.Proofs.Io.StdoutLockBase
 public import VerifiedLibraries.RustStd.Proofs.Io.StdoutLock
 public import VerifiedLibraries.RustStd.Proofs.Io.StdoutFmtPad
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
-import ProofLib.Arm64.V4.Upper
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import ProofLib.Arm64.V5
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Io.StdoutFmtWriteV4
 import VerifiedLibraries.RustStd.Proofs.Io.StdoutV4Helpers
 

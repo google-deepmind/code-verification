@@ -15,7 +15,6 @@ public import VerifiedLibraries.RustStd.Proofs.Pure.DriftsortPure
 public import VerifiedLibraries.RustStd.Proofs.Sort.IpnsortDefs
 public import VerifiedLibraries.RustStd.Proofs.Alloc.PoolExtra
 import ProofLib.Arm64.Sep.Tactics
-import ProofLib.Arm64.IPM
 
 /-!
 # Public Separation-Logic Specs & Helpers for Rust 1.98.1 `core::slice::sort::stable` (`driftsort`)

@@ -11,6 +11,7 @@ module
 
 public import ProofLib.Arm64.ABI.V2
 public import VerifiedLibraries.Musl.Proofs.Pure.F128
+public import VerifiedLibraries.Musl.Proofs.F128.Specs
 public import VerifiedLibraries.Musl.Proofs.F128.Atoms
 public import VerifiedLibraries.Musl.Proofs.AtomTemplate
 import ProofLib.Arm64.ABI.FrameAuto
@@ -378,20 +379,6 @@ private theorem fix_shift_bit6_and_val (v0 : BitVec 128)
 
 /-! ## 2. `__fixtfsi` (`42` insns, `stackNeed = 32`, `0` relocs) -/
 
-public section
-
-/-- `compiler_rt` `__fixtfsi(x)` contract: saturating truncation from `binary128` (`q0`) to
-    signed 32-bit integer, zero-extended into `x0`. -/
-@[expose] def fixtfsiSpec : AbiSpec where
-  stackNeed := 32
-  pre := fun _ => emp
-  post := fun rb rb' =>
-    ⌜rb'.x0 = (f128ToInt32 rb.simd.v0).zeroExtend 64⌝
-
-#derive_abi_frames fixtfsiSpec
-
-end
-
 private def fixtfsiV4Spec : V4CallSpec SepProp where
   cc := 0
   pre := fun args => ⌜∃ v0 : BitVec 128, args = [.v128 v0]⌝
@@ -522,16 +509,6 @@ theorem fixtfsi_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   fixtfsi_codeAtom_sym_ok hsym hcode (matches_fixtfsiAtomOf id)
 
 /-! ## 3. `__fixunstfsi` (`37` insns, `stackNeed = 32`, `0` relocs) -/
-
-/-- `compiler_rt` `__fixunstfsi(x)` contract: saturating truncation from `binary128` (`q0`) to
-    unsigned 32-bit integer, zero-extended into `x0`. -/
-@[expose] def fixunstfsiSpec : AbiSpec where
-  stackNeed := 32
-  pre := fun _ => emp
-  post := fun rb rb' =>
-    ⌜rb'.x0 = (f128ToUInt32 rb.simd.v0).zeroExtend 64⌝
-
-#derive_abi_frames fixunstfsiSpec
 
 end
 
@@ -994,16 +971,6 @@ public section
   else if id == cst16ZeroCanonId then zeroId
   else id
 
-/-- `compiler_rt` `__floatunsitf(u)` contract: exact conversion of unsigned 32-bit integer (`w0`)
-    to IEEE-754 `binary128` (`q0`). -/
-@[expose] def floatunsitfSpec : AbiSpec where
-  stackNeed := 32
-  pre := fun _ => emp
-  post := fun rb rb' =>
-    ⌜rb'.simd.v0 = f128OfUInt32 (rb.x0.truncate 32)⌝
-
-#derive_abi_frames floatunsitfSpec
-
 end
 
 private def floatunsitfV4Spec : V4CallSpec SepProp where
@@ -1142,16 +1109,6 @@ theorem floatunsitf_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
   if id == floatsitfCanonId then codeId
   else if id == cst16ZeroCanonId then zeroId
   else id
-
-/-- `compiler_rt` `__floatsitf(s)` contract: exact conversion of signed 32-bit integer (`w0`)
-    to IEEE-754 `binary128` (`q0`). -/
-@[expose] def floatsitfSpec : AbiSpec where
-  stackNeed := 32
-  pre := fun _ => emp
-  post := fun rb rb' =>
-    ⌜rb'.simd.v0 = f128OfInt32 (rb.x0.truncate 32)⌝
-
-#derive_abi_frames floatsitfSpec
 
 end
 

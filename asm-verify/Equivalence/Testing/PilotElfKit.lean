@@ -130,9 +130,10 @@ private theorem loadCellAt_append_of_out {regs ys : List Snapshot.Region} {a : B
 /-- For any valid `inputs` and `img.brkStart ≤ STACK_BASE_MIN`, every memory cell strictly below
     `STACK_BASE_MIN` in `img.loadState inputs` equals `Snapshot.loadCellAt img.segments a`
     (independent of `argv`, `envp`, `stdin`, `files`, and `physMemAvail`). -/
-public theorem loadState_cell_lt_stackBase {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
+public theorem loadState_cell_lt_stackBase {img : ElfImage} {inputs : ProcessInputs}
+    {cpu : CpuProfile} {s0 : State}
     (hvalid : inputs.Valid) (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
-    (hload : img.loadState inputs = .ok s0)
+    (hload : img.loadState inputs cpu = .ok s0)
     {a : BitVec 64} (ha : a.toNat < STACK_BASE_MIN) :
     s0.mem.cells a = Snapshot.loadCellAt img.segments a := by
   have hb := execve_nat_bounds hvalid
@@ -194,8 +195,9 @@ public theorem loadState_cell_lt_stackBase {img : ElfImage} {inputs : ProcessInp
   omega
 
 /-- Extract `s0.os.rlimits = {}` from `img.loadState inputs = .ok s0` under `inputs.Valid`. -/
-public theorem pilot_load_rlimits {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
-    (hvalid : inputs.Valid) (hload : img.loadState inputs = .ok s0) :
+public theorem pilot_load_rlimits {img : ElfImage} {inputs : ProcessInputs}
+    {cpu : CpuProfile} {s0 : State}
+    (hvalid : inputs.Valid) (hload : img.loadState inputs cpu = .ok s0) :
     s0.os.rlimits = {} := by
   unfold ElfImage.loadState at hload
   dsimp only at hload
@@ -213,8 +215,8 @@ public theorem pilot_load_rlimits {img : ElfImage} {inputs : ProcessInputs} {s0 
     lower-memory agreement, and unmapped `brk` gap in one call. -/
 public theorem pilot_load_ok {img : ElfImage} {inputs : ProcessInputs}
     (hwf : img.WellFormed = true) (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
-    (hvalid : inputs.Valid) :
-    ∃ s0, img.loadState inputs = .ok s0 ∧
+    (hvalid : inputs.Valid) (cpu : CpuProfile := .baseline) :
+    ∃ s0, img.loadState inputs cpu = .ok s0 ∧
       s0.status = .Running ∧
       s0.pc = img.entry ∧
       s0.brkStart = img.brkStart ∧
@@ -226,7 +228,7 @@ public theorem pilot_load_ok {img : ElfImage} {inputs : ProcessInputs}
         s0.mem.cells a = Snapshot.loadCellAt img.segments a) ∧
       (∀ a : BitVec 64, img.brkStart.toNat ≤ a.toNat → a.toNat < STACK_BASE_MIN →
         s0.mem.perm a = none) := by
-  obtain ⟨s0, hload⟩ := loadState_ok_of_valid hwf hbrk hvalid
+  obtain ⟨s0, hload⟩ := loadState_ok_of_valid hwf hbrk hvalid cpu
   have hp := loadState_state_props hvalid hbrk hload
   have hgap := loadState_unmapped_brk_gap hvalid hbrk hload
   exact ⟨s0, hload, hp.2.1, hp.2.2.1, hp.2.2.2.2.2.2.2.2.2.2.1,
@@ -260,36 +262,49 @@ public theorem step_pure_iff {s s' : State} {inst : Instr}
       first
       | (intro _; rfl)
       | assumption
-      | (apply _root_.AtomSep.loadState_icache_of_eq; assumption; rfl)) :
+      | (apply _root_.AtomSep.loadState_icache_of_eq; assumption; rfl))
+    (hmov : s.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl))
+    (hdet : execInstCore inst s = .det (execInstPure inst s) := by rfl) :
     Step Program.pureMem s s' ↔ s' = execInstPure inst s := by
   have hfs := fetchState_of_fetchMem_icache hfetch hicache
+  have hdetEq : execInst inst s = .det (execInstPure inst s) := by
+    unfold execInst; rw [hmov]; exact hdet
   constructor
   · intro hStep
     cases hStep with
-    | exec _ hF _ =>
-        rw [hfs] at hF; injection hF with hi; subst hi; rfl
-    | exec_svc _ hF _ =>
+    | exec _ hF _ hrel =>
+        rw [hfs] at hF; injection hF with hi; subst hi
+        rw [hdetEq] at hrel; exact hrel
+    | exec_svc _ hF _ _ =>
+        rw [hfs] at hF; injection hF with hi; exact absurd hi hnotSvc
+    | exec_svc_movprfx _ hF _ =>
         rw [hfs] at hF; injection hF with hi; exact absurd hi hnotSvc
     | halt_unmapped _ hF =>
         rw [hfs] at hF; cases hF
   · intro hEq
     subst hEq
-    exact Step.exec hrun hfs hnotSvc
+    exact Step.exec hrun hfs hnotSvc (by rw [hdetEq]; rfl)
 
 private theorem step_pureMem_svc_iff_local {s s' : State}
     (hrun : s.status = .Running)
     (hfetch : Program.pureMem.fetchMem s.mem s.pc = some (.system false 0#16))
-    (hicache : ∀ a, s.icache a = .synced) :
+    (hicache : ∀ a, s.icache a = .synced)
+    (hmov : s.sve.pendingMovprfx = none) :
     Step Program.pureMem s s' ↔ evalSvcRel Syscall.standard s s' := by
   have hfs := fetchState_of_fetchMem_icache hfetch hicache
   constructor
   · intro hStep
     cases hStep with
-    | exec _ hF hne => rw [hfs] at hF; injection hF with hi; exact absurd hi.symm hne
-    | exec_svc _ _ hRel => exact hRel
+    | exec _ hF hne _ => rw [hfs] at hF; injection hF with hi; exact absurd hi.symm hne
+    | exec_svc _ _ _ hRel => exact hRel
+    | exec_svc_movprfx _ _ hmp => rw [hmov] at hmp; cases hmp
     | halt_unmapped _ hF => rw [hfs] at hF; cases hF
   · intro hRel
-    exact Step.exec_svc hrun hfs hRel
+    exact Step.exec_svc hrun hfs hmov hRel
 
 private theorem find_exitGroup :
     Syscall.standardTable.find? (·.1 == SYS_EXIT_GROUP) = some (SYS_EXIT_GROUP, SvcRel.ofFn Arm64.execExit) := rfl
@@ -312,30 +327,42 @@ public theorem step_exitGroup_iff {s s' : State}
       first
       | (intro _; rfl)
       | assumption
-      | (apply _root_.AtomSep.loadState_icache_of_eq; assumption; rfl)) :
+      | (apply _root_.AtomSep.loadState_icache_of_eq; assumption; rfl))
+    (hmov : s.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
     Step Program.pureMem s s' ↔
-      ∃ sve' : SveState, sve'.vlLen = s.sve.vlLen ∧
+      ∃ sve' : SveState, sve'.vlLen = s.sve.vlLen ∧ sve'.pendingMovprfx = none ∧
         s' = { wrapSvcState s
           (applySyscallResult s
             (AsmCore.SyscallResult.halt s.mem s.os (.Exited (s.readReg64 Reg.x0 &&& 0xff#64)))) with
           sve := sve' } := by
-  rw [step_pureMem_svc_iff_local hrun hfetch hicache]
+  rw [step_pureMem_svc_iff_local hrun hfetch hicache hmov]
   unfold evalSvcRel Syscall.standard Arm64.Syscall.dispatch
   rw [hx8, find_exitGroup]
   simp only [SvcRel.ofFn, Arm64.execExit, AsmCore.execExit]
-  exact ⟨fun ⟨_, sve', h1, hvl, h2⟩ => ⟨sve', hvl, h1 ▸ h2⟩,
-    fun ⟨sve', hvl, h⟩ => ⟨_, sve', rfl, hvl, h⟩⟩
+  exact ⟨fun ⟨_, sve', h1, hvl, hmp', h2⟩ => ⟨sve', hvl, hmp', h1 ▸ h2⟩,
+    fun ⟨sve', hvl, hmp', h⟩ => ⟨_, sve', rfl, hvl, hmp', h⟩⟩
 
-/-- Combined invariant that `stdout` (`fd 1`) is open and holds a writable `.stdio` descriptor. -/
+/-- Combined invariant that `stdout` (`fd 1`) is open and holds a writable `.stdio` descriptor
+    routed to `OutputStream.stdout`. -/
 @[expose] public def StdoutOpen (fs : FsState) : Prop :=
   fs.isStdioClosed 1#64 = false ∧
-  ∃ d : FdEntry, fs.fds 1#64 = some d ∧ d.kind = .stdio ∧ d.accMode.canWrite = true
+  ∃ slot : FdSlot, ∃ ofd : OpenFileDesc,
+    fs.proc.fds 1#64 = some slot ∧
+    fs.kernel.ofds slot.ofd = some ofd ∧
+    ofd.kind = .stdio ∧
+    ofd.accMode.canWrite = true ∧
+    fs.stdioOutputStream? 1#64 slot = some .stdout
 
 public theorem stdoutOpen_initFsState (inputs : ProcessInputs) :
     StdoutOpen (initFsState inputs) :=
-  ⟨by simp [initFsState, FsState.isStdioClosed],
-   ⟨{ accMode := .wronly, offset := 0, kind := .stdio },
-    by simp [initFsState, FsState.setFd], rfl, rfl⟩⟩
+  ⟨by change ProcFsState.initStdio.isStdioClosed 1#64 = false; decide,
+   ⟨{ ofd := 1, cloexec := false },
+    { accMode := .wronly, append := false, offset := 0, kind := .stdio },
+    rfl, rfl, rfl, rfl, rfl⟩⟩
 
 /-- Exact step characterization for `SVC #0` with `x8 = SYS_WRITE` (`64`), `x0 = 1` (stdout),
     non-empty readable buffer `[buf, buf + len)` (`0 < len ≤ MAX_RW_COUNT`, within `USER_VA_LIMIT`). -/
@@ -350,21 +377,28 @@ public theorem step_write_stdout_iff {s s' : State} {buf : BitVec 64} {len : Nat
     (hva : buf.toNat + len ≤ USER_VA_LIMIT)
     (hread : s.mem.canRead buf len = true)
     (hopen : StdoutOpen s.os.fs := by
-      exact ⟨rfl, { accMode := .wronly, offset := 0, kind := .stdio }, rfl, rfl, rfl⟩)
+      exact ⟨rfl, { ofd := 1, cloexec := false },
+        { accMode := .wronly, append := false, offset := 0, kind := .stdio },
+        rfl, rfl, rfl, rfl, rfl⟩)
     (hicache : ∀ a, s.icache a = .synced := by
       first
       | (intro _; rfl)
       | assumption
-      | (apply _root_.AtomSep.loadState_icache_of_eq; assumption; rfl)) :
+      | (apply _root_.AtomSep.loadState_icache_of_eq; assumption; rfl))
+    (hmov : s.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
     Step Program.pureMem s s' ↔
-      ∃ sve' : SveState, sve'.vlLen = s.sve.vlLen ∧
+      ∃ sve' : SveState, sve'.vlLen = s.sve.vlLen ∧ sve'.pendingMovprfx = none ∧
         s' = { wrapSvcState s
           (applySyscallResult s
             (AsmCore.SyscallResult.retVal s.mem
               (s.os.appendTrace (TraceEvent.ofBytes .stdout (s.mem.readBytes buf len)))
               (BitVec.ofNat 64 len))) with
           sve := sve' } := by
-  rw [step_pureMem_svc_iff_local hrun hfetch hicache]
+  rw [step_pureMem_svc_iff_local hrun hfetch hicache hmov]
   unfold evalSvcRel Syscall.standard Arm64.Syscall.dispatch
   rw [hx8, find_write]
   have hlen64 : (BitVec.ofNat 64 len).toNat = len := by
@@ -379,16 +413,15 @@ public theorem step_write_stdout_iff {s s' : State} {buf : BitVec 64} {len : Nat
   have hnotgt : ¬ (buf.toNat + len > USER_VA_LIMIT) := by omega
   have hslt : (BitVec.truncate 32 (1#64 : BitVec 64)).slt 0#32 = false := by decide
   have hfd1_eq : BitVec.zeroExtend 64 (BitVec.truncate 32 (1#64 : BitVec 64)) = 1#64 := by decide
-  have hfd1 : (1#64 == 1#64 || 1#64 == 2#64) = true := by decide
   have hst : (FdKind.stdio == FdKind.stdio) = true := rfl
-  have hout : OutputStream.ofFd 1#64 = .stdout := by decide
-  obtain ⟨hopen_flag, d1, hd1_get, hd1_kind, hd1_wr⟩ := hopen
+  have hnotOp : (FdKind.stdio == FdKind.oPath) = false := rfl
+  obtain ⟨_, slot, ofd, hslot, hofd, hkind, hwr, hstream⟩ := hopen
   simp only [SvcRel.ofFn, Arm64.execWrite, AsmCore.execWrite, AsmCore.execWriteCommon,
-    FsState.lookupFd, hx0, hx1, hx2, hlen64, hslt, hfd1_eq, hd1_get, hfd1, hd1_kind, hst, hd1_wr,
-    Bool.false_and, Bool.not_true, hopen_flag, hLim, hnotgt, decide_false, hne0, hmin,
-    hread, hout, Bool.false_eq_true, ↓reduceIte]
-  exact ⟨fun ⟨_, sve', h1, hvl, h2⟩ => ⟨sve', hvl, h1 ▸ h2⟩,
-    fun ⟨sve', hvl, h⟩ => ⟨_, sve', rfl, hvl, h⟩⟩
+    FsState.lookupFdSlot, FdEntry.ofSlotOfd, hx0, hx1, hx2, hlen64, hslt, hfd1_eq,
+    hslot, hofd, hkind, hnotOp, hst, hwr, hstream, hLim, hnotgt, decide_false, hne0, hmin,
+    hread, Bool.false_and, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  exact ⟨fun ⟨_, sve', h1, hvl, hmp', h2⟩ => ⟨sve', hvl, hmp', h1 ▸ h2⟩,
+    fun ⟨sve', hvl, hmp', h⟩ => ⟨_, sve', rfl, hvl, hmp', h⟩⟩
 
 /-- Exact step characterization for `SVC #0` with `x8 = SYS_GETRANDOM` (`278`), `x0 = buf`,
     `x1 = 1`, `x2 = 0`, and writable byte at `buf`. -/
@@ -404,14 +437,19 @@ public theorem step_getrandom1_iff {s s' : State} {buf : BitVec 64}
       first
       | (intro _; rfl)
       | assumption
-      | (apply _root_.AtomSep.loadState_icache_of_eq; assumption; rfl)) :
+      | (apply _root_.AtomSep.loadState_icache_of_eq; assumption; rfl))
+    (hmov : s.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
     Step Program.pureMem s s' ↔
-      ∃ (b : BitVec 8) (sve' : SveState), sve'.vlLen = s.sve.vlLen ∧
+      ∃ (b : BitVec 8) (sve' : SveState), sve'.vlLen = s.sve.vlLen ∧ sve'.pendingMovprfx = none ∧
         s' = { wrapSvcState s
           (applySyscallResult s
             (AsmCore.SyscallResult.retVal (s.mem.writeBytes buf [b]) s.os 1#64)) with
           sve := sve' } := by
-  rw [step_pureMem_svc_iff_local hrun hfetch hicache]
+  rw [step_pureMem_svc_iff_local hrun hfetch hicache hmov]
   unfold evalSvcRel Syscall.standard Arm64.Syscall.dispatch
   rw [hx8, find_getrandom]
   dsimp only [Arm64.execGetrandomRel, AsmCore.execGetrandomRel, arm64Abi, arm64Args]
@@ -424,15 +462,15 @@ public theorem step_getrandom1_iff {s s' : State} {buf : BitVec 64}
     change (!s.mem.canWrite buf 1) = false; rw [hwr]; rfl
   simp only [hx0, hx1, hx2, h1, h2, h3, h4, h5, Bool.false_or, Bool.false_eq_true, ↓reduceIte]
   constructor
-  · rintro ⟨sRaw, sve', ⟨bs, hlen, rfl⟩, hvl, rfl⟩
+  · rintro ⟨sRaw, sve', ⟨bs, hlen, rfl⟩, hvl, hmp', rfl⟩
     cases bs with
     | nil => cases hlen
     | cons b rest =>
         cases rest with
-        | nil => exact ⟨b, sve', hvl, rfl⟩
+        | nil => exact ⟨b, sve', hvl, hmp', rfl⟩
         | cons _ _ => cases hlen
-  · rintro ⟨b, sve', hvl, rfl⟩
-    exact ⟨_, sve', ⟨[b], rfl, rfl⟩, hvl, rfl⟩
+  · rintro ⟨b, sve', hvl, hmp', rfl⟩
+    exact ⟨_, sve', ⟨[b], rfl, rfl⟩, hvl, hmp', rfl⟩
 
 /-- Exact step characterization for growing `SYS_BRK` (`214`) from page-aligned `s.os.brk` to
     page-aligned `newBrk` (`s.os.brk < newBrk`, `newBrk + BRK_GUARD_GAP ≤ USER_VA_LIMIT`,
@@ -454,9 +492,14 @@ public theorem step_brk_grow_iff {s s' : State} {newBrk : BitVec 64}
       first
       | (intro _; rfl)
       | assumption
-      | (apply _root_.AtomSep.loadState_icache_of_eq; assumption; rfl)) :
+      | (apply _root_.AtomSep.loadState_icache_of_eq; assumption; rfl))
+    (hmov : s.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
     Step Program.pureMem s s' ↔
-      ∃ sve' : SveState, sve'.vlLen = s.sve.vlLen ∧
+      ∃ sve' : SveState, sve'.vlLen = s.sve.vlLen ∧ sve'.pendingMovprfx = none ∧
         s' = { wrapSvcState s
           (applySyscallResult s
             (if !decide (newBrk.toNat - s.os.brk.toNat ≤ s.os.physMemAvail) then
@@ -464,13 +507,14 @@ public theorem step_brk_grow_iff {s s' : State} {newBrk : BitVec 64}
             else
               AsmCore.SyscallResult.retVal
                 (s.mem.mapZero s.os.brk (newBrk.toNat - s.os.brk.toNat))
-                (((s.os.setBrk newBrk).setPhysMemAvail
+                ((((s.os.setBrk newBrk).setPhysMemAvail
                   (s.os.physMemAvail - (newBrk.toNat - s.os.brk.toNat))).setVmAccounting
                   (s.os.totalVm + (newBrk.toNat - s.os.brk.toNat))
-                  (s.os.dataVm + (newBrk.toNat - s.os.brk.toNat)))
+                  (s.os.dataVm + (newBrk.toNat - s.os.brk.toNat))).clearStackRange
+                  s.os.brk (newBrk.toNat - s.os.brk.toNat))
                 newBrk)) with
           sve := sve' } := by
-  rw [step_pureMem_svc_iff_local hrun hfetch hicache]
+  rw [step_pureMem_svc_iff_local hrun hfetch hicache hmov]
   unfold evalSvcRel Syscall.standard Arm64.Syscall.dispatch
   rw [hx8, find_brk]
   have hpageOld : AsmCore.pageAlignUp s.os.brk.toNat = s.os.brk.toNat := by
@@ -499,8 +543,8 @@ public theorem step_brk_grow_iff {s s' : State} {newBrk : BitVec 64}
     hofNatOld, hLim, hva, decide_true, Bool.not_true, hmap,
     hnoBrkLim, hnoAsLim, hnoDataLim, Bool.or_false,
     Bool.false_eq_true, ↓reduceIte]
-  exact ⟨fun ⟨_, sve', h1, hvl, h2⟩ => ⟨sve', hvl, h1 ▸ h2⟩,
-    fun ⟨sve', hvl, h⟩ => ⟨_, sve', rfl, hvl, h⟩⟩
+  exact ⟨fun ⟨_, sve', h1, hvl, hmp', h2⟩ => ⟨sve', hvl, hmp', h1 ▸ h2⟩,
+    fun ⟨sve', hvl, hmp', h⟩ => ⟨_, sve', rfl, hvl, hmp', h⟩⟩
 
 /-! ## 5. Lower-Memory Fetch & Scratch-Buffer Helpers -/
 
@@ -753,11 +797,12 @@ public structure DetChain (s0 sf : State) (n : Nat) : Type where
   hf : states ⟨n, Nat.lt_succ_self n⟩ = sf
   hstep : ∀ i : Fin n,
     (states ⟨i.1, Nat.lt_succ_of_lt i.2⟩).status = .Running ∧
-    ∀ sve : SveState,
+    ∀ sve : SveState, sve.pendingMovprfx = none →
       Step Program.pureMem { states ⟨i.1, Nat.lt_succ_of_lt i.2⟩ with sve := sve }
         { states ⟨i.1 + 1, Nat.succ_lt_succ i.2⟩ with sve := sve } ∧
       ∀ s', Step Program.pureMem { states ⟨i.1, Nat.lt_succ_of_lt i.2⟩ with sve := sve } s' →
-        ∃ sve' : SveState, s' = { states ⟨i.1 + 1, Nat.succ_lt_succ i.2⟩ with sve := sve' }
+        ∃ sve' : SveState, sve'.pendingMovprfx = none ∧
+          s' = { states ⟨i.1 + 1, Nat.succ_lt_succ i.2⟩ with sve := sve' }
 
 public theorem step_pure_mod_sve {s s1 : State} {inst : Instr}
     (hrun : s.status = .Running)
@@ -768,27 +813,32 @@ public theorem step_pure_mod_sve {s s1 : State} {inst : Instr}
       first
       | (intro _; rfl)
       | assumption
-      | (apply _root_.AtomSep.loadState_icache_of_eq; assumption; rfl)) :
-    ∀ sve : SveState,
+      | (apply _root_.AtomSep.loadState_icache_of_eq; assumption; rfl))
+    (hdet : ∀ sve : SveState,
+      execInstCore inst { s with sve := sve } = .det (execInstPure inst { s with sve := sve }) := by
+      intro _; rfl) :
+    ∀ sve : SveState, sve.pendingMovprfx = none →
       Step Program.pureMem { s with sve := sve } { s1 with sve := sve } ∧
       ∀ s', Step Program.pureMem { s with sve := sve } s' →
-        ∃ sve' : SveState, s' = { s1 with sve := sve' } := by
-  intro sve
+        ∃ sve' : SveState, sve'.pendingMovprfx = none ∧ s' = { s1 with sve := sve' } := by
+  intro sve hmov
   constructor
-  · exact (step_pure_iff (s := { s with sve := sve }) hrun hfetch hnotSvc hicache).mpr (heq sve).symm
+  · exact (step_pure_iff (s := { s with sve := sve }) hrun hfetch hnotSvc hicache hmov (hdet sve)).mpr (heq sve).symm
   · intro s' hstep
-    exact ⟨sve, ((step_pure_iff (s := { s with sve := sve }) hrun hfetch hnotSvc hicache).mp hstep).trans (heq sve)⟩
+    exact ⟨sve, hmov, ((step_pure_iff (s := { s with sve := sve }) hrun hfetch hnotSvc hicache hmov (hdet sve)).mp hstep).trans (heq sve)⟩
 
 public theorem step_svc_mod_sve {s s1 : State}
-    (hiff : ∀ sve s', Step Program.pureMem { s with sve := sve } s' ↔
-      ∃ sve' : SveState, sve'.vlLen = sve.vlLen ∧ s' = { s1 with sve := sve' }) :
-    ∀ sve : SveState,
+    (hiff : ∀ sve : SveState, sve.pendingMovprfx = none → ∀ s',
+      Step Program.pureMem { s with sve := sve } s' ↔
+        ∃ sve' : SveState, sve'.vlLen = sve.vlLen ∧ sve'.pendingMovprfx = none ∧
+          s' = { s1 with sve := sve' }) :
+    ∀ sve : SveState, sve.pendingMovprfx = none →
       Step Program.pureMem { s with sve := sve } { s1 with sve := sve } ∧
       ∀ s', Step Program.pureMem { s with sve := sve } s' →
-        ∃ sve' : SveState, s' = { s1 with sve := sve' } := by
-  intro sve
-  exact ⟨(hiff sve _).mpr ⟨sve, rfl, rfl⟩, fun s' hs => by
-    obtain ⟨sve', _, rfl⟩ := (hiff sve s').mp hs; exact ⟨sve', rfl⟩⟩
+        ∃ sve' : SveState, sve'.pendingMovprfx = none ∧ s' = { s1 with sve := sve' } := by
+  intro sve hmov
+  exact ⟨(hiff sve hmov _).mpr ⟨sve, rfl, hmov, rfl⟩, fun s' hs => by
+    obtain ⟨sve', _, hmov', rfl⟩ := (hiff sve hmov s').mp hs; exact ⟨sve', hmov', rfl⟩⟩
 
 /-- Scalar GPR / branch / load / store instructions used by pilot ELFs that neither read nor
     modify `CpuState.sve`. -/
@@ -849,20 +899,23 @@ public theorem step_pure_mod_sve_of_indep {s s1 : State} {inst : Instr}
       | (intro _; rfl)
       | assumption
       | (apply _root_.AtomSep.loadState_icache_of_eq; assumption; rfl)) :
-    ∀ sve : SveState,
+    ∀ sve : SveState, sve.pendingMovprfx = none →
       Step Program.pureMem { s with sve := sve } { s1 with sve := sve } ∧
       ∀ s', Step Program.pureMem { s with sve := sve } s' →
-        ∃ sve' : SveState, s' = { s1 with sve := sve' } := by
+        ∃ sve' : SveState, sve'.pendingMovprfx = none ∧ s' = { s1 with sve := sve' } := by
   have hnotSvc : inst ≠ .system false 0#16 := by
     intro h; subst h; cases hSveIndep
+  have hdet : ∀ sve : SveState,
+      execInstCore inst { s with sve := sve } = .det (execInstPure inst { s with sve := sve }) := by
+    intro sve; cases inst <;> simp_all [IsSveIndepInst, execInstCore]
   exact step_pure_mod_sve hrun hfetch hnotSvc (fun sve => by
-    rw [execInstPure_with_sve hSveIndep s sve, heq]) hicache
+    rw [execInstPure_with_sve hSveIndep s sve, heq]) hicache hdet
 
 public theorem DetChain.steps_from {s0 sf : State} {n : Nat} (c : DetChain s0 sf n) :
-    ∀ k (hk : k ≤ n) (sve : SveState),
+    ∀ k (hk : k ≤ n) (sve : SveState), sve.pendingMovprfx = none →
       Steps Program.pureMem { c.states ⟨k, Nat.lt_succ_of_le hk⟩ with sve := sve }
         { sf with sve := sve } := by
-  intro k hk sve
+  intro k hk sve hmov
   induction hd : n - k generalizing k with
   | zero =>
       have hkn : k = n := by omega
@@ -873,13 +926,18 @@ public theorem DetChain.steps_from {s0 sf : State} {n : Nat} (c : DetChain s0 sf
       have hklt : k < n := by omega
       have h1 : Step Program.pureMem { c.states ⟨k, Nat.lt_succ_of_le hk⟩ with sve := sve }
           { c.states ⟨k + 1, Nat.succ_lt_succ hklt⟩ with sve := sve } :=
-        ((c.hstep ⟨k, hklt⟩).2 sve).1
+        ((c.hstep ⟨k, hklt⟩).2 sve hmov).1
       exact .step h1 (ih (k + 1) (by omega) (by omega))
 
 public theorem DetChain.steps {s0 sf : State} {n : Nat} (c : DetChain s0 sf n)
-    (hsve : sf.sve = s0.sve := by rfl) :
+    (hsve : sf.sve = s0.sve := by rfl)
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
     Steps Program.pureMem s0 sf := by
-  have h := c.steps_from 0 (Nat.zero_le n) s0.sve
+  have h := c.steps_from 0 (Nat.zero_le n) s0.sve hmov
   rw [c.h0] at h
   have h0 : { s0 with sve := s0.sve } = s0 := rfl
   have hf : { sf with sve := s0.sve } = sf := by rw [← hsve]
@@ -888,20 +946,25 @@ public theorem DetChain.steps {s0 sf : State} {n : Nat} (c : DetChain s0 sf n)
 
 public theorem DetChain.reachable_mem {s0 sf : State} {n : Nat} (c : DetChain s0 sf n)
     (hTerm : ∀ sve s', ¬ Step Program.pureMem { sf with sve := sve } s') {u : State}
-    (hSt : Steps Program.pureMem s0 u) :
-    ∃ (i : Fin (n + 1)) (sve : SveState), u = { c.states i with sve := sve } := by
-  have aux : ∀ k (hk : k ≤ n) (sve : SveState) (u : State),
+    (hSt : Steps Program.pureMem s0 u)
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
+    ∃ (i : Fin (n + 1)) (sve : SveState), sve.pendingMovprfx = none ∧ u = { c.states i with sve := sve } := by
+  have aux : ∀ k (hk : k ≤ n) (sve : SveState), sve.pendingMovprfx = none → ∀ (u : State),
       Steps Program.pureMem { c.states ⟨k, Nat.lt_succ_of_le hk⟩ with sve := sve } u →
-      ∃ (i : Fin (n + 1)) (sve' : SveState), u = { c.states i with sve := sve' } := by
-    intro k hk sve u hS
+      ∃ (i : Fin (n + 1)) (sve' : SveState), sve'.pendingMovprfx = none ∧ u = { c.states i with sve := sve' } := by
+    intro k hk sve hmp u hS
     generalize hs : ({ c.states ⟨k, Nat.lt_succ_of_le hk⟩ with sve := sve } : State) = s at hS
     induction hS generalizing k sve with
-    | refl _ => exact ⟨⟨k, Nat.lt_succ_of_le hk⟩, sve, hs.symm⟩
+    | refl _ => exact ⟨⟨k, Nat.lt_succ_of_le hk⟩, sve, hmp, hs.symm⟩
     | @step x y z hxy _ ih =>
         subst hs
         by_cases hlt : k < n
-        · obtain ⟨sve', hy⟩ := ((c.hstep ⟨k, hlt⟩).2 sve).2 y hxy
-          exact ih (k + 1) (by omega) sve' hy.symm
+        · obtain ⟨sve', hmp', hy⟩ := ((c.hstep ⟨k, hlt⟩).2 sve hmp).2 y hxy
+          exact ih (k + 1) (by omega) sve' hmp' hy.symm
         · have hkn : k = n := by omega
           subst hkn
           rw [c.hf] at hxy
@@ -909,12 +972,17 @@ public theorem DetChain.reachable_mem {s0 sf : State} {n : Nat} (c : DetChain s0
   have h0 : ({ c.states ⟨0, Nat.zero_lt_succ n⟩ with sve := s0.sve } : State) = s0 := by
     rw [c.h0]
   rw [← h0] at hSt
-  exact aux 0 (Nat.zero_le n) s0.sve u hSt
+  exact aux 0 (Nat.zero_le n) s0.sve hmov u hSt
 
 public theorem DetChain.noWrong {Ev Out : Type} {obs : Observer Ev Out}
     {s0 sf : State} {n : Nat} (c : DetChain s0 sf n)
     (hTerm : ∀ s', ¬ Step Program.pureMem sf s')
-    (hNotW : ¬ IsWrongState sf) :
+    (hNotW : ¬ IsWrongState sf)
+    (hmov : s0.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
     ∀ tr, ¬ HasBehavior obs s0 (.wrong tr) := by
   have hNotRun : sf.status ≠ .Running := by
     intro hrun
@@ -922,18 +990,19 @@ public theorem DetChain.noWrong {Ev Out : Type} {obs : Observer Ev Out}
   have hTermSve : ∀ sve s', ¬ Step Program.pureMem { sf with sve := sve } s' := by
     intro sve s' hStep
     cases hStep with
-    | exec hrun _ _ => exact hNotRun hrun
-    | exec_svc hrun _ _ => exact hNotRun hrun
+    | exec hrun _ _ _ => exact hNotRun hrun
+    | exec_svc hrun _ _ _ => exact hNotRun hrun
+    | exec_svc_movprfx hrun _ _ => exact hNotRun hrun
     | halt_unmapped hrun _ => exact hNotRun hrun
   rintro tr ⟨u, hSt, hW, _⟩
-  rcases c.reachable_mem hTermSve hSt with ⟨i, sve, rfl⟩
+  rcases c.reachable_mem hTermSve hSt hmov with ⟨i, sve, hmp, rfl⟩
   by_cases hlt : i.1 < n
   · have hrun := (c.hstep ⟨i.1, hlt⟩).1
     rcases hW with hH | hP | ⟨_, hEx⟩ | ⟨_, hStuck⟩
     · rw [hrun] at hH; cases hH
     · rw [hrun] at hP; cases hP
     · rw [hrun] at hEx; cases hEx
-    · exact hStuck ⟨_, ((c.hstep ⟨i.1, hlt⟩).2 sve).1⟩
+    · exact hStuck ⟨_, ((c.hstep ⟨i.1, hlt⟩).2 sve hmp).1⟩
   · have hi : i.1 = n := by have := i.2; omega
     have hin : i = ⟨n, Nat.lt_succ_self n⟩ := Fin.ext hi
     rw [hin, c.hf] at hW
@@ -946,20 +1015,26 @@ public theorem DetChain.noWrong {Ev Out : Type} {obs : Observer Ev Out}
 public theorem DetChain.hybridSim_terminating {Ev Out : Type} {obs : Observer Ev Out}
     {s0A s0B sfA sfB : State} {n : Nat} {outA outB : ProcessOutcome}
     (cB : DetChain s0B sfB n)
-    (hTermB : ProcessTerminatedOutcome sfB outB)
+    (hTermB : SingleTerminatedOutcome sfB outB)
     (hStepsA : Steps Program.pureMem s0A sfA)
-    (hTermA : ProcessTerminatedOutcome sfA outA)
+    (hTermA : SingleTerminatedOutcome sfA outA)
     (hTr : obs.projectTrace sfA.trace = obs.projectTrace sfB.trace)
-    (hOut : obs.outcome outA = obs.outcome outB) :
+    (hOut : obs.outcome outA = obs.outcome outB)
+    (hmovB : s0B.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
     ∃ I : Nat → Bool → State → State → Prop,
       IsHybridSim (· < ·) Nat.lt_wfRel.wf obs I ∧ I n false s0A s0B := by
   let I : Nat → Bool → State → State → Prop := fun k _ sA sB =>
-    sA = s0A ∧ ∃ (i : Fin (n + 1)) (sve : SveState), k = n - i.1 ∧ sB = { cB.states i with sve := sve }
-  refine ⟨I, ?_, rfl, ⟨0, Nat.zero_lt_succ n⟩, s0B.sve, by simp, by rw [cB.h0]⟩
+    sA = s0A ∧ ∃ (i : Fin (n + 1)) (sve : SveState), sve.pendingMovprfx = none ∧
+      k = n - i.1 ∧ sB = { cB.states i with sve := sve }
+  refine ⟨I, ?_, rfl, ⟨0, Nat.zero_lt_succ n⟩, s0B.sve, hmovB, by simp, by rw [cB.h0]⟩
   refine {
     stepB_sub := fun _ _ h => h
     noWrongB := by
-      rintro k _ sA sB ⟨rfl, i, sve, rfl, rfl⟩
+      rintro k _ sA sB ⟨rfl, i, sve, _, rfl, rfl⟩
       by_cases hlt : i.1 < n
       · exact Or.inl (cB.hstep ⟨i.1, hlt⟩).1
       · have hi : i.1 = n := by have := i.2; omega
@@ -970,7 +1045,7 @@ public theorem DetChain.hybridSim_terminating {Ev Out : Type} {obs : Observer Ev
           · exact Or.inl ⟨c, hS, rfl⟩
           · exact Or.inr ⟨sg, hS, rfl⟩⟩
     termMatch := by
-      rintro k _ sA sB outB' ⟨rfl, i, sve, rfl, rfl⟩ hTB'
+      rintro k _ sA sB outB' ⟨rfl, i, sve, _, rfl, rfl⟩ hTB'
       by_cases hlt : i.1 < n
       · have hrun : ({ cB.states i with sve := sve } : State).status = .Running :=
           (cB.hstep ⟨i.1, hlt⟩).1
@@ -991,15 +1066,15 @@ public theorem DetChain.hybridSim_terminating {Ev Out : Type} {obs : Observer Ev
         subst hEq
         exact ⟨sfA, outA, hStepsA, hTermA, hTr, hOut⟩
     stepMatch := by
-      rintro k _ sA sB ⟨rfl, i, sve, rfl, rfl⟩ hrunB
+      rintro k _ sA sB ⟨rfl, i, sve, hmp, rfl, rfl⟩ hrunB
       by_cases hlt : i.1 < n
       · refine ⟨⟨{ cB.states ⟨i.1 + 1, Nat.succ_lt_succ hlt⟩ with sve := sve },
-          ((cB.hstep ⟨i.1, hlt⟩).2 sve).1⟩, ?_⟩
+          ((cB.hstep ⟨i.1, hlt⟩).2 sve hmp).1⟩, ?_⟩
         intro sB' hStep
-        obtain ⟨sve', hsB'⟩ := ((cB.hstep ⟨i.1, hlt⟩).2 sve).2 sB' hStep
+        obtain ⟨sve', hmp', hsB'⟩ := ((cB.hstep ⟨i.1, hlt⟩).2 sve hmp).2 sB' hStep
         subst hsB'
         refine Or.inr ⟨n - (i.1 + 1), _, sA, by omega, Or.inr ⟨rfl, rfl⟩,
-          rfl, ⟨i.1 + 1, Nat.succ_lt_succ hlt⟩, sve', rfl, rfl⟩
+          rfl, ⟨i.1 + 1, Nat.succ_lt_succ hlt⟩, sve', hmp', rfl, rfl⟩
       · have hi : i.1 = n := by have := i.2; omega
         have hin : i = ⟨n, Nat.lt_succ_self n⟩ := Fin.ext hi
         rw [hin, cB.hf] at hrunB
@@ -1016,10 +1091,10 @@ public def detChain_nil (s : State) : DetChain s s 0 :=
 
 public def detChain_cons {s0 s1 sf : State} {n : Nat}
     (hrun : s0.status = .Running)
-    (huniq : ∀ sve : SveState,
+    (huniq : ∀ sve : SveState, sve.pendingMovprfx = none →
       Step Program.pureMem { s0 with sve := sve } { s1 with sve := sve } ∧
       ∀ s', Step Program.pureMem { s0 with sve := sve } s' →
-        ∃ sve' : SveState, s' = { s1 with sve := sve' })
+        ∃ sve' : SveState, sve'.pendingMovprfx = none ∧ s' = { s1 with sve := sve' })
     (rest : DetChain s1 sf n) :
     DetChain s0 sf (n + 1) :=
   { states := fun i =>
@@ -1044,16 +1119,18 @@ public theorem exited_no_step {s : State} {code : BitVec 64} (h : s.status = .Ex
     ∀ s', ¬ Step Program.pureMem s s' := by
   intro s' hStep
   cases hStep with
-  | exec hrun _ _ => rw [h] at hrun; cases hrun
-  | exec_svc hrun _ _ => rw [h] at hrun; cases hrun
+  | exec hrun _ _ _ => rw [h] at hrun; cases hrun
+  | exec_svc hrun _ _ _ => rw [h] at hrun; cases hrun
+  | exec_svc_movprfx hrun _ _ => rw [h] at hrun; cases hrun
   | halt_unmapped hrun _ => rw [h] at hrun; cases hrun
 
 public theorem oom_no_step {s : State} (h : s.status = .OutOfMemory) :
     ∀ s', ¬ Step Program.pureMem s s' := by
   intro s' hStep
   cases hStep with
-  | exec hrun _ _ => rw [h] at hrun; cases hrun
-  | exec_svc hrun _ _ => rw [h] at hrun; cases hrun
+  | exec hrun _ _ _ => rw [h] at hrun; cases hrun
+  | exec_svc hrun _ _ _ => rw [h] at hrun; cases hrun
+  | exec_svc_movprfx hrun _ _ => rw [h] at hrun; cases hrun
   | halt_unmapped hrun _ => rw [h] at hrun; cases hrun
 
 public theorem not_isWrongState_exited {s : State} {code : BitVec 64} (h : s.status = .Exited code) :
@@ -1073,7 +1150,7 @@ public theorem not_isWrongState_oom {s : State} (h : s.status = .OutOfMemory) :
   · rw [h] at hR; cases hR
 
 public theorem terminated_of_exited {s : State} {code : BitVec 64} (h : s.status = .Exited code) :
-    ProcessTerminatedOutcome s (ProcessOutcome.ofOsState code s.os) :=
+    SingleTerminatedOutcome s (ProcessOutcome.ofOsState code s.os) :=
   Or.inl ⟨code, h, rfl⟩
 
 public theorem exec_movz_x (s : State) (rd : Reg) (imm16 : BitVec 16) (shift : Nat) :
@@ -1108,7 +1185,7 @@ public theorem exec_strb_imm (s : State) (rt rn : Reg) (off : BitVec 64)
     (hut : s.untagDataAddr (s.readReg64 rn + off) = s.readReg64 rn + off := by
       apply _root_.Equivalence.Testing.pilot_untagDataAddr_eq_of_lt_2_48; simp_all; try decide; try omega) :
     execInstPure (.str .B8 rt (.Offset rn off)) s =
-      (s.setMem (s.mem.write8 (s.readReg64 rn + off) ((s.readReg64 rt).setWidth 8))).advancePC := by
+      (s.storeMem (s.mem.write8 (s.readReg64 rn + off) ((s.readReg64 rt).setWidth 8))).advancePC := by
   have hsp : checkAddrSPAligned s (.Offset rn off) = true := by
     cases rn
     case sp => exact absurd rfl hrn
@@ -1167,6 +1244,9 @@ public theorem pc_writeReg64_adv (s : State) (r : Reg) (v : BitVec 64) :
 
 public theorem pc_setMem_adv (s : State) (m : Memory) :
     ((s.setMem m).advancePC).pc = s.pc + 4#64 := rfl
+
+public theorem pc_storeMem_adv (s : State) (m : Memory) :
+    ((s.storeMem m).advancePC).pc = s.pc + 4#64 := rfl
 
 public theorem pc_wrapSvc_retVal (s : State) (m : Memory) (os : LinuxOsState) (ret : BitVec 64) :
     (wrapSvcState s (applySyscallResult s (.retVal m os ret))).pc = s.pc + 4#64 := rfl

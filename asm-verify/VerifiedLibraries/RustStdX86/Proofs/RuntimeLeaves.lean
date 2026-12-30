@@ -141,7 +141,6 @@ abbrev rustDeallocGotSym : String :=
       post := fun _ rets =>
         ⌜rets = [.int .w64 retVal]⌝ ∗ X86.ptsToU64 slotPtr .full word ∗ Q }
 
-set_option maxRecDepth 4000 in
 /-- Placement-generic ProofLib V5 proof of the `OnceLock<File>::initialize` vtable shim. -/
 theorem onceLockFileInitVtable_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
     {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx]
@@ -263,7 +262,6 @@ theorem onceLockFileInitVtable_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (Bit
       · exact X86.pure_sepConj_intro_left rfl X86.Entails.rfl
   · exact X86.pure_elim False.elim
 
-set_option maxRecDepth 4000 in
 /-- Placement-generic ProofLib V5 proof of the `std::rt::cleanup` `Once` vtable shim. -/
 theorem rtCleanupVtable_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
     {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx]
@@ -456,7 +454,6 @@ theorem rtCleanupVtable_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)
       post := fun _ _ =>
         X86.ptsToU64 errPtr .full errWord }
 
-set_option maxRecDepth 4000 in
 /-- Placement-generic ProofLib V5 proof of `drop_glue<Result<SocketAddr, io::Error>>`. -/
 theorem dropGlueResultSocketAddrError_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
     {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx]
@@ -542,7 +539,6 @@ theorem dropGlueResultSocketAddrError_fnSpecAt {runCfg : X86.RunCfg} {tls : Opti
         refine X86.Entails.trans ?_ (X86.bupd_intro _); sep_perm
   · exact X86.pure_elim False.elim
 
-set_option maxRecDepth 4000 in
 /-- Placement-generic ProofLib V5 proof of `drop_glue<Result<(), io::Error>>`. -/
 theorem dropGlueResultUnitError_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
     {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx]
@@ -627,7 +623,6 @@ theorem dropGlueResultUnitError_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (Bi
         refine X86.Entails.trans ?_ (X86.bupd_intro _); sep_perm
   · exact X86.pure_elim False.elim
 
-set_option maxRecDepth 4000 in
 /-- Placement-generic ProofLib V5 proof of `drop_glue<Adapter<Vec<u8>>>`. -/
 theorem dropGlueAdapterVec_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
     {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx]
@@ -711,7 +706,6 @@ theorem dropGlueAdapterVec_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 
         refine X86.Entails.trans ?_ (X86.bupd_intro _); sep_perm
   · exact X86.pure_elim False.elim
 
-set_option maxRecDepth 4000 in
 /-- Placement-generic ProofLib V5 proof of `drop_glue<io::Error>`. -/
 theorem dropGlueIoError_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
     {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx]
@@ -850,7 +844,6 @@ theorem dropGlueIoError_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)
         X86.ptsToU64 (selfPtr + 8#64) .full bufPtr ∗
         Q }
 
-set_option maxRecDepth 4000 in
 /-- Placement-generic ProofLib V5 proof of `drop_glue<LineWriter<StdoutRaw>>` covering both
     `panicked = 0` (flush + optional dealloc) and `panicked ≠ 0` (skip flush + optional dealloc). -/
 theorem dropGlueLineWriterStdout_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}

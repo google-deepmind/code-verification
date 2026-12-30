@@ -27,6 +27,7 @@ import LibsignalBinary.Proofs.Protocol.CoreCurve
 import LibsignalBinary.Proofs.Protocol.DropGlue
 import LibsignalBinary.Proofs.Protocol.SessionClone0
 import LibsignalBinary.Proofs.Protocol.SessionBuild5a
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `SessionState::with_receiver_chain` (`Protocol.SessionBuild6`, `P059`)
@@ -42,6 +43,7 @@ set_option autoImplicit false
 public section
 
 namespace LibsignalBinary.Proofs.Protocol.SessionBuild6
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64
 open Arm64.Process (ProcessOutcome)

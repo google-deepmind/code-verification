@@ -11,50 +11,22 @@ module
 
 public import VerifiedLibraries.Mallocng.Proofs.NontrivialFreeNestedBase
 public import VerifiedLibraries.Mallocng.Proofs.CcTable
-import VerifiedLibraries.Mallocng.Proofs.ShallowHelpers
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Arm64.V4.Arm64ErasedSteps
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
 
 /-! # Recursive Nested-Group Collapse (`blk 59 .. blk 65 -> blk 34`, `NontrivialFreeNested`) -/
 
-public section
-
 set_option autoImplicit false
+
+public section
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust ProofLib.V4 ProofLib.Arm64.V4
-  VerifiedLibraries.Mallocng.CcTable
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Core.V5 ProofLib.Arm64.V5
+open VerifiedLibraries.Mallocng.CcTable
 
-/-! ## 1. Self-Recursive `V4CallSpec` & Signed Comparison Helpers -/
-
-/-- V4 call specification for a single recursive call `nontrivial_free(g.metaAddr, idx)`.
-    Its precondition wraps the heap state in `|==>` so `blk 65` can apply the nested-group
-    collapse `bupd` directly before calling without leaking `bupd` into `wpOps`. -/
-@[expose] def nfSelfV4SpecOpt (ovg : Option VaGranularity) (pl : LinkPlacement)
-    (st : Pure.MallocngState) (gPos idx : Nat) (hvac : Pure.VacatedSlotState st gPos idx)
-    (physBudget slotsBudget : Nat) : V4CallSpec SepProp where
-  cc := ccId2_2
-  pre args :=
-    ⌜args = [.int .w64 (st.groups[gPos]'hvac.1).metaAddr, .int .w64 (BitVec.ofNat 64 idx)]⌝ ∗
-    |==> (allocMetaStateSepOpt ovg pl st physBudget slotsBudget ∗ sepList (groupSepOpt ovg) st.groups)
-  post _args rets :=
-    nfV4RecPostOpt ovg pl st (st.groups[gPos]'hvac.1) physBudget slotsBudget rets
-
-@[expose] def nfSelfV4Spec (vg : VaGranularity) (pl : LinkPlacement)
-    (st : Pure.MallocngState) (gPos idx : Nat) (hvac : Pure.VacatedSlotState st gPos idx)
-    (physBudget slotsBudget : Nat) : V4CallSpec SepProp where
-  cc := ccId2_2
-  pre args :=
-    ⌜args = [.int .w64 (st.groups[gPos]'hvac.1).metaAddr, .int .w64 (BitVec.ofNat 64 idx)]⌝ ∗
-    |==> (allocMetaStateSepAt vg pl st physBudget slotsBudget ∗ sepList (groupSepAt vg) st.groups)
-  post _args rets :=
-    nfV4RecPostAt vg pl st (st.groups[gPos]'hvac.1) physBudget slotsBudget rets
-
-@[simp] theorem nfSelfV4SpecOpt_some (vg : VaGranularity) :
-    nfSelfV4SpecOpt (some vg) = nfSelfV4Spec vg := rfl
+/-! ## 1. Signed Comparison Helper -/
 
 theorem bitvec32_sle_ofNat {a b : Nat} (ha : a < 2 ^ 31) (hb : b < 2 ^ 31) :
     (BitVec.ofNat 32 a).sle (BitVec.ofNat 32 b) = decide (a ≤ b) := by
@@ -71,7 +43,7 @@ theorem bitvec32_sle_ofNat {a b : Nat} (ha : a < 2 ^ 31) (hb : b < 2 ^ 31) :
     loads `.rodata` `malloc_size_classes[pg.sc]` (`pg.sc < 48`), verifies `pidx * u ≤ off16 < (pidx + 1) * u`,
     and verifies `off16 ≤ pg.mapPages * 256 - 1` when `pg.mapPages > 0`. -/
 theorem nf_v4_nested_get_meta_blk59_opt {ovg : Option VaGranularity}
-    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {Φ : CallHandler SepProp} {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
     {post : List Val → SepProp} {F : SepProp}
     {pl : LinkPlacement} {st0 stMid : Pure.MallocngState} {g : Pure.GroupDesc}
@@ -81,7 +53,7 @@ theorem nf_v4_nested_get_meta_blk59_opt {ovg : Option VaGranularity}
       (RODataAtomLoaded malloc_size_classesAtom pl ∗
         allocMetaStateSepOpt ovg pl stMid physBudget slotsBudget ∗
         sepList (groupSepOpt ovg) stMid.groups ∗ F) ⊢
-      nfBlk envCtx cfg ab onExit post 65
+      nfBlk (Φ := Φ) envCtx cfg ab onExit post 65
         [.int .w64 (stMid.groups[hctx.pPosMid]'hctx.hpMid).metaAddr,
          .int .w64 (BitVec.ofNat 64 hctx.pidx),
          .int .w64 g.groupAddr,
@@ -90,7 +62,7 @@ theorem nf_v4_nested_get_meta_blk59_opt {ovg : Option VaGranularity}
     (RODataAtomLoaded malloc_size_classesAtom pl ∗
       allocMetaStateSepOpt ovg pl stMid physBudget slotsBudget ∗
       sepList (groupSepOpt ovg) stMid.groups ∗ F) ⊢
-    nfBlk envCtx cfg ab onExit post 59
+    nfBlk (Φ := Φ) envCtx cfg ab onExit post 59
       [.int .w64 (stMid.groups[hctx.pPosMid]'hctx.hpMid).metaAddr,
        .int .w64 (BitVec.ofNat 64 hctx.pidx),
        .int .w64 g.groupAddr,
@@ -155,14 +127,14 @@ theorem nf_v4_nested_get_meta_blk59_opt {ovg : Option VaGranularity}
   dsimp only [pgFlags] at hpg_fl16
   rw [hsp_pg, show stMid.groups[hctx.pPosMid]'hctx.hpMid = pg from rfl, hpg_fl_sep, ham_sp, hpg_fl16]
   -- blk 59 (+0x390): verify `meta_area.check == ctx.secret`
-  refine ErasedSteps.wpBlockTerm_step_erased _ _ _ _ _ _ _ _ _ V4.nfFnBlocks3[1] rfl _ ?_
+  refine ProofLib.V4.Tactics.wpBlockTerm_enter_erased (A := midArch arm64V4Arch Φ) (blk := V4.nfFnBlocks3[1]) rfl ?_
   nf_pure
   nf_pull (ptsToU64 ctxAddr _ _)
-  refine ShallowHelpers.wpOps_load_u64_erased (addr := ctxAddr) (by simp [envGet, hctx_eq]) ?_
+  refine nf_wpOps_load_u64 (addr := ctxAddr) (by simp [envGet, hctx_eq]) ?_
   nf_pull (ptsToU64 ma_pg.base _ _)
-  refine ShallowHelpers.wpOps_load_u64_erased (addr := ma_pg.base) (by simp [envGet, hpg_page]) ?_
+  refine nf_wpOps_load_u64 (addr := ma_pg.base) (by simp [envGet, hpg_page]) ?_
   nf_pure
-  refine ErasedSteps.wpOps_nil_erased _ _ _ _ _ _ _ (wpTerm_condBr_false_eq
+  refine ProofLib.V4.Tactics.wpOps_nil_erased (A := midArch arm64V4Arch Φ) (wpTerm_condBr_false_eq
     (args' := [.int .w64 pg.metaAddr, .int .w64 (BitVec.ofNat 64 pidx), .int .w64 g.groupAddr,
       .int .w64 (BitVec.zeroExtend 64 (BitVec.ofNat 16 off16)), .int .w64 g.metaAddr, .int .w64 ctxPage])
     (by simp [envGet, Val.asBool])
@@ -178,16 +150,16 @@ theorem nf_v4_nested_get_meta_blk59_opt {ovg : Option VaGranularity}
     (by decide : ∀ k : Fin 48,
       ((0x2f#32).ule (BitVec.truncate 32 (BitVec.ofNat 64 k.val)) &&
         !(BitVec.truncate 32 (BitVec.ofNat 64 k.val) - 0x2f#32 == 0#32)) = false) ⟨pg.sc, hpg_sc48⟩
-  refine ErasedSteps.wpBlockTerm_step_erased _ _ _ _ _ _ _ _ _ V4.nfFnBlocks3[2] rfl _ ?_
+  refine ProofLib.V4.Tactics.wpBlockTerm_enter_erased (A := midArch arm64V4Arch Φ) (blk := V4.nfFnBlocks3[2]) rfl ?_
   nf_pure
   nf_pull (ptsToU16 (pg.metaAddr + 32#64) _ _)
-  refine ShallowHelpers.wpOps_load_u16_erased (addr := pg.metaAddr + 32#64) rfl ?_
+  refine nf_wpOps_load_u16 (addr := pg.metaAddr + 32#64) rfl ?_
   refine wpOps_nfSkipPure _ _ ?_
   dsimp only [nfSkipPure, evalCorePureOp, envGetList, envGet, argAt, List.map, List.getD,
     List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD, Val.asBool,
     evalBinOp, evalCmpPred, evalOvfPred, W.bits]
   simp only [Val.asInt_int]
-  refine ErasedSteps.wpOps_nil_erased _ _ _ _ _ _ _ (wpTerm_condBr_false_eq
+  refine ProofLib.V4.Tactics.wpOps_nil_erased (A := midArch arm64V4Arch Φ) (wpTerm_condBr_false_eq
     (args' := [.int .w64 pg.metaAddr, .int .w64 (BitVec.ofNat 64 pidx), .int .w64 g.groupAddr,
       .int .w64 (BitVec.zeroExtend 64 (BitVec.ofNat 16 off16)), .int .w64 (BitVec.ofNat 64 pg.sc),
       .int .w64 g.metaAddr, .int .w64 ctxPage])
@@ -215,10 +187,10 @@ theorem nf_v4_nested_get_meta_blk59_opt {ovg : Option VaGranularity}
       Nat.mod_eq_of_lt (show u < 2 ^ 32 by omega), Nat.mod_eq_of_lt (show pidx * u < 2 ^ 32 by omega)]
   have htz_mul : BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.ofNat 32 (pidx * u))) = BitVec.ofNat 32 (pidx * u) := by
     apply BitVec.eq_of_toNat_eq; simp
-  refine ErasedSteps.wpBlockTerm_step_erased _ _ _ _ _ _ _ _ _ V4.nfFnBlocks3[3] rfl _ ?_
+  refine ProofLib.V4.Tactics.wpBlockTerm_enter_erased (A := midArch arm64V4Arch Φ) (blk := V4.nfFnBlocks3[3]) rfl ?_
   nf_pure
   nf_pull (ptsToU16 (scAddr + BitVec.ofNat 64 (2 * pg.sc)) _ _)
-  refine ShallowHelpers.wpOps_load_u16_erased (addr := scAddr + BitVec.ofNat 64 (2 * pg.sc))
+  refine nf_wpOps_load_u16 (addr := scAddr + BitVec.ofNat 64 (2 * pg.sc))
     (by simp [envGet, hsym2, haddr_sc]) ?_
   refine wpOps_nfSkipPure _ _ ?_
   dsimp only [nfSkipPure, evalCorePureOp, envGetList, envGet, argAt, List.map, List.getD,
@@ -230,7 +202,7 @@ theorem nf_v4_nested_get_meta_blk59_opt {ovg : Option VaGranularity}
         decide ((BitVec.ofNat 32 off16).toInt - (BitVec.ofNat 32 (pidx * u)).toInt < -↑(2 ^ (32 - 1)) ∨
           ↑(2 ^ (32 - 1)) ≤ (BitVec.ofNat 32 off16).toInt - (BitVec.ofNat 32 (pidx * u)).toInt)) = false := by
     rw [sub32_signed_lt_iff (by omega) (by omega)]; exact decide_eq_false (by omega)
-  refine ErasedSteps.wpOps_nil_erased _ _ _ _ _ _ _ (wpTerm_condBr_false_eq
+  refine ProofLib.V4.Tactics.wpOps_nil_erased (A := midArch arm64V4Arch Φ) (wpTerm_condBr_false_eq
     (args' := [.int .w64 pg.metaAddr, .int .w64 (BitVec.ofNat 64 pidx),
       .int .w64 (BitVec.zeroExtend 64 (BitVec.ofNat 16 u)), .int .w64 g.groupAddr,
       .int .w64 (BitVec.zeroExtend 64 (BitVec.ofNat 16 off16)),
@@ -256,7 +228,7 @@ theorem nf_v4_nested_get_meta_blk59_opt {ovg : Option VaGranularity}
         decide ((BitVec.ofNat 32 off16).toInt - (BitVec.ofNat 32 ((pidx + 1) * u)).toInt < -↑(2 ^ (32 - 1)) ∨
           ↑(2 ^ (32 - 1)) ≤ (BitVec.ofNat 32 off16).toInt - (BitVec.ofNat 32 ((pidx + 1) * u)).toInt))) = false := by
     rw [sub32_signed_lt_iff (by omega) (by omega), decide_eq_true (by omega)]; rfl
-  refine ErasedSteps.wpBlockTerm_step_erased _ _ _ _ _ _ _ _ _ V4.nfFnBlocks3[4] rfl _ ?_
+  refine ProofLib.V4.Tactics.wpBlockTerm_enter_erased (A := midArch arm64V4Arch Φ) (blk := V4.nfFnBlocks3[4]) rfl ?_
   refine wpOps_nfSkipPure _ _ ?_
   simp only [V4.nfFnBlocks3, V4.nontrivialFreeFn, List.getElem_drop, Nat.reduceAdd,
     List.getElem_cons_zero, List.getElem_cons_succ,
@@ -265,7 +237,7 @@ theorem nf_v4_nested_get_meta_blk59_opt {ovg : Option VaGranularity}
     List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD, Val.asBool,
     evalBinOp, evalCmpPred, evalOvfPred, W.bits]
   simp only [Val.asInt_int]
-  refine ErasedSteps.wpOps_nil_erased _ _ _ _ _ _ _ (wpTerm_condBr_false_eq
+  refine ProofLib.V4.Tactics.wpOps_nil_erased (A := midArch arm64V4Arch Φ) (wpTerm_condBr_false_eq
     (args' := [.int .w64 pg.metaAddr, .int .w64 (BitVec.ofNat 64 pidx), .int .w64 g.groupAddr,
       .int .w64 (BitVec.zeroExtend 64 (BitVec.ofNat 16 off16)), .int .w64 g.metaAddr, .int .w64 ctxPage])
     (by dsimp only [envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD, Val.asBool]
@@ -307,12 +279,12 @@ theorem nf_v4_nested_get_meta_blk59_opt {ovg : Option VaGranularity}
         allocMetaStateSepOpt ovg pl stMid physBudget slotsBudget ∗
         sepList (groupSepOpt ovg) stMid.groups ∗ F) := by
     rw [hsp_pg, show stMid.groups[hctx.pPosMid]'hctx.hpMid = pg from rfl, hpg_fl_sep]; sep_perm
-  refine ErasedSteps.wpBlockTerm_step_erased _ _ _ _ _ _ _ _ _ V4.nfFnBlocks3[5] rfl _ ?_
+  refine ProofLib.V4.Tactics.wpBlockTerm_enter_erased (A := midArch arm64V4Arch Φ) (blk := V4.nfFnBlocks3[5]) rfl ?_
   nf_pure
-  refine ShallowHelpers.wpOps_load_u64_erased (addr := pg.metaAddr + 32#64) rfl ?_
+  refine nf_wpOps_load_u64 (addr := pg.metaAddr + 32#64) rfl ?_
   nf_pure
   by_cases hmp0 : pg.mapPages = 0
-  · refine ErasedSteps.wpOps_nil_erased _ _ _ _ _ _ _ (wpTerm_condBr_true_eq
+  · refine ProofLib.V4.Tactics.wpOps_nil_erased (A := midArch arm64V4Arch Φ) (wpTerm_condBr_true_eq
       (args' := [.int .w64 pg.metaAddr, .int .w64 (BitVec.ofNat 64 pidx), .int .w64 g.groupAddr,
         .int .w64 g.metaAddr, .int .w64 ctxPage])
       (by simp [envGet, Val.asBool, hpg_hi52, hmp0]) rfl ?_)
@@ -321,7 +293,7 @@ theorem nf_v4_nested_get_meta_blk59_opt {ovg : Option VaGranularity}
     have hnz_mp : (pgFlags &&& 0xfffffffffffff000#64 == 0#64) = false := by
       rw [hpg_hi52]; apply beq_false_of_ne; intro heq; have ht := congrArg BitVec.toNat heq
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hmp_lim_pg] at ht; change pg.mapPages * 4096 = 0 at ht; omega
-    refine ErasedSteps.wpOps_nil_erased _ _ _ _ _ _ _ (wpTerm_condBr_false_eq
+    refine ProofLib.V4.Tactics.wpOps_nil_erased (A := midArch arm64V4Arch Φ) (wpTerm_condBr_false_eq
       (args' := [.int .w64 pg.metaAddr, .int .w64 (BitVec.ofNat 64 pidx), .int .w64 pgFlags,
         .int .w64 g.groupAddr, .int .w64 (BitVec.zeroExtend 64 (BitVec.ofNat 16 off16)),
         .int .w64 g.metaAddr, .int .w64 ctxPage])
@@ -355,7 +327,7 @@ theorem nf_v4_nested_get_meta_blk59_opt {ovg : Option VaGranularity}
         Nat.mod_eq_of_lt (by omega : off16 < 2 ^ 64),
         Nat.mod_eq_of_lt (by omega : pg.mapPages * 256 - 1 < 2 ^ 64)]
       exact decide_eq_true hoff_le_mp
-    refine ErasedSteps.wpBlockTerm_step_erased _ _ _ _ _ _ _ _ _ V4.nfFnBlocks3[6] rfl _ ?_
+    refine ProofLib.V4.Tactics.wpBlockTerm_enter_erased (A := midArch arm64V4Arch Φ) (blk := V4.nfFnBlocks3[6]) rfl ?_
     refine wpOps_nfSkipPure _ _ ?_
     simp only [V4.nfFnBlocks3, V4.nontrivialFreeFn, List.getElem_drop, Nat.reduceAdd,
       List.getElem_cons_zero, List.getElem_cons_succ,
@@ -364,7 +336,7 @@ theorem nf_v4_nested_get_meta_blk59_opt {ovg : Option VaGranularity}
       List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD, Val.asBool,
       evalBinOp, evalCmpPred, evalOvfPred, W.bits]
     simp only [Val.asInt_int]
-    refine ErasedSteps.wpOps_nil_erased _ _ _ _ _ _ _ (wpTerm_condBr_false_eq
+    refine ProofLib.V4.Tactics.wpOps_nil_erased (A := midArch arm64V4Arch Φ) (wpTerm_condBr_false_eq
       (args' := [.int .w64 pg.metaAddr, .int .w64 (BitVec.ofNat 64 pidx), .int .w64 g.groupAddr,
         .int .w64 g.metaAddr, .int .w64 ctxPage])
       (by dsimp only [envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD, Val.asBool]
@@ -373,7 +345,7 @@ theorem nf_v4_nested_get_meta_blk59_opt {ovg : Option VaGranularity}
     exact Entails.trans hfinish_65 hcont
 
 theorem nf_v4_nested_get_meta_blk59 {vg : VaGranularity}
-    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {Φ : CallHandler SepProp} {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
     {post : List Val → SepProp} {F : SepProp}
     {pl : LinkPlacement} {st0 stMid : Pure.MallocngState} {g : Pure.GroupDesc}
@@ -383,7 +355,7 @@ theorem nf_v4_nested_get_meta_blk59 {vg : VaGranularity}
       (RODataAtomLoaded malloc_size_classesAtom pl ∗
         allocMetaStateSepAt vg pl stMid physBudget slotsBudget ∗
         sepList (groupSepAt vg) stMid.groups ∗ F) ⊢
-      nfBlk envCtx cfg ab onExit post 65
+      nfBlk (Φ := Φ) envCtx cfg ab onExit post 65
         [.int .w64 (stMid.groups[hctx.pPosMid]'hctx.hpMid).metaAddr,
          .int .w64 (BitVec.ofNat 64 hctx.pidx),
          .int .w64 g.groupAddr,
@@ -392,7 +364,7 @@ theorem nf_v4_nested_get_meta_blk59 {vg : VaGranularity}
     (RODataAtomLoaded malloc_size_classesAtom pl ∗
       allocMetaStateSepAt vg pl stMid physBudget slotsBudget ∗
       sepList (groupSepAt vg) stMid.groups ∗ F) ⊢
-    nfBlk envCtx cfg ab onExit post 59
+    nfBlk (Φ := Φ) envCtx cfg ab onExit post 59
       [.int .w64 (stMid.groups[hctx.pPosMid]'hctx.hpMid).metaAddr,
        .int .w64 (BitVec.ofNat 64 hctx.pidx),
        .int .w64 g.groupAddr,
@@ -403,27 +375,30 @@ theorem nf_v4_nested_get_meta_blk59 {vg : VaGranularity}
 
 /-! ## 3. Spatial Collapse, Self-Recursive Call & `free_meta` Push (`nf_v4_nested_blk49`) -/
 
-/-- V4 cut-point `blk 49` (`+0x304 -> blk 65 -> self-call -> blk 34 -> blk 78`):
+/-- V5 cut-point `blk 49` (`+0x304 -> blk 65 -> self-call -> blk 34 -> blk 78`):
     collapses an all-free nested child group back into its parent's slot, invokes the
-    self-recursive `V4CallSpec` in `envCtx.calls V4.nfSelfSym ccId2_2`, and pushes `g.metaAddr`
-    onto `freeMetaRing`. -/
+    depth-`d` self-recursive `wpProgCallN` contract, and pushes `g.metaAddr` onto `freeMetaRing`. -/
 theorem nf_v4_nested_blk49_opt {ovg : Option VaGranularity}
     {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
     {pl : LinkPlacement} {st0 stMid : Pure.MallocngState} {g : Pure.GroupDesc}
-    {physBudget slotsBudget : Nat}
+    {physBudget slotsBudget fuel d : Nat}
     (_hpl : MallocngPlacement pl) (henv : NfEnvOk pl envCtx)
     (hctx : NestedCollapseCtx st0 stMid g)
     (hself : ∀ (stRec : Pure.MallocngState) (pPos pidx : Nat) (hvacRec : Pure.VacatedSlotState stRec pPos pidx),
       g.sc < (stRec.groups[pPos]'hvacRec.1).sc →
       (stRec.groups[pPos]'hvacRec.1).sc < 48 →
-      envCtx.calls V4.nfSelfSym ccId2_2
-        (nfSelfV4SpecOpt ovg pl stRec pPos pidx hvacRec physBudget slotsBudget)) :
-    (RODataAtomLoaded malloc_size_classesAtom pl ∗
+      (RODataAtomLoaded malloc_size_classesAtom pl ∗ exclFuel fuel ∗
+        allocMetaStateSepOpt ovg pl stRec physBudget slotsBudget ∗ sepList (groupSepOpt ovg) stRec.groups) ⊢
+      wpProgCallN arm64V4Arch .erased V4.nfProg envCtx cfg onExit d V4.nfSelfSym ccId2_2
+        [.int .w64 (stRec.groups[pPos]'hvacRec.1).metaAddr, .int .w64 (BitVec.ofNat 64 pidx)]
+        (nfV4RecPostOpt ovg pl stRec (stRec.groups[pPos]'hvacRec.1) physBudget slotsBudget)) :
+    (RODataAtomLoaded malloc_size_classesAtom pl ∗ exclFuel fuel ∗
       groupSepOpt ovg { g with prevMeta := 0#64, nextMeta := 0#64 } ∗
       allocMetaStateSepOpt ovg pl stMid physBudget slotsBudget ∗
       sepList (groupSepOpt ovg) stMid.groups) ⊢
-    nfBlk envCtx cfg ab onExit (nfV4RecPostOpt ovg pl st0 g physBudget slotsBudget) 49
+    nfBlk (Φ := wpProgCallN arm64V4Arch .erased V4.nfProg envCtx cfg onExit d)
+      envCtx cfg ab onExit (nfV4RecPostOpt ovg pl st0 g physBudget slotsBudget) 49
       [.int .w64 g.metaAddr] := by
   let gZero : Pure.GroupDesc := { g with prevMeta := 0#64, nextMeta := 0#64 }
   let pg := stMid.groups[hctx.pPosMid]'hctx.hpMid
@@ -439,15 +414,15 @@ theorem nf_v4_nested_blk49_opt {ovg : Option VaGranularity}
   obtain ⟨ma_g, hma_g0, k_g, hk_g, hgm_eq⟩ := hctx.hma_g
   -- Step `blk 49 .. blk 59 .. blk 65`:
   refine Entails.trans (Q := groupSepOpt ovg gZero ∗ sepList (groupSepOpt ovg) stMid.groups ∗
-      (RODataAtomLoaded malloc_size_classesAtom pl ∗ allocMetaStateSepOpt ovg pl stMid physBudget slotsBudget))
+      (RODataAtomLoaded malloc_size_classesAtom pl ∗ exclFuel fuel ∗ allocMetaStateSepOpt ovg pl stMid physBudget slotsBudget))
     (by sep_perm) ?_
   refine nf_v4_nested_get_meta_blk49_opt hctx ?_
   refine Entails.trans (Q := RODataAtomLoaded malloc_size_classesAtom pl ∗
       allocMetaStateSepOpt ovg pl stMid physBudget slotsBudget ∗
-      sepList (groupSepOpt ovg) stMid.groups ∗ groupSepOpt ovg gZero)
+      sepList (groupSepOpt ovg) stMid.groups ∗ (exclFuel fuel ∗ groupSepOpt ovg gZero))
     (by sep_perm) ?_
   refine nf_v4_nested_get_meta_blk59_opt henv hctx ?_
-  -- Drop `RODataAtomLoaded`, split `groupSepOpt ovg gZero` at `g.groupAddr`:
+  -- Split `groupSepOpt ovg gZero` at `g.groupAddr`, keeping `RODataAtomLoaded` and `exclFuel fuel` for self-call:
   have hgZero_hdr : groupSepOpt ovg gZero =
       (ptsToU64 g.groupAddr .full g.metaAddr ∗
        (groupMetaOnlySep gZero ∗
@@ -460,14 +435,15 @@ theorem nf_v4_nested_blk49_opt {ovg : Option VaGranularity}
     have hsl_eq : sepList (slotSep gZero) gZero.slots.zipIdx = sepList (slotSep g) g.slots.zipIdx := rfl
     have htl_eq : groupTailSepOpt ovg gZero = groupTailSepOpt ovg g := rfl
     rw [hsl_eq, htl_eq]; sep_perm
-  refine Entails.trans (sepConj_elim_right (RODataAtomLoaded malloc_size_classesAtom pl) _) ?_
   rw [hgZero_hdr]
   -- blk 65 (+0x3fc): zero `[g.groupAddr]`, collapse nested group via `|==>`, call self -> blk 34
-  refine ErasedSteps.wpBlockTerm_step_erased _ _ _ _ _ _ _ _ _ V4.nfFnBlocks3[7] rfl _ ?_
+  refine ProofLib.V4.Tactics.wpBlockTerm_enter_erased
+    (A := progArchN arm64V4Arch .erased V4.nfProg envCtx cfg onExit d) (blk := V4.nfFnBlocks3[7]) rfl ?_
+  change _ ⊢ _
   nf_pure
   nf_pull (ptsToU64 g.groupAddr _ _)
-  refine ShallowHelpers.wpOps_store_u64_erased (addr := g.groupAddr) (newV := 0#64) rfl rfl ?_
-  -- Prepare `collapseAllFreeNestedGroup_sep_opt` for `nfSelfV4SpecOpt.pre`:
+  refine nf_wpOps_store_u64 (addr := g.groupAddr) (newV := 0#64) rfl rfl ?_
+  -- Prepare `collapseAllFreeNestedGroup_sep_opt` for the recursive `wpProgCallN`:
   obtain ⟨hsp_pg, hset_pg⟩ := sepList_pos_split (groupSepOpt ovg) stMid.groups hctx.hpMid pg'
   have hpg_64 : pg.stride ≤ 2 ^ 64 := by
     have hlim64 : USER_VA_LIMIT < 2 ^ 64 := by decide
@@ -508,76 +484,53 @@ theorem nf_v4_nested_blk49_opt {ovg : Option VaGranularity}
   have hcall_self := hself stNext hctx.pPosMid pidx hvacNext
     (by rw [hgNext_eq, hsc_next]; exact hctx.hsc_lt_pg)
     (by rw [hgNext_eq, hsc_next]; exact hctx.hpg_sc48)
-  -- Invoke `wpOps_call_erased_2` with `nfSelfV4SpecOpt`:
-  let gNext := stNext.groups[hctx.pPosMid]'hvacNext.1
-  let postBody : BitVec 64 → BitVec 64 → SepProp := fun r0 r1 =>
-    ∃ₛ (stOut : Pure.MallocngState) (unmapPages : Nat),
-      ⌜Pure.MallocngStateInv stOut ∧
-        (∀ k, Pure.PoolStructInvWithInFlight stNext k → Pure.PoolStructInvWithInFlight stOut k) ∧
-        stOut.allocTable = stNext.allocTable ∧ stOut.metaAreas = stNext.metaAreas ∧
-        Pure.slottedUserAllocCount stOut = Pure.slottedUserAllocCount stNext ∧
-        Pure.mmap63UserAllocCount stOut = Pure.mmap63UserAllocCount stNext ∧
-        (∀ gidLo, Pure.slottedUserAllocCountAfter stOut gidLo = Pure.slottedUserAllocCountAfter stNext gidLo) ∧
-        stOut.nextGroupId = stNext.nextGroupId ∧ stOut.availMetaCount = stNext.availMetaCount ∧
-        stOut.groups.length + stOut.freeMetaRing.length = stNext.groups.length + stNext.freeMetaRing.length ∧
-        (∀ gx ∈ stOut.groups, gx.sc < 48 → gx.lastIdx = 0 → 0 < gx.mapPages → (28 ≤ gx.sc ∨ (gx.sc = 27 ∧ gx.mapPages = 1))) ∧
-        GroupsSubPreserved stOut.groups stNext.groups ∧
-        (stOut.groups.map Pure.GroupDesc.physBytes).sum + unmapPages * 4096 = (stNext.groups.map Pure.GroupDesc.physBytes).sum ∧
-        (0 < unmapPages → ∃ gx ∈ stNext.groups, 0 < gx.mapPages ∧ unmapPages = gx.mapPages ∧ ∀ g' ∈ stOut.groups, g'.groupId ≠ gx.groupId)⌝ ∗
-      nontrivialFreeUnmapPayloadOpt ovg unmapPages r0 r1 ∗
-      allocMetaStateSepOpt ovg pl stOut physBudget slotsBudget ∗
-      sepList (groupSepOpt ovg) stOut.groups
-  refine Entails.trans ?_
-    (ShallowHelpers.wpOps_cons_call_2_erased (P := groupMetaOnlySep gZero) (QPost := postBody) hcall_self ?_ ?_ ?_)
-  · -- `hPre`: pack `nfSelfV4SpecOpt.pre` + frame `groupMetaOnlySep gZero`
-    unfold nfSelfV4SpecOpt; dsimp only [envGetList, envGet, List.map, List.getD,
+  have hargs_eq :
+      envGetList
+        [Val.int W.w64 0#64,
+         Val.int W.w64 (pl.atomAddr malloc_contextAtom.id &&& 0xfffffffffffff000#64),
+         Val.int W.w64 g.metaAddr, Val.int W.w64 g.groupAddr,
+         Val.int W.w64 (BitVec.ofNat 64 pidx), Val.int W.w64 pg.metaAddr] [5, 4] =
+      [Val.int W.w64 (stNext.groups[hctx.pPosMid]'hvacNext.1).metaAddr,
+       Val.int W.w64 (BitVec.ofNat 64 pidx)] := by
+    dsimp only [envGetList, envGet, List.map, List.getD,
       List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD]
-    have hargs_eq : [Val.int W.w64 pg.metaAddr, Val.int W.w64 (BitVec.ofNat 64 pidx)] =
-        [Val.int W.w64 (stNext.groups[hctx.pPosMid]'hvacNext.1).metaAddr, Val.int W.w64 (BitVec.ofNat 64 pidx)] := by
-      rw [hgNext_eq, hmeta_next]
-    refine Entails.trans (Q := (|==> (allocMetaStateSepOpt ovg pl stNext physBudget slotsBudget ∗
-        sepList (groupSepOpt ovg) stNext.groups)) ∗ groupMetaOnlySep gZero) ?_ ?_
-    · rw [ham_next]
-      refine Entails.trans (Q := ((ptsToU64 g.groupAddr .full 0#64 ∗
+    rw [hgNext_eq, hmeta_next]
+  -- Invoke `wpProgOps_call_depth_lemma_bupd` with `hcall_self` and frame `groupMetaOnlySep gZero`:
+  refine wpProgOps_call_depth_lemma_bupd
+    (A := arm64V4Arch) (lm := .erased) (P := V4.nfProg) (d := d)
+    (F := groupMetaOnlySep gZero)
+    (by rw [hargs_eq]; exact hcall_self) ?_ ?_
+  · -- `hPre`: collapse nested group via `|==>` and frame `groupMetaOnlySep gZero`
+    rw [ham_next]
+    refine Entails.trans
+      (Q := (ptsToU64 g.groupAddr .full 0#64 ∗
           ((∃ₛ activeByte : BitVec 8,
              ⌜activeByte &&& 0x1f#8 = BitVec.ofNat 8 (g.activeIdx % 32)⌝ ∗
              ptsTo (g.groupAddr + 8#64) .full [activeByte]) ∗
            ptsToUninit (g.groupAddr + 9#64) 3 ∗ sepList (slotSep g) g.slots.zipIdx ∗ groupTailSepOpt ovg g) ∗
           sepList (groupSepOpt ovg) stMid.groups) ∗
-          allocMetaStateSepOpt ovg pl stNext physBudget slotsBudget) ∗ groupMetaOnlySep gZero)
-        (by sep_perm) ?_
-      refine sepConj_mono ?_ (Entails.refl _)
-      exact Entails.trans (bupd_left_u hcollapse_sep) (bupd_mono (by sep_perm))
-    · exact sepConj_mono (pure_sepConj_intro_left hargs_eq (Entails.refl _)) (Entails.refl _)
-  · -- `hPost`: extract `[.int .w64 r0, .int .w64 r1]` from `nfV4RecPostOpt`
-    intro r0 r1; unfold nfSelfV4SpecOpt nfV4RecPostOpt; dsimp only
-    refine sepExists_elim fun x0 => sepExists_elim fun x1 => sepExists_elim fun stOut =>
-      sepExists_elim fun unmapPages => pure_sepConj_elim_left fun hp => ?_
-    obtain ⟨hrets, hinvO, hpoolO, htblO, hmaO, hslO, hm63O, hslaO, hngidO, hamcO, hlenO,
-      hlast0O, hsubO, hphysO, _, _, _, heraseO⟩ := hp
-    have ⟨hx0, hx1⟩ : x0 = r0 ∧ x1 = r1 := by cases hrets; exact ⟨rfl, rfl⟩
-    subst hx0; subst hx1
-    dsimp only [postBody]
-    refine Entails.trans ?_ (sepExists_intro _ stOut)
-    refine Entails.trans ?_ (sepExists_intro _ unmapPages)
-    exact pure_sepConj_intro_left
-      ⟨hinvO, hpoolO, htblO, hmaO, hslO, hm63O, hslaO, hngidO, hamcO, hlenO, hlast0O, hsubO, hphysO, heraseO⟩
-      (Entails.refl _)
-  · -- `hPostOther`: contradiction if `rets` is not 2 `w64` ints
-    intro rets hne; unfold nfSelfV4SpecOpt nfV4RecPostOpt; dsimp only
-    refine sepExists_elim fun x0 => sepExists_elim fun x1 => sepExists_elim fun _ =>
-      sepExists_elim fun _ => pure_sepConj_elim_left fun hp => ?_
-    exact absurd hp.1 (hne x0 x1)
-  · -- Continuation after recursive call: `br 34 [r0, r1, g.metaAddr, ctxPage]` -> `nf_v4_push_meta_blk34_opt`
-    intro r0 r1
-    refine ErasedSteps.wpOps_nil_erased _ _ _ _ _ _ _ (wpTerm_br_eq
-      (args' := [.int .w64 r0, .int .w64 r1, .int .w64 g.metaAddr,
-        .int .w64 (pl.atomAddr malloc_contextAtom.id &&& 0xfffffffffffff000#64)]) rfl ?_)
-    dsimp only [postBody]
+        (RODataAtomLoaded malloc_size_classesAtom pl ∗ exclFuel fuel ∗
+          allocMetaStateSepOpt ovg pl stNext physBudget slotsBudget ∗ groupMetaOnlySep gZero))
+      (by sep_perm) ?_
+    exact Entails.trans (bupd_left_u hcollapse_sep) (bupd_mono (show _ ⊢ _ ∗ _ by sep_perm))
+  · -- Continuation after recursive call: unpack `nfV4RecPostOpt`, `br 34 [r0, r1, g.metaAddr, ctxPage]` -> `nf_v4_push_meta_blk34_opt`
+    intro rets
+    change (nfV4RecPostOpt ovg pl stNext (stNext.groups[hctx.pPosMid]'hvacNext.1) physBudget slotsBudget rets ∗
+        groupMetaOnlySep gZero) ⊢ _
+    unfold nfV4RecPostOpt
+    rw [sepExists_sepConj_left]; refine sepExists_elim fun r0 => ?_
+    rw [sepExists_sepConj_left]; refine sepExists_elim fun r1 => ?_
     rw [sepExists_sepConj_left]; refine sepExists_elim fun stOut => ?_
     rw [sepExists_sepConj_left]; refine sepExists_elim fun unmapPages => ?_
-    rw [sepConj_assoc]; refine pure_sepConj_elim_left fun ⟨hinvOut, hpoolOut, htblOut, hmaOut,
-      hslOut, hm63Out, hslaOut, hngidOut, hamcOut, hlenOut, hlast0Out, hsubOut, hphysOut, heraseOut⟩ => ?_
+    rw [sepConj_assoc]; refine pure_sepConj_elim_left fun hp => ?_
+    obtain ⟨hrets, hinvOut, hpoolOut, htblOut, hmaOut,
+      hslOut, hm63Out, hslaOut, hngidOut, hamcOut, hlenOut, hlast0Out, hsubOut, hphysOut, _, _, _, heraseOut⟩ := hp
+    rw [hrets]
+    refine ProofLib.V4.Tactics.wpOps_nil_erased
+      (A := progArchN arm64V4Arch .erased V4.nfProg envCtx cfg onExit d)
+      (wpTerm_br_eq
+        (args' := [.int .w64 r0, .int .w64 r1, .int .w64 g.metaAddr,
+          .int .w64 (pl.atomAddr malloc_contextAtom.id &&& 0xfffffffffffff000#64)]) rfl ?_)
     have hnot_free_ent :
         (nontrivialFreeUnmapPayloadOpt ovg unmapPages r0 r1 ∗
           allocMetaStateSepOpt ovg pl stOut physBudget slotsBudget ∗
@@ -644,19 +597,23 @@ theorem nf_v4_nested_blk49 {vg : VaGranularity}
     {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
     {pl : LinkPlacement} {st0 stMid : Pure.MallocngState} {g : Pure.GroupDesc}
-    {physBudget slotsBudget : Nat}
+    {physBudget slotsBudget fuel d : Nat}
     (hpl : MallocngPlacement pl) (henv : NfEnvOk pl envCtx)
     (hctx : NestedCollapseCtx st0 stMid g)
     (hself : ∀ (stRec : Pure.MallocngState) (pPos pidx : Nat) (hvacRec : Pure.VacatedSlotState stRec pPos pidx),
       g.sc < (stRec.groups[pPos]'hvacRec.1).sc →
       (stRec.groups[pPos]'hvacRec.1).sc < 48 →
-      envCtx.calls V4.nfSelfSym ccId2_2
-        (nfSelfV4Spec vg pl stRec pPos pidx hvacRec physBudget slotsBudget)) :
-    (RODataAtomLoaded malloc_size_classesAtom pl ∗
+      (RODataAtomLoaded malloc_size_classesAtom pl ∗ exclFuel fuel ∗
+        allocMetaStateSepAt vg pl stRec physBudget slotsBudget ∗ sepList (groupSepAt vg) stRec.groups) ⊢
+      wpProgCallN arm64V4Arch .erased V4.nfProg envCtx cfg onExit d V4.nfSelfSym ccId2_2
+        [.int .w64 (stRec.groups[pPos]'hvacRec.1).metaAddr, .int .w64 (BitVec.ofNat 64 pidx)]
+        (nfV4RecPostAt vg pl stRec (stRec.groups[pPos]'hvacRec.1) physBudget slotsBudget)) :
+    (RODataAtomLoaded malloc_size_classesAtom pl ∗ exclFuel fuel ∗
       groupSepAt vg { g with prevMeta := 0#64, nextMeta := 0#64 } ∗
       allocMetaStateSepAt vg pl stMid physBudget slotsBudget ∗
       sepList (groupSepAt vg) stMid.groups) ⊢
-    nfBlk envCtx cfg ab onExit (nfV4RecPostAt vg pl st0 g physBudget slotsBudget) 49
+    nfBlk (Φ := wpProgCallN arm64V4Arch .erased V4.nfProg envCtx cfg onExit d)
+      envCtx cfg ab onExit (nfV4RecPostAt vg pl st0 g physBudget slotsBudget) 49
       [.int .w64 g.metaAddr] :=
   nf_v4_nested_blk49_opt (ovg := some vg) hpl henv hctx hself
 

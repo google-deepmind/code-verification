@@ -1201,17 +1201,20 @@ theorem _root_.Specs.Dsl.ByteLoc.read?_write?_eq {s s' : State} {loc : ByteLoc}
   ByteLoc.read?_writeAt?_eq hw hlen (fun _ _ _ => rfl)
 
 /-- Architectural and Linux-VM invariants preserved unconditionally by every successful
-    `ByteLoc.writeAt?` and `spliceCopies?` call (`pc`, `sp`, `lr`, `status`, `dit`, `tpidrEl0`,
-    `exclFails`, `os`, `perm`, `isAnon`, `isLazyFree`, `metaReadable`, and `Mem.KeepsFrozen`). -/
+    `ByteLoc.writeAt?` and `spliceCopies?` call (`pc`, `sp`, `lr`, `status`, `fpcr`, `fpsr`,
+    `dit`, `tpidrEl0`, `exclFails`, `os`, `perm`, `isAnon`, `isLazyFree`, `metaReadable`, and
+    `Mem.KeepsFrozen`). -/
 structure SplicePreserves (s s' : State) : Prop where
   pc : s'.pc = s.pc
   sp : s'.sp = s.sp
   lr : s'.readReg64 Reg.lr = s.readReg64 Reg.lr
   status : s'.status = s.status
   fpcr : s'.fpcr = s.fpcr
+  fpsr : s'.fpsr = s.fpsr
   dit : s'.dit = s.dit
   tpidrEl0 : s'.tpidrEl0 = s.tpidrEl0
   exclFails : s'.exclFails = s.exclFails
+  cpu : s'.cpu = s.cpu
   os : s'.os = s.os
   perm : ∀ a, s'.mem.perm a = s.mem.perm a
   isAnon : ∀ a, s'.mem.isAnon a = s.mem.isAnon a
@@ -1220,9 +1223,15 @@ structure SplicePreserves (s s' : State) : Prop where
   keepsFrozen : s.mem.KeepsFrozen s'.mem
   execCells : ∀ a, (s.mem.perm a).x = true → s'.mem.cells a = s.mem.cells a
 
+theorem SplicePreserves.zvaGranule {s s' : State} (h : SplicePreserves s s') :
+    s'.zvaGranule = s.zvaGranule := congrArg CpuProfile.zvaGranule h.cpu
+
+theorem SplicePreserves.cacheLine {s s' : State} (h : SplicePreserves s s') :
+    s'.cacheLine = s.cacheLine := congrArg CpuProfile.cacheLine h.cpu
+
 /-- Reflexivity of `SplicePreserves`. -/
 theorem SplicePreserves.refl (s : State) : SplicePreserves s s :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl,
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl,
     fun _ => rfl, mem_keepsFrozen_refl s.mem, fun _ _ => rfl⟩
 
 /-- Transitivity of `SplicePreserves`. -/
@@ -1230,8 +1239,9 @@ theorem SplicePreserves.trans {s₁ s₂ s₃ : State}
     (h12 : SplicePreserves s₁ s₂) (h23 : SplicePreserves s₂ s₃) :
     SplicePreserves s₁ s₃ :=
   ⟨h23.pc.trans h12.pc, h23.sp.trans h12.sp, h23.lr.trans h12.lr, h23.status.trans h12.status,
-    h23.fpcr.trans h12.fpcr, h23.dit.trans h12.dit, h23.tpidrEl0.trans h12.tpidrEl0,
-    h23.exclFails.trans h12.exclFails,
+    h23.fpcr.trans h12.fpcr, h23.fpsr.trans h12.fpsr, h23.dit.trans h12.dit,
+    h23.tpidrEl0.trans h12.tpidrEl0, h23.exclFails.trans h12.exclFails,
+    h23.cpu.trans h12.cpu,
     h23.os.trans h12.os, fun a => (h23.perm a).trans (h12.perm a),
     fun a => (h23.isAnon a).trans (h12.isAnon a),
     fun a => (h23.isLazyFree a).trans (h12.isLazyFree a),
@@ -1242,12 +1252,12 @@ theorem SplicePreserves.trans {s₁ s₂ s₃ : State}
 /-- `SplicePreserves` preserves `CallEnv.ofState`. -/
 theorem SplicePreserves.callEnv {s s' : State} (h : SplicePreserves s s') :
     CallEnv.ofState s' = CallEnv.ofState s := by
-  simp [CallEnv.ofState, h.sp, h.lr, h.tpidrEl0, h.dit, h.exclFails]
+  simp [CallEnv.ofState, h.sp, h.lr, h.tpidrEl0, h.dit, h.exclFails, h.fpcr, h.fpsr, h.cpu]
 
 /-- `SplicePreserves` preserves `ExitEnv.ofState`. -/
 theorem SplicePreserves.exitEnv {s s' : State} (h : SplicePreserves s s') :
     ExitEnv.ofState s' = ExitEnv.ofState s := by
-  simp [ExitEnv.ofState, h.tpidrEl0, h.dit, h.exclFails]
+  simp [ExitEnv.ofState, h.tpidrEl0, h.dit, h.exclFails, h.fpcr, h.fpsr]
 
 /-- `SplicePreserves` preserves `LinuxVmPub.ofState`. -/
 theorem SplicePreserves.linuxVmPub {s s' : State} (h : SplicePreserves s s') :
@@ -1322,17 +1332,17 @@ theorem _root_.Specs.Dsl.ByteLoc.writeAt?_preserves
       omega
     exact ⟨rfl, rfl, by simp [CpuState.readReg64, CpuState.writeReg64, RegFile.read,
         RegFile.write, hne30, hne31],
-      rfl, rfl, rfl, rfl, rfl, rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl,
+      rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl,
       mem_keepsFrozen_refl _, fun _ _ => rfl⟩
   | vreg idx =>
     rcases hw with ⟨_, rfl⟩
-    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl,
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl,
       fun _ => rfl, mem_keepsFrozen_refl _, fun _ _ => rfl⟩
   | memReg base off =>
     rcases hw with ⟨hcr, hcw, rfl⟩
     simp only [Mem.canRead, Bool.and_eq_true] at hcr
     rcases mem_writeBytes_meta s.mem _ bs hcr.2 with ⟨hp, ha, hl, hm⟩
-    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hp, ha, hl, hm,
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hp, ha, hl, hm,
       mem_writeBytes_keepsFrozen s.mem _ bs hcw, fun _ hx => mem_writeBytes_cells_of_exec s.mem _ bs hcw hx⟩
 
 /-- `ByteLoc.writeAt?` preserves `pc`, `sp`, `status`, `dit`, `tpidrEl0`, and `exclFails`. -/

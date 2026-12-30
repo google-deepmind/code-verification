@@ -87,9 +87,10 @@ def MlKemSampleNttStuckAtElf (addrs : CliElfAddrs) (u : Arm64.State) : Prop :=
 /-- Address-record counterpart of `CliReachesSampleNttStuck`. -/
 def CliReachesSampleNttStuckElf (elf : Arm64.Process.ElfImage) (addrs : CliElfAddrs)
     (i : Inputs) : Prop :=
-  ∃ s0 u, elf.loadState (cliProcessInputs i) = .ok s0 ∧
-    Arm64.Steps Arm64.Program.pureMem s0 u ∧
-    u.status = .Running ∧ MlKemSampleNttStuckAtElf addrs u
+  ∃ cpu : Arm64.CpuProfile, cpu.Valid ∧ cpu.AuxvConsistent (cliProcessInputs i).init.auxv ∧
+    ∃ s0 u, elf.loadState (cliProcessInputs i) cpu = .ok s0 ∧
+      Arm64.Steps Arm64.Program.pureMem s0 u ∧
+      u.status = .Running ∧ MlKemSampleNttStuckAtElf addrs u
 
 /-- Any `CliReachesSampleNttStuck elf i` implies `CliReachesSampleNttStuckElf elf addrs i` whenever
 `resolveCliElfAddrs bytes elf = .ok addrs`. -/
@@ -100,8 +101,8 @@ theorem cliReachesSampleNttStuck_imp_elf
     CliReachesSampleNttStuckElf elf addrs i := by
   have haddrs : addrs = cliElfAddrsOfElf elf := (Except.ok.inj hres).symm
   subst haddrs
-  rcases h with ⟨s0, u, hload, hsteps, hrun, hstuck⟩
-  refine ⟨s0, u, hload, hsteps, hrun, ?_⟩
+  rcases h with ⟨cpu, hvalid, hauxv, s0, u, hload, hsteps, hrun, hstuck⟩
+  refine ⟨cpu, hvalid, hauxv, s0, u, hload, hsteps, hrun, ?_⟩
   rcases hstuck with ⟨hlk, hnt⟩ | ⟨hlk, hnt⟩ | ⟨hlk, hnt⟩ | ⟨hlk, hnt⟩ | ⟨hlk, hnt⟩
   · exact Or.inl ⟨by simp [cliElfAddrsOfElf, hlk], hnt⟩
   · exact Or.inr (Or.inl ⟨by simp [cliElfAddrsOfElf, hlk], hnt⟩)

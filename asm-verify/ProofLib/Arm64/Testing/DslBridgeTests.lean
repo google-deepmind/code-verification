@@ -215,7 +215,7 @@ theorem incU64_abiCallOk_to_subroutine_ok
           post := fun _ rb' => ⌜rb'.x0 = x + 1#64⌝ }) :
     Specs.Dsl.subroutine_ok codeLoaded entry incU64CSpec := by
   refine abiCallOk_to_subroutine_ok hfrozen hctx ?_
-  intro x s0 h_pre _haapcs hwf _hcode hpre_dsl hm_pre
+  intro x s0 h_pre haapcs hwf _hcode hpre_dsl hm_pre
   dsimp only [incU64CSpec, Specs.Dsl.SepProp.holds, Specs.Dsl.SepProp.pure] at hpre_dsl
   rcases hpre_dsl with ⟨rfl, hx0⟩
   have hpre_at : GroundHoldsAt s0 (toGroundHeap Specs.Dsl.Heap.empty)
@@ -227,7 +227,8 @@ theorem incU64_abiCallOk_to_subroutine_ok
         cases hrl : s0.os.rlimits with
         | mk a d f => rw [hrl] at hr; rcases hr with ⟨rfl, rfl, rfl⟩; rfl⟩
     refine (GroundHoldsExact.to_holdsAt hwf.1 hsig_s0
-      ((toGroundHeap_matches_iff _ _).mpr hm_pre) GroundHoldsExact.emp hwf.2.2.2).entails ?_
+      ((toGroundHeap_matches_iff _ _).mpr hm_pre) GroundHoldsExact.emp hwf.2.2.2
+      (aapcsEntry_pendingMovprfx haapcs)).entails ?_
     rw [stackBelow_zero, emp_sepConj]
     exact pure_intro hx0
   refine ⟨0,
@@ -380,11 +381,11 @@ example (img : Arm64.Process.ElfImage) (inputs : Arm64.Process.ProcessInputs) (s
     let s1 : State := { s_load with regs := s_load.regs.write 8#5 93#64 }
     s1.status = .Running → s1.pc = pc' → UserVaMappedMem s1.mem →
     (stateBaseWorld s1 ⊢ ExecAt onExit pc') → SigStateInvState s1 →
-    Arm64.Process.ProcessRunsTo Program.pureMem s1 onExit (fun _ => False) := by
+    Arm64.Process.ProcessRunsTo Program.pureMem (Arm64.Process.MtState.ofSingle s1) onExit (fun _ => False) := by
   intro s1 hrun hpc hva hexec hsig
   exact stateBaseWorld_adequacy hrun hpc hva hexec hsig
 
--- Negative regression: a state with a closed standard stream must not pass `hstd`/`hfd1`/`hfd2`/`hcwd`/`humask` automatically.
+-- Negative regression: a state with a closed standard stream must not pass `hstd`/`hfd1`/`hfd2`/`hcwd`/`humask`/`hofd` automatically.
 /--
 error: could not synthesize default value for parameter 'hstd' using tactics
 ---
@@ -460,11 +461,41 @@ s0 : State := ⋯
 hwf : WellFormedEntry s0
 hupd : stateBaseWorldAt VaGranularity.gib64 s0 ⊢ |==> (regsOwn rb ∗ P)
 ⊢ CpuState.fs ?s_load = Process.initFsState ?inputs
+---
+error: could not synthesize default value for parameter 'hmov' using tactics
+---
+error: Tactic `assumption` failed
+
+case h
+s_base : State
+rb : MachineRegs
+P : AtomSep.SepProp
+inst✝ : SepNoStop P
+hicache : ∀ (a : BitVec 64), s_base.icache a = ICacheState.synced
+s0 : State := ⋯
+hwf : WellFormedEntry s0
+hupd : stateBaseWorldAt VaGranularity.gib64 s0 ⊢ |==> (regsOwn rb ∗ P)
+⊢ AapcsEntry s0 ?entry
+---
+error: could not synthesize default value for parameter 'hofd' using tactics
+---
+error: Tactic `assumption` failed
+
+case hfs
+s_base : State
+rb : MachineRegs
+P : AtomSep.SepProp
+inst✝ : SepNoStop P
+hicache : ∀ (a : BitVec 64), s_base.icache a = ICacheState.synced
+s0 : State := ⋯
+hwf : WellFormedEntry s0
+hupd : stateBaseWorldAt VaGranularity.gib64 s0 ⊢ |==> (regsOwn rb ∗ P)
+⊢ CpuState.fs ?s_load = Process.initFsState ?inputs
 -/
 #guard_msgs in
 example (s_base : State) (rb : MachineRegs) (P : AtomSep.SepProp) [SepNoStop P]
     (hicache : ∀ a, s_base.icache a = .synced) :
-    let s0 : State := { s_base with os := { s_base.os with fs := { s_base.fs with stdioClosed := 0b010#3 } } }
+    let s0 : State := { s_base with os := { s_base.os with fs := s_base.fs.setStdioClosed 0b010#3 } }
     Specs.Dsl.WellFormedEntry s0 →
     (stateBaseWorldAt .gib64 s0 ⊢ |==> (regsOwn rb ∗ P)) →
     rb = MachineRegs.ofState s0 ∧ Specs.Dsl.Satisfies (toDslAt s0 P) s0.mem := by

@@ -10,8 +10,25 @@ limitations under the License.
 module
 
 public import CaseStudies.Hashbrown.Spec.Top
-public import CaseStudies.Hashbrown.Generated.HashbrownBinPlacement
-public import CaseStudies.Hashbrown.Proofs.V2.ExecveLink
+import CaseStudies.Hashbrown.Generated.HashbrownBinPlacement
+import CaseStudies.Hashbrown.Proofs.V2.Carve
+import CaseStudies.Hashbrown.Proofs.V2.ExecveLink
+import CaseStudies.Hashbrown.Proofs.V2.New
+import CaseStudies.Hashbrown.Proofs.V2.Len
+import CaseStudies.Hashbrown.Proofs.V2.IsEmpty
+import CaseStudies.Hashbrown.Proofs.V2.Clear
+import CaseStudies.Hashbrown.Proofs.V2.ContainsKey
+import CaseStudies.Hashbrown.Proofs.V2.Get
+import CaseStudies.Hashbrown.Proofs.V2.Remove
+import CaseStudies.Hashbrown.Proofs.V2.Drop
+import CaseStudies.Hashbrown.Proofs.V2.RehashInPlace
+import CaseStudies.Hashbrown.Proofs.V2.Insert
+import CaseStudies.Hashbrown.Proofs.V2.RustMainTop
+import VerifiedLibraries.MuslRust.Proofs.Leaves.Memmove
+import VerifiedLibraries.MuslRust.Proofs.Leaves.Memset
+import VerifiedLibraries.MuslRust.Proofs.Leaves.Write
+import ProofLib.Core.Process.FastPlacementCore
+import ProofLib.Arm64.Process.FastElf
 
 /-!
 # Whole-Binary `HashbrownCliUniversalStmt` Instantiation (`CaseStudies.Hashbrown.Proofs.Link`)
@@ -39,7 +56,6 @@ open VerifiedLibraries.MuslRust
 open VerifiedLibraries.Mallocng
 open VerifiedLibraries.RustStd
 
-set_option maxRecDepth 2000000 in
 #check_fn_specs
   [hbNewAtom,
    hbWithCapacityAtom,
@@ -88,26 +104,44 @@ set_option maxRecDepth 2000000 in
      "_RNvNtNtCs2kXltWtc1W_4core5slice5index16slice_index_fail",
      "_RNvNtCs2kXltWtc1W_4core9panicking16panic_in_cleanup"]
 
-elab_static_carve hashbrownCli from hashbrownCliBytes using hashbrownBinStaticConfig
-
-public section
-
-set_option maxRecDepth 2000000 in
 /-- Concrete static placement witness for `hashbrownCliBytes` (`hashbrownBinPl`). -/
-theorem hashbrownBinFullPlacement : HashbrownFullPlacement hashbrownBinPl 0x224e00#64 :=
-  { mallocng := by constructor <;> decide }
+private theorem hashbrownBinFullPlacement : HashbrownFullPlacement hashbrownBinPl 0x224e00#64 :=
+  { mallocng := by constructor <;> decide
+    caller := { unix_stderr_words_eq := by exact_refl_true } }
 
-set_option maxRecDepth 2000000 in
-/-- Whole-binary `HashbrownCliUniversalStmt` instantiated at `hashbrownCliBytes` (`hashbrownBinPl`)
-    from a `HashbrownHeapPoolInit` witness. -/
-theorem hashbrown_cli_universal_of_pool
+private theorem elfRunsTo_to_arm64MachineFor
+    {elfBytes : List (BitVec 8)} {budget : ProcessInputs → Prop}
+    {post : ProcessInputs → ProcessOutcome → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    (h : Arm64.Process.ElfRunsTo elfBytes
+      (fun inputs => ProcessInputs.Valid inputs ∧ budget inputs)
+      post oom Program.pureMem) :
+    ∀ cpu : CpuProfile, cpu.Valid →
+      AsmCore.Process.ElfRunsTo (Arm64.Process.arm64MachineFor cpu) elfBytes
+        (fun inputs => (Arm64.Process.arm64MachineFor cpu).inputsValid inputs ∧ budget inputs)
+        post oom (Arm64.Process.arm64MachineFor cpu).defaultProg := by
+  intro cpu hcpu
+  rcases h with ⟨img, hparse, hrun⟩
+  refine ⟨img, hparse, fun inputs ⟨⟨hv, haux⟩, hbud⟩ => ?_⟩
+  rcases hrun cpu hcpu inputs ⟨hv, hbud⟩ haux with ⟨s0, hload, hproc⟩
+  refine ⟨MtState.ofSingle s0, ?_, hproc⟩
+  show (img.loadState inputs cpu).map MtState.ofSingle = .ok (MtState.ofSingle s0)
+  rw [hload]; rfl
+
+/-- Whole-binary `Arm64.Process.ElfRunsTo` instantiated at `hashbrownCliBytes` (`hashbrownBinPl`)
+    from a `HashbrownHeapPoolInit` witness across every valid `CpuProfile`. -/
+private theorem hashbrown_cli_elfRunsTo_of_pool
     (poolInit : ∀ onExit : ProcessOutcome → Prop,
       ∀ (auxvPtr : BitVec 64) (auxPairs : List (BitVec 64 × BitVec 64))
         (randPtr : BitVec 64) (rand16 : List (BitVec 8)),
         HashbrownHeapPoolInit onExit hashbrownBinFullPlacement.mallocng
           (mkMuslAllocDeps onExit hashbrownBinFullPlacement.leaves)
           auxvPtr auxPairs randPtr rand16 0#8) :
-    HashbrownCliUniversalStmt :=
+    ElfRunsTo hashbrownCliBytes
+      (fun inputs => inputs.Valid ∧ HashbrownStdinBudget inputs)
+      (fun inputs => HashbrownCliPost inputs.stdin)
+      (fun _ _ => False)
+      Program.pureMem :=
   hashbrownCli_elfRunsTo_of_pool
     hashbrownCliBytes
     hashbrownBinPl
@@ -122,10 +156,12 @@ theorem hashbrown_cli_universal_of_pool
     hashbrownCliWritableInit
     hashbrownBinFullPlacement
     poolInit
-    (fun onExit => mkDefaultHashbrownOpsIface onExit {} {} {})
+    (fun onExit =>
+      mkDefaultHashbrownOpsIface onExit hashbrownBinFullPlacement.leaves
+        hashbrownBinFullPlacement.rustStd {})
     hashbrownCli_parse_ok
     (fun hp hl => hashbrownCli_carve_static hp hl)
-    {}
+    (by fast_pl)
     (by
       dsimp only [HashbrownStaticLoaded,
         VerifiedLibraries.RustStd.RustStdCodeCtx,
@@ -198,8 +234,8 @@ theorem hashbrown_cli_universal_of_pool
         langStartVtableDataAtom]
       extract_loaded_ctx)
     (fun _ => by
-      dsimp only [mkDefaultHashbrownOpsIface,
-        DefaultHashbrownOpsCtx,
+      rw [mkDefaultHashbrownOpsIface_ctx]
+      dsimp only [DefaultHashbrownOpsCtx,
         hbNewAtom,
         hbNewTemplateDataAtom,
         hbEmptyCtrlDataAtom,
@@ -217,20 +253,33 @@ theorem hashbrown_cli_universal_of_pool
     (fun _ =>
       Entails.trans
         (by
-          dsimp only [mkDefaultHashbrownOpsIface,
-            HashbrownStaticWritable,
+          rw [mkDefaultHashbrownOpsIface_extraCtx, sepConj_emp]
+          dsimp only [HashbrownStaticWritable,
             VerifiedLibraries.RustStd.RustStdGlobalsInit,
             VerifiedLibraries.RustStd.stdinInstanceAtom,
             VerifiedLibraries.RustStd.stdoutGlobalAtom,
             VerifiedLibraries.RustStd.outputCaptureUsedAtom,
             stderrInstanceDataAtom]
-          rw [sepConj_emp]
           extract_writable_init)
         (bupd_intro _))
 
+/-- Whole-binary `HashbrownCliUniversalStmt` instantiated at `hashbrownCliBytes` (`hashbrownBinPl`)
+    from a `HashbrownHeapPoolInit` witness across every valid `CpuProfile`. -/
+private theorem hashbrown_cli_universal_of_pool
+    (poolInit : ∀ onExit : ProcessOutcome → Prop,
+      ∀ (auxvPtr : BitVec 64) (auxPairs : List (BitVec 64 × BitVec 64))
+        (randPtr : BitVec 64) (rand16 : List (BitVec 8)),
+        HashbrownHeapPoolInit onExit hashbrownBinFullPlacement.mallocng
+          (mkMuslAllocDeps onExit hashbrownBinFullPlacement.leaves)
+          auxvPtr auxPairs randPtr rand16 0#8) :
+    HashbrownCliUniversalStmt :=
+  fun cpu hcpu =>
+    elfRunsTo_to_arm64MachineFor (budget := HashbrownStdinBudget)
+      (hashbrown_cli_elfRunsTo_of_pool poolInit) cpu hcpu
+
 /-- Unconditional-memory whole-binary adequacy corollary (`oom := fun _ _ => True`) derived via
     `elfRunsTo_oomTrue_of_budgeted` (`A21`). -/
-theorem hashbrown_cli_oom_safe_of_pool
+private theorem hashbrown_cli_oom_safe_of_pool
     (poolInit : ∀ onExit : ProcessOutcome → Prop,
       ∀ (auxvPtr : BitVec 64) (auxPairs : List (BitVec 64 × BitVec 64))
         (randPtr : BitVec 64) (rand16 : List (BitVec 8)),
@@ -245,13 +294,13 @@ theorem hashbrown_cli_oom_safe_of_pool
   elfRunsTo_oomTrue_of_budgeted
     (fun inputs => 8 * 2 ^ 20 + 8 * inputs.stdin.length)
     (by
-      have h := hashbrown_cli_universal_of_pool poolInit
-      unfold HashbrownCliUniversalStmt HashbrownCliUniversalStmtFor HashbrownStdinBudget at h
+      have h := hashbrown_cli_elfRunsTo_of_pool poolInit
+      unfold HashbrownStdinBudget at h
       simpa only [and_assoc] using h)
 
 /-- Closed whole-binary `HashbrownCliUniversalStmt` (`oom := False` under `HashbrownStdinBudget`)
     for `hashbrown_cli.elf`, instantiated with `VerifiedLibraries.RustStd.mkHashbrownHeapPoolInit`. -/
-theorem hashbrown_cli_universal_proof : HashbrownCliUniversalStmt :=
+public theorem hashbrown_cli_universal_proof : HashbrownCliUniversalStmt :=
   hashbrown_cli_universal_of_pool fun onExit auxvPtr auxPairs randPtr rand16 =>
     VerifiedLibraries.RustStd.mkHashbrownHeapPoolInit
       onExit hashbrownBinFullPlacement.mallocng
@@ -260,7 +309,7 @@ theorem hashbrown_cli_universal_proof : HashbrownCliUniversalStmt :=
 
 /-- Closed unconditional-memory whole-binary adequacy corollary (`oom := fun _ _ => True`) for
     `hashbrown_cli.elf` (`A21`). -/
-theorem hashbrown_cli_oom_safe :
+public theorem hashbrown_cli_oom_safe :
     ElfRunsTo hashbrownCliBytes
       (fun inputs => inputs.Valid ∧ inputs.stdin.length ≤ HashbrownCliMaxStdin)
       (fun inputs => HashbrownCliPost inputs.stdin)
@@ -271,7 +320,5 @@ theorem hashbrown_cli_oom_safe :
       onExit hashbrownBinFullPlacement.mallocng
       (mkMuslAllocDeps onExit hashbrownBinFullPlacement.leaves)
       auxvPtr auxPairs randPtr rand16 0#8
-
-end
 
 end CaseStudies.Hashbrown.Proofs.V2

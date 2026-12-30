@@ -20,6 +20,7 @@ public import ProofLib.Arm64.FastExec.EvalFallback
 public import ProofLib.Arm64.FastExec.FastSyscallsSignal
 public import ProofLib.Arm64.FastExec.FastSyscalls
 public import ProofLib.Arm64.FastExec.ReconvergentDiamond
+public import ProofLib.Arm64.FastExec.MuslMemsetDiamond
 public import ProofLib.Arm64.FastExec.Runner
 public import ProofLib.Arm64.FastExec.Chunked
 
@@ -42,6 +43,8 @@ library (`ProofLibFastExecArm64`):
   `tgkill`, `sigaltstack`, `rt_sigaction`, `rt_sigprocmask`, `futex`).
 - `FastSyscalls`: closure-free partial and relocatable-`mmap` Linux AArch64 syscall evaluator.
 - `ReconvergentDiamond`: sound read-only zero-slack reconvergent branch-diamond merge step.
+- `MuslMemsetDiamond`: sound CPU-profile-independent (`zvaGranule` `.b64` / `.b128`) `DCZID_EL0`
+  reconvergent memset ZVA/STP tail merge step.
 - `Runner`: cached fetch/decode, unified single-step and balanced binary-tree multi-step runners,
   ELF initialization from `FastElfDesc`, and turnkey `ProcessRunsTo` / `ElfRunsTo` whole-binary
   composition theorems.

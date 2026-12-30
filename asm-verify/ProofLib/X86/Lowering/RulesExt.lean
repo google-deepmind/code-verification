@@ -52,8 +52,8 @@ open scoped X86.SepNotation
 /-! ## 1. Private Helpers: BitVec, Environment, Memory, & Atomic Lifting -/
 
 private theorem envGet_zero (x : Val) (env : List Val) : envGet (x :: env) 0 = x := rfl
-private theorem argAt_0 (a : Val) (as : List Val) : argAt (a :: as) 0 = a := rfl
-private theorem argAt_1 (a b : Val) (as : List Val) : argAt (a :: b :: as) 1 = b := rfl
+private theorem argAt_0 (a : Val) (args : List Val) : argAt (a :: args) 0 = a := rfl
+private theorem argAt_1 (a b : Val) (args : List Val) : argAt (a :: b :: args) 1 = b := rfl
 private theorem asInt_int (w : W) (v : BitVec w.bits) : Val.asInt w (.int w v) = v := Val.asInt_int w v
 private theorem and_allOnes64 (x : BitVec 64) : x &&& 0xffffffffffffffff#64 = x := BitVec.and_allOnes
 private theorem extractLsb'_zero_eq_truncate (x : BitVec 64) (w : Nat) :
@@ -208,7 +208,7 @@ private theorem x86EnvAgrees_update_gpr {locMap : X86LocMap} {env xs : List Val}
       | gpr r =>
           have hne : r ≠ dst := fun h => by subst h; exact hNot 0 (by simp)
           simp [x86LocEnv, reg64_read_write_ne rb hne]
-      | xmm _ => rfl
+      | xmm _ | ymmHi _ => rfl
       | flag f => cases f <;> rfl)
 
 private theorem x86EnvAgrees_writeReg64 {locMap : X86LocMap} {env xs : List Val} {rb : X86Regs}
@@ -282,12 +282,14 @@ private theorem step_mem_write_uninit_det {cfg : X86.RunCfg} {pc nextPc addr : B
       res.state.mem = s.mem.writeBytes addr bsNew ∧ res.state.fsBase = s.fsBase ∧
       res.state.gsBase = s.gsBase ∧ res.state.os = s.os ∧ res.undefGpr = 0#16 ∧
       res.undefFlags = RFlagsMask.none)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : X86.isLdmxcsr inst = false := by rfl) :
     X86.Reaches cfg pc (X86.codeAt pc bs ∗ X86.regsOwn rb ∗ X86.ptsToUninit addr n)
       (fun pc' => ⌜pc' = nextPc⌝ ∗ X86.regsOwn rb' ∗ X86.ptsTo addr .full bsNew) := by
   subst hlen
   refine reaches_strip_agreeExcept (X86.Reaches.step_mem_write_uninit (rb' := rb')
-    hext hpos hle15 hdec (fun s h1 h2 h3 h4 => ?_) hdet)
+    hext hpos hle15 hdec (fun s h1 h2 h3 h4 => ?_) hdet hnoHi32 hnoLdmxcsr)
   obtain ⟨hs1, hs2, hs3, hmem, hs5, hs6, hs7, hs8, hs9⟩ := heval s h1 h2 h3 h4
   refine ⟨hs1, hs2, hs3, fun a => by rw [hmem, X86.mem_writeBytes_perm],
     fun a => by rw [hmem, X86.mem_writeBytes_anon],
@@ -308,11 +310,13 @@ private theorem step_mem_write_ptsTo_writeBytes {cfg : X86.RunCfg} {pc nextPc ad
       res.state.mem = s.mem.writeBytes addr bsNew ∧ res.state.fsBase = s.fsBase ∧
       res.state.gsBase = s.gsBase ∧ res.state.os = s.os ∧ res.undefGpr = 0#16 ∧
       res.undefFlags = RFlagsMask.none)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : X86.isLdmxcsr inst = false := by rfl) :
     X86.Reaches cfg pc (X86.codeAt pc bs ∗ X86.regsOwn rb ∗ X86.ptsTo addr .full bsOld)
       (fun pc' => ⌜pc' = nextPc⌝ ∗ X86.regsOwn rb' ∗ X86.ptsTo addr .full bsNew) := by
   refine reaches_strip_agreeExcept (X86.Reaches.step_mem_write_ptsTo (rb' := rb')
-    hext hpos hle15 hdec hlen (fun s h1 h2 h3 h4 h5 h6 => ?_) hdet)
+    hext hpos hle15 hdec hlen (fun s h1 h2 h3 h4 h5 h6 => ?_) hdet hnoHi32 hnoLdmxcsr)
   obtain ⟨hs1, hs2, hs3, hmem, hs5, hs6, hs7, hs8, hs9⟩ := heval s h1 h2 h3 h4 h5 h6
   refine ⟨hs1, hs2, hs3, fun a => by rw [hmem, X86.mem_writeBytes_perm],
     fun a => by rw [hmem, X86.mem_writeBytes_anon],
@@ -461,7 +465,9 @@ private theorem lift_baseDisp_load_step {A : V4Arch X86.SepProp} (ctx : X86L1Ctx
         (wpOps A ctx.lm ctx.envCtx ctx.v4Cfg ctx.ab ctx.onExit tail
           (Val.decodeLE mw memBs :: .int .w64 (rb.readReg64 base + disp) :: .int .w64 disp :: env) k ⊢ k env') ∧
         x86EnvAgrees locMap' env' rb')
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : X86.isLdmxcsr inst = false := by rfl) :
     X86L1StepSim ctx (X86.codeAt pc bs) pc (fun pc' _ _ => pc' = pc + BitVec.ofNat 64 bs.length)
       locMap locMap' (baseDispOps disp vBase ++ (.load mw 0 :: tail)) := by
   intro rb env k _; apply l1_start; intro hag
@@ -473,7 +479,7 @@ private theorem lift_baseDisp_load_step {A : V4Arch X86.SepProp} (ctx : X86L1Ctx
   refine ⟨pc + BitVec.ofNat 64 bs.length, rb', env', ?_, hk, hag', rfl⟩
   exact reaches_strip_agreeExcept (X86.Reaches.step_mem_read (rb' := rb')
     hext hpos hle15 hdec (fun s h1 h2 h3 h4 h5 =>
-      hev s h1 h2 h3 (by rw [← hlen]; subst h3; exact h4) (by subst h3; exact h5)) hdet)
+      hev s h1 h2 h3 (by rw [← hlen]; subst h3; exact h4) (by subst h3; exact h5)) hdet hnoHi32 hnoLdmxcsr)
 
 /-! ## 2. Arithmetic / Bit-Scan / Parity Pure Equivalences -/
 
@@ -926,26 +932,30 @@ theorem l1_rule_setcc_mem8 {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A)
   , .pure (.select (.int .w64)) [0, vDst + 3, 1]
   , .undef .bool, .undef .bool, .undef .bool, .undef .bool, .undef .bool ]
 
-/-- L1 op sequence for `bsr r32, r32` (`dst := if src32 == 0 then dst else zext(31 - clz32(src32))`). -/
-@[expose] def bsrReg32Ops (vDst vSrc : VarId) : List Op :=
+/-- L1 op sequence for `bsr r32, r32` (asserts `src32 ≠ 0` since Intel SDM Footnote 1 leaves
+    `dst[63:32]` undefined when `src32 = 0`; pushes 13 values with `dst` at slot 5 and `zf` at 6). -/
+@[expose] def bsrReg32Ops (_vDst vSrc : VarId) : List Op :=
   [ .pure (.trunc .w64 .w32) [vSrc]
   , .pure (.const .w32 0#32) []
+  , .pure (.cmp .ne .w32) [1, 0]
+  , .assert 0
   , .pure (.const .w32 31#32) []
-  , .pure (.un .clz .w32) [2]
+  , .pure (.un .clz .w32) [3]
   , .pure (.bin .sub .w32) [1, 0]
-  , .pure (.zext .w32 .w64) [0]
   , .pure (.cmp .eq .w32) [5, 4]
-  , .pure (.select (.int .w64)) [0, vDst + 7, 1]
+  , .pure (.zext .w32 .w64) [1]
   , .undef .bool, .undef .bool, .undef .bool, .undef .bool, .undef .bool ]
 
-/-- L1 op sequence for `bsf r32, r32` (`dst := if src32 == 0 then dst else zext(ctz32(src32))`). -/
-@[expose] def bsfReg32Ops (vDst vSrc : VarId) : List Op :=
+/-- L1 op sequence for `bsf r32, r32` (asserts `src32 ≠ 0` since Intel SDM Footnote 1 leaves
+    `dst[63:32]` undefined when `src32 = 0`; pushes 11 values with `dst` at slot 5 and `zf` at 6). -/
+@[expose] def bsfReg32Ops (_vDst vSrc : VarId) : List Op :=
   [ .pure (.trunc .w64 .w32) [vSrc]
   , .pure (.const .w32 0#32) []
-  , .pure (.un .ctz .w32) [1]
-  , .pure (.zext .w32 .w64) [0]
+  , .pure (.cmp .ne .w32) [1, 0]
+  , .assert 0
+  , .pure (.un .ctz .w32) [2]
   , .pure (.cmp .eq .w32) [3, 2]
-  , .pure (.select (.int .w64)) [0, vDst + 5, 1]
+  , .pure (.zext .w32 .w64) [1]
   , .undef .bool, .undef .bool, .undef .bool, .undef .bool, .undef .bool ]
 
 end
@@ -982,7 +992,8 @@ private theorem x86EnvAgrees_bitScan {locMap : X86LocMap} {env xsBase : List Val
     (hMidZf : rbMid.rflags.zf = zfVal) (hMidDf : rbMid.rflags.df = rb.rflags.df)
     (hAg : X86Regs.agreeExcept 0#16 X86.bsfBsrUndefFlags rbMid rbF)
     (hHead0 : envGet (xsBase ++ env) 0 = .int .w64 dstVal)
-    (hHead1 : envGet (xsBase ++ env) 1 = .bool zfVal) :
+    (hHead1 : envGet (xsBase ++ env) 1 = .bool zfVal)
+    (hMidVecHi : ∀ x, rbMid.readYmmHi x = rb.readYmmHi x := by intro _; rfl) :
     x86EnvAgrees (bitScanLocMap n locMap dst)
       ((.bool rbF.rflags.pf :: .bool rbF.rflags.af :: .bool rbF.rflags.sf ::
         .bool rbF.rflags.of :: .bool rbF.rflags.cf :: xsBase) ++ env) rbF := by
@@ -1014,6 +1025,9 @@ private theorem x86EnvAgrees_bitScan {locMap : X86LocMap} {env xsBase : List Val
     | xmm x =>
         simpa [x86LocEnv, hMidXmm x] using
           (x86LocEnv_eq_of_agreeExcept hAg (l := .xmm x) rfl).symm
+    | ymmHi x =>
+        simpa [x86LocEnv, hMidVecHi x] using
+          (x86LocEnv_eq_of_agreeExcept hAg (l := .ymmHi x) rfl).symm
     | flag fl =>
         cases fl with
         | df =>
@@ -1128,33 +1142,85 @@ theorem l1_rule_bsr_reg32 {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A) (hlm : ctx
     {vDst vSrc : VarId}
     (hext : ctx.runCfg.prog.externAt? pc = none) (hpos : 1 ≤ bs.length) (hle15 : bs.length ≤ 15)
     (hdec : X86.decode bs = some (.bsr .D32 dst (.reg src), bs.length))
-    (hDst : locMap (.gpr dst) = some vDst) (hSrc : locMap (.gpr src) = some vSrc) :
+    (_hDst : locMap (.gpr dst) = some vDst) (hSrc : locMap (.gpr src) = some vSrc) :
     X86L1StepSim ctx (X86.codeAt pc bs) pc (fun pc' _ _ => pc' = pc + BitVec.ofNat 64 bs.length)
       locMap (bitScanLocMap 13 locMap dst) (bsrReg32Ops vDst vSrc) := by
   have _ := hlm
   intro rb env k _; refine l1_start fun hag => ?_
-  let v32 := (rb.readReg64 src).truncate 32; let clz32 := BitVec.ofNat 32 (bvClz v32)
-  let idx32 := 31#32 - clz32; let idx64 := idx32.zeroExtend 64
-  let isZ := v32 == 0#32; let dstV := if isZ then rb.readReg64 dst else idx64
-  let xsBase : List Val := [.int .w64 dstV, .bool isZ, .int .w64 idx64, .int .w32 idx32, .int .w32 clz32, .int .w32 31#32, .int .w32 0#32, .int .w32 v32]
-  rw [show wpOps A ctx.lm ctx.envCtx ctx.v4Cfg ctx.ab ctx.onExit (bsrReg32Ops vDst vSrc) env k =
-      wpOps A ctx.lm ctx.envCtx ctx.v4Cfg ctx.ab ctx.onExit [.undef .bool, .undef .bool, .undef .bool, .undef .bool, .undef .bool] (xsBase ++ env) k by
-    simp only [bsrReg32Ops, wpOps_pure_cons, CorePureOp.isDiv, envGetList, List.map, envGet_cons_succ, envGet_zero,
-      x86EnvAgrees_lookup_gpr hag hSrc, x86EnvAgrees_lookup_gpr hag hDst, evalCorePureOp, evalUnOp, evalBinOp, evalCmpPred,
-      argAt, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, Val.asInt, Val.asBool, ↓reduceDIte, List.cons_append, xsBase, v32, clz32, idx32, idx64, isZ]
-    cases hZ : ((rb.readReg64 src).truncate 32 == 0#32) <;> simp [dstV, isZ, v32, clz32, idx32, idx64, hZ, Val.ty]]
+  let v32 := (rb.readReg64 src).truncate 32
   have hclz := bvClz_go_eq_highestSetBitAux v32 (v32.zeroExtend 64) (zext32_getLsbD_lt v32) 32 (Nat.le_refl _)
   have hzero := highestSetBitAux_zero_iff v32 (v32.zeroExtend 64) (zext32_getLsbD_lt v32)
-  bitscan_finish (X86.highestSetBitAux (v32.zeroExtend 64) 32),
-    (have hfind' : X86.highestSetBitAux (BitVec.setWidth 64 (BitVec.setWidth 32 (s.regs.get src))) 32 = _ := hfind
-     (dsimp only [X86.execInstPure, X86.execInstWithSvc]; simp [X86.evalBitScan, X86.readRmOperand, CpuState.readRegSize, CpuState.readReg32,
-       CpuState.writeRegSize, CpuState.writeReg32, OpSize.bits, hfind', rb', BitVec.truncate, BitVec.zeroExtend,
-       hrun, hrip, X86Regs.ofState, X86Regs.writeReg64, X86Regs.setRFlags, CpuState.setRFlags, CpuState.setRip])),
-    (((BitVec.ofNat 64 idx).truncate 32).zeroExtend 64),
-    (rw [hfind] at hclz
-     have hidxEq : idx64 = ((BitVec.ofNat 64 idx).truncate 32).zeroExtend 64 := by
-       simp only [idx64, idx32, clz32, bvClz, hclz.2]; apply BitVec.eq_of_toNat_eq
-       simp only [BitVec.zeroExtend, BitVec.truncate, BitVec.toNat_setWidth, BitVec.toNat_sub, BitVec.toNat_ofNat]; have hlt := hclz.1; omega)
+  cases hfind : X86.highestSetBitAux (v32.zeroExtend 64) 32 with
+  | none =>
+      have hv0 : v32 = 0#32 := hzero.mp hfind
+      have hFalse : wpOps A ctx.lm ctx.envCtx ctx.v4Cfg ctx.ab ctx.onExit (bsrReg32Ops vDst vSrc) env k ⊢ ⌜False⌝ := by
+        simp only [bsrReg32Ops, wpOps_pure_cons, CorePureOp.isDiv, envGetList, List.map,
+          envGet_cons_succ, envGet_zero, x86EnvAgrees_lookup_gpr hag hSrc, evalCorePureOp,
+          evalCmpPred, argAt, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
+          Option.getD_some, Val.asInt, ↓reduceDIte, show (rb.readReg64 src).truncate 32 = 0#32 from hv0,
+          bne_self_eq_false]
+        simp only [wpOps, wpOp, envGet_zero, Val.asBool]
+        rw [ctx.hLogic]
+        exact X86.Entails.trans (X86.sepConj_elim_left _ _)
+          (X86.pure_elim fun h : false = true => False.elim (Bool.noConfusion h))
+      exact X86.Reaches.mono_pre
+        (X86.Entails.trans
+          (by sep_perm : _ ⊢ (wpOps A ctx.lm ctx.envCtx ctx.v4Cfg ctx.ab ctx.onExit (bsrReg32Ops vDst vSrc) env k ∗
+            (X86.codeAt pc bs ∗ X86.regsOwn rb ∗ A.ditInv ctx.lm)))
+          (X86.sepConj_mono_left _ hFalse))
+        (X86.Reaches.pure_left False.elim)
+  | some idx =>
+      have hne0 : v32 ≠ 0#32 := fun h => by rw [hzero.mpr h] at hfind; cases hfind
+      have hneB : (v32 != 0#32) = true := bne_iff_ne.mpr hne0
+      have hisZ : (v32 == 0#32) = false := beq_eq_false_iff_ne.mpr hne0
+      rw [hfind] at hclz
+      let clz32 := BitVec.ofNat 32 (bvClz v32)
+      let idx32 := 31#32 - clz32
+      let idx64 := idx32.zeroExtend 64
+      have hidxEq : idx64 = ((BitVec.ofNat 64 idx).truncate 32).zeroExtend 64 := by
+        simp only [idx64, idx32, clz32, bvClz, hclz.2]; apply BitVec.eq_of_toNat_eq
+        simp only [BitVec.zeroExtend, BitVec.truncate, BitVec.toNat_setWidth, BitVec.toNat_sub, BitVec.toNat_ofNat]
+        have hlt := hclz.1; omega
+      let xsBase : List Val := [.int .w64 idx64, .bool false, .int .w32 idx32, .int .w32 clz32,
+        .int .w32 31#32, .bool true, .int .w32 0#32, .int .w32 v32]
+      have hWpBase : wpOps A ctx.lm ctx.envCtx ctx.v4Cfg ctx.ab ctx.onExit (bsrReg32Ops vDst vSrc) env k ⊢
+          wpOps A ctx.lm ctx.envCtx ctx.v4Cfg ctx.ab ctx.onExit
+            [.undef .bool, .undef .bool, .undef .bool, .undef .bool, .undef .bool] (xsBase ++ env) k := by
+        simp only [bsrReg32Ops, wpOps_pure_cons, CorePureOp.isDiv, envGetList, List.map,
+          envGet_cons_succ, envGet_zero, x86EnvAgrees_lookup_gpr hag hSrc, evalCorePureOp,
+          evalCmpPred, argAt, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
+          Option.getD_some, Val.asInt, ↓reduceDIte, show (rb.readReg64 src).truncate 32 = v32 from rfl,
+          hneB]
+        simp only [wpOps, wpOp, envGet_zero, Val.asBool]
+        rw [ctx.hLogic]
+        refine X86.Entails.trans (X86.sepConj_elim_right _ _) ?_
+        simp only [envGetList, List.map, envGet_cons_succ,
+          envGet_zero, evalCorePureOp, evalUnOp, evalBinOp, evalCmpPred, argAt, List.getD,
+          List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, Val.asInt, ↓reduceDIte,
+          hisZ, List.cons_append, xsBase, v32, clz32, idx32, idx64]
+        exact X86.Entails.refl _
+      let rb' := (rb.writeReg64 dst (((BitVec.ofNat 64 idx).truncate 32).zeroExtend 64)).setRFlags { rb.rflags with zf := false }
+      have hStep : X86.Reaches ctx.runCfg pc (X86.codeAt pc bs ∗ X86.regsOwn rb)
+          (fun pc' => ⌜pc' = pc + BitVec.ofNat 64 bs.length⌝ ∗
+            ∃ₛ rbFinal : X86Regs, ⌜X86Regs.agreeExcept 0#16 X86.bsfBsrUndefFlags rb' rbFinal⌝ ∗ X86.regsOwn rbFinal) := by
+        refine X86.Reaches.step_pure_agree hext hpos hle15 hdec fun s hrun hrip hrb => ?_
+        subst hrb
+        have hfind' : X86.highestSetBitAux (BitVec.setWidth 64 (BitVec.setWidth 32 (s.regs.get src))) 32 = some idx := hfind
+        dsimp only [X86.execInstPure, X86.execInstWithSvc]
+        simp only [X86.evalBitScan, X86.readRmOperand, CpuState.readRegSize, CpuState.readReg32,
+          CpuState.writeRegSize, CpuState.writeReg32, OpSize.bits, ↓reduceIte,
+          BitVec.truncate, BitVec.zeroExtend, hfind', CpuState.setRFlags, CpuState.setRip,
+          hrun, hrip]
+        refine ⟨trivial, trivial, trivial, trivial, trivial, trivial, fun s' hag' => ?_⟩
+        rcases hag' with ⟨hagGpr, hagXmm, hagVecHi, _, _, hagFlg, hagMx, _, _, _, _, _, _⟩
+        exact ⟨X86.RegFile.agreeExcept_of_agreeExceptMask_zero hagGpr, hagXmm, hagFlg, hagMx, hagVecHi⟩
+      refine reaches_lift_undef hStep fun rbF hAg =>
+        ⟨_, X86.Entails.trans hWpBase (wpOps_five_undef_bool ctx (xsBase ++ env) k _ _ _ _ _),
+          x86EnvAgrees_bitScan (rbMid := rb') hag rfl
+            (by simp [rb', hidxEq, X86Regs.readReg64, X86Regs.setRFlags, X86Regs.writeReg64, regFile_get_set_eq])
+            (fun g hg => by simp [rb', X86Regs.readReg64, X86Regs.setRFlags, X86Regs.writeReg64, regFile_get_set_ne _ hg])
+            (fun _ => rfl) rfl rfl hAg rfl
+            (by simp [xsBase, rb', X86Regs.setRFlags]), rfl⟩
 
 /-- L0 → L1 rule for `bsf r32, r32`. Gated on `ctx.lm = .erased` (`.nonDit [src]` in `X86.stepEffects`). -/
 theorem l1_rule_bsf_reg32 {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A) (hlm : ctx.lm = .erased)
@@ -1162,33 +1228,84 @@ theorem l1_rule_bsf_reg32 {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A) (hlm : ctx
     {vDst vSrc : VarId}
     (hext : ctx.runCfg.prog.externAt? pc = none) (hpos : 1 ≤ bs.length) (hle15 : bs.length ≤ 15)
     (hdec : X86.decode bs = some (.bsf .D32 dst (.reg src), bs.length))
-    (hDst : locMap (.gpr dst) = some vDst) (hSrc : locMap (.gpr src) = some vSrc) :
+    (_hDst : locMap (.gpr dst) = some vDst) (hSrc : locMap (.gpr src) = some vSrc) :
     X86L1StepSim ctx (X86.codeAt pc bs) pc (fun pc' _ _ => pc' = pc + BitVec.ofNat 64 bs.length)
       locMap (bitScanLocMap 11 locMap dst) (bsfReg32Ops vDst vSrc) := by
   have _ := hlm
   intro rb env k _; refine l1_start fun hag => ?_
-  let v32 := (rb.readReg64 src).truncate 32; let ctz32 := BitVec.ofNat 32 (bvCtz v32)
-  let ctz64 := ctz32.zeroExtend 64; let isZ := v32 == 0#32
-  let dstV := if isZ then rb.readReg64 dst else ctz64
-  let xsBase : List Val := [.int .w64 dstV, .bool isZ, .int .w64 ctz64, .int .w32 ctz32, .int .w32 0#32, .int .w32 v32]
-  rw [show wpOps A ctx.lm ctx.envCtx ctx.v4Cfg ctx.ab ctx.onExit (bsfReg32Ops vDst vSrc) env k =
-      wpOps A ctx.lm ctx.envCtx ctx.v4Cfg ctx.ab ctx.onExit [.undef .bool, .undef .bool, .undef .bool, .undef .bool, .undef .bool] (xsBase ++ env) k by
-    simp only [bsfReg32Ops, wpOps_pure_cons, CorePureOp.isDiv, envGetList, List.map, envGet_cons_succ, envGet_zero,
-      x86EnvAgrees_lookup_gpr hag hSrc, x86EnvAgrees_lookup_gpr hag hDst, evalCorePureOp, evalUnOp, evalCmpPred,
-      argAt, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, Val.asInt, Val.asBool, ↓reduceDIte, List.cons_append, xsBase, v32, ctz32, ctz64, isZ]
-    cases hZ : ((rb.readReg64 src).truncate 32 == 0#32) <;> simp [dstV, isZ, v32, ctz32, ctz64, hZ, Val.ty]]
+  let v32 := (rb.readReg64 src).truncate 32
   have hctz := bvCtz_go_eq_lowestSetBitAux v32 (v32.zeroExtend 64) (zext32_getLsbD_lt v32) 32 (Nat.le_refl _)
   have hzero := lowestSetBitAux_zero_iff v32 (v32.zeroExtend 64) (zext32_getLsbD_lt v32)
-  bitscan_finish (X86.lowestSetBitAux (v32.zeroExtend 64) 32 32),
-    (have hfind' : X86.lowestSetBitAux (BitVec.setWidth 64 (BitVec.setWidth 32 (s.regs.get src))) 32 32 = _ := hfind
-     (dsimp only [X86.execInstPure, X86.execInstWithSvc]; simp [X86.evalBitScan, X86.readRmOperand, CpuState.readRegSize, CpuState.readReg32,
-       CpuState.writeRegSize, CpuState.writeReg32, OpSize.bits, hfind', rb', BitVec.truncate, BitVec.zeroExtend,
-       hrun, hrip, X86Regs.ofState, X86Regs.writeReg64, X86Regs.setRFlags, CpuState.setRFlags, CpuState.setRip])),
-    (((BitVec.ofNat 64 idx).truncate 32).zeroExtend 64),
-    (rw [hfind] at hctz
-     have hidxEq : ctz64 = ((BitVec.ofNat 64 idx).truncate 32).zeroExtend 64 := by
-       simp only [ctz64, ctz32, bvCtz, hctz.2]; apply BitVec.eq_of_toNat_eq
-       simp only [BitVec.zeroExtend, BitVec.truncate, BitVec.toNat_setWidth, BitVec.toNat_ofNat]; have hlt := hctz.1; omega)
+  cases hfind : X86.lowestSetBitAux (v32.zeroExtend 64) 32 32 with
+  | none =>
+      have hv0 : v32 = 0#32 := hzero.mp hfind
+      have hFalse : wpOps A ctx.lm ctx.envCtx ctx.v4Cfg ctx.ab ctx.onExit (bsfReg32Ops vDst vSrc) env k ⊢ ⌜False⌝ := by
+        simp only [bsfReg32Ops, wpOps_pure_cons, CorePureOp.isDiv, envGetList, List.map,
+          envGet_cons_succ, envGet_zero, x86EnvAgrees_lookup_gpr hag hSrc, evalCorePureOp,
+          evalCmpPred, argAt, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
+          Option.getD_some, Val.asInt, ↓reduceDIte, show (rb.readReg64 src).truncate 32 = 0#32 from hv0,
+          bne_self_eq_false]
+        simp only [wpOps, wpOp, envGet_zero, Val.asBool]
+        rw [ctx.hLogic]
+        exact X86.Entails.trans (X86.sepConj_elim_left _ _)
+          (X86.pure_elim fun h : false = true => False.elim (Bool.noConfusion h))
+      exact X86.Reaches.mono_pre
+        (X86.Entails.trans
+          (by sep_perm : _ ⊢ (wpOps A ctx.lm ctx.envCtx ctx.v4Cfg ctx.ab ctx.onExit (bsfReg32Ops vDst vSrc) env k ∗
+            (X86.codeAt pc bs ∗ X86.regsOwn rb ∗ A.ditInv ctx.lm)))
+          (X86.sepConj_mono_left _ hFalse))
+        (X86.Reaches.pure_left False.elim)
+  | some idx =>
+      have hne0 : v32 ≠ 0#32 := fun h => by rw [hzero.mpr h] at hfind; cases hfind
+      have hneB : (v32 != 0#32) = true := bne_iff_ne.mpr hne0
+      have hisZ : (v32 == 0#32) = false := beq_eq_false_iff_ne.mpr hne0
+      rw [hfind] at hctz
+      let ctz32 := BitVec.ofNat 32 (bvCtz v32)
+      let ctz64 := ctz32.zeroExtend 64
+      have hidxEq : ctz64 = ((BitVec.ofNat 64 idx).truncate 32).zeroExtend 64 := by
+        simp only [ctz64, ctz32, bvCtz, hctz.2]; apply BitVec.eq_of_toNat_eq
+        simp only [BitVec.zeroExtend, BitVec.truncate, BitVec.toNat_setWidth, BitVec.toNat_ofNat]
+        have hlt := hctz.1; omega
+      let xsBase : List Val := [.int .w64 ctz64, .bool false, .int .w32 ctz32,
+        .bool true, .int .w32 0#32, .int .w32 v32]
+      have hWpBase : wpOps A ctx.lm ctx.envCtx ctx.v4Cfg ctx.ab ctx.onExit (bsfReg32Ops vDst vSrc) env k ⊢
+          wpOps A ctx.lm ctx.envCtx ctx.v4Cfg ctx.ab ctx.onExit
+            [.undef .bool, .undef .bool, .undef .bool, .undef .bool, .undef .bool] (xsBase ++ env) k := by
+        simp only [bsfReg32Ops, wpOps_pure_cons, CorePureOp.isDiv, envGetList, List.map,
+          envGet_cons_succ, envGet_zero, x86EnvAgrees_lookup_gpr hag hSrc, evalCorePureOp,
+          evalCmpPred, argAt, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
+          Option.getD_some, Val.asInt, ↓reduceDIte, show (rb.readReg64 src).truncate 32 = v32 from rfl,
+          hneB]
+        simp only [wpOps, wpOp, envGet_zero, Val.asBool]
+        rw [ctx.hLogic]
+        refine X86.Entails.trans (X86.sepConj_elim_right _ _) ?_
+        simp only [envGetList, List.map, envGet_cons_succ,
+          envGet_zero, evalCorePureOp, evalUnOp, evalCmpPred, argAt, List.getD,
+          List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, Val.asInt, ↓reduceDIte,
+          hisZ, List.cons_append, xsBase, v32, ctz32, ctz64]
+        exact X86.Entails.refl _
+      let rb' := (rb.writeReg64 dst (((BitVec.ofNat 64 idx).truncate 32).zeroExtend 64)).setRFlags { rb.rflags with zf := false }
+      have hStep : X86.Reaches ctx.runCfg pc (X86.codeAt pc bs ∗ X86.regsOwn rb)
+          (fun pc' => ⌜pc' = pc + BitVec.ofNat 64 bs.length⌝ ∗
+            ∃ₛ rbFinal : X86Regs, ⌜X86Regs.agreeExcept 0#16 X86.bsfBsrUndefFlags rb' rbFinal⌝ ∗ X86.regsOwn rbFinal) := by
+        refine X86.Reaches.step_pure_agree hext hpos hle15 hdec fun s hrun hrip hrb => ?_
+        subst hrb
+        have hfind' : X86.lowestSetBitAux (BitVec.setWidth 64 (BitVec.setWidth 32 (s.regs.get src))) 32 32 = some idx := hfind
+        dsimp only [X86.execInstPure, X86.execInstWithSvc]
+        simp only [X86.evalBitScan, X86.readRmOperand, CpuState.readRegSize, CpuState.readReg32,
+          CpuState.writeRegSize, CpuState.writeReg32, OpSize.bits, Bool.false_eq_true, ↓reduceIte,
+          BitVec.truncate, BitVec.zeroExtend, hfind', CpuState.setRFlags, CpuState.setRip,
+          hrun, hrip]
+        refine ⟨trivial, trivial, trivial, trivial, trivial, trivial, fun s' hag' => ?_⟩
+        rcases hag' with ⟨hagGpr, hagXmm, hagVecHi, _, _, hagFlg, hagMx, _, _, _, _, _, _⟩
+        exact ⟨X86.RegFile.agreeExcept_of_agreeExceptMask_zero hagGpr, hagXmm, hagFlg, hagMx, hagVecHi⟩
+      refine reaches_lift_undef hStep fun rbF hAg =>
+        ⟨_, X86.Entails.trans hWpBase (wpOps_five_undef_bool ctx (xsBase ++ env) k _ _ _ _ _),
+          x86EnvAgrees_bitScan (rbMid := rb') hag rfl
+            (by simp [rb', hidxEq, X86Regs.readReg64, X86Regs.setRFlags, X86Regs.writeReg64, regFile_get_set_eq])
+            (fun g hg => by simp [rb', X86Regs.readReg64, X86Regs.setRFlags, X86Regs.writeReg64, regFile_get_set_ne _ hg])
+            (fun _ => rfl) rfl rfl hAg rfl
+            (by simp [xsBase, rb', X86Regs.setRFlags]), rfl⟩
 
 /-! ## 5. Byte Swap (`bswap`) & Sign Extension (`cdqe`, `cdq`, `cqo`) -/
 
@@ -1603,7 +1720,8 @@ private theorem x86EnvAgrees_bitTest {locMap : X86LocMap} {env xsBase : List Val
     (hMidCf : rbMid.rflags.cf = cfVal) (hMidZf : rbMid.rflags.zf = rb.rflags.zf)
     (hMidDf : rbMid.rflags.df = rb.rflags.df)
     (hCfEnv : envGet (xsBase ++ env) (bitTestCfIdx op) = .bool cfVal)
-    (hAg : X86Regs.agreeExcept 0#16 X86.bitTestUndefFlags rbMid rbF) :
+    (hAg : X86Regs.agreeExcept 0#16 X86.bitTestUndefFlags rbMid rbF)
+    (hMidVecHi : ∀ x, rbMid.readYmmHi x = rb.readYmmHi x := by intro _; rfl) :
     x86EnvAgrees (bitTestReg64LocMap op locMap dst)
       ((.bool rbF.rflags.pf :: .bool rbF.rflags.af :: .bool rbF.rflags.sf ::
         .bool rbF.rflags.of :: xsBase) ++ env) rbF := by
@@ -1629,6 +1747,9 @@ private theorem x86EnvAgrees_bitTest {locMap : X86LocMap} {env xsBase : List Val
   have hXmmEq : ∀ x, rbF.readXmm x = rb.readXmm x := fun x => by
     have h := x86LocEnv_eq_of_agreeExcept hAg (l := .xmm x) rfl
     simpa [x86LocEnv, hMidXmm x] using h
+  have hVecHiEq : ∀ x, rbF.readYmmHi x = rb.readYmmHi x := fun x => by
+    have h := x86LocEnv_eq_of_agreeExcept hAg (l := .ymmHi x) rfl
+    simpa [x86LocEnv, hMidVecHi x] using h
   have h4 : envGet (xs ++ env) 4 = envGet (xsBase ++ env) 0 := rfl
   have h5 : envGet (xs ++ env) 5 = envGet (xsBase ++ env) 1 := rfl
   have h6 : envGet (xs ++ env) 6 = envGet (xsBase ++ env) 2 := rfl
@@ -1654,6 +1775,7 @@ private theorem x86EnvAgrees_bitTest {locMap : X86LocMap} {env xsBase : List Val
             | (have hne : g ≠ dst := fun h => by subst h; exact hNot 4 (by simp)
                simpa [x86LocEnv, hGprEq g] using congrArg (Val.int .w64) (hMidGpr g (Or.inr hne)).symm)
         | xmm x => simp [x86LocEnv, hXmmEq x]
+        | ymmHi x => simp [x86LocEnv, hVecHiEq x]
         | flag fl => cases fl with
           | zf => simp [x86LocEnv, hZfEq] | df => simp [x86LocEnv, hDfEq]
           | cf => exfalso; first | (apply hNot 5; simp; done) | (apply hNot 6; simp; done) | (apply hNot 7; simp; done)
@@ -1840,7 +1962,7 @@ theorem l1_rule_shld_shrd64_reg_zero {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A)
         (dsimp only [X86.execInstPure, X86.execInstWithSvc]; simp [X86.evalShldShrd, X86.readRmOperand,
           X86.writeRmOperand, X86.readShiftCount, CpuState.readRegSize, CpuState.writeRegSize,
           hQQ, hZero, hId, X86.EvalResult.pure, CpuState.setRip, X86Regs.ofState, hrun, hrip]))
-    (by cases isLeft <;> rfl)) hag rfl
+    (by cases isLeft <;> rfl) (by cases isLeft <;> rfl)) hag rfl
 
 /-- L0 → L1 rule for `shld`/`shrd r64, r64, imm` when `1 ≤ imm &&& 63` (exact `cf/zf/sf/pf`,
     exact `of` when `count = 1` and `.undef .bool` otherwise, `af` undef). -/
@@ -1917,7 +2039,7 @@ theorem l1_rule_shld_shrd64_reg_imm {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A)
           X86.opSizeMask, and_allOnes64, OpSize.bits, hQQ, hNe0, hNe64, hNotGt, X86Regs.ofState,
           X86Regs.readReg64, X86Regs.writeReg64, X86Regs.setRFlags, hrun, hrip, rb', rf, cnt,
           comp, cfIdx, a, b, p1, p2, res, cf, zf, sf, ofExact, dstMsb]))
-    (by cases isLeft <;> rfl))
+    (by cases isLeft <;> rfl) (by cases isLeft <;> rfl))
     fun rbF hAg => ?_
   let xsFinal : List Val :=
     .bool rbF.rflags.af :: .bool rf.pf :: .int .w8 (res.truncate 8) :: .bool rbF.rflags.of :: xsPre
@@ -1980,6 +2102,9 @@ theorem l1_rule_shld_shrd64_reg_imm {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A)
     | xmm x =>
         simpa [x86LocEnv, rb', X86Regs.readXmm, X86Regs.setRFlags, X86Regs.writeReg64] using
           (x86LocEnv_eq_of_agreeExcept hAg (l := .xmm x) rfl).symm
+    | ymmHi x =>
+        simpa [x86LocEnv, rb', X86Regs.readYmmHi, X86Regs.setRFlags, X86Regs.writeReg64] using
+          (x86LocEnv_eq_of_agreeExcept hAg (l := .ymmHi x) rfl).symm
     | flag fl =>
         cases fl with
         | df =>
@@ -2020,7 +2145,7 @@ theorem l1_rule_xchg_reg64_reg64 {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A)
           have h1 : g ≠ dst := fun h => by subst h; exact hNot vSrc (by simp)
           have h2 : g ≠ src := fun h => by subst h; exact hNot vDst (by simp)
           simp [rb', x86LocEnv, reg64_read_write_ne _ h2, reg64_read_write_ne _ h1]
-      | xmm _ => rfl | flag f => cases f <;> rfl)
+      | xmm _ | ymmHi _ => rfl | flag f => cases f <;> rfl)
   refine reaches_lift_det (X86.reaches_step_pure_det (rb' := rb') hext hpos hle15 hdec
     fun s hrun hrip hrb => by
       subst hrb
@@ -2068,7 +2193,7 @@ theorem l1_rule_xchg_mem64_reg64 {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A) (hl
     x86EnvAgrees_writeReg64 hag reg oldVal, rfl⟩
   refine step_mem_write_ptsTo_writeBytes (rb' := rb.writeReg64 reg oldVal)
     hext hpos hle15 hdec (by rw [hNewLen, hlen]) (by simp [AsmCore.leBytes64])
-    (fun s hrun hrip hrb hcanW hcanR hread => ?_) (by rcases hInst with rfl | rfl <;> rfl)
+    (fun s hrun hrip hrb hcanW hcanR hread => ?_) (by rcases hInst with rfl | rfl <;> rfl) (by rcases hInst with rfl | rfl <;> rfl) (by rcases hInst with rfl | rfl <;> rfl)
   subst hrb
   have hcanR8 : s.mem.canRead (s.regs.get base + disp) 8 = true := by rwa [hlen] at hcanR
   have hcanW8 : s.mem.canWrite (s.regs.get base + disp) 8 = true := by rwa [hNewLen] at hcanW
@@ -2183,7 +2308,7 @@ theorem l1_rule_xadd_mem64_reg64 {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A) (hl
       | gpr g =>
           have hne : g ≠ reg := fun h => by subst h; exact hNot 8 (by simp)
           simp [rb', x86LocEnv, X86Regs.readReg64, X86Regs.setRFlags, X86Regs.writeReg64, regFile_get_set_ne _ hne]
-      | xmm _ => rfl
+      | xmm _ | ymmHi _ => rfl
       | flag fl =>
           cases fl with
           | df => simp [rb', rf, x86LocEnv, X86Regs.setRFlags, X86.computeAdd]
@@ -2196,7 +2321,7 @@ theorem l1_rule_xadd_mem64_reg64 {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A) (hl
   have hNewLen : newBs.length = 8 := rfl
   refine step_mem_write_ptsTo_writeBytes (rb' := rb')
     hext hpos hle15 hdec (by rw [hNewLen, hlen]) (by simp [AsmCore.leBytes64])
-    (fun s hrun hrip hrb hcanW hcanR hread => ?_) (by rcases hInst with rfl | rfl <;> rfl)
+    (fun s hrun hrip hrb hcanW hcanR hread => ?_) (by rcases hInst with rfl | rfl <;> rfl) (by rcases hInst with rfl | rfl <;> rfl) (by rcases hInst with rfl | rfl <;> rfl)
   subst hrb
   have hcanR8 : s.mem.canRead (s.regs.get base + disp) 8 = true := by rwa [hlen] at hcanR
   have hcanW8 : s.mem.canWrite (s.regs.get base + disp) 8 = true := by rwa [hNewLen] at hcanW
@@ -2324,7 +2449,7 @@ theorem l1_rule_cmpxchg_mem64_reg64 {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A) 
       | gpr g =>
           have hne : g ≠ .rax := fun h => by subst h; exact hNot 8 (by simp)
           simp [rb', x86LocEnv, X86Regs.readReg64, X86Regs.setRFlags, X86Regs.writeReg64, regFile_get_set_ne _ hne]
-      | xmm _ => rfl
+      | xmm _ | ymmHi _ => rfl
       | flag fl =>
           cases fl with
           | df => simp [rb', rf, x86LocEnv, X86Regs.setRFlags, X86.computeSub]
@@ -2355,7 +2480,7 @@ theorem l1_rule_cmpxchg_mem64_reg64 {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A) 
     refine step_mem_write_ptsTo_writeBytes (rb' := rb')
       hext hpos hle15 hdec (by rw [show newBs.length = 8 from rfl, hlen])
       (by simp [AsmCore.leBytes64]) (fun s hrun hrip hrb hcanW hcanR hread => ?_)
-      (by rcases hInst with rfl | rfl <;> rfl)
+      (by rcases hInst with rfl | rfl <;> rfl) (by rcases hInst with rfl | rfl <;> rfl) (by rcases hInst with rfl | rfl <;> rfl)
     subst hrb
     have hcanR8 : s.mem.canRead (s.regs.get base + disp) 8 = true := by rwa [hlen] at hcanR
     have hcanW8 : s.mem.canWrite (s.regs.get base + disp) 8 = true := by rwa [show newBs.length = 8 from rfl] at hcanW
@@ -2376,7 +2501,7 @@ theorem l1_rule_cmpxchg_mem64_reg64 {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A) 
     rw [ite_eq_right (show ¬ (decide (Val.int .w64 oldVal = .int .w64 raxVal) = true) by rw [hDec]; decide)]
     refine reaches_strip_agreeExcept (X86.Reaches.step_mem_write_ptsTo (rb' := rb')
       hext hpos hle15 hdec rfl (fun s hrun hrip hrb hcanW hcanR hread => ?_)
-      (by rcases hInst with rfl | rfl <;> rfl))
+      (by rcases hInst with rfl | rfl <;> rfl) (by rcases hInst with rfl | rfl <;> rfl) (by rcases hInst with rfl | rfl <;> rfl))
     subst hrb
     have hcanR8 : s.mem.canRead (s.regs.get base + disp) 8 = true := by rwa [hlen] at hcanR
     have hcanW8 : s.mem.canWrite (s.regs.get base + disp) 8 = true := by rwa [hlen] at hcanW

@@ -493,7 +493,8 @@ private theorem driftsortMain_lowerSound_tailAlloca
         (∀ args rets, realSpec.post args rets ⊢ spec.post args rets) ∧
         plCanon.isUndefWeakTarget desc.target = false ∧
         (ctx ⊢ FnSpecAt onExit (plCanon.resolveTarget desc.target desc.addend)
-          (V4CallSpec.toCallSpec sig realSpec))) :
+          (V4CallSpec.toCallSpec sig realSpec)))
+    (hNoStxr : ProofLib.V4.fnHasNoStoreExcl fn1 = true := by decide) :
     Arm64AbiLowerSoundTermNoTpidrWithTailAlloca onExit (plCanon.atomAddr canon.id) ctx envCtx cc
       (driftsortMainStackNeed driftStackNeed allocStackNeed deallocStackNeed) .sysv
       (FrameChunksAbLayout hints.frameSize hints.chunks) fn2 := by
@@ -527,7 +528,7 @@ private theorem driftsortMain_lowerSound_tailAlloca
     (by intro _ h; rw [hNoTailA] at h; cases h)
     (by intro _ h; rw [hNoIndE] at h; cases h)
     (by intro _ h; rw [hNoTailI] at h; cases h)
-    (by intro _ _ _ h; rw [hNoJT] at h; cases h)
+    (by intro _ _ _ h; rw [hNoJT] at h; cases h) (hNoStxr := hNoStxr)
   have hEmpPers : arm64V4Arch.logic.Persistent emp := by
     exact ⟨SepPersistent.persistent (P := emp)⟩
   have hRef : FnRefinesTerm arm64V4Arch .erased emp hEmpPers fn2 fn1 := by
@@ -1231,7 +1232,8 @@ private theorem driftsortMain_export_full
         { tlsBase := 0#64 } fn2 ab
         (fun rets => |==> (allocaRes fn2.allocas ab ∗ matchGprList 0 rets fun _ => Q ∗ PoolPost))
         (fun rets => |==> matchGprList 0 rets fun _ => Q ∗ PoolPost)
-        (fun out _ => onExit out) [.int .w64 ptr, .int .w64 len, .int .w64 cmpPtr]) :
+        (fun out _ => onExit out) [.int .w64 ptr, .int .w64 len, .int .w64 cmpPtr])
+    (hNoStxr : ProofLib.V4.fnHasNoStoreExcl fn1 = true := by decide) :
     ctx ⊢ FnSpecAt onExit (pl.atomAddr atom.id)
       (driftsortMainSpec ops elemSize elemAlign b ptr len cmpPtr P Q driftStackNeed) := by
   let plCanon := driftPullPlacementTarget pl canon.id atom.id t.symMap
@@ -1262,7 +1264,7 @@ private theorem driftsortMain_export_full
       (driftMainStackEnv plCanon canon.id ccTable elemSize ptr len cmpPtr P Q driftStackNeed)
       hcc (fun _ h => h) hNoTls hChk hFn2 hFrame hCallees
       hNoData hNoInd hNoGot hNoSyms hNoIndC hNoGotP hNoTlsD hNoTailA hNoIndE hNoTailI hNoJT
-      hCode hVen hC hT
+      hCode hVen hC hT (hNoStxr := hNoStxr)
     refine fnSpecAt_of_abiCallOk_ofCallSpecExact (ccId := 0) (nArgs := 3) (nRets := 0)
       (sn := driftsortMainStackNeed driftStackNeed ops.allocStackNeed ops.deallocStackNeed)
       (stackNeed := driftsortMainStackNeed driftStackNeed ops.allocStackNeed ops.deallocStackNeed)
@@ -1339,7 +1341,7 @@ private theorem driftsortMain_export_full
       (driftMainHeapEnv canon.id ccTable ptr len cmpPtr P Q driftStackNeed ho)
       hcc (fun _ h => h) hNoTls hChk hFn2 hFrame hCallees
       hNoData hNoInd hNoGot hNoSyms hNoIndC hNoGotP hNoTlsD hNoTailA hNoIndE hNoTailI hNoJT
-      hCode hVen hC hT
+      hCode hVen hC hT (hNoStxr := hNoStxr)
     refine fnSpecAt_of_abiCallOk_ofCallSpecExact (ccId := 0) (nArgs := 3) (nRets := 0)
       (sn := driftsortMainStackNeed driftStackNeed ops.allocStackNeed ops.deallocStackNeed)
       (stackNeed := driftsortMainStackNeed driftStackNeed ops.allocStackNeed ops.deallocStackNeed)
@@ -1420,7 +1422,8 @@ private theorem driftsortMain_export_stack_only
         { tlsBase := 0#64 } fn2 ab
         (fun rets => |==> (allocaRes fn2.allocas ab ∗ matchGprList 0 rets fun _ => Q ∗ Pool))
         (fun rets => |==> matchGprList 0 rets fun _ => Q ∗ Pool)
-        (fun out _ => onExit out) [.int .w64 ptr, .int .w64 len, .int .w64 cmpPtr]) :
+        (fun out _ => onExit out) [.int .w64 ptr, .int .w64 len, .int .w64 cmpPtr])
+    (hNoStxr : ProofLib.V4.fnHasNoStoreExcl fn1 = true := by decide) :
     ctx ⊢ FnSpecAt onExit (pl.atomAddr atom.id)
       (driftsortMainStackOnlySpec elemSize ptr len cmpPtr P Q driftStackNeed) := by
   let plCanon := driftPullPlacementTarget pl canon.id atom.id t.symMap
@@ -1446,7 +1449,7 @@ private theorem driftsortMain_export_stack_only
     (driftMainStackEnv plCanon canon.id ccTable elemSize ptr len cmpPtr P Q driftStackNeed)
     hcc (fun _ h => h) hNoTls hChk hFn2 hFrame hCallees
     hNoData hNoInd hNoGot hNoSyms hNoIndC hNoGotP hNoTlsD hNoTailA hNoIndE hNoTailI hNoJT
-    hCode hVen hC hT
+    hCode hVen hC hT (hNoStxr := hNoStxr)
   have hNeedEq : driftsortMainStackNeed driftStackNeed 0 0 =
       driftsortMainStackOnlyNeed driftStackNeed := by
     simp [driftsortMainStackNeed, driftsortMainStackOnlyNeed]

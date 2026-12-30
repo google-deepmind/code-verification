@@ -13,7 +13,6 @@ public import ProofLib.Arm64
 public import VerifiedLibraries.MuslRust.Proofs.Floatscan.ScanFloatPure
 
 set_option autoImplicit false
-set_option maxHeartbeats 600000
 
 /-!
 # Pure Invariants, Termination Measures, & Arithmetic Lemmas for Musl `decfloat`

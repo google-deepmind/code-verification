@@ -13,7 +13,6 @@ public import ProofLib.Arm64.Logic
 public import ProofLib.Arm64.ABI.V2
 public import ProofLib.Arm64.Core.ObjUnit
 public import ProofLib.Arm64.Object.PlacementTransport
-import ProofLib.Arm64.IPM
 
 /-!
 # Canonical Byte-Matched `CodeAtom` Templates for LLVM 22 `libc++` Hashing & `__hash_table`
@@ -511,25 +510,28 @@ theorem hashAtomVeneersLoaded_of_retag0 {real canon : CodeAtom} {pl : LinkPlacem
     (hid : real.id = idMap canon.id)
     (hrels : real.relocs = canon.relocs.map (remapReloc0 idMap symMap)) :
     AtomVeneersLoaded real pl ⊢ AtomVeneersLoaded canon (pullPlacement0 pl idMap symMap) := by
-  have hget := @AtomVeneersLoaded.get real pl
-  unfold AtomVeneersLoaded at hget ⊢
-  ipm intro pers hV
-  ipm update intro
-  ipm intro pure r, pure v, pure h
-  rcases h with ⟨hmem, hkind, hven⟩
-  have hmem' : remapReloc0 idMap symMap r ∈ real.relocs := by
+  unfold AtomVeneersLoaded
+  refine pers_mono (sepForall_intro fun r => sepForall_intro fun v => sepImp_intro ?_)
+  refine pure_sepConj_elim_right fun ⟨hmem, hkind, hven⟩ => ?_
+  let r' := remapReloc0 idMap symMap r
+  have hmem' : r' ∈ real.relocs := by
     rw [hrels]; exact List.mem_map_of_mem hmem
-  have hkind' : (remapReloc0 idMap symMap r).kind = .call26 ∨
-      (remapReloc0 idMap symMap r).kind = .jump26 := by
-    simpa [remapReloc0, remapReloc0For] using hkind
-  have hven' : pl.veneerAt real.id (remapReloc0 idMap symMap r).offset = some v := by
-    simpa [pullPlacement0, hid, remapReloc0, remapReloc0For] using hven
+  have hkind' : r'.kind = .call26 ∨ r'.kind = .jump26 := by
+    simpa [r', remapReloc0, remapReloc0For] using hkind
+  have hven' : pl.veneerAt real.id r'.offset = some v := by
+    simpa [r', pullPlacement0, hid, remapReloc0, remapReloc0For] using hven
   have hres : (pullPlacement0 pl idMap symMap).resolveTarget r.target r.addend =
-      pl.resolveTarget (remapReloc0 idMap symMap r).target (remapReloc0 idMap symMap r).addend := by
-    simp [pullPlacement0_resolveTarget, remapReloc0, remapReloc0For]
+      pl.resolveTarget r'.target r'.addend := by
+    simp [r', pullPlacement0_resolveTarget, remapReloc0For]
   rw [hres]
-  ipm goal apply by (hget hmem' hkind' hven')
-  ipm goal exact hV
+  refine Entails.trans (sepForall_elim _ r') ?_
+  refine Entails.trans (sepForall_elim _ v) ?_
+  refine Entails.trans (Entails.of_eq (sepConj_emp _).symm) ?_
+  refine Entails.trans
+    (sepConj_mono_right _
+      (pure_intro (φ := r' ∈ real.relocs ∧ (r'.kind = .call26 ∨ r'.kind = .jump26) ∧
+        pl.veneerAt real.id r'.offset = some v) ⟨hmem', hkind', hven'⟩)) ?_
+  exact sepImp_elim Entails.rfl
 
 /-- Transport `CodeAtomLoaded real pl` onto `murmurCityHash64CanonAtom` under `pullPlacement0`. -/
 theorem codeAtomLoaded_of_murmurCityHash64_match {real : CodeAtom} {pl : LinkPlacement}
@@ -548,10 +550,9 @@ theorem codeAtomLoaded_of_murmurCityHash64_match {real : CodeAtom} {pl : LinkPla
 theorem atomVeneersLoaded_murmurCityHash64_emp (pl : LinkPlacement) :
     emp ⊢ AtomVeneersLoaded murmurCityHash64CanonAtom pl := by
   unfold AtomVeneersLoaded
-  ipm enter
-  ipm update intro
-  ipm intro pure r, pure v, pure h
-  rcases h with ⟨hmem, _, _⟩
+  rw [← pers_emp]
+  refine pers_mono (sepForall_intro fun r => sepForall_intro fun v => sepImp_intro ?_)
+  refine pure_sepConj_elim_right fun ⟨hmem, _, _⟩ => ?_
   simp [murmurCityHash64CanonAtom] at hmem
 
 /-- Transport `AtomVeneersLoaded real pl` onto `murmurCityHash64CanonAtom` under `pullPlacement0`. -/
@@ -782,6 +783,38 @@ private theorem liveVeneers_transport_gen {real canon : CodeAtom} {pl : LinkPlac
         ⟨hmem', hkind', hOff', hven'⟩)) ?_
   exact sepImp_elim Entails.rfl
 
+private theorem liveVeneers_of_atomVeneersLoaded_gen {real : CodeAtom} {pl : LinkPlacement}
+    {P : Nat → Prop} :
+    AtomVeneersLoaded real pl ⊢
+      □ (∀ₛ (r : RelocSite) (v : BitVec 64),
+        ⌜r ∈ real.relocs ∧ (r.kind = .call26 ∨ r.kind = .jump26) ∧
+          P r.offset ∧ pl.veneerAt real.id r.offset = some v⌝ -∗
+        (⌜v.toNat % 4 = 0⌝ ∗ VeneerLoaded v (pl.resolveTarget r.target r.addend))) := by
+  unfold AtomVeneersLoaded
+  refine pers_mono (sepForall_intro fun r => sepForall_intro fun v => sepImp_intro ?_)
+  refine pure_sepConj_elim_right fun ⟨hmem, hkind, _, hven⟩ => ?_
+  refine Entails.trans (sepForall_elim _ r) ?_
+  refine Entails.trans (sepForall_elim _ v) ?_
+  refine Entails.trans (Entails.of_eq (sepConj_emp _).symm) ?_
+  refine Entails.trans
+    (sepConj_mono_right _
+      (pure_intro (φ := r ∈ real.relocs ∧ (r.kind = .call26 ∨ r.kind = .jump26) ∧
+        pl.veneerAt real.id r.offset = some v) ⟨hmem, hkind, hven⟩)) ?_
+  exact sepImp_elim Entails.rfl
+
+private theorem liveVeneers_of_none_gen {real : CodeAtom} {pl : LinkPlacement}
+    {P : Nat → Prop} (hnone : ∀ off, P off → pl.veneerAt real.id off = none) :
+    emp ⊢
+      □ (∀ₛ (r : RelocSite) (v : BitVec 64),
+        ⌜r ∈ real.relocs ∧ (r.kind = .call26 ∨ r.kind = .jump26) ∧
+          P r.offset ∧ pl.veneerAt real.id r.offset = some v⌝ -∗
+        (⌜v.toNat % 4 = 0⌝ ∗ VeneerLoaded v (pl.resolveTarget r.target r.addend))) := by
+  rw [← pers_emp]
+  refine pers_mono (sepForall_intro fun r => sepForall_intro fun v => sepImp_intro ?_)
+  refine pure_sepConj_elim_right fun ⟨_, _, hOff, hVen⟩ => ?_
+  rw [hnone r.offset hOff] at hVen
+  cases hVen
+
 /-- Persistent bundle asserting that any linker range-extension veneer at the live call site
     (`0x18` `__murmur2_or_cityhash`) of a `-fexceptions` `__hash_memory` atom `real` is 4-byte
     aligned and loaded in executable memory. The dead landing-pad call (`0x28`
@@ -800,28 +833,15 @@ instance instSepPersistentHashMemoryExcLiveVeneersLoaded
 
 /-- Weaken full `AtomVeneersLoaded real pl` to `HashMemoryExcLiveVeneersLoaded real pl`. -/
 theorem hashMemoryExc_liveVeneers_of_atomVeneersLoaded {real : CodeAtom} {pl : LinkPlacement} :
-    AtomVeneersLoaded real pl ⊢ HashMemoryExcLiveVeneersLoaded real pl := by
-  have hget := @AtomVeneersLoaded.get real pl
-  unfold HashMemoryExcLiveVeneersLoaded
-  ipm intro pers hV
-  ipm update intro
-  ipm intro pure r, pure v, pure h
-  rcases h with ⟨hmem, hkind, _, hven⟩
-  ipm goal apply by (hget hmem hkind hven)
-  ipm goal exact hV
+    AtomVeneersLoaded real pl ⊢ HashMemoryExcLiveVeneersLoaded real pl :=
+  liveVeneers_of_atomVeneersLoaded_gen (P := fun off => off = 0x18)
 
 /-- Discharge `HashMemoryExcLiveVeneersLoaded` from `veneerAt = none` at the live site `0x18`,
     leaving the dead `__clang_call_terminate` offset `0x28` unconstrained. -/
 theorem hashMemoryExc_liveVeneers_of_none {real : CodeAtom} {pl : LinkPlacement}
     (h18 : pl.veneerAt real.id 0x18 = none) :
-    emp ⊢ HashMemoryExcLiveVeneersLoaded real pl := by
-  unfold HashMemoryExcLiveVeneersLoaded
-  ipm enter
-  ipm update intro
-  ipm intro pure r, pure v, pure h
-  rcases h with ⟨_, _, hOff, hVen⟩
-  rw [hOff, h18] at hVen
-  cases hVen
+    emp ⊢ HashMemoryExcLiveVeneersLoaded real pl :=
+  liveVeneers_of_none_gen (P := fun off => off = 0x18) fun _ h => h ▸ h18
 
 /-- Transport `HashMemoryExcLiveVeneersLoaded real pl` onto `hashMemoryExcCanonAtom` under
     `pullPlacement0`. -/
@@ -860,15 +880,8 @@ instance instSepPersistentHashTableDoRehashUniqueLiveVeneersLoaded
 /-- Weaken full `AtomVeneersLoaded real pl` to `HashTableDoRehashUniqueLiveVeneersLoaded real pl`. -/
 theorem hashTableDoRehashUnique_liveVeneers_of_atomVeneersLoaded
     {real : CodeAtom} {pl : LinkPlacement} :
-    AtomVeneersLoaded real pl ⊢ HashTableDoRehashUniqueLiveVeneersLoaded real pl := by
-  have hget := @AtomVeneersLoaded.get real pl
-  unfold HashTableDoRehashUniqueLiveVeneersLoaded
-  ipm intro pers hV
-  ipm update intro
-  ipm intro pure r, pure v, pure h
-  rcases h with ⟨hmem, hkind, _, hven⟩
-  ipm goal apply by (hget hmem hkind hven)
-  ipm goal exact hV
+    AtomVeneersLoaded real pl ⊢ HashTableDoRehashUniqueLiveVeneersLoaded real pl :=
+  liveVeneers_of_atomVeneersLoaded_gen (P := fun off => off = 0x2c ∨ off = 0x50 ∨ off = 0x6c)
 
 /-- Discharge `HashTableDoRehashUniqueLiveVeneersLoaded` from `veneerAt = none` at the 3 live sites
     (`0x2c`, `0x50`, `0x6c`), leaving the dead throw offset `0x13c` unconstrained. -/
@@ -876,16 +889,12 @@ theorem hashTableDoRehashUnique_liveVeneers_of_none {real : CodeAtom} {pl : Link
     (h2c : pl.veneerAt real.id 0x2c = none)
     (h50 : pl.veneerAt real.id 0x50 = none)
     (h6c : pl.veneerAt real.id 0x6c = none) :
-    emp ⊢ HashTableDoRehashUniqueLiveVeneersLoaded real pl := by
-  unfold HashTableDoRehashUniqueLiveVeneersLoaded
-  ipm enter
-  ipm update intro
-  ipm intro pure r, pure v, pure h
-  rcases h with ⟨_, _, hOff, hVen⟩
-  rcases hOff with h | h | h
-  · rw [h, h2c] at hVen; cases hVen
-  · rw [h, h50] at hVen; cases hVen
-  · rw [h, h6c] at hVen; cases hVen
+    emp ⊢ HashTableDoRehashUniqueLiveVeneersLoaded real pl :=
+  liveVeneers_of_none_gen (P := fun off => off = 0x2c ∨ off = 0x50 ∨ off = 0x6c) fun _ hOff => by
+    rcases hOff with rfl | rfl | rfl
+    · exact h2c
+    · exact h50
+    · exact h6c
 
 /-- Transport `HashTableDoRehashUniqueLiveVeneersLoaded real pl` onto
     `hashTableDoRehashUniqueCanonAtom` under `pullPlacement0`. -/
@@ -925,15 +934,9 @@ instance instSepPersistentHashTableDoRehashMultiLiveVeneersLoaded
 /-- Weaken full `AtomVeneersLoaded real pl` to `HashTableDoRehashMultiLiveVeneersLoaded real pl`. -/
 theorem hashTableDoRehashMulti_liveVeneers_of_atomVeneersLoaded
     {real : CodeAtom} {pl : LinkPlacement} :
-    AtomVeneersLoaded real pl ⊢ HashTableDoRehashMultiLiveVeneersLoaded real pl := by
-  have hget := @AtomVeneersLoaded.get real pl
-  unfold HashTableDoRehashMultiLiveVeneersLoaded
-  ipm intro pers hV
-  ipm update intro
-  ipm intro pure r, pure v, pure h
-  rcases h with ⟨hmem, hkind, _, hven⟩
-  ipm goal apply by (hget hmem hkind hven)
-  ipm goal exact hV
+    AtomVeneersLoaded real pl ⊢ HashTableDoRehashMultiLiveVeneersLoaded real pl :=
+  liveVeneers_of_atomVeneersLoaded_gen
+    (P := fun off => off = 0x38 ∨ off = 0x5c ∨ off = 0x78 ∨ off = 0x124)
 
 /-- Discharge `HashTableDoRehashMultiLiveVeneersLoaded` from `veneerAt = none` at the 4 live sites
     (`0x38`, `0x5c`, `0x78`, `0x124`), leaving the dead throw offset `0x174` unconstrained. -/
@@ -942,17 +945,14 @@ theorem hashTableDoRehashMulti_liveVeneers_of_none {real : CodeAtom} {pl : LinkP
     (h5c : pl.veneerAt real.id 0x5c = none)
     (h78 : pl.veneerAt real.id 0x78 = none)
     (h124 : pl.veneerAt real.id 0x124 = none) :
-    emp ⊢ HashTableDoRehashMultiLiveVeneersLoaded real pl := by
-  unfold HashTableDoRehashMultiLiveVeneersLoaded
-  ipm enter
-  ipm update intro
-  ipm intro pure r, pure v, pure h
-  rcases h with ⟨_, _, hOff, hVen⟩
-  rcases hOff with h | h | h | h
-  · rw [h, h38] at hVen; cases hVen
-  · rw [h, h5c] at hVen; cases hVen
-  · rw [h, h78] at hVen; cases hVen
-  · rw [h, h124] at hVen; cases hVen
+    emp ⊢ HashTableDoRehashMultiLiveVeneersLoaded real pl :=
+  liveVeneers_of_none_gen
+    (P := fun off => off = 0x38 ∨ off = 0x5c ∨ off = 0x78 ∨ off = 0x124) fun _ hOff => by
+    rcases hOff with rfl | rfl | rfl | rfl
+    · exact h38
+    · exact h5c
+    · exact h78
+    · exact h124
 
 /-- Transport `HashTableDoRehashMultiLiveVeneersLoaded real pl` onto
     `hashTableDoRehashMultiCanonAtom` under `pullPlacement0`. -/

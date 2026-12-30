@@ -24,6 +24,7 @@ import LibsignalBinary.Proofs.Common.AtomSepHoareBase
 import LibsignalBinary.Proofs.Cli.StoresSessionPreKey2
 import GeneratedLean.VDec.CliV5StoresRmOpkPollDecomp
 import GeneratedLean.VDec.CliV5StoresLoadSessPollDecomp
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `OneTimePreKeyFiles::remove_pre_key` & `SessionFiles::load_session` Poll Proofs (`Cli.StoresSessionPreKey3`)
@@ -35,6 +36,7 @@ and `SessionFiles::load_session::{closure#0}` in [LibsignalBinary](../../../READ
 set_option autoImplicit false
 
 namespace LibsignalBinary.Proofs.Cli.StoresSessionPreKey3
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64
 open Arm64.Process (ProcessOutcome)

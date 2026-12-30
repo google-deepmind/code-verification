@@ -13,8 +13,8 @@ public import ProofLib.Arm64
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.RustStd.Proofs.Io.StdoutInit
 public import VerifiedLibraries.RustStd.Proofs.Io.StdoutWriteFmt
-import ProofLib.Arm64.V4.Upper
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import ProofLib.Arm64.V5
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Io.PrintV4
 import VerifiedLibraries.RustStd.Proofs.Io.PrintV4Wp
 

@@ -1994,7 +1994,11 @@ private def stxrL2Fn : V4Fn := raiseFn .erased stxrL1Fn L2Hints.default
   | .error _ => false
 
 theorem stxrAtom_check_ok :
-    checkArm64Atom stxrAtom testCcTable stxrHints stxrL1Fn = true := by
+    checkArm64AtomLlsc stxrAtom testCcTable stxrHints stxrL1Fn = true := by
+  decide +kernel
+
+theorem stxrAtom_plain_check_rejects :
+    checkArm64Atom stxrAtom testCcTable stxrHints stxrL1Fn = false := by
   decide +kernel
 
 theorem stxrAtom_checkRaise_ok :

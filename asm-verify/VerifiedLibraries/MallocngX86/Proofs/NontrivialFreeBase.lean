@@ -23,7 +23,7 @@ public import VerifiedLibraries.Mallocng.Proofs.NontrivialFreeNestedErasePure
 public import VerifiedLibraries.MallocngX86.Proofs.Spec
 public import VerifiedLibraries.MallocngX86.Proofs.HeapInv
 public import VerifiedLibraries.MallocngX86.Proofs.HeapOps
-public import VerifiedLibraries.MallocngX86.Proofs.FreeImpl
+public import VerifiedLibraries.MallocngX86.Proofs.FreeImplDefs
 public import VerifiedLibraries.MallocngX86.Proofs.HeapP
 
 import ProofLib.X86.Sep.Tactics
@@ -1517,126 +1517,5 @@ public theorem freeBlockOpenPost_of_fastPath {st : Pure.MallocngState}
             (slotsAvail + if 0 < unmapPages then AtomSep.vmaTokenSlotCost vg (unmapPages * 4096) else 0)
             st2 ∗
           ErrnoOwn tp }
-
-/-- Open-step proof of `__libc_free(p)` parameterized by an open-step `nontrivial_free` spec:
-    discharges both the fast path (`freeBlockOpenPost_of_fastPath`) and the slow path
-    (`freeBlockOpenPost_of_nontrivialFree`) with exact `unmapPages` physical + VA-slot refunds. -/
-public theorem libc_free_open_step_fnSpecAt {runCfg : X86.RunCfg}
-    {vg : VaGranularity} {pl : LinkPlacement}
-    {ctx : X86.SepProp} [X86.SepPersistent ctx]
-    {tp : BitVec 64} {physAvail slotsAvail calleeStack : Nat}
-    {st : Pure.MallocngState}
-    {gPos idx aid req offUnits : Nat} (hgPos : gPos < st.groups.length)
-    (hNoExt : ∀ pc, runCfg.prog.externAt? pc = none)
-    (hPl : MallocngX86Placement pl)
-    (hCode : ctx ⊢ X86.ObjLink.CodeAtomLoaded libc_freeAtom pl)
-    (hRodata : ctx ⊢ X86.ObjLink.RODataAtomLoaded malloc_size_classesAtom pl)
-    (hMt : ctx ⊢ X86.ptsTo (pl.symAddr "__libc" + 3#64) .discarded [0#8])
-    (hCtxDef : pl.isUndefWeakTarget (.sym "__malloc_context" false) = false)
-    (hScDef : pl.isUndefWeakTarget (.sym "__malloc_size_classes" false) = false)
-    (hLibcDef : pl.isUndefWeakTarget (.sym "__libc" false) = false)
-    (hLockDataDef : pl.isUndefWeakTarget (.sym "__malloc_lock" false) = false)
-    (hNtfDef : pl.isUndefWeakTarget (.atom { unit := "mallocng_free", idx := 3 } 0) = false)
-    (hUnlockDef : pl.isUndefWeakTarget (.sym "__unlock" false) = false)
-    (hErrnoDef : pl.isUndefWeakTarget (.sym "___errno_location" false) = false)
-    (hMunmapDef : pl.isUndefWeakTarget (.sym "munmap" false) = false)
-    (hLockFnDef : pl.isUndefWeakTarget (.sym "__lock" false) = false)
-    (hNtf :
-      let st1 := Pure.vacateSlotState st gPos idx (vacatedHdr3 offUnits)
-      have hgPos1 : gPos < st1.groups.length := by
-        dsimp only [st1, Pure.vacateSlotState]; rw [List.getElem?_eq_getElem hgPos]; simp [hgPos]
-      FnSpecAt runCfg (pl.atomAddr { unit := "mallocng_free", idx := 3 }) ctx
-        { nontrivialFreeOpenStepFnSpec vg pl physAvail slotsAvail st1 gPos idx hgPos1
-            (st.groups[gPos]'hgPos).metaAddr calleeStack with tls := some tp })
-    (hUnlock :
-      FnSpecAt runCfg (pl.symAddr "__unlock") ctx
-        { unlockNoopFnSpec (pl.atomAddr malloc_lockAtomId) calleeStack with tls := some tp })
-    (hErrno :
-      FnSpecAt runCfg (pl.symAddr "___errno_location") ctx
-        { errnoLocationFnSpec tp with stackNeed := calleeStack, tls := some tp })
-    (hMunmap : ∀ (addr : BitVec 64) (len : Nat) (Preg : X86.SepProp),
-      X86.MunmapRegion Preg addr (AsmCore.pageAlignUp len) len →
-      FnSpecAt runCfg (pl.symAddr "munmap") ctx
-        { munmapVmaExactFnSpecAt vg addr len Preg len with stackNeed := calleeStack, tls := some tp }) :
-    FnSpecAt runCfg (pl.atomAddr libc_freeAtomId) ctx
-      (libcFreeOpenStepFnSpec vg pl tp physAvail slotsAvail st gPos idx aid req offUnits hgPos
-        (calleeStack + 48)) := by
-  let st1 := Pure.vacateSlotState st gPos idx (vacatedHdr3 offUnits)
-  have hgPos1 : gPos < st1.groups.length := by
-    dsimp only [st1, Pure.vacateSlotState]; rw [List.getElem?_eq_getElem hgPos]; simp [hgPos]
-  have hst1_aux : st1.metaAreas = st.metaAreas ∧ st1.availMetaAreas = st.availMetaAreas ∧
-      st1.availMetaAreaBrk = st.availMetaAreaBrk ∧ st1.brkStart = st.brkStart := by
-    dsimp only [st1, Pure.vacateSlotState]; rw [List.getElem?_eq_getElem hgPos]
-    exact ⟨rfl, rfl, rfl, rfl⟩
-  exact libc_free_open_gen_fnSpecAt hgPos
-    (fun st' miLen =>
-      ∃ unmapPages : Nat,
-        miLen = BitVec.ofNat 64 (unmapPages * 4096) ∧
-        unmapPages * 4096 < 2 ^ 64 ∧
-        NontrivialFreeCallPost st1 (st1.groups[gPos]'hgPos1) st' unmapPages)
-    ((libcFreeOpenStepFnSpec vg pl tp physAvail slotsAvail st gPos idx aid req offUnits hgPos
-      (calleeStack + 48)).spec.post [] [])
-    hNoExt hPl hCode hRodata hMt hCtxDef hScDef hLibcDef hLockDataDef hNtfDef
-    hUnlockDef hErrnoDef hMunmapDef hLockFnDef hNtf hUnlock hErrno hMunmap
-    (fun hinv hidx hsl hFm hNotAll => by
-      let st2 := Pure.markVacatedSlotFreedState st1 gPos idx
-      have hExtract : MallocngHeapInv x86VmResources vg pl physAvail slotsAvail st2 ⊢
-          (⌜Pure.MallocngStateInv st2 ∧ X86VaBounds st2⌝ ∗
-           MallocngHeapInv x86VmResources vg pl physAvail slotsAvail st2) := by
-        unfold MallocngHeapInv
-        refine X86.pure_sepConj_elim_left fun h =>
-          X86.pure_sepConj_intro_left h (X86.pure_sepConj_intro_left h X86.Entails.rfl)
-      refine X86.Entails.trans (X86.sepConj_mono_left _ hExtract) ?_
-      refine X86.Entails.trans (by sep_perm :
-        _ ⊢ (⌜Pure.MallocngStateInv st2 ∧ X86VaBounds st2⌝ ∗
-             (MallocngHeapInv x86VmResources vg pl physAvail slotsAvail st2 ∗ ErrnoOwn tp))) ?_
-      refine X86.pure_sepConj_elim_left fun ⟨hinv2, hva2⟩ => ?_
-      have hst2_aux : st2.metaAreas = st.metaAreas ∧ st2.availMetaAreas = st.availMetaAreas ∧
-          st2.availMetaAreaBrk = st.availMetaAreaBrk ∧ st2.brkStart = st.brkStart := by
-        dsimp only [st2, Pure.markVacatedSlotFreedState]
-        rw [List.getElem?_eq_getElem hgPos1]; exact hst1_aux
-      dsimp only [libcFreeOpenStepFnSpec]
-      refine X86.Entails.trans ?_ (X86.sepExists_intro _ st2)
-      refine X86.Entails.trans ?_ (X86.sepExists_intro _ 0)
-      refine X86.pure_sepConj_intro_left
-        ⟨freeBlockOpenPost_of_fastPath hinv hgPos hidx hsl hFm hNotAll hinv2,
-         hva2, hst2_aux.1, hst2_aux.2.1, hst2_aux.2.2.1, hst2_aux.2.2.2⟩ ?_
-      simp only [Nat.zero_mul, Nat.add_zero, Nat.lt_irrefl, ↓reduceIte]
-      exact X86.Entails.rfl)
-    (fun hinv hidx hsl st' ⟨unmapPages, hMiEq, hMiLt, hCall⟩ => by
-      have hump0 : unmapPages = 0 := by
-        have htoNat : (BitVec.ofNat 64 (unmapPages * 4096)).toNat = 0 := by
-          rw [← hMiEq]; rfl
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hMiLt] at htoNat
-        omega
-      subst hump0
-      dsimp only [libcFreeOpenStepFnSpec]
-      refine X86.Entails.trans ?_ (X86.sepExists_intro _ st')
-      refine X86.Entails.trans ?_ (X86.sepExists_intro _ 0)
-      refine X86.pure_sepConj_intro_left
-        ⟨freeBlockOpenPost_of_nontrivialFree hinv hgPos hidx hsl hgPos1 hCall,
-         hCall.vaBounds,
-         hCall.metaAreas_eq.trans hst1_aux.1,
-         hCall.availMetaAreas_eq.trans hst1_aux.2.1,
-         hCall.availMetaAreaBrk_eq.trans hst1_aux.2.2.1,
-         hCall.brkStart_eq.trans hst1_aux.2.2.2⟩ ?_
-      simp only [Nat.zero_mul, Nat.add_zero, Nat.lt_irrefl, ↓reduceIte]
-      exact X86.Entails.rfl)
-    (fun hinv hidx hsl st' miLen _ hMiPos _ ⟨unmapPages, hMiEq, hMiLt, hCall⟩ => by
-      have hMiNat : miLen.toNat = unmapPages * 4096 := by
-        rw [hMiEq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hMiLt]
-      have humpPos : 0 < unmapPages := by omega
-      dsimp only [libcFreeOpenStepFnSpec]
-      refine X86.Entails.trans ?_ (X86.sepExists_intro _ st')
-      refine X86.Entails.trans ?_ (X86.sepExists_intro _ unmapPages)
-      refine X86.pure_sepConj_intro_left
-        ⟨freeBlockOpenPost_of_nontrivialFree hinv hgPos hidx hsl hgPos1 hCall,
-         hCall.vaBounds,
-         hCall.metaAreas_eq.trans hst1_aux.1,
-         hCall.availMetaAreas_eq.trans hst1_aux.2.1,
-         hCall.availMetaAreaBrk_eq.trans hst1_aux.2.2.1,
-         hCall.brkStart_eq.trans hst1_aux.2.2.2⟩ ?_
-      simp only [hMiNat, humpPos, ↓reduceIte]
-      exact X86.Entails.rfl)
 
 end VerifiedLibraries.MallocngX86.NontrivialFree

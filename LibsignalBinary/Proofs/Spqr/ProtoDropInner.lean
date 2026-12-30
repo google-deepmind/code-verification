@@ -21,6 +21,7 @@ public import LibsignalBinary.Proofs.Spqr.ProtoPBDefs -- proof-setup: allow-publ
 public import LibsignalBinary.Proofs.Spqr.StatesDefs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.ProtoDropBase
 public import LibsignalBinary.Proofs.Spqr.ProtoDropPb -- proof-setup: allow-public-import
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # SPQR v1.6.0 `pqrpb::chunked::*` & `Option<InnerState>` Drop Glues (`ProtoDropInner`)
@@ -36,6 +37,7 @@ set_option autoImplicit false
 public section
 
 namespace LibsignalBinary.Proofs.Spqr.ProtoDropInner
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64
 open Arm64.Process (ProcessOutcome)

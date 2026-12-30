@@ -3523,3 +3523,266 @@ ret = ["x0"]
 v4_dead_offsets = [0x4e4, 0x4f0, 0x504, 0x518, 0x524, 0x53c, 0x548]
 shards = 2
 call_sigs = { __ruststd_btree_no_alloc_shim = [0, 0], __ruststd_btree_alloc = [2, 1], __ruststd_btree_memmove = [3, 0], __ruststd_btree_memcpy = [3, 0] }
+
+# ---- Rust 1.98.1 `alloc::collections::BTreeMap<K, V>` (`kSize = 24, vSize = 32, align = 8`, V5) ----
+
+[[fn]]
+v4_mode = "vdec"
+v4_atom_bridge = true
+v4_l2 = true
+v4_no_tpidr = true
+v4_emit_with = true
+atoms = "Proofs/Collections/BTreeMap24x32Atoms.lean"
+atom = "btreeMap24x32BulkStealLeftCanonAtom"
+fn_name = "btreeMap24x32BulkStealLeft"
+out = "Collections/BTreeMap24x32BulkStealLeftDecomp.lean"
+namespace = "VerifiedLibraries.RustStd.Generated.Collections.BTreeMap24x32BulkStealLeftDecomp"
+open = ["VerifiedLibraries.RustStd", "VerifiedLibraries.RustStd.BTreeMap"]
+args = ["x0", "x1"]
+ret = []
+v4_dead_offsets = [0x1f0, 0x208, 0x220, 0x238]
+call_sigs = { __ruststd_btree_memmove = [3, 0], __ruststd_btree_memcpy = [3, 0] }
+
+[[fn]]
+v4_mode = "vdec"
+v4_atom_bridge = true
+v4_l2 = true
+v4_no_tpidr = true
+v4_emit_with = true
+atoms = "Proofs/Collections/BTreeMap24x32Atoms.lean"
+atom = "btreeMap24x32BulkStealRightCanonAtom"
+fn_name = "btreeMap24x32BulkStealRight"
+out = "Collections/BTreeMap24x32BulkStealRightDecomp.lean"
+namespace = "VerifiedLibraries.RustStd.Generated.Collections.BTreeMap24x32BulkStealRightDecomp"
+open = ["VerifiedLibraries.RustStd", "VerifiedLibraries.RustStd.BTreeMap"]
+args = ["x0", "x1"]
+ret = []
+v4_dead_offsets = [0x244, 0x25c, 0x274]
+shards = 2
+call_sigs = { __ruststd_btree_memmove = [3, 0], __ruststd_btree_memcpy = [3, 0] }
+
+[[fn]]
+v4_mode = "vdec"
+v4_atom_bridge = true
+v4_l2 = true
+v4_no_tpidr = true
+v4_emit_with = true
+atoms = "Proofs/Collections/BTreeMap24x32Atoms.lean"
+atom = "btreeMap24x32MergeTrackingCanonAtom"
+fn_name = "btreeMap24x32MergeTracking"
+out = "Collections/BTreeMap24x32MergeTrackingDecomp.lean"
+namespace = "VerifiedLibraries.RustStd.Generated.Collections.BTreeMap24x32MergeTrackingDecomp"
+open = ["VerifiedLibraries.RustStd", "VerifiedLibraries.RustStd.BTreeMap"]
+args = ["x0", "x1", "x2", "x8"]
+ret = []
+v4_dead_offsets = [0x220, 0x238, 0x250]
+shards = 2
+call_sigs = { __ruststd_btree_memmove = [3, 0], __ruststd_btree_memcpy = [3, 0], __ruststd_btree_dealloc = [3, 0] }
+
+[[fn]]
+v4_mode = "vdec"
+v4_atom_bridge = true
+v4_l2 = true
+v4_no_tpidr = true
+v4_emit_with = true
+atoms = "Proofs/Collections/BTreeMap24x32Atoms.lean"
+atom = "btreeMap24x32RemoveLeafKvCanonAtom"
+fn_name = "btreeMap24x32RemoveLeafKv"
+out = "Collections/BTreeMap24x32RemoveLeafKvDecomp.lean"
+namespace = "VerifiedLibraries.RustStd.Generated.Collections.BTreeMap24x32RemoveLeafKvDecomp"
+open = ["VerifiedLibraries.RustStd", "VerifiedLibraries.RustStd.BTreeMap"]
+args = ["x0", "x1", "x8"]
+ret = []
+v4_dead_offsets = [0x44c, 0x464, 0x47c]
+shards = 2
+call_sigs = { __ruststd_btree_memmove = [3, 0], __ruststd_btree_memcpy = [3, 0], __ruststd_btree_dealloc = [3, 0], __ruststd_btree_bulk_steal_left = [2, 0], __ruststd_btree_bulk_steal_right = [2, 0], __ruststd_btree_merge_tracking = { args = 3, rets = 0, sret = true } }
+
+[[fn]]
+v4_mode = "vdec"
+v4_atom_bridge = true
+v4_l2 = true
+v4_no_tpidr = true
+v4_emit_with = true
+atoms = "Proofs/Collections/BTreeMap24x32InsertAtoms.lean"
+atom = "btreeMap24x32VacantInsertCanonAtom"
+fn_name = "btreeMap24x32VacantInsert"
+out = "Collections/BTreeMap24x32VacantInsertDecomp.lean"
+namespace = "VerifiedLibraries.RustStd.Generated.Collections.BTreeMap24x32VacantInsertDecomp"
+open = ["VerifiedLibraries.RustStd", "VerifiedLibraries.RustStd.BTreeMap"]
+args = ["x0", "x1", "x8"]
+ret = []
+v4_dead_offsets = [0x748, 0x760, 0x774, 0x780, 0x798, 0x7b0, 0x7bc, 0x7d4, 0x7ec, 0x7f8, 0x804]
+shards = 3
+call_sigs = { __ruststd_btree_no_alloc_shim = [0, 0], __ruststd_btree_alloc = [2, 1], __ruststd_btree_memmove = [3, 0], __ruststd_btree_memcpy = [3, 0] }
+
+[[fn]]
+v4_mode = "vdec"
+v4_atom_bridge = true
+v4_l2 = true
+v4_no_tpidr = true
+v4_emit_with = true
+atoms = "Proofs/Collections/BTreeMap24x32InsertAtoms.lean"
+atom = "btreeMap24x32InsertCanonAtom"
+fn_name = "btreeMap24x32Insert"
+out = "Collections/BTreeMap24x32InsertDecomp.lean"
+namespace = "VerifiedLibraries.RustStd.Generated.Collections.BTreeMap24x32InsertDecomp"
+open = ["VerifiedLibraries.RustStd", "VerifiedLibraries.RustStd.BTreeMap"]
+args = ["x0", "x1", "x2", "x8"]
+ret = []
+v4_dead_offsets = [0x7d0, 0x7dc, 0x7f4, 0x808, 0x814, 0x82c, 0x844, 0x850, 0x85c]
+shards = 3
+call_sigs = { __ruststd_btree_no_alloc_shim = [0, 0], __ruststd_btree_alloc = [2, 1], __ruststd_btree_dealloc = [3, 0], __ruststd_btree_memcmp = [3, 1], __ruststd_btree_memmove = [3, 0], __ruststd_btree_memcpy = [3, 0] }
+
+[[fn]]
+v4_mode = "vdec"
+v4_atom_bridge = true
+v4_l2 = true
+v4_no_tpidr = true
+v4_emit_with = true
+atoms = "Proofs/Collections/BTreeMap24x32InsertAtoms.lean"
+atom = "btreeMap24x32CloneSubtreeCanonAtom"
+fn_name = "btreeMap24x32CloneSubtree"
+out = "Collections/BTreeMap24x32CloneSubtreeDecomp.lean"
+namespace = "VerifiedLibraries.RustStd.Generated.Collections.BTreeMap24x32CloneSubtreeDecomp"
+open = ["VerifiedLibraries.RustStd", "VerifiedLibraries.RustStd.BTreeMap"]
+args = ["x0", "x1", "x8"]
+ret = []
+v4_dead_offsets = [0x3d8, 0x3f0, 0x408, 0x420, 0x42c, 0x438, 0x444, 0x450]
+shards = 2
+call_sigs = { __ruststd_btree_no_alloc_shim = [0, 0], __ruststd_btree_alloc = [2, 1], __ruststd_btree_key_clone = { args = 1, rets = 0, sret = true }, __ruststd_btree_str_val_clone = { args = 1, rets = 0, sret = true }, __ruststd_btree_vec_val_clone = { args = 2, rets = 0, sret = true } }
+
+# ---- Rust 1.98.1 unstable `ipnsort` for lexicographic `(u32, u32)` & `(u32, usize)` pairs (V5) ----
+
+[[fn]]
+v4_mode = "vdec"
+v4_atom_bridge = true
+v4_l2 = true
+v4_no_tpidr = true
+v4_emit_with = true
+atoms = "Proofs/Sort/IpnsortPairAtoms.lean"
+atom = "heapsortU32U32CanonAtom"
+fn_name = "heapsortU32U32"
+out = "Sort/HeapsortU32U32Decomp.lean"
+namespace = "VerifiedLibraries.RustStd.Generated.Sort.HeapsortU32U32Decomp"
+open = ["VerifiedLibraries.RustStd", "VerifiedLibraries.RustStd.Sort"]
+
+[[fn]]
+v4_mode = "vdec"
+v4_atom_bridge = true
+v4_l2 = true
+v4_no_tpidr = true
+v4_emit_with = true
+atoms = "Proofs/Sort/IpnsortPairAtoms.lean"
+atom = "median3RecU32U32CanonAtom"
+fn_name = "median3RecU32U32"
+out = "Sort/Median3RecU32U32Decomp.lean"
+namespace = "VerifiedLibraries.RustStd.Generated.Sort.Median3RecU32U32Decomp"
+open = ["VerifiedLibraries.RustStd", "VerifiedLibraries.RustStd.Sort"]
+
+[[fn]]
+v4_mode = "vdec"
+v4_atom_bridge = true
+v4_l2 = true
+v4_no_tpidr = true
+v4_emit_with = true
+atoms = "Proofs/Sort/IpnsortPairAtoms.lean"
+atom = "ipnsortU32U32CanonAtom"
+fn_name = "ipnsortU32U32"
+out = "Sort/IpnsortU32U32Decomp.lean"
+namespace = "VerifiedLibraries.RustStd.Generated.Sort.IpnsortU32U32Decomp"
+open = ["VerifiedLibraries.RustStd", "VerifiedLibraries.RustStd.Sort"]
+
+[[fn]]
+v4_mode = "vdec"
+v4_atom_bridge = true
+v4_l2 = true
+v4_no_tpidr = true
+v4_emit_with = true
+atoms = "Proofs/Sort/IpnsortPairAtoms.lean"
+atom = "quicksortU32U32CanonAtom"
+fn_name = "quicksortU32U32"
+out = "Sort/QuicksortU32U32Decomp.lean"
+namespace = "VerifiedLibraries.RustStd.Generated.Sort.QuicksortU32U32Decomp"
+open = ["VerifiedLibraries.RustStd", "VerifiedLibraries.RustStd.Sort"]
+shards = 4
+call_sigs = { "atom:canonMedian3RecU32U32AtomId" = [4, 1] }
+
+[[fn]]
+v4_mode = "vdec"
+v4_atom_bridge = true
+v4_l2 = true
+v4_no_tpidr = true
+v4_emit_with = true
+atoms = "Proofs/Sort/IpnsortPairAtoms.lean"
+atom = "heapsortU32UsizeCanonAtom"
+fn_name = "heapsortU32Usize"
+out = "Sort/HeapsortU32UsizeDecomp.lean"
+namespace = "VerifiedLibraries.RustStd.Generated.Sort.HeapsortU32UsizeDecomp"
+open = ["VerifiedLibraries.RustStd", "VerifiedLibraries.RustStd.Sort"]
+
+[[fn]]
+v4_mode = "vdec"
+v4_atom_bridge = true
+v4_l2 = true
+v4_no_tpidr = true
+v4_emit_with = true
+atoms = "Proofs/Sort/IpnsortPairAtoms.lean"
+atom = "median3RecU32UsizeCanonAtom"
+fn_name = "median3RecU32Usize"
+out = "Sort/Median3RecU32UsizeDecomp.lean"
+namespace = "VerifiedLibraries.RustStd.Generated.Sort.Median3RecU32UsizeDecomp"
+open = ["VerifiedLibraries.RustStd", "VerifiedLibraries.RustStd.Sort"]
+
+[[fn]]
+v4_mode = "vdec"
+v4_atom_bridge = true
+v4_l2 = true
+v4_no_tpidr = true
+v4_emit_with = true
+atoms = "Proofs/Sort/IpnsortPairAtoms.lean"
+atom = "sort4StableU32UsizeCanonAtom"
+fn_name = "sort4StableU32Usize"
+out = "Sort/Sort4StableU32UsizeDecomp.lean"
+namespace = "VerifiedLibraries.RustStd.Generated.Sort.Sort4StableU32UsizeDecomp"
+open = ["VerifiedLibraries.RustStd", "VerifiedLibraries.RustStd.Sort"]
+
+[[fn]]
+v4_mode = "vdec"
+v4_atom_bridge = true
+v4_l2 = true
+v4_no_tpidr = true
+v4_emit_with = true
+atoms = "Proofs/Sort/IpnsortPairAtoms.lean"
+atom = "sort8StableU32UsizeCanonAtom"
+fn_name = "sort8StableU32Usize"
+out = "Sort/Sort8StableU32UsizeDecomp.lean"
+namespace = "VerifiedLibraries.RustStd.Generated.Sort.Sort8StableU32UsizeDecomp"
+open = ["VerifiedLibraries.RustStd", "VerifiedLibraries.RustStd.Sort"]
+
+[[fn]]
+v4_mode = "vdec"
+v4_atom_bridge = true
+v4_l2 = true
+v4_no_tpidr = true
+v4_emit_with = true
+atoms = "Proofs/Sort/IpnsortPairAtoms.lean"
+atom = "ipnsortU32UsizeCanonAtom"
+fn_name = "ipnsortU32Usize"
+out = "Sort/IpnsortU32UsizeDecomp.lean"
+namespace = "VerifiedLibraries.RustStd.Generated.Sort.IpnsortU32UsizeDecomp"
+open = ["VerifiedLibraries.RustStd", "VerifiedLibraries.RustStd.Sort"]
+
+[[fn]]
+v4_mode = "vdec"
+v4_atom_bridge = true
+v4_l2 = true
+v4_no_tpidr = true
+v4_emit_with = true
+atoms = "Proofs/Sort/IpnsortPairAtoms.lean"
+atom = "quicksortU32UsizeCanonAtom"
+fn_name = "quicksortU32Usize"
+out = "Sort/QuicksortU32UsizeDecomp.lean"
+namespace = "VerifiedLibraries.RustStd.Generated.Sort.QuicksortU32UsizeDecomp"
+open = ["VerifiedLibraries.RustStd", "VerifiedLibraries.RustStd.Sort"]
+shards = 4
+call_sigs = { "atom:canonMedian3RecU32UsizeAtomId" = [4, 1] }

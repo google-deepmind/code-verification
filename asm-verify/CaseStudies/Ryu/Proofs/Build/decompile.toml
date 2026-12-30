@@ -9,28 +9,28 @@
 # implied. See the License for the specific language governing permissions and limitations under the
 # License.
 
-# Declarative VDec decompilation configuration for `CaseStudies/Ryu` (`Proofs/V2/`).
+# Declarative ProofLib V5 (`Arm64AtomBridge` + L2) decompilation configuration for `CaseStudies/Ryu`.
 
 base_dir = "../.."
 atoms = "Generated/RyuAtoms.lean"
+atom_import = "CaseStudies.Ryu.Generated.RyuAtoms"
 out_dir = "Generated"
+v4 = true
+v4_atom_bridge = true
+v4_no_tpidr = true
+v4_emit_with = true
+v4_l2 = true
 
 [[fn]]
 atom = "memmove"
-out = "MemmoveDecomp.lean"
+fn_name = "memmove"
+args = ["x0", "x1", "x2"]
 ret = ["x0"]
+out = "MemmoveDecomp.lean"
 
 [[fn]]
 atom = "rNvNtNtCsjwhwT8Uq2Ur_3ryu6pretty8mantissa19write_mantissa_long"
 fn_name = "writeMantissaLong"
+args = ["x0", "x1"]
+ret = []
 out = "WriteMantissaDecomp.lean"
-
-[[fn]]
-atom = "ryu_format_f32"
-fn_name = "ryuFormatF32"
-out = "RyuFormatF32Decomp.lean"
-
-[[fn]]
-atom = "ryu_format_f64"
-fn_name = "ryuFormatF64"
-out = "RyuFormatF64Decomp.lean"

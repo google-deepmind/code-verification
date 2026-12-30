@@ -19,6 +19,7 @@ public import VerifiedLibraries.MuslRust.Proofs.Leaves.Memmove
 import ProofLib.Arm64.ABI.DeriveFnSpecs
 import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
+import VerifiedLibraries.Libcxx.Proofs.Containers.StringRepack
 import VerifiedLibraries.Libcxx.Generated.StringEraseExtMoveDecomp
 import VerifiedLibraries.Libcxx.Generated.StringEraseDecomp
 
@@ -44,6 +45,7 @@ namespace VerifiedLibraries.Libcxx
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2
 open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.MuslRust
+open VerifiedLibraries.Libcxx.Pure
 open VerifiedLibraries.Libcxx.Generated.StringEraseExtMoveDecomp
 open VerifiedLibraries.Libcxx.Generated.StringEraseDecomp
 
@@ -70,195 +72,6 @@ private theorem writeSlice_erase_take (bs rest : List (BitVec 8)) (pos n : Nat)
   rw [h1]
   have h2 : (bs.take pos ++ bs.drop (pos + n)).length = bs.length - n := by simp; omega
   rw [List.take_append_of_le_length (by omega), ← h2, List.take_length]
-
-private theorem ptsTo_split_at_byte (base : BitVec 64) (xs : List (BitVec 8)) (k : Nat)
-    (hk : k < xs.length) (h64 : xs.length ≤ 2 ^ 64) :
-    ptsTo base .full xs =
-      (ptsTo base .full (xs.take k) ∗
-       ptsToU8 (base + BitVec.ofNat 64 k) .full (xs[k]'hk) ∗
-       ptsTo (base + BitVec.ofNat 64 (k + 1)) .full (xs.drop (k + 1))) := by
-  have hx : xs = xs.take k ++ ([xs[k]'hk] ++ xs.drop (k + 1)) := by
-    have h1 : xs.drop k = xs[k]'hk :: xs.drop (k + 1) := List.drop_eq_getElem_cons hk
-    calc xs = xs.take k ++ xs.drop k := (List.take_append_drop k xs).symm
-      _ = xs.take k ++ (xs[k]'hk :: xs.drop (k + 1)) := by rw [h1]
-      _ = _ := by simp
-  have hp1 := ptsTo_append (addr := base) (dq := .full)
-    (bs1 := xs.take k) (bs2 := [xs[k]'hk] ++ xs.drop (k + 1)) (by simp; omega)
-  have hl1 : (xs.take k).length = k := by simp; omega
-  rw [hl1] at hp1
-  have hp2 := ptsTo_append (addr := base + BitVec.ofNat 64 k) (dq := .full)
-    (bs1 := [xs[k]'hk]) (bs2 := xs.drop (k + 1)) (by simp; omega)
-  have ha : base + BitVec.ofNat 64 k + BitVec.ofNat 64 [xs[k]'hk].length =
-      base + BitVec.ofNat 64 (k + 1) := by
-    simp only [List.length_singleton]
-    bv_omega
-  rw [ha] at hp2
-  calc ptsTo base .full xs
-      = ptsTo base .full (xs.take k ++ ([xs[k]'hk] ++ xs.drop (k + 1))) := by rw [← hx]
-    _ = ptsTo base .full (xs.take k) ∗
-        ptsTo (base + BitVec.ofNat 64 k) .full ([xs[k]'hk] ++ xs.drop (k + 1)) := hp1
-    _ = _ := by rw [hp2]; rfl
-
-private theorem sso_buf_join (sPtr : BitVec 64) (bs slack : List (BitVec 8))
-    (hlen : bs.length ≤ 22) (hslack : slack.length = 22 - bs.length) :
-    (ptsTo (sPtr + 1#64) .full bs ∗
-     ptsToU8 (sPtr + BitVec.ofNat 64 (bs.length + 1)) .full 0#8 ∗
-     ptsTo (sPtr + BitVec.ofNat 64 (bs.length + 2)) .full slack) =
-      ptsTo (sPtr + 1#64) .full (bs ++ [0#8] ++ slack) := by
-  have ha1 : sPtr + 1#64 + BitVec.ofNat 64 bs.length =
-      sPtr + BitVec.ofNat 64 (bs.length + 1) := by bv_omega
-  have ha2 : sPtr + 1#64 + BitVec.ofNat 64 (bs ++ [0#8]).length =
-      sPtr + BitVec.ofNat 64 (bs.length + 2) := by
-    simp only [List.length_append, List.length_singleton]
-    bv_omega
-  have hp1 := ptsTo_append (addr := sPtr + 1#64) (dq := .full)
-    (bs1 := bs ++ [0#8]) (bs2 := slack) (by simp [hslack]; omega)
-  have hp2 := ptsTo_append (addr := sPtr + 1#64) (dq := .full)
-    (bs1 := bs) (bs2 := [0#8]) (by simp; omega)
-  rw [hp1, hp2, ha1, ha2]
-  change (ptsTo (sPtr + 1#64) .full bs ∗
-      ptsToU8 (sPtr + BitVec.ofNat 64 (bs.length + 1)) .full 0#8 ∗
-      ptsTo (sPtr + BitVec.ofNat 64 (bs.length + 2)) .full slack) =
-    ((ptsTo (sPtr + 1#64) .full bs ∗
-      ptsToU8 (sPtr + BitVec.ofNat 64 (bs.length + 1)) .full 0#8) ∗
-      ptsTo (sPtr + BitVec.ofNat 64 (bs.length + 2)) .full slack)
-  sep_perm
-
-private theorem sso_buf_split_words (sPtr : BitVec 64) (buf : List (BitVec 8))
-    (hlen : buf.length = 23) :
-    ptsTo (sPtr + 1#64) .full buf =
-      (ptsTo (sPtr + 1#64) .full (buf.take 7) ∗
-       ptsToU64 (sPtr + 8#64) .full (Arm64.word64OfBytesLE buf 7) ∗
-       ptsToU64 (sPtr + 16#64) .full (Arm64.word64OfBytesLE buf 15)) := by
-  have h1 : buf = buf.take 7 ++ buf.drop 7 := (List.take_append_drop 7 buf).symm
-  have h2 : buf.drop 7 = (buf.drop 7).take 8 ++ (buf.drop 7).drop 8 :=
-    (List.take_append_drop 8 (buf.drop 7)).symm
-  have hd : (buf.drop 7).drop 8 = buf.drop 15 := by rw [List.drop_drop]
-  have hw7 : Arm64.leBytes64 (Arm64.word64OfBytesLE buf 7) = (buf.drop 7).take 8 :=
-    AtomSep.Pure.leBytes64_word64OfBytesLE (xs := buf) (off := 7) (by omega)
-  have hw15 : Arm64.leBytes64 (Arm64.word64OfBytesLE buf 15) = buf.drop 15 := by
-    have h := AtomSep.Pure.leBytes64_word64OfBytesLE (xs := buf) (off := 15) (by omega)
-    rw [List.take_of_length_le (by simp [hlen])] at h
-    exact h
-  have hp1 := ptsTo_append (addr := sPtr + 1#64) (dq := .full)
-    (bs1 := buf.take 7) (bs2 := buf.drop 7) (by simp [hlen])
-  have hl1 : (buf.take 7).length = 7 := by simp [hlen]
-  rw [← h1, hl1] at hp1
-  have ha8 : sPtr + 1#64 + BitVec.ofNat 64 7 = sPtr + 8#64 := by bv_omega
-  rw [ha8] at hp1
-  have hp2 := ptsTo_append (addr := sPtr + 8#64) (dq := .full)
-    (bs1 := (buf.drop 7).take 8) (bs2 := buf.drop 15) (by simp [hlen])
-  have hl2 : ((buf.drop 7).take 8).length = 8 := by simp [hlen]
-  rw [← hd, ← h2, hl2] at hp2
-  have ha16 : sPtr + 8#64 + BitVec.ofNat 64 8 = sPtr + 16#64 := by bv_omega
-  rw [ha16] at hp2
-  rw [hp1, hp2]
-  unfold ptsToU64
-  rw [hw7, hw15, hd]
-
-private theorem sso_buf_repack {sPtr : BitVec 64} {newBs rest : List (BitVec 8)}
-    (hlen : newBs.length ≤ 22) (hrest : rest.length = 22 - newBs.length) :
-    (ptsToU8 sPtr .full (BitVec.ofNat 8 (newBs.length * 2)) ∗
-     ptsTo (sPtr + 1#64) .full newBs ∗
-     ptsToU8 (sPtr + 1#64 + BitVec.ofNat 64 newBs.length) .full 0#8 ∗
-     ptsTo (sPtr + 1#64 + BitVec.ofNat 64 (newBs.length + 1)) .full rest) ⊢
-      |==> LibcxxStringSsoAt sPtr newBs := by
-  have ha1 : sPtr + 1#64 + BitVec.ofNat 64 newBs.length =
-      sPtr + BitVec.ofNat 64 (newBs.length + 1) := by bv_omega
-  have ha2 : sPtr + 1#64 + BitVec.ofNat 64 (newBs.length + 1) =
-      sPtr + BitVec.ofNat 64 (newBs.length + 2) := by bv_omega
-  rw [ha1, ha2]
-  refine Entails.trans (by sep_perm :
-      _ ⊢ (ptsToU8 sPtr .full (BitVec.ofNat 8 (newBs.length * 2)) ∗
-           ptsTo (sPtr + 1#64) .full newBs ∗
-           ptsToU8 (sPtr + BitVec.ofNat 64 (newBs.length + 1)) .full 0#8) ∗
-          ptsTo (sPtr + BitVec.ofNat 64 (newBs.length + 2)) .full rest) ?_
-  refine Entails.trans (sepConj_mono (Entails.refl _) (ptsTo_uninit_of_full _ rest)) ?_
-  rw [hrest]
-  refine Entails.trans (bupd_frame_l _ _) (bupd_mono ?_)
-  unfold LibcxxStringSsoAt
-  exact pure_sepConj_intro_left hlen (by sep_perm)
-
-private theorem long_buf_repack {block : BitVec 64 → Nat → SepProp}
-    {sPtr dataPtr : BitVec 64} {newBs rest : List (BitVec 8)} {oldLen cap : Nat}
-    (heven : cap % 2 = 0) (hcap : 24 ≤ cap) (hlen : newBs.length ≤ oldLen)
-    (hold : oldLen < cap) (hne : dataPtr ≠ 0#64)
-    (hva : dataPtr.toNat + cap ≤ USER_VA_LIMIT)
-    (hrest : rest.length = oldLen - newBs.length) :
-    (ptsToU64 sPtr .full (BitVec.ofNat 64 cap ||| 1#64) ∗
-     ptsToU64 (sPtr + 8#64) .full (BitVec.ofNat 64 newBs.length) ∗
-     ptsToU64 (sPtr + 16#64) .full dataPtr ∗
-     ptsTo dataPtr .full newBs ∗
-     ptsToU8 (dataPtr + BitVec.ofNat 64 newBs.length) .full 0#8 ∗
-     ptsTo (dataPtr + BitVec.ofNat 64 (newBs.length + 1)) .full rest ∗
-     ptsToUninit (dataPtr + BitVec.ofNat 64 (oldLen + 1)) (cap - (oldLen + 1)) ∗
-     block dataPtr cap) ⊢
-      |==> LibcxxStringLongAt block sPtr newBs cap dataPtr := by
-  have hcap64 : cap < 2 ^ 64 := by unfold USER_VA_LIMIT at hva; omega
-  have hjoin : ptsTo dataPtr .full newBs ∗
-      ptsToU8 (dataPtr + BitVec.ofNat 64 newBs.length) .full 0#8 =
-      ptsTo dataPtr .full (newBs ++ [0#8]) := by
-    rw [ptsTo_append (by simp; omega)]
-    rfl
-  have hmerge : (ptsTo (dataPtr + BitVec.ofNat 64 (newBs.length + 1)) .full rest ∗
-      ptsToUninit (dataPtr + BitVec.ofNat 64 (oldLen + 1)) (cap - (oldLen + 1))) ⊢
-      |==> ptsToUninit (dataPtr + BitVec.ofNat 64 (newBs.length + 1)) (cap - (newBs.length + 1)) := by
-    refine Entails.trans (sepConj_mono (ptsTo_uninit_of_full _ rest) (Entails.refl _)) ?_
-    rw [hrest]
-    refine Entails.trans (bupd_frame_r _ _) (bupd_mono ?_)
-    have ha : dataPtr + BitVec.ofNat 64 (newBs.length + 1) +
-        BitVec.ofNat 64 (oldLen - newBs.length) =
-        dataPtr + BitVec.ofNat 64 (oldLen + 1) := by bv_omega
-    rw [← ha, ← ptsToUninit_add (by omega)]
-    have hsum : oldLen - newBs.length + (cap - (oldLen + 1)) = cap - (newBs.length + 1) := by omega
-    rw [hsum]
-    exact Entails.refl _
-  refine Entails.trans (by
-    rw [← hjoin]
-    sep_perm :
-      _ ⊢ (ptsTo (dataPtr + BitVec.ofNat 64 (newBs.length + 1)) .full rest ∗
-           ptsToUninit (dataPtr + BitVec.ofNat 64 (oldLen + 1)) (cap - (oldLen + 1))) ∗
-          (ptsToU64 sPtr .full (BitVec.ofNat 64 cap ||| 1#64) ∗
-           ptsToU64 (sPtr + 8#64) .full (BitVec.ofNat 64 newBs.length) ∗
-           ptsToU64 (sPtr + 16#64) .full dataPtr ∗
-           ptsTo dataPtr .full (newBs ++ [0#8]) ∗
-           block dataPtr cap)) ?_
-  refine Entails.trans (sepConj_mono hmerge (Entails.refl _)) ?_
-  refine Entails.trans (bupd_frame_r _ _) (bupd_mono ?_)
-  unfold LibcxxStringLongAt
-  exact pure_sepConj_intro_left ⟨heven, hcap, by omega, hne, hva⟩ (by sep_perm)
-
-private theorem sso_tag_zext32_and1_eq_zero {len : Nat} (_hle : len ≤ 22) :
-    (BitVec.zeroExtend 32 (BitVec.ofNat 8 (len * 2)) &&& 1#32 == 0#32) = true := by
-  rw [beq_iff_eq]
-  apply BitVec.eq_of_toNat_eq
-  simp [BitVec.toNat_and, BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.and_one_is_mod]
-
-private theorem sso_tag_zext64_lsr1 {len : Nat} (hle : len ≤ 22) :
-    BitVec.zeroExtend 64 (BitVec.ofNat 8 (len * 2)) >>> 1 = BitVec.ofNat 64 len := by
-  bv_omega
-
-private theorem sso_tag_zext64_and1_ne_zero {len : Nat} (_hle : len ≤ 22) :
-    (BitVec.zeroExtend 64 (BitVec.ofNat 8 (len * 2)) &&& 1#64 != 0#64) = false := by
-  rw [bne_eq_false_iff_eq]
-  apply BitVec.eq_of_toNat_eq
-  simp [BitVec.toNat_and, BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.and_one_is_mod]
-
-private theorem long_tag_zext32_and1_ne_zero (cap : Nat) :
-    (BitVec.zeroExtend 32 (BitVec.truncate 8 (BitVec.ofNat 64 cap ||| 1#64)) &&& 1#32 == 0#32) =
-      false := by
-  rw [beq_eq_false_iff_ne]
-  intro h
-  have h0 := congrArg (fun v => v.getLsbD 0) h
-  simp at h0
-
-private theorem long_tag_zext64_and1_ne_zero (cap : Nat) :
-    (BitVec.zeroExtend 64 (BitVec.truncate 8 (BitVec.ofNat 64 cap ||| 1#64)) &&& 1#64 != 0#64) =
-      true := by
-  rw [bne_iff_ne]
-  intro h
-  have h0 := congrArg (fun v => v.getLsbD 0) h
-  simp at h0
 
 private theorem bv32_lsl1_trunc8 (k : Nat) :
     BitVec.truncate 8 (BitVec.truncate 32 (BitVec.ofNat 64 k) <<< 1) =

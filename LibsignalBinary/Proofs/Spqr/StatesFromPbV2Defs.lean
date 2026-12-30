@@ -17,6 +17,7 @@ public import ProofLib.Arm64.IPM
 public import ProofLib.Core.V4.WP.Refinement
 public import ProofLib.Arm64.V4.Arm64V4Arch
 public import ProofLib.Arm64.V4.Arm64AtomBridge
+public import ProofLib.Arm64.V4.Arm64ShallowBridges
 public import VerifiedLibraries.Mallocng
 public import VerifiedLibraries.MuslRust
 public import VerifiedLibraries.RustStd
@@ -38,6 +39,7 @@ public import GeneratedLean.SpqrAtoms -- proof-setup: allow-public-import
 import ProofLib.Arm64.V5
 import ProofLib.Arm64.V4.Arm64WpSteps
 import ProofLib.Arm64.V4.Arm64ErasedSteps
+import LibsignalBinary.Proofs.Common.IpmBalance
 import LibsignalBinary.Proofs.Spqr.StatesFromPbUtil
 
 /-!
@@ -58,6 +60,7 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.StatesFromPbV2Defs
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   AbiSpec AbiCallOk AbiFlavor SepProp SepPersistent Dfrac Entails MachineRegs SimdRegs
@@ -358,8 +361,8 @@ private theorem checkArm64AtomBlockInsnsFastLoop_markDead
     ProofLib.Arm64.V4.checkArm64AtomBlockInsnsFastLoop atom ccTable cc hints mcfg0 initFreeSlots
       entryLocs blkSpOff blkSaved blkRetState localBaseOff anyBlkD64 forbidTpidr term
       count curOff prevWord remBytes st freeSlots d64Spills remOps := by
-  rcases hints with ⟨f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17, f18, f19, f20⟩
-  let H0 : Arm64AtomHints := ⟨f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17, f18, f19, f20⟩
+  rcases hints with ⟨f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17, f18, f19, f20, f21⟩
+  let H0 : Arm64AtomHints := ⟨f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17, f18, f19, f20, f21⟩
   let H1 : Arm64AtomHints := markDeadHints H0 deadIds
   have hTailJump26 : ∀ a b c d e f g h i j, ProofLib.Arm64.V4.checkArm64AtomTailJump26Rem a b H1 c d e f g h i j = ProofLib.Arm64.V4.checkArm64AtomTailJump26Rem a b H0 c d e f g h i j := by
     intros; unfold ProofLib.Arm64.V4.checkArm64AtomTailJump26Rem ProofLib.Arm64.V4.checkArm64AtomTailJump26AllocRem; simp only [H1, H0, checkTermFreeSlots_markDead]
@@ -834,6 +837,25 @@ private theorem resolveTarget_sym0 (pl : LinkPlacement) (name : String) :
     pl.resolveTarget (.sym name false) 0 = pl.symAddr name := by
   simp [LinkPlacement.resolveTarget]
 
+private theorem bv64_add_add {x a b c : BitVec 64} (h : a + b = c := by rfl) :
+    x + a + b = x + c := by
+  rw [BitVec.add_assoc, h]
+
+private theorem bv64_sub_add {x a b c : BitVec 64} (h : b - a = c := by rfl) :
+    (x - a) + b = x + c := by
+  rw [BitVec.sub_eq_add_neg, BitVec.add_assoc, ← h, BitVec.sub_eq_add_neg, BitVec.add_comm b (-a)]
+
+private theorem bv64_add_bnd {x : BitVec 64} {n k m : Nat}
+    (hx : x.toNat + n ≤ 2 ^ 64) (hk : k + m ≤ n := by decide) :
+    (x + BitVec.ofNat 64 k).toNat + m ≤ 2 ^ 64 := by
+  have := x.isLt
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat]
+  omega
+
+private theorem bv64_trunc_trunc (x : BitVec 64) {m k : Nat} (h : k ≤ m := by decide) :
+    (x.truncate m).truncate k = x.truncate k :=
+  BitVec.setWidth_setWidth_of_le x h
+
 theorem spqrStatesFromPb_v5_sound {F : ShaCompress} {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
     (deps : SpqrStatesFromPbDeps F onExit pl ctx m)
@@ -893,7 +915,8 @@ theorem spqrStatesFromPb_v5_sound {F : ShaCompress} {onExit : ProcessOutcome →
           (ProofLib.V4.L2.raiseFn .erased (markDeadFn fn1 spqrStatesFromPbDeadIds) {}) ab
           (statesFromPbV5Post deps ab pbPtr sretPtr pb physAvail slotsAvail)
           (statesFromPbV5TailPost deps ab pbPtr sretPtr pb physAvail slotsAvail)
-          (fun out _ => onExit out) 0 (readCallConvArgs spqrStatesFromPbCc0 rb)) :
+          (fun out _ => onExit out) 0 (readCallConvArgs spqrStatesFromPbCc0 rb))
+    (hNoStxr : ProofLib.V4.fnHasNoStoreExcl (markDeadFn fn1 spqrStatesFromPbDeadIds) = true := by decide +kernel) :
     AbiCallOk onExit (pl.atomAddr statesFromPbAtom.id) ctx
       (statesFromPbSpec F m.Heap m.Block pbPtr sretPtr pb physAvail slotsAvail
         (statesFromPbPhysNeed deps pb) (statesFromPbSlotsNeed deps pb)
@@ -932,6 +955,7 @@ theorem spqrStatesFromPb_v5_sound {F : ShaCompress} {onExit : ProcessOutcome →
       (hNoIndExt := fun d hd => by rw [hIndExt] at hd; cases hd)
       (hNoTailInd := hNoTailInd)
       (hJumpTablesExt := fun d hd => by rw [hJtExt] at hd; cases hd)
+      (hNoStxr := hNoStxr)
     · intro desc calleeCc sig spec hmem hcc_d hsig hcall
       have hd := (List.all_eq_true.mp hCallees) desc hmem
       simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hd
@@ -953,7 +977,8 @@ theorem spqrStatesFromPb_v5_sound {F : ShaCompress} {onExit : ProcessOutcome →
         dsimp only [statesFromPbV5EnvCtx, statesFromPbV5Calls] at hcall; rcases hcall with ⟨pa, sa, rfl⟩
         refine ⟨rfl, ?_⟩; rw [resolveTarget_sym0]
         exact ProofLib.Arm64.V4.ErasedSteps.fnSpecAt_of_abiCallOk_v4 hsig
-          (by change deps.allocSN ≤ statesSubStackNeed deps; unfold statesSubStackNeed; omega)
+          (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_trans (Nat.le_max_left _ _)
+            (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_max_left _ _))))
           (fun _ => Entails.rfl)
           (fun rb rb' => by
             dsimp only [allocV5Spec, rdlAllocSpec, readCallConvArgs, readCallConvRets, v5A64,
@@ -981,7 +1006,8 @@ theorem spqrStatesFromPb_v5_sound {F : ShaCompress} {onExit : ProcessOutcome →
         dsimp only [statesFromPbV5EnvCtx, statesFromPbV5Calls] at hcall; rcases hcall with ⟨ptr, req, pa, sa, rfl⟩
         refine ⟨rfl, ?_⟩; rw [resolveTarget_sym0]
         exact ProofLib.Arm64.V4.ErasedSteps.fnSpecAt_of_abiCallOk_v4 hsig
-          (by change deps.deallocSN ≤ statesSubStackNeed deps; unfold statesSubStackNeed; omega)
+          (Nat.le_trans (Nat.le_max_right _ _) (Nat.le_trans (Nat.le_max_left _ _)
+            (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_max_left _ _))))
           (fun _ => Entails.rfl)
           (fun _ _ => by
             dsimp only [deallocV5Spec, freeBlockNoRefundSpec, readCallConvRets]
@@ -992,7 +1018,8 @@ theorem spqrStatesFromPb_v5_sound {F : ShaCompress} {onExit : ProcessOutcome →
         dsimp only [statesFromPbV5EnvCtx, statesFromPbV5Calls] at hcall; rcases hcall with ⟨ptr, u, pa, sa, rfl⟩
         refine ⟨rfl, ?_⟩; rw [resolveTarget_atom0]
         exact ProofLib.Arm64.V4.ErasedSteps.fnSpecAt_of_abiCallOk_v4 hsig
-          (by change deps.dropPbCt1EkSN ≤ statesSubStackNeed deps; unfold statesSubStackNeed; omega)
+          (Nat.le_trans (Nat.le_max_right _ _) (Nat.le_trans (Nat.le_max_right _ _)
+            (Nat.le_trans (Nat.le_max_right _ _) (Nat.le_max_right _ _))))
           (fun _ => Entails.rfl)
           (fun _ _ => by dsimp only [dropGlueV5Spec, dropGlueSpec, readCallConvRets]; ipm enter as h; ipm goal split left []; · ipm goal pure; rfl
                          · ipm goal exact h)
@@ -1014,7 +1041,8 @@ theorem spqrStatesFromPb_v5_sound {F : ShaCompress} {onExit : ProcessOutcome →
         rcases hcall with ⟨outPtr, pbPtr', epb, res, pa, sa, rfl⟩
         refine ⟨rfl, ?_⟩; rw [resolveTarget_atom0]
         exact ProofLib.Arm64.V4.ErasedSteps.fnSpecAt_of_abiCallOk_v4 hsig
-          (by change deps.encStackNeed ≤ statesSubStackNeed deps; unfold statesSubStackNeed; omega)
+          (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_trans (Nat.le_max_right _ _)
+            (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_max_left _ _))))
           (fun _ => Entails.rfl)
           (fun _ _ => by dsimp only [polyEncFromPbV5Spec, polyEncoderFromPbCallSpec, readCallConvRets]; ipm enter as h; ipm goal split left []; · ipm goal pure; rfl
                          · ipm goal exact h)
@@ -1023,7 +1051,8 @@ theorem spqrStatesFromPb_v5_sound {F : ShaCompress} {onExit : ProcessOutcome →
         dsimp only [statesFromPbV5EnvCtx, statesFromPbV5Calls] at hcall; rcases hcall with ⟨ptr, epb, pa, sa, rfl⟩
         refine ⟨rfl, ?_⟩; rw [resolveTarget_atom0]
         exact ProofLib.Arm64.V4.ErasedSteps.fnSpecAt_of_abiCallOk_v4 hsig
-          (by change deps.dropProtoEncSN ≤ statesSubStackNeed deps; unfold statesSubStackNeed; omega)
+          (Nat.le_trans (Nat.le_max_right _ _) (Nat.le_trans (Nat.le_max_right _ _)
+            (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_max_right _ _))))
           (fun _ => Entails.rfl)
           (fun _ _ => by dsimp only [dropGlueV5Spec, dropGlueSpec, readCallConvRets]; ipm enter as h; ipm goal split left []; · ipm goal pure; rfl
                          · ipm goal exact h)
@@ -1033,7 +1062,8 @@ theorem spqrStatesFromPb_v5_sound {F : ShaCompress} {onExit : ProcessOutcome →
         rcases hcall with ⟨outPtr, pbPtr', dpb, res, pa, sa, rfl⟩
         refine ⟨rfl, ?_⟩; rw [resolveTarget_atom0]
         exact ProofLib.Arm64.V4.ErasedSteps.fnSpecAt_of_abiCallOk_v4 hsig
-          (by change deps.decStackNeed ≤ statesSubStackNeed deps; unfold statesSubStackNeed; omega)
+          (Nat.le_trans (Nat.le_max_right _ _) (Nat.le_trans (Nat.le_max_right _ _)
+            (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_max_left _ _))))
           (fun _ => Entails.rfl)
           (fun _ rb' => by
             dsimp only [polyDecFromPbV5Spec, polyDecoderFromPbCallSpec, readCallConvRets]
@@ -1047,7 +1077,7 @@ theorem spqrStatesFromPb_v5_sound {F : ShaCompress} {onExit : ProcessOutcome →
         rcases hcall with ⟨outPtr, pbPtr', pb', pa, sa, hmax, rfl⟩
         refine ⟨rfl, ?_⟩; rw [resolveTarget_atom0]
         exact ProofLib.Arm64.V4.ErasedSteps.fnSpecAt_of_abiCallOk_v4 hsig
-          (by change ct1SentFromPbStackNeed deps ≤ statesSubStackNeed deps; unfold ct1SentFromPbStackNeed statesSubStackNeed; omega)
+          (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_trans (Nat.le_max_right _ _) (Nat.le_max_left _ _)))
           (fun _ => Entails.rfl)
           (fun _ _ => by dsimp only [ct1SentFromPbV5Spec, ct1SentFromPbSpec, readCallConvRets]; ipm enter as h; ipm goal split left []; · ipm goal pure; rfl
                          · ipm goal exact h)
@@ -1059,7 +1089,7 @@ theorem spqrStatesFromPb_v5_sound {F : ShaCompress} {onExit : ProcessOutcome →
         rcases hcall with ⟨ptr, polys, pa, sa, hlen, rfl⟩
         refine ⟨rfl, ?_⟩; rw [resolveTarget_atom0]
         exact ProofLib.Arm64.V4.ErasedSteps.fnSpecAt_of_abiCallOk_v4 hsig
-          (by change deps.dropPoly16SN ≤ statesSubStackNeed deps; unfold statesSubStackNeed; omega)
+          (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_max_right _ _)))
           (fun _ => Entails.rfl)
           (fun _ _ => by dsimp only [dropGlueV5Spec, dropGlueSpec, readCallConvRets]; ipm enter as h; ipm goal split left []; · ipm goal pure; rfl
                          · ipm goal exact h)
@@ -1068,7 +1098,8 @@ theorem spqrStatesFromPb_v5_sound {F : ShaCompress} {onExit : ProcessOutcome →
         dsimp only [statesFromPbV5EnvCtx, statesFromPbV5Calls] at hcall; rcases hcall with ⟨ptr, enc, pa, sa, rfl⟩
         refine ⟨rfl, ?_⟩; rw [resolveTarget_atom0]
         exact ProofLib.Arm64.V4.ErasedSteps.fnSpecAt_of_abiCallOk_v4 hsig
-          (by change deps.dropPolyEncSN ≤ statesSubStackNeed deps; unfold statesSubStackNeed; omega)
+          (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_trans (Nat.le_max_right _ _)
+            (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_max_right _ _))))
           (fun _ => Entails.rfl)
           (fun _ _ => by dsimp only [dropGlueV5Spec, dropGlueSpec, readCallConvRets]; ipm enter as h; ipm goal split left []; · ipm goal pure; rfl
                          · ipm goal exact h)
@@ -1077,7 +1108,7 @@ theorem spqrStatesFromPb_v5_sound {F : ShaCompress} {onExit : ProcessOutcome →
         dsimp only [statesFromPbV5EnvCtx, statesFromPbV5Calls] at hcall; rcases hcall with ⟨ptr, uc, pa, sa, rfl⟩
         refine ⟨rfl, ?_⟩; rw [resolveTarget_atom0]
         exact ProofLib.Arm64.V4.ErasedSteps.fnSpecAt_of_abiCallOk_v4 hsig
-          (by change deps.dropCt1SentSN ≤ statesSubStackNeed deps; unfold statesSubStackNeed; omega)
+          (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_trans (Nat.le_max_right _ _) (Nat.le_max_right _ _)))
           (fun _ => Entails.rfl)
           (fun _ _ => by dsimp only [dropGlueV5Spec, dropGlueSpec, readCallConvRets]; ipm enter as h; ipm goal split left []; · ipm goal pure; rfl
                          · ipm goal exact h)
@@ -1086,7 +1117,8 @@ theorem spqrStatesFromPb_v5_sound {F : ShaCompress} {onExit : ProcessOutcome →
         dsimp only [statesFromPbV5EnvCtx, statesFromPbV5Calls] at hcall; rcases hcall with ⟨ptr, uc, pa, sa, rfl⟩
         refine ⟨rfl, ?_⟩; rw [resolveTarget_atom0]
         exact ProofLib.Arm64.V4.ErasedSteps.fnSpecAt_of_abiCallOk_v4 hsig
-          (by change deps.dropEkSentSN ≤ statesSubStackNeed deps; unfold statesSubStackNeed; omega)
+          (Nat.le_trans (Nat.le_max_left _ _) (Nat.le_trans (Nat.le_max_right _ _)
+            (Nat.le_trans (Nat.le_max_right _ _) (Nat.le_max_right _ _))))
           (fun _ => Entails.rfl)
           (fun _ _ => by dsimp only [dropGlueV5Spec, dropGlueSpec, readCallConvRets]; ipm enter as h; ipm goal split left []; · ipm goal pure; rfl
                          · ipm goal exact h)
@@ -3627,7 +3659,7 @@ private theorem split_s770_chunks (base : BitVec 64) (s770 : List (BitVec 8))
   have h3 : (readSlice s770 32 8).length = 8 := readSlice_length (by omega)
   conv_lhs => rw [heq]
   rw [ptsTo_append (by simp [h1, h2, h3]), h1, ptsTo_append (by simp [h2, h3]), h2,
-    show (base + 16#64) + 16#64 = base + 32#64 by bv_omega]
+    show (base + 16#64) + 16#64 = base + 32#64 from bv64_add_add]
 
 
 /-- Shared V5 `Ok` epilogue `B429 -> B430 -> B442`. -/
@@ -3663,8 +3695,8 @@ theorem wp_ok_429 {F onExit pl ctx} [SepPersistent ctx] {m : MallocngIface onExi
          .int .w64 x13, .int .w64 x22, .int .w64 x20, .int .w64 x24, .int .w64 x27, .int .w64 x26,
          .int .w64 x12, .int .w64 x18, .int .w64 x14, .int .w64 x15, .int .w64 x16, .int .w64 x7,
          .int .w64 x17, .int .w64 x30] := by
-  have hsret230 : (c.sretPtr + 0x230#64).toNat + 0x148 ≤ 2 ^ 64 := by have := c.hsret; bv_omega
-  have ha0248 : (c.allocaBase 0 + 256#64).toNat + 0x148 ≤ 2 ^ 64 := by have := c.ha0Full.1; bv_omega
+  have hsret230 : (c.sretPtr + 0x230#64).toNat + 0x148 ≤ 2 ^ 64 := bv64_add_bnd c.hsret
+  have ha0248 : (c.allocaBase 0 + 256#64).toNat + 0x148 ≤ 2 ^ 64 := bv64_add_bnd c.ha0Full.1
   have hsSp := Entails.of_eq (ptsToUninit_0_eq_list c.sretPtr
     [16, 8, 16, 16, 16, 16, 8, 1, 4, 2, 1, 16, 16, 8, 24,
      16, 16, 16, 16, 16, 16, 32, 32, 32, 32,
@@ -3673,6 +3705,7 @@ theorem wp_ok_429 {F onExit pl ctx} [SepPersistent ctx] {m : MallocngIface onExi
   dsimp only [V2OkStageOwn]
   ipm enter as [h8, hsU, hgaps, [h94, [ha8, [hbc, [hc0, [hd8, [hf0, [h100, [h250, [h360, [h770, h918]]]]]]]]]], hR, hpb, hheap]
   ipm have [hs00, [hs10, [hs18, [hs28, [hs38, [hs48, [hs58, [hs60, [hs61, [hs65, [hs67, [hs68, [hs78, [hs88, [hs90, [hsa8, [hsb8, [hsc8, [hsd8, [hse8, [hsf8, [hs108, [hs128, [hs148, [hs168, [hs188, [hs190, [hs198, [hs1a8, [hs1b8, [hs1c8, [hs1d8, [hs1e8, [hs1f8, [hs200, [hs210, [hs218, [hs230, [hs378, hs398]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]] consuming [hsU] by (hsSp)
+  ipm_balance
   v5_enter_blk c.hEp.h429
   ipm update exists bs16, [pure hbs16, hs78] from hyp hs78
   ipm update exists bs24, [pure hbs24, hs90] from hyp hs90
@@ -3686,7 +3719,7 @@ theorem wp_ok_429 {F onExit pl ctx} [SepPersistent ctx] {m : MallocngIface onExi
   ipm goal split left [hs230, h100]
   · dsimp only [memcpyV5Spec, v5A64, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
       Option.getD_some, ProofLib.V4.Val.as64]
-    have hmcSrc : c.allocaBase 0 + 256#64 = c.a0 + 248#64 := by dsimp only [StatesV5Ctx.a0]; bv_omega
+    have hmcSrc : c.allocaBase 0 + 256#64 = c.a0 + 248#64 := (bv64_add_add (x := c.allocaBase 0) (a := 8#64) (b := 248#64) (c := 256#64)).symm
     ipm goal split left []
     · ipm goal pure; exact ⟨by simp [hs100], by simpa using hsret230, by simpa using ha0248⟩
     · rw [show (328#64 : BitVec 64).toNat = 328 from rfl, hmcSrc]; ipm frame!
@@ -3695,10 +3728,11 @@ theorem wp_ok_429 {F onExit pl ctx} [SepPersistent ctx] {m : MallocngIface onExi
     Option.getD_some, ProofLib.V4.Val.as64]
   ipm have [pure hrets, [hs230, h100]] from hyp hPost
   subst hrets; dsimp only [List.reverse, List.reverseAux, List.cons_append, List.nil_append]
-  have hmcSrc' : c.allocaBase 0 + 256#64 = c.a0 + 248#64 := by dsimp only [StatesV5Ctx.a0]; bv_omega
+  have hmcSrc' : c.allocaBase 0 + 256#64 = c.a0 + 248#64 := (bv64_add_add (x := c.allocaBase 0) (a := 8#64) (b := 248#64) (c := 256#64)).symm
   rw [hmcSrc']
   v5_auto_steps
   v5_jump_fast
+  ipm_balance
   ipm update [ha0, ha1] consuming [hgaps, h94, ha8, hbc, hc0, hd8, hf0, h100, h250, h360, h770, h918] by (v2OkStage_reclaim c.a0 c.a1 b94 wa8 bbc wc0 wd8 wf0 s100 s250 s360 s770 w918
     hb94 hbbc hs100 hs250 hs360 hs770)
   ipm goal apply by (wp_ret_442 c pa sa hpa hsa)
@@ -3713,15 +3747,15 @@ theorem wp_ok_429 {F onExit pl ctx} [SepPersistent ctx] {m : MallocngIface onExi
       ptsTo (c.sretPtr + 0x67#64) .full [(x28 >>> 48).truncate 8]) ⊢
       ptsTo (c.sretPtr + 0x60#64) .full ([x6.truncate 8] ++ (leBytes64 x28).take 7) := by
     apply Entails.of_eq
-    have ht16 : ((x28 >>> 32).truncate 32).truncate 16 = (x28 >>> 32).truncate 16 := by bv_omega
-    have ht8 : ((x28 >>> 48).truncate 32).truncate 8 = (x28 >>> 48).truncate 8 := by bv_omega
+    have ht16 : ((x28 >>> 32).truncate 32).truncate 16 = (x28 >>> 32).truncate 16 := bv64_trunc_trunc _
+    have ht8 : ((x28 >>> 48).truncate 32).truncate 8 = (x28 >>> 48).truncate 8 := bv64_trunc_trunc _
     rw [← x28_bytes7_eq x28, ht16, ht8, List.append_assoc,
       ptsTo_append (by simp), show ([x6.truncate 8]).length = 1 from rfl,
-      show (c.sretPtr + 0x60#64) + 1#64 = c.sretPtr + 0x61#64 by bv_omega,
+      show (c.sretPtr + 0x60#64) + 1#64 = c.sretPtr + 0x61#64 from bv64_add_add,
       ptsTo_append (by simp), show (leBytes32 (x28.truncate 32)).length = 4 from rfl,
-      show (c.sretPtr + 0x61#64) + 4#64 = c.sretPtr + 0x65#64 by bv_omega,
+      show (c.sretPtr + 0x61#64) + 4#64 = c.sretPtr + 0x65#64 from bv64_add_add,
       ptsTo_append (by simp), show (leBytes16 ((x28 >>> 32).truncate 16)).length = 2 from rfl,
-      show (c.sretPtr + 0x65#64) + 2#64 = c.sretPtr + 0x67#64 by bv_omega]
+      show (c.sretPtr + 0x65#64) + 2#64 = c.sretPtr + 0x67#64 from bv64_add_add]
   have ha8M := merge_s250_drop20 (c.sretPtr + 0xa8#64) s250 hs250
   simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd] at ha8M
   have hs770M := Entails.of_eq (split_s770_chunks (c.sretPtr + 0x378#64) s770 hs770).symm
@@ -3729,22 +3763,22 @@ theorem wp_ok_429 {F onExit pl ctx} [SepPersistent ctx] {m : MallocngIface onExi
   have hws78 : writeSlice (writeSlice (writeSlice bs16 8 (readSlice s360 39 8)) 1 (readSlice s360 32 8)) 0 [x21.truncate 8] =
       [x21.truncate 8] ++ readSlice s360 32 15 := by
     have heq : writeSlice bs16 8 (readSlice s360 39 8) = bs16.take 8 ++ readSlice s360 39 8 := by
-      unfold writeSlice; rw [List.drop_of_length_le (by rw [readSlice_length (by omega), hbs16]), List.append_nil]
+      unfold writeSlice; rw [List.drop_of_length_le (by rw [readSlice_length (by rw [hs360]; decide), hbs16]), List.append_nil]
     rw [heq]; exact ws_sret78 (bs16.take 8) s360 x21 (by simp [hbs16]) hs360
   simp only [
-    leBytes128_word128_readSlice16 s360 0 (by omega), leBytes64_word64_readSlice8 s360 15 (by omega),
-    leBytes64_word64_readSlice8 s360 32 (by omega), leBytes64_word64_readSlice8 s360 39 (by omega),
-    leBytes128_word128_readSlice16 s250 0 (by omega), leBytes64_word64_readSlice8 s250 15 (by omega),
-    leBytes128_word128_readSlice16 s250 32 (by omega), leBytes128_word128_readSlice16 s250 48 (by omega),
-    leBytes128_word128_readSlice16 s250 64 (by omega), leBytes128_word128_readSlice16 s250 80 (by omega),
-    leBytes128_word128_readSlice16 s250 96 (by omega), leBytes128_word128_readSlice16 s250 112 (by omega),
-    leBytes128_word128_readSlice16 s250 128 (by omega), leBytes128_word128_readSlice16 s250 144 (by omega),
-    leBytes128_word128_readSlice16 s250 160 (by omega), leBytes128_word128_readSlice16 s250 176 (by omega),
-    leBytes128_word128_readSlice16 s250 192 (by omega), leBytes128_word128_readSlice16 s250 208 (by omega),
-    leBytes128_word128_readSlice16 s250 224 (by omega), leBytes128_word128_readSlice16 s250 240 (by omega),
-    leBytes64_word64_readSlice8 s250 256 (by omega),
-    leBytes128_word128_readSlice16 s770 0 (by omega), leBytes128_word128_readSlice16 s770 16 (by omega),
-    leBytes64_word64_readSlice8 s770 32 (by omega), hbbc8, hb948]
+    leBytes128_word128_readSlice16 s360 0 (by rw [hs360]; decide), leBytes64_word64_readSlice8 s360 15 (by rw [hs360]; decide),
+    leBytes64_word64_readSlice8 s360 32 (by rw [hs360]; decide), leBytes64_word64_readSlice8 s360 39 (by rw [hs360]; decide),
+    leBytes128_word128_readSlice16 s250 0 (by rw [hs250]; decide), leBytes64_word64_readSlice8 s250 15 (by rw [hs250]; decide),
+    leBytes128_word128_readSlice16 s250 32 (by rw [hs250]; decide), leBytes128_word128_readSlice16 s250 48 (by rw [hs250]; decide),
+    leBytes128_word128_readSlice16 s250 64 (by rw [hs250]; decide), leBytes128_word128_readSlice16 s250 80 (by rw [hs250]; decide),
+    leBytes128_word128_readSlice16 s250 96 (by rw [hs250]; decide), leBytes128_word128_readSlice16 s250 112 (by rw [hs250]; decide),
+    leBytes128_word128_readSlice16 s250 128 (by rw [hs250]; decide), leBytes128_word128_readSlice16 s250 144 (by rw [hs250]; decide),
+    leBytes128_word128_readSlice16 s250 160 (by rw [hs250]; decide), leBytes128_word128_readSlice16 s250 176 (by rw [hs250]; decide),
+    leBytes128_word128_readSlice16 s250 192 (by rw [hs250]; decide), leBytes128_word128_readSlice16 s250 208 (by rw [hs250]; decide),
+    leBytes128_word128_readSlice16 s250 224 (by rw [hs250]; decide), leBytes128_word128_readSlice16 s250 240 (by rw [hs250]; decide),
+    leBytes64_word64_readSlice8 s250 256 (by rw [hs250]),
+    leBytes128_word128_readSlice16 s770 0 (by rw [hs770]; decide), leBytes128_word128_readSlice16 s770 16 (by rw [hs770]; decide),
+    leBytes64_word64_readSlice8 s770 32 (by rw [hs770]), hbbc8, hb948]
   rw [ws_sret90 bs24 s360 (bbc.getD 0 0#8) hbs24 hs360,
     hws78,
     ws_sret218 bs218 s250 (b94.getD 0 0#8) hbs218 hs250]
@@ -5059,8 +5093,8 @@ theorem v2_enc392_stage_finish_L (a0 tag : BitVec 64)
   ipm have hs250p consuming [hall250] by h250m
   ipm have hs360p consuming [hlop, hmp, hhip] by (v2_stage_merge_s360 a0 lo24 u360m hi16 hlo_len hm hhi_len)
   have hs770_bupd := split_s770_enc392 (a0 - 8#64) tag src392 h392
-  rw [show (a0 - 8#64) + 0x770#64 = a0 + 1896#64 by bv_omega, show (a0 - 8#64) + 0x778#64 = a0 + 1904#64 by bv_omega,
-    show (a0 - 8#64) + 0x900#64 = a0 + 2296#64 by bv_omega, show (a0 - 8#64) + 0x798#64 = a0 + 1936#64 by bv_omega] at hs770_bupd
+  rw [show (a0 - 8#64) + 0x770#64 = a0 + 1896#64 from bv64_sub_add, show (a0 - 8#64) + 0x778#64 = a0 + 1904#64 from bv64_sub_add,
+    show (a0 - 8#64) + 0x900#64 = a0 + 2296#64 from bv64_sub_add, show (a0 - 8#64) + 0x798#64 = a0 + 1936#64 from bv64_sub_add] at hs770_bupd
   ipm update [hs770p, hg1936] consuming [htag, hsrc, hg2296] by (hs770_bupd)
   ipm update intro; ipm goal exists (u250 ++ readSlice src392 0x98 0xe8); ipm goal exists (lo24 ++ u360m ++ hi16); ipm goal exists (leBytes64 tag ++ src392.take 32)
   ipm goal split left []
@@ -5144,7 +5178,7 @@ theorem split_1400_copy_v2 (a0 : BitVec 64) (uBs : List (BitVec 8)) (ekW0 : BitV
   have hr60 : ptsTo (a0 + 1496#64) .full (readSlice pbBs 0x60 16) =
       (ptsTo (a0 + 1496#64) .full (readSlice uBs 0x60 8) ∗ ptsTo (a0 + 1504#64) .full (leBytes64 ekW0)) := by
     rw [h60, ptsTo_append (by simp [readSlice_length (bs := uBs) (off := 0x60) (len := 8) (by omega)]),
-      readSlice_length (bs := uBs) (off := 0x60) (len := 8) (by omega), show (a0 + 1496#64) + 8#64 = a0 + 1504#64 by bv_omega]
+      readSlice_length (bs := uBs) (off := 0x60) (len := 8) (by rw [huBs]), show (a0 + 1496#64) + 8#64 = a0 + 1504#64 from bv64_add_add]
   rw [hr60]; ipm have [h6a, h6b] from hyp h6
   ipm update u0 consuming [h0] by (by simpa [readSlice_length (bs := pbBs) (off := 0) (len := 16) (by omega)] using ptsTo_uninit_of_full (a0 + 1400#64) (readSlice pbBs 0 16))
   ipm update u1 consuming [h1] by (by simpa [readSlice_length (bs := pbBs) (off := 0x10) (len := 16) (by omega)] using ptsTo_uninit_of_full (a0 + 1416#64) (readSlice pbBs 0x10 16))
@@ -5278,7 +5312,7 @@ theorem unpack_spqrErr_3u64_v2 (errPtr : BitVec 64) (err : Error) :
       (ptsTo errPtr .full (leBytes64 w0) ∗ ptsTo (errPtr + 8#64) .full (leBytes64 w1) ∗
         ptsTo (errPtr + 16#64) .full (leBytes64 w2)) := by
     rw [← heq24, ptsTo_append (by simp), leBytes64_length, ptsTo_append (by simp), leBytes64_length,
-      show (errPtr + 8#64) + 8#64 = errPtr + 16#64 by bv_omega]
+      show (errPtr + 8#64) + 8#64 = errPtr + 16#64 from bv64_add_add]
   rw [hsp]; ipm have [h0, [h1, h2]] from hyp hbs
   ipm goal exists w0; ipm goal exists w1; ipm goal exists w2
   ipm goal split left [h0]; · ipm goal exact h0
@@ -6036,7 +6070,8 @@ theorem spqrStatesFromPb_v5_ctx_sound {F : ShaCompress} {onExit : ProcessOutcome
         m.Heap c.physAvail c.slotsAvail) ⊢
       SWP c 0 [.int .w64 c.sretPtr, .int .w64 c.pbPtr,
         .int .w64 x1, .int .w64 x2, .int .w64 x3, .int .w64 x4, .int .w64 x5, .int .w64 x6,
-        .v128 v0, .v128 v1, .v128 v2, .v128 v3, .v128 v4]) :
+        .v128 v0, .v128 v1, .v128 v2, .v128 v3, .v128 v4])
+    (hNoStxr : ProofLib.V4.fnHasNoStoreExcl (markDeadFn fn1 spqrStatesFromPbDeadIds) = true := by decide +kernel) :
     AbiCallOk onExit (pl.atomAddr statesFromPbAtom.id) ctx
       (statesFromPbSpec F m.Heap m.Block pbPtr sretPtr pb physAvail slotsAvail
         (statesFromPbPhysNeed deps pb) (statesFromPbSlotsNeed deps pb)
@@ -6044,7 +6079,7 @@ theorem spqrStatesFromPb_v5_ctx_sound {F : ShaCompress} {onExit : ProcessOutcome
   refine spqrStatesFromPb_v5_sound deps hpl hcode_main hcode_ct1 hcode_ek ccTable hints fn1
     hChk hNoTls hDead hEntry hCcId hCc0 hCc1 hCc2 hCc3 hCc4 hCc5 hCc6 hCc7 hFrame hChunks hAllocas
     hDataRefs hSyms hCallees hGotRefs hIndCalls hIndCallees hGotPairs hTlsDesc hTailAlloc hIndExt
-    hNoTailInd hJtExt pbPtr sretPtr pb physAvail slotsAvail fun rb ab hLay => ?_
+    hNoTailInd hJtExt pbPtr sretPtr pb physAvail slotsAvail (hNoStxr := hNoStxr) fun rb ab hLay => ?_
   have ha1Eq : ab 0 + 2328#64 = ab 1 := frameChunksAb_spqrStatesFromPb hLay
   obtain ⟨sp0, hsp0, rfl⟩ := hLay
   dsimp only [statesFromPbV5Pre, allocaRes, spqrStatesFromPbAllocas, ProofLib.Arm64.V4.allocaResAux,
@@ -6116,7 +6151,7 @@ theorem wp_entry_none {F onExit pl ctx} [SepPersistent ctx] {m : MallocngIface o
   ipm have hpbU consuming [hdU, hrU] by hpbEq
   have hpack := pack_stateDecode_1byte (c.sretPtr + 8#64) tail23
     (add_ofNat_bound c.hsret (by decide)) htail23
-  rw [show (c.sretPtr + 8#64) + 1#64 = c.sretPtr + 9#64 by bv_omega] at hpack
+  rw [show (c.sretPtr + 8#64) + 1#64 = c.sretPtr + 9#64 from bv64_add_add] at hpack
   ipm have herr consuming [hs08, hs09] by hpack
   ipm goal apply by (wp_err_441 c .stateDecode tail c.physAvail c.slotsAvail hres htail (by omega) (by omega))
   ipm frame!
@@ -6240,7 +6275,7 @@ theorem wp_entry_b2_arm {F onExit pl ctx} [SepPersistent ctx] {m : MallocngIface
         Option.getD_some, ProofLib.V4.Val.asBool, statesFromPbV5EnvCtx]
       first | rw [hjt0] | rw [hjt1] | rw [hjt2] | rw [hjt3] | rw [hjt4]
             | rw [hjt5] | rw [hjt6] | rw [hjt7] | rw [hjt8] | rw [hjt9] | rw [hjt10]
-      rw [beq_iff_eq]; bv_omega
+      rw [beq_iff_eq]; exact bv64_add_add (by decide)
     dsimp only [wpOps]
     apply ProofLib.Arm64.V4.wpTerm_switch_arm_erased
     · rfl
@@ -6292,7 +6327,7 @@ theorem wp_entry_b2_arm7 {F onExit pl ctx} [SepPersistent ctx] {m : MallocngIfac
   apply wpOps_fast_assert
   · dsimp only [envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
       Option.getD_some, ProofLib.V4.Val.asBool, statesFromPbV5EnvCtx]
-    rw [hjt7, beq_iff_eq]; bv_omega
+    rw [hjt7, beq_iff_eq]; exact bv64_add_add (by decide)
   dsimp only [wpOps]
   apply ProofLib.Arm64.V4.wpTerm_switch_arm_erased
   · rfl

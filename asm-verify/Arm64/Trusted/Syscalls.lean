@@ -14,10 +14,12 @@ public import Arm64.Trusted.Syscalls.Include.Uapi
 public import Arm64.Trusted.Syscalls.Stdio
 public import Arm64.Trusted.Syscalls.FileIo
 public import Arm64.Trusted.Syscalls.Fs.Select
+public import Arm64.Trusted.Syscalls.Fs.Eventpoll
 public import Arm64.Trusted.Syscalls.Alloc
 public import Arm64.Trusted.Syscalls.Kernel.Signal
 public import Arm64.Trusted.Syscalls.Kernel.Time
 public import Arm64.Trusted.Syscalls.Drivers.Random
+public import Arm64.Trusted.Syscalls.Kernel.Fork
 public import Arm64.Trusted.Syscalls.Kernel.Sys
 public import Arm64.Trusted.Syscalls.Net
 
@@ -26,9 +28,9 @@ public import Arm64.Trusted.Syscalls.Net
 
 - **Layer / Role**: `Arm64` Trusted Computing Base (`Role::Spec`, definitions only, 0 theorems).
 - **Purpose & Key Exports**: Re-exports the modular Linux AArch64 syscall families under
-  `Arm64/Trusted/Syscalls/` (`Include/Uapi`, `Stdio`, `FileIo`, `Fs/Select`, `Alloc`,
-  `Kernel/Signal`, `Kernel/Time`, `Drivers/Random`, `Kernel/Sys`, `Net`) and defines the empty
-  bundle `Syscall.none`, the full 57-entry dispatch table `Syscall.standardTable`, and
+  `Arm64/Trusted/Syscalls/` (`Include/Uapi`, `Stdio`, `FileIo`, `Fs/Select`, `Fs/Eventpoll`,
+  `Alloc`, `Kernel/Signal`, `Kernel/Time`, `Drivers/Random`, `Kernel/Sys`, `Net`) and defines the
+  empty bundle `Syscall.none`, the full 64-entry dispatch table `Syscall.standardTable`, and
   `Syscall.standard`.
 - **When to read**: Read `Arm64/Trusted/Syscalls/README.md` to pick the minimal bundle for a
   specification (`Syscall.none`, `Syscall.stdioCli`, `Syscall.fileIo`, ...) so unused syscall families
@@ -52,18 +54,19 @@ def allocRandTable : List (BitVec 64 × SyscallRel) :=
 /-- Bundle permitting virtual-memory allocator syscalls and `SYS_getrandom` (`7` syscalls). -/
 def allocRand : SyscallRel := dispatch allocRandTable
 
-/-- Complete 57-syscall Linux AArch64 dispatch table combining all modeled families. -/
+/-- Complete 64-syscall Linux AArch64 dispatch table combining all modeled families. -/
 def standardTable : List (BitVec 64 × SyscallRel) :=
-  stdioTable ++ fileIoOnlyTable ++ pollTable ++ allocTable ++ signalsTable ++ timeTable ++
-    randomTable ++ miscTable ++ netTable
+  stdioTable ++ fileIoOnlyTable ++ pollTable ++ eventpollTable ++ allocTable ++ signalsTable ++
+    timeTable ++ randomTable ++ miscTable ++ netTable
 
-/-- Full modeled Linux AArch64 syscall relation (`57` syscalls across `Stdio`, `FileIo`, `Poll`,
-    `Alloc`, `Signals`, `Time`, `Random`, `Misc`, and `Net`). -/
+/-- Full modeled Linux AArch64 syscall relation (`64` syscalls across `Stdio`, `FileIo`, `Poll`,
+    `Eventpoll`, `Alloc`, `Signals`, `Time`, `Random`, `Misc`, and `Net`). -/
 def standard : SyscallRel := dispatch standardTable
 
 end Syscall
 
-/-- Default Linux hook-free `Program` configured with relational `Syscall.standard`. -/
-def Program.linux : Program := CpuProgram.ofSvc Syscall.standard
+/-- Default Linux hook-free `Program` configured with relational `Syscall.standard` and
+    multi-threaded Linux syscalls enabled. -/
+def Program.linux : Program := { svc := Syscall.standard, threading := .multiThread }
 
 end Arm64

@@ -13,10 +13,10 @@ anyhow = "1"
 cargo_metadata = "0.23"
 clap = { version = "4", features = ["derive"] }
 cpp_demangle = "0.6"
-gimli = { version = "0.32", default-features = false, features = ["read", "std"] }
+gimli = { version = "0.34", default-features = false, features = ["read", "std"] }
 hex = "0.4"
-itertools = "0.15"
-object = { version = "0.39", default-features = false, features = ["read", "std"] }
+itertools = "0.16"
+object = { version = "0.41", default-features = false, features = ["read", "std"] }
 regex = "1"
 rustc-demangle = "0.1"
 serde = { version = "1", features = ["derive"] }
@@ -25,11 +25,11 @@ sha2 = "0.11"
 similar = "3"
 tempfile = "3"
 toml = "1"
-walkdir = "2"
+walkdir = "3"
 which = "8"
 
 [dev-dependencies]
 libc = "0.2"
-object = { version = "0.39", default-features = false, features = ["read", "std", "write"] }
+object = { version = "0.41", default-features = false, features = ["read", "std", "write"] }
 unicorn-engine = { version = "=2.1.3", default-features = false, features = ["arch_aarch64"] }
 

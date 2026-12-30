@@ -232,7 +232,8 @@ private theorem fsTreeWf_fsStepFile {fs : FsState} (hwf : FsTreeWf fs.tree) (x :
   dsimp only
   split
   · exact hwf
-  · exact (hwf.foldl_dir _).setEntry _ _
+  · exact (hwf.foldl_dir ((FsPath.nonEmptyPrefixes (normalizePath p)).dropLast)).setEntry
+      (normalizePath p) (some (.file bs))
 
 private theorem setDir_foldl_nonFile {ancs : List FsPath} {np : FsPath} (fs : FsState)
     (hwf : FsTreeWf fs.tree) (h0 : entryFileBytes (fs.entries np) = none) :
@@ -240,7 +241,7 @@ private theorem setDir_foldl_nonFile {ancs : List FsPath} {np : FsPath} (fs : Fs
   induction ancs generalizing fs with
   | nil => exact h0
   | cons a rest ih =>
-    apply ih _ (hwf.setEntry a (some .dir))
+    apply ih (fs.setEntry a (some .dir)) (hwf.setEntry a (some .dir))
     rw [hwf.state_entries_setEntry]
     split <;> [rfl; exact h0]
 
@@ -255,7 +256,8 @@ private theorem setDir_foldl_outside {ancs : List FsPath} {np : FsPath} (fs : Fs
     have hne : np ≠ a := fun h => hnp (h ▸ ha)
     have hstep : (fs.setEntry a (some .dir)).entries np = fs.entries np := by
       rw [hwf.state_entries_setEntry]; simp only [hne, ↓reduceIte]
-    rw [List.foldl_cons, ih _ (hwf.setEntry a (some .dir)) (fun p hp => hancs p (List.mem_cons_of_mem a hp)), hstep]
+    rw [List.foldl_cons, ih (fs.setEntry a (some .dir)) (hwf.setEntry a (some .dir))
+      (fun p hp => hancs p (List.mem_cons_of_mem a hp)), hstep]
 
 private theorem isCliFilePath_props {p : String} (h : isCliFilePath p = true) :
     normalizePath p ≠ [] ∧ normalizePath p ∉ stdioPaths.map normalizePath ∧

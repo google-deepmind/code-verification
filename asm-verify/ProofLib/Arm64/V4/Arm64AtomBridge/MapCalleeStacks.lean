@@ -486,8 +486,9 @@ private theorem checkArm64Insn_none_of_br_bl_blr (lm : LeakModel) (cc : CallConv
 private theorem checkArm64AtomNoRelocStep_none_of_br_bl_blr (cc : CallConv Arm64Loc)
     (localBaseOff? : Option Int) (insn : Instr)
     (hInsn : (∃ rn, insn = .br rn) ∨ (∃ disp, insn = .bl disp) ∨ (∃ rn, insn = .blr rn))
-    (st : Arm64StepState) (freeSlots : List Int) (ops : List Op) :
-    checkArm64AtomNoRelocStep cc localBaseOff? insn st freeSlots ops = none := by
+    (st : Arm64StepState) (freeSlots : List Int) (ops : List Op)
+    (reqCpu : _root_.Arm64.CpuProfile := .baseline) :
+    checkArm64AtomNoRelocStep cc localBaseOff? insn st freeSlots ops reqCpu = none := by
   have h1 : findArm64InsnSplit .erased cc 0#64 insn st ops = none :=
     findArm64InsnSplitAux_none_of _ _ _ _ _
       (checkArm64Insn_none_of_br_bl_blr .erased cc 0#64 insn hInsn st) [] ops
@@ -499,7 +500,7 @@ private theorem checkArm64AtomNoRelocStep_none_of_br_bl_blr (cc : CallConv Arm64
     simp [checkArm64AtomNoRelocStep, checkArm64PrologueStpSpill, checkArm64PrologueStrSpill,
       checkArm64EpilogueLdpReload, checkArm64EpilogueLdrReload,
       checkArm64AtomSvc, checkArm64AtomMovkUndef, checkArm64AtomSpFlagsStep,
-      insnPcIrrel, findArm64StxrInsnSplit, h1, h2]
+      AtomSep.instrSupportedBy, insnPcIrrel, h1, h2]
 
 public section
 
@@ -734,7 +735,7 @@ theorem checkArm64AtomBlockInsnsSlow_mapCalleeStacks (atom : CodeAtom)
                       rename_i rn _ _ _
                       have hNoR := checkArm64AtomNoRelocStep_none_of_br_bl_blr cc
                         (some (frameChunksLocalBaseOffAt hints.frameBaseOff hints.chunks)) (.br rn)
-                        (Or.inl ⟨rn, rfl⟩) st freeSlots []
+                        (Or.inl ⟨rn, rfl⟩) st freeSlots [] hints.reqCpu
                       simp [checkArm64AtomSwitch, checkArm64Term, checkArm64AtomSelfCallOpt,
                         checkArm64AtomBlrOrSelfAdr, checkArm64AtomStackProbeSlow,
                         checkArm64AtomD64Step,
@@ -834,7 +835,7 @@ theorem checkArm64AtomBlockInsnsSlow_mapCalleeStacks (atom : CodeAtom)
                                     rename_i disp
                                     have hNoR := checkArm64AtomNoRelocStep_none_of_br_bl_blr cc
                                       (some (frameChunksLocalBaseOffAt hints.frameBaseOff hints.chunks)) (.bl disp)
-                                      (Or.inr (Or.inl ⟨disp, rfl⟩)) st freeSlots remOps
+                                      (Or.inr (Or.inl ⟨disp, rfl⟩)) st freeSlots remOps hints.reqCpu
                                     simp [checkArm64AtomStackProbeSlow, checkArm64AtomD64Step,
                                       checkArm64AtomD64Prologue, checkArm64AtomD64Epilogue,
                                       checkArm64PrologueStpSimdD64Spill, checkArm64PrologueStrSimdD64Spill,
@@ -874,7 +875,7 @@ theorem checkArm64AtomBlockInsnsSlow_mapCalleeStacks (atom : CodeAtom)
                                       | none =>
                                           match checkArm64AtomNoRelocStep cc
                                               (some (frameChunksLocalBaseOffAt hints.frameBaseOff hints.chunks))
-                                              insn st freeSlots opsCur with
+                                              insn st freeSlots opsCur hints.reqCpu with
                                           | some (st', fs', opsRest) =>
                                               checkArm64AtomBlockInsnsSlow atom ccTable cc hints mcfg0 initFreeSlots term n (curOff + 4) st' fs' d64Spills opsRest
                                           | none =>
@@ -920,7 +921,7 @@ theorem checkArm64AtomBlockInsnsSlow_mapCalleeStacks (atom : CodeAtom)
                                       | none =>
                                           match checkArm64AtomNoRelocStep cc
                                               (some (frameChunksLocalBaseOffAt hints'.frameBaseOff hints'.chunks))
-                                              insn st freeSlots opsCur with
+                                              insn st freeSlots opsCur hints'.reqCpu with
                                           | some (st', fs', opsRest) =>
                                               checkArm64AtomBlockInsnsSlow atom ccTable cc hints' mcfg0 initFreeSlots term n (curOff + 4) st' fs' d64Spills opsRest
                                           | none =>
@@ -1017,7 +1018,7 @@ theorem checkArm64AtomBlockInsnsSlow_mapCalleeStacks (atom : CodeAtom)
                                         simp only [hGoM] at hTail ⊢
                                         cases hStep : checkArm64AtomNoRelocStep cc
                                             (some (frameChunksLocalBaseOffAt hints.frameBaseOff hints.chunks))
-                                            insn st freeSlots opsCur with
+                                            insn st freeSlots opsCur hints.reqCpu with
                                         | some res =>
                                             simp only [hStep] at hTail ⊢
                                             exact ihAll n (Nat.lt_succ_self n) (curOff + 4) res.1 res.2.1 d64Spills res.2.2 hTail
@@ -1063,7 +1064,7 @@ theorem checkArm64AtomBlockInsnsSlow_mapCalleeStacks (atom : CodeAtom)
                                           rename_i rn
                                           have hNoR := checkArm64AtomNoRelocStep_none_of_br_bl_blr cc
                                             (some (frameChunksLocalBaseOffAt hints.frameBaseOff hints.chunks)) (.blr rn)
-                                            (Or.inr (Or.inr ⟨rn, rfl⟩)) st freeSlots (op :: opsRest)
+                                            (Or.inr (Or.inr ⟨rn, rfl⟩)) st freeSlots (op :: opsRest) hints.reqCpu
                                           simp [checkArm64AtomSelfAdr,
                                             checkArm64AtomStackProbeSlow, checkArm64AtomD64Step,
                                             checkArm64AtomD64Prologue, checkArm64AtomD64Epilogue,

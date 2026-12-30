@@ -155,7 +155,8 @@ private theorem arm64CheckEntry_sound (ccTable : CallConvTable Arm64Loc) (hints 
 /-- Concrete AArch64 `L1BlockChecker` instance connecting `arm64CheckData`, `arm64L0Machine`,
     `arm64V4Arch`, and `arm64CfgCtx lm mcfgCode` in `LeakModel.erased` mode. -/
 def arm64L1BlockChecker (lm : LeakModel) [IsErasedLeakModel lm] (ccTable : CallConvTable Arm64Loc)
-    (hints : Arm64BlockHints) (mcfgCode : MachCFG Instr) :
+    (hints : Arm64BlockHints) (mcfgCode : MachCFG Instr)
+    (hCpu : arm64CfgSupportedBy .baseline mcfgCode = true := by decide) :
     L1BlockChecker AtomSep.SepProp arm64V4Arch Instr arm64L0Machine lm (arm64CfgCtx lm mcfgCode) where
   data := arm64CheckData lm ccTable hints mcfgCode
   ccTable := ccTable
@@ -168,6 +169,24 @@ def arm64L1BlockChecker (lm : LeakModel) [IsErasedLeakModel lm] (ccTable : CallC
     dsimp only [arm64CheckData] at hBlk
     rw [hCc] at hBlk
     exact checkArm64Block_sound lm cc mcfgCode mcfg hints.entryLocs hints.blkSpOff hints.blkSaved
+      hints.blkRetState hints.blkSpills blkId mb blk hBlk hCpu
+
+/-- Concrete AArch64 `L1BlockChecker` instance over `arm64CfgCtxCpu lm mcfgCode`, supporting
+    arbitrary optional CPU feature instructions (`FEAT_LSE`, `FEAT_SHA512`, `FEAT_AES`, etc.). -/
+def arm64L1BlockCheckerCpu (lm : LeakModel) [IsErasedLeakModel lm] (ccTable : CallConvTable Arm64Loc)
+    (hints : Arm64BlockHints) (mcfgCode : MachCFG Instr) :
+    L1BlockChecker AtomSep.SepProp arm64V4Arch Instr arm64L0Machine lm (arm64CfgCtxCpu lm mcfgCode) where
+  data := arm64CheckData lm ccTable hints mcfgCode
+  ccTable := ccTable
+  entryLocs := fun _ _ => hints.entryLocs
+  blkSpOff := fun _ _ => hints.blkSpOff
+  blkSaved := fun _ _ => hints.blkSaved
+  blkRetState := fun _ _ => hints.blkRetState
+  checkEntry_sound := fun mcfg fn h => arm64CheckEntry_sound ccTable hints mcfg fn h
+  checkBlock_sound := fun mcfg fn cc blkId mb blk hCc hBlk => by
+    dsimp only [arm64CheckData] at hBlk
+    rw [hCc] at hBlk
+    exact checkArm64Block_sound_cpu lm cc mcfgCode mcfg hints.entryLocs hints.blkSpOff hints.blkSaved
       hints.blkRetState hints.blkSpills blkId mb blk hBlk
 
 /-- Fuel-bounded whole-function AArch64 `L0 → L1` Cert 1 soundness theorem (supports cyclic CFGs
@@ -182,14 +201,15 @@ theorem arm64_l0ToL1_sound_of_check_fuel
     (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop)
     (entryArgs : List Val) (tr0 : List (AsmCore.Effect RegWidth)) (s0 : _root_.Arm64.State)
     (entryMb : MachBlock Instr) (hEntryMb : mcfg.blocks[mcfg.entry]? = some entryMb)
-    (fuel : Nat) :
+    (fuel : Nat)
+    (hCpu : arm64CfgSupportedBy .baseline mcfg = true := by decide) :
     (l1Ctx arm64L0Machine lm (arm64CfgCtx lm mcfg) ∗
       L1EntryRel arm64L0Machine lm cfg cc fs entryArgs tr0 s0 ∗
       wpFn arm64V4Arch lm envCtx cfg fn fs.ab post tailPost onExit entryArgs) ⊢
     arm64L0Machine.wpAtEff onExit entryMb.addr
       (L1FuelPost arm64L0Machine lm cfg cc mcfg fs hints.entryLocs hints.blkSpOff
         hints.blkSaved hints.blkRetState post tailPost) :=
-  l0ToL1_sound_of_check_fuel (arm64L1BlockChecker lm ccTable hints mcfg)
+  l0ToL1_sound_of_check_fuel (arm64L1BlockChecker lm ccTable hints mcfg hCpu)
     mcfg fn hChk cc hcc envCtx cfg fs post tailPost onExit entryArgs tr0 s0 entryMb hEntryMb fuel
 
 /-- Fuel-free whole-function AArch64 `L0 → L1` Cert 1 soundness theorem for forward-acyclic CFGs
@@ -204,13 +224,35 @@ theorem arm64_l0ToL1_sound_of_check_acyclic
     (post tailPost : List Val → AtomSep.SepProp)
     (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop)
     (entryArgs : List Val) (tr0 : List (AsmCore.Effect RegWidth)) (s0 : _root_.Arm64.State)
-    (entryMb : MachBlock Instr) (hEntryMb : mcfg.blocks[mcfg.entry]? = some entryMb) :
+    (entryMb : MachBlock Instr) (hEntryMb : mcfg.blocks[mcfg.entry]? = some entryMb)
+    (hCpu : arm64CfgSupportedBy .baseline mcfg = true := by decide) :
     (l1Ctx arm64L0Machine lm (arm64CfgCtx lm mcfg) ∗
       L1EntryRel arm64L0Machine lm cfg cc fs entryArgs tr0 s0 ∗
       wpFn arm64V4Arch lm envCtx cfg fn fs.ab post tailPost onExit entryArgs) ⊢
     arm64L0Machine.wpAtEff onExit entryMb.addr
       (L1ExitRel arm64L0Machine lm cfg cc fs post tailPost) :=
-  l0ToL1_sound_of_check_acyclic (arm64L1BlockChecker lm ccTable hints mcfg)
+  l0ToL1_sound_of_check_acyclic (arm64L1BlockChecker lm ccTable hints mcfg hCpu)
+    mcfg fn hAcyc hChk cc hcc envCtx cfg fs post tailPost onExit entryArgs tr0 s0 entryMb hEntryMb
+
+/-- Fuel-free whole-function AArch64 `L0 → L1` Cert 1 soundness theorem over `arm64CfgCtxCpu`,
+    supporting non-baseline CPU feature instructions without extra hypotheses. -/
+theorem arm64_l0ToL1_sound_of_check_acyclic_cpu
+    (lm : LeakModel) [IsErasedLeakModel lm] (ccTable : CallConvTable Arm64Loc) (hints : Arm64BlockHints)
+    (mcfg : MachCFG Instr) (fn : V4Fn)
+    (hAcyc : fnIsForwardAcyclic fn = true)
+    (hChk : checkL0L1 (arm64CheckData lm ccTable hints mcfg) mcfg fn = true)
+    (cc : CallConv Arm64Loc) (hcc : ccTable.lookup fn.cc = some cc)
+    (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg) (fs : FrameState Arm64Loc)
+    (post tailPost : List Val → AtomSep.SepProp)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop)
+    (entryArgs : List Val) (tr0 : List (AsmCore.Effect RegWidth)) (s0 : _root_.Arm64.State)
+    (entryMb : MachBlock Instr) (hEntryMb : mcfg.blocks[mcfg.entry]? = some entryMb) :
+    (l1Ctx arm64L0Machine lm (arm64CfgCtxCpu lm mcfg) ∗
+      L1EntryRel arm64L0Machine lm cfg cc fs entryArgs tr0 s0 ∗
+      wpFn arm64V4Arch lm envCtx cfg fn fs.ab post tailPost onExit entryArgs) ⊢
+    arm64L0Machine.wpAtEff onExit entryMb.addr
+      (L1ExitRel arm64L0Machine lm cfg cc fs post tailPost) :=
+  l0ToL1_sound_of_check_acyclic (arm64L1BlockCheckerCpu lm ccTable hints mcfg)
     mcfg fn hAcyc hChk cc hcc envCtx cfg fs post tailPost onExit entryArgs tr0 s0 entryMb hEntryMb
 
 /-- Sharded balanced-`ListForall2` fuel-bounded AArch64 `L0 → L1` Cert 1 soundness theorem for
@@ -226,14 +268,15 @@ theorem arm64_l0ToL1_sound_of_blocks_fuel
     (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop)
     (entryArgs : List Val) (tr0 : List (AsmCore.Effect RegWidth)) (s0 : _root_.Arm64.State)
     (entryMb : MachBlock Instr) (hEntryMb : mcfg.blocks[mcfg.entry]? = some entryMb)
-    (fuel : Nat) :
+    (fuel : Nat)
+    (hCpu : arm64CfgSupportedBy .baseline mcfg = true := by decide) :
     (l1Ctx arm64L0Machine lm (arm64CfgCtx lm mcfg) ∗
       L1EntryRel arm64L0Machine lm cfg cc fs entryArgs tr0 s0 ∗
       wpFn arm64V4Arch lm envCtx cfg fn fs.ab post tailPost onExit entryArgs) ⊢
     arm64L0Machine.wpAtEff onExit entryMb.addr
       (L1FuelPost arm64L0Machine lm cfg cc mcfg fs hints.entryLocs hints.blkSpOff
         hints.blkSaved hints.blkRetState post tailPost) :=
-  l0ToL1_sound_of_blocks_fuel (arm64L1BlockChecker lm ccTable hints mcfg)
+  l0ToL1_sound_of_blocks_fuel (arm64L1BlockChecker lm ccTable hints mcfg hCpu)
     mcfg fn hEntry hBlocks cc hcc envCtx cfg fs post tailPost onExit entryArgs tr0 s0
     entryMb hEntryMb fuel
 
@@ -250,13 +293,14 @@ theorem arm64_l0ToL1_sound_of_blocks_acyclic
     (post tailPost : List Val → AtomSep.SepProp)
     (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop)
     (entryArgs : List Val) (tr0 : List (AsmCore.Effect RegWidth)) (s0 : _root_.Arm64.State)
-    (entryMb : MachBlock Instr) (hEntryMb : mcfg.blocks[mcfg.entry]? = some entryMb) :
+    (entryMb : MachBlock Instr) (hEntryMb : mcfg.blocks[mcfg.entry]? = some entryMb)
+    (hCpu : arm64CfgSupportedBy .baseline mcfg = true := by decide) :
     (l1Ctx arm64L0Machine lm (arm64CfgCtx lm mcfg) ∗
       L1EntryRel arm64L0Machine lm cfg cc fs entryArgs tr0 s0 ∗
       wpFn arm64V4Arch lm envCtx cfg fn fs.ab post tailPost onExit entryArgs) ⊢
     arm64L0Machine.wpAtEff onExit entryMb.addr
       (L1ExitRel arm64L0Machine lm cfg cc fs post tailPost) :=
-  l0ToL1_sound_of_blocks_acyclic (arm64L1BlockChecker lm ccTable hints mcfg)
+  l0ToL1_sound_of_blocks_acyclic (arm64L1BlockChecker lm ccTable hints mcfg hCpu)
     mcfg fn hAcyc hEntry hBlocks cc hcc envCtx cfg fs post tailPost onExit entryArgs tr0 s0
     entryMb hEntryMb
 
@@ -271,13 +315,14 @@ theorem arm64_l0ToL1_sound_of_check_term
     (post tailPost : List Val → AtomSep.SepProp)
     (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop)
     (entryArgs : List Val) (tr0 : List (AsmCore.Effect RegWidth)) (s0 : _root_.Arm64.State)
-    (entryMb : MachBlock Instr) (hEntryMb : mcfg.blocks[mcfg.entry]? = some entryMb) :
+    (entryMb : MachBlock Instr) (hEntryMb : mcfg.blocks[mcfg.entry]? = some entryMb)
+    (hCpu : arm64CfgSupportedBy .baseline mcfg = true := by decide) :
     (l1Ctx arm64L0Machine lm (arm64CfgCtx lm mcfg) ∗
       L1EntryRel arm64L0Machine lm cfg cc fs entryArgs tr0 s0 ∗
       wpFnTerm arm64V4Arch lm envCtx cfg fn fs.ab post tailPost onExit entryArgs) ⊢
     arm64L0Machine.wpAtEff onExit entryMb.addr
       (L1ExitRel arm64L0Machine lm cfg cc fs post tailPost) :=
-  l0ToL1_sound_of_check_term (arm64L1BlockChecker lm ccTable hints mcfg)
+  l0ToL1_sound_of_check_term (arm64L1BlockChecker lm ccTable hints mcfg hCpu)
     mcfg fn hChk cc hcc envCtx cfg fs post tailPost onExit entryArgs tr0 s0 entryMb hEntryMb
 
 /-- Sharded balanced-`ListForall2` fuel-free cyclic total-correctness AArch64 `L0 → L1` Cert 1
@@ -292,15 +337,110 @@ theorem arm64_l0ToL1_sound_of_blocks_term
     (post tailPost : List Val → AtomSep.SepProp)
     (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop)
     (entryArgs : List Val) (tr0 : List (AsmCore.Effect RegWidth)) (s0 : _root_.Arm64.State)
-    (entryMb : MachBlock Instr) (hEntryMb : mcfg.blocks[mcfg.entry]? = some entryMb) :
+    (entryMb : MachBlock Instr) (hEntryMb : mcfg.blocks[mcfg.entry]? = some entryMb)
+    (hCpu : arm64CfgSupportedBy .baseline mcfg = true := by decide) :
     (l1Ctx arm64L0Machine lm (arm64CfgCtx lm mcfg) ∗
       L1EntryRel arm64L0Machine lm cfg cc fs entryArgs tr0 s0 ∗
       wpFnTerm arm64V4Arch lm envCtx cfg fn fs.ab post tailPost onExit entryArgs) ⊢
     arm64L0Machine.wpAtEff onExit entryMb.addr
       (L1ExitRel arm64L0Machine lm cfg cc fs post tailPost) :=
-  l0ToL1_sound_of_blocks_term (arm64L1BlockChecker lm ccTable hints mcfg)
+  l0ToL1_sound_of_blocks_term (arm64L1BlockChecker lm ccTable hints mcfg hCpu)
     mcfg fn hEntry hBlocks cc hcc envCtx cfg fs post tailPost onExit entryArgs tr0 s0
     entryMb hEntryMb
+
+/-! ## 4. Monitor-Tracked Cert 1 Soundness (`wpFnM` / `wpFnTermM`) -/
+
+/-- Pure computable monitor-tracked `L1CheckData Instr` for LL/SC (`LDXR` + `STXR`) functions. -/
+@[expose] def arm64CheckDataMon (lm : LeakModel) (ccTable : CallConvTable Arm64Loc)
+    (hints : Arm64BlockHints) (mcfgCode : MachCFG Instr) : L1CheckData Instr where
+  checkEntry := arm64CheckEntry ccTable hints
+  checkBlock := fun mcfg fn blkId mb blk =>
+    match ccTable.lookup fn.cc with
+    | none => false
+    | some cc =>
+        checkArm64BlockMon lm cc mcfgCode mcfg hints.entryLocs hints.blkSpOff hints.blkSaved
+          hints.blkRetState hints.blkSpills blkId mb blk
+
+private theorem arm64_allBlocksSimOkMon_of_checkL0L1
+    (lm : LeakModel) [IsErasedLeakModel lm] (ccTable : CallConvTable Arm64Loc) (hints : Arm64BlockHints)
+    (mcfg : MachCFG Instr) (fn : V4Fn)
+    (hChk : checkL0L1 (arm64CheckDataMon lm ccTable hints mcfg) mcfg fn = true)
+    (cc : CallConv Arm64Loc) (hcc : ccTable.lookup fn.cc = some cc)
+    (hCpu : arm64CfgSupportedBy .baseline mcfg = true) :
+    AllBlocksSimOkMon arm64L0Machine lm (arm64CfgCtx lm mcfg) cc mcfg fn
+      hints.entryLocs hints.blkSpOff hints.blkSaved hints.blkRetState := by
+  have hEntry : arm64CheckEntry ccTable hints mcfg fn = true := by
+    simp only [checkL0L1, arm64CheckDataMon, Bool.and_eq_true] at hChk
+    exact hChk.1
+  have ⟨_, _, _, _, _, _, _, _, hLen⟩ := arm64CheckEntry_sound ccTable hints mcfg fn hEntry
+  refine ⟨hLen, fun blkId mb blk hMb hBlk => ?_⟩
+  have hOk := ListForall2.getElem?_zipIdx
+    (l0L1BlocksOk_of_check (arm64CheckDataMon lm ccTable hints mcfg) mcfg fn hChk) hMb hBlk
+  dsimp only [arm64CheckDataMon] at hOk
+  rw [Nat.add_zero, hcc] at hOk
+  exact checkArm64BlockMon_sound lm cc mcfg mcfg hints.entryLocs hints.blkSpOff hints.blkSaved
+    hints.blkRetState hints.blkSpills blkId mb blk hOk hCpu
+
+/-- Monitor-tracked fuel-free whole-function AArch64 `L0 → L1` Cert 1 soundness theorem for
+    forward-acyclic LL/SC CFGs (`wpFnM`). -/
+theorem arm64_l0ToL1_sound_of_check_acyclic_mon
+    (lm : LeakModel) [IsErasedLeakModel lm] (ccTable : CallConvTable Arm64Loc) (hints : Arm64BlockHints)
+    (mcfg : MachCFG Instr) (fn : V4Fn)
+    (hAcyc : fnIsForwardAcyclic fn = true)
+    (hChk : checkL0L1 (arm64CheckDataMon lm ccTable hints mcfg) mcfg fn = true)
+    (cc : CallConv Arm64Loc) (hcc : ccTable.lookup fn.cc = some cc)
+    (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg) (fs : FrameState Arm64Loc)
+    (post tailPost : List Val → AtomSep.SepProp)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop)
+    (entryArgs : List Val) (tr0 : List (AsmCore.Effect RegWidth)) (s0 : _root_.Arm64.State)
+    (entryMb : MachBlock Instr) (hEntryMb : mcfg.blocks[mcfg.entry]? = some entryMb)
+    (hCpu : arm64CfgSupportedBy .baseline mcfg = true := by decide) :
+    (l1Ctx arm64L0Machine lm (arm64CfgCtx lm mcfg) ∗
+      L1EntryRel arm64L0Machine lm cfg cc fs entryArgs tr0 s0 ∗
+      wpFnM arm64V4Arch lm envCtx cfg fn fs.ab post tailPost onExit entryArgs) ⊢
+    arm64L0Machine.wpAtEff onExit entryMb.addr
+      (L1ExitRel arm64L0Machine lm cfg cc fs post tailPost) := by
+  have hEntry : arm64CheckEntry ccTable hints mcfg fn = true := by
+    simp only [checkL0L1, arm64CheckDataMon, Bool.and_eq_true] at hChk
+    exact hChk.1
+  have ⟨cc', hcc', hEnt, hLocs, hSp, hSaved, hRet, hNodup, _⟩ :=
+    arm64CheckEntry_sound ccTable hints mcfg fn hEntry
+  rw [hcc] at hcc'; cases hcc'
+  exact l0ToL1_sound_acyclic_mon arm64L0Machine lm (arm64CfgCtx lm mcfg) cc mcfg fn
+    hints.entryLocs hints.blkSpOff hints.blkSaved hints.blkRetState
+    hAcyc hEnt hLocs hSp hSaved hRet hNodup
+    (arm64_allBlocksSimOkMon_of_checkL0L1 lm ccTable hints mcfg fn hChk cc hcc hCpu)
+    envCtx cfg fs post tailPost onExit entryArgs tr0 s0 entryMb hEntryMb
+
+/-- Monitor-tracked fuel-free cyclic total-correctness whole-function AArch64 `L0 → L1` Cert 1
+    soundness theorem for LL/SC (`LDXR` + `STXR`) functions (`wpFnTermM`). -/
+theorem arm64_l0ToL1_sound_of_check_term_mon
+    (lm : LeakModel) [IsErasedLeakModel lm] (ccTable : CallConvTable Arm64Loc) (hints : Arm64BlockHints)
+    (mcfg : MachCFG Instr) (fn : V4Fn)
+    (hChk : checkL0L1 (arm64CheckDataMon lm ccTable hints mcfg) mcfg fn = true)
+    (cc : CallConv Arm64Loc) (hcc : ccTable.lookup fn.cc = some cc)
+    (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg) (fs : FrameState Arm64Loc)
+    (post tailPost : List Val → AtomSep.SepProp)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop)
+    (entryArgs : List Val) (tr0 : List (AsmCore.Effect RegWidth)) (s0 : _root_.Arm64.State)
+    (entryMb : MachBlock Instr) (hEntryMb : mcfg.blocks[mcfg.entry]? = some entryMb)
+    (hCpu : arm64CfgSupportedBy .baseline mcfg = true := by decide) :
+    (l1Ctx arm64L0Machine lm (arm64CfgCtx lm mcfg) ∗
+      L1EntryRel arm64L0Machine lm cfg cc fs entryArgs tr0 s0 ∗
+      wpFnTermM arm64V4Arch lm envCtx cfg fn fs.ab post tailPost onExit entryArgs) ⊢
+    arm64L0Machine.wpAtEff onExit entryMb.addr
+      (L1ExitRel arm64L0Machine lm cfg cc fs post tailPost) := by
+  have hEntry : arm64CheckEntry ccTable hints mcfg fn = true := by
+    simp only [checkL0L1, arm64CheckDataMon, Bool.and_eq_true] at hChk
+    exact hChk.1
+  have ⟨cc', hcc', hEnt, hLocs, hSp, hSaved, hRet, hNodup, _⟩ :=
+    arm64CheckEntry_sound ccTable hints mcfg fn hEntry
+  rw [hcc] at hcc'; cases hcc'
+  exact l0ToL1_sound_term_mon arm64L0Machine lm (arm64CfgCtx lm mcfg) cc mcfg fn
+    hints.entryLocs hints.blkSpOff hints.blkSaved hints.blkRetState
+    hEnt hLocs hSp hSaved hRet hNodup
+    (arm64_allBlocksSimOkMon_of_checkL0L1 lm ccTable hints mcfg fn hChk cc hcc hCpu)
+    envCtx cfg fs post tailPost onExit entryArgs tr0 s0 entryMb hEntryMb
 
 end ProofLib.Arm64.V4
 

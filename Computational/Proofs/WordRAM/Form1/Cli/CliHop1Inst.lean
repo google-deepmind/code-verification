@@ -975,6 +975,131 @@ theorem simulateQ_simMPrimAdv_cliAdapterHop1PureSat_eq (S : Setup) (ℓ : ℕ) (
 
 end ReSampledIfaceAndCodec
 
+private theorem hcost_lin_const {c k m x : ℕ} (h : c ≤ k) : c ≤ k + m * x :=
+  h.trans (Nat.le_add_right k (m * x))
+
+private theorem hcost_lin_var {k m x : ℕ} (hm : 1 ≤ m) : x ≤ k + m * x := by
+  calc x = 1 * x := (Nat.one_mul x).symm
+    _ ≤ m * x := Nat.mul_le_mul_right x hm
+    _ ≤ k + m * x := Nat.le_add_left _ _
+
+private theorem hcost_lin_mul {a k m x : ℕ} (hm : a ≤ m) : a * x ≤ k + m * x :=
+  (Nat.mul_le_mul_right x hm).trans (Nat.le_add_left _ _)
+
+private theorem hcost_lin_max {c a b k m x : ℕ}
+    (hc : c + 1 ≤ k) (ha : a ≤ (k - c - 1) + m * x) (hb : b ≤ (k - c - 1) + m * x) :
+    c + max a b + 1 ≤ k + m * x := by
+  have := Nat.max_le.mpr ⟨ha, hb⟩; omega
+
+private theorem hcost_lin_add_const_r {a b k m x : ℕ}
+    (hb : b ≤ k) (ha : a ≤ (k - b) + m * x) : a + b ≤ k + m * x := by omega
+
+private theorem hcost_lin_add_const_l {a b k m x : ℕ}
+    (ha : a ≤ k) (hb : b ≤ (k - a) + m * x) : a + b ≤ k + m * x := by omega
+
+private theorem hcost_lin_add_var_r {a k m x : ℕ}
+    (hm : 1 ≤ m) (ha : a ≤ k + (m - 1) * x) : a + x ≤ k + m * x := by
+  rcases m with _ | m; · omega
+  simp only [Nat.add_sub_cancel, Nat.add_mul, Nat.one_mul] at ha ⊢; omega
+
+private theorem hcost_lin_add_var_l {b k m x : ℕ}
+    (hm : 1 ≤ m) (hb : b ≤ k + (m - 1) * x) : x + b ≤ k + m * x := by
+  rcases m with _ | m; · omega
+  simp only [Nat.add_sub_cancel, Nat.add_mul, Nat.one_mul] at hb ⊢; omega
+
+private theorem hcost_lin_add_lin_r {a c k m x : ℕ}
+    (hc : c ≤ k) (hm : 1 ≤ m) (ha : a ≤ (k - c) + (m - 1) * x) :
+    a + (x + c) ≤ k + m * x := by
+  rcases m with _ | m; · omega
+  simp only [Nat.add_sub_cancel, Nat.add_mul, Nat.one_mul] at ha ⊢; omega
+
+private theorem hcost_lin_add_lin_r' {a c k m x : ℕ}
+    (hc : c ≤ k) (hm : 1 ≤ m) (ha : a ≤ (k - c) + (m - 1) * x) :
+    a + (c + x) ≤ k + m * x := by
+  rcases m with _ | m; · omega
+  simp only [Nat.add_sub_cancel, Nat.add_mul, Nat.one_mul] at ha ⊢; omega
+
+private theorem hcost_lin_add_mul_r {a p k m x : ℕ}
+    (hm : p ≤ m) (ha : a ≤ k + (m - p) * x) : a + p * x ≤ k + m * x := by
+  calc a + p * x ≤ (k + (m - p) * x) + p * x := Nat.add_le_add_right ha _
+    _ = k + ((m - p) + p) * x := by rw [Nat.add_mul, Nat.add_assoc]
+    _ = k + m * x := by rw [Nat.sub_add_cancel hm]
+
+private theorem hcost_lin_add_mul_l {b p k m x : ℕ}
+    (hm : p ≤ m) (hb : b ≤ k + (m - p) * x) : p * x + b ≤ k + m * x := by
+  rw [Nat.add_comm]; exact hcost_lin_add_mul_r hm hb
+
+private theorem hcost_lin_add_pmul_r {a p c k m x : ℕ}
+    (hc : c ≤ k) (hm : p ≤ m) (ha : a ≤ (k - c) + (m - p) * x) :
+    a + (p * x + c) ≤ k + m * x := by
+  calc a + (p * x + c) = (a + c) + p * x := by omega
+    _ ≤ ((k - c) + (m - p) * x + c) + p * x := Nat.add_le_add_right (Nat.add_le_add_right ha c) _
+    _ = k + ((m - p) + p) * x := by rw [Nat.add_mul]; omega
+    _ = k + m * x := by rw [Nat.sub_add_cancel hm]
+
+private theorem hcost_lin_add_pmul_l {b p c k m x : ℕ}
+    (hc : c ≤ k) (hm : p ≤ m) (hb : b ≤ (k - c) + (m - p) * x) :
+    (p * x + c) + b ≤ k + m * x := by
+  rw [Nat.add_comm]; exact hcost_lin_add_pmul_r hc hm hb
+
+private theorem hcost_lin_add_split {a b ka ma kb mb k m x : ℕ}
+    (hk : ka + kb ≤ k) (hm : ma + mb ≤ m)
+    (ha : a ≤ ka + ma * x) (hb : b ≤ kb + mb * x) : a + b ≤ k + m * x := by
+  calc a + b ≤ (ka + ma * x) + (kb + mb * x) := Nat.add_le_add ha hb
+    _ = (ka + kb) + (ma + mb) * x := by rw [Nat.add_mul]; omega
+    _ ≤ k + m * x := Nat.add_le_add hk (Nat.mul_le_mul_right x hm)
+
+private theorem hcost_d_const {c k d : ℕ} (h : c ≤ k) : c ≤ k + d :=
+  h.trans (Nat.le_add_right k d)
+
+private theorem hcost_d_max {c a b k d : ℕ}
+    (hc : c + 1 ≤ k) (ha : a ≤ (k - c - 1) + d) (hb : b ≤ (k - c - 1) + d) :
+    c + max a b + 1 ≤ k + d := by
+  have := Nat.max_le.mpr ⟨ha, hb⟩; omega
+
+private theorem hcost_d_add_r {a b k d : ℕ}
+    (hb : b ≤ k) (ha : a ≤ (k - b) + d) : a + b ≤ k + d := by omega
+
+private theorem hcost_d_add_l {a b k d : ℕ}
+    (ha : a ≤ k) (hb : b ≤ (k - a) + d) : a + b ≤ k + d := by omega
+
+private theorem hcost_add0_r {a b k : ℕ} (hb : b ≤ k) (ha : a ≤ k - b) : a + b ≤ k := by omega
+
+private theorem hcost_add0_l {a b k : ℕ} (ha : a ≤ k) (hb : b ≤ k - a) : a + b ≤ k := by omega
+
+local macro "solve_hop1_lin" : tactic =>
+  `(tactic| (
+    repeat' (first
+      | (refine hcost_lin_const ?_; decide)
+      | (refine hcost_lin_var ?_; decide)
+      | (refine hcost_lin_mul ?_; decide)
+      | (with_reducible refine hcost_lin_max ?_ ?_ ?_; decide)
+      | (with_reducible refine hcost_lin_add_const_r ?_ ?_; decide)
+      | (with_reducible refine hcost_lin_add_const_l ?_ ?_; decide)
+      | (with_reducible refine hcost_lin_add_var_r ?_ ?_; decide)
+      | (with_reducible refine hcost_lin_add_var_l ?_ ?_; decide)
+      | (with_reducible refine hcost_lin_add_lin_r ?_ ?_ ?_; decide; decide)
+      | (with_reducible refine hcost_lin_add_lin_r' ?_ ?_ ?_; decide; decide)
+      | (with_reducible refine hcost_lin_add_mul_r ?_ ?_; decide)
+      | (with_reducible refine hcost_lin_add_mul_l ?_ ?_; decide)
+      | (with_reducible refine hcost_lin_add_pmul_r ?_ ?_ ?_; decide; decide)
+      | (with_reducible refine hcost_lin_add_pmul_l ?_ ?_ ?_; decide; decide))))
+
+local macro "peel_hop1_d" : tactic =>
+  `(tactic| (
+    repeat' (first
+      | (refine hcost_d_const ?_; decide)
+      | (with_reducible refine hcost_d_max ?_ ?_ ?_; decide)
+      | (with_reducible refine hcost_d_add_r ?_ ?_; decide)
+      | (with_reducible refine hcost_d_add_l ?_ ?_; decide))))
+
+local macro "peel_hop1_0" : tactic =>
+  `(tactic| (
+    repeat' (first
+      | decide
+      | (with_reducible refine hcost_add0_r ?_ ?_; decide)
+      | (with_reducible refine hcost_add0_l ?_ ?_; decide))))
+
 /-! ## §2. Pure-Op Coverage (`hop1ExtraTbl`), 7-Tag `hop1ActiveTag`, & Static Bounds -/
 
 section StaticOpsAndDesc
@@ -1091,8 +1216,34 @@ private theorem hop1_stepBaseMirror_size_le (S : Setup) (ℓ : ℕ) (b : QueryBu
     (stepBaseMirrorHop1Expr S b drv kq kr).size ≤
       32 * drv.size + 32 * kq.size + 32 * kr.size + bits (M_id_on S b) + bits (M_spk_on S b) +
         bits (M_opk_on S b) + 2 * bits (M_send_on S b) + 4096 := by
-  dsimp [stepBaseMirrorHop1Expr, Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
-    Expr.v4, Expr.v5, Expr.v6]; omega
+  dsimp only [stepBaseMirrorHop1Expr, Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
+    Expr.v4, Expr.v5, Expr.v6]
+  let a := bits (M_id_on S b); let b' := bits (M_spk_on S b)
+  let c := bits (M_opk_on S b); let d := bits (M_send_on S b)
+  change (drv.size + (kq.size + kr.size + 1) + 1) + _ + 1 ≤ _
+  refine (Nat.add_le_add_right (Nat.add_le_add_left (?_ : _ ≤ a + b' + c + 2 * d + 4000) _) 1).trans ?_
+  · have h1 : ∀ {e1 e2 : ℕ}, e1 ≤ 200 + a → e2 ≤ b' + c + 2 * d + 3700 →
+        1 + 1 + 1 + e1 + e2 + 1 ≤ a + b' + c + 2 * d + 4000 := by
+      intro e1 e2 h1 h2; omega
+    refine h1 ?_ ?_
+    · peel_hop1_d; exact Nat.le_add_left a _
+    · have h2 : ∀ {e3 e4 : ℕ}, e3 ≤ 400 + b' → e4 ≤ c + 2 * d + 3200 →
+          1 + (1 + 1) + (1 + e3 + e4 + 1) + 1 ≤ b' + c + 2 * d + 3700 := by
+        intro e3 e4 h3 h4; omega
+      refine h2 ?_ ?_
+      · peel_hop1_d; exact Nat.le_add_left b' _
+      · have h3 : ∀ {e5 e6 : ℕ}, e5 ≤ 200 + c → e6 ≤ 2 * d + 2900 →
+            1 + e5 + e6 + 1 ≤ c + 2 * d + 3200 := by
+          intro e5 e6 h5 h6; omega
+        refine h3 ?_ ?_
+        · peel_hop1_d; exact Nat.le_add_left c _
+        · have h4 : ∀ {e7 e8 : ℕ}, e7 ≤ 400 + d → e8 ≤ 400 + d →
+              1 + e7 + (1 + e8 + (1 + 1) + 1) + 1 ≤ 2 * d + 2900 := by
+            intro e7 e8 h7 h8; omega
+          refine h4 ?_ ?_
+          · peel_hop1_d; exact Nat.le_add_left d _
+          · peel_hop1_d; exact Nat.le_add_left d _
+  · omega
 
 private theorem hop1_guardPromote_size_le (S : Setup) (ℓ : ℕ) (b : QueryBudget)
     {Γ₀ : List (Ty (e2eSig ℓ))}
@@ -1143,9 +1294,25 @@ private theorem cliAdapterHop1Prog_size_le_50000 {S : Setup} (hS : SetupFits32 S
       .sum (keyIndQT S) (sidT S), cliAdapterStateTy S ℓ,
       (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterCodec S ℓ).Q])
       (.snd (.snd .v4)) .v2
-    dsimp only [cliAdapterKiOrCtlArmHop1, isRoQueryExpr, cliQuery,
+    have hRo : (isRoQueryExpr (S := S) (ℓ := ℓ) (O := e2eAdapterOps ℓ x25519DecT x25519EncT)
+      (Γ := [keyIndQT S, .sum (keyIndQT S) (sidT S), cliAdapterStateTy S ℓ,
+        (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterCodec S ℓ).Q]) .v0).size ≤ 100 := by
+      dsimp only [isRoQueryExpr, Expr.size, Expr.v0]; decide
+    dsimp only [cliAdapterKiOrCtlArmHop1, cliQuery,
       Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface, e2eAdapterIface,
-      Comp.size, Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5] at hm hg ⊢
+      Comp.size, Expr.size] at hm hg ⊢
+    generalize (isRoQueryExpr (S := S) (ℓ := ℓ) (O := e2eAdapterOps ℓ x25519DecT x25519EncT)
+      (Γ := [keyIndQT S, .sum (keyIndQT S) (sidT S), cliAdapterStateTy S ℓ,
+        (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterCodec S ℓ).Q]) .v0).size = cRo at hRo ⊢
+    generalize (stepBaseMirrorHop1Expr S b (decT := x25519DecT) (encT := x25519EncT)
+      (Γ := [keyIndRT, keyIndQT S, .sum (keyIndQT S) (sidT S), cliAdapterStateTy S ℓ,
+        (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterCodec S ℓ).Q])
+      (.snd (.snd .v3)) .v1 .v0).size = cMir at hm ⊢
+    generalize (guardPromoteHop1Expr S b (decT := x25519DecT) (encT := x25519EncT)
+      (Γ := [.nat, .opt .nat, sidT S, .sum (keyIndQT S) (sidT S), cliAdapterStateTy S ℓ,
+        (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterCodec S ℓ).Q])
+      (.snd (.snd .v4)) .v2).size = cGrd at hg ⊢
+    dsimp only [Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5] at hm hg ⊢
     omega
   have hSm : (cliAdapterSmDispatch S ℓ x25519DecT x25519EncT).size ≤ 5000 := by
     have h6 := adapterCrArm_size S ℓ BHDRCtlQuery.startDR (bhCtlUnStart (S := S))
@@ -1155,9 +1322,11 @@ private theorem cliAdapterHop1Prog_size_le_50000 {S : Setup} (hS : SetupFits32 S
       capOkBytesExpr, cliQuery, Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface,
       e2eAdapterIface, adapterNoneSmRespExpr, Comp.size, Expr.size, size_adapterPureOp,
       E2EPureOp.opSize, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6]
-    rw [hb0, hbCap]; omega
+    rw [hb0, hbCap, h6]; decide
   dsimp only [CostedReduction.size, cliAdapterHop1Prog, cliToModelAdapterProg,
     cliAdapterHop1Handle, adapterNoneSmRespExpr, Comp.size, Expr.size, Expr.v0, Expr.v1]
+  generalize (cliAdapterKiOrCtlArmHop1 S ℓ b x25519DecT x25519EncT).size = cKi at h1 ⊢
+  generalize (cliAdapterSmDispatch S ℓ x25519DecT x25519EncT).size = cSm at hSm ⊢
   omega
 
 /-- Generic static-bounds theorem on abstract `(MP₀, R_orig)` (`O(1)` kernel checking). -/
@@ -1337,27 +1506,15 @@ section StepFuelAndQueryBudget
     Fin 2 → ℕ :=
   ![hop1KFuel0 S ℓ b qStart nIO + ramKindIO w nIO, hop1KFuel1 nIO + ramKindIO w nIO]
 
-private theorem add_max_le_of {c a b k : ℕ} (ha : c + a ≤ k) (hb : c + b ≤ k) :
-    c + max a b ≤ k := by
-  rcases le_total a b with h | h <;> [rwa [Nat.max_eq_right h]; rwa [Nat.max_eq_left h]]
-
-private theorem max_add_le_of {a b c k : ℕ} (ha : a + c ≤ k) (hb : b + c ≤ k) :
-    max a b + c ≤ k := by
-  rcases le_total a b with h | h <;> [rwa [Nat.max_eq_right h]; rwa [Nat.max_eq_left h]]
-
-local macro "solve_hop1_arm_cost" : tactic =>
-  `(tactic| (
-    simp only [Nat.add_assoc]
-    repeat' (first | refine max_le ?_ ?_ | refine add_max_le_of ?_ ?_ | refine max_add_le_of ?_ ?_)
-    all_goals omega))
-
 private theorem hop1_trArm_cost_le (S : Setup) (ℓ : ℕ) :
     (cliAdapterTrArm S ℓ x25519DecT x25519EncT).cost ≤ 512 + 4 * (ℓ / 32) := by
   dsimp only [cliAdapterTrArm, cliQuery,
     Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface, e2eAdapterIface,
     adapterNoneSmRespExpr, Comp.cost, Expr.cost, cost_adapterPureOp, E2EPureOp.cost,
     Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5]
-  solve_hop1_arm_cost
+  solve_hop1_lin
+  refine hcost_lin_add_split (ka := 100) (ma := 2) (kb := 300) (mb := 2) (by decide) (by decide) ?_ ?_ <;>
+    solve_hop1_lin
 
 private theorem hop1_chArm_cost_le (S : Setup) (ℓ : ℕ) :
     (cliAdapterChArm S ℓ x25519DecT x25519EncT).cost ≤ 512 + 5 * (ℓ / 32) := by
@@ -1365,7 +1522,9 @@ private theorem hop1_chArm_cost_le (S : Setup) (ℓ : ℕ) :
     Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface, e2eAdapterIface,
     adapterNoneSmRespExpr, Comp.cost, Expr.cost, cost_adapterPureOp, E2EPureOp.cost,
     Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6]
-  solve_hop1_arm_cost
+  solve_hop1_lin
+  refine hcost_lin_add_split (ka := 100) (ma := 3) (kb := 300) (mb := 2) (by decide) (by decide) ?_ ?_ <;>
+    solve_hop1_lin
 
 private theorem hop1_dlArm_cost_le (S : Setup) (ℓ : ℕ) :
     (cliAdapterDlArm S ℓ x25519DecT x25519EncT).cost ≤ 1024 + 4 * (ℓ / 32) := by
@@ -1375,7 +1534,7 @@ private theorem hop1_dlArm_cost_le (S : Setup) (ℓ : ℕ) :
     E2EPureOp.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6]
   rw [show bits (32 : ℕ+) = 6 by decide, show bits 0 = 1 by decide,
     show ((32 : ℕ+) : ℕ) = 32 from rfl]
-  solve_hop1_arm_cost
+  solve_hop1_lin
 
 private theorem hop1_ijArm_cost_le (S : Setup) (ℓ : ℕ) :
     (cliAdapterIjArm S ℓ x25519DecT x25519EncT).cost ≤ 1024 + 4 * (ℓ / 32) := by
@@ -1388,7 +1547,7 @@ private theorem hop1_ijArm_cost_le (S : Setup) (ℓ : ℕ) :
     E2EPureOp.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6]
   rw [show bits (32 : ℕ+) = 6 by decide, show bits 0 = 1 by decide, hBCap,
     show ((32 : ℕ+) : ℕ) = 32 from rfl]
-  solve_hop1_arm_cost
+  solve_hop1_lin
 
 private theorem cliAdapterSmDispatch_cost_le (S : Setup) (ℓ : ℕ) :
     (cliAdapterSmDispatch S ℓ x25519DecT x25519EncT).cost ≤ 226100 + 8 * (ℓ / 32) := by
@@ -1403,18 +1562,26 @@ private theorem cliAdapterSmDispatch_cost_le (S : Setup) (ℓ : ℕ) :
   generalize (cliAdapterIjArm S ℓ x25519DecT x25519EncT).cost = c5 at h5 ⊢
   generalize (adapterCrArm S ℓ BHDRCtlQuery.startDR (bhCtlUnStart (S := S))
     x25519DecT x25519EncT (drvMirrorTy S ℓ)).cost = c6 at h6 ⊢
+  have hm4 : max c5 c6 ≤ 226000 + 8 * (ℓ / 32) := Nat.max_le.mpr ⟨by omega, by omega⟩
+  have hm3 : max c4 (1 + max c5 c6 + 1) ≤ 226002 + 8 * (ℓ / 32) := Nat.max_le.mpr ⟨by omega, by omega⟩
+  have hm2 : max c3 (1 + max c4 (1 + max c5 c6 + 1) + 1) ≤ 226004 + 8 * (ℓ / 32) := Nat.max_le.mpr ⟨by omega, by omega⟩
+  have hm1 : max c2 (1 + max c3 (1 + max c4 (1 + max c5 c6 + 1) + 1) + 1) ≤ 226006 + 8 * (ℓ / 32) := Nat.max_le.mpr ⟨by omega, by omega⟩
   omega
 
 private theorem hop1_sidEqExpr_cost_le (S : Setup) (ℓ : ℕ) {Γ : List (Ty (e2eSig ℓ))}
     (s₁ s₂ : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) Γ (sidT S)) :
     (sidEqExpr s₁ s₂).cost ≤ s₁.cost + s₂.cost + 48 := by
-  dsimp [sidEqExpr, Expr.cost, cost_adapterPureOp, E2EPureOp.cost,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3]; omega
+  dsimp only [sidEqExpr, Expr.cost, cost_adapterPureOp, E2EPureOp.cost,
+    Expr.v0, Expr.v1, Expr.v2, Expr.v3]
+  refine (Nat.add_le_add_right (Nat.add_le_add_left (by decide : _ ≤ 45) _) 1).trans ?_
+  omega
 
 private theorem hop1_initRegIdExpr_cost_le (S : Setup) (ℓ : ℕ) {Γ : List (Ty (e2eSig ℓ))}
     (s : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) Γ (sidT S)) :
     (initRegIdExpr s).cost ≤ s.cost + 16 := by
-  dsimp [initRegIdExpr, Expr.cost, cost_adapterPureOp, E2EPureOp.cost, Expr.v0]; omega
+  dsimp only [initRegIdExpr, Expr.cost, cost_adapterPureOp, E2EPureOp.cost, Expr.v0]
+  refine (Nat.add_le_add_right (Nat.add_le_add_left (by decide : _ ≤ 13) _) 1).trans ?_
+  omega
 
 private theorem hop1_stepBaseMirror_cost_le (S : Setup) (ℓ : ℕ) (b : QueryBudget)
     {Γ : List (Ty (e2eSig ℓ))}
@@ -1424,8 +1591,13 @@ private theorem hop1_stepBaseMirror_cost_le (S : Setup) (ℓ : ℕ) (b : QueryBu
     (stepBaseMirrorHop1Expr S b drv kq kr).cost ≤
       drv.cost + kq.cost + kr.cost + bits (M_id_on S b) + bits (M_spk_on S b) +
         bits (M_opk_on S b) + 2 * bits (M_send_on S b) + 300 := by
-  dsimp [stepBaseMirrorHop1Expr, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
-    Expr.v4, Expr.v5, Expr.v6]; omega
+  dsimp only [stepBaseMirrorHop1Expr, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
+    Expr.v4, Expr.v5, Expr.v6]
+  let M := bits (M_id_on S b) + bits (M_spk_on S b) + bits (M_opk_on S b) + 2 * bits (M_send_on S b)
+  refine (Nat.add_le_add_right (Nat.add_le_add_left (?_ : _ ≤ 296 + M) _) 1).trans ?_
+  · peel_hop1_d
+    all_goals exact (by dsimp only [M]; omega : _ ≤ M).trans (Nat.le_add_left M _)
+  · dsimp only [M]; omega
 
 private theorem hop1_guardPromote_cost_le (S : Setup) (ℓ : ℕ) (b : QueryBudget)
     {Γ₀ : List (Ty (e2eSig ℓ))}
@@ -1440,13 +1612,34 @@ private theorem hop1_guardPromote_cost_le (S : Setup) (ℓ : ℕ) (b : QueryBudg
   have hR0 := hop1_initRegIdExpr_cost_le S ℓ
     (Γ := .prod (.prod (FinT S.N_id) (FinT S.N_recv)) (.prod (PB 32) (PB 1568)) ::
       .prod (sidT S) (.prod bundleT hdrT) :: .prod (drvMirrorTy S ℓ) (sidT S) :: Γ₀) (.snd .v2)
-  dsimp [guardPromoteHop1Expr, opkOkPredExpr, Expr.cost, cost_adapterPureOp, E2EPureOp.cost,
+  dsimp only [guardPromoteHop1Expr, opkOkPredExpr, Expr.cost, cost_adapterPureOp, E2EPureOp.cost,
     Expr.v0, Expr.v1, Expr.v2, Expr.v3] at hS0 hR0 ⊢
-  have hSendMul := Nat.mul_le_mul_left (M_send_on S b)
-    (show (sidEqExpr (S := S) (ℓ := ℓ) (decT := x25519DecT) (encT := x25519EncT)
-      (Γ := .prod (sidT S) (.prod bundleT hdrT) :: .prod (drvMirrorTy S ℓ) (sidT S) :: Γ₀)
-      (Expr.var Var.zero).fst (Expr.var (Var.succ Var.zero)).snd).cost + 1 ≤ 64 by omega)
-  rw [Nat.mul_comm (M_send_on S b) 64] at hSendMul; omega
+  generalize (sidEqExpr (S := S) (ℓ := ℓ) (decT := x25519DecT) (encT := x25519EncT)
+    (Γ := .prod (sidT S) (.prod bundleT hdrT) :: .prod (drvMirrorTy S ℓ) (sidT S) :: Γ₀)
+    (Expr.var Var.zero).fst (Expr.var (Var.succ Var.zero)).snd).cost = cSid at hS0 ⊢
+  generalize (initRegIdExpr (S := S) (ℓ := ℓ) (decT := x25519DecT) (encT := x25519EncT)
+    (Γ := .prod (.prod (FinT S.N_id) (FinT S.N_recv)) (.prod (PB 32) (PB 1568)) ::
+      .prod (sidT S) (.prod bundleT hdrT) :: .prod (drvMirrorTy S ℓ) (sidT S) :: Γ₀)
+    (Expr.var (Var.succ (Var.succ Var.zero))).snd).cost = cReg at hR0 ⊢
+  have hSendMul : M_send_on S b * (cSid + 1) ≤ 64 * M_send_on S b := by
+    rw [Nat.mul_comm 64]; exact Nat.mul_le_mul_left _ (by omega)
+  rw [show ((32 : ℕ+) : ℕ) = 32 from rfl, show ((1568 : ℕ+) : ℕ) = 1568 from rfl]
+  simp only [Nat.reduceAdd] at hS0 hR0 ⊢
+  generalize M_send_on S b * (cSid + 1) = tSend at hSendMul ⊢
+  have hm3 : max (cReg + (5 + (cReg + 3 + 1) + 1) + 1 + 1 + 1 + 1) 1 ≤ 50 :=
+    Nat.max_le.mpr ⟨by omega, by decide⟩
+  have hm2 : max 1 (5 + M_opk_on S b * 143 + 1) ≤ 6 + 160 * M_opk_on S b :=
+    Nat.max_le.mpr ⟨by omega, by omega⟩
+  have hm1 : max 1 (3 + M_id_on S b * 81 + 1 + (8 + max 1 (5 + M_opk_on S b * 143 + 1) + 1) + 1 +
+      max (cReg + (5 + (cReg + 3 + 1) + 1) + 1 + 1 + 1 + 1) 1 + 1) ≤
+      96 * M_id_on S b + 160 * M_opk_on S b + 77 :=
+    Nat.max_le.mpr ⟨by omega, by omega⟩
+  have hm0 : max 1 (4 + M_spk_on S b * 3256 + 1 +
+      max 1 (3 + M_id_on S b * 81 + 1 + (8 + max 1 (5 + M_opk_on S b * 143 + 1) + 1) + 1 +
+        max (cReg + (5 + (cReg + 3 + 1) + 1) + 1 + 1 + 1 + 1) 1 + 1) + 1) ≤
+      3300 * M_spk_on S b + 96 * M_id_on S b + 160 * M_opk_on S b + 92 :=
+    Nat.max_le.mpr ⟨by omega, by omega⟩
+  omega
 
 private theorem cliAdapterHop1Handle_cost_le_P_on (S : Setup) (ℓ : ℕ) (b : QueryBudget)
     (qStart : ℕ) :
@@ -1467,9 +1660,39 @@ private theorem cliAdapterHop1Handle_cost_le_P_on (S : Setup) (ℓ : ℕ) (b : Q
       .sum (keyIndQT S) (sidT S), cliAdapterStateTy S ℓ,
       (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterCodec S ℓ).Q])
       (.snd (.snd .v4)) .v2
-    dsimp only [cliAdapterKiOrCtlArmHop1, isRoQueryExpr, cliQuery,
+    have hRo : (isRoQueryExpr (S := S) (ℓ := ℓ) (O := e2eAdapterOps ℓ x25519DecT x25519EncT)
+      (Γ := [keyIndQT S, .sum (keyIndQT S) (sidT S), cliAdapterStateTy S ℓ,
+        (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterCodec S ℓ).Q]) .v0).cost ≤ 100 := by
+      dsimp only [isRoQueryExpr, Expr.cost, Expr.v0]; decide
+    dsimp only [cliAdapterKiOrCtlArmHop1, cliQuery,
       Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterIface, e2eAdapterIface,
-      Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5] at hm hg ⊢
+      Comp.cost, Expr.cost] at hm hg ⊢
+    generalize (isRoQueryExpr (S := S) (ℓ := ℓ) (O := e2eAdapterOps ℓ x25519DecT x25519EncT)
+      (Γ := [keyIndQT S, .sum (keyIndQT S) (sidT S), cliAdapterStateTy S ℓ,
+        (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterCodec S ℓ).Q]) .v0).cost = cRo at hRo ⊢
+    generalize (stepBaseMirrorHop1Expr S b (decT := x25519DecT) (encT := x25519EncT)
+      (Γ := [keyIndRT, keyIndQT S, .sum (keyIndQT S) (sidT S), cliAdapterStateTy S ℓ,
+        (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterCodec S ℓ).Q])
+      (.snd (.snd .v3)) .v1 .v0).cost = cMir at hm ⊢
+    generalize (guardPromoteHop1Expr S b (decT := x25519DecT) (encT := x25519EncT)
+      (Γ := [.nat, .opt .nat, sidT S, .sum (keyIndQT S) (sidT S), cliAdapterStateTy S ℓ,
+        (Computational.Proofs.E2E.Dsl.CliAdapterCostedDefs.e2eBhAdapterCodec S ℓ).Q])
+      (.snd (.snd .v4)) .v2).cost = cGrd at hg ⊢
+    dsimp only [Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5] at hm hg ⊢
+    simp only [Nat.reduceAdd] at hm hg ⊢
+    have hL : cRo + max 12 (15 + cMir) + 1 ≤
+        1200 + 64 * M_send_on S b + 3300 * M_spk_on S b + 96 * M_id_on S b + 160 * M_opk_on S b +
+          bits (M_id_on S b) + bits (M_spk_on S b) + bits (M_opk_on S b) + 2 * bits (M_send_on S b) := by
+      have : max 12 (15 + cMir) ≤ 15 + (3 + 1 + 1 + bits (M_id_on S b) + bits (M_spk_on S b) +
+          bits (M_opk_on S b) + 2 * bits (M_send_on S b) + 300) := Nat.max_le.mpr ⟨by omega, by omega⟩
+      omega
+    have hR : 1 + 1 + (1 + max 10 (cGrd + max 12 146 + 1) + 1) + 1 ≤
+        1200 + 64 * M_send_on S b + 3300 * M_spk_on S b + 96 * M_id_on S b + 160 * M_opk_on S b +
+          bits (M_id_on S b) + bits (M_spk_on S b) + bits (M_opk_on S b) + 2 * bits (M_send_on S b) := by
+      have : max 12 146 = 146 := by decide
+      have : max 10 (cGrd + max 12 146 + 1) ≤ cGrd + 147 := Nat.max_le.mpr ⟨by omega, by omega⟩
+      omega
+    have hTop := Nat.max_le.mpr ⟨hL, hR⟩
     omega
   have hSmC := cliAdapterSmDispatch_cost_le S ℓ
   have hBitsLog : ∀ x y : ℕ, x ≤ y → bits x ≤ Nat.log 2 y + 1 := fun _ _ h => by
@@ -1483,6 +1706,48 @@ private theorem cliAdapterHop1Handle_cost_le_P_on (S : Setup) (ℓ : ℕ) (b : Q
     · subst h0; decide
     · have := Nat.log_lt_self 2 h0; omega
   dsimp only [cliAdapterHop1Handle, adapterNoneSmRespExpr, Comp.cost, Expr.cost, Expr.v0, Expr.v1]
+  simp only [Nat.reduceAdd]
+  generalize (cliAdapterKiOrCtlArmHop1 S ℓ b x25519DecT x25519EncT).cost = cKi at hKiC ⊢
+  generalize (cliAdapterSmDispatch S ℓ x25519DecT x25519EncT).cost = cSm at hSmC ⊢
+  generalize bits qStart = bq at hbq ⊢
+  have hBsum : bits (M_id_on S b) + bits (M_spk_on S b) + bits (M_opk_on S b) + 2 * bits (M_send_on S b) ≤
+      Nat.log 2 S.N_id + Nat.log 2 S.N_spk_tot + Nat.log 2 S.N_opk_tot + 2 * Nat.log 2 S.N_send_tot + 5 := by
+    omega
+  set B := 2 ^ 6 * (2 * M_id_on S b + 56 * M_spk_on S b + 3 * M_opk_on S b + 2 * M_send_on S b +
+    2 * Nat.log 2 S.N_id + 8 * Nat.log 2 S.N_spk_tot +
+    2 * Nat.log 2 S.N_opk_tot + 2 * Nat.log 2 S.N_send_tot + 4 * qStart + 4 * ℓ + 2 ^ 12)
+  have hKiB : cKi + 2 ≤ B := by
+    have hM : 64 * M_send_on S b + 3300 * M_spk_on S b + 96 * M_id_on S b + 160 * M_opk_on S b ≤
+        64 * (2 * M_id_on S b + 56 * M_spk_on S b + 3 * M_opk_on S b + 2 * M_send_on S b) := by
+      generalize M_id_on S b = a; generalize M_spk_on S b = b1
+      generalize M_opk_on S b = c; generalize M_send_on S b = d; omega
+    have hL : Nat.log 2 S.N_id + Nat.log 2 S.N_spk_tot + Nat.log 2 S.N_opk_tot + 2 * Nat.log 2 S.N_send_tot ≤
+        64 * (2 * Nat.log 2 S.N_id + 8 * Nat.log 2 S.N_spk_tot +
+          2 * Nat.log 2 S.N_opk_tot + 2 * Nat.log 2 S.N_send_tot) := by
+      generalize Nat.log 2 S.N_id = a; generalize Nat.log 2 S.N_spk_tot = b1
+      generalize Nat.log 2 S.N_opk_tot = c; generalize Nat.log 2 S.N_send_tot = d; omega
+    have hC : 1207 ≤ 64 * 2 ^ 12 := by decide
+    have hExpand : 64 * (2 * M_id_on S b + 56 * M_spk_on S b + 3 * M_opk_on S b + 2 * M_send_on S b) +
+        64 * (2 * Nat.log 2 S.N_id + 8 * Nat.log 2 S.N_spk_tot +
+          2 * Nat.log 2 S.N_opk_tot + 2 * Nat.log 2 S.N_send_tot) + 64 * 2 ^ 12 ≤ B := by
+      rw [← Nat.mul_add, ← Nat.mul_add]
+      refine Nat.mul_le_mul_left 64 ?_
+      generalize M_id_on S b = a1; generalize M_spk_on S b = a2
+      generalize M_opk_on S b = a3; generalize M_send_on S b = a4
+      generalize Nat.log 2 S.N_id = b1; generalize Nat.log 2 S.N_spk_tot = b2
+      generalize Nat.log 2 S.N_opk_tot = b3; generalize Nat.log 2 S.N_send_tot = b4
+      omega
+    omega
+  have hSmB : (2 + bq + 1) + max cSm 11 + 1 + 2 ≤ B := by
+    have hmSm : max cSm 11 ≤ 226100 + 8 * (ℓ / 32) := Nat.max_le.mpr ⟨hSmC, by omega⟩
+    have hB0 : 64 * (4 * qStart + 4 * ℓ + 2 ^ 12) ≤ B := by
+      refine Nat.mul_le_mul_left 64 ?_
+      generalize 2 * M_id_on S b + 56 * M_spk_on S b + 3 * M_opk_on S b + 2 * M_send_on S b +
+        2 * Nat.log 2 S.N_id + 8 * Nat.log 2 S.N_spk_tot +
+        2 * Nat.log 2 S.N_opk_tot + 2 * Nat.log 2 S.N_send_tot = W; omega
+    have hDiv : 8 * (ℓ / 32) ≤ ℓ := by omega
+    omega
+  have hMax := Nat.max_le.mpr ⟨Nat.le_sub_of_add_le hKiB, Nat.le_sub_of_add_le hSmB⟩
   omega
 
 /-- Simultaneous uniform + split per-kind cost bound (`≤ 2 * cliAdapterStepCostMin`). -/
@@ -1499,17 +1764,27 @@ theorem hop1_split_cost_le_two_stepCostMin (S : Setup) (ℓ : ℕ) (b : QueryBud
       2 * Nat.log 2 S.N_id + 8 * Nat.log 2 S.N_spk_tot + 2 * Nat.log 2 S.N_opk_tot +
       2 * Nat.log 2 S.N_send_tot + 4 * qStart + 4 * ℓ + 2 ^ 12
   let P_inner := mkInner mOn; let U_inner := mkInner b.q_total
-  have hPU : P_inner ≤ U_inner := by dsimp only [P_inner, U_inner, mkInner, mOn]; omega
+  have hPU : P_inner ≤ U_inner := by
+    have hm : mOn ≤ b.q_total := Nat.min_le_right _ _
+    have h1 := Nat.mul_le_mul_left 2 (min_le_min_right S.N_id hm)
+    have h2 := Nat.mul_le_mul_left 56 (min_le_min_right S.N_spk_tot hm)
+    have h3 := Nat.mul_le_mul_left 3 (min_le_min_right S.N_opk_tot hm)
+    have h4 := Nat.mul_le_mul_left 2 (min_le_min_right S.N_send_tot hm)
+    exact Nat.add_le_add_right (Nat.add_le_add_right (Nat.add_le_add_right (Nat.add_le_add_right
+      (Nat.add_le_add_right (Nat.add_le_add_right (Nat.add_le_add_right
+        (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add h1 h2) h3) h4) _) _) _) _) _) _) _
   have hc0Eq : bhKindCounts b qStart qDR 0 = mOn + qStart + qDR := by simp [bhKindCounts, mOn]
   have hc1Eq : bhKindCounts b qStart qDR 1 = min b.q_ro b.q_total := by simp [bhKindCounts]
-  have hc0 : mOn + qStart + qDR ≤ b.q_total + qStart + qDR := by dsimp only [mOn]; omega
-  have hc1 : min b.q_ro b.q_total ≤ b.q_total + qStart + qDR := by omega
+  have hc0 : mOn + qStart + qDR ≤ b.q_total + qStart + qDR :=
+    Nat.add_le_add_right (Nat.add_le_add_right (Nat.min_le_right _ _) _) _
+  have hc1 : min b.q_ro b.q_total ≤ b.q_total + qStart + qDR :=
+    (Nat.min_le_right _ _).trans (Nat.le_add_right _ _ |>.trans (Nat.le_add_right _ _))
   have hPpos : 2 ^ 12 ≤ P_inner := Nat.le_add_left (2 ^ 12) _
   have hIF : (cliAdapterHop1Prog S ℓ b qStart x25519DecT x25519EncT).init.cost +
       (cliAdapterHop1Prog S ℓ b qStart x25519DecT x25519EncT).finish.cost ≤ 2 ^ 6 * P_inner :=
     (Nat.add_le_add (init_cost_cliToModelAdapterProg (S := S) (ℓ := ℓ) x25519DecT x25519EncT)
       (finish_cost_cliToModelAdapterProg (S := S) (ℓ := ℓ) x25519DecT x25519EncT)).trans
-      ((by norm_num : 24 + 4 ≤ 2 ^ 6 * 2 ^ 12).trans (Nat.mul_le_mul_left (2 ^ 6) hPpos))
+      ((by decide : 24 + 4 ≤ 2 ^ 6 * 2 ^ 12).trans (Nat.mul_le_mul_left (2 ^ 6) hPpos))
   have hH : (cliAdapterHop1Prog S ℓ b qStart x25519DecT x25519EncT).handle.cost ≤ 2 ^ 6 * P_inner :=
     cliAdapterHop1Handle_cost_le_P_on S ℓ b qStart
   have hSplit : ∀ {ic fc hc c0 c1 qTot}, ic + fc ≤ 2 ^ 6 * P_inner → hc ≤ 2 ^ 6 * P_inner →
@@ -1518,17 +1793,26 @@ theorem hop1_split_cost_le_two_stepCostMin (S : Setup) (ℓ : ℕ) (b : QueryBud
       (ic + fc) + c0 * hc + c1 * 200 ≤ 2 * (2 ^ 6 * (qTot + 1) * U_inner) := by
     intro ic fc hc c0 c1 qTot hif hhc hc0' hc1'
     refine ⟨?_, ?_⟩
-    · have hOn : (ic + fc) + c0 * hc ≤ 2 ^ 6 * (c0 + 1) * P_inner :=
-        (Nat.add_le_add hif (Nat.mul_le_mul_left c0 hhc)).trans (le_of_eq (by ring))
-      exact Nat.add_le_add hOn (by omega)
-    · have hSum : (ic + fc) + c0 * hc + c1 * 200 ≤ 2 * (2 ^ 6 * (qTot + 1) * P_inner) := by
+    · have hOn : (ic + fc) + c0 * hc ≤ 2 ^ 6 * (c0 + 1) * P_inner := by
+        calc (ic + fc) + c0 * hc ≤ 2 ^ 6 * P_inner + c0 * (2 ^ 6 * P_inner) :=
+              Nat.add_le_add hif (Nat.mul_le_mul_left c0 hhc)
+          _ = (c0 + 1) * (2 ^ 6 * P_inner) := by rw [Nat.add_mul, Nat.one_mul, Nat.add_comm]
+          _ = 2 ^ 6 * (c0 + 1) * P_inner := by rw [← Nat.mul_assoc, Nat.mul_comm (c0 + 1) (2 ^ 6)]
+      exact Nat.add_le_add hOn (by rw [Nat.mul_comm (2 ^ 12)]; exact Nat.mul_le_mul_left c1 (by decide))
+    · have h200 : 200 ≤ 2 ^ 6 * P_inner :=
+        (by decide : 200 ≤ 2 ^ 6 * 2 ^ 12).trans (Nat.mul_le_mul_left (2 ^ 6) hPpos)
+      have hSum : (ic + fc) + c0 * hc + c1 * 200 ≤ 2 * (2 ^ 6 * (qTot + 1) * P_inner) := by
         calc (ic + fc) + c0 * hc + c1 * 200
             ≤ 2 ^ 6 * P_inner + qTot * (2 ^ 6 * P_inner) + qTot * (2 ^ 6 * P_inner) :=
               Nat.add_le_add (Nat.add_le_add hif (Nat.mul_le_mul hc0' hhc))
-                (Nat.mul_le_mul hc1' (by omega))
-          _ ≤ 2 * (2 ^ 6 * P_inner) + qTot * (2 ^ 6 * P_inner) + qTot * (2 ^ 6 * P_inner) :=
-              Nat.add_le_add_right (Nat.add_le_add_right (by omega) _) _
-          _ = 2 * (2 ^ 6 * (qTot + 1) * P_inner) := by ring
+                (Nat.mul_le_mul hc1' h200)
+          _ ≤ 2 ^ 6 * P_inner + 2 ^ 6 * P_inner + qTot * (2 ^ 6 * P_inner) + qTot * (2 ^ 6 * P_inner) := by
+              have := Nat.le_add_right (2 ^ 6 * P_inner) (2 ^ 6 * P_inner)
+              exact Nat.add_le_add_right (Nat.add_le_add_right this _) _
+          _ = 2 * (2 ^ 6 * (qTot + 1) * P_inner) := by
+              have hQ : 2 ^ 6 * (qTot + 1) * P_inner = qTot * (2 ^ 6 * P_inner) + 2 ^ 6 * P_inner := by
+                rw [Nat.mul_comm (2 ^ 6) (qTot + 1), Nat.mul_assoc, Nat.add_mul, Nat.one_mul]
+              rw [Nat.two_mul, hQ]; omega
       exact hSum.trans (Nat.mul_le_mul_left 2 (Nat.mul_le_mul_left _ hPU))
   obtain ⟨hLeByKind0, hLeTwoUnif0⟩ := hSplit hIF hH hc0 hc1
   show _ ≤ 2 * cliAdapterStepCostMin S ℓ b qStart qDR

@@ -12,7 +12,6 @@ module
 public import VerifiedLibraries.RustStd.Proofs.Collections.BTreeSetDefs
 import ProofLib.Arm64.Sep.Tactics
 import ProofLib.Core.Pure.Bytes
-import ProofLib.Arm64.IPM
 
 /-!
 # Pure & Spatial Helpers for `remove_leaf_kv<usize, SetValZST>` (`BTreeRemoveLeafKvLoop`)
@@ -718,7 +717,7 @@ theorem rustBTreeNodeAt_usize_hdr_focus (block : BitVec 64 → Nat → SepProp)
            ptsToU16 (nodePtr + 98#64) .full (BitVec.ofNat 16 entries.length) ∗ rest) := by
         rw [rustBTreeNodeAt_leaf_eq, rustBTreeLeafAt_usize_eq, btreeNodeDataAt_usize_eq]
         dsimp only [rest, remOptParentIdxAt]
-        cases pIdx? <;> dsimp only <;> (ipm enter; ipm frame!)
+        cases pIdx? <;> dsimp only [] <;> sep_perm
       refine Entails.trans hOpen (pure_sepConj_elim_left fun ⟨hne, hal, h104, hle⟩ => ?_)
       have hClose :
           (ptsToU64 nodePtr .full parentPtr ∗
@@ -729,7 +728,7 @@ theorem rustBTreeNodeAt_usize_hdr_focus (block : BitVec 64 → Nat → SepProp)
         rw [rustBTreeNodeAt_leaf_eq, rustBTreeLeafAt_usize_eq, btreeNodeDataAt_usize_eq]
         refine Entails.trans (by
           dsimp only [rest, remOptParentIdxAt]
-          cases pIdx? <;> dsimp only <;> (ipm enter; ipm frame!) : _ ⊢
+          cases pIdx? <;> dsimp only [] <;> sep_perm : _ ⊢
             block nodePtr 104 ∗
             (ptsToU64 nodePtr .full parentPtr ∗
              (match pIdx? with | none => ptsToUninit (nodePtr + 96#64) 2 | some idx => ptsToU16 (nodePtr + 96#64) .full (BitVec.ofNat 16 idx)) ∗
@@ -775,7 +774,7 @@ theorem rustBTreeNodeAt_usize_hdr_focus (block : BitVec 64 → Nat → SepProp)
            ptsToU16 (nodePtr + 98#64) .full (BitVec.ofNat 16 entries.length) ∗ rest) := by
         rw [rustBTreeInternalAt_usize_eq, btreeNodeDataAt_usize_eq]
         dsimp only [rest, remOptParentIdxAt]
-        cases pIdx? <;> dsimp only <;> (ipm enter; ipm frame!)
+        cases pIdx? <;> dsimp only [] <;> sep_perm
       refine Entails.trans hOpen (pure_sepConj_elim_left fun ⟨hne, hal, h104, hle⟩ =>
         pure_sepConj_elim_left fun hIntP => ?_)
       have hClose :
@@ -790,7 +789,7 @@ theorem rustBTreeNodeAt_usize_hdr_focus (block : BitVec 64 → Nat → SepProp)
         refine pure_sepConj_intro_left hIntP ?_
         refine Entails.trans (by
           dsimp only [rest, remOptParentIdxAt]
-          cases pIdx? <;> dsimp only <;> (ipm enter; ipm frame!) : _ ⊢
+          cases pIdx? <;> dsimp only [] <;> sep_perm : _ ⊢
             block nodePtr 200 ∗
             (ptsToU64 nodePtr .full parentPtr ∗
              (match pIdx? with | none => ptsToUninit (nodePtr + 96#64) 2 | some idx => ptsToU16 (nodePtr + 96#64) .full (BitVec.ofNat 16 idx)) ∗
@@ -1141,7 +1140,7 @@ theorem rustBTreeInternalAt_focus_pair (block : BitVec 64 → Nat → SepProp)
        by simpa only [List.length_append, List.length_cons] using hCElen, h200⟩ ?_
     refine Entails.trans (by
       dsimp only [frameCore, remOptParentIdxAt]
-      cases gpi <;> (ipm enter; ipm frame!) : _ ⊢
+      cases gpi <;> dsimp only [] <;> sep_perm : _ ⊢
         block parentPtr 200 ∗
         (ptsToU64 parentPtr .full gp ∗
          (match gpi with | none => ptsToUninit (parentPtr + 96#64) 2 | some idx => ptsToU16 (parentPtr + 96#64) .full (BitVec.ofNat 16 idx)) ∗
@@ -1166,7 +1165,7 @@ theorem rustBTreeInternalAt_focus_pair (block : BitVec 64 → Nat → SepProp)
       (pure_sepConj_intro_left ⟨hne, hal, h104, hcap⟩ (by cases gpi <;> dsimp only <;> sep_perm)))
   · rw [hKSplit sep, hESplit, hCSplit left right]
     dsimp only [frameCore, remOptParentIdxAt]
-    cases gpi <;> (ipm enter; ipm frame!)
+    cases gpi <;> dsimp only [] <;> sep_perm
 
 /-- Split a leaf node's keys at `idx` (`idx < leafEntries.length`) to isolate the key at `idx`
     and the suffix `[idx .. len)` for Block 0's `memmove` left-shift by 8 bytes, together with a
@@ -1311,7 +1310,7 @@ theorem rustBTreeLeafAt_usize_remove_focus (block : BitVec 64 → Nat → SepPro
       (by cases parentIdx? <;> dsimp only <;> sep_perm))
   · rw [hKSplit]
     dsimp only [rest, remOptParentIdxAt]
-    cases parentIdx? <;> (ipm enter; ipm frame!)
+    cases parentIdx? <;> dsimp only [] <;> sep_perm
 
 /-- Reassemble `RustBTreeInternalAt` for a parent node after removing separator at `pLks.length`
     and merging `left` + `right` into `merged` (reclaiming the 8-byte stale key and 8-byte stale
@@ -1494,7 +1493,7 @@ theorem rustBTreeInternalAt_usize_repack_merged_parent (block : BitVec 64 → Na
   refine pure_sepConj_intro_left ⟨by simp [hPLcs, hPRcs]; omega, by simp [hPLcs, hPRcs]; omega, h200⟩ ?_
   refine Entails.trans (by
     dsimp only [remOptParentIdxAt]
-    cases gpi <;> (ipm enter; ipm frame!) : _ ⊢
+    cases gpi <;> dsimp only [] <;> sep_perm : _ ⊢
       block parentPtr 200 ∗
       (ptsToU64 parentPtr .full gp ∗
        (match gpi with | none => ptsToUninit (parentPtr + 96#64) 2 | some i => ptsToU16 (parentPtr + 96#64) .full (BitVec.ofNat 16 i)) ∗

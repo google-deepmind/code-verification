@@ -25,6 +25,7 @@ import VerifiedLibraries.MuslRust
 import LibsignalBinary.Proofs.Runtime.AllocShims
 import GeneratedLean.ProtocolAtoms
 import GeneratedLean.VDec.ProtoV5SessionStructCloneDecomp
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-! # `<SessionStructure as Clone>::clone` (`Protocol.SessionClone`) — ProofLib V5 `0-sorry` `AbiCallOk` contracts -/
 
@@ -34,6 +35,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Protocol.SessionClone
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (AbiSpec AbiCallOk Dfrac MachineRegs SepProp SepPersistent Entails emp ptsTo ptsToU32 ptsToU64 ptsToUninit ptsTo_append ptsToUninit_add ptsToUninit_zero sepExists_intro sepExists_elim pure_sepConj_elim_left sepConj_assoc emp_sepConj sepConj_emp)
@@ -255,7 +257,7 @@ private theorem pack_clonedOptPpkParts (block : BitVec 64 → Nat → SepProp) (
     refine Entails.trans (by sep_perm : _ ⊢ ⌜wCap = BitVec.ofNat 64 ppk.baseKey.length ∧ wTs = ppk.timestamp ∧ wSpk = ppk.signedPreKeyId⌝ ∗ _) (pure_sepConj_elim_left fun ⟨hwC, hwT, hwS⟩ => ?_)
     subst hwC hwT hwS
     simp only [AtomSep.sepExists_sepConj_right]
-    refine sepExists_elim fun padOpt => Entails.trans (by sep_perm : _ ⊢ ⌜(match ppk.preKeyId with | none => padOpt.length = 4 | some _ => padOpt.length = 0) ∧ leBytes32 wOpt0 ++ leBytes32 wOpt1 = preKeyIdBytes ppk.preKeyId padOpt⌝ ∗ (ptsToU64 dst .full (BitVec.ofNat 64 ppk.baseKey.length) ∗ ptsToU64 (dst + 8#64) .full wBuf ∗ ptsToU64 (dst + 16#64) .full (BitVec.ofNat 64 ppk.baseKey.length) ∗ ptsToU32 (dst + 24#64) .full wOpt0 ∗ ptsToU32 (dst + 28#64) .full wOpt1 ∗ ptsToU64 (dst + 32#64) .full ppk.timestamp ∗ ptsToU32 (dst + 40#64) .full ppk.signedPreKeyId ∗ ptsTo (dst + 44#64) .full padEnd ∗ ClonedVecParts block wBuf ppk.baseKey ∗ ⌜True ∧ True ∧ True⌝)) (pure_sepConj_elim_left fun ⟨hpo, hbytes⟩ => ?_)
+    refine sepExists_elim fun padOpt => Entails.trans (by sep_perm : _ ⊢ ⌜(match ppk.preKeyId with | none => padOpt.length = 4 | some _ => padOpt.length = 0) ∧ leBytes32 wOpt0 ++ leBytes32 wOpt1 = preKeyIdBytes ppk.preKeyId padOpt⌝ ∗ (ptsToU64 dst .full (BitVec.ofNat 64 ppk.baseKey.length) ∗ ptsToU64 (dst + 8#64) .full wBuf ∗ ptsToU64 (dst + 16#64) .full (BitVec.ofNat 64 ppk.baseKey.length) ∗ ptsToU32 (dst + 24#64) .full wOpt0 ∗ ptsToU32 (dst + 28#64) .full wOpt1 ∗ ptsToU64 (dst + 32#64) .full ppk.timestamp ∗ ptsToU32 (dst + 40#64) .full ppk.signedPreKeyId ∗ ptsTo (dst + 44#64) .full padEnd ∗ ClonedVecParts block wBuf ppk.baseKey)) (pure_sepConj_elim_left fun ⟨hpo, hbytes⟩ => ?_)
     have hopt : (ptsToU32 (dst + 24#64) .full wOpt0 ∗ ptsToU32 (dst + 28#64) .full wOpt1) = ptsTo (dst + 24#64) .full (preKeyIdBytes ppk.preKeyId padOpt) := by
       rw [← hbytes]; dsimp only [ptsToU32]; rw [ptsTo_append (by simp)]; simp only [AtomSep.Pure.leBytes32_length, BitVec.add_assoc, BitVec.reduceAdd]
     have hv := pack_clonedVecParts (block := block) (hdrPtr := dst) (outBuf := wBuf) (bs := ppk.baseKey) (by omega)
@@ -1323,7 +1325,7 @@ private theorem stage3a_ppk (E : CloneEnv)
     refine sepExists_elim fun padOpt => sepExists_elim fun padEnd => ?_
     refine Entails.trans (by sep_perm : _ ⊢ ⌜(E.srcPtr + 248#64).toNat + 48 ≤ 2 ^ 64 ∧ padEnd.length = 4 ∧ (match ppk.preKeyId with | none => padOpt.length = 4 | some _ => padOpt.length = 0)⌝ ∗ _)
       (pure_sepConj_elim_left fun ⟨hsPk48, hpadEnd, hpadOpt⟩ => ?_)
-    dsimp only [RustVecU8Own]; simp only [AtomSep.sepExists_sepConj_left, AtomSep.sepExists_sepConj_right]
+    dsimp only [RustVecU8Own]; simp only [AtomSep.sepExists_sepConj_left]
     refine sepExists_elim fun cPk => sepExists_elim fun bPk => ?_
     refine Entails.trans (by sep_perm : _ ⊢ ⌜(E.srcPtr + 248#64).toNat + 24 ≤ 2 ^ 64 ∧ ppk.baseKey.length ≤ cPk ∧ cPk < 2 ^ 63 ∧ bPk ≠ 0#64 ∧ bPk.toNat + cPk ≤ 2 ^ 64⌝ ∗ _)
       (pure_sepConj_elim_left fun ⟨hsPk24, hlePk, hcPk63, hnePk, hbndPk⟩ => ?_)
@@ -1421,7 +1423,7 @@ private theorem stage3a_ppk (E : CloneEnv)
     refine sepExists_elim fun padOpt => sepExists_elim fun padEnd => ?_
     refine Entails.trans (by sep_perm : _ ⊢ ⌜(E.srcPtr + 248#64).toNat + 48 ≤ 2 ^ 64 ∧ padEnd.length = 4 ∧ (match ppk.preKeyId with | none => padOpt.length = 4 | some _ => padOpt.length = 0)⌝ ∗ _)
       (pure_sepConj_elim_left fun ⟨hsPk48, hpadEnd, hpadOpt⟩ => ?_)
-    dsimp only [RustVecU8Own]; simp only [AtomSep.sepExists_sepConj_left, AtomSep.sepExists_sepConj_right]
+    dsimp only [RustVecU8Own]; simp only [AtomSep.sepExists_sepConj_left]
     refine sepExists_elim fun cPk => sepExists_elim fun bPk => ?_
     refine Entails.trans (by sep_perm : _ ⊢ ⌜(E.srcPtr + 248#64).toNat + 24 ≤ 2 ^ 64 ∧ ppk.baseKey.length ≤ cPk ∧ cPk < 2 ^ 63 ∧ bPk ≠ 0#64 ∧ bPk.toNat + cPk ≤ 2 ^ 64⌝ ∗ _)
       (pure_sepConj_elim_left fun ⟨hsPk24, hlePk, hcPk63, hnePk, hbndPk⟩ => ?_)

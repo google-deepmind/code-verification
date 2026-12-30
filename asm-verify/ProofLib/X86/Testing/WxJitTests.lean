@@ -246,9 +246,9 @@ public theorem x86_wx_jit_mprotect_and_double_call
     let cfg : RunCfg := ⟨X86.Program.pureMem, onExit, oom, onFault⟩
     Reaches cfg pcMprot
       (codeAt pcMprot Reaches.syscallBytes ∗ regsOwn rbMprot ∗
-        ptsTo jitAddr .full jitIncBytes ∗ ptsToUninit (jitAddr + 8#64) 4088 ∗ F)
+        ptsTo jitAddr .full jitIncBytes ∗ ptsToUninit (jitAddr + 8#64) 4088 ∗ anonRange jitAddr 4096 ∗ F)
       (fun pc' => ⌜pc' = pcMprot + 2#64⌝ ∗ Reaches.afterSyscallRegsOwn rbMprot 0#64 ∗
-        codeAt jitAddr jitIncBytes ∗ F) ∧
+        codeAt jitAddr jitIncBytes ∗ anonRange jitAddr 4096 ∗ F) ∧
     (∀ q : Dfrac,
       Reaches cfg jitAddr
         (codeAt jitAddr jitIncBytes ∗ regsOwn rbCall1 ∗ ptsToU64 (rbCall1.readReg64 .rsp) q ret1 ∗ F)

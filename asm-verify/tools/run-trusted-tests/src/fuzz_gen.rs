@@ -62,6 +62,39 @@ impl SplitMix64 {
     }
 }
 
+/// Curated 16-bit IEEE-754 half-precision (`binary16`) edge values: ±0, ±Inf, sNaN/qNaN with
+/// distinct payloads, subnormals, min/max normals, and halfway rounding values.
+pub const FP16_EDGES: &[u16] = &[
+    0x0000, // +0.0
+    0x8000, // -0.0
+    0x7c00, // +Inf
+    0xfc00, // -Inf
+    0x7e00, // default qNaN
+    0xfe00, // -qNaN
+    0x7e01, // +qNaN payload 1
+    0xfe55, // -qNaN payload 0x255
+    0x7c01, // +sNaN payload 1
+    0xfc01, // -sNaN payload 1
+    0x7dff, // +sNaN max payload
+    0xfdff, // -sNaN max payload
+    0x0001, // +min subnormal (2^-24)
+    0x8001, // -min subnormal
+    0x03ff, // +max subnormal
+    0x83ff, // -max subnormal
+    0x0400, // +min normal (2^-14)
+    0x8400, // -min normal
+    0x7bff, // +max normal (65504.0)
+    0xfbff, // -max normal (-65504.0)
+    0x3c00, // +1.0
+    0xbc00, // -1.0
+    0x3800, // +0.5
+    0xb800, // -0.5
+    0x3e00, // +1.5
+    0xbe00, // -1.5
+    0x4100, // +2.5
+    0xc100, // -2.5
+];
+
 /// Curated 32-bit IEEE-754 edge values: ±0, ±Inf, sNaN/qNaN with distinct payloads, subnormals,
 /// min/max normals, halfway rounding values, and exact integer conversion boundaries (`2^31`, `2^32`, `2^63`, `2^64` ± 1 ULP).
 pub const FP32_EDGES: &[u32] = &[
@@ -196,6 +229,36 @@ pub const INT64_EDGES: &[u64] = &[
     0x5555_5555_5555_5555,
     0xaaaa_aaaa_aaaa_aaaa,
 ];
+
+/// Stratified `f16` (`binary16`) sampler (exponent class × significand pattern + edge table).
+pub fn sample_fp16_edge(rng: &mut SplitMix64) -> u16 {
+    let r = rng.next_u32();
+    if (r & 3) != 0 {
+        return rng.choose(FP16_EDGES);
+    }
+    let sign = ((r >> 31) & 1) as u16;
+    let exp: u16 = match (r >> 24) & 7 {
+        0 => 0,
+        1 => 1,
+        2 => 14,
+        3 => 15,
+        4 => 16,
+        5 => 29,
+        6 => 30,
+        _ => 31,
+    };
+    let frac: u16 = match (r >> 20) & 7 {
+        0 => 0,
+        1 => 1,
+        2 => 0x0200,
+        3 => 0x01ff,
+        4 => 0x03fe,
+        5 => 0x03ff,
+        6 => 1u16 << ((r >> 8) % 10),
+        _ => (rng.next_u32() & 0x03ff) as u16,
+    };
+    (sign << 15) | (exp << 10) | frac
+}
 
 /// Stratified `f32` sampler (exponent class × significand pattern + edge table).
 pub fn sample_fp32_edge(rng: &mut SplitMix64) -> u32 {
@@ -413,6 +476,7 @@ pub fn gen_family_insn_record(fam_idx: usize, rng: &mut SplitMix64) -> [u64; 16]
     } else {
         None
     };
+    let mut custom_r3_val: Option<u64> = None;
     let mem_align_mask = !0xfu64;
 
     let insn: u32 = match fam_idx {
@@ -471,9 +535,13 @@ pub fn gen_family_insn_record(fam_idx: usize, rng: &mut SplitMix64) -> [u64; 16]
                 3 => 0xd51b_4420 | rd, // MSR FPSR, Xd
                 4 => {
                     if (r >> 12) & 1 == 0 {
-                        0xd51b_441f // MSR FPCR, XZR (succeeds as no-op)
+                        0xd51b_441f // MSR FPCR, XZR (succeeds deterministically)
                     } else {
-                        0xd51b_4400 | rd // MSR FPCR, Xd (succeeds iff Xd == 0, else fails closed)
+                        // Exclude unmodeled `FEAT_AFP`/`FEAT_EBF16` bits (`0x2007`, fail-closed)
+                        // and `ImpDefBool` trap-enable bits (`0x9f00`, nondeterministic).
+                        mem_base_reg = Some(rd);
+                        custom_r3_val = Some(rng.next_u64() & !(0x9f00u64 | 0x2007u64));
+                        0xd51b_4400 | rd // MSR FPCR, Xd
                     }
                 }
                 _ => {
@@ -492,7 +560,11 @@ pub fn gen_family_insn_record(fam_idx: usize, rng: &mut SplitMix64) -> [u64; 16]
             (sf_use << 31) | 0x1ac0_0000 | (rm << 16) | (opc << 10) | (rn << 5) | rd
         }
         15 => {
-            let opc = if sf == 1 { (r >> 10) & 3 } else { [0u32, 1, 2, 4, 5][(r as usize) % 5] };
+            let opc = if sf == 1 {
+                [0u32, 1, 2, 3, 4, 5][(r as usize) % 6]
+            } else {
+                [0u32, 1, 2, 4, 5][(r as usize) % 5]
+            };
             (sf << 31) | 0x5ac0_0000 | (opc << 10) | (rn << 5) | rd
         }
         16 => {
@@ -507,7 +579,7 @@ pub fn gen_family_insn_record(fam_idx: usize, rng: &mut SplitMix64) -> [u64; 16]
         }
         18 => {
             let opt = (r >> 13) & 7;
-            let imm3 = (r >> 10) & 3;
+            let imm3 = (r >> 10) % 5;
             (sf << 31) | (((r >> 29) & 3) << 29) | 0x0b20_0000 | (rm << 16) | (opt << 13) | (imm3 << 10) | (rn << 5) | rd
         }
         19 => (sf << 31) | (((r >> 29) & 3) << 29) | 0x1a00_0000 | (rm << 16) | (rn << 5) | rd, // ADC/ADCS/SBC/SBCS
@@ -574,10 +646,17 @@ pub fn gen_family_insn_record(fam_idx: usize, rng: &mut SplitMix64) -> [u64; 16]
                 2 => (r >> 22) % 3,
                 _ => (r >> 22) & 1,
             };
-            let mode = [0u32, 1, 3][(r as usize) % 3];
-            let rt = if mode != 0 && rn != 31 && rd == rn { (rn + 1) % 30 } else { rd };
-            let imm9 = (r >> 12) & 7;
-            (sz << 30) | 0x3800_0000 | (opc << 22) | (imm9 << 12) | (mode << 10) | (rn << 5) | rt
+            if (r & 3) == 3 {
+                // Register-offset (`RegOffset`) with `Rm = XZR` so `ea` stays in `[0x20020, 0x20040)`
+                let opt = [2u32, 3, 6, 7][((r >> 13) as usize) % 4];
+                let s_bit = if sz == 0 { 0 } else { (r >> 12) & 1 };
+                (sz << 30) | 0x3820_0800 | (opc << 22) | (31u32 << 16) | (opt << 13) | (s_bit << 12) | (rn << 5) | rd
+            } else {
+                let mode = [0u32, 1, 3][(r as usize) % 3];
+                let rt = if mode != 0 && rn != 31 && rd == rn { (rn + 1) % 30 } else { rd };
+                let imm9 = (r >> 12) & 7;
+                (sz << 30) | 0x3800_0000 | (opc << 22) | (imm9 << 12) | (mode << 10) | (rn << 5) | rt
+            }
         }
         27 => {
             // LDR literal (PC = 0x10000, imm19 = 0x4008 -> 0x20020 in scratch memory)
@@ -585,8 +664,8 @@ pub fn gen_family_insn_record(fam_idx: usize, rng: &mut SplitMix64) -> [u64; 16]
             (opc << 30) | 0x1800_0000 | (0x4008 << 5) | rd
         }
         28 => {
-            // Atomics: LDXR, STXR, CAS, CASP, LDADD, SWP, LDAPR
-            let sub = r % 5;
+            // Atomics: LDXR, STXR, CAS, CASP, LDAR/STLR, LDXP, LDAPUR/STLUR, LDAPR, LD<op>/SWP
+            let sub = r % 9;
             let sz = (r >> 30) & 3;
             match sub {
                 0 => (sz << 30) | 0x085f_7c00 | (((r >> 15) & 1) << 15) | (rn << 5) | rd, // LDXR/LDAXR
@@ -596,6 +675,29 @@ pub fn gen_family_insn_record(fam_idx: usize, rng: &mut SplitMix64) -> [u64; 16]
                 }
                 2 => (sz << 30) | 0x08a0_7c00 | (((r >> 22) & 1) << 22) | (rm << 16) | (((r >> 15) & 1) << 15) | (rn << 5) | rd, // CAS
                 3 => (sz << 30) | 0x38bfc000 | (rn << 5) | rd, // LDAPR
+                4 => {
+                    // CASP (32/64-bit pair, even Rs and Rt)
+                    let sz_p = (r >> 30) & 1;
+                    let rs_even = rm & 0x1e;
+                    let rt_even = rd & 0x1e;
+                    (sz_p << 30) | 0x0820_7c00 | (((r >> 22) & 1) << 22) | (rs_even << 16) | (((r >> 15) & 1) << 15) | (rn << 5) | rt_even
+                }
+                5 => (sz << 30) | 0x089f_fc00 | (((r >> 22) & 1) << 22) | (rn << 5) | rd, // LDAR/STLR
+                6 => {
+                    // LDXP/LDAXP (`Rt != Rt2`)
+                    let sz_p = (r >> 30) & 1;
+                    let rt2 = if ra == rd { (rd + 1) & 0x1f } else { ra };
+                    0x887f_0000 | (sz_p << 30) | (((r >> 15) & 1) << 15) | (rt2 << 10) | (rn << 5) | rd
+                }
+                7 => {
+                    // LDAPUR/STLUR/LDAPURS (zero offset keeps natural alignment inside [0x20020, 0x20040))
+                    let opc = match sz {
+                        0 | 1 => (r >> 22) & 3,
+                        2 => (r >> 22) % 3,
+                        _ => (r >> 22) & 1,
+                    };
+                    (sz << 30) | 0x1900_0000 | (opc << 22) | (rn << 5) | rd
+                }
                 _ => {
                     let opc = [0u32, 1, 2, 3, 4, 5, 6, 7, 8][(r as usize) % 9];
                     (sz << 30) | 0x3820_0000 | (((r >> 22) & 3) << 22) | (rm << 16) | (opc << 12) | (rn << 5) | rd // Atomic RMW / SWP
@@ -625,9 +727,17 @@ pub fn gen_family_insn_record(fam_idx: usize, rng: &mut SplitMix64) -> [u64; 16]
         }
         33 => {
             let (sz, opc) = [(0u32, 0u32), (0, 1), (1, 0), (1, 1), (2, 0), (2, 1), (3, 0), (3, 1), (0, 2), (0, 3)][(r as usize) % 10];
-            let mode = [0u32, 1, 3][(r as usize) % 3];
-            let imm9 = (r >> 12) & 7;
-            (sz << 30) | 0x3c00_0000 | (opc << 22) | (imm9 << 12) | (mode << 10) | (rn << 5) | rd
+            if (r & 3) == 3 {
+                // SIMD register-offset (`RegOffset`) with `Rm = XZR` so `ea` stays in `[0x20020, 0x20040)`
+                let opt = [2u32, 3, 6, 7][((r >> 13) as usize) % 4];
+                let is_b8 = sz == 0 && (opc == 0 || opc == 1);
+                let s_bit = if is_b8 { 0 } else { (r >> 12) & 1 };
+                (sz << 30) | 0x3c20_0800 | (opc << 22) | (31u32 << 16) | (opt << 13) | (s_bit << 12) | (rn << 5) | rd
+            } else {
+                let mode = [0u32, 1, 3][(r as usize) % 3];
+                let imm9 = (r >> 12) & 7;
+                (sz << 30) | 0x3c00_0000 | (opc << 22) | (imm9 << 12) | (mode << 10) | (rn << 5) | rd
+            }
         }
         34 => {
             // SIMD LD1/ST1 multiple (1..2 regs so total <= 32 bytes inside [0x20020, 0x20040))
@@ -733,9 +843,9 @@ pub fn gen_family_insn_record(fam_idx: usize, rng: &mut SplitMix64) -> [u64; 16]
             }
         }
         38 => {
-            // FMOV / FCVT* / SCVTF / UCVTF (GPR <-> SIMD/FP scalar)
+            // FMOV / FCVT* / SCVTF / UCVTF (GPR <-> SIMD/FP scalar, including Vn.D[1])
             let ftype = (r >> 22) & 1;
-            let sub = r % 6;
+            let sub = r % 8;
             match sub {
                 0 => (ftype << 31) | 0x1e26_0000 | (ftype << 22) | (rn << 5) | rd, // FMOV Wd/Xd, Sn/Dn
                 1 => (ftype << 31) | 0x1e27_0000 | (ftype << 22) | (rn << 5) | rd, // FMOV Sd/Dd, Wn/Xn
@@ -748,6 +858,8 @@ pub fn gen_family_insn_record(fam_idx: usize, rng: &mut SplitMix64) -> [u64; 16]
                     let opc = 4 | ((r >> 16) & 1);
                     (sf << 31) | 0x1e20_0000 | (ftype << 22) | (opc << 16) | (rn << 5) | rd // FCVTAS/FCVTAU
                 }
+                5 => 0x9eae_0000 | (rn << 5) | rd, // FMOV Xd, Vn.D[1]
+                6 => 0x9eaf_0000 | (rn << 5) | rd, // FMOV Vd.D[1], Xn
                 _ => {
                     let opc = 2 | ((r >> 16) & 1);
                     (sf << 31) | 0x1e20_0000 | (ftype << 22) | (opc << 16) | (rn << 5) | rd // SCVTF/UCVTF
@@ -960,7 +1072,11 @@ pub fn gen_family_insn_record(fam_idx: usize, rng: &mut SplitMix64) -> [u64; 16]
                 (1, s012, 0b10011),                // SHLL / SHLL2
                 (0, s012, 0b10100),                // SQXTN / SQXTN2
                 (1, s012, 0b10100),                // UQXTN / UQXTN2
-            ][(r as usize >> 2) % 28];
+                (0, 2 | (if q == 1 { (r >> 22) & 1 } else { 0 }), 0b01111), // FABS (2S/4S/2D)
+                (1, 2 | (if q == 1 { (r >> 22) & 1 } else { 0 }), 0b01111), // FNEG (2S/4S/2D)
+                (0, 2, 0b11100),                   // URECPE (2S/4S)
+                (1, 2, 0b11100),                   // URSQRTE (2S/4S)
+            ][(r as usize >> 2) % 32];
             (q << 30) | (u << 29) | 0x0e20_0800 | (sz << 22) | (opc << 12) | (rn << 5) | rd
         }
         44 => {
@@ -983,27 +1099,39 @@ pub fn gen_family_insn_record(fam_idx: usize, rng: &mut SplitMix64) -> [u64; 16]
             }
         }
         46 => {
-            // Scalar FP 1-src, 2-src, FCMP, FMOV #imm, FCCMP, FCSEL
+            // Scalar FP 1-src (incl. FCVT H<->S<->D), 2-src, FCMP, FMOV #imm, FCCMP, FCSEL
             let ftype = (r >> 22) & 1;
-            let sub = r % 6;
+            let sub = r % 7;
             match sub {
                 0 => {
                     let opc = [0u32, 1, 2, 3, 8, 9, 10, 11, 12, 14, 15][(r as usize) % 11];
                     0x1e20_4000 | (ftype << 22) | (opc << 15) | (rn << 5) | rd
                 }
                 1 => {
+                    // FCVT across all 6 precision pairs: S->D, S->H, D->S, D->H, H->S, H->D
+                    let (src_ft, opc) = [
+                        (0u32, 5u32), // S -> D
+                        (0, 7),       // S -> H
+                        (1, 4),       // D -> S
+                        (1, 7),       // D -> H
+                        (3, 4),       // H -> S
+                        (3, 5),       // H -> D
+                    ][(r as usize >> 15) % 6];
+                    0x1e20_4000 | (src_ft << 22) | (opc << 15) | (rn << 5) | rd
+                }
+                2 => {
                     let opc = (r >> 12) % 9;
                     0x1e20_0800 | (ftype << 22) | (rm << 16) | (opc << 12) | (rn << 5) | rd
                 }
-                2 => {
+                3 => {
                     let opc2 = [0u32, 8, 16, 24][(r as usize) % 4];
                     0x1e20_2000 | (ftype << 22) | (rm << 16) | (rn << 5) | opc2 // FCMP/FCMPE
                 }
-                3 => {
+                4 => {
                     let imm8 = (r >> 13) & 0xff;
                     0x1e20_1000 | (ftype << 22) | (imm8 << 13) | rd // FMOV #imm8
                 }
-                4 => {
+                5 => {
                     let cond = (r >> 12) & 0xf;
                     let op = (r >> 4) & 1;
                     let nzcv = r & 0xf;
@@ -1151,7 +1279,17 @@ pub fn gen_family_insn_record(fam_idx: usize, rng: &mut SplitMix64) -> [u64; 16]
         }
     };
 
-    build_record_with_edges(insn, mem_base_reg, mem_align_mask, rng)
+    // Scalar FP families honor dynamic `FPCR.RMode` (RNE/RTP/RTN/RTZ); exercise all 4 modes.
+    let fpcr_rmode: u8 = if matches!(fam_idx, 38 | 46 | 47 | 48) {
+        (rng.next_u32() & 3) as u8
+    } else {
+        0
+    };
+    let mut rec = build_record_with_edges_fpcr(insn, mem_base_reg, mem_align_mask, fpcr_rmode, rng);
+    if let Some(v) = custom_r3_val {
+        rec[8] = v;
+    }
+    rec
 }
 
 /// Build a 128-byte batch record for `insn` with edge-weighted GPRs, VRegs, and aligned base pointer.
@@ -1159,6 +1297,17 @@ pub fn build_record_with_edges(
     insn: u32,
     mem_base_reg: Option<u32>,
     mem_align_mask: u64,
+    rng: &mut SplitMix64,
+) -> [u64; 16] {
+    build_record_with_edges_fpcr(insn, mem_base_reg, mem_align_mask, 0, rng)
+}
+
+/// Build a 128-byte batch record for `insn` with an explicit 2-bit `FPCR.RMode` (`0..3`).
+pub fn build_record_with_edges_fpcr(
+    insn: u32,
+    mem_base_reg: Option<u32>,
+    mem_align_mask: u64,
+    fpcr_rmode: u8,
     rng: &mut SplitMix64,
 ) -> [u64; 16] {
     let init_nzcv = (rng.next_u32() & 0xf) as u64;
@@ -1193,7 +1342,7 @@ pub fn build_record_with_edges(
         | ((v0_idx as u64) << 32)
         | ((v1_idx as u64) << 40)
         | ((v2_idx as u64) << 48)
-        | (0xffu64 << 56);
+        | ((0xa0u64 | ((fpcr_rmode as u64) & 3)) << 56);
 
     let r0_val = sample_int64_edge(rng);
     let r1_val = sample_int64_edge(rng);
@@ -1208,6 +1357,17 @@ pub fn build_record_with_edges(
                 (lo, hi)
             }
             1 => (sample_fp64_edge(rng), sample_fp64_edge(rng)),
+            2 => {
+                let lo = (sample_fp16_edge(rng) as u64)
+                    | ((sample_fp16_edge(rng) as u64) << 16)
+                    | ((sample_fp16_edge(rng) as u64) << 32)
+                    | ((sample_fp16_edge(rng) as u64) << 48);
+                let hi = (sample_fp16_edge(rng) as u64)
+                    | ((sample_fp16_edge(rng) as u64) << 16)
+                    | ((sample_fp16_edge(rng) as u64) << 32)
+                    | ((sample_fp16_edge(rng) as u64) << 48);
+                (lo, hi)
+            }
             _ => (sample_int64_edge(rng), sample_int64_edge(rng)),
         }
     };
@@ -1291,7 +1451,12 @@ pub fn expand_record_to_test_input(rec: &[u64]) -> TestInput {
 
     let insn = (w0 & 0xffff_ffff) as u32;
     let nzcv = ((w0 >> 32) & 0xf) as u8;
-    let fpcr = 0;
+    let fpcr_rm = if (w4 >> 60) == 0xa {
+        (w4 >> 56) & 3
+    } else {
+        0
+    };
+    let fpcr = fpcr_rm << 22;
     let fpsr = (w0 >> 36) & isa_oracle::FPSR_MASK;
 
     TestInput {

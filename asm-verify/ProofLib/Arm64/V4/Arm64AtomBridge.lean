@@ -25,6 +25,7 @@ public import ProofLib.Arm64.V4.Arm64AtomBridge.StepCalls
 public import ProofLib.Arm64.V4.Arm64AtomBridge.StepReloc
 public import ProofLib.Arm64.V4.Arm64AtomBridge.BlockSound
 public import ProofLib.Arm64.V4.Arm64AtomBridge.GoUnwind
+public import ProofLib.Arm64.V4.Arm64AtomBridge.MonLlsc
 public import ProofLib.Arm64.V4.Arm64AtomBridge.Partial
 public import ProofLib.Arm64.V4.Arm64AtomBridge.SvcAt
 public import ProofLib.Arm64.V4.Arm64AtomBridge.TermWrappersExt

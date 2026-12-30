@@ -217,7 +217,8 @@ theorem step_seg_pure {onExit : ProcessOutcome → Prop} {R : SepProp}
     (heval : AtomSep.evalPureInstr? (pl.atomAddr atom.id + BitVec.ofNat 64 off) inst rb =
       some ((pl.atomAddr atom.id + BitVec.ofNat 64 off) + 4#64, rb'))
     (hcont : Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off4)
-      (CodeAtomLoaded atom pl ∗ regsOwn rb' ∗ R) post) :
+      (CodeAtomLoaded atom pl ∗ regsOwn rb' ∗ R) post)
+    (hcpu : AtomSep.instrSupportedBy .baseline inst = true := by rfl) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
       (CodeAtomLoaded atom pl ∗ regsOwn rb ∗ R) post := by
   have hrel_none : AtomSep.ObjLink.relocSiteAt atom.relocs off = none := by
@@ -225,7 +226,7 @@ theorem step_seg_pure {onExit : ProcessOutcome → Prop} {R : SepProp}
   have hdec' : Arm64.decode (word32OfBytesLE atom.bytes off) = some inst := by
     rw [hw]; exact hdec
   refine AtomSep.ObjLink.step_atom_pure_noReloc (Entails.refl _) hoff_al
-    (by omega) hrel_none hal_atom hdec' heval ?_
+    (by omega) hrel_none hal_atom hdec' heval ?_ hcpu
   rw [AtomSep.atomAddr_add_off_add4, hoff4]
   exact hcont
 

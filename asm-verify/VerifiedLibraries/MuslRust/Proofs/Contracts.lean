@@ -422,7 +422,8 @@ def mmapAnonRwSpec : AbiSpec where
       rb'.x0.toNat % PAGE_SIZE = 0 ∧
       rb'.x0.toNat + pgLen ≤ USER_VA_LIMIT⌝ ∗
     ptsToUninit rb'.x0 pgLen ∗
-    anonRange rb'.x0 pgLen
+    anonRange rb'.x0 pgLen ∗
+    mappedPageRange (rb'.x0.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE)
 
 #derive_abi_frames mmapAnonRwSpec
 
@@ -446,7 +447,8 @@ def mmapAnonRwZeroSpec : AbiSpec where
       rb'.x0.toNat % PAGE_SIZE = 0 ∧
       rb'.x0.toNat + pgLen ≤ USER_VA_LIMIT⌝ ∗
     ptsTo rb'.x0 .full (List.replicate pgLen 0#8) ∗
-    anonRange rb'.x0 pgLen
+    anonRange rb'.x0 pgLen ∗
+    mappedPageRange (rb'.x0.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE)
 
 #derive_abi_frames mmapAnonRwZeroSpec
 
@@ -468,7 +470,8 @@ def mmapAnonProtNoneSpec : AbiSpec where
       rb'.x0.toNat % PAGE_SIZE = 0 ∧
       rb'.x0.toNat + pgLen ≤ USER_VA_LIMIT⌝ ∗
     protNoneRange rb'.x0 pgLen ∗
-    anonRange rb'.x0 pgLen
+    anonRange rb'.x0 pgLen ∗
+    mappedPageRange (rb'.x0.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE)
 
 #derive_abi_frames mmapAnonProtNoneSpec
 
@@ -494,7 +497,8 @@ def mmapAnonProtNoneOomSpec : AbiSpec where
     oomAllowed ∗
     vaSlots 1 ∗
     protNoneRange rb'.x0 pgLen ∗
-    anonRange rb'.x0 pgLen
+    anonRange rb'.x0 pgLen ∗
+    mappedPageRange (rb'.x0.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE)
 
 #derive_abi_frames mmapAnonProtNoneOomSpec
 
@@ -521,7 +525,8 @@ def mmapAnonProtNoneFlexSpec (extraSlots : Nat) : AbiSpec where
       rb'.x0.toNat + pgLen ≤ USER_VA_LIMIT⌝ ∗
     vaSlots extraSlots ∗
     protNoneRange rb'.x0 pgLen ∗
-    anonRange rb'.x0 pgLen
+    anonRange rb'.x0 pgLen ∗
+    mappedPageRange (rb'.x0.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE)
 
 #derive_abi_frames mmapAnonProtNoneFlexSpec
 
@@ -550,7 +555,8 @@ def mmapFixedProtNoneSpec (P : SepProp) (refund : Nat) : AbiSpec where
 
 #derive_abi_frames mmapFixedProtNoneSpec
 
-/-- Page-aligned `mprotect(addr, len, PROT_NONE = 0)` over `ptsToUninit` (`stackNeed := 48`). -/
+/-- Page-aligned `mprotect(addr, len, PROT_NONE = 0)` over an anonymous `ptsToUninit` region
+    (`stackNeed := 48`). -/
 def mprotectUninitToProtNoneSpec (libcAddr : BitVec 64) (dqLibc : Dfrac) : AbiSpec where
   stackNeed := 48
   pre := fun rb =>
@@ -560,12 +566,14 @@ def mprotectUninitToProtNoneSpec (libcAddr : BitVec 64) (dqLibc : Dfrac) : AbiSp
       rb.x0.toNat + pgLen ≤ USER_VA_LIMIT ∧
       rb.x2.truncate 32 = 0#32⌝ ∗
     ptsToU64 (libcAddr + 0x30#64) dqLibc 4096#64 ∗
-    ptsToUninit rb.x0 pgLen
+    ptsToUninit rb.x0 pgLen ∗
+    anonRange rb.x0 pgLen
   post := fun rb rb' =>
     let pgLen := Arm64.pageAlignUp rb.x1.toNat
     ⌜rb'.x0 = 0#64⌝ ∗
     ptsToU64 (libcAddr + 0x30#64) dqLibc 4096#64 ∗
-    protNoneRange rb.x0 pgLen
+    protNoneRange rb.x0 pgLen ∗
+    anonRange rb.x0 pgLen
 
 #derive_abi_frames mprotectUninitToProtNoneSpec
 
@@ -599,7 +607,8 @@ def munmapSpec (P : SepProp) (refund : Nat) : AbiSpec where
       0 < rb.x1.toNat ∧
       rb.x0.toNat + pgLen ≤ USER_VA_LIMIT ∧
       MunmapRegion P rb.x0 pgLen refund⌝ ∗
-    P
+    P ∗
+    mappedPageRange (rb.x0.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE)
   post := fun _ rb' =>
     ⌜rb'.x0 = 0#64⌝ ∗
     physMem refund
@@ -625,6 +634,7 @@ def mremapMaymoveSpec (bs : List (BitVec 8)) : AbiSpec where
     ptsTo rb.x0 .full bs ∗
     ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldPg - bs.length) ∗
     anonRange rb.x0 oldPg ∗
+    mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗
     physMem (newPg - oldPg) ∗
     vaSlots 2 ∗
     ErrnoOwn
@@ -638,11 +648,13 @@ def mremapMaymoveSpec (bs : List (BitVec 8)) : AbiSpec where
         rb'.x0.toNat + newPg ≤ USER_VA_LIMIT⌝ ∗
       ptsTo rb'.x0 .full bs ∗
       ptsToUninit (rb'.x0 + BitVec.ofNat 64 bs.length) (newPg - bs.length) ∗
-      anonRange rb'.x0 newPg) ∨ₛ
+      anonRange rb'.x0 newPg ∗
+      mappedPageRange (rb'.x0.toNat / PAGE_SIZE) (newPg / PAGE_SIZE)) ∨ₛ
      (⌜rb'.x0 = -1#64⌝ ∗
       ptsTo rb.x0 .full bs ∗
       ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldPg - bs.length) ∗
       anonRange rb.x0 oldPg ∗
+      mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗
       physMem (newPg - oldPg) ∗
       vaSlots 2))
 
@@ -704,7 +716,8 @@ def mmapAnonRwSpecAt (vg : VaGranularity) : AbiSpec where
       rb'.x0.toNat % PAGE_SIZE = 0 ∧
       rb'.x0.toNat + pgLen ≤ USER_VA_LIMIT⌝ ∗
     ptsToUninit rb'.x0 pgLen ∗
-    anonRange rb'.x0 pgLen
+    anonRange rb'.x0 pgLen ∗
+    mappedPageRange (rb'.x0.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE)
 
 #derive_abi_frames mmapAnonRwSpecAt
 
@@ -727,7 +740,8 @@ def mmapAnonRwZeroSpecAt (vg : VaGranularity) : AbiSpec where
       rb'.x0.toNat % PAGE_SIZE = 0 ∧
       rb'.x0.toNat + pgLen ≤ USER_VA_LIMIT⌝ ∗
     ptsTo rb'.x0 .full (List.replicate pgLen 0#8) ∗
-    anonRange rb'.x0 pgLen
+    anonRange rb'.x0 pgLen ∗
+    mappedPageRange (rb'.x0.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE)
 
 #derive_abi_frames mmapAnonRwZeroSpecAt
 
@@ -749,7 +763,8 @@ def mmapAnonProtNoneSpecAt (vg : VaGranularity) : AbiSpec where
       rb'.x0.toNat % PAGE_SIZE = 0 ∧
       rb'.x0.toNat + pgLen ≤ USER_VA_LIMIT⌝ ∗
     protNoneRange rb'.x0 pgLen ∗
-    anonRange rb'.x0 pgLen
+    anonRange rb'.x0 pgLen ∗
+    mappedPageRange (rb'.x0.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE)
 
 #derive_abi_frames mmapAnonProtNoneSpecAt
 
@@ -770,6 +785,7 @@ def mremapMaymoveSpecAt (vg : VaGranularity) (bs : List (BitVec 8)) : AbiSpec wh
     ptsTo rb.x0 .full bs ∗
     ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldPg - bs.length) ∗
     anonRange rb.x0 oldPg ∗
+    mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗
     physMem (newPg - oldPg) ∗
     vaSlotsAt vg 2 ∗
     ErrnoOwn
@@ -783,11 +799,13 @@ def mremapMaymoveSpecAt (vg : VaGranularity) (bs : List (BitVec 8)) : AbiSpec wh
         rb'.x0.toNat + newPg ≤ USER_VA_LIMIT⌝ ∗
       ptsTo rb'.x0 .full bs ∗
       ptsToUninit (rb'.x0 + BitVec.ofNat 64 bs.length) (newPg - bs.length) ∗
-      anonRange rb'.x0 newPg) ∨ₛ
+      anonRange rb'.x0 newPg ∗
+      mappedPageRange (rb'.x0.toNat / PAGE_SIZE) (newPg / PAGE_SIZE)) ∨ₛ
      (⌜rb'.x0 = -1#64⌝ ∗
       ptsTo rb.x0 .full bs ∗
       ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldPg - bs.length) ∗
       anonRange rb.x0 oldPg ∗
+      mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗
       physMem (newPg - oldPg) ∗
       vaSlotsAt vg 2))
 
@@ -989,6 +1007,7 @@ def raiseSigabrtSpec (onExit : ProcessOutcome → Prop)
       (mask &&& SIGABRT_BIT) = 0#64 ∧
       (∀ fs : FsState, fs.entries = entries →
         onExit { exitCode := 134#64, signal := some 6, stdout := outBytes, stderr := errBytes, fs := fs })⌝ ∗
+    singleThreadMode ∗
     tpidrOwn .discarded tp ∗
     ptsToU32 (tp - 0xa8#64) dqTid 1#32 ∗
     sigActionsOwn acts ∗
@@ -1014,6 +1033,7 @@ def abortSpec (onExit : ProcessOutcome → Prop)
       (mask &&& SIGABRT_BIT) = 0#64 ∧
       (∀ fs : FsState, fs.entries = entries →
         onExit { exitCode := 134#64, signal := some 6, stdout := outBytes, stderr := errBytes, fs := fs })⌝ ∗
+    singleThreadMode ∗
     tpidrOwn .discarded tp ∗
     ptsToU32 (tp - 0xa8#64) dqTid 1#32 ∗
     sigActionsOwn acts ∗

@@ -12,7 +12,6 @@ module
 public import ProofLib.X86.ABI.Contract
 public import ProofLib.X86.Object.ObjUnit
 public import VerifiedLibraries.RustStdX86.Generated.RustStdX86Atoms
-public import VerifiedLibraries.RustStdX86.Proofs.FmtLeaves
 public import VerifiedLibraries.RustStdX86.Proofs.RuntimeLeaves
 public import VerifiedLibraries.RustStdX86.Proofs.Spec
 
@@ -129,7 +128,6 @@ public section
       post := fun _ rets =>
         ⌜rets = [.int .w64 0#64]⌝ ∗ Q }
 
-set_option maxRecDepth 4000 in
 /-- Placement-generic ProofLib V5 proof of `<Vec<u8> as io::Write>::write_fmt` (`Ok` path). -/
 theorem vecWriteFmt_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
     {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx]
@@ -302,7 +300,6 @@ theorem vecWriteFmt_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
       · refine X86.pure_sepConj_intro_left ?_ X86.Entails.rfl; rfl
   · exact X86.pure_elim False.elim
 
-set_option maxRecDepth 4000 in
 /-- Placement-generic ProofLib V5 proof of `<Stderr as io::Write>::write_fmt` (`Ok` path). -/
 theorem stderrWriteFmt_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
     {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx]

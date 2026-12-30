@@ -1,4 +1,4 @@
-# Deterministic Iris Proof Mode (`ProofLib/IPM/`)
+# Deterministic Iris Proof Mode (`ProofLib/Arm64/IPM/`)
 
 - **Layer / Role**: Untrusted verification infrastructure (`Role::Proof`, `0` TCB changes).
 - **Overview**: Replaces manual AC permutation (`sep_perm`, `sep_step`, explicit `sepConj_mono_*`) with an `O(log n)` balanced hypothesis environment (`Env`, `EnvsEntails Δp Δs Q`) and a small, orthogonal, keyword-structured tactic DSL (`ipm <verb>`) over sealed `AtomSep.SepProp`. Forms the proof-mode core of **ProofLib V2** alongside [`ProofLib/Arm64/ABI/README.md`](../ABI/README.md#7-prooflib-v2-abi-abstract-contracts-v2lean-v2contractlean-v2fnspecatlean) and [`ProofLib/Arm64/VDec/V2/COOKBOOK.md`](../VDec/V2/COOKBOOK.md).
@@ -33,6 +33,11 @@
   - `ipm goal apply hyp <h>`, `ipm goal apply by <lem>`, `ipm goal exact <h>`, `ipm goal assumption`
 - **5. Deterministic Framing (`ipm frame`)**: `ipm frame`, `ipm frame [h1, h2]`, `ipm frame!`.
 - **6. Context Housekeeping (`ipm ctx`)**: `ipm ctx clear [h1, h2]`, `ipm ctx rename h1 to h2`, `ipm ctx unfold [Pred1, Pred2]`, `ipm ctx norm`.
+- **7. Self-Naming Propositions (`"h" ∷ P`, zero TCB / `rfl` erasure)**:
+  - Tag conjuncts inside multi-field invariants with `"hName" ∷ P` (notation for `AtomSep.IPM.named`, prec `65`, tighter than `∗`/`∧ₛ`/`∨ₛ`/`-∗` and looser than `□`/`|==>`/`⌜·⌝`/app — zero parentheses needed).
+  - **Automatic pickup**: bare `ipm enter` and `sl_unpack` honor embedded names automatically (auto-routing `⌜φ⌝` → Lean `LCtx`, `□`/`SepPersistent` → `Δp`, `∃ₛ x` → binder `x`, `"_"` → drop; optional `"%h"`/`"#h"`/`"!h"` sigils supported; stops at named compound leaves `"hSub" ∷ SubInv`).
+  - **Explicit unpack & wildcards**: `ipm unpack h` (auto-unfolds 1-step invariant `def`s), `ipm unpack h with "s2_"` (collision-free prefixing for duplicate instances), and `*` inside `ipmPat` (`ipm enter as [hRegs, *]`, `ipm have * from hyp h`, `ipm intro *`).
+  - **Goal-side framing & backwards compatibility**: `ipm frame`/`ipm frame!`/`ipm goal ...`/`sl_auto` transparently strip `named` wrappers in goals via `rfl`; explicit positional patterns (`ipm enter as [...]`) override embedded names cleanly.
 
 ## Memory Operations Without Bespoke Tactics (`Memory.lean`)
 

@@ -291,15 +291,15 @@ pub fn validate_static_aarch64_elf(name: &str, bytes: &[u8]) -> Result<u64> {
         if p_type == PT_DYNAMIC {
             bail!("{name}: unexpected PT_DYNAMIC in static executable");
         }
-        if p_type == PT_GNU_STACK && (p_flags & PF_X) != 0 {
+        if p_type == PT_GNU_STACK && (p_flags.0 & PF_X.0) != 0 {
             bail!("{name}: unexpected executable PT_GNU_STACK");
         }
         if p_type == PT_LOAD {
             load_count += 1;
-            if (p_flags & PF_W) != 0 && (p_flags & PF_X) != 0 {
+            if (p_flags.0 & PF_W.0) != 0 && (p_flags.0 & PF_X.0) != 0 {
                 bail!("{name}: W+X PT_LOAD segment forbidden");
             }
-            if (p_flags & (PF_R | PF_W | PF_X)) == 0 {
+            if (p_flags.0 & (PF_R.0 | PF_W.0 | PF_X.0)) == 0 {
                 bail!("{name}: PT_LOAD segment with empty permissions");
             }
         }

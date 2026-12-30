@@ -12,14 +12,15 @@ module
 public import ProofLib.X86.ABI.Contract
 public import ProofLib.X86.Object.ObjUnit
 public import VerifiedLibraries.RustStdX86.Generated.RustStdX86Atoms
-public import VerifiedLibraries.RustStdX86.Proofs.Spec
 public import VerifiedLibraries.RustStdX86.Proofs.LangStartDefs
+
+import VerifiedLibraries.RustStdX86.Proofs.Spec
 
 import ProofLib.X86.Program.Tiers
 import ProofLib.X86.Lowering.Cert
 import ProofLib.X86.Lowering.CertReloc
 import VerifiedLibraries.RustStdX86.Generated.RustStdX86LangStartCerts
-import VerifiedLibraries.RustStdX86.Proofs.RawVecGrow
+import VerifiedLibraries.RustStdX86.Proofs.RawVecGrowDefs
 import VerifiedLibraries.RustStdX86.Proofs.OnceLeaves
 
 /-!
@@ -36,7 +37,6 @@ Placement-generic ProofLib V5 proofs of `std::sys::pal::unix::stack_overflow::im
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 4000
 
 namespace VerifiedLibraries.RustStdX86
 

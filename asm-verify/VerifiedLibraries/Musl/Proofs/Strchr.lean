@@ -14,26 +14,25 @@ public import VerifiedLibraries.Musl.Proofs.Pure.Strchr
 public import VerifiedLibraries.Musl.Proofs.StrchrAtoms
 public import VerifiedLibraries.Musl.Proofs.AtomTemplate
 import ProofLib.Arm64.ABI.FrameAuto
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
 import VerifiedLibraries.Musl.Generated.StrchrV4
 import VerifiedLibraries.Musl.Generated.StrchrnulV4
-import VerifiedLibraries.Musl.Proofs.ShallowHelpers
 
 /-!
-# ProofLib V4 Shallow `strchr` & `__strchrnul` Proofs (`VerifiedLibraries.Musl.Proofs.Strchr`)
+# ProofLib V5 `strchr` & `__strchrnul` Proofs (`VerifiedLibraries.Musl.Proofs.Strchr`)
 
-Layout-generic, arbitrary-`CodeAtom` `ProofLib.V4.Shallow` (`NoTpidr`, `Origins`, `RegionLiftTerm`,
-`CallSummary`, `V4CallSpec.ofShallowSummaryAt`) proofs for stock musl 1.2.5:
+Layout-generic, arbitrary-`CodeAtom` ProofLib V5 proofs for stock musl 1.2.5:
 1. `__strchrnul` (`strchrnulCanonAtom`, 42 insns, 1 reloc `CALL26 strlen`):
    - Non-zero path (`ch ≠ 0#8`, `stackNeed := 32`, dead `strlen` veneer stripped — zero `strlen`
-     or veneer hypotheses needed): unaligned prologue → 8-byte SWAR loop → byte tail loop.
-   - General path (all `ch : BitVec 8`, `stackNeed := 32 + strlenStack`): composes any `strlen`
-     contract on `ch = 0#8`.
+     or veneer hypotheses needed): Tier 1 `BufReaches` + `Mem2RegPlan.empty` over unaligned
+     prologue → 8-byte SWAR loop → byte tail loop.
+   - General path (all `ch : BitVec 8`, `stackNeed := 32 + strlenStack`): Tier 0 `MidProg`
+     (`abiCallOk_of_midFn_ext` + `prog_ext_call!`) composing any `strlen` contract on `ch = 0#8`.
 2. `strchr` (`strchrCanonAtom`, 11 insns, 1 reloc `CALL26 __strchrnul`):
-   - Compositional proof (`stackNeed := 32 + calleeStack`) from any `__strchrnul` contract.
-   - End-to-end non-zero (`stackNeed := 64`) and general (`stackNeed := 64 + strlenStack`) proofs.
+   - Compositional Tier 0 `MidProg` proof (`stackNeed := 32 + calleeStack`) from any `__strchrnul`
+     contract, plus end-to-end non-zero (`stackNeed := 64`) and general (`stackNeed := 64 + strlenStack`)
+     proofs.
 -/
 
 set_option autoImplicit false
@@ -41,20 +40,16 @@ set_option autoImplicit false
 namespace VerifiedLibraries.Musl
 
 open Arm64 Arm64.Process AtomSep AtomSep.Pure AtomSep.ObjLink AtomSep.ABI.V2
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
-open VerifiedLibraries.Musl.Pure VerifiedLibraries.Musl.Proofs
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
+open VerifiedLibraries.Musl.Pure
 open VerifiedLibraries.Musl.Generated.StrchrV4
 open VerifiedLibraries.Musl.Generated.StrchrnulV4
 
-/-! ## 1. Shared Shallow-Origin, Bitvector, Buffer & Dead-Veneer Helpers -/
+/-! ## 1. Shared Bitvector, Buffer & Dead-Veneer Helpers -/
 
 private theorem bv64_add_ofNat_add (base : BitVec 64) (idx k : Nat) :
     base + BitVec.ofNat 64 idx + BitVec.ofNat 64 k = base + BitVec.ofNat 64 (idx + k) := by
   rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-
-private theorem ptr_add_sub_toNat (ptr : BitVec 64) {idx : Nat} (hlt : idx < 2 ^ 64) :
-    ((ptr + BitVec.ofNat 64 idx) - ptr).toNat = idx := by
-  rw [BitVec.add_comm, BitVec.add_sub_cancel, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
 
 private theorem trunc32_and_255_eq (x1 : BitVec 64) :
     (x1.truncate 32 &&& 0xff#32) = (x1.truncate 8).zeroExtend 32 := by
@@ -91,10 +86,6 @@ private theorem sub_zext32_eq_zero_iff (b c : BitVec 8) :
       exact h ((zext32_eq_iff b c).mp hadd)
     rw [beq_eq_false_iff_ne.mpr hne, beq_eq_false_iff_ne.mpr h]
 
-private theorem bvInsertBits_negOnes64 :
-    ProofLib.V4.bvInsertBits 0 16 (0#64 ||| 0xfefefefefefefefe#64) 0xfeff#64 = muslNegOnes64 := by
-  decide
-
 private theorem aligned_mod8_iff (base : BitVec 64) {idx : Nat}
     (hbnd : base.toNat + idx < 2 ^ 64) :
     (((base + BitVec.ofNat 64 idx) &&& 7#64) == 0#64) = true ↔ (base.toNat + idx) % 8 = 0 := by
@@ -127,57 +118,6 @@ private theorem miss_step {bs : List (BitVec 8)} {ch : BitVec 8} {idx : Nat} (hl
   by_cases hji : j < idx
   · exact hmiss j hj hji
   · exact (show j = idx by omega) ▸ hne
-
-private theorem ret_unit_world {w : WorldState Unit} {st : MemState} {F Q : SepProp}
-    (hwm : w.mem = st) (h : interp (L := AtomSep.IPM.instIpmLogicAtomSep) st ⊢ Q) :
-    (interpWorld (L := arm64V4Arch.logic)
-      (ShallowState.unit (L := AtomSep.IPM.instIpmLogicAtomSep)) w ∗ F) ⊢ Q := by
-  refine Entails.trans (sepConj_elim_left _ F) ?_
-  rw [show interpWorld (L := arm64V4Arch.logic)
-        (ShallowState.unit (L := AtomSep.IPM.instIpmLogicAtomSep)) w =
-        interp (L := AtomSep.IPM.instIpmLogicAtomSep) w.mem from
-      interpWorld_unit_eq (L := AtomSep.IPM.instIpmLogicAtomSep) w, hwm]
-  exact h
-
-private theorem wpOps_load_byte_single {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
-    {ab : AllocaId → BitVec 64}
-    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
-    {addrVar : VarId} {rest : List Op} {env : List Val} {k : List Val → SepProp}
-    {w : WorldState Unit} {base : BitVec 64} {dq : Dfrac} {buf : Bytes} {off : Nat} {F : SepProp}
-    (hwm : w.mem = MemState.ofSingleImmut base dq buf)
-    (hbnd : base.toNat + buf.length ≤ 2 ^ 64) (hlt : off < buf.length)
-    (hAddr : (envGet env addrVar).as64 = base + BitVec.ofNat 64 off)
-    (hCont : (interpWorld (ShallowState.unit (L := AtomSep.IPM.instIpmLogicAtomSep)) w ∗ F) ⊢
-      wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (.int .w8 (buf[off]'hlt) :: env) k) :
-    (interpWorld (ShallowState.unit (L := AtomSep.IPM.instIpmLogicAtomSep)) w ∗ F) ⊢
-      wpOps arm64V4Arch .erased envCtx cfg ab onExit (.load .w8 addrVar :: rest) env k := by
-  refine wpOps_load_world_erased (s := ⟨0, off, 1⟩) (by rw [hwm]; rfl)
-    (by rw [hwm, hAddr]; exact ⟨rfl, ⟨.immut dq, ⟨base, buf.length⟩⟩, rfl, hbnd,
-          Nat.succ_le_of_lt hlt, rfl⟩)
-    (by rw [hwm]; exact MemState.wellSized_ofSingleImmut base dq buf) ?_
-  rw [show w.mem.readSlice ⟨0, off, 1⟩ = [buf[off]'hlt] by
-        rw [hwm]; exact readSlice_one_eq_singleton hlt, val_decodeLE_w8]
-  exact hCont
-
-private theorem wpOps_load_word64_single {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
-    {ab : AllocaId → BitVec 64}
-    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
-    {addrVar : VarId} {rest : List Op} {env : List Val} {k : List Val → SepProp}
-    {w : WorldState Unit} {base : BitVec 64} {dq : Dfrac} {buf : Bytes} {off : Nat} {F : SepProp}
-    (hwm : w.mem = MemState.ofSingleImmut base dq buf)
-    (hbnd : base.toNat + buf.length ≤ 2 ^ 64) (hle : off + 8 ≤ buf.length)
-    (hAddr : (envGet env addrVar).as64 = base + BitVec.ofNat 64 off)
-    (hCont : (interpWorld (ShallowState.unit (L := AtomSep.IPM.instIpmLogicAtomSep)) w ∗ F) ⊢
-      wpOps arm64V4Arch .erased envCtx cfg ab onExit rest
-        (.int .w64 (Arm64.word64OfBytesLE buf off) :: env) k) :
-    (interpWorld (ShallowState.unit (L := AtomSep.IPM.instIpmLogicAtomSep)) w ∗ F) ⊢
-      wpOps arm64V4Arch .erased envCtx cfg ab onExit (.load .w64 addrVar :: rest) env k := by
-  refine wpOps_load_world_erased (s := ⟨0, off, 8⟩) (by rw [hwm]; rfl)
-    (by rw [hwm, hAddr]; exact ⟨rfl, ⟨.immut dq, ⟨base, buf.length⟩⟩, rfl, hbnd, hle, rfl⟩)
-    (by rw [hwm]; exact MemState.wellSized_ofSingleImmut base dq buf) ?_
-  rw [show w.mem.readSlice ⟨0, off, 8⟩ = Arm64.leBytes64 (Arm64.word64OfBytesLE buf off) by
-        rw [hwm, AtomSep.Pure.leBytes64_word64OfBytesLE hle]; rfl, val_decodeLE_w64]
-  exact hCont
 
 private theorem matches_strchrAtomOf (id : AtomId) :
     matchesCodeAtomTemplate (fun _ => id) strchrCanonAtom (strchrAtomOf id) = true := by
@@ -303,369 +243,252 @@ public section
 
 end
 
-/-! ## 3. Shared V4 Call & Precondition Helpers -/
+/-! ## 3. `__strchrnul` Proofs (Non-Zero Tier 1 `BufReaches` & Zero Tier 0 `MidProg`) -/
 
-private def strchrFamilyV4Spec (ptr : BitVec 64) (ch : BitVec 8) (dq : Dfrac)
-    (bs pad : List (BitVec 8)) (res : BitVec 64) : V4CallSpec SepProp where
-  cc := 0
-  pre := fun args => match args with
-    | [.int .w64 x0, .int .w64 x1] =>
-        ⌜x0 = ptr ∧ x1.truncate 8 = ch ∧ 0#8 ∉ bs ∧
-          ptr.toNat + bs.length + 1 + pad.length ≤ 2 ^ 64 ∧
-          alignedTailOk ptr (bs.length + 1) pad.length⌝ ∗
-        ptsTo ptr dq (bs ++ [0#8] ++ pad)
-    | _ => ⌜False⌝
-  post := fun _ rets => match rets with
-    | [.int .w64 ret] => ⌜ret = res⌝ ∗ ptsTo ptr dq (bs ++ [0#8] ++ pad)
-    | _ => ⌜False⌝
-
-private def paddedEntryPre (ptr : BitVec 64) (ch : BitVec 8) (dq : Dfrac)
-    (bs pad : List (BitVec 8)) : List Val → WorldState Unit → Prop := fun args w =>
-  w.mem = MemState.ofSingleImmut ptr dq (bs ++ [0#8] ++ pad) ∧ 0#8 ∉ bs ∧
-    ptr.toNat + bs.length + 1 + pad.length ≤ 2 ^ 64 ∧
-    alignedTailOk ptr (bs.length + 1) pad.length ∧
-    ∃ x1 : BitVec 64, x1.truncate 8 = ch ∧ args = [.int .w64 ptr, .int .w64 x1]
-
-private theorem paddedV4Pre_entails (ptr : BitVec 64) (ch : BitVec 8) (dq : Dfrac)
-    (bs pad : List (BitVec 8)) (res : BitVec 64) (args : List Val) :
-    (strchrFamilyV4Spec ptr ch dq bs pad res).pre args ⊢
-      ∃ₛ w : WorldState Unit, ⌜paddedEntryPre ptr ch dq bs pad args w⌝ ∗
-        interpWorld (L := AtomSep.IPM.instIpmLogicAtomSep)
-          (ShallowState.unit (L := AtomSep.IPM.instIpmLogicAtomSep)) w := by
-  dsimp only [strchrFamilyV4Spec]; split
-  · rename_i x0 x1
-    refine pure_sepConj_elim_left fun ⟨hx0, hx1, hnn, hbnd, hTail⟩ => ?_
-    subst x0
-    refine Entails.trans ?_
-      (sepExists_intro _ (⟨MemState.ofSingleImmut ptr dq (bs ++ [0#8] ++ pad), ()⟩ : WorldState Unit))
-    refine pure_sepConj_intro_left ⟨rfl, hnn, hbnd, hTail, x1, hx1, rfl⟩ ?_
-    rw [interpWorld_unit_eq (L := AtomSep.IPM.instIpmLogicAtomSep), interp_ofSingleImmut]
-    exact Entails.refl _
-  · exact pure_elim False.elim
-
-private theorem roSummary_post_entails {ptr : BitVec 64} {dq : Dfrac} {buf : List (BitVec 8)}
-    {ccId : CallConvId} {S : CallSummary Arm64.RegWidth} {args rets : List Val}
-    (hParams : S.params = []) (hCons : S.consumed = [])
-    {retV expectV : BitVec 64}
-    (hPost : retV = expectV → S.post args [] [] rets [] []) :
-    (⌜retV = expectV⌝ ∗ ptsTo ptr dq buf) ⊢
-      (V4CallSpec.ofShallowSummaryAt ccId S (MemState.ofSingleImmut ptr dq buf) []).post
-        args rets := by
-  dsimp only [V4CallSpec.ofShallowSummaryAt]
-  refine pure_sepConj_elim_left fun hRet => ?_
-  refine Entails.trans ?_ (sepExists_intro _ [])
-  refine Entails.trans ?_ (sepExists_intro _ [])
-  refine pure_sepConj_intro_left (hPost hRet) ?_
-  dsimp only [MemState.applyCall, MemState.applyWrites, MemState.applyConsumed, MemState.applyFresh]
-  rw [hParams, hCons]; dsimp only [MemState.applyWrites, MemState.applyConsumed]
-  rw [interp_ofSingleImmut]; exact Entails.refl _
-
-/-! ## 4. `__strchrnul` Proofs (Non-Zero SWAR & Full `ch`) -/
-
-private def strlenSummary (ptr : BitVec 64) (bs pad : List (BitVec 8)) :
-    CallSummary Arm64.RegWidth where
-  params := []; consumed := []
-  pre := fun args _ _ =>
-    args = [.int .w64 ptr] ∧ 0#8 ∉ bs ∧ ptr.toNat + bs.length + 1 + pad.length ≤ 2 ^ 64
-  post := fun _ _ _ rets outs fresh =>
-    outs = [] ∧ fresh = [] ∧ rets = [.int .w64 (BitVec.ofNat 64 bs.length)]
-
-private def strchrnulScanCond (ptr : BitVec 64) (ch : BitVec 8) (dq : Dfrac)
-    (bs pad : List (BitVec 8)) : List Val → WorldState Unit → Prop := fun largs w =>
-  w.mem = MemState.ofSingleImmut ptr dq (bs ++ [0#8] ++ pad) ∧ ∃ idx : Nat, idx ≤ bs.length ∧
-    (∀ j (hj : j < bs.length), j < idx → bs[j]'hj ≠ ch) ∧
-    largs = [.int .w64 (ch.zeroExtend 64), .int .w64 (ptr + BitVec.ofNat 64 idx)]
-
-private def strchrnulAlignedCond (ptr : BitVec 64) (ch : BitVec 8) (dq : Dfrac)
-    (bs pad : List (BitVec 8)) : List Val → WorldState Unit → Prop := fun largs w =>
-  w.mem = MemState.ofSingleImmut ptr dq (bs ++ [0#8] ++ pad) ∧ ∃ idx : Nat, idx ≤ bs.length ∧
-    (ptr.toNat + idx) % 8 = 0 ∧ (∀ j (hj : j < bs.length), j < idx → bs[j]'hj ≠ ch) ∧
-    largs = [.int .w64 (ch.zeroExtend 64), .int .w64 (ptr + BitVec.ofNat 64 idx)]
-
-private def strchrnulSwarCond (ptr : BitVec 64) (ch : BitVec 8) (dq : Dfrac)
-    (bs pad : List (BitVec 8)) : List Val → WorldState Unit → Prop := fun largs w =>
-  w.mem = MemState.ofSingleImmut ptr dq (bs ++ [0#8] ++ pad) ∧ ∃ idx : Nat, idx ≤ bs.length ∧
-    (ptr.toNat + idx) % 8 = 0 ∧ (∀ j (hj : j < bs.length), j < idx → bs[j]'hj ≠ ch) ∧
-    largs = [.int .w64 (ch.zeroExtend 64), .int .w64 (ptr + BitVec.ofNat 64 idx),
-             .int .w64 muslNegOnes64, .int .w64 (ch.zeroExtend 64 * muslOnes64)]
-
-private def strchrnulPtrMeas (ptr : BitVec 64) (bs : List (BitVec 8)) :
-    List Val → WorldState Unit → Nat := fun largs _ =>
-  match largs with | _ :: .int .w64 pv :: _ => bs.length - (pv - ptr).toNat | _ => 0
-
-private theorem strchrnul_tail_lift {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
-    {ab : AllocaId → BitVec 64} {post : List Val → SepProp}
-    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
-    {ptr : BitVec 64} {ch : BitVec 8} {dq : Dfrac} {bs pad : List (BitVec 8)}
-    (hnn : 0#8 ∉ bs) (hbnd : ptr.toNat + bs.length + 1 + pad.length ≤ 2 ^ 64)
-    (hPost : interp (L := AtomSep.IPM.instIpmLogicAtomSep)
-        (MemState.ofSingleImmut ptr dq (bs ++ [0#8] ++ pad)) ⊢
-      post [.int .w64 (strchrnulPtr ptr ch bs)]) :
-    RegionLiftTerm arm64V4Arch .erased envCtx cfg strchrnul_l1 ab post post onExit
-      (ShallowState.unit (L := AtomSep.IPM.instIpmLogicAtomSep))
-      { entry := 11, bodyBlocks := [11, 12, 13, 10, 6], exits := [] }
-      (strchrnulScanCond ptr ch dq bs pad) (fun _ _ _ => False) := by
-  let buf := bs ++ [0#8] ++ pad
-  have hlenBuf : buf.length = bs.length + 1 + pad.length := by simp [buf]; omega
-  have hbndBuf : ptr.toNat + buf.length ≤ 2 ^ 64 := by omega
-  refine regionLiftTerm_loop (strchrnulScanCond ptr ch dq bs pad) (strchrnulPtrMeas ptr bs)
-    (fun _ _ _ => False) fun m args w F ⟨⟨hwm, idx, hle, hmiss, hargs⟩, hmeas⟩ hExit => ?_
-  simp only [arm64_logic_entails, arm64_logic_sepConj] at hExit ⊢; subst hargs
-  have hmEq : bs.length - idx = m := by
-    dsimp only [strchrnulPtrMeas] at hmeas; rw [ptr_add_sub_toNat ptr (by omega)] at hmeas; exact hmeas
-  have hltBuf : idx < buf.length := by omega
-  wp_erased_enter
-  refine wpOps_load_byte_single hwm hbndBuf hltBuf rfl ?_
-  wp_erased_steps; rw [zext64_byte_trunc32, zext64_byte_trunc32, sub_zext32_eq_zero_iff]
-  by_cases heq : idx = bs.length
-  · subst heq; rw [buf_get_nul bs pad hltBuf, ite_eq_left (by decide)]
-    wp_erased_enter; wp_erased_steps; rw [BitVec.zero_or]
-    rw [show ptr + BitVec.ofNat 64 bs.length = strchrnulPtr ptr ch bs by
-      unfold strchrnulPtr; rw [strchrnulIdx_of_miss (fun j hj => hmiss j hj hj)]]
-    exact ret_unit_world hwm hPost
-  · have hlt : idx < bs.length := by omega
-    have hnz : bs[idx]'hlt ≠ 0#8 := fun h => hnn (h ▸ List.getElem_mem hlt)
-    have hnz32 : ((bs[idx]'hlt).zeroExtend 32 == 0#32) = false :=
-      beq_eq_false_iff_ne.mpr (fun h => hnz ((zext32_eq_iff _ 0#8).mp h))
-    rw [buf_get_lt hlt hltBuf, hnz32, ite_eq_right (by decide)]
-    wp_erased_enter; wp_erased_steps
-    by_cases hhit : bs[idx]'hlt = ch
-    · rw [hhit, ite_eq_right (by simp)]
-      wp_erased_enter; wp_erased_steps; wp_erased_enter; wp_erased_steps; rw [BitVec.zero_or]
-      rw [show ptr + BitVec.ofNat 64 idx = strchrnulPtr ptr ch bs by
-        unfold strchrnulPtr
-        rw [strchrnulIdx_of_hit hlt (fun j hj => hmiss j (Nat.lt_trans hj hlt) hj) hhit]]
-      exact ret_unit_world hwm hPost
-    · rw [ite_eq_left (by simp [beq_eq_false_iff_ne.mpr hhit])]
-      wp_erased_enter; wp_erased_steps; rw [bv64_add_ofNat_add ptr idx 1]
-      refine hExit 11 _ w (by simp)
-        (Or.inl ⟨rfl, ⟨hwm, idx + 1, by omega, miss_step hlt hmiss hhit, rfl⟩, ?_⟩)
-      simp only [strchrnulPtrMeas, ptr_add_sub_toNat ptr (by omega : idx + 1 < 2 ^ 64)]; omega
-
-/-- Isolated pure evaluator for `strchrnul_l1` block 8's 15-op SWAR mask + `condBr`
-    (keeping `jump` abstract so `wpBlockTerm` is never unfolded during kernel reduction). -/
-private theorem strchrnul_b8_pure_step {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
-    {ab : AllocaId → BitVec 64}
-    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
-    {jump : BlockId → List Val → SepProp} {post tailPost : List Val → SepProp}
-    {c64 p negOnes k64 w64 : BitVec 64} {P : SepProp}
-    (h : P ⊢
-      if (!(((((w64 + negOnes) &&& ~~~w64) |||
-          (((w64 ^^^ k64) + negOnes) &&& ~~~(w64 ^^^ k64))) &&& muslHighs64) == 0#64)) then
-        jump 11 [.int .w64 c64, .int .w64 p]
-      else
-        jump 9 [.int .w64 c64, .int .w64 p, .int .w64 negOnes, .int .w64 k64]) :
-    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit
-      (strchrnul_l1.blocks[8]!.ops.drop 1)
-      [.int .w64 w64, .int .w64 k64, .int .w64 negOnes, .int .w64 p, .int .w64 c64]
-      (fun env' => wpTerm arm64V4Arch .erased envCtx 8 jump post tailPost
-        strchrnul_l1.blocks[8]!.term env') := by
-  dsimp only [strchrnul_l1, List.getElem!_eq_getElem?_getD, List.getElem?_cons_succ,
-    List.getElem?_cons_zero, Option.getD_some, List.drop_succ_cons, List.drop_zero]
-  rw [← arm64_logic_entails]
-  refine wpOps_pure_erased_step_val (v := .int .w64 (w64 ^^^ k64)) rfl ?_; generalize hWx : w64 ^^^ k64 = wx
-  refine wpOps_pure_erased_step_val (v := .int .w64 (w64 + negOnes)) rfl ?_; generalize hWm1 : w64 + negOnes = wm1
-  refine wpOps_pure_erased_step_val (v := .int .w64 (wx + negOnes)) rfl ?_; generalize hWxm1 : wx + negOnes = wxm1
-  refine wpOps_pure_erased_step_val (v := .int .w64 (~~~w64)) rfl ?_; generalize hNw : ~~~w64 = nw
-  refine wpOps_pure_erased_step_val (v := .int .w64 (wm1 &&& nw)) rfl ?_; generalize hA1 : wm1 &&& nw = a1
-  refine wpOps_pure_erased_step_val (v := .int .w64 (~~~wx)) rfl ?_; generalize hNwx : ~~~wx = nwx
-  refine wpOps_pure_erased_step_val (v := .int .w64 (wxm1 &&& nwx)) rfl ?_; generalize hA2 : wxm1 &&& nwx = a2
-  refine wpOps_pure_erased_step_val (v := .int .w64 (a1 ||| a2)) rfl ?_; generalize hOr : a1 ||| a2 = or12
-  refine wpOps_pure_erased_step_val (v := .int .w64 muslHighs64) rfl ?_
-  refine wpOps_pure_erased_step_val (v := .int .w64 (or12 &&& muslHighs64)) rfl ?_; generalize hMask : or12 &&& muslHighs64 = mask
-  refine wpOps_pure_erased_step_val (v := .int .w64 0#64) rfl ?_
-  refine wpOps_pure_erased_step_val rfl ?_
-  generalize evalCorePureOp (arm64V4Arch.symAddr envCtx) ab (arm64V4Arch.tlsBase cfg)
-    (CorePureOp.cmp CmpPred.slt W.w64) _ = sltVal
-  refine wpOps_pure_erased_step_val (v := .bool (mask == 0#64)) rfl ?_
-  refine wpOps_pure_erased_step_val (v := .bool false) rfl ?_
-  refine wpOps_pure_erased_step_val (v := .bool !(mask == 0#64)) rfl ?_
-  refine wpOps_nil_erased ?_; refine ProofLib.V4.Tactics.wpTerm_condBr_erased ?_
-  rw [arm64_logic_entails]
-  have hEq : mask = (((w64 + negOnes &&& ~~~w64) |||
-      ((w64 ^^^ k64) + negOnes &&& ~~~(w64 ^^^ k64))) &&& muslHighs64) := by
-    rw [← hMask, ← hOr, ← hA1, ← hA2, ← hWm1, ← hWxm1, ← hNw, ← hNwx, ← hWx]
-  change P ⊢ if (!mask == 0#64) = true then jump 11 [.int .w64 c64, .int .w64 p]
-    else jump 9 [.int .w64 c64, .int .w64 p, .int .w64 negOnes, .int .w64 k64]
-  rw [hEq]; exact h
-
-private theorem strchrnul_swar_lift {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
-    {ab : AllocaId → BitVec 64} {post : List Val → SepProp}
-    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
-    {ptr : BitVec 64} {ch : BitVec 8} {dq : Dfrac} {bs pad : List (BitVec 8)}
+private theorem strchrnul_nonzero_bufReaches
+    (symAddr : SymId → BitVec 64) (ab : AllocaId → BitVec 64)
+    (ptr x1 : BitVec 64) (ch : BitVec 8) (dq : Dfrac) (bs pad : List (BitVec 8))
+    (hx1 : x1.truncate 8 = ch) (hch : ch ≠ 0#8) (hnn : 0#8 ∉ bs)
     (hbnd : ptr.toNat + bs.length + 1 + pad.length ≤ 2 ^ 64)
     (hTail : alignedTailOk ptr (bs.length + 1) pad.length) :
-    RegionLiftTerm arm64V4Arch .erased envCtx cfg strchrnul_l1 ab post post onExit
-      (ShallowState.unit (L := AtomSep.IPM.instIpmLogicAtomSep))
-      { entry := 8, bodyBlocks := [8, 9], exits := [11] }
-      (strchrnulSwarCond ptr ch dq bs pad)
-      (fun b largs w => b = 11 ∧ strchrnulScanCond ptr ch dq bs pad largs w) := by
-  let buf := bs ++ [0#8] ++ pad
+    let buf := bs ++ [0#8] ++ pad
+    BufReaches (promoteFn strchrnul_l1 Mem2RegPlan.empty) symAddr ab 0#64
+      (fun out m' =>
+        (∃ nrs, out = .ret [.int .w64 (strchrnulPtr ptr ch bs)] nrs) ∧
+        m' = [.init ptr dq buf])
+      0 [.int .w64 ptr, .int .w64 x1] (initRegs Mem2RegPlan.empty) [.init ptr dq buf] := by
+  intro buf
   have hlenBuf : buf.length = bs.length + 1 + pad.length := by simp [buf]; omega
-  have hbndBuf : ptr.toNat + buf.length ≤ 2 ^ 64 := by omega
-  refine regionLiftTerm_loop (strchrnulSwarCond ptr ch dq bs pad) (strchrnulPtrMeas ptr bs)
-    (fun b largs w => b = 11 ∧ strchrnulScanCond ptr ch dq bs pad largs w)
-    fun m args w F ⟨⟨hwm, idx, hle, hAlign, hmiss, hargs⟩, hmeas⟩ hExit => ?_
-  simp only [arm64_logic_entails, arm64_logic_sepConj] at hExit ⊢; subst hargs
-  have hmEq : bs.length - idx = m := by
-    dsimp only [strchrnulPtrMeas] at hmeas; rw [ptr_add_sub_toNat ptr (by omega)] at hmeas; exact hmeas
-  have hWordLe : idx + 8 ≤ buf.length := by
-    rw [hlenBuf]; exact alignedTailOk_word_le hTail (by omega : idx < bs.length + 1) hAlign
-  wp_erased_enter
-  refine wpOps_load_word64_single hwm hbndBuf hWordLe rfl ?_
-  refine strchrnul_b8_pure_step ?_
-  let w64 := Arm64.word64OfBytesLE buf idx
-  let k64 := ch.zeroExtend 64 * muslOnes64
-  rw [swar_mask_eq w64 k64]
-  by_cases hZero : muslHasZero64 w64 ||| muslHasZero64 (w64 ^^^ k64) = 0#64
-  · rw [hZero, ite_eq_right (by decide)]
-    wp_erased_enter; wp_erased_steps
-    have hBytes : ∀ i < 8, wordByte w64 i ≠ 0#8 ∧ wordByte w64 i ≠ ch :=
-      (muslStrchrnulMask_eq_zero_iff w64 ch).mp hZero
-    have hNextLe : idx + 8 ≤ bs.length := by
-      by_cases hle8 : idx + 8 ≤ bs.length
-      · exact hle8
-      · exfalso
-        have hi : bs.length - idx < 8 := by omega
-        have hne0 := (hBytes (bs.length - idx) hi).1
-        rw [wordByte_word64OfBytesLE hWordLe hi] at hne0
-        have hEqIdx : idx + (bs.length - idx) = bs.length := by omega
-        have hBufNul : buf[idx + (bs.length - idx)]'(by omega) = 0#8 := by
-          simp only [hEqIdx]; exact buf_get_nul bs pad (by simp)
-        exact hne0 hBufNul
-    rw [bv64_add_ofNat_add ptr idx 8]
-    refine hExit 8 _ w (by simp) (Or.inl ⟨rfl, ⟨hwm, idx + 8, hNextLe, by omega, ?_, rfl⟩, ?_⟩)
-    · intro j hj hjlt
-      by_cases hji : j < idx
-      · exact hmiss j hj hji
-      · have hi : j - idx < 8 := by omega
-        have hnec := (hBytes (j - idx) hi).2
-        rw [wordByte_word64OfBytesLE hWordLe hi] at hnec
-        have hEqJ : idx + (j - idx) = j := by omega
-        have hBufJ : buf[idx + (j - idx)]'(by omega) = bs[j]'hj := by
-          simp only [hEqJ]; exact buf_get_lt hj (by simp; omega)
-        rw [hBufJ] at hnec; exact hnec
-    · simp only [strchrnulPtrMeas, ptr_add_sub_toNat ptr (by omega : idx + 8 < 2 ^ 64)]; omega
-  · rw [ite_eq_left (by simp [beq_eq_false_iff_ne.mpr hZero])]
-    exact hExit 11 _ w (by simp) (Or.inr ⟨by simp, rfl, hwm, idx, hle, hmiss, rfl⟩)
-
-private theorem strchrnul_prologue_lift {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
-    {ab : AllocaId → BitVec 64} {post : List Val → SepProp}
-    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
-    {ptr : BitVec 64} {ch : BitVec 8} {dq : Dfrac} {bs pad : List (BitVec 8)}
-    (hnn : 0#8 ∉ bs) (hbnd : ptr.toNat + bs.length + 1 + pad.length ≤ 2 ^ 64)
-    (hPost : interp (L := AtomSep.IPM.instIpmLogicAtomSep)
-        (MemState.ofSingleImmut ptr dq (bs ++ [0#8] ++ pad)) ⊢
-      post [.int .w64 (strchrnulPtr ptr ch bs)]) :
-    RegionLiftTerm arm64V4Arch .erased envCtx cfg strchrnul_l1 ab post post onExit
-      (ShallowState.unit (L := AtomSep.IPM.instIpmLogicAtomSep))
-      { entry := 3, bodyBlocks := [3, 4, 5, 2, 6], exits := [7] }
-      (strchrnulScanCond ptr ch dq bs pad)
-      (fun b largs w => b = 7 ∧ strchrnulAlignedCond ptr ch dq bs pad largs w) := by
-  let buf := bs ++ [0#8] ++ pad
-  have hlenBuf : buf.length = bs.length + 1 + pad.length := by simp [buf]; omega
-  have hbndBuf : ptr.toNat + buf.length ≤ 2 ^ 64 := by omega
-  refine regionLiftTerm_loop (strchrnulScanCond ptr ch dq bs pad) (strchrnulPtrMeas ptr bs)
-    (fun b largs w => b = 7 ∧ strchrnulAlignedCond ptr ch dq bs pad largs w)
-    fun m args w F ⟨⟨hwm, idx, hle, hmiss, hargs⟩, hmeas⟩ hExit => ?_
-  simp only [arm64_logic_entails, arm64_logic_sepConj] at hExit ⊢; subst hargs
-  have hmEq : bs.length - idx = m := by
-    dsimp only [strchrnulPtrMeas] at hmeas; rw [ptr_add_sub_toNat ptr (by omega)] at hmeas; exact hmeas
-  have hSumLt : ptr.toNat + idx < 2 ^ 64 := by omega
-  wp_erased_enter; wp_erased_steps
-  by_cases hAlign : (ptr.toNat + idx) % 8 = 0
-  · rw [ite_eq_left ((aligned_mod8_iff ptr hSumLt).mpr hAlign)]
-    exact hExit 7 _ w (by simp) (Or.inr ⟨by simp, rfl, hwm, idx, hle, hAlign, hmiss, rfl⟩)
-  · have hNotAlign : (((ptr + BitVec.ofNat 64 idx) &&& 7#64) == 0#64) = false := by
-      cases h : (((ptr + BitVec.ofNat 64 idx) &&& 7#64) == 0#64)
-      · rfl
-      · exact False.elim (hAlign ((aligned_mod8_iff ptr hSumLt).mp h))
-    rw [ite_eq_right (by simp [hNotAlign])]
-    have hltBuf : idx < buf.length := by omega
-    wp_erased_enter
-    refine wpOps_load_byte_single hwm hbndBuf hltBuf rfl ?_
-    wp_erased_steps; rw [zext64_byte_trunc32, zext64_byte_trunc32, sub_zext32_eq_zero_iff]
-    by_cases heq : idx = bs.length
-    · subst heq; rw [buf_get_nul bs pad hltBuf, ite_eq_left (by decide)]
-      wp_erased_enter; wp_erased_steps; rw [BitVec.zero_or]
-      rw [show ptr + BitVec.ofNat 64 bs.length = strchrnulPtr ptr ch bs by
-        unfold strchrnulPtr; rw [strchrnulIdx_of_miss (fun j hj => hmiss j hj hj)]]
-      exact ret_unit_world hwm hPost
-    · have hlt : idx < bs.length := by omega
-      have hnz : bs[idx]'hlt ≠ 0#8 := fun h => hnn (h ▸ List.getElem_mem hlt)
-      have hnz32 : ((bs[idx]'hlt).zeroExtend 32 == 0#32) = false :=
-        beq_eq_false_iff_ne.mpr (fun h => hnz ((zext32_eq_iff _ 0#8).mp h))
-      rw [buf_get_lt hlt hltBuf, hnz32, ite_eq_right (by decide)]
-      wp_erased_enter; wp_erased_steps
-      by_cases hhit : bs[idx]'hlt = ch
-      · rw [hhit, ite_eq_right (by simp)]
-        wp_erased_enter; wp_erased_steps; rw [BitVec.zero_or]
-        rw [show ptr + BitVec.ofNat 64 idx = strchrnulPtr ptr ch bs by
+  have hbndBuf : buf.length ≤ 2 ^ 64 := by omega
+  let pfn := promoteFn strchrnul_l1 Mem2RegPlan.empty
+  let m : BufMem := [.init ptr dq buf]
+  let Stop : StepOutcome → BufMem → Prop := fun out m' =>
+    (∃ nrs, out = .ret [.int .w64 (strchrnulPtr ptr ch bs)] nrs) ∧ m' = m
+  -- Tail byte loop (block 11): `idx + rem = bs.length + 1`
+  have hTailLoop : ∀ (rem idx : Nat), idx + rem = bs.length + 1 → 0 < rem →
+      (∀ j (hj : j < bs.length), j < idx → bs[j]'hj ≠ ch) →
+      BufReaches pfn symAddr ab 0#64 Stop 11
+        [.int .w64 (ch.zeroExtend 64), .int .w64 (ptr + BitVec.ofNat 64 idx)] [] m := by
+    intro rem
+    induction rem with
+    | zero => intro _ _ hpos _; omega
+    | succ rem' ih =>
+      intro idx hsum _ hmiss
+      have hltBuf : idx < buf.length := by omega
+      buf_enter
+      buf_load 0
+      · exact BufCell.read_init_w8 ptr dq buf idx hbndBuf hltBuf
+      buf_pure
+      rw [zext64_byte_trunc32, zext64_byte_trunc32, sub_zext32_eq_zero_iff]
+      buf_branch
+      · -- `buf[idx] = 0#8` → block 6, return `ptr + bs.length`
+        rename_i hEq0
+        have hbz : buf[idx]'hltBuf = 0#8 := (zext32_eq_iff _ 0#8).mp (by simpa using hEq0)
+        have hIdxEq : idx = bs.length := Classical.byContradiction fun hne => by
+          have hlt : idx < bs.length := by omega
+          rw [buf_get_lt hlt hltBuf] at hbz
+          exact hnn (hbz ▸ List.getElem_mem hlt)
+        subst hIdxEq
+        buf_enter; buf_pure
+        refine ⟨⟨[], ?_⟩, rfl⟩
+        congr 3
+        unfold strchrnulPtr
+        rw [strchrnulIdx_of_miss (fun j hj => hmiss j hj hj)]
+      · -- `buf[idx] ≠ 0#8` → block 12: check `buf[idx] = ch`
+        rename_i hNe0
+        have hlt : idx < bs.length := Classical.byContradiction fun hge => by
+          have hIdxEq : idx = bs.length := by omega
+          subst hIdxEq
+          rw [buf_get_nul bs pad hltBuf] at hNe0
+          exact hNe0 rfl
+        rw [buf_get_lt hlt hltBuf]
+        buf_enter; buf_pure; buf_branch
+        · -- `bs[idx] ≠ ch` → block 13 → loop at `idx + 1`
+          rename_i hNeCh
+          have hhitNe : bs[idx]'hlt ≠ ch := fun h => by simp [h] at hNeCh
+          buf_enter; buf_pure
+          rw [bv64_add_ofNat_add ptr idx 1]
+          exact ih (idx + 1) (by omega) (by omega) (miss_step hlt hmiss hhitNe)
+        · -- `bs[idx] = ch` → block 10 → block 6, return `ptr + idx`
+          rename_i hHitCh
+          have hhit : bs[idx]'hlt = ch := by
+            have : (bs[idx]'hlt == ch) = true := Classical.byContradiction fun h => by
+              have hf : (bs[idx]'hlt == ch) = false := Bool.eq_false_iff.mpr h
+              simp [hf] at hHitCh
+            exact beq_iff_eq.mp this
+          buf_enter; buf_pure
+          buf_enter; buf_pure
+          refine ⟨⟨[], ?_⟩, rfl⟩
+          congr 3
           unfold strchrnulPtr
-          rw [strchrnulIdx_of_hit hlt (fun j hj => hmiss j (Nat.lt_trans hj hlt) hj) hhit]]
-        exact ret_unit_world hwm hPost
-      · rw [ite_eq_left (by simp [beq_eq_false_iff_ne.mpr hhit])]
-        wp_erased_enter; wp_erased_steps; rw [bv64_add_ofNat_add ptr idx 1]
-        refine hExit 3 _ w (by simp)
-          (Or.inl ⟨rfl, ⟨hwm, idx + 1, by omega, miss_step hlt hmiss hhit, rfl⟩, ?_⟩)
-        simp only [strchrnulPtrMeas, ptr_add_sub_toNat ptr (by omega : idx + 1 < 2 ^ 64)]; omega
+          rw [strchrnulIdx_of_hit hlt (fun j hj => hmiss j (Nat.lt_trans hj hlt) hj) hhit]
+  -- SWAR 8-byte word loop (block 8): `bs.length - idx ≤ fuel`
+  have hSwarLoop : ∀ (fuel idx : Nat), idx ≤ bs.length → bs.length - idx ≤ fuel →
+      (ptr.toNat + idx) % 8 = 0 →
+      (∀ j (hj : j < bs.length), j < idx → bs[j]'hj ≠ ch) →
+      BufReaches pfn symAddr ab 0#64 Stop 8
+        [.int .w64 (ch.zeroExtend 64), .int .w64 (ptr + BitVec.ofNat 64 idx),
+         .int .w64 muslNegOnes64, .int .w64 (ch.zeroExtend 64 * muslOnes64)] [] m := by
+    intro fuel
+    induction fuel with
+    | zero =>
+      intro idx hle hfuel hAlign hmiss
+      have hIdxEq : idx = bs.length := by omega
+      subst hIdxEq
+      have hWordLe : bs.length + 8 ≤ buf.length := by
+        rw [hlenBuf]; exact alignedTailOk_word_le hTail (by omega) hAlign
+      let w64 := Arm64.word64OfBytesLE buf bs.length
+      let k64 := ch.zeroExtend 64 * muslOnes64
+      buf_enter
+      buf_load 0
+      · exact BufCell.read_init_w64 ptr dq buf bs.length hbndBuf hWordLe
+      buf_pure 15
+      buf_branch
+      · -- SWAR mask nonzero → jump to tail loop (block 11)
+        exact hTailLoop 1 bs.length (by omega) (by omega) hmiss
+      · -- SWAR mask zero (impossible since byte 0 of `w64` is `0#8`)
+        rename_i hMaskZ
+        rw [show (9259542123273814144#64 : BitVec 64) = muslHighs64 from rfl,
+            swar_mask_eq w64 k64] at hMaskZ
+        have hZero : muslHasZero64 w64 ||| muslHasZero64 (w64 ^^^ k64) = 0#64 := by
+          have : (muslHasZero64 w64 ||| muslHasZero64 (w64 ^^^ k64) == 0#64) = true :=
+            Classical.byContradiction fun h => by
+              have hf : (muslHasZero64 w64 ||| muslHasZero64 (w64 ^^^ k64) == 0#64) = false :=
+                Bool.eq_false_iff.mpr h
+              simp [hf] at hMaskZ
+          exact beq_iff_eq.mp this
+        have hne0 := ((muslStrchrnulMask_eq_zero_iff w64 ch).mp hZero 0 (by omega)).1
+        rw [wordByte_word64OfBytesLE hWordLe (by omega)] at hne0
+        have hNul : buf[bs.length + 0]'(by simp [buf]) = 0#8 := buf_get_nul bs pad (by simp)
+        exact False.elim (hne0 hNul)
+    | succ fuel' ih =>
+      intro idx hle hfuel hAlign hmiss
+      have hWordLe : idx + 8 ≤ buf.length := by
+        rw [hlenBuf]; exact alignedTailOk_word_le hTail (by omega : idx < bs.length + 1) hAlign
+      let w64 := Arm64.word64OfBytesLE buf idx
+      let k64 := ch.zeroExtend 64 * muslOnes64
+      buf_enter
+      buf_load 0
+      · exact BufCell.read_init_w64 ptr dq buf idx hbndBuf hWordLe
+      buf_pure 15
+      buf_branch
+      · -- SWAR mask nonzero → jump to tail loop (block 11)
+        exact hTailLoop (bs.length + 1 - idx) idx (by omega) (by omega) hmiss
+      · -- SWAR mask zero → block 9 → advance by 8
+        rename_i hMaskZ
+        rw [show (9259542123273814144#64 : BitVec 64) = muslHighs64 from rfl,
+            swar_mask_eq w64 k64] at hMaskZ
+        have hZero : muslHasZero64 w64 ||| muslHasZero64 (w64 ^^^ k64) = 0#64 := by
+          have : (muslHasZero64 w64 ||| muslHasZero64 (w64 ^^^ k64) == 0#64) = true :=
+            Classical.byContradiction fun h => by
+              have hf : (muslHasZero64 w64 ||| muslHasZero64 (w64 ^^^ k64) == 0#64) = false :=
+                Bool.eq_false_iff.mpr h
+              simp [hf] at hMaskZ
+          exact beq_iff_eq.mp this
+        have hBytes : ∀ i < 8, wordByte w64 i ≠ 0#8 ∧ wordByte w64 i ≠ ch :=
+          (muslStrchrnulMask_eq_zero_iff w64 ch).mp hZero
+        have hNextLe : idx + 8 ≤ bs.length := by
+          by_cases hle8 : idx + 8 ≤ bs.length
+          · exact hle8
+          · exfalso
+            have hi : bs.length - idx < 8 := by omega
+            have hne0 := (hBytes (bs.length - idx) hi).1
+            rw [wordByte_word64OfBytesLE hWordLe hi] at hne0
+            have hEqIdx : idx + (bs.length - idx) = bs.length := by omega
+            have hBufNul : buf[idx + (bs.length - idx)]'(by omega) = 0#8 := by
+              simp only [hEqIdx]; exact buf_get_nul bs pad (by simp)
+            exact hne0 hBufNul
+        buf_enter; buf_pure
+        rw [bv64_add_ofNat_add ptr idx 8]
+        refine ih (idx + 8) hNextLe (by omega) (by omega) fun j hj hjlt => ?_
+        by_cases hji : j < idx
+        · exact hmiss j hj hji
+        · have hi : j - idx < 8 := by omega
+          have hnec := (hBytes (j - idx) hi).2
+          rw [wordByte_word64OfBytesLE hWordLe hi] at hnec
+          have hEqJ : idx + (j - idx) = j := by omega
+          have hBufJ : buf[idx + (j - idx)]'(by omega) = bs[j]'hj := by
+            simp only [hEqJ]; exact buf_get_lt hj (by simp; omega)
+          rw [hBufJ] at hnec; exact hnec
+  -- Prologue loop (block 3): scan byte-by-byte until 8-byte aligned
+  have hPrologue : ∀ (rem idx : Nat), idx + rem = bs.length + 1 → 0 < rem →
+      (∀ j (hj : j < bs.length), j < idx → bs[j]'hj ≠ ch) →
+      BufReaches pfn symAddr ab 0#64 Stop 3
+        [.int .w64 (ch.zeroExtend 64), .int .w64 (ptr + BitVec.ofNat 64 idx)] [] m := by
+    intro rem
+    induction rem with
+    | zero => intro _ _ hpos _; omega
+    | succ rem' ih =>
+      intro idx hsum _ hmiss
+      have hSumLt : ptr.toNat + idx < 2 ^ 64 := by omega
+      buf_enter; buf_pure; buf_branch
+      · -- Aligned → block 7 → SWAR loop (block 8)
+        rename_i hAlBv
+        have hAlign : (ptr.toNat + idx) % 8 = 0 := (aligned_mod8_iff ptr hSumLt).mp hAlBv
+        buf_enter; buf_pure
+        rw [sxtw_zext64_byte]
+        exact hSwarLoop (bs.length - idx) idx (by omega) (Nat.le_refl _) hAlign hmiss
+      · -- Unaligned → block 4: load byte
+        have hltBuf : idx < buf.length := by omega
+        buf_enter
+        buf_load 0
+        · exact BufCell.read_init_w8 ptr dq buf idx hbndBuf hltBuf
+        buf_pure
+        rw [zext64_byte_trunc32, zext64_byte_trunc32, sub_zext32_eq_zero_iff]
+        buf_branch
+        · -- `buf[idx] = 0#8` → block 6, return `ptr + bs.length`
+          rename_i hEq0
+          have hbz : buf[idx]'hltBuf = 0#8 := (zext32_eq_iff _ 0#8).mp (by simpa using hEq0)
+          have hIdxEq : idx = bs.length := Classical.byContradiction fun hne => by
+            have hlt : idx < bs.length := by omega
+            rw [buf_get_lt hlt hltBuf] at hbz
+            exact hnn (hbz ▸ List.getElem_mem hlt)
+          subst hIdxEq
+          buf_enter; buf_pure
+          refine ⟨⟨[], ?_⟩, rfl⟩
+          congr 3
+          unfold strchrnulPtr
+          rw [strchrnulIdx_of_miss (fun j hj => hmiss j hj hj)]
+        · -- `buf[idx] ≠ 0#8` → block 5: check `buf[idx] = ch`
+          rename_i hNe0
+          have hlt : idx < bs.length := Classical.byContradiction fun hge => by
+            have hIdxEq : idx = bs.length := by omega
+            subst hIdxEq
+            rw [buf_get_nul bs pad hltBuf] at hNe0
+            exact hNe0 rfl
+          rw [buf_get_lt hlt hltBuf]
+          buf_enter; buf_pure; buf_branch
+          · -- `bs[idx] ≠ ch` → increment `idx`, loop at block 3
+            rename_i hNeCh
+            have hhitNe : bs[idx]'hlt ≠ ch := fun h => by simp [h] at hNeCh
+            buf_enter; buf_pure
+            rw [bv64_add_ofNat_add ptr idx 1]
+            exact ih (idx + 1) (by omega) (by omega) (miss_step hlt hmiss hhitNe)
+          · -- `bs[idx] = ch` → block 2 → block 6, return `ptr + idx`
+            rename_i hHitCh
+            have hhit : bs[idx]'hlt = ch := by
+              have : (bs[idx]'hlt == ch) = true := Classical.byContradiction fun h => by
+                have hf : (bs[idx]'hlt == ch) = false := Bool.eq_false_iff.mpr h
+                simp [hf] at hHitCh
+              exact beq_iff_eq.mp this
+            buf_enter; buf_pure
+            refine ⟨⟨[], ?_⟩, rfl⟩
+            congr 3
+            unfold strchrnulPtr
+            rw [strchrnulIdx_of_hit hlt (fun j hj => hmiss j (Nat.lt_trans hj hlt) hj) hhit]
+  -- Entry block 0: check `(x1.truncate 32 &&& 0xff#32) ≠ 0#32`
+  buf_enter; buf_pure
+  have hch32 : (ch.zeroExtend 32 == 0#32) = false :=
+    beq_eq_false_iff_ne.mpr (fun h => hch ((zext32_eq_iff ch 0#8).mp h))
+  buf_branch
+  · rw [trunc32_and_255_zext64, hx1]
+    simpa [BitVec.add_zero] using hPrologue (bs.length + 1) 0 (by omega) (by omega) (fun _ _ h => nomatch h)
+  · rename_i hF
+    rw [trunc32_and_255_eq, hx1, hch32] at hF
+    exact False.elim (hF rfl)
 
-private theorem strchrnul_nonzero_regionLift {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
-    {ab : AllocaId → BitVec 64} {post : List Val → SepProp}
-    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
-    {ptr : BitVec 64} {ch : BitVec 8} {dq : Dfrac} {bs pad : List (BitVec 8)}
-    (hch : ch ≠ 0#8) (hnn : 0#8 ∉ bs)
-    (hbnd : ptr.toNat + bs.length + 1 + pad.length ≤ 2 ^ 64)
-    (hTail : alignedTailOk ptr (bs.length + 1) pad.length)
-    (hPost : interp (L := AtomSep.IPM.instIpmLogicAtomSep)
-        (MemState.ofSingleImmut ptr dq (bs ++ [0#8] ++ pad)) ⊢
-      post [.int .w64 (strchrnulPtr ptr ch bs)]) :
-    RegionLiftTerm arm64V4Arch .erased envCtx cfg strchrnul_l1 ab post post onExit
-      (ShallowState.unit (L := AtomSep.IPM.instIpmLogicAtomSep))
-      { entry := 0, bodyBlocks := [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13], exits := [] }
-      (fun args w => w.mem = MemState.ofSingleImmut ptr dq (bs ++ [0#8] ++ pad) ∧
-        ∃ x1 : BitVec 64, x1.truncate 8 = ch ∧ args = [.int .w64 ptr, .int .w64 x1])
-      (fun _ _ _ => False) := by
-  have hFromB7 : RegionLiftTerm arm64V4Arch .erased envCtx cfg strchrnul_l1 ab post post onExit
-      (ShallowState.unit (L := AtomSep.IPM.instIpmLogicAtomSep))
-      { entry := 7, bodyBlocks := [7, 8, 9, 10, 11, 12, 13, 6], exits := [] }
-      (strchrnulAlignedCond ptr ch dq bs pad) (fun _ _ _ => False) := by
-    refine regionLiftTerm_seq (rv₁ := { entry := 7, bodyBlocks := [7], exits := [8] })
-      (midPost := fun b largs w => b = 8 ∧ strchrnulSwarCond ptr ch dq bs pad largs w) rfl ?_ ?_
-    · intro args w F ⟨hwm, idx, hle, hAlign, hmiss, hargs⟩ hExit
-      simp only [arm64_logic_entails, arm64_logic_sepConj] at hExit ⊢; subst hargs
-      wp_erased_enter; wp_erased_steps
-      rw [bvInsertBits_negOnes64, BitVec.zero_or, sxtw_zext64_byte]
-      exact hExit 8 _ w (by simp) ⟨rfl, hwm, idx, hle, hAlign, hmiss, rfl⟩
-    · intro b hb; simp only [List.mem_singleton] at hb; subst hb
-      refine regionLiftTerm_weaken (exitPost := fun _ _ _ => False) ?_ (fun _ _ h => h.2)
-        (fun _ _ _ h => nomatch h)
-      refine regionLiftTerm_seq (rv₁ := { entry := 8, bodyBlocks := [8, 9], exits := [11] })
-        (midPost := fun b largs w => b = 11 ∧ strchrnulScanCond ptr ch dq bs pad largs w) rfl
-        (strchrnul_swar_lift hbnd hTail) ?_
-      intro b' hb'; simp only [List.mem_singleton] at hb'; subst hb'
-      exact regionLiftTerm_weaken (strchrnul_tail_lift hnn hbnd hPost)
-        (fun _ _ h => h.2) (fun _ _ _ h => nomatch h)
-  refine regionLiftTerm_seq (rv₁ := { entry := 0, bodyBlocks := [0], exits := [3] })
-    (midPost := fun b largs w => b = 3 ∧ strchrnulScanCond ptr ch dq bs pad largs w) rfl ?_ ?_
-  · intro args w F ⟨hwm, x1, hx1, hargs⟩ hExit
-    simp only [arm64_logic_entails, arm64_logic_sepConj] at hExit ⊢; subst hargs
-    wp_erased_enter; wp_erased_steps
-    have hch32 : (ch.zeroExtend 32 == 0#32) = false :=
-      beq_eq_false_iff_ne.mpr (fun h => hch ((zext32_eq_iff ch 0#8).mp h))
-    have hcond : (!((x1.truncate 32 &&& 0xff#32) == 0#32)) = true := by
-      rw [trunc32_and_255_eq, hx1, hch32]; rfl
-    rw [ite_eq_left hcond, trunc32_and_255_zext64, hx1, BitVec.zero_or]
-    exact hExit 3 _ w (by simp)
-      ⟨rfl, hwm, 0, Nat.zero_le _, (fun _ _ h => nomatch h), by rw [BitVec.add_zero]⟩
-  · intro b hb; simp only [List.mem_singleton] at hb; subst hb
-    refine regionLiftTerm_weaken (exitPost := fun _ _ _ => False) ?_ (fun _ _ h => h.2)
-      (fun _ _ _ h => nomatch h)
-    refine regionLiftTerm_seq (rv₁ := { entry := 3, bodyBlocks := [3, 4, 5, 2, 6], exits := [7] })
-      (midPost := fun b largs w => b = 7 ∧ strchrnulAlignedCond ptr ch dq bs pad largs w) rfl
-      (strchrnul_prologue_lift hnn hbnd hPost) ?_
-    intro b' hb'; simp only [List.mem_singleton] at hb'; subst hb'
-    exact regionLiftTerm_weaken hFromB7 (fun _ _ h => h.2) (fun _ _ _ h => nomatch h)
+private theorem strchrnul_cc_eq : strchrnul_cc = aapcs64CallConv 2 1 0 0 false := by decide
+private theorem strchr_cc_eq : strchr_cc = aapcs64CallConv 2 1 0 0 false := by decide
 
 private theorem strchrnul_zero_codeAtom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (atom : CodeAtom)
@@ -676,76 +499,89 @@ private theorem strchrnul_zero_codeAtom_ok {onExit : ProcessOutcome → Prop} {p
     (hMatch : matchesCodeAtomTemplate (fun _ => atom.id) strchrnulCanonAtom atom = true) :
     AbiCallOk onExit (pl.atomAddr atom.id) ctx
       (strchrnulPaddedSpec ptr 0#8 dq bs pad (32 + strlenStack)) := by
-  let st := MemState.ofSingleImmut ptr dq (bs ++ [0#8] ++ pad)
+  let buf := bs ++ [0#8] ++ pad
   let pl' := remapAtomPlacement (fun _ => atom.id) pl
-  let envCtx : Arm64EnvCtx :=
-    { symAddr := fun _ => 0#64
-      calls := fun sym cc spec =>
-        sym = 0 ∧ cc = 1 ∧ spec = V4CallSpec.ofShallowSummaryAt 1 (strlenSummary ptr bs pad) st []
-      callsInd := fun _ _ _ => False, callConvs := strchrnul_ccTable }
   have hCode' : ctx ⊢ CodeAtomLoaded strchrnulCanonAtom pl' :=
     Entails.trans hcode (codeAtomLoaded_of_matchesCodeAtomTemplate hMatch)
   have hVen' : ctx ⊢ AtomVeneersLoaded strchrnulCanonAtom pl' :=
-    Entails.trans (affine_elim _) (atomVeneersLoaded_of_relocs fun r hr _ => by
+    Entails.trans (by sep_cancel) (atomVeneersLoaded_of_relocs fun r hr _ => by
       dsimp only [strchrnulCanonAtom] at hr
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hr; subst hr; exact hven)
-  have hLower := (arm64AtomBridge_abiLowerSoundTermNoTpidrWith onExit strchrnulCanonAtom pl' ctx
-    strchrnul_ccTable strchrnul_cc strchrnul_hints strchrnul_l1 envCtx strlenStack
-    (fun _ => strlenStack) rfl (fun _ h => h) hCode' hVen' Generated.StrchrnulV4.strchrnul_atom_ok
-    strchrnul_no_tpidr (fun _ _ => Nat.le_refl _)
-    (fun desc calleeCc sig spec hMem hLu hSig hCall => by
-      dsimp only [strchrnul_hints] at hMem
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hMem; subst hMem
-      rcases hCall with ⟨_, _, rfl⟩; refine ⟨rfl, ?_⟩
-      rw [show pl'.resolveTarget (.sym "strlen" false) 0 = pl.symAddr "strlen" by
-        simp [pl', remapAtomPlacement, LinkPlacement.resolveTarget, LinkPlacement.targetBase]]
-      have hCcEq : calleeCc = aapcs64CallConv 1 1 0 0 false := by
-        have := Option.some.inj hLu; rw [← this]; rfl
-      subst hCcEq
-      refine fnSpecAt_of_abiCallOk_v4 hSig (Nat.le_refl strlenStack)
-        (fun rb => by
-          change (V4CallSpec.ofShallowSummaryAt 1 (strlenSummary ptr bs pad) st []).pre
-            [.int .w64 rb.x0] ⊢ _
-          dsimp only [V4CallSpec.ofShallowSummaryAt, strlenSummary, strchrStrlenSpec, st]
-          rw [interp_ofSingleImmut]
-          refine pure_sepConj_elim_left fun ⟨_, hEq, hnn, hbnd⟩ => ?_
-          have hx0 : rb.x0 = ptr := by injection (List.cons.inj hEq).1
-          exact pure_sepConj_intro_left ⟨hx0, hnn, hbnd⟩ (Entails.refl _))
-        (fun rb rb' => by
-          change _ ⊢ (V4CallSpec.ofShallowSummaryAt 1 (strlenSummary ptr bs pad) st []).post
-            [.int .w64 rb.x0] [.int .w64 rb'.x0]
-          exact roSummary_post_entails rfl rfl fun hRet => ⟨rfl, rfl, by rw [hRet]⟩)
-        hstrlen)).forget
-  exact abiCallOk_of_regionLiftTerm_noTpidr_noAllocas
-    (U := Unit) (stSpec := ShallowState.unit (L := AtomSep.IPM.instIpmLogicAtomSep))
-    (rv := { entry := 0, bodyBlocks := [0, 1, 6], exits := [] })
-    (pre := paddedEntryPre ptr 0#8 dq bs pad) (exitPost := fun _ _ _ => False)
-    (callSpec := strchrFamilyV4Spec ptr 0#8 dq bs pad (strchrnulPtr ptr 0#8 bs))
-    rfl rfl rfl hLower (paddedV4Pre_entails ptr 0#8 dq bs pad _)
-    (fun _ ab args w F ⟨hwm, hnn, hbnd, _, x1, hx1, hargs⟩ _ => by
-      simp only [arm64_logic_entails, arm64_logic_sepConj]; subst hargs
-      wp_erased_enter; wp_erased_steps
-      rw [trunc32_and_255_eq, hx1, ite_eq_right (by decide), BitVec.zero_or]
-      wp_erased_enter
-      have hCall : envCtx.calls 0 1
-          (V4CallSpec.ofShallowSummaryAt 1 (strlenSummary ptr bs pad) w.mem []) := by
-        rw [hwm]; exact ⟨rfl, rfl, rfl⟩
-      refine wpOps_cons_call_world_summary_erased hCall
-        (InstOk.of_all_immut rfl rfl rfl) ⟨rfl, hnn, hbnd⟩
-        (fun rets outs fresh ⟨hOuts, hFresh, hRets⟩ => ?_)
-      subst hOuts; subst hFresh; subst hRets
-      dsimp only [strlenSummary, MemState.applyCall, MemState.applyWrites, MemState.applyConsumed,
-        MemState.applyFresh, WorldState.withMem]
-      simp only [List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append]
-      wp_erased_steps; wp_erased_enter; wp_erased_steps; rw [BitVec.zero_or]
+  let preStrlen : List (BitVec 64) → SepProp := fun xs =>
+    match xs with
+    | [x0] =>
+        ⌜x0 = ptr ∧ 0#8 ∉ bs ∧ ptr.toNat + bs.length + 1 + pad.length ≤ 2 ^ 64⌝ ∗ ptsTo ptr dq buf
+    | _ => ⌜False⌝
+  let postStrlen : List (BitVec 64) → List (BitVec 64) → SepProp := fun _ rs =>
+    match rs with
+    | [r0] => ⌜r0 = BitVec.ofNat 64 bs.length⌝ ∗ ptsTo ptr dq buf
+    | _ => ⌜False⌝
+  let preFn : List (BitVec 64) → SepProp := fun xs =>
+    match xs with
+    | [x0, x1] =>
+        ⌜x0 = ptr ∧ x1.truncate 8 = 0#8 ∧ 0#8 ∉ bs ∧
+          ptr.toNat + bs.length + 1 + pad.length ≤ 2 ^ 64 ∧
+          alignedTailOk ptr (bs.length + 1) pad.length⌝ ∗ ptsTo ptr dq buf
+    | _ => ⌜False⌝
+  let postFn : List (BitVec 64) → List (BitVec 64) → SepProp := fun _ rs =>
+    match rs with
+    | [r0] => ⌜r0 = strchrnulPtr ptr 0#8 bs⌝ ∗ ptsTo ptr dq buf
+    | _ => ⌜False⌝
+  refine abiCallOk_of_midFn_ext (ccTable := strchrnul_ccTable) (flavor := .sysv)
+    (abPred := FrameChunksAbLayout strchrnul_hints.frameSize strchrnul_hints.chunks)
+    1 0 2 1 strchrnul_l2
+    [ Arm64ExtCallee.ofAbiCallOk 0 1 1 1 (pl.symAddr "strlen") preStrlen postStrlen
+        (fun rb => by simp [preStrlen, aapcs64GprVals, strchrStrlenSpec, buf]; exact Entails.refl _)
+        (fun rb rb' => by simp [postStrlen, aapcs64GprVals, strchrStrlenSpec, buf]; exact Entails.refl _)
+        hstrlen ]
+    (32 + strlenStack) preFn postFn
+    (fun rb => by simp [preFn, aapcs64GprVals, strchrnulPaddedSpec, buf]; exact Entails.refl _)
+    (fun rb rb' => by simp [postFn, aapcs64GprVals, strchrnulPaddedSpec, buf]; exact Entails.refl _)
+    (fun envCtx _ _ _ hEnvCalls => by
+      have hLower := strchrnul_lowerSoundWith onExit pl' ctx envCtx strlenStack
+        (fun d => Arm64ExtCallee.stackOf 1 (32 + strlenStack) _ d.sym) hCode' hVen'
+        (fun d hd => by
+          dsimp only [strchrnul_hints] at hd
+          simp only [List.mem_cons, List.not_mem_nil, or_false] at hd; subst hd
+          exact Nat.le_refl _)
+        (Arm64ExtCallee.lowerCallsBridge (pl := pl') (calleesDesc := strchrnul_hints.callees)
+          hEnvCalls fun d hd => by
+          dsimp only [strchrnul_hints] at hd
+          simp only [List.mem_cons, List.not_mem_nil, or_false] at hd; subst hd
+          refine ⟨rfl, rfl, ?_⟩
+          simp [pl', remapAtomPlacement, LinkPlacement.resolveTarget, LinkPlacement.targetBase,
+            Arm64ExtCallee.symAddrOf, Arm64ExtCallee.ofAbiCallOk])
+      have hEntry : pl'.atomAddr strchrnulCanonAtom.id = pl.atomAddr atom.id := by
+        simp [pl', remapAtomPlacement]
+      have hFrame : strchrnul_hints.frameSize + strlenStack = 32 + strlenStack := rfl
+      rw [hEntry, strchrnul_cc_eq, hFrame] at hLower
+      exact hLower)
+    (fun xs hLen => by
+      rcases xs with _ | ⟨x0, _ | ⟨x1, _ | _⟩⟩ <;> simp at hLen
+      refine Entails.trans (sepConj_elim_right _ _) ?_
+      dsimp only [preFn, postFn, List.map]
+      refine pure_sepConj_elim_left fun ⟨hx0, hx1, hnn, hbnd, _⟩ => ?_
+      subst x0
+      prog_inline
+      intro ab _
+      prog_steps_block
+      rw [trunc32_and_255_eq, hx1]
+      simp only [show ((0#8 : BitVec 8).zeroExtend 32 != 0#32) = false from rfl,
+        Bool.false_eq_true, ↓reduceIte]
+      prog_steps_block
+      prog_ext_call! => r0
+      dsimp only [postStrlen]
+      rw [sepConj_emp]
+      refine pure_sepConj_elim_left fun hr0 => ?_
+      subst hr0
+      prog_steps
+      dsimp only [matchGprList]
       rw [← strchrnulPtr_zero_of_no_nul ptr hnn]
-      refine ret_unit_world hwm ?_
-      dsimp only [strchrFamilyV4Spec]; rw [interp_ofSingleImmut]
       exact pure_sepConj_intro_left rfl (Entails.refl _))
 
 public section
 
-/-- Arbitrary-`CodeAtom` V4 Shallow proof for `__strchrnul(ptr, ch)` when `ch ≠ 0#8`
+/-- Arbitrary-`CodeAtom` ProofLib V5 proof for `__strchrnul(ptr, ch)` when `ch ≠ 0#8`
     (`stackNeed := 32`; dead `strlen` veneer stripped, zero `strlen` hypothesis needed). -/
 theorem strchrnul_nonzero_codeAtom_ok (onExit : ProcessOutcome → Prop) (atom : CodeAtom)
     (pl : LinkPlacement) (ptr : BitVec 64) (ch : BitVec 8) (dq : Dfrac)
@@ -759,26 +595,42 @@ theorem strchrnul_nonzero_codeAtom_ok (onExit : ProcessOutcome → Prop) (atom :
     Entails.trans (codeAtomLoaded_of_matchesCodeAtomTemplate hMatch)
       (codeAtomLoaded_stripStrchrnulVeneer _)
   have hVen' : CodeAtomLoaded atom pl ⊢ AtomVeneersLoaded strchrnulCanonAtom pl' :=
-    Entails.trans (affine_elim _) (atomVeneersLoaded_of_relocs fun _ _ _ => rfl)
+    Entails.trans (by sep_cancel) (atomVeneersLoaded_of_relocs fun _ _ _ => rfl)
   have hLower := (arm64AtomBridge_abiLowerSoundTermNoTpidrWith onExit strchrnulCanonAtom pl'
     (CodeAtomLoaded atom pl) strchrnul_ccTable strchrnul_cc strchrnul_hints strchrnul_l1 envCtx
     0 (fun _ => 0) rfl (fun _ h => h) hCode' hVen' Generated.StrchrnulV4.strchrnul_atom_ok
     strchrnul_no_tpidr (fun _ _ => Nat.le_refl _)
     (fun _ _ _ _ _ _ _ hCall => False.elim hCall)).forget
-  exact abiCallOk_of_regionLiftTerm_noTpidr_noAllocas
-    (U := Unit) (stSpec := ShallowState.unit (L := AtomSep.IPM.instIpmLogicAtomSep))
-    (rv := { entry := 0, bodyBlocks := [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13], exits := [] })
-    (pre := paddedEntryPre ptr ch dq bs pad) (exitPost := fun _ _ _ => False)
-    (callSpec := strchrFamilyV4Spec ptr ch dq bs pad (strchrnulPtr ptr ch bs))
-    rfl rfl rfl hLower (paddedV4Pre_entails ptr ch dq bs pad _)
-    (fun _ ab args w F ⟨hwm, hnn, hbnd, hTail, x1, hx1, hargs⟩ hExit =>
-      strchrnul_nonzero_regionLift (envCtx := envCtx) (cfg := { tlsBase := 0#64 }) (ab := ab)
-        (onExit := fun out _ => onExit out) hch hnn hbnd hTail
-        (by dsimp only [strchrFamilyV4Spec]; rw [interp_ofSingleImmut]
-            exact pure_sepConj_intro_left rfl (Entails.refl _))
-        args w F ⟨hwm, x1, hx1, hargs⟩ hExit)
+  have hEntry : pl'.atomAddr strchrnulCanonAtom.id = pl.atomAddr atom.id := by
+    simp [pl', stripStrchrnulVeneer, remapAtomPlacement]
+  rw [hEntry] at hLower
+  let buf := bs ++ [0#8] ++ pad
+  refine abiCallOk_of_funcIR_buf_noTpidr_gpr (plan := Mem2RegPlan.empty) (nArgs := 2) (nRets := 1)
+    (checkMem2Reg_empty _) rfl (Nat.le_refl _) hLower
+    (fun xs => match xs with
+      | [x0, x1] =>
+        ⌜x0 = ptr ∧ x1.truncate 8 = ch ∧ 0#8 ∉ bs ∧
+          ptr.toNat + bs.length + 1 + pad.length ≤ 2 ^ 64 ∧
+          alignedTailOk ptr (bs.length + 1) pad.length⌝ ∗ ptsTo ptr dq buf
+      | _ => ⌜False⌝)
+    (fun _ rs => match rs with
+      | [r0] => ⌜r0 = strchrnulPtr ptr ch bs⌝ ∗ ptsTo ptr dq buf
+      | _ => ⌜False⌝)
+    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) ?_
+  intro xs ab hLen
+  match xs, hLen with
+  | [x0, x1], _ =>
+    refine pure_sepConj_elim_left fun ⟨hx0, hx1, hnn, hbnd, hTail⟩ => ?_
+    subst x0
+    let m : BufMem := [.init ptr dq buf]
+    refine bufWitness_intro (m₀ := m) (m₁ := m) (F := emp)
+      (rets := [.int .w64 (strchrnulPtr ptr ch bs)])
+      (strchrnul_nonzero_bufReaches envCtx.symAddr ab ptr x1 ch dq bs pad hx1 hch hnn hbnd hTail)
+      (by simp only [m, interpBufMem_arm64_init, interpBufMem_arm64_nil]; sep_perm)
+      (by simp only [m, interpBufMem_arm64_init, interpBufMem_arm64_nil]
+          exact Entails.trans (by sep_perm) (pure_sepConj_intro_left rfl (Entails.refl _)))
 
-/-- `AtomId`-parametric V4 proof for `__strchrnul(ptr, ch)` when `ch ≠ 0#8`. -/
+/-- `AtomId`-parametric ProofLib V5 proof for `__strchrnul(ptr, ch)` when `ch ≠ 0#8`. -/
 theorem strchrnul_nonzero_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (id : AtomId) (ptr : BitVec 64) (ch : BitVec 8) (dq : Dfrac)
     (bs pad : List (BitVec 8)) (hch : ch ≠ 0#8) :
@@ -787,7 +639,7 @@ theorem strchrnul_nonzero_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkP
   strchrnul_nonzero_codeAtom_ok onExit (strchrnulAtomOf id) pl ptr ch dq bs pad hch
     (matches_strchrnulAtomOf id)
 
-/-- Symbol-address V4 proof for `__strchrnul(ptr, ch)` when `ch ≠ 0#8` over any matching atom. -/
+/-- Symbol-address ProofLib V5 proof for `__strchrnul(ptr, ch)` when `ch ≠ 0#8` over any matching atom. -/
 theorem strchrnul_nonzero_codeAtom_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {atom : CodeAtom}
     (hsym : pl.symAddr "__strchrnul" = pl.atomAddr atom.id) (hcode : ctx ⊢ CodeAtomLoaded atom pl)
@@ -798,7 +650,7 @@ theorem strchrnul_nonzero_codeAtom_sym_ok {onExit : ProcessOutcome → Prop} {pl
   exact AbiCallOk.mono_ctx hcode
     (strchrnul_nonzero_codeAtom_ok onExit atom pl ptr ch dq bs pad hch hMatch)
 
-/-- General arbitrary-`CodeAtom` V4 proof for `__strchrnul(ptr, ch)` for all `ch : BitVec 8`
+/-- General arbitrary-`CodeAtom` ProofLib V5 proof for `__strchrnul(ptr, ch)` for all `ch : BitVec 8`
     (`stackNeed := 32 + strlenStack`), composing `hstrlen` when `ch = 0#8`. -/
 theorem strchrnul_codeAtom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (atom : CodeAtom)
@@ -817,7 +669,7 @@ theorem strchrnul_codeAtom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       (AbiCallOk.mono_ctx hcode
         (strchrnul_nonzero_codeAtom_ok onExit atom pl ptr ch dq bs pad hch hMatch))
 
-/-- General `AtomId`-parametric V4 proof for `__strchrnul(ptr, ch)` over `strchrnulAtomOf id`. -/
+/-- General `AtomId`-parametric ProofLib V5 proof for `__strchrnul(ptr, ch)` over `strchrnulAtomOf id`. -/
 theorem strchrnul_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (id : AtomId)
     (hcode : ctx ⊢ CodeAtomLoaded (strchrnulAtomOf id) pl) (hven : pl.veneerAt id 0x18 = none)
@@ -829,7 +681,7 @@ theorem strchrnul_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
   strchrnul_codeAtom_ok (strchrnulAtomOf id) hcode hven ptr ch dq bs pad strlenStack hstrlen
     (matches_strchrnulAtomOf id)
 
-/-- General symbol-address V4 proof for `__strchrnul(ptr, ch)` over any matching `CodeAtom`. -/
+/-- General symbol-address ProofLib V5 proof for `__strchrnul(ptr, ch)` over any matching `CodeAtom`. -/
 theorem strchrnul_codeAtom_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {atom : CodeAtom}
     (hsym : pl.symAddr "__strchrnul" = pl.atomAddr atom.id) (hcode : ctx ⊢ CodeAtomLoaded atom pl)
@@ -845,22 +697,12 @@ theorem strchrnul_codeAtom_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
 
 end
 
-/-! ## 5. `strchr` Proofs (Compositional & End-to-End) -/
-
-private def strchrnulSummary (ptr : BitVec 64) (ch : BitVec 8) (bs pad : List (BitVec 8)) :
-    CallSummary Arm64.RegWidth where
-  params := []; consumed := []
-  pre := fun args _ _ =>
-    ∃ x1 : BitVec 64, args = [.int .w64 ptr, .int .w64 x1] ∧ x1.truncate 8 = ch ∧
-      0#8 ∉ bs ∧ ptr.toNat + bs.length + 1 + pad.length ≤ 2 ^ 64 ∧
-      alignedTailOk ptr (bs.length + 1) pad.length
-  post := fun _ _ _ rets outs fresh =>
-    outs = [] ∧ fresh = [] ∧ rets = [.int .w64 (strchrnulPtr ptr ch bs)]
+/-! ## 4. `strchr` Proofs (Compositional Tier 0 `MidProg` & End-to-End) -/
 
 public section
 
-/-- Compositional arbitrary-`CodeAtom` V4 proof for `strchr(ptr, ch)` (`stackNeed := 32 + calleeStack`)
-    from any `__strchrnul` contract. -/
+/-- Compositional arbitrary-`CodeAtom` ProofLib V5 proof for `strchr(ptr, ch)`
+    (`stackNeed := 32 + calleeStack`) from any `__strchrnul` contract. -/
 theorem strchr_of_strchrnul_codeAtom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (atom : CodeAtom)
     (hcode : ctx ⊢ CodeAtomLoaded atom pl) (hven : pl.veneerAt atom.id 0x10 = none)
@@ -871,89 +713,96 @@ theorem strchr_of_strchrnul_codeAtom_ok {onExit : ProcessOutcome → Prop} {pl :
     AbiCallOk onExit (pl.atomAddr atom.id) ctx
       (strchrPaddedSpec ptr ch dq bs pad (32 + calleeStack)) := by
   let buf := bs ++ [0#8] ++ pad
-  let st := MemState.ofSingleImmut ptr dq buf
   let pl' := remapAtomPlacement (fun _ => atom.id) pl
-  let envCtx : Arm64EnvCtx :=
-    { symAddr := fun _ => 0#64
-      calls := fun sym cc spec =>
-        sym = 0 ∧ cc = 1 ∧
-        spec = V4CallSpec.ofShallowSummaryAt 1 (strchrnulSummary ptr ch bs pad) st []
-      callsInd := fun _ _ _ => False, callConvs := strchr_ccTable }
   have hCode' : ctx ⊢ CodeAtomLoaded strchrCanonAtom pl' :=
     Entails.trans hcode (codeAtomLoaded_of_matchesCodeAtomTemplate hMatch)
   have hVen' : ctx ⊢ AtomVeneersLoaded strchrCanonAtom pl' :=
-    Entails.trans (affine_elim _) (atomVeneersLoaded_of_relocs fun r hr _ => by
+    Entails.trans (by sep_cancel) (atomVeneersLoaded_of_relocs fun r hr _ => by
       dsimp only [strchrCanonAtom] at hr
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hr; subst hr; exact hven)
-  have hLower := (arm64AtomBridge_abiLowerSoundTermNoTpidrWith onExit strchrCanonAtom pl' ctx
-    strchr_ccTable strchr_cc strchr_hints strchr_l1 envCtx calleeStack (fun _ => calleeStack)
-    rfl (fun _ h => h) hCode' hVen' Generated.StrchrV4.strchr_atom_ok strchr_no_tpidr
-    (fun _ _ => Nat.le_refl _)
-    (fun desc calleeCc sig spec hMem hLu hSig hCall => by
-      dsimp only [strchr_hints] at hMem
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hMem; subst hMem
-      rcases hCall with ⟨_, _, rfl⟩; refine ⟨rfl, ?_⟩
-      rw [show pl'.resolveTarget (.sym "__strchrnul" false) 0 = pl.symAddr "__strchrnul" by
-        simp [pl', remapAtomPlacement, LinkPlacement.resolveTarget, LinkPlacement.targetBase]]
-      have hCcEq : calleeCc = aapcs64CallConv 2 1 0 0 false := by
-        have := Option.some.inj hLu; rw [← this]; rfl
-      subst hCcEq
-      refine fnSpecAt_of_abiCallOk_v4 hSig (Nat.le_refl calleeStack)
-        (fun rb => by
-          change (V4CallSpec.ofShallowSummaryAt 1 (strchrnulSummary ptr ch bs pad) st []).pre
-            [.int .w64 rb.x0, .int .w64 rb.x1] ⊢ _
-          dsimp only [V4CallSpec.ofShallowSummaryAt, strchrnulSummary, strchrnulPaddedSpec, st, buf]
-          rw [interp_ofSingleImmut]
-          refine pure_sepConj_elim_left fun ⟨_, x1, hEq, hx1, hnn, hbnd, hTail⟩ => ?_
-          have h1 := List.cons.inj hEq
-          have hx0 : rb.x0 = ptr := by injection h1.1
-          have hx1Eq : rb.x1 = x1 := by injection (List.cons.inj h1.2).1
-          exact pure_sepConj_intro_left ⟨hx0, hx1Eq ▸ hx1, hnn, hbnd, hTail⟩ (Entails.refl _))
-        (fun rb rb' => by
-          change _ ⊢ (V4CallSpec.ofShallowSummaryAt 1 (strchrnulSummary ptr ch bs pad) st []).post
-            [.int .w64 rb.x0, .int .w64 rb.x1] [.int .w64 rb'.x0]
-          exact roSummary_post_entails rfl rfl fun hRet => ⟨rfl, rfl, by rw [hRet]⟩)
-        hstrchrnul)).forget
-  exact abiCallOk_of_regionLiftTerm_noTpidr_noAllocas
-    (U := Unit) (stSpec := ShallowState.unit (L := AtomSep.IPM.instIpmLogicAtomSep))
-    (rv := { entry := 0, bodyBlocks := [0], exits := [] })
-    (pre := paddedEntryPre ptr ch dq bs pad) (exitPost := fun _ _ _ => False)
-    (callSpec := strchrFamilyV4Spec ptr ch dq bs pad (strchrPtr ptr ch bs))
-    rfl rfl rfl hLower (paddedV4Pre_entails ptr ch dq bs pad _)
-    (fun _ ab args w F ⟨hwm, hnn, hbnd, hTail, x1, hx1, hargs⟩ _ => by
-      simp only [arm64_logic_entails, arm64_logic_sepConj]; subst hargs
-      wp_erased_enter; wp_erased_steps
-      have hCall : envCtx.calls 0 1
-          (V4CallSpec.ofShallowSummaryAt 1 (strchrnulSummary ptr ch bs pad) w.mem []) := by
-        rw [hwm]; exact ⟨rfl, rfl, rfl⟩
-      refine wpOps_cons_call_world_summary_erased hCall
-        (InstOk.of_all_immut rfl rfl rfl) ⟨x1, rfl, hx1, hnn, hbnd, hTail⟩
-        (fun rets outs fresh ⟨hOuts, hFresh, hRets⟩ => ?_)
-      subst hOuts; subst hFresh; subst hRets
-      dsimp only [strchrnulSummary, MemState.applyCall, MemState.applyWrites,
-        MemState.applyConsumed, MemState.applyFresh, WorldState.withMem]
-      simp only [List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append]
+  let preCallee : List (BitVec 64) → SepProp := fun xs =>
+    match xs with
+    | [x0, x1] =>
+        ⌜x0 = ptr ∧ x1.truncate 8 = ch ∧ 0#8 ∉ bs ∧
+          ptr.toNat + bs.length + 1 + pad.length ≤ 2 ^ 64 ∧
+          alignedTailOk ptr (bs.length + 1) pad.length⌝ ∗ ptsTo ptr dq buf
+    | _ => ⌜False⌝
+  let postCallee : List (BitVec 64) → List (BitVec 64) → SepProp := fun _ rs =>
+    match rs with
+    | [r0] => ⌜r0 = strchrnulPtr ptr ch bs⌝ ∗ ptsTo ptr dq buf
+    | _ => ⌜False⌝
+  let postFn : List (BitVec 64) → List (BitVec 64) → SepProp := fun _ rs =>
+    match rs with
+    | [r0] => ⌜r0 = strchrPtr ptr ch bs⌝ ∗ ptsTo ptr dq buf
+    | _ => ⌜False⌝
+  refine abiCallOk_of_midFn_ext (ccTable := strchr_ccTable) (flavor := .sysv)
+    (abPred := FrameChunksAbLayout strchr_hints.frameSize strchr_hints.chunks)
+    1 0 2 1 strchr_l2
+    [ Arm64ExtCallee.ofAbiCallOk 0 1 2 1 (pl.symAddr "__strchrnul") preCallee postCallee
+        (fun rb => by simp [preCallee, aapcs64GprVals, strchrnulPaddedSpec, buf]; exact Entails.refl _)
+        (fun rb rb' => by simp [postCallee, aapcs64GprVals, strchrnulPaddedSpec, buf]; exact Entails.refl _)
+        hstrchrnul ]
+    (32 + calleeStack) preCallee postFn
+    (fun rb => by simp [preCallee, aapcs64GprVals, strchrPaddedSpec, buf]; exact Entails.refl _)
+    (fun rb rb' => by simp [postFn, aapcs64GprVals, strchrPaddedSpec, buf]; exact Entails.refl _)
+    (fun envCtx _ _ _ hEnvCalls => by
+      have hLower := strchr_lowerSoundWith onExit pl' ctx envCtx calleeStack
+        (fun d => Arm64ExtCallee.stackOf 1 (32 + calleeStack) _ d.sym) hCode' hVen'
+        (fun d hd => by
+          dsimp only [strchr_hints] at hd
+          simp only [List.mem_cons, List.not_mem_nil, or_false] at hd; subst hd
+          exact Nat.le_refl _)
+        (Arm64ExtCallee.lowerCallsBridge (pl := pl') (calleesDesc := strchr_hints.callees)
+          hEnvCalls fun d hd => by
+          dsimp only [strchr_hints] at hd
+          simp only [List.mem_cons, List.not_mem_nil, or_false] at hd; subst hd
+          refine ⟨rfl, rfl, ?_⟩
+          simp [pl', remapAtomPlacement, LinkPlacement.resolveTarget, LinkPlacement.targetBase,
+            Arm64ExtCallee.symAddrOf, Arm64ExtCallee.ofAbiCallOk])
+      have hEntry : pl'.atomAddr strchrCanonAtom.id = pl.atomAddr atom.id := by
+        simp [pl', remapAtomPlacement]
+      have hFrame : strchr_hints.frameSize + calleeStack = 32 + calleeStack := rfl
+      rw [hEntry, strchr_cc_eq, hFrame] at hLower
+      exact hLower)
+    (fun xs hLen => by
+      rcases xs with _ | ⟨x0, _ | ⟨x1, _ | _⟩⟩ <;> simp at hLen
+      refine Entails.trans (sepConj_elim_right _ _) ?_
+      dsimp only [preCallee, postFn, List.map]
+      refine pure_sepConj_elim_left fun ⟨hx0, hx1, hnn, hbnd, hTail⟩ => ?_
+      subst x0
+      prog_inline
+      intro ab _
+      prog_steps_block
+      prog_ext_call! => r0
+      dsimp only [postCallee]
+      rw [sepConj_emp]
+      refine pure_sepConj_elim_left fun hr0 => ?_
+      subst hr0
       have hIdxLe : strchrnulIdx ch bs ≤ bs.length := strchrnulIdx_le ch bs
       have hlenBuf : buf.length = bs.length + 1 + pad.length := by simp [buf]; omega
-      have hbndBuf : ptr.toNat + buf.length ≤ 2 ^ 64 := by omega
       have hIdxLtBuf : strchrnulIdx ch bs < buf.length := by omega
       have hIdxLtFull : strchrnulIdx ch bs < (bs ++ [0#8]).length := by simp; omega
-      refine wpOps_load_byte_single hwm hbndBuf hIdxLtBuf rfl ?_
-      wp_erased_steps
-      rw [BitVec.zero_or, trunc8_zext64_trunc32, hx1, zext64_byte_trunc32, sub_zext32_eq_zero_iff]
-      rw [show buf[strchrnulIdx ch bs]'hIdxLtBuf = (bs ++ [0#8])[strchrnulIdx ch bs]'hIdxLtFull from
-        List.getElem_append_left hIdxLtFull]
-      have hSpec := strchrPtr_of_strchrnul (ptr := ptr) (c := ch) hnn hIdxLtFull
-      have hRes : (if ((bs ++ [0#8])[strchrnulIdx ch bs]'hIdxLtFull == ch) then
-          strchrnulPtr ptr ch bs else 0#64) = strchrPtr ptr ch bs := by
-        by_cases hEq : (bs ++ [0#8])[strchrnulIdx ch bs]'hIdxLtFull = ch
-        · simpa [hEq] using hSpec
-        · simpa [hEq, beq_eq_false_iff_ne.mpr hEq] using hSpec
-      rw [hRes]; refine ret_unit_world hwm ?_
-      dsimp only [strchrFamilyV4Spec]; rw [interp_ofSingleImmut]
-      exact pure_sepConj_intro_left rfl (Entails.refl _))
+      refine wpOps_load_slice_u8_pulled_erased (A := progArch arm64V4Arch .erased _ _ _ _)
+        (base := ptr) (dq := dq) (bs := buf) (off := strchrnulIdx ch bs) (F := emp)
+        (sepConj_emp _).symm ?_ hIdxLtBuf ?_
+      · simp [envGet, Val.as64, strchrnulPtr]
+      · prog_steps
+        dsimp only [matchGprList]
+        rw [trunc8_zext64_trunc32, hx1]
+        rw [show buf[strchrnulIdx ch bs]'hIdxLtBuf = (bs ++ [0#8])[strchrnulIdx ch bs]'hIdxLtFull from
+          List.getElem_append_left hIdxLtFull]
+        have hSpec := strchrPtr_of_strchrnul (ptr := ptr) (c := ch) hnn hIdxLtFull
+        have hRes : (if ((bs ++ [0#8])[strchrnulIdx ch bs]'hIdxLtFull).zeroExtend 32 == ch.zeroExtend 32 then
+            strchrnulPtr ptr ch bs else 0#64) = strchrPtr ptr ch bs := by
+          by_cases hEq : (bs ++ [0#8])[strchrnulIdx ch bs]'hIdxLtFull = ch
+          · simpa [hEq] using hSpec
+          · have hNe32 : ((bs ++ [0#8])[strchrnulIdx ch bs]'hIdxLtFull).zeroExtend 32 ≠ ch.zeroExtend 32 :=
+              fun h => hEq ((zext32_eq_iff _ _).mp h)
+            simpa [hEq, beq_eq_false_iff_ne.mpr hNe32] using hSpec
+        rw [hRes]
+        exact pure_sepConj_intro_left rfl (Entails.refl _))
 
-/-- End-to-end arbitrary-`CodeAtom` V4 proof for `strchr(ptr, ch)` when `ch ≠ 0#8`
+/-- End-to-end arbitrary-`CodeAtom` ProofLib V5 proof for `strchr(ptr, ch)` when `ch ≠ 0#8`
     (`stackNeed := 64`, zero `strlen` hypothesis needed). -/
 theorem strchr_nonzero_codeAtom_ok (onExit : ProcessOutcome → Prop)
     (strchrAtom strchrnulAtom : CodeAtom) (pl : LinkPlacement)
@@ -971,7 +820,7 @@ theorem strchr_nonzero_codeAtom_ok (onExit : ProcessOutcome → Prop)
       ptr ch dq bs pad hch hMatchStrchrnul)
     hMatchStrchr
 
-/-- End-to-end `AtomId`-parametric V4 proof for `strchr(ptr, ch)` when `ch ≠ 0#8`. -/
+/-- End-to-end `AtomId`-parametric ProofLib V5 proof for `strchr(ptr, ch)` when `ch ≠ 0#8`. -/
 theorem strchr_nonzero_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (strchrId strchrnulId : AtomId)
     (hsym_strchrnul : pl.symAddr "__strchrnul" = pl.atomAddr strchrnulId)
@@ -984,7 +833,7 @@ theorem strchr_nonzero_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlac
     hsym_strchrnul hven_strchr ptr ch dq bs pad hch
     (matches_strchrAtomOf strchrId) (matches_strchrnulAtomOf strchrnulId)
 
-/-- End-to-end symbol-address V4 proof for `strchr(ptr, ch)` when `ch ≠ 0#8`. -/
+/-- End-to-end symbol-address ProofLib V5 proof for `strchr(ptr, ch)` when `ch ≠ 0#8`. -/
 theorem strchr_nonzero_codeAtom_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {strchrAtom strchrnulAtom : CodeAtom}
     (hsym_strchr : pl.symAddr "strchr" = pl.atomAddr strchrAtom.id)
@@ -1002,7 +851,7 @@ theorem strchr_nonzero_codeAtom_sym_ok {onExit : ProcessOutcome → Prop} {pl : 
       hMatchStrchrnul)
     hMatchStrchr
 
-/-- End-to-end arbitrary-`CodeAtom` V4 proof for `strchr(ptr, ch)` for all `ch : BitVec 8`
+/-- End-to-end arbitrary-`CodeAtom` ProofLib V5 proof for `strchr(ptr, ch)` for all `ch : BitVec 8`
     (`stackNeed := 64 + strlenStack`). -/
 theorem strchr_codeAtom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (strchrAtom strchrnulAtom : CodeAtom)
@@ -1027,7 +876,7 @@ theorem strchr_codeAtom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
         strlenStack hstrlen hMatchStrchrnul)
       hMatchStrchr)
 
-/-- End-to-end `AtomId`-parametric V4 proof for `strchr(ptr, ch)` for all `ch : BitVec 8`. -/
+/-- End-to-end `AtomId`-parametric ProofLib V5 proof for `strchr(ptr, ch)` for all `ch : BitVec 8`. -/
 theorem strchr_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (strchrId strchrnulId : AtomId)
     (hsym_strchrnul : pl.symAddr "__strchrnul" = pl.atomAddr strchrnulId)
@@ -1045,7 +894,7 @@ theorem strchr_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     ptr ch dq bs pad strlenStack hstrlen
     (matches_strchrAtomOf strchrId) (matches_strchrnulAtomOf strchrnulId)
 
-/-- End-to-end symbol-address V4 proof for `strchr(ptr, ch)` for all `ch : BitVec 8`. -/
+/-- End-to-end symbol-address ProofLib V5 proof for `strchr(ptr, ch)` for all `ch : BitVec 8`. -/
 theorem strchr_codeAtom_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {strchrAtom strchrnulAtom : CodeAtom}
     (hsym_strchr : pl.symAddr "strchr" = pl.atomAddr strchrAtom.id)

@@ -25,6 +25,7 @@ import LibsignalBinary.Proofs.Cli.RatchetClone0
 import LibsignalBinary.Proofs.Cli.RatchetDrop1
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt1
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt3
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `libsignal_cli_handshake::initiate` V5 Infrastructure, Cleanups, & Pre-Checks (`Cli.HandshakeInitiate1`)
@@ -42,6 +43,7 @@ public section
 namespace LibsignalBinary.Proofs.Cli.HandshakeInitiate1
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (
@@ -3222,8 +3224,7 @@ private theorem hs_blk20_load_session (E : HsEnv ctx m F K pops sops abortP)
             (word64OfBytesLE (bs48.drop 8) 0) (word64OfBytesLE (bs48.drop 16) 0) pa1 sa1
         ipm goal apply hyp hok'
         ipm goal split left []; · ipm goal pure; exact ⟨rfl, hpaOut, hsaOut⟩
-        ipm frame; ipm exit
-        refine Entails.trans (sepConj_mono_left _ (AtomSep.pers_elim _)) ?_; sep_cancel
+        ipm frame
   -- Dispatch `b28` `condBr` (`dropFn == 0#64`): both `b29` and direct go to `hb30`!
   by_cases hdrop0 : pl.atomAddr cliDropGlueGetIdentityClosureAtom.id = 0#64
   · rw [show (pl.atomAddr cliDropGlueGetIdentityClosureAtom.id == 0#64) = true by simp [hdrop0]]
@@ -3235,8 +3236,7 @@ private theorem hs_blk20_load_session (E : HsEnv ctx m F K pops sops abortP)
     hs_ind 3, 1, 1, E.hs.fut_drop_noop_ok, noopRetSpec, [] by ipm frame
     ipm intro _; ipm intro _
     v5_ipm_do (dsimp only [wpOps]; prog_term)
-    ipm goal apply by hb30; ipm frame; ipm exit
-    refine Entails.trans (sepConj_mono_left _ (AtomSep.pers_elim _)) ?_; sep_cancel
+    ipm goal apply by hb30; ipm frame
 
 /-- Physical-memory budget consumed by Stage 1 (`b0..b38` pre-checks). -/
 @[expose] def stage1Phys (sops : CliStoresSpqrOps) : Nat :=
@@ -3777,8 +3777,7 @@ theorem hs_stage1_prechecks (E : HsEnv ctx m F K pops sops abortP)
           have hmc : mallocPhysCost 32 ≤ 140000 := by decide
           have hsc : mallocSlotsCost 32 ≤ 32 := by decide
           exact ⟨hstNone, by dsimp only [stage1Phys] at hpa ⊢; omega, by dsimp only [stage1Slots] at hsa ⊢; omega⟩
-        · ipm frame; ipm exit
-          refine Entails.trans (sepConj_mono_left _ (AtomSep.pers_elim _)) ?_; sep_cancel
+        · ipm frame
       | true =>
         simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
         have hpa14 : 350000 ≤ pa1 := by
@@ -3822,8 +3821,6 @@ theorem hs_stage1_prechecks (E : HsEnv ctx m F K pops sops abortP)
               (dqR := dqR) (dqFs := dqFs) (tree := tree) (chSess := chSess) (rDev := rDev)
               hsret48 hrName hvalidSess hdeserBnd hpa20 hsa20
             ipm frame
-            ipm goal split left []
-            · ipm exit; refine Entails.trans (sepConj_mono_left _ (AtomSep.pers_elim _)) ?_; sep_cancel
             cases hld : loadRes with
             | none =>
               ipm goal split right []
@@ -3884,8 +3881,7 @@ theorem hs_stage1_prechecks (E : HsEnv ctx m F K pops sops abortP)
               have hmc : mallocPhysCost 32 ≤ 140000 := by decide
               have hsc : mallocSlotsCost 32 ≤ 32 := by decide
               exact ⟨hstNone, by dsimp only [stage1Phys] at hpa ⊢; omega, by dsimp only [stage1Slots] at hsa ⊢; omega⟩
-            · ipm frame; ipm exit
-              refine Entails.trans (sepConj_mono_left _ (AtomSep.pers_elim _)) ?_; sep_cancel
+            · ipm frame
           · -- Both signatures verified (vacuous under `¬ hsigBoth`)
             ipm intro pa2; ipm intro sa2
             ipm intro [pure hsigOk, _, _, _, _, _]
@@ -3894,22 +3890,14 @@ theorem hs_stage1_prechecks (E : HsEnv ctx m F K pops sops abortP)
   by_cases hdrop0 : pl.atomAddr cliDropGlueGetIdentityClosureAtom.id = 0#64
   · rw [show (pl.atomAddr cliDropGlueGetIdentityClosureAtom.id == 0#64) = true by simp [hdrop0]]
     simp only [↓reduceIte]
-    ipm goal apply by hb10; ipm frame; ipm exit
-    exact Entails.trans (AtomSep.sepConj_elim_right _ _) (by rw [sepConj_assoc]; exact Entails.rfl)
+    ipm goal apply by hb10; dsimp only [ptsToU64]; ipm frame; ipm goal exact hb39
   · rw [show (pl.atomAddr cliDropGlueGetIdentityClosureAtom.id == 0#64) = false by rw [beq_eq_false_iff_ne]; exact hdrop0]
     simp only [Bool.false_eq_true, ↓reduceIte]
     v5_ipm_do prog_enter; hs_step_ops
     hs_ind 3, 1, 1, E.hs.fut_drop_noop_ok, noopRetSpec, [] by ipm frame
     ipm intro _; ipm intro _
     v5_ipm_do (dsimp only [wpOps]; prog_term)
-    ipm goal apply by hb10; ipm frame; ipm exit
-    refine Entails.trans (sepConj_mono (AtomSep.pers_elim _) Entails.rfl) ?_
-    refine Entails.trans (sepConj_mono
-      (by sep_cancel : _ ⊢ ctx ∗
-        ptsToU64 (pl.atomAddr isTrustedIdentityFutVtAtom.id + 8#64) .discarded 32#64 ∗
-        ptsToU64 (pl.atomAddr isTrustedIdentityFutVtAtom.id + 16#64) .discarded 8#64)
-      (by rw [sepConj_assoc]; exact Entails.rfl)) ?_
-    simp only [sepConj_assoc]; exact Entails.rfl
+    ipm goal apply by hb10; dsimp only [ptsToU64]; ipm frame; ipm goal exact hb39
 
 end HsStage1Prechecks
 

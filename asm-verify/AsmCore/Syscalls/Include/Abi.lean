@@ -38,6 +38,11 @@ namespace AsmCore
     (`[INTENTIONAL_SCOPE]`: `kernel/sys.c:966` `sys_getpid`, `kernel/sys.c:979` `sys_gettid`). -/
 def SIM_TID : BitVec 64 := 1#64
 
+/-- Maximum Linux 64-bit PID/TID ceiling (`PID_MAX_LIMIT = 4 * 1024 * 1024 = 0x400000`,
+    `include/linux/threads.h:35`), bounding allocated thread IDs well below `2^31` and above which
+    `find_task_by_vpid` always returns `NULL` (`-ESRCH`). -/
+def PID_MAX_LIMIT : Nat := 0x400000
+
 /-- Largest signed 32-bit integer (`INT_MAX = 2 ^ 31 - 1 = 0x7fffffff`, `include/vdso/limits.h`). -/
 def INT_MAX : Nat := 0x7fffffff
 
@@ -101,6 +106,16 @@ def decodeSockaddrInOrUnspec? (bs : List (BitVec 8)) : Option SockaddrIn :=
   else
     none
 
+/-- Architecture-specific wire layout of Linux `struct epoll_event`
+    (`include/uapi/linux/eventpoll.h:77-86`). -/
+inductive EpollEventLayout where
+  /-- Natural 64-bit alignment (`16` bytes, `data` at offset `+8`): AArch64 and other non-x86-64
+      64-bit architectures. -/
+  | natural16
+  /-- Packed layout (`__attribute__((packed))`, `12` bytes, `data` at offset `+4`): x86-64. -/
+  | packed12
+  deriving DecidableEq, Repr, Inhabited, BEq
+
 /-- Architecture-specific Linux UAPI parameters consumed by the ISA-neutral syscall handlers:
     - `userVaLimit`: upper bound of the user virtual address space (`TASK_SIZE` / `access_ok`).
     - `untagAddr`: pointer-untagging transform applied by VM syscalls (`untagged_addr`, e.g. TBI
@@ -112,21 +127,25 @@ def decodeSockaddrInOrUnspec? (bs : List (BitVec 8)) : Option SockaddrIn :=
     - `encodeDevStat`: architecture-specific `struct stat` byte serializer for character/device
       files given `(st_mode, st_rdev)` (defaults to the `128`-byte `asm-generic/stat.h` layout).
     - `minSigStkSz`: architecture minimum alternate signal stack size (`MINSIGSTKSZ`).
-    - `uapiSaFlags`: architecture `UAPI_SA_FLAGS` mask kept by `do_sigaction`. -/
+    - `uapiSaFlags`: architecture `UAPI_SA_FLAGS` mask kept by `do_sigaction`.
+    - `epollEventLayout`: wire layout of `struct epoll_event` (`.packed12` on x86-64: 12 bytes,
+      `data` at `+4`; `.natural16` on AArch64 and other 64-bit ISAs: 16 bytes, `data` at `+8`;
+      `include/uapi/linux/eventpoll.h:77-86`). -/
 structure SyscallAbi where
-  userVaLimit   : BitVec 64
-  untagAddr     : BitVec 64 → BitVec 64
-  oDirectory    : BitVec 64
-  oNofollow     : BitVec 64
-  oLargefile    : BitVec 64
-  encodeStat    : InodeId → FsInode → Nat → List (BitVec 8)
-  encodeDevStat : BitVec 32 → BitVec 64 → List (BitVec 8) := fun mode rdev =>
+  userVaLimit      : BitVec 64
+  untagAddr        : BitVec 64 → BitVec 64
+  oDirectory       : BitVec 64
+  oNofollow        : BitVec 64
+  oLargefile       : BitVec 64
+  encodeStat       : InodeId → FsInode → Nat → List (BitVec 8)
+  encodeDevStat    : BitVec 32 → BitVec 64 → List (BitVec 8) := fun mode rdev =>
     leBytes64 0#64 ++ leBytes64 1#64 ++ leBytes32 mode ++ leBytes32 1#32 ++
     leBytes32 0#32 ++ leBytes32 0#32 ++ leBytes64 rdev ++ leBytes64 0#64 ++
     leBytes64 0#64 ++ leBytes32 4096#32 ++ leBytes32 0#32 ++ leBytes64 0#64 ++
     List.replicate 56 0#8
-  minSigStkSz   : BitVec 64
-  uapiSaFlags   : BitVec 64
+  minSigStkSz      : BitVec 64
+  uapiSaFlags      : BitVec 64
+  epollEventLayout : EpollEventLayout := .natural16
 
 /-- ISA-neutral Linux 6-argument syscall invocation frame plus current stack pointer `sp`
     (needed by `sigaltstack` to compute `on_sig_stack`). -/
@@ -186,6 +205,45 @@ def SyscallHandlerRel.ofFn (h : SyscallHandler) : SyscallHandlerRel :=
   fun abi args mem os post => post (h abi args mem os)
 
 namespace Syscall
+
+/-- Lift a deterministic `SyscallHandler` to a state-level `S → S` handler using architecture
+    adapters `(abi, getArgs, getMem, getOs, apply)`. -/
+abbrev liftHandler {S : Type} (abi : SyscallAbi) (getArgs : S → SyscallArgs)
+    (getMem : S → Memory) (getOs : S → LinuxOsState) (apply : S → SyscallResult → S)
+    (h : SyscallHandler) (s : S) : S :=
+  apply s (h abi (getArgs s) (getMem s) (getOs s))
+
+/-- Lift a relational `SyscallHandlerRel` to a state-level `S → S → Prop` transition relation using
+    architecture adapters `(abi, getArgs, getMem, getOs, apply)`. -/
+abbrev liftRel {S : Type} (abi : SyscallAbi) (getArgs : S → SyscallArgs)
+    (getMem : S → Memory) (getOs : S → LinuxOsState) (apply : S → SyscallResult → S)
+    (h : SyscallHandlerRel) (s s' : S) : Prop :=
+  h abi (getArgs s) (getMem s) (getOs s) (fun r => s' = apply s r)
+
+/-- Lift an entire ISA-neutral `(nr, SyscallHandlerRel)` dispatch table into a state-level
+    `(nr, S → S → Prop)` table. Because `liftRel` is transparent, concrete list entries reduce
+    directly under `dsimp` / `rfl`. -/
+def liftTable {S : Type} (abi : SyscallAbi) (getArgs : S → SyscallArgs)
+    (getMem : S → Memory) (getOs : S → LinuxOsState) (apply : S → SyscallResult → S)
+    (table : List (BitVec 64 × SyscallHandlerRel)) : List (BitVec 64 × (S → S → Prop)) :=
+  table.map fun (nr, h) => (nr, liftRel abi getArgs getMem getOs apply h)
+
+/-- Replace the handler for syscall number `targetNr` in a dispatch table `table` with `h'`,
+    preserving order and all other entries (used for architecture-specific hooks such as AArch64
+    `mprotect` I-cache invalidation). -/
+def overrideEntry {R : Type} (targetNr : BitVec 64) (h' : R) :
+    List (BitVec 64 × R) → List (BitVec 64 × R)
+  | [] => []
+  | (nr, h) :: rest =>
+    (nr, if nr == targetNr then h' else h) :: overrideEntry targetNr h' rest
+
+/-- Dispatch a state-level syscall table on `getNr s`, failing closed via `onUnmodeled s` when
+    no entry matches. -/
+abbrev dispatchState {S : Type} (getNr : S → BitVec 64) (onUnmodeled : S → S)
+    (table : List (BitVec 64 × (S → S → Prop))) (s s' : S) : Prop :=
+  match table.find? (·.1 == getNr s) with
+  | some (_, h) => h s s'
+  | none        => s' = onUnmodeled s
 
 /-- Dispatch a Linux syscall number `nr` over an explicit `(nr, rel)` table.
     - `[INTENTIONAL_SCOPE]`: Any syscall number absent from `table` fails closed with

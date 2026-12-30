@@ -13,9 +13,8 @@ public import ProofLib.Arm64
 public import VerifiedLibraries.MuslRust.Proofs.Contracts
 public import VerifiedLibraries.RustStd.Proofs.Rt.StackOverflow
 public import VerifiedLibraries.RustStd.Proofs.Io.StdinInit
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import ProofLib.Arm64.V5
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Io.StdinCoreV4
 import VerifiedLibraries.RustStd.Proofs.Io.StdinCoreWpV4
 import VerifiedLibraries.RustStd.Proofs.Io.StdinLockV4
@@ -43,7 +42,7 @@ namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng VerifiedLibraries.MuslRust
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Core.V5 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
 
 abbrev stdinLockSym : String :=
   "_RNvMs1_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_5Stdin4lock"
@@ -227,7 +226,7 @@ private theorem stdinLock_wp
   refine wpOps_load_at envCtx cfg ab onExit .w64 0 _ _ _ _ _ stdinPtr dqPtr
     (leBytes64 base) (.int .w64 base) rfl rfl (decodeLE_leBytes64 base)
     (by sep_frame; exact Entails.rfl) ?_
-  wp_erased_pure
+  prog_pure_n 64
   let F0 : SepProp :=
     ptsToU64 stdinPtr dqPtr base ∗
     ptsTo gotAddr .discarded (Arm64.Obj.bytesLE 8 panicAddr) ∗
@@ -242,7 +241,7 @@ private theorem stdinLock_wp
   refine pure_sepConj_elim_left fun hrvCas => ?_
   subst hrvCas
   change _ ⊢ wpOps _ _ _ _ _ _ _ (.int .w64 0#64 :: _) _
-  wp_erased_pure
+  prog_pure_n 64
   refine wpOps_nil_erased (A := arm64V4Arch) ?_
   refine wpTerm_condBr_false_erased (A := arm64V4Arch) rfl ?_
   change _ ⊢ wpBlockTerm _ _ _ _ _ _ _ _ _ 1 [.int .w64 base]
@@ -260,22 +259,21 @@ private theorem stdinLock_wp
   refine wpOps_load_at envCtx cfg ab onExit .w64 0 _ _ _ _ _ panicAddr dqPanic
     (leBytes64 0#64) (.int .w64 0#64) rfl rfl (decodeLE_leBytes64 0#64)
     (by sep_frame; exact Entails.rfl) ?_
-  wp_erased_pure
+  prog_pure_n 64
   refine wpOps_nil_erased (A := arm64V4Arch) ?_
   refine wpTerm_condBr_false_erased (A := arm64V4Arch) rfl ?_
   change _ ⊢ wpBlockTerm _ _ _ _ _ _ _ _ _ 2 [.int .w64 base]
   -- Block 2: load poison byte at base+4, return (base, 0)
   refine wpBlockTerm_enter_erased (A := arm64V4Arch) rfl ?_
   change _ ⊢ wpOps _ _ _ _ _ _ _ [.int .w64 base] _
-  wp_erased_pure
+  prog_pure_n 64
   refine wpOps_load_at envCtx cfg ab onExit .w8 0 _ _ _ _ _ (base + 4#64) .full
     [0#8] (.int .w8 0#8) rfl rfl (decodeLE_u8 0#8) (by sep_frame; exact Entails.rfl) ?_
-  wp_erased_pure
+  prog_pure_n 64
   refine wpOps_nil_erased (A := arm64V4Arch) ?_
   refine wpTerm_ret_erased (A := arm64V4Arch) ?_
   dsimp only [envGetList, List.map, envGet, List.getD, List.getElem?_cons_zero,
     List.getElem?_cons_succ, Option.getD_some]
-  simp only [BitVec.zero_or]
   refine Entails.trans ?_ hPost
   change _ ⊢ _
   sep_cancel

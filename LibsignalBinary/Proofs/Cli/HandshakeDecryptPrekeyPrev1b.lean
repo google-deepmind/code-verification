@@ -28,6 +28,7 @@ public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev0 -- proof-se
 import ProofLib.Arm64.V5
 import GeneratedLean.VDec.CliV5HsBytesMergeDecomp
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev1a
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `libsignal_cli_handshake` `prost::encoding::bytes::merge` Contract (`Cli.HandshakeDecryptPrekeyPrev1b`)
@@ -43,6 +44,7 @@ set_option autoImplicit false
 public section
 
 namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev1b
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64
 open Arm64.Process (ProcessOutcome)

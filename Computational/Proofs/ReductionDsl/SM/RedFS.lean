@@ -1989,48 +1989,86 @@ theorem fsReveal_preserve [DecidableEq T] [DecidableEq I] [DecidableEq E]
     (h : FS1) (ctx : Ctx1) (P : Party) (vp : VP1) :
     ∀ res ∈ support (((hooksFS cka prng fs Δcka mo j).reveal ctx P vp).run h),
       res.2.table = h.table ∧ res.2.sessions = h.sessions ∧ res.2.fsTrans = h.fsTrans := by
-  intro res hmem; simp only [hooksFS, pure_bind] at hmem
-  rcases hvS : vp.vS with _ | (_ | ss) <;> simp only [hvS] at hmem
-  on_goal 2 =>
-    simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-    rcases hext1 : h.ext with _ | ⟨_, _⟩ <;> simp only [hext1] at hmem
-    on_goal 1 =>
+  intro res hmem
+  dsimp only [hooksFS] at hmem
+  have hStage2 : ∀ (vS? : Option (Option SS)) (h₁ : FS1),
+      (h₁.table = h.table ∧ h₁.sessions = h.sessions ∧ h₁.fsTrans = h.fsTrans) →
+      res ∈ support ((match vS? with
+        | none => return none
+        | some vS => do
+          let rsExt? : Option (Option RS) ← match vp.vR mo.tStar with
+            | some none => do
+              match (← get).ext with
+              | some (_, rs) => pure (some (some rs))
+              | none =>
+                if mo.auth then pure none
+                else
+                  match ← liftF (FSAEAD.corruptReceiverQuery (SenderState := SS) (ReceiverState := RS)
+                      (AssocData := Header T) (Message := M) (Ciphertext := E)) with
+                  | none => pure none
+                  | some (ss, rs) =>
+                    modify fun s => { s with ext := some (ss, rs) }
+                    pure (some (some rs))
+            | _ => pure (some none)
+          match rsExt? with
+          | none => return none
+          | some rsExt =>
+            return some (realParty vp vp.γ vp.root vS fun t =>
+              match vp.vR t with
+              | some (some rs) => some rs
+              | some none => rsExt
+              | none => none) : HM FSpec FS1 _).run h₁) →
+      res.2.table = h.table ∧ res.2.sessions = h.sessions ∧ res.2.fsTrans = h.fsTrans := by
+    intro vS? h₁ h1 hcont
+    rcases vS? with _ | vS
+    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hcont
+      rw [hcont]; exact h1
+    · rcases hvr : vp.vR mo.tStar with _ | (_ | rs)
+      · rw [hvr] at hcont
+        simp only [pure_bind, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hcont
+        rw [hcont]; exact h1
+      · rw [hvr] at hcont
+        simp only [StateT.run_bind, StateT.run_get, pure_bind] at hcont
+        rcases hext1 : h₁.ext with _ | ⟨_, _⟩
+        · rw [hext1] at hcont
+          by_cases hauth : mo.auth = true
+          · simp only [hauth, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hcont
+            rw [hcont]; exact h1
+          · simp only [hauth, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, mem_support_bind_iff] at hcont
+            obtain ⟨⟨ans', h2'⟩, ha', hcont⟩ := hcont
+            simp only [liftF, StateT.run_lift, mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at ha'
+            obtain ⟨_, _, _, rfl⟩ := ha'
+            rcases ans' with _ | ⟨ss', rs'⟩
+            · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hcont
+              rw [hcont]; exact h1
+            · simp only [StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hcont
+              rw [hcont]; exact h1
+        · rw [hext1] at hcont
+          simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hcont
+          rw [hcont]; exact h1
+      · rw [hvr] at hcont
+        simp only [pure_bind, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hcont
+        rw [hcont]; exact h1
+  rcases hvs : vp.vS with _ | (_ | ss)
+  · rw [hvs] at hmem; dsimp only at hmem; rw [pure_bind] at hmem
+    exact hStage2 (some none) h ⟨rfl, rfl, rfl⟩ hmem
+  · rw [hvs] at hmem; dsimp only at hmem
+    rw [StateT.run_bind, StateT.run_get, pure_bind] at hmem
+    rcases hext0 : h.ext with _ | ⟨ss₁, _⟩
+    · rw [hext0] at hmem; dsimp only at hmem
       rw [StateT.run_bind, mem_support_bind_iff] at hmem
       obtain ⟨⟨ans, h0⟩, ha, hmem⟩ := hmem
       simp only [liftF, StateT.run_lift, mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at ha
       obtain ⟨_, _, _, hh0⟩ := ha; subst h0
       rcases ans with _ | ss'
-      · supp_norm
-      · simp only [StateT.run_bind, StateT.run_modify, pure_bind] at hmem
-        set h₁ : FS1 := { h with fsSCorr := true }
-        have : h₁.table = h.table ∧ h₁.sessions = h.sessions ∧ h₁.fsTrans = h.fsTrans := ⟨rfl, rfl, rfl⟩
-        rcases hvR : vp.vR mo.tStar with _ | (_ | rs) <;> simp only [hvR] at hmem
-        · supp_norm; exact this
-        · simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-          rcases hext2 : h₁.ext with _ | ⟨_, _⟩ <;> simp only [hext2] at hmem
-          · by_cases hauth : mo.auth = true
-            · supp_norm [hauth]; exact this
-            · simp only [hauth, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, mem_support_bind_iff] at hmem
-              obtain ⟨⟨ans', h2⟩, ha', hmem⟩ := hmem
-              simp only [liftF, StateT.run_lift, mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at ha'
-              obtain ⟨_, _, _, rfl⟩ := ha'
-              rcases ans' with _ | ⟨_, _⟩ <;> (supp_norm; exact this)
-          · supp_norm; exact this
-        · supp_norm; exact this
-  all_goals
-    rcases hvR : vp.vR mo.tStar with _ | (_ | rs) <;> simp only [hvR] at hmem
-    · supp_norm
-    · simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
-      rcases hext2 : h.ext with _ | ⟨_, _⟩ <;> simp only [hext2] at hmem
-      · by_cases hauth : mo.auth = true
-        · supp_norm [hauth]
-        · simp only [hauth, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, mem_support_bind_iff] at hmem
-          obtain ⟨⟨ans', h2⟩, ha', hmem⟩ := hmem
-          simp only [liftF, StateT.run_lift, mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at ha'
-          obtain ⟨_, _, _, rfl⟩ := ha'
-          rcases ans' with _ | ⟨_, _⟩ <;> supp_norm
-      · supp_norm
-    · supp_norm
+      · dsimp only at hmem; rw [pure_bind] at hmem
+        exact hStage2 none h ⟨rfl, rfl, rfl⟩ hmem
+      · dsimp only at hmem; rw [StateT.run_bind, StateT.run_modify, pure_bind, pure_bind] at hmem
+        exact hStage2 (some (some ss')) { h with fsSCorr := true } ⟨rfl, rfl, rfl⟩ hmem
+    · rw [hext0] at hmem; dsimp only at hmem; rw [pure_bind] at hmem
+      exact hStage2 (some (some ss₁)) h ⟨rfl, rfl, rfl⟩ hmem
+  · rw [hvs] at hmem; dsimp only at hmem; rw [pure_bind] at hmem
+    exact hStage2 (some (some ss)) h ⟨rfl, rfl, rfl⟩ hmem
 
 private theorem vSend_fs_preserve [DecidableEq T] [DecidableEq I] [DecidableEq E] [Inhabited E]
     [SampleableType CCoins] [SampleableType I] [SampleableType K]
@@ -3211,7 +3249,8 @@ theorem fsReveal_ext_snd_fromAEADPRG [DecidableEq T] [DecidableEq I] [DecidableE
     on_goal 1 =>
       simp only [StateT.run_bind, simulateQ_bind, simulateQ_fsFullImpl_corruptSenderQuery, pure_bind] at hz
       rcases hcs_eq : (FSAEAD.corruptSender st).1 with _ | ss' <;> simp only [hcs_eq] at hz
-      · supp_norm; simp [hext, FSVROkStep]
+      · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hz
+        rw [hz]; simp [hext, FSVROkStep]
       simp only [StateT.run_bind, StateT.run_modify, pure_bind] at hz
       generalize h'eq : ({ h with fsSCorr := true } : FSR) = h' at hz
       generalize st'eq : (FSAEAD.corruptSender st).2 = st' at hz
@@ -3220,18 +3259,25 @@ theorem fsReveal_ext_snd_fromAEADPRG [DecidableEq T] [DecidableEq I] [DecidableE
       clear hExt hSt h'eq st'eq hcs_eq hext h st; revert h' st' hExt' hSt' hz; intro h st hz hExt hSt
   all_goals
     rcases hvR : vp.vR mo.tStar with _ | (_ | rs') <;> simp only [hvR] at hz
-    · supp_norm; exact hExt
+    · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hz
+      rw [hz]; exact hExt
     · simp only [StateT.run_bind, StateT.run_get, pure_bind] at hz
       rcases hext' : h.ext with _ | ⟨ss₁, rs₁⟩ <;> simp only [hext'] at hz
       · by_cases hauth : mo.auth = true
-        · supp_norm [hauth]; simp [hext', FSVROkStep]
+        · simp only [hauth, ↓reduceIte, StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hz
+          rw [hz]; exact hExt
         · simp only [hauth, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, simulateQ_bind,
             simulateQ_fsFullImpl_corruptReceiverQuery, pure_bind] at hz
           rcases hcr_eq : (FSAEAD.corruptReceiver st).1 with _ | ⟨ss', rs'⟩
-          · simp only [hcr_eq] at hz; supp_norm; simp [hext', FSVROkStep]
-          · simp only [hcr_eq] at hz; supp_norm; simpa [FSVROkStep] using hSt
-      · supp_norm; exact hExt
-    · supp_norm; exact hExt
+          · simp only [hcr_eq, StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hz
+            rw [hz]; exact hExt
+          · simp only [hcr_eq, StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure, simulateQ_pure,
+              support_pure, Set.mem_singleton_iff] at hz
+            rw [hz]; simpa [FSVROkStep, hcr st ss' rs' hcr_eq] using hSt
+      · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hz
+        rw [hz]; exact hExt
+    · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hz
+      rw [hz]; exact hExt
 
 private theorem corrE_ext_snd_fromAEADPRG [DecidableEq T] [DecidableEq I] [DecidableEq M]
     [DecidableEq C] [SampleableType CCoins] [SampleableType I] [SampleableType K]
@@ -3311,8 +3357,13 @@ private theorem implE_nonCorr_ext_snd [DecidableEq T] [DecidableEq I] [Decidable
       · simp only [htr, run_liftH_bind, mem_support_bind_iff] at hmem
         obtain ⟨⟨vrRes, h'⟩, hvr, hmem⟩ := hmem
         have hExt' := vRecv_ext_snd cka prng ae G maxSkip k Δcka mo j es.g P (es.g.st P) c (some r) es.h (hVR P) hExt _ hvr
-        rcases vrRes with _ | _ | ⟨_, _, _, _⟩ <;> split_ifs at hmem <;>
-          (supp_norm [commitE_fs_eq]; exact hExt')
+        have hEqH : es'.h = h' := by
+          rcases vrRes with _ | _ | ⟨_, _, _, _⟩
+          · supp_norm
+          · dsimp only at hmem; split_ifs at hmem <;> supp_norm
+          · dsimp only at hmem; repeat split_ifs at hmem
+            all_goals supp_norm [commitE_fs_eq]
+        exact hEqH ▸ hExt'
   · intro ⟨out, es'⟩ hmem
     change (out, es') ∈ support ((injectE _ (2 + Δcka) qep _ (P, c)).run es) at hmem
     unfold injectE abortE at hmem; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
@@ -3321,8 +3372,13 @@ private theorem implE_nonCorr_ext_snd [DecidableEq T] [DecidableEq I] [Decidable
     · simp only [run_liftH_bind, mem_support_bind_iff] at hmem
       obtain ⟨⟨vrRes, h'⟩, hvr, hmem⟩ := hmem
       have hExt' := vRecv_ext_snd cka prng ae G maxSkip k Δcka mo j es.g P (es.g.st P) c none es.h (hVR P) hExt _ hvr
-      rcases vrRes with _ | _ | ⟨_, _, _, _⟩ <;> (dsimp only at hmem; repeat split_ifs at hmem) <;>
-        (supp_norm [commitE_fs_eq]; exact hExt')
+      have hEqH : es'.h = h' := by
+        rcases vrRes with _ | _ | ⟨_, _, _, _⟩
+        · supp_norm
+        · supp_norm
+        · dsimp only at hmem; repeat split_ifs at hmem
+          all_goals supp_norm [commitE_fs_eq]
+      exact hEqH ▸ hExt'
   · exact absurd rfl (hNotCorr P)
 
 theorem implE_ext_snd_fromAEADPRG [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq C]
@@ -5248,26 +5304,58 @@ private theorem fsMultiFsRecv_inr_state_post [DecidableEq T] [DecidableEq I] [De
       h'.table = h.table ∧ h'.sessions = h.sessions ∧
         ∀ j, ((h'.book j).getD {}).fsTrans.length ≤ ((h.book j).getD {}).fsTrans.length := by
     intro h1 hStep1 hm
-    split_ifs at hm <;>
-    ( rw [StateT.run_bind, mem_support_bind_iff] at hm
+    have hCont : ∀ (qres : Option (FSAEAD.ReceiveResult M)),
+        (out, h') ∈ support ((do match qres with
+          | none => return none
+          | some .rejected => return some none
+          | some (.accepted i mo') =>
+            let s1 ← get
+            let bk1 := (s1.book sIdx).getD {}
+            if la && matched.isNone && (!bk1.sCorr) && bk1.fsCount < i then
+              modify fun (s : FSM) => { s with lfWin := true }; return none
+            else
+              let drop := (matched.map (·.1)).getD i
+              modify fun (s : FSM) =>
+                let b := (s.book sIdx).getD {}
+                { s with book := Function.update s.book sIdx (some { b with fsTrans := b.fsTrans.filter (·.1 != drop) }) }
+              match mo', rec_ with
+              | some m, _ => return some (some ((Sum.inr sIdx : RS ⊕ ℕ), i, m))
+              | none, some r => return some (some ((Sum.inr sIdx : RS ⊕ ℕ), i, r.msg))
+              | none, none => return none : HM MSpec FSM _).run h1) →
+        h'.table = h.table ∧ h'.sessions = h.sessions ∧
+          ∀ j, ((h'.book j).getD {}).fsTrans.length ≤ ((h.book j).getD {}).fsTrans.length := by
+      intro qres hm
+      rcases qres with _ | _ | ⟨i, mo'⟩
+      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hm
+        exact hm.2.symm ▸ hStep1
+      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hm
+        exact hm.2.symm ▸ hStep1
+      · simp only [StateT.run_bind, StateT.run_get, pure_bind] at hm; split_ifs at hm
+        · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hm
+          exact hm.2.symm ▸ hStep1
+        · simp only [StateT.run_bind, StateT.run_modify, pure_bind] at hm
+          have hEqH : h' = { h1 with book := Function.update h1.book sIdx (some { (h1.book sIdx).getD {} with
+              fsTrans := ((h1.book sIdx).getD {}).fsTrans.filter (·.1 != (matched.map (·.1)).getD i) }) } := by
+            rcases mo' with _ | m
+            · rcases rec_ with _ | r <;>
+                (simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hm; exact hm.2)
+            · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hm; exact hm.2
+          rw [hEqH]; refine ⟨hStep1.1, hStep1.2.1, fun j => ?_⟩
+          by_cases hj : j = sIdx
+          · subst hj; simp only [Function.update_self, Option.getD_some]
+            exact (List.length_filter_le _ _).trans (hStep1.2.2 j)
+          · simp only [Function.update_of_ne hj]; exact hStep1.2.2 j
+    by_cases hms : matched.isSome = true
+    · simp only [hms, ↓reduceIte, StateT.run_bind, mem_support_bind_iff] at hm
       obtain ⟨⟨qres, h0⟩, hq, hm⟩ := hm
       simp only [liftFSMulti, StateT.run_lift, mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hq
-      obtain ⟨_, _, _, hh0⟩ := hq; subst h0
-      rcases qres with _ | _ | ⟨i, mo'⟩
-      · supp_norm; exact hStep1
-      · supp_norm; exact hStep1
-      · supp_norm; split_ifs at hm
-        · supp_norm; exact hStep1
-        · supp_norm
-          have hBk : ∀ j, (((Function.update h1.book sIdx (some { (h1.book sIdx).getD {} with
-                fsTrans := ((h1.book sIdx).getD {}).fsTrans.filter (·.1 != (matched.map (·.1)).getD i) })) j).getD {}).fsTrans.length ≤
-              ((h.book j).getD {}).fsTrans.length := fun j => by
-            by_cases hj : j = sIdx
-            · subst hj; simp only [Function.update_self, Option.getD_some]
-              exact (List.length_filter_le _ _).trans (hStep1.2.2 j)
-            · simp only [Function.update_of_ne hj]; exact hStep1.2.2 j
-          rcases mo' with _ | m <;> rcases rec_ with _ | r <;>
-            (supp_norm; exact ⟨hStep1.1, hStep1.2.1, hBk⟩))
+      obtain ⟨_, _, _, rfl⟩ := hq
+      exact hCont qres hm
+    · simp only [hms, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, mem_support_bind_iff] at hm
+      obtain ⟨⟨qres, h0⟩, hq, hm⟩ := hm
+      simp only [liftFSMulti, StateT.run_lift, mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hq
+      obtain ⟨_, _, _, rfl⟩ := hq
+      exact hCont qres hm
   by_cases hc : (matched.isNone && !(SM.healedBy ctx.tL (2 + Δcka) t0) && !((h.book sIdx).getD {}).sCorr) = true
   · simp only [hc, ↓reduceIte] at hmem
     cases la
@@ -5962,19 +6050,44 @@ private theorem hooksFSMulti_fsRecv_inr_vr_eq
             | none, some r => return some (some ((.inr sIdx : RS ⊕ ℕ), i, r.msg))
             | none, none => return none : HM MSpec FSM _).run h1) →
       v' = .inr sIdx := fun h1 hm => by
-    split_ifs at hm <;>
-    ( rw [StateT.run_bind, mem_support_bind_iff] at hm
-      obtain ⟨⟨qres, h0⟩, hq, hm⟩ := hm
-      simp only [liftFSMulti, StateT.run_lift, mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hq
-      obtain ⟨_, _, _, hh0⟩ := hq; subst h0
+    have hCont : ∀ (qres : Option (FSAEAD.ReceiveResult M)) (h0 : FSM),
+        (some (some (v', i', m')), h') ∈ support ((do match qres with
+          | none => return none
+          | some .rejected => return some none
+          | some (.accepted i mo') =>
+            let s1 ← get; let bk1 := (s1.book sIdx).getD {}
+            if la && matched.isNone && (!bk1.sCorr) && bk1.fsCount < i then
+              modify fun (s : FSM) => { s with lfWin := true }; return none
+            else
+              let drop := (matched.map (·.1)).getD i
+              modify fun (s : FSM) =>
+                let b := (s.book sIdx).getD {}
+                { s with book := Function.update s.book sIdx (some { b with fsTrans := b.fsTrans.filter (·.1 != drop) }) }
+              match mo', rec_ with
+              | some m, _ => return some (some ((.inr sIdx : RS ⊕ ℕ), i, m))
+              | none, some r => return some (some ((.inr sIdx : RS ⊕ ℕ), i, r.msg))
+              | none, none => return none : HM MSpec FSM _).run h0) →
+        v' = .inr sIdx := by
+      intro qres h0 hm
       rcases qres with _ | (_ | ⟨i, mo'⟩)
-      · supp_norm
-      · supp_norm
-      · supp_norm; split_ifs at hm
-        · supp_norm
-        · supp_norm; rcases mo' with _ | m
-          · rcases rec_ with _ | r <;> supp_norm
-          · supp_norm)
+      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hm; cases hm.1
+      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hm; cases hm.1
+      · simp only [StateT.run_bind, StateT.run_get, pure_bind] at hm; split_ifs at hm
+        · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hm
+          cases hm.1
+        · simp only [StateT.run_bind, StateT.run_modify, pure_bind] at hm
+          rcases mo' with _ | m
+          · rcases rec_ with _ | r
+            · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hm; cases hm.1
+            · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hm; cases hm.1; rfl
+          · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hm; cases hm.1; rfl
+    by_cases hms : matched.isSome = true
+    · simp only [hms, ↓reduceIte, StateT.run_bind, mem_support_bind_iff] at hm
+      obtain ⟨⟨qres, h0⟩, _, hm⟩ := hm
+      exact hCont qres h0 hm
+    · simp only [hms, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, mem_support_bind_iff] at hm
+      obtain ⟨⟨qres, h0⟩, _, hm⟩ := hm
+      exact hCont qres h0 hm
   by_cases hc : (matched.isNone && !(SM.healedBy ctx.tL (2 + Δcka) t) && !((h.book sIdx).getD {}).sCorr) = true
   · simp only [hc, ↓reduceIte] at hmem
     cases la

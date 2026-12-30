@@ -59,9 +59,20 @@ def isTtyOnlyIoctl (cmd : BitVec 32) : Bool :=
     - `[INTENTIONAL_SCOPE]`: other `cmd`s on `.localFile` (`FIONBIO`, `FIOASYNC`, `FIOQSIZE`,
       `FIGETBSZ`, `FS_IOC_*`, ...), unmodeled stdio fds, other `cmd`s on `.localDir`/`.memfd`/
       `.socket _`, and `.custom _` descriptors trap fail-closed. -/
-def execIoctl (_abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : LinuxOsState) : SyscallResult :=
+def execIoctl (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : LinuxOsState) : SyscallResult :=
   let cmd := args.a1.truncate 32
   let arg := args.a2
+  let vaLim := abi.userVaLimit.toNat
+  let writeOut (bytes : List (BitVec 8)) : SyscallResult :=
+    if !decide (arg.toNat + bytes.length ≤ vaLim) then
+      SyscallResult.retVal mem os EFAULT_RET
+    else if !mem.canWrite arg bytes.length then
+      if mem.canWrite arg 1 then
+        SyscallResult.trap mem os "unmodeled ioctl partial-fault arg"
+      else
+        SyscallResult.retVal mem os EFAULT_RET
+    else
+      SyscallResult.retVal (mem.writeBytes arg bytes) os 0#64
   match os.fs.lookupFd (args.a0.truncate 32) with
   | .errno err => SyscallResult.retVal mem os (-err)
   | .trap msg  => SyscallResult.trap mem os msg
@@ -71,7 +82,7 @@ def execIoctl (_abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : Linu
     else if match desc.kind with | .custom _ => true | _ => false then
       SyscallResult.trap mem os "unmodeled non-file fd"
     else if cmd == FIOCLEX_W32 || cmd == FIONCLEX_W32 then
-      let fs' := os.fs.setFd fd (some { desc with cloexec := cmd == FIOCLEX_W32 })
+      let fs' := os.fs.setFdCloexec fd (cmd == FIOCLEX_W32)
       SyscallResult.retVal mem (os.setFs fs') 0#64
     else if desc.kind == .stdio then
       if isTtyOnlyIoctl cmd then
@@ -79,26 +90,19 @@ def execIoctl (_abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : Linu
         | .pipe | .regFile => SyscallResult.retVal mem os (-ENOTTY)
         | .tty =>
           if cmd == TIOCGWINSZ_W32 then
-            if !decide (arg.toNat + 8 ≤ 2 ^ 64) || !mem.canWrite arg 8 then
-              SyscallResult.retVal mem os EFAULT_RET
-            else SyscallResult.retVal (mem.writeBytes arg os.fs.ttyWinsize.toBytes) os 0#64
+            writeOut os.fs.ttyWinsize.toBytes
           else if cmd == TCGETS_W32 then
-            if !decide (arg.toNat + 36 ≤ 2 ^ 64) || !mem.canWrite arg 36 then
-              SyscallResult.retVal mem os EFAULT_RET
-            else SyscallResult.retVal (mem.writeBytes arg os.fs.ttyTermios.toBytes) os 0#64
+            writeOut os.fs.ttyTermios.toBytes
           else SyscallResult.trap mem os "unmodeled tty ioctl cmd"
       else SyscallResult.trap mem os "unmodeled stdio ioctl cmd"
     else if desc.kind != .localFile then
       SyscallResult.trap mem os "unmodeled non-file fd"
     else if cmd == FIONREAD_W32 then
-      if !decide (arg.toNat + 4 ≤ 2 ^ 64) || !mem.canWrite arg 4 then
-        SyscallResult.retVal mem os EFAULT_RET
-      else
-        let fileLen := match os.fs.tree.inodes desc.ino with
-          | some inode => inode.content.size
-          | none => 0
-        let avail : BitVec 32 := BitVec.ofNat 32 fileLen - BitVec.ofNat 32 desc.offset
-        SyscallResult.retVal (mem.writeBytes arg (leBytes32 avail)) os 0#64
+      let fileLen := match os.fs.tree.inodes desc.ino with
+        | some inode => inode.content.size
+        | none => 0
+      let avail : BitVec 32 := BitVec.ofNat 32 fileLen - BitVec.ofNat 32 desc.offset
+      writeOut (leBytes32 avail)
     else if isTtyOnlyIoctl cmd then
       SyscallResult.retVal mem os (-ENOTTY)
     else

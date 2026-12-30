@@ -68,8 +68,10 @@ theorem mprotect_uninit_to_protNone_atom_ok (onExit : ProcessOutcome → Prop) (
     (φ := fun rb => rb.x0.toNat % PAGE_SIZE = 0 ∧ 0 < rb.x1.toNat ∧
       rb.x0.toNat + Arm64.pageAlignUp rb.x1.toNat ≤ USER_VA_LIMIT ∧
       rb.x2.truncate 32 = 0#32)
-    (preR := fun rb => ptsToUninit rb.x0 (Arm64.pageAlignUp rb.x1.toNat))
-    (postR := fun rb => protNoneRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat))
+    (preR := fun rb => ptsToUninit rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+      anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat))
+    (postR := fun rb => protNoneRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+      anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat))
     (prot32 := fun _ => 0#32)
     hsym_ret hven (Nat.le_refl _)
     (fun _ => by dsimp only [mprotectUninitToProtNoneSpec]; sep_perm)
@@ -227,11 +229,13 @@ theorem mprotect_zero_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
       rb.x2.truncate 32 = 5#32 ∧
       bs.length = Arm64.pageAlignUp rb.x1.toNat⌝ ∗
     ptsToU64 (libcAddr + 0x30#64) dqLibc 4096#64 ∗
-    ptsTo rb.x0 .full bs
+    ptsTo rb.x0 .full bs ∗
+    anonRange rb.x0 bs.length
   post := fun rb rb' =>
     ⌜rb'.x0 = 0#64⌝ ∗
     ptsToU64 (libcAddr + 0x30#64) dqLibc 4096#64 ∗
-    rxBytesAt .dirty rb.x0 bs
+    rxBytesAt .dirty rb.x0 bs ∗
+    anonRange rb.x0 bs.length
 
 #derive_abi_frames mprotectRwToRxSpec
 
@@ -248,8 +252,8 @@ theorem mprotect_rw_to_rx_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkP
       rb.x0.toNat + Arm64.pageAlignUp rb.x1.toNat ≤ USER_VA_LIMIT ∧
       rb.x2.truncate 32 = 5#32 ∧
       bs.length = Arm64.pageAlignUp rb.x1.toNat)
-    (preR := fun rb => ptsTo rb.x0 .full bs)
-    (postR := fun rb => rxBytesAt .dirty rb.x0 bs)
+    (preR := fun rb => ptsTo rb.x0 .full bs ∗ anonRange rb.x0 bs.length)
+    (postR := fun rb => rxBytesAt .dirty rb.x0 bs ∗ anonRange rb.x0 bs.length)
     (prot32 := fun _ => 5#32)
     hsym_ret hven (Nat.le_refl _)
     (fun _ => by dsimp only [mprotectRwToRxSpec]; sep_perm)

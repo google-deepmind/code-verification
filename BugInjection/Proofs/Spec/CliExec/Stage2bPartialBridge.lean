@@ -51,7 +51,7 @@ open AtomSep.ObjLink (LinkPlacement)
 open ProofLib.Core.FastExec (ResolvedAddr inAddrRange)
 open ProofLib.Arm64.FastExec (
   Arm64PartialFastState FrozenRange GuardedPreserved GuardedStaticMapped NoSvcInMem inFrozenRanges
-  maskMem overlapsGuarded stepReaches_mono
+  maskMem monStepReachesTrace_mono overlapsGuarded
 )
 open LibsignalBinary.Proofs.Crypto.Spec (
   kyberDecapsSym kyberEncapsSym kyberKeyGenSym mlkemDecapsSym mlkemEncaps1Sym mlkemFromSeedSym
@@ -64,7 +64,7 @@ open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Defs (Encaps1LoadedCtx Encaps1Pl
 open LibsignalBinary.Proofs.Crypto.MlKem.Decaps768Defs (Decaps768LoadedCtx Decaps768Placement)
 open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (ElfFullSpecPlaced MkPartialCkpt)
 open Symbolic.BugInjection.Proofs.CliExec.Stage1PartialBridge (
-  PartialExecInv StaticMappedIfStatic applySretHook applySretHook_guardedStatic
+  PartialExecInv StaticMappedIfStatic applySretHook applySretHook_exclMon applySretHook_guardedStatic
   checkShadowPermRw checkShadowPermRw_mapped checkShadowPermRw_sound checkShadowReadableBytes
   checkShadowReadableBytes_mapped checkShadowReadableBytes_sound checkSretHookPre1
   checkSretHookPre2 checkSretHookPre3 execStatus_eq_running_of_beq guarded_not_in_range
@@ -428,6 +428,7 @@ private theorem encaps1_post_agrees {ρ : Nat → BitVec 64} {ps1 : Arm64Partial
 
 theorem partial_hook_kyber1024_keygen
     {ρ : Nat → BitVec 64} {ps1 ps2 : Arm64PartialFastState} {s : State}
+    {mon : Bool} {tr : List Effect}
     {pl : LinkPlacement} {frozenRanges : List FrozenRange}
     {entryPc : BitVec 64} {seedBs pkBs skBs expectedOut : List (BitVec 8)} {maxBlocks : Nat}
     (hag : ps1.Agrees ρ s) (hgm : GuardedStaticMapped ps1)
@@ -444,15 +445,15 @@ theorem partial_hook_kyber1024_keygen
     (hctx : ∀ m : Memory,
       (∀ a, inFrozenRanges frozenRanges a = true → m.cells a = s.mem.cells a) →
       memPool m (inFrozenRanges frozenRanges) ⊢ |==> KyberKeyGenLoadedCtx pl) :
-    StepReaches Program.pureMem (fun sf =>
+    MonStepReachesTrace Program.pureMem (fun _ sf _ =>
       ps2.Agrees ρ sf ∧ GuardedStaticMapped ps2 ∧
-      s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) s :=
+      s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) mon s tr :=
   partial_sret_hook_1 (by omega) hag hgm hpre happly fun
       seedPtr sretPtr hrun hpc hsp16 hsp_ge hx0 hx8 hseed_len hseed_nw hsret_nw
       hstack_rw hsret_rw hseed_rd hd_st_sr hd_w_sd hfpcr => by
     let seedVec : List.Vector (BitVec 8) 64 := ⟨seedBs, hseed_len⟩
     obtain ⟨hterm, hkp_eq, _, _⟩ := fastKyber1024KeyPair_vec_sound (seed := seedVec) hfast
-    refine stepReaches_mono (fun sf hsf => ?_)
+    refine monStepReachesTrace_mono (fun _ sf _ hsf => ?_)
       (hook_kyber1024_keygen_stepReaches hrun (hpc.trans hentry.symm) hsp16 hsp_ge hx0 hx8 hterm
         hseed_nw hsret_nw hstack_rw hsret_rw hseed_rd hd_st_sr hd_w_sd
         hag.userVa hag.sigInv hfrozen hns_svc hpl hctx (hfpcr := hfpcr))
@@ -460,6 +461,7 @@ theorem partial_hook_kyber1024_keygen
 
 theorem partial_hook_kyber1024_encaps
     {ρ : Nat → BitVec 64} {ps1 ps2 : Arm64PartialFastState} {s : State}
+    {mon : Bool} {tr : List Effect}
     {pl : LinkPlacement} {frozenRanges : List FrozenRange}
     {entryPc : BitVec 64} {pkBs coinsBs ctBs ssBs expectedOut : List (BitVec 8)} {maxBlocks : Nat}
     (hag : ps1.Agrees ρ s) (hgm : GuardedStaticMapped ps1)
@@ -476,14 +478,14 @@ theorem partial_hook_kyber1024_encaps
     (hctx : ∀ m : Memory,
       (∀ a, inFrozenRanges frozenRanges a = true → m.cells a = s.mem.cells a) →
       memPool m (inFrozenRanges frozenRanges) ⊢ |==> Kyber1024LoadedCtx pl) :
-    StepReaches Program.pureMem (fun sf =>
+    MonStepReachesTrace Program.pureMem (fun _ sf _ =>
       ps2.Agrees ρ sf ∧ GuardedStaticMapped ps2 ∧
-      s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) s :=
+      s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) mon s tr :=
   partial_sret_hook_2 (by omega) hag hgm hpre happly fun
       pkPtr coinsPtr sretPtr hrun hpc hsp16 hsp_ge hx0 hx1 hx8 hpk_len hcoins_len
       hpk_nw hcoins_nw hsret_nw hstack_rw hsret_rw hpk_rd hcoins_rd hd_st_sr hd_w_pk hd_w_co hfpcr => by
     obtain ⟨hterm, henc_eq, _, _⟩ := fastKyber1024Encaps_sound hfast
-    refine stepReaches_mono (fun sf hsf => ?_)
+    refine monStepReachesTrace_mono (fun _ sf _ hsf => ?_)
       (hook_kyber1024_encaps_stepReaches hrun (hpc.trans hentry.symm) hsp16 hsp_ge hx0 hx1 hx8
         hpk_len hcoins_len hterm hpk_nw hcoins_nw hsret_nw hstack_rw hsret_rw hpk_rd hcoins_rd
         hd_st_sr hd_w_pk hd_w_co hag.userVa hag.sigInv hfrozen hns_svc hpl hkeccak hctx (hfpcr := hfpcr))
@@ -491,6 +493,7 @@ theorem partial_hook_kyber1024_encaps
 
 theorem partial_hook_kyber1024_decaps
     {ρ : Nat → BitVec 64} {ps1 ps2 : Arm64PartialFastState} {s : State}
+    {mon : Bool} {tr : List Effect}
     {pl : LinkPlacement} {frozenRanges : List FrozenRange}
     {entryPc : BitVec 64} {dkBs ctBs expectedOut : List (BitVec 8)} {maxBlocks : Nat}
     (hag : ps1.Agrees ρ s) (hgm : GuardedStaticMapped ps1)
@@ -506,9 +509,9 @@ theorem partial_hook_kyber1024_decaps
     (hctx : ∀ m : Memory,
       (∀ a, inFrozenRanges frozenRanges a = true → m.cells a = s.mem.cells a) →
       memPool m (inFrozenRanges frozenRanges) ⊢ |==> Kyber1024LoadedCtx pl) :
-    StepReaches Program.pureMem (fun sf =>
+    MonStepReachesTrace Program.pureMem (fun _ sf _ =>
       ps2.Agrees ρ sf ∧ GuardedStaticMapped ps2 ∧
-      s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) s :=
+      s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) mon s tr :=
   partial_sret_hook_2 (by omega) hag hgm hpre happly fun
       dkPtr ctPtr sretPtr hrun hpc hsp16 hsp_ge hx0 hx1 hx8 hdk_len hct_len
       hdk_nw hct_nw hsret_nw hstack_rw hsret_rw hdk_rd hct_rd hd_st_sr hd_w_dk hd_w_ct hfpcr => by
@@ -520,6 +523,7 @@ theorem partial_hook_kyber1024_decaps
 
 theorem partial_hook_mlkem768_from_seed
     {ρ : Nat → BitVec 64} {ps1 ps2 : Arm64PartialFastState} {s : State}
+    {mon : Bool} {tr : List Effect}
     {pl : LinkPlacement} {frozenRanges : List FrozenRange}
     {entryPc : BitVec 64} {seedBs expectedOut : List (BitVec 8)} {maxBlocks : Nat}
     (hag : ps1.Agrees ρ s) (hgm : GuardedStaticMapped ps1)
@@ -535,9 +539,9 @@ theorem partial_hook_mlkem768_from_seed
     (hctx : ∀ m : Memory,
       (∀ a, inFrozenRanges frozenRanges a = true → m.cells a = s.mem.cells a) →
       memPool m (inFrozenRanges frozenRanges) ⊢ |==> FromSeedLoadedCtx pl) :
-    StepReaches Program.pureMem (fun sf =>
+    MonStepReachesTrace Program.pureMem (fun _ sf _ =>
       ps2.Agrees ρ sf ∧ GuardedStaticMapped ps2 ∧
-      s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) s :=
+      s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) mon s tr :=
   partial_sret_hook_1 (by omega) hag hgm hpre happly fun
       seedPtr sretPtr hrun hpc hsp16 hsp_ge hx0 hx8 hseed_len hseed_nw hsret_nw
       hstack_rw hsret_rw hseed_rd hd_st_sr hd_w_sd hfpcr => by
@@ -550,6 +554,7 @@ theorem partial_hook_mlkem768_from_seed
 
 theorem partial_hook_mlkem768_encaps1
     {ρ : Nat → BitVec 64} {ps1 ps2 : Arm64PartialFastState} {s : State}
+    {mon : Bool} {tr : List Effect}
     {pl : LinkPlacement} {frozenRanges : List FrozenRange}
     {entryPc : BitVec 64} {hdrBs randBs : List (BitVec 8)}
     {expectedRes : Option (List (BitVec 8) × List (BitVec 8) × List (BitVec 8))}
@@ -567,9 +572,9 @@ theorem partial_hook_mlkem768_encaps1
     (hctx : ∀ m : Memory,
       (∀ a, inFrozenRanges frozenRanges a = true → m.cells a = s.mem.cells a) →
       memPool m (inFrozenRanges frozenRanges) ⊢ |==> Encaps1LoadedCtx pl) :
-    StepReaches Program.pureMem (fun sf =>
+    MonStepReachesTrace Program.pureMem (fun _ sf _ =>
       ps2.Agrees ρ sf ∧ GuardedStaticMapped ps2 ∧
-      s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) s := by
+      s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) mon s tr := by
   unfold checkHookPre_mlkem768Encaps1 at hpre
   simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq, decide_eq_true_eq] at hpre
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hrun, hexcl_b⟩, hfpcr_c⟩, hfpcr_val⟩, hpc_sh⟩, hlr⟩, hx1_c⟩, hx4_c⟩, hx6_c⟩,
@@ -616,7 +621,7 @@ theorem partial_hook_mlkem768_encaps1
               cases expectedRes with
               | none => exact (fastMlkem768Encaps1_none_sound (rand := randVec) hfast).1
               | some t => rcases t with ⟨_, _, _⟩; exact (fastMlkem768Encaps1_some_sound (rand := randVec) hfast).1
-            have hreach := hook_mlkem768_encaps1_stepReaches
+            have hreach := hook_mlkem768_encaps1_stepReaches (mon := mon) (tr := tr)
               (s0 := s) (pl := pl) (frozenDom := inFrozenRanges frozenRanges)
               (hdrPtr := hdrRa.realEa ρ) (randPtr := randRa.realEa ρ)
               (esPtr := esRa.realEa ρ) (ssPtr := ssRa.realEa ρ) (sretPtr := sretRa.realEa ρ)
@@ -645,14 +650,15 @@ theorem partial_hook_mlkem768_encaps1
               (encaps1_disj_w hag hstack_v hes_v hss_v hsret_v hrand_v hstack_map hes_map hss_map hsret_map hrand_map hd_st_rnd hd_es_rnd hd_ss_rnd hd_sr_rnd)
               hag.userVa hag.sigInv hfrozen hns_svc hpl hctx
               (hfpcr := (hag.fpcr hfpcr_c).trans hfpcr_val)
-            refine stepReaches_mono ?_ hreach
-            intro sf ⟨hpost, hmem_post⟩
+            refine monStepReachesTrace_mono ?_ hreach
+            intro _ sf _ ⟨hpost, hmem_post⟩
             exact encaps1_post_agrees hag hgm hrunEq hexcl hlr hstack_v hes_v hss_v hsret_v
               hstack_rw_b hes_rw_b hss_rw_b hsret_rw_b hng_st hng_es hng_ss hng_sr hfast hpost hmem_post
               hes hss hsret happly
 
 theorem partial_hook_mlkem768_decaps
     {ρ : Nat → BitVec 64} {ps1 ps2 : Arm64PartialFastState} {s : State}
+    {mon : Bool} {tr : List Effect}
     {pl : LinkPlacement} {frozenRanges : List FrozenRange}
     {entryPc : BitVec 64} {dkBs ct1Bs ct2Bs expectedOut : List (BitVec 8)} {maxBlocks : Nat}
     (hag : ps1.Agrees ρ s) (hgm : GuardedStaticMapped ps1)
@@ -668,9 +674,9 @@ theorem partial_hook_mlkem768_decaps
     (hctx : ∀ m : Memory,
       (∀ a, inFrozenRanges frozenRanges a = true → m.cells a = s.mem.cells a) →
       memPool m (inFrozenRanges frozenRanges) ⊢ |==> Decaps768LoadedCtx pl) :
-    StepReaches Program.pureMem (fun sf =>
+    MonStepReachesTrace Program.pureMem (fun _ sf _ =>
       ps2.Agrees ρ sf ∧ GuardedStaticMapped ps2 ∧
-      s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) s :=
+      s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) mon s tr :=
   partial_sret_hook_3 (by omega) hag hgm hpre happly fun
       dkPtr ct1Ptr ct2Ptr sretPtr hrun hpc hsp16 hsp_ge hx0 hx1 hx2 hx8
       hdk_len hct1_len hct2_len hdk_nw hct1_nw hct2_nw hsret_nw
@@ -689,9 +695,10 @@ theorem partial_hook_mlkem768_decaps
 
 theorem partialExecInv_step_kyber1024Keygen
     {s0 s1 : State} {storageAddr? : Option (BitVec 64)}
-    {ps1 ps2 : Arm64PartialFastState} {pl : LinkPlacement} {frozenRanges : List FrozenRange}
+    {ps1 ps2 : Arm64PartialFastState} {mon : Bool} {tr : List Effect}
+    {pl : LinkPlacement} {frozenRanges : List FrozenRange}
     {entryPc : BitVec 64} {seedBs pkBs skBs expectedOut : List (BitVec 8)} {maxBlocks : Nat}
-    (hinv : PartialExecInv s0 storageAddr? ps1 s1)
+    (hinv : PartialExecInv s0 storageAddr? ps1 mon s1)
     (hpre : checkHookPre_kyber1024Keygen ps1 entryPc frozenRanges seedBs expectedOut = true)
     (happly : applyKyber1024KeygenHook ps1 expectedOut = some ps2)
     (hfast : fastKyber1024KeyPair seedBs maxBlocks = some (pkBs, skBs))
@@ -706,16 +713,19 @@ theorem partialExecInv_step_kyber1024Keygen
         (∀ a, inFrozenRanges frozenRanges a = true → m.cells a = s1.mem.cells a) →
         memPool m (inFrozenRanges frozenRanges) ⊢ |==> KyberKeyGenLoadedCtx pl))
     (hpl : KyberKeyGenPlacement pl) :
-    StepReaches Program.pureMem (PartialExecInv s0 storageAddr? ps2) s1 :=
-  partialExecInv_step_of_guardedPreserved hinv (applySretHook_guardedStatic happly) fun hag hgm hkf =>
+    MonStepReachesTrace Program.pureMem (fun mon' sf _ =>
+      PartialExecInv s0 storageAddr? ps2 mon' sf) mon s1 tr :=
+  partialExecInv_step_of_guardedPreserved hinv (applySretHook_guardedStatic happly)
+    (applySretHook_exclMon happly) fun hag hgm hkf =>
     let ⟨hfrozen, hns, hctx⟩ := hcarve hkf
     partial_hook_kyber1024_keygen hag hgm hpre happly hfast hout hentry hfrozen hns hpl hctx
 
 theorem partialExecInv_step_kyber1024Encaps
     {s0 s1 : State} {storageAddr? : Option (BitVec 64)}
-    {ps1 ps2 : Arm64PartialFastState} {pl : LinkPlacement} {frozenRanges : List FrozenRange}
+    {ps1 ps2 : Arm64PartialFastState} {mon : Bool} {tr : List Effect}
+    {pl : LinkPlacement} {frozenRanges : List FrozenRange}
     {entryPc : BitVec 64} {pkBs coinsBs ctBs ssBs expectedOut : List (BitVec 8)} {maxBlocks : Nat}
-    (hinv : PartialExecInv s0 storageAddr? ps1 s1)
+    (hinv : PartialExecInv s0 storageAddr? ps1 mon s1)
     (hpre : checkHookPre_kyber1024Encaps ps1 entryPc frozenRanges pkBs coinsBs expectedOut = true)
     (happly : applyKyber1024EncapsHook ps1 expectedOut = some ps2)
     (hfast : fastKyber1024Encaps pkBs coinsBs maxBlocks = some (ctBs, ssBs))
@@ -730,16 +740,19 @@ theorem partialExecInv_step_kyber1024Encaps
         (∀ a, inFrozenRanges frozenRanges a = true → m.cells a = s1.mem.cells a) →
         memPool m (inFrozenRanges frozenRanges) ⊢ |==> Kyber1024LoadedCtx pl))
     (hpl : Kyber1024Placement pl) (hkeccak : KeccakNeonPlacement pl) :
-    StepReaches Program.pureMem (PartialExecInv s0 storageAddr? ps2) s1 :=
-  partialExecInv_step_of_guardedPreserved hinv (applySretHook_guardedStatic happly) fun hag hgm hkf =>
+    MonStepReachesTrace Program.pureMem (fun mon' sf _ =>
+      PartialExecInv s0 storageAddr? ps2 mon' sf) mon s1 tr :=
+  partialExecInv_step_of_guardedPreserved hinv (applySretHook_guardedStatic happly)
+    (applySretHook_exclMon happly) fun hag hgm hkf =>
     let ⟨hfrozen, hns, hctx⟩ := hcarve hkf
     partial_hook_kyber1024_encaps hag hgm hpre happly hfast hout hentry hfrozen hns hpl hkeccak hctx
 
 theorem partialExecInv_step_kyber1024Decaps
     {s0 s1 : State} {storageAddr? : Option (BitVec 64)}
-    {ps1 ps2 : Arm64PartialFastState} {pl : LinkPlacement} {frozenRanges : List FrozenRange}
+    {ps1 ps2 : Arm64PartialFastState} {mon : Bool} {tr : List Effect}
+    {pl : LinkPlacement} {frozenRanges : List FrozenRange}
     {entryPc : BitVec 64} {dkBs ctBs expectedOut : List (BitVec 8)} {maxBlocks : Nat}
-    (hinv : PartialExecInv s0 storageAddr? ps1 s1)
+    (hinv : PartialExecInv s0 storageAddr? ps1 mon s1)
     (hpre : checkHookPre_kyber1024Decaps ps1 entryPc frozenRanges dkBs ctBs expectedOut = true)
     (happly : applyKyber1024DecapsHook ps1 expectedOut = some ps2)
     (hfast : fastKyber1024Decaps dkBs ctBs maxBlocks = some expectedOut)
@@ -753,16 +766,19 @@ theorem partialExecInv_step_kyber1024Decaps
         (∀ a, inFrozenRanges frozenRanges a = true → m.cells a = s1.mem.cells a) →
         memPool m (inFrozenRanges frozenRanges) ⊢ |==> Kyber1024LoadedCtx pl))
     (hpl : Kyber1024Placement pl) (hkeccak : KeccakNeonPlacement pl) :
-    StepReaches Program.pureMem (PartialExecInv s0 storageAddr? ps2) s1 :=
-  partialExecInv_step_of_guardedPreserved hinv (applySretHook_guardedStatic happly) fun hag hgm hkf =>
+    MonStepReachesTrace Program.pureMem (fun mon' sf _ =>
+      PartialExecInv s0 storageAddr? ps2 mon' sf) mon s1 tr :=
+  partialExecInv_step_of_guardedPreserved hinv (applySretHook_guardedStatic happly)
+    (applySretHook_exclMon happly) fun hag hgm hkf =>
     let ⟨hfrozen, hns, hctx⟩ := hcarve hkf
     partial_hook_kyber1024_decaps hag hgm hpre happly hfast hentry hfrozen hns hpl hkeccak hctx
 
 theorem partialExecInv_step_mlkem768FromSeed
     {s0 s1 : State} {storageAddr? : Option (BitVec 64)}
-    {ps1 ps2 : Arm64PartialFastState} {pl : LinkPlacement} {frozenRanges : List FrozenRange}
+    {ps1 ps2 : Arm64PartialFastState} {mon : Bool} {tr : List Effect}
+    {pl : LinkPlacement} {frozenRanges : List FrozenRange}
     {entryPc : BitVec 64} {seedBs expectedOut : List (BitVec 8)} {maxBlocks : Nat}
-    (hinv : PartialExecInv s0 storageAddr? ps1 s1)
+    (hinv : PartialExecInv s0 storageAddr? ps1 mon s1)
     (hpre : checkHookPre_mlkem768FromSeed ps1 entryPc frozenRanges seedBs expectedOut = true)
     (happly : applyMlkem768FromSeedHook ps1 expectedOut = some ps2)
     (hfast : fastMlkem768FromSeed seedBs maxBlocks = some expectedOut)
@@ -776,18 +792,21 @@ theorem partialExecInv_step_mlkem768FromSeed
         (∀ a, inFrozenRanges frozenRanges a = true → m.cells a = s1.mem.cells a) →
         memPool m (inFrozenRanges frozenRanges) ⊢ |==> FromSeedLoadedCtx pl))
     (hpl : FromSeedPlacement pl) :
-    StepReaches Program.pureMem (PartialExecInv s0 storageAddr? ps2) s1 :=
-  partialExecInv_step_of_guardedPreserved hinv (applySretHook_guardedStatic happly) fun hag hgm hkf =>
+    MonStepReachesTrace Program.pureMem (fun mon' sf _ =>
+      PartialExecInv s0 storageAddr? ps2 mon' sf) mon s1 tr :=
+  partialExecInv_step_of_guardedPreserved hinv (applySretHook_guardedStatic happly)
+    (applySretHook_exclMon happly) fun hag hgm hkf =>
     let ⟨hfrozen, hns, hctx⟩ := hcarve hkf
     partial_hook_mlkem768_from_seed hag hgm hpre happly hfast hentry hfrozen hns hpl hctx
 
 theorem partialExecInv_step_mlkem768Encaps1
     {s0 s1 : State} {storageAddr? : Option (BitVec 64)}
-    {ps1 ps2 : Arm64PartialFastState} {pl : LinkPlacement} {frozenRanges : List FrozenRange}
+    {ps1 ps2 : Arm64PartialFastState} {mon : Bool} {tr : List Effect}
+    {pl : LinkPlacement} {frozenRanges : List FrozenRange}
     {entryPc : BitVec 64} {hdrBs randBs : List (BitVec 8)}
     {expectedRes : Option (List (BitVec 8) × List (BitVec 8) × List (BitVec 8))}
     {maxBlocks : Nat}
-    (hinv : PartialExecInv s0 storageAddr? ps1 s1)
+    (hinv : PartialExecInv s0 storageAddr? ps1 mon s1)
     (hpre : checkHookPre_mlkem768Encaps1 ps1 entryPc frozenRanges hdrBs randBs expectedRes = true)
     (happly : applyMlkem768Encaps1Hook ps1 expectedRes = some ps2)
     (hfast : fastMlkem768Encaps1 hdrBs randBs maxBlocks = some expectedRes)
@@ -801,8 +820,9 @@ theorem partialExecInv_step_mlkem768Encaps1
         (∀ a, inFrozenRanges frozenRanges a = true → m.cells a = s1.mem.cells a) →
         memPool m (inFrozenRanges frozenRanges) ⊢ |==> Encaps1LoadedCtx pl))
     (hpl : Encaps1Placement pl) :
-    StepReaches Program.pureMem (PartialExecInv s0 storageAddr? ps2) s1 := by
-  have hgs_eq : ps2.guardedStatic = ps1.guardedStatic := by
+    MonStepReachesTrace Program.pureMem (fun mon' sf _ =>
+      PartialExecInv s0 storageAddr? ps2 mon' sf) mon s1 tr := by
+  have hgs_excl : ps2.guardedStatic = ps1.guardedStatic ∧ ps2.exclMon = false := by
     unfold applyMlkem768Encaps1Hook at happly
     cases hes : resolveRegPtr ps1 Reg.x3 2080 with
     | none => rw [hes] at happly; nomatch happly
@@ -817,20 +837,23 @@ theorem partialExecInv_step_mlkem768Encaps1
           cases expectedRes with
           | none =>
             dsimp only at happly; injection happly with h; subst h
-            exact Arm64PartialFastState.applyHookReturn_guardedStatic ..
+            exact ⟨Arm64PartialFastState.applyHookReturn_guardedStatic ..,
+              Arm64PartialFastState.applyHookReturn_exclMon ..⟩
           | some t =>
             rcases t with ⟨_, _, _⟩
             dsimp only at happly; injection happly with h; subst h
-            exact Arm64PartialFastState.applyHookReturn_guardedStatic ..
-  exact partialExecInv_step_of_guardedPreserved hinv hgs_eq fun hag hgm hkf =>
+            exact ⟨Arm64PartialFastState.applyHookReturn_guardedStatic ..,
+              Arm64PartialFastState.applyHookReturn_exclMon ..⟩
+  exact partialExecInv_step_of_guardedPreserved hinv hgs_excl.1 hgs_excl.2 fun hag hgm hkf =>
     let ⟨hfrozen, hns, hctx⟩ := hcarve hkf
     partial_hook_mlkem768_encaps1 hag hgm hpre happly hfast hentry hfrozen hns hpl hctx
 
 theorem partialExecInv_step_mlkem768Decaps
     {s0 s1 : State} {storageAddr? : Option (BitVec 64)}
-    {ps1 ps2 : Arm64PartialFastState} {pl : LinkPlacement} {frozenRanges : List FrozenRange}
+    {ps1 ps2 : Arm64PartialFastState} {mon : Bool} {tr : List Effect}
+    {pl : LinkPlacement} {frozenRanges : List FrozenRange}
     {entryPc : BitVec 64} {dkBs ct1Bs ct2Bs expectedOut : List (BitVec 8)} {maxBlocks : Nat}
-    (hinv : PartialExecInv s0 storageAddr? ps1 s1)
+    (hinv : PartialExecInv s0 storageAddr? ps1 mon s1)
     (hpre : checkHookPre_mlkem768Decaps ps1 entryPc frozenRanges dkBs ct1Bs ct2Bs expectedOut = true)
     (happly : applyMlkem768DecapsHook ps1 expectedOut = some ps2)
     (hfast : fastMlkem768Decaps dkBs ct1Bs ct2Bs maxBlocks = some expectedOut)
@@ -844,8 +867,10 @@ theorem partialExecInv_step_mlkem768Decaps
         (∀ a, inFrozenRanges frozenRanges a = true → m.cells a = s1.mem.cells a) →
         memPool m (inFrozenRanges frozenRanges) ⊢ |==> Decaps768LoadedCtx pl))
     (hpl : Decaps768Placement pl) :
-    StepReaches Program.pureMem (PartialExecInv s0 storageAddr? ps2) s1 :=
-  partialExecInv_step_of_guardedPreserved hinv (applySretHook_guardedStatic happly) fun hag hgm hkf =>
+    MonStepReachesTrace Program.pureMem (fun mon' sf _ =>
+      PartialExecInv s0 storageAddr? ps2 mon' sf) mon s1 tr :=
+  partialExecInv_step_of_guardedPreserved hinv (applySretHook_guardedStatic happly)
+    (applySretHook_exclMon happly) fun hag hgm hkf =>
     let ⟨hfrozen, hns, hctx⟩ := hcarve hkf
     partial_hook_mlkem768_decaps hag hgm hpre happly hfast hentry hfrozen hns hpl hctx
 

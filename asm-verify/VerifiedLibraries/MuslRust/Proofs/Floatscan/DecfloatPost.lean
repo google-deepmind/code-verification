@@ -15,11 +15,10 @@ public import VerifiedLibraries.MuslRust.Proofs.Floatscan.ScanFloatPure
 public import VerifiedLibraries.MuslRust.Proofs.Floatscan.DecfloatPure
 public import VerifiedLibraries.MuslRust.Proofs.Floatscan.DecfloatRoundBase
 public import VerifiedLibraries.MuslRust.Proofs.Floatscan.DecfloatAfterExp
-public import VerifiedLibraries.MuslRust.Proofs.Floatscan.DecfloatParse
+import VerifiedLibraries.MuslRust.Proofs.Floatscan.DecfloatParse
 public import VerifiedLibraries.MuslRust.Generated.MuslRustAtoms
 
 set_option autoImplicit false
-set_option maxHeartbeats 400000
 
 /-!
 # Musl `decfloat` Post-Digit Dispatch & Exponent Parsing (`+01d0..+0268`, `+0ac8..+0af8`)
@@ -288,6 +287,17 @@ private theorem rpos_sub1_eq_post (rpos : BitVec 64) (a : Nat) (h : 1 ≤ a) :
   have : a = (a - 1) + 1 := by omega
   conv => lhs; rw [this]
   bv_omega
+
+private theorem rpos_drop_bd_post (rpos : BitVec 64) (len k : Nat)
+    (hk : k ≤ len) (hbd : rpos.toNat + len ≤ 2 ^ 64) :
+    (rpos + BitVec.ofNat 64 k).toNat + (len - k) ≤ 2 ^ 64 := by
+  by_cases hfull : rpos.toNat + k = 2 ^ 64
+  · have hlt := (rpos + BitVec.ofNat 64 k).isLt
+    omega
+  · rw [BitVec.toNat_add, BitVec.toNat_ofNat]
+    have hk64 : k < 2 ^ 64 := by omega
+    rw [Nat.mod_eq_of_lt hk64, Nat.mod_eq_of_lt (by omega)]
+    omega
 
 private theorem ptsTo_split_drop_post (base : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
     (k : Nat) (hk : k ≤ bs.length) (hbd : base.toNat + bs.length ≤ 2 ^ 64) :
@@ -649,7 +659,8 @@ theorem decfloat_post_digit_1d0_ok (onExit : ProcessOutcome → Prop) (pl : Link
       sep_apply (Entails.of_eq hSplitBuf)
       have hRposBd : (rpos + BitVec.ofNat 64 (cIdx + st.consumed)).toNat +
           (bs.drop (cIdx + st.consumed)).length ≤ 2 ^ 64 := by
-        simp only [List.length_drop]; bv_omega
+        rw [List.length_drop]
+        exact rpos_drop_bd_post rpos bs.length (cIdx + st.consumed) hLe hbd
       have hNoShendDrop : ∀ i < (bs.drop (cIdx + st.consumed)).length,
           rpos + BitVec.ofNat 64 (cIdx + st.consumed + i) ≠ shend := by
         intro i hi

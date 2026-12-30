@@ -1472,7 +1472,7 @@ inductive AstCostSpec.NonOpLe (sp : AstCostSpec S O I) (t : ExprConstTbl) : Prop
   match a, b, d with | some na, some nb, some nd => some (Nat.add (Nat.add (Nat.add c na) nb) nd) | _, _, _ => none
 @[expose] def optAdd3? (c a b d : Option Nat) : Option Nat :=
   match c, a, b, d with | some nc, some na, some nb, some nd => some (Nat.add (Nat.add (Nat.add nc na) nb) nd) | _, _, _, _ => none
-@[expose] def natMaxB (a b : Nat) : Nat := if Nat.ble a b then b else a
+@[expose] def natMaxB (a b : Nat) : Nat := Bool.casesOn (Nat.ble a b) a b
 @[expose] def optAddMax2 (c : Nat) (e a b : Option Nat) : Option Nat :=
   match e, a, b with | some ne, some na, some nb => some (Nat.add (Nat.add c ne) (natMaxB na nb)) | _, _, _ => none
 @[expose] def optAdd2Mul? (c : Option Nat) (k : Nat) (a b : Option Nat) : Option Nat :=
@@ -1857,6 +1857,488 @@ theorem astExprM_varCountSpec_of_rec {Γ : List (Ty S)} {u : Ty S} (e : Expr O �
         (astExprM_le_of_evalExprMRec (varCountSpec_nonOpLe (S := S) (O := O) (I := I))
           (fun _ _ h0 => by cases h0; exact Nat.le_refl 0) e he)
         (Nat.le_of_ble_eq_true h)
+
+theorem astExprM_of_nonOpLe_constOp {sp : AstCostSpec S O I} {t : ExprConstTbl} (ht : sp.NonOpLe t)
+    {cOp : Nat} (hOp : ∀ o, Nat.le (sp.cOp o) cOp)
+    {Γ : List (Ty S)} {u : Ty S} (e : Expr O Γ u) {n : Nat}
+    (h : optNatLe (evalExprMRec t (fun _ => some cOp) e) n = true) : Nat.le (astExprM sp e) n := by
+  unfold optNatLe at h
+  cases he : evalExprMRec t (fun _ => some cOp) e with
+  | none => rw [he] at h; cases h
+  | some c =>
+      rw [he] at h
+      exact Nat.le_trans
+        (astExprM_le_of_evalExprMRec ht (fun o _ h0 => by cases h0; exact hOp o) e he)
+        (Nat.le_of_ble_eq_true h)
+
+theorem astExprW_of_nonOpLe_constOp {sp : AstCostSpec S O I} {t : ExprConstTbl} (ht : sp.NonOpLe t)
+    {cOp : Nat} (hOp : ∀ o, Nat.le (sp.cOp o) cOp)
+    {Γ : List (Ty S)} {u : Ty S} (e : Expr O Γ u) {n : Nat}
+    (h : optNatLe (evalExprWRec t (fun _ => some cOp) e) n = true) : Nat.le (astExprW sp e) n := by
+  unfold optNatLe at h
+  cases he : evalExprWRec t (fun _ => some cOp) e with
+  | none => rw [he] at h; cases h
+  | some c =>
+      rw [he] at h
+      exact Nat.le_trans
+        (astExprW_le_of_evalExprWRec ht (fun o _ h0 => by cases h0; exact hOp o) e he)
+        (Nat.le_of_ble_eq_true h)
+
+/-! ### Reflective Linear + `max` `Nat` Inequality Checker (Zero `brecOn`) -/
+
+inductive LinTerm where
+  | const (n : Nat)
+  | var (i : Nat)
+  | add (a b : LinTerm)
+  | scale (k : Nat) (a : LinTerm)
+  | scaleR (a : LinTerm) (k : Nat)
+  | max (a b : LinTerm)
+
+@[expose] noncomputable def linEnvLookup (env : List Nat) (n : Nat) : Nat :=
+  @List.rec Nat (fun _ => Nat → Nat)
+    (fun _ => 0)
+    (fun x _ ih k => @Nat.casesOn (fun _ => Nat) k x (fun k' => ih k'))
+    env n
+
+@[expose] noncomputable def LinTerm.eval (env : List Nat) (t : LinTerm) : Nat :=
+  @LinTerm.rec (fun _ => Nat)
+    (fun n => n)
+    (fun i => linEnvLookup env i)
+    (fun _ _ ia ib => ia + ib)
+    (fun k _ ia => k * ia)
+    (fun _ k ia => ia * k)
+    (fun _ _ ia ib => Max.max ia ib)
+    t
+
+@[expose] def natMinB (a b : Nat) : Nat := Bool.casesOn (Nat.ble a b) b a
+
+@[expose] noncomputable def linInsertAdd (v c : Nat) (p : List (Nat × Nat)) : List (Nat × Nat) :=
+  @List.rec (Nat × Nat) (fun _ => List (Nat × Nat))
+    (Bool.casesOn (Nat.beq c 0) [(v, c)] [])
+    (fun hd rest ih =>
+      Bool.casesOn (Nat.beq v hd.1)
+        (Bool.casesOn (Nat.ble v hd.1)
+          (hd :: ih)
+          (Bool.casesOn (Nat.beq c 0) ((v, c) :: hd :: rest) (hd :: rest)))
+        ((hd.1, Nat.add c hd.2) :: rest))
+    p
+
+@[expose] noncomputable def linMapAdd (p q : List (Nat × Nat)) : List (Nat × Nat) :=
+  @List.rec (Nat × Nat) (fun _ => List (Nat × Nat)) q (fun hd _ ih => linInsertAdd hd.1 hd.2 ih) p
+
+@[expose] noncomputable def linMapScale (k : Nat) (p : List (Nat × Nat)) : List (Nat × Nat) :=
+  Bool.casesOn (Nat.beq k 0)
+    (@List.rec (Nat × Nat) (fun _ => List (Nat × Nat)) []
+      (fun hd _ ih => (hd.1, Nat.mul k hd.2) :: ih) p)
+    []
+
+@[expose] noncomputable def linMapExtract (v : Nat) (p : List (Nat × Nat)) : Nat × List (Nat × Nat) :=
+  @List.rec (Nat × Nat) (fun _ => Nat × List (Nat × Nat))
+    (0, [])
+    (fun hd rest ih =>
+      Bool.casesOn (Nat.beq v hd.1) (ih.1, hd :: ih.2) (hd.2, rest))
+    p
+
+@[expose] noncomputable def linMapMax (p q : List (Nat × Nat)) : List (Nat × Nat) :=
+  @List.rec (Nat × Nat) (fun _ => List (Nat × Nat) → List (Nat × Nat))
+    (fun q => q)
+    (fun hd _ ih q =>
+      let r := linMapExtract hd.1 q
+      linInsertAdd hd.1 (natMaxB hd.2 r.1) (ih r.2))
+    p q
+
+@[expose] noncomputable def linMapMin (p q : List (Nat × Nat)) : List (Nat × Nat) :=
+  @List.rec (Nat × Nat) (fun _ => List (Nat × Nat) → List (Nat × Nat))
+    (fun _ => [])
+    (fun hd _ ih q =>
+      let r := linMapExtract hd.1 q
+      linInsertAdd hd.1 (natMinB hd.2 r.1) (ih r.2))
+    p q
+
+@[expose] noncomputable def linConsumeNz (v c : Nat) (p : List (Nat × Nat)) : Option (List (Nat × Nat)) :=
+  @List.rec (Nat × Nat) (fun _ => Option (List (Nat × Nat)))
+    none
+    (fun hd rest ih =>
+      Bool.casesOn (Nat.beq v hd.1)
+        (Bool.casesOn (Nat.ble v hd.1)
+          (Option.casesOn ih none (fun rest' => some (hd :: rest')))
+          none)
+        (Bool.casesOn (Nat.ble c hd.2) none (some ((hd.1, Nat.sub hd.2 c) :: rest))))
+    p
+
+@[expose] noncomputable def linConsume (v c : Nat) (p : List (Nat × Nat)) : Option (List (Nat × Nat)) :=
+  Bool.casesOn (Nat.beq c 0) (linConsumeNz v c p) (some p)
+
+@[expose] noncomputable def linMapLe (p q : List (Nat × Nat)) : Bool :=
+  @List.rec (Nat × Nat) (fun _ => List (Nat × Nat) → Bool)
+    (fun _ => true)
+    (fun hd _ ih q => Option.casesOn (linConsume hd.1 hd.2 q) false (fun q' => ih q'))
+    p q
+
+@[expose] noncomputable def LinTerm.toUpper (t : LinTerm) : Nat × List (Nat × Nat) :=
+  @LinTerm.rec (fun _ => Nat × List (Nat × Nat))
+    (fun n => (n, []))
+    (fun i => (0, [(i, 1)]))
+    (fun _ _ ia ib => (Nat.add ia.1 ib.1, linMapAdd ia.2 ib.2))
+    (fun k _ ia => (Nat.mul k ia.1, linMapScale k ia.2))
+    (fun _ k ia => (Nat.mul k ia.1, linMapScale k ia.2))
+    (fun _ _ ia ib => (natMaxB ia.1 ib.1, linMapMax ia.2 ib.2))
+    t
+
+@[expose] noncomputable def LinTerm.toLower (t : LinTerm) : Nat × List (Nat × Nat) :=
+  @LinTerm.rec (fun _ => Nat × List (Nat × Nat))
+    (fun n => (n, []))
+    (fun i => (0, [(i, 1)]))
+    (fun _ _ ia ib => (Nat.add ia.1 ib.1, linMapAdd ia.2 ib.2))
+    (fun k _ ia => (Nat.mul k ia.1, linMapScale k ia.2))
+    (fun _ k ia => (Nat.mul k ia.1, linMapScale k ia.2))
+    (fun _ _ ia ib => (natMinB ia.1 ib.1, linMapMin ia.2 ib.2))
+    t
+
+@[expose] noncomputable def linPairLe (a b : Nat × List (Nat × Nat)) : Bool :=
+  Bool.casesOn (Nat.ble a.1 b.1) false (linMapLe a.2 b.2)
+
+private noncomputable def linMapEval (env : List Nat) : List (Nat × Nat) → Nat
+  | [] => 0
+  | (v, c) :: ps => c * linEnvLookup env v + linMapEval env ps
+
+private theorem natMinB_le_left (a b : Nat) : natMinB a b ≤ a := by
+  unfold natMinB; cases h : Nat.ble a b
+  · exact Nat.le_of_lt (Nat.lt_of_not_le (fun hle => by rw [Nat.ble_eq.mpr hle] at h; cases h))
+  · exact Nat.le_refl a
+
+private theorem natMaxB_ge_left (a b : Nat) : a ≤ natMaxB a b := by
+  rw [natMaxB_eq]; exact Nat.le_max_left a b
+
+private theorem natMaxB_ge_right (a b : Nat) : b ≤ natMaxB a b := by
+  rw [natMaxB_eq]; exact Nat.le_max_right a b
+
+private theorem linMapEval_insertAdd (env : List Nat) (v c : Nat) :
+    ∀ p, linMapEval env (linInsertAdd v c p) = c * linEnvLookup env v + linMapEval env p
+  | [] => by
+    change linMapEval env (Bool.casesOn (Nat.beq c 0) [(v, c)] []) = _
+    cases hc : Nat.beq c 0
+    · simp [linMapEval]
+    · simp [Nat.eq_of_beq_eq_true hc, linMapEval]
+  | (v', c') :: rest => by
+    change linMapEval env (Bool.casesOn (Nat.beq v v')
+      (Bool.casesOn (Nat.ble v v')
+        ((v', c') :: linInsertAdd v c rest)
+        (Bool.casesOn (Nat.beq c 0) ((v, c) :: (v', c') :: rest) ((v', c') :: rest)))
+      ((v', Nat.add c c') :: rest)) = _
+    cases hv : Nat.beq v v'
+    · cases Nat.ble v v'
+      · simp only [linMapEval, linMapEval_insertAdd env v c rest]
+        rw [← Nat.add_assoc, Nat.add_comm (c' * linEnvLookup env v') (c * linEnvLookup env v), Nat.add_assoc]
+      · cases hc : Nat.beq c 0
+        · simp [linMapEval]
+        · simp [Nat.eq_of_beq_eq_true hc, linMapEval]
+    · have hveq := Nat.eq_of_beq_eq_true hv; subst hveq
+      show (c + c') * linEnvLookup env v + linMapEval env rest = _
+      rw [Nat.add_mul, Nat.add_assoc]; rfl
+
+private theorem linMapEval_add (env : List Nat) :
+    ∀ p q, linMapEval env (linMapAdd p q) = linMapEval env p + linMapEval env q
+  | [], q => by simp [linMapAdd, linMapEval]
+  | (v, c) :: ps, q => by
+    change linMapEval env (linInsertAdd v c (linMapAdd ps q)) = _
+    simp only [linMapEval, linMapEval_insertAdd, linMapEval_add env ps q, Nat.add_assoc]
+
+private theorem linMapEval_scale (env : List Nat) (k : Nat) :
+    ∀ p, linMapEval env (linMapScale k p) = k * linMapEval env p := by
+  intro p; unfold linMapScale
+  cases hk : Nat.beq k 0
+  · induction p with
+    | nil => simp [linMapEval]
+    | cons hd rest ih =>
+      rcases hd with ⟨v, c⟩
+      change (k * c) * linEnvLookup env v + linMapEval env (List.rec [] (fun hd _ ih => (hd.1, Nat.mul k hd.2) :: ih) rest) = _
+      rw [ih]; simp only [linMapEval, Nat.mul_add, Nat.mul_assoc]
+  · simp [Nat.eq_of_beq_eq_true hk, linMapEval]
+
+private theorem linMapEval_extract (env : List Nat) (v : Nat) :
+    ∀ q, linMapEval env q = (linMapExtract v q).1 * linEnvLookup env v + linMapEval env (linMapExtract v q).2
+  | [] => by simp [linMapExtract, linMapEval]
+  | (v', c') :: rest => by
+    change linMapEval env ((v', c') :: rest) =
+      (@Bool.casesOn (fun _ => Nat × List (Nat × Nat)) (Nat.beq v v')
+        ((linMapExtract v rest).1, (v', c') :: (linMapExtract v rest).2) (c', rest)).1 * linEnvLookup env v +
+      linMapEval env (@Bool.casesOn (fun _ => Nat × List (Nat × Nat)) (Nat.beq v v')
+        ((linMapExtract v rest).1, (v', c') :: (linMapExtract v rest).2) (c', rest)).2
+    cases hv : Nat.beq v v'
+    · simp only [linMapEval]; rw [linMapEval_extract env v rest, ← Nat.add_assoc, Nat.add_comm (c' * linEnvLookup env v'), Nat.add_assoc]
+    · have hveq := Nat.eq_of_beq_eq_true hv; subst hveq; rfl
+
+private theorem linMapEval_max_left (env : List Nat) : ∀ p q, linMapEval env p ≤ linMapEval env (linMapMax p q)
+  | [], _ => Nat.zero_le _
+  | (v, c) :: ps, q => by
+    change c * linEnvLookup env v + linMapEval env ps ≤
+      linMapEval env (linInsertAdd v (natMaxB c (linMapExtract v q).1) (linMapMax ps (linMapExtract v q).2))
+    rw [linMapEval_insertAdd]
+    exact Nat.add_le_add (Nat.mul_le_mul_right _ (natMaxB_ge_left c _)) (linMapEval_max_left env ps _)
+
+private theorem linMapEval_max_right (env : List Nat) : ∀ p q, linMapEval env q ≤ linMapEval env (linMapMax p q)
+  | [], _ => Nat.le_refl _
+  | (v, c) :: ps, q => by
+    change linMapEval env q ≤
+      linMapEval env (linInsertAdd v (natMaxB c (linMapExtract v q).1) (linMapMax ps (linMapExtract v q).2))
+    rw [linMapEval_insertAdd, linMapEval_extract env v q]
+    exact Nat.add_le_add (Nat.mul_le_mul_right _ (natMaxB_ge_right c _)) (linMapEval_max_right env ps _)
+
+private theorem linMapEval_min_left (env : List Nat) : ∀ p q, linMapEval env (linMapMin p q) ≤ linMapEval env p
+  | [], _ => Nat.le_refl 0
+  | (v, c) :: ps, q => by
+    change linMapEval env (linInsertAdd v (natMinB c (linMapExtract v q).1) (linMapMin ps (linMapExtract v q).2)) ≤
+      c * linEnvLookup env v + linMapEval env ps
+    rw [linMapEval_insertAdd]
+    exact Nat.add_le_add (Nat.mul_le_mul_right _ (natMinB_le_left c _)) (linMapEval_min_left env ps _)
+
+private theorem linMapEval_consumeNz (env : List Nat) (v c : Nat) :
+    ∀ {q q'}, linConsumeNz v c q = some q' → c * linEnvLookup env v + linMapEval env q' = linMapEval env q
+  | [], _, h => by cases h
+  | (v', c') :: rest, q', h => by
+    change Bool.casesOn (Nat.beq v v')
+      (Bool.casesOn (Nat.ble v v')
+        (Option.casesOn (linConsumeNz v c rest) none (fun rest' => some ((v', c') :: rest')))
+        none)
+      (Bool.casesOn (Nat.ble c c') none (some ((v', Nat.sub c' c) :: rest))) = some q' at h
+    cases hv : Nat.beq v v'
+    · rw [hv] at h
+      cases hble : Nat.ble v v'
+      · rw [hble] at h
+        cases hrec : linConsumeNz v c rest with
+        | none => rw [hrec] at h; cases h
+        | some rest' =>
+          rw [hrec] at h; cases h
+          simp only [linMapEval]
+          rw [← Nat.add_assoc, Nat.add_comm (c * linEnvLookup env v), Nat.add_assoc, linMapEval_consumeNz env v c hrec]
+      · rw [hble] at h; cases h
+    · rw [hv] at h
+      have hveq := Nat.eq_of_beq_eq_true hv; subst hveq
+      cases hle : Nat.ble c c'
+      · rw [hle] at h; cases h
+      · rw [hle] at h; cases h
+        show c * linEnvLookup env v + ((c' - c) * linEnvLookup env v + linMapEval env rest) = c' * linEnvLookup env v + linMapEval env rest
+        rw [← Nat.add_assoc, ← Nat.add_mul, Nat.add_sub_cancel' (Nat.le_of_ble_eq_true hle)]
+
+private theorem linMapEval_consume (env : List Nat) (v c : Nat) :
+    ∀ {q q'}, linConsume v c q = some q' → c * linEnvLookup env v + linMapEval env q' = linMapEval env q := by
+  intro q q' h; unfold linConsume at h
+  cases hc : Nat.beq c 0
+  · rw [hc] at h; exact linMapEval_consumeNz env v c h
+  · rw [hc] at h; cases h; simp [Nat.eq_of_beq_eq_true hc]
+
+private theorem linMapEval_le_of_linMapLe (env : List Nat) :
+    ∀ p q, linMapLe p q = true → linMapEval env p ≤ linMapEval env q
+  | [], _, _ => Nat.zero_le _
+  | (v, c) :: ps, q, h => by
+    change Option.casesOn (linConsume v c q) false (fun q' => linMapLe ps q') = true at h
+    cases hcon : linConsume v c q with
+    | none => rw [hcon] at h; cases h
+    | some q' =>
+      rw [hcon] at h; simp only [linMapEval]; rw [← linMapEval_consume env v c hcon]
+      exact Nat.add_le_add_left (linMapEval_le_of_linMapLe env ps q' h) _
+
+private theorem linTerm_eval_le_upper (env : List Nat) :
+    ∀ t : LinTerm, t.eval env ≤ t.toUpper.1 + linMapEval env t.toUpper.2
+  | .const n => by change n ≤ n + 0; omega
+  | .var i => by change linEnvLookup env i ≤ 0 + (1 * linEnvLookup env i + 0); omega
+  | .add a b => by
+    change a.eval env + b.eval env ≤ (a.toUpper.1 + b.toUpper.1) + linMapEval env (linMapAdd a.toUpper.2 b.toUpper.2)
+    rw [linMapEval_add]
+    have ha := linTerm_eval_le_upper env a; have hb := linTerm_eval_le_upper env b; omega
+  | .scale k a => by
+    change k * a.eval env ≤ k * a.toUpper.1 + linMapEval env (linMapScale k a.toUpper.2)
+    rw [linMapEval_scale, ← Nat.mul_add]
+    exact Nat.mul_le_mul_left k (linTerm_eval_le_upper env a)
+  | .scaleR a k => by
+    change a.eval env * k ≤ k * a.toUpper.1 + linMapEval env (linMapScale k a.toUpper.2)
+    rw [Nat.mul_comm (a.eval env) k, linMapEval_scale, ← Nat.mul_add]
+    exact Nat.mul_le_mul_left k (linTerm_eval_le_upper env a)
+  | .max a b => by
+    change max (a.eval env) (b.eval env) ≤ natMaxB a.toUpper.1 b.toUpper.1 + linMapEval env (linMapMax a.toUpper.2 b.toUpper.2)
+    exact Nat.max_le.mpr ⟨
+      Nat.le_trans (linTerm_eval_le_upper env a) (Nat.add_le_add (natMaxB_ge_left _ _) (linMapEval_max_left env _ _)),
+      Nat.le_trans (linTerm_eval_le_upper env b) (Nat.add_le_add (natMaxB_ge_right _ _) (linMapEval_max_right env _ _))⟩
+
+private theorem linTerm_lower_le_eval (env : List Nat) :
+    ∀ t : LinTerm, t.toLower.1 + linMapEval env t.toLower.2 ≤ t.eval env
+  | .const n => by change n + 0 ≤ n; omega
+  | .var i => by change 0 + (1 * linEnvLookup env i + 0) ≤ linEnvLookup env i; omega
+  | .add a b => by
+    change (a.toLower.1 + b.toLower.1) + linMapEval env (linMapAdd a.toLower.2 b.toLower.2) ≤ a.eval env + b.eval env
+    rw [linMapEval_add]
+    have ha := linTerm_lower_le_eval env a; have hb := linTerm_lower_le_eval env b; omega
+  | .scale k a => by
+    change k * a.toLower.1 + linMapEval env (linMapScale k a.toLower.2) ≤ k * a.eval env
+    rw [linMapEval_scale, ← Nat.mul_add]
+    exact Nat.mul_le_mul_left k (linTerm_lower_le_eval env a)
+  | .scaleR a k => by
+    change k * a.toLower.1 + linMapEval env (linMapScale k a.toLower.2) ≤ a.eval env * k
+    rw [Nat.mul_comm (a.eval env) k, linMapEval_scale, ← Nat.mul_add]
+    exact Nat.mul_le_mul_left k (linTerm_lower_le_eval env a)
+  | .max a b => by
+    change natMinB a.toLower.1 b.toLower.1 + linMapEval env (linMapMin a.toLower.2 b.toLower.2) ≤ max (a.eval env) (b.eval env)
+    exact Nat.le_trans (Nat.add_le_add (natMinB_le_left _ _) (linMapEval_min_left env _ _))
+      (Nat.le_trans (linTerm_lower_le_eval env a) (Nat.le_max_left _ _))
+
+theorem linTerm_le_of_check (env : List Nat) (lhs rhs : LinTerm)
+    (h : linPairLe lhs.toUpper rhs.toLower = true) : Nat.le (lhs.eval env) (rhs.eval env) := by
+  unfold linPairLe at h
+  cases hc : Nat.ble lhs.toUpper.1 rhs.toLower.1
+  · rw [hc] at h; cases h
+  · rw [hc] at h
+    exact Nat.le_trans (linTerm_eval_le_upper env lhs)
+      (Nat.le_trans (Nat.add_le_add (Nat.le_of_ble_eq_true hc) (linMapEval_le_of_linMapLe env _ _ h))
+        (linTerm_lower_le_eval env rhs))
+
+theorem linTerm_le_of_check_with_le (env : List Nat) (lhs rhs lTerm rTerm : LinTerm)
+    (hLR : Nat.le (lTerm.eval env) (rTerm.eval env))
+    (h : linPairLe (Nat.add lhs.toUpper.1 rTerm.toUpper.1, linMapAdd lhs.toUpper.2 rTerm.toUpper.2)
+      (Nat.add rhs.toLower.1 lTerm.toLower.1, linMapAdd rhs.toLower.2 lTerm.toLower.2) = true) :
+    Nat.le (lhs.eval env) (rhs.eval env) := by
+  unfold linPairLe at h
+  cases hc : Nat.ble (Nat.add lhs.toUpper.1 rTerm.toUpper.1) (Nat.add rhs.toLower.1 lTerm.toLower.1)
+  · rw [hc] at h; cases h
+  · rw [hc] at h
+    have h1 : lhs.toUpper.1 + rTerm.toUpper.1 ≤ rhs.toLower.1 + lTerm.toLower.1 :=
+      Nat.le_of_ble_eq_true hc
+    have h2 := linMapEval_le_of_linMapLe env _ _ h
+    rw [linMapEval_add, linMapEval_add] at h2
+    have hL := linTerm_eval_le_upper env lhs
+    have hR := linTerm_eval_le_upper env rTerm
+    have hr := linTerm_lower_le_eval env rhs
+    have hl := linTerm_lower_le_eval env lTerm
+    have hLR' : lTerm.eval env ≤ rTerm.eval env := hLR
+    show lhs.eval env ≤ rhs.eval env
+    omega
+
+/-! ### Fused `bind (.ret e) k` & Zero-Overhead `sqWeightSpec` `Comp` Lemmas -/
+
+theorem astCompM_bind_ret_nle {sp : AstCostSpec S O I} {Γ t u}
+    (e : Expr O Γ t) (k : Comp O I (t :: Γ) u) {nbr ne nk n}
+    (hbr : Nat.le (Nat.add sp.cBind sp.cRet) nbr)
+    (he : Nat.le (astExprM sp e) ne) (hk : Nat.le (astCompM sp k) nk)
+    (hs : Nat.le (Nat.add (Nat.add nbr ne) nk) n) :
+    Nat.le (astCompM sp (.bind (.ret e) k)) n := by
+  dsimp only [astCompM]
+  have h1 : sp.cBind + (sp.cRet + astExprM sp e) + astCompM sp k =
+      (sp.cBind + sp.cRet) + astExprM sp e + astCompM sp k := by
+    rw [Nat.add_assoc sp.cBind sp.cRet (astExprM sp e)]
+  rw [h1]; exact nat_add2_le hbr he hk hs
+
+theorem astCompW_bind_ret_nle {sp : AstCostSpec S O I} {Γ t u}
+    (e : Expr O Γ t) (k : Comp O I (t :: Γ) u) {nbr ne nk n}
+    (hbr : Nat.le (Nat.add sp.cBind sp.cRet) nbr)
+    (he : Nat.le (astExprW sp e) ne) (hk : Nat.le (astCompW sp k) nk)
+    (hs : Nat.le (Nat.add (Nat.add nbr ne) nk) n) :
+    Nat.le (astCompW sp (.bind (.ret e) k)) n := by
+  dsimp only [astCompW]
+  have h1 : sp.cBind + (sp.cRet + astExprW sp e) + astCompW sp k =
+      (sp.cBind + sp.cRet) + astExprW sp e + astCompW sp k := by
+    rw [Nat.add_assoc sp.cBind sp.cRet (astExprW sp e)]
+  rw [h1]; exact nat_add2_le hbr he hk hs
+
+theorem astCompQF_bind_ret_nle {qOp : O.Op → Bool} {spT spM : AstCostSpec S O I} {Γ t u}
+    (e : Expr O Γ t) (k : Comp O I (t :: Γ) u) {nbr ne nk n}
+    (hbr : Nat.le (Nat.add spM.cBind spM.cRet) nbr)
+    (he : Nat.le (astExprQF qOp spT spM e) ne) (hk : Nat.le (astCompQF qOp spT spM k) nk)
+    (hs : Nat.le (Nat.add (Nat.add nbr ne) nk) n) :
+    Nat.le (astCompQF qOp spT spM (.bind (.ret e) k)) n := by
+  dsimp only [astCompQF]
+  have h1 : spM.cBind + (spM.cRet + astExprQF qOp spT spM e) + astCompQF qOp spT spM k =
+      (spM.cBind + spM.cRet) + astExprQF qOp spT spM e + astCompQF qOp spT spM k := by
+    rw [Nat.add_assoc spM.cBind spM.cRet (astExprQF qOp spT spM e)]
+  rw [h1]; exact nat_add2_le hbr he hk hs
+
+theorem astCompW_ret_sqWeightSpec (sW : I.smp.Samp → Nat) (qW : I.Tag → Nat) {Γ t}
+    (e : Expr O Γ t) : Nat.le (astCompW (sqWeightSpec I sW qW) (.ret e)) 0 := by
+  change Nat.le (0 + astExprW (sqWeightSpec I sW qW) e) 0
+  rw [Nat.zero_add]; exact astExprW_sqWeightSpec_zero sW qW e
+
+theorem astCompW_bind_ret_sqWeightSpec (sW : I.smp.Samp → Nat) (qW : I.Tag → Nat) {Γ t u}
+    (e : Expr O Γ t) (k : Comp O I (t :: Γ) u) {n}
+    (hk : Nat.le (astCompW (sqWeightSpec I sW qW) k) n) :
+    Nat.le (astCompW (sqWeightSpec I sW qW) (.bind (.ret e) k)) n := by
+  change Nat.le (0 + (0 + astExprW (sqWeightSpec I sW qW) e) + astCompW (sqWeightSpec I sW qW) k) n
+  have hz : astExprW (sqWeightSpec I sW qW) e = 0 := Nat.le_zero.mp (astExprW_sqWeightSpec_zero sW qW e)
+  simp only [hz, Nat.add_zero, Nat.zero_add]; exact hk
+
+theorem astCompW_bind_sqWeightSpec (sW : I.smp.Samp → Nat) (qW : I.Tag → Nat) {Γ t u}
+    (c : Comp O I Γ t) (k : Comp O I (t :: Γ) u) {n1 n2 n}
+    (h1 : Nat.le (astCompW (sqWeightSpec I sW qW) c) n1)
+    (h2 : Nat.le (astCompW (sqWeightSpec I sW qW) k) n2)
+    (hs : Nat.le (Nat.add n1 n2) n) :
+    Nat.le (astCompW (sqWeightSpec I sW qW) (.bind c k)) n := by
+  change Nat.le (0 + astCompW (sqWeightSpec I sW qW) c + astCompW (sqWeightSpec I sW qW) k) n
+  rw [Nat.zero_add]; exact Nat.le_trans (Nat.add_le_add h1 h2) hs
+
+theorem astCompW_bind_zl_sqWeightSpec (sW : I.smp.Samp → Nat) (qW : I.Tag → Nat) {Γ t u}
+    (c : Comp O I Γ t) (k : Comp O I (t :: Γ) u) {n}
+    (h1 : Nat.le (astCompW (sqWeightSpec I sW qW) c) 0)
+    (h2 : Nat.le (astCompW (sqWeightSpec I sW qW) k) n) :
+    Nat.le (astCompW (sqWeightSpec I sW qW) (.bind c k)) n := by
+  change Nat.le (0 + astCompW (sqWeightSpec I sW qW) c + astCompW (sqWeightSpec I sW qW) k) n
+  have hz : astCompW (sqWeightSpec I sW qW) c = 0 := Nat.le_zero.mp h1
+  simp only [hz, Nat.zero_add]; exact h2
+
+theorem astCompW_bind_zr_sqWeightSpec (sW : I.smp.Samp → Nat) (qW : I.Tag → Nat) {Γ t u}
+    (c : Comp O I Γ t) (k : Comp O I (t :: Γ) u) {n}
+    (h1 : Nat.le (astCompW (sqWeightSpec I sW qW) c) n)
+    (h2 : Nat.le (astCompW (sqWeightSpec I sW qW) k) 0) :
+    Nat.le (astCompW (sqWeightSpec I sW qW) (.bind c k)) n := by
+  change Nat.le (0 + astCompW (sqWeightSpec I sW qW) c + astCompW (sqWeightSpec I sW qW) k) n
+  have hz : astCompW (sqWeightSpec I sW qW) k = 0 := Nat.le_zero.mp h2
+  simp only [hz, Nat.zero_add, Nat.add_zero]; exact h1
+
+theorem astCompW_sample_sqWeightSpec (sW : I.smp.Samp → Nat) (qW : I.Tag → Nat) {Γ}
+    (s0 : I.smp.Samp) (e : Expr O Γ (I.smp.sDom s0)) {n}
+    (hc : Nat.le (sW s0) n) :
+    Nat.le (astCompW (sqWeightSpec I sW qW) (.sample s0 e)) n := by
+  change Nat.le (sW s0 + astExprW (sqWeightSpec I sW qW) e) n
+  have hz : astExprW (sqWeightSpec I sW qW) e = 0 := Nat.le_zero.mp (astExprW_sqWeightSpec_zero sW qW e)
+  rw [hz, Nat.add_zero]; exact hc
+
+theorem astCompW_query_sqWeightSpec (sW : I.smp.Samp → Nat) (qW : I.Tag → Nat) {Γ}
+    (g : I.Tag) (e : Expr O Γ (I.dom g)) {n}
+    (hc : Nat.le (qW g) n) :
+    Nat.le (astCompW (sqWeightSpec I sW qW) (.query g e)) n := by
+  change Nat.le (qW g + astExprW (sqWeightSpec I sW qW) e) n
+  have hz : astExprW (sqWeightSpec I sW qW) e = 0 := Nat.le_zero.mp (astExprW_sqWeightSpec_zero sW qW e)
+  rw [hz, Nat.add_zero]; exact hc
+
+theorem astCompW_ite_sqWeightSpec (sW : I.smp.Samp → Nat) (qW : I.Tag → Nat) {Γ t}
+    (e : Expr O Γ .bool) (c1 c2 : Comp O I Γ t) {n1 n2 nm}
+    (h1 : Nat.le (astCompW (sqWeightSpec I sW qW) c1) n1)
+    (h2 : Nat.le (astCompW (sqWeightSpec I sW qW) c2) n2)
+    (hm1 : Nat.le n1 nm) (hm2 : Nat.le n2 nm) :
+    Nat.le (astCompW (sqWeightSpec I sW qW) (.ite e c1 c2)) nm := by
+  change Nat.le (0 + astExprW (sqWeightSpec I sW qW) e +
+      max (astCompW (sqWeightSpec I sW qW) c1) (astCompW (sqWeightSpec I sW qW) c2)) nm
+  have hz : astExprW (sqWeightSpec I sW qW) e = 0 := Nat.le_zero.mp (astExprW_sqWeightSpec_zero sW qW e)
+  simp only [hz, Nat.zero_add]; exact Nat.max_le.mpr ⟨Nat.le_trans h1 hm1, Nat.le_trans h2 hm2⟩
+
+theorem astCompW_caseOpt_sqWeightSpec (sW : I.smp.Samp → Nat) (qW : I.Tag → Nat) {Γ t u}
+    (e : Expr O Γ (.opt t)) (c1 : Comp O I Γ u) (c2 : Comp O I (t :: Γ) u) {n1 n2 nm}
+    (h1 : Nat.le (astCompW (sqWeightSpec I sW qW) c1) n1)
+    (h2 : Nat.le (astCompW (sqWeightSpec I sW qW) c2) n2)
+    (hm1 : Nat.le n1 nm) (hm2 : Nat.le n2 nm) :
+    Nat.le (astCompW (sqWeightSpec I sW qW) (.caseOpt e c1 c2)) nm := by
+  change Nat.le (0 + astExprW (sqWeightSpec I sW qW) e +
+      max (astCompW (sqWeightSpec I sW qW) c1) (astCompW (sqWeightSpec I sW qW) c2)) nm
+  have hz : astExprW (sqWeightSpec I sW qW) e = 0 := Nat.le_zero.mp (astExprW_sqWeightSpec_zero sW qW e)
+  simp only [hz, Nat.zero_add]; exact Nat.max_le.mpr ⟨Nat.le_trans h1 hm1, Nat.le_trans h2 hm2⟩
+
+theorem astCompW_caseSum_sqWeightSpec (sW : I.smp.Samp → Nat) (qW : I.Tag → Nat) {Γ t₁ t₂ u}
+    (e : Expr O Γ (.sum t₁ t₂)) (c1 : Comp O I (t₁ :: Γ) u) (c2 : Comp O I (t₂ :: Γ) u) {n1 n2 nm}
+    (h1 : Nat.le (astCompW (sqWeightSpec I sW qW) c1) n1)
+    (h2 : Nat.le (astCompW (sqWeightSpec I sW qW) c2) n2)
+    (hm1 : Nat.le n1 nm) (hm2 : Nat.le n2 nm) :
+    Nat.le (astCompW (sqWeightSpec I sW qW) (.caseSum e c1 c2)) nm := by
+  change Nat.le (0 + astExprW (sqWeightSpec I sW qW) e +
+      max (astCompW (sqWeightSpec I sW qW) c1) (astCompW (sqWeightSpec I sW qW) c2)) nm
+  have hz : astExprW (sqWeightSpec I sW qW) e = 0 := Nat.le_zero.mp (astExprW_sqWeightSpec_zero sW qW e)
+  simp only [hz, Nat.zero_add]; exact Nat.max_le.mpr ⟨Nat.le_trans h1 hm1, Nat.le_trans h2 hm2⟩
 
 end MetricDefs
 

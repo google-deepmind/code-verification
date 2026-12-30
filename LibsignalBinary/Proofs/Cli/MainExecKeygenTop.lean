@@ -103,6 +103,7 @@ import LibsignalBinary.Proofs.Cli.KeygenXeddsaSign
 import LibsignalBinary.Proofs.Cli.MainRunKeygenTop
 import LibsignalBinary.Proofs.Cli.MainExecParseKeygen
 import LibsignalBinary.Proofs.Cli.MainExecCommitPool
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # Whole-`main` `Call::Keygen` `DeserHeap0` Assembly (`Cli.MainExecKeygenTop`)
@@ -121,10 +122,11 @@ public section
 
 namespace LibsignalBinary.Proofs.Cli.MainExecKeygenTop
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64 ProofLib
 open Arm64.Process (
-  ElfImage ProcessInit ProcessInputs ProcessOutcome ProcessTerminatedOutcome
-  STACK_BASE_MIN initFsState bytesOfString
+  ElfImage MtState MtStepReachesTrace MtSteps ProcessInit ProcessInputs ProcessOutcome
+  ProcessTerminatedOutcome STACK_BASE_MIN initFsState bytesOfString
 )
 open AtomSep (
   SepProp SepPersistent Dfrac Entails GName ExecAt AbiSpec AbiCallOk MachineRegs
@@ -133,7 +135,9 @@ open AtomSep (
   stdinStream stdoutStream stderrStream cStringOfBytes pers_dup
   pure_sepConj_elim_left pure_sepConj_intro_left sepConj_elim_left sepConj_elim_right
   sepConj_mono sepConj_mono_left sepConj_mono_right sepExists_elim sepExists_intro
-  elf_loadState_adequacy_or_stop_fsTree_at pureMem_not_processRunsTo_of_steps_diverges
+  stopAllowed cpuProfileOwn
+  elf_loadState_adequacy_or_stop_fsTree_at_cpu
+  elf_loadState_adequacy_or_stop_mt_fsTree_at_cpu pureMem_not_mt_processRunsTo_of_steps_diverges
 )
 open AtomSep.ABI.V2 (FnSpecAt AtomVeneersLoaded atomVeneersLoaded_of_noVeneers)
 open ProofLib.V4 (Val BlockId AllocaId V4CallSpec wpOps wpTerm wpBlockTerm wpFnTerm)
@@ -199,7 +203,7 @@ open LibsignalBinary.Proofs.Crypto.Sha2.Compress512 (Compress512Ctx Sha512HwStor
 open LibsignalBinary.Proofs.Crypto.Curve25519.MontgomeryDefs (x25519PublicKeyFromSecretSpec)
 open LibsignalBinary.Proofs.Crypto.Curve25519.Top (Curve25519LoadedCtx)
 open LibsignalBinary.Proofs.Crypto.MlKem.SampleNttDivBase (
-  SampleNttExcuseCtxKeygen sampleNttStuckAtPlKeygen_to_elf
+  SampleNttDivergesAtPlKeygen SampleNttExcuseCtxKeygen sampleNttStuckAtPlKeygen_to_elf
   stopAllowed_entails_sampleNttExcuseCtxKeygen
 )
 open LibsignalBinary.Proofs.Crypto.MlKem.SampleNttDivKyber (kyber1024KeyGenUncondSpec)
@@ -327,8 +331,10 @@ open LibsignalBinary.Proofs.Cli.MainExecMain2 (
 open LibsignalBinary.Proofs.Cli.MainExecMain2a (ofNat_add_one_ne_zero)
 open LibsignalBinary.Proofs.Cli.MainExecMain3 (mainCalleeDeps_mono_ctx)
 open LibsignalBinary.Proofs.Cli.MainExecStartup1 (
+  cliDefaultCpuProfile cliDefaultCpuProfile_valid cliDefaultCpuProfile_auxvConsistent
   cliRun_eq_some_of_runsTo cliMainSym CliStartupPlacement cliInputs0 cliInputs0_valid
   cliMuslAllocDepsGib2 cli_loadState_ok cli_loadState_sp_and_cap
+  loadState_ok_iff_baseline loadState_sp_eq_of_cpu loadState_carve_of_baseline
   transparentArgvPairs_cliInputs0_length transparentArgvPairs_cliInputs0_snd
   fsView_eq_fsViewOfEntries
 )
@@ -411,71 +417,111 @@ attribute [local simp]
   readSlice_zero_leBytes64_pair readSlice_zero_leBytes64_pair_append
 
 /-- 6-target `.gib2` whole-process `SampleNTT` stuckness adequacy for `keygen`
-(`SampleNttExcuseCtxKeygen` → `CliReachesSampleNttStuckKeygen`), placed in `MainExecKeygenTop`
-to avoid invalidating `ExtDepsPlacement`'s cache. -/
+(`SampleNttExcuseCtxKeygen` → `CliReachesSampleNttStuckKeygen`) under universal `CpuProfile`
+quantification (`D1.A`), placed in `MainExecKeygenTop` to avoid invalidating `ExtDepsPlacement`'s
+cache. -/
 @[expose] def SampleNttStuckAdequacyKeygen (elf : ElfImage) (pl : LinkPlacement) : Prop :=
-  ∀ (i : Inputs) (s0 : State) (P : Outcome → Prop),
+  ∀ (i : Inputs) (P : Outcome → Prop),
     (∀ o1 o2, P o1 → P o2 → o1 = o2) →
-    elf.loadState (cliProcessInputs i) = .ok s0 →
+    (∀ cpu : Arm64.CpuProfile, cpu.Valid → cpu.AuxvConsistent (cliProcessInputs i).init.auxv →
+      ∃ s0, elf.loadState (cliProcessInputs i) cpu = .ok s0) →
     CryptoSampleNttSymtab elf pl →
-    ((fullStateWorldTreeAt .gib2 s0 ∗
-      SampleNttExcuseCtxKeygen (fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out) pl) ⊢
-      ExecAt (fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out) elf.entry) →
+    (∀ (cpu : Arm64.CpuProfile) (s0 : State),
+      cpu.Valid → cpu.AuxvConsistent (cliProcessInputs i).init.auxv →
+      elf.loadState (cliProcessInputs i) cpu = .ok s0 →
+      (fullStateWorldTreeAt .gib2 s0 ∗ cpuProfileOwn s0.cpu ∗
+        SampleNttExcuseCtxKeygen (fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out) pl) ⊢
+        ExecAt (fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out) elf.entry) →
     OutcomeOrExcusedAbort (CliReachesSampleNttStuckKeygen elf) (cliRun elf) i P
 
 private theorem stepReachesTrace_exists_done_kg {prog : Program}
-    {done : State → List Effect → Prop} {s : State} {tr : List Effect}
-    (h : StepReachesTrace prog done s tr) :
-    ∃ sf tr', Steps prog s sf ∧ done sf tr' := by
+    {done : MtState → List Effect → Prop} {s : MtState} {tr : List Effect}
+    (h : MtStepReachesTrace prog done s tr) :
+    ∃ sf tr', MtSteps prog s sf ∧ done sf tr' := by
   induction h with
   | here hd => exact ⟨_, _, .refl _, hd⟩
   | step _ hprog _ ih =>
-    obtain ⟨s', hstep⟩ := hprog
-    obtain ⟨sf, tr', hsteps, hd⟩ := ih s' hstep
-    exact ⟨sf, tr', .step hstep hsteps, hd⟩
+    obtain ⟨tid, s', hstep⟩ := hprog
+    obtain ⟨sf, tr', hsteps, hd⟩ := ih tid s' hstep
+    exact ⟨sf, tr', .step ⟨tid, hstep⟩ hsteps, hd⟩
 
 private theorem stepReachesTrace_mono_kg {prog : Program}
-    {done1 done2 : State → List Effect → Prop} {s : State} {tr : List Effect}
-    (h : StepReachesTrace prog done1 s tr) (himp : ∀ u tr', done1 u tr' → done2 u tr') :
-    StepReachesTrace prog done2 s tr := by
+    {done1 done2 : MtState → List Effect → Prop} {s : MtState} {tr : List Effect}
+    (h : MtStepReachesTrace prog done1 s tr) (himp : ∀ u tr', done1 u tr' → done2 u tr') :
+    MtStepReachesTrace prog done2 s tr := by
   induction h with
   | here hd => exact .here (himp _ _ hd)
   | step hrun hprog _ ih => exact .step hrun hprog ih
 
 /-- Discharge of 6-target `SampleNttStuckAdequacyKeygen elf pl` via
-`elf_loadState_adequacy_or_stop_fsTree_at` and `sampleNttStuckAtPlKeygen_to_elf` (`C18`). -/
+`elf_loadState_adequacy_or_stop_fsTree_at_cpu`, `elf_loadState_adequacy_or_stop_mt_fsTree_at_cpu`,
+and `sampleNttStuckAtPlKeygen_to_elf` (`C18`, `D1.A`). -/
 theorem sampleNttStuckAdequacyKeygen_holds (elf : ElfImage) (pl : LinkPlacement) :
     SampleNttStuckAdequacyKeygen elf pl := by
-  intro i s0 P hdet hload hsym hexec
+  intro i P hdet hload_all hsym hexec
   have htop : (cliProcessInputs i).init.stackTop.toNat ≤ USER_VA_LIMIT := by
     change ({ stackSize := 8388608, auxv := { hwcap := 0x2319fb#64 } } : ProcessInit).stackTop.toNat ≤
       USER_VA_LIMIT
     decide
-  have hexec' := Entails.trans
-    (sepConj_mono_right (fullStateWorldTreeAt .gib2 s0)
-      (stopAllowed_entails_sampleNttExcuseCtxKeygen _ pl))
-    hexec
-  rcases elf_loadState_adequacy_or_stop_fsTree_at .gib2 htop rfl hload hexec' with
-    hruns | ⟨u, hsteps, hrun_u, hdiv⟩
-  · obtain ⟨_, _, _, hd0⟩ := stepReachesTrace_exists_done_kg hruns
+  let onExit : ProcessOutcome → Prop := fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out
+  have hexec_stop : ∀ {cpu : Arm64.CpuProfile} {s0 : State},
+      cpu.Valid → cpu.AuxvConsistent (cliProcessInputs i).init.auxv →
+      elf.loadState (cliProcessInputs i) cpu = .ok s0 →
+      (fullStateWorldTreeAt .gib2 s0 ∗ cpuProfileOwn s0.cpu ∗
+        stopAllowed (SampleNttDivergesAtPlKeygen pl)) ⊢
+        ExecAt onExit elf.entry := fun {cpu s0} hvalid hauxv hload =>
+    Entails.trans
+      (sepConj_mono_right (fullStateWorldTreeAt .gib2 s0)
+        (sepConj_mono_right (cpuProfileOwn s0.cpu)
+          (stopAllowed_entails_sampleNttExcuseCtxKeygen onExit pl)))
+      (hexec cpu s0 hvalid hauxv hload)
+  by_cases hnot :
+      ∃ cpu : Arm64.CpuProfile, cpu.Valid ∧ cpu.AuxvConsistent (cliProcessInputs i).init.auxv ∧
+        ∃ s0, elf.loadState (cliProcessInputs i) cpu = .ok s0 ∧
+          ¬ Arm64.Process.ProcessRunsTo Program.pureMem (MtState.ofSingle s0) onExit (fun _ => False)
+  · rcases hnot with ⟨cpu, hvalid, hauxv, s0, hload, hno_run⟩
+    have hexec' := hexec_stop hvalid hauxv hload
+    rcases elf_loadState_adequacy_or_stop_fsTree_at_cpu .gib2 htop rfl hload hexec' with
+      hruns | ⟨u, hsteps, hrun_u, hdiv⟩
+    · exact False.elim (hno_run hruns)
+    · rcases elf_loadState_adequacy_or_stop_mt_fsTree_at_cpu .gib2 htop rfl hload hexec' with
+        hruns_mt | ⟨u', mu', mon', hmt_steps, his', _, hdiv'⟩
+      · exact False.elim (hno_run hruns_mt)
+      · have hnone : cliRun elf i = none := by
+          unfold cliRun
+          split_ifs with hex
+          · exfalso
+            rcases hex with ⟨o, hruns_all⟩
+            rcases hruns_all cpu hvalid hauxv with ⟨s0', hload', hpr⟩
+            rw [hload] at hload'; injection hload' with hs_eq; subst hs_eq
+            exact pureMem_not_mt_processRunsTo_of_steps_diverges hmt_steps (hdiv'.2.2 mu' mon' his') hpr
+          · rfl
+        exact Or.inr ⟨hnone, cpu, hvalid, hauxv, s0, u, hload, hsteps, hrun_u,
+          sampleNttStuckAtPlKeygen_to_elf hsym hdiv.2.1⟩
+  · have hall_runs : ∀ (cpu : Arm64.CpuProfile) (s0 : State),
+        cpu.Valid → cpu.AuxvConsistent (cliProcessInputs i).init.auxv →
+        elf.loadState (cliProcessInputs i) cpu = .ok s0 →
+        Arm64.Process.ProcessRunsTo Program.pureMem (MtState.ofSingle s0) onExit (fun _ => False) := by
+      intro cpu s0 hvalid hauxv hload
+      exact Classical.byContradiction fun hn => hnot ⟨cpu, hvalid, hauxv, s0, hload, hn⟩
+    obtain ⟨sDef, hloadDef⟩ :=
+      hload_all cliDefaultCpuProfile cliDefaultCpuProfile_valid (cliDefaultCpuProfile_auxvConsistent i)
+    have hrunsDef :=
+      hall_runs cliDefaultCpuProfile sDef cliDefaultCpuProfile_valid
+        (cliDefaultCpuProfile_auxvConsistent i) hloadDef
+    obtain ⟨_, _, _, hd0⟩ := stepReachesTrace_exists_done_kg hrunsDef
     rcases hd0 with ⟨_, _, ⟨o0, hPo0, _⟩, _⟩ | ⟨_, hfalse⟩
-    · have hruns_o : CliRunsTo elf i o0 :=
-        ⟨s0, hload, stepReachesTrace_mono_kg hruns fun _ _ hd => by
-          rcases hd with ⟨out', htout', ⟨o', hPo', hm'⟩, htr'⟩ | ⟨_, hf⟩
-          · rw [hdet o' o0 hPo' hPo0] at hm'
-            exact Or.inl ⟨out', htout', hm', htr'⟩
-          · exact False.elim hf⟩
+    · have hruns_o : CliRunsTo elf i o0 := by
+        intro cpu hvalid hauxv
+        obtain ⟨s0, hload⟩ := hload_all cpu hvalid hauxv
+        have hruns := hall_runs cpu s0 hvalid hauxv hload
+        refine ⟨s0, hload, stepReachesTrace_mono_kg hruns fun _ _ hd => ?_⟩
+        rcases hd with ⟨out', htout', ⟨o', hPo', hm'⟩, htr'⟩ | ⟨_, hf⟩
+        · rw [hdet o' o0 hPo' hPo0] at hm'
+          exact Or.inl ⟨out', htout', hm', htr'⟩
+        · exact False.elim hf
       exact Or.inl ⟨o0, cliRun_eq_some_of_runsTo hruns_o, hPo0⟩
     · exact False.elim hfalse
-  · have hnone : cliRun elf i = none := by
-      unfold cliRun
-      split_ifs with hex
-      · exfalso
-        rcases hex with ⟨o, s0', hload', hpr⟩
-        rw [hload] at hload'; injection hload' with hs_eq; subst hs_eq
-        exact pureMem_not_processRunsTo_of_steps_diverges hsteps hdiv.2.2 hpr
-      · rfl
-    exact Or.inr ⟨hnone, s0, u, hload, hsteps, hrun_u, sampleNttStuckAtPlKeygen_to_elf hsym hdiv.2.1⟩
 
 /-! ## 1. Pure `keygen` Input, VFS, & `keygenStoresFinal` Side Conditions -/
 
@@ -890,7 +936,8 @@ private def kgExt {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
             | [p0, lenW] =>
               ⌜p0 = slicePtr ∧ lenW = BitVec.ofNat 64 bs.length ∧ sret = sretPtr ∧
                 slicePtr ≠ 0#64 ∧ slicePtr.toNat + bs.length ≤ 2 ^ 64 ∧
-                sretPtr ≠ 0#64 ∧ sretPtr.toNat % 8 = 0 ∧ sretPtr.toNat + 24 ≤ 2 ^ 64⌝ ∗
+                sretPtr ≠ 0#64 ∧ sretPtr.toNat % 8 = 0 ∧ sretPtr.toNat + 24 ≤ 2 ^ 64 ∧
+                bs.length < 2 ^ 63⌝ ∗
               ptsTo slicePtr .discarded bs ∗ ptsToUninit sretPtr 24
             | _ => ⌜False⌝)
           (fun _ _ => ptsTo slicePtr .discarded bs ∗ FromUtf8ResultOwn sretPtr slicePtr bs.length (utf8Validate bs))
@@ -1065,8 +1112,8 @@ private theorem kg_progLinked {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       exact FnSpecAt.ofAbiCallOk_sret (by dsimp [fromUtf8Spec, kgMaxStk]; omega)
         (fun rb => by
           dsimp [fromUtf8Spec, aapcs64GprVals]
-          exact pure_sepConj_elim_left fun ⟨h0, h1, h8, hnz, hbnd, hsnz, hsal, hsbnd⟩ =>
-            pure_sepConj_intro_left ⟨h0, h1, h8, hnz, hbnd, hsnz, hsal, hsbnd⟩ Entails.rfl)
+          exact pure_sepConj_elim_left fun ⟨h0, h1, h8, hnz, hbnd, hsnz, hsal, hsbnd, hlen63⟩ =>
+            pure_sepConj_intro_left ⟨h0, h1, h8, hnz, hbnd, hsnz, hsal, hsbnd, hlen63⟩ Entails.rfl)
         (fun _ _ => by dsimp [fromUtf8Spec]; exact Entails.rfl)
         (deps.runtime.from_utf8_ok slicePtr sretPtr .discarded bs deps.runtimeCtx)
     · rcases hcall with ⟨selfPtr, oldPtr, oldCap, bs, gid0, ma0, m0, paF, saF, len, add, rp', rs', rfl⟩
@@ -1335,6 +1382,7 @@ private theorem kg_b97_to_b98 {onExit : ProcessOutcome → Prop} {pl : LinkPlace
   dsimp only [CliRunResultOwn]
   sep_rw [storesOwn_to_simdBytes pl (MallocngBlock γ) (ab 0 + 440#64) (keygenStoresFinal meName meDev n tape)]
   sep_rw [rustVecU8Own_to_vecHeapOwn (MallocngBlock γ) ((ab 0 + 440#64) + 320#64) []]
+  simp only [AtomSep.sepConj_assoc]
   ipm enter as [⟨outCap, outPtr, pure hOutPure, hO0, hO1, hO2, hOHeap⟩,
     ⟨cap0, buf0, a0, b0, a1, b1, a2, b2, a3, b3, a4, b4, a5, b5, a6, b6, a7, b7,
       c0, c1, c2, c3, c4, c5, c6, c7, pure hStPure, hStBytes, hReloc⟩, pure _, hRest]
@@ -4018,13 +4066,14 @@ theorem cli_keygen_mainStep_of_nonProtocol
       let fs0 := initFsState (cliProcessInputs (pqKeygenInputsFor addr n t))
       CommitStoresValidBounded KEYGEN_MAX_COMMIT_ENTRIES fs0.tree
         (keygenStoresFinal (bytesOfString addr.name) (BitVec.ofNat 8 addr.device) n t.toList))
-    {s0 : State} (hload : elf.loadState (cliProcessInputs (pqKeygenInputsFor addr n t)) = .ok s0) :
+    {cpu : Arm64.CpuProfile} {s0 : State}
+    (hload : elf.loadState (cliProcessInputs (pqKeygenInputsFor addr n t)) cpu = .ok s0) :
     let inp := pqKeygenInputsFor addr n t
     let fs0 := initFsState (cliProcessInputs inp)
     let tree' :=
       commitStoresTree fs0.tree
         (keygenStoresFinal (bytesOfString addr.name) (BitVec.ofNat 8 addr.device) n t.toList)
-    let P : Outcome → Prop := (· = .exited 0 [] (fsView { fs0 with tree := tree' }))
+    let P : Outcome → Prop := (· = .exited 0 [] (fsView (fs0.setTree tree')))
     let onExit := fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out
     CliMainStepPlainAt .gib2 pl (LoadedCtx ∗ SampleNttExcuseCtxKeygen onExit pl)
       s0.sp inp P (cliMkMallocngGib2 hpl s0.sp inp P phdrAddr phnum)
@@ -4134,7 +4183,7 @@ theorem cli_keygen_mainStep_of_nonProtocol
     refine Entails.trans ?_ (sepExists_intro _ 0)
     refine pure_sepConj_intro_left ⟨by decide, hr0, ?_⟩ Entails.rfl
     dsimp only [P]
-    exact congrArg (Outcome.exited 0 []) (fsView_eq_fsViewOfEntries { fs0 with tree := tree' }).symm
+    exact congrArg (Outcome.exited 0 []) (fsView_eq_fsViewOfEntries (fs0.setTree tree')).symm
 
 private theorem main_keygen_exec_core_inputsEquiv
     {elf : ElfImage} {pl : LinkPlacement} {entryAddr phdrAddr tdataVaddr : BitVec 64}
@@ -4169,7 +4218,7 @@ private theorem main_keygen_exec_core_inputsEquiv
       let fs0 := initFsState (cliProcessInputs i)
       let tree' := commitStoresTree fs0.tree
         (keygenStoresFinal (bytesOfString addr.name) (BitVec.ofNat 8 addr.device) n t.toList)
-      let P : Outcome → Prop := (· = .exited 0 [] (fsView { fs0 with tree := tree' }))
+      let P : Outcome → Prop := (· = .exited 0 [] (fsView (fs0.setTree tree')))
       let onExit := fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out
       let tp := VerifiedLibraries.MuslRust.Pure.copyTlsTp8 (pl.atomAddr VerifiedLibraries.MuslRust.builtin_tlsAtom.id)
       let m := cliMkMallocngGib2 hpl s0.sp i P phdrAddr phnum γ
@@ -4181,9 +4230,9 @@ private theorem main_keygen_exec_core_inputsEquiv
       commitStoresTree fs0.tree
         (keygenStoresFinal (bytesOfString addr.name) (BitVec.ofNat 8 addr.device) n t.toList)
     OutcomeOrExcusedAbort (CliReachesSampleNttStuckKeygen elf) (cliRun elf) i
-      (· = .exited 0 [] (fsView { fs0 with tree := tree' })) := by
+      (· = .exited 0 [] (fsView (fs0.setTree tree'))) := by
   intro fs0 tree'
-  let P : Outcome → Prop := (· = .exited 0 [] (fsView { fs0 with tree := tree' }))
+  let P : Outcome → Prop := (· = .exited 0 [] (fsView (fs0.setTree tree')))
   have hargv : i.argv = (pqKeygenInputsFor addr n t).argv := heq.1
   have hdirs_eq : i.dirs = (pqKeygenInputsFor addr n t).dirs := heq.2.1
   obtain ⟨hascii0, hfit0⟩ := argv_valid_of_validCliAddress haddr (.keygen addr n)
@@ -4191,11 +4240,15 @@ private theorem main_keygen_exec_core_inputsEquiv
   have hascii : ∀ a ∈ i.argv, PrintableAsciiArg a := hargv ▸ hascii0
   have hfit : ArgvFitsInitialStack i.argv := hargv ▸ hfit0
   have hdirs : ∀ d ∈ i.dirs, LoadablePath d := hdirs_eq ▸ pqKeygenDirs_loadable
-  obtain ⟨s0, hload⟩ := cli_loadState_ok hwf hbrk hascii hfit hdirs hfiles
-  refine hadeqK i s0 P (fun _ _ h1 h2 => h1.trans h2.symm) hload hsymtab
-    (cli_elf_execAt_of_main_gib2 (finalOut := []) (finalTree := tree')
-      hpl htls hentry hphdr hphent hphnum hbrk hascii hfit hload
-      (hcarve hload) hloaded_static (libsignalCliStaticLoaded_to_cliAll hloaded_static) hwritable ?_)
+  refine hadeqK i P (fun _ _ h1 h2 => h1.trans h2.symm)
+    (fun cpu _ _ => cli_loadState_ok hwf hbrk hascii hfit hdirs hfiles cpu) hsymtab ?_
+  intro cpu s0 hvalid hauxv hload
+  obtain ⟨sBase, hloadBase, _⟩ := loadState_ok_iff_baseline.mp hload
+  have hsp_base : s0.sp = sBase.sp := loadState_sp_eq_of_cpu hloadBase hload
+  refine cli_elf_execAt_of_main_gib2 (finalOut := []) (finalTree := tree')
+    hpl htls hentry hphdr hphent hphnum hbrk hascii hfit hvalid hauxv hload
+    (loadState_carve_of_baseline (fun _ hl => hcarve hl) hload)
+    hloaded_static (libsignalCliStaticLoaded_to_cliAll hloaded_static) hwritable ?_
   intro γ lseFlag featWord hnz
   let onExit := fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out
   let tp := VerifiedLibraries.MuslRust.Pure.copyTlsTp8 (pl.atomAddr VerifiedLibraries.MuslRust.builtin_tlsAtom.id)
@@ -4235,7 +4288,10 @@ private theorem main_keygen_exec_core_inputsEquiv
       address_ok := cli_address_ok m hpl.cliAll.parse (cliAllLoadedCtx_to_parse hcli_ctx) hpExt
       run_ok := fun sr cp sp ip np di df dt ent c st inp' tp' pa sa =>
         vacuous_cliRun_ok m 98304 sr cp sp ip np di df dt ent c st inp' tp' pa sa }
-  have hdepsK : KeygenRunDeps onExit pl mainCtx γ := hdeps_at s0 hload γ lseFlag featWord hnz
+  have hdepsK : KeygenRunDeps onExit pl mainCtx γ := by
+    dsimp only [mainCtx, m]
+    rw [hsp_base]
+    exact hdeps_at sBase hloadBase γ lseFlag featWord hnz
   have hmain_ok : AbiCallOk onExit (pl.symAddr cliMainSym) mainCtx
       (cliMainKeygenSpec m (execveArgvPtr s0.sp) addr n pairs fs0.tree t.toList) := by
     unfold cliMainSym; rw [hpl.cliAll.cli.sym_main]
@@ -4331,7 +4387,7 @@ private theorem main_keygen_exec_core_inputsEquiv
     refine Entails.trans ?_ (sepExists_intro _ 0)
     refine pure_sepConj_intro_left ⟨by decide, hr0, ?_⟩ Entails.rfl
     dsimp only [P]
-    exact congrArg (Outcome.exited 0 []) (fsView_eq_fsViewOfEntries { fs0 with tree := tree' }).symm
+    exact congrArg (Outcome.exited 0 []) (fsView_eq_fsViewOfEntries (fs0.setTree tree')).symm
 
 private theorem main_keygen_exec_core
     {elf : ElfImage} {pl : LinkPlacement} {entryAddr phdrAddr tdataVaddr : BitVec 64}
@@ -4363,7 +4419,7 @@ private theorem main_keygen_exec_core
       let fs0 := initFsState (cliProcessInputs inp)
       let tree' := commitStoresTree fs0.tree
         (keygenStoresFinal (bytesOfString addr.name) (BitVec.ofNat 8 addr.device) n t.toList)
-      let P : Outcome → Prop := (· = .exited 0 [] (fsView { fs0 with tree := tree' }))
+      let P : Outcome → Prop := (· = .exited 0 [] (fsView (fs0.setTree tree')))
       let onExit := fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out
       let tp := VerifiedLibraries.MuslRust.Pure.copyTlsTp8 (pl.atomAddr VerifiedLibraries.MuslRust.builtin_tlsAtom.id)
       let m := cliMkMallocngGib2 hpl s0.sp inp P phdrAddr phnum γ
@@ -4376,7 +4432,7 @@ private theorem main_keygen_exec_core
       commitStoresTree fs0.tree
         (keygenStoresFinal (bytesOfString addr.name) (BitVec.ofNat 8 addr.device) n t.toList)
     OutcomeOrExcusedAbort (CliReachesSampleNttStuckKeygen elf) (cliRun elf) inp
-      (· = .exited 0 [] (fsView { fs0 with tree := tree' })) :=
+      (· = .exited 0 [] (fsView (fs0.setTree tree'))) :=
   main_keygen_exec_core_inputsEquiv hpl hplK htls hrt hwire hsymtab hadeqK hwf hentry hphdr hphent
     hphnum hbrk hcarve hloaded_static hloaded_cliK hwritable addr haddr n hn t
     (pqKeygenInputsFor addr n t) ⟨rfl, rfl, rfl, fun _ => rfl⟩
@@ -4423,7 +4479,7 @@ theorem main_keygen_exec_for_ok
       commitStoresTree fs0.tree
         (keygenStoresFinal (bytesOfString addr.name) (BitVec.ofNat 8 addr.device) n t.toList)
     OutcomeOrExcusedAbort (CliReachesSampleNttStuckKeygen elf) (cliRun elf) inp
-      (· = .exited 0 [] (fsView { fs0 with tree := tree' })) := by
+      (· = .exited 0 [] (fsView (fs0.setTree tree'))) := by
   let _ := hplPK; let _ := hloaded_protoK
   exact main_keygen_exec_core hpl hplK htls hrt hwire hsymtab hadeqK hwf hentry hphdr hphent
     hphnum hbrk hcarve hloaded_static hloaded_cliK hwritable addr haddr n hn t hcommit
@@ -4468,7 +4524,7 @@ theorem main_keygen_exec_ok
       commitStoresTree fs0.tree
         (keygenStoresFinal (bytesOfString (partyAddressName P)) 1#8 n t.toList)
     OutcomeOrExcusedAbort (CliReachesSampleNttStuckKeygen elf) (cliRun elf) inp
-      (· = .exited 0 [] (fsView { fs0 with tree := tree' })) :=
+      (· = .exited 0 [] (fsView (fs0.setTree tree'))) :=
   main_keygen_exec_for_ok hpl hplK hplPK htls hrt hwire hsymtab hadeqK hwf hentry hphdr hphent
     hphnum hbrk hcarve hloaded_static hloaded_cliK hloaded_protoK hwritable hdeps
     (partyAddress P) (validCliAddress_partyAddress P) n hn t hcommit
@@ -4506,7 +4562,7 @@ theorem cli_keygen_exec_adequacy_of_link_gib2_for_inputsEquiv
       commitStoresTree fs0.tree
         (keygenStoresFinal (bytesOfString addr.name) (BitVec.ofNat 8 addr.device) n t.toList)
     OutcomeOrExcusedAbort (CliReachesSampleNttStuckKeygen elf) (cliRun elf) i
-      (· = .exited 0 [] (fsView { fs0 with tree := tree' })) :=
+      (· = .exited 0 [] (fsView (fs0.setTree tree'))) :=
   main_keygen_exec_core_inputsEquiv hpl hpl.full.cliKeygen htls hrt hwire hsymtab hadeqK hwf hentry
     hphdr hphent hphnum hbrk hcarve hloaded_static (libsignalCliStaticLoaded_to_cliKeygen hloaded_static)
     hwritable addr haddr n hn t i heq hvis hfiles hcommit
@@ -4545,7 +4601,7 @@ theorem cli_keygen_exec_adequacy_of_link_gib2_for
       commitStoresTree fs0.tree
         (keygenStoresFinal (bytesOfString addr.name) (BitVec.ofNat 8 addr.device) n t.toList)
     OutcomeOrExcusedAbort (CliReachesSampleNttStuckKeygen elf) (cliRun elf) inp
-      (· = .exited 0 [] (fsView { fs0 with tree := tree' })) :=
+      (· = .exited 0 [] (fsView (fs0.setTree tree'))) :=
   main_keygen_exec_core hpl hpl.full.cliKeygen htls hrt hwire hsymtab hadeqK hwf hentry hphdr hphent
     hphnum hbrk hcarve hloaded_static (libsignalCliStaticLoaded_to_cliKeygen hloaded_static)
     hwritable addr haddr n hn t hcommit
@@ -4585,7 +4641,7 @@ theorem cli_keygen_exec_adequacy_of_link_gib2
       commitStoresTree fs0.tree
         (keygenStoresFinal (bytesOfString (partyAddressName P)) 1#8 n t.toList)
     OutcomeOrExcusedAbort (CliReachesSampleNttStuckKeygen elf) (cliRun elf) inp
-      (· = .exited 0 [] (fsView { fs0 with tree := tree' })) :=
+      (· = .exited 0 [] (fsView (fs0.setTree tree'))) :=
   cli_keygen_exec_adequacy_of_link_gib2_for hpl htls hrt hwire hsymtab hadeqK hwf hentry hphdr
     hphent hphnum hbrk hcarve hloaded_static hwritable
     (partyAddress P) (validCliAddress_partyAddress P) n hn t hcommit

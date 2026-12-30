@@ -237,6 +237,16 @@ private theorem concat_eq_append {a b : List (BitVec 8) → List (BitVec 8)} {xs
     ∀ tail, AsmCore.Process.FileBytes.concat a b tail = (xs ++ ys) ++ tail := fun tail => by
   rw [AsmCore.Process.FileBytes.concat, ha, hb, List.append_assoc]
 
+local elab "__raw_nat% " n:num : term => return Lean.mkNatLit n.getNat
+
+local elab "__mask_nat% " n:num : term =>
+  return Lean.mkRawNatLit ((1 <<< n.getNat) - 1)
+
+private theorem nat_add_eq (a b : Nat) : Nat.add a b = a + b := rfl
+private theorem nat_sub_eq (a b : Nat) : Nat.sub a b = a - b := rfl
+private theorem nat_mul_eq (a b : Nat) : Nat.mul a b = a * b := rfl
+private theorem nat_div_eq (a b : Nat) : Nat.div a b = a / b := rfl
+
 private def fastUnpack8 (w : Nat) (tail : List (BitVec 8)) : List (BitVec 8) :=
   BitVec.ofNat 8 (Nat.land w 255) ::
   BitVec.ofNat 8 (Nat.land (Nat.shiftRight w 8) 255) ::
@@ -913,16 +923,321 @@ private theorem ElfChunkTree.drop_eq_natBytesLE8_readU64 : ∀ {t : ElfChunkTree
       rw [List.drop_append, hrest, List.append_assoc]
       exact ⟨_, rfl⟩
 
+private def symEntryOk (strSize w : Nat) : Bool :=
+  if Nat.beq (Nat.land (Nat.shiftRight w (__raw_nat% 32)) (__raw_nat% 15)) (__raw_nat% 2) &&
+     !Nat.beq (Nat.land (Nat.shiftRight w (__raw_nat% 48)) (__raw_nat% 65535)) (__raw_nat% 0) then
+    Nat.blt (Nat.land w (__raw_nat% 0xffffffff)) strSize
+  else true
+
+private def symMask1536  : Nat := __mask_nat% 1536
+private def symMask3072  : Nat := __mask_nat% 3072
+private def symMask6144  : Nat := __mask_nat% 6144
+private def symMask12288 : Nat := __mask_nat% 12288
+private def symMask24576 : Nat := __mask_nat% 24576
+
+private def checkSymLin (strSize : Nat) : Nat → Nat → Bool
+  | 0, _ => true
+  | n + 1, v =>
+    if symEntryOk strSize (Nat.land v (__raw_nat% 0xffffffffffffffff)) then
+      checkSymLin strSize n (Nat.shiftRight v (__raw_nat% 192))
+    else false
+
+private def checkSym8 (strSize v : Nat) : Bool := checkSymLin strSize (__raw_nat% 8) v
+private def checkSym16 (strSize v : Nat) : Bool :=
+  checkSym8 strSize (Nat.land v symMask1536) && checkSym8 strSize (Nat.shiftRight v (__raw_nat% 1536))
+private def checkSym32 (strSize v : Nat) : Bool :=
+  checkSym16 strSize (Nat.land v symMask3072) && checkSym16 strSize (Nat.shiftRight v (__raw_nat% 3072))
+private def checkSym64 (strSize v : Nat) : Bool :=
+  checkSym32 strSize (Nat.land v symMask6144) && checkSym32 strSize (Nat.shiftRight v (__raw_nat% 6144))
+private def checkSym128 (strSize v : Nat) : Bool :=
+  checkSym64 strSize (Nat.land v symMask12288) && checkSym64 strSize (Nat.shiftRight v (__raw_nat% 12288))
+
+private def checkSymChunk8 (strSize n v : Nat) : Bool :=
+  if Nat.ble (__raw_nat% 8) n then
+    checkSym8 strSize (Nat.land v symMask1536) &&
+      checkSymLin strSize (Nat.sub n (__raw_nat% 8)) (Nat.shiftRight v (__raw_nat% 1536))
+  else checkSymLin strSize n v
+
+private def checkSymChunk16 (strSize n v : Nat) : Bool :=
+  if Nat.ble (__raw_nat% 16) n then
+    checkSym16 strSize (Nat.land v symMask3072) &&
+      checkSymChunk8 strSize (Nat.sub n (__raw_nat% 16)) (Nat.shiftRight v (__raw_nat% 3072))
+  else checkSymChunk8 strSize n v
+
+private def checkSymChunk32 (strSize n v : Nat) : Bool :=
+  if Nat.ble (__raw_nat% 32) n then
+    checkSym32 strSize (Nat.land v symMask6144) &&
+      checkSymChunk16 strSize (Nat.sub n (__raw_nat% 32)) (Nat.shiftRight v (__raw_nat% 6144))
+  else checkSymChunk16 strSize n v
+
+private def checkSymChunk64 (strSize n v : Nat) : Bool :=
+  if Nat.ble (__raw_nat% 64) n then
+    checkSym64 strSize (Nat.land v symMask12288) &&
+      checkSymChunk32 strSize (Nat.sub n (__raw_nat% 64)) (Nat.shiftRight v (__raw_nat% 12288))
+  else checkSymChunk32 strSize n v
+
+private def checkSymChunk (strSize n v : Nat) : Bool :=
+  if Nat.ble (__raw_nat% 128) n then
+    checkSym128 strSize (Nat.land v symMask24576) &&
+      checkSymChunk64 strSize (Nat.sub n (__raw_nat% 128)) (Nat.shiftRight v (__raw_nat% 24576))
+  else checkSymChunk64 strSize n v
+
+private def checkSymInTree : ElfChunkTree → Nat → Nat → Nat → Bool
+  | _, _, 0, _ => true
+  | .natChunk _ v, strSize, n, off =>
+    checkSymChunk strSize n (Nat.shiftRight v (Nat.mul off (__raw_nat% 8)))
+  | .node l r _, strSize, n, off =>
+    let llen := l.byteLen
+    if Nat.ble (Nat.add off (Nat.mul n (__raw_nat% 24))) llen then
+      checkSymInTree l strSize n off
+    else if Nat.ble llen off then
+      checkSymInTree r strSize n (Nat.sub off llen)
+    else
+      let n1 := Nat.div (Nat.sub llen off) (__raw_nat% 24)
+      let offMid := Nat.add off (Nat.mul n1 (__raw_nat% 24))
+      let ok1 := checkSymInTree l strSize n1 off
+      let okMid := symEntryOk strSize ((ElfChunkTree.node l r (Nat.add llen r.byteLen)).readU64 offMid)
+      let n2 := Nat.sub (Nat.sub n n1) (__raw_nat% 1)
+      let off2 := Nat.sub (Nat.add offMid (__raw_nat% 24)) llen
+      ok1 && okMid && checkSymInTree r strSize n2 off2
+
+private theorem nat_land_mask_land64 (v m : Nat) (hm : 64 ≤ m) :
+    Nat.land (Nat.land v (Nat.sub (Nat.shiftLeft 1 m) 1)) 0xffffffffffffffff =
+      Nat.land v 0xffffffffffffffff := by
+  apply Nat.eq_of_testBit_eq; intro i
+  have hsh : Nat.shiftLeft 1 m = 2 ^ m := by
+    change 1 <<< m = 2 ^ m; rw [Nat.shiftLeft_eq, Nat.one_mul]
+  have h64 : (0xffffffffffffffff : Nat) = 2 ^ 64 - 1 := rfl
+  change ((v &&& (Nat.shiftLeft 1 m - 1)) &&& 0xffffffffffffffff).testBit i =
+    (v &&& 0xffffffffffffffff).testBit i
+  rw [hsh, h64, Nat.testBit_and, Nat.testBit_and, Nat.testBit_and,
+    Nat.testBit_two_pow_sub_one, Nat.testBit_two_pow_sub_one]
+  by_cases hi : i < 64
+  · have him : i < m := by omega
+    simp [hi, him]
+  · simp [hi]
+
+private theorem checkSymLin_land_mask (strSize : Nat) :
+    ∀ (n m v : Nat), n * 192 ≤ m →
+      checkSymLin strSize n (Nat.land v (Nat.sub (Nat.shiftLeft 1 m) 1)) = checkSymLin strSize n v
+  | 0, _, _, _ => rfl
+  | k + 1, m, v, hm => by
+    simp only [checkSymLin, nat_land_mask_land64 v m (by omega)]
+    have hsr : Nat.shiftRight (Nat.land v (Nat.sub (Nat.shiftLeft 1 m) 1)) 192 =
+        Nat.land (Nat.shiftRight v 192) (Nat.sub (Nat.shiftLeft 1 (m - 192)) 1) := by
+      apply Nat.eq_of_testBit_eq; intro i
+      have hsh1 : Nat.shiftLeft 1 m = 2 ^ m := by
+        change 1 <<< m = 2 ^ m; rw [Nat.shiftLeft_eq, Nat.one_mul]
+      have hsh2 : Nat.shiftLeft 1 (m - 192) = 2 ^ (m - 192) := by
+        change 1 <<< (m - 192) = 2 ^ (m - 192); rw [Nat.shiftLeft_eq, Nat.one_mul]
+      change ((v &&& (Nat.shiftLeft 1 m - 1)) >>> 192).testBit i =
+        ((v >>> 192) &&& (Nat.shiftLeft 1 (m - 192) - 1)).testBit i
+      rw [hsh1, hsh2, Nat.testBit_shiftRight, Nat.testBit_and, Nat.testBit_and,
+        Nat.testBit_shiftRight, Nat.testBit_two_pow_sub_one, Nat.testBit_two_pow_sub_one]
+      have hiff : decide (192 + i < m) = decide (i < m - 192) := by
+        by_cases h : i < m - 192 <;> simp [h] <;> omega
+      rw [hiff]
+    rw [hsr, checkSymLin_land_mask strSize k (m - 192) (Nat.shiftRight v 192) (by omega)]
+
+private theorem checkSymLin_add (strSize : Nat) :
+    ∀ (a b v : Nat),
+      checkSymLin strSize (a + b) v =
+        (checkSymLin strSize a v && checkSymLin strSize b (Nat.shiftRight v (a * 192)))
+  | 0, b, v => by simp [checkSymLin]
+  | a + 1, b, v => by
+    rw [Nat.succ_add]
+    simp only [checkSymLin]
+    have hsr : Nat.shiftRight (Nat.shiftRight v 192) (a * 192) = Nat.shiftRight v ((a + 1) * 192) := by
+      change (v >>> 192) >>> (a * 192) = v >>> ((a + 1) * 192)
+      rw [← Nat.shiftRight_add]; congr 1; omega
+    cases symEntryOk strSize (Nat.land v 0xffffffffffffffff)
+    · rfl
+    · simp only [↓reduceIte, checkSymLin_add strSize a b, hsr]
+
+private theorem checkSym_pair_eq {k : Nat} {f : Nat → Nat → Bool}
+    (hf : ∀ strSize v, f strSize v = checkSymLin strSize k v)
+    (strSize v : Nat) :
+    (f strSize (Nat.land v (Nat.sub (Nat.shiftLeft 1 (k * 192)) 1)) &&
+      f strSize (Nat.shiftRight v (k * 192))) = checkSymLin strSize (k + k) v := by
+  rw [hf, hf, checkSymLin_land_mask strSize k (k * 192) v (Nat.le_refl _), ← checkSymLin_add]
+
+private theorem checkSym8_eq   (s v) : checkSym8 s v   = checkSymLin s 8 v   := rfl
+private theorem checkSym16_eq  (s v) : checkSym16 s v  = checkSymLin s 16 v  := checkSym_pair_eq checkSym8_eq s v
+private theorem checkSym32_eq  (s v) : checkSym32 s v  = checkSymLin s 32 v  := checkSym_pair_eq checkSym16_eq s v
+private theorem checkSym64_eq  (s v) : checkSym64 s v  = checkSymLin s 64 v  := checkSym_pair_eq checkSym32_eq s v
+private theorem checkSym128_eq (s v) : checkSym128 s v = checkSymLin s 128 v := checkSym_pair_eq checkSym64_eq s v
+
+private theorem checkSymChunk_step_eq {p : Nat} {f : Nat → Nat → Bool} {g : Nat → Nat → Nat → Bool}
+    (hf : ∀ s v, f s v = checkSymLin s p v)
+    (hg : ∀ s n v, g s n v = checkSymLin s n v)
+    (s n v : Nat) :
+    (if Nat.ble p n then
+       f s (Nat.land v (Nat.sub (Nat.shiftLeft 1 (p * 192)) 1)) &&
+         g s (Nat.sub n p) (Nat.shiftRight v (p * 192))
+     else g s n v) = checkSymLin s n v := by
+  cases hle : Nat.ble p n with
+  | false => simp only [Bool.false_eq_true, ↓reduceIte]; exact hg s n v
+  | true =>
+    simp only [↓reduceIte]
+    have hge : p ≤ n := Nat.le_of_ble_eq_true hle
+    rw [hf, hg, checkSymLin_land_mask s p (p * 192) v (Nat.le_refl _), ← checkSymLin_add]
+    congr 1; rw [nat_sub_eq]; omega
+
+private theorem checkSymChunk8_eq  (s n v) : checkSymChunk8 s n v  = checkSymLin s n v :=
+  checkSymChunk_step_eq checkSym8_eq (fun _ _ _ => rfl) s n v
+private theorem checkSymChunk16_eq (s n v) : checkSymChunk16 s n v = checkSymLin s n v :=
+  checkSymChunk_step_eq checkSym16_eq checkSymChunk8_eq s n v
+private theorem checkSymChunk32_eq (s n v) : checkSymChunk32 s n v = checkSymLin s n v :=
+  checkSymChunk_step_eq checkSym32_eq checkSymChunk16_eq s n v
+private theorem checkSymChunk64_eq (s n v) : checkSymChunk64 s n v = checkSymLin s n v :=
+  checkSymChunk_step_eq checkSym64_eq checkSymChunk32_eq s n v
+private theorem checkSymChunk_eq   (s n v) : checkSymChunk s n v   = checkSymLin s n v :=
+  checkSymChunk_step_eq checkSym128_eq checkSymChunk64_eq s n v
+
 private def checkSymEntriesTree (t : ElfChunkTree) (strSize : Nat) : Nat → Nat → Bool
   | 0, _ => true
   | n + 1, off =>
     let w := t.readU64 off
-    let ok :=
-      if Nat.beq (Nat.land (Nat.shiftRight w 32) 15) 2 &&
-         !Nat.beq (Nat.land (Nat.shiftRight w 48) 65535) 0 then
-        Nat.blt (Nat.land w 0xffffffff) strSize
-      else true
-    if ok then checkSymEntriesTree t strSize n (off + 24) else false
+    if symEntryOk strSize w then checkSymEntriesTree t strSize n (off + 24) else false
+
+private theorem checkSymEntriesTree_add (t : ElfChunkTree) (strSize : Nat) :
+    ∀ (a b off : Nat),
+      checkSymEntriesTree t strSize (a + b) off =
+        (checkSymEntriesTree t strSize a off && checkSymEntriesTree t strSize b (off + a * 24))
+  | 0, b, off => by simp [checkSymEntriesTree]
+  | a + 1, b, off => by
+    rw [Nat.succ_add]
+    simp only [checkSymEntriesTree]
+    cases symEntryOk strSize (t.readU64 off)
+    · rfl
+    · simp only [↓reduceIte, checkSymEntriesTree_add t strSize a b (off + 24)]
+      congr 2; omega
+
+private theorem ElfChunkTree.readU64_node_left (l r : ElfChunkTree) (tot off : Nat)
+    (h : off + 8 ≤ l.byteLen) :
+    (ElfChunkTree.node l r tot).readU64 off = l.readU64 off := by
+  have hble : Nat.ble (off + 8) l.byteLen = true := Nat.ble_eq.mpr h
+  change (if Nat.ble (off + 8) l.byteLen then l.readU64 off
+    else if Nat.ble l.byteLen off then r.readU64 (off - l.byteLen) else _) = l.readU64 off
+  rw [hble]; rfl
+
+private theorem ElfChunkTree.readU64_node_right (l r : ElfChunkTree) (tot off : Nat)
+    (h : l.byteLen ≤ off) :
+    (ElfChunkTree.node l r tot).readU64 off = r.readU64 (off - l.byteLen) := by
+  have h1 : Nat.ble (off + 8) l.byteLen = false := by
+    cases hb : Nat.ble (off + 8) l.byteLen
+    · rfl
+    · have := Nat.le_of_ble_eq_true hb; omega
+  have h2 : Nat.ble l.byteLen off = true := Nat.ble_eq.mpr h
+  change (if Nat.ble (off + 8) l.byteLen then l.readU64 off
+    else if Nat.ble l.byteLen off then r.readU64 (off - l.byteLen) else _) = r.readU64 (off - l.byteLen)
+  rw [h1, h2]; rfl
+
+private theorem bool_ite_congr {c1 c2 t1 t2 : Bool} (hc : c1 = c2) (ht : c2 = true → t1 = t2) :
+    (if c1 = true then t1 else false) = (if c2 = true then t2 else false) := by
+  subst hc; cases c1 with
+  | false => rfl
+  | true => exact ht rfl
+
+private theorem checkSymEntriesTree_congr (t1 t2 : ElfChunkTree) (strSize : Nat)
+    (n : Nat) : ∀ (off1 off2 : Nat),
+      (∀ i < n, t1.readU64 (off1 + i * 24) = t2.readU64 (off2 + i * 24)) →
+      checkSymEntriesTree t1 strSize n off1 = checkSymEntriesTree t2 strSize n off2 := by
+  induction n with
+  | zero => intro _ _ _; rfl
+  | succ k ih =>
+    intro off1 off2 h
+    simp only [checkSymEntriesTree]
+    have h0 := h 0 (Nat.zero_lt_succ k)
+    simp only [Nat.zero_mul, Nat.add_zero] at h0
+    exact bool_ite_congr (congrArg (symEntryOk strSize) h0) fun _ =>
+      ih (off1 + 24) (off2 + 24) fun i hi => by
+        have hi' := h (i + 1) (Nat.succ_lt_succ hi)
+        have ha1 : off1 + 24 + i * 24 = off1 + (i + 1) * 24 := by omega
+        have ha2 : off2 + 24 + i * 24 = off2 + (i + 1) * 24 := by omega
+        rw [ha1, ha2]; exact hi'
+
+private theorem checkSymEntriesTree_node_left {l r : ElfChunkTree} {tot strSize : Nat}
+    (n off : Nat) (hbound : off + n * 24 ≤ l.byteLen) :
+    checkSymEntriesTree (.node l r tot) strSize n off = checkSymEntriesTree l strSize n off :=
+  checkSymEntriesTree_congr (.node l r tot) l strSize n off off fun i hi =>
+    ElfChunkTree.readU64_node_left l r tot (off + i * 24) (by omega)
+
+private theorem checkSymEntriesTree_node_right {l r : ElfChunkTree} {tot strSize : Nat}
+    (n off : Nat) (hge : l.byteLen ≤ off) :
+    checkSymEntriesTree (.node l r tot) strSize n off = checkSymEntriesTree r strSize n (off - l.byteLen) :=
+  checkSymEntriesTree_congr (.node l r tot) r strSize n off (off - l.byteLen) fun i _ => by
+    rw [ElfChunkTree.readU64_node_right l r tot (off + i * 24) (by omega)]
+    congr 1; omega
+
+private theorem checkSymLin_eq_natChunk (len v strSize : Nat) :
+    ∀ (n off : Nat),
+      checkSymLin strSize n (Nat.shiftRight v (off * 8)) =
+        checkSymEntriesTree (.natChunk len v) strSize n off
+  | 0, _ => rfl
+  | k + 1, off => by
+    simp only [checkSymLin, checkSymEntriesTree, ElfChunkTree.readU64]
+    have hsr : Nat.shiftRight (Nat.shiftRight v (off * 8)) 192 = Nat.shiftRight v ((off + 24) * 8) := by
+      change (v >>> (off * 8)) >>> 192 = v >>> ((off + 24) * 8)
+      rw [← Nat.shiftRight_add]; congr 1; omega
+    rw [hsr, checkSymLin_eq_natChunk len v strSize k (off + 24)]
+    rfl
+
+private theorem checkSymInTree_eq : ∀ {t : ElfChunkTree}, t.WF →
+    ∀ (strSize n off : Nat),
+      off + n * 24 ≤ t.byteLen →
+      checkSymInTree t strSize n off = checkSymEntriesTree t strSize n off
+  | .natChunk len v, _, strSize, n, off, _ => by
+    cases n with
+    | zero => rfl
+    | succ k =>
+      simp only [checkSymInTree, nat_mul_eq, checkSymChunk_eq]
+      exact checkSymLin_eq_natChunk len v strSize (k + 1) off
+  | .node l r tot, ⟨hl, hr, htot⟩, strSize, n, off, hbound => by
+    cases n with
+    | zero => rfl
+    | succ k =>
+      simp only [checkSymInTree, nat_add_eq, nat_sub_eq, nat_mul_eq, nat_div_eq]
+      cases h1 : Nat.ble (off + (k + 1) * 24) l.byteLen with
+      | true =>
+        simp only [↓reduceIte]
+        have hle : off + (k + 1) * 24 ≤ l.byteLen := Nat.le_of_ble_eq_true h1
+        rw [checkSymInTree_eq hl strSize (k + 1) off hle, checkSymEntriesTree_node_left (k + 1) off hle]
+      | false =>
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        have hlt1 : l.byteLen < off + (k + 1) * 24 := Nat.lt_of_not_le fun h => by
+          have := Nat.ble_eq.mpr h; rw [this] at h1; cases h1
+        cases h2 : Nat.ble l.byteLen off with
+        | true =>
+          simp only [↓reduceIte]
+          have hge : l.byteLen ≤ off := Nat.le_of_ble_eq_true h2
+          simp only [ElfChunkTree.byteLen] at hbound
+          rw [checkSymInTree_eq hr strSize (k + 1) (off - l.byteLen) (by omega),
+            checkSymEntriesTree_node_right (k + 1) off hge]
+        | false =>
+          simp only [Bool.false_eq_true, ↓reduceIte]
+          have hlt2 : off < l.byteLen := Nat.lt_of_not_le fun h => by
+            have := Nat.ble_eq.mpr h; rw [this] at h2; cases h2
+          simp only [ElfChunkTree.byteLen] at hbound
+          set n1 := (l.byteLen - off) / 24
+          have hn1_le : off + n1 * 24 ≤ l.byteLen := by omega
+          have hn1_lt : n1 < k + 1 := by omega
+          have hsum : k + 1 = n1 + (1 + (k + 1 - n1 - 1)) := by omega
+          have hsplit1 := checkSymEntriesTree_add (.node l r tot) strSize n1 (1 + (k + 1 - n1 - 1)) off
+          rw [← hsum] at hsplit1
+          have hsplit2 := checkSymEntriesTree_add (.node l r tot) strSize 1 (k + 1 - n1 - 1) (off + n1 * 24)
+          rw [hsplit1, hsplit2, checkSymEntriesTree_node_left n1 off hn1_le,
+            checkSymInTree_eq hl strSize n1 off hn1_le,
+            checkSymInTree_eq hr strSize (k + 1 - n1 - 1) (off + n1 * 24 + 24 - l.byteLen) (by omega),
+            checkSymEntriesTree_node_right (k + 1 - n1 - 1) (off + n1 * 24 + 1 * 24) (by omega)]
+          simp only [checkSymEntriesTree, Nat.one_mul, Bool.and_assoc]
+          have hread_eq :
+              (ElfChunkTree.node l r (l.byteLen + r.byteLen)).readU64 (off + n1 * 24) =
+                (ElfChunkTree.node l r tot).readU64 (off + n1 * 24) := by
+            rw [htot]
+          rw [← hread_eq]
+          cases symEntryOk strSize ((ElfChunkTree.node l r (l.byteLen + r.byteLen)).readU64 (off + n1 * 24)) <;>
+            simp
 
 private theorem parseSymtabEntries_isOk_of_tree {t : ElfChunkTree} (hwf : t.WF)
     {strtab : List (BitVec 8)} {strSize : Nat}
@@ -934,12 +1249,11 @@ private theorem parseSymtabEntries_isOk_of_tree {t : ElfChunkTree} (hwf : t.WF)
   | 0, _, acc, _, _ => ⟨acc.reverse, rfl⟩
   | k + 1, off, acc, hbound, hchk => by
     simp only [checkSymEntriesTree] at hchk
-    cases hok : (if Nat.beq (Nat.land (Nat.shiftRight (t.readU64 off) 32) 15) 2 &&
-        !Nat.beq (Nat.land (Nat.shiftRight (t.readU64 off) 48) 65535) 0 then
-        Nat.blt (Nat.land (t.readU64 off) 0xffffffff) strSize else true)
+    cases hok : symEntryOk strSize (t.readU64 off)
     · rw [hok] at hchk; cases hchk
     · rw [hok] at hchk
       simp only [↓reduceIte] at hchk
+      unfold symEntryOk at hok
       obtain ⟨rest, hrest⟩ := ElfChunkTree.drop_eq_natBytesLE8_readU64 hwf off (by omega)
       have ⟨hu32, hb4, hu16⟩ := natBytesLE8_readU64_fields (t.readU64 off) rest
       rw [← hrest] at hu32 hb4 hu16
@@ -998,10 +1312,10 @@ private theorem cliStrtab_last_zero :
   rw [List.getElem?_drop, show 1344977 + 177126 = 1522103 by omega, List.getElem?_eq_getElem hlt, ← hsf]
 
 private theorem cliSymGlobal_ok :
-    checkSymEntriesTree cliChunkTree 177127 635 (1197456 + 5504 * 24) = true := rfl
+    checkSymInTree cliChunkTree 177127 635 (1197456 + 5504 * 24) = true := rfl
 
 private theorem cliSymLocal_ok :
-    checkSymEntriesTree cliChunkTree 177127 5504 1197456 = true := rfl
+    checkSymInTree cliChunkTree 177127 5504 1197456 = true := rfl
 
 private theorem parseSymtab_ok_of_abstract {bs : List (BitVec 8)}
     (hsh : bs.drop 1522104 = cliShTable)
@@ -1030,10 +1344,12 @@ private theorem cliParseSymtab_ok :
   parseSymtab_ok_of_abstract cliShTable_eq
     (parseSymtabEntries_isOk_of_tree (strSize := 177127)
       cliChunkTree_wf cliStrtab_last_zero
-      635 (1197456 + 5504 * 24) [] (by decide) cliSymGlobal_ok)
+      635 (1197456 + 5504 * 24) [] (by decide)
+      ((checkSymInTree_eq cliChunkTree_wf 177127 635 (1197456 + 5504 * 24) (by decide)).symm.trans cliSymGlobal_ok))
     (parseSymtabEntries_isOk_of_tree (strSize := 177127)
       cliChunkTree_wf cliStrtab_last_zero
-      5504 1197456 [] (by decide) cliSymLocal_ok)
+      5504 1197456 [] (by decide)
+      ((checkSymInTree_eq cliChunkTree_wf 177127 5504 1197456 (by decide)).symm.trans cliSymLocal_ok))
 
 private theorem parse_ok_of_abstract {bs : List (BitVec 8)}
     (hlen : bs.length = 1523448)
@@ -1167,15 +1483,202 @@ instance instSepPersistentLibsignalCliBinLoadedCtx : SepPersistent libsignalCliB
 @[expose] def libsignalCliBinWritableInit : SepProp :=
   __static_carve_prop% 2 libsignalCliBinCarveConfig
 
+private meta partial def splitPlCondTree (prefixStr : String)
+    (bvars : Array (Lean.Name × Lean.Expr)) (retTy : Lean.Expr)
+    (depth : Nat) (e : Lean.Expr) (ctr : IO.Ref Nat) : Lean.MetaM Lean.Expr := do
+  if depth > 0 && e.isAppOfArity ``cond 4 then
+    let args := e.getAppArgs
+    let t' ← splitPlCondTree prefixStr bvars retTy (depth - 1) args[2]! ctr
+    let e' ← splitPlCondTree prefixStr bvars retTy (depth - 1) args[3]! ctr
+    return Lean.mkAppN e.getAppFn #[args[0]!, args[1]!, t', e']
+  else if depth > 0 && e.isAppOfArity ``LibsignalBinary.Generated._libsignalCliBin_pl_withU8 3 then
+    let args := e.getAppArgs
+    if let .lam n ty body bi := args[2]! then
+      let body' ← splitPlCondTree prefixStr (bvars.push (n, ty)) retTy depth body ctr
+      return Lean.mkAppN e.getAppFn #[args[0]!, args[1]!, .lam n ty body' bi]
+  else if depth > 0 && e.isAppOfArity ``LibsignalBinary.Generated._libsignalCliBin_pl_withNat 3 then
+    let args := e.getAppArgs
+    if let .lam n ty body bi := args[2]! then
+      let body' ← splitPlCondTree prefixStr (bvars.push (n, ty)) retTy depth body ctr
+      return Lean.mkAppN e.getAppFn #[args[0]!, args[1]!, .lam n ty body' bi]
+  let idx ← ctr.modifyGet fun n => (n, n + 1)
+  let baseName := Lean.Name.mkStr2 "LibsignalBinary" s!"_{prefixStr}_{idx}"
+  let env ← Lean.getEnv
+  let privName := Lean.mkPrivateName env baseName
+  let mut fnVal := e
+  let mut fnTy := retTy
+  for i in [:bvars.size] do
+    let (n, ty) := bvars[bvars.size - 1 - i]!
+    fnVal := .lam n ty fnVal .default
+    fnTy := .forallE n ty fnTy .default
+  let h := Lean.getMaxHeight env fnVal + 1
+  Lean.withoutExporting do
+    Lean.addDecl (.defnDecl {
+      name := privName
+      levelParams := []
+      type := fnTy
+      value := fnVal
+      hints := .regular h
+      safety := .safe
+    })
+  let mut call := Lean.mkConst privName
+  for i in [:bvars.size] do
+    call := .app call (.bvar (bvars.size - 1 - i))
+  return call
+
+local elab "__split_pl_fn% " target:ident prefixStr:str depth:num : term => do
+  let cName ← Lean.resolveGlobalConstNoOverload target
+  let env ← Lean.getEnv
+  let some (.defnInfo di) := env.find? cName | throwError "not a def: {cName}"
+  let mut curVal := di.value
+  let mut curTy := di.type
+  let mut bvars : Array (Lean.Name × Lean.Expr) := #[]
+  while curVal.isLambda do
+    match curVal, curTy with
+    | .lam n ty body _, .forallE _ _ rty _ =>
+      bvars := bvars.push (n, ty)
+      curVal := body
+      curTy := rty
+    | _, _ => break
+  let ctr ← IO.mkRef 0
+  let body' ← splitPlCondTree prefixStr.getString bvars curTy depth.getNat curVal ctr
+  let mut out := body'
+  for i in [:bvars.size] do
+    let (n, ty) := bvars[bvars.size - 1 - i]!
+    out := .lam n ty out .default
+  return out
+
+private noncomputable def cliAtomAddrDispatch : Nat → List UInt8 → BitVec 64 :=
+  __split_pl_fn% LibsignalBinary.Generated._libsignalCliBin_pl_atomAddrBytes "cliAtomAddrSub" 7
+
+private theorem cliAtomAddrBytes_eq_dispatch (idx : Nat) (bs : List UInt8) :
+    LibsignalBinary.Generated._libsignalCliBin_pl_atomAddrBytes idx bs =
+      cliAtomAddrDispatch idx bs := rfl
+
+private noncomputable def cliSymAddrDispatch : List UInt8 → BitVec 64 :=
+  __split_pl_fn% LibsignalBinary.Generated._libsignalCliBin_pl_symAddrBytes "cliSymAddrSub" 6
+
+private theorem cliSymAddrBytes_eq_dispatch (bs : List UInt8) :
+    LibsignalBinary.Generated._libsignalCliBin_pl_symAddrBytes bs =
+      cliSymAddrDispatch bs := rfl
+
+private theorem fast_libsignalCliBinPl_atomAddr (id : AtomId) (bs : List UInt8) (v : BitVec 64)
+    (hb : id.unit.toByteArray.data.toList = bs)
+    (hv : cliAtomAddrDispatch id.idx bs = v) :
+    libsignalCliBinPl.atomAddr id = v := by
+  change LibsignalBinary.Generated._libsignalCliBin_pl_atomAddrBytes id.idx id.unit.toByteArray.data.toList = v
+  rw [hb, cliAtomAddrBytes_eq_dispatch]
+  exact hv
+
+private meta partial def withStrBytesLets
+    (strs : Array String) (idx : Nat) (fvars : Array Lean.Expr)
+    (cache : Std.HashMap String (Lean.Expr × Lean.Expr))
+    (k : Std.HashMap String (Lean.Expr × Lean.Expr) → Lean.MetaM Lean.Expr) :
+    Lean.MetaM Lean.Expr := do
+  if h : idx < strs.size then
+    let s := strs[idx]
+    let sLit := Lean.mkStrLit s
+    let (bsExpr, hbPrf) := AtomSep.ObjLink.mkFastStrBytesEq sLit s
+    let toBytes := Lean.mkApp (Lean.mkConst ``Array.toList [Lean.Level.zero]) (Lean.mkConst ``UInt8)
+    let lhs := Lean.mkApp toBytes
+      (Lean.mkApp (Lean.mkConst ``ByteArray.data) (Lean.mkApp (Lean.mkConst ``String.toByteArray) sLit))
+    let eqTy ← Lean.Meta.mkEq lhs bsExpr
+    Lean.Meta.withLetDecl (Lean.Name.mkSimple s!"h_ub_{idx}") eqTy hbPrf (nondep := true) fun fv =>
+      withStrBytesLets strs (idx + 1) (fvars.push fv) (cache.insert s (bsExpr, fv)) k
+  else
+    let body ← k cache
+    Lean.Meta.mkLetFVars fvars body (usedLetOnly := true) (generalizeNondepLet := false)
+
+private meta def carveLeafAtomArgInfo? (fn : Lean.Name) (args : Array Lean.Expr) :
+    Option (Nat × Nat × Lean.Name) :=
+  if fn == ``AtomSep.Process.carve_leaf_codeSlice_fast && args.size == 24 then
+    some (12, 20, ``AtomSep.ObjLink.CodeAtom.id)
+  else if fn == ``AtomSep.Process.carve_leaf_codePhdrAndRealizes_fast && args.size == 25 then
+    some (12, 20, ``AtomSep.ObjLink.CodeAtom.id)
+  else if fn == ``AtomSep.Process.carve_leaf_roDataSlice && args.size == 24 then
+    some (12, 20, ``AtomSep.ObjLink.ObjDataAtom.id)
+  else if fn == ``AtomSep.Process.carve_leaf_relroDataAtom && args.size == 25 then
+    some (12, 20, ``AtomSep.ObjLink.ObjDataAtom.id)
+  else if fn == ``AtomSep.Process.carve_leaf_rwDataAtom && args.size == 25 then
+    some (12, 20, ``AtomSep.ObjLink.ObjDataAtom.id)
+  else if fn == ``AtomSep.Process.carve_leaf_bssDataAtom && args.size == 21 then
+    some (10, 18, ``AtomSep.ObjLink.ObjDataAtom.id)
+  else if fn == ``AtomSep.Process.carve_leaf_bssInFileSlice && args.size == 26 then
+    some (12, 20, ``AtomSep.ObjLink.ObjDataAtom.id)
+  else none
+
+private meta partial def collectCarveUnits (e : Lean.Expr)
+    (seen : Std.HashSet String) (out : Array String) :
+    Lean.MetaM (Std.HashSet String × Array String) := do
+  let fn := e.getAppFn.constName?.getD .anonymous
+  let args := e.getAppArgs
+  if fn == ``AtomSep.Process.carve_root_both || fn == ``AtomSep.Process.carve_root_pers ||
+     fn == ``AtomSep.Process.carve_root_rw then
+    collectCarveUnits args.back! seen out
+  else if fn == ``AtomSep.Process.carve_merge_adj || fn == ``AtomSep.Process.carve_merge_wp ||
+          fn == ``AtomSep.Process.carve_merge_pb || fn == ``AtomSep.Process.carve_merge_bp ||
+          fn == ``AtomSep.Process.carve_merge_wb || fn == ``AtomSep.Process.carve_merge_bw ||
+          fn == ``AtomSep.Process.carve_merge_bb then
+    let n := args.size
+    let (seen1, out1) ← collectCarveUnits args[n - 2]! seen out
+    collectCarveUnits args[n - 1]! seen1 out1
+  else if let some (atomIdx, hvIdx, idProj) := carveLeafAtomArgInfo? fn args then
+    if args[hvIdx]!.isAppOf ``Eq.refl then
+      let idE := Lean.mkApp (Lean.mkConst idProj) args[atomIdx]!
+      let unitProj := Lean.mkApp (Lean.mkConst ``AtomId.unit) idE
+      if let some u ← AtomSep.ObjLink.evalClosedStringLit? unitProj then
+        if !seen.contains u then
+          return (seen.insert u, out.push u)
+    return (seen, out)
+  else
+    return (seen, out)
+
+private meta partial def rewriteCarveTreeFast (cache : Std.HashMap String (Lean.Expr × Lean.Expr))
+    (e : Lean.Expr) : Lean.MetaM Lean.Expr := do
+  let fn := e.getAppFn.constName?.getD .anonymous
+  let args := e.getAppArgs
+  if fn == ``AtomSep.Process.carve_root_both || fn == ``AtomSep.Process.carve_root_pers ||
+     fn == ``AtomSep.Process.carve_root_rw then
+    let n := args.size
+    let sub ← rewriteCarveTreeFast cache args[n - 1]!
+    return Lean.mkAppN e.getAppFn (args.set! (n - 1) sub)
+  else if fn == ``AtomSep.Process.carve_merge_adj || fn == ``AtomSep.Process.carve_merge_wp ||
+          fn == ``AtomSep.Process.carve_merge_pb || fn == ``AtomSep.Process.carve_merge_bp ||
+          fn == ``AtomSep.Process.carve_merge_wb || fn == ``AtomSep.Process.carve_merge_bw ||
+          fn == ``AtomSep.Process.carve_merge_bb then
+    let n := args.size
+    let l ← rewriteCarveTreeFast cache args[n - 2]!
+    let r ← rewriteCarveTreeFast cache args[n - 1]!
+    return Lean.mkAppN e.getAppFn ((args.set! (n - 2) l).set! (n - 1) r)
+  else if let some (atomIdx, hvIdx, idProj) := carveLeafAtomArgInfo? fn args then
+    if args[hvIdx]!.isAppOf ``Eq.refl then
+      let vaddrE := args[atomIdx - 1]!
+      let idE := Lean.mkApp (Lean.mkConst idProj) args[atomIdx]!
+      let unitProj := Lean.mkApp (Lean.mkConst ``AtomId.unit) idE
+      if let some u ← AtomSep.ObjLink.evalClosedStringLit? unitProj then
+        if let some (bsE, hbFv) := cache[u]? then
+          let hvFast := Lean.mkAppN (Lean.mkConst ``fast_libsignalCliBinPl_atomAddr)
+            #[idE, bsE, vaddrE, hbFv, args[hvIdx]!]
+          return Lean.mkAppN e.getAppFn (args.set! hvIdx hvFast)
+    return e
+  else
+    return e
+
+local elab "__fast_carve_static% " t:term : term => do
+  let raw ← Lean.Elab.Term.elabTerm t none
+  let (_, units) ← collectCarveUnits raw {} #[]
+  withStrBytesLets units 0 #[] {} fun cache =>
+    rewriteCarveTreeFast cache raw
+
 /-- Binary-tree static segment carving theorem for `cliElfBytes` (`0-sorry`). -/
 theorem libsignalCliBin_carve_static {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
     (hparse : ElfImage.parse CryptoVerification.SignalSession.cliElfBytes = Except.ok img)
     (hload : ElfImage.loadState img inputs = Except.ok s0) :
     memPool s0.mem (fun a => decide (a.toNat < STACK_BASE_MIN)) ⊢
       |==> (libsignalCliBinLoadedCtx ∗ libsignalCliBinWritableInit) :=
-  __static_carve_proof% libsignalCliBinHdr libsignalCliBinCarveConfig
+  __fast_carve_static% (__static_carve_proof% libsignalCliBinHdr libsignalCliBinCarveConfig
     CryptoVerification.SignalSession.cliElfBytes libsignalCliBinHdr_hdr_eq
-    img inputs s0 (s0.mem) hparse hload
+    img inputs s0 (s0.mem) hparse hload)
 
 set_option maxHeartbeats 2000000 in
 /-- Alias map redirecting overlapping `Runtime` code atoms also claimed by
@@ -1595,10 +2098,10 @@ private theorem libsignalCliBinWritableInit_eq :
 
 private theorem fast_cliBinPl_symAddr (s : String) (bs : List UInt8) (v : BitVec 64)
     (hb : s.toByteArray.data.toList = bs)
-    (hv : LibsignalBinary.Generated._libsignalCliBin_pl_symAddrBytes bs = v) :
+    (hv : cliSymAddrDispatch bs = v) :
     cliBinPl.symAddr s = v := by
   change LibsignalBinary.Generated._libsignalCliBin_pl_symAddrBytes s.toByteArray.data.toList = v
-  rw [hb]
+  rw [hb, cliSymAddrBytes_eq_dispatch]
   exact hv
 
 private theorem fast_cliBinPl_undefWeak (s : String) (bs : List UInt8) (v : Bool)
@@ -1612,25 +2115,25 @@ private theorem fast_cliBinPl_undefWeak (s : String) (bs : List UInt8) (v : Bool
 private theorem fast_cliBinPl_atomAddr_noAlias (id : AtomId) (bs : List UInt8) (v : BitVec 64)
     (hno : aliasCanonId id = none)
     (hb : id.unit.toByteArray.data.toList = bs)
-    (hv : LibsignalBinary.Generated._libsignalCliBin_pl_atomAddrBytes id.idx bs = v) :
+    (hv : cliAtomAddrDispatch id.idx bs = v) :
     cliBinPl.atomAddr id = v := by
   change (match aliasCanonId id with
     | some canon => libsignalCliBinPl.atomAddr canon
     | none => LibsignalBinary.Generated._libsignalCliBin_pl_atomAddrBytes id.idx id.unit.toByteArray.data.toList) = v
-  rw [hno, hb]
+  rw [hno, hb, cliAtomAddrBytes_eq_dispatch]
   exact hv
 
 private theorem fast_cliBinPl_atomAddr_alias (id canon : AtomId) (bsc : List UInt8) (v : BitVec 64)
     (hca : aliasCanonId id = some canon)
     (hbc : canon.unit.toByteArray.data.toList = bsc)
-    (hv : LibsignalBinary.Generated._libsignalCliBin_pl_atomAddrBytes canon.idx bsc = v) :
+    (hv : cliAtomAddrDispatch canon.idx bsc = v) :
     cliBinPl.atomAddr id = v := by
   change (match aliasCanonId id with
     | some canon' => libsignalCliBinPl.atomAddr canon'
     | none => libsignalCliBinPl.atomAddr id) = v
   rw [hca]
   change LibsignalBinary.Generated._libsignalCliBin_pl_atomAddrBytes canon.idx canon.unit.toByteArray.data.toList = v
-  rw [hbc]
+  rw [hbc, cliAtomAddrBytes_eq_dispatch]
   exact hv
 
 private meta def matchCliPlLookup? (e : Lean.Expr) : Option (Nat × Lean.Expr) :=
@@ -1659,7 +2162,7 @@ private meta def proveCliPlLookup? (kind : Nat) (arg : Lean.Expr) :
   if kind == 1 then
     let some s ← AtomSep.ObjLink.evalClosedStringLit? arg | return none
     let (bsExpr, hb) := AtomSep.ObjLink.mkFastStrBytesEq arg s
-    let appExpr := Lean.mkApp (Lean.mkConst ``LibsignalBinary.Generated._libsignalCliBin_pl_symAddrBytes) bsExpr
+    let appExpr := Lean.mkApp (Lean.mkConst ``cliSymAddrDispatch) bsExpr
     let some vExpr ← evalBv64App appExpr | return none
     let hv ← Lean.Meta.mkEqRefl vExpr
     return some (vExpr, Lean.mkAppN (Lean.mkConst ``fast_cliBinPl_symAddr) #[arg, bsExpr, vExpr, hb, hv])
@@ -1678,7 +2181,7 @@ private meta def proveCliPlLookup? (kind : Nat) (arg : Lean.Expr) :
       let some unitStr ← AtomSep.ObjLink.evalClosedStringLit? unitProj | return none
       let (bscExpr, hbc) := AtomSep.ObjLink.mkFastStrBytesEq unitProj unitStr
       let idxProj := Lean.mkApp (Lean.mkConst ``AtomId.idx) canonE
-      let appExpr := Lean.mkApp2 (Lean.mkConst ``LibsignalBinary.Generated._libsignalCliBin_pl_atomAddrBytes) idxProj bscExpr
+      let appExpr := Lean.mkApp2 (Lean.mkConst ``cliAtomAddrDispatch) idxProj bscExpr
       let some vExpr ← evalBv64App appExpr | return none
       let hca ← Lean.Meta.mkEqRefl (Lean.mkApp2 (Lean.mkConst ``Option.some [Lean.Level.zero]) (Lean.mkConst ``AtomId) canonE)
       let hv ← Lean.Meta.mkEqRefl vExpr
@@ -1688,7 +2191,7 @@ private meta def proveCliPlLookup? (kind : Nat) (arg : Lean.Expr) :
       let some unitStr ← AtomSep.ObjLink.evalClosedStringLit? unitProj | return none
       let (bsExpr, hb) := AtomSep.ObjLink.mkFastStrBytesEq unitProj unitStr
       let idxProj := Lean.mkApp (Lean.mkConst ``AtomId.idx) arg
-      let appExpr := Lean.mkApp2 (Lean.mkConst ``LibsignalBinary.Generated._libsignalCliBin_pl_atomAddrBytes) idxProj bsExpr
+      let appExpr := Lean.mkApp2 (Lean.mkConst ``cliAtomAddrDispatch) idxProj bsExpr
       let some vExpr ← evalBv64App appExpr | return none
       let hno ← Lean.Meta.mkEqRefl (Lean.mkApp (Lean.mkConst ``Option.none [Lean.Level.zero]) (Lean.mkConst ``AtomId))
       let hv ← Lean.Meta.mkEqRefl vExpr
@@ -1720,53 +2223,53 @@ private meta partial def withLookupDecls
     (lookups : Array (Lean.Expr × Lean.Expr × Lean.Expr))
     (idx : Nat)
     (fvars : Array Lean.Expr)
-    (fvarMap : Std.HashMap Lean.Expr (Lean.Expr × Lean.FVarId))
-    (k : Array Lean.Expr → Std.HashMap Lean.Expr (Lean.Expr × Lean.FVarId) → Lean.MetaM Lean.Expr) :
+    (prfMap : Std.HashMap Lean.Expr (Lean.Expr × Lean.Expr))
+    (k : Array Lean.Expr → Std.HashMap Lean.Expr (Lean.Expr × Lean.Expr) → Lean.MetaM Lean.Expr) :
     Lean.MetaM Lean.Expr := do
   if h : idx < lookups.size then
     let (key, valE, prfE) := lookups[idx]
     let eqTy ← Lean.Meta.mkEq key valE
     Lean.Meta.withLetDecl (Lean.Name.mkSimple s!"h_pl_{idx}") eqTy prfE (nondep := true) fun fvar =>
-      withLookupDecls lookups (idx + 1) (fvars.push fvar) (fvarMap.insert key (valE, fvar.fvarId!)) k
+      withLookupDecls lookups (idx + 1) (fvars.push fvar) (prfMap.insert key (valE, fvar)) k
   else
-    let body ← k fvars fvarMap
+    let body ← k fvars prfMap
     Lean.Meta.mkLetFVars fvars body (usedLetOnly := true) (generalizeNondepLet := false)
 
 private meta def stripAutoParam (e : Lean.Expr) : Lean.Expr :=
   if e.isAppOfArity ``autoParam 2 then e.appFn!.appArg! else e
 
 private meta def closeCliPlLeaf (g : Lean.MVarId)
-    (fvarMap : Std.HashMap Lean.Expr (Lean.Expr × Lean.FVarId)) : Lean.MetaM Unit := do
+    (prfMap : Std.HashMap Lean.Expr (Lean.Expr × Lean.Expr)) : Lean.MetaM Unit := do
   g.withContext do
     let tgt := stripAutoParam (← Lean.instantiateMVars (← g.getType))
     if let some (_, lhs, rhs) := tgt.eq? then
-      match fvarMap[lhs]?, fvarMap[rhs]? with
-      | some (vL, fvL), some (vR, fvR) =>
+      match prfMap[lhs]?, prfMap[rhs]? with
+      | some (vL, pL), some (vR, pR) =>
         if vL == vR then
-          g.assign (← Lean.Meta.mkEqTrans (Lean.mkFVar fvL) (← Lean.Meta.mkEqSymm (Lean.mkFVar fvR)))
+          g.assign (← Lean.Meta.mkEqTrans pL (← Lean.Meta.mkEqSymm pR))
           return
-      | some (vL, fvL), none =>
+      | some (vL, pL), none =>
         if ← Lean.Meta.isDefEq vL rhs then
-          g.assign (Lean.mkFVar fvL)
+          g.assign pL
           return
-      | none, some (vR, fvR) =>
+      | none, some (vR, pR) =>
         if ← Lean.Meta.isDefEq lhs vR then
-          g.assign (← Lean.Meta.mkEqSymm (Lean.mkFVar fvR))
+          g.assign (← Lean.Meta.mkEqSymm pR)
           return
       | none, none => pure ()
     let mut cur := g
     let mut curTgt := tgt
-    let keysRef : IO.Ref (Array (Lean.Expr × Lean.FVarId)) ← IO.mkRef #[]
+    let keysRef : IO.Ref (Array (Lean.Expr × Lean.Expr)) ← IO.mkRef #[]
     let _ ← Lean.Meta.forEachExpr curTgt fun sub => do
       if !sub.hasLooseBVars && !sub.hasFVar then
-        if let some (_, fv) := fvarMap[sub]? then
-          keysRef.modify fun arr => arr.push (sub, fv)
+        if let some (_, p) := prfMap[sub]? then
+          keysRef.modify fun arr => arr.push (sub, p)
     let mut used : Std.HashSet Lean.Expr := {}
-    for (k, fv) in (← keysRef.get) do
+    for (k, p) in (← keysRef.get) do
       if !used.contains k then
         used := used.insert k
         try
-          let r ← cur.withContext do cur.rewrite curTgt (Lean.mkFVar fv)
+          let r ← cur.withContext do cur.rewrite curTgt p
           cur ← cur.replaceTargetEq r.eNew r.eqProof
           curTgt := stripAutoParam (← Lean.instantiateMVars (← cur.getType))
         catch _ => pure ()
@@ -1798,28 +2301,37 @@ private meta def closeCliPlLeaf (g : Lean.MVarId)
 
 local elab "__fast_cli_pl%" : term <= expectedType => do
   let expectedType ← Lean.instantiateMVars expectedType
-  let seenRef : IO.Ref (Std.HashSet Lean.Expr) ← IO.mkRef {}
+  let countsRef : IO.Ref (Std.HashMap Lean.Expr Nat) ← IO.mkRef {}
   let rawRef : IO.Ref (Array (Lean.Expr × Nat × Lean.Expr)) ← IO.mkRef #[]
   let _ ← Lean.withoutModifyingState do
     let tmp ← Lean.Meta.mkFreshExprMVar (some expectedType)
     let leaves ← splitPropStructGoals tmp.mvarId! #[]
     for leaf in leaves do
       let tgt := stripAutoParam (← Lean.instantiateMVars (← leaf.getType))
+      let leafSeenRef : IO.Ref (Std.HashSet Lean.Expr) ← IO.mkRef {}
       let _ ← Lean.Meta.forEachExpr tgt fun sub => do
         if !sub.hasLooseBVars && !sub.hasFVar then
           if let some (kind, arg) := matchCliPlLookup? sub then
-            if !(← seenRef.get).contains sub then
-              seenRef.modify fun s => s.insert sub
-              rawRef.modify fun arr => arr.push (sub, kind, arg)
-  let mut lookups : Array (Lean.Expr × Lean.Expr × Lean.Expr) := #[]
+            if !(← leafSeenRef.get).contains sub then
+              leafSeenRef.modify fun s => s.insert sub
+              let prev := (← countsRef.get)[sub]?.getD 0
+              if prev == 0 then
+                rawRef.modify fun arr => arr.push (sub, kind, arg)
+              countsRef.modify fun m => m.insert sub (prev + 1)
+  let counts ← countsRef.get
+  let mut sharedLookups : Array (Lean.Expr × Lean.Expr × Lean.Expr) := #[]
+  let mut initPrfMap : Std.HashMap Lean.Expr (Lean.Expr × Lean.Expr) := {}
   for (key, kind, arg) in (← rawRef.get) do
     if let some (valE, prfE) ← proveCliPlLookup? kind arg then
-      lookups := lookups.push (key, valE, prfE)
-  withLookupDecls lookups 0 #[] {} fun _fvars fvarMap => do
+      if (counts[key]?.getD 0) >= 2 then
+        sharedLookups := sharedLookups.push (key, valE, prfE)
+      else
+        initPrfMap := initPrfMap.insert key (valE, prfE)
+  withLookupDecls sharedLookups 0 #[] initPrfMap fun _fvars prfMap => do
     let root ← Lean.Meta.mkFreshExprMVar (some expectedType)
     let leaves ← splitPropStructGoals root.mvarId! #[]
     for leaf in leaves do
-      closeCliPlLeaf leaf fvarMap
+      closeCliPlLeaf leaf prfMap
     Lean.instantiateMVars root
 
 set_option maxHeartbeats 2000000 in

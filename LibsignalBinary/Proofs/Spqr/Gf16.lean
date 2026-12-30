@@ -455,11 +455,12 @@ private theorem div_lowerSound_aux {onExit : ProcessOutcome → Prop} {pl : Link
 private theorem divBaseExt_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
     (stackOf : SymId → Nat) (hpl : Gf16Placement pl) (hctx : ctx ⊢ Gf16CodeCtx pl)
+    (hpmull : ctx ⊢ AtomSep.cpuPmull)
     (hSt9 : 64 ≤ stackOf 9) :
     Arm64ExtSound onExit ctx (divBaseExt pl) stackOf .sysv := by
   have hcode_unred : ctx ⊢ CodeAtomLoaded gf16Mul2UnreducedAtom pl :=
     Entails.trans hctx (by unfold Gf16CodeCtx; sep_cancel)
-  have hunred_ok := gf16_mul2_unreduced_atom_ok (onExit := onExit) hcode_unred
+  have hunred_ok := gf16_mul2_unreduced_atom_ok (onExit := onExit) hcode_unred hpmull
   have hmul2_ok := gf16_mul2_u16_ready_atom_ok (onExit := onExit) hpl hctx
   unfold divBaseExt
   refine arm64ExtSound_withCall_abiCallOk_gpr
@@ -673,67 +674,82 @@ theorem gf16_div_impl_ready_atom_ok {onExit : ProcessOutcome → Prop} {pl : Lin
     (hctx : ctx ⊢ Gf16CodeCtx pl) :
     AbiCallOk onExit (pl.atomAddr gf16DivImplAtom.id) ctx
       (gf16DivImplReadySpec pl selfPtr otherPtr dqSelf dqOther self other) := by
-  have hcode : ctx ⊢ CodeAtomLoaded gf16DivImplAtom pl :=
-    Entails.trans hctx (by unfold Gf16CodeCtx; sep_cancel)
-  have hroRed : ctx ⊢ RODataAtomLoaded reduceBytesAtom pl :=
-    Entails.trans hctx (by unfold Gf16CodeCtx; sep_cancel)
-  let stackOf : SymId → Nat := fun s => if s == 10 then 112 else if s == 9 then 64 else 0
-  have hExtSound := divBaseExt_sound (onExit := onExit) stackOf hpl hctx (by decide)
-  have hLinked : Arm64ProgLinked onExit ctx divProg (divBaseExt pl) stackOf .sysv :=
-    (arm64ProgLinked_empty hExtSound).add (cc := spqrGf16DivImpl_cc) rfl fun envCtx hSym _ _ hCalls =>
-      div_lowerSound_aux stackOf 64 hpl hcode hSym
-        (by intro d hd; simp [divHintsLive, spqrGf16DivImpl_hints] at hd; rcases hd with rfl | rfl | rfl | rfl <;> decide)
-        hCalls
-  refine abiCallOk_of_wpProgCall_gpr hLinked (tp := 0#64) (sym := 10) (ccId := 0)
-    (nArgs := 2) (nRets := 1) rfl (Nat.le_refl 112)
-    (fun xs => match xs with
-      | [a0, a1] =>
-        ⌜a0 = selfPtr ∧ a1 = otherPtr⌝ ∗ ptsToU16 selfPtr dqSelf self.value ∗
-        ptsToU16 otherPtr dqOther other.value ∗ SpqrCpuStorageHwReady pl
-      | _ => ⌜False⌝)
-    (fun _ rs => match rs with
-      | [r0] =>
-        ⌜r0.truncate 16 = (GF16.divImpl self other).value⌝ ∗ ptsToU16 selfPtr dqSelf self.value ∗
-        ptsToU16 otherPtr dqOther other.value ∗ SpqrCpuStorageHwReady pl
-      | _ => ⌜False⌝)
-    (fun _ => by dsimp only [gf16DivImplReadySpec, aapcs64GprVals]; exact Entails.refl _)
-    (fun _ _ => by dsimp only [gf16DivImplReadySpec, aapcs64GprVals]; exact Entails.refl _) ?_
-  intro xs hlen
-  match xs with
-  | [a0, a1] =>
-    dsimp only
-    refine entails_pure_2nd fun ⟨h0, h1⟩ => ?_
-    subst a0; subst a1
-    dsimp only [SpqrCpuStorageHwReady, SpqrCpuStorageReadyAt,
-      VerifiedLibraries.RustStd.Pure.ONCE_COMPLETE]
-    refine entails_pure_4th fun ⟨halign, hbnd⟩ => ?_
-    have halign4 : (pl.atomAddr storageAtom.id + 16#64).toNat % 4 = 0 :=
-      storage_add16_align4 halign hbnd
-    prog_inline; intro ab _
-    prog_enter; prog_pure_n 1; prog_load; prog_pure_n 5
-    refine wpOps_assert_erased (A := progArch arm64V4Arch .erased divProg (divBaseExt pl)
-      { tlsBase := 0#64 } (fun o _ => onExit o)) ?_ ?_
-    · change ((divSymAddr pl 0 &&& 3#64) == 0#64) = true
-      simp [divSymAddr, div_align4_and3 halign4]
-    prog_steps_block; prog_enter; prog_steps_block
-    have hpack := pack_storage_hw_ready pl halign hbnd
-    refine Entails.trans (by sep_apply hpack; sep_perm :
-      _ ⊢ (ctx ∗ ptsToU16 selfPtr dqSelf self.value ∗ ptsToU16 otherPtr dqOther other.value ∗
-        SpqrCpuStorageHwReady pl ∗
-        ProofLib.Core.V5.midAllocaRes AtomSep.IPM.instIpmLogicAtomSep divL2Live.allocas ab)) ?_
-    refine div_block2_to_ret
-      (selfPtr := selfPtr) (otherPtr := otherPtr) (dqSelf := dqSelf) (dqOther := dqOther)
-      (self := self) (other := other)
-      (by rw [setWidth16_zext32, setWidth16_zext16])
-      (by rw [setWidth16_zext32, setWidth16_zext16])
-      hroRed rfl (Or.inr (Or.inl ⟨rfl, rfl, rfl⟩)) (Or.inl ⟨rfl, rfl, rfl⟩) fun r0 hr0 => ?_
-    refine Entails.trans ?_ (bupd_intro _)
-    dsimp only [matchGprList]
-    change _ ⊢ (ProofLib.Core.V5.midAllocaRes AtomSep.IPM.instIpmLogicAtomSep divL2Live.allocas ab ∗
-      (⌜r0.truncate 16 = (GF16.divImpl self other).value⌝ ∗
-        ptsToU16 selfPtr dqSelf self.value ∗ ptsToU16 otherPtr dqOther other.value ∗
-        SpqrCpuStorageHwReady pl))
-    sep_cancel
+  let ctx' : SepProp := ctx ∗ AtomSep.cpuPmull
+  have hctx' : ctx' ⊢ Gf16CodeCtx pl :=
+    Entails.trans (AtomSep.sepConj_elim_left _ _) hctx
+  have hpmull' : ctx' ⊢ AtomSep.cpuPmull := AtomSep.sepConj_elim_right _ _
+  have h_ctx' : AbiCallOk onExit (pl.atomAddr gf16DivImplAtom.id) ctx'
+      (gf16DivImplReadySpec pl selfPtr otherPtr dqSelf dqOther self other) := by
+    have hcode : ctx' ⊢ CodeAtomLoaded gf16DivImplAtom pl :=
+      Entails.trans hctx' (by unfold Gf16CodeCtx; sep_cancel)
+    have hroRed : ctx' ⊢ RODataAtomLoaded reduceBytesAtom pl :=
+      Entails.trans hctx' (by unfold Gf16CodeCtx; sep_cancel)
+    let stackOf : SymId → Nat := fun s => if s == 10 then 112 else if s == 9 then 64 else 0
+    have hExtSound := divBaseExt_sound (onExit := onExit) stackOf hpl hctx' hpmull' (by decide)
+    have hLinked : Arm64ProgLinked onExit ctx' divProg (divBaseExt pl) stackOf .sysv :=
+      (arm64ProgLinked_empty hExtSound).add (cc := spqrGf16DivImpl_cc) rfl fun envCtx hSym _ _ hCalls =>
+        div_lowerSound_aux stackOf 64 hpl hcode hSym
+          (by intro d hd; simp [divHintsLive, spqrGf16DivImpl_hints] at hd; rcases hd with rfl | rfl | rfl | rfl <;> decide)
+          hCalls
+    refine abiCallOk_of_wpProgCall_gpr hLinked (tp := 0#64) (sym := 10) (ccId := 0)
+      (nArgs := 2) (nRets := 1) rfl (Nat.le_refl 112)
+      (fun xs => match xs with
+        | [a0, a1] =>
+          ⌜a0 = selfPtr ∧ a1 = otherPtr⌝ ∗ ptsToU16 selfPtr dqSelf self.value ∗
+          ptsToU16 otherPtr dqOther other.value ∗ SpqrCpuStorageHwReady pl
+        | _ => ⌜False⌝)
+      (fun _ rs => match rs with
+        | [r0] =>
+          ⌜r0.truncate 16 = (GF16.divImpl self other).value⌝ ∗ ptsToU16 selfPtr dqSelf self.value ∗
+          ptsToU16 otherPtr dqOther other.value ∗ SpqrCpuStorageHwReady pl
+        | _ => ⌜False⌝)
+      (fun _ => by dsimp only [gf16DivImplReadySpec, aapcs64GprVals]; exact Entails.refl _)
+      (fun _ _ => by dsimp only [gf16DivImplReadySpec, aapcs64GprVals]; exact Entails.refl _) ?_
+    intro xs hlen
+    match xs with
+    | [a0, a1] =>
+      dsimp only
+      refine entails_pure_2nd fun ⟨h0, h1⟩ => ?_
+      subst a0; subst a1
+      rw [show SpqrCpuStorageHwReady pl = SpqrCpuStorageReadyAt pl 1#8 from rfl,
+        CpuCheck.spqrCpuStorageReadyAt_one_eq]
+      dsimp only [VerifiedLibraries.RustStd.Pure.ONCE_COMPLETE]
+      refine entails_pure_4th fun ⟨halign, hbnd⟩ => ?_
+      have halign4 : (pl.atomAddr storageAtom.id + 16#64).toNat % 4 = 0 :=
+        storage_add16_align4 halign hbnd
+      prog_inline; intro ab _
+      prog_enter; prog_pure_n 1; prog_load; prog_pure_n 5
+      refine wpOps_assert_erased (A := progArch arm64V4Arch .erased divProg (divBaseExt pl)
+        { tlsBase := 0#64 } (fun o _ => onExit o)) ?_ ?_
+      · change ((divSymAddr pl 0 &&& 3#64) == 0#64) = true
+        simp [divSymAddr, div_align4_and3 halign4]
+      prog_steps_block; prog_enter; prog_steps_block
+      have hpack := pack_storage_hw_ready pl halign hbnd
+      refine Entails.trans (by sep_apply hpack; sep_perm :
+        _ ⊢ (ctx' ∗ ptsToU16 selfPtr dqSelf self.value ∗ ptsToU16 otherPtr dqOther other.value ∗
+          SpqrCpuStorageHwReady pl ∗
+          ProofLib.Core.V5.midAllocaRes AtomSep.IPM.instIpmLogicAtomSep divL2Live.allocas ab)) ?_
+      refine div_block2_to_ret
+        (selfPtr := selfPtr) (otherPtr := otherPtr) (dqSelf := dqSelf) (dqOther := dqOther)
+        (self := self) (other := other)
+        (by rw [setWidth16_zext32, setWidth16_zext16])
+        (by rw [setWidth16_zext32, setWidth16_zext16])
+        hroRed rfl (Or.inr (Or.inl ⟨rfl, rfl, rfl⟩)) (Or.inl ⟨rfl, rfl, rfl⟩) fun r0 hr0 => ?_
+      refine Entails.trans ?_ (bupd_intro _)
+      dsimp only [matchGprList]
+      change _ ⊢ (ProofLib.Core.V5.midAllocaRes AtomSep.IPM.instIpmLogicAtomSep divL2Live.allocas ab ∗
+        (⌜r0.truncate 16 = (GF16.divImpl self other).value⌝ ∗
+          ptsToU16 selfPtr dqSelf self.value ∗ ptsToU16 otherPtr dqOther other.value ∗
+          SpqrCpuStorageHwReady pl))
+      sep_cancel
+  intro rb cap hsp hcap
+  refine Reaches.mono_pre (P' := ctx' ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗
+      (gf16DivImplReadySpec pl selfPtr otherPtr dqSelf dqOther self other).pre rb) ?_
+    (h_ctx' rb cap hsp hcap)
+  dsimp only [ctx', gf16DivImplReadySpec]
+  have hpm := CpuCheck.spqrCpuStorageReadyAt_one_pmull pl
+  sep_apply hpm
+  sep_perm
 
 theorem gf16_div_impl_init_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -755,7 +771,8 @@ theorem gf16_div_impl_init_atom_ok {onExit : ProcessOutcome → Prop} {pl : Link
     if s == 10 then 176 + hwcapStackNeed
     else if s == 7 then 128 + hwcapStackNeed
     else if s == 9 then 64 else 0
-  have hBaseSound := divBaseExt_sound (onExit := onExit) stackOf hpl hctx (by dsimp [stackOf]; omega)
+  have hBaseSound := divBaseExt_sound (onExit := onExit) stackOf hpl hctx (hdeps.pmull_ok rfl)
+    (by dsimp [stackOf]; omega)
   have hExtSound : Arm64ExtSound onExit ctx
       (divInitExt pl lseAddr dqLse lseFlag hwcapPre hwcapPost) stackOf .sysv := by
     unfold divInitExt
@@ -831,8 +848,9 @@ theorem gf16_div_impl_init_atom_ok {onExit : ProcessOutcome → Prop} {pl : Link
     · refine ⟨?_, rfl, rfl, halign, hbnd⟩
       change (pl.atomAddr storageAtom.id + 8#64) + 8#64 = pl.atomAddr storageAtom.id + 16#64
       rw [BitVec.add_assoc]; rfl
-    dsimp only [SpqrCpuStorageHwReady, SpqrCpuStorageReadyAt,
-      VerifiedLibraries.RustStd.Pure.ONCE_COMPLETE]
+    rw [show SpqrCpuStorageHwReady pl = SpqrCpuStorageReadyAt pl 1#8 from rfl,
+      CpuCheck.spqrCpuStorageReadyAt_one_eq]
+    dsimp only [VerifiedLibraries.RustStd.Pure.ONCE_COMPLETE]
     simp only [sepConj_assoc]
     refine entails_pure_4th fun ⟨_, _⟩ => ?_
     prog_steps_block
@@ -852,8 +870,9 @@ theorem gf16_div_impl_init_atom_ok {onExit : ProcessOutcome → Prop} {pl : Link
       fun r0 hr0 => ?_
     dsimp only [matchGprList]
     prog_reclaim
-    dsimp only [SpqrCpuStorageHwReady, SpqrCpuStorageReadyAt,
-      VerifiedLibraries.RustStd.Pure.ONCE_COMPLETE]
+    rw [show SpqrCpuStorageHwReady pl = SpqrCpuStorageReadyAt pl 1#8 from rfl,
+      CpuCheck.spqrCpuStorageReadyAt_one_eq]
+    dsimp only [VerifiedLibraries.RustStd.Pure.ONCE_COMPLETE]
     sep_cancel
 
 end V5Proof

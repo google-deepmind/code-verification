@@ -34,7 +34,7 @@ public section
 set_option autoImplicit false
 set_option linter.dupNamespace false
 
-open Arm64.Process (ElfImage ProcessExitsWith)
+open Arm64.Process (ElfImage MtState ProcessExitsWith)
 open CryptoVerification.SignalSession (
   CliElfAddrs CliReachesSampleNttStuckElf cliProcessInputs cliProgElf cliRunElf filesOf
   resolveCliElfAddrs
@@ -82,14 +82,16 @@ theorem disproof_of_runs
       cliRunElf elf addrs paFastInp0 = some (.exited 0 [] (filesOf paFiles0)))
     (hRun1 : ∀ {elf : ElfImage} {addrs : CliElfAddrs}, ElfFullValidElf addrs elf fs →
       SampleNttAddrsMatch addrs paSampleNttAddrs →
-      (∃ s0 out,
-        elf.loadState (cliProcessInputs paFastInp1) = .ok s0 ∧
-        ProcessExitsWith (cliProgElf addrs) s0 out ∧
-        out.signal = some 6 ∧
-        out.stdout ≠ []) ∧
+      (∃ cpu : Arm64.CpuProfile, cpu.Valid ∧
+        cpu.AuxvConsistent (cliProcessInputs paFastInp1).init.auxv ∧
+        ∃ s0 out,
+          elf.loadState (cliProcessInputs paFastInp1) cpu = .ok s0 ∧
+          ProcessExitsWith (cliProgElf addrs) (MtState.ofSingle s0) out ∧
+          out.signal = some 6 ∧
+          out.stdout ≠ []) ∧
       ¬ CliReachesSampleNttStuckElf elf addrs paFastInp1) :
     ¬ DY.Libsignal.Composed.Security.SignalSessionSecure mutantCliElfBytes := by
-  obtain ⟨⟨s0, out, hload, hexit, hsig, hstdout⟩, hNoStuck⟩ := hRun1 hv hsntt
+  obtain ⟨⟨cpu, hvalid, hauxv, s0, out, hload, hexit, hsig, hstdout⟩, hNoStuck⟩ := hRun1 hv hsntt
   exact not_signalSessionSecureKeygen_of_postboot_unmatched
     (ks := keygenSetup)
     (c0 := paCall0) (c1 := paCall1) (kpkChoice := .inl ()) (opkChoice := none)
@@ -99,7 +101,7 @@ theorem disproof_of_runs
     (by decide +kernel)
     (by decide +kernel)
     (hRunK0 hv) (hRunK1 hv) (hRun0 hv)
-    hload hexit
+    hload hvalid hauxv hexit
     (not_outcomeMatchesProcess_of_abort_stdout_ne_nil hsig hstdout)
     hNoStuck
 

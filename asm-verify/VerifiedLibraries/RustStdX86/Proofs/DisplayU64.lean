@@ -16,13 +16,12 @@ public import VerifiedLibraries.RustStdX86.Proofs.FmtWrite
 public import VerifiedLibraries.RustStdX86.Proofs.U64FmtInner
 
 import ProofLib.X86.Lowering.Cert
-import VerifiedLibraries.RustStdX86.Proofs.DropHandler
 import VerifiedLibraries.RustStdX86.Proofs.FmtLeaves
-import VerifiedLibraries.RustStdX86.Proofs.OnceCallTail
 import VerifiedLibraries.RustStdX86.Proofs.StdoutFmtChain
 import VerifiedLibraries.RustStdX86.Proofs.StepHelpers
 import VerifiedLibraries.RustStdX86.Proofs.StepExtras
 import VerifiedLibraries.RustStdX86.Proofs.StepExtrasW5
+import VerifiedLibraries.RustStdX86.Proofs.StepCommon
 
 /-!
 # Verified Tight-Stack `<u64 as core::fmt::Display>::fmt` (`VerifiedLibraries.RustStdX86.Proofs.DisplayU64`)
@@ -78,9 +77,18 @@ private theorem reaches_done_du {cfg : RunCfg} {pc : BitVec 64} {P : X86.SepProp
   X86.Reaches.mono_post (fun _ => X86.pure_sepConj_elim_left fun heq => heq ▸ h)
     (X86.Reaches.refl cfg pc P)
 
-private theorem bv64_sub_sub_du (x a b : BitVec 64) : x - a - b = x - (a + b) := by bv_omega
+private theorem bv64_sub_sub_du (x a b : BitVec 64) : x - a - b = x - (a + b) :=
+  bv64_sub_sub_const_eq x a b (a + b) rfl
 
-private theorem bv64_sub_add_du (x a b : BitVec 64) : x - a + b = x - (a - b) := by bv_omega
+private theorem bv64_sub_add_du (x a b : BitVec 64) : x - a + b = x - (a - b) :=
+  bv64_sub_add_const x a b (a - b) rfl
+
+private theorem bv64_20_sub_20_sub_du (k : Nat) (hk : k ≤ 20) :
+    (20#64 : BitVec 64) - BitVec.ofNat 64 (20 - k) = BitVec.ofNat 64 k := by
+  have h20 : (20#64 : BitVec 64) = BitVec.ofNat 64 k + BitVec.ofNat 64 (20 - k) := by
+    rw [← BitVec.ofNat_add, show k + (20 - k) = 20 by omega]
+  rw [h20, BitVec.sub_eq_add_neg, BitVec.add_assoc, ← BitVec.sub_eq_add_neg, BitVec.sub_self,
+    BitVec.add_zero]
 
 private theorem bupd_bind_du {P Q R : X86.SepProp}
     (h1 : P ⊢ |==> Q) (h2 : Q ⊢ |==> R) : P ⊢ |==> R :=
@@ -358,7 +366,7 @@ private theorem dispU64_part1_00_20 {runCfg : RunCfg} {pl : LinkPlacement}
   rw [show rb11.readReg64 .rbp + 0xffffffffffffffdc#64 = rsp0 - 44#64 by
         rw [show rb11.readReg64 .rbp = rsp0 - 8#64 by
               simp [rb11, rb0e, rb0b, rb07, rb06, rb04, rb01, readReg64_setRFlags, r64_write_eq_du]]
-        bv_omega] at s11
+        exact bv64_sub_add_neg_const rsp0 8#64 0x24#64 44#64] at s11
   refine step_bind_c_du (hSub 0x11 4 [0x48#8, 0x8d#8, 0x75#8, 0xdc#8] (by decide +kernel) (by decide +kernel) (by decide +kernel)) s11 (by sep_perm) ?_
   rw [BitVec.add_assoc, show (0x11#64 : BitVec 64) + BitVec.ofNat 64 [0x48#8, 0x8d#8, 0x75#8, 0xdc#8].length = 0x15#64 from rfl]
   let rb15 := rb11.writeReg64 .rsi (rsp0 - 44#64)
@@ -397,7 +405,8 @@ private theorem dispU64_part1_00_20 {runCfg : RunCfg} {pl : LinkPlacement}
 private theorem bv64_digits_addr_du (rsp0 : BitVec 64) (startIdx : Nat) :
     BitVec.ofNat 64 startIdx + (rsp0 - 8#64) + 0xffffffffffffffdc#64 =
     rsp0 - 44#64 + BitVec.ofNat 64 startIdx := by
-  have h : (rsp0 - 8#64) + 0xffffffffffffffdc#64 = rsp0 - 44#64 := by bv_omega
+  have h : (rsp0 - 8#64) + 0xffffffffffffffdc#64 = rsp0 - 44#64 :=
+    bv64_sub_add_neg_const rsp0 8#64 0x24#64 44#64
   rw [BitVec.add_comm (BitVec.ofNat 64 startIdx), BitVec.add_assoc,
       BitVec.add_comm (BitVec.ofNat 64 startIdx), ← BitVec.add_assoc, h]
 
@@ -840,10 +849,10 @@ private theorem stack_split_56_du (rsp0 : BitVec 64) (cap : Nat)
   have h2 := X86.ptsToUninit_add (addr := rsp0 - 56#64) (n := 12) (m := 20) (by decide)
   have h3 := X86.ptsToUninit_add (addr := rsp0 - 24#64) (n := 8) (m := 16) (by decide)
   have h4 := X86.ptsToUninit_add (addr := rsp0 - 16#64) (n := 8) (m := 8) (by decide)
-  rw [show rsp0 - 56#64 + 32#64 = rsp0 - 24#64 by bv_omega] at h1
-  rw [show rsp0 - 56#64 + 12#64 = rsp0 - 44#64 by bv_omega] at h2
-  rw [show rsp0 - 24#64 + 8#64 = rsp0 - 16#64 by bv_omega] at h3
-  rw [show rsp0 - 16#64 + 8#64 = rsp0 - 8#64 by bv_omega] at h4
+  rw [bv64_sub_add_const rsp0 56#64 32#64 24#64] at h1
+  rw [bv64_sub_add_const rsp0 56#64 12#64 44#64] at h2
+  rw [bv64_sub_add_const rsp0 24#64 8#64 16#64] at h3
+  rw [bv64_sub_add_const rsp0 16#64 8#64 8#64] at h4
   rw [h1, h2, h3, h4]
   exact X86.Entails.antisymm (by sep_perm) (by sep_perm)
 
@@ -856,15 +865,14 @@ private theorem stack_merge_56_du (rsp0 : BitVec 64) (cap : Nat)
   have h1 := X86.ptsToUninit_add (addr := rsp0 - 56#64) (n := 32) (m := 24) (by decide)
   have h3 := X86.ptsToUninit_add (addr := rsp0 - 24#64) (n := 8) (m := 16) (by decide)
   have h4 := X86.ptsToUninit_add (addr := rsp0 - 16#64) (n := 8) (m := 8) (by decide)
-  rw [show rsp0 - 56#64 + 32#64 = rsp0 - 24#64 by bv_omega] at h1
-  rw [show rsp0 - 24#64 + 8#64 = rsp0 - 16#64 by bv_omega] at h3
-  rw [show rsp0 - 16#64 + 8#64 = rsp0 - 8#64 by bv_omega] at h4
+  rw [bv64_sub_add_const rsp0 56#64 32#64 24#64] at h1
+  rw [bv64_sub_add_const rsp0 24#64 8#64 16#64] at h3
+  rw [bv64_sub_add_const rsp0 16#64 8#64 8#64] at h4
   rw [h1, h3, h4]
   exact X86.Entails.antisymm (by sep_perm) (by sep_perm)
 
 public section
 
-set_option maxHeartbeats 400000 in
 /-- Tight-stack proof of `<u64 as core::fmt::Display>::fmt` (24 instructions, 81 bytes),
     composing `u64::_fmt_inner` and `Formatter::pad_integral` directly into `FmtWrite.fmtArgOkFnSpec`.
     Stack budget: `Nat.max 320 (writeStrStackNeed + 64)`. -/
@@ -925,7 +933,7 @@ theorem displayU64_tight_fnSpecAt {runCfg : RunCfg} {tls : Option (BitVec 64)}
   have hRspGe64 : 64 ≤ rsp0.toNat := by
     dsimp only [rsp0]; have : 320 ≤ cap := Nat.le_trans (Nat.le_max_left _ _) hCap; omega
   have hAlign16_56 : X86.rspAligned16 (rsp0 - 56#64) := by
-    rw [show rsp0 - 56#64 = (rsp0 - 8#64) - 48#64 by bv_omega]
+    rw [← bv64_sub_sub_const_eq rsp0 8#64 48#64 56#64]
     have h8 : X86.rspAligned16 (rsp0 - 8#64) := rspAlignedEntry_sub8_aligned16 hAlign0 (by omega)
     exact rspAligned16_sub_aligned16 h8 (by decide) (by rw [bv64_toNat_sub_of_le (by omega)]; omega)
   have hRspGe8_56 : 8 ≤ (rsp0 - 56#64).toNat := by
@@ -1038,10 +1046,8 @@ theorem displayU64_tight_fnSpecAt {runCfg : RunCfg} {tls : Option (BitVec 64)}
     rw [hPres1.2.1]; simpa [rflags_df_writeReg64_du] using hDf20
   let digitsPtr := rsp0 - 44#64 + BitVec.ofNat 64 startIdx
   let digitsLen := BitVec.ofNat 64 (u64DecBytes v).length
-  have hDigitsLenSub : (20#64 : BitVec 64) - BitVec.ofNat 64 startIdx = digitsLen := by
-    apply BitVec.eq_of_toNat_eq
-    simp only [digitsLen, BitVec.toNat_sub, BitVec.toNat_ofNat, startIdx]
-    omega
+  have hDigitsLenSub : (20#64 : BitVec 64) - BitVec.ofNat 64 startIdx = digitsLen :=
+    bv64_20_sub_20_sub_du (u64DecBytes v).length hLenLe
   have hBufSplit : X86.ptsTo (rsp0 - 44#64) .full bufBs =
       (X86.ptsTo (rsp0 - 44#64) .full (bufBs.take startIdx) ∗
        X86.ptsTo digitsPtr .full (u64DecBytes v)) := by
@@ -1144,7 +1150,7 @@ theorem displayU64_tight_fnSpecAt {runCfg : RunCfg} {tls : Option (BitVec 64)}
     (prefixBs := bufBs.take startIdx) (digitsBs := u64DecBytes v) (startIdx := startIdx)
     (by rw [List.length_take, hBufLen, Nat.min_eq_left hStartLe])
     (by dsimp only [startIdx]; omega) hStartLe
-  rw [show rsp0 - 56#64 + 12#64 = rsp0 - 44#64 by bv_omega] at hReclaimBuf
+  rw [bv64_sub_add_const rsp0 56#64 12#64 44#64] at hReclaimBuf
   refine X86.Reaches.bupd_left
     (X86.Entails.trans (by sep_perm :
       _ ⊢ ((X86.ptsToUninit (rsp0 - 56#64) 12 ∗

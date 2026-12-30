@@ -43,6 +43,7 @@ import VerifiedLibraries.MuslRust
 import VerifiedLibraries.RustStd
 import GeneratedLean.CliAtoms
 import LibsignalBinary.Proofs.Common.V5Kit
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `libsignal_cli_ratchet::encrypt` Whole-Function V5 Proof (`Cli.RatchetEncrypt`)
@@ -60,6 +61,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Cli.RatchetEncrypt
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64 ProofLib
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
@@ -3041,9 +3043,14 @@ private theorem wpProgOps_call_otr_encrypt {onExit : ProcessOutcome → Prop} {p
         dsimp only [isPan] at hPan; cases hB : sendPanicsB (spqrDeps F K) (spqrHkdfWith F) otr.pqrState (coinsTapePad tape) with
         | false => rfl | true => rw [hB, Bool.or_true] at hPan; cases hPan
       sep_rw [ptsTo_lt_pow64 ptPtr dqPt pt]; v5_unpack; rename_i hptPow
+      have hDupAes : CliHwStorageInv pl ⊢ AtomSep.cpuAes ∗ CliHwStorageInv pl := by
+        conv => lhs; dsimp only [CliHwStorageInv, LibsignalBinary.Proofs.Crypto.Aes.CpuFeatures.AesHwStorageInv]; rw [AtomSep.pers_dup AtomSep.cpuAes]
+        dsimp only [CliHwStorageInv, LibsignalBinary.Proofs.Crypto.Aes.CpuFeatures.AesHwStorageInv]
+        sep_perm
+      sep_rw [hDupAes]
       refine ProofLib.Arm64.V5.wpProgOps_call_ext_gpr0 rfl
         (encCall_otr_encrypt m F K pops sops abortPre (ab 0) saOpt ao lap rap haddr (ab 0 + 1408#64) (ab 0 + 648#64) ptPtr nextPtr dqPt dqTape otr pt tape pa sa)
-        (xs := [ab 0 + 1408#64, ab 0 + 648#64, ptPtr, BitVec.ofNat 64 pt.length, lap, rap]) (F := PostOnly ∗ Frame) hMatch rfl ?_ ?_
+        (xs := [ab 0 + 1408#64, ab 0 + 648#64, ptPtr, BitVec.ofNat 64 pt.length, lap, rap]) (F := AtomSep.cpuAes ∗ PostOnly ∗ Frame) hMatch rfl ?_ ?_
       · dsimp only [gprPre, regsOfGpr, otrEncryptCoinsSpec]
         apply entails_pure_frame ⟨rfl, rfl, rfl, rfl, rfl, rfl, h1408Al, by omega, h648Al, h648Bnd, hptPow, hptLt, hpqrLe, hpanDom.1, hIdxNe, hterm, hNoPan, hsendPre, hpa, hsa⟩; sep_frame
       · dsimp only [gprPost0, regsOfGpr, otrEncryptCoinsSpec]; v5_unpack; rename_i pa1 sa1 aesSt hP; rcases hP with ⟨hpa1, hsa1, haes⟩

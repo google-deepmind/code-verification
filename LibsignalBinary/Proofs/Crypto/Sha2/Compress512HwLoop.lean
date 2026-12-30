@@ -100,7 +100,7 @@ abbrev sha512Atom := rNvNtNtCsdxtPBhYKizk_4sha26sha51212aarch64_sha38compressAto
 abbrev sha512KAtom := lanon_8c1b4bbc9369cabc944e4a236d43daeb_0Atom
 abbrev sha512Reaches (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (off : BitVec 64) (P : SepProp) (post : BitVec 64 → SepProp) : Prop :=
-  Reaches onExit (pl.atomAddr sha512Atom.id + off) (CodeAtomLoaded sha512Atom pl ∗ P) post
+  Reaches onExit (pl.atomAddr sha512Atom.id + off) (CodeAtomLoaded sha512Atom pl ∗ AtomSep.cpuSha512 ∗ P) post
 
 private abbrev kPairPts (ptr : BitVec 64) (idx : Nat) : SepProp :=
   ptsTo ptr .discarded (Arm64.leBytes128 (sha512KPair idx) ++ Arm64.leBytes128 (sha512KPair (idx + 1)))
@@ -254,7 +254,7 @@ private theorem aarch64_sha3_inner_step (iter : Nat) (kPtr x10Val x10Next : BitV
   sym_branch hbr
   · rw [hnext, show kPtr + 240#64 = (kPtr + 128#64) + 112#64 by
         simp only [AtomSep.atomAddr_add_off_add]]
-    exact hcont v8' v9' v10' v11' v12' v13'
+    exact Reaches.mono_pre (by sep_perm) (hcont v8' v9' v10' v11' v12' v13')
   · exfalso; rw [decide_eq_false_iff_not] at hbr; omega
 
 local macro "sha512_iter_step " i:num "," offPrev:term "," offCur:term "," xCur:term "," xNext:term ","

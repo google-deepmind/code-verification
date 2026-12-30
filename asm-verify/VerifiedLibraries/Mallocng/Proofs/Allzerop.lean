@@ -11,12 +11,9 @@ module
 
 public import VerifiedLibraries.Mallocng.Proofs.Malloc
 public import VerifiedLibraries.Mallocng.Proofs.Realloc
-import VerifiedLibraries.Mallocng.Proofs.ShallowHelpers
 import VerifiedLibraries.Mallocng.Generated.CallocAllzeropDecomp
 import VerifiedLibraries.Mallocng.Generated.MallocAllzeropDecomp
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Arm64.V4.Arm64ErasedSteps
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
 
 /-!
@@ -30,7 +27,7 @@ Provides:
 2. Pure characterization `allzeropGroupResult g` and `slottedOpenIdStepAt_allzerop_zero` showing
    that `malloc(req)` for `1 ≤ req ≤ CALLOC_ALLZEROP_ZERO_MAX` (`10,908`, `sc ≤ 33`) always lands
    in a slotted group whose stride satisfies `allzeropGroupResult g = 0#64`.
-3. ProofLib V4 verification of both the weak stub `mallocng_calloc_malloc_allzeropAtom`
+3. ProofLib V5 verification of both the weak stub `mallocng_calloc_malloc_allzeropAtom`
    (`mov w0, #0; ret`) and the strong `malloc_allzeropAtom` (`0x00 .. 0x168`), plus
    `@[fn_spec "__malloc_allzerop"]`.
 -/
@@ -41,10 +38,8 @@ public section
 
 namespace VerifiedLibraries.Mallocng
 
-open VerifiedLibraries.Mallocng.ShallowHelpers
-
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
-open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.Mallocng.Generated.CallocAllzeropDecomp
 open VerifiedLibraries.Mallocng.Generated.MallocAllzeropDecomp
 
@@ -328,30 +323,35 @@ private theorem mallocng_calloc_malloc_allzerop_pure_ok {onExit : ProcessOutcome
     {ctx : SepProp} [SepPersistent ctx] {pl : LinkPlacement}
     (hcode : ctx ⊢ CodeAtomLoaded mallocng_calloc_malloc_allzeropAtom pl) :
     AbiCallOk onExit (pl.atomAddr mallocng_calloc_malloc_allzeropAtom.id) ctx weakAllzeropPureSpec := by
-  let envCtx : Arm64EnvCtx :=
-    { symAddr := fun _ => 0#64, calls := fun _ _ _ => False, callsInd := fun _ _ _ => False,
+  let ext : Arm64EnvCtx :=
+    { symAddr := fun _ => pl.atomAddr mallocng_calloc_malloc_allzeropAtom.id
+      calls := fun _ _ _ => False
+      callsInd := fun _ _ _ => False
       callConvs := callocAllzerop_ccTable }
   let v4Spec : V4CallSpec SepProp :=
     { cc := 0
-      pre := fun _ => emp
+      pre := fun args => match args with | [.int .w64 _] => emp | _ => ⌜False⌝
       post := fun _ rets => ⌜rets = [.int .w64 0#64]⌝ }
   have hVen : ctx ⊢ ABI.V2.AtomVeneersLoaded mallocng_calloc_malloc_allzeropAtom pl :=
     Entails.trans (by sep_frame : ctx ⊢ emp)
       (ABI.V2.atomVeneersLoaded_of_noCallRelocs (atom := mallocng_calloc_malloc_allzeropAtom) (pl := pl) (by decide))
-  have hLower := callocAllzerop_lowerSound onExit pl ctx envCtx hcode hVen
-  refine abiCallOk_of_v4_noTpidr_noAllocas (v4Spec := v4Spec) rfl (Nat.le_refl 0)
+  have hOk := abiCallOk_of_singleMidFn_noTpidr (onExit := onExit) (ctx := ctx)
+    (ext := ext) (stackOf := fun _ => 0) (flavor := .sysv) (sym := 0) (ccId := 0)
+    (fn := callocAllzerop_l2) (spec := v4Spec)
+    (fun _ _ _ _ _ h => False.elim h) rfl rfl
+    (fun envCtx _ _ _ _ => callocAllzerop_lowerSound onExit pl ctx envCtx hcode hVen)
+    fun args => by
+      dsimp only [v4Spec]; split
+      · prog_inline; intro ab _; prog_enter; prog_steps; sep_frame
+      · exact pure_elim False.elim
+  exact AbiCallOk.conseq (spec := V4CallSpec.toAbiSpec callocAllzerop_cc 0 v4Spec) (Nat.le_refl 0)
     (fun _ => Entails.refl _)
     (fun _ rb' => by
       change ⌜[Val.int .w64 rb'.x0] = [Val.int .w64 0#64]⌝ ⊢ ⌜rb'.x0 = 0#64⌝
       refine pure_elim fun h => ?_
       have hx0 : rb'.x0 = 0#64 := by simpa using h
       exact pure_intro hx0)
-    hLower fun args _ => ?_
-  wp_erased_enter_l2
-  wp_erased_pure
-  wp_erased_term
-  dsimp only [v4Spec]
-  sep_frame
+    hOk
 
 /-- Weak `allzerop` stub (`mallocng_calloc_malloc_allzeropAtom`: `0x00: mov w0, #0; 0x04: ret`)
     unconditionally returns `0#64` for every `(ptr, req)`. -/
@@ -389,7 +389,7 @@ theorem mallocng_calloc_malloc_allzerop_sym_ok {onExit : ProcessOutcome → Prop
   rw [hsym]
   exact mallocng_calloc_malloc_allzerop_atom_ok heap block ptr req physAvail slotsAvail hcode
 
-/-! ## 4. Strong `malloc_allzeropAtom` Proof (`0x00 .. 0x168`) via ProofLib V4 -/
+/-! ## 4. Strong `malloc_allzeropAtom` Proof (`0x00 .. 0x168`) via ProofLib V5 -/
 
 private theorem and_0xf_zero_allzerop {v : BitVec 64} (h : v.toNat % 16 = 0) :
     v &&& 0xf#64 = 0#64 := by
@@ -403,10 +403,6 @@ private theorem az_bv64_page_add_lo12 (a : BitVec 64) :
   have h2 : a &&& 0xfff#64 = Arm64.Obj.lo12Of a := rfl
   rw [h1, h2]
   exact add_pageOf_lo12Of a
-
-private theorem bv64_add_neg4 (p : BitVec 64) : p + 0xfffffffffffffffc#64 = p - 4#64 := by bv_omega
-private theorem bv64_add_neg3 (p : BitVec 64) : p + 0xfffffffffffffffd#64 = p - 3#64 := by bv_omega
-private theorem bv64_add_neg2 (p : BitVec 64) : p + 0xfffffffffffffffe#64 = p - 2#64 := by bv_omega
 
 private theorem bv64_ashr32_shl32_of_lt48 {n : Nat} (h : n < 48) :
     (BitVec.ofNat 64 n <<< 32).sshiftRight 32 =
@@ -497,52 +493,79 @@ private theorem malloc_allzerop_open_ro_atom_ok_at {vg : VaGranularity}
     (allocId : Nat) (ptr : BitVec 64) (req physBudget slotsBudget : Nat) :
     AbiCallOk onExit (pl.atomAddr malloc_allzeropAtom.id) ctx
       (mallocAllzeropOpenRoSpecAt vg γ pl st retiredIds allocId ptr req physBudget slotsBudget) := by
-  let envCtx : Arm64EnvCtx :=
+  let ext : Arm64EnvCtx :=
     { symAddr := fun sym =>
         if sym == 0 then pl.atomAddr malloc_contextAtomId
         else if sym == 1 then pl.atomAddr malloc_size_classesAtomId
-        else 0#64
+        else pl.atomAddr malloc_allzeropAtom.id
       calls := fun _ _ _ => False
       callsInd := fun _ _ _ => False
       callConvs := mallocAllzerop_ccTable }
   have hVen : ctx ⊢ ABI.V2.AtomVeneersLoaded malloc_allzeropAtom pl :=
     Entails.trans (by sep_frame : ctx ⊢ emp)
       (ABI.V2.atomVeneersLoaded_of_noCallRelocs (atom := malloc_allzeropAtom) (pl := pl) (by decide))
-  have hLower := mallocAllzerop_lowerSoundWith onExit pl ctx envCtx hcode hVen (by
-    intro desc hd
-    simp only [mallocAllzerop_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
-    rcases hd with rfl | rfl <;>
-      simp [envCtx, LinkPlacement.resolveTarget, LinkPlacement.targetBase])
-  let postV4 : MachineRegs → List Val → SepProp := fun _ rets =>
+  let postV5 : List Val → SepProp := fun rets =>
     ∃ₛ (gPos : Nat) (hgPos : gPos < st.groups.length)
        (idx : Nat) (hidx : idx < (st.groups[gPos]'hgPos).slots.length) (off : Nat),
       ⌜(st.groups[gPos]'hgPos).slots[idx]'hidx = .userAlloc allocId req off ∧
         rets = [.int .w64 (allzeropGroupResult (st.groups[gPos]'hgPos))]⌝ ∗
       MallocngBlockWithId γ allocId ptr req ∗
       mmapOpenHeapSepAt vg γ pl st retiredIds physBudget slotsBudget
-  refine abiCallOk_of_v4_noTpidrWith_rb (post := postV4) (Nat.le_refl 0)
-    (fun rb rb' _ => by
-      change postV4 rb [Val.int .w64 rb'.x0] ⊢ _
-      dsimp only [postV4, mallocAllzeropOpenRoSpecAt, mallocAllzeropOpenSpecAt]
+  let v4Spec : V4CallSpec SepProp :=
+    { cc := 0
+      pre := fun args =>
+        match args with
+        | [.int .w64 x0] =>
+          RODataAtomLoaded malloc_size_classesAtom pl ∗
+          ⌜x0 = ptr ∧ Pure.MallocngStateInv st⌝ ∗
+          MallocngBlockWithId γ allocId ptr req ∗
+          mmapOpenHeapSepAt vg γ pl st retiredIds physBudget slotsBudget
+        | _ => ⌜False⌝
+      post := fun _ rets => postV5 rets }
+  refine AbiCallOk.conseq (spec := V4CallSpec.toAbiSpec mallocAllzerop_cc 0 v4Spec) (Nat.le_refl 0)
+    (fun _ => Entails.refl _)
+    (fun _ rb' => by
+      change postV5 [Val.int .w64 rb'.x0] ⊢ _
+      dsimp only [postV5, mallocAllzeropOpenRoSpecAt, mallocAllzeropOpenSpecAt]
       refine sepExists_mono fun gPos => sepExists_mono fun hgPos =>
         sepExists_mono fun idx => sepExists_mono fun hidx => sepExists_mono fun off => ?_
       refine pure_sepConj_elim_left fun ⟨hsl, hret⟩ => ?_
       have hx0 : rb'.x0 = allzeropGroupResult (st.groups[gPos]'hgPos) := by simpa using hret
       exact pure_sepConj_intro_left ⟨hsl, hx0⟩ (Entails.refl _))
-    hLower fun rb0 ab _ => ?_
-  change ((RODataAtomLoaded malloc_size_classesAtom pl ∗
-      ⌜rb0.x0 = ptr ∧ Pure.MallocngStateInv st⌝ ∗
+    (abiCallOk_of_singleMidFn_noTpidr (onExit := onExit) (ctx := ctx)
+      (ext := ext) (stackOf := fun _ => 0) (flavor := .sysv) (sym := 2) (ccId := 0)
+      (fn := mallocAllzerop_l2) (spec := v4Spec)
+      (fun _ _ _ _ _ h => False.elim h) rfl rfl
+      (fun envCtx hSym _ _ _ =>
+        mallocAllzerop_lowerSound onExit pl ctx envCtx hcode hVen (by
+          intro desc hd
+          simp only [mallocAllzerop_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
+          rcases hd with rfl | rfl <;>
+            simp [hSym, ext, LinkPlacement.resolveTarget, LinkPlacement.targetBase]))
+      fun args => ?_)
+  dsimp only [v4Spec]; split
+  rotate_left
+  · exact pure_elim False.elim
+  rename_i x0
+  prog_inline; intro ab _
+  let bctx : MidBlockCtx arm64V4Arch .erased :=
+    { prog := MidProg.add MidProg.empty 2 { fn := mallocAllzerop_l2, cc := 0 }
+      ext := ext
+      cfg := { tlsBase := 0#64 }
+      onExit := fun out _ => onExit out
+      fn := mallocAllzerop_l2
+      ab := ab
+      post := postV5
+      tailPost := postV5 }
+  change (RODataAtomLoaded malloc_size_classesAtom pl ∗
+      ⌜x0 = ptr ∧ Pure.MallocngStateInv st⌝ ∗
       MallocngBlockWithId γ allocId ptr req ∗
-      mmapOpenHeapSepAt vg γ pl st retiredIds physBudget slotsBudget) ∗ emp) ⊢
-    wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } mallocAllzerop_l2 ab
-      (fun rets => |==> (emp ∗ postV4 rb0 rets))
-      (fun rets => |==> (emp ∗ postV4 rb0 rets))
-      (fun out _ => onExit out) 0 [Val.int .w64 rb0.x0]
-  rw [sepConj_emp]
+      mmapOpenHeapSepAt vg γ pl st retiredIds physBudget slotsBudget) ⊢
+    bctx.wpBlk 0 [.int .w64 x0]
   simp only [MallocngBlockWithId, sepExists_sepConj_left, sepExists_sepConj_right]
   refine sepExists_elim fun info => ?_
   refine Entails.trans (by sep_perm : _ ⊢
-      ⌜rb0.x0 = ptr ∧ Pure.MallocngStateInv st⌝ ∗
+      ⌜x0 = ptr ∧ Pure.MallocngStateInv st⌝ ∗
       ⌜ptr ≠ 0#64 ∧ ptr.toNat % 16 = 0 ∧ ptr.toNat + req ≤ 2 ^ 64 ∧
         info.ptr = ptr ∧ info.reqSize = req⌝ ∗
       (RODataAtomLoaded malloc_size_classesAtom pl ∗
@@ -705,17 +728,11 @@ private theorem malloc_allzerop_open_ro_atom_ok_at {vg : VaGranularity}
     sep_frame
   -- Shared block 21 (`ret [0]`):
   have hBlk21 : ∀ rv : BitVec 64, rv = allzeropGroupResult g →
-      Active ⊢ wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } mallocAllzerop_l2 ab
-        (fun rets => |==> (emp ∗ postV4 rb0 rets))
-        (fun rets => |==> (emp ∗ postV4 rb0 rets))
-        (fun out _ => onExit out) 21 [.int .w64 rv] := by
+      Active ⊢ bctx.wpBlk 21 [.int .w64 rv] := by
     intro rv hrv
-    wp_erased_enter_l2
-    wp_erased_term
-    refine Entails.trans ?_ (bupd_intro _)
-    rw [emp_sepConj]
-    change Active ⊢ postV4 rb0 [.int .w64 rv]
-    dsimp only [postV4]
+    prog_enter; prog_steps
+    change Active ⊢ postV5 [.int .w64 rv]
+    dsimp only [postV5]
     refine Entails.trans hRepack ?_
     refine Entails.trans ?_ (sepExists_intro _ gPos)
     refine Entails.trans ?_ (sepExists_intro _ hgPos)
@@ -725,13 +742,10 @@ private theorem malloc_allzerop_open_ro_atom_ok_at {vg : VaGranularity}
     exact pure_sepConj_intro_left ⟨hsl, by rw [hrv]⟩ (Entails.refl _)
   refine Entails.trans hUnpack ?_
   -- Block 0 (`ands x4, x0, #0xf; b.ne 0x58`):
-  wp_erased_enter_l2
-  wp_erased_pure
-  wp_erased_term
-  rw [and_0xf_zero_allzerop hptr_al]
-  simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
+  prog_steps_block
+  prog_branch_false by rw [and_0xf_zero_allzerop hptr_al]; decide
   -- Block 1 (IB header loads `ptr - 4`, `ptr - 3`, `ptr - 2`):
-  wp_erased_enter_l2
+  prog_enter
   have hib_split :
       ptsTo (ptr - 4#64) .full (Pure.ibHeaderBytes idx remSlack offset16) =
         (ptsToU8 (ptr - 4#64) .full 0#8 ∗
@@ -754,31 +768,18 @@ private theorem malloc_allzerop_open_ro_atom_ok_at {vg : VaGranularity}
        ActiveNoIb) := by
     dsimp only [Active, ActiveNoIb]; rw [hib_split]; ac_rfl
   refine Entails.trans (Entails.of_eq hActive_ib) ?_
-  wp_erased_pure
-  refine wpOps_load_u8_erased (addr := ptr - 4#64) (by exact bv64_add_neg4 ptr) ?_
-  refine Entails.trans (Q := ptsToU8 (ptr - 3#64) .full (Pure.ibHdrByte idx remSlack) ∗
-      (ptsToU8 (ptr - 4#64) .full 0#8 ∗
-        ptsToU16 (ptr - 2#64) .full (BitVec.ofNat 16 offset16) ∗ ActiveNoIb)) (by sep_perm) ?_
-  wp_erased_pure
-  refine wpOps_load_u8_erased (addr := ptr - 3#64) (by exact bv64_add_neg3 ptr) ?_
-  refine Entails.trans (Q := ptsToU16 (ptr - 2#64) .full (BitVec.ofNat 16 offset16) ∗
-      (ptsToU8 (ptr - 4#64) .full 0#8 ∗
-        ptsToU8 (ptr - 3#64) .full (Pure.ibHdrByte idx remSlack) ∗ ActiveNoIb)) (by sep_perm) ?_
-  wp_erased_pure
-  refine wpOps_load_u16_erased (addr := ptr - 2#64) (by exact bv64_add_neg2 ptr) ?_
+  prog_steps_block
   refine Entails.trans (by rw [hActive_ib]; sep_perm : _ ⊢ Active) ?_
-  wp_erased_pure
-  wp_erased_term
-  have hb0_eq : (BitVec.zeroExtend 32 (0#8) == 0#32) = true := rfl
-  rw [hb0_eq]; simp only [↓reduceIte]
-  rw [bv32_zext8_and1f_ibHdr hidx_lt32]
   have hw1_idx : (BitVec.ofNat 32 idx).zeroExtend 64 = BitVec.ofNat 64 idx := by
     apply BitVec.eq_of_toNat_eq; simp [BitVec.zeroExtend, Nat.mod_eq_of_lt (by omega : idx < 2 ^ 32)]
   have hw2_off : (BitVec.ofNat 16 offset16).zeroExtend 64 = BitVec.ofNat 64 offset16 := by
     apply BitVec.eq_of_toNat_eq; simp [BitVec.zeroExtend, Nat.mod_eq_of_lt (by omega : offset16 < 65536)]
-  rw [hw1_idx, hw2_off]
+  have harg1 : (BitVec.zeroExtend 32 (Pure.ibHdrByte idx remSlack) &&& 31#32).zeroExtend 64 = BitVec.ofNat 64 idx := by
+    rw [bv32_zext8_and1f_ibHdr hidx_lt32]; exact hw1_idx
+  change Active ⊢ bctx.wpBlk 5 [Val.int .w64 ptr, Val.int .w64 _, Val.int .w64 _]
+  rw [harg1, hw2_off]
   -- Block 5 (`g = ptr + (-16 - (offset16 << 4))`, load `meta = [g]`, load `meta->mem = [meta + 16]`):
-  wp_erased_enter_l2
+  prog_enter
   have hlsl_off :
       ((BitVec.ofNat 64 offset16).truncate 32 <<< 4).signExtend 64 =
         BitVec.ofNat 64 (16 * offset16) := by
@@ -805,54 +806,25 @@ private theorem malloc_allzerop_open_ro_atom_ok_at {vg : VaGranularity}
       rw [hptr]; unfold Pure.GroupDesc.slotAddr
       rw [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.add_assoc 16, ← hmul16]
     rw [hp_g]; bv_omega
-  wp_erased_pure
-  refine Entails.trans (Q := ptsToU64 g.groupAddr .full g.metaAddr ∗ _)
-    (by dsimp only [Active]; sep_perm) ?_
-  refine wpOps_load_u64_erased (addr := g.groupAddr) (by
-    change ptr + (0xfffffffffffffff0#64 -
-      ((BitVec.ofNat 64 offset16).truncate 32 <<< 4).signExtend 64) = _
-    rw [hlsl_off, hptr_grp]) ?_
-  wp_erased_pure
-  refine Entails.trans (Q := ptsToU64 (g.metaAddr + 16#64) .full g.groupAddr ∗ _)
-    (by sep_perm) ?_
-  refine wpOps_load_u64_erased (addr := g.metaAddr + 16#64) rfl ?_
-  refine Entails.trans (by dsimp only [Active]; sep_perm : _ ⊢ Active) ?_
-  wp_erased_pure
-  rw [hlsl_off, hptr_grp, beq_self_eq_true]
-  wp_erased_term
+  dsimp only [Active]
+  prog_steps_block
+  simp only [hlsl_off, hptr_grp]
+  prog_branch_true by simp
   -- Block 7 (`ldrb w5, [x0, #0x20]; cmp idx, lastIdx; b.gt`):
   have hlast_lt32 : g.lastIdx < 32 := hsf.last_lt32
   have hidx_le_last : idx ≤ g.lastIdx := Nat.le_trans hsf.idx_le_act hsf.act_le_last
-  wp_erased_enter_l2
-  wp_erased_pure
-  refine Entails.trans (Q := ptsToU8 (g.metaAddr + 32#64) .full (flags.extractLsb' 0 8) ∗ _) (by
-    dsimp only [Active]
-    rw [realloc_ptsToU64_eq_u8_rest (g.metaAddr + 32#64) .full flags]
-    sep_perm) ?_
-  refine wpOps_load_u8_erased (addr := g.metaAddr + 32#64) rfl ?_
-  refine Entails.trans (by
-    dsimp only [Active]
-    rw [realloc_ptsToU64_eq_u8_rest (g.metaAddr + 32#64) .full flags]
-    sep_perm : _ ⊢ Active) ?_
-  wp_erased_pure
-  wp_erased_term
-  rw [bv32_zext8_and1f_flags hlast_lt32]
+  prog_steps_block
+  have htr8_eq : flags.truncate 8 = flags.extractLsb' 0 8 := by
+    apply BitVec.eq_of_toNat_eq; simp [BitVec.truncate, BitVec.extractLsb']
   have hsgt_false : BitVec.slt (BitVec.ofNat 32 g.lastIdx)
       ((BitVec.ofNat 64 idx).truncate 32) = false := by
     have htr : (BitVec.ofNat 64 g.lastIdx).truncate 32 = BitVec.ofNat 32 g.lastIdx := by
       apply BitVec.eq_of_toNat_eq; simp [BitVec.truncate]
     rw [← htr]
     exact slt32_ofNat_false_of_le (by omega) (by omega) hidx_le_last
-  rw [hsgt_false]; simp only [Bool.false_eq_true, ↓reduceIte]
+  prog_branch_false by rw [htr8_eq, bv32_zext8_and1f_flags hlast_lt32]; exact hsgt_false
   -- Block 8 (`availMask` bit check):
-  wp_erased_enter_l2
-  wp_erased_pure
-  refine Entails.trans (Q := ptsToU32 (g.metaAddr + 24#64) .full g.availMask ∗ _)
-    (by dsimp only [Active]; sep_perm) ?_
-  refine wpOps_load_u32_erased (addr := g.metaAddr + 24#64) rfl ?_
-  refine Entails.trans (by dsimp only [Active]; sep_perm : _ ⊢ Active) ?_
-  wp_erased_pure
-  wp_erased_term
+  prog_steps_block
   have hav_bit0 :
       ((g.availMask >>> (((BitVec.ofNat 64 idx).truncate 32).toNat % 32)).zeroExtend 64 &&& 1#64) = 0#64 := by
     apply BitVec.eq_of_toNat_eq
@@ -870,16 +842,9 @@ private theorem malloc_allzerop_open_ro_atom_ok_at {vg : VaGranularity}
     rw [show (1#64 : BitVec 64).toNat = 2 ^ 1 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod,
       show 2 ^ 1 = 2 from rfl, hmod, hsf.avail_false]
     rfl
-  rw [hav_bit0]; simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
+  prog_branch_false by rw [hav_bit0]; decide
   -- Block 9 (`freedMask` bit check):
-  wp_erased_enter_l2
-  wp_erased_pure
-  refine Entails.trans (Q := ptsToU32 (g.metaAddr + 28#64) .full g.freedMask ∗ _)
-    (by dsimp only [Active]; sep_perm) ?_
-  refine wpOps_load_u32_erased (addr := g.metaAddr + 28#64) rfl ?_
-  refine Entails.trans (by dsimp only [Active]; sep_perm : _ ⊢ Active) ?_
-  wp_erased_pure
-  wp_erased_term
+  prog_steps_block
   have hfr_bit0 :
       ((g.freedMask >>> (((BitVec.ofNat 64 idx).truncate 32).toNat % 32)).zeroExtend 64 &&& 1#64) = 0#64 := by
     apply BitVec.eq_of_toNat_eq
@@ -897,25 +862,13 @@ private theorem malloc_allzerop_open_ro_atom_ok_at {vg : VaGranularity}
     rw [show (1#64 : BitVec 64).toNat = 2 ^ 1 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod,
       show 2 ^ 1 = 2 from rfl, hmod, hsf.freed_false]
     rfl
-  rw [hfr_bit0]; simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
+  prog_branch_false by rw [hfr_bit0]; decide
   -- Block 10 (`secret` comparison between `metaArea.base` and `malloc_context`):
   have hpage_ma : g.metaAddr &&& 0xfffffffffffff000#64 = ma.base := by
     dsimp only [g]; rw [hmeta_eq]
     exact realloc_page_and_of_lt4096 hma_al (by omega) (by omega)
-  wp_erased_enter_l2
-  wp_erased_pure
-  refine Entails.trans (Q := ptsToU64 (pl.atomAddr malloc_contextAtom.id) .full st.secret ∗ _)
-    (by dsimp only [Active]; sep_perm) ?_
-  refine wpOps_load_u64_erased (addr := pl.atomAddr malloc_contextAtom.id) (by
-    change ((pl.atomAddr malloc_contextAtom.id &&& 0xfffffffffffff000#64) +
-      (pl.atomAddr malloc_contextAtom.id &&& 0xfff#64)) = _
-    exact az_bv64_page_add_lo12 _) ?_
-  refine Entails.trans (Q := ptsToU64 ma.base .full st.secret ∗ _) (by sep_perm) ?_
-  refine wpOps_load_u64_erased (addr := ma.base) (by exact hpage_ma) ?_
-  refine Entails.trans (by dsimp only [Active]; sep_perm : _ ⊢ Active) ?_
-  wp_erased_pure
-  wp_erased_term
-  simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
+  prog_steps_block
+  prog_branch_false by simp
   -- Block 11 (`ldrh w3, [x0, #0x20]; ubfx sc; cmp sc, #0x2f; b.hi 18`):
   have hsc_lt64 : g.sc < 64 := by
     rcases hsf.sc_cases with h | h
@@ -939,27 +892,19 @@ private theorem malloc_allzerop_open_ro_atom_ok_at {vg : VaGranularity}
       simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : offset16 < 2 ^ 32)]; omega
     simp [hmsb, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : offset16 < 2 ^ 32),
       Nat.mod_eq_of_lt (by omega : offset16 < 2 ^ 64)]
-  wp_erased_enter_l2
-  wp_erased_pure
-  refine Entails.trans (Q := ptsToU16 (g.metaAddr + 32#64) .full (flags.extractLsb' 0 16) ∗ _) (by
-    dsimp only [Active]
-    rw [realloc_ptsToU64_eq_u16_rest (g.metaAddr + 32#64) .full flags]
-    sep_perm) ?_
-  refine wpOps_load_u16_erased (addr := g.metaAddr + 32#64) rfl ?_
-  refine Entails.trans (by
-    dsimp only [Active]
-    rw [realloc_ptsToU64_eq_u16_rest (g.metaAddr + 32#64) .full flags]
-    sep_perm : _ ⊢ Active) ?_
-  wp_erased_pure
-  wp_erased_term
-  rw [hubfx_sc]
+  prog_steps_block
+  conv => lhs; rw [realloc_ptsToU64_eq_u16_rest (g.metaAddr + 32#64) .full flags]
+  prog_load
+  conv => lhs; rw [← realloc_ptsToU64_eq_u16_rest (g.metaAddr + 32#64) .full flags]
+  prog_steps_block
+  simp only [hubfx_sc]
   rcases hsf.sc_cases with hsc48 | hsc63
   · -- Case `g.sc < 48`: `ugt sc 47 = false` -> Block 12!
     have hugt_false : BitVec.ult 0x2f#32 ((BitVec.ofNat 64 g.sc).truncate 32) = false := by
       simp only [BitVec.ult, BitVec.truncate, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
         Nat.mod_eq_of_lt (by omega : g.sc < 2 ^ 64),
         Nat.mod_eq_of_lt (by omega : g.sc < 2 ^ 32), decide_eq_false_iff_not]; omega
-    rw [hugt_false]; simp only [Bool.false_eq_true, ↓reduceIte]
+    prog_branch_false by exact hugt_false
     have ⟨hu_lo, hu_hi⟩ := hsf.sc48_offset_bounds (hinv.single_mmap_sc_ge28 g hg_mem) hsc48
     let u := Pure.sizeClassUnits g.sc
     have hu_lt16 : u < 65536 := by
@@ -986,39 +931,31 @@ private theorem malloc_allzerop_open_ro_atom_ok_at {vg : VaGranularity}
       apply BitVec.eq_of_toNat_eq; simp [BitVec.zeroExtend, Nat.mod_eq_of_lt hu_lt16]
     have hu_ze32 : (BitVec.ofNat 16 u).zeroExtend 32 = BitVec.ofNat 32 u := by
       apply BitVec.eq_of_toNat_eq; simp [BitVec.zeroExtend, Nat.mod_eq_of_lt hu_lt16]
+    have hsym1 : (progArch arm64V4Arch .erased bctx.prog bctx.ext bctx.cfg bctx.onExit).symAddr bctx.ext 1 =
+        pl.atomAddr malloc_size_classesAtomId := rfl
     -- Block 12 (load `size_classes[sc]`, check `offset16 >= idx * u`):
-    wp_erased_enter_l2
-    wp_erased_pure
-    refine wpOps_load_u16_erased
-      (addr := pl.atomAddr malloc_size_classesAtomId + BitVec.ofNat 64 (2 * g.sc)) (by
-        change ((pl.atomAddr malloc_size_classesAtomId &&& 0xfffffffffffff000#64) +
-          (pl.atomAddr malloc_size_classesAtomId &&& 0xfff#64)) +
-          (((BitVec.ofNat 64 g.sc).truncate 32).signExtend 64 <<< 1) = _
-        rw [az_bv64_page_add_lo12, bv64_sext32_shl1_of_lt48 hsc48]) ?_
-    wp_erased_pure
-    wp_erased_term
-    rw [hu_ze32, hu_ze, bv64_ashr32_shl32_of_lt48 hsc48]
+    prog_steps_block
+    simp only [hsym1, bv64_sext32_shl1_of_lt48 hsc48]
+    prog_steps_block
     have hmul_iu32 : (BitVec.ofNat 64 idx).truncate 32 * BitVec.ofNat 32 u = BitVec.ofNat 32 (idx * u) := by
       apply BitVec.eq_of_toNat_eq
       simp [BitVec.truncate, BitVec.toNat_mul,
         Nat.mod_eq_of_lt (by omega : idx < 2 ^ 32), Nat.mod_eq_of_lt (by omega : u < 2 ^ 32),
         Nat.mod_eq_of_lt (by omega : idx * u < 2 ^ 32)]
-    rw [hmul_iu32]
+    simp only [hu_ze32, hu_ze, bv64_ashr32_shl32_of_lt48 hsc48, hmul_iu32]
     have hslt_u_false : BitVec.slt ((BitVec.ofNat 64 offset16).truncate 32) (BitVec.ofNat 32 (idx * u)) = false := by
       have htr : (BitVec.ofNat 64 (idx * u)).truncate 32 = BitVec.ofNat 32 (idx * u) := by
         apply BitVec.eq_of_toNat_eq; simp [BitVec.truncate]
       rw [← htr]
       exact slt32_ofNat_false_of_le (Nat.lt_of_le_of_lt hiu_le (Nat.lt_trans hiu1_lt (by decide)))
         (by omega) hu_lo
-    rw [hslt_u_false]; simp only [Bool.false_eq_true, ↓reduceIte]
+    prog_branch_false by exact hslt_u_false
     have hmul_iu64 : (BitVec.ofNat 32 (idx * u)).zeroExtend 64 = BitVec.ofNat 64 (idx * u) := by
       apply BitVec.eq_of_toNat_eq
       simp [BitVec.zeroExtend, Nat.mod_eq_of_lt (by omega : idx * u < 2 ^ 32)]
-    rw [hmul_iu64]
+    simp only [hmul_iu64]
     -- Block 13 (check `offset16 < (idx + 1) * u`):
-    wp_erased_enter_l2
-    wp_erased_pure
-    wp_erased_term
+    prog_steps_block
     have hadd_iu32 :
         (BitVec.ofNat 64 u).truncate 32 + (BitVec.ofNat 64 (idx * u)).truncate 32 =
           (BitVec.ofNat 64 ((idx + 1) * u)).truncate 32 := by
@@ -1027,41 +964,30 @@ private theorem malloc_allzerop_open_ro_atom_ok_at {vg : VaGranularity}
       simp [BitVec.truncate, BitVec.toNat_add, heq_n,
         Nat.mod_eq_of_lt (by omega : u < 2 ^ 32), Nat.mod_eq_of_lt (by omega : idx * u < 2 ^ 32),
         Nat.mod_eq_of_lt (by omega : (idx + 1) * u < 2 ^ 32)]
-    rw [hadd_iu32]
     have hsge_false :
         BitVec.sle ((BitVec.ofNat 64 ((idx + 1) * u)).truncate 32)
           ((BitVec.ofNat 64 offset16).truncate 32) = false :=
       sle32_ofNat_false_of_lt (by omega : offset16 < 2 ^ 31)
         (Nat.lt_trans hiu1_lt (by decide)) hu_hi
-    rw [hsge_false]; simp only [Bool.false_eq_true, ↓reduceIte]
+    prog_branch_false by rw [hadd_iu32]; exact hsge_false
     -- Shared Block 15 continuation (`0xe8 .. 0x118`):
     have hBlk15 :
         (ptsToU16 (pl.atomAddr malloc_size_classesAtomId + BitVec.ofNat 64 (2 * g.sc))
             .discarded (BitVec.ofNat 16 u) ∗ Active) ⊢
-        wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } mallocAllzerop_l2 ab
-          (fun rets => |==> (emp ∗ postV4 rb0 rets))
-          (fun rets => |==> (emp ∗ postV4 rb0 rets))
-          (fun out _ => onExit out) 15
+        bctx.wpBlk 15
           [.int .w64 flags,
            .int .w64 ((flags.extractLsb' 0 8).zeroExtend 64),
            .int .w64 (pl.atomAddr malloc_size_classesAtomId &&& 0xfffffffffffff000#64),
            .int .w64 (BitVec.ofNat 64 g.sc)] := by
-      wp_erased_enter_l2
-      wp_erased_pure
+      prog_steps_block
       have hlsl1_sc : (BitVec.ofNat 64 g.sc <<< 1) = BitVec.ofNat 64 (2 * g.sc) := by
         apply BitVec.eq_of_toNat_eq
         simp [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mul_comm _ 2,
           Nat.mod_eq_of_lt (by omega : g.sc < 2 ^ 64), Nat.mod_eq_of_lt (by omega : 2 * g.sc < 2 ^ 64)]
-      refine wpOps_load_u16_erased
-        (addr := pl.atomAddr malloc_size_classesAtomId + BitVec.ofNat 64 (2 * g.sc)) (by
-          change ((pl.atomAddr malloc_size_classesAtomId &&& 0xfffffffffffff000#64) +
-            (pl.atomAddr malloc_size_classesAtomId &&& 0xfff#64)) +
-            (BitVec.ofNat 64 g.sc <<< 1) = _
-          rw [az_bv64_page_add_lo12, hlsl1_sc]) ?_
+      simp only [hsym1, az_bv64_page_add_lo12, hlsl1_sc]
+      prog_load
       refine Entails.trans (sepConj_elim_right _ _) ?_
-      wp_erased_pure
-      wp_erased_term
-      rw [realloc_packMetaFlags_lo8_and1f hlast_lt32, hu_ze]
+      prog_steps_block
       have hstr_eq : BitVec.ofNat 64 u <<< 4 =
           BitVec.ofNat 64 (Pure.sizeClassStride g.sc) := by
         apply BitVec.eq_of_toNat_eq
@@ -1070,16 +996,17 @@ private theorem malloc_allzerop_open_ro_atom_ok_at {vg : VaGranularity}
         simp [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq,
           Nat.mod_eq_of_lt (by omega : u < 2 ^ 64),
           Nat.mod_eq_of_lt (by omega : u * 16 < 2 ^ 64)]
-      rw [hstr_eq]
+      have hflags_lo : (flags.extractLsb' 0 8).zeroExtend 64 &&& 31#64 = BitVec.ofNat 64 g.lastIdx :=
+        realloc_packMetaFlags_lo8_and1f hlast_lt32
+      have hflags_hi : flags &&& 0xfffffffffffff000#64 = BitVec.ofNat 64 (g.mapPages * 4096) :=
+        realloc_packMetaFlags_and_hi52 hmp_lt52
+      simp only [hu_ze, hstr_eq]
       by_cases hlast0 : g.lastIdx = 0
-      · rw [hlast0]; simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
+      · prog_branch_false by rw [hflags_lo, hlast0]; decide
         -- Block 16 (`tst flags, #0xfffffffffffff000; b.eq 21`):
-        wp_erased_enter_l2
-        wp_erased_pure
-        wp_erased_term
-        rw [realloc_packMetaFlags_and_hi52 hmp_lt52]
+        prog_steps_block
         by_cases hmp0 : g.mapPages = 0
-        · rw [hmp0]; simp only [Nat.zero_mul, beq_self_eq_true, ↓reduceIte]
+        · prog_branch_true by rw [hflags_hi, hmp0]; decide
           refine hBlk21 0#64 ?_
           unfold allzeropGroupResult
           refine (ite_eq_right_iff.mpr fun hcond => False.elim ?_).symm
@@ -1094,12 +1021,9 @@ private theorem malloc_allzerop_open_ro_atom_ok_at {vg : VaGranularity}
             have htn := congrArg BitVec.toNat heq
             simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : g.mapPages * 4096 < 2 ^ 64)] at htn
             omega
-          rw [hmp_ne0]; simp only [Bool.false_eq_true, ↓reduceIte]
+          prog_branch_false by rw [hflags_hi]; exact hmp_ne0
           -- Block 17 (`(mapPages*4096 - 16) < sizeClassStride g.sc`):
-          wp_erased_enter_l2
-          wp_erased_pure
-          wp_erased_term
-          rw [realloc_packMetaFlags_and_hi52 hmp_lt52]
+          prog_steps_block
           have hsub16_mp : BitVec.ofNat 64 (g.mapPages * 4096) - 16#64 =
               BitVec.ofNat 64 (g.mapPages * 4096 - 16) := by
             apply BitVec.eq_of_toNat_eq
@@ -1107,7 +1031,6 @@ private theorem malloc_allzerop_open_ro_atom_ok_at {vg : VaGranularity}
                 simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : g.mapPages * 4096 < 2 ^ 64)]; omega))]
             simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : g.mapPages * 4096 < 2 ^ 64),
               Nat.mod_eq_of_lt (by omega : g.mapPages * 4096 - 16 < 2 ^ 64)]
-          rw [hsub16_mp]
           have hstr_bnd := (Pure.sizeClassStride_bounds hsc48).2
           have hnot63 : g.sc ≠ Pure.MMAP_SC := by unfold Pure.MMAP_SC; omega
           by_cases hlt : g.mapPages * 4096 - 16 < Pure.sizeClassStride g.sc
@@ -1117,7 +1040,7 @@ private theorem malloc_allzerop_open_ro_atom_ok_at {vg : VaGranularity}
               simp [BitVec.toNat_ofNat,
                 Nat.mod_eq_of_lt (by omega : g.mapPages * 4096 - 16 < 2 ^ 64),
                 Nat.mod_eq_of_lt (by omega : Pure.sizeClassStride g.sc < 2 ^ 64)]; omega
-            rw [huge]; simp only [Bool.false_eq_true, ↓reduceIte]
+            prog_branch_false by rw [hflags_hi, hsub16_mp]; exact huge
             refine hBlk21 1#64 ?_
             unfold allzeropGroupResult
             exact (ite_eq_left_iff.mpr fun h => absurd (Or.inr ⟨hlast0, hmp_pos, hlt⟩) h).symm
@@ -1127,7 +1050,7 @@ private theorem malloc_allzerop_open_ro_atom_ok_at {vg : VaGranularity}
               simp [BitVec.toNat_ofNat,
                 Nat.mod_eq_of_lt (by omega : g.mapPages * 4096 - 16 < 2 ^ 64),
                 Nat.mod_eq_of_lt (by omega : Pure.sizeClassStride g.sc < 2 ^ 64)]; omega
-            rw [huge]; simp only [↓reduceIte]
+            prog_branch_true by rw [hflags_hi, hsub16_mp]; exact huge
             refine hBlk21 0#64 ?_
             unfold allzeropGroupResult
             exact (ite_eq_right_iff.mpr fun hcond => by
@@ -1139,7 +1062,7 @@ private theorem malloc_allzerop_open_ro_atom_ok_at {vg : VaGranularity}
           have htn := congrArg BitVec.toNat heq
           simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : g.lastIdx < 2 ^ 64)] at htn
           exact hlast0 htn
-        rw [hlast_ne0]; simp only [↓reduceIte]
+        prog_branch_true by rw [hflags_lo]; exact hlast_ne0
         refine hBlk21 0#64 ?_
         unfold allzeropGroupResult
         refine (ite_eq_right_iff.mpr fun hcond => False.elim ?_).symm
@@ -1147,21 +1070,14 @@ private theorem malloc_allzerop_open_ro_atom_ok_at {vg : VaGranularity}
         · unfold Pure.MMAP_SC at h63; omega
         · exact hlast0 hl0
     -- Block 14 (`ldr flags, [meta + 0x20]; tst flags, #0xfffffffffffff000; b.ne 22`):
-    wp_erased_enter_l2
-    wp_erased_pure
-    refine Entails.trans (Q := ptsToU64 (g.metaAddr + 32#64) .full flags ∗ _)
-      (by dsimp only [Active]; sep_perm) ?_
-    refine wpOps_load_u64_erased (addr := g.metaAddr + 32#64) rfl ?_
-    refine Entails.trans (by dsimp only [Active]; sep_perm : _ ⊢
-      ptsToU16 (pl.atomAddr malloc_size_classesAtomId + BitVec.ofNat 64 (2 * g.sc))
-        .discarded (BitVec.ofNat 16 u) ∗ Active) ?_
-    wp_erased_pure
-    wp_erased_term
-    rw [realloc_packMetaFlags_and_hi52 hmp_lt52]
+    dsimp only [Active]
+    prog_steps_block
+    have hflags_hi : flags &&& 0xfffffffffffff000#64 = BitVec.ofNat 64 (g.mapPages * 4096) :=
+      realloc_packMetaFlags_and_hi52 hmp_lt52
     by_cases hmp0 : g.mapPages = 0
-    · rw [hmp0]; simp only [Nat.zero_mul, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
-      have hsym1 : arm64V4Arch.symAddr envCtx 1 = pl.atomAddr malloc_size_classesAtomId := rfl
-      rw [hsym1]; exact hBlk15
+    · prog_branch_false by rw [hflags_hi, hmp0]; decide
+      simp only [htr8_eq]
+      exact hBlk15
     · have hmp_pos : 0 < g.mapPages := Nat.pos_of_ne_zero hmp0
       have hmp_va := (hgw.2.2.2.2.2.2.2.2.2.2.2.1 hmp_pos).2.2.2.2
       have hmp_ne0 : (BitVec.ofNat 64 (g.mapPages * 4096) != 0#64) = true := by
@@ -1169,7 +1085,7 @@ private theorem malloc_allzerop_open_ro_atom_ok_at {vg : VaGranularity}
         have htn := congrArg BitVec.toNat heq
         simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : g.mapPages * 4096 < 2 ^ 64)] at htn
         omega
-      rw [hmp_ne0]; simp only [↓reduceIte]
+      prog_branch_true by rw [hflags_hi]; exact hmp_ne0
       -- Block 22 (`mapPages > 0` offset check -> Block 23 -> Block 15):
       have hoff_mp : offset16 ≤ g.mapPages * 256 - 1 := hsf.mp_offset_bound hmp_pos
       have hlsr_mp : (BitVec.ofNat 64 (g.mapPages * 4096) >>> 4) - 1#64 =
@@ -1185,54 +1101,42 @@ private theorem malloc_allzerop_open_ro_atom_ok_at {vg : VaGranularity}
             simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : g.mapPages * 256 < 2 ^ 64)]; omega))]
         simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : g.mapPages * 256 < 2 ^ 64),
           Nat.mod_eq_of_lt (by omega : g.mapPages * 256 - 1 < 2 ^ 64)]
-      wp_erased_enter_l2
-      wp_erased_pure
-      wp_erased_term
-      rw [realloc_packMetaFlags_and_hi52 hmp_lt52, hlsr_mp, hsxtw_w2]
+      prog_steps_block
       have hult_false :
           BitVec.ult (BitVec.ofNat 64 (g.mapPages * 256 - 1)) (BitVec.ofNat 64 offset16) = false := by
         rw [BitVec.ult_eq_decide, decide_eq_false_iff_not]
         simp [BitVec.toNat_ofNat,
           Nat.mod_eq_of_lt (by omega : g.mapPages * 256 - 1 < 2 ^ 64),
           Nat.mod_eq_of_lt (by omega : offset16 < 2 ^ 64)]; omega
-      rw [hult_false]; simp only [Bool.false_eq_true, ↓reduceIte]
-      wp_erased_enter_l2
-      wp_erased_term
-      have hsym1 : arm64V4Arch.symAddr envCtx 1 = pl.atomAddr malloc_size_classesAtomId := rfl
-      rw [hsym1]; exact hBlk15
+      prog_branch_false by rw [hflags_hi, hlsr_mp, hsxtw_w2]; exact hult_false
+      prog_steps_block
+      simp only [htr8_eq]
+      exact hBlk15
   · -- Case `g.sc = 63` (`MMAP_SC`): `ugt 63 47 = true` -> Block 18 -> 19 -> 24 -> 20 -> 21!
     have hugt_true : BitVec.ult 0x2f#32 ((BitVec.ofNat 64 g.sc).truncate 32) = true := by
       rw [hsc63]; decide
-    rw [hugt_true]; simp only [↓reduceIte]
+    prog_branch_true by exact hugt_true
     have hmp_pos : 0 < g.mapPages := (hgw.2.2.2.2.2.2.2.2.2.1 hsc63).2.1
     have hmp_va := (hgw.2.2.2.2.2.2.2.2.2.2.2.1 hmp_pos).2.2.2.2
     have hoff_mp : offset16 ≤ g.mapPages * 256 - 1 := hsf.mp_offset_bound hmp_pos
     -- Block 18 (`flags_lo16 & 0xfc0 == 0xfc0`):
-    wp_erased_enter_l2
-    wp_erased_pure
-    wp_erased_term
+    prog_steps_block
     have hfc0 : ((flags.extractLsb' 0 16).zeroExtend 64).truncate 32 &&& 0xfc0#32 = 0xfc0#32 := by
       have htr : ((flags.extractLsb' 0 16).zeroExtend 64).truncate 32 =
           (flags.extractLsb' 0 16).zeroExtend 32 := by
         apply BitVec.eq_of_toNat_eq; simp [BitVec.truncate, BitVec.zeroExtend]
       rw [htr]; dsimp only [flags]; rw [hsc63]; exact bv32_zext16_and_fc0_63
-    rw [hfc0]; simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
+    prog_branch_false by rw [hfc0]; decide
     -- Block 19 (`ldr flags, [meta + 0x20]; tst flags, #0xfffffffffffff000; b.ne 24`):
-    wp_erased_enter_l2
-    wp_erased_pure
-    refine Entails.trans (Q := ptsToU64 (g.metaAddr + 32#64) .full flags ∗ _)
-      (by dsimp only [Active]; sep_perm) ?_
-    refine wpOps_load_u64_erased (addr := g.metaAddr + 32#64) rfl ?_
-    refine Entails.trans (by dsimp only [Active]; sep_perm : _ ⊢ Active) ?_
-    wp_erased_pure
-    wp_erased_term
-    rw [realloc_packMetaFlags_and_hi52 hmp_lt52]
+    prog_steps_block
+    have hflags_hi : flags &&& 0xfffffffffffff000#64 = BitVec.ofNat 64 (g.mapPages * 4096) :=
+      realloc_packMetaFlags_and_hi52 hmp_lt52
     have hmp_ne0 : (BitVec.ofNat 64 (g.mapPages * 4096) != 0#64) = true := by
       rw [bne_iff_ne]; intro heq
       have htn := congrArg BitVec.toNat heq
       simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : g.mapPages * 4096 < 2 ^ 64)] at htn
       omega
-    rw [hmp_ne0]; simp only [↓reduceIte]
+    prog_branch_true by rw [hflags_hi]; exact hmp_ne0
     -- Block 24 (`(mapPages * 256 - 1) >= offset16` -> Block 20 -> Block 21 returning `1#64`):
     have hlsr_mp : (BitVec.ofNat 64 (g.mapPages * 4096) >>> 4) - 1#64 =
         BitVec.ofNat 64 (g.mapPages * 256 - 1) := by
@@ -1247,20 +1151,15 @@ private theorem malloc_allzerop_open_ro_atom_ok_at {vg : VaGranularity}
           simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : g.mapPages * 256 < 2 ^ 64)]; omega))]
       simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : g.mapPages * 256 < 2 ^ 64),
         Nat.mod_eq_of_lt (by omega : g.mapPages * 256 - 1 < 2 ^ 64)]
-    wp_erased_enter_l2
-    wp_erased_pure
-    wp_erased_term
-    rw [realloc_packMetaFlags_and_hi52 hmp_lt52, hlsr_mp, hsxtw_w2]
+    prog_steps_block
     have huge_true :
         BitVec.ule (BitVec.ofNat 64 offset16) (BitVec.ofNat 64 (g.mapPages * 256 - 1)) = true := by
       rw [BitVec.ule_eq_decide, decide_eq_true_eq]
       simp [BitVec.toNat_ofNat,
         Nat.mod_eq_of_lt (by omega : g.mapPages * 256 - 1 < 2 ^ 64),
         Nat.mod_eq_of_lt (by omega : offset16 < 2 ^ 64)]; omega
-    rw [huge_true]; simp only [↓reduceIte]
-    wp_erased_enter_l2
-    wp_erased_pure
-    wp_erased_term
+    prog_branch_true by rw [hflags_hi, hlsr_mp, hsxtw_w2]; exact huge_true
+    prog_steps_block
     refine hBlk21 1#64 ?_
     unfold allzeropGroupResult
     exact (ite_eq_left_iff.mpr fun h => absurd (Or.inl hsc63) h).symm

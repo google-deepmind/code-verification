@@ -68,31 +68,33 @@ open LibsignalBinary.Proofs.Crypto.Sha2.Compress256Hw (
 @[expose] def compress256Sym : String :=
   "_RNvNtCsdxtPBhYKizk_4sha26sha25611compress256"
 
-/-- Reusable hardware-SHA256 `sha2_hwcap::STORAGE` invariant (`0xff#8` uninitialized or `1#8` enabled). -/
+/-- Reusable hardware-SHA256 `sha2_hwcap::STORAGE` invariant (`0xff#8` uninitialized or `1#8` enabled)
+bundled with persistent `AtomSep.cpuSha256`. -/
 @[expose] def Sha256HwStorageInv (pl : LinkPlacement) : SepProp :=
-  ∃ₛ b : BitVec 8,
+  (∃ₛ b : BitVec 8,
     ptsToU8 (pl.atomAddr rNvNtNtCsdxtPBhYKizk_4sha26sha25610sha2_hwcap7STORAGE_0Atom.id) .full b ∗
-    ⌜b = 0xff#8 ∨ b = 1#8⌝
+    ⌜b = 0xff#8 ∨ b = 1#8⌝) ∗ AtomSep.cpuSha256
 
 theorem Sha256HwStorageInv_of_ff (pl : LinkPlacement) :
-    ptsToU8 (pl.atomAddr rNvNtNtCsdxtPBhYKizk_4sha26sha25610sha2_hwcap7STORAGE_0Atom.id) .full 0xff#8 ⊢
-      Sha256HwStorageInv pl := by
+    (ptsToU8 (pl.atomAddr rNvNtNtCsdxtPBhYKizk_4sha26sha25610sha2_hwcap7STORAGE_0Atom.id) .full 0xff#8 ∗
+      AtomSep.cpuSha256) ⊢ Sha256HwStorageInv pl := by
   unfold Sha256HwStorageInv
-  apply Entails.trans _ (sepExists_intro _ 0xff#8)
+  refine AtomSep.sepConj_mono_left _ (Entails.trans ?_ (sepExists_intro _ 0xff#8))
   exact pure_sepConj_intro_right (Or.inl rfl) Entails.rfl
 
 theorem Sha256HwStorageInv_of_one (pl : LinkPlacement) :
-    ptsToU8 (pl.atomAddr rNvNtNtCsdxtPBhYKizk_4sha26sha25610sha2_hwcap7STORAGE_0Atom.id) .full 1#8 ⊢
-      Sha256HwStorageInv pl := by
+    (ptsToU8 (pl.atomAddr rNvNtNtCsdxtPBhYKizk_4sha26sha25610sha2_hwcap7STORAGE_0Atom.id) .full 1#8 ∗
+      AtomSep.cpuSha256) ⊢ Sha256HwStorageInv pl := by
   unfold Sha256HwStorageInv
-  apply Entails.trans _ (sepExists_intro _ 1#8)
+  refine AtomSep.sepConj_mono_left _ (Entails.trans ?_ (sepExists_intro _ 1#8))
   exact pure_sepConj_intro_right (Or.inr rfl) Entails.rfl
 
-/-- Initial `RWDataAtomInit` ownership of `sha2_hwcap::STORAGE` (`[0xff#8]`) establishes `Sha256HwStorageInv pl`. -/
+/-- Initial `RWDataAtomInit` ownership of `sha2_hwcap::STORAGE` (`[0xff#8]`) together with
+`AtomSep.cpuSha256` establishes `Sha256HwStorageInv pl`. -/
 theorem Sha256HwStorageInv_init (pl : LinkPlacement) :
-    RWDataAtomInit rNvNtNtCsdxtPBhYKizk_4sha26sha25610sha2_hwcap7STORAGE_0Atom pl ⊢
-      Sha256HwStorageInv pl :=
-  Entails.trans (rwDataAtomInit_realizes_bytes _ pl) (Sha256HwStorageInv_of_ff pl)
+    (RWDataAtomInit rNvNtNtCsdxtPBhYKizk_4sha26sha25610sha2_hwcap7STORAGE_0Atom pl ∗
+      AtomSep.cpuSha256) ⊢ Sha256HwStorageInv pl :=
+  Entails.trans (AtomSep.sepConj_mono_left _ (rwDataAtomInit_realizes_bytes _ pl)) (Sha256HwStorageInv_of_ff pl)
 
 /-- Static symbol-to-atom and veneer-absence placement conditions for `sha2::sha256::compress256`. -/
 structure Compress256Placement (pl : LinkPlacement) : Prop where
@@ -185,6 +187,25 @@ private theorem hwcap_bit6_to_byte {v0 : BitVec 64} (h : (v0 &&& 0x40#64) ≠ 0#
     BitVec.truncate 8 (BitVec.truncate 32 v0 >>> 6 &&& 1#32) = 1#8 := by
   bv_solve
 
+private theorem sha256HwStorageInv_dup_cpu (pl : LinkPlacement) :
+    Sha256HwStorageInv pl ⊢ AtomSep.cpuSha256 ∗ Sha256HwStorageInv pl := by
+  conv => lhs; unfold Sha256HwStorageInv; rw [AtomSep.pers_dup AtomSep.cpuSha256]
+  unfold Sha256HwStorageInv
+  sep_perm
+
+private theorem abiCallOk_extract_ctx {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
+    {ctx C : SepProp} {spec : AbiSpec} {flavor : AtomSep.AbiFlavor}
+    (hC : ∀ rb, spec.pre rb ⊢ C ∗ spec.pre rb)
+    (hok : AbiCallOk onExit entry (ctx ∗ C) spec flavor) :
+    AbiCallOk onExit entry ctx spec flavor := by
+  rw [AbiCallOk.def_iff] at hok ⊢
+  intro rb cap hsp hcap
+  exact AtomSep.Reaches.mono_pre
+    (Entails.trans
+      (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ (hC rb))))
+      (by sep_perm))
+    (hok rb cap hsp hcap)
+
 /-- Atom-addressed hardware `AbiCallOk` contract for `sha2::sha256::compress256` (`0-sorry`). -/
 theorem compress256_hw_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -198,6 +219,19 @@ theorem compress256_hw_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     AbiCallOk onExit
       (pl.atomAddr rNvNtCsdxtPBhYKizk_4sha26sha25611compress256Atom.id) ctx
       (compress256HwSpec pl hwcapSN hwcapInv statePtr blocksPtr dqBlk initState blocksBytes nBlocks) := by
+  refine abiCallOk_extract_ctx (C := AtomSep.cpuSha256)
+    (spec := compress256HwSpec pl hwcapSN hwcapInv statePtr blocksPtr dqBlk initState blocksBytes nBlocks)
+    (fun rb => by
+      dsimp only [compress256HwSpec]
+      exact Entails.trans (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_left _ (sha256HwStorageInv_dup_cpu pl)))
+        (by sep_perm)) ?_
+  let ctx' : SepProp := ctx ∗ AtomSep.cpuSha256
+  have hctx' : ctx' ⊢ Compress256Ctx pl :=
+    Entails.trans (AtomSep.sepConj_elim_left ctx AtomSep.cpuSha256) hctx
+  have hcpu' : ctx' ⊢ AtomSep.cpuSha256 := AtomSep.sepConj_elim_right ctx AtomSep.cpuSha256
+  have hhwcap' : AbiCallOk onExit (pl.symAddr getauxvalHwcapSym) ctx'
+      (hwcapCalleeSpec hwcapVal hwcapSN hwcapInv hwcapInv) :=
+    AbiCallOk.mono_ctx (AtomSep.sepConj_elim_left ctx AtomSep.cpuSha256) hhwcap
   let entryAddr := pl.atomAddr rNvNtCsdxtPBhYKizk_4sha26sha25611compress256Atom.id
   let storageAddr := pl.atomAddr rNvNtNtCsdxtPBhYKizk_4sha26sha25610sha2_hwcap7STORAGE_0Atom.id
   let k32Addr := pl.atomAddr rNvNtCsdxtPBhYKizk_4sha26consts3K32Atom.id
@@ -206,7 +240,7 @@ theorem compress256_hw_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     if s == 0 then storageAddr
     else if s == 1 then k32Addr
     else 0#64
-  let callees : List (Arm64ExtCallee onExit ctx sha2Compress256_ccTable .sysv) :=
+  let callees : List (Arm64ExtCallee onExit ctx' sha2Compress256_ccTable .sysv) :=
     [ Arm64ExtCallee.ofAbiCallOk 2 1 0 1 (pl.symAddr getauxvalHwcapSym)
         (fun _ => hwcapInv)
         (fun _ rs => ⌜rs = [hwcapVal]⌝ ∗ hwcapInv)
@@ -215,7 +249,7 @@ theorem compress256_hw_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
           dsimp only [hwcapCalleeSpec, aapcs64GprVals]
           exact AtomSep.pure_sepConj_elim_left fun h =>
             AtomSep.pure_sepConj_intro_left (by simp [h]) Entails.rfl)
-        hhwcap,
+        hhwcap',
       Arm64ExtCallee.ofAbiCallOk 3 2 3 0
         (pl.atomAddr rNvNtNtCsdxtPBhYKizk_4sha26sha25612aarch64_sha28compressAtom.id)
         (fun xs =>
@@ -238,12 +272,13 @@ theorem compress256_hw_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
             LibsignalBinary.Proofs.HookDischarge.CryptoSha256.Armv8.Defs.shaStateBytes]
           exact Entails.rfl)
         (aarch64_sha2_compress_atom_ok
-          (Entails.trans hctx (by dsimp only [Compress256Ctx]; sep_perm))
-          (Entails.trans hctx (by dsimp only [Compress256Ctx, Sha2Cst16Loaded]; sep_perm))
+          (Entails.trans hctx' (by dsimp only [Compress256Ctx]; sep_perm))
+          (Entails.trans hctx' (by dsimp only [Compress256Ctx, Sha2Cst16Loaded]; sep_perm))
+          hcpu'
           statePtr blocksPtr dqBlk initState blocksBytes nBlocks) ]
-  have hCode : ctx ⊢ CodeAtomLoaded rNvNtCsdxtPBhYKizk_4sha26sha25611compress256Atom pl :=
-    Entails.trans hctx (by dsimp only [Compress256Ctx]; sep_perm)
-  have hVen : ctx ⊢ AtomSep.ABI.V2.AtomVeneersLoaded rNvNtCsdxtPBhYKizk_4sha26sha25611compress256Atom pl :=
+  have hCode : ctx' ⊢ CodeAtomLoaded rNvNtCsdxtPBhYKizk_4sha26sha25611compress256Atom pl :=
+    Entails.trans hctx' (by dsimp only [Compress256Ctx]; sep_perm)
+  have hVen : ctx' ⊢ AtomSep.ABI.V2.AtomVeneersLoaded rNvNtCsdxtPBhYKizk_4sha26sha25611compress256Atom pl :=
     Entails.trans (by sep_perm)
       (AtomSep.ABI.V2.atomVeneersLoaded_of_relocs fun r hr hk => by
         rcases compress256_call_relocs r hr hk with hoff | hoff <;> rw [hoff]
@@ -257,7 +292,7 @@ theorem compress256_hw_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     (by dsimp only [callees, List.map, Arm64ExtCallee.ofAbiCallOk]; decide)
     (by dsimp only [callees, List.map, Arm64ExtCallee.ofAbiCallOk]; decide)
     (fun envCtx hSym _ _ hEnvCalls => by
-      refine sha2Compress256_lowerSoundWith onExit pl ctx envCtx (Nat.max 32 hwcapSN)
+      refine sha2Compress256_lowerSoundWith onExit pl ctx' envCtx (Nat.max 32 hwcapSN)
         (fun d => Arm64ExtCallee.stackOf 4 entryStack callees d.sym) hCode hVen ?_ ?_ ?_ ?_ ?_
       · intro d hd
         simp only [sha2Compress256_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
@@ -320,11 +355,12 @@ theorem compress256_hw_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
         injection hrest2 with ha2 _
         subst a0; subst a1; subst a2
         conv => lhs; dsimp only [Sha256HwStorageInv]
+        rw [AtomSep.sepConj_assoc]
         rw [AtomSep.sepExists_sepConj_left]
         refine AtomSep.sepExists_elim fun b => ?_
         rw [AtomSep.sepConj_assoc]
         refine Entails.trans (by sep_perm : _ ⊢ ⌜b = 0xff#8 ∨ b = 1#8⌝ ∗
-          (ptsToU8 storageAddr .full b ∗ hwcapInv ∗
+          (ptsToU8 storageAddr .full b ∗ AtomSep.cpuSha256 ∗ hwcapInv ∗
             sha256StateAt statePtr .full initState ∗ ptsTo blocksPtr dqBlk blocksBytes)) ?_
         refine AtomSep.pure_sepConj_elim_left fun hb : b = 0xff#8 ∨ b = 1#8 => ?_
         prog_inline
@@ -332,7 +368,7 @@ theorem compress256_hw_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
         prog_alloca_split (ab 0) into [8, 72]
         have htail {P : SepProp}
             (hP : P ⊢
-              ptsToU8 storageAddr .full 1#8 ∗ hwcapInv ∗
+              (ptsToU8 storageAddr .full 1#8 ∗ AtomSep.cpuSha256) ∗ hwcapInv ∗
               sha256StateAt statePtr .full initState ∗ ptsTo blocksPtr dqBlk blocksBytes ∗
               AtomSep.ptsToU64 (ab 0) .full statePtr ∗ AtomSep.ptsToUninit (ab 0 + 8#64) 72 ∗
               ⌜(ab 0).toNat + 80 ≤ 2 ^ 64⌝) :

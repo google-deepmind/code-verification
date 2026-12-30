@@ -494,7 +494,7 @@ theorem bug33_prekey_bridge :
       kyberLastResort := [(decimalBytes 9 ++ baseKeysSuffixBytes,
         leBytes32 7#32 ++ cleanPksmOpk0.baseKey.serialize)],
       oneTime := [], sessions := [(addressTextBytes aliceAddrName aliceAddrDev, serBs)] }
-  have hfs_eq : fsView ({ fs0 with tree := commitStoresTree fs0.tree stCommit })
+  have hfs_eq : fsView ((fs0.setTree (commitStoresTree fs0.tree stCommit)))
         (oneTimePreKeyFile 3#32) =
       filesOf ((pqInputsFor realPEParams (partyAddress .A) (partyAddress .B) bobSt0Opk
         (.recv (partyAddress .A)) [] (keyToBytes32 recvCoins0)

@@ -220,16 +220,16 @@ def decodeVexMap0F (vpfx : Prefixes) (vex : VexPrefix) (op : BitVec 8) (c : Curs
         let kind : VexMoveKind := if pp == 0 then .vmovntps else .vmovntpd
         pure (.vexMoveStore w kind addr (m.xmmReg vpfx), c1.pos)
       | none => none
-  -- VCVTTSS2SI / VCVTTSD2SI (VEX.LIG, vvvv = 0, W selects 32/64-bit GP dst)
+  -- VCVTTSS2SI / VCVTTSD2SI (VEX.L=0 required per Intel SDM Vol. 2A Footnote 1, vvvv = 0, W selects 32/64-bit GP dst)
   | 0x2C =>
-    if noVvvv && (pp == 2 || pp == 3) then do
+    if !vex.l && noVvvv && (pp == 2 || pp == 3) then do
       let (m, c1) ← decodeModRM vpfx c
       let dstSz : OpSize := if vex.w then .Q64 else .D32
       pure (.vexCvtFpToGp (pp == 3) true dstSz (m.reg64 vpfx) (m.xmmRm vpfx), c1.pos)
     else none
-  -- VCVTSS2SI / VCVTSD2SI (VEX.LIG, vvvv = 0, W selects 32/64-bit GP dst)
+  -- VCVTSS2SI / VCVTSD2SI (VEX.L=0 required per Intel SDM Vol. 2A Footnote 1, vvvv = 0, W selects 32/64-bit GP dst)
   | 0x2D =>
-    if noVvvv && (pp == 2 || pp == 3) then do
+    if !vex.l && noVvvv && (pp == 2 || pp == 3) then do
       let (m, c1) ← decodeModRM vpfx c
       let dstSz : OpSize := if vex.w then .Q64 else .D32
       pure (.vexCvtFpToGp (pp == 3) false dstSz (m.reg64 vpfx) (m.xmmRm vpfx), c1.pos)

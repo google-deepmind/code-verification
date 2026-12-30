@@ -1538,11 +1538,18 @@ private theorem castCkaE_cChallContainsE {vpT : Ty SCKA} (L : ℕ) {Γ'}
     CE₁₂ (CryptoGames.SM.Engine.cChallContainsE L s pos) =
       CryptoGames.SM.Engine.cChallContainsE L (CE₁₂ s) (CE₁₂ pos) := Eq.refl _
 
+private theorem castCkaE_cDeleteE {vpT : Ty SCKA} (L : ℕ) {Γ'}
+    (s : Expr O₁ Γ' (cGsTy vpT)) (pos : Expr O₁ Γ' (.prod .bool (.prod .nat .nat))) :
+    CE₁₂ (CryptoGames.SM.Engine.cDeleteE L s pos) =
+      CryptoGames.SM.Engine.cDeleteE L (CE₁₂ s) (CE₁₂ pos) := Eq.refl _
+
 private theorem castCkaE_cAcceptE {vpT : Ty SCKA} (L : ℕ) {Γ'}
     (s : Expr O₁ Γ' (cGsTy vpT)) (p : Expr O₁ Γ' .bool)
     (st' : Expr O₁ Γ' vpT) (pos : Expr O₁ Γ' (.prod .bool (.prod .nat .nat))) :
     CE₁₂ (CryptoGames.SM.Engine.cAcceptE L s p st' pos) =
-      CryptoGames.SM.Engine.cAcceptE L (CE₁₂ s) (CE₁₂ p) (CE₁₂ st') (CE₁₂ pos) := Eq.refl _
+      CryptoGames.SM.Engine.cAcceptE L (CE₁₂ s) (CE₁₂ p) (CE₁₂ st') (CE₁₂ pos) := by
+  dsimp only [CryptoGames.SM.Engine.cAcceptE, castCkaE]
+  rw [castCkaE_cDeleteE]; rfl
 
 private theorem castCkaE_cGsSetWin {vpT : Ty SCKA} {Γ'}
     (s : Expr O₁ Γ' (cGsTy vpT)) (w : Expr O₁ Γ' .bool) :
@@ -1832,6 +1839,315 @@ local notation "HsBA" => @fsMultiBucketHsTy KC Γ₀ CCoins T₀ I₀ KR RSt K�
 local notation "HsDF" => fsMultiDFBucketHsTy KC Γ₀ CCoins T₀ I₀ KR RSt K₀ SS RS M₀ E₀
 local notation "VpM" => fsMultiVpTy KC Γ₀ CCoins T₀ I₀ KR RSt K₀ SS RS M₀ E₀
 
+private theorem cc_ret {ι : Type} {T : OracleSpec ι} {I : Iface SCKA T} {Γ' t}
+    {e₁ : Expr O₁ Γ' t} {e₂ : Expr O₂ Γ' t} (h : CE₁₂ e₁ = e₂) :
+    CC₁₂ (Comp.ret (I := I) e₁) = Comp.ret (I := I) e₂ :=
+  congrArg Comp.ret h
+
+private theorem cc_bind {ι : Type} {T : OracleSpec ι} {I : Iface SCKA T} {Γ' a b}
+    {c₁ : Comp O₁ I Γ' a} {c₂ : Comp O₂ I Γ' a}
+    {k₁ : Comp O₁ I (a :: Γ') b} {k₂ : Comp O₂ I (a :: Γ') b}
+    (hc : CC₁₂ c₁ = c₂) (hk : CC₁₂ k₁ = k₂) :
+    CC₁₂ (Comp.bind c₁ k₁) = Comp.bind c₂ k₂ := by
+  dsimp only [castCkaC]; rw [hc, hk]
+
+private theorem cc_ite {ι : Type} {T : OracleSpec ι} {I : Iface SCKA T} {Γ' t}
+    {b₁ : Expr O₁ Γ' .bool} {b₂ : Expr O₂ Γ' .bool}
+    {c₁ : Comp O₁ I Γ' t} {c₂ : Comp O₂ I Γ' t}
+    {d₁ : Comp O₁ I Γ' t} {d₂ : Comp O₂ I Γ' t}
+    (hb : CE₁₂ b₁ = b₂) (hc : CC₁₂ c₁ = c₂) (hd : CC₁₂ d₁ = d₂) :
+    CC₁₂ (Comp.ite b₁ c₁ d₁) = Comp.ite b₂ c₂ d₂ := by
+  dsimp only [castCkaC]; rw [hb, hc, hd]
+
+private theorem cc_caseOpt {ι : Type} {T : OracleSpec ι} {I : Iface SCKA T} {Γ' a t}
+    {e₁ : Expr O₁ Γ' (.opt a)} {e₂ : Expr O₂ Γ' (.opt a)}
+    {n₁ : Comp O₁ I Γ' t} {n₂ : Comp O₂ I Γ' t}
+    {s₁ : Comp O₁ I (a :: Γ') t} {s₂ : Comp O₂ I (a :: Γ') t}
+    (he : CE₁₂ e₁ = e₂) (hn : CC₁₂ n₁ = n₂) (hs : CC₁₂ s₁ = s₂) :
+    CC₁₂ (Comp.caseOpt e₁ n₁ s₁) = Comp.caseOpt e₂ n₂ s₂ := by
+  dsimp only [castCkaC]; rw [he, hn, hs]
+
+private theorem cc_caseSum {ι : Type} {T : OracleSpec ι} {I : Iface SCKA T} {Γ' a b t}
+    {e₁ : Expr O₁ Γ' (.sum a b)} {e₂ : Expr O₂ Γ' (.sum a b)}
+    {l₁ : Comp O₁ I (a :: Γ') t} {l₂ : Comp O₂ I (a :: Γ') t}
+    {r₁ : Comp O₁ I (b :: Γ') t} {r₂ : Comp O₂ I (b :: Γ') t}
+    (he : CE₁₂ e₁ = e₂) (hl : CC₁₂ l₁ = l₂) (hr : CC₁₂ r₁ = r₂) :
+    CC₁₂ (Comp.caseSum e₁ l₁ r₁) = Comp.caseSum e₂ l₂ r₂ := by
+  dsimp only [castCkaC]; rw [he, hl, hr]
+
+private theorem cc_query {ι : Type} {T : OracleSpec ι} {I : Iface SCKA T} {Γ'} (g : I.Tag)
+    {e₁ : Expr O₁ Γ' (I.dom g)} {e₂ : Expr O₂ Γ' (I.dom g)} (he : CE₁₂ e₁ = e₂) :
+    CC₁₂ (Comp.query (I := I) g e₁) = Comp.query (I := I) g e₂ :=
+  congrArg (Comp.query g) he
+
+private theorem ce_pair {Γ' a b}
+    {x₁ : Expr O₁ Γ' a} {x₂ : Expr O₂ Γ' a} {y₁ : Expr O₁ Γ' b} {y₂ : Expr O₂ Γ' b}
+    (hx : CE₁₂ x₁ = x₂) (hy : CE₁₂ y₁ = y₂) :
+    CE₁₂ (Expr.pair x₁ y₁) = Expr.pair x₂ y₂ := by
+  dsimp only [castCkaE]; rw [hx, hy]
+
+private theorem ce_not {Γ'} {x₁ : Expr O₁ Γ' .bool} {x₂ : Expr O₂ Γ' .bool} (hx : CE₁₂ x₁ = x₂) :
+    CE₁₂ (Expr.not x₁) = Expr.not x₂ :=
+  congrArg Expr.not hx
+
+private theorem ce_and {Γ'} {x₁ : Expr O₁ Γ' .bool} {x₂ : Expr O₂ Γ' .bool}
+    {y₁ : Expr O₁ Γ' .bool} {y₂ : Expr O₂ Γ' .bool}
+    (hx : CE₁₂ x₁ = x₂) (hy : CE₁₂ y₁ = y₂) :
+    CE₁₂ (Expr.and x₁ y₁) = Expr.and x₂ y₂ := by
+  dsimp only [castCkaE]; rw [hx, hy]
+
+private theorem ce_ite {Γ' t} {b₁ : Expr O₁ Γ' .bool} {b₂ : Expr O₂ Γ' .bool}
+    {c₁ : Expr O₁ Γ' t} {c₂ : Expr O₂ Γ' t} {d₁ : Expr O₁ Γ' t} {d₂ : Expr O₂ Γ' t}
+    (hb : CE₁₂ b₁ = b₂) (hc : CE₁₂ c₁ = c₂) (hd : CE₁₂ d₁ = d₂) :
+    CE₁₂ (Expr.ite b₁ c₁ d₁) = Expr.ite b₂ c₂ d₂ := by
+  dsimp only [castCkaE]; rw [hb, hc, hd]
+
+private theorem ce_orE {Γ'} {x₁ : Expr O₁ Γ' .bool} {x₂ : Expr O₂ Γ' .bool}
+    {y₁ : Expr O₁ Γ' .bool} {y₂ : Expr O₂ Γ' .bool}
+    (hx : CE₁₂ x₁ = x₂) (hy : CE₁₂ y₁ = y₂) :
+    CE₁₂ (CryptoGames.SM.orE x₁ y₁) = CryptoGames.SM.orE x₂ y₂ := by
+  dsimp only [CryptoGames.SM.orE]; exact ce_ite hx rfl hy
+
+private theorem ce_esMk {vpT hsT : Ty SCKA} {Γ'}
+    {g₁ : Expr O₁ Γ' (cGsTy vpT)} {g₂ : Expr O₂ Γ' (cGsTy vpT)}
+    {h₁ : Expr O₁ Γ' hsT} {h₂ : Expr O₂ Γ' hsT}
+    {a₁ : Expr O₁ Γ' .bool} {a₂ : Expr O₂ Γ' .bool}
+    (hg : CE₁₂ g₁ = g₂) (hh : CE₁₂ h₁ = h₂) (ha : CE₁₂ a₁ = a₂) :
+    CE₁₂ (CryptoGames.SM.Engine.esMk g₁ h₁ a₁) = CryptoGames.SM.Engine.esMk g₂ h₂ a₂ :=
+  ce_pair hg (ce_pair hh ha)
+
+private theorem ce_fst {Γ' a b} {p₁ : Expr O₁ Γ' (.prod a b)} {p₂ : Expr O₂ Γ' (.prod a b)}
+    (hp : CE₁₂ p₁ = p₂) : CE₁₂ (Expr.fst p₁) = Expr.fst p₂ := congrArg Expr.fst hp
+
+private theorem ce_snd {Γ' a b} {p₁ : Expr O₁ Γ' (.prod a b)} {p₂ : Expr O₂ Γ' (.prod a b)}
+    (hp : CE₁₂ p₁ = p₂) : CE₁₂ (Expr.snd p₁) = Expr.snd p₂ := congrArg Expr.snd hp
+
+private theorem ce_some {Γ' a} {x₁ : Expr O₁ Γ' a} {x₂ : Expr O₂ Γ' a}
+    (hx : CE₁₂ x₁ = x₂) : CE₁₂ (Expr.some x₁) = Expr.some x₂ := congrArg Expr.some hx
+
+private theorem ce_tset {Γ' v} {t₁ : Expr O₁ Γ' (.tbl v)} {t₂ : Expr O₂ Γ' (.tbl v)}
+    {k₁ : Expr O₁ Γ' .nat} {k₂ : Expr O₂ Γ' .nat} {x₁ : Expr O₁ Γ' v} {x₂ : Expr O₂ Γ' v}
+    (ht : CE₁₂ t₁ = t₂) (hk : CE₁₂ k₁ = k₂) (hx : CE₁₂ x₁ = x₂) :
+    CE₁₂ (Expr.tset t₁ k₁ x₁) = Expr.tset t₂ k₂ x₂ := by dsimp only [castCkaE]; rw [ht, hk, hx]
+
+private theorem ce_caseOpt {Γ' a b} {o₁ : Expr O₁ Γ' (.opt a)} {o₂ : Expr O₂ Γ' (.opt a)}
+    {n₁ : Expr O₁ Γ' b} {n₂ : Expr O₂ Γ' b} {s₁ : Expr O₁ (a :: Γ') b} {s₂ : Expr O₂ (a :: Γ') b}
+    (ho : CE₁₂ o₁ = o₂) (hn : CE₁₂ n₁ = n₂) (hs : CE₁₂ s₁ = s₂) :
+    CE₁₂ (Expr.caseOpt o₁ n₁ s₁) = Expr.caseOpt o₂ n₂ s₂ := by dsimp only [castCkaE]; rw [ho, hn, hs]
+
+private theorem cc_deliver_arm {ι : Type} {T : OracleSpec.{0, 0} ι} {I : Iface SCKA (unifSpec + T)}
+    {γvT svT ssvT rsvT hsT remT : Ty SCKA} {Γ' : List (Ty SCKA)}
+    {hk₁ : HooksC O₁ I γvT svT ssvT rsvT hsT} {hk₂ : HooksC O₂ I γvT svT ssvT rsvT hsT}
+    {cfg₁ : ConfigEC O₁} {cfg₂ : ConfigEC O₂} (L maxSkip : ℕ)
+    (vP0 : Var Γ' (.prod (esTy (VpTbl γvT svT ssvT rsvT) hsT) remT))
+    (vArg : Var Γ' (.prod .bool (ckaHdrCtTy KC Γ₀ CCoins T₀ I₀ KR RSt K₀ SS RS M₀ E₀)))
+    (hhk : castHooksC hk₁ = hk₂) (hcfg : castConfigEC cfg₁ = cfg₂) :
+    CC₁₂ (deliverEC hk₁ L maxSkip cfg₁ (.fst (.var vP0)) (.var vArg)) =
+      deliverEC hk₂ L maxSkip cfg₂ (.fst (.var vP0)) (.var vArg) := by
+  subst hhk; subst hcfg; exact castCkaC_deliverEC_fst hk₁ vP0 L maxSkip cfg₁ vArg
+
+private theorem cc_inject_arm {ι : Type} {T : OracleSpec.{0, 0} ι} {I : Iface SCKA (unifSpec + T)}
+    {γvT svT ssvT rsvT hsT remT : Ty SCKA} {Γ' : List (Ty SCKA)}
+    {hk₁ : HooksC O₁ I γvT svT ssvT rsvT hsT} {hk₂ : HooksC O₂ I γvT svT ssvT rsvT hsT}
+    {cfg₁ : ConfigEC O₁} {cfg₂ : ConfigEC O₂} (L Δ qep : ℕ)
+    (vP0 : Var Γ' (.prod (esTy (VpTbl γvT svT ssvT rsvT) hsT) remT))
+    (vArg : Var Γ' (.prod .bool (ckaHdrCtTy KC Γ₀ CCoins T₀ I₀ KR RSt K₀ SS RS M₀ E₀)))
+    (hhk : castHooksC hk₁ = hk₂) (hcfg : castConfigEC cfg₁ = cfg₂) :
+    CC₁₂ (injectEC hk₁ L Δ qep cfg₁ (.fst (.var vP0)) (.var vArg)) =
+      injectEC hk₂ L Δ qep cfg₂ (.fst (.var vP0)) (.var vArg) := by
+  subst hhk; subst hcfg; exact castCkaC_injectEC_fst hk₁ vP0 L Δ qep cfg₁ vArg
+
+private theorem cc_deliverForge_arm {ι : Type} {T : OracleSpec.{0, 0} ι} {I : Iface SCKA (unifSpec + T)}
+    {γvT svT ssvT rsvT hsT remT : Ty SCKA} {Γ' : List (Ty SCKA)}
+    {hk₁ : HooksC O₁ I γvT svT ssvT rsvT hsT} {hk₂ : HooksC O₂ I γvT svT ssvT rsvT hsT}
+    {cfg₁ : ConfigEC O₁} {cfg₂ : ConfigEC O₂} (L Δ qep : ℕ)
+    (vP0 : Var Γ' (.prod (esTy (VpTbl γvT svT ssvT rsvT) hsT) remT))
+    (vArg : Var Γ' (.prod .bool (.prod (ckaHdrCtTy KC Γ₀ CCoins T₀ I₀ KR RSt K₀ SS RS M₀ E₀)
+      (ckaHdrCtTy KC Γ₀ CCoins T₀ I₀ KR RSt K₀ SS RS M₀ E₀))))
+    (hhk : castHooksC hk₁ = hk₂) (hcfg : castConfigEC cfg₁ = cfg₂) :
+    CC₁₂ (deliverForgeEC hk₁ L Δ qep cfg₁ (.fst (.var vP0)) (.var vArg)) =
+      deliverForgeEC hk₂ L Δ qep cfg₂ (.fst (.var vP0)) (.var vArg) := by
+  subst hhk; subst hcfg; exact castCkaC_deliverForgeEC_fst hk₁ vP0 L Δ qep cfg₁ vArg
+
+private theorem cc_vSend_arm {ι : Type} {T : OracleSpec.{0, 0} ι} {I : Iface SCKA (unifSpec + T)}
+    {γvT svT ssvT rsvT hsT : Ty SCKA} {Γ' : List (Ty SCKA)}
+    {hk₁ : HooksC O₁ I γvT svT ssvT rsvT hsT} {hk₂ : HooksC O₂ I γvT svT ssvT rsvT hsT}
+    (hhk : castHooksC hk₁ = hk₂) (h ctx p s m pair r) :
+    CC₁₂ (vSendC hk₁ (Γ' := Γ') h ctx p s m pair r) =
+      vSendC hk₂ (CE₁₂ h) (CE₁₂ ctx) (CE₁₂ p) (CE₁₂ s) (CE₁₂ m) (CE₁₂ pair) (CE₁₂ r) := by
+  subst hhk; exact castCkaC_vSendC hk₁ h ctx p s m pair r
+
+private theorem castCkaE_optNatLit (tL : Option ℕ) {Γ' : List (Ty SCKA)} :
+    CE₁₂ (CryptoGames.SM.Engine.optNatLit (O' := O₁) (Γ' := Γ') tL) =
+      CryptoGames.SM.Engine.optNatLit (O' := O₂) (Γ' := Γ') tL :=
+  match tL with | none => Eq.refl _ | some _ => Eq.refl _
+
+private theorem ce_cAuthOKE {vpT : Ty SCKA} (L Δ : ℕ) {Γ' : List (Ty SCKA)}
+    {tL₁ : Expr O₁ Γ' (.opt .nat)} {tL₂ : Expr O₂ Γ' (.opt .nat)}
+    {t₁ : Expr O₁ Γ' .nat} {t₂ : Expr O₂ Γ' .nat}
+    {s₁ : Expr O₁ Γ' (cGsTy vpT)} {s₂ : Expr O₂ Γ' (cGsTy vpT)}
+    (htL : CE₁₂ tL₁ = tL₂) (ht : CE₁₂ t₁ = t₂) (hs : CE₁₂ s₁ = s₂) :
+    CE₁₂ (CryptoGames.SM.Engine.cAuthOKE L Δ tL₁ t₁ s₁) =
+      CryptoGames.SM.Engine.cAuthOKE L Δ tL₂ t₂ s₂ := by
+  subst htL; subst ht; subst hs; exact castCkaE_cAuthOKE L Δ tL₁ t₁ s₁
+
+private theorem ce_cGsInitE {vpT : Ty SCKA} {Γ' : List (Ty SCKA)}
+    {a₁ : Expr O₁ Γ' vpT} {a₂ : Expr O₂ Γ' vpT}
+    {b₁ : Expr O₁ Γ' vpT} {b₂ : Expr O₂ Γ' vpT}
+    {c₁ : Expr O₁ Γ' .bool} {c₂ : Expr O₂ Γ' .bool}
+    (ha : CE₁₂ a₁ = a₂) (hb : CE₁₂ b₁ = b₂) (hc : CE₁₂ c₁ = c₂) :
+    CE₁₂ (CryptoGames.SM.Engine.cGsInitE a₁ b₁ c₁) =
+      CryptoGames.SM.Engine.cGsInitE a₂ b₂ c₂ := by subst ha; subst hb; subst hc; rfl
+
+private theorem ce_mkPartiesE {γvT svT ssvT rsvT : Ty SCKA} {Γ' : List (Ty SCKA)}
+    {gA₁ : Expr O₁ Γ' γvT} {gA₂ : Expr O₂ Γ' γvT}
+    {gB₁ : Expr O₁ Γ' γvT} {gB₂ : Expr O₂ Γ' γvT}
+    {s₁ : Expr O₁ Γ' svT} {s₂ : Expr O₂ Γ' svT}
+    {ss₁ : Expr O₁ Γ' ssvT} {ss₂ : Expr O₂ Γ' ssvT}
+    {rs₁ : Expr O₁ Γ' rsvT} {rs₂ : Expr O₂ Γ' rsvT}
+    (hgA : CE₁₂ gA₁ = gA₂) (hgB : CE₁₂ gB₁ = gB₂) (hs : CE₁₂ s₁ = s₂)
+    (hss : CE₁₂ ss₁ = ss₂) (hrs : CE₁₂ rs₁ = rs₂) :
+    CE₁₂ (CryptoGames.SM.Engine.mkPartiesE gA₁ gB₁ s₁ ss₁ rs₁) =
+      CryptoGames.SM.Engine.mkPartiesE gA₂ gB₂ s₂ ss₂ rs₂ := by
+  subst hgA; subst hgB; subst hs; subst hss; subst hrs; rfl
+
+private theorem castCkaE_fsTransFindE (L : ℕ) {Γ'}
+    (trsE : Expr O₁ Γ' (.list (.prod .nat (ckaHdrCtTy KC Γ₀ CCoins T₀ I₀ KR RSt K₀ SS RS M₀ E₀))))
+    (hcE : Expr O₁ Γ' (ckaHdrCtTy KC Γ₀ CCoins T₀ I₀ KR RSt K₀ SS RS M₀ E₀)) :
+    CE₁₂ (CryptoGames.SM.Construction.fsTransFindE L trsE hcE : Expr O₁ Γ' _) =
+      CryptoGames.SM.Construction.fsTransFindE L (CE₁₂ trsE) (CE₁₂ hcE) := Eq.refl _
+
+private theorem ce_fsTransFilterE (L : ℕ) {Γ'}
+    {trs₁ : Expr O₁ Γ' (.list (.prod .nat (ckaHdrCtTy KC Γ₀ CCoins T₀ I₀ KR RSt K₀ SS RS M₀ E₀)))}
+    {trs₂ : Expr O₂ Γ' (.list (.prod .nat (ckaHdrCtTy KC Γ₀ CCoins T₀ I₀ KR RSt K₀ SS RS M₀ E₀)))}
+    {d₁ : Expr O₁ Γ' .nat} {d₂ : Expr O₂ Γ' .nat}
+    (ht : CE₁₂ trs₁ = trs₂) (hd : CE₁₂ d₁ = d₂) :
+    CE₁₂ (CryptoGames.SM.Construction.fsTransFilterE L trs₁ d₁ : Expr O₁ Γ' _) =
+      CryptoGames.SM.Construction.fsTransFilterE L trs₂ d₂ := by subst ht; subst hd; rfl
+
+private theorem castCkaE_healedByE (Δ : ℕ) {Γ'}
+    (tlE : Expr O₁ Γ' (.opt .nat)) (tE : Expr O₁ Γ' .nat) :
+    CE₁₂ (CryptoGames.SM.healedByE tlE Δ tE : Expr O₁ Γ' _) =
+      CryptoGames.SM.healedByE (CE₁₂ tlE) Δ (CE₁₂ tE) := Eq.refl _
+
+private theorem ce_fsMultiHsSetBookAt {Γ'}
+    {h₁ : Expr O₁ Γ' (CryptoGames.SM.Construction.fsMultiHsTy KC Γ₀ CCoins T₀ I₀ KR RSt K₀ SS RS M₀ E₀)}
+    {h₂ : Expr O₂ Γ' (CryptoGames.SM.Construction.fsMultiHsTy KC Γ₀ CCoins T₀ I₀ KR RSt K₀ SS RS M₀ E₀)}
+    {i₁ : Expr O₁ Γ' .nat} {i₂ : Expr O₂ Γ' .nat}
+    {e₁ : Expr O₁ Γ' _} {e₂ : Expr O₂ Γ' _}
+    (hh : CE₁₂ h₁ = h₂) (hi : CE₁₂ i₁ = i₂) (he : CE₁₂ e₁ = e₂) :
+    CE₁₂ (CryptoGames.SM.Construction.fsMultiHsSetBookAt h₁ i₁ e₁ : Expr O₁ Γ' _) =
+      CryptoGames.SM.Construction.fsMultiHsSetBookAt h₂ i₂ e₂ := by subst hh; subst hi; subst he; rfl
+
+private theorem ce_fsMultiHsSetLfWin {Γ'}
+    {h₁ : Expr O₁ Γ' (CryptoGames.SM.Construction.fsMultiHsTy KC Γ₀ CCoins T₀ I₀ KR RSt K₀ SS RS M₀ E₀)}
+    {h₂ : Expr O₂ Γ' (CryptoGames.SM.Construction.fsMultiHsTy KC Γ₀ CCoins T₀ I₀ KR RSt K₀ SS RS M₀ E₀)}
+    {b₁ : Expr O₁ Γ' .bool} {b₂ : Expr O₂ Γ' .bool}
+    (hh : CE₁₂ h₁ = h₂) (hb : CE₁₂ b₁ = b₂) :
+    CE₁₂ (CryptoGames.SM.Construction.fsMultiHsSetLfWin h₁ b₁ : Expr O₁ Γ' _) =
+      CryptoGames.SM.Construction.fsMultiHsSetLfWin h₂ b₂ := by subst hh; subst hb; rfl
+
+private theorem castCkaE_fsTransFindBucketE (L : ℕ) {Γ'}
+    (trsE : Expr O₁ Γ' (.list (.prod .nat (ckaHdrCtTy KC Γ₀ CCoins T₀ I₀ KR RSt K₀ SS RS M₀ E₀))))
+    (hcE : Expr O₁ Γ' (ckaHdrCtTy KC Γ₀ CCoins T₀ I₀ KR RSt K₀ SS RS M₀ E₀)) :
+    CE₁₂ (Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.fsTransFindBucketE L trsE hcE : Expr O₁ Γ' _) =
+      Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.fsTransFindBucketE L (CE₁₂ trsE) (CE₁₂ hcE) := Eq.refl _
+
+private theorem ce_fsTransFilterBucketE (L : ℕ) {Γ'}
+    {trs₁ : Expr O₁ Γ' (.list (.prod .nat (ckaHdrCtTy KC Γ₀ CCoins T₀ I₀ KR RSt K₀ SS RS M₀ E₀)))}
+    {trs₂ : Expr O₂ Γ' (.list (.prod .nat (ckaHdrCtTy KC Γ₀ CCoins T₀ I₀ KR RSt K₀ SS RS M₀ E₀)))}
+    {d₁ : Expr O₁ Γ' .nat} {d₂ : Expr O₂ Γ' .nat}
+    (ht : CE₁₂ trs₁ = trs₂) (hd : CE₁₂ d₁ = d₂) :
+    CE₁₂ (Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.fsTransFilterBucketE L trs₁ d₁ : Expr O₁ Γ' _) =
+      Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.fsTransFilterBucketE L trs₂ d₂ := by
+  subst ht; subst hd; rfl
+
+private theorem ce_mbHsSetCache {Γ'} {h₁ : Expr O₁ Γ' HsBA} {h₂ : Expr O₂ Γ' HsBA}
+    {c₁ : Expr O₁ Γ' _} {c₂ : Expr O₂ Γ' _} (hh : CE₁₂ h₁ = h₂) (hc : CE₁₂ c₁ = c₂) :
+    CE₁₂ (Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.mbHsSetCache h₁ c₁ : Expr O₁ Γ' _) =
+      Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.mbHsSetCache h₂ c₂ := by
+  subst hh; subst hc; rfl
+
+private theorem ce_mbHsSetBookAt {Γ'} {h₁ : Expr O₁ Γ' HsBA} {h₂ : Expr O₂ Γ' HsBA}
+    {i₁ : Expr O₁ Γ' .nat} {i₂ : Expr O₂ Γ' .nat} {e₁ : Expr O₁ Γ' _} {e₂ : Expr O₂ Γ' _}
+    (hh : CE₁₂ h₁ = h₂) (hi : CE₁₂ i₁ = i₂) (he : CE₁₂ e₁ = e₂) :
+    CE₁₂ (Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.mbHsSetBookAt h₁ i₁ e₁ : Expr O₁ Γ' _) =
+      Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.mbHsSetBookAt h₂ i₂ e₂ := by
+  subst hh; subst hi; subst he; rfl
+
+private theorem ce_mbHsSetLfWin {Γ'} {h₁ : Expr O₁ Γ' HsBA} {h₂ : Expr O₂ Γ' HsBA}
+    {b₁ : Expr O₁ Γ' .bool} {b₂ : Expr O₂ Γ' .bool} (hh : CE₁₂ h₁ = h₂) (hb : CE₁₂ b₁ = b₂) :
+    CE₁₂ (Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.mbHsSetLfWin h₁ b₁ : Expr O₁ Γ' _) =
+      Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.mbHsSetLfWin h₂ b₂ := by
+  subst hh; subst hb; rfl
+
+private theorem ce_fsMultiDFBucketHsSetCache {Γ'} {h₁ : Expr O₁ Γ' HsDF} {h₂ : Expr O₂ Γ' HsDF}
+    {c₁ : Expr O₁ Γ' _} {c₂ : Expr O₂ Γ' _} (hh : CE₁₂ h₁ = h₂) (hc : CE₁₂ c₁ = c₂) :
+    CE₁₂ (CryptoGames.SM.Construction.fsMultiDFBucketHsSetCache h₁ c₁ : Expr O₁ Γ' _) =
+      CryptoGames.SM.Construction.fsMultiDFBucketHsSetCache h₂ c₂ := by subst hh; subst hc; rfl
+
+private theorem ce_fsMultiDFBucketHsSetBookAt {Γ'} {h₁ : Expr O₁ Γ' HsDF} {h₂ : Expr O₂ Γ' HsDF}
+    {i₁ : Expr O₁ Γ' .nat} {i₂ : Expr O₂ Γ' .nat} {e₁ : Expr O₁ Γ' _} {e₂ : Expr O₂ Γ' _}
+    (hh : CE₁₂ h₁ = h₂) (hi : CE₁₂ i₁ = i₂) (he : CE₁₂ e₁ = e₂) :
+    CE₁₂ (CryptoGames.SM.Construction.fsMultiDFBucketHsSetBookAt h₁ i₁ e₁ : Expr O₁ Γ' _) =
+      CryptoGames.SM.Construction.fsMultiDFBucketHsSetBookAt h₂ i₂ e₂ := by subst hh; subst hi; subst he; rfl
+
+private theorem ce_fsMultiDFBucketHsSetLfWin {Γ'} {h₁ : Expr O₁ Γ' HsDF} {h₂ : Expr O₂ Γ' HsDF}
+    {b₁ : Expr O₁ Γ' .bool} {b₂ : Expr O₂ Γ' .bool} (hh : CE₁₂ h₁ = h₂) (hb : CE₁₂ b₁ = b₂) :
+    CE₁₂ (CryptoGames.SM.Construction.fsMultiDFBucketHsSetLfWin h₁ b₁ : Expr O₁ Γ' _) =
+      CryptoGames.SM.Construction.fsMultiDFBucketHsSetLfWin h₂ b₂ := by subst hh; subst hb; rfl
+
+private theorem castCkaE_postLeakBucketE (tL : Option ℕ) {Γ'} (ctxE : Expr O₁ Γ' (cGsTy VpM)) :
+    CE₁₂ (Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.postLeakBucketE tL ctxE : Expr O₁ Γ' _) =
+      Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.postLeakBucketE tL (CE₁₂ ctxE) :=
+  match tL with | none => Eq.refl _ | some _ => Eq.refl _
+
+private theorem castCkaE_postLeakDFBucketE (tL : Option ℕ) {Γ'} (ctxE : Expr O₁ Γ' (cGsTy VpM)) :
+    CE₁₂ (CryptoGames.SM.Construction.postLeakDFBucketE tL ctxE : Expr O₁ Γ' _) =
+      CryptoGames.SM.Construction.postLeakDFBucketE tL (CE₁₂ ctxE) :=
+  match tL with | none => Eq.refl _ | some _ => Eq.refl _
+
+private theorem castCkaE_validGuessE (Δ : ℕ) (tL : Option ℕ) {Γ'} (tE : Expr O₁ Γ' .nat) :
+    CE₁₂ (CryptoGames.SM.validGuessE Δ (CryptoGames.SM.Engine.optNatLit tL) tE : Expr O₁ Γ' _) =
+      CryptoGames.SM.validGuessE Δ (CryptoGames.SM.Engine.optNatLit tL) (CE₁₂ tE) :=
+  match tL with | none => Eq.refl _ | some _ => Eq.refl _
+
+private theorem castCkaE_validGuessBucketParAuthE (Δcka : ℕ) (tL : Option ℕ) (par : Bool) {Γ'}
+    (tE : Expr O₁ Γ' .nat) :
+    CE₁₂ (Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.validGuessBucketParAuthE Δcka tL par tE : Expr O₁ Γ' _) =
+      Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.validGuessBucketParAuthE Δcka tL par (CE₁₂ tE) :=
+  match tL, par with | none, true | none, false | some _, true | some _, false => Eq.refl _
+
+private theorem castCkaE_validGuessBucketParPaperE (Δbucket : ℕ) (tL : Option ℕ) (par : Bool) {Γ'}
+    (tE : Expr O₁ Γ' .nat) :
+    CE₁₂ (CryptoGames.SM.Construction.validGuessBucketParPaperE Δbucket tL par tE : Expr O₁ Γ' _) =
+      CryptoGames.SM.Construction.validGuessBucketParPaperE Δbucket tL par (CE₁₂ tE) :=
+  match tL, par with | none, true | none, false | some _, true | some _, false => Eq.refl _
+
+private theorem castCkaC_lookupMultiBucketFC (L : ℕ) {Γ'}
+    (hE : Expr O₁ Γ' HsBA) (tE : Expr O₁ Γ' .nat) (ikE : Expr O₁ Γ' (.base .i)) :
+    CC₁₂ (Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.lookupMultiBucketFC L hE tE ikE : Comp O₁ II_m _ _) =
+      Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.lookupMultiBucketFC L (CE₁₂ hE) (CE₁₂ tE) (CE₁₂ ikE) :=
+  Eq.refl _
+
+private theorem castCkaC_lookupMultiDFBucketFC (L : ℕ) {Γ'}
+    (hE : Expr O₁ Γ' HsDF) (tE : Expr O₁ Γ' .nat) (ikE : Expr O₁ Γ' (.base .i)) :
+    CC₁₂ (CryptoGames.SM.Construction.lookupMultiDFBucketFC L hE tE ikE : Comp O₁ II_m _ _) =
+      CryptoGames.SM.Construction.lookupMultiDFBucketFC L (CE₁₂ hE) (CE₁₂ tE) (CE₁₂ ikE) :=
+  Eq.refl _
+
+private theorem castCkaE_regSessMultiBucketE (L : ℕ) (gMain : Bool) (tL : Option ℕ) {Γ'}
+    (hE : Expr O₁ Γ' HsBA) (tE : Expr O₁ Γ' .nat) (ikE : Expr O₁ Γ' (.base .i)) :
+    CE₁₂ (Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.regSessMultiBucketE L gMain tL hE tE ikE : Expr O₁ _ _) =
+      Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.regSessMultiBucketE L gMain tL (CE₁₂ hE) (CE₁₂ tE) (CE₁₂ ikE) :=
+  match gMain, tL with | true, none | true, some _ | false, none | false, some _ => Eq.refl _
+
+private theorem castCkaE_regSessMultiDFBucketE (L : ℕ) (tL : Option ℕ) {Γ'}
+    (hE : Expr O₁ Γ' HsDF) (tE : Expr O₁ Γ' .nat) (ikE : Expr O₁ Γ' (.base .i)) :
+    CE₁₂ (CryptoGames.SM.Construction.regSessMultiDFBucketE L tL hE tE ikE : Expr O₁ _ _) =
+      CryptoGames.SM.Construction.regSessMultiDFBucketE L tL (CE₁₂ hE) (CE₁₂ tE) (CE₁₂ ikE) :=
+  match tL with | none => Eq.refl _ | some _ => Eq.refl _
+
 local macro "mk_hk7" nm:ident " | " hk:term " | " fld:ident " := " prf:term : command =>
   `(private theorem $nm {Γ'} (a1 a2 a3 a4 a5 a6 a7) :
       CC₁₂ (($hk : HooksC O₁ II_m _ _ _ _ _).$fld (Γ' := Γ') a1 a2 a3 a4 a5 a6 a7) =
@@ -1850,8 +2166,22 @@ mk_hk7 hm_ss | hooksFSMultiC L B Δcka mo gMain la | startSend := Eq.refl _
 mk_hk7 hm_sr | hooksFSMultiC L B Δcka mo gMain la | startRecv := Eq.refl _
 mk_hk8 hm_fs | hooksFSMultiC L B Δcka mo gMain la | fsSend :=
   match la with | true => Eq.refl _ | false => Eq.refl _
-mk_hk8 hm_fr | hooksFSMultiC L B Δcka mo gMain la | fsRecv :=
-  match la with | true => Eq.refl _ | false => Eq.refl _
+mk_hk8 hm_fr | hooksFSMultiC L B Δcka mo gMain la | fsRecv := by
+  cases la
+  · refine cc_bind rfl (cc_caseSum rfl rfl ?_)
+    refine cc_bind (cc_caseOpt (castCkaE_fsTransFindE L _ _) (cc_ite (ce_and (ce_not (castCkaE_healedByE _ _ _)) rfl)
+        (cc_bind rfl (cc_caseOpt rfl rfl (cc_ret (ce_pair rfl (ce_fsMultiHsSetBookAt rfl rfl rfl))))) rfl) rfl)
+      (cc_ite rfl rfl (cc_bind (cc_caseOpt (castCkaE_fsTransFindE L _ _) rfl rfl) (cc_caseOpt rfl rfl (cc_caseSum rfl rfl ?_))))
+    exact cc_caseOpt rfl
+      (cc_ret (ce_pair rfl (ce_fsMultiHsSetBookAt rfl rfl (ce_pair rfl (ce_pair rfl (ce_fsTransFilterE L rfl (ce_caseOpt (castCkaE_fsTransFindE L _ _) rfl rfl)))))))
+      (cc_ret (ce_pair rfl (ce_fsMultiHsSetBookAt rfl rfl (ce_pair rfl (ce_pair rfl (ce_fsTransFilterE L rfl (ce_caseOpt (castCkaE_fsTransFindE L _ _) rfl rfl)))))))
+  · refine cc_bind rfl (cc_caseSum rfl rfl ?_)
+    refine cc_ite (ce_caseOpt (castCkaE_fsTransFindE L _ _) (ce_and (ce_not (castCkaE_healedByE _ _ _)) rfl) rfl) rfl
+      (cc_bind (cc_caseOpt (castCkaE_fsTransFindE L _ _) rfl rfl) (cc_caseOpt rfl rfl (cc_caseSum rfl rfl
+        (cc_ite (ce_caseOpt (castCkaE_fsTransFindE L _ _) rfl rfl) (cc_ret (ce_pair rfl (ce_fsMultiHsSetLfWin rfl rfl))) ?_))))
+    exact cc_caseOpt rfl
+      (cc_ret (ce_pair rfl (ce_fsMultiHsSetBookAt rfl rfl (ce_pair rfl (ce_pair rfl (ce_fsTransFilterE L rfl (ce_caseOpt (castCkaE_fsTransFindE L _ _) rfl rfl)))))))
+      (cc_ret (ce_pair rfl (ce_fsMultiHsSetBookAt rfl rfl (ce_pair rfl (ce_pair rfl (ce_fsTransFilterE L rfl (ce_caseOpt (castCkaE_fsTransFindE L _ _) rfl rfl)))))))
 
 private theorem castHooksC_hooksFSMultiC :
     castHooksC (fsIS₂ := fsIS₂) (fsIR₂ := fsIR₂) (fsS₂ := fsS₂) (fsR₂ := fsR₂)
@@ -1887,18 +2217,50 @@ private theorem castCkaE_regSessOptMultiBucketE {Γ'}
         L gMain tL (CE₁₂ hE) (CE₁₂ tE) (CE₁₂ sidE) : Expr O₂ _ _) :=
   match gMain, tL with | true, none | true, some _ | false, none | false, some _ => Eq.refl _
 
-mk_hk7 hba_ss | hooksFSMultiBucketAuthC L B Δcka qep gMain tL par la | startSend := by
-  dsimp only [hooksFSMultiBucketAuthC,
-    Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.fsMultiBucketAuthStartSendC,
-    Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.mbHsCache,
-    Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.mbHsSetCache,
-    castCkaC, castCkaE]
-  rw [castCkaC_rootFSMultiBucketAuthC, castCkaE_regSessOptMultiBucketE]
-  cases tL <;> rfl
+private theorem cc_rootFSMultiBucketAuthC {Γ'}
+    {h₁ : Expr O₁ Γ' HsBA} {h₂ : Expr O₂ Γ' HsBA}
+    {t₁ : Expr O₁ Γ' .nat} {t₂ : Expr O₂ Γ' .nat}
+    {pl₁ : Expr O₁ Γ' .bool} {pl₂ : Expr O₂ Γ' .bool}
+    {ik₁ : Expr O₁ Γ' (.base .i)} {ik₂ : Expr O₂ Γ' (.base .i)}
+    {σ₁ : Expr O₁ Γ' (.base .sig)} {σ₂ : Expr O₂ Γ' (.base .sig)}
+    (hh : CE₁₂ h₁ = h₂) (ht : CE₁₂ t₁ = t₂) (hpl : CE₁₂ pl₁ = pl₂) (hik : CE₁₂ ik₁ = ik₂) (hσ : CE₁₂ σ₁ = σ₂) :
+    CC₁₂ (Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.rootFSMultiBucketAuthC
+        L Δcka qep tL par h₁ t₁ pl₁ ik₁ σ₁ : Comp O₁ II_m _ _) =
+      (Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.rootFSMultiBucketAuthC
+        L Δcka qep tL par h₂ t₂ pl₂ ik₂ σ₂ : Comp O₂ II_m _ _) := by
+  subst hh; subst ht; subst hpl; subst hik; subst hσ
+  exact castCkaC_rootFSMultiBucketAuthC L Δcka qep tL par h₁ t₁ pl₁ ik₁ σ₁
+
+mk_hk7 hba_ss | hooksFSMultiBucketAuthC L B Δcka qep gMain tL par la | startSend :=
+  cc_bind rfl <| cc_bind rfl <| cc_bind (cc_rootFSMultiBucketAuthC L Δcka qep tL par rfl rfl (castCkaE_postLeakBucketE tL _) rfl rfl) <|
+    let hReg := castCkaE_regSessOptMultiBucketE L gMain tL _ _ _
+    cc_ret (ce_pair (ce_some (ce_pair rfl (ce_pair rfl (ce_pair rfl (ce_caseOpt (ce_fst hReg) rfl rfl)))))
+      (ce_mbHsSetCache (ce_snd hReg) (ce_tset (ce_fst (ce_snd hReg)) rfl (ce_some (ce_pair rfl (ce_pair rfl (ce_pair rfl (ce_fst hReg))))))))
+
 mk_hk7 hba_sr | hooksFSMultiBucketAuthC L B Δcka qep gMain tL par la | startRecv :=
-  match tL with | none => Eq.refl _ | some _ => Eq.refl _
+  cc_bind rfl <| cc_caseOpt rfl
+    (cc_ite rfl
+      (cc_ite (ce_and (ce_and rfl (castCkaE_validGuessE _ tL _)) rfl) rfl rfl)
+      (cc_ite (ce_and rfl (castCkaE_validGuessE _ tL _))
+        (cc_ite rfl rfl
+          (cc_ite (castCkaE_postLeakBucketE tL _) rfl
+            (cc_ite (castCkaE_validGuessBucketParAuthE Δcka tL par _)
+              (cc_bind (castCkaC_lookupMultiBucketFC L _ _ _)
+                (let hReg := castCkaE_regSessMultiBucketE L false tL _ _ _
+                 cc_ret (ce_pair (ce_some (ce_some (ce_pair rfl (ce_pair rfl (congrArg Expr.inr (ce_fst hReg)))))) (ce_snd hReg))))
+              (cc_ite rfl (cc_bind (castCkaC_lookupMultiBucketFC L _ _ _) rfl) rfl))))
+        rfl))
+    rfl
+
 mk_hk8 hba_fs | hooksFSMultiBucketAuthC L B Δcka qep gMain tL par la | fsSend := Eq.refl _
-mk_hk8 hba_fr | hooksFSMultiBucketAuthC L B Δcka qep gMain tL par la | fsRecv := Eq.refl _
+
+mk_hk8 hba_fr | hooksFSMultiBucketAuthC L B Δcka qep gMain tL par la | fsRecv := by
+  refine cc_bind rfl (cc_caseSum rfl rfl ?_)
+  refine cc_bind (cc_caseOpt (castCkaE_fsTransFindBucketE L _ _) (cc_ite (ce_and (ce_not (castCkaE_healedByE _ _ _)) rfl)
+      (cc_bind rfl (cc_caseOpt rfl rfl (cc_ret (ce_pair rfl (ce_mbHsSetBookAt rfl rfl rfl))))) rfl) rfl)
+    (cc_ite rfl rfl (cc_bind (cc_caseOpt (castCkaE_fsTransFindBucketE L _ _) rfl rfl) (cc_caseOpt rfl rfl (cc_caseSum rfl rfl
+      (cc_ite (ce_and rfl (ce_caseOpt (castCkaE_fsTransFindBucketE L _ _) rfl rfl)) (cc_ret (ce_pair rfl (ce_mbHsSetLfWin rfl rfl))) ?_)))))
+  exact cc_ret (ce_pair rfl (ce_mbHsSetBookAt rfl rfl (ce_pair rfl (ce_pair rfl (ce_fsTransFilterBucketE L rfl (ce_caseOpt (castCkaE_fsTransFindBucketE L _ _) rfl rfl))))))
 
 private theorem hba_rv {Γ'} (h : Expr O₁ Γ' HsBA) (s : Expr O₁ Γ' (cGsTy VpM))
     (p : Expr O₁ Γ' .bool) (vp : Expr O₁ Γ' VpM) :
@@ -1948,20 +2310,38 @@ private theorem castCkaC_fsMultiDFBucketRevealC {Γ'}
       (CryptoGames.SM.Construction.fsMultiDFBucketRevealC
         L la (CE₁₂ h) (CE₁₂ s) (CE₁₂ p) (CE₁₂ vp) : Comp O₂ II_m _ _) := Eq.refl _
 
-mk_hk7 hdf_ss | hooksFSMultiDFBucketPaperModeC L B Δcka Δbucket qep gMain tL par la | startSend := by
-  dsimp only [hooksFSMultiDFBucketPaperModeC,
-    CryptoGames.SM.Construction.fsMultiDFBucketPaperStartSendC,
-    CryptoGames.SM.Construction.fsMultiDFBucketHsCache,
-    CryptoGames.SM.Construction.fsMultiDFBucketHsSetCache,
-    castCkaC, castCkaE]
-  rw [castCkaC_rootFSMultiDFBucketPaperC, castCkaE_regSessOptMultiDFBucketE]
-  cases tL <;> rfl
-mk_hk7 hdf_sr | hooksFSMultiDFBucketPaperModeC L B Δcka Δbucket qep gMain tL par la | startRecv :=
-  match gMain, tL with | true, none | true, some _ | false, none | false, some _ => Eq.refl _
+mk_hk7 hdf_ss | hooksFSMultiDFBucketPaperModeC L B Δcka Δbucket qep gMain tL par la | startSend :=
+  cc_bind (cc_ret (ce_pair rfl (ce_pair rfl (ce_pair rfl (ce_pair rfl (ce_pair rfl (castCkaE_postLeakDFBucketE tL _))))))) <|
+    cc_bind rfl <| cc_bind (castCkaC_rootFSMultiDFBucketPaperC L Δbucket qep tL par _ _ _ _ _) <|
+      let hReg := castCkaE_regSessOptMultiDFBucketE L tL _ _ _
+      cc_ret (ce_pair (ce_some (ce_pair rfl (ce_pair rfl (ce_pair rfl (ce_caseOpt (ce_fst hReg) rfl rfl)))))
+        (ce_fsMultiDFBucketHsSetCache (ce_snd hReg) (ce_tset (ce_fst (ce_snd hReg)) rfl (ce_some (ce_pair rfl (ce_pair rfl (ce_pair rfl (ce_fst hReg))))))))
+
+mk_hk7 hdf_sr | hooksFSMultiDFBucketPaperModeC L B Δcka Δbucket qep gMain tL par la | startRecv := by
+  cases gMain
+  · exact cc_bind (cc_ret (ce_pair rfl (ce_pair rfl (ce_pair rfl (ce_pair rfl (ce_pair rfl (castCkaE_postLeakDFBucketE tL _))))))) <|
+      cc_caseOpt rfl
+        (cc_ite (ce_and rfl (castCkaE_validGuessBucketParPaperE Δbucket tL par _))
+          (cc_ite rfl rfl
+            (cc_ite rfl rfl
+              (cc_bind (castCkaC_lookupMultiDFBucketFC L _ _ _)
+                (let hReg := castCkaE_regSessMultiDFBucketE L tL _ _ _
+                 cc_ret (ce_pair (ce_some (ce_some (ce_pair rfl (ce_pair rfl (congrArg Expr.inr (ce_fst hReg)))))) (ce_snd hReg))))))
+          rfl)
+        rfl
+  · exact cc_bind rfl <| cc_caseOpt rfl
+      (cc_ite (ce_and (ce_and rfl (castCkaE_validGuessBucketParPaperE Δbucket tL par _)) rfl) rfl rfl) rfl
+
 mk_hk8 hdf_fs | hooksFSMultiDFBucketPaperModeC L B Δcka Δbucket qep gMain tL par la | fsSend :=
   match la with | true => Eq.refl _ | false => Eq.refl _
-mk_hk8 hdf_fr | hooksFSMultiDFBucketPaperModeC L B Δcka Δbucket qep gMain tL par la | fsRecv :=
-  Eq.refl _
+
+mk_hk8 hdf_fr | hooksFSMultiDFBucketPaperModeC L B Δcka Δbucket qep gMain tL par la | fsRecv := by
+  refine cc_bind rfl (cc_caseSum rfl rfl ?_)
+  refine cc_bind (cc_caseOpt (castCkaE_fsTransFindE L _ _) (cc_ite (ce_and (ce_not (castCkaE_healedByE _ _ _)) rfl)
+      (cc_bind rfl (cc_caseOpt rfl rfl (cc_ret (ce_pair rfl (ce_fsMultiDFBucketHsSetBookAt rfl rfl rfl))))) rfl) rfl)
+    (cc_ite rfl rfl (cc_bind (cc_caseOpt (castCkaE_fsTransFindE L _ _) rfl rfl) (cc_caseOpt rfl rfl (cc_caseSum rfl rfl
+      (cc_ite (ce_and rfl (ce_caseOpt (castCkaE_fsTransFindE L _ _) rfl rfl)) (cc_ret (ce_pair rfl (ce_fsMultiDFBucketHsSetLfWin rfl rfl))) ?_)))))
+  exact cc_ret (ce_pair rfl (ce_fsMultiDFBucketHsSetBookAt rfl rfl (ce_pair rfl (ce_pair rfl (ce_fsTransFilterE L rfl (ce_caseOpt (castCkaE_fsTransFindE L _ _) rfl rfl))))))
 
 private theorem hdf_rv {Γ'} (h : Expr O₁ Γ' HsDF) (s : Expr O₁ Γ' (cGsTy VpM))
     (p : Expr O₁ Γ' .bool) (vp : Expr O₁ Γ' VpM) :
@@ -2070,26 +2450,39 @@ theorem castCkaR_redFSAuthMultiBucket (L B0 Δcka qep maxSkip : ℕ) (gMain la :
       Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.initFSMultiBucketAuthEStateC]
     cases gMain
     · simp only [Bool.false_eq_true, ↓reduceIte]
-      dsimp only [CryptoGames.SM.Engine.esMk, CryptoGames.SM.Engine.cGsInitE,
-        CryptoGames.SM.Engine.mkPartiesE, castCkaC, castCkaE]
-      rw [castCkaC_rootFSMultiBucketAuthC]
-      rfl
+      exact cc_bind (cc_bind rfl <| cc_bind rfl <| cc_bind rfl <|
+        cc_bind (castCkaC_rootFSMultiBucketAuthC L Δcka qep tL par _ _ _ _ _) rfl) rfl
     · simp only [↓reduceIte]
-      dsimp only [CryptoGames.SM.Engine.esMk, CryptoGames.SM.Engine.cGsInitE,
-        CryptoGames.SM.Engine.mkPartiesE, castCkaC, castCkaE]
-      rw [castCkaC_rootFSMultiBucketAuthC, castCkaE_regSessOptMultiBucketE]
-      rfl
-  · dsimp_bkt
-    simp only [castCkaE_cEpMgmtE, castCkaE_cRecordE, castCkaE_cCorrAllowedE, castCkaE_cAfterCorrE,
-      castCkaC_vSendC, castCkaC_deliverEC_fst, castCkaC_injectEC_fst,
-      castHooksC_hooksFSMultiBucketAuthC, castConfigEC_bucketAuthCfgEC,
-      hba_rv L gMain tL la, castCkaE_isHonestHdrMultiBucketE, castCkaE]
-  · dsimp only [redFSAuthMultiBucketProg, castCkaC, castCkaE, CryptoGames.SM.Engine.esG,
-      CryptoGames.SM.Engine.esH, CryptoGames.SM.Engine.esAbort, CryptoGames.SM.Engine.cGsWin,
-      CryptoGames.SM.senderOfE,
-      Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs.mbHsLfWin,
-      Expr.v0, Expr.v1, Expr.v2]
-    cases tL <;> simp only [CryptoGames.SM.Engine.optNatLit, castCkaE_cAuthOKE, castCkaE]
+      exact cc_bind (cc_bind rfl <| cc_bind rfl <| cc_bind rfl <|
+        cc_bind (castCkaC_rootFSMultiBucketAuthC L Δcka qep tL par _ _ _ _ _) <|
+        let hReg := castCkaE_regSessOptMultiBucketE L true tL _ _ _
+        let hMk := ce_mkPartiesE rfl rfl rfl (ce_caseOpt (ce_fst hReg) rfl rfl) (ce_caseOpt (ce_fst hReg) rfl rfl)
+        cc_ret (ce_esMk (ce_cGsInitE (ce_fst hMk) (ce_snd hMk) rfl) (ce_snd hReg) rfl)) rfl
+  · dsimp only [redFSAuthMultiBucketProg]
+    have hhk : castHooksC (fsIS₂ := fsIS₂) (fsIR₂ := fsIR₂) (fsS₂ := fsS₂) (fsR₂ := fsR₂)
+        (hooksFSMultiBucketAuthC L B0 Δcka qep gMain tL par la : HooksC O₁ II_m _ _ _ _ _) =
+        (hooksFSMultiBucketAuthC L B0 Δcka qep gMain tL par la : HooksC O₂ II_m _ _ _ _ _) :=
+      castHooksC_hooksFSMultiBucketAuthC L B0 Δcka qep gMain tL par la
+    have hcfg : castConfigEC (fsIS₂ := fsIS₂) (fsIR₂ := fsIR₂) (fsS₂ := fsS₂) (fsR₂ := fsR₂)
+        (bucketAuthCfgEC Δcka tL : ConfigEC O₁) = (bucketAuthCfgEC Δcka tL : ConfigEC O₂) :=
+      castConfigEC_bucketAuthCfgEC Δcka tL
+    refine cc_bind rfl (cc_caseSum rfl (cc_caseSum rfl (cc_caseSum rfl (cc_caseSum rfl ?_ rfl) ?_) ?_) ?_)
+    · -- transmit arm
+      refine cc_bind rfl (cc_ite rfl rfl (cc_caseOpt (castCkaE_cEpMgmtE _ _ _ _ _) rfl ?_))
+      exact cc_bind (cc_vSend_arm hhk _ _ _ _ _ _ _)
+        (cc_caseOpt rfl rfl (cc_ret (ce_pair rfl (ce_pair (ce_esMk (castCkaE_cRecordE _ _ _ _ _ _ _) rfl rfl) rfl))))
+    · -- deliver arm
+      exact cc_bind (cc_deliver_arm L maxSkip _ _ hhk hcfg) rfl
+    · -- inject arm
+      exact cc_bind (cc_inject_arm L (2 + Δcka) qep _ _ hhk hcfg)
+        (cc_ret (ce_pair rfl (ce_pair rfl (ce_ite (ce_and rfl (ce_orE rfl (ce_and rfl (ce_not (castCkaE_isHonestHdrMultiBucketE _ _))))) rfl rfl))))
+    · -- corrupt arm
+      refine cc_ite (ce_orE rfl (ce_orE rfl (ce_not (castCkaE_cCorrAllowedE _ _ _)))) rfl ?_
+      exact cc_bind (hba_rv L gMain tL la _ _ _ _)
+        (cc_caseOpt rfl rfl (cc_ret (ce_pair rfl (ce_pair (ce_esMk (castCkaE_cAfterCorrE _ _ _) rfl rfl) rfl))))
+  · dsimp only [redFSAuthMultiBucketProg]
+    exact cc_bind rfl <| cc_ite rfl rfl <| cc_caseOpt rfl rfl <|
+      cc_ret (ce_and (ce_and rfl (ce_cAuthOKE L (2 + Δcka) (castCkaE_optNatLit tL) rfl rfl)) rfl)
 
 theorem castCkaR_redFSAuthDFPaperMultiBucketMode (L B0 Δcka Δbucket qep maxSkip : ℕ)
     (gMain la : Bool) (tL : Option ℕ) (par : Bool) :
@@ -2101,22 +2494,40 @@ theorem castCkaR_redFSAuthDFPaperMultiBucketMode (L B0 Δcka Δbucket qep maxSki
         sampKR sampKC sampCCoins sampI sampK L B0 Δcka Δbucket qep maxSkip gMain la tL par := by
   refine mkCostedReduction_eq ?_ ?_ ?_
   · dsimp only [redFSAuthDFPaperMultiBucketModeProg, redFSAuthDFPaperMultiBucketModeProgGen,
-      CryptoGames.SM.Construction.initFSMultiDFBucketPaperEStateC,
-      CryptoGames.SM.Engine.esMk, CryptoGames.SM.Engine.cGsInitE,
-      CryptoGames.SM.Engine.mkPartiesE, castCkaC, castCkaE]
-    rw [castCkaC_rootFSMultiDFBucketPaperC, castCkaE_regSessOptMultiDFBucketE]
-    rfl
-  · dsimp_bkt
-    simp only [castCkaE_cEpMgmtE, castCkaE_cRecordE, castCkaE_cCorrAllowedPaperE,
-      castCkaE_cAfterCorrE, castCkaC_vSendC, castCkaC_deliverEC_fst, castCkaC_injectEC_fst,
-      castCkaC_deliverForgeEC_fst, castHooksC_hooksFSMultiDFBucketPaperModeC,
-      castConfigEC_bucketParPaperAuthCfgEC,
-      hdf_rv L gMain tL la, castCkaE_isHonestHdrMultiDFBucketE, castCkaE]
+      CryptoGames.SM.Construction.initFSMultiDFBucketPaperEStateC]
+    exact cc_bind (cc_bind rfl <| cc_bind rfl <| cc_bind rfl <|
+      cc_bind (castCkaC_rootFSMultiDFBucketPaperC L Δbucket qep tL par _ _ _ _ _) <|
+      let hReg := castCkaE_regSessOptMultiDFBucketE L tL _ _ _
+      let hMk := ce_mkPartiesE rfl rfl rfl (ce_caseOpt (ce_fst hReg) rfl rfl) (ce_caseOpt (ce_fst hReg) rfl rfl)
+      cc_ret (ce_esMk (ce_cGsInitE (ce_fst hMk) (ce_snd hMk) rfl) (ce_snd hReg) rfl)) rfl
   · dsimp only [redFSAuthDFPaperMultiBucketModeProg, redFSAuthDFPaperMultiBucketModeProgGen,
-      castCkaC, castCkaE, CryptoGames.SM.Engine.esG, CryptoGames.SM.Engine.esH,
-      CryptoGames.SM.Engine.esAbort, CryptoGames.SM.Engine.cGsWin, CryptoGames.SM.senderOfE,
-      CryptoGames.SM.Construction.fsMultiDFBucketHsLfWin, Expr.v0, Expr.v1, Expr.v2]
-    cases tL <;> simp only [CryptoGames.SM.Engine.optNatLit, castCkaE_cAuthOKE, castCkaE]
+      bucketModeHandleDFPaperC]
+    have hhk : castHooksC (fsIS₂ := fsIS₂) (fsIR₂ := fsIR₂) (fsS₂ := fsS₂) (fsR₂ := fsR₂)
+        (hooksFSMultiDFBucketPaperModeC L B0 Δcka Δbucket qep gMain tL par la : HooksC O₁ II_m _ _ _ _ _) =
+        (hooksFSMultiDFBucketPaperModeC L B0 Δcka Δbucket qep gMain tL par la : HooksC O₂ II_m _ _ _ _ _) :=
+      castHooksC_hooksFSMultiDFBucketPaperModeC L B0 Δcka Δbucket qep gMain tL par la
+    have hcfg : castConfigEC (fsIS₂ := fsIS₂) (fsIR₂ := fsIR₂) (fsS₂ := fsS₂) (fsR₂ := fsR₂)
+        (bucketParPaperAuthCfgEC Δbucket tL par : ConfigEC O₁) = (bucketParPaperAuthCfgEC Δbucket tL par : ConfigEC O₂) :=
+      castConfigEC_bucketParPaperAuthCfgEC Δbucket tL par
+    refine cc_bind rfl (cc_caseSum rfl (cc_caseSum rfl (cc_caseSum rfl (cc_caseSum rfl (cc_caseSum rfl ?_ rfl) ?_) ?_) ?_) ?_)
+    · -- transmit arm
+      refine cc_bind rfl (cc_ite rfl rfl (cc_caseOpt (castCkaE_cEpMgmtE _ _ _ _ _) rfl ?_))
+      exact cc_bind (cc_vSend_arm hhk _ _ _ _ _ _ _)
+        (cc_caseOpt rfl rfl (cc_ret (ce_pair rfl (ce_pair (ce_esMk (castCkaE_cRecordE _ _ _ _ _ _ _) rfl rfl) rfl))))
+    · -- deliver arm
+      exact cc_bind (cc_deliver_arm L maxSkip _ _ hhk hcfg) rfl
+    · -- inject arm
+      exact cc_bind (cc_inject_arm L (2 + Δcka) qep _ _ hhk hcfg)
+        (cc_ret (ce_pair rfl (ce_pair rfl (ce_ite (ce_and rfl (ce_orE rfl (ce_and rfl (ce_not (castCkaE_isHonestHdrMultiDFBucketE _ _))))) rfl rfl))))
+    · -- corrupt arm
+      refine cc_ite (ce_orE rfl (ce_orE rfl (ce_not (castCkaE_cCorrAllowedPaperE _ _ _)))) rfl ?_
+      exact cc_bind (hdf_rv L gMain tL la _ _ _ _)
+        (cc_caseOpt rfl rfl (cc_ret (ce_pair rfl (ce_pair (ce_esMk (castCkaE_cAfterCorrE _ _ _) rfl rfl) rfl))))
+    · -- deliverForge arm
+      exact cc_bind (cc_deliverForge_arm L (2 + Δcka) qep _ _ hhk hcfg) rfl
+  · dsimp only [redFSAuthDFPaperMultiBucketModeProg, redFSAuthDFPaperMultiBucketModeProgGen]
+    exact cc_bind rfl <| cc_ite rfl rfl <| cc_caseOpt rfl rfl <|
+      cc_ret (ce_and rfl (ce_cAuthOKE L (2 + Δcka) (castCkaE_optNatLit tL) rfl rfl))
 
 end AllFourReductions
 

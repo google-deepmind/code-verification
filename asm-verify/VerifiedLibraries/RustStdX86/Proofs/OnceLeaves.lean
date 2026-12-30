@@ -14,7 +14,7 @@ public import ProofLib.X86.Lowering.Cert
 public import ProofLib.X86.Object.ObjUnit
 public import VerifiedLibraries.RustStdX86.Generated.RustStdX86Atoms
 public import VerifiedLibraries.RustStdX86.Proofs.Spec
-public import VerifiedLibraries.RustStdX86.Proofs.RawVecGrow
+public import VerifiedLibraries.RustStdX86.Proofs.RawVecGrowDefs
 
 import ProofLib.Core.V4.Tactics.ErasedStep
 import ProofLib.X86.Lowering.Placement
@@ -71,20 +71,6 @@ local macro "norm_l2" : tactic =>
     List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
     Bool.false_eq_true, ↓reduceDIte, ↓reduceIte, evalBinOp, evalCmpPred, L2.cmpPredInvert])
 
-private theorem checkInsnStream_with_stackNeed (cert : X86AtomCert) (s : Nat) (lm : LeakModel)
-    (cc : CallConv X86Loc) (curOff : BitVec 64) (m : SymLocs) (depth : Nat) (fs : X86FrameState)
-    (remOps : List Op) (term : Term) (stream : List (List (BitVec 8) × BitVec 64)) :
-    checkInsnStream { cert with stackNeed := s } lm cc curOff m depth fs remOps term stream =
-      checkInsnStream cert lm cc curOff m depth fs remOps term stream := by
-  induction stream generalizing curOff m depth fs remOps with
-  | nil => rfl
-  | cons p rest ih =>
-      rcases p with ⟨_, _⟩; unfold checkInsnStream
-      have hF : (fun a b c d e => checkInsnStream { cert with stackNeed := s } lm cc a b c d e term rest) =
-          (fun a b c d e => checkInsnStream cert lm cc a b c d e term rest) := by
-        funext a b c d e; exact ih a b c d e
-      rw [hF]; rfl
-
 private theorem checkZipIdx_congr {α β : Type} {f g : α → Nat → β → Bool}
     (h : ∀ a i b, f a i b = g a i b) :
     ∀ (idx : Nat) (l1 : List α) (l2 : List β),
@@ -113,8 +99,7 @@ theorem checkX86AtomCert_mono_stackNeed {cert : X86AtomCert} {lm : LeakModel} {s
         rcases hHdr with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩
         exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, Nat.le_trans h4 hle⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩
   · rw [checkZipIdx_congr (g := fun mb idx blk => (x86AtomCheckData cert lm).checkBlock cert.machCfg cert.l1Fn idx mb blk)
-      (fun _ _ _ => by dsimp only [x86AtomCheckData, checkX86Block]; cases x86CertCallConvTable.lookup cert.ccId with
-        | none => rfl | some _ => simp only [checkInsnStream_with_stackNeed]; rfl)]
+      (fun _ _ _ => by dsimp only [x86AtomCheckData]; exact checkX86BlockWith_with_stackNeed cert s lm (certRelocSpans cert.atom) _ _ _)]
     exact hChk.2
 
 /-- Symbol name for `core::option::unwrap_failed`. -/
@@ -332,7 +317,6 @@ theorem rwDataInit_stdout_split (pl : LinkPlacement) :
         (∃ₛ bufPtr : BitVec 64,
           stdinMutexInitFields target bufPtr ∗ Q bufPtr) }
 
-set_option maxRecDepth 4000 in
 /-- Placement-generic ProofLib V5 proof of the `stdin::INSTANCE` `OnceLock` init closure. -/
 theorem stdinInitClosure_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
     {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx]
@@ -598,7 +582,6 @@ theorem stdinInitClosure_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64
         (∃ₛ bufPtr : BitVec 64,
           stdoutLockInitFields target 0x400#64 bufPtr ∗ Q bufPtr) }
 
-set_option maxRecDepth 4000 in
 /-- Placement-generic ProofLib V5 proof of the `STDOUT` `OnceLock` init closure. -/
 theorem stdoutInitClosure_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
     {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx]
@@ -882,7 +865,6 @@ theorem stdoutInitClosure_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 6
         X86.ptsTo flagPtr .full [1#8] ∗
         stdoutLockInitFields target 0#64 1#64 }
 
-set_option maxRecDepth 4000 in
 /-- Placement-generic ProofLib V5 proof of the `STDOUT` cleanup-init closure. -/
 theorem stdoutCleanupInitClosure_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
     {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx]
@@ -1031,7 +1013,6 @@ theorem stdoutCleanupInitClosure_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (B
       pre := fun _ => P
       post := fun _ rets => ⌜rets = [.int .w64 (stdinInstanceAddr pl)]⌝ ∗ Q }
 
-set_option maxRecDepth 4000 in
 /-- Placement-generic ProofLib V5 proof of `std::io::stdio::stdin()` supporting BOTH cold
     (`onceVal ≠ 0`, invoking `OnceLock::initialize`) and warm (`onceVal = 0`) paths. -/
 theorem stdin_coldOrWarm_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
@@ -1144,7 +1125,6 @@ theorem stdin_coldOrWarm_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64
       pre := fun _ => P
       post := fun _ rets => ⌜rets = [.int .w64 (stdoutGlobalAddr pl)]⌝ ∗ Q }
 
-set_option maxRecDepth 4000 in
 /-- Placement-generic ProofLib V5 proof of `std::io::stdio::stdout()` supporting BOTH cold
     (`onceVal ≠ 0`, invoking `OnceLock::initialize`) and warm (`onceVal = 0`) paths. -/
 theorem stdout_coldOrWarm_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}

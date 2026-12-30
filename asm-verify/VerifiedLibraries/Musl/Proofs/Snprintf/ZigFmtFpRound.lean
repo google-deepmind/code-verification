@@ -1156,7 +1156,7 @@ private theorem core_fp_b274_active_ok
   gpr_ret cmpV hCmpEq
   subst hCmpEq
   prog_steps_block
-  prog_branch
+  split
   · -- `!roundUp`: branch to `b285`
     rename_i hBr
     have hNotUp : rneRoundUp odd scFin = false := by
@@ -1375,7 +1375,7 @@ private theorem core_fp_b274_zero_ok
     rcases scFin with ⟨v, hv⟩
     dsimp only at hSc0; subst hSc0
     exact hRne.2
-  prog_branch
+  prog_branch_true by exact hCmpTrue
   · dsimp only [bigBase]
     unfold FloatRoundReadOnly
     refine Entails.trans (by sep_perm)
@@ -1662,7 +1662,7 @@ private theorem core_fp_b271_ok
   rw [hExt] at hSmallEq; subst hSmallEq
   prog_steps_block
   simp only [BitVec.or_self]
-  prog_branch
+  split
   · -- `(noPrefix & 1) != 0` → skip negation directly to `b274`
     refine Entails.trans (by sep_perm)
       (h274 false
@@ -1702,7 +1702,7 @@ private theorem core_fp_b271_ok
         simpa [ptsToU8] using AtomSep.IPM.EnvsEntails.ptsTo_cons_eq prefixPtr prefixDq b0 brest hBrestLen
       rw [hSplit]
       prog_steps_block
-      prog_branch
+      split
       · -- `b0 ≠ '-'` → skip negation to `b274`
         rw [← hSplit, ← hPref]
         refine Entails.trans (by sep_perm)
@@ -1776,7 +1776,7 @@ private theorem core_fp_b255_ok
   have hRemToNat : (BitVec.ofNat 32 remVal).toNat = remVal := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   prog_steps_block
-  prog_branch
+  split
   · -- `rem ≥ x / 2` → `b266`
     rename_i hGe
     have hNotLt : ¬ (remVal < xVal / 2) := by
@@ -1786,7 +1786,7 @@ private theorem core_fp_b255_ok
         exact BitVec.ule_iff_toNat_le.mp h1
       omega
     prog_steps_block
-    prog_branch
+    split
     · -- `rem == x / 2`: check `d + 1 == z`
       rename_i hRemEqH
       have hRemEq : remVal = xVal / 2 := by
@@ -1794,7 +1794,7 @@ private theorem core_fp_b255_ok
           simpa [trunc32_ofNat64, beq_iff_eq] using hRemEqH
         have h2 := congrArg BitVec.toNat h1
         rw [hRemToNat, hHalf] at h2; exact h2
-      prog_branch
+      split
       · -- `d + 1 == z` → `b270` (`1.0`)
         rename_i hPtrEqH
         have hPtrEq : dIdx + 1 = zRawIdx := by
@@ -1948,12 +1948,12 @@ private theorem core_fp_b251_ok
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hXBound] at this
       exact h (by simpa using this)
   prog_steps_block
-  prog_branch
+  split
   · -- `x == 10^9`: check `aIdx < dIdx`
     rename_i hXEqH
     have hX10e9 : xVal = 1000000000 := by
       rw [hXEqBillion] at hXEqH; exact of_decide_eq_true hXEqH
-    prog_branch
+    split
     · -- `aIdx < dIdx` (`ule && !eq` true) → `b252`: inspect byte 0 of `d[-1]`
       rename_i hLtH
       have hALtD : aIdx < dIdx := by
@@ -2021,7 +2021,7 @@ private theorem core_fp_b251_ok
         · simp only [h0, decide_false, beq_eq_false_iff_ne]
           intro hEq; have := congrArg BitVec.toNat hEq; rw [hT] at this; exact h0 this
       have hBitEq := hBitEqGen (limbs[dIdx - aIdx - 1]'hPrevLt)
-      prog_branch
+      split
       · -- `d[-1] % 2 == 0` → `b254 → b255` (`odd = false`)
         rename_i hEven
         have hMod0 : (limbs[dIdx - aIdx - 1]'hPrevLt).toNat % 2 = 0 := by
@@ -2198,7 +2198,7 @@ private theorem core_fp_b250_ok
     · have h0 : qVal % 2 = 0 := by omega
       simp only [h0, beq_false_of_ne (by omega : 0 ≠ 1), bne_eq_false_iff_eq]
       exact BitVec.eq_of_toNat_eq (by rw [hT, h0]; rfl)
-  prog_branch
+  split
   · -- `q % 2 == 1` → `b253` (`odd = true`)
     rename_i hQOdd
     have hMod1 : (qVal % 2 == 1) = true := by

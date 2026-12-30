@@ -11,9 +11,7 @@ module
 
 public import VerifiedLibraries.Mallocng.Proofs.ReallocBase
 public import VerifiedLibraries.Mallocng.Proofs.NontrivialFreeSlotSep
-import VerifiedLibraries.Mallocng.Proofs.ShallowHelpers
-import ProofLib.Core.V4.Tactics
-import ProofLib.Arm64.V4.Arm64ErasedSteps
+import ProofLib.Arm64.V5
 
 /-!
 # `__libc_realloc` Out-of-Place Fallback (`blk 34 -> blk 35 -> blk 36`) (`ReallocFallback`)
@@ -36,16 +34,15 @@ public section
 namespace VerifiedLibraries.Mallocng
 
 open VerifiedLibraries.Mallocng.CcTable
-open VerifiedLibraries.Mallocng.ShallowHelpers
 
 open Arm64
 open Arm64.Process
 open AtomSep
 open AtomSep.ObjLink
 open ProofLib.V4
-open ProofLib.V4.Tactics
 open ProofLib.Arm64.V4
-open ProofLib.Arm64.V4.ErasedSteps
+open ProofLib.Core.V5
+open ProofLib.Arm64.V5
 open VerifiedLibraries.MuslRust
 open VerifiedLibraries.Mallocng.ReallocV4
 
@@ -396,7 +393,7 @@ theorem wp_realloc_fallback_34_core_pqr_at_max {vg : VaGranularity} {maxReq : Na
       ptsToUninit (ptr + BitVec.ofNat 64 bs.length) (oldReq - bs.length) ∗
       MallocngBlock γ ptr oldReq ∗
       MallocngHeapPAt vg P γ pl physAvail slotsAvail) ⊢
-    wpBlockTerm arm64V4Arch .erased envCtx cfg libc_realloc_l2 ab
+    wpBlockTerm (libcReallocArch envCtx cfg onExit) .erased envCtx cfg libc_realloc_l2 ab
       (fun rets => |==> (allocaRes libc_realloc_l2.allocas ab ∗
         reallocGrowV4Post (MallocngHeapPAt vg R γ pl) γ bs oldReq newReq physAvail slotsAvail rets))
       tailPost onExit 34
@@ -408,23 +405,23 @@ theorem wp_realloc_fallback_34_core_pqr_at_max {vg : VaGranularity} {maxReq : Na
   have hold_toNat : (BitVec.ofNat 64 oldReq).toNat = oldReq := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   -- Step `blk 34`: call `__libc_malloc_impl(newReq)` and branch on `newPtr == 0`
-  wp_erased_enter_l2
-  wp_erased_pure
+  prog_enter
+  prog_steps
   let malSpec := v4SpecOfAbiSpec1 ccMallocImpl cc1_1
     (mallocReqStepSpec (MallocngHeapPAt vg P γ pl) (MallocngHeapPAt vg Q γ pl)
       (MallocngBlock γ) newReq physAvail slotsAvail 4880 maxReq)
   refine Entails.trans (Q := malSpec.pre _ ∗
       (ptsTo ptr .full bs ∗ ptsToUninit (ptr + BitVec.ofNat 64 bs.length) (oldReq - bs.length) ∗
         MallocngBlock γ ptr oldReq)) ?_
-    (wpOps_cons_call_1_erased (spec := malSpec)
+    (wpOps_cons_call_1_frame_v5 (spec := malSpec)
       (QPost := fun newPtr =>
         ⌜newPtr ≠ 0#64 ∧ newPtr.toNat % 16 = 0 ∧
           newPtr.toNat + newReq ≤ USER_VA_LIMIT ∧ newPtr.toNat + newReq ≤ 2 ^ 64⌝ ∗
         ptsToUninit newPtr newReq ∗ MallocngBlock γ newPtr newReq ∗
         MallocngHeapPAt vg Q γ pl (physAvail - Pure.mallocPhysCost newReq)
           (slotsAvail - Pure.mallocSlotsCost newReq))
-      hCallMalloc ?_ ?_ ?_)
-  · simp only [envGetList_cons_v4, envGetList_nil_v4, envGet_zero_v4, BitVec.zero_or]
+      rfl hCallMalloc ?_ ?_)
+  · simp only [envGetList_cons_v4, envGetList_nil_v4, envGet_zero_v4]
     have hPreEq : malSpec.pre [.int .w64 (BitVec.ofNat 64 newReq)] =
         (⌜(BitVec.ofNat 64 newReq).toNat = newReq ∧ 1 ≤ newReq ∧ newReq ≤ maxReq ∧
           Pure.mallocPhysCost newReq ≤ physAvail ∧ Pure.mallocSlotsCost newReq ≤ slotsAvail⌝ ∗
@@ -434,28 +431,23 @@ theorem wp_realloc_fallback_34_core_pqr_at_max {vg : VaGranularity} {maxReq : Na
         Pure.mallocPhysCost newReq ≤ physAvail ∧ Pure.mallocSlotsCost newReq ≤ slotsAvail :=
       ⟨rfl, hnew_pos, hnew_max, hm_phys, hm_slots⟩
     sep_frame
-  · intro newPtr
-    simp only [envGetList_cons_v4, envGetList_nil_v4, envGet_zero_v4, BitVec.zero_or]
+  · intro rets
+    simp only [envGetList_cons_v4, envGetList_nil_v4, envGet_zero_v4]
     dsimp only [malSpec, v4SpecOfAbiSpec1]
-    refine sepExists_elim fun rv => pure_sepConj_elim_left fun hEq => ?_
-    have hrv : newPtr = rv := by injection hEq with h1; injection h1
-    subst hrv
+    refine sepExists_mono fun rv => sepConj_mono_right _ ?_
     have hPostEq :
         (mallocReqStepSpec (MallocngHeapPAt vg P γ pl) (MallocngHeapPAt vg Q γ pl)
           (MallocngBlock γ) newReq physAvail slotsAvail 4880 maxReq).post
           (writeCallConvLocs {} cc1_1.argLocs [.int .w64 (BitVec.ofNat 64 newReq)])
-          (writeCallConvLocs {} [.x 0] [.int .w64 newPtr]) =
-        (⌜newPtr ≠ 0#64 ∧ newPtr.toNat % 16 = 0 ∧
-          newPtr.toNat + (BitVec.ofNat 64 newReq).toNat ≤ USER_VA_LIMIT ∧
-          newPtr.toNat + (BitVec.ofNat 64 newReq).toNat ≤ 2 ^ 64⌝ ∗
-          ptsToUninit newPtr (BitVec.ofNat 64 newReq).toNat ∗
-          MallocngBlock γ newPtr (BitVec.ofNat 64 newReq).toNat ∗
+          (writeCallConvLocs {} [.x 0] [.int .w64 rv]) =
+        (⌜rv ≠ 0#64 ∧ rv.toNat % 16 = 0 ∧
+          rv.toNat + (BitVec.ofNat 64 newReq).toNat ≤ USER_VA_LIMIT ∧
+          rv.toNat + (BitVec.ofNat 64 newReq).toNat ≤ 2 ^ 64⌝ ∗
+          ptsToUninit rv (BitVec.ofNat 64 newReq).toNat ∗
+          MallocngBlock γ rv (BitVec.ofNat 64 newReq).toNat ∗
           MallocngHeapPAt vg Q γ pl (physAvail - Pure.mallocPhysCost (BitVec.ofNat 64 newReq).toNat)
             (slotsAvail - Pure.mallocSlotsCost (BitVec.ofNat 64 newReq).toNat)) := rfl
     rw [hPostEq, hnew_toNat]; exact Entails.rfl
-  · intro rets hne
-    dsimp only [malSpec, v4SpecOfAbiSpec1]
-    exact sepExists_elim fun rv => pure_sepConj_elim_left fun hEq => False.elim (hne rv hEq)
   intro newPtr
   refine Entails.trans (show _ ⊢
       ⌜newPtr ≠ 0#64 ∧ newPtr.toNat % 16 = 0 ∧
@@ -466,12 +458,11 @@ theorem wp_realloc_fallback_34_core_pqr_at_max {vg : VaGranularity} {maxReq : Na
         ptsTo ptr .full bs ∗ ptsToUninit (ptr + BitVec.ofNat 64 bs.length) (oldReq - bs.length) ∗
         MallocngBlock γ ptr oldReq) by sep_frame) ?_
   refine pure_sepConj_elim_left fun ⟨hnp_nz, hnp_al, hnp_va, hnp_64⟩ => ?_
-  wp_erased_pure
-  wp_erased_term
-  simp only [BitVec.zero_or, beq_iff_eq, hnp_nz, ↓reduceIte]
+  prog_steps
+  simp only [beq_iff_eq, hnp_nz, ↓reduceIte]
   -- Step `blk 35`: `memcpy(newPtr, ptr, oldReq)` then `__libc_free(ptr)`
-  wp_erased_enter_l2
-  wp_erased_pure
+  prog_enter
+  prog_steps
   have hsub_old : (ptr + BitVec.ofNat 64 oldReq) - ptr = BitVec.ofNat 64 oldReq := by bv_omega
   have hule_old : (BitVec.ofNat 64 oldReq).ule (BitVec.ofNat 64 newReq) = true := by
     simp only [BitVec.ule, hold_toNat, hnew_toNat, decide_eq_true_iff]; exact hle_grow
@@ -485,15 +476,15 @@ theorem wp_realloc_fallback_34_core_pqr_at_max {vg : VaGranularity} {maxReq : Na
         MallocngBlock γ newPtr newReq ∗ MallocngBlock γ ptr oldReq ∗
         MallocngHeapPAt vg Q γ pl (physAvail - Pure.mallocPhysCost newReq)
           (slotsAvail - Pure.mallocSlotsCost newReq))) ?_
-    (wpOps_cons_call_1_erased (spec := cpSpec)
+    (wpOps_cons_call_1_frame_v5 (spec := cpSpec)
       (QPost := fun _ =>
         ptsTo newPtr .full bs ∗
         ptsToUninit (newPtr + BitVec.ofNat 64 bs.length) (oldReq - bs.length) ∗
         ptsTo ptr .full bs ∗
         ptsToUninit (ptr + BitVec.ofNat 64 bs.length) (oldReq - bs.length))
-      hCallMemcpy ?_ ?_ ?_)
+      rfl hCallMemcpy ?_ ?_)
   · simp only [envGetList_cons_v4, envGetList_nil_v4, envGet_zero_v4, envGet_succ_v4,
-      BitVec.zero_or, hsub_old, hule_old, ↓reduceIte]
+      hsub_old, hule_old, ↓reduceIte]
     have hPreEq : cpSpec.pre [.int .w64 newPtr, .int .w64 ptr, .int .w64 (BitVec.ofNat 64 oldReq)] =
         (⌜bs.length ≤ oldReq ∧ (BitVec.ofNat 64 oldReq).toNat = oldReq ∧
           newPtr.toNat + oldReq ≤ 2 ^ 64 ∧ ptr.toNat + oldReq ≤ 2 ^ 64⌝ ∗
@@ -504,11 +495,11 @@ theorem wp_realloc_fallback_34_core_pqr_at_max {vg : VaGranularity} {maxReq : Na
         newPtr.toNat + oldReq ≤ 2 ^ 64 ∧ ptr.toNat + oldReq ≤ 2 ^ 64 :=
       ⟨hlen_bs, rfl, by omega, hptr_64⟩
     sep_frame
-  · intro rv
+  · intro rets
     simp only [envGetList_cons_v4, envGetList_nil_v4, envGet_zero_v4, envGet_succ_v4,
-      BitVec.zero_or, hsub_old, hule_old, ↓reduceIte]
+      hsub_old, hule_old, ↓reduceIte]
     dsimp only [cpSpec, v4SpecOfAbiSpec1]
-    refine sepExists_elim fun rv' => pure_sepConj_elim_left fun _ => ?_
+    refine sepExists_mono fun rv' => sepConj_mono_right _ ?_
     have hPostEq :
         (memcpyVecPrefixSpec bs oldReq).post
           (writeCallConvLocs {} cc3_1.argLocs [.int .w64 newPtr, .int .w64 ptr, .int .w64 (BitVec.ofNat 64 oldReq)])
@@ -518,11 +509,8 @@ theorem wp_realloc_fallback_34_core_pqr_at_max {vg : VaGranularity} {maxReq : Na
           ptsTo ptr .full bs ∗
           ptsToUninit (ptr + BitVec.ofNat 64 bs.length) (oldReq - bs.length)) := rfl
     rw [hPostEq]; sep_frame
-  · intro rets hne
-    dsimp only [cpSpec, v4SpecOfAbiSpec1]
-    exact sepExists_elim fun rv => pure_sepConj_elim_left fun hEq => False.elim (hne rv hEq)
   intro _
-  wp_erased_pure
+  prog_steps
   let frSpec := v4SpecOfAbiSpec0 ccLibcFree cc1_0
     (freeBlockVecPrefixSpec (MallocngHeapPAt vg Q γ pl) (MallocngHeapPAt vg R γ pl)
       (MallocngBlock γ) ptr bs oldReq
@@ -540,12 +528,12 @@ theorem wp_realloc_fallback_34_core_pqr_at_max {vg : VaGranularity} {maxReq : Na
       (ptsTo newPtr .full bs ∗
         ptsToUninit (newPtr + BitVec.ofNat 64 bs.length) (newReq - bs.length) ∗
         MallocngBlock γ newPtr newReq)) ?_
-    (wpOps_cons_call_0_erased (spec := frSpec)
+    (wpOps_cons_call_0_frame_v5 (spec := frSpec)
       (QPost := MallocngHeapPAt vg R γ pl
         (physAvail - Pure.mallocPhysCost newReq + Pure.freePhysRefund oldReq)
         (slotsAvail - Pure.mallocSlotsCost newReq))
-      hCallFree ?_ ?_ ?_)
-  · simp only [envGetList_cons_v4, envGetList_nil_v4, envGet_zero_v4, BitVec.zero_or]
+      rfl hCallFree ?_ ?_)
+  · simp only [envGetList_cons_v4, envGetList_nil_v4, envGet_zero_v4]
     have hPreEq : frSpec.pre [.int .w64 ptr] =
         (⌜ptr = ptr ∧ ptr ≠ 0#64 ∧ bs.length ≤ oldReq ∧ oldReq ≤ 2 ^ 64⌝ ∗
           ptsTo ptr .full bs ∗ ptsToUninit (ptr + BitVec.ofNat 64 bs.length) (oldReq - bs.length) ∗
@@ -556,14 +544,11 @@ theorem wp_realloc_fallback_34_core_pqr_at_max {vg : VaGranularity} {maxReq : Na
     have hp : ptr = ptr ∧ ptr ≠ 0#64 ∧ bs.length ≤ oldReq ∧ oldReq ≤ 2 ^ 64 :=
       ⟨rfl, hptr_nz, hlen_bs, by omega⟩
     sep_frame
-  · simp only [envGetList_cons_v4, envGetList_nil_v4, envGet_zero_v4, BitVec.zero_or]
+  · intro rets
+    simp only [envGetList_cons_v4, envGetList_nil_v4, envGet_zero_v4]
     dsimp only [frSpec, v4SpecOfAbiSpec0]
-    refine pure_sepConj_elim_left fun _ => ?_
     exact Entails.rfl
-  · intro r hne
-    dsimp only [frSpec, v4SpecOfAbiSpec0]
-    exact pure_sepConj_elim_left fun h => False.elim (hne h)
-  wp_erased_term
+  prog_steps_block
   have hheap_mono :
       MallocngHeapPAt vg R γ pl
         (physAvail - Pure.mallocPhysCost newReq + Pure.freePhysRefund oldReq)
@@ -572,8 +557,16 @@ theorem wp_realloc_fallback_34_core_pqr_at_max {vg : VaGranularity} {maxReq : Na
         (physAvail - Pure.reallocPhysCost newReq + Pure.freePhysRefund oldReq)
         (slotsAvail - Pure.reallocSlotsCost newReq) :=
     MallocngHeapPAt_mono hR_mono (by omega) (by omega)
-  refine Entails.trans ?_ (wp_realloc_epilogue_36 hnp_nz hnp_al hnp_va hnp_64)
-  refine Entails.trans (sepConj_mono_left _ hheap_mono) (by sep_frame)
+  have halloc : allocaRes libc_realloc_l2.allocas ab = emp := rfl
+  rw [halloc]
+  refine Entails.trans (sepConj_mono_left _ hheap_mono) ?_
+  refine Entails.trans ?_ (bupd_intro _)
+  refine Entails.trans ?_ (sepConj_mono_right emp (sepExists_intro _ newPtr))
+  have hp : ([Val.int .w64 newPtr] = [.int .w64 newPtr] ∧
+      newPtr ≠ 0#64 ∧ newPtr.toNat % 16 = 0 ∧
+      newPtr.toNat + newReq ≤ USER_VA_LIMIT ∧ newPtr.toNat + newReq ≤ 2 ^ 64) :=
+    ⟨rfl, hnp_nz, hnp_al, hnp_va, hnp_64⟩
+  sep_frame
 
 theorem wp_realloc_fallback_34_core_pqr_at {vg : VaGranularity}
     {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
@@ -603,7 +596,7 @@ theorem wp_realloc_fallback_34_core_pqr_at {vg : VaGranularity}
       ptsToUninit (ptr + BitVec.ofNat 64 bs.length) (oldReq - bs.length) ∗
       MallocngBlock γ ptr oldReq ∗
       MallocngHeapPAt vg P γ pl physAvail slotsAvail) ⊢
-    wpBlockTerm arm64V4Arch .erased envCtx cfg libc_realloc_l2 ab
+    wpBlockTerm (libcReallocArch envCtx cfg onExit) .erased envCtx cfg libc_realloc_l2 ab
       (fun rets => |==> (allocaRes libc_realloc_l2.allocas ab ∗
         reallocGrowV4Post (MallocngHeapPAt vg R γ pl) γ bs oldReq newReq physAvail slotsAvail rets))
       tailPost onExit 34
@@ -668,7 +661,7 @@ theorem wp_realloc_fallback_34_pqr_at_max {vg : VaGranularity} {maxReq : Nat}
       sepList (slotSep g) (Pure.eraseAt g.slots.zipIdx idx) ∗ groupTailSepAt vg g ∗
       sepList (groupSepAt vg) (Pure.eraseAt st.groups gPos) ∗
       physMem (physAvail + physExtra) ∗ vaSlotsAt vg (slotsAvail + slotsExtra)) ⊢
-    wpBlockTerm arm64V4Arch .erased envCtx cfg libc_realloc_l2 ab
+    wpBlockTerm (libcReallocArch envCtx cfg onExit) .erased envCtx cfg libc_realloc_l2 ab
       (fun rets => |==> (allocaRes libc_realloc_l2.allocas ab ∗
         reallocGrowV4Post (MallocngHeapPAt vg R γ pl) γ bs oldReq newReq physAvail slotsAvail rets))
       tailPost onExit 34
@@ -738,7 +731,7 @@ theorem wp_realloc_fallback_34_pqr_at {vg : VaGranularity}
       sepList (slotSep g) (Pure.eraseAt g.slots.zipIdx idx) ∗ groupTailSepAt vg g ∗
       sepList (groupSepAt vg) (Pure.eraseAt st.groups gPos) ∗
       physMem (physAvail + physExtra) ∗ vaSlotsAt vg (slotsAvail + slotsExtra)) ⊢
-    wpBlockTerm arm64V4Arch .erased envCtx cfg libc_realloc_l2 ab
+    wpBlockTerm (libcReallocArch envCtx cfg onExit) .erased envCtx cfg libc_realloc_l2 ab
       (fun rets => |==> (allocaRes libc_realloc_l2.allocas ab ∗
         reallocGrowV4Post (MallocngHeapPAt vg R γ pl) γ bs oldReq newReq physAvail slotsAvail rets))
       tailPost onExit 34

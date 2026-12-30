@@ -36,7 +36,9 @@ pub struct Segment {
 impl Segment {
     /// `"rwx"`-style permission string from `p_flags`.
     pub fn perm(&self) -> String {
-        let f = |bit, c| if self.flags & bit != 0 { c } else { '-' };
+        let f = |bit: object::elf::ProgramFlags, c| {
+            if self.flags & bit.0 != 0 { c } else { '-' }
+        };
         [f(PF_R, 'r'), f(PF_W, 'w'), f(PF_X, 'x')].iter().collect()
     }
 }
@@ -72,7 +74,7 @@ impl ElfInfo {
             .map(|p| Segment {
                 vaddr: p.p_vaddr(e),
                 memsz: p.p_memsz(e),
-                flags: p.p_flags(e),
+                flags: p.p_flags(e).0,
             })
             .collect();
         let mut symbols: Vec<Symbol> = file

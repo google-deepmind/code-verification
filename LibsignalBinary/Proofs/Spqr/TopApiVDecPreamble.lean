@@ -846,10 +846,12 @@ variable {F : ShaCompress} {K : MlKem}
 @[expose] def frameNoMsg (e : TopApiVDecEnv F K m d) : SepProp :=
   ctx ∗ SpqrByteVecOwn m.Block e.stateVecPtr e.dqSt e.stateBs ∗ e.extraPre
 
+omit [SepPersistent ctx] in
 private theorem frameNoMsg_pack (e : TopApiVDecEnv F K m d) :
     (frameNoMsg e ∗ SpqrByteVecOwn m.Block e.msgVecPtr e.dqMsg e.msgBs) ⊢ e.frame := by
   unfold frameNoMsg TopApiVDecEnv.frame; sep_perm
 
+omit [SepPersistent ctx] in
 private theorem frame_unpack_msg (e : TopApiVDecEnv F K m d) :
     e.frame ⊢ frameNoMsg e ∗ SpqrByteVecOwn m.Block e.msgVecPtr e.dqMsg e.msgBs := by
   unfold frameNoMsg TopApiVDecEnv.frame; sep_perm

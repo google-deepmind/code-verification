@@ -217,20 +217,6 @@ no_dwarf = true
 [[fn]]
 atoms = "GeneratedLean/CliAtoms.lean"
 atom_import = "GeneratedLean.CliAtoms"
-atom = "rINvNvMs2_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalECsc0EQJte0mPO_21libsignal_cli_ratchet"
-namespace = "GeneratedLean.VDec.CliV5RatchetDoReserveDecomp"
-fn_name = "cliRatchetDoReserve"
-out = "CliV5RatchetDoReserveDecomp.lean"
-v4_atom_bridge = true
-v4_no_tpidr = true
-v4_emit_with = true
-no_dwarf = true
-
-# === Stores (Session / PreKey / Kyber) ===
-
-[[fn]]
-atoms = "GeneratedLean/CliAtoms.lean"
-atom_import = "GeneratedLean.CliAtoms"
 atom = "rNvXs5_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB5_12SessionFilesNtNtNtCsaH01afIOROt_18libsignal_protocol7storage6traits12SessionStore12load_session"
 namespace = "GeneratedLean.VDec.CliV5StoresLoadSessDecomp"
 fn_name = "cliStoresLoadSess"
@@ -669,36 +655,10 @@ no_dwarf = true
 [[fn]]
 atoms = "GeneratedLean/CliAtoms.lean"
 atom_import = "GeneratedLean.CliAtoms"
-atom = "rNvXsq_NtCshlmZ2E5RoO1_5alloc6stringNtB5_6StringNtNtCs2kXltWtc1W_4core3fmt7Display3fmt"
-namespace = "GeneratedLean.VDec.CliV5StringDisplayDecomp"
-fn_name = "cliStringDisplay"
-out = "CliV5StringDisplayDecomp.lean"
-v4_atom_bridge = true
-v4_no_tpidr = true
-v4_emit_with = true
-v4_l2 = true
-no_dwarf = true
-
-[[fn]]
-atoms = "GeneratedLean/CliAtoms.lean"
-atom_import = "GeneratedLean.CliAtoms"
 atom = "rNvXs1i_NtCs2kXltWtc1W_4core3fmtReNtB6_7Display3fmtCsluRIhIFoUaA_23libsignal_cli_handshake"
 namespace = "GeneratedLean.VDec.CliV5HsRefStrDisplayDecomp"
 fn_name = "cliHsRefStrDisplay"
 out = "CliV5HsRefStrDisplayDecomp.lean"
-v4_atom_bridge = true
-v4_no_tpidr = true
-v4_emit_with = true
-v4_l2 = true
-no_dwarf = true
-
-[[fn]]
-atoms = "GeneratedLean/CliAtoms.lean"
-atom_import = "GeneratedLean.CliAtoms"
-atom = "rNvXs1i_NtCs2kXltWtc1W_4core3fmtReNtB6_7Display3fmtCsc0EQJte0mPO_21libsignal_cli_ratchet"
-namespace = "GeneratedLean.VDec.CliV5RtRefStrDisplayDecomp"
-fn_name = "cliRtRefStrDisplay"
-out = "CliV5RtRefStrDisplayDecomp.lean"
 v4_atom_bridge = true
 v4_no_tpidr = true
 v4_emit_with = true
@@ -1090,45 +1050,6 @@ v4_l2 = true
 no_dwarf = true
 
 # === Wave 5: Non-TLS PanicHook atoms ===
-
-[[fn]]
-atoms = "GeneratedLean/PanicHookAtoms.lean"
-atom_import = "GeneratedLean.PanicHookAtoms"
-atom = "aarch64_ldadd4_rel"
-namespace = "GeneratedLean.VDec.CliV5PhLdadd4RelDecomp"
-fn_name = "cliPhLdadd4Rel"
-out = "CliV5PhLdadd4RelDecomp.lean"
-v4_atom_bridge = true
-v4_no_tpidr = true
-v4_emit_with = true
-v4_l2 = true
-no_dwarf = true
-
-[[fn]]
-atoms = "GeneratedLean/PanicHookAtoms.lean"
-atom_import = "GeneratedLean.PanicHookAtoms"
-atom = "aarch64_swp1_relax"
-namespace = "GeneratedLean.VDec.CliV5PhSwp1RelaxDecomp"
-fn_name = "cliPhSwp1Relax"
-out = "CliV5PhSwp1RelaxDecomp.lean"
-v4_atom_bridge = true
-v4_no_tpidr = true
-v4_emit_with = true
-v4_l2 = true
-no_dwarf = true
-
-[[fn]]
-atoms = "GeneratedLean/PanicHookAtoms.lean"
-atom_import = "GeneratedLean.PanicHookAtoms"
-atom = "aarch64_cas1_relax"
-namespace = "GeneratedLean.VDec.CliV5PhCas1RelaxDecomp"
-fn_name = "cliPhCas1Relax"
-out = "CliV5PhCas1RelaxDecomp.lean"
-v4_atom_bridge = true
-v4_no_tpidr = true
-v4_emit_with = true
-v4_l2 = true
-no_dwarf = true
 
 [[fn]]
 atoms = "GeneratedLean/PanicHookAtoms.lean"

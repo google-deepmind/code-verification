@@ -23,7 +23,6 @@ binary search over original strings, and translation string bounds/NUL validatio
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 600000
 
 namespace VerifiedLibraries.MuslRust
 
@@ -745,6 +744,363 @@ private theorem mo_lookup_found_ok (onExit : ProcessOutcome → Prop) (pl : Link
           d8_eq := hcsF.d8_eq, d9_eq := hcsF.d9_eq, d10_eq := hcsF.d10_eq, d11_eq := hcsF.d11_eq,
           d12_eq := hcsF.d12_eq, d13_eq := hcsF.d13_eq, d14_eq := hcsF.d14_eq, d15_eq := hcsF.d15_eq })
 
+private theorem mo_entry_off_eq (p : BitVec 64) (origoff : BitVec 32) (n b : Nat)
+    (hOAlign : (origoff >>> 2).toNat * 4 = origoff.toNat)
+    (hO32 : origoff.toNat + 8 * (b + n) < 2 ^ 32) (hn : 1 ≤ n) :
+    p + (BitVec.zeroExtend 64
+        (((BitVec.ofNat 32 n >>> 1) + BitVec.ofNat 32 b) <<< 1 + (origoff >>> 2)) <<< 2) =
+      p + BitVec.ofNat 64 (origoff.toNat + 8 * (b + n / 2)) ∧
+    p + (BitVec.zeroExtend 64
+        (((BitVec.ofNat 32 n >>> 1) + BitVec.ofNat 32 b) <<< 1 + (origoff >>> 2) + 1#32) <<< 2) =
+      p + BitVec.ofNat 64 (origoff.toNat + 8 * (b + n / 2) + 4) := by
+  have hMidLt : b + n / 2 < b + n := by omega
+  constructor
+  · apply congrArg (p + ·); apply BitVec.eq_of_toNat_eq
+    simp only [BitVec.toNat_shiftLeft, BitVec.toNat_setWidth, BitVec.toNat_add,
+      BitVec.toNat_ushiftRight, BitVec.toNat_ofNat]
+    omega
+  · apply congrArg (p + ·); apply BitVec.eq_of_toNat_eq
+    simp only [BitVec.toNat_shiftLeft, BitVec.toNat_setWidth, BitVec.toNat_add,
+      BitVec.toNat_ushiftRight, BitVec.toNat_ofNat]
+    omega
+
+private theorem bv64_sub_add_const (x a b c : BitVec 64) (h : a - b = c) :
+    x - a + b = x - c := by
+  subst h; bv_omega
+
+private theorem mo_lookup_loop_at_a4 (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    {ctxStrcmp : SepProp} [SepPersistent ctxStrcmp]
+    (hVen : pl.veneerAt mo_lookupAtom.id 0xcc = none)
+    (hStrcmp : ∀ p1 p2 dq1 dq2 s1 s2 t1 t2,
+      AbiCallOk onExit (pl.symAddr "strcmp") ctxStrcmp (strcmpSpec p1 p2 dq1 dq2 s1 s2 t1 t2))
+    (p s : BitVec 64) (dqP dqS : Dfrac) (bs key tailS : List (BitVec 8))
+    (swapped : Bool) (origoff transoff : BitVec 32)
+    (hbd : p.toNat + bs.length ≤ 2 ^ 64) (hSize : bs.length ≤ 2 ^ 32)
+    (hTransAlign : (transoff &&& 3#32) = 0#32)
+    (rb0 : MachineRegs) (hsp0 : rb0.sp.toNat % 16 = 0) (hsp_le : 0x70 ≤ rb0.sp.toNat)
+    (cap : Nat) (P : SepProp)
+    (n b : Nat) (hn : 1 ≤ n)
+    (hOBd : origoff.toNat + 8 * (b + n) ≤ bs.length)
+    (hTBd : transoff.toNat + 8 * (b + n) ≤ bs.length)
+    (hO32 : origoff.toNat + 8 * (b + n) < 2 ^ 32)
+    (hT32 : transoff.toNat + 8 * (b + n) < 2 ^ 32)
+    (ih : ∀ m, m < n → ∀ (b' : Nat), 1 ≤ m →
+      origoff.toNat + 8 * (b' + m) ≤ bs.length →
+      transoff.toNat + 8 * (b' + m) ≤ bs.length →
+      origoff.toNat + 8 * (b' + m) < 2 ^ 32 →
+      transoff.toNat + 8 * (b' + m) < 2 ^ 32 →
+      ∀ (rbL : MachineRegs),
+        rbL.sp = rb0.sp - 0x70#64 →
+        rbL.x19 = p →
+        BitVec.truncate 32 rbL.x20 = BitVec.ofNat 32 m →
+        BitVec.truncate 32 rbL.x21 = BitVec.ofNat 32 b' →
+        (BitVec.truncate 32 rbL.x22 != 0#32) = swapped →
+        rbL.x23 = s →
+        rbL.x25 = BitVec.ofNat 64 bs.length →
+        BitVec.truncate 32 rbL.x27 = (origoff >>> 2) →
+        CalleeSavedPreserved rb0 { rbL with
+          x19 := rb0.x19, x20 := rb0.x20, x21 := rb0.x21, x22 := rb0.x22,
+          x23 := rb0.x23, x24 := rb0.x24, x25 := rb0.x25, x26 := rb0.x26,
+          x27 := rb0.x27, x28 := rb0.x28, x29 := rb0.x29, sp := rb0.sp } →
+        let res : BitVec 64 :=
+          match moSearchLoop swapped bs origoff.toNat key b' m with
+          | none => 0#64
+          | some mid =>
+            let tOff := transoff.toNat + 8 * mid
+            let tLen := (moReadU32 swapped bs tOff).toNat
+            let tStrOff := (moReadU32 swapped bs (tOff + 4)).toNat
+            if bs.length ≤ tStrOff ∨ bs.length - tStrOff ≤ tLen ∨ bs.getD (tStrOff + tLen) 1#8 ≠ 0#8 then
+              0#64
+            else p + BitVec.ofNat 64 tStrOff
+        Reaches onExit (pl.atomAddr mo_lookupAtom.id + 0xe8#64)
+          (CodeAtomLoaded mo_lookupAtom pl ∗ ctxStrcmp ∗ regsOwn rbL ∗
+            StackBelow (rb0.sp - 0x70#64) cap ∗
+            ptsTo (rb0.sp - 0x70#64) .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
+            ptsTo (rb0.sp - 0x60#64) .full (leBytes64 rb0.x19 ++ leBytes64 rb0.x20) ∗
+            ptsTo (rb0.sp - 0x50#64) .full (leBytes64 rb0.x21 ++ leBytes64 rb0.x22) ∗
+            ptsTo (rb0.sp - 0x40#64) .full (leBytes64 rb0.x23 ++ leBytes64 rb0.x24) ∗
+            ptsTo (rb0.sp - 0x30#64) .full (leBytes64 rb0.x25 ++ leBytes64 rb0.x26) ∗
+            ptsTo (rb0.sp - 0x20#64) .full (leBytes64 rb0.x27 ++ leBytes64 rb0.x28) ∗
+            ptsToUninit (rb0.sp - 0x10#64) 12 ∗
+            ptsTo (rb0.sp - 0x04#64) .full (leBytes32 transoff) ∗
+            ptsTo p dqP bs ∗ cstrPtsTo s dqS key tailS ∗ P)
+          fun pc' =>
+            ⌜pc' = rb0.x30⌝ ∗
+            sepExists fun rb' =>
+              ⌜CalleeSavedPreserved rb0 rb' ∧ rb'.x0 = res⌝ ∗
+              regsOwn rb' ∗ StackBelow rb0.sp (cap + 0x70) ∗
+              ptsTo p dqP bs ∗ cstrPtsTo s dqS key tailS ∗ P) :
+    let half := n / 2
+    let mid := b + half
+    ∀ (rbA : MachineRegs),
+      rbA.sp = rb0.sp - 0x70#64 →
+      rbA.x0 = s →
+      rbA.x19 = p →
+      BitVec.truncate 32 rbA.x20 = BitVec.ofNat 32 n →
+      BitVec.truncate 32 rbA.x21 = BitVec.ofNat 32 b →
+      (BitVec.truncate 32 rbA.x22 != 0#32) = swapped →
+      rbA.x23 = s →
+      BitVec.truncate 32 rbA.x24 = BitVec.ofNat 32 half →
+      rbA.x25 = BitVec.ofNat 64 bs.length →
+      BitVec.truncate 32 rbA.x26 = BitVec.ofNat 32 (2 * mid) →
+      BitVec.truncate 32 rbA.x27 = (origoff >>> 2) →
+      BitVec.truncate 32 rbA.x28 = BitVec.ofNat 32 mid →
+      BitVec.truncate 32 rbA.x4 = moReadU32 swapped bs (origoff.toNat + 8 * mid) →
+      BitVec.truncate 32 rbA.x3 = moReadU32 swapped bs (origoff.toNat + 8 * mid + 4) →
+      CalleeSavedPreserved rb0 { rbA with
+        x19 := rb0.x19, x20 := rb0.x20, x21 := rb0.x21, x22 := rb0.x22,
+        x23 := rb0.x23, x24 := rb0.x24, x25 := rb0.x25, x26 := rb0.x26,
+        x27 := rb0.x27, x28 := rb0.x28, x29 := rb0.x29, sp := rb0.sp } →
+      Reaches onExit (pl.atomAddr mo_lookupAtom.id + 0xa4#64)
+        (CodeAtomLoaded mo_lookupAtom pl ∗ ctxStrcmp ∗ regsOwn rbA ∗
+          StackBelow (rb0.sp - 0x70#64) cap ∗
+          ptsTo (rb0.sp - 0x70#64) .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
+          ptsTo (rb0.sp - 0x60#64) .full (leBytes64 rb0.x19 ++ leBytes64 rb0.x20) ∗
+          ptsTo (rb0.sp - 0x50#64) .full (leBytes64 rb0.x21 ++ leBytes64 rb0.x22) ∗
+          ptsTo (rb0.sp - 0x40#64) .full (leBytes64 rb0.x23 ++ leBytes64 rb0.x24) ∗
+          ptsTo (rb0.sp - 0x30#64) .full (leBytes64 rb0.x25 ++ leBytes64 rb0.x26) ∗
+          ptsTo (rb0.sp - 0x20#64) .full (leBytes64 rb0.x27 ++ leBytes64 rb0.x28) ∗
+          ptsToUninit (rb0.sp - 0x10#64) 12 ∗
+          ptsTo (rb0.sp - 0x04#64) .full (leBytes32 transoff) ∗
+          ptsTo p dqP bs ∗ cstrPtsTo s dqS key tailS ∗ P)
+        fun pc' =>
+          ⌜pc' = rb0.x30⌝ ∗
+          sepExists fun rb' =>
+            ⌜CalleeSavedPreserved rb0 rb' ∧
+              rb'.x0 =
+                match moSearchLoop swapped bs origoff.toNat key b n with
+                | none => 0#64
+                | some m =>
+                  let tOff := transoff.toNat + 8 * m
+                  let tLen := (moReadU32 swapped bs tOff).toNat
+                  let tStrOff := (moReadU32 swapped bs (tOff + 4)).toNat
+                  if bs.length ≤ tStrOff ∨ bs.length - tStrOff ≤ tLen ∨ bs.getD (tStrOff + tLen) 1#8 ≠ 0#8 then
+                    0#64
+                  else p + BitVec.ofNat 64 tStrOff⌝ ∗
+            regsOwn rb' ∗ StackBelow rb0.sp (cap + 0x70) ∗
+            ptsTo p dqP bs ∗ cstrPtsTo s dqS key tailS ∗ P := by
+  intro half mid
+  have hMidLt : mid < b + n := by omega
+  intro rbA hspA hx0A hx19A hx20A hx21A hx22A hx23A hx24A hx25A hx26A hx27A hx28A hw4A hw3A hcsA
+  rw [moSearchLoop]; simp only [show ¬ (n = 0) by omega, ↓reduceIte]
+  have hrbA : rbA = { rbA with x0 := s, x19 := p, x23 := s, x25 := BitVec.ofNat 64 bs.length, sp := rb0.sp - 0x70#64 } := by
+    cases rbA; simp only [MachineRegs.mk.injEq, true_and, and_true]; exact ⟨hx0A, hx19A, hx23A, hx25A, hspA⟩
+  sep_apply (Entails.of_eq (congrArg regsOwn hrbA))
+  sym_steps 5
+  sym_branch hOob1
+  · have hLe1 : bs.length ≤ (moReadU32 swapped bs (origoff.toNat + 8 * mid + 4)).toNat := by
+      have h1 : BitVec.ofNat 64 bs.length ≤ BitVec.zeroExtend 64 (BitVec.truncate 32 rbA.x3) :=
+        of_decide_eq_true hOob1
+      rw [hw3A] at h1; exact (u64_le_zext32_iff (by omega) _).mp h1
+    have hCond : bs.length ≤ (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2) + 4)).toNat ∨
+        bs.length - (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2) + 4)).toNat ≤
+          (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2))).toNat ∨
+        bs.getD ((moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2) + 4)).toNat +
+          (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2))).toNat) 1#8 ≠ 0#8 :=
+      Or.inl hLe1
+    simp only [hCond, ↓reduceIte]
+    stack_frame join (rb0.sp - 0x10#64)
+    sym_bind_regs rbN
+    exact Reaches.mono_pre (by sep_frame)
+      (Reaches.mono_post (fun _ => sepConj_mono (Entails.refl _) (sepExists_mono fun _ => by sep_perm))
+      (mo_lookup_null_ok onExit pl rb0 rbN hsp0 hsp_le rfl
+        { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
+          x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
+          x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
+          d8_eq := hcsA.d8_eq, d9_eq := hcsA.d9_eq, d10_eq := hcsA.d10_eq, d11_eq := hcsA.d11_eq,
+          d12_eq := hcsA.d12_eq, d13_eq := hcsA.d13_eq, d14_eq := hcsA.d14_eq, d15_eq := hcsA.d15_eq }
+        cap (ptsTo p dqP bs ∗ cstrPtsTo s dqS key tailS ∗ P)))
+  · have hLt1 : (moReadU32 swapped bs (origoff.toNat + 8 * mid + 4)).toNat < bs.length := by
+      have h1 : ¬ (BitVec.ofNat 64 bs.length ≤ BitVec.zeroExtend 64 (BitVec.truncate 32 rbA.x3)) :=
+        of_decide_eq_false hOob1
+      rw [hw3A] at h1; have h2 := mt (u64_le_zext32_iff (by omega) _).mpr h1; omega
+    sym_steps 1
+    sym_branch hOob2
+    · have hLe2 : bs.length - (moReadU32 swapped bs (origoff.toNat + 8 * mid + 4)).toNat ≤
+          (moReadU32 swapped bs (origoff.toNat + 8 * mid)).toNat := by
+        have h1 : BitVec.ofNat 64 bs.length - BitVec.zeroExtend 64 (BitVec.truncate 32 rbA.x3) ≤
+            BitVec.zeroExtend 64 (BitVec.truncate 32 rbA.x4) := by simpa using of_decide_eq_true hOob2
+        rw [hw3A, hw4A] at h1; exact (u64_sub_le_zext32_iff (by omega) _ _ hLt1).mp h1
+      have hCond : bs.length ≤ (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2) + 4)).toNat ∨
+          bs.length - (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2) + 4)).toNat ≤
+            (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2))).toNat ∨
+          bs.getD ((moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2) + 4)).toNat +
+            (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2))).toNat) 1#8 ≠ 0#8 :=
+        Or.inr (Or.inl hLe2)
+      simp only [hCond, ↓reduceIte]
+      stack_frame join (rb0.sp - 0x10#64)
+      sym_bind_regs rbN
+      exact Reaches.mono_pre (by sep_frame)
+        (Reaches.mono_post (fun _ => sepConj_mono (Entails.refl _) (sepExists_mono fun _ => by sep_perm))
+        (mo_lookup_null_ok onExit pl rb0 rbN hsp0 hsp_le rfl
+          { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
+            x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
+            x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
+            d8_eq := hcsA.d8_eq, d9_eq := hcsA.d9_eq, d10_eq := hcsA.d10_eq, d11_eq := hcsA.d11_eq,
+            d12_eq := hcsA.d12_eq, d13_eq := hcsA.d13_eq, d14_eq := hcsA.d14_eq, d15_eq := hcsA.d15_eq }
+          cap (ptsTo p dqP bs ∗ cstrPtsTo s dqS key tailS ∗ P)))
+    · have hLt2 : (moReadU32 swapped bs (origoff.toNat + 8 * mid)).toNat <
+          bs.length - (moReadU32 swapped bs (origoff.toNat + 8 * mid + 4)).toNat := by
+        have h1 : ¬ (BitVec.ofNat 64 bs.length - BitVec.zeroExtend 64 (BitVec.truncate 32 rbA.x3) ≤
+            BitVec.zeroExtend 64 (BitVec.truncate 32 rbA.x4)) := by simpa using of_decide_eq_false hOob2
+        rw [hw3A, hw4A] at h1; have h2 := mt (u64_sub_le_zext32_iff (by omega) _ _ hLt1).mpr h1; omega
+      have hSumLt : (moReadU32 swapped bs (origoff.toNat + 8 * mid + 4)).toNat +
+          (moReadU32 swapped bs (origoff.toNat + 8 * mid)).toNat < bs.length := by omega
+      have hIdxEq : p + BitVec.zeroExtend 64 (BitVec.truncate 32 rbA.x3 + BitVec.truncate 32 rbA.x4) =
+          p + BitVec.ofNat 64 ((moReadU32 swapped bs (origoff.toNat + 8 * mid + 4)).toNat +
+            (moReadU32 swapped bs (origoff.toNat + 8 * mid)).toNat) := by
+        rw [hw3A, hw4A]; exact u64_add_zext32_sum p _ _ (by omega)
+      sep_apply (ptsTo_focus_byte_at p dqP bs
+        ((moReadU32 swapped bs (origoff.toNat + 8 * mid + 4)).toNat +
+          (moReadU32 swapped bs (origoff.toNat + 8 * mid)).toNat) hSumLt hbd)
+      sym_open_inv as ⟨Rbyte, hByteBack⟩
+      rw [← hIdxEq]
+      sym_steps 1
+      rw [hIdxEq]; sep_apply hByteBack
+      have hGetD : bs.getD ((moReadU32 swapped bs (origoff.toNat + 8 * mid + 4)).toNat +
+          (moReadU32 swapped bs (origoff.toNat + 8 * mid)).toNat) 1#8 =
+          bs[(moReadU32 swapped bs (origoff.toNat + 8 * mid + 4)).toNat +
+            (moReadU32 swapped bs (origoff.toNat + 8 * mid)).toNat]'hSumLt := by
+        simp [List.getD, List.getElem?_eq_getElem hSumLt]
+      sym_branch hNz
+      · have hNe0 : bs.getD ((moReadU32 swapped bs (origoff.toNat + 8 * mid + 4)).toNat +
+            (moReadU32 swapped bs (origoff.toNat + 8 * mid)).toNat) 1#8 ≠ 0#8 := by
+          rw [hGetD]; intro h; have h1 := bne_iff_ne.mp hNz; rw [h] at h1; exact h1 rfl
+        have hCond : bs.length ≤ (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2) + 4)).toNat ∨
+            bs.length - (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2) + 4)).toNat ≤
+              (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2))).toNat ∨
+            bs.getD ((moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2) + 4)).toNat +
+              (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2))).toNat) 1#8 ≠ 0#8 :=
+          Or.inr (Or.inr hNe0)
+        simp only [hCond, ↓reduceIte]
+        stack_frame join (rb0.sp - 0x10#64)
+        sym_bind_regs rbN
+        exact Reaches.mono_pre (by sep_frame)
+          (Reaches.mono_post (fun _ => sepConj_mono (Entails.refl _) (sepExists_mono fun _ => by sep_perm))
+          (mo_lookup_null_ok onExit pl rb0 rbN hsp0 hsp_le rfl
+            { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
+              x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
+              x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
+              d8_eq := hcsA.d8_eq, d9_eq := hcsA.d9_eq, d10_eq := hcsA.d10_eq, d11_eq := hcsA.d11_eq,
+              d12_eq := hcsA.d12_eq, d13_eq := hcsA.d13_eq, d14_eq := hcsA.d14_eq, d15_eq := hcsA.d15_eq }
+            cap (ptsTo p dqP bs ∗ cstrPtsTo s dqS key tailS ∗ P)))
+      · have hEq0 : bs.getD ((moReadU32 swapped bs (origoff.toNat + 8 * mid + 4)).toNat +
+            (moReadU32 swapped bs (origoff.toNat + 8 * mid)).toNat) 1#8 = 0#8 := by
+          rw [hGetD]
+          have h1 : BitVec.zeroExtend 64
+              (bs[(moReadU32 swapped bs (origoff.toNat + 8 * mid + 4)).toNat +
+                (moReadU32 swapped bs (origoff.toNat + 8 * mid)).toNat]'hSumLt) = 0#64 :=
+            bne_eq_false_iff_eq.mp hNz
+          exact zext64_eq_zero_byte h1
+        have hNotCond : ¬ (bs.length ≤ (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2) + 4)).toNat ∨
+            bs.length - (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2) + 4)).toNat ≤
+              (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2))).toNat ∨
+            bs.getD ((moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2) + 4)).toNat +
+              (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2))).toNat) 1#8 ≠ 0#8) := by
+          dsimp only [mid, half] at hLt1 hLt2 hEq0
+          intro h; rcases h with h | h | h
+          · omega
+          · omega
+          · exact h hEq0
+        simp only [hNotCond, ↓reduceIte]
+        -- Focus C string at `p + strOff` and call `strcmp(s, p + strOff)`
+        sep_apply (ptsTo_focus_cstr hSumLt hEq0 hbd)
+        sym_open_inv as ⟨tailM, Rbs, hBsBack⟩
+        have hStrPtr : p + BitVec.zeroExtend 64 (BitVec.truncate 32 rbA.x3) =
+            p + BitVec.ofNat 64 (moReadU32 swapped bs (origoff.toNat + 8 * mid + 4)).toNat := by
+          rw [hw3A]; exact u64_add_zext32_eq p _
+        rw [show BitVec.zeroExtend 64 (BitVec.truncate 32 0#64) = 0#64 from rfl,
+            BitVec.zero_or, truncate32_zext64, hStrPtr]
+        have hsp16 : (rb0.sp - 0x70#64).toNat % 16 = 0 := sp_sub_0x70_align16 hsp0
+        have hCmpCtx := AbiCallOk.mono_ctx
+          (by sep_perm : (CodeAtomLoaded mo_lookupAtom pl ∗ ctxStrcmp) ⊢ ctxStrcmp)
+          (hStrcmp s (p + BitVec.ofNat 64 (moReadU32 swapped bs (origoff.toNat + 8 * mid + 4)).toNat)
+            dqS dqP key (moCstrAt bs (moReadU32 swapped bs (origoff.toNat + 8 * mid + 4)).toNat) tailS tailM)
+        sym_call hCmpCtx
+        have hcs1 : CalleeSavedPreserved _ rb_ret := hcs
+        sym_open_inv as ⟨hCmpRet⟩
+        sep_apply hBsBack
+        have hcsPost : CalleeSavedPreserved rb0 { rb_ret with
+            x19 := rb0.x19, x20 := rb0.x20, x21 := rb0.x21, x22 := rb0.x22,
+            x23 := rb0.x23, x24 := rb0.x24, x25 := rb0.x25, x26 := rb0.x26,
+            x27 := rb0.x27, x28 := rb0.x28, x29 := rb0.x29, sp := rb0.sp } :=
+          { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
+            x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
+            x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
+            d8_eq := hcs1.d8_eq.trans hcsA.d8_eq, d9_eq := hcs1.d9_eq.trans hcsA.d9_eq,
+            d10_eq := hcs1.d10_eq.trans hcsA.d10_eq, d11_eq := hcs1.d11_eq.trans hcsA.d11_eq,
+            d12_eq := hcs1.d12_eq.trans hcsA.d12_eq, d13_eq := hcs1.d13_eq.trans hcsA.d13_eq,
+            d14_eq := hcs1.d14_eq.trans hcsA.d14_eq, d15_eq := hcs1.d15_eq.trans hcsA.d15_eq }
+        have hCmp32 : BitVec.truncate 32 rb_ret.x0 =
+            bytesCmp key (moCstrAt bs (moReadU32 swapped bs (origoff.toNat + 8 * mid + 4)).toNat) := by
+          rw [hCmpRet, truncate32_zext64]
+        sym_branch hCmpEq0
+        · have hEq : bytesCmp key (moCstrAt bs (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2) + 4)).toNat) = 0#32 := by
+            rw [← hCmp32]; simpa using hCmpEq0
+          simp only [hEq, ↓reduceIte]
+          sym_bind_regs rbF
+          exact Reaches.mono_pre (by sep_frame)
+            (mo_lookup_found_ok onExit pl p s dqP dqS bs key tailS swapped transoff mid
+              hbd hSize hTransAlign (by omega) (by omega) rb0 rbF hsp0 hsp_le
+              rfl rfl hx22A rfl hx26A hcsPost cap P)
+        · have hNe : bytesCmp key (moCstrAt bs (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2) + 4)).toNat) ≠ 0#32 := by
+            rw [← hCmp32]; simpa using hCmpEq0
+          simp only [hNe, ↓reduceIte]
+          sym_steps 1
+          sym_branch hN1
+          · have hEq1 : n = 1 := by
+              have h1 : BitVec.truncate 32 rbA.x20 = 1#32 := by simpa using hN1
+              rw [hx20A] at h1
+              have h2 := congrArg BitVec.toNat h1
+              simp only [BitVec.toNat_ofNat] at h2; omega
+            simp only [hEq1, ↓reduceIte]
+            stack_frame join (rb0.sp - 0x10#64)
+            sym_bind_regs rbN
+            exact Reaches.mono_pre (by sep_frame)
+              (Reaches.mono_post (fun _ => sepConj_mono (Entails.refl _) (sepExists_mono fun _ => by sep_perm))
+              (mo_lookup_null_ok onExit pl rb0 rbN hsp0 hsp_le rfl
+                { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
+                  x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
+                  x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
+                  d8_eq := hcsPost.d8_eq, d9_eq := hcsPost.d9_eq, d10_eq := hcsPost.d10_eq, d11_eq := hcsPost.d11_eq,
+                  d12_eq := hcsPost.d12_eq, d13_eq := hcsPost.d13_eq, d14_eq := hcsPost.d14_eq, d15_eq := hcsPost.d15_eq }
+                cap (ptsTo p dqP bs ∗ cstrPtsTo s dqS key tailS ∗ P)))
+          · have hNe1 : n ≠ 1 := by
+              intro h; rw [hx20A, h] at hN1; exact absurd hN1 (by decide)
+            simp only [hNe1, ↓reduceIte]
+            sym_steps 1
+            sym_branch hNeg
+            · have hMsb : (bytesCmp key (moCstrAt bs (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2) + 4)).toNat)).msb = true := by
+                rw [← hCmp32]; simpa [BitVec.msb_eq_getLsbD_last] using hNeg
+              simp only [hMsb, ↓reduceIte]
+              sym_steps 2
+              sym_bind_regs rbNext
+              exact Reaches.mono_pre (by sep_perm)
+                (ih half (by omega) b (by omega) (by omega) (by omega) (by omega) (by omega)
+                  rbNext rfl rfl
+                  (by dsimp only [rbNext]; rw [truncate32_zext64, show BitVec.zeroExtend 64 (BitVec.truncate 32 0#64) = 0#64 from rfl, BitVec.zero_or, truncate32_zext64, hx24A])
+                  hx21A hx22A rfl rfl hx27A
+                  { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
+                    x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
+                    x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
+                    d8_eq := hcsPost.d8_eq, d9_eq := hcsPost.d9_eq, d10_eq := hcsPost.d10_eq, d11_eq := hcsPost.d11_eq,
+                    d12_eq := hcsPost.d12_eq, d13_eq := hcsPost.d13_eq, d14_eq := hcsPost.d14_eq, d15_eq := hcsPost.d15_eq })
+            · have hMsb : (bytesCmp key (moCstrAt bs (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2) + 4)).toNat)).msb = false := by
+                rw [← hCmp32]; simpa [BitVec.msb_eq_getLsbD_last] using hNeg
+              simp only [hMsb, Bool.false_eq_true, ↓reduceIte]
+              sym_steps 1
+              sym_bind_regs rbNext
+              exact Reaches.mono_pre (by sep_perm)
+                (ih (n - half) (by omega) mid (by omega) (by omega) (by omega) (by omega) (by omega)
+                  rbNext rfl rfl (by dsimp only [rbNext]; rw [truncate32_zext64, hx20A, hx24A]; exact ofNat32_sub n half (by omega) (by omega))
+                  (by dsimp only [rbNext]; rw [truncate32_zext64, show BitVec.zeroExtend 64 (BitVec.truncate 32 0#64) = 0#64 from rfl, BitVec.zero_or, truncate32_zext64, hx28A])
+                  hx22A rfl rfl hx27A
+                  { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
+                    x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
+                    x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
+                    d8_eq := hcsPost.d8_eq, d9_eq := hcsPost.d9_eq, d10_eq := hcsPost.d10_eq, d11_eq := hcsPost.d11_eq,
+                    d12_eq := hcsPost.d12_eq, d13_eq := hcsPost.d13_eq, d14_eq := hcsPost.d14_eq, d15_eq := hcsPost.d15_eq })
+
 private theorem mo_lookup_loop_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     {ctxStrcmp : SepProp} [SepPersistent ctxStrcmp]
     (hVen : pl.veneerAt mo_lookupAtom.id 0xcc = none)
@@ -815,18 +1171,15 @@ private theorem mo_lookup_loop_ok (onExit : ProcessOutcome → Prop) (pl : LinkP
     let mid := b + half
     have hMidLt : mid < b + n := by omega
     have hOAlign := u32_align4_mul4 origoff hOrigAlign
+    have hOffEq := mo_entry_off_eq p origoff n b hOAlign hO32 hn
     have hOffEq1 : p + (BitVec.zeroExtend 64 (
         ((BitVec.truncate 32 rbL.x20 >>> 1) + BitVec.truncate 32 rbL.x21) <<< 1 +
         BitVec.truncate 32 rbL.x27) <<< 2) = p + BitVec.ofNat 64 (origoff.toNat + 8 * mid) := by
-      rw [hx20L, hx21L, hx27L]; apply congrArg (p + ·); apply BitVec.eq_of_toNat_eq
-      simp only [BitVec.toNat_shiftLeft, BitVec.toNat_setWidth, BitVec.toNat_add, BitVec.toNat_ushiftRight, BitVec.toNat_ofNat]
-      omega
+      rw [hx20L, hx21L, hx27L]; exact hOffEq.1
     have hOffEq2 : p + (BitVec.zeroExtend 64 (
         ((BitVec.truncate 32 rbL.x20 >>> 1) + BitVec.truncate 32 rbL.x21) <<< 1 +
         BitVec.truncate 32 rbL.x27 + 1#32) <<< 2) = p + BitVec.ofNat 64 (origoff.toNat + 8 * mid + 4) := by
-      rw [hx20L, hx21L, hx27L]; apply congrArg (p + ·); apply BitVec.eq_of_toNat_eq
-      simp only [BitVec.toNat_shiftLeft, BitVec.toNat_setWidth, BitVec.toNat_add, BitVec.toNat_ushiftRight, BitVec.toNat_ofNat]
-      omega
+      rw [hx20L, hx21L, hx27L]; exact hOffEq.2
     sep_apply (ptsTo_focus_slice (origoff.toNat + 8 * mid) 4 (by omega) hbd)
     sym_open_inv as ⟨R1, hR1⟩
     simp only [ubfm_beq_self, decide_true, Bool.and_self, ↓reduceIte, truncate32_zext64, truncate32_zext64_ushr1, truncate32_zext64_shl1]
@@ -838,273 +1191,9 @@ private theorem mo_lookup_loop_ok (onExit : ProcessOutcome → Prop) (pl : LinkP
     rw [← hOffEq2]
     sym_steps 1
     rw [hOffEq2]; sep_apply hR2
-    -- Shared continuation from `+00a4` with `w4 = strLen`, `w3 = strOff`
-    have hAtA4 : ∀ (rbA : MachineRegs),
-        rbA.sp = rb0.sp - 0x70#64 →
-        rbA.x0 = s →
-        rbA.x19 = p →
-        BitVec.truncate 32 rbA.x20 = BitVec.ofNat 32 n →
-        BitVec.truncate 32 rbA.x21 = BitVec.ofNat 32 b →
-        (BitVec.truncate 32 rbA.x22 != 0#32) = swapped →
-        rbA.x23 = s →
-        BitVec.truncate 32 rbA.x24 = BitVec.ofNat 32 half →
-        rbA.x25 = BitVec.ofNat 64 bs.length →
-        BitVec.truncate 32 rbA.x26 = BitVec.ofNat 32 (2 * mid) →
-        BitVec.truncate 32 rbA.x27 = (origoff >>> 2) →
-        BitVec.truncate 32 rbA.x28 = BitVec.ofNat 32 mid →
-        BitVec.truncate 32 rbA.x4 = moReadU32 swapped bs (origoff.toNat + 8 * mid) →
-        BitVec.truncate 32 rbA.x3 = moReadU32 swapped bs (origoff.toNat + 8 * mid + 4) →
-        CalleeSavedPreserved rb0 { rbA with
-          x19 := rb0.x19, x20 := rb0.x20, x21 := rb0.x21, x22 := rb0.x22,
-          x23 := rb0.x23, x24 := rb0.x24, x25 := rb0.x25, x26 := rb0.x26,
-          x27 := rb0.x27, x28 := rb0.x28, x29 := rb0.x29, sp := rb0.sp } →
-        Reaches onExit (pl.atomAddr mo_lookupAtom.id + 0xa4#64)
-          (CodeAtomLoaded mo_lookupAtom pl ∗ ctxStrcmp ∗ regsOwn rbA ∗
-            StackBelow (rb0.sp - 0x70#64) cap ∗
-            ptsTo (rb0.sp - 0x70#64) .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
-            ptsTo (rb0.sp - 0x60#64) .full (leBytes64 rb0.x19 ++ leBytes64 rb0.x20) ∗
-            ptsTo (rb0.sp - 0x50#64) .full (leBytes64 rb0.x21 ++ leBytes64 rb0.x22) ∗
-            ptsTo (rb0.sp - 0x40#64) .full (leBytes64 rb0.x23 ++ leBytes64 rb0.x24) ∗
-            ptsTo (rb0.sp - 0x30#64) .full (leBytes64 rb0.x25 ++ leBytes64 rb0.x26) ∗
-            ptsTo (rb0.sp - 0x20#64) .full (leBytes64 rb0.x27 ++ leBytes64 rb0.x28) ∗
-            ptsToUninit (rb0.sp - 0x10#64) 12 ∗
-            ptsTo (rb0.sp - 0x04#64) .full (leBytes32 transoff) ∗
-            ptsTo p dqP bs ∗ cstrPtsTo s dqS key tailS ∗ P)
-          fun pc' =>
-            ⌜pc' = rb0.x30⌝ ∗
-            sepExists fun rb' =>
-              ⌜CalleeSavedPreserved rb0 rb' ∧
-                rb'.x0 =
-                  match moSearchLoop swapped bs origoff.toNat key b n with
-                  | none => 0#64
-                  | some m =>
-                    let tOff := transoff.toNat + 8 * m
-                    let tLen := (moReadU32 swapped bs tOff).toNat
-                    let tStrOff := (moReadU32 swapped bs (tOff + 4)).toNat
-                    if bs.length ≤ tStrOff ∨ bs.length - tStrOff ≤ tLen ∨ bs.getD (tStrOff + tLen) 1#8 ≠ 0#8 then
-                      0#64
-                    else p + BitVec.ofNat 64 tStrOff⌝ ∗
-              regsOwn rb' ∗ StackBelow rb0.sp (cap + 0x70) ∗
-              ptsTo p dqP bs ∗ cstrPtsTo s dqS key tailS ∗ P := by
-      intro rbA hspA hx0A hx19A hx20A hx21A hx22A hx23A hx24A hx25A hx26A hx27A hx28A hw4A hw3A hcsA
-      rw [moSearchLoop]; simp only [show ¬ (n = 0) by omega, ↓reduceIte]
-      have hrbA : rbA = { rbA with x0 := s, x19 := p, x23 := s, x25 := BitVec.ofNat 64 bs.length, sp := rb0.sp - 0x70#64 } := by
-        cases rbA; simp only [MachineRegs.mk.injEq, true_and, and_true]; exact ⟨hx0A, hx19A, hx23A, hx25A, hspA⟩
-      sep_apply (Entails.of_eq (congrArg regsOwn hrbA))
-      sym_steps 5
-      sym_branch hOob1
-      · have hLe1 : bs.length ≤ (moReadU32 swapped bs (origoff.toNat + 8 * mid + 4)).toNat := by
-          have h1 : BitVec.ofNat 64 bs.length ≤ BitVec.zeroExtend 64 (BitVec.truncate 32 rbA.x3) :=
-            of_decide_eq_true hOob1
-          rw [hw3A] at h1; exact (u64_le_zext32_iff (by omega) _).mp h1
-        have hCond : bs.length ≤ (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2) + 4)).toNat ∨
-            bs.length - (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2) + 4)).toNat ≤
-              (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2))).toNat ∨
-            bs.getD ((moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2) + 4)).toNat +
-              (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2))).toNat) 1#8 ≠ 0#8 :=
-          Or.inl hLe1
-        simp only [hCond, ↓reduceIte]
-        stack_frame join (rb0.sp - 0x10#64)
-        sym_bind_regs rbN
-        exact Reaches.mono_pre (by sep_frame)
-          (Reaches.mono_post (fun _ => sepConj_mono (Entails.refl _) (sepExists_mono fun _ => by sep_perm))
-          (mo_lookup_null_ok onExit pl rb0 rbN hsp0 hsp_le rfl
-            { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
-              x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
-              x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
-              d8_eq := hcsA.d8_eq, d9_eq := hcsA.d9_eq, d10_eq := hcsA.d10_eq, d11_eq := hcsA.d11_eq,
-              d12_eq := hcsA.d12_eq, d13_eq := hcsA.d13_eq, d14_eq := hcsA.d14_eq, d15_eq := hcsA.d15_eq }
-            cap (ptsTo p dqP bs ∗ cstrPtsTo s dqS key tailS ∗ P)))
-      · have hLt1 : (moReadU32 swapped bs (origoff.toNat + 8 * mid + 4)).toNat < bs.length := by
-          have h1 : ¬ (BitVec.ofNat 64 bs.length ≤ BitVec.zeroExtend 64 (BitVec.truncate 32 rbA.x3)) :=
-            of_decide_eq_false hOob1
-          rw [hw3A] at h1; have h2 := mt (u64_le_zext32_iff (by omega) _).mpr h1; omega
-        sym_steps 1
-        sym_branch hOob2
-        · have hLe2 : bs.length - (moReadU32 swapped bs (origoff.toNat + 8 * mid + 4)).toNat ≤
-              (moReadU32 swapped bs (origoff.toNat + 8 * mid)).toNat := by
-            have h1 : BitVec.ofNat 64 bs.length - BitVec.zeroExtend 64 (BitVec.truncate 32 rbA.x3) ≤
-                BitVec.zeroExtend 64 (BitVec.truncate 32 rbA.x4) := by simpa using of_decide_eq_true hOob2
-            rw [hw3A, hw4A] at h1; exact (u64_sub_le_zext32_iff (by omega) _ _ hLt1).mp h1
-          have hCond : bs.length ≤ (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2) + 4)).toNat ∨
-              bs.length - (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2) + 4)).toNat ≤
-                (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2))).toNat ∨
-              bs.getD ((moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2) + 4)).toNat +
-                (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2))).toNat) 1#8 ≠ 0#8 :=
-            Or.inr (Or.inl hLe2)
-          simp only [hCond, ↓reduceIte]
-          stack_frame join (rb0.sp - 0x10#64)
-          sym_bind_regs rbN
-          exact Reaches.mono_pre (by sep_frame)
-            (Reaches.mono_post (fun _ => sepConj_mono (Entails.refl _) (sepExists_mono fun _ => by sep_perm))
-            (mo_lookup_null_ok onExit pl rb0 rbN hsp0 hsp_le rfl
-              { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
-                x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
-                x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
-                d8_eq := hcsA.d8_eq, d9_eq := hcsA.d9_eq, d10_eq := hcsA.d10_eq, d11_eq := hcsA.d11_eq,
-                d12_eq := hcsA.d12_eq, d13_eq := hcsA.d13_eq, d14_eq := hcsA.d14_eq, d15_eq := hcsA.d15_eq }
-              cap (ptsTo p dqP bs ∗ cstrPtsTo s dqS key tailS ∗ P)))
-        · have hLt2 : (moReadU32 swapped bs (origoff.toNat + 8 * mid)).toNat <
-              bs.length - (moReadU32 swapped bs (origoff.toNat + 8 * mid + 4)).toNat := by
-            have h1 : ¬ (BitVec.ofNat 64 bs.length - BitVec.zeroExtend 64 (BitVec.truncate 32 rbA.x3) ≤
-                BitVec.zeroExtend 64 (BitVec.truncate 32 rbA.x4)) := by simpa using of_decide_eq_false hOob2
-            rw [hw3A, hw4A] at h1; have h2 := mt (u64_sub_le_zext32_iff (by omega) _ _ hLt1).mpr h1; omega
-          have hSumLt : (moReadU32 swapped bs (origoff.toNat + 8 * mid + 4)).toNat +
-              (moReadU32 swapped bs (origoff.toNat + 8 * mid)).toNat < bs.length := by omega
-          have hIdxEq : p + BitVec.zeroExtend 64 (BitVec.truncate 32 rbA.x3 + BitVec.truncate 32 rbA.x4) =
-              p + BitVec.ofNat 64 ((moReadU32 swapped bs (origoff.toNat + 8 * mid + 4)).toNat +
-                (moReadU32 swapped bs (origoff.toNat + 8 * mid)).toNat) := by
-            rw [hw3A, hw4A]; exact u64_add_zext32_sum p _ _ (by omega)
-          sep_apply (ptsTo_focus_byte_at p dqP bs
-            ((moReadU32 swapped bs (origoff.toNat + 8 * mid + 4)).toNat +
-              (moReadU32 swapped bs (origoff.toNat + 8 * mid)).toNat) hSumLt hbd)
-          sym_open_inv as ⟨Rbyte, hByteBack⟩
-          rw [← hIdxEq]
-          sym_steps 1
-          rw [hIdxEq]; sep_apply hByteBack
-          have hGetD : bs.getD ((moReadU32 swapped bs (origoff.toNat + 8 * mid + 4)).toNat +
-              (moReadU32 swapped bs (origoff.toNat + 8 * mid)).toNat) 1#8 =
-              bs[(moReadU32 swapped bs (origoff.toNat + 8 * mid + 4)).toNat +
-                (moReadU32 swapped bs (origoff.toNat + 8 * mid)).toNat]'hSumLt := by
-            simp [List.getD, List.getElem?_eq_getElem hSumLt]
-          sym_branch hNz
-          · have hNe0 : bs.getD ((moReadU32 swapped bs (origoff.toNat + 8 * mid + 4)).toNat +
-                (moReadU32 swapped bs (origoff.toNat + 8 * mid)).toNat) 1#8 ≠ 0#8 := by
-              rw [hGetD]; intro h; have h1 := bne_iff_ne.mp hNz; rw [h] at h1; exact h1 rfl
-            have hCond : bs.length ≤ (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2) + 4)).toNat ∨
-                bs.length - (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2) + 4)).toNat ≤
-                  (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2))).toNat ∨
-                bs.getD ((moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2) + 4)).toNat +
-                  (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2))).toNat) 1#8 ≠ 0#8 :=
-              Or.inr (Or.inr hNe0)
-            simp only [hCond, ↓reduceIte]
-            stack_frame join (rb0.sp - 0x10#64)
-            sym_bind_regs rbN
-            exact Reaches.mono_pre (by sep_frame)
-              (Reaches.mono_post (fun _ => sepConj_mono (Entails.refl _) (sepExists_mono fun _ => by sep_perm))
-              (mo_lookup_null_ok onExit pl rb0 rbN hsp0 hsp_le rfl
-                { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
-                  x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
-                  x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
-                  d8_eq := hcsA.d8_eq, d9_eq := hcsA.d9_eq, d10_eq := hcsA.d10_eq, d11_eq := hcsA.d11_eq,
-                  d12_eq := hcsA.d12_eq, d13_eq := hcsA.d13_eq, d14_eq := hcsA.d14_eq, d15_eq := hcsA.d15_eq }
-                cap (ptsTo p dqP bs ∗ cstrPtsTo s dqS key tailS ∗ P)))
-          · have hEq0 : bs.getD ((moReadU32 swapped bs (origoff.toNat + 8 * mid + 4)).toNat +
-                (moReadU32 swapped bs (origoff.toNat + 8 * mid)).toNat) 1#8 = 0#8 := by
-              rw [hGetD]
-              have h1 : BitVec.zeroExtend 64
-                  (bs[(moReadU32 swapped bs (origoff.toNat + 8 * mid + 4)).toNat +
-                    (moReadU32 swapped bs (origoff.toNat + 8 * mid)).toNat]'hSumLt) = 0#64 :=
-                bne_eq_false_iff_eq.mp hNz
-              exact zext64_eq_zero_byte h1
-            have hNotCond : ¬ (bs.length ≤ (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2) + 4)).toNat ∨
-                bs.length - (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2) + 4)).toNat ≤
-                  (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2))).toNat ∨
-                bs.getD ((moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2) + 4)).toNat +
-                  (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2))).toNat) 1#8 ≠ 0#8) := by
-              dsimp only [mid, half] at hLt1 hLt2 hEq0
-              intro h; rcases h with h | h | h
-              · omega
-              · omega
-              · exact h hEq0
-            simp only [hNotCond, ↓reduceIte]
-            -- Focus C string at `p + strOff` and call `strcmp(s, p + strOff)`
-            sep_apply (ptsTo_focus_cstr hSumLt hEq0 hbd)
-            sym_open_inv as ⟨tailM, Rbs, hBsBack⟩
-            have hStrPtr : p + BitVec.zeroExtend 64 (BitVec.truncate 32 rbA.x3) =
-                p + BitVec.ofNat 64 (moReadU32 swapped bs (origoff.toNat + 8 * mid + 4)).toNat := by
-              rw [hw3A]; exact u64_add_zext32_eq p _
-            rw [show BitVec.zeroExtend 64 (BitVec.truncate 32 0#64) = 0#64 from rfl,
-                BitVec.zero_or, truncate32_zext64, hStrPtr]
-            have hsp16 : (rb0.sp - 0x70#64).toNat % 16 = 0 := sp_sub_0x70_align16 hsp0
-            have hCmpCtx := AbiCallOk.mono_ctx
-              (by sep_perm : (CodeAtomLoaded mo_lookupAtom pl ∗ ctxStrcmp) ⊢ ctxStrcmp)
-              (hStrcmp s (p + BitVec.ofNat 64 (moReadU32 swapped bs (origoff.toNat + 8 * mid + 4)).toNat)
-                dqS dqP key (moCstrAt bs (moReadU32 swapped bs (origoff.toNat + 8 * mid + 4)).toNat) tailS tailM)
-            sym_call hCmpCtx
-            have hcs1 : CalleeSavedPreserved _ rb_ret := hcs
-            sym_open_inv as ⟨hCmpRet⟩
-            sep_apply hBsBack
-            have hcsPost : CalleeSavedPreserved rb0 { rb_ret with
-                x19 := rb0.x19, x20 := rb0.x20, x21 := rb0.x21, x22 := rb0.x22,
-                x23 := rb0.x23, x24 := rb0.x24, x25 := rb0.x25, x26 := rb0.x26,
-                x27 := rb0.x27, x28 := rb0.x28, x29 := rb0.x29, sp := rb0.sp } :=
-              { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
-                x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
-                x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
-                d8_eq := hcs1.d8_eq.trans hcsA.d8_eq, d9_eq := hcs1.d9_eq.trans hcsA.d9_eq,
-                d10_eq := hcs1.d10_eq.trans hcsA.d10_eq, d11_eq := hcs1.d11_eq.trans hcsA.d11_eq,
-                d12_eq := hcs1.d12_eq.trans hcsA.d12_eq, d13_eq := hcs1.d13_eq.trans hcsA.d13_eq,
-                d14_eq := hcs1.d14_eq.trans hcsA.d14_eq, d15_eq := hcs1.d15_eq.trans hcsA.d15_eq }
-            have hCmp32 : BitVec.truncate 32 rb_ret.x0 =
-                bytesCmp key (moCstrAt bs (moReadU32 swapped bs (origoff.toNat + 8 * mid + 4)).toNat) := by
-              rw [hCmpRet, truncate32_zext64]
-            sym_branch hCmpEq0
-            · have hEq : bytesCmp key (moCstrAt bs (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2) + 4)).toNat) = 0#32 := by
-                rw [← hCmp32]; simpa using hCmpEq0
-              simp only [hEq, ↓reduceIte]
-              sym_bind_regs rbF
-              exact Reaches.mono_pre (by sep_frame)
-                (mo_lookup_found_ok onExit pl p s dqP dqS bs key tailS swapped transoff mid
-                  hbd hSize hTransAlign (by omega) (by omega) rb0 rbF hsp0 hsp_le
-                  rfl rfl hx22A rfl hx26A hcsPost cap P)
-            · have hNe : bytesCmp key (moCstrAt bs (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2) + 4)).toNat) ≠ 0#32 := by
-                rw [← hCmp32]; simpa using hCmpEq0
-              simp only [hNe, ↓reduceIte]
-              sym_steps 1
-              sym_branch hN1
-              · have hEq1 : n = 1 := by
-                  have h1 : BitVec.truncate 32 rbA.x20 = 1#32 := by simpa using hN1
-                  rw [hx20A] at h1
-                  have h2 := congrArg BitVec.toNat h1
-                  simp only [BitVec.toNat_ofNat] at h2; omega
-                simp only [hEq1, ↓reduceIte]
-                stack_frame join (rb0.sp - 0x10#64)
-                sym_bind_regs rbN
-                exact Reaches.mono_pre (by sep_frame)
-                  (Reaches.mono_post (fun _ => sepConj_mono (Entails.refl _) (sepExists_mono fun _ => by sep_perm))
-                  (mo_lookup_null_ok onExit pl rb0 rbN hsp0 hsp_le rfl
-                    { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
-                      x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
-                      x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
-                      d8_eq := hcsPost.d8_eq, d9_eq := hcsPost.d9_eq, d10_eq := hcsPost.d10_eq, d11_eq := hcsPost.d11_eq,
-                      d12_eq := hcsPost.d12_eq, d13_eq := hcsPost.d13_eq, d14_eq := hcsPost.d14_eq, d15_eq := hcsPost.d15_eq }
-                    cap (ptsTo p dqP bs ∗ cstrPtsTo s dqS key tailS ∗ P)))
-              · have hNe1 : n ≠ 1 := by
-                  intro h; rw [hx20A, h] at hN1; exact absurd hN1 (by decide)
-                simp only [hNe1, ↓reduceIte]
-                sym_steps 1
-                sym_branch hNeg
-                · have hMsb : (bytesCmp key (moCstrAt bs (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2) + 4)).toNat)).msb = true := by
-                    rw [← hCmp32]; simpa [BitVec.msb_eq_getLsbD_last] using hNeg
-                  simp only [hMsb, ↓reduceIte]
-                  sym_steps 2
-                  sym_bind_regs rbNext
-                  exact Reaches.mono_pre (by sep_perm)
-                    (ih half (by omega) b (by omega) (by omega) (by omega) (by omega) (by omega)
-                      rbNext rfl rfl
-                      (by dsimp only [rbNext]; rw [truncate32_zext64, show BitVec.zeroExtend 64 (BitVec.truncate 32 0#64) = 0#64 from rfl, BitVec.zero_or, truncate32_zext64, hx24A])
-                      hx21A hx22A rfl rfl hx27A
-                      { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
-                        x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
-                        x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
-                        d8_eq := hcsPost.d8_eq, d9_eq := hcsPost.d9_eq, d10_eq := hcsPost.d10_eq, d11_eq := hcsPost.d11_eq,
-                        d12_eq := hcsPost.d12_eq, d13_eq := hcsPost.d13_eq, d14_eq := hcsPost.d14_eq, d15_eq := hcsPost.d15_eq })
-                · have hMsb : (bytesCmp key (moCstrAt bs (moReadU32 swapped bs (origoff.toNat + 8 * (b + n / 2) + 4)).toNat)).msb = false := by
-                    rw [← hCmp32]; simpa [BitVec.msb_eq_getLsbD_last] using hNeg
-                  simp only [hMsb, Bool.false_eq_true, ↓reduceIte]
-                  sym_steps 1
-                  sym_bind_regs rbNext
-                  exact Reaches.mono_pre (by sep_perm)
-                    (ih (n - half) (by omega) mid (by omega) (by omega) (by omega) (by omega) (by omega)
-                      rbNext rfl rfl (by dsimp only [rbNext]; rw [truncate32_zext64, hx20A, hx24A]; exact ofNat32_sub n half (by omega) (by omega))
-                      (by dsimp only [rbNext]; rw [truncate32_zext64, show BitVec.zeroExtend 64 (BitVec.truncate 32 0#64) = 0#64 from rfl, BitVec.zero_or, truncate32_zext64, hx28A])
-                      hx22A rfl rfl hx27A
-                      { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
-                        x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
-                        x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
-                        d8_eq := hcsPost.d8_eq, d9_eq := hcsPost.d9_eq, d10_eq := hcsPost.d10_eq, d11_eq := hcsPost.d11_eq,
-                        d12_eq := hcsPost.d12_eq, d13_eq := hcsPost.d13_eq, d14_eq := hcsPost.d14_eq, d15_eq := hcsPost.d15_eq })
+    have hAtA4 := mo_lookup_loop_at_a4 onExit pl hVen hStrcmp p s dqP dqS bs key tailS
+      swapped origoff transoff hbd hSize hTransAlign rb0 hsp0 hsp_le cap P
+      n b hn hOBd hTBd hO32 hT32 ih
     -- Branch on `w22 == 0` at `+010c`
     have hX24 : BitVec.truncate 32 rbL.x20 >>> 1 = BitVec.ofNat 32 half := by
       rw [hx20L]; apply BitVec.eq_of_toNat_eq
@@ -1125,8 +1214,8 @@ private theorem mo_lookup_loop_ok (onExit : ProcessOutcome → Prop) (pl : LinkP
           (by dsimp only [rbA]; rw [truncate32_zext64, hX24]) rfl
           (by dsimp only [rbA]; rw [truncate32_zext64, hX26]) hx27L
           (by dsimp only [rbA]; rw [truncate32_zext64, hX28])
-          (by dsimp only [rbA]; simp only [moReadU32, moRev32, hSwF, Bool.false_eq_true, ↓reduceIte, moU32At, truncate32_zext64, readSlice_take4])
-          (by dsimp only [rbA]; simp only [moReadU32, moRev32, hSwF, Bool.false_eq_true, ↓reduceIte, moU32At, truncate32_zext64, readSlice_take4])
+          (by dsimp only [rbA]; simp only [moReadU32, moRev32, hSwF, Bool.false_eq_true, ↓reduceIte, moU32At, truncate32_zext64, readSlice_take4]; rfl)
+          (by dsimp only [rbA]; simp only [moReadU32, moRev32, hSwF, Bool.false_eq_true, ↓reduceIte, moU32At, truncate32_zext64, readSlice_take4]; rfl)
           { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
             x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
             x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
@@ -1141,8 +1230,8 @@ private theorem mo_lookup_loop_ok (onExit : ProcessOutcome → Prop) (pl : LinkP
           (by dsimp only [rbA]; rw [truncate32_zext64, hX24]) rfl
           (by dsimp only [rbA]; rw [truncate32_zext64, hX26]) hx27L
           (by dsimp only [rbA]; rw [truncate32_zext64, hX28])
-          (by dsimp only [rbA]; simp only [moReadU32, moRev32, hSwT, ↓reduceIte, moU32At, truncate32_zext64, readSlice_take4])
-          (by dsimp only [rbA]; simp only [moReadU32, moRev32, hSwT, ↓reduceIte, moU32At, truncate32_zext64, readSlice_take4])
+          (by dsimp only [rbA]; simp only [moReadU32, moRev32, hSwT, ↓reduceIte, moU32At, truncate32_zext64, readSlice_take4]; rfl)
+          (by dsimp only [rbA]; simp only [moReadU32, moRev32, hSwT, ↓reduceIte, moU32At, truncate32_zext64, readSlice_take4]; rfl)
           { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
             x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
             x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
@@ -1467,13 +1556,13 @@ private theorem mo_lookup_abi_ok (onExit : ProcessOutcome → Prop) (pl : LinkPl
   unfold moHeaderFields at hHdrParts
   simp only [Prod.mk.injEq] at hHdrParts
   obtain ⟨hSwDef, hNDef, hOrigDef, hTransDef⟩ := hHdrParts
-  have hSp16 : rb0.sp - 0x70#64 + 16#64 = rb0.sp - 0x60#64 := by bv_omega
-  have hSp32 : rb0.sp - 0x70#64 + 32#64 = rb0.sp - 0x50#64 := by bv_omega
-  have hSp48 : rb0.sp - 0x70#64 + 48#64 = rb0.sp - 0x40#64 := by bv_omega
-  have hSp64 : rb0.sp - 0x70#64 + 64#64 = rb0.sp - 0x30#64 := by bv_omega
-  have hSp80 : rb0.sp - 0x70#64 + 80#64 = rb0.sp - 0x20#64 := by bv_omega
-  have hSp96 : rb0.sp - 0x70#64 + 96#64 = rb0.sp - 0x10#64 := by bv_omega
-  have hSp108 : rb0.sp - 0x70#64 + 108#64 = rb0.sp - 0x04#64 := by bv_omega
+  have hSp16 : rb0.sp - 0x70#64 + 16#64 = rb0.sp - 0x60#64 := bv64_sub_add_const _ _ _ _ rfl
+  have hSp32 : rb0.sp - 0x70#64 + 32#64 = rb0.sp - 0x50#64 := bv64_sub_add_const _ _ _ _ rfl
+  have hSp48 : rb0.sp - 0x70#64 + 48#64 = rb0.sp - 0x40#64 := bv64_sub_add_const _ _ _ _ rfl
+  have hSp64 : rb0.sp - 0x70#64 + 64#64 = rb0.sp - 0x30#64 := bv64_sub_add_const _ _ _ _ rfl
+  have hSp80 : rb0.sp - 0x70#64 + 80#64 = rb0.sp - 0x20#64 := bv64_sub_add_const _ _ _ _ rfl
+  have hSp96 : rb0.sp - 0x70#64 + 96#64 = rb0.sp - 0x10#64 := bv64_sub_add_const _ _ _ _ rfl
+  have hSp108 : rb0.sp - 0x70#64 + 108#64 = rb0.sp - 0x04#64 := bv64_sub_add_const _ _ _ _ rfl
   sym_branch hEqMagic
   · have hMagic0 : moU32At bs 0 + 0x6afbed22#32 = 0#32 := by
       have h1 : word32OfBytesLE (readSlice ((bs.drop 0).take 4) 0 4) 0 + 0x6afbed22#32 = 0#32 := by

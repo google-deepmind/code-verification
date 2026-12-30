@@ -2945,6 +2945,32 @@ theorem UnwindFnSpecAt.toCallSpecAtSp_of_toCallSpec {env : UnwindEnv}
   exact Reaches.mono_pre
     (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_elim_right _ _)))) hR
 
+/-- Lift a register-only `FnSpecAt` (`V4CallSpec.toCallSpec sig spec`) to the indirect-call
+    shape (`toCallSpec` for tail `BR`, `toCallSpecAtSp` for non-tail `BLR`). -/
+theorem FnSpecAt.toCallSpec_ind_of_toCallSpec {onExit : AsmCore.Process.ProcessOutcome → Prop}
+    {entry : BitVec 64} {sig : CallSig} {callerSp : BitVec 64} {spec : V4CallSpec SepProp}
+    {isTail : Bool} :
+    FnSpecAt onExit entry (V4CallSpec.toCallSpec sig spec) ⊢
+      FnSpecAt onExit entry
+        (if isTail then V4CallSpec.toCallSpec sig spec
+         else V4CallSpec.toCallSpecAtSp sig callerSp spec) := by
+  cases isTail
+  · exact FnSpecAt.toCallSpecAtSp_of_toCallSpec
+  · exact Entails.rfl
+
+/-- Lift a register-only `UnwindFnSpecAt` (`V4CallSpec.toCallSpec sig spec`) to the indirect-call
+    shape (`toCallSpec` for tail `BR`, `toCallSpecAtSp` for non-tail `BLR`). -/
+theorem UnwindFnSpecAt.toCallSpec_ind_of_toCallSpec {env : UnwindEnv}
+    {entry : BitVec 64} {sig : CallSig} {callerSp : BitVec 64} {spec : V4CallSpec SepProp}
+    {isTail : Bool} :
+    UnwindFnSpecAt env entry (V4CallSpec.toCallSpec sig spec) ⊢
+      UnwindFnSpecAt env entry
+        (if isTail then V4CallSpec.toCallSpec sig spec
+         else V4CallSpec.toCallSpecAtSp sig callerSp spec) := by
+  cases isTail
+  · exact UnwindFnSpecAt.toCallSpecAtSp_of_toCallSpec
+  · exact Entails.rfl
+
 /-- Go AArch64 `ABIInternal` call contract with Go's `-8(sp)` frame-pointer red zone:
     for any 16-byte aligned `rb.sp ≥ 8` and `cap ≥ spec.stackNeed`, execution uses only
     `StackBelow (rb.sp - 8#64) cap`, leaving the caller's saved `x29` slot `[rb.sp - 8, rb.sp)`

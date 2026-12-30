@@ -70,6 +70,7 @@ theorem pos_q_bv (e2 : Nat) (he2 : e2 < 970) :
       Nat.reduceMod, Nat.mod_eq_of_lt (show e2 < 4294967296 by omega),
       Nat.mod_eq_of_lt (show e2 * 78913 < 4294967296 by omega),
       Nat.mod_eq_of_lt (show e2 * 78913 < 18446744073709551616 by omega)]
+    rw [Nat.mul_comm e2 78913]
     omega
   · simp only [h3, decide_false, Bool.false_eq_true, ite_false, show 3 < e2 by omega, ite_true,
       BitVec.toNat_sub, BitVec.truncate_eq_setWidth,
@@ -78,6 +79,7 @@ theorem pos_q_bv (e2 : Nat) (he2 : e2 < 970) :
       Nat.reduceMod, Nat.mod_eq_of_lt (show e2 < 4294967296 by omega),
       Nat.mod_eq_of_lt (show e2 * 78913 < 4294967296 by omega),
       Nat.mod_eq_of_lt (show e2 * 78913 < 18446744073709551616 by omega)]
+    rw [Nat.mul_comm e2 78913]
     omega
 
 /-- `q` of the `e2 ≥ 0` branch. -/

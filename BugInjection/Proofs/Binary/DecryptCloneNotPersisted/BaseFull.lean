@@ -22,12 +22,13 @@ public section
 set_option autoImplicit false
 
 open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (ElfFullSpecPlaced)
-open Symbolic.BugInjection.Disproofs.Impl.MutantParse (mutantCliElfDesc)
+open Symbolic.BugInjection.Disproofs.Impl.MutantParse (mutantCliElfDesc mutantCliElfBaseSegs)
 open CryptoVerification.BugInjection (mutantCliElfBytes)
 
 @[expose] noncomputable def dcpSpec : ElfFullSpecPlaced :=
   { desc := mutantCliElfDesc
-    elfBytes := mutantCliElfBytes }
+    elfBytes := mutantCliElfBytes
+    baseSegs := mutantCliElfBaseSegs }
 
 end
 

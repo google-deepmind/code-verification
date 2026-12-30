@@ -74,8 +74,9 @@ theorem bench_ipm_split_right_30 (p : Nat → SepProp) :
   · ipm frame
   · ipm frame
 
-/-- Verify structurally that `splitEnvCtxBy` emits zero `Env.mkNode` constants on a 30-leaf tree
-    and produces a well-typed split proof. -/
+/-- Verify structurally that `splitEnvCtxBy` emits zero `Env.mkNode` / `Env.split_node_clean`
+    constants (using single-step `Env.split_mask`) and `pullEnvCtxBy?` emits zero `Env.pull_node_*`
+    constants (using single-step `Env.pull_path`) on a 30-leaf tree, with well-typed proofs. -/
 meta def checkSplitZeroMkNode : MetaM Unit := do
   let some ops ← findIpmOpsForProp? (mkConst ``SepProp)
     | throwError "checkSplitZeroMkNode: SepProp IpmOps not registered"
@@ -90,13 +91,36 @@ meta def checkSplitZeroMkNode : MetaM Unit := do
       match (nm.drop 1).toString.toNat? with
       | some k => k % 2 == 0
       | none => false)
-    let hasMkNode (e : Expr) : Bool :=
-      (e.find? fun s => s.isConstOf ``Env.mkNode).isSome
-    if hasMkNode lEnv || hasMkNode rEnv || hasMkNode prf then
+    let hasConst (e : Expr) (c : Name) : Bool :=
+      (e.find? fun s => s.isConstOf c).isSome
+    if hasConst lEnv ``Env.mkNode || hasConst rEnv ``Env.mkNode || hasConst prf ``Env.mkNode then
       throwError "splitEnvCtxBy emitted Env.mkNode in output or proof"
+    if hasConst prf ``Env.split_node_clean then
+      throwError "splitEnvCtxBy emitted legacy Env.split_node_clean instead of Env.split_mask"
+    if !hasConst prf ``Env.split_mask then
+      throwError "splitEnvCtxBy did not emit reflected Env.split_mask"
     let _ ← inferType prf
+    let some (_, _, rem, pullPrf) ← pullEnvCtxBy? ctx env (fun nm _ => return nm == "h5")
+      | throwError "pullEnvCtxBy? failed to find h5"
+    if hasConst pullPrf ``Env.pull_node_left || hasConst pullPrf ``Env.pull_node_right then
+      throwError "pullEnvCtxBy? emitted legacy Env.pull_node_* instead of Env.pull_path"
+    if !hasConst pullPrf ``Env.pull_path then
+      throwError "pullEnvCtxBy? did not emit reflected Env.pull_path"
+    if hasConst rem ``Env.mkNode then
+      throwError "pullEnvCtxBy? emitted Env.mkNode in remainder"
+    let _ ← inferType pullPrf
 
 run_meta checkSplitZeroMkNode
+
+/-- Verify that `ipm enter as [...]` with `≥ 8` leaves balances internally and `ipm exit`
+    restores the exact canonical left-associated spatial conjunction shape. -/
+theorem test_ipm_balanced_enter_exit_10 (p : Nat → SepProp) :
+    (p 0 ∗ p 1 ∗ p 2 ∗ p 3 ∗ p 4 ∗ p 5 ∗ p 6 ∗ p 7 ∗ p 8 ∗ p 9) ⊢
+      (p 9 ∗ p 8 ∗ p 7 ∗ p 6 ∗ p 5 ∗ p 4 ∗ p 3 ∗ p 2 ∗ p 1 ∗ p 0) := by
+  ipm enter as [h0, h1, h2, h3, h4, h5, h6, h7, h8, h9]
+  ipm exit
+  ipm enter as [_, [[[[[[[[[a0, a1], a2], a3], a4], a5], a6], a7], a8], a9]]
+  ipm frame
 
 /-! ## 2. 40-Leaf `ptsToU64` `ipm frame` Benchmark -/
 

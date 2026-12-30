@@ -11,6 +11,8 @@ module
 
 import VerifiedLibraries.Mallocng
 import ProofLib.Arm64.Sep.Tactics
+import Specs.Dsl
+import ProofLib.Arm64.Logic.DslBridge
 
 /-!
 # Unbounded `.oomAllowed` & `B = Unit` `Mallocng` Regression Tests (`OomUnboundedTests`)
@@ -19,22 +21,18 @@ import ProofLib.Arm64.Sep.Tactics
   `0 TCB`).
 - **Coverage**:
   1. Symbolic `n : Nat` (and concrete `300_000`) concurrent live blocks allocated via
-     `MallocngUnitOomIface` and `mkMallocngOomIfaceUnbounded` (`maxLiveAllocs = none`, zero
-     32-live-block ceiling).
-  2. Symbolic `n : Nat` (and concrete `15_000_000`) alloc+free cycles via `MallocngUnitOomIface`
-     and `mkMallocngOomIfaceUnbounded` (`maxTotalOps = none`, zero 25,000-op ceiling).
-  3. Direct `Arm64AllocLeafProof` instantiation at `AllocModel.oomAllowed` (`initPhysNeed = 0`,
-     `vaGranularity = .gib64`) and budget-invariant `mkMallocngIfaceUnboundedOom` rebudgeting.
-  4. Whole-binary adequacy sealing directly into
+     `MallocngUnitOomIface` (`mkMallocngUnitOomIface`, zero 32-live-block ceiling).
+  2. Budget-invariant `mkMallocngIfaceUnboundedOom` rebudgeting, `calloc`, block bounds,
+     `2 ^ 62` single-request `malloc`, and shrinking/general-size `realloc`.
+  3. Whole-binary adequacy sealing directly into
      `ElfRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem` via
-     `MallocngOomIface.elfRunsTo_oomAllowed_direct` with zero `physMemAvail` hypothesis
+     `AtomSep.Process.elfRunsTo_of_loadState_execAt_oom_at` with zero `physMemAvail` hypothesis
      (valid even at `physMemAvail = 0`).
 -/
 
 set_option autoImplicit false
 
 open Arm64 Arm64.Process AtomSep AtomSep.ABI.V2 AtomSep.ObjLink
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.Arm64.V4
 open VerifiedLibraries.Mallocng VerifiedLibraries.MuslRust
 
 namespace VerifiedLibraries.Mallocng.Proofs.V4.OomUnboundedTests
@@ -110,7 +108,7 @@ private theorem unitOom_alloc_n_live_step {onExit : ProcessOutcome → Prop} {pl
     exact pure_sepConj_intro_left ⟨hne, hal⟩ Entails.rfl
 
 /-- Symbolic `n`-live-block property (instantiates to `n = 300_000` or any symbolic `n : Nat`):
-    for every `k < n`, `mkMallocngOomIfaceUnbounded` accepts another concurrent allocation with
+    for every `k < n`, `mkMallocngUnitOomIface` accepts another concurrent allocation with
     zero live-block cap and zero total-ops cap. -/
 theorem unbounded_oom_live_blocks_symbolic
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -150,77 +148,6 @@ theorem unbounded_oom_live_blocks_300k
   unbounded_oom_live_blocks_symbolic hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ
     300001 64 (by decide) (by unfold Pure.MAX_MALLOC_REQ; omega) rb hsp hx0 300000 (by omega)
 
-/-- Symbolic `n`-cycle alloc+free witness on `mkMallocngOomIfaceUnbounded` (for any `n : Nat`,
-    including `n = 15_000_000` cycles): `AllocState` after `n` cycles still satisfies every
-    precondition of `backend.malloc_ok` and `backend.free_block_ok` with zero op cap. -/
-theorem unbounded_oom_alloc_free_cycles_symbolic
-    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (hpl : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIface onExit pl)
-    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
-    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName)
-    (n req : Nat) (hreq1 : 1 ≤ req) (hreqMax : req ≤ Pure.MAX_MALLOC_REQ) :
-    let oom := mkMallocngOomIfaceUnbounded (onExit := onExit) hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ
-    let sN : AllocState :=
-      { liveBytes := 0, peakLiveBytes := if n = 0 then 0 else req,
-        totalAllocBytes := n * req, liveAllocs := 0, totalAllocOps := n }
-    sN.WellFormed ∧
-    (AllocDelta.ofAlloc req).Allows oom.allocModel sN ∧
-    checkLiveAllocCap oom.backend.maxLiveAllocs sN (AllocDelta.ofAlloc req) ∧
-    checkTotalOpsCap oom.backend.maxTotalOps sN (AllocDelta.ofAlloc req) ∧
-    1 ≤ req ∧ req ≤ oom.backend.maxReq := by
-  dsimp only
-  have hwf :
-      ({ liveBytes := 0, peakLiveBytes := if n = 0 then 0 else req,
-         totalAllocBytes := n * req, liveAllocs := 0, totalAllocOps := n } : AllocState).WellFormed := by
-    refine ⟨by simp, ?_⟩
-    cases n with
-    | zero => simp
-    | succ k =>
-      have : req ≤ (k + 1) * req := by rw [Nat.succ_mul]; omega
-      simp [this]
-  have hmax : req ≤
-      (mkMallocngOomIfaceUnbounded (onExit := onExit) hpl muslDeps auxvPtr pairs randPtr rand16
-        secureByte γ).backend.maxReq := by
-    unfold mkMallocngOomIfaceUnbounded
-    simpa using hreqMax
-  exact ⟨hwf, by simp [AllocDelta.Allows], by simp [checkLiveAllocCap],
-    by simp [checkTotalOpsCap], hreq1, hmax⟩
-
-/-- Concrete `15_000_000`-cycle alloc+free witness (`s` after `15M` cycles) plus
-    `Arm64AllocLeafProof` instantiation at `AllocModel.oomAllowed` (`initPhysNeed = 0`,
-    `vaGranularity = .gib64`). -/
-theorem unbounded_oom_15m_cycles_and_leaf
-    {U : Type} {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {entry : BitVec 64} {sig : CallSig} {ccId : CallConvId}
-    {extraCtx : SepProp} {userSpec : ShallowState U SepProp}
-    {summary : AllocCallSummary U RegWidth}
-    (leaf : Arm64AllocLeafProof onExit entry sig ccId extraCtx userSpec summary)
-    (hpl : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIface onExit pl)
-    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
-    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName)
-    (w : WorldState (U × AllocState)) (σ : List Slice) :
-    let oom := mkMallocngOomIfaceUnbounded (onExit := onExit) hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ
-    oom.allocModel = .oomAllowed ∧
-    oom.backend.maxLiveAllocs = none ∧
-    oom.backend.maxTotalOps = none ∧
-    oom.initPhysNeed = 0 ∧
-    oom.vaGranularity = .gib64 ∧
-    (AllocDelta.ofAlloc 128).Allows oom.allocModel
-      { liveBytes := 0, peakLiveBytes := 128, totalAllocBytes := 15000000 * 128,
-        liveAllocs := 0, totalAllocOps := 15000000 } ∧
-    ((extraCtx ∗ oom.backend.Ctx) ⊢
-      FnSpecAt onExit entry
-        (V4CallSpec.toCallSpec sig
-          (V4CallSpec.ofAllocCallSummaryAt ccId oom.allocModel userSpec
-            oom.backend summary w σ))) :=
-  ⟨mkMallocngOomIfaceUnbounded_allocModel hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ,
-   mkMallocngOomIfaceUnbounded_maxLiveAllocs hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ,
-   mkMallocngOomIfaceUnbounded_maxTotalOps hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ,
-   mkMallocngOomIfaceUnbounded_initPhysNeed hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ,
-   mkMallocngOomIfaceUnbounded_vaGranularity hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ,
-   by simp [AllocDelta.Allows],
-   leaf.proof _ _ w σ⟩
-
 /-- Budget-invariant `mkMallocngIfaceUnboundedOom` drops directly into existing `MallocngIface`
     consumers and allows arbitrary `(pa, sa)` rebudgeting (`0 → 2^60`) with zero pool rewrites. -/
 theorem unbounded_oom_mallocngIface_rebudget
@@ -246,7 +173,7 @@ theorem unbounded_oom_elfRunsTo_direct_seal
     (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       oomAllowed ∗ fullStateWorldAt .gib64 s0 ⊢ ExecAt (post inputs) img.entry) :
     ElfRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem :=
-  MallocngOomIface.elfRunsTo_oomAllowed_direct .gib64 hparse hbrk hvalid hexec
+  AtomSep.Process.elfRunsTo_of_loadState_execAt_oom_at .gib64 hparse hbrk hvalid hexec
 
 /-- Full-range `calloc` witness on `mkMallocngIfaceUnboundedOom` and `mkMallocngUnitOomIface`,
     covering `0x8000`-byte allocations (`> CALLOC_ALLZEROP_ZERO_MAX = 10908`) with zero budget
@@ -320,7 +247,7 @@ theorem unbounded_oom_block_bounds_witness
 
 /-- `2 ^ 62` single-request witness (exceeding the `20 GiB` `MAX_MALLOC_REQ` cap) via
     `mkMallocngUnitOomIface2p62`, `mkMallocngIfaceUnboundedOom2p62`,
-    `mkMallocngOomIfaceUnbounded2p62`, and `MallocngIface.weakenMaxReq`. -/
+    and `MallocngIface.weakenMaxReq`. -/
 theorem unbounded_oom_2p62_single_req_witness
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (hpl : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIface onExit pl)
@@ -329,8 +256,6 @@ theorem unbounded_oom_2p62_single_req_witness
     (rb : MachineRegs) (hsp : rb.sp.toNat % 16 = 0) (hx0 : rb.x0.toNat = 2 ^ 62) :
     let u := mkMallocngUnitOomIface2p62 (onExit := onExit) hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ
     let m := mkMallocngIfaceUnboundedOom2p62 (onExit := onExit) hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ
-    let oom := mkMallocngOomIfaceUnbounded2p62 (onExit := onExit) hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ
-    oom.backend.maxReq = 2 ^ 62 ∧
     HasBlockVaLimit m ∧
     (m.weakenMaxReq (by decide : Pure.MAX_MALLOC_REQ ≤ 2 ^ 62)).Heap = m.Heap ∧
     Reaches onExit (pl.symAddr "malloc")
@@ -338,8 +263,7 @@ theorem unbounded_oom_2p62_single_req_witness
       (fun pc' => ⌜pc' = rb.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗
         regsOwn rb' ∗ StackBelow rb.sp u.mallocStackNeed ∗
         liveBlockBatch u.Block (2 ^ 62) 1 ∗ u.Heap ()) :=
-  ⟨mkMallocngOomIfaceUnbounded2p62_maxReq hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ,
-   mkMallocngIfaceUnboundedOom2p62_hasBlockVaLimit hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ,
+  ⟨mkMallocngIfaceUnboundedOom2p62_hasBlockVaLimit hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ,
    MallocngIface.weakenMaxReq_heap _ _,
    unitOom_alloc_n_live_step
      (mkMallocngUnitOomIface2p62 (onExit := onExit) hpl muslDeps auxvPtr pairs randPtr rand16 secureByte γ)
@@ -369,5 +293,52 @@ theorem unbounded_oom_2p62_realloc_shrink_and_any_witness
       secureByte γ).realloc_shrink_ok ptr bs oldReq,
    (mkMallocngUnitOomShrinkIface2p62 (onExit := onExit) hpl muslDeps auxvPtr pairs randPtr rand16
       secureByte γ).realloc_any_ok ptr bs oldReq⟩
+
+/-- End-to-end `Specs.Dsl.RustAbi.AllocIfaceFor LinuxOsState` instantiation and round-trip witness
+    for `mkMallocngUnitOomIface2p62` via `heapEnvVm` + `toDslAtOomEnvVm` (issue #2710 regression):
+    verifies that arbitrary-size `mallocng` heaps carrying Slot-2 `mappedPageRange` tokens project
+    losslessly into and out of `AllocIfaceFor.env`, remain invariant under `physMemAvail` shifts
+    (for `initialEnvWitnessStrong`), and instantiate `Specs.Dsl.RustAbi.vecAtAlloc`. -/
+private def mkMallocngDslAllocIface2p62
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (hpl : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIface onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName) :
+    Specs.Dsl.RustAbi.AllocIfaceFor LinuxOsState where
+  heapEnvVm := fun os tp anonOk mappedOk =>
+    AtomSep.DslBridge.toDslAtOomEnvVm os tp anonOk mappedOk
+      ((mkMallocngUnitOomIface2p62 (onExit := onExit) hpl muslDeps auxvPtr pairs randPtr rand16
+        secureByte γ).Heap ())
+  block := fun ptr size _align =>
+    AtomSep.DslBridge.toDslExact
+      ((mkMallocngUnitOomIface2p62 (onExit := onExit) hpl muslDeps auxvPtr pairs randPtr rand16
+        secureByte γ).Block ptr size)
+
+theorem unbounded_oom_2p62_dsl_allocIface_roundtrip
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    (hpl : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIface onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName)
+    (s : State) (h_dsl : Specs.Dsl.Heap) (h_g : GroundHeap) (p : Nat)
+    (hwf : Specs.Dsl.WellFormedEntry s) (hmov : s.sve.pendingMovprfx = none)
+    (hm : h_dsl.Matches s.mem) :
+    let alloc := mkMallocngDslAllocIface2p62 (onExit := onExit) hpl muslDeps auxvPtr pairs randPtr
+      rand16 secureByte γ
+    let u := mkMallocngUnitOomIface2p62 (onExit := onExit) hpl muslDeps auxvPtr pairs randPtr
+      rand16 secureByte γ
+    ((alloc.env s).holds h_dsl → GroundHoldsAtOom s (AtomSep.DslBridge.toGroundHeap h_dsl) (u.Heap ())) ∧
+    (GroundHoldsAtOom s h_g (u.Heap ()) → (alloc.env s).holds (AtomSep.DslBridge.ofGroundHeap h_g)) ∧
+    ((alloc.env s).holds h_dsl → (alloc.env { s with os := { s.os with physMemAvail := p } }).holds h_dsl) ∧
+    (∀ (vecPtr : BitVec 64) (xs : List (BitVec 64)),
+      Specs.Dsl.SepProp → Specs.Dsl.RustAbi.vecAtAlloc alloc Specs.Dsl.RustAbi.RustTy.u64 vecPtr xs =
+        Specs.Dsl.RustAbi.vecAtAlloc alloc Specs.Dsl.RustAbi.RustTy.u64 vecPtr xs) := by
+  intro alloc u
+  refine ⟨?_, ?_, ?_, fun _ _ _ => rfl⟩
+  · intro hholds
+    exact AtomSep.DslBridge.toDslAtOomEnvVm_to_holdsAtOom hwf hm hholds hmov
+  · intro hat
+    exact AtomSep.DslBridge.holdsAtOom_to_toDslAtOomEnvVm_exact hat
+  · intro hholds
+    exact AtomSep.DslBridge.toDslAtOomEnvVm_with_physMemAvail p hholds
 
 end VerifiedLibraries.Mallocng.Proofs.V4.OomUnboundedTests

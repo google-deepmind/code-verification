@@ -112,8 +112,9 @@ def calleeSavedVRegs {OsExt VmExt : Type} (s : CpuState OsExt VmExt) :
    (s.vregs.read 14#5).truncate 64, (s.vregs.read 15#5).truncate 64)
 
 /-- AAPCS64 callee-saved registers have identical values in `s0` and `sf`:
-    general-purpose registers `X19..X28`, frame pointer `X29` (`fp`), and the low 64 bits
-    (`D8..D15`) of SIMD registers `V8..V15`. -/
+    general-purpose registers `X19..X28`, frame pointer `X29` (`fp`), the low 64 bits
+    (`D8..D15`) of SIMD registers `V8..V15`, and floating-point control register `FPCR`
+    (`FPSR` is caller-saved / sticky status and is not preserved). -/
 def CalleeSavedPreserved {OsExt VmExt : Type} (s0 sf : CpuState OsExt VmExt) : Prop :=
   sf.readReg64 (.gpr 19#5) = s0.readReg64 (.gpr 19#5) ∧
   sf.readReg64 (.gpr 20#5) = s0.readReg64 (.gpr 20#5) ∧
@@ -126,17 +127,18 @@ def CalleeSavedPreserved {OsExt VmExt : Type} (s0 sf : CpuState OsExt VmExt) : P
   sf.readReg64 (.gpr 27#5) = s0.readReg64 (.gpr 27#5) ∧
   sf.readReg64 (.gpr 28#5) = s0.readReg64 (.gpr 28#5) ∧
   sf.readReg64 Reg.fp = s0.readReg64 Reg.fp ∧
-  calleeSavedVRegs sf = calleeSavedVRegs s0
+  calleeSavedVRegs sf = calleeSavedVRegs s0 ∧
+  sf.fpcr = s0.fpcr
 
 /-- AAPCS64 calling-convention register preservation between entry state `s0` and return state `sf`:
-    stack pointer `sp` and callee-saved registers (`X19..X29`, `D8..D15`) are preserved. -/
+    stack pointer `sp` and callee-saved registers (`X19..X29`, `D8..D15`, `FPCR`) are preserved. -/
 def CallingConventionPreserved {OsExt VmExt : Type} (s0 sf : CpuState OsExt VmExt) : Prop :=
   sf.sp = s0.sp ∧
   CalleeSavedPreserved s0 sf
 
 /-- ABI-policy-parametric calling-convention preservation between entry state `s0` and return
-    state `sf`: preserves `sp`, `X19..X29`, `D8..D15`, plus `X18` / `TPIDR_EL0` as configured by
-    `abi`. -/
+    state `sf`: preserves `sp`, `X19..X29`, `D8..D15`, `FPCR`, plus `X18` / `TPIDR_EL0` as
+    configured by `abi`. -/
 def CallingConventionPreservedWith {OsExt VmExt : Type} (abi : AbiPolicy)
     (s0 sf : CpuState OsExt VmExt) : Prop :=
   CallingConventionPreserved s0 sf ∧ AbiPolicyPreserved abi s0 sf
@@ -153,7 +155,7 @@ def SubroutineStop {OsExt VmExt : Type} (s0 s : CpuState OsExt VmExt) : Prop :=
 /-- Standard AAPCS64 subroutine entry invariant: the machine is `.Running` at `entry_pc` with a
     16-byte-aligned stack pointer (`s0.spAligned = true`). -/
 def AapcsEntry {OsExt VmExt : Type} (s0 : CpuState OsExt VmExt) (entry_pc : BitVec 64) : Prop :=
-  s0.pc = entry_pc ∧ s0.status = .Running ∧ s0.spAligned = true
+  s0.pc = entry_pc ∧ s0.status = .Running ∧ s0.spAligned = true ∧ s0.sve.pendingMovprfx = none
 
 /-- Every address `a` that `codeLoaded` pins as frozen (`Perm.rx` or `Perm.ro`) has a coherent
     (`.synced`) instruction cache in `ic`. Unrelated pages—including freshly `mprotect(RW → RX)`
@@ -201,9 +203,29 @@ def SubroutineOutcomeWith {OsExt VmExt α : Type} [VmMeta VmExt]
   (∃ code, sf.status = .Exited code ∧ (sf.mem ⊨ spec.onExit x code s0 sf ∗ R)) ∨
   (sf.status = .OutOfMemory ∧ (sf.mem ⊨ spec.onOom x s0 sf ∗ R))
 
+/-- Conjoin an OS-state framing relation `osFrame s0.os sf.os` onto every terminal outcome of
+    `spec` (`post`, `onPanic`, `onExit`, `onOom`). -/
+def SpecFor.withOsFrame {OsExt VmExt α : Type} (osFrame : OsExt → OsExt → Prop)
+    (spec : SpecFor OsExt VmExt α) : SpecFor OsExt VmExt α where
+  pre     := spec.pre
+  post    := fun x s0 sf => spec.post x s0 sf ∗ ⌜osFrame s0.os sf.os⌝
+  onPanic := fun x s0 sf => spec.onPanic x s0 sf ∗ ⌜osFrame s0.os sf.os⌝
+  onExit  := fun x code s0 sf => spec.onExit x code s0 sf ∗ ⌜osFrame s0.os sf.os⌝
+  onOom   := fun x s0 sf => spec.onOom x s0 sf ∗ ⌜osFrame s0.os sf.os⌝
+
+/-- Require exact OS-state preservation (`sf.os = s0.os`) on every terminal outcome of `spec`. -/
+def SpecFor.preserveOs {OsExt VmExt α : Type} (spec : SpecFor OsExt VmExt α) :
+    SpecFor OsExt VmExt α :=
+  spec.withOsFrame fun o0 of => of = o0
+
 /-- OS- and ABI-parametric framed total-correctness AArch64 subroutine Hoare triple under an
     arbitrary `prog : CpuProgram OsExt VmExt`, with no Linux `WellFormedEntry` precondition
-    (an optional `entryInv` defaults to `fun _ => True`). -/
+    (an optional `entryInv` defaults to `fun _ => True`).
+    - Frames heap/stack memory via `R : SepProp` and preserves `sp`, `X19..X29`, `D8..D15`,
+      `FPCR`, and `abi`-configured `X18`/`TPIDR_EL0` on normal return.
+    - Leaves `sf.os` unconstrained by default so syscalling subroutines may update OS state;
+      compose with `SpecFor.withOsFrame` / `SpecFor.preserveOs` (or constrain `sf.os` in
+      `spec.post`) when OS-state framing is required. -/
 def subroutine_ok_with {OsExt VmExt α : Type} [VmMeta VmExt]
     (abi : AbiPolicy) (prog : CpuProgram OsExt VmExt)
     (codeLoaded : Mem VmExt → Prop) (entry_pc : BitVec 64)

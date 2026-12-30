@@ -672,6 +672,9 @@ structure FnBlockInHint where
   ssaLocs : List (Loc × Ty) := []
   hasFlags : Bool := false
   dSaved : BitVec 8 := 0xff#8
+  /-- Optional active local exclusive reservation `(paramIdx, width)` where `paramIdx < ssaLocs.length`
+      names the block SSA parameter holding the reserved address. -/
+  exclMon : Option (Nat × MemWidth) := none
   deriving Repr, Inhabited
 
 /-- Complete function-level decompilation hints. -/
@@ -693,6 +696,10 @@ structure FnLiftState where
   nextId : Nat
   revOps : List Op
   dSaved : BitVec 8 := 0xff#8
+  /-- Active local exclusive reservation `(addrId, width)` set by `LDXR*` (`addrId < nextId`),
+      preserved by pure instructions and non-`LDXR` loads, cleared by `CLREX`/stores/calls, and
+      checked for exact match by `STXR*`. -/
+  exclMon : Option (Nat × MemWidth) := none
   deriving Repr
 
 @[expose] section
@@ -1100,6 +1107,7 @@ instance instLawfulBEqFrameRegion : LawfulBEq FrameRegion where
     gpr := maskRegTreeAux (isCalleeSavedGprIdxFor flavor) 0 1 st.gpr
     vreg := RegTree.mk32 none
     flags := none
+    exclMon := none
     dSaved := match flavor with | .goInternal => 0#8 | _ => st.dSaved }
   if (preserveDMask == 0#8) || (flavor == .goInternal) then st0
   else preserveCalleeSavedDAux st.vreg preserveDMask SimdCalleeReg.all st0

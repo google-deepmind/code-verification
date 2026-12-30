@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.Logic
+public import ProofLib.Arm64.Logic.Syscalls
 
 /-!
 # `SYS_madvise` & `SYS_mmap(MAP_FIXED | MAP_PRIVATE | MAP_ANONYMOUS)` Rules (`ProofLib.Process.MmapFixed`)
@@ -82,13 +82,16 @@ theorem step_mem_write_lazyFree_in_ctx {onExit : ProcessOutcome → Prop} {pc ne
       s'.exclFails = s.exclFails)
     (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo addr .full newBs ∗ R) post)
     (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h)
-    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro rt h; cases h) :
+    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro rt h; cases h)
+    (h_not_dit : (match (generalizing := false) inst with | .msrDitImm _ => true | .sysReg false sysreg _ => sysreg == 0x5a15#15 | _ => false) = false := by rfl)
+    (hdet : isDetPureInst inst = true := by rfl)
+    (hnm : isMovprfxInst inst = false := by rfl) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsToLazyFree addr newBs.length ∗ R) post := by
   rw [show (ctx ∗ regsOwn rb ∗ ptsToLazyFree addr newBs.length ∗ R) =
       (ctx ∗ (regsOwn rb ∗ ptsToLazyFree addr newBs.length) ∗ R) by ac_rfl]
   refine Reaches.step_code_in_ctx (nextPc := nextPc)
     (Q := regsOwn rb' ∗ ptsTo addr .full newBs) hcode
-    (Reaches.step_mem_write_lazyFree halign hdec heval h_not_svc h_not_msr_fpcr) ?_
+    (Reaches.step_mem_write_lazyFree halign hdec heval h_not_svc h_not_msr_fpcr h_not_dit hdet hnm) ?_
   rw [show (ctx ∗ (regsOwn rb' ∗ ptsTo addr .full newBs) ∗ R) =
       (ctx ∗ regsOwn rb' ∗ ptsTo addr .full newBs ∗ R) by ac_rfl]
   exact hcont
@@ -127,9 +130,12 @@ theorem step_mem_write_lazyFree_in_ctx {onExit : ProcessOutcome → Prop} {pc ne
       s'.exclFails = s.exclFails)
     (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo addr .full newBs ∗ R) post)
     (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h)
-    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro rt h; cases h) :
+    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro rt h; cases h)
+    (h_not_dit : (match (generalizing := false) inst with | .msrDitImm _ => true | .sysReg false sysreg _ => sysreg == 0x5a15#15 | _ => false) = false := by rfl)
+    (hdet : isDetPureInst inst = true := by rfl)
+    (hnm : isMovprfxInst inst = false := by rfl) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsToLazyFree addr newBs.length ∗ R) post :=
-  AtomSep.step_mem_write_lazyFree_in_ctx hcode halign hdec heval hcont h_not_svc h_not_msr_fpcr
+  AtomSep.step_mem_write_lazyFree_in_ctx hcode halign hdec heval hcont h_not_svc h_not_msr_fpcr h_not_dit hdet hnm
 
 /-! ## 1. `SYS_madvise` (`233`) in Persistent Code Context -/
 
@@ -179,13 +185,19 @@ theorem step_sys_madvise_noop_in_ctx {onExit : ProcessOutcome → Prop} {pc : Bi
     (hlen_pos : 0 < rb.x1.toNat)
     (hlim : rb.x0.toNat + Arm64.pageAlignUp rb.x1.toNat ≤ USER_VA_LIMIT)
     (hreg : MunmapRegion P rb.x0 (Arm64.pageAlignUp rb.x1.toNat) refund)
-    (hcont : Reaches onExit (pc + 4#64) (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗ P ∗ R) post) :
-    Reaches onExit pc (ctx ∗ regsOwn rb ∗ P ∗ R) post := by
-  rw [show (ctx ∗ regsOwn rb ∗ P ∗ R) = (ctx ∗ (regsOwn rb ∗ P) ∗ R) by ac_rfl]
+    (hcont : Reaches onExit (pc + 4#64)
+      (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗ P ∗
+       anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post) :
+    Reaches onExit pc
+      (ctx ∗ regsOwn rb ∗ P ∗ anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post := by
+  rw [show (ctx ∗ regsOwn rb ∗ P ∗ anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) =
+      (ctx ∗ (regsOwn rb ∗ P ∗ anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat)) ∗ R) by ac_rfl]
   refine step_code_in_ctx hcode
     (step_sys_madvise_noop halign hnr hadv hpg hlen_pos hlim hreg) ?_
-  rw [show (ctx ∗ (regsOwn { rb with x0 := 0#64 } ∗ P) ∗ R) =
-      (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗ P ∗ R) by ac_rfl]
+  rw [show (ctx ∗ (regsOwn { rb with x0 := 0#64 } ∗ P ∗
+        anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat)) ∗ R) =
+      (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗ P ∗
+        anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) by ac_rfl]
   exact hcont
 
 /-- Specialization of `step_sys_madvise_noop_in_ctx` to `ptsTo rb.x0 .full bs`. -/
@@ -201,8 +213,10 @@ theorem step_sys_madvise_noop_ptsTo_in_ctx {onExit : ProcessOutcome → Prop} {p
     (hlim : rb.x0.toNat + Arm64.pageAlignUp rb.x1.toNat ≤ USER_VA_LIMIT)
     (hbs : bs.length = Arm64.pageAlignUp rb.x1.toNat)
     (hcont : Reaches onExit (pc + 4#64)
-      (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗ ptsTo rb.x0 .full bs ∗ R) post) :
-    Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗ R) post := by
+      (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗ ptsTo rb.x0 .full bs ∗
+       anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post) :
+    Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗
+      anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post := by
   have hle64 : bs.length ≤ 2 ^ 64 := by
     have : USER_VA_LIMIT = 2 ^ 48 := rfl; omega
   exact step_sys_madvise_noop_in_ctx hcode halign hnr hadv hpg hlen_pos hlim
@@ -221,9 +235,11 @@ theorem step_sys_madvise_noop_uninit_in_ctx {onExit : ProcessOutcome → Prop} {
     (hlim : rb.x0.toNat + Arm64.pageAlignUp rb.x1.toNat ≤ USER_VA_LIMIT)
     (hcont : Reaches onExit (pc + 4#64)
       (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗
-       ptsToUninit rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post) :
+       ptsToUninit rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+       anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post) :
     Reaches onExit pc
-      (ctx ∗ regsOwn rb ∗ ptsToUninit rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post := by
+      (ctx ∗ regsOwn rb ∗ ptsToUninit rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+       anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post := by
   have hle64 : Arm64.pageAlignUp rb.x1.toNat ≤ 2 ^ 64 := by
     have : USER_VA_LIMIT = 2 ^ 48 := rfl; omega
   exact step_sys_madvise_noop_in_ctx hcode halign hnr hadv hpg hlen_pos hlim
@@ -242,9 +258,11 @@ theorem step_sys_madvise_noop_lazyFree_in_ctx {onExit : ProcessOutcome → Prop}
     (hlim : rb.x0.toNat + Arm64.pageAlignUp rb.x1.toNat ≤ USER_VA_LIMIT)
     (hcont : Reaches onExit (pc + 4#64)
       (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗
-       ptsToLazyFree rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post) :
+       ptsToLazyFree rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+       anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post) :
     Reaches onExit pc
-      (ctx ∗ regsOwn rb ∗ ptsToLazyFree rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post := by
+      (ctx ∗ regsOwn rb ∗ ptsToLazyFree rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+       anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post := by
   have hle64 : Arm64.pageAlignUp rb.x1.toNat ≤ 2 ^ 64 := by
     have : USER_VA_LIMIT = 2 ^ 48 := rfl; omega
   exact step_sys_madvise_noop_in_ctx hcode halign hnr hadv hpg hlen_pos hlim
@@ -263,9 +281,11 @@ theorem step_sys_madvise_noop_protNone_in_ctx {onExit : ProcessOutcome → Prop}
     (hlim : rb.x0.toNat + Arm64.pageAlignUp rb.x1.toNat ≤ USER_VA_LIMIT)
     (hcont : Reaches onExit (pc + 4#64)
       (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗
-       protNoneRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post) :
+       protNoneRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+       anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post) :
     Reaches onExit pc
-      (ctx ∗ regsOwn rb ∗ protNoneRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post := by
+      (ctx ∗ regsOwn rb ∗ protNoneRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+       anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post := by
   have hle64 : Arm64.pageAlignUp rb.x1.toNat ≤ 2 ^ 64 := by
     have : USER_VA_LIMIT = 2 ^ 48 := rfl; omega
   exact step_sys_madvise_noop_in_ctx hcode halign hnr hadv hpg hlen_pos hlim

@@ -14,7 +14,6 @@ public import ProofLib.Arm64.ABI.V2
 public import ProofLib.Arm64.V5
 public import VerifiedLibraries.Libcxx.Proofs.Pure.Introsort
 public import VerifiedLibraries.Libcxx.Proofs.Pure.StableSort
-import ProofLib.Arm64.IPM
 
 /-!
 # Shared Representation & `CallSpec` Contracts for `libc++` 64-Byte 3-`shared_ptr` Stable Sort

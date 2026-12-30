@@ -14,11 +14,9 @@ public import ProofLib.Arm64.ABI.V2
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.RustStd.Proofs.Pure.StrSearchPure
 
-import ProofLib.Arm64.IPM
 import ProofLib.Arm64.Solvers
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import ProofLib.Arm64.V5
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Str.StrSearcherNewV4
 
 /-!
@@ -47,8 +45,8 @@ open AtomSep
 open AtomSep.IPM
 open AtomSep.ObjLink
 open AtomSep.ABI.V2
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics
-open ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.V4.Tactics
+open ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.RustStd.StrV4
 
 /-! ## 1. Ownership Predicates & Specifications -/
@@ -147,6 +145,18 @@ abbrev coreStrSearcherNewSym : String :=
       TwoWaySearcherOwn sretPtr (twoWaySingleByteInit hayPtr needlePtr hayLen b))
 
 /-! ## 2. Private V4 Stepping & Epilogue Helpers -/
+
+private theorem wpOps_call_v5 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {sym : SymId} {cc : CallConvId} {argVars : List VarId} {rest : List Op} {env : List Val}
+    {k : List Val → SepProp} {spec : V4CallSpec SepProp} {P : SepProp}
+    (hCall : envCtx.calls sym cc spec)
+    (hCont : ∀ retVals : List Val,
+      (P ∗ spec.post (envGetList env argVars) retVals) ⊢
+        wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (retVals.reverse ++ env) k) :
+    (spec.pre (envGetList env argVars) ∗ P) ⊢
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit (.call sym cc argVars :: rest) env k :=
+  wpOp_call_intro arm64V4Arch .erased envCtx cfg ab onExit sym cc argVars env _ spec hCall hCont
 
 private theorem wpOps_store_sret_uninit {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     {ab : AllocaId → BitVec 64}
@@ -325,27 +335,10 @@ theorem coreStrSearcherNew_single_byte_ok {onExit : ProcessOutcome → Prop} {pl
     apply pure_sepConj_elim_left
     rintro ⟨rfl, hhayLen64, hneedBnd⟩
     -- blk 0..5: needleLen = 1 → call bcmp(needlePtr, needlePtr + 1, 0)
-    wp_erased_steps
-    rw [show (1#64 == 0#64) = false by decide]
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    wp_erased_steps
-    rw [show (1#64 != 1#64) = false by decide]
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    wp_erased_steps
-    simp only [BitVec.zero_or]
-    rw [show (1#64).ult 0#64 = false by decide]
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    wp_erased_steps
-    rw [show evalOvfPred .addU .w64 1#64 0#64 = false by decide]
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    wp_erased_steps
-    rw [show (1#64).ult 1#64 = false by decide]
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    wp_erased_steps
-    simp only [BitVec.zero_or]
-    refine wpOps_call_erased_rule arm64V4Arch envCtx { tlsBase := 0#64 } ab (fun out _ => onExit out)
-      (spec := bcmpV4) (F := ptsTo needlePtr dqNeedle [b] ∗ ptsToUninit sretPtr 104)
-      ⟨rfl, rfl, rfl⟩ ?_ fun retVals => ?_
+    prog_steps
+    refine Entails.trans ?_
+      (wpOps_call_v5 (spec := bcmpV4) (P := ptsTo needlePtr dqNeedle [b] ∗ ptsToUninit sretPtr 104)
+        ⟨rfl, rfl, rfl⟩ fun retVals => ?_)
     · ipm enter as [hNeedle, hSret]
       ipm goal split left []
       · dsimp only [bcmpV4, envGetList, envGet, List.map_cons, List.map_nil,
@@ -353,112 +346,22 @@ theorem coreStrSearcherNew_single_byte_ok {onExit : ProcessOutcome → Prop} {pl
         ipm goal pure; rfl
       · ipm frame!
     dsimp only [bcmpV4]
+    refine Entails.trans (by sep_perm :
+        _ ⊢ ⌜∃ r0 : BitVec 64, retVals = [.int .w64 r0] ∧ r0.truncate 32 = 0#32⌝ ∗
+          (ptsTo needlePtr dqNeedle [b] ∗ ptsToUninit sretPtr 104)) ?_
     refine pure_sepConj_elim_left fun hret => ?_
     rcases hret with ⟨r0, rfl, hr0⟩
     simp only [List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append]
-    wp_erased_pure
+    prog_pure_n 512
     rw [show BitVec.truncate W.w32.bits r0 = 0#32 from hr0]
-    -- blk 9..22 (load + store 1 at +0x50 via `wp_erased_steps`, then stores 2..13)
-    repeat first
-      | wp_erased_steps
-      | (simp only [beq_self_eq_true, ↓reduceIte])
-      | (rw [show (1#64).ule 1#64 = true by decide]; simp only [↓reduceIte])
-      | (rw [show (1#64).ult 1#64 = false by decide]; simp only [Bool.false_eq_true, ↓reduceIte])
-      | (rw [show (1#64 == 0#64) = false by decide]; simp only [Bool.false_eq_true, ↓reduceIte])
-      | (rw [show (1#64 != 1#64) = false by decide]; simp only [Bool.false_eq_true, ↓reduceIte])
-      | (rw [show (0#64).ule 1#64 = true by decide]; simp only [↓reduceIte])
-      | (rw [show (0#64).ult 1#64 = true by decide]; simp only [↓reduceIte])
-      | (rw [show (1#64).ult 0#64 = false by decide]; simp only [Bool.false_eq_true, ↓reduceIte])
-      | (rw [show (4#64).ule 1#64 = false by decide]; simp only [Bool.false_eq_true, ↓reduceIte])
-      | (rw [show (1#64 == 1#64) = true by decide]; simp only [↓reduceIte])
-      | (rw [show (0#64 == 1#64) = false by decide]; simp only [Bool.false_eq_true, ↓reduceIte])
-      | (rw [show (1#64 != 0#64) = true by decide]; simp only [↓reduceIte])
-      | (rw [show (0#64 != 1#64) = true by decide]; simp only [↓reduceIte])
-    have ha18 : sretPtr + 0x18#64 = sretPtr + 0x10#64 + 0x08#64 := by bv_solve
-    have ha28 : sretPtr + 0x28#64 = sretPtr + 0x20#64 + 0x08#64 := by bv_solve
-    have ha38 : sretPtr + 0x38#64 = sretPtr + 0x30#64 + 0x08#64 := by bv_solve
-    have ha48 : sretPtr + 0x48#64 = sretPtr + 0x40#64 + 0x08#64 := by bv_solve
-    have ha58 : sretPtr + 0x58#64 = sretPtr + 0x50#64 + 0x08#64 := by bv_solve
-    have hSplit80 : ptsToUninit sretPtr 80 =
-        (ptsToUninit sretPtr 8 ∗
-         ptsToUninit (sretPtr + 0x08#64) 8 ∗
-         ptsToUninit (sretPtr + 0x10#64) 8 ∗
-         ptsToUninit (sretPtr + 0x10#64 + 0x08#64) 8 ∗
-         ptsToUninit (sretPtr + 0x20#64) 8 ∗
-         ptsToUninit (sretPtr + 0x20#64 + 0x08#64) 8 ∗
-         ptsToUninit (sretPtr + 0x30#64) 8 ∗
-         ptsToUninit (sretPtr + 0x30#64 + 0x08#64) 8 ∗
-         ptsToUninit (sretPtr + 0x40#64) 8 ∗
-         ptsToUninit (sretPtr + 0x40#64 + 0x08#64) 8) := by
-      have h1 := ptsToUninit_split sretPtr 8 72 (by omega)
-      have h2 := ptsToUninit_split (sretPtr + 8#64) 8 64 (by omega)
-      have h3 := ptsToUninit_split (sretPtr + 16#64) 8 56 (by omega)
-      have h4 := ptsToUninit_split (sretPtr + 24#64) 8 48 (by omega)
-      have h5 := ptsToUninit_split (sretPtr + 32#64) 8 40 (by omega)
-      have h6 := ptsToUninit_split (sretPtr + 40#64) 8 32 (by omega)
-      have h7 := ptsToUninit_split (sretPtr + 48#64) 8 24 (by omega)
-      have h8 := ptsToUninit_split (sretPtr + 56#64) 8 16 (by omega)
-      have h9 := ptsToUninit_split (sretPtr + 64#64) 8 8 (by omega)
-      have ha1 : sretPtr + 8#64 + 8#64 = sretPtr + 16#64 := by bv_solve
-      have ha2 : sretPtr + 16#64 + 8#64 = sretPtr + 24#64 := by bv_solve
-      have ha3 : sretPtr + 24#64 + 8#64 = sretPtr + 32#64 := by bv_solve
-      have ha4 : sretPtr + 32#64 + 8#64 = sretPtr + 40#64 := by bv_solve
-      have ha5 : sretPtr + 40#64 + 8#64 = sretPtr + 48#64 := by bv_solve
-      have ha6 : sretPtr + 48#64 + 8#64 = sretPtr + 56#64 := by bv_solve
-      have ha7 : sretPtr + 56#64 + 8#64 = sretPtr + 64#64 := by bv_solve
-      have ha8 : sretPtr + 64#64 + 8#64 = sretPtr + 72#64 := by bv_solve
-      rw [h1, h2, ha1, h3, ha2, h4, ha3, h5, ha4, h6, ha5, h7, ha6, h8, ha7, h9, ha8]
-    have hSplit16 : ptsToUninit (sretPtr + BitVec.ofNat 64 (80 + 8)) (104 - (80 + 8)) =
-        (ptsToUninit (sretPtr + 0x50#64 + 0x08#64) 8 ∗ ptsToUninit (sretPtr + 0x60#64) 8) := by
-      have ha : sretPtr + BitVec.ofNat 64 (80 + 8) = sretPtr + 0x50#64 + 0x08#64 := by bv_solve
-      have hb : sretPtr + 0x50#64 + 0x08#64 + 8#64 = sretPtr + 0x60#64 := by bv_solve
-      rw [ha, show 104 - (80 + 8) = 8 + 8 by decide, ptsToUninit_split _ _ _ (by omega), hb]
-    rw [hSplit80, hSplit16]
-    refine Entails.trans (by sep_perm :
-        _ ⊢ ptsToUninit (sretPtr + 0x50#64 + 0x08#64) 8 ∗
-            ptsToUninit (sretPtr + 0x60#64) 8 ∗
-            ptsToUninit sretPtr 8 ∗
-            ptsToUninit (sretPtr + 0x08#64) 8 ∗
-            ptsToUninit (sretPtr + 0x10#64) 8 ∗
-            ptsToUninit (sretPtr + 0x10#64 + 0x08#64) 8 ∗
-            ptsToUninit (sretPtr + 0x20#64) 8 ∗
-            ptsToUninit (sretPtr + 0x20#64 + 0x08#64) 8 ∗
-            ptsToUninit (sretPtr + 0x30#64) 8 ∗
-            ptsToUninit (sretPtr + 0x30#64 + 0x08#64) 8 ∗
-            ptsToUninit (sretPtr + 0x40#64) 8 ∗
-            ptsToUninit (sretPtr + 0x40#64 + 0x08#64) 8 ∗
-            (ptsTo (sretPtr + 0x50#64) .full (leBytes64 (BitVec.ofNat 64 hayLen)) ∗
-             ptsTo needlePtr dqNeedle [b])) ?_
-    -- Store 2..13: +0x58, +0x60, +0x00 .. +0x48
-    refine wpOps_store_sret_uninit rfl ?_
-    wp_erased_pure; simp only [sepConj_assoc]
-    refine wpOps_store_sret_uninit rfl ?_
-    simp only [sepConj_assoc]
-    refine wpOps_store_sret_uninit rfl ?_
-    wp_erased_pure; simp only [sepConj_assoc]
-    refine wpOps_store_sret_uninit rfl ?_
-    wp_erased_pure; simp only [sepConj_assoc]
-    refine wpOps_store_sret_uninit rfl ?_
-    wp_erased_pure; simp only [sepConj_assoc]
-    refine wpOps_store_sret_uninit rfl ?_
-    wp_erased_pure; simp only [sepConj_assoc]
-    refine wpOps_store_sret_uninit rfl ?_
-    wp_erased_pure; simp only [sepConj_assoc]
-    refine wpOps_store_sret_uninit rfl ?_
-    wp_erased_pure; simp only [sepConj_assoc]
-    refine wpOps_store_sret_uninit rfl ?_
-    wp_erased_pure; simp only [sepConj_assoc]
-    refine wpOps_store_sret_uninit rfl ?_
-    wp_erased_pure; simp only [sepConj_assoc]
-    refine wpOps_store_sret_uninit rfl ?_
-    wp_erased_pure; simp only [sepConj_assoc]
-    refine wpOps_store_sret_uninit rfl ?_
-    -- Term.ret []
-    wp_erased_steps
+    rw [ptsToUninit_104_split sretPtr]
+    -- blk 9..22: load needle byte, all 13 stores into sretPtr[0..0x68), and Term.ret []
+    prog_steps
+    simp only [beq_self_eq_true, ↓reduceIte]
+    prog_steps
     refine Entails.trans ?_ (bupd_intro _)
     rw [emp_sepConj]
-    simp only [BitVec.zero_or, BitVec.or_zero, shl_zext_w8_eq,
-      ← ha18, ← ha28, ← ha38, ← ha48, ← ha58]
+    simp only [shl_zext_w8_eq]
     dsimp only [TwoWaySearcherOwn, twoWaySingleByteInit]
     exact Entails.of_eq (by sep_perm)
   exact fnSpecAt_of_abiCallOk hAbiOk

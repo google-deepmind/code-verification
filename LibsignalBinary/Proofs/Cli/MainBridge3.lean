@@ -151,7 +151,8 @@ private theorem dirGetOpt_eval_at {i : ProcessInputs} {extraDirs : List String}
   unfold dirGetOpt dirLookup
   obtain ⟨_, _, hnfq_base⟩ := dirsFold_partyDirs_entries extraDirs hextra_d
   obtain ⟨_, hfq_ent, _, _⟩ := filesFold_entries_of_flat hflat (dirsFold i.dirs {}) (CryptoVerification.SignalSession.FsTreeWf.dirsFold CryptoVerification.SignalSession.FsTreeWf.base i.dirs)
-  rw [hq, show (initFsState i).entries = (filesFold i.files (dirsFold i.dirs {})).entries from rfl, hfq_ent q hfq, hdirs, hnfq_base q hfq, file_cap_eq]
+  rw [hq, show (initFsState i).entries = (filesFold i.files (dirsFold i.dirs {})).entries from
+    congrArg FsTree.entries (CryptoVerification.SignalSession.initFsState_tree i), hfq_ent q hfq, hdirs, hnfq_base q hfq, file_cap_eq]
   cases revLookup i.files q <;> rfl
 
 private def StepsLe (k : Nat) (m : SignedPreKeyRecordStructure) (bs : List (BitVec 8)) : Prop :=
@@ -495,7 +496,8 @@ private theorem bundleFileValidRead_at {i : Arm64.Process.ProcessInputs}
   have hfq : IsFileQueryPath [bundleDir, nmStr] := ⟨by simp, fun _ _ he => by simp at he, fun _ he => by injection he with h1 _; revert h1; decide⟩
   obtain ⟨_, hbd_dir, hnfq_base⟩ := dirsFold_partyDirs_entries [bundleDir] fun _ hd => List.mem_singleton.mp hd
   obtain ⟨hf_dirs, _, hf_ndir, _⟩ := filesFold_entries_of_flat hflat (dirsFold i.dirs {}) (CryptoVerification.SignalSession.FsTreeWf.dirsFold CryptoVerification.SignalSession.FsTreeWf.base i.dirs)
-  have he_init : (initFsState i).entries = (filesFold i.files (dirsFold i.dirs {})).entries := rfl
+  have he_init : (initFsState i).entries = (filesFold i.files (dirsFold i.dirs {})).entries :=
+    congrArg FsTree.entries (CryptoVerification.SignalSession.initFsState_tree i)
   have hdir_ent : (initFsState i).tree.entries [bundleDir] = some .dir := by
     change (initFsState i).entries [bundleDir] = some .dir; rw [he_init]; exact hf_dirs bundleDir (by decide) (hdirs ▸ hbd_dir (List.mem_singleton.mpr rfl))
   have hnd : (initFsState i).tree.entries [bundleDir, nmStr] ≠ some .dir := by
@@ -569,7 +571,8 @@ private theorem bundleReadFileOpt_atFor {W : PEParams} {aA aB : Address} {st : P
   have hfof : filesOf extra (bundleDir ++ "/" ++ nmStr) = revLookup extra [bundleDir, nmStr] := by
     rw [filesOf_eq_of_flat (flatTwoTierFiles_bundleFilesFlat hextra_f) _, hnorm_q]; simp [hnstd, (isFileQueryPathB_iff _).mpr hfq]
   unfold bundleReadFileOpt
-  rw [hnorm_p, show (initFsState i).entries = (filesFold i.files (dirsFold i.dirs {})).entries from rfl, hfq_ent _ hfq, hdirs, hnfq_base _ hfq, hrev_inp, hfof, file_cap_eq]
+  rw [hnorm_p, show (initFsState i).entries = (filesFold i.files (dirsFold i.dirs {})).entries from
+    congrArg FsTree.entries (CryptoVerification.SignalSession.initFsState_tree i), hfq_ent _ hfq, hdirs, hnfq_base _ hfq, hrev_inp, hfof, file_cap_eq]
   cases revLookup extra [bundleDir, nmStr] <;> [simp [fileCapBytes]; rfl]
 
 private theorem bundleReadFileOpt_pqInitFor {W : PEParams} {aA aB : Address} {st : PqParty}

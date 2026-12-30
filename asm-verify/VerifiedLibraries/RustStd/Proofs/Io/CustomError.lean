@@ -12,11 +12,10 @@ module
 public import VerifiedLibraries.RustStd.Proofs.Io.CustomErrorCore
 public import VerifiedLibraries.MuslRust.Proofs.Contracts
 
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.ABI.RodataReloc
 import VerifiedLibraries.RustStd.Proofs.CcTable
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Io.CustomErrorV4
 
 /-!
@@ -42,7 +41,7 @@ public section
 namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2
-open ProofLib.V4 ProofLib.V4.Tactics ProofLib.V4.Shallow
+open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Core.V5
 open ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
 open VerifiedLibraries.Mallocng
 open VerifiedLibraries.MuslRust
@@ -83,25 +82,8 @@ private theorem wpOps_load_ptsToU64 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     (hRest : (ptsToU64 addr dq v ∗ F) ⊢
       wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (.int .w64 v :: env) k) :
     P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.load .w64 addrVar :: rest) env k := by
-  refine Entails.trans hPerm ?_
-  have hlen : (leBytes64 v).length = 8 := by simp [leBytes64]
-  change (ptsTo addr dq (leBytes64 v) ∗ F) ⊢ _
-  refine Entails.trans (sepConj_mono_left F (shallow_ptsTo_noWrap (addr := addr) (dq := dq) (bs := leBytes64 v))) ?_
-  refine Entails.trans (by sep_perm : (⌜addr.toNat + (leBytes64 v).length ≤ 2 ^ 64⌝ ∗ ptsTo addr dq (leBytes64 v)) ∗ F ⊢
-      ⌜addr.toNat + (leBytes64 v).length ≤ 2 ^ 64⌝ ∗ (ptsTo addr dq (leBytes64 v) ∗ F)) ?_
-  refine pure_sepConj_elim_left fun hNw => ?_
-  let st := memStateSingleImmut dq addr (leBytes64 v)
-  rw [← memStateSingleImmut_interp_eq dq addr (leBytes64 v)]
-  refine wpOps_cons_load_shallow_off_erased (st := st) (oid := 0) (off := 0)
-    rfl hNw (memStateSingleImmut_wellSized dq addr (leBytes64 v)) (by rw [hAddr]; simp) (by simp [hlen]) ?_
-  rw [memStateSingleImmut_interp_eq]
-  have hVal : st.loadVal .w64 ⟨0, 0, 8⟩ = .int .w64 v := by
-    have hread : st.readSlice ⟨0, 0, 8⟩ = leBytes64 v := by
-      simp only [st, MemState.readSlice, memStateSingleImmut, memStateOfEntries,
-        List.getElem?_cons_zero, List.drop_zero]
-      exact List.take_of_length_le (Nat.le_of_eq hlen)
-    exact loadVal_w64_eq hread
-  rw [hVal]
+  refine Entails.trans hPerm (wpOps_load_ptsTo_erased (A := arm64V4Arch) hAddr rfl ?_)
+  rw [val_decodeLE_leBytes64]
   exact hRest
 
 private theorem wpOps_store_uninit {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
@@ -114,6 +96,20 @@ private theorem wpOps_store_uninit {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
       wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env k) :
     P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.store w addrVar valVar :: rest) env k :=
   Entails.trans hPerm (wpOps_store_uninit_erased (A := arm64V4Arch) hAddr hRest)
+
+private theorem wpOps_call_erased_rule (A : V4Arch SepProp)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (ab : AllocaId → BitVec 64)
+    (onExit : ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    {sym : SymId} {cc : CallConvId} {argVars : List VarId} {rest : List Op}
+    {env : List Val} {k : List Val → SepProp} {P F : SepProp} {spec : V4CallSpec SepProp}
+    (hCall : A.hasCall envCtx sym cc spec)
+    (hPre : A.logic.Entails P (A.logic.sepConj (spec.pre (envGetList env argVars)) F))
+    (hCont : ∀ rets : List Val, A.logic.Entails (A.logic.sepConj (spec.post (envGetList env argVars) rets) F)
+      (wpOps A .erased envCtx cfg ab onExit rest (rets.reverse ++ env) k)) :
+    A.logic.Entails P (wpOps A .erased envCtx cfg ab onExit (.call sym cc argVars :: rest) env k) :=
+  A.logic.entails_trans hPre
+    (wpOp_call_intro A .erased envCtx cfg ab onExit sym cc argVars env _ spec hCall
+      (fun rets => A.logic.entails_trans (A.logic.entails_of_eq (A.logic.sepConj_comm _ _)) (hCont rets)))
 
 private theorem fnSpecAt_v4_of_abiCallOk_c {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
     {ctx : SepProp} [SepPersistent ctx] {abi : AbiSpec} {nArgs nRets stackNeed : Nat}
@@ -330,16 +326,16 @@ theorem drop_glue_string_error_atom_ok {B : Type} {onExit : ProcessOutcome → P
       refine pure_sepConj_elim_left fun _ => pure_sepConj_elim_left fun _ =>
         pure_sepConj_elim_left fun ⟨hlenLe, _, _, _, _⟩ => ?_
       dsimp only [IoV4.dropGlueStringError_l2, wpFnTerm]
-      wp_erased_enter
+      prog_enter
       refine wpOps_load_ptsToU64 (addr := sePtr) (v := BitVec.ofNat 64 cap) (dq := .full)
         Entails.rfl rfl ?_
-      wp_erased_pure
+      prog_pure_n 64
       dsimp only [wpOps]
       by_cases hcap0 : cap = 0
       · subst hcap0
         refine wpTerm_condBr_true_erased (A := arm64V4Arch)
           (by dsimp [envGet, Val.asBool, evalCorePureOp, evalCmpPred, Val.asInt]) ?_
-        wp_erased_enter
+        prog_enter
         dsimp only [wpOps]
         refine wpTerm_ret_erased (A := arm64V4Arch) ?_
         simp only [Nat.lt_irrefl, ↓reduceIte, emp_sepConj, sepConj_emp]
@@ -357,11 +353,11 @@ theorem drop_glue_string_error_atom_ok {B : Type} {onExit : ProcessOutcome → P
         have hcmp : (BitVec.ofNat 64 cap == 0#64) = false := beq_false_of_ne hcapNe
         refine wpTerm_condBr_false_erased (A := arm64V4Arch)
           (by dsimp [envGet, Val.asBool, evalCorePureOp, evalCmpPred, Val.asInt]; exact hcmp) ?_
-        wp_erased_enter
-        wp_erased_pure
+        prog_enter
+        prog_pure_n 64
         refine wpOps_load_ptsToU64 (addr := sePtr + 8#64) (v := bufPtr) (dq := .full)
           (by sep_perm) rfl ?_
-        wp_erased_pure
+        prog_pure_n 64
         dsimp only [wpOps]
         simp only [hpos, hcap0, ↓reduceIte, Nat.one_mul]
         refine wpTerm_tailCall_erased (A := arm64V4Arch)
@@ -668,15 +664,15 @@ theorem error_new_str_atom_ok {B : Type} {onExit : ProcessOutcome → Prop} {pl 
             [.int .w64 dataPtr, .int .w64 (BitVec.ofNat 64 msgBs.length),
              .int .w64 bufPtr, .int .w64 (BitVec.zeroExtend 64 (BitVec.truncate 32 x0))] := by
         intro bufPtr dataPtr hdataNz hdataAl16 hdataNw
-        wp_erased_enter
-        wp_erased_pure
+        prog_enter
+        prog_pure_n 64
         rw [split_uninit_24 dataPtr]
         refine wpOps_store_uninit (w := .w64) (addr := dataPtr) (by sep_perm) rfl ?_
-        wp_erased_pure
+        prog_pure_n 64
         refine wpOps_store_uninit (w := .w64) (addr := dataPtr + 8#64) (by sep_perm) rfl ?_
-        wp_erased_pure
+        prog_pure_n 64
         refine wpOps_store_uninit (w := .w64) (addr := dataPtr + 16#64) (by sep_perm) rfl ?_
-        wp_erased_pure
+        prog_pure_n 64
         have hk32 : (BitVec.zeroExtend 64 (0#32 ||| BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 x0)))).truncate 8 = kind := by
           rw [← hk]
           apply BitVec.eq_of_getElem_eq
@@ -692,16 +688,14 @@ theorem error_new_str_atom_ok {B : Type} {onExit : ProcessOutcome → Prop} {pl 
           (by
             dsimp only [ownerV4, envGetList, envGet, List.map, List.getD, List.getElem?_cons_zero,
               List.getElem?_cons_succ, Option.getD_some, Val.encodeLE, Val.as64, arm64V4Arch, envCtx]
-            simp only [BitVec.zero_or]
-            change _ ⊢ _
-            have hk8 : (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 x0)))).truncate 8 = kind := by
+            have hk8 : (BitVec.zeroExtend 64 (BitVec.truncate 32 x0)).truncate 8 = kind := by
               rw [← hk]
               apply BitVec.eq_of_toNat_eq
               simp only [BitVec.toNat_setWidth, Nat.mod_mod_of_dvd _ (by decide : 2 ^ 8 ∣ 2 ^ 32),
                 Nat.mod_mod_of_dvd _ (by decide : 2 ^ 8 ∣ 2 ^ 64),
-                Nat.mod_mod_of_dvd _ (by decide : 2 ^ 32 ∣ 2 ^ 64)]
+                ]
             exact Entails.trans (by sep_perm)
-              (sepConj_mono_left _ (pure_sepConj_intro_left ⟨hk8, trivial, rfl, hcan3⟩ Entails.rfl))) ?_
+              (sepConj_mono_left _ (pure_sepConj_intro_left ⟨hk8, rfl, rfl, hcan3⟩ Entails.rfl))) ?_
         intro rCust
         dsimp only [ownerV4]
         refine Entails.trans (Entails.of_eq (sepExists_sepConj_left _ _)) (sepExists_elim fun customPtr => ?_)
@@ -766,16 +760,16 @@ theorem error_new_str_atom_ok {B : Type} {onExit : ProcessOutcome → Prop} {pl 
             exact pure_sepConj_intro_left hret Entails.rfl)
       -- Entry block 0: branch on `msgBs.length == 0`
       dsimp only [IoV4.errorNewStr_l2, wpFnTerm]
-      wp_erased_enter
-      wp_erased_pure
+      prog_enter
+      prog_pure_n 64
       dsimp only [wpOps]
       by_cases hlen0 : msgBs.length = 0
       · have hnil : msgBs = [] := List.eq_nil_of_length_eq_zero hlen0
         have hb1 : b1 = b := by simp [b1, hlen0]
         refine wpTerm_condBr_true_erased (A := arm64V4Arch)
           (by dsimp [envGet, Val.asBool, evalCorePureOp, evalCmpPred, Val.asInt]; rw [hlen0]; decide) ?_
-        wp_erased_enter
-        wp_erased_pure
+        prog_enter
+        prog_pure_n 64
         refine wpOps_call_erased_rule arm64V4Arch envCtx _ ab _ (spec := noAllocV4)
           (F := ptsTo msgPtr dqMsg msgBs ∗ ops.Heap b)
           (Or.inl ⟨rfl, rfl, rfl⟩)
@@ -783,7 +777,7 @@ theorem error_new_str_atom_ok {B : Type} {onExit : ProcessOutcome → Prop} {pl 
         intro r0
         dsimp only [noAllocV4]
         refine pure_sepConj_elim_left fun hr0 => ?_; subst hr0
-        wp_erased_pure
+        prog_pure_n 64
         refine wpOps_call_erased_rule arm64V4Arch envCtx _ ab _ (spec := allocV4 b1 24 8)
           (F := ptsTo msgPtr dqMsg msgBs)
           (Or.inr (Or.inl ⟨b1, 24, 8, rfl, rfl, rfl⟩))
@@ -801,7 +795,7 @@ theorem error_new_str_atom_ok {B : Type} {onExit : ProcessOutcome → Prop} {pl 
         refine Entails.trans (Entails.of_eq (sepExists_sepConj_left _ _)) (sepExists_elim fun dataPtr => ?_)
         refine Entails.trans (Entails.of_eq (sepConj_assoc _ _ _)) (pure_sepConj_elim_left fun ⟨hr1, hdNz, hdAl16, _, hdNw⟩ => ?_)
         subst hr1
-        wp_erased_pure
+        prog_pure_n 64
         dsimp only [wpOps]
         have hcmp : (dataPtr != 0#64) = true := by simp [bne_iff_ne, hdNz]
         refine wpTerm_condBr_true_erased (A := arm64V4Arch)
@@ -812,7 +806,9 @@ theorem error_new_str_atom_ok {B : Type} {onExit : ProcessOutcome → Prop} {pl 
           exact pure_sepConj_intro_left ⟨by omega, by omega, by decide, by decide, fun h => by cases h⟩
             (pure_intro hnil)
         have hJoin0 := hJoin 1#64 dataPtr hdNz hdAl16 hdNw
-        simp only [envGetList, envGet, BitVec.zero_or]
+        simp only [envGetList, envGet, List.map, List.getD, List.getElem?_cons_zero,
+          List.getElem?_cons_succ, Option.getD_some, 
+          ]
         refine Entails.trans ?_ hJoin0
         change _ ⊢ _
         refine Entails.trans (Entails.of_eq (emp_sepConj _).symm) ?_
@@ -827,8 +823,8 @@ theorem error_new_str_atom_ok {B : Type} {onExit : ProcessOutcome → Prop} {pl 
         have hb1 : b1 = ops.afterAlloc b msgBs.length := by simp [b1, hlen0]
         refine wpTerm_condBr_false_erased (A := arm64V4Arch)
           (by dsimp [envGet, Val.asBool, evalCorePureOp, evalCmpPred, Val.asInt]; exact hcmpLen) ?_
-        wp_erased_enter
-        wp_erased_pure
+        prog_enter
+        prog_pure_n 64
         refine wpOps_call_erased_rule arm64V4Arch envCtx _ ab _ (spec := noAllocV4)
           (F := ptsTo msgPtr dqMsg msgBs ∗ ops.Heap b)
           (Or.inl ⟨rfl, rfl, rfl⟩)
@@ -836,14 +832,14 @@ theorem error_new_str_atom_ok {B : Type} {onExit : ProcessOutcome → Prop} {pl 
         intro r0
         dsimp only [noAllocV4]
         refine pure_sepConj_elim_left fun hr0 => ?_; subst hr0
-        wp_erased_pure
+        prog_pure_n 64
         refine wpOps_call_erased_rule arm64V4Arch envCtx _ ab _ (spec := allocV4 b msgBs.length 1)
           (F := ptsTo msgPtr dqMsg msgBs)
           (Or.inr (Or.inl ⟨b, msgBs.length, 1, rfl, rfl, rfl⟩))
           (by
             dsimp only [allocV4, envGetList, envGet, List.map, evalCorePureOp, evalBinOp, argAt, Val.asInt]
             simp only [List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
-              List.nil_append, List.reverse_nil, BitVec.zero_or]
+              ]
             change _ ⊢ _
             exact Entails.trans (by sep_perm)
               (sepConj_mono_left _ (pure_sepConj_intro_left
@@ -865,19 +861,21 @@ theorem error_new_str_atom_ok {B : Type} {onExit : ProcessOutcome → Prop} {pl 
             List.getElem?_cons_succ, Option.getD_some, List.nil_append, List.reverse_nil,
             BitVec.zero_or, hlenToNat] using hbNw
         simp only [List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
-          List.nil_append, List.reverse_nil]
-        wp_erased_pure
+          ]
+        prog_pure_n 64
         dsimp only [wpOps]
         have hcmpBuf : (bufPtr == 0#64) = false := beq_false_of_ne hbNz
         refine wpTerm_condBr_false_erased (A := arm64V4Arch)
           (by dsimp [envGet, Val.asBool, evalCorePureOp, evalCmpPred, Val.asInt]; exact hcmpBuf) ?_
-        wp_erased_enter
-        wp_erased_pure
+        prog_enter
+        prog_pure_n 64
         refine wpOps_call_erased_rule arm64V4Arch envCtx _ ab _ (spec := memcpyV4)
           (F := ops.Block bufPtr msgBs.length ∗ ops.Heap (ops.afterAlloc b msgBs.length))
           (Or.inr (Or.inr (Or.inl ⟨hpos, rfl, rfl, rfl⟩)))
           (by
-            simp only [envGetList, BitVec.zero_or]
+            simp only [envGetList, envGet, List.map, List.getD, List.getElem?_cons_zero,
+              List.getElem?_cons_succ, Option.getD_some, evalCorePureOp, evalBinOp, argAt, Val.asInt,
+              BitVec.zero_or, ↓reduceDIte]
             change _ ⊢ (⌜msgBs.length = (BitVec.ofNat 64 msgBs.length).toNat ∧
               bufPtr.toNat + (BitVec.ofNat 64 msgBs.length).toNat ≤ 2 ^ 64 ∧
               msgPtr.toNat + (BitVec.ofNat 64 msgBs.length).toNat ≤ 2 ^ 64⌝ ∗
@@ -895,13 +893,14 @@ theorem error_new_str_atom_ok {B : Type} {onExit : ProcessOutcome → Prop} {pl 
           (Or.inl ⟨rfl, rfl, rfl⟩)
           (by
             dsimp only [noAllocV4, envGetList, List.map]
-            simp only [BitVec.zero_or]
+            simp only [envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
+              Option.getD_some, evalCorePureOp, evalBinOp, argAt, Val.asInt, BitVec.zero_or, ↓reduceDIte]
             change _ ⊢ emp ∗ _
             sep_perm) ?_
         intro r2
         dsimp only [noAllocV4]
         refine pure_sepConj_elim_left fun hr2 => ?_; subst hr2
-        wp_erased_pure
+        prog_pure_n 64
         refine wpOps_call_erased_rule arm64V4Arch envCtx _ ab _ (spec := allocV4 b1 24 8)
           (F := ptsTo bufPtr .full msgBs ∗ ptsTo msgPtr dqMsg msgBs ∗ ops.Block bufPtr msgBs.length)
           (Or.inr (Or.inl ⟨b1, 24, 8, rfl, rfl, rfl⟩))
@@ -919,7 +918,7 @@ theorem error_new_str_atom_ok {B : Type} {onExit : ProcessOutcome → Prop} {pl 
         refine Entails.trans (Entails.of_eq (sepExists_sepConj_left _ _)) (sepExists_elim fun dataPtr => ?_)
         refine Entails.trans (Entails.of_eq (sepConj_assoc _ _ _)) (pure_sepConj_elim_left fun ⟨hr3, hdNz, hdAl16, _, hdNw⟩ => ?_)
         subst hr3
-        wp_erased_pure
+        prog_pure_n 64
         dsimp only [wpOps]
         have hcmpData : (dataPtr == 0#64) = false := beq_false_of_ne hdNz
         refine wpTerm_condBr_false_erased (A := arm64V4Arch)
@@ -934,7 +933,9 @@ theorem error_new_str_atom_ok {B : Type} {onExit : ProcessOutcome → Prop} {pl 
             omega
           exact pure_sepConj_intro_left
             ⟨Nat.le_refl _, hlenReq, hbNz, hlt63, fun _ => ⟨hbAl16, hbUva', hbNw'⟩⟩ (by sep_perm)
-        simp only [envGetList, envGet, BitVec.zero_or]
+        simp only [envGetList, envGet, List.map, List.getD, List.getElem?_cons_zero,
+          List.getElem?_cons_succ, Option.getD_some, evalCorePureOp, evalBinOp, argAt, Val.asInt,
+          BitVec.zero_or, ↓reduceDIte]
         refine Entails.trans ?_ (hJoin bufPtr dataPtr hdNz hdAl16 hdNw)
         change _ ⊢ _
         refine Entails.trans (by sep_perm : _ ⊢
@@ -1121,10 +1122,10 @@ theorem std_drop_glue_io_error_atom_ok {onExit : ProcessOutcome → Prop} {pl : 
         refine Entails.trans (Entails.of_eq (sepConj_comm _ _)) ?_
         refine Entails.trans (Entails.of_eq (sepConj_assoc _ _ _)) ?_
         dsimp only [IoV4.dropGlueIoError_l2, wpFnTerm]
-        wp_erased_enter
+        prog_enter
         refine wpOps_load_ptsToU64 (addr := errPtr) (v := r.word) (dq := .full)
           Entails.rfl rfl ?_
-        wp_erased_pure
+        prog_pure_n 64
         dsimp only [wpOps]
         cases r with
         | simpleMessage msgPtr kind =>
@@ -1140,7 +1141,7 @@ theorem std_drop_glue_io_error_atom_ok {onExit : ProcessOutcome → Prop} {pl : 
             have htag : (IoErrorRepr.simpleMessage msgPtr kind).word &&& 3#64 = 0#64 := hmsg.2.1
             refine wpTerm_condBr_true_erased (A := arm64V4Arch)
               (by dsimp [envGet, Val.asBool, evalCorePureOp, evalCmpPred, Val.asInt]; rw [htag]; decide) ?_
-            wp_erased_enter; dsimp only [wpOps]
+            prog_enter; dsimp only [wpOps]
             refine wpTerm_ret_erased (A := arm64V4Arch) ?_
             refine Entails.trans ?_ (bupd_intro _)
             dsimp only [v4Spec, postP, stdDropGlueIoErrorSpec]; rw [hr]
@@ -1153,7 +1154,7 @@ theorem std_drop_glue_io_error_atom_ok {onExit : ProcessOutcome → Prop} {pl : 
             have htag : (IoErrorRepr.os code).word &&& 3#64 = 2#64 := ioErrorRepr_word_tag (.os code)
             refine wpTerm_condBr_true_erased (A := arm64V4Arch)
               (by dsimp [envGet, Val.asBool, evalCorePureOp, evalCmpPred, Val.asInt]; rw [htag]; decide) ?_
-            wp_erased_enter; dsimp only [wpOps]
+            prog_enter; dsimp only [wpOps]
             refine wpTerm_ret_erased (A := arm64V4Arch) ?_
             refine Entails.trans ?_ (bupd_intro _)
             dsimp only [v4Spec, postP, stdDropGlueIoErrorSpec]; rw [hr]; dsimp only
@@ -1165,7 +1166,7 @@ theorem std_drop_glue_io_error_atom_ok {onExit : ProcessOutcome → Prop} {pl : 
             have htag : (IoErrorRepr.simple kind).word &&& 3#64 = 3#64 := ioErrorRepr_word_tag (.simple kind)
             refine wpTerm_condBr_true_erased (A := arm64V4Arch)
               (by dsimp [envGet, Val.asBool, evalCorePureOp, evalCmpPred, Val.asInt]; rw [htag]; decide) ?_
-            wp_erased_enter; dsimp only [wpOps]
+            prog_enter; dsimp only [wpOps]
             refine wpTerm_ret_erased (A := arm64V4Arch) ?_
             refine Entails.trans ?_ (bupd_intro _)
             dsimp only [v4Spec, postP, stdDropGlueIoErrorSpec]; rw [hr]; dsimp only
@@ -1185,8 +1186,8 @@ theorem std_drop_glue_io_error_atom_ok {onExit : ProcessOutcome → Prop} {pl : 
             have ⟨htag, hsub⟩ := ioErrorRepr_word_tag (.custom customPtr kind) hcAl8
             refine wpTerm_condBr_false_erased (A := arm64V4Arch)
               (by dsimp [envGet, Val.asBool, evalCorePureOp, evalCmpPred, Val.asInt]; rw [htag]; decide) ?_
-            wp_erased_enter
-            wp_erased_pure
+            prog_enter
+            prog_pure_n 64
             have hSplit16 : ptsToUninit (ab 0) 16 =
                 (ptsToUninit (ab 0) 1 ∗ ptsToUninit (ab 0 + 1#64) 7 ∗ ptsToUninit (ab 0 + 8#64) 8) := by
               have s1 := ptsToUninit_add (addr := ab 0) (m := 1) (n := 15) (by decide)
@@ -1195,7 +1196,7 @@ theorem std_drop_glue_io_error_atom_ok {onExit : ProcessOutcome → Prop} {pl : 
               rw [s1, s2, h8]
             rw [hSplit16]
             refine wpOps_store_uninit (w := .w64) (addr := ab 0 + 8#64) (by sep_perm) rfl ?_
-            wp_erased_pure
+            prog_pure_n 64
             refine wpOps_store_uninit (w := .w8) (addr := ab 0) (by sep_perm) rfl ?_
             refine wpOps_call_erased_rule arm64V4Arch envCtx _ ab _
               (spec := ownerV4 customPtr kind (ab 0 + 8#64))
@@ -1204,14 +1205,15 @@ theorem std_drop_glue_io_error_atom_ok {onExit : ProcessOutcome → Prop} {pl : 
               ⟨customPtr, kind, ab 0 + 8#64, hr, rfl, rfl, rfl⟩
               (by
                 dsimp only [ownerV4, envGetList, envGet, List.map, List.getD, List.getElem?_cons_zero,
-                  List.getElem?_cons_succ, Option.getD_some, Val.encodeLE, Val.as64]
+                  List.getElem?_cons_succ, Option.getD_some, evalCorePureOp, evalBinOp, argAt, Val.asInt, Val.encodeLE, Val.as64]
+                simp only [↓reduceDIte]
                 rw [hsub]
-                change _ ⊢ (⌜ab 0 + 8#64 = ab 0 + 8#64 ∧ customPtr ≠ 0#64 ∧ customPtr.toNat % 8 = 0 ∧
+                change _ ⊢ (⌜True ∧ customPtr ≠ 0#64 ∧ customPtr.toNat % 8 = 0 ∧
                   customPtr.toNat + 40 ≤ 2 ^ 64⌝ ∗ ptsToU64 (ab 0 + 8#64) .full customPtr ∗
                   customRes customPtr kind) ∗ _
                 rw [ptsToU64]
                 exact Entails.trans (by sep_perm)
-                  (sepConj_mono_left _ (pure_sepConj_intro_left ⟨rfl, hcNz, hcAl8, hcNw⟩ Entails.rfl))) ?_
+                  (sepConj_mono_left _ (pure_sepConj_intro_left ⟨trivial, hcNz, hcAl8, hcNw⟩ Entails.rfl))) ?_
             intro r0
             dsimp only [ownerV4]
             refine Entails.trans (Entails.of_eq (sepConj_assoc _ _ _)) (pure_sepConj_elim_left fun _ => ?_)
@@ -1350,10 +1352,10 @@ theorem std_drop_glue_result_io_error_atom_ok {onExit : ProcessOutcome → Prop}
             refine pure_sepConj_elim_left fun hx0 => pure_sepConj_elim_left fun hAbNw => ?_
             subst x0
             dsimp only [IoV4.dropGlueResultIoError_l2, wpFnTerm]
-            wp_erased_enter; wp_erased_pure; dsimp only [wpOps]
+            prog_enter; prog_pure_n 64; dsimp only [wpOps]
             refine wpTerm_condBr_true_erased (A := arm64V4Arch)
               (by dsimp [envGet, Val.asBool, evalCorePureOp, evalCmpPred, Val.asInt]) ?_
-            wp_erased_enter; dsimp only [wpOps]
+            prog_enter; dsimp only [wpOps]
             refine wpTerm_ret_erased (A := arm64V4Arch) ?_
             refine Entails.trans ?_ (bupd_intro _)
             dsimp only [v4Spec, postP, stdDropGlueResultIoErrorSpec]; rw [hr, sepConj_emp]
@@ -1365,7 +1367,7 @@ theorem std_drop_glue_result_io_error_atom_ok {onExit : ProcessOutcome → Prop}
             refine Entails.trans (Entails.of_eq (sepConj_assoc _ _ _)) (pure_sepConj_elim_left fun hAbNw => ?_)
             subst x0
             dsimp only [IoV4.dropGlueResultIoError_l2, wpFnTerm]
-            wp_erased_enter; wp_erased_pure; dsimp only [wpOps]
+            prog_enter; prog_pure_n 64; dsimp only [wpOps]
             cases repr with
             | simpleMessage msgPtr kind =>
                 dsimp only
@@ -1375,13 +1377,13 @@ theorem std_drop_glue_result_io_error_atom_ok {onExit : ProcessOutcome → Prop}
                 have hcmp0 : (msgPtr == 0#64) = false := beq_false_of_ne hnz
                 refine wpTerm_condBr_false_erased (A := arm64V4Arch)
                   (by dsimp [envGet, Val.asBool, evalCorePureOp, evalCmpPred, Val.asInt, IoErrorRepr.word]; exact hcmp0) ?_
-                wp_erased_enter; wp_erased_pure; dsimp only [wpOps]
+                prog_enter; prog_pure_n 64; dsimp only [wpOps]
                 refine wpTerm_condBr_false_erased (A := arm64V4Arch)
-                  (by dsimp [envGet, Val.asBool, evalCorePureOp, evalCmpPred, Val.asInt, IoErrorRepr.word]; rw [htag]; decide) ?_
-                wp_erased_enter; wp_erased_pure; dsimp only [wpOps]
+                  (by dsimp [envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, Val.asBool, evalCorePureOp, evalBinOp, evalCmpPred, argAt, Val.asInt, IoErrorRepr.word]; rw [htag]; decide) ?_
+                prog_enter; prog_pure_n 64; dsimp only [wpOps]
                 refine wpTerm_condBr_true_erased (A := arm64V4Arch)
-                  (by dsimp [envGet, Val.asBool, evalCorePureOp, evalCmpPred, Val.asInt, IoErrorRepr.word]; rw [htag]; decide) ?_
-                wp_erased_enter; dsimp only [wpOps]
+                  (by dsimp [envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, Val.asBool, evalCorePureOp, evalBinOp, evalCmpPred, argAt, Val.asInt, IoErrorRepr.word]; rw [htag]; decide) ?_
+                prog_enter; dsimp only [wpOps]
                 refine wpTerm_ret_erased (A := arm64V4Arch) ?_
                 refine Entails.trans ?_ (bupd_intro _)
                 dsimp only [v4Spec, postP, stdDropGlueResultIoErrorSpec]; rw [hr, sepConj_emp]
@@ -1394,10 +1396,10 @@ theorem std_drop_glue_result_io_error_atom_ok {onExit : ProcessOutcome → Prop}
                 have hcmp0 : ((IoErrorRepr.os code).word == 0#64) = false := beq_false_of_ne hnz
                 refine wpTerm_condBr_false_erased (A := arm64V4Arch)
                   (by dsimp [envGet, Val.asBool, evalCorePureOp, evalCmpPred, Val.asInt]; exact hcmp0) ?_
-                wp_erased_enter; wp_erased_pure; dsimp only [wpOps]
+                prog_enter; prog_pure_n 64; dsimp only [wpOps]
                 refine wpTerm_condBr_true_erased (A := arm64V4Arch)
-                  (by dsimp [envGet, Val.asBool, evalCorePureOp, evalCmpPred, Val.asInt]; rw [htag]; decide) ?_
-                wp_erased_enter; dsimp only [wpOps]
+                  (by dsimp [envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, Val.asBool, evalCorePureOp, evalBinOp, evalCmpPred, argAt, Val.asInt]; rw [htag]; decide) ?_
+                prog_enter; dsimp only [wpOps]
                 refine wpTerm_ret_erased (A := arm64V4Arch) ?_
                 refine Entails.trans ?_ (bupd_intro _)
                 dsimp only [v4Spec, postP, stdDropGlueResultIoErrorSpec]; rw [hr, sepConj_emp]
@@ -1410,10 +1412,10 @@ theorem std_drop_glue_result_io_error_atom_ok {onExit : ProcessOutcome → Prop}
                 have hcmp0 : ((IoErrorRepr.simple kind).word == 0#64) = false := beq_false_of_ne hnz
                 refine wpTerm_condBr_false_erased (A := arm64V4Arch)
                   (by dsimp [envGet, Val.asBool, evalCorePureOp, evalCmpPred, Val.asInt]; exact hcmp0) ?_
-                wp_erased_enter; wp_erased_pure; dsimp only [wpOps]
+                prog_enter; prog_pure_n 64; dsimp only [wpOps]
                 refine wpTerm_condBr_true_erased (A := arm64V4Arch)
-                  (by dsimp [envGet, Val.asBool, evalCorePureOp, evalCmpPred, Val.asInt]; rw [htag]; decide) ?_
-                wp_erased_enter; dsimp only [wpOps]
+                  (by dsimp [envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, Val.asBool, evalCorePureOp, evalBinOp, evalCmpPred, argAt, Val.asInt]; rw [htag]; decide) ?_
+                prog_enter; dsimp only [wpOps]
                 refine wpTerm_ret_erased (A := arm64V4Arch) ?_
                 refine Entails.trans ?_ (bupd_intro _)
                 dsimp only [v4Spec, postP, stdDropGlueResultIoErrorSpec]; rw [hr, sepConj_emp]
@@ -1433,13 +1435,13 @@ theorem std_drop_glue_result_io_error_atom_ok {onExit : ProcessOutcome → Prop}
                 have hcmp0 : ((IoErrorRepr.custom customPtr kind).word == 0#64) = false := beq_false_of_ne hnz
                 refine wpTerm_condBr_false_erased (A := arm64V4Arch)
                   (by dsimp [envGet, Val.asBool, evalCorePureOp, evalCmpPred, Val.asInt]; exact hcmp0) ?_
-                wp_erased_enter; wp_erased_pure; dsimp only [wpOps]
+                prog_enter; prog_pure_n 64; dsimp only [wpOps]
                 refine wpTerm_condBr_false_erased (A := arm64V4Arch)
-                  (by dsimp [envGet, Val.asBool, evalCorePureOp, evalCmpPred, Val.asInt]; rw [htag]; decide) ?_
-                wp_erased_enter; wp_erased_pure; dsimp only [wpOps]
+                  (by dsimp [envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, Val.asBool, evalCorePureOp, evalBinOp, evalCmpPred, argAt, Val.asInt]; rw [htag]; decide) ?_
+                prog_enter; prog_pure_n 64; dsimp only [wpOps]
                 refine wpTerm_condBr_false_erased (A := arm64V4Arch)
-                  (by dsimp [envGet, Val.asBool, evalCorePureOp, evalCmpPred, Val.asInt]; rw [htag]; decide) ?_
-                wp_erased_enter; wp_erased_pure
+                  (by dsimp [envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, Val.asBool, evalCorePureOp, evalBinOp, evalCmpPred, argAt, Val.asInt]; rw [htag]; decide) ?_
+                prog_enter; prog_pure_n 64
                 have hSplit16 : ptsToUninit (ab 0) 16 =
                     (ptsToUninit (ab 0) 1 ∗ ptsToUninit (ab 0 + 1#64) 7 ∗ ptsToUninit (ab 0 + 8#64) 8) := by
                   have s1 := ptsToUninit_add (addr := ab 0) (m := 1) (n := 15) (by decide)
@@ -1448,7 +1450,7 @@ theorem std_drop_glue_result_io_error_atom_ok {onExit : ProcessOutcome → Prop}
                   rw [s1, s2, h8]
                 rw [hSplit16]
                 refine wpOps_store_uninit (w := .w64) (addr := ab 0 + 8#64) (by sep_perm) rfl ?_
-                wp_erased_pure
+                prog_pure_n 64
                 refine wpOps_store_uninit (w := .w8) (addr := ab 0) (by sep_perm) rfl ?_
                 refine wpOps_call_erased_rule arm64V4Arch envCtx _ ab _
                   (spec := ownerV4 customPtr kind (ab 0 + 8#64))
@@ -1456,20 +1458,21 @@ theorem std_drop_glue_result_io_error_atom_ok {onExit : ProcessOutcome → Prop}
                   ⟨customPtr, kind, ab 0 + 8#64, hr, rfl, rfl, rfl⟩
                   (by
                     dsimp only [ownerV4, envGetList, envGet, List.map, List.getD, List.getElem?_cons_zero,
-                      List.getElem?_cons_succ, Option.getD_some, Val.encodeLE, Val.as64]
+                      List.getElem?_cons_succ, Option.getD_some, evalCorePureOp, evalBinOp, argAt, Val.asInt, Val.encodeLE, Val.as64]
+                    simp only [↓reduceDIte]
                     rw [hsub]
-                    change _ ⊢ (⌜ab 0 + 8#64 = ab 0 + 8#64 ∧ customPtr ≠ 0#64 ∧ customPtr.toNat % 8 = 0 ∧
+                    change _ ⊢ (⌜True ∧ customPtr ≠ 0#64 ∧ customPtr.toNat % 8 = 0 ∧
                       customPtr.toNat + 40 ≤ 2 ^ 64⌝ ∗ ptsToU64 (ab 0 + 8#64) .full customPtr ∗
                       customRes customPtr kind) ∗ _
                     rw [ptsToU64]
                     exact Entails.trans (by sep_perm)
-                      (sepConj_mono_left _ (pure_sepConj_intro_left ⟨rfl, hcNz, hcAl8, hcNw⟩ Entails.rfl))) ?_
+                      (sepConj_mono_left _ (pure_sepConj_intro_left ⟨trivial, hcNz, hcAl8, hcNw⟩ Entails.rfl))) ?_
                 intro r0
                 dsimp only [ownerV4]
                 refine Entails.trans (Entails.of_eq (sepConj_assoc _ _ _)) (pure_sepConj_elim_left fun _ => ?_)
                 dsimp only [wpOps]
                 refine wpTerm_br_erased (A := arm64V4Arch) ?_
-                wp_erased_enter; dsimp only [wpOps]
+                prog_enter; dsimp only [wpOps]
                 refine wpTerm_ret_erased (A := arm64V4Arch) ?_
                 have hRec0 : ptsTo (ab 0) .full [3#8] ⊢ |==> ptsToUninit (ab 0) 1 := by
                   simpa using ptsTo_uninit_of_full (ab 0) [3#8]

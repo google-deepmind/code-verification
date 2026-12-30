@@ -75,6 +75,7 @@ theorem test_gib2_triple_6gib_mmap_zero_in_ctx
         (ctx ∗ regsOwn { rb with x0 := base } ∗
          ptsTo base .full (List.replicate 0x180000000 0#8) ∗
          anonRange base 0x180000000 ∗
+         mappedPageRange (base.toNat / PAGE_SIZE) (0x180000000 / PAGE_SIZE) ∗
          vaSlotsAt .gib2 87380 ∗ R) post) :
     Reaches onExit pc
       (ctx ∗ regsOwn rb ∗ physMem 0x180000000 ∗ vaSlotsAt .gib2 (87380 + 4) ∗ R) post := by
@@ -112,6 +113,7 @@ example (onExit : ProcessOutcome → Prop) (rb : MachineRegs)
           regsOwn { rb with x0 := base } ∗
           ptsTo base .full (List.replicate size 0#8) ∗
           anonRange base size ∗
+          mappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ∗
           vaSlotsAt .gib2 87375)) :=
   Reaches.step_sys_mmap_anon_rw_zero_gib2_triple (k := 87375) (by decide) hnr
     (by rw [hlen]; decide) (by rw [hlen]; decide) hprot (Or.inl hflags) hoff0
@@ -192,6 +194,7 @@ theorem test_mib256_max_vma_256mib_plus_page
         (ctx ∗ regsOwn { rb with x0 := base } ∗
          ptsTo base .full (List.replicate 0x10001000 0#8) ∗
          anonRange base 0x10001000 ∗
+         mappedPageRange (base.toNat / PAGE_SIZE) (0x10001000 / PAGE_SIZE) ∗
          vmaTokenAt .mib256 base 0x10001000 ∗ R) post) :
     Reaches onExit pc
       (ctx ∗ regsOwn rb ∗ physMem 0x10001000 ∗ vaSlotsAt .mib256 2 ∗ R) post := by
@@ -236,6 +239,7 @@ theorem test_gib1_max_vma_1gib_plus_page
         (ctx ∗ regsOwn { rb with x0 := base } ∗
          ptsTo base .full (List.replicate 0x40001000 0#8) ∗
          anonRange base 0x40001000 ∗
+         mappedPageRange (base.toNat / PAGE_SIZE) (0x40001000 / PAGE_SIZE) ∗
          vmaTokenAt .gib1 base 0x40001000 ∗ R) post) :
     Reaches onExit pc
       (ctx ∗ regsOwn rb ∗ physMem 0x40001000 ∗ vaSlotsAt .gib1 2 ∗ R) post := by
@@ -280,6 +284,7 @@ theorem test_mib64_large_vma_256mib_plus_page
         (ctx ∗ regsOwn { rb with x0 := base } ∗
          ptsTo base .full (List.replicate 0x10001000 0#8) ∗
          anonRange base 0x10001000 ∗
+         mappedPageRange (base.toNat / PAGE_SIZE) (0x10001000 / PAGE_SIZE) ∗
          vmaTokenAt .mib64 base 0x10001000 ∗
          vaSlotsAt .mib64 2514594 ∗ R) post) :
     Reaches onExit pc
@@ -314,6 +319,7 @@ theorem test_mib64_munmap_vma_exact_large
        physMem 0x10001000 ∗ vaSlotsAt .mib64 6 ∗ R) post) :
     Reaches onExit pc
       (ctx ∗ regsOwn rb ∗ ptsToUninit rb.x0 0x10001000 ∗
+       mappedPageRange (rb.x0.toNat / PAGE_SIZE) (0x10001000 / PAGE_SIZE) ∗
        vmaTokenAt .mib64 rb.x0 0x10001000 ∗ R) post := by
   have hpg : Arm64.pageAlignUp rb.x1.toNat = 0x10001000 := by rw [hlen]; decide
   have hcost : vmaTokenSlotCost .mib64 (Arm64.pageAlignUp rb.x1.toNat) = 6 := by rw [hpg]; decide
@@ -348,6 +354,7 @@ theorem test_mib64_mremap_vma_large
          ptsTo newBase .full bs ∗
          ptsToUninit (newBase + BitVec.ofNat 64 bs.length) (0x10001000 - bs.length) ∗
          anonRange newBase 0x10001000 ∗
+         mappedPageRange (newBase.toNat / PAGE_SIZE) (0x10001000 / PAGE_SIZE) ∗
          vmaTokenAt .mib64 newBase 0x10001000 ∗
          vaSlotsAt .mib64 2514596 ∗ R) post)
     (hfail : ∀ errRet : BitVec 64,
@@ -357,13 +364,16 @@ theorem test_mib64_mremap_vma_large
          ptsTo rb.x0 .full bs ∗
          ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (0x4000000 - bs.length) ∗
          anonRange rb.x0 0x4000000 ∗
+         mappedPageRange (rb.x0.toNat / PAGE_SIZE) (0x4000000 / PAGE_SIZE) ∗
          vmaTokenAt .mib64 rb.x0 0x4000000 ∗
          physMem (0x10001000 - 0x4000000) ∗
          vaSlotsAt .mib64 (2514596 + 4) ∗ R) post) :
     Reaches onExit pc
       (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗
        ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (0x4000000 - bs.length) ∗
-       anonRange rb.x0 0x4000000 ∗ vmaTokenAt .mib64 rb.x0 0x4000000 ∗
+       anonRange rb.x0 0x4000000 ∗
+       mappedPageRange (rb.x0.toNat / PAGE_SIZE) (0x4000000 / PAGE_SIZE) ∗
+       vmaTokenAt .mib64 rb.x0 0x4000000 ∗
        physMem (0x10001000 - 0x4000000) ∗ vaSlotsAt .mib64 (2514596 + 4) ∗ R) post := by
   have hold_pg : Arm64.pageAlignUp rb.x1.toNat = 0x4000000 := by rw [hold]; decide
   have hnew_pg : Arm64.pageAlignUp rb.x2.toNat = 0x10001000 := by rw [hnew]; decide
@@ -414,6 +424,7 @@ theorem test_mib64_mmap_vma_large_512m
         (ctx ∗ regsOwn { rb with x0 := base } ∗
          ptsTo base .full (List.replicate 0x20001000 0#8) ∗
          anonRange base 0x20001000 ∗
+         mappedPageRange (base.toNat / PAGE_SIZE) (0x20001000 / PAGE_SIZE) ∗
          vmaTokenAt .mib64 base 0x20001000 ∗
          vaSlotsAt .mib64 3259190 ∗ R) post) :
     Reaches onExit pc
@@ -448,6 +459,7 @@ theorem test_mib64_munmap_vma_exact_large_512m
        physMem 0x20001000 ∗ vaSlotsAt .mib64 10 ∗ R) post) :
     Reaches onExit pc
       (ctx ∗ regsOwn rb ∗ ptsToUninit rb.x0 0x20001000 ∗
+       mappedPageRange (rb.x0.toNat / PAGE_SIZE) (0x20001000 / PAGE_SIZE) ∗
        vmaTokenAt .mib64 rb.x0 0x20001000 ∗ R) post := by
   have hpg : Arm64.pageAlignUp rb.x1.toNat = 0x20001000 := by rw [hlen]; decide
   have hcost : vmaTokenSlotCost .mib64 (Arm64.pageAlignUp rb.x1.toNat) = 10 := by rw [hpg]; decide
@@ -482,6 +494,7 @@ theorem test_mib64_mremap_vma_large_512m
          ptsTo newBase .full bs ∗
          ptsToUninit (newBase + BitVec.ofNat 64 bs.length) (0x20001000 - bs.length) ∗
          anonRange newBase 0x20001000 ∗
+         mappedPageRange (newBase.toNat / PAGE_SIZE) (0x20001000 / PAGE_SIZE) ∗
          vmaTokenAt .mib64 newBase 0x20001000 ∗
          vaSlotsAt .mib64 3259192 ∗ R) post)
     (hfail : ∀ errRet : BitVec 64,
@@ -491,13 +504,16 @@ theorem test_mib64_mremap_vma_large_512m
          ptsTo rb.x0 .full bs ∗
          ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (0x4000000 - bs.length) ∗
          anonRange rb.x0 0x4000000 ∗
+         mappedPageRange (rb.x0.toNat / PAGE_SIZE) (0x4000000 / PAGE_SIZE) ∗
          vmaTokenAt .mib64 rb.x0 0x4000000 ∗
          physMem (0x20001000 - 0x4000000) ∗
          vaSlotsAt .mib64 (3259192 + 8) ∗ R) post) :
     Reaches onExit pc
       (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗
        ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (0x4000000 - bs.length) ∗
-       anonRange rb.x0 0x4000000 ∗ vmaTokenAt .mib64 rb.x0 0x4000000 ∗
+       anonRange rb.x0 0x4000000 ∗
+       mappedPageRange (rb.x0.toNat / PAGE_SIZE) (0x4000000 / PAGE_SIZE) ∗
+       vmaTokenAt .mib64 rb.x0 0x4000000 ∗
        physMem (0x20001000 - 0x4000000) ∗ vaSlotsAt .mib64 (3259192 + 8) ∗ R) post := by
   have hold_pg : Arm64.pageAlignUp rb.x1.toNat = 0x4000000 := by rw [hold]; decide
   have hnew_pg : Arm64.pageAlignUp rb.x2.toNat = 0x20001000 := by rw [hnew]; decide

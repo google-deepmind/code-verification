@@ -221,6 +221,7 @@ theorem zeroPage_to_newGroupSep {vg : VaGranularity} (newG : Pure.GroupDesc)
     (hva : newG.groupAddr.toNat + newG.mapPages * 4096 ≤ USER_VA_LIMIT) :
     (ptsTo newG.groupAddr .full (List.replicate (newG.mapPages * 4096) 0#8) ∗
       anonRange newG.groupAddr (newG.mapPages * 4096) ∗
+      mappedPageRange (newG.groupAddr.toNat / PAGE_SIZE) (newG.mapPages * 4096 / PAGE_SIZE) ∗
       vmaTokenAt vg newG.groupAddr (newG.mapPages * 4096)) ⊢
     |==> (ptsToUninit newG.groupAddr 8 ∗
           ptsToUninit (newG.groupAddr + 8#64) 1 ∗
@@ -259,7 +260,9 @@ theorem zeroPage_to_newGroupSep {vg : VaGranularity} (newG : Pure.GroupDesc)
         Nat.mod_eq_of_lt (by omega : cnt * newG.stride < 2 ^ 64),
         Nat.mod_eq_of_lt (by omega : 12 + cnt * newG.stride < 2 ^ 64)]
   change (ptsTo newG.groupAddr .full (List.replicate mapBytes 0#8) ∗
-    (anonRange newG.groupAddr mapBytes ∗ vmaTokenAt vg newG.groupAddr mapBytes)) ⊢ _
+    (anonRange newG.groupAddr mapBytes ∗
+     mappedPageRange (newG.groupAddr.toNat / PAGE_SIZE) (mapBytes / PAGE_SIZE) ∗
+     vmaTokenAt vg newG.groupAddr mapBytes)) ⊢ _
   rw [← hcnt_def, ← hmb_def] at hfit; rw [← hmb_def] at hva
   rw [hrep, ptsTo_append (by simp; omega), ha8, ptsTo_append (by simp; omega), ha9,
       ptsTo_append (by simp; omega), ha12, ptsTo_append (by simp; omega), hend,
@@ -308,7 +311,9 @@ theorem zeroPage_to_newGroupSep {vg : VaGranularity} (newG : Pure.GroupDesc)
       ((ptsTo (newG.groupAddr + 12#64) .full ([0#8, 0#8] ++ leBytes16 0#16) ∗
         ptsTo (newG.groupAddr + 16#64) .full (List.replicate (mapBytes - 20) 0#8)) ∗
         (ptsTo endAll .full [0#8] ∗ ptsToUninit (endAll + 1#64) (mapBytes - (13 + cnt * newG.stride)) ∗
-          anonRange newG.groupAddr mapBytes ∗ vmaTokenAt vg newG.groupAddr mapBytes)))
+          anonRange newG.groupAddr mapBytes ∗
+          mappedPageRange (newG.groupAddr.toNat / PAGE_SIZE) (mapBytes / PAGE_SIZE) ∗
+          vmaTokenAt vg newG.groupAddr mapBytes)))
     refine Entails.trans (sepConj_mono_left _ (Entails.trans (sepConj_mono hu0
       (Entails.trans (sepConj_mono hu8 (Entails.trans (sepConj_mono hu9
         (Entails.trans (sepConj_mono hsl_id (Entails.trans (sepConj_mono_right _ hut) (bupd_frame_l _ _)))
@@ -321,7 +326,9 @@ theorem zeroPage_to_newGroupSep {vg : VaGranularity} (newG : Pure.GroupDesc)
       ptsToUninit (newG.groupAddr + 9#64) 3 ∗
       (sepList (slotSep newG) ((List.replicate cnt (Pure.SlotStatus.free none)).zipIdx 0) ∗
         (ptsTo endAll .full [0#8] ∗ ptsToUninit (endAll + 1#64) (mapBytes - (13 + cnt * newG.stride)) ∗
-          anonRange newG.groupAddr mapBytes ∗ vmaTokenAt vg newG.groupAddr mapBytes)))
+          anonRange newG.groupAddr mapBytes ∗
+          mappedPageRange (newG.groupAddr.toNat / PAGE_SIZE) (mapBytes / PAGE_SIZE) ∗
+          vmaTokenAt vg newG.groupAddr mapBytes)))
     refine Entails.trans (sepConj_mono_left _ (Entails.trans (sepConj_mono hu0
       (Entails.trans (sepConj_mono hu8 (Entails.trans (sepConj_mono hu9
         (Entails.trans (sepConj_mono hsl (Entails.trans (sepConj_mono_right _ hut) (bupd_frame_l _ _)))

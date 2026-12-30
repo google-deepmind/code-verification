@@ -215,7 +215,10 @@ theorem step_read_only_va {onExit : ProcessOutcome → List Effect → Prop}
       s'.sigMask = s.sigMask ∧ s'.sigPending = s.sigPending ∧ s'.exclFails = s.exclFails ∧
       s'.dit = s.dit)
     (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h)
-    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro rt h; cases h) :
+    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro rt h; cases h)
+    (hdet : isDetPureInst inst = true := by rfl)
+    (hnm : isMovprfxInst inst = false := by rfl)
+    (hnot_ldxr : isExclLoadInst inst = false := by rfl) :
     (codeAt pc (leBytes32 word) ∗ Rpre ∗ regsOwn rb) ⊢
       WpAtEffMem onExit pc Pmem (fun pc' => ⌜pc' = nextPc⌝ ∗ (Rpost ∗ regsOwn rb')) := by
   unfold WpAtEffMem
@@ -226,7 +229,7 @@ theorem step_read_only_va {onExit : ProcessOutcome → List Effect → Prop}
     (codeAt pc (leBytes32 word) ∗ Rpre ∗ regsOwn rb ∗
       (∀ₛ pc', (⌜pc' = nextPc⌝ ∗ (Rpost ∗ regsOwn rb')) -∗ ExecAtEff onExit pc'))) ?_
   refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_)))
-    (ExecAtEffMem.step_read_only_va halign hdec heff heval h_not_svc h_not_msr_fpcr)
+    (ExecAtEffMem.step_read_only_va halign hdec heff heval h_not_svc h_not_msr_fpcr hdet hnm hnot_ldxr)
   refine sepImp_intro ?_
   refine Entails.trans (sepConj_mono_left _ (sepForall_elim _ nextPc)) ?_
   refine Entails.trans (sepConj_mono_right _ (pure_sepConj_intro_left (rfl : nextPc = nextPc) Entails.rfl)) ?_
@@ -250,11 +253,14 @@ theorem step_read_only {onExit : ProcessOutcome → List Effect → Prop}
       s'.sigMask = s.sigMask ∧ s'.sigPending = s.sigPending ∧ s'.exclFails = s.exclFails ∧
       s'.dit = s.dit)
     (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h)
-    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro rt h; cases h) :
+    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro rt h; cases h)
+    (hdet : isDetPureInst inst = true := by rfl)
+    (hnm : isMovprfxInst inst = false := by rfl)
+    (hnot_ldxr : isExclLoadInst inst = false := by rfl) :
     (codeAt pc (leBytes32 word) ∗ Rpre ∗ regsOwn rb) ⊢
       WpAtEffMem onExit pc Pmem (fun pc' => ⌜pc' = nextPc⌝ ∗ (Rpost ∗ regsOwn rb')) :=
   step_read_only_va halign hdec heff
-    (fun s hr hp hrb hd hpm _ _ => heval s hr hp hrb hd hpm) h_not_svc h_not_msr_fpcr
+    (fun s hr hp hrb hd hpm _ _ => heval s hr hp hrb hd hpm) h_not_svc h_not_msr_fpcr hdet hnm hnot_ldxr
 
 theorem frame_l {onExit : ProcessOutcome → List Effect → Prop} {pc : BitVec 64}
     {Pmem : Memory → Prop} {R : SepProp} {Q : BitVec 64 → SepProp} :
@@ -446,11 +452,14 @@ theorem execInstPure_dit_of_isPureAluBranch {inst : Instr} (h : isPureAluBranch 
   | blr _ => rfl
   | ret _ => rfl
   | nop => rfl
-  | hint _ => rfl
+  | hint imm =>
+    change (if isPureNopHint imm then s.advancePC else s.setStatus (.Exception "unsupported HINT")).dit = s.dit
+    split <;> rfl
   | barrier crm op2 =>
-    change (if op2 == 4#3 && (crm == 0xb#4 || crm == 0x3#4 || crm == 0xf#4) then s.dsbIcache.advancePC
+    change (if op2 == 2#3 then s.clearExclMon.advancePC
+      else if op2 == 4#3 && (crm == 0xb#4 || crm == 0x3#4 || crm == 0xf#4) then s.dsbIcache.advancePC
       else if op2 == 6#3 then s.isbIcache.advancePC else s.advancePC).dit = s.dit
-    split <;> first | rfl | (split <;> rfl)
+    split <;> first | rfl | (split <;> first | rfl | (split <;> rfl))
   | bCond cond off =>
     change (if ConditionHolds cond s.pstate then s.setPC (s.pc + off) else s.advancePC).dit = s.dit
     split <;> rfl
@@ -492,14 +501,16 @@ theorem execInstPure_dit_of_isPureAluBranch {inst : Instr} (h : isPureAluBranch 
   | dataProc3 w op rd rn rm ra =>
     change (execDataProc3 w op rd rn rm ra s).dit = s.dit
     dsimp only [execDataProc3]; simp [CpuState.advancePC, writeReg_dit]
-  | crc32 _ _ _ _ _ => rfl
+  | crc32 _ _ _ _ _ =>
+    dsimp only [execInstPure]; split <;> rfl
   | _ => cases h
 
 private theorem evalPure_to_state_eq {pc nextPc : BitVec 64} {inst : Instr} {rb rb' : MachineRegs}
     {s : State} (hrun : s.status = .Running) (hpc : s.pc = pc) (hfpcr : s.fpcr = 0#32)
     (hrb : MachineRegs.ofState s = rb)
     (heval : evalPureInstr? pc inst rb = some (nextPc, rb'))
-    (hdit_eq : (execInstPure inst s).dit = s.dit) :
+    (hdit_eq : (execInstPure inst s).dit = s.dit)
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     let s' := execInstPure inst s
     s'.status = .Running ∧ s'.pc = nextPc ∧ MachineRegs.ofState s' = rb' ∧
     s'.mem = s.mem ∧ s'.tpidrEl0 = s.tpidrEl0 ∧ s'.brkStart = s.brkStart ∧ s'.brk = s.brk ∧
@@ -508,16 +519,168 @@ private theorem evalPure_to_state_eq {pc nextPc : BitVec 64} {inst : Instr} {rb 
     s'.sigPending = s.sigPending ∧ s'.exclFails = s.exclFails ∧ s'.dit = s.dit ∧
     s'.fpcr = s.fpcr := by
   have hs := evalPureInstr?_sound (s := s) hpc hfpcr (hrb ▸ heval)
+    (instrSupportedBy_of_baseline hcpu s.cpu)
   rw [hdit_eq] at hs
   dsimp only
   rw [hs]
   exact ⟨hrun, rfl, MachineRegs.ofState_applyToState _ _,
     rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
+private theorem evalPure_to_state_eq_cpu {pc nextPc : BitVec 64} {inst : Instr} {rb rb' : MachineRegs}
+    {s : State} (hrun : s.status = .Running) (hpc : s.pc = pc) (hfpcr : s.fpcr = 0#32)
+    (hrb : MachineRegs.ofState s = rb)
+    (heval : evalPureInstr? pc inst rb = some (nextPc, rb'))
+    (hdit_eq : (execInstPure inst s).dit = s.dit)
+    (hcpu : instrSupportedBy s.cpu inst = true) :
+    let s' := execInstPure inst s
+    s'.status = .Running ∧ s'.pc = nextPc ∧ MachineRegs.ofState s' = rb' ∧
+    s'.mem = s.mem ∧ s'.tpidrEl0 = s.tpidrEl0 ∧ s'.brkStart = s.brkStart ∧ s'.brk = s.brk ∧
+    s'.physMemAvail = s.physMemAvail ∧ s'.fs = s.fs ∧ s'.trace = s.trace ∧
+    s'.sigActions = s.sigActions ∧ s'.sigAltStack = s.sigAltStack ∧ s'.sigMask = s.sigMask ∧
+    s'.sigPending = s.sigPending ∧ s'.exclFails = s.exclFails ∧ s'.dit = s.dit ∧
+    s'.fpcr = s.fpcr := by
+  have hs := evalPureInstr?_sound (s := s) hpc hfpcr (hrb ▸ heval) hcpu
+  rw [hdit_eq] at hs
+  dsimp only
+  rw [hs]
+  exact ⟨hrun, rfl, MachineRegs.ofState_applyToState _ _,
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- When `isCtPureNoEffCpu inst = true` and `instrSupportedBy s.cpu inst = true`,
+    `instEffectsBase s s' inst = []`. -/
+theorem instEffectsBase_eq_nil_of_isCtPureNoEffCpu {s s' : State} {inst : Instr}
+    (h : isCtPureNoEffCpu inst = true) (hcpu : instrSupportedBy s.cpu inst = true) :
+    instEffectsBase s s' inst = [] := by
+  have hdit := isDitCovered_of_isCtPureNoEffCpu h
+  unfold isCtPureNoEffCpu at h
+  have h2 := (Bool.and_eq_true _ _ ▸ h).2
+  cases inst with
+  | dataProc2 w op rd rn rm =>
+    cases op <;> first | rfl | cases h2
+  | crc32 _ _ _ _ _ =>
+    change (if s.cpu.crc32 then ([] : List Effect) else [.varTime]) = []
+    change s.cpu.crc32 = true at hcpu; rw [hcpu]; rfl
+  | simdPmull _ is64 _ _ _ =>
+    change (if !is64 || s.cpu.pmullEnabled then ([] : List Effect) else [.varTime]) = []
+    change (!is64 || s.cpu.pmullEnabled) = true at hcpu; rw [hcpu]; rfl
+  | aes _ _ _ =>
+    change (if s.cpu.aes then ([] : List Effect) else [.varTime]) = []
+    change s.cpu.aes = true at hcpu; rw [hcpu]; rfl
+  | cryptoSha2Reg opcode _ _ =>
+    change (if (opcode == 0#5 || opcode == 1#5) && !s.cpu.sha1 then ([.varTime] : List Effect)
+      else if opcode == 2#5 && !s.cpu.sha256 then [.varTime] else []) = []
+    dsimp only [instrSupportedBy] at hcpu
+    by_cases h1 : (opcode == 0#5 || opcode == 1#5) = true
+    · simp only [h1, ↓reduceIte] at hcpu
+      simp only [Bool.or_eq_true, beq_iff_eq] at h1
+      rcases h1 with rfl | rfl <;> simp [hcpu]
+    · by_cases h2' : (opcode == 2#5) = true
+      · simp only [h1, h2', Bool.false_eq_true, ↓reduceIte] at hcpu; simp [h1, h2', hcpu]
+      · simp [h1, h2']
+  | cryptoSha3Reg opcode _ _ _ =>
+    change (if (opcode == 0#3 || opcode == 1#3 || opcode == 2#3 || opcode == 3#3) && !s.cpu.sha1
+        then ([.varTime] : List Effect)
+      else if (opcode == 4#3 || opcode == 5#3 || opcode == 6#3) && !s.cpu.sha256
+        then [.varTime] else []) = []
+    dsimp only [instrSupportedBy] at hcpu
+    by_cases h1 : (opcode == 0#3 || opcode == 1#3 || opcode == 2#3 || opcode == 3#3) = true
+    · simp only [h1, ↓reduceIte] at hcpu
+      simp only [Bool.or_eq_true, beq_iff_eq] at h1
+      rcases h1 with ((rfl | rfl) | rfl) | rfl <;> simp [hcpu]
+    · by_cases h2' : (opcode == 4#3 || opcode == 5#3 || opcode == 6#3) = true
+      · simp only [h1, h2', Bool.false_eq_true, ↓reduceIte] at hcpu; simp [h1, h2', hcpu]
+      · simp [h1, h2']
+  | cryptoSha512Reg2 _ _ =>
+    change (if s.cpu.sha512Enabled then ([] : List Effect) else [.varTime]) = []
+    change s.cpu.sha512Enabled = true at hcpu; rw [hcpu]; rfl
+  | cryptoSha512Reg3 opcode _ _ _ =>
+    change (if opcode == 3#2 then (if s.cpu.sha3 then ([] : List Effect) else [.varTime])
+      else (if s.cpu.sha512Enabled then [] else [.varTime])) = []
+    dsimp only [instrSupportedBy] at hcpu
+    by_cases h3 : (opcode == 3#2) = true
+    · simp only [h3, ↓reduceIte] at hcpu ⊢; rw [hcpu]; rfl
+    · simp only [h3, Bool.false_eq_true, ↓reduceIte] at hcpu ⊢; rw [hcpu]; rfl
+  | cryptoSha3FourReg _ _ _ _ _ | cryptoXar _ _ _ _ =>
+    change (if s.cpu.sha3 then ([] : List Effect) else [.varTime]) = []
+    change s.cpu.sha3 = true at hcpu; rw [hcpu]; rfl
+  | simdInsDup q op imm5 imm4 rn rd =>
+    change simdInsDupIsValid q op imm5 imm4 = true at hdit
+    change (if simdInsDupIsValid q op imm5 imm4 then ([] : List Effect) else [.varTime]) = []
+    rw [hdit]; rfl
+  | simdPermute q size rm opcode rn rd =>
+    change simdPermuteIsValid q size opcode = true at hdit
+    change (if simdPermuteIsValid q size opcode then ([] : List Effect) else [.varTime]) = []
+    rw [hdit]; rfl
+  | simdExt q rm imm4 rn rd =>
+    change simdExtIsValid q imm4 = true at hdit
+    change (if simdExtIsValid q imm4 then ([] : List Effect) else [.varTime]) = []
+    rw [hdit]; rfl
+  | simdImmShift q op immh immb opc rn rd =>
+    change (simdImmShiftOpTiming q op immh opc == .ditSafe) = true at hdit
+    change (if simdImmShiftOpTiming q op immh opc == .varTime then ([.varTime] : List Effect) else []) = []
+    cases ht : simdImmShiftOpTiming q op immh opc <;> rw [ht] at hdit <;> first | rfl | cases hdit
+  | simdThreeSame q u size rm opc rn rd =>
+    change (simdThreeSameOpTiming q u size opc == .ditSafe) = true at hdit
+    change (if simdThreeSameOpTiming q u size opc == .varTime then ([.varTime] : List Effect) else []) = []
+    cases ht : simdThreeSameOpTiming q u size opc <;> rw [ht] at hdit <;> first | rfl | cases hdit
+  | simdTwoRegMisc q u size opc rn rd =>
+    change (simdTwoRegMiscOpTiming q u size opc == .ditSafe) = true at hdit
+    change (if simdTwoRegMiscOpTiming q u size opc == .varTime then ([.varTime] : List Effect) else []) = []
+    cases ht : simdTwoRegMiscOpTiming q u size opc <;> rw [ht] at hdit <;> first | rfl | cases hdit
+  | simdAcrossLanes q u size opc rn rd =>
+    change (simdAcrossLanesOpTiming q u size opc == .ditSafe) = true at hdit
+    change (if simdAcrossLanesOpTiming q u size opc == .varTime then ([.varTime] : List Effect) else []) = []
+    cases ht : simdAcrossLanesOpTiming q u size opc <;> rw [ht] at hdit <;> first | rfl | cases hdit
+  | simdThreeDiff q u size rm opc rn rd =>
+    change (simdThreeDiffOpTiming size opc == .ditSafe) = true at hdit
+    change (if simdThreeDiffOpTiming size opc == .varTime then ([.varTime] : List Effect) else []) = []
+    cases ht : simdThreeDiffOpTiming size opc <;> rw [ht] at hdit <;> first | rfl | cases hdit
+  | simdElem op =>
+    change (simdElemOpTiming op == .ditSafe) = true at hdit
+    cases op with
+    | int scalar q op' is32 idx rm rn rd =>
+      cases op' <;>
+        (dsimp only [instEffectsBase, instrSupportedBy, simdElemOpTiming, simdElemIntOpTiming] at hcpu hdit ⊢;
+         simp_all; first | rfl | cases hdit)
+    | dot q unsigned idx rm rn rd =>
+      dsimp only [instEffectsBase, instrSupportedBy, simdElemOpTiming] at hcpu hdit ⊢
+      simp_all; rfl
+    | fp scalar q op' prec idx rm rn rd =>
+      cases prec <;> cases hdit
+  | simdScalar op =>
+    change (simdScalarOpTiming op == .ditSafe) = true at hdit
+    change (if simdScalarOpTiming op == .varTime then ([.varTime] : List Effect) else []) = []
+    cases ht : simdScalarOpTiming op <;> rw [ht] at hdit <;> first | rfl | cases hdit
+  | hint imm =>
+    change isPureNopHint imm = true at hdit
+    change (if isPureNopHint imm then ([] : List Effect) else [.varTime]) = []
+    rw [hdit]; rfl
+  | _ =>
+    first | rfl | cases h2
+
+/-- Under `PSTATE.DIT = 1`, any `isCtPureNoEffCpu` instruction supported by `s.cpu` emits `[]`. -/
+theorem instEffects_dit_eq_nil_of_isCtPureNoEffCpu {s s' : State} {inst : Instr}
+    (hdit : s.dit = true) (h : isCtPureNoEffCpu inst = true)
+    (hcpu : instrSupportedBy s.cpu inst = true) :
+    instEffects s s' inst = [] := by
+  unfold instEffects
+  rw [instEffectsBase_eq_nil_of_isCtPureNoEffCpu h hcpu, hdit, isDitCovered_of_isCtPureNoEffCpu h]
+  rfl
+
 private theorem evalPure_not_svc {pc nextPc : BitVec 64} {inst : Instr} {rb rb' : MachineRegs}
     (heval : evalPureInstr? pc inst rb = some (nextPc, rb')) :
     inst ≠ .system false 0#16 := by
   intro h; subst h; cases heval
+
+private theorem evalPure_isDetPure {pc nextPc : BitVec 64} {inst : Instr} {rb rb' : MachineRegs}
+    (heval : evalPureInstr? pc inst rb = some (nextPc, rb')) :
+    isDetPureInst inst = true := by
+  unfold isDetPureInst; split <;> first | rfl | cases heval
+
+private theorem evalPure_not_movprfx {pc nextPc : BitVec 64} {inst : Instr} {rb rb' : MachineRegs}
+    (heval : evalPureInstr? pc inst rb = some (nextPc, rb')) :
+    isMovprfxInst inst = false := by
+  unfold isMovprfxInst; split <;> first | rfl | cases heval
 
 /-- CT-mode pure/branch instruction step under `PSTATE.DIT = 1` (zero memory credits spent,
     zero syscall trace mutation; appends `[.pc pc]` to `ctTraceOwn ct0`). -/
@@ -529,7 +692,8 @@ theorem step_pure_ct {onExit : ProcessOutcome → List Effect → Prop}
     (heval : evalPureInstr? pc inst rb = some (nextPc, rb'))
     (hpure : isCtPureNoEff inst = true := by decide)
     (hdit_pres : ∀ s : State, (execInstPure inst s).dit = s.dit := by
-      exact execInstPure_dit_of_isPureAluBranch (by decide)) :
+      exact execInstPure_dit_of_isPureAluBranch (by decide))
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     ReachesEffAt onExit pc
       (codeAt pc (leBytes32 word) ∗ (effectsIgnored ∗ ctTraceOwn ct0 ∗ ditOwn dq true) ∗ regsOwn rb)
       nextPc
@@ -537,11 +701,43 @@ theorem step_pure_ct {onExit : ProcessOutcome → List Effect → Prop}
   refine ReachesEff.step_pure_instr_eff_inv halign hdec
     (EffStep.ct_zero (Pdelta := fun d => d = [.pc pc])
       (fun _ h => by subst h; rfl) (fun _ h => by subst h; rfl) (fun _ h => by subst h; rfl))
-    ?_ (evalPure_not_svc heval)
+    ?_ (evalPure_not_svc heval) (evalPure_isDetPure heval) (evalPure_not_movprfx heval)
   intro s hrun hpc hrb hdit _hva hfpcr
-  have hst := evalPure_to_state_eq hrun hpc hfpcr hrb heval (hdit_pres s)
+  have hst := evalPure_to_state_eq hrun hpc hfpcr hrb heval (hdit_pres s) hcpu
   have hie : instEffects s (execInstPure inst s) inst = [] :=
     instEffects_dit_eq_nil_of_isCtPureNoEff hdit hpure
+  exact ⟨hst.1, hst.2.1, hst.2.2.1, by rw [hie], hst.2.2.2⟩
+
+/-- CT-mode `CpuProfile`-gated pure/branch instruction step under `PSTATE.DIT = 1` (covers
+    HW `FEAT_AES`, 64-bit `FEAT_PMULL`, `FEAT_SHA1`/`FEAT_SHA256`/`FEAT_SHA512`/`FEAT_SHA3`,
+    `FEAT_CRC32`, `FEAT_RDM`, `FEAT_DotProd`, etc.), requiring persistent `cpuProp Pcpu` with
+    `∀ c, Pcpu c → instrSupportedBy c inst = true`. -/
+theorem step_pure_ct_cpu {onExit : ProcessOutcome → List Effect → Prop}
+    {pc nextPc : BitVec 64} {word : BitVec 32} {inst : Instr} {rb rb' : MachineRegs}
+    {dq : Dfrac} {ct0 : List Effect} {Pcpu : CpuProfile → Prop}
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some inst)
+    (heval : evalPureInstr? pc inst rb = some (nextPc, rb'))
+    (hcpu : ∀ c, Pcpu c → instrSupportedBy c inst = true := by intro c h; exact h)
+    (hpure : isCtPureNoEffCpu inst = true := by decide)
+    (hdit_pres : ∀ s : State, (execInstPure inst s).dit = s.dit := evalPureInstr?_dit_eq heval) :
+    ReachesEffAt onExit pc
+      (codeAt pc (leBytes32 word) ∗ (effectsIgnored ∗ ctTraceOwn ct0 ∗ ditOwn dq true) ∗
+        cpuProp Pcpu ∗ regsOwn rb)
+      nextPc
+      ((effectsIgnored ∗ ctTraceOwn (ct0 ++ [.pc pc]) ∗ ditOwn dq true) ∗ regsOwn rb') := by
+  refine ReachesEff.step_pure_instr_eff_inv_cpu (Pcpu := Pcpu) halign hdec
+    (EffStep.ct_zero (Pdelta := fun d => d = [.pc pc])
+      (fun _ h => by subst h; rfl) (fun _ h => by subst h; rfl) (fun _ h => by subst h; rfl))
+    ?_ (evalPure_not_svc heval)
+    (by split <;> first | cases heval | rfl)
+    (evalPure_isDetPure heval) (evalPure_not_movprfx heval)
+    (by unfold isExclLoadInst; split <;> first | rfl | cases heval)
+  intro s hrun hpc hrb hdit _hva hfpcr hPcpu
+  have hcpu_s := hcpu s.cpu hPcpu
+  have hst := evalPure_to_state_eq_cpu hrun hpc hfpcr hrb heval (hdit_pres s) hcpu_s
+  have hie : instEffects s (execInstPure inst s) inst = [] :=
+    instEffects_dit_eq_nil_of_isCtPureNoEffCpu hdit hpure hcpu_s
   exact ⟨hst.1, hst.2.1, hst.2.2.1, by rw [hie], hst.2.2.2⟩
 
 /-- Taken/not-taken outcome of a conditional branch (`B.<cond>`, `CBZ`/`CBNZ`, `TBZ`/`TBNZ`)
@@ -614,10 +810,11 @@ theorem step_condBr_ct {onExit : ProcessOutcome → List Effect → Prop}
   refine ReachesEff.step_pure_instr_eff_inv halign hdec
     (EffStep.ct_zero (Pdelta := fun d => d = [.pc pc, .branch taken])
       (fun _ h => by subst h; rfl) (fun _ h => by subst h; rfl) (fun _ h => by subst h; rfl))
-    ?_ (evalPure_not_svc heval)
+    ?_ (evalPure_not_svc heval) (evalPure_isDetPure heval) (evalPure_not_movprfx heval)
   intro s hrun hpc hrb hdit _hva hfpcr
   have hst := evalPure_to_state_eq hrun hpc hfpcr hrb heval
     (execInstPure_dit_of_condBrTaken? htaken s)
+    (by cases inst <;> first | rfl | cases htaken)
   have hie : instEffects s (execInstPure inst s) inst = [.branch taken] :=
     instEffects_dit_of_condBrTaken? hrb hdit htaken
   exact ⟨hst.1, hst.2.1, hst.2.2.1, by rw [hie], hst.2.2.2⟩
@@ -631,7 +828,8 @@ theorem step_pure_mem {onExit : ProcessOutcome → List Effect → Prop}
     (heval : evalPureInstr? pc inst rb = some (nextPc, rb'))
     (hzero : isZeroMemNoSvc inst = true := by decide)
     (hdit_pres : ∀ s : State, (execInstPure inst s).dit = s.dit := by
-      exact execInstPure_dit_of_isPureAluBranch (by decide)) :
+      exact execInstPure_dit_of_isPureAluBranch (by decide))
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     ReachesEffAt onExit pc
       (codeAt pc (leBytes32 word) ∗ (effectsIgnored ∗ ctTraceIgnored) ∗ regsOwn rb)
       nextPc
@@ -639,9 +837,39 @@ theorem step_pure_mem {onExit : ProcessOutcome → List Effect → Prop}
   refine ReachesEff.step_pure_instr_eff_inv halign hdec
     (EffStep.mem_zero (Pdelta := fun d => syscallTrace d = [] ∧ memAccessBytes d = 0)
       (fun _ h => h.1) (fun _ h => h.2))
-    ?_ (evalPure_not_svc heval)
+    ?_ (evalPure_not_svc heval) (evalPure_isDetPure heval) (evalPure_not_movprfx heval)
   intro s hrun hpc hrb _ _hva hfpcr
-  have hst := evalPure_to_state_eq hrun hpc hfpcr hrb heval (hdit_pres s)
+  have hst := evalPure_to_state_eq hrun hpc hfpcr hrb heval (hdit_pres s) hcpu
+  have hsy0 := syscallTrace_instEffects_nil_of_isZeroMemNoSvc (s := s) (s' := execInstPure inst s) hzero
+  refine ⟨hst.1, hst.2.1, hst.2.2.1, ?_, hst.2.2.2⟩
+  exact ⟨hsy0,
+    by rw [memAccessBytes_cons, memAccessBytes_pc, Nat.zero_add,
+      memAccessBytes_instEffects_zero_of_isZeroMemNoSvc hzero]⟩
+
+/-- Memory-bound-only `CpuProfile`-gated pure/branch instruction step (works for ANY `PSTATE.DIT`
+    without needing `ditOwn` or `memCredits`), requiring persistent `cpuProp Pcpu`. -/
+theorem step_pure_mem_cpu {onExit : ProcessOutcome → List Effect → Prop}
+    {pc nextPc : BitVec 64} {word : BitVec 32} {inst : Instr} {rb rb' : MachineRegs}
+    {Pcpu : CpuProfile → Prop}
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some inst)
+    (heval : evalPureInstr? pc inst rb = some (nextPc, rb'))
+    (hcpu : ∀ c, Pcpu c → instrSupportedBy c inst = true := by intro c h; exact h)
+    (hzero : isZeroMemNoSvc inst = true := by decide)
+    (hdit_pres : ∀ s : State, (execInstPure inst s).dit = s.dit := evalPureInstr?_dit_eq heval) :
+    ReachesEffAt onExit pc
+      (codeAt pc (leBytes32 word) ∗ (effectsIgnored ∗ ctTraceIgnored) ∗ cpuProp Pcpu ∗ regsOwn rb)
+      nextPc
+      ((effectsIgnored ∗ ctTraceIgnored) ∗ regsOwn rb') := by
+  refine ReachesEff.step_pure_instr_eff_inv_cpu (Pcpu := Pcpu) halign hdec
+    (EffStep.mem_zero (Pdelta := fun d => syscallTrace d = [] ∧ memAccessBytes d = 0)
+      (fun _ h => h.1) (fun _ h => h.2))
+    ?_ (evalPure_not_svc heval)
+    (by split <;> first | cases heval | rfl)
+    (evalPure_isDetPure heval) (evalPure_not_movprfx heval)
+    (by unfold isExclLoadInst; split <;> first | rfl | cases heval)
+  intro s hrun hpc hrb _ _hva hfpcr hPcpu
+  have hst := evalPure_to_state_eq_cpu hrun hpc hfpcr hrb heval (hdit_pres s) (hcpu s.cpu hPcpu)
   have hsy0 := syscallTrace_instEffects_nil_of_isZeroMemNoSvc (s := s) (s' := execInstPure inst s) hzero
   refine ⟨hst.1, hst.2.1, hst.2.2.1, ?_, hst.2.2.2⟩
   exact ⟨hsy0,
@@ -657,7 +885,8 @@ theorem step_pure_sysc {onExit : ProcessOutcome → List Effect → Prop}
     (heval : evalPureInstr? pc inst rb = some (nextPc, rb'))
     (hzero : isZeroMemNoSvc inst = true := by decide)
     (hdit_pres : ∀ s : State, (execInstPure inst s).dit = s.dit := by
-      exact execInstPure_dit_of_isPureAluBranch (by decide)) :
+      exact execInstPure_dit_of_isPureAluBranch (by decide))
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     ReachesEffAt onExit pc
       (codeAt pc (leBytes32 word) ∗ syscOnlyCtx ∗ regsOwn rb)
       nextPc
@@ -665,9 +894,36 @@ theorem step_pure_sysc {onExit : ProcessOutcome → List Effect → Prop}
   unfold syscOnlyCtx
   refine ReachesEff.step_pure_instr_eff_inv halign hdec
     (EffStep.sysc_unchanged (Pdelta := fun d => syscallTrace d = []) (fun _ h => h))
-    ?_ (evalPure_not_svc heval)
+    ?_ (evalPure_not_svc heval) (evalPure_isDetPure heval) (evalPure_not_movprfx heval)
   intro s hrun hpc hrb _ _hva hfpcr
-  have hst := evalPure_to_state_eq hrun hpc hfpcr hrb heval (hdit_pres s)
+  have hst := evalPure_to_state_eq hrun hpc hfpcr hrb heval (hdit_pres s) hcpu
+  have hsy0 := syscallTrace_instEffects_nil_of_isZeroMemNoSvc (s := s) (s' := execInstPure inst s) hzero
+  exact ⟨hst.1, hst.2.1, hst.2.2.1, hsy0, hst.2.2.2⟩
+
+/-- Syscall-equivalence `CpuProfile`-gated pure/branch instruction step (`syscallTraceOwn` frames
+    automatically, zero `ditOwn` needed), requiring persistent `cpuProp Pcpu`. -/
+theorem step_pure_sysc_cpu {onExit : ProcessOutcome → List Effect → Prop}
+    {pc nextPc : BitVec 64} {word : BitVec 32} {inst : Instr} {rb rb' : MachineRegs}
+    {Pcpu : CpuProfile → Prop}
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some inst)
+    (heval : evalPureInstr? pc inst rb = some (nextPc, rb'))
+    (hcpu : ∀ c, Pcpu c → instrSupportedBy c inst = true := by intro c h; exact h)
+    (hzero : isZeroMemNoSvc inst = true := by decide)
+    (hdit_pres : ∀ s : State, (execInstPure inst s).dit = s.dit := evalPureInstr?_dit_eq heval) :
+    ReachesEffAt onExit pc
+      (codeAt pc (leBytes32 word) ∗ syscOnlyCtx ∗ cpuProp Pcpu ∗ regsOwn rb)
+      nextPc
+      (syscOnlyCtx ∗ regsOwn rb') := by
+  unfold syscOnlyCtx
+  refine ReachesEff.step_pure_instr_eff_inv_cpu (Pcpu := Pcpu) halign hdec
+    (EffStep.sysc_unchanged (Pdelta := fun d => syscallTrace d = []) (fun _ h => h))
+    ?_ (evalPure_not_svc heval)
+    (by split <;> first | cases heval | rfl)
+    (evalPure_isDetPure heval) (evalPure_not_movprfx heval)
+    (by unfold isExclLoadInst; split <;> first | rfl | cases heval)
+  intro s hrun hpc hrb _ _hva hfpcr hPcpu
+  have hst := evalPure_to_state_eq_cpu hrun hpc hfpcr hrb heval (hdit_pres s) (hcpu s.cpu hPcpu)
   have hsy0 := syscallTrace_instEffects_nil_of_isZeroMemNoSvc (s := s) (s' := execInstPure inst s) hzero
   exact ⟨hst.1, hst.2.1, hst.2.2.1, hsy0, hst.2.2.2⟩
 
@@ -700,13 +956,14 @@ theorem step_div_ct {onExit : ProcessOutcome → List Effect → Prop}
     rw [instEffects_dit_divOp hdit hdiv, hread rn, hread rm]
   exact ⟨hst.1, hst.2.1, hst.2.2.1, by rw [hie], hst.2.2.2⟩
 
-/-- CT-mode `MSR DIT, #<imm4>` step updating `ditOwn .full oldDit` to `ditOwn .full (imm4.getLsbD 0)`. -/
+/-- CT-mode `MSR DIT, #<imm4>` step updating `ditOwn .full oldDit` to `ditOwn .full (imm4.getLsbD 0)`,
+    requiring persistent `cpuDit`. -/
 theorem step_msr_dit_ct {onExit : ProcessOutcome → List Effect → Prop}
     {pc : BitVec 64} {word : BitVec 32} {imm4 : BitVec 4} {oldDit : Bool} {ct0 : List Effect}
     (halign : pc.toNat % 4 = 0)
     (hdec : Arm64.decode word = some (.msrDitImm imm4)) :
     ReachesEffAt onExit pc
-      (codeAt pc (leBytes32 word) ∗ (effectsIgnored ∗ ctTraceOwn ct0 ∗ ditOwn .full oldDit))
+      (codeAt pc (leBytes32 word) ∗ (effectsIgnored ∗ ctTraceOwn ct0 ∗ ditOwn .full oldDit) ∗ cpuDit)
       (pc + 4#64)
       (effectsIgnored ∗ ctTraceOwn (ct0 ++ [.pc pc]) ∗ ditOwn .full (imm4.getLsbD 0)) :=
   ReachesEff.step_msr_dit_imm_eff halign hdec
@@ -714,13 +971,13 @@ theorem step_msr_dit_ct {onExit : ProcessOutcome → List Effect → Prop}
       (fun _ h => by subst h; rfl) (fun _ h => by subst h; rfl) (fun _ h => by subst h; rfl))
     rfl
 
-/-- Memory-bound-only `MSR DIT, #<imm4>` step (raw/CT channels ignored). -/
+/-- Memory-bound-only `MSR DIT, #<imm4>` step (raw/CT channels ignored), requiring `cpuDit`. -/
 theorem step_msr_dit_mem {onExit : ProcessOutcome → List Effect → Prop}
     {pc : BitVec 64} {word : BitVec 32} {imm4 : BitVec 4} {oldDit : Bool}
     (halign : pc.toNat % 4 = 0)
     (hdec : Arm64.decode word = some (.msrDitImm imm4)) :
     ReachesEffAt onExit pc
-      (codeAt pc (leBytes32 word) ∗ (effectsIgnored ∗ ctTraceIgnored ∗ ditOwn .full oldDit))
+      (codeAt pc (leBytes32 word) ∗ (effectsIgnored ∗ ctTraceIgnored ∗ ditOwn .full oldDit) ∗ cpuDit)
       (pc + 4#64)
       (effectsIgnored ∗ ctTraceIgnored ∗ ditOwn .full (imm4.getLsbD 0)) :=
   ReachesEff.step_msr_dit_imm_eff halign hdec
@@ -842,6 +1099,18 @@ private theorem canWrite_split {m : Memory} {ea : BitVec 64} {n : Nat}
     let ea := rb.readReg64 rn + offset
     some [.memWrite ea sz.bytes, .memWrite (ea + BitVec.ofNat 64 sz.bytes) sz.bytes]
   | _ => none
+
+private theorem instrSupportedBy_of_evalMemReadEff? {pc : BitVec 64} {inst : Instr}
+    {rb : MachineRegs} {effs : List Effect}
+    (heff : evalMemReadEff? pc inst rb = some effs) (cpu : CpuProfile) :
+    instrSupportedBy cpu inst = true := by
+  cases inst <;> first | rfl | cases heff
+
+private theorem instrSupportedBy_of_evalMemWriteEff? {inst : Instr}
+    {rb : MachineRegs} {effs : List Effect}
+    (heff : evalMemWriteEff? inst rb = some effs) (cpu : CpuProfile) :
+    instrSupportedBy cpu inst = true := by
+  cases inst <;> first | rfl | cases heff
 
 private theorem memWidth_bytes_pos (sz : MemWidth) : 0 < sz.bytes := by
   cases sz <;> decide
@@ -1178,15 +1447,19 @@ theorem step_mem_read_ct_spend {onExit : ProcessOutcome → List Effect → Prop
       ((effectsIgnored ∗ ctTraceOwn (ct0 ++ (.pc pc :: effs)) ∗ ditOwn dqDit true ∗ memSpent width) ∗
         (regsOwn rb' ∗ ptsTo ea dq bs)) := by
   have hnotSvc : inst ≠ .system false 0#16 := by intro h; subst h; cases heff
+  have hdet : isDetPureInst inst = true := by unfold isDetPureInst; split <;> first | rfl | cases heff
+  have hnm : isMovprfxInst inst = false := by unfold isMovprfxInst; split <;> first | rfl | cases heff
+  have hnotLdxr : isExclLoadInst inst = false := by unfold isExclLoadInst; split <;> first | rfl | cases heff
   refine ReachesEff.step_mem_read_eff_va halign hdec
     (EffStep.ct_spend (Pdelta := fun d =>
         d = .pc pc :: effs ∧ ctTrace? effs = some effs ∧ syscallTrace effs = [] ∧ memAccessBytes effs = width)
       (fun _ ⟨hd, hct, _, _⟩ => by rw [hd, ctTrace?_cons, hct]; rfl)
       (fun _ ⟨hd, _, hsy, _⟩ => by rw [hd]; exact hsy)
       (fun _ ⟨hd, _, _, hm⟩ => by rw [hd, memAccessBytes_cons, memAccessBytes_pc, Nat.zero_add, hm]))
-    ?_ hnotSvc
+    ?_ hnotSvc hdet hnm hnotLdxr
   intro s hrun hpc hrb hdit hva _hfpcr hcan _hbytes hread8
   have hst := evalMemRead_evalInst_eq hpc hrb hva hsp had hlen hfin hcan hread8
+    (instrSupportedBy_of_evalMemReadEff? heff s.cpu)
   have hcan' : s.mem.canRead ea width = true := hlen ▸ hcan
   obtain ⟨hbase, hm, hsy, hct, _⟩ := evalMemReadEff?_sound hpc hrb hva hsp had heff hcan'
   have hie : instEffects s (execInstPure inst s) inst = effs := by
@@ -1219,12 +1492,16 @@ theorem step_mem_read_mem_spend {onExit : ProcessOutcome → List Effect → Pro
       ((effectsIgnored ∗ ctTraceIgnored ∗ memSpent width) ∗
         (regsOwn rb' ∗ ptsTo ea dq bs)) := by
   have hnotSvc : inst ≠ .system false 0#16 := by intro h; subst h; cases heff
+  have hdet : isDetPureInst inst = true := by unfold isDetPureInst; split <;> first | rfl | cases heff
+  have hnm : isMovprfxInst inst = false := by unfold isMovprfxInst; split <;> first | rfl | cases heff
+  have hnotLdxr : isExclLoadInst inst = false := by unfold isExclLoadInst; split <;> first | rfl | cases heff
   refine ReachesEff.step_mem_read_eff_va halign hdec
     (EffStep.mem_spend (Pdelta := fun d => syscallTrace d = [] ∧ memAccessBytes d = width)
       (fun _ h => h.1) (fun _ h => h.2))
-    ?_ hnotSvc
+    ?_ hnotSvc hdet hnm hnotLdxr
   intro s hrun hpc hrb _ hva _hfpcr hcan _hbytes hread8
   have hst := evalMemRead_evalInst_eq hpc hrb hva hsp had hlen hfin hcan hread8
+    (instrSupportedBy_of_evalMemReadEff? heff s.cpu)
   have hcan' : s.mem.canRead ea width = true := hlen ▸ hcan
   obtain ⟨hbase, hm, hsy, _, _⟩ := evalMemReadEff?_sound hpc hrb hva hsp had heff hcan'
   have hm_ie : memAccessBytes (instEffects s (execInstPure inst s) inst) = width := by
@@ -1273,15 +1550,19 @@ theorem step_mem_read_pair_ct_spend {onExit : ProcessOutcome → List Effect →
       ((effectsIgnored ∗ ctTraceOwn (ct0 ++ (.pc pc :: effs)) ∗ ditOwn dqDit true ∗ memSpent width) ∗
         (regsOwn rb' ∗ ptsTo ea dq1 bs1 ∗ ptsTo (ea + BitVec.ofNat 64 bs1.length) dq2 bs2)) := by
   have hnotSvc : inst ≠ .system false 0#16 := by intro h; subst h; cases heff
+  have hdet : isDetPureInst inst = true := by unfold isDetPureInst; split <;> first | rfl | cases heff
+  have hnm : isMovprfxInst inst = false := by unfold isMovprfxInst; split <;> first | rfl | cases heff
+  have hnotLdxr : isExclLoadInst inst = false := by unfold isExclLoadInst; split <;> first | rfl | cases heff
   refine ReachesEff.step_mem_read_pair_eff_va halign hdec
     (EffStep.ct_spend (Pdelta := fun d =>
         d = .pc pc :: effs ∧ ctTrace? effs = some effs ∧ syscallTrace effs = [] ∧ memAccessBytes effs = width)
       (fun _ ⟨hd, hct, _, _⟩ => by rw [hd, ctTrace?_cons, hct]; rfl)
       (fun _ ⟨hd, _, hsy, _⟩ => by rw [hd]; exact hsy)
       (fun _ ⟨hd, _, _, hm⟩ => by rw [hd, memAccessBytes_cons, memAccessBytes_pc, Nat.zero_add, hm]))
-    ?_ hnotSvc
+    ?_ hnotSvc hdet hnm hnotLdxr
   intro s hrun hpc hrb hdit hva _hfpcr hcan _hbytes hread8
   have hst := evalMemRead_evalInst_eq hpc hrb hva hsp had hlen hfin hcan hread8
+    (instrSupportedBy_of_evalMemReadEff? heff s.cpu)
   have hcan' : s.mem.canRead ea width = true := hlen ▸ hcan
   obtain ⟨hbase, hm, hsy, hct, _⟩ := evalMemReadEff?_sound hpc hrb hva hsp had heff hcan'
   have hie : instEffects s (execInstPure inst s) inst = effs := by
@@ -1315,12 +1596,16 @@ theorem step_mem_read_pair_mem_spend {onExit : ProcessOutcome → List Effect �
       ((effectsIgnored ∗ ctTraceIgnored ∗ memSpent width) ∗
         (regsOwn rb' ∗ ptsTo ea dq1 bs1 ∗ ptsTo (ea + BitVec.ofNat 64 bs1.length) dq2 bs2)) := by
   have hnotSvc : inst ≠ .system false 0#16 := by intro h; subst h; cases heff
+  have hdet : isDetPureInst inst = true := by unfold isDetPureInst; split <;> first | rfl | cases heff
+  have hnm : isMovprfxInst inst = false := by unfold isMovprfxInst; split <;> first | rfl | cases heff
+  have hnotLdxr : isExclLoadInst inst = false := by unfold isExclLoadInst; split <;> first | rfl | cases heff
   refine ReachesEff.step_mem_read_pair_eff_va halign hdec
     (EffStep.mem_spend (Pdelta := fun d => syscallTrace d = [] ∧ memAccessBytes d = width)
       (fun _ h => h.1) (fun _ h => h.2))
-    ?_ hnotSvc
+    ?_ hnotSvc hdet hnm hnotLdxr
   intro s hrun hpc hrb _ hva _hfpcr hcan _hbytes hread8
   have hst := evalMemRead_evalInst_eq hpc hrb hva hsp had hlen hfin hcan hread8
+    (instrSupportedBy_of_evalMemReadEff? heff s.cpu)
   have hcan' : s.mem.canRead ea width = true := hlen ▸ hcan
   obtain ⟨hbase, hm, hsy, _, _⟩ := evalMemReadEff?_sound hpc hrb hva hsp had heff hcan'
   have hm_ie : memAccessBytes (instEffects s (execInstPure inst s) inst) = width := by
@@ -1468,15 +1753,18 @@ theorem step_mem_write_ct_spend {onExit : ProcessOutcome → List Effect → Pro
       ((effectsIgnored ∗ ctTraceOwn (ct0 ++ (.pc pc :: effs)) ∗ ditOwn dqDit true ∗ memSpent newBs.length) ∗
         (regsOwn rb' ∗ ptsTo ea .full newBs)) := by
   have hnotSvc : inst ≠ .system false 0#16 := by intro h; subst h; cases heff
+  have hdet : isDetPureInst inst = true := by unfold isDetPureInst; split <;> first | rfl | cases heff
+  have hnm : isMovprfxInst inst = false := by unfold isMovprfxInst; split <;> first | rfl | cases heff
   refine ReachesEff.step_mem_write_eff_va halign hdec hlen
     (EffStep.ct_spend (Pdelta := fun d =>
         d = .pc pc :: effs ∧ ctTrace? effs = some effs ∧ syscallTrace effs = [] ∧ memAccessBytes effs = newBs.length)
       (fun _ ⟨hd, hct, _, _⟩ => by rw [hd, ctTrace?_cons, hct]; rfl)
       (fun _ ⟨hd, _, hsy, _⟩ => by rw [hd]; exact hsy)
       (fun _ ⟨hd, _, _, hm⟩ => by rw [hd, memAccessBytes_cons, memAccessBytes_pc, Nat.zero_add, hm]))
-    ?_ hnotSvc
+    ?_ hnotSvc hdet hnm
   intro s hrun hpc hrb hdit hva _hfpcr hcan
   have hst := evalMemWrite_evalInst_eq hpc hrb hva hsp heval hcan
+    (instrSupportedBy_of_evalMemWriteEff? heff s.cpu)
   obtain ⟨hbase, hm, hsy, hct, hditCov, _⟩ := evalMemWriteEff?_sound hrb hva hsp heval heff hcan
   have hie : instEffects s (execInstPure inst s) inst = effs := by
     unfold instEffects; rw [hbase, hdit, hditCov]; rfl
@@ -1507,15 +1795,18 @@ theorem step_mem_write_uninit_ct_spend {onExit : ProcessOutcome → List Effect 
       ((effectsIgnored ∗ ctTraceOwn (ct0 ++ (.pc pc :: effs)) ∗ ditOwn dqDit true ∗ memSpent newBs.length) ∗
         (regsOwn rb' ∗ ptsTo ea .full newBs)) := by
   have hnotSvc : inst ≠ .system false 0#16 := by intro h; subst h; cases heff
+  have hdet : isDetPureInst inst = true := by unfold isDetPureInst; split <;> first | rfl | cases heff
+  have hnm : isMovprfxInst inst = false := by unfold isMovprfxInst; split <;> first | rfl | cases heff
   refine ReachesEff.step_mem_write_uninit_eff_va halign hdec
     (EffStep.ct_spend (Pdelta := fun d =>
         d = .pc pc :: effs ∧ ctTrace? effs = some effs ∧ syscallTrace effs = [] ∧ memAccessBytes effs = newBs.length)
       (fun _ ⟨hd, hct, _, _⟩ => by rw [hd, ctTrace?_cons, hct]; rfl)
       (fun _ ⟨hd, _, hsy, _⟩ => by rw [hd]; exact hsy)
       (fun _ ⟨hd, _, _, hm⟩ => by rw [hd, memAccessBytes_cons, memAccessBytes_pc, Nat.zero_add, hm]))
-    ?_ hnotSvc
+    ?_ hnotSvc hdet hnm
   intro s hrun hpc hrb hdit hva _hfpcr hcan
   have hst := evalMemWrite_evalInst_eq hpc hrb hva hsp heval hcan
+    (instrSupportedBy_of_evalMemWriteEff? heff s.cpu)
   obtain ⟨hbase, hm, hsy, hct, hditCov, _⟩ := evalMemWriteEff?_sound hrb hva hsp heval heff hcan
   have hie : instEffects s (execInstPure inst s) inst = effs := by
     unfold instEffects; rw [hbase, hdit, hditCov]; rfl
@@ -1547,12 +1838,15 @@ theorem step_mem_write_mem_spend {onExit : ProcessOutcome → List Effect → Pr
       ((effectsIgnored ∗ ctTraceIgnored ∗ memSpent newBs.length) ∗
         (regsOwn rb' ∗ ptsTo ea .full newBs)) := by
   have hnotSvc : inst ≠ .system false 0#16 := by intro h; subst h; cases heff
+  have hdet : isDetPureInst inst = true := by unfold isDetPureInst; split <;> first | rfl | cases heff
+  have hnm : isMovprfxInst inst = false := by unfold isMovprfxInst; split <;> first | rfl | cases heff
   refine ReachesEff.step_mem_write_eff_va halign hdec hlen
     (EffStep.mem_spend (Pdelta := fun d => syscallTrace d = [] ∧ memAccessBytes d = newBs.length)
       (fun _ h => h.1) (fun _ h => h.2))
-    ?_ hnotSvc
+    ?_ hnotSvc hdet hnm
   intro s hrun hpc hrb _ hva _hfpcr hcan
   have hst := evalMemWrite_evalInst_eq hpc hrb hva hsp heval hcan
+    (instrSupportedBy_of_evalMemWriteEff? heff s.cpu)
   obtain ⟨hbase, hm, hsy, _, _, _⟩ := evalMemWriteEff?_sound hrb hva hsp heval heff hcan
   have hm_ie : memAccessBytes (instEffects s (execInstPure inst s) inst) = newBs.length := by
     unfold instEffects
@@ -1597,12 +1891,15 @@ theorem step_mem_write_uninit_mem_spend {onExit : ProcessOutcome → List Effect
       ((effectsIgnored ∗ ctTraceIgnored ∗ memSpent newBs.length) ∗
         (regsOwn rb' ∗ ptsTo ea .full newBs)) := by
   have hnotSvc : inst ≠ .system false 0#16 := by intro h; subst h; cases heff
+  have hdet : isDetPureInst inst = true := by unfold isDetPureInst; split <;> first | rfl | cases heff
+  have hnm : isMovprfxInst inst = false := by unfold isMovprfxInst; split <;> first | rfl | cases heff
   refine ReachesEff.step_mem_write_uninit_eff_va halign hdec
     (EffStep.mem_spend (Pdelta := fun d => syscallTrace d = [] ∧ memAccessBytes d = newBs.length)
       (fun _ h => h.1) (fun _ h => h.2))
-    ?_ hnotSvc
+    ?_ hnotSvc hdet hnm
   intro s hrun hpc hrb _ hva _hfpcr hcan
   have hst := evalMemWrite_evalInst_eq hpc hrb hva hsp heval hcan
+    (instrSupportedBy_of_evalMemWriteEff? heff s.cpu)
   obtain ⟨hbase, hm, hsy, _, _, _⟩ := evalMemWriteEff?_sound hrb hva hsp heval heff hcan
   have hm_ie : memAccessBytes (instEffects s (execInstPure inst s) inst) = newBs.length := by
     unfold instEffects

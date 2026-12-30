@@ -62,7 +62,7 @@ namespace Arm64
 
 export AsmCore (
   SyscallEvent
-  readLogicalCStringAux readLogicalCBytesAux readLogicalIovecsAux iovTransferEvents
+  readLogicalCStringAux readLogicalCStringLen readLogicalCBytesAux readLogicalIovecsAux iovTransferEvents
   ctEffect? ctTrace? ctEffectEquiv ctTraceEquiv syscallTrace memAccessBytes
 )
 
@@ -91,6 +91,19 @@ abbrev Effect.syscall := @AsmCore.Effect.syscall RegWidth
 
 /-! ## 2. Extracting Syscall & Instruction Effects (`stepEffects`) -/
 
+/-- Pack a byte slice into little-endian 64-bit words (up to 8 bytes per word). -/
+def packBytesLE : List (BitVec 8) → List (BitVec 64)
+  | [] => []
+  | b :: bs =>
+    let chunk := b :: bs.take 7
+    let w : BitVec 64 := chunk.foldr (fun (byte : BitVec 8) (acc : BitVec 64) =>
+      (acc <<< 8) ||| byte.zeroExtend 64) 0#64
+    w :: packBytesLE (bs.drop 7)
+termination_by bs => bs.length
+decreasing_by
+  simp [List.length_drop]
+  omega
+
 /-- Read a logical write buffer `[buf, buf + min count MAX_RW_COUNT)` from `m`, or `none` if
     outside `USER_VA_LIMIT` or not readable. -/
 @[inline] def readLogicalWriteBuf (m : Memory) (buf count : BitVec 64) : Option (List (BitVec 8)) :=
@@ -101,6 +114,11 @@ abbrev Effect.syscall := @AsmCore.Effect.syscall RegWidth
     List (BitVec 64 × BitVec 64) → Option (List (BitVec 8)) :=
   AsmCore.readLogicalIovWriteBytes USER_VA_LIMIT m
 
+/-- Concatenate at most `rem` pointed-to bytes of a `writev` iovec array from `m`. -/
+@[inline] def readLogicalIovWriteBytesN (m : Memory) :
+    List (BitVec 64 × BitVec 64) → Nat → Option (List (BitVec 8)) :=
+  AsmCore.readLogicalIovWriteBytesN USER_VA_LIMIT m
+
 /-- True when `cmd` is a terminal-only `'T'` (`0x54xx`) `ioctl` command outside the generic
     `do_vfs_ioctl` set (`FIONREAD`, `FIONBIO`, `FIONCLEX`, `FIOCLEX`, `FIOASYNC`, `FIOQSIZE`).
     On regular files these fail with a negative errno without dereferencing `arg`. -/
@@ -109,6 +127,13 @@ def isTtyOnlyIoctlCmd (cmd : BitVec 32) : Bool :=
     !(cmd == 0x541B#32 || cmd == 0x5421#32 || cmd == 0x5450#32 ||
       cmd == 0x5451#32 || cmd == 0x5452#32 || cmd == 0x5460#32)
 
+/-- True when `rawFd` resolves to an open `eventfd` descriptor (whose `write(2)` handler reads and
+    branches on the 8-byte user buffer value, so constant-time traces fail closed). -/
+def isEventfdTarget (os : LinuxOsState) (rawFd : BitVec 32) : Bool :=
+  match os.fs.lookupFd rawFd with
+  | .ok (_, { kind := .eventfd _, .. }) => true
+  | _ => false
+
 /-- Per-syscall constant-time metadata, kernel user-buffer memory transfers, and logical external
     syscall effects for a Linux `SVC #0` transition `(s, s')`.
     - Register-only and write-only-buffer syscalls emit `.svcObs nr <actual args>` plus any kernel
@@ -116,9 +141,10 @@ def isTtyOnlyIoctlCmd (cmd : BitVec 32) : Bool :=
     - Pointer-reading syscalls (`openat`, `readv`, `writev`, `sigaltstack`, `rt_sigaction`,
       `rt_sigprocmask`) dereference their pointed-to metadata/payloads and emit `.memRead`/
       `.memWrite`, failing closed with `.varTime` if a non-null input pointer is unreadable.
-    - `write` copies bytes linearly without branching on byte values: `.syscall (.write ...)`
-      retains exact bytes for `syscallTrace` while `ctEffect?` erases byte values and preserves
-      `(fd, buf, count, ret)` via `.svcObs` + `.memRead`.
+    - `write` on non-`eventfd` descriptors copies bytes linearly without branching on byte values:
+      `.syscall (.write ...)` retains exact bytes for `syscallTrace` while `ctEffect?` erases byte
+      values and preserves `(fd, buf, count, ret)` via `.svcObs` + `.memRead`. `write` / `writev`
+      on `eventfd` descriptors branch on the 8-byte counter payload and fail closed with `.varTime`.
     - Syscalls with unmodeled pointer-dependent or kernel-queue timing (`ppoll`, `futex`, and any
       unrecognized syscall) fail closed for constant-time with `.varTime`. -/
 def linuxSvcEffects (s s' : State) : List Effect :=
@@ -152,6 +178,28 @@ def linuxSvcEffects (s s' : State) : List Effect :=
     let w4 := s.readReg32 Reg.x4
     let ret := s'.readReg64 Reg.x0
     match nr.toNat with
+    | 19 => [.varTime, .syscall (.other nr ret)]
+    | 20 => [.varTime, .syscall (.other nr ret)]
+    | 21 =>
+      -- `epoll_ctl(epfd, op, fd, event)`: `EPOLL_CTL_ADD (1)` and `EPOLL_CTL_MOD (3)` read a
+      -- 16-byte `struct epoll_event` on AArch64 (`natural16`).
+      let evRead :=
+        if (w1 == 1#32 || w1 == 3#32) && a3 != 0#64 &&
+           decide (a3.toNat + 16 ≤ USER_VA_LIMIT) && s.mem.canRead a3 16 then
+          [.memRead a3 16]
+        else []
+      .varTime :: evRead ++ [.syscall (.other nr ret)]
+    | 22 =>
+      -- `epoll_pwait(epfd, events, maxevents, timeout, sigmask, sigsetsize)`: writes `ret * 16`
+      -- bytes of `struct epoll_event` on AArch64 and optionally reads an 8-byte `sigmask`.
+      let sigRead :=
+        if a4 != 0#64 && a5 == 8#64 && decide (a4.toNat + 8 ≤ USER_VA_LIMIT) &&
+           s.mem.canRead a4 8 then
+          [.memRead a4 8]
+        else []
+      let evWrite :=
+        if !ret.slt 0#64 && ret.toNat > 0 then [.memWrite a1 (ret.toNat * 16)] else []
+      .varTime :: sigRead ++ evWrite ++ [.syscall (.other nr ret)]
     | 25 =>
       -- Allowlist scalar-only `F_GETFD` (1) and `F_SETFD` (2); fail closed on other commands.
       if w1 == 1#32 || w1 == 2#32 then
@@ -231,9 +279,18 @@ def linuxSvcEffects (s s' : State) : List Effect :=
       let memEv := if !ret.slt 0#64 && ret.toNat > 0 then [.memWrite a1 ret.toNat] else []
       .svcObs nr [a0, a1, a2] :: memEv ++ [.syscall (.read w0 a2.toNat ret)]
     | 64 =>
-      let data := readLogicalWriteBuf s.mem a1 a2
-      let memEv := if !ret.slt 0#64 && ret.toNat > 0 then [.memRead a1 ret.toNat] else []
-      .svcObs nr [a0, a1, a2] :: memEv ++ [.syscall (.write w0 data ret)]
+      let data := if !ret.slt 0#64 then readLogicalWriteBuf s.mem a1 ret else none
+      if isEventfdTarget s.os w0 then
+        -- `eventfd_write` reads 8 bytes from `buf` before validating `ucnt == ULLONG_MAX` / overflow.
+        let memEv :=
+          if !ret.slt 0#64 && ret.toNat > 0 then [.memRead a1 ret.toNat]
+          else if a2 == 8#64 && decide (a1.toNat + 8 ≤ USER_VA_LIMIT) && s.mem.canRead a1 8 then
+            [.memRead a1 8]
+          else []
+        .varTime :: memEv ++ [.syscall (.write w0 data ret)]
+      else
+        let memEv := if !ret.slt 0#64 && ret.toNat > 0 then [.memRead a1 ret.toNat] else []
+        .svcObs nr [a0, a1, a2] :: memEv ++ [.syscall (.write w0 data ret)]
     | 65 =>
       let iovs? := if w2.toNat > 1024 then none else readLogicalIovecsAux s.mem a1 w2.toNat
       match iovs? with
@@ -245,20 +302,27 @@ def linuxSvcEffects (s s' : State) : List Effect :=
         .svcObs nr (a0 :: a1 :: a2 :: iovFlat) :: tblEv ++ bufEvs ++ [.syscall (.read w0 total ret)]
       | none => [.varTime, .syscall (.read w0 0 ret)]
     | 66 =>
-      let iovs? := if w2.toNat > 1024 then none else readLogicalIovecsAux s.mem a1 w2.toNat
-      match iovs? with
-      | some iovs =>
-        let data := readLogicalIovWriteBytes s.mem iovs
-        let iovFlat := iovs.flatMap fun (b, l) => [b, l]
-        let tblEv := if w2.toNat > 0 then [.memRead a1 (16 * w2.toNat)] else []
-        let bufEvs := iovTransferEvents false iovs (if !ret.slt 0#64 then ret.toNat else 0)
-        .svcObs nr (a0 :: a1 :: a2 :: iovFlat) :: tblEv ++ bufEvs ++ [.syscall (.write w0 data ret)]
-      | none => [.varTime, .syscall (.write w0 none ret)]
+      if isEventfdTarget s.os w0 then
+        let iovs? := if w2.toNat > 1024 then none else readLogicalIovecsAux s.mem a1 w2.toNat
+        let tblEv := match iovs? with
+          | some _ => if w2.toNat > 0 then [.memRead a1 (16 * w2.toNat)] else []
+          | none => []
+        .varTime :: tblEv ++ [.syscall (.write w0 none ret)]
+      else
+        let iovs? := if w2.toNat > 1024 then none else readLogicalIovecsAux s.mem a1 w2.toNat
+        match iovs? with
+        | some iovs =>
+          let data := if !ret.slt 0#64 then readLogicalIovWriteBytesN s.mem iovs ret.toNat else none
+          let iovFlat := iovs.flatMap fun (b, l) => [b, l]
+          let tblEv := if w2.toNat > 0 then [.memRead a1 (16 * w2.toNat)] else []
+          let bufEvs := iovTransferEvents false iovs (if !ret.slt 0#64 then ret.toNat else 0)
+          .svcObs nr (a0 :: a1 :: a2 :: iovFlat) :: tblEv ++ bufEvs ++ [.syscall (.write w0 data ret)]
+        | none => [.varTime, .syscall (.write w0 none ret)]
     | 67 =>
       let memEv := if !ret.slt 0#64 && ret.toNat > 0 then [.memWrite a1 ret.toNat] else []
       .svcObs nr [a0, a1, a2, a3] :: memEv ++ [.syscall (.pread64 w0 a2.toNat a3 ret)]
     | 68 =>
-      let data := readLogicalWriteBuf s.mem a1 a2
+      let data := if !ret.slt 0#64 then readLogicalWriteBuf s.mem a1 ret else none
       let memEv := if !ret.slt 0#64 && ret.toNat > 0 then [.memRead a1 ret.toNat] else []
       .varTime :: memEv ++ [.syscall (.pwrite64 w0 data a3 ret)]
     | 73 =>
@@ -300,6 +364,19 @@ def linuxSvcEffects (s s' : State) : List Effect :=
       let readEv := match p? with | some p => [.memRead a1 (p.length + 1)] | none => []
       let writeEv := if !ret.slt 0#64 && ret.toNat > 0 then [.memWrite a2 ret.toNat] else []
       .varTime :: readEv ++ writeEv ++ [.syscall (.readlinkat w0 p? w3.toNat ret)]
+    | 79 =>
+      -- `newfstatat(dfd, pathname, statbuf, flags)`: 128-byte AArch64 `struct stat`.
+      if a1 == 0#64 && (w3 &&& AT_EMPTY_PATH_W32) != 0#32 then
+        let outEv := if ret == 0#64 then [.memWrite a2 128] else []
+        .svcObs nr [a0, a1, a2, a3, ret] :: outEv ++ [.syscall (.other nr ret)]
+      else
+        match readLogicalCStringAux s.mem a1 4096 [] with
+        | some path =>
+          let outEv := if ret == 0#64 then [.memWrite a2 128] else []
+          let pathWords := packBytesLE (path.toList.map fun c => BitVec.ofNat 8 c.toNat)
+          .svcObs nr (a0 :: a1 :: a2 :: a3 :: ret :: pathWords) :: .memRead a1 (path.length + 1) ::
+            outEv ++ [.syscall (.other nr ret)]
+        | none => [.varTime, .syscall (.other nr ret)]
     | 80 =>
       let memEv := if ret == 0#64 then [.memWrite a1 128] else []
       .svcObs nr [a0, a1] :: memEv ++ [.syscall (.fstat w0 ret)]
@@ -321,6 +398,7 @@ def linuxSvcEffects (s s' : State) : List Effect :=
     | 123 =>
       let memEv := if !ret.slt 0#64 && ret.toNat > 0 then [.memWrite a2 ret.toNat] else []
       .svcObs nr [a0, a1, a2, ret] :: memEv
+    | 124 => [.svcObs nr [ret]]
     | 130 => [.svcObs nr [a0, a1, ret]]
     | 131 => [.svcObs nr [a0, a1, a2, ret]]
     | 132 =>
@@ -349,6 +427,19 @@ def linuxSvcEffects (s s' : State) : List Effect :=
         .svcObs nr [a0, a1, a2, a3, ret, s.mem.read64 a1] :: .memRead a1 8 :: outEv
       else [.varTime]
     | 166 => [.varTime, .syscall (.umask (a0.truncate 16 &&& S_IRWXUGO) ret)]
+    | 167 =>
+      -- `prctl(option, arg2, arg3, arg4, arg5)`: process-internal; `PR_SET_VMA` (`0x53564d41`)
+      -- / `PR_SET_VMA_ANON_NAME` (`0`) scans up to 80 bytes from `arg5` when non-null (recording
+      -- the full scanned prefix even when no NUL appears within 80 bytes).
+      if w0 == 0x53564d41#32 && a1 == 0#64 then
+        let nameEv :=
+          if a4 == 0#64 then []
+          else
+            let n := readLogicalCStringLen s.mem a4 80
+            if n > 0 then [.memRead a4 n] else []
+        .varTime :: nameEv
+      else
+        [.varTime]
     | 172 | 178 => [.svcObs nr [ret]]
     | 198 => [.varTime, .syscall (.socket w0 w1 w2 ret)]
     | 203 =>
@@ -370,7 +461,7 @@ def linuxSvcEffects (s s' : State) : List Effect :=
         | _, _ => .other nr ret
       .varTime :: addrEv ++ [.syscall ev]
     | 206 =>
-      let data := readLogicalWriteBuf s.mem a1 (if !ret.slt 0#64 then ret else a2)
+      let data := if !ret.slt 0#64 then readLogicalWriteBuf s.mem a1 ret else none
       let bufEv :=
         if !ret.slt 0#64 && ret.toNat > 0 then [.memRead a1 (min ret.toNat MAX_RW_COUNT)] else []
       let w5 := a5.truncate 32
@@ -386,20 +477,40 @@ def linuxSvcEffects (s s' : State) : List Effect :=
       .varTime :: bufEv ++ addrEv ++ [.syscall (.sendto w0 data w3 dest ret)]
     | 207 =>
       let len' := min a2.toNat MAX_RW_COUNT
-      let written := min ret.toNat len'
-      let canPay :=
-        !ret.slt 0#64 && decide (a1.toNat + written ≤ USER_VA_LIMIT) &&
-          s.mem.canWrite a1 written
-      let payEv := if canPay && written > 0 then [.memWrite a1 written] else []
+      let bufVaOk := decide (a1.toNat + len' ≤ USER_VA_LIMIT)
+      let (isInetConn, isInetDgram) := match s.os.fs.lookupFd w0 with
+        | .ok (_, { kind := .socket (.inet .dgram (.connected _)), .. }) => (true, true)
+        | .ok (_, { kind := .socket (.inet .stream (.connected _)), .. }) => (true, false)
+        | _ => (false, false)
       let addrLenRead :=
         a4 != 0#64 && decide (a5.toNat + 4 ≤ USER_VA_LIMIT) && s.mem.canRead a5 4
+      let srcAddrFault :=
+        addrLenRead && s.mem.canWrite a5 4 && isInetDgram &&
+        let userLen := s.mem.read32 a5
+        !userLen.slt 0#32 &&
+        let copyLen := min userLen.toNat 16
+        copyLen > 0 &&
+        (!decide (a4.toNat + copyLen ≤ USER_VA_LIMIT) || !s.mem.canWrite a4 copyLen)
+      let srcFail :=
+        a4 != 0#64 && isInetConn && bufVaOk &&
+        ((ret == -EFAULT &&
+            (!decide (a5.toNat + 4 ≤ USER_VA_LIMIT) || !s.mem.allPerm (·.r) a5 4 ||
+             (addrLenRead && !(s.mem.read32 a5).slt 0#32 &&
+               (!s.mem.canWrite a5 4 || srcAddrFault)))) ||
+         (ret == -EINVAL && addrLenRead && (s.mem.read32 a5).slt 0#32))
+      let srcFailBuf := srcFail && len' > 0 && s.mem.canWrite a1 len'
+      let written :=
+        if !ret.slt 0#64 then min ret.toNat len'
+        else if srcFailBuf then len'
+        else 0
+      let canPay :=
+        ((!ret.slt 0#64) || srcFailBuf) && decide (a1.toNat + written ≤ USER_VA_LIMIT) &&
+          s.mem.canWrite a1 written
+      let payEv := if canPay && written > 0 then [.memWrite a1 written] else []
       let srcReadEv := if addrLenRead then [.memRead a5 4] else []
       let srcWriteEv :=
         if !ret.slt 0#64 && addrLenRead && s.mem.canWrite a5 4 then
           let userLen := s.mem.read32 a5
-          let isInetDgram := match s.os.fs.fds (w0.zeroExtend 64) with
-            | some { kind := .socket (.inet .dgram (.connected _)), .. } => true
-            | _ => false
           let copyLen :=
             if !isInetDgram || userLen.slt 0#32 then 0 else min userLen.toNat 16
           let addrW :=
@@ -408,10 +519,13 @@ def linuxSvcEffects (s s' : State) : List Effect :=
               [.memWrite a4 copyLen]
             else []
           .memWrite a5 4 :: addrW
+        else if ret == -EFAULT && bufVaOk && srcAddrFault then
+          [.memWrite a5 4]
         else []
       let ev :=
         if canPay then
-          .recvfrom w0 (some (s'.mem.readBytes a1 written)) w3 (decide (ret.toNat > len')) ret
+          .recvfrom w0 (some (s'.mem.readBytes a1 written)) w3
+            (!ret.slt 0#64 && decide (ret.toNat > len')) ret
         else
           .recvfrom w0 none w3 false ret
       .varTime :: srcReadEv ++ payEv ++ srcWriteEv ++ [.syscall ev]
@@ -501,15 +615,15 @@ def sysRegReadVal? (s : State) (sysreg : BitVec 15) : Option (BitVec 64) :=
   else if sysreg == 0x5a10#15 then some (pstateBits s.pstate <<< 28)
   else if sysreg == 0x5a20#15 then some (s.fpcr.zeroExtend 64)
   else if sysreg == 0x5a21#15 then some (s.fpsr.zeroExtend 64)
-  else if sysreg == 0x5807#15 then some 4#64
-  else if sysreg == 0x5801#15 then some ctrEl0Val
-  else if sysreg == 0x5a15#15 then some (if s.dit then 1#64 <<< 24 else 0#64)
+  else if sysreg == 0x5807#15 then some (dczidVal s.zvaGranule)
+  else if sysreg == 0x5801#15 then some (ctrEl0ValOf s.cacheLine)
+  else if sysreg == 0x5a15#15 && s.cpu.dit then some (if s.dit then 1#64 <<< 24 else 0#64)
   else none
 
-/-- True when `sysreg` is a modeled writable system register (`MSR <sysreg>, Xt`). -/
-def sysRegWriteKnown (sysreg : BitVec 15) : Bool :=
+/-- True when `sysreg` is a modeled writable system register (`MSR <sysreg>, Xt`) under `cpu`. -/
+def sysRegWriteKnown (cpu : CpuProfile) (sysreg : BitVec 15) : Bool :=
   sysreg == 0x5e82#15 || sysreg == 0x5a10#15 || sysreg == 0x5a20#15 ||
-  sysreg == 0x5a21#15 || sysreg == 0x5a15#15
+  sysreg == 0x5a21#15 || (sysreg == 0x5a15#15 && cpu.dit)
 
 /-- True when a `.fmovGprVec` encoding is one of the six bitwise GPR↔SIMD `FMOV (general)` moves
     (`fmov_float_gen.xml`, `opcode ∈ {110, 111}`), as opposed to an FP↔integer conversion
@@ -709,14 +823,30 @@ def instEffectsBase (s s' : State) (inst : Instr) : List Effect :=
   -- FEAT_DIT list: `crc32.xml` `id="CRC32"`, `crc32c.xml` `id="CRC32C"`), integer SIMD & crypto ops
   | .adr .. | .addSubImm .. | .logicalImm .. | .moveWide .. | .bitfield .. | .extr ..
   | .b .. | .bl .. | .br .. | .blr .. | .ret ..
-  | .nop | .hint .. | .barrier .. | .msrDitImm ..
+  | .nop | .barrier ..
   | .logicalShift .. | .addSubShift .. | .addSubExt .. | .addSubCarry ..
   | .condCompareReg .. | .condCompareImm .. | .condSelect .. | .dataProc1 ..
-  | .dataProc3 .. | .crc32 ..
+  | .dataProc3 ..
   | .simdTbl ..
-  | .simdAddpScalar .. | .simdDupScalar .. | .simdShlScalar .. | .simdPmull ..
-  | .aes .. | .cryptoSha2Reg .. | .cryptoSha3Reg ..
-  | .cryptoSha512Reg2 .. | .cryptoSha512Reg3 .. | .cryptoSha3FourReg .. | .cryptoXar .. => []
+  | .simdAddpScalar .. | .simdDupScalar .. | .simdShlScalar .. => []
+  | .msrDitImm .. => if s.cpu.dit then [] else [.varTime]
+  | .crc32 .. => if s.cpu.crc32 then [] else [.varTime]
+  | .simdPmull _ is64 .. => if !is64 || s.cpu.pmullEnabled then [] else [.varTime]
+  | .aes .. => if s.cpu.aes then [] else [.varTime]
+  | .cryptoSha2Reg opcode .. =>
+    if (opcode == 0#5 || opcode == 1#5) && !s.cpu.sha1 then [.varTime]
+    else if opcode == 2#5 && !s.cpu.sha256 then [.varTime]
+    else []
+  | .cryptoSha3Reg opcode .. =>
+    if (opcode == 0#3 || opcode == 1#3 || opcode == 2#3 || opcode == 3#3) && !s.cpu.sha1 then [.varTime]
+    else if (opcode == 4#3 || opcode == 5#3 || opcode == 6#3) && !s.cpu.sha256 then [.varTime]
+    else []
+  | .cryptoSha512Reg2 .. => if s.cpu.sha512Enabled then [] else [.varTime]
+  | .cryptoSha512Reg3 opcode .. =>
+    if opcode == 3#2 then (if s.cpu.sha3 then [] else [.varTime])
+    else (if s.cpu.sha512Enabled then [] else [.varTime])
+  | .cryptoSha3FourReg .. | .cryptoXar .. => if s.cpu.sha3 then [] else [.varTime]
+  | .hint imm => if isPureNopHint imm then [] else [.varTime]
   | .udf .. => [.varTime]
   -- Conditional branches record their taken/not-taken outcome explicitly so branches targeting
   -- `pc + 4` cannot hide a secret-dependent condition behind identical next-PC events.
@@ -726,9 +856,14 @@ def instEffectsBase (s s' : State) (inst : Instr) : List Effect :=
     [.branch (if isNonZero then (val == 0#64) != true else val == 0#64)]
   | .tbz _ isNonZero rt bitPos _ =>
     [.branch ((s.readReg64 rt).getLsbD bitPos == isNonZero)]
-  -- System register reads/writes: fail closed on unmodeled `sysreg` encodings.
-  | .sysReg isRead sysreg _rt =>
-    if (if isRead then (sysRegReadVal? s sysreg).isSome else sysRegWriteKnown sysreg) then []
+  -- System register reads/writes: fail closed on unmodeled `sysreg` encodings and unsupported
+  -- `MSR FPCR` extension bits.
+  | .sysReg isRead sysreg rt =>
+    if isRead then
+      if (sysRegReadVal? s sysreg).isSome then [] else [.varTime]
+    else if sysreg == 0x5a20#15 && ((s.readReg64 rt).truncate 32 &&& fpcrUnsupportedExtMask) != 0#32 then
+      [.varTime]
+    else if sysRegWriteKnown s.cpu sysreg then []
     else [.varTime]
   -- Multi-opcode AdvSIMD families: fail closed to `.varTime` outside explicit allowlists.
   | .simdInsDup q op imm5 imm4 _ _ =>
@@ -748,13 +883,20 @@ def instEffectsBase (s s' : State) (inst : Instr) : List Effect :=
   | .simdThreeDiff _ _ size _ opc _ _ =>
     if simdThreeDiffOpTiming size opc == .varTime then [.varTime] else []
   | .simdElem op =>
-    if simdElemOpTiming op == .varTime then [.varTime] else []
+    let featOk :=
+      match op with
+      | .int _ _ .sqrdmlah .. | .int _ _ .sqrdmlsh .. => s.cpu.rdm
+      | .dot .. => s.cpu.dotprod
+      | .fp _ _ _ .h .. => s.cpu.fp16
+      | _ => true
+    if !featOk || simdElemOpTiming op == .varTime then [.varTime] else []
   | .simdScalar op =>
     if simdScalarOpTiming op == .varTime then [.varTime] else []
   -- ARMv9 SVE / SVE2 instructions: emit exact memory read/write footprints for memory-access
   -- accounting and `.varTime` to fail closed for constant-time proofs.
   | .sve op =>
-    match op with
+    if !s.cpu.sve || (op.isSve2 && !s.cpu.sve2) then [.varTime]
+    else match op with
     | .ldrZ _ rn imm9 =>
       let addr := s.untagDataAddr (s.readReg64 (Reg.fromSPBits rn) + imm9.signExtend 64 * BitVec.ofNat 64 s.sve.vlBytes)
       [.memRead addr s.sve.vlBytes, .varTime]
@@ -960,11 +1102,13 @@ def instEffectsBase (s s' : State) (inst : Instr) : List Effect :=
         [.memWrite ea1 msz.bytes, .memWrite ea2 msz.bytes]
       else []
   | .dcZva rt =>
-    let ea := s.untagDataAddr (s.readReg64 rt) &&& ~~~63#64
-    if s.mem.canWrite ea 64 then [.memWrite ea 64] else []
+    let ea := s.untagDataAddr (s.readReg64 rt) &&& s.zvaGranule.alignMask
+    let n := s.zvaGranule.bytes
+    if s.mem.canWrite ea n then [.memWrite ea n] else []
   | .dcCvau rt | .icIvau rt =>
-    let ea := s.untagDataAddr (s.readReg64 rt) &&& ~~~63#64
-    if s.mem.canRead ea 64 then [.memRead ea 64] else []
+    let ea := s.untagDataAddr (s.readReg64 rt) &&& s.cacheLine.alignMask
+    let n := s.cacheLine.bytes
+    if s.mem.canRead ea n then [.memRead ea n] else []
 
   -- Atomics, exclusives, ordered loads/stores, & prefetch
   | .ldarStlr sz isLoad rn _rt =>
@@ -974,17 +1118,25 @@ def instEffectsBase (s s' : State) (inst : Instr) : List Effect :=
       if !sz.isAligned ea then []
       else if isLoad then if s.mem.canRead ea sz.bytes then [.memRead ea sz.bytes] else []
       else if s.mem.canWrite ea sz.bytes then [.memWrite ea sz.bytes] else []
-  | .ldxr sz _acq rn _rt | .ldapr sz rn _rt =>
+  | .ldxr sz _acq rn _rt =>
     if !checkRegSPAligned s rn then []
+    else let ea := s.untagDataAddr (s.readReg64 rn); if sz.isAligned ea && s.mem.canRead ea sz.bytes then [.memRead ea sz.bytes] else []
+  | .ldapr sz rn _rt =>
+    if !s.cpu.lrcpc then [.varTime]
+    else if !checkRegSPAligned s rn then []
     else let ea := s.untagDataAddr (s.readReg64 rn); if sz.isAligned ea && s.mem.canRead ea sz.bytes then [.memRead ea sz.bytes] else []
   | .stxr sz _rel _rs rn _rt =>
     if !checkRegSPAligned s rn then []
     else
       let ea := s.untagDataAddr (s.readReg64 rn)
       if sz.isAligned ea && s.mem.canWrite ea sz.bytes then
-        -- On spurious failure no bytes are written, so record width 0 to keep `ea` observable
-        -- without over-counting `memAccessBytes` or reading stale memory in `memDataWords`.
-        [.memWrite ea (if s.exclWillFail then 0 else sz.bytes)]
+        let commits :=
+          match s.exclMon with
+          | some mon => mon.addr == ea && mon.size == sz.bytes && !s.exclWillFail
+          | none => false
+        -- On missing/mismatched monitor or spurious failure no bytes are written, so record width 0
+        -- to keep `ea` observable without over-counting `memAccessBytes` or reading stale memory.
+        [.memWrite ea (if commits then sz.bytes else 0)]
       else []
   | .ldxp sz _acq rn _rt _rt2 =>
     if !checkRegSPAligned s rn then []
@@ -998,11 +1150,16 @@ def instEffectsBase (s s' : State) (inst : Instr) : List Effect :=
     else
       let ea := s.untagDataAddr (s.readReg64 rn); let step := BitVec.ofNat 64 sz.bytes
       if (ea &&& (step + step - 1#64)) == 0#64 && s.mem.canWrite ea (2 * sz.bytes) then
-        let n := if s.exclWillFail then 0 else sz.bytes
+        let commits :=
+          match s.exclMon with
+          | some mon => mon.addr == ea && mon.size == 2 * sz.bytes && !s.exclWillFail
+          | none => false
+        let n := if commits then sz.bytes else 0
         [.memWrite ea n, .memWrite (ea + step) n]
       else []
   | .cas sz _acq _rel rs rn _rt =>
-    if !checkRegSPAligned s rn then []
+    if !s.cpu.lse then [.varTime]
+    else if !checkRegSPAligned s rn then []
     else
       let ea := s.untagDataAddr (s.readReg64 rn)
       if sz.isAligned ea && s.mem.canRead ea sz.bytes && s.mem.canWrite ea sz.bytes then
@@ -1015,7 +1172,8 @@ def instEffectsBase (s s' : State) (inst : Instr) : List Effect :=
         else [.memRead ea sz.bytes]
       else []
   | .casp sz _acq _rel rs rs2 rn _rt _rt2 =>
-    if !checkRegSPAligned s rn then []
+    if !s.cpu.lse then [.varTime]
+    else if !checkRegSPAligned s rn then []
     else
       let ea := s.untagDataAddr (s.readReg64 rn); let step := BitVec.ofNat 64 sz.bytes
       if (ea &&& (step + step - 1#64)) == 0#64 &&
@@ -1028,14 +1186,16 @@ def instEffectsBase (s s' : State) (inst : Instr) : List Effect :=
         else reads
       else []
   | .atomicRmw _op sz _acq _rel _rs rn _rt =>
-    if !checkRegSPAligned s rn then []
+    if !s.cpu.lse then [.varTime]
+    else if !checkRegSPAligned s rn then []
     else
       let ea := s.untagDataAddr (s.readReg64 rn)
       if sz.isAligned ea && s.mem.canRead ea sz.bytes && s.mem.canWrite ea sz.bytes then
         [.memRead ea sz.bytes, .memWrite ea sz.bytes]
       else []
   | .ldapurStlur sz opc rn _rt offset =>
-    if !checkRegSPAligned s rn then []
+    if !s.cpu.lrcpc2Enabled then [.varTime]
+    else if !checkRegSPAligned s rn then []
     else
       let ea := s.untagDataAddr (s.readReg64 rn + offset)
       if !sz.isAligned ea then []
@@ -1152,26 +1312,13 @@ def instEffectsBase (s s' : State) (inst : Instr) : List Effect :=
       let elemBytes := (MemWidth.ofBits size).bytes; let rawEa := s.readReg64 rn
       if simdCanReadElems s rawEa elemBytes 4 then simdElemEffects true s rawEa elemBytes 4 else []
 
-/-- Pack a byte slice into little-endian 64-bit words (up to 8 bytes per word). -/
-def packBytesLE : List (BitVec 8) → List (BitVec 64)
-  | [] => []
-  | b :: bs =>
-    let chunk := b :: bs.take 7
-    let w : BitVec 64 := chunk.foldr (fun (byte : BitVec 8) (acc : BitVec 64) =>
-      (acc <<< 8) ||| byte.zeroExtend 64) 0#64
-    w :: packBytesLE (bs.drop 7)
-termination_by bs => bs.length
-decreasing_by
-  simp [List.length_drop]
-  omega
-
-/-- Individual register operands of `AddrMode.RegOffset` (so cancelling secret `(base, index)`
-    pairs remain observable) and writeback base registers (`PreIndex`/`PostIndex`, preserving
-    tagged top bytes under `tbi0 = true`) under `PSTATE.DIT = 0`. -/
+/-- Individual register operands of `AddrMode` (`RegOffset` keeps cancelling `(base, index)` pairs
+    observable; `PreIndex`/`PostIndex`/`Offset`/`UnscaledOffset` keep the base register's top-byte
+    `TBI0` tag bits observable when `PSTATE.DIT = 0` or on non-DIT-covered ops such as `PRFM`). -/
 def addrModeDataVals (s : State) : AddrMode → List (BitVec 64)
   | .RegOffset base index _ _ => [s.readReg64 base, s.readReg64 index]
-  | .PreIndex base _ | .PostIndex base _ => [s.readReg64 base]
-  | .Offset _ _ | .UnscaledOffset _ _ => []
+  | .PreIndex base _ | .PostIndex base _ | .Offset base _ | .UnscaledOffset base _ =>
+    [s.readReg64 base]
 
 /-- Base register `Xn` and optional register post-index stride `Xm` read by AdvSIMD structure
     loads/stores when `postIdx = true` (`rm = 31` selects the immediate transfer-size stride). -/
@@ -1230,7 +1377,7 @@ def memDataWords (s s' : State) (effs : List Effect) : List (BitVec 64) :=
 def isDitCovered : Instr → Bool
   | .adr .. | .addSubImm .. | .logicalImm .. | .moveWide .. | .bitfield .. | .extr ..
   | .b .. | .bl .. | .bCond .. | .cbz .. | .tbz .. | .br .. | .blr .. | .ret ..
-  | .nop | .hint .. | .barrier .. | .msrDitImm ..
+  | .nop | .barrier .. | .msrDitImm ..
   | .logicalShift .. | .addSubShift .. | .addSubExt .. | .addSubCarry ..
   | .condCompareReg .. | .condCompareImm .. | .condSelect .. | .dataProc1 ..
   | .dataProc3 .. | .crc32 ..
@@ -1244,6 +1391,7 @@ def isDitCovered : Instr → Bool
   | .simdAddpScalar .. | .simdDupScalar .. | .simdShlScalar .. | .simdPmull ..
   | .aes .. | .cryptoSha2Reg .. | .cryptoSha3Reg .. | .cryptoSha512Reg2 ..
   | .cryptoSha512Reg3 .. | .cryptoSha3FourReg .. | .cryptoXar .. => true
+  | .hint imm => isPureNopHint imm
   | .system isHalt imm => !isHalt && imm == 0#16
   | .dataProc2 _ op _ _ _ =>
     match op with
@@ -1330,7 +1478,7 @@ def nonDitDataVals (s s' : State) (inst : Instr) (baseEffs : List Effect) : List
       match sysRegReadVal? s sysreg with
       | some v => [v]
       | none => []
-    else if sysRegWriteKnown sysreg then
+    else if sysRegWriteKnown s.cpu sysreg then
       [s.readReg64 rt]
     else []
   | .ldr _ _ _ _ addr | .str _ _ addr | .ldp _ _ _ _ addr | .stp _ _ _ addr
@@ -1354,10 +1502,11 @@ def nonDitDataVals (s s' : State) (inst : Instr) (baseEffs : List Effect) : List
     postIdxRegVals s postIdx rn rm ++
     (if isLoad then (List.range selem).flatMap fun i => vregWords s (vt + BitVec.ofNat 5 i) else []) ++
     memDataWords s s' baseEffs
-  | .cas _ _ _ rs _ rt => s.readReg64 rs :: s.readReg64 rt :: memDataWords s s' baseEffs
-  | .atomicRmw _ _ _ _ rs _ _ => s.readReg64 rs :: memDataWords s s' baseEffs
-  | .casp _ _ _ rs rs2 _ rt rt2 =>
-    s.readReg64 rs :: s.readReg64 rs2 :: s.readReg64 rt :: s.readReg64 rt2 ::
+  | .cas _ _ _ rs rn rt =>
+    s.readReg64 rs :: s.readReg64 rn :: s.readReg64 rt :: memDataWords s s' baseEffs
+  | .atomicRmw _ _ _ _ rs rn _ => s.readReg64 rs :: s.readReg64 rn :: memDataWords s s' baseEffs
+  | .casp _ _ _ rs rs2 rn rt rt2 =>
+    s.readReg64 rs :: s.readReg64 rs2 :: s.readReg64 rn :: s.readReg64 rt :: s.readReg64 rt2 ::
       memDataWords s s' baseEffs
   | .simdImmShift q op immh _ opc rn rd =>
     if simdImmShiftOpTiming q op immh opc == .varTime then []

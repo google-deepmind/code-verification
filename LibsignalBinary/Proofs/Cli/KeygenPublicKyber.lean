@@ -24,6 +24,7 @@ import LibsignalBinary.Proofs.Protocol.PoolAlloc5c1
 import LibsignalBinary.Proofs.Protocol.PoolAlloc5c1a
 import LibsignalBinary.Proofs.Cli.ParseDefs
 import LibsignalBinary.Proofs.Cli.ParseConcat2
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `PublicFiles::kyber_pre_key` Pooled Proof & `CliKeygenAtomContracts` Assembly (`Cli.KeygenPublicKyber`)
@@ -39,6 +40,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Cli.KeygenPublicKyber
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64 (leBytes32 leBytes64 leBytes128 USER_VA_LIMIT)
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
@@ -177,7 +179,7 @@ private theorem open_spk_pub_sig {block : BitVec 64 → Nat → SepProp}
   dsimp only [SignedPreKeyRecordStructureOwn]
   refine sepExists_elim fun pad4 => pure_sepConj_elim_left fun ⟨h88, hp4⟩ => ?_
   refine pull_vec_exists fun pkCap pkPtr hpk24 hpk_le hpk63 hpk_ne hpk_bnd => ?_
-  refine Entails.trans (by sep_cancel; exact Entails.rfl)
+  refine Entails.trans (by sep_cancel)
     (pull_vec_exists (ptr := ptr + 48#64) (bs := rec.signature)
       fun sigCap sigPtr hsig24 hsig_le hsig63 hsig_ne hsig_bnd => ?_)
   refine Entails.trans ?_ (sepExists_intro _ pad4)
@@ -1220,7 +1222,7 @@ private theorem pubKyber_wp_tail_ok
   · dsimp only [ProofLib.V4.V4CallSpec.pre, ProofLib.Arm64.V4.Bridges.mkV4GprSpec,
       matchGprList, pathDeserPre]
     apply pure_left_frame hPathGuard
-    sep_cancel; exact Entails.rfl
+    sep_cancel
   intro rets
   dsimp only [ProofLib.V4.V4CallSpec.post, ProofLib.Arm64.V4.Bridges.mkV4GprSpec, matchGprList]
   refine matchGprList0_elim fun hrets => ?_
@@ -1238,7 +1240,7 @@ private theorem pubKyber_wp_tail_ok
   · dsimp only [ProofLib.V4.V4CallSpec.pre, ProofLib.Arm64.V4.Bridges.mkV4GprSpec,
       matchGprList, dirPutStringDeserPre]
     apply pure_left_frame hPutGuard
-    sep_cancel; exact Entails.rfl
+    sep_cancel
   intro rets
   dsimp only [ProofLib.V4.V4CallSpec.post, ProofLib.Arm64.V4.Bridges.mkV4GprSpec, matchGprList]
   refine matchGprList0_elim fun hrets => ?_
@@ -1250,7 +1252,7 @@ private theorem pubKyber_wp_tail_ok
   simp only [beq_iff_eq, hdcap_bv_ne, ↓reduceIte]
   prog_steps_block
   refine forget_ptsTo_goal (addr := decPtr) (bs := decimalBytes recId.toNat)
-    (n := (decimalBytes recId.toNat).length) rfl (by sep_cancel; exact Entails.rfl) ?_
+    (n := (decimalBytes recId.toNat).length) rfl (by sep_cancel) ?_
   have hdec_merge : (ptsToUninit decPtr (decimalBytes recId.toNat).length ∗
       ptsToUninit (decPtr + BitVec.ofNat 64 (decimalBytes recId.toNat).length)
         (decCap - (decimalBytes recId.toNat).length)) =
@@ -1268,7 +1270,7 @@ private theorem pubKyber_wp_tail_ok
   · dsimp only [ProofLib.V4.V4CallSpec.pre, ProofLib.Arm64.V4.Bridges.mkV4GprSpec,
       matchGprList, rustDeallocDeserPre]
     apply pure_left_frame hD4G
-    sep_cancel; exact Entails.rfl
+    sep_cancel
   intro rets
   dsimp only [ProofLib.V4.V4CallSpec.post, ProofLib.Arm64.V4.Bridges.mkV4GprSpec, matchGprList]
   refine matchGprList0_elim fun hrets => ?_
@@ -1450,11 +1452,11 @@ private theorem pubKyber_wp_ok
     rw [ptsTo_append (by simp [hek_len])]; rfl
   rw [hpk_cons]
   rw [ptsToUninit_add (addr := sretPtr) (m := 8) (n := 40) (by decide +kernel)]
-  refine mat_uninit_goal (sretPtr + 8#64) 40 (by sep_cancel; exact Entails.rfl)
+  refine mat_uninit_goal (sretPtr + 8#64) 40 (by sep_cancel)
     fun sretPad40 hsretPad40 => ?_
   prog_inline; intro ab _
   prog_alloca_split (ab 0) into [8, 8, 24, 4, 20, 8, 8, 8, 8, 8, 8]
-  refine pull_pure_mid (φ := (ab 0).toNat + 112 ≤ 2 ^ 64) (by sep_cancel; exact Entails.rfl) fun hab112 => ?_
+  refine pull_pure_mid (φ := (ab 0).toNat + 112 ≤ 2 ^ 64) (by sep_cancel) fun hab112 => ?_
   prog_steps_block; prog_steps_block
   simp only [List.getElem_cons_zero,
     show (BitVec.zeroExtend 64 8#8 != 8#64) = false by decide +kernel,
@@ -1502,7 +1504,7 @@ private theorem pubKyber_wp_ok
   · dsimp only [ProofLib.V4.V4CallSpec.pre, ProofLib.Arm64.V4.Bridges.mkV4GprSpec,
       matchGprList, rdlAllocDeserPre]
     apply pure_left_frame hAlloc2G
-    sep_cancel; exact Entails.rfl
+    sep_cancel
   intro rets
   dsimp only [ProofLib.V4.V4CallSpec.post, ProofLib.Arm64.V4.Bridges.mkV4GprSpec, matchGprList]
   refine matchGprList1_elim fun ptr27 hrets => ?_
@@ -1545,7 +1547,7 @@ private theorem pubKyber_wp_ok
   · dsimp only [ProofLib.V4.V4CallSpec.pre, ProofLib.Arm64.V4.Bridges.mkV4GprSpec,
       matchGprList, rdlAllocDeserPre]
     apply pure_left_frame hAlloc3G
-    sep_cancel; exact Entails.rfl
+    sep_cancel
   intro rets
   dsimp only [ProofLib.V4.V4CallSpec.post, ProofLib.Arm64.V4.Bridges.mkV4GprSpec, matchGprList]
   refine matchGprList1_elim fun ptr20 hrets => ?_
@@ -1602,7 +1604,7 @@ private theorem pubKyber_wp_ok
         show ab 0 + 104#64 = ab 0 + 64#64 + 40#64 by bv_omega,
         hEnc64 (ab 0 + 64#64), hEnc64 (ab 0 + 64#64 + 8#64), hEnc64 (ab 0 + 64#64 + 16#64),
         hEnc64 (ab 0 + 64#64 + 24#64), hEnc64 (ab 0 + 64#64 + 32#64), hEnc64 (ab 0 + 64#64 + 40#64)]
-    sep_cancel; exact Entails.rfl
+    sep_cancel
   intro rets
   dsimp only [ProofLib.V4.V4CallSpec.post, ProofLib.Arm64.V4.Bridges.mkV4GprSpec, matchGprList]
   refine matchGprList1_elim fun _r4 hrets => ?_
@@ -1614,13 +1616,13 @@ private theorem pubKyber_wp_ok
   let rp4 := rp3 - poolAllocPhys 1637
   let rs4 := rs3 - poolAllocSlots6400 1637
   refine forget_ptsTo_goal (addr := ptr20) (bs := rec.signature) (n := 64) hsig_len
-    (by sep_cancel; exact Entails.rfl) ?_
+    (by sep_cancel) ?_
   have hD1G : ptr20 = ptr20 ∧ ptr20 ≠ 0#64 := ⟨rfl, hp20_ne⟩
   prog_ext_call (hDealloc ptr20 64 rp4 rs4)
   · dsimp only [ProofLib.V4.V4CallSpec.pre, ProofLib.Arm64.V4.Bridges.mkV4GprSpec,
       matchGprList, rustDeallocDeserPre]
     apply pure_left_frame hD1G
-    sep_cancel; exact Entails.rfl
+    sep_cancel
   intro rets
   dsimp only [ProofLib.V4.V4CallSpec.post, ProofLib.Arm64.V4.Bridges.mkV4GprSpec, matchGprList]
   refine matchGprList0_elim fun hrets => ?_
@@ -1629,13 +1631,13 @@ private theorem pubKyber_wp_ok
   prog_steps_block
   -- Block 24: dealloc(ptr27, 1569, 1)
   refine forget_ptsTo_goal (addr := ptr27) (bs := rec.publicKey) (n := 1569) hpk_len
-    (by sep_cancel; exact Entails.rfl) ?_
+    (by sep_cancel) ?_
   have hD2G : ptr27 = ptr27 ∧ ptr27 ≠ 0#64 := ⟨rfl, hp27_ne⟩
   prog_ext_call (hDealloc ptr27 1569 rp4 rs4)
   · dsimp only [ProofLib.V4.V4CallSpec.pre, ProofLib.Arm64.V4.Bridges.mkV4GprSpec,
       matchGprList, rustDeallocDeserPre]
     apply pure_left_frame hD2G
-    sep_cancel; exact Entails.rfl
+    sep_cancel
   intro rets
   dsimp only [ProofLib.V4.V4CallSpec.post, ProofLib.Arm64.V4.Bridges.mkV4GprSpec, matchGprList]
   refine matchGprList0_elim fun hrets => ?_
@@ -1644,21 +1646,21 @@ private theorem pubKyber_wp_ok
   prog_steps_block; prog_steps_block
   -- Block 25: dealloc(ptr26, 1568, 1) + forget ab 0 + 40 and ab 0 + 64..112
   refine forget_ptsTo_goal (addr := ptr26) (bs := ekRaw) (n := 1568) hek_len
-    (by sep_cancel; exact Entails.rfl) ?_
+    (by sep_cancel) ?_
   refine forget_ptsTo_goal (addr := ab 0 + 40#64) (bs := le32 rec.id) (n := 4) hle32_len
-    (by sep_cancel; exact Entails.rfl) ?_
-  refine forget_u64_goal (addr := ab 0 + 64#64) (by sep_cancel; exact Entails.rfl) ?_
-  refine forget_u64_goal (addr := ab 0 + 64#64 + 8#64) (by sep_cancel; exact Entails.rfl) ?_
-  refine forget_u64_goal (addr := ab 0 + 64#64 + 16#64) (by sep_cancel; exact Entails.rfl) ?_
-  refine forget_u64_goal (addr := ab 0 + 64#64 + 24#64) (by sep_cancel; exact Entails.rfl) ?_
-  refine forget_u64_goal (addr := ab 0 + 64#64 + 32#64) (by sep_cancel; exact Entails.rfl) ?_
-  refine forget_u64_goal (addr := ab 0 + 64#64 + 40#64) (by sep_cancel; exact Entails.rfl) ?_
+    (by sep_cancel) ?_
+  refine forget_u64_goal (addr := ab 0 + 64#64) (by sep_cancel) ?_
+  refine forget_u64_goal (addr := ab 0 + 64#64 + 8#64) (by sep_cancel) ?_
+  refine forget_u64_goal (addr := ab 0 + 64#64 + 16#64) (by sep_cancel) ?_
+  refine forget_u64_goal (addr := ab 0 + 64#64 + 24#64) (by sep_cancel) ?_
+  refine forget_u64_goal (addr := ab 0 + 64#64 + 32#64) (by sep_cancel) ?_
+  refine forget_u64_goal (addr := ab 0 + 64#64 + 40#64) (by sep_cancel) ?_
   have hD3G : ptr26 = ptr26 ∧ ptr26 ≠ 0#64 := ⟨rfl, hp26_ne⟩
   prog_ext_call (hDealloc ptr26 1568 rp4 rs4)
   · dsimp only [ProofLib.V4.V4CallSpec.pre, ProofLib.Arm64.V4.Bridges.mkV4GprSpec,
       matchGprList, rustDeallocDeserPre]
     apply pure_left_frame hD3G
-    sep_cancel; exact Entails.rfl
+    sep_cancel
   intro rets
   dsimp only [ProofLib.V4.V4CallSpec.post, ProofLib.Arm64.V4.Bridges.mkV4GprSpec, matchGprList]
   refine matchGprList0_elim fun hrets => ?_

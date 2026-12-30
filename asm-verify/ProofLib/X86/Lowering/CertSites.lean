@@ -14,6 +14,9 @@ public import ProofLib.X86.Lowering.CertDefs
 import ProofLib.X86.Lowering.CertLemmas
 import ProofLib.X86.Lowering.CertAluMem
 import ProofLib.X86.Lowering.CertShiftMisc
+import ProofLib.X86.Lowering.CertAvxBase
+import ProofLib.X86.Lowering.CertAvxMem
+import ProofLib.X86.Lowering.CertAvx
 import ProofLib.X86.V4.L0Machine
 import ProofLib.X86.Lowering.RulesSimd
 import ProofLib.X86.Logic.Hoare
@@ -2805,6 +2808,14 @@ private theorem disp32MemInfo_isNondetHw (info : Disp32MemInfo) (disp : BitVec 6
     (info.mkInstr disp).isNondetHw = false := by
   unfold Disp32MemInfo.mkInstr; cases info.op <;> rfl
 
+private theorem disp32MemInfo_mayUndefGprHi32 (info : Disp32MemInfo) (disp : BitVec 64) :
+    (info.mkInstr disp).mayUndefGprHi32 = false := by
+  unfold Disp32MemInfo.mkInstr; cases info.op <;> rfl
+
+private theorem disp32MemInfo_isLdmxcsr (info : Disp32MemInfo) (disp : BitVec 64) :
+    X86.isLdmxcsr (info.mkInstr disp) = false := by
+  unfold Disp32MemInfo.mkInstr; cases info.op <;> rfl
+
 /-- Soundness of `stepRelocDisp32Insn?` (`.abs32sDisp` and `.pc32Load` relocated memory instructions). -/
 public theorem stepRelocDisp32Insn?_sound (ctx : X86L1Ctx x86V4Arch)
     {pc disp : BitVec 64} {bs : List (BitVec 8)} {symId : SymId} {info : Disp32MemInfo}
@@ -2875,7 +2886,7 @@ public theorem stepRelocDisp32Insn?_sound (ctx : X86L1Ctx x86V4Arch)
             ((m.shift (nA + 1 + tail.length)).set (.gpr info.dstGpr) 0).toMap
             (aOps ++ (.load mw 0 :: tail)) := by
         intro mw tail resOf extraOf hExLen hTail hTop hExec
-        refine cert_l1_mem_load_undef ctx (mw := mw) (tail := tail) hext hpos hle15 hdec (hdet := disp32MemInfo_isNondetHw info disp) fun rb env k hG hag => ?_
+        refine cert_l1_mem_load_undef ctx (mw := mw) (tail := tail) hext hpos hle15 hdec (hdet := disp32MemInfo_isNondetHw info disp) (hnoHi32 := disp32MemInfo_mayUndefGprHi32 info disp) (hnoLdmxcsr := disp32MemInfo_isLdmxcsr info disp) fun rb env k hG hag => ?_
         obtain ⟨eff, xsA, hXsLen, hWpA, hEffS⟩ := hEvalAddr rb env k (.load mw 0 :: tail) hG hag
         refine ⟨eff, xsA, hWpA, fun memBs hMemLen => ⟨rb.writeReg64 info.dstGpr (resOf memBs), 0#16, X86.RFlagsMask.none,
           fun s hRun hRipS hRb hCan hRead => by
@@ -2998,7 +3009,7 @@ public theorem stepRelocDisp32Insn?_sound (ctx : X86L1Ctx x86V4Arch)
         obtain ⟨eff, xsA, hXsLen, hWpA, hEffS⟩ := hEvalAddr rb env k [] hG hag
         simp only [List.append_nil, cert_wpOps_nil] at hWpA; rw [hWpA]
         refine reaches_lift_det
-          (X86.reaches_step_pure_det (rb' := rb.writeReg64 info.dstGpr eff) hext hpos hle15 hdec (hdet := disp32MemInfo_isNondetHw info disp) fun s hRun hRipS hRb => by
+          (X86.reaches_step_pure_det (rb' := rb.writeReg64 info.dstGpr eff) hext hpos hle15 hdec (hdet := disp32MemInfo_isNondetHw info disp) (hnoHi32 := disp32MemInfo_mayUndefGprHi32 info disp) fun s hRun hRipS hRb => by
             (simp only [Disp32MemInfo.mkInstr, hOp]; dsimp only [X86.execInstPure, X86.execInstWithSvc]; simp [(hEffS s hRipS hRb).1,
               X86.CpuState.writeRegSize, X86.CpuState.writeReg64, X86.EvalResult.pure, hRun, hRipS, ← hRb,
               X86Regs.ofState, X86.CpuState.setRip, X86Regs.writeReg64]))
@@ -3009,7 +3020,7 @@ public theorem stepRelocDisp32Insn?_sound (ctx : X86L1Ctx x86V4Arch)
         let res64 := (eff.truncate 32).zeroExtend 64; rw [hWpA]
         simp only [cert_wpOps_pure_cons, CorePureOp.isDiv, envGetList, evalCorePureOp, argAt, Val.asInt, cert_wpOps_nil]
         refine reaches_lift_det
-          (X86.reaches_step_pure_det (rb' := rb.writeReg64 info.dstGpr res64) hext hpos hle15 hdec (hdet := disp32MemInfo_isNondetHw info disp) fun s hRun hRipS hRb => by
+          (X86.reaches_step_pure_det (rb' := rb.writeReg64 info.dstGpr res64) hext hpos hle15 hdec (hdet := disp32MemInfo_isNondetHw info disp) (hnoHi32 := disp32MemInfo_mayUndefGprHi32 info disp) fun s hRun hRipS hRb => by
             (simp only [Disp32MemInfo.mkInstr, hOp]; dsimp only [X86.execInstPure, X86.execInstWithSvc]; simp [(hEffS s hRipS hRb).1,
               X86.CpuState.writeRegSize, X86.CpuState.writeReg32, X86.EvalResult.pure, hRun, hRipS, ← hRb,
               X86Regs.ofState, X86.CpuState.setRip, X86Regs.writeReg64, res64]))
@@ -3042,7 +3053,7 @@ public theorem stepRelocDisp32Insn?_sound (ctx : X86L1Ctx x86V4Arch)
         refine ⟨pc + BitVec.ofNat 64 bs.length, rb.writeXmm info.dstXmm v128,
           ([.v128 v128, .bool true, .int .w64 0#64, .int .w64 (eff &&& 15#64), .int .w64 15#64, .int .w64 eff] ++ xsA) ++ env,
           cert_reaches_strip_agreeExcept
-            (X86.Reaches.step_mem_read (nextPc := pc + BitVec.ofNat 64 bs.length) (q := dq) (rb := rb) (rb' := rb.writeXmm info.dstXmm v128) hext hpos hle15 hdec (hdet := disp32MemInfo_isNondetHw info disp)
+            (X86.Reaches.step_mem_read (nextPc := pc + BitVec.ofNat 64 bs.length) (q := dq) (rb := rb) (rb' := rb.writeXmm info.dstXmm v128) hext hpos hle15 hdec (hdet := disp32MemInfo_isNondetHw info disp) (hnoHi32 := disp32MemInfo_mayUndefGprHi32 info disp) (hnoLdmxcsr := disp32MemInfo_isLdmxcsr info disp)
               fun s hRun hRipS hRb hCan hRead => by
                 have hCan16 : s.mem.canRead eff 16 = true := by simpa [hMemLen] using hCan
                 have hR128 : s.mem.read128 eff = v128 := cert_read128_of_memBs (by simpa [MemW.bytes] using hMemLen) hRead
@@ -3055,7 +3066,7 @@ public theorem stepRelocDisp32Insn?_sound (ctx : X86L1Ctx x86V4Arch)
           cert_envAgrees_xmm hag (by simp [hXsLen]) rfl, rfl⟩
       · -- sseMovupsLoad
         unpack_step
-        refine cert_l1_mem_load_undef ctx (mw := .w128) (tail := []) hext hpos hle15 hdec (hdet := disp32MemInfo_isNondetHw info disp) fun rb env k hG hag => ?_
+        refine cert_l1_mem_load_undef ctx (mw := .w128) (tail := []) hext hpos hle15 hdec (hdet := disp32MemInfo_isNondetHw info disp) (hnoHi32 := disp32MemInfo_mayUndefGprHi32 info disp) (hnoLdmxcsr := disp32MemInfo_isLdmxcsr info disp) fun rb env k hG hag => ?_
         obtain ⟨eff, xsA, hXsLen, hWpA, hEffS⟩ := hEvalAddr rb env k [.load .w128 0] hG hag
         refine ⟨eff, xsA, hWpA, fun memBs hMemLen => ?_⟩
         let v128 := AsmCore.word128OfBytesLE memBs 0
@@ -3120,20 +3131,41 @@ private theorem disp32ExtInfo_isNondetHw (info : Disp32ExtInfo) (disp : BitVec 6
   unfold Disp32ExtInfo.mkInstr
   cases info.op with
   | aluMemReg _ _ b | cmpxchgMem _ b | aluMemImm _ _ _ b => cases b <;> rfl
+  | vexPermMem op _ => cases op <;> rfl
+  | _ => rfl
+
+private theorem disp32ExtInfo_mayUndefGprHi32 (info : Disp32ExtInfo) (disp : BitVec 64) :
+    (info.mkInstr disp).mayUndefGprHi32 = false := by
+  unfold Disp32ExtInfo.mkInstr
+  cases info.op with
+  | aluMemReg _ _ b | aluMemImm _ _ _ b => cases b <;> rfl
+  | cmpxchgMem sz b => cases b <;> cases sz <;> rfl
+  | vexPermMem op _ => cases op <;> rfl
+  | _ => rfl
+
+private theorem disp32ExtInfo_isLdmxcsr (info : Disp32ExtInfo) (disp : BitVec 64) :
+    X86.isLdmxcsr (info.mkInstr disp) = false := by
+  unfold Disp32ExtInfo.mkInstr
+  cases info.op with
+  | aluMemReg _ _ b | cmpxchgMem _ b | aluMemImm _ _ _ b => cases b <;> rfl
+  | vexPermMem op _ => cases op <;> rfl
   | _ => rfl
 
 set_option maxHeartbeats 1200000 in
 public theorem stepRelocDisp32ExtInsn?_sound (ctx : X86L1Ctx x86V4Arch)
+    {cpu : Option X86.CpuProfile} {reqCpu : X86CpuReq}
     {pc disp : BitVec 64} {bs : List (BitVec 8)} {symId : SymId} {info : Disp32ExtInfo}
     {m mNext : SymLocs} {rspAllocaOff? : Option Int} {nPush : Nat} {expOps : List Op}
     (hext : ctx.runCfg.prog.externAt? pc = none) (hpos : 1 ≤ bs.length) (hle15 : bs.length ≤ 15)
     (hdec : X86.decode bs = some (info.mkInstr disp, bs.length))
     (hDisp : if info.ripRel then pc + BitVec.ofNat 64 bs.length + disp = ctx.envCtx.symAddr symId
              else disp = ctx.envCtx.symAddr symId)
-    (hStep : stepRelocDisp32ExtInsn? ctx.lm m rspAllocaOff? symId info = some (expOps, nPush, mNext)) :
-    X86L1StepSimG ctx (X86.codeAt pc bs) pc
+    (hcpu : reqCpu.holds cpu)
+    (hStep : stepRelocDisp32ExtInsn? ctx.lm m rspAllocaOff? symId info reqCpu = some (expOps, nPush, mNext)) :
+    X86L1StepSimG ctx (X86.codeAt pc bs ∗ cpuRes cpu) pc
       (fun rb _ => ∀ off, rspAllocaOff? = some off → rb.readReg64 .rsp = ctx.ab 0 + BitVec.ofInt 64 off)
       (fun pc' _ _ => pc' = pc + BitVec.ofNat 64 bs.length) m.toMap mNext.toMap expOps := by
+  have hStepOrig := hStep
   unfold stepRelocDisp32ExtInsn? at hStep
   cases hAddr : (if info.ripRel then some ([.pure (.symAddr symId 0) []], 1)
                  else memAddrSymOps m rspAllocaOff? symId info.base? info.index?) with
@@ -3167,6 +3199,18 @@ public theorem stepRelocDisp32ExtInsn?_sound (ctx : X86L1Ctx x86V4Arch)
               evalCorePureOp, hSym, show BitVec.ofInt 64 0 = 0#64 from rfl, BitVec.add_zero]
           · unfold X86.evalAddr; rw [show (info.mkAddr disp).seg = .none from rfl]
             simp [X86.evalEffectiveOffset, Disp32ExtInfo.mkAddr, hRip, hRipS, hDisp]
+      let isAvxOp : Bool := match info.op with
+        | .sseMovqLoad | .ssePackedIntMem _ | .ssePackedIntExtMem _
+        | .vexMoveLoad _ _ | .vexMoveStore _ _ | .vexBitwiseMem _ _
+        | .vexPackedIntMem _ _ | .vexPackedIntExtMem _ _ | .vexBlendImmMem _ _ _
+        | .vexBroadcastMem _ _ | .vexPermMem _ _ | .vexTestMem _ => true
+        | _ => false
+      if hAvx : isAvxOp = true then
+        exact stepRelocDisp32ExtAvx?_sound ctx hext hpos hle15 hdec hcpu hAddr hStepOrig
+          (fun rb env rest k hG hag => hEvalAddr rb env k rest hG hag)
+          (by dsimp only [isAvxOp] at hAvx; cases hOp' : info.op <;> simp [hOp'] at hAvx ⊢)
+      else
+      refine l1Step_frame_codeCtx ?_
       -- Helper for direct store steps
       have hLiftStore : ∀ (mw : MemW) (pre : List Op) (vAddr vVal : VarId), expOps = aOps ++ (pre ++ [.store mw vAddr vVal]) → mNext = m.shift (nA + pre.length) →
           (∀ (rb : X86Regs) (env xsA : List Val) (eff : BitVec 64) (k : List Val → X86.SepProp),
@@ -3189,7 +3233,7 @@ public theorem stepRelocDisp32ExtInsn?_sound (ctx : X86L1Ctx x86V4Arch)
         have hStepR : X86.Reaches ctx.runCfg pc (X86.codeAt pc bs ∗ X86.regsOwn rb ∗ X86.ptsToUninit eff mw.bytes)
             (fun pc' => ⌜pc' = pc + BitVec.ofNat 64 bs.length⌝ ∗ X86.regsOwn rb ∗ X86.ptsTo eff .full (Val.encodeLE mw vStore)) := by
           rw [← Val.encodeLE_length mw vStore]
-          exact cert_reaches_strip_agreeExcept (X86.Reaches.step_mem_write_uninit hext hpos hle15 hdec (hdet := disp32ExtInfo_isNondetHw info disp) fun s h1 h2 h3 h4 => by
+          exact cert_reaches_strip_agreeExcept (X86.Reaches.step_mem_write_uninit hext hpos hle15 hdec (hdet := disp32ExtInfo_isNondetHw info disp) (hnoHi32 := disp32ExtInfo_mayUndefGprHi32 info disp) (hnoLdmxcsr := disp32ExtInfo_isLdmxcsr info disp) fun s h1 h2 h3 h4 => by
             have ⟨a1, a2, a3, am, a4, a5, a6, a7, a8⟩ := hev s h1 h2 h3 (by simpa [Val.encodeLE_length] using h4)
             exact ⟨a1, a2, a3, fun a => am ▸ X86.mem_writeBytes_perm s.mem _ _ a, fun a => am ▸ X86.mem_writeBytes_anon s.mem _ _ a, fun i hi => am ▸ X86.mem_writeBytes_in s.mem _ _ hBound i hi, fun a ho => am ▸ X86.mem_writeBytes_cells_out s.mem _ _ hBound ho, a4, a5, a6, a7, a8⟩)
         exact reaches_lift_store hStepR (by rw [← hYsLen]; exact x86EnvAgrees_push_list hag ys) rfl
@@ -3234,12 +3278,12 @@ public theorem stepRelocDisp32ExtInsn?_sound (ctx : X86L1Ctx x86V4Arch)
         rw [hW] at hWr; dsimp only at hWr; obtain ⟨xsW, hXsWLen, hWpW, hGetNew⟩ := hWr
         let res64 := certRes64 (rb.readReg64 info.regGpr) sz vW
         refine ⟨pc + BitVec.ofNat 64 bs.length, rb.writeReg64 info.regGpr res64, xsW ++ pfx1 ++ env,
-          cert_reaches_strip_agreeExcept (X86.Reaches.step_mem_read hext hpos hle15 hdec (hdet := disp32ExtInfo_isNondetHw info disp) fun s hRun hRipS hRb hCan hRead => hExec s rb eff vW hRun hRipS hRb (hEffS s hRipS hRb) (hReadMem s.mem eff (by rwa [hMemLen] at hCan) hRead)),
+          cert_reaches_strip_agreeExcept (X86.Reaches.step_mem_read hext hpos hle15 hdec (hdet := disp32ExtInfo_isNondetHw info disp) (hnoHi32 := disp32ExtInfo_mayUndefGprHi32 info disp) (hnoLdmxcsr := disp32ExtInfo_isLdmxcsr info disp) fun s hRun hRipS hRb hCan hRead => hExec s rb eff vW hRun hRipS hRb (hEffS s hRipS hRb) (hReadMem s.mem eff (by rwa [hMemLen] at hCan) hRead)),
           by simpa [pfx1, List.append_assoc, cert_wpOps_nil] using X86.Entails.of_eq hWpW, ?_, rfl⟩
         change x86EnvAgrees (((m.shift (nA + 1 + nW)).killAll []).setMany [(.gpr info.regGpr, vNew)]).toMap _ _
         refine cert_envAgrees_killAll_setMany (ks := []) hag (by simp [hXsWLen, hPfx1Len]; omega)
           (fun l v hm => by simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hm; rcases hm with ⟨rfl, rfl⟩; rw [List.append_assoc, hGetNew]; simp [x86LocEnv, X86Regs.readReg64, X86Regs.writeReg64, res64])
-          (fun l hNotU _ => by cases l with | gpr r => simp [x86LocEnv, cert_readReg64_writeReg64_ne (r := r) (d := info.regGpr) (fun he => by subst he; simp at hNotU)] | xmm _ => rfl | flag f => cases f <;> rfl)
+          (fun l hNotU _ => by cases l with | gpr r => simp [x86LocEnv, cert_readReg64_writeReg64_ne (r := r) (d := info.regGpr) (fun he => by subst he; simp at hNotU)] | xmm _ | ymmHi _ => rfl | flag f => cases f <;> rfl)
       cases hOp : info.op with
       | movStore64 =>
           rw [hOp] at hStep; dsimp only at hStep; split_step; rename_i vS hLkS; unpack_step
@@ -3293,7 +3337,7 @@ public theorem stepRelocDisp32ExtInsn?_sound (ctx : X86L1Ctx x86V4Arch)
           refine reaches_lift_load fun dq memBs hMemLen => ?_
           let v128 := AsmCore.word128OfBytesLE memBs 0
           refine ⟨pc + BitVec.ofNat 64 bs.length, rb.writeXmm info.regXmm v128, .v128 v128 :: .int .w64 eff :: (xsA ++ env),
-            cert_reaches_strip_agreeExcept (X86.Reaches.step_mem_read hext hpos hle15 hdec (hdet := disp32ExtInfo_isNondetHw info disp) fun s hRun hRipS hRb hCan hRead => by
+            cert_reaches_strip_agreeExcept (X86.Reaches.step_mem_read hext hpos hle15 hdec (hdet := disp32ExtInfo_isNondetHw info disp) (hnoHi32 := disp32ExtInfo_mayUndefGprHi32 info disp) (hnoLdmxcsr := disp32ExtInfo_isLdmxcsr info disp) fun s hRun hRipS hRb hCan hRead => by
               have hLen16 : memBs.length = 16 := by simpa [MemW.bytes] using hMemLen
               have hAlF : (X86.SseMoveKind.movdqu == .movaps || X86.SseMoveKind.movdqu == .movdqa) = false := rfl
               (simp only [Disp32ExtInfo.mkInstr, hOp]; dsimp only [X86.execInstPure, X86.execInstWithSvc]; simp [X86.evalSseMove128, hAlF, X86.readXmmRm128, X86.readMem128, hEffS s hRipS hRb, hLen16 ▸ hCan, cert_read128_of_memBs hLen16 hRead, Bool.not_true, Bool.false_eq_true, ↓reduceIte, X86.EvalResult.pure, X86.CpuState.setRip, X86.CpuState.writeXmm, X86Regs.writeXmm, hRun, hRipS, ← hRb, X86Regs.ofState, v128])),
@@ -3307,7 +3351,7 @@ public theorem stepRelocDisp32ExtInsn?_sound (ctx : X86L1Ctx x86V4Arch)
           refine reaches_lift_load fun dq memBs hMemLen => ?_
           let v128 := AsmCore.word128OfBytesLE memBs 0
           refine ⟨pc + BitVec.ofNat 64 bs.length, rb.writeXmm info.regXmm v128, .v128 v128 :: .bool (eff &&& 15#64 == 0#64) :: .int .w64 0#64 :: .int .w64 (eff &&& 15#64) :: .int .w64 15#64 :: .int .w64 eff :: (xsA ++ env),
-            cert_reaches_strip_agreeExcept (X86.Reaches.step_mem_read hext hpos hle15 hdec (hdet := disp32ExtInfo_isNondetHw info disp) fun s hRun hRipS hRb hCan hRead => by
+            cert_reaches_strip_agreeExcept (X86.Reaches.step_mem_read hext hpos hle15 hdec (hdet := disp32ExtInfo_isNondetHw info disp) (hnoHi32 := disp32ExtInfo_mayUndefGprHi32 info disp) (hnoLdmxcsr := disp32ExtInfo_isLdmxcsr info disp) fun s hRun hRipS hRb hCan hRead => by
               have hLen16 : memBs.length = 16 := by simpa [MemW.bytes] using hMemLen
               have hAlT : (X86.SseMoveKind.movdqa == .movaps || X86.SseMoveKind.movdqa == .movdqa) = true := rfl
               (simp only [Disp32ExtInfo.mkInstr, hOp]; dsimp only [X86.execInstPure, X86.execInstWithSvc]; simp [X86.evalSseMove128, hAlT, X86.readXmmRm128, X86.readMem128, hEffS s hRipS hRb, show (eff &&& 0xf#64) = 0#64 from beq_iff_eq.mp hAl, bne_self_eq_false, hLen16 ▸ hCan, cert_read128_of_memBs hLen16 hRead, X86.EvalResult.pure, X86.CpuState.setRip, X86.CpuState.writeXmm, X86Regs.writeXmm, hRun, hRipS, ← hRb, X86Regs.ofState, v128])),
@@ -3335,7 +3379,7 @@ public theorem stepRelocDisp32ExtInsn?_sound (ctx : X86L1Ctx x86V4Arch)
           have hStepR : X86.Reaches ctx.runCfg pc (X86.codeAt pc bs ∗ X86.regsOwn rb ∗ X86.ptsToUninit eff (MemW.w128).bytes)
               (fun pc' => ⌜pc' = pc + BitVec.ofNat 64 bs.length⌝ ∗ X86.regsOwn rb ∗ X86.ptsTo eff .full (Val.encodeLE .w128 (.v128 (rb.readXmm info.regXmm)))) := by
             rw [← Val.encodeLE_length .w128 (.v128 (rb.readXmm info.regXmm))]
-            exact cert_reaches_strip_agreeExcept (X86.Reaches.step_mem_write_uninit hext hpos hle15 hdec (hdet := disp32ExtInfo_isNondetHw info disp) fun s hRun hRipS hRb hCan => by
+            exact cert_reaches_strip_agreeExcept (X86.Reaches.step_mem_write_uninit hext hpos hle15 hdec (hdet := disp32ExtInfo_isNondetHw info disp) (hnoHi32 := disp32ExtInfo_mayUndefGprHi32 info disp) (hnoLdmxcsr := disp32ExtInfo_isLdmxcsr info disp) fun s hRun hRipS hRb hCan => by
               have hAlT1 : (X86.SseMoveKind.movdqa == .movaps || X86.SseMoveKind.movdqa == .movdqa) = true := rfl
               have hAlT2 : (X86.SseMoveKind.movaps == .movaps || X86.SseMoveKind.movaps == .movdqa) = true := rfl
               (simp only [Disp32ExtInfo.mkInstr, hOp]; dsimp only [X86.execInstPure, X86.execInstWithSvc]; simp only [X86.evalSseMove128, hAlT1, hAlT2, X86.readXmmRm128, X86.writeMem128, hEffS s hRipS hRb, show (eff &&& 0xf#64) = 0#64 from beq_iff_eq.mp hAl, bne_self_eq_false, Bool.and_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte, show s.mem.canWrite eff 16 = true by simpa [Val.encodeLE_length] using hCan, show s.readXmm info.regXmm = rb.readXmm info.regXmm by rw [← hRb]; rfl, X86.mem_write128_eq_writeBytes s.mem eff _, X86.EvalResult.pure, X86.CpuState.setRip, X86.CpuState.setMem, hRun, hRipS])
@@ -3359,7 +3403,7 @@ public theorem stepRelocDisp32ExtInsn?_sound (ctx : X86L1Ctx x86V4Arch)
           refine ⟨pc + BitVec.ofNat 64 bs.length, rb.writeXmm info.regXmm vOut, .v128 vOut :: (ysLoad ++ env), ?_,
             by change wpOps x86V4Arch ctx.lm ctx.envCtx ctx.v4Cfg ctx.ab ctx.onExit [.isaRaw (sseBitRawIdV4 sop) [vD + nA + 5, 0]] (ysLoad ++ env) k ⊢ _; simpa [cert_wpOps_nil] using hRawWp,
             by simpa [List.cons_append] using cert_envAgrees_xmm hag (n := nA + 6) (xs := .v128 vOut :: ysLoad) (by simp [hYsLen]) rfl, rfl⟩
-          exact cert_reaches_strip_agreeExcept (X86.Reaches.step_mem_read hext hpos hle15 hdec (hdet := disp32ExtInfo_isNondetHw info disp) fun s hRun hRipS hRb hCan hRead => by
+          exact cert_reaches_strip_agreeExcept (X86.Reaches.step_mem_read hext hpos hle15 hdec (hdet := disp32ExtInfo_isNondetHw info disp) (hnoHi32 := disp32ExtInfo_mayUndefGprHi32 info disp) (hnoLdmxcsr := disp32ExtInfo_isLdmxcsr info disp) fun s hRun hRipS hRb hCan hRead => by
             have hLen16 : memBs.length = 16 := by simpa [MemW.bytes] using hMemLen
             have hRm : X86.readXmmRm128 s (.mem (info.mkAddr disp)) bs.length true = .ok v128 := by simp [X86.readXmmRm128, X86.readMem128, hEffS s hRipS hRb, show (eff &&& 0xf#64) = 0#64 from beq_iff_eq.mp hAl, bne_self_eq_false, Bool.and_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hLen16 ▸ hCan, cert_read128_of_memBs hLen16 hRead, v128]
             subst hRb; cases sop <;> (simp only [Disp32ExtInfo.mkInstr, hOp]; dsimp only [X86.execInstPure, X86.execInstWithSvc]; simp [X86.evalSseBitwise, evalSseBitV4, hRm, X86.EvalResult.pure, hRun, hRipS, X86Regs.ofState, X86.CpuState.setRip, X86.CpuState.writeXmm, X86.CpuState.readXmm, X86Regs.writeXmm, X86Regs.readXmm, vOut]))
@@ -3386,7 +3430,7 @@ public theorem stepRelocDisp32ExtInsn?_sound (ctx : X86L1Ctx x86V4Arch)
                   · have hCmpEq : op = .cmp := by cases op <;> first | rfl | exact absurd hIsCmp (by decide)
                     subst hCmpEq; simp only [show (X86.AluOp.cmp == .cmp) = true from rfl, ↓reduceIte] at hStep; unpack_step
                     rw [show aOps ++ [.load (opSizeMemW sz) 0] ++ tOps ++ cOps = aOps ++ (.load (opSizeMemW sz) 0 :: (tOps ++ cOps)) by simp [List.append_assoc]]
-                    refine cert_l1_mem_load_undef ctx (mw := opSizeMemW sz) hext hpos hle15 hdec (hdet := disp32ExtInfo_isNondetHw info disp) fun rb env k hG hag => ?_
+                    refine cert_l1_mem_load_undef ctx (mw := opSizeMemW sz) hext hpos hle15 hdec (hdet := disp32ExtInfo_isNondetHw info disp) (hnoHi32 := disp32ExtInfo_mayUndefGprHi32 info disp) (hnoLdmxcsr := disp32ExtInfo_isLdmxcsr info disp) fun rb env k hG hag => ?_
                     obtain ⟨eff, xsA, hXsLen, hWpA, hEffS⟩ := hEvalAddr rb env k (.load (opSizeMemW sz) 0 :: (tOps ++ cOps)) hG hag
                     refine ⟨eff, xsA, hWpA, fun memBs hMemLen => ?_⟩
                     obtain ⟨bW, hValDec, hReadMem⟩ := cert_decodeLE_readOpSize hMemLen
@@ -3408,7 +3452,7 @@ public theorem stepRelocDisp32ExtInsn?_sound (ctx : X86L1Ctx x86V4Arch)
                   · simp only [hIsCmp, Bool.false_eq_true, ↓reduceIte] at hStep
                     generalize hW : writeGprSizeOps sz (vD + nA + 1 + nT + nC) vRes = wTup at hStep; rcases wTup with ⟨wOps, nW, vNew⟩; unpack_step
                     rw [show aOps ++ [.load (opSizeMemW sz) 0] ++ tOps ++ cOps ++ wOps = aOps ++ (.load (opSizeMemW sz) 0 :: (tOps ++ cOps ++ wOps)) by simp [List.append_assoc]]
-                    refine cert_l1_mem_load_undef ctx (mw := opSizeMemW sz) hext hpos hle15 hdec (hdet := disp32ExtInfo_isNondetHw info disp) fun rb env k hG hag => ?_
+                    refine cert_l1_mem_load_undef ctx (mw := opSizeMemW sz) hext hpos hle15 hdec (hdet := disp32ExtInfo_isNondetHw info disp) (hnoHi32 := disp32ExtInfo_mayUndefGprHi32 info disp) (hnoLdmxcsr := disp32ExtInfo_isLdmxcsr info disp) fun rb env k hG hag => ?_
                     obtain ⟨eff, xsA, hXsLen, hWpA, hEffS⟩ := hEvalAddr rb env k (.load (opSizeMemW sz) 0 :: (tOps ++ cOps ++ wOps)) hG hag
                     refine ⟨eff, xsA, hWpA, fun memBs hMemLen => ?_⟩
                     obtain ⟨bW, hValDec, hReadMem⟩ := cert_decodeLE_readOpSize hMemLen
@@ -3448,7 +3492,7 @@ public theorem stepRelocDisp32ExtInsn?_sound (ctx : X86L1Ctx x86V4Arch)
             | some cTup =>
                 rcases cTup with ⟨cOps, nC, _, vCf, vPf, vZf, vSf, vOf⟩; rw [hC] at hStep; unpack_step
                 rw [show aOps ++ [.load (opSizeMemW sz) 0] ++ bOps ++ cOps = aOps ++ (.load (opSizeMemW sz) 0 :: (bOps ++ cOps)) by simp [List.append_assoc]]
-                refine cert_l1_mem_load_undef ctx (mw := opSizeMemW sz) hext hpos hle15 hdec (hdet := disp32ExtInfo_isNondetHw info disp) fun rb env k hG hag => ?_
+                refine cert_l1_mem_load_undef ctx (mw := opSizeMemW sz) hext hpos hle15 hdec (hdet := disp32ExtInfo_isNondetHw info disp) (hnoHi32 := disp32ExtInfo_mayUndefGprHi32 info disp) (hnoLdmxcsr := disp32ExtInfo_isLdmxcsr info disp) fun rb env k hG hag => ?_
                 obtain ⟨eff, xsA, hXsLen, hWpA, hEffS⟩ := hEvalAddr rb env k (.load (opSizeMemW sz) 0 :: (bOps ++ cOps)) hG hag
                 refine ⟨eff, xsA, hWpA, fun memBs hMemLen => ?_⟩
                 obtain ⟨aW, hValDec, hReadMem⟩ := cert_decodeLE_readOpSize hMemLen
@@ -3476,7 +3520,7 @@ public theorem stepRelocDisp32ExtInsn?_sound (ctx : X86L1Ctx x86V4Arch)
             | some cTup =>
                 rcases cTup with ⟨cOps, nC, _, vCf, vPf, vZf, vSf, vOf⟩; rw [hC] at hStep; unpack_step
                 rw [show aOps ++ bOps ++ [.rmwAtm rop (opSizeMemW sz) .seqCst nB vb] ++ cOps = (aOps ++ bOps) ++ (.rmwAtm rop (opSizeMemW sz) .seqCst nB vb :: cOps) by simp [List.append_assoc]]
-                refine cert_l1_mem_rmw_undef ctx (mw := opSizeMemW sz) hext hpos hle15 hdec (hdet := disp32ExtInfo_isNondetHw info disp) fun rb env k hG hag => ?_
+                refine cert_l1_mem_rmw_undef ctx (mw := opSizeMemW sz) hext hpos hle15 hdec (hdet := disp32ExtInfo_isNondetHw info disp) (hnoHi32 := disp32ExtInfo_mayUndefGprHi32 info disp) (hnoLdmxcsr := disp32ExtInfo_isLdmxcsr info disp) fun rb env k hG hag => ?_
                 obtain ⟨eff, xsA, hXsLen, hWpA, hEffS⟩ := hEvalAddr rb env k (bOps ++ (.rmwAtm rop (opSizeMemW sz) .seqCst nB vb :: cOps)) hG hag
                 let pfxA : List Val := .int .w64 eff :: xsA; have hPfxALen : pfxA.length = nA := by simp [pfxA, hXsLen]
                 have hGetS : envGet (pfxA ++ env) (vS + nA) = .int .w64 (rb.readReg64 info.regGpr) := by rw [← hPfxALen, envGet_append_shift]; simpa [x86LocEnv] using hag (.gpr info.regGpr) vS hLkS
@@ -3504,7 +3548,7 @@ public theorem stepRelocDisp32ExtInsn?_sound (ctx : X86L1Ctx x86V4Arch)
                 all_goals (dsimp only [q, certAluQuad] at hmRes ⊢; simp only [X86.evalAlu, hRa, hRbSrc, show s.rflags.df = rb.rflags.df by rw [← hRb]; rfl, hmRes, X86.writeRmOperand, hEffS s hRipS hRb, hWrt, hRun, hRipS, X86.CpuState.setMem, X86.CpuState.setRip, X86.CpuState.setRFlags]; subst hRb; simp [X86Regs.ofState, X86Regs.setRFlags])
       | cmpxchgMem sz isLock =>
           rw [hOp] at hStep; dsimp only at hStep; split_step
-          exact stepCmpxchgAddrOps?_sound ctx hext hpos hle15 hdec (by intro s; cases isLock <;> (simp only [Disp32ExtInfo.mkInstr, hOp, Bool.false_eq_true, ↓reduceIte]; rfl)) (cert_rmRegOfSize_low sz info.regGpr) hEvalAddr hStep (disp32ExtInfo_isNondetHw info disp)
+          exact stepCmpxchgAddrOps?_sound ctx hext hpos hle15 hdec (by intro s; cases isLock <;> (simp only [Disp32ExtInfo.mkInstr, hOp, Bool.false_eq_true, ↓reduceIte]; rfl)) (cert_rmRegOfSize_low sz info.regGpr) hEvalAddr hStep (disp32ExtInfo_isNondetHw info disp) (disp32ExtInfo_mayUndefGprHi32 info disp) (disp32ExtInfo_isLdmxcsr info disp)
       | movMemImm sz imm =>
           rw [hOp] at hStep; unpack_step
           refine hLiftStore (opSizeMemW sz) [constSizeOp sz imm] 1 0 rfl rfl fun rb env xsA eff k hag hXsLen hEffS => ?_
@@ -3523,7 +3567,7 @@ public theorem stepRelocDisp32ExtInsn?_sound (ctx : X86L1Ctx x86V4Arch)
             | some cTup =>
                 rcases cTup with ⟨cOps, nC, _, vCf, vPf, vZf, vSf, vOf⟩; rw [hC] at hStep; unpack_step
                 rw [show aOps ++ [.load (opSizeMemW sz) 0, constSizeOp sz imm] ++ cOps = aOps ++ (.load (opSizeMemW sz) 0 :: constSizeOp sz imm :: cOps) by simp [List.append_assoc]]
-                refine cert_l1_mem_load_undef ctx (mw := opSizeMemW sz) hext hpos hle15 hdec (hdet := disp32ExtInfo_isNondetHw info disp) fun rb env k hG hag => ?_
+                refine cert_l1_mem_load_undef ctx (mw := opSizeMemW sz) hext hpos hle15 hdec (hdet := disp32ExtInfo_isNondetHw info disp) (hnoHi32 := disp32ExtInfo_mayUndefGprHi32 info disp) (hnoLdmxcsr := disp32ExtInfo_isLdmxcsr info disp) fun rb env k hG hag => ?_
                 obtain ⟨eff, xsA, hXsLen, hWpA, hEffS⟩ := hEvalAddr rb env k (.load (opSizeMemW sz) 0 :: constSizeOp sz imm :: cOps) hG hag
                 refine ⟨eff, xsA, hWpA, fun memBs hMemLen => ?_⟩
                 obtain ⟨aW, hValDec, hReadMem⟩ := cert_decodeLE_readOpSize hMemLen
@@ -3542,7 +3586,7 @@ public theorem stepRelocDisp32ExtInsn?_sound (ctx : X86L1Ctx x86V4Arch)
             | some cTup =>
                 rcases cTup with ⟨cOps, nC, _, vCf, vPf, vZf, vSf, vOf⟩; rw [hC] at hStep; unpack_step
                 rw [show aOps ++ [constSizeOp sz imm, .rmwAtm rop (opSizeMemW sz) .seqCst 1 0] ++ cOps = (aOps ++ [constSizeOp sz imm]) ++ (.rmwAtm rop (opSizeMemW sz) .seqCst 1 0 :: cOps) by simp [List.append_assoc]]
-                refine cert_l1_mem_rmw_undef ctx (mw := opSizeMemW sz) hext hpos hle15 hdec (hdet := disp32ExtInfo_isNondetHw info disp) fun rb env k hG hag => ?_
+                refine cert_l1_mem_rmw_undef ctx (mw := opSizeMemW sz) hext hpos hle15 hdec (hdet := disp32ExtInfo_isNondetHw info disp) (hnoHi32 := disp32ExtInfo_mayUndefGprHi32 info disp) (hnoLdmxcsr := disp32ExtInfo_isLdmxcsr info disp) fun rb env k hG hag => ?_
                 obtain ⟨eff, xsA, hXsLen, hWpA, hEffS⟩ := hEvalAddr rb env k (constSizeOp sz imm :: .rmwAtm rop (opSizeMemW sz) .seqCst 1 0 :: cOps) hG hag
                 let pfxA : List Val := .int (opSizeW sz) bW :: .int .w64 eff :: xsA; have hPfxALen : pfxA.length = nA + 1 := by simp [pfxA, hXsLen]
                 refine ⟨eff, .int (opSizeW sz) bW, pfxA, by rw [List.append_assoc, List.cons_append, List.nil_append, hWpA]; simpa [pfxA, List.append_assoc] using cert_wpOps_constSizeOp ctx sz imm (env := .int .w64 eff :: (xsA ++ env)) (rest := .rmwAtm rop (opSizeMemW sz) .seqCst 1 0 :: cOps) (k := k), rfl, rfl, fun memBs hMemLen => ?_⟩
@@ -3561,6 +3605,11 @@ public theorem stepRelocDisp32ExtInsn?_sound (ctx : X86L1Ctx x86V4Arch)
                 rw [show X86.execInstPure (info.mkInstr disp) bs.length s = X86.evalAlu op sz (.mem (info.mkAddr disp)) (.imm imm) bs.length s by cases isLock <;> (simp only [Disp32ExtInfo.mkInstr, hOp, Bool.false_eq_true, ↓reduceIte]; rfl)]
                 cases op <;> simp only [aluOpToRmw?, Option.some.injEq, reduceCtorEq] at hRop
                 all_goals (dsimp only [q, certAluQuad] at hmRes ⊢; simp only [X86.evalAlu, X86.readOperand, hRa, hMaskB, show s.rflags.df = rb.rflags.df by rw [← hRb]; rfl, hmRes, X86.writeRmOperand, hEffS s hRipS hRb, hWrt, hRun, hRipS, X86.CpuState.setMem, X86.CpuState.setRip, X86.CpuState.setRFlags]; subst hRb; simp [X86Regs.ofState, X86Regs.setRFlags])
+      | sseMovqLoad | ssePackedIntMem _ | ssePackedIntExtMem _
+      | vexMoveLoad _ _ | vexMoveStore _ _ | vexBitwiseMem _ _
+      | vexPackedIntMem _ _ | vexPackedIntExtMem _ _ | vexBlendImmMem _ _ _
+      | vexBroadcastMem _ _ | vexPermMem _ _ | vexTestMem _ =>
+          simp [isAvxOp, hOp] at hAvx
 
 /-- Soundness of `stepAbs32sMovMemImm?` (`[48?] C7 /0 [mem], imm32s`). -/
 public theorem stepAbs32sMovMemImm?_sound (ctx : X86L1Ctx x86V4Arch)
@@ -3635,14 +3684,16 @@ public theorem stepAbs32sMovMemImm?_sound (ctx : X86L1Ctx x86V4Arch)
 /-- Unified dispatch proving that every accepted arm of `stepNormalInsn?` satisfies `X86L1StepSimG`
     by delegating directly to the modular steppers and `l1_rule_*` theorems. -/
 public theorem stepNormalInsn?_sound (ctx : X86L1Ctx x86V4Arch)
+    {cpu : Option X86.CpuProfile} {reqCpu : X86CpuReq}
     {pc : BitVec 64} {bs : List (BitVec 8)} {inst : X86.Instr}
     {m mNext : SymLocs} {depth nPush : Nat} {expOps : List Op}
     {rspAllocaOff? : Option Int}
     (hext : ctx.runCfg.prog.externAt? pc = none)
     (hpos : 1 ≤ bs.length) (hle15 : bs.length ≤ 15)
     (hdec : X86.decode bs = some (inst, bs.length))
-    (hStep : stepNormalInsn? ctx.lm m depth inst rspAllocaOff? = some (expOps, nPush, mNext)) :
-    X86L1StepSimG ctx (X86.codeAt pc bs) pc
+    (hcpu : reqCpu.holds cpu)
+    (hStep : stepNormalInsn? ctx.lm m depth inst rspAllocaOff? reqCpu = some (expOps, nPush, mNext)) :
+    X86L1StepSimG ctx (X86.codeAt pc bs ∗ cpuRes cpu) pc
       (fun rb _ => ∀ off, rspAllocaOff? = some off → rb.readReg64 .rsp = ctx.ab 0 + BitVec.ofInt 64 off)
       (fun pc' _ _ => pc' = pc + BitVec.ofNat 64 bs.length) m.toMap mNext.toMap expOps := by
   unfold stepNormalInsn? at hStep
@@ -3650,47 +3701,53 @@ public theorem stepNormalInsn?_sound (ctx : X86L1Ctx x86V4Arch)
   | nop =>
       simp only [Option.some.injEq, Prod.mk.injEq] at hStep
       rcases hStep with ⟨rfl, _, rfl⟩
-      exact cert_stepSim_to_guard (l1_rule_nop ctx hext hpos hle15 hdec)
+      exact l1Step_frame_codeCtx (cert_stepSim_to_guard (l1_rule_nop ctx hext hpos hle15 hdec))
   | alu op sz dst src =>
       cases h1 : stepAluInsn? m op sz dst src with
       | some r =>
           simp only [h1, Option.some.injEq] at hStep; subst hStep
-          exact cert_stepSim_to_guard (stepAluInsn?_sound ctx hext hpos hle15 hdec h1)
+          exact l1Step_frame_codeCtx (cert_stepSim_to_guard (stepAluInsn?_sound ctx hext hpos hle15 hdec h1))
       | none =>
           simp only [h1] at hStep
-          exact stepAluExtInsn?_sound ctx hext hpos hle15 hdec (fun _ => rfl) hStep
+          exact l1Step_frame_codeCtx (stepAluExtInsn?_sound ctx hext hpos hle15 hdec (fun _ => rfl) hStep)
   | lockAlu op sz addr src =>
       dsimp only at hStep; split_step
-      exact stepAluExtInsn?_sound ctx hext hpos hle15 hdec (fun _ => rfl) hStep
+      exact l1Step_frame_codeCtx (stepAluExtInsn?_sound ctx hext hpos hle15 hdec (fun _ => rfl) hStep)
   | lockIncDec op sz addr =>
       dsimp only at hStep; split_step
-      exact stepUnaryMemIncDec_sound ctx hext hpos hle15 hdec (fun _ => rfl) hStep
+      exact l1Step_frame_codeCtx (stepUnaryMemIncDec_sound ctx hext hpos hle15 hdec (fun _ => rfl) hStep)
   | test sz lhs rhs =>
       cases h1 : stepTestInsn? m sz lhs rhs with
       | some r =>
           simp only [h1, Option.some.injEq] at hStep; subst hStep
-          exact cert_stepSim_to_guard (stepTestInsn?_sound ctx hext hpos hle15 hdec h1)
+          exact l1Step_frame_codeCtx (cert_stepSim_to_guard (stepTestInsn?_sound ctx hext hpos hle15 hdec h1))
       | none =>
           simp only [h1] at hStep
-          exact stepTestMemInsn?_sound ctx hext hpos hle15 hdec hStep
-  | mov sz dst src => exact stepMovInsn?_sound ctx hext hpos hle15 hdec hStep
+          exact l1Step_frame_codeCtx (stepTestMemInsn?_sound ctx hext hpos hle15 hdec hStep)
+  | mov sz dst src => exact l1Step_frame_codeCtx (stepMovInsn?_sound ctx hext hpos hle15 hdec hStep)
   | movabs dst imm =>
       dsimp only at hStep
       split_step
       unpack_step
       rw [SymLocs.toMap_set, SymLocs.toMap_shift]
-      exact cert_stepSim_to_guard (l1_rule_movabs_reg64_imm ctx hext hpos hle15 hdec)
-  | movzx dstSz srcSz dst src => exact stepMovzxInsn?_sound ctx hext hpos hle15 hdec hStep
-  | movsx dstSz srcSz dst src => exact stepMovsxInsn?_sound ctx hext hpos hle15 hdec hStep
-  | movsxd dstSz dst src => exact stepMovsxdInsn?_sound ctx hext hpos hle15 hdec hStep
-  | lea sz dst addr => exact stepLeaInsn?_sound ctx hext hpos hle15 hdec hStep
-  | unary op sz dst => exact stepUnaryInsn?_sound ctx hext hpos hle15 hdec hStep
-  | shift op sz dst cnt => exact stepShiftInsn?_sound ctx hext hpos hle15 hdec hStep
-  | shld sz dst src cnt => exact cert_stepSim_to_guard (stepShldShrdInsn?_sound (isLeft := true) ctx hext hpos hle15 hdec hStep)
-  | shrd sz dst src cnt => exact cert_stepSim_to_guard (stepShldShrdInsn?_sound (isLeft := false) ctx hext hpos hle15 hdec hStep)
+      exact l1Step_frame_codeCtx (cert_stepSim_to_guard (l1_rule_movabs_reg64_imm ctx hext hpos hle15 hdec))
+  | movzx dstSz srcSz dst src => exact l1Step_frame_codeCtx (stepMovzxInsn?_sound ctx hext hpos hle15 hdec hStep)
+  | movsx dstSz srcSz dst src => exact l1Step_frame_codeCtx (stepMovsxInsn?_sound ctx hext hpos hle15 hdec hStep)
+  | movsxd dstSz dst src => exact l1Step_frame_codeCtx (stepMovsxdInsn?_sound ctx hext hpos hle15 hdec hStep)
+  | lea sz dst addr => exact l1Step_frame_codeCtx (stepLeaInsn?_sound ctx hext hpos hle15 hdec hStep)
+  | unary op sz dst => exact l1Step_frame_codeCtx (stepUnaryInsn?_sound ctx hext hpos hle15 hdec hStep)
+  | shift op sz dst cnt => exact l1Step_frame_codeCtx (stepShiftInsn?_sound ctx hext hpos hle15 hdec hStep)
+  | shld sz dst src cnt => exact l1Step_frame_codeCtx (cert_stepSim_to_guard (stepShldShrdInsn?_sound (isLeft := true) ctx hext hpos hle15 hdec hStep))
+  | shrd sz dst src cnt => exact l1Step_frame_codeCtx (cert_stepSim_to_guard (stepShldShrdInsn?_sound (isLeft := false) ctx hext hpos hle15 hdec hStep))
   | imul2 _ _ _ | imul3 _ _ _ _ | mulDiv _ _ _ | signExt _ =>
-      exact stepMulDivInsn?_sound ctx hext hpos hle15 hdec hStep
-  | _ => exact stepMiscInsn?_sound ctx hext hpos hle15 hdec hStep
+      exact l1Step_frame_codeCtx (stepMulDivInsn?_sound ctx hext hpos hle15 hdec hStep)
+  | ssePackedIntExt _ _ _ | vzeroupper
+  | vexMoveLoad _ _ _ _ | vexMoveStore _ _ _ _
+  | vexBitwise _ _ _ _ _ _ | vexPackedInt _ _ _ _ _ | vexPackedIntExt _ _ _ _ _
+  | vexShiftImm _ _ _ _ _ | vexBlendImm _ _ _ _ _ _
+  | vexBroadcast _ _ _ _ | vexPerm _ _ _ _ _ _ | vexTest _ _ _ _ =>
+      exact stepAvxInsn?_sound ctx hext hpos hle15 hdec hcpu hStep
+  | _ => exact l1Step_frame_codeCtx (stepMiscInsn?_sound ctx hext hpos hle15 hdec hStep)
 
 
 end ProofLib.X86.Lowering

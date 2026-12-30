@@ -12,17 +12,18 @@ open Lake DSL
 open System (FilePath)
 
 /-!
-# Backward-Compatibility AArch64 Umbrella (`VerifiedLibraries/lakefile.lean`)
+# [DEPRECATED] Backward-Compatibility AArch64 Umbrella (`VerifiedLibraries/lakefile.lean`)
 
-Thin compatibility aggregator preserving `require «verified-libraries»` for downstream workspaces
-that have not yet migrated to the per-ISA subpackages:
+**Deprecated for new packages:** require `VerifiedLibraries/Arm64` (`verified-libraries-arm64`) or
+`VerifiedLibraries/X86` (`verified-libraries-x86`) directly instead of the root
+`«verified-libraries»` umbrella. This root umbrella is retained temporarily for downstream
+compatibility while existing workspaces migrate to the per-ISA subpackages:
 - `VerifiedLibraries/Core/` (`verified-libraries-core`, pure TOML, zero ISA deps)
 - `VerifiedLibraries/Arm64/` (`verified-libraries-arm64`, public AArch64 runtime libraries)
 - `VerifiedLibraries/X86/` (`verified-libraries-x86`, x86-64 runtime libraries, zero Arm64 deps)
 
-New single-ISA consumers should require `VerifiedLibraries/Arm64` (or `VerifiedLibraries/X86`)
-directly. This umbrella intentionally excludes x86-64 packages so existing AArch64 consumers no
-longer inherit `x86` or `prooflib-x86`.
+This umbrella intentionally excludes x86-64 packages so existing AArch64 consumers no longer inherit
+`x86` or `prooflib-x86`.
 -/
 
 package «verified-libraries» where

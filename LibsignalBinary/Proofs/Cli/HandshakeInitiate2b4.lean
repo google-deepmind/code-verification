@@ -21,6 +21,7 @@ import LibsignalBinary.Proofs.Cli.RatchetClone0
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt1
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt2
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt3
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `libsignal_cli_handshake::initiate` Stage 2b4 (`b154..b223`) (`Cli.HandshakeInitiate2b4`)
@@ -45,6 +46,7 @@ public section
 namespace LibsignalBinary.Proofs.Cli.HandshakeInitiate2b4
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (
@@ -1429,9 +1431,9 @@ private theorem hs_blk160_unack_get_reg {onExit : ProcessOutcome → Prop} {pl :
     rw [hw3]; simp only [Bool.not_false, ↓reduceIte]
     ipm goal apply by hdrop180 wSpe (word64OfBytesLE bs40 0) (word64OfBytesLE (bs40.drop 8) 0)
       (word64OfBytesLE (bs40.drop 16) 0) (word64OfBytesLE (bs40.drop 24) 0) (word64OfBytesLE (bs40.drop 32) 0)
-    ipm goal split left []; · ipm frame
-    ipm goal split left []; · ipm frame
-    ipm goal split left []; · ipm frame
+    ipm goal split left [hvt0]; · ipm frame
+    ipm goal split left [hvt8]; · ipm frame
+    ipm goal split left [hvt16]; · ipm frame
     ipm goal split left [hw1]; · ipm frame
     ipm goal split left [hw2]; · ipm frame
     ipm goal split left [hw3]; · ipm frame
@@ -1451,7 +1453,7 @@ private theorem hs_blk160_unack_get_reg {onExit : ProcessOutcome → Prop} {pl :
          .int .w64 (word64OfBytesLE (bs40.drop 8) 0), .int .w64 (word64OfBytesLE bs40 0),
          .int .w64 (word64OfBytesLE (bs40.drop 16) 0)]) :=
       hs_wpBlock_elimBupd_of_pures_load [(.allocaAddr 0 1465, [])] .w8 0 _ (by rfl) (by rfl)
-    ipm update u1472 consuming [H] by u_reclaim_enc _ _
+    ipm update u1472 consuming [H33] by u_reclaim_enc _ _
     ipm have hu1472_24 consuming [u1472, hu1480_16] by u_merge_ab (ab 0) 1472 8 16 1480
     ipm update [pure hkpkNz, hu664, hkptr, hklen, hu1080, hku, hkblk] consuming [hparams'] by
       params45a_err_open m (ab 0) kpkClonePtr ourIk ourIdSk baseKp bundle selfS hkpkLen
@@ -1518,9 +1520,9 @@ private theorem hs_blk160_unack_get_reg {onExit : ProcessOutcome → Prop} {pl :
       (word64OfBytesLE ((leBytes32 localRegId ++ tail36).drop 16) 0)
       (word64OfBytesLE ((leBytes32 localRegId ++ tail36).drop 24) 0)
       (word64OfBytesLE ((leBytes32 localRegId ++ tail36).drop 32) 0)
-    ipm goal split left []; · ipm frame
-    ipm goal split left []; · ipm frame
-    ipm goal split left []; · ipm frame
+    ipm goal split left [hvt0]; · ipm frame
+    ipm goal split left [hvt8]; · ipm frame
+    ipm goal split left [hvt16]; · ipm frame
     ipm goal split left [hw1]; · ipm frame
     ipm goal split left [hw2]; · ipm frame
     ipm goal split left [hw3]; · ipm frame
@@ -1532,7 +1534,7 @@ private theorem hs_blk160_unack_get_reg {onExit : ProcessOutcome → Prop} {pl :
     -- b184: resultOkNeg2Word + 2 == 0 → b185!
     v5_ipm_do prog_enter
     hs_step_ops
-    ipm have h1472_u consuming [H] by Entails.of_eq (enc64_to_u64 _ _)
+    ipm have h1472_u consuming [H32] by Entails.of_eq (enc64_to_u64 _ _)
     ipm have hu1520_a consuming [hu1520_4112, hu5632_48'] by u_merge_ab (ab 0) 1520 4112 48 5632
     ipm have hu1520_all consuming [hu1520_a, hu5680_1632] by u_merge_ab (ab 0) 1520 4160 1632 5680
     ipm have hcont1 consuming [hcont] by sepForall1_elim (word64OfBytesLE (leBytes32 localRegId ++ tail36) 0)
@@ -1786,9 +1788,9 @@ private theorem hs_blk185_save_identity {onExit : ProcessOutcome → Prop} {pl :
     rw [hw3]; simp only [Bool.not_false, ↓reduceIte]
     ipm goal apply by hdrop196 wSpe (word64OfBytesLE bs40 0) (word64OfBytesLE (bs40.drop 8) 0)
       (word64OfBytesLE (bs40.drop 16) 0) (word64OfBytesLE (bs40.drop 24) 0) (word64OfBytesLE (bs40.drop 32) 0)
-    ipm goal split left []; · ipm frame
-    ipm goal split left []; · ipm frame
-    ipm goal split left []; · ipm frame
+    ipm goal split left [hvt0]; · ipm frame
+    ipm goal split left [hvt8]; · ipm frame
+    ipm goal split left [hvt16]; · ipm frame
     ipm goal split left [hw1]; · ipm frame
     ipm goal split left [hw2]; · ipm frame
     ipm goal split left [hw3]; · ipm frame
@@ -1877,9 +1879,9 @@ private theorem hs_blk185_save_identity {onExit : ProcessOutcome → Prop} {pl :
       (word64OfBytesLE (bByte :: tail39) 0) (word64OfBytesLE ((bByte :: tail39).drop 8) 0)
       (word64OfBytesLE ((bByte :: tail39).drop 16) 0) (word64OfBytesLE ((bByte :: tail39).drop 24) 0)
       (word64OfBytesLE ((bByte :: tail39).drop 32) 0)
-    ipm goal split left []; · ipm frame
-    ipm goal split left []; · ipm frame
-    ipm goal split left []; · ipm frame
+    ipm goal split left [hvt0]; · ipm frame
+    ipm goal split left [hvt8]; · ipm frame
+    ipm goal split left [hvt16]; · ipm frame
     ipm goal split left [hw1]; · ipm frame
     ipm goal split left [hw2]; · ipm frame
     ipm goal split left [hw3]; · ipm frame
@@ -2135,9 +2137,9 @@ private theorem hs_blk201_promote_store {onExit : ProcessOutcome → Prop} {pl :
     rw [hw3]; simp only [Bool.not_false, ↓reduceIte]
     ipm goal apply by hdrop204 wSpe (word64OfBytesLE bs40 0) (word64OfBytesLE (bs40.drop 8) 0)
       (word64OfBytesLE (bs40.drop 16) 0) (word64OfBytesLE (bs40.drop 24) 0) (word64OfBytesLE (bs40.drop 32) 0)
-    ipm goal split left []; · ipm frame
-    ipm goal split left []; · ipm frame
-    ipm goal split left []; · ipm frame
+    ipm goal split left [hvt0]; · ipm frame
+    ipm goal split left [hvt8]; · ipm frame
+    ipm goal split left [hvt16]; · ipm frame
     ipm goal split left [hw1]; · ipm frame
     ipm goal split left [hw2]; · ipm frame
     ipm goal split left [hw3]; · ipm frame
@@ -2156,7 +2158,7 @@ private theorem hs_blk201_promote_store {onExit : ProcessOutcome → Prop} {pl :
          .int .w64 (word64OfBytesLE (bs40.drop 8) 0), .int .w64 (word64OfBytesLE bs40 0),
          .int .w64 (word64OfBytesLE (bs40.drop 16) 0)]) :=
       hs_wpBlock_elimBupd_of_pures_load [(.allocaAddr 0 1465, [])] .w8 0 _ (by rfl) (by rfl)
-    ipm have hflag0 consuming [H] by Entails.of_eq (enc8_to_u8 _ _)
+    ipm have hflag0 consuming [H31] by Entails.of_eq (enc8_to_u8 _ _)
     ipm update [pure hkpkNz, hu664, hkptr, hklen, hu1080, hku, hkblk] consuming [hparams] by
       params45a_err_open m (ab 0) kpkClonePtr ourIk ourIdSk baseKp bundle selfS hkpkLen
     ipm goal apply by
@@ -2221,9 +2223,9 @@ private theorem hs_blk201_promote_store {onExit : ProcessOutcome → Prop} {pl :
       (word64OfBytesLE tail40 0) (word64OfBytesLE (tail40.drop 8) 0)
       (word64OfBytesLE (tail40.drop 16) 0) (word64OfBytesLE (tail40.drop 24) 0)
       (word64OfBytesLE (tail40.drop 32) 0)
-    ipm goal split left []; · ipm frame
-    ipm goal split left []; · ipm frame
-    ipm goal split left []; · ipm frame
+    ipm goal split left [hvt0]; · ipm frame
+    ipm goal split left [hvt8]; · ipm frame
+    ipm goal split left [hvt16]; · ipm frame
     ipm goal split left [hw1]; · ipm frame
     ipm goal split left [hw2]; · ipm frame
     ipm goal split left [hw3]; · ipm frame
@@ -2241,7 +2243,7 @@ private theorem hs_blk201_promote_store {onExit : ProcessOutcome → Prop} {pl :
          .int .w64 (word64OfBytesLE (tail40.drop 8) 0), .int .w64 (word64OfBytesLE tail40 0),
          .int .w64 (word64OfBytesLE (tail40.drop 16) 0)]) :=
       hs_wpBlock_elimBupd_of_pures_load [(.allocaAddr 0 1072, [])] .w64 0 _ (by rfl) (by rfl)
-    ipm update hu1465 consuming [H] by u_reclaim_enc _ _
+    ipm update hu1465 consuming [H30] by u_reclaim_enc _ _
     ipm update [pure hkpkNz, hu664, hkptr, hklen, hu1080, hku, hkblk] consuming [hparams] by
       params45a_err_open m (ab 0) kpkClonePtr ourIk ourIdSk baseKp bundle selfS hkpkLen
     ipm goal apply by

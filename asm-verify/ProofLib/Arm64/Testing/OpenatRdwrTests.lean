@@ -64,7 +64,7 @@ private theorem open_rdwr_creat_trunc_new_file
        ptsTo rb.x1 .full (samplePathBytes ++ [0#8]) ∗ R) post := by
   have hflagsBase : rb.x2.truncate 32 &&& ~~~OPEN_AUX_MASK = OPEN_RDWR_CREAT_TRUNC_BASE := by
     rw [hflags]; decide
-  have hres : fsResolveParentTarget? (resolveAtPath ({ tree := ({} : FsTree) } : FsState) AT_FDCWD_W32
+  have hres : fsResolveParentTarget? (resolveAtPath (({} : FsState).setTree ({} : FsTree)) AT_FDCWD_W32
       (cStringOfBytes samplePathBytes)
       (followLast := !((rb.x2.truncate 32 &&& Arm64.arm64Abi.oNofollow.truncate 32) != 0#32))) =
       some (some (parentDir (normalizePath (cStringOfBytes samplePathBytes))),
@@ -116,7 +116,7 @@ private theorem open_rdwr_creat_trunc_existing_file
        ptsTo rb.x1 .full (samplePathBytes ++ [0#8]) ∗ R) post := by
   have hflagsBase : rb.x2.truncate 32 &&& ~~~OPEN_AUX_MASK = OPEN_RDWR_CREAT_TRUNC_BASE := by
     rw [hflags]; decide
-  have hres : fsResolveParentTarget? (resolveAtPath ({ tree := existingTree } : FsState) AT_FDCWD_W32
+  have hres : fsResolveParentTarget? (resolveAtPath (({} : FsState).setTree existingTree) AT_FDCWD_W32
       (cStringOfBytes samplePathBytes)
       (followLast := !((rb.x2.truncate 32 &&& Arm64.arm64Abi.oNofollow.truncate 32) != 0#32))) =
       some (some (parentDir (normalizePath (cStringOfBytes samplePathBytes))),

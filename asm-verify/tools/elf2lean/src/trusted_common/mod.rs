@@ -63,14 +63,14 @@ pub enum SecKind {
 }
 
 /// Bitmask of ELF section flags accepted on allocated execution sections.
-pub const ALLOWED_SHF: u64 = (object::elf::SHF_ALLOC
-    | object::elf::SHF_WRITE
-    | object::elf::SHF_EXECINSTR
-    | object::elf::SHF_TLS
-    | object::elf::SHF_MERGE
-    | object::elf::SHF_STRINGS
-    | object::elf::SHF_LINK_ORDER
-    | object::elf::SHF_GNU_RETAIN) as u64;
+pub const ALLOWED_SHF: u64 = object::elf::SHF_ALLOC.0
+    | object::elf::SHF_WRITE.0
+    | object::elf::SHF_EXECINSTR.0
+    | object::elf::SHF_TLS.0
+    | object::elf::SHF_MERGE.0
+    | object::elf::SHF_STRINGS.0
+    | object::elf::SHF_LINK_ORDER.0
+    | object::elf::SHF_GNU_RETAIN.0;
 
 impl SecKind {
     /// Short display name (`.text`, `.rodata`, ...), used in diagnostics.
@@ -94,16 +94,16 @@ impl SecKind {
     /// `None` if the section is not allocated or unsupported.
     pub fn classify(name: &str, sh_type: u32, sh_flags: u64) -> Option<SecKind> {
         use object::elf::*;
-        if sh_flags & (SHF_ALLOC as u64) == 0 || name == ".eh_frame" {
+        if sh_flags & SHF_ALLOC.0 == 0 || name == ".eh_frame" {
             return None;
         }
         if sh_flags & !ALLOWED_SHF != 0 {
             return None;
         }
-        let write = sh_flags & (SHF_WRITE as u64) != 0;
-        let exec = sh_flags & (SHF_EXECINSTR as u64) != 0;
-        let tls = sh_flags & (SHF_TLS as u64) != 0;
-        match sh_type {
+        let write = sh_flags & SHF_WRITE.0 != 0;
+        let exec = sh_flags & SHF_EXECINSTR.0 != 0;
+        let tls = sh_flags & SHF_TLS.0 != 0;
+        match SectionType(sh_type) {
             SHT_PROGBITS if exec && !write && !tls => Some(SecKind::Text),
             SHT_PROGBITS if tls && !exec => Some(SecKind::Tdata),
             SHT_NOBITS if tls && !exec => Some(SecKind::Tbss),
@@ -154,14 +154,14 @@ impl Arch {
     /// ELF64 `e_machine` constant (`EM_AARCH64` = 183, `EM_X86_64` = 62).
     pub fn elf_machine(self) -> u16 {
         match self {
-            Arch::AArch64 => object::elf::EM_AARCH64,
-            Arch::X86_64 => object::elf::EM_X86_64,
+            Arch::AArch64 => object::elf::EM_AARCH64.0,
+            Arch::X86_64 => object::elf::EM_X86_64.0,
         }
     }
 
     /// Decode an ELF64 `e_machine` value into [`Arch`].
     pub fn from_elf_machine(e_machine: u16) -> Option<Self> {
-        match e_machine {
+        match object::elf::Machine(e_machine) {
             object::elf::EM_AARCH64 => Some(Arch::AArch64),
             object::elf::EM_X86_64 => Some(Arch::X86_64),
             _ => None,
@@ -878,7 +878,7 @@ pub struct ObjSection {
 impl ObjSection {
     /// Whether this section has `SHT_NOBITS`.
     pub fn is_nobits(&self) -> bool {
-        self.sh_type == object::elf::SHT_NOBITS
+        self.sh_type == object::elf::SHT_NOBITS.0
     }
 
     /// This section's [`SecKind`] (see [`SecKind::classify`]).

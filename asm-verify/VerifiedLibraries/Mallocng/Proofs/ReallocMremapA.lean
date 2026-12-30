@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import VerifiedLibraries.Mallocng.Proofs.ReallocBase
-public import ProofLib.Core.V4.Core.IR
+public import ProofLib.Core.V5
 
 /-!
 # `__libc_realloc` `MMAP_SC` Relocatable-Slice `mremap` Contract & Pure Helpers (`ReallocMremapA`)
@@ -265,6 +265,7 @@ public theorem relocatable_mmapOldSuffixAt {onExit : ProcessOutcome → Prop} (u
     mmapPrefixAt metaAddr activeByte remSlack off bs rb.x0 ∗
     mmapOldSuffixAt uninitReq remSlack (rb.x0 + BitVec.ofNat 64 prefLen) ∗
     anonRange rb.x0 oldPg ∗
+    mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗
     vmaTokenAt vg rb.x0 oldPg ∗
     physMem (newPg - oldPg) ∗
     vaSlotsAt vg (kRem + delta) ∗
@@ -280,12 +281,14 @@ public theorem relocatable_mmapOldSuffixAt {onExit : ProcessOutcome → Prop} (u
       mmapPrefixAt metaAddr activeByte remSlack off bs rb'.x0 ∗
       ptsToUninit (rb'.x0 + BitVec.ofNat 64 prefLen) (newPg - prefLen) ∗
       anonRange rb'.x0 newPg ∗
+      mappedPageRange (rb'.x0.toNat / PAGE_SIZE) (newPg / PAGE_SIZE) ∗
       vmaTokenAt vg rb'.x0 newPg ∗
       vaSlotsAt vg kRem) ∨ₛ
      (⌜rb'.x0 = -1#64⌝ ∗
       mmapPrefixAt metaAddr activeByte remSlack off bs rb.x0 ∗
       mmapOldSuffixAt uninitReq remSlack (rb.x0 + BitVec.ofNat 64 prefLen) ∗
       anonRange rb.x0 oldPg ∗
+      mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗
       vmaTokenAt vg rb.x0 oldPg ∗
       physMem (newPg - oldPg) ∗
       vaSlotsAt vg (kRem + delta)))
@@ -322,13 +325,13 @@ public theorem mremapMmapPrefix_ok_at {vg : VaGranularity} {onExit : ProcessOutc
   refine Reaches.mono_pre (show _ ⊢ mmapPrefixAt metaAddr activeByte remSlack off bs rb.x0 ∗
       (ctx ∗ regsOwn rb ∗ StackBelow rb.sp 144 ∗
         mmapOldSuffixAt uninitReq remSlack (rb.x0 + BitVec.ofNat 64 prefLen) ∗
-        anonRange rb.x0 oldPg ∗ vmaTokenAt vg rb.x0 oldPg ∗
+        anonRange rb.x0 oldPg ∗ mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗ vmaTokenAt vg rb.x0 oldPg ∗
         physMem (newPg - oldPg) ∗ vaSlotsAt vg (kRem + delta) ∗ ErrnoOwn) by sep_frame) ?_
   refine (relocatable_mmapPrefixAt metaAddr activeByte remSlack off bs).run rb.x0 hbase_pref
     fun bsPref hbsPref hrecPref => ?_
   refine Reaches.mono_pre (show _ ⊢ mmapOldSuffixAt uninitReq remSlack (rb.x0 + BitVec.ofNat 64 prefLen) ∗
       (ctx ∗ regsOwn rb ∗ StackBelow rb.sp 144 ∗ ptsTo rb.x0 .full bsPref ∗
-        anonRange rb.x0 oldPg ∗ vmaTokenAt vg rb.x0 oldPg ∗
+        anonRange rb.x0 oldPg ∗ mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗ vmaTokenAt vg rb.x0 oldPg ∗
         physMem (newPg - oldPg) ∗ vaSlotsAt vg (kRem + delta) ∗ ErrnoOwn) by sep_frame) ?_
   refine (relocatable_mmapOldSuffixAt uninitReq remSlack).run (rb.x0 + BitVec.ofNat 64 prefLen) hbSuf_bnd
     fun bsSuf hbsSuf hrecSuf => ?_
@@ -361,10 +364,10 @@ public theorem mremapMmapPrefix_ok_at {vg : VaGranularity} {onExit : ProcessOutc
           rb'_reg.x0.toNat % PAGE_SIZE = 0 ∧ rb'_reg.x0.toNat + newPg ≤ USER_VA_LIMIT⌝ ∗
         ptsTo rb'_reg.x0 .full fullBs ∗
         ptsToUninit (rb'_reg.x0 + BitVec.ofNat 64 oldPg) (newPg - oldPg) ∗
-        anonRange rb'_reg.x0 newPg ∗ vmaTokenAt vg rb'_reg.x0 newPg ∗ vaSlotsAt vg kRem) ∨ₛ
+        anonRange rb'_reg.x0 newPg ∗ mappedPageRange (rb'_reg.x0.toNat / PAGE_SIZE) (newPg / PAGE_SIZE) ∗ vmaTokenAt vg rb'_reg.x0 newPg ∗ vaSlotsAt vg kRem) ∨ₛ
        (⌜rb'_reg.x0 = -1#64⌝ ∗
         ptsTo rb.x0 .full fullBs ∗ ptsToUninit (rb.x0 + BitVec.ofNat 64 oldPg) (oldPg - oldPg) ∗
-        anonRange rb.x0 oldPg ∗ vmaTokenAt vg rb.x0 oldPg ∗
+        anonRange rb.x0 oldPg ∗ mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗ vmaTokenAt vg rb.x0 oldPg ∗
         physMem (newPg - oldPg) ∗ vaSlotsAt vg (kRem + delta))) by sep_frame) ?_
     rw [sepOr_sepConj_right]
     refine sepOr_elim ?_ ?_
@@ -373,7 +376,7 @@ public theorem mremapMmapPrefix_ok_at {vg : VaGranularity} {onExit : ProcessOutc
           rb'_reg.x0.toNat % PAGE_SIZE = 0 ∧ rb'_reg.x0.toNat + newPg ≤ USER_VA_LIMIT⌝ ∗
         ((ptsTo rb'_reg.x0 .full fullBs ∗ ptsToUninit (rb'_reg.x0 + BitVec.ofNat 64 oldPg) (newPg - oldPg)) ∗
          (regsOwn rb'_reg ∗ StackBelow rb.sp 144 ∗ ErrnoOwn ∗
-          anonRange rb'_reg.x0 newPg ∗ vmaTokenAt vg rb'_reg.x0 newPg ∗ vaSlotsAt vg kRem)) by sep_frame) ?_
+          anonRange rb'_reg.x0 newPg ∗ mappedPageRange (rb'_reg.x0.toNat / PAGE_SIZE) (newPg / PAGE_SIZE) ∗ vmaTokenAt vg rb'_reg.x0 newPg ∗ vaSlotsAt vg kRem)) by sep_frame) ?_
       refine pure_sepConj_elim_left fun ⟨hne1, hmin, hpg, hva⟩ => ?_
       have hnb_pref : rb'_reg.x0.toNat + prefLen ≤ 2 ^ 64 := by omega
       have hsplit_nb : ptsTo rb'_reg.x0 .full fullBs =
@@ -399,7 +402,7 @@ public theorem mremapMmapPrefix_ok_at {vg : VaGranularity} {onExit : ProcessOutc
           (ptsTo (rb'_reg.x0 + BitVec.ofNat 64 prefLen) .full bsSuf ∗
             ptsToUninit (rb'_reg.x0 + BitVec.ofNat 64 oldPg) (newPg - oldPg))) ∗
           (regsOwn rb'_reg ∗ StackBelow rb.sp 144 ∗ ErrnoOwn ∗
-            anonRange rb'_reg.x0 newPg ∗ vmaTokenAt vg rb'_reg.x0 newPg ∗ vaSlotsAt vg kRem)) by sep_frame) ?_
+            anonRange rb'_reg.x0 newPg ∗ mappedPageRange (rb'_reg.x0.toNat / PAGE_SIZE) (newPg / PAGE_SIZE) ∗ vmaTokenAt vg rb'_reg.x0 newPg ∗ vaSlotsAt vg kRem)) by sep_frame) ?_
       refine Entails.trans (bupd_left_mr hboth) (bupd_mono ?_)
       refine pure_sepConj_intro_left hpc' ?_
       refine Entails.trans ?_ (sepExists_intro _ rb'_reg)
@@ -409,7 +412,7 @@ public theorem mremapMmapPrefix_ok_at {vg : VaGranularity} {onExit : ProcessOutc
             rb'_reg.x0.toNat % PAGE_SIZE = 0 ∧ rb'_reg.x0.toNat + newPg ≤ USER_VA_LIMIT⌝ ∗
           mmapPrefixAt metaAddr activeByte remSlack off bs rb'_reg.x0 ∗
           ptsToUninit (rb'_reg.x0 + BitVec.ofNat 64 prefLen) (newPg - prefLen) ∗
-          anonRange rb'_reg.x0 newPg ∗ vmaTokenAt vg rb'_reg.x0 newPg ∗ vaSlotsAt vg kRem) by
+          anonRange rb'_reg.x0 newPg ∗ mappedPageRange (rb'_reg.x0.toNat / PAGE_SIZE) (newPg / PAGE_SIZE) ∗ vmaTokenAt vg rb'_reg.x0 newPg ∗ vaSlotsAt vg kRem) by
         have hp : rb'_reg.x0 ≠ -1#64 ∧ MMAP_MIN_ADDR ≤ rb'_reg.x0.toNat ∧
             rb'_reg.x0.toNat % PAGE_SIZE = 0 ∧ rb'_reg.x0.toNat + newPg ≤ USER_VA_LIMIT :=
           ⟨hne1, hmin, hpg, hva⟩
@@ -422,7 +425,7 @@ public theorem mremapMmapPrefix_ok_at {vg : VaGranularity} {onExit : ProcessOutc
         (ptsTo rb.x0 .full fullBs ∗
          (regsOwn rb'_reg ∗ StackBelow rb.sp 144 ∗ ErrnoOwn ∗
           ptsToUninit (rb.x0 + BitVec.ofNat 64 oldPg) (oldPg - oldPg) ∗
-          anonRange rb.x0 oldPg ∗ vmaTokenAt vg rb.x0 oldPg ∗
+          anonRange rb.x0 oldPg ∗ mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗ vmaTokenAt vg rb.x0 oldPg ∗
           physMem (newPg - oldPg) ∗ vaSlotsAt vg (kRem + delta))) by sep_frame) ?_
       refine pure_sepConj_elim_left fun hneg1 => ?_
       rw [Nat.sub_self, ptsToUninit_zero, ← hjoin_full]
@@ -435,7 +438,7 @@ public theorem mremapMmapPrefix_ok_at {vg : VaGranularity} {onExit : ProcessOutc
         (⌜rb'_reg.x0 = -1#64⌝ ∗
           mmapPrefixAt metaAddr activeByte remSlack off bs rb.x0 ∗
           mmapOldSuffixAt uninitReq remSlack (rb.x0 + BitVec.ofNat 64 prefLen) ∗
-          anonRange rb.x0 oldPg ∗ vmaTokenAt vg rb.x0 oldPg ∗
+          anonRange rb.x0 oldPg ∗ mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗ vmaTokenAt vg rb.x0 oldPg ∗
           physMem (newPg - oldPg) ∗ vaSlotsAt vg (kRem + delta)) by sep_frame) ?_
       dsimp only [oldPg, newPg, delta, prefLen]
       simp only [sepConj_assoc]
@@ -464,6 +467,7 @@ public theorem mremapMmapPrefix_ok_at {vg : VaGranularity} {onExit : ProcessOutc
     mmapPrefixAt metaAddr activeByte remSlack off bs rb.x0 ∗
     mmapOldSuffixAt uninitReq remSlack (rb.x0 + BitVec.ofNat 64 prefLen) ∗
     anonRange rb.x0 oldPg ∗
+    mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗
     vmaToken rb.x0 oldPg ∗
     physMem (newPg - oldPg) ∗
     vaSlots kRem ∗
@@ -478,12 +482,14 @@ public theorem mremapMmapPrefix_ok_at {vg : VaGranularity} {onExit : ProcessOutc
       mmapPrefixAt metaAddr activeByte remSlack off bs rb'.x0 ∗
       ptsToUninit (rb'.x0 + BitVec.ofNat 64 prefLen) (newPg - prefLen) ∗
       anonRange rb'.x0 newPg ∗
+      mappedPageRange (rb'.x0.toNat / PAGE_SIZE) (newPg / PAGE_SIZE) ∗
       vmaToken rb'.x0 newPg ∗
       vaSlots kRem) ∨ₛ
      (⌜rb'.x0 = -1#64⌝ ∗
       mmapPrefixAt metaAddr activeByte remSlack off bs rb.x0 ∗
       mmapOldSuffixAt uninitReq remSlack (rb.x0 + BitVec.ofNat 64 prefLen) ∗
       anonRange rb.x0 oldPg ∗
+      mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗
       vmaToken rb.x0 oldPg ∗
       physMem (newPg - oldPg) ∗
       vaSlots kRem))
@@ -518,13 +524,13 @@ public theorem mremapMmapPrefix_oom_ok {onExit : ProcessOutcome → Prop}
   refine Reaches.mono_pre (show _ ⊢ mmapPrefixAt metaAddr activeByte remSlack off bs rb.x0 ∗
       (ctx ∗ regsOwn rb ∗ StackBelow rb.sp 144 ∗
         mmapOldSuffixAt uninitReq remSlack (rb.x0 + BitVec.ofNat 64 prefLen) ∗
-        anonRange rb.x0 oldPg ∗ vmaToken rb.x0 oldPg ∗
+        anonRange rb.x0 oldPg ∗ mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗ vmaToken rb.x0 oldPg ∗
         physMem (newPg - oldPg) ∗ vaSlots kRem ∗ ErrnoOwn) by sep_frame) ?_
   refine (relocatable_mmapPrefixAt metaAddr activeByte remSlack off bs).run rb.x0 hbase_pref
     fun bsPref hbsPref hrecPref => ?_
   refine Reaches.mono_pre (show _ ⊢ mmapOldSuffixAt uninitReq remSlack (rb.x0 + BitVec.ofNat 64 prefLen) ∗
       (ctx ∗ regsOwn rb ∗ StackBelow rb.sp 144 ∗ ptsTo rb.x0 .full bsPref ∗
-        anonRange rb.x0 oldPg ∗ vmaToken rb.x0 oldPg ∗
+        anonRange rb.x0 oldPg ∗ mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗ vmaToken rb.x0 oldPg ∗
         physMem (newPg - oldPg) ∗ vaSlots kRem ∗ ErrnoOwn) by sep_frame) ?_
   refine (relocatable_mmapOldSuffixAt uninitReq remSlack).run (rb.x0 + BitVec.ofNat 64 prefLen) hbSuf_bnd
     fun bsSuf hbsSuf hrecSuf => ?_
@@ -550,9 +556,11 @@ public theorem mremapMmapPrefix_oom_ok {onExit : ProcessOutcome → Prop}
     refine Entails.trans (by sep_perm :
         ptsTo (rb.x0 + BitVec.ofNat 64 prefLen) .full bsSuf ∗ ctx ∗ regsOwn rb ∗
           StackBelow rb.sp 144 ∗ ptsTo rb.x0 .full bsPref ∗ anonRange rb.x0 oldPg ∗
+          mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗
           vmaToken rb.x0 oldPg ∗ physMem (newPg - oldPg) ∗ (vaSlots 1 ∗ vaSlots (kRem - 1)) ∗ ErrnoOwn ⊢
         ctx ∗ (ptsTo (rb.x0 + BitVec.ofNat 64 prefLen) .full bsSuf ∗ regsOwn rb ∗
           StackBelow rb.sp 144 ∗ ptsTo rb.x0 .full bsPref ∗ anonRange rb.x0 oldPg ∗
+          mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗
           vmaToken rb.x0 oldPg ∗ physMem (newPg - oldPg) ∗ vaSlots 1 ∗ vaSlots (kRem - 1) ∗ ErrnoOwn)) ?_
     refine Entails.trans (sepConj_mono_left _ (Entails.of_eq (pers_dup ctx))) ?_
     refine Entails.trans (sepConj_mono_left _ (sepConj_mono_right _ hoom)) ?_
@@ -568,11 +576,11 @@ public theorem mremapMmapPrefix_oom_ok {onExit : ProcessOutcome → Prop}
           rb'_reg.x0.toNat % PAGE_SIZE = 0 ∧ rb'_reg.x0.toNat + newPg ≤ USER_VA_LIMIT⌝ ∗
         oomAllowed ∗ vaSlots 1 ∗ ptsTo rb'_reg.x0 .full fullBs ∗
         ptsToUninit (rb'_reg.x0 + BitVec.ofNat 64 oldPg) (newPg - oldPg) ∗
-        anonRange rb'_reg.x0 newPg ∗ vmaToken rb'_reg.x0 newPg) ∨ₛ
+        anonRange rb'_reg.x0 newPg ∗ mappedPageRange (rb'_reg.x0.toNat / PAGE_SIZE) (newPg / PAGE_SIZE) ∗ vmaToken rb'_reg.x0 newPg) ∨ₛ
        (⌜rb'_reg.x0 = -1#64⌝ ∗
         oomAllowed ∗ vaSlots 1 ∗ ptsTo rb.x0 .full fullBs ∗
         ptsToUninit (rb.x0 + BitVec.ofNat 64 oldPg) (oldPg - oldPg) ∗
-        anonRange rb.x0 oldPg ∗ vmaToken rb.x0 oldPg)) by sep_frame) ?_
+        anonRange rb.x0 oldPg ∗ mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗ vmaToken rb.x0 oldPg)) by sep_frame) ?_
     rw [sepOr_sepConj_right]
     refine sepOr_elim ?_ ?_
     · refine Entails.trans (show _ ⊢ ⌜rb'_reg.x0 ≠ -1#64 ∧ MMAP_MIN_ADDR ≤ rb'_reg.x0.toNat ∧
@@ -580,7 +588,7 @@ public theorem mremapMmapPrefix_oom_ok {onExit : ProcessOutcome → Prop}
         (ptsTo rb'_reg.x0 .full fullBs ∗
          ptsToUninit (rb'_reg.x0 + BitVec.ofNat 64 oldPg) (newPg - oldPg) ∗
          (regsOwn rb'_reg ∗ StackBelow rb.sp 144 ∗ ErrnoOwn ∗
-          anonRange rb'_reg.x0 newPg ∗ vmaToken rb'_reg.x0 newPg ∗
+          anonRange rb'_reg.x0 newPg ∗ mappedPageRange (rb'_reg.x0.toNat / PAGE_SIZE) (newPg / PAGE_SIZE) ∗ vmaToken rb'_reg.x0 newPg ∗
           (vaSlots 1 ∗ vaSlots (kRem - 1)) ∗ oomAllowed ∗ physMem (newPg - oldPg))) by sep_frame) ?_
       refine pure_sepConj_elim_left fun ⟨hne1, hmin, hpg, hva⟩ => ?_
       have hnb_pref : rb'_reg.x0.toNat + prefLen ≤ 2 ^ 64 := by omega
@@ -599,7 +607,7 @@ public theorem mremapMmapPrefix_oom_ok {onExit : ProcessOutcome → Prop}
           ptsTo (rb'_reg.x0 + BitVec.ofNat 64 prefLen) .full bsSuf) ∗
           (ptsToUninit (rb'_reg.x0 + BitVec.ofNat 64 oldPg) (newPg - oldPg) ∗
            regsOwn rb'_reg ∗ StackBelow rb.sp 144 ∗ ErrnoOwn ∗
-           anonRange rb'_reg.x0 newPg ∗ vmaToken rb'_reg.x0 newPg ∗ vaSlots kRem) by sep_cancel) ?_
+           anonRange rb'_reg.x0 newPg ∗ mappedPageRange (rb'_reg.x0.toNat / PAGE_SIZE) (newPg / PAGE_SIZE) ∗ vmaToken rb'_reg.x0 newPg ∗ vaSlots kRem) by sep_cancel) ?_
       refine Entails.trans (bupd_left_mr hboth) (bupd_mono ?_)
       have hmerge_u : (ptsToUninit (rb'_reg.x0 + BitVec.ofNat 64 prefLen) sufLen ∗
           ptsToUninit (rb'_reg.x0 + BitVec.ofNat 64 oldPg) (newPg - oldPg)) =
@@ -618,7 +626,7 @@ public theorem mremapMmapPrefix_oom_ok {onExit : ProcessOutcome → Prop}
           mmapPrefixAt metaAddr activeByte remSlack off bs rb'_reg.x0 ∗
           (ptsToUninit (rb'_reg.x0 + BitVec.ofNat 64 prefLen) sufLen ∗
             ptsToUninit (rb'_reg.x0 + BitVec.ofNat 64 oldPg) (newPg - oldPg)) ∗
-          anonRange rb'_reg.x0 newPg ∗ vmaToken rb'_reg.x0 newPg ∗ vaSlots kRem) by
+          anonRange rb'_reg.x0 newPg ∗ mappedPageRange (rb'_reg.x0.toNat / PAGE_SIZE) (newPg / PAGE_SIZE) ∗ vmaToken rb'_reg.x0 newPg ∗ vaSlots kRem) by
         have hp_ok : rb'_reg.x0 ≠ -1#64 ∧ MMAP_MIN_ADDR ≤ rb'_reg.x0.toNat ∧
             rb'_reg.x0.toNat % PAGE_SIZE = 0 ∧ rb'_reg.x0.toNat + newPg ≤ USER_VA_LIMIT :=
           ⟨hne1, hmin, hpg, hva⟩
@@ -631,7 +639,7 @@ public theorem mremapMmapPrefix_oom_ok {onExit : ProcessOutcome → Prop}
         (ptsTo rb.x0 .full fullBs ∗
          (regsOwn rb'_reg ∗ StackBelow rb.sp 144 ∗ ErrnoOwn ∗
           ptsToUninit (rb.x0 + BitVec.ofNat 64 oldPg) (oldPg - oldPg) ∗
-          anonRange rb.x0 oldPg ∗ vmaToken rb.x0 oldPg ∗
+          anonRange rb.x0 oldPg ∗ mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗ vmaToken rb.x0 oldPg ∗
           physMem (newPg - oldPg) ∗ (vaSlots 1 ∗ vaSlots (kRem - 1)) ∗ oomAllowed)) by sep_frame) ?_
       refine pure_sepConj_elim_left fun hneg1 => ?_
       rw [Nat.sub_self, ptsToUninit_zero, ← hjoin_full, ← hk_split]
@@ -639,7 +647,7 @@ public theorem mremapMmapPrefix_oom_ok {onExit : ProcessOutcome → Prop}
       refine Entails.trans (show _ ⊢ (ptsTo rb.x0 .full bsPref ∗
           ptsTo (rb.x0 + BitVec.ofNat 64 prefLen) .full bsSuf) ∗
           (regsOwn rb'_reg ∗ StackBelow rb.sp 144 ∗ ErrnoOwn ∗
-           anonRange rb.x0 oldPg ∗ vmaToken rb.x0 oldPg ∗
+           anonRange rb.x0 oldPg ∗ mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗ vmaToken rb.x0 oldPg ∗
            physMem (newPg - oldPg) ∗ vaSlots kRem) by sep_cancel) ?_
       refine Entails.trans (bupd_left_mr hboth) (bupd_mono ?_)
       refine pure_sepConj_intro_left hpc' ?_
@@ -649,7 +657,7 @@ public theorem mremapMmapPrefix_oom_ok {onExit : ProcessOutcome → Prop}
         (⌜rb'_reg.x0 = -1#64⌝ ∗
           mmapPrefixAt metaAddr activeByte remSlack off bs rb.x0 ∗
           mmapOldSuffixAt uninitReq remSlack (rb.x0 + BitVec.ofNat 64 prefLen) ∗
-          anonRange rb.x0 oldPg ∗ vmaToken rb.x0 oldPg ∗
+          anonRange rb.x0 oldPg ∗ mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldPg / PAGE_SIZE) ∗ vmaToken rb.x0 oldPg ∗
           physMem (newPg - oldPg) ∗ vaSlots kRem) by sep_frame) ?_
       dsimp only [oldPg, newPg, prefLen]
       simp only [sepConj_assoc]

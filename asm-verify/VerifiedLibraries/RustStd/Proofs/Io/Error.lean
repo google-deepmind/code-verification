@@ -12,9 +12,8 @@ module
 public import ProofLib.Arm64
 public import VerifiedLibraries.RustStd.Proofs.Pure.RawVecPure
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import ProofLib.Arm64.V5
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Io.ErrorV4
 
 /-!
@@ -38,7 +37,7 @@ open Arm64
 open Arm64.Process
 open AtomSep
 open AtomSep.ObjLink
-open ProofLib.V4 ProofLib.V4.Tactics ProofLib.V4.Shallow
+open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Core.V5
 open ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
 open VerifiedLibraries.RustStd.Io.ErrorV4
 
@@ -116,8 +115,8 @@ theorem is_interrupted_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlac
         · dsimp only [v4Spec]; exact pure_sepConj_elim_left False.elim
         · dsimp only [v4Spec, is_interrupted_l2, allocaRes, allocaResAux, wpFnTerm]
           rw [emp_sepConj]
-          wp_erased_enter
-          wp_erased_pure
+          prog_enter
+          prog_pure_n 64
           refine wpOps_nil_erased (A := arm64V4Arch) ?_
           refine wpTerm_ret_erased (A := arm64V4Arch) ?_
           refine Entails.trans ?_ (bupd_intro _)
@@ -270,8 +269,8 @@ private theorem dk_wp_body (onExit : ProcessOutcome → Prop) (pl : LinkPlacemen
           ⌜rets = [.int .w64 ((Pure.decodeErrorKind (v0.truncate 32)).zeroExtend 64)]⌝))
         (fun out _ => onExit out) [.int .w64 v0] := by
   dsimp only [wpFnTerm]
-  wp_erased_enter
-  wp_erased_pure
+  prog_enter
+  prog_pure_n 64
   refine wpOps_nil_erased (A := arm64V4Arch) ?_
   refine wpTerm_condBr_erased (A := arm64V4Arch) ?_
   dsimp only [Val.asBool, envGetList, envGet, List.map, List.getD,
@@ -281,29 +280,19 @@ private theorem dk_wp_body (onExit : ProcessOutcome → Prop) (pl : LinkPlacemen
       rw [BitVec.ult, decide_eq_false_iff_not]; change ¬ (121 < (v0.truncate 32 - 1#32).toNat); omega
     have hle : (v0.truncate 32 - 1#32).toNat ≤ 121 := by omega
     simp only [hlt, hnotgt, Bool.false_eq_true, ↓reduceIte]
-    wp_erased_enter
-    wp_erased_pure
+    prog_enter
+    prog_pure_n 64
     let roAddr : BitVec 64 :=
       pl.atomAddr std_rNvNtNtNtNtCsiKaSbYLw9fL_3std3sys2io5error4unix17decode_error_kindAtomId +
         BitVec.ofNat 64 (v0.truncate 32 - 1#32).toNat
     let roByte : BitVec 8 := Pure.decodeErrorKindTable.getD (v0.truncate 32 - 1#32).toNat 0#8
-    let stRo : MemState := memStateSingleImmut .discarded roAddr [roByte]
-    have hNw : (Extent.mk roAddr 1).NoWrap := by
-      change roAddr.toNat + 1 ≤ 2 ^ 64; have := roAddr.isLt; omega
-    have hPreEq : ptsTo roAddr .discarded [roByte] =
-        Shallow.interp (L := arm64V4Arch.logic) stRo ∗ emp := by
-      rw [memStateSingleImmut_interp_eq, sepConj_emp]
-    refine Entails.trans (Entails.of_eq hPreEq)
-      (wpOps_cons_load_shallow_off_erased (st := stRo) (oid := 0)
-        (o := ⟨.immut .discarded, ⟨roAddr, 1⟩⟩) (off := 0)
-        rfl hNw (memStateSingleImmut_wellSized .discarded roAddr [roByte]) ?_ (by change 0 + 1 ≤ 1; omega) ?_)
+    refine Entails.trans (Entails.of_eq (sepConj_emp _).symm : ptsTo roAddr .discarded [roByte] ⊢ ptsTo roAddr .discarded [roByte] ∗ emp)
+      (wpOps_load_ptsTo_erased (A := arm64V4Arch) ?_ rfl ?_)
     · dsimp only [Val.as64, envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, roAddr]
       change envCtx.symAddr 0 + (v0.truncate 32 - 1#32).zeroExtend 64 = _
-      rw [hSym0, BitVec.add_zero, zeroExtend32_eq_ofNat]
-    have hLoadVal : stRo.loadVal .w8 ⟨0, 0, 1⟩ = .int .w8 roByte :=
-      loadVal_w8_eq (st := stRo) (s := ⟨0, 0, 1⟩) (b := roByte) rfl
-    rw [hLoadVal]
-    wp_erased_pure
+      rw [hSym0, zeroExtend32_eq_ofNat]
+    rw [val_decodeLE_w8_singleton]
+    prog_pure_n 64
     refine wpOps_assert_erased (A := arm64V4Arch) (by simp [envGet, Val.asBool]) ?_
     refine wpOps_nil_erased (A := arm64V4Arch) ?_
     have hkind_eq :

@@ -357,6 +357,7 @@ private theorem freshStringWritten_eq_payPost (m : MallocngIface onExit pl) (p :
       ⌜capVal ≠ 0xffffffffffffffff#64 ∧ ptrVal.toNat + bs.length ≤ 2 ^ 64 ∧ pa' ≤ pa ∧ sa' ≤ sa⌝ ∗ ptsToU64 p .full capVal ∗
       ptsTo (p + 8#64) .full (leBytes64 ptrVal ++ leBytes64 (BitVec.ofNat 64 bs.length)) ∗ ptsTo ptrVal .full bs ∗ m.Heap pa' sa' ∗ extra := by
   simp only [FreshStringWritten, ptsTo_pair_u64, BitVec.add_assoc, show (8#64 : BitVec 64) + 8#64 = 16#64 by decide, AtomSep.sepConj_assoc]
+omit [SepPersistent ctx] in
 private theorem abiCallOk_of_forall_x0 {entry : BitVec 64} {P : BitVec 64 → Prop} {sn : Nat} {spec : BitVec 64 → AbiSpec}
     (hsn : ∀ x, (spec x).stackNeed = sn) (hEx : ∀ rb, (spec rb.x0).pre rb ⊢ ⌜P rb.x0⌝ ∗ (spec rb.x0).pre rb) (hok : ∀ x, P x → AbiCallOk onExit entry ctx (spec x)) :
     AbiCallOk onExit entry ctx { stackNeed := sn, pre := fun rb => (spec rb.x0).pre rb, post := fun rb rb' => (spec rb.x0).post rb rb' } := by

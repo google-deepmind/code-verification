@@ -11,6 +11,7 @@ module
 
 public import ProofLib.Arm64.V4
 public import ProofLib.Arm64.V4.Upper
+public import ProofLib.Arm64.V4.MtConcLogic
 
 /-!
 # AArch64 ProofLib V4 Plugin Root (`ProofLib.Arm64.V4Pkg`)

@@ -9,8 +9,7 @@ limitations under the License.
 
 module
 
-public import VerifiedLibraries.MallocngX86.Proofs.AllocSlotActive
-public import VerifiedLibraries.MallocngX86.Proofs.AllocMetaSlow
+public import VerifiedLibraries.MallocngX86.Proofs.AllocSlotSpecs
 
 import ProofLib.X86.Sep.Tactics
 import VerifiedLibraries.Mallocng.Proofs.Pure.AllocSlotNewPure
@@ -18,7 +17,7 @@ import VerifiedLibraries.Mallocng.Proofs.Pure.AllocSlotTrimPure
 import VerifiedLibraries.Mallocng.Proofs.Pure.AllocSlotMask
 import VerifiedLibraries.Mallocng.Proofs.Pure.AllocMetaPure
 import VerifiedLibraries.MallocngX86.Proofs.HeapOps
-import VerifiedLibraries.MallocngX86.Proofs.NontrivialFreeRing
+import VerifiedLibraries.MallocngX86.Proofs.NontrivialFreeHelpers
 
 /-!
 # `alloc_slot` Group-Count Selection, Root `mmap` Path, & Finalize Lemmas (`AllocSlotMmap`)
@@ -58,15 +57,6 @@ open VerifiedLibraries.MallocngX86.NontrivialFree
 open scoped X86.SepNotation
 
 /-! ## 1. Carved Meta-Slot Witnesses & Spatial Disjointness -/
-
-/-- Pure witness that `m` is a valid freshly carved `struct meta` address not currently in
-    `st.freeMetaRing` or `st.groups`. -/
-@[expose] public def CarvedMetaOk (st : Pure.MallocngState) (m : BitVec 64) : Prop :=
-  m ≠ 0#64 ∧
-  (∃ ma ∈ st.metaAreas, ∃ k < ma.carvedSlots,
-    m = ma.base + BitVec.ofNat 64 (24 + 40 * k)) ∧
-  m ∉ st.freeMetaRing ∧
-  m ∉ st.groups.map Pure.GroupDesc.metaAddr
 
 public theorem carvedMetaOk_of_allocMeta {st st' : Pure.MallocngState} {m : BitVec 64}
     (h : Pure.AllocMetaPostPure st st' m) :
@@ -671,81 +661,6 @@ public theorem rootMmap_clamp_activeIdx {lastIdx : Nat} (hLast : lastIdx < 32) (
   change (a2.setWidth 64).toNat = (BitVec.ofNat 64 a2.toNat).toNat
   rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
 
-/-- `B82` + `B83` packing of `m + 32` (`flags` word) for a root `mmap` group:
-    first `B82` writes `(pgLen &&& ~0xfff) ||| (oldFlags &&& 0xfff)`, then `B83` overwrites
-    the low 16 bits with `(oldLo16 &&& 0xf000) ||| (sc << 6) ||| 0x20 ||| lastIdx`. -/
-public theorem packMetaFlags_rootMmap_eq {lastIdx sc mapPages : Nat}
-    (hLast : lastIdx < 32) (hsc : sc < 48) (hMp : mapPages < 2 ^ 20) (oldFlags : BitVec 64) :
-    let pgLen64 := BitVec.ofNat 64 (mapPages * 4096)
-    let w1 := (pgLen64 &&& 0xfffffffffffff000#64) ||| ((oldFlags.truncate 32 &&& 0xfff#32).zeroExtend 64)
-    let lo16 := (((BitVec.ofNat 32 sc &&& 0x3f#32) <<< 6#32) |||
-        ((BitVec.ofNat 32 lastIdx &&& 0x1f#32) ||| 0x20#32) |||
-        ((w1.truncate 16 &&& 0xf000#16).zeroExtend 32)).truncate 16
-    (w1 &&& 0xffffffffffff0000#64) ||| lo16.zeroExtend 64 =
-      Pure.packMetaFlags lastIdx true sc mapPages := by
-  intro pgLen64 w1 lo16
-  have hPgShl : pgLen64 = BitVec.ofNat 64 mapPages <<< 12 := by
-    apply BitVec.eq_of_toNat_eq
-    simp only [pgLen64, BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.shiftLeft_eq]
-    rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-  have hAux : ∀ (mp : BitVec 64) (old : BitVec 64) (l : Fin 32) (s : Fin 48),
-      let w := ((mp <<< 12) &&& 0xfffffffffffff000#64) ||| ((old.truncate 32 &&& 0xfff#32).zeroExtend 64)
-      let hi := w &&& 0xffffffffffff0000#64
-      let mid := ((w.truncate 16 &&& 0xf000#16).zeroExtend 32).truncate 16 |>.zeroExtend 64
-      let lo := ((((BitVec.ofNat 32 s.val &&& 0x3f#32) <<< 6#32) |||
-          ((BitVec.ofNat 32 l.val &&& 0x1f#32) ||| 0x20#32)).truncate 16).zeroExtend 64
-      hi ||| mid = mp <<< 12 ∧
-      lo = BitVec.ofNat 64 l.val ||| 0x20#64 ||| (BitVec.ofNat 64 s.val <<< 6) := by
-    intro mp old l s
-    refine ⟨?_, ?_⟩
-    · apply BitVec.eq_of_getLsbD_eq
-      intro i hi
-      simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft,
-        BitVec.zeroExtend_eq_setWidth, BitVec.getLsbD_setWidth, hi,
-        decide_true, Bool.true_and]
-      have hMask : ∀ j : Fin 64,
-          (j.val < 12 → (0xfffffffffffff000#64 : BitVec 64).getLsbD j.val = false ∧
-                        (0xffffffffffff0000#64 : BitVec 64).getLsbD j.val = false ∧
-                        (0xf000#16 : BitVec 16).getLsbD j.val = false) ∧
-          (12 ≤ j.val → j.val < 16 → (0xfffffffffffff000#64 : BitVec 64).getLsbD j.val = true ∧
-                        (0xffffffffffff0000#64 : BitVec 64).getLsbD j.val = false ∧
-                        (0xf000#16 : BitVec 16).getLsbD j.val = true ∧
-                        (0xfff#32 : BitVec 32).getLsbD j.val = false) ∧
-          (16 ≤ j.val → (0xfffffffffffff000#64 : BitVec 64).getLsbD j.val = true ∧
-                        (0xffffffffffff0000#64 : BitVec 64).getLsbD j.val = true ∧
-                        (j.val < 32 → (0xfff#32 : BitVec 32).getLsbD j.val = false)) := by decide
-      have hm := hMask ⟨i, hi⟩
-      dsimp only at hm
-      by_cases h12 : i < 12
-      · obtain ⟨hm1, hm2, hm3⟩ := hm.1 h12
-        rw [hm1, hm2, hm3]; simp [h12, show i < 16 by omega, show i < 32 by omega]
-      · by_cases h16 : i < 16
-        · obtain ⟨hm1, hm2, hm3, hm4⟩ := hm.2.1 (by omega) h16
-          rw [hm1, hm2, hm3, hm4]; simp [h12, h16, show i < 32 by omega]
-        · obtain ⟨hm1, hm2, hm3⟩ := hm.2.2 (by omega)
-          by_cases h32 : i < 32
-          · rw [hm1, hm2, hm3 h32]; simp [h12, h16, h32]
-          · rw [hm1, hm2]; simp [h12, h16, h32]
-    · have hfin : ∀ (l' : Fin 32) (s' : Fin 48),
-          ((((BitVec.ofNat 32 s'.val &&& 0x3f#32) <<< 6#32) |||
-            ((BitVec.ofNat 32 l'.val &&& 0x1f#32) ||| 0x20#32)).truncate 16).zeroExtend 64 =
-          BitVec.ofNat 64 l'.val ||| 0x20#64 ||| (BitVec.ofNat 64 s'.val <<< 6) := by decide
-      exact hfin l s
-  have hSplit : ∀ (a b c : BitVec 32),
-      ((a ||| b ||| c).truncate 16).zeroExtend 64 =
-      ((a ||| b).truncate 16).zeroExtend 64 ||| (c.truncate 16).zeroExtend 64 := by
-    intro a b c
-    apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    simp [BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth, hi]
-  have hAssoc : ∀ (x y z : BitVec 64), x ||| (y ||| z) = (x ||| z) ||| y := fun x y z => by
-    rw [BitVec.or_comm y z, ← BitVec.or_assoc, BitVec.or_comm]
-  obtain ⟨hHiMid, hLo⟩ := hAux (BitVec.ofNat 64 mapPages) oldFlags ⟨lastIdx, hLast⟩ ⟨sc, hsc⟩
-  unfold Pure.packMetaFlags
-  simp only [↓reduceIte, Nat.mod_eq_of_lt hLast, Nat.mod_eq_of_lt (show sc < 64 by omega)]
-  dsimp only [lo16, w1]
-  rw [hPgShl, hSplit, hAssoc, hHiMid, hLo, BitVec.or_comm]
-
 /-- `B83` `mem->active_idx` byte packing (`(oldByte & 0xe0) | activeIdx`) when `oldByte = 0#8`
     or any `oldByte` with upper 3 bits zero. -/
 public theorem packGroupActiveIdx_zero {activeIdx : Nat} (hAct : activeIdx < 32) :
@@ -841,6 +756,7 @@ public theorem mmap_zero_to_rootGroup_parts {vg : VaGranularity}
     (hSlots : g.slots = List.replicate (g.lastIdx + 1) (.free none)) :
     (X86.ptsTo g.groupAddr .full (List.replicate (g.mapPages * 4096) 0#8) ∗
      X86.anonRange g.groupAddr (g.mapPages * 4096) ∗
+     X86.mappedPageRange (g.groupAddr.toNat / AsmCore.PAGE_SIZE) (g.mapPages * 4096 / AsmCore.PAGE_SIZE) ∗
      X86.vmaTokenAt vg g.groupAddr (g.mapPages * 4096)) ⊢
       |==> (X86.ptsToU64 g.groupAddr .full 0#64 ∗
        X86.ptsToU8 (g.groupAddr + 8#64) .full 0#8 ∗

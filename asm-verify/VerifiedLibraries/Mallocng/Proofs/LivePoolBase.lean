@@ -15,7 +15,7 @@ public import VerifiedLibraries.Mallocng.Proofs.Iface
 public import VerifiedLibraries.MuslRust.Proofs.Contracts
 
 import VerifiedLibraries.Mallocng.Proofs.Pure.FreePure
-import VerifiedLibraries.Mallocng.Proofs.ShallowHelpers
+import VerifiedLibraries.Mallocng.Proofs.V5Helpers
 
 /-!
 # Parametric Recycling Live-Occupancy Heap Base (`VerifiedLibraries.Mallocng.Proofs.LivePoolBase`)
@@ -321,7 +321,7 @@ theorem LivePool_dup_tpidr (p : LivePoolProfile) (γ : GName) (pl : LinkPlacemen
     LivePool p γ pl availBytes availBlocks ⊢
       ∃ₛ tp : BitVec 64, tpidrOwn .discarded tp ∗ LivePool p γ pl availBytes availBlocks := by
   unfold LivePool
-  refine Entails.trans (sepConj_mono_left _ VerifiedLibraries.Mallocng.ShallowHelpers.errnoOwn_dup_tpidr) ?_
+  refine Entails.trans (sepConj_mono_left _ VerifiedLibraries.Mallocng.V5Helpers.errnoOwn_dup_tpidr) ?_
   rw [sepExists_sepConj_left]
   exact sepExists_mono fun _ => by sep_perm
 

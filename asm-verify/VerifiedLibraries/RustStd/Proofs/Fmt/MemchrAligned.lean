@@ -12,10 +12,9 @@ module
 public import ProofLib.Arm64
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.RustStd.Proofs.Pure.MemchrPure
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Fmt.MemchrAlignedV4
 
 /-!
@@ -150,12 +149,48 @@ private theorem swar_insertBits_const {sym : ProofLib.V4.SymId → BitVec 64}
 
 section V4Proof
 
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
 
 private def memchrEnvCtx : Arm64EnvCtx where
   symAddr _ := 0#64
   calls _ _ _ := False
   callsInd _ _ _ := False
+
+private theorem wp_load_u8 {tp : BitVec 64} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {addrVar : VarId} {rest : List Op} {env : List Val} {k : List Val → SepProp}
+    {ptr : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)} {off : Nat}
+    (hAddr : (envGet env addrVar).as64 = ptr + BitVec.ofNat 64 off)
+    (hLt : off < bs.length)
+    (hCont : ptsTo ptr dq bs ⊢
+      wpOps arm64V4Arch .erased memchrEnvCtx { tlsBase := tp } ab onExit rest
+        (.int .w8 (bs[off]'hLt) :: env) k) :
+    ptsTo ptr dq bs ⊢
+      wpOps arm64V4Arch .erased memchrEnvCtx { tlsBase := tp } ab onExit
+        (.load .w8 addrVar :: rest) env k := by
+  rw [← sepConj_emp (ptsTo ptr dq bs)]
+  refine ProofLib.Core.V5.wpOps_load_slice_u8_erased (A := arm64V4Arch) hAddr hLt ?_
+  change (ptsTo ptr dq bs ∗ emp) ⊢ _
+  rw [sepConj_emp]
+  exact hCont
+
+private theorem wp_load_u64 {tp : BitVec 64} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {addrVar : VarId} {rest : List Op} {env : List Val} {k : List Val → SepProp}
+    {ptr : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)} {off : Nat}
+    (hAddr : (envGet env addrVar).as64 = ptr + BitVec.ofNat 64 off)
+    (hBnd : off + 8 ≤ bs.length)
+    (hCont : ptsTo ptr dq bs ⊢
+      wpOps arm64V4Arch .erased memchrEnvCtx { tlsBase := tp } ab onExit rest
+        (.int .w64 (word64OfBytesLE bs off) :: env) k) :
+    ptsTo ptr dq bs ⊢
+      wpOps arm64V4Arch .erased memchrEnvCtx { tlsBase := tp } ab onExit
+        (.load .w64 addrVar :: rest) env k := by
+  rw [← sepConj_emp (ptsTo ptr dq bs)]
+  refine ProofLib.Core.V5.wpOps_load_slice_erased (A := arm64V4Arch) hAddr hBnd ?_
+  change (ptsTo ptr dq bs ∗ emp) ⊢ _
+  rw [sepConj_emp, val_decodeLE_w64_slice]
+  exact hCont
 
 private def memchrV4Spec (ptr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) :
     V4CallSpec SepProp where
@@ -224,30 +259,22 @@ private theorem memchr_blk14 {onExit : ProcessOutcome → Prop} {tp : BitVec 64}
 
 private theorem memchr_blk12 {onExit : ProcessOutcome → Prop} {tp : BitVec 64}
     {ab : AllocaId → BitVec 64} {ptr : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)}
-    {needle : BitVec 8} (hptr_bnd : ptr.toNat + bs.length ≤ 2 ^ 64) (hlen64 : bs.length < 2 ^ 64) :
+    {needle : BitVec 8} (_hptr_bnd : ptr.toNat + bs.length ≤ 2 ^ 64) (hlen64 : bs.length < 2 ^ 64) :
     ∀ (rem cur : Nat), 1 ≤ rem → cur + rem = bs.length →
       Pure.findFirstByte bs needle = Pure.findFirstByteFrom bs needle cur →
       ptsTo ptr dq bs ⊢
         memchrWp onExit tp ab ptr dq bs needle 12
           [.int .w64 1#64, .int .w64 ptr, .int .w64 (BitVec.ofNat 64 bs.length),
            .int .w64 (BitVec.ofNat 64 cur), .int .w64 (needle.zeroExtend 64)] := by
-  let st := memStateSingleImmut dq ptr bs
-  have hWs : st.WellSized := memStateSingleImmut_wellSized dq ptr bs
-  have hNw : (⟨ptr, bs.length⟩ : Extent).NoWrap := hptr_bnd
   intro rem
   induction rem with
   | zero => intro _ hpos; omega
   | succ rem' ih =>
     intro cur _ hsum hfind
     have hcur_lt : cur < bs.length := by omega
-    rw [← memStateSingleImmut_interp_eq dq ptr bs, ← sepConj_emp (Shallow.interp (L := arm64V4Arch.logic) st)]
     wp_erased_enter; wp_erased_pure
-    refine wpOps_cons_load_shallow_off_erased (oid := 0) (off := cur) rfl hNw hWs
-      (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64])
-      (by change cur + 1 ≤ bs.length; omega) ?_
-    have hLb : st.readSlice ⟨0, cur, MemW.w8.bytes⟩ = [bs[cur]'hcur_lt] :=
-      readSlice1_eq_singleton (bs := bs) (idx := cur) hcur_lt
-    rw [loadVal_w8_eq hLb, sepConj_emp, memStateSingleImmut_interp_eq]
+    refine wp_load_u8 (off := cur)
+      (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64]) hcur_lt ?_
     wp_erased_pure
     refine wpOps_nil_erased (A := arm64V4Arch) ?_
     have hcond : ((bs[cur]'hcur_lt).zeroExtend 32 == BitVec.setWidth 32 (needle.zeroExtend 64)) =
@@ -409,26 +436,16 @@ private theorem memchr_blk8_step {onExit : ProcessOutcome → Prop} {tp : BitVec
          .int .w64 (BitVec.ofNat 64 (bs.length - 16)),
          .int .w64 (Pure.repeatByte64 needle),
          .int .w64 0x0101010101010100#64, .int .w64 0x8080808080808080#64] := by
-  let st := memStateSingleImmut dq ptr bs
-  have hWs : st.WellSized := memStateSingleImmut_wellSized dq ptr bs
-  have hNw : (⟨ptr, bs.length⟩ : Extent).NoWrap := hptr_bnd
-  rw [← memStateSingleImmut_interp_eq dq ptr bs, ← sepConj_emp (Shallow.interp (L := arm64V4Arch.logic) st)]
   wp_erased_enter; wp_erased_pure
-  refine wpOps_cons_load_shallow_off_erased (oid := 0) (off := cur) rfl hNw hWs
+  refine wp_load_u64 (off := cur)
     (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64])
-    (by change cur + 8 ≤ bs.length; omega) ?_
-  have hLw0 : st.readSlice ⟨0, cur, MemW.w64.bytes⟩ = leBytes64 (word64OfBytesLE bs cur) :=
-    readSlice8_eq_leBytes64 (bs := bs) (off := cur) (by omega)
-  rw [loadVal_w64_eq hLw0]
+    (by omega) ?_
   wp_erased_pure
-  refine wpOps_cons_load_shallow_off_erased (oid := 0) (off := cur + 8) rfl hNw hWs
+  refine wp_load_u64 (off := cur + 8)
     (by
       simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64]
       rw [BitVec.add_assoc, bv64_ofNat_add (by omega)])
-    (by change cur + 8 + 8 ≤ bs.length; omega) ?_
-  have hLw1 : st.readSlice ⟨0, cur + 8, MemW.w64.bytes⟩ = leBytes64 (word64OfBytesLE bs (cur + 8)) :=
-    readSlice8_eq_leBytes64 (bs := bs) (off := cur + 8) (by omega)
-  rw [loadVal_w64_eq hLw1, sepConj_emp, memStateSingleImmut_interp_eq]
+    (by omega) ?_
   refine blk8_swar_branch ptr (BitVec.ofNat 64 bs.length) (BitVec.ofNat 64 cur)
     (needle.zeroExtend 64) (BitVec.ofNat 64 (bs.length - 16))
     (Pure.repeatByte64 needle) 0x0101010101010100#64 0x8080808080808080#64
@@ -560,23 +577,15 @@ private theorem memchr_blk4 {onExit : ProcessOutcome → Prop} {tp : BitVec 64}
           [.int .w64 1#64, .int .w64 ptr, .int .w64 (BitVec.ofNat 64 bs.length),
            .int .w64 (BitVec.ofNat 64 cur), .int .w64 (needle.zeroExtend 64),
            .int .w64 (BitVec.ofNat 64 off)] := by
-  let st := memStateSingleImmut dq ptr bs
-  have hWs : st.WellSized := memStateSingleImmut_wellSized dq ptr bs
-  have hNw : (⟨ptr, bs.length⟩ : Extent).NoWrap := hptr_bnd
   intro rem
   induction rem with
   | zero => intro _ hpos; omega
   | succ rem' ih =>
     intro cur _ hsum hfind
     have hcur_lt : cur < bs.length := by omega
-    rw [← memStateSingleImmut_interp_eq dq ptr bs, ← sepConj_emp (Shallow.interp (L := arm64V4Arch.logic) st)]
     wp_erased_enter; wp_erased_pure
-    refine wpOps_cons_load_shallow_off_erased (oid := 0) (off := cur) rfl hNw hWs
-      (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64])
-      (by change cur + 1 ≤ bs.length; omega) ?_
-    have hLb : st.readSlice ⟨0, cur, MemW.w8.bytes⟩ = [bs[cur]'hcur_lt] :=
-      readSlice1_eq_singleton (bs := bs) (idx := cur) hcur_lt
-    rw [loadVal_w8_eq hLb, sepConj_emp, memStateSingleImmut_interp_eq]
+    refine wp_load_u8 (off := cur)
+      (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD, Val.as64]) hcur_lt ?_
     wp_erased_pure
     refine wpOps_nil_erased (A := arm64V4Arch) ?_
     have hcond : ((bs[cur]'hcur_lt).zeroExtend 32 == BitVec.setWidth 32 (needle.zeroExtend 64)) =
@@ -634,7 +643,7 @@ theorem memchr_aligned_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlac
       (pl.atomAddr rNvNtNtCs2kXltWtc1W_4core5slice6memchr14memchr_alignedAtom.id)
       (CodeAtomLoaded rNvNtNtCs2kXltWtc1W_4core5slice6memchr14memchr_alignedAtom pl)
       (memchrAlignedSpec ptr dq bs) := by
-  open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges in
+  open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5 in
   haveI : ∀ args, SepNoTpidr ((memchrV4Spec ptr dq bs).pre args) := fun args => by
     dsimp only [memchrV4Spec]; split <;> exact inferInstance
   haveI : ∀ args rets, SepNoTpidr ((memchrV4Spec ptr dq bs).post args rets) := fun args rets => by

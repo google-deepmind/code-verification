@@ -32,6 +32,8 @@ import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2c
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3a2
 import ProofLib.Core.V5
 import ProofLib.Arm64.V5
+import LibsignalBinary.Proofs.Common.IpmBalance
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `message_decrypt_prekey` Stage A Part 2c (`Cli.HandshakeDecryptPrekeyFront2c`)
@@ -48,7 +50,9 @@ set_option maxRecDepth 20000
 public section
 
 namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2c
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64 (
   FsTree leBytes32 leBytes64 leBytes128 word32OfBytesLE word64OfBytesLE word128OfBytesLE
 )
@@ -1237,7 +1241,7 @@ private theorem mdp_kpk_ok_b149 {onExit : ProcessOutcome → Prop} {pl : LinkPla
     rw [hq_pair]
     refine Entails.trans (by sep_rw [Entails.of_eq ht16]; sep_perm)
       (sepConj_mono_right _ (sepConj_mono_left _ hvec))
-  ipm have hspe_val consuming [h3f0_q, H11113, h408_21, H11112, h411_15, hbuf_21, hbuf_blk21] by hspe_pack
+  ipm have hspe_val consuming [h3f0_q, H1113, h408_21, H1112, h411_15, hbuf_21, hbuf_blk21] by hspe_pack
   -- Step b157: call drop_glue<SignalProtocolError> (sym=18, cc=9, 1->1)
   v5_ipm_do (prog_enter; prog_steps)
   mdp_exec 18, 9, 1, 1,

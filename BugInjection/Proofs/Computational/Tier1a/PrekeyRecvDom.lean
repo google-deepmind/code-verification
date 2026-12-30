@@ -1495,10 +1495,9 @@ theorem cliExec_recv_prekey_ok {hops : CliHrmModelOps} {fs0 : FsState}
       fs0.tree (keyToBytes32 rc) (wirePrekey :: body) ∧
     cliExecEval (cliRunEval hops) (.recv (partyAddress .A)) fs0
       (keyToBytes32 rc) (wirePrekey :: body) =
-      .exited 0 pt (fsView { fs0 with
-        tree := commitStoresTree fs0.tree
+      .exited 0 pt (fsView (fs0.setTree (commitStoresTree fs0.tree
           { identityOwn := c1, identityPeers := c2, kyberOneTime := c3,
-            kyberLastResort := c4, oneTime := c5, sessions := c6 } }) := by
+            kyberLastResort := c4, oneTime := c5, sessions := c6 }))) := by
   obtain ⟨hdom3, hev3⟩ := cliRun_recv_3 hops fs0.tree aliceAddrName bobAddrName
     aliceAddrDev bobAddrDev body (keyToBytes32 rc) hown
   have heval_dec_t : hops.decPrekeyEval fs0.tree.entries pm aliceAddrName aliceAddrDev
@@ -1525,8 +1524,7 @@ theorem cliExec_recv_prekey_ok {hops : CliHrmModelOps} {fs0 : FsState}
   change (match cliRunEval hops fs0.tree.entries (.recv aliceAddrName aliceAddrDev) {}
       (3#8 :: body) (keyToBytes32 rc) with
     | .panic => Outcome.aborted | .err => .exited 1 [] (fsView fs0)
-    | .ok (st', out) => .exited 0 out (fsView { fs0 with
-        tree := commitStoresTree fs0.tree st' })) = _
+    | .ok (st', out) => .exited 0 out (fsView (fs0.setTree (commitStoresTree fs0.tree st')))) = _
   rw [hev3, hparse]; dsimp only; rw [heval_dec_t]
 
 def spk7Rec : PqSignedKey := ⟨spk7Priv, spk7Sig, 0#64⟩
@@ -1775,24 +1773,22 @@ theorem cliExec_freshBob_prekey_bridge {pops : CliProtocolModelOps} {st : PqPart
        ∃ serBs, sessEnc [] (some sd'') = some serBs ∧
          cliExecEval (cliRunEval hops) (.recv (partyAddress .A)) fs0
            (keyToBytes32 rc) (wirePrekey :: body) =
-           .exited 0 pt (fsView { fs0 with
-             tree := commitStoresTree fs0.tree
+           .exited 0 pt (fsView (fs0.setTree (commitStoresTree fs0.tree
                { identityPeers := [(aliceAddrName, aliceIk0.publicKey.serialize)]
                  kyberLastResort := [(decimalBytes 9 ++ baseKeysSuffixBytes,
                    leBytes32 7#32 ++ pm.baseKey.serialize)]
                  oneTime := match m.opkId with
                    | some j => [(decimalBytes j.toNat, [])]
                    | none => []
-                 sessions := [(addressTextBytes aliceAddrName aliceAddrDev, serBs)] } }) ∧
-         (fsView { fs0 with
-           tree := commitStoresTree fs0.tree
+                 sessions := [(addressTextBytes aliceAddrName aliceAddrDev, serBs)] }))) ∧
+         (fsView (fs0.setTree (commitStoresTree fs0.tree
              { identityPeers := [(aliceAddrName, aliceIk0.publicKey.serialize)]
                kyberLastResort := [(decimalBytes 9 ++ baseKeysSuffixBytes,
                  leBytes32 7#32 ++ pm.baseKey.serialize)]
                oneTime := match m.opkId with
                  | some j => [(decimalBytes j.toNat, [])]
                  | none => []
-               sessions := [(addressTextBytes aliceAddrName aliceAddrDev, serBs)] } })
+               sessions := [(addressTextBytes aliceAddrName aliceAddrDev, serBs)] })))
            (sessionFile (partyAddress .A)) = some serBs
      | .panic => True) := by
   intro inp fs0 hops tryRes
@@ -2051,11 +2047,11 @@ theorem cliExec_freshBob_prekey_bridge {pops : CliProtocolModelOps} {st : PqPart
                     oneTime := match m.opkId with | some j => [(decimalBytes j.toNat, [])] | none => [],
                     sessions := [(addressTextBytes aliceAddrName aliceAddrDev, serBs)] } : StoresState), pt)) with
       | .panic => Outcome.aborted | .err => .exited 1 [] (fsView fs0)
-      | .ok (st', out) => .exited 0 out (fsView { fs0 with tree := commitStoresTree fs0.tree st' }) := by
+      | .ok (st', out) => .exited 0 out (fsView (fs0.setTree (commitStoresTree fs0.tree st'))) := by
     rw [hev]; dsimp only [cmdToCallVal, cmdEffInput, wirePrekey]
     change (match cliRunEval hops fs0.tree.entries (.recv aliceAddrName aliceAddrDev) {} (3#8 :: body) (keyToBytes32 rc) with
       | .panic => Outcome.aborted | .err => .exited 1 [] (fsView fs0)
-      | .ok (st', out) => .exited 0 out (fsView { fs0 with tree := commitStoresTree fs0.tree st' })) = _
+      | .ok (st', out) => .exited 0 out (fsView (fs0.setTree (commitStoresTree fs0.tree st')))) = _
     rw [hev3, hparse]; dsimp only [hops, recvPrekeyOnlyHrmOps]; rw [heval_pk]
     cases tryRes with
     | panic => rfl | err => rfl

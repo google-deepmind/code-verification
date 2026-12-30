@@ -17,17 +17,17 @@ public import VerifiedLibraries.Musl.Proofs.Snprintf.Defs
 import ProofLib.Arm64.Sep.Tactics
 import ProofLib.Core.BV.Solve
 import ProofLib.Core.Pure.Bytes
-import ProofLib.Arm64.V4.Upper
+import ProofLib.Arm64.V5
 import VerifiedLibraries.Musl.Proofs.Snprintf.WpFast
 import VerifiedLibraries.Musl.Generated.SnprintfTopV4Certs
 import VerifiedLibraries.Musl.Proofs.Snprintf.Vfprintf
 
 /-!
-# ProofLib V4 Top-Level `snprintf(buf, 9, "<U+%.4X>", c)` Proof
+# ProofLib V5 Top-Level `snprintf(buf, 9, "<U+%.4X>", c)` Proof
 (`VerifiedLibraries.Musl.Proofs.Snprintf.Top`)
 
 - **Role:** Untrusted proof (`Role::Proof`, `0` TCB).
-- **Scope:** Placement-generic ProofLib V4 certificate (`checkArm64Atom` + `checkRaise`) and
+- **Scope:** Placement-generic ProofLib V5 certificate (`checkArm64Atom` + `checkRaise`) and
   symbolic-execution-free WP proof for musl's 28-instruction variadic wrapper `snprintfAtom`,
   delegating to `vsnprintf_u04X_abi_ok` from `Vfprintf`.
 -/

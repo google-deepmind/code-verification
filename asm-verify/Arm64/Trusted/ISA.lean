@@ -15,6 +15,7 @@ public import Arm64.Trusted.ISA.Syntax
 public import Arm64.Trusted.ISA.SveDecode
 public import Arm64.Trusted.ISA.Decode
 public import Arm64.Trusted.ISA.Memory
+public import Arm64.Trusted.ISA.CpuProfile
 public import Arm64.Trusted.ISA.State
 public import Arm64.Trusted.ISA.Float
 public import Arm64.Trusted.ISA.SimdFp

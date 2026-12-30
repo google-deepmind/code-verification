@@ -11,9 +11,7 @@ module
 
 public import VerifiedLibraries.Mallocng.Proofs.AllocSlotFast
 public import VerifiedLibraries.Mallocng.Proofs.V4.AllocSlotV4
-import VerifiedLibraries.Mallocng.Proofs.ShallowHelpers
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
 
 /-!
@@ -34,7 +32,7 @@ public section
 namespace VerifiedLibraries.Mallocng
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
-open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Core.V5 ProofLib.Arm64.V5
 
 /-! ## 1. `groupSep` Decomposition & Pure/Context Helpers -/
 
@@ -58,6 +56,7 @@ def groupSepRestAt (vg : VaGranularity) (g : Pure.GroupDesc) : SepProp :=
      ptsTo endAll .full [0#8] ∗
      ptsToUninit (endAll + 1#64) (g.mapPages * 4096 - (13 + cnt * g.stride)) ∗
      anonRange g.groupAddr (g.mapPages * 4096) ∗
+     mappedPageRange (g.groupAddr.toNat / PAGE_SIZE) (g.mapPages * 4096 / PAGE_SIZE) ∗
      vmaTokenAt vg g.groupAddr (g.mapPages * 4096)
    else if 12 + cnt * g.stride < g.nestedBytes then
      ptsTo endAll .full [0#8] ∗
@@ -151,15 +150,15 @@ theorem group_sc_of_mem_activeRing {st : Pure.MallocngState}
     (allocSlotSpecAt vg pl sc req st physBudget slotsBudget fastSmall).post
       {} { ({} : MachineRegs) with x0 := rv }
 
-/-- Full V4 WP postcondition with `|==>` and `allocaRes allocSlotFn.allocas ab` (`= emp`). -/
+/-- Full V5 WP postcondition with `|==>` and `midAllocaRes arm64V4Arch.logic allocSlotFn.allocas ab` (`= emp`). -/
 @[expose] def allocSlotWpPostAt (vg : VaGranularity) (pl : LinkPlacement) (sc req : Nat)
     (st : Pure.MallocngState) (physBudget slotsBudget : Nat) (fastSmall : Bool)
     (ab : AllocaId → BitVec 64) (rets : List Val) : SepProp :=
-  |==> (allocaRes allocSlotFn.allocas ab ∗
+  |==> (midAllocaRes arm64V4Arch.logic allocSlotFn.allocas ab ∗
     allocSlotV4PostAt vg pl sc req st physBudget slotsBudget fastSmall rets)
 
 /-- Steps `blk 31` (`0x240`: epilogue `ret [0]`) to `allocSlotWpPostAt`. -/
-theorem allocSlot_epilogue_v4 {vg : VaGranularity}
+theorem allocSlot_epilogue_v4 {vg : VaGranularity} {Φ : CallHandler SepProp}
     {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
     {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {pl : LinkPlacement} {sc req : Nat} {st st' : Pure.MallocngState}
@@ -183,11 +182,11 @@ theorem allocSlot_epilogue_v4 {vg : VaGranularity}
     let post := allocSlotWpPostAt vg pl sc req st physBudget slotsBudget fastSmall ab
     (allocMetaStateSepAt vg pl st' physBudget' slotsBudget' ∗
       allocSlotGroupsPostSepAt vg st' gPos ∗ F) ⊢
-    wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab post post onExit 31 [.int .w64 rv] := by
+    wpBlockTerm (midArch arm64V4Arch Φ) .erased envCtx cfg allocSlotFn ab post post onExit 31 [.int .w64 rv] := by
   intro post
-  wp_erased_enter
-  wp_erased_term
-  dsimp only [post, allocSlotWpPostAt, allocSlotV4PostAt, allocSlotSpecAt, allocSlotFn, allocaRes]
+  prog_enter
+  prog_term
+  dsimp only [post, allocSlotWpPostAt, allocSlotV4PostAt, allocSlotSpecAt, allocSlotFn, midAllocaRes]
   refine Entails.trans ?_ (bupd_intro _)
   refine Entails.trans ?_ (sepConj_mono_right emp
     (sepExists_intro (fun r => ⌜[Val.int .w64 rv] = [Val.int .w64 r]⌝ ∗ _) rv))
@@ -315,7 +314,7 @@ private theorem bv32_debruijn_idx {m : BitVec 32} (hne : m ≠ 0#32) :
 
 /-- Steps `blk 29 -> 30 -> 31` (`0x208 .. 0x250`: pop lowest bit of `avail_mask` and compute ctz32
     via `debruijn32_4681`) into `allocSlotWpPostAt`. -/
-theorem allocSlot_fast_pop_v4 {vg : VaGranularity}
+theorem allocSlot_fast_pop_v4 {vg : VaGranularity} {Φ : CallHandler SepProp}
     {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
     {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {ctx F : SepProp} [SepPersistent ctx]
@@ -344,15 +343,12 @@ theorem allocSlot_fast_pop_v4 {vg : VaGranularity}
     (ctx ∗
       allocMetaStateSepAt vg pl st' physBudget' slotsBudget' ∗
       sepList (groupSepAt vg) st'.groups ∗ F) ⊢
-    wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab post post onExit 29
+    wpBlockTerm (midArch arm64V4Arch Φ) .erased envCtx cfg allocSlotFn ab post post onExit 29
       [.int .w64 (g.availMask.zeroExtend 64), .int .w64 g.metaAddr,
        .int .w64 x21, .int .w64 x22, .int .w64 x23, .int .w64 x25] := by
   intro post g
   have hg_nt : isTrimmedSingleMmapGroup g = false :=
     isTrimmedSingleMmapGroup_false_of_inv hinv' hgPos hmask_ne
-  wp_erased_enter
-  wp_erased_pure
-  simp only [trunc32_zext64, bv32_pop_lowest]
   have hgrp_split : sepList (groupSepAt vg) st'.groups =
       (ptsToU32 (g.metaAddr + 24#64) .full g.availMask ∗
         groupSepRestAt vg g ∗
@@ -360,33 +356,20 @@ theorem allocSlot_fast_pop_v4 {vg : VaGranularity}
     rw [sepList_extract (groupSepAt vg) st'.groups gPos hgPos, groupSepAt_eq_avail g]
     sep_perm
   rw [hgrp_split]
-  refine Entails.trans (by sep_frame :
-    (ctx ∗ allocMetaStateSepAt vg pl st' physBudget' slotsBudget' ∗
-      (ptsToU32 (g.metaAddr + 24#64) .full g.availMask ∗
-        groupSepRestAt vg g ∗
-        sepList (groupSepAt vg) (st'.groups.take gPos ++ st'.groups.drop (gPos + 1))) ∗ F) ⊢
-    ptsToU32 (g.metaAddr + 24#64) .full g.availMask ∗
-      (ctx ∗ allocMetaStateSepAt vg pl st' physBudget' slotsBudget' ∗
-        groupSepRestAt vg g ∗
-        sepList (groupSepAt vg) (st'.groups.take gPos ++ st'.groups.drop (gPos + 1)) ∗ F)) ?_
-  refine ShallowHelpers.wpOps_store_u32_erased (newV := Pure.popLowestBit32 g.availMask) rfl rfl ?_
-  wp_erased_pure
-  wp_erased_term
-  simp only [trunc32_zext64]
+  prog_steps_block
+  simp only [bv32_pop_lowest]
   rw [bv32_lowest_eq_zero_false (m := g.availMask) hmask_ne]
   simp only [Bool.false_eq_true, ↓reduceIte]
   -- Now at blk 30 (0x21c): debruijn32 ctz
-  wp_erased_enter
-  wp_erased_pure
-  have hsymDeb : arm64V4Arch.symAddr envCtx 12 = pl.atomAddr debruijn32_4681AtomId := hSym.symDeb
-  simp only [trunc32_zext64, bv32_debruijn_const, hsymDeb]
+  prog_enter
+  prog_steps_block
   obtain ⟨hidx_lt, hidx_eq, hget_eq⟩ := bv32_debruijn_idx (m := g.availMask) hmask_ne
-  rw [hidx_eq]
+  rw [ptsTo_encodeLE_w32]
   refine Entails.trans (by sep_frame :
     (ptsToU32 (g.metaAddr + 24#64) .full (Pure.popLowestBit32 g.availMask) ∗
-      (ctx ∗ allocMetaStateSepAt vg pl st' physBudget' slotsBudget' ∗
-        groupSepRestAt vg g ∗
-        sepList (groupSepAt vg) (st'.groups.take gPos ++ st'.groups.drop (gPos + 1)) ∗ F)) ⊢
+      ctx ∗ allocMetaStateSepAt vg pl st' physBudget' slotsBudget' ∗
+        (groupSepRestAt vg g ∗
+          sepList (groupSepAt vg) (st'.groups.take gPos ++ st'.groups.drop (gPos + 1))) ∗ F) ⊢
     ctx ∗ (ptsToU32 (g.metaAddr + 24#64) .full (Pure.popLowestBit32 g.availMask) ∗
       allocMetaStateSepAt vg pl st' physBudget' slotsBudget' ∗
       groupSepRestAt vg g ∗
@@ -397,9 +380,8 @@ theorem allocSlot_fast_pop_v4 {vg : VaGranularity}
       .discarded (Pure.debruijn32Bytes.getD
         ((((1#32 : BitVec 32) <<< Pure.ctz32Pure g.availMask) * 0x076be629#32) >>> 27).toNat 0#8) :=
     Entails.trans hdeb (roData_debruijn4681_u8 hidx_lt)
-  refine ShallowHelpers.wpOps_load_u8_ro_erased hdeb_u8 rfl ?_
-  wp_erased_pure
-  wp_erased_term
+  refine as_load_u8_ro hdeb_u8 (by simp only [envGet, Val.as64, hSym.midSymDeb, hidx_eq]; rfl) ?_
+  prog_steps_block
   have hrv : BitVec.zeroExtend 64
       (Pure.debruijn32Bytes.getD
         ((((1#32 : BitVec 32) <<< Pure.ctz32Pure g.availMask) * 0x076be629#32) >>> 27).toNat 0#8) =
@@ -432,7 +414,7 @@ theorem allocSlot_fast_pop_v4 {vg : VaGranularity}
   sep_frame
 
 /-- Steps `blk 28` (`0x200`: callee-saved restore) directly into `allocSlot_fast_pop_v4`. -/
-theorem allocSlot_restore_pop_v4 {vg : VaGranularity}
+theorem allocSlot_restore_pop_v4 {vg : VaGranularity} {Φ : CallHandler SepProp}
     {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
     {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {ctx F : SepProp} [SepPersistent ctx]
@@ -461,12 +443,12 @@ theorem allocSlot_restore_pop_v4 {vg : VaGranularity}
     (ctx ∗
       allocMetaStateSepAt vg pl st' physBudget' slotsBudget' ∗
       sepList (groupSepAt vg) st'.groups ∗ F) ⊢
-    wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab post post onExit 28
+    wpBlockTerm (midArch arm64V4Arch Φ) .erased envCtx cfg allocSlotFn ab post post onExit 28
       [.int .w64 (g.availMask.zeroExtend 64), .int .w64 g.metaAddr,
        .int .w64 x21, .int .w64 x22, .int .w64 x23, .int .w64 x25] := by
   intro post g
-  wp_erased_enter
-  wp_erased_term
+  prog_enter
+  prog_term
   exact allocSlot_fast_pop_v4 hSym hdeb hgPos hinv' hok hmono hring hring_lt htbl hmask_ne
     hextra hphys_hi hslots_hi hphys_cap
 
@@ -543,7 +525,7 @@ attribute [irreducible] mallocCtxNonBouncesSepAt
 
 /-- Steps `blk 32 -> 28 | 33 -> 29` (`0x254 .. 0x274`: saturating decrement of `bounces[bIdx]`)
     into `allocSlot_restore_pop_v4` (`bounces[bIdx] = 0`) or `allocSlot_fast_pop_v4` (`bounces[bIdx] > 0`). -/
-theorem allocSlot_bounces_dec_v4 {vg : VaGranularity}
+theorem allocSlot_bounces_dec_v4 {vg : VaGranularity} {Φ : CallHandler SepProp}
     {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
     {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {ctx F : SepProp} [SepPersistent ctx]
@@ -574,7 +556,7 @@ theorem allocSlot_bounces_dec_v4 {vg : VaGranularity}
     (ctx ∗
       allocMetaStateSepAt vg pl st' physBudget' slotsBudget' ∗
       sepList (groupSepAt vg) st'.groups ∗ F) ⊢
-    wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab post post onExit 32
+    wpBlockTerm (midArch arm64V4Arch Φ) .erased envCtx cfg allocSlotFn ab post post onExit 32
       [.int .w64 (g.availMask.zeroExtend 64), .int .w64 (BitVec.ofNat 64 bIdx),
        .int .w64 g.metaAddr, .int .w64 x21, .int .w64 (Arm64.Obj.pageOf ctxAddr),
        .int .w64 x23, .int .w64 x25] := by
@@ -586,22 +568,12 @@ theorem allocSlot_bounces_dec_v4 {vg : VaGranularity}
         mallocCtxNonBouncesSepAt vg ctxAddr st' bIdx physBudget' slotsBudget') := by
     rw [allocMetaStateSep_eq_bounces_split pl st' hbIdx physBudget' slotsBudget', hbVal]
   rw [hctx_eq]
-  wp_erased_enter
-  wp_erased_pure
-  have hsymCtx : arm64V4Arch.symAddr envCtx 10 = ctxAddr := hSym.symCtx
-  rw [hsymCtx, bv64_pageOf_add_lo12' ctxAddr, sxtw32_ofNat_lt32 hbIdx, add_bounces_off ctxAddr hbIdx]
-  refine Entails.trans (by sep_frame :
-    (ctx ∗ (ptsToU8 (ctxAddr + BitVec.ofNat 64 (0x370 + bIdx)) .full bVal ∗
-      mallocCtxNonBouncesSepAt vg ctxAddr st' bIdx physBudget' slotsBudget') ∗
-      sepList (groupSepAt vg) st'.groups ∗ F) ⊢
-    ptsToU8 (ctxAddr + BitVec.ofNat 64 (0x370 + bIdx)) .full bVal ∗
-      (ctx ∗ mallocCtxNonBouncesSepAt vg ctxAddr st' bIdx physBudget' slotsBudget' ∗
-        sepList (groupSepAt vg) st'.groups ∗ F)) ?_
-  refine ShallowHelpers.wpOps_load_u8_erased rfl ?_
-  wp_erased_pure
-  wp_erased_term
-  wp_erased_split hb0
+  prog_steps_block
+  rw [hSym.midSymCtx, bv64_pageOf_add_lo12' ctxAddr, sxtw32_ofNat_lt32 hbIdx, add_bounces_off ctxAddr hbIdx]
+  prog_steps_block
+  by_cases hb0 : (BitVec.truncate 32 (BitVec.zeroExtend 64 bVal) == 0#32) = true
   · -- `bVal = 0`: branch to blk 28 without modifying `st'`
+    simp only [hb0, ↓reduceIte]
     have hg_sc : g.sc = sc := group_sc_of_mem_activeRing hinv' hgPos hring List.mem_cons_self
     have hok : Pure.AllocSlotPostOk sc req st' gPos :=
       Pure.AllocSlotPostOk.of_inv hinv' hgPos hg_sc hmask_ne hreq_fit
@@ -612,9 +584,8 @@ theorem allocSlot_bounces_dec_v4 {vg : VaGranularity}
     rw [hctx_eq]
     sep_frame
   · -- `bVal ≠ 0`: blk 33 decrements `bounces[bIdx]` and jumps to blk 29
-    wp_erased_enter
-    wp_erased_pure
-    rw [add_bounces_off ctxAddr hbIdx]
+    rw [ite_eq_right (fun h => absurd h hb0)]
+    prog_steps_block
     have hsub8 :
         BitVec.truncate 8 (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 bVal) - 1#32)) =
         bVal - 1#8 := by
@@ -624,8 +595,7 @@ theorem allocSlot_bounces_dec_v4 {vg : VaGranularity}
         BitVec.toNat_sub, BitVec.toNat_ofNat]
       omega
     rw [hsub8]
-    refine ShallowHelpers.wpOps_store_u8_erased (newV := bVal - 1#8) rfl rfl ?_
-    wp_erased_term
+    change (ptsToU8 (ctxAddr + BitVec.ofNat 64 (0x370 + bIdx)) .full (bVal - 1#8) ∗ _) ⊢ _
     obtain ⟨hmc, husg, hunm, hbnc⟩ := inv_aux_lengths hinv'
     let st'' : Pure.MallocngState :=
       { st' with bounces := st'.bounces.set bIdx (bVal - 1#8) }

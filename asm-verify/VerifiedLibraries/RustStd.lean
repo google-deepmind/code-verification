@@ -110,6 +110,8 @@ public import VerifiedLibraries.RustStd.Proofs.Fmt.DebugMapCore
 public import VerifiedLibraries.RustStd.Proofs.Fmt.DebugMap
 public import VerifiedLibraries.RustStd.Proofs.Fmt.StringWriteTemplates
 public import VerifiedLibraries.RustStd.Proofs.Fmt.FormatInner
+public import VerifiedLibraries.RustStd.Proofs.Fmt.StringFmtPool
+public import VerifiedLibraries.RustStd.Proofs.Fmt.SimpleFmtPool
 public import VerifiedLibraries.RustStd.Proofs.Fmt.Memrchr
 public import VerifiedLibraries.RustStd.Proofs.Fmt.MemchrAligned
 public import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecBignum

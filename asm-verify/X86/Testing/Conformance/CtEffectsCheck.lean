@@ -785,7 +785,7 @@ public theorem ct_wave3b_opmask_evex_crypto_classification_and_gating :
     let sMasked := { mkState [0x62#8, 0xE1#8, 0x75#8, 0xC1#8, 0xFE#8, 0x07#8] mSparse
       { rdi := bufAddr } RFlags.zero XmmRegFile.empty .x86_64_v4_crypto with
       kmasks := { KMaskRegFile.empty with k1 := 0x5#64 } }
-    -- VPADDD zmm16{k1}, zmm17, [rdi]{1to16} (62 E1 75 51 FE 07): 4B read when k1!=0, [] when k1=0
+    -- VPADDD zmm16{k1}, zmm17, [rdi]{1to16} (62 E1 75 51 FE 07): 4B read when k1!=0, 0B addr log when k1=0
     let sBcstOn := { mkState [0x62#8, 0xE1#8, 0x75#8, 0x51#8, 0xFE#8, 0x07#8] mSparse
       { rdi := bufAddr } RFlags.zero XmmRegFile.empty .x86_64_v4_crypto with
       kmasks := { KMaskRegFile.empty with k1 := 0x1#64 } }
@@ -801,7 +801,7 @@ public theorem ct_wave3b_opmask_evex_crypto_classification_and_gating :
       { rdi := bufAddr } RFlags.zero XmmRegFile.empty .x86_64_v4_crypto
     let sVgfni512V4 := mkState [0x62#8, 0xF2#8, 0x75#8, 0x48#8, 0xCF#8, 0x07#8] m64
       { rdi := bufAddr } RFlags.zero XmmRegFile.empty .x86_64_v4_crypto
-    -- VPCOMPRESSD [rdi]{k1}, zmm0 (62 F2 7D 49 8B 07): popcount(0x5)=2 -> 8B write; popcount(0)=0 -> []
+    -- VPCOMPRESSD [rdi]{k1}, zmm0 (62 F2 7D 49 8B 07): popcount(0x5)=2 -> 8B write; popcount(0)=0 -> 0B addr log
     let sComp2 := { mkState [0x62#8, 0xF2#8, 0x7D#8, 0x49#8, 0x8B#8, 0x07#8] m64
       { rdi := bufAddr } RFlags.zero XmmRegFile.empty .x86_64_v4_crypto with
       kmasks := { KMaskRegFile.empty with k1 := 0x5#64 } }
@@ -815,18 +815,89 @@ public theorem ct_wave3b_opmask_evex_crypto_classification_and_gating :
     stepEffects Program.pureMem sMasked sMasked =
       [.pc codeBase, .memRead bufAddr 4, .memRead (bufAddr + 8#64) 4] ∧
     stepEffects Program.pureMem sBcstOn sBcstOn = [.pc codeBase, .memRead bufAddr 4] ∧
-    stepEffects Program.pureMem sBcstOff sBcstOff = [.pc codeBase] ∧
+    stepEffects Program.pureMem sBcstOff sBcstOff = [.pc codeBase, .memRead bufAddr 0] ∧
     stepEffects Program.pureMem sVaes512V4 sVaes512V4 = [.pc codeBase, .memRead bufAddr 64] ∧
     stepEffects Program.pureMem sVaes512V3c sVaes512V3c = [.pc codeBase] ∧
     stepEffects Program.pureMem sVpcl512V4 sVpcl512V4 = [.pc codeBase, .memRead bufAddr 64] ∧
     stepEffects Program.pureMem sVgfni512V4 sVgfni512V4 = [.pc codeBase, .memRead bufAddr 64] ∧
     stepEffects Program.pureMem sComp2 sComp2 = [.pc codeBase, .memWrite bufAddr 8] ∧
-    stepEffects Program.pureMem sComp0 sComp0 = [.pc codeBase] ∧
+    stepEffects Program.pureMem sComp0 sComp0 = [.pc codeBase, .memWrite bufAddr 0] ∧
     stepEffects Program.pureMem sShift sShift = [.pc codeBase, .nonDit [7#64]] := by
   intro m64 mSparse sKand sMasked sBcstOn sBcstOff sVaes512V4 sVaes512V3c
         sVpcl512V4 sVgfni512V4 sComp2 sComp0 sShift
   refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
           by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
           by decide +kernel, by decide +kernel, by decide +kernel⟩
+
+/-- Zero-masked VEX and EVEX vector memory operations (`VPMASKMOVD` load/store, EVEX `VMOVDQU32`
+    load/store, `VPMOVZXBD`, `VPBROADCASTD`, `VPCOMPRESSD`, `VPEXPANDD`) still emit a zero-byte
+    memory effect (`[.memRead va 0]` or `[.memWrite va 0]`) even on unmapped memory, so secret
+    addresses under an all-zero mask break `ctTraceEquiv` while adding `0` to `memAccessBytes`,
+    and register-to-register `VPCOMPRESSD` emits no spurious memory effect. -/
+public theorem ct_zero_masked_vector_mem_logs_addr_and_breaks_ctTraceEquiv :
+    let addr1 : BitVec 64 := bufAddr
+    let addr2 : BitVec 64 := bufAddr + 0x100#64
+    let mAddr : MemAddr := { base := some .rdi }
+    let s1 : State := { mkState [] AsmCore.Mem.empty { rdi := addr1 } RFlags.zero
+      XmmRegFile.empty .x86_64_v4_crypto with kmasks := KMaskRegFile.empty }
+    let s2 : State := { s1 with regs := { rdi := addr2 } }
+    let k1Mask : EvexMask := { mask := .k1 }
+    let vpmaskLoad : Instr := .vexMaskmovLoad .w256 .d .xmm0 .xmm1 mAddr
+    let vpmaskStore : Instr := .vexMaskmovStore .w256 .d mAddr .xmm1 .xmm0
+    let evexLoad : Instr := .evexMove (.vmovdqu .d32) .w512 (.reg .zmm0) (.mem mAddr) k1Mask
+    let evexStore : Instr := .evexMove (.vmovdqu .d32) .w512 (.mem mAddr) (.reg .zmm0) k1Mask
+    let evexPartial : Instr := .evexUnary (.vpmovExt .zxBD) .w512 .zmm0 (.mem mAddr) 0#8 k1Mask
+    let evexBcast : Instr := .evexBroadcast (.vpbroadcast .d32) .w512 .zmm0 (.mem mAddr) k1Mask
+    let evexCompMem : Instr := .evexCompressExpand true .d32 .w512 (.mem mAddr) (.reg .zmm0) k1Mask
+    let evexExpMem : Instr := .evexCompressExpand false .d32 .w512 (.reg .zmm0) (.mem mAddr) k1Mask
+    let evexCompReg : Instr := .evexCompressExpand true .d32 .w512 (.reg .zmm1) (.reg .zmm0) k1Mask
+    instEffects s1 s1 vpmaskLoad 5 = [.memRead addr1 0] ∧
+    memAccessBytes (instEffects s1 s1 vpmaskLoad 5) = 0 ∧
+    ¬ ctTraceEquiv (instEffects s1 s1 vpmaskLoad 5) (instEffects s2 s2 vpmaskLoad 5) ∧
+    instEffects s1 s1 vpmaskStore 5 = [.memWrite addr1 0] ∧
+    memAccessBytes (instEffects s1 s1 vpmaskStore 5) = 0 ∧
+    ¬ ctTraceEquiv (instEffects s1 s1 vpmaskStore 5) (instEffects s2 s2 vpmaskStore 5) ∧
+    instEffects s1 s1 evexLoad 6 = [.memRead addr1 0] ∧
+    ¬ ctTraceEquiv (instEffects s1 s1 evexLoad 6) (instEffects s2 s2 evexLoad 6) ∧
+    instEffects s1 s1 evexStore 6 = [.memWrite addr1 0] ∧
+    ¬ ctTraceEquiv (instEffects s1 s1 evexStore 6) (instEffects s2 s2 evexStore 6) ∧
+    instEffects s1 s1 evexPartial 6 = [.memRead addr1 0] ∧
+    instEffects s1 s1 evexBcast 6 = [.memRead addr1 0] ∧
+    instEffects s1 s1 evexCompMem 6 = [.memWrite addr1 0] ∧
+    ¬ ctTraceEquiv (instEffects s1 s1 evexCompMem 6) (instEffects s2 s2 evexCompMem 6) ∧
+    instEffects s1 s1 evexExpMem 6 = [.memRead addr1 0] ∧
+    ¬ ctTraceEquiv (instEffects s1 s1 evexExpMem 6) (instEffects s2 s2 evexExpMem 6) ∧
+    instEffects s1 s1 evexCompReg 6 = [] := by
+  intro addr1 addr2 mAddr s1 s2 k1Mask
+    vpmaskLoad vpmaskStore evexLoad evexStore evexPartial evexBcast
+    evexCompMem evexExpMem evexCompReg
+  have hL1 : instEffects s1 s1 vpmaskLoad 5 = [.memRead addr1 0] := by decide +kernel
+  have hL2 : instEffects s2 s2 vpmaskLoad 5 = [.memRead addr2 0] := by decide +kernel
+  have hS1 : instEffects s1 s1 vpmaskStore 5 = [.memWrite addr1 0] := by decide +kernel
+  have hS2 : instEffects s2 s2 vpmaskStore 5 = [.memWrite addr2 0] := by decide +kernel
+  have hEL1 : instEffects s1 s1 evexLoad 6 = [.memRead addr1 0] := by decide +kernel
+  have hEL2 : instEffects s2 s2 evexLoad 6 = [.memRead addr2 0] := by decide +kernel
+  have hES1 : instEffects s1 s1 evexStore 6 = [.memWrite addr1 0] := by decide +kernel
+  have hES2 : instEffects s2 s2 evexStore 6 = [.memWrite addr2 0] := by decide +kernel
+  have hC1 : instEffects s1 s1 evexCompMem 6 = [.memWrite addr1 0] := by decide +kernel
+  have hC2 : instEffects s2 s2 evexCompMem 6 = [.memWrite addr2 0] := by decide +kernel
+  have hE1 : instEffects s1 s1 evexExpMem 6 = [.memRead addr1 0] := by decide +kernel
+  have hE2 : instEffects s2 s2 evexExpMem 6 = [.memRead addr2 0] := by decide +kernel
+  have hne : addr1 ≠ addr2 := by decide
+  refine ⟨hL1, by rw [hL1]; rfl, ?_, hS1, by rw [hS1]; rfl, ?_,
+          hEL1, ?_, hES1, ?_, by decide +kernel, by decide +kernel,
+          hC1, ?_, hE1, ?_, by decide +kernel⟩
+  · rintro ⟨t, h1, h2⟩; rw [hL1] at h1; rw [hL2] at h2
+    simp [ctTrace?, ctEffect?] at h1 h2; rw [← h1] at h2; exact hne (by simpa using h2.symm)
+  · rintro ⟨t, h1, h2⟩; rw [hS1] at h1; rw [hS2] at h2
+    simp [ctTrace?, ctEffect?] at h1 h2; rw [← h1] at h2; exact hne (by simpa using h2.symm)
+  · rintro ⟨t, h1, h2⟩; rw [hEL1] at h1; rw [hEL2] at h2
+    simp [ctTrace?, ctEffect?] at h1 h2; rw [← h1] at h2; exact hne (by simpa using h2.symm)
+  · rintro ⟨t, h1, h2⟩; rw [hES1] at h1; rw [hES2] at h2
+    simp [ctTrace?, ctEffect?] at h1 h2; rw [← h1] at h2; exact hne (by simpa using h2.symm)
+  · rintro ⟨t, h1, h2⟩; rw [hC1] at h1; rw [hC2] at h2
+    simp [ctTrace?, ctEffect?] at h1 h2; rw [← h1] at h2; exact hne (by simpa using h2.symm)
+  · rintro ⟨t, h1, h2⟩; rw [hE1] at h1; rw [hE2] at h2
+    simp [ctTrace?, ctEffect?] at h1 h2; rw [← h1] at h2; exact hne (by simpa using h2.symm)
 
 end X86.Testing.Conformance.CtEffectsCheck

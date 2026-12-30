@@ -100,6 +100,7 @@ abbrev rustPanicAtom : CodeAtom :=
     (mask &&& SIGABRT_BIT) = 0#64 ∧
     (∀ fs : FsState, fs.entries = entries →
       onExit { exitCode := 134#64, signal := some 6, stdout := outBytes, stderr := errBytes, fs := fs })⌝ ∗
+  singleThreadMode ∗
   tpidrOwn .discarded tp ∗
   ptsToU32 (tp - 0xa8#64) dqTid 1#32 ∗
   sigActionsOwn acts ∗

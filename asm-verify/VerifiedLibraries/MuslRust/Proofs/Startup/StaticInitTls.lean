@@ -17,9 +17,8 @@ public import VerifiedLibraries.MuslRust.Proofs.Startup.CopyTls
 public import VerifiedLibraries.MuslRust.Proofs.Startup.InitTp
 public import VerifiedLibraries.MuslRust.Proofs.Startup.StaticInitTlsTail
 import VerifiedLibraries.MuslRust.Proofs.V4.StaticInitTlsV4
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
-import VerifiedLibraries.MuslRust.Proofs.V4.ShallowHelpers
+import ProofLib.Arm64.V5
+import VerifiedLibraries.MuslRust.Proofs.V4.V5Helpers
 
 /-!
 # MuslRust `static_init_tls` (`__init_tls`) Proof (`VerifiedLibraries.MuslRust.Proofs.Startup.StaticInitTls`)
@@ -46,10 +45,9 @@ open Arm64.Process
 open AtomSep
 open AtomSep.ObjLink
 open ProofLib.V4
-open ProofLib.V4.Shallow
-open ProofLib.V4.Tactics
 open ProofLib.Arm64.V4
-open ProofLib.Arm64.V4.Bridges
+open ProofLib.Core.V5
+open ProofLib.Arm64.V5
 open VerifiedLibraries.MuslRust.V4
 open StaticInitTlsInternal
 
@@ -78,10 +76,90 @@ private theorem tls_cond_step_ne {tlsIdx idx : Nat} {a b : BitVec 64} (hne : idx
   · have hlt' : ¬ (tlsIdx < idx + 1) := by omega
     simp only [hlt, hlt', ↓reduceIte]
 
-/-! ## V4 Program-Header Scan Loop (`Blocks 0..12`, `+0x00 .. +0xac`) -/
+private theorem step_load_u64_slice {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64} {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {addrVar : VarId} {rest : List Op} {env : List Val} {k : List Val → SepProp}
+    {P F : SepProp} {base : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)} {off : Nat} {v : BitVec 64}
+    (hPull : P ⊢ ptsTo base dq bs ∗ F)
+    (hAddr : (envGet env addrVar).as64 = base + BitVec.ofNat 64 off)
+    (hBnd : off + 8 ≤ bs.length)
+    (hVal : word64OfBytesLE bs off = v)
+    (hCont : (ptsTo base dq bs ∗ F) ⊢
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (.int .w64 v :: env) k) :
+    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.load .w64 addrVar :: rest) env k := by
+  refine Entails.trans hPull ?_
+  refine ProofLib.Core.V5.wpOps_load_slice_u64_pulled_erased (A := arm64V4Arch) rfl hAddr hBnd ?_
+  rwa [hVal]
 
-/-- V4 WP proof of the program-header scan loop at Block `5` (`+0x60`) of `init_tls_setup_l2`
-    over a 3-origin `Shallow` `MemState` (`aux`, `phdr`, `__default_stacksize`), by induction on
+private theorem step_load_u32_slice {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64} {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {addrVar : VarId} {rest : List Op} {env : List Val} {k : List Val → SepProp}
+    {P F : SepProp} {base : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)} {off : Nat} {v : BitVec 32}
+    (hPull : P ⊢ ptsTo base dq bs ∗ F)
+    (hAddr : (envGet env addrVar).as64 = base + BitVec.ofNat 64 off)
+    (hBnd : off + 4 ≤ bs.length)
+    (hVal : word32OfBytesLE bs off = v)
+    (hCont : (ptsTo base dq bs ∗ F) ⊢
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (.int .w32 v :: env) k) :
+    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.load .w32 addrVar :: rest) env k := by
+  refine Entails.trans hPull ?_
+  refine ProofLib.Core.V5.wpOps_load_slice_u32_pulled_erased (A := arm64V4Arch) rfl hAddr hBnd ?_
+  rwa [hVal]
+
+private theorem step_store_u32_slice {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64} {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {addrVar valVar : VarId} {rest : List Op} {env : List Val} {k : List Val → SepProp}
+    {P F : SepProp} {base : BitVec 64} {bs : List (BitVec 8)} {off : Nat} {v : BitVec 32}
+    (hPull : P ⊢ ptsTo base .full bs ∗ F)
+    (hAddr : (envGet env addrVar).as64 = base + BitVec.ofNat 64 off)
+    (hVal : envGet env valVar = .int .w32 v)
+    (hBnd : off + 4 ≤ bs.length)
+    (hCont : (ptsTo base .full (AtomSep.Pure.writeSlice bs off (Arm64.leBytes32 v)) ∗ F) ⊢
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env k) :
+    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.store .w32 addrVar valVar :: rest) env k := by
+  refine Entails.trans hPull ?_
+  refine ProofLib.Core.V5.wpOps_store_slice_erased (A := arm64V4Arch)
+    hAddr (by rw [hVal]; rfl) (AtomSep.Pure.leBytes32_length v) hBnd rfl ?_
+  unfold AtomSep.Pure.writeSlice at hCont
+  rw [AtomSep.Pure.leBytes32_length] at hCont
+  exact hCont
+
+private theorem step_assert_erased {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64} {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {condVar : VarId} {rest : List Op} {env : List Val} {k : List Val → SepProp} {P : SepProp}
+    (hCond : (envGet env condVar).asBool = true)
+    (hCont : P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env k) :
+    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.assert condVar :: rest) env k := by
+  have heq := ProofLib.V4.wpOp_assert_true_eq arm64V4Arch .erased envCtx cfg ab onExit condVar env
+    (fun env' => wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env' k) hCond
+  change P ⊢ wpOp arm64V4Arch .erased envCtx cfg ab onExit (.assert condVar) env
+    (fun env' => wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env' k)
+  exact heq.symm ▸ hCont
+
+private theorem step_condBr_split {envCtx : Arm64EnvCtx} {blkId tBlk eBlk : BlockId}
+    {jump : BlockId → List Val → SepProp} {post tailPost : List Val → SepProp}
+    {cond : VarId} {tArgs eArgs : List VarId} {env : List Val} {P : SepProp}
+    (hT : (envGet env cond).asBool = true → P ⊢ jump tBlk (envGetList env tArgs))
+    (hF : (envGet env cond).asBool = false → P ⊢ jump eBlk (envGetList env eArgs)) :
+    P ⊢ wpTerm arm64V4Arch .erased envCtx blkId jump post tailPost (.condBr cond tBlk tArgs eBlk eArgs) env := by
+  rw [show wpTerm arm64V4Arch .erased envCtx blkId jump post tailPost (.condBr cond tBlk tArgs eBlk eArgs) env =
+      if (envGet env cond).asBool then jump tBlk (envGetList env tArgs) else jump eBlk (envGetList env eArgs) from
+    ProofLib.V4.wpTerm_condBr_erased_eq arm64V4Arch envCtx blkId jump post tailPost cond tBlk tArgs eBlk eArgs env]
+  cases h : (envGet env cond).asBool with
+  | true => simpa using hT h
+  | false => simpa using hF h
+
+private theorem step_br_erased {envCtx : Arm64EnvCtx} {blkId tgt : BlockId}
+    {jump : BlockId → List Val → SepProp} {post tailPost : List Val → SepProp}
+    {args : List VarId} {env : List Val} {P : SepProp}
+    (h : P ⊢ jump tgt (envGetList env args)) :
+    P ⊢ wpTerm arm64V4Arch .erased envCtx blkId jump post tailPost (.br tgt args) env := by
+  simpa only [wpTerm, arm64V4Arch_emitLeak_erased, emp_sepConj] using h
+
+/-! ## V5 Program-Header Scan Loop (`Blocks 0..12`, `+0x00 .. +0xac`) -/
+
+/-- V5 WP proof of the program-header scan loop at Block `5` (`+0x60`) of `init_tls_setup_l2`
+    over flat `ptsTo` buffers (`aux`, `phdr`, `__default_stacksize`), by induction on
     `rem` (`idx + rem = phnum.toNat`), terminating into `static_init_tls_setup_at_blk13`. -/
 private theorem phdr_scan_loop_v4
     (pl : LinkPlacement) (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg)
@@ -93,12 +171,10 @@ private theorem phdr_scan_loop_v4
     (hMainTls : envCtx.symAddr 3 = pl.atomAddr main_tlsAtomId)
     (hLibc : envCtx.symAddr 4 = pl.symAddr "__libc")
     (haux_len : 48 ≤ auxBytes.length)
-    (haux_nw : auxAddr.toNat + auxBytes.length ≤ 2 ^ 64)
     (haux32 : word64OfBytesLE auxBytes 0x20 = 56#64)
     (hphdr_pos : 0 < phdrAddr.toNat)
     (hphdr_len : phdrBytes.length = 56 * phnum.toNat)
     (hphdr_bound : phdrAddr.toNat + 56 * phnum.toNat ≤ 2 ^ 64)
-    (hstack_nw : (pl.symAddr "__default_stacksize").toNat + default_stacksizeAtom.size ≤ 2 ^ 64)
     (htls_lt : tlsIdx < phnum.toNat)
     (hphdr6 : ∀ i < phnum.toNat, word32OfBytesLE phdrBytes (56 * i) = 6#32 →
       word64OfBytesLE phdrBytes (56 * i + 0x10) = phdrAddr)
@@ -109,9 +185,6 @@ private theorem phdr_scan_loop_v4
     (htls_align : word64OfBytesLE phdrBytes (56 * tlsIdx + 0x30) = 8#64)
     (htdata_align : tdataVaddr.toNat % 8 = 0)
     (hlibc_len : libcBs.length = libcAtom.size) :
-    let oAux : Origin := ⟨.immut auxDq, ⟨auxAddr, auxBytes.length⟩⟩
-    let oPhdr : Origin := ⟨.immut phdrDq, ⟨phdrAddr, phdrBytes.length⟩⟩
-    let oStack : Origin := ⟨.mut, ⟨pl.symAddr "__default_stacksize", default_stacksizeAtom.size⟩⟩
     let Rfix : SepProp :=
       ptsTo (pl.atomAddr main_tlsAtomId) .full (List.replicate 48 0#8) ∗
       ptsTo (pl.symAddr "__libc") .full libcBs
@@ -126,7 +199,9 @@ private theorem phdr_scan_loop_v4
     ∀ (rem idx : Nat) (stackSzCur : List (BitVec 8)),
       idx + rem = phnum.toNat →
       stackSzCur.length = default_stacksizeAtom.size →
-      (Shallow.interp (L := arm64V4Arch.logic) (memState3 oAux auxBytes oPhdr phdrBytes oStack stackSzCur) ∗ Rfix) ⊢
+      (ptsTo auxAddr auxDq auxBytes ∗
+        ptsTo phdrAddr phdrDq phdrBytes ∗
+        ptsTo (pl.symAddr "__default_stacksize") .full stackSzCur ∗ Rfix) ⊢
         wpBlockTerm arm64V4Arch .erased envCtx cfg init_tls_setup_l2 ab post (fun _ => ⌜False⌝) onExit 5
           [.int .w64 auxAddr,
            .int .w64 (phdrAddr + BitVec.ofNat 64 (56 * idx)),
@@ -138,53 +213,40 @@ private theorem phdr_scan_loop_v4
            .int .w64 phdrAddr,
            .int .w64 0x6474e551#64,
            .int .w64 0x800000#64] := by
-  intro oAux oPhdr oStack Rfix post rem
-  have hPhdrNw : oPhdr.ext.NoWrap := by dsimp only [oPhdr, Extent.NoWrap]; omega
-  have hMkWs : ∀ (stackSzCur : List (BitVec 8)), stackSzCur.length = default_stacksizeAtom.size →
-      (memState3 oAux auxBytes oPhdr phdrBytes oStack stackSzCur).WellSized := fun stackSzCur hLen => by
-    intro i o h
-    match i with
-    | 0 => simp [memState3, memStateOfEntries] at h; subst h; rfl
-    | 1 => simp [memState3, memStateOfEntries] at h; subst h; rfl
-    | 2 => simp [memState3, memStateOfEntries] at h; subst h; exact hLen
-    | _ + 3 => simp [memState3, memStateOfEntries] at h
+  intro Rfix post rem
   induction rem with
   | zero =>
       intro idx stackSzCur hsum hstack_len
       have hidx_eq : idx = phnum.toNat := by omega
       have htls_seen : tlsIdx < idx := by omega
       -- Block 5 (`rem = 0`): branch taken to Block 13
-      wp_erased_enter
-      wp_erased_pure
-      wp_erased_split hZero
-      rotate_left
-      · exfalso; exact absurd hZero (by decide)
-      simp only [htls_seen, ↓reduceIte]
-      have hTail := static_init_tls_setup_at_blk13 pl envCtx cfg ab onExit
-        phdrAddr phnum tdataVaddr tlsIdx phdrDq phdrBytes libcBs
-        (ptsTo auxAddr auxDq auxBytes ∗
-          (∃ₛ stackSzOut,
-            ⌜stackSzOut.length = default_stacksizeAtom.size⌝ ∗
-            ptsTo (pl.symAddr "__default_stacksize") .full stackSzOut))
-        hMainTls hLibc hphdr_pos hphdr_len hphdr_bound htls_lt
-        htls_vaddr htls_filesz htls_memsz htls_align htdata_align hlibc_len
-      refine Entails.trans ?_
-        (Entails.trans hTail
-          (wpBlockTerm_mono arm64V4Arch .erased envCtx cfg init_tls_setup_l2 ab
-            (fun _ => bupd_mono (by sep_perm)) (fun _ => Entails.refl _) (fun _ _ h => h)
-            13 [.int .w64 0#64, .int .w64 (phdrAddr + BitVec.ofNat 64 (56 * tlsIdx))]))
-      have hInterp :
-          Shallow.interp (L := arm64V4Arch.logic) (memState3 oAux auxBytes oPhdr phdrBytes oStack stackSzCur) =
-            (ptsTo auxAddr auxDq auxBytes ∗
-             ptsTo phdrAddr phdrDq phdrBytes ∗
-             ptsTo (pl.symAddr "__default_stacksize") .full stackSzCur ∗ emp) := rfl
-      rw [hInterp]
-      refine Entails.trans
-        (Q := ptsTo (pl.symAddr "__default_stacksize") .full stackSzCur ∗
-          (ptsTo phdrAddr phdrDq phdrBytes ∗ Rfix ∗ ptsTo auxAddr auxDq auxBytes))
-        (by sep_perm) ?_
-      refine Entails.trans (sepConj_mono_left _ (pack_stacksize_out pl stackSzCur hstack_len)) ?_
-      dsimp only [Rfix]; sep_perm
+      prog_enter
+      repeat prog_pure
+      dsimp only [wpOps]
+      refine step_condBr_split (fun _ => ?_) (fun hZero => ?_)
+      · simp only [envGetList, List.map_cons, List.map_nil, envGet, List.getD,
+          List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
+          htls_seen, ↓reduceIte]
+        have hTail := static_init_tls_setup_at_blk13 pl envCtx cfg ab onExit
+          phdrAddr phnum tdataVaddr tlsIdx phdrDq phdrBytes libcBs
+          (ptsTo auxAddr auxDq auxBytes ∗
+            (∃ₛ stackSzOut,
+              ⌜stackSzOut.length = default_stacksizeAtom.size⌝ ∗
+              ptsTo (pl.symAddr "__default_stacksize") .full stackSzOut))
+          hMainTls hLibc hphdr_pos hphdr_len hphdr_bound htls_lt
+          htls_vaddr htls_filesz htls_memsz htls_align htdata_align hlibc_len
+        refine Entails.trans ?_
+          (Entails.trans hTail
+            (wpBlockTerm_mono arm64V4Arch .erased envCtx cfg init_tls_setup_l2 ab
+              (fun _ => bupd_mono (by sep_perm)) (fun _ => Entails.refl _) (fun _ _ h => h)
+              13 [.int .w64 0#64, .int .w64 (phdrAddr + BitVec.ofNat 64 (56 * tlsIdx))]))
+        refine Entails.trans
+          (Q := ptsTo (pl.symAddr "__default_stacksize") .full stackSzCur ∗
+            (ptsTo phdrAddr phdrDq phdrBytes ∗ Rfix ∗ ptsTo auxAddr auxDq auxBytes))
+          (by sep_perm) ?_
+        refine Entails.trans (sepConj_mono_left _ (pack_stacksize_out pl stackSzCur hstack_len)) ?_
+        dsimp only [Rfix]; sep_perm
+      · simp [envGet] at hZero
   | succ rem' ih =>
       intro idx stackSzCur hsum hstack_len
       have hidx_lt : idx < phnum.toNat := by omega
@@ -192,7 +254,9 @@ private theorem phdr_scan_loop_v4
         ofNat64_succ_ne_zero (by have := phnum.isLt; omega)
       have hLatch : ∀ (stackSzNext : List (BitVec 8)),
           stackSzNext.length = default_stacksizeAtom.size →
-          (Shallow.interp (L := arm64V4Arch.logic) (memState3 oAux auxBytes oPhdr phdrBytes oStack stackSzNext) ∗ Rfix) ⊢
+          (ptsTo auxAddr auxDq auxBytes ∗
+            ptsTo phdrAddr phdrDq phdrBytes ∗
+            ptsTo (pl.symAddr "__default_stacksize") .full stackSzNext ∗ Rfix) ⊢
             wpBlockTerm arm64V4Arch .erased envCtx cfg init_tls_setup_l2 ab post (fun _ => ⌜False⌝) onExit 4
               [.int .w64 auxAddr,
                .int .w64 (phdrAddr + BitVec.ofNat 64 (56 * idx)),
@@ -205,180 +269,178 @@ private theorem phdr_scan_loop_v4
                .int .w64 0x6474e551#64,
                .int .w64 0x800000#64] := by
         intro stackSzNext hstackNext_len
-        let stNext := memState3 oAux auxBytes oPhdr phdrBytes oStack stackSzNext
-        have hWsNext : stNext.WellSized := hMkWs stackSzNext hstackNext_len
         -- Block 4 (`+0x54`): load `phent = 56`, `rem -= 1`, `curPhdr += 56`, branch to Block 5
-        wp_erased_enter
-        wp_erased_pure
-        refine wpOps_cons_load_shallow_off_erased (oid := 0) (o := oAux) (off := 0x20)
-          rfl haux_nw hWsNext
-          (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64, oAux])
-          (by dsimp only [oAux, MemW.bytes]; omega) ?_
-        have hLd32 : stNext.loadVal .w64 ⟨0, 0x20, 8⟩ = .int .w64 56#64 := by
-          change Val.decodeLE .w64 (AtomSep.Pure.readSlice auxBytes 0x20 8) = _
-          rw [readSlice8_eq_leBytes64_word64 (by omega), haux32, val_decodeLE_w64]
-        rw [hLd32]
-        wp_erased_pure
+        prog_enter
+        repeat prog_pure
+        refine step_load_u64_slice (base := auxAddr) (dq := auxDq) (bs := auxBytes)
+          (off := 0x20) (v := 56#64) (by sep_perm)
+          (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64])
+          (by omega) haux32 ?_
+        repeat prog_pure
         dsimp only [wpOps]
-        refine wpTerm_br_erased (A := arm64V4Arch) ?_
+        refine step_br_erased ?_
         simp only [envGetList, List.map_cons, List.map_nil, envGet, List.getD,
           List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
           ofNat64_succ_sub_one, phdr_cur_next_addr]
-        exact ih (idx + 1) stackSzNext (by omega) hstackNext_len
-      let stCur := memState3 oAux auxBytes oPhdr phdrBytes oStack stackSzCur
-      have hWsCur : stCur.WellSized := hMkWs stackSzCur hstack_len
+        exact Entails.trans (by sep_perm) (ih (idx + 1) stackSzNext (by omega) hstackNext_len)
       -- Block 5 (`rem = rem' + 1 ≠ 0`): fall through to Block 6
-      wp_erased_enter
-      wp_erased_pure
-      wp_erased_split hZero
-      · exact False.elim (hrem_ne (beq_iff_eq.mp hZero))
+      prog_enter
+      repeat prog_pure
+      dsimp only [wpOps]
+      refine step_condBr_split (fun hZero => ?_) (fun _ => ?_)
+      · exact False.elim (hrem_ne (beq_iff_eq.mp (by simpa [envGet] using hZero)))
       -- Block 6 (`+0x64`): load `p_type`, compare with `6#32` (`PT_PHDR`)
-      wp_erased_enter
+      simp only [envGetList, List.map_cons, List.map_nil, envGet, List.getD,
+        List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+      prog_enter
       let ptype : BitVec 32 := word32OfBytesLE phdrBytes (56 * idx)
-      refine wpOps_cons_load_shallow_off_erased (oid := 1) (o := oPhdr) (off := 56 * idx)
-        rfl hPhdrNw hWsCur rfl (by dsimp only [oPhdr, MemW.bytes]; omega) ?_
-      have hLdPtype : stCur.loadVal .w32 ⟨1, 56 * idx, 4⟩ = .int .w32 ptype := by
-        change Val.decodeLE .w32 (AtomSep.Pure.readSlice phdrBytes (56 * idx) 4) = _
-        rw [readSlice4_eq_leBytes32_word32 (by omega), val_decodeLE_w32]
-      rw [hLdPtype]
-      wp_erased_pure
-      wp_erased_split hEq6
+      refine step_load_u32_slice (base := phdrAddr) (dq := phdrDq) (bs := phdrBytes)
+        (off := 56 * idx) (v := ptype) (by sep_perm) rfl (by omega) rfl ?_
+      repeat prog_pure
+      dsimp only [wpOps]
+      refine step_condBr_split (fun hEq6 => ?_) (fun _ => ?_)
       · -- Block 1 (`+0x3c`, `PT_PHDR`): load `p_vaddr = phdrAddr`, `base := phdrAddr - phdrAddr = 0`
-        have hEq6' : ptype = 6#32 := beq_iff_eq.mp hEq6
+        have hEq6' : ptype = 6#32 := beq_iff_eq.mp (by simpa [envGet] using hEq6)
         have hne_tls : idx ≠ tlsIdx := by
           intro heq
           have h7 : ptype = 7#32 := (htls_iff idx hidx_lt).mpr heq
           rw [hEq6'] at h7; exact absurd h7 (by decide)
         have hpvaddr : word64OfBytesLE phdrBytes (56 * idx + 0x10) = phdrAddr :=
           hphdr6 idx hidx_lt hEq6'
-        wp_erased_enter
-        wp_erased_pure
-        refine wpOps_cons_load_shallow_off_erased (oid := 1) (o := oPhdr) (off := 56 * idx + 0x10)
-          rfl hPhdrNw hWsCur
-          (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64, oPhdr,
+        simp only [envGetList, List.map_cons, List.map_nil, envGet, List.getD,
+          List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+        prog_enter
+        repeat prog_pure
+        refine step_load_u64_slice (base := phdrAddr) (dq := phdrDq) (bs := phdrBytes)
+          (off := 56 * idx + 0x10) (v := phdrAddr) (by sep_perm)
+          (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64,
             BitVec.add_assoc, ofNat64_add])
-          (by dsimp only [oPhdr, MemW.bytes]; omega) ?_
-        have hLdPvaddr : stCur.loadVal .w64 ⟨1, 56 * idx + 0x10, 8⟩ = .int .w64 phdrAddr := by
-          change Val.decodeLE .w64 (AtomSep.Pure.readSlice phdrBytes (56 * idx + 0x10) 8) = _
-          rw [readSlice8_eq_leBytes64_word64 (by omega), hpvaddr, val_decodeLE_w64]
-        rw [hLdPvaddr]
-        wp_erased_pure
+          (by omega) hpvaddr ?_
+        repeat prog_pure
         dsimp only [wpOps]
-        refine wpTerm_br_erased (A := arm64V4Arch) ?_
+        refine step_br_erased ?_
         simp only [envGetList, List.map_cons, List.map_nil, envGet, List.getD,
           List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
           BitVec.sub_self, tls_cond_step_ne hne_tls]
-        exact hLatch stackSzCur hstack_len
+        exact Entails.trans (by sep_perm) (hLatch stackSzCur hstack_len)
       · -- Block 7 (`+0x70`): `cmp w2, #2` (`PT_DYNAMIC`)
-        wp_erased_enter
-        wp_erased_pure
-        wp_erased_split hNe2
+        simp only [envGetList, List.map_cons, List.map_nil, envGet, List.getD,
+          List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+        prog_enter
+        repeat prog_pure
+        dsimp only [wpOps]
+        refine step_condBr_split (fun _ => ?_) (fun hNe2 => ?_)
         · -- Block 2 (`+0x48`): `cmp w2, #7` (`PT_TLS`)
-          wp_erased_enter
-          wp_erased_pure
-          wp_erased_split hNe7
+          simp only [envGetList, List.map_cons, List.map_nil, envGet, List.getD,
+            List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+          prog_enter
+          repeat prog_pure
+          dsimp only [wpOps]
+          refine step_condBr_split (fun hNe7 => ?_) (fun hNe7 => ?_)
           · -- Block 10 (`+0x88`): `cmp w2, w10` (`PT_GNU_STACK = 0x6474e551`)
             have hne7' : ptype ≠ 7#32 := by
-              rw [StaticInitTlsInternal.truncate32_zeroExtend64] at hNe7
+              simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.asBool] at hNe7
               exact bne_iff_ne.mp hNe7
             have hne_tls : idx ≠ tlsIdx := by
               intro heq; exact hne7' ((htls_iff idx hidx_lt).mpr heq)
-            wp_erased_enter
-            wp_erased_pure
-            wp_erased_split hNeStack
+            simp only [envGetList, List.map_cons, List.map_nil, envGet, List.getD,
+              List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+            prog_enter
+            repeat prog_pure
+            dsimp only [wpOps]
+            refine step_condBr_split (fun _ => ?_) (fun _ => ?_)
             · -- Not `PT_GNU_STACK` → Block 4 directly
-              simp only [tls_cond_step_ne hne_tls]
-              exact hLatch stackSzCur hstack_len
+              simp only [envGetList, List.map_cons, List.map_nil, envGet, List.getD,
+                List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
+                tls_cond_step_ne hne_tls]
+              exact Entails.trans (by sep_perm) (hLatch stackSzCur hstack_len)
             · -- Block 11 (`+0x90`, `PT_GNU_STACK`): load `p_memsz` & current `__default_stacksize`
-              wp_erased_enter
-              wp_erased_pure
+              simp only [envGetList, List.map_cons, List.map_nil, envGet, List.getD,
+                List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+              prog_enter
+              repeat prog_pure
               let pmemsz : BitVec 64 := word64OfBytesLE phdrBytes (56 * idx + 0x28)
               let curSz : BitVec 32 := word32OfBytesLE stackSzCur 0
               have hszBnd : 4 ≤ stackSzCur.length := by rw [hstack_len]; decide
-              refine wpOps_cons_load_shallow_off_erased (oid := 1) (o := oPhdr) (off := 56 * idx + 0x28)
-                rfl hPhdrNw hWsCur
-                (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64, oPhdr,
+              refine step_load_u64_slice (base := phdrAddr) (dq := phdrDq) (bs := phdrBytes)
+                (off := 56 * idx + 0x28) (v := pmemsz) (by sep_perm)
+                (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64,
                   BitVec.add_assoc, ofNat64_add])
-                (by dsimp only [oPhdr, MemW.bytes]; omega) ?_
-              have hLdPmemsz : stCur.loadVal .w64 ⟨1, 56 * idx + 0x28, 8⟩ = .int .w64 pmemsz := by
-                change Val.decodeLE .w64 (AtomSep.Pure.readSlice phdrBytes (56 * idx + 0x28) 8) = _
-                rw [readSlice8_eq_leBytes64_word64 (by omega), val_decodeLE_w64]
-              rw [hLdPmemsz]
-              refine wpOps_cons_load_shallow_off_erased (oid := 2) (o := oStack) (off := 0)
-                rfl hstack_nw hWsCur
+                (by omega) rfl ?_
+              refine step_load_u32_slice (base := pl.symAddr "__default_stacksize") (dq := .full)
+                (bs := stackSzCur) (off := 0) (v := curSz) (by sep_perm)
                 (by simp only [envGet, List.getD, List.getElem?_cons_succ, List.getElem?_cons_zero,
-                  Option.getD_some, Val.as64, oStack, BitVec.add_zero])
-                (by dsimp only [oStack, MemW.bytes, default_stacksizeAtom]; decide) ?_
-              have hLdCurSz : stCur.loadVal .w32 ⟨2, 0, 4⟩ = .int .w32 curSz := by
-                change Val.decodeLE .w32 (AtomSep.Pure.readSlice stackSzCur 0 4) = _
-                rw [readSlice4_eq_leBytes32_word32 (by omega), val_decodeLE_w32]
-              rw [hLdCurSz]
-              wp_erased_pure
-              wp_erased_split hLeCur
+                  Option.getD_some, Val.as64, BitVec.add_zero])
+                (by omega) rfl ?_
+              repeat prog_pure
+              dsimp only [wpOps]
+              refine step_condBr_split (fun _ => ?_) (fun _ => ?_)
               · -- `p_memsz ≤ curSz` → Block 4 with unchanged `stackSzCur`
-                simp only [tls_cond_step_ne hne_tls]
-                exact hLatch stackSzCur hstack_len
+                simp only [envGetList, List.map_cons, List.map_nil, envGet, List.getD,
+                  List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
+                  tls_cond_step_ne hne_tls]
+                exact Entails.trans (by sep_perm) (hLatch stackSzCur hstack_len)
               · -- Block 12 (`+0xa0`): clamp `min(p_memsz, 0x800000)` and store into `__default_stacksize`
-                wp_erased_enter
-                wp_erased_pure
+                simp only [envGetList, List.map_cons, List.map_nil, envGet, List.getD,
+                  List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+                prog_enter
+                repeat prog_pure
                 let newVal : BitVec 32 :=
                   (if pmemsz.ule 0x800000#64 then pmemsz else 0x800000#64).truncate 32
-                refine wpOps_cons_store_shallow_off_erased (oid := 2) (o := oStack) (off := 0)
-                  rfl rfl hstack_nw hWsCur
+                refine step_store_u32_slice (base := pl.symAddr "__default_stacksize")
+                  (bs := stackSzCur) (off := 0) (v := newVal) (by sep_perm)
                   (by simp only [envGet, List.getD, List.getElem?_cons_succ, List.getElem?_cons_zero,
-                    Option.getD_some, Val.as64, oStack, BitVec.add_zero])
-                  (by dsimp only [oStack, MemW.bytes, default_stacksizeAtom]; decide) ?_
-                let stackSzNext := AtomSep.Pure.writeSlice stackSzCur 0 (leBytes32 newVal)
+                    Option.getD_some, Val.as64, BitVec.add_zero])
+                  rfl (by omega) ?_
+                let stackSzNext := AtomSep.Pure.writeSlice stackSzCur 0 (Arm64.leBytes32 newVal)
                 have hNextLen : stackSzNext.length = default_stacksizeAtom.size := by
                   dsimp only [stackSzNext]
                   rw [AtomSep.Pure.writeSlice_length
                     (by rw [AtomSep.Pure.leBytes32_length]; omega)]
                   exact hstack_len
                 dsimp only [wpOps]
-                refine wpTerm_br_erased (A := arm64V4Arch) ?_
+                refine step_br_erased ?_
                 simp only [envGetList, List.map_cons, List.map_nil, envGet, List.getD,
                   List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
                   tls_cond_step_ne hne_tls]
-                have hStNextEq :
-                    Shallow.interp (L := arm64V4Arch.logic)
-                      (stCur.storeVal .w32 ⟨2, 0, 4⟩ (.int .w32 newVal)) =
-                    Shallow.interp (L := arm64V4Arch.logic)
-                      (memState3 oAux auxBytes oPhdr phdrBytes oStack stackSzNext) := rfl
-                change (Shallow.interp (L := arm64V4Arch.logic)
-                  (stCur.storeVal .w32 ⟨2, 0, 4⟩ (.int .w32 newVal)) ∗ Rfix) ⊢ _
-                rw [hStNextEq]
-                exact hLatch stackSzNext hNextLen
+                exact Entails.trans (by sep_perm) (hLatch stackSzNext hNextLen)
           · -- Block 3 (`+0x50`, `PT_TLS`): `idx = tlsIdx`, latch `tlsPhdr := curPhdr`
             have heq_tls : idx = tlsIdx := by
-              rw [StaticInitTlsInternal.truncate32_zeroExtend64] at hNe7
+              simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.asBool] at hNe7
               exact (htls_iff idx hidx_lt).mp (bne_eq_false_iff_eq.mp hNe7)
-            wp_erased_enter
-            wp_erased_pure
+            simp only [envGetList, List.map_cons, List.map_nil, envGet, List.getD,
+              List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+            prog_enter
+            repeat prog_pure
             dsimp only [wpOps]
-            refine wpTerm_br_erased (A := arm64V4Arch) ?_
+            refine step_br_erased ?_
             have hLtSelf : tlsIdx < tlsIdx + 1 := Nat.lt_succ_self tlsIdx
             simp only [envGetList, List.map_cons, List.map_nil, envGet, List.getD,
-              List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
-              BitVec.zero_or, heq_tls]
+              List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, heq_tls]
             rw [← heq_tls]
             have hLatch' := hLatch stackSzCur hstack_len
             simp only [heq_tls, hLtSelf, ↓reduceIte] at hLatch'
             rw [← heq_tls] at hLatch'
-            exact hLatch'
+            exact Entails.trans (by sep_perm) hLatch'
         · -- Block 8 (`+0x78`, `PT_DYNAMIC`): `_DYNAMIC == 0#64` → Block 4
           have hne_tls : idx ≠ tlsIdx := by
-            rw [StaticInitTlsInternal.truncate32_zeroExtend64] at hNe2
+            simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.asBool] at hNe2
             intro heq
             have h7 : ptype = 7#32 := (htls_iff idx hidx_lt).mpr heq
             rw [bne_eq_false_iff_eq.mp hNe2] at h7; exact absurd h7 (by decide)
-          wp_erased_enter
-          wp_erased_pure
-          wp_erased_split hDynZ
-          · simp only [tls_cond_step_ne hne_tls]
-            exact hLatch stackSzCur hstack_len
-          · exfalso; exact absurd hDynZ (by decide)
+          simp only [envGetList, List.map_cons, List.map_nil, envGet, List.getD,
+            List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+          prog_enter
+          repeat prog_pure
+          dsimp only [wpOps]
+          refine step_condBr_split (fun _ => ?_) (fun hDynZ => ?_)
+          · simp only [envGetList, List.map_cons, List.map_nil, envGet, List.getD,
+              List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
+              tls_cond_step_ne hne_tls]
+            exact Entails.trans (by sep_perm) (hLatch stackSzCur hstack_len)
+          · simp [envGet] at hDynZ
 
-/-- Full V4 WP proof for `init_tls_setup_l2` (Block `0` prologue → `phdr_scan_loop_v4` → Block `19`). -/
+/-- Full V5 WP proof for `init_tls_setup_l2` (Block `0` prologue → `phdr_scan_loop_v4` → Block `19`). -/
 private theorem init_tls_setup_wp_v4
     (pl : LinkPlacement) (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg)
     (ab : AllocaId → BitVec 64) (onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop)
@@ -425,83 +487,38 @@ private theorem init_tls_setup_wp_v4
       wpBlockTerm arm64V4Arch .erased envCtx cfg init_tls_setup_l2 ab post (fun _ => ⌜False⌝) onExit 0
         [.int .w64 auxAddr] := by
   intro post
-  -- Extract `NoWrap` for `aux` and `__default_stacksize`, and pack `(aux, phdr, stackSz)` into `memState3`.
-  let Rfix : SepProp :=
-    ptsTo (pl.atomAddr main_tlsAtomId) .full (List.replicate 48 0#8) ∗
-    ptsTo (pl.symAddr "__libc") .full libcBs
-  refine Entails.trans
-    (Q := (⌜auxAddr.toNat + auxBytes.length ≤ 2 ^ 64⌝ ∗ ptsTo auxAddr auxDq auxBytes) ∗
-      (⌜(pl.symAddr "__default_stacksize").toNat + stackSzBs.length ≤ 2 ^ 64⌝ ∗
-        ptsTo (pl.symAddr "__default_stacksize") .full stackSzBs) ∗
-      (ptsTo phdrAddr phdrDq phdrBytes ∗ Rfix))
-    (Entails.trans (by dsimp only [Rfix]; sep_perm)
-      (sepConj_mono (shallow_ptsTo_noWrap _ _ _)
-        (sepConj_mono (shallow_ptsTo_noWrap _ _ _) (Entails.refl _)))) ?_
-  refine Entails.trans
-    (Q := ⌜auxAddr.toNat + auxBytes.length ≤ 2 ^ 64⌝ ∗
-      ⌜(pl.symAddr "__default_stacksize").toNat + stackSzBs.length ≤ 2 ^ 64⌝ ∗
-      ((ptsTo auxAddr auxDq auxBytes ∗
-        ptsTo phdrAddr phdrDq phdrBytes ∗
-        ptsTo (pl.symAddr "__default_stacksize") .full stackSzBs ∗ emp) ∗ Rfix))
-    (by sep_perm) ?_
-  refine pure_sepConj_elim_left fun haux_nw => pure_sepConj_elim_left fun hstack_nw0 => ?_
-  have hstack_nw : (pl.symAddr "__default_stacksize").toNat + default_stacksizeAtom.size ≤ 2 ^ 64 := by
-    rw [← hstack_len]; exact hstack_nw0
-  let oAux : Origin := ⟨.immut auxDq, ⟨auxAddr, auxBytes.length⟩⟩
-  let oPhdr : Origin := ⟨.immut phdrDq, ⟨phdrAddr, phdrBytes.length⟩⟩
-  let oStack : Origin := ⟨.mut, ⟨pl.symAddr "__default_stacksize", default_stacksizeAtom.size⟩⟩
-  let st0 : MemState := memState3 oAux auxBytes oPhdr phdrBytes oStack stackSzBs
-  have hWs0 : st0.WellSized := by
-    intro i o h
-    match i with
-    | 0 => simp [st0, memState3, memStateOfEntries] at h; subst h; rfl
-    | 1 => simp [st0, memState3, memStateOfEntries] at h; subst h; rfl
-    | 2 => simp [st0, memState3, memStateOfEntries] at h; subst h; exact hstack_len
-    | _ + 3 => simp [st0, memState3, memStateOfEntries] at h
-  change (Shallow.interp (L := arm64V4Arch.logic) st0 ∗ Rfix) ⊢ _
   -- Block 0 (`+0x00`): load `phdrAddr` (`aux + 0x18`), `_DYNAMIC = 0`, `&__default_stacksize`,
   -- `PT_GNU_STACK = 0x6474e551`, `0x800000`, `phnum` (`aux + 0x28`), branch to Block 5.
-  wp_erased_enter
-  wp_erased_pure
-  refine wpOps_cons_load_shallow_off_erased (oid := 0) (o := oAux) (off := 0x18)
-    rfl haux_nw hWs0
-    (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64, oAux])
-    (by dsimp only [oAux, MemW.bytes]; omega) ?_
-  have hLd24 : st0.loadVal .w64 ⟨0, 0x18, 8⟩ = .int .w64 phdrAddr := by
-    change Val.decodeLE .w64 (AtomSep.Pure.readSlice auxBytes 0x18 8) = _
-    rw [readSlice8_eq_leBytes64_word64 (by omega), haux24, val_decodeLE_w64]
-  rw [hLd24]
-  wp_erased_pure
-  refine wpOps_assert_erased (A := arm64V4Arch) (by simp [envGet]) ?_
-  wp_erased_pure
-  refine wpOps_cons_load_shallow_off_erased (oid := 0) (o := oAux) (off := 0x28)
-    rfl haux_nw hWs0
-    (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64, oAux])
-    (by dsimp only [oAux, MemW.bytes]; omega) ?_
-  have hLd40 : st0.loadVal .w64 ⟨0, 0x28, 8⟩ = .int .w64 phnum := by
-    change Val.decodeLE .w64 (AtomSep.Pure.readSlice auxBytes 0x28 8) = _
-    rw [readSlice8_eq_leBytes64_word64 (by omega), haux40, val_decodeLE_w64]
-  rw [hLd40]
+  prog_enter
+  repeat prog_pure
+  refine step_load_u64_slice (base := auxAddr) (dq := auxDq) (bs := auxBytes)
+    (off := 0x18) (v := phdrAddr) (by sep_perm)
+    (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64])
+    (by omega) haux24 ?_
+  repeat prog_pure
+  refine step_assert_erased (by simp [envGet]) ?_
+  repeat prog_pure
+  refine step_load_u64_slice (base := auxAddr) (dq := auxDq) (bs := auxBytes)
+    (off := 0x28) (v := phnum) (by sep_perm)
+    (by simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64])
+    (by omega) haux40 ?_
   dsimp only [wpOps]
-  refine wpTerm_br_erased (A := arm64V4Arch) ?_
+  refine step_br_erased ?_
   have hA2 : arm64V4Arch.symAddr envCtx 2 = pl.symAddr "__default_stacksize" := hStackSz
   have hA6 : arm64V4Arch.symAddr envCtx 6 = 0#64 := hDyn.trans hDynZero
-  have hGnuStack : (bvInsertBits 16 16 0x0000e551#32 0x00006474#32).zeroExtend 64 = 0x6474e551#64 := by
-    decide
   have hPhnumEq : BitVec.ofNat 64 phnum.toNat = phnum := by
     rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
   have hPhdr0 : phdrAddr + BitVec.ofNat 64 (56 * 0) = phdrAddr := by simp
   have hNotLt0 : ¬ (tlsIdx < 0) := Nat.not_lt_zero tlsIdx
   simp only [envGetList, List.map_cons, List.map_nil, envGet, List.getD,
-    List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
-    hA2, hA6, bv_page_lo12_add', hGnuStack]
+    List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, hA2, hA6]
   have hLoop := phdr_scan_loop_v4 pl envCtx cfg ab onExit
     auxAddr phdrAddr phnum tdataVaddr tlsIdx auxDq auxBytes phdrDq phdrBytes libcBs
-    hMainTls hLibc haux_len haux_nw haux32 hphdr_pos hphdr_len hphdr_bound hstack_nw
+    hMainTls hLibc haux_len haux32 hphdr_pos hphdr_len hphdr_bound
     htls_lt hphdr6 htls_iff htls_vaddr htls_filesz htls_memsz htls_align htdata_align hlibc_len
     phnum.toNat 0 stackSzBs (Nat.zero_add phnum.toNat) hstack_len
   simp only [hPhnumEq, hPhdr0, hNotLt0, ↓reduceIte] at hLoop
-  exact hLoop
+  exact Entails.trans (by sep_perm) hLoop
 
 /-! ## Public `static_init_tls` (`__init_tls`) Theorems -/
 

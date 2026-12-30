@@ -11,12 +11,14 @@ module
 
 public import ProofLib.Arm64.Logic.World
 public import ProofLib.Core.Sep.Tree
+public import ProofLib.Core.Sep.IdxTree
 public import ProofLib.Core.Sep.SpatialPlanner
 public import ProofLib.Core.Sep.TacticsCore
 public import ProofLib.Core.Sep.MemBridgeCore
 public meta import Lean
 public meta import ProofLib.Arm64.Logic.World
 public meta import ProofLib.Core.Sep.Tree
+public meta import ProofLib.Core.Sep.IdxTree
 public meta import ProofLib.Core.Sep.SpatialPlanner
 public meta import ProofLib.Core.Sep.TacticsCore
 
@@ -1058,6 +1060,133 @@ theorem goal_bupd_trans (lhs lhs' rhs : SepProp)
     (h1 : lhs ⊢ |==> lhs') (h2 : lhs' ⊢ |==> rhs) : lhs ⊢ |==> rhs :=
   @goalG_bupd_trans SepProp arm64SepIpm lhs lhs' rhs h1 h2
 
+/-! ## 4. Compact `SepIdxTree` / `SepEnv` Bitmask Reflection Combinators for `SepProp` -/
+
+private def arm64SepAlgebra : SepAlgebra where
+  Prop_ := SepProp
+  Entails := Entails
+  emp := emp
+  pure := pure
+  sepConj := sepConj
+  bupd := bupd
+  Persistent := SepPersistent
+  entails_refl := Entails.refl
+  entails_trans := Entails.trans
+  entails_antisymm := Entails.antisymm
+  sepConj_assoc := sepConj_assoc
+  sepConj_comm := sepConj_comm
+  emp_sepConj := emp_sepConj
+  sepConj_mono := sepConj_mono
+  sepConj_elim_left := sepConj_elim_left
+  pure_true := pure_true
+  pure_false_elim := fun _ _ => pure_sepConj_elim_left (fun h => False.elim h)
+  pure_sepConj_elim_left := pure_sepConj_elim_left
+  pure_sepConj_intro_left := pure_sepConj_intro_left
+  pers_dup_left := fun C P h => @pers_dup_left C P h
+  bupd_intro := bupd_intro
+  bupd_mono := bupd_mono
+  bupd_idemp := fun P => Entails.of_eq (bupd_trans P)
+  bupd_frame_r := bupd_frame_r
+
+/-- Zero-projection `O(k)` persistence witness over `SepEnv SepProp`. -/
+inductive SepPropPers (env : SepEnv SepProp) : Nat → Prop where
+  | zero : SepPropPers env 0
+  | cons (i rest : Nat) (hp : SepPersistent (env.get emp i))
+      (hrest : SepPropPers env rest) :
+      SepPropPers env (Nat.lor (Nat.shiftLeft 1 i) rest)
+
+private theorem SepPropPers.toEnvPers {env : SepEnv SepProp} {m : Nat}
+    (h : SepPropPers env m) : SepEnvPers arm64SepAlgebra env m := by
+  induction h with
+  | zero => exact .zero
+  | cons i rest hp _ ih => exact .cons i rest hp ih
+
+theorem sepIdx_eq (env : SepEnv SepProp) (tL tR : SepIdxTree)
+    (h : SepIdxTree.checkEq tL tR = true) :
+    tL.eval emp sepConj env = tR.eval emp sepConj env :=
+  SepIdxTree.eval_eq_of_check arm64SepAlgebra env tL tR h
+
+theorem sepIdx_eq_envEq (envL envR : SepEnv SepProp) (tL tR : SepIdxTree)
+    (hEnv : SepEnvEq envL envR) (h : SepIdxTree.checkEq tL tR = true) :
+    tL.eval emp sepConj envL = tR.eval emp sepConj envR :=
+  SepIdxTree.eval_eq_of_check_envEq arm64SepAlgebra envL envR tL tR hEnv h
+
+theorem sepIdx_eq_pers (env : SepEnv SepProp) (tL tR : SepIdxTree)
+    (persMask : Nat) (hPers : SepPropPers env persMask)
+    (h : SepIdxTree.checkEqPers tL tR persMask = true) :
+    tL.eval emp sepConj env = tR.eval emp sepConj env :=
+  SepIdxTree.eval_eq_of_checkPers arm64SepAlgebra env tL tR persMask hPers.toEnvPers h
+
+theorem sepIdx_eq_pers_envEq (envL envR : SepEnv SepProp) (tL tR : SepIdxTree)
+    (persMask : Nat) (hEnv : SepEnvEq envL envR) (hPers : SepPropPers envL persMask)
+    (h : SepIdxTree.checkEqPers tL tR persMask = true) :
+    tL.eval emp sepConj envL = tR.eval emp sepConj envR :=
+  SepIdxTree.eval_eq_of_checkPers_envEq arm64SepAlgebra envL envR tL tR persMask hEnv hPers.toEnvPers h
+
+theorem sepIdx_entails_linear (env : SepEnv SepProp) (tL tR : SepIdxTree)
+    (h : SepIdxTree.checkEntailsLinear tL tR = true) :
+    tL.eval emp sepConj env ⊢ tR.eval emp sepConj env :=
+  SepIdxTree.eval_entails_of_checkLinear arm64SepAlgebra env tL tR h
+
+theorem sepIdx_entails_linear_envEq (envL envR : SepEnv SepProp) (tL tR : SepIdxTree)
+    (hEnv : SepEnvEq envL envR) (h : SepIdxTree.checkEntailsLinear tL tR = true) :
+    tL.eval emp sepConj envL ⊢ tR.eval emp sepConj envR :=
+  SepIdxTree.eval_entails_of_checkLinear_envEq arm64SepAlgebra envL envR tL tR hEnv h
+
+theorem sepIdx_entails_pers (env : SepEnv SepProp) (tL tR : SepIdxTree)
+    (persMask : Nat) (hPers : SepPropPers env persMask)
+    (h : SepIdxTree.checkEntailsPers tL tR persMask = true) :
+    tL.eval emp sepConj env ⊢ tR.eval emp sepConj env :=
+  SepIdxTree.eval_entails_of_checkPers arm64SepAlgebra env tL tR persMask hPers.toEnvPers h
+
+theorem sepIdx_entails_pers_envEq (envL envR : SepEnv SepProp) (tL tR : SepIdxTree)
+    (persMask : Nat) (hEnv : SepEnvEq envL envR) (hPers : SepPropPers envL persMask)
+    (h : SepIdxTree.checkEntailsPers tL tR persMask = true) :
+    tL.eval emp sepConj envL ⊢ tR.eval emp sepConj envR :=
+  SepIdxTree.eval_entails_of_checkPers_envEq arm64SepAlgebra envL envR tL tR persMask hEnv hPers.toEnvPers h
+
+theorem sepIdx_extract_false (lhs rest rhs : SepProp)
+    (hL : lhs = (⌜False⌝ ∗ rest)) : lhs ⊢ rhs :=
+  SepAlgebra.sepIdx_extract_false arm64SepAlgebra lhs rest rhs hL
+
+theorem sepIdx_drop_true_lhs (P Q : SepProp) (h : P ⊢ Q) : (⌜True⌝ ∗ P) ⊢ Q :=
+  SepAlgebra.sepIdx_drop_true_lhs arm64SepAlgebra P Q h
+
+theorem sepIdx_extract_pure_lhs (φ : Prop) (P Q : SepProp) (h : φ → P ⊢ Q) : (⌜φ⌝ ∗ P) ⊢ Q :=
+  SepAlgebra.sepIdx_extract_pure_lhs arm64SepAlgebra φ P Q h
+
+theorem sepIdx_intro_true_rhs (P Q : SepProp) (h : P ⊢ Q) : P ⊢ (⌜True⌝ ∗ Q) :=
+  SepAlgebra.sepIdx_intro_true_rhs arm64SepAlgebra P Q h
+
+theorem sepIdx_intro_pure_rhs (φ : Prop) (P Q : SepProp) (hφ : φ) (h : P ⊢ Q) :
+    P ⊢ (⌜φ⌝ ∗ Q) :=
+  SepAlgebra.sepIdx_intro_pure_rhs arm64SepAlgebra φ P Q hφ h
+
+theorem sepIdx_intro_true_rhs_bupd (P Q : SepProp) (h : P ⊢ |==> Q) : P ⊢ |==> (⌜True⌝ ∗ Q) :=
+  SepAlgebra.sepIdx_intro_true_rhs_bupd arm64SepAlgebra P Q h
+
+theorem sepIdx_intro_pure_rhs_bupd (φ : Prop) (P Q : SepProp) (hφ : φ) (h : P ⊢ |==> Q) :
+    P ⊢ |==> (⌜φ⌝ ∗ Q) :=
+  SepAlgebra.sepIdx_intro_pure_rhs_bupd arm64SepAlgebra φ P Q hφ h
+
+theorem sepIdx_entails_rhs_eq (lhs rhs rhs' : SepProp) (hR : rhs = rhs') (h : lhs ⊢ rhs') :
+    lhs ⊢ rhs :=
+  SepAlgebra.sepIdx_entails_rhs_eq arm64SepAlgebra lhs rhs rhs' hR h
+
+theorem sepIdx_entails_bupd_rhs_eq (lhs rhs rhs' : SepProp) (hR : rhs = rhs')
+    (h : lhs ⊢ |==> rhs') : lhs ⊢ |==> rhs :=
+  SepAlgebra.sepIdx_entails_bupd_rhs_eq arm64SepAlgebra lhs rhs rhs' hR h
+
+theorem sepIdx_finish_residual_plain (lhs rhs qAct lhsRem qUnm : SepProp)
+    (hR : rhs = (qAct ∗ qUnm)) (hAct : lhs ⊢ (qAct ∗ lhsRem)) (hRes : lhsRem ⊢ qUnm) :
+    lhs ⊢ rhs :=
+  SepAlgebra.sepIdx_finish_residual_plain arm64SepAlgebra lhs rhs qAct lhsRem qUnm hR hAct hRes
+
+theorem sepIdx_finish_residual_bupd (lhs rhs qAct lhsRem qUnm : SepProp)
+    (hR : rhs = (qAct ∗ qUnm)) (hAct : lhs ⊢ (qAct ∗ lhsRem)) (hRes : lhsRem ⊢ |==> qUnm) :
+    lhs ⊢ |==> rhs :=
+  SepAlgebra.sepIdx_finish_residual_bupd arm64SepAlgebra lhs rhs qAct lhsRem qUnm hR hAct hRes
+
 end AtomSep
 
 end
@@ -1067,6 +1196,32 @@ public meta section
 namespace AtomSep
 
 open Lean Meta
+
+/-- Zero-projection `SepIdxOpsNames` descriptor for `AtomSep.SepProp`. -/
+def arm64SepIdxOps : SepIdxOpsNames := {
+  alg? := none
+  eqCheck := ``sepIdx_eq
+  eqCheckEnvEq := ``sepIdx_eq_envEq
+  eqPers := ``sepIdx_eq_pers
+  eqPersEnvEq := ``sepIdx_eq_pers_envEq
+  entailsLin := ``sepIdx_entails_linear
+  entailsLinEnvEq := ``sepIdx_entails_linear_envEq
+  entailsPers := ``sepIdx_entails_pers
+  entailsPersEnvEq := ``sepIdx_entails_pers_envEq
+  persZero := ``SepPropPers.zero
+  persCons := ``SepPropPers.cons
+  extractFalse := ``sepIdx_extract_false
+  dropTrueLhs := ``sepIdx_drop_true_lhs
+  extractPureLhs := ``sepIdx_extract_pure_lhs
+  introTrueRhs := ``sepIdx_intro_true_rhs
+  introPureRhs := ``sepIdx_intro_pure_rhs
+  introTrueRhsBupd := ``sepIdx_intro_true_rhs_bupd
+  introPureRhsBupd := ``sepIdx_intro_pure_rhs_bupd
+  entailsRhsEq := ``sepIdx_entails_rhs_eq
+  entailsBupdRhsEq := ``sepIdx_entails_bupd_rhs_eq
+  finishResPlain := ``sepIdx_finish_residual_plain
+  finishResBupd := ``sepIdx_finish_residual_bupd
+}
 
 /-- Default `SepOpsNames` descriptor for `AtomSep.SepProp` (zero-overhead direct combinators). -/
 def carbonSepOps : SepOpsNames := {
@@ -1219,6 +1374,7 @@ def carbonSepOps : SepOpsNames := {
     ``ghostDfracNat, ``ghostDfracBytes, ``ghostNatMapAuth, ``ghostNatMapFrag
   ]
   useSpatialPlanner := true
+  idxOps? := some arm64SepIdxOps
 }
 
 run_meta registerSepOps carbonSepOps

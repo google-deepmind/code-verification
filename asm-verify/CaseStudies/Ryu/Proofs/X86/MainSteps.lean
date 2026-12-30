@@ -36,8 +36,8 @@ open ProofLib.V4 ProofLib.X86.V4 ProofLib.X86.ABI ProofLib.X86.Lowering
 open scoped X86.SepNotation
 
 private theorem regs_ofState_eq {s : X86.State} {rb : X86Regs} (h : X86Regs.ofState s = rb) :
-    s.regs = rb.regs ∧ s.xmms = rb.xmms ∧ s.rflags = rb.rflags ∧ s.mxcsr = rb.mxcsr := by
-  subst h; exact ⟨rfl, rfl, rfl, rfl⟩
+    s.regs = rb.regs ∧ s.xmms = rb.xmms ∧ s.rflags = rb.rflags ∧ s.mxcsr = rb.mxcsr ∧ s.vecHi = rb.vecHi := by
+  subst h; exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 private theorem regFile_ext_of_agree {ug : BitVec 16} {uf : RFlagsMask} {rb rbF : X86Regs}
     (hug : ug = 0#16) (h : X86Regs.agreeExcept ug uf rb rbF) : rbF.regs = rb.regs := by
@@ -66,7 +66,8 @@ private theorem agreeExcept_zero_eq {rb rbF : X86Regs}
       have c5 := h5 rfl; have c6 := h6 rfl
       simp only at c1 c2 c3 c4 c5 c6 h7
       subst c1 c2 c3 c4 c5 c6 h7; rfl)
-  · exact h.2.2.2
+  · exact h.2.2.2.1
+  · exact h.2.2.2.2
 
 private theorem computeAdd_q64_val (a b : BitVec 64) (df : Bool) :
     (X86.computeAdd .Q64 a b false df).1 = a + b := by
@@ -97,9 +98,9 @@ theorem step_nop {cfg : X86.RunCfg} {pc : BitVec 64} {bs : List (BitVec 8)} {rb 
     X86.Reaches cfg pc (X86.codeAt pc bs ∗ X86.regsOwn rb)
       (fun pc' => ⌜pc' = pc + BitVec.ofNat 64 bs.length⌝ ∗ X86.regsOwn rb) := by
   refine X86.Reaches.step_pure_det hext hpos hle15 hdec fun s hrun hrip hrb => ?_
-  rcases regs_ofState_eq hrb with ⟨hr, hx, hf, hm⟩
+  rcases regs_ofState_eq hrb with ⟨hr, hx, hf, hm, hvh⟩
   simp [X86.execInstPure, X86.execInstWithSvc, X86.EvalResult.pure, X86.CpuState.setRip,
-    X86Regs.ofState, hrun, hrip, hr, hx, hf, hm]
+    X86Regs.ofState, hrun, hrip, hr, hx, hf, hm, hvh]
 
 theorem step_mov_rr64 {cfg : X86.RunCfg} {pc : BitVec 64} {bs : List (BitVec 8)}
     {dst src : Reg64} {rb : X86Regs}
@@ -109,11 +110,11 @@ theorem step_mov_rr64 {cfg : X86.RunCfg} {pc : BitVec 64} {bs : List (BitVec 8)}
       (fun pc' => ⌜pc' = pc + BitVec.ofNat 64 bs.length⌝ ∗
         X86.regsOwn (rb.writeReg64 dst (rb.readReg64 src))) := by
   refine X86.Reaches.step_pure_det hext hpos hle15 hdec fun s hrun hrip hrb => ?_
-  rcases regs_ofState_eq hrb with ⟨hr, hx, hf, hm⟩
+  rcases regs_ofState_eq hrb with ⟨hr, hx, hf, hm, hvh⟩
   simp [X86.execInstPure, X86.execInstWithSvc, X86.readOperand, X86.writeRmOperand,
     X86.CpuState.readRegSize, X86.CpuState.writeRegSize, X86.EvalResult.pure, X86.CpuState.setRip,
     X86Regs.ofState, X86Regs.writeReg64, X86Regs.readReg64, X86.CpuState.writeReg64, X86.CpuState.readReg64,
-    hr, hx, hf, hm, hrun, hrip]
+    hr, hx, hf, hm, hvh, hrun, hrip]
 
 theorem step_mov_rr32 {cfg : X86.RunCfg} {pc : BitVec 64} {bs : List (BitVec 8)}
     {dst src : Reg64} {rb : X86Regs}
@@ -123,11 +124,11 @@ theorem step_mov_rr32 {cfg : X86.RunCfg} {pc : BitVec 64} {bs : List (BitVec 8)}
       (fun pc' => ⌜pc' = pc + BitVec.ofNat 64 bs.length⌝ ∗
         X86.regsOwn (rb.writeReg64 dst (((rb.readReg64 src).truncate 32).zeroExtend 64))) := by
   refine X86.Reaches.step_pure_det hext hpos hle15 hdec fun s hrun hrip hrb => ?_
-  rcases regs_ofState_eq hrb with ⟨hr, hx, hf, hm⟩
+  rcases regs_ofState_eq hrb with ⟨hr, hx, hf, hm, hvh⟩
   simp [X86.execInstPure, X86.execInstWithSvc, X86.readOperand, X86.writeRmOperand,
     X86.CpuState.readRegSize, X86.CpuState.writeRegSize, X86.EvalResult.pure, X86.CpuState.setRip,
     X86Regs.ofState, X86Regs.writeReg64, X86Regs.readReg64, X86.CpuState.writeReg32, X86.CpuState.readReg32,
-    hr, hx, hf, hm, hrun, hrip]
+    hr, hx, hf, hm, hvh, hrun, hrip]
 
 theorem step_mov_imm32 {cfg : X86.RunCfg} {pc imm : BitVec 64} {bs : List (BitVec 8)}
     {dst : Reg64} {rb : X86Regs}
@@ -137,7 +138,7 @@ theorem step_mov_imm32 {cfg : X86.RunCfg} {pc imm : BitVec 64} {bs : List (BitVe
       (fun pc' => ⌜pc' = pc + BitVec.ofNat 64 bs.length⌝ ∗
         X86.regsOwn (rb.writeReg64 dst ((imm.truncate 32).zeroExtend 64))) := by
   refine X86.Reaches.step_pure_det hext hpos hle15 hdec fun s hrun hrip hrb => ?_
-  rcases regs_ofState_eq hrb with ⟨hr, hx, hf, hm⟩
+  rcases regs_ofState_eq hrb with ⟨hr, hx, hf, hm, hvh⟩
   have hmask : (imm &&& X86.opSizeMask .D32).truncate 32 = imm.truncate 32 := by
     apply BitVec.eq_of_getLsbD_eq; intro k hk
     simp only [BitVec.truncate, BitVec.getLsbD_setWidth, BitVec.getLsbD_and, hk, decide_true, Bool.true_and,
@@ -146,7 +147,7 @@ theorem step_mov_imm32 {cfg : X86.RunCfg} {pc imm : BitVec 64} {bs : List (BitVe
     simp [this k hk]
   simp [X86.execInstPure, X86.execInstWithSvc, X86.readOperand, X86.writeRmOperand,
     X86.CpuState.writeRegSize, X86.EvalResult.pure, X86.CpuState.setRip,
-    X86Regs.ofState, X86Regs.writeReg64, X86.CpuState.writeReg32, hmask, hr, hx, hf, hm, hrun, hrip]
+    X86Regs.ofState, X86Regs.writeReg64, X86.CpuState.writeReg32, hmask, hr, hx, hf, hm, hvh, hrun, hrip]
 
 theorem step_lea {cfg : X86.RunCfg} {pc : BitVec 64} {bs : List (BitVec 8)}
     {dst : Reg64} {addr : MemAddr} {rb : X86Regs} {val : BitVec 64}
@@ -158,10 +159,10 @@ theorem step_lea {cfg : X86.RunCfg} {pc : BitVec 64} {bs : List (BitVec 8)}
         X86.regsOwn (rb.writeReg64 dst val)) := by
   refine X86.Reaches.step_pure_det hext hpos hle15 hdec fun s hrun hrip hrb => ?_
   have hv := hval s hrb
-  rcases regs_ofState_eq hrb with ⟨hr, hx, hf, hm⟩
+  rcases regs_ofState_eq hrb with ⟨hr, hx, hf, hm, hvh⟩
   simp [X86.execInstPure, X86.execInstWithSvc, X86.CpuState.writeRegSize,
     X86.EvalResult.pure, X86.CpuState.setRip, hv,
-    X86Regs.ofState, X86Regs.writeReg64, X86.CpuState.writeReg64, hr, hx, hf, hm, hrun, hrip]
+    X86Regs.ofState, X86Regs.writeReg64, X86.CpuState.writeReg64, hr, hx, hf, hm, hvh, hrun, hrip]
 
 theorem step_xor_self32 {cfg : X86.RunCfg} {pc : BitVec 64} {bs : List (BitVec 8)}
     {dst : Reg64} {rb : X86Regs}
@@ -187,13 +188,13 @@ theorem step_xor_self32 {cfg : X86.RunCfg} {pc : BitVec 64} {bs : List (BitVec 8
     have hxmms : rbFinal.xmms = rb.xmms := hag.2.1
     have hdf := hag.2.2.1.2.2.2.2.2.2
     exact ⟨hregs, hxmms, by simpa [rb', fl, X86.computeLogicFlags] using hdf.symm⟩
-  · rcases regs_ofState_eq hrb with ⟨hr, hx, hf, hm⟩
+  · rcases regs_ofState_eq hrb with ⟨hr, hx, hf, hm, hvh⟩
     have hxor : ((rb.regs.get dst).truncate 32).zeroExtend 64 ^^^ ((rb.regs.get dst).truncate 32).zeroExtend 64 = 0#64 :=
       BitVec.xor_self
     simp [X86.execInstPure, X86.execInstWithSvc, X86.evalAlu, X86.readRmOperand, X86.readOperand,
       X86.writeRmOperand, X86.CpuState.readRegSize, X86.CpuState.writeRegSize, X86.CpuState.readReg32,
       X86.CpuState.writeReg32, X86.CpuState.setRFlags, X86.CpuState.setRip, X86.computeLogicFlags,
-      hr, hx, hf, hm, hxor, hrun, hrip, rb', fl, X86Regs.ofState]
+      hr, hx, hf, hm, hvh, hxor, hrun, hrip, rb', fl, X86Regs.ofState]
 
 theorem step_alu_imm64 {cfg : X86.RunCfg} {pc imm : BitVec 64} {bs : List (BitVec 8)}
     {op : AluOp} {dst : Reg64} {rb : X86Regs}
@@ -221,11 +222,11 @@ theorem step_alu_imm64 {cfg : X86.RunCfg} {pc imm : BitVec 64} {bs : List (BitVe
         (X86.sepExists_intro (fun rb0 : X86Regs =>
           ⌜rb0.regs = (rb.writeReg64 dst res).regs ∧ rb0.xmms = rb.xmms ∧ rb0.rflags.df = rb.rflags.df⌝ ∗
           X86.regsOwn rb0) rb'))
-    · rcases regs_ofState_eq hrb with ⟨hr, hx, hf, hm⟩
+    · rcases regs_ofState_eq hrb with ⟨hr, hx, hf, hm, hvh⟩
       simp [X86.execInstPure, X86.execInstWithSvc, X86.evalAlu, X86.readRmOperand, X86.readOperand,
         X86.writeRmOperand, X86.CpuState.readRegSize, X86.CpuState.writeRegSize, X86.CpuState.readReg64,
         X86.CpuState.writeReg64, X86.CpuState.setRFlags, X86.CpuState.setRip, X86.opSizeMask,
-        hr, hx, hf, hm, hrun, hrip, rb', pf, v, X86Regs.ofState, X86Regs.readReg64]
+        hr, hx, hf, hm, hvh, hrun, hrip, rb', pf, v, X86Regs.ofState, X86Regs.readReg64]
       rw [show (18446744073709551615#64 : BitVec 64) = BitVec.allOnes 64 from rfl, BitVec.and_allOnes]
       exact ⟨rfl, rfl⟩
   · let pf := X86.computeSub .Q64 v imm false rb.rflags.df
@@ -240,11 +241,11 @@ theorem step_alu_imm64 {cfg : X86.RunCfg} {pc imm : BitVec 64} {bs : List (BitVe
         (X86.sepExists_intro (fun rb0 : X86Regs =>
           ⌜rb0.regs = (rb.writeReg64 dst res).regs ∧ rb0.xmms = rb.xmms ∧ rb0.rflags.df = rb.rflags.df⌝ ∗
           X86.regsOwn rb0) rb'))
-    · rcases regs_ofState_eq hrb with ⟨hr, hx, hf, hm⟩
+    · rcases regs_ofState_eq hrb with ⟨hr, hx, hf, hm, hvh⟩
       simp [X86.execInstPure, X86.execInstWithSvc, X86.evalAlu, X86.readRmOperand, X86.readOperand,
         X86.writeRmOperand, X86.CpuState.readRegSize, X86.CpuState.writeRegSize, X86.CpuState.readReg64,
         X86.CpuState.writeReg64, X86.CpuState.setRFlags, X86.CpuState.setRip, X86.opSizeMask,
-        hr, hx, hf, hm, hrun, hrip, rb', pf, v, X86Regs.ofState, X86Regs.readReg64]
+        hr, hx, hf, hm, hvh, hrun, hrip, rb', pf, v, X86Regs.ofState, X86Regs.readReg64]
       rw [show (18446744073709551615#64 : BitVec 64) = BitVec.allOnes 64 from rfl, BitVec.and_allOnes]
       exact ⟨rfl, rfl⟩
 
@@ -258,11 +259,11 @@ theorem step_add_rr64 {cfg : X86.RunCfg} {pc : BitVec 64} {bs : List (BitVec 8)}
         X86.regsOwn { rb with regs := rb.regs.set dst (rb.readReg64 dst + rb.readReg64 src), rflags := pf.2 }) := by
   intro pf
   refine X86.Reaches.step_pure_det hext hpos hle15 hdec fun s hrun hrip hrb => ?_
-  rcases regs_ofState_eq hrb with ⟨hr, hx, hf, hm⟩
+  rcases regs_ofState_eq hrb with ⟨hr, hx, hf, hm, hvh⟩
   simp [X86.execInstPure, X86.execInstWithSvc, X86.evalAlu, X86.readRmOperand, X86.readOperand,
     X86.writeRmOperand, X86.CpuState.readRegSize, X86.CpuState.writeRegSize, X86.CpuState.readReg64,
     X86.CpuState.writeReg64, X86.CpuState.setRFlags, X86.CpuState.setRip,
-    hr, hx, hf, hm, hrun, hrip, X86Regs.ofState, X86Regs.readReg64]
+    hr, hx, hf, hm, hvh, hrun, hrip, X86Regs.ofState, X86Regs.readReg64]
   exact ⟨by rw [computeAdd_q64_val], rfl⟩
 
 theorem step_sub_rr64 {cfg : X86.RunCfg} {pc : BitVec 64} {bs : List (BitVec 8)}
@@ -275,11 +276,11 @@ theorem step_sub_rr64 {cfg : X86.RunCfg} {pc : BitVec 64} {bs : List (BitVec 8)}
         X86.regsOwn { rb with regs := rb.regs.set dst (rb.readReg64 dst - rb.readReg64 src), rflags := pf.2 }) := by
   intro pf
   refine X86.Reaches.step_pure_det hext hpos hle15 hdec fun s hrun hrip hrb => ?_
-  rcases regs_ofState_eq hrb with ⟨hr, hx, hf, hm⟩
+  rcases regs_ofState_eq hrb with ⟨hr, hx, hf, hm, hvh⟩
   simp [X86.execInstPure, X86.execInstWithSvc, X86.evalAlu, X86.readRmOperand, X86.readOperand,
     X86.writeRmOperand, X86.CpuState.readRegSize, X86.CpuState.writeRegSize, X86.CpuState.readReg64,
     X86.CpuState.writeReg64, X86.CpuState.setRFlags, X86.CpuState.setRip,
-    hr, hx, hf, hm, hrun, hrip, X86Regs.ofState, X86Regs.readReg64]
+    hr, hx, hf, hm, hvh, hrun, hrip, X86Regs.ofState, X86Regs.readReg64]
   exact ⟨by rw [computeSub_q64_val], rfl⟩
 
 theorem step_test_self64 {cfg : X86.RunCfg} {pc : BitVec 64} {bs : List (BitVec 8)}
@@ -323,10 +324,10 @@ theorem step_test_self64 {cfg : X86.RunCfg} {pc : BitVec 64} {bs : List (BitVec 
         BitVec.msb_eq_getLsbD_last] using hsf,
       by simpa [rb', fl, X86.computeLogicFlags] using hof,
       by simpa [rb', fl, X86.computeLogicFlags] using hcf⟩
-  · rcases regs_ofState_eq hrb with ⟨hr, hx, hf, hm⟩
+  · rcases regs_ofState_eq hrb with ⟨hr, hx, hf, hm, hvh⟩
     simp [X86.execInstPure, X86.execInstWithSvc, X86.evalTest, X86.readRmOperand, X86.readOperand,
       X86.CpuState.readRegSize, X86.CpuState.readReg64, X86.CpuState.setRFlags, X86.CpuState.setRip,
-      X86.opSizeMask, hr, hx, hf, hm, hrun, hrip, BitVec.and_self, rb', fl, v,
+      X86.opSizeMask, hr, hx, hf, hm, hvh, hrun, hrip, BitVec.and_self, rb', fl, v,
       X86Regs.ofState, X86Regs.readReg64]
     rw [show (18446744073709551615#64 : BitVec 64) = BitVec.allOnes 64 from rfl, BitVec.and_allOnes]
     exact ⟨rfl, rfl⟩
@@ -340,10 +341,10 @@ theorem step_cmp_imm64 {cfg : X86.RunCfg} {pc imm : BitVec 64} {bs : List (BitVe
       (fun pc' => ⌜pc' = pc + BitVec.ofNat 64 bs.length⌝ ∗
         X86.regsOwn { rb with rflags := pf.2 }) := by
   refine X86.Reaches.step_pure_det hext hpos hle15 hdec fun s hrun hrip hrb => ?_
-  rcases regs_ofState_eq hrb with ⟨hr, hx, hf, hm⟩
+  rcases regs_ofState_eq hrb with ⟨hr, hx, hf, hm, hvh⟩
   simp [X86.execInstPure, X86.execInstWithSvc, X86.evalAlu, X86.readRmOperand, X86.readOperand,
     X86.CpuState.readRegSize, X86.CpuState.readReg64, X86.CpuState.setRFlags, X86.CpuState.setRip,
-    X86.opSizeMask, hr, hx, hf, hm, hrun, hrip, X86Regs.ofState, X86Regs.readReg64]
+    X86.opSizeMask, hr, hx, hf, hm, hvh, hrun, hrip, X86Regs.ofState, X86Regs.readReg64]
   rw [show (18446744073709551615#64 : BitVec 64) = BitVec.allOnes 64 from rfl, BitVec.and_allOnes]
 
 theorem step_cmp_imm32 {cfg : X86.RunCfg} {pc imm : BitVec 64} {bs : List (BitVec 8)}
@@ -357,10 +358,10 @@ theorem step_cmp_imm32 {cfg : X86.RunCfg} {pc imm : BitVec 64} {bs : List (BitVe
       (fun pc' => ⌜pc' = pc + BitVec.ofNat 64 bs.length⌝ ∗
         X86.regsOwn { rb with rflags := pf.2 }) := by
   refine X86.Reaches.step_pure_det hext hpos hle15 hdec fun s hrun hrip hrb => ?_
-  rcases regs_ofState_eq hrb with ⟨hr, hx, hf, hm⟩
+  rcases regs_ofState_eq hrb with ⟨hr, hx, hf, hm, hvh⟩
   simp [X86.execInstPure, X86.execInstWithSvc, X86.evalAlu, X86.readRmOperand, X86.readOperand,
     X86.CpuState.readRegSize, X86.CpuState.readReg32, X86.CpuState.setRFlags, X86.CpuState.setRip,
-    hr, hx, hf, hm, hrun, hrip, X86Regs.ofState, X86Regs.readReg64]
+    hr, hx, hf, hm, hvh, hrun, hrip, X86Regs.ofState, X86Regs.readReg64]
 
 theorem step_jcc {cfg : X86.RunCfg} {pc disp : BitVec 64} {bs : List (BitVec 8)}
     {cc : CondCode} {rb : X86Regs}
@@ -371,9 +372,9 @@ theorem step_jcc {cfg : X86.RunCfg} {pc disp : BitVec 64} {bs : List (BitVec 8)}
     X86.Reaches cfg pc (X86.codeAt pc bs ∗ X86.regsOwn rb)
       (fun pc' => ⌜pc' = target⌝ ∗ X86.regsOwn rb) := by
   refine X86.Reaches.step_pure_det hext hpos hle15 hdec fun s hrun hrip hrb => ?_
-  rcases regs_ofState_eq hrb with ⟨hr, hx, hf, hm⟩
+  rcases regs_ofState_eq hrb with ⟨hr, hx, hf, hm, hvh⟩
   simp [X86.execInstPure, X86.execInstWithSvc, X86.EvalResult.pure, X86.CpuState.setRip,
-    hr, hx, hf, hm, hrun, hrip, X86Regs.ofState]
+    hr, hx, hf, hm, hvh, hrun, hrip, X86Regs.ofState]
 
 theorem step_jmp {cfg : X86.RunCfg} {pc disp : BitVec 64} {bs : List (BitVec 8)} {rb : X86Regs}
     (hext : cfg.prog.externAt? pc = none) (hpos : 1 ≤ bs.length) (hle15 : bs.length ≤ 15)
@@ -381,9 +382,9 @@ theorem step_jmp {cfg : X86.RunCfg} {pc disp : BitVec 64} {bs : List (BitVec 8)}
     X86.Reaches cfg pc (X86.codeAt pc bs ∗ X86.regsOwn rb)
       (fun pc' => ⌜pc' = pc + BitVec.ofNat 64 bs.length + disp⌝ ∗ X86.regsOwn rb) := by
   refine X86.Reaches.step_pure_det hext hpos hle15 hdec fun s hrun hrip hrb => ?_
-  rcases regs_ofState_eq hrb with ⟨hr, hx, hf, hm⟩
+  rcases regs_ofState_eq hrb with ⟨hr, hx, hf, hm, hvh⟩
   simp [X86.execInstPure, X86.execInstWithSvc, X86.EvalResult.pure, X86.CpuState.setRip,
-    hr, hx, hf, hm, hrun, hrip, X86Regs.ofState]
+    hr, hx, hf, hm, hvh, hrun, hrip, X86Regs.ofState]
 
 theorem step_store8_imm_uninit {cfg : X86.RunCfg} {pc disp imm : BitVec 64}
     {bs : List (BitVec 8)} {base : Reg64} {rb : X86Regs}
@@ -400,7 +401,7 @@ theorem step_store8_imm_uninit {cfg : X86.RunCfg} {pc disp imm : BitVec 64}
       (ug := 0#16) (uf := RFlagsMask.none) hext hpos hle15 hdec fun s hrun hrip hrb hcw => ?_)
   · refine X86.sepConj_mono_right _ (X86.sepConj_mono_left _ (X86.sepExists_elim fun rbF =>
       X86.pure_sepConj_elim_left fun hag => by rw [agreeExcept_zero_eq hag]; exact X86.Entails.rfl))
-  · rcases regs_ofState_eq hrb with ⟨hr, hx, hf, hm⟩
+  · rcases regs_ofState_eq hrb with ⟨hr, hx, hf, hm, hvh⟩
     have haddr : X86.evalAddr s (baseDispAddr base disp) bs.length = addr := by
       simp [X86.evalAddr, X86.evalEffectiveOffset, baseDispAddr, X86.CpuState.readReg64, hr, addr, X86Regs.readReg64]
     have hcw1 : s.mem.canWrite addr 1 = true := hcw
@@ -443,7 +444,7 @@ theorem step_movzx8_load {cfg : X86.RunCfg} {pc disp : BitVec 64}
       (ug := 0#16) (uf := RFlagsMask.none) hext hpos hle15 hdec fun s hrun hrip hrb hcr hread => ?_)
   · refine X86.sepConj_mono_right _ (X86.sepConj_mono_left _ (X86.sepExists_elim fun rbF =>
       X86.pure_sepConj_elim_left fun hag => by rw [agreeExcept_zero_eq hag]; exact X86.Entails.rfl))
-  · rcases regs_ofState_eq hrb with ⟨hr, hx, hf, hm⟩
+  · rcases regs_ofState_eq hrb with ⟨hr, hx, hf, hm, hvh⟩
     have haddr : X86.evalAddr s (baseDispAddr base disp) bs.length = addr := by
       simp [X86.evalAddr, X86.evalEffectiveOffset, baseDispAddr, X86.CpuState.readReg64, hr, addr, X86Regs.readReg64]
     have hcr1 : s.mem.canRead addr 1 = true := hcr
@@ -452,7 +453,7 @@ theorem step_movzx8_load {cfg : X86.RunCfg} {pc disp : BitVec 64}
     simp [X86.execInstPure, X86.execInstWithSvc, X86.readRmOperand, X86.readOpSize,
       X86.CpuState.writeRegSize, X86.CpuState.writeReg32, X86.OpSize.bytes, haddr, hcr1, hb0,
       X86.EvalResult.pure, X86.CpuState.setRip,
-      X86Regs.ofState, X86Regs.writeReg64, hr, hx, hf, hm, hrun, hrip]
+      X86Regs.ofState, X86Regs.writeReg64, hr, hx, hf, hm, hvh, hrun, hrip]
 
 theorem pers_extract {C A : X86.SepProp} [X86.SepPersistent C] (h : C ⊢ A) : C ⊢ (A ∗ C) :=
   X86.Entails.trans (by rw [← X86.pers_dup C]; exact X86.Entails.rfl) (X86.sepConj_mono_left C h)

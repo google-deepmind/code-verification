@@ -9,14 +9,12 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Upper
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.Mallocng.Proofs.Iface
 public import VerifiedLibraries.MuslRust.Proofs.Contracts
 public import VerifiedLibraries.RustStd.Proofs.Pure.StdinPure
 public import VerifiedLibraries.RustStd.Proofs.Io.DefaultReadToEndV4
-import ProofLib.Core.V4.Tactics
 import ProofLib.Arm64.Sep.Tactics
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
 
 /-!
 # V4 WP Proofs for `std::io::default_read_to_end::<Stdin>` (`Io.DefaultReadToEndV4Wp`)
@@ -33,7 +31,7 @@ public section
 namespace VerifiedLibraries.RustStd.Io.DefaultReadToEndV4Wp
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
 open VerifiedLibraries.Mallocng VerifiedLibraries.MuslRust VerifiedLibraries.RustStd
 open VerifiedLibraries.RustStd.Io.DefaultReadToEndV4
 
@@ -184,8 +182,9 @@ private theorem wpOps_cons_call_erased_frame
       (Frame ∗ spec.post args retVals) ⊢
         wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (retVals.reverse ++ env) k) :
     P0 ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.call sym cc argVars :: rest) env k :=
-  ProofLib.V4.Tactics.wpOps_call_erased_rule arm64V4Arch envCtx cfg ab onExit hCall
-    (hArgs ▸ hPre) (fun retVals => Entails.trans (Entails.of_eq (sepConj_comm _ _)) (hArgs ▸ hRest retVals))
+  Entails.trans (hArgs ▸ hPre)
+    (wpOp_call_intro arm64V4Arch .erased envCtx cfg ab onExit sym cc argVars env _ spec hCall
+      (fun retVals => hArgs ▸ hRest retVals))
 
 private theorem frame_pure_elim {F R G : SepProp} {p : Prop}
     (h : p → (F ∗ R) ⊢ G) : (F ∗ ⌜p⌝ ∗ R) ⊢ G :=

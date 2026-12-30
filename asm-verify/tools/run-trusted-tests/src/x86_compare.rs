@@ -21,7 +21,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use isa_oracle::x86::{
-    RFLAGS_ZF, X86FaultKind, X86Oracle, X86Outcome, X86Policy, X86StepEffectTrace, X86TestInput,
+    X86FaultKind, X86Oracle, X86Outcome, X86Policy, X86StepEffectTrace, X86TestInput,
     X86_NO_EXIT_RIP, diff_x86_step_effects, diff_x86_with_policy,
 };
 use isa_oracle::{FieldMismatch, TraceOracleKind};
@@ -256,36 +256,6 @@ fn format_diffs(diffs: &[FieldMismatch], lhs: &str, rhs: &str) -> String {
         .join("; ")
 }
 
-/// Returns `true` if `bytes` encodes a 32-bit `BSF`/`BSR` (`[REX.W=0] 0F BC|BD /r`, no `0x66`).
-///
-/// Intel SDM Rev. 093 Vol. 2A `BSF`/`BSR` Footnote 1 leaves `dst[63:32]` undefined on `src == 0`
-/// (modern Haswell+/Zen silicon and Lean preserve `dst[63:32]`, whereas `sail-x86` and Unicorn
-/// zero-extend `dst[31:0]`).
-pub fn is_bsf_bsr32_encoding(bytes: &[u8]) -> bool {
-    let mut i = 0;
-    let mut has_66 = false;
-    while i < bytes.len() {
-        match bytes[i] {
-            0x66 => {
-                has_66 = true;
-                i += 1;
-            }
-            0xF0 | 0xF2 | 0xF3 | 0x2E | 0x36 | 0x3E | 0x26 | 0x64 | 0x65 | 0x67 => i += 1,
-            _ => break,
-        }
-    }
-    if has_66 || i >= bytes.len() {
-        return false;
-    }
-    if (0x40..=0x4F).contains(&bytes[i]) {
-        if (bytes[i] & 0x08) != 0 {
-            return false; // REX.W=1 -> 64-bit BSF/BSR
-        }
-        i += 1;
-    }
-    i + 1 < bytes.len() && bytes[i] == 0x0F && matches!(bytes[i + 1], 0xBC | 0xBD)
-}
-
 /// Returns `true` if `bytes` encodes a 2-byte (`0xC5`) or 3-byte (`0xC4`) VEX instruction
 /// (optionally preceded by legacy segment or address-size override prefixes).
 pub fn is_vex_encoding(bytes: &[u8]) -> bool {
@@ -299,28 +269,34 @@ pub fn is_vex_encoding(bytes: &[u8]) -> bool {
     (i + 1 < bytes.len() && bytes[i] == 0xC5) || (i + 2 < bytes.len() && bytes[i] == 0xC4)
 }
 
-/// Returns `true` if `bytes` encodes a legacy-prefix Wave 3A crypto, GFNI, or cache-flush
-/// instruction (`AES-NI`, `PCLMULQDQ`, `SHA-NI`, legacy `GFNI`, `CLFLUSH`/`CLFLUSHOPT`/`CLWB`)
-/// that `sail-x86` does not model (adjudicated by `NativeX86Oracle` or `UnicornX86Oracle`).
+/// Returns `true` if `bytes` encodes a legacy-prefix Wave 1 (`ADX`: `ADCX`/`ADOX`), Wave 2A
+/// (`SSE4.1 ROUND*`, `SSE4.2 PCMP*STR*`), or Wave 3A (`AES-NI`, `PCLMULQDQ`, `SHA-NI`, legacy
+/// `GFNI`, `CLFLUSH`/`CLFLUSHOPT`/`CLWB`) extension instruction that `sail-x86` may not model
+/// (adjudicated by `NativeX86Oracle` or `UnicornX86Oracle`).
 pub fn is_wave3a_legacy_encoding(bytes: &[u8]) -> bool {
     let mut i = 0;
     let mut has_66 = false;
-    let mut has_f2_f3 = false;
+    let mut has_f2 = false;
+    let mut has_f3 = false;
     while i < bytes.len() {
         match bytes[i] {
             0x66 => {
                 has_66 = true;
                 i += 1;
             }
-            0xF2 | 0xF3 => {
-                has_f2_f3 = true;
+            0xF2 => {
+                has_f2 = true;
+                i += 1;
+            }
+            0xF3 => {
+                has_f3 = true;
                 i += 1;
             }
             0x26 | 0x2E | 0x36 | 0x3E | 0x64 | 0x65 | 0x67 => i += 1,
             _ => break,
         }
     }
-    if has_f2_f3 || i >= bytes.len() {
+    if i >= bytes.len() {
         return false;
     }
     if (0x40..=0x4F).contains(&bytes[i]) {
@@ -330,20 +306,30 @@ pub fn is_wave3a_legacy_encoding(bytes: &[u8]) -> bool {
         return false;
     }
     match bytes[i + 1] {
-        // 0F 38 xx: SHA-NI (NP C8..CD), AES-NI (66 DB..DF), GFNI GF2P8MULB (66 CF)
+        // 0F 38 xx: ADX (66/F3 F6), SHA-NI (NP C8..CD), AES-NI (66 DB..DF), GFNI GF2P8MULB (66 CF)
         0x38 => {
             let op = bytes[i + 2];
-            (!has_66 && (0xC8..=0xCD).contains(&op))
-                || (has_66 && ((0xDB..=0xDF).contains(&op) || op == 0xCF))
+            (!has_f2 && (has_66 ^ has_f3) && op == 0xF6)
+                || (!has_66 && !has_f2 && !has_f3 && (0xC8..=0xCD).contains(&op))
+                || (has_66 && !has_f2 && !has_f3 && ((0xDB..=0xDF).contains(&op) || op == 0xCF))
         }
-        // 0F 3A xx: SHA1RNDS4 (NP CC), PCLMULQDQ (66 44), GFNI affine (66 CE..CF), AESKEYGENASSIST (66 DF)
+        // 0F 3A xx: SHA1RNDS4 (NP CC), SSE4.1 ROUND* (66 08..0B), SSE4.2 PCMP*STR* (66 60..63),
+        // PCLMULQDQ (66 44), GFNI affine (66 CE..CF), AESKEYGENASSIST (66 DF)
         0x3A => {
             let op = bytes[i + 2];
-            (!has_66 && op == 0xCC)
-                || (has_66 && matches!(op, 0x44 | 0xCE | 0xCF | 0xDF))
+            (!has_66 && !has_f2 && !has_f3 && op == 0xCC)
+                || (has_66
+                    && !has_f2
+                    && !has_f3
+                    && ((0x08..=0x0B).contains(&op)
+                        || (0x60..=0x63).contains(&op)
+                        || matches!(op, 0x44 | 0xCE | 0xCF | 0xDF)))
         }
         // 0F AE /6 (66 CLWB), /7 (NP CLFLUSH, 66 CLFLUSHOPT) with memory operand (mod != 3)
         0xAE => {
+            if has_f2 || has_f3 {
+                return false;
+            }
             let modrm = bytes[i + 2];
             let is_mem = (modrm >> 6) != 3;
             let reg_ext = (modrm >> 3) & 7;
@@ -380,33 +366,6 @@ pub fn is_rep_string_encoding(bytes: &[u8]) -> bool {
         )
 }
 
-/// Returns `true` iff `diffs` consists solely of the documented SDM Footnote 1 upper-32-bit
-/// zero-extension on 32-bit `BSF`/`BSR` with `src == 0` (`ZF == 1`).
-fn is_bsf_bsr32_zero_upper32_diff(
-    bytes: &[u8],
-    lean: &X86Outcome,
-    other: &X86Outcome,
-    diffs: &[FieldMismatch],
-) -> bool {
-    if diffs.len() != 1 || !is_bsf_bsr32_encoding(bytes) {
-        return false;
-    }
-    let (X86Outcome::Ok(lo), X86Outcome::Ok(oo)) = (lean, other) else {
-        return false;
-    };
-    if (lo.state.rflags & RFLAGS_ZF) == 0 {
-        return false;
-    }
-    const GPR_NAMES: [&str; 16] = [
-        "RAX", "RCX", "RDX", "RBX", "RSP", "RBP", "RSI", "RDI", "R8", "R9", "R10", "R11", "R12",
-        "R13", "R14", "R15",
-    ];
-    let Some(r) = GPR_NAMES.iter().position(|&n| n == diffs[0].field) else {
-        return false;
-    };
-    oo.state.gpr[r] == (lo.state.gpr[r] as u32) as u64
-}
-
 /// Adjudicate one Lean outcome against optional `sail`, `unicorn`, and `native` outcomes.
 pub fn adjudicate_x86_outcomes(
     lean: &X86Outcome,
@@ -420,8 +379,8 @@ pub fn adjudicate_x86_outcomes(
 
 /// Adjudicate one Lean outcome against optional `sail`, `unicorn`, and `native` outcomes,
 /// with instruction-byte and single-step context for documented cross-platform `sail-x86`
-/// differences (SDM Footnote 1 `bsf32`/`bsr32` zero-source upper-32b clearing, single-iteration
-/// `REP` granularity, and non-canonical VA `#GP(0)` vs `#PF`).
+/// differences (single-iteration `REP` granularity, unmodeled VEX/extension `#UD`, and
+/// non-canonical VA `#GP(0)` vs `#PF`).
 pub fn adjudicate_x86_case(
     bytes: &[u8],
     single_step_no_exit: bool,
@@ -485,8 +444,8 @@ pub fn adjudicate_x86_case(
         let p = sail_policy(base_policy);
         let diffs = diff_x86_with_policy(lean, s_out, &p);
         if !diffs.is_empty() {
-            let documented_sail_diff = is_bsf_bsr32_zero_upper32_diff(bytes, lean, s_out, &diffs)
-                || (single_step_no_exit && is_rep_string_encoding(bytes) && unicorn_agrees)
+            let documented_sail_diff =
+                (single_step_no_exit && is_rep_string_encoding(bytes) && unicorn_agrees)
                 || ((is_vex_encoding(bytes) || is_wave3a_legacy_encoding(bytes))
                     && matches!(
                         s_out,
@@ -513,13 +472,11 @@ pub fn adjudicate_x86_case(
     };
 
     // 3. Check Unicorn when present.
-    if let (Some(u_out), Some(diffs)) = (unicorn, unicorn_diffs)
+    if let (Some(_u_out), Some(diffs)) = (unicorn, unicorn_diffs)
         && !diffs.is_empty()
     {
-        let documented_uc_bsf = is_bsf_bsr32_zero_upper32_diff(bytes, lean, u_out, &diffs);
-        let can_adjudicate_unicorn = (base_policy.sail_adjudicates_unicorn_quirks
-            && (native_agrees || sail_agrees))
-            || documented_uc_bsf;
+        let can_adjudicate_unicorn =
+            base_policy.sail_adjudicates_unicorn_quirks && (native_agrees || sail_agrees);
         if can_adjudicate_unicorn {
             unicorn_quirk = Some(format_diffs(&diffs, "Lean", "UnicornX86"));
         } else {
@@ -577,14 +534,17 @@ pub fn run_x86_case_lockstep(
 
     let mut accum_undef_flags = 0u64;
     let mut accum_undef_gpr = 0u16;
+    let mut accum_undef_gpr_hi32 = 0u16;
     let mut cur_rip = input.initial.rip;
     for step_idx in 0..input.max_steps {
         let mut l_out = bundle.lean.step();
         if let X86Outcome::Ok(ref mut out) = l_out {
             accum_undef_flags |= out.undef_flags_mask;
             accum_undef_gpr |= out.undef_gpr_mask;
+            accum_undef_gpr_hi32 |= out.undef_gpr_hi32_mask;
             out.undef_flags_mask = accum_undef_flags;
             out.undef_gpr_mask = accum_undef_gpr;
+            out.undef_gpr_hi32_mask = accum_undef_gpr_hi32;
         }
         if matches!(l_out, X86Outcome::Unmodeled(_)) {
             counts.unmodeled_decode += 1;
@@ -689,11 +649,69 @@ pub fn is_movsxd16_mem_encoding(bytes: &[u8]) -> bool {
     i + 1 < bytes.len() && bytes[i] == 0x63 && (bytes[i + 1] >> 6) != 3
 }
 
+/// Returns `true` if `bytes` encodes a legacy SSE memory-source instruction whose architectural
+/// load width is 4 or 8 bytes (`ROUNDSS` `66 0F 3A 0A` = 4B, `ROUNDSD` `66 0F 3A 0B` = 8B,
+/// `CVTPS2PD` `NP 0F 5A` = 8B, `CVTDQ2PD` `F3 0F E6` = 8B), where Unicorn 2.1.3 (QEMU 5.x TCG)
+/// over-reads a full 16-byte XMM word while Lean and `sail-x86` read the exact architectural width.
+fn is_sse_sub128_mem_read_encoding(bytes: &[u8]) -> Option<u64> {
+    let mut i = 0;
+    let mut has_66 = false;
+    let mut has_f2 = false;
+    let mut has_f3 = false;
+    while i < bytes.len() {
+        match bytes[i] {
+            0x66 => {
+                has_66 = true;
+                i += 1;
+            }
+            0xF2 => {
+                has_f2 = true;
+                i += 1;
+            }
+            0xF3 => {
+                has_f3 = true;
+                i += 1;
+            }
+            0xF0 | 0x2E | 0x36 | 0x3E | 0x26 | 0x64 | 0x65 | 0x67 => i += 1,
+            _ => break,
+        }
+    }
+    if i < bytes.len() && (0x40..=0x4F).contains(&bytes[i]) {
+        i += 1;
+    }
+    if i + 2 < bytes.len() && bytes[i] == 0x0F {
+        // CVTPS2PD: NP 0F 5A /r (8B)
+        if !has_66 && !has_f2 && !has_f3 && bytes[i + 1] == 0x5A && (bytes[i + 2] >> 6) != 3 {
+            return Some(8);
+        }
+        // CVTDQ2PD: F3 0F E6 /r (8B)
+        if has_f3 && !has_f2 && bytes[i + 1] == 0xE6 && (bytes[i + 2] >> 6) != 3 {
+            return Some(8);
+        }
+        // ROUNDSS / ROUNDSD: 66 0F 3A 0A|0B /r ib (4B / 8B)
+        if i + 3 < bytes.len()
+            && has_66
+            && !has_f2
+            && !has_f3
+            && bytes[i + 1] == 0x3A
+            && (bytes[i + 3] >> 6) != 3
+        {
+            if bytes[i + 2] == 0x0A {
+                return Some(4);
+            }
+            if bytes[i + 2] == 0x0B {
+                return Some(8);
+            }
+        }
+    }
+    None
+}
+
 /// Compare single-step memory-access effect traces between `SailX86Oracle` and `UnicornX86Oracle`.
 ///
-/// Returns `(diffs, unicorn_trace_quirk)`: documented Unicorn TCG trace quirks (currently `66 63`
-/// `MOVSXD r16, m16` reading 4 bytes instead of SDM-specified 2 bytes) are returned as `Ok(true)`
-/// rather than a hard failure.
+/// Returns `(diffs, unicorn_trace_quirk)`: documented Unicorn TCG over-read quirks (`66 63`
+/// `MOVSXD r16, m16` reading 4B instead of 2B, and `ROUNDSS`/`ROUNDSD`/`CVTPS2PD`/`CVTDQ2PD`
+/// reading 16B instead of 4B/8B) are returned as `Ok(true)` rather than a hard failure.
 pub fn compare_x86_step_traces(
     bytes: &[u8],
     sail_trace: &X86StepEffectTrace,
@@ -701,15 +719,29 @@ pub fn compare_x86_step_traces(
 ) -> (Vec<FieldMismatch>, bool) {
     let diffs = diff_x86_step_effects(sail_trace, unicorn_trace, TraceOracleKind::Unicorn);
     if !diffs.is_empty()
-        && is_movsxd16_mem_encoding(bytes)
         && sail_trace.mem_writes == unicorn_trace.mem_writes
         && sail_trace.mem_reads.len() == 1
-        && unicorn_trace.mem_reads.len() == 1
-        && sail_trace.mem_reads[0].addr == unicorn_trace.mem_reads[0].addr
-        && sail_trace.mem_reads[0].bytes == 2
-        && unicorn_trace.mem_reads[0].bytes == 4
     {
-        return (Vec::new(), true);
+        let sr = &sail_trace.mem_reads[0];
+        if is_movsxd16_mem_encoding(bytes)
+            && unicorn_trace.mem_reads.len() == 1
+            && sr.addr == unicorn_trace.mem_reads[0].addr
+            && sr.bytes == 2
+            && unicorn_trace.mem_reads[0].bytes == 4
+        {
+            return (Vec::new(), true);
+        }
+        if let Some(expected_bytes) = is_sse_sub128_mem_read_encoding(bytes)
+            && sr.bytes == expected_bytes
+            && !unicorn_trace.mem_reads.is_empty()
+            && unicorn_trace
+                .mem_reads
+                .iter()
+                .all(|ur| ur.addr >= sr.addr && ur.addr + ur.bytes <= sr.addr + 16)
+            && unicorn_trace.mem_reads.iter().map(|ur| ur.bytes).sum::<u64>() == 16
+        {
+            return (Vec::new(), true);
+        }
     }
     (diffs, false)
 }

@@ -27,7 +27,9 @@ def ESRCH           : BitVec 64 := 3#64
 def EINTR           : BitVec 64 := 4#64
 def ENXIO           : BitVec 64 := 6#64
 def E2BIG           : BitVec 64 := 7#64
+def ENOEXEC         : BitVec 64 := 8#64
 def EBADF           : BitVec 64 := 9#64
+def ECHILD          : BitVec 64 := 10#64
 def EAGAIN          : BitVec 64 := 11#64
 def ENOMEM          : BitVec 64 := 12#64
 def EACCES          : BitVec 64 := 13#64
@@ -45,6 +47,7 @@ def EFBIG           : BitVec 64 := 27#64
 def ESPIPE          : BitVec 64 := 29#64
 def EPIPE           : BitVec 64 := 32#64
 def ENAMETOOLONG    : BitVec 64 := 36#64
+def ENOSYS          : BitVec 64 := 38#64
 def ENOTEMPTY       : BitVec 64 := 39#64
 def ELOOP           : BitVec 64 := 40#64
 def ENONET          : BitVec 64 := 64#64
@@ -83,7 +86,7 @@ def IsSocketErrno (e : BitVec 64) : Prop :=
   e = EACCES ∨ e = EPERM ∨ e = EADDRINUSE ∨ e = EADDRNOTAVAIL ∨ e = EAFNOSUPPORT ∨
   e = EAGAIN ∨ e = EALREADY ∨ e = EBADF ∨ e = ECONNABORTED ∨ e = ECONNREFUSED ∨
   e = ECONNRESET ∨ e = EFAULT ∨ e = EHOSTDOWN ∨ e = EHOSTUNREACH ∨ e = EINTR ∨
-  e = EISCONN ∨ e = ENETDOWN ∨ e = ENETUNREACH ∨ e = ENOBUFS ∨ e = ENOMEM ∨
+  e = EISCONN ∨ e = EMSGSIZE ∨ e = ENETDOWN ∨ e = ENETUNREACH ∨ e = ENOBUFS ∨ e = ENOMEM ∨
   e = ENONET ∨ e = ENOPROTOOPT ∨ e = ENOTSOCK ∨ e = EOPNOTSUPP ∨ e = EPIPE ∨
   e = EPROTO ∨ e = EPROTOTYPE ∨ e = ETIMEDOUT
 

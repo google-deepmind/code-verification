@@ -2892,7 +2892,8 @@ private theorem step_atom_singleReloc_pure {onExit : AsmCore.Process.ProcessOutc
         (word32OfBytesLE atom.bytes off) wElf r = true →
       ∃ inst, _root_.Arm64.decode wElf = some inst ∧
         evalPureInstr? (pl.atomAddr atom.id + BitVec.ofNat 64 off) inst rb =
-          some ((pl.atomAddr atom.id + BitVec.ofNat 64 off) + 4#64, rb'))
+          some ((pl.atomAddr atom.id + BitVec.ofNat 64 off) + 4#64, rb') ∧
+        AtomSep.instrSupportedBy .baseline inst = true)
     (hcont : Reaches onExit ((pl.atomAddr atom.id + BitVec.ofNat 64 off) + 4#64)
       (ctx ∗ regsOwn rb' ∗ R) post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off) (ctx ∗ regsOwn rb ∗ R) post := by
@@ -2905,9 +2906,9 @@ private theorem step_atom_singleReloc_pure {onExit : AsmCore.Process.ProcessOutc
   rw [sepConj_assoc]
   refine Reaches.pure_left fun ⟨hSingle, hPcAl⟩ => ?_
   have hSingleComp := (singleRelocRealizesWord_iff _ _ _ _ _ _ _).mpr hSingle
-  rcases hstep wElf hSingleComp with ⟨inst, hdec, heval⟩
+  rcases hstep wElf hSingleComp with ⟨inst, hdec, heval, hcpu⟩
   refine Reaches.mono_pre (by sep_perm)
-    (Reaches.step_pure_in_ctx (sepConj_elim_left _ ctx) hPcAl hdec heval
+    (Reaches.step_pure_in_ctx (sepConj_elim_left _ ctx) hPcAl hdec heval (hcpu := hcpu)
       (Reaches.mono_pre (sepConj_mono_left _ (sepConj_elim_right _ ctx)) hcont))
 
 private theorem step_atom_tlsdesc_seq {onExit : AsmCore.Process.ProcessOutcome → Prop}
@@ -2981,19 +2982,27 @@ private theorem step_atom_tlsdesc_seq {onExit : AsmCore.Process.ProcessOutcome �
               rw [hComb]; rfl
             refine step_atom_singleReloc_pure hctx hrel0 hstand0 halign_atom (rb' := rb1) (fun wElf hsr => ?_) ?_
             · simp only [singleRelocRealizesWord, patchRelocWord, hk0, beq_iff_eq] at hsr
-              rw [hsr]; exact decode_tlsdescAdrPage21Word_eval pc0 target rb
+              rw [hsr]
+              rcases decode_tlsdescAdrPage21Word_eval pc0 target rb with ⟨inst, hd, he⟩
+              exact ⟨inst, hd, he, by rw [Option.some.inj (hd.symm.trans (decode_tlsdescAdrPage21Word target))]; rfl⟩
             · rw [hpc1]
               refine step_atom_singleReloc_pure hctx hrel1 hstand1 halign_atom (rb' := rb2) (fun wElf hsr => ?_) ?_
               · simp only [singleRelocRealizesWord, patchRelocWord, hk1, ht1, ha1, beq_iff_eq] at hsr
-                rw [hsr]; exact decode_tlsdescLd64Lo12Word_eval _ target rb1
+                rw [hsr]
+                rcases decode_tlsdescLd64Lo12Word_eval _ target rb1 with ⟨inst, hd, he⟩
+                exact ⟨inst, hd, he, by rw [Option.some.inj (hd.symm.trans (decode_tlsdescLd64Lo12Word target))]; rfl⟩
               · rw [hpc2]
                 refine step_atom_singleReloc_pure hctx hrel2 hstand2 halign_atom (rb' := rb2) (fun wElf hsr => ?_) ?_
                 · simp only [singleRelocRealizesWord, patchRelocWord, hk2, beq_iff_eq] at hsr
-                  rw [hsr]; exact decode_nopWord_eval _ rb2
+                  rw [hsr]
+                  rcases decode_nopWord_eval _ rb2 with ⟨inst, hd, he⟩
+                  exact ⟨inst, hd, he, by rw [Option.some.inj (hd.symm.trans (by decide : _root_.Arm64.decode ObjLink.nopWord = some .nop))]; rfl⟩
                 · rw [hpc3]
                   refine step_atom_singleReloc_pure hctx hrel3 hstand3 halign_atom (rb' := rb2) (fun wElf hsr => ?_) ?_
                   · simp only [singleRelocRealizesWord, patchRelocWord, hk3, beq_iff_eq] at hsr
-                    rw [hsr]; exact decode_nopWord_eval _ rb2
+                    rw [hsr]
+                    rcases decode_nopWord_eval _ rb2 with ⟨inst, hd, he⟩
+                    exact ⟨inst, hd, he, by rw [Option.some.inj (hd.symm.trans (by decide : _root_.Arm64.decode ObjLink.nopWord = some .nop))]; rfl⟩
                   · rw [hpc4, hrb2Eq]; exact hcont
           · cases hseq
 

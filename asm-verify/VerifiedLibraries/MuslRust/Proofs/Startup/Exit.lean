@@ -16,10 +16,7 @@ public import VerifiedLibraries.MuslRust.Proofs.Startup.InitDummy
 public import VerifiedLibraries.MuslRust.Proofs.Startup.ExitFini
 public import VerifiedLibraries.MuslRust.Proofs.Startup.StdioExit
 public import VerifiedLibraries.MuslRust.Proofs.Startup.UnderExit
-import VerifiedLibraries.MuslRust.Proofs.V4.ShallowHelpers
 import VerifiedLibraries.MuslRust.Proofs.V4.ExitV4
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
 
 /-!
 # MuslRust `exit` Proof (`VerifiedLibraries.MuslRust.Proofs.Startup.Exit`)
@@ -38,7 +35,6 @@ set_option autoImplicit false
 namespace VerifiedLibraries.MuslRust
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
 open VerifiedLibraries.MuslRust.V4
 
 public section
@@ -118,87 +114,6 @@ private theorem sp_sub32_mod16 {sp : BitVec 64} (hsp : sp.toNat % 16 = 0) :
   rw [BitVec.toNat_sub]
   change (2 ^ 64 - 32 + sp.toNat) % 2 ^ 64 % 16 = 0
   omega
-
-/-- Full whole-atom V4 `wpFnTerm` proof for `exit_exit_l2` (ready for direct lowering once a
-    `tpidr`-free bridge is used on arbitrary `QFini0 : SepProp`). -/
-private theorem exit_exit_l2_wp {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {envCtx : Arm64EnvCtx} {tp : BitVec 64} {ab : AllocaId → BitVec 64}
-    {post tailPost : List Val → SepProp}
-    {x0 : BitVec 64} {QFini0 QFini1 : SepProp}
-    {dqOfl dqStdin dqStdout dqStderr dqFile : Dfrac}
-    {fPtr : BitVec 64} {fileBs : List (BitVec 8)}
-    {outBytes errBytes : List (BitVec 8)}
-    {dqFs : Dfrac} {entries : FsPath → Option FsEntry}
-    {specFuncs specFini specStdio specUExit : V4CallSpec SepProp}
-    (hCallFuncs : envCtx.calls 0 0 specFuncs)
-    (hFuncsPre : emp ⊢ specFuncs.pre [])
-    (hFuncsPost : specFuncs.post [] [] ⊢ emp)
-    (hFuncsNonNil : ∀ r rs, specFuncs.post [] (r :: rs) ⊢ ⌜False⌝)
-    (hCallFini : envCtx.calls 1 0 specFini)
-    (hFiniPre : QFini0 ⊢ specFini.pre [])
-    (hFiniPost : specFini.post [] [] ⊢ QFini1)
-    (hFiniNonNil : ∀ r rs, specFini.post [] (r :: rs) ⊢ ⌜False⌝)
-    (hCallStdio : envCtx.calls 2 0 specStdio)
-    (hStdioPre :
-      StdioExitUntouchedGlobals pl dqOfl dqStdin dqStdout dqStderr dqFile fPtr fileBs ⊢
-        specStdio.pre [])
-    (hStdioPost : specStdio.post [] [] ⊢ emp)
-    (hStdioNonNil : ∀ r rs, specStdio.post [] (r :: rs) ⊢ ⌜False⌝)
-    (hCallUExit : envCtx.calls 3 2 specUExit)
-    (hUExitPre :
-      (stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dqFs entries) ⊢
-        specUExit.pre [.int .w64 (BitVec.zeroExtend 64 (x0.truncate 32))])
-    (hUExitPost : ∀ rets,
-      specUExit.post [.int .w64 (BitVec.zeroExtend 64 (x0.truncate 32))] rets ⊢ ⌜False⌝) :
-    (QFini0 ∗ StdioExitUntouchedGlobals pl dqOfl dqStdin dqStdout dqStderr dqFile fPtr fileBs ∗
-      stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dqFs entries) ⊢
-      wpFnTerm arm64V4Arch .erased envCtx { tlsBase := tp } exit_exit_l2 ab
-        post tailPost (fun out _ => onExit out) [.int .w64 x0] := by
-  wp_erased_enter
-  wp_erased_pure
-  -- Call 0: `__funcs_on_exit`
-  refine wpOps_call_void_erased (A := arm64V4Arch) (spec := specFuncs) hCallFuncs
-    (F := QFini0 ∗ StdioExitUntouchedGlobals pl dqOfl dqStdin dqStdout dqStderr dqFile fPtr fileBs ∗
-      stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dqFs entries)
-    (postBody := emp)
-    (Entails.trans (by sep_perm : _ ⊢ emp ∗ _) (sepConj_mono_left _ hFuncsPre))
-    hFuncsPost hFuncsNonNil ?_
-  refine Entails.trans (by sep_perm : (emp ∗ _) ⊢ _) ?_
-  -- Call 1: `__libc_exit_fini`
-  refine wpOps_call_void_erased (A := arm64V4Arch) (spec := specFini) hCallFini
-    (F := StdioExitUntouchedGlobals pl dqOfl dqStdin dqStdout dqStderr dqFile fPtr fileBs ∗
-      stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dqFs entries)
-    (postBody := QFini1)
-    (sepConj_mono_left _ hFiniPre)
-    hFiniPost hFiniNonNil ?_
-  -- Call 2: `__stdio_exit`
-  change (QFini1 ∗ _) ⊢ _
-  refine wpOps_call_void_erased (A := arm64V4Arch) (spec := specStdio) hCallStdio
-    (F := QFini1 ∗ stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dqFs entries)
-    (postBody := emp)
-    (Entails.trans (by sep_perm) (sepConj_mono_left _ hStdioPre))
-    hStdioPost hStdioNonNil ?_
-  change (emp ∗ _) ⊢ _
-  -- `mov w0, w19`
-  wp_erased_pure
-  -- Call 3: `_Exit` (postcondition `⌜False⌝`)
-  have hTrunc :
-      BitVec.zeroExtend 64
-        (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 x0))) =
-      BitVec.zeroExtend 64 (x0.truncate 32) := by
-    simp
-  refine wpOps_call_erased_rule arm64V4Arch envCtx { tlsBase := tp } ab (fun out _ => onExit out)
-    (spec := specUExit) hCallUExit (F := QFini1) ?_ ?_
-  · simp only [envGetList, envGet, List.map_cons, List.map_nil, List.getD,
-      List.getElem?_cons_zero, Option.getD_some, BitVec.zero_or, hTrunc]
-    refine Entails.trans
-      (Q := (stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dqFs entries) ∗ QFini1)
-      (by sep_perm) ?_
-    exact sepConj_mono_left QFini1 hUExitPre
-  · intro rets
-    simp only [envGetList, envGet, List.map_cons, List.map_nil, List.getD,
-      List.getElem?_cons_zero, Option.getD_some, BitVec.zero_or, hTrunc]
-    exact Entails.trans (sepConj_mono_left QFini1 (hUExitPost rets)) (pure_sepConj_elim_left False.elim)
 
 private theorem exit_reaches_exact {onExit : ProcessOutcome → Prop}
     {ctx R : SepProp} [SepPersistent ctx]

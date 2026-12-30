@@ -9,12 +9,12 @@ limitations under the License.
 
 module
 
-public import VerifiedLibraries.MallocngX86.Proofs.AllocSlotMmap
+public import VerifiedLibraries.MallocngX86.Proofs.AllocSlotSpecs
 public import VerifiedLibraries.MallocngX86.Proofs.GetMeta
 import ProofLib.X86.Sep.Tactics
+import VerifiedLibraries.Mallocng.Proofs.Pure.AllocSlotNewPure
 import VerifiedLibraries.MallocngX86.Proofs.HeapOps
 import VerifiedLibraries.MallocngX86.Proofs.NontrivialFreeHelpers
-import VerifiedLibraries.MallocngX86.Proofs.NontrivialFreeRing
 
 /-!
 # Nested-Group Spatial & Pure Lemmas for `alloc_slot` (`VerifiedLibraries.MallocngX86.Proofs.AllocSlotNested`)

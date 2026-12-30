@@ -12,12 +12,15 @@ module
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Vector.Atoms
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Vector.VecU8Grow
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Vector.VecU8Insert
+public import VerifiedLibraries.Libcxx.Proofs.Runtime.Vector.VecPod4
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Vector.VecPod8
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Vector.VecPod8Assign
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Vector.VecPod16
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Vector.VecPod16Insert
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Vector.VecPod32
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Vector.VecPod40
+public import VerifiedLibraries.Libcxx.Proofs.Runtime.Vector.VecSharedPtr16Atoms
+public import VerifiedLibraries.Libcxx.Proofs.Runtime.Vector.VecSharedPtr16
 
 /-!
 # Verified LLVM 22 `libc++` `std::vector` Runtime Templates (`VerifiedLibraries.Libcxx.Proofs.Runtime.Vector.Top`)
@@ -26,10 +29,12 @@ Umbrella module re-exporting canonical byte-matched `CodeAtom` templates, ProofL
 (`MidProg`) growth/insert/assign/reserve machine-code proofs, and `CxxAbiIface` specializations for:
 - `std::__1::vector<uint8_t>::emplace_back` slow-path growth (`-fno-exceptions` and `-fexceptions`).
 - `std::__1::vector<uint8_t>::__insert_with_size` (`-fno-exceptions` and `-fexceptions`).
+- 4-byte POD `std::__1::vector<T>::emplace_back` 1-arg and 0-arg zero-initializing slow-path growth.
 - 8-byte POD `std::__1::vector<T>::emplace_back` slow-path growth, `__assign_with_size` (empty & general), and `reserve`.
 - 16-byte POD `std::__1::vector<T>::emplace_back` slow-path growth, `push_back`, and `__insert_with_size` (general & end).
 - 32-byte POD `std::__1::vector<T>::emplace_back` slow-path growth and 2-arg `pair<Pod16, Pod16>` `emplace_back` + slow-path growth.
 - 40-byte POD `std::__1::vector<T>::emplace_back` slow-path growth (`-fno-exceptions` and `-fexceptions`).
+- 16-byte `std::shared_ptr` move-and-zero `std::__1::vector<T>::__emplace_back_slow_path(T&&)` and `push_back(T&&)`.
 -/
 
 set_option autoImplicit false

@@ -520,6 +520,7 @@ fn load_lean_aarch64_abi_constants(repo_root: &Path) -> BTreeMap<String, u64> {
 /// `socket`/`close`/`umask` calls under `qemu-aarch64`.
 #[test]
 fn aarch64_abi_constants_and_layouts_match_qemu_probe() {
+    crate::host_assumptions::assert_host_linux_assumptions_once();
     let repo_root = crate::default_repo_root();
     let (qemu_bin, _qemu_ver) = match crate::process_e2e::qemu::resolve_qemu_aarch64(&repo_root) {
         Ok(q) => q,

@@ -24,6 +24,7 @@ import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Serialize.EncodeHig
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase
 import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1CompressBase
 import ProofLib.Arm64.Sep.Tactics
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # ProofLib V5 Phase 6 (`b231..b240` → `ret`) for `mlkem768::incremental::encapsulate1_serialized`
@@ -45,6 +46,7 @@ set_option maxRecDepth 4096
 public section
 
 namespace LibsignalBinary.Proofs.Crypto.MlKem.Encaps1V5Compress
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64 (leBytes64 leBytes128 word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)

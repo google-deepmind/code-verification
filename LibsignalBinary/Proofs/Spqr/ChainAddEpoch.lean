@@ -22,9 +22,11 @@ import LibsignalBinary.Proofs.Spqr.KeyHistoryDrop
 import LibsignalBinary.Proofs.Spqr.KeyHistoryGrow
 import LibsignalBinary.Proofs.Spqr.ChainNewPure
 import ProofLib.Arm64.V5
+import ProofLib.Arm64.V4.Arm64ErasedSteps
 import GeneratedLean.VDec.SpqrV5ChainAddEpochDecomp
-import VerifiedLibraries.Mallocng.Proofs.ShallowHelpers
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.Mallocng.Proofs.V5Helpers
+import LibsignalBinary.Proofs.Common.V4ShallowCompat
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # SPQR v1.6.0 `Chain::add_epoch` (`LibsignalBinary.Proofs.Spqr.ChainAddEpoch`)
@@ -90,6 +92,7 @@ open GeneratedLean.VDec.SpqrV5ChainAddEpochDecomp (
   spqrChainAddEpoch_hints spqrChainAddEpoch_l1
 )
 open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 section ChainAddEpochProof
 attribute [local irreducible] spqrHkdfWith
@@ -154,19 +157,26 @@ private def addEpochLiveHints : Arm64AtomHints :=
       { sym := 0, target := .atom chainAddEpochInfoAtom.id 0, addend := 0 }
     ] }
 
+private def addEpochPatchBlocks : Nat → List V4Block → List V4Block
+  | _, [] => []
+  | i, blk :: rest =>
+    let blk' := if i == 11 then { blk with term := Term.tailCall 13 4 [2, 5, 0] }
+      else if i ≥ 14 then { blk with ops := [], term := .unreachable }
+      else blk
+    blk' :: addEpochPatchBlocks (i + 1) rest
+
 private def addEpochLiveL1 : V4Fn :=
   { spqrChainAddEpoch_l1 with
-    blocks := spqrChainAddEpoch_l1.blocks.mapIdx fun i blk =>
-      if i == 11 then { blk with term := Term.tailCall 13 4 [2, 5, 0] }
-      else if i ≥ 14 then { blk with ops := [], term := .unreachable }
-      else blk }
+    blocks := addEpochPatchBlocks 0 spqrChainAddEpoch_l1.blocks }
 
-private theorem addEpochLive_atom_ok :
-    checkArm64Atom addEpochLiveAtom spqrChainAddEpoch_ccTable addEpochLiveHints addEpochLiveL1 = true := by
+private theorem addEpochLive_atom_noTpidr_fast_ok :
+    checkArm64AtomNoTpidrFast addEpochLiveAtom spqrChainAddEpoch_ccTable addEpochLiveHints addEpochLiveL1 = true := by
   decide +kernel
 
-private def addEpochLiveL2 : V4Fn :=
-  ProofLib.V4.L2.raiseFn .erased addEpochLiveL1 ProofLib.V4.L2.L2Hints.default
+private theorem addEpochLive_atom_ok :
+    checkArm64Atom addEpochLiveAtom spqrChainAddEpoch_ccTable addEpochLiveHints addEpochLiveL1 = true :=
+  checkArm64Atom_of_noTpidrFast addEpochLiveAtom spqrChainAddEpoch_ccTable addEpochLiveHints addEpochLiveL1
+    addEpochLive_atom_noTpidr_fast_ok
 
 private def addEpochSymAddr (pl : LinkPlacement) : SymId → BitVec 64
   | 0 => pl.atomAddr chainAddEpochInfoAtom.id
@@ -788,7 +798,7 @@ private theorem chain_add_epoch_b12 {onExit : ProcessOutcome → Prop} {pl : Lin
       m.Heap (physAvail - chainAddEpochPhysCost ch.links.length)
              (slotsAvail - chainAddEpochSlotsCost ch.links.length)) ⊢
     wpBlockTerm arm64V4Arch .erased (addEpochEnvCtx F m.Heap m.Block pl ch es ab) { tlsBase := tp }
-      addEpochLiveL2 ab
+      addEpochLiveL1 ab
       (fun _ => |==> ((⌜(ab 0).toNat + 96 ≤ 2 ^ 64⌝ ∗
         ptsToUninit (ab 0) 16 ∗ ptsToUninit (ab 0 + 16#64) 16 ∗ ptsToUninit (ab 0 + 32#64) 16 ∗
         ptsToUninit (ab 0 + 48#64) 16 ∗ ptsToUninit (ab 0 + 64#64) 16 ∗ ptsToUninit (ab 0 + 80#64) 16) ∗ post))
@@ -875,7 +885,7 @@ private theorem chain_add_epoch_b11 {onExit : ProcessOutcome → Prop} {pl : Lin
       m.Heap (physAvail - chainAddEpochPhysCost ch.links.length)
              (slotsAvail - chainAddEpochSlotsCost ch.links.length)) ⊢
     wpBlockTerm arm64V4Arch .erased (addEpochEnvCtx F m.Heap m.Block pl ch es ab) { tlsBase := tp }
-      addEpochLiveL2 ab
+      addEpochLiveL1 ab
       (fun _ => |==> ((⌜(ab 0).toNat + 96 ≤ 2 ^ 64⌝ ∗
         ptsToUninit (ab 0) 16 ∗ ptsToUninit (ab 0 + 16#64) 16 ∗ ptsToUninit (ab 0 + 32#64) 16 ∗
         ptsToUninit (ab 0 + 48#64) 16 ∗ ptsToUninit (ab 0 + 64#64) 16 ∗ ptsToUninit (ab 0 + 80#64) 16) ∗ post))
@@ -928,15 +938,15 @@ private theorem chain_add_epoch_b11 {onExit : ProcessOutcome → Prop} {pl : Lin
   · have hCall13 : (addEpochEnvCtx F m.Heap m.Block pl ch es ab).calls 13 4
         (V4CallSpec.withTailAlloca addEpochLiveL1.allocas ab (deallocV4Spec m.Heap m.Block ptrES capES paEnd saEnd)) :=
       Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, rfl, ⟨ptrES, capES, paEnd, saEnd⟩, rfl⟩))))
-    refine ProofLib.Arm64.V4.ErasedSteps.wpTerm_tailCall_erased _ _ _ _ _ 13 4 [1, 4, 0]
-      [Val.int W.w64 1#64, Val.int W.w64 ptrES, Val.int W.w64 0#64, Val.int W.w64 ptrES,
+    refine ProofLib.Arm64.V4.ErasedSteps.wpTerm_tailCall_erased _ _ _ _ _ 13 4 [2, 5, 0]
+      [Val.int W.w64 1#64, Val.int W.w32 1#32, Val.int W.w64 ptrES, Val.int W.w64 0#64, Val.int W.w64 ptrES,
         Val.int W.w64 (BitVec.ofNat 64 capES)]
       (V4CallSpec.withTailAlloca addEpochLiveL1.allocas ab (deallocV4Spec m.Heap m.Block ptrES capES paEnd saEnd))
       _ hCall13 ?_
     intro retVals
     have hArgs13 : envGetList
-        [Val.int W.w64 1#64, Val.int W.w64 ptrES, Val.int W.w64 0#64, Val.int W.w64 ptrES,
-          Val.int W.w64 (BitVec.ofNat 64 capES)] [1, 4, 0] =
+        [Val.int W.w64 1#64, Val.int W.w32 1#32, Val.int W.w64 ptrES, Val.int W.w64 0#64, Val.int W.w64 ptrES,
+          Val.int W.w64 (BitVec.ofNat 64 capES)] [2, 5, 0] =
         [Val.int W.w64 ptrES, Val.int W.w64 (BitVec.ofNat 64 capES), Val.int W.w64 1#64] := rfl
     rw [hArgs13]
     dsimp only [V4CallSpec.withTailAlloca, deallocV4Spec, mkV4GprSpec, matchGprList]
@@ -1012,7 +1022,7 @@ private theorem chain_add_epoch_b10 {onExit : ProcessOutcome → Prop} {pl : Lin
       m.Heap (physAvail - chainAddEpochPhysCost ch.links.length)
              (slotsAvail - chainAddEpochSlotsCost ch.links.length)) ⊢
     wpBlockTerm arm64V4Arch .erased (addEpochEnvCtx F m.Heap m.Block pl ch es ab) { tlsBase := tp }
-      addEpochLiveL2 ab
+      addEpochLiveL1 ab
       (fun _ => |==> ((⌜(ab 0).toNat + 96 ≤ 2 ^ 64⌝ ∗
         ptsToUninit (ab 0) 16 ∗ ptsToUninit (ab 0 + 16#64) 16 ∗ ptsToUninit (ab 0 + 32#64) 16 ∗
         ptsToUninit (ab 0 + 48#64) 16 ∗ ptsToUninit (ab 0 + 64#64) 16 ∗ ptsToUninit (ab 0 + 80#64) 16) ∗ post))
@@ -1062,11 +1072,17 @@ private theorem chain_add_epoch_b10 {onExit : ProcessOutcome → Prop} {pl : Lin
   refine elim_uninit_pre (slotPtr + 0x6c#64) 4 (by sep_perm) fun padR hpadR => ?_
   prog_steps 26
   have hult_cond :
-      (if (BitVec.ofNat 64 head1 + BitVec.ofNat 64 ch.links.length).ult (BitVec.ofNat 64 cap1) = true
+      (if (!(BitVec.ofNat 64 cap1).ule (BitVec.ofNat 64 head1 + BitVec.ofNat 64 ch.links.length)) = true
        then 0#64 else BitVec.ofNat 64 cap1) =
       cond (decide (BitVec.ofNat 64 head1 + BitVec.ofNat 64 ch.links.length < BitVec.ofNat 64 cap1))
         0#64 (BitVec.ofNat 64 cap1) := by
-    rw [BitVec.ult_eq_decide]
+    have hnot : (!(BitVec.ofNat 64 cap1).ule (BitVec.ofNat 64 head1 + BitVec.ofNat 64 ch.links.length)) =
+        (BitVec.ofNat 64 head1 + BitVec.ofNat 64 ch.links.length).ult (BitVec.ofNat 64 cap1) := by
+      simp only [BitVec.ule, BitVec.ult]
+      by_cases h : (BitVec.ofNat 64 cap1).toNat ≤ (BitVec.ofNat 64 head1 + BitVec.ofNat 64 ch.links.length).toNat
+      · simp only [h, decide_true, Bool.not_true]; symm; rw [decide_eq_false_iff_not]; omega
+      · simp only [h, decide_false, Bool.not_false]; symm; rw [decide_eq_true_eq]; omega
+    rw [hnot, BitVec.ult_eq_decide]
     cases decide (BitVec.ofNat 64 head1 + BitVec.ofNat 64 ch.links.length < BitVec.ofNat 64 cap1) <;> rfl
   rw [hult_cond, hslot_eq]
   clear hult_cond hslot_eq
@@ -1354,19 +1370,8 @@ theorem chain_add_epoch_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
       simp only [addEpochEnvCtx, addEpochSymAddr, LinkPlacement.resolveTarget, LinkPlacement.targetBase]
       exact (by rw [BitVec.add_zero, show BitVec.ofInt 64 0 = 0#64 from rfl, BitVec.add_zero] :
         pl.atomAddr chainAddEpochInfoAtom.id + 0#64 + BitVec.ofInt 64 0 = pl.atomAddr chainAddEpochInfoAtom.id).symm
-  have hLowerL2 : Arm64AbiLowerSoundTermTpidrWithTailAlloca onExit (pl.atomAddr chainAddEpochAtom.id) ctx
-      (addEpochEnvCtx F m.Heap m.Block pl ch es)
-      spqrChainAddEpoch_cc (addEpochLiveHints.frameSize + mcs) .sysv
-      (FrameChunksAbLayout addEpochLiveHints.frameSize addEpochLiveHints.chunks) addEpochLiveL2 :=
-    Arm64AbiLowerSoundTermTpidrWithTailAlloca.of_refines (fnHi := addEpochLiveL2) (fnLo := addEpochLiveL1)
-      (hPers := (inferInstance : SepPersistent ctx)) rfl (AtomSep.Entails.refl ctx)
-      (ProofLib.V4.L2.raiseFn_refines_term arm64V4Arch .erased ctx (inferInstance : SepPersistent ctx) addEpochLiveL1
-        ProofLib.V4.L2.L2Hints.default
-        (ProofLib.V4.L2.rodataCtxOk_nil arm64V4Arch ctx)
-        (ProofLib.V4.L2.rawTableConsistent_empty arm64V4Arch))
-      hLowerL1
   refine AtomSep.AbiCallOk.congr_ctx (pers_dup ctx).symm (AtomSep.AbiCallOk.absorb_pers_ctx ?_)
-  refine VerifiedLibraries.RustStd.abiCallOk_of_v4_tpidrWithTailAlloca
+  refine LibsignalBinary.Proofs.Common.V4ShallowCompat.abiCallOk_of_v4_tpidrWithTailAlloca
     (post := fun rb _ =>
       (chainAddEpochSpec F m.Heap m.Block selfPtr esPtr ch es
         physAvail slotsAvail hkdfStackNeed allocStackNeed reallocStackNeed freeStackNeed).post rb rb)
@@ -1375,7 +1380,7 @@ theorem chain_add_epoch_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
       dsimp only [AtomSep.AbiSpec.withPersCtx, chainAddEpochSpec]
       have htp : m.Heap physAvail slotsAvail ⊢ ∃ₛ tp : BitVec 64, AtomSep.tpidrOwn .discarded tp ∗ m.Heap physAvail slotsAvail := by
         refine Entails.trans (m.split_errno physAvail slotsAvail) ?_
-        refine Entails.trans (sepConj_mono_left _ VerifiedLibraries.Mallocng.ShallowHelpers.errnoOwn_dup_tpidr) ?_
+        refine Entails.trans (sepConj_mono_left _ VerifiedLibraries.Mallocng.V5Helpers.errnoOwn_dup_tpidr) ?_
         refine Entails.trans (Entails.of_eq (AtomSep.sepExists_sepConj_left _ _)) ?_
         refine AtomSep.sepExists_mono fun tp => ?_
         refine Entails.trans (by sep_perm : _ ⊢ AtomSep.tpidrOwn .discarded tp ∗ (VerifiedLibraries.MuslRust.ErrnoOwn ∗ m.HeapCore physAvail slotsAvail)) ?_
@@ -1392,7 +1397,7 @@ theorem chain_add_epoch_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
       refine Entails.trans (Entails.of_eq (AtomSep.sepExists_sepConj_left _ _)) ?_
       exact AtomSep.sepExists_mono fun tp => by sep_perm)
     (fun rb rb' _ => by dsimp only [AtomSep.AbiSpec.withPersCtx, chainAddEpochSpec]; exact Entails.rfl)
-    hLowerL2 ?_
+    hLowerL1 ?_
   intro tp rb ab _
   set post : SepProp :=
     (chainAddEpochSpec F m.Heap m.Block selfPtr esPtr ch es
@@ -1405,7 +1410,7 @@ theorem chain_add_epoch_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     Entails.trans hctx (by unfold SpqrChainCodeCtx; sep_cancel)
   have hro2 := rodata_extract_2 chainAddEpochInfoAtom cst16Offf0Atom hro_info hro_f0
   rw [chainAddEpochInfoAtom_bytes, cst16Offf0Atom_bytes128, ← hpl.alias_cst16_110_f0] at hro2
-  have hAllocaEq : allocaRes addEpochLiveL2.allocas ab =
+  have hAllocaEq : allocaRes addEpochLiveL1.allocas ab =
       (⌜(ab 0).toNat + 96 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 96) := by
     change (⌜(ab 0).toNat + 96 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 96 ∗ emp) = _
     sep_perm
@@ -1433,7 +1438,7 @@ theorem chain_add_epoch_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
       [Val.int W.w64 selfPtr, Val.int W.w64 esPtr] :=
     congrArg₂ (fun a b => [Val.int W.w64 a, Val.int W.w64 b]) hx0 hx1
   refine Eq.ndrec (motive := fun xs => _ ⊢ wpFnTerm arm64V4Arch .erased
-    (addEpochEnvCtx F m.Heap m.Block pl ch es ab) { tlsBase := tp } addEpochLiveL2 ab
+    (addEpochEnvCtx F m.Heap m.Block pl ch es ab) { tlsBase := tp } addEpochLiveL1 ab
     (fun _ => |==> ((⌜(ab 0).toNat + 96 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 96) ∗ post))
     (fun _ => |==> post) (fun out _ => onExit out) xs) ?_ hArgsEq.symm
   -- Unpack `ChainOwn` and `EpochSecretOwn` with named witnesses and `spqrByteVec_body_eq`
@@ -1554,7 +1559,7 @@ theorem chain_add_epoch_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
         ptsTo (pl.atomAddr cst16Off110Atom.id) .discarded
           (leBytes128 0x0000000000000048_0000000000000020#128)) ⊢
       wpBlockTerm arm64V4Arch .erased (addEpochEnvCtx F m.Heap m.Block pl ch es ab) { tlsBase := tp }
-        addEpochLiveL2 ab
+        addEpochLiveL1 ab
         (fun _ => |==> ((⌜(ab 0).toNat + 96 ≤ 2 ^ 64⌝ ∗
           ptsToUninit (ab 0) 16 ∗ ptsToUninit (ab 0 + 16#64) 16 ∗ ptsToUninit (ab 0 + 32#64) 16 ∗
           ptsToUninit (ab 0 + 48#64) 16 ∗ ptsToUninit (ab 0 + 64#64) 16 ∗ ptsToUninit (ab 0 + 80#64) 16) ∗ post))
@@ -1603,8 +1608,8 @@ theorem chain_add_epoch_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
         hpPrevR_ne hpPrevR_bnd hpNextR_ne hpNextR_bnd hcap1_gt
     prog_enter
     prog_steps_block
-    have hdir0 : ((0#32 : BitVec 32) != 0#32) = false := by decide
-    have hdir1 : ((1#32 : BitVec 32) != 0#32) = true := by decide
+    have hdir0 : (!((0#32 : BitVec 32) == 0#32)) = false := by decide
+    have hdir1 : (!((1#32 : BitVec 32) == 0#32)) = true := by decide
     cases hdir : ch.dir <;> (
       dsimp only [genCells]
       simp only [Direction.toI32, hdir0, hdir1, Bool.false_eq_true, ↓reduceIte]
@@ -1678,6 +1683,15 @@ theorem chain_add_epoch_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
         dsimp only [pa5, pa4, pa3, pa2, pa1, chainAddEpochPhysCost]; omega
       have hsa5_ge : slotsAvail - chainAddEpochSlotsCost ch.links.length ≤ sa5 - vecDequeGrowSlotsCost ch.links.length := by
         dsimp only [sa5, sa4, sa3, sa2, sa1, chainAddEpochSlotsCost]; omega
+      have hsub_eq : ∀ a b : BitVec 64, (a - b == 0#64) = (a == b) := fun a b => by
+        by_cases h : a = b
+        · subst h; simp
+        · have hne : a - b ≠ 0#64 := fun hs => by
+            have h' := congrArg (· + b) hs
+            rw [BitVec.sub_add_cancel, BitVec.zero_add] at h'
+            exact h h'
+          simp [beq_false_of_ne h, beq_false_of_ne hne]
+      rw [hsub_eq]
       by_cases heq_cap : (BitVec.ofNat 64 ch.links.length == BitVec.ofNat 64 cap0) = true <;>
         simp only [heq_cap, ↓reduceIte]
       · -- Block 13: ch.links.length == cap0 -> call grow!

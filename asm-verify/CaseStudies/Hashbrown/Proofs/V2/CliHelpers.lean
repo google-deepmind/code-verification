@@ -268,10 +268,10 @@ private theorem bytes_eq_loop_v5 {onExit : ProcessOutcome → Prop}
     have hsplitB := ptsTo_cons_eq ptrB dqB b restB hbndB
     prog_steps_block
     simp only [List.length_cons]
-    prog_branch
+    prog_branch_false by simp [hne0]
     rw [hsplitA, hsplitB]
     prog_steps_block
-    prog_branch
+    split
     · rename_i heq
       have hab : a = b := u8_eq_of_zext32_eq (by simpa using heq)
       subst hab
@@ -295,7 +295,7 @@ private theorem bytes_eq_loop_v5 {onExit : ProcessOutcome → Prop}
       have hcons : ((a :: restA) == (b :: restB)) = false := by
         change (a == b && (restA == restB)) = false
         rw [beq_false_of_ne hab]; rfl
-      refine Entails.trans ?_ (hret _ (by rw [hcons]; simp [hne0]))
+      refine Entails.trans ?_ (hret _ (by simp only [hcons, bne_iff_ne.mpr hne0, ↓reduceIte, Bool.false_eq_true]; rfl))
       rw [hsplitA, hsplitB]; sep_perm
 
 /-- `bytesEqAtom` satisfies `bytesEqSpec`. -/
@@ -331,7 +331,7 @@ theorem bytes_eq_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         rw [hx0, hx1, hx2, hx3]
         prog_inline; intro ab _
         prog_steps_block
-        prog_branch
+        split
         · rename_i hne
           have hlen_ne : bsA.length ≠ bsB.length := fun h => by
             simp [h] at hne
@@ -510,7 +510,7 @@ theorem strip_prefix_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
         have hbs_lt : bs.length < 2 ^ 64 := by omega
         prog_inline; intro ab _
         prog_steps_block
-        prog_branch
+        split
         · rename_i hlt
           have hlt' : bs.length < pfx.length := by
             simp only [BitVec.ult, decide_eq_true_eq, BitVec.toNat_ofNat,
@@ -538,7 +538,7 @@ theorem strip_prefix_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
           rw [sepConj_assoc]
           refine pure_sepConj_elim_left fun hret => ?_
           prog_steps_block
-          prog_branch
+          split
           · rename_i hbit0
             have hfalse : (bs.take pfx.length == pfx) = false := by
               rw [show r0 = (if bs.take pfx.length == pfx then 1#64 else 0#64) from hret] at hbit0
@@ -722,7 +722,7 @@ private theorem split_once_space_loop_v5 {onExit : ProcessOutcome → Prop}
       exact Entails.rfl
     rw [hsplit_suf]
     prog_steps_block
-    prog_branch
+    split
     · rename_i hsp
       have hb_eq : b = 0x20#8 := u8_eq_of_zext32_eq (by simpa using hsp)
       have hpre_lt : pre.length < 2 ^ 64 := by omega
@@ -760,7 +760,7 @@ private theorem split_once_space_loop_v5 {onExit : ProcessOutcome → Prop}
         rw [BitVec.ofNat_add]
       have htot_lt : (pre ++ b :: rest).length < 2 ^ 64 := by omega
       have hsucc_lt : pre.length + 1 < 2 ^ 64 := by omega
-      prog_branch
+      split
       · rename_i hne
         have hbv_ne : BitVec.ofNat 64 (pre ++ b :: rest).length ≠ BitVec.ofNat 64 pre.length + 1#64 :=
           bne_iff_ne.mp hne
@@ -858,7 +858,7 @@ theorem split_once_space_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
         | cons b rest =>
           have hne0 : BitVec.ofNat 64 (b :: rest).length ≠ 0#64 :=
             bv64_ofNat_ne_zero (Nat.succ_pos _) (by omega)
-          prog_branch
+          prog_branch_false by exact beq_false_of_ne hne0
           prog_steps_block
           refine Entails.trans ?_
             (split_once_space_loop_v5 outPtr bsPtr dqBs (b :: rest) []
@@ -1060,10 +1060,10 @@ private theorem parse_decimal_u64_loop_v5 {onExit : ProcessOutcome → Prop}
     have hsplit := ptsTo_cons_eq ptr dqBs b rest hbnd
     prog_steps_block
     simp only [List.length_cons]
-    prog_branch
+    prog_branch_false by simp [hne0]
     rw [hsplit]
     prog_steps_block
-    prog_branch
+    split
     · rename_i hhi
       have hhi' : 9 < (BitVec.zeroExtend 32 b - 0x30#32).toNat := by
         simpa [BitVec.ult] using hhi
@@ -1079,7 +1079,7 @@ private theorem parse_decimal_u64_loop_v5 {onExit : ProcessOutcome → Prop}
         omega
       obtain ⟨hdig, huxtb⟩ := isDigit_true_and_uxtb_of_le9 b hle9
       prog_steps_block
-      prog_branch
+      split
       · rename_i hmul
         -- No multiplication overflow (`evalBinOp .mulhU acc 10 = 0`)
         have hmul_lt : acc.toNat * 10 < 2 ^ 64 := by
@@ -1103,9 +1103,9 @@ private theorem parse_decimal_u64_loop_v5 {onExit : ProcessOutcome → Prop}
             (BitVec.truncate 8 (BitVec.zeroExtend 64 (BitVec.zeroExtend 32 b - 48#32))) =
             BitVec.zeroExtend 64 (b - 48#8) := by
           apply BitVec.eq_of_toNat_eq; rw [huxtb, hsub8_nat]
-        prog_branch
+        prog_branch_false by decide
         prog_steps_block
-        prog_branch
+        split
         · rename_i hadd
           have hnext_lt : acc.toNat * 10 + (b.toNat - 0x30) < 2 ^ 64 := by
             rw [hsub_eq] at hadd
@@ -1163,7 +1163,7 @@ private theorem parse_decimal_u64_loop_v5 {onExit : ProcessOutcome → Prop}
             rw [Nat.div_eq_of_lt hlt64]
           rw [h0]; rfl
         have hnot_next : ¬ acc.toNat * 10 + (b.toNat - 0x30) < 2 ^ 64 := by omega
-        prog_branch
+        prog_branch_true by decide
         prog_steps
         refine Entails.trans ?_ (hret _ _ (by
           dsimp only [parseDecimalLoop]; simp only [hdig, ↓reduceIte, hnot_next]))
@@ -1216,7 +1216,7 @@ theorem parse_decimal_u64_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
         | cons b rest =>
           have hne0 : BitVec.ofNat 64 (b :: rest).length ≠ 0#64 :=
             bv64_ofNat_ne_zero (Nat.succ_pos _) hlt
-          prog_branch
+          prog_branch_false by exact beq_false_of_ne hne0
           prog_steps_block
           refine Entails.trans (by sep_perm :
               ptsTo bsPtr dqBs (b :: rest) ⊢ emp ∗ ptsTo bsPtr dqBs (b :: rest))
@@ -1488,7 +1488,7 @@ private theorem parse_command_veneers_loaded {pl : LinkPlacement} {ctx : SepProp
     atomVeneersLoaded_of_relocs fun r hr hkind => ?_
   have hall : parseCommandAtom.relocs.all (fun r =>
       (r.kind != .call26 && r.kind != .jump26) || r.offset ∈ ([0x2c, 0x38, 0x4c, 0x60, 0x88, 0x90,
-        0xb4, 0xbc, 0xe0, 0xe8, 0x110, 0x118, 0x144, 0x168, 0x18c] : List Nat)) = true := by decide
+        0xb4, 0xbc, 0xe0, 0xe8, 0x110, 0x118, 0x144, 0x168, 0x18c] : List Nat)) = true := by decide +kernel
   have hmem := List.all_eq_true.mp hall r hr
   have hnot : (r.kind != .call26 && r.kind != .jump26) = false := by
     rcases hkind with h | h <;> rw [h] <;> rfl
@@ -1817,7 +1817,7 @@ private theorem pc_blk15_v5 {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
     have hr0_ne0' : r0 ≠ 0#64 := hr0_ne0
     have hr1' : r1 = BitVec.ofNat 64 rest.length := hr1
     prog_steps_block
-    prog_branch
+    prog_branch_false by simp [hr0_ne0']
     have hline_eq := stripBytePrefix_eq_append hstrip
     have hrbnds := ptr_add_pfx_bounds hline_eq hline_lt
     have hsplit_line : ptsTo linePtr dqLine line =
@@ -1855,7 +1855,7 @@ private theorem pc_blk15_v5 {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
       rw [hd0', hd1']
       prog_steps_block
       prog_steps_block
-      prog_branch
+      split
       · rename_i hhi
         have hnot_le : ¬ cap.toNat ≤ Pure.PureMaxWithCapacity := by
           simp only [BitVec.ult, decide_eq_true_eq] at hhi
@@ -1915,7 +1915,7 @@ private theorem pc_blk5_v5 {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     have hr0' : r0 = linePtr + BitVec.ofNat 64 removePfxAtom.bytes.length := hr0
     have hr0_ne0' : r0 ≠ 0#64 := hr0_ne0
     have hr1' : r1 = BitVec.ofNat 64 rest.length := hr1
-    prog_steps_block; prog_branch
+    prog_steps_block; prog_branch_false by simp [hr0_ne0']
     have hline_eq := stripBytePrefix_eq_append hstrip_r
     have hrbnds := ptr_add_pfx_bounds hline_eq hline_lt
     have hsplit_line : ptsTo linePtr dqLine line =
@@ -1971,7 +1971,7 @@ private theorem pc_blk5_v5 {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
       have hr0' : r0 = linePtr + BitVec.ofNat 64 getPfxAtom.bytes.length := hr0
       have hr0_ne0' : r0 ≠ 0#64 := hr0_ne0
       have hr1' : r1 = BitVec.ofNat 64 rest.length := hr1
-      prog_steps_block; prog_branch
+      prog_steps_block; prog_branch_false by simp [hr0_ne0']
       have hline_eq := stripBytePrefix_eq_append hstrip_g
       have hrbnds := ptr_add_pfx_bounds hline_eq hline_lt
       have hsplit_line : ptsTo linePtr dqLine line =
@@ -2028,7 +2028,7 @@ private theorem pc_blk5_v5 {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
         have hr0' : r0 = linePtr + BitVec.ofNat 64 containsPfxAtom.bytes.length := hr0
         have hr0_ne0' : r0 ≠ 0#64 := hr0_ne0
         have hr1' : r1 = BitVec.ofNat 64 rest.length := hr1
-        prog_steps_block; prog_branch
+        prog_steps_block; prog_branch_false by simp [hr0_ne0']
         have hline_eq := stripBytePrefix_eq_append hstrip_c
         have hrbnds := ptr_add_pfx_bounds hline_eq hline_lt
         have hsplit_line : ptsTo linePtr dqLine line =
@@ -2134,6 +2134,26 @@ theorem parse_command_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
         exact bytes_eq_atom_ok linePtr dqLine line (pl.atomAddr a.id) .discarded a.bytes hcode_beq)
   have hExtSym : (pcExt pl linePtr dqLine line).symAddr = pcSymAddr pl := rfl
   have hExtCc : (pcExt pl linePtr dqLine line).callConvs = cliParseCommand_ccTable := rfl
+  have hCalleesOk : cliParseCommand_hints.callees.all (fun d =>
+      d.sym != 12 && d.flavor == .sysv && d.addend == 0 &&
+        match d.sym with
+        | 1 => d.target == .atom stripPrefixAtom.id 0
+        | 2 => d.target == .atom splitOnceSpaceAtom.id 0
+        | 3 => d.target == .atom parseDecimalU64Atom.id 0
+        | 9 => d.target == .atom bytesEqAtom.id 0
+        | _ => false) = true := by decide +kernel
+  have hSymsOk : cliParseCommand_hints.syms.all (fun d =>
+      d.addend == 0 &&
+        match d.sym with
+        | 0 => d.target == .atom insertPfxAtom.id 0
+        | 4 => d.target == .atom removePfxAtom.id 0
+        | 5 => d.target == .atom getPfxAtom.id 0
+        | 6 => d.target == .atom containsPfxAtom.id 0
+        | 7 => d.target == .atom withCapPfxAtom.id 0
+        | 8 => d.target == .atom lenCmdAtom.id 0
+        | 10 => d.target == .atom isEmptyCmdAtom.id 0
+        | 11 => d.target == .atom clearCmdAtom.id 0
+        | _ => false) = true := by decide +kernel
   have hProgLinked : Arm64ProgLinked onExit ctx pcProg (pcExt pl linePtr dqLine line) pcStackOf :=
     (arm64ProgLinked_empty hExtSound).add (sym := 12) (cc := cliParseCommand_cc)
       (by rw [hExtCc]; rfl) fun envCtx hSym _ _ hEnv => by
@@ -2141,32 +2161,45 @@ theorem parse_command_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       exact cliParseCommand_lowerSoundWith onExit pl ctx envCtx 48 (fun d => pcStackOf d.sym) hcode hven
         (by
           intro d hd
-          simp only [cliParseCommand_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
-          rcases hd with rfl | rfl | rfl | rfl <;> decide)
+          have hok := List.all_eq_true.mp hCalleesOk d hd
+          simp only [Bool.and_eq_true, bne_iff_ne] at hok
+          have hne12 : d.sym ≠ 12 := hok.1.1.1
+          match hs : d.sym with
+          | 1 => exact Nat.le_refl 48
+          | 12 => exact False.elim (hne12 hs)
+          | 0 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | _ + 13 => exact Nat.zero_le 48)
         (by
           intro desc calleeCc sig spec hMem hLk hSig hCall
-          have hWeak : pl.isUndefWeakTarget desc.target = false := by
-            simp only [cliParseCommand_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
-            rcases hMem with rfl | rfl | rfl | rfl <;> rfl
+          have hok := List.all_eq_true.mp hCalleesOk desc hMem
+          simp only [Bool.and_eq_true, beq_iff_eq] at hok
+          rcases hok with ⟨⟨⟨_, hFlavB⟩, hAdd⟩, hTgt⟩
           have hFlav : desc.flavor = .sysv := by
-            simp only [cliParseCommand_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
-            rcases hMem with rfl | rfl | rfl | rfl <;> rfl
-          have hAddr : (pcExt pl linePtr dqLine line).symAddr desc.sym =
-              pl.resolveTarget desc.target desc.addend := by
-            rw [hExtSym]
-            simp only [cliParseCommand_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
-            rcases hMem with rfl | rfl | rfl | rfl <;>
-              (simp [LinkPlacement.resolveTarget, LinkPlacement.targetBase, BitVec.add_zero]; rfl)
+            cases hf : desc.flavor <;> rw [hf] at hFlavB <;> first | rfl | cases hFlavB
+          have hPair : pl.isUndefWeakTarget desc.target = false ∧
+              (pcExt pl linePtr dqLine line).symAddr desc.sym =
+                pl.resolveTarget desc.target desc.addend := by
+            rw [hExtSym, hAdd]
+            match hs : desc.sym with
+            | 1 | 2 | 3 | 9 =>
+              rw [hs] at hTgt; simp only [beq_iff_eq] at hTgt; rw [hTgt]
+              exact ⟨rfl, by simp [pcSymAddr, LinkPlacement.resolveTarget, LinkPlacement.targetBase, BitVec.add_zero]⟩
+            | 0 | 4 | 5 | 6 | 7 | 8 | 10 | 11 | _ + 12 => rw [hs] at hTgt; cases hTgt
           rw [hFlav] at hSig
-          refine ⟨hWeak, ?_⟩
-          rw [← hAddr]
+          refine ⟨hPair.1, ?_⟩
+          rw [← hPair.2]
           exact hEnv desc.sym desc.ccId calleeCc sig spec (by rw [hExtCc]; exact hLk) hSig hCall)
         (by
           intro d hd
           rw [hSym, hExtSym]
-          simp only [cliParseCommand_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
-          rcases hd with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-            (simp [LinkPlacement.resolveTarget, LinkPlacement.targetBase, BitVec.add_zero]; rfl))
+          have hok := List.all_eq_true.mp hSymsOk d hd
+          simp only [Bool.and_eq_true, beq_iff_eq] at hok
+          rw [hok.1]
+          have hTgt := hok.2
+          match hs : d.sym with
+          | 0 | 4 | 5 | 6 | 7 | 8 | 10 | 11 =>
+            rw [hs] at hTgt; simp only [beq_iff_eq] at hTgt; rw [hTgt]
+            simp [pcSymAddr, LinkPlacement.resolveTarget, LinkPlacement.targetBase, BitVec.add_zero]
+          | 1 | 2 | 3 | 9 | _ + 12 => rw [hs] at hTgt; cases hTgt)
   have hEntryAddr : (pcExt pl linePtr dqLine line).symAddr 12 = pl.atomAddr parseCommandAtom.id := rfl
   rw [← hEntryAddr]
   refine abiCallOk_of_wpProgCall_sret_first (sym := 12) (ccId := 0) (cc := cliParseCommand_cc)
@@ -2231,7 +2264,7 @@ theorem parse_command_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
           have hr0_ne0' : r0 ≠ 0#64 := hr0_ne0
           have hr1' : r1 = BitVec.ofNat 64 rest.length := hr1
           prog_steps_block
-          prog_branch
+          prog_branch_false by simp [hr0_ne0']
           have hline_eq := stripBytePrefix_eq_append hstrip
           have hrbnds := ptr_add_pfx_bounds hline_eq hline_lt
           let restPtr := linePtr + BitVec.ofNat 64 insertPfxAtom.bytes.length
@@ -2249,7 +2282,6 @@ theorem parse_command_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
           | none =>
             dsimp only [SplitOnceSlotOwn, ptsToU64]
             prog_steps_block
-            prog_branch
             refine Entails.trans (by sep_frame : _ ⊢
                 (ptsTo linePtr dqLine insertPfxAtom.bytes ∗ ptsTo restPtr dqLine rest ∗
                   ptsTo (ab 0) .full (leBytes64 0#64) ∗ ptsToUninit (ab 0 + 8#64) 24) ∗
@@ -2274,7 +2306,7 @@ theorem parse_command_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
               rw [h16]
             rw [hhs12_split]
             prog_steps_block
-            prog_branch
+            prog_branch_false by simp [hrest_ne0]
             prog_steps_block
             have hrest_eq := splitFirstByte_eq_append hsp_sp
             have hrest_len : rest.length = ks.length + 1 + vs.length := by

@@ -94,7 +94,7 @@ pub(crate) fn parse_elf_rel(data: &[u8]) -> Result<ElfRel<'_>> {
         bail!("not a relocatable ELF file (e_type {})", header.e_type(endian));
     }
     let e_machine = header.e_machine(endian);
-    let Some(arch) = Arch::from_elf_machine(e_machine) else {
+    let Some(arch) = Arch::from_elf_machine(e_machine.0) else {
         bail!(
             "unsupported ELF architecture (e_machine {e_machine}; expected EM_AARCH64={} or EM_X86_64={})",
             elf::EM_AARCH64,
@@ -130,7 +130,7 @@ pub(crate) fn is_reloc_or_info_link_section(
             | elf::SHT_ANDROID_REL
             | elf::SHT_ANDROID_RELA
             | elf::SHT_ANDROID_RELR
-    ) || (sh.sh_flags(endian) & elf::SHF_INFO_LINK as u64) != 0
+    ) || (sh.sh_flags(endian).0 & elf::SHF_INFO_LINK.0) != 0
 }
 
 /// Decode relocations from `sh` (which targets an extracted or kept section via `sh_info`).
@@ -156,7 +156,7 @@ pub(crate) fn decode_section_relocs(
             for r in relas {
                 out.push(ObjReloc {
                     offset: r.r_offset(endian),
-                    rtype: RelocType::from_r_type_for_arch(e.arch, r.r_type(endian, false)),
+                    rtype: RelocType::from_r_type_for_arch(e.arch, r.r_type(endian, false).0),
                     sym: r.r_sym(endian, false) as usize,
                     addend: r.r_addend(endian),
                 });
@@ -192,7 +192,7 @@ pub(crate) fn decode_section_relocs(
                 let r = r.map_err(|err| anyhow!("{ctx}: `{rel_name}`: {err}"))?;
                 out.push(ObjReloc {
                     offset: r.r_offset,
-                    rtype: RelocType::from_r_type_for_arch(e.arch, r.r_type),
+                    rtype: RelocType::from_r_type_for_arch(e.arch, r.r_type.0),
                     sym: r.r_sym as usize,
                     addend: r.r_addend,
                 });
@@ -269,7 +269,7 @@ pub fn parse_object_with_opts(
             }
             bail!("{name}.o has `{sec_name}`: unwinding is not supported (build with panic=abort)");
         }
-        if sh_flags & elf::SHF_ALLOC as u64 == 0 || sec_name == ".eh_frame" {
+        if sh_flags.0 & elf::SHF_ALLOC.0 == 0 || sec_name == ".eh_frame" {
             continue;
         }
         let align = sh.sh_addralign(endian).max(1);
@@ -287,8 +287,8 @@ pub fn parse_object_with_opts(
         elf_to_sec.insert(idx.0, sections.len());
         sections.push(ObjSection {
             name: sec_name,
-            sh_type,
-            sh_flags,
+            sh_type: sh_type.0,
+            sh_flags: sh_flags.0,
             addr: sh.sh_addr(endian),
             align,
             entsize: sh.sh_entsize(endian),
@@ -316,14 +316,14 @@ pub fn parse_object_with_opts(
             elf::STT_FILE => SymKind::File,
             elf::STT_COMMON => SymKind::Common,
             elf::STT_GNU_IFUNC => SymKind::GnuIfunc,
-            t => SymKind::Other(t),
+            t => SymKind::Other(t.0),
         };
         let bind = match sym.st_bind() {
             elf::STB_LOCAL => SymBind::Local,
             elf::STB_GLOBAL => SymBind::Global,
             elf::STB_WEAK => SymBind::Weak,
             elf::STB_GNU_UNIQUE => SymBind::GnuUnique,
-            b => SymBind::Other(b),
+            b => SymBind::Other(b.0),
         };
         let shndx = sym.st_shndx(endian);
         let elf_sec = e.symbols.symbol_section(endian, sym, SymbolIndex(i)).map_err(|err| anyhow!("{name}.o: symbol {i}: {err}"))?;
@@ -355,7 +355,7 @@ pub fn parse_object_with_opts(
             raw_name,
             kind,
             bind,
-            vis: sym.st_visibility(),
+            vis: sym.st_visibility().0,
             sec,
             value: sym.st_value(endian),
             size: sym.st_size(endian),
@@ -385,12 +385,12 @@ pub fn parse_object_with_opts(
             bail!("{name}.o: SHT_GROUP section {} is empty", idx.0);
         };
         let flags = flags_word.get(endian);
-        if flags != 0 && flags != elf::GRP_COMDAT {
+        if flags != 0 && flags != elf::GRP_COMDAT.0 {
             bail!("{name}.o: SHT_GROUP section {} has unsupported flags {flags:#x}", idx.0);
         }
         // An empty signature (e.g. `sh_info == 0`) is a valid key: `lld` dedupes such groups
         // under `""` like any other signature, so it is recorded as is.
-        let is_comdat = flags == elf::GRP_COMDAT;
+        let is_comdat = flags == elf::GRP_COMDAT.0;
         let mut sections: Vec<usize> = Vec::new();
         for w in member_words {
             let member = w.get(endian) as usize;

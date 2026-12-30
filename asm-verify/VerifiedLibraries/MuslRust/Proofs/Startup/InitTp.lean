@@ -14,15 +14,14 @@ public import VerifiedLibraries.MuslRust.Generated.MuslRustAtoms
 public import VerifiedLibraries.MuslRust.Proofs.Contracts
 public import VerifiedLibraries.MuslRust.Proofs.Pure.Tls
 public import VerifiedLibraries.MuslRust.Proofs.Startup.SetThreadArea
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
-import VerifiedLibraries.MuslRust.Proofs.V4.ShallowHelpers
+import ProofLib.Arm64.V5
+import VerifiedLibraries.MuslRust.Proofs.V4.V5Helpers
 import VerifiedLibraries.MuslRust.Proofs.V4.StartupTlsBaseV4
 
 /-!
 # MuslRust `__init_tp` Proof (`VerifiedLibraries.MuslRust.Proofs.Startup.InitTp`)
 
-Verifies GCC-compiled `init_tpAtom` (`__init_tp(td)`, `stackNeed := 32`) via ProofLib V4:
+Verifies GCC-compiled `init_tpAtom` (`__init_tp(td)`, `stackNeed := 32`) via ProofLib V5:
 1. Stores `td->self = td` at `[td, td + 8)` and advances `x0 := td + 0xc8`.
 2. Calls `__set_thread_area(td + 0xc8)` at offset `0x18`, setting `TPIDR_EL0 := td + 0xc8` and
    returning `0`.
@@ -45,10 +44,9 @@ open Arm64.Process
 open AtomSep
 open AtomSep.ObjLink
 open ProofLib.V4
-open ProofLib.V4.Shallow
-open ProofLib.V4.Tactics
+open ProofLib.Core.V5
 open ProofLib.Arm64.V4
-open ProofLib.Arm64.V4.Bridges
+open ProofLib.Arm64.V5
 open VerifiedLibraries.MuslRust.V4
 
 public section
@@ -156,9 +154,22 @@ private theorem freeze_tpidr_and_errnoOwn (tp : BitVec 64) (errnoVal : BitVec 32
     (fun ev => tpidrOwn .discarded tp ∗ ptsToU32 (tp - 0xa4#64) .full ev)
     errnoVal
 
-private theorem page_add_lo12 (x : BitVec 64) :
-    (x &&& 0xfffffffffffff000#64) + (x &&& 0x0000000000000fff#64) = x :=
-  AtomSep.Pure.pageOf_add_lo12Of x
+private theorem wpOps_call_erased_v5 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {sym : SymId} {cc : CallConvId} {argVars : List VarId} {rest : List Op}
+    {env : List Val} {k : List Val → SepProp} {spec : V4CallSpec SepProp} {Pre F : SepProp}
+    (hCall : envCtx.calls sym cc spec)
+    (hPre : Pre ⊢ spec.pre (envGetList env argVars) ∗ F)
+    (hCont : ∀ rets : List Val,
+      (spec.post (envGetList env argVars) rets ∗ F) ⊢
+        wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (rets.reverse ++ env) k) :
+    Pre ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.call sym cc argVars :: rest) env k := by
+  dsimp only [wpOps]
+  refine Entails.trans hPre ?_
+  exact ProofLib.V4.wpOp_call_intro arm64V4Arch .erased envCtx cfg ab onExit sym cc argVars env _
+    spec hCall fun rets =>
+      Entails.trans (by change (F ∗ spec.post (envGetList env argVars) rets) ⊢ _; sep_perm) (hCont rets)
 
 public section
 
@@ -318,9 +329,36 @@ theorem init_tp_ok_of_ctx (onExit : ProcessOutcome → Prop) (pl : LinkPlacement
          ptsTo (pl.symAddr "__sysinfo") sysinfoDq sysinfoBs)))
     (by sep_perm) ?_
   refine Reaches.pure_left fun hX0Zero => ?_
+  -- Mint `isMainThread` from full `tpidrOwn .full newTp` before freezing `tpidrOwn`
+  refine Reaches.mono_pre
+    (P' := tpidrOwn .full newTp ∗
+      (ctx ∗ regsOwn rbMid ∗
+        ptsToU32 (newTp - 0xa4#64) .full (word32OfBytesLE tdBs 0x24) ∗
+        StackBelow (rb.sp - 32#64) (cap - 32) ∗
+        ptsTo (rb.sp - 32#64) .full (leBytes64 rb.x29) ∗
+        ptsTo (rb.sp - 24#64) .full (leBytes64 rb.x30) ∗
+        ptsTo (rb.sp - 16#64) .full (leBytes64 rb.x19) ∗
+        ptsToUninit (rb.sp - 8#64) 8 ∗
+        (ptsTo td .full (leBytes64 td) ∗ TdRest ∗
+         ptsTo (pl.symAddr "__libc") .full libcBs ∗
+         ptsTo (pl.symAddr "__sysinfo") sysinfoDq sysinfoBs)))
+    (by sep_perm) ?_
+  refine Reaches.intro_singleThread_of_tpidr_full ?_
+  refine Reaches.mono_pre
+    (P' := (ctx ∗ isMainThread) ∗ regsOwn rbMid ∗
+      (tpidrOwn .full newTp ∗ ptsToU32 (newTp - 0xa4#64) .full (word32OfBytesLE tdBs 0x24)) ∗
+      StackBelow (rb.sp - 32#64) (cap - 32) ∗
+      ptsTo (rb.sp - 32#64) .full (leBytes64 rb.x29) ∗
+      ptsTo (rb.sp - 24#64) .full (leBytes64 rb.x30) ∗
+      ptsTo (rb.sp - 16#64) .full (leBytes64 rb.x19) ∗
+      ptsToUninit (rb.sp - 8#64) 8 ∗
+      (ptsTo td .full (leBytes64 td) ∗ TdRest ∗
+       ptsTo (pl.symAddr "__libc") .full libcBs ∗
+       ptsTo (pl.symAddr "__sysinfo") sysinfoDq sysinfoBs))
+    (Entails.trans (sepConj_elim_right _ _) (by sep_perm)) ?_
   -- Freeze `tpidrOwn .full newTp` + `errno` into `tpidrOwn .discarded newTp ∗ ErrnoOwn`
   refine Reaches.bupd_left
-    (Q := ctx ∗ regsOwn rbMid ∗
+    (Q := (ctx ∗ isMainThread) ∗ regsOwn rbMid ∗
       tpidrOwn .discarded newTp ∗
       StackBelow (rb.sp - 32#64) (cap - 32) ∗
       ptsTo (rb.sp - 32#64) .full (leBytes64 rb.x29) ∗
@@ -333,7 +371,7 @@ theorem init_tp_ok_of_ctx (onExit : ProcessOutcome → Prop) (pl : LinkPlacement
     ?_ ?_
   · refine Entails.trans
       (Q := (tpidrOwn .full newTp ∗ ptsToU32 (newTp - 0xa4#64) .full (word32OfBytesLE tdBs 0x24)) ∗
-        (ctx ∗ regsOwn rbMid ∗
+        ((ctx ∗ isMainThread) ∗ regsOwn rbMid ∗
          StackBelow (rb.sp - 32#64) (cap - 32) ∗
          ptsTo (rb.sp - 32#64) .full (leBytes64 rb.x29) ∗
          ptsTo (rb.sp - 24#64) .full (leBytes64 rb.x30) ∗
@@ -382,7 +420,7 @@ theorem init_tp_ok_of_ctx (onExit : ProcessOutcome → Prop) (pl : LinkPlacement
       ∀ (pc0 : BitVec 64) (rbS : MachineRegs) (tp0 : BitVec 64),
         pc0.toNat % 4 = 0 →
         Reaches onExit pc0
-          (ctx ∗ codeAt pc0 (leBytes32 AtomSep.svc0InstrWord) ∗
+          ((ctx ∗ isMainThread) ∗ codeAt pc0 (leBytes32 AtomSep.svc0InstrWord) ∗
             regsOwn rbS ∗ tpidrOwn .discarded tp0 ∗
             spec.pre ([Arm64Loc.x8, Arm64Loc.x0].map (Arm64Loc.readMachineRegs rbS)))
           (fun pc' => ⌜pc' = pc0 + 4#64⌝ ∗ tpidrOwn .discarded tp0 ∗
@@ -395,7 +433,7 @@ theorem init_tp_ok_of_ctx (onExit : ProcessOutcome → Prop) (pl : LinkPlacement
     simp only [setTidV4, List.map_cons, List.map_nil, hR8, hR0]
     refine Reaches.mono_pre
       (P' := ⌜rbS.x8 = SYS_SET_TID_ADDRESS⌝ ∗
-        ((codeAt pc0 (leBytes32 AtomSep.svc0InstrWord) ∗ regsOwn rbS) ∗
+        ((isMainThread ∗ codeAt pc0 (leBytes32 AtomSep.svc0InstrWord) ∗ regsOwn rbS) ∗
           (ctx ∗ tpidrOwn .discarded tp0)))
       (by sep_perm) ?_
     refine Reaches.pure_left fun hNr => ?_
@@ -430,62 +468,30 @@ theorem init_tp_ok_of_ctx (onExit : ProcessOutcome → Prop) (pl : LinkPlacement
     let sysinfo := pl.symAddr "__sysinfo"
     have hA2 : arm64V4Arch.symAddr envCtx 2 = libc := rfl
     have hA4 : arm64V4Arch.symAddr envCtx 4 = sysinfo := rfl
-    -- Extract non-wrapping bounds for `libc` and `sysinfo` and pack them into 2-origin `MemState`.
     refine Entails.trans
-      (Q := (⌜libc.toNat + libcBs.length ≤ 2 ^ 64⌝ ∗ ptsTo libc .full libcBs) ∗
-        (⌜sysinfo.toNat + sysinfoBs.length ≤ 2 ^ 64⌝ ∗ ptsTo sysinfo sysinfoDq sysinfoBs) ∗
-        (ErrnoOwn ∗ ptsTo td .full (leBytes64 td) ∗ TdRest))
-      (Entails.trans
-        (by sep_perm : _ ⊢ ptsTo libc .full libcBs ∗ ptsTo sysinfo sysinfoDq sysinfoBs ∗
-          (ErrnoOwn ∗ ptsTo td .full (leBytes64 td) ∗ TdRest))
-        (sepConj_mono (shallow_ptsTo_noWrap libc .full libcBs)
-          (sepConj_mono (shallow_ptsTo_noWrap sysinfo sysinfoDq sysinfoBs) (Entails.refl _)))) ?_
-    refine Entails.trans
-      (Q := ⌜libc.toNat + libcBs.length ≤ 2 ^ 64⌝ ∗ ⌜sysinfo.toNat + sysinfoBs.length ≤ 2 ^ 64⌝ ∗
-        ((ptsTo libc .full libcBs ∗ ptsTo sysinfo sysinfoDq sysinfoBs ∗ emp) ∗
-          (ErrnoOwn ∗ ptsTo td .full (leBytes64 td) ∗ TdRest)))
-      (by sep_perm) ?_
-    refine pure_sepConj_elim_left fun hLibcNw => pure_sepConj_elim_left fun hSysNw => ?_
-    let oLibc : Origin := ⟨.mut, ⟨libc, libcBs.length⟩⟩
-    let oSys : Origin := ⟨.immut sysinfoDq, ⟨sysinfo, sysinfoBs.length⟩⟩
-    let st0 : MemState := memState2 oLibc libcBs oSys sysinfoBs
-    have hWs0 : st0.WellSized := by
-      intro i o h
-      match i with
-      | 0 => simp [st0, memState2, memStateOfEntries] at h; subst h; rfl
-      | 1 => simp [st0, memState2, memStateOfEntries] at h; subst h; rfl
-      | _ + 2 => simp [st0, memState2, memStateOfEntries] at h
-    change (Shallow.interp (L := arm64V4Arch.logic) st0 ∗
-        (ErrnoOwn ∗ ptsTo td .full (leBytes64 td) ∗ TdRest)) ⊢ _
-    -- Step `init_tp_libc_ops`: write `1#8` to `libc.can_do_threads` (origin 0, off 0)
+      (Q := ptsTo libc .full libcBs ∗
+        (ptsTo sysinfo sysinfoDq sysinfoBs ∗ ErrnoOwn ∗ ptsTo td .full (leBytes64 td) ∗ TdRest))
+      (by dsimp only [libc, sysinfo]; sep_perm) ?_
+    -- Step `init_tp_libc_ops`: write `1#8` to `libc.can_do_threads` (`libc + 0`)
     dsimp only [init_tp_libc_ops]
-    wp_erased_pure
-    refine wpOps_cons_store_shallow_off_erased (oid := 0) (o := oLibc) (off := 0)
-      rfl rfl hLibcNw hWs0 ?_ (by dsimp only [oLibc, MemW.bytes]; omega) ?_
+    repeat prog_pure
+    refine wpOps_store_slice0_erased (A := arm64V4Arch) (newBs := [1#8]) (wLen := 1)
+      ?_ rfl rfl (by dsimp only [MemW.bytes]; omega) rfl ?_
     · simp only [envGet, List.getD, List.getElem?_cons_succ, List.getElem?_cons_zero,
-        Option.getD_some, Val.as64, hA2, oLibc, BitVec.add_zero, page_add_lo12]
+        Option.getD_some, Val.as64, hA2]
     dsimp only [wpOps]
     refine pure_sepConj_intro_left rfl ?_
-    let st1 : MemState := st0.storeVal .w8 ⟨0, 0, 1⟩ (.int .w8 1#8)
-    have hWs1 : st1.WellSized :=
-      wellSized_storeVal hWs0 rfl fun o ho => by
-        simp only [st0, memState2, memStateOfEntries, List.map_cons, List.map_nil,
-          List.getElem?_cons_zero, Option.map_some, Option.some.injEq] at ho
-        subst ho; dsimp only [oLibc]; omega
-    change (Shallow.interp (L := arm64V4Arch.logic) st1 ∗
-        (ErrnoOwn ∗ ptsTo td .full (leBytes64 td) ∗ TdRest)) ⊢ _
     -- Step `init_tp_tail_ops`
     dsimp only [init_tp_tail_ops]
-    wp_erased_pure
+    repeat prog_pure
     dsimp only [TdRest]
     -- Store `td->detach_state := 2` at `td + 0x28`
-    wp_erased_store
+    prog_store
     -- `SYS_set_tid_address` via `.call 6 3 [7, 3]`
-    refine wpOps_call_erased_rule arm64V4Arch envCtx { tlsBase := newTp }
-      (fun _ => rb.sp - 32#64) (fun out _ => onExit out)
-      (spec := setTidV4) (hCall := ⟨rfl, rfl, rfl⟩)
-      (F := ptsTo (td + 0x28#64) .full (leBytes32 2#32) ∗
-        Shallow.interp (L := arm64V4Arch.logic) st1 ∗
+    refine wpOps_call_erased_v5 (spec := setTidV4) ⟨rfl, rfl, rfl⟩
+      (F := ptsTo (td + 0x28#64) .full (Val.encodeLE .w32 (.int .w32 2#32)) ∗
+        ptsTo libc .full ([1#8] ++ libcBs.drop 1) ∗
+        ptsTo sysinfo sysinfoDq sysinfoBs ∗
         ErrnoOwn ∗ ptsTo td .full (leBytes64 td) ∗
         ptsToUninit (td + 8#64) 8 ∗ ptsToUninit (td + 16#64) 8 ∗
         ptsToUninit (td + 24#64) 8 ∗ ptsToUninit (td + 32#64) 4 ∗
@@ -507,11 +513,12 @@ theorem init_tp_ok_of_ctx (onExit : ProcessOutcome → Prop) (pl : LinkPlacement
             | nil =>
               refine pure_sepConj_elim_left fun _hTid => ?_
               dsimp only [List.reverse, List.reverseAux, List.cons_append, List.nil_append]
-              wp_erased_pure
-              -- Load `*__sysinfo` from `Shallow.interp st1` (origin 1, off 0)
+              repeat prog_pure
+              -- Load `*__sysinfo` from `ptsTo sysinfo sysinfoDq sysinfoBs` (off 0)
               refine Entails.trans
-                (Q := Shallow.interp (L := arm64V4Arch.logic) st1 ∗
-                  (ptsTo (td + 0x28#64) .full (leBytes32 2#32) ∗
+                (Q := ptsTo sysinfo sysinfoDq sysinfoBs ∗
+                  (ptsTo (td + 0x28#64) .full (Val.encodeLE .w32 (.int .w32 2#32)) ∗
+                   ptsTo libc .full ([1#8] ++ libcBs.drop 1) ∗
                    ErrnoOwn ∗ ptsTo td .full (leBytes64 td) ∗
                    ptsToUninit (td + 8#64) 8 ∗ ptsToUninit (td + 16#64) 8 ∗
                    ptsToUninit (td + 24#64) 8 ∗ ptsToUninit (td + 32#64) 4 ∗
@@ -519,40 +526,36 @@ theorem init_tp_ok_of_ctx (onExit : ProcessOutcome → Prop) (pl : LinkPlacement
                    ptsToUninit (td + 0x80#64) 24 ∗ ptsToUninit (td + 0x98#64) 8 ∗
                    ptsToUninit (td + 0xa0#64) 40))
                 (by sep_perm) ?_
-              refine wpOps_cons_load_shallow_off_erased (oid := 1) (o := oSys) (off := 0)
-                rfl hSysNw hWs1 ?_ (by dsimp only [oSys, MemW.bytes]; omega) ?_
+              refine wpOps_load_slice_erased (A := arm64V4Arch) (off := 0) ?_
+                (by dsimp only [MemW.bytes]; omega) ?_
               · simp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some,
-                  Val.as64, hA4, oSys, BitVec.add_zero, page_add_lo12]
-              wp_erased_pure
+                  Val.as64, hA4, BitVec.add_zero]
+              repeat prog_pure
               -- Store `td->prev`, `td->next`, `td->sysinfo`, `td->tid`, `td->robust_list.head`, `td->locale`
-              wp_erased_store
-              wp_erased_pure
-              have hTd16 : (td + 8#64) + 8#64 = td + 16#64 := by rw [BitVec.add_assoc]; rfl
-              rw [hTd16]
-              wp_erased_store
-              wp_erased_pure
-              wp_erased_store
-              wp_erased_pure
-              wp_erased_store
-              wp_erased_pure
-              wp_erased_store
-              wp_erased_pure
-              wp_erased_store
+              prog_store
+              repeat prog_pure
+              prog_store
+              repeat prog_pure
+              prog_store
+              repeat prog_pure
+              prog_store
+              repeat prog_pure
+              prog_store
+              repeat prog_pure
+              prog_store
               dsimp only [wpOps]
               refine pure_sepConj_intro_left rfl ?_
-              have hSt1Interp :
-                  Shallow.interp (L := arm64V4Arch.logic) st1 =
-                    (ptsTo libc .full (AtomSep.Pure.writeSlice libcBs 0 [1#8]) ∗
-                     ptsTo sysinfo sysinfoDq sysinfoBs ∗ emp) := rfl
-              rw [hSt1Interp]
+              have hLibcWr : ([1#8] ++ libcBs.drop 1) = AtomSep.Pure.writeSlice libcBs 0 [1#8] := rfl
+              rw [hLibcWr]
               dsimp only [QPost, libc, sysinfo]
               sep_cancel
   refine Reaches.mono_post ?_
-    (init_tp_suffix_reaches_v4 pl ctx
+    (init_tp_suffix_reaches_v4 pl (ctx ∗ isMainThread)
       (ErrnoOwn ∗ ptsTo td .full (leBytes64 td) ∗ TdRest ∗
        ptsTo (pl.symAddr "__libc") .full libcBs ∗
        ptsTo (pl.symAddr "__sysinfo") sysinfoDq sysinfoBs)
-      QPost envCtx newTp rb rbMid cap hcode hsp hcap hSp32 hCsMid hX0Zero
+      QPost envCtx newTp rb rbMid cap (Entails.trans (sepConj_elim_left _ _) hcode)
+      hsp hcap hSp32 hCsMid hX0Zero
       hS2 hS3 hS4 hS5 hSvc hWp)
   intro pc'
   refine sepConj_mono_right _ ?_

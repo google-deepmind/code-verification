@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-import ProofLib.Arm64.Solvers.EncCursor
+import ProofLib.Core.Solvers.EncCursor
 public import Specs.Codec.Enc
 
 /-!

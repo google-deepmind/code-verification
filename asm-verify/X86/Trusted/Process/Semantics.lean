@@ -13,73 +13,82 @@ public import AsmCore.Process.Semantics
 public import X86.Trusted.Linux.Program
 public import X86.Trusted.Linux.Effects
 public import X86.Trusted.Process.Loader
+public import X86.Trusted.Process.MtSemantics
 
 /-!
-# Whole-Binary x86-64 ELF Process Semantics (`X86.Trusted.Process.Semantics`)
+# Unified Multi-Threaded Whole-Binary x86-64 ELF Process Semantics (`X86.Trusted.Process.Semantics`)
 
-Instantiates `AsmCore.Process.Machine` for x86-64 (`x86Machine`, with `X86.Effect`, `X86.Steps`,
-`X86.StepsTrace`, and demonic `X86.StepReachesTrace`) and exports whole-binary specification
-abbreviations (`ElfRunsTo`, `ElfPartialRunsTo`, `ElfCorrect`, `ElfSafe`, and process-level
-relations `ProcessTerminatedOutcome`, `ProcessExitsWith`, `ProcessExitsWithTrace`,
-`ProcessPartialRunsTo`, demonic `ProcessRunsTo`) with optional effect-trace postcondition
-`tracePost` (defaulting to `True`).
+Instantiates `AsmCore.Process.Machine` **once** for x86-64 Linux (`x86MachineFor cpu` / `x86Machine`
+over unified `MtState`, `MtStepU`, `MtSteps`, `MtStepReaches`, `MtStepsTrace`, and demonic
+`MtStepReachesTrace` with `X86.Effect`) and exports whole-binary specification abbreviations
+(`ElfRunsTo`, `ElfPartialRunsTo`, `ElfCorrect`, `ElfSafe`, and process-level relations
+`ProcessTerminatedOutcome`, `ProcessExitsWith`, `ProcessExitsWithTrace`, `ProcessPartialRunsTo`,
+demonic `ProcessRunsTo`) with optional effect-trace postcondition `tracePost` (defaulting to `True`).
+
+Single-threaded programs and multi-threaded programs execute on the exact same `x86MachineFor`
+(`MtState` / `MtStep`). Single-threaded runs simply execute thread `mainTid` without invoking
+`SYS_clone`.
 -/
 
 @[expose] public section
 
 namespace X86.Process
 
-/-- `AsmCore.Process.Machine` instance for the trusted x86-64 Linux user-space model configured
-    with CPU feature profile `cpu`. -/
+/-- Unified multi-threaded `AsmCore.Process.Machine` instance for the trusted x86-64 Linux
+    user-space model configured with CPU feature profile `cpu`. -/
 def x86MachineFor (cpu : CpuProfile) : AsmCore.Process.Machine where
-  State            := X86.State
+  State            := MtState
   Program          := X86.Program
   defaultProg      := X86.Program.pureMem
-  Step             := X86.Step
-  Steps            := X86.Steps
-  StepReaches      := X86.StepReaches
+  Step             := MtStepU
+  Steps            := MtSteps
+  StepReaches      := MtStepReaches
   Effect           := X86.Effect
-  StepsTrace       := X86.StepsTrace
-  StepReachesTrace := X86.StepReachesTrace
-  statusOf         := fun s => s.status
-  osOf             := fun s => s.os
+  StepsTrace       := MtStepsTrace
+  StepReachesTrace := MtStepReachesTrace
+  statusOf         := MtState.procStatus
+  osOf             := MtState.toLinuxOsState
   parseElf         := X86.Process.parseElf
-  loadState        := fun img inputs => X86.Process.loadState img inputs cpu
+  loadState        := fun img inputs => (X86.Process.loadState img inputs cpu).map MtState.ofSingle
   inputsValid      := X86.Process.ProcessInputs.Valid
 
-/-- Baseline x86-64 `AsmCore.Process.Machine` instance (`CpuProfile.baseline`). -/
+/-- Baseline unified multi-threaded x86-64 `AsmCore.Process.Machine` instance
+    (`CpuProfile.baseline`). -/
 def x86Machine : AsmCore.Process.Machine := x86MachineFor .baseline
 
-/-- State `sf` has terminated normally (`.Exited`) or by fatal signal (`.Signaled`) with outcome `out`. -/
-abbrev ProcessTerminatedOutcome (sf : State) (out : AsmCore.Process.ProcessOutcome) : Prop :=
-  AsmCore.Process.ProcessTerminatedOutcome x86Machine sf out
+/-- State `msf` has terminated normally (`.Exited`) or by fatal signal (`.Signaled`) with
+    outcome `out`. -/
+abbrev ProcessTerminatedOutcome (msf : MtState) (out : AsmCore.Process.ProcessOutcome) : Prop :=
+  AsmCore.Process.ProcessTerminatedOutcome x86Machine msf out
 
-/-- Execution of `prog` from `s0` reaches a terminated state `sf` (`.Exited` or `.Signaled`)
+/-- Execution of `prog` from `ms0` reaches a terminated state `msf` (`.Exited` or `.Signaled`)
     whose observable outcome (`exitCode`, `signal`, `stdout`, `stderr`, `fs`) is `out`. -/
-def ProcessExitsWith (prog : Program) (s0 : State) (out : AsmCore.Process.ProcessOutcome) : Prop :=
-  ∃ sf,
-    X86.Steps prog s0 sf ∧
-    ProcessTerminatedOutcome sf out
+def ProcessExitsWith (prog : Program) (ms0 : MtState) (out : AsmCore.Process.ProcessOutcome) : Prop :=
+  ∃ msf,
+    MtSteps prog ms0 msf ∧
+    ProcessTerminatedOutcome msf out
 
-/-- Trace-recording variant of `ProcessExitsWith`: execution of `prog` from `s0` reaches a
-    terminated state `sf` whose observable outcome is `out` and whose emitted effect trace is `tr`. -/
-abbrev ProcessExitsWithTrace (prog : Program) (s0 : State) (out : AsmCore.Process.ProcessOutcome)
-    (tr : List X86.Effect) : Prop :=
-  AsmCore.Process.ProcessExitsWith x86Machine prog s0 out tr
+/-- Trace-recording variant of `ProcessExitsWith`: execution of `prog` from `ms0` reaches a
+    terminated state `msf` whose observable outcome is `out` and whose emitted effect trace is
+    `tr`. -/
+abbrev ProcessExitsWithTrace (prog : Program) (ms0 : MtState)
+    (out : AsmCore.Process.ProcessOutcome) (tr : List X86.Effect) : Prop :=
+  AsmCore.Process.ProcessExitsWith x86Machine prog ms0 out tr
 
-/-- Step-safety / partial correctness of `prog` from `s0`. -/
-abbrev ProcessPartialRunsTo (prog : Program) (s0 : State)
+/-- Step-safety / partial correctness of `prog` from `ms0`. -/
+abbrev ProcessPartialRunsTo (prog : Program) (ms0 : MtState)
     (post : AsmCore.Process.ProcessOutcome → Prop)
-    (oom : State → Prop := fun _ => False)
-    (tracePost : AsmCore.Process.ProcessOutcome → List X86.Effect → Prop := fun _ _ => True) : Prop :=
-  AsmCore.Process.ProcessPartialRunsTo x86Machine prog s0 post oom tracePost
+    (oom : MtState → Prop := fun _ => False)
+    (tracePost : AsmCore.Process.ProcessOutcome → List X86.Effect → Prop := fun _ _ => True)
+    (always : MtState → List X86.Effect → Prop := fun _ _ => True) : Prop :=
+  AsmCore.Process.ProcessPartialRunsTo x86Machine prog ms0 post oom tracePost always
 
-/-- Total correctness (demonic reachability, `StepReachesTrace`) of `prog` from `s0`. -/
-abbrev ProcessRunsTo (prog : Program) (s0 : State)
+/-- Total correctness (demonic reachability, `MtStepReachesTrace`) of `prog` from `ms0`. -/
+abbrev ProcessRunsTo (prog : Program) (ms0 : MtState)
     (post : AsmCore.Process.ProcessOutcome → Prop)
-    (oom : State → Prop := fun _ => False)
+    (oom : MtState → Prop := fun _ => False)
     (tracePost : AsmCore.Process.ProcessOutcome → List X86.Effect → Prop := fun _ _ => True) : Prop :=
-  AsmCore.Process.ProcessRunsTo x86Machine prog s0 post oom tracePost
+  AsmCore.Process.ProcessRunsTo x86Machine prog ms0 post oom tracePost
 
 /-- Whole-binary total-correctness specification over raw static x86-64 ELF64 `ET_EXEC` bytes,
     universally quantified over every CPU feature profile `cpu` satisfying `cpuPre` (default
@@ -87,7 +96,7 @@ abbrev ProcessRunsTo (prog : Program) (s0 : State)
 def ElfRunsTo (elfBytes : List (BitVec 8))
     (pre : AsmCore.Process.ProcessInputs → Prop)
     (post : AsmCore.Process.ProcessInputs → AsmCore.Process.ProcessOutcome → Prop)
-    (oom : AsmCore.Process.ProcessInputs → State → Prop := fun _ _ => False)
+    (oom : AsmCore.Process.ProcessInputs → MtState → Prop := fun _ _ => False)
     (prog : Program := Program.pureMem)
     (tracePost : AsmCore.Process.ProcessInputs → AsmCore.Process.ProcessOutcome → List X86.Effect → Prop := fun _ _ _ => True)
     (cpuPre : CpuProfile → Prop := CpuProfile.Valid) : Prop :=
@@ -96,7 +105,7 @@ def ElfRunsTo (elfBytes : List (BitVec 8))
     ∀ cpu, cpuPre cpu →
       ∀ inputs, pre inputs →
         ∃ s0, loadState img inputs cpu = .ok s0 ∧
-          ProcessRunsTo prog s0 (post inputs) (oom inputs) (tracePost inputs)
+          ProcessRunsTo prog (MtState.ofSingle s0) (post inputs) (oom inputs) (tracePost inputs)
 
 /-- Whole-binary partial-correctness specification over raw static x86-64 ELF64 `ET_EXEC` bytes,
     universally quantified over every CPU feature profile `cpu` satisfying `cpuPre` (default
@@ -104,16 +113,18 @@ def ElfRunsTo (elfBytes : List (BitVec 8))
 def ElfPartialRunsTo (elfBytes : List (BitVec 8))
     (pre : AsmCore.Process.ProcessInputs → Prop)
     (post : AsmCore.Process.ProcessInputs → AsmCore.Process.ProcessOutcome → Prop)
-    (oom : AsmCore.Process.ProcessInputs → State → Prop := fun _ _ => False)
+    (oom : AsmCore.Process.ProcessInputs → MtState → Prop := fun _ _ => False)
     (prog : Program := Program.pureMem)
     (tracePost : AsmCore.Process.ProcessInputs → AsmCore.Process.ProcessOutcome → List X86.Effect → Prop := fun _ _ _ => True)
+    (always : AsmCore.Process.ProcessInputs → MtState → List X86.Effect → Prop := fun _ _ _ => True)
     (cpuPre : CpuProfile → Prop := CpuProfile.Valid) : Prop :=
   ∃ img,
     parseElf elfBytes = .ok img ∧
     ∀ cpu, cpuPre cpu →
       ∀ inputs, pre inputs →
         ∃ s0, loadState img inputs cpu = .ok s0 ∧
-          ProcessPartialRunsTo prog s0 (post inputs) (oom inputs) (tracePost inputs)
+          ProcessPartialRunsTo prog (MtState.ofSingle s0) (post inputs) (oom inputs)
+            (tracePost inputs) (always inputs)
 
 /-- Whole-binary functional correctness: exits cleanly with status `0` and satisfies `post` across
     all CPU feature profiles satisfying `cpuPre` (default `CpuProfile.Valid`). -/

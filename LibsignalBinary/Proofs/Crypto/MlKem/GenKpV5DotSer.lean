@@ -23,6 +23,7 @@ import LibsignalBinary.Proofs.Crypto.MlKem.FromSeedSerBase
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Rodata
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.MlKemCorrectProofs
 import ProofLib.Arm64.Sep.Tactics
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # ProofLib V5 Phases 4+5 (`b205..b239 -> ret`) for `generate_keypair_compressed`
@@ -40,6 +41,7 @@ Verifies:
 set_option autoImplicit false
 
 namespace LibsignalBinary.Proofs.Crypto.MlKem.GenKpV5DotSer
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 public section
 

@@ -12,13 +12,12 @@ module
 public import CaseStudies.Ryu.Proofs.X86.Format32.Common
 
 import CaseStudies.Ryu.Proofs.X86.Format32.PrettyArith
-import CaseStudies.Ryu.Proofs.X86.Format32.PrettyPlain
 import CaseStudies.Ryu.Proofs.Shared.Format32.Step4Lemmas
 
 /-!
 # `format32` Step 4 (Shortest Decimal Reduction & `decimalLength` Cascade)
 
-Proves `B50`–`B57` (`decimalLength` cascade into `fmt32_pretty_b58`), `B35`–`B39`
+Proves `B50`–`B57` (`decimalLength` cascade into `B58` via `Fmt32PrettyCont`), `B35`–`B39`
 (`d2dCommonLoop`), and `B42`–`B49` (`d2dGeneralLoop1`, `d2dGeneralLoop2`, tie-break rounding).
 All blocks are pure arithmetic with zero memory operations.
 -/
@@ -35,7 +34,7 @@ open CaseStudies.Ryu.Format32Step4
 open scoped X86.SepNotation
 
 local macro "step1_l2" : tactic =>
-  `(tactic| ((try dsimp only [fmt32WpL2, fmt32Arch]); wp_erased_enter_l2; (repeat (first | prog_pure_n 200 | prog_load | prog_store)); prog_term; prog_term))
+  `(tactic| ((try dsimp only [fmt32WpL2, fmt32Arch]); prog_steps_block 1; (repeat (first | prog_pure_n 200 | prog_load | prog_store)); prog_term; prog_term))
 
 /-! ## Pure Bit-Vector Arithmetic Helpers -/
 
@@ -169,13 +168,14 @@ variable {runCfg : X86.RunCfg} {tls : Option (BitVec 64)} {pl : LinkPlacement}
   {ctx : X86.SepProp} [X86.SepPersistent ctx] {x : BitVec 32} {p : BitVec 64}
   {ab : AllocaId → BitVec 64} {s1 s2 : BitVec 64} {sign : Bool} {buf : List (BitVec 8)}
 
-private theorem fmt32_cascade_b51 {u4 u5 : BitVec 64} {d : Nat} {k : Int} (hOut : Fmt32OutSpec x ab sign buf d k) (hd2 : d ≤ 99999999) :
+private theorem fmt32_cascade_b51 {u4 u5 : BitVec 64} {d : Nat} {k : Int} (hd2 : d ≤ 99999999)
+    (hPretty : Fmt32PrettyCont runCfg pl ctx tls x p ab s1 s2 sign buf d k) :
     (fmt32RoTables pl ∗ fmt32Spill ab s1 s2 ∗ X86.ptsTo p .full buf) ⊢
       fmt32WpL2 runCfg pl ctx tls x p ab 51 [.int .w64 (BitVec.ofNat 64 d), .int .w64 (BitVec.zeroExtend 64 (BitVec.ofInt 32 k)), .int .w64 p, .int .w64 u4, .int .w64 u5, .int .w64 (BitVec.ofNat 64 sign.toNat)] := by
   have hDl := dl_eq_of_bounds (by omega : d < 10 ^ 9)
   have hClose : ∀ n, decimalLength d = n → (fmt32RoTables pl ∗ fmt32Spill ab s1 s2 ∗ X86.ptsTo p .full buf) ⊢
       fmt32WpL2 runCfg pl ctx tls x p ab 58 [.int .w64 (BitVec.ofNat 64 n), .int .w64 (BitVec.ofNat 64 d), .int .w64 (BitVec.zeroExtend 64 (BitVec.ofInt 32 k)), .int .w64 p, .int .w64 u4, .int .w64 u5, .int .w64 (BitVec.ofNat 64 sign.toNat)] :=
-    fun n hn => by rw [← hn]; exact fmt32_wp_from_l2 (fmt32_pretty_b58 hOut)
+    fun n hn => by rw [← hn]; exact fmt32_wp_from_l2 (hPretty u4 u5)
   step1_l2; split
   · rename_i h; rw [show (0x0098967f#32 : BitVec 32) = BitVec.ofNat 32 9999999 from rfl, bv32_ult_c (by decide) (by omega)] at h; exact hClose 8 (hDl.2.1 h hd2)
   · rename_i h; rw [show (0x0098967f#32 : BitVec 32) = BitVec.ofNat 32 9999999 from rfl, bv32_ult_c (by decide) (by omega)] at h; step1_l2; split
@@ -194,33 +194,35 @@ private theorem fmt32_cascade_b51 {u4 u5 : BitVec 64} {d : Nat} {k : Int} (hOut 
 private theorem fmt32_cascade_b50 {upRaw remRaw vrRaw u4 u5 e10Raw : BitVec 64} {up : Bool} {removed vr d : Nat} {e10 k : Int}
     (hvr : vr < 2 ^ 32) (hUp : BitVec.truncate 8 upRaw = if up then 1#8 else 0#8) (hRem : BitVec.truncate 32 remRaw = BitVec.ofNat 32 removed)
     (hVr : BitVec.truncate 32 vrRaw = BitVec.ofNat 32 vr) (hE10 : BitVec.truncate 32 e10Raw = BitVec.ofInt 32 e10)
-    (hRes : ((vr + if up then 1 else 0) % 2 ^ 32, e10 + (removed : Int)) = (d, k)) (hOut : Fmt32OutSpec x ab sign buf d k) :
+    (hRes : ((vr + if up then 1 else 0) % 2 ^ 32, e10 + (removed : Int)) = (d, k)) (hd2 : d < 10 ^ 9)
+    (hPretty : Fmt32PrettyCont runCfg pl ctx tls x p ab s1 s2 sign buf d k) :
     (fmt32RoTables pl ∗ fmt32Spill ab s1 s2 ∗ X86.ptsTo p .full buf) ⊢
       fmt32WpL2 runCfg pl ctx tls x p ab 50 [.int .w64 upRaw, .int .w64 remRaw, .int .w64 vrRaw, .int .w64 p, .int .w64 u4, .int .w64 u5, .int .w64 e10Raw, .int .w64 (BitVec.ofNat 64 sign.toNat)] := by
-  have hd2 := hOut.hd2; have ⟨hdEq, hkEq⟩ := Prod.mk.inj hRes
+  have ⟨hdEq, hkEq⟩ := Prod.mk.inj hRes
   have hAdd32 : BitVec.zeroExtend 32 (if up then 1#8 else 0#8) + BitVec.ofNat 32 vr = BitVec.ofNat 32 d := by
     rw [← hdEq]; cases up <;> apply BitVec.eq_of_toNat_eq <;>
       simp only [Bool.false_eq_true, ↓reduceIte, BitVec.zeroExtend, BitVec.toNat_setWidth, BitVec.toNat_add, BitVec.toNat_ofNat,
         show (1#8 : BitVec 8).toNat = 1 by decide, show (0#8 : BitVec 8).toNat = 0 by decide, Nat.mod_eq_of_lt hvr] <;> omega
   step1_l2; rw [hUp, hRem, hVr, hE10, bv32_add_ofNat_ofInt, hkEq, hAdd32, bv64_zext32_ofNat32 (by omega)]; split
   · rename_i h; rw [show (0x05f5e0ff#32 : BitVec 32) = BitVec.ofNat 32 99999999 from rfl, bv32_ult_iff (by omega) (by omega), decide_eq_true_iff] at h
-    rw [show (9#64 : BitVec 64) = BitVec.ofNat 64 (decimalLength d) by rw [(dl_eq_of_bounds hd2).1 h]]; exact fmt32_wp_from_l2 (fmt32_pretty_b58 hOut)
+    rw [show (9#64 : BitVec 64) = BitVec.ofNat 64 (decimalLength d) by rw [(dl_eq_of_bounds hd2).1 h]]; exact fmt32_wp_from_l2 (hPretty u4 u5)
   · rename_i h; rw [show (0x05f5e0ff#32 : BitVec 32) = BitVec.ofNat 32 99999999 from rfl, bv32_ult_iff (by omega) (by omega), decide_eq_true_iff] at h
-    exact fmt32_cascade_b51 hOut (by omega)
+    exact fmt32_cascade_b51 (by omega) hPretty
 
 private theorem fmt32_common_b39 {u0 u1 remRaw vrRaw vmRaw u6 e10Raw lrdRaw : BitVec 64} {removed vr vm lrd d : Nat} {e10 k : Int}
     (hvr : vr < 2 ^ 32) (hvm : vm < 2 ^ 32) (hlrd : lrd < 10) (hRem : BitVec.truncate 32 remRaw = BitVec.ofNat 32 removed)
     (hVr : BitVec.truncate 32 vrRaw = BitVec.ofNat 32 vr) (hVm : BitVec.truncate 32 vmRaw = BitVec.ofNat 32 vm)
     (hE10 : BitVec.truncate 32 e10Raw = BitVec.ofInt 32 e10) (hLrd : BitVec.truncate 8 lrdRaw = BitVec.ofNat 8 lrd)
-    (hRes : ((vr + if vr == vm || decide (5 ≤ lrd) then 1 else 0) % 2 ^ 32, e10 + (removed : Int)) = (d, k)) (hOut : Fmt32OutSpec x ab sign buf d k) :
+    (hRes : ((vr + if vr == vm || decide (5 ≤ lrd) then 1 else 0) % 2 ^ 32, e10 + (removed : Int)) = (d, k)) (hd2 : d < 10 ^ 9)
+    (hPretty : Fmt32PrettyCont runCfg pl ctx tls x p ab s1 s2 sign buf d k) :
     (fmt32RoTables pl ∗ fmt32Spill ab s1 s2 ∗ X86.ptsTo p .full buf) ⊢
       fmt32WpL2 runCfg pl ctx tls x p ab 39 [.int .w64 u0, .int .w64 u1, .int .w64 remRaw, .int .w64 vrRaw, .int .w64 p, .int .w64 vmRaw, .int .w64 u6, .int .w64 e10Raw, .int .w64 lrdRaw, .int .w64 (BitVec.ofNat 64 sign.toNat)] := by
   step1_l2; rw [hVr, hVm, hLrd, bv32_eq_iff hvr hvm, bv8_uge5_iff hlrd]
-  refine fmt32_cascade_b50 (up := vr == vm || decide (5 ≤ lrd)) hvr ?_ hRem hVr hE10 hRes hOut
+  refine fmt32_cascade_b50 (up := vr == vm || decide (5 ≤ lrd)) hvr ?_ hRem hVr hE10 hRes hd2 hPretty
   rw [trunc_w8_insertBits_low8]; by_cases h1 : vr = vm <;> by_cases h2 : 5 ≤ lrd <;> simp [h1, h2] <;> decide
 
-set_option maxRecDepth 2048 in
-private theorem fmt32_common_b37 {e10Raw : BitVec 64} {e10 k : Int} {d : Nat} (hE10 : BitVec.truncate 32 e10Raw = BitVec.ofInt 32 e10) (hOut : Fmt32OutSpec x ab sign buf d k) :
+private theorem fmt32_common_b37 {e10Raw : BitVec 64} {e10 k : Int} {d : Nat} (hE10 : BitVec.truncate 32 e10Raw = BitVec.ofInt 32 e10)
+    (hd2 : d < 10 ^ 9) (hPretty : Fmt32PrettyCont runCfg pl ctx tls x p ab s1 s2 sign buf d k) :
     ∀ (vp' vrOld vm' removed : Nat) (vrOldRaw remRaw : BitVec 64), vrOld < 2 ^ 32 → vp' < 2 ^ 32 → vm' < 2 ^ 32 →
       BitVec.truncate 32 vrOldRaw = BitVec.ofNat 32 vrOld → BitVec.truncate 32 remRaw = BitVec.ofNat 32 removed →
       commonFinal e10 (vrOld / 10) vp' vm' (removed + 1) (decide (5 ≤ vrOld % 10)) = (d, k) →
@@ -235,40 +237,37 @@ private theorem fmt32_common_b37 {e10Raw : BitVec 64} {e10 k : Int} {d : Nat} (h
     · rename_i hLe; rw [bv32_ult_iff (by omega) (by omega), decide_eq_true_iff] at hLe; rw [commonFinal_stop (show vp' / 10 ≤ vm' / 10 by omega)] at hRes; step1_l2
       rw [mul10_32_s4 (by omega), sub_mul10_32_s4 hvr, bv32_trunc_ofNat64 hvm, bv64_zext32_ofNat32 hvm]
       exact fmt32_common_b39 (removed := removed + 1) (vr := vrOld / 10) (vm := vm') (lrd := vrOld % 10) (by omega) hvm (by omega)
-        (bv32_rem_inc removed) (bv32_trunc_ofNat64 (by omega)) (bv32_trunc_ofNat64 hvm) hE10 (bv8_trunc_ofNat64 (by omega)) hRes hOut
+        (bv32_rem_inc removed) (bv32_trunc_ofNat64 (by omega)) (bv32_trunc_ofNat64 hvm) hE10 (bv8_trunc_ofNat64 (by omega)) hRes hd2 hPretty
 
-set_option maxRecDepth 2048 in
 /-- Step 4 common branch (`B35`–`B39` -> `B50`) when `s.vmTz = false` and `s.vrTz = false`. -/
-theorem fmt32_common_b35 {vrRaw vmRaw e10Raw lrdRaw vpRaw : BitVec 64} {s : F2DStep3} {acceptBounds : Bool}
-    (hNoTz : s.vmTz = false ∧ s.vrTz = false) (hvr : s.vr < 2 ^ 32) (hvp : s.vp < 2 ^ 32) (hvm : s.vm < 2 ^ 32) (hlrd : s.lrd < 10)
-    (hVr : BitVec.truncate 32 vrRaw = BitVec.ofNat 32 s.vr) (hVp : BitVec.truncate 32 vpRaw = BitVec.ofNat 32 s.vp) (hVm : BitVec.truncate 32 vmRaw = BitVec.ofNat 32 s.vm)
-    (hE10 : BitVec.truncate 32 e10Raw = BitVec.ofInt 32 s.e10) (hLrd : BitVec.truncate 8 lrdRaw = BitVec.ofNat 8 s.lrd)
-    (hOut : Fmt32OutSpec x ab sign buf (f2dStep4 s acceptBounds).1 (f2dStep4 s acceptBounds).2) :
-    (fmt32RoTables pl ∗ fmt32Spill ab s1 s2 ∗ X86.ptsTo p .full buf) ⊢
-      fmt32Wp runCfg pl ctx tls x p ab 35 [.int .w64 vrRaw, .int .w64 p, .int .w64 vmRaw, .int .w64 e10Raw, .int .w64 lrdRaw, .int .w64 (BitVec.ofNat 64 sign.toNat), .int .w64 vpRaw] := by
+theorem fmt32_common_b35 {s : F2DStep3} {acceptBounds : Bool}
+    (hd2 : (f2dStep4 s acceptBounds).1 < 10 ^ 9)
+    (hPretty : Fmt32PrettyCont runCfg pl ctx tls x p ab s1 s2 sign buf (f2dStep4 s acceptBounds).1 (f2dStep4 s acceptBounds).2) :
+    Fmt32CommonCont runCfg pl ctx tls x p ab s1 s2 sign buf s := by
+  intro vrRaw vmRaw e10Raw lrdRaw vpRaw hNoTz hvr hvp hvm hlrd hVr hVp hVm hE10 hLrd
   have hCf : commonFinal s.e10 s.vr s.vp s.vm 0 (decide (5 ≤ s.lrd)) = ((f2dStep4 s acceptBounds).1, (f2dStep4 s acceptBounds).2) := by
     simp only [f2dStep4, commonFinal, hNoTz.1, hNoTz.2, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
   apply fmt32_wp_to_l2; step1_l2; rw [hVp, hVm, div10_magic hvp, div10_magic hvm, bv32_trunc_ofNat64 (by omega), bv32_trunc_ofNat64 (by omega)]; split
   · rename_i hLe; rw [bv32_ule_iff (by omega) (by omega), decide_eq_true_iff] at hLe; rw [commonFinal_stop hLe] at hCf
-    exact fmt32_common_b39 (removed := 0) (vr := s.vr) (vm := s.vm) (lrd := s.lrd) hvr hvm hlrd rfl hVr hVm hE10 hLrd hCf hOut
+    exact fmt32_common_b39 (removed := 0) (vr := s.vr) (vm := s.vm) (lrd := s.lrd) hvr hvm hlrd rfl hVr hVm hE10 hLrd hCf hd2 hPretty
   · rename_i hGt; rw [bv32_ule_iff (by omega) (by omega), decide_eq_true_iff] at hGt; rw [commonFinal_step hGt] at hCf; step1_l2
-    exact fmt32_common_b37 hE10 hOut (s.vp / 10) s.vr (s.vm / 10) 0 vrRaw 0#64 hvr (by omega) (by omega) hVr rfl hCf
+    exact fmt32_common_b37 hE10 hd2 hPretty (s.vp / 10) s.vr (s.vm / 10) 0 vrRaw 0#64 hvr (by omega) (by omega) hVr rfl hCf
 
-set_option maxRecDepth 2048 in
 private theorem fmt32_general_b49 {u0 vrTzRaw remRaw vmTzRaw vrRaw vmRaw e10Raw lrdRaw notAccRaw : BitVec 64} {removed vr vm lrd d : Nat} {e10 k : Int} {vrTz vmTz acceptBounds : Bool}
     (hvr : vr < 2 ^ 32) (hvm : vm < 2 ^ 32) (hlrd : lrd < 10) (hVrTz : BitVec.truncate 8 vrTzRaw = if vrTz then 1#8 else 0#8) (hRem : BitVec.truncate 32 remRaw = BitVec.ofNat 32 removed)
     (hVmTz : BitVec.truncate 8 vmTzRaw = if vmTz then 1#8 else 0#8) (hVr : BitVec.truncate 32 vrRaw = BitVec.ofNat 32 vr) (hVm : BitVec.truncate 32 vmRaw = BitVec.ofNat 32 vm)
     (hE10 : BitVec.truncate 32 e10Raw = BitVec.ofInt 32 e10) (hLrd : BitVec.truncate 8 lrdRaw = BitVec.ofNat 8 lrd) (hAcc : ((BitVec.truncate 8 notAccRaw &&& 1#8) == 0#8) = acceptBounds)
-    (hRes : ((vr + if (vr == vm && (!acceptBounds || !vmTz)) || decide (5 ≤ if vrTz && lrd == 5 && vr % 2 == 0 then 4 else lrd) then 1 else 0) % 2 ^ 32, e10 + (removed : Int)) = (d, k)) (hOut : Fmt32OutSpec x ab sign buf d k) :
+    (hRes : ((vr + if (vr == vm && (!acceptBounds || !vmTz)) || decide (5 ≤ if vrTz && lrd == 5 && vr % 2 == 0 then 4 else lrd) then 1 else 0) % 2 ^ 32, e10 + (removed : Int)) = (d, k)) (hd2 : d < 10 ^ 9)
+    (hPretty : Fmt32PrettyCont runCfg pl ctx tls x p ab s1 s2 sign buf d k) :
     (fmt32RoTables pl ∗ fmt32Spill ab s1 s2 ∗ X86.ptsTo p .full buf) ⊢
       fmt32WpL2 runCfg pl ctx tls x p ab 49 [.int .w64 u0, .int .w64 vrTzRaw, .int .w64 remRaw, .int .w64 vmTzRaw, .int .w64 vrRaw, .int .w64 p, .int .w64 vmRaw, .int .w64 e10Raw, .int .w64 lrdRaw, .int .w64 (BitVec.ofNat 64 sign.toNat), .int .w64 notAccRaw] := by
   step1_l2; rw [hAcc, hVr, hVm, hLrd, hVrTz, hVmTz, bv8_trunc_ofNat32_and1 hvr, bv32_eq_iff hvr hvm]
-  refine fmt32_cascade_b50 (up := (vr == vm && (!acceptBounds || !vmTz)) || decide (5 ≤ if vrTz && lrd == 5 && vr % 2 == 0 then 4 else lrd)) hvr ?_ hRem hVr hE10 hRes hOut
+  refine fmt32_cascade_b50 (up := (vr == vm && (!acceptBounds || !vmTz)) || decide (5 ≤ if vrTz && lrd == 5 && vr % 2 == 0 then 4 else lrd)) hvr ?_ hRem hVr hE10 hRes hd2 hPretty
   rw [trunc_w8_insertBits_low8, bv8_b49_lrd3 vrTz lrd vr hlrd, bv8_uge5_iff (by split <;> omega), bv8_b49_combine]; rfl
 
-set_option maxRecDepth 2048 in
 private theorem fmt32_general_b48 {vmTzRaw e10Raw notAccRaw : BitVec 64} {e10 k : Int} {d : Nat} {acceptBounds : Bool}
-    (hVmTz : BitVec.truncate 8 vmTzRaw = 1#8) (hE10 : BitVec.truncate 32 e10Raw = BitVec.ofInt 32 e10) (hAcc : ((BitVec.truncate 8 notAccRaw &&& 1#8) == 0#8) = acceptBounds) (hOut : Fmt32OutSpec x ab sign buf d k) :
+    (hVmTz : BitVec.truncate 8 vmTzRaw = 1#8) (hE10 : BitVec.truncate 32 e10Raw = BitVec.ofInt 32 e10) (hAcc : ((BitVec.truncate 8 notAccRaw &&& 1#8) == 0#8) = acceptBounds)
+    (hd2 : d < 10 ^ 9) (hPretty : Fmt32PrettyCont runCfg pl ctx tls x p ab s1 s2 sign buf d k) :
     ∀ (vm vr vp removed lrd : Nat) (vrTz : Bool) (vrTzRaw remRaw vrRaw vmRaw lrdRaw : BitVec 64), vr < 2 ^ 32 → vm < 2 ^ 32 → 1 ≤ vm → vm % 10 = 0 → lrd < 10 →
       BitVec.truncate 8 vrTzRaw = (if vrTz then 1#8 else 0#8) → BitVec.truncate 32 remRaw = BitVec.ofNat 32 removed → BitVec.truncate 32 vrRaw = BitVec.ofNat 32 vr →
       BitVec.truncate 32 vmRaw = BitVec.ofNat 32 vm → BitVec.truncate 8 lrdRaw = BitVec.ofNat 8 lrd → genLoop2Final e10 acceptBounds vr vp vm removed lrd true vrTz = (d, k) →
@@ -284,30 +283,31 @@ private theorem fmt32_general_b48 {vmTzRaw e10Raw notAccRaw : BitVec 64} {e10 k 
         (bv8_tz_and vrTzRaw vrTz (lrd == 0)) (bv32_rem_inc removed) (bv32_trunc_ofNat64 (by omega)) (bv32_trunc_ofNat64 (by omega)) (bv8_trunc_ofNat64 (by omega)) hRes
     · rename_i hNotDiv10; rw [ror32_1_ult_iff (by omega)] at hNotDiv10; rw [genLoop2Final_stop (Or.inl hNotDiv10)] at hRes
       exact fmt32_general_b49 (vmTz := true) (vrTz := vrTz && lrd == 0) (removed := removed + 1) (vr := vr / 10) (vm := vm / 10) (lrd := vr % 10) (by omega) (by omega) (by omega)
-        (bv8_tz_and vrTzRaw vrTz (lrd == 0)) (bv32_rem_inc removed) hVmTz (bv32_trunc_ofNat64 (by omega)) (bv32_trunc_ofNat64 (by omega)) hE10 (bv8_trunc_ofNat64 (by omega)) hAcc hRes hOut
+        (bv8_tz_and vrTzRaw vrTz (lrd == 0)) (bv32_rem_inc removed) hVmTz (bv32_trunc_ofNat64 (by omega)) (bv32_trunc_ofNat64 (by omega)) hE10 (bv8_trunc_ofNat64 (by omega)) hAcc hRes hd2 hPretty
 
 private theorem fmt32_general_b45 {vrTzRaw remRaw vmTzRaw vrRaw vmRaw e10Raw lrdRaw notAccRaw : BitVec 64} {vr vp vm removed lrd d : Nat} {e10 k : Int} {vrTz vmTz acceptBounds : Bool}
     (hvr : vr < 2 ^ 32) (hvm : vm < 2 ^ 32) (hlrd : lrd < 10) (hSane : vmTz = true → 1 ≤ vm) (hVrTz : BitVec.truncate 8 vrTzRaw = if vrTz then 1#8 else 0#8)
     (hRem : BitVec.truncate 32 remRaw = BitVec.ofNat 32 removed) (hVmTz : BitVec.truncate 8 vmTzRaw = if vmTz then 1#8 else 0#8) (hVr : BitVec.truncate 32 vrRaw = BitVec.ofNat 32 vr)
     (hVm : BitVec.truncate 32 vmRaw = BitVec.ofNat 32 vm) (hE10 : BitVec.truncate 32 e10Raw = BitVec.ofInt 32 e10) (hLrd : BitVec.truncate 8 lrdRaw = BitVec.ofNat 8 lrd)
-    (hAcc : ((BitVec.truncate 8 notAccRaw &&& 1#8) == 0#8) = acceptBounds) (hRes : genLoop2Final e10 acceptBounds vr vp vm removed lrd vmTz vrTz = (d, k)) (hOut : Fmt32OutSpec x ab sign buf d k) :
+    (hAcc : ((BitVec.truncate 8 notAccRaw &&& 1#8) == 0#8) = acceptBounds) (hRes : genLoop2Final e10 acceptBounds vr vp vm removed lrd vmTz vrTz = (d, k)) (hd2 : d < 10 ^ 9)
+    (hPretty : Fmt32PrettyCont runCfg pl ctx tls x p ab s1 s2 sign buf d k) :
     (fmt32RoTables pl ∗ fmt32Spill ab s1 s2 ∗ X86.ptsTo p .full buf) ⊢
       fmt32WpL2 runCfg pl ctx tls x p ab 45 [.int .w64 vrTzRaw, .int .w64 remRaw, .int .w64 vmTzRaw, .int .w64 vrRaw, .int .w64 p, .int .w64 vmRaw, .int .w64 e10Raw, .int .w64 lrdRaw, .int .w64 (BitVec.ofNat 64 sign.toNat), .int .w64 notAccRaw] := by
   step1_l2; rw [hVm]; split
   · rename_i hNotDiv10; rw [show (0x19999999#32 : BitVec 32) = BitVec.ofNat 32 0x19999999 from rfl, ror32_1_ugt_iff hvm] at hNotDiv10
-    rw [genLoop2Final_stop (Or.inl hNotDiv10)] at hRes; exact fmt32_general_b49 hvr hvm hlrd hVrTz hRem hVmTz hVr hVm hE10 hLrd hAcc hRes hOut
+    rw [genLoop2Final_stop (Or.inl hNotDiv10)] at hRes; exact fmt32_general_b49 hvr hvm hlrd hVrTz hRem hVmTz hVr hVm hE10 hLrd hAcc hRes hd2 hPretty
   · rename_i hDiv10; rw [show (0x19999999#32 : BitVec 32) = BitVec.ofNat 32 0x19999999 from rfl, ror32_1_ugt_iff hvm] at hDiv10
     have hDiv : vm % 10 = 0 := Decidable.not_not.mp hDiv10; step1_l2; split
     · rename_i hVmTzF; rw [hVmTz] at hVmTzF; cases vmTz
-      · rw [genLoop2Final_false] at hRes; exact fmt32_general_b49 (vmTz := false) hvr hvm hlrd hVrTz hRem hVmTz hVr hVm hE10 hLrd hAcc hRes hOut
+      · rw [genLoop2Final_false] at hRes; exact fmt32_general_b49 (vmTz := false) hvr hvm hlrd hVrTz hRem hVmTz hVr hVm hE10 hLrd hAcc hRes hd2 hPretty
       · exfalso; simp at hVmTzF
     · rename_i hVmTzT; rw [hVmTz] at hVmTzT; cases vmTz
       · exfalso; simp at hVmTzT
-      · step1_l2; exact fmt32_general_b48 hVmTz hE10 hAcc hOut vm vr vp removed lrd vrTz vrTzRaw remRaw vrRaw vmRaw lrdRaw hvr hvm (hSane rfl) hDiv hlrd hVrTz hRem hVr hVm hLrd hRes
+      · step1_l2; exact fmt32_general_b48 hVmTz hE10 hAcc hd2 hPretty vm vr vp removed lrd vrTz vrTzRaw remRaw vrRaw vmRaw lrdRaw hvr hvm (hSane rfl) hDiv hlrd hVrTz hRem hVr hVm hLrd hRes
 
-set_option maxRecDepth 2048 in
 private theorem fmt32_general_b44 {e10Raw notAccRaw : BitVec 64} {e10 k : Int} {d : Nat} {acceptBounds : Bool}
-    (hE10 : BitVec.truncate 32 e10Raw = BitVec.ofInt 32 e10) (hAcc : ((BitVec.truncate 8 notAccRaw &&& 1#8) == 0#8) = acceptBounds) (hOut : Fmt32OutSpec x ab sign buf d k) :
+    (hE10 : BitVec.truncate 32 e10Raw = BitVec.ofInt 32 e10) (hAcc : ((BitVec.truncate 8 notAccRaw &&& 1#8) == 0#8) = acceptBounds)
+    (hd2 : d < 10 ^ 9) (hPretty : Fmt32PrettyCont runCfg pl ctx tls x p ab s1 s2 sign buf d k) :
     ∀ (vp' vr vp vm removed lrd : Nat) (vrTz vmTz : Bool) (vrTzRaw remRaw vmTzRaw vrRaw vmRaw lrdRaw : BitVec 64), vr < 2 ^ 32 → vp < 2 ^ 32 → vm < 2 ^ 32 → lrd < 10 →
       vp' = vp / 10 → vm / 10 < vp' → (vmTz = true → 1 ≤ vm) → BitVec.truncate 8 vrTzRaw = (if vrTz then 1#8 else 0#8) → BitVec.truncate 32 remRaw = BitVec.ofNat 32 removed →
       BitVec.truncate 8 vmTzRaw = (if vmTz then 1#8 else 0#8) → BitVec.truncate 32 vrRaw = BitVec.ofNat 32 vr → BitVec.truncate 32 vmRaw = BitVec.ofNat 32 vm →
@@ -329,25 +329,21 @@ private theorem fmt32_general_b44 {e10Raw notAccRaw : BitVec 64} {e10 k : Int} {
         rfl hNextGt hSane' (bv8_tz_and vrTzRaw vrTz (lrd == 0)) (bv32_rem_inc removed) (bv8_tz_and vmTzRaw vmTz (vm % 10 == 0)) (bv32_trunc_ofNat64 (by omega)) (bv32_trunc_ofNat64 (by omega)) (bv8_trunc_ofNat64 (by omega)) hRes
     · rename_i hNextLe; rw [bv32_ult_iff (by omega) (by omega), decide_eq_true_iff] at hNextLe; rw [genLoop1Final_stop (show vp' / 10 ≤ vm / 10 / 10 by omega)] at hRes
       exact fmt32_general_b45 (by omega) (by omega) (by omega) hSane' (bv8_tz_and vrTzRaw vrTz (lrd == 0)) (bv32_rem_inc removed)
-        (bv8_tz_and vmTzRaw vmTz (vm % 10 == 0)) (bv32_trunc_ofNat64 (by omega)) (bv32_trunc_ofNat64 (by omega)) hE10 (bv8_trunc_ofNat64 (by omega)) hAcc hRes hOut
+        (bv8_tz_and vmTzRaw vmTz (vm % 10 == 0)) (bv32_trunc_ofNat64 (by omega)) (bv32_trunc_ofNat64 (by omega)) hE10 (bv8_trunc_ofNat64 (by omega)) hAcc hRes hd2 hPretty
 
-set_option maxRecDepth 2048 in
 /-- Step 4 general branch (`B42`–`B49` -> `B50`) when `s.vmTz = true ∨ s.vrTz = true`. -/
-theorem fmt32_general_b42 {vrTzRaw vmTzRaw vrRaw vmRaw e10Raw lrdRaw vpRaw notAccRaw : BitVec 64} {s : F2DStep3} {acceptBounds : Bool}
-    (hTz : s.vmTz = true ∨ s.vrTz = true) (hSane : s.Sane) (hvr : s.vr < 2 ^ 32) (hvp : s.vp < 2 ^ 32) (hvm : s.vm < 2 ^ 32) (hlrd : s.lrd < 10)
-    (hVrTz : BitVec.truncate 8 vrTzRaw = if s.vrTz then 1#8 else 0#8) (hVmTz : BitVec.truncate 8 vmTzRaw = if s.vmTz then 1#8 else 0#8)
-    (hVr : BitVec.truncate 32 vrRaw = BitVec.ofNat 32 s.vr) (hVp : BitVec.truncate 32 vpRaw = BitVec.ofNat 32 s.vp) (hVm : BitVec.truncate 32 vmRaw = BitVec.ofNat 32 s.vm)
-    (hE10 : BitVec.truncate 32 e10Raw = BitVec.ofInt 32 s.e10) (hLrd : BitVec.truncate 8 lrdRaw = BitVec.ofNat 8 s.lrd) (hAcc : ((BitVec.truncate 8 notAccRaw &&& 1#8) == 0#8) = acceptBounds)
-    (hOut : Fmt32OutSpec x ab sign buf (f2dStep4 s acceptBounds).1 (f2dStep4 s acceptBounds).2) :
-    (fmt32RoTables pl ∗ fmt32Spill ab s1 s2 ∗ X86.ptsTo p .full buf) ⊢
-      fmt32Wp runCfg pl ctx tls x p ab 42 [.int .w64 vrTzRaw, .int .w64 vmTzRaw, .int .w64 vrRaw, .int .w64 p, .int .w64 vmRaw, .int .w64 e10Raw, .int .w64 lrdRaw, .int .w64 (BitVec.ofNat 64 sign.toNat), .int .w64 vpRaw, .int .w64 notAccRaw] := by
+theorem fmt32_general_b42 {s : F2DStep3} {acceptBounds : Bool}
+    (hd2 : (f2dStep4 s acceptBounds).1 < 10 ^ 9)
+    (hPretty : Fmt32PrettyCont runCfg pl ctx tls x p ab s1 s2 sign buf (f2dStep4 s acceptBounds).1 (f2dStep4 s acceptBounds).2) :
+    Fmt32GeneralCont runCfg pl ctx tls x p ab s1 s2 sign buf s acceptBounds := by
+  intro vrTzRaw vmTzRaw vrRaw vmRaw e10Raw lrdRaw vpRaw notAccRaw hTz hSane hvr hvp hvm hlrd hVrTz hVmTz hVr hVp hVm hE10 hLrd hAcc
   have hOrTrue : (s.vmTz || s.vrTz) = true := by rcases hTz with h | h <;> simp [h]
   have hGf : genLoop1Final s.e10 acceptBounds s.vr s.vp s.vm 0 s.lrd s.vmTz s.vrTz = ((f2dStep4 s acceptBounds).1, (f2dStep4 s acceptBounds).2) := by simp only [f2dStep4, genLoop1Final, genLoop2Final, hOrTrue, ↓reduceIte]
   apply fmt32_wp_to_l2; step1_l2; rw [hVp, hVm, div10_magic hvp, div10_magic hvm, bv32_trunc_ofNat64 (by omega), bv32_trunc_ofNat64 (by omega)]; split
   · rename_i hLe; rw [bv32_ule_iff (by omega) (by omega), decide_eq_true_iff] at hLe; rw [genLoop1Final_stop hLe] at hGf
-    exact fmt32_general_b45 hvr hvm hlrd hSane hVrTz rfl hVmTz hVr hVm hE10 hLrd hAcc hGf hOut
+    exact fmt32_general_b45 hvr hvm hlrd hSane hVrTz rfl hVmTz hVr hVm hE10 hLrd hAcc hGf hd2 hPretty
   · rename_i hGt; rw [bv32_ule_iff (by omega) (by omega), decide_eq_true_iff] at hGt; step1_l2
-    exact fmt32_general_b44 hE10 hAcc hOut (s.vp / 10) s.vr s.vp s.vm 0 s.lrd s.vrTz s.vmTz vrTzRaw 0#64 vmTzRaw vrRaw vmRaw lrdRaw hvr hvp hvm hlrd rfl (by omega) hSane hVrTz rfl hVmTz hVr hVm hLrd hGf
+    exact fmt32_general_b44 hE10 hAcc hd2 hPretty (s.vp / 10) s.vr s.vp s.vm 0 s.lrd s.vrTz s.vmTz vrTzRaw 0#64 vmTzRaw vrRaw vmRaw lrdRaw hvr hvp hvm hlrd rfl (by omega) hSane hVrTz rfl hVmTz hVr hVm hLrd hGf
 
 end Step4Proofs
 

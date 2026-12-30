@@ -31,11 +31,11 @@
    - `Role::Spec` modules state definitions only (no `theorem`/`lemma`, `partial def`, `#` commands, `register_simp_attr`, or custom elaborators/notations outside `Arm64/Trusted/Surface/*.lean` and the policy allowlist in `src/policy.rs`).
    - `Role::Theorems` modules state and prove public `theorem` declarations only, using `public import` for `Spec`/`Theorems` and private `import` for `Proof`, with zero `def`/`abbrev`/`open`/`export`/`private`/`local`/`scoped` declarations.
 5. **Self-contained `[tcb]` Rust crates** ([`tcb_rust_import.rs`](./src/tcb_rust_import.rs)): trusted Rust files under `tools/elf2lean/` and `tools/proc-snapshot/` never reference non-`[tcb]` workspace crates, `untrusted_*` modules, or test modules.
-6. **Whole-process theorems do not trust library specs** (`whole-process-no-library-specs`, [`WHOLE_PROCESS_PACKAGES`](./src/policy.rs), [`LIBRARY_SPEC_MODULES`](./src/policy.rs)): the trusted closure of each whole-process case study's `Spec`/`Theorems` modules (trusted edges only; generated `*ElfObj`/`*PlacedObj`/`*ExtractedObj` modules followed through their emitted header) contains none of the 16 opt-in library-spec DSL modules (`Specs.Dsl`, `Specs.Dsl.{Abi,Core,Ct,Linux,RustAbi,RustContainers,RustDemangle,RustLayout,SepLogic,Types}`, `SpecsX86`, `SpecsX86.{Core,Ct,Linux,SepLogic}`). `tcb-map --whole-process-closure` prints the engine modules and line counts of these closures.
+6. **Whole-process & library-API packages do not trust ground separation-logic DSL** (`whole-process-no-library-specs`, [`WHOLE_PROCESS_PACKAGES`](./src/policy.rs), [`LIBRARY_API_PACKAGES`](./src/policy.rs), [`LIBRARY_SPEC_MODULES`](./src/policy.rs)): the trusted closure of each whole-process or library-API case study's `Spec`/`Theorems` modules (trusted edges only; generated `*ElfObj`/`*PlacedObj`/`*ExtractedObj` modules followed through their emitted header) contains none of the 16 opt-in library-spec DSL modules (`Specs.Dsl`, `Specs.Dsl.{Abi,Core,Ct,Linux,RustAbi,RustContainers,RustDemangle,RustLayout,SepLogic,Types}`, `SpecsX86`, `SpecsX86.{Core,Ct,Linux,SepLogic}`). `tcb-map --whole-process-closure` prints the engine modules and line counts of `WHOLE_PROCESS_PACKAGES` closures (library-API packages in `LIBRARY_API_PACKAGES` pin ELF→API link theorems in `Theorems/` rather than whole-process `ElfRunsTo`/`ElfPartialRunsTo` theorems).
 
 ## Canonical Convention Table
 
-Synchronized with [`src/policy.rs`](./src/policy.rs) and enforced against live [`classify_path`](./src/policy.rs) / [`classify`](./src/discovery.rs) behavior by unit tests in [`src/tests.rs`](./src/tests.rs):
+Synchronized with [`src/policy.rs`](./src/policy.rs) and enforced against live [`classify_path`](./src/policy.rs) / [`classify`](./src/discovery.rs) behavior by unit tests in [`src/tests/mod.rs`](./src/tests/mod.rs):
 
 <!-- BEGIN CANONICAL CONVENTION TABLE -->
 | Pattern | Sample Path | Trust Bucket | Lean Role / Tier | Notes |
@@ -43,9 +43,8 @@ Synchronized with [`src/policy.rs`](./src/policy.rs) and enforced against live [
 | `**/*.md` | `README.md` | `doc` | `-` | All Markdown documentation across the repository |
 | `AsmCore/{Pure,Linux,Syscalls,Process,Spec}/**.lean`, `AsmCore/{ExecStatus,Memory,Pure,Syscalls}.lean` | `AsmCore/Memory.lean` | `tcb` | `AsmCore:Spec` (`CoreInitOnly`) | ISA-agnostic `Init`-only semantic core |
 | `AsmCore/Surface/**.lean`, `AsmCore.lean` | `AsmCore/Surface/Ascii.lean` | `tcb` | `AsmCore:Spec` (`SurfaceMacro`) | ISA-agnostic surface literal/file-bytes macros and package barrel |
-| `Arm64/Trusted/{ISA,Linux,Object,Process,Pure,Spec,Syscalls,SystemISA}/**.lean`, `Arm64/Trusted/{ISA,Linux,Pure,Syscalls,SystemISA}.lean` | `Arm64/Trusted/ISA/Decode.lean` | `tcb` | `Arm64:Spec` (`CoreInitOnly`) | `Init`-only semantic core (`SepLogic.lean` is the sole notation allowlist entry) |
+| `Arm64/Trusted/{ISA,Linux,Object,Process,Pure,Spec,Syscalls,SystemISA}/**.lean`, `Arm64/Trusted/{ISA,Linux,Pure,Syscalls,SystemISA}.lean` | `Arm64/Trusted/ISA/Decode.lean` | `tcb` | `Arm64:Spec` (`CoreInitOnly`) | `Init`-only semantic core |
 | `Arm64/Trusted/Surface/**.lean`, `Arm64.lean`, `Arm64/Trusted.lean`, `Arm64/Trusted/Process.lean` | `Arm64/Trusted/Surface/Abi.lean` | `tcb` | `Arm64:Spec` (`SurfaceMacro`) | Surface DSL macros/elaborators and package barrels |
-| `Arm64/Legacy.lean`, `Arm64/Legacy/**.lean` | `Arm64/Legacy/Object/LinkedImage.lean` | `proof` | `Arm64:Proof` | Deprecated `[OUTSIDE TCB]` `LinkedImage` compatibility modules (shrinking importer allowlist) |
 | `Arm64/Testing/**.lean` (`.Fixtures` at depth >= 4) | `Arm64/Testing/Audit/AxiomAudit/Fixtures.lean` | `testing` | `Arm64Testing:Fixture` | Deliberately unsound audit fixtures (importable only by parent module) |
 | `Arm64/Testing/**` (other `.lean` and non-Lake assets) | `Arm64/Testing/AsciiTests.lean` | `testing` | `Arm64Testing:Test` | Engine-level tests decoupled from `VerifiedLibraries` and `CaseStudies` |
 | `X86/Trusted/{ISA,Linux,Object,Process,Syscalls,Spec}/**.lean`, `X86/Trusted/{ISA,Syscalls}.lean` | `X86/Trusted/ISA/Decode.lean` | `tcb` | `X86:Spec` (`CoreInitOnly`) | `Init`-only x86-64 semantic core |
@@ -70,8 +69,8 @@ Synchronized with [`src/policy.rs`](./src/policy.rs) and enforced against live [
 | `VerifiedLibraries/Theorems[.lean]`, `{VerifiedLibraries,CaseStudies}/<Pkg>/Theorems[.lean]` | `CaseStudies/Alpha/Theorems/Top.lean` | `case-studies-tcb` | `Theorems:Theorems` | Closed `theorem`-only end-to-end statements (`Theorems` sink) |
 | `{VerifiedLibraries,CaseStudies}/<Pkg>/Implementation/**` (Rust unit/integration tests) | `CaseStudies/Alpha/Implementation/src/tests.rs` | `testing` | `-` | Only `*.rs` files matching `is_test_path` (including `tests/`; never linked into verified objects); `.c`/`.h` under `tests/` stay `case-studies-tcb` |
 | `{VerifiedLibraries,CaseStudies}/<Pkg>/Implementation/**` (target sources & build configs) | `CaseStudies/Alpha/Implementation/src/lib.rs` | `case-studies-tcb` | `-` | Verified C/Rust target inputs, translation configs, and linked ELFs |
-| `third_party/{iris-lean,batteries}-*/**.lean` | `third_party/iris-lean-077ececc/Iris/Algebra/Auth.lean` | `proof` | `ProofLib:Proof` | Vendored third-party Lean proof libraries (algebra/BI/list lemmas; kernel-checked, outside TCB) |
-| `third_party/{iris-lean,batteries}-*/{LICENSE,NOTICE,lakefile.*,lake-manifest.json,lean-toolchain}` | `third_party/iris-lean-077ececc/NOTICE` | `infra` | `-` | License, notice, and Lake metadata of vendored Lean proof libraries |
+| `third_party/{iris-lean,batteries}-*/**.lean` | `third_party/batteries-<rev>/Batteries/Data/List.lean` | `proof` | `ProofLib:Proof` | Optional vendored third-party Lean proof libraries (kernel-checked, outside TCB); pinned external `Iris` (`leanprover-community/iris-lean`) is also `ProofLib:Proof` |
+| `third_party/{iris-lean,batteries}-*/{LICENSE,NOTICE,lakefile.*,lake-manifest.json,lean-toolchain}` | `third_party/batteries-<rev>/NOTICE` | `infra` | `-` | License, notice, and Lake metadata of vendored Lean proof libraries |
 | `third_party/<case-study-pkg>-*/**` (`VENDORED_CASE_STUDY_DIR_PREFIXES`) | `third_party/hashbrown-0.17.1/src/lib.rs` | `case-studies-tcb` | `-` | Allowlisted vendored C/Rust upstream sources compiled into case studies (unknown `third_party/<dir>` fails closed) |
 | `tools/elf2lean/src/{trusted_*,lib.rs}` | `tools/elf2lean/src/lib.rs` | `tcb` | `-` | Core ELF extraction TCB (`tcb-rust-import` enforced) |
 | `tools/elf2lean/src/untrusted_atoms/**` (non-test) | `tools/elf2lean/src/untrusted_atoms/mod.rs` | `proof` | `-` | Untrusted `AtomSep.ObjLink` atom, ELF64 placement, and `PT_LOAD` slice witness emitter |
@@ -80,10 +79,9 @@ Synchronized with [`src/policy.rs`](./src/policy.rs) and enforced against live [
 | `tools/{elf2lean,proc-snapshot}/**` (`tests`, `*_test.rs`, `test_infra`) | `tools/elf2lean/src/tests.rs` | `testing` | `-` | Separated unit/integration tests of `[tcb]`/`[case-studies-tcb]` crates |
 | `tools/{elf2lean,proc-snapshot}/**` (`untrusted_*`, `src/main.rs`, `Cargo.toml`) | `tools/elf2lean/src/main.rs` | `infra` | `-` | Untrusted CLI/driver orchestration and crate manifests |
 | `tools/{isa-oracle,run-trusted-tests,sail-aarch64,sail-x86,unicorn-aarch64,unicorn-x86,x86-native-oracle,tcb-map}/**` | `tools/tcb-map/src/lib.rs` | `testing` | `-` | Differential ISA/loader harnesses and self-contained TCB auditor |
-| `tools/snapshot-link/**`, `tools/Cargo.{toml,lock}`, `tools/dev/**` | `tools/dev/repo-lints/src/lib.rs` | `infra` | `-` | Snapshot linker, workspace manifests, and developer/CI/review tools |
-| `scripts/tcb-map`, `scripts/dev/check-trust-guards.sh` | `scripts/tcb-map` | `testing` | `-` | Trust-guard entrypoints |
-| `evals/**` | `evals/tools/lean_ide/EVAL.txtpb` | `testing` | `-` | Co-located agent-facing tool evaluation suites (`evalin`) |
-| `scripts/**` (other scripts), `.github/**`, `.githooks/**`, `.agents/**`, `docs/**`, Lake/CI/git configs | `scripts/dev/pre-push-check` | `infra` | `-` | Build, CI, developer automation, and package manifests (`lakefile.*`, `ci.toml`) |
+| `tools/snapshot-link/**`, `tools/Cargo.{toml,lock}` | `tools/snapshot-link/src/main.rs` | `infra` | `-` | Snapshot linker and workspace manifests |
+| `scripts/tcb-map` | `scripts/tcb-map` | `testing` | `-` | Trust-guard entrypoint |
+| `scripts/**` (other scripts), Lake/git configs | `scripts/fetch-upstream-sources.sh` | `infra` | `-` | Build/fetch scripts and package manifests (`lakefile.*`, `.gitignore`) |
 <!-- END CANONICAL CONVENTION TABLE -->
 
 ## Usage

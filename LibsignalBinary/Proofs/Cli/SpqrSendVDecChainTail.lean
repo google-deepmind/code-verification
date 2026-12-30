@@ -21,6 +21,7 @@ public import LibsignalBinary.Proofs.Cli.SpqrSendExtDeps -- proof-setup: allow-p
 public import LibsignalBinary.Proofs.Cli.SpqrSendCutPoints -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.SpqrSendRelocStates -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.SpqrSendVDecBase -- proof-setup: allow-public-import
+import ProofLib.Arm64.V4.Arm64ShallowBridges
 import GeneratedLean.VDec.CliV5SpqrSendCoinsDecomp
 import VerifiedLibraries.MuslRust
 import LibsignalBinary.Proofs.Protocol.DefsLayout
@@ -30,6 +31,7 @@ import LibsignalBinary.Proofs.Cli.SpqrSendReloc
 import LibsignalBinary.Proofs.Cli.SpqrSendDropBase
 import LibsignalBinary.Proofs.Cli.SpqrSendVDecStateDrop
 import LibsignalBinary.Proofs.Cli.SpqrSendVDecStateEncode1
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # V5 Chain & Post-Arm Tail (`B58..B60`, `B65..B76`, `B90..B104`) (`Cli.SpqrSendVDecChainTail`)
@@ -48,6 +50,7 @@ namespace LibsignalBinary.Proofs.Cli.SpqrSendVDecChainTail
 
 attribute [local irreducible] LibsignalBinary.Proofs.Cli.SpqrSendOwn.StatesOwn
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (

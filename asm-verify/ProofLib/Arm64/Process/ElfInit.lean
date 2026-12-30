@@ -14,6 +14,8 @@ public import ProofLib.Arm64.Object.ElfSlice
 public import ProofLib.Core.Pure.Bytes
 public import ProofLib.Core.Process.ElfInitCore
 public import ProofLib.Core.Process.ElfInitWorldCore
+public import ProofLib.Arm64.Process.CpuProfile
+public import ProofLib.Arm64.Process.MtPhysMem
 import ProofLib.Core.ModelReactiveServer
 import ProofLib.Arm64.IPM.Arm64
 import ProofLib.Arm64.Core.Model
@@ -24,9 +26,10 @@ import ProofLib.Arm64.Core.Model
 - **Layer / Role**: Untrusted proof infrastructure (`ProofLib:Proof`, whole-binary process bridge).
 - **Purpose & Key Exports**:
   1. Static ELF64 header summary extractors (`computePhdrAndBrk`,
-     `checkElfHeaderAndParse`), `ElfImage.loadState` non-vacuity (`loadState_ok_of_valid`), and
+     `checkElfHeaderAndParse`), `ElfImage.loadState` non-vacuity (`loadState_ok_of_valid`),
      whole-binary `ElfRunsTo` / `ElfCorrect` / `ElfSafe` adequacy bridges
-     (`elfRunsTo_of_loadState_reaches`, `elfRunsTo_of_loadState_execAt`), and server
+     (`elfRunsTo_of_loadState_reaches{,_at}{,_cpu}`, `elfRunsTo_of_loadState_execAt{,_at}{,_cpu}`,
+     `elfRunsTo_of_loadState_{execAt,reaches}_oom{,_at}{,_cpu}`), and server
      `ElfPartialRunsTo (always := ...)` bridges (`elfPartialRunsTo_always_of_inv`,
      `elfPartialRunsTo_responsive_of_reaches`).
   2. Batch disjoint `memPool` carving (`memPool_split_at_bound`, `memPool_carve_below`,
@@ -221,7 +224,7 @@ private theorem execve_frame_budget {inputs : ProcessInputs} (hv : inputs.Valid)
 /-- Extract `inputs.init.rlimits = {}` from `inputs.Valid`. -/
 theorem rlimits_eq_default_of_valid {inputs : ProcessInputs} (hv : inputs.Valid) :
     inputs.init.rlimits = {} := by
-  obtain ⟨hr1, hr2, hr3⟩ := hv.2.1.2.2
+  obtain ⟨hr1, hr2, hr3⟩ := hv.2.1.2.2.1
   cases h : inputs.init.rlimits with
   | mk a d f =>
     simp only [h] at hr1 hr2 hr3
@@ -240,13 +243,14 @@ theorem buildInitialStack_eq_ok {img : ElfImage} {inputs : ProcessInputs}
   buildInitialStackFor_eq_ok arm64_platformBytes_le hvalid hbrk
 
 /-- Non-vacuity of `ElfImage.loadState`: for any `WellFormed` image with
-    `img.brkStart.toNat ≤ STACK_BASE_MIN` and any `inputs` satisfying `inputs.Valid`,
-    `img.loadState inputs` succeeds with `.ok s0`. -/
+    `img.brkStart.toNat ≤ STACK_BASE_MIN`, any `inputs` satisfying `inputs.Valid`, and any CPU
+    profile `cpu`, `img.loadState inputs cpu` succeeds with `.ok s0`. -/
 theorem loadState_ok_of_valid {img : ElfImage} {inputs : ProcessInputs}
     (hwf : img.WellFormed = true)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
-    (hvalid : inputs.Valid) :
-    ∃ s0, img.loadState inputs = .ok s0 := by
+    (hvalid : inputs.Valid)
+    (cpu : CpuProfile := .baseline) :
+    ∃ s0, img.loadState inputs cpu = .ok s0 := by
   have hbase_ge : STACK_BASE_MIN ≤ execveStackBaseNat inputs := hvalid.2.1.2.1.base_floor
   have hbrk' : img.brkStart.toNat ≤ execveStackBaseNat inputs := Nat.le_trans hbrk hbase_ge
   have hbld := buildInitialStack_eq_ok hvalid hbrk'
@@ -264,14 +268,77 @@ theorem loadState_ok_of_valid {img : ElfImage} {inputs : ProcessInputs}
     have hsz : decide (f.2.length ≤ MAX_LFS_FILESIZE) = true := decide_eq_true (hfs.file_size f hf)
     rcases f with ⟨p, bs⟩
     simp [hp, hsz]
-  have heval : (img.loadState inputs).isOk = true := by
+  have heval : (img.loadState inputs cpu).isOk = true := by
     unfold ElfImage.loadState
     dsimp only
     simp only [hwf, Bool.not_true, hdirs, hfiles, hrlim, Bool.false_eq_true, ↓reduceIte, hbld]
     rfl
-  cases hls : img.loadState inputs with
+  cases hls : img.loadState inputs cpu with
   | ok s0 => exact ⟨s0, rfl⟩
   | error _ => simp [hls, Except.isOk, Except.toBool] at heval
+
+/-- Combined `CpuProfile` + `ProcessInputs.Valid` + `AuxvConsistent` + `ElfImage.loadState`
+    non-vacuity: for any `WellFormed` image with `img.brkStart.toNat ≤ STACK_BASE_MIN` and any
+    `cpu : CpuProfile`, there exist valid `inputs` consistent with `cpu` and an initial state `s0`
+    such that `img.loadState inputs cpu = .ok s0`. -/
+theorem loadState_ok_of_cpuProfile {img : ElfImage}
+    (hwf : img.WellFormed = true)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (cpu : CpuProfile) :
+    ∃ inputs s0,
+      inputs.Valid ∧
+      cpu.AuxvConsistent inputs.init.auxv ∧
+      img.loadState inputs cpu = .ok s0 := by
+  obtain ⟨inputs, hvalid, hauxv⟩ := cpu.exists_valid_processInputs_auxvConsistent
+  obtain ⟨s0, hs0⟩ := loadState_ok_of_valid hwf hbrk hvalid cpu
+  exact ⟨inputs, s0, hvalid, hauxv, hs0⟩
+
+/-- Initial CPU hardware profile installed by `img.loadState inputs cpu = .ok s0`. -/
+theorem loadState_cpu_eq {img : ElfImage} {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
+    (hload : img.loadState inputs cpu = .ok s0) :
+    s0.cpu = cpu :=
+  AtomSep.loadState_cpu hload
+
+private theorem loadState_mem_eq_baseline {img : ElfImage} {inputs : ProcessInputs}
+    {cpu : CpuProfile} {s0 : State}
+    (hload : img.loadState inputs cpu = .ok s0) :
+    ∃ s0', img.loadState inputs = .ok s0' ∧ s0'.mem = s0.mem := by
+  unfold ElfImage.loadState at hload ⊢
+  dsimp only at hload ⊢
+  obtain ⟨hnwf, hload⟩ := except_ite_err_ok hload
+  obtain ⟨hndir, hload⟩ := except_ite_err_ok hload
+  obtain ⟨hnfil, hload⟩ := except_ite_err_ok hload
+  obtain ⟨⟨sp, stackRegion⟩, hbld, hok⟩ := except_bind_ok hload
+  obtain ⟨hras, hok⟩ := except_ite_err_ok hok
+  obtain ⟨hrdata, hok⟩ := except_ite_err_ok hok
+  injection hok with hs0
+  subst hs0
+  simp only [hnwf, hndir, hnfil, Bool.false_eq_true, ↓reduceIte, hbld, Bind.bind, Except.bind,
+    hras, hrdata]
+  exact ⟨_, rfl, rfl⟩
+
+private theorem loadState_with_cpu {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
+    (hload : img.loadState inputs = .ok s0) (cpu : CpuProfile) :
+    let s0' : State := { s0 with cpu := cpu, sve := SveState.ofVlLen cpu.sveVl.toVlLen }
+    img.loadState inputs cpu = .ok s0' ∧
+    (∀ g, fullStateWorldAt g s0' = fullStateWorldAt g s0) ∧
+    (∀ g, fullStateWorldTreeAt g s0' = fullStateWorldTreeAt g s0) := by
+  unfold ElfImage.loadState at hload ⊢
+  dsimp only at hload ⊢
+  obtain ⟨hnwf, hload⟩ := except_ite_err_ok hload
+  obtain ⟨hndir, hload⟩ := except_ite_err_ok hload
+  obtain ⟨hnfil, hload⟩ := except_ite_err_ok hload
+  obtain ⟨⟨sp, stackRegion⟩, hbld, hok⟩ := except_bind_ok hload
+  obtain ⟨hras, hok⟩ := except_ite_err_ok hok
+  obtain ⟨hrdata, hok⟩ := except_ite_err_ok hok
+  injection hok with hs0
+  subst hs0
+  simp only [hnwf, hndir, hnfil, Bool.false_eq_true, ↓reduceIte, hbld, Bind.bind, Except.bind,
+    hras, hrdata]
+  refine ⟨rfl, fun g => ?_, fun g => ?_⟩
+  · rw [fullStateWorldAt_eq, fullStateWorldAt_eq, stateBaseWorldAt_eq, stateBaseWorldAt_eq]; rfl
+  · rw [fullStateWorldTreeAt_eq, fullStateWorldTreeAt_eq,
+        stateBaseWorldTreeAt_eq, stateBaseWorldTreeAt_eq]; rfl
 
 /-- Derive `MMAP_MIN_ADDR ≤ img.brkStart.toNat` and `img.brkStart.toNat + 2 ^ 40 ≤ USER_VA_LIMIT`
     from `img.WellFormed = true`, an entry point at or above `MMAP_MIN_ADDR`, and
@@ -344,29 +411,34 @@ theorem checkElfHeaderAndParse_sound {elfBytes : List (BitVec 8)}
 theorem elfRunsTo_of_loadState_execAt_raw_at (g : VaGranularity)
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (htop : ∀ inputs, pre inputs → inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
     (hrlim : ∀ inputs, pre inputs → inputs.init.rlimits = {})
     (hload_ok : ∀ inputs, pre inputs → ∃ s0, img.loadState inputs = .ok s0)
     (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       fullStateWorldAt g s0 ⊢ ExecAt (post inputs) img.entry) :
-    ElfRunsTo elfBytes pre post oom Program.pureMem := by
-  refine ⟨img, hparse, fun inputs hpre => ?_⟩
-  obtain ⟨s0, hs0⟩ := hload_ok inputs hpre
-  exact ⟨s0, hs0, elf_loadState_adequacy_at g (htop inputs hpre) (hrlim inputs hpre) hs0 (hexec inputs s0 hpre hs0)⟩
+    ElfRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) := by
+  refine ⟨img, hparse, fun cpu _ inputs hpre _ => ?_⟩
+  obtain ⟨s0_base, hs0_base⟩ := hload_ok inputs hpre
+  obtain ⟨hs0, hw_eq, _⟩ := loadState_with_cpu hs0_base cpu
+  refine ⟨_, hs0, elf_loadState_adequacy_at g (htop inputs hpre) (hrlim inputs hpre) hs0 ?_⟩
+  rw [hw_eq g]
+  exact hexec inputs s0_base hpre hs0_base
 
 /-- Raw `ElfRunsTo` adequacy from `ExecAt` when `loadState` non-vacuity is supplied directly. -/
 theorem elfRunsTo_of_loadState_execAt_raw {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (htop : ∀ inputs, pre inputs → inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
     (hrlim : ∀ inputs, pre inputs → inputs.init.rlimits = {})
     (hload_ok : ∀ inputs, pre inputs → ∃ s0, img.loadState inputs = .ok s0)
     (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       fullStateWorld s0 ⊢ ExecAt (post inputs) img.entry) :
-    ElfRunsTo elfBytes pre post oom Program.pureMem :=
+    ElfRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
   elfRunsTo_of_loadState_execAt_raw_at .gib64 hparse htop hrlim hload_ok fun inputs s0 hpre hs0 => by
     rw [fullStateWorldAt_gib64]; exact hexec inputs s0 hpre hs0
 
@@ -374,42 +446,103 @@ theorem elfRunsTo_of_loadState_execAt_raw {elfBytes : List (BitVec 8)} {img : El
 theorem elfRunsTo_of_loadState_reaches_raw_at (g : VaGranularity)
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (htop : ∀ inputs, pre inputs → inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
     (hrlim : ∀ inputs, pre inputs → inputs.init.rlimits = {})
     (hload_ok : ∀ inputs, pre inputs → ∃ s0, img.loadState inputs = .ok s0)
     (hrun : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       Reaches (post inputs) img.entry (fullStateWorldAt g s0) (fun _ => ⌜False⌝)) :
-    ElfRunsTo elfBytes pre post oom Program.pureMem :=
+    ElfRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
   elfRunsTo_of_loadState_execAt_raw_at g hparse htop hrlim hload_ok fun inputs s0 hpre hs0 =>
     (hrun inputs s0 hpre hs0).to_execAt fun _ => false_elim _
 
 /-- Raw `ElfRunsTo` adequacy from `Reaches ... (fun _ => ⌜False⌝)`. -/
 theorem elfRunsTo_of_loadState_reaches_raw {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (htop : ∀ inputs, pre inputs → inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
     (hrlim : ∀ inputs, pre inputs → inputs.init.rlimits = {})
     (hload_ok : ∀ inputs, pre inputs → ∃ s0, img.loadState inputs = .ok s0)
     (hrun : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       Reaches (post inputs) img.entry (fullStateWorld s0) (fun _ => ⌜False⌝)) :
-    ElfRunsTo elfBytes pre post oom Program.pureMem :=
+    ElfRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
   elfRunsTo_of_loadState_execAt_raw hparse htop hrlim hload_ok fun inputs s0 hpre hs0 =>
     (hrun inputs s0 hpre hs0).to_execAt fun _ => false_elim _
+
+/-- Whole-binary `ElfRunsTo` adequacy at VA slot granularity `g` from `ExecAt`, exposing
+    `cpuPre cpu`, `cpu.AuxvConsistent inputs.init.auxv`, and `img.loadState inputs cpu = .ok s0`. -/
+theorem elfRunsTo_of_loadState_execAt_at_cpu (g : VaGranularity)
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hexec : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      fullStateWorldAt g s0 ⊢ ExecAt (post inputs) img.entry) :
+    ElfRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) := by
+  refine ⟨img, hparse, fun cpu hcpu inputs hpre hauxv => ?_⟩
+  have hv := hvalid inputs hpre
+  obtain ⟨s0, hs0⟩ := loadState_ok_of_valid (elfImage_parse_props hparse).1 hbrk hv cpu
+  exact ⟨s0, hs0, elf_loadState_adequacy_at g hv.2.1.2.1.top_aligned.2
+    (rlimits_eq_default_of_valid hv) hs0 (hexec cpu inputs s0 hcpu hpre hauxv hs0)⟩
+
+/-- Whole-binary `ElfRunsTo` adequacy at VA slot granularity `g` from `Reaches ... ⌜False⌝`,
+    exposing `cpuPre cpu`, `cpu.AuxvConsistent inputs.init.auxv`, and
+    `img.loadState inputs cpu = .ok s0`. -/
+theorem elfRunsTo_of_loadState_reaches_at_cpu (g : VaGranularity)
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hrun : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      Reaches (post inputs) img.entry (fullStateWorldAt g s0) (fun _ => ⌜False⌝)) :
+    ElfRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
+  elfRunsTo_of_loadState_execAt_at_cpu g cpuPre hparse hbrk hvalid
+    fun cpu inputs s0 hcpu hpre hauxv hs0 =>
+      (hrun cpu inputs s0 hcpu hpre hauxv hs0).to_execAt fun _ => false_elim _
+
+/-- Whole-binary `ElfRunsTo` adequacy at `.gib64` granularity from `Reaches ... ⌜False⌝`,
+    exposing `cpuPre cpu`, `cpu.AuxvConsistent inputs.init.auxv`, and
+    `img.loadState inputs cpu = .ok s0`. -/
+theorem elfRunsTo_of_loadState_reaches_cpu
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hrun : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      Reaches (post inputs) img.entry (fullStateWorld s0) (fun _ => ⌜False⌝)) :
+    ElfRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
+  elfRunsTo_of_loadState_reaches_at_cpu .gib64 cpuPre hparse hbrk hvalid
+    fun cpu inputs s0 hcpu hpre hauxv hs0 => by
+      rw [fullStateWorldAt_gib64]; exact hrun cpu inputs s0 hcpu hpre hauxv hs0
 
 /-- Whole-binary `ElfRunsTo` adequacy at VA slot granularity `g` from `ExecAt`. -/
 theorem elfRunsTo_of_loadState_execAt_at (g : VaGranularity)
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       fullStateWorldAt g s0 ⊢ ExecAt (post inputs) img.entry) :
-    ElfRunsTo elfBytes pre post oom Program.pureMem :=
+    ElfRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
   elfRunsTo_of_loadState_execAt_raw_at g hparse
     (fun inputs hpre => (hvalid inputs hpre).2.1.2.1.top_aligned.2)
     (fun inputs hpre => rlimits_eq_default_of_valid (hvalid inputs hpre))
@@ -420,13 +553,14 @@ theorem elfRunsTo_of_loadState_execAt_at (g : VaGranularity)
     existence via `loadState_ok_of_valid`. -/
 theorem elfRunsTo_of_loadState_execAt {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       fullStateWorld s0 ⊢ ExecAt (post inputs) img.entry) :
-    ElfRunsTo elfBytes pre post oom Program.pureMem :=
+    ElfRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
   elfRunsTo_of_loadState_execAt_raw hparse
     (fun inputs hpre => (hvalid inputs hpre).2.1.2.1.top_aligned.2)
     (fun inputs hpre => rlimits_eq_default_of_valid (hvalid inputs hpre))
@@ -437,13 +571,14 @@ theorem elfRunsTo_of_loadState_execAt {elfBytes : List (BitVec 8)} {img : ElfIma
 theorem elfRunsTo_of_loadState_reaches_at (g : VaGranularity)
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hrun : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       Reaches (post inputs) img.entry (fullStateWorldAt g s0) (fun _ => ⌜False⌝)) :
-    ElfRunsTo elfBytes pre post oom Program.pureMem :=
+    ElfRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
   elfRunsTo_of_loadState_execAt_at g hparse hbrk hvalid fun inputs s0 hpre hs0 =>
     (hrun inputs s0 hpre hs0).to_execAt fun _ => false_elim _
 
@@ -452,13 +587,14 @@ theorem elfRunsTo_of_loadState_reaches_at (g : VaGranularity)
     `img.brkStart.toNat ≤ STACK_BASE_MIN`. -/
 theorem elfRunsTo_of_loadState_reaches {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hrun : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       Reaches (post inputs) img.entry (fullStateWorld s0) (fun _ => ⌜False⌝)) :
-    ElfRunsTo elfBytes pre post oom Program.pureMem :=
+    ElfRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
   elfRunsTo_of_loadState_execAt hparse hbrk hvalid fun inputs s0 hpre hs0 =>
     (hrun inputs s0 hpre hs0).to_execAt fun _ => false_elim _
 
@@ -469,28 +605,88 @@ theorem elfRunsTo_of_loadState_reaches {elfBytes : List (BitVec 8)} {img : ElfIm
 theorem elfRunsTo_of_loadState_execAt_oom_raw_at (g : VaGranularity)
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (htop : ∀ inputs, pre inputs → inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
     (hrlim : ∀ inputs, pre inputs → inputs.init.rlimits = {})
     (hload_ok : ∀ inputs, pre inputs → ∃ s0, img.loadState inputs = .ok s0)
     (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       (oomAllowed ∗ fullStateWorldAt g s0) ⊢ ExecAt (post inputs) img.entry) :
-    ElfRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem := by
-  refine ⟨img, hparse, fun inputs hpre => ?_⟩
-  obtain ⟨s0, hs0⟩ := hload_ok inputs hpre
-  exact ⟨s0, hs0, elf_loadState_adequacy_oom_at g (htop inputs hpre) (hrlim inputs hpre) hs0
-    (hexec inputs s0 hpre hs0)⟩
+    ElfRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) := by
+  refine ⟨img, hparse, fun cpu _ inputs hpre _ => ?_⟩
+  obtain ⟨s0_base, hs0_base⟩ := hload_ok inputs hpre
+  obtain ⟨hs0, hw_eq, _⟩ := loadState_with_cpu hs0_base cpu
+  refine ⟨_, hs0, elf_loadState_adequacy_oom_at g (htop inputs hpre) (hrlim inputs hpre) hs0 ?_⟩
+  rw [hw_eq g]
+  exact hexec inputs s0_base hpre hs0_base
 
-/-- Direct OOM-mode whole-binary `ElfRunsTo` adequacy at VA slot granularity `g` from `ExecAt`. -/
-theorem elfRunsTo_of_loadState_execAt_oom_at (g : VaGranularity)
+/-- Direct OOM-mode whole-binary `ElfRunsTo` adequacy at VA slot granularity `g` from `ExecAt`,
+    exposing `cpuPre cpu`, `cpu.AuxvConsistent inputs.init.auxv`, and
+    `img.loadState inputs cpu = .ok s0`. -/
+theorem elfRunsTo_of_loadState_execAt_oom_at_cpu (g : VaGranularity)
+    (cpuPre : CpuProfile → Prop)
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hexec : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      (oomAllowed ∗ fullStateWorldAt g s0) ⊢ ExecAt (post inputs) img.entry) :
+    ElfRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) := by
+  refine ⟨img, hparse, fun cpu hcpu inputs hpre hauxv => ?_⟩
+  have hv := hvalid inputs hpre
+  obtain ⟨s0, hs0⟩ := loadState_ok_of_valid (elfImage_parse_props hparse).1 hbrk hv cpu
+  exact ⟨s0, hs0, elf_loadState_adequacy_oom_at g hv.2.1.2.1.top_aligned.2
+    (rlimits_eq_default_of_valid hv) hs0 (hexec cpu inputs s0 hcpu hpre hauxv hs0)⟩
+
+/-- Direct OOM-mode whole-binary `ElfRunsTo` adequacy at VA slot granularity `g` from
+    `Reaches ... (oomAllowed ∗ fullStateWorldAt g s0) (fun _ => ⌜False⌝)`, exposing `cpuPre cpu`,
+    `cpu.AuxvConsistent inputs.init.auxv`, and `img.loadState inputs cpu = .ok s0`. -/
+theorem elfRunsTo_of_loadState_reaches_oom_at_cpu (g : VaGranularity)
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hrun : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      Reaches (post inputs) img.entry (oomAllowed ∗ fullStateWorldAt g s0) (fun _ => ⌜False⌝)) :
+    ElfRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
+  elfRunsTo_of_loadState_execAt_oom_at_cpu g cpuPre hparse hbrk hvalid
+    fun cpu inputs s0 hcpu hpre hauxv hs0 =>
+      (hrun cpu inputs s0 hcpu hpre hauxv hs0).to_execAt fun _ => false_elim _
+
+/-- Direct OOM-mode whole-binary `ElfRunsTo` adequacy at `.gib64` granularity from
+    `Reaches ... (oomAllowed ∗ fullStateWorld s0) (fun _ => ⌜False⌝)`, exposing `cpuPre cpu`,
+    `cpu.AuxvConsistent inputs.init.auxv`, and `img.loadState inputs cpu = .ok s0`. -/
+theorem elfRunsTo_of_loadState_reaches_oom_cpu
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hrun : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      Reaches (post inputs) img.entry (oomAllowed ∗ fullStateWorld s0) (fun _ => ⌜False⌝)) :
+    ElfRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
+  elfRunsTo_of_loadState_reaches_oom_at_cpu .gib64 cpuPre hparse hbrk hvalid
+    fun cpu inputs s0 hcpu hpre hauxv hs0 => by
+      rw [fullStateWorldAt_gib64]; exact hrun cpu inputs s0 hcpu hpre hauxv hs0
+
+/-- Direct OOM-mode whole-binary `ElfRunsTo` adequacy at VA slot granularity `g` from `ExecAt`. -/
+theorem elfRunsTo_of_loadState_execAt_oom_at (g : VaGranularity)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {cpuPre : CpuProfile → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       (oomAllowed ∗ fullStateWorldAt g s0) ⊢ ExecAt (post inputs) img.entry) :
-    ElfRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem :=
+    ElfRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
   elfRunsTo_of_loadState_execAt_oom_raw_at g hparse
     (fun inputs hpre => (hvalid inputs hpre).2.1.2.1.top_aligned.2)
     (fun inputs hpre => rlimits_eq_default_of_valid (hvalid inputs hpre))
@@ -500,12 +696,13 @@ theorem elfRunsTo_of_loadState_execAt_oom_at (g : VaGranularity)
 /-- Direct OOM-mode whole-binary `ElfRunsTo` adequacy at `.gib64` granularity from `ExecAt`. -/
 theorem elfRunsTo_of_loadState_execAt_oom {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       (oomAllowed ∗ fullStateWorld s0) ⊢ ExecAt (post inputs) img.entry) :
-    ElfRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem :=
+    ElfRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
   elfRunsTo_of_loadState_execAt_oom_at .gib64 hparse hbrk hvalid fun inputs s0 hpre hs0 => by
     rw [fullStateWorldAt_gib64]; exact hexec inputs s0 hpre hs0
 
@@ -514,12 +711,13 @@ theorem elfRunsTo_of_loadState_execAt_oom {elfBytes : List (BitVec 8)} {img : El
 theorem elfRunsTo_of_loadState_reaches_oom_at (g : VaGranularity)
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hrun : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       Reaches (post inputs) img.entry (oomAllowed ∗ fullStateWorldAt g s0) (fun _ => ⌜False⌝)) :
-    ElfRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem :=
+    ElfRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
   elfRunsTo_of_loadState_execAt_oom_at g hparse hbrk hvalid fun inputs s0 hpre hs0 =>
     (hrun inputs s0 hpre hs0).to_execAt fun _ => false_elim _
 
@@ -527,14 +725,131 @@ theorem elfRunsTo_of_loadState_reaches_oom_at (g : VaGranularity)
     `Reaches ... (oomAllowed ∗ fullStateWorld s0) (fun _ => ⌜False⌝)`. -/
 theorem elfRunsTo_of_loadState_reaches_oom {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hrun : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       Reaches (post inputs) img.entry (oomAllowed ∗ fullStateWorld s0) (fun _ => ⌜False⌝)) :
-    ElfRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem :=
+    ElfRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
   elfRunsTo_of_loadState_execAt_oom hparse hbrk hvalid fun inputs s0 hpre hs0 =>
     (hrun inputs s0 hpre hs0).to_execAt fun _ => false_elim _
+
+/-- Single-threaded `Arm64.State` whole-binary `SingleElfRunsTo` adequacy at VA slot granularity `g`
+    from `Reaches ... (fullStateWorldAt g s0) (fun _ => ⌜False⌝)`. -/
+theorem singleElfRunsTo_of_loadState_reaches_at (g : VaGranularity)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {oom : ProcessInputs → State → Prop}
+    {cpuPre : CpuProfile → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hrun : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
+      Reaches (post inputs) img.entry (fullStateWorldAt g s0) (fun _ => ⌜False⌝)) :
+    SingleElfRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) := by
+  refine ⟨img, hparse, fun cpu _ inputs hpre _ => ?_⟩
+  obtain ⟨s0_base, hs0_base⟩ :=
+    loadState_ok_of_valid (elfImage_parse_props hparse).1 hbrk (hvalid inputs hpre)
+  obtain ⟨hs0, hw_eq, _⟩ := loadState_with_cpu hs0_base cpu
+  refine ⟨_, hs0, elf_loadState_adequacy_singleState_at g
+    (hvalid inputs hpre).2.1.2.1.top_aligned.2
+    (rlimits_eq_default_of_valid (hvalid inputs hpre)) hs0 ?_⟩
+  rw [hw_eq g]
+  exact Entails.trans (sepConj_elim_right _ _)
+    ((hrun inputs s0_base hpre hs0_base).to_execAt fun _ => false_elim _)
+
+/-- Single-threaded `Arm64.State` whole-binary `SingleElfRunsTo` adequacy from
+    `Reaches (post inputs) img.entry (fullStateWorld s0) (fun _ => ⌜False⌝)`. -/
+theorem singleElfRunsTo_of_loadState_reaches {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {oom : ProcessInputs → State → Prop}
+    {cpuPre : CpuProfile → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hrun : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
+      Reaches (post inputs) img.entry (fullStateWorld s0) (fun _ => ⌜False⌝)) :
+    SingleElfRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
+  singleElfRunsTo_of_loadState_reaches_at .gib64 hparse hbrk hvalid fun inputs s0 hpre hs0 => by
+    rw [fullStateWorldAt_gib64]; exact hrun inputs s0 hpre hs0
+
+/-- `CpuProfile`-aware single-threaded `Arm64.State` whole-binary `SingleElfRunsTo` adequacy at VA
+    slot granularity `g`, passing `cpuPre cpu`, `cpu.AuxvConsistent inputs.init.auxv`, and
+    `fullStateWorldAt g s0 ∗ cpuProfileOwn s0.cpu` to `hrun`. -/
+theorem singleElfRunsTo_of_loadState_reaches_at_cpu (g : VaGranularity)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {oom : ProcessInputs → State → Prop}
+    {cpuPre : CpuProfile → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hrun : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      Reaches (post inputs) img.entry (fullStateWorldAt g s0 ∗ cpuProfileOwn s0.cpu) (fun _ => ⌜False⌝)) :
+    SingleElfRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) := by
+  refine ⟨img, hparse, fun cpu hcpu inputs hpre hauxv => ?_⟩
+  obtain ⟨s0_base, hs0_base⟩ :=
+    loadState_ok_of_valid (elfImage_parse_props hparse).1 hbrk (hvalid inputs hpre)
+  obtain ⟨hs0, _, _⟩ := loadState_with_cpu hs0_base cpu
+  refine ⟨_, hs0, elf_loadState_adequacy_singleState_at_cpu g
+    (hvalid inputs hpre).2.1.2.1.top_aligned.2
+    (rlimits_eq_default_of_valid (hvalid inputs hpre)) hs0 ?_⟩
+  exact Entails.trans (sepConj_elim_right _ _)
+    ((hrun cpu inputs _ hcpu hpre hauxv hs0).to_execAt fun _ => false_elim _)
+
+/-- `CpuProfile`-aware single-threaded `Arm64.State` whole-binary `SingleElfRunsTo` adequacy at
+    `.gib64` granularity, minting persistent `cpuProfileOwn s0.cpu`. -/
+theorem singleElfRunsTo_of_loadState_reaches_cpu {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {oom : ProcessInputs → State → Prop}
+    {cpuPre : CpuProfile → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hrun : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      Reaches (post inputs) img.entry (fullStateWorld s0 ∗ cpuProfileOwn s0.cpu) (fun _ => ⌜False⌝)) :
+    SingleElfRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
+  singleElfRunsTo_of_loadState_reaches_at_cpu .gib64 hparse hbrk hvalid fun cpu inputs s0 hcpu hpre hauxv hs0 => by
+    rw [fullStateWorldAt_gib64]; exact hrun cpu inputs s0 hcpu hpre hauxv hs0
+
+/-- Direct OOM-mode single-threaded `Arm64.State` whole-binary `SingleElfRunsTo` adequacy at VA
+    slot granularity `g` from `Reaches ... (oomAllowed ∗ fullStateWorldAt g s0) (fun _ => ⌜False⌝)`. -/
+theorem singleElfRunsTo_of_loadState_reaches_oom_at (g : VaGranularity)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {cpuPre : CpuProfile → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hrun : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
+      Reaches (post inputs) img.entry (oomAllowed ∗ fullStateWorldAt g s0) (fun _ => ⌜False⌝)) :
+    SingleElfRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) := by
+  refine ⟨img, hparse, fun cpu _ inputs hpre _ => ?_⟩
+  obtain ⟨s0_base, hs0_base⟩ :=
+    loadState_ok_of_valid (elfImage_parse_props hparse).1 hbrk (hvalid inputs hpre)
+  obtain ⟨hs0, hw_eq, _⟩ := loadState_with_cpu hs0_base cpu
+  refine ⟨_, hs0, elf_loadState_adequacy_oom_singleState_at g
+    (hvalid inputs hpre).2.1.2.1.top_aligned.2
+    (rlimits_eq_default_of_valid (hvalid inputs hpre)) hs0 ?_⟩
+  rw [hw_eq g]
+  exact (hrun inputs s0_base hpre hs0_base).to_execAt fun _ => false_elim _
+
+/-- Direct OOM-mode single-threaded `Arm64.State` whole-binary `SingleElfRunsTo` adequacy at `.gib64`
+    granularity from `Reaches ... (oomAllowed ∗ fullStateWorld s0) (fun _ => ⌜False⌝)`. -/
+theorem singleElfRunsTo_of_loadState_reaches_oom {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {cpuPre : CpuProfile → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hrun : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
+      Reaches (post inputs) img.entry (oomAllowed ∗ fullStateWorld s0) (fun _ => ⌜False⌝)) :
+    SingleElfRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
+  singleElfRunsTo_of_loadState_reaches_oom_at .gib64 hparse hbrk hvalid fun inputs s0 hpre hs0 => by
+    rw [fullStateWorldAt_gib64]; exact hrun inputs s0 hpre hs0
 
 /-- Raw `ElfRunsTo` adequacy over an arbitrary `prog : Program` at VA slot granularity `g` from
     `ExecAtProg`. -/
@@ -542,18 +857,23 @@ theorem elfRunsTo_of_loadState_execAt_prog_raw_at (prog : Program)
     (hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s') (g : VaGranularity)
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (htop : ∀ inputs, pre inputs → inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
     (hrlim : ∀ inputs, pre inputs → inputs.init.rlimits = {})
     (hload_ok : ∀ inputs, pre inputs → ∃ s0, img.loadState inputs = .ok s0)
     (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
-      fullStateWorldAt g s0 ⊢ ExecAtProg prog hstep (post inputs) img.entry) :
-    ElfRunsTo elfBytes pre post oom prog := by
-  refine ⟨img, hparse, fun inputs hpre => ?_⟩
-  obtain ⟨s0, hs0⟩ := hload_ok inputs hpre
-  exact ⟨s0, hs0, elf_loadState_adequacy_prog_at prog hstep g (htop inputs hpre) (hrlim inputs hpre) hs0
-    (hexec inputs s0 hpre hs0)⟩
+      fullStateWorldAt g s0 ⊢ ExecAtProg prog hstep (post inputs) img.entry)
+    (hallow : prog.threading = .singleThread := by rfl) :
+    ElfRunsTo elfBytes pre post oom prog (cpuPre := cpuPre) := by
+  refine ⟨img, hparse, fun cpu _ inputs hpre _ => ?_⟩
+  obtain ⟨s0_base, hs0_base⟩ := hload_ok inputs hpre
+  obtain ⟨hs0, hw_eq, _⟩ := loadState_with_cpu hs0_base cpu
+  refine ⟨_, hs0, elf_loadState_adequacy_prog_at prog hstep g (htop inputs hpre) (hrlim inputs hpre)
+    hs0 ?_ hallow⟩
+  rw [hw_eq g]
+  exact hexec inputs s0_base hpre hs0_base
 
 /-- Whole-binary `ElfRunsTo` adequacy over an arbitrary `prog : Program` at VA slot granularity `g`
     from `ExecAtProg`. -/
@@ -561,37 +881,37 @@ theorem elfRunsTo_of_loadState_execAt_prog_at (prog : Program)
     (hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s') (g : VaGranularity)
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
-      fullStateWorldAt g s0 ⊢ ExecAtProg prog hstep (post inputs) img.entry) :
-    ElfRunsTo elfBytes pre post oom prog :=
+      fullStateWorldAt g s0 ⊢ ExecAtProg prog hstep (post inputs) img.entry)
+    (hallow : prog.threading = .singleThread := by rfl) :
+    ElfRunsTo elfBytes pre post oom prog (cpuPre := cpuPre) :=
   elfRunsTo_of_loadState_execAt_prog_raw_at prog hstep g hparse
     (fun inputs hpre => (hvalid inputs hpre).2.1.2.1.top_aligned.2)
     (fun inputs hpre => rlimits_eq_default_of_valid (hvalid inputs hpre))
     (fun inputs hpre => loadState_ok_of_valid (elfImage_parse_props hparse).1 hbrk (hvalid inputs hpre))
-    hexec
+    hexec hallow
 
 /-- Whole-binary `ElfRunsTo` adequacy over an arbitrary `prog : Program` from `ExecAtProg`. -/
 theorem elfRunsTo_of_loadState_execAt_prog (prog : Program)
     (hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s')
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
-      fullStateWorld s0 ⊢ ExecAtProg prog hstep (post inputs) img.entry) :
-    ElfRunsTo elfBytes pre post oom prog := by
-  refine ⟨img, hparse, fun inputs hpre => ?_⟩
-  obtain ⟨s0, hs0⟩ := loadState_ok_of_valid (elfImage_parse_props hparse).1 hbrk (hvalid inputs hpre)
-  exact ⟨s0, hs0, elf_loadState_adequacy_prog prog hstep
-    (hvalid inputs hpre).2.1.2.1.top_aligned.2
-    (rlimits_eq_default_of_valid (hvalid inputs hpre))
-    hs0 (hexec inputs s0 hpre hs0)⟩
+      fullStateWorld s0 ⊢ ExecAtProg prog hstep (post inputs) img.entry)
+    (hallow : prog.threading = .singleThread := by rfl) :
+    ElfRunsTo elfBytes pre post oom prog (cpuPre := cpuPre) :=
+  elfRunsTo_of_loadState_execAt_prog_at prog hstep .gib64 hparse hbrk hvalid
+    (fun inputs s0 hpre hs0 => by rw [fullStateWorldAt_gib64]; exact hexec inputs s0 hpre hs0) hallow
 
 /-- Whole-binary `ElfRunsTo` adequacy over an arbitrary `prog : Program` at VA slot granularity `g`
     from `ReachesProg ... ⌜False⌝`. -/
@@ -599,15 +919,17 @@ theorem elfRunsTo_of_loadState_reaches_prog_at (prog : Program)
     (hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s') (g : VaGranularity)
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hrun : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
-      ReachesProg prog hstep (post inputs) img.entry (fullStateWorldAt g s0) (fun _ => ⌜False⌝)) :
-    ElfRunsTo elfBytes pre post oom prog :=
-  elfRunsTo_of_loadState_execAt_prog_at prog hstep g hparse hbrk hvalid fun inputs s0 hpre hs0 =>
-    (hrun inputs s0 hpre hs0).to_execAt fun _ => false_elim _
+      ReachesProg prog hstep (post inputs) img.entry (fullStateWorldAt g s0) (fun _ => ⌜False⌝))
+    (hallow : prog.threading = .singleThread := by rfl) :
+    ElfRunsTo elfBytes pre post oom prog (cpuPre := cpuPre) :=
+  elfRunsTo_of_loadState_execAt_prog_at prog hstep g hparse hbrk hvalid (fun inputs s0 hpre hs0 =>
+    (hrun inputs s0 hpre hs0).to_execAt fun _ => false_elim _) hallow
 
 /-- Whole-binary `ElfRunsTo` adequacy over an arbitrary `prog : Program` from
     `ReachesProg ... ⌜False⌝`. -/
@@ -615,47 +937,54 @@ theorem elfRunsTo_of_loadState_reaches_prog (prog : Program)
     (hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s')
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hrun : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
-      ReachesProg prog hstep (post inputs) img.entry (fullStateWorld s0) (fun _ => ⌜False⌝)) :
-    ElfRunsTo elfBytes pre post oom prog :=
-  elfRunsTo_of_loadState_execAt_prog prog hstep hparse hbrk hvalid fun inputs s0 hpre hs0 =>
-    (hrun inputs s0 hpre hs0).to_execAt fun _ => false_elim _
+      ReachesProg prog hstep (post inputs) img.entry (fullStateWorld s0) (fun _ => ⌜False⌝))
+    (hallow : prog.threading = .singleThread := by rfl) :
+    ElfRunsTo elfBytes pre post oom prog (cpuPre := cpuPre) :=
+  elfRunsTo_of_loadState_execAt_prog prog hstep hparse hbrk hvalid (fun inputs s0 hpre hs0 =>
+    (hrun inputs s0 hpre hs0).to_execAt fun _ => false_elim _) hallow
 
 /-- Whole-binary `ElfRunsTo` adequacy at VA slot granularity `g` from `ExecAt`, initializing
     `fsTreeOwn .full s0.fs.tree` via `fullStateWorldTreeAt g s0`. -/
 theorem elfRunsTo_of_loadState_execAt_fsTree_at (g : VaGranularity)
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       fullStateWorldTreeAt g s0 ⊢ ExecAt (post inputs) img.entry) :
-    ElfRunsTo elfBytes pre post oom Program.pureMem := by
-  refine ⟨img, hparse, fun inputs hpre => ?_⟩
-  obtain ⟨s0, hs0⟩ := loadState_ok_of_valid (elfImage_parse_props hparse).1 hbrk (hvalid inputs hpre)
-  exact ⟨s0, hs0, elf_loadState_adequacy_fsTree_at g
+    ElfRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) := by
+  refine ⟨img, hparse, fun cpu _ inputs hpre _ => ?_⟩
+  obtain ⟨s0_base, hs0_base⟩ :=
+    loadState_ok_of_valid (elfImage_parse_props hparse).1 hbrk (hvalid inputs hpre)
+  obtain ⟨hs0, _, hwt_eq⟩ := loadState_with_cpu hs0_base cpu
+  refine ⟨_, hs0, elf_loadState_adequacy_fsTree_at g
     (hvalid inputs hpre).2.1.2.1.top_aligned.2
-    (rlimits_eq_default_of_valid (hvalid inputs hpre))
-    hs0 (hexec inputs s0 hpre hs0)⟩
+    (rlimits_eq_default_of_valid (hvalid inputs hpre)) hs0 ?_⟩
+  rw [hwt_eq g]
+  exact hexec inputs s0_base hpre hs0_base
 
 /-- Whole-binary `ElfRunsTo` adequacy at `.gib64` granularity from `ExecAt`, initializing
     `fsTreeOwn .full s0.fs.tree` via `fullStateWorldTree s0`. -/
 theorem elfRunsTo_of_loadState_execAt_fsTree
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       fullStateWorldTree s0 ⊢ ExecAt (post inputs) img.entry) :
-    ElfRunsTo elfBytes pre post oom Program.pureMem :=
+    ElfRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
   elfRunsTo_of_loadState_execAt_fsTree_at .gib64 hparse hbrk hvalid fun inputs s0 hpre hs0 => by
     rw [fullStateWorldTreeAt_gib64]; exact hexec inputs s0 hpre hs0
 
@@ -664,13 +993,14 @@ theorem elfRunsTo_of_loadState_execAt_fsTree
 theorem elfRunsTo_of_loadState_reaches_fsTree_at (g : VaGranularity)
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hrun : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       Reaches (post inputs) img.entry (fullStateWorldTreeAt g s0) (fun _ => ⌜False⌝)) :
-    ElfRunsTo elfBytes pre post oom Program.pureMem :=
+    ElfRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
   elfRunsTo_of_loadState_execAt_fsTree_at g hparse hbrk hvalid fun inputs s0 hpre hs0 =>
     (hrun inputs s0 hpre hs0).to_execAt fun _ => false_elim _
 
@@ -679,13 +1009,14 @@ theorem elfRunsTo_of_loadState_reaches_fsTree_at (g : VaGranularity)
 theorem elfRunsTo_of_loadState_reaches_fsTree
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hrun : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       Reaches (post inputs) img.entry (fullStateWorldTree s0) (fun _ => ⌜False⌝)) :
-    ElfRunsTo elfBytes pre post oom Program.pureMem :=
+    ElfRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
   elfRunsTo_of_loadState_reaches_fsTree_at .gib64 hparse hbrk hvalid fun inputs s0 hpre hs0 => by
     rw [fullStateWorldTreeAt_gib64]; exact hrun inputs s0 hpre hs0
 
@@ -694,30 +1025,35 @@ theorem elfRunsTo_of_loadState_reaches_fsTree
 theorem elfRunsTo_of_loadState_execAt_oom_fsTree_at (g : VaGranularity)
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       (oomAllowed ∗ fullStateWorldTreeAt g s0) ⊢ ExecAt (post inputs) img.entry) :
-    ElfRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem := by
-  refine ⟨img, hparse, fun inputs hpre => ?_⟩
-  obtain ⟨s0, hs0⟩ := loadState_ok_of_valid (elfImage_parse_props hparse).1 hbrk (hvalid inputs hpre)
-  exact ⟨s0, hs0, elf_loadState_adequacy_oom_fsTree_at g
+    ElfRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) := by
+  refine ⟨img, hparse, fun cpu _ inputs hpre _ => ?_⟩
+  obtain ⟨s0_base, hs0_base⟩ :=
+    loadState_ok_of_valid (elfImage_parse_props hparse).1 hbrk (hvalid inputs hpre)
+  obtain ⟨hs0, _, hwt_eq⟩ := loadState_with_cpu hs0_base cpu
+  refine ⟨_, hs0, elf_loadState_adequacy_oom_fsTree_at g
     (hvalid inputs hpre).2.1.2.1.top_aligned.2
-    (rlimits_eq_default_of_valid (hvalid inputs hpre))
-    hs0 (hexec inputs s0 hpre hs0)⟩
+    (rlimits_eq_default_of_valid (hvalid inputs hpre)) hs0 ?_⟩
+  rw [hwt_eq g]
+  exact hexec inputs s0_base hpre hs0_base
 
 /-- Direct OOM-mode whole-binary `ElfRunsTo` adequacy at `.gib64` granularity, initializing
     `fsTreeOwn .full s0.fs.tree`. -/
 theorem elfRunsTo_of_loadState_execAt_oom_fsTree
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       (oomAllowed ∗ fullStateWorldTree s0) ⊢ ExecAt (post inputs) img.entry) :
-    ElfRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem :=
+    ElfRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
   elfRunsTo_of_loadState_execAt_oom_fsTree_at .gib64 hparse hbrk hvalid fun inputs s0 hpre hs0 => by
     rw [fullStateWorldTreeAt_gib64]; exact hexec inputs s0 hpre hs0
 
@@ -726,12 +1062,13 @@ theorem elfRunsTo_of_loadState_execAt_oom_fsTree
 theorem elfRunsTo_of_loadState_reaches_oom_fsTree_at (g : VaGranularity)
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hrun : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       Reaches (post inputs) img.entry (oomAllowed ∗ fullStateWorldTreeAt g s0) (fun _ => ⌜False⌝)) :
-    ElfRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem :=
+    ElfRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
   elfRunsTo_of_loadState_execAt_oom_fsTree_at g hparse hbrk hvalid fun inputs s0 hpre hs0 =>
     (hrun inputs s0 hpre hs0).to_execAt fun _ => false_elim _
 
@@ -740,12 +1077,13 @@ theorem elfRunsTo_of_loadState_reaches_oom_fsTree_at (g : VaGranularity)
 theorem elfRunsTo_of_loadState_reaches_oom_fsTree
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hrun : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       Reaches (post inputs) img.entry (oomAllowed ∗ fullStateWorldTree s0) (fun _ => ⌜False⌝)) :
-    ElfRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem :=
+    ElfRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
   elfRunsTo_of_loadState_reaches_oom_fsTree_at .gib64 hparse hbrk hvalid fun inputs s0 hpre hs0 => by
     rw [fullStateWorldTreeAt_gib64]; exact hrun inputs s0 hpre hs0
 
@@ -755,18 +1093,23 @@ theorem elfRunsTo_of_loadState_execAt_prog_fsTree_raw_at (prog : Program)
     (hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s') (g : VaGranularity)
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (htop : ∀ inputs, pre inputs → inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
     (hrlim : ∀ inputs, pre inputs → inputs.init.rlimits = {})
     (hload_ok : ∀ inputs, pre inputs → ∃ s0, img.loadState inputs = .ok s0)
     (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
-      fullStateWorldTreeAt g s0 ⊢ ExecAtProg prog hstep (post inputs) img.entry) :
-    ElfRunsTo elfBytes pre post oom prog := by
-  refine ⟨img, hparse, fun inputs hpre => ?_⟩
-  obtain ⟨s0, hs0⟩ := hload_ok inputs hpre
-  exact ⟨s0, hs0, elf_loadState_adequacy_prog_fsTree_at prog hstep g (htop inputs hpre)
-    (hrlim inputs hpre) hs0 (hexec inputs s0 hpre hs0)⟩
+      fullStateWorldTreeAt g s0 ⊢ ExecAtProg prog hstep (post inputs) img.entry)
+    (hallow : prog.threading = .singleThread := by rfl) :
+    ElfRunsTo elfBytes pre post oom prog (cpuPre := cpuPre) := by
+  refine ⟨img, hparse, fun cpu _ inputs hpre _ => ?_⟩
+  obtain ⟨s0_base, hs0_base⟩ := hload_ok inputs hpre
+  obtain ⟨hs0, _, hwt_eq⟩ := loadState_with_cpu hs0_base cpu
+  refine ⟨_, hs0, elf_loadState_adequacy_prog_fsTree_at prog hstep g (htop inputs hpre)
+    (hrlim inputs hpre) hs0 ?_ hallow⟩
+  rw [hwt_eq g]
+  exact hexec inputs s0_base hpre hs0_base
 
 /-- Whole-binary `ElfRunsTo` adequacy over an arbitrary `prog : Program` at VA slot granularity `g`
     from `ExecAtProg`, initializing `fsTreeOwn .full s0.fs.tree`. -/
@@ -774,18 +1117,20 @@ theorem elfRunsTo_of_loadState_execAt_prog_fsTree_at (prog : Program)
     (hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s') (g : VaGranularity)
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
-      fullStateWorldTreeAt g s0 ⊢ ExecAtProg prog hstep (post inputs) img.entry) :
-    ElfRunsTo elfBytes pre post oom prog :=
+      fullStateWorldTreeAt g s0 ⊢ ExecAtProg prog hstep (post inputs) img.entry)
+    (hallow : prog.threading = .singleThread := by rfl) :
+    ElfRunsTo elfBytes pre post oom prog (cpuPre := cpuPre) :=
   elfRunsTo_of_loadState_execAt_prog_fsTree_raw_at prog hstep g hparse
     (fun inputs hpre => (hvalid inputs hpre).2.1.2.1.top_aligned.2)
     (fun inputs hpre => rlimits_eq_default_of_valid (hvalid inputs hpre))
     (fun inputs hpre => loadState_ok_of_valid (elfImage_parse_props hparse).1 hbrk (hvalid inputs hpre))
-    hexec
+    hexec hallow
 
 /-- Whole-binary `ElfRunsTo` adequacy over an arbitrary `prog : Program` at `.gib64` granularity
     from `ExecAtProg`, initializing `fsTreeOwn .full s0.fs.tree`. -/
@@ -793,16 +1138,18 @@ theorem elfRunsTo_of_loadState_execAt_prog_fsTree (prog : Program)
     (hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s')
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
-      fullStateWorldTree s0 ⊢ ExecAtProg prog hstep (post inputs) img.entry) :
-    ElfRunsTo elfBytes pre post oom prog :=
+      fullStateWorldTree s0 ⊢ ExecAtProg prog hstep (post inputs) img.entry)
+    (hallow : prog.threading = .singleThread := by rfl) :
+    ElfRunsTo elfBytes pre post oom prog (cpuPre := cpuPre) :=
   elfRunsTo_of_loadState_execAt_prog_fsTree_at prog hstep .gib64 hparse hbrk hvalid
-    fun inputs s0 hpre hs0 => by
-      rw [fullStateWorldTreeAt_gib64]; exact hexec inputs s0 hpre hs0
+    (fun inputs s0 hpre hs0 => by
+      rw [fullStateWorldTreeAt_gib64]; exact hexec inputs s0 hpre hs0) hallow
 
 /-- Whole-binary `ElfRunsTo` adequacy over an arbitrary `prog : Program` at VA slot granularity `g`
     from `ReachesProg ... ⌜False⌝`, initializing `fsTreeOwn .full s0.fs.tree`. -/
@@ -810,15 +1157,17 @@ theorem elfRunsTo_of_loadState_reaches_prog_fsTree_at (prog : Program)
     (hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s') (g : VaGranularity)
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hrun : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
-      ReachesProg prog hstep (post inputs) img.entry (fullStateWorldTreeAt g s0) (fun _ => ⌜False⌝)) :
-    ElfRunsTo elfBytes pre post oom prog :=
-  elfRunsTo_of_loadState_execAt_prog_fsTree_at prog hstep g hparse hbrk hvalid fun inputs s0 hpre hs0 =>
-    (hrun inputs s0 hpre hs0).to_execAt fun _ => false_elim _
+      ReachesProg prog hstep (post inputs) img.entry (fullStateWorldTreeAt g s0) (fun _ => ⌜False⌝))
+    (hallow : prog.threading = .singleThread := by rfl) :
+    ElfRunsTo elfBytes pre post oom prog (cpuPre := cpuPre) :=
+  elfRunsTo_of_loadState_execAt_prog_fsTree_at prog hstep g hparse hbrk hvalid (fun inputs s0 hpre hs0 =>
+    (hrun inputs s0 hpre hs0).to_execAt fun _ => false_elim _) hallow
 
 /-- Whole-binary `ElfRunsTo` adequacy over an arbitrary `prog : Program` at `.gib64` granularity
     from `ReachesProg ... ⌜False⌝`, initializing `fsTreeOwn .full s0.fs.tree`. -/
@@ -826,25 +1175,27 @@ theorem elfRunsTo_of_loadState_reaches_prog_fsTree (prog : Program)
     (hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s')
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hrun : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
-      ReachesProg prog hstep (post inputs) img.entry (fullStateWorldTree s0) (fun _ => ⌜False⌝)) :
-    ElfRunsTo elfBytes pre post oom prog :=
+      ReachesProg prog hstep (post inputs) img.entry (fullStateWorldTree s0) (fun _ => ⌜False⌝))
+    (hallow : prog.threading = .singleThread := by rfl) :
+    ElfRunsTo elfBytes pre post oom prog (cpuPre := cpuPre) :=
   elfRunsTo_of_loadState_reaches_prog_fsTree_at prog hstep .gib64 hparse hbrk hvalid
-    fun inputs s0 hpre hs0 => by
-      rw [fullStateWorldTreeAt_gib64]; exact hrun inputs s0 hpre hs0
+    (fun inputs s0 hpre hs0 => by
+      rw [fullStateWorldTreeAt_gib64]; exact hrun inputs s0 hpre hs0) hallow
 
 /-- Whole-binary ELF adequacy with excused stop (`onStop inputs`) at VA slot granularity `g`:
     under `inputs.Valid` and `img.brkStart.toNat ≤ STACK_BASE_MIN`, loading `img` succeeds and
-    execution either satisfies `ProcessRunsTo Program.pureMem s0 (post inputs) (oom inputs)` or
+    execution either satisfies `ProcessRunsTo Program.pureMem (MtState.ofSingle s0) (post inputs) (oom inputs)` or
     reaches a `.Running` state `u` satisfying `onStop inputs u`. -/
 theorem elf_loadState_runsTo_or_stop_at (g : VaGranularity)
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {onStop oom : ProcessInputs → State → Prop}
+    {onStop : ProcessInputs → State → Prop} {oom : ProcessInputs → MtState → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
@@ -853,7 +1204,7 @@ theorem elf_loadState_runsTo_or_stop_at (g : VaGranularity)
         ExecAt (post inputs) img.entry) :
     ∀ inputs, pre inputs →
       ∃ s0, img.loadState inputs = .ok s0 ∧
-        (ProcessRunsTo Program.pureMem s0 (post inputs) (oom inputs) ∨
+        (ProcessRunsTo Program.pureMem (MtState.ofSingle s0) (post inputs) (oom inputs) ∨
           (∃ u, Steps Program.pureMem s0 u ∧ u.status = .Running ∧ onStop inputs u)) := by
   intro inputs hpre
   have hv := hvalid inputs hpre
@@ -864,7 +1215,7 @@ theorem elf_loadState_runsTo_or_stop_at (g : VaGranularity)
 /-- Whole-binary ELF adequacy with excused stop (`onStop inputs`) from `ExecAt`. -/
 theorem elf_loadState_runsTo_or_stop {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {onStop oom : ProcessInputs → State → Prop}
+    {onStop : ProcessInputs → State → Prop} {oom : ProcessInputs → MtState → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
@@ -873,7 +1224,7 @@ theorem elf_loadState_runsTo_or_stop {elfBytes : List (BitVec 8)} {img : ElfImag
         ExecAt (post inputs) img.entry) :
     ∀ inputs, pre inputs →
       ∃ s0, img.loadState inputs = .ok s0 ∧
-        (ProcessRunsTo Program.pureMem s0 (post inputs) (oom inputs) ∨
+        (ProcessRunsTo Program.pureMem (MtState.ofSingle s0) (post inputs) (oom inputs) ∨
           (∃ u, Steps Program.pureMem s0 u ∧ u.status = .Running ∧ onStop inputs u)) :=
   elf_loadState_runsTo_or_stop_at .gib64 hparse hbrk hvalid fun inputs s0 hpre hs0 => by
     rw [fullStateWorldAt_gib64]; exact hexec inputs s0 hpre hs0
@@ -881,7 +1232,7 @@ theorem elf_loadState_runsTo_or_stop {elfBytes : List (BitVec 8)} {img : ElfImag
 /-- Whole-binary ELF adequacy with excused stop (`onStop inputs`) from `Reaches ... ⌜False⌝`. -/
 theorem elf_loadState_runsTo_or_stop_reaches {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {onStop oom : ProcessInputs → State → Prop}
+    {onStop : ProcessInputs → State → Prop} {oom : ProcessInputs → MtState → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
@@ -890,7 +1241,7 @@ theorem elf_loadState_runsTo_or_stop_reaches {elfBytes : List (BitVec 8)} {img :
         (fullStateWorld s0 ∗ stopAllowed (onStop inputs)) (fun _ => ⌜False⌝)) :
     ∀ inputs, pre inputs →
       ∃ s0, img.loadState inputs = .ok s0 ∧
-        (ProcessRunsTo Program.pureMem s0 (post inputs) (oom inputs) ∨
+        (ProcessRunsTo Program.pureMem (MtState.ofSingle s0) (post inputs) (oom inputs) ∨
           (∃ u, Steps Program.pureMem s0 u ∧ u.status = .Running ∧ onStop inputs u)) :=
   elf_loadState_runsTo_or_stop hparse hbrk hvalid fun inputs s0 hpre hs0 =>
     (hrun inputs s0 hpre hs0).to_execAt fun _ => false_elim _
@@ -900,35 +1251,43 @@ theorem elf_loadState_runsTo_or_stop_reaches {elfBytes : List (BitVec 8)} {img :
 theorem elfPartialRunsTo_of_loadState_execAt_at (g : VaGranularity)
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {onStop oom : ProcessInputs → State → Prop}
+    {onStop : ProcessInputs → State → Prop} {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       (fullStateWorldAt g s0 ∗ stopAllowed (onStop inputs)) ⊢
         ExecAt (post inputs) img.entry)
-    (hstop_part : ∀ inputs u, pre inputs → u.status = .Running → onStop inputs u →
-      ProcessPartialRunsTo Program.pureMem u (post inputs) (oom inputs)) :
-    ElfPartialRunsTo elfBytes pre post oom Program.pureMem := by
-  refine ⟨img, hparse, fun inputs hpre => ?_⟩
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running → onStop inputs u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (oom inputs)) :
+    ElfPartialRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) := by
+  refine ⟨img, hparse, fun cpu _ inputs hpre _ => ?_⟩
   have hv := hvalid inputs hpre
-  obtain ⟨s0, hs0⟩ := loadState_ok_of_valid (elfImage_parse_props hparse).1 hbrk hv
-  exact ⟨s0, hs0, elf_loadState_partial_adequacy_at g hv.2.1.2.1.top_aligned.2
-    (rlimits_eq_default_of_valid hv) hs0 (hexec inputs s0 hpre hs0) (hstop_part inputs · hpre)⟩
+  obtain ⟨s0_base, hs0_base⟩ := loadState_ok_of_valid (elfImage_parse_props hparse).1 hbrk hv
+  obtain ⟨hs0, hw_eq, _⟩ := loadState_with_cpu hs0_base cpu
+  refine ⟨_, hs0, elf_loadState_partial_adequacy_at g hv.2.1.2.1.top_aligned.2
+    (rlimits_eq_default_of_valid hv) hs0 ?_
+    (fun u mu mon his => hstop_part inputs u mu mon hpre his)⟩
+  rw [hw_eq g]
+  exact hexec inputs s0_base hpre hs0_base
 
 /-- Whole-binary `ElfPartialRunsTo` adequacy from `ExecAt` with excused non-terminating stops. -/
 theorem elfPartialRunsTo_of_loadState_execAt {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {onStop oom : ProcessInputs → State → Prop}
+    {onStop : ProcessInputs → State → Prop} {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       (fullStateWorld s0 ∗ stopAllowed (onStop inputs)) ⊢
         ExecAt (post inputs) img.entry)
-    (hstop_part : ∀ inputs u, pre inputs → u.status = .Running → onStop inputs u →
-      ProcessPartialRunsTo Program.pureMem u (post inputs) (oom inputs)) :
-    ElfPartialRunsTo elfBytes pre post oom Program.pureMem :=
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running → onStop inputs u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (oom inputs)) :
+    ElfPartialRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
   elfPartialRunsTo_of_loadState_execAt_at .gib64 hparse hbrk hvalid
     (fun inputs s0 hpre hs0 => by rw [fullStateWorldAt_gib64]; exact hexec inputs s0 hpre hs0)
     hstop_part
@@ -936,71 +1295,312 @@ theorem elfPartialRunsTo_of_loadState_execAt {elfBytes : List (BitVec 8)} {img :
 /-- Whole-binary `ElfPartialRunsTo` adequacy from `Reaches ... ⌜False⌝` with excused stops. -/
 theorem elfPartialRunsTo_of_loadState_reaches {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {onStop oom : ProcessInputs → State → Prop}
+    {onStop : ProcessInputs → State → Prop} {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hrun : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       Reaches (post inputs) img.entry
         (fullStateWorld s0 ∗ stopAllowed (onStop inputs)) (fun _ => ⌜False⌝))
-    (hstop_part : ∀ inputs u, pre inputs → u.status = .Running → onStop inputs u →
-      ProcessPartialRunsTo Program.pureMem u (post inputs) (oom inputs)) :
-    ElfPartialRunsTo elfBytes pre post oom Program.pureMem :=
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running → onStop inputs u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (oom inputs)) :
+    ElfPartialRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
   elfPartialRunsTo_of_loadState_execAt hparse hbrk hvalid
     (fun inputs s0 hpre hs0 => (hrun inputs s0 hpre hs0).to_execAt fun _ => false_elim _)
     hstop_part
 
+private theorem partialStop_to_mt_processPartialRunsTo {onExit : ProcessOutcome → Prop}
+    {oom : MtState → Prop} {u : State} {mu : MtState} {mon : Bool}
+    (his : IsSingleThreadMonOf mu u mon)
+    (hsig : SingleSigInv u)
+    (hpart : partialStop onExit u)
+    (hmon : ∀ s ms, Steps Program.pureMem u s → IsSingleThreadOf ms s → ExclMonReady ms s) :
+    ProcessPartialRunsTo Program.pureMem mu onExit oom := by
+  intro ms' tr hmt_steps
+  obtain ⟨s', his', hs'_steps⟩ :=
+    mt_to_single_stepsTrace_of_isSingle his.1 hmt_steps hmon
+      (no_trap_of_singleProcessPartialRunsTo hpart) hsig
+  refine ⟨trivial, ?_⟩
+  rcases (hpart s' tr hs'_steps).2 with ⟨out, hterm, hpost, htr⟩ | ⟨_, hfalse⟩ | ⟨hrun, hprog⟩
+  · exact Or.inl ⟨out, (terminatedOutcome_of_isSingle his').mpr hterm, hpost, htr⟩
+  · exact False.elim hfalse
+  · exact Or.inr (Or.inr ⟨(procStatus_of_isSingle his').trans hrun,
+      mtStepU_progress_of_single his' hprog⟩)
+
+private theorem elfPartialRunsTo_of_loadState_execAt_at_sig (g : VaGranularity)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {onStop : ProcessInputs → State → Prop} {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
+      (fullStateWorldAt g s0 ∗ stopAllowed (onStop inputs)) ⊢
+        ExecAt (post inputs) img.entry)
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → SingleSigInv u → u.status = .Running → onStop inputs u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (oom inputs)) :
+    ElfPartialRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) := by
+  refine ⟨img, hparse, fun cpu _ inputs hpre _ => ?_⟩
+  have hv := hvalid inputs hpre
+  obtain ⟨s0_base, hs0_base⟩ := loadState_ok_of_valid (elfImage_parse_props hparse).1 hbrk hv
+  obtain ⟨hs0, hw_eq, _⟩ := loadState_with_cpu hs0_base cpu
+  refine ⟨_, hs0, elf_loadState_partial_adequacy_at_sig g hv.2.1.2.1.top_aligned.2
+    (rlimits_eq_default_of_valid hv) hs0 ?_
+    (fun u mu mon his hsig => hstop_part inputs u mu mon hpre his hsig)⟩
+  rw [hw_eq g]
+  exact hexec inputs s0_base hpre hs0_base
+
 /-- Whole-binary `ElfPartialRunsTo` adequacy from `ExecAt` under `stopAllowed (partialStop _)`,
-    discharging the `onStop` obligation automatically via `partialStop_to_processPartialRunsTo`. -/
+    lifting single-threaded `partialStop` across `ExclMonReady` via `MtCompat`. -/
 theorem elfPartialRunsTo_of_loadState_execAt_partialStop {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       (fullStateWorld s0 ∗ stopAllowed (partialStop (post inputs))) ⊢
-        ExecAt (post inputs) img.entry) :
-    ElfPartialRunsTo elfBytes pre post oom Program.pureMem :=
-  elfPartialRunsTo_of_loadState_execAt hparse hbrk hvalid hexec
-    (fun _ _ _ _ h => partialStop_to_processPartialRunsTo h)
+        ExecAt (post inputs) img.entry)
+    (hmon : ∀ inputs u s ms, pre inputs → partialStop (post inputs) u →
+      Steps Program.pureMem u s → IsSingleThreadOf ms s → ExclMonReady ms s) :
+    ElfPartialRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_at_sig .gib64 hparse hbrk hvalid
+    (fun inputs s0 hpre hs0 => by rw [fullStateWorldAt_gib64]; exact hexec inputs s0 hpre hs0)
+    (fun inputs u _ _ hpre his hsig _ h =>
+      partialStop_to_mt_processPartialRunsTo his hsig h (hmon inputs u · · hpre h))
 
 /-- Whole-binary `ElfPartialRunsTo` adequacy from `Reaches ... ⌜False⌝` under
-    `stopAllowed (partialStop _)`, discharging the `onStop` obligation automatically via
-    `partialStop_to_processPartialRunsTo`. -/
+    `stopAllowed (partialStop _)`, lifting single-threaded `partialStop` across `ExclMonReady`. -/
 theorem elfPartialRunsTo_of_loadState_reaches_partialStop {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hrun : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       Reaches (post inputs) img.entry
-        (fullStateWorld s0 ∗ stopAllowed (partialStop (post inputs))) (fun _ => ⌜False⌝)) :
-    ElfPartialRunsTo elfBytes pre post oom Program.pureMem :=
-  elfPartialRunsTo_of_loadState_reaches hparse hbrk hvalid hrun
-    (fun _ _ _ _ h => partialStop_to_processPartialRunsTo h)
+        (fullStateWorld s0 ∗ stopAllowed (partialStop (post inputs))) (fun _ => ⌜False⌝))
+    (hmon : ∀ inputs u s ms, pre inputs → partialStop (post inputs) u →
+      Steps Program.pureMem u s → IsSingleThreadOf ms s → ExclMonReady ms s) :
+    ElfPartialRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_partialStop hparse hbrk hvalid
+    (fun inputs s0 hpre hs0 => (hrun inputs s0 hpre hs0).to_execAt fun _ => false_elim _)
+    hmon
+
+/-- Unconditional monitor-aware whole-binary `ElfPartialRunsTo` adequacy at VA slot granularity `g`
+    from `ExecAt` with `stopAllowedMon (onStop inputs)` and zero `ExclMonReady` side-condition. -/
+theorem elfPartialRunsTo_of_loadState_execAt_mon_at (g : VaGranularity)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {onStop : ProcessInputs → Bool → State → Prop} {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
+      (fullStateWorldAt g s0 ∗ stopAllowedMon (onStop inputs)) ⊢
+        ExecAt (post inputs) img.entry)
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running → onStop inputs mon u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (oom inputs)) :
+    ElfPartialRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) := by
+  refine ⟨img, hparse, fun cpu _ inputs hpre _ => ?_⟩
+  have hv := hvalid inputs hpre
+  obtain ⟨s0_base, hs0_base⟩ := loadState_ok_of_valid (elfImage_parse_props hparse).1 hbrk hv
+  obtain ⟨hs0, hw_eq, _⟩ := loadState_with_cpu hs0_base cpu
+  refine ⟨_, hs0, elf_loadState_partial_adequacy_mon_at g hv.2.1.2.1.top_aligned.2
+    (rlimits_eq_default_of_valid hv) hs0 ?_
+    (fun u mu mon his => hstop_part inputs u mu mon hpre his)⟩
+  rw [hw_eq g]
+  exact hexec inputs s0_base hpre hs0_base
+
+/-- Unconditional monitor-aware whole-binary `ElfPartialRunsTo` adequacy at `.gib64` granularity
+    from `ExecAt` with `stopAllowedMon (onStop inputs)` and zero `ExclMonReady` side-condition. -/
+theorem elfPartialRunsTo_of_loadState_execAt_mon {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {onStop : ProcessInputs → Bool → State → Prop} {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
+      (fullStateWorld s0 ∗ stopAllowedMon (onStop inputs)) ⊢
+        ExecAt (post inputs) img.entry)
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running → onStop inputs mon u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (oom inputs)) :
+    ElfPartialRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_mon_at .gib64 hparse hbrk hvalid
+    (fun inputs s0 hpre hs0 => by rw [fullStateWorldAt_gib64]; exact hexec inputs s0 hpre hs0)
+    hstop_part
+
+/-- Unconditional monitor-aware whole-binary `ElfPartialRunsTo` adequacy at VA slot granularity `g`
+    from `Reaches ... ⌜False⌝` with `stopAllowedMon (onStop inputs)`. -/
+theorem elfPartialRunsTo_of_loadState_reaches_mon_at (g : VaGranularity)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {onStop : ProcessInputs → Bool → State → Prop} {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hrun : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
+      Reaches (post inputs) img.entry
+        (fullStateWorldAt g s0 ∗ stopAllowedMon (onStop inputs)) (fun _ => ⌜False⌝))
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running → onStop inputs mon u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (oom inputs)) :
+    ElfPartialRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_mon_at g hparse hbrk hvalid
+    (fun inputs s0 hpre hs0 => (hrun inputs s0 hpre hs0).to_execAt fun _ => false_elim _)
+    hstop_part
+
+/-- Unconditional monitor-aware whole-binary `ElfPartialRunsTo` adequacy at `.gib64` granularity
+    from `Reaches ... ⌜False⌝` with `stopAllowedMon (onStop inputs)`. -/
+theorem elfPartialRunsTo_of_loadState_reaches_mon {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {onStop : ProcessInputs → Bool → State → Prop} {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hrun : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
+      Reaches (post inputs) img.entry
+        (fullStateWorld s0 ∗ stopAllowedMon (onStop inputs)) (fun _ => ⌜False⌝))
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running → onStop inputs mon u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (oom inputs)) :
+    ElfPartialRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_mon hparse hbrk hvalid
+    (fun inputs s0 hpre hs0 => (hrun inputs s0 hpre hs0).to_execAt fun _ => false_elim _)
+    hstop_part
+
+private theorem elfPartialRunsTo_of_loadState_execAt_mon_at_sig (g : VaGranularity)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {onStop : ProcessInputs → Bool → State → Prop} {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
+      (fullStateWorldAt g s0 ∗ stopAllowedMon (onStop inputs)) ⊢
+        ExecAt (post inputs) img.entry)
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → SingleSigInv u → u.status = .Running → onStop inputs mon u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (oom inputs)) :
+    ElfPartialRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) := by
+  refine ⟨img, hparse, fun cpu _ inputs hpre _ => ?_⟩
+  have hv := hvalid inputs hpre
+  obtain ⟨s0_base, hs0_base⟩ := loadState_ok_of_valid (elfImage_parse_props hparse).1 hbrk hv
+  obtain ⟨hs0, hw_eq, _⟩ := loadState_with_cpu hs0_base cpu
+  refine ⟨_, hs0, elf_loadState_partial_adequacy_mon_at_sig g hv.2.1.2.1.top_aligned.2
+    (rlimits_eq_default_of_valid hv) hs0 ?_
+    (fun u mu mon his hsig => hstop_part inputs u mu mon hpre his hsig)⟩
+  rw [hw_eq g]
+  exact hexec inputs s0_base hpre hs0_base
+
+/-- Unconditional whole-binary `ElfPartialRunsTo` adequacy at VA slot granularity `g` from
+    `ExecAt` under `stopAllowedMon (partialStopMon _)` with zero `ExclMonReady` side-condition. -/
+theorem elfPartialRunsTo_of_loadState_execAt_partialStopMon_at (g : VaGranularity)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
+      (fullStateWorldAt g s0 ∗ stopAllowedMon (partialStopMon (post inputs))) ⊢
+        ExecAt (post inputs) img.entry) :
+    ElfPartialRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_mon_at_sig g hparse hbrk hvalid hexec
+    (fun _ _ _ _ _ his hsig _ h => partialStopMon_to_mt_processPartialRunsTo his h hsig)
+
+/-- Unconditional whole-binary `ElfPartialRunsTo` adequacy at `.gib64` granularity from
+    `ExecAt` under `stopAllowedMon (partialStopMon _)` with zero `ExclMonReady` side-condition. -/
+theorem elfPartialRunsTo_of_loadState_execAt_partialStopMon {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
+      (fullStateWorld s0 ∗ stopAllowedMon (partialStopMon (post inputs))) ⊢
+        ExecAt (post inputs) img.entry) :
+    ElfPartialRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_partialStopMon_at .gib64 hparse hbrk hvalid
+    (fun inputs s0 hpre hs0 => by rw [fullStateWorldAt_gib64]; exact hexec inputs s0 hpre hs0)
+
+/-- Unconditional whole-binary `ElfPartialRunsTo` adequacy at VA slot granularity `g` from
+    `Reaches ... ⌜False⌝` under `stopAllowedMon (partialStopMon _)` with zero `ExclMonReady`
+    side-condition. -/
+theorem elfPartialRunsTo_of_loadState_reaches_partialStopMon_at (g : VaGranularity)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hrun : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
+      Reaches (post inputs) img.entry
+        (fullStateWorldAt g s0 ∗ stopAllowedMon (partialStopMon (post inputs))) (fun _ => ⌜False⌝)) :
+    ElfPartialRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_partialStopMon_at g hparse hbrk hvalid
+    (fun inputs s0 hpre hs0 => (hrun inputs s0 hpre hs0).to_execAt fun _ => false_elim _)
+
+/-- Unconditional whole-binary `ElfPartialRunsTo` adequacy at `.gib64` granularity from
+    `Reaches ... ⌜False⌝` under `stopAllowedMon (partialStopMon _)` with zero `ExclMonReady`
+    side-condition. -/
+theorem elfPartialRunsTo_of_loadState_reaches_partialStopMon {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hrun : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
+      Reaches (post inputs) img.entry
+        (fullStateWorld s0 ∗ stopAllowedMon (partialStopMon (post inputs))) (fun _ => ⌜False⌝)) :
+    ElfPartialRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_partialStopMon hparse hbrk hvalid
+    (fun inputs s0 hpre hs0 => (hrun inputs s0 hpre hs0).to_execAt fun _ => false_elim _)
 
 /-- Direct OOM-mode whole-binary `ElfPartialRunsTo` adequacy at VA slot granularity `g` from
-    `ExecAt` with simultaneous `oomAllowed` and excused non-terminating stops (`onStop`). -/
+    `ExecAt` with simultaneous `oomAllowed` and excused non-terminating stops (`onStop`),
+    requiring zero `ExclMonReady` side-condition. -/
 theorem elfPartialRunsTo_of_loadState_execAt_oom_at (g : VaGranularity)
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
     {onStop : ProcessInputs → State → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       (oomAllowed ∗ fullStateWorldAt g s0 ∗ stopAllowed (onStop inputs)) ⊢
         ExecAt (post inputs) img.entry)
-    (hstop_part : ∀ inputs u, pre inputs → u.status = .Running → onStop inputs u →
-      ProcessPartialRunsTo Program.pureMem u (post inputs) (fun _ => True)) :
-    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem := by
-  refine ⟨img, hparse, fun inputs hpre => ?_⟩
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running → onStop inputs u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (fun _ => True)) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) := by
+  refine ⟨img, hparse, fun cpu _ inputs hpre _ => ?_⟩
   have hv := hvalid inputs hpre
-  obtain ⟨s0, hs0⟩ := loadState_ok_of_valid (elfImage_parse_props hparse).1 hbrk hv
-  exact ⟨s0, hs0, elf_loadState_partial_adequacy_oom_at g hv.2.1.2.1.top_aligned.2
-    (rlimits_eq_default_of_valid hv) hs0 (hexec inputs s0 hpre hs0) (hstop_part inputs · hpre)⟩
+  obtain ⟨s0_base, hs0_base⟩ := loadState_ok_of_valid (elfImage_parse_props hparse).1 hbrk hv
+  obtain ⟨hs0, hw_eq, _⟩ := loadState_with_cpu hs0_base cpu
+  refine ⟨_, hs0, elf_loadState_partial_adequacy_oom_at g hv.2.1.2.1.top_aligned.2
+    (rlimits_eq_default_of_valid hv) hs0 ?_
+    (fun u mu mon his => hstop_part inputs u mu mon hpre his)⟩
+  rw [hw_eq g]
+  exact hexec inputs s0_base hpre hs0_base
 
 /-- Direct OOM-mode whole-binary `ElfPartialRunsTo` adequacy at `.gib64` granularity from
     `ExecAt` with simultaneous `oomAllowed` and excused non-terminating stops. -/
@@ -1008,15 +1608,17 @@ theorem elfPartialRunsTo_of_loadState_execAt_oom
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
     {onStop : ProcessInputs → State → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       (oomAllowed ∗ fullStateWorld s0 ∗ stopAllowed (onStop inputs)) ⊢
         ExecAt (post inputs) img.entry)
-    (hstop_part : ∀ inputs u, pre inputs → u.status = .Running → onStop inputs u →
-      ProcessPartialRunsTo Program.pureMem u (post inputs) (fun _ => True)) :
-    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem :=
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running → onStop inputs u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (fun _ => True)) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
   elfPartialRunsTo_of_loadState_execAt_oom_at .gib64 hparse hbrk hvalid
     (fun inputs s0 hpre hs0 => by rw [fullStateWorldAt_gib64]; exact hexec inputs s0 hpre hs0)
     hstop_part
@@ -1027,15 +1629,17 @@ theorem elfPartialRunsTo_of_loadState_reaches_oom_at (g : VaGranularity)
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
     {onStop : ProcessInputs → State → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hrun : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       Reaches (post inputs) img.entry
         (oomAllowed ∗ fullStateWorldAt g s0 ∗ stopAllowed (onStop inputs)) (fun _ => ⌜False⌝))
-    (hstop_part : ∀ inputs u, pre inputs → u.status = .Running → onStop inputs u →
-      ProcessPartialRunsTo Program.pureMem u (post inputs) (fun _ => True)) :
-    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem :=
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running → onStop inputs u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (fun _ => True)) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
   elfPartialRunsTo_of_loadState_execAt_oom_at g hparse hbrk hvalid
     (fun inputs s0 hpre hs0 => (hrun inputs s0 hpre hs0).to_execAt fun _ => false_elim _)
     hstop_part
@@ -1046,4110 +1650,1232 @@ theorem elfPartialRunsTo_of_loadState_reaches_oom
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
     {onStop : ProcessInputs → State → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hrun : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       Reaches (post inputs) img.entry
         (oomAllowed ∗ fullStateWorld s0 ∗ stopAllowed (onStop inputs)) (fun _ => ⌜False⌝))
-    (hstop_part : ∀ inputs u, pre inputs → u.status = .Running → onStop inputs u →
-      ProcessPartialRunsTo Program.pureMem u (post inputs) (fun _ => True)) :
-    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem :=
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running → onStop inputs u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (fun _ => True)) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
   elfPartialRunsTo_of_loadState_execAt_oom hparse hbrk hvalid
     (fun inputs s0 hpre hs0 => (hrun inputs s0 hpre hs0).to_execAt fun _ => false_elim _)
     hstop_part
+
+private theorem elfPartialRunsTo_of_loadState_execAt_oom_at_sig (g : VaGranularity)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {onStop : ProcessInputs → State → Prop}
+    {cpuPre : CpuProfile → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
+      (oomAllowed ∗ fullStateWorldAt g s0 ∗ stopAllowed (onStop inputs)) ⊢
+        ExecAt (post inputs) img.entry)
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → SingleSigInv u → u.status = .Running → onStop inputs u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (fun _ => True)) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) := by
+  refine ⟨img, hparse, fun cpu _ inputs hpre _ => ?_⟩
+  have hv := hvalid inputs hpre
+  obtain ⟨s0_base, hs0_base⟩ := loadState_ok_of_valid (elfImage_parse_props hparse).1 hbrk hv
+  obtain ⟨hs0, hw_eq, _⟩ := loadState_with_cpu hs0_base cpu
+  refine ⟨_, hs0, elf_loadState_partial_adequacy_oom_at_sig g hv.2.1.2.1.top_aligned.2
+    (rlimits_eq_default_of_valid hv) hs0 ?_
+    (fun u mu mon his hsig => hstop_part inputs u mu mon hpre his hsig)⟩
+  rw [hw_eq g]
+  exact hexec inputs s0_base hpre hs0_base
 
 /-- Direct OOM-mode whole-binary `ElfPartialRunsTo` adequacy at VA slot granularity `g` from
     `ExecAt` under simultaneous `oomAllowed` and `stopAllowed (partialStop _)`. -/
 theorem elfPartialRunsTo_of_loadState_execAt_oom_partialStop_at (g : VaGranularity)
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       (oomAllowed ∗ fullStateWorldAt g s0 ∗ stopAllowed (partialStop (post inputs))) ⊢
-        ExecAt (post inputs) img.entry) :
-    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem :=
-  elfPartialRunsTo_of_loadState_execAt_oom_at g hparse hbrk hvalid hexec
-    (fun _ _ _ _ h => partialStop_to_processPartialRunsTo h)
+        ExecAt (post inputs) img.entry)
+    (hmon : ∀ inputs u s ms, pre inputs →
+      partialStop (post inputs) u →
+      Steps Program.pureMem u s → IsSingleThreadOf ms s → ExclMonReady ms s) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_oom_at_sig g hparse hbrk hvalid hexec
+    (fun inputs u _ _ hpre his hsig _ h =>
+      partialStop_to_mt_processPartialRunsTo his hsig h (hmon inputs u · · hpre h))
 
 /-- Direct OOM-mode whole-binary `ElfPartialRunsTo` adequacy at `.gib64` granularity from
     `ExecAt` under simultaneous `oomAllowed` and `stopAllowed (partialStop _)`. -/
 theorem elfPartialRunsTo_of_loadState_execAt_oom_partialStop
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       (oomAllowed ∗ fullStateWorld s0 ∗ stopAllowed (partialStop (post inputs))) ⊢
-        ExecAt (post inputs) img.entry) :
-    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem :=
-  elfPartialRunsTo_of_loadState_execAt_oom hparse hbrk hvalid hexec
-    (fun _ _ _ _ h => partialStop_to_processPartialRunsTo h)
+        ExecAt (post inputs) img.entry)
+    (hmon : ∀ inputs u s ms, pre inputs →
+      partialStop (post inputs) u →
+      Steps Program.pureMem u s → IsSingleThreadOf ms s → ExclMonReady ms s) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_oom_partialStop_at .gib64 hparse hbrk hvalid
+    (fun inputs s0 hpre hs0 => by rw [fullStateWorldAt_gib64]; exact hexec inputs s0 hpre hs0)
+    hmon
 
 /-- Direct OOM-mode whole-binary `ElfPartialRunsTo` adequacy at VA slot granularity `g` from
     `Reaches ... ⌜False⌝` under simultaneous `oomAllowed` and `stopAllowed (partialStop _)`. -/
 theorem elfPartialRunsTo_of_loadState_reaches_oom_partialStop_at (g : VaGranularity)
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hrun : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       Reaches (post inputs) img.entry
         (oomAllowed ∗ fullStateWorldAt g s0 ∗ stopAllowed (partialStop (post inputs)))
-        (fun _ => ⌜False⌝)) :
-    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem :=
-  elfPartialRunsTo_of_loadState_reaches_oom_at g hparse hbrk hvalid hrun
-    (fun _ _ _ _ h => partialStop_to_processPartialRunsTo h)
+        (fun _ => ⌜False⌝))
+    (hmon : ∀ inputs u s ms, pre inputs →
+      partialStop (post inputs) u →
+      Steps Program.pureMem u s → IsSingleThreadOf ms s → ExclMonReady ms s) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_oom_partialStop_at g hparse hbrk hvalid
+    (fun inputs s0 hpre hs0 => (hrun inputs s0 hpre hs0).to_execAt fun _ => false_elim _)
+    hmon
 
 /-- Direct OOM-mode whole-binary `ElfPartialRunsTo` adequacy at `.gib64` granularity from
     `Reaches ... ⌜False⌝` under simultaneous `oomAllowed` and `stopAllowed (partialStop _)`. -/
 theorem elfPartialRunsTo_of_loadState_reaches_oom_partialStop
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hrun : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       Reaches (post inputs) img.entry
         (oomAllowed ∗ fullStateWorld s0 ∗ stopAllowed (partialStop (post inputs)))
-        (fun _ => ⌜False⌝)) :
-    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem :=
-  elfPartialRunsTo_of_loadState_reaches_oom hparse hbrk hvalid hrun
-    (fun _ _ _ _ h => partialStop_to_processPartialRunsTo h)
+        (fun _ => ⌜False⌝))
+    (hmon : ∀ inputs u s ms, pre inputs →
+      partialStop (post inputs) u →
+      Steps Program.pureMem u s → IsSingleThreadOf ms s → ExclMonReady ms s) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_oom_partialStop hparse hbrk hvalid
+    (fun inputs s0 hpre hs0 => (hrun inputs s0 hpre hs0).to_execAt fun _ => false_elim _)
+    hmon
 
-/-- AArch64 `AtomSep.elfPartialRunsTo_and_inv`: add a state-only `always` to a whole-binary
-    `ElfPartialRunsTo` proof (for example one from `elfPartialRunsTo_of_loadState_reaches_partialStop`)
-    from an inductive invariant `Inv inputs` that holds at every loaded initial state and is
-    preserved by `Step prog`. -/
+/-- Direct OOM-mode monitor-aware whole-binary `ElfPartialRunsTo` adequacy at VA slot granularity `g`
+    from `ExecAt` with simultaneous `oomAllowed` and `stopAllowedMon (onStop inputs)`, requiring
+    zero `ExclMonReady` side-condition. -/
+theorem elfPartialRunsTo_of_loadState_execAt_oom_mon_at (g : VaGranularity)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {onStop : ProcessInputs → Bool → State → Prop}
+    {cpuPre : CpuProfile → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
+      (oomAllowed ∗ fullStateWorldAt g s0 ∗ stopAllowedMon (onStop inputs)) ⊢
+        ExecAt (post inputs) img.entry)
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running → onStop inputs mon u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (fun _ => True)) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) := by
+  refine ⟨img, hparse, fun cpu _ inputs hpre _ => ?_⟩
+  have hv := hvalid inputs hpre
+  obtain ⟨s0_base, hs0_base⟩ := loadState_ok_of_valid (elfImage_parse_props hparse).1 hbrk hv
+  obtain ⟨hs0, hw_eq, _⟩ := loadState_with_cpu hs0_base cpu
+  refine ⟨_, hs0, elf_loadState_partial_adequacy_oom_mon_at g hv.2.1.2.1.top_aligned.2
+    (rlimits_eq_default_of_valid hv) hs0 ?_
+    (fun u mu mon his => hstop_part inputs u mu mon hpre his)⟩
+  rw [hw_eq g]
+  exact hexec inputs s0_base hpre hs0_base
+
+/-- Direct OOM-mode monitor-aware whole-binary `ElfPartialRunsTo` adequacy at `.gib64` granularity
+    from `ExecAt` with simultaneous `oomAllowed` and `stopAllowedMon (onStop inputs)`. -/
+theorem elfPartialRunsTo_of_loadState_execAt_oom_mon
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {onStop : ProcessInputs → Bool → State → Prop}
+    {cpuPre : CpuProfile → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
+      (oomAllowed ∗ fullStateWorld s0 ∗ stopAllowedMon (onStop inputs)) ⊢
+        ExecAt (post inputs) img.entry)
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running → onStop inputs mon u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (fun _ => True)) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_oom_mon_at .gib64 hparse hbrk hvalid
+    (fun inputs s0 hpre hs0 => by rw [fullStateWorldAt_gib64]; exact hexec inputs s0 hpre hs0)
+    hstop_part
+
+/-- Direct OOM-mode monitor-aware whole-binary `ElfPartialRunsTo` adequacy at VA slot granularity `g`
+    from `Reaches ... ⌜False⌝` with simultaneous `oomAllowed` and `stopAllowedMon (onStop inputs)`. -/
+theorem elfPartialRunsTo_of_loadState_reaches_oom_mon_at (g : VaGranularity)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {onStop : ProcessInputs → Bool → State → Prop}
+    {cpuPre : CpuProfile → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hrun : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
+      Reaches (post inputs) img.entry
+        (oomAllowed ∗ fullStateWorldAt g s0 ∗ stopAllowedMon (onStop inputs)) (fun _ => ⌜False⌝))
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running → onStop inputs mon u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (fun _ => True)) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_oom_mon_at g hparse hbrk hvalid
+    (fun inputs s0 hpre hs0 => (hrun inputs s0 hpre hs0).to_execAt fun _ => false_elim _)
+    hstop_part
+
+/-- Direct OOM-mode monitor-aware whole-binary `ElfPartialRunsTo` adequacy at `.gib64` granularity
+    from `Reaches ... ⌜False⌝` with simultaneous `oomAllowed` and `stopAllowedMon (onStop inputs)`. -/
+theorem elfPartialRunsTo_of_loadState_reaches_oom_mon
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {onStop : ProcessInputs → Bool → State → Prop}
+    {cpuPre : CpuProfile → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hrun : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
+      Reaches (post inputs) img.entry
+        (oomAllowed ∗ fullStateWorld s0 ∗ stopAllowedMon (onStop inputs)) (fun _ => ⌜False⌝))
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running → onStop inputs mon u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (fun _ => True)) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_oom_mon hparse hbrk hvalid
+    (fun inputs s0 hpre hs0 => (hrun inputs s0 hpre hs0).to_execAt fun _ => false_elim _)
+    hstop_part
+
+private theorem elfPartialRunsTo_of_loadState_execAt_oom_mon_at_sig (g : VaGranularity)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {onStop : ProcessInputs → Bool → State → Prop}
+    {cpuPre : CpuProfile → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
+      (oomAllowed ∗ fullStateWorldAt g s0 ∗ stopAllowedMon (onStop inputs)) ⊢
+        ExecAt (post inputs) img.entry)
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → SingleSigInv u → u.status = .Running → onStop inputs mon u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (fun _ => True)) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) := by
+  refine ⟨img, hparse, fun cpu _ inputs hpre _ => ?_⟩
+  have hv := hvalid inputs hpre
+  obtain ⟨s0_base, hs0_base⟩ := loadState_ok_of_valid (elfImage_parse_props hparse).1 hbrk hv
+  obtain ⟨hs0, hw_eq, _⟩ := loadState_with_cpu hs0_base cpu
+  refine ⟨_, hs0, elf_loadState_partial_adequacy_oom_mon_at_sig g hv.2.1.2.1.top_aligned.2
+    (rlimits_eq_default_of_valid hv) hs0 ?_
+    (fun u mu mon his hsig => hstop_part inputs u mu mon hpre his hsig)⟩
+  rw [hw_eq g]
+  exact hexec inputs s0_base hpre hs0_base
+
+/-- Unconditional OOM-mode whole-binary `ElfPartialRunsTo` adequacy at VA slot granularity `g` from
+    `ExecAt` under simultaneous `oomAllowed` and `stopAllowedMon (partialStopMon _)` with zero
+    `ExclMonReady` side-condition. -/
+theorem elfPartialRunsTo_of_loadState_execAt_oom_partialStopMon_at (g : VaGranularity)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {cpuPre : CpuProfile → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
+      (oomAllowed ∗ fullStateWorldAt g s0 ∗ stopAllowedMon (partialStopMon (post inputs))) ⊢
+        ExecAt (post inputs) img.entry) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_oom_mon_at_sig g hparse hbrk hvalid hexec
+    (fun _ _ _ _ _ his hsig _ h => partialStopMon_to_mt_processPartialRunsTo his h hsig)
+
+/-- Unconditional OOM-mode whole-binary `ElfPartialRunsTo` adequacy at `.gib64` granularity from
+    `ExecAt` under simultaneous `oomAllowed` and `stopAllowedMon (partialStopMon _)` with zero
+    `ExclMonReady` side-condition. -/
+theorem elfPartialRunsTo_of_loadState_execAt_oom_partialStopMon
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {cpuPre : CpuProfile → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
+      (oomAllowed ∗ fullStateWorld s0 ∗ stopAllowedMon (partialStopMon (post inputs))) ⊢
+        ExecAt (post inputs) img.entry) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_oom_partialStopMon_at .gib64 hparse hbrk hvalid
+    (fun inputs s0 hpre hs0 => by rw [fullStateWorldAt_gib64]; exact hexec inputs s0 hpre hs0)
+
+/-- Unconditional OOM-mode whole-binary `ElfPartialRunsTo` adequacy at VA slot granularity `g` from
+    `Reaches ... ⌜False⌝` under simultaneous `oomAllowed` and `stopAllowedMon (partialStopMon _)`
+    with zero `ExclMonReady` side-condition. -/
+theorem elfPartialRunsTo_of_loadState_reaches_oom_partialStopMon_at (g : VaGranularity)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {cpuPre : CpuProfile → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hrun : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
+      Reaches (post inputs) img.entry
+        (oomAllowed ∗ fullStateWorldAt g s0 ∗ stopAllowedMon (partialStopMon (post inputs)))
+        (fun _ => ⌜False⌝)) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_oom_partialStopMon_at g hparse hbrk hvalid
+    (fun inputs s0 hpre hs0 => (hrun inputs s0 hpre hs0).to_execAt fun _ => false_elim _)
+
+/-- Unconditional OOM-mode whole-binary `ElfPartialRunsTo` adequacy at `.gib64` granularity from
+    `Reaches ... ⌜False⌝` under simultaneous `oomAllowed` and `stopAllowedMon (partialStopMon _)`
+    with zero `ExclMonReady` side-condition. -/
+theorem elfPartialRunsTo_of_loadState_reaches_oom_partialStopMon
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {cpuPre : CpuProfile → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hrun : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
+      Reaches (post inputs) img.entry
+        (oomAllowed ∗ fullStateWorld s0 ∗ stopAllowedMon (partialStopMon (post inputs)))
+        (fun _ => ⌜False⌝)) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_oom_partialStopMon hparse hbrk hvalid
+    (fun inputs s0 hpre hs0 => (hrun inputs s0 hpre hs0).to_execAt fun _ => false_elim _)
+
+/-- Whole-binary `ElfPartialRunsTo` adequacy at VA slot granularity `g` from `ExecAt`, exposing
+    `cpu`, `cpuPre cpu`, `cpu.AuxvConsistent inputs.init.auxv`, and persistent
+    `cpuProfileOwn s0.cpu`. -/
+theorem elfPartialRunsTo_of_loadState_execAt_at_cpu (g : VaGranularity)
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {onStop : ProcessInputs → State → Prop} {oom : ProcessInputs → MtState → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hexec : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      (fullStateWorldAt g s0 ∗ cpuProfileOwn s0.cpu ∗ stopAllowed (onStop inputs)) ⊢
+        ExecAt (post inputs) img.entry)
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running → onStop inputs u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (oom inputs)) :
+    ElfPartialRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) := by
+  refine ⟨img, hparse, fun cpu hcpu inputs hpre hauxv => ?_⟩
+  have hv := hvalid inputs hpre
+  obtain ⟨s0, hs0⟩ := loadState_ok_of_valid (elfImage_parse_props hparse).1 hbrk hv cpu
+  exact ⟨s0, hs0, elf_loadState_partial_adequacy_at_cpu g hv.2.1.2.1.top_aligned.2
+    (rlimits_eq_default_of_valid hv) hs0 (hexec cpu inputs s0 hcpu hpre hauxv hs0)
+    (fun u mu mon his => hstop_part inputs u mu mon hpre his)⟩
+
+/-- Whole-binary `ElfPartialRunsTo` adequacy at `.gib64` granularity from `ExecAt`, exposing
+    `cpu`, `cpuPre cpu`, `cpu.AuxvConsistent`, and `cpuProfileOwn s0.cpu`. -/
+theorem elfPartialRunsTo_of_loadState_execAt_cpu
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {onStop : ProcessInputs → State → Prop} {oom : ProcessInputs → MtState → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hexec : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      (fullStateWorld s0 ∗ cpuProfileOwn s0.cpu ∗ stopAllowed (onStop inputs)) ⊢
+        ExecAt (post inputs) img.entry)
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running → onStop inputs u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (oom inputs)) :
+    ElfPartialRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_at_cpu .gib64 cpuPre hparse hbrk hvalid
+    (fun cpu inputs s0 hcpu hpre hauxv hs0 => by
+      rw [fullStateWorldAt_gib64]; exact hexec cpu inputs s0 hcpu hpre hauxv hs0)
+    hstop_part
+
+/-- Whole-binary `ElfPartialRunsTo` adequacy at VA slot granularity `g` from `Reaches ... ⌜False⌝`,
+    exposing `cpu`, `cpuPre cpu`, `cpu.AuxvConsistent`, and `cpuProfileOwn s0.cpu`. -/
+theorem elfPartialRunsTo_of_loadState_reaches_at_cpu (g : VaGranularity)
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {onStop : ProcessInputs → State → Prop} {oom : ProcessInputs → MtState → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hrun : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      Reaches (post inputs) img.entry
+        (fullStateWorldAt g s0 ∗ cpuProfileOwn s0.cpu ∗ stopAllowed (onStop inputs))
+        (fun _ => ⌜False⌝))
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running → onStop inputs u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (oom inputs)) :
+    ElfPartialRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_at_cpu g cpuPre hparse hbrk hvalid
+    (fun cpu inputs s0 hcpu hpre hauxv hs0 =>
+      (hrun cpu inputs s0 hcpu hpre hauxv hs0).to_execAt fun _ => false_elim _)
+    hstop_part
+
+/-- Whole-binary `ElfPartialRunsTo` adequacy at `.gib64` granularity from `Reaches ... ⌜False⌝`,
+    exposing `cpu`, `cpuPre cpu`, `cpu.AuxvConsistent`, and `cpuProfileOwn s0.cpu`. -/
+theorem elfPartialRunsTo_of_loadState_reaches_cpu
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {onStop : ProcessInputs → State → Prop} {oom : ProcessInputs → MtState → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hrun : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      Reaches (post inputs) img.entry
+        (fullStateWorld s0 ∗ cpuProfileOwn s0.cpu ∗ stopAllowed (onStop inputs))
+        (fun _ => ⌜False⌝))
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running → onStop inputs u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (oom inputs)) :
+    ElfPartialRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_reaches_at_cpu .gib64 cpuPre hparse hbrk hvalid
+    (fun cpu inputs s0 hcpu hpre hauxv hs0 => by
+      rw [fullStateWorldAt_gib64]; exact hrun cpu inputs s0 hcpu hpre hauxv hs0)
+    hstop_part
+
+theorem elfPartialRunsTo_of_loadState_execAt_at_cpu_sig (g : VaGranularity)
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {oom : ProcessInputs → MtState → Prop} {onStop : ProcessInputs → State → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hexec : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      (fullStateWorldAt g s0 ∗ cpuProfileOwn s0.cpu ∗ stopAllowed (onStop inputs)) ⊢
+        ExecAt (post inputs) img.entry)
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → SingleSigInv u → u.status = .Running → onStop inputs u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (oom inputs)) :
+    ElfPartialRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) := by
+  refine ⟨img, hparse, fun cpu hcpu inputs hpre hauxv => ?_⟩
+  have hv := hvalid inputs hpre
+  obtain ⟨s0, hs0⟩ := loadState_ok_of_valid (elfImage_parse_props hparse).1 hbrk hv cpu
+  exact ⟨s0, hs0, elf_loadState_partial_adequacy_at_cpu_sig g hv.2.1.2.1.top_aligned.2
+    (rlimits_eq_default_of_valid hv) hs0 (hexec cpu inputs s0 hcpu hpre hauxv hs0)
+    (fun u mu mon his hsig => hstop_part inputs u mu mon hpre his hsig)⟩
+
+/-- Whole-binary `ElfPartialRunsTo` adequacy from `ExecAt` with `stopAllowed (partialStop _)`,
+    exposing `cpu`, `cpuPre cpu`, `cpu.AuxvConsistent`, and `cpuProfileOwn s0.cpu`. -/
+theorem elfPartialRunsTo_of_loadState_execAt_partialStop_cpu
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hexec : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      (fullStateWorld s0 ∗ cpuProfileOwn s0.cpu ∗ stopAllowed (partialStop (post inputs))) ⊢
+        ExecAt (post inputs) img.entry)
+    (hmon : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running →
+      partialStop (post inputs) u →
+      ∀ s ms, Steps Program.pureMem u s → IsSingleThreadOf ms s → ExclMonReady ms s) :
+    ElfPartialRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_at_cpu_sig .gib64 cpuPre hparse hbrk hvalid
+    (fun cpu inputs s0 hcpu hpre hauxv hs0 => by
+      rw [fullStateWorldAt_gib64]; exact hexec cpu inputs s0 hcpu hpre hauxv hs0)
+    (fun inputs u mu mon hpre his hsig hrun hpart =>
+      partialStop_to_mt_processPartialRunsTo his hsig hpart (hmon inputs u mu mon hpre his hrun hpart))
+
+/-- Whole-binary `ElfPartialRunsTo` adequacy from `Reaches ... ⌜False⌝` with
+    `stopAllowed (partialStop _)`, exposing `cpu`, `cpuPre cpu`, `cpu.AuxvConsistent`, and
+    `cpuProfileOwn s0.cpu`. -/
+theorem elfPartialRunsTo_of_loadState_reaches_partialStop_cpu
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hrun : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      Reaches (post inputs) img.entry
+        (fullStateWorld s0 ∗ cpuProfileOwn s0.cpu ∗ stopAllowed (partialStop (post inputs)))
+        (fun _ => ⌜False⌝))
+    (hmon : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running →
+      partialStop (post inputs) u →
+      ∀ s ms, Steps Program.pureMem u s → IsSingleThreadOf ms s → ExclMonReady ms s) :
+    ElfPartialRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_partialStop_cpu cpuPre hparse hbrk hvalid
+    (fun cpu inputs s0 hcpu hpre hauxv hs0 =>
+      (hrun cpu inputs s0 hcpu hpre hauxv hs0).to_execAt fun _ => false_elim _)
+    hmon
+
+/-- Monitor-aware whole-binary `ElfPartialRunsTo` adequacy at VA slot granularity `g` from
+    `ExecAt`, exposing `cpu`, `cpuPre cpu`, `cpu.AuxvConsistent`, and `cpuProfileOwn s0.cpu`. -/
+theorem elfPartialRunsTo_of_loadState_execAt_mon_at_cpu (g : VaGranularity)
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {onStop : ProcessInputs → Bool → State → Prop} {oom : ProcessInputs → MtState → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hexec : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      (fullStateWorldAt g s0 ∗ cpuProfileOwn s0.cpu ∗ stopAllowedMon (onStop inputs)) ⊢
+        ExecAt (post inputs) img.entry)
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running → onStop inputs mon u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (oom inputs)) :
+    ElfPartialRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) := by
+  refine ⟨img, hparse, fun cpu hcpu inputs hpre hauxv => ?_⟩
+  have hv := hvalid inputs hpre
+  obtain ⟨s0, hs0⟩ := loadState_ok_of_valid (elfImage_parse_props hparse).1 hbrk hv cpu
+  exact ⟨s0, hs0, elf_loadState_partial_adequacy_mon_at_cpu g hv.2.1.2.1.top_aligned.2
+    (rlimits_eq_default_of_valid hv) hs0 (hexec cpu inputs s0 hcpu hpre hauxv hs0)
+    (fun u mu mon his => hstop_part inputs u mu mon hpre his)⟩
+
+/-- Monitor-aware whole-binary `ElfPartialRunsTo` adequacy at `.gib64` granularity from `ExecAt`,
+    exposing `cpu`, `cpuPre cpu`, `cpu.AuxvConsistent`, and `cpuProfileOwn s0.cpu`. -/
+theorem elfPartialRunsTo_of_loadState_execAt_mon_cpu
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {onStop : ProcessInputs → Bool → State → Prop} {oom : ProcessInputs → MtState → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hexec : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      (fullStateWorld s0 ∗ cpuProfileOwn s0.cpu ∗ stopAllowedMon (onStop inputs)) ⊢
+        ExecAt (post inputs) img.entry)
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running → onStop inputs mon u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (oom inputs)) :
+    ElfPartialRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_mon_at_cpu .gib64 cpuPre hparse hbrk hvalid
+    (fun cpu inputs s0 hcpu hpre hauxv hs0 => by
+      rw [fullStateWorldAt_gib64]; exact hexec cpu inputs s0 hcpu hpre hauxv hs0)
+    hstop_part
+
+/-- Monitor-aware whole-binary `ElfPartialRunsTo` adequacy at VA slot granularity `g` from
+    `Reaches ... ⌜False⌝`, exposing `cpu`, `cpuPre cpu`, `cpu.AuxvConsistent`, and
+    `cpuProfileOwn s0.cpu`. -/
+theorem elfPartialRunsTo_of_loadState_reaches_mon_at_cpu (g : VaGranularity)
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {onStop : ProcessInputs → Bool → State → Prop} {oom : ProcessInputs → MtState → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hrun : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      Reaches (post inputs) img.entry
+        (fullStateWorldAt g s0 ∗ cpuProfileOwn s0.cpu ∗ stopAllowedMon (onStop inputs))
+        (fun _ => ⌜False⌝))
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running → onStop inputs mon u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (oom inputs)) :
+    ElfPartialRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_mon_at_cpu g cpuPre hparse hbrk hvalid
+    (fun cpu inputs s0 hcpu hpre hauxv hs0 =>
+      (hrun cpu inputs s0 hcpu hpre hauxv hs0).to_execAt fun _ => false_elim _)
+    hstop_part
+
+/-- Monitor-aware whole-binary `ElfPartialRunsTo` adequacy at `.gib64` granularity from
+    `Reaches ... ⌜False⌝`, exposing `cpu`, `cpuPre cpu`, `cpu.AuxvConsistent`, and
+    `cpuProfileOwn s0.cpu`. -/
+theorem elfPartialRunsTo_of_loadState_reaches_mon_cpu
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {onStop : ProcessInputs → Bool → State → Prop} {oom : ProcessInputs → MtState → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hrun : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      Reaches (post inputs) img.entry
+        (fullStateWorld s0 ∗ cpuProfileOwn s0.cpu ∗ stopAllowedMon (onStop inputs))
+        (fun _ => ⌜False⌝))
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running → onStop inputs mon u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (oom inputs)) :
+    ElfPartialRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_reaches_mon_at_cpu .gib64 cpuPre hparse hbrk hvalid
+    (fun cpu inputs s0 hcpu hpre hauxv hs0 => by
+      rw [fullStateWorldAt_gib64]; exact hrun cpu inputs s0 hcpu hpre hauxv hs0)
+    hstop_part
+
+theorem elfPartialRunsTo_of_loadState_execAt_mon_at_cpu_sig (g : VaGranularity)
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {oom : ProcessInputs → MtState → Prop} {onStop : ProcessInputs → Bool → State → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hexec : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      (fullStateWorldAt g s0 ∗ cpuProfileOwn s0.cpu ∗ stopAllowedMon (onStop inputs)) ⊢
+        ExecAt (post inputs) img.entry)
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → SingleSigInv u → u.status = .Running → onStop inputs mon u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (oom inputs)) :
+    ElfPartialRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) := by
+  refine ⟨img, hparse, fun cpu hcpu inputs hpre hauxv => ?_⟩
+  have hv := hvalid inputs hpre
+  obtain ⟨s0, hs0⟩ := loadState_ok_of_valid (elfImage_parse_props hparse).1 hbrk hv cpu
+  exact ⟨s0, hs0, elf_loadState_partial_adequacy_mon_at_cpu_sig g hv.2.1.2.1.top_aligned.2
+    (rlimits_eq_default_of_valid hv) hs0 (hexec cpu inputs s0 hcpu hpre hauxv hs0)
+    (fun u mu mon his hsig => hstop_part inputs u mu mon hpre his hsig)⟩
+
+/-- Monitor-aware `ElfPartialRunsTo` adequacy at VA slot granularity `g` from `ExecAt` with
+    `stopAllowedMon (partialStopMon _)`, exposing `cpu`, `cpuPre cpu`, `cpu.AuxvConsistent`,
+    and `cpuProfileOwn s0.cpu`. -/
+theorem elfPartialRunsTo_of_loadState_execAt_partialStopMon_at_cpu (g : VaGranularity)
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hexec : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      (fullStateWorldAt g s0 ∗ cpuProfileOwn s0.cpu ∗
+        stopAllowedMon (partialStopMon (post inputs))) ⊢
+        ExecAt (post inputs) img.entry) :
+    ElfPartialRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_mon_at_cpu_sig g cpuPre hparse hbrk hvalid hexec
+    (fun _ _ _ _ _ his hsig _ h => partialStopMon_to_mt_processPartialRunsTo his h hsig)
+
+/-- Monitor-aware `ElfPartialRunsTo` adequacy at `.gib64` granularity from `ExecAt` with
+    `stopAllowedMon (partialStopMon _)`, exposing `cpu`, `cpuPre cpu`, `cpu.AuxvConsistent`,
+    and `cpuProfileOwn s0.cpu`. -/
+theorem elfPartialRunsTo_of_loadState_execAt_partialStopMon_cpu
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hexec : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      (fullStateWorld s0 ∗ cpuProfileOwn s0.cpu ∗
+        stopAllowedMon (partialStopMon (post inputs))) ⊢
+        ExecAt (post inputs) img.entry) :
+    ElfPartialRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_partialStopMon_at_cpu .gib64 cpuPre hparse hbrk hvalid
+    (fun cpu inputs s0 hcpu hpre hauxv hs0 => by
+      rw [fullStateWorldAt_gib64]; exact hexec cpu inputs s0 hcpu hpre hauxv hs0)
+
+/-- Monitor-aware `ElfPartialRunsTo` adequacy at VA slot granularity `g` from
+    `Reaches ... ⌜False⌝` with `stopAllowedMon (partialStopMon _)`, exposing `cpu`,
+    `cpuPre cpu`, `cpu.AuxvConsistent`, and `cpuProfileOwn s0.cpu`. -/
+theorem elfPartialRunsTo_of_loadState_reaches_partialStopMon_at_cpu (g : VaGranularity)
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hrun : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      Reaches (post inputs) img.entry
+        (fullStateWorldAt g s0 ∗ cpuProfileOwn s0.cpu ∗
+          stopAllowedMon (partialStopMon (post inputs)))
+        (fun _ => ⌜False⌝)) :
+    ElfPartialRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_partialStopMon_at_cpu g cpuPre hparse hbrk hvalid
+    (fun cpu inputs s0 hcpu hpre hauxv hs0 =>
+      (hrun cpu inputs s0 hcpu hpre hauxv hs0).to_execAt fun _ => false_elim _)
+
+/-- Monitor-aware `ElfPartialRunsTo` adequacy at `.gib64` granularity from
+    `Reaches ... ⌜False⌝` with `stopAllowedMon (partialStopMon _)`, exposing `cpu`,
+    `cpuPre cpu`, `cpu.AuxvConsistent`, and `cpuProfileOwn s0.cpu`. -/
+theorem elfPartialRunsTo_of_loadState_reaches_partialStopMon_cpu
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hrun : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      Reaches (post inputs) img.entry
+        (fullStateWorld s0 ∗ cpuProfileOwn s0.cpu ∗
+          stopAllowedMon (partialStopMon (post inputs)))
+        (fun _ => ⌜False⌝)) :
+    ElfPartialRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_reaches_partialStopMon_at_cpu .gib64 cpuPre hparse hbrk hvalid
+    (fun cpu inputs s0 hcpu hpre hauxv hs0 => by
+      rw [fullStateWorldAt_gib64]; exact hrun cpu inputs s0 hcpu hpre hauxv hs0)
+
+/-- Unconditional OOM-mode whole-binary `ElfPartialRunsTo` adequacy at VA slot granularity `g`
+    from `ExecAt`, exposing `cpu`, `cpuPre cpu`, `cpu.AuxvConsistent`, and `cpuProfileOwn s0.cpu`. -/
+theorem elfPartialRunsTo_of_loadState_execAt_oom_at_cpu (g : VaGranularity)
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {onStop : ProcessInputs → State → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hexec : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      (oomAllowed ∗ fullStateWorldAt g s0 ∗ cpuProfileOwn s0.cpu ∗
+        stopAllowed (onStop inputs)) ⊢
+        ExecAt (post inputs) img.entry)
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running → onStop inputs u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (fun _ => True)) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) := by
+  refine ⟨img, hparse, fun cpu hcpu inputs hpre hauxv => ?_⟩
+  have hv := hvalid inputs hpre
+  obtain ⟨s0, hs0⟩ := loadState_ok_of_valid (elfImage_parse_props hparse).1 hbrk hv cpu
+  exact ⟨s0, hs0, elf_loadState_partial_adequacy_oom_at_cpu g hv.2.1.2.1.top_aligned.2
+    (rlimits_eq_default_of_valid hv) hs0 (hexec cpu inputs s0 hcpu hpre hauxv hs0)
+    (fun u mu mon his => hstop_part inputs u mu mon hpre his)⟩
+
+/-- Unconditional OOM-mode whole-binary `ElfPartialRunsTo` adequacy at `.gib64` granularity from
+    `ExecAt`, exposing `cpu`, `cpuPre cpu`, `cpu.AuxvConsistent`, and `cpuProfileOwn s0.cpu`. -/
+theorem elfPartialRunsTo_of_loadState_execAt_oom_cpu
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {onStop : ProcessInputs → State → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hexec : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      (oomAllowed ∗ fullStateWorld s0 ∗ cpuProfileOwn s0.cpu ∗
+        stopAllowed (onStop inputs)) ⊢
+        ExecAt (post inputs) img.entry)
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running → onStop inputs u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (fun _ => True)) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_oom_at_cpu .gib64 cpuPre hparse hbrk hvalid
+    (fun cpu inputs s0 hcpu hpre hauxv hs0 => by
+      rw [fullStateWorldAt_gib64]; exact hexec cpu inputs s0 hcpu hpre hauxv hs0)
+    hstop_part
+
+/-- Unconditional OOM-mode whole-binary `ElfPartialRunsTo` adequacy at VA slot granularity `g`
+    from `Reaches ... ⌜False⌝`, exposing `cpu`, `cpuPre cpu`, `cpu.AuxvConsistent`, and
+    `cpuProfileOwn s0.cpu`. -/
+theorem elfPartialRunsTo_of_loadState_reaches_oom_at_cpu (g : VaGranularity)
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {onStop : ProcessInputs → State → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hrun : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      Reaches (post inputs) img.entry
+        (oomAllowed ∗ fullStateWorldAt g s0 ∗ cpuProfileOwn s0.cpu ∗ stopAllowed (onStop inputs))
+        (fun _ => ⌜False⌝))
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running → onStop inputs u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (fun _ => True)) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_oom_at_cpu g cpuPre hparse hbrk hvalid
+    (fun cpu inputs s0 hcpu hpre hauxv hs0 =>
+      (hrun cpu inputs s0 hcpu hpre hauxv hs0).to_execAt fun _ => false_elim _)
+    hstop_part
+
+/-- Unconditional OOM-mode whole-binary `ElfPartialRunsTo` adequacy at `.gib64` granularity from
+    `Reaches ... ⌜False⌝`, exposing `cpu`, `cpuPre cpu`, `cpu.AuxvConsistent`, and
+    `cpuProfileOwn s0.cpu`. -/
+theorem elfPartialRunsTo_of_loadState_reaches_oom_cpu
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {onStop : ProcessInputs → State → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hrun : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      Reaches (post inputs) img.entry
+        (oomAllowed ∗ fullStateWorld s0 ∗ cpuProfileOwn s0.cpu ∗ stopAllowed (onStop inputs))
+        (fun _ => ⌜False⌝))
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running → onStop inputs u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (fun _ => True)) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_reaches_oom_at_cpu .gib64 cpuPre hparse hbrk hvalid
+    (fun cpu inputs s0 hcpu hpre hauxv hs0 => by
+      rw [fullStateWorldAt_gib64]; exact hrun cpu inputs s0 hcpu hpre hauxv hs0)
+    hstop_part
+
+theorem elfPartialRunsTo_of_loadState_execAt_oom_at_cpu_sig (g : VaGranularity)
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {onStop : ProcessInputs → State → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hexec : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      (oomAllowed ∗ fullStateWorldAt g s0 ∗ cpuProfileOwn s0.cpu ∗ stopAllowed (onStop inputs)) ⊢
+        ExecAt (post inputs) img.entry)
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → SingleSigInv u → u.status = .Running → onStop inputs u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (fun _ => True)) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) := by
+  refine ⟨img, hparse, fun cpu hcpu inputs hpre hauxv => ?_⟩
+  have hv := hvalid inputs hpre
+  obtain ⟨s0, hs0⟩ := loadState_ok_of_valid (elfImage_parse_props hparse).1 hbrk hv cpu
+  exact ⟨s0, hs0, elf_loadState_partial_adequacy_oom_at_cpu_sig g hv.2.1.2.1.top_aligned.2
+    (rlimits_eq_default_of_valid hv) hs0 (hexec cpu inputs s0 hcpu hpre hauxv hs0)
+    (fun u mu mon his hsig => hstop_part inputs u mu mon hpre his hsig)⟩
+
+/-- Unconditional OOM-mode `ElfPartialRunsTo` adequacy at VA slot granularity `g` from `ExecAt`
+    with `stopAllowed (partialStop _)`, exposing `cpu`, `cpuPre cpu`, `cpu.AuxvConsistent`, and
+    `cpuProfileOwn s0.cpu`. -/
+theorem elfPartialRunsTo_of_loadState_execAt_oom_partialStop_at_cpu (g : VaGranularity)
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hexec : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      (oomAllowed ∗ fullStateWorldAt g s0 ∗ cpuProfileOwn s0.cpu ∗
+        stopAllowed (partialStop (post inputs))) ⊢
+        ExecAt (post inputs) img.entry)
+    (hmon : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running →
+      partialStop (post inputs) u →
+      ∀ s ms, Steps Program.pureMem u s → IsSingleThreadOf ms s → ExclMonReady ms s) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_oom_at_cpu_sig g cpuPre hparse hbrk hvalid hexec
+    (fun inputs u mu mon hpre his hsig hrun hpart =>
+      partialStop_to_mt_processPartialRunsTo his hsig hpart (hmon inputs u mu mon hpre his hrun hpart))
+
+/-- Unconditional OOM-mode `ElfPartialRunsTo` adequacy at `.gib64` granularity from `ExecAt` with
+    `stopAllowed (partialStop _)`, exposing `cpu`, `cpuPre cpu`, `cpu.AuxvConsistent`, and
+    `cpuProfileOwn s0.cpu`. -/
+theorem elfPartialRunsTo_of_loadState_execAt_oom_partialStop_cpu
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hexec : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      (oomAllowed ∗ fullStateWorld s0 ∗ cpuProfileOwn s0.cpu ∗
+        stopAllowed (partialStop (post inputs))) ⊢
+        ExecAt (post inputs) img.entry)
+    (hmon : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running →
+      partialStop (post inputs) u →
+      ∀ s ms, Steps Program.pureMem u s → IsSingleThreadOf ms s → ExclMonReady ms s) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_oom_partialStop_at_cpu .gib64 cpuPre hparse hbrk hvalid
+    (fun cpu inputs s0 hcpu hpre hauxv hs0 => by
+      rw [fullStateWorldAt_gib64]; exact hexec cpu inputs s0 hcpu hpre hauxv hs0)
+    hmon
+
+/-- Unconditional OOM-mode `ElfPartialRunsTo` adequacy at VA slot granularity `g` from
+    `Reaches ... ⌜False⌝` with `stopAllowed (partialStop _)`, exposing `cpu`, `cpuPre cpu`,
+    `cpu.AuxvConsistent`, and `cpuProfileOwn s0.cpu`. -/
+theorem elfPartialRunsTo_of_loadState_reaches_oom_partialStop_at_cpu (g : VaGranularity)
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hrun : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      Reaches (post inputs) img.entry
+        (oomAllowed ∗ fullStateWorldAt g s0 ∗ cpuProfileOwn s0.cpu ∗
+          stopAllowed (partialStop (post inputs)))
+        (fun _ => ⌜False⌝))
+    (hmon : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running →
+      partialStop (post inputs) u →
+      ∀ s ms, Steps Program.pureMem u s → IsSingleThreadOf ms s → ExclMonReady ms s) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_oom_partialStop_at_cpu g cpuPre hparse hbrk hvalid
+    (fun cpu inputs s0 hcpu hpre hauxv hs0 =>
+      (hrun cpu inputs s0 hcpu hpre hauxv hs0).to_execAt fun _ => false_elim _)
+    hmon
+
+/-- Unconditional OOM-mode `ElfPartialRunsTo` adequacy at `.gib64` granularity from
+    `Reaches ... ⌜False⌝` with `stopAllowed (partialStop _)`, exposing `cpu`, `cpuPre cpu`,
+    `cpu.AuxvConsistent`, and `cpuProfileOwn s0.cpu`. -/
+theorem elfPartialRunsTo_of_loadState_reaches_oom_partialStop_cpu
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hrun : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      Reaches (post inputs) img.entry
+        (oomAllowed ∗ fullStateWorld s0 ∗ cpuProfileOwn s0.cpu ∗
+          stopAllowed (partialStop (post inputs)))
+        (fun _ => ⌜False⌝))
+    (hmon : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running →
+      partialStop (post inputs) u →
+      ∀ s ms, Steps Program.pureMem u s → IsSingleThreadOf ms s → ExclMonReady ms s) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_reaches_oom_partialStop_at_cpu .gib64 cpuPre hparse hbrk hvalid
+    (fun cpu inputs s0 hcpu hpre hauxv hs0 => by
+      rw [fullStateWorldAt_gib64]; exact hrun cpu inputs s0 hcpu hpre hauxv hs0)
+    hmon
+
+/-- Unconditional OOM-mode monitor-aware whole-binary `ElfPartialRunsTo` adequacy at VA slot
+    granularity `g` from `ExecAt`, exposing `cpu`, `cpuPre cpu`, `cpu.AuxvConsistent`, and
+    `cpuProfileOwn s0.cpu`. -/
+theorem elfPartialRunsTo_of_loadState_execAt_oom_mon_at_cpu (g : VaGranularity)
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {onStop : ProcessInputs → Bool → State → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hexec : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      (oomAllowed ∗ fullStateWorldAt g s0 ∗ cpuProfileOwn s0.cpu ∗
+        stopAllowedMon (onStop inputs)) ⊢
+        ExecAt (post inputs) img.entry)
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running → onStop inputs mon u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (fun _ => True)) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) := by
+  refine ⟨img, hparse, fun cpu hcpu inputs hpre hauxv => ?_⟩
+  have hv := hvalid inputs hpre
+  obtain ⟨s0, hs0⟩ := loadState_ok_of_valid (elfImage_parse_props hparse).1 hbrk hv cpu
+  exact ⟨s0, hs0, elf_loadState_partial_adequacy_oom_mon_at_cpu g hv.2.1.2.1.top_aligned.2
+    (rlimits_eq_default_of_valid hv) hs0 (hexec cpu inputs s0 hcpu hpre hauxv hs0)
+    (fun u mu mon his => hstop_part inputs u mu mon hpre his)⟩
+
+/-- Unconditional OOM-mode monitor-aware whole-binary `ElfPartialRunsTo` adequacy at `.gib64`
+    granularity from `ExecAt`, exposing `cpu`, `cpuPre cpu`, `cpu.AuxvConsistent`, and
+    `cpuProfileOwn s0.cpu`. -/
+theorem elfPartialRunsTo_of_loadState_execAt_oom_mon_cpu
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {onStop : ProcessInputs → Bool → State → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hexec : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      (oomAllowed ∗ fullStateWorld s0 ∗ cpuProfileOwn s0.cpu ∗
+        stopAllowedMon (onStop inputs)) ⊢
+        ExecAt (post inputs) img.entry)
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running → onStop inputs mon u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (fun _ => True)) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_oom_mon_at_cpu .gib64 cpuPre hparse hbrk hvalid
+    (fun cpu inputs s0 hcpu hpre hauxv hs0 => by
+      rw [fullStateWorldAt_gib64]; exact hexec cpu inputs s0 hcpu hpre hauxv hs0)
+    hstop_part
+
+/-- Unconditional OOM-mode monitor-aware whole-binary `ElfPartialRunsTo` adequacy at VA slot
+    granularity `g` from `Reaches ... ⌜False⌝`, exposing `cpu`, `cpuPre cpu`,
+    `cpu.AuxvConsistent`, and `cpuProfileOwn s0.cpu`. -/
+theorem elfPartialRunsTo_of_loadState_reaches_oom_mon_at_cpu (g : VaGranularity)
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {onStop : ProcessInputs → Bool → State → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hrun : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      Reaches (post inputs) img.entry
+        (oomAllowed ∗ fullStateWorldAt g s0 ∗ cpuProfileOwn s0.cpu ∗
+          stopAllowedMon (onStop inputs))
+        (fun _ => ⌜False⌝))
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running → onStop inputs mon u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (fun _ => True)) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_oom_mon_at_cpu g cpuPre hparse hbrk hvalid
+    (fun cpu inputs s0 hcpu hpre hauxv hs0 =>
+      (hrun cpu inputs s0 hcpu hpre hauxv hs0).to_execAt fun _ => false_elim _)
+    hstop_part
+
+/-- Unconditional OOM-mode monitor-aware whole-binary `ElfPartialRunsTo` adequacy at `.gib64`
+    granularity from `Reaches ... ⌜False⌝`, exposing `cpu`, `cpuPre cpu`, `cpu.AuxvConsistent`,
+    and `cpuProfileOwn s0.cpu`. -/
+theorem elfPartialRunsTo_of_loadState_reaches_oom_mon_cpu
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {onStop : ProcessInputs → Bool → State → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hrun : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      Reaches (post inputs) img.entry
+        (oomAllowed ∗ fullStateWorld s0 ∗ cpuProfileOwn s0.cpu ∗
+          stopAllowedMon (onStop inputs))
+        (fun _ => ⌜False⌝))
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → u.status = .Running → onStop inputs mon u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (fun _ => True)) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_reaches_oom_mon_at_cpu .gib64 cpuPre hparse hbrk hvalid
+    (fun cpu inputs s0 hcpu hpre hauxv hs0 => by
+      rw [fullStateWorldAt_gib64]; exact hrun cpu inputs s0 hcpu hpre hauxv hs0)
+    hstop_part
+
+theorem elfPartialRunsTo_of_loadState_execAt_oom_mon_at_cpu_sig (g : VaGranularity)
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {onStop : ProcessInputs → Bool → State → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hexec : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      (oomAllowed ∗ fullStateWorldAt g s0 ∗ cpuProfileOwn s0.cpu ∗
+        stopAllowedMon (onStop inputs)) ⊢
+        ExecAt (post inputs) img.entry)
+    (hstop_part : ∀ inputs (u : State) (mu : MtState) (mon : Bool),
+      pre inputs → IsSingleThreadMonOf mu u mon → SingleSigInv u → u.status = .Running → onStop inputs mon u →
+      ProcessPartialRunsTo Program.pureMem mu (post inputs) (fun _ => True)) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) := by
+  refine ⟨img, hparse, fun cpu hcpu inputs hpre hauxv => ?_⟩
+  have hv := hvalid inputs hpre
+  obtain ⟨s0, hs0⟩ := loadState_ok_of_valid (elfImage_parse_props hparse).1 hbrk hv cpu
+  exact ⟨s0, hs0, elf_loadState_partial_adequacy_oom_mon_at_cpu_sig g hv.2.1.2.1.top_aligned.2
+    (rlimits_eq_default_of_valid hv) hs0 (hexec cpu inputs s0 hcpu hpre hauxv hs0)
+    (fun u mu mon his hsig => hstop_part inputs u mu mon hpre his hsig)⟩
+
+/-- Unconditional OOM-mode `ElfPartialRunsTo` adequacy at VA slot granularity `g` from `ExecAt`
+    under simultaneous `oomAllowed` and `stopAllowedMon (partialStopMon _)`, exposing `cpu`,
+    `cpuPre cpu`, `cpu.AuxvConsistent`, and `cpuProfileOwn s0.cpu`. -/
+theorem elfPartialRunsTo_of_loadState_execAt_oom_partialStopMon_at_cpu (g : VaGranularity)
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hexec : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      (oomAllowed ∗ fullStateWorldAt g s0 ∗ cpuProfileOwn s0.cpu ∗
+        stopAllowedMon (partialStopMon (post inputs))) ⊢
+        ExecAt (post inputs) img.entry) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_oom_mon_at_cpu_sig g cpuPre hparse hbrk hvalid hexec
+    (fun _ _ _ _ _ his hsig _ h => partialStopMon_to_mt_processPartialRunsTo his h hsig)
+
+/-- Unconditional OOM-mode `ElfPartialRunsTo` adequacy at `.gib64` granularity from `ExecAt`
+    under simultaneous `oomAllowed` and `stopAllowedMon (partialStopMon _)`, exposing `cpu`,
+    `cpuPre cpu`, `cpu.AuxvConsistent`, and `cpuProfileOwn s0.cpu`. -/
+theorem elfPartialRunsTo_of_loadState_execAt_oom_partialStopMon_cpu
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hexec : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      (oomAllowed ∗ fullStateWorld s0 ∗ cpuProfileOwn s0.cpu ∗
+        stopAllowedMon (partialStopMon (post inputs))) ⊢
+        ExecAt (post inputs) img.entry) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_oom_partialStopMon_at_cpu .gib64 cpuPre hparse hbrk hvalid
+    (fun cpu inputs s0 hcpu hpre hauxv hs0 => by
+      rw [fullStateWorldAt_gib64]; exact hexec cpu inputs s0 hcpu hpre hauxv hs0)
+
+/-- Unconditional OOM-mode `ElfPartialRunsTo` adequacy at VA slot granularity `g` from
+    `Reaches ... ⌜False⌝` under simultaneous `oomAllowed` and `stopAllowedMon (partialStopMon _)`,
+    exposing `cpu`, `cpuPre cpu`, `cpu.AuxvConsistent`, and `cpuProfileOwn s0.cpu`. -/
+theorem elfPartialRunsTo_of_loadState_reaches_oom_partialStopMon_at_cpu (g : VaGranularity)
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hrun : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      Reaches (post inputs) img.entry
+        (oomAllowed ∗ fullStateWorldAt g s0 ∗ cpuProfileOwn s0.cpu ∗
+          stopAllowedMon (partialStopMon (post inputs)))
+        (fun _ => ⌜False⌝)) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_execAt_oom_partialStopMon_at_cpu g cpuPre hparse hbrk hvalid
+    (fun cpu inputs s0 hcpu hpre hauxv hs0 =>
+      (hrun cpu inputs s0 hcpu hpre hauxv hs0).to_execAt fun _ => false_elim _)
+
+/-- Unconditional OOM-mode `ElfPartialRunsTo` adequacy at `.gib64` granularity from
+    `Reaches ... ⌜False⌝` under simultaneous `oomAllowed` and `stopAllowedMon (partialStopMon _)`,
+    exposing `cpu`, `cpuPre cpu`, `cpu.AuxvConsistent`, and `cpuProfileOwn s0.cpu`. -/
+theorem elfPartialRunsTo_of_loadState_reaches_oom_partialStopMon_cpu
+    (cpuPre : CpuProfile → Prop)
+    {elfBytes : List (BitVec 8)} {img : ElfImage}
+    {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    (hparse : ElfImage.parse elfBytes = .ok img)
+    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
+    (hvalid : ∀ inputs, pre inputs → inputs.Valid)
+    (hrun : ∀ cpu inputs s0, cpuPre cpu → pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      img.loadState inputs cpu = .ok s0 →
+      Reaches (post inputs) img.entry
+        (oomAllowed ∗ fullStateWorld s0 ∗ cpuProfileOwn s0.cpu ∗
+          stopAllowedMon (partialStopMon (post inputs)))
+        (fun _ => ⌜False⌝)) :
+    ElfPartialRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
+  elfPartialRunsTo_of_loadState_reaches_oom_partialStopMon_at_cpu .gib64 cpuPre hparse hbrk hvalid
+    (fun cpu inputs s0 hcpu hpre hauxv hs0 => by
+      rw [fullStateWorldAt_gib64]; exact hrun cpu inputs s0 hcpu hpre hauxv hs0)
+
+private theorem inv_of_mtStepsTrace {prog : Program} {Inv : MtState → Prop}
+    (hstep : ∀ ms ms', Inv ms → MtStepU prog ms ms' → Inv ms')
+    {ms0 ms : MtState} {tr : List Effect} (hs : MtStepsTrace prog ms0 ms tr) (h0 : Inv ms0) :
+    Inv ms := by
+  induction hs with
+  | refl _ => exact h0
+  | step h1 _ ih => exact ih (hstep _ _ h0 ⟨_, h1⟩)
+
+private theorem mtStepReachesTrace_untraced {prog : Program}
+    {done : MtState → Prop} {ms : MtState} {tr : List Effect}
+    (h : MtStepReachesTrace prog (fun ms' _ => done ms') ms tr) (tr' : List Effect) :
+    MtStepReachesTrace prog (fun ms' _ => done ms') ms tr' := by
+  induction h generalizing tr' with
+  | here hd => exact MtStepReachesTrace.here hd
+  | step hrun hprog _ ih =>
+    exact MtStepReachesTrace.step hrun hprog fun tid ms' hs' => ih tid ms' hs' _
+
+/-- Add a state-only `always` to a whole-binary unified `ElfPartialRunsTo` proof from an inductive
+    invariant `Inv inputs` holding at every loaded initial state and preserved by `MtStepU prog`. -/
 theorem elfPartialRunsTo_always_of_inv {elfBytes : List (BitVec 8)}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop} {prog : Program}
+    {oom : ProcessInputs → MtState → Prop} {prog : Program}
     {tracePost : ProcessInputs → ProcessOutcome → List Effect → Prop}
-    {always₀ : ProcessInputs → State → List Effect → Prop}
-    {Inv always : ProcessInputs → State → Prop}
-    (h : ElfPartialRunsTo elfBytes pre post oom prog tracePost always₀)
-    (h0 : ∀ img inputs s0, ElfImage.parse elfBytes = .ok img → pre inputs →
-      img.loadState inputs = .ok s0 → Inv inputs s0)
-    (hstep : ∀ inputs s s', Inv inputs s → Step prog s s' → Inv inputs s')
-    (himp : ∀ inputs s, Inv inputs s → always inputs s) :
-    ElfPartialRunsTo elfBytes pre post oom prog tracePost (fun inputs s _ => always inputs s) :=
-  AtomSep.elfPartialRunsTo_and_inv arm64MachineOpLaws h h0 hstep himp
+    {always₀ : ProcessInputs → MtState → List Effect → Prop}
+    {cpuPre : CpuProfile → Prop}
+    {Inv always : ProcessInputs → MtState → Prop}
+    (h : ElfPartialRunsTo elfBytes pre post oom prog tracePost always₀ cpuPre)
+    (h0 : ∀ {cpu : CpuProfile} img inputs s0, ElfImage.parse elfBytes = .ok img → pre inputs →
+      img.loadState inputs cpu = .ok s0 → Inv inputs (MtState.ofSingle s0))
+    (hstep : ∀ inputs ms ms', Inv inputs ms → MtStepU prog ms ms' → Inv inputs ms')
+    (himp : ∀ inputs ms, Inv inputs ms → always inputs ms) :
+    ElfPartialRunsTo elfBytes pre post oom prog tracePost
+      (fun inputs ms _ => always inputs ms) cpuPre := by
+  obtain ⟨img, hparse, hrun⟩ := h
+  refine ⟨img, hparse, fun cpu hcpu inputs hpre hauxv => ?_⟩
+  obtain ⟨s0, hload, hpart⟩ := hrun cpu hcpu inputs hpre hauxv
+  have hinv0 : Inv inputs (MtState.ofSingle s0) := h0 img inputs s0 hparse hpre hload
+  refine ⟨s0, hload, fun ms tr hsteps =>
+    ⟨himp inputs ms (inv_of_mtStepsTrace (hstep inputs) hsteps hinv0), (hpart ms tr hsteps).2⟩⟩
 
-/-- AArch64 `AtomSep.elfPartialRunsTo_and_responsive`: add state-only `Responsive` at every
-    reachable point to a whole-binary `ElfPartialRunsTo` proof, from an inductive invariant and,
-    at every invariant state, demonic reachability (`StepReachesTrace` from the empty trace) of
-    `requestHandled s req` for each request `req` accepted by `requestReady s`. -/
+/-- Add state-only `Responsive` at every reachable point to a whole-binary unified
+    `ElfPartialRunsTo` proof, from an inductive invariant and per-request demonic reachability
+    (`MtStepReachesTrace` from the empty trace). -/
 theorem elfPartialRunsTo_responsive_of_reaches {elfBytes : List (BitVec 8)}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop} {prog : Program}
+    {oom : ProcessInputs → MtState → Prop} {prog : Program}
     {tracePost : ProcessInputs → ProcessOutcome → List Effect → Prop}
-    {always₀ : ProcessInputs → State → List Effect → Prop}
-    {Inv : ProcessInputs → State → Prop} {Request : Type}
-    {requestReady : State → Request → Prop} {requestHandled : State → Request → State → Prop}
-    (h : ElfPartialRunsTo elfBytes pre post oom prog tracePost always₀)
-    (h0 : ∀ img inputs s0, ElfImage.parse elfBytes = .ok img → pre inputs →
-      img.loadState inputs = .ok s0 → Inv inputs s0)
-    (hstep : ∀ inputs s s', Inv inputs s → Step prog s s' → Inv inputs s')
-    (hresp : ∀ inputs s, Inv inputs s → ∀ req, requestReady s req →
-      StepReachesTrace prog (fun s' _ => requestHandled s req s') s []) :
+    {always₀ : ProcessInputs → MtState → List Effect → Prop}
+    {cpuPre : CpuProfile → Prop}
+    {Inv : ProcessInputs → MtState → Prop} {Request : Type}
+    {requestReady : MtState → Request → Prop} {requestHandled : MtState → Request → MtState → Prop}
+    (h : ElfPartialRunsTo elfBytes pre post oom prog tracePost always₀ cpuPre)
+    (h0 : ∀ {cpu : CpuProfile} img inputs s0, ElfImage.parse elfBytes = .ok img → pre inputs →
+      img.loadState inputs cpu = .ok s0 → Inv inputs (MtState.ofSingle s0))
+    (hstep : ∀ inputs ms ms', Inv inputs ms → MtStepU prog ms ms' → Inv inputs ms')
+    (hresp : ∀ inputs ms, Inv inputs ms → ∀ req, requestReady ms req →
+      MtStepReachesTrace prog (fun ms' _ => requestHandled ms req ms') ms []) :
     ElfPartialRunsTo elfBytes pre post oom prog tracePost
-      (fun _ => Responsive prog (fun s _ req => requestReady s req)
-        (fun s _ req s' _ => requestHandled s req s')) :=
-  AtomSep.elfPartialRunsTo_and_responsive arm64MachineOpLaws h h0 hstep hresp
+      (fun _ => Responsive prog (fun ms _ req => requestReady ms req)
+        (fun ms _ req ms' _ => requestHandled ms req ms')) cpuPre := by
+  obtain ⟨img, hparse, hrun⟩ := h
+  refine ⟨img, hparse, fun cpu hcpu inputs hpre hauxv => ?_⟩
+  obtain ⟨s0, hload, hpart⟩ := hrun cpu hcpu inputs hpre hauxv
+  have hinv0 : Inv inputs (MtState.ofSingle s0) := h0 img inputs s0 hparse hpre hload
+  refine ⟨s0, hload, fun ms tr hsteps => ⟨fun req hr =>
+    mtStepReachesTrace_untraced
+      (hresp inputs ms (inv_of_mtStepsTrace (hstep inputs) hsteps hinv0) req hr) tr,
+    (hpart ms tr hsteps).2⟩⟩
 
 /-! ### Physical-Memory Shift Simulation (`processRunsTo_of_physMem_shift`, `elfRunsTo_universal_of_budgeted`) -/
 
-private def PhysMemInv (f : State → State) : Prop :=
-  ∀ s n, f (s.setPhysMemAvail n) = (f s).setPhysMemAvail n
-
-private def SvcSimRel (rel : Syscall.SyscallRel) : Prop :=
-  ∀ s1 s1' m2, rel s1 s1' →
-    (s1'.status = .OutOfMemory ∧
-      (m2 ≤ s1.physMemAvail →
-        ∃ s2', rel (s1.setPhysMemAvail m2) s2' ∧ s2'.status = .OutOfMemory)) ∨
-    ∃ s2', rel (s1.setPhysMemAvail m2) s2' ∧
-      (s2'.status = .OutOfMemory ∨
-        ∃ m2', s2' = s1'.setPhysMemAvail m2' ∧
-          ∀ delta, s1.physMemAvail = m2 + delta → s1'.physMemAvail = m2' + delta)
-
-private theorem setPhysMemAvail_idem (s : State) (m n : Nat) :
-    (s.setPhysMemAvail m).setPhysMemAvail n = s.setPhysMemAvail n := rfl
-
-private theorem setPhysMemAvail_self (s : State) :
-    s.setPhysMemAvail s.physMemAvail = s := rfl
-
-private theorem physMemInv_physMemAvail {f : State → State} (hf : PhysMemInv f) (s : State) :
-    (f s).physMemAvail = s.physMemAvail := by
-  have h := congrArg CpuState.physMemAvail (hf s s.physMemAvail)
-  simpa [CpuState.setPhysMemAvail, CpuState.physMemAvail] using h
-
-private theorem svcSimRel_of_physMemInv {f : State → State} (hf : PhysMemInv f) :
-    SvcSimRel (SvcRel.ofFn f) := by
-  intro s1 s1' m2 h
-  rw [SvcRel.ofFn] at h
-  subst h
-  refine Or.inr ⟨f (s1.setPhysMemAvail m2), rfl, Or.inr ⟨m2, hf s1 m2, ?_⟩⟩
-  intro delta hdelta
-  rw [physMemInv_physMemAvail hf s1, hdelta]
-
-private theorem setPhysMemAvail_readReg64 (s : State) (n : Nat) (r : Reg) :
-    (s.setPhysMemAvail n).readReg64 r = s.readReg64 r := rfl
-private theorem setPhysMemAvail_readReg32 (s : State) (n : Nat) (r : Reg) :
-    (s.setPhysMemAvail n).readReg32 r = s.readReg32 r := rfl
-private theorem setPhysMemAvail_readReg (s : State) (n : Nat) (w : Width) (r : Reg) :
-    (s.setPhysMemAvail n).readReg w r = s.readReg w r := rfl
-private theorem setPhysMemAvail_readVReg128_fn (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).readVReg128 = s.readVReg128 := rfl
-private theorem setPhysMemAvail_readVReg64 (s : State) (n : Nat) (i : BitVec 5) :
-    (s.setPhysMemAvail n).readVReg64 i = s.readVReg64 i := rfl
-private theorem setPhysMemAvail_readVReg32 (s : State) (n : Nat) (i : BitVec 5) :
-    (s.setPhysMemAvail n).readVReg32 i = s.readVReg32 i := rfl
-private theorem setPhysMemAvail_readVReg16 (s : State) (n : Nat) (i : BitVec 5) :
-    (s.setPhysMemAvail n).readVReg16 i = s.readVReg16 i := rfl
-private theorem setPhysMemAvail_getSigAction (s : State) (n : Nat) (sig : BitVec 32) :
-    (s.setPhysMemAvail n).getSigAction sig = s.getSigAction sig := rfl
-private theorem setPhysMemAvail_exclWillFail (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).exclWillFail = s.exclWillFail := rfl
-private theorem setPhysMemAvail_checkRegSPAligned (s : State) (n : Nat) (r : Reg) :
-    checkRegSPAligned (s.setPhysMemAvail n) r = checkRegSPAligned s r := rfl
-private theorem setPhysMemAvail_checkAddrSPAligned (s : State) (n : Nat) (a : AddrMode) :
-    checkAddrSPAligned (s.setPhysMemAvail n) a = checkAddrSPAligned s a := rfl
-private theorem setPhysMemAvail_evalAddrMode (s : State) (n : Nat) (a : AddrMode) :
-    evalAddrMode (s.setPhysMemAvail n) a = evalAddrMode s a := rfl
-private theorem setPhysMemAvail_mem (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).mem = s.mem := rfl
-private theorem setPhysMemAvail_fs (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).fs = s.fs := rfl
-private theorem setPhysMemAvail_pc (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).pc = s.pc := rfl
-private theorem setPhysMemAvail_sp (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).sp = s.sp := rfl
-private theorem setPhysMemAvail_regs (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).regs = s.regs := rfl
-private theorem setPhysMemAvail_pstate (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).pstate = s.pstate := rfl
-private theorem setPhysMemAvail_fpsr (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).fpsr = s.fpsr := rfl
-private theorem setPhysMemAvail_fpcr (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).fpcr = s.fpcr := rfl
-private theorem setPhysMemAvail_tbi0 (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).tbi0 = s.tbi0 := rfl
-private theorem setPhysMemAvail_untagDataAddr (s : State) (n : Nat) (a : BitVec 64) :
-    (s.setPhysMemAvail n).untagDataAddr a = s.untagDataAddr a := rfl
-private theorem setPhysMemAvail_untagDataAddr_fn (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).untagDataAddr = s.untagDataAddr := rfl
-private theorem setPhysMemAvail_tpidrEl0 (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).tpidrEl0 = s.tpidrEl0 := rfl
-private theorem setPhysMemAvail_brkStart (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).brkStart = s.brkStart := rfl
-private theorem setPhysMemAvail_brk (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).brk = s.brk := rfl
-private theorem setPhysMemAvail_trace (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).trace = s.trace := rfl
-private theorem setPhysMemAvail_status (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).status = s.status := rfl
-private theorem setPhysMemAvail_sigAltStack (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).sigAltStack = s.sigAltStack := rfl
-private theorem setPhysMemAvail_sigMask (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).sigMask = s.sigMask := rfl
-private theorem setPhysMemAvail_sigPending (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).sigPending = s.sigPending := rfl
-private theorem setPhysMemAvail_dit (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).dit = s.dit := rfl
-private theorem setPhysMemAvail_writeReg64 (s : State) (n : Nat) (r : Reg) (v : BitVec 64) :
-    (s.setPhysMemAvail n).writeReg64 r v = (s.writeReg64 r v).setPhysMemAvail n := rfl
-private theorem setPhysMemAvail_writeReg32 (s : State) (n : Nat) (r : Reg) (v : BitVec 32) :
-    (s.setPhysMemAvail n).writeReg32 r v = (s.writeReg32 r v).setPhysMemAvail n := rfl
-private theorem setPhysMemAvail_writeReg (s : State) (n : Nat) (w : Width) (r : Reg) (v : BitVec 64) :
-    (s.setPhysMemAvail n).writeReg w r v = (s.writeReg w r v).setPhysMemAvail n := rfl
-private theorem setPhysMemAvail_writeVReg128 (s : State) (n : Nat) (i : BitVec 5) (v : BitVec 128) :
-    (s.setPhysMemAvail n).writeVReg128 i v = (s.writeVReg128 i v).setPhysMemAvail n := rfl
-private theorem setPhysMemAvail_writeVReg64 (s : State) (n : Nat) (i : BitVec 5) (v : BitVec 64) :
-    (s.setPhysMemAvail n).writeVReg64 i v = (s.writeVReg64 i v).setPhysMemAvail n := rfl
-private theorem setPhysMemAvail_writeVReg32 (s : State) (n : Nat) (i : BitVec 5) (v : BitVec 32) :
-    (s.setPhysMemAvail n).writeVReg32 i v = (s.writeVReg32 i v).setPhysMemAvail n := rfl
-private theorem setPhysMemAvail_writeVReg16 (s : State) (n : Nat) (i : BitVec 5) (v : BitVec 16) :
-    (s.setPhysMemAvail n).writeVReg16 i v = (s.writeVReg16 i v).setPhysMemAvail n := rfl
-private theorem setPhysMemAvail_advancePC (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).advancePC = s.advancePC.setPhysMemAvail n := rfl
-private theorem setPhysMemAvail_setPC (s : State) (n : Nat) (pc : BitVec 64) :
-    (s.setPhysMemAvail n).setPC pc = (s.setPC pc).setPhysMemAvail n := rfl
-private theorem setPhysMemAvail_setPState (s : State) (n : Nat) (ps : PState) :
-    (s.setPhysMemAvail n).setPState ps = (s.setPState ps).setPhysMemAvail n := rfl
-private theorem setPhysMemAvail_setFpsr (s : State) (n : Nat) (f : BitVec 32) :
-    (s.setPhysMemAvail n).setFpsr f = (s.setFpsr f).setPhysMemAvail n := rfl
-private theorem setPhysMemAvail_orFpsr (s : State) (n : Nat) (f : BitVec 32) :
-    (s.setPhysMemAvail n).orFpsr f = (s.orFpsr f).setPhysMemAvail n := rfl
-private theorem setPhysMemAvail_setFpcr (s : State) (n : Nat) (f : BitVec 32) :
-    (s.setPhysMemAvail n).setFpcr f = (s.setFpcr f).setPhysMemAvail n := rfl
-private theorem setPhysMemAvail_setMem (s : State) (n : Nat) (m : Memory) :
-    (s.setPhysMemAvail n).setMem m = (s.setMem m).setPhysMemAvail n := rfl
-private theorem setPhysMemAvail_setStatus (s : State) (n : Nat) (st : ExecStatus) :
-    (s.setPhysMemAvail n).setStatus st = (s.setStatus st).setPhysMemAvail n := rfl
-private theorem setPhysMemAvail_setBrk (s : State) (n : Nat) (b : BitVec 64) :
-    (s.setPhysMemAvail n).setBrk b = (s.setBrk b).setPhysMemAvail n := rfl
-private theorem setPhysMemAvail_setFs (s : State) (n : Nat) (fs : FsState) :
-    (s.setPhysMemAvail n).setFs fs = (s.setFs fs).setPhysMemAvail n := rfl
-private theorem setPhysMemAvail_setSigAction (s : State) (n : Nat) (sig : BitVec 32) (act : SigAction) :
-    (s.setPhysMemAvail n).setSigAction sig act = (s.setSigAction sig act).setPhysMemAvail n := rfl
-private theorem setPhysMemAvail_setSigAltStack (s : State) (n : Nat) (sas : SigAltStack) :
-    (s.setPhysMemAvail n).setSigAltStack sas = (s.setSigAltStack sas).setPhysMemAvail n := rfl
-private theorem setPhysMemAvail_setSigMask (s : State) (n : Nat) (m : BitVec 64) :
-    (s.setPhysMemAvail n).setSigMask m = (s.setSigMask m).setPhysMemAvail n := rfl
-private theorem setPhysMemAvail_setSigPending (s : State) (n : Nat) (p : BitVec 64) :
-    (s.setPhysMemAvail n).setSigPending p = (s.setSigPending p).setPhysMemAvail n := rfl
-private theorem setPhysMemAvail_setDit (s : State) (n : Nat) (d : Bool) :
-    (s.setPhysMemAvail n).setDit d = (s.setDit d).setPhysMemAvail n := rfl
-private theorem setPhysMemAvail_stepExclOracle (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).stepExclOracle = s.stepExclOracle.setPhysMemAvail n := rfl
-private theorem setPhysMemAvail_appendTrace (s : State) (n : Nat) (evs : List TraceEvent) :
-    (s.setPhysMemAvail n).appendTrace evs = (s.appendTrace evs).setPhysMemAvail n := rfl
-private theorem setPhysMemAvail_vregs (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).vregs = s.vregs := rfl
-private theorem setPhysMemAvail_exclFails (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).exclFails = s.exclFails := rfl
-private theorem setPhysMemAvail_spAligned (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).spAligned = s.spAligned := rfl
-private theorem setPhysMemAvail_readVReg128 (s : State) (n : Nat) (i : BitVec 5) :
-    (s.setPhysMemAvail n).readVReg128 i = s.readVReg128 i := rfl
-private theorem setPhysMemAvail_readReg64_fn (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).readReg64 = s.readReg64 := rfl
-private theorem setPhysMemAvail_readReg32_fn (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).readReg32 = s.readReg32 := rfl
-private theorem setPhysMemAvail_readReg_fn (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).readReg = s.readReg := rfl
-private theorem setPhysMemAvail_readVReg64_fn (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).readVReg64 = s.readVReg64 := rfl
-private theorem setPhysMemAvail_readVReg32_fn (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).readVReg32 = s.readVReg32 := rfl
-private theorem setPhysMemAvail_readVReg16_fn (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).readVReg16 = s.readVReg16 := rfl
-private theorem setPhysMemAvail_checkRegSPAligned_fn (s : State) (n : Nat) :
-    checkRegSPAligned (s.setPhysMemAvail n) = checkRegSPAligned s := rfl
-private theorem setPhysMemAvail_setPhysMemAvail (s : State) (m n : Nat) :
-    (s.setPhysMemAvail m).setPhysMemAvail n = s.setPhysMemAvail n := rfl
-private theorem ite_eq_cond {α : Sort _} (b : Bool) (t e : α) :
-    (if b = true then t else e) = cond b t e := by
-  cases b <;> rfl
-private theorem cond_setPhysMemAvail (b : Bool) (t e : State) (n : Nat) :
-    (cond b t e).setPhysMemAvail n = cond b (t.setPhysMemAvail n) (e.setPhysMemAvail n) := by
-  cases b <;> rfl
-private theorem cond_writeReg (b : Bool) (t e : State) (w : Width) (r : Reg) (v : BitVec 64) :
-    (cond b t e).writeReg w r v = cond b (t.writeReg w r v) (e.writeReg w r v) := by
-  cases b <;> rfl
-private theorem cond_advancePC (b : Bool) (t e : State) :
-    (cond b t e).advancePC = cond b t.advancePC e.advancePC := by
-  cases b <;> rfl
-private theorem ite_setPhysMemAvail {c : Prop} [Decidable c] (a b : State) (n : Nat) :
-    (if c then a else b).setPhysMemAvail n =
-      if c then a.setPhysMemAvail n else b.setPhysMemAvail n := by
-  split <;> rfl
-private theorem setPhysMemAvail_sve (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).sve = s.sve := rfl
-private theorem setPhysMemAvail_readZReg (s : State) (n : Nat) (i : BitVec 5) :
-    (s.setPhysMemAvail n).readZReg i = s.readZReg i := rfl
-private theorem setPhysMemAvail_readPReg (s : State) (n : Nat) (i : BitVec 4) :
-    (s.setPhysMemAvail n).readPReg i = s.readPReg i := rfl
-private theorem setPhysMemAvail_readFfr (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).readFfr = s.readFfr := rfl
-private theorem setPhysMemAvail_writeZReg (s : State) (n : Nat) (i : BitVec 5) (v : BitVec 2048) :
-    (s.setPhysMemAvail n).writeZReg i v = (s.writeZReg i v).setPhysMemAvail n := rfl
-private theorem setPhysMemAvail_writePReg (s : State) (n : Nat) (i : BitVec 4) (v : BitVec 256) :
-    (s.setPhysMemAvail n).writePReg i v = (s.writePReg i v).setPhysMemAvail n := rfl
-private theorem setPhysMemAvail_writeFfr (s : State) (n : Nat) (v : BitVec 256) :
-    (s.setPhysMemAvail n).writeFfr v = (s.writeFfr v).setPhysMemAvail n := rfl
-private theorem setPhysMemAvail_setSve (s : State) (n : Nat) (sve : SveState) :
-    (s.setPhysMemAvail n).setSve sve = (s.setSve sve).setPhysMemAvail n := rfl
-private theorem setPhysMemAvail_icache (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).icache = s.icache := rfl
-private theorem setPhysMemAvail_dsbIcache (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).dsbIcache = s.dsbIcache.setPhysMemAvail n := rfl
-private theorem setPhysMemAvail_isbIcache (s : State) (n : Nat) :
-    (s.setPhysMemAvail n).isbIcache = s.isbIcache.setPhysMemAvail n := rfl
-private theorem setPhysMemAvail_dcCvauLine (s : State) (n : Nat) (ea : BitVec 64) :
-    (s.setPhysMemAvail n).dcCvauLine ea = (s.dcCvauLine ea).setPhysMemAvail n := rfl
-private theorem setPhysMemAvail_icIvauLine (s : State) (n : Nat) (ea : BitVec 64) :
-    (s.setPhysMemAvail n).icIvauLine ea = (s.icIvauLine ea).setPhysMemAvail n := rfl
-private theorem setPhysMemAvail_mk (regs : RegFile) (vregs : VRegFile) (sp pc : BitVec 64)
-    (pstate : PState) (mem : Memory) (tpidrEl0 : BitVec 64) (fpsr fpcr : BitVec 32)
-    (tbi0 dit : Bool) (exclFails : List Bool) (sve : SveState) (icache : BitVec 64 → ICacheState)
-    (status : ExecStatus) (s : State) (n : Nat) :
-    (CpuState.mk regs vregs sp pc pstate mem tpidrEl0 fpsr fpcr tbi0 dit exclFails sve icache status
-      (s.setPhysMemAvail n).os) =
-    (CpuState.mk regs vregs sp pc pstate mem tpidrEl0 fpsr fpcr tbi0 dit exclFails sve icache status
-      s.os).setPhysMemAvail n := rfl
-
-private theorem simdLoadRegsUntag_setPhysMemAvail (untag : BitVec 64 → BitVec 64)
-    (sz : SimdMemSize) (m : Memory) :
-    ∀ (k : Nat) (vt : BitVec 5) (ea : BitVec 64) (s : State) (n : Nat),
-      simdLoadRegsUntag untag sz m k vt ea (s.setPhysMemAvail n) =
-        (simdLoadRegsUntag untag sz m k vt ea s).setPhysMemAvail n
-  | 0, _, _, _, _ => rfl
-  | k + 1, vt, ea, s, n => by
-    unfold simdLoadRegsUntag
-    rw [setPhysMemAvail_writeVReg128]
-    exact simdLoadRegsUntag_setPhysMemAvail untag sz m k (vt + 1#5) (ea + BitVec.ofNat 64 sz.bytes) _ n
-
-private theorem setPhysMemAvail_simdCanReadElems (s : State) (n : Nat) (elemBytes : Nat) :
-    ∀ (k : Nat) (rawEa : BitVec 64),
-      simdCanReadElems (s.setPhysMemAvail n) rawEa elemBytes k =
-        simdCanReadElems s rawEa elemBytes k
-  | 0, _ => rfl
-  | k + 1, rawEa => by
-    simp only [simdCanReadElems, setPhysMemAvail_mem, setPhysMemAvail_untagDataAddr,
-      setPhysMemAvail_simdCanReadElems s n elemBytes k]
-
-private theorem setPhysMemAvail_simdCanWriteElems (s : State) (n : Nat) (elemBytes : Nat) :
-    ∀ (k : Nat) (rawEa : BitVec 64),
-      simdCanWriteElems (s.setPhysMemAvail n) rawEa elemBytes k =
-        simdCanWriteElems s rawEa elemBytes k
-  | 0, _ => rfl
-  | k + 1, rawEa => by
-    simp only [simdCanWriteElems, setPhysMemAvail_mem, setPhysMemAvail_untagDataAddr,
-      setPhysMemAvail_simdCanWriteElems s n elemBytes k]
-
-private theorem setPhysMemAvail_simdCanReadElems_fn (s : State) (n : Nat) :
-    simdCanReadElems (s.setPhysMemAvail n) = simdCanReadElems s := by
-  funext rawEa elemBytes k; exact setPhysMemAvail_simdCanReadElems s n elemBytes k rawEa
-
-private theorem setPhysMemAvail_simdCanWriteElems_fn (s : State) (n : Nat) :
-    simdCanWriteElems (s.setPhysMemAvail n) = simdCanWriteElems s := by
-  funext rawEa elemBytes k; exact setPhysMemAvail_simdCanWriteElems s n elemBytes k rawEa
-
-private def srSetPhys (r : AsmCore.SyscallResult) (n : Nat) : AsmCore.SyscallResult :=
-  { r with os := r.os.setPhysMemAvail n }
-
-private theorem setPhysMemAvail_os (s : State) (n : Nat) : (s.setPhysMemAvail n).os = s.os.setPhysMemAvail n := rfl
-private theorem osSetPhys_fs (os : LinuxOsState) (n : Nat) : (os.setPhysMemAvail n).fs = os.fs := rfl
-private theorem osSetPhys_physMemAvail (os : LinuxOsState) (n : Nat) : (os.setPhysMemAvail n).physMemAvail = n := rfl
-private theorem osSetPhys_brk (os : LinuxOsState) (n : Nat) : (os.setPhysMemAvail n).brk = os.brk := rfl
-private theorem osSetPhys_brkStart (os : LinuxOsState) (n : Nat) : (os.setPhysMemAvail n).brkStart = os.brkStart := rfl
-private theorem osSetPhys_sigMask (os : LinuxOsState) (n : Nat) : (os.setPhysMemAvail n).sigMask = os.sigMask := rfl
-private theorem osSetPhys_sigPending (os : LinuxOsState) (n : Nat) : (os.setPhysMemAvail n).sigPending = os.sigPending := rfl
-private theorem osSetPhys_sigAltStack (os : LinuxOsState) (n : Nat) : (os.setPhysMemAvail n).sigAltStack = os.sigAltStack := rfl
-private theorem osSetPhys_rlimits (os : LinuxOsState) (n : Nat) : (os.setPhysMemAvail n).rlimits = os.rlimits := rfl
-private theorem osSetPhys_totalVm (os : LinuxOsState) (n : Nat) : (os.setPhysMemAvail n).totalVm = os.totalVm := rfl
-private theorem osSetPhys_dataVm (os : LinuxOsState) (n : Nat) : (os.setPhysMemAvail n).dataVm = os.dataVm := rfl
-private theorem osSetPhys_dataSegBytes (os : LinuxOsState) (n : Nat) : (os.setPhysMemAvail n).dataSegBytes = os.dataSegBytes := rfl
-private theorem osSetPhys_isStackByte (os : LinuxOsState) (n : Nat) : (os.setPhysMemAvail n).isStackByte = os.isStackByte := rfl
-private theorem osSetPhys_rlimitAsExceeded (os : LinuxOsState) (n add : Nat) :
-    (os.setPhysMemAvail n).rlimitAsExceeded add = os.rlimitAsExceeded add := rfl
-private theorem osSetPhys_rlimitDataExceeded (os : LinuxOsState) (n add : Nat) :
-    (os.setPhysMemAvail n).rlimitDataExceeded add = os.rlimitDataExceeded add := rfl
-private theorem osSetPhys_checkBrkDataRlimit (os : LinuxOsState) (n : Nat) (a : BitVec 64) :
-    (os.setPhysMemAvail n).checkBrkDataRlimit a = os.checkBrkDataRlimit a := rfl
-private theorem osSetPhys_getSigAction (os : LinuxOsState) (n : Nat) (sig : BitVec 32) :
-    (os.setPhysMemAvail n).getSigAction sig = os.getSigAction sig := rfl
-private theorem osSetPhys_setFs (os : LinuxOsState) (n : Nat) (fs' : FsState) :
-    (os.setPhysMemAvail n).setFs fs' = (os.setFs fs').setPhysMemAvail n := rfl
-private theorem osSetPhys_appendTrace (os : LinuxOsState) (n : Nat) (evs : List TraceEvent) :
-    (os.setPhysMemAvail n).appendTrace evs = (os.appendTrace evs).setPhysMemAvail n := rfl
-private theorem osSetPhys_fsizeExceededResult (mem : Memory) (os : LinuxOsState) (n : Nat) :
-    AsmCore.fsizeExceededResult mem (os.setPhysMemAvail n) =
-      srSetPhys (AsmCore.fsizeExceededResult mem os) n := by
-  unfold AsmCore.fsizeExceededResult
-  dsimp only [LinuxOsState.setPhysMemAvail, LinuxOsState.getSigAction]
-  split
-  · rfl
-  · split <;> rfl
-
-private theorem applySyscallResult_srSetPhys (s : State) (r : AsmCore.SyscallResult) (n : Nat) :
-    applySyscallResult (s.setPhysMemAvail n) (srSetPhys r n) =
-      (applySyscallResult s r).setPhysMemAvail n := by
-  cases r.status <;> rfl
-
-private theorem physMemInv_of_os
-    {f : AsmCore.SyscallAbi → AsmCore.SyscallArgs → Memory → LinuxOsState → AsmCore.SyscallResult}
-    (hf : ∀ args mem os n,
-      f arm64Abi args mem (os.setPhysMemAvail n) = srSetPhys (f arm64Abi args mem os) n) :
-    PhysMemInv (fun s => applySyscallResult s (f arm64Abi (arm64Args s) s.mem s.os)) := by
-  intro s n
-  have hargs : arm64Args (s.setPhysMemAvail n) = arm64Args s := rfl
-  change applySyscallResult (s.setPhysMemAvail n)
-      (f arm64Abi (arm64Args (s.setPhysMemAvail n)) s.mem (s.os.setPhysMemAvail n)) = _
-  rw [hargs, hf, applySyscallResult_srSetPhys]
-
-private theorem eq_of_ite_sr {c : Prop} [inst : Decidable c]
-    {a1 b1 a2 b2 : AsmCore.SyscallResult} {n : Nat}
-    (ht : a1 = srSetPhys a2 n) (hf : b1 = srSetPhys b2 n) :
-    (if c then a1 else b1) = srSetPhys (if c then a2 else b2) n := by
-  cases inst <;> assumption
-
-private theorem applyOpenVerdict_os_setPhysMemAvail (mem : Memory) (os : LinuxOsState) (n : Nat)
-    (v : OpenVerdict) :
-    AsmCore.applyOpenVerdict mem (os.setPhysMemAvail n) v =
-      srSetPhys (AsmCore.applyOpenVerdict mem os v) n := by
-  cases v with
-  | opened _ _ ch => cases ch <;> rfl
-  | errno _ => rfl
-  | trap _ => rfl
-
-private theorem eq_of_ite_physMem {c : Prop} [inst : Decidable c] {a1 b1 a2 b2 : State} {n : Nat}
-    (ht : a1 = a2.setPhysMemAvail n) (hf : b1 = b2.setPhysMemAvail n) :
-    (if c then a1 else b1) = (if c then a2 else b2).setPhysMemAvail n := by
-  cases inst
-  · exact hf
-  · exact ht
-
-private theorem eq_of_ite_writeReg_adv_physMem {c : Prop} [inst : Decidable c]
-    {a1 b1 a2 b2 : State} {w : Width} {r : Reg} {v1 v2 : BitVec 64} {n : Nat}
-    (hv : v1 = v2) (ht : a1 = a2.setPhysMemAvail n) (hf : b1 = b2.setPhysMemAvail n) :
-    ((if c then a1 else b1).writeReg w r v1).advancePC =
-      ((if c then a2 else b2).writeReg w r v2).advancePC.setPhysMemAvail n := by
-  subst hv
-  cases inst
-  · change (b1.writeReg w r v1).advancePC = (b2.writeReg w r v1).advancePC.setPhysMemAvail n
-    rw [hf]; rfl
-  · change (a1.writeReg w r v1).advancePC = (a2.writeReg w r v1).advancePC.setPhysMemAvail n
-    rw [ht]; rfl
-
-private theorem eq_of_ite_writeReg2_adv_physMem {c : Prop} [inst : Decidable c]
-    {a1 b1 a2 b2 : State} {w : Width} {r1 r2 : Reg} {u1 u2 v1 v2 : BitVec 64} {n : Nat}
-    (hu : u1 = u2) (hv : v1 = v2)
-    (ht : a1 = a2.setPhysMemAvail n) (hf : b1 = b2.setPhysMemAvail n) :
-    (((if c then a1 else b1).writeReg w r1 u1).writeReg w r2 v1).advancePC =
-      (((if c then a2 else b2).writeReg w r1 u2).writeReg w r2 v2).advancePC.setPhysMemAvail n := by
-  subst hu; subst hv
-  cases inst
-  · change ((b1.writeReg w r1 u1).writeReg w r2 v1).advancePC =
-      ((b2.writeReg w r1 u1).writeReg w r2 v1).advancePC.setPhysMemAvail n
-    rw [hf]; rfl
-  · change ((a1.writeReg w r1 u1).writeReg w r2 v1).advancePC =
-      ((a2.writeReg w r1 u1).writeReg w r2 v1).advancePC.setPhysMemAvail n
-    rw [ht]; rfl
-
-private theorem readIovecs_os_setPhysMemAvail (mem : Memory) (os : LinuxOsState) (n : Nat) :
-    ∀ (k : Nat) (vec : BitVec 64),
-      AsmCore.readIovecs mem (os.setPhysMemAvail n) vec k =
-        match AsmCore.readIovecs mem os vec k with
-        | .ok segs => .ok segs
-        | .error e => .error (srSetPhys e n)
-  | 0, _ => rfl
-  | k + 1, vec => by
-    unfold AsmCore.readIovecs
-    cases !mem.allPerm (·.r) vec 16
-    · simp only [Bool.false_eq_true, ↓reduceIte]
-      cases !mem.canRead vec 16
-      · simp only [Bool.false_eq_true, ↓reduceIte]
-        cases (mem.read64 (vec + 8#64)).slt 0#64
-        · simp only [Bool.false_eq_true, ↓reduceIte]
-          rw [readIovecs_os_setPhysMemAvail mem os n k (vec + 16#64)]
-          cases AsmCore.readIovecs mem os (vec + 16#64) k <;> rfl
-        · simp only [↓reduceIte]; rfl
-      · simp only [↓reduceIte]; rfl
-    · simp only [↓reduceIte]; rfl
-
-private theorem execIovLoop_os_setPhysMemAvail
-    {step : AsmCore.SyscallHandler}
-    (hstep : ∀ args mem os n,
-      step arm64Abi args mem (os.setPhysMemAvail n) = srSetPhys (step arm64Abi args mem os) n)
-    (args : AsmCore.SyscallArgs) (n : Nat) :
-    ∀ (segs : List (BitVec 64 × BitVec 64)) (mem : Memory) (os : LinuxOsState) (acc : Nat),
-      AsmCore.execIovLoop step arm64Abi args mem (os.setPhysMemAvail n) acc segs =
-        srSetPhys (AsmCore.execIovLoop step arm64Abi args mem os acc segs) n
-  | [], _, _, _ => rfl
-  | (base, len) :: rest, mem, os, acc => by
-    unfold AsmCore.execIovLoop
-    rw [hstep]
-    generalize step arm64Abi { args with a1 := base, a2 := len } mem os = r
-    cases r with
-    | mk m o st rt wr ap =>
-      cases st
-      · dsimp only [srSetPhys]
-        cases rt.slt 0#64
-        · simp only [Bool.false_eq_true, ↓reduceIte]
-          exact eq_of_ite_sr rfl (execIovLoop_os_setPhysMemAvail hstep args n rest m o _)
-        · simp only [↓reduceIte]
-          exact eq_of_ite_sr rfl rfl
-      all_goals rfl
-    all_goals rfl
-
-private theorem applySimdResult_setPhysMemAvail (s : State) (n : Nat)
-    (rd : BitVec 5) (r : Except String (BitVec 128)) :
-    applySimdResult (s.setPhysMemAvail n) rd r = (applySimdResult s rd r).setPhysMemAvail n := by
-  cases r <;> rfl
-
-private theorem applySimdSatResult_setPhysMemAvail (s : State) (n : Nat)
-    (rd : BitVec 5) (r : Except String (BitVec 128)) (f : Option (BitVec 32)) :
-    applySimdSatResult (s.setPhysMemAvail n) rd r f =
-      (applySimdSatResult s rd r f).setPhysMemAvail n := by
-  cases r <;> cases f <;> rfl
-
-private theorem physMemInv_execAddSubImm (w : Width) (op : AddSubOp) (rd rn : Reg)
-    (imm12 : BitVec 12) (shift12 : Bool) :
-    PhysMemInv (execAddSubImm w op rd rn imm12 shift12) := by
-  intro s n; dsimp only [execAddSubImm]; repeat rw [setPhysMemAvail_readReg]
-  cases (evalAddSub w op (s.readReg w rn) _ none).2 <;> rfl
-
-private theorem physMemInv_execAddSubExt (w : Width) (op : AddSubOp) (rd rn rm : Reg)
-    (ext : ExtendType) (amount : Nat) :
-    PhysMemInv (execAddSubExt w op rd rn rm ext amount) := by
-  intro s n; dsimp only [execAddSubExt]
-  repeat rw [setPhysMemAvail_readReg]
-  repeat rw [setPhysMemAvail_readReg64]
-  cases (evalAddSub w op (s.readReg w rn) _ none).2 <;> rfl
-
-private theorem physMemInv_execAddSubShift (w : Width) (op : AddSubOp) (rd rn rm : Reg)
-    (shift : ShiftType) (amount : Nat) :
-    PhysMemInv (execAddSubShift w op rd rn rm shift amount) := by
-  intro s n; dsimp only [execAddSubShift]; repeat rw [setPhysMemAvail_readReg]
-  cases (evalAddSub w op (s.readReg w rn) _ none).2 <;> rfl
-
-private theorem physMemInv_execAddSubCarry (w : Width) (op : AddSubOp) (rd rn rm : Reg) :
-    PhysMemInv (execAddSubCarry w op rd rn rm) := by
-  intro s n; dsimp only [execAddSubCarry]
-  repeat rw [setPhysMemAvail_readReg]
-  repeat rw [setPhysMemAvail_pstate]
-  cases (evalAddSub w op (s.readReg w rn) (s.readReg w rm) (some s.pstate.c)).2 <;> rfl
-
-private theorem physMemInv_execLogicalImm (w : Width) (op : LogicalOp) (rd rn : Reg)
-    (mask : BitVec 64) : PhysMemInv (execLogicalImm w op rd rn mask) := by
-  intro s n; dsimp only [execLogicalImm]
-  repeat rw [setPhysMemAvail_readReg]
-  repeat rw [setPhysMemAvail_pstate]
-  cases (evalLogical w op (s.readReg w rn) mask s.pstate).2 <;> rfl
-
-private theorem physMemInv_execLogicalShift (w : Width) (op : LogicalOp) (rd rn rm : Reg)
-    (shift : ShiftType) (amount : Nat) :
-    PhysMemInv (execLogicalShift w op rd rn rm shift amount) := by
-  intro s n; dsimp only [execLogicalShift]
-  repeat rw [setPhysMemAvail_readReg]
-  repeat rw [setPhysMemAvail_pstate]
-  cases (evalLogical w op (s.readReg w rn) _ s.pstate).2 <;> rfl
-
-private theorem physMemInv_execCondCompare (w : Width) (isSub isImm : Bool)
-    (rn : Reg) (rhs : BitVec 64) (rm : Reg) (nzcv : BitVec 4) (cond : CondCode) :
-    PhysMemInv (execCondCompare w isSub isImm rn rhs rm nzcv cond) := by
-  intro s n; dsimp only [execCondCompare]
-  repeat rw [setPhysMemAvail_pstate]
-  repeat rw [setPhysMemAvail_readReg]
-  apply eq_of_ite_physMem
-  · cases (evalAddSub w _ (s.readReg w rn) _ none).2 <;> rfl
-  · rfl
-
-private theorem physMemInv_execLdr (w : Width) (sz : MemWidth) (signed : Bool)
-    (rt : Reg) (addr : AddrMode) : PhysMemInv (execLdr w sz signed rt addr) := by
-  intro s n
-  dsimp only [execLdr]
-  rw [setPhysMemAvail_evalAddrMode, setPhysMemAvail_untagDataAddr_fn]
-  cases (evalAddrMode s addr).2 with
-  | none =>
-    simp only [ite_eq_cond]
-    simp only [cond_setPhysMemAvail, setPhysMemAvail_checkAddrSPAligned,
-      setPhysMemAvail_mem, setPhysMemAvail_setStatus, setPhysMemAvail_writeReg,
-      setPhysMemAvail_advancePC]
-  | some p =>
-    rcases p with ⟨_, _⟩
-    simp only [ite_eq_cond]
-    simp only [cond_setPhysMemAvail, setPhysMemAvail_checkAddrSPAligned,
-      setPhysMemAvail_mem, setPhysMemAvail_setStatus, setPhysMemAvail_writeReg,
-      setPhysMemAvail_writeReg64, setPhysMemAvail_advancePC]
-
-private theorem physMemInv_execStr (sz : MemWidth) (rt : Reg) (addr : AddrMode) :
-    PhysMemInv (execStr sz rt addr) := by
-  intro s n
-  dsimp only [execStr]
-  rw [setPhysMemAvail_evalAddrMode, setPhysMemAvail_untagDataAddr_fn]
-  cases (evalAddrMode s addr).2 with
-  | none =>
-    simp only [ite_eq_cond]
-    simp only [cond_setPhysMemAvail, setPhysMemAvail_checkAddrSPAligned,
-      setPhysMemAvail_mem, setPhysMemAvail_readReg64, setPhysMemAvail_setStatus,
-      setPhysMemAvail_setMem, setPhysMemAvail_advancePC]
-  | some p =>
-    rcases p with ⟨_, _⟩
-    simp only [ite_eq_cond]
-    simp only [cond_setPhysMemAvail, setPhysMemAvail_checkAddrSPAligned,
-      setPhysMemAvail_mem, setPhysMemAvail_readReg64, setPhysMemAvail_setStatus,
-      setPhysMemAvail_setMem, setPhysMemAvail_writeReg64, setPhysMemAvail_advancePC]
-
-private theorem physMemInv_execLdp (w : Width) (signed : Bool) (rt1 rt2 : Reg) (addr : AddrMode) :
-    PhysMemInv (execLdp w signed rt1 rt2 addr) := by
-  intro s n
-  dsimp only [execLdp]
-  rw [setPhysMemAvail_evalAddrMode, setPhysMemAvail_untagDataAddr_fn]
-  cases (evalAddrMode s addr).2 with
-  | none =>
-    simp only [ite_eq_cond]
-    simp only [cond_setPhysMemAvail, setPhysMemAvail_checkAddrSPAligned,
-      setPhysMemAvail_mem, setPhysMemAvail_setStatus, setPhysMemAvail_writeReg,
-      setPhysMemAvail_advancePC]
-  | some p =>
-    rcases p with ⟨_, _⟩
-    simp only [ite_eq_cond]
-    simp only [cond_setPhysMemAvail, setPhysMemAvail_checkAddrSPAligned,
-      setPhysMemAvail_mem, setPhysMemAvail_setStatus, setPhysMemAvail_writeReg,
-      setPhysMemAvail_writeReg64, setPhysMemAvail_advancePC]
-
-private theorem physMemInv_execStp (w : Width) (rt1 rt2 : Reg) (addr : AddrMode) :
-    PhysMemInv (execStp w rt1 rt2 addr) := by
-  intro s n
-  dsimp only [execStp]
-  rw [setPhysMemAvail_evalAddrMode, setPhysMemAvail_untagDataAddr_fn]
-  cases (evalAddrMode s addr).2 with
-  | none =>
-    simp only [ite_eq_cond]
-    simp only [cond_setPhysMemAvail, setPhysMemAvail_checkAddrSPAligned,
-      setPhysMemAvail_mem, setPhysMemAvail_readReg64, setPhysMemAvail_setStatus,
-      setPhysMemAvail_setMem, setPhysMemAvail_advancePC]
-  | some p =>
-    rcases p with ⟨_, _⟩
-    simp only [ite_eq_cond]
-    simp only [cond_setPhysMemAvail, setPhysMemAvail_checkAddrSPAligned,
-      setPhysMemAvail_mem, setPhysMemAvail_readReg64, setPhysMemAvail_setStatus,
-      setPhysMemAvail_setMem, setPhysMemAvail_writeReg64, setPhysMemAvail_advancePC]
-
-private theorem physMemInv_ldarStlr (sz : MemWidth) (isLoad : Bool) (rn rt : Reg) :
-    PhysMemInv (execInstPure (.ldarStlr sz isLoad rn rt)) := by
-  intro s n; dsimp only [execInstPure]
-  rw [setPhysMemAvail_checkRegSPAligned_fn, setPhysMemAvail_readReg64_fn,
-    setPhysMemAvail_untagDataAddr_fn, setPhysMemAvail_mem]
-  simp only [ite_eq_cond]
-  simp only [cond_setPhysMemAvail, setPhysMemAvail_setStatus, setPhysMemAvail_writeReg,
-    setPhysMemAvail_setMem, setPhysMemAvail_advancePC]
-
-private theorem physMemInv_ldxr (sz : MemWidth) (acq : Bool) (rn rt : Reg) :
-    PhysMemInv (execInstPure (.ldxr sz acq rn rt)) := by
-  intro s n; dsimp only [execInstPure]
-  rw [setPhysMemAvail_checkRegSPAligned_fn, setPhysMemAvail_readReg64_fn,
-    setPhysMemAvail_untagDataAddr_fn, setPhysMemAvail_mem]
-  simp only [ite_eq_cond]
-  simp only [cond_setPhysMemAvail, setPhysMemAvail_setStatus, setPhysMemAvail_writeReg,
-    setPhysMemAvail_advancePC]
-
-private theorem physMemInv_stxr (sz : MemWidth) (rel : Bool) (rs rn rt : Reg) :
-    PhysMemInv (execInstPure (.stxr sz rel rs rn rt)) := by
-  intro s n; dsimp only [execInstPure]
-  rw [setPhysMemAvail_checkRegSPAligned_fn, setPhysMemAvail_readReg64_fn,
-    setPhysMemAvail_untagDataAddr_fn, setPhysMemAvail_mem]
-  simp only [ite_eq_cond]
-  simp only [cond_setPhysMemAvail, setPhysMemAvail_exclWillFail, setPhysMemAvail_stepExclOracle,
-    setPhysMemAvail_setStatus, setPhysMemAvail_writeReg, setPhysMemAvail_setMem,
-    setPhysMemAvail_advancePC]
-
-private theorem physMemInv_ldxp (sz : MemWidth) (acq : Bool) (rn rt rt2 : Reg) :
-    PhysMemInv (execInstPure (.ldxp sz acq rn rt rt2)) := by
-  intro s n; dsimp only [execInstPure]
-  rw [setPhysMemAvail_checkRegSPAligned_fn, setPhysMemAvail_readReg64_fn,
-    setPhysMemAvail_untagDataAddr_fn, setPhysMemAvail_mem]
-  simp only [ite_eq_cond]
-  simp only [cond_setPhysMemAvail, setPhysMemAvail_setStatus, setPhysMemAvail_writeReg,
-    setPhysMemAvail_advancePC]
-
-private theorem physMemInv_stxp (sz : MemWidth) (rel : Bool) (rs rn rt rt2 : Reg) :
-    PhysMemInv (execInstPure (.stxp sz rel rs rn rt rt2)) := by
-  intro s n; dsimp only [execInstPure]
-  rw [setPhysMemAvail_checkRegSPAligned_fn, setPhysMemAvail_readReg64_fn,
-    setPhysMemAvail_untagDataAddr_fn, setPhysMemAvail_mem]
-  simp only [ite_eq_cond]
-  simp only [cond_setPhysMemAvail, setPhysMemAvail_exclWillFail, setPhysMemAvail_stepExclOracle,
-    setPhysMemAvail_setStatus, setPhysMemAvail_writeReg, setPhysMemAvail_setMem,
-    setPhysMemAvail_advancePC]
-
-private theorem physMemInv_cas (sz : MemWidth) (acq rel : Bool) (rs rn rt : Reg) :
-    PhysMemInv (execInstPure (.cas sz acq rel rs rn rt)) := by
-  intro s n; dsimp only [execInstPure]
-  rw [setPhysMemAvail_checkRegSPAligned_fn, setPhysMemAvail_readReg64_fn,
-    setPhysMemAvail_untagDataAddr_fn, setPhysMemAvail_mem]
-  simp only [ite_eq_cond]
-  simp only [cond_setPhysMemAvail, cond_writeReg, cond_advancePC,
-    setPhysMemAvail_setStatus, setPhysMemAvail_setMem, setPhysMemAvail_writeReg,
-    setPhysMemAvail_advancePC]
-
-private theorem physMemInv_casp (sz : MemWidth) (acq rel : Bool) (rs rs2 rn rt rt2 : Reg) :
-    PhysMemInv (execInstPure (.casp sz acq rel rs rs2 rn rt rt2)) := by
-  intro s n; dsimp only [execInstPure]
-  rw [setPhysMemAvail_checkRegSPAligned_fn, setPhysMemAvail_readReg64_fn, setPhysMemAvail_readReg_fn,
-    setPhysMemAvail_untagDataAddr_fn, setPhysMemAvail_mem]
-  simp only [ite_eq_cond]
-  simp only [cond_setPhysMemAvail, cond_writeReg, cond_advancePC,
-    setPhysMemAvail_setStatus, setPhysMemAvail_setMem, setPhysMemAvail_writeReg,
-    setPhysMemAvail_advancePC]
-
-private theorem physMemInv_atomicRmw (op : AtomicOp) (sz : MemWidth) (acq rel : Bool) (rs rn rt : Reg) :
-    PhysMemInv (execInstPure (.atomicRmw op sz acq rel rs rn rt)) := by
-  intro s n; dsimp only [execInstPure]
-  rw [setPhysMemAvail_checkRegSPAligned_fn, setPhysMemAvail_readReg64_fn,
-    setPhysMemAvail_untagDataAddr_fn, setPhysMemAvail_mem]
-  simp only [ite_eq_cond]
-  simp only [cond_setPhysMemAvail, setPhysMemAvail_setStatus, setPhysMemAvail_setMem,
-    setPhysMemAvail_writeReg, setPhysMemAvail_advancePC]
-
-private theorem physMemInv_ldapr (sz : MemWidth) (rn rt : Reg) :
-    PhysMemInv (execInstPure (.ldapr sz rn rt)) := by
-  intro s n; dsimp only [execInstPure]
-  rw [setPhysMemAvail_checkRegSPAligned_fn, setPhysMemAvail_readReg64_fn,
-    setPhysMemAvail_untagDataAddr_fn, setPhysMemAvail_mem]
-  simp only [ite_eq_cond]
-  simp only [cond_setPhysMemAvail, setPhysMemAvail_setStatus, setPhysMemAvail_writeReg,
-    setPhysMemAvail_advancePC]
-
-private theorem physMemInv_ldapurStlur (sz : MemWidth) (opc : BitVec 2) (rn rt : Reg) (offset : BitVec 64) :
-    PhysMemInv (execInstPure (.ldapurStlur sz opc rn rt offset)) := by
-  intro s n; dsimp only [execInstPure]
-  rw [setPhysMemAvail_checkRegSPAligned_fn, setPhysMemAvail_readReg64_fn,
-    setPhysMemAvail_untagDataAddr_fn, setPhysMemAvail_mem]
-  simp only [ite_eq_cond]
-  simp only [cond_setPhysMemAvail, setPhysMemAvail_setStatus, setPhysMemAvail_setMem,
-    setPhysMemAvail_writeReg, setPhysMemAvail_advancePC]
-
-private theorem physMemInv_simdLdSt1Single (isLoad q postIdx : Bool) (rm : VReg)
-    (opcode : BitVec 3) (sBit : Bool) (size : BitVec 2) (rn : Reg) (vt : VReg) :
-    PhysMemInv (execInstPure (.simdLdSt1Single isLoad q postIdx rm opcode sBit size rn vt)) := by
-  intro s n; dsimp only [execInstPure]
-  rw [setPhysMemAvail_checkRegSPAligned_fn, setPhysMemAvail_readReg64_fn,
-    setPhysMemAvail_readVReg128_fn, setPhysMemAvail_untagDataAddr_fn, setPhysMemAvail_mem]
-  simp only [ite_eq_cond]
-  simp only [cond_setPhysMemAvail,
-    setPhysMemAvail_regs, setPhysMemAvail_vregs, setPhysMemAvail_sp, setPhysMemAvail_pc,
-    setPhysMemAvail_pstate, setPhysMemAvail_tpidrEl0, setPhysMemAvail_fpsr,
-    setPhysMemAvail_fpcr, setPhysMemAvail_tbi0,
-    setPhysMemAvail_dit, setPhysMemAvail_exclFails, setPhysMemAvail_sve, setPhysMemAvail_icache,
-    setPhysMemAvail_setStatus, setPhysMemAvail_writeVReg128, setPhysMemAvail_writeReg64,
-    setPhysMemAvail_setMem, setPhysMemAvail_advancePC, setPhysMemAvail_mk]
-
-private theorem physMemInv_postIdx_finish (n : Nat) (postIdx : Bool)
-    (rn : Reg) (eaInc : BitVec 64) {s1 s1' : State} (h1 : s1' = s1.setPhysMemAvail n) :
-    (if postIdx then (s1'.writeReg64 rn eaInc).advancePC else s1'.advancePC) =
-    (if postIdx then (s1.writeReg64 rn eaInc).advancePC else s1.advancePC).setPhysMemAvail n := by
-  subst h1; cases postIdx <;> rfl
-
-private theorem physMemInv_simdLdStSingle (isLoad q postIdx : Bool) (selem : Nat) (rm : VReg)
-    (scale : BitVec 2) (sBit : Bool) (size : BitVec 2) (rn : Reg) (vt : VReg) :
-    PhysMemInv (execInstPure (.simdLdStSingle isLoad q postIdx selem rm scale sBit size rn vt)) := by
-  intro s n
-  dsimp (config := { zeta := false }) only [execInstPure]
-  rw [setPhysMemAvail_checkRegSPAligned_fn, setPhysMemAvail_readReg64_fn,
-    setPhysMemAvail_readVReg128_fn, setPhysMemAvail_untagDataAddr_fn, setPhysMemAvail_mem,
-    setPhysMemAvail_simdCanReadElems_fn, setPhysMemAvail_simdCanWriteElems_fn]
-  apply eq_of_ite_physMem; · rfl
-  apply eq_of_ite_physMem; · rfl
-  dsimp only
-  apply eq_of_ite_physMem
-  · apply eq_of_ite_physMem; · rfl
-    refine physMemInv_postIdx_finish n postIdx rn _ ?_
-    by_cases h3 : selem >= 3 <;> by_cases h4 : selem >= 4 <;>
-      simp only [h3, h4, ↓reduceIte, setPhysMemAvail_writeVReg128]
-  · apply eq_of_ite_physMem; · rfl
-    exact physMemInv_postIdx_finish n postIdx rn _ (setPhysMemAvail_setMem _ _ _)
-
-private theorem physMemInv_simdLdStMulti (isLoad q : Bool) (size : BitVec 2) (selem : Nat)
-    (rn : Reg) (postIdx : Bool) (rm vt : VReg) :
-    PhysMemInv (execInstPure (.simdLdStMulti isLoad q size selem rn postIdx rm vt)) := by
-  intro s n
-  dsimp (config := { zeta := false }) only [execInstPure]
-  rw [setPhysMemAvail_checkRegSPAligned_fn, setPhysMemAvail_readReg64_fn,
-    setPhysMemAvail_readVReg128_fn, setPhysMemAvail_untagDataAddr_fn, setPhysMemAvail_mem,
-    setPhysMemAvail_simdCanReadElems_fn, setPhysMemAvail_simdCanWriteElems_fn]
-  apply eq_of_ite_physMem; · rfl
-  apply eq_of_ite_physMem; · rfl
-  dsimp only
-  apply eq_of_ite_physMem
-  · apply eq_of_ite_physMem; · rfl
-    refine physMemInv_postIdx_finish n postIdx rn _ ?_
-    by_cases h3 : selem >= 3 <;> by_cases h4 : selem >= 4 <;>
-      simp only [h3, h4, ↓reduceIte, setPhysMemAvail_writeVReg128]
-  · apply eq_of_ite_physMem; · rfl
-    exact physMemInv_postIdx_finish n postIdx rn _ (setPhysMemAvail_setMem _ _ _)
-
-private theorem physMemInv_simdLd1r (q : Bool) (size : BitVec 2) (rn : Reg) (postIdx : Bool)
-    (rm vt : VReg) : PhysMemInv (execInstPure (.simdLd1r q size rn postIdx rm vt)) := by
-  intro s n
-  dsimp (config := { zeta := false }) only [execInstPure]
-  rw [setPhysMemAvail_checkRegSPAligned_fn, setPhysMemAvail_readReg64_fn,
-    setPhysMemAvail_untagDataAddr_fn, setPhysMemAvail_mem]
-  apply eq_of_ite_physMem; · rfl
-  apply eq_of_ite_physMem; · rfl
-  exact physMemInv_postIdx_finish n postIdx rn _ (setPhysMemAvail_writeVReg128 _ _ _ _)
-
-private theorem setPhysMemAvail_writeVReg128_2 (s : State) (n : Nat)
-    (i1 i2 : VReg) (v1 v2 : BitVec 128) :
-    ((s.setPhysMemAvail n).writeVReg128 i1 v1).writeVReg128 i2 v2 =
-      ((s.writeVReg128 i1 v1).writeVReg128 i2 v2).setPhysMemAvail n := rfl
-
-private theorem setPhysMemAvail_writeVReg128_3 (s : State) (n : Nat)
-    (i1 i2 i3 : VReg) (v1 v2 v3 : BitVec 128) :
-    (((s.setPhysMemAvail n).writeVReg128 i1 v1).writeVReg128 i2 v2).writeVReg128 i3 v3 =
-      (((s.writeVReg128 i1 v1).writeVReg128 i2 v2).writeVReg128 i3 v3).setPhysMemAvail n := rfl
-
-private theorem setPhysMemAvail_writeVReg128_4 (s : State) (n : Nat)
-    (i1 i2 i3 i4 : VReg) (v1 v2 v3 v4 : BitVec 128) :
-    ((((s.setPhysMemAvail n).writeVReg128 i1 v1).writeVReg128 i2 v2).writeVReg128 i3 v3).writeVReg128 i4 v4 =
-      ((((s.writeVReg128 i1 v1).writeVReg128 i2 v2).writeVReg128 i3 v3).writeVReg128 i4 v4).setPhysMemAvail n := rfl
-
-private theorem physMemInv_simdLd2r (q : Bool) (size : BitVec 2) (rn : Reg) (postIdx : Bool)
-    (rm vt : VReg) : PhysMemInv (execInstPure (.simdLd2r q size rn postIdx rm vt)) := by
-  intro s n
-  dsimp (config := { zeta := false }) only [execInstPure]
-  rw [setPhysMemAvail_checkRegSPAligned_fn, setPhysMemAvail_readReg64_fn,
-    setPhysMemAvail_untagDataAddr_fn, setPhysMemAvail_mem, setPhysMemAvail_simdCanReadElems_fn]
-  apply eq_of_ite_physMem; · rfl
-  apply eq_of_ite_physMem; · rfl
-  exact physMemInv_postIdx_finish n postIdx rn _
-    (setPhysMemAvail_writeVReg128_2 s n _ _ _ _)
-
-private theorem physMemInv_simdLd3r (q : Bool) (size : BitVec 2) (rn : Reg) (postIdx : Bool)
-    (rm vt : VReg) : PhysMemInv (execInstPure (.simdLd3r q size rn postIdx rm vt)) := by
-  intro s n
-  dsimp (config := { zeta := false }) only [execInstPure]
-  rw [setPhysMemAvail_checkRegSPAligned_fn, setPhysMemAvail_readReg64_fn,
-    setPhysMemAvail_untagDataAddr_fn, setPhysMemAvail_mem, setPhysMemAvail_simdCanReadElems_fn]
-  apply eq_of_ite_physMem; · rfl
-  apply eq_of_ite_physMem; · rfl
-  exact physMemInv_postIdx_finish n postIdx rn _
-    (setPhysMemAvail_writeVReg128_3 s n _ _ _ _ _ _)
-
-private theorem physMemInv_simdLd4r (q : Bool) (size : BitVec 2) (rn : Reg) (postIdx : Bool)
-    (rm vt : VReg) : PhysMemInv (execInstPure (.simdLd4r q size rn postIdx rm vt)) := by
-  intro s n
-  dsimp (config := { zeta := false }) only [execInstPure]
-  rw [setPhysMemAvail_checkRegSPAligned_fn, setPhysMemAvail_readReg64_fn,
-    setPhysMemAvail_untagDataAddr_fn, setPhysMemAvail_mem, setPhysMemAvail_simdCanReadElems_fn]
-  apply eq_of_ite_physMem; · rfl
-  apply eq_of_ite_physMem; · rfl
-  exact physMemInv_postIdx_finish n postIdx rn _
-    (setPhysMemAvail_writeVReg128_4 s n _ _ _ _ _ _ _ _)
-
-private theorem physMemInv_simdThreeSame (q u : Bool) (size : BitVec 2) (rm : VReg)
-    (opcode : BitVec 5) (rn rd : VReg) :
-    PhysMemInv (execInstPure (.simdThreeSame q u size rm opcode rn rd)) := by
-  intro s n
-  dsimp only [execInstPure]
-  rw [setPhysMemAvail_readVReg128_fn]
-  apply eq_of_ite_physMem
-  · rcases u with _ | _ <;> rcases size with ⟨⟨_ | _ | _ | _ | _, hlt⟩⟩ <;>
-      first | rfl | exact applySimdSatResult_setPhysMemAvail s n rd _ _ | omega
-  · repeat (first | apply eq_of_ite_physMem | rw [applySimdSatResult_setPhysMemAvail] | rfl)
-
-private theorem sve_ite_congr_eq {α : Sort _} {c : Prop} [inst : Decidable c] {a1 a2 b1 b2 : α}
-    (ha : a1 = a2) (hb : b1 = b2) : (if c then a1 else b1) = (if c then a2 else b2) := by
-  cases inst <;> assumption
-
-private theorem sve_ite_opt_map {α β : Type _} {c : Prop} [inst : Decidable c] (f : α → β)
-    {a1 b1 : Option β} {a2 b2 : Option α}
-    (ha : a1 = a2.map f) (hb : b1 = b2.map f) :
-    (if c then a1 else b1) = (if c then a2 else b2).map f := by
-  cases inst <;> assumption
-
-private theorem setPhysMemAvail_execLd1Normal_go (es msz : SveElemSize) (signed : Bool)
-    (s : State) (n : Nat) (pgVal : BitVec 256) (step : BitVec 64) :
-    ∀ (rem e : Nat) (curAddr : BitVec 64) (acc : BitVec 2048),
-      Sve.execLd1Normal.go es msz signed (s.setPhysMemAvail n) pgVal step rem e curAddr acc =
-        Sve.execLd1Normal.go es msz signed s pgVal step rem e curAddr acc
-  | 0, _, _, _ => rfl
-  | k + 1, e, curAddr, acc => by
-    unfold Sve.execLd1Normal.go; dsimp only
-    simp only [setPhysMemAvail_mem, setPhysMemAvail_untagDataAddr]
-    exact sve_ite_congr_eq (sve_ite_congr_eq rfl (setPhysMemAvail_execLd1Normal_go ..))
-      (setPhysMemAvail_execLd1Normal_go ..)
-
-private theorem setPhysMemAvail_execLd1Normal (es msz : SveElemSize) (signed : Bool)
-    (pg : BitVec 3) (zt : BitVec 5) (addr : BitVec 64) (s : State) (n : Nat) :
-    Sve.execLd1Normal es msz signed pg zt addr (s.setPhysMemAvail n) =
-      (Sve.execLd1Normal es msz signed pg zt addr s).setPhysMemAvail n := by
-  dsimp only [Sve.execLd1Normal]
-  simp only [setPhysMemAvail_sve, setPhysMemAvail_readPReg, setPhysMemAvail_execLd1Normal_go]
-  cases Sve.execLd1Normal.go es msz signed s (s.readPReg (pg.zeroExtend 4))
-      (BitVec.ofNat 64 msz.bytes) (es.lanes s.sve.vlBytes) 0 addr 0#2048 <;> rfl
-
-private theorem setPhysMemAvail_execLd1 (kind : SveLoadKind) (es msz : SveElemSize) (signed : Bool)
-    (pg : BitVec 3) (zt : BitVec 5) (addr : BitVec 64) (s : State) (n : Nat) :
-    Sve.execLd1 kind es msz signed pg zt addr (s.setPhysMemAvail n) =
-      (Sve.execLd1 kind es msz signed pg zt addr s).setPhysMemAvail n := by
-  cases kind with
-  | normal | nonTemporal => exact setPhysMemAvail_execLd1Normal ..
-  | firstFault | nonFault => rfl
-
-private theorem setPhysMemAvail_execSt1_go (es msz : SveElemSize)
-    (s : State) (n : Nat) (pgVal : BitVec 256) (srcVal : BitVec 2048) (step : BitVec 64) :
-    ∀ (rem e : Nat) (curAddr : BitVec 64) (curMem : Memory),
-      Sve.execSt1.go es msz (s.setPhysMemAvail n) pgVal srcVal step rem e curAddr curMem =
-        Sve.execSt1.go es msz s pgVal srcVal step rem e curAddr curMem
-  | 0, _, _, _ => rfl
-  | k + 1, e, curAddr, curMem => by
-    unfold Sve.execSt1.go; dsimp only
-    simp only [setPhysMemAvail_untagDataAddr]
-    exact sve_ite_congr_eq (sve_ite_congr_eq rfl (setPhysMemAvail_execSt1_go ..))
-      (setPhysMemAvail_execSt1_go ..)
-
-private theorem setPhysMemAvail_execSt1 (es msz : SveElemSize) (pg : BitVec 3) (zt : BitVec 5)
-    (addr : BitVec 64) (s : State) (n : Nat) :
-    Sve.execSt1 es msz pg zt addr (s.setPhysMemAvail n) =
-      (Sve.execSt1 es msz pg zt addr s).setPhysMemAvail n := by
-  dsimp only [Sve.execSt1]
-  simp only [setPhysMemAvail_sve, setPhysMemAvail_readPReg, setPhysMemAvail_readZReg,
-    setPhysMemAvail_mem, setPhysMemAvail_execSt1_go]
-  cases Sve.execSt1.go es msz s (s.readPReg (pg.zeroExtend 4)) (s.readZReg zt)
-      (BitVec.ofNat 64 msz.bytes) (es.lanes s.sve.vlBytes) 0 addr s.mem <;> rfl
-
-private theorem setPhysMemAvail_execLd1rq_goQuad (es : SveElemSize) (s : State) (n : Nat)
-    (pgVal : BitVec 256) (step : BitVec 64) :
-    ∀ (rem e : Nat) (curAddr : BitVec 64) (acc : BitVec 128),
-      Sve.execLd1rq.goQuad es (s.setPhysMemAvail n) pgVal step rem e curAddr acc =
-        Sve.execLd1rq.goQuad es s pgVal step rem e curAddr acc
-  | 0, _, _, _ => rfl
-  | k + 1, e, curAddr, acc => by
-    unfold Sve.execLd1rq.goQuad; dsimp only
-    simp only [setPhysMemAvail_mem, setPhysMemAvail_untagDataAddr]
-    exact sve_ite_congr_eq (sve_ite_congr_eq rfl (setPhysMemAvail_execLd1rq_goQuad ..))
-      (setPhysMemAvail_execLd1rq_goQuad ..)
-
-private theorem setPhysMemAvail_execLd1rq (es : SveElemSize) (pg : BitVec 3) (zt : BitVec 5)
-    (addr : BitVec 64) (s : State) (n : Nat) :
-    Sve.execLd1rq es pg zt addr (s.setPhysMemAvail n) =
-      (Sve.execLd1rq es pg zt addr s).setPhysMemAvail n := by
-  dsimp only [Sve.execLd1rq]
-  simp only [setPhysMemAvail_sve, setPhysMemAvail_readPReg, setPhysMemAvail_execLd1rq_goQuad]
-  cases Sve.execLd1rq.goQuad es s (s.readPReg (pg.zeroExtend 4)) (BitVec.ofNat 64 es.bytes)
-      (16 / es.bytes) 0 addr 0#128 <;> rfl
-
-private theorem setPhysMemAvail_execLdN_goLane (nreg : Nat) (es : SveElemSize) (addr : BitVec 64)
-    (s : State) (n : Nat) (pgVal : BitVec 256) (r : Nat) :
-    ∀ (rem e : Nat) (acc : BitVec 2048),
-      Sve.execLdN.goLane nreg es addr (s.setPhysMemAvail n) pgVal r rem e acc =
-        Sve.execLdN.goLane nreg es addr s pgVal r rem e acc
-  | 0, _, _ => rfl
-  | k + 1, e, acc => by
-    unfold Sve.execLdN.goLane; dsimp only
-    simp only [setPhysMemAvail_mem, setPhysMemAvail_untagDataAddr]
-    exact sve_ite_congr_eq (sve_ite_congr_eq rfl (setPhysMemAvail_execLdN_goLane ..))
-      (setPhysMemAvail_execLdN_goLane ..)
-
-private theorem setPhysMemAvail_execLdN_goRegs (zt : BitVec 5)
-    (loadOneReg : Nat → Option (BitVec 2048)) (n : Nat) :
-    ∀ (rem r : Nat) (cur : State),
-      Sve.execLdN.goRegs zt loadOneReg rem r (cur.setPhysMemAvail n) =
-        (Sve.execLdN.goRegs zt loadOneReg rem r cur).map (·.setPhysMemAvail n)
-  | 0, _, _ => rfl
-  | k + 1, r, cur => by
-    unfold Sve.execLdN.goRegs
-    cases loadOneReg r with
-    | none => rfl
-    | some zVal =>
-      exact setPhysMemAvail_execLdN_goRegs zt loadOneReg n k (r + 1) (cur.writeZReg (zt + BitVec.ofNat 5 r) zVal)
-
-private theorem setPhysMemAvail_execLdN (nreg : Nat) (es : SveElemSize) (pg : BitVec 3) (zt : BitVec 5)
-    (addr : BitVec 64) (s : State) (n : Nat) :
-    Sve.execLdN nreg es pg zt addr (s.setPhysMemAvail n) =
-      (Sve.execLdN nreg es pg zt addr s).setPhysMemAvail n := by
-  dsimp only [Sve.execLdN]
-  simp only [setPhysMemAvail_sve, setPhysMemAvail_readPReg]
-  have hload : (fun r => Sve.execLdN.goLane nreg es addr (s.setPhysMemAvail n) (s.readPReg (pg.zeroExtend 4)) r
-        (es.lanes s.sve.vlBytes) 0 0#2048) =
-      (fun r => Sve.execLdN.goLane nreg es addr s (s.readPReg (pg.zeroExtend 4)) r
-        (es.lanes s.sve.vlBytes) 0 0#2048) := by
-    funext r; exact setPhysMemAvail_execLdN_goLane ..
-  rw [hload, setPhysMemAvail_execLdN_goRegs]
-  cases Sve.execLdN.goRegs zt _ nreg 0 s <;> rfl
-
-private theorem setPhysMemAvail_execStN_goReg (es : SveElemSize) (zt : BitVec 5) (s : State) (n : Nat)
-    (pgVal : BitVec 256) (step : BitVec 64) :
-    ∀ (remR r e : Nat) (curAddr : BitVec 64) (curMem : Memory),
-      Sve.execStN.goReg es zt (s.setPhysMemAvail n) pgVal step remR r e curAddr curMem =
-        Sve.execStN.goReg es zt s pgVal step remR r e curAddr curMem
-  | 0, _, _, _, _ => rfl
-  | k + 1, r, e, curAddr, curMem => by
-    unfold Sve.execStN.goReg; dsimp only
-    simp only [setPhysMemAvail_readZReg, setPhysMemAvail_untagDataAddr]
-    exact sve_ite_congr_eq (sve_ite_congr_eq rfl (setPhysMemAvail_execStN_goReg ..))
-      (setPhysMemAvail_execStN_goReg ..)
-
-private theorem setPhysMemAvail_execStN_goLane (nreg : Nat) (es : SveElemSize) (zt : BitVec 5)
-    (s : State) (n : Nat) (pgVal : BitVec 256) (step : BitVec 64) :
-    ∀ (remE e : Nat) (curAddr : BitVec 64) (curMem : Memory),
-      Sve.execStN.goLane nreg es zt (s.setPhysMemAvail n) pgVal step remE e curAddr curMem =
-        Sve.execStN.goLane nreg es zt s pgVal step remE e curAddr curMem
-  | 0, _, _, _ => rfl
-  | k + 1, e, curAddr, curMem => by
-    unfold Sve.execStN.goLane
-    rw [setPhysMemAvail_execStN_goReg]
-    cases Sve.execStN.goReg es zt s pgVal step nreg 0 e curAddr curMem with
-    | none => rfl
-    | some p => exact setPhysMemAvail_execStN_goLane nreg es zt s n pgVal step k (e + 1) p.2 p.1
-
-private theorem setPhysMemAvail_execStN (nreg : Nat) (es : SveElemSize) (pg : BitVec 3) (zt : BitVec 5)
-    (addr : BitVec 64) (s : State) (n : Nat) :
-    Sve.execStN nreg es pg zt addr (s.setPhysMemAvail n) =
-      (Sve.execStN nreg es pg zt addr s).setPhysMemAvail n := by
-  dsimp only [Sve.execStN]
-  simp only [setPhysMemAvail_sve, setPhysMemAvail_readPReg, setPhysMemAvail_mem,
-    setPhysMemAvail_execStN_goLane]
-  cases Sve.execStN.goLane nreg es zt s (s.readPReg (pg.zeroExtend 4)) (BitVec.ofNat 64 es.bytes)
-      (es.lanes s.sve.vlBytes) 0 addr s.mem <;> rfl
-
-private theorem setPhysMemAvail_goGatherSV (s : State) (n : Nat)
-    (msz : SveElemSize) (signed offSigned offIs64 : Bool)
-    (es : SveElemSize) (pgVal : BitVec 256) (base : BitVec 64)
-    (zmVal : BitVec 2048) (scale : Nat) :
-    ∀ (rem e : Nat) (acc : BitVec 2048),
-      Sve.execMemOrCtrl?.goGatherSV (s.setPhysMemAvail n) msz signed offSigned offIs64
-          es pgVal base zmVal scale rem e acc =
-        Sve.execMemOrCtrl?.goGatherSV s msz signed offSigned offIs64
-          es pgVal base zmVal scale rem e acc
-  | 0, _, _ => rfl
-  | k + 1, e, acc => by
-    unfold Sve.execMemOrCtrl?.goGatherSV; dsimp only
-    simp only [setPhysMemAvail_mem, setPhysMemAvail_untagDataAddr]
-    exact sve_ite_congr_eq
-      (sve_ite_congr_eq rfl (setPhysMemAvail_goGatherSV ..))
-      (setPhysMemAvail_goGatherSV ..)
-
-private theorem setPhysMemAvail_goGatherVI (s : State) (n : Nat)
-    (is64 : Bool) (msz : SveElemSize) (signed : Bool)
-    (es : SveElemSize) (pgVal : BitVec 256)
-    (znVal : BitVec 2048) (immOff : BitVec 64) :
-    ∀ (rem e : Nat) (acc : BitVec 2048),
-      Sve.execMemOrCtrl?.goGatherVI (s.setPhysMemAvail n) is64 msz signed
-          es pgVal znVal immOff rem e acc =
-        Sve.execMemOrCtrl?.goGatherVI s is64 msz signed
-          es pgVal znVal immOff rem e acc
-  | 0, _, _ => rfl
-  | k + 1, e, acc => by
-    unfold Sve.execMemOrCtrl?.goGatherVI; dsimp only
-    simp only [setPhysMemAvail_mem, setPhysMemAvail_untagDataAddr]
-    exact sve_ite_congr_eq
-      (sve_ite_congr_eq rfl (setPhysMemAvail_goGatherVI ..))
-      (setPhysMemAvail_goGatherVI ..)
-
-private theorem setPhysMemAvail_goScatterSV (s : State) (n : Nat)
-    (msz : SveElemSize) (offSigned offIs64 : Bool)
-    (es : SveElemSize) (pgVal : BitVec 256) (base : BitVec 64)
-    (zmVal ztVal : BitVec 2048) (scale : Nat) :
-    ∀ (rem e : Nat) (m : Memory),
-      Sve.execMemOrCtrl?.goScatterSV (s.setPhysMemAvail n) msz offSigned offIs64
-          es pgVal base zmVal ztVal scale rem e m =
-        Sve.execMemOrCtrl?.goScatterSV s msz offSigned offIs64
-          es pgVal base zmVal ztVal scale rem e m
-  | 0, _, _ => rfl
-  | k + 1, e, m => by
-    unfold Sve.execMemOrCtrl?.goScatterSV; dsimp only
-    simp only [setPhysMemAvail_untagDataAddr]
-    exact sve_ite_congr_eq
-      (sve_ite_congr_eq rfl (setPhysMemAvail_goScatterSV ..))
-      (setPhysMemAvail_goScatterSV ..)
-
-private theorem setPhysMemAvail_goScatterVI (s : State) (n : Nat)
-    (is64 : Bool) (msz : SveElemSize)
-    (es : SveElemSize) (pgVal : BitVec 256)
-    (znVal ztVal : BitVec 2048) (immOff : BitVec 64) :
-    ∀ (rem e : Nat) (m : Memory),
-      Sve.execMemOrCtrl?.goScatterVI (s.setPhysMemAvail n) is64 msz
-          es pgVal znVal ztVal immOff rem e m =
-        Sve.execMemOrCtrl?.goScatterVI s is64 msz
-          es pgVal znVal ztVal immOff rem e m
-  | 0, _, _ => rfl
-  | k + 1, e, m => by
-    unfold Sve.execMemOrCtrl?.goScatterVI; dsimp only
-    simp only [setPhysMemAvail_untagDataAddr]
-    exact sve_ite_congr_eq
-      (sve_ite_congr_eq rfl (setPhysMemAvail_goScatterVI ..))
-      (setPhysMemAvail_goScatterVI ..)
-
-private theorem setPhysMemAvail_execMemOrCtrl? (op : SveInstr) (s : State) (n : Nat) :
-    Sve.execMemOrCtrl? op (s.setPhysMemAvail n) =
-      (Sve.execMemOrCtrl? op s).map (·.setPhysMemAvail n) := by
-  cases op with
-  | ld1Imm kind _ _ _ _ _ _ _ =>
-    dsimp only [Sve.execMemOrCtrl?]
-    cases kind with
-    | firstFault | nonFault => rfl
-    | normal | nonTemporal =>
-      simp only [setPhysMemAvail_spAligned, setPhysMemAvail_sve, setPhysMemAvail_readReg64]
-      exact sve_ite_opt_map _ rfl (congrArg some (setPhysMemAvail_execLd1 ..))
-  | ld1Reg kind _ _ _ _ _ _ _ =>
-    dsimp only [Sve.execMemOrCtrl?]
-    cases kind with
-    | firstFault | nonFault => rfl
-    | normal | nonTemporal =>
-      simp only [setPhysMemAvail_spAligned, setPhysMemAvail_readReg64]
-      exact sve_ite_opt_map _ rfl (congrArg some (setPhysMemAvail_execLd1 ..))
-  | st1Imm _ _ _ _ _ _ _ =>
-    dsimp only [Sve.execMemOrCtrl?]
-    simp only [setPhysMemAvail_spAligned, setPhysMemAvail_sve, setPhysMemAvail_readReg64]
-    exact sve_ite_opt_map _ rfl (congrArg some (setPhysMemAvail_execSt1 ..))
-  | st1Reg _ _ _ _ _ _ _ =>
-    dsimp only [Sve.execMemOrCtrl?]
-    simp only [setPhysMemAvail_spAligned, setPhysMemAvail_readReg64]
-    exact sve_ite_opt_map _ rfl (congrArg some (setPhysMemAvail_execSt1 ..))
-  | ld1rqImm _ _ _ _ _ =>
-    dsimp only [Sve.execMemOrCtrl?]
-    simp only [setPhysMemAvail_spAligned, setPhysMemAvail_readReg64]
-    exact sve_ite_opt_map _ rfl (congrArg some (setPhysMemAvail_execLd1rq ..))
-  | ld1rqReg _ _ _ _ _ =>
-    dsimp only [Sve.execMemOrCtrl?]
-    simp only [setPhysMemAvail_spAligned, setPhysMemAvail_readReg64]
-    exact sve_ite_opt_map _ rfl (congrArg some (setPhysMemAvail_execLd1rq ..))
-  | ldNImm _ _ _ _ _ _ =>
-    dsimp only [Sve.execMemOrCtrl?]
-    simp only [setPhysMemAvail_spAligned, setPhysMemAvail_sve, setPhysMemAvail_readReg64]
-    exact sve_ite_opt_map _ rfl (congrArg some (setPhysMemAvail_execLdN ..))
-  | ldNReg _ _ _ _ _ _ =>
-    dsimp only [Sve.execMemOrCtrl?]
-    simp only [setPhysMemAvail_spAligned, setPhysMemAvail_readReg64]
-    exact sve_ite_opt_map _ rfl (congrArg some (setPhysMemAvail_execLdN ..))
-  | stNImm _ _ _ _ _ _ =>
-    dsimp only [Sve.execMemOrCtrl?]
-    simp only [setPhysMemAvail_spAligned, setPhysMemAvail_sve, setPhysMemAvail_readReg64]
-    exact sve_ite_opt_map _ rfl (congrArg some (setPhysMemAvail_execStN ..))
-  | stNReg _ _ _ _ _ _ =>
-    dsimp only [Sve.execMemOrCtrl?]
-    simp only [setPhysMemAvail_spAligned, setPhysMemAvail_readReg64]
-    exact sve_ite_opt_map _ rfl (congrArg some (setPhysMemAvail_execStN ..))
-  | ld1GatherScalarVec _ _ _ firstFault _ _ _ _ _ _ _ =>
-    dsimp only [Sve.execMemOrCtrl?]
-    cases firstFault with
-    | true => rfl
-    | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte, setPhysMemAvail_spAligned, setPhysMemAvail_sve,
-        setPhysMemAvail_readReg64, setPhysMemAvail_readPReg, setPhysMemAvail_readZReg,
-        setPhysMemAvail_goGatherSV]
-      refine sve_ite_opt_map _ rfl ?_
-      cases Sve.execMemOrCtrl?.goGatherSV s _ _ _ _ _ _ _ _ _ _ _ _ <;> rfl
-  | ld1GatherVecImm _ _ _ firstFault _ _ _ _ =>
-    dsimp only [Sve.execMemOrCtrl?]
-    cases firstFault with
-    | true => rfl
-    | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte, setPhysMemAvail_sve, setPhysMemAvail_readPReg,
-        setPhysMemAvail_readZReg, setPhysMemAvail_goGatherVI]
-      cases Sve.execMemOrCtrl?.goGatherVI s _ _ _ _ _ _ _ _ _ _ <;> rfl
-  | st1ScatterScalarVec _ _ _ _ _ _ _ _ _ =>
-    dsimp only [Sve.execMemOrCtrl?]
-    simp only [setPhysMemAvail_spAligned, setPhysMemAvail_sve, setPhysMemAvail_readReg64,
-      setPhysMemAvail_readPReg, setPhysMemAvail_readZReg, setPhysMemAvail_mem,
-      setPhysMemAvail_goScatterSV]
-    refine sve_ite_opt_map _ rfl ?_
-    cases Sve.execMemOrCtrl?.goScatterSV s _ _ _ _ _ _ _ _ _ _ _ s.mem <;> rfl
-  | st1ScatterVecImm _ _ _ _ _ _ =>
-    dsimp only [Sve.execMemOrCtrl?]
-    simp only [setPhysMemAvail_sve, setPhysMemAvail_readPReg, setPhysMemAvail_readZReg,
-      setPhysMemAvail_mem, setPhysMemAvail_goScatterVI]
-    cases Sve.execMemOrCtrl?.goScatterVI s _ _ _ _ _ _ _ _ _ s.mem <;> rfl
-  | _ =>
-    dsimp only [Sve.execMemOrCtrl?]
-    try simp only [setPhysMemAvail_spAligned, setPhysMemAvail_sve, setPhysMemAvail_pstate,
-      setPhysMemAvail_mem, setPhysMemAvail_untagDataAddr, setPhysMemAvail_readReg64,
-      setPhysMemAvail_readPReg, setPhysMemAvail_readZReg, setPhysMemAvail_readFfr]
-    repeat (first | rfl | apply sve_ite_opt_map _ | (split <;> try rfl))
-
-private theorem setPhysMemAvail_execArith? (op : SveInstr) (s : State) (n : Nat) :
-    Sve.execArith? op (s.setPhysMemAvail n) =
-      (Sve.execArith? op s).map (·.setPhysMemAvail n) := by
-  cases op <;> (
-    dsimp only [Sve.execArith?]
-    try simp only [setPhysMemAvail_sve, setPhysMemAvail_readReg64, setPhysMemAvail_readVReg64,
-      setPhysMemAvail_readZReg, setPhysMemAvail_readPReg]
-    repeat (first | rfl | apply sve_ite_opt_map _ | (split <;> try rfl)))
-
-private theorem setPhysMemAvail_execFp? (op : SveInstr) (s : State) (n : Nat) :
-    Sve.execFp? op (s.setPhysMemAvail n) =
-      (Sve.execFp? op s).map (·.setPhysMemAvail n) := by
-  cases op <;> (
-    dsimp only [Sve.execFp?]
-    try simp only [setPhysMemAvail_fpcr]
-    repeat (first | rfl | apply sve_ite_opt_map _ | (split <;> try rfl)))
-
-private theorem physMemInv_execSveInst (op : SveInstr) : PhysMemInv (execSveInst op) := by
-  intro s n
-  unfold execSveInst
-  rw [setPhysMemAvail_execMemOrCtrl?, setPhysMemAvail_execArith?, setPhysMemAvail_execFp?]
-  cases Sve.execMemOrCtrl? op s with
-  | some s' => rfl
-  | none =>
-    cases Sve.execArith? op s with
-    | some s' => rfl
-    | none =>
-      cases Sve.execFp? op s with
-      | some s' => rfl
-      | none => rfl
-
-private theorem physMemInv_execInst_noSyscalls (inst : Instr) :
-    PhysMemInv (execInstPure inst) := by
-  intro s n
-  cases inst with
-  | ldarStlr sz isLoad rn rt => exact physMemInv_ldarStlr sz isLoad rn rt s n
-  | ldxr sz acq rn rt => exact physMemInv_ldxr sz acq rn rt s n
-  | stxr sz rel rs rn rt => exact physMemInv_stxr sz rel rs rn rt s n
-  | ldxp sz acq rn rt rt2 => exact physMemInv_ldxp sz acq rn rt rt2 s n
-  | stxp sz rel rs rn rt rt2 => exact physMemInv_stxp sz rel rs rn rt rt2 s n
-  | cas sz acq rel rs rn rt => exact physMemInv_cas sz acq rel rs rn rt s n
-  | casp sz acq rel rs rs2 rn rt rt2 => exact physMemInv_casp sz acq rel rs rs2 rn rt rt2 s n
-  | atomicRmw op sz acq rel rs rn rt => exact physMemInv_atomicRmw op sz acq rel rs rn rt s n
-  | ldapr sz rn rt => exact physMemInv_ldapr sz rn rt s n
-  | ldapurStlur sz opc rn rt offset => exact physMemInv_ldapurStlur sz opc rn rt offset s n
-  | addSubImm w op rd rn imm12 shift12 => exact physMemInv_execAddSubImm w op rd rn imm12 shift12 s n
-  | addSubExt w op rd rn rm ext amount => exact physMemInv_execAddSubExt w op rd rn rm ext amount s n
-  | addSubShift w op rd rn rm shift amount => exact physMemInv_execAddSubShift w op rd rn rm shift amount s n
-  | addSubCarry w op rd rn rm => exact physMemInv_execAddSubCarry w op rd rn rm s n
-  | logicalImm w op rd rn mask => exact physMemInv_execLogicalImm w op rd rn mask s n
-  | logicalShift w op rd rn rm shift amount => exact physMemInv_execLogicalShift w op rd rn rm shift amount s n
-  | condCompareReg w isSub rn rm nzcv cond =>
-    exact physMemInv_execCondCompare w isSub false rn 0#64 rm nzcv cond s n
-  | condCompareImm w isSub rn imm5 nzcv cond =>
-    exact physMemInv_execCondCompare w isSub true rn (imm5.zeroExtend 64) .xzr nzcv cond s n
-  | ldr w sz signed rt addr => exact physMemInv_execLdr w sz signed rt addr s n
-  | str sz rt addr => exact physMemInv_execStr sz rt addr s n
-  | ldp w signed rt1 rt2 addr => exact physMemInv_execLdp w signed rt1 rt2 addr s n
-  | stp w rt1 rt2 addr => exact physMemInv_execStp w rt1 rt2 addr s n
-  | ldnp sz rn rt rt2 offset =>
-    exact physMemInv_execLdp (match sz with | .X64 => .W64 | _ => .W32) false rt rt2 (.Offset rn offset) s n
-  | stnp sz rn rt rt2 offset =>
-    exact physMemInv_execStp (match sz with | .X64 => .W64 | _ => .W32) rt rt2 (.Offset rn offset) s n
-  | ldpSimd sz vt1 vt2 addr =>
-    dsimp only [execInstPure]
-    rw [setPhysMemAvail_evalAddrMode, setPhysMemAvail_untagDataAddr_fn]
-    cases (evalAddrMode s addr).2 with
-    | none =>
-      simp only [ite_eq_cond]
-      simp only [cond_setPhysMemAvail, setPhysMemAvail_checkAddrSPAligned,
-        setPhysMemAvail_mem, setPhysMemAvail_setStatus, setPhysMemAvail_writeVReg128,
-        setPhysMemAvail_advancePC]
-    | some p =>
-      rcases p with ⟨_, _⟩
-      simp only [ite_eq_cond]
-      simp only [cond_setPhysMemAvail, setPhysMemAvail_checkAddrSPAligned,
-        setPhysMemAvail_mem, setPhysMemAvail_setStatus, setPhysMemAvail_writeVReg128,
-        setPhysMemAvail_writeReg64, setPhysMemAvail_advancePC]
-  | stpSimd sz vt1 vt2 addr =>
-    dsimp only [execInstPure]
-    rw [setPhysMemAvail_evalAddrMode, setPhysMemAvail_untagDataAddr_fn]
-    cases (evalAddrMode s addr).2 with
-    | none =>
-      simp only [ite_eq_cond]
-      simp only [cond_setPhysMemAvail, setPhysMemAvail_checkAddrSPAligned,
-        setPhysMemAvail_mem, setPhysMemAvail_readVReg128,
-        setPhysMemAvail_setStatus, setPhysMemAvail_setMem, setPhysMemAvail_advancePC]
-    | some p =>
-      rcases p with ⟨_, _⟩
-      simp only [ite_eq_cond]
-      simp only [cond_setPhysMemAvail, setPhysMemAvail_checkAddrSPAligned,
-        setPhysMemAvail_mem, setPhysMemAvail_readVReg128,
-        setPhysMemAvail_setStatus, setPhysMemAvail_setMem, setPhysMemAvail_writeReg64,
-        setPhysMemAvail_advancePC]
-  | ldrSimd sz vt addr =>
-    dsimp only [execInstPure]
-    rw [setPhysMemAvail_evalAddrMode, setPhysMemAvail_untagDataAddr_fn]
-    cases (evalAddrMode s addr).2 with
-    | none =>
-      simp only [ite_eq_cond]
-      simp only [cond_setPhysMemAvail, setPhysMemAvail_checkAddrSPAligned,
-        setPhysMemAvail_mem, setPhysMemAvail_setStatus, setPhysMemAvail_writeVReg128,
-        setPhysMemAvail_advancePC]
-    | some p =>
-      rcases p with ⟨_, _⟩
-      simp only [ite_eq_cond]
-      simp only [cond_setPhysMemAvail, setPhysMemAvail_checkAddrSPAligned,
-        setPhysMemAvail_mem, setPhysMemAvail_setStatus, setPhysMemAvail_writeVReg128,
-        setPhysMemAvail_writeReg64, setPhysMemAvail_advancePC]
-  | strSimd sz vt addr =>
-    dsimp only [execInstPure]
-    rw [setPhysMemAvail_evalAddrMode, setPhysMemAvail_untagDataAddr_fn]
-    cases (evalAddrMode s addr).2 with
-    | none =>
-      simp only [ite_eq_cond]
-      simp only [cond_setPhysMemAvail, setPhysMemAvail_checkAddrSPAligned,
-        setPhysMemAvail_mem, setPhysMemAvail_readVReg128,
-        setPhysMemAvail_setStatus, setPhysMemAvail_setMem, setPhysMemAvail_advancePC]
-    | some p =>
-      rcases p with ⟨_, _⟩
-      simp only [ite_eq_cond]
-      simp only [cond_setPhysMemAvail, setPhysMemAvail_checkAddrSPAligned,
-        setPhysMemAvail_mem, setPhysMemAvail_readVReg128,
-        setPhysMemAvail_setStatus, setPhysMemAvail_setMem, setPhysMemAvail_writeReg64,
-        setPhysMemAvail_advancePC]
-  | simdLdSt1Single isLoad q postIdx rm opcode sBit size rn vt =>
-    exact physMemInv_simdLdSt1Single isLoad q postIdx rm opcode sBit size rn vt s n
-  | simdLdStSingle isLoad q postIdx selem rm scale sBit size rn vt =>
-    exact physMemInv_simdLdStSingle isLoad q postIdx selem rm scale sBit size rn vt s n
-  | simdLdStMulti isLoad q size selem rn postIdx rm vt =>
-    exact physMemInv_simdLdStMulti isLoad q size selem rn postIdx rm vt s n
-  | simdLd1r q size rn postIdx rm vt => exact physMemInv_simdLd1r q size rn postIdx rm vt s n
-  | simdLd2r q size rn postIdx rm vt => exact physMemInv_simdLd2r q size rn postIdx rm vt s n
-  | simdLd3r q size rn postIdx rm vt => exact physMemInv_simdLd3r q size rn postIdx rm vt s n
-  | simdLd4r q size rn postIdx rm vt => exact physMemInv_simdLd4r q size rn postIdx rm vt s n
-  | simdThreeSame q u size rm opcode rn rd =>
-    exact physMemInv_simdThreeSame q u size rm opcode rn rd s n
-  | sve op =>
-    exact physMemInv_execSveInst op s n
-  | _ =>
-    dsimp only [execInstPure]
-    try dsimp only [execLdrLit, execMoveWide, execBitfield,
-      execCondSelect, execDataProc1, execDataProc2, execDataProc3]
-    try rw [setPhysMemAvail_readVReg128_fn]
-    try rw [setPhysMemAvail_readVReg64_fn]
-    try rw [setPhysMemAvail_readVReg32_fn]
-    try rw [setPhysMemAvail_readVReg16_fn]
-    try rw [setPhysMemAvail_readReg64_fn]
-    try rw [setPhysMemAvail_readReg32_fn]
-    try rw [setPhysMemAvail_readReg_fn]
-    try rw [setPhysMemAvail_checkRegSPAligned_fn]
-    try rw [setPhysMemAvail_untagDataAddr_fn]
-    try rw [setPhysMemAvail_simdCanReadElems_fn]
-    try rw [setPhysMemAvail_simdCanWriteElems_fn]
-    try rw [setPhysMemAvail_mem]
-    try simp only [ite_eq_cond]
-    simp only [
-      cond_setPhysMemAvail, ite_setPhysMemAvail,
-      setPhysMemAvail_pc, setPhysMemAvail_sp,
-      setPhysMemAvail_regs, setPhysMemAvail_vregs, setPhysMemAvail_pstate,
-      setPhysMemAvail_fpsr, setPhysMemAvail_fpcr, setPhysMemAvail_tbi0,
-      setPhysMemAvail_tpidrEl0, setPhysMemAvail_status,
-      setPhysMemAvail_dit, setPhysMemAvail_exclFails, setPhysMemAvail_sve, setPhysMemAvail_icache,
-      setPhysMemAvail_dsbIcache, setPhysMemAvail_isbIcache,
-      setPhysMemAvail_dcCvauLine, setPhysMemAvail_icIvauLine,
-      setPhysMemAvail_writeReg64, setPhysMemAvail_writeReg32, setPhysMemAvail_writeReg,
-      setPhysMemAvail_writeVReg128, setPhysMemAvail_writeVReg64, setPhysMemAvail_writeVReg32,
-      setPhysMemAvail_writeVReg16,
-      setPhysMemAvail_advancePC, setPhysMemAvail_setPC, setPhysMemAvail_setPState,
-      setPhysMemAvail_setFpsr, setPhysMemAvail_orFpsr, setPhysMemAvail_setFpcr,
-      setPhysMemAvail_setMem, setPhysMemAvail_setStatus, setPhysMemAvail_setDit,
-      applySimdResult_setPhysMemAvail, applySimdSatResult_setPhysMemAvail,
-      simdLoadRegsUntag_setPhysMemAvail, setPhysMemAvail_mk]
-    try with_reducible rfl
-
-private theorem eq_of_ite_prop_sr {p : Prop} [Decidable p]
-    {a1 a2 b1 b2 : AsmCore.SyscallResult} {n : Nat}
-    (ht : a1 = srSetPhys a2 n) (hf : b1 = srSetPhys b2 n) :
-    (if p then a1 else b1) = srSetPhys (if p then a2 else b2) n := by
-  split <;> assumption
-
-private theorem physMemInv_os_execRead :
-    ∀ args mem os n,
-      AsmCore.execRead arm64Abi args mem (os.setPhysMemAvail n) =
-        srSetPhys (AsmCore.execRead arm64Abi args mem os) n := by
-  intro args mem os n
-  dsimp only [AsmCore.execRead]
-  simp only [osSetPhys_fs, osSetPhys_setFs, osSetPhys_appendTrace]
-  cases os.fs.lookupFd (args.a0.truncate 32) with
-  | errno _ | trap _ => rfl
-  | ok p =>
-    rcases p with ⟨fd, desc⟩
-    dsimp only
-    apply eq_of_ite_sr; · rfl
-    apply eq_of_ite_sr
-    · repeat (first | apply eq_of_ite_sr | rfl)
-    apply eq_of_ite_sr; · rfl
-    apply eq_of_ite_sr; · rfl
-    apply eq_of_ite_sr; · rfl
-    apply eq_of_ite_sr
-    · apply eq_of_ite_sr
-      · cases os.fs.stdinQueue <;> repeat (first | apply eq_of_ite_sr | rfl)
-      · repeat (first | apply eq_of_ite_sr | rfl)
-    · repeat (first | apply eq_of_ite_sr | rfl)
-
-private theorem physMemInv_execRead : PhysMemInv execRead :=
-  physMemInv_of_os physMemInv_os_execRead
-
-private theorem physMemInv_execMkdirat : PhysMemInv execMkdirat :=
-  physMemInv_of_os fun args mem os n => by
-    dsimp only [AsmCore.execMkdirat]
-    simp only [osSetPhys_fs]
-    cases readCString mem args.a1 with
-    | trap _ | errno _ => rfl
-    | ok _ =>
-      dsimp only
-      apply eq_of_ite_sr; · rfl
-      apply eq_of_ite_sr; · rfl
-      cases resolveAtPath os.fs (args.a0.truncate 32) _ (followLast := false) with
-      | trap _ | errno _ => rfl
-      | ok res =>
-        rcases res with ⟨parent?, new?, target?⟩
-        cases target? with
-        | some _ => rfl
-        | none =>
-          cases parent? <;> cases new?
-          · rfl
-          · rfl
-          · rfl
-          · rename_i parentPath newPath
-            dsimp only
-            cases os.fs.tree.lookupName parentPath with
-            | none => rfl
-            | some parentIno =>
-              dsimp only
-              cases os.fs.tree.inodes parentIno with
-              | none => rfl
-              | some parentInode =>
-                dsimp only
-                cases checkOwnerPerm parentInode S_IWUSR <;> rfl
-
-private theorem physMemInv_execUnlinkat : PhysMemInv execUnlinkat :=
-  physMemInv_of_os fun args mem os n => by
-    dsimp only [AsmCore.execUnlinkat]
-    simp only [osSetPhys_fs]
-    apply eq_of_ite_sr; · rfl
-    cases readCString mem args.a1 with
-    | trap _ | errno _ => rfl
-    | ok rawPath =>
-      dsimp only
-      apply eq_of_ite_sr; · rfl
-      cases ((splitSlash rawPath).filter (!·.isEmpty)).getLast? with
-      | none => rfl
-      | some _ =>
-        dsimp only
-        cases resolveAtPath os.fs (args.a0.truncate 32) _ (followLast := false) with
-        | trap _ | errno _ => rfl
-        | ok res =>
-          rcases res with ⟨parentPath?, targetPath?, targetIno?⟩
-          dsimp only
-          apply eq_of_ite_sr; · rfl
-          apply eq_of_ite_sr; · rfl
-          cases parentPath? with
-          | none => rfl
-          | some parentPath =>
-            cases targetPath? with
-            | none => rfl
-            | some _ =>
-              cases targetIno? with
-              | none => rfl
-              | some targetIno =>
-                dsimp only
-                cases os.fs.tree.lookupName parentPath with
-                | none => rfl
-                | some parentIno =>
-                  cases os.fs.tree.inodes targetIno with
-                  | none => rfl
-                  | some inode =>
-                    dsimp only
-                    cases os.fs.tree.inodes parentIno with
-                    | none => rfl
-                    | some parentInode =>
-                      dsimp only
-                      apply eq_of_ite_sr
-                      · cases checkOwnerPerm parentInode S_IWUSR with
-                        | errno _ | trap _ => rfl
-                        | ok _ => repeat (first | apply eq_of_ite_sr | rfl)
-                      · apply eq_of_ite_sr; · rfl
-                        cases checkOwnerPerm parentInode S_IWUSR with
-                        | errno _ | trap _ => rfl
-                        | ok _ =>
-                          apply eq_of_ite_sr; · rfl
-                          cases inode.content <;> rfl
-
-private theorem physMemInv_execSymlinkat : PhysMemInv execSymlinkat :=
-  physMemInv_of_os fun args mem os n => by
-    dsimp only [AsmCore.execSymlinkat]
-    simp only [osSetPhys_fs]
-    cases readCBytes mem args.a0 with
-    | trap _ => rfl
-    | errno _ => dsimp only; cases readCString mem args.a2 <;> rfl
-    | ok _ =>
-      dsimp only
-      cases readCString mem args.a2 with
-      | trap _ => rfl
-      | errno _ => exact eq_of_ite_sr rfl rfl
-      | ok _ =>
-        dsimp only
-        apply eq_of_ite_sr; · rfl
-        apply eq_of_ite_sr; · rfl
-        apply eq_of_ite_sr; · rfl
-        cases resolveAtPath os.fs (args.a1.truncate 32) _ (followLast := false) with
-        | trap _ | errno _ => rfl
-        | ok res =>
-          rcases res with ⟨parentPath?, newPath?, target?⟩
-          cases target? with
-          | some _ => rfl
-          | none =>
-            cases parentPath? <;> cases newPath?
-            · rfl
-            · rfl
-            · rfl
-            · rename_i parentPath newPath
-              dsimp only
-              apply eq_of_ite_sr; · rfl
-              cases os.fs.tree.lookupName parentPath with
-              | none => rfl
-              | some parentIno =>
-                dsimp only
-                cases os.fs.tree.inodes parentIno with
-                | none => rfl
-                | some parentInode =>
-                  dsimp only
-                  cases checkOwnerPerm parentInode S_IWUSR <;> rfl
-
-private theorem physMemInv_execFallocate : PhysMemInv execFallocate :=
-  physMemInv_of_os fun args mem os n => by
-    dsimp only [AsmCore.execFallocate]
-    simp only [osSetPhys_fs, osSetPhys_rlimits]
-    cases os.fs.lookupFd (args.a0.truncate 32) with
-    | errno _ | trap _ => rfl
-    | ok p =>
-      rcases p with ⟨fd, desc⟩
-      dsimp only
-      apply eq_of_ite_sr; · rfl
-      apply eq_of_ite_sr; · rfl
-      apply eq_of_ite_sr; · rfl
-      apply eq_of_ite_sr; · rfl
-      apply eq_of_ite_sr; · rfl
-      apply eq_of_ite_sr
-      · cases os.fs.stdioKindOf fd desc <;> rfl
-      apply eq_of_ite_sr; · rfl
-      apply eq_of_ite_sr; · rfl
-      apply eq_of_ite_sr; · rfl
-      apply eq_of_ite_sr; · rfl
-      apply eq_of_ite_sr; · rfl
-      apply eq_of_ite_sr; · rfl
-      obtain ⟨ino?, hino⟩ : ∃ x, os.fs.tree.inodes desc.ino = x := ⟨_, rfl⟩
-      simp only [hino]
-      cases ino? <;>
-        (try (rename_i inode; rcases inode with ⟨_, content⟩; cases content))
-      all_goals
-        first
-        | rfl
-        | (dsimp only
-           apply eq_of_ite_sr; · rfl
-           cases os.rlimits.rlimFsize with
-           | none =>
-             dsimp only
-             cases (if desc.kind == .localFile then os.fs.tree.pathOf desc.ino else none) <;>
-               (dsimp only; simp only [osSetPhys_setFs, osSetPhys_appendTrace]; try rfl)
-           | some lim =>
-             dsimp only
-             by_cases hgt : decide (args.a2.toNat + args.a3.toNat > lim) = true
-             · simp only [hgt, ↓reduceIte]; exact osSetPhys_fsizeExceededResult mem os n
-             · simp only [hgt, Bool.false_eq_true, ↓reduceIte]
-               cases (if desc.kind == .localFile then os.fs.tree.pathOf desc.ino else none) <;>
-                 (dsimp only; simp only [osSetPhys_setFs, osSetPhys_appendTrace]; try rfl))
-
-private theorem physMemInv_execFchmod : PhysMemInv execFchmod :=
-  physMemInv_of_os fun args mem os n => by
-    dsimp only [AsmCore.execFchmod]
-    simp only [osSetPhys_fs]
-    cases os.fs.lookupFd (args.a0.truncate 32) with
-    | errno _ | trap _ => rfl
-    | ok p =>
-      rcases p with ⟨_, desc⟩
-      dsimp only
-      cases desc.kind with
-      | localFile | localDir | memfd =>
-        cases os.fs.tree.inodes desc.ino with
-        | none => rfl
-        | some _ => exact eq_of_ite_sr rfl rfl
-      | _ => rfl
-
-private theorem physMemInv_execFchmodat : PhysMemInv execFchmodat :=
-  physMemInv_of_os fun args mem os n => by
-    dsimp only [AsmCore.execFchmodat]
-    simp only [osSetPhys_fs]
-    cases readCString mem args.a1 with
-    | errno _ | trap _ => rfl
-    | ok _ =>
-      dsimp only
-      cases resolveAtPath os.fs (args.a0.truncate 32) _ (followLast := true) with
-      | errno _ | trap _ => rfl
-      | ok res =>
-        rcases res with ⟨_, _, target?⟩
-        cases target? with
-        | none => rfl
-        | some targetIno =>
-          dsimp only
-          cases os.fs.tree.inodes targetIno with
-          | none => rfl
-          | some _ => exact eq_of_ite_sr rfl rfl
-
-private theorem physMemInv_execUtimensat : PhysMemInv execUtimensat :=
-  physMemInv_of_os fun args mem os n => by
-    dsimp only [AsmCore.execUtimensat]
-    simp only [osSetPhys_fs]
-    have hbody : ∀ (tc : AsmCore.FsResolve (Bool × Bool)),
-        (match tc with
-        | .errno e => AsmCore.SyscallResult.retVal mem (os.setPhysMemAvail n) (-e)
-        | .trap msg => AsmCore.SyscallResult.trap mem (os.setPhysMemAvail n) msg
-        | .ok (bothOmit, nsecOk) =>
-          if bothOmit then
-            AsmCore.SyscallResult.retVal mem (os.setPhysMemAvail n) 0#64
-          else if args.a1 == 0#64 && args.a0.truncate 32 != AT_FDCWD_W32 then
-            if args.a3.truncate 32 != 0#32 then
-              AsmCore.SyscallResult.retVal mem (os.setPhysMemAvail n) (-EINVAL)
-            else
-              match os.fs.lookupFd (args.a0.truncate 32) with
-              | .errno err => AsmCore.SyscallResult.retVal mem (os.setPhysMemAvail n) (-err)
-              | .trap msg => AsmCore.SyscallResult.trap mem (os.setPhysMemAvail n) msg
-              | .ok (_, desc) =>
-                match desc.kind with
-                | .localFile | .localDir | .memfd =>
-                  if !nsecOk then AsmCore.SyscallResult.retVal mem (os.setPhysMemAvail n) (-EINVAL)
-                  else AsmCore.SyscallResult.retVal mem (os.setPhysMemAvail n) 0#64
-                | .oPath => AsmCore.SyscallResult.retVal mem (os.setPhysMemAvail n) (-EBADF)
-                | .stdio | .socket _ | .devUrandom | .custom _ => AsmCore.SyscallResult.trap mem (os.setPhysMemAvail n) "unmodeled non-file fd"
-          else
-            if (args.a3.truncate 32 &&& ~~~(AT_SYMLINK_NOFOLLOW_W32 ||| AT_EMPTY_PATH_W32)) != 0#32 then
-              AsmCore.SyscallResult.retVal mem (os.setPhysMemAvail n) (-EINVAL)
-            else
-              match readCString mem args.a1 with
-              | .errno e => AsmCore.SyscallResult.retVal mem (os.setPhysMemAvail n) (-e)
-              | .trap msg => AsmCore.SyscallResult.trap mem (os.setPhysMemAvail n) msg
-              | .ok rawPath =>
-                let followLast := (args.a3.truncate 32 &&& AT_SYMLINK_NOFOLLOW_W32) == 0#32
-                let allowEmpty := (args.a3.truncate 32 &&& AT_EMPTY_PATH_W32) != 0#32
-                match resolveAtPath os.fs (args.a0.truncate 32) rawPath (followLast := followLast) (allowEmpty := allowEmpty) with
-                | .errno e => AsmCore.SyscallResult.retVal mem (os.setPhysMemAvail n) (-e)
-                | .trap msg => AsmCore.SyscallResult.trap mem (os.setPhysMemAvail n) msg
-                | .ok (_, _, none) => AsmCore.SyscallResult.retVal mem (os.setPhysMemAvail n) (-ENOENT)
-                | .ok (_, _, some targetIno) =>
-                  match os.fs.tree.inodes targetIno with
-                  | none => AsmCore.SyscallResult.retVal mem (os.setPhysMemAvail n) (-ENOENT)
-                  | some _ =>
-                    if !nsecOk then AsmCore.SyscallResult.retVal mem (os.setPhysMemAvail n) (-EINVAL)
-                    else AsmCore.SyscallResult.retVal mem (os.setPhysMemAvail n) 0#64) =
-        srSetPhys (match tc with
-        | .errno e => AsmCore.SyscallResult.retVal mem os (-e)
-        | .trap msg => AsmCore.SyscallResult.trap mem os msg
-        | .ok (bothOmit, nsecOk) =>
-          if bothOmit then
-            AsmCore.SyscallResult.retVal mem os 0#64
-          else if args.a1 == 0#64 && args.a0.truncate 32 != AT_FDCWD_W32 then
-            if args.a3.truncate 32 != 0#32 then
-              AsmCore.SyscallResult.retVal mem os (-EINVAL)
-            else
-              match os.fs.lookupFd (args.a0.truncate 32) with
-              | .errno err => AsmCore.SyscallResult.retVal mem os (-err)
-              | .trap msg => AsmCore.SyscallResult.trap mem os msg
-              | .ok (_, desc) =>
-                match desc.kind with
-                | .localFile | .localDir | .memfd =>
-                  if !nsecOk then AsmCore.SyscallResult.retVal mem os (-EINVAL)
-                  else AsmCore.SyscallResult.retVal mem os 0#64
-                | .oPath => AsmCore.SyscallResult.retVal mem os (-EBADF)
-                | .stdio | .socket _ | .devUrandom | .custom _ => AsmCore.SyscallResult.trap mem os "unmodeled non-file fd"
-          else
-            if (args.a3.truncate 32 &&& ~~~(AT_SYMLINK_NOFOLLOW_W32 ||| AT_EMPTY_PATH_W32)) != 0#32 then
-              AsmCore.SyscallResult.retVal mem os (-EINVAL)
-            else
-              match readCString mem args.a1 with
-              | .errno e => AsmCore.SyscallResult.retVal mem os (-e)
-              | .trap msg => AsmCore.SyscallResult.trap mem os msg
-              | .ok rawPath =>
-                let followLast := (args.a3.truncate 32 &&& AT_SYMLINK_NOFOLLOW_W32) == 0#32
-                let allowEmpty := (args.a3.truncate 32 &&& AT_EMPTY_PATH_W32) != 0#32
-                match resolveAtPath os.fs (args.a0.truncate 32) rawPath (followLast := followLast) (allowEmpty := allowEmpty) with
-                | .errno e => AsmCore.SyscallResult.retVal mem os (-e)
-                | .trap msg => AsmCore.SyscallResult.trap mem os msg
-                | .ok (_, _, none) => AsmCore.SyscallResult.retVal mem os (-ENOENT)
-                | .ok (_, _, some targetIno) =>
-                  match os.fs.tree.inodes targetIno with
-                  | none => AsmCore.SyscallResult.retVal mem os (-ENOENT)
-                  | some _ =>
-                    if !nsecOk then AsmCore.SyscallResult.retVal mem os (-EINVAL)
-                    else AsmCore.SyscallResult.retVal mem os 0#64) n := by
-      intro tc
-      cases tc with
-      | errno _ | trap _ => rfl
-      | ok p =>
-        rcases p with ⟨bothOmit, nsecOk⟩
-        dsimp only
-        apply eq_of_ite_sr; · rfl
-        apply eq_of_ite_sr
-        · apply eq_of_ite_sr; · rfl
-          cases os.fs.lookupFd (args.a0.truncate 32) with
-          | errno _ | trap _ => rfl
-          | ok p =>
-            rcases p with ⟨_, desc⟩
-            dsimp only
-            cases desc.kind <;> first | rfl | exact eq_of_ite_sr rfl rfl
-        · apply eq_of_ite_sr; · rfl
-          cases readCString mem args.a1 with
-          | errno _ | trap _ => rfl
-          | ok _ =>
-            dsimp only
-            cases resolveAtPath os.fs _ _ (followLast := _) (allowEmpty := _) with
-            | errno _ | trap _ => rfl
-            | ok res =>
-              rcases res with ⟨_, _, target?⟩
-              cases target? with
-              | none => rfl
-              | some targetIno =>
-                dsimp only
-                cases os.fs.tree.inodes targetIno with
-                | none => rfl
-                | some _ => exact eq_of_ite_sr rfl rfl
-    exact hbody _
-
-private theorem physMemInv_execStatx : PhysMemInv execStatx :=
-  physMemInv_of_os fun args mem os n => by
-    dsimp only [AsmCore.execStatx]
-    simp only [osSetPhys_fs]
-    apply eq_of_ite_sr; · rfl
-    cases (if args.a1 == 0#64 && ((args.a2.truncate 32 &&& AT_EMPTY_PATH_W32) != 0#32) then .ok ""
-           else readCString mem args.a1) with
-    | errno _ | trap _ => rfl
-    | ok rawPath =>
-      dsimp only
-      cases resolveAtPath os.fs (args.a0.truncate 32) rawPath
-          (followLast := (args.a2.truncate 32 &&& AT_SYMLINK_NOFOLLOW_W32) == 0#32)
-          (allowEmpty := (args.a2.truncate 32 &&& AT_EMPTY_PATH_W32) != 0#32) with
-      | errno _ | trap _ => rfl
-      | ok res =>
-        rcases res with ⟨_, _, target?⟩
-        cases target? with
-        | none => rfl
-        | some targetIno =>
-          dsimp only
-          cases os.fs.tree.inodes targetIno with
-          | none => rfl
-          | some inode =>
-            dsimp only
-            generalize encodeStatx targetIno inode (os.fs.tree.linkCount targetIno) = bs
-            exact eq_of_ite_sr (eq_of_ite_sr rfl rfl) rfl
-
-private theorem physMemInv_execOpenat2 : PhysMemInv execOpenat2 :=
-  physMemInv_of_os fun args mem os n => by
-    dsimp only [AsmCore.execOpenat2]
-    simp only [osSetPhys_fs]
-    repeat (apply eq_of_ite_sr; · rfl)
-    cases readCString mem args.a1 with
-    | trap _ => rfl
-    | errno _ => cases os.fs.allocFdFrom 0 <;> rfl
-    | ok _ => exact applyOpenVerdict_os_setPhysMemAvail mem os n _
-
-private theorem physMemInv_execSocket : PhysMemInv execSocket :=
-  physMemInv_of_os fun args mem os n => by
-    dsimp only [AsmCore.execSocket]
-    simp only [osSetPhys_fs]
-    cases os.fs.allocFdFrom 0 <;> repeat (first | apply eq_of_ite_sr | rfl)
-
-private theorem physMemInv_execSetsockopt : PhysMemInv execSetsockopt :=
-  physMemInv_of_os fun args mem os n => by
-    dsimp only [AsmCore.execSetsockopt]
-    simp only [osSetPhys_fs]
-    cases os.fs.lookupFd (args.a0.truncate 32) with
-    | errno _ | trap _ => rfl
-    | ok p =>
-      rcases p with ⟨_, desc⟩
-      dsimp only
-      cases desc.kind with
-      | socket sock =>
-        apply eq_of_ite_sr; · rfl
-        cases sock with
-        | unix _ => repeat (first | apply eq_of_ite_sr | rfl)
-        | inet _ sockState =>
-          cases sockState <;> repeat (first | apply eq_of_ite_sr | rfl)
-      | _ => rfl
-
-private theorem physMemInv_execUmask : PhysMemInv execUmask := fun _ _ => rfl
-
-private theorem physMemInv_execFchdir : PhysMemInv execFchdir :=
-  physMemInv_of_os fun args mem os n => by
-    dsimp only [AsmCore.execFchdir]
-    simp only [osSetPhys_fs]
-    cases os.fs.lookupFd (args.a0.truncate 32) with
-    | errno _ | trap _ => rfl
-    | ok p =>
-      rcases p with ⟨_, desc⟩
-      dsimp only
-      cases desc.kind with
-      | localDir | oPath =>
-        cases os.fs.tree.inodes desc.ino with
-        | none => rfl
-        | some inode =>
-          dsimp only
-          apply eq_of_ite_sr; · rfl
-          cases checkOwnerPerm inode S_IXUSR <;> rfl
-      | _ => rfl
-
-private theorem physMemInv_os_execWriteCommon (b : Bool) :
-    ∀ args mem os n,
-      AsmCore.execWriteCommon arm64Abi args mem (os.setPhysMemAvail n) b =
-        srSetPhys (AsmCore.execWriteCommon arm64Abi args mem os b) n := by
-  intro args mem os n
-  dsimp only [AsmCore.execWriteCommon]
-  simp only [osSetPhys_fs, osSetPhys_rlimits, osSetPhys_setFs, osSetPhys_appendTrace]
-  apply eq_of_ite_sr; · rfl
-  cases os.fs.lookupFd (args.a0.truncate 32) with
-  | errno _ | trap _ => rfl
-  | ok p =>
-    rcases p with ⟨fd32, desc⟩
-    dsimp only
-    apply eq_of_ite_sr; · rfl
-    apply eq_of_ite_sr
-    · cases b with
-      | true =>
-        simp only [↓reduceIte]
-        cases os.fs.stdioKindOf fd32 desc <;>
-          repeat (first | apply eq_of_ite_sr | rfl)
-      | false =>
-        simp only [Bool.false_eq_true, ↓reduceIte]
-        repeat (first | apply eq_of_ite_sr | rfl)
-    · apply eq_of_ite_sr; · (cases b <;> rfl)
-      apply eq_of_ite_sr; · rfl
-      apply eq_of_ite_sr; · exact eq_of_ite_sr rfl rfl
-      apply eq_of_ite_sr; · rfl
-      apply eq_of_ite_sr; · rfl
-      apply eq_of_ite_sr; · rfl
-      apply eq_of_ite_sr; · rfl
-      apply eq_of_ite_sr; · rfl
-      cases os.rlimits.rlimFsize with
-      | none =>
-        dsimp only
-        repeat (first | apply eq_of_ite_sr | rfl)
-      | some lim =>
-        dsimp only
-        obtain ⟨ino?, hino⟩ : ∃ x, os.fs.tree.inodes desc.ino = x := ⟨_, rfl⟩
-        simp only [hino]
-        cases ino? with
-        | none =>
-          by_cases hlim : decide ((if desc.append = true then 0 else if b = true then args.a3.toNat else desc.offset) ≥ lim) = true
-          · simp only [hlim, ↓reduceIte]; exact osSetPhys_fsizeExceededResult mem os n
-          · simp only [hlim]; repeat (first | apply eq_of_ite_sr | rfl)
-        | some inode =>
-          by_cases hlim : decide ((if desc.append = true then inode.content.size else if b = true then args.a3.toNat else desc.offset) ≥ lim) = true
-          · simp only [hlim, ↓reduceIte]; exact osSetPhys_fsizeExceededResult mem os n
-          · simp only [hlim]; repeat (first | apply eq_of_ite_sr | rfl)
-
-private theorem physMemInv_os_execWrite :
-    ∀ args mem os n,
-      AsmCore.execWrite arm64Abi args mem (os.setPhysMemAvail n) =
-        srSetPhys (AsmCore.execWrite arm64Abi args mem os) n :=
-  physMemInv_os_execWriteCommon false
-
-private theorem physMemInv_execWrite : PhysMemInv execWrite :=
-  physMemInv_of_os physMemInv_os_execWrite
-
-private theorem physMemInv_execPwrite64 : PhysMemInv execPwrite64 :=
-  physMemInv_of_os (physMemInv_os_execWriteCommon true)
-
-private theorem physMemInv_execLseek : PhysMemInv execLseek :=
-  physMemInv_of_os fun args mem os n => by
-    dsimp only [AsmCore.execLseek]
-    simp only [osSetPhys_fs]
-    cases os.fs.lookupFd (args.a0.truncate 32) with
-    | errno _ | trap _ => rfl
-    | ok p =>
-      rcases p with ⟨fd, desc⟩
-      try dsimp only
-      cases desc.kind <;> cases os.fs.stdioKindOf fd desc <;>
-        repeat (first | apply eq_of_ite_sr | split | rfl)
-
-private theorem physMemInv_os_execRwvCommon {step : AsmCore.SyscallHandler}
-    (hstep : ∀ args mem os n,
-      step arm64Abi args mem (os.setPhysMemAvail n) = srSetPhys (step arm64Abi args mem os) n)
-    (isRead : Bool) :
-    ∀ args mem os n,
-      AsmCore.execRwvCommon step isRead arm64Abi args mem (os.setPhysMemAvail n) =
-        srSetPhys (AsmCore.execRwvCommon step isRead arm64Abi args mem os) n := by
-  intro args mem os n
-  unfold AsmCore.execRwvCommon
-  dsimp only
-  rw [hstep]
-  generalize step arm64Abi { args with a1 := 0#64, a2 := 0#64 } mem os = probe
-  cases probe with
-  | mk m o st rt wr ap =>
-    cases st
-    · dsimp only [srSetPhys]
-      apply eq_of_ite_sr; · rfl
-      apply eq_of_ite_sr; · rfl
-      apply eq_of_ite_sr; · rfl
-      apply eq_of_ite_sr; · rfl
-      rw [readIovecs_os_setPhysMemAvail]
-      cases AsmCore.readIovecs mem os args.a1 (args.a2.truncate 32).toNat with
-      | error _ => rfl
-      | ok segs =>
-        dsimp only
-        simp only [osSetPhys_fs, osSetPhys_rlimits]
-        apply eq_of_ite_sr; · rfl
-        apply eq_of_ite_sr; · rfl
-        apply eq_of_ite_sr; · rfl
-        cases os.fs.lookupFd (args.a0.truncate 32) with
-        | errno _ | trap _ => rfl
-        | ok p =>
-          rcases p with ⟨_, desc⟩
-          dsimp only
-          apply eq_of_ite_sr; · rfl
-          apply eq_of_ite_sr
-          · cases os.rlimits.rlimFsize with
-            | none => exact execIovLoop_os_setPhysMemAvail hstep args n segs mem os 0
-            | some lim =>
-              dsimp only
-              apply eq_of_ite_sr
-              · exact osSetPhys_fsizeExceededResult mem os n
-              · exact execIovLoop_os_setPhysMemAvail hstep args n
-                  (AsmCore.truncateIovecs segs (lim - os.fs.writePos desc)) mem os 0
-          · exact execIovLoop_os_setPhysMemAvail hstep args n segs mem os 0
-    all_goals rfl
-
-private theorem physMemInv_execReadv : PhysMemInv execReadv :=
-  physMemInv_of_os (physMemInv_os_execRwvCommon physMemInv_os_execRead true)
-
-private theorem physMemInv_execWritev : PhysMemInv execWritev :=
-  physMemInv_of_os (physMemInv_os_execRwvCommon physMemInv_os_execWrite false)
-
-private theorem physMemInv_execOpenat : PhysMemInv execOpenat :=
-  physMemInv_of_os fun args mem os n => by
-    dsimp only [AsmCore.execOpenat]
-    simp only [osSetPhys_fs]
-    cases AsmCore.checkOpenFlags arm64Abi (args.a2.truncate 32) with
-    | some v => exact applyOpenVerdict_os_setPhysMemAvail mem os n v
-    | none =>
-      cases readCString mem args.a1 with
-      | trap _ => rfl
-      | errno _ => cases os.fs.allocFdFrom 0 <;> rfl
-      | ok _ => exact applyOpenVerdict_os_setPhysMemAvail mem os n _
-
-private theorem physMemInv_os_execRenameatCommon (flags : BitVec 32) :
-    ∀ args mem os n,
-      AsmCore.execRenameatCommon flags arm64Abi args mem (os.setPhysMemAvail n) =
-        srSetPhys (AsmCore.execRenameatCommon flags arm64Abi args mem os) n := by
-  intro args mem os n
-  dsimp only [AsmCore.execRenameatCommon]
-  simp only [osSetPhys_fs]
-  apply eq_of_ite_sr; · rfl
-  apply eq_of_ite_sr; · rfl
-  cases readCString mem args.a1 with
-  | trap _ | errno _ => rfl
-  | ok oldRaw =>
-    dsimp only
-    cases readCString mem args.a3 with
-    | trap _ | errno _ => rfl
-    | ok newRaw =>
-      dsimp only
-      apply eq_of_ite_sr; · rfl
-      cases resolveAtPath os.fs (args.a0.truncate 32) _ (followLast := false) with
-      | trap _ | errno _ => rfl
-      | ok res1 =>
-        rcases res1 with ⟨oldParentPath?, oldPath?, oldTargetIno?⟩
-        dsimp only
-        apply eq_of_ite_sr; · rfl
-        cases resolveAtPath os.fs (args.a2.truncate 32) _ (followLast := false) with
-        | trap _ | errno _ => rfl
-        | ok res2 =>
-          rcases res2 with ⟨newParentPath?, newPath?, newTargetIno?⟩
-          dsimp only
-          apply eq_of_ite_sr; · rfl
-          apply eq_of_ite_sr; · rfl
-          cases oldParentPath? with
-          | none => rfl
-          | some oldParentPath =>
-            cases oldPath? with
-            | none => rfl
-            | some oldPath =>
-              cases oldTargetIno? with
-              | none => rfl
-              | some oldIno =>
-                cases newParentPath? with
-                | none => rfl
-                | some newParentPath =>
-                  cases newPath? with
-                  | none => rfl
-                  | some newPath =>
-                    dsimp only
-                    cases os.fs.tree.inodes oldIno with
-                    | none => rfl
-                    | some oldInode =>
-                      cases os.fs.tree.lookupName oldParentPath with
-                      | none => rfl
-                      | some oldParentIno =>
-                        cases os.fs.tree.lookupName newParentPath with
-                        | none => rfl
-                        | some newParentIno =>
-                          dsimp only
-                          cases os.fs.tree.inodes oldParentIno with
-                          | none => rfl
-                          | some oldParentInode =>
-                            cases os.fs.tree.inodes newParentIno with
-                            | none => rfl
-                            | some newParentInode =>
-                              dsimp only
-                              repeat (apply eq_of_ite_sr; · rfl)
-                              cases checkOwnerPerm oldParentInode S_IWUSR with
-                              | errno _ | trap _ => rfl
-                              | ok _ =>
-                                dsimp only
-                                cases checkOwnerPerm newParentInode S_IWUSR with
-                                | errno _ | trap _ => rfl
-                                | ok _ =>
-                                  dsimp only
-                                  have hfin : ∀ (oe : Option (BitVec 64)) (sp : AsmCore.FsResolve Unit),
-                                      (match oe with
-                                      | some err => AsmCore.SyscallResult.retVal mem (os.setPhysMemAvail n) (-err)
-                                      | none =>
-                                        match sp with
-                                        | .errno err => AsmCore.SyscallResult.retVal mem (os.setPhysMemAvail n) (-err)
-                                        | .trap msg => AsmCore.SyscallResult.trap mem (os.setPhysMemAvail n) msg
-                                        | .ok () =>
-                                          let fs1 := { os.fs with tree := os.fs.tree.renamePath oldPath newPath }
-                                          let fs' := (fs1.invalidateDirSnapshots oldParentIno).invalidateDirSnapshots newParentIno
-                                          let os1 := (os.setPhysMemAvail n).setFs fs'
-                                          let os' := match oldInode.content with
-                                            | .file _ => os1.appendTrace [.fileChanged oldPath.toPathString, .fileChanged newPath.toPathString]
-                                            | _ => os1
-                                          AsmCore.SyscallResult.retVal mem os' 0#64) =
-                                      srSetPhys (match oe with
-                                      | some err => AsmCore.SyscallResult.retVal mem os (-err)
-                                      | none =>
-                                        match sp with
-                                        | .errno err => AsmCore.SyscallResult.retVal mem os (-err)
-                                        | .trap msg => AsmCore.SyscallResult.trap mem os msg
-                                        | .ok () =>
-                                          let fs1 := { os.fs with tree := os.fs.tree.renamePath oldPath newPath }
-                                          let fs' := (fs1.invalidateDirSnapshots oldParentIno).invalidateDirSnapshots newParentIno
-                                          let os1 := os.setFs fs'
-                                          let os' := match oldInode.content with
-                                            | .file _ => os1.appendTrace [.fileChanged oldPath.toPathString, .fileChanged newPath.toPathString]
-                                            | _ => os1
-                                          AsmCore.SyscallResult.retVal mem os' 0#64) n := by
-                                    intro oe sp
-                                    cases oe with
-                                    | some _ => rfl
-                                    | none =>
-                                      cases sp with
-                                      | errno _ | trap _ => rfl
-                                      | ok _ =>
-                                        cases oldInode.content <;> rfl
-                                  exact hfin _ _
-
-private theorem physMemInv_execRenameat : PhysMemInv execRenameat :=
-  physMemInv_of_os (physMemInv_os_execRenameatCommon 0#32)
-
-private theorem physMemInv_execRenameat2 : PhysMemInv execRenameat2 :=
-  physMemInv_of_os fun args mem os n => physMemInv_os_execRenameatCommon (args.a4.truncate 32) args mem os n
-
-private theorem physMemInv_execFtruncate : PhysMemInv execFtruncate :=
-  physMemInv_of_os fun args mem os n => by
-    dsimp only [AsmCore.execFtruncate]
-    simp only [osSetPhys_fs, osSetPhys_rlimits, osSetPhys_setFs, osSetPhys_appendTrace]
-    apply eq_of_ite_sr; · rfl
-    cases os.fs.lookupFd (args.a0.truncate 32) with
-    | errno _ | trap _ => rfl
-    | ok p =>
-      rcases p with ⟨fd, desc⟩
-      dsimp only
-      apply eq_of_ite_sr; · rfl
-      apply eq_of_ite_sr; · rfl
-      apply eq_of_ite_sr
-      · cases os.fs.stdioKindOf fd desc <;>
-          repeat (first | apply eq_of_ite_sr | rfl)
-      · apply eq_of_ite_sr; · rfl
-        apply eq_of_ite_sr; · rfl
-        apply eq_of_ite_sr; · rfl
-        obtain ⟨ino?, hino⟩ : ∃ x, os.fs.tree.inodes desc.ino = x := ⟨_, rfl⟩
-        simp only [hino]
-        cases ino? with
-        | none =>
-          by_cases hlt : decide (0 < args.a1.toNat) = true
-          · simp only [hlt, ↓reduceIte]
-            cases os.rlimits.rlimFsize with
-            | none =>
-              dsimp only
-              apply eq_of_ite_sr; · rfl
-              cases (if desc.kind == .localFile then os.fs.tree.pathOf desc.ino else none) <;> rfl
-            | some lim =>
-              dsimp only
-              by_cases hgt : decide (args.a1.toNat > lim) = true
-              · simp only [hgt, ↓reduceIte]; exact osSetPhys_fsizeExceededResult mem os n
-              · simp only [hgt]
-                apply eq_of_ite_sr; · rfl
-                cases (if desc.kind == .localFile then os.fs.tree.pathOf desc.ino else none) <;> rfl
-          · simp only [hlt]
-            apply eq_of_ite_sr; · rfl
-            cases (if desc.kind == .localFile then os.fs.tree.pathOf desc.ino else none) <;> rfl
-        | some inode =>
-          by_cases hlt : decide (inode.content.size < args.a1.toNat) = true
-          · simp only [hlt, ↓reduceIte]
-            cases os.rlimits.rlimFsize with
-            | none =>
-              dsimp only
-              apply eq_of_ite_sr; · rfl
-              rcases inode with ⟨_, c⟩
-              cases c <;>
-                cases (if desc.kind == .localFile then os.fs.tree.pathOf desc.ino else none) <;> rfl
-            | some lim =>
-              dsimp only
-              by_cases hgt : decide (args.a1.toNat > lim) = true
-              · simp only [hgt, ↓reduceIte]; exact osSetPhys_fsizeExceededResult mem os n
-              · simp only [hgt]
-                apply eq_of_ite_sr; · rfl
-                rcases inode with ⟨_, c⟩
-                cases c <;>
-                  cases (if desc.kind == .localFile then os.fs.tree.pathOf desc.ino else none) <;> rfl
-          · simp only [hlt]
-            apply eq_of_ite_sr; · rfl
-            rcases inode with ⟨_, c⟩
-            cases c <;>
-              cases (if desc.kind == .localFile then os.fs.tree.pathOf desc.ino else none) <;> rfl
-
-private theorem physMemInv_execFsync : PhysMemInv execFsync :=
-  physMemInv_of_os fun args mem os n => by
-    dsimp only [AsmCore.execFsync]
-    simp only [osSetPhys_fs]
-    cases os.fs.lookupFd (args.a0.truncate 32) with
-    | errno _ | trap _ => rfl
-    | ok p =>
-      rcases p with ⟨fd, desc⟩
-      dsimp only
-      cases desc.kind with
-      | oPath | socket _ | devUrandom | memfd | localDir | localFile | custom _ => rfl
-      | stdio => cases os.fs.stdioKindOf fd desc <;> rfl
-
-private theorem physMemInv_execClose : PhysMemInv execClose :=
-  physMemInv_of_os fun args mem os n => by
-    dsimp only [AsmCore.execClose]
-    simp only [osSetPhys_fs]
-    cases os.fs.lookupFd (args.a0.truncate 32) with
-    | errno _ | trap _ => rfl
-    | ok p => rcases p with ⟨_, desc⟩; dsimp only; cases desc.kind <;> rfl
-
-private theorem physMemInv_execFstat : PhysMemInv execFstat :=
-  physMemInv_of_os fun args mem os n => by
-    unfold AsmCore.execFstat
-    dsimp only
-    simp only [osSetPhys_fs]
-    generalize encodeLinuxStat = enc
-    cases os.fs.lookupFd (args.a0.truncate 32) with
-    | errno _ | trap _ => rfl
-    | ok p =>
-      rcases p with ⟨_, desc⟩
-      dsimp only
-      repeat (first | apply eq_of_ite_sr | rfl)
-
-private theorem physMemInv_execFcntl : PhysMemInv execFcntl :=
-  physMemInv_of_os fun args mem os n => by
-    dsimp only [AsmCore.execFcntl]
-    simp only [osSetPhys_fs]
-    cases os.fs.lookupFd (args.a0.truncate 32) with
-    | errno _ | trap _ => rfl
-    | ok p =>
-      rcases p with ⟨_, desc⟩
-      try dsimp only
-      repeat (first | apply eq_of_ite_sr | split | rfl)
-
-private theorem physMemInv_execIoctl : PhysMemInv execIoctl :=
-  physMemInv_of_os fun args mem os n => by
-    dsimp only [AsmCore.execIoctl]
-    simp only [osSetPhys_fs]
-    generalize os.fs.ttyWinsize.toBytes = wb
-    generalize os.fs.ttyTermios.toBytes = tb
-    cases os.fs.lookupFd (args.a0.truncate 32) with
-    | errno _ | trap _ => rfl
-    | ok p =>
-      rcases p with ⟨fd, desc⟩
-      try dsimp only
-      cases desc.kind <;> cases os.fs.stdioKindOf fd desc <;>
-        repeat (first | apply eq_of_ite_sr | rfl)
-
-private theorem physMemInv_execExit : PhysMemInv execExit := fun _ _ => rfl
-private theorem physMemInv_execSetTidAddress : PhysMemInv execSetTidAddress := fun _ _ => rfl
-private theorem physMemInv_execGetpid : PhysMemInv execGetpid := fun _ _ => rfl
-
-private theorem physMemInv_execFutex : PhysMemInv execFutex :=
-  physMemInv_of_os fun args mem os n => by
-    dsimp only [AsmCore.execFutex]
-    repeat (first | apply eq_of_ite_sr | rfl)
-
-private theorem physMemInv_execRtSigprocmask : PhysMemInv execRtSigprocmask :=
-  physMemInv_of_os fun args mem os n => by
-    unfold AsmCore.execRtSigprocmask
-    dsimp only
-    simp only [osSetPhys_sigMask]
-    apply eq_of_ite_sr; · rfl
-    apply eq_of_ite_sr; · rfl
-    apply eq_of_ite_sr; · rfl
-    apply eq_of_ite_sr; · rfl
-    apply eq_of_ite_sr; · rfl
-    cases args.a1 == 0#64 <;>
-      (simp only [Bool.false_eq_true, ↓reduceIte, osSetPhys_sigMask, osSetPhys_sigPending];
-       repeat (first | apply eq_of_ite_sr | rfl))
-
-private theorem physMemInv_execSigaltstack : PhysMemInv execSigaltstack :=
-  physMemInv_of_os fun args mem os n => by
-    dsimp only [AsmCore.execSigaltstack]
-    simp only [osSetPhys_sigAltStack]
-    generalize SigAltStack.toBytes os.sigAltStack args.sp = oldBs
-    cases args.a0 == 0#64
-    · simp only [Bool.false_eq_true, ↓reduceIte]
-      cases (mem.read32 (args.a0 + 8#64) &&& ~~~SS_AUTODISARM) == SS_DISABLE <;>
-        (simp only [Bool.false_eq_true, ↓reduceIte]; repeat (first | apply eq_of_ite_sr | rfl))
-    · simp only [↓reduceIte]
-      repeat (first | apply eq_of_ite_sr | rfl)
-
-private theorem physMemInv_execRtSigaction : PhysMemInv execRtSigaction :=
-  physMemInv_of_os fun args mem os n => by
-    dsimp only [AsmCore.execRtSigaction]
-    simp only [osSetPhys_getSigAction]
-    generalize SigAction.toBytes (os.getSigAction (args.a0.truncate 32)) = oldBs
-    cases args.a1 == 0#64
-    · simp only [Bool.false_eq_true, ↓reduceIte]
-      cases (args.a0.truncate 32 == LINUX_SIGABRT && mem.read64 args.a1 == SIG_IGN) <;>
-        (simp only [Bool.false_eq_true, ↓reduceIte]; repeat (first | apply eq_of_ite_sr | rfl))
-    · simp only [↓reduceIte]
-      repeat (first | apply eq_of_ite_sr | rfl)
-
-private theorem physMemInv_execTkill : PhysMemInv execTkill :=
-  physMemInv_of_os fun args mem os n => by
-    dsimp only [AsmCore.execTkill]
-    simp only [osSetPhys_sigMask, osSetPhys_sigPending, osSetPhys_getSigAction]
-    repeat (first | apply eq_of_ite_sr | rfl)
-
-private theorem physMemInv_execTgkill : PhysMemInv execTgkill :=
-  physMemInv_of_os fun args mem os n => by
-    dsimp only [AsmCore.execTgkill]
-    simp only [osSetPhys_sigMask, osSetPhys_sigPending, osSetPhys_getSigAction]
-    repeat (first | apply eq_of_ite_sr | rfl)
-
-private theorem physMemInv_execMadvise : PhysMemInv execMadvise :=
-  physMemInv_of_os fun args mem os n => by
-    dsimp only [AsmCore.execMadvise]
-    repeat (first | apply eq_of_ite_sr | rfl)
-
-private def SrSim (delta : Nat) (rHi rLo : AsmCore.SyscallResult) : Prop :=
-  rLo.status = .OutOfMemory ∨ rHi = srSetPhys rLo (rLo.os.physMemAvail + delta)
-
-private theorem svcSimRel_eq_id {s1 s1' a1 a2 : State} {m2 : Nat}
-    (h : s1' = a1) (heq : a2 = a1.setPhysMemAvail m2)
-    (hpm : a1.physMemAvail = s1.physMemAvail) :
-    (s1'.status = .OutOfMemory ∧
-      (m2 ≤ s1.physMemAvail → ∃ s2', s2' = a2 ∧ s2'.status = .OutOfMemory)) ∨
-    ∃ s2', s2' = a2 ∧
-      (s2'.status = .OutOfMemory ∨
-        ∃ m2', s2' = s1'.setPhysMemAvail m2' ∧
-          ∀ delta, s1.physMemAvail = m2 + delta → s1'.physMemAvail = m2' + delta) := by
-  subst h
-  exact Or.inr ⟨a2, rfl, Or.inr ⟨m2, heq, fun _ hd => by rw [hpm, hd]⟩⟩
-
-private theorem svcSimRel_eq_shift {s1 s1' a1 a2 : State} {m2 m2' : Nat}
-    (h : s1' = a1) (heq : a2 = a1.setPhysMemAvail m2')
-    (hshift : ∀ delta, s1.physMemAvail = m2 + delta → a1.physMemAvail = m2' + delta) :
-    (s1'.status = .OutOfMemory ∧
-      (m2 ≤ s1.physMemAvail → ∃ s2', s2' = a2 ∧ s2'.status = .OutOfMemory)) ∨
-    ∃ s2', s2' = a2 ∧
-      (s2'.status = .OutOfMemory ∨
-        ∃ k, s2' = s1'.setPhysMemAvail k ∧
-          ∀ delta, s1.physMemAvail = m2 + delta → s1'.physMemAvail = k + delta) := by
-  subst h
-  exact Or.inr ⟨a2, rfl, Or.inr ⟨m2', heq, hshift⟩⟩
-
-private theorem svcSimRel_of_ite {c : Prop} [inst : Decidable c]
-    {s1 s1' : State} {m2 : Nat} {P1 P2 : Prop} {Q1 Q2 : State → Prop}
-    (h : if c then P1 else P2)
-    (ht : P1 →
-      (s1'.status = .OutOfMemory ∧
-        (m2 ≤ s1.physMemAvail → ∃ s2', Q1 s2' ∧ s2'.status = .OutOfMemory)) ∨
-      ∃ s2', Q1 s2' ∧
-        (s2'.status = .OutOfMemory ∨
-          ∃ m2', s2' = s1'.setPhysMemAvail m2' ∧
-            ∀ delta, s1.physMemAvail = m2 + delta → s1'.physMemAvail = m2' + delta))
-    (hf : P2 →
-      (s1'.status = .OutOfMemory ∧
-        (m2 ≤ s1.physMemAvail → ∃ s2', Q2 s2' ∧ s2'.status = .OutOfMemory)) ∨
-      ∃ s2', Q2 s2' ∧
-        (s2'.status = .OutOfMemory ∨
-          ∃ m2', s2' = s1'.setPhysMemAvail m2' ∧
-            ∀ delta, s1.physMemAvail = m2 + delta → s1'.physMemAvail = m2' + delta)) :
-    (s1'.status = .OutOfMemory ∧
-      (m2 ≤ s1.physMemAvail → ∃ s2', (if c then Q1 s2' else Q2 s2') ∧ s2'.status = .OutOfMemory)) ∨
-    ∃ s2', (if c then Q1 s2' else Q2 s2') ∧
-      (s2'.status = .OutOfMemory ∨
-        ∃ m2', s2' = s1'.setPhysMemAvail m2' ∧
-          ∀ delta, s1.physMemAvail = m2 + delta → s1'.physMemAvail = m2' + delta) := by
-  cases inst with
-  | isFalse hc => simp only [hc, ↓reduceIte] at h ⊢; exact hf h
-  | isTrue hc => simp only [hc, ↓reduceIte] at h ⊢; exact ht h
-
-private theorem svcSimRel_of_or {s1 s1' : State} {m2 : Nat} {P1 P2 : Prop} {Q1 Q2 : State → Prop}
-    (h : P1 ∨ P2)
-    (hl : P1 →
-      (s1'.status = .OutOfMemory ∧
-        (m2 ≤ s1.physMemAvail → ∃ s2', Q1 s2' ∧ s2'.status = .OutOfMemory)) ∨
-      ∃ s2', Q1 s2' ∧
-        (s2'.status = .OutOfMemory ∨
-          ∃ m2', s2' = s1'.setPhysMemAvail m2' ∧
-            ∀ delta, s1.physMemAvail = m2 + delta → s1'.physMemAvail = m2' + delta))
-    (hr : P2 →
-      (s1'.status = .OutOfMemory ∧
-        (m2 ≤ s1.physMemAvail → ∃ s2', Q2 s2' ∧ s2'.status = .OutOfMemory)) ∨
-      ∃ s2', Q2 s2' ∧
-        (s2'.status = .OutOfMemory ∨
-          ∃ m2', s2' = s1'.setPhysMemAvail m2' ∧
-            ∀ delta, s1.physMemAvail = m2 + delta → s1'.physMemAvail = m2' + delta)) :
-    (s1'.status = .OutOfMemory ∧
-      (m2 ≤ s1.physMemAvail → ∃ s2', (Q1 s2' ∨ Q2 s2') ∧ s2'.status = .OutOfMemory)) ∨
-    ∃ s2', (Q1 s2' ∨ Q2 s2') ∧
-      (s2'.status = .OutOfMemory ∨
-        ∃ m2', s2' = s1'.setPhysMemAvail m2' ∧
-          ∀ delta, s1.physMemAvail = m2 + delta → s1'.physMemAvail = m2' + delta) := by
-  rcases h with h1 | h2
-  · rcases hl h1 with ⟨hoom, hback⟩ | ⟨s2', hq, hrest⟩
-    · exact Or.inl ⟨hoom, fun hle => let ⟨s2', hq, h2⟩ := hback hle; ⟨s2', Or.inl hq, h2⟩⟩
-    · exact Or.inr ⟨s2', Or.inl hq, hrest⟩
-  · rcases hr h2 with ⟨hoom, hback⟩ | ⟨s2', hq, hrest⟩
-    · exact Or.inl ⟨hoom, fun hle => let ⟨s2', hq, h2⟩ := hback hle; ⟨s2', Or.inr hq, h2⟩⟩
-    · exact Or.inr ⟨s2', Or.inr hq, hrest⟩
-
-private theorem svcSimRel_of_exists' {α : Type _} {s1 s1' : State} {m2 : Nat}
-    {P : α → Prop} {Q : α → State → Prop}
-    (hf : ∀ x, P x →
-      (s1'.status = .OutOfMemory ∧
-        (m2 ≤ s1.physMemAvail → ∃ s2', Q x s2' ∧ s2'.status = .OutOfMemory)) ∨
-      ∃ s2', Q x s2' ∧
-        (s2'.status = .OutOfMemory ∨
-          ∃ m2', s2' = s1'.setPhysMemAvail m2' ∧
-            ∀ delta, s1.physMemAvail = m2 + delta → s1'.physMemAvail = m2' + delta)) :
-    (∃ x, P x) →
-    (s1'.status = .OutOfMemory ∧
-      (m2 ≤ s1.physMemAvail → ∃ s2', (∃ x, Q x s2') ∧ s2'.status = .OutOfMemory)) ∨
-    ∃ s2', (∃ x, Q x s2') ∧
-      (s2'.status = .OutOfMemory ∨
-        ∃ m2', s2' = s1'.setPhysMemAvail m2' ∧
-          ∀ delta, s1.physMemAvail = m2 + delta → s1'.physMemAvail = m2' + delta) := by
-  rintro ⟨x, hx⟩
-  rcases hf x hx with ⟨hoom, hback⟩ | ⟨s2', hq, hrest⟩
-  · exact Or.inl ⟨hoom, fun hle => let ⟨s2', hq, h2⟩ := hback hle; ⟨s2', ⟨x, hq⟩, h2⟩⟩
-  · exact Or.inr ⟨s2', ⟨x, hq⟩, hrest⟩
-
-private theorem svcSimRel_of_and' {s1 s1' : State} {m2 : Nat}
-    {A P : Prop} {Q : State → Prop}
-    (hf : P →
-      (s1'.status = .OutOfMemory ∧
-        (m2 ≤ s1.physMemAvail → ∃ s2', Q s2' ∧ s2'.status = .OutOfMemory)) ∨
-      ∃ s2', Q s2' ∧
-        (s2'.status = .OutOfMemory ∨
-          ∃ m2', s2' = s1'.setPhysMemAvail m2' ∧
-            ∀ delta, s1.physMemAvail = m2 + delta → s1'.physMemAvail = m2' + delta)) :
-    (A ∧ P) →
-    (s1'.status = .OutOfMemory ∧
-      (m2 ≤ s1.physMemAvail → ∃ s2', (A ∧ Q s2') ∧ s2'.status = .OutOfMemory)) ∨
-    ∃ s2', (A ∧ Q s2') ∧
-      (s2'.status = .OutOfMemory ∨
-        ∃ m2', s2' = s1'.setPhysMemAvail m2' ∧
-          ∀ delta, s1.physMemAvail = m2 + delta → s1'.physMemAvail = m2' + delta) := by
-  rintro ⟨ha, hp⟩
-  rcases hf hp with ⟨hoom, hback⟩ | ⟨s2', hq, hrest⟩
-  · exact Or.inl ⟨hoom, fun hle => let ⟨s2', hq, h2⟩ := hback hle; ⟨s2', ⟨ha, hq⟩, h2⟩⟩
-  · exact Or.inr ⟨s2', ⟨ha, hq⟩, hrest⟩
-
-private theorem svcSimRel_of_ite' {c : Prop} [inst : Decidable c]
-    {s1 s1' : State} {m2 : Nat} {P1 P2 : Prop} {Q1 Q2 : State → Prop}
-    (ht : P1 →
-      (s1'.status = .OutOfMemory ∧
-        (m2 ≤ s1.physMemAvail → ∃ s2', Q1 s2' ∧ s2'.status = .OutOfMemory)) ∨
-      ∃ s2', Q1 s2' ∧
-        (s2'.status = .OutOfMemory ∨
-          ∃ m2', s2' = s1'.setPhysMemAvail m2' ∧
-            ∀ delta, s1.physMemAvail = m2 + delta → s1'.physMemAvail = m2' + delta))
-    (hf : P2 →
-      (s1'.status = .OutOfMemory ∧
-        (m2 ≤ s1.physMemAvail → ∃ s2', Q2 s2' ∧ s2'.status = .OutOfMemory)) ∨
-      ∃ s2', Q2 s2' ∧
-        (s2'.status = .OutOfMemory ∨
-          ∃ m2', s2' = s1'.setPhysMemAvail m2' ∧
-            ∀ delta, s1.physMemAvail = m2 + delta → s1'.physMemAvail = m2' + delta)) :
-    (if c then P1 else P2) →
-    (s1'.status = .OutOfMemory ∧
-      (m2 ≤ s1.physMemAvail → ∃ s2', (if c then Q1 s2' else Q2 s2') ∧ s2'.status = .OutOfMemory)) ∨
-    ∃ s2', (if c then Q1 s2' else Q2 s2') ∧
-      (s2'.status = .OutOfMemory ∨
-        ∃ m2', s2' = s1'.setPhysMemAvail m2' ∧
-          ∀ delta, s1.physMemAvail = m2 + delta → s1'.physMemAvail = m2' + delta) :=
-  fun h => svcSimRel_of_ite h ht hf
-
-private theorem svcSimRel_of_or' {s1 s1' : State} {m2 : Nat} {P1 P2 : Prop} {Q1 Q2 : State → Prop}
-    (hl : P1 →
-      (s1'.status = .OutOfMemory ∧
-        (m2 ≤ s1.physMemAvail → ∃ s2', Q1 s2' ∧ s2'.status = .OutOfMemory)) ∨
-      ∃ s2', Q1 s2' ∧
-        (s2'.status = .OutOfMemory ∨
-          ∃ m2', s2' = s1'.setPhysMemAvail m2' ∧
-            ∀ delta, s1.physMemAvail = m2 + delta → s1'.physMemAvail = m2' + delta))
-    (hr : P2 →
-      (s1'.status = .OutOfMemory ∧
-        (m2 ≤ s1.physMemAvail → ∃ s2', Q2 s2' ∧ s2'.status = .OutOfMemory)) ∨
-      ∃ s2', Q2 s2' ∧
-        (s2'.status = .OutOfMemory ∨
-          ∃ m2', s2' = s1'.setPhysMemAvail m2' ∧
-            ∀ delta, s1.physMemAvail = m2 + delta → s1'.physMemAvail = m2' + delta)) :
-    (P1 ∨ P2) →
-    (s1'.status = .OutOfMemory ∧
-      (m2 ≤ s1.physMemAvail → ∃ s2', (Q1 s2' ∨ Q2 s2') ∧ s2'.status = .OutOfMemory)) ∨
-    ∃ s2', (Q1 s2' ∨ Q2 s2') ∧
-      (s2'.status = .OutOfMemory ∨
-        ∃ m2', s2' = s1'.setPhysMemAvail m2' ∧
-          ∀ delta, s1.physMemAvail = m2 + delta → s1'.physMemAvail = m2' + delta) :=
-  fun h => svcSimRel_of_or h hl hr
-
-private theorem svcSimRel_eq_id' {s1 s1' a1 a2 : State} {m2 : Nat}
-    (heq : a2 = a1.setPhysMemAvail m2)
-    (hpm : a1.physMemAvail = s1.physMemAvail) :
-    s1' = a1 →
-    (s1'.status = .OutOfMemory ∧
-      (m2 ≤ s1.physMemAvail → ∃ s2', s2' = a2 ∧ s2'.status = .OutOfMemory)) ∨
-    ∃ s2', s2' = a2 ∧
-      (s2'.status = .OutOfMemory ∨
-        ∃ m2', s2' = s1'.setPhysMemAvail m2' ∧
-          ∀ delta, s1.physMemAvail = m2 + delta → s1'.physMemAvail = m2' + delta) :=
-  fun h => svcSimRel_eq_id h heq hpm
-
-private theorem svcSimRel_budget_eq {need avail1 avail2 : Nat} {s1 s1' ok1 ok2 : State} {m2 : Nat}
-    (h : s1' = if !decide (need ≤ avail1) then s1.setStatus .OutOfMemory else ok1)
-    (hmon : m2 ≤ s1.physMemAvail → avail2 ≤ avail1)
-    (hshift : ∀ delta, s1.physMemAvail = m2 + delta → avail1 = avail2 + delta)
-    (hok_eq : ok2 = ok1.setPhysMemAvail (avail2 - need))
-    (hok_pm : ok1.physMemAvail = avail1 - need) :
-    (s1'.status = .OutOfMemory ∧
-      (m2 ≤ s1.physMemAvail →
-        ∃ s2', s2' = (if !decide (need ≤ avail2) then (s1.setPhysMemAvail m2).setStatus .OutOfMemory else ok2) ∧
-          s2'.status = .OutOfMemory)) ∨
-    ∃ s2', s2' = (if !decide (need ≤ avail2) then (s1.setPhysMemAvail m2).setStatus .OutOfMemory else ok2) ∧
-      (s2'.status = .OutOfMemory ∨
-        ∃ m2', s2' = s1'.setPhysMemAvail m2' ∧
-          ∀ delta, s1.physMemAvail = m2 + delta → s1'.physMemAvail = m2' + delta) := by
-  subst h
-  by_cases h1ok : need ≤ avail1
-  · simp only [h1ok, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    refine Or.inr ⟨_, rfl, ?_⟩
-    by_cases h2ok : need ≤ avail2
-    · simp only [h2ok, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-      refine Or.inr ⟨avail2 - need, hok_eq, fun delta hd => ?_⟩
-      have ha := hshift delta hd
-      rw [hok_pm]; omega
-    · simp only [h2ok, decide_false, Bool.not_false, ↓reduceIte]
-      exact Or.inl rfl
-  · simp only [h1ok, decide_false, Bool.not_false, ↓reduceIte]
-    refine Or.inl ⟨rfl, fun hle => ?_⟩
-    have ha := hmon hle
-    have h2bad : ¬ need ≤ avail2 := by omega
-    simp only [h2bad, decide_false, Bool.not_false, ↓reduceIte]
-    exact ⟨_, rfl, rfl⟩
-
-private theorem svcSimRel_budget_prop {need avail1 avail2 : Nat} {s1 s1' ok1 ok2 : State} {m2 : Nat}
-    (h : if !decide (need ≤ avail1) then s1' = s1.setStatus .OutOfMemory else s1' = ok1)
-    (hmon : m2 ≤ s1.physMemAvail → avail2 ≤ avail1)
-    (hshift : ∀ delta, s1.physMemAvail = m2 + delta → avail1 = avail2 + delta)
-    (hok_eq : ok2 = ok1.setPhysMemAvail (avail2 - need))
-    (hok_pm : ok1.physMemAvail = avail1 - need) :
-    (s1'.status = .OutOfMemory ∧
-      (m2 ≤ s1.physMemAvail →
-        ∃ s2', (if !decide (need ≤ avail2) then s2' = (s1.setPhysMemAvail m2).setStatus .OutOfMemory else s2' = ok2) ∧
-          s2'.status = .OutOfMemory)) ∨
-    ∃ s2', (if !decide (need ≤ avail2) then s2' = (s1.setPhysMemAvail m2).setStatus .OutOfMemory else s2' = ok2) ∧
-      (s2'.status = .OutOfMemory ∨
-        ∃ m2', s2' = s1'.setPhysMemAvail m2' ∧
-          ∀ delta, s1.physMemAvail = m2 + delta → s1'.physMemAvail = m2' + delta) := by
-  by_cases h1ok : need ≤ avail1
-  · simp only [h1ok, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
-    subst h
-    refine Or.inr ?_
-    by_cases h2ok : need ≤ avail2
-    · simp only [h2ok, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-      refine ⟨ok2, rfl, Or.inr ⟨avail2 - need, hok_eq, fun delta hd => ?_⟩⟩
-      have ha := hshift delta hd
-      rw [hok_pm]; omega
-    · simp only [h2ok, decide_false, Bool.not_false, ↓reduceIte]
-      exact ⟨(s1.setPhysMemAvail m2).setStatus .OutOfMemory, rfl, Or.inl rfl⟩
-  · simp only [h1ok, decide_false, Bool.not_false, ↓reduceIte] at h
-    subst h
-    refine Or.inl ⟨rfl, fun hle => ?_⟩
-    have ha := hmon hle
-    have h2bad : ¬ need ≤ avail2 := by omega
-    simp only [h2bad, decide_false, Bool.not_false, ↓reduceIte]
-    exact ⟨(s1.setPhysMemAvail m2).setStatus .OutOfMemory, rfl, rfl⟩
-
-private def SvcSimDet (f : State → State) : Prop :=
-  ∀ s1 m2,
-    ((f s1).status = .OutOfMemory ∧
-      (m2 ≤ s1.physMemAvail → (f (s1.setPhysMemAvail m2)).status = .OutOfMemory)) ∨
-    ((f (s1.setPhysMemAvail m2)).status = .OutOfMemory ∨
-      ∃ m2', f (s1.setPhysMemAvail m2) = (f s1).setPhysMemAvail m2' ∧
-        ∀ delta, s1.physMemAvail = m2 + delta → (f s1).physMemAvail = m2' + delta)
-
-private theorem svcSimRel_of_det {f : State → State} (hf : SvcSimDet f) :
-    SvcSimRel (SvcRel.ofFn f) := by
-  intro s1 s1' m2 h
-  rw [SvcRel.ofFn] at h
-  subst h
-  rcases hf s1 m2 with ⟨hoom, hback⟩ | hrest
-  · exact Or.inl ⟨hoom, fun hle => ⟨f (s1.setPhysMemAvail m2), rfl, hback hle⟩⟩
-  · exact Or.inr ⟨f (s1.setPhysMemAvail m2), rfl, hrest⟩
-
-private theorem svcSimDet_of_ite {c : Prop} [inst : Decidable c] {s1 a1 b1 a2 b2 : State} {m2 : Nat}
-    (ht : (a1.status = .OutOfMemory ∧ (m2 ≤ s1.physMemAvail → a2.status = .OutOfMemory)) ∨
-      (a2.status = .OutOfMemory ∨ ∃ m2', a2 = a1.setPhysMemAvail m2' ∧
-        ∀ delta, s1.physMemAvail = m2 + delta → a1.physMemAvail = m2' + delta))
-    (hf : (b1.status = .OutOfMemory ∧ (m2 ≤ s1.physMemAvail → b2.status = .OutOfMemory)) ∨
-      (b2.status = .OutOfMemory ∨ ∃ m2', b2 = b1.setPhysMemAvail m2' ∧
-        ∀ delta, s1.physMemAvail = m2 + delta → b1.physMemAvail = m2' + delta)) :
-    ((if c then a1 else b1).status = .OutOfMemory ∧
-      (m2 ≤ s1.physMemAvail → (if c then a2 else b2).status = .OutOfMemory)) ∨
-    ((if c then a2 else b2).status = .OutOfMemory ∨
-      ∃ m2', (if c then a2 else b2) = (if c then a1 else b1).setPhysMemAvail m2' ∧
-        ∀ delta, s1.physMemAvail = m2 + delta → (if c then a1 else b1).physMemAvail = m2' + delta) := by
-  cases inst
-  · exact hf
-  · exact ht
-
-private theorem svcSimDet_id {s1 a1 a2 : State} {m2 : Nat}
-    (heq : a2 = a1.setPhysMemAvail m2)
-    (hpm : a1.physMemAvail = s1.physMemAvail) :
-    (a1.status = .OutOfMemory ∧ (m2 ≤ s1.physMemAvail → a2.status = .OutOfMemory)) ∨
-    (a2.status = .OutOfMemory ∨ ∃ m2', a2 = a1.setPhysMemAvail m2' ∧
-      ∀ delta, s1.physMemAvail = m2 + delta → a1.physMemAvail = m2' + delta) :=
-  Or.inr (Or.inr ⟨m2, heq, fun _ hd => by rw [hpm, hd]⟩)
-
-private theorem svcSimDet_shift {s1 a1 a2 : State} {m2 delta_pm : Nat}
-    (heq : a2 = a1.setPhysMemAvail (m2 + delta_pm))
-    (hpm : a1.physMemAvail = s1.physMemAvail + delta_pm) :
-    (a1.status = .OutOfMemory ∧ (m2 ≤ s1.physMemAvail → a2.status = .OutOfMemory)) ∨
-    (a2.status = .OutOfMemory ∨ ∃ m2', a2 = a1.setPhysMemAvail m2' ∧
-      ∀ delta, s1.physMemAvail = m2 + delta → a1.physMemAvail = m2' + delta) :=
-  Or.inr (Or.inr ⟨m2 + delta_pm, heq, fun _ hd => by rw [hpm, hd, Nat.add_right_comm]⟩)
-
-private theorem svcSimDet_budget {need avail1 avail2 : Nat} {s1 ok1 ok2 : State} {m2 : Nat}
-    (hmon : m2 ≤ s1.physMemAvail → avail2 ≤ avail1)
-    (hshift : ∀ delta, s1.physMemAvail = m2 + delta → avail1 = avail2 + delta)
-    (hok_eq : ok2 = ok1.setPhysMemAvail (avail2 - need))
-    (hok_pm : ok1.physMemAvail = avail1 - need) :
-    ((if !decide (need ≤ avail1) then s1.setStatus .OutOfMemory else ok1).status = .OutOfMemory ∧
-      (m2 ≤ s1.physMemAvail →
-        (if !decide (need ≤ avail2) then (s1.setPhysMemAvail m2).setStatus .OutOfMemory else ok2).status = .OutOfMemory)) ∨
-    ((if !decide (need ≤ avail2) then (s1.setPhysMemAvail m2).setStatus .OutOfMemory else ok2).status = .OutOfMemory ∨
-      ∃ m2', (if !decide (need ≤ avail2) then (s1.setPhysMemAvail m2).setStatus .OutOfMemory else ok2) =
-          (if !decide (need ≤ avail1) then s1.setStatus .OutOfMemory else ok1).setPhysMemAvail m2' ∧
-        ∀ delta, s1.physMemAvail = m2 + delta →
-          (if !decide (need ≤ avail1) then s1.setStatus .OutOfMemory else ok1).physMemAvail = m2' + delta) := by
-  by_cases h1ok : need ≤ avail1
-  · simp only [h1ok, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    refine Or.inr ?_
-    by_cases h2ok : need ≤ avail2
-    · simp only [h2ok, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-      refine Or.inr ⟨avail2 - need, hok_eq, fun delta hd => ?_⟩
-      have ha := hshift delta hd
-      rw [hok_pm]; omega
-    · simp only [h2ok, decide_false, Bool.not_false, ↓reduceIte]
-      exact Or.inl rfl
-  · simp only [h1ok, decide_false, Bool.not_false, ↓reduceIte]
-    refine Or.inl ⟨rfl, fun hle => ?_⟩
-    have ha := hmon hle
-    have h2bad : ¬ need ≤ avail2 := by omega
-    simp only [h2bad, decide_false, Bool.not_false, ↓reduceIte]
-    rfl
-
-private theorem applySyscallResult_ite {c : Prop} [inst : Decidable c] (s : State)
-    (a b : AsmCore.SyscallResult) :
-    applySyscallResult s (if c then a else b) =
-      if c then applySyscallResult s a else applySyscallResult s b := by
-  cases inst <;> rfl
-
-private def SvcSimDetSr (s : State) (m2 : Nat) (r1 r2 : AsmCore.SyscallResult) : Prop :=
-  ((applySyscallResult s r1).status = .OutOfMemory ∧
-    (m2 ≤ s.physMemAvail → (applySyscallResult (s.setPhysMemAvail m2) r2).status = .OutOfMemory)) ∨
-  ((applySyscallResult (s.setPhysMemAvail m2) r2).status = .OutOfMemory ∨
-    ∃ m2', applySyscallResult (s.setPhysMemAvail m2) r2 = (applySyscallResult s r1).setPhysMemAvail m2' ∧
-      ∀ delta, s.physMemAvail = m2 + delta → (applySyscallResult s r1).physMemAvail = m2' + delta)
-
-private theorem svcSimDetSr_of_ite {c : Prop} [inst : Decidable c] {s : State} {m2 : Nat}
-    {r1 r1' r2 r2' : AsmCore.SyscallResult}
-    (ht : SvcSimDetSr s m2 r1 r2) (hf : SvcSimDetSr s m2 r1' r2') :
-    SvcSimDetSr s m2 (if c then r1 else r1') (if c then r2 else r2') := by
-  cases inst
-  · exact hf
-  · exact ht
-
-private theorem svcSimDetSr_id {s : State} {m2 : Nat} {r1 r2 : AsmCore.SyscallResult}
-    (heq : applySyscallResult (s.setPhysMemAvail m2) r2 = (applySyscallResult s r1).setPhysMemAvail m2 := by rfl)
-    (hpm : (applySyscallResult s r1).physMemAvail = s.physMemAvail := by rfl) :
-    SvcSimDetSr s m2 r1 r2 :=
-  svcSimDet_id heq hpm
-
-private theorem svcSimDetSr_budget {need avail1 avail2 : Nat} {s : State} {m2 : Nat}
-    {ok1 ok2 : AsmCore.SyscallResult}
-    (hmon : m2 ≤ s.physMemAvail → avail2 ≤ avail1)
-    (hshift : ∀ delta, s.physMemAvail = m2 + delta → avail1 = avail2 + delta)
-    (hok_eq : applySyscallResult (s.setPhysMemAvail m2) ok2 =
-      (applySyscallResult s ok1).setPhysMemAvail (avail2 - need) := by rfl)
-    (hok_pm : (applySyscallResult s ok1).physMemAvail = avail1 - need := by rfl) :
-    SvcSimDetSr s m2
-      (if !decide (need ≤ avail1) then AsmCore.SyscallResult.oom s.mem s.os else ok1)
-      (if !decide (need ≤ avail2) then AsmCore.SyscallResult.oom s.mem (s.os.setPhysMemAvail m2) else ok2) := by
-  unfold SvcSimDetSr
-  rw [applySyscallResult_ite, applySyscallResult_ite]
-  exact svcSimDet_budget hmon hshift hok_eq hok_pm
-
-private theorem svcSimRel_execMunmap : SvcSimRel (SvcRel.ofFn execMunmap) := by
-  apply svcSimRel_of_det
-  intro s m2
-  change SvcSimDetSr s m2
-    (AsmCore.execMunmap arm64Abi (arm64Args s) s.mem s.os)
-    (AsmCore.execMunmap arm64Abi (arm64Args (s.setPhysMemAvail m2)) (s.setPhysMemAvail m2).mem (s.setPhysMemAvail m2).os)
-  dsimp only [AsmCore.execMunmap, arm64Abi, arm64Args]
-  simp only [setPhysMemAvail_readReg64, setPhysMemAvail_mem, setPhysMemAvail_os,
-    osSetPhys_physMemAvail, osSetPhys_totalVm, osSetPhys_dataVm, osSetPhys_isStackByte]
-  apply svcSimDetSr_of_ite; · exact svcSimDetSr_id
-  apply svcSimDetSr_of_ite; · exact svcSimDetSr_id
-  exact svcSimDet_shift rfl rfl
-
-private theorem svcSimRel_execBrk : SvcSimRel (SvcRel.ofFn execBrk) := by
-  apply svcSimRel_of_det
-  intro s m2
-  change SvcSimDetSr s m2
-    (AsmCore.execBrk arm64Abi (arm64Args s) s.mem s.os)
-    (AsmCore.execBrk arm64Abi (arm64Args (s.setPhysMemAvail m2)) (s.setPhysMemAvail m2).mem (s.setPhysMemAvail m2).os)
-  dsimp only [AsmCore.execBrk, arm64Abi, arm64Args]
-  simp only [setPhysMemAvail_readReg64, setPhysMemAvail_mem,
-    setPhysMemAvail_os, osSetPhys_brkStart, osSetPhys_brk, osSetPhys_physMemAvail,
-    osSetPhys_totalVm, osSetPhys_dataVm,
-    osSetPhys_isStackByte, osSetPhys_rlimitAsExceeded, osSetPhys_rlimitDataExceeded,
-    osSetPhys_checkBrkDataRlimit]
-  apply svcSimDetSr_of_ite; · exact svcSimDetSr_id
-  apply svcSimDetSr_of_ite; · exact svcSimDetSr_id
-  apply svcSimDetSr_of_ite; · exact svcSimDetSr_id
-  apply svcSimDetSr_of_ite
-  · apply svcSimDetSr_of_ite; · exact svcSimDetSr_id
-    apply svcSimDetSr_of_ite; · exact svcSimDetSr_id
-    exact svcSimDet_shift rfl rfl
-  · apply svcSimDetSr_of_ite; · exact svcSimDetSr_id
-    apply svcSimDetSr_of_ite; · exact svcSimDetSr_id
-    exact svcSimDetSr_budget (fun h => h) (fun _ h => h)
-
-private theorem dirtyIcacheRange_status (s : State) (addr : BitVec 64) (size : Nat) :
-    (s.dirtyIcacheRange addr size).status = s.status := rfl
-
-private theorem dirtyIcacheRange_physMemAvail (s : State) (addr : BitVec 64) (size : Nat) :
-    (s.dirtyIcacheRange addr size).physMemAvail = s.physMemAvail := rfl
-
-private theorem setPhysMemAvail_dirtyIcacheRange (s : State) (n : Nat) (addr : BitVec 64) (size : Nat) :
-    (s.setPhysMemAvail n).dirtyIcacheRange addr size = (s.dirtyIcacheRange addr size).setPhysMemAvail n := rfl
-
-private theorem ite_dirtyIcacheRange_status (b : Bool) (s : State) (addr : BitVec 64) (size : Nat) :
-    (if b = true then s.dirtyIcacheRange addr size else s).status = s.status := by
-  cases b <;> rfl
-
-private theorem ite_dirtyIcacheRange_physMemAvail (b : Bool) (s : State) (addr : BitVec 64) (size : Nat) :
-    (if b = true then s.dirtyIcacheRange addr size else s).physMemAvail = s.physMemAvail := by
-  cases b <;> rfl
-
-private def SvcSimDetMprotect (s : State) (m2 : Nat) (r1 r2 : AsmCore.SyscallResult) : Prop :=
-  let args := arm64Args s
-  let addr := arm64Abi.untagAddr args.a0
-  let len := args.a1.toNat
-  let size := AsmCore.pageAlignUp len
-  let c1 := r1.writeRet && r1.ret == 0#64 && args.a2 == MMAP_PROT_RX && len != 0 &&
-      s.mem.allPerm (· == some Perm.rw) addr size
-  let c2 := r2.writeRet && r2.ret == 0#64 && args.a2 == MMAP_PROT_RX && len != 0 &&
-      s.mem.allPerm (· == some Perm.rw) addr size
-  let st1 := if c1 then (applySyscallResult s r1).dirtyIcacheRange addr size else applySyscallResult s r1
-  let st2 := if c2 then (applySyscallResult (s.setPhysMemAvail m2) r2).dirtyIcacheRange addr size else applySyscallResult (s.setPhysMemAvail m2) r2
-  (st1.status = .OutOfMemory ∧ (m2 ≤ s.physMemAvail → st2.status = .OutOfMemory)) ∨
-  (st2.status = .OutOfMemory ∨ ∃ m2', st2 = st1.setPhysMemAvail m2' ∧
-    ∀ delta, s.physMemAvail = m2 + delta → st1.physMemAvail = m2' + delta)
-
-private theorem svcSimDetMprotect_of_ite {c : Prop} [inst : Decidable c] {s : State} {m2 : Nat}
-    {r1 r1' r2 r2' : AsmCore.SyscallResult}
-    (ht : SvcSimDetMprotect s m2 r1 r2) (hf : SvcSimDetMprotect s m2 r1' r2') :
-    SvcSimDetMprotect s m2 (if c then r1 else r1') (if c then r2 else r2') := by
-  cases inst
-  · exact hf
-  · exact ht
-
-private theorem svcSimDetMprotect_id {s : State} {m2 : Nat} {r1 r2 : AsmCore.SyscallResult}
-    (hwr : r1.writeRet = r2.writeRet := by rfl)
-    (hret : r1.ret = r2.ret := by rfl)
-    (heq : applySyscallResult (s.setPhysMemAvail m2) r2 = (applySyscallResult s r1).setPhysMemAvail m2 := by rfl)
-    (hpm : (applySyscallResult s r1).physMemAvail = s.physMemAvail := by rfl) :
-    SvcSimDetMprotect s m2 r1 r2 := by
-  dsimp only [SvcSimDetMprotect]
-  rw [hwr, hret]
-  split
-  · exact svcSimDet_id (by rw [heq, setPhysMemAvail_dirtyIcacheRange]) (by rw [dirtyIcacheRange_physMemAvail, hpm])
-  · exact svcSimDet_id heq hpm
-
-private theorem svcSimDetMprotect_budget {need avail1 avail2 : Nat} {s : State} {m2 : Nat}
-    {ok1 ok2 : AsmCore.SyscallResult}
-    (hmon : m2 ≤ s.physMemAvail → avail2 ≤ avail1)
-    (hshift : ∀ delta, s.physMemAvail = m2 + delta → avail1 = avail2 + delta)
-    (hwr : ok1.writeRet = ok2.writeRet := by rfl)
-    (hret : ok1.ret = ok2.ret := by rfl)
-    (hok_eq : applySyscallResult (s.setPhysMemAvail m2) ok2 =
-      (applySyscallResult s ok1).setPhysMemAvail (avail2 - need) := by rfl)
-    (hok_pm : (applySyscallResult s ok1).physMemAvail = avail1 - need := by rfl) :
-    SvcSimDetMprotect s m2
-      (if !decide (need ≤ avail1) then AsmCore.SyscallResult.oom s.mem s.os else ok1)
-      (if !decide (need ≤ avail2) then AsmCore.SyscallResult.oom s.mem (s.os.setPhysMemAvail m2) else ok2) := by
-  dsimp only [SvcSimDetMprotect]
-  by_cases h1ok : need ≤ avail1
-  · simp only [h1ok, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    refine Or.inr ?_
-    by_cases h2ok : need ≤ avail2
-    · simp only [h2ok, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-      rw [hwr, hret]
-      refine Or.inr ⟨avail2 - need, ?_, fun delta hd => ?_⟩
-      · split
-        · rw [hok_eq, setPhysMemAvail_dirtyIcacheRange]
-        · exact hok_eq
-      · rw [ite_dirtyIcacheRange_physMemAvail, hok_pm]
-        have ha := hshift delta hd
-        omega
-    · simp only [h2ok, decide_false, Bool.not_false, ↓reduceIte]
-      exact Or.inl (ite_dirtyIcacheRange_status _ _ _ _)
-  · simp only [h1ok, decide_false, Bool.not_false, ↓reduceIte]
-    refine Or.inl ⟨ite_dirtyIcacheRange_status _ _ _ _, fun hle => ?_⟩
-    have ha := hmon hle
-    have h2bad : ¬ need ≤ avail2 := by omega
-    simp only [h2bad, decide_false, Bool.not_false, ↓reduceIte]
-    exact ite_dirtyIcacheRange_status _ _ _ _
-
-private theorem svcSimRel_execMprotect : SvcSimRel (SvcRel.ofFn execMprotect) := by
-  apply svcSimRel_of_det
-  intro s m2
-  change SvcSimDetMprotect s m2
-    (AsmCore.execMprotect arm64Abi (arm64Args s) s.mem s.os)
-    (AsmCore.execMprotect arm64Abi (arm64Args (s.setPhysMemAvail m2)) (s.setPhysMemAvail m2).mem (s.setPhysMemAvail m2).os)
-  dsimp only [AsmCore.execMprotect, arm64Abi, arm64Args]
-  simp only [setPhysMemAvail_readReg64, setPhysMemAvail_mem,
-    setPhysMemAvail_os, osSetPhys_physMemAvail, osSetPhys_totalVm,
-    osSetPhys_dataVm, osSetPhys_isStackByte, osSetPhys_rlimitDataExceeded]
-  apply svcSimDetMprotect_of_ite; · exact svcSimDetMprotect_id
-  apply svcSimDetMprotect_of_ite; · exact svcSimDetMprotect_id
-  apply svcSimDetMprotect_of_ite; · exact svcSimDetMprotect_id
-  apply svcSimDetMprotect_of_ite; · exact svcSimDetMprotect_id
-  apply svcSimDetMprotect_of_ite; · exact svcSimDetMprotect_id
-  apply svcSimDetMprotect_of_ite
-  · exact svcSimDetMprotect_of_ite svcSimDetMprotect_id
-      (svcSimDetMprotect_of_ite svcSimDetMprotect_id
-        (svcSimDetMprotect_of_ite svcSimDetMprotect_id
-          (svcSimDetMprotect_of_ite (svcSimDetMprotect_of_ite svcSimDetMprotect_id svcSimDetMprotect_id) svcSimDetMprotect_id)))
-  apply svcSimDetMprotect_of_ite; · exact svcSimDetMprotect_id
-  apply svcSimDetMprotect_of_ite
-  · exact svcSimDetMprotect_of_ite svcSimDetMprotect_id svcSimDetMprotect_id
-  · apply svcSimDetMprotect_of_ite
-    · exact svcSimDetMprotect_id
-    · apply svcSimDetMprotect_of_ite
-      · exact svcSimDetMprotect_id
-      · exact svcSimDetMprotect_budget (fun h => h) (fun _ h => h)
-
-private theorem svcSimRel_execClockGettimeRel : SvcSimRel execClockGettimeRel := by
-  intro s1 s1' m2 h
-  dsimp only [execClockGettimeRel, AsmCore.execClockGettimeRel, arm64Abi, arm64Args] at h ⊢
-  repeat rw [setPhysMemAvail_readReg64]
-  repeat rw [setPhysMemAvail_mem]
-  apply svcSimRel_of_ite h
-  · intro h; exact svcSimRel_eq_id h rfl rfl
-  · intro h
-    apply svcSimRel_of_ite h
-    · intro h; exact svcSimRel_eq_id h rfl rfl
-    · rintro ⟨ts, hts⟩
-      subst hts
-      refine Or.inr ⟨_, ⟨ts, rfl⟩, Or.inr ⟨m2, ?_, fun _ hd => hd⟩⟩
-      generalize encodeTimespec ts = bs
-      rfl
-
-private theorem svcSimRel_execGetrandomRel : SvcSimRel execGetrandomRel := by
-  intro s1 s1' m2 h
-  dsimp only [execGetrandomRel, AsmCore.execGetrandomRel, arm64Abi, arm64Args] at h ⊢
-  repeat rw [setPhysMemAvail_readReg64]
-  repeat rw [setPhysMemAvail_mem]
-  apply svcSimRel_of_ite h
-  · intro h; exact svcSimRel_eq_id h rfl rfl
-  · intro h
-    apply svcSimRel_of_ite h
-    · intro h; exact svcSimRel_eq_id h rfl rfl
-    · intro h
-      apply svcSimRel_of_ite h
-      · intro h
-        apply svcSimRel_of_ite h
-        · intro h; exact svcSimRel_eq_id h rfl rfl
-        · intro h; exact svcSimRel_eq_id h rfl rfl
-      · intro h
-        apply svcSimRel_of_ite h
-        · intro h
-          apply svcSimRel_of_ite h
-          · intro h; exact svcSimRel_eq_id h rfl rfl
-          · intro h; exact svcSimRel_eq_id h rfl rfl
-        · rintro ⟨bytes, hlen, hbytes⟩
-          subst hbytes
-          exact Or.inr ⟨_, ⟨bytes, hlen, rfl⟩, Or.inr ⟨m2, rfl, fun _ hd => hd⟩⟩
-
-private theorem svcSimRel_execSchedGetaffinityRel : SvcSimRel execSchedGetaffinityRel := by
-  intro s1 s1' m2 h
-  dsimp only [execSchedGetaffinityRel] at h ⊢
-  rw [show arm64Args (s1.setPhysMemAvail m2) = arm64Args s1 from rfl]
-  dsimp only [AsmCore.execSchedGetaffinityRel] at h ⊢
-  simp only [setPhysMemAvail_mem, setPhysMemAvail_os]
-  apply svcSimRel_of_ite h
-  · intro h; exact svcSimRel_eq_id h rfl rfl
-  · rintro ⟨nr, hge, hle, h⟩
-    split at h
-    · next hlt =>
-      subst h
-      exact Or.inr ⟨_, ⟨nr, hge, hle, by simp only [hlt, ↓reduceIte]; rfl⟩,
-        Or.inr ⟨m2, rfl, fun _ hd => hd⟩⟩
-    · next hlt =>
-      rcases h with rfl | h
-      · exact Or.inr ⟨_, ⟨nr, hge, hle, by simp only [hlt, ↓reduceIte]; exact Or.inl rfl⟩,
-          Or.inr ⟨m2, rfl, fun _ hd => hd⟩⟩
-      · split at h
-        · next hpid =>
-          subst h
-          exact Or.inr ⟨_, ⟨nr, hge, hle, by simp only [hlt, hpid, ↓reduceIte]; exact Or.inr rfl⟩,
-            Or.inr ⟨m2, rfl, fun _ hd => hd⟩⟩
-        · next hpid =>
-          split at h
-          · next hpid2 =>
-            subst h
-            exact Or.inr ⟨_, ⟨nr, hge, hle, by
-              simp only [hlt, hpid, hpid2, ↓reduceIte]; exact Or.inr rfl⟩,
-              Or.inr ⟨m2, rfl, fun _ hd => hd⟩⟩
-          · next hpid2 =>
-            rcases h with rfl | h
-            · exact Or.inr ⟨_, ⟨nr, hge, hle, by
-                simp only [hlt, hpid, hpid2, ↓reduceIte]; exact Or.inr (Or.inl rfl)⟩,
-                Or.inr ⟨m2, rfl, fun _ hd => hd⟩⟩
-            · split at h
-              · next hcw =>
-                split at h
-                · next hcw1 =>
-                  subst h
-                  exact Or.inr ⟨_, ⟨nr, hge, hle, by
-                    simp only [hlt, hpid, hpid2, hcw, hcw1, ↓reduceIte]
-                    exact Or.inr (Or.inr rfl)⟩,
-                    Or.inr ⟨m2, rfl, fun _ hd => hd⟩⟩
-                · next hcw1 =>
-                  subst h
-                  exact Or.inr ⟨_, ⟨nr, hge, hle, by
-                    simp only [hlt, hpid, hpid2, hcw, hcw1, ↓reduceIte]
-                    exact Or.inr (Or.inr rfl)⟩,
-                    Or.inr ⟨m2, rfl, fun _ hd => hd⟩⟩
-              · next hcw =>
-                rcases h with ⟨words, rfl⟩
-                exact Or.inr ⟨_, ⟨nr, hge, hle, by
-                  simp only [hlt, hpid, hpid2, hcw, ↓reduceIte]
-                  exact Or.inr (Or.inr ⟨words, rfl⟩)⟩,
-                  Or.inr ⟨m2, rfl, fun _ hd => hd⟩⟩
-
-private theorem svcSimRel_execMmapAt (s1 s1' : State) (m2 : Nat)
-    (base : BitVec 64) (size : Nat) (prot : BitVec 64)
-    (baseMem : Memory) (reclaimed oldMapped oldData : Nat)
-    (h : s1' = applySyscallResult s1
-      (AsmCore.execMmapAt s1.mem s1.os base size prot baseMem reclaimed oldMapped oldData)) :
-    (s1'.status = .OutOfMemory ∧
-      (m2 ≤ s1.physMemAvail →
-        ∃ s2', s2' = applySyscallResult (s1.setPhysMemAvail m2)
-          (AsmCore.execMmapAt s1.mem (s1.os.setPhysMemAvail m2) base size prot baseMem reclaimed oldMapped oldData) ∧
-          s2'.status = .OutOfMemory)) ∨
-    (∃ s2', s2' = applySyscallResult (s1.setPhysMemAvail m2)
-        (AsmCore.execMmapAt s1.mem (s1.os.setPhysMemAvail m2) base size prot baseMem reclaimed oldMapped oldData) ∧
-      (s2'.status = .OutOfMemory ∨
-        ∃ m2', s2' = s1'.setPhysMemAvail m2' ∧
-          ∀ delta, s1.physMemAvail = m2 + delta → s1'.physMemAvail = m2' + delta)) := by
-  dsimp only [AsmCore.execMmapAt] at h ⊢
-  simp only [applySyscallResult_ite, osSetPhys_physMemAvail, osSetPhys_totalVm, osSetPhys_dataVm,
-    osSetPhys_rlimitAsExceeded, osSetPhys_rlimitDataExceeded] at h ⊢
-  by_cases hp : (prot == MMAP_PROT_NONE) = true
-  · simp only [hp, ↓reduceIte] at h ⊢
-    by_cases hlim : (decide (oldMapped < size) && s1.os.rlimitAsExceeded (size - oldMapped)) = true
-    · simp only [hlim, ↓reduceIte] at h ⊢
-      exact svcSimRel_eq_id h rfl rfl
-    · simp only [hlim, Bool.false_eq_true, ↓reduceIte] at h ⊢
-      by_cases hrecl : (reclaimed == 0) = true
-      · simp only [hrecl, ↓reduceIte] at h ⊢
-        exact svcSimRel_eq_id h rfl rfl
-      · simp only [hrecl, Bool.false_eq_true, ↓reduceIte] at h ⊢
-        exact svcSimRel_eq_shift h rfl
-          (fun _ hd => by
-            change s1.physMemAvail + reclaimed = m2 + reclaimed + _
-            rw [hd, Nat.add_right_comm])
-  · simp only [hp, Bool.false_eq_true, ↓reduceIte] at h ⊢
-    by_cases hlim : ((decide (oldMapped < size) && s1.os.rlimitAsExceeded (size - oldMapped)) ||
-        (decide (oldData < size) && s1.os.rlimitDataExceeded (size - oldData))) = true
-    · simp only [hlim, ↓reduceIte] at h ⊢
-      exact svcSimRel_eq_id h rfl rfl
-    · simp only [hlim, Bool.false_eq_true, ↓reduceIte, applySyscallResult_ite] at h ⊢
-      exact svcSimRel_budget_eq h (fun hle => Nat.add_le_add_right hle _)
-        (fun _ hd => by change s1.physMemAvail + _ = _ + _; rw [hd, Nat.add_right_comm]) rfl rfl
-
-private theorem svcSimRel_execMmapRel : SvcSimRel execMmapRel := by
-  intro s1 s1' m2 h
-  dsimp only [execMmapRel, AsmCore.execMmapRel, arm64Abi, arm64Args] at h ⊢
-  simp only [setPhysMemAvail_readReg64, setPhysMemAvail_mem, setPhysMemAvail_os]
-  apply svcSimRel_of_ite h
-  · intro h; exact svcSimRel_eq_id h rfl rfl
-  · intro h
-    apply svcSimRel_of_ite h
-    · intro h; exact svcSimRel_eq_id h rfl rfl
-    · intro h
-      apply svcSimRel_of_ite h
-      · intro h
-        apply svcSimRel_of_ite h
-        · intro h; exact svcSimRel_eq_id h rfl rfl
-        · intro h
-          apply svcSimRel_of_ite h
-          · intro h; exact svcSimRel_eq_id h rfl rfl
-          · intro h
-            simpa only [osSetPhys_isStackByte] using
-              svcSimRel_execMmapAt s1 s1' m2 (s1.readReg64 Reg.x0)
-                (AsmCore.pageAlignUp (s1.readReg64 Reg.x1).toNat) (s1.readReg64 Reg.x2)
-                (s1.mem.unmapNonFrozen (s1.readReg64 Reg.x0) (AsmCore.pageAlignUp (s1.readReg64 Reg.x1).toNat))
-                (s1.mem.countRw (s1.readReg64 Reg.x0) (AsmCore.pageAlignUp (s1.readReg64 Reg.x1).toNat))
-                (s1.mem.countPerm (fun x => x.mapped) (s1.readReg64 Reg.x0)
-                  (AsmCore.pageAlignUp (s1.readReg64 Reg.x1).toNat))
-                (s1.mem.countDataRw s1.os.isStackByte (s1.readReg64 Reg.x0)
-                  (AsmCore.pageAlignUp (s1.readReg64 Reg.x1).toNat))
-                h
-      · intro h
-        apply svcSimRel_of_or h
-        · rintro ⟨base, hval, hbase⟩
-          rcases svcSimRel_execMmapAt s1 s1' m2 base
-              (AsmCore.pageAlignUp (s1.readReg64 Reg.x1).toNat) (s1.readReg64 Reg.x2)
-              s1.mem 0 0 0 hbase with ⟨hoom, hback⟩ | ⟨s2', hs2', hrest⟩
-          · refine Or.inl ⟨hoom, fun hle => ?_⟩
-            obtain ⟨s2', hs2', hoom2⟩ := hback hle
-            exact ⟨s2', ⟨base, hval, hs2'⟩, hoom2⟩
-          · exact Or.inr ⟨s2', ⟨base, hval, hs2'⟩, hrest⟩
-        · rintro ⟨hno, hoom⟩
-          subst hoom
-          exact Or.inl ⟨rfl, fun _ => ⟨(s1.setPhysMemAvail m2).setStatus .OutOfMemory, ⟨hno, rfl⟩, rfl⟩⟩
-
-private theorem svcSimRel_execMremapRel : SvcSimRel execMremapRel := by
-  intro s1 s1' m2 h
-  dsimp only [execMremapRel, AsmCore.execMremapRel, arm64Abi, arm64Args] at h ⊢
-  simp only [setPhysMemAvail_readReg64, setPhysMemAvail_mem, setPhysMemAvail_os,
-    osSetPhys_physMemAvail, osSetPhys_totalVm, osSetPhys_dataVm,
-    osSetPhys_isStackByte, osSetPhys_rlimitAsExceeded, osSetPhys_rlimitDataExceeded]
-  apply svcSimRel_of_ite h
-  · intro h; exact svcSimRel_eq_id h rfl rfl
-  · intro h
-    apply svcSimRel_of_ite h
-    · intro h; exact svcSimRel_eq_id h rfl rfl
-    · intro h
-      apply svcSimRel_of_ite h
-      · intro h; exact svcSimRel_eq_id h rfl rfl
-      · intro h
-        apply svcSimRel_of_or h
-        · intro h; exact svcSimRel_eq_id h rfl rfl
-        · intro h
-          apply svcSimRel_of_ite h
-          · intro h
-            apply svcSimRel_of_ite h
-            · intro h; exact svcSimRel_eq_id h rfl rfl
-            · intro h
-              apply svcSimRel_of_ite h
-              · intro h; exact svcSimRel_eq_id h rfl rfl
-              · intro h
-                apply svcSimRel_of_ite h
-                · intro h; exact svcSimRel_eq_id h rfl rfl
-                · intro h; exact svcSimRel_eq_id h rfl rfl
-          · intro h
-            apply svcSimRel_of_ite h
-            · intro h; exact svcSimRel_eq_id h rfl rfl
-            · intro h
-              apply svcSimRel_of_ite h
-              · intro h; exact svcSimRel_eq_id h rfl rfl
-              · intro h
-                apply svcSimRel_of_ite h
-                · intro h; exact svcSimRel_eq_id h rfl rfl
-                · intro h
-                  apply svcSimRel_of_ite h
-                  · intro h; exact svcSimRel_eq_id h rfl rfl
-                  · intro h
-                    apply svcSimRel_of_or h
-                    · intro h; exact svcSimRel_eq_id h rfl rfl
-                    · intro h
-                      apply svcSimRel_of_ite h
-                      · intro h
-                        by_cases hle : Arm64.pageAlignUp (s1.readReg64 Reg.x2).toNat ≤
-                            Arm64.pageAlignUp (s1.readReg64 Reg.x1).toNat
-                        · simp only [hle, decide_true, ↓reduceIte] at h ⊢
-                          exact svcSimRel_eq_shift h rfl (fun _ hd => by
-                            change s1.physMemAvail + _ - _ = _ + _
-                            rw [hd, Nat.add_sub_assoc hle, Nat.add_right_comm, ← Nat.add_sub_assoc hle]
-                            rfl)
-                        · simp only [hle, decide_false, Bool.false_eq_true, ↓reduceIte] at h ⊢
-                          apply svcSimRel_of_ite h
-                          · intro h; exact svcSimRel_eq_id h rfl rfl
-                          · intro h
-                            apply svcSimRel_of_ite h
-                            · intro h; exact svcSimRel_eq_id h rfl rfl
-                            · intro h
-                              exact svcSimRel_budget_prop h (fun hle => Nat.add_le_add_right hle _)
-                                (fun _ hd => by change s1.physMemAvail + _ = _ + _; rw [hd, Nat.add_right_comm]) rfl rfl
-                      · intro h
-                        apply svcSimRel_of_ite h
-                        · intro h; exact svcSimRel_eq_id h rfl rfl
-                        · intro h
-                          apply svcSimRel_of_or h
-                          · rintro ⟨newBase, hval, hbase⟩
-                            simp only [applySyscallResult_ite] at hbase ⊢
-                            rcases svcSimRel_budget_eq (m2 := m2)
-                                (avail2 := m2 + Arm64.pageAlignUp (s1.readReg64 Reg.x1).toNat)
-                                hbase (fun h => Nat.add_le_add_right h _)
-                                (fun _ h => by change s1.physMemAvail + _ = _ + _; rw [h, Nat.add_right_comm]) rfl rfl with
-                              ⟨hoom, hback⟩ | ⟨s2', hs2', hrest⟩
-                            · refine Or.inl ⟨hoom, fun hle => ?_⟩
-                              obtain ⟨s2', hs2', hoom2⟩ := hback hle
-                              exact ⟨s2', ⟨newBase, hval, hs2'⟩, hoom2⟩
-                            · exact Or.inr ⟨s2', ⟨newBase, hval, hs2'⟩, hrest⟩
-                          · rintro ⟨hno, henomem⟩
-                            subst henomem
-                            exact Or.inr ⟨_, ⟨hno, rfl⟩, Or.inr ⟨m2, rfl, fun _ hd => hd⟩⟩
-
-private theorem svcSimRel_dispatch_table :
-    ∀ (table : List (BitVec 64 × Syscall.SyscallRel)),
-      (∀ p ∈ table, SvcSimRel p.2) →
-      ∀ s1 s1' m2,
-        (match table.find? (·.1 == s1.readReg64 Reg.x8) with
-         | some (_, h) => h s1 s1'
-         | none => s1' = s1.setStatus (.Exception "unmodeled syscall (svc)")) →
-        (s1'.status = .OutOfMemory ∧
-          (m2 ≤ s1.physMemAvail →
-            ∃ s2',
-              (match table.find? (·.1 == (s1.setPhysMemAvail m2).readReg64 Reg.x8) with
-               | some (_, h) => h (s1.setPhysMemAvail m2) s2'
-               | none => s2' = (s1.setPhysMemAvail m2).setStatus (.Exception "unmodeled syscall (svc)")) ∧
-              s2'.status = .OutOfMemory)) ∨
-        ∃ s2',
-          (match table.find? (·.1 == (s1.setPhysMemAvail m2).readReg64 Reg.x8) with
-           | some (_, h) => h (s1.setPhysMemAvail m2) s2'
-           | none => s2' = (s1.setPhysMemAvail m2).setStatus (.Exception "unmodeled syscall (svc)")) ∧
-          (s2'.status = .OutOfMemory ∨
-            ∃ m2', s2' = s1'.setPhysMemAvail m2' ∧
-              ∀ delta, s1.physMemAvail = m2 + delta → s1'.physMemAvail = m2' + delta)
-  | [], _ => fun s1 s1' m2 h => by
-    dsimp only [List.find?] at h ⊢
-    exact svcSimRel_eq_id h rfl rfl
-  | (nr, rel) :: rest, hall => by
-    intro s1 s1' m2 h
-    dsimp only [List.find?] at h ⊢
-    rw [setPhysMemAvail_readReg64]
-    cases hmatch : nr == s1.readReg64 Reg.x8
-    · simp only [hmatch] at h ⊢
-      exact svcSimRel_dispatch_table rest (fun p hp => hall p (List.mem_cons_of_mem _ hp)) s1 s1' m2 h
-    · simp only [hmatch] at h ⊢
-      exact hall (nr, rel) (List.Mem.head _) s1 s1' m2 h
-
-private theorem svcSimRel_dispatch (table : List (BitVec 64 × Syscall.SyscallRel))
-    (hall : ∀ p ∈ table, SvcSimRel p.2) :
-    SvcSimRel (Syscall.dispatch table) := by
-  intro s1 s1' m2 h
-  unfold Syscall.dispatch at h ⊢
-  exact svcSimRel_dispatch_table table hall s1 s1' m2 h
-
-private theorem svcSimRel_execDevUrandomReadRel {s1 s1' : State} {m2 : Nat}
-    {buf count : BitVec 64} {pos : Nat} {acc : FdAccessMode} :
-    AsmCore.execDevUrandomReadRel arm64Abi buf count pos acc s1.mem s1.os
-      (fun r => s1' = applySyscallResult s1 r) →
-    (s1'.status = .OutOfMemory ∧
-      (m2 ≤ s1.physMemAvail →
-        ∃ s2', AsmCore.execDevUrandomReadRel arm64Abi buf count pos acc s1.mem (s1.os.setPhysMemAvail m2)
-          (fun r => s2' = applySyscallResult (s1.setPhysMemAvail m2) r) ∧
-          s2'.status = .OutOfMemory)) ∨
-    ∃ s2', AsmCore.execDevUrandomReadRel arm64Abi buf count pos acc s1.mem (s1.os.setPhysMemAvail m2)
-      (fun r => s2' = applySyscallResult (s1.setPhysMemAvail m2) r) ∧
-      (s2'.status = .OutOfMemory ∨
-        ∃ m2', s2' = s1'.setPhysMemAvail m2' ∧
-          ∀ delta, s1.physMemAvail = m2 + delta → s1'.physMemAvail = m2' + delta) := by
-  dsimp only [AsmCore.execDevUrandomReadRel, arm64Abi]
-  refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-  refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-  refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-  refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-  refine svcSimRel_of_ite'
-    (svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) (svcSimRel_eq_id' rfl rfl)) ?_
-  exact svcSimRel_of_exists' fun _ => svcSimRel_of_and' (svcSimRel_eq_id' rfl rfl)
-
-private theorem svcSimRel_execReadRel : SvcSimRel execReadRel := by
-  intro s1 s1' m2 h
-  dsimp only [execReadRel, AsmCore.execReadRel, arm64Abi, arm64Args] at h ⊢
-  simp only [setPhysMemAvail_readReg64, setPhysMemAvail_mem, setPhysMemAvail_os, osSetPhys_fs]
-  revert h
-  cases s1.os.fs.lookupFd ((s1.readReg64 Reg.x0).truncate 32) with
-  | errno _ | trap _ =>
-    exact svcSimRel_of_physMemInv physMemInv_execRead s1 s1' m2
-  | ok p =>
-    rcases p with ⟨_, desc⟩
-    dsimp only
-    refine svcSimRel_of_ite' svcSimRel_execDevUrandomReadRel ?_
-    exact svcSimRel_of_physMemInv physMemInv_execRead s1 s1' m2
-
-private theorem svcSimRel_execPread64Rel : SvcSimRel execPread64Rel := by
-  intro s1 s1' m2 h
-  dsimp only [execPread64Rel, AsmCore.execPread64Rel, arm64Abi, arm64Args] at h ⊢
-  simp only [setPhysMemAvail_readReg64, setPhysMemAvail_mem, setPhysMemAvail_os, osSetPhys_fs]
-  revert h
-  refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-  cases s1.os.fs.lookupFd ((s1.readReg64 Reg.x0).truncate 32) with
-  | errno _ | trap _ => exact svcSimRel_eq_id' rfl rfl
-  | ok p =>
-    rcases p with ⟨fd, desc⟩
-    dsimp only
-    refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-    refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-    refine svcSimRel_of_ite' (by cases s1.os.fs.stdioKindOf fd desc <;>
-      first | exact svcSimRel_eq_id' rfl rfl | exact svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) (svcSimRel_eq_id' rfl rfl)) ?_
-    refine svcSimRel_of_ite' (by repeat (first | exact svcSimRel_eq_id' rfl rfl | refine svcSimRel_of_ite' ?_ ?_)) ?_
-    refine svcSimRel_of_ite' svcSimRel_execDevUrandomReadRel ?_
-    refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-    refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-    refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-    refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-    cases s1.os.fs.tree.inodes desc.ino with
-    | none =>
-      dsimp only; repeat (first | exact svcSimRel_eq_id' rfl rfl | refine svcSimRel_of_ite' ?_ ?_)
-    | some inode =>
-      rcases inode with ⟨_, content⟩
-      cases content with
-      | opaqueFile _ =>
-        refine svcSimRel_of_ite' (svcSimRel_of_exists' fun _ => svcSimRel_of_and' (svcSimRel_eq_id' rfl rfl)) ?_
-        exact svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) (svcSimRel_eq_id' rfl rfl)
-      | _ =>
-        dsimp only; repeat (first | exact svcSimRel_eq_id' rfl rfl | refine svcSimRel_of_ite' ?_ ?_)
-
-private theorem svcSimRel_execGetdents64Rel : SvcSimRel execGetdents64Rel := by
-  intro s1 s1' m2 h
-  dsimp only [execGetdents64Rel, AsmCore.execGetdents64Rel, arm64Abi, arm64Args] at h ⊢
-  simp only [setPhysMemAvail_readReg64, setPhysMemAvail_mem, setPhysMemAvail_os, osSetPhys_fs]
-  revert h
-  cases s1.os.fs.lookupFd ((s1.readReg64 Reg.x0).truncate 32) with
-  | errno _ | trap _ => exact svcSimRel_eq_id' rfl rfl
-  | ok p =>
-    rcases p with ⟨fd, desc⟩
-    dsimp only
-    cases desc.kind with
-    | localDir =>
-      cases s1.os.fs.tree.pathOf desc.ino with
-      | none => exact svcSimRel_eq_id' rfl rfl
-      | some dirPath =>
-        dsimp only
-        cases desc.dirSnapshot with
-        | some snap =>
-          cases snap with
-          | invalidated => exact svcSimRel_eq_id' rfl rfl
-          | active _ _ =>
-            dsimp only
-            repeat (first | exact svcSimRel_eq_id' rfl rfl | refine svcSimRel_of_ite' ?_ ?_)
-        | none =>
-          dsimp only
-          refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-          refine svcSimRel_of_exists' fun _ => svcSimRel_of_and' ?_
-          repeat (first | exact svcSimRel_eq_id' rfl rfl | refine svcSimRel_of_ite' ?_ ?_)
-    | _ => exact svcSimRel_eq_id' rfl rfl
-
-private theorem svcSimRel_execReadlinkatRel : SvcSimRel execReadlinkatRel := by
-  intro s1 s1' m2 h
-  dsimp only [execReadlinkatRel, AsmCore.execReadlinkatRel, arm64Abi, arm64Args] at h ⊢
-  simp only [setPhysMemAvail_readReg64, setPhysMemAvail_mem, setPhysMemAvail_os, osSetPhys_fs]
-  revert h
-  refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-  cases readCString s1.mem (s1.readReg64 Reg.x1) with
-  | errno _ | trap _ => exact svcSimRel_eq_id' rfl rfl
-  | ok _ =>
-    dsimp only
-    cases resolveAtPath s1.os.fs ((s1.readReg64 Reg.x0).truncate 32) _ (followLast := false) (allowEmpty := true) with
-    | errno _ | trap _ => exact svcSimRel_eq_id' rfl rfl
-    | ok res =>
-      rcases res with ⟨_, _, target?⟩
-      cases target? with
-      | none => exact svcSimRel_eq_id' rfl rfl
-      | some targetIno =>
-        dsimp only
-        cases s1.os.fs.tree.inodes targetIno with
-        | none => exact svcSimRel_eq_id' rfl rfl
-        | some inode =>
-          dsimp only
-          cases inode.content with
-          | symlink _ => repeat (first | exact svcSimRel_eq_id' rfl rfl | refine svcSimRel_of_ite' ?_ ?_)
-          | opaqueSymlink _ =>
-            refine svcSimRel_of_ite' (svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) (svcSimRel_eq_id' rfl rfl)) ?_
-            exact svcSimRel_of_exists' fun _ => svcSimRel_of_and' (svcSimRel_of_and' (svcSimRel_eq_id' rfl rfl))
-          | _ => exact svcSimRel_eq_id' rfl rfl
-
-private theorem svcSimRel_execPpollRel : SvcSimRel execPpollRel := by
-  intro s1 s1' m2 h
-  dsimp only [execPpollRel, AsmCore.execPpollRel, arm64Abi, arm64Args] at h ⊢
-  simp only [setPhysMemAvail_readReg64, setPhysMemAvail_mem, setPhysMemAvail_os, osSetPhys_fs]
-  have hpost : ∀ (tvSec tvNsec : BitVec 64) (isZero : Bool),
-      (let ufds := s1.readReg64 Reg.x0
-       let nfds := ((s1.readReg64 Reg.x1).truncate 32).toNat
-       let tsp := s1.readReg64 Reg.x2
-       let sigmask := s1.readReg64 Reg.x3
-       let sigsetsize := s1.readReg64 Reg.x4
-       let vaLim := arm64Abi.userVaLimit.toNat
-       let finishTsp (os : LinuxOsState) (st : State) (r : State)
-           (tvSec tvNsec : BitVec 64) (isZeroTimeout : Bool)
-           (m1 : Memory) (ret : BitVec 64) : Prop :=
-         if tsp == 0#64 || isZeroTimeout then
-           r = applySyscallResult st (AsmCore.SyscallResult.retVal m1 os ret)
-         else if !s1.mem.canWrite tsp 16 then
-           if !s1.mem.canWrite tsp 1 then
-             r = applySyscallResult st (AsmCore.SyscallResult.retVal m1 os ret)
-           else
-             r = applySyscallResult st (AsmCore.SyscallResult.trap s1.mem os "unmodeled ppoll partial tsp writeback fault")
-         else
-           ∃ remSec remNsec : BitVec 64,
-             !remSec.slt 0#64 ∧ !remNsec.slt 0#64 ∧ remNsec.toNat < NSEC_PER_SEC ∧
-             (remSec.slt tvSec ∨ (remSec = tvSec ∧ !tvNsec.slt remNsec)) ∧
-             r = applySyscallResult st (AsmCore.SyscallResult.retVal
-               (m1.writeBytes tsp (leBytes64 remSec ++ leBytes64 remNsec)) os ret)
-       let checkPostTsp (os : LinuxOsState) (st : State) (r : State) : Prop :=
-         if sigmask != 0#64 && sigsetsize != 8#64 then
-           r = applySyscallResult st (AsmCore.SyscallResult.retVal s1.mem os (-EINVAL))
-         else if sigmask != 0#64 then
-           if !decide (sigmask.toNat + 8 ≤ 2 ^ 64) || !s1.mem.allPerm (·.r) sigmask 8 then
-             r = applySyscallResult st (AsmCore.SyscallResult.retVal s1.mem os EFAULT_RET)
-           else
-             r = applySyscallResult st (AsmCore.SyscallResult.trap s1.mem os "unmodeled ppoll (non-null sigmask)")
-         else if nfds > FsState.maxOpenFds then
-           finishTsp os st r tvSec tvNsec isZero s1.mem (-EINVAL)
-         else if nfds == 0 then
-           if !decide (ufds.toNat ≤ vaLim) then
-             finishTsp os st r tvSec tvNsec isZero s1.mem EFAULT_RET
-           else if isZero then
-             r = applySyscallResult st (AsmCore.SyscallResult.retVal s1.mem os 0#64)
-           else if tsp == 0#64 then
-             r = applySyscallResult st (AsmCore.SyscallResult.trap s1.mem os "unmodeled ppoll (null timeout)")
-           else
-             finishTsp os st r tvSec tvNsec false s1.mem 0#64 ∨
-             finishTsp os st r tvSec tvNsec false s1.mem (-EINTR)
-         else if !decide (ufds.toNat + nfds * 8 ≤ 2 ^ 64) || !s1.mem.allPerm (·.r) ufds (nfds * 8) then
-           finishTsp os st r tvSec tvNsec isZero s1.mem EFAULT_RET
-         else if !s1.mem.canRead ufds (nfds * 8) then
-           r = applySyscallResult st (AsmCore.SyscallResult.trap s1.mem os "ppoll ufds in lazy-free memory")
-         else
-           let runRel : Prop :=
-             let allRelOk := (List.range nfds).all fun i =>
-               let entry := ufds + BitVec.ofNat 64 (i * 8)
-               let fd := s1.mem.read32 entry
-               let events := s1.mem.read16 (entry + 4#64)
-               if fd.slt 0#32 then true
-               else
-                 match s1.os.fs.fds (fd.zeroExtend 64) with
-                 | none => true
-                 | some desc =>
-                   match desc.kind with
-                   | .oPath => true
-                   | .socket sock =>
-                     sock.isPollable &&
-                       (events &&& ~~~(POLLIN ||| POLLOUT ||| POLLERR ||| POLLHUP)) == 0#16
-                   | _ => false
-             let hasPollableSock := (List.range nfds).any fun i =>
-               let fd := s1.mem.read32 (ufds + BitVec.ofNat 64 (i * 8))
-               if fd.slt 0#32 then false
-               else
-                 match s1.os.fs.fds (fd.zeroExtend 64) with
-                 | some desc =>
-                   match desc.kind with
-                   | .socket sock => sock.isPollable
-                   | _ => false
-                 | none => false
-             if allRelOk && hasPollableSock then
-               if !allPpollReventsWritable s1.mem ufds nfds then
-                 if !anyPpollReventsWritable s1.mem ufds nfds then
-                   finishTsp os st r tvSec tvNsec isZero s1.mem EFAULT_RET
-                 else
-                   r = applySyscallResult st (AsmCore.SyscallResult.trap s1.mem os "unmodeled ppoll partial revents fault")
-               else if isZero then
-                 ∃ revs : List (BitVec 16),
-                   revs.length = nfds ∧
-                   ValidPollRevents s1.os.fs ufds s1.mem revs ∧
-                   r = applySyscallResult st (AsmCore.SyscallResult.retVal (writePollRevents s1.mem ufds revs) os
-                     (BitVec.ofNat 64 (revs.countP (· != 0#16))))
-               else if tsp == 0#64 then
-                 r = applySyscallResult st (AsmCore.SyscallResult.retVal
-                   (writePollRevents s1.mem ufds (List.replicate nfds 0#16)) os (-EINTR)) ∨
-                 ∃ revs : List (BitVec 16),
-                   revs.length = nfds ∧
-                   ValidPollRevents s1.os.fs ufds s1.mem revs ∧
-                   revs.countP (· != 0#16) > 0 ∧
-                   r = applySyscallResult st (AsmCore.SyscallResult.retVal (writePollRevents s1.mem ufds revs) os
-                     (BitVec.ofNat 64 (revs.countP (· != 0#16))))
-               else
-                 finishTsp os st r tvSec tvNsec false
-                   (writePollRevents s1.mem ufds (List.replicate nfds 0#16)) (-EINTR) ∨
-                 ∃ revs : List (BitVec 16),
-                   revs.length = nfds ∧
-                   ValidPollRevents s1.os.fs ufds s1.mem revs ∧
-                   finishTsp os st r tvSec tvNsec false (writePollRevents s1.mem ufds revs)
-                     (BitVec.ofNat 64 (revs.countP (· != 0#16)))
-             else if tsp == 0#64 then
-               r = applySyscallResult st (AsmCore.SyscallResult.trap s1.mem os "unmodeled ppoll (null timeout)")
-             else if !isZero then
-               r = applySyscallResult st (AsmCore.SyscallResult.trap s1.mem os "unmodeled ppoll (non-zero timeout)")
-             else
-               r = applySyscallResult st (AsmCore.SyscallResult.trap s1.mem os "unmodeled ppoll")
-           if isZero then
-             match evalPpollEntries s1.os.fs s1.mem ufds nfds 0 0 with
-             | some (m', count) =>
-               if !allPpollReventsWritable s1.mem ufds nfds then
-                 if !anyPpollReventsWritable s1.mem ufds nfds then
-                   r = applySyscallResult st (AsmCore.SyscallResult.retVal s1.mem os EFAULT_RET)
-                 else
-                   r = applySyscallResult st (AsmCore.SyscallResult.trap s1.mem os "unmodeled ppoll partial revents fault")
-               else
-                 r = applySyscallResult st (AsmCore.SyscallResult.retVal m' os (BitVec.ofNat 64 count))
-             | none => runRel
-           else
-             runRel
-       checkPostTsp s1.os s1 s1' →
-       (s1'.status = .OutOfMemory ∧
-         (m2 ≤ s1.physMemAvail → ∃ s2', checkPostTsp (s1.os.setPhysMemAvail m2) (s1.setPhysMemAvail m2) s2' ∧ s2'.status = .OutOfMemory)) ∨
-       ∃ s2', checkPostTsp (s1.os.setPhysMemAvail m2) (s1.setPhysMemAvail m2) s2' ∧
-         (s2'.status = .OutOfMemory ∨
-           ∃ m2', s2' = s1'.setPhysMemAvail m2' ∧
-             ∀ delta, s1.physMemAvail = m2 + delta → s1'.physMemAvail = m2' + delta)) := by
-    intro tvSec tvNsec isZero
-    dsimp only
-    have hfinish : ∀ (isZ : Bool) (m1 : Memory) (ret : BitVec 64),
-        let f (os : LinuxOsState) (st : State) (r : State) : Prop :=
-          let tsp := s1.readReg64 Reg.x2
-          if tsp == 0#64 || isZ then
-            r = applySyscallResult st (AsmCore.SyscallResult.retVal m1 os ret)
-          else if !s1.mem.canWrite tsp 16 then
-            if !s1.mem.canWrite tsp 1 then
-              r = applySyscallResult st (AsmCore.SyscallResult.retVal m1 os ret)
-            else
-              r = applySyscallResult st (AsmCore.SyscallResult.trap s1.mem os "unmodeled ppoll partial tsp writeback fault")
-          else
-            ∃ remSec remNsec : BitVec 64,
-              !remSec.slt 0#64 ∧ !remNsec.slt 0#64 ∧ remNsec.toNat < NSEC_PER_SEC ∧
-              (remSec.slt tvSec ∨ (remSec = tvSec ∧ !tvNsec.slt remNsec)) ∧
-              r = applySyscallResult st (AsmCore.SyscallResult.retVal
-                (m1.writeBytes tsp (leBytes64 remSec ++ leBytes64 remNsec)) os ret)
-        f s1.os s1 s1' →
-        (s1'.status = .OutOfMemory ∧
-          (m2 ≤ s1.physMemAvail → ∃ s2', f (s1.os.setPhysMemAvail m2) (s1.setPhysMemAvail m2) s2' ∧ s2'.status = .OutOfMemory)) ∨
-        ∃ s2', f (s1.os.setPhysMemAvail m2) (s1.setPhysMemAvail m2) s2' ∧
-          (s2'.status = .OutOfMemory ∨
-            ∃ m2', s2' = s1'.setPhysMemAvail m2' ∧
-              ∀ delta, s1.physMemAvail = m2 + delta → s1'.physMemAvail = m2' + delta) := by
-      intro isZ m1 ret
-      dsimp only
-      repeat (first
-        | exact svcSimRel_eq_id' rfl rfl
-        | refine svcSimRel_of_ite' ?_ ?_
-        | refine svcSimRel_of_exists' fun _ => ?_
-        | refine svcSimRel_of_and' ?_)
-    refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-    refine svcSimRel_of_ite' (svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) (svcSimRel_eq_id' rfl rfl)) ?_
-    refine svcSimRel_of_ite' (hfinish isZero s1.mem (-EINVAL)) ?_
-    refine svcSimRel_of_ite' (by
-      refine svcSimRel_of_ite' (hfinish isZero s1.mem EFAULT_RET) ?_
-      refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-      refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-      exact svcSimRel_of_or' (hfinish false s1.mem 0#64) (hfinish false s1.mem (-EINTR))) ?_
-    refine svcSimRel_of_ite' (hfinish isZero s1.mem EFAULT_RET) ?_
-    refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-    refine svcSimRel_of_ite' ?_ ?_
-    · cases evalPpollEntries s1.os.fs s1.mem (s1.readReg64 Reg.x0) ((s1.readReg64 Reg.x1).truncate 32).toNat 0 0 with
-      | some p =>
-        rcases p with ⟨_, _⟩
-        repeat (first | exact svcSimRel_eq_id' rfl rfl | refine svcSimRel_of_ite' ?_ ?_)
-      | none =>
-        repeat (first
-          | exact svcSimRel_eq_id' rfl rfl
-          | exact hfinish isZero s1.mem EFAULT_RET
-          | exact hfinish false _ (-EINTR)
-          | exact hfinish false _ _
-          | refine svcSimRel_of_ite' ?_ ?_
-          | refine svcSimRel_of_or' ?_ ?_
-          | refine svcSimRel_of_exists' fun _ => ?_
-          | refine svcSimRel_of_and' ?_)
-    · repeat (first
-        | exact svcSimRel_eq_id' rfl rfl
-        | exact hfinish isZero s1.mem EFAULT_RET
-        | exact hfinish false _ (-EINTR)
-        | exact hfinish false _ _
-        | refine svcSimRel_of_ite' ?_ ?_
-        | refine svcSimRel_of_or' ?_ ?_
-        | refine svcSimRel_of_exists' fun _ => ?_
-        | refine svcSimRel_of_and' ?_)
-  revert h
-  refine svcSimRel_of_ite' (hpost 0#64 0#64 false) ?_
-  cases readTimespec s1.mem (s1.readReg64 Reg.x2) with
-  | errno _ | trap _ => exact svcSimRel_eq_id' rfl rfl
-  | ok p =>
-    rcases p with ⟨tvSec, tvNsec⟩
-    dsimp only
-    exact svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) (hpost tvSec tvNsec (tvSec == 0#64 && tvNsec == 0#64))
-
-private theorem svcSimRel_execConnectRel : SvcSimRel execConnectRel := by
-  intro s1 s1' m2 h
-  unfold execConnectRel at h ⊢
-  simp only [show arm64Args (s1.setPhysMemAvail m2) = arm64Args s1 from rfl,
-    setPhysMemAvail_mem, setPhysMemAvail_os]
-  dsimp only [AsmCore.execConnectRel, arm64Abi, arm64Args] at h ⊢
-  rw [osSetPhys_fs]
-  revert h
-  cases s1.os.fs.lookupFd ((s1.readReg64 Reg.x0).truncate 32) with
-  | errno _ | trap _ => exact svcSimRel_eq_id' rfl rfl
-  | ok p =>
-    rcases p with ⟨fd, desc⟩
-    dsimp only
-    refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-    refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-    refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-    cases desc.kind with
-    | socket sock =>
-      cases sock with
-      | unix _ => exact svcSimRel_eq_id' rfl rfl
-      | inet st sockState =>
-        dsimp only
-        refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-        refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-        cases st <;> cases sockState <;> try exact svcSimRel_eq_id' rfl rfl
-        all_goals (
-          refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-          cases decodeSockaddrIn? (s1.mem.readBytes (s1.readReg64 Reg.x1) 16) with
-          | none => exact svcSimRel_eq_id' rfl rfl
-          | some _ =>
-            repeat (first
-              | exact svcSimRel_eq_id' rfl rfl
-              | refine svcSimRel_of_or' ?_ ?_
-              | refine svcSimRel_of_exists' fun _ => ?_
-              | refine svcSimRel_of_and' ?_))
-    | _ => exact svcSimRel_eq_id' rfl rfl
-
-private theorem svcSimRel_execSendtoRel : SvcSimRel execSendtoRel := by
-  intro s1 s1' m2 h
-  dsimp only [execSendtoRel, AsmCore.execSendtoRel, arm64Abi, arm64Args] at h ⊢
-  simp only [setPhysMemAvail_readReg64, setPhysMemAvail_mem, setPhysMemAvail_os, osSetPhys_fs,
-    osSetPhys_sigMask, osSetPhys_getSigAction]
-  have hepipe_eq :
-      let flags := (s1.readReg64 Reg.x3).truncate 32
-      let e1 : AsmCore.SyscallResult :=
-        if (flags &&& MSG_NOSIGNAL) != 0#32 then
-          AsmCore.SyscallResult.retVal s1.mem s1.os (-EPIPE)
-        else
-          let blocked := (s1.os.sigMask &&& (1#64 <<< 12)) != 0#64
-          let act := s1.os.getSigAction 13#32
-          if !blocked && act.handler == 1#64 then
-            AsmCore.SyscallResult.retVal s1.mem s1.os (-EPIPE)
-          else if !blocked && act.handler == 0#64 then
-            AsmCore.SyscallResult.halt s1.mem s1.os (.Signaled 13#7)
-          else
-            AsmCore.SyscallResult.trap s1.mem s1.os "unmodeled blocked or caught SIGPIPE"
-      let e2 : AsmCore.SyscallResult :=
-        if (flags &&& MSG_NOSIGNAL) != 0#32 then
-          AsmCore.SyscallResult.retVal s1.mem (s1.os.setPhysMemAvail m2) (-EPIPE)
-        else
-          let blocked := (s1.os.sigMask &&& (1#64 <<< 12)) != 0#64
-          let act := s1.os.getSigAction 13#32
-          if !blocked && act.handler == 1#64 then
-            AsmCore.SyscallResult.retVal s1.mem (s1.os.setPhysMemAvail m2) (-EPIPE)
-          else if !blocked && act.handler == 0#64 then
-            AsmCore.SyscallResult.halt s1.mem (s1.os.setPhysMemAvail m2) (.Signaled 13#7)
-          else
-            AsmCore.SyscallResult.trap s1.mem (s1.os.setPhysMemAvail m2) "unmodeled blocked or caught SIGPIPE"
-      applySyscallResult (s1.setPhysMemAvail m2) e2 = (applySyscallResult s1 e1).setPhysMemAvail m2 ∧
-      (applySyscallResult s1 e1).physMemAvail = s1.physMemAvail := by
-    dsimp only
-    split
-    · exact ⟨rfl, rfl⟩
-    · split
-      · exact ⟨rfl, rfl⟩
-      · split <;> exact ⟨rfl, rfl⟩
-  have hdoSend : ∀ (st : SocketType),
-      (let buf := s1.readReg64 Reg.x1
-       let len' := min (s1.readReg64 Reg.x2).toNat MAX_RW_COUNT
-       let flags := (s1.readReg64 Reg.x3).truncate 32
-       let epipeRes : AsmCore.SyscallResult :=
-         if (flags &&& MSG_NOSIGNAL) != 0#32 then
-           AsmCore.SyscallResult.retVal s1.mem s1.os (-EPIPE)
-         else
-           let blocked := (s1.os.sigMask &&& (1#64 <<< 12)) != 0#64
-           let act := s1.os.getSigAction 13#32
-           if !blocked && act.handler == 1#64 then
-             AsmCore.SyscallResult.retVal s1.mem s1.os (-EPIPE)
-           else if !blocked && act.handler == 0#64 then
-             AsmCore.SyscallResult.halt s1.mem s1.os (.Signaled 13#7)
-           else
-             AsmCore.SyscallResult.trap s1.mem s1.os "unmodeled blocked or caught SIGPIPE"
-       let sendErr : Prop :=
-         ∃ e : BitVec 64, (IsSocketErrno e ∨ e = ENOTCONN ∨ e = EMSGSIZE) ∧
-           s1' = applySyscallResult s1 (if st == .stream && e == EPIPE then epipeRes else AsmCore.SyscallResult.retVal s1.mem s1.os (-e))
-       if len' > 0 && !s1.mem.allPerm (·.r) buf len' then
-         if !s1.mem.allPerm (·.r) buf 1 || st != .stream then
-           s1' = applySyscallResult s1 (AsmCore.SyscallResult.retVal s1.mem s1.os EFAULT_RET) ∨ sendErr
-         else
-           s1' = applySyscallResult s1 (AsmCore.SyscallResult.trap s1.mem s1.os "unmodeled sendto partial-fault short send")
-       else if len' > 0 && !s1.mem.canRead buf len' then
-         s1' = applySyscallResult s1 (AsmCore.SyscallResult.trap s1.mem s1.os "sendto buf in lazy-free memory")
-       else
-         ((if st == .stream then
-             ∃ n : Nat, (if len' == 0 then n = 0 else 1 ≤ n ∧ n ≤ len') ∧
-               s1' = applySyscallResult s1 (AsmCore.SyscallResult.retVal s1.mem s1.os (BitVec.ofNat 64 n))
-           else
-             s1' = applySyscallResult s1 (AsmCore.SyscallResult.retVal s1.mem s1.os (BitVec.ofNat 64 len'))) ∨
-          sendErr)) →
-      let Q (s2' : State) : Prop :=
-        let buf := s1.readReg64 Reg.x1
-        let len' := min (s1.readReg64 Reg.x2).toNat MAX_RW_COUNT
-        let flags := (s1.readReg64 Reg.x3).truncate 32
-        let epipeRes : AsmCore.SyscallResult :=
-          if (flags &&& MSG_NOSIGNAL) != 0#32 then
-            AsmCore.SyscallResult.retVal s1.mem (s1.os.setPhysMemAvail m2) (-EPIPE)
-          else
-            let blocked := (s1.os.sigMask &&& (1#64 <<< 12)) != 0#64
-            let act := s1.os.getSigAction 13#32
-            if !blocked && act.handler == 1#64 then
-              AsmCore.SyscallResult.retVal s1.mem (s1.os.setPhysMemAvail m2) (-EPIPE)
-            else if !blocked && act.handler == 0#64 then
-              AsmCore.SyscallResult.halt s1.mem (s1.os.setPhysMemAvail m2) (.Signaled 13#7)
-            else
-              AsmCore.SyscallResult.trap s1.mem (s1.os.setPhysMemAvail m2) "unmodeled blocked or caught SIGPIPE"
-        let sendErr : Prop :=
-          ∃ e : BitVec 64, (IsSocketErrno e ∨ e = ENOTCONN ∨ e = EMSGSIZE) ∧
-            s2' = applySyscallResult (s1.setPhysMemAvail m2) (if st == .stream && e == EPIPE then epipeRes else AsmCore.SyscallResult.retVal s1.mem (s1.os.setPhysMemAvail m2) (-e))
-        if len' > 0 && !s1.mem.allPerm (·.r) buf len' then
-          if !s1.mem.allPerm (·.r) buf 1 || st != .stream then
-            s2' = applySyscallResult (s1.setPhysMemAvail m2) (AsmCore.SyscallResult.retVal s1.mem (s1.os.setPhysMemAvail m2) EFAULT_RET) ∨ sendErr
-          else
-            s2' = applySyscallResult (s1.setPhysMemAvail m2) (AsmCore.SyscallResult.trap s1.mem (s1.os.setPhysMemAvail m2) "unmodeled sendto partial-fault short send")
-        else if len' > 0 && !s1.mem.canRead buf len' then
-          s2' = applySyscallResult (s1.setPhysMemAvail m2) (AsmCore.SyscallResult.trap s1.mem (s1.os.setPhysMemAvail m2) "sendto buf in lazy-free memory")
-        else
-          ((if st == .stream then
-              ∃ n : Nat, (if len' == 0 then n = 0 else 1 ≤ n ∧ n ≤ len') ∧
-                s2' = applySyscallResult (s1.setPhysMemAvail m2) (AsmCore.SyscallResult.retVal s1.mem (s1.os.setPhysMemAvail m2) (BitVec.ofNat 64 n))
-            else
-              s2' = applySyscallResult (s1.setPhysMemAvail m2) (AsmCore.SyscallResult.retVal s1.mem (s1.os.setPhysMemAvail m2) (BitVec.ofNat 64 len'))) ∨
-           sendErr)
-      (s1'.status = .OutOfMemory ∧
-        (m2 ≤ s1.physMemAvail → ∃ s2', Q s2' ∧ s2'.status = .OutOfMemory)) ∨
-      ∃ s2', Q s2' ∧
-        (s2'.status = .OutOfMemory ∨
-          ∃ m2', s2' = s1'.setPhysMemAvail m2' ∧
-            ∀ delta, s1.physMemAvail = m2 + delta → s1'.physMemAvail = m2' + delta) := by
-    intro st
-    dsimp only
-    refine svcSimRel_of_ite' (svcSimRel_of_ite' (svcSimRel_of_or' (svcSimRel_eq_id' rfl rfl) ?_) (svcSimRel_eq_id' rfl rfl)) ?_
-    · refine svcSimRel_of_exists' fun e => svcSimRel_of_and' ?_
-      by_cases hse : (st == .stream && e == EPIPE) = true
-      · simp only [hse, ↓reduceIte]
-        exact svcSimRel_eq_id' hepipe_eq.1 hepipe_eq.2
-      · simp only [hse, Bool.false_eq_true, ↓reduceIte]
-        exact svcSimRel_eq_id' rfl rfl
-    refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-    refine svcSimRel_of_or' ?_ ?_
-    · refine svcSimRel_of_ite' (svcSimRel_of_exists' fun _ => svcSimRel_of_and' (svcSimRel_eq_id' rfl rfl))
-        (svcSimRel_eq_id' rfl rfl)
-    · refine svcSimRel_of_exists' fun e => svcSimRel_of_and' ?_
-      by_cases hse : (st == .stream && e == EPIPE) = true
-      · simp only [hse, ↓reduceIte]
-        exact svcSimRel_eq_id' hepipe_eq.1 hepipe_eq.2
-      · simp only [hse, Bool.false_eq_true, ↓reduceIte]
-        exact svcSimRel_eq_id' rfl rfl
-  revert h
-  refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-  cases s1.os.fs.lookupFd ((s1.readReg64 Reg.x0).truncate 32) with
-  | errno _ | trap _ => exact svcSimRel_eq_id' rfl rfl
-  | ok p =>
-    rcases p with ⟨_, desc⟩
-    dsimp only
-    cases desc.kind with
-    | socket sock =>
-      dsimp only
-      refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-      refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-      refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-      refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-      cases sock with
-      | unix st => exact svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) (hdoSend st)
-      | inet st sockState =>
-        cases st <;> cases sockState <;> try exact svcSimRel_eq_id' rfl rfl
-        · exact svcSimRel_eq_id' hepipe_eq.1 hepipe_eq.2
-        · exact hdoSend .stream
-        · exact svcSimRel_eq_id' hepipe_eq.1 hepipe_eq.2
-        all_goals (
-          refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-          refine svcSimRel_of_ite' ?_ ?_
-          · refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-            cases decodeSockaddrInOrUnspec? (s1.mem.readBytes (s1.readReg64 Reg.x4) 16) with
-            | none => exact svcSimRel_eq_id' rfl rfl
-            | some _ =>
-              refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-              refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-              exact hdoSend .dgram
-          · first | exact svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) (hdoSend .dgram) | exact svcSimRel_eq_id' rfl rfl)
-    | _ => exact svcSimRel_eq_id' rfl rfl
-
-private theorem svcSimRel_execRecvfromRel : SvcSimRel execRecvfromRel := by
-  intro s1 s1' m2 h
-  unfold execRecvfromRel at h ⊢
-  simp only [show arm64Args (s1.setPhysMemAvail m2) = arm64Args s1 from rfl,
-    setPhysMemAvail_mem, setPhysMemAvail_os]
-  dsimp only [AsmCore.execRecvfromRel, arm64Abi, arm64Args] at h ⊢
-  rw [osSetPhys_fs]
-  have hdoRecv : ∀ (st : SocketType) (peer? : Option SockaddrIn),
-      (let buf := s1.readReg64 Reg.x1
-       let len' := min (s1.readReg64 Reg.x2).toNat MAX_RW_COUNT
-       let flags := (s1.readReg64 Reg.x3).truncate 32
-       let srcAddr := s1.readReg64 Reg.x4
-       let addrlenPtr := s1.readReg64 Reg.x5
-       let vaLim := (BitVec.ofNat 64 USER_VA_LIMIT).toNat
-       let hasTrunc := (flags &&& MSG_TRUNC) != 0#32
-       let body (os : LinuxOsState) (stState : State) (r : State) : Prop :=
-         let recvErr : Prop :=
-           ∃ e : BitVec 64,
-             (IsSocketErrno e ∨ e = ENOTCONN ∨ (peer?.isNone ∧ st = .stream ∧ e = EINVAL)) ∧
-             r = applySyscallResult stState (AsmCore.SyscallResult.retVal s1.mem os (-e))
-         let checkSrcAddr (bufWritable : Bool) : Prop :=
-           if srcAddr == 0#64 then
-             if bufWritable then
-               (∃ origLen : Nat, ∃ outBytes : List (BitVec 8),
-                 (if hasTrunc && (st == .dgram || st == .seqpacket) then
-                   origLen ≤ INT_MAX ∧ outBytes.length = min len' origLen
-                  else
-                   origLen ≤ len' ∧ outBytes.length = origLen) ∧
-                 r = applySyscallResult stState (AsmCore.SyscallResult.retVal (s1.mem.writeBytes buf outBytes) os (BitVec.ofNat 64 origLen))) ∨
-               recvErr
-             else
-               r = applySyscallResult stState (AsmCore.SyscallResult.retVal s1.mem os EFAULT_RET) ∨
-               recvErr ∨
-               r = applySyscallResult stState (AsmCore.SyscallResult.retVal s1.mem os 0#64)
-           else
-             match peer? with
-             | none =>
-               r = applySyscallResult stState (AsmCore.SyscallResult.trap s1.mem os "unmodeled recvfrom srcAddr on AF_UNIX socket")
-             | some peer =>
-               let failSrc (errRet : BitVec 64) : Prop :=
-                 if bufWritable then
-                   (∃ outBytes : List (BitVec 8), outBytes.length ≤ len' ∧
-                     r = applySyscallResult stState (AsmCore.SyscallResult.retVal (s1.mem.writeBytes buf outBytes) os errRet)) ∨
-                   recvErr
-                 else
-                   r = applySyscallResult stState (AsmCore.SyscallResult.retVal s1.mem os EFAULT_RET) ∨
-                   r = applySyscallResult stState (AsmCore.SyscallResult.retVal s1.mem os errRet) ∨
-                   recvErr
-               if !decide (addrlenPtr.toNat + 4 ≤ vaLim) || !s1.mem.allPerm (·.r) addrlenPtr 4 then
-                 failSrc EFAULT_RET
-               else if !s1.mem.canRead addrlenPtr 4 then
-                 r = applySyscallResult stState (AsmCore.SyscallResult.trap s1.mem os "recvfrom addrlen in lazy-free memory")
-               else
-                 let userLen := s1.mem.read32 addrlenPtr
-                 if userLen.slt 0#32 then
-                   failSrc (-EINVAL)
-                 else
-                   let klen : Nat := if st == .dgram then 16 else 0
-                   let copyLen := min userLen.toNat klen
-                   if !s1.mem.canWrite addrlenPtr 4 ||
-                       (copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ vaLim) ||
-                         !s1.mem.canWrite srcAddr copyLen)) then
-                     if !s1.mem.canWrite addrlenPtr 1 ||
-                         (copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ vaLim) ||
-                           !s1.mem.canWrite srcAddr 1)) then
-                       failSrc EFAULT_RET
-                     else
-                       r = applySyscallResult stState (AsmCore.SyscallResult.trap s1.mem os "unmodeled recvfrom partial-fault srcAddr")
-                   else
-                     let sinBytes := encodeSockaddrIn peer
-                     let applySrc (m : Memory) : Memory :=
-                       let m1 := m.writeBytes addrlenPtr (leBytes32 (BitVec.ofNat 32 klen))
-                       if copyLen > 0 then m1.writeBytes srcAddr (sinBytes.take copyLen) else m1
-                     if bufWritable then
-                       (∃ origLen : Nat, ∃ outBytes : List (BitVec 8),
-                         (if hasTrunc && (st == .dgram || st == .seqpacket) then
-                           origLen ≤ INT_MAX ∧ outBytes.length = min len' origLen
-                          else
-                           origLen ≤ len' ∧ outBytes.length = origLen) ∧
-                         r = applySyscallResult stState (AsmCore.SyscallResult.retVal
-                           (applySrc (s1.mem.writeBytes buf outBytes)) os (BitVec.ofNat 64 origLen))) ∨
-                       recvErr
-                     else
-                       r = applySyscallResult stState (AsmCore.SyscallResult.retVal s1.mem os EFAULT_RET) ∨
-                       recvErr ∨
-                       r = applySyscallResult stState (AsmCore.SyscallResult.retVal (applySrc s1.mem) os 0#64)
-         if len' > 0 && !s1.mem.canWrite buf len' then
-           if !s1.mem.canWrite buf 1 then
-             checkSrcAddr false
-           else
-             r = applySyscallResult stState (AsmCore.SyscallResult.trap s1.mem os "unmodeled recvfrom partial-fault buf")
-         else
-           checkSrcAddr true
-       body s1.os s1 s1' →
-       (s1'.status = .OutOfMemory ∧
-         (m2 ≤ s1.physMemAvail → ∃ s2', body (s1.os.setPhysMemAvail m2) (s1.setPhysMemAvail m2) s2' ∧ s2'.status = .OutOfMemory)) ∨
-       ∃ s2', body (s1.os.setPhysMemAvail m2) (s1.setPhysMemAvail m2) s2' ∧
-         (s2'.status = .OutOfMemory ∨
-           ∃ m2', s2' = s1'.setPhysMemAvail m2' ∧
-             ∀ delta, s1.physMemAvail = m2 + delta → s1'.physMemAvail = m2' + delta)) := by
-    intro st peer?
-    dsimp only
-    have hcheckSrc : ∀ (bufWritable : Bool),
-        let buf := s1.readReg64 Reg.x1
-        let len' := min (s1.readReg64 Reg.x2).toNat MAX_RW_COUNT
-        let flags := (s1.readReg64 Reg.x3).truncate 32
-        let srcAddr := s1.readReg64 Reg.x4
-        let addrlenPtr := s1.readReg64 Reg.x5
-        let vaLim := (BitVec.ofNat 64 USER_VA_LIMIT).toNat
-        let hasTrunc := (flags &&& MSG_TRUNC) != 0#32
-        let f (os : LinuxOsState) (stState : State) (r : State) : Prop :=
-          let recvErr : Prop :=
-            ∃ e : BitVec 64,
-              (IsSocketErrno e ∨ e = ENOTCONN ∨ (peer?.isNone ∧ st = .stream ∧ e = EINVAL)) ∧
-              r = applySyscallResult stState (AsmCore.SyscallResult.retVal s1.mem os (-e))
-          if srcAddr == 0#64 then
-            if bufWritable then
-              (∃ origLen : Nat, ∃ outBytes : List (BitVec 8),
-                (if hasTrunc && (st == .dgram || st == .seqpacket) then
-                  origLen ≤ INT_MAX ∧ outBytes.length = min len' origLen
-                 else
-                  origLen ≤ len' ∧ outBytes.length = origLen) ∧
-                r = applySyscallResult stState (AsmCore.SyscallResult.retVal (s1.mem.writeBytes buf outBytes) os (BitVec.ofNat 64 origLen))) ∨
-              recvErr
-            else
-              r = applySyscallResult stState (AsmCore.SyscallResult.retVal s1.mem os EFAULT_RET) ∨
-              recvErr ∨
-              r = applySyscallResult stState (AsmCore.SyscallResult.retVal s1.mem os 0#64)
-          else
-            match peer? with
-            | none =>
-              r = applySyscallResult stState (AsmCore.SyscallResult.trap s1.mem os "unmodeled recvfrom srcAddr on AF_UNIX socket")
-            | some peer =>
-              let failSrc (errRet : BitVec 64) : Prop :=
-                if bufWritable then
-                  (∃ outBytes : List (BitVec 8), outBytes.length ≤ len' ∧
-                    r = applySyscallResult stState (AsmCore.SyscallResult.retVal (s1.mem.writeBytes buf outBytes) os errRet)) ∨
-                  recvErr
-                else
-                  r = applySyscallResult stState (AsmCore.SyscallResult.retVal s1.mem os EFAULT_RET) ∨
-                  r = applySyscallResult stState (AsmCore.SyscallResult.retVal s1.mem os errRet) ∨
-                  recvErr
-              if !decide (addrlenPtr.toNat + 4 ≤ vaLim) || !s1.mem.allPerm (·.r) addrlenPtr 4 then
-                failSrc EFAULT_RET
-              else if !s1.mem.canRead addrlenPtr 4 then
-                r = applySyscallResult stState (AsmCore.SyscallResult.trap s1.mem os "recvfrom addrlen in lazy-free memory")
-              else
-                let userLen := s1.mem.read32 addrlenPtr
-                if userLen.slt 0#32 then
-                  failSrc (-EINVAL)
-                else
-                  let klen : Nat := if st == .dgram then 16 else 0
-                  let copyLen := min userLen.toNat klen
-                  if !s1.mem.canWrite addrlenPtr 4 ||
-                      (copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ vaLim) ||
-                        !s1.mem.canWrite srcAddr copyLen)) then
-                    if !s1.mem.canWrite addrlenPtr 1 ||
-                        (copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ vaLim) ||
-                          !s1.mem.canWrite srcAddr 1)) then
-                      failSrc EFAULT_RET
-                    else
-                      r = applySyscallResult stState (AsmCore.SyscallResult.trap s1.mem os "unmodeled recvfrom partial-fault srcAddr")
-                  else
-                    let sinBytes := encodeSockaddrIn peer
-                    let applySrc (m : Memory) : Memory :=
-                      let m1 := m.writeBytes addrlenPtr (leBytes32 (BitVec.ofNat 32 klen))
-                      if copyLen > 0 then m1.writeBytes srcAddr (sinBytes.take copyLen) else m1
-                    if bufWritable then
-                      (∃ origLen : Nat, ∃ outBytes : List (BitVec 8),
-                        (if hasTrunc && (st == .dgram || st == .seqpacket) then
-                          origLen ≤ INT_MAX ∧ outBytes.length = min len' origLen
-                         else
-                          origLen ≤ len' ∧ outBytes.length = origLen) ∧
-                        r = applySyscallResult stState (AsmCore.SyscallResult.retVal
-                          (applySrc (s1.mem.writeBytes buf outBytes)) os (BitVec.ofNat 64 origLen))) ∨
-                      recvErr
-                    else
-                      r = applySyscallResult stState (AsmCore.SyscallResult.retVal s1.mem os EFAULT_RET) ∨
-                      recvErr ∨
-                      r = applySyscallResult stState (AsmCore.SyscallResult.retVal (applySrc s1.mem) os 0#64)
-        f s1.os s1 s1' →
-        (s1'.status = .OutOfMemory ∧
-          (m2 ≤ s1.physMemAvail → ∃ s2', f (s1.os.setPhysMemAvail m2) (s1.setPhysMemAvail m2) s2' ∧ s2'.status = .OutOfMemory)) ∨
-        ∃ s2', f (s1.os.setPhysMemAvail m2) (s1.setPhysMemAvail m2) s2' ∧
-          (s2'.status = .OutOfMemory ∨
-            ∃ m2', s2' = s1'.setPhysMemAvail m2' ∧
-              ∀ delta, s1.physMemAvail = m2 + delta → s1'.physMemAvail = m2' + delta) := by
-      intro bufWritable
-      dsimp only
-      refine svcSimRel_of_ite' ?_ ?_
-      · repeat (first
-          | exact svcSimRel_eq_id' rfl rfl
-          | refine svcSimRel_of_ite' ?_ ?_
-          | refine svcSimRel_of_or' ?_ ?_
-          | refine svcSimRel_of_exists' fun _ => ?_
-          | refine svcSimRel_of_and' ?_)
-      · cases peer? with
-        | none => exact svcSimRel_eq_id' rfl rfl
-        | some _ =>
-          repeat (first
-            | exact svcSimRel_eq_id' rfl rfl
-            | refine svcSimRel_of_ite' ?_ ?_
-            | refine svcSimRel_of_or' ?_ ?_
-            | refine svcSimRel_of_exists' fun _ => ?_
-            | refine svcSimRel_of_and' ?_)
-    exact svcSimRel_of_ite' (svcSimRel_of_ite' (hcheckSrc false) (svcSimRel_eq_id' rfl rfl)) (hcheckSrc true)
-  revert h
-  refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-  cases s1.os.fs.lookupFd ((s1.readReg64 Reg.x0).truncate 32) with
-  | errno _ | trap _ => exact svcSimRel_eq_id' rfl rfl
-  | ok p =>
-    rcases p with ⟨_, desc⟩
-    dsimp only
-    cases desc.kind with
-    | socket sock =>
-      dsimp only
-      refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-      cases sock with
-      | unix st => exact svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) (hdoRecv st none)
-      | inet st sockState =>
-        cases st <;> cases sockState <;> try exact svcSimRel_eq_id' rfl rfl
-        · exact svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) (svcSimRel_eq_id' rfl rfl)
-        · rename_i peer
-          exact svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) (hdoRecv .stream (some peer))
-        · exact svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) (svcSimRel_eq_id' rfl rfl)
-        · rename_i peer
-          exact hdoRecv .dgram (some peer)
-    | _ => exact svcSimRel_eq_id' rfl rfl
-
-private theorem svcSimRel_execGetsockoptRel : SvcSimRel execGetsockoptRel := by
-  intro s1 s1' m2 h
-  dsimp only [execGetsockoptRel, AsmCore.execGetsockoptRel, arm64Abi, arm64Args] at h ⊢
-  repeat rw [setPhysMemAvail_readReg64]
-  rw [setPhysMemAvail_mem, setPhysMemAvail_os, osSetPhys_fs]
-  revert h
-  cases s1.os.fs.lookupFd ((s1.readReg64 Reg.x0).truncate 32) with
-  | errno _ | trap _ => exact svcSimRel_eq_id' rfl rfl
-  | ok p =>
-    rcases p with ⟨_, desc⟩
-    dsimp only
-    cases desc.kind with
-    | socket sock =>
-      cases sock with
-      | unix _ =>
-        dsimp only
-        repeat (first
-          | exact svcSimRel_eq_id' rfl rfl
-          | refine svcSimRel_of_ite' ?_ ?_
-          | refine svcSimRel_of_exists' fun _ => ?_
-          | refine svcSimRel_of_and' ?_)
-      | inet _ sockState =>
-        cases sockState with
-        | connecting _ => exact svcSimRel_eq_id' rfl rfl
-        | _ =>
-          dsimp only
-          repeat (first
-            | exact svcSimRel_eq_id' rfl rfl
-            | refine svcSimRel_of_ite' ?_ ?_
-            | refine svcSimRel_of_exists' fun _ => ?_
-            | refine svcSimRel_of_and' ?_)
-    | _ => exact svcSimRel_eq_id' rfl rfl
-
-private theorem svcSimRel_execShutdownRel : SvcSimRel execShutdownRel := by
-  intro s1 s1' m2 h
-  dsimp only [execShutdownRel, AsmCore.execShutdownRel, arm64Abi, arm64Args] at h ⊢
-  simp only [setPhysMemAvail_readReg64, setPhysMemAvail_mem, setPhysMemAvail_os, osSetPhys_fs]
-  revert h
-  cases s1.os.fs.lookupFd ((s1.readReg64 Reg.x0).truncate 32) with
-  | errno _ | trap _ => exact svcSimRel_eq_id' rfl rfl
-  | ok p =>
-    rcases p with ⟨_, desc⟩
-    dsimp only
-    cases desc.kind with
-    | socket sock =>
-      dsimp only
-      refine svcSimRel_of_ite' (svcSimRel_eq_id' rfl rfl) ?_
-      cases sock with
-      | unix _ => exact svcSimRel_eq_id' rfl rfl
-      | inet _ sockState =>
-        cases sockState with
-        | connected _ => exact svcSimRel_of_or' (svcSimRel_eq_id' rfl rfl) (svcSimRel_eq_id' rfl rfl)
-        | _ => exact svcSimRel_eq_id' rfl rfl
-    | _ => exact svcSimRel_eq_id' rfl rfl
-
-private theorem svcSimRel_standard : SvcSimRel Syscall.standard := by
-  apply svcSimRel_dispatch Syscall.standardTable
-  intro p hp
-  simp only [Syscall.standardTable, Syscall.stdioTable, Syscall.fileIoOnlyTable,
-    Syscall.pollTable, Syscall.allocTable, Syscall.signalsTable, Syscall.timeTable,
-    Syscall.randomTable, Syscall.miscTable, Syscall.netTable,
-    List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hp
-  rcases hp with ((((((((hp | hp) | hp) | hp) | hp) | hp) | hp) | hp) | hp)
-  · rcases hp with rfl | rfl | rfl | rfl | rfl | rfl
-    · exact svcSimRel_execReadRel
-    · exact svcSimRel_of_physMemInv physMemInv_execWrite
-    · exact svcSimRel_of_physMemInv physMemInv_execReadv
-    · exact svcSimRel_of_physMemInv physMemInv_execWritev
-    · exact svcSimRel_of_physMemInv physMemInv_execExit
-    · exact svcSimRel_of_physMemInv physMemInv_execExit
-  · rcases hp with
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · exact svcSimRel_of_physMemInv physMemInv_execFcntl
-    · exact svcSimRel_of_physMemInv physMemInv_execIoctl
-    · exact svcSimRel_of_physMemInv physMemInv_execUnlinkat
-    · exact svcSimRel_of_physMemInv physMemInv_execRenameat
-    · exact svcSimRel_of_physMemInv physMemInv_execFtruncate
-    · exact svcSimRel_of_physMemInv physMemInv_execFchdir
-    · exact svcSimRel_of_physMemInv physMemInv_execOpenat
-    · exact svcSimRel_of_physMemInv physMemInv_execClose
-    · exact svcSimRel_of_physMemInv physMemInv_execLseek
-    · exact svcSimRel_execPread64Rel
-    · exact svcSimRel_of_physMemInv physMemInv_execPwrite64
-    · exact svcSimRel_of_physMemInv physMemInv_execFstat
-    · exact svcSimRel_of_physMemInv physMemInv_execFsync
-    · exact svcSimRel_of_physMemInv physMemInv_execRenameat2
-    · exact svcSimRel_of_physMemInv physMemInv_execMkdirat
-    · exact svcSimRel_of_physMemInv physMemInv_execSymlinkat
-    · exact svcSimRel_of_physMemInv physMemInv_execFallocate
-    · exact svcSimRel_of_physMemInv physMemInv_execFchmod
-    · exact svcSimRel_of_physMemInv physMemInv_execFchmodat
-    · exact svcSimRel_execGetdents64Rel
-    · exact svcSimRel_execReadlinkatRel
-    · exact svcSimRel_of_physMemInv physMemInv_execUtimensat
-    · exact svcSimRel_of_physMemInv physMemInv_execUmask
-    · exact svcSimRel_of_physMemInv physMemInv_execStatx
-    · exact svcSimRel_of_physMemInv physMemInv_execOpenat2
-  · rcases hp with rfl
-    exact svcSimRel_execPpollRel
-  · rcases hp with rfl | rfl | rfl | rfl | rfl | rfl
-    · exact svcSimRel_execBrk
-    · exact svcSimRel_execMunmap
-    · exact svcSimRel_execMremapRel
-    · exact svcSimRel_execMmapRel
-    · exact svcSimRel_execMprotect
-    · exact svcSimRel_of_physMemInv physMemInv_execMadvise
-  · rcases hp with rfl | rfl | rfl | rfl | rfl
-    · exact svcSimRel_of_physMemInv physMemInv_execTkill
-    · exact svcSimRel_of_physMemInv physMemInv_execTgkill
-    · exact svcSimRel_of_physMemInv physMemInv_execSigaltstack
-    · exact svcSimRel_of_physMemInv physMemInv_execRtSigaction
-    · exact svcSimRel_of_physMemInv physMemInv_execRtSigprocmask
-  · rcases hp with rfl
-    exact svcSimRel_execClockGettimeRel
-  · rcases hp with rfl
-    exact svcSimRel_execGetrandomRel
-  · rcases hp with rfl | rfl | rfl | rfl | rfl
-    · exact svcSimRel_of_physMemInv physMemInv_execSetTidAddress
-    · exact svcSimRel_of_physMemInv physMemInv_execFutex
-    · exact svcSimRel_execSchedGetaffinityRel
-    · exact svcSimRel_of_physMemInv physMemInv_execGetpid
-    · exact svcSimRel_of_physMemInv physMemInv_execGetpid
-  · rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · exact svcSimRel_of_physMemInv physMemInv_execSocket
-    · exact svcSimRel_execConnectRel
-    · exact svcSimRel_execSendtoRel
-    · exact svcSimRel_execRecvfromRel
-    · exact svcSimRel_of_physMemInv physMemInv_execSetsockopt
-    · exact svcSimRel_execGetsockoptRel
-    · exact svcSimRel_execShutdownRel
-
-private theorem svcSimRel_evalSvcRel {svc : Syscall.SyscallRel} (hsvc : SvcSimRel svc) :
-    SvcSimRel (evalSvcRel svc) := by
-  intro s1 s1' m2 ⟨sRaw1, sve1', hrel1, hvl1, heq1⟩
-  subst heq1
-  rcases hsvc s1 sRaw1 m2 hrel1 with ⟨hoom, hback⟩ | ⟨sRaw2, hrel2, hoom2 | ⟨m2', heq2, hpm⟩⟩
-  · refine Or.inl ⟨hoom, fun hle => ?_⟩
-    obtain ⟨sRaw2, hrel2, hoom2⟩ := hback hle
-    exact ⟨{ wrapSvcState (s1.setPhysMemAvail m2) sRaw2 with sve := sve1' },
-      ⟨sRaw2, sve1', hrel2, hvl1, rfl⟩, hoom2⟩
-  · exact Or.inr ⟨{ wrapSvcState (s1.setPhysMemAvail m2) sRaw2 with sve := sve1' },
-      ⟨sRaw2, sve1', hrel2, hvl1, rfl⟩, Or.inl hoom2⟩
-  · refine Or.inr ⟨{ wrapSvcState (s1.setPhysMemAvail m2) sRaw2 with sve := sve1' },
-      ⟨sRaw2, sve1', hrel2, hvl1, rfl⟩, Or.inr ⟨m2', ?_, hpm⟩⟩
-    rw [heq2]; rfl
-
-theorem step_pureMem_physMem_sim {s1 s1' : State} (m2 : Nat)
-    (hstep : Step Program.pureMem s1 s1') :
-    (s1'.status = .OutOfMemory ∧
-      (m2 ≤ s1.physMemAvail →
-        ∃ s2', Step Program.pureMem (s1.setPhysMemAvail m2) s2' ∧ s2'.status = .OutOfMemory)) ∨
-    ∃ s2', Step Program.pureMem (s1.setPhysMemAvail m2) s2' ∧
-      (s2'.status = .OutOfMemory ∨
-        ∃ m2', s2' = s1'.setPhysMemAvail m2' ∧
-          ∀ delta, s1.physMemAvail = m2 + delta → s1'.physMemAvail = m2' + delta) := by
-  cases hstep with
-  | exec h_run h_fetch h_not_svc =>
-    refine Or.inr ⟨execInstPure _ (s1.setPhysMemAvail m2), Step.exec h_run h_fetch h_not_svc,
-      Or.inr ⟨m2, physMemInv_execInst_noSyscalls _ s1 m2, fun _ hd => by
-        rw [physMemInv_physMemAvail (physMemInv_execInst_noSyscalls _) s1, hd]⟩⟩
-  | exec_svc h_run h_fetch h_svc =>
-    rcases svcSimRel_evalSvcRel svcSimRel_standard s1 s1' m2 h_svc with
-      ⟨hoom, hback⟩ | ⟨s2', hsvc2, hrest⟩
-    · refine Or.inl ⟨hoom, fun hle => ?_⟩
-      obtain ⟨s2', hsvc2, hoom2⟩ := hback hle
-      exact ⟨s2', Step.exec_svc h_run h_fetch hsvc2, hoom2⟩
-    · exact Or.inr ⟨s2', Step.exec_svc h_run h_fetch hsvc2, hrest⟩
-  | halt_unmapped h_run h_fetch =>
-    exact Or.inr ⟨_, Step.halt_unmapped h_run h_fetch, Or.inr ⟨m2, rfl, fun _ hd => hd⟩⟩
-
-abbrev arm64PhysMemShiftArch : ElfInitWorldCore.PhysMemShiftArch where
-  M := arm64Machine
-  prog := Program.pureMem
-  stepEffects := stepEffects
-  physMemOf := fun s => s.physMemAvail
-  setPhysMemAvail := fun s n => s.setPhysMemAvail n
-  setPhysMemAvail_idem := fun _ _ _ => rfl
-  setPhysMemAvail_self := fun _ => rfl
-  physMemOf_setPhysMemAvail := fun _ _ => rfl
-  statusOf_setPhysMemAvail := fun _ _ => rfl
-  outcome_ofOsState_setPhysMemAvail := fun _ _ _ => rfl
-  outcome_ofOsSignal_setPhysMemAvail := fun _ _ _ => rfl
-  loadState_with_physMemAvail := fun img inputs m => by
-    unfold arm64Machine ElfImage.loadState
-    have hstk :
-        buildInitialStack img { inputs with init := { inputs.init with physMemAvail := m } } =
-          buildInitialStack img inputs := rfl
-    have hfs :
-        initFsState { inputs with init := { inputs.init with physMemAvail := m } } =
-          initFsState inputs := rfl
-    have hmap : ∀ sp,
-        initialMappedStackBytes { inputs with init := { inputs.init with physMemAvail := m } } sp =
-          initialMappedStackBytes inputs sp := fun _ => rfl
-    dsimp only
-    rw [hstk, hfs]
-    by_cases h1 : (!img.WellFormed) = true
-    · simp only [h1, ↓reduceIte]; rfl
-    · simp only [h1, Bool.false_eq_true, ↓reduceIte]
-      by_cases h2 : (inputs.dirs.any fun d => hasLeadingSlash d || hasDotDot d) = true
-      · simp only [h2, ↓reduceIte]; rfl
-      · simp only [h2, Bool.false_eq_true, ↓reduceIte]
-        by_cases h3 : (inputs.files.any fun (p, bs) =>
-            hasLeadingSlash p || hasDotDot p || !decide (bs.length ≤ MAX_LFS_FILESIZE)) = true
-        · simp only [h3, ↓reduceIte]; rfl
-        · simp only [h3, Bool.false_eq_true, ↓reduceIte]
-          cases buildInitialStack img inputs with
-          | error _ => rfl
-          | ok p =>
-            dsimp only [bind, Except.bind, Pure.pure, Except.pure]
-            rw [hmap]
-            have hite : ∀ {α β} (b : Bool) (e : String) (f : α → β) (x : Except String α),
-                Except.map f (if b = true then Except.error e else x) =
-                (if b = true then Except.error e else Except.map f x) := by
-              intro _ _ b _ _ _; cases b <;> rfl
-            rw [hite, hite]
-            rfl
-  stepReachesTrace_here := StepReachesTrace.here
-  stepReachesTrace_step := StepReachesTrace.step
-  stepReachesTrace_rec := fun {_ _} hhere hstep {_ _} h => by
-    induction h with
-    | here hd => exact hhere hd
-    | step hr hp hn ih => exact hstep hr hp hn ih
-  step_physMem_sim := fun {_ _} m2 hstep => step_pureMem_physMem_sim m2 hstep
-
-/-- Upward physical-memory monotonicity (`+ delta`) for `Program.pureMem`: adding `delta` bytes of
-    initial `physMemAvail` to an OOM-free (`oom := fun _ => False`) run preserves termination,
-    step safety, and zero-OOM freedom with the exact same `post`. -/
-theorem processRunsTo_of_physMem_add {s : State} {post : ProcessOutcome → Prop} (delta : Nat)
-    (h : ProcessRunsTo Program.pureMem s post (fun _ => False)) :
-    ProcessRunsTo Program.pureMem (s.setPhysMemAvail (s.physMemAvail + delta)) post
+/-- Re-export of single-threaded physical-memory step simulation from `ProofLib.Process.MtPhysMem`. -/
+abbrev step_pureMem_physMem_sim := @Arm64.Process.step_pureMem_physMem_sim
+
+/-- Upward physical-memory monotonicity (`+ delta`) on unified `arm64Machine` for `Program.pureMem`:
+    adding `delta` bytes of initial `physMemAvail` to an OOM-free (`oom := fun _ => False`) run
+    preserves termination, step safety, and zero-OOM freedom with the exact same `post`. -/
+theorem processRunsTo_of_physMem_add {ms : MtState} {post : ProcessOutcome → Prop} (delta : Nat)
+    (h : ProcessRunsTo Program.pureMem ms post (fun _ => False)) :
+    ProcessRunsTo Program.pureMem (ms.setPhysMemAvail (ms.shared.physMemAvail + delta)) post
       (fun _ => False) :=
-  ElfInitWorldCore.processRunsTo_of_physMem_add_core arm64PhysMemShiftArch delta h
+  mtProcessRunsTo_of_physMem_add delta h
 
-/-- Upward physical-memory monotonicity (`s.physMemAvail ≤ m`) for `Program.pureMem`: raising
-    `physMemAvail` to any `m ≥ s.physMemAvail` preserves `ProcessRunsTo ... (fun _ => False)`. -/
-theorem processRunsTo_of_physMem_ge {s : State} {post : ProcessOutcome → Prop} {m : Nat}
-    (hle : s.physMemAvail ≤ m)
-    (h : ProcessRunsTo Program.pureMem s post (fun _ => False)) :
-    ProcessRunsTo Program.pureMem (s.setPhysMemAvail m) post (fun _ => False) :=
-  ElfInitWorldCore.processRunsTo_of_physMem_ge_core arm64PhysMemShiftArch hle h
+/-- Upward physical-memory monotonicity (`ms.shared.physMemAvail ≤ m`) on unified `arm64Machine`
+    for `Program.pureMem`: raising `physMemAvail` to any `m ≥ ms.shared.physMemAvail` preserves
+    `ProcessRunsTo ... (fun _ => False)`. -/
+theorem processRunsTo_of_physMem_ge {ms : MtState} {post : ProcessOutcome → Prop} {m : Nat}
+    (hle : ms.shared.physMemAvail ≤ m)
+    (h : ProcessRunsTo Program.pureMem ms post (fun _ => False)) :
+    ProcessRunsTo Program.pureMem (ms.setPhysMemAvail m) post (fun _ => False) :=
+  mtProcessRunsTo_of_physMem_ge hle h
 
-/-- Bidirectional physical-memory shift simulation for `Program.pureMem`: if `s.setPhysMemAvail B`
-    runs to completion without OOM (`oom := fun _ => False`) for some budget `B : Nat`, then for
-    **any** initial physical-memory budget (`s.physMemAvail < B` or `B ≤ s.physMemAvail`), `s`
-    either terminates with the same `post` or stops cleanly with `.OutOfMemory`
-    (`oom := fun _ => True`). -/
-theorem processRunsTo_of_physMem_shift {s : State} {post : ProcessOutcome → Prop} (B : Nat)
-    (h : ProcessRunsTo Program.pureMem (s.setPhysMemAvail B) post (fun _ => False)) :
-    ProcessRunsTo Program.pureMem s post (fun _ => True) :=
-  ElfInitWorldCore.processRunsTo_of_physMem_shift_core arm64PhysMemShiftArch B h
+/-- Bidirectional physical-memory shift simulation on unified `arm64Machine` for `Program.pureMem`:
+    if `ms.setPhysMemAvail B` runs to completion without OOM (`oom := fun _ => False`) for some
+    budget `B : Nat`, then for **any** initial physical-memory budget, `ms` either terminates with
+    the same `post` or stops cleanly with `.OutOfMemory` (`oom := fun _ => True`). -/
+theorem processRunsTo_of_physMem_shift {ms : MtState} {post : ProcessOutcome → Prop} (B : Nat)
+    (h : ProcessRunsTo Program.pureMem (ms.setPhysMemAvail B) post (fun _ => False)) :
+    ProcessRunsTo Program.pureMem ms post (fun _ => True) :=
+  mtProcessRunsTo_of_physMem_shift B h
 
 /-- `ElfImage.loadState` depends on `inputs.init.physMemAvail` solely by setting
     `s0.physMemAvail := inputs.init.physMemAvail`. -/
-theorem loadState_with_physMemAvail (img : ElfImage) (inputs : ProcessInputs) (m : Nat) :
-    img.loadState { inputs with init := { inputs.init with physMemAvail := m } } =
-      (img.loadState inputs).map (fun s0 => s0.setPhysMemAvail m) :=
-  arm64PhysMemShiftArch.loadState_with_physMemAvail img inputs m
+theorem loadState_with_physMemAvail (img : ElfImage) (inputs : ProcessInputs) (m : Nat)
+    (cpu : CpuProfile := .baseline) :
+    img.loadState { inputs with init := { inputs.init with physMemAvail := m } } cpu =
+      (img.loadState inputs cpu).map (fun s0 => s0.setPhysMemAvail m) :=
+  Arm64.Process.loadState_with_physMemAvail img inputs m cpu
 
 /-- `ProcessInputs.Valid` is independent of `inputs.init.physMemAvail`. -/
 @[simp] theorem valid_with_physMemAvail (inputs : ProcessInputs) (m : Nat) :
@@ -5163,10 +2889,11 @@ theorem loadState_with_physMemAvail (img : ElfImage) (inputs : ProcessInputs) (m
     requiring neither `img.brkStart` nor `inputs.Valid` side-conditions. -/
 theorem elfRunsTo_oomTrue_of_budgeted {elfBytes : List (BitVec 8)}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {cpuPre : CpuProfile → Prop}
     (minPhysMem : ProcessInputs → Nat)
     (hbud : ElfRunsTo elfBytes
       (fun inputs => pre inputs ∧ minPhysMem inputs ≤ inputs.init.physMemAvail)
-      post (fun _ _ => False) Program.pureMem)
+      post (fun _ _ => False) Program.pureMem (cpuPre := cpuPre))
     (hpre_shift : ∀ inputs m, pre inputs →
       pre { inputs with init := { inputs.init with physMemAvail := m } } := by
         intro inputs m h; simpa using h)
@@ -5176,9 +2903,8 @@ theorem elfRunsTo_oomTrue_of_budgeted {elfBytes : List (BitVec 8)}
     (hmin_eq : ∀ inputs m,
       minPhysMem { inputs with init := { inputs.init with physMemAvail := m } } =
         minPhysMem inputs := by intros; rfl) :
-    ElfRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem :=
-  ElfInitWorldCore.elfRunsTo_oomTrue_of_budgeted_core arm64PhysMemShiftArch minPhysMem hbud
-    hpre_shift hpost_eq hmin_eq
+    ElfRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
+  mtElfRunsTo_oomTrue_of_budgeted minPhysMem hbud hpre_shift hpost_eq hmin_eq
 
 /-- Whole-binary `ElfRunsTo ... (fun _ _ => True)` adequacy at VA slot granularity `g` from
     budgeted `ExecAt`: if `ExecAt` holds whenever `minPhysMem inputs ≤ inputs.init.physMemAvail`,
@@ -5187,6 +2913,7 @@ theorem elfRunsTo_oomTrue_of_budgeted {elfBytes : List (BitVec 8)}
 theorem elfRunsTo_universal_of_execAt_budgeted_at (g : VaGranularity)
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {cpuPre : CpuProfile → Prop}
     (minPhysMem : ProcessInputs → Nat)
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
@@ -5203,7 +2930,7 @@ theorem elfRunsTo_universal_of_execAt_budgeted_at (g : VaGranularity)
     (hmin_eq : ∀ inputs m,
       minPhysMem { inputs with init := { inputs.init with physMemAvail := m } } =
         minPhysMem inputs := by intros; rfl) :
-    ElfRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem :=
+    ElfRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
   elfRunsTo_oomTrue_of_budgeted minPhysMem
     (elfRunsTo_of_loadState_execAt_at g hparse hbrk
       (fun inputs h => hvalid inputs h.1)
@@ -5212,6 +2939,7 @@ theorem elfRunsTo_universal_of_execAt_budgeted_at (g : VaGranularity)
 
 theorem elfRunsTo_universal_of_execAt_budgeted {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {cpuPre : CpuProfile → Prop}
     (minPhysMem : ProcessInputs → Nat)
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
@@ -5228,7 +2956,7 @@ theorem elfRunsTo_universal_of_execAt_budgeted {elfBytes : List (BitVec 8)} {img
     (hmin_eq : ∀ inputs m,
       minPhysMem { inputs with init := { inputs.init with physMemAvail := m } } =
         minPhysMem inputs := by intros; rfl) :
-    ElfRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem :=
+    ElfRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
   elfRunsTo_oomTrue_of_budgeted minPhysMem
     (elfRunsTo_of_loadState_execAt hparse hbrk
       (fun inputs h => hvalid inputs h.1)
@@ -5240,6 +2968,7 @@ theorem elfRunsTo_universal_of_execAt_budgeted {elfBytes : List (BitVec 8)} {img
 theorem elfRunsTo_universal_of_budgeted_at (g : VaGranularity)
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {cpuPre : CpuProfile → Prop}
     (minPhysMem : ProcessInputs → Nat)
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
@@ -5256,7 +2985,7 @@ theorem elfRunsTo_universal_of_budgeted_at (g : VaGranularity)
     (hmin_eq : ∀ inputs m,
       minPhysMem { inputs with init := { inputs.init with physMemAvail := m } } =
         minPhysMem inputs := by intros; rfl) :
-    ElfRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem :=
+    ElfRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
   elfRunsTo_oomTrue_of_budgeted minPhysMem
     (elfRunsTo_of_loadState_reaches_at g hparse hbrk
       (fun inputs h => hvalid inputs h.1)
@@ -5270,6 +2999,7 @@ theorem elfRunsTo_universal_of_budgeted_at (g : VaGranularity)
     satisfying `pre`. -/
 theorem elfRunsTo_universal_of_budgeted {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
+    {cpuPre : CpuProfile → Prop}
     (minPhysMem : ProcessInputs → Nat)
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
@@ -5286,7 +3016,7 @@ theorem elfRunsTo_universal_of_budgeted {elfBytes : List (BitVec 8)} {img : ElfI
     (hmin_eq : ∀ inputs m,
       minPhysMem { inputs with init := { inputs.init with physMemAvail := m } } =
         minPhysMem inputs := by intros; rfl) :
-    ElfRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem :=
+    ElfRunsTo elfBytes pre post (fun _ _ => True) Program.pureMem (cpuPre := cpuPre) :=
   elfRunsTo_oomTrue_of_budgeted minPhysMem
     (elfRunsTo_of_loadState_reaches hparse hbrk
       (fun inputs h => hvalid inputs h.1)
@@ -5359,76 +3089,84 @@ theorem memPool_range_split (m : Memory) (addr : BitVec 64) {n1 n2 : Nat}
 /-- Convert a carved `memPool` slice verified by `phdrMapsFileSlice ... 5 2 = true` (`PF_R | PF_X`,
     not `PF_W`) into `(codeAt vaddr slice ∗ ptsTo vaddr .discarded slice)`. -/
 theorem memPool_of_phdrMapsFileSlice_rx {elfBytes : List (BitVec 8)} {img : ElfImage}
-    {inputs : ProcessInputs} {s0 : State}
+    {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
     {hdrBytes slice : List (BitVec 8)} {ePhnum fileOff : Nat} {vaddr : BitVec 64} {len : Nat}
     (hparse : ElfImage.parse elfBytes = .ok img)
-    (hload : img.loadState inputs = .ok s0)
+    (hload : img.loadState inputs cpu = .ok s0)
     (hhdr : hdrBytes = elfBytes.take (64 + 56 * ePhnum))
     (hslice : slice = (elfBytes.drop fileOff).take len)
     (hcheck : ObjLink.phdrMapsFileSlice hdrBytes ePhnum fileOff vaddr len 5 2 = true) :
     memPool s0.mem (addrRangeDom vaddr len) =
       (codeAt vaddr slice ∗ ptsTo vaddr .discarded slice) := by
+  obtain ⟨s0', hload', hmem⟩ := loadState_mem_eq_baseline hload
+  rw [← hmem]
   obtain ⟨hbrk_le, hlen_eq, _, hcells⟩ :=
-    ObjLink.phdrMapsFileSlice_rx_sound hparse hload hhdr hslice hcheck
+    ObjLink.phdrMapsFileSlice_rx_sound hparse hload' hhdr hslice hcheck
   have hbrk_bound : img.brkStart.toNat ≤ 2 ^ 64 := Nat.le_of_lt img.brkStart.isLt
   rw [← hlen_eq]
-  exact memPool_range_rx s0.mem vaddr slice (by omega) fun i hi => hcells i (hlen_eq ▸ hi)
+  exact memPool_range_rx s0'.mem vaddr slice (by omega) fun i hi => hcells i (hlen_eq ▸ hi)
 
 /-- Convert a carved `memPool` slice verified by `phdrMapsFileSlice ... 6 1 = true` (`PF_R | PF_W`,
     not `PF_X`) into exclusive `ptsTo vaddr .full slice`. -/
 theorem memPool_of_phdrMapsFileSlice_rw {elfBytes : List (BitVec 8)} {img : ElfImage}
-    {inputs : ProcessInputs} {s0 : State}
+    {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
     {hdrBytes slice : List (BitVec 8)} {ePhnum fileOff : Nat} {vaddr : BitVec 64} {len : Nat}
     (hparse : ElfImage.parse elfBytes = .ok img)
-    (hload : img.loadState inputs = .ok s0)
+    (hload : img.loadState inputs cpu = .ok s0)
     (hhdr : hdrBytes = elfBytes.take (64 + 56 * ePhnum))
     (hslice : slice = (elfBytes.drop fileOff).take len)
     (hcheck : ObjLink.phdrMapsFileSlice hdrBytes ePhnum fileOff vaddr len 6 1 = true) :
     memPool s0.mem (addrRangeDom vaddr len) = ptsTo vaddr .full slice := by
+  obtain ⟨s0', hload', hmem⟩ := loadState_mem_eq_baseline hload
+  rw [← hmem]
   obtain ⟨hbrk_le, hlen_eq, _, hcells⟩ :=
-    ObjLink.phdrMapsFileSlice_rw_sound hparse hload hhdr hslice hcheck
+    ObjLink.phdrMapsFileSlice_rw_sound hparse hload' hhdr hslice hcheck
   have hbrk_bound : img.brkStart.toNat ≤ 2 ^ 64 := Nat.le_of_lt img.brkStart.isLt
   rw [← hlen_eq]
-  exact memPool_range_rw s0.mem vaddr slice (by omega) fun i hi => hcells i (hlen_eq ▸ hi)
+  exact memPool_range_rw s0'.mem vaddr slice (by omega) fun i hi => hcells i (hlen_eq ▸ hi)
 
 /-- Convert a carved `memPool` slice verified by `checkPhdrSliceCodeAtom` into persistent
     `(codeAt base slice ∗ ptsTo base .discarded slice)`. -/
 theorem memPool_of_checkPhdrSliceCodeAtom {elfBytes : List (BitVec 8)} {img : ElfImage}
-    {inputs : ProcessInputs} {s0 : State}
+    {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
     {hdrBytes slice : List (BitVec 8)} {ePhnum fileOff : Nat}
     {atom : ObjLink.CodeAtom} {pl : ObjLink.LinkPlacement}
     (hparse : ElfImage.parse elfBytes = .ok img)
-    (hload : img.loadState inputs = .ok s0)
+    (hload : img.loadState inputs cpu = .ok s0)
     (hhdr : hdrBytes = elfBytes.take (64 + 56 * ePhnum))
     (hslice : slice = (elfBytes.drop fileOff).take atom.bytes.length)
     (hcheck : ObjLink.checkPhdrSliceCodeAtom hdrBytes fileOff atom pl slice = true) :
     memPool s0.mem (addrRangeDom (pl.atomAddr atom.id) atom.bytes.length) =
       (codeAt (pl.atomAddr atom.id) slice ∗ ptsTo (pl.atomAddr atom.id) .discarded slice) := by
-  have hsnd := ObjLink.checkPhdrSliceCodeAtom_sound hparse hload hhdr hslice hcheck
+  obtain ⟨s0', hload', hmem⟩ := loadState_mem_eq_baseline hload
+  rw [← hmem]
+  have hsnd := ObjLink.checkPhdrSliceCodeAtom_sound hparse hload' hhdr hslice hcheck
   rcases hsnd with ⟨_, _, _, hlen_eq, hreal, _, _, hcells⟩
   have hb := ObjLink.codeAtomRealizesSlice_bounds hreal
   have hlen_le : slice.length ≤ 2 ^ 64 := by omega
   rw [← hlen_eq]
-  exact memPool_range_rx s0.mem (pl.atomAddr atom.id) slice hlen_le fun i hi =>
+  exact memPool_range_rx s0'.mem (pl.atomAddr atom.id) slice hlen_le fun i hi =>
     hcells i (hlen_eq ▸ hi)
 
 /-- Convert a carved `memPool` slice verified by `phdrMapsFileSlice ... 4 2 = true` (`PF_R`, not
     `PF_W`, covering both `R--` and `R-X` `PT_LOAD` segments such as mapped ELF `AT_PHDR` tables
     and `.rodata`/`.data.rel.ro` slices) into persistent `ptsTo vaddr .discarded slice`. -/
 theorem memPool_of_phdrMapsFileSlice_ro {elfBytes : List (BitVec 8)} {img : ElfImage}
-    {inputs : ProcessInputs} {s0 : State}
+    {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
     {hdrBytes slice : List (BitVec 8)} {ePhnum fileOff : Nat} {vaddr : BitVec 64} {len : Nat}
     (hparse : ElfImage.parse elfBytes = .ok img)
-    (hload : img.loadState inputs = .ok s0)
+    (hload : img.loadState inputs cpu = .ok s0)
     (hhdr : hdrBytes = elfBytes.take (64 + 56 * ePhnum))
     (hslice : slice = (elfBytes.drop fileOff).take len)
     (hcheck : ObjLink.phdrMapsFileSlice hdrBytes ePhnum fileOff vaddr len 4 2 = true) :
     memPool s0.mem (addrRangeDom vaddr len) ⊢ ptsTo vaddr .discarded slice := by
+  obtain ⟨s0', hload', hmem⟩ := loadState_mem_eq_baseline hload
+  rw [← hmem]
   obtain ⟨hbrk_le, hlen_eq, _, hcells⟩ :=
-    ObjLink.phdrMapsFileSlice_ro_sound hparse hload hhdr hslice hcheck
+    ObjLink.phdrMapsFileSlice_ro_sound hparse hload' hhdr hslice hcheck
   have hbrk_bound : img.brkStart.toNat ≤ 2 ^ 64 := Nat.le_of_lt img.brkStart.isLt
   rw [← hlen_eq]
-  exact ElfInitWorldCore.memPool_range_ro_or_rx_core arm64WorldOps s0.mem slice vaddr (by omega)
+  exact ElfInitWorldCore.memPool_range_ro_or_rx_core arm64WorldOps s0'.mem slice vaddr (by omega)
     fun i hi => by
       have hc := hcells i (hlen_eq ▸ hi)
       exact ⟨hc.1, hc.2.2⟩
@@ -5436,21 +3174,23 @@ theorem memPool_of_phdrMapsFileSlice_ro {elfBytes : List (BitVec 8)} {img : ElfI
 /-- Convert a carved `memPool` slice verified by `checkPhdrSliceRODataAtom` into persistent
     `ptsTo base .discarded slice`. -/
 theorem memPool_of_checkPhdrSliceRODataAtom {elfBytes : List (BitVec 8)} {img : ElfImage}
-    {inputs : ProcessInputs} {s0 : State}
+    {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
     {hdrBytes slice : List (BitVec 8)} {ePhnum fileOff : Nat}
     {atom : ObjLink.ObjDataAtom} {pl : ObjLink.LinkPlacement}
     (hparse : ElfImage.parse elfBytes = .ok img)
-    (hload : img.loadState inputs = .ok s0)
+    (hload : img.loadState inputs cpu = .ok s0)
     (hhdr : hdrBytes = elfBytes.take (64 + 56 * ePhnum))
     (hslice : slice = (elfBytes.drop fileOff).take atom.size)
     (hcheck : ObjLink.checkPhdrSliceRODataAtom hdrBytes fileOff atom pl slice = true) :
     memPool s0.mem (addrRangeDom (pl.atomAddr atom.id) atom.size) ⊢
       ptsTo (pl.atomAddr atom.id) .discarded slice := by
+  obtain ⟨s0', hload', hmem⟩ := loadState_mem_eq_baseline hload
+  rw [← hmem]
   obtain ⟨_, hbrk_le, _, hlen_eq, _, _, hcells⟩ :=
-    ObjLink.checkPhdrSliceRODataAtom_sound hparse hload hhdr hslice hcheck
+    ObjLink.checkPhdrSliceRODataAtom_sound hparse hload' hhdr hslice hcheck
   have hbrk_bound : img.brkStart.toNat ≤ 2 ^ 64 := Nat.le_of_lt img.brkStart.isLt
   rw [← hlen_eq]
-  exact ElfInitWorldCore.memPool_range_ro_or_rx_core arm64WorldOps s0.mem slice (pl.atomAddr atom.id)
+  exact ElfInitWorldCore.memPool_range_ro_or_rx_core arm64WorldOps s0'.mem slice (pl.atomAddr atom.id)
     (by omega) fun i hi => by
       have hc := hcells i (hlen_eq ▸ hi)
       exact ⟨hc.1, hc.2.2⟩
@@ -5458,21 +3198,23 @@ theorem memPool_of_checkPhdrSliceRODataAtom {elfBytes : List (BitVec 8)} {img : 
 /-- Convert a carved `memPool` `.bss` atom verified by `checkPhdrBssDataAtom` into zero-initialized
     writable `ptsTo base .full (List.replicate atom.size 0#8)`. -/
 theorem memPool_of_checkPhdrBssDataAtom {elfBytes : List (BitVec 8)} {img : ElfImage}
-    {inputs : ProcessInputs} {s0 : State}
+    {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
     {hdrBytes : List (BitVec 8)} {ePhnum : Nat}
     {atom : ObjLink.ObjDataAtom} {pl : ObjLink.LinkPlacement}
     (hparse : ElfImage.parse elfBytes = .ok img)
-    (hload : img.loadState inputs = .ok s0)
+    (hload : img.loadState inputs cpu = .ok s0)
     (hhdr : hdrBytes = elfBytes.take (64 + 56 * ePhnum))
     (hcheck : ObjLink.checkPhdrBssDataAtom hdrBytes atom pl = true) :
     memPool s0.mem (addrRangeDom (pl.atomAddr atom.id) atom.size) =
       ptsTo (pl.atomAddr atom.id) .full (List.replicate atom.size 0#8) := by
+  obtain ⟨s0', hload', hmem⟩ := loadState_mem_eq_baseline hload
+  rw [← hmem]
   obtain ⟨hbrk_le, _, _, hcells⟩ :=
-    ObjLink.checkPhdrBssDataAtom_sound hparse hload hhdr hcheck
+    ObjLink.checkPhdrBssDataAtom_sound hparse hload' hhdr hcheck
   have hbrk_bound : img.brkStart.toNat ≤ 2 ^ 64 := Nat.le_of_lt img.brkStart.isLt
   have hrep_len : (List.replicate atom.size (0#8)).length = atom.size := List.length_replicate
   conv => lhs; rw [← hrep_len]
-  apply memPool_range_rw s0.mem (pl.atomAddr atom.id) (List.replicate atom.size 0#8) (by omega)
+  apply memPool_range_rw s0'.mem (pl.atomAddr atom.id) (List.replicate atom.size 0#8) (by omega)
   intro i hi
   have hc := hcells i (hrep_len ▸ hi)
   simpa [List.getElem_replicate] using hc
@@ -5796,10 +3538,11 @@ end ExecveStackLayout
 
 /-! ## 6. Initial State Extraction (`loadState_stack_extract` & `loadState_world_init`) -/
 
-private theorem loadState_unpack {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
+private theorem loadState_unpack {img : ElfImage} {inputs : ProcessInputs}
+    {cpu : CpuProfile} {s0 : State}
     (hvalid : inputs.Valid)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
-    (hload : img.loadState inputs = .ok s0) :
+    (hload : img.loadState inputs cpu = .ok s0) :
     let stackRegion : Snapshot.Region :=
       { start := execveInitialSp inputs
         perm  := Perm.rw
@@ -5841,10 +3584,11 @@ private theorem loadState_unpack {img : ElfImage} {inputs : ProcessInputs} {s0 :
 /-- Complete initial register, status, heap, physical-memory, file-system, and stack-headroom
     projections from `img.loadState inputs = .ok s0` under `inputs.Valid` and
     `img.brkStart.toNat ≤ STACK_BASE_MIN`. -/
-theorem loadState_state_props {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
+theorem loadState_state_props {img : ElfImage} {inputs : ProcessInputs}
+    {cpu : CpuProfile} {s0 : State}
     (hvalid : inputs.Valid)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
-    (hload : img.loadState inputs = .ok s0) :
+    (hload : img.loadState inputs cpu = .ok s0) :
     img.WellFormed = true ∧
     s0.status = .Running ∧
     s0.pc = img.entry ∧
@@ -5869,10 +3613,11 @@ theorem loadState_state_props {img : ElfImage} {inputs : ProcessInputs} {s0 : St
 
 /-- Extract uninitialized downward-growing `StackBelow` headroom and persistent `ExecveStackLayout`
     from the upper initial memory pool `memPool s0.mem (fun a => decide (STACK_BASE_MIN ≤ a.toNat))`. -/
-theorem loadState_stack_extract {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
+theorem loadState_stack_extract {img : ElfImage} {inputs : ProcessInputs}
+    {cpu : CpuProfile} {s0 : State}
     (hvalid : inputs.Valid)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
-    (hload : img.loadState inputs = .ok s0) :
+    (hload : img.loadState inputs cpu = .ok s0) :
     memPool s0.mem (fun a => decide (STACK_BASE_MIN ≤ a.toNat)) ⊢
       |==> (StackBelow s0.sp (s0.sp.toNat - execveStackBaseNat inputs) ∗
             ExecveStackLayout s0.sp inputs img.phdrVaddr img.phent img.phnum img.entry) := by
@@ -5883,10 +3628,10 @@ theorem loadState_stack_extract {img : ElfImage} {inputs : ProcessInputs} {s0 : 
 /-- Initial VA-slot budget (`≥ g.initSupply`) and post-`execve` `sigAltStack = {}` projection
     from `img.loadState inputs = .ok s0` under `inputs.Valid` and `img.brkStart.toNat ≤ STACK_BASE_MIN`. -/
 theorem loadState_vaSlots_and_sigAltStack_at (g : VaGranularity)
-    {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
+    {img : ElfImage} {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
     (hvalid : inputs.Valid)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
-    (hload : img.loadState inputs = .ok s0) :
+    (hload : img.loadState inputs cpu = .ok s0) :
     g.initSupply ≤ countFreeVaSlotsAt g s0.mem ∧ s0.sigAltStack = {} := by
   obtain ⟨hwf, _, _, _, _, _, _, _, _, _, _, hsas, _, hmem⟩ := loadState_unpack hvalid hbrk hload
   refine ⟨?_, hsas⟩
@@ -5901,10 +3646,11 @@ theorem loadState_vaSlots_and_sigAltStack_at (g : VaGranularity)
 
 /-- Initial 64 GiB VA-slot budget (`≥ 3998`) and post-`execve` `sigAltStack = {}` projection
     from `img.loadState inputs = .ok s0` under `inputs.Valid` and `img.brkStart.toNat ≤ STACK_BASE_MIN`. -/
-theorem loadState_vaSlots_and_sigAltStack {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
+theorem loadState_vaSlots_and_sigAltStack {img : ElfImage} {inputs : ProcessInputs}
+    {cpu : CpuProfile} {s0 : State}
     (hvalid : inputs.Valid)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
-    (hload : img.loadState inputs = .ok s0) :
+    (hload : img.loadState inputs cpu = .ok s0) :
     3998 ≤ countFreeVaSlots s0.mem ∧ s0.sigAltStack = {} := by
   simpa only [countFreeVaSlotsAt_gib64,
     show VaGranularity.gib64.initSupply = 3998 from rfl] using
@@ -5912,8 +3658,9 @@ theorem loadState_vaSlots_and_sigAltStack {img : ElfImage} {inputs : ProcessInpu
 
 /-- Post-`execve` kernel signal-disposition table projection (`s0.sigActions = fun _ => {}`)
     from `img.loadState inputs = .ok s0`. -/
-theorem loadState_sigActions {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
-    (hload : img.loadState inputs = .ok s0) :
+theorem loadState_sigActions {img : ElfImage} {inputs : ProcessInputs}
+    {cpu : CpuProfile} {s0 : State}
+    (hload : img.loadState inputs cpu = .ok s0) :
     s0.sigActions = (fun _ => {}) := by
   unfold ElfImage.loadState at hload
   dsimp only at hload
@@ -5927,10 +3674,12 @@ theorem loadState_sigActions {img : ElfImage} {inputs : ProcessInputs} {s0 : Sta
   subst hs0
   rfl
 
-/-- `ElfImage.loadState` initializes `sigMask = 0#64` and `sigPending = 0#64`. -/
-theorem loadState_sigMask_and_sigPending {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
-    (hload : img.loadState inputs = .ok s0) :
-    s0.sigMask = 0#64 ∧ s0.sigPending = 0#64 := by
+/-- `ElfImage.loadState` initializes `sigMask = inputs.init.initSigMask &&& ~~~0x40100#64` and
+    `sigPending = 0#64`. -/
+theorem loadState_sigMask_and_sigPending_raw {img : ElfImage} {inputs : ProcessInputs}
+    {cpu : CpuProfile} {s0 : State}
+    (hload : img.loadState inputs cpu = .ok s0) :
+    s0.sigMask = (inputs.init.initSigMask &&& ~~~0x40100#64) ∧ s0.sigPending = 0#64 := by
   unfold ElfImage.loadState at hload
   dsimp only at hload
   obtain ⟨_, hload⟩ := except_ite_err_ok hload
@@ -5943,14 +3692,24 @@ theorem loadState_sigMask_and_sigPending {img : ElfImage} {inputs : ProcessInput
   subst hs0
   exact ⟨rfl, rfl⟩
 
+/-- `ElfImage.loadState` initializes `sigMask = 0#64` (when `inputs.init.initSigMask = 0#64`)
+    and `sigPending = 0#64`. -/
+theorem loadState_sigMask_and_sigPending {img : ElfImage} {inputs : ProcessInputs}
+    {cpu : CpuProfile} {s0 : State}
+    (hload : img.loadState inputs cpu = .ok s0)
+    (hmask : inputs.init.initSigMask = 0#64 := by rfl) :
+    s0.sigMask = 0#64 ∧ s0.sigPending = 0#64 := by
+  obtain ⟨hm, hp⟩ := loadState_sigMask_and_sigPending_raw hload
+  exact ⟨by rw [hm, hmask]; rfl, hp⟩
+
 /-- One-shot initial separation-logic world extraction at VA slot granularity `g` from
     `fullStateWorldAt g s0`, retaining `sigActionsOwn (fun _ => {})`, `sigMaskOwn 0#64`,
     and `sigPendingOwn 0#64`. -/
 theorem loadState_world_init_with_sigs_at (g : VaGranularity)
-    {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
+    {img : ElfImage} {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
     (hvalid : inputs.Valid)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
-    (hload : img.loadState inputs = .ok s0) :
+    (hload : img.loadState inputs cpu = .ok s0) :
     fullStateWorldAt g s0 ⊢
       |==> (stdinStream inputs.stdin ∗
             fdOwn 1#64 .full stdioOutFdEntry ∗
@@ -5975,7 +3734,7 @@ theorem loadState_world_init_with_sigs_at (g : VaGranularity)
     loadState_unpack hvalid hbrk hload
   obtain ⟨hvas, hsas⟩ := loadState_vaSlots_and_sigAltStack_at g hvalid hbrk hload
   have hsa := loadState_sigActions hload
-  obtain ⟨hsm, hsp⟩ := loadState_sigMask_and_sigPending hload
+  obtain ⟨hsm, hsp⟩ := loadState_sigMask_and_sigPending hload hvalid.2.1.2.2.2
   have hstdin : s0.fs.stdin = inputs.stdin := by rw [hfs]; rfl
   have hfdc : countFreeDynamicFds s0.fs = FsState.maxOpenFds - 3 := by
     rw [hfs]; exact countFreeDynamicFds_initFsState inputs
@@ -6027,10 +3786,11 @@ theorem loadState_world_init_with_sigs_at (g : VaGranularity)
     `sigActionsOwn (fun _ => {})`, `sigMaskOwn 0#64`, and `sigPendingOwn 0#64` alongside
     `sigAltStackOwn {}` and splitting static lower memory (`< STACK_BASE_MIN`) cleanly from
     `StackBelow` + persistent `ExecveStackLayout`. -/
-theorem loadState_world_init_with_sigs {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
+theorem loadState_world_init_with_sigs {img : ElfImage} {inputs : ProcessInputs}
+    {cpu : CpuProfile} {s0 : State}
     (hvalid : inputs.Valid)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
-    (hload : img.loadState inputs = .ok s0) :
+    (hload : img.loadState inputs cpu = .ok s0) :
     fullStateWorld s0 ⊢
       |==> (stdinStream inputs.stdin ∗
             fdOwn 1#64 .full stdioOutFdEntry ∗
@@ -6058,10 +3818,10 @@ theorem loadState_world_init_with_sigs {img : ElfImage} {inputs : ProcessInputs}
 /-- One-shot initial separation-logic world extraction at VA slot granularity `g` from
     `fullStateWorldAt g s0`. -/
 theorem loadState_world_init_at (g : VaGranularity)
-    {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
+    {img : ElfImage} {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
     (hvalid : inputs.Valid)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
-    (hload : img.loadState inputs = .ok s0) :
+    (hload : img.loadState inputs cpu = .ok s0) :
     fullStateWorldAt g s0 ⊢
       |==> (stdinStream inputs.stdin ∗
             fdOwn 1#64 .full stdioOutFdEntry ∗
@@ -6089,6 +3849,7 @@ theorem elfCorrect_of_loadState_reaches_at (g : VaGranularity)
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
     {minPhysMem : ProcessInputs → Nat}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, inputs.init.physMemAvail ≥ minPhysMem inputs ∧ pre inputs → inputs.Valid)
@@ -6097,16 +3858,17 @@ theorem elfCorrect_of_loadState_reaches_at (g : VaGranularity)
       img.loadState inputs = .ok s0 →
       Reaches (fun out => out.exitCode = 0#64 ∧ out.signal = none ∧ post inputs out)
         img.entry (fullStateWorldAt g s0) (fun _ => ⌜False⌝)) :
-    ElfCorrect elfBytes pre post Program.pureMem minPhysMem :=
+    ElfCorrect elfBytes pre post Program.pureMem minPhysMem (cpuPre := cpuPre) :=
   elfRunsTo_of_loadState_reaches_at g hparse hbrk hvalid hreaches
 
 /-- One-shot initial separation-logic world extraction from `fullStateWorld s0` under `inputs.Valid`,
-    `img.brkStart.toNat ≤ STACK_BASE_MIN`, and `img.loadState inputs = .ok s0`, splitting static
+    `img.brkStart.toNat ≤ STACK_BASE_MIN`, and `img.loadState inputs cpu = .ok s0`, splitting static
     lower memory (`< STACK_BASE_MIN`) cleanly from `StackBelow` + persistent `ExecveStackLayout`. -/
-theorem loadState_world_init {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
+theorem loadState_world_init {img : ElfImage} {inputs : ProcessInputs}
+    {cpu : CpuProfile} {s0 : State}
     (hvalid : inputs.Valid)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
-    (hload : img.loadState inputs = .ok s0) :
+    (hload : img.loadState inputs cpu = .ok s0) :
     fullStateWorld s0 ⊢
       |==> (stdinStream inputs.stdin ∗
             fdOwn 1#64 .full stdioOutFdEntry ∗
@@ -6133,10 +3895,10 @@ theorem loadState_world_init {img : ElfImage} {inputs : ProcessInputs} {s0 : Sta
     `fullStateWorldTreeAt g s0`, retaining `sigActionsOwn`, `sigMaskOwn`, `sigPendingOwn`,
     and full inode-backed filesystem tree ownership `fsTreeOwn .full (initFsState inputs).tree`. -/
 theorem loadState_world_init_with_sigs_fsTree_at (g : VaGranularity)
-    {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
+    {img : ElfImage} {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
     (hvalid : inputs.Valid)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
-    (hload : img.loadState inputs = .ok s0) :
+    (hload : img.loadState inputs cpu = .ok s0) :
     fullStateWorldTreeAt g s0 ⊢
       |==> (stdinStream inputs.stdin ∗
             fdOwn 1#64 .full stdioOutFdEntry ∗
@@ -6161,7 +3923,7 @@ theorem loadState_world_init_with_sigs_fsTree_at (g : VaGranularity)
     loadState_unpack hvalid hbrk hload
   obtain ⟨hvas, hsas⟩ := loadState_vaSlots_and_sigAltStack_at g hvalid hbrk hload
   have hsa := loadState_sigActions hload
-  obtain ⟨hsm, hsp⟩ := loadState_sigMask_and_sigPending hload
+  obtain ⟨hsm, hsp⟩ := loadState_sigMask_and_sigPending hload hvalid.2.1.2.2.2
   have hstdin : s0.fs.stdin = inputs.stdin := by rw [hfs]; rfl
   have hfdc : countFreeDynamicFds s0.fs = FsState.maxOpenFds - 3 := by
     rw [hfs]; exact countFreeDynamicFds_initFsState inputs
@@ -6210,10 +3972,11 @@ theorem loadState_world_init_with_sigs_fsTree_at (g : VaGranularity)
 
 /-- One-shot initial separation-logic world extraction from `fullStateWorldTree s0`, retaining
     signal state and `fsTreeOwn .full (initFsState inputs).tree`. -/
-theorem loadState_world_init_with_sigs_fsTree {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
+theorem loadState_world_init_with_sigs_fsTree {img : ElfImage} {inputs : ProcessInputs}
+    {cpu : CpuProfile} {s0 : State}
     (hvalid : inputs.Valid)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
-    (hload : img.loadState inputs = .ok s0) :
+    (hload : img.loadState inputs cpu = .ok s0) :
     fullStateWorldTree s0 ⊢
       |==> (stdinStream inputs.stdin ∗
             fdOwn 1#64 .full stdioOutFdEntry ∗
@@ -6241,10 +4004,10 @@ theorem loadState_world_init_with_sigs_fsTree {img : ElfImage} {inputs : Process
 /-- One-shot initial separation-logic world extraction at VA slot granularity `g` from
     `fullStateWorldTreeAt g s0`, owning `fsTreeOwn .full (initFsState inputs).tree`. -/
 theorem loadState_world_init_fsTree_at (g : VaGranularity)
-    {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
+    {img : ElfImage} {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
     (hvalid : inputs.Valid)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
-    (hload : img.loadState inputs = .ok s0) :
+    (hload : img.loadState inputs cpu = .ok s0) :
     fullStateWorldTreeAt g s0 ⊢
       |==> (stdinStream inputs.stdin ∗
             fdOwn 1#64 .full stdioOutFdEntry ∗
@@ -6269,10 +4032,11 @@ theorem loadState_world_init_fsTree_at (g : VaGranularity)
 
 /-- One-shot initial separation-logic world extraction from `fullStateWorldTree s0`, owning
     `fsTreeOwn .full (initFsState inputs).tree`. -/
-theorem loadState_world_init_fsTree {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
+theorem loadState_world_init_fsTree {img : ElfImage} {inputs : ProcessInputs}
+    {cpu : CpuProfile} {s0 : State}
     (hvalid : inputs.Valid)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
-    (hload : img.loadState inputs = .ok s0) :
+    (hload : img.loadState inputs cpu = .ok s0) :
     fullStateWorldTree s0 ⊢
       |==> (stdinStream inputs.stdin ∗
             fdOwn 1#64 .full stdioOutFdEntry ∗
@@ -6299,6 +4063,7 @@ theorem loadState_world_init_fsTree {img : ElfImage} {inputs : ProcessInputs} {s
 theorem elfCorrect_of_loadState_reaches {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
     {minPhysMem : ProcessInputs → Nat}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, inputs.init.physMemAvail ≥ minPhysMem inputs ∧ pre inputs → inputs.Valid)
@@ -6307,12 +4072,13 @@ theorem elfCorrect_of_loadState_reaches {elfBytes : List (BitVec 8)} {img : ElfI
       img.loadState inputs = .ok s0 →
       Reaches (fun out => out.exitCode = 0#64 ∧ out.signal = none ∧ post inputs out)
         img.entry (fullStateWorld s0) (fun _ => ⌜False⌝)) :
-    ElfCorrect elfBytes pre post Program.pureMem minPhysMem :=
+    ElfCorrect elfBytes pre post Program.pureMem minPhysMem (cpuPre := cpuPre) :=
   elfRunsTo_of_loadState_reaches hparse hbrk hvalid hreaches
 
 /-- Whole-binary `ElfSafe` bridge via `Reaches` and `loadState_ok_of_valid`. -/
 theorem elfSafe_of_loadState_reaches {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {minPhysMem : ProcessInputs → Nat}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, inputs.init.physMemAvail ≥ minPhysMem inputs ∧ pre inputs → inputs.Valid)
@@ -6321,7 +4087,7 @@ theorem elfSafe_of_loadState_reaches {elfBytes : List (BitVec 8)} {img : ElfImag
       img.loadState inputs = .ok s0 →
       Reaches (fun out => out.exitCode = 0#64 ∧ out.signal = none ∧ True)
         img.entry (fullStateWorld s0) (fun _ => ⌜False⌝)) :
-    ElfSafe elfBytes pre Program.pureMem minPhysMem :=
+    ElfSafe elfBytes pre Program.pureMem minPhysMem (cpuPre := cpuPre) :=
   elfCorrect_of_loadState_reaches hparse hbrk hvalid hreaches
 
 end AtomSep.Process

@@ -13,7 +13,6 @@ public import ProofLib.Arm64.Logic
 public import ProofLib.Arm64.ABI.V2
 public import VerifiedLibraries.RustStd.Proofs.Pure.IpnsortPure
 import ProofLib.Arm64.Sep.Tactics
-import ProofLib.Arm64.IPM
 
 /-!
 # Public Separation-Logic Specs & Array Helpers for Rust 1.98.1 `core::slice::sort::unstable`

@@ -13,8 +13,9 @@ public import VerifiedLibraries.Mallocng.Generated.MallocngAtoms
 public import VerifiedLibraries.Mallocng.Generated.V4.AllocSlotV4
 public import VerifiedLibraries.Mallocng.Proofs.Inv
 public import VerifiedLibraries.Mallocng.Proofs.CcTable
-public import ProofLib.Arm64.V4.Upper
+public import ProofLib.Arm64.V5
 
+import VerifiedLibraries.Mallocng.Proofs.V5Helpers
 import ProofLib.Arm64.Sep.Tactics
 
 set_option autoImplicit false
@@ -25,11 +26,19 @@ namespace VerifiedLibraries.Mallocng
 
 open VerifiedLibraries.Mallocng.CcTable
 
-open AtomSep AtomSep.ObjLink ProofLib.V4 ProofLib.Arm64.V4
+open AtomSep AtomSep.ObjLink ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Core.V5 ProofLib.Arm64.V5
 
 @[expose] def asSymAllocMeta : SymId := 0
 @[expose] def asSymMmap : SymId := 1
 @[expose] def asSymSelf : SymId := 2
+@[expose] def asSymEntry : SymId := 3
+
+/-- Single-step `MidProg` for `alloc_slot`: maps `asSymEntry` to `allocSlotFn` while leaving
+    `asSymAllocMeta`, `asSymMmap`, and `asSymSelf` external (`none`) so single-step `hrec`
+    and full `48 - sc` induction share the same `MidProg`. -/
+@[expose] def allocSlotStepProg : MidProg :=
+  MidProg.add MidProg.empty asSymEntry
+    { fn := allocSlotFn, cc := ccId2_1, abPred := FrameChunksAbLayout 96 (List.replicate 12 .saved) }
 
 @[expose] def asSymMallocContext : SymId := 10
 @[expose] def asSymSizeClasses : SymId := 11
@@ -79,6 +88,18 @@ private theorem allocSlot_veneers_loaded {pl : LinkPlacement} (hpl : MallocngPla
 private theorem allocSlot_noTls : fnUsesTlsBase allocSlotFn = false := by
   decide +kernel
 
+private theorem allocSlot_noSvc : fnUsesSyscall allocSlotFn = false := by
+  decide +kernel
+
+private theorem allocSlot_llscBlocksOk :
+    checkArm64AtomLlscBlocks alloc_slotAtom mallocngCallConvs allocSlotHints allocSlotFn = true := by
+  decide +kernel
+
+private theorem allocSlot_staticMonOk :
+    V5Helpers.fnStaticMonOk allocSlotFn
+      (fun b => (V5Helpers.inferEntryMonList allocSlotFn)[b]?.join) = true := by
+  decide +kernel
+
 /-- Whole-atom placement-generic ProofLib V4 `NoTpidrWith` Cert 1 lowering soundness theorem
     for `alloc_slot`, parameterized by symbolic callee stack bounds `(maxCalleeStack, calleeStack)`. -/
 theorem allocSlotV4_lower
@@ -110,9 +131,12 @@ theorem allocSlotV4_lower
       (FrameChunksAbLayout 96 (List.replicate 12 .saved)) allocSlotFn := by
   have hVen : ctx ⊢ ABI.V2.AtomVeneersLoaded alloc_slotAtom pl :=
     Entails.trans (by sep_frame : ctx ⊢ emp) (allocSlot_veneers_loaded hpl)
-  refine arm64AtomBridge_abiLowerSoundTermNoTpidrWith_noTls onExit alloc_slotAtom pl ctx
+  refine V5Helpers.arm64AbiLowerSoundTermNoTpidrWith_of_mon
+    (fun b => (V5Helpers.inferEntryMonList allocSlotFn)[b]?.join) allocSlot_staticMonOk ?_
+  refine arm64AtomBridge_abiLowerSoundTermMonNoTpidrWith_noTls onExit alloc_slotAtom pl ctx
     mallocngCallConvs cc2_1 allocSlotHints allocSlotFn envCtx maxCalleeStack calleeStack
-    rfl (by intro l hl; exact hl) allocSlot_noTls hCode hVen allocSlot_cert1 hLe hCalls ?_
+    rfl (by intro l hl; exact hl) hCode hVen allocSlot_cert1 allocSlot_noTls allocSlot_noSvc
+    hLe hCalls ?_ (hMonOk := allocSlot_llscBlocksOk)
   intro desc hd
   change desc ∈ asDataRefs at hd
   simp only [asDataRefs, List.mem_cons, List.not_mem_nil, or_false] at hd
@@ -132,6 +156,25 @@ structure AllocSlotEnvSymOk (envCtx : Arm64EnvCtx) (pl : LinkPlacement) : Prop w
   symSm : envCtx.symAddr asSymSmallCntTab = pl.atomAddr small_cnt_tabAtomId
   symMed : envCtx.symAddr asSymMedCntTab = pl.atomAddr med_cnt_tabAtomId
   symLibc : envCtx.symAddr asSymLibc = pl.symAddr "__libc"
+
+theorem AllocSlotEnvSymOk.midSymCtx {Φ : CallHandler SepProp} {envCtx : Arm64EnvCtx} {pl : LinkPlacement}
+    (h : AllocSlotEnvSymOk envCtx pl) :
+    (midArch arm64V4Arch Φ).symAddr envCtx 10 = pl.atomAddr malloc_contextAtomId := h.symCtx
+theorem AllocSlotEnvSymOk.midSymSc {Φ : CallHandler SepProp} {envCtx : Arm64EnvCtx} {pl : LinkPlacement}
+    (h : AllocSlotEnvSymOk envCtx pl) :
+    (midArch arm64V4Arch Φ).symAddr envCtx 11 = pl.atomAddr malloc_size_classesAtomId := h.symSc
+theorem AllocSlotEnvSymOk.midSymDeb {Φ : CallHandler SepProp} {envCtx : Arm64EnvCtx} {pl : LinkPlacement}
+    (h : AllocSlotEnvSymOk envCtx pl) :
+    (midArch arm64V4Arch Φ).symAddr envCtx 12 = pl.atomAddr debruijn32_4681AtomId := h.symDeb
+theorem AllocSlotEnvSymOk.midSymSm {Φ : CallHandler SepProp} {envCtx : Arm64EnvCtx} {pl : LinkPlacement}
+    (h : AllocSlotEnvSymOk envCtx pl) :
+    (midArch arm64V4Arch Φ).symAddr envCtx 13 = pl.atomAddr small_cnt_tabAtomId := h.symSm
+theorem AllocSlotEnvSymOk.midSymMed {Φ : CallHandler SepProp} {envCtx : Arm64EnvCtx} {pl : LinkPlacement}
+    (h : AllocSlotEnvSymOk envCtx pl) :
+    (midArch arm64V4Arch Φ).symAddr envCtx 14 = pl.atomAddr med_cnt_tabAtomId := h.symMed
+theorem AllocSlotEnvSymOk.midSymLibc {Φ : CallHandler SepProp} {envCtx : Arm64EnvCtx} {pl : LinkPlacement}
+    (h : AllocSlotEnvSymOk envCtx pl) :
+    (midArch arm64V4Arch Φ).symAddr envCtx 15 = pl.symAddr "__libc" := h.symLibc
 
 theorem bv64_pageOf_eq (a : BitVec 64) :
     a &&& 0xfffffffffffff000#64 = Arm64.Obj.pageOf a := by
@@ -184,5 +227,142 @@ theorem bv64_pageOf_add_lo12' (a : BitVec 64) :
 @[simp] theorem bv64_shl_1 : (1#64 : BitVec 64).toNat % 64 = 1 := rfl
 @[simp] theorem bv64_shl_4 : (4#64 : BitVec 64).toNat % 64 = 4 := rfl
 @[simp] theorem bv64_lshr_6 : (6#64 : BitVec 64).toNat % 64 = 6 := rfl
+
+theorem ptsTo_encodeLE_w8 (a : BitVec 64) (dq : Dfrac) (v : BitVec 8) :
+    ptsTo a dq (Val.encodeLE .w8 (.int .w8 v)) = ptsToU8 a dq v := rfl
+theorem ptsTo_encodeLE_w16 (a : BitVec 64) (dq : Dfrac) (v : BitVec 16) :
+    ptsTo a dq (Val.encodeLE .w16 (.int .w16 v)) = ptsToU16 a dq v := rfl
+theorem ptsTo_encodeLE_w32 (a : BitVec 64) (dq : Dfrac) (v : BitVec 32) :
+    ptsTo a dq (Val.encodeLE .w32 (.int .w32 v)) = ptsToU32 a dq v := rfl
+theorem ptsTo_encodeLE_w64 (a : BitVec 64) (dq : Dfrac) (v : BitVec 64) :
+    ptsTo a dq (Val.encodeLE .w64 (.int .w64 v)) = ptsToU64 a dq v := rfl
+
+section MidArchHelpers
+
+variable {Φ : CallHandler SepProp}
+  {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+  {onExit : Arm64.Process.ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
+  {rest : List Op} {env : List Val} {k : List Val → SepProp}
+
+/-- Step an `.assert` op in `midArch arm64V4Arch Φ`. -/
+theorem as_wpMidOps_assert {condVar : VarId} {P : SepProp}
+    (hCond : (envGet env condVar).asBool = true)
+    (hCont : P ⊢ wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit rest env k) :
+    P ⊢ wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit (.assert condVar :: rest) env k := by
+  have heq := wpOp_assert_true_eq (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit condVar env
+    (fun env' => wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit rest env' k) hCond
+  change P ⊢ wpOp (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit (.assert condVar) env
+    (fun env' => wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit rest env' k)
+  exact heq.symm ▸ hCont
+
+/-- Step a `.load .w8` from a persistent read-only `ctx ⊢ ptsToU8 addr .discarded v`, preserving `ctx`. -/
+theorem as_load_u8_ro {ctx F : SepProp} [SepPersistent ctx] {addrVar : VarId}
+    {addr : BitVec 64} {v : BitVec 8}
+    (hro : ctx ⊢ ptsToU8 addr .discarded v)
+    (hAddr : (envGet env addrVar).as64 = addr)
+    (hCont : (ctx ∗ F) ⊢ wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit rest (.int .w8 v :: env) k) :
+    (ctx ∗ F) ⊢ wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit (.load .w8 addrVar :: rest) env k := by
+  refine Entails.trans (Q := ptsToU8 addr .discarded v ∗ (ctx ∗ F)) ?_ ?_
+  · refine Entails.trans (sepConj_mono_left _ (Entails.trans (Entails.of_eq (pers_dup ctx)) (sepConj_mono_left _ hro))) ?_
+    sep_perm
+  · prog_load
+    exact Entails.trans (sepConj_elim_right _ _) hCont
+
+/-- Step a `.load .w16` from a persistent read-only `ctx ⊢ ptsToU16 addr .discarded v`, preserving `ctx`. -/
+theorem as_load_u16_ro {ctx F : SepProp} [SepPersistent ctx] {addrVar : VarId}
+    {addr : BitVec 64} {v : BitVec 16}
+    (hro : ctx ⊢ ptsToU16 addr .discarded v)
+    (hAddr : (envGet env addrVar).as64 = addr)
+    (hCont : (ctx ∗ F) ⊢ wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit rest (.int .w16 v :: env) k) :
+    (ctx ∗ F) ⊢ wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit (.load .w16 addrVar :: rest) env k := by
+  refine Entails.trans (Q := ptsToU16 addr .discarded v ∗ (ctx ∗ F)) ?_ ?_
+  · refine Entails.trans (sepConj_mono_left _ (Entails.trans (Entails.of_eq (pers_dup ctx)) (sepConj_mono_left _ hro))) ?_
+    sep_perm
+  · prog_load
+    exact Entails.trans (sepConj_elim_right _ _) hCont
+
+/-- Step a `.load .w64` from a persistent read-only `ctx ⊢ ptsToU64 addr .discarded v`, preserving `ctx`. -/
+theorem as_load_u64_ro {ctx F : SepProp} [SepPersistent ctx] {addrVar : VarId}
+    {addr : BitVec 64} {v : BitVec 64}
+    (hro : ctx ⊢ ptsToU64 addr .discarded v)
+    (hAddr : (envGet env addrVar).as64 = addr)
+    (hCont : (ctx ∗ F) ⊢ wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit rest (.int .w64 v :: env) k) :
+    (ctx ∗ F) ⊢ wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit (.load .w64 addrVar :: rest) env k := by
+  refine Entails.trans (Q := ptsToU64 addr .discarded v ∗ (ctx ∗ F)) ?_ ?_
+  · refine Entails.trans (sepConj_mono_left _ (Entails.trans (Entails.of_eq (pers_dup ctx)) (sepConj_mono_left _ hro))) ?_
+    sep_perm
+  · prog_load
+    exact Entails.trans (sepConj_elim_right _ _) hCont
+
+/-- Step a `.load .w8` from `ptsToUninit addr 1`, materializing a single arbitrary byte `v : BitVec 8`. -/
+theorem as_load_uninit_w8 {F : SepProp} {addrVar : VarId} {addr : BitVec 64}
+    (hAddr : (envGet env addrVar).as64 = addr)
+    (hCont : ∀ v : BitVec 8, (ptsToU8 addr .full v ∗ F) ⊢
+      wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit rest (.int .w8 v :: env) k) :
+    (ptsToUninit addr 1 ∗ F) ⊢
+      wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit (.load .w8 addrVar :: rest) env k := by
+  have h := @wpOps_load_uninit_erased SepProp (midArch arm64V4Arch Φ) envCtx cfg ab onExit
+    .w8 addrVar rest env k addr F hAddr
+  refine h fun bs hbs => ?_
+  rcases bs with _ | ⟨b0, _ | _⟩ <;> simp only [MemW.bytes, List.length_nil, List.length_cons] at hbs
+  · omega
+  · have hdec : Val.decodeLE .w8 [b0] = .int .w8 b0 := by simp [Val.decodeLE]
+    rw [hdec]
+    exact hCont b0
+  · omega
+
+/-- Step a `.load .w16` from `ptsToUninit addr 2`, materializing an arbitrary `v : BitVec 16`. -/
+theorem as_load_uninit_w16 {F : SepProp} {addrVar : VarId} {addr : BitVec 64}
+    (hAddr : (envGet env addrVar).as64 = addr)
+    (hCont : ∀ v : BitVec 16, (ptsToU16 addr .full v ∗ F) ⊢
+      wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit rest (.int .w16 v :: env) k) :
+    (ptsToUninit addr 2 ∗ F) ⊢
+      wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit (.load .w16 addrVar :: rest) env k := by
+  have h := @wpOps_load_uninit_erased SepProp (midArch arm64V4Arch Φ) envCtx cfg ab onExit
+    .w16 addrVar rest env k addr F hAddr
+  refine h fun bs hbs => ?_
+  rcases bs with _ | ⟨b0, _ | ⟨b1, _ | _⟩⟩ <;> simp only [MemW.bytes, List.length_nil, List.length_cons] at hbs
+  · omega
+  · omega
+  · let v := AsmCore.word16OfBytesLE [b0, b1] 0
+    have hle : AsmCore.leBytes16 v = [b0, b1] := by
+      simpa [v] using AtomSep.Pure.leBytes16_word16OfBytesLE (xs := [b0, b1]) (off := 0) (Nat.le_refl 2)
+    have hpts : ptsTo addr .full [b0, b1] = ptsToU16 addr .full v := by
+      unfold ptsToU16; exact congrArg (ptsTo addr .full) hle.symm
+    change (ptsTo addr .full [b0, b1] ∗ F) ⊢
+      wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit rest (.int .w16 v :: env) k
+    rw [hpts]
+    exact hCont v
+  · omega
+
+/-- Step a `.load .w64` from `ptsToUninit addr 8`, materializing an arbitrary `v : BitVec 64`. -/
+theorem as_load_uninit_w64 {F : SepProp} {addrVar : VarId} {addr : BitVec 64}
+    (hAddr : (envGet env addrVar).as64 = addr)
+    (hCont : ∀ v : BitVec 64, (ptsToU64 addr .full v ∗ F) ⊢
+      wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit rest (.int .w64 v :: env) k) :
+    (ptsToUninit addr 8 ∗ F) ⊢
+      wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit (.load .w64 addrVar :: rest) env k := by
+  have h := @wpOps_load_uninit_erased SepProp (midArch arm64V4Arch Φ) envCtx cfg ab onExit
+    .w64 addrVar rest env k addr F hAddr
+  refine h fun bs hbs => ?_
+  let v := AsmCore.word64OfBytesLE bs 0
+  have hle : AsmCore.leBytes64 v = bs := by
+    have h0 := AtomSep.Pure.leBytes64_word64OfBytesLE (xs := bs) (off := 0) (by simp [MemW.bytes] at hbs; omega)
+    simpa [v, List.take_of_length_le (show bs.length ≤ 8 by simp [MemW.bytes] at hbs; omega)] using h0
+  have hpts : ptsTo addr .full bs = ptsToU64 addr .full v := by
+    unfold ptsToU64; exact congrArg (ptsTo addr .full) hle.symm
+  change (ptsTo addr .full bs ∗ F) ⊢
+    wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit rest (.int .w64 v :: env) k
+  rw [hpts]
+  exact hCont v
+
+/-- Eliminate a leading `|==>` before a `.store` op in `midArch arm64V4Arch Φ`. -/
+theorem as_wpMidOps_bupd_store {w : MemW} {addrVar valVar : VarId} {P : SepProp}
+    (h : P ⊢ wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit (.store w addrVar valVar :: rest) env k) :
+    (|==> P) ⊢ wpOps (midArch arm64V4Arch Φ) .erased envCtx cfg ab onExit (.store w addrVar valVar :: rest) env k :=
+  Entails.trans (bupd_mono h)
+    (instElimBupdWpOpsStore (midArch arm64V4Arch Φ) envCtx cfg ab onExit w addrVar valVar rest env k).elim_bupd
+
+end MidArchHelpers
 
 end VerifiedLibraries.Mallocng

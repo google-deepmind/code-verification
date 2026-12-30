@@ -139,14 +139,22 @@ fn arm64_llsc_store_excl_loop_and_multi_sp_prologue() {
     assert_eq!(lifted.mach_cfg.prologue.sp_deltas, vec![-16, -16, -32]);
     assert_eq!(lifted.mach_cfg.prologue.total_frame_size, 64);
 
-    // Loop block (block 1) is detected as a cutpoint and contains `Op::StoreExcl`.
+    // Loop block (block 1) is detected as a cutpoint and contains `Op::LoadExcl` + `Op::StoreExcl`.
     assert!(lifted.cutpoints.loop_headers.contains(&1));
+    assert!(lifted.l1_fn.blocks[1]
+        .stmts
+        .iter()
+        .any(|s| matches!(s.op, Op::LoadExcl { .. })));
+    assert!(!lifted.l1_fn.blocks[1]
+        .stmts
+        .iter()
+        .any(|s| matches!(s.op, Op::LoadAtm { .. })));
     assert!(lifted.l1_fn.blocks[1]
         .stmts
         .iter()
         .any(|s| matches!(s.op, Op::StoreExcl { .. })));
 
-    // Sharded Cert 1 emits `Op.storeExcl` and balanced shard tree.
+    // Sharded Cert 1 emits `Op.loadExcl` + `Op.storeExcl` and balanced shard tree.
     let certs = emit_arm64_v4_certs(
         &lifted,
         &V4EmitConfig {
@@ -159,6 +167,8 @@ fn arm64_llsc_store_excl_loop_and_multi_sp_prologue() {
     );
     let sharded = certs.cert1_sharded.expect("expected 2-shard Cert 1");
     assert_eq!(sharded.shards.len(), 2);
+    assert!(sharded.meta.contains("Op.loadExcl .w64 .relaxed"));
+    assert!(!sharded.meta.contains("Op.loadAtm"));
     assert!(sharded.meta.contains("Op.storeExcl .w64 .relaxed"));
     assert!(sharded.meta.contains("spAdjusts := [{ insnOffset := 0, delta := (-16) }, { insnOffset := 1, delta := (-16) }, { insnOffset := 2, delta := (-32) }]"));
     assert!(sharded.meta.contains("totalFrameBytes := 64"));
@@ -166,6 +176,58 @@ fn arm64_llsc_store_excl_loop_and_multi_sp_prologue() {
     assert!(sharded.top.contains("import MyPkg.Generated.AtomicIncV4Cert1Shards.Shard0"));
     assert!(!sharded.top.contains("public import MyPkg.Generated.AtomicIncV4Cert1Shards.Shard0"));
     assert!(sharded.top.contains("ListForall2.append_zipIdx"));
+}
+
+#[test]
+fn arm64_ldar_stays_load_atm_while_ldaxr_lowers_to_load_excl() {
+    //   0x00: ldar x1, [x0]    (0xc8df_fc01) -> Op::LoadAtm .w64 .acquire
+    //   0x04: ldaxr x2, [x0]   (0xc85f_fc02) -> Op::LoadExcl .w64 .acquire
+    //   0x08: add x0, x1, x2   (0x8b02_0020)
+    //   0x0c: ret              (0xd65f_03c0)
+    let bytes = words_to_bytes(&[0xc8df_fc01, 0xc85f_fc02, 0x8b02_0020, 0xd65f_03c0]);
+    let cc_reg = CallConvRegistry::new();
+    let lifted = lift_arm64_v4(
+        "ldar_and_ldaxr",
+        &bytes,
+        0,
+        &[],
+        Some(aapcs64_call_conv("cc_1_1", 1, 1, 0, 0, false)),
+        &cc_reg,
+        None,
+        &V4LiftConfig::default(),
+    )
+    .expect("lift ldar + ldaxr");
+
+    let stmts = &lifted.l1_fn.blocks[0].stmts;
+    assert!(stmts.iter().any(|s| matches!(
+        s.op,
+        Op::LoadAtm {
+            w: vdec_core::ir::MemW::W64,
+            order: vdec_core::ir::MemOrder::Acquire,
+            ..
+        }
+    )));
+    assert!(stmts.iter().any(|s| matches!(
+        s.op,
+        Op::LoadExcl {
+            w: vdec_core::ir::MemW::W64,
+            order: vdec_core::ir::MemOrder::Acquire,
+            ..
+        }
+    )));
+
+    let certs = emit_arm64_v4_certs(
+        &lifted,
+        &V4EmitConfig {
+            namespace: "MyPkg.Generated.LdarLdaxrV4".to_string(),
+            fn_ident: "ldarLdaxr".to_string(),
+            cert1_shards: 1,
+            ..V4EmitConfig::default()
+        },
+    );
+    let c1 = certs.cert1_single.expect("expected single-module Cert 1");
+    assert!(c1.contains("Op.loadAtm .w64 .acquire"));
+    assert!(c1.contains("Op.loadExcl .w64 .acquire"));
 }
 
 #[test]
@@ -5705,4 +5767,370 @@ fn arm64_atom_bridge_ldpsw_lowers_to_single_w64_load_and_sext_pair() {
     assert!(matches!(ops[6], Op::Pure { op: CorePureOp::Bin(BinOp::LShr, W::W64), .. }));
     assert!(matches!(ops[7], Op::Pure { op: CorePureOp::Trunc { src: W::W64, dst: W::W32 }, .. }));
     assert!(matches!(ops[8], Op::Pure { op: CorePureOp::Sext { src: W::W32, dst: W::W64 }, .. }));
+}
+
+#[test]
+fn arm64_v4_atom_bridge_emits_llsc_static_and_dynamic_mon_certificates() {
+    use std::collections::{BTreeMap, BTreeSet};
+    use vdec_arm64::lift_arm64_v4_atom_bridge;
+    use vdec_core::emit_v4::{AtomBridgeEmitConfig, emit_arm64_atom_bridge};
+
+    let cc_reg = CallConvRegistry::new();
+
+    // 1. Multi-block statically-monitored LL/SC (`ldaxr` in blk 0 -> `cmp`/`b.eq` -> `stlxr` in blk 1).
+    let multi_blk_bytes = words_to_bytes(&[
+        0x885ffc09, // +0x00: ldaxr w9, [x0]
+        0x7100013f, // +0x04: cmp w9, #0
+        0x540000a0, // +0x08: b.eq +0x1c (ret)
+        0x1100052a, // +0x0c: add w10, w9, #1
+        0x880bfc0a, // +0x10: stlxr w11, w10, [x0]
+        0x35ffff6b, // +0x14: cbnz w11, +0x00
+        0xd65f03c0, // +0x18: ret
+        0xd65f03c0, // +0x1c: ret
+    ]);
+    let lifted_static = lift_arm64_v4_atom_bridge(
+        "widget_rc_inc",
+        &multi_blk_bytes,
+        0,
+        &[],
+        Some(aapcs64_call_conv("cc_1_0", 1, 0, 0, 0, false)),
+        &cc_reg,
+        None,
+        BTreeMap::new(),
+        0,
+        BTreeSet::new(),
+        &V4LiftConfig::default(),
+    )
+    .expect("lift multi-block LL/SC");
+    let cfg_static = AtomBridgeEmitConfig {
+        namespace: "MyPkg.Generated.WidgetRcInc".to_string(),
+        fn_ident: "widgetRcInc".to_string(),
+        atom_import: "MyPkg.Generated.WidgetAtoms".to_string(),
+        atom_expr: "widgetRcIncAtom".to_string(),
+        no_tpidr: true,
+        emit_with: true,
+        emit_l2: true,
+        ..AtomBridgeEmitConfig::default()
+    };
+    let emitted_static = emit_arm64_atom_bridge(&lifted_static, &cfg_static)
+        .single
+        .expect("single-file emission");
+    assert!(emitted_static.contains("checkArm64AtomLlsc (widgetRcIncAtom)"));
+    assert!(emitted_static.contains("checkAtomNoTpidr (widgetRcIncAtom)"));
+    assert!(emitted_static.contains("Arm64AbiLowerSoundTermNoTpidr onExit"));
+    assert!(emitted_static.contains("Arm64AbiLowerSoundTermNoTpidrWith onExit"));
+    assert!(emitted_static.contains("arm64AbiLowerSoundTermNoTpidr_of_mon (inferEntryMon widgetRcInc_l1) (by decide +kernel)"));
+    assert!(emitted_static.contains("arm64AbiLowerSoundTermNoTpidrWith_of_mon (inferEntryMon widgetRcInc_l1) (by decide +kernel)"));
+    assert!(emitted_static.contains("arm64AtomBridge_abiLowerSoundTermMonNoTpidr onExit"));
+    assert!(emitted_static.contains("arm64AtomBridge_abiLowerSoundTermMonNoTpidrWith onExit"));
+
+    // 2. Non-statically-monitored LL/SC (`ldxr [x0]` followed by `stxr [x1]` — different base regs):
+    //    must fall back to dynamic `Arm64AbiLowerSoundTermMonNoTpidr[With]` without `_of_mon`.
+    let dyn_bytes = words_to_bytes(&[
+        0xc85f7c02, // ldxr x2, [x0]
+        0xc8007c22, // stxr w0, x2, [x1]
+        0xd65f03c0, // ret
+    ]);
+    let lifted_dyn = lift_arm64_v4_atom_bridge(
+        "widget_dyn_stxr",
+        &dyn_bytes,
+        0,
+        &[],
+        Some(aapcs64_call_conv("cc_2_1", 2, 1, 0, 0, false)),
+        &cc_reg,
+        None,
+        BTreeMap::new(),
+        0,
+        BTreeSet::new(),
+        &V4LiftConfig::default(),
+    )
+    .expect("lift mismatched-base LL/SC");
+    let cfg_dyn = AtomBridgeEmitConfig {
+        namespace: "MyPkg.Generated.WidgetDynStxr".to_string(),
+        fn_ident: "widgetDynStxr".to_string(),
+        atom_import: "MyPkg.Generated.WidgetAtoms".to_string(),
+        atom_expr: "widgetDynStxrAtom".to_string(),
+        no_tpidr: true,
+        emit_with: true,
+        emit_l2: true,
+        ..AtomBridgeEmitConfig::default()
+    };
+    let emitted_dyn = emit_arm64_atom_bridge(&lifted_dyn, &cfg_dyn)
+        .single
+        .expect("single-file emission");
+    assert!(emitted_dyn.contains("checkArm64AtomLlsc (widgetDynStxrAtom)"));
+    assert!(emitted_dyn.contains("Arm64AbiLowerSoundTermMonNoTpidr onExit"));
+    assert!(emitted_dyn.contains("Arm64AbiLowerSoundTermMonNoTpidrWith onExit"));
+    assert!(!emitted_dyn.contains("_of_mon"));
+    assert!(!emitted_dyn.contains(".of_refines"));
+    assert!(!emitted_dyn.contains("widgetDynStxr_l2"));
+    assert!(!emitted_dyn.contains("ProofLib.Core.V4.L2.Raise"));
+
+    // 3. Sharded dynamic-mon LL/SC with `emit_l2 = true` and `materialized_l2_blocks = Some(...)`
+    //    must suppress L2 emission/imports across Meta, Shard*, and Top.
+    let dyn_multi_bytes = words_to_bytes(&[
+        0xc85f7c02, // +0x00: ldxr x2, [x0]
+        0xb4000062, // +0x04: cbz x2, +0x10
+        0xc8007c22, // +0x08: stxr w0, x2, [x1]
+        0xd65f03c0, // +0x0c: ret
+        0xd65f03c0, // +0x10: ret
+    ]);
+    let lifted_dyn_multi = lift_arm64_v4_atom_bridge(
+        "widget_dyn_multi",
+        &dyn_multi_bytes,
+        0,
+        &[],
+        Some(aapcs64_call_conv("cc_2_1", 2, 1, 0, 0, false)),
+        &cc_reg,
+        None,
+        BTreeMap::new(),
+        0,
+        BTreeSet::new(),
+        &V4LiftConfig::default(),
+    )
+    .expect("lift multi-block mismatched-base LL/SC");
+    let cfg_dyn_sharded = AtomBridgeEmitConfig {
+        namespace: "MyPkg.Generated.WidgetDynMulti".to_string(),
+        module_prefix: "MyPkg.Generated.WidgetDynMulti".to_string(),
+        fn_ident: "widgetDynMulti".to_string(),
+        atom_import: "MyPkg.Generated.WidgetAtoms".to_string(),
+        atom_expr: "widgetDynMultiAtom".to_string(),
+        no_tpidr: true,
+        emit_with: true,
+        emit_l2: true,
+        shards: 2,
+        materialized_l2_blocks: Some(vec!["{}".to_string(); lifted_dyn_multi.l1_fn.blocks.len()]),
+        ..AtomBridgeEmitConfig::default()
+    };
+    let sharded_dyn = emit_arm64_atom_bridge(&lifted_dyn_multi, &cfg_dyn_sharded)
+        .sharded
+        .expect("sharded dynamic-mon emission");
+    assert!(!sharded_dyn.meta.contains("ProofLib.Core.V4.L2.Raise"));
+    assert!(!sharded_dyn.meta.contains("_l2Hints"));
+    for shard in &sharded_dyn.shards {
+        assert!(shard.contains("checkArm64AtomLlscBlocksSlice"));
+        assert!(!shard.contains("ProofLib.Core.V4.L2.Raise"));
+        assert!(!shard.contains("_l2_shard"));
+    }
+    assert!(sharded_dyn.top.contains("checkArm64AtomLlsc (widgetDynMultiAtom)"));
+    assert!(!sharded_dyn.top.contains("ProofLib.Core.V4.L2.Raise"));
+    assert!(!sharded_dyn.top.contains(".of_refines"));
+    assert!(!sharded_dyn.top.contains("widgetDynMulti_l2"));
+}
+
+#[test]
+fn atom_bridge_auto_infers_req_cpu_for_hw_crypto_and_keeps_baseline_unchanged() {
+    use std::collections::{BTreeMap, BTreeSet};
+    use vdec_arm64::{
+        Arm64CpuProfileReq, Arm64Loc, aapcs64_call_conv, emit_arm64_v4_atom_bridge,
+        infer_arm64_word_req_cpu, lift_arm64_v4_atom_bridge,
+    };
+    use vdec_core::call_conv::CallConvRegistry;
+    use vdec_core::emit_v4::AtomBridgeEmitConfig;
+    use vdec_core::isa::V4LiftConfig;
+
+    let words_le = |ws: &[u32]| -> Vec<u8> {
+        ws.iter().flat_map(|w| w.to_le_bytes()).collect()
+    };
+
+    let cc_reg = CallConvRegistry::<Arm64Loc>::default();
+    let lift_cfg = V4LiftConfig::default();
+
+    // 1. HW AES (`AESE v0.16b, v1.16b; AESMC v0.16b, v0.16b; RET`) -> `reqCpu := { aes := true }`
+    let aes_bytes = words_le(&[0x4e28_4820, 0x4e28_6800, 0xd65f_03c0]);
+    let aes_lifted = lift_arm64_v4_atom_bridge(
+        "hwAesKernel",
+        &aes_bytes,
+        0,
+        &[],
+        Some(aapcs64_call_conv("hwAes", 0, 0, 2, 1, false)),
+        &cc_reg,
+        None,
+        BTreeMap::new(),
+        0,
+        BTreeSet::new(),
+        &lift_cfg,
+    )
+    .expect("lift HW AES atom");
+    let aes_cfg = AtomBridgeEmitConfig {
+        namespace: "Test.HwAes".to_string(),
+        fn_ident: "hwAes".to_string(),
+        atom_import: "Test.Atoms".to_string(),
+        atom_expr: "hwAesAtom".to_string(),
+        no_tpidr: true,
+        emit_with: true,
+        ..AtomBridgeEmitConfig::default()
+    };
+    let aes_lean = emit_arm64_v4_atom_bridge(&aes_lifted, &aes_cfg)
+        .single
+        .expect("single-file AES emission");
+    assert!(
+        aes_lean.contains("reqCpu := { aes := true },"),
+        "expected reqCpu := {{ aes := true }}:\n{aes_lean}"
+    );
+    assert!(aes_lean.contains("checkArm64AtomNoTpidrFastCpu (hwAesAtom)"));
+    assert!(aes_lean.contains("checkArm64AtomCpu (hwAesAtom)"));
+    assert!(aes_lean.contains("checkArm64AtomCpu_of_noTpidrFastCpu (hwAesAtom)"));
+    assert!(aes_lean.contains("checkAtomNoTpidr_of_noTpidrFastCpu (hwAesAtom)"));
+    assert!(aes_lean.contains("checkArm64AtomNoTpidrCpu (hwAesAtom)"));
+    assert!(aes_lean.contains("AtomSep.cpuProfileSupports hwAes_hints.reqCpu c = true"));
+    assert!(aes_lean.contains("arm64AtomBridge_abiLowerSoundTermNoTpidr_cpu onExit (hwAesAtom)"));
+    assert!(aes_lean.contains("arm64AtomBridge_abiLowerSoundTermNoTpidrWith_cpu onExit (hwAesAtom)"));
+
+    // Sharded 2-block HW AES (`CBZ x0, +12; AESE; AESMC; RET`) with `shards = 2` emits
+    // `checkArm64AtomHeaderCpu` and `checkArm64AtomCpu_of_header_and_blocksNoTpidr`.
+    let aes_2blk_bytes = words_le(&[
+        0xb400_0060, // cbz x0, +12 (jumps to RET at +12)
+        0x4e28_4820, // aese v0.16b, v1.16b
+        0x4e28_6800, // aesmc v0.16b, v0.16b
+        0xd65f_03c0, // ret
+    ]);
+    let aes_2blk_lifted = lift_arm64_v4_atom_bridge(
+        "hwAes2BlkKernel",
+        &aes_2blk_bytes,
+        0,
+        &[],
+        Some(aapcs64_call_conv("hwAes", 1, 0, 2, 1, false)),
+        &cc_reg,
+        None,
+        BTreeMap::new(),
+        0,
+        BTreeSet::new(),
+        &lift_cfg,
+    )
+    .expect("lift 2-block HW AES atom");
+    let aes_sharded_cfg = AtomBridgeEmitConfig {
+        shards: 2,
+        module_prefix: "Test.HwAesShards".to_string(),
+        ..aes_cfg.clone()
+    };
+    let aes_sharded = emit_arm64_v4_atom_bridge(&aes_2blk_lifted, &aes_sharded_cfg)
+        .sharded
+        .expect("sharded AES emission");
+    assert!(aes_sharded.meta.contains("reqCpu := { aes := true },"));
+    assert!(aes_sharded.top.contains("checkArm64AtomHeaderCpu (hwAesAtom)"));
+    assert!(aes_sharded.top.contains("checkArm64AtomCpu (hwAesAtom)"));
+    assert!(aes_sharded.top.contains("checkArm64AtomCpu_of_header_and_blocksNoTpidr (hwAesAtom)"));
+    assert!(aes_sharded.top.contains("arm64AtomBridge_abiLowerSoundTermNoTpidrWith_cpu onExit (hwAesAtom)"));
+
+    // 2. HW SHA256 (`SHA256SU0 v0.4s, v1.4s; SHA256H q0, q1, v2.4s; RET`) -> `reqCpu := { sha256 := true }`
+    let sha256_bytes = words_le(&[0x5e28_2820, 0x5e02_4020, 0xd65f_03c0]);
+    let sha256_lifted = lift_arm64_v4_atom_bridge(
+        "hwSha256Kernel",
+        &sha256_bytes,
+        0,
+        &[],
+        Some(aapcs64_call_conv("hwSha256", 0, 0, 3, 1, false)),
+        &cc_reg,
+        None,
+        BTreeMap::new(),
+        0,
+        BTreeSet::new(),
+        &lift_cfg,
+    )
+    .expect("lift HW SHA256 atom");
+    let sha256_cfg = AtomBridgeEmitConfig {
+        namespace: "Test.HwSha256".to_string(),
+        fn_ident: "hwSha256".to_string(),
+        atom_import: "Test.Atoms".to_string(),
+        atom_expr: "hwSha256Atom".to_string(),
+        no_tpidr: true,
+        emit_with: true,
+        ..AtomBridgeEmitConfig::default()
+    };
+    let sha256_lean = emit_arm64_v4_atom_bridge(&sha256_lifted, &sha256_cfg)
+        .single
+        .expect("single-file SHA256 emission");
+    assert!(
+        sha256_lean.contains("reqCpu := { sha256 := true },"),
+        "expected reqCpu := {{ sha256 := true }}:\n{sha256_lean}"
+    );
+    assert!(sha256_lean.contains("checkArm64AtomNoTpidrFastCpu (hwSha256Atom)"));
+    assert!(sha256_lean.contains("arm64AtomBridge_abiLowerSoundTermNoTpidrWith_cpu onExit (hwSha256Atom)"));
+
+    // 3. HW 64-bit PMULL (`PMULL v0.1q, v1.1d, v2.1d; RET`) -> `{ aes := true, pmull := true }`
+    let pmull_bytes = words_le(&[0x0ee2_e020, 0xd65f_03c0]);
+    let pmull_lifted = lift_arm64_v4_atom_bridge(
+        "hwPmullKernel",
+        &pmull_bytes,
+        0,
+        &[],
+        Some(aapcs64_call_conv("hwPmull", 0, 0, 3, 1, false)),
+        &cc_reg,
+        None,
+        BTreeMap::new(),
+        0,
+        BTreeSet::new(),
+        &lift_cfg,
+    )
+    .expect("lift HW PMULL atom");
+    let pmull_cfg = AtomBridgeEmitConfig {
+        namespace: "Test.HwPmull".to_string(),
+        fn_ident: "hwPmull".to_string(),
+        atom_import: "Test.Atoms".to_string(),
+        atom_expr: "hwPmullAtom".to_string(),
+        no_tpidr: true,
+        emit_with: true,
+        ..AtomBridgeEmitConfig::default()
+    };
+    let pmull_lean = emit_arm64_v4_atom_bridge(&pmull_lifted, &pmull_cfg)
+        .single
+        .expect("single-file PMULL emission");
+    assert!(
+        pmull_lean.contains("reqCpu := { aes := true, pmull := true },"),
+        "expected reqCpu := {{ aes := true, pmull := true }}:\n{pmull_lean}"
+    );
+
+    // 4. Baseline atom (`ADD x0, x0, x1; RET`) stays 100% unchanged (no `reqCpu`, no `hCpu`, no `*Cpu`).
+    let base_bytes = words_le(&[0x8b01_0000, 0xd65f_03c0]);
+    let base_lifted = lift_arm64_v4_atom_bridge(
+        "baseAdd",
+        &base_bytes,
+        0,
+        &[],
+        Some(aapcs64_call_conv("baseAdd", 2, 1, 0, 0, false)),
+        &cc_reg,
+        None,
+        BTreeMap::new(),
+        0,
+        BTreeSet::new(),
+        &lift_cfg,
+    )
+    .expect("lift baseline ADD atom");
+    let base_cfg = AtomBridgeEmitConfig {
+        namespace: "Test.BaseAdd".to_string(),
+        fn_ident: "baseAdd".to_string(),
+        atom_import: "Test.Atoms".to_string(),
+        atom_expr: "baseAddAtom".to_string(),
+        no_tpidr: true,
+        emit_with: true,
+        ..AtomBridgeEmitConfig::default()
+    };
+    let base_lean = emit_arm64_v4_atom_bridge(&base_lifted, &base_cfg)
+        .single
+        .expect("single-file baseline emission");
+    assert!(!base_lean.contains("reqCpu"));
+    assert!(!base_lean.contains("hCpu"));
+    assert!(!base_lean.contains("FastCpu"));
+    assert!(base_lean.contains("checkArm64AtomNoTpidrFast (baseAddAtom)"));
+    assert!(base_lean.contains("arm64AtomBridge_abiLowerSoundTermNoTpidrWith onExit (baseAddAtom)"));
+
+    // 5. Direct word-classifier sanity checks for SHA512, SHA3 (EOR3/XAR/RAX1), CRC32.
+    assert_eq!(
+        infer_arm64_word_req_cpu(0xcec0_8020),
+        Arm64CpuProfileReq { sha256: true, sha512: true, ..Default::default() }
+    );
+    assert_eq!(
+        infer_arm64_word_req_cpu(0xce02_0c20),
+        Arm64CpuProfileReq { sha3: true, ..Default::default() }
+    );
+    assert_eq!(
+        infer_arm64_word_req_cpu(0xce82_4420),
+        Arm64CpuProfileReq { sha3: true, ..Default::default() }
+    );
+    assert_eq!(
+        infer_arm64_word_req_cpu(0x1ac2_4020),
+        Arm64CpuProfileReq { crc32: true, ..Default::default() }
+    );
+    assert_eq!(infer_arm64_word_req_cpu(0x8b01_0000), Arm64CpuProfileReq::default());
 }

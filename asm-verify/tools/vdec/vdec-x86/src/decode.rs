@@ -133,6 +133,10 @@ impl XmmReg {
     pub const fn to_loc(self) -> X86Loc {
         X86Loc::xmm(self.0)
     }
+
+    pub const fn to_ymm_hi_loc(self) -> X86Loc {
+        X86Loc::ymm_hi(self.0)
+    }
 }
 
 /// General-purpose operand width.
@@ -451,7 +455,7 @@ pub enum SseElemSize {
     Q64,
 }
 
-/// Packed integer binary SSE2 operations (`xmm, xmm/m128`).
+/// Packed integer binary SSE2/SSSE3/AVX2 operations (`xmm/ymm`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SsePackedIntOp {
     Padd(SseElemSize),
@@ -465,6 +469,54 @@ pub enum SsePackedIntOp {
     Pavgb,
     Pmuludq,
     Packuswb,
+    Pshufb,
+    Pmulhuw,
+    Pmullw,
+    Psubusb,
+    Pmaddubsw,
+    Pmaddwd,
+}
+
+/// VEX vector width (`VEX.L = 0` → 128-bit `xmm`, `VEX.L = 1` → 256-bit `ymm`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum VexWidth {
+    W128,
+    W256,
+}
+
+/// VEX 128/256-bit integer move variant (`vmovdqa` requires natural 16/32-byte alignment).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum VexMoveKind {
+    Vmovdqa,
+    Vmovdqu,
+}
+
+impl VexMoveKind {
+    pub const fn requires_align(self) -> bool {
+        matches!(self, VexMoveKind::Vmovdqa)
+    }
+}
+
+/// VEX immediate blend operation (`vpblendw`, `vpblendd`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum VexBlendImmOp {
+    Vpblendw,
+    Vpblendd,
+}
+
+/// VEX integer broadcast operation (`vpbroadcastb`, `vpbroadcastw`, `vpbroadcastd`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum VexBroadcastOp {
+    Vpbroadcastb,
+    Vpbroadcastw,
+    Vpbroadcastd,
+}
+
+/// VEX 256-bit cross-lane permute operation (`vpermd`, `vpermq`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum VexPermOp {
+    Vpermd,
+    Vpermq,
 }
 
 /// Packed integer shuffle operations with 8-bit immediate (`PSHUFD`, `PSHUFLW`, `PSHUFHW`).
@@ -853,6 +905,66 @@ pub enum X86Instr {
     },
     CryptoIsland {
         op: X86CryptoOp,
+        dst: XmmReg,
+        src: XmmRm,
+    },
+    Vzeroupper,
+    VexMoveLoad {
+        w: VexWidth,
+        kind: VexMoveKind,
+        dst: XmmReg,
+        src: XmmRm,
+    },
+    VexMoveStore {
+        w: VexWidth,
+        kind: VexMoveKind,
+        addr: MemAddr,
+        src: XmmReg,
+    },
+    VexBitwise {
+        w: VexWidth,
+        op: SseBitwiseOp,
+        dst: XmmReg,
+        src1: XmmReg,
+        src2: XmmRm,
+    },
+    VexPackedInt {
+        w: VexWidth,
+        op: SsePackedIntOp,
+        dst: XmmReg,
+        src1: XmmReg,
+        src2: XmmRm,
+    },
+    VexShiftImm {
+        w: VexWidth,
+        op: SseShiftOp,
+        dst: XmmReg,
+        src: XmmReg,
+        imm: u8,
+    },
+    VexBlendImm {
+        w: VexWidth,
+        op: VexBlendImmOp,
+        dst: XmmReg,
+        src1: XmmReg,
+        src2: XmmRm,
+        imm: u8,
+    },
+    VexBroadcast {
+        w: VexWidth,
+        op: VexBroadcastOp,
+        dst: XmmReg,
+        src: XmmRm,
+    },
+    VexPerm {
+        op: VexPermOp,
+        dst: XmmReg,
+        src1: XmmReg,
+        src2: XmmRm,
+        imm: u8,
+    },
+    VexTest {
+        w: VexWidth,
         dst: XmmReg,
         src: XmmRm,
     },
@@ -1279,18 +1391,54 @@ fn decode_0f38(pfx: Prefixes, c: &mut Cursor<'_>) -> Result<X86Instr> {
     let m = decode_modrm(pfx, c)?;
     let dst = m.xmm_reg(pfx);
     let src = m.xmm_rm(pfx);
-    let op = match (sp, op3) {
-        (SsePfx::P66, 0x00) => X86CryptoOp::Pshufb,
-        (SsePfx::None, 0xCB) => X86CryptoOp::Sha256rnds2,
-        (SsePfx::None, 0xCC) => X86CryptoOp::Sha256msg1,
-        (SsePfx::None, 0xCD) => X86CryptoOp::Sha256msg2,
-        (SsePfx::P66, 0xDC) => X86CryptoOp::Aesenc,
-        (SsePfx::P66, 0xDD) => X86CryptoOp::Aesenclast,
-        (SsePfx::P66, 0xDE) => X86CryptoOp::Aesdec,
-        (SsePfx::P66, 0xDF) => X86CryptoOp::Aesdeclast,
+    match (sp, op3) {
+        (SsePfx::P66, 0x00) => Ok(X86Instr::SsePackedInt {
+            op: SsePackedIntOp::Pshufb,
+            dst,
+            src,
+        }),
+        (SsePfx::P66, 0x04) => Ok(X86Instr::SsePackedInt {
+            op: SsePackedIntOp::Pmaddubsw,
+            dst,
+            src,
+        }),
+        (SsePfx::None, 0xCB) => Ok(X86Instr::CryptoIsland {
+            op: X86CryptoOp::Sha256rnds2,
+            dst,
+            src,
+        }),
+        (SsePfx::None, 0xCC) => Ok(X86Instr::CryptoIsland {
+            op: X86CryptoOp::Sha256msg1,
+            dst,
+            src,
+        }),
+        (SsePfx::None, 0xCD) => Ok(X86Instr::CryptoIsland {
+            op: X86CryptoOp::Sha256msg2,
+            dst,
+            src,
+        }),
+        (SsePfx::P66, 0xDC) => Ok(X86Instr::CryptoIsland {
+            op: X86CryptoOp::Aesenc,
+            dst,
+            src,
+        }),
+        (SsePfx::P66, 0xDD) => Ok(X86Instr::CryptoIsland {
+            op: X86CryptoOp::Aesenclast,
+            dst,
+            src,
+        }),
+        (SsePfx::P66, 0xDE) => Ok(X86Instr::CryptoIsland {
+            op: X86CryptoOp::Aesdec,
+            dst,
+            src,
+        }),
+        (SsePfx::P66, 0xDF) => Ok(X86Instr::CryptoIsland {
+            op: X86CryptoOp::Aesdeclast,
+            dst,
+            src,
+        }),
         _ => bail!("unsupported x86-64 0F 38 opcode 0x{:02x}", op3),
-    };
-    Ok(X86Instr::CryptoIsland { op, dst, src })
+    }
 }
 
 fn decode_0f3a(pfx: Prefixes, c: &mut Cursor<'_>) -> Result<X86Instr> {
@@ -1835,6 +1983,7 @@ fn decode_sse_0f(pfx: Prefixes, op2: u8, c: &mut Cursor<'_>) -> Result<X86Instr>
             })
         }
         0xD4 => decode_packed_66(pfx, c, SsePackedIntOp::Padd(SseElemSize::Q64)),
+        0xD5 => decode_packed_66(pfx, c, SsePackedIntOp::Pmullw),
         // MOVQ (66 0F D6: xmm -> xmm/m64)
         0xD6 if sp == SsePfx::P66 => {
             let m = decode_modrm(pfx, c)?;
@@ -1854,6 +2003,7 @@ fn decode_sse_0f(pfx: Prefixes, op2: u8, c: &mut Cursor<'_>) -> Result<X86Instr>
                 src: XmmReg::from_rex_bits(pfx.rex_b(), m.rm_bits),
             })
         }
+        0xD8 => decode_packed_66(pfx, c, SsePackedIntOp::Psubusb),
         0xDA => decode_packed_66(pfx, c, SsePackedIntOp::Pminub),
         0xDB if sp == SsePfx::P66 => {
             let m = decode_modrm(pfx, c)?;
@@ -1889,6 +2039,7 @@ fn decode_sse_0f(pfx: Prefixes, op2: u8, c: &mut Cursor<'_>) -> Result<X86Instr>
                 src: m.xmm_rm(pfx),
             })
         }
+        0xE4 => decode_packed_66(pfx, c, SsePackedIntOp::Pmulhuw),
         0xEB if sp == SsePfx::P66 => {
             let m = decode_modrm(pfx, c)?;
             Ok(X86Instr::SseBitwise {
@@ -1930,6 +2081,7 @@ fn decode_sse_0f(pfx: Prefixes, op2: u8, c: &mut Cursor<'_>) -> Result<X86Instr>
             })
         }
         0xF4 => decode_packed_66(pfx, c, SsePackedIntOp::Pmuludq),
+        0xF5 => decode_packed_66(pfx, c, SsePackedIntOp::Pmaddwd),
         0xF8 => decode_packed_66(pfx, c, SsePackedIntOp::Psub(SseElemSize::B8)),
         0xF9 => decode_packed_66(pfx, c, SsePackedIntOp::Psub(SseElemSize::W16)),
         0xFA => decode_packed_66(pfx, c, SsePackedIntOp::Psub(SseElemSize::D32)),
@@ -2207,6 +2359,367 @@ fn decode_0f(pfx: Prefixes, c: &mut Cursor<'_>) -> Result<X86Instr> {
     }
 }
 
+/// Decoded VEX (`0xC4`/`0xC5`) prefix fields with `R`/`X`/`B`/`vvvv` uninverted.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct VexPrefix {
+    pub r: bool,
+    pub x: bool,
+    pub b: bool,
+    pub mmmmm: u8,
+    pub w: bool,
+    pub vvvv: u8,
+    pub l: bool,
+    pub pp: u8,
+}
+
+impl VexPrefix {
+    pub(crate) const fn width(self) -> VexWidth {
+        if self.l {
+            VexWidth::W256
+        } else {
+            VexWidth::W128
+        }
+    }
+
+    pub(crate) const fn vvvv_xmm(self) -> XmmReg {
+        XmmReg(self.vvvv & 0x0f)
+    }
+
+    fn to_modrm_prefixes(self, pfx: Prefixes) -> Prefixes {
+        let rex = 0x40
+            | if self.w { 0x08 } else { 0 }
+            | if self.r { 0x04 } else { 0 }
+            | if self.x { 0x02 } else { 0 }
+            | if self.b { 0x01 } else { 0 };
+        Prefixes {
+            has_lock: false,
+            has_66: false,
+            has_67: pfx.has_67,
+            rep: RepPrefix::None,
+            seg: pfx.seg,
+            ambiguous_seg: false,
+            rex: Some(rex),
+        }
+    }
+}
+
+fn decode_vex(pfx: Prefixes, is_3byte: bool, c: &mut Cursor<'_>, off: u64) -> Result<X86Instr> {
+    if pfx.has_lock || pfx.has_66 || pfx.rep != RepPrefix::None || pfx.has_rex() {
+        bail!(
+            "illegal legacy/REX prefix before VEX {} at 0x{:x}",
+            if is_3byte { "0xC4" } else { "0xC5" },
+            off
+        );
+    }
+    let vex = if is_3byte {
+        let b1 = c.read_u8()?;
+        let b2 = c.read_u8()?;
+        VexPrefix {
+            r: (b1 & 0x80) == 0,
+            x: (b1 & 0x40) == 0,
+            b: (b1 & 0x20) == 0,
+            mmmmm: b1 & 0x1F,
+            w: (b2 & 0x80) != 0,
+            vvvv: (!(b2 >> 3)) & 0x0F,
+            l: (b2 & 0x04) != 0,
+            pp: b2 & 0x03,
+        }
+    } else {
+        let b1 = c.read_u8()?;
+        VexPrefix {
+            r: (b1 & 0x80) == 0,
+            x: false,
+            b: false,
+            mmmmm: 1,
+            w: false,
+            vvvv: (!(b1 >> 3)) & 0x0F,
+            l: (b1 & 0x04) != 0,
+            pp: b1 & 0x03,
+        }
+    };
+    let op = c.read_u8()?;
+    let vpfx = vex.to_modrm_prefixes(pfx);
+    let w = vex.width();
+    let no_vvvv = vex.vvvv == 0;
+
+    match (vex.mmmmm, vex.pp, op) {
+        // ── Map 0F (mmmmm = 1) ──────────────────────────────────────────────────────────────
+        // VZEROUPPER: VEX.128.0F.WIG 77 (L=0, pp=0, vvvv=0, no ModRM)
+        (1, 0, 0x77) if !vex.l && no_vvvv => Ok(X86Instr::Vzeroupper),
+
+        // VMOVDQA (pp=1) / VMOVDQU (pp=2) load or reg-reg (0x6F, vvvv=0)
+        (1, 1 | 2, 0x6F) if no_vvvv => {
+            let m = decode_modrm(vpfx, c)?;
+            let kind = if vex.pp == 1 {
+                VexMoveKind::Vmovdqa
+            } else {
+                VexMoveKind::Vmovdqu
+            };
+            Ok(X86Instr::VexMoveLoad {
+                w,
+                kind,
+                dst: m.xmm_reg(vpfx),
+                src: m.xmm_rm(vpfx),
+            })
+        }
+        // VMOVDQA (pp=1) / VMOVDQU (pp=2) store or reg-reg (0x7F, vvvv=0)
+        (1, 1 | 2, 0x7F) if no_vvvv => {
+            let m = decode_modrm(vpfx, c)?;
+            let kind = if vex.pp == 1 {
+                VexMoveKind::Vmovdqa
+            } else {
+                VexMoveKind::Vmovdqu
+            };
+            let reg = m.xmm_reg(vpfx);
+            match m.mem {
+                Some(addr) => Ok(X86Instr::VexMoveStore {
+                    w,
+                    kind,
+                    addr,
+                    src: reg,
+                }),
+                None => Ok(X86Instr::VexMoveLoad {
+                    w,
+                    kind,
+                    dst: XmmReg::from_rex_bits(vpfx.rex_b(), m.rm_bits),
+                    src: XmmRm::Xmm(reg),
+                }),
+            }
+        }
+
+        // VEX packed bitwise ops: VPAND (DB), VPANDN (DF), VPOR (EB), VPXOR (EF)
+        (1, 1, 0xDB | 0xDF | 0xEB | 0xEF) => {
+            let m = decode_modrm(vpfx, c)?;
+            let bop = match op {
+                0xDB => SseBitwiseOp::Pand,
+                0xDF => SseBitwiseOp::Pandn,
+                0xEB => SseBitwiseOp::Por,
+                _ => SseBitwiseOp::Pxor,
+            };
+            Ok(X86Instr::VexBitwise {
+                w,
+                op: bop,
+                dst: m.xmm_reg(vpfx),
+                src1: vex.vvvv_xmm(),
+                src2: m.xmm_rm(vpfx),
+            })
+        }
+
+        // VEX packed integer immediate shifts (0x71 / 0x72 / 0x73, mod=3, dst=VEX.vvvv, src=ModRM:rm)
+        (1, 1, 0x71) => {
+            let m = decode_modrm(vpfx, c)?;
+            if !m.is_reg() {
+                bail!("illegal memory operand on VEX 66 0F 71 at 0x{:x}", off);
+            }
+            let sop = match m.reg_bits {
+                2 => SseShiftOp::Psrl(SseElemSize::W16),
+                4 => SseShiftOp::Psra(SseElemSize::W16),
+                6 => SseShiftOp::Psll(SseElemSize::W16),
+                _ => bail!("unsupported VEX 66 0F 71 /{} at 0x{:x}", m.reg_bits, off),
+            };
+            let imm = c.read_u8()?;
+            Ok(X86Instr::VexShiftImm {
+                w,
+                op: sop,
+                dst: vex.vvvv_xmm(),
+                src: XmmReg::from_rex_bits(vpfx.rex_b(), m.rm_bits),
+                imm,
+            })
+        }
+        (1, 1, 0x72) => {
+            let m = decode_modrm(vpfx, c)?;
+            if !m.is_reg() {
+                bail!("illegal memory operand on VEX 66 0F 72 at 0x{:x}", off);
+            }
+            let sop = match m.reg_bits {
+                2 => SseShiftOp::Psrl(SseElemSize::D32),
+                4 => SseShiftOp::Psra(SseElemSize::D32),
+                6 => SseShiftOp::Psll(SseElemSize::D32),
+                _ => bail!("unsupported VEX 66 0F 72 /{} at 0x{:x}", m.reg_bits, off),
+            };
+            let imm = c.read_u8()?;
+            Ok(X86Instr::VexShiftImm {
+                w,
+                op: sop,
+                dst: vex.vvvv_xmm(),
+                src: XmmReg::from_rex_bits(vpfx.rex_b(), m.rm_bits),
+                imm,
+            })
+        }
+        (1, 1, 0x73) => {
+            let m = decode_modrm(vpfx, c)?;
+            if !m.is_reg() {
+                bail!("illegal memory operand on VEX 66 0F 73 at 0x{:x}", off);
+            }
+            let sop = match m.reg_bits {
+                2 => SseShiftOp::Psrl(SseElemSize::Q64),
+                3 => SseShiftOp::Psrldq,
+                6 => SseShiftOp::Psll(SseElemSize::Q64),
+                7 => SseShiftOp::Pslldq,
+                _ => bail!("unsupported VEX 66 0F 73 /{} at 0x{:x}", m.reg_bits, off),
+            };
+            let imm = c.read_u8()?;
+            Ok(X86Instr::VexShiftImm {
+                w,
+                op: sop,
+                dst: vex.vvvv_xmm(),
+                src: XmmReg::from_rex_bits(vpfx.rex_b(), m.rm_bits),
+                imm,
+            })
+        }
+
+        // VEX packed integer binary ops on Map 0F (pp=1)
+        (1, 1, 0x60 | 0x61 | 0x62 | 0x64 | 0x65 | 0x66 | 0x67 | 0x68 | 0x69 | 0x6A | 0x6C
+            | 0x6D | 0x74 | 0x75 | 0x76 | 0xD4 | 0xD5 | 0xD8 | 0xDA | 0xDE | 0xE0 | 0xE4
+            | 0xF4 | 0xF5 | 0xF8 | 0xF9 | 0xFA | 0xFB | 0xFC | 0xFD | 0xFE) =>
+        {
+            let m = decode_modrm(vpfx, c)?;
+            let pop = match op {
+                0x60 => SsePackedIntOp::Punpckl(SseElemSize::B8),
+                0x61 => SsePackedIntOp::Punpckl(SseElemSize::W16),
+                0x62 => SsePackedIntOp::Punpckl(SseElemSize::D32),
+                0x64 => SsePackedIntOp::Pcmpgt(SseElemSize::B8),
+                0x65 => SsePackedIntOp::Pcmpgt(SseElemSize::W16),
+                0x66 => SsePackedIntOp::Pcmpgt(SseElemSize::D32),
+                0x67 => SsePackedIntOp::Packuswb,
+                0x68 => SsePackedIntOp::Punpckh(SseElemSize::B8),
+                0x69 => SsePackedIntOp::Punpckh(SseElemSize::W16),
+                0x6A => SsePackedIntOp::Punpckh(SseElemSize::D32),
+                0x6C => SsePackedIntOp::Punpckl(SseElemSize::Q64),
+                0x6D => SsePackedIntOp::Punpckh(SseElemSize::Q64),
+                0x74 => SsePackedIntOp::Pcmpeq(SseElemSize::B8),
+                0x75 => SsePackedIntOp::Pcmpeq(SseElemSize::W16),
+                0x76 => SsePackedIntOp::Pcmpeq(SseElemSize::D32),
+                0xD4 => SsePackedIntOp::Padd(SseElemSize::Q64),
+                0xD5 => SsePackedIntOp::Pmullw,
+                0xD8 => SsePackedIntOp::Psubusb,
+                0xDA => SsePackedIntOp::Pminub,
+                0xDE => SsePackedIntOp::Pmaxub,
+                0xE0 => SsePackedIntOp::Pavgb,
+                0xE4 => SsePackedIntOp::Pmulhuw,
+                0xF4 => SsePackedIntOp::Pmuludq,
+                0xF5 => SsePackedIntOp::Pmaddwd,
+                0xF8 => SsePackedIntOp::Psub(SseElemSize::B8),
+                0xF9 => SsePackedIntOp::Psub(SseElemSize::W16),
+                0xFA => SsePackedIntOp::Psub(SseElemSize::D32),
+                0xFB => SsePackedIntOp::Psub(SseElemSize::Q64),
+                0xFC => SsePackedIntOp::Padd(SseElemSize::B8),
+                0xFD => SsePackedIntOp::Padd(SseElemSize::W16),
+                _ => SsePackedIntOp::Padd(SseElemSize::D32),
+            };
+            Ok(X86Instr::VexPackedInt {
+                w,
+                op: pop,
+                dst: m.xmm_reg(vpfx),
+                src1: vex.vvvv_xmm(),
+                src2: m.xmm_rm(vpfx),
+            })
+        }
+
+        // ── Map 0F38 (mmmmm = 2) ────────────────────────────────────────────────────────────
+        // VPSHUFB (00) / VPMADDUBSW (04)
+        (2, 1, 0x00 | 0x04) => {
+            let m = decode_modrm(vpfx, c)?;
+            let pop = if op == 0x00 {
+                SsePackedIntOp::Pshufb
+            } else {
+                SsePackedIntOp::Pmaddubsw
+            };
+            Ok(X86Instr::VexPackedInt {
+                w,
+                op: pop,
+                dst: m.xmm_reg(vpfx),
+                src1: vex.vvvv_xmm(),
+                src2: m.xmm_rm(vpfx),
+            })
+        }
+        // VPTEST (17, vvvv=0)
+        (2, 1, 0x17) if no_vvvv => {
+            let m = decode_modrm(vpfx, c)?;
+            Ok(X86Instr::VexTest {
+                w,
+                dst: m.xmm_reg(vpfx),
+                src: m.xmm_rm(vpfx),
+            })
+        }
+        // VPERMD (36, L=1, W=0)
+        (2, 1, 0x36) if vex.l && !vex.w => {
+            let m = decode_modrm(vpfx, c)?;
+            Ok(X86Instr::VexPerm {
+                op: VexPermOp::Vpermd,
+                dst: m.xmm_reg(vpfx),
+                src1: vex.vvvv_xmm(),
+                src2: m.xmm_rm(vpfx),
+                imm: 0,
+            })
+        }
+        // VPBROADCASTD (58) / VPBROADCASTB (78) / VPBROADCASTW (79) (vvvv=0, W=0)
+        (2, 1, 0x58 | 0x78 | 0x79) if no_vvvv && !vex.w => {
+            let m = decode_modrm(vpfx, c)?;
+            let bop = match op {
+                0x58 => VexBroadcastOp::Vpbroadcastd,
+                0x78 => VexBroadcastOp::Vpbroadcastb,
+                _ => VexBroadcastOp::Vpbroadcastw,
+            };
+            Ok(X86Instr::VexBroadcast {
+                w,
+                op: bop,
+                dst: m.xmm_reg(vpfx),
+                src: m.xmm_rm(vpfx),
+            })
+        }
+
+        // ── Map 0F3A (mmmmm = 3) ────────────────────────────────────────────────────────────
+        // VPERMQ (00, L=1, W=1, vvvv=0)
+        (3, 1, 0x00) if vex.l && vex.w && no_vvvv => {
+            let m = decode_modrm(vpfx, c)?;
+            let imm = c.read_u8()?;
+            Ok(X86Instr::VexPerm {
+                op: VexPermOp::Vpermq,
+                dst: m.xmm_reg(vpfx),
+                src1: XmmReg(0),
+                src2: m.xmm_rm(vpfx),
+                imm,
+            })
+        }
+        // VPBLENDD (02, W=0) / VPBLENDW (0E)
+        (3, 1, 0x02) if !vex.w => {
+            let m = decode_modrm(vpfx, c)?;
+            let imm = c.read_u8()?;
+            Ok(X86Instr::VexBlendImm {
+                w,
+                op: VexBlendImmOp::Vpblendd,
+                dst: m.xmm_reg(vpfx),
+                src1: vex.vvvv_xmm(),
+                src2: m.xmm_rm(vpfx),
+                imm,
+            })
+        }
+        (3, 1, 0x0E) => {
+            let m = decode_modrm(vpfx, c)?;
+            let imm = c.read_u8()?;
+            Ok(X86Instr::VexBlendImm {
+                w,
+                op: VexBlendImmOp::Vpblendw,
+                dst: m.xmm_reg(vpfx),
+                src1: vex.vvvv_xmm(),
+                src2: m.xmm_rm(vpfx),
+                imm,
+            })
+        }
+
+        _ => bail!(
+            "unsupported VEX instruction (m={}, pp={}, L={}, W={}, op=0x{:02x}) at 0x{:x}",
+            vex.mmmmm,
+            vex.pp,
+            vex.l as u8,
+            vex.w as u8,
+            op,
+            off
+        ),
+    }
+}
+
 /// Decode one x86-64 instruction (`1..=15` bytes) starting at `bytes[0]` with byte offset `off`.
 pub fn decode_x86_insn(bytes: &[u8], off: u64) -> Result<DecodedX86Insn> {
     if bytes.is_empty() {
@@ -2222,6 +2735,8 @@ pub fn decode_x86_insn(bytes: &[u8], off: u64) -> Result<DecodedX86Insn> {
 
     let instr = if op == 0x0F {
         decode_0f(pfx, &mut c)?
+    } else if op == 0xC4 || op == 0xC5 {
+        decode_vex(pfx, op == 0xC4, &mut c, off)?
     } else if op < 0x40 && (op % 8) < 6 {
         let alu_op = AluOp::from_bits3(op >> 3);
         match op % 8 {

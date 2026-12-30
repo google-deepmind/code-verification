@@ -331,6 +331,8 @@ theorem panic_with_hook_banner_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
     (hplEx : PanicHookExtraPlacement pl) (hctxPh : ctx ⊢ PanicHookLoadedCtx pl)
     (hctxRt : ctx ⊢ RuntimeLoadedCtx pl) (hctxEx : ctx ⊢ PanicHookExtraCtx pl)
     (htp : ctx ⊢ tpidrOwn .discarded tp)
+    (hmain : ctx ⊢ AtomSep.singleThreadMode)
+    (hlse_cpu : ctx ⊢ VerifiedLibraries.RustStd.lseFlagGuard lseFlag)
     (his_zero : AbiCallOk onExit (pl.symAddr isZeroSlowPathSym) ctx
       (isZeroSlowPathSpec tp .full 1#64))
     (hvtable_40 : ctx ⊢ ⌜(payVtable + 40#64).toNat % 8 = 0⌝ ∗
@@ -393,7 +395,7 @@ theorem panic_with_hook_banner_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
   have hcode_tp : ctx_tp ⊢ CodeAtomLoaded rNvNtCsiKaSbYLw9fL_3std9panicking15panic_with_hookAtom pl :=
     Entails.trans (sepConj_elim_left ctx _) hcode
   have hinc := AbiCallOk.mono_ctx (ctx' := ctx_tp) (sepConj_elim_left ctx _)
-    (panic_count_increase_sym_ok (onExit := onExit) tp dqLse lseFlag hplPh hplRt hplEx hctxPh hctxRt)
+    (panic_count_increase_sym_ok (onExit := onExit) tp dqLse lseFlag hplPh hplRt hplEx hctxPh hctxRt hlse_cpu)
   sym_call hinc; refine reaches_drop_ctx_ro ?_; refine reaches_pure_4th fun hw0_inc => ?_
   sym_steps 2; rw [and32_ff_eq_two hw0_inc]; sym_branch hbne_inc <;> try (exfalso; simp at hbne_inc; done)
   dsimp only [ptsToU32, ptsToU64, ptsToU8]; sym_steps 3
@@ -403,7 +405,7 @@ theorem panic_with_hook_banner_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
   sym_steps 4
   rw [show pl.symAddr "_RNvNtCsiKaSbYLw9fL_3std9panicking4HOOK" =
     pl.atomAddr rNvNtCsiKaSbYLw9fL_3std9panicking4HOOKAtom.id from hplPh.sym_ph_15]
-  have hcas4 := AbiCallOk.mono_ctx hcas4_code
+  have hcas4 := AbiCallOk.mono_ctx (VerifiedLibraries.RustStd.ctx_with_lseFlagGuard hcas4_code hlse_cpu)
     (aarch64_cas4_acq_sym_ok (onExit := onExit) dqLse lseFlag 0#32 hplEx.sym_cas4_acq)
   dsimp only [aarch64Cas4AcqSpec, ptsToU8, ptsToU32] at hcas4; sym_call hcas4
   (conv => arg 3; rw [show (if (0#32 == BitVec.truncate 32
@@ -447,12 +449,12 @@ theorem panic_with_hook_banner_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
     have hdh := default_hook_sym_ok (onExit := onExit) tp ((rb.sp - 144#64) + 48#64) payPtr
       anyVtable locPtr filePtr msgPtr envpPtr fieldOff .full dqLse dqPtr dqNull .full .full .full
       .full .full mdq lseFlag poisonByte fileBytes msgBytes [] line col h381_ne0 hplPh hplEx
-      hctxPh hctxEx htp his_zero (hpay_as_str msgPtr)
+      hctxPh hctxEx htp (Entails.trans hmain AtomSep.singleThreadMode_to_isMainThread) hlse_cpu his_zero (hpay_as_str msgPtr)
     dsimp only [defaultHookSpec, hookLockGlobals, ptsToU64, ptsToU32, ptsToU8] at hdh
     rw [bv_add_add_c (rb.sp - 144#64) 48#64 8#64 56#64,
         bv_add_add_c (rb.sp - 144#64) 48#64 25#64 73#64, List.nil_append] at hdh
     sym_call hdh; sym_step
-    have hu59 := outlined_59_rwlock_unlock_ok (onExit := onExit) dqLse lseFlag hplPh hctxPh
+    have hu59 := outlined_59_rwlock_unlock_ok (onExit := onExit) dqLse lseFlag hplPh hctxPh hlse_cpu
     dsimp only [outlined59UnlockSpec, ptsToU8, ptsToU32] at hu59
     rw [show pl.symAddr "_RNvNtCsiKaSbYLw9fL_3std9panicking4HOOK" =
       pl.atomAddr rNvNtCsiKaSbYLw9fL_3std9panicking4HOOKAtom.id from hplPh.sym_ph_15] at hu59
@@ -466,10 +468,13 @@ theorem panic_with_hook_banner_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
     sym_steps 2
     have hctx_abort : ctx ⊢ RustStdPanicAbortCtx pl :=
       Entails.trans hctxRt (by unfold RuntimeLoadedCtx; sep_cancel)
-    have hrp := AbiCallOk.mono_ctx (ctx' := ctx_tp) (sepConj_elim_left ctx _)
+    let ctx_ab := ctx ∗ AtomSep.singleThreadMode ∗ tpidrOwn .discarded tp
+    have hcode_ab : ctx_ab ⊢ CodeAtomLoaded rNvNtCsiKaSbYLw9fL_3std9panicking15panic_with_hookAtom pl :=
+      Entails.trans (sepConj_elim_left ctx _) hcode
+    have hrp := AbiCallOk.mono_ctx (ctx' := ctx_ab) (sepConj_elim_left ctx _)
       (rust_panic_ok_of_ctx (onExit := onExit) hplRt.panicAbort hctx_abort tp dqTid dqFs acts mask
         outBytes (panicBannerBytes fileBytes line col msgBytes) entries)
-    dsimp only [rustPanicSpec, sigabrtAbortPre, ptsToU32] at hrp; refine reaches_with_pers htp ?_
+    dsimp only [rustPanicSpec, sigabrtAbortPre, ptsToU32] at hrp; refine reaches_with_pers htp ?_; refine reaches_with_pers hmain ?_
     let AbortRes := pwhAbortTail tp dqTid dqFs outBytes acts mask entries ∗
       stderrStream (panicBannerBytes fileBytes line col msgBytes)
     refine reaches_ent_sub (A := AbortRes)
@@ -479,7 +484,7 @@ theorem panic_with_hook_banner_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
                    stderr := panicBannerBytes fileBytes line col msgBytes, fs := fs })⌝ ∗ AbortRes)
       (by dsimp only [AbortRes]; sep_cancel; exact Entails.rfl)
       (pure_sepConj_intro_left ⟨hact, hmask, fun fs hfs => hban.symm ▸ hexit fs hfs⟩ Entails.rfl) ?_
-    dsimp only [AbortRes, pwhAbortTail, ptsToU32]; sym_call hrp; refine reaches_drop_ctx_ro ?_
+    dsimp only [AbortRes, pwhAbortTail, ptsToU32]; sym_call hrp; refine reaches_drop_ctx_ro (reaches_drop_ctx_ro ?_)
     apply Reaches.assert_pure (φ := False) (by sep_frame); exact False.elim
 
 /-- Exact-banner `SIGABRT` abort precondition for `panic_fmt` (`StaticStrPayload`). -/
@@ -668,7 +673,9 @@ private theorem panic_const_closure0_banner_ok {onExit : ProcessOutcome → Prop
     (hctxRt : ctx ⊢ RuntimeLoadedCtx pl) (hctxEx : ctx ⊢ PanicHookExtraCtx pl)
     (htp : ctx ⊢ tpidrOwn .discarded tp)
     (htid : ctx ⊢ ptsToU32 (tp - 0xa8#64) .discarded 1#32)
+    (hmain : ctx ⊢ AtomSep.singleThreadMode)
     (hlse : ctx ⊢ ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag)
+    (hlse_cpu : ctx ⊢ VerifiedLibraries.RustStd.lseFlagGuard lseFlag)
     (henv : ctx ⊢ EmptyEnviron pl .discarded .discarded envpPtr)
     (his_zero : AbiCallOk onExit (pl.symAddr isZeroSlowPathSym) ctx
       (isZeroSlowPathSpec tp .full 1#64)) :
@@ -745,7 +752,7 @@ private theorem panic_const_closure0_banner_ok {onExit : ProcessOutcome → Prop
       .discarded .discarded .discarded .discarded dqFs .discarded lseFlag 0#8
       fileBytes msgAtom.bytes outBytes banner line col acts mask entries
       (staticPayPre (rb.sp - 64#64) (pl.atomAddr msgAtom.id) msgAtom.bytes)
-      hban h381_ne0 hplPh hplRt hplEx hctxPh hctxRt hctxEx htp his_zero hvt40
+      hban h381_ne0 hplPh hplRt hplEx hctxPh hctxRt hctxEx htp hmain hlse_cpu his_zero hvt40
       (static_pay_get_ok (rb.sp - 64#64) (pl.atomAddr msgAtom.id) msgAtom.bytes hmsg_bnd hctxEx)
       (fun mp => payload_as_str_static_sym_ok (rb.sp - 64#64) mp _ .full hplPh hctxPh hctxEx)
     let ctx_hk := ctx ∗ ptsToU32 (tp - 0xa8#64) .discarded 1#32 ∗
@@ -774,7 +781,9 @@ theorem panic_fmt_static_banner_ok {onExit : ProcessOutcome → Prop} {pl : Link
     (hctxRt : ctx ⊢ RuntimeLoadedCtx pl) (hctxEx : ctx ⊢ PanicHookExtraCtx pl)
     (htp : ctx ⊢ tpidrOwn .discarded tp)
     (htid : ctx ⊢ ptsToU32 (tp - 0xa8#64) .discarded 1#32)
+    (hmain : ctx ⊢ AtomSep.singleThreadMode)
     (hlse : ctx ⊢ ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag)
+    (hlse_cpu : ctx ⊢ VerifiedLibraries.RustStd.lseFlagGuard lseFlag)
     (henv : ctx ⊢ EmptyEnviron pl .discarded .discarded envpPtr)
     (his_zero : AbiCallOk onExit (pl.symAddr isZeroSlowPathSym) ctx
       (isZeroSlowPathSpec tp .full 1#64)) :
@@ -788,7 +797,7 @@ theorem panic_fmt_static_banner_ok {onExit : ProcessOutcome → Prop} {pl : Link
     hplRt hctxRt
     (panic_const_closure0_banner_ok msgAtom tp envpPtr locPtr lseFlag fileBytes banner line col
       hban hro_msg hmsg_rel hmsg_lt hmsg_sz h381_ne0 hplPh hplRt hplEx hctxPh hctxRt hctxEx
-      htp htid hlse henv his_zero)
+      htp htid hmain hlse hlse_cpu henv his_zero)
 
 /-- Top-level banner-unrestricted `core::panicking::panic_fmt` contract for any inline static
 string (`a0 = pl.atomAddr msgAtom.id`, `a1 = 2 * msgAtom.bytes.length + 1`, `locPtr` holding
@@ -805,7 +814,9 @@ theorem panic_fmt_static_any_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
     (hctxRt : ctx ⊢ RuntimeLoadedCtx pl) (hctxEx : ctx ⊢ PanicHookExtraCtx pl)
     (htp : ctx ⊢ tpidrOwn .discarded tp)
     (htid : ctx ⊢ ptsToU32 (tp - 0xa8#64) .discarded 1#32)
+    (hmain : ctx ⊢ AtomSep.singleThreadMode)
     (hlse : ctx ⊢ ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag)
+    (hlse_cpu : ctx ⊢ VerifiedLibraries.RustStd.lseFlagGuard lseFlag)
     (henv : ctx ⊢ EmptyEnviron pl .discarded .discarded envpPtr)
     (his_zero : AbiCallOk onExit (pl.symAddr isZeroSlowPathSym) ctx
       (isZeroSlowPathSpec tp .full 1#64)) :
@@ -829,7 +840,7 @@ theorem panic_fmt_static_any_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
     (panic_fmt_static_banner_ok msgAtom tp envpPtr locPtr lseFlag fileBytes
       (panicBannerBytes fileBytes line col msgAtom.bytes) line col rfl
       hro_msg hmsg_rel hmsg_lt hmsg_sz h381_ne0 hplPh hplRt hplEx hctxPh hctxRt hctxEx
-      htp htid hlse henv his_zero)
+      htp htid hmain hlse hlse_cpu henv his_zero)
   · dsimp only [panicFmtArgsSpec]
     exact AtomSep.sepConj_mono Entails.rfl (AtomSep.sepConj_mono Entails.rfl hent)
   · exact Entails.rfl

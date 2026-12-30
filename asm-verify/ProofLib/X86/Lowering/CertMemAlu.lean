@@ -185,11 +185,13 @@ theorem step_mem_write_ptsTo_writeBytes {cfg : X86.RunCfg} {pc nextPc addr : Bit
       res.state.mem = s.mem.writeBytes addr bsNew ∧ res.state.fsBase = s.fsBase ∧
       res.state.gsBase = s.gsBase ∧ res.state.os = s.os ∧ res.undefGpr = 0#16 ∧
       res.undefFlags = X86.RFlagsMask.none)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : X86.isLdmxcsr inst = false := by rfl) :
     X86.Reaches cfg pc (X86.codeAt pc bs ∗ X86.regsOwn rb ∗ X86.ptsTo addr .full bsOld)
       (fun pc' => ⌜pc' = nextPc⌝ ∗ X86.regsOwn rb' ∗ X86.ptsTo addr .full bsNew) := by
   refine reaches_strip_agreeExcept (X86.Reaches.step_mem_write_ptsTo (rb' := rb')
-    hext hpos hle15 hdec hlen (fun s h1 h2 h3 h4 h5 h6 => ?_) hdet)
+    hext hpos hle15 hdec hlen (fun s h1 h2 h3 h4 h5 h6 => ?_) hdet hnoHi32 hnoLdmxcsr)
   obtain ⟨hs1, hs2, hs3, hmem, hs5, hs6, hs7, hs8, hs9⟩ := heval s h1 h2 h3 h4 h5 h6
   refine ⟨hs1, hs2, hs3, fun a => by rw [hmem, X86.mem_writeBytes_perm],
     fun a => by rw [hmem, X86.mem_writeBytes_anon],
@@ -437,7 +439,9 @@ theorem cert_l1_mem_rmw_undef {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A)
               ∃ env' : List Val,
                 (wpOps A ctx.lm ctx.envCtx ctx.v4Cfg ctx.ab ctx.onExit tailOps (oldV :: (pfxVals ++ env)) k ⊢ k env') ∧
                 x86EnvAgrees locMap' env' rbFinal)))
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : X86.isLdmxcsr inst = false := by rfl) :
     X86L1StepSimG ctx (X86.codeAt pc bs) pc guard
       (fun pc' _ _ => pc' = pc + BitVec.ofNat 64 bs.length) locMap locMap'
       (pfxOps ++ (.rmwAtm rop mw ord vAddr vVal :: tailOps)) := by
@@ -483,7 +487,7 @@ theorem cert_l1_mem_rmw_undef {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A)
       (fun pc' => ⌜pc' = pc + BitVec.ofNat 64 bs.length⌝ ∗
         (∃ₛ rbFinal : X86Regs, ⌜X86Regs.agreeExcept ug uf rb' rbFinal⌝ ∗ X86.regsOwn rbFinal) ∗
         X86.ptsTo addr .full nextBs) := by
-    refine X86.Reaches.step_mem_write_ptsTo (rb' := rb') hext hpos hle15 hdec hLenEq (fun s h1 h2 h3 h4 h5 h6 => ?_) hdet
+    refine X86.Reaches.step_mem_write_ptsTo (rb' := rb') hext hpos hle15 hdec hLenEq (fun s h1 h2 h3 h4 h5 h6 => ?_) hdet hnoHi32 hnoLdmxcsr
     obtain ⟨hs1, hs2, hs3, hmem, hs5, hs6, hs7, hs8, hs9⟩ := hEval s h1 h2 h3 h4 h5 h6
     exact ⟨hs1, hs2, hs3, fun a => by rw [hmem, X86.mem_writeBytes_perm],
       fun a => by rw [hmem, X86.mem_writeBytes_anon],
@@ -565,7 +569,9 @@ theorem cert_l1_mem_cas_det {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A)
               res.undefGpr = 0#16 ∧ res.undefFlags = X86.RFlagsMask.none) ∧
             (wpOps A ctx.lm ctx.envCtx ctx.v4Cfg ctx.ab ctx.onExit tailOps (oldV :: (pfxVals ++ env)) k ⊢ k env') ∧
             x86EnvAgrees locMap' env' rb'))
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : X86.isLdmxcsr inst = false := by rfl) :
     X86L1StepSimG ctx (X86.codeAt pc bs) pc guard
       (fun pc' _ _ => pc' = pc + BitVec.ofNat 64 bs.length) locMap locMap'
       (pfxOps ++ (.casAtm mw .seqCst .seqCst vAddr vExp vDes :: tailOps)) := by
@@ -580,7 +586,7 @@ theorem cert_l1_mem_cas_det {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A)
     · rfl
   have hSmall : nextBs.length ≤ 2 ^ 64 := by
     rw [hLenEq, hlen]; cases mw <;> decide
-  exact ⟨rb', env', step_mem_write_ptsTo_writeBytes hext hpos hle15 hdec hLenEq hSmall hEval hdet, hTail, hag'⟩
+  exact ⟨rb', env', step_mem_write_ptsTo_writeBytes hext hpos hle15 hdec hLenEq hSmall hEval hdet hnoHi32 hnoLdmxcsr, hTail, hag'⟩
 
 end ProofLib.X86.Lowering
 

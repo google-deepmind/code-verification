@@ -1044,7 +1044,7 @@ private theorem execve_argv0_ptsTo {sp : BitVec 64} {inputs : ProcessInputs}
 theorem crt_elfRunsTo_of_carve_static
     {elfBytes : List (BitVec 8)} {img : ElfImage} {pl : LinkPlacement}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → X86.State → Prop}
+    {oom : ProcessInputs → MtState → Prop}
     {LoadedCtx WritableInit initCtx mainCtx : X86.SepProp}
     {initSpec : ProcessInputs → BitVec 64 → FnSpec}
     {mainSpec : ProcessInputs → BitVec 64 → FnSpec}
@@ -1071,10 +1071,10 @@ theorem crt_elfRunsTo_of_carve_static
     (hInitCc : ∀ inputs sp, (initSpec inputs sp).cc = sysv6Cc)
     (hMainCc : ∀ inputs sp, (mainSpec inputs sp).cc = sysv6Cc)
     (hInit : ∀ inputs sp, pre inputs →
-      FnSpecAt (pureMemCfg (post inputs) (oom inputs) (fun _ => False))
+      FnSpecAt (pureMemCfg (post inputs) (fun s => oom inputs (MtState.ofSingle s)) (fun _ => False))
         (pl.symAddr "__init_libc") initCtx (initSpec inputs sp))
     (hMain : ∀ inputs sp, pre inputs →
-      FnSpecAt (pureMemCfg (post inputs) (oom inputs) (fun _ => False))
+      FnSpecAt (pureMemCfg (post inputs) (fun s => oom inputs (MtState.ofSingle s)) (fun _ => False))
         (pl.symAddr "main") mainCtx (mainSpec inputs sp))
     (hInitPre : ∀ inputs sp argv0, pre inputs →
       let argc32 : BitVec 32 := BitVec.ofNat 32 inputs.argv.length
@@ -1114,9 +1114,12 @@ theorem crt_elfRunsTo_of_carve_static
           ⌜∀ fs : AsmCore.FsState, fs.entries = entries' →
             post inputs { exitCode := (retCode.truncate 32).signExtend 64 &&& 0xff#64
                           signal := none, stdout := out', stderr := err', fs := fs }⌝ ∗
-          X86.stdoutOwn out' ∗ X86.stderrOwn err' ∗ X86.fsOwn qFs' entries') :
+          X86.stdoutOwn out' ∗ X86.stderrOwn err' ∗ X86.fsOwn qFs' entries')
+    (hOom : ∀ inputs sf ctid, sf.status = .OutOfMemory →
+      oom inputs (MtState.ofSingle sf) → oom inputs (singleThreadMs sf ctid) := by exact fun _ _ _ _ h => h) :
     ElfRunsTo elfBytes pre post oom X86.Program.pureMem := by
   refine elfRunsTo_of_carve_static hparse hentry hphdr hphent hphnum hbrk hvalid hcarve ?_
+    (hOom := hOom)
   intro _ inputs s0 hpre hs0
   let sp := s0.regs.get .rsp
   let cap := sp.toNat - execveStackBaseNat inputs
@@ -1150,7 +1153,8 @@ theorem crt_elfRunsTo_of_carve_static
     exact X86.sepConj_elim_right _ _
   refine X86.Reaches.mono_pre (by sep_perm : _ ⊢ (StackBelow sp cap ∗ _)) ?_
   refine X86.Reaches.mono_pre (X86.sepConj_mono_left _ hStack) ?_
-  have hStart := start_terminates (onExit := post inputs) (oom := oom inputs) (onFault := fun _ => False)
+  have hStart := start_terminates (onExit := post inputs)
+    (oom := fun s => oom inputs (MtState.ofSingle s)) (onFault := fun _ => False)
     (pl := pl) (initCtx := initCtx) (mainCtx := mainCtx)
     (initSpec := initSpec inputs sp) (mainSpec := mainSpec inputs sp)
     (sp := sp) (argv0 := argv0) (argc32 := argc32) (cap := cap) (post := fun _ => ⌜False⌝)
@@ -1225,7 +1229,7 @@ private theorem crt_envp_eq_execveEnvpPtr {sp : BitVec 64} {inputs : ProcessInpu
 theorem crt_elfRunsTo_of_carve_static_full
     {elfBytes : List (BitVec 8)} {img : ElfImage} {pl : LinkPlacement}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → X86.State → Prop}
+    {oom : ProcessInputs → MtState → Prop}
     {LoadedCtx WritableInit MainWritableInit mainCtx : X86.SepProp}
     {mainSpec : ProcessInputs → BitVec 64 → FnSpec}
     {phdrVaddr : BitVec 64} {ePhnum : Nat} {phdrBytes : List (BitVec 8)}
@@ -1256,7 +1260,7 @@ theorem crt_elfRunsTo_of_carve_static_full
         sp.toNat - execveStackBaseNat inputs)
     (hMainCc : ∀ inputs sp, (mainSpec inputs sp).cc = sysv6Cc)
     (hMain : ∀ inputs sp, pre inputs →
-      FnSpecAt (pureMemCfg (post inputs) (oom inputs) (fun _ => False))
+      FnSpecAt (pureMemCfg (post inputs) (fun s => oom inputs (MtState.ofSingle s)) (fun _ => False))
         (pl.symAddr "main") mainCtx (mainSpec inputs sp))
     (hMainPre : ∀ inputs sp, pre inputs →
       let argc32 : BitVec 32 := BitVec.ofNat 32 inputs.argv.length
@@ -1285,9 +1289,12 @@ theorem crt_elfRunsTo_of_carve_static_full
           ⌜∀ fs : AsmCore.FsState, fs.entries = entries' →
             post inputs { exitCode := (retCode.truncate 32).signExtend 64 &&& 0xff#64
                           signal := none, stdout := out', stderr := err', fs := fs }⌝ ∗
-          X86.stdoutOwn out' ∗ X86.stderrOwn err' ∗ X86.fsOwn qFs' entries') :
+          X86.stdoutOwn out' ∗ X86.stderrOwn err' ∗ X86.fsOwn qFs' entries')
+    (hOom : ∀ inputs sf ctid, sf.status = .OutOfMemory →
+      oom inputs (MtState.ofSingle sf) → oom inputs (singleThreadMs sf ctid) := by exact fun _ _ _ _ h => h) :
     ElfRunsTo elfBytes pre post oom X86.Program.pureMem := by
   refine elfRunsTo_of_carve_static hparse hentry hphdr hphent hphnum hbrk hvalid hcarve ?_
+    (hOom := hOom)
   intro _ inputs s0 hpre hs0
   let sp := s0.regs.get .rsp
   let cap := sp.toNat - execveStackBaseNat inputs
@@ -1326,10 +1333,11 @@ theorem crt_elfRunsTo_of_carve_static_full
     exact X86.sepConj_elim_right _ _
   refine X86.Reaches.mono_pre (by sep_perm : _ ⊢ (StackBelow sp cap ∗ _)) ?_
   refine X86.Reaches.mono_pre (X86.sepConj_mono_left _ hStack) ?_
-  have hInitFn : FnSpecAt (pureMemCfg (post inputs) (oom inputs) (fun _ => False))
+  have hInitFn : FnSpecAt (pureMemCfg (post inputs) (fun s => oom inputs (MtState.ofSingle s)) (fun _ => False))
       (pl.symAddr "__init_libc") (initLibcCodeBundle pl) initS :=
     FnSpec.frame F (init_libc_fnSpecAt hplTls sp inputs phdrVaddr ePhnum (pl.atomAddr startAtomId) phdrBytes 0#64)
-  have hStart := start_terminates (onExit := post inputs) (oom := oom inputs) (onFault := fun _ => False)
+  have hStart := start_terminates (onExit := post inputs)
+    (oom := fun s => oom inputs (MtState.ofSingle s)) (onFault := fun _ => False)
     (pl := pl) (initCtx := initLibcCodeBundle pl) (mainCtx := mainCtx)
     (initSpec := initS) (mainSpec := mainSpec inputs sp)
     (sp := sp) (argv0 := execveArgv0 inputs) (argc32 := argc32) (cap := cap) (post := fun _ => ⌜False⌝)

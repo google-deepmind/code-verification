@@ -106,7 +106,7 @@ def resolveDirFd (fs : FsState) (rawDfd : BitVec 32) : FsResolve (InodeId × Opt
           if inode.content == .dir then .ok (desc.ino, fs.tree.pathOf desc.ino)
           else .errno ENOTDIR
         | none => .errno ENOTDIR
-      | .localFile | .memfd | .stdio | .socket _ | .devUrandom => .errno ENOTDIR
+      | .localFile | .memfd | .stdio | .socket _ | .devUrandom | .eventfd _ | .epoll _ | .pipeEnd _ _ => .errno ENOTDIR
       | .custom _ => .trap "unmodeled custom dirfd"
 
 /-- Resolve `rawPath` relative to `rawDfd` against `fs` (`fs/namei.c` `path_lookupat` /

@@ -315,13 +315,20 @@ theorem spqr_once_call_unpacked_sym_ok {onExit : ProcessOutcome → Prop} {pl : 
                 ptsToU64 (pl.atomAddr storageAtom.id + 8#64) .full (pl.atomAddr initAtom.id) ∗
                 ptsToU32 (pl.atomAddr storageAtom.id + 16#64) .full
                   VerifiedLibraries.RustStd.Pure.ONCE_COMPLETE ∗
-                ptsTo (pl.atomAddr storageAtom.id + 20#64) .full (List.replicate 4 0#8)) ∗
+                ptsTo (pl.atomAddr storageAtom.id + 20#64) .full (List.replicate 4 0#8) ∗
+                (if accelFlagByte hwcapVal = 1#8 then AtomSep.cpuPmull else AtomSep.emp)) ∗
               hwcapPost))
         rbNorm)
     refine pure_sepConj_intro_left hcs ?_
     have hpure_out :
         (pl.atomAddr storageAtom.id).toNat % 8 = 0 ∧
           (pl.atomAddr storageAtom.id).toNat + 24 ≤ 2 ^ 48 := ⟨halign, hbnd⟩
+    have hpmull_branch :
+        ctx ⊢ (if accelFlagByte hwcapVal = 1#8 then AtomSep.cpuPmull else AtomSep.emp) := by
+      split_ifs with h
+      · exact hdeps.pmull_ok h
+      · sep_cancel
+    sep_rw [hpmull_branch]
     sep_cancel
 
 /-! ## 2. Accelerated NEON `PMULL` Leaf: `accelerated::mul2_unreduced` -/
@@ -500,8 +507,11 @@ private theorem polyMul64_packed_eq (a b1 b2 : BitVec 16) :
 /-- Atom-level `AbiCallOk` for `spqr::encoding::gf::accelerated::mul2_unreduced` (`0-sorry`). -/
 theorem gf16_mul2_unreduced_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
-    (hcode : ctx ⊢ CodeAtomLoaded gf16Mul2UnreducedAtom pl) :
+    (hcode : ctx ⊢ CodeAtomLoaded gf16Mul2UnreducedAtom pl)
+    (hpmull : ctx ⊢ AtomSep.cpuPmull) :
     AbiCallOk onExit (pl.atomAddr gf16Mul2UnreducedAtom.id) ctx gf16Mul2UnreducedSpec := by
+  refine AbiCallOk.mono_ctx
+    (Entails.trans (Entails.of_eq (pers_dup ctx)) (AtomSep.sepConj_mono hcode hpmull)) ?_
   apply AbiCallOk.of_exact_stack
   intro rb _hsp
   dsimp only [gf16Mul2UnreducedSpec]

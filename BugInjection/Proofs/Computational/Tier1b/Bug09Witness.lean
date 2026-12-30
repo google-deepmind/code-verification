@@ -1068,10 +1068,9 @@ private theorem cliExecEval_ne_exit1_of_hrm_ok
       | .panic => .aborted | .err => .exited 1 [] fs_err
       | .ok (pt, c1, c2, c3, c4, c5, c6) =>
         .exited 0 pt (CryptoVerification.SignalSession.fsView
-          { fs0 with
-            tree := LibsignalBinary.Proofs.Cli.MainExecDefs.commitStoresTree fs0.tree
+          (fs0.setTree (LibsignalBinary.Proofs.Cli.MainExecDefs.commitStoresTree fs0.tree
               { identityOwn := c1, identityPeers := c2, kyberOneTime := c3,
-                kyberLastResort := c4, oneTime := c5, sessions := c6 } }))
+                kyberLastResort := c4, oneTime := c5, sessions := c6 }))))
     (h2 : e = .ok (pt, c1, c2, c3, c4, c5, c6)) :
     o ≠ .exited 1 [] fs_exp := by
   subst h2; rw [h1]; intro hEq; injection hEq with hc; exact absurd hc (by decide)

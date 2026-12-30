@@ -13,6 +13,7 @@ public import ProofLib.Arm64
 public import GeneratedLean.CryptoAtoms -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.Curve25519.Field51Base
 import ProofLib.Arm64.V5
+import LibsignalBinary.Proofs.Common.FastSep
 import LibsignalBinary.Proofs.Crypto.Curve25519.SubtleCtEq
 import LibsignalBinary.Proofs.Crypto.Curve25519.Scalar52Base
 import LibsignalBinary.Proofs.Crypto.Curve25519.ScalarPackBase
@@ -45,7 +46,8 @@ open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open AtomSep.ABI.V2 (AtomVeneersLoaded atomVeneersLoaded_of_relocs)
 open ProofLib.V4 (AllocaId Val Op Term evalBinOp evalOvfPred evalAdc wpOps wpBlockTerm envGetList)
 open ProofLib.Core.V5 (wpProgCall)
-open ProofLib.Arm64.V4 (arm64V4Arch Arm64EnvCtx Arm64AtomCalleeDesc Arm64DataRefDesc)
+open ProofLib.Arm64.V4 (arm64V4Arch Arm64EnvCtx Arm64AtomCalleeDesc Arm64DataRefDesc
+  arm64AtomBridge_abiLowerSoundTermNoTpidrWith)
 open ProofLib.Arm64.V5 (Arm64ExtCallee abiCallOk_of_midFn_ext_sret_first
   arm64ProgLinked_midFn_ext abiCallOk_of_wpProgCall_gpr aapcs64GprVals matchGprList)
 open VerifiedLibraries.Common (edOrderL leBytesToNat natToLeBytes)
@@ -77,11 +79,13 @@ open LibsignalBinary.Generated.Crypto (
   cst16_off480Atom cst16_off490Atom cst16_off4a0Atom cst16_off4b0Atom
   cst16_off4c0Atom)
 open GeneratedLean.VDec.C25519V5ScalarReduceDecomp (
-  c25519ScalarReduce_ccTable c25519ScalarReduce_hints c25519ScalarReduce_l2
-  c25519ScalarReduce_lowerSoundWith)
+  c25519ScalarReduce_cc c25519ScalarReduce_ccTable c25519ScalarReduce_hints c25519ScalarReduce_l1
+  c25519ScalarReduce_atom_ok c25519ScalarReduce_no_tpidr)
 open GeneratedLean.VDec.C25519V5ScalarFromBytesModOrderDecomp (
-  c25519ScalarFromBytesModOrder_ccTable c25519ScalarFromBytesModOrder_hints
-  c25519ScalarFromBytesModOrder_l2 c25519ScalarFromBytesModOrder_lowerSoundWith)
+  c25519ScalarFromBytesModOrder_cc c25519ScalarFromBytesModOrder_ccTable
+  c25519ScalarFromBytesModOrder_hints c25519ScalarFromBytesModOrder_l1
+  c25519ScalarFromBytesModOrder_atom_ok c25519ScalarFromBytesModOrder_no_tpidr)
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 /-! ## 1. Exported Symbol Names, Placement, Loaded Context, & `AbiSpec`s -/
 
@@ -250,30 +254,50 @@ private theorem v5_pair128_mul_const_lt {hi lo x c : BitVec 64} {cN : Nat}
   have := Nat.div_add_mod (x.toNat * c.toNat) (2 ^ 64)
   omega
 
+private theorem v5_adc_nat {P hi1 lo1 hi2 lo2 : Nat}
+    (hlo1 : lo1 < P) (hlo2 : lo2 < P) (h1P : 1 < P)
+    (hsum : hi1 * P + lo1 + (hi2 * P + lo2) < P * P) :
+    (if P ≤ lo1 + lo2 then ((hi1 + hi2) % P + 1 % P) % P else ((hi1 + hi2) % P + 0 % P) % P) * P +
+      (lo1 + lo2) % P =
+    (hi1 * P + lo1) + (hi2 * P + lo2) := by
+  by_cases hc : P ≤ lo1 + lo2
+  · simp only [hc, ↓reduceIte]
+    have hcarry : hi1 + hi2 + 1 < P := by
+      have hm : (hi1 + hi2 + 1) * P ≤ hi1 * P + lo1 + (hi2 * P + lo2) := by
+        rw [Nat.add_mul, Nat.add_mul, Nat.one_mul]; omega
+      exact Nat.lt_of_mul_lt_mul_right (Nat.lt_of_le_of_lt hm hsum)
+    rw [Nat.mod_eq_of_lt h1P, Nat.mod_eq_of_lt (by omega : hi1 + hi2 < P),
+      Nat.mod_eq_of_lt hcarry, Nat.mod_eq_sub_mod hc,
+      Nat.mod_eq_of_lt (by omega : lo1 + lo2 - P < P),
+      Nat.add_mul, Nat.add_mul, Nat.one_mul]
+    omega
+  · simp only [hc, ↓reduceIte]
+    have hcarry : hi1 + hi2 < P := by
+      have hm : (hi1 + hi2) * P ≤ hi1 * P + lo1 + (hi2 * P + lo2) := by
+        rw [Nat.add_mul]; omega
+      exact Nat.lt_of_mul_lt_mul_right (Nat.lt_of_le_of_lt hm hsum)
+    rw [Nat.zero_mod, Nat.add_zero, Nat.mod_eq_of_lt hcarry, Nat.mod_eq_of_lt hcarry,
+      Nat.mod_eq_of_lt (by omega : lo1 + lo2 < P), Nat.add_mul]
+    omega
+
 private theorem v5_adc_step_lt {hi lo hi1 lo1 hi2 lo2 : BitVec 64} {A B M1 M2 : Nat}
     (h1 : pair128 hi1 lo1 = A) (h2 : pair128 hi2 lo2 = B)
     (hb1 : A < M1) (hb2 : B < M2) (hm : M1 + M2 ≤ 2 ^ 128 := by decide +kernel)
     (hhi : hi = evalAdc .w64 hi1 hi2 (evalOvfPred .addU .w64 lo1 lo2))
     (hlo : lo = lo1 + lo2) :
     pair128 hi lo = A + B ∧ A + B < M1 + M2 := by
-  have hsum : pair128 hi1 lo1 + pair128 hi2 lo2 < 2 ^ 128 := by omega
-  refine ⟨?_, by omega⟩
+  have hAB : A + B < M1 + M2 := Nat.add_lt_add hb1 hb2
+  have hsum : pair128 hi1 lo1 + pair128 hi2 lo2 < 2 ^ 64 * 2 ^ 64 := by
+    rw [h1, h2]; exact Nat.lt_of_lt_of_le hAB hm
+  refine ⟨?_, hAB⟩
   rw [hhi, hlo, ← h1, ← h2]
   dsimp only [pair128, evalAdc, evalOvfPred, ProofLib.V4.W.bits] at hsum ⊢
-  rw [BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_ofNat]
-  have hlo1 := lo1.isLt; have hlo2 := lo2.isLt
-  have hhi1 := hi1.isLt; have hhi2 := hi2.isLt
+  have hres := v5_adc_nat lo1.isLt lo2.isLt (by decide) hsum
   by_cases hc : 2 ^ 64 ≤ lo1.toNat + lo2.toNat
-  · simp only [decide_eq_true hc, ↓reduceIte]
-    have h1m : (lo1.toNat + lo2.toNat) % 2 ^ 64 = lo1.toNat + lo2.toNat - 2 ^ 64 := by omega
-    have h2m : (hi1.toNat + hi2.toNat) % 2 ^ 64 = hi1.toNat + hi2.toNat := by omega
-    have h3m : (hi1.toNat + hi2.toNat + 1 % 2 ^ 64) % 2 ^ 64 = hi1.toNat + hi2.toNat + 1 := by omega
-    omega
-  · simp only [decide_eq_false hc, Bool.false_eq_true, ↓reduceIte]
-    have h1m : (lo1.toNat + lo2.toNat) % 2 ^ 64 = lo1.toNat + lo2.toNat := by omega
-    have h2m : (hi1.toNat + hi2.toNat) % 2 ^ 64 = hi1.toNat + hi2.toNat := by omega
-    have h3m : (hi1.toNat + hi2.toNat + 0 % 2 ^ 64) % 2 ^ 64 = hi1.toNat + hi2.toNat := by omega
-    omega
+  · simp only [hc, decide_true, ↓reduceIte, BitVec.toNat_add, BitVec.toNat_ofNat] at hres ⊢
+    exact hres
+  · simp only [hc, decide_false, Bool.false_eq_true, ↓reduceIte, BitVec.toNat_add, BitVec.toNat_ofNat] at hres ⊢
+    exact hres
 
 private theorem v5_adc_step_cross_lt {hi lo hi1 lo1 hi2 lo2 : BitVec 64} {A B M1 M2 : Nat}
     (h1 : pair128 hi2 lo1 = A) (h2 : pair128 hi1 lo2 = B)
@@ -646,14 +670,14 @@ private theorem reduce_blk5_6_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
                           ⌜(ab 0).toNat + 80 ≤ 2 ^ 64⌝ ∗ emp ⊢
     wpBlockTerm
       (ProofLib.Core.V5.progArch arm64V4Arch .erased
-        (Arm64ExtCallee.progOf 14 0 c25519ScalarReduce_l2
+        (Arm64ExtCallee.progOf 14 0 c25519ScalarReduce_l1
           (ProofLib.Arm64.V4.FrameChunksAbLayout c25519ScalarReduce_hints.frameSize c25519ScalarReduce_hints.chunks))
         (Arm64ExtCallee.envCtxOf 14 (pl.atomAddr redAtom.id) callees (reduceRoSymAddr pl)) {} fun o _ => onExit o)
       .erased (Arm64ExtCallee.envCtxOf 14 (pl.atomAddr redAtom.id) callees (reduceRoSymAddr pl)) {}
-      c25519ScalarReduce_l2 ab
-      (fun rets => |==> (ProofLib.Core.V5.midAllocaRes AtomSep.IPM.instIpmLogicAtomSep c25519ScalarReduce_l2.allocas ab ∗
+      c25519ScalarReduce_l1 ab
+      (fun rets => |==> (ProofLib.Core.V5.midAllocaRes AtomSep.IPM.instIpmLogicAtomSep c25519ScalarReduce_l1.allocas ab ∗
         matchGprList 0 rets fun _ => ptsTo a1 dq bs ∗ ptsTo a0 .full (natToLeBytes 32 (leBytesToNat bs % edOrderL))))
-      (fun rets => |==> (ProofLib.Core.V5.midAllocaRes AtomSep.IPM.instIpmLogicAtomSep c25519ScalarReduce_l2.allocas ab ∗
+      (fun rets => |==> (ProofLib.Core.V5.midAllocaRes AtomSep.IPM.instIpmLogicAtomSep c25519ScalarReduce_l1.allocas ab ∗
         matchGprList 0 rets fun _ => ptsTo a1 dq bs ∗ ptsTo a0 .full (natToLeBytes 32 (leBytesToNat bs % edOrderL))))
       (fun o _ => onExit o) 5
       [Val.int .w64 (evalAdc .w64 c7a_hi q6_hi (evalOvfPred .addU .w64 c7a_lo q6_lo)),
@@ -712,7 +736,7 @@ private theorem reduce_blk5_6_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
   rw [hOutSplit]
   have hRo : ∀ k : ProofLib.V4.SymId, k ≠ 14 → k ≠ 0 →
       (ProofLib.Core.V5.progArch arm64V4Arch ProofLib.V4.LeakModel.erased
-        (Arm64ExtCallee.progOf 14 0 c25519ScalarReduce_l2
+        (Arm64ExtCallee.progOf 14 0 c25519ScalarReduce_l1
           (ProofLib.Arm64.V4.FrameChunksAbLayout c25519ScalarReduce_hints.frameSize c25519ScalarReduce_hints.chunks))
         (Arm64ExtCallee.envCtxOf 14 (pl.atomAddr redAtom.id) callees (reduceRoSymAddr pl))
         { } (fun o _ => onExit o)).symAddr
@@ -758,18 +782,7 @@ private theorem reduce_blk5_6_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
   prog_isa_raw; prog_pure_n 60
   rw [hro7]; prog_load; prog_pure_n 60
   prog_isa_raw
-  -- Enters Block 6 and steps through first two USHL/INS/DUP ops to sym 9 load
-  prog_steps_block
-  rw [hro9]; prog_load; prog_isa_raw; prog_pure_n 30
-  rw [hro8]; prog_load; prog_pure_n 20
-  rw [hro10]; prog_load; prog_isa_raw; prog_pure_n 20
-  rw [hro11]; prog_load; prog_pure_n 20
-  rw [hro12]; prog_load; prog_pure_n 20
-  rw [hro13]; prog_load
-  repeat prog_isa_raw
-  prog_pure_n 10; prog_load
-  repeat prog_isa_raw
-  prog_store; prog_pure_n 10; prog_store
+  -- Enters Block 6 and steps through all remaining NEON ops and stores (using `hro8..hro13`)
   prog_steps_block
   -- Reclaim stack frame and close 32-byte NEON output postcondition
   dsimp only [matchGprList, Val.encodeLE, Val.as128]
@@ -884,14 +897,14 @@ private theorem reduce_blk4_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
                           ⌜(ab 0).toNat + 80 ≤ 2 ^ 64⌝ ∗ emp ⊢
     wpBlockTerm
       (ProofLib.Core.V5.progArch arm64V4Arch .erased
-        (Arm64ExtCallee.progOf 14 0 c25519ScalarReduce_l2
+        (Arm64ExtCallee.progOf 14 0 c25519ScalarReduce_l1
           (ProofLib.Arm64.V4.FrameChunksAbLayout c25519ScalarReduce_hints.frameSize c25519ScalarReduce_hints.chunks))
         (Arm64ExtCallee.envCtxOf 14 (pl.atomAddr redAtom.id) callees (reduceRoSymAddr pl)) {} fun o _ => onExit o)
       .erased (Arm64ExtCallee.envCtxOf 14 (pl.atomAddr redAtom.id) callees (reduceRoSymAddr pl)) {}
-      c25519ScalarReduce_l2 ab
-      (fun rets => |==> (ProofLib.Core.V5.midAllocaRes AtomSep.IPM.instIpmLogicAtomSep c25519ScalarReduce_l2.allocas ab ∗
+      c25519ScalarReduce_l1 ab
+      (fun rets => |==> (ProofLib.Core.V5.midAllocaRes AtomSep.IPM.instIpmLogicAtomSep c25519ScalarReduce_l1.allocas ab ∗
         matchGprList 0 rets fun _ => ptsTo a1 dq bs ∗ ptsTo a0 .full (natToLeBytes 32 (leBytesToNat bs % edOrderL))))
-      (fun rets => |==> (ProofLib.Core.V5.midAllocaRes AtomSep.IPM.instIpmLogicAtomSep c25519ScalarReduce_l2.allocas ab ∗
+      (fun rets => |==> (ProofLib.Core.V5.midAllocaRes AtomSep.IPM.instIpmLogicAtomSep c25519ScalarReduce_l1.allocas ab ∗
         matchGprList 0 rets fun _ => ptsTo a1 dq bs ∗ ptsTo a0 .full (natToLeBytes 32 (leBytesToNat bs % edOrderL))))
       (fun o _ => onExit o) 4
       [Val.int .w64 p41_lo, Val.int .w64 1049714374468698#64, Val.int .w64 m32_lo,
@@ -923,7 +936,7 @@ private theorem reduce_blk4_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
   gen_adc c5_hi c5_lo hc5 bc5 hc5d (rfl : pair128 q4_hi q4_lo = _) bc5d hq4_lt c5d_hi q4_hi c5d_lo q4_lo
   gen_mul m42_hi m42_lo hm42 bm42 hn4_lt hL2_val n4 1367801#64
   -- Block 4: Col 6..7 -> load w3_16 -> Block 5
-  prog_load; prog_pure_n 60
+  prog_load; prog_pure_n 100
   gen_split52 u0 q5_hi q5_lo hu0_lt he5 hq5_lt hc5 bc5 c5_hi c5_lo
   have ⟨hm24, bm24⟩ := pair128_ubfx20_lsl44_lt hn2_eq.symm rfl rfl
   gen_adc c6a_hi c6a_lo hc6a bc6a hs6 hm24 bs6 bm24 s6_hi (w_n2 >>> 20 &&& 4294967295#64) s6_lo (w_n2 <<< 44)
@@ -1042,14 +1055,14 @@ private theorem reduce_blk3_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
                           ⌜(ab 0).toNat + 80 ≤ 2 ^ 64⌝ ∗ emp ⊢
     wpBlockTerm
       (ProofLib.Core.V5.progArch arm64V4Arch .erased
-        (Arm64ExtCallee.progOf 14 0 c25519ScalarReduce_l2
+        (Arm64ExtCallee.progOf 14 0 c25519ScalarReduce_l1
           (ProofLib.Arm64.V4.FrameChunksAbLayout c25519ScalarReduce_hints.frameSize c25519ScalarReduce_hints.chunks))
         (Arm64ExtCallee.envCtxOf 14 (pl.atomAddr redAtom.id) callees (reduceRoSymAddr pl)) {} fun o _ => onExit o)
       .erased (Arm64ExtCallee.envCtxOf 14 (pl.atomAddr redAtom.id) callees (reduceRoSymAddr pl)) {}
-      c25519ScalarReduce_l2 ab
-      (fun rets => |==> (ProofLib.Core.V5.midAllocaRes AtomSep.IPM.instIpmLogicAtomSep c25519ScalarReduce_l2.allocas ab ∗
+      c25519ScalarReduce_l1 ab
+      (fun rets => |==> (ProofLib.Core.V5.midAllocaRes AtomSep.IPM.instIpmLogicAtomSep c25519ScalarReduce_l1.allocas ab ∗
         matchGprList 0 rets fun _ => ptsTo a1 dq bs ∗ ptsTo a0 .full (natToLeBytes 32 (leBytesToNat bs % edOrderL))))
-      (fun rets => |==> (ProofLib.Core.V5.midAllocaRes AtomSep.IPM.instIpmLogicAtomSep c25519ScalarReduce_l2.allocas ab ∗
+      (fun rets => |==> (ProofLib.Core.V5.midAllocaRes AtomSep.IPM.instIpmLogicAtomSep c25519ScalarReduce_l1.allocas ab ∗
         matchGprList 0 rets fun _ => ptsTo a1 dq bs ∗ ptsTo a0 .full (natToLeBytes 32 (leBytesToNat bs % edOrderL))))
       (fun o _ => onExit o) 3
       [Val.int .w64 a.l2, Val.int .w64 c1_hi, Val.int .w64 c2b_lo,
@@ -1165,14 +1178,14 @@ private theorem reduce_blk2_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
                           ⌜(ab 0).toNat + 80 ≤ 2 ^ 64⌝ ∗ emp ⊢
     wpBlockTerm
       (ProofLib.Core.V5.progArch arm64V4Arch .erased
-        (Arm64ExtCallee.progOf 14 0 c25519ScalarReduce_l2
+        (Arm64ExtCallee.progOf 14 0 c25519ScalarReduce_l1
           (ProofLib.Arm64.V4.FrameChunksAbLayout c25519ScalarReduce_hints.frameSize c25519ScalarReduce_hints.chunks))
         (Arm64ExtCallee.envCtxOf 14 (pl.atomAddr redAtom.id) callees (reduceRoSymAddr pl)) {} fun o _ => onExit o)
       .erased (Arm64ExtCallee.envCtxOf 14 (pl.atomAddr redAtom.id) callees (reduceRoSymAddr pl)) {}
-      c25519ScalarReduce_l2 ab
-      (fun rets => |==> (ProofLib.Core.V5.midAllocaRes AtomSep.IPM.instIpmLogicAtomSep c25519ScalarReduce_l2.allocas ab ∗
+      c25519ScalarReduce_l1 ab
+      (fun rets => |==> (ProofLib.Core.V5.midAllocaRes AtomSep.IPM.instIpmLogicAtomSep c25519ScalarReduce_l1.allocas ab ∗
         matchGprList 0 rets fun _ => ptsTo a1 dq bs ∗ ptsTo a0 .full (natToLeBytes 32 (leBytesToNat bs % edOrderL))))
-      (fun rets => |==> (ProofLib.Core.V5.midAllocaRes AtomSep.IPM.instIpmLogicAtomSep c25519ScalarReduce_l2.allocas ab ∗
+      (fun rets => |==> (ProofLib.Core.V5.midAllocaRes AtomSep.IPM.instIpmLogicAtomSep c25519ScalarReduce_l1.allocas ab ∗
         matchGprList 0 rets fun _ => ptsTo a1 dq bs ∗ ptsTo a0 .full (natToLeBytes 32 (leBytesToNat bs % edOrderL))))
       (fun o _ => onExit o) 2
       [Val.int .w64 a.l2, Val.int .w64 p43_hi, Val.int .w64 4503599278581019#64,
@@ -1258,15 +1271,19 @@ theorem scalar_reduce_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlace
     decide +kernel
   have hLinked := arm64ProgLinked_midFn_ext (entrySym := 14) (entryCcId := 0)
     (entryAddr := pl.atomAddr redAtom.id) (entryStack := 192)
-    (fn := c25519ScalarReduce_l2) (callees := callees) (extraSymAddr := reduceRoSymAddr pl)
+    (fn := c25519ScalarReduce_l1) (callees := callees) (extraSymAddr := reduceRoSymAddr pl)
     hEntryCc
     (by dsimp only [List.map, callees, reduceBbCallee, Arm64ExtCallee.ofAbiCallOk]; decide +kernel)
     (by dsimp only [List.map, callees, reduceBbCallee, Arm64ExtCallee.ofAbiCallOk]; decide +kernel)
     (fun envCtx hSym _ _ hEnvCalls =>
-      c25519ScalarReduce_lowerSoundWith onExit pl (ScalarReduceLoadedCtx pl) envCtx 16
+      arm64AtomBridge_abiLowerSoundTermNoTpidrWith onExit redAtom pl (ScalarReduceLoadedCtx pl)
+        c25519ScalarReduce_ccTable c25519ScalarReduce_cc c25519ScalarReduce_hints
+        c25519ScalarReduce_l1 envCtx 16
         (fun d => Arm64ExtCallee.stackOf 14 192 callees d.sym)
+        rfl (fun _ h => h)
         (by unfold ScalarReduceLoadedCtx; sep_cancel)
         (redAtom_veneers pl hpl)
+        c25519ScalarReduce_atom_ok c25519ScalarReduce_no_tpidr
         (fun d hd => by
           dsimp only [c25519ScalarReduce_hints] at hd
           rcases List.mem_singleton.mp hd with rfl
@@ -1282,7 +1299,7 @@ theorem scalar_reduce_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlace
             Arm64ExtCallee.symAddrOf, callees, reduceBbCallee, Arm64ExtCallee.ofAbiCallOk,
             List.foldr, beq_self_eq_true, ↓reduceIte]
           exact hbb)
-        (fun d hd => by
+        (hDataRefs := fun d hd => by
           rw [hSym]
           dsimp only [c25519ScalarReduce_hints] at hd
           simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
@@ -1445,7 +1462,7 @@ theorem scalar_from_bytes_mod_order_atom_ok (onExit : ProcessOutcome → Prop) (
       (fun _ _ => Entails.rfl)
       (scalar_reduce_atom_ok onExit pl sretPtr inPtr dq bs hpl)
       (by decide +kernel)
-  refine abiCallOk_of_midFn_ext_sret_first 1 0 1 c25519ScalarFromBytesModOrder_l2 [redCallee] 192
+  refine abiCallOk_of_midFn_ext_sret_first 1 0 1 c25519ScalarFromBytesModOrder_l1 [redCallee] 192
     (fun sret xs => match xs with
       | [a0] =>
           ⌜a0 = inPtr ∧ sret = sretPtr ∧ bs.length = 32 ∧
@@ -1456,10 +1473,14 @@ theorem scalar_from_bytes_mod_order_atom_ok (onExit : ProcessOutcome → Prop) (
     (fun _ => Entails.rfl)
     (fun _ _ => Entails.rfl)
     (fun envCtx _ _ _ hEnvCalls =>
-      c25519ScalarFromBytesModOrder_lowerSoundWith onExit pl (ScalarReduceLoadedCtx pl) envCtx 192
+      arm64AtomBridge_abiLowerSoundTermNoTpidrWith onExit fromBytesAtom pl (ScalarReduceLoadedCtx pl)
+        c25519ScalarFromBytesModOrder_ccTable c25519ScalarFromBytesModOrder_cc
+        c25519ScalarFromBytesModOrder_hints c25519ScalarFromBytesModOrder_l1 envCtx 192
         (fun d => Arm64ExtCallee.stackOf 1 192 [redCallee] d.sym)
+        rfl (fun _ h => h)
         (by unfold ScalarReduceLoadedCtx; sep_cancel)
         (fromBytesAtom_veneers pl hpl)
+        c25519ScalarFromBytesModOrder_atom_ok c25519ScalarFromBytesModOrder_no_tpidr
         (fun d hd => by
           dsimp only [c25519ScalarFromBytesModOrder_hints] at hd
           rcases List.mem_singleton.mp hd with rfl

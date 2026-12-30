@@ -1858,6 +1858,9 @@ pub fn run_effect_trace_validation(
     fuzz_cases_per_family: usize,
     extra_tricky_fuzz_cases: usize,
 ) -> Result<TraceDiffReport> {
+    crate::host_assumptions::enforce_host_assumptions_once(
+        crate::host_assumptions::TargetArch::Arm64,
+    )?;
     let mut report = TraceDiffReport::default();
 
     let mut lean = LeanOracle::new(diff_eval_bin).map_err(|e| anyhow!("{e}"))?;
@@ -1871,6 +1874,11 @@ pub fn run_effect_trace_validation(
     } else {
         None
     };
+    crate::host_assumptions::oracle_probe::configure_lean_oracle_cpu_profile(
+        &mut lean,
+        sail.as_mut(),
+        unicorn.as_mut(),
+    )?;
 
     // 1. Explicit conditional branch `pc + 4` fallthrough + jump tests.
     run_cond_branch_fallthrough_checks(

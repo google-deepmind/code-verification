@@ -1484,10 +1484,6 @@ def collect_proved_block_symbols(repo_root: pathlib.Path, lock: dict[str, Any]) 
         + sorted(
             (repo_root / "LibsignalBinary" / "Proofs" / "SignalSession" / "Cli").glob("*Relink/TieSpec.lean")
         )
-        + [
-            repo_root / "asm-verify" / "VerifiedLibraries" / "Mallocng" / "Spec" / "PlacedLib.lean",
-            repo_root / "asm-verify" / "VerifiedLibraries" / "Musl" / "Proofs" / "SyscallSym.lean",
-        ]
     )
     for path in scan_files:
         if not path.is_file():

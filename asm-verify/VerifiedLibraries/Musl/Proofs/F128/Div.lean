@@ -11,6 +11,7 @@ module
 
 public import ProofLib.Arm64.ABI.V2
 public import VerifiedLibraries.Musl.Proofs.Pure.F128
+public import VerifiedLibraries.Musl.Proofs.F128.Specs
 public import VerifiedLibraries.Musl.Proofs.F128.Atoms
 public import VerifiedLibraries.Musl.Proofs.AtomTemplate
 
@@ -62,42 +63,12 @@ open VerifiedLibraries.Musl.F128.DivPure
 
 public section
 
-/-- Maximal IEEE-754 non-underflow domain for `binary128` division `a / b`:
-    holds for all special inputs (`NaN`, `±∞`, `±0`) and for all finite nonzero `(a, b)`
-    (including subnormal inputs) whose exact real quotient satisfies `|a / b| ≥ 2^(-16382)`
-    (covering every normal and overflow result). -/
-@[expose] def F128DivNoUnderflow (a b : BitVec 128) : Prop :=
-  match fpFormat128.unpackFp a, fpFormat128.unpackFp b with
-  | .finite _ sigA expA, .finite _ sigB expB =>
-    let e := expA - expB + 16382
-    if 0 ≤ e then sigB ≤ sigA * 2 ^ e.toNat
-    else sigB * 2 ^ (-e).toNat ≤ sigA
-  | _, _ => True
-
 /-- Atom-ID remapping from canonical `(divtf3CanonId, cst16QnanCanonId)` to caller IDs. -/
 @[expose] def divtf3IdMap (codeId qnanId : AtomId) (id : AtomId) : AtomId :=
   if id == divtf3CanonId then codeId
   else if id == cst16QnanCanonId then qnanId
   else id
 
-/-- Unconditional `AbiSpec` for `__divtf3`:
-    memory-safe and terminating for ALL `a, b : BitVec 128`, and exact IEEE-754 `binary128`
-    `.RNE` division (`F128ResultEq (f128Div a b) r`) on `F128DivNoUnderflow a b`. -/
-@[expose] def divtf3Spec : AbiSpec where
-  stackNeed := 320
-  pre _ := emp
-  post rb rb' :=
-    ⌜F128DivNoUnderflow rb.simd.v0 rb.simd.v1 →
-      F128ResultEq (f128Div rb.simd.v0 rb.simd.v1) rb'.simd.v0⌝
-
-/-- Convenience precondition-guarded `AbiSpec` for callers already knowing `F128DivNoUnderflow`. -/
-@[expose] def divtf3NoUnderflowSpec : AbiSpec where
-  stackNeed := 320
-  pre rb := ⌜F128DivNoUnderflow rb.simd.v0 rb.simd.v1⌝
-  post rb rb' := ⌜F128ResultEq (f128Div rb.simd.v0 rb.simd.v1) rb'.simd.v0⌝
-
-#derive_abi_frames divtf3Spec
-#derive_abi_frames divtf3NoUnderflowSpec
 
 end
 
@@ -156,173 +127,6 @@ private theorem unpackFp_f128_eq (x : BitVec 128) :
     · split
       · rfl
       · congr 1; simp only [Int.ofNat_eq_natCast]; omega
-
-/-- `F128DivNoUnderflow a b` holds whenever either operand is `NaN`, `±∞`, or `±0`. -/
-public theorem f128DivNoUnderflow_of_special {a b : BitVec 128}
-    (h : f128IsNaN a = true ∨ f128IsNaN b = true ∨
-         f128IsInf a = true ∨ f128IsInf b = true ∨
-         f128IsZero a = true ∨ f128IsZero b = true) :
-    F128DivNoUnderflow a b := by
-  unfold F128DivNoUnderflow
-  have hnotFin : ∀ x : BitVec 128,
-      (f128IsNaN x = true ∨ f128IsInf x = true ∨ f128IsZero x = true) →
-      ∀ s sig e, fpFormat128.unpackFp x ≠ .finite s sig e := by
-    intro x hx s sig e hEq
-    rw [unpackFp_f128_eq] at hEq
-    unfold f128IsNaN f128IsInf f128IsZero at hx
-    rcases hx with h1 | h1 | h1
-    · simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at h1
-      have he1 : ((f128Exp x).toNat == 32767) = true := beq_iff_eq.mpr (by rw [h1.1]; rfl)
-      have hm1 : ((f128Mant x).toNat == 0) = false := beq_false_of_ne fun h0 =>
-        h1.2 (BitVec.eq_of_toNat_eq (by simpa using h0))
-      simp [he1, hm1] at hEq
-    · simp only [Bool.and_eq_true, beq_iff_eq] at h1
-      have he1 : ((f128Exp x).toNat == 32767) = true := beq_iff_eq.mpr (by rw [h1.1]; rfl)
-      have hm1 : ((f128Mant x).toNat == 0) = true := beq_iff_eq.mpr (by rw [h1.2]; rfl)
-      simp [he1, hm1] at hEq
-    · unfold f128Abs at h1
-      have habs0 : (x &&& (BitVec.allOnes 128 >>> 1)) = 0#128 := by simpa [beq_iff_eq] using h1
-      have hmod127 : x.toNat % 2 ^ 127 = 0 := by
-        have h := congrArg BitVec.toNat habs0
-        rw [BitVec.toNat_and, show (BitVec.allOnes 128 >>> 1).toNat = 2 ^ 127 - 1 by decide,
-          Nat.and_two_pow_sub_one_eq_mod] at h
-        simpa using h
-      have hexp0 : (f128Exp x).toNat = 0 := by
-        unfold f128Exp
-        rw [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow]
-        have hdiv : x.toNat = (x.toNat / 2 ^ 127) * 2 ^ 127 := by
-          have := Nat.div_add_mod x.toNat (2 ^ 127); omega
-        rw [hdiv, show (x.toNat / 2 ^ 127) * 2 ^ 127 = (x.toNat / 2 ^ 127 * 2 ^ 15) * 2 ^ 112 by
-          rw [show (2 ^ 127 : Nat) = 2 ^ 15 * 2 ^ 112 by decide]; ac_rfl,
-          Nat.mul_div_cancel _ (by decide : 0 < 2 ^ 112), Nat.mul_mod_left]
-      have hmant0 : (f128Mant x).toNat = 0 := by
-        unfold f128Mant
-        rw [BitVec.extractLsb'_toNat, Nat.shiftRight_zero]
-        have hdvd : 2 ^ 112 ∣ 2 ^ 127 := ⟨2 ^ 15, by decide⟩
-        rw [← Nat.mod_mod_of_dvd x.toNat hdvd, hmod127]
-      simp [hexp0, hmant0] at hEq
-  cases ha : fpFormat128.unpackFp a <;> cases hb : fpFormat128.unpackFp b <;> try trivial
-  rcases h with h | h | h | h | h | h
-  · exact absurd ha (hnotFin a (Or.inl h) _ _ _)
-  · exact absurd hb (hnotFin b (Or.inl h) _ _ _)
-  · exact absurd ha (hnotFin a (Or.inr (Or.inl h)) _ _ _)
-  · exact absurd hb (hnotFin b (Or.inr (Or.inl h)) _ _ _)
-  · exact absurd ha (hnotFin a (Or.inr (Or.inr h)) _ _ _)
-  · exact absurd hb (hnotFin b (Or.inr (Or.inr h)) _ _ _)
-
-/-- For normal finite `a` and `b` (`1 ≤ expA, expB ≤ 0x7ffe`), `F128DivNoUnderflow a b` holds
-    whenever `(f128Exp a).toNat + 16381 ≥ (f128Exp b).toNat` (in particular whenever
-    `f128Exp a ≥ f128Exp b`, or for any finite `binary64` values converted via `f64ToF128`). -/
-public theorem f128DivNoUnderflow_of_normal_exp {a b : BitVec 128}
-    (ha_lo : 1 ≤ (f128Exp a).toNat) (ha_hi : (f128Exp a).toNat < 32767)
-    (hb_lo : 1 ≤ (f128Exp b).toNat) (hb_hi : (f128Exp b).toNat < 32767)
-    (hdiff : (f128Exp b).toNat ≤ (f128Exp a).toNat + 16381) :
-    F128DivNoUnderflow a b := by
-  have hunpack : ∀ x : BitVec 128, 1 ≤ (f128Exp x).toNat → (f128Exp x).toNat < 32767 →
-      fpFormat128.unpackFp x = .finite x.msb (2 ^ 112 + (f128Mant x).toNat)
-        (((f128Exp x).toNat : Int) - 16495) := by
-    intro x hlo hhi
-    rw [unpackFp_f128_eq]
-    have hne1 : ((f128Exp x).toNat == 32767) = false := beq_false_of_ne (by omega)
-    have hne0 : ((f128Exp x).toNat == 0) = false := beq_false_of_ne (by omega)
-    simp only [hne1, hne0, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-  unfold F128DivNoUnderflow
-  rw [hunpack a ha_lo ha_hi, hunpack b hb_lo hb_hi]
-  have hfB : (f128Mant b).toNat < 2 ^ 112 := (f128Mant b).isLt
-  have he_pos : 0 ≤ (((f128Exp a).toNat : Int) - 16495) -
-      (((f128Exp b).toNat : Int) - 16495) + 16382 := by omega
-  have he_ge1 : 1 ≤ ((((f128Exp a).toNat : Int) - 16495) -
-      (((f128Exp b).toNat : Int) - 16495) + 16382).toNat := by omega
-  simp only [he_pos, ↓reduceIte]
-  have hpow2 : 2 ≤ 2 ^ ((((f128Exp a).toNat : Int) - 16495) -
-      (((f128Exp b).toNat : Int) - 16495) + 16382).toNat := by
-    have := Nat.pow_le_pow_right (by decide : 0 < 2) he_ge1; simpa using this
-  have h1 : 2 ^ 112 + (f128Mant b).toNat < 2 * 2 ^ 112 := by omega
-  have h2 : 2 * 2 ^ 112 ≤ (2 ^ 112 + (f128Mant a).toNat) * 2 := by omega
-  have h3 := Nat.mul_le_mul_left (2 ^ 112 + (f128Mant a).toNat) hpow2
-  omega
-
-/-- Every pair of `binary64` values widened via `f64ToF128` satisfies `F128DivNoUnderflow`
-    (since finite nonzero `binary64` values have unbiased exponents in `[-1074, 1023]`, so their
-    quotient has magnitude at least `2^(-2098) > 2^(-16382)`). -/
-public theorem f128DivNoUnderflow_of_f64ToF128 (x y : BitVec 64) :
-    F128DivNoUnderflow (f64ToF128 x) (f64ToF128 y) := by
-  by_cases hs : f128IsNaN (f64ToF128 x) = true ∨ f128IsNaN (f64ToF128 y) = true ∨
-      f128IsInf (f64ToF128 x) = true ∨ f128IsInf (f64ToF128 y) = true ∨
-      f128IsZero (f64ToF128 x) = true ∨ f128IsZero (f64ToF128 y) = true
-  · exact f128DivNoUnderflow_of_special hs
-  · -- Both `f64ToF128 x` and `f64ToF128 y` are normal with `f128Exp ∈ [15309, 17406]`
-    have hexp_range : ∀ d : BitVec 64,
-        f128IsNaN (f64ToF128 d) = false → f128IsInf (f64ToF128 d) = false →
-        f128IsZero (f64ToF128 d) = false →
-        15309 ≤ (f128Exp (f64ToF128 d)).toNat ∧ (f128Exp (f64ToF128 d)).toNat ≤ 17406 := by
-      intro d hnan hinf hzero
-      have hexp_pack : ∀ (s : Bool) (e m : Nat), e < 2 ^ 15 → m < 2 ^ 112 →
-          (f128Exp ((if s then (1#128 <<< 127) else 0#128) ||| BitVec.ofNat 128 (e * 2 ^ 112 + m))).toNat = e := by
-        intro s e m he hm
-        unfold f128Exp
-        rw [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow]
-        have hlt127 : e * 2 ^ 112 + m < 2 ^ 127 := by omega
-        have hlt128 : e * 2 ^ 112 + m < 2 ^ 128 := by omega
-        have hbv : (BitVec.ofNat 128 (e * 2 ^ 112 + m)).toNat = e * 2 ^ 112 + m := by
-          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt128]
-        cases s
-        · simp only [Bool.false_eq_true, ↓reduceIte, BitVec.zero_or, hbv]
-          rw [Nat.mul_comm e, Nat.mul_add_div (by decide : 0 < 2 ^ 112), Nat.div_eq_of_lt hm,
-            Nat.add_zero, Nat.mod_eq_of_lt he]
-        · simp only [↓reduceIte, BitVec.toNat_or, hbv, show ((1#128 : BitVec 128) <<< 127).toNat = 2 ^ 127 by decide]
-          have hor : (2 ^ 127 ||| (e * 2 ^ 112 + m)) = 2 ^ 127 + (e * 2 ^ 112 + m) := by
-            have := Nat.shiftLeft_add_eq_or_of_lt (a := 1) hlt127
-            rw [Nat.shiftLeft_eq, Nat.one_mul] at this; exact this.symm
-          rw [hor, show 2 ^ 127 + (e * 2 ^ 112 + m) = 2 ^ 112 * (2 ^ 15 + e) + m by omega,
-            Nat.mul_add_div (by decide : 0 < 2 ^ 112), Nat.div_eq_of_lt hm, Nat.add_zero,
-            Nat.add_mod_left, Nat.mod_eq_of_lt he]
-      unfold f64ToF128 at hnan hinf hzero ⊢
-      have hexp_lt : (d.extractLsb' 52 11).toNat < 2048 := (d.extractLsb' 52 11).isLt
-      have hmant_lt : (d.extractLsb' 0 52).toNat < 2 ^ 52 := (d.extractLsb' 0 52).isLt
-      by_cases h0 : (d.extractLsb' 52 11).toNat = 0
-      · simp only [beq_iff_eq.mpr h0, ↓reduceIte] at hnan hinf hzero ⊢
-        by_cases hm0 : (d.extractLsb' 0 52).toNat = 0
-        · simp only [beq_iff_eq.mpr hm0, ↓reduceIte] at hzero
-          cases hmsb : d.msb <;>
-            (simp only [hmsb, Bool.false_eq_true, ↓reduceIte] at hzero; exact absurd hzero (by decide))
-        · simp only [beq_false_of_ne hm0, Bool.false_eq_true, ↓reduceIte]
-          have hlog_lt : Nat.log2 (d.extractLsb' 0 52).toNat < 52 := (Nat.log2_lt hm0).mpr hmant_lt
-          have hnorm_lt : ((d.extractLsb' 0 52).toNat - 2 ^ Nat.log2 (d.extractLsb' 0 52).toNat) *
-              2 ^ (112 - Nat.log2 (d.extractLsb' 0 52).toNat) < 2 ^ 112 := by
-            have h2 := (Nat.log2_lt hm0).mp (Nat.lt_succ_self _)
-            have hsub : (d.extractLsb' 0 52).toNat - 2 ^ Nat.log2 (d.extractLsb' 0 52).toNat <
-                2 ^ Nat.log2 (d.extractLsb' 0 52).toNat := by rw [Nat.pow_succ] at h2; omega
-            have hmul := Nat.mul_lt_mul_of_pos_right hsub (Nat.two_pow_pos (112 - Nat.log2 (d.extractLsb' 0 52).toNat))
-            rwa [← Nat.pow_add, show Nat.log2 (d.extractLsb' 0 52).toNat + (112 - Nat.log2 (d.extractLsb' 0 52).toNat) = 112 by omega] at hmul
-          rw [hexp_pack d.msb _ _ (by omega) hnorm_lt]; omega
-      · simp only [beq_false_of_ne h0, Bool.false_eq_true, ↓reduceIte] at hnan hinf hzero ⊢
-        by_cases h2047 : (d.extractLsb' 52 11).toNat = 2047
-        · simp only [beq_iff_eq.mpr h2047, ↓reduceIte] at hnan hinf
-          exfalso
-          have hexp_max : (f128Exp ((if d.msb then (1#128 <<< 127) else 0#128) |||
-              BitVec.ofNat 128 (0x7fff * 2 ^ 112 + (d.extractLsb' 0 52).toNat * 2 ^ 60))).toNat = 32767 :=
-            hexp_pack d.msb 0x7fff _ (by decide) (by omega)
-          have hexp_eq : f128Exp ((if d.msb then (1#128 <<< 127) else 0#128) |||
-              BitVec.ofNat 128 (0x7fff * 2 ^ 112 + (d.extractLsb' 0 52).toNat * 2 ^ 60)) = 0x7fff#15 :=
-            BitVec.eq_of_toNat_eq (by rw [hexp_max]; rfl)
-          unfold f128IsNaN at hnan
-          unfold f128IsInf at hinf
-          rw [hexp_eq] at hnan hinf
-          simp only [beq_self_eq_true, Bool.true_and, bne_eq_false_iff_eq, beq_eq_false_iff_ne] at hnan hinf
-          exact hinf hnan
-        · simp only [beq_false_of_ne h2047, Bool.false_eq_true, ↓reduceIte]
-          rw [hexp_pack d.msb _ _ (by omega) (by omega)]; omega
-    have hnot : ∀ b : Bool, b ≠ true → b = false := by intro b hb; cases b <;> simp_all
-    have ⟨hx1, hx2⟩ := hexp_range x
-      (hnot _ fun h => hs (Or.inl h))
-      (hnot _ fun h => hs (Or.inr (Or.inr (Or.inl h))))
-      (hnot _ fun h => hs (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl h))))))
-    have ⟨hy1, hy2⟩ := hexp_range y
-      (hnot _ fun h => hs (Or.inr (Or.inl h)))
-      (hnot _ fun h => hs (Or.inr (Or.inr (Or.inr (Or.inl h)))))
-      (hnot _ fun h => hs (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr h))))))
-    exact f128DivNoUnderflow_of_normal_exp (by omega) (by omega) (by omega) (by omega) (by omega)
 
 /-! ## 3. Private Stack-Punning, `bvClz`, & BitVec Helpers -/
 

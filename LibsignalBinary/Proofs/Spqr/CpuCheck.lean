@@ -129,7 +129,27 @@ instance instSepPersistentSpqrCpuCodeCtx (pl : LinkPlacement) :
   ptsTo (base + 1#64) .full (List.replicate 7 0#8) ∗
   ptsToU64 (base + 8#64) .full (pl.atomAddr initAtom.id) ∗
   ptsToU32 (base + 16#64) .full VerifiedLibraries.RustStd.Pure.ONCE_COMPLETE ∗
-  ptsTo (base + 20#64) .full (List.replicate 4 0#8)
+  ptsTo (base + 20#64) .full (List.replicate 4 0#8) ∗
+  (if flag = 1#8 then AtomSep.cpuPmull else AtomSep.emp)
+
+theorem spqrCpuStorageReadyAt_one_eq (pl : LinkPlacement) :
+    SpqrCpuStorageReadyAt pl 1#8 =
+      (⌜(pl.atomAddr storageAtom.id).toNat % 8 = 0 ∧
+          (pl.atomAddr storageAtom.id).toNat + 24 ≤ 2 ^ 48⌝ ∗
+      ptsToU8 (pl.atomAddr storageAtom.id) .full 1#8 ∗
+      ptsTo (pl.atomAddr storageAtom.id + 1#64) .full (List.replicate 7 0#8) ∗
+      ptsToU64 (pl.atomAddr storageAtom.id + 8#64) .full (pl.atomAddr initAtom.id) ∗
+      ptsToU32 (pl.atomAddr storageAtom.id + 16#64) .full VerifiedLibraries.RustStd.Pure.ONCE_COMPLETE ∗
+      ptsTo (pl.atomAddr storageAtom.id + 20#64) .full (List.replicate 4 0#8) ∗
+      AtomSep.cpuPmull) := by
+  dsimp only [SpqrCpuStorageReadyAt]
+  simp only [↓reduceIte]
+
+theorem spqrCpuStorageReadyAt_one_pmull (pl : LinkPlacement) :
+    SpqrCpuStorageReadyAt pl 1#8 ⊢ AtomSep.cpuPmull ∗ SpqrCpuStorageReadyAt pl 1#8 := by
+  rw [spqrCpuStorageReadyAt_one_eq]
+  conv => lhs; rw [show AtomSep.cpuPmull = AtomSep.cpuPmull ∗ AtomSep.cpuPmull from pers_dup _]
+  sep_perm
 
 /-- Portable-path (`flag = 0#8`) initialized state of `use_accelerated::STORAGE`. -/
 abbrev SpqrCpuStorageReady (pl : LinkPlacement) : SepProp :=
@@ -799,6 +819,7 @@ structure SpqrCpuInitDeps (onExit : ProcessOutcome → Prop) (pl : LinkPlacement
   hwcap_ok :
     AbiCallOk onExit (pl.symAddr getauxvalHwcapSym) ctx
       (hwcapCallSpec hwcapVal hwcapStackNeed hwcapPre hwcapPost)
+  pmull_ok : accelFlagByte hwcapVal = 1#8 → ctx ⊢ AtomSep.cpuPmull
 
 @[fn_spec "_RNvMs0_NtNtNtNtCsiKaSbYLw9fL_3std3sys4sync4once5futexNtB5_4Once4call"]
 theorem use_accelerated_once_call_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -924,7 +945,8 @@ theorem use_accelerated_once_call_sym_ok {onExit : ProcessOutcome → Prop} {pl 
                 ptsToU64 (pl.atomAddr storageAtom.id + 8#64) .full (pl.atomAddr initAtom.id) ∗
                 ptsToU32 (pl.atomAddr storageAtom.id + 16#64) .full
                   VerifiedLibraries.RustStd.Pure.ONCE_COMPLETE ∗
-                ptsTo (pl.atomAddr storageAtom.id + 20#64) .full (List.replicate 4 0#8)) ∗
+                ptsTo (pl.atomAddr storageAtom.id + 20#64) .full (List.replicate 4 0#8) ∗
+                (if accelFlagByte hwcapVal = 1#8 then AtomSep.cpuPmull else AtomSep.emp)) ∗
               hwcapPost))
         rbNorm)
     refine pure_sepConj_intro_left hcs ?_
@@ -932,6 +954,12 @@ theorem use_accelerated_once_call_sym_ok {onExit : ProcessOutcome → Prop} {pl 
         (pl.atomAddr storageAtom.id).toNat % 8 = 0 ∧
           (pl.atomAddr storageAtom.id).toNat + 24 ≤ 2 ^ 48 :=
       ⟨halign, hbnd⟩
+    have hpmull_branch :
+        ctx ⊢ (if accelFlagByte hwcapVal = 1#8 then AtomSep.cpuPmull else AtomSep.emp) := by
+      split_ifs with h
+      · exact hdeps.pmull_ok h
+      · sep_cancel
+    sep_rw [hpmull_branch]
     sep_cancel
 
 end LibsignalBinary.Proofs.Spqr.CpuCheck

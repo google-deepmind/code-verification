@@ -55,6 +55,10 @@ Covers the core invariants and end-to-end composition theorems of `ProofLibFastE
 13. `evalCondCompareRegPartial` (`CCMP`/`CCMN` register form, including same-region `.relPtr`
     subtraction, cond-false immediate `nzcv` writes, concrete 32/64-bit cases, fail-closed
     negative cases, and direct soundness witnesses).
+14. `MuslMemsetDiamond` (`tryStepMuslMemsetZvaDiamond` under `cpuExact = false` for static and
+    relocatable `.relPtr` buffers, `fastStep1Partial` / `fastStep1PartialNoVarTime` /
+    `fastStep1PartialCt` fallback dispatch, negative fast-fail checks, and soundness witnesses
+    for both `zvaGranule = .b64` and `zvaGranule = .b128`).
 -/
 
 set_option autoImplicit false
@@ -673,7 +677,7 @@ theorem hookElf_v4_elfRunsTo :
         have hexcl_nil : ps1.fs.exclFails = [] := List.isEmpty_iff.mp hexcl_empty
         refine elfRunsTo_of_fastRunWithHook hookElf_desc_ok hinit hpre
           (ps2 := hookReturnState ps1) ?_ hpostRun (Or.inl ⟨by rw [hst_final]; rfl, ?_⟩)
-        · intro _ _ ρ1 s1 _ _ hag1 hrun1 hpc1 _
+        · intro _ _ ρ1 s1 mon1 tr1 _ _ hag1 hrun1 hpc1 _
           have hleaf_len : leafIncBytes.length = 8 := rfl
           have hleaf_s1 : ∀ i (hi : i < leafIncBytes.length),
               s1.mem.perm (leafIncAddr + BitVec.ofNat 64 i) = some Perm.rx ∧
@@ -803,13 +807,14 @@ theorem hookElf_v4_elfRunsTo :
           have hx0_s1 : s1.readReg64 .x0 = 41#64 :=
             (hag1.readReg64_eq_of_conc (regTag_eq_conc_of_isConc hx0_c)).trans hx0_val
           have hreach_v4 :=
-            arm64CcCallOk_stepReaches_nosvc_exact
-              (s0 := s1) (entryPc := leafIncAddr) (cap := 0)
+            arm64CcCallOk_monStepReachesTrace_nosvc_exact
+              (s0 := s1) (mon := mon1) (tr := tr1) (entryPc := leafIncAddr) (cap := 0)
               (frozenDom := frozenDom) (preDom := fun _ => false) (writableDom := fun _ => false)
               (ctx := leafIncCtx) (P_exact := emp) (cc := leafIncCc) (stackNeed := 0)
               (spec := leafIncSpec) (h_pre := GroundHeap.empty)
               (hicache := hag1.icacheSynced)
               (hfpcr := (hag1.fpcr hfpcr_c).trans hfpcr_val)
+              (hmov := hag1.pendingMovprfx)
               hrun1 hpc1 hsp16_s1 (Nat.le_refl 0) hag1.userVa hag1.sigInv
               hfrozen (fun _ h => by cases h) (fun _ h _ => by cases h)
               hns_svc hctx
@@ -821,8 +826,8 @@ theorem hookElf_v4_elfRunsTo :
                 exact Entails.trans (sepConj_elim_left _ _) (bupd_intro _))
               (fun _ _ h => calleeSavedPreserved_of_aapcs64CallConv 1 1 0 0 false h)
               leafInc_ccCallOk
-          refine stepReaches_mono ?_ hreach_v4
-          intro sf ⟨h_post, hrel, hsf_run, hsf_pc, hsf_tp, hcs, _, _, _, hpost_at⟩
+          refine monStepReachesTrace_mono ?_ hreach_v4
+          intro mon2 sf tr2 ⟨h_post, hrel, hsf_run, hsf_pc, hsf_tp, hcs, _, _, _, hpost_at⟩
           have hx0_sf : sf.regs.read 0#5 = 42#64 := by
             have hspec_post : GroundHoldsAt { sf with mem := maskMem sf.mem (fun a => frozenDom a || false) }
                 h_post ⌜(MachineRegs.ofState sf).x0 = (MachineRegs.ofState s1).x0 + 1#64⌝ := by
@@ -832,7 +837,8 @@ theorem hookElf_v4_elfRunsTo :
             have hx0_eq : (MachineRegs.ofState s1).x0 = 41#64 := hx0_s1
             rw [hx0_eq] at heq
             exact heq
-          refine ⟨ρ1, ?_, hrel.keeps_frozen⟩
+          refine ⟨(by rw [hookReturnState, Arm64PartialFastState.applyHookReturn_exclMon]; intro h; cases h),
+            ρ1, ?_, hrel.keeps_frozen⟩
           exact Arm64PartialFastState.applyHookReturn_agrees_of_maskedPostRel
             hag1 hrel (hsf_run.trans hrun1.symm) (hsf_pc.trans hx30_s1) hcs hsf_tp
             hexcl_nil (fun _ _ _ _ => rfl)
@@ -896,6 +902,65 @@ theorem neg_guardedStatic_munmap_overlap_none :
           .x0 0x7fff0000#64).setReg64Conc .x1 0x1000#64).withGuardedStatic
         [(0x7fff0000#64, 8)]) = none := by
   rfl_kernel
+
+-- Unarmed `STLXR w1, x0, [sp]` (`0xc801ffe0`, with `exclMon = false`) must fail closed (`none`).
+theorem neg_stxr_unarmed_none :
+    fastStep1Partial (mkCodeFastState 0x410000#64 [0xc801ffe0#32]) = none := by
+  rfl_kernel
+
+/-! ### 5a. Dynamic LL/SC Exclusive Monitor (`LDAXR` → `STLXR` Whole-Binary `ElfRunsTo`) -/
+
+private def llscCodeWords : List (BitVec 32) :=
+  [ 0xd10043ff#32, -- sub   sp, sp, #16
+    0xd2800540#32, -- movz  x0, #42
+    0xf90003e0#32, -- str   x0, [sp]
+    0xc85fffe0#32, -- ldaxr x0, [sp]
+    0x91000400#32, -- add   x0, x0, #1
+    0xc801ffe0#32, -- stlxr w1, x0, [sp]
+    0xf94003e0#32, -- ldr   x0, [sp]
+    0x8b010000#32, -- add   x0, x0, x1
+    0xd2800bc8#32, -- movz  x8, #94 (SYS_exit_group)
+    0xd4000001#32  -- svc   #0
+  ]
+
+def llscElfBytes : List (BitVec 8) := mkSingleRxElf llscCodeWords
+private def llscElfDesc : FastElfCore.FastElfDesc := mkSingleRxDesc llscCodeWords
+
+private theorem llscElf_desc_ok :
+    FastElfCore.fastCheckElfDescFor Arm64.Process.arm64ElfCfg llscElfBytes llscElfDesc = true := by
+  rfl_kernel
+
+private theorem llscElf_run_check :
+    (match initElfPartialState llscElfDesc llscElfBytes defaultInputs 0x401000 with
+     | none => false
+     | some ps0 =>
+       match fastRunUntilExitPartial 5 ps0 with
+       | none => false
+       | some psFinal => isExitedWith 43#64 psFinal.fs.status && !psFinal.exclMon) = true := by
+  rfl_kernel
+
+/-- Whole-binary `ElfRunsTo` on an ELF executing `LDAXR` + `STLXR` in `.rx`, certified via dynamic
+    1-bit exclusive-monitor tracking with no static `.rx` LL/SC scan. -/
+theorem llscElf_elfRunsTo :
+    Arm64.Process.ElfRunsTo llscElfBytes (· = defaultInputs)
+      (fun _ out => out.exitCode = 43#64 ∧ out.signal = none)
+      (fun _ _ => False)
+      Arm64.Program.pureMem := by
+  have hchk := llscElf_run_check
+  cases hinit : initElfPartialState llscElfDesc llscElfBytes defaultInputs 0x401000 with
+  | none => rw [hinit] at hchk; cases hchk
+  | some ps0 =>
+    rw [hinit] at hchk; dsimp only at hchk
+    cases hrun : fastRunUntilExitPartial 5 ps0 with
+    | none => rw [hrun] at hchk; cases hchk
+    | some psFinal =>
+      rw [hrun] at hchk; dsimp only at hchk
+      simp only [Bool.and_eq_true] at hchk
+      have hst : psFinal.fs.status = .Exited 43#64 := eq_exited_of_isExitedWith hchk.1
+      refine elfRunsTo_of_fastRunUntilExit llscElf_desc_ok hinit hrun (Or.inl ⟨?_, ?_⟩)
+      · rw [hst]; rfl
+      · intro out hoag
+        exact hoag.exitCode_of_exited hst
 
 -- Negative `#guard_msgs` test: `rfl_kernel` rejects a non-equality goal cleanly.
 /-- error: rfl_kernel: expected equality goal -/
@@ -1200,9 +1265,10 @@ theorem chunkElf_avoidPcs_safe_elfRunsTo :
       (fun _ out => out.exitCode = 42#64 ∧ out.signal = none)
       (fun _ _ => False)
       Arm64.Program.pureMem ∧
-    (∀ img s0,
+    (∀ (cpu : Arm64.CpuProfile) img s0,
+      cpu.AuxvConsistent defaultInputs.init.auxv →
       Arm64.Process.ElfImage.parse chunkElfBytes = .ok img →
-      img.loadState defaultInputs = .ok s0 →
+      img.loadState defaultInputs cpu = .ok s0 →
       ∀ u, Arm64.Steps Arm64.Program.pureMem s0 u → u.status = .Running →
         ∀ va ∈ ([0x400090#64] : List (BitVec 64)), u.pc ≠ va) := by
   have hchk := chunk_avoidPcs_and_guarded_checks
@@ -1218,9 +1284,10 @@ theorem chunkElf_avoidPcs_safe_elfRunsTo :
     | some psF =>
       rw [hrun] at havoid; dsimp only at havoid
       obtain ⟨hst, hterm⟩ := checkExitedWith_sound havoid
-      exact elfRunsTo_of_partialReachableSafe_terminated chunkElf_desc_ok hinit
+      obtain ⟨hruns, hsafe⟩ := elfRunsTo_of_partialReachableSafe_terminated chunkElf_desc_ok hinit
         (PartialReachableSafe.of_fastRunChunkPartialAvoidPcs hrun) hterm
         fun _ hoag => hoag.exitCode_of_exited hst
+      exact ⟨hruns, fun _ img s0 haux hparse hload => hsafe img s0 hparse haux hload⟩
 
 -- Abort binary writing `"ERR\n"` to stdout before `SYS_tkill(1, SIGABRT)`.
 private def abortCodeWords : List (BitVec 32) :=
@@ -1667,7 +1734,8 @@ theorem module_mode_decidableEq_rfl_kernel :
 def psSimdModuleTest : Arm64PartialFastState :=
   let ps0 := ((mkCodeFastState 0x420000#64 []).setReg64Conc (.gpr 0#5) 0x8000000000000001#64
     ).setVReg 0#5 0x0102030405060708090a0b0c0d0e0f10#128 .conc
-  ps0.setVReg 1#5 0x01010101010101010101010101010101#128 .conc
+  let ps1 := ps0.setVReg 1#5 0x01010101010101010101010101010101#128 .conc
+  { ps1 with fs := { ps1.fs with cpu := { Arm64.CpuProfile.baseline with aes := true, crc32 := true } } }
 
 -- `evalPureFallbackPartial` must reduce by `rfl_kernel` in `module` mode on range-loop-free
 -- SIMD, AES, RBIT, and CRC32 instructions (zero `Std.Legacy.Range.forIn'` stalls).
@@ -1829,5 +1897,145 @@ theorem ccmpReg_fastStep1_sound_witness {ρ : Nat → BitVec 64} {s : Arm64.Stat
           ).setPState ⟨false, false, true, false⟩).advancePc).Agrees ρ' s' ∧
         s.mem.KeepsFrozen s'.mem) :=
   fastStep1PartialCore_step_sound hag rfl (by rfl_kernel)
+
+/-! ## 14. `MuslMemsetDiamond` (`tryStepMuslMemsetZvaDiamond`) Tests -/
+
+private def muslMemsetZvaWords : List (BitVec 32) :=
+  [ 0xd53b00e5#32, -- +0x00: mrs  x5, dczid_el0
+    0x924010a5#32, -- +0x04: and  x5, x5, #0x1f
+    0xf10010bf#32, -- +0x08: cmp  x5, #0x4
+    0x540001c1#32, -- +0x0c: b.ne +0x38
+    0x3d800460#32, -- +0x10: str  q0, [x3, #0x10]
+    0xad010060#32, -- +0x14: stp  q0, q0, [x3, #0x20]
+    0x927ae463#32, -- +0x18: and  x3, x3, #~63
+    0xcb030082#32, -- +0x1c: sub  x2, x4, x3
+    0xd1020042#32, -- +0x20: sub  x2, x2, #0x80
+    0xd503201f#32, -- +0x24: nop
+    0x91010063#32, -- +0x28: add  x3, x3, #0x40
+    0xd50b7423#32, -- +0x2c: dc   zva, x3
+    0xf1010042#32, -- +0x30: subs x2, x2, #0x40
+    0x54ffffa8#32, -- +0x34: b.hi -0xc
+    0xad3e0080#32, -- +0x38: stp  q0, q0, [x4, #-0x40]
+    0xad3f0080#32, -- +0x3c: stp  q0, q0, [x4, #-0x20]
+    0xd65f03c0#32, -- +0x40: ret
+    0xcb030082#32, -- +0x44: sub  x2, x4, x3
+    0xd1004063#32, -- +0x48: sub  x3, x3, #0x10
+    0xd1014042#32, -- +0x4c: sub  x2, x2, #0x50
+    0xad010060#32, -- +0x50: stp  q0, q0, [x3, #0x20]
+    0xad820060#32, -- +0x54: stp  q0, q0, [x3, #0x40]!
+    0xf1010042#32, -- +0x58: subs x2, x2, #0x40
+    0x54ffffa8#32, -- +0x5c: b.hi -0xc
+    0xad3e0080#32, -- +0x60: stp  q0, q0, [x4, #-0x40]
+    0xad3f0080#32, -- +0x64: stp  q0, q0, [x4, #-0x20]
+    0xd65f03c0#32 ] -- +0x68: ret
+
+-- Static stack buffer: `x3 = 0x7ffff020` (16-byte aligned, `rMod = 32`), `x4 = 0x7ffff100`,
+-- `cpuExact = false`, non-zero bytes inside `[x3 + 0x10, x4)` plus sentinel bytes at
+-- `x3 + 0x0f` (`0xaa`) and `x4` (`0xbb`), and `.unknown` memory tags inside the zeroed range.
+def psMuslMemsetStatic : Arm64PartialFastState :=
+  let base := mkCodeFastState 0x414000#64 muslMemsetZvaWords
+  let fm1 := ((((base.fs.mem.write8 0x7ffff02f#64 0xaa#8).write8 0x7ffff030#64 0x11#8
+    ).write8 0x7ffff080#64 0x22#8).write8 0x7ffff0ff#64 0x33#8).write8 0x7ffff100#64 0xbb#8
+  let mt1 := base.memTags.markUninitRange 0x7ffff030#64 0xd0
+  let ps0 : Arm64PartialFastState :=
+    { base with fs := base.fs.withMem fm1, memTags := mt1, cpuExact := false }
+  ((((ps0.setVReg 0#5 0#128 .conc).setReg64Conc (.gpr 3#5) 0x7ffff020#64
+    ).setReg64Conc (.gpr 4#5) 0x7ffff100#64).setReg64Conc (.gpr 30#5) 0x410200#64
+    ).setReg64Conc (.gpr 5#5) 0x99#64
+
+-- Relocatable mmap buffer: `x3 = relPtr 0 0x100`, `x4 = relPtr 0 0x200`, `cpuExact = false`.
+def psMuslMemsetRel : Arm64PartialFastState :=
+  let base := mkCodeFastState 0x414000#64 muslMemsetZvaWords
+  let mmapReg : MmapRegion := { id := 0, len := 4096, active := true, perm := Perm.rw }
+  let sb := shadowBaseOfId 0
+  let fm1 := (((((base.fs.mem.mapZero sb 4096 Perm.rw true).write8 (sb + 0x10f#64) 0xaa#8
+    ).write8 (sb + 0x110#64) 0x44#8).write8 (sb + 0x1ff#64) 0x55#8).write8 (sb + 0x200#64) 0xbb#8)
+  let mt1 := base.memTags.markUninitRange (sb + 0x110#64) 0xf0
+  let ps0 : Arm64PartialFastState :=
+    { base with
+        fs := base.fs.withMem fm1
+        memTags := mt1
+        mmaps := [mmapReg]
+        nextMmapId := 1
+        cpuExact := false }
+  ((((ps0.setVReg 0#5 0#128 .conc).setReg64 (.gpr 3#5) (sb + 0x100#64) (.relPtr 0 0x100#64)
+    ).setReg64 (.gpr 4#5) (sb + 0x200#64) (.relPtr 0 0x200#64)
+    ).setReg64Conc (.gpr 30#5) 0x410300#64).setReg64Conc (.gpr 5#5) 0x77#64
+
+-- Positive static-buffer test under `cpuExact = false`: `fastStep1PartialCore` fails closed on
+-- `mrs x5, DCZID_EL0`, while `tryStepMuslMemsetZvaDiamond` and all three `fastStep1Partial*`
+-- dispatchers zero `[x3 + 0x10, x4)`, preserve sentinels, clear tags, poison `pstate`, and `ret`.
+theorem pos_muslMemsetZvaDiamond_static :
+    fastStep1PartialCore psMuslMemsetStatic = none ∧
+    fastStep1Partial psMuslMemsetStatic = tryStepMuslMemsetZvaDiamond psMuslMemsetStatic ∧
+    fastStep1PartialNoVarTime psMuslMemsetStatic = tryStepMuslMemsetZvaDiamond psMuslMemsetStatic ∧
+    fastStep1PartialCt psMuslMemsetStatic = tryStepMuslMemsetZvaDiamond psMuslMemsetStatic ∧
+    ((fastStep1Partial psMuslMemsetStatic).map fun ps' =>
+      (ps'.fs.pc, ps'.pstatePoison, ps'.exclMonState,
+       ps'.getGprTag (.gpr 2#5), ps'.getGprTag (.gpr 3#5), ps'.getGprTag (.gpr 5#5),
+       ps'.getGprTag (.gpr 4#5), ps'.fs.readReg64 (.gpr 4#5),
+       ps'.fs.mem.read8 0x7ffff02f#64, ps'.fs.mem.read8 0x7ffff030#64,
+       ps'.fs.mem.read8 0x7ffff080#64, ps'.fs.mem.read8 0x7ffff0ff#64,
+       ps'.fs.mem.read8 0x7ffff100#64,
+       ps'.memTags.get 0x7ffff030#64, ps'.memTags.get 0x7ffff0ff#64)) =
+      some (0x410200#64, true, .cleared,
+            .unknown, .unknown, .unknown,
+            .conc, 0x7ffff100#64,
+            0xaa#8, 0#8, 0#8, 0#8, 0xbb#8,
+            .conc, .conc) :=
+  ⟨by rfl_kernel, by rfl_kernel, by rfl_kernel, by rfl_kernel, by rfl_kernel⟩
+
+-- Positive relocatable-`mmap` (`.relPtr`) buffer test under `cpuExact = false`.
+theorem pos_muslMemsetZvaDiamond_rel :
+    let sb := shadowBaseOfId 0
+    fastStep1PartialCore psMuslMemsetRel = none ∧
+    fastStep1Partial psMuslMemsetRel = tryStepMuslMemsetZvaDiamond psMuslMemsetRel ∧
+    fastStep1PartialNoVarTime psMuslMemsetRel = tryStepMuslMemsetZvaDiamond psMuslMemsetRel ∧
+    fastStep1PartialCt psMuslMemsetRel = tryStepMuslMemsetZvaDiamond psMuslMemsetRel ∧
+    ((fastStep1PartialCt psMuslMemsetRel).map fun ps' =>
+      (ps'.fs.pc, ps'.pstatePoison, ps'.exclMonState,
+       ps'.getGprTag (.gpr 2#5), ps'.getGprTag (.gpr 3#5), ps'.getGprTag (.gpr 5#5),
+       ps'.fs.mem.read8 (sb + 0x10f#64), ps'.fs.mem.read8 (sb + 0x110#64),
+       ps'.fs.mem.read8 (sb + 0x1ff#64), ps'.fs.mem.read8 (sb + 0x200#64),
+       ps'.memTags.get (sb + 0x110#64), ps'.memTags.get (sb + 0x1ff#64))) =
+      some (0x410300#64, true, .cleared,
+            .unknown, .unknown, .unknown,
+            0xaa#8, 0#8, 0#8, 0xbb#8,
+            .conc, .conc) :=
+  ⟨by rfl_kernel, by rfl_kernel, by rfl_kernel, by rfl_kernel, by rfl_kernel⟩
+
+-- Negative fail-closed tests: non-zero `v0`, unaligned `x3`, short range (`x4 - x3 < 0xa0`),
+-- overlapping `guardedStatic`, and non-concrete `x30` are all rejected (`none`).
+theorem neg_muslMemsetZvaDiamond_fail_closed :
+    tryStepMuslMemsetZvaDiamond (psMuslMemsetStatic.setVReg 0#5 1#128 .conc) = none ∧
+    tryStepMuslMemsetZvaDiamond (psMuslMemsetStatic.setReg64Conc (.gpr 3#5) 0x7ffff028#64) = none ∧
+    tryStepMuslMemsetZvaDiamond (psMuslMemsetStatic.setReg64Conc (.gpr 4#5) 0x7ffff0b0#64) = none ∧
+    tryStepMuslMemsetZvaDiamond { psMuslMemsetStatic with guardedStatic := [(0x7ffff080#64, 16)] } = none ∧
+    tryStepMuslMemsetZvaDiamond (psMuslMemsetStatic.setReg64 (.gpr 30#5) 0x410200#64 .unknown) = none :=
+  ⟨by rfl_kernel, by rfl_kernel, by rfl_kernel, by rfl_kernel, by rfl_kernel⟩
+
+/-- Direct soundness witness on `zvaGranule = .b64` under `cpuExact = false`. -/
+theorem muslMemsetZvaDiamond_sound_b64_witness {ρ : Nat → BitVec 64} {s : Arm64.State}
+    (hag : psMuslMemsetStatic.Agrees ρ s)
+    (_hcpu : s.cpu = { Arm64.CpuProfile.baseline with zvaGranule := .b64 })
+    (hrun : s.status = .Running) :
+    Arm64.StepReachesTrace Arm64.Program.pureMem
+      (fun s' tr' => ∃ ρ',
+        (muslMemsetDiamondPostState psMuslMemsetStatic (.static 0x7ffff030#64) 0xd0).Agrees ρ' s' ∧
+        s.mem.KeepsFrozen s'.mem ∧
+        (AsmCore.ctTrace? tr').isSome = true) s [] :=
+  tryStepMuslMemsetZvaDiamond_sound_ct hag hrun rfl (by rfl_kernel)
+
+/-- Direct soundness witness on `zvaGranule = .b128` under `cpuExact = false`. -/
+theorem muslMemsetZvaDiamond_sound_b128_witness {ρ : Nat → BitVec 64} {s : Arm64.State}
+    (hag : psMuslMemsetStatic.Agrees ρ s)
+    (_hcpu : s.cpu = { Arm64.CpuProfile.baseline with zvaGranule := .b128 })
+    (hrun : s.status = .Running) :
+    Arm64.StepReachesTrace Arm64.Program.pureMem
+      (fun s' tr' => ∃ ρ',
+        (muslMemsetDiamondPostState psMuslMemsetStatic (.static 0x7ffff030#64) 0xd0).Agrees ρ' s' ∧
+        s.mem.KeepsFrozen s'.mem ∧
+        (AsmCore.ctTrace? tr').isSome = true) s [] :=
+  tryStepMuslMemsetZvaDiamond_sound_ct hag hrun rfl (by rfl_kernel)
 
 end ProofLib.Arm64.Testing.FastExec.UnitTests

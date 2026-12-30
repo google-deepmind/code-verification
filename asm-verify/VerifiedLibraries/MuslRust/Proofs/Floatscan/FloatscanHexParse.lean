@@ -15,7 +15,6 @@ public import VerifiedLibraries.MuslRust.Proofs.Floatscan.FloatscanHex
 public import VerifiedLibraries.MuslRust.Generated.MuslRustAtoms
 
 set_option autoImplicit false
-set_option maxHeartbeats 600000
 
 /-!
 # Musl `__floatscan` Hexfloat Mantissa Parsing (`+0404..+06b0`, `+073c..+0790`, `+09b4..+09f4`)
@@ -661,6 +660,83 @@ private theorem hex_gotdig_zero_ok (onExit : ProcessOutcome → Prop) (pl : Link
                 d12_eq := hcs.d12_eq, d13_eq := hcs.d13_eq, d14_eq := hcs.d14_eq, d15_eq := hcs.d15_eq }
               (by simp only [Bool.false_eq_true, ↓reduceIte]; exact Entails.refl _))
 
+private theorem sp_sub_add_eq_hp (sp a b c : BitVec 64) (h : a - b = c) :
+    sp - a + b = sp - c := by
+  subst h; bv_omega
+
+private def hexParseSavedRegs (rb0 : MachineRegs) : SepProp :=
+  ptsTo (rb0.sp - 0xb0#64) .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
+  ptsTo (rb0.sp - 0xa0#64) .full (leBytes64 rb0.x19 ++ leBytes64 rb0.x20) ∗
+  ptsTo (rb0.sp - 0x90#64) .full (leBytes64 rb0.x21 ++ leBytes64 rb0.x22) ∗
+  ptsTo (rb0.sp - 0x80#64) .full (leBytes64 rb0.x23 ++ leBytes64 rb0.x24) ∗
+  ptsTo (rb0.sp - 0x70#64) .full (leBytes64 rb0.x25 ++ leBytes64 rb0.x26) ∗
+  ptsTo (rb0.sp - 0x60#64) .full (leBytes64 rb0.x27 ++ leBytes64 rb0.x28)
+
+private theorem hex_post_6b4_shifted_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    {ops : F128Ops} {addStk subStk mulStk shStk : Nat} {ctxSh : SepProp} [SepPersistent ctxSh]
+    (hPl : FloatscanHexPlacement pl)
+    (C : FloatscanHexCallees onExit pl ops addStk subStk mulStk)
+    (f rpos shend shlim tp : BitVec 64) (dqBuf dqShend dqShlim : Dfrac)
+    (bs : List (BitVec 8)) (bits emin sign pok : BitVec 32) (oldErrno : BitVec 32)
+    (hEmin : -17000 ≤ emin.toInt ∧ emin.toInt ≤ 0)
+    (hshlim : shlim.msb = false)
+    (hbd : rpos.toNat + bs.length ≤ 2 ^ 64)
+    (hNoShend : ∀ i < bs.length, rpos + BitVec.ofNat 64 i ≠ shend)
+    (rb0 rbE : MachineRegs) (hsp0 : rb0.sp.toNat % 16 = 0) (hsp_le : 0xb0 ≤ rb0.sp.toNat)
+    (cap : Nat) (hCap : hexCalleeStk addStk subStk mulStk shStk ≤ cap)
+    (PSh QSh P : SepProp)
+    (hShlim : ∀ idx, AbiCallOk onExit (pl.symAddr "__shlim") ctxSh
+      { stackNeed := shStk,
+        pre := fun rb => ⌜rb.x0 = f ∧ rb.x1 = 0#64⌝ ∗
+          ptsTo (f + 0x08#64) .full (leBytes64 (rpos + BitVec.ofNat 64 idx)) ∗
+          ptsTo (f + 0xb8#64) dqShend (leBytes64 shend) ∗
+          ptsTo (f + 0xc0#64) dqShlim (leBytes64 shlim) ∗ PSh,
+        post := fun _ _ => QSh })
+    (baseCons stCons : Nat) (hConsGe : 1 ≤ stCons) (hConsLe : baseCons + stCons ≤ bs.length)
+    (cLast : BitVec 8)
+    (hZeroAfter : (cLast ||| 0x20#8) = 0x70#8 → 0#8 ∈ bs.drop (baseCons + stCons))
+    (rp1 : BitVec 64) (mantSh : BitVec 32) (frac : BitVec 128)
+    (from6bc : Bool) (h6bc : from6bc = true → (cLast ||| 0x20#8) ≠ 0x70#8)
+    (hsp : rbE.sp = rb0.sp - 0xb0#64)
+    (hx0 : from6bc = false → BitVec.truncate 32 rbE.x0 = BitVec.zeroExtend 32 (cLast ||| 0x20#8))
+    (hx19 : rbE.x19 = f)
+    (hx20 : BitVec.truncate 32 rbE.x20 = pok)
+    (hx21 : BitVec.truncate 32 rbE.x21 = bits)
+    (hx22 : BitVec.truncate 32 rbE.x22 = emin)
+    (hx24 : rbE.x24 = rp1)
+    (hx26 : BitVec.truncate 32 rbE.x26 = mantSh)
+    (hx27 : BitVec.truncate 32 rbE.x27 = sign)
+    (hcs : CalleeSavedPreserved rb0 { rbE with
+      x19 := rb0.x19, x20 := rb0.x20, x21 := rb0.x21, x22 := rb0.x22,
+      x23 := rb0.x23, x24 := rb0.x24, x25 := rb0.x25, x26 := rb0.x26,
+      x27 := rb0.x27, x28 := rb0.x28, x29 := rb0.x29, sp := rb0.sp }) :
+    let res : FloatscanResult :=
+      hexPostFromShifted ops (bs.drop (baseCons + stCons)) bits emin sign pok stCons cLast rp1 mantSh frac
+    Reaches onExit (pl.atomAddr floatscanAtom.id + if from6bc then 0x6bc#64 else 0x6b4#64)
+      (floatscanHexCodeCtx pl ∗ C.ctx ∗ ctxSh ∗ regsOwn rbE ∗
+        StackBelow (rb0.sp - 0xb0#64) cap ∗ hexParseSavedRegs rb0 ∗
+        ptsToUninit (rb0.sp - 0x50#64) 16 ∗
+        ptsTo (rb0.sp - 0x40#64) .full (leBytes128 frac) ∗
+        ptsToUninit (rb0.sp - 0x30#64) 48 ∗
+        ptsTo (f + 0x08#64) .full (leBytes64 (rpos + BitVec.ofNat 64 (baseCons + stCons))) ∗
+        ptsTo (f + 0xb8#64) dqShend (leBytes64 shend) ∗
+        ptsTo (f + 0xc0#64) dqShlim (leBytes64 shlim) ∗
+        ptsTo rpos dqBuf bs ∗
+        tpidrOwn .discarded tp ∗
+        ptsTo (tp - 0xa4#64) .full (leBytes32 oldErrno) ∗ PSh ∗ P)
+      fun pc' =>
+        ⌜pc' = rb0.x30⌝ ∗
+        sepExists fun rb' =>
+          ⌜CalleeSavedPreserved rb0 rb' ∧ rb'.simd.v0 = res.retVal⌝ ∗
+          regsOwn rb' ∗ StackBelow rb0.sp (cap + 0xb0) ∗
+          hexPostPred f rpos shend shlim tp dqBuf dqShend dqShlim bs oldErrno baseCons res PSh QSh P := by
+  have hMain := floatscan_hex_post_6b4_ok onExit pl hPl C f rpos shend shlim tp dqBuf dqShend dqShlim bs
+    bits emin sign pok oldErrno hEmin hshlim hbd hNoShend rb0 rbE hsp0 hsp_le cap hCap
+    PSh QSh P hShlim baseCons stCons hConsGe hConsLe cLast hZeroAfter rp1 mantSh frac from6bc h6bc
+    hsp hx0 hx19 hx20 hx21 hx22 hx24 hx26 hx27 hcs
+  rw [← hPl.1]
+  exact Reaches.mono_pre (by unfold hexParseSavedRegs; sep_perm) hMain
+
 /-! ## 3. Mantissa Shift-Left Tail (`+0644..+06b0`, `+078c..+0790`, `+09bc..+09d8`) -/
 
 private theorem hex_shift_664_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -777,10 +853,8 @@ private theorem hex_shift_664_ok (onExit : ProcessOutcome → Prop) (pl : LinkPl
             regsOwn rb' ∗ StackBelow rb0.sp (cap + 0xb0) ∗
             hexPostPred f rpos shend shlim tp dqBuf dqShend dqShlim bs oldErrno baseCons res PSh QSh P := by
     intro rbP hspP hx0P hx19P hx20P hx21P hx22P hx24P hx26P hx27P hcsP
-    rw [hPc6b4]
-    dsimp only [hexPostFromShifted]
-    exact Reaches.mono_pre (by sep_frame)
-      (floatscan_hex_post_6b4_ok onExit pl hPl.1 C f rpos shend shlim tp dqBuf dqShend dqShlim bs
+    exact Reaches.mono_pre (by unfold hexParseSavedRegs; sep_frame)
+      (hex_post_6b4_shifted_ok onExit pl hPl.1 C f rpos shend shlim tp dqBuf dqShend dqShlim bs
         bits emin sign pok oldErrno hEmin hshlim hbd hNoShend rb0 rbP hsp0 hsp_le cap hCap
         PSh QSh P hShlim baseCons stCons hConsGe hConsLe cLast hZeroAfter rp1
         (mant <<< (4 * (8 - dcount.toNat))) frac false (fun h => nomatch h)
@@ -901,6 +975,357 @@ private theorem hex_shift_664_ok (onExit : ProcessOutcome → Prop) (pl : LinkPl
 
 /-! ## 4. Loop Exit (`+0644` / `+09bc`) & Main Hex Digit Loop (`+0574`) -/
 
+private theorem hex_exit_644_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    {ops : F128Ops} {addStk subStk mulStk shStk : Nat} {ctxSh : SepProp} [SepPersistent ctxSh]
+    (hPl : FloatscanHexParsePlacement pl)
+    (C : FloatscanHexCallees onExit pl ops addStk subStk mulStk)
+    (f rpos shend shlim tp : BitVec 64) (dqBuf dqShend dqShlim : Dfrac)
+    (bs : List (BitVec 8)) (bits emin sign pok : BitVec 32) (oldErrno : BitVec 32)
+    (hEmin : -17000 ≤ emin.toInt ∧ emin.toInt ≤ 0)
+    (hshlim : shlim.msb = false)
+    (hbd : rpos.toNat + bs.length ≤ 2 ^ 64)
+    (hLen : bs.length < 2 ^ 62)
+    (hNoShend : ∀ i < bs.length, rpos + BitVec.ofNat 64 i ≠ shend)
+    (rb0 rbE : MachineRegs) (hsp0 : rb0.sp.toNat % 16 = 0) (hsp_le : 0xb0 ≤ rb0.sp.toNat)
+    (cap : Nat) (hCap : hexCalleeStk addStk subStk mulStk shStk ≤ cap)
+    (PSh QSh P : SepProp)
+    (hShlim : ∀ idx, AbiCallOk onExit (pl.symAddr "__shlim") ctxSh
+      { stackNeed := shStk,
+        pre := fun rb => ⌜rb.x0 = f ∧ rb.x1 = 0#64⌝ ∗
+          ptsTo (f + 0x08#64) .full (leBytes64 (rpos + BitVec.ofNat 64 idx)) ∗
+          ptsTo (f + 0xb8#64) dqShend (leBytes64 shend) ∗
+          ptsTo (f + 0xc0#64) dqShlim (leBytes64 shlim) ∗ PSh,
+        post := fun _ _ => QSh })
+    (baseCons : Nat) (st : HexParseState)
+    (hConsGe3 : 3 ≤ st.consumed)
+    (_hConsGr : st.gotrad = true → st.gotdig = false → 4 ≤ st.consumed)
+    (hConsLe : baseCons + st.consumed ≤ bs.length)
+    (hZero : st.c ≠ 0#8 → 0#8 ∈ bs.drop (baseCons + st.consumed))
+    (hDLe : st.dcount.toNat ≤ st.consumed)
+    (hD0 : st.dcount = 0#64 → st.mant = 0#32)
+    (hspE : rbE.sp = rb0.sp - 0xb0#64)
+    (hx0E : BitVec.truncate 32 rbE.x0 = BitVec.zeroExtend 32 (st.c ||| 0x20#8))
+    (hx3E : BitVec.truncate 32 rbE.x3 = (if st.gotdig then 1#32 else 0#32))
+    (hx19E : rbE.x19 = f) (hx20E : BitVec.truncate 32 rbE.x20 = pok)
+    (hx21E : BitVec.truncate 32 rbE.x21 = bits) (hx22E : BitVec.truncate 32 rbE.x22 = emin)
+    (hx24E : rbE.x24 = st.rp)
+    (hx25E : BitVec.truncate 32 rbE.x25 = (if st.gotrad then 1#32 else 0#32))
+    (hx26E : BitVec.truncate 32 rbE.x26 = st.mant)
+    (hx27E : BitVec.truncate 32 rbE.x27 = sign) (hx28E : rbE.x28 = st.dcount)
+    (hcsE : CalleeSavedPreserved rb0 { rbE with
+      x19 := rb0.x19, x20 := rb0.x20, x21 := rb0.x21, x22 := rb0.x22,
+      x23 := rb0.x23, x24 := rb0.x24, x25 := rb0.x25, x26 := rb0.x26,
+      x27 := rb0.x27, x28 := rb0.x28, x29 := rb0.x29, sp := rb0.sp }) :
+    let res := hexPostFromDigits ops bs bits emin sign pok baseCons st
+    Reaches onExit (pl.atomAddr floatscanAtom.id + 0x644#64)
+      (floatscanHexCodeCtx pl ∗ hexParseRodataPts pl ∗ C.ctx ∗ ctxSh ∗ regsOwn rbE ∗
+        StackBelow (rb0.sp - 0xb0#64) cap ∗ hexParseSavedRegs rb0 ∗
+        ptsToUninit (rb0.sp - 0x50#64) 16 ∗
+        ptsTo (rb0.sp - 0x40#64) .full (leBytes128 st.frac) ∗
+        ptsTo (rb0.sp - 0x30#64) .full (leBytes128 st.scale) ∗
+        ptsToUninit (rb0.sp - 0x20#64) 28 ∗
+        ptsTo (rb0.sp - 0x04#64) .full (leBytes32 (if st.inexact then 1#32 else 0#32)) ∗
+        ptsTo (f + 0x08#64) .full (leBytes64 (rpos + BitVec.ofNat 64 (baseCons + st.consumed))) ∗
+        ptsTo (f + 0xb8#64) dqShend (leBytes64 shend) ∗
+        ptsTo (f + 0xc0#64) dqShlim (leBytes64 shlim) ∗
+        ptsTo rpos dqBuf bs ∗
+        tpidrOwn .discarded tp ∗
+        ptsTo (tp - 0xa4#64) .full (leBytes32 oldErrno) ∗ PSh ∗ P)
+      fun pc' =>
+        ⌜pc' = rb0.x30⌝ ∗
+        sepExists fun rb' =>
+          ⌜CalleeSavedPreserved rb0 rb' ∧ rb'.simd.v0 = res.retVal⌝ ∗
+          regsOwn rb' ∗ StackBelow rb0.sp (cap + 0xb0) ∗
+          hexPostPred f rpos shend shlim tp dqBuf dqShend dqShlim bs oldErrno baseCons res PSh QSh P := by
+  have hJoin48 : ptsToUninit (rb0.sp - 0x30#64) 16 ∗ ptsToUninit (rb0.sp - 0x20#64) 28 ∗
+      ptsToUninit (rb0.sp - 0x04#64) 4 = ptsToUninit (rb0.sp - 0x30#64) 48 := by
+    have h1 := ptsToUninit_split (rb0.sp - 0x30#64) 16 32 (by bv_omega)
+    have h2 := ptsToUninit_split (rb0.sp - 0x20#64) 28 4 (by bv_omega)
+    rw [sp_sub_add_eq_hp rb0.sp 0x30#64 16#64 0x20#64 rfl] at h1
+    rw [sp_sub_add_eq_hp rb0.sp 0x20#64 28#64 0x04#64 rfl] at h2
+    rw [h1, h2]
+  have hJoin80 : ptsToUninit (rb0.sp - 0x50#64) 16 ∗ ptsToUninit (rb0.sp - 0x40#64) 16 ∗
+      ptsToUninit (rb0.sp - 0x30#64) 48 = ptsToUninit (rb0.sp - 0x50#64) 80 := by
+    have h1 := ptsToUninit_split (rb0.sp - 0x50#64) 16 64 (by bv_omega)
+    have h2 := ptsToUninit_split (rb0.sp - 0x40#64) 16 48 (by bv_omega)
+    rw [sp_sub_add_eq_hp rb0.sp 0x50#64 16#64 0x40#64 rfl] at h1
+    rw [sp_sub_add_eq_hp rb0.sp 0x40#64 16#64 0x30#64 rfl] at h2
+    rw [h1, h2]
+  have hrbE : rbE = { rbE with x19 := f, x24 := st.rp, x28 := st.dcount, sp := rb0.sp - 0xb0#64 } := by
+    cases rbE; simp only [MachineRegs.mk.injEq, true_and, and_true]; exact ⟨hx19E, hx24E, hx28E, hspE⟩
+  sep_apply (Entails.of_eq (congrArg regsOwn hrbE))
+  have hDInt : st.dcount.toInt = (st.dcount.toNat : Int) := dcount_toInt_eq_toNat_hp st.dcount (by omega)
+  sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x30#64)
+    (bs := leBytes128 st.scale) (len := 16) (by simp))
+  sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x04#64)
+    (bs := leBytes32 (if st.inexact then 1#32 else 0#32)) (len := 4) (by simp [leBytes32]))
+  unfold hexParseRodataPts
+  dsimp only [hexPostFromDigits]
+  sym_branch hGot0
+  · have hGdF : st.gotdig = false := by
+      cases hgd : st.gotdig with
+      | false => rfl
+      | true => rw [hx3E, hgd] at hGot0; exact absurd hGot0 (by decide)
+    simp only [hGdF, Bool.not_false, ↓reduceIte]
+    sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x40#64)
+      (bs := leBytes128 st.frac) (len := 16) (by simp))
+    sym_bind_regs rbErr
+    exact Reaches.mono_pre (by unfold hexParseRodataPts hexParseSavedRegs; rw [← hJoin80, ← hJoin48]; sep_perm)
+      (hex_gotdig_zero_ok onExit pl hPl C f rpos shend shlim tp dqBuf dqShend dqShlim
+        bs sign pok oldErrno hshlim rb0 rbErr hsp0 hsp_le cap hCap PSh QSh P hShlim
+        baseCons st.consumed st.gotrad (by split <;> omega) false (fun h => nomatch h)
+        rfl rfl hx20E hx25E hx27E
+        { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
+          x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
+          x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
+          d8_eq := hcsE.d8_eq, d9_eq := hcsE.d9_eq, d10_eq := hcsE.d10_eq, d11_eq := hcsE.d11_eq,
+          d12_eq := hcsE.d12_eq, d13_eq := hcsE.d13_eq, d14_eq := hcsE.d14_eq, d15_eq := hcsE.d15_eq })
+  · have hGdT : st.gotdig = true := by
+      cases hgd : st.gotdig with
+      | true => rfl
+      | false => rw [hx3E, hgd] at hGot0; exact absurd hGot0 (by decide)
+    simp only [hGdT, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    have hZeroP : (st.c ||| 0x20#8) = 0x70#8 → 0#8 ∈ bs.drop (baseCons + st.consumed) := by
+      intro hp; apply hZero; intro h0; rw [h0] at hp; exact absurd hp (by decide)
+    sym_steps 3
+    have hRp1 : (if (BitVec.truncate 32 rbE.x25 != BitVec.truncate 32 0#64) = true then st.rp else st.dcount) =
+        (if st.gotrad then st.rp else st.dcount) := by
+      rw [hx25E]; cases st.gotrad <;> rfl
+    sym_branch hGt7
+    · have hGt : 7 < st.dcount.toInt := by
+        have h1 := BitVec.slt_iff_toInt_lt.mp hGt7
+        have h7 : (7#64 : BitVec 64).toInt = 7 := rfl; omega
+      simp only [show ¬ (st.dcount.toInt ≤ 7) by omega, ↓reduceIte]
+      sym_bind_regs rbP
+      exact Reaches.mono_pre (by rw [← hJoin48]; sep_frame)
+        (hex_post_6b4_shifted_ok onExit pl hPl.1 C f rpos shend shlim tp dqBuf dqShend dqShlim bs
+          bits emin sign pok oldErrno hEmin hshlim hbd hNoShend rb0 rbP hsp0 hsp_le cap hCap
+          PSh QSh P hShlim baseCons st.consumed (by omega) hConsLe st.c hZeroP
+          (if st.gotrad then st.rp else st.dcount) st.mant st.frac false (fun h => nomatch h)
+          rfl (fun _ => hx0E) rfl hx20E hx21E hx22E (by dsimp only [rbP]; exact hRp1) hx26E hx27E
+          { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
+            x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
+            x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
+            d8_eq := hcsE.d8_eq, d9_eq := hcsE.d9_eq, d10_eq := hcsE.d10_eq, d11_eq := hcsE.d11_eq,
+            d12_eq := hcsE.d12_eq, d13_eq := hcsE.d13_eq, d14_eq := hcsE.d14_eq, d15_eq := hcsE.d15_eq })
+    · have hLe7 : st.dcount.toInt ≤ 7 := by
+        have h1 : ¬ (7#64 : BitVec 64).toInt < st.dcount.toInt := by
+          intro hlt; have ht := BitVec.slt_iff_toInt_lt.mpr hlt; rw [hGt7] at ht; cases ht
+        have h7 : (7#64 : BitVec 64).toInt = 7 := rfl; omega
+      simp only [hLe7, ↓reduceIte]
+      sym_steps 2
+      sym_branch hEq7
+      · have hD7 : st.dcount = 7#64 := by simpa using hEq7
+        have hShift4 : st.mant <<< (4 * (8 - st.dcount.toNat)) = st.mant <<< 4 := by rw [hD7]; rfl
+        sym_bind_regs rbP
+        exact Reaches.mono_pre (by rw [← hJoin48]; sep_frame)
+          (hex_post_6b4_shifted_ok onExit pl hPl.1 C f rpos shend shlim tp dqBuf dqShend dqShlim bs
+            bits emin sign pok oldErrno hEmin hshlim hbd hNoShend rb0 rbP hsp0 hsp_le cap hCap
+            PSh QSh P hShlim baseCons st.consumed (by omega) hConsLe st.c hZeroP
+            (if st.gotrad then st.rp else st.dcount)
+            (st.mant <<< (4 * (8 - st.dcount.toNat))) st.frac false (fun h => nomatch h)
+            rfl (fun _ => hx0E) rfl hx20E hx21E hx22E (by dsimp only [rbP]; exact hRp1)
+            (by dsimp only [rbP]; simp only [ubfm_beq_self_hp, decide_true, Bool.and_self, ↓reduceIte, hx26E, hShift4]; exact ubfm_lsl4_hp st.mant)
+            hx27E
+            { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
+              x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
+              x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
+              d8_eq := hcsE.d8_eq, d9_eq := hcsE.d9_eq, d10_eq := hcsE.d10_eq, d11_eq := hcsE.d11_eq,
+              d12_eq := hcsE.d12_eq, d13_eq := hcsE.d13_eq, d14_eq := hcsE.d14_eq, d15_eq := hcsE.d15_eq })
+      · have hDNe7 : st.dcount ≠ 7#64 := by simpa using hEq7
+        have hDLe6 : st.dcount.toNat ≤ 6 := by
+          have hne : st.dcount.toNat ≠ 7 := fun h => hDNe7 (BitVec.eq_of_toNat_eq (by simpa using h))
+          omega
+        sym_bind_regs rbS
+        exact Reaches.mono_pre (by unfold hexParseRodataPts hexParseSavedRegs; rw [← hJoin48]; sep_perm)
+          (hex_shift_664_ok onExit pl hPl C f rpos shend shlim tp dqBuf dqShend dqShlim bs
+            bits emin sign pok oldErrno hEmin hshlim hbd hNoShend rb0 rbS hsp0 hsp_le cap hCap
+            PSh QSh P hShlim baseCons st.consumed (by omega) hConsLe st.c hZeroP
+            (if st.gotrad then st.rp else st.dcount) st.dcount st.mant st.frac hDLe6 hD0
+            rfl hx0E rfl hx20E hx21E hx22E (by dsimp only [rbS]; exact hRp1)
+            (by dsimp only [rbS]; simp only [ubfm_beq_self_hp, decide_true, Bool.and_self, ↓reduceIte, hx26E]; exact ubfm_lsl4_hp st.mant)
+            hx27E rfl
+            { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
+              x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
+              x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
+              d8_eq := hcsE.d8_eq, d9_eq := hcsE.d9_eq, d10_eq := hcsE.d10_eq, d11_eq := hcsE.d11_eq,
+              d12_eq := hcsE.d12_eq, d13_eq := hcsE.d13_eq, d14_eq := hcsE.d14_eq, d15_eq := hcsE.d15_eq })
+
+private theorem hex_exit_9bc_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    {ops : F128Ops} {addStk subStk mulStk shStk : Nat} {ctxSh : SepProp} [SepPersistent ctxSh]
+    (hPl : FloatscanHexParsePlacement pl)
+    (C : FloatscanHexCallees onExit pl ops addStk subStk mulStk)
+    (f rpos shend shlim tp : BitVec 64) (dqBuf dqShend dqShlim : Dfrac)
+    (bs : List (BitVec 8)) (bits emin sign pok : BitVec 32) (oldErrno : BitVec 32)
+    (hEmin : -17000 ≤ emin.toInt ∧ emin.toInt ≤ 0)
+    (hshlim : shlim.msb = false)
+    (hbd : rpos.toNat + bs.length ≤ 2 ^ 64)
+    (hLen : bs.length < 2 ^ 62)
+    (hNoShend : ∀ i < bs.length, rpos + BitVec.ofNat 64 i ≠ shend)
+    (rb0 rbE : MachineRegs) (hsp0 : rb0.sp.toNat % 16 = 0) (hsp_le : 0xb0 ≤ rb0.sp.toNat)
+    (cap : Nat) (hCap : hexCalleeStk addStk subStk mulStk shStk ≤ cap)
+    (PSh QSh P : SepProp)
+    (hShlim : ∀ idx, AbiCallOk onExit (pl.symAddr "__shlim") ctxSh
+      { stackNeed := shStk,
+        pre := fun rb => ⌜rb.x0 = f ∧ rb.x1 = 0#64⌝ ∗
+          ptsTo (f + 0x08#64) .full (leBytes64 (rpos + BitVec.ofNat 64 idx)) ∗
+          ptsTo (f + 0xb8#64) dqShend (leBytes64 shend) ∗
+          ptsTo (f + 0xc0#64) dqShlim (leBytes64 shlim) ∗ PSh,
+        post := fun _ _ => QSh })
+    (baseCons : Nat) (st : HexParseState)
+    (hCEqDot : st.c = 0x2e#8) (hGrT : st.gotrad = true)
+    (hConsGe3 : 3 ≤ st.consumed)
+    (hConsGr : st.gotrad = true → st.gotdig = false → 4 ≤ st.consumed)
+    (hConsLe : baseCons + st.consumed ≤ bs.length)
+    (hDLe : st.dcount.toNat ≤ st.consumed)
+    (hD0 : st.dcount = 0#64 → st.mant = 0#32)
+    (hspE : rbE.sp = rb0.sp - 0xb0#64)
+    (hx3E : BitVec.truncate 32 rbE.x3 = (if st.gotdig then 1#32 else 0#32))
+    (hx19E : rbE.x19 = f) (hx20E : BitVec.truncate 32 rbE.x20 = pok)
+    (hx21E : BitVec.truncate 32 rbE.x21 = bits) (hx22E : BitVec.truncate 32 rbE.x22 = emin)
+    (hx24E : rbE.x24 = st.rp)
+    (hx25E : BitVec.truncate 32 rbE.x25 = 1#32)
+    (hx26E : BitVec.truncate 32 rbE.x26 = st.mant)
+    (hx27E : BitVec.truncate 32 rbE.x27 = sign) (hx28E : rbE.x28 = st.dcount)
+    (hcsE : CalleeSavedPreserved rb0 { rbE with
+      x19 := rb0.x19, x20 := rb0.x20, x21 := rb0.x21, x22 := rb0.x22,
+      x23 := rb0.x23, x24 := rb0.x24, x25 := rb0.x25, x26 := rb0.x26,
+      x27 := rb0.x27, x28 := rb0.x28, x29 := rb0.x29, sp := rb0.sp }) :
+    let res := hexPostFromDigits ops bs bits emin sign pok baseCons st
+    Reaches onExit (pl.atomAddr floatscanAtom.id + 0x9bc#64)
+      (floatscanHexCodeCtx pl ∗ hexParseRodataPts pl ∗ C.ctx ∗ ctxSh ∗ regsOwn rbE ∗
+        StackBelow (rb0.sp - 0xb0#64) cap ∗ hexParseSavedRegs rb0 ∗
+        ptsToUninit (rb0.sp - 0x50#64) 16 ∗
+        ptsTo (rb0.sp - 0x40#64) .full (leBytes128 st.frac) ∗
+        ptsTo (rb0.sp - 0x30#64) .full (leBytes128 st.scale) ∗
+        ptsToUninit (rb0.sp - 0x20#64) 28 ∗
+        ptsTo (rb0.sp - 0x04#64) .full (leBytes32 (if st.inexact then 1#32 else 0#32)) ∗
+        ptsTo (f + 0x08#64) .full (leBytes64 (rpos + BitVec.ofNat 64 (baseCons + st.consumed))) ∗
+        ptsTo (f + 0xb8#64) dqShend (leBytes64 shend) ∗
+        ptsTo (f + 0xc0#64) dqShlim (leBytes64 shlim) ∗
+        ptsTo rpos dqBuf bs ∗
+        tpidrOwn .discarded tp ∗
+        ptsTo (tp - 0xa4#64) .full (leBytes32 oldErrno) ∗ PSh ∗ P)
+      fun pc' =>
+        ⌜pc' = rb0.x30⌝ ∗
+        sepExists fun rb' =>
+          ⌜CalleeSavedPreserved rb0 rb' ∧ rb'.simd.v0 = res.retVal⌝ ∗
+          regsOwn rb' ∗ StackBelow rb0.sp (cap + 0xb0) ∗
+          hexPostPred f rpos shend shlim tp dqBuf dqShend dqShlim bs oldErrno baseCons res PSh QSh P := by
+  have hJoin48 : ptsToUninit (rb0.sp - 0x30#64) 16 ∗ ptsToUninit (rb0.sp - 0x20#64) 28 ∗
+      ptsToUninit (rb0.sp - 0x04#64) 4 = ptsToUninit (rb0.sp - 0x30#64) 48 := by
+    have h1 := ptsToUninit_split (rb0.sp - 0x30#64) 16 32 (by bv_omega)
+    have h2 := ptsToUninit_split (rb0.sp - 0x20#64) 28 4 (by bv_omega)
+    rw [sp_sub_add_eq_hp rb0.sp 0x30#64 16#64 0x20#64 rfl] at h1
+    rw [sp_sub_add_eq_hp rb0.sp 0x20#64 28#64 0x04#64 rfl] at h2
+    rw [h1, h2]
+  have hJoin80 : ptsToUninit (rb0.sp - 0x50#64) 16 ∗ ptsToUninit (rb0.sp - 0x40#64) 16 ∗
+      ptsToUninit (rb0.sp - 0x30#64) 48 = ptsToUninit (rb0.sp - 0x50#64) 80 := by
+    have h1 := ptsToUninit_split (rb0.sp - 0x50#64) 16 64 (by bv_omega)
+    have h2 := ptsToUninit_split (rb0.sp - 0x40#64) 16 48 (by bv_omega)
+    rw [sp_sub_add_eq_hp rb0.sp 0x50#64 16#64 0x40#64 rfl] at h1
+    rw [sp_sub_add_eq_hp rb0.sp 0x40#64 16#64 0x30#64 rfl] at h2
+    rw [h1, h2]
+  have hrbE : rbE = { rbE with x19 := f, x24 := st.rp, x28 := st.dcount, sp := rb0.sp - 0xb0#64 } := by
+    cases rbE; simp only [MachineRegs.mk.injEq, true_and, and_true]; exact ⟨hx19E, hx24E, hx28E, hspE⟩
+  sep_apply (Entails.of_eq (congrArg regsOwn hrbE))
+  have hDInt : st.dcount.toInt = (st.dcount.toNat : Int) := dcount_toInt_eq_toNat_hp st.dcount (by omega)
+  sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x30#64)
+    (bs := leBytes128 st.scale) (len := 16) (by simp))
+  sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x04#64)
+    (bs := leBytes32 (if st.inexact then 1#32 else 0#32)) (len := 4) (by simp [leBytes32]))
+  unfold hexParseRodataPts
+  dsimp only [hexPostFromDigits]
+  sym_branch hGot0
+  · have hGdF : st.gotdig = false := by
+      cases hgd : st.gotdig with
+      | false => rfl
+      | true => rw [hx3E, hgd] at hGot0; exact absurd hGot0 (by decide)
+    simp only [hGrT, hGdF, Bool.not_false, ↓reduceIte]
+    sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x40#64)
+      (bs := leBytes128 st.frac) (len := 16) (by simp))
+    sym_bind_regs rbErr
+    exact Reaches.mono_pre (by unfold hexParseRodataPts hexParseSavedRegs; rw [← hJoin80, ← hJoin48]; sep_perm)
+      (hex_gotdig_zero_ok onExit pl hPl C f rpos shend shlim tp dqBuf dqShend dqShlim
+        bs sign pok oldErrno hshlim rb0 rbErr hsp0 hsp_le cap hCap PSh QSh P hShlim
+        baseCons st.consumed true (by simp; exact Nat.le_trans (by omega) (hConsGr hGrT hGdF))
+        true (fun _ => rfl) rfl rfl hx20E hx25E hx27E
+        { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
+          x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
+          x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
+          d8_eq := hcsE.d8_eq, d9_eq := hcsE.d9_eq, d10_eq := hcsE.d10_eq, d11_eq := hcsE.d11_eq,
+          d12_eq := hcsE.d12_eq, d13_eq := hcsE.d13_eq, d14_eq := hcsE.d14_eq, d15_eq := hcsE.d15_eq })
+  · have hGdT : st.gotdig = true := by
+      cases hgd : st.gotdig with
+      | true => rfl
+      | false => rw [hx3E, hgd] at hGot0; exact absurd hGot0 (by decide)
+    simp only [hGrT, hGdT, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    sym_steps 1
+    sym_branch hGt7
+    · have hGt : 7 < st.dcount.toInt := by
+        have h1 := BitVec.slt_iff_toInt_lt.mp hGt7
+        have h7 : (7#64 : BitVec 64).toInt = 7 := rfl; omega
+      simp only [show ¬ (st.dcount.toInt ≤ 7) by omega, ↓reduceIte]
+      sym_bind_regs rbP
+      exact Reaches.mono_pre (by rw [← hJoin48]; sep_frame)
+        (hex_post_6b4_shifted_ok onExit pl hPl.1 C f rpos shend shlim tp dqBuf dqShend dqShlim bs
+          bits emin sign pok oldErrno hEmin hshlim hbd hNoShend rb0 rbP hsp0 hsp_le cap hCap
+          PSh QSh P hShlim baseCons st.consumed (by omega) hConsLe st.c
+          (by rw [hCEqDot]; intro h; exact absurd h (by decide))
+          st.rp st.mant st.frac true (by rw [hCEqDot]; intro _; decide)
+          rfl (fun h => nomatch h) rfl hx20E hx21E hx22E rfl hx26E hx27E
+          { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
+            x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
+            x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
+            d8_eq := hcsE.d8_eq, d9_eq := hcsE.d9_eq, d10_eq := hcsE.d10_eq, d11_eq := hcsE.d11_eq,
+            d12_eq := hcsE.d12_eq, d13_eq := hcsE.d13_eq, d14_eq := hcsE.d14_eq, d15_eq := hcsE.d15_eq })
+    · have hLe7 : st.dcount.toInt ≤ 7 := by
+        have h1 : ¬ (7#64 : BitVec 64).toInt < st.dcount.toInt := by
+          intro hlt; have ht := BitVec.slt_iff_toInt_lt.mpr hlt; rw [hGt7] at ht; cases ht
+        have h7 : (7#64 : BitVec 64).toInt = 7 := rfl; omega
+      simp only [hLe7, ↓reduceIte]
+      sym_steps 3
+      sym_branch hNe7
+      · have hDNe7 : st.dcount ≠ 7#64 := by simpa using hNe7
+        have hDLe6 : st.dcount.toNat ≤ 6 := by
+          have hne : st.dcount.toNat ≠ 7 := fun h => hDNe7 (BitVec.eq_of_toNat_eq (by simpa using h))
+          omega
+        sym_bind_regs rbS
+        exact Reaches.mono_pre (by unfold hexParseRodataPts hexParseSavedRegs; rw [← hJoin48]; sep_perm)
+          (hex_shift_664_ok onExit pl hPl C f rpos shend shlim tp dqBuf dqShend dqShlim bs
+            bits emin sign pok oldErrno hEmin hshlim hbd hNoShend rb0 rbS hsp0 hsp_le cap hCap
+            PSh QSh P hShlim baseCons st.consumed (by omega) hConsLe st.c
+            (by rw [hCEqDot]; intro h; exact absurd h (by decide))
+            st.rp st.dcount st.mant st.frac hDLe6 hD0
+            rfl (by dsimp only [rbS]; rw [hCEqDot]; decide)
+            rfl hx20E hx21E hx22E rfl
+            (by dsimp only [rbS]; simp only [ubfm_beq_self_hp, decide_true, Bool.and_self, ↓reduceIte, hx26E]; exact ubfm_lsl4_hp st.mant)
+            hx27E rfl
+            { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
+              x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
+              x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
+              d8_eq := hcsE.d8_eq, d9_eq := hcsE.d9_eq, d10_eq := hcsE.d10_eq, d11_eq := hcsE.d11_eq,
+              d12_eq := hcsE.d12_eq, d13_eq := hcsE.d13_eq, d14_eq := hcsE.d14_eq, d15_eq := hcsE.d15_eq })
+      · have hD7 : st.dcount = 7#64 := by simpa using hNe7
+        have hShift4 : st.mant <<< (4 * (8 - st.dcount.toNat)) = st.mant <<< 4 := by rw [hD7]; rfl
+        sym_steps 1
+        sym_bind_regs rbP
+        exact Reaches.mono_pre (by rw [← hJoin48]; sep_frame)
+          (hex_post_6b4_shifted_ok onExit pl hPl.1 C f rpos shend shlim tp dqBuf dqShend dqShlim bs
+            bits emin sign pok oldErrno hEmin hshlim hbd hNoShend rb0 rbP hsp0 hsp_le cap hCap
+            PSh QSh P hShlim baseCons st.consumed (by omega) hConsLe st.c
+            (by rw [hCEqDot]; intro h; exact absurd h (by decide))
+            st.rp (st.mant <<< (4 * (8 - st.dcount.toNat))) st.frac true
+            (by rw [hCEqDot]; intro _; decide)
+            rfl (fun h => nomatch h) rfl hx20E hx21E hx22E rfl
+            (by dsimp only [rbP]; simp only [ubfm_beq_self_hp, decide_true, Bool.and_self, ↓reduceIte, hx26E, hShift4]; exact ubfm_lsl4_hp st.mant)
+            hx27E
+            { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
+              x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
+              x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
+              d8_eq := hcsE.d8_eq, d9_eq := hcsE.d9_eq, d10_eq := hcsE.d10_eq, d11_eq := hcsE.d11_eq,
+              d12_eq := hcsE.d12_eq, d13_eq := hcsE.d13_eq, d14_eq := hcsE.d14_eq, d15_eq := hcsE.d15_eq })
+
 private theorem hex_digits_574_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     {ops : F128Ops} {addStk subStk mulStk shStk : Nat} {ctxSh : SepProp} [SepPersistent ctxSh]
     (hPl : FloatscanHexParsePlacement pl)
@@ -952,13 +1377,7 @@ private theorem hex_digits_574_ok (onExit : ProcessOutcome → Prop) (pl : LinkP
         let res : FloatscanResult := hexPostFromDigits ops bs bits emin sign pok baseCons stF
         Reaches onExit (pl.atomAddr floatscanAtom.id + 0x574#64)
           (floatscanHexCodeCtx pl ∗ hexParseRodataPts pl ∗ C.ctx ∗ ctxSh ∗ regsOwn rbL ∗
-            StackBelow (rb0.sp - 0xb0#64) cap ∗
-            ptsTo (rb0.sp - 0xb0#64) .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
-            ptsTo (rb0.sp - 0xa0#64) .full (leBytes64 rb0.x19 ++ leBytes64 rb0.x20) ∗
-            ptsTo (rb0.sp - 0x90#64) .full (leBytes64 rb0.x21 ++ leBytes64 rb0.x22) ∗
-            ptsTo (rb0.sp - 0x80#64) .full (leBytes64 rb0.x23 ++ leBytes64 rb0.x24) ∗
-            ptsTo (rb0.sp - 0x70#64) .full (leBytes64 rb0.x25 ++ leBytes64 rb0.x26) ∗
-            ptsTo (rb0.sp - 0x60#64) .full (leBytes64 rb0.x27 ++ leBytes64 rb0.x28) ∗
+            StackBelow (rb0.sp - 0xb0#64) cap ∗ hexParseSavedRegs rb0 ∗
             ptsToUninit (rb0.sp - 0x50#64) 16 ∗
             ptsTo (rb0.sp - 0x40#64) .full (leBytes128 st.frac) ∗
             ptsTo (rb0.sp - 0x30#64) .full (leBytes128 st.scale) ∗
@@ -976,30 +1395,13 @@ private theorem hex_digits_574_ok (onExit : ProcessOutcome → Prop) (pl : LinkP
               ⌜CalleeSavedPreserved rb0 rb' ∧ rb'.simd.v0 = res.retVal⌝ ∗
               regsOwn rb' ∗ StackBelow rb0.sp (cap + 0xb0) ∗
               hexPostPred f rpos shend shlim tp dqBuf dqShend dqShlim bs oldErrno baseCons res PSh QSh P := by
-  have ⟨hPlHex, hSym, hv5c0, hv5cc, hv5d4, hv5e0, hv60c, hv618, _, _⟩ := hPl
+  have ⟨_, _, hv5c0, hv5cc, hv5d4, hv5e0, hv60c, hv618, _, _⟩ := hPl
   have hsp16 : (rb0.sp - 0xb0#64).toNat % 16 = 0 := sp_sub_0xb0_align16_hp hsp0
   have hCapGe : hexCalleeStk addStk subStk mulStk shStk ≤ cap := hCap
   dsimp only [hexCalleeStk] at hCapGe
-  have hJoin48 : ptsToUninit (rb0.sp - 0x30#64) 16 ∗ ptsToUninit (rb0.sp - 0x20#64) 28 ∗
-      ptsToUninit (rb0.sp - 0x04#64) 4 = ptsToUninit (rb0.sp - 0x30#64) 48 := by
-    have h1 := ptsToUninit_split (rb0.sp - 0x30#64) 16 32 (by bv_omega)
-    have h2 := ptsToUninit_split (rb0.sp - 0x20#64) 28 4 (by bv_omega)
-    rw [show rb0.sp - 0x30#64 + BitVec.ofNat 64 16 = rb0.sp - 0x20#64 by bv_omega] at h1
-    rw [show rb0.sp - 0x20#64 + BitVec.ofNat 64 28 = rb0.sp - 0x04#64 by bv_omega] at h2
-    rw [h1, h2]
-  have hJoin80 : ptsToUninit (rb0.sp - 0x50#64) 16 ∗ ptsToUninit (rb0.sp - 0x40#64) 16 ∗
-      ptsToUninit (rb0.sp - 0x30#64) 48 = ptsToUninit (rb0.sp - 0x50#64) 80 := by
-    have h1 := ptsToUninit_split (rb0.sp - 0x50#64) 16 64 (by bv_omega)
-    have h2 := ptsToUninit_split (rb0.sp - 0x40#64) 16 48 (by bv_omega)
-    rw [show rb0.sp - 0x50#64 + BitVec.ofNat 64 16 = rb0.sp - 0x40#64 by bv_omega] at h1
-    rw [show rb0.sp - 0x40#64 + BitVec.ofNat 64 16 = rb0.sp - 0x30#64 by bv_omega] at h2
-    rw [h1, h2]
-  have hPc6b4 : pl.atomAddr floatscanAtom.id + 0x6b4#64 = pl.symAddr "__floatscan" + 0x6b4#64 := by rw [hSym]
-  have hPc6bc : pl.atomAddr floatscanAtom.id + 0x6bc#64 = pl.symAddr "__floatscan" + 0x6bc#64 := by rw [hSym]
   intro rem
   induction rem with
   | zero =>
-    -- When `rem = 0`, `bs.drop (baseCons + st.consumed) = []`, so `st.c` MUST be `0#8`!
     intro st hRem hConsGe3 hConsGr hConsLe hZero hDLe hD0 rbL
       hspL hx1L hx3L hx19L hx20L hx21L hx22L hx24L hx25L hx26L hx27L hx28L hcsL
     have hDropNil : bs.drop (baseCons + st.consumed) = [] := List.drop_eq_nil_of_le (by omega)
@@ -1011,7 +1413,6 @@ private theorem hex_digits_574_ok (onExit : ProcessOutcome → Prop) (pl : LinkP
       cases rbL; simp only [MachineRegs.mk.injEq, true_and, and_true]; exact ⟨hx19L, hx24L, hx28L, hspL⟩
     sep_apply (Entails.of_eq (congrArg regsOwn hrbL))
     have hX1Zero : BitVec.truncate 32 rbL.x1 = 0#32 := by rw [hx1L, hC0]; rfl
-    have hDInt : st.dcount.toInt = (st.dcount.toNat : Int) := dcount_toInt_eq_toNat_hp st.dcount (by omega)
     unfold hexParseRodataPts
     sym_steps 2
     sym_branch hDec
@@ -1021,109 +1422,18 @@ private theorem hex_digits_574_ok (onExit : ProcessOutcome → Prop) (pl : LinkP
       · exfalso; rw [hX1Zero] at hAlp; exact absurd hAlp (by decide)
       · sym_steps 1
         sym_branch hNotDot
-        · -- `+0644`
-          sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x30#64)
-            (bs := leBytes128 st.scale) (len := 16) (by simp))
-          sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x04#64)
-            (bs := leBytes32 (if st.inexact then 1#32 else 0#32)) (len := 4) (by simp [leBytes32]))
-          dsimp only [hexPostFromDigits]
-          sym_branch hGot0
-          · have hGdF : st.gotdig = false := by
-              cases hgd : st.gotdig with
-              | false => rfl
-              | true => rw [hx3L, hgd] at hGot0; exact absurd hGot0 (by decide)
-            simp only [hGdF, Bool.not_false, ↓reduceIte]
-            sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x40#64)
-              (bs := leBytes128 st.frac) (len := 16) (by simp))
-            sym_bind_regs rbErr
-            exact Reaches.mono_pre (by unfold hexParseRodataPts; rw [← hJoin80, ← hJoin48]; sep_perm)
-              (hex_gotdig_zero_ok onExit pl hPl C f rpos shend shlim tp dqBuf dqShend dqShlim
-                bs sign pok oldErrno hshlim rb0 rbErr hsp0 hsp_le cap hCap PSh QSh P hShlim
-                baseCons st.consumed st.gotrad (by split <;> omega) false (fun h => nomatch h)
-                rfl rfl hx20L hx25L hx27L
-                { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
-                  x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
-                  x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
-                  d8_eq := hcsL.d8_eq, d9_eq := hcsL.d9_eq, d10_eq := hcsL.d10_eq, d11_eq := hcsL.d11_eq,
-                  d12_eq := hcsL.d12_eq, d13_eq := hcsL.d13_eq, d14_eq := hcsL.d14_eq, d15_eq := hcsL.d15_eq })
-          · have hGdT : st.gotdig = true := by
-              cases hgd : st.gotdig with
-              | true => rfl
-              | false => rw [hx3L, hgd] at hGot0; exact absurd hGot0 (by decide)
-            simp only [hGdT, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-            sym_steps 3
-            have hRp1 : (if (BitVec.truncate 32 rbL.x25 != BitVec.truncate 32 0#64) = true then st.rp else st.dcount) =
-                (if st.gotrad then st.rp else st.dcount) := by
-              rw [hx25L]; cases st.gotrad <;> rfl
-            sym_branch hGt7
-            · have hGt : 7 < st.dcount.toInt := by
-                have h1 := BitVec.slt_iff_toInt_lt.mp hGt7
-                have h7 : (7#64 : BitVec 64).toInt = 7 := rfl; omega
-              simp only [show ¬ (st.dcount.toInt ≤ 7) by omega, ↓reduceIte]
-              sym_bind_regs rbP
-              rw [hPc6b4]
-              dsimp only [hexPostFromShifted]
-              exact Reaches.mono_pre (by rw [← hJoin48]; sep_frame)
-                (floatscan_hex_post_6b4_ok onExit pl hPlHex C f rpos shend shlim tp dqBuf dqShend dqShlim bs
-                  bits emin sign pok oldErrno hEmin hshlim hbd hNoShend rb0 rbP hsp0 hsp_le cap hCap
-                  PSh QSh P hShlim baseCons st.consumed (by omega) hConsLe st.c
-                  (by rw [hC0]; intro h; exact absurd h (by decide))
-                  (if st.gotrad then st.rp else st.dcount) st.mant st.frac false (fun h => nomatch h)
-                  rfl (fun _ => by dsimp only [rbP]; rw [truncate32_zext64_hp, hx1L, trunc32_or_imm20_hp])
-                  rfl hx20L hx21L hx22L (by dsimp only [rbP]; exact hRp1) hx26L hx27L
-                  { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
-                    x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
-                    x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
-                    d8_eq := hcsL.d8_eq, d9_eq := hcsL.d9_eq, d10_eq := hcsL.d10_eq, d11_eq := hcsL.d11_eq,
-                    d12_eq := hcsL.d12_eq, d13_eq := hcsL.d13_eq, d14_eq := hcsL.d14_eq, d15_eq := hcsL.d15_eq })
-            · have hLe7 : st.dcount.toInt ≤ 7 := by
-                have h1 : ¬ (7#64 : BitVec 64).toInt < st.dcount.toInt := by
-                  intro hlt; have ht := BitVec.slt_iff_toInt_lt.mpr hlt; rw [hGt7] at ht; cases ht
-                have h7 : (7#64 : BitVec 64).toInt = 7 := rfl; omega
-              simp only [hLe7, ↓reduceIte]
-              sym_steps 2
-              sym_branch hEq7
-              · have hD7 : st.dcount = 7#64 := by simpa using hEq7
-                have hShift4 : st.mant <<< (4 * (8 - st.dcount.toNat)) = st.mant <<< 4 := by rw [hD7]; rfl
-                sym_bind_regs rbP
-                rw [hPc6b4]
-                dsimp only [hexPostFromShifted]
-                exact Reaches.mono_pre (by rw [← hJoin48]; sep_frame)
-                  (floatscan_hex_post_6b4_ok onExit pl hPlHex C f rpos shend shlim tp dqBuf dqShend dqShlim bs
-                    bits emin sign pok oldErrno hEmin hshlim hbd hNoShend rb0 rbP hsp0 hsp_le cap hCap
-                    PSh QSh P hShlim baseCons st.consumed (by omega) hConsLe st.c
-                    (by rw [hC0]; intro h; exact absurd h (by decide))
-                    (if st.gotrad then st.rp else st.dcount)
-                    (st.mant <<< (4 * (8 - st.dcount.toNat))) st.frac false (fun h => nomatch h)
-                    rfl (fun _ => by dsimp only [rbP]; rw [truncate32_zext64_hp, hx1L, trunc32_or_imm20_hp])
-                    rfl hx20L hx21L hx22L (by dsimp only [rbP]; exact hRp1)
-                    (by dsimp only [rbP]; simp only [ubfm_beq_self_hp, decide_true, Bool.and_self, ↓reduceIte, hx26L, hShift4]; exact ubfm_lsl4_hp st.mant)
-                    hx27L
-                    { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
-                      x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
-                      x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
-                      d8_eq := hcsL.d8_eq, d9_eq := hcsL.d9_eq, d10_eq := hcsL.d10_eq, d11_eq := hcsL.d11_eq,
-                      d12_eq := hcsL.d12_eq, d13_eq := hcsL.d13_eq, d14_eq := hcsL.d14_eq, d15_eq := hcsL.d15_eq })
-              · have hDNe7 : st.dcount ≠ 7#64 := by simpa using hEq7
-                have hDLe6 : st.dcount.toNat ≤ 6 := by
-                  have hne : st.dcount.toNat ≠ 7 := fun h => hDNe7 (BitVec.eq_of_toNat_eq (by simpa using h))
-                  omega
-                sym_bind_regs rbS
-                exact Reaches.mono_pre (by unfold hexParseRodataPts; rw [← hJoin48]; sep_perm)
-                  (hex_shift_664_ok onExit pl hPl C f rpos shend shlim tp dqBuf dqShend dqShlim bs
-                    bits emin sign pok oldErrno hEmin hshlim hbd hNoShend rb0 rbS hsp0 hsp_le cap hCap
-                    PSh QSh P hShlim baseCons st.consumed (by omega) hConsLe st.c
-                    (by rw [hC0]; intro h; exact absurd h (by decide))
-                    (if st.gotrad then st.rp else st.dcount) st.dcount st.mant st.frac hDLe6 hD0
-                    rfl (by dsimp only [rbS]; rw [truncate32_zext64_hp, hx1L, trunc32_or_imm20_hp])
-                    rfl hx20L hx21L hx22L (by dsimp only [rbS]; exact hRp1)
-                    (by dsimp only [rbS]; simp only [ubfm_beq_self_hp, decide_true, Bool.and_self, ↓reduceIte, hx26L]; exact ubfm_lsl4_hp st.mant)
-                    hx27L rfl
-                    { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
-                      x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
-                      x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
-                      d8_eq := hcsL.d8_eq, d9_eq := hcsL.d9_eq, d10_eq := hcsL.d10_eq, d11_eq := hcsL.d11_eq,
-                      d12_eq := hcsL.d12_eq, d13_eq := hcsL.d13_eq, d14_eq := hcsL.d14_eq, d15_eq := hcsL.d15_eq })
+        · sym_bind_regs rbE
+          exact Reaches.mono_pre (by unfold hexParseRodataPts; sep_perm)
+            (hex_exit_644_ok onExit pl hPl C f rpos shend shlim tp dqBuf dqShend dqShlim bs
+              bits emin sign pok oldErrno hEmin hshlim hbd hLen hNoShend rb0 rbE hsp0 hsp_le cap hCap
+              PSh QSh P hShlim baseCons st hConsGe3 hConsGr hConsLe hZero hDLe hD0
+              rfl (by dsimp only [rbE]; rw [truncate32_zext64_hp, hx1L, trunc32_or_imm20_hp])
+              hx3L rfl hx20L hx21L hx22L rfl hx25L hx26L hx27L rfl
+              { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
+                x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
+                x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
+                d8_eq := hcsL.d8_eq, d9_eq := hcsL.d9_eq, d10_eq := hcsL.d10_eq, d11_eq := hcsL.d11_eq,
+                d12_eq := hcsL.d12_eq, d13_eq := hcsL.d13_eq, d14_eq := hcsL.d14_eq, d15_eq := hcsL.d15_eq })
         · exfalso; rw [hX1Zero] at hNotDot; exact absurd hNotDot (by decide)
   | succ rem ih =>
     intro st hRem hConsGe3 hConsGr hConsLe hZero hDLe hD0 rbL
@@ -1167,13 +1477,7 @@ private theorem hex_digits_574_ok (onExit : ProcessOutcome → Prop) (pl : LinkP
             ptsTo (pl.atomAddr cst16_off50Atom.id) .discarded (leBytes128 f128Half) ∗
             ptsTo (pl.atomAddr cst16_off90Atom.id) .discarded (leBytes128 f128Sixteenth) ∗
             C.ctx ∗ ctxSh ∗ regsOwn rbR ∗
-            StackBelow (rb0.sp - 0xb0#64) cap ∗
-            ptsTo (rb0.sp - 0xb0#64) .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
-            ptsTo (rb0.sp - 0xa0#64) .full (leBytes64 rb0.x19 ++ leBytes64 rb0.x20) ∗
-            ptsTo (rb0.sp - 0x90#64) .full (leBytes64 rb0.x21 ++ leBytes64 rb0.x22) ∗
-            ptsTo (rb0.sp - 0x80#64) .full (leBytes64 rb0.x23 ++ leBytes64 rb0.x24) ∗
-            ptsTo (rb0.sp - 0x70#64) .full (leBytes64 rb0.x25 ++ leBytes64 rb0.x26) ∗
-            ptsTo (rb0.sp - 0x60#64) .full (leBytes64 rb0.x27 ++ leBytes64 rb0.x28) ∗
+            StackBelow (rb0.sp - 0xb0#64) cap ∗ hexParseSavedRegs rb0 ∗
             ptsToUninit (rb0.sp - 0x50#64) 16 ∗
             ptsTo (rb0.sp - 0x40#64) .full (leBytes128 st'.frac) ∗
             ptsTo (rb0.sp - 0x30#64) .full (leBytes128 st'.scale) ∗
@@ -1245,13 +1549,7 @@ private theorem hex_digits_574_ok (onExit : ProcessOutcome → Prop) (pl : LinkP
             ptsTo (pl.atomAddr cst16_off50Atom.id) .discarded (leBytes128 f128Half) ∗
             ptsTo (pl.atomAddr cst16_off90Atom.id) .discarded (leBytes128 f128Sixteenth) ∗
             C.ctx ∗ ctxSh ∗ regsOwn rbH ∗
-            StackBelow (rb0.sp - 0xb0#64) cap ∗
-            ptsTo (rb0.sp - 0xb0#64) .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
-            ptsTo (rb0.sp - 0xa0#64) .full (leBytes64 rb0.x19 ++ leBytes64 rb0.x20) ∗
-            ptsTo (rb0.sp - 0x90#64) .full (leBytes64 rb0.x21 ++ leBytes64 rb0.x22) ∗
-            ptsTo (rb0.sp - 0x80#64) .full (leBytes64 rb0.x23 ++ leBytes64 rb0.x24) ∗
-            ptsTo (rb0.sp - 0x70#64) .full (leBytes64 rb0.x25 ++ leBytes64 rb0.x26) ∗
-            ptsTo (rb0.sp - 0x60#64) .full (leBytes64 rb0.x27 ++ leBytes64 rb0.x28) ∗
+            StackBelow (rb0.sp - 0xb0#64) cap ∗ hexParseSavedRegs rb0 ∗
             ptsToUninit (rb0.sp - 0x50#64) 16 ∗
             ptsTo (rb0.sp - 0x40#64) .full (leBytes128 st.frac) ∗
             ptsTo (rb0.sp - 0x30#64) .full (leBytes128 st.scale) ∗
@@ -1552,107 +1850,18 @@ private theorem hex_digits_574_ok (onExit : ProcessOutcome → Prop) (pl : LinkP
         · have hCNeDot : st.c ≠ 0x2e#8 := by
             intro heq; rw [hx1L, heq] at hNotDot; exact absurd hNotDot (by decide)
           simp only [hCNeDot, hNotHex, Bool.false_eq_true, ↓reduceIte]
-          sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x30#64)
-            (bs := leBytes128 st.scale) (len := 16) (by simp))
-          sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x04#64)
-            (bs := leBytes32 (if st.inexact then 1#32 else 0#32)) (len := 4) (by simp [leBytes32]))
-          dsimp only [hexPostFromDigits]
-          sym_branch hGot0
-          · have hGdF : st.gotdig = false := by
-              cases hgd : st.gotdig with
-              | false => rfl
-              | true => rw [hx3L, hgd] at hGot0; exact absurd hGot0 (by decide)
-            simp only [hGdF, Bool.not_false, ↓reduceIte]
-            sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x40#64)
-              (bs := leBytes128 st.frac) (len := 16) (by simp))
-            sym_bind_regs rbErr
-            exact Reaches.mono_pre (by unfold hexParseRodataPts; rw [← hJoin80, ← hJoin48]; sep_perm)
-              (hex_gotdig_zero_ok onExit pl hPl C f rpos shend shlim tp dqBuf dqShend dqShlim
-                bs sign pok oldErrno hshlim rb0 rbErr hsp0 hsp_le cap hCap PSh QSh P hShlim
-                baseCons st.consumed st.gotrad (by split <;> omega) false (fun h => nomatch h)
-                rfl rfl hx20L hx25L hx27L
-                { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
-                  x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
-                  x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
-                  d8_eq := hcsL.d8_eq, d9_eq := hcsL.d9_eq, d10_eq := hcsL.d10_eq, d11_eq := hcsL.d11_eq,
-                  d12_eq := hcsL.d12_eq, d13_eq := hcsL.d13_eq, d14_eq := hcsL.d14_eq, d15_eq := hcsL.d15_eq })
-          · have hGdT : st.gotdig = true := by
-              cases hgd : st.gotdig with
-              | true => rfl
-              | false => rw [hx3L, hgd] at hGot0; exact absurd hGot0 (by decide)
-            simp only [hGdT, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-            have hZeroP : (st.c ||| 0x20#8) = 0x70#8 → 0#8 ∈ bs.drop (baseCons + st.consumed) := by
-              intro hp; apply hZero; intro h0; rw [h0] at hp; exact absurd hp (by decide)
-            sym_steps 3
-            have hRp1 : (if (BitVec.truncate 32 rbL.x25 != BitVec.truncate 32 0#64) = true then st.rp else st.dcount) =
-                (if st.gotrad then st.rp else st.dcount) := by
-              rw [hx25L]; cases st.gotrad <;> rfl
-            sym_branch hGt7
-            · have hGt : 7 < st.dcount.toInt := by
-                have h1 := BitVec.slt_iff_toInt_lt.mp hGt7
-                have h7 : (7#64 : BitVec 64).toInt = 7 := rfl; omega
-              simp only [show ¬ (st.dcount.toInt ≤ 7) by omega, ↓reduceIte]
-              sym_bind_regs rbP
-              rw [hPc6b4]
-              dsimp only [hexPostFromShifted]
-              exact Reaches.mono_pre (by rw [← hJoin48]; sep_frame)
-                (floatscan_hex_post_6b4_ok onExit pl hPlHex C f rpos shend shlim tp dqBuf dqShend dqShlim bs
-                  bits emin sign pok oldErrno hEmin hshlim hbd hNoShend rb0 rbP hsp0 hsp_le cap hCap
-                  PSh QSh P hShlim baseCons st.consumed (by omega) hConsLe st.c hZeroP
-                  (if st.gotrad then st.rp else st.dcount) st.mant st.frac false (fun h => nomatch h)
-                  rfl (fun _ => by dsimp only [rbP]; rw [truncate32_zext64_hp, hx1L, trunc32_or_imm20_hp])
-                  rfl hx20L hx21L hx22L (by dsimp only [rbP]; exact hRp1) hx26L hx27L
-                  { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
-                    x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
-                    x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
-                    d8_eq := hcsL.d8_eq, d9_eq := hcsL.d9_eq, d10_eq := hcsL.d10_eq, d11_eq := hcsL.d11_eq,
-                    d12_eq := hcsL.d12_eq, d13_eq := hcsL.d13_eq, d14_eq := hcsL.d14_eq, d15_eq := hcsL.d15_eq })
-            · have hLe7 : st.dcount.toInt ≤ 7 := by
-                have h1 : ¬ (7#64 : BitVec 64).toInt < st.dcount.toInt := by
-                  intro hlt; have ht := BitVec.slt_iff_toInt_lt.mpr hlt; rw [hGt7] at ht; cases ht
-                have h7 : (7#64 : BitVec 64).toInt = 7 := rfl; omega
-              simp only [hLe7, ↓reduceIte]
-              sym_steps 2
-              sym_branch hEq7
-              · have hD7 : st.dcount = 7#64 := by simpa using hEq7
-                have hShift4 : st.mant <<< (4 * (8 - st.dcount.toNat)) = st.mant <<< 4 := by rw [hD7]; rfl
-                sym_bind_regs rbP
-                rw [hPc6b4]
-                dsimp only [hexPostFromShifted]
-                exact Reaches.mono_pre (by rw [← hJoin48]; sep_frame)
-                  (floatscan_hex_post_6b4_ok onExit pl hPlHex C f rpos shend shlim tp dqBuf dqShend dqShlim bs
-                    bits emin sign pok oldErrno hEmin hshlim hbd hNoShend rb0 rbP hsp0 hsp_le cap hCap
-                    PSh QSh P hShlim baseCons st.consumed (by omega) hConsLe st.c hZeroP
-                    (if st.gotrad then st.rp else st.dcount)
-                    (st.mant <<< (4 * (8 - st.dcount.toNat))) st.frac false (fun h => nomatch h)
-                    rfl (fun _ => by dsimp only [rbP]; rw [truncate32_zext64_hp, hx1L, trunc32_or_imm20_hp])
-                    rfl hx20L hx21L hx22L (by dsimp only [rbP]; exact hRp1)
-                    (by dsimp only [rbP]; simp only [ubfm_beq_self_hp, decide_true, Bool.and_self, ↓reduceIte, hx26L, hShift4]; exact ubfm_lsl4_hp st.mant)
-                    hx27L
-                    { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
-                      x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
-                      x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
-                      d8_eq := hcsL.d8_eq, d9_eq := hcsL.d9_eq, d10_eq := hcsL.d10_eq, d11_eq := hcsL.d11_eq,
-                      d12_eq := hcsL.d12_eq, d13_eq := hcsL.d13_eq, d14_eq := hcsL.d14_eq, d15_eq := hcsL.d15_eq })
-              · have hDNe7 : st.dcount ≠ 7#64 := by simpa using hEq7
-                have hDLe6 : st.dcount.toNat ≤ 6 := by
-                  have hne : st.dcount.toNat ≠ 7 := fun h => hDNe7 (BitVec.eq_of_toNat_eq (by simpa using h))
-                  omega
-                sym_bind_regs rbS
-                exact Reaches.mono_pre (by unfold hexParseRodataPts; rw [← hJoin48]; sep_perm)
-                  (hex_shift_664_ok onExit pl hPl C f rpos shend shlim tp dqBuf dqShend dqShlim bs
-                    bits emin sign pok oldErrno hEmin hshlim hbd hNoShend rb0 rbS hsp0 hsp_le cap hCap
-                    PSh QSh P hShlim baseCons st.consumed (by omega) hConsLe st.c hZeroP
-                    (if st.gotrad then st.rp else st.dcount) st.dcount st.mant st.frac hDLe6 hD0
-                    rfl (by dsimp only [rbS]; rw [truncate32_zext64_hp, hx1L, trunc32_or_imm20_hp])
-                    rfl hx20L hx21L hx22L (by dsimp only [rbS]; exact hRp1)
-                    (by dsimp only [rbS]; simp only [ubfm_beq_self_hp, decide_true, Bool.and_self, ↓reduceIte, hx26L]; exact ubfm_lsl4_hp st.mant)
-                    hx27L rfl
-                    { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
-                      x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
-                      x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
-                      d8_eq := hcsL.d8_eq, d9_eq := hcsL.d9_eq, d10_eq := hcsL.d10_eq, d11_eq := hcsL.d11_eq,
-                      d12_eq := hcsL.d12_eq, d13_eq := hcsL.d13_eq, d14_eq := hcsL.d14_eq, d15_eq := hcsL.d15_eq })
+          sym_bind_regs rbE
+          exact Reaches.mono_pre (by unfold hexParseRodataPts; sep_perm)
+            (hex_exit_644_ok onExit pl hPl C f rpos shend shlim tp dqBuf dqShend dqShlim bs
+              bits emin sign pok oldErrno hEmin hshlim hbd hLen hNoShend rb0 rbE hsp0 hsp_le cap hCap
+              PSh QSh P hShlim baseCons st hConsGe3 hConsGr hConsLe hZero hDLe hD0
+              rfl (by dsimp only [rbE]; rw [truncate32_zext64_hp, hx1L, trunc32_or_imm20_hp])
+              hx3L rfl hx20L hx21L hx22L rfl hx25L hx26L hx27L rfl
+              { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
+                x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
+                x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
+                d8_eq := hcsL.d8_eq, d9_eq := hcsL.d9_eq, d10_eq := hcsL.d10_eq, d11_eq := hcsL.d11_eq,
+                d12_eq := hcsL.d12_eq, d13_eq := hcsL.d13_eq, d14_eq := hcsL.d14_eq, d15_eq := hcsL.d15_eq })
         · -- `st.c = 0x2e#8` (`+0598`)
           have hCEqDot : st.c = 0x2e#8 := by
             have h1 : BitVec.zeroExtend 32 st.c = BitVec.zeroExtend 32 0x2e#8 := by
@@ -1666,104 +1875,17 @@ private theorem hex_digits_574_ok (onExit : ProcessOutcome → Prop) (pl : LinkP
               | true => rfl
               | false => rw [hx25L, hgr] at hGrNz; exact absurd hGrNz (by decide)
             simp only [hGrT, ↓reduceIte]
-            sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x30#64)
-              (bs := leBytes128 st.scale) (len := 16) (by simp))
-            sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x04#64)
-              (bs := leBytes32 (if st.inexact then 1#32 else 0#32)) (len := 4) (by simp [leBytes32]))
-            dsimp only [hexPostFromDigits]
-            sym_branch hGot0
-            · have hGdF : st.gotdig = false := by
-                cases hgd : st.gotdig with
-                | false => rfl
-                | true => rw [hx3L, hgd] at hGot0; exact absurd hGot0 (by decide)
-              simp only [hGrT, hGdF, Bool.not_false, ↓reduceIte]
-              sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x40#64)
-                (bs := leBytes128 st.frac) (len := 16) (by simp))
-              sym_bind_regs rbErr
-              exact Reaches.mono_pre (by unfold hexParseRodataPts; rw [← hJoin80, ← hJoin48]; sep_perm)
-                (hex_gotdig_zero_ok onExit pl hPl C f rpos shend shlim tp dqBuf dqShend dqShlim
-                  bs sign pok oldErrno hshlim rb0 rbErr hsp0 hsp_le cap hCap PSh QSh P hShlim
-                  baseCons st.consumed true (by simp; exact Nat.le_trans (by omega) (hConsGr hGrT hGdF))
-                  true (fun _ => rfl) rfl rfl hx20L (by rw [hx25L, hGrT]) hx27L
-                  { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
-                    x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
-                    x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
-                    d8_eq := hcsL.d8_eq, d9_eq := hcsL.d9_eq, d10_eq := hcsL.d10_eq, d11_eq := hcsL.d11_eq,
-                    d12_eq := hcsL.d12_eq, d13_eq := hcsL.d13_eq, d14_eq := hcsL.d14_eq, d15_eq := hcsL.d15_eq })
-            · have hGdT : st.gotdig = true := by
-                cases hgd : st.gotdig with
-                | true => rfl
-                | false => rw [hx3L, hgd] at hGot0; exact absurd hGot0 (by decide)
-              simp only [hGrT, hGdT, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-              sym_steps 1
-              sym_branch hGt7
-              · have hGt : 7 < st.dcount.toInt := by
-                  have h1 := BitVec.slt_iff_toInt_lt.mp hGt7
-                  have h7 : (7#64 : BitVec 64).toInt = 7 := rfl; omega
-                simp only [show ¬ (st.dcount.toInt ≤ 7) by omega, ↓reduceIte]
-                sym_bind_regs rbP
-                rw [hPc6bc]
-                dsimp only [hexPostFromShifted]
-                exact Reaches.mono_pre (by rw [← hJoin48]; sep_frame)
-                  (floatscan_hex_post_6b4_ok onExit pl hPlHex C f rpos shend shlim tp dqBuf dqShend dqShlim bs
-                    bits emin sign pok oldErrno hEmin hshlim hbd hNoShend rb0 rbP hsp0 hsp_le cap hCap
-                    PSh QSh P hShlim baseCons st.consumed (by omega) hConsLe st.c
-                    (by rw [hCEqDot]; intro h; exact absurd h (by decide))
-                    st.rp st.mant st.frac true (by rw [hCEqDot]; intro _; decide)
-                    rfl (fun h => nomatch h) rfl hx20L hx21L hx22L rfl hx26L hx27L
-                    { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
-                      x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
-                      x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
-                      d8_eq := hcsL.d8_eq, d9_eq := hcsL.d9_eq, d10_eq := hcsL.d10_eq, d11_eq := hcsL.d11_eq,
-                      d12_eq := hcsL.d12_eq, d13_eq := hcsL.d13_eq, d14_eq := hcsL.d14_eq, d15_eq := hcsL.d15_eq })
-              · have hLe7 : st.dcount.toInt ≤ 7 := by
-                  have h1 : ¬ (7#64 : BitVec 64).toInt < st.dcount.toInt := by
-                    intro hlt; have ht := BitVec.slt_iff_toInt_lt.mpr hlt; rw [hGt7] at ht; cases ht
-                  have h7 : (7#64 : BitVec 64).toInt = 7 := rfl; omega
-                simp only [hLe7, ↓reduceIte]
-                sym_steps 3
-                sym_branch hNe7
-                · have hDNe7 : st.dcount ≠ 7#64 := by simpa using hNe7
-                  have hDLe6 : st.dcount.toNat ≤ 6 := by
-                    have hne : st.dcount.toNat ≠ 7 := fun h => hDNe7 (BitVec.eq_of_toNat_eq (by simpa using h))
-                    omega
-                  sym_bind_regs rbS
-                  exact Reaches.mono_pre (by unfold hexParseRodataPts; rw [← hJoin48]; sep_perm)
-                    (hex_shift_664_ok onExit pl hPl C f rpos shend shlim tp dqBuf dqShend dqShlim bs
-                      bits emin sign pok oldErrno hEmin hshlim hbd hNoShend rb0 rbS hsp0 hsp_le cap hCap
-                      PSh QSh P hShlim baseCons st.consumed (by omega) hConsLe st.c
-                      (by rw [hCEqDot]; intro h; exact absurd h (by decide))
-                      st.rp st.dcount st.mant st.frac hDLe6 hD0
-                      rfl (by dsimp only [rbS]; rw [hCEqDot]; decide)
-                      rfl hx20L hx21L hx22L rfl
-                      (by dsimp only [rbS]; simp only [ubfm_beq_self_hp, decide_true, Bool.and_self, ↓reduceIte, hx26L]; exact ubfm_lsl4_hp st.mant)
-                      hx27L rfl
-                      { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
-                        x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
-                        x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
-                        d8_eq := hcsL.d8_eq, d9_eq := hcsL.d9_eq, d10_eq := hcsL.d10_eq, d11_eq := hcsL.d11_eq,
-                        d12_eq := hcsL.d12_eq, d13_eq := hcsL.d13_eq, d14_eq := hcsL.d14_eq, d15_eq := hcsL.d15_eq })
-                · have hD7 : st.dcount = 7#64 := by simpa using hNe7
-                  have hShift4 : st.mant <<< (4 * (8 - st.dcount.toNat)) = st.mant <<< 4 := by rw [hD7]; rfl
-                  sym_steps 1
-                  sym_bind_regs rbP
-                  rw [hPc6bc]
-                  dsimp only [hexPostFromShifted]
-                  exact Reaches.mono_pre (by rw [← hJoin48]; sep_frame)
-                    (floatscan_hex_post_6b4_ok onExit pl hPlHex C f rpos shend shlim tp dqBuf dqShend dqShlim bs
-                      bits emin sign pok oldErrno hEmin hshlim hbd hNoShend rb0 rbP hsp0 hsp_le cap hCap
-                      PSh QSh P hShlim baseCons st.consumed (by omega) hConsLe st.c
-                      (by rw [hCEqDot]; intro h; exact absurd h (by decide))
-                      st.rp (st.mant <<< (4 * (8 - st.dcount.toNat))) st.frac true
-                      (by rw [hCEqDot]; intro _; decide)
-                      rfl (fun h => nomatch h) rfl hx20L hx21L hx22L rfl
-                      (by dsimp only [rbP]; simp only [ubfm_beq_self_hp, decide_true, Bool.and_self, ↓reduceIte, hx26L, hShift4]; exact ubfm_lsl4_hp st.mant)
-                      hx27L
-                      { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
-                        x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
-                        x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
-                        d8_eq := hcsL.d8_eq, d9_eq := hcsL.d9_eq, d10_eq := hcsL.d10_eq, d11_eq := hcsL.d11_eq,
-                        d12_eq := hcsL.d12_eq, d13_eq := hcsL.d13_eq, d14_eq := hcsL.d14_eq, d15_eq := hcsL.d15_eq })
+            sym_bind_regs rbE
+            exact Reaches.mono_pre (by unfold hexParseRodataPts; sep_perm)
+              (hex_exit_9bc_ok onExit pl hPl C f rpos shend shlim tp dqBuf dqShend dqShlim bs
+                bits emin sign pok oldErrno hEmin hshlim hbd hLen hNoShend rb0 rbE hsp0 hsp_le cap hCap
+                PSh QSh P hShlim baseCons st hCEqDot hGrT hConsGe3 hConsGr hConsLe hDLe hD0
+                rfl hx3L rfl hx20L hx21L hx22L rfl (by rw [hx25L, hGrT]; rfl) hx26L hx27L rfl
+                { x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x22_eq := rfl,
+                  x23_eq := rfl, x24_eq := rfl, x25_eq := rfl, x26_eq := rfl,
+                  x27_eq := rfl, x28_eq := rfl, x29_eq := rfl, sp_eq := rfl,
+                  d8_eq := hcsL.d8_eq, d9_eq := hcsL.d9_eq, d10_eq := hcsL.d10_eq, d11_eq := hcsL.d11_eq,
+                  d12_eq := hcsL.d12_eq, d13_eq := hcsL.d13_eq, d14_eq := hcsL.d14_eq, d15_eq := hcsL.d15_eq })
           · -- First dot (`gotrad = false`, `+059c..+05a4` -> `+0558`)
             have hGrF : st.gotrad = false := by
               cases hgr : st.gotrad with
@@ -1861,12 +1983,12 @@ private theorem hex_init_488_ok (onExit : ProcessOutcome → Prop) (pl : LinkPla
   sym_bind_regs rbL
   exact Reaches.mono_pre
     (by
-      unfold hexParseRodataPts
+      unfold hexParseRodataPts hexParseSavedRegs
       rw [leBytes64_zero_pair_hp,
-        show rb0.sp - 0x50#64 + 16#64 = rb0.sp - 0x40#64 by bv_omega,
-        show rb0.sp - 0x50#64 + 32#64 = rb0.sp - 0x30#64 by bv_omega,
-        show rb0.sp - 0x50#64 + 48#64 = rb0.sp - 0x20#64 by bv_omega,
-        show rb0.sp - 0x50#64 + 76#64 = rb0.sp - 0x04#64 by bv_omega,
+        sp_sub_add_eq_hp rb0.sp 0x50#64 16#64 0x40#64 rfl,
+        sp_sub_add_eq_hp rb0.sp 0x50#64 32#64 0x30#64 rfl,
+        sp_sub_add_eq_hp rb0.sp 0x50#64 48#64 0x20#64 rfl,
+        sp_sub_add_eq_hp rb0.sp 0x50#64 76#64 0x04#64 rfl,
         show BitVec.truncate 32 0#64 = 0#32 from rfl]
       sep_perm)
     (hex_digits_574_ok onExit pl hPl C f rpos shend shlim tp dqBuf dqShend dqShlim bs

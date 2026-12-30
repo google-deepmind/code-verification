@@ -19,6 +19,7 @@ import ProofLib.Arm64.V5
 import GeneratedLean.VDec.CliV5SpqrRatchetBytesEncRepDecomp
 import LibsignalBinary.Proofs.Cli.SpqrSendVarint
 import LibsignalBinary.Proofs.Spqr.ProtoVarintBytes
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # SPQR Pre-Reserved `prost::encoding::bytes::encode_repeated` (`Cli.SpqrSendVarintBytes`)
@@ -34,6 +35,7 @@ set_option autoImplicit false
 public section
 
 namespace LibsignalBinary.Proofs.Cli.SpqrSendVarintBytes
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 
 open Arm64
 open Arm64.Process (ProcessOutcome)

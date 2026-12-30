@@ -49,7 +49,7 @@ set_option maxRecDepth 200000
 namespace Symbolic.BugInjection.Proofs.Common.KeygenImplHalf
 
 open Arm64 (FsEntry FsPath FsState normalizePath)
-open Arm64.Process (ElfImage ProcessExitsWith ProcessOutcome)
+open Arm64.Process (ElfImage MtState ProcessExitsWith ProcessOutcome)
 open CryptoGames.LibsignalSession (SignalMessage)
 open CryptoProofLib.Refinement (ExternInterpretation)
 open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
@@ -338,7 +338,7 @@ private theorem setDir_foldl_nonFile {ancs : List FsPath} {np : FsPath} (fs : Fs
   induction ancs generalizing fs with
   | nil => exact h0
   | cons a rest ih =>
-    apply ih _ (CryptoVerification.SignalSession.FsTreeWf.setEntry hwf a (some .dir))
+    apply ih (fs.setEntry a (some .dir)) (CryptoVerification.SignalSession.FsTreeWf.setEntry hwf a (some .dir))
     rw [CryptoVerification.SignalSession.FsTreeWf.state_entries_setEntry hwf]
     split <;> [rfl; exact h0]
 
@@ -355,7 +355,7 @@ private theorem setDir_foldl_outside {ancs : List FsPath} {np : FsPath} (fs : Fs
     have hstep : (fs.setEntry a (some .dir)).entries np = fs.entries np := by
       rw [CryptoVerification.SignalSession.FsTreeWf.state_entries_setEntry hwf, ite_eq_right hne]
     rw [List.foldl_cons,
-      ih _ (CryptoVerification.SignalSession.FsTreeWf.setEntry hwf a (some .dir))
+      ih (fs.setEntry a (some .dir)) (CryptoVerification.SignalSession.FsTreeWf.setEntry hwf a (some .dir))
         (fun p hp => hancs p (List.mem_cons_of_mem a hp)),
       hstep]
 
@@ -377,7 +377,7 @@ private theorem foldl_filesFold_nonFile {l : FileListKg} {np : FsPath} (fs : FsS
       CryptoVerification.SignalSession.FsTreeWf.foldl_dir hwf _
     have hstep_wf : CryptoVerification.SignalSession.FsTreeWf
         (fs1.setEntry (normalizePath x.1) (some (.file x.2))).tree :=
-      CryptoVerification.SignalSession.FsTreeWf.setEntry hwf1 _ _
+      CryptoVerification.SignalSession.FsTreeWf.setEntry hwf1 (normalizePath x.1) (some (.file x.2))
     have hstep_none : entryFileBytesKg
         ((fs1.setEntry (normalizePath x.1) (some (.file x.2))).entries np) = none := by
       rw [CryptoVerification.SignalSession.FsTreeWf.state_entries_setEntry hwf1, ite_eq_right hne]
@@ -404,7 +404,7 @@ private theorem foldl_filesFold_file {l : FileListKg} {np : FsPath} (fs : FsStat
     have hanc_eq := setDir_foldl_outside fs hwf hancs hnot_dir
     have hstep_wf : CryptoVerification.SignalSession.FsTreeWf
         (fs1.setEntry (normalizePath x.1) (some (.file x.2))).tree :=
-      CryptoVerification.SignalSession.FsTreeWf.setEntry hwf1 _ _
+      CryptoVerification.SignalSession.FsTreeWf.setEntry hwf1 (normalizePath x.1) (some (.file x.2))
     have hstep : entryFileBytesKg
         ((fs1.setEntry (normalizePath x.1) (some (.file x.2))).entries np) =
           foldStepKg np acc x := by
@@ -2055,25 +2055,28 @@ theorem not_outcomeMatchesProcess_of_abort_stdout_ne_nil {out : ProcessOutcome}
 
 /-- Determinism of `ProcessExitsWith`: if `s0` exits with `out` and no `Outcome` matches `out`,
 then `cliRun elf i = none`. -/
-theorem cliRun_eq_none_of_unmatched {elf : ElfImage} {i : Inputs} {s0 : Arm64.State}
-    {out : ProcessOutcome}
-    (hload : elf.loadState (cliProcessInputs i) = .ok s0)
-    (hexit : ProcessExitsWith Arm64.Program.pureMem s0 out)
+theorem cliRun_eq_none_of_unmatched {elf : ElfImage} {i : Inputs}
+    {cpu : Arm64.CpuProfile} {s0 : Arm64.State} {out : ProcessOutcome}
+    (hload : elf.loadState (cliProcessInputs i) cpu = .ok s0)
+    (hvalid : cpu.Valid)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs i).init.auxv)
+    (hexit : ProcessExitsWith Arm64.Program.pureMem (MtState.ofSingle s0) out)
     (hunmatched : ∀ o : Outcome, ¬ OutcomeMatchesProcess o out) :
     cliRun elf i = none := by
   unfold cliRun
   split
   · next h =>
-    obtain ⟨o, s0', hload', hruns⟩ := h
+    obtain ⟨o, hruns_all⟩ := h
+    obtain ⟨s0', hload', hruns⟩ := hruns_all cpu hvalid hauxv
     rw [hload] at hload'
     injection hload' with hs0
     subst hs0
     obtain ⟨sf, hsteps, htermOut⟩ := hexit
-    have haux : ∀ {s : Arm64.State} {tr : List Arm64.Effect},
-        Arm64.StepReachesTrace Arm64.Program.pureMem (fun s' _ =>
+    have haux : ∀ {s : MtState} {tr : List Arm64.Effect},
+        Arm64.Process.MtStepReachesTrace Arm64.Program.pureMem (fun s' _ =>
           (∃ out', Arm64.Process.ProcessTerminatedOutcome s' out' ∧ OutcomeMatchesProcess o out' ∧ True) ∨
-          (s'.status = .OutOfMemory ∧ False)) s tr →
-        Arm64.Steps Arm64.Program.pureMem s sf → OutcomeMatchesProcess o out := by
+          (s'.procStatus = .OutOfMemory ∧ False)) s tr →
+        Arm64.Process.MtSteps Arm64.Program.pureMem s sf → OutcomeMatchesProcess o out := by
       intro s tr hreach
       induction hreach with
       | @here s _ hdone =>
@@ -2087,18 +2090,20 @@ theorem cliRun_eq_none_of_unmatched {elf : ElfImage} {i : Inputs} {s0 : Arm64.St
                 rw [hs1] at hs2 <;> cases hs2 <;> rfl
             exact hout_eq ▸ hmatch
           | step h1 _ =>
-            have hrun : s.status = .Running := by cases h1 <;> assumption
+            obtain ⟨_, hs1⟩ := h1
+            have hrun : s.procStatus = .Running := by cases hs1 <;> simp [MtState.procStatus, AsmCore.Process.SharedLinuxState.procStatus, *]
             rcases htermOut' with ⟨_, hs, _⟩ | ⟨_, hs, _⟩ <;>
-              (change s.status = _ at hs; rw [hrun] at hs; cases hs)
+              (change s.procStatus = _ at hs; rw [hrun] at hs; cases hs)
         · exact False.elim hfalse
       | step hrun _ _ ih =>
         intro hst
         cases hst with
         | refl =>
           rcases htermOut with ⟨_, hs, _⟩ | ⟨_, hs, _⟩ <;>
-            (change sf.status = _ at hs; rw [hrun] at hs; cases hs)
+            (change sf.procStatus = _ at hs; rw [hrun] at hs; cases hs)
         | step h1 hrest =>
-          exact ih _ h1 hrest
+          obtain ⟨tid, hs1⟩ := h1
+          exact ih tid _ hs1 hrest
     exact False.elim (hunmatched o (haux hruns hsteps))
   · rfl
 
@@ -2148,7 +2153,7 @@ theorem not_cliElfProgressKeygen_of_postboot_unmatched_after_steps
     {ks : KeygenSetup} {inA inB : Inputs} {kgFilesA kgFilesB : FileListKg}
     {steps : List TraceStepKg}
     {cFail : CliCallKg} {kpkChoiceFail : Sum Unit Nat} {opkChoiceFail : Option Nat}
-    {inpFail : Inputs} {s0 : Arm64.State} {out : ProcessOutcome}
+    {inpFail : Inputs} {cpu : Arm64.CpuProfile} {s0 : Arm64.State} {out : ProcessOutcome}
     (hres : resolveCliElfAddrs bytes elf = .ok addrs)
     (hwf : KeygenSetupWF ks)
     (hboot : checkBootKg ks inA inB kgFilesA kgFilesB = true)
@@ -2158,8 +2163,10 @@ theorem not_cliElfProgressKeygen_of_postboot_unmatched_after_steps
     (hRunA : cliRunElf elf addrs inA = some (.exited 0 [] (filesOf kgFilesA)))
     (hRunB : cliRunElf elf addrs inB = some (.exited 0 [] (filesOf kgFilesB)))
     (hRuns : StepsRunKg elf steps)
-    (hload : elf.loadState (cliProcessInputs inpFail) = .ok s0)
-    (hexit : ProcessExitsWith (cliProgElf addrs) s0 out)
+    (hload : elf.loadState (cliProcessInputs inpFail) cpu = .ok s0)
+    (hvalid : cpu.Valid)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs inpFail).init.auxv)
+    (hexit : ProcessExitsWith (cliProgElf addrs) (MtState.ofSingle s0) out)
     (hunmatched : ∀ o : Outcome, ¬ OutcomeMatchesProcess o out)
     (hNoStuck : ¬ CliReachesSampleNttStuckElf elf addrs inpFail) :
     ¬ DY.Libsignal.Composed.Refinement.Keygen.CliElfProgressKeygen elf := by
@@ -2207,7 +2214,7 @@ theorem not_cliElfProgressKeygen_of_postboot_unmatched_after_steps
       exact inputsForKg_of_check hFailInp
   rcases hpostProg interp hc hreal ks hwf kb (stF.toTurn ks) hReachF cFail inpFail hValF hInpF with
     hne | hst
-  · exact hne (cliRun_eq_none_of_unmatched hload hexit hunmatched)
+  · exact hne (cliRun_eq_none_of_unmatched hload hvalid hauxv hexit hunmatched)
   · exact hNoStuck (cliReachesSampleNttStuck_imp_elf hres hst)
 
 /-- Generic post-boot progress refutation of `SignalSessionSecureKeygen bytes`: after `KeygenBoot`
@@ -2219,7 +2226,7 @@ theorem not_signalSessionSecureKeygen_of_postboot_unmatched_after_steps
     {ks : KeygenSetup} {inA inB : Inputs} {kgFilesA kgFilesB : FileListKg}
     {steps : List TraceStepKg}
     {cFail : CliCallKg} {kpkChoiceFail : Sum Unit Nat} {opkChoiceFail : Option Nat}
-    {inpFail : Inputs} {s0 : Arm64.State} {out : ProcessOutcome}
+    {inpFail : Inputs} {cpu : Arm64.CpuProfile} {s0 : Arm64.State} {out : ProcessOutcome}
     (hparse : ElfImage.parse bytes = .ok elf)
     (hres : resolveCliElfAddrs bytes elf = .ok addrs)
     (hwf : KeygenSetupWF ks)
@@ -2230,8 +2237,10 @@ theorem not_signalSessionSecureKeygen_of_postboot_unmatched_after_steps
     (hRunA : cliRunElf elf addrs inA = some (.exited 0 [] (filesOf kgFilesA)))
     (hRunB : cliRunElf elf addrs inB = some (.exited 0 [] (filesOf kgFilesB)))
     (hRuns : StepsRunKg elf steps)
-    (hload : elf.loadState (cliProcessInputs inpFail) = .ok s0)
-    (hexit : ProcessExitsWith (cliProgElf addrs) s0 out)
+    (hload : elf.loadState (cliProcessInputs inpFail) cpu = .ok s0)
+    (hvalid : cpu.Valid)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs inpFail).init.auxv)
+    (hexit : ProcessExitsWith (cliProgElf addrs) (MtState.ofSingle s0) out)
     (hunmatched : ∀ o : Outcome, ¬ OutcomeMatchesProcess o out)
     (hNoStuck : ¬ CliReachesSampleNttStuckElf elf addrs inpFail) :
     ¬ SignalSessionSecure bytes := by
@@ -2240,7 +2249,7 @@ theorem not_signalSessionSecureKeygen_of_postboot_unmatched_after_steps
   subst helf
   exact not_cliElfProgressKeygen_of_postboot_unmatched_after_steps
     hres hwf hboot hsteps hFail
-    hRunA hRunB hRuns hload hexit hunmatched hNoStuck hprog
+    hRunA hRunB hRuns hload hvalid hauxv hexit hunmatched hNoStuck hprog
 
 /-- Turnkey 1-init-then-unmatched-call refutation of `SignalSessionSecureKeygen bytes` (for
 `Bug17 PreAbortStdoutExfilCli`: `CallK0`, `CallK1`, `Call0` `init`, then failing `Call1` `send`
@@ -2250,7 +2259,7 @@ theorem not_signalSessionSecureKeygen_of_postboot_unmatched
     {ks : KeygenSetup} {inA inB : Inputs} {kgFilesA kgFilesB : FileListKg}
     {c0 c1 : CliCallKg} {kpkChoice : Sum Unit Nat} {opkChoice : Option Nat}
     {inp0 inp1 : Inputs} {files0 : FileListKg}
-    {s0 : Arm64.State} {out : ProcessOutcome}
+    {cpu : Arm64.CpuProfile} {s0 : Arm64.State} {out : ProcessOutcome}
     (hparse : ElfImage.parse bytes = .ok elf)
     (hres : resolveCliElfAddrs bytes elf = .ok addrs)
     (hwf : KeygenSetupWF ks)
@@ -2262,14 +2271,16 @@ theorem not_signalSessionSecureKeygen_of_postboot_unmatched
     (hRunA : cliRunElf elf addrs inA = some (.exited 0 [] (filesOf kgFilesA)))
     (hRunB : cliRunElf elf addrs inB = some (.exited 0 [] (filesOf kgFilesB)))
     (hRun0 : cliRunElf elf addrs inp0 = some (.exited 0 [] (filesOf files0)))
-    (hload : elf.loadState (cliProcessInputs inp1) = .ok s0)
-    (hexit : ProcessExitsWith (cliProgElf addrs) s0 out)
+    (hload : elf.loadState (cliProcessInputs inp1) cpu = .ok s0)
+    (hvalid : cpu.Valid)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs inp1).init.auxv)
+    (hexit : ProcessExitsWith (cliProgElf addrs) (MtState.ofSingle s0) out)
     (hunmatched : ∀ o : Outcome, ¬ OutcomeMatchesProcess o out)
     (hNoStuck : ¬ CliReachesSampleNttStuckElf elf addrs inp1) :
     ¬ SignalSessionSecure bytes :=
   not_signalSessionSecureKeygen_of_postboot_unmatched_after_steps
     hparse hres hwf hboot hstep0 hFail
-    hRunA hRunB ⟨hRun0, trivial⟩ hload hexit hunmatched hNoStuck
+    hRunA hRunB ⟨hRun0, trivial⟩ hload hvalid hauxv hexit hunmatched hNoStuck
 
 /-- Companion post-boot progress refutation of `CompRefinesCliKeygenBinary bytes`. -/
 theorem not_compRefinesCliKeygenBinary_of_postboot_unmatched
@@ -2277,7 +2288,7 @@ theorem not_compRefinesCliKeygenBinary_of_postboot_unmatched
     {ks : KeygenSetup} {inA inB : Inputs} {kgFilesA kgFilesB : FileListKg}
     {c0 c1 : CliCallKg} {kpkChoice : Sum Unit Nat} {opkChoice : Option Nat}
     {inp0 inp1 : Inputs} {files0 : FileListKg}
-    {s0 : Arm64.State} {out : ProcessOutcome}
+    {cpu : Arm64.CpuProfile} {s0 : Arm64.State} {out : ProcessOutcome}
     (hparse : ElfImage.parse bytes = .ok elf)
     (hres : resolveCliElfAddrs bytes elf = .ok addrs)
     (hwf : KeygenSetupWF ks)
@@ -2289,8 +2300,10 @@ theorem not_compRefinesCliKeygenBinary_of_postboot_unmatched
     (hRunA : cliRunElf elf addrs inA = some (.exited 0 [] (filesOf kgFilesA)))
     (hRunB : cliRunElf elf addrs inB = some (.exited 0 [] (filesOf kgFilesB)))
     (hRun0 : cliRunElf elf addrs inp0 = some (.exited 0 [] (filesOf files0)))
-    (hload : elf.loadState (cliProcessInputs inp1) = .ok s0)
-    (hexit : ProcessExitsWith (cliProgElf addrs) s0 out)
+    (hload : elf.loadState (cliProcessInputs inp1) cpu = .ok s0)
+    (hvalid : cpu.Valid)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs inp1).init.auxv)
+    (hexit : ProcessExitsWith (cliProgElf addrs) (MtState.ofSingle s0) out)
     (hunmatched : ∀ o : Outcome, ¬ OutcomeMatchesProcess o out)
     (hNoStuck : ¬ CliReachesSampleNttStuckElf elf addrs inp1) :
     ¬ CompRefinesCliKeygenBinary bytes := by
@@ -2299,6 +2312,6 @@ theorem not_compRefinesCliKeygenBinary_of_postboot_unmatched
   subst helf
   exact not_cliElfProgressKeygen_of_postboot_unmatched_after_steps
     hres hwf hboot hstep0 hFail
-    hRunA hRunB ⟨hRun0, trivial⟩ hload hexit hunmatched hNoStuck hprog
+    hRunA hRunB ⟨hRun0, trivial⟩ hload hvalid hauxv hexit hunmatched hNoStuck hprog
 
 end Symbolic.BugInjection.Proofs.Common.KeygenImplHalf

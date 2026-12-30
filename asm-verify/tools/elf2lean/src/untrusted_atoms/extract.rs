@@ -330,7 +330,7 @@ pub fn extract_atoms(units: &[(String, &ObjObject)], opts: &ExtractOptions) -> R
                         SecKind::Bss => DataKindIr::Bss,
                         SecKind::Data => DataKindIr::WritableData,
                         SecKind::Rodata => {
-                            let writable = (sec.sh_flags & (object::elf::SHF_WRITE as u64)) != 0;
+                            let writable = (sec.sh_flags & object::elf::SHF_WRITE.0) != 0;
                             if is_relro_data(&sec.name) || writable {
                                 DataKindIr::DataRelRo
                             } else {
@@ -1182,22 +1182,22 @@ fn atom_sec_kind(sec: &ObjSection) -> Option<SecKind> {
     SecKind::classify(
         &sec.name,
         sec.sh_type,
-        sec.sh_flags & !(object::elf::SHF_GROUP as u64),
+        sec.sh_flags & !object::elf::SHF_GROUP.0,
     )
 }
 
 fn compute_raw_merge_pieces(sec: &ObjSection) -> Option<Vec<(u64, u64, u64)>> {
     if atom_sec_kind(sec) != Some(SecKind::Rodata)
-        || (sec.sh_flags & (object::elf::SHF_WRITE as u64)) != 0
+        || (sec.sh_flags & object::elf::SHF_WRITE.0) != 0
         || is_relro_data(&sec.name)
-        || (sec.sh_flags & (object::elf::SHF_MERGE as u64)) == 0
+        || (sec.sh_flags & object::elf::SHF_MERGE.0) == 0
         || !sec.relocs.is_empty()
         || sec.bytes.is_empty()
         || sec.bytes.len() as u64 != sec.size
     {
         return None;
     }
-    let is_strings = (sec.sh_flags & (object::elf::SHF_STRINGS as u64)) != 0;
+    let is_strings = (sec.sh_flags & object::elf::SHF_STRINGS.0) != 0;
     if is_strings {
         let char_sz = match sec.entsize {
             1 => 1usize,

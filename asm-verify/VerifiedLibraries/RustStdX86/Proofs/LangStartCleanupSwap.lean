@@ -10,17 +10,18 @@ limitations under the License.
 module
 
 public import ProofLib.X86.ABI.Contract
-public import ProofLib.X86.Lowering.Placement
 public import ProofLib.X86.Object.ObjUnit
-public import VerifiedLibraries.RustStdX86.Generated.RustStdX86Atoms
 public import VerifiedLibraries.RustStdX86.Proofs.Spec
-public import VerifiedLibraries.RustStdX86.Proofs.OnceLeaves
-public import VerifiedLibraries.RustStdX86.Proofs.OnceLockInit
-public import VerifiedLibraries.RustStdX86.Proofs.RuntimeLeaves
 public import VerifiedLibraries.RustStdX86.Proofs.TlsGd
-public import VerifiedLibraries.RustStdX86.Proofs.DropHandler
+public import VerifiedLibraries.RustStdX86.Proofs.DropHandlerDefs
 public import VerifiedLibraries.RustStdX86.Proofs.LangStartDefs
 public import VerifiedLibraries.RustStdX86.Proofs.LangStartCleanupBase
+
+import ProofLib.X86.Lowering.Placement
+import VerifiedLibraries.RustStdX86.Generated.RustStdX86Atoms
+import VerifiedLibraries.RustStdX86.Proofs.OnceLeaves
+import VerifiedLibraries.RustStdX86.Proofs.OnceLockInit
+import VerifiedLibraries.RustStdX86.Proofs.RuntimeLeaves
 
 import ProofLib.X86.Lowering.CertReloc
 import ProofLib.X86.SymExec.StepShapes
@@ -39,8 +40,6 @@ Splits the warm-path `rt::cleanup` closure proof into 3 framed, minimal-footprin
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 400000
-set_option maxRecDepth 16000
 
 namespace VerifiedLibraries.RustStdX86
 
@@ -85,7 +84,7 @@ private theorem rc_warm_swap_10b_core {runCfg : RunCfg} {pl : LinkPlacement}
         X86.ptsToU128 (stdoutGlobalAddr pl + 0x18#64) .full vDummy0 ∗
         X86.ptsToU128 (stdoutGlobalAddr pl + 0x28#64) .full vDummy1) := by
   intro base
-  have hLenB : 0x182 ≤ rtCleanupClosureAtom.bytes.length := by decide
+  have hLenB : 0x182 ≤ rtCleanupClosureAtom.bytes.length := by decide +kernel
   have hcode : ∀ off len sub,
       sliceHasNoReloc rtCleanupClosureAtom.relocs off len = true →
       off + len ≤ 0x182 →
@@ -98,7 +97,7 @@ private theorem rc_warm_swap_10b_core {runCfg : RunCfg} {pl : LinkPlacement}
     (q := .full) (v := vDummy0) (hNoExt _) (by simp) (by simp) rfl
   dsimp only [List.length] at h10b
   rw [hRbp10b, show rbp + (-0x30#64) = rbp - 0x30#64 by rw [BitVec.sub_eq_add_neg]] at h10b
-  refine step_bind_lsd (step_with_code (hcode 0x10b 4 _ (by decide) (by decide) (by decide)) h10b) (by sep_perm) ?_
+  refine step_bind_lsd (step_with_code (hcode 0x10b 4 _ (by decide) (by decide +kernel) (by decide +kernel)) h10b) (by sep_perm) ?_
   rw [show base + 0x10b#64 + BitVec.ofNat 64 4 = base + 0x10f#64 by rw [BitVec.add_assoc]; rfl]
   let rb10f := rb10b.writeXmm .xmm0 vDummy0
   -- 0x10f (4B): movups xmm1, [rbp - 0x20]
@@ -107,7 +106,7 @@ private theorem rc_warm_swap_10b_core {runCfg : RunCfg} {pl : LinkPlacement}
     (q := .full) (v := vDummy1) (hNoExt _) (by simp) (by simp) rfl
   dsimp only [List.length] at h10f
   rw [show rb10f.readReg64 .rbp = rbp from hRbp10b, show rbp + (-0x20#64) = rbp - 0x20#64 by rw [BitVec.sub_eq_add_neg]] at h10f
-  refine step_bind_lsd (step_with_code (hcode 0x10f 4 _ (by decide) (by decide) (by decide)) h10f) (by sep_perm) ?_
+  refine step_bind_lsd (step_with_code (hcode 0x10f 4 _ (by decide) (by decide +kernel) (by decide +kernel)) h10f) (by sep_perm) ?_
   rw [show base + 0x10f#64 + BitVec.ofNat 64 4 = base + 0x113#64 by rw [BitVec.add_assoc]; rfl]
   let rb113 := rb10f.writeXmm .xmm1 vDummy1
   -- 0x113 (7B): movups [STDOUT + 0x28], xmm1
@@ -184,13 +183,13 @@ private theorem rc_warm_swap_10b_core {runCfg : RunCfg} {pl : LinkPlacement}
   rw [show evalCond .ne rb12e.rflags = false by simp [evalCond, rb12e, X86Regs.setRFlags, hZf12e],
     ite_eq_right (by decide)] at h12e
   dsimp only [List.length] at h12e
-  refine step_bind_lsd (step_with_code (hcode 0x12e 2 _ (by decide) (by decide) (by decide)) h12e) (by sep_perm) ?_
+  refine step_bind_lsd (step_with_code (hcode 0x12e 2 _ (by decide) (by decide +kernel) (by decide +kernel)) h12e) (by sep_perm) ?_
   rw [show base + 0x12e#64 + BitVec.ofNat 64 2 = base + 0x130#64 by rw [BitVec.add_assoc]; rfl]
   -- 0x130 (11B): mov qword ptr [STDOUT], 0
   obtain ⟨q0, q1, q2, q3, hAddr130, hCode130⟩ := rc_pc32_step_prep hreal
     { offset := 0x133, kind := .pc32, target := .atom rNvNtNtCsiaXzZB6mOEP_3std2io5stdio6STDOUTAtomId 0, addend := -8 }
     0x130 11 [0x48#8, 0xc7#8, 0x05#8] [0x00#8, 0x00#8, 0x00#8, 0x00#8] (stdoutGlobalAddr pl)
-    (by decide) (Or.inl rfl) (rc_notTlsPaired _ (by decide)) (by decide) (by decide) (by decide) (by decide) (Or.inr (by decide))
+    (by decide) (Or.inl rfl) (rc_notTlsPaired _ (by decide)) (by decide) (by decide) (by decide +kernel) (by decide) (Or.inr (by decide))
   have h130 := step_mov_rip_mem64_imm_w5 (cfg := runCfg) (pc := base + 0x130#64)
     (disp := (X86.Obj.word32OfBytesLE [q0, q1, q2, q3] 0).signExtend 64)
     (imm := 0#64) (oldVal := ownerOld)
@@ -203,7 +202,7 @@ private theorem rc_warm_swap_10b_core {runCfg : RunCfg} {pl : LinkPlacement}
   -- 0x13b (2B): xor eax, eax
   have h13b := step_xor_reg32_self (cfg := runCfg) (pc := base + 0x13b#64)
     (bs := [0x31#8, 0xc0#8]) (r := .rax) (rb := rb12e) (hNoExt _) (by simp) (by simp) rfl
-  refine step_bind_exists_lsd (hcode 0x13b 2 _ (by decide) (by decide) (by decide)) h13b (by sep_perm) fun rb13d hAg13d => ?_
+  refine step_bind_exists_lsd (hcode 0x13b 2 _ (by decide) (by decide +kernel) (by decide +kernel)) h13b (by sep_perm) fun rb13d hAg13d => ?_
   dsimp only [List.length]; rw [show base + 0x13b#64 + BitVec.ofNat 64 2 = base + 0x13d#64 by rw [BitVec.add_assoc]; rfl]
   have hReg13d : ∀ r, rb13d.readReg64 r = (rb12e.writeReg64 .rax 0#64).readReg64 r :=
     fun r => (readReg64_of_agree0_lsd hAg13d r).symm
@@ -226,7 +225,7 @@ private theorem rc_warm_swap_10b_core {runCfg : RunCfg} {pl : LinkPlacement}
     (bs := [0x83#8, 0xf8#8, 0x02#8]) (r := .rax) (rb := rb143)
     (hNoExt _) (by simp) (by simp) rfl
   dsimp only [List.length] at h143
-  refine step_bind_lsd (step_with_code (hcode 0x143 3 _ (by decide) (by decide) (by decide)) h143) (by sep_perm) ?_
+  refine step_bind_lsd (step_with_code (hcode 0x143 3 _ (by decide) (by decide +kernel) (by decide +kernel)) h143) (by sep_perm) ?_
   rw [show base + 0x143#64 + BitVec.ofNat 64 3 = base + 0x146#64 by rw [BitVec.add_assoc]; rfl]
   let rf146 := (computeSub .D32 (((rb143.readReg64 .rax).truncate 32).zeroExtend 64) (2#64 &&& 0xffffffff#64) false rb143.rflags.df).2
   let rb146 := rb143.setRFlags rf146
@@ -239,7 +238,7 @@ private theorem rc_warm_swap_10b_core {runCfg : RunCfg} {pl : LinkPlacement}
     (bs := [0x74#8, 0x49#8]) (rb := rb146) (hNoExt _) (by simp) (by simp) rfl
   rw [show evalCond .e rb146.rflags = false by simp [evalCond, hZf146], ite_eq_right (by decide)] at h146
   dsimp only [List.length] at h146
-  refine step_bind_lsd (step_with_code (hcode 0x146 2 _ (by decide) (by decide) (by decide)) h146) (by sep_perm) ?_
+  refine step_bind_lsd (step_with_code (hcode 0x146 2 _ (by decide) (by decide +kernel) (by decide +kernel)) h146) (by sep_perm) ?_
   rw [show base + 0x146#64 + BitVec.ofNat 64 2 = base + 0x148#64 by rw [BitVec.add_assoc]; rfl]
   refine X86.Reaches.mono_pre ?_ (X86.Reaches.refl runCfg (base + 0x148#64) _)
   refine X86.Entails.trans ?_ (X86.sepExists_intro _ rb146)

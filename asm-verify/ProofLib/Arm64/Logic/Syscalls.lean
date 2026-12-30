@@ -517,7 +517,8 @@ theorem step_sys_mmap_anon_protNone_at_in_ctx (g : VaGranularity) {onExit : Proc
       Reaches onExit (pc + 4#64)
         (ctx ∗ regsOwn { rb with x0 := base } ∗
          protNoneRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
-         anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post) :
+         anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+         mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗ R) post) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ vaSlotsAt g 2 ∗ R) post := by
   rw [show (ctx ∗ regsOwn rb ∗ vaSlotsAt g 2 ∗ R) = (ctx ∗ (regsOwn rb ∗ vaSlotsAt g 2) ∗ R) by ac_rfl]
   refine step_code_in_ctx hcode
@@ -526,10 +527,12 @@ theorem step_sys_mmap_anon_protNone_at_in_ctx (g : VaGranularity) {onExit : Proc
   refine pure_in_ctx fun ⟨hmin, hpg, hlim⟩ => ?_
   rw [show (ctx ∗ (regsOwn { rb with x0 := base } ∗
         protNoneRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
-        anonRange base (Arm64.pageAlignUp rb.x1.toNat)) ∗ R) =
+        anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+        mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE)) ∗ R) =
       (ctx ∗ regsOwn { rb with x0 := base } ∗
         protNoneRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
-        anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗ R) by ac_rfl]
+        anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+        mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗ R) by ac_rfl]
   exact hcont base hmin hpg hlim
 
 theorem step_sys_mmap_anon_protNone_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
@@ -550,14 +553,15 @@ theorem step_sys_mmap_anon_protNone_in_ctx {onExit : ProcessOutcome → Prop} {p
       Reaches onExit (pc + 4#64)
         (ctx ∗ regsOwn { rb with x0 := base } ∗
          protNoneRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
-         anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post) :
+         anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+         mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗ R) post) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ vaSlots 2 ∗ R) post := by
   simpa only [vaSlotsAt_gib64] using
     step_sys_mmap_anon_protNone_at_in_ctx .gib64 hcode halign hnr hlen_pos hsize36 hprot hflags hoff0 hcont
 
 /-- Unlimited-size OOM-mode anonymous `SYS_mmap` (`222`) with `PROT_NONE` in context: preserves
     `oomAllowed ∗ vaSlots 1` (zero physical memory, zero VA slot consumption, no upper bound on
-    `rb.x1.toNat`), yielding `protNoneRange base size ∗ anonRange base size` on success or stopping
+    `rb.x1.toNat`), yielding `protNoneRange base size ∗ anonRange base size ∗ mappedPageRange` on success or stopping
     with `.OutOfMemory` on virtual-address exhaustion. -/
 theorem step_sys_mmap_anon_protNone_oom_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {ctx R : SepProp} [SepPersistent ctx]
@@ -566,6 +570,7 @@ theorem step_sys_mmap_anon_protNone_oom_in_ctx {onExit : ProcessOutcome → Prop
     (halign : pc.toNat % 4 = 0)
     (hnr : rb.x8 = SYS_MMAP)
     (hlen_pos : 0 < rb.x1.toNat)
+    (hlen_le : rb.x1.toNat ≤ 2 ^ 64 - PAGE_SIZE)
     (hprot : rb.x2 = MMAP_PROT_NONE)
     (hflags : rb.x3 = MMAP_FLAGS_PRIVATE_ANON ∨ rb.x3 = MMAP_FLAGS_PRIVATE_ANON_STACK)
     (hoff0 : rb.x5 = 0#64)
@@ -577,22 +582,25 @@ theorem step_sys_mmap_anon_protNone_oom_in_ctx {onExit : ProcessOutcome → Prop
         (ctx ∗ regsOwn { rb with x0 := base } ∗
          oomAllowed ∗ vaSlots 1 ∗
          protNoneRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
-         anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post) :
+         anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+         mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗ R) post) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ oomAllowed ∗ vaSlots 1 ∗ R) post := by
   rw [show (ctx ∗ regsOwn rb ∗ oomAllowed ∗ vaSlots 1 ∗ R) =
       (ctx ∗ (regsOwn rb ∗ oomAllowed ∗ vaSlots 1) ∗ R) by ac_rfl]
   refine step_code_in_ctx hcode
-    (step_sys_mmap_anon_protNone_oom halign hnr hlen_pos hprot hflags hoff0) ?_
+    (step_sys_mmap_anon_protNone_oom halign hnr hlen_pos hlen_le hprot hflags hoff0) ?_
   refine exists_in_ctx fun base => ?_
   refine pure_in_ctx fun ⟨hmin, hpg, hlim⟩ => ?_
   rw [show (ctx ∗ (regsOwn { rb with x0 := base } ∗
         oomAllowed ∗ vaSlots 1 ∗
         protNoneRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
-        anonRange base (Arm64.pageAlignUp rb.x1.toNat)) ∗ R) =
+        anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+        mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE)) ∗ R) =
       (ctx ∗ regsOwn { rb with x0 := base } ∗
         oomAllowed ∗ vaSlots 1 ∗
         protNoneRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
-        anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗ R) by ac_rfl]
+        anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+        mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗ R) by ac_rfl]
   exact hcont base hmin hpg hlim
 
 theorem step_sys_mmap_anon_rw_at_in_ctx (g : VaGranularity) {onExit : ProcessOutcome → Prop}
@@ -613,7 +621,8 @@ theorem step_sys_mmap_anon_rw_at_in_ctx (g : VaGranularity) {onExit : ProcessOut
       Reaches onExit (pc + 4#64)
         (ctx ∗ regsOwn { rb with x0 := base } ∗
          ptsToUninit base (Arm64.pageAlignUp rb.x1.toNat) ∗
-         anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post) :
+         anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+         mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗ R) post) :
     Reaches onExit pc
       (ctx ∗ regsOwn rb ∗ physMem (Arm64.pageAlignUp rb.x1.toNat) ∗ vaSlotsAt g 2 ∗ R) post := by
   rw [show (ctx ∗ regsOwn rb ∗ physMem (Arm64.pageAlignUp rb.x1.toNat) ∗ vaSlotsAt g 2 ∗ R) =
@@ -624,10 +633,12 @@ theorem step_sys_mmap_anon_rw_at_in_ctx (g : VaGranularity) {onExit : ProcessOut
   refine pure_in_ctx fun ⟨hmin, hpg, hlim⟩ => ?_
   rw [show (ctx ∗ (regsOwn { rb with x0 := base } ∗
         ptsToUninit base (Arm64.pageAlignUp rb.x1.toNat) ∗
-        anonRange base (Arm64.pageAlignUp rb.x1.toNat)) ∗ R) =
+        anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+        mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE)) ∗ R) =
       (ctx ∗ regsOwn { rb with x0 := base } ∗
         ptsToUninit base (Arm64.pageAlignUp rb.x1.toNat) ∗
-        anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗ R) by ac_rfl]
+        anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+        mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗ R) by ac_rfl]
   exact hcont base hmin hpg hlim
 
 theorem step_sys_mmap_anon_rw_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
@@ -648,7 +659,8 @@ theorem step_sys_mmap_anon_rw_in_ctx {onExit : ProcessOutcome → Prop} {pc : Bi
       Reaches onExit (pc + 4#64)
         (ctx ∗ regsOwn { rb with x0 := base } ∗
          ptsToUninit base (Arm64.pageAlignUp rb.x1.toNat) ∗
-         anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post) :
+         anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+         mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗ R) post) :
     Reaches onExit pc
       (ctx ∗ regsOwn rb ∗ physMem (Arm64.pageAlignUp rb.x1.toNat) ∗ vaSlots 2 ∗ R) post := by
   simpa only [vaSlotsAt_gib64] using
@@ -672,7 +684,8 @@ theorem step_sys_mmap_anon_rw_zero_at_in_ctx (g : VaGranularity) {onExit : Proce
       Reaches onExit (pc + 4#64)
         (ctx ∗ regsOwn { rb with x0 := base } ∗
          ptsTo base .full (List.replicate (Arm64.pageAlignUp rb.x1.toNat) 0#8) ∗
-         anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post) :
+         anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+         mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗ R) post) :
     Reaches onExit pc
       (ctx ∗ regsOwn rb ∗ physMem (Arm64.pageAlignUp rb.x1.toNat) ∗ vaSlotsAt g 2 ∗ R) post := by
   rw [show (ctx ∗ regsOwn rb ∗ physMem (Arm64.pageAlignUp rb.x1.toNat) ∗ vaSlotsAt g 2 ∗ R) =
@@ -683,10 +696,12 @@ theorem step_sys_mmap_anon_rw_zero_at_in_ctx (g : VaGranularity) {onExit : Proce
   refine pure_in_ctx fun ⟨hmin, hpg, hlim⟩ => ?_
   rw [show (ctx ∗ (regsOwn { rb with x0 := base } ∗
         ptsTo base .full (List.replicate (Arm64.pageAlignUp rb.x1.toNat) 0#8) ∗
-        anonRange base (Arm64.pageAlignUp rb.x1.toNat)) ∗ R) =
+        anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+        mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE)) ∗ R) =
       (ctx ∗ regsOwn { rb with x0 := base } ∗
         ptsTo base .full (List.replicate (Arm64.pageAlignUp rb.x1.toNat) 0#8) ∗
-        anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗ R) by ac_rfl]
+        anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+        mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗ R) by ac_rfl]
   exact hcont base hmin hpg hlim
 
 theorem step_sys_mmap_anon_rw_zero_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
@@ -707,7 +722,8 @@ theorem step_sys_mmap_anon_rw_zero_in_ctx {onExit : ProcessOutcome → Prop} {pc
       Reaches onExit (pc + 4#64)
         (ctx ∗ regsOwn { rb with x0 := base } ∗
          ptsTo base .full (List.replicate (Arm64.pageAlignUp rb.x1.toNat) 0#8) ∗
-         anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post) :
+         anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+         mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗ R) post) :
     Reaches onExit pc
       (ctx ∗ regsOwn rb ∗ physMem (Arm64.pageAlignUp rb.x1.toNat) ∗ vaSlots 2 ∗ R) post := by
   simpa only [vaSlotsAt_gib64] using
@@ -732,6 +748,7 @@ theorem step_sys_mmap_anon_rw_gib2_triple_in_ctx {onExit : ProcessOutcome → Pr
         (ctx ∗ regsOwn { rb with x0 := base } ∗
          ptsToUninit base (Arm64.pageAlignUp rb.x1.toNat) ∗
          anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+         mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
          vaSlotsAt .gib2 k ∗ R) post)
     (hk : 87380 ≤ k + 4 := by omega) :
     Reaches onExit pc
@@ -748,10 +765,12 @@ theorem step_sys_mmap_anon_rw_gib2_triple_in_ctx {onExit : ProcessOutcome → Pr
   rw [show (ctx ∗ (regsOwn { rb with x0 := base } ∗
         ptsToUninit base (Arm64.pageAlignUp rb.x1.toNat) ∗
         anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+        mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
         vaSlotsAt .gib2 k) ∗ R) =
       (ctx ∗ regsOwn { rb with x0 := base } ∗
         ptsToUninit base (Arm64.pageAlignUp rb.x1.toNat) ∗
         anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+        mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
         vaSlotsAt .gib2 k ∗ R) by ac_rfl]
   exact hcont base hmin hpg hlim
 
@@ -774,6 +793,7 @@ theorem step_sys_mmap_anon_rw_zero_gib2_triple_in_ctx {onExit : ProcessOutcome �
         (ctx ∗ regsOwn { rb with x0 := base } ∗
          ptsTo base .full (List.replicate (Arm64.pageAlignUp rb.x1.toNat) 0#8) ∗
          anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+         mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
          vaSlotsAt .gib2 k ∗ R) post)
     (hk : 87380 ≤ k + 4 := by omega) :
     Reaches onExit pc
@@ -790,10 +810,12 @@ theorem step_sys_mmap_anon_rw_zero_gib2_triple_in_ctx {onExit : ProcessOutcome �
   rw [show (ctx ∗ (regsOwn { rb with x0 := base } ∗
         ptsTo base .full (List.replicate (Arm64.pageAlignUp rb.x1.toNat) 0#8) ∗
         anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+        mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
         vaSlotsAt .gib2 k) ∗ R) =
       (ctx ∗ regsOwn { rb with x0 := base } ∗
         ptsTo base .full (List.replicate (Arm64.pageAlignUp rb.x1.toNat) 0#8) ∗
         anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+        mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
         vaSlotsAt .gib2 k ∗ R) by ac_rfl]
   exact hcont base hmin hpg hlim
 
@@ -816,6 +838,7 @@ theorem step_sys_mmap_anon_rw_vma_max_at_in_ctx (g : VaGranularity) {onExit : Pr
         (ctx ∗ regsOwn { rb with x0 := base } ∗
          ptsToUninit base (Arm64.pageAlignUp rb.x1.toNat) ∗
          anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+         mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
          vmaTokenAt g base (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post) :
     Reaches onExit pc
       (ctx ∗ regsOwn rb ∗ physMem (Arm64.pageAlignUp rb.x1.toNat) ∗ vaSlotsAt g 2 ∗ R) post := by
@@ -828,10 +851,12 @@ theorem step_sys_mmap_anon_rw_vma_max_at_in_ctx (g : VaGranularity) {onExit : Pr
   rw [show (ctx ∗ (regsOwn { rb with x0 := base } ∗
         ptsToUninit base (Arm64.pageAlignUp rb.x1.toNat) ∗
         anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+        mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
         vmaTokenAt g base (Arm64.pageAlignUp rb.x1.toNat)) ∗ R) =
       (ctx ∗ regsOwn { rb with x0 := base } ∗
         ptsToUninit base (Arm64.pageAlignUp rb.x1.toNat) ∗
         anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+        mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
         vmaTokenAt g base (Arm64.pageAlignUp rb.x1.toNat) ∗ R) by ac_rfl]
   exact hcont base hmin hpg hlim
 
@@ -856,6 +881,7 @@ theorem step_sys_mmap_anon_rw_vma_large_at_in_ctx (g : VaGranularity) {onExit : 
         (ctx ∗ regsOwn { rb with x0 := base } ∗
          ptsToUninit base (Arm64.pageAlignUp rb.x1.toNat) ∗
          anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+         mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
          vmaTokenAt g base (Arm64.pageAlignUp rb.x1.toNat) ∗
          vaSlotsAt g k ∗ R) post) :
     Reaches onExit pc
@@ -872,9 +898,11 @@ theorem step_sys_mmap_anon_rw_vma_large_at_in_ctx (g : VaGranularity) {onExit : 
   refine pure_in_ctx fun ⟨hmin, hpg, hlim⟩ => ?_
   rw [show (ctx ∗ (regsOwn { rb with x0 := base } ∗
         ptsToUninit base size ∗ anonRange base size ∗
+        mappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ∗
         vmaTokenAt g base size ∗ vaSlotsAt g k) ∗ R) =
       (ctx ∗ regsOwn { rb with x0 := base } ∗
         ptsToUninit base size ∗ anonRange base size ∗
+        mappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ∗
         vmaTokenAt g base size ∗ vaSlotsAt g k ∗ R) by ac_rfl]
   exact hcont base hmin hpg hlim
 
@@ -897,6 +925,7 @@ theorem step_sys_mmap_anon_rw_vma_at_in_ctx (g : VaGranularity) {onExit : Proces
         (ctx ∗ regsOwn { rb with x0 := base } ∗
          ptsToUninit base (Arm64.pageAlignUp rb.x1.toNat) ∗
          anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+         mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
          vmaTokenAt g base (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post) :
     Reaches onExit pc
       (ctx ∗ regsOwn rb ∗ physMem (Arm64.pageAlignUp rb.x1.toNat) ∗ vaSlotsAt g 2 ∗ R) post :=
@@ -922,6 +951,7 @@ theorem step_sys_mmap_anon_rw_vma_in_ctx {onExit : ProcessOutcome → Prop} {pc 
         (ctx ∗ regsOwn { rb with x0 := base } ∗
          ptsToUninit base (Arm64.pageAlignUp rb.x1.toNat) ∗
          anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+         mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
          vmaToken base (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post) :
     Reaches onExit pc
       (ctx ∗ regsOwn rb ∗ physMem (Arm64.pageAlignUp rb.x1.toNat) ∗ vaSlots 2 ∗ R) post := by
@@ -948,6 +978,7 @@ theorem step_sys_mmap_anon_rw_zero_vma_max_at_in_ctx (g : VaGranularity) {onExit
         (ctx ∗ regsOwn { rb with x0 := base } ∗
          ptsTo base .full (List.replicate (Arm64.pageAlignUp rb.x1.toNat) 0#8) ∗
          anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+         mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
          vmaTokenAt g base (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post) :
     Reaches onExit pc
       (ctx ∗ regsOwn rb ∗ physMem (Arm64.pageAlignUp rb.x1.toNat) ∗ vaSlotsAt g 2 ∗ R) post := by
@@ -960,10 +991,12 @@ theorem step_sys_mmap_anon_rw_zero_vma_max_at_in_ctx (g : VaGranularity) {onExit
   rw [show (ctx ∗ (regsOwn { rb with x0 := base } ∗
         ptsTo base .full (List.replicate (Arm64.pageAlignUp rb.x1.toNat) 0#8) ∗
         anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+        mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
         vmaTokenAt g base (Arm64.pageAlignUp rb.x1.toNat)) ∗ R) =
       (ctx ∗ regsOwn { rb with x0 := base } ∗
         ptsTo base .full (List.replicate (Arm64.pageAlignUp rb.x1.toNat) 0#8) ∗
         anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+        mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
         vmaTokenAt g base (Arm64.pageAlignUp rb.x1.toNat) ∗ R) by ac_rfl]
   exact hcont base hmin hpg hlim
 
@@ -989,6 +1022,7 @@ theorem step_sys_mmap_anon_rw_zero_vma_large_at_in_ctx (g : VaGranularity)
         (ctx ∗ regsOwn { rb with x0 := base } ∗
          ptsTo base .full (List.replicate (Arm64.pageAlignUp rb.x1.toNat) 0#8) ∗
          anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+         mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
          vmaTokenAt g base (Arm64.pageAlignUp rb.x1.toNat) ∗
          vaSlotsAt g k ∗ R) post) :
     Reaches onExit pc
@@ -1005,9 +1039,11 @@ theorem step_sys_mmap_anon_rw_zero_vma_large_at_in_ctx (g : VaGranularity)
   refine pure_in_ctx fun ⟨hmin, hpg, hlim⟩ => ?_
   rw [show (ctx ∗ (regsOwn { rb with x0 := base } ∗
         ptsTo base .full (List.replicate size 0#8) ∗ anonRange base size ∗
+        mappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ∗
         vmaTokenAt g base size ∗ vaSlotsAt g k) ∗ R) =
       (ctx ∗ regsOwn { rb with x0 := base } ∗
         ptsTo base .full (List.replicate size 0#8) ∗ anonRange base size ∗
+        mappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ∗
         vmaTokenAt g base size ∗ vaSlotsAt g k ∗ R) by ac_rfl]
   exact hcont base hmin hpg hlim
 
@@ -1030,6 +1066,7 @@ theorem step_sys_mmap_anon_rw_zero_vma_at_in_ctx (g : VaGranularity) {onExit : P
         (ctx ∗ regsOwn { rb with x0 := base } ∗
          ptsTo base .full (List.replicate (Arm64.pageAlignUp rb.x1.toNat) 0#8) ∗
          anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+         mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
          vmaTokenAt g base (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post) :
     Reaches onExit pc
       (ctx ∗ regsOwn rb ∗ physMem (Arm64.pageAlignUp rb.x1.toNat) ∗ vaSlotsAt g 2 ∗ R) post :=
@@ -1055,6 +1092,7 @@ theorem step_sys_mmap_anon_rw_zero_vma_in_ctx {onExit : ProcessOutcome → Prop}
         (ctx ∗ regsOwn { rb with x0 := base } ∗
          ptsTo base .full (List.replicate (Arm64.pageAlignUp rb.x1.toNat) 0#8) ∗
          anonRange base (Arm64.pageAlignUp rb.x1.toNat) ∗
+         mappedPageRange (base.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
          vmaToken base (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post) :
     Reaches onExit pc
       (ctx ∗ regsOwn rb ∗ physMem (Arm64.pageAlignUp rb.x1.toNat) ∗ vaSlots 2 ∗ R) post := by
@@ -1152,17 +1190,23 @@ theorem step_sys_mprotect_uninit_to_protNone_in_ctx {onExit : ProcessOutcome →
     (hlim : rb.x0.toNat + Arm64.pageAlignUp rb.x1.toNat ≤ USER_VA_LIMIT)
     (hcont : Reaches onExit (pc + 4#64)
       (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗
-       protNoneRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post) :
+       protNoneRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+       anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post) :
     Reaches onExit pc
-      (ctx ∗ regsOwn rb ∗ ptsToUninit rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post := by
-  rw [show (ctx ∗ regsOwn rb ∗ ptsToUninit rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) =
-      (ctx ∗ (regsOwn rb ∗ ptsToUninit rb.x0 (Arm64.pageAlignUp rb.x1.toNat)) ∗ R) by ac_rfl]
+      (ctx ∗ regsOwn rb ∗ ptsToUninit rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+       anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post := by
+  rw [show (ctx ∗ regsOwn rb ∗ ptsToUninit rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+        anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) =
+      (ctx ∗ (regsOwn rb ∗ ptsToUninit rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+        anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat)) ∗ R) by ac_rfl]
   refine step_code_in_ctx hcode
     (step_sys_mprotect_uninit_to_protNone halign hnr hprot hpg hlen_pos hlim) ?_
   rw [show (ctx ∗ (regsOwn { rb with x0 := 0#64 } ∗
-        protNoneRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat)) ∗ R) =
+        protNoneRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+        anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat)) ∗ R) =
       (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗
-        protNoneRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) by ac_rfl]
+        protNoneRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+        anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) by ac_rfl]
   exact hcont
 
 theorem step_sys_mprotect_ptsTo_to_protNone_in_ctx {onExit : ProcessOutcome → Prop}
@@ -1178,16 +1222,19 @@ theorem step_sys_mprotect_ptsTo_to_protNone_in_ctx {onExit : ProcessOutcome → 
     (hbs_len : bs.length = Arm64.pageAlignUp rb.x1.toNat)
     (hcont : Reaches onExit (pc + 4#64)
       (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗
-       protNoneRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post) :
-    Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗ R) post := by
+       protNoneRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+       anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post) :
+    Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗
+      anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post := by
   refine bupd_left ?_
     (step_sys_mprotect_uninit_to_protNone_in_ctx hcode halign hnr hprot hpg hlen_pos hlim hcont)
   rw [← hbs_len]
-  have h1 : (ptsTo rb.x0 .full bs ∗ R) ⊢ |==> (ptsToUninit rb.x0 bs.length ∗ R) :=
-    Entails.trans (sepConj_mono_left R (ptsTo_uninit_of_full rb.x0 bs))
-      (bupd_frame_r (ptsToUninit rb.x0 bs.length) R)
-  have h2 : (regsOwn rb ∗ ptsTo rb.x0 .full bs ∗ R) ⊢
-      |==> (regsOwn rb ∗ ptsToUninit rb.x0 bs.length ∗ R) :=
+  have h1 : (ptsTo rb.x0 .full bs ∗ anonRange rb.x0 bs.length ∗ R) ⊢
+      |==> (ptsToUninit rb.x0 bs.length ∗ anonRange rb.x0 bs.length ∗ R) :=
+    Entails.trans (sepConj_mono_left _ (ptsTo_uninit_of_full rb.x0 bs))
+      (bupd_frame_r (ptsToUninit rb.x0 bs.length) _)
+  have h2 : (regsOwn rb ∗ ptsTo rb.x0 .full bs ∗ anonRange rb.x0 bs.length ∗ R) ⊢
+      |==> (regsOwn rb ∗ ptsToUninit rb.x0 bs.length ∗ anonRange rb.x0 bs.length ∗ R) :=
     Entails.trans (sepConj_mono_right (regsOwn rb) h1) (bupd_frame_l (regsOwn rb) _)
   exact Entails.trans (sepConj_mono_right ctx h2) (bupd_frame_l ctx _)
 
@@ -1231,17 +1278,23 @@ theorem step_sys_mprotect_uninit_to_uninit_in_ctx {onExit : ProcessOutcome → P
     (hlim : rb.x0.toNat + Arm64.pageAlignUp rb.x1.toNat ≤ USER_VA_LIMIT)
     (hcont : Reaches onExit (pc + 4#64)
       (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗
-       ptsToUninit rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post) :
+       ptsToUninit rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+       anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post) :
     Reaches onExit pc
-      (ctx ∗ regsOwn rb ∗ ptsToUninit rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post := by
-  rw [show (ctx ∗ regsOwn rb ∗ ptsToUninit rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) =
-      (ctx ∗ (regsOwn rb ∗ ptsToUninit rb.x0 (Arm64.pageAlignUp rb.x1.toNat)) ∗ R) by ac_rfl]
+      (ctx ∗ regsOwn rb ∗ ptsToUninit rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+       anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post := by
+  rw [show (ctx ∗ regsOwn rb ∗ ptsToUninit rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+        anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) =
+      (ctx ∗ (regsOwn rb ∗ ptsToUninit rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+        anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat)) ∗ R) by ac_rfl]
   refine step_code_in_ctx hcode
     (step_sys_mprotect_uninit_to_uninit halign hnr hprot hpg hlen_pos hlim) ?_
   rw [show (ctx ∗ (regsOwn { rb with x0 := 0#64 } ∗
-        ptsToUninit rb.x0 (Arm64.pageAlignUp rb.x1.toNat)) ∗ R) =
+        ptsToUninit rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+        anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat)) ∗ R) =
       (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗
-        ptsToUninit rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) by ac_rfl]
+        ptsToUninit rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+        anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) by ac_rfl]
   exact hcont
 
 /-- `SYS_mprotect` (`226`) with `PROT_READ | PROT_EXEC` (`0x5`) on a persistent `codeAt rb.x0 bs`
@@ -1289,15 +1342,15 @@ theorem step_sys_mprotect_rw_to_rx_in_ctx {onExit : ProcessOutcome → Prop} {pc
     (hlim : rb.x0.toNat + Arm64.pageAlignUp rb.x1.toNat ≤ USER_VA_LIMIT)
     (hbs_len : bs.length = Arm64.pageAlignUp rb.x1.toNat)
     (hcont : Reaches onExit (pc + 4#64)
-      (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗ rxBytesAt .dirty rb.x0 bs ∗ R) post) :
-    Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗ R) post := by
-  have hpre : (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗ R) =
-      (ctx ∗ (regsOwn rb ∗ ptsTo rb.x0 .full bs) ∗ R) := by ac_rfl
+      (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗ rxBytesAt .dirty rb.x0 bs ∗ anonRange rb.x0 bs.length ∗ R) post) :
+    Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗ anonRange rb.x0 bs.length ∗ R) post := by
+  have hpre : (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗ anonRange rb.x0 bs.length ∗ R) =
+      (ctx ∗ (regsOwn rb ∗ ptsTo rb.x0 .full bs ∗ anonRange rb.x0 bs.length) ∗ R) := by ac_rfl
   rw [hpre]
   refine step_code_in_ctx hcode
     (step_sys_mprotect_rw_to_rx halign hnr hprot hpg hlim hbs_len) ?_
-  have hpost : (ctx ∗ (regsOwn { rb with x0 := 0#64 } ∗ rxBytesAt .dirty rb.x0 bs) ∗ R) =
-      (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗ rxBytesAt .dirty rb.x0 bs ∗ R) := by ac_rfl
+  have hpost : (ctx ∗ (regsOwn { rb with x0 := 0#64 } ∗ rxBytesAt .dirty rb.x0 bs ∗ anonRange rb.x0 bs.length) ∗ R) =
+      (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗ rxBytesAt .dirty rb.x0 bs ∗ anonRange rb.x0 bs.length ∗ R) := by ac_rfl
   rw [hpost]
   exact hcont
 
@@ -1316,53 +1369,134 @@ theorem step_sys_mprotect_rw_to_rx_uninit_tail_in_ctx {onExit : ProcessOutcome �
     (hlim : rb.x0.toNat + Arm64.pageAlignUp rb.x1.toNat ≤ USER_VA_LIMIT)
     (hbs_le : bs.length ≤ Arm64.pageAlignUp rb.x1.toNat)
     (hcont : Reaches onExit (pc + 4#64)
-      (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗ rxBytesAt .dirty rb.x0 bs ∗ R) post) :
+      (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗ rxBytesAt .dirty rb.x0 bs ∗
+        anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post) :
     let size := Arm64.pageAlignUp rb.x1.toNat
     Reaches onExit pc
       (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗
-        ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (size - bs.length) ∗ R) post := by
+        ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (size - bs.length) ∗
+        anonRange rb.x0 size ∗ R) post := by
   intro size
   have hpull : (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗
-        ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (size - bs.length) ∗ R) =
+        ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (size - bs.length) ∗
+        anonRange rb.x0 size ∗ R) =
       (ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (size - bs.length) ∗
-        (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗ R)) := by ac_rfl
+        (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗ anonRange rb.x0 size ∗ R)) := by ac_rfl
   rw [hpull]
   refine Reaches.materialize_uninit _ _ fun tail htail => ?_
   have hsum : bs.length + tail.length ≤ 2 ^ 64 := by
     have : USER_VA_LIMIT ≤ 2 ^ 48 := by decide
     omega
+  have hlen_app : (bs ++ tail).length = size := by simp [size, htail]; omega
   have hjoin : (ptsTo (rb.x0 + BitVec.ofNat 64 bs.length) .full tail ∗
-        (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗ R)) =
-      (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full (bs ++ tail) ∗ R) := by
-    rw [ptsTo_append hsum]
+        (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗ anonRange rb.x0 size ∗ R)) =
+      (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full (bs ++ tail) ∗ anonRange rb.x0 (bs ++ tail).length ∗ R) := by
+    rw [ptsTo_append hsum, hlen_app]
     ac_rfl
   rw [hjoin]
-  refine step_sys_mprotect_rw_to_rx_in_ctx hcode halign hnr hprot hpg hlim (by simp [htail]; omega) ?_
+  refine step_sys_mprotect_rw_to_rx_in_ctx hcode halign hnr hprot hpg hlim hlen_app ?_
   refine Reaches.mono_pre ?_ hcont
-  rw [rxBytesAt_append .dirty hsum]
+  rw [rxBytesAt_append .dirty hsum, hlen_app]
   exact sepConj_mono_right _ (sepConj_mono_right _
     (sepConj_mono_left _ (sepConj_elim_left _ _)))
 
-/-- `DC CVAU, Xt` inside `ctx`: cleans the 64-byte cache line containing `ea` to PoU, advancing
-    `rxBytesAt stage ea bs` to `rxBytesAt .dcCleaned ea bs`. -/
-theorem step_dc_cvau_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+/-- `MRS Xt, DCZID_EL0` inside `ctx`: reads the CPU's DC ZVA block size into `rt` and mints
+    persistent `zvaGranuleOwn g`. -/
+theorem step_mrs_dczid_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {word : BitVec 32} {rt : Reg} {ctx R : SepProp} [SepPersistent ctx]
-    {rb : MachineRegs} {stage : ICacheState} {ea : BitVec 64} {bs : List (BitVec 8)}
+    {rb : MachineRegs} {post : BitVec 64 → SepProp}
+    (hcode : ctx ⊢ codeAt pc (leBytes32 word))
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some (.sysReg true 0x5807#15 rt))
+    (hcont : ∀ g : AsmCore.CacheLineSize, Reaches onExit (pc + 4#64)
+      (ctx ∗ zvaGranuleOwn g ∗ regsOwn (rb.writeReg64 rt (dczidVal g)) ∗ R) post) :
+    Reaches onExit pc (ctx ∗ regsOwn rb ∗ R) post := by
+  refine step_code_in_ctx hcode (step_mrs_dczid halign hdec) ?_
+  refine exists_in_ctx fun g => ?_
+  rw [show (ctx ∗ (zvaGranuleOwn g ∗ regsOwn (rb.writeReg64 rt (dczidVal g))) ∗ R) =
+      (ctx ∗ zvaGranuleOwn g ∗ regsOwn (rb.writeReg64 rt (dczidVal g)) ∗ R) by ac_rfl]
+  exact hcont g
+
+/-- `MRS Xt, CTR_EL0` inside `ctx`: reads the CPU's cache-line size into `rt` and mints
+    persistent `cacheLineOwn c`. -/
+theorem step_mrs_ctr_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {word : BitVec 32} {rt : Reg} {ctx R : SepProp} [SepPersistent ctx]
+    {rb : MachineRegs} {post : BitVec 64 → SepProp}
+    (hcode : ctx ⊢ codeAt pc (leBytes32 word))
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some (.sysReg true 0x5801#15 rt))
+    (hcont : ∀ c : AsmCore.CacheLineSize, Reaches onExit (pc + 4#64)
+      (ctx ∗ cacheLineOwn c ∗ regsOwn (rb.writeReg64 rt (ctrEl0ValOf c)) ∗ R) post) :
+    Reaches onExit pc (ctx ∗ regsOwn rb ∗ R) post := by
+  refine step_code_in_ctx hcode (step_mrs_ctr halign hdec) ?_
+  refine exists_in_ctx fun c => ?_
+  rw [show (ctx ∗ (cacheLineOwn c ∗ regsOwn (rb.writeReg64 rt (ctrEl0ValOf c))) ∗ R) =
+      (ctx ∗ cacheLineOwn c ∗ regsOwn (rb.writeReg64 rt (ctrEl0ValOf c)) ∗ R) by ac_rfl]
+  exact hcont c
+
+/-- `DC ZVA, Xt` inside `ctx` onto uninitialized writable bytes: zeroes the `g.bytes`-byte aligned
+    block at `ea = rb.readReg64 rt &&& g.alignMask`. -/
+theorem step_dc_zva_uninit_in_ctx {onExit : ProcessOutcome → Prop} {pc ea : BitVec 64}
+    {word : BitVec 32} {rt : Reg} {ctx R : SepProp} [SepPersistent ctx]
+    {rb : MachineRegs} {g : AsmCore.CacheLineSize} {post : BitVec 64 → SepProp}
+    (hcode : ctx ⊢ codeAt pc (leBytes32 word))
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some (.dcZva rt))
+    (hea : rb.readReg64 rt &&& g.alignMask = ea := by rfl)
+    (hcont : Reaches onExit (pc + 4#64)
+      (ctx ∗ zvaGranuleOwn g ∗ regsOwn rb ∗ ptsTo ea .full (List.replicate g.bytes 0#8) ∗ R) post) :
+    Reaches onExit pc (ctx ∗ zvaGranuleOwn g ∗ regsOwn rb ∗ ptsToUninit ea g.bytes ∗ R) post := by
+  have hpre : (ctx ∗ zvaGranuleOwn g ∗ regsOwn rb ∗ ptsToUninit ea g.bytes ∗ R) =
+      (ctx ∗ (zvaGranuleOwn g ∗ regsOwn rb ∗ ptsToUninit ea g.bytes) ∗ R) := by ac_rfl
+  rw [hpre]
+  refine step_code_in_ctx hcode (step_dc_zva_uninit halign hdec hea) ?_
+  have hpost : (ctx ∗ (zvaGranuleOwn g ∗ regsOwn rb ∗ ptsTo ea .full (List.replicate g.bytes 0#8)) ∗ R) =
+      (ctx ∗ zvaGranuleOwn g ∗ regsOwn rb ∗ ptsTo ea .full (List.replicate g.bytes 0#8) ∗ R) := by ac_rfl
+  rw [hpost]
+  exact hcont
+
+/-- `DC ZVA, Xt` inside `ctx` overwriting initialized writable bytes (`ptsTo`). -/
+theorem step_dc_zva_ptsTo_in_ctx {onExit : ProcessOutcome → Prop} {pc ea : BitVec 64}
+    {word : BitVec 32} {rt : Reg} {ctx R : SepProp} [SepPersistent ctx]
+    {rb : MachineRegs} {g : AsmCore.CacheLineSize} {oldBs : List (BitVec 8)}
     {post : BitVec 64 → SepProp}
     (hcode : ctx ⊢ codeAt pc (leBytes32 word))
     (halign : pc.toNat % 4 = 0)
-    (hdec : Arm64.decode word = some (.dcCvau rt))
-    (hea : rb.readReg64 rt &&& ~~~63#64 = ea)
-    (hlen64 : bs.length = 64)
+    (hdec : Arm64.decode word = some (.dcZva rt))
+    (hlen : oldBs.length = g.bytes)
+    (hea : rb.readReg64 rt &&& g.alignMask = ea := by rfl)
     (hcont : Reaches onExit (pc + 4#64)
-      (ctx ∗ regsOwn rb ∗ rxBytesAt .dcCleaned ea bs ∗ R) post) :
-    Reaches onExit pc (ctx ∗ regsOwn rb ∗ rxBytesAt stage ea bs ∗ R) post := by
-  have hpre : (ctx ∗ regsOwn rb ∗ rxBytesAt stage ea bs ∗ R) =
-      (ctx ∗ (regsOwn rb ∗ rxBytesAt stage ea bs) ∗ R) := by ac_rfl
+      (ctx ∗ zvaGranuleOwn g ∗ regsOwn rb ∗ ptsTo ea .full (List.replicate g.bytes 0#8) ∗ R) post) :
+    Reaches onExit pc (ctx ∗ zvaGranuleOwn g ∗ regsOwn rb ∗ ptsTo ea .full oldBs ∗ R) post := by
+  have hpre : (ctx ∗ zvaGranuleOwn g ∗ regsOwn rb ∗ ptsTo ea .full oldBs ∗ R) =
+      (ctx ∗ (zvaGranuleOwn g ∗ regsOwn rb ∗ ptsTo ea .full oldBs) ∗ R) := by ac_rfl
   rw [hpre]
-  refine step_code_in_ctx hcode (step_dc_cvau halign hdec hea hlen64) ?_
-  have hpost : (ctx ∗ (regsOwn rb ∗ rxBytesAt .dcCleaned ea bs) ∗ R) =
-      (ctx ∗ regsOwn rb ∗ rxBytesAt .dcCleaned ea bs ∗ R) := by ac_rfl
+  refine step_code_in_ctx hcode (step_dc_zva_ptsTo halign hdec hlen hea) ?_
+  have hpost : (ctx ∗ (zvaGranuleOwn g ∗ regsOwn rb ∗ ptsTo ea .full (List.replicate g.bytes 0#8)) ∗ R) =
+      (ctx ∗ zvaGranuleOwn g ∗ regsOwn rb ∗ ptsTo ea .full (List.replicate g.bytes 0#8) ∗ R) := by ac_rfl
+  rw [hpost]
+  exact hcont
+
+/-- `DC CVAU, Xt` inside `ctx`: cleans the `c.bytes`-byte cache line containing `ea` to PoU,
+    advancing `rxBytesAt stage ea bs` to `rxBytesAt .dcCleaned ea bs`. -/
+theorem step_dc_cvau_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {word : BitVec 32} {rt : Reg} {ctx R : SepProp} [SepPersistent ctx]
+    {rb : MachineRegs} {c : AsmCore.CacheLineSize} {stage : ICacheState} {ea : BitVec 64}
+    {bs : List (BitVec 8)} {post : BitVec 64 → SepProp}
+    (hcode : ctx ⊢ codeAt pc (leBytes32 word))
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some (.dcCvau rt))
+    (hea : rb.readReg64 rt &&& c.alignMask = ea)
+    (hlen_cl : bs.length = c.bytes)
+    (hcont : Reaches onExit (pc + 4#64)
+      (ctx ∗ cacheLineOwn c ∗ regsOwn rb ∗ rxBytesAt .dcCleaned ea bs ∗ R) post) :
+    Reaches onExit pc (ctx ∗ cacheLineOwn c ∗ regsOwn rb ∗ rxBytesAt stage ea bs ∗ R) post := by
+  have hpre : (ctx ∗ cacheLineOwn c ∗ regsOwn rb ∗ rxBytesAt stage ea bs ∗ R) =
+      (ctx ∗ (cacheLineOwn c ∗ regsOwn rb ∗ rxBytesAt stage ea bs) ∗ R) := by ac_rfl
+  rw [hpre]
+  refine step_code_in_ctx hcode (step_dc_cvau halign hdec hea hlen_cl) ?_
+  have hpost : (ctx ∗ (cacheLineOwn c ∗ regsOwn rb ∗ rxBytesAt .dcCleaned ea bs) ∗ R) =
+      (ctx ∗ cacheLineOwn c ∗ regsOwn rb ∗ rxBytesAt .dcCleaned ea bs ∗ R) := by ac_rfl
   rw [hpost]
   exact hcont
 
@@ -1388,25 +1522,26 @@ theorem step_dsb_ish_dc_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 6
   rw [hpost]
   exact hcont
 
-/-- `IC IVAU, Xt` inside `ctx`: invalidates the 64-byte I-cache line containing `ea`, advancing
-    `rxBytesAt .dsbAfterDc ea bs` to `rxBytesAt .icInvalidated ea bs`. -/
+/-- `IC IVAU, Xt` inside `ctx`: invalidates the `c.bytes`-byte I-cache line containing `ea`,
+    advancing `rxBytesAt .dsbAfterDc ea bs` to `rxBytesAt .icInvalidated ea bs`. -/
 theorem step_ic_ivau_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {word : BitVec 32} {rt : Reg} {ctx R : SepProp} [SepPersistent ctx]
-    {rb : MachineRegs} {ea : BitVec 64} {bs : List (BitVec 8)} {post : BitVec 64 → SepProp}
+    {rb : MachineRegs} {c : AsmCore.CacheLineSize} {ea : BitVec 64} {bs : List (BitVec 8)}
+    {post : BitVec 64 → SepProp}
     (hcode : ctx ⊢ codeAt pc (leBytes32 word))
     (halign : pc.toNat % 4 = 0)
     (hdec : Arm64.decode word = some (.icIvau rt))
-    (hea : rb.readReg64 rt &&& ~~~63#64 = ea)
-    (hlen64 : bs.length = 64)
+    (hea : rb.readReg64 rt &&& c.alignMask = ea)
+    (hlen_cl : bs.length = c.bytes)
     (hcont : Reaches onExit (pc + 4#64)
-      (ctx ∗ regsOwn rb ∗ rxBytesAt .icInvalidated ea bs ∗ R) post) :
-    Reaches onExit pc (ctx ∗ regsOwn rb ∗ rxBytesAt .dsbAfterDc ea bs ∗ R) post := by
-  have hpre : (ctx ∗ regsOwn rb ∗ rxBytesAt .dsbAfterDc ea bs ∗ R) =
-      (ctx ∗ (regsOwn rb ∗ rxBytesAt .dsbAfterDc ea bs) ∗ R) := by ac_rfl
+      (ctx ∗ cacheLineOwn c ∗ regsOwn rb ∗ rxBytesAt .icInvalidated ea bs ∗ R) post) :
+    Reaches onExit pc (ctx ∗ cacheLineOwn c ∗ regsOwn rb ∗ rxBytesAt .dsbAfterDc ea bs ∗ R) post := by
+  have hpre : (ctx ∗ cacheLineOwn c ∗ regsOwn rb ∗ rxBytesAt .dsbAfterDc ea bs ∗ R) =
+      (ctx ∗ (cacheLineOwn c ∗ regsOwn rb ∗ rxBytesAt .dsbAfterDc ea bs) ∗ R) := by ac_rfl
   rw [hpre]
-  refine step_code_in_ctx hcode (step_ic_ivau halign hdec hea hlen64) ?_
-  have hpost : (ctx ∗ (regsOwn rb ∗ rxBytesAt .icInvalidated ea bs) ∗ R) =
-      (ctx ∗ regsOwn rb ∗ rxBytesAt .icInvalidated ea bs ∗ R) := by ac_rfl
+  refine step_code_in_ctx hcode (step_ic_ivau halign hdec hea hlen_cl) ?_
+  have hpost : (ctx ∗ (cacheLineOwn c ∗ regsOwn rb ∗ rxBytesAt .icInvalidated ea bs) ∗ R) =
+      (ctx ∗ cacheLineOwn c ∗ regsOwn rb ∗ rxBytesAt .icInvalidated ea bs ∗ R) := by ac_rfl
   rw [hpost]
   exact hcont
 
@@ -1467,8 +1602,14 @@ theorem step_sys_munmap_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 6
     (hreg : MunmapRegion P rb.x0 (Arm64.pageAlignUp rb.x1.toNat) refund)
     (hcont : Reaches onExit (pc + 4#64)
       (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗ physMem refund ∗ R) post) :
-    Reaches onExit pc (ctx ∗ regsOwn rb ∗ P ∗ R) post := by
-  rw [show (ctx ∗ regsOwn rb ∗ P ∗ R) = (ctx ∗ (regsOwn rb ∗ P) ∗ R) by ac_rfl]
+    Reaches onExit pc
+      (ctx ∗ regsOwn rb ∗ P ∗
+       mappedPageRange (rb.x0.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗ R) post := by
+  let size := Arm64.pageAlignUp rb.x1.toNat
+  change Reaches onExit pc
+    (ctx ∗ regsOwn rb ∗ P ∗ mappedPageRange (rb.x0.toNat / PAGE_SIZE) (size / PAGE_SIZE) ∗ R) post
+  rw [show (ctx ∗ regsOwn rb ∗ P ∗ mappedPageRange (rb.x0.toNat / PAGE_SIZE) (size / PAGE_SIZE) ∗ R) =
+      (ctx ∗ (regsOwn rb ∗ P ∗ mappedPageRange (rb.x0.toNat / PAGE_SIZE) (size / PAGE_SIZE)) ∗ R) by ac_rfl]
   refine step_code_in_ctx hcode (step_sys_munmap halign hnr hpg hlen_pos hlim hreg) ?_
   rw [show (ctx ∗ (regsOwn { rb with x0 := 0#64 } ∗ physMem refund) ∗ R) =
       (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗ physMem refund ∗ R) by ac_rfl]
@@ -1487,9 +1628,17 @@ theorem step_sys_munmap_vma_at_in_ctx (g : VaGranularity) {onExit : ProcessOutco
     (hcont : Reaches onExit (pc + 4#64)
       (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗ physMem refund ∗ vaSlotsAt g 2 ∗ R) post) :
     Reaches onExit pc
-      (ctx ∗ regsOwn rb ∗ P ∗ vmaTokenAt g rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post := by
-  rw [show (ctx ∗ regsOwn rb ∗ P ∗ vmaTokenAt g rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) =
-      (ctx ∗ (regsOwn rb ∗ P ∗ vmaTokenAt g rb.x0 (Arm64.pageAlignUp rb.x1.toNat)) ∗ R) by ac_rfl]
+      (ctx ∗ regsOwn rb ∗ P ∗
+       mappedPageRange (rb.x0.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
+       vmaTokenAt g rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post := by
+  let size := Arm64.pageAlignUp rb.x1.toNat
+  change Reaches onExit pc
+    (ctx ∗ regsOwn rb ∗ P ∗ mappedPageRange (rb.x0.toNat / PAGE_SIZE) (size / PAGE_SIZE) ∗
+     vmaTokenAt g rb.x0 size ∗ R) post
+  rw [show (ctx ∗ regsOwn rb ∗ P ∗ mappedPageRange (rb.x0.toNat / PAGE_SIZE) (size / PAGE_SIZE) ∗
+        vmaTokenAt g rb.x0 size ∗ R) =
+      (ctx ∗ (regsOwn rb ∗ P ∗ mappedPageRange (rb.x0.toNat / PAGE_SIZE) (size / PAGE_SIZE) ∗
+        vmaTokenAt g rb.x0 size) ∗ R) by ac_rfl]
   refine step_code_in_ctx hcode (step_sys_munmap_vma_at g halign hnr hpg hlen_pos hlim hreg) ?_
   rw [show (ctx ∗ (regsOwn { rb with x0 := 0#64 } ∗ physMem refund ∗ vaSlotsAt g 2) ∗ R) =
       (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗ physMem refund ∗ vaSlotsAt g 2 ∗ R) by ac_rfl]
@@ -1509,11 +1658,17 @@ theorem step_sys_munmap_vma_exact_at_in_ctx (g : VaGranularity) {onExit : Proces
       (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗ physMem refund ∗
         vaSlotsAt g (vmaTokenSlotCost g (Arm64.pageAlignUp rb.x1.toNat)) ∗ R) post) :
     Reaches onExit pc
-      (ctx ∗ regsOwn rb ∗ P ∗ vmaTokenAt g rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post := by
+      (ctx ∗ regsOwn rb ∗ P ∗
+       mappedPageRange (rb.x0.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
+       vmaTokenAt g rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post := by
   let size := Arm64.pageAlignUp rb.x1.toNat
-  change Reaches onExit pc (ctx ∗ regsOwn rb ∗ P ∗ vmaTokenAt g rb.x0 size ∗ R) post
-  rw [show (ctx ∗ regsOwn rb ∗ P ∗ vmaTokenAt g rb.x0 size ∗ R) =
-      (ctx ∗ (regsOwn rb ∗ P ∗ vmaTokenAt g rb.x0 size) ∗ R) by ac_rfl]
+  change Reaches onExit pc
+    (ctx ∗ regsOwn rb ∗ P ∗ mappedPageRange (rb.x0.toNat / PAGE_SIZE) (size / PAGE_SIZE) ∗
+     vmaTokenAt g rb.x0 size ∗ R) post
+  rw [show (ctx ∗ regsOwn rb ∗ P ∗ mappedPageRange (rb.x0.toNat / PAGE_SIZE) (size / PAGE_SIZE) ∗
+        vmaTokenAt g rb.x0 size ∗ R) =
+      (ctx ∗ (regsOwn rb ∗ P ∗ mappedPageRange (rb.x0.toNat / PAGE_SIZE) (size / PAGE_SIZE) ∗
+        vmaTokenAt g rb.x0 size) ∗ R) by ac_rfl]
   refine step_code_in_ctx hcode (step_sys_munmap_vma_exact_at g halign hnr hpg hlen_pos hlim hreg) ?_
   rw [show (ctx ∗ (regsOwn { rb with x0 := 0#64 } ∗ physMem refund ∗
         vaSlotsAt g (vmaTokenSlotCost g size)) ∗ R) =
@@ -1534,7 +1689,9 @@ theorem step_sys_munmap_vma_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitV
     (hcont : Reaches onExit (pc + 4#64)
       (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗ physMem refund ∗ vaSlots 2 ∗ R) post) :
     Reaches onExit pc
-      (ctx ∗ regsOwn rb ∗ P ∗ vmaToken rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post := by
+      (ctx ∗ regsOwn rb ∗ P ∗
+       mappedPageRange (rb.x0.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
+       vmaToken rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post := by
   rw [← vmaTokenAt_gib64]
   exact step_sys_munmap_vma_at_in_ctx .gib64 hcode halign hnr hpg hlen_pos hlim hreg
     (by simpa only [vaSlotsAt_gib64] using hcont)
@@ -1563,7 +1720,8 @@ theorem step_sys_mremap_maymove_at_in_ctx (g : VaGranularity) {onExit : ProcessO
         (ctx ∗ regsOwn { rb with x0 := newBase } ∗
          ptsTo newBase .full bs ∗
          ptsToUninit (newBase + BitVec.ofNat 64 bs.length) (Arm64.pageAlignUp rb.x2.toNat - bs.length) ∗
-         anonRange newBase (Arm64.pageAlignUp rb.x2.toNat) ∗ R) post)
+         anonRange newBase (Arm64.pageAlignUp rb.x2.toNat) ∗
+         mappedPageRange (newBase.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x2.toNat / PAGE_SIZE) ∗ R) post)
     (hcont_fail : ∀ errRet : BitVec 64,
       errRet = -ENOMEM ∨ errRet = EFAULT_RET →
       Reaches onExit (pc + 4#64)
@@ -1571,12 +1729,14 @@ theorem step_sys_mremap_maymove_at_in_ctx (g : VaGranularity) {onExit : ProcessO
          ptsTo rb.x0 .full bs ∗
          ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (Arm64.pageAlignUp rb.x1.toNat - bs.length) ∗
          anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+         mappedPageRange (rb.x0.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
          physMem (Arm64.pageAlignUp rb.x2.toNat - Arm64.pageAlignUp rb.x1.toNat) ∗
          vaSlotsAt g 2 ∗ R) post) :
     Reaches onExit pc
       (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗
        ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (Arm64.pageAlignUp rb.x1.toNat - bs.length) ∗
        anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+       mappedPageRange (rb.x0.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
        physMem (Arm64.pageAlignUp rb.x2.toNat - Arm64.pageAlignUp rb.x1.toNat) ∗
        vaSlotsAt g 2 ∗ R) post := by
   let oldAligned := Arm64.pageAlignUp rb.x1.toNat
@@ -1584,13 +1744,19 @@ theorem step_sys_mremap_maymove_at_in_ctx (g : VaGranularity) {onExit : ProcessO
   change Reaches onExit pc
     (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗
      ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
-     anonRange rb.x0 oldAligned ∗ physMem (newAligned - oldAligned) ∗ vaSlotsAt g 2 ∗ R) post
+     anonRange rb.x0 oldAligned ∗
+     mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ∗
+     physMem (newAligned - oldAligned) ∗ vaSlotsAt g 2 ∗ R) post
   rw [show (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗
         ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
-        anonRange rb.x0 oldAligned ∗ physMem (newAligned - oldAligned) ∗ vaSlotsAt g 2 ∗ R) =
+        anonRange rb.x0 oldAligned ∗
+        mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ∗
+        physMem (newAligned - oldAligned) ∗ vaSlotsAt g 2 ∗ R) =
       (ctx ∗ (regsOwn rb ∗ ptsTo rb.x0 .full bs ∗
         ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
-        anonRange rb.x0 oldAligned ∗ physMem (newAligned - oldAligned) ∗ vaSlotsAt g 2) ∗ R) by ac_rfl]
+        anonRange rb.x0 oldAligned ∗
+        mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ∗
+        physMem (newAligned - oldAligned) ∗ vaSlotsAt g 2) ∗ R) by ac_rfl]
   refine step_code_in_ctx hcode
     (step_sys_mremap_maymove_at g halign hnr hflags hpg hold_pos hnew_pos hgrow hnew_slot hold_lim hbs_le) ?_
   refine or_in_ctx ?_ ?_
@@ -1598,19 +1764,25 @@ theorem step_sys_mremap_maymove_at_in_ctx (g : VaGranularity) {onExit : ProcessO
     refine pure_in_ctx fun ⟨hmin, hpg_new, hlim_new⟩ => ?_
     rw [show (ctx ∗ (regsOwn { rb with x0 := newBase } ∗ ptsTo newBase .full bs ∗
           ptsToUninit (newBase + BitVec.ofNat 64 bs.length) (newAligned - bs.length) ∗
-          anonRange newBase newAligned) ∗ R) =
+          anonRange newBase newAligned ∗
+          mappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE)) ∗ R) =
         (ctx ∗ regsOwn { rb with x0 := newBase } ∗ ptsTo newBase .full bs ∗
           ptsToUninit (newBase + BitVec.ofNat 64 bs.length) (newAligned - bs.length) ∗
-          anonRange newBase newAligned ∗ R) by ac_rfl]
+          anonRange newBase newAligned ∗
+          mappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ∗ R) by ac_rfl]
     exact hcont_ok newBase hmin hpg_new hlim_new
   · refine exists_in_ctx fun errRet => ?_
     refine pure_in_ctx fun herr => ?_
     rw [show (ctx ∗ (regsOwn { rb with x0 := errRet } ∗ ptsTo rb.x0 .full bs ∗
           ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
-          anonRange rb.x0 oldAligned ∗ physMem (newAligned - oldAligned) ∗ vaSlotsAt g 2) ∗ R) =
+          anonRange rb.x0 oldAligned ∗
+          mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ∗
+          physMem (newAligned - oldAligned) ∗ vaSlotsAt g 2) ∗ R) =
         (ctx ∗ regsOwn { rb with x0 := errRet } ∗ ptsTo rb.x0 .full bs ∗
           ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
-          anonRange rb.x0 oldAligned ∗ physMem (newAligned - oldAligned) ∗ vaSlotsAt g 2 ∗ R) by ac_rfl]
+          anonRange rb.x0 oldAligned ∗
+          mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ∗
+          physMem (newAligned - oldAligned) ∗ vaSlotsAt g 2 ∗ R) by ac_rfl]
     exact hcont_fail errRet herr
 
 theorem step_sys_mremap_maymove_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
@@ -1635,7 +1807,8 @@ theorem step_sys_mremap_maymove_in_ctx {onExit : ProcessOutcome → Prop} {pc : 
         (ctx ∗ regsOwn { rb with x0 := newBase } ∗
          ptsTo newBase .full bs ∗
          ptsToUninit (newBase + BitVec.ofNat 64 bs.length) (Arm64.pageAlignUp rb.x2.toNat - bs.length) ∗
-         anonRange newBase (Arm64.pageAlignUp rb.x2.toNat) ∗ R) post)
+         anonRange newBase (Arm64.pageAlignUp rb.x2.toNat) ∗
+         mappedPageRange (newBase.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x2.toNat / PAGE_SIZE) ∗ R) post)
     (hcont_fail : ∀ errRet : BitVec 64,
       errRet = -ENOMEM ∨ errRet = EFAULT_RET →
       Reaches onExit (pc + 4#64)
@@ -1643,12 +1816,14 @@ theorem step_sys_mremap_maymove_in_ctx {onExit : ProcessOutcome → Prop} {pc : 
          ptsTo rb.x0 .full bs ∗
          ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (Arm64.pageAlignUp rb.x1.toNat - bs.length) ∗
          anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+         mappedPageRange (rb.x0.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
          physMem (Arm64.pageAlignUp rb.x2.toNat - Arm64.pageAlignUp rb.x1.toNat) ∗
          vaSlots 2 ∗ R) post) :
     Reaches onExit pc
       (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗
        ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (Arm64.pageAlignUp rb.x1.toNat - bs.length) ∗
        anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+       mappedPageRange (rb.x0.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
        physMem (Arm64.pageAlignUp rb.x2.toNat - Arm64.pageAlignUp rb.x1.toNat) ∗
        vaSlots 2 ∗ R) post := by
   rw [← vaSlotsAt_gib64]
@@ -1679,6 +1854,7 @@ theorem step_sys_mremap_maymove_vma_max_at_in_ctx (g : VaGranularity) {onExit : 
          ptsTo newBase .full bs ∗
          ptsToUninit (newBase + BitVec.ofNat 64 bs.length) (Arm64.pageAlignUp rb.x2.toNat - bs.length) ∗
          anonRange newBase (Arm64.pageAlignUp rb.x2.toNat) ∗
+         mappedPageRange (newBase.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x2.toNat / PAGE_SIZE) ∗
          vmaTokenAt g newBase (Arm64.pageAlignUp rb.x2.toNat) ∗
          vaSlotsAt g 2 ∗ R) post)
     (hcont_fail : ∀ errRet : BitVec 64,
@@ -1688,6 +1864,7 @@ theorem step_sys_mremap_maymove_vma_max_at_in_ctx (g : VaGranularity) {onExit : 
          ptsTo rb.x0 .full bs ∗
          ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (Arm64.pageAlignUp rb.x1.toNat - bs.length) ∗
          anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+         mappedPageRange (rb.x0.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
          vmaTokenAt g rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
          physMem (Arm64.pageAlignUp rb.x2.toNat - Arm64.pageAlignUp rb.x1.toNat) ∗
          vaSlotsAt g 2 ∗ R) post) :
@@ -1695,6 +1872,7 @@ theorem step_sys_mremap_maymove_vma_max_at_in_ctx (g : VaGranularity) {onExit : 
       (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗
        ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (Arm64.pageAlignUp rb.x1.toNat - bs.length) ∗
        anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+       mappedPageRange (rb.x0.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
        vmaTokenAt g rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
        physMem (Arm64.pageAlignUp rb.x2.toNat - Arm64.pageAlignUp rb.x1.toNat) ∗
        vaSlotsAt g 2 ∗ R) post := by
@@ -1703,15 +1881,21 @@ theorem step_sys_mremap_maymove_vma_max_at_in_ctx (g : VaGranularity) {onExit : 
   change Reaches onExit pc
     (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗
      ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
-     anonRange rb.x0 oldAligned ∗ vmaTokenAt g rb.x0 oldAligned ∗
+     anonRange rb.x0 oldAligned ∗
+     mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ∗
+     vmaTokenAt g rb.x0 oldAligned ∗
      physMem (newAligned - oldAligned) ∗ vaSlotsAt g 2 ∗ R) post
   rw [show (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗
         ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
-        anonRange rb.x0 oldAligned ∗ vmaTokenAt g rb.x0 oldAligned ∗
+        anonRange rb.x0 oldAligned ∗
+        mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ∗
+        vmaTokenAt g rb.x0 oldAligned ∗
         physMem (newAligned - oldAligned) ∗ vaSlotsAt g 2 ∗ R) =
       (ctx ∗ (regsOwn rb ∗ ptsTo rb.x0 .full bs ∗
         ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
-        anonRange rb.x0 oldAligned ∗ vmaTokenAt g rb.x0 oldAligned ∗
+        anonRange rb.x0 oldAligned ∗
+        mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ∗
+        vmaTokenAt g rb.x0 oldAligned ∗
         physMem (newAligned - oldAligned) ∗ vaSlotsAt g 2) ∗ R) by ac_rfl]
   refine step_code_in_ctx hcode
     (step_sys_mremap_maymove_vma_max_at g halign hnr hflags hpg hold_pos hnew_pos hgrow hnew_max hold_lim hbs_le) ?_
@@ -1720,20 +1904,28 @@ theorem step_sys_mremap_maymove_vma_max_at_in_ctx (g : VaGranularity) {onExit : 
     refine pure_in_ctx fun ⟨hmin, hpg_new, hlim_new⟩ => ?_
     rw [show (ctx ∗ (regsOwn { rb with x0 := newBase } ∗ ptsTo newBase .full bs ∗
           ptsToUninit (newBase + BitVec.ofNat 64 bs.length) (newAligned - bs.length) ∗
-          anonRange newBase newAligned ∗ vmaTokenAt g newBase newAligned ∗ vaSlotsAt g 2) ∗ R) =
+          anonRange newBase newAligned ∗
+          mappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ∗
+          vmaTokenAt g newBase newAligned ∗ vaSlotsAt g 2) ∗ R) =
         (ctx ∗ regsOwn { rb with x0 := newBase } ∗ ptsTo newBase .full bs ∗
           ptsToUninit (newBase + BitVec.ofNat 64 bs.length) (newAligned - bs.length) ∗
-          anonRange newBase newAligned ∗ vmaTokenAt g newBase newAligned ∗ vaSlotsAt g 2 ∗ R) by ac_rfl]
+          anonRange newBase newAligned ∗
+          mappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ∗
+          vmaTokenAt g newBase newAligned ∗ vaSlotsAt g 2 ∗ R) by ac_rfl]
     exact hcont_ok newBase hmin hpg_new hlim_new
   · refine exists_in_ctx fun errRet => ?_
     refine pure_in_ctx fun herr => ?_
     rw [show (ctx ∗ (regsOwn { rb with x0 := errRet } ∗ ptsTo rb.x0 .full bs ∗
           ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
-          anonRange rb.x0 oldAligned ∗ vmaTokenAt g rb.x0 oldAligned ∗
+          anonRange rb.x0 oldAligned ∗
+          mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ∗
+          vmaTokenAt g rb.x0 oldAligned ∗
           physMem (newAligned - oldAligned) ∗ vaSlotsAt g 2) ∗ R) =
         (ctx ∗ regsOwn { rb with x0 := errRet } ∗ ptsTo rb.x0 .full bs ∗
           ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
-          anonRange rb.x0 oldAligned ∗ vmaTokenAt g rb.x0 oldAligned ∗
+          anonRange rb.x0 oldAligned ∗
+          mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ∗
+          vmaTokenAt g rb.x0 oldAligned ∗
           physMem (newAligned - oldAligned) ∗ vaSlotsAt g 2 ∗ R) by ac_rfl]
     exact hcont_fail errRet herr
 
@@ -1766,6 +1958,7 @@ theorem step_sys_mremap_maymove_vma_large_at_in_ctx (g : VaGranularity)
          ptsTo newBase .full bs ∗
          ptsToUninit (newBase + BitVec.ofNat 64 bs.length) (Arm64.pageAlignUp rb.x2.toNat - bs.length) ∗
          anonRange newBase (Arm64.pageAlignUp rb.x2.toNat) ∗
+         mappedPageRange (newBase.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x2.toNat / PAGE_SIZE) ∗
          vmaTokenAt g newBase (Arm64.pageAlignUp rb.x2.toNat) ∗
          vaSlotsAt g k ∗ R) post)
     (hcont_fail : ∀ errRet : BitVec 64,
@@ -1775,6 +1968,7 @@ theorem step_sys_mremap_maymove_vma_large_at_in_ctx (g : VaGranularity)
          ptsTo rb.x0 .full bs ∗
          ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (Arm64.pageAlignUp rb.x1.toNat - bs.length) ∗
          anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+         mappedPageRange (rb.x0.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
          vmaTokenAt g rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
          physMem (Arm64.pageAlignUp rb.x2.toNat - Arm64.pageAlignUp rb.x1.toNat) ∗
          vaSlotsAt g (k + (vmaTokenSlotCost g (Arm64.pageAlignUp rb.x2.toNat) -
@@ -1783,6 +1977,7 @@ theorem step_sys_mremap_maymove_vma_large_at_in_ctx (g : VaGranularity)
       (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗
        ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (Arm64.pageAlignUp rb.x1.toNat - bs.length) ∗
        anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+       mappedPageRange (rb.x0.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
        vmaTokenAt g rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
        physMem (Arm64.pageAlignUp rb.x2.toNat - Arm64.pageAlignUp rb.x1.toNat) ∗
        vaSlotsAt g (k + (vmaTokenSlotCost g (Arm64.pageAlignUp rb.x2.toNat) -
@@ -1793,15 +1988,21 @@ theorem step_sys_mremap_maymove_vma_large_at_in_ctx (g : VaGranularity)
   change Reaches onExit pc
     (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗
      ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
-     anonRange rb.x0 oldAligned ∗ vmaTokenAt g rb.x0 oldAligned ∗
+     anonRange rb.x0 oldAligned ∗
+     mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ∗
+     vmaTokenAt g rb.x0 oldAligned ∗
      physMem (newAligned - oldAligned) ∗ vaSlotsAt g (k + delta) ∗ R) post
   rw [show (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗
         ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
-        anonRange rb.x0 oldAligned ∗ vmaTokenAt g rb.x0 oldAligned ∗
+        anonRange rb.x0 oldAligned ∗
+        mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ∗
+        vmaTokenAt g rb.x0 oldAligned ∗
         physMem (newAligned - oldAligned) ∗ vaSlotsAt g (k + delta) ∗ R) =
       (ctx ∗ (regsOwn rb ∗ ptsTo rb.x0 .full bs ∗
         ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
-        anonRange rb.x0 oldAligned ∗ vmaTokenAt g rb.x0 oldAligned ∗
+        anonRange rb.x0 oldAligned ∗
+        mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ∗
+        vmaTokenAt g rb.x0 oldAligned ∗
         physMem (newAligned - oldAligned) ∗ vaSlotsAt g (k + delta)) ∗ R) by ac_rfl]
   refine step_code_in_ctx hcode
     (step_sys_mremap_maymove_vma_large_at g halign hnr hflags hpg hold_pos hnew_pos hgrow
@@ -1811,20 +2012,28 @@ theorem step_sys_mremap_maymove_vma_large_at_in_ctx (g : VaGranularity)
     refine pure_in_ctx fun ⟨hmin, hpg_new, hlim_new⟩ => ?_
     rw [show (ctx ∗ (regsOwn { rb with x0 := newBase } ∗ ptsTo newBase .full bs ∗
           ptsToUninit (newBase + BitVec.ofNat 64 bs.length) (newAligned - bs.length) ∗
-          anonRange newBase newAligned ∗ vmaTokenAt g newBase newAligned ∗ vaSlotsAt g k) ∗ R) =
+          anonRange newBase newAligned ∗
+          mappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ∗
+          vmaTokenAt g newBase newAligned ∗ vaSlotsAt g k) ∗ R) =
         (ctx ∗ regsOwn { rb with x0 := newBase } ∗ ptsTo newBase .full bs ∗
           ptsToUninit (newBase + BitVec.ofNat 64 bs.length) (newAligned - bs.length) ∗
-          anonRange newBase newAligned ∗ vmaTokenAt g newBase newAligned ∗ vaSlotsAt g k ∗ R) by ac_rfl]
+          anonRange newBase newAligned ∗
+          mappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ∗
+          vmaTokenAt g newBase newAligned ∗ vaSlotsAt g k ∗ R) by ac_rfl]
     exact hcont_ok newBase hmin hpg_new hlim_new
   · refine exists_in_ctx fun errRet => ?_
     refine pure_in_ctx fun herr => ?_
     rw [show (ctx ∗ (regsOwn { rb with x0 := errRet } ∗ ptsTo rb.x0 .full bs ∗
           ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
-          anonRange rb.x0 oldAligned ∗ vmaTokenAt g rb.x0 oldAligned ∗
+          anonRange rb.x0 oldAligned ∗
+          mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ∗
+          vmaTokenAt g rb.x0 oldAligned ∗
           physMem (newAligned - oldAligned) ∗ vaSlotsAt g (k + delta)) ∗ R) =
         (ctx ∗ regsOwn { rb with x0 := errRet } ∗ ptsTo rb.x0 .full bs ∗
           ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
-          anonRange rb.x0 oldAligned ∗ vmaTokenAt g rb.x0 oldAligned ∗
+          anonRange rb.x0 oldAligned ∗
+          mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ∗
+          vmaTokenAt g rb.x0 oldAligned ∗
           physMem (newAligned - oldAligned) ∗ vaSlotsAt g (k + delta) ∗ R) by ac_rfl]
     exact hcont_fail errRet herr
 
@@ -1851,6 +2060,7 @@ theorem step_sys_mremap_maymove_vma_at_in_ctx (g : VaGranularity) {onExit : Proc
          ptsTo newBase .full bs ∗
          ptsToUninit (newBase + BitVec.ofNat 64 bs.length) (Arm64.pageAlignUp rb.x2.toNat - bs.length) ∗
          anonRange newBase (Arm64.pageAlignUp rb.x2.toNat) ∗
+         mappedPageRange (newBase.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x2.toNat / PAGE_SIZE) ∗
          vmaTokenAt g newBase (Arm64.pageAlignUp rb.x2.toNat) ∗
          vaSlotsAt g 2 ∗ R) post)
     (hcont_fail : ∀ errRet : BitVec 64,
@@ -1860,6 +2070,7 @@ theorem step_sys_mremap_maymove_vma_at_in_ctx (g : VaGranularity) {onExit : Proc
          ptsTo rb.x0 .full bs ∗
          ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (Arm64.pageAlignUp rb.x1.toNat - bs.length) ∗
          anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+         mappedPageRange (rb.x0.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
          vmaTokenAt g rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
          physMem (Arm64.pageAlignUp rb.x2.toNat - Arm64.pageAlignUp rb.x1.toNat) ∗
          vaSlotsAt g 2 ∗ R) post) :
@@ -1867,6 +2078,7 @@ theorem step_sys_mremap_maymove_vma_at_in_ctx (g : VaGranularity) {onExit : Proc
       (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗
        ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (Arm64.pageAlignUp rb.x1.toNat - bs.length) ∗
        anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+       mappedPageRange (rb.x0.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
        vmaTokenAt g rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
        physMem (Arm64.pageAlignUp rb.x2.toNat - Arm64.pageAlignUp rb.x1.toNat) ∗
        vaSlotsAt g 2 ∗ R) post :=
@@ -1896,6 +2108,7 @@ theorem step_sys_mremap_maymove_vma_in_ctx {onExit : ProcessOutcome → Prop} {p
          ptsTo newBase .full bs ∗
          ptsToUninit (newBase + BitVec.ofNat 64 bs.length) (Arm64.pageAlignUp rb.x2.toNat - bs.length) ∗
          anonRange newBase (Arm64.pageAlignUp rb.x2.toNat) ∗
+         mappedPageRange (newBase.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x2.toNat / PAGE_SIZE) ∗
          vmaToken newBase (Arm64.pageAlignUp rb.x2.toNat) ∗
          vaSlots 2 ∗ R) post)
     (hcont_fail : ∀ errRet : BitVec 64,
@@ -1905,6 +2118,7 @@ theorem step_sys_mremap_maymove_vma_in_ctx {onExit : ProcessOutcome → Prop} {p
          ptsTo rb.x0 .full bs ∗
          ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (Arm64.pageAlignUp rb.x1.toNat - bs.length) ∗
          anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+         mappedPageRange (rb.x0.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
          vmaToken rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
          physMem (Arm64.pageAlignUp rb.x2.toNat - Arm64.pageAlignUp rb.x1.toNat) ∗
          vaSlots 2 ∗ R) post) :
@@ -1912,6 +2126,7 @@ theorem step_sys_mremap_maymove_vma_in_ctx {onExit : ProcessOutcome → Prop} {p
       (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗
        ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (Arm64.pageAlignUp rb.x1.toNat - bs.length) ∗
        anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+       mappedPageRange (rb.x0.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
        vmaToken rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
        physMem (Arm64.pageAlignUp rb.x2.toNat - Arm64.pageAlignUp rb.x1.toNat) ∗
        vaSlots 2 ∗ R) post := by
@@ -1948,6 +2163,7 @@ theorem step_sys_mremap_maymove_shrink_vma_at_in_ctx (g : VaGranularity)
            (newBase + BitVec.ofNat 64 (bs.take (Arm64.pageAlignUp rb.x2.toNat)).length)
            (Arm64.pageAlignUp rb.x2.toNat - (bs.take (Arm64.pageAlignUp rb.x2.toNat)).length) ∗
          anonRange newBase (Arm64.pageAlignUp rb.x2.toNat) ∗
+         mappedPageRange (newBase.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x2.toNat / PAGE_SIZE) ∗
          vmaTokenAt g newBase (Arm64.pageAlignUp rb.x2.toNat) ∗
          physMem (Arm64.pageAlignUp rb.x1.toNat - Arm64.pageAlignUp rb.x2.toNat) ∗
          vaSlotsAt g 2 ∗ R) post)
@@ -1958,12 +2174,14 @@ theorem step_sys_mremap_maymove_shrink_vma_at_in_ctx (g : VaGranularity)
          ptsTo rb.x0 .full bs ∗
          ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (Arm64.pageAlignUp rb.x1.toNat - bs.length) ∗
          anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+         mappedPageRange (rb.x0.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
          vmaTokenAt g rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
          vaSlotsAt g 2 ∗ R) post) :
     Reaches onExit pc
       (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗
        ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (Arm64.pageAlignUp rb.x1.toNat - bs.length) ∗
        anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+       mappedPageRange (rb.x0.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
        vmaTokenAt g rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
        vaSlotsAt g 2 ∗ R) post := by
   let oldAligned := Arm64.pageAlignUp rb.x1.toNat
@@ -1971,13 +2189,19 @@ theorem step_sys_mremap_maymove_shrink_vma_at_in_ctx (g : VaGranularity)
   change Reaches onExit pc
     (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗
      ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
-     anonRange rb.x0 oldAligned ∗ vmaTokenAt g rb.x0 oldAligned ∗ vaSlotsAt g 2 ∗ R) post
+     anonRange rb.x0 oldAligned ∗
+     mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ∗
+     vmaTokenAt g rb.x0 oldAligned ∗ vaSlotsAt g 2 ∗ R) post
   rw [show (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗
         ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
-        anonRange rb.x0 oldAligned ∗ vmaTokenAt g rb.x0 oldAligned ∗ vaSlotsAt g 2 ∗ R) =
+        anonRange rb.x0 oldAligned ∗
+        mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ∗
+        vmaTokenAt g rb.x0 oldAligned ∗ vaSlotsAt g 2 ∗ R) =
       (ctx ∗ (regsOwn rb ∗ ptsTo rb.x0 .full bs ∗
         ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
-        anonRange rb.x0 oldAligned ∗ vmaTokenAt g rb.x0 oldAligned ∗ vaSlotsAt g 2) ∗ R) by ac_rfl]
+        anonRange rb.x0 oldAligned ∗
+        mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ∗
+        vmaTokenAt g rb.x0 oldAligned ∗ vaSlotsAt g 2) ∗ R) by ac_rfl]
   refine step_code_in_ctx hcode
     (step_sys_mremap_maymove_shrink_vma_at g halign hnr hflags hpg hold_pos hnew_pos hshrink
       hnew_slot hold_lim hbs_le) ?_
@@ -1988,23 +2212,31 @@ theorem step_sys_mremap_maymove_shrink_vma_at_in_ctx (g : VaGranularity)
           ptsTo newBase .full (bs.take newAligned) ∗
           ptsToUninit (newBase + BitVec.ofNat 64 (bs.take newAligned).length)
             (newAligned - (bs.take newAligned).length) ∗
-          anonRange newBase newAligned ∗ vmaTokenAt g newBase newAligned ∗
+          anonRange newBase newAligned ∗
+          mappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ∗
+          vmaTokenAt g newBase newAligned ∗
           physMem (oldAligned - newAligned) ∗ vaSlotsAt g 2) ∗ R) =
         (ctx ∗ regsOwn { rb with x0 := newBase } ∗
           ptsTo newBase .full (bs.take newAligned) ∗
           ptsToUninit (newBase + BitVec.ofNat 64 (bs.take newAligned).length)
             (newAligned - (bs.take newAligned).length) ∗
-          anonRange newBase newAligned ∗ vmaTokenAt g newBase newAligned ∗
+          anonRange newBase newAligned ∗
+          mappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ∗
+          vmaTokenAt g newBase newAligned ∗
           physMem (oldAligned - newAligned) ∗ vaSlotsAt g 2 ∗ R) by ac_rfl]
     exact hcont_ok newBase hmin hpg_new hlim_new
   · refine exists_in_ctx fun errRet => ?_
     refine pure_in_ctx fun herr => ?_
     rw [show (ctx ∗ (regsOwn { rb with x0 := errRet } ∗ ptsTo rb.x0 .full bs ∗
           ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
-          anonRange rb.x0 oldAligned ∗ vmaTokenAt g rb.x0 oldAligned ∗ vaSlotsAt g 2) ∗ R) =
+          anonRange rb.x0 oldAligned ∗
+          mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ∗
+          vmaTokenAt g rb.x0 oldAligned ∗ vaSlotsAt g 2) ∗ R) =
         (ctx ∗ regsOwn { rb with x0 := errRet } ∗ ptsTo rb.x0 .full bs ∗
           ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
-          anonRange rb.x0 oldAligned ∗ vmaTokenAt g rb.x0 oldAligned ∗ vaSlotsAt g 2 ∗ R) by ac_rfl]
+          anonRange rb.x0 oldAligned ∗
+          mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ∗
+          vmaTokenAt g rb.x0 oldAligned ∗ vaSlotsAt g 2 ∗ R) by ac_rfl]
     exact hcont_fail errRet herr
 
 theorem step_sys_mremap_maymove_shrink_vma_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
@@ -2032,6 +2264,7 @@ theorem step_sys_mremap_maymove_shrink_vma_in_ctx {onExit : ProcessOutcome → P
            (newBase + BitVec.ofNat 64 (bs.take (Arm64.pageAlignUp rb.x2.toNat)).length)
            (Arm64.pageAlignUp rb.x2.toNat - (bs.take (Arm64.pageAlignUp rb.x2.toNat)).length) ∗
          anonRange newBase (Arm64.pageAlignUp rb.x2.toNat) ∗
+         mappedPageRange (newBase.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x2.toNat / PAGE_SIZE) ∗
          vmaToken newBase (Arm64.pageAlignUp rb.x2.toNat) ∗
          physMem (Arm64.pageAlignUp rb.x1.toNat - Arm64.pageAlignUp rb.x2.toNat) ∗
          vaSlots 2 ∗ R) post)
@@ -2042,12 +2275,14 @@ theorem step_sys_mremap_maymove_shrink_vma_in_ctx {onExit : ProcessOutcome → P
          ptsTo rb.x0 .full bs ∗
          ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (Arm64.pageAlignUp rb.x1.toNat - bs.length) ∗
          anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+         mappedPageRange (rb.x0.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
          vmaToken rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
          vaSlots 2 ∗ R) post) :
     Reaches onExit pc
       (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗
        ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (Arm64.pageAlignUp rb.x1.toNat - bs.length) ∗
        anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+       mappedPageRange (rb.x0.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
        vmaToken rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
        vaSlots 2 ∗ R) post := by
   rw [← vmaTokenAt_gib64, ← vaSlotsAt_gib64]
@@ -2060,9 +2295,9 @@ theorem step_sys_mremap_maymove_shrink_vma_in_ctx {onExit : ProcessOutcome → P
 
 /-- `SYS_mremap` (`216`, `flags = 0`) shrinking `[rb.x0, rb.x0 + oldAligned)` in-place
     (`newAligned ≤ oldAligned`, `bs.length ≤ oldAligned`) in persistent code context `ctx`:
-    branches into `hcont_ok` (with `bs.take newAligned`, `anonRange rb.x0 newAligned`, and refunded
-    `physMem (oldAligned - newAligned)`, requiring `0` `vaSlots` / `vmaToken`) and `hcont_fail`
-    (`-ENOMEM` or `EFAULT_RET` with the full original mapping intact). -/
+    branches into `hcont_ok` (with `bs.take newAligned`, `anonRange rb.x0 newAligned`,
+    `mappedPageRange`, and refunded `physMem (oldAligned - newAligned)`, requiring `0` `vaSlots` /
+    `vmaToken`) and `hcont_fail` (`-ENOMEM` or `EFAULT_RET` with the full original mapping intact). -/
 theorem step_sys_mremap_shrink_zero_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {ctx R : SepProp} [SepPersistent ctx]
     {rb : MachineRegs} {bs : List (BitVec 8)} {post : BitVec 64 → SepProp}
@@ -2083,6 +2318,7 @@ theorem step_sys_mremap_shrink_zero_in_ctx {onExit : ProcessOutcome → Prop} {p
          (rb.x0 + BitVec.ofNat 64 (bs.take (Arm64.pageAlignUp rb.x2.toNat)).length)
          (Arm64.pageAlignUp rb.x2.toNat - (bs.take (Arm64.pageAlignUp rb.x2.toNat)).length) ∗
        anonRange rb.x0 (Arm64.pageAlignUp rb.x2.toNat) ∗
+       mappedPageRange (rb.x0.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x2.toNat / PAGE_SIZE) ∗
        physMem (Arm64.pageAlignUp rb.x1.toNat - Arm64.pageAlignUp rb.x2.toNat) ∗ R) post)
     (hcont_fail : ∀ errRet : BitVec 64,
       errRet = -ENOMEM ∨ errRet = EFAULT_RET →
@@ -2090,23 +2326,28 @@ theorem step_sys_mremap_shrink_zero_in_ctx {onExit : ProcessOutcome → Prop} {p
         (ctx ∗ regsOwn { rb with x0 := errRet } ∗
          ptsTo rb.x0 .full bs ∗
          ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (Arm64.pageAlignUp rb.x1.toNat - bs.length) ∗
-         anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post) :
+         anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+         mappedPageRange (rb.x0.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗ R) post) :
     Reaches onExit pc
       (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗
        ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (Arm64.pageAlignUp rb.x1.toNat - bs.length) ∗
-       anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗ R) post := by
+       anonRange rb.x0 (Arm64.pageAlignUp rb.x1.toNat) ∗
+       mappedPageRange (rb.x0.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗ R) post := by
   let oldAligned := Arm64.pageAlignUp rb.x1.toNat
   let newAligned := Arm64.pageAlignUp rb.x2.toNat
   change Reaches onExit pc
     (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗
      ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
-     anonRange rb.x0 oldAligned ∗ R) post
+     anonRange rb.x0 oldAligned ∗
+     mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ∗ R) post
   rw [show (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗
         ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
-        anonRange rb.x0 oldAligned ∗ R) =
+        anonRange rb.x0 oldAligned ∗
+        mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ∗ R) =
       (ctx ∗ (regsOwn rb ∗ ptsTo rb.x0 .full bs ∗
         ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
-        anonRange rb.x0 oldAligned) ∗ R) by simp only [sepConj_assoc]]
+        anonRange rb.x0 oldAligned ∗
+        mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE)) ∗ R) by simp only [sepConj_assoc]]
   refine step_code_in_ctx hcode
     (step_sys_mremap_shrink_zero halign hnr hflags hpg hold_pos hnew_pos hshrink hold_lim hbs_le) ?_
   refine or_in_ctx ?_ ?_
@@ -2115,22 +2356,26 @@ theorem step_sys_mremap_shrink_zero_in_ctx {onExit : ProcessOutcome → Prop} {p
           ptsToUninit (rb.x0 + BitVec.ofNat 64 (bs.take newAligned).length)
             (newAligned - (bs.take newAligned).length) ∗
           anonRange rb.x0 newAligned ∗
+          mappedPageRange (rb.x0.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ∗
           physMem (oldAligned - newAligned)) ∗ R) =
         (ctx ∗ regsOwn { rb with x0 := rb.x0 } ∗
           ptsTo rb.x0 .full (bs.take newAligned) ∗
           ptsToUninit (rb.x0 + BitVec.ofNat 64 (bs.take newAligned).length)
             (newAligned - (bs.take newAligned).length) ∗
           anonRange rb.x0 newAligned ∗
+          mappedPageRange (rb.x0.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE) ∗
           physMem (oldAligned - newAligned) ∗ R) by simp only [sepConj_assoc]]
     exact hcont_ok
   · refine exists_in_ctx fun errRet => ?_
     refine pure_in_ctx fun herr => ?_
     rw [show (ctx ∗ (regsOwn { rb with x0 := errRet } ∗ ptsTo rb.x0 .full bs ∗
           ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
-          anonRange rb.x0 oldAligned) ∗ R) =
+          anonRange rb.x0 oldAligned ∗
+          mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE)) ∗ R) =
         (ctx ∗ regsOwn { rb with x0 := errRet } ∗ ptsTo rb.x0 .full bs ∗
           ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
-          anonRange rb.x0 oldAligned ∗ R) by simp only [sepConj_assoc]]
+          anonRange rb.x0 oldAligned ∗
+          mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE) ∗ R) by simp only [sepConj_assoc]]
     exact hcont_fail errRet herr
 
 /-! ## 9. `SYS_rt_sigprocmask` (`135`), Pending Flush, & `SYS_tkill` / `SYS_tgkill` -/
@@ -2148,26 +2393,25 @@ theorem step_sys_rt_sigaction_set_null_pending_in_ctx {onExit : ProcessOutcome �
     (hold : rb.x2 = 0#64)
     (hsz : rb.x3 = 8#64)
     (hcont : Reaches onExit (pc + 4#64)
-      (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗
+      (ctx ∗ singleThreadMode ∗ regsOwn { rb with x0 := 0#64 } ∗
        sigActionsOwn (updateSigActions acts (rb.x0.truncate 32) (evalRtSigactionUpdate actBs)) ∗
        sigPendingOwn (evalRtSigactionPending (rb.x0.truncate 32) pend actBs) ∗
        ptsTo rb.x1 dq actBs ∗ R) post) :
     Reaches onExit pc
-      (ctx ∗ regsOwn rb ∗ sigActionsOwn acts ∗ sigPendingOwn pend ∗
+      (ctx ∗ singleThreadMode ∗ regsOwn rb ∗ sigActionsOwn acts ∗ sigPendingOwn pend ∗
        ptsTo rb.x1 dq actBs ∗ R) post := by
-  rw [show (ctx ∗ regsOwn rb ∗ sigActionsOwn acts ∗ sigPendingOwn pend ∗ ptsTo rb.x1 dq actBs ∗ R) =
-      (ctx ∗ (regsOwn rb ∗ sigActionsOwn acts ∗ sigPendingOwn pend ∗ ptsTo rb.x1 dq actBs) ∗ R) by ac_rfl]
+  have hdup : singleThreadMode ⊢ singleThreadMode ∗ singleThreadMode :=
+    Entails.of_eq (pers_dup singleThreadMode)
+  refine mono_pre (P' := ctx ∗ (singleThreadMode ∗ regsOwn rb ∗ sigActionsOwn acts ∗
+      sigPendingOwn pend ∗ ptsTo rb.x1 dq actBs) ∗ (singleThreadMode ∗ R))
+    (Entails.trans (Q := ctx ∗ (singleThreadMode ∗ singleThreadMode) ∗
+        (regsOwn rb ∗ sigActionsOwn acts ∗ sigPendingOwn pend ∗ ptsTo rb.x1 dq actBs ∗ R))
+      (sepConj_mono_right ctx (sepConj_mono_left _ hdup)) (by sep_perm)) ?_
   refine step_code_in_ctx hcode
-    (step_sys_rt_sigaction_set_null_pending halign hnr hact_ne hact_nowrap hvalid hold hsz) ?_
-  rw [show (ctx ∗ (regsOwn { rb with x0 := 0#64 } ∗
-        sigActionsOwn (updateSigActions acts (rb.x0.truncate 32) (evalRtSigactionUpdate actBs)) ∗
-        sigPendingOwn (evalRtSigactionPending (rb.x0.truncate 32) pend actBs) ∗
-        ptsTo rb.x1 dq actBs) ∗ R) =
-      (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗
-        sigActionsOwn (updateSigActions acts (rb.x0.truncate 32) (evalRtSigactionUpdate actBs)) ∗
-        sigPendingOwn (evalRtSigactionPending (rb.x0.truncate 32) pend actBs) ∗
-        ptsTo rb.x1 dq actBs ∗ R) by ac_rfl]
-  exact hcont
+    (mono_pre (by sep_perm)
+      (step_sys_rt_sigaction_set_null_pending (acts := acts) (pend := pend) (dq := dq)
+        halign hnr hact_ne hact_nowrap hvalid hold hsz)) ?_
+  exact mono_pre (by sep_perm) hcont
 
 theorem step_sys_rt_sigaction_set_old_pending_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {ctx R : SepProp} [SepPersistent ctx]
@@ -2183,31 +2427,27 @@ theorem step_sys_rt_sigaction_set_old_pending_in_ctx {onExit : ProcessOutcome �
     (hold_nowrap : rb.x2.toNat + 32 ≤ 2 ^ 64)
     (hsz : rb.x3 = 8#64)
     (hcont : Reaches onExit (pc + 4#64)
-      (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗
+      (ctx ∗ singleThreadMode ∗ regsOwn { rb with x0 := 0#64 } ∗
        sigActionsOwn (updateSigActions acts (rb.x0.truncate 32) (evalRtSigactionUpdate actBs)) ∗
        sigPendingOwn (evalRtSigactionPending (rb.x0.truncate 32) pend actBs) ∗
        ptsTo rb.x1 dq actBs ∗
        ptsTo rb.x2 .full (SigAction.toBytes (acts (rb.x0.truncate 32))) ∗ R) post) :
     Reaches onExit pc
-      (ctx ∗ regsOwn rb ∗ sigActionsOwn acts ∗ sigPendingOwn pend ∗
+      (ctx ∗ singleThreadMode ∗ regsOwn rb ∗ sigActionsOwn acts ∗ sigPendingOwn pend ∗
        ptsTo rb.x1 dq actBs ∗ ptsToUninit rb.x2 32 ∗ R) post := by
-  rw [show (ctx ∗ regsOwn rb ∗ sigActionsOwn acts ∗ sigPendingOwn pend ∗
-        ptsTo rb.x1 dq actBs ∗ ptsToUninit rb.x2 32 ∗ R) =
-      (ctx ∗ (regsOwn rb ∗ sigActionsOwn acts ∗ sigPendingOwn pend ∗
-        ptsTo rb.x1 dq actBs ∗ ptsToUninit rb.x2 32) ∗ R) by ac_rfl]
+  have hdup : singleThreadMode ⊢ singleThreadMode ∗ singleThreadMode :=
+    Entails.of_eq (pers_dup singleThreadMode)
+  refine mono_pre (P' := ctx ∗ (singleThreadMode ∗ regsOwn rb ∗ sigActionsOwn acts ∗
+      sigPendingOwn pend ∗ ptsTo rb.x1 dq actBs ∗ ptsToUninit rb.x2 32) ∗ (singleThreadMode ∗ R))
+    (Entails.trans (Q := ctx ∗ (singleThreadMode ∗ singleThreadMode) ∗
+        (regsOwn rb ∗ sigActionsOwn acts ∗ sigPendingOwn pend ∗
+          ptsTo rb.x1 dq actBs ∗ ptsToUninit rb.x2 32 ∗ R))
+      (sepConj_mono_right ctx (sepConj_mono_left _ hdup)) (by sep_perm)) ?_
   refine step_code_in_ctx hcode
-    (step_sys_rt_sigaction_set_old_pending halign hnr hact_ne hact_nowrap hvalid hold_ne hold_nowrap hsz) ?_
-  rw [show (ctx ∗ (regsOwn { rb with x0 := 0#64 } ∗
-        sigActionsOwn (updateSigActions acts (rb.x0.truncate 32) (evalRtSigactionUpdate actBs)) ∗
-        sigPendingOwn (evalRtSigactionPending (rb.x0.truncate 32) pend actBs) ∗
-        ptsTo rb.x1 dq actBs ∗
-        ptsTo rb.x2 .full (SigAction.toBytes (acts (rb.x0.truncate 32)))) ∗ R) =
-      (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗
-        sigActionsOwn (updateSigActions acts (rb.x0.truncate 32) (evalRtSigactionUpdate actBs)) ∗
-        sigPendingOwn (evalRtSigactionPending (rb.x0.truncate 32) pend actBs) ∗
-        ptsTo rb.x1 dq actBs ∗
-        ptsTo rb.x2 .full (SigAction.toBytes (acts (rb.x0.truncate 32))) ∗ R) by ac_rfl]
-  exact hcont
+    (mono_pre (by sep_perm)
+      (step_sys_rt_sigaction_set_old_pending (acts := acts) (pend := pend) (dq := dq)
+        halign hnr hact_ne hact_nowrap hvalid hold_ne hold_nowrap hsz)) ?_
+  exact mono_pre (by sep_perm) hcont
 
 theorem step_sys_rt_sigprocmask_null_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {ctx R : SepProp} [SepPersistent ctx]
@@ -2420,19 +2660,20 @@ theorem step_sys_tkill_sigabrt_blocked_in_ctx {onExit : ProcessOutcome → Prop}
     (hdfl : (acts LINUX_SIGABRT).handler = SIG_DFL)
     (hblk : (mask &&& SIGABRT_BIT) ≠ 0#64)
     (hcont : Reaches onExit (pc + 4#64)
-      (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗ sigActionsOwn acts ∗
+      (ctx ∗ singleThreadMode ∗ regsOwn { rb with x0 := 0#64 } ∗ sigActionsOwn acts ∗
        sigMaskOwn mask ∗ sigPendingOwn (pend ||| SIGABRT_BIT) ∗ R) post) :
     Reaches onExit pc
-      (ctx ∗ regsOwn rb ∗ sigActionsOwn acts ∗ sigMaskOwn mask ∗ sigPendingOwn pend ∗ R) post := by
-  rw [show (ctx ∗ regsOwn rb ∗ sigActionsOwn acts ∗ sigMaskOwn mask ∗ sigPendingOwn pend ∗ R) =
-      (ctx ∗ (regsOwn rb ∗ sigActionsOwn acts ∗ sigMaskOwn mask ∗ sigPendingOwn pend) ∗ R) by ac_rfl]
+      (ctx ∗ singleThreadMode ∗ regsOwn rb ∗ sigActionsOwn acts ∗ sigMaskOwn mask ∗ sigPendingOwn pend ∗ R) post := by
+  have hdup : singleThreadMode ⊢ singleThreadMode ∗ singleThreadMode :=
+    Entails.of_eq (pers_dup singleThreadMode)
+  refine mono_pre (P' := ctx ∗ (singleThreadMode ∗ regsOwn rb ∗ sigActionsOwn acts ∗
+      sigMaskOwn mask ∗ sigPendingOwn pend) ∗ (singleThreadMode ∗ R))
+    (Entails.trans (Q := ctx ∗ (singleThreadMode ∗ singleThreadMode) ∗
+        (regsOwn rb ∗ sigActionsOwn acts ∗ sigMaskOwn mask ∗ sigPendingOwn pend ∗ R))
+      (sepConj_mono_right ctx (sepConj_mono_left _ hdup)) (by sep_perm)) ?_
   refine step_code_in_ctx hcode
-    (step_sys_tkill_sigabrt_blocked halign hnr htid hsig hdfl hblk) ?_
-  rw [show (ctx ∗ (regsOwn { rb with x0 := 0#64 } ∗ sigActionsOwn acts ∗
-        sigMaskOwn mask ∗ sigPendingOwn (pend ||| SIGABRT_BIT)) ∗ R) =
-      (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗ sigActionsOwn acts ∗
-        sigMaskOwn mask ∗ sigPendingOwn (pend ||| SIGABRT_BIT) ∗ R) by ac_rfl]
-  exact hcont
+    (mono_pre (by sep_perm) (step_sys_tkill_sigabrt_blocked (pend := pend) halign hnr htid hsig hdfl hblk)) ?_
+  exact mono_pre (by sep_perm) hcont
 
 theorem step_sys_tgkill_sigabrt_blocked_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {ctx R : SepProp} [SepPersistent ctx]
@@ -2447,19 +2688,20 @@ theorem step_sys_tgkill_sigabrt_blocked_in_ctx {onExit : ProcessOutcome → Prop
     (hdfl : (acts LINUX_SIGABRT).handler = SIG_DFL)
     (hblk : (mask &&& SIGABRT_BIT) ≠ 0#64)
     (hcont : Reaches onExit (pc + 4#64)
-      (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗ sigActionsOwn acts ∗
+      (ctx ∗ singleThreadMode ∗ regsOwn { rb with x0 := 0#64 } ∗ sigActionsOwn acts ∗
        sigMaskOwn mask ∗ sigPendingOwn (pend ||| SIGABRT_BIT) ∗ R) post) :
     Reaches onExit pc
-      (ctx ∗ regsOwn rb ∗ sigActionsOwn acts ∗ sigMaskOwn mask ∗ sigPendingOwn pend ∗ R) post := by
-  rw [show (ctx ∗ regsOwn rb ∗ sigActionsOwn acts ∗ sigMaskOwn mask ∗ sigPendingOwn pend ∗ R) =
-      (ctx ∗ (regsOwn rb ∗ sigActionsOwn acts ∗ sigMaskOwn mask ∗ sigPendingOwn pend) ∗ R) by ac_rfl]
+      (ctx ∗ singleThreadMode ∗ regsOwn rb ∗ sigActionsOwn acts ∗ sigMaskOwn mask ∗ sigPendingOwn pend ∗ R) post := by
+  have hdup : singleThreadMode ⊢ singleThreadMode ∗ singleThreadMode :=
+    Entails.of_eq (pers_dup singleThreadMode)
+  refine mono_pre (P' := ctx ∗ (singleThreadMode ∗ regsOwn rb ∗ sigActionsOwn acts ∗
+      sigMaskOwn mask ∗ sigPendingOwn pend) ∗ (singleThreadMode ∗ R))
+    (Entails.trans (Q := ctx ∗ (singleThreadMode ∗ singleThreadMode) ∗
+        (regsOwn rb ∗ sigActionsOwn acts ∗ sigMaskOwn mask ∗ sigPendingOwn pend ∗ R))
+      (sepConj_mono_right ctx (sepConj_mono_left _ hdup)) (by sep_perm)) ?_
   refine step_code_in_ctx hcode
-    (step_sys_tgkill_sigabrt_blocked halign hnr htgid htid hsig hdfl hblk) ?_
-  rw [show (ctx ∗ (regsOwn { rb with x0 := 0#64 } ∗ sigActionsOwn acts ∗
-        sigMaskOwn mask ∗ sigPendingOwn (pend ||| SIGABRT_BIT)) ∗ R) =
-      (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗ sigActionsOwn acts ∗
-        sigMaskOwn mask ∗ sigPendingOwn (pend ||| SIGABRT_BIT) ∗ R) by ac_rfl]
-  exact hcont
+    (mono_pre (by sep_perm) (step_sys_tgkill_sigabrt_blocked (pend := pend) halign hnr htgid htid hsig hdfl hblk)) ?_
+  exact mono_pre (by sep_perm) hcont
 
 theorem step_sys_tkill_sigabrt_deliver_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {ctx R : SepProp} [SepPersistent ctx]
@@ -2476,14 +2718,17 @@ theorem step_sys_tkill_sigabrt_deliver_in_ctx {onExit : ProcessOutcome → Prop}
     (hexit : ∀ fs : FsState, fs.entries = entries →
       onExit { exitCode := 134#64, signal := some 6, stdout := outBytes, stderr := errBytes, fs := fs }) :
     Reaches onExit pc
-      (ctx ∗ regsOwn rb ∗ sigActionsOwn acts ∗ sigMaskOwn mask ∗
+      (ctx ∗ singleThreadMode ∗ regsOwn rb ∗ sigActionsOwn acts ∗ sigMaskOwn mask ∗
        stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dq entries ∗ R) post := by
-  rw [show (ctx ∗ regsOwn rb ∗ sigActionsOwn acts ∗ sigMaskOwn mask ∗
-        stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dq entries ∗ R) =
-      ((ctx ∗ (regsOwn rb ∗ sigActionsOwn acts ∗ sigMaskOwn mask ∗
-        stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dq entries)) ∗ R) by ac_rfl]
-  refine mono_pre (Entails.trans (sepConj_elim_left _ R) (sepConj_mono_left _ hcode)) ?_
-  exact step_sys_tkill_sigabrt_deliver post halign hnr htid hsig hdfl hunblk hexit
+  refine mono_pre (P' := singleThreadMode ∗ codeAt pc (leBytes32 svc0InstrWord) ∗
+      regsOwn rb ∗ sigActionsOwn acts ∗ sigMaskOwn mask ∗
+      stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dq entries)
+    (Entails.trans (Q := (ctx ∗ (singleThreadMode ∗ regsOwn rb ∗ sigActionsOwn acts ∗
+        sigMaskOwn mask ∗ stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries dq entries)) ∗ R)
+      (by sep_perm)
+      (Entails.trans (sepConj_elim_left _ R)
+        (Entails.trans (sepConj_mono_left _ hcode) (by sep_perm))))
+    (step_sys_tkill_sigabrt_deliver post halign hnr htid hsig hdfl hunblk hexit)
 
 theorem step_sys_rt_sigprocmask_deliver_sigabrt_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {ctx R : SepProp} [SepPersistent ctx]
@@ -2559,9 +2804,18 @@ theorem step_sys_futex_wake_private_in_ctx {onExit : ProcessOutcome → Prop} {p
     (hop : rb.x1.truncate 32 = FUTEX_WAKE_PRIVATE)
     (haddr_align : rb.x0.toNat % 4 = 0)
     (haddr_va : rb.x0.toNat + 4 ≤ USER_VA_LIMIT := by omega)
-    (hcont : Reaches onExit (pc + 4#64) (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗ R) post) :
-    Reaches onExit pc (ctx ∗ regsOwn rb ∗ R) post :=
-  step_code_in_ctx hcode (step_sys_futex_wake_private halign hnr hop haddr_align haddr_va) hcont
+    (hcont : ∀ woke : Nat,
+      woke ≤ (if (rb.x2.truncate 32).toInt ≤ 0 then 1 else (rb.x2.truncate 32).toNat) →
+      Reaches onExit (pc + 4#64) (ctx ∗ regsOwn { rb with x0 := BitVec.ofNat 64 woke } ∗ R) post) :
+    Reaches onExit pc (ctx ∗ regsOwn rb ∗ R) post := by
+  refine step_code_in_ctx hcode (step_sys_futex_wake_private halign hnr hop haddr_align haddr_va) ?_
+  rw [sepExists_sepConj_left, sepExists_sepConj_right]
+  refine exists_left fun woke => ?_
+  rw [show (ctx ∗ (⌜woke ≤ (if (rb.x2.truncate 32).toInt ≤ 0 then 1 else (rb.x2.truncate 32).toNat)⌝ ∗
+        regsOwn { rb with x0 := BitVec.ofNat 64 woke }) ∗ R) =
+      (⌜woke ≤ (if (rb.x2.truncate 32).toInt ≤ 0 then 1 else (rb.x2.truncate 32).toNat)⌝ ∗
+        (ctx ∗ regsOwn { rb with x0 := BitVec.ofNat 64 woke } ∗ R)) by ac_rfl]
+  exact pure_left fun hle => hcont woke hle
 
 end Reaches
 

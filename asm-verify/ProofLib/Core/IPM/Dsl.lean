@@ -43,6 +43,7 @@ public section
 
 declare_syntax_cat ipmPat
 syntax "_" : ipmPat
+syntax "*" : ipmPat
 syntax "[" sepBy1(ipmPat, ",") "]" : ipmPat
 syntax "exists " ident ", " ipmPat : ipmPat
 syntax "⟨" sepBy1(ipmPat, ",") "⟩" : ipmPat
@@ -89,6 +90,7 @@ partial def parseIpmPat (stx : TSyntax `ipmPat) : MacroM IPat := do
     | _ => Macro.throwErrorAt stx "unsupported `ipm` atom pattern"
   match stx with
   | `(ipmPat| _) => return .wild
+  | `(ipmPat| *) => return .named none
   | `(ipmPat| [$ps:ipmPat,*]) => return .conj (← ps.getElems.toList.mapM parseIpmPat)
   | `(ipmPat| exists $x:ident, $p:ipmPat) => return .tuple [.pure x.getId, ← parseIpmPat p]
   | `(ipmPat| ⟨$ps:ipmPat,*⟩) => return .tuple (← ps.getElems.toList.mapM parseIpmPat)
@@ -137,6 +139,16 @@ elab "ipm" &"intro" pats:ipmPat,+ : tactic => do
 elab "ipm" " have " pat:ipmPat " from " &"hyp" h:ident : tactic => do
   let parsed ← liftMacroM <| parseIpmPat pat
   replaceMainGoal (← destructHypCore (← getMainGoal) h.getId.toString parsed)
+
+/-- Unpack a hypothesis using embedded `"h" ∷ P` names (auto-unfolding 1-step invariant defs,
+    peeling `∗`/`∃ₛ`/`emp`, and auto-routing `⌜φ⌝` → `LCtx` and `□`/`SepPersistent` → `Δp`). -/
+elab "ipm" &"unpack" h:ident : tactic => do
+  replaceMainGoal (← destructHypCore (← getMainGoal) h.getId.toString (.named none))
+
+/-- Prefix-scoped variant of `ipm unpack h` for unpacking multiple instances of the same
+    self-naming invariant without collisions (e.g. `ipm unpack h2 with "s2_"`). -/
+elab "ipm" &"unpack" h:ident " with " pfx:str : tactic => do
+  replaceMainGoal (← destructHypCore (← getMainGoal) h.getId.toString (.named (some pfx.getString)))
 
 /-- Specialize a spatial or persistent wand/forall hypothesis `h` with tagged arguments
     (`[val t, proof hp, hyp hArg, pers hRo]`) and destruct the result into `pat`. -/

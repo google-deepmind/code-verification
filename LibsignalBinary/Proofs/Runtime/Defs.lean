@@ -588,7 +588,7 @@ theorem openatCap_intro (rem : List (BitVec 8)) :
       pathBytes.length < PATH_MAX ∧
       ValidRelFilePath (cStringOfBytes pathBytes) ∧
       tree.entries (normalizePath (cStringOfBytes pathBytes)) = some (.file content) ∧
-      fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+      fsResolveTargetIno? (resolveAtPath (FsState.ofTree tree) AT_FDCWD_W32
         (cStringOfBytes pathBytes)
         (followLast := !((rb.x1.truncate 32 &&& O_NOFOLLOW_W32) != 0#32))) =
         some (tree.lookupName (normalizePath (cStringOfBytes pathBytes))) ∧
@@ -622,7 +622,7 @@ theorem openatCap_intro (rem : List (BitVec 8)) :
       pathBytes.length < PATH_MAX ∧
       ValidRelFilePath (cStringOfBytes pathBytes) ∧
       tree.entries (normalizePath (cStringOfBytes pathBytes)) = none ∧
-      fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+      fsResolveTargetIno? (resolveAtPath (FsState.ofTree tree) AT_FDCWD_W32
         (cStringOfBytes pathBytes)
         (followLast := !((rb.x1.truncate 32 &&& O_NOFOLLOW_W32) != 0#32))) = some none⌝ ∗
     openatCap ∗
@@ -648,7 +648,7 @@ truncating a relative file in `tree` (`stackNeed := 112`). -/
       pathBytes.length < PATH_MAX ∧
       ValidRelFilePath (cStringOfBytes pathBytes) ∧
       (∀ e, tree.entries (normalizePath (cStringOfBytes pathBytes)) = some e → e.kind = .regFile) ∧
-      fsResolveParentTarget? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+      fsResolveParentTarget? (resolveAtPath (FsState.ofTree tree) AT_FDCWD_W32
         (cStringOfBytes pathBytes)
         (followLast := !((rb.x1.truncate 32 &&& O_NOFOLLOW_W32) != 0#32))) =
         some (some (parentDir (normalizePath (cStringOfBytes pathBytes))),
@@ -870,31 +870,30 @@ UTF-8, or `some { validUpTo, errorLen }` at the first invalid byte sequence. -/
     | .inr errLen => some { validUpTo := idx, errorLen := errLen }
 termination_by _ bs => bs.length
 
+theorem utf8ValidateAux_step_ascii {idx : Nat} {b : BitVec 8} {rest : List (BitVec 8)}
+    (h : b.toNat < 0x80) :
+    utf8ValidateAux idx (b :: rest) = utf8ValidateAux (idx + 1) rest := by
+  conv => lhs; unfold utf8ValidateAux
+  simp [utf8StepChar, h]
+
 /-- Top-level pure `from_utf8` validator (`none` = `Ok(&str)`, `some err` = `Err(err)`). -/
 @[expose] def utf8Validate (bs : List (BitVec 8)) : Option Utf8ErrorInfo :=
   utf8ValidateAux 0 bs
 
-/-- Exact 24-byte `sret` representation of `Result<&str, Utf8Error>` written by `from_utf8` at
-`sretPtr`. -/
+/-- 24-byte `sret` representation of `Result<&str, Utf8Error>` written by `from_utf8` at
+`sretPtr`. On `Err`, only the discriminant (`1`) and a `valid_up_to` word are retained
+(matching `VerifiedLibraries.RustStd.Utf8RetAt`). -/
 @[expose] def FromUtf8ResultOwn (sretPtr slicePtr : BitVec 64) (sliceLen : Nat) :
     Option Utf8ErrorInfo → SepProp
   | none =>
     ptsToU64 sretPtr .full 0#64 ∗
     ptsToU64 (sretPtr + 8#64) .full slicePtr ∗
     ptsToU64 (sretPtr + 16#64) .full (BitVec.ofNat 64 sliceLen)
-  | some { validUpTo := idx, errorLen := none } =>
-    ∃ₛ junk17 : BitVec 8,
+  | some _ =>
+    ∃ₛ validUpTo : Nat,
       ptsToU64 sretPtr .full 1#64 ∗
-      ptsToU64 (sretPtr + 8#64) .full (BitVec.ofNat 64 idx) ∗
-      ptsToU8 (sretPtr + 16#64) .full 0#8 ∗
-      ptsToU8 (sretPtr + 17#64) .full junk17 ∗
-      ptsToUninit (sretPtr + 18#64) 6
-  | some { validUpTo := idx, errorLen := some k } =>
-    ptsToU64 sretPtr .full 1#64 ∗
-    ptsToU64 (sretPtr + 8#64) .full (BitVec.ofNat 64 idx) ∗
-    ptsToU8 (sretPtr + 16#64) .full 1#8 ∗
-    ptsToU8 (sretPtr + 17#64) .full (BitVec.ofNat 8 k) ∗
-    ptsToUninit (sretPtr + 18#64) 6
+      ptsToU64 (sretPtr + 8#64) .full (BitVec.ofNat 64 validUpTo) ∗
+      ptsToUninit (sretPtr + 16#64) 8
 
 /-- Contract for `core::str::converts::from_utf8(slicePtr, sliceLen)` (`sret` in `rb.x8`,
 `stackNeed := 0`). -/
@@ -909,7 +908,8 @@ termination_by _ bs => bs.length
       slicePtr.toNat + bs.length ≤ 2 ^ 64 ∧
       sretPtr ≠ 0#64 ∧
       sretPtr.toNat % 8 = 0 ∧
-      sretPtr.toNat + 24 ≤ 2 ^ 64⌝ ∗
+      sretPtr.toNat + 24 ≤ 2 ^ 64 ∧
+      bs.length < 2 ^ 63⌝ ∗
     ptsTo slicePtr dq bs ∗
     ptsToUninit sretPtr 24
   post := fun _ _ =>

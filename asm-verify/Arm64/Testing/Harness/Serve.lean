@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+public import Lean.Data.Json
 public import Arm64
 public import Arm64.Trusted.Linux.Effects
 public import Arm64.Testing.Harness.TestCase
@@ -19,14 +20,16 @@ public import Arm64.Testing.Harness.TestCase
 Implements the length-prefixed little-endian stdin/stdout wire protocol for `diff_eval --serve`,
 backing `LeanOracle` in `tools/run-trusted-tests/src/lean_oracle.rs`. Supports `CMD_LOAD` (`0x01`),
 `CMD_STEP` (`0x02`), `CMD_RUN` (`0x03`), `CMD_READ` (`0x04`), parallel `CMD_RUN_BATCH` (`0x05`),
-and effect-traced counterparts `CMD_STEP_EFFECTS` (`0x06`), `CMD_RUN_BATCH_EFFECTS` (`0x07`),
-and `CMD_RUN_EFFECTS` (`0x08`) emitting per-step `Arm64.stepEffects Program.linux`.
+effect-traced counterparts `CMD_STEP_EFFECTS` (`0x06`), `CMD_RUN_BATCH_EFFECTS` (`0x07`),
+`CMD_RUN_EFFECTS` (`0x08`) emitting per-step `Arm64.stepEffects Program.linux`, and
+`CMD_SET_CPU_PROFILE` (`0x09`) configuring the active `Arm64.CpuProfile` for subsequent loads/runs.
 -/
 
 @[expose] public section
 
 namespace Testing.Harness
 
+open Lean
 open Arm64
 
 /-- Sentinel `exit_pc` (`u64::MAX`) indicating no early-exit PC stop condition. -/
@@ -46,7 +49,7 @@ def pushU32LE (ba : ByteArray) (v : UInt32) : ByteArray :=
 
 /-- Loaded session state for `diff_eval --serve`. -/
 structure ServedSession where
-  state    : State := { os := {} }
+  state    : State := { cpu := CpuProfile.neoverseV2, os := {} }
   fpcr     : UInt64 := 0
   fpsr     : UInt64 := 0
   watch    : Array (UInt64 × Nat) := #[]
@@ -92,8 +95,126 @@ def isDataMapped (mapped : Array (UInt64 × UInt64)) (memWrites : Array (UInt64 
       return true
   return false
 
+/-- Parse a named `Arm64.CpuProfile` preset string. -/
+def parseArm64CpuProfilePreset (s : String) : Except String CpuProfile :=
+  match s.trimAscii.toString with
+  | "baseline" => .ok CpuProfile.baseline
+  | "armv8_1" => .ok CpuProfile.armv8_1
+  | "apple_m4" | "appleM4" => .ok CpuProfile.appleM4
+  | "android_armv9" | "androidArmv9" => .ok CpuProfile.androidArmv9
+  | "neoverse_v2" | "neoverseV2" => .ok CpuProfile.neoverseV2
+  | "neoverse_v1" | "neoverseV1" => .ok CpuProfile.neoverseV1
+  | other => .error s!"unknown Arm64 cpu_profile preset: {other}"
+
+def parseArm64BoolJson (k : String) (j : Json) : Except String Bool :=
+  match j with
+  | .bool b => .ok b
+  | other   => .error s!"cpu_profile.{k} must be a bool, got {other.compress}"
+
+def parseArm64GranuleJson (k : String) (j : Json) : Except String CacheLineSize :=
+  match j with
+  | .num n =>
+    if n.exponent == 0 && n.mantissa == 64 then .ok .b64
+    else if n.exponent == 0 && n.mantissa == 128 then .ok .b128
+    else .error s!"cpu_profile.{k} must be 64 or 128 bytes, got {j.compress}"
+  | .str "b64" | .str "64" => .ok .b64
+  | .str "b128" | .str "128" => .ok .b128
+  | other => .error s!"cpu_profile.{k} must be 64 or 128 bytes, got {other.compress}"
+
+def parseArm64SveVlJson (j : Json) : Except String SveVl :=
+  match j with
+  | .num n =>
+    if n.exponent == 0 then
+      match n.mantissa with
+      | 128  => .ok .vl128
+      | 256  => .ok .vl256
+      | 512  => .ok .vl512
+      | 1024 => .ok .vl1024
+      | 2048 => .ok .vl2048
+      | _    => .error s!"cpu_profile.sve_vl_bits must be 128|256|512|1024|2048, got {j.compress}"
+    else
+      .error s!"cpu_profile.sve_vl_bits must be an integer, got {j.compress}"
+  | .str "vl128" | .str "128" => .ok .vl128
+  | .str "vl256" | .str "256" => .ok .vl256
+  | .str "vl512" | .str "512" => .ok .vl512
+  | .str "vl1024" | .str "1024" => .ok .vl1024
+  | .str "vl2048" | .str "2048" => .ok .vl2048
+  | other => .error s!"cpu_profile.sve_vl_bits must be 128|256|512|1024|2048, got {other.compress}"
+
+/-- Parse an `Arm64.CpuProfile` from a JSON preset string or structured object, validating
+    `CpuProfile.Valid` (ARM ARM feature implication invariants). -/
+def parseArm64CpuProfileJson (j : Json) : Except String CpuProfile := do
+  let prof ← match j with
+    | .str s => parseArm64CpuProfilePreset s
+    | .obj kvs => do
+      let baseField :=
+        match j.getObjVal? "base" with
+        | .ok v => some v
+        | .error _ =>
+          match j.getObjVal? "preset" with
+          | .ok v => some v
+          | .error _ => none
+      let mut prof ← match baseField with
+        | none | some .null => pure CpuProfile.baseline
+        | some (.str s) => parseArm64CpuProfilePreset s
+        | some other => throw s!"cpu_profile.base must be a string, got {other.compress}"
+      for (k, v) in kvs.toList do
+        match k with
+        | "base" | "preset" => pure ()
+        | "zva_granule" | "zvaGranule" =>
+          prof := { prof with zvaGranule := (← parseArm64GranuleJson k v) }
+        | "cache_line" | "cacheLine" =>
+          prof := { prof with cacheLine := (← parseArm64GranuleJson k v) }
+        | "fpcr_trap_ioe" | "fpcrTrapIoe" =>
+          prof := { prof with fpcrTrapIoe := (← parseArm64BoolJson k v) }
+        | "fpcr_trap_dze" | "fpcrTrapDze" =>
+          prof := { prof with fpcrTrapDze := (← parseArm64BoolJson k v) }
+        | "fpcr_trap_ofe" | "fpcrTrapOfe" =>
+          prof := { prof with fpcrTrapOfe := (← parseArm64BoolJson k v) }
+        | "fpcr_trap_ufe" | "fpcrTrapUfe" =>
+          prof := { prof with fpcrTrapUfe := (← parseArm64BoolJson k v) }
+        | "fpcr_trap_ixe" | "fpcrTrapIxe" =>
+          prof := { prof with fpcrTrapIxe := (← parseArm64BoolJson k v) }
+        | "fpcr_trap_ide" | "fpcrTrapIde" =>
+          prof := { prof with fpcrTrapIde := (← parseArm64BoolJson k v) }
+        | "lse" => prof := { prof with lse := (← parseArm64BoolJson k v) }
+        | "crc32" => prof := { prof with crc32 := (← parseArm64BoolJson k v) }
+        | "rdm" => prof := { prof with rdm := (← parseArm64BoolJson k v) }
+        | "aes" => prof := { prof with aes := (← parseArm64BoolJson k v) }
+        | "pmull" => prof := { prof with pmull := (← parseArm64BoolJson k v) }
+        | "sha1" => prof := { prof with sha1 := (← parseArm64BoolJson k v) }
+        | "sha256" => prof := { prof with sha256 := (← parseArm64BoolJson k v) }
+        | "sha512" => prof := { prof with sha512 := (← parseArm64BoolJson k v) }
+        | "sha3" => prof := { prof with sha3 := (← parseArm64BoolJson k v) }
+        | "fp16" => prof := { prof with fp16 := (← parseArm64BoolJson k v) }
+        | "dotprod" => prof := { prof with dotprod := (← parseArm64BoolJson k v) }
+        | "lrcpc" => prof := { prof with lrcpc := (← parseArm64BoolJson k v) }
+        | "lrcpc2" => prof := { prof with lrcpc2 := (← parseArm64BoolJson k v) }
+        | "dit" => prof := { prof with dit := (← parseArm64BoolJson k v) }
+        | "sve" => prof := { prof with sve := (← parseArm64BoolJson k v) }
+        | "sve2" => prof := { prof with sve2 := (← parseArm64BoolJson k v) }
+        | "sve_vl_bits" | "sveVl" =>
+          prof := { prof with sveVl := (← parseArm64SveVlJson v) }
+        | other => throw s!"unknown Arm64 cpu_profile field: {other}"
+      pure prof
+    | other => throw s!"'cpu_profile' must be a string or object, got {other.compress}"
+  if !decide prof.Valid then
+    throw "invalid Arm64.CpuProfile: violates ARM ARM feature implications (pmull->aes, sha512->sha256, lrcpc2->lrcpc, sve2->sve)"
+  pure prof
+
+/-- Parse a CLI or wire `cpu_profile` string (either a bare preset name or a JSON value). -/
+def parseArm64CpuProfileArg (raw : String) : Except String CpuProfile :=
+  let trimmed := raw.trimAscii.toString
+  if trimmed.startsWith "{" || trimmed.startsWith "\"" then
+    match Json.parse trimmed with
+    | .ok j => parseArm64CpuProfileJson j
+    | .error err => .error s!"invalid JSON cpu_profile: {err}"
+  else
+    parseArm64CpuProfilePreset trimmed
+
 /-- Decode one `TestInput` record from `ba` starting at `off0`, returning `(ServedSession, nextOff)`. -/
-def decodeTestInput (ba : ByteArray) (off0 : Nat) : Option (ServedSession × Nat) := Id.run do
+def decodeTestInput (ba : ByteArray) (off0 : Nat) (cpu : CpuProfile := CpuProfile.neoverseV2) :
+    Option (ServedSession × Nat) := Id.run do
   if off0 + 817 > ba.size then
     return none
   let mut gprArr : Array (BitVec 64) := Array.mkEmpty 31
@@ -191,6 +312,8 @@ def decodeTestInput (ba : ByteArray) (off0 : Nat) : Option (ServedSession × Nat
     fpcr := BitVec.ofNat 32 (fpcr.toNat &&& 0x07c89f00)
     tpidrEl0 := BitVec.ofNat 64 tpidr.toNat
     mem := initMem
+    cpu := cpu
+    sve := SveState.ofVlLen cpu.sveVl.toVlLen
     status := .Running
     os := {}
   }
@@ -231,14 +354,16 @@ def stepSession (sess : ServedSession) : ServedSession × ServedOutcome :=
       match decode w with
       | none => (sess, .unmodeled pcU64 w.toNat.toUInt32)
       | some inst =>
-        let sf := execInstPure inst st
-        if sf.status != .Running then
-          (sess, .fault pcU64 (classifyFaultKind w sf.status))
-        else
-          let fpcrOut := sf.fpcr.toNat.toUInt64
-          let fpsrOut := sf.fpsr.toNat.toUInt64
-          let sess' := { sess with state := sf, fpcr := fpcrOut, fpsr := fpsrOut }
-          (sess', .ok sf fpcrOut fpsrOut sess.watch 1)
+        match execInst inst st with
+        | .nondet _ => (sess, .fault pcU64 4)
+        | .det sf =>
+          if sf.status != .Running then
+            (sess, .fault pcU64 (classifyFaultKind w sf.status))
+          else
+            let fpcrOut := sf.fpcr.toNat.toUInt64
+            let fpsrOut := sf.fpsr.toNat.toUInt64
+            let sess' := { sess with state := sf, fpcr := fpcrOut, fpsr := fpsrOut }
+            (sess', .ok sf fpcrOut fpsrOut sess.watch 1)
 
 /-- Run `sess` up to `sess.maxSteps` instructions until `PC == sess.exitPC`. -/
 def runSession (sess : ServedSession) : ServedOutcome := Id.run do
@@ -426,18 +551,41 @@ def runSessionWithEffects (sess : ServedSession) : ServedOutcome × Array (List 
       return (other, trace)
   return (.stepLimit cur.state.pc.toNat.toUInt64, trace)
 
+/-- Seed a matching local exclusive reservation (`exclMon`) for standalone single-instruction
+    `STXR*`/`STXP*` batch fuzzing records (`maxSteps == 1` and `exitPC == noExitPC`) so single-insn
+    differential fuzzing matches Sail's `emulator_write_mem_exclusive`, which succeeds without a
+    preceding `LDXR*`/`LDXP*`. Multi-step runs (`CMD_LOAD`/`CMD_STEP`/`CMD_RUN`) never seed
+    `exclMon` and exercise full monitor acquisition and invalidation semantics. -/
+def seedSingleInsnExclMon (sess : ServedSession) : ServedSession :=
+  if sess.maxSteps != 1 || sess.exitPC != noExitPC then
+    sess
+  else
+    let st := sess.state
+    if st.pc.toNat % 4 != 0 || !st.mem.canExec st.pc 4 then
+      sess
+    else
+      match decode (st.mem.read32 st.pc) with
+      | some (.stxr sz _ _ rn _) =>
+        let ea := st.untagDataAddr (st.readReg64 rn)
+        { sess with state := st.setExclMon (some ⟨ea, sz.bytes⟩) }
+      | some (.stxp sz _ _ rn _ _) =>
+        let ea := st.untagDataAddr (st.readReg64 rn)
+        { sess with state := st.setExclMon (some ⟨ea, 2 * sz.bytes⟩) }
+      | _ => sess
+
 /-- Evaluate a `CMD_RUN_BATCH_EFFECTS` payload in parallel across up to 32 tasks, emitting
     per-step `Arm64.stepEffects` alongside each `ServedOutcome`. -/
-def evalRunBatchEffectsPayload (payload : ByteArray) : ByteArray := Id.run do
+def evalRunBatchEffectsPayload (payload : ByteArray) (cpu : CpuProfile := CpuProfile.neoverseV2) :
+    ByteArray := Id.run do
   if payload.size < 5 then
     return encodeOutcomeWithEffects (.oracleError "truncated RUN_BATCH_EFFECTS header") #[]
   let count := (readU32LE payload 1).toNat
   let mut sessions : Array ServedSession := Array.mkEmpty count
   let mut off := 5
   for _ in [0:count] do
-    match decodeTestInput payload off with
+    match decodeTestInput payload off cpu with
     | some (sess, nextOff) =>
-      sessions := sessions.push sess
+      sessions := sessions.push (seedSingleInsnExclMon sess)
       off := nextOff
     | none =>
       return pushU32LE ByteArray.empty 0
@@ -461,16 +609,17 @@ def evalRunBatchEffectsPayload (payload : ByteArray) : ByteArray := Id.run do
 
 /-- Evaluate a `CMD_RUN_BATCH` payload (`u32 count` followed by `count` serialized `TestInput`s)
     in parallel across up to 32 tasks. -/
-def evalRunBatchPayload (payload : ByteArray) : ByteArray := Id.run do
+def evalRunBatchPayload (payload : ByteArray) (cpu : CpuProfile := CpuProfile.neoverseV2) :
+    ByteArray := Id.run do
   if payload.size < 5 then
     return encodeOutcome (.oracleError "truncated RUN_BATCH header")
   let count := (readU32LE payload 1).toNat
   let mut sessions : Array ServedSession := Array.mkEmpty count
   let mut off := 5
   for _ in [0:count] do
-    match decodeTestInput payload off with
+    match decodeTestInput payload off cpu with
     | some (sess, nextOff) =>
-      sessions := sessions.push sess
+      sessions := sessions.push (seedSingleInsnExclMon sess)
       off := nextOff
     | none =>
       return pushU32LE ByteArray.empty 0
@@ -513,10 +662,13 @@ def writeFrame (s : IO.FS.Stream) (payload : ByteArray) : IO Unit := do
   s.flush
 
 /-- Run the `diff_eval --serve` loop on `stdin`/`stdout` until EOF or `CMD_QUIT` (`0x00`). -/
-def serveLoop : IO UInt32 := do
+def serveLoop (initialCpu : CpuProfile := CpuProfile.neoverseV2) : IO UInt32 := do
   let stdin ← IO.getStdin
   let stdout ← IO.getStdout
-  let mut sess : ServedSession := {}
+  let mut activeCpu : CpuProfile := initialCpu
+  let mut sess : ServedSession := {
+    state := { cpu := initialCpu, sve := SveState.ofVlLen initialCpu.sveVl.toVlLen, os := {} }
+  }
   while true do
     let some hdr ← readExact stdin 4 | break
     let frameLen := (readU32LE hdr 0).toNat
@@ -528,7 +680,7 @@ def serveLoop : IO UInt32 := do
       break
     else if cmd == 1 then
       -- CMD_LOAD
-      match decodeTestInput payload 1 with
+      match decodeTestInput payload 1 activeCpu with
       | some (loaded, _) =>
         sess := loaded
         writeFrame stdout (ByteArray.mk #[0])
@@ -541,7 +693,7 @@ def serveLoop : IO UInt32 := do
       writeFrame stdout (encodeOutcome out)
     else if cmd == 3 then
       -- CMD_RUN
-      match decodeTestInput payload 1 with
+      match decodeTestInput payload 1 activeCpu with
       | some (loaded, _) =>
         sess := loaded
         let out := runSession loaded
@@ -554,7 +706,7 @@ def serveLoop : IO UInt32 := do
       writeFrame stdout (encodeOutcome out)
     else if cmd == 5 then
       -- CMD_RUN_BATCH
-      writeFrame stdout (evalRunBatchPayload payload)
+      writeFrame stdout (evalRunBatchPayload payload activeCpu)
     else if cmd == 6 then
       -- CMD_STEP_EFFECTS
       let (nextSess, out, trace) := stepSessionWithEffects sess
@@ -562,16 +714,30 @@ def serveLoop : IO UInt32 := do
       writeFrame stdout (encodeOutcomeWithEffects out trace)
     else if cmd == 7 then
       -- CMD_RUN_BATCH_EFFECTS
-      writeFrame stdout (evalRunBatchEffectsPayload payload)
+      writeFrame stdout (evalRunBatchEffectsPayload payload activeCpu)
     else if cmd == 8 then
       -- CMD_RUN_EFFECTS
-      match decodeTestInput payload 1 with
+      match decodeTestInput payload 1 activeCpu with
       | some (loaded, _) =>
         sess := loaded
         let (out, trace) := runSessionWithEffects loaded
         writeFrame stdout (encodeOutcomeWithEffects out trace)
       | none =>
         writeFrame stdout (encodeOutcomeWithEffects (.oracleError "CMD_RUN_EFFECTS failed to decode TestInput") #[])
+    else if cmd == 9 then
+      -- CMD_SET_CPU_PROFILE: UTF-8 preset name or JSON object describing `Arm64.CpuProfile`
+      let body := payload.extract 1 payload.size
+      match String.fromUTF8? body with
+      | none =>
+        writeFrame stdout (ByteArray.mk #[1] ++ "CMD_SET_CPU_PROFILE invalid UTF-8 payload".toUTF8)
+      | some spec =>
+        match parseArm64CpuProfileArg spec with
+        | .ok prof =>
+          activeCpu := prof
+          sess := { sess with state := { sess.state with cpu := prof, sve := SveState.ofVlLen prof.sveVl.toVlLen } }
+          writeFrame stdout (ByteArray.mk #[0])
+        | .error err =>
+          writeFrame stdout (ByteArray.mk #[1] ++ err.toUTF8)
     else
       writeFrame stdout (encodeOutcome (.oracleError s!"unknown command byte {cmd}"))
   return 0

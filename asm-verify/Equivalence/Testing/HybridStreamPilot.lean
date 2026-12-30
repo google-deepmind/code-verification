@@ -138,21 +138,23 @@ private theorem readReg64_setPC (s : State) (v : BitVec 64) (r : Reg) :
     (s.setPC v).readReg64 r = s.readReg64 r := rfl
 private theorem trace_setPC (s : State) (v : BitVec 64) : (s.setPC v).trace = s.trace := rfl
 private theorem os_setPC (s : State) (v : BitVec 64) : (s.setPC v).os = s.os := rfl
+private theorem icache_setPC (s : State) (v : BitVec 64) : (s.setPC v).icache = s.icache := rfl
+private theorem sve_setPC (s : State) (v : BitVec 64) : (s.setPC v).sve = s.sve := rfl
 
 private theorem status_writeReg64_adv (s : State) (r : Reg) (v : BitVec 64) :
     ((s.writeReg64 r v).advancePC).status = s.status := rfl
-private theorem status_setMem_adv (s : State) (m : Memory) :
-    ((s.setMem m).advancePC).status = s.status := rfl
+private theorem status_storeMem_adv (s : State) (m : Memory) :
+    ((s.storeMem m).advancePC).status = s.status := rfl
 private theorem trace_writeReg64_adv (s : State) (r : Reg) (v : BitVec 64) :
     ((s.writeReg64 r v).advancePC).trace = s.trace := rfl
-private theorem trace_setMem_adv (s : State) (m : Memory) :
-    ((s.setMem m).advancePC).trace = s.trace := rfl
+private theorem trace_storeMem_adv (s : State) (m : Memory) :
+    ((s.storeMem m).advancePC).trace = s.trace := rfl
 private theorem mem_writeReg64_adv (s : State) (r : Reg) (v : BitVec 64) :
     ((s.writeReg64 r v).advancePC).mem = s.mem := rfl
-private theorem mem_setMem_adv (s : State) (m : Memory) :
-    ((s.setMem m).advancePC).mem = m := rfl
-private theorem readReg64_setMem_adv (s : State) (m : Memory) (r : Reg) :
-    ((s.setMem m).advancePC).readReg64 r = s.readReg64 r := rfl
+private theorem mem_storeMem_adv (s : State) (m : Memory) :
+    ((s.storeMem m).advancePC).mem = m := rfl
+private theorem readReg64_storeMem_adv (s : State) (m : Memory) (r : Reg) :
+    ((s.storeMem m).advancePC).readReg64 r = s.readReg64 r := rfl
 private theorem pilotBufAddr_add_one : pilotBufAddr + 1#64 = 0x410001#64 := by decide +kernel
 
 private theorem projectTrace_append_stdout1 (tr : List TraceEvent) (b : BitVec 8) :
@@ -181,8 +183,8 @@ private theorem list_replicate_eq_range_map {α : Type} (m : Nat) (x : α) :
       rw [List.range_succ, List.map_append, ← ih, List.map_singleton, List.replicate_succ']
 
 private theorem not_terminated_of_running {s : State} {out : ProcessOutcome}
-    (hrun : s.status = .Running) (hTerm : ProcessTerminatedOutcome s out) : False := by
-  rcases hTerm with ⟨_, h, _⟩ | ⟨_, h, _⟩ <;> dsimp only [arm64Machine] at h <;> rw [hrun] at h <;> cases h
+    (hrun : s.status = .Running) (hTerm : SingleTerminatedOutcome s out) : False := by
+  rcases hTerm with ⟨_, h, _⟩ | ⟨_, h, _⟩ <;> rw [hrun] at h <;> cases h
 
 /-! ## 3. Reference Binary `A` Execution (Prologue & 1B Loop Cycle) -/
 
@@ -198,9 +200,10 @@ private structure LoopReadyA (s : State) : Prop where
   x8  : s.readReg64 Reg.x8 = SYS_WRITE
   open1 : StdoutOpen s.os.fs
   icache : ∀ a, s.icache a = .synced
+  pendingMovprfx : s.sve.pendingMovprfx = none
 
-private theorem streamA_prologue {inputs : ProcessInputs} {s0 : State}
-    (hvalid : inputs.Valid) (hload : streamAImg.loadState inputs = .ok s0) :
+private theorem streamA_prologue {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
+    (hvalid : inputs.Valid) (hload : streamAImg.loadState inputs cpu = .ok s0) :
     ∃ sHdr, StepsPlus Program.pureMem s0 sHdr ∧
       LoopReadyA sHdr ∧
       Observer.stdio.projectTrace sHdr.trace = [] := by
@@ -218,7 +221,7 @@ private theorem streamA_prologue {inputs : ProcessInputs} {s0 : State}
   have hf := streamAImg_fetches
   let s1 := (s0.writeReg64 Reg.x3 0x410000#64).advancePC
   let s2 := (s1.writeReg64 Reg.x0 0x41#64).advancePC
-  let s3 := (s2.setMem (s2.mem.write8 pilotBufAddr 0x41#8)).advancePC
+  let s3 := (s2.storeMem (s2.mem.write8 pilotBufAddr 0x41#8)).advancePC
   let s4 := (s3.writeReg64 Reg.x1 0x410000#64).advancePC
   let s5 := (s4.writeReg64 Reg.x2 1#64).advancePC
   let s6 := (s5.writeReg64 Reg.x8 64#64).advancePC
@@ -230,7 +233,7 @@ private theorem streamA_prologue {inputs : ProcessInputs} {s0 : State}
   have hrun6 : s6.status = .Running := hrun5
   have hpc1 : s1.pc = 0x400104#64 := by rw [pc_writeReg64_adv, hpc0]; decide +kernel
   have hpc2 : s2.pc = 0x400108#64 := by rw [pc_writeReg64_adv, hpc1]; decide +kernel
-  have hpc3 : s3.pc = 0x40010c#64 := by rw [pc_setMem_adv, hpc2]; decide +kernel
+  have hpc3 : s3.pc = 0x40010c#64 := by rw [pc_storeMem_adv, hpc2]; decide +kernel
   have hpc4 : s4.pc = 0x400110#64 := by rw [pc_writeReg64_adv, hpc3]; decide +kernel
   have hpc5 : s5.pc = 0x400114#64 := by rw [pc_writeReg64_adv, hpc4]; decide +kernel
   have hpc6 : s6.pc = 0x400118#64 := by rw [pc_writeReg64_adv, hpc5]; decide +kernel
@@ -292,7 +295,9 @@ private theorem streamA_prologue {inputs : ProcessInputs} {s0 : State}
     change StdoutOpen s0.fs
     rw [hp.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact stdoutOpen_initFsState _
   exact ⟨s6, .step hs0 (.step hs1 (.step hs2 (.step hs3 (.step hs4 (.single hs5))))),
-    ⟨hrun6, hpc6, hRx6, hBuf6, hb0, hx1, hx2, hx8, hopen6, AtomSep.loadState_icache_of_eq hload rfl⟩, htr6⟩
+    ⟨hrun6, hpc6, hRx6, hBuf6, hb0, hx1, hx2, hx8, hopen6,
+      AtomSep.loadState_icache_of_eq hload rfl,
+      AtomSep.loadState_pendingMovprfx_of_eq hload rfl⟩, htr6⟩
 
 /-- One 3-instruction loop iteration of `streamAElf` emits one `'A'` (`0x41#8`) on `stdout`. -/
 private theorem streamA_loop_cycle {s : State} (h : LoopReadyA s) :
@@ -323,7 +328,7 @@ private theorem streamA_loop_cycle {s : State} (h : LoopReadyA s) :
   have hs0 : Step Program.pureMem s s1 := by
     have hF := (fetchMem_of_pilotRxLoaded h.rx (pc := 0x400118#64) (by decide +kernel) (by decide +kernel)).trans hf.2.2.2.2.2.2.1
     rw [← h.pc] at hF
-    rw [step_pure_iff h.run hF (by decide) h.icache, exec_movz_x_eq _ _ _ _ 1#64 (by decide +kernel)]
+    rw [step_pure_iff h.run hF (by decide) h.icache h.pendingMovprfx, exec_movz_x_eq _ _ _ _ 1#64 (by decide +kernel)]
   have hs1 : Step Program.pureMem s1 s2 := by
     have hF := (fetchMem_of_pilotRxLoaded hRx1 (pc := 0x40011c#64) (by decide +kernel) (by decide +kernel)).trans hf.2.2.2.2.2.2.2.1
     rw [← hpc1] at hF
@@ -337,13 +342,13 @@ private theorem streamA_loop_cycle {s : State} (h : LoopReadyA s) :
     have hrb : s1.mem.readBytes pilotBufAddr 1 = [0x41#8] := by
       change [s.mem.read8 pilotBufAddr] = [0x41#8]; rw [h.b0]
     rw [step_write_stdout_iff hrun1 hF hx8 hx0 hx1 hx2 (by omega) (by decide +kernel)
-      (by decide +kernel) (pilotBufReady_canRead1 hBuf1) h.open1 hic1, hrb]
+      (by decide +kernel) (pilotBufReady_canRead1 hBuf1) h.open1 hic1 h.pendingMovprfx, hrb]
     simp only [TraceEvent.ofBytes, List.map_cons, List.map_nil]
-    exact ⟨s1.sve, rfl, rfl⟩
+    exact ⟨s1.sve, rfl, h.pendingMovprfx, rfl⟩
   have hs2 : Step Program.pureMem s2 s3 := by
     have hF := (fetchMem_of_pilotRxLoaded hRx2 (pc := 0x400120#64) (by decide +kernel) (by decide +kernel)).trans hf.2.2.2.2.2.2.2.2
     rw [← hpc2] at hF
-    rw [step_pure_iff hrun2 hF (by decide) hic2, exec_b_imm]
+    rw [step_pure_iff hrun2 hF (by decide) hic2 h.pendingMovprfx, exec_b_imm]
   have hb0' : s3.mem.read8 pilotBufAddr = 0x41#8 := by
     rw [mem_setPC, wrapSvcState_read8_of_rw hBuf1.1]; exact h.b0
   have hx1' : s3.readReg64 Reg.x1 = pilotBufAddr := by
@@ -366,7 +371,7 @@ private theorem streamA_loop_cycle {s : State} (h : LoopReadyA s) :
     have hfs3 : s3.os.fs = s.os.fs := rfl
     rw [hfs3]; exact h.open1
   exact ⟨s3, .step hs0 (.step hs1 (.single hs2)),
-    ⟨hrun3, hpc3, hRx3, hBuf3, hb0', hx1', hx2', hx8', hopen3, hic2⟩, htr'⟩
+    ⟨hrun3, hpc3, hRx3, hBuf3, hb0', hx1', hx2', hx8', hopen3, hic2, h.pendingMovprfx⟩, htr'⟩
 
 /-- Two consecutive loop iterations of `streamAElf` (`6` instructions) emit `[.stdout 0x41#8, .stdout 0x41#8]`. -/
 private theorem streamA_two_cycles {s : State} (h : LoopReadyA s) :
@@ -394,6 +399,7 @@ private structure LoopReadyB (s : State) : Prop where
   x8  : s.readReg64 Reg.x8 = SYS_WRITE
   open1 : StdoutOpen s.os.fs
   icache : ∀ a, s.icache a = .synced
+  pendingMovprfx : s.sve.pendingMovprfx = none
 
 /-- Loop mid-state 1 of `streamBElf` at `pc = 0x400120` (after `movz x0, #1`, before `svc #0`). -/
 private structure LoopMid1B (s : State) : Prop where
@@ -409,6 +415,7 @@ private structure LoopMid1B (s : State) : Prop where
   x8  : s.readReg64 Reg.x8 = SYS_WRITE
   open1 : StdoutOpen s.os.fs
   icache : ∀ a, s.icache a = .synced
+  pendingMovprfx : s.sve.pendingMovprfx = none
 
 /-- Loop mid-state 2 of `streamBElf` at `pc = 0x400124` (after `svc #0`, before `b -2`). -/
 private structure LoopMid2B (s : State) : Prop where
@@ -423,6 +430,7 @@ private structure LoopMid2B (s : State) : Prop where
   x8  : s.readReg64 Reg.x8 = SYS_WRITE
   open1 : StdoutOpen s.os.fs
   icache : ∀ a, s.icache a = .synced
+  pendingMovprfx : s.sve.pendingMovprfx = none
 
 private def loopBStep0 (s : State) : State :=
   (s.writeReg64 Reg.x0 1#64).advancePC
@@ -445,7 +453,7 @@ private theorem streamB_step0 {s : State} (h : LoopReadyB s) :
     intro s'
     have hF := (fetchMem_of_pilotRxLoaded h.rx (pc := 0x40011c#64) (by decide +kernel) (by decide +kernel)).trans hf.2.2.2.2.2.2.2.1
     rw [← h.pc] at hF
-    rw [step_pure_iff h.run hF (by decide) h.icache, exec_movz_x_eq _ _ _ _ 1#64 (by decide +kernel)]
+    rw [step_pure_iff h.run hF (by decide) h.icache h.pendingMovprfx, exec_movz_x_eq _ _ _ _ 1#64 (by decide +kernel)]
     rfl
   have hrun1 : (loopBStep0 s).status = .Running := h.run
   have hpc1 : (loopBStep0 s).pc = 0x400120#64 := by
@@ -460,17 +468,20 @@ private theorem streamB_step0 {s : State} (h : LoopReadyB s) :
   have hopen1 : StdoutOpen (loopBStep0 s).os.fs := by
     have hfs1 : (loopBStep0 s).os.fs = s.os.fs := rfl
     rw [hfs1]; exact h.open1
-  exact ⟨huniq, ⟨hrun1, hpc1, h.rx, h.buf, h.b0, h.b1, hx0, hx1, hx2, hx8, hopen1, h.icache⟩, rfl⟩
+  exact ⟨huniq, ⟨hrun1, hpc1, h.rx, h.buf, h.b0, h.b1, hx0, hx1, hx2, hx8, hopen1, h.icache,
+    h.pendingMovprfx⟩, rfl⟩
 
 private theorem streamB_step1 {s : State} (h : LoopMid1B s) :
     (∀ s', Step Program.pureMem s s' ↔
-      ∃ sve' : SveState, sve'.vlLen = s.sve.vlLen ∧ s' = { loopBStep1 s with sve := sve' }) ∧
-    (∀ sve' : SveState, LoopMid2B { loopBStep1 s with sve := sve' }) ∧
+      ∃ sve' : SveState, sve'.vlLen = s.sve.vlLen ∧ sve'.pendingMovprfx = none ∧
+        s' = { loopBStep1 s with sve := sve' }) ∧
+    (∀ sve' : SveState, sve'.pendingMovprfx = none → LoopMid2B { loopBStep1 s with sve := sve' }) ∧
     Observer.stdio.projectTrace (loopBStep1 s).trace =
       Observer.stdio.projectTrace s.trace ++ [.stdout 0x41#8, .stdout 0x41#8] := by
   have hf := streamBImg_fetches
   have huniq : ∀ s', Step Program.pureMem s s' ↔
-      ∃ sve' : SveState, sve'.vlLen = s.sve.vlLen ∧ s' = { loopBStep1 s with sve := sve' } := by
+      ∃ sve' : SveState, sve'.vlLen = s.sve.vlLen ∧ sve'.pendingMovprfx = none ∧
+        s' = { loopBStep1 s with sve := sve' } := by
     intro s'
     have hF := (fetchMem_of_pilotRxLoaded h.rx (pc := 0x400120#64) (by decide +kernel) (by decide +kernel)).trans hf.2.2.2.2.2.2.2.2.1
     rw [← h.pc] at hF
@@ -479,7 +490,7 @@ private theorem streamB_step1 {s : State} (h : LoopMid1B s) :
       change [s.mem.read8 pilotBufAddr, s.mem.read8 (pilotBufAddr + 1#64)] = [0x41#8, 0x41#8]
       rw [h.b0, h.b1]
     rw [step_write_stdout_iff h.run hF h.x8 h.x0 h.x1 hx2 (by omega) (by decide +kernel)
-      (by decide +kernel) (pilotBufReady_canRead2 h.buf) h.open1 h.icache, hrb]
+      (by decide +kernel) (pilotBufReady_canRead2 h.buf) h.open1 h.icache h.pendingMovprfx, hrb]
     dsimp only [loopBStep1]
     simp only [TraceEvent.ofBytes, List.map_cons, List.map_nil]
   have hrun2 : (loopBStep1 s).status = .Running := by
@@ -506,8 +517,8 @@ private theorem streamB_step1 {s : State} (h : LoopMid1B s) :
   have hopen2 : StdoutOpen (loopBStep1 s).os.fs := by
     have hfs2 : (loopBStep1 s).os.fs = s.os.fs := rfl
     rw [hfs2]; exact h.open1
-  exact ⟨huniq, fun _ => ⟨hrun2, hpc2, hRx2, hBuf2, hb0', hb1', hx1', hx2', hx8', hopen2,
-    icache_synced_wrapSvc h.icache h.icache⟩, htr'⟩
+  exact ⟨huniq, fun _ hmov' => ⟨hrun2, hpc2, hRx2, hBuf2, hb0', hb1', hx1', hx2', hx8', hopen2,
+    icache_synced_wrapSvc h.icache h.icache, hmov'⟩, htr'⟩
 
 private theorem streamB_step2 {s : State} (h : LoopMid2B s) :
     (∀ s', Step Program.pureMem s s' ↔ s' = loopBStep2 s) ∧
@@ -517,14 +528,14 @@ private theorem streamB_step2 {s : State} (h : LoopMid2B s) :
   have huniq : ∀ s', Step Program.pureMem s s' ↔ s' = loopBStep2 s := by
     intro s'
     have hF := (fetchMem_of_pilotRxLoaded h.rx (pc := 0x400124#64)
-      (by simp) (by simp)).trans hf.2.2.2.2.2.2.2.2.2
+      (by decide +kernel) (by decide +kernel)).trans hf.2.2.2.2.2.2.2.2.2
     rw [← h.pc] at hF
-    rw [step_pure_iff h.run hF (by intro hc; cases hc) h.icache, exec_b_imm]
+    rw [step_pure_iff h.run hF (by decide) h.icache h.pendingMovprfx, exec_b_imm]
     rfl
   have hrun3 : (loopBStep2 s).status = .Running := by
     dsimp only [loopBStep2]; exact (status_setPC s _).trans h.run
   have hpc3 : (loopBStep2 s).pc = 0x40011c#64 := by
-    dsimp only [loopBStep2]; rw [pc_setPC, h.pc]; bv_omega
+    dsimp only [loopBStep2]; rw [pc_setPC, h.pc]; decide +kernel
   have hRx3 : PilotRxLoaded streamBImg (loopBStep2 s).mem := by
     dsimp only [loopBStep2]; rw [mem_setPC]; exact h.rx
   have hBuf3 : PilotBufReady (loopBStep2 s).mem := by
@@ -543,7 +554,12 @@ private theorem streamB_step2 {s : State} (h : LoopMid2B s) :
     dsimp only [loopBStep2]; exact trace_setPC s _
   have hopen3 : StdoutOpen (loopBStep2 s).os.fs := by
     dsimp only [loopBStep2]; rw [os_setPC]; exact h.open1
-  exact ⟨huniq, ⟨hrun3, hpc3, hRx3, hBuf3, hb0', hb1', hx1', hx2', hx8', hopen3, h.icache⟩, htr3⟩
+  have hic3 : ∀ a, (loopBStep2 s).icache a = .synced := by
+    dsimp only [loopBStep2]; rw [icache_setPC]; exact h.icache
+  have hmov3 : (loopBStep2 s).sve.pendingMovprfx = none := by
+    dsimp only [loopBStep2]; rw [sve_setPC]; exact h.pendingMovprfx
+  exact ⟨huniq, ⟨hrun3, hpc3, hRx3, hBuf3, hb0', hb1', hx1', hx2', hx8', hopen3, hic3,
+    hmov3⟩, htr3⟩
 
 /-- Prologue summary exposing `LoopReadyB` and empty trace across all 8 states of the prologue chain. -/
 private structure StreamBPrologue (s0 : State) where
@@ -552,8 +568,8 @@ private structure StreamBPrologue (s0 : State) where
   ready    : LoopReadyB sHdr
   trEmpty  : ∀ i : Fin 8, (chain.states i).trace = []
 
-private def mkStreamBPrologue {inputs : ProcessInputs} {s0 : State}
-    (hvalid : inputs.Valid) (hload : streamBImg.loadState inputs = .ok s0) :
+private def mkStreamBPrologue {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
+    (hvalid : inputs.Valid) (hload : streamBImg.loadState inputs cpu = .ok s0) :
     StreamBPrologue s0 := by
   have hbrk : streamBImg.brkStart.toNat ≤ STACK_BASE_MIN := by
     rw [streamBImg_props.2.2.1]; decide +kernel
@@ -569,38 +585,38 @@ private def mkStreamBPrologue {inputs : ProcessInputs} {s0 : State}
   have hf := streamBImg_fetches
   let s1 := (s0.writeReg64 Reg.x3 0x410000#64).advancePC
   let s2 := (s1.writeReg64 Reg.x0 0x41#64).advancePC
-  let s3 := (s2.setMem (s2.mem.write8 0x410000#64 0x41#8)).advancePC
-  let s4 := (s3.setMem (s3.mem.write8 0x410001#64 0x41#8)).advancePC
+  let s3 := (s2.storeMem (s2.mem.write8 0x410000#64 0x41#8)).advancePC
+  let s4 := (s3.storeMem (s3.mem.write8 0x410001#64 0x41#8)).advancePC
   let s5 := (s4.writeReg64 Reg.x1 0x410000#64).advancePC
   let s6 := (s5.writeReg64 Reg.x2 2#64).advancePC
   let s7 := (s6.writeReg64 Reg.x8 64#64).advancePC
   have hrun1 : s1.status = .Running := (status_writeReg64_adv s0 _ _).trans hrun0
   have hrun2 : s2.status = .Running := (status_writeReg64_adv s1 _ _).trans hrun1
-  have hrun3 : s3.status = .Running := (status_setMem_adv s2 _).trans hrun2
-  have hrun4 : s4.status = .Running := (status_setMem_adv s3 _).trans hrun3
+  have hrun3 : s3.status = .Running := (status_storeMem_adv s2 _).trans hrun2
+  have hrun4 : s4.status = .Running := (status_storeMem_adv s3 _).trans hrun3
   have hrun5 : s5.status = .Running := (status_writeReg64_adv s4 _ _).trans hrun4
   have hrun6 : s6.status = .Running := (status_writeReg64_adv s5 _ _).trans hrun5
   have hrun7 : s7.status = .Running := (status_writeReg64_adv s6 _ _).trans hrun6
   have hpc1 : s1.pc = 0x400104#64 := by rw [pc_writeReg64_adv, hpc0]; decide +kernel
   have hpc2 : s2.pc = 0x400108#64 := by rw [pc_writeReg64_adv, hpc1]; decide +kernel
-  have hpc3 : s3.pc = 0x40010c#64 := by rw [pc_setMem_adv, hpc2]; decide +kernel
-  have hpc4 : s4.pc = 0x400110#64 := by rw [pc_setMem_adv, hpc3]; decide +kernel
+  have hpc3 : s3.pc = 0x40010c#64 := by rw [pc_storeMem_adv, hpc2]; decide +kernel
+  have hpc4 : s4.pc = 0x400110#64 := by rw [pc_storeMem_adv, hpc3]; decide +kernel
   have hpc5 : s5.pc = 0x400114#64 := by rw [pc_writeReg64_adv, hpc4]; decide +kernel
   have hpc6 : s6.pc = 0x400118#64 := by rw [pc_writeReg64_adv, hpc5]; decide +kernel
   have hpc7 : s7.pc = 0x40011c#64 := by rw [pc_writeReg64_adv, hpc6]; decide +kernel
   have hRx1 : PilotRxLoaded streamBImg s1.mem := by rw [mem_writeReg64_adv]; exact hRx0
   have hRx2 : PilotRxLoaded streamBImg s2.mem := by rw [mem_writeReg64_adv]; exact hRx1
   have hRx3 : PilotRxLoaded streamBImg s3.mem := by
-    rw [mem_setMem_adv]; exact pilotRxLoaded_write8_of_ge hRx2 (by decide +kernel) 0x41#8
+    rw [mem_storeMem_adv]; exact pilotRxLoaded_write8_of_ge hRx2 (by decide +kernel) 0x41#8
   have hRx4 : PilotRxLoaded streamBImg s4.mem := by
-    rw [mem_setMem_adv]; exact pilotRxLoaded_write8_of_ge hRx3 (by decide +kernel) 0x41#8
+    rw [mem_storeMem_adv]; exact pilotRxLoaded_write8_of_ge hRx3 (by decide +kernel) 0x41#8
   have hRx5 : PilotRxLoaded streamBImg s5.mem := by rw [mem_writeReg64_adv]; exact hRx4
   have hRx6 : PilotRxLoaded streamBImg s6.mem := by rw [mem_writeReg64_adv]; exact hRx5
   have hRx7 : PilotRxLoaded streamBImg s7.mem := by rw [mem_writeReg64_adv]; exact hRx6
   have hBuf1 : PilotBufReady s1.mem := by rw [mem_writeReg64_adv]; exact hBuf0
   have hBuf2 : PilotBufReady s2.mem := by rw [mem_writeReg64_adv]; exact hBuf1
-  have hBuf3 : PilotBufReady s3.mem := by rw [mem_setMem_adv]; exact pilotBufReady_write8 hBuf2 0x41#8
-  have hBuf4 : PilotBufReady s4.mem := by rw [mem_setMem_adv]; exact pilotBufReady_write8 hBuf3 0x41#8
+  have hBuf3 : PilotBufReady s3.mem := by rw [mem_storeMem_adv]; exact pilotBufReady_write8 hBuf2 0x41#8
+  have hBuf4 : PilotBufReady s4.mem := by rw [mem_storeMem_adv]; exact pilotBufReady_write8 hBuf3 0x41#8
   have hBuf5 : PilotBufReady s5.mem := by rw [mem_writeReg64_adv]; exact hBuf4
   have hBuf6 : PilotBufReady s6.mem := by rw [mem_writeReg64_adv]; exact hBuf5
   have hBuf7 : PilotBufReady s7.mem := by rw [mem_writeReg64_adv]; exact hBuf6
@@ -630,9 +646,9 @@ private def mkStreamBPrologue {inputs : ProcessInputs} {s0 : State}
     have hF := (fetchMem_of_pilotRxLoaded hRx3 (pc := 0x40010c#64) (by decide +kernel) (by decide +kernel)).trans hf.2.2.2.1
     rw [← hpc3] at hF
     have haddr : s3.readReg64 Reg.x3 + 1#64 = 0x410001#64 := by
-      rw [readReg64_setMem_adv, hx3_s2]; decide +kernel
+      rw [readReg64_storeMem_adv, hx3_s2]; decide +kernel
     have hx0_s3 : (s3.readReg64 Reg.x0).setWidth 8 = 0x41#8 := by
-      rw [readReg64_setMem_adv]; exact hx0_s2
+      rw [readReg64_storeMem_adv]; exact hx0_s2
     have hcw : s3.mem.canWrite 0x410001#64 1 = true := by
       rw [← pilotBufAddr_add_one]; exact pilotBufReady_canWrite1_off1 hBuf3
     exact step_pure_mod_sve_of_indep (s1 := s4) hrun3 hF rfl (by
@@ -653,11 +669,11 @@ private def mkStreamBPrologue {inputs : ProcessInputs} {s0 : State}
     exact step_pure_mod_sve_of_indep (s1 := s7) hrun6 hF rfl
       (exec_movz_x_eq s6 _ _ _ 64#64 (by decide +kernel))
   have hb0_s3 : s3.mem.read8 0x410000#64 = 0x41#8 := by
-    rw [mem_setMem_adv, read8_write8_eq]
+    rw [mem_storeMem_adv, read8_write8_eq]
   have hb0_s4 : s4.mem.read8 0x410000#64 = 0x41#8 := by
-    rw [mem_setMem_adv, read8_write8_ne _ (by decide +kernel)]; exact hb0_s3
+    rw [mem_storeMem_adv, read8_write8_ne _ (by decide +kernel)]; exact hb0_s3
   have hb1_s4 : s4.mem.read8 0x410001#64 = 0x41#8 := by
-    rw [mem_setMem_adv, read8_write8_eq]
+    rw [mem_storeMem_adv, read8_write8_eq]
   have hb0 : s7.mem.read8 pilotBufAddr = 0x41#8 := by
     rw [mem_writeReg64_adv, mem_writeReg64_adv, mem_writeReg64_adv]; exact hb0_s4
   have hb1 : s7.mem.read8 (pilotBufAddr + 1#64) = 0x41#8 := by
@@ -688,8 +704,8 @@ private def mkStreamBPrologue {inputs : ProcessInputs} {s0 : State}
         | _ + 7, hv => exact False.elim (by omega) }
   have htr1 : s1.trace = [] := (trace_writeReg64_adv s0 _ _).trans htr0
   have htr2 : s2.trace = [] := (trace_writeReg64_adv s1 _ _).trans htr1
-  have htr3 : s3.trace = [] := (trace_setMem_adv s2 _).trans htr2
-  have htr4 : s4.trace = [] := (trace_setMem_adv s3 _).trans htr3
+  have htr3 : s3.trace = [] := (trace_storeMem_adv s2 _).trans htr2
+  have htr4 : s4.trace = [] := (trace_storeMem_adv s3 _).trans htr3
   have htr5 : s5.trace = [] := (trace_writeReg64_adv s4 _ _).trans htr4
   have htr6 : s6.trace = [] := (trace_writeReg64_adv s5 _ _).trans htr5
   have htr7 : s7.trace = [] := (trace_writeReg64_adv s6 _ _).trans htr6
@@ -709,7 +725,8 @@ private def mkStreamBPrologue {inputs : ProcessInputs} {s0 : State}
     change StdoutOpen s0.fs
     rw [hp.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact stdoutOpen_initFsState _
   exact ⟨s7, chain, ⟨hrun7, hpc7, hRx7, hBuf7, hb0, hb1, hx1, hx2, hx8, hopen7,
-    AtomSep.loadState_icache_of_eq hload rfl⟩, htrAll⟩
+    AtomSep.loadState_icache_of_eq hload rfl,
+    AtomSep.loadState_pendingMovprfx_of_eq hload rfl⟩, htrAll⟩
 
 /-! ## 5. Hybrid Simulation (`ObsLag` + Sync Reset) & Refinement Theorem -/
 
@@ -727,7 +744,7 @@ private def mkStreamBPrologue {inputs : ProcessInputs} {s0 : State}
 private def StreamSimInv (s0A : State) {s0B : State} (pB : StreamBPrologue s0B)
     (k : Nat) (progA : Bool) (sA sB : State) : Prop :=
   progA = false ∧
-  ( (∃ (i : Fin 7) (sve : SveState), sA = s0A ∧
+  ( (∃ (i : Fin 7) (sve : SveState), sve.pendingMovprfx = none ∧ sA = s0A ∧
       sB = { pB.chain.states ⟨i.val, Nat.lt_succ_of_lt i.isLt⟩ with sve := sve } ∧
       k = 7 - i.val ∧ LagHolds Observer.stdio (.aheadB []) sA sB) ∨
     (k = 2 ∧ LoopReadyA sA ∧ LoopReadyB sB ∧
@@ -737,9 +754,9 @@ private def StreamSimInv (s0A : State) {s0B : State} (pB : StreamBPrologue s0B)
     (k = 0 ∧ LoopReadyA sA ∧ LoopMid2B sB ∧
       LagHolds Observer.stdio (.aheadB [.stdout 0x41#8, .stdout 0x41#8]) sA sB) )
 
-private theorem streamSim_isHybridSim {inputs : ProcessInputs} {s0A s0B : State}
+private theorem streamSim_isHybridSim {inputs : ProcessInputs} {cpu : CpuProfile} {s0A s0B : State}
     (hvalid : inputs.Valid)
-    (hLoadA : streamAImg.loadState inputs = .ok s0A)
+    (hLoadA : streamAImg.loadState inputs cpu = .ok s0A)
     (pB : StreamBPrologue s0B) :
     IsHybridSim (· < ·) Nat.lt_wfRel.wf Observer.stdio
       (StreamSimInv s0A pB) := by
@@ -747,14 +764,14 @@ private theorem streamSim_isHybridSim {inputs : ProcessInputs} {s0A s0B : State}
   refine ⟨fun _ _ h => h, ?_, ?_, ?_⟩
   · -- `noWrongB`: every reachable state of `B` in `StreamSimInv` is `.Running`.
     intro k progA sA sB ⟨_, hcase⟩
-    rcases hcase with ⟨i, _, _, rfl, _, _⟩ | ⟨_, _, hB, _⟩ | ⟨_, _, hB, _⟩ | ⟨_, _, hB, _⟩
+    rcases hcase with ⟨i, _, _, _, rfl, _, _⟩ | ⟨_, _, hB, _⟩ | ⟨_, _, hB, _⟩ | ⟨_, _, hB, _⟩
     · exact Or.inl (pB.chain.hstep i).1
     · exact Or.inl hB.run
     · exact Or.inl hB.run
     · exact Or.inl hB.run
   · -- `termMatch`: vacuous since `streamBElf` never terminates.
     intro k progA sA sB outB ⟨_, hcase⟩ hTerm
-    rcases hcase with ⟨i, _, _, rfl, _, _⟩ | ⟨_, _, hB, _⟩ | ⟨_, _, hB, _⟩ | ⟨_, _, hB, _⟩
+    rcases hcase with ⟨i, _, _, _, rfl, _, _⟩ | ⟨_, _, hB, _⟩ | ⟨_, _, hB, _⟩ | ⟨_, _, hB, _⟩
     · exact False.elim (not_terminated_of_running (pB.chain.hstep i).1 hTerm)
     · exact False.elim (not_terminated_of_running hB.run hTerm)
     · exact False.elim (not_terminated_of_running hB.run hTerm)
@@ -762,13 +779,13 @@ private theorem streamSim_isHybridSim {inputs : ProcessInputs} {s0A s0B : State}
   · -- `stepMatch`
     intro k progA sA sB hI _
     rcases hI with ⟨rfl, hcase⟩
-    rcases hcase with ⟨i, sve, rfl, rfl, rfl, hLag⟩ | ⟨rfl, hA, hB, hLag⟩ |
+    rcases hcase with ⟨i, sve, hmov, rfl, rfl, rfl, hLag⟩ | ⟨rfl, hA, hB, hLag⟩ |
         ⟨rfl, hA, hB, hLag⟩ | ⟨rfl, hA, hB, hLag⟩
     · -- Case 1: Prologue step `i < 7`.
-      have huniq := (pB.chain.hstep i).2 sve
+      have huniq := (pB.chain.hstep i).2 sve hmov
       refine ⟨⟨{ pB.chain.states ⟨i.val + 1, Nat.succ_lt_succ i.isLt⟩ with sve := sve }, huniq.1⟩, ?_⟩
       intro sB' hStep
-      obtain ⟨sve', rfl⟩ := huniq.2 sB' hStep
+      obtain ⟨sve', hmov', rfl⟩ := huniq.2 sB' hStep
       by_cases hi : i.val + 1 < 7
       · -- Branch 2 (stutter): advance `B` within prologue, `k` drops by 1.
         right
@@ -782,7 +799,7 @@ private theorem streamSim_isHybridSim {inputs : ProcessInputs} {s0A s0B : State}
           rw [pB.trEmpty ⟨i.val, Nat.lt_succ_of_lt i.isLt⟩,
               pB.trEmpty ⟨i.val + 1, Nat.succ_lt_succ i.isLt⟩]
         exact ⟨7 - (i.val + 1), false, sA, by omega, Or.inr ⟨rfl, rfl⟩,
-          rfl, Or.inl ⟨⟨i.val + 1, hi⟩, sve', rfl, rfl, rfl, hLag'⟩⟩
+          rfl, Or.inl ⟨⟨i.val + 1, hi⟩, sve', hmov', rfl, rfl, rfl, hLag'⟩⟩
       · -- Branch 1 (Sync Reset): `i = 6`, `B` enters loop header; `A` runs prologue via `StepsPlus`.
         left
         have h7 : (⟨i.val + 1, Nat.succ_lt_succ i.isLt⟩ : Fin 8) = ⟨7, by omega⟩ :=
@@ -804,7 +821,7 @@ private theorem streamSim_isHybridSim {inputs : ProcessInputs} {s0A s0B : State}
           simp only [LagHolds, List.append_nil]; exact hAlign
         have hReadyB : LoopReadyB { pB.chain.states ⟨i.val + 1, Nat.succ_lt_succ i.isLt⟩ with sve := sve' } := by
           rw [hEqB]; exact ⟨pB.ready.run, pB.ready.pc, pB.ready.rx, pB.ready.buf, pB.ready.b0, pB.ready.b1,
-            pB.ready.x1, pB.ready.x2, pB.ready.x8, pB.ready.open1, pB.ready.icache⟩
+            pB.ready.x1, pB.ready.x2, pB.ready.x8, pB.ready.open1, pB.ready.icache, hmov'⟩
         refine ⟨2, sHdrA, Or.inl hStepsA, hAlign, rfl,
           Or.inr (Or.inl ⟨rfl, hReadyA, hReadyB, hLag'⟩)⟩
     · -- Case 2: Loop Phase 0 (`k = 2`), `B` executes `movz x0, #1` -> Phase 1 (`k = 1`).
@@ -821,15 +838,15 @@ private theorem streamSim_isHybridSim {inputs : ProcessInputs} {s0A s0B : State}
     · -- Case 3: Loop Phase 1 (`k = 1`), `B` executes `svc #0` (2B write) -> Phase 2 (`k = 0`)
       -- with `ObsLag.aheadB [.stdout 0x41#8, .stdout 0x41#8]`.
       obtain ⟨huniq, hMid2, htr⟩ := streamB_step1 hB
-      refine ⟨⟨loopBStep1 sB, (huniq _).2 ⟨sB.sve, rfl, rfl⟩⟩, ?_⟩
+      refine ⟨⟨loopBStep1 sB, (huniq _).2 ⟨sB.sve, rfl, hB.pendingMovprfx, rfl⟩⟩, ?_⟩
       intro sB' hStep
-      obtain ⟨sve', _, rfl⟩ := (huniq sB').1 hStep
+      obtain ⟨sve', _, hmov', rfl⟩ := (huniq sB').1 hStep
       right
       have hLag' : LagHolds Observer.stdio (.aheadB [.stdout 0x41#8, .stdout 0x41#8])
           sA { loopBStep1 sB with sve := sve' } := by
         simpa [LagHolds, CpuState.trace] using lagHolds_aheadB_appendB hLag htr
       exact ⟨0, false, sA, by omega, Or.inr ⟨rfl, rfl⟩,
-        rfl, Or.inr (Or.inr (Or.inr ⟨rfl, hA, hMid2 sve', hLag'⟩))⟩
+        rfl, Or.inr (Or.inr (Or.inr ⟨rfl, hA, hMid2 sve' hmov', hLag'⟩))⟩
     · -- Case 4: Loop Phase 2 (`k = 0`), `B` executes `b -2` back to header; `A` runs 2 loop
       -- cycles (`StepsPlus`), draining `ObsLag.aheadB` via `lagHolds_drainB` and Sync-Resetting!
       obtain ⟨huniq, hReadyB', htrB⟩ := streamB_step2 hB
@@ -856,21 +873,22 @@ public theorem pilot2_streaming_chunking_refines :
     ElfInteractiveRefines streamBElf streamAElf ProcessInputs.Valid Observer.stdio := by
   refine elfInteractiveRefines_of_hybridSim traceMonotone_pureMem streamAImg streamBImg
     streamAElf_parse streamBElf_parse ?_
-  intro inputs hvalid
+  intro cpu _ inputs hvalid _
   have hbrkA : streamAImg.brkStart.toNat ≤ STACK_BASE_MIN := by
     rw [streamAImg_props.2.2.1]; decide +kernel
   have hbrkB : streamBImg.brkStart.toNat ≤ STACK_BASE_MIN := by
     rw [streamBImg_props.2.2.1]; decide +kernel
   obtain ⟨s0A, hLoadA, _, _, _, _, _, _, hTrA, _, _⟩ :=
-    pilot_load_ok streamAImg_props.1 hbrkA hvalid
+    pilot_load_ok streamAImg_props.1 hbrkA hvalid cpu
   refine ⟨s0A, hLoadA, 0, trivial, fun mB _ => ?_⟩
   have hvalidB := withPhysMem_valid hvalid mB
   obtain ⟨s0B, hLoadB, _, _, _, _, _, _, hTrB, _, _⟩ :=
-    pilot_load_ok streamBImg_props.1 hbrkB hvalidB
+    pilot_load_ok streamBImg_props.1 hbrkB hvalidB cpu
   let pB := mkStreamBPrologue hvalidB hLoadB
   have hSim := streamSim_isHybridSim hvalid hLoadA pB
   have hInit : StreamSimInv s0A pB 7 false s0A s0B := by
-    refine ⟨rfl, Or.inl ⟨⟨0, by omega⟩, s0B.sve, rfl, by rw [pB.chain.h0], rfl, ?_⟩⟩
+    refine ⟨rfl, Or.inl ⟨⟨0, by omega⟩, s0B.sve,
+      AtomSep.loadState_pendingMovprfx_of_eq hLoadB rfl, rfl, by rw [pB.chain.h0], rfl, ?_⟩⟩
     simp only [LagHolds, List.append_nil, hTrA, hTrB]
   have hNoW : ∀ tr, ¬ HasBehavior Observer.stdio s0B (.wrong tr) :=
     (hasBehavior_refines_of_hybridSim traceMonotone_pureMem hSim hInit).1
@@ -895,7 +913,8 @@ private theorem streamBLoopHdr_props {sHdr : State} (h0 : LoopReadyB sHdr)
       obtain ⟨hR, hTr⟩ := ih
       obtain ⟨_, hM1, htr1⟩ := streamB_step0 hR
       obtain ⟨_, hM2, htr2⟩ := streamB_step1 hM1
-      obtain ⟨_, hR', htr3⟩ := streamB_step2 (hM2 (loopBStep1 (loopBStep0 (streamBLoopHdr sHdr n))).sve)
+      obtain ⟨_, hR', htr3⟩ := streamB_step2
+        (hM2 (loopBStep1 (loopBStep0 (streamBLoopHdr sHdr n))).sve hM1.pendingMovprfx)
       refine ⟨hR', ?_⟩
       change Observer.stdio.projectTrace (loopBStep2 _).trace = _
       rw [htr3, htr2, htr1, hTr]
@@ -946,9 +965,11 @@ public theorem pilot2_streamB_reacts_nonvacuous :
     have hHdrTr : Observer.stdio.projectTrace ({ pB.sHdr with sve := s0B.sve } : State).trace = [] := by
       change Observer.stdio.projectTrace pB.sHdr.trace = []
       rw [← pB.chain.hf, pB.trEmpty ⟨7, by omega⟩]; rfl
+    have hmov0B : s0B.sve.pendingMovprfx = none :=
+      AtomSep.loadState_pendingMovprfx_of_eq hLoadB rfl
     have hReadyHdr : LoopReadyB { pB.sHdr with sve := s0B.sve } :=
       ⟨pB.ready.run, pB.ready.pc, pB.ready.rx, pB.ready.buf, pB.ready.b0, pB.ready.b1,
-        pB.ready.x1, pB.ready.x2, pB.ready.x8, pB.ready.open1, pB.ready.icache⟩
+        pB.ready.x1, pB.ready.x2, pB.ready.x8, pB.ready.open1, pB.ready.icache, hmov0B⟩
     have hLoop := streamBLoopHdr_props hReadyHdr hHdrTr
     refine ⟨streamBRun pB, ?_, ?_, ?_, ?_⟩
     · -- `run 0 = s0B`
@@ -960,13 +981,13 @@ public theorem pilot2_streamB_reacts_nonvacuous :
       · have h7 : n < 7 := by omega
         have h7' : n + 1 < 7 := by omega
         simp only [streamBRun, h7, h7', ↓reduceDIte]
-        exact ((pB.chain.hstep ⟨n, h7⟩).2 s0B.sve).1
+        exact ((pB.chain.hstep ⟨n, h7⟩).2 s0B.sve hmov0B).1
       · by_cases hEq6 : n = 6
         · subst hEq6
           rw [streamBRun_loop0 pB 7 (by omega) (by omega)]
           simp only [streamBRun, show (6 : Nat) < 7 by omega, ↓reduceDIte,
             Nat.sub_self, Nat.zero_div, streamBLoopHdr]
-          have hstep := ((pB.chain.hstep ⟨6, by omega⟩).2 s0B.sve).1
+          have hstep := ((pB.chain.hstep ⟨6, by omega⟩).2 s0B.sve hmov0B).1
           rw [pB.chain.hf] at hstep
           exact hstep
         · have hge : ¬ (n < 7) := by omega
@@ -981,13 +1002,15 @@ public theorem pilot2_streamB_reacts_nonvacuous :
             have hdiv' : (n + 1 - 7) / 3 = (n - 7) / 3 := by omega
             rw [streamBRun_loop1 pB n hge h1, streamBRun_loop2 pB (n + 1) hge' hmod', hdiv']
             have hM1 := (streamB_step0 (hLoop ((n - 7) / 3)).1).2.1
-            exact ((streamB_step1 hM1).1 _).2 ⟨_, rfl, rfl⟩
+            exact ((streamB_step1 hM1).1 _).2 ⟨_, rfl, hM1.pendingMovprfx, rfl⟩
           · have hmod' : (n + 1 - 7) % 3 = 0 := by omega
             have hdiv' : (n + 1 - 7) / 3 = (n - 7) / 3 + 1 := by omega
             rw [streamBRun_loop2 pB n hge h2, streamBRun_loop0 pB (n + 1) hge' hmod', hdiv']
             dsimp only [streamBLoopHdr]
             have hM1 := (streamB_step0 (hLoop ((n - 7) / 3)).1).2.1
-            have hM2 := (streamB_step1 hM1).2.1 (loopBStep1 (loopBStep0 (streamBLoopHdr { pB.sHdr with sve := s0B.sve } ((n - 7) / 3)))).sve
+            have hM2 := (streamB_step1 hM1).2.1
+              (loopBStep1 (loopBStep0 (streamBLoopHdr { pB.sHdr with sve := s0B.sve } ((n - 7) / 3)))).sve
+              hM1.pendingMovprfx
             exact ((streamB_step2 hM2).1 _).2 rfl
     · -- Prefix agreement with `fun _ => .stdout 0x41#8` at every step `n`.
       intro n

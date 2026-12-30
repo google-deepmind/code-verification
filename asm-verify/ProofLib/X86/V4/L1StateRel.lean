@@ -52,6 +52,7 @@ open scoped X86.SepNotation
   | .gpr r => r.toNat
   | .xmm x => 16 + x.toNat
   | .flag f => 32 + x86FlagIdx f
+  | .ymmHi x => 39 + x.toNat
 
 theorem x86LocIdx_inj {a b : X86Loc} (h : x86LocIdx a = x86LocIdx b) : a = b := by
   have hr : ∀ r : X86.Reg64, r.toNat < 16 := fun r => by cases r <;> decide
@@ -61,12 +62,19 @@ theorem x86LocIdx_inj {a b : X86Loc} (h : x86LocIdx a = x86LocIdx b) : a = b := 
   · rename_i r1 r2; cases r1 <;> cases r2 <;> simp_all [x86LocIdx, X86.Reg64.toNat]
   · rename_i r x; have := hr r; have := hx x; simp [x86LocIdx] at h; omega
   · rename_i r f; have := hr r; have := hf f; simp [x86LocIdx] at h; omega
+  · rename_i r x; have := hr r; have := hx x; simp [x86LocIdx] at h; omega
   · rename_i x r; have := hr r; have := hx x; simp [x86LocIdx] at h; omega
   · rename_i x1 x2; cases x1 <;> cases x2 <;> simp_all [x86LocIdx, X86.XmmReg.toNat]
   · rename_i x f; have := hx x; have := hf f; simp [x86LocIdx] at h; omega
+  · rename_i x1 x2; have := hx x1; have := hx x2; simp [x86LocIdx] at h; omega
   · rename_i f r; have := hr r; have := hf f; simp [x86LocIdx] at h; omega
   · rename_i f x; have := hx x; have := hf f; simp [x86LocIdx] at h; omega
   · rename_i f1 f2; cases f1 <;> cases f2 <;> simp_all [x86LocIdx, x86FlagIdx]
+  · rename_i f x; have := hf f; have := hx x; simp [x86LocIdx] at h; omega
+  · rename_i x r; have := hx x; have := hr r; simp [x86LocIdx] at h; omega
+  · rename_i x1 x2; have := hx x1; have := hx x2; simp [x86LocIdx] at h; omega
+  · rename_i x f; have := hx x; have := hf f; simp [x86LocIdx] at h; omega
+  · rename_i x1 x2; cases x1 <;> cases x2 <;> simp_all [x86LocIdx, X86.XmmReg.toNat]
 
 /-- Exposed kernel-reducible `DecidableEq X86Loc` (avoids non-exposed `deriving DecidableEq`
     across `module` boundaries). -/
@@ -77,7 +85,7 @@ theorem x86LocIdx_inj {a b : X86Loc} (h : x86LocIdx a = x86LocIdx b) : a = b := 
 abbrev X86LocMap := X86Loc → Option VarId
 
 @[expose] def x86LocValTy : X86Loc → Ty
-  | .gpr _ => .int .w64 | .xmm _ => .v128 | .flag _ => .bool
+  | .gpr _ => .int .w64 | .xmm _ => .v128 | .flag _ => .bool | .ymmHi _ => .v128
 
 /-- Project one architectural location from a concrete `X86Regs` bank into a V4 `Val`. -/
 @[expose] def x86LocEnv (rb : X86Regs) : X86Loc → Val
@@ -86,9 +94,10 @@ abbrev X86LocMap := X86Loc → Option VarId
   | .flag .af => .bool rb.rflags.af | .flag .zf => .bool rb.rflags.zf
   | .flag .sf => .bool rb.rflags.sf | .flag .of => .bool rb.rflags.of
   | .flag .df => .bool rb.rflags.df
+  | .ymmHi x => .v128 (rb.readYmmHi x)
 
 theorem x86LocEnv_ty (rb : X86Regs) (l : X86Loc) : (x86LocEnv rb l).ty = x86LocValTy l := by
-  cases l with | gpr _ => rfl | xmm _ => rfl | flag f => cases f <;> rfl
+  cases l with | gpr _ => rfl | xmm _ => rfl | flag f => cases f <;> rfl | ymmHi _ => rfl
 
 /-- Bundled L1 tracking state pairing `locMap`, SSA stack `env`, and `X86Regs`. -/
 structure X86LocState where
@@ -110,6 +119,7 @@ theorem x86LocEnv_ofState (s : X86.State) (l : X86Loc) :
   | gpr _ => rfl
   | xmm _ => rfl
   | flag f => cases f <;> rfl
+  | ymmHi _ => rfl
 
 /-- Adapter converting an association-list `ProofLib.V4.L1.LocMap X86Loc` into a functional `X86LocMap`. -/
 @[expose] def x86LocMapOf (m : ProofLib.V4.L1.LocMap X86Loc) : X86LocMap :=
@@ -147,6 +157,8 @@ theorem x86EnvAgrees_lookup_gpr {locMap : X86LocMap} {env : List Val} {rb : X86R
     (h : x86EnvAgrees locMap env rb) {r : X86.Reg64} {v : VarId} (hl : locMap (.gpr r) = some v) : envGet env v = .int .w64 (rb.readReg64 r) := h (.gpr r) v hl
 theorem x86EnvAgrees_lookup_xmm {locMap : X86LocMap} {env : List Val} {rb : X86Regs}
     (h : x86EnvAgrees locMap env rb) {x : X86.XmmReg} {v : VarId} (hl : locMap (.xmm x) = some v) : envGet env v = .v128 (rb.readXmm x) := h (.xmm x) v hl
+theorem x86EnvAgrees_lookup_ymmHi {locMap : X86LocMap} {env : List Val} {rb : X86Regs}
+    (h : x86EnvAgrees locMap env rb) {x : X86.XmmReg} {v : VarId} (hl : locMap (.ymmHi x) = some v) : envGet env v = .v128 (rb.readYmmHi x) := h (.ymmHi x) v hl
 theorem x86EnvAgrees_push_unused {locMap : X86LocMap} {env : List Val} {rb : X86Regs}
     (h : x86EnvAgrees locMap env rb) (x : Val) : x86EnvAgrees (shiftLocMap 1 locMap) (x :: env) rb := by
   intro l v hv; simp only [shiftLocMap, Option.map_eq_some_iff] at hv; rcases hv with ⟨v0, hv0, rfl⟩; exact h l v0 hv0
@@ -211,18 +223,32 @@ theorem x86EnvAgrees_pushBind {locMap : X86LocMap} {env : List Val} {rb rb' : X8
   | .cf => uf.cf | .pf => uf.pf | .af => uf.af | .zf => uf.zf | .sf => uf.sf | .of => uf.of | .df => false
 
 @[expose] def agreeExceptPreservesLoc (ug : BitVec 16) (uf : X86.RFlagsMask) : X86Loc → Bool
-  | .gpr r => !ug.getLsbD r.toNat | .xmm _ => true | .flag f => !rflagsMaskKills uf f
+  | .gpr r => !ug.getLsbD r.toNat | .xmm _ => true | .flag f => !rflagsMaskKills uf f | .ymmHi _ => true
 
 theorem x86LocEnv_eq_of_agreeExcept {ug : BitVec 16} {uf : X86.RFlagsMask}
     {rb1 rb2 : X86Regs} (h : X86Regs.agreeExcept ug uf rb1 rb2)
     {l : X86Loc} (hp : agreeExceptPreservesLoc ug uf l = true) : x86LocEnv rb2 l = x86LocEnv rb1 l := by
-  rcases h with ⟨hr, hxm, ⟨hcf, hpf, haf, hzf, hsf, hof, hdf⟩, _⟩
+  rcases h with ⟨hr, hxm, ⟨hcf, hpf, haf, hzf, hsf, hof, hdf⟩, _, hvh⟩
   cases l with
   | gpr r => simp only [agreeExceptPreservesLoc, Bool.not_eq_true'] at hp; simp only [x86LocEnv, X86Regs.readReg64, (hr r hp).symm]
   | xmm x => simp only [x86LocEnv, X86Regs.readXmm, hxm]
   | flag f =>
       cases f <;> simp only [agreeExceptPreservesLoc, rflagsMaskKills, Bool.not_eq_true'] at hp <;> simp only [x86LocEnv]
       all_goals first | rw [← hcf hp] | rw [← hpf hp] | rw [← haf hp] | rw [← hzf hp] | rw [← hsf hp] | rw [← hof hp] | rw [← hdf]
+  | ymmHi x => simp only [x86LocEnv, X86Regs.readYmmHi, hvh]
+
+/-- Optional persistent CPU-profile ownership resource matching `X86CallCfg.cpu`:
+    `none` reduces definitionally to `X86.emp` (zero overhead for baseline callers),
+    while `some c` holds persistent `X86.cpuOwn c`. -/
+@[expose] def cpuRes : Option X86.CpuProfile → X86.SepProp
+  | none => X86.emp
+  | some c => X86.cpuOwn c
+
+instance sepPersistent_cpuRes (cpu : Option X86.CpuProfile) :
+    X86.SepPersistent (cpuRes cpu) := by
+  cases cpu with
+  | none => exact X86.sepPersistent_emp
+  | some c => exact X86.sepPersistent_cpuOwn c
 
 /-! ## 2. Separation-Logic State Relation (`x86EnvMatch`, `x86StateRel`) -/
 
@@ -329,6 +355,16 @@ theorem l1Step_frame {A : V4Arch X86.SepProp} {ctx : X86L1Ctx A} {codeCtx : X86.
   rw [X86.sepConj_assoc]; refine X86.sepConj_mono_right codeCtx ?_
   rw [X86.sepExists_sepConj_left]; refine X86.sepExists_mono fun rb' => ?_
   rw [X86.sepExists_sepConj_left]; exact X86.sepExists_mono fun env' => by unfold x86StateRel; sep_perm
+
+theorem l1Step_frame_codeCtx {A : V4Arch X86.SepProp} {ctx : X86L1Ctx A}
+    {codeCtx extra : X86.SepProp} {pc : BitVec 64}
+    {preGuard : X86Regs → List Val → Prop}
+    {pcPost : BitVec 64 → X86Regs → List Val → Prop}
+    {locMap locMap' : X86LocMap} {ops : List Op}
+    (h : X86L1StepSimG ctx codeCtx pc preGuard pcPost locMap locMap' ops) :
+    X86L1StepSimG ctx (codeCtx ∗ extra) pc preGuard pcPost locMap locMap' ops := by
+  intro rb env k hg
+  exact X86.Reaches.conseq (by sep_perm) (fun _ => by sep_perm) (X86.Reaches.frame extra (h rb env k hg))
 
 theorem l1Step_cons {A : V4Arch X86.SepProp} {ctx : X86L1Ctx A} {codeCtx : X86.SepProp}
     {pc midPc : BitVec 64} {preGuard : X86Regs → List Val → Prop}

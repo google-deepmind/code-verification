@@ -19,6 +19,7 @@ public import LibsignalBinary.Proofs.Cli.SpqrSendOwn -- proof-setup: allow-publi
 public import LibsignalBinary.Proofs.Cli.SpqrSendExtDeps -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.SpqrSendVDecBase -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Cli.SpqrSendDropBase
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # VDec Proof of Inlined `PqRatchetState` Drop & Send Result Packing (`Cli.SpqrSendVDecStateDrop`)
@@ -34,6 +35,7 @@ set_option autoImplicit false
 public section
 
 namespace LibsignalBinary.Proofs.Cli.SpqrSendVDecStateDrop
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64
 open Arm64.Process (ProcessOutcome)

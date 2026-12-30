@@ -86,7 +86,8 @@ private theorem arm64AtomFnSpecTailCall_core
       (regsOwn rb2 ∗ StackBelow rb0.sp cap ∗
         tailPost (readCallConvRets cc rb2) ∗ arm64TpidrOwnOpt useTpidr tp ∗ frameRes) ⊢ cont pc')
     (hTailUnwind : ∀ pc' : BitVec 64,
-      (StackBelow rb0.sp cap ∗ tailUnwind pc' ∗ arm64TpidrOwnOpt useTpidr tp ∗ frameRes) ⊢ cont pc') :
+      (StackBelow rb0.sp cap ∗ tailUnwind pc' ∗ arm64TpidrOwnOpt useTpidr tp ∗ frameRes) ⊢ cont pc')
+    (hcpu : AtomSep.instrSupportedBy .baseline insn = true := by rfl) :
     (arm64DecodedAt pc insn ∗
       effErased ∗ arm64ModeCtx .erased ∗
       UnwindFnSpecAt ⟨onExit, tailUnwind⟩ dest (V4CallSpec.toCallSpec sig spec) ∗
@@ -149,7 +150,7 @@ private theorem arm64AtomFnSpecTailCall_core
     exact hCL hArgsChk
   have hStepB := arm64_step_pure_erased_wp_opt useTpidr (onExit := fun out _ => onExit out)
     (pc := pc) (nextPc := dest) (insn := insn) (s := s) (rb' := rb1) (tr := tr)
-    hEval hZero hDit
+    hEval hZero hDit (hcpu := hcpu)
   simp only [arm64L0MachineOpt_ditCtx_erased, arm64L0MachineOpt_leakRes_erased] at hStepB
   have hCallWp :
       (effErased ∗
@@ -300,7 +301,8 @@ private theorem arm64AtomGoTailCall_core
     (hTailPost : ∀ (pc' : BitVec 64) (rb2 : MachineRegs),
       pc' = rb0.x30 → CalleeSavedPreservedFor .goInternal rb0 rb2 →
       (regsOwn rb2 ∗ StackBelow (rb0.sp - 8#64) tailCap ∗
-        tailPost (readCallConvRets cc rb2) ∗ arm64TpidrOwnOpt useTpidr tp) ⊢ cont pc') :
+        tailPost (readCallConvRets cc rb2) ∗ arm64TpidrOwnOpt useTpidr tp) ⊢ cont pc')
+    (hcpu : AtomSep.instrSupportedBy .baseline insn = true := by rfl) :
     (arm64DecodedAt pc insn ∗
       effErased ∗ arm64ModeCtx .erased ∗ ctx ∗
       arm64StateOwnOpt useTpidr s ∗
@@ -352,7 +354,7 @@ private theorem arm64AtomGoTailCall_core
     exact hCL hArgsChk
   have hStepB := arm64_step_pure_erased_wp_opt useTpidr (onExit := fun out _ => onExit out)
     (pc := pc) (nextPc := dest) (insn := insn) (s := s) (rb' := rb1) (tr := tr)
-    hEval hZero hDit
+    hEval hZero hDit (hcpu := hcpu)
   simp only [arm64L0MachineOpt_ditCtx_erased, arm64L0MachineOpt_leakRes_erased] at hStepB
   have hCallWp :
       (effErased ∗ ctx ∗ regsOwn rb1 ∗
@@ -697,6 +699,7 @@ private theorem step_atom_adrpAdd_second {onExit : AsmCore.Process.ProcessOutcom
       AtomSep.Pure.pageOf_add_lo12Of _
     rw [hw1_rd, hw1_rn, hsp_gpr, ← hzr_gpr, hrdPage, hsum] at hev1
     exact Reaches.step_pure_in_ctx hcode1 halign_pc hdec1 hev1
+      (hcpu := by rw [Option.some.inj (hdec1.symm.trans (decode_addLo12Word hw1_hdr))]; rfl)
       (Reaches.mono_pre (hdrop _) hcont)
   · -- Linker-relaxed `ADR`
     rw [hpc_eq] at hwElf1 hrange
@@ -731,6 +734,7 @@ private theorem step_atom_adrpAdd_second {onExit : AsmCore.Process.ProcessOutcom
     rcases decode_adrWord_eval (pc := pc) (target := t) rb hAdrHdr hrange with ⟨inst1, hdec1, hev1⟩
     rw [hAdrRd] at hev1
     exact Reaches.step_pure_in_ctx hcode1 halign_pc hdec1 hev1
+      (hcpu := by rw [Option.some.inj (hdec1.symm.trans (decode_adrWord hAdrHdr hrange))]; rfl)
       (Reaches.mono_pre (hdrop _) hcont)
 
 public section
@@ -2947,7 +2951,9 @@ theorem checkArm64AtomTailBr_step
       ∃ (indStack : Nat) (sig : CallSig),
         indStack ≤ (if desc.isTail then hints.frameSize + maxCalleeStack else maxCalleeStack) ∧
         callConvToCallSig? calleeCc indStack desc.flavor = some sig ∧
-        (ctx ⊢ UnwindFnSpecAt ⟨onExit, callUnwind⟩ targetPc (V4CallSpec.toCallSpec sig spec)))
+        (ctx ⊢ UnwindFnSpecAt ⟨onExit, callUnwind⟩ targetPc
+          (if desc.isTail then V4CallSpec.toCallSpec sig spec
+           else V4CallSpec.toCallSpecAtSp sig (rb0.sp - BitVec.ofNat 64 hints.frameSize) spec)))
     (hCallsInd : ∀ (desc : Arm64IndCallDesc) (calleeCc : CallConv Arm64Loc)
         (sig : CallSig) (fnPtr : BitVec 64) (spec : V4CallSpec SepProp),
       desc ∈ hints.indCallees →
@@ -3068,7 +3074,7 @@ theorem checkArm64AtomTailBr_step
           obtain ⟨indStack, sig, hNeedLe, hSig, hFnSpecDest⟩ :=
             hIndCalls desc calleeCc targetPc spec hDescMem (by rw [hCcIdEq]; exact hCc)
               (by rw [hCcIdEq]; exact hEnvCall)
-          simp only [hIsTail, ↓reduceIte] at hNeedLe
+          simp only [hIsTail, ↓reduceIte] at hNeedLe hFnSpecDest
           exact ⟨indStack, sig, hNeedLe, hSig, hFnSpecDest⟩
       | none =>
         simp only [hFind] at hChk
@@ -3428,7 +3434,7 @@ theorem checkArm64SegmentNoNonStopExitAux_getElem? :
       checkArm64SegmentNoNonStopExitAux hs bs = true →
       ∀ (i : Nat) (h : Arm64AtomBlockHint) (b : V4Block),
         hs[i]? = some h → bs[i]? = some b → h.dead = false → h.stop = false →
-        (match b.term with | .br _ _ | .condBr _ _ _ _ _ | .unreachable => True | _ => False)
+        (match b.term with | .br _ _ | .condBr _ _ _ _ _ | .switch _ _ _ | .unreachable => True | _ => False)
   | [], [], _, _, _, _, hh, _, _, _ => by simp at hh
   | [], _ :: _, hChk, _, _, _, _, _, _, _ => by simp [checkArm64SegmentNoNonStopExitAux] at hChk
   | _ :: _, [], hChk, _, _, _, _, _, _, _ => by simp [checkArm64SegmentNoNonStopExitAux] at hChk

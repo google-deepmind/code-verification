@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Upper
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.RustStd.Proofs.Rt.LangStartV4
 public import VerifiedLibraries.RustStd.Proofs.Rt.LangStartInit
 public import VerifiedLibraries.RustStd.Proofs.Rt.LangStartCleanup
@@ -19,9 +19,8 @@ public import VerifiedLibraries.MuslRust.Proofs.Leaves.Sigaction
 public import VerifiedLibraries.MuslRust.Proofs.Contracts
 public import VerifiedLibraries.RustStd.Proofs.Sync.Once
 public import VerifiedLibraries.RustStd.Proofs.CcTable
-import ProofLib.Core.V4.Tactics
 import VerifiedLibraries.RustStd.Generated.RustStdAtoms
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Builtins.Cas8Relax
 import VerifiedLibraries.RustStd.Proofs.Builtins.Cas8Acq
 import VerifiedLibraries.RustStd.Proofs.Rt.LangStartV4WpInit

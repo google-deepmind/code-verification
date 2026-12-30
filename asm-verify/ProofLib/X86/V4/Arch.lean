@@ -143,6 +143,7 @@ inductive X86Loc where
   | gpr (r : X86.Reg64)
   | xmm (x : X86.XmmReg)
   | flag (f : X86Flag)
+  | ymmHi (x : X86.XmmReg)
   deriving DecidableEq, Repr, Inhabited
 
 instance : BEq X86Loc where
@@ -150,12 +151,14 @@ instance : BEq X86Loc where
     | .gpr a, .gpr b => a.toNat == b.toNat
     | .xmm a, .xmm b => a.toNat == b.toNat
     | .flag a, .flag b => a == b
+    | .ymmHi a, .ymmHi b => a.toNat == b.toNat
     | _, _ => false
 
-/-- Per-call runtime configuration for x86-64 V4 execution (`FS` TLS base, MXCSR). -/
+/-- Per-call runtime configuration for x86-64 V4 execution (`FS` TLS base, MXCSR, optional CPU feature profile). -/
 structure X86CallCfg where
   tlsBase : BitVec 64 := 0#64
   mxcsr : BitVec 32 := X86.mxcsrDefault
+  cpu : Option X86.CpuProfile := none
   deriving DecidableEq, Repr, Inhabited
 
 /-- Read one architectural location from real `X86.State` into a V4 `Val`. -/
@@ -169,6 +172,7 @@ structure X86CallCfg where
   | .flag .sf => .bool s.rflags.sf
   | .flag .of => .bool s.rflags.of
   | .flag .df => .bool s.rflags.df
+  | .ymmHi x => .v128 ((s.vecHi.getHi16 x).extractLsb' 0 128)
 
 /-- Write one `(loc, val)` update into real `X86.State`. -/
 @[expose] def x86WriteOneLoc (s : X86.State) (loc : X86Loc) (v : Val) : X86.State :=
@@ -182,6 +186,7 @@ structure X86CallCfg where
   | .flag .sf => s.setRFlags { s.rflags with sf := v.asBool }
   | .flag .of => s.setRFlags { s.rflags with of := v.asBool }
   | .flag .df => s.setRFlags { s.rflags with df := v.asBool }
+  | .ymmHi x => { s with vecHi := s.vecHi.setHi16 x (v.as128.zeroExtend 384) }
 
 /-- Apply an ordered list of architectural location updates to real `X86.State`. -/
 @[expose] def x86WriteLocs (s : X86.State) (updates : List (X86Loc × Val)) : X86.State :=
@@ -262,8 +267,9 @@ theorem x86CallConvTable_wf : x86CallConvTable.wf := by
 /-- Pure-island `RawId` for scalar floating-point `addsd xmm, xmm` (`.varTime`, fail-closed). -/
 @[expose] def rawAddsd : RawId := 2
 
-/-- Pure-island `RawId`s for constant-time SSE2 integer SIMD and lane conversions (aligned 1-to-1
-    with the canonical x86-64 `X86RawId` table). -/
+/-- Pure-island `RawId`s for constant-time SSE2/SSSE3 integer SIMD and lane conversions (aligned
+    1-to-1 with the canonical x86-64 `X86RawId` table). -/
+@[expose] def rawSsePshufb     : RawId := 11
 @[expose] def rawSsePand       : RawId := 12
 @[expose] def rawSsePor        : RawId := 13
 @[expose] def rawZext64ToV128  : RawId := 22
@@ -326,18 +332,38 @@ theorem x86CallConvTable_wf : x86CallConvTable.wf := by
 @[expose] def rawRcl           : RawId := 109
 @[expose] def rawRcr           : RawId := 110
 
+/-- Pure-island `RawId`s for constant-time SSE2-ext/SSSE3/AVX2 packed integer, blend, broadcast,
+    permute, and test operations (`.ditSafe`, aligned 1-to-1 with `X86RawId::Pmulhuw..=AvxVptest256`). -/
+@[expose] def rawSsePmulhuw    : RawId := 111
+@[expose] def rawSsePmullw     : RawId := 112
+@[expose] def rawSsePsubusb    : RawId := 113
+@[expose] def rawSsePmaddubsw  : RawId := 114
+@[expose] def rawSsePmaddwd    : RawId := 115
+@[expose] def rawSsePblendw    : RawId := 116
+@[expose] def rawSsePblendd    : RawId := 117
+@[expose] def rawBroadcastB    : RawId := 118
+@[expose] def rawBroadcastW    : RawId := 119
+@[expose] def rawBroadcastD    : RawId := 120
+@[expose] def rawAvxVpermd     : RawId := 121
+@[expose] def rawAvxVpermq     : RawId := 122
+@[expose] def rawAvxVptest256  : RawId := 123
+
 /-- Static `(RawEffect × RawTiming × List Ty)` metadata table covering all three `RawTiming` classes
-    plus constant-time SSE2 integer SIMD, `.leakInputs` register-count SSE shifts, and `.varTime`
-    `RCL`/`RCR` islands. -/
+    plus constant-time SSE2/SSSE3/AVX2 integer SIMD, `.leakInputs` register-count SSE shifts, and
+    `.varTime` `RCL`/`RCR` islands. -/
 @[expose] def x86RawTable : RawId → Option (RawEffect × RawTiming × List Ty)
-  | 0 | 12 | 13 | 22 | 24
+  | 0 | 11 | 12 | 13 | 22 | 24
   | 25 | 26 | 27 | 28 | 29 | 30
   | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39
   | 40 | 41 | 42
   | 45 | 46 | 47 | 48 | 49 | 50 | 51 | 52
   | 53 | 54 | 55
-  | 56 | 57 | 58 | 59 | 60 | 61 | 62 | 63 | 64 | 65 => some (.pureDet, .ditSafe, [.v128])
+  | 56 | 57 | 58 | 59 | 60 | 61 | 62 | 63 | 64 | 65
+  | 111 | 112 | 113 | 114 | 115 | 116 | 117 | 118 | 119 | 120 =>
+      some (.pureDet, .ditSafe, [.v128])
   | 23 | 31 => some (.pureDet, .ditSafe, [.int .w64])
+  | 121 | 122 => some (.pureDet, .ditSafe, [.v128, .v128])
+  | 123 => some (.pureDet, .ditSafe, [.bool, .bool])
   | 1 => some (.pureUndef, .leakInputs, [.int .w64, .bool, .bool, .bool, .bool, .bool, .bool])
   | 99 | 100 | 101 | 102 | 103 | 104 | 105 | 106 | 107 | 108 =>
       some (.pureDet, .leakInputs, [.v128])
@@ -352,6 +378,7 @@ theorem x86CallConvTable_wf : x86CallConvTable.wf := by
   | .xmm _ => true
   | .flag .df => false
   | .flag _ => true
+  | .ymmHi _ => true
 
 /-- Pure-island eligibility check across a list of `X86Loc` locations. -/
 @[expose] def x86EligibleLocs (locs : List X86Loc) : Bool :=
@@ -392,6 +419,7 @@ theorem x86CallConvTable_wf : x86CallConvTable.wf := by
       let b := (argAt ins 1).as128.extractLsb' 0 64
       let (res, _) := X86.addsd a b (X86.FpRoundMode.ofMxcsr cfg.mxcsr)
       outs = [.v128 (X86.mergeLow64 old res)]
+  | 11 => outs = [.v128 (X86.computePackedIntExt .pshufb (argAt ins 0).as128 (argAt ins 1).as128)]
   | 12 => outs = [.v128 ((argAt ins 0).as128 &&& (argAt ins 1).as128)]
   | 13 => outs = [.v128 ((argAt ins 0).as128 ||| (argAt ins 1).as128)]
   | 22 => outs = [.v128 ((argAt ins 0).as64.zeroExtend 128)]
@@ -472,6 +500,34 @@ theorem x86CallConvTable_wf : x86CallConvTable.wf := by
         (cnt == 0 → of' = of0) ∧
         (cnt == 1 → of' = (res.getLsbD (w - 1) != res.getLsbD (w - 2))) ∧
         outs = [.int .w64 res, .bool cf', .bool of']
+  | 111 => outs = [.v128 (X86.computePackedIntExt .pmulhuw (argAt ins 0).as128 (argAt ins 1).as128)]
+  | 112 => outs = [.v128 (X86.computePackedIntExt .pmullw (argAt ins 0).as128 (argAt ins 1).as128)]
+  | 113 => outs = [.v128 (X86.computePackedIntExt .psubusb (argAt ins 0).as128 (argAt ins 1).as128)]
+  | 114 => outs = [.v128 (X86.computePackedIntExt .pmaddubsw (argAt ins 0).as128 (argAt ins 1).as128)]
+  | 115 => outs = [.v128 (X86.computePackedIntExt .pmaddwd (argAt ins 0).as128 (argAt ins 1).as128)]
+  | 116 => outs = [.v128 (X86.computeBlendImm128 .pblendw (argAt ins 0).as128 (argAt ins 1).as128 ((argAt ins 2).as64.truncate 8))]
+  | 117 => outs = [.v128 (X86.computeBlendImm128 .blendps (argAt ins 0).as128 (argAt ins 1).as128 ((argAt ins 2).as64.truncate 8))]
+  | 118 => outs = [.v128 (X86.packLanes 8 (fun _ => (argAt ins 0).as64.truncate 8) 16 0#128)]
+  | 119 => outs = [.v128 (X86.packLanes 16 (fun _ => (argAt ins 0).as64.truncate 16) 8 0#128)]
+  | 120 => outs = [.v128 (X86.packLanes 32 (fun _ => (argAt ins 0).as64.truncate 32) 4 0#128)]
+  | 121 =>
+      let a : BitVec 256 := (argAt ins 1).as128 ++ (argAt ins 0).as128
+      let b : BitVec 256 := (argAt ins 3).as128 ++ (argAt ins 2).as128
+      let res : BitVec 256 := X86.packLanes256 32 (fun i =>
+        let idx := (X86.ymmLane a 32 i &&& 7#32).toNat
+        X86.ymmLane b 32 idx) 8 0#256
+      outs = [.v128 (res.extractLsb' 0 128), .v128 (res.extractLsb' 128 128)]
+  | 122 =>
+      let b : BitVec 256 := (argAt ins 1).as128 ++ (argAt ins 0).as128
+      let imm : BitVec 8 := (argAt ins 2).as64.truncate 8
+      let res : BitVec 256 := X86.packLanes256 64 (fun i =>
+        let idx := ((imm >>> (2 * i)) &&& 3#8).toNat
+        X86.ymmLane b 64 idx) 4 0#256
+      outs = [.v128 (res.extractLsb' 0 128), .v128 (res.extractLsb' 128 128)]
+  | 123 =>
+      let a : BitVec 256 := (argAt ins 1).as128 ++ (argAt ins 0).as128
+      let b : BitVec 256 := (argAt ins 3).as128 ++ (argAt ins 2).as128
+      outs = [.bool ((a &&& b) == 0#256), .bool (((~~~a) &&& b) == 0#256)]
   | _ => False
 
 /-- Typing soundness of `x86RawRel` against `x86RawTable` for every registered `RawId`. -/
@@ -497,13 +553,15 @@ theorem x86RawRel_tys_of_table (cfg : X86CallCfg) (r : RawId) (ins outs : List V
 @[expose] def x86Step (cfg : X86CallCfg) (insn : X86.Instr) (s s' : X86.State)
     (effs : List (AsmCore.Effect X86.X86DivW)) : Prop :=
   s.mxcsr = cfg.mxcsr ∧
+  X86.mxcsrModeSupported s.mxcsr = true ∧
   s'.mxcsr = s.mxcsr ∧
   (X86.execInstPure insn 0 s).Agrees s' ∧
   effs = .pc s.rip :: X86.instEffects s s' insn 0
 
-private theorem regFile_eq_of_agreeExcept_zero {rf1 rf2 : X86.RegFile}
-    (h : X86.RegFile.agreeExcept 0#16 rf1 rf2) : rf2 = rf1 := by
-  have h0 : ∀ r : X86.Reg64, rf2.get r = rf1.get r := fun r => (h r (by simp)).symm
+private theorem regFile_eq_of_agreeExceptMask_zero {rf1 rf2 : X86.RegFile}
+    (h : X86.RegFile.agreeExceptMask 0#16 0#16 rf1 rf2) : rf2 = rf1 := by
+  have h' := X86.RegFile.agreeExcept_of_agreeExceptMask_zero h
+  have h0 : ∀ r : X86.Reg64, rf2.get r = rf1.get r := fun r => (h' r (by simp)).symm
   exact X86.RegFile.ext (h0 .rax) (h0 .rcx) (h0 .rdx) (h0 .rbx) (h0 .rsp) (h0 .rbp) (h0 .rsi)
     (h0 .rdi) (h0 .r8) (h0 .r9) (h0 .r10) (h0 .r11) (h0 .r12) (h0 .r13) (h0 .r14) (h0 .r15)
 
@@ -588,7 +646,7 @@ private theorem x86WriteLocs_bsf_eq {s s' : X86.State} {dst : X86.Reg64} {v : Bi
     · cases hCls
   classify_sound := by
     intro cfg insn r inLocs outLocs s s' effs hCls hStep
-    rcases hStep with ⟨hMxCfg, hMxPres, hAgree, hEffs⟩
+    rcases hStep with ⟨hMxCfg, hMxSup, hMxPres, hAgree, hEffs⟩
     unfold x86Classify at hCls
     split at hCls
     · rename_i dst srcXmm
@@ -602,7 +660,7 @@ private theorem x86WriteLocs_bsf_eq {s s' : X86.State} {dst : X86.Reg64} {v : Bi
       refine ⟨[.v128 (s.readXmm dst ^^^ s.readXmm srcXmm)], ?_, ?_, ?_⟩
       · simp [rawPxor, x86RawRel, x86ReadLoc, argAt, Val.as128]
       · apply X86.CpuState.ext <;> first
-          | exact regFile_eq_of_agreeExcept_zero hRegs
+          | exact regFile_eq_of_agreeExceptMask_zero hRegs
           | exact rflags_eq_of_agreeExcept_none hFlags
           | assumption
       · intro _ e he
@@ -631,7 +689,7 @@ private theorem x86WriteLocs_bsf_eq {s s' : X86.State} {dst : X86.Reg64} {v : Bi
             · refine ⟨s'.rflags.cf, s'.rflags.pf, s'.rflags.af, s'.rflags.sf, s'.rflags.of, ?_⟩
               simp [x86ReadLoc, argAt, Val.as64, hScan]
             · exact x86WriteLocs_bsf_eq
-                ((regFile_eq_of_agreeExcept_zero hRegs).trans (regFile_set_get_self s.regs dst).symm)
+                ((regFile_eq_of_agreeExceptMask_zero hRegs).trans (regFile_set_get_self s.regs dst).symm)
                 hXmms hVecHi hKmasks hRip (hFlags.2.2.2.1 rfl).symm hFlags.2.2.2.2.2.2.symm
                 hMx hFs hGs hMem hSt hCpu hOs
             · intro hDitTiming; simp [rawTiming?, x86RawTable, rawBsf64] at hDitTiming
@@ -645,7 +703,7 @@ private theorem x86WriteLocs_bsf_eq {s s' : X86.State} {dst : X86.Reg64} {v : Bi
                 .bool s'.rflags.sf, .bool s'.rflags.of], ?_, ?_, ?_⟩
             · refine ⟨s'.rflags.cf, s'.rflags.pf, s'.rflags.af, s'.rflags.sf, s'.rflags.of, ?_⟩
               simp [x86ReadLoc, argAt, Val.as64, hScan]
-            · exact x86WriteLocs_bsf_eq (regFile_eq_of_agreeExcept_zero hRegs)
+            · exact x86WriteLocs_bsf_eq (regFile_eq_of_agreeExceptMask_zero hRegs)
                 hXmms hVecHi hKmasks hRip (hFlags.2.2.2.1 rfl).symm hFlags.2.2.2.2.2.2.symm
                 hMx hFs hGs hMem hSt hCpu hOs
             · intro hDitTiming; simp [rawTiming?, x86RawTable, rawBsf64] at hDitTiming
@@ -654,7 +712,7 @@ private theorem x86WriteLocs_bsf_eq {s s' : X86.State} {dst : X86.Reg64} {v : Bi
       simp only [Option.some.injEq, Prod.mk.injEq] at hCls
       rcases hCls with ⟨rfl, rfl, rfl⟩
       dsimp only [X86.execInstPure, X86.execInstWithSvc] at hAgree
-      simp only [X86.evalSseFpBin,
+      simp only [X86.evalSseFpBin, hMxSup, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
         X86.readXmmRm64, X86.EvalResult.pure, X86.EvalResult.Agrees,
         X86.CpuState.writeXmm, X86.CpuState.setMxcsr, X86.CpuState.setRip,
         BitVec.add_zero] at hAgree
@@ -665,7 +723,7 @@ private theorem x86WriteLocs_bsf_eq {s s' : X86.State} {dst : X86.Reg64} {v : Bi
       refine ⟨[.v128 (X86.mergeLow64 (s.readXmm dst) res)], ?_, ?_, ?_⟩
       · simp [rawAddsd, x86RawRel, x86ReadLoc, argAt, Val.as128, a, b, res]
       · apply X86.CpuState.ext <;> first
-          | exact regFile_eq_of_agreeExcept_zero hRegs
+          | exact regFile_eq_of_agreeExceptMask_zero hRegs
           | (change s'.xmms = s.xmms.set dst (X86.mergeLow64 (s.readXmm dst) res);
              simpa only [hMxCfg, a, b, res] using hXmms)
           | exact rflags_eq_of_agreeExcept_none hFlags

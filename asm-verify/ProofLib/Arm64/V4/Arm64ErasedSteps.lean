@@ -463,7 +463,7 @@ theorem wpOps_skipPure {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
           refine wpOps_cons_pure_erased envCtx cfg ab onExit pop args tl env k P ?_
           exact ih hTl (fun env' hEq => hCont env' hEq)
       | undef _ | assert _ | load _ _ | store _ _ _ | loadAtm _ _ _ | storeAtm _ _ _ _
-      | rmwAtm _ _ _ _ _ | casAtm _ _ _ _ _ _ | storeExcl _ _ _ _ | call _ _ _
+      | rmwAtm _ _ _ _ _ | casAtm _ _ _ _ _ _ | loadExcl _ _ _ | storeExcl _ _ _ _ | call _ _ _
       | callInd _ _ _ | syscall _ _ | isaRaw _ _ =>
           simp only [splitPureOps, Prod.mk.injEq] at hSplit
           rcases hSplit with ⟨rfl, rfl⟩
@@ -879,6 +879,190 @@ theorem wpOps_cons_storeExcl_uninit_erased (envCtx : Arm64EnvCtx) (cfg : Arm64Ca
   change (arm64V4Arch.exclFuel fuel ∗ ptsToUninit addr w.bytes ∗ P) ⊢
     (arm64V4Arch.exclFuel fuel ∗ emp ∗ (ptsToUninit addr w.bytes ∗ P))
   sep_perm
+
+/-- Step a single `Op.loadExcl` from a `ptsTo` slice (`bs.length = w.bytes`) in `.erased` mode. -/
+theorem wpOps_cons_loadExcl_erased (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg)
+    (ab : AllocaId → BitVec 64)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop)
+    (w : MemW) (ord : AtomOrd) (addrVar : VarId) (rest : List Op) (env : List Val)
+    (k : List Val → SepProp) (P : SepProp) (addr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
+    (hAddr : (envGet env addrVar).as64 = addr)
+    (hLen : bs.length = w.bytes)
+    (hRest : (P ∗ ptsTo addr dq bs) ⊢
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (Val.decodeLE w bs :: env) k) :
+    (ptsTo addr dq bs ∗ P) ⊢
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.loadExcl w ord addrVar :: rest) env k :=
+  wpOps_cons_loadAtm_erased envCtx cfg ab onExit w ord addrVar rest env k P addr dq bs hAddr hLen hRest
+
+/-! ### Monitor-Tracked `.erased` Stepping (`wpOpsM`, `wpBlockTermM`, `wpFnTermM`) -/
+
+/-- Enter a block under monitor-tracked `wpBlockTermM` in `.erased` mode. -/
+theorem wpBlockTermM_enter_erased (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg)
+    (fn : V4Fn) (ab : AllocaId → BitVec 64) (post tailPost : List Val → SepProp)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop)
+    (mon : Option (BitVec 64 × Nat)) (blkId : BlockId) (blk : V4Block) (args : List Val) (P : SepProp)
+    (hBlk : fn.blocks[blkId]? = some blk)
+    (hBody : P ⊢ wpOpsM arm64V4Arch .erased envCtx cfg ab onExit mon blk.ops args.reverse
+      fun mon' env' => wpTermM arm64V4Arch .erased envCtx blkId
+        (wpBlockTermM arm64V4Arch .erased envCtx cfg fn ab post tailPost onExit)
+        post tailPost mon' blk.term env') :
+    P ⊢ wpBlockTermM arm64V4Arch .erased envCtx cfg fn ab post tailPost onExit mon blkId args := by
+  refine Entails.trans ?_
+    (wpBlockTermM_unfold arm64V4Arch .erased envCtx cfg fn ab post tailPost onExit mon blkId args)
+  simp only [wpBlockStepM, hBlk, arm64V4Arch_emitLeak_erased]
+  change P ⊢ (emp ∗ _)
+  rw [emp_sepConj]
+  exact hBody
+
+/-- Enter a function's entry block under monitor-tracked `wpFnTermM` in `.erased` mode. -/
+theorem wpFnTermM_enter_erased (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg)
+    (fn : V4Fn) (ab : AllocaId → BitVec 64) (post tailPost : List Val → SepProp)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop)
+    (blk : V4Block) (entryArgs : List Val) (P : SepProp)
+    (hBlk : fn.blocks[fn.entry]? = some blk)
+    (hBody : P ⊢ wpOpsM arm64V4Arch .erased envCtx cfg ab onExit none blk.ops entryArgs.reverse
+      fun mon' env' => wpTermM arm64V4Arch .erased envCtx fn.entry
+        (wpBlockTermM arm64V4Arch .erased envCtx cfg fn ab post tailPost onExit)
+        post tailPost mon' blk.term env') :
+    P ⊢ wpFnTermM arm64V4Arch .erased envCtx cfg fn ab post tailPost onExit entryArgs :=
+  wpBlockTermM_enter_erased envCtx cfg fn ab post tailPost onExit none fn.entry blk entryArgs P hBlk hBody
+
+/-- Generic bridge lifting any single monitor-preserving `wpOp` step into `wpOpsM`. -/
+theorem wpOpsM_cons_of_wpOps (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg)
+    (ab : AllocaId → BitVec 64)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop)
+    (mon : Option (BitVec 64 × Nat)) (op : Op) (rest : List Op) (env : List Val)
+    (k : Option (BitVec 64 × Nat) → List Val → SepProp) (P : SepProp)
+    (hPres : opPreservesMon op = true)
+    (hStep : P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit [op] env
+      (fun env' => wpOpsM arm64V4Arch .erased envCtx cfg ab onExit mon rest env' k)) :
+    P ⊢ wpOpsM arm64V4Arch .erased envCtx cfg ab onExit mon (op :: rest) env k := by
+  cases op with
+  | loadExcl _ _ _ | storeExcl _ _ _ _ | store _ _ _ | storeAtm _ _ _ _
+  | rmwAtm _ _ _ _ _ | casAtm _ _ _ _ _ _ | call _ _ _ | callInd _ _ _ | syscall _ _ =>
+    simp [opPreservesMon] at hPres
+  | pure _ _ | undef _ | assert _ | load _ _ | loadAtm _ _ _ | isaRaw _ _ =>
+    exact hStep
+
+/-- Step a single `Op.loadExcl` under monitor-tracked `wpOpsM` in `.erased` mode, arming
+    `mon → some (addr, w.bytes)`. -/
+theorem wpOpsM_cons_loadExcl_erased (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg)
+    (ab : AllocaId → BitVec 64)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop)
+    (mon : Option (BitVec 64 × Nat)) (w : MemW) (ord : AtomOrd) (addrVar : VarId) (rest : List Op) (env : List Val)
+    (k : Option (BitVec 64 × Nat) → List Val → SepProp) (P : SepProp) (addr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
+    (hAddr : (envGet env addrVar).as64 = addr)
+    (hLen : bs.length = w.bytes)
+    (hRest : (P ∗ ptsTo addr dq bs) ⊢
+      wpOpsM arm64V4Arch .erased envCtx cfg ab onExit (some (addr, w.bytes)) rest (Val.decodeLE w bs :: env) k) :
+    (ptsTo addr dq bs ∗ P) ⊢
+      wpOpsM arm64V4Arch .erased envCtx cfg ab onExit mon (Op.loadExcl w ord addrVar :: rest) env k := by
+  change _ ⊢ wpOp arm64V4Arch .erased envCtx cfg ab onExit (.loadAtm w ord addrVar) env
+    (fun env' => wpOpsM arm64V4Arch .erased envCtx cfg ab onExit (some ((envGet env addrVar).as64, w.bytes)) rest env' k)
+  rw [hAddr]
+  exact wpOps_cons_loadAtm_erased envCtx cfg ab onExit w ord addrVar [] env
+    (fun env' => wpOpsM arm64V4Arch .erased envCtx cfg ab onExit (some (addr, w.bytes)) rest env' k)
+    P addr dq bs hAddr hLen hRest
+
+/-- Step a single `Op.storeExcl` on initialized `ptsTo addr .full oldBs` under monitor-tracked
+    `wpOpsM` at `mon = some (addr, w.bytes)` in `.erased` mode, clearing `mon → none`. -/
+theorem wpOpsM_cons_storeExcl_full_erased (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg)
+    (ab : AllocaId → BitVec 64)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop)
+    (w : MemW) (ord : AtomOrd) (addrVar valVar : VarId) (rest : List Op) (env : List Val)
+    (k : Option (BitVec 64 × Nat) → List Val → SepProp) (P : SepProp) (fuel : Nat) (addr : BitVec 64) (oldBs : List (BitVec 8))
+    (hAddr : (envGet env addrVar).as64 = addr)
+    (hLen : oldBs.length = w.bytes)
+    (hSucc : (P ∗ ptsTo addr .full (Val.encodeLE w (envGet env valVar))) ⊢
+      wpOpsM arm64V4Arch .erased envCtx cfg ab onExit none rest (.bool true :: env) k)
+    (hFail : 0 < fuel → (P ∗ arm64V4Arch.exclFuel (fuel - 1) ∗ ptsTo addr .full oldBs) ⊢
+      wpOpsM arm64V4Arch .erased envCtx cfg ab onExit none rest (.bool false :: env) k) :
+    (arm64V4Arch.exclFuel fuel ∗ ptsTo addr .full oldBs ∗ P) ⊢
+      wpOpsM arm64V4Arch .erased envCtx cfg ab onExit (some (addr, w.bytes))
+        (Op.storeExcl w ord addrVar valVar :: rest) env k := by
+  change _ ⊢ (⌜some (addr, w.bytes) = some ((envGet env addrVar).as64, w.bytes)⌝ ∗
+    wpOps arm64V4Arch .erased envCtx cfg ab onExit
+      [Op.storeExcl w ord addrVar valVar] env
+      (fun env' => wpOpsM arm64V4Arch .erased envCtx cfg ab onExit none rest env' k))
+  exact pure_sepConj_intro_left (by rw [hAddr])
+    (wpOps_cons_storeExcl_full_erased envCtx cfg ab onExit w ord addrVar valVar [] env _ P
+      fuel addr oldBs hAddr hLen hSucc hFail)
+
+/-- Step a single `Op.storeExcl` on uninitialized `ptsToUninit addr w.bytes` under monitor-tracked
+    `wpOpsM` at `mon = some (addr, w.bytes)` in `.erased` mode, clearing `mon → none`. -/
+theorem wpOpsM_cons_storeExcl_uninit_erased (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg)
+    (ab : AllocaId → BitVec 64)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop)
+    (w : MemW) (ord : AtomOrd) (addrVar valVar : VarId) (rest : List Op) (env : List Val)
+    (k : Option (BitVec 64 × Nat) → List Val → SepProp) (P : SepProp) (fuel : Nat) (addr : BitVec 64)
+    (hAddr : (envGet env addrVar).as64 = addr)
+    (hSucc : (P ∗ ptsTo addr .full (Val.encodeLE w (envGet env valVar))) ⊢
+      wpOpsM arm64V4Arch .erased envCtx cfg ab onExit none rest (.bool true :: env) k)
+    (hFail : 0 < fuel → (P ∗ arm64V4Arch.exclFuel (fuel - 1) ∗ ptsToUninit addr w.bytes) ⊢
+      wpOpsM arm64V4Arch .erased envCtx cfg ab onExit none rest (.bool false :: env) k) :
+    (arm64V4Arch.exclFuel fuel ∗ ptsToUninit addr w.bytes ∗ P) ⊢
+      wpOpsM arm64V4Arch .erased envCtx cfg ab onExit (some (addr, w.bytes))
+        (Op.storeExcl w ord addrVar valVar :: rest) env k := by
+  change _ ⊢ (⌜some (addr, w.bytes) = some ((envGet env addrVar).as64, w.bytes)⌝ ∗
+    wpOps arm64V4Arch .erased envCtx cfg ab onExit
+      [Op.storeExcl w ord addrVar valVar] env
+      (fun env' => wpOpsM arm64V4Arch .erased envCtx cfg ab onExit none rest env' k))
+  exact pure_sepConj_intro_left (by rw [hAddr])
+    (wpOps_cons_storeExcl_uninit_erased envCtx cfg ab onExit w ord addrVar valVar [] env _ P
+      fuel addr hAddr hSucc hFail)
+
+/-- Step a monitor-tracked `Op.pure` in `.erased` mode, preserving `mon`. -/
+theorem wpOpsM_cons_pure_erased (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg)
+    (ab : AllocaId → BitVec 64)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop)
+    (mon : Option (BitVec 64 × Nat)) (pop : CorePureOp) (argVars : List VarId) (rest : List Op) (env : List Val)
+    (k : Option (BitVec 64 × Nat) → List Val → SepProp) (P : SepProp)
+    (hRest : P ⊢ wpOpsM arm64V4Arch .erased envCtx cfg ab onExit mon rest
+      (evalCorePureOp envCtx.symAddr ab cfg.tlsBase pop (envGetList env argVars) :: env) k) :
+    P ⊢ wpOpsM arm64V4Arch .erased envCtx cfg ab onExit mon (Op.pure pop argVars :: rest) env k :=
+  wpOpsM_cons_of_wpOps envCtx cfg ab onExit mon (.pure pop argVars) rest env k P rfl
+    (wpOps_cons_pure_erased envCtx cfg ab onExit pop argVars [] env _ P hRest)
+
+/-- Step a monitor-tracked `Op.assert` in `.erased` mode, preserving `mon`. -/
+theorem wpOpsM_cons_assert_erased (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg)
+    (ab : AllocaId → BitVec 64)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop)
+    (mon : Option (BitVec 64 × Nat)) (condVar : VarId) (rest : List Op) (env : List Val)
+    (k : Option (BitVec 64 × Nat) → List Val → SepProp) (P : SepProp)
+    (hCond : (envGet env condVar).asBool = true)
+    (hRest : P ⊢ wpOpsM arm64V4Arch .erased envCtx cfg ab onExit mon rest env k) :
+    P ⊢ wpOpsM arm64V4Arch .erased envCtx cfg ab onExit mon (Op.assert condVar :: rest) env k :=
+  wpOpsM_cons_of_wpOps envCtx cfg ab onExit mon (.assert condVar) rest env k P rfl
+    (wpOps_cons_assert_erased envCtx cfg ab onExit condVar [] env _ P hCond hRest)
+
+/-- Step a monitor-tracked `Op.load` in `.erased` mode, preserving `mon`. -/
+theorem wpOpsM_cons_load_erased (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg)
+    (ab : AllocaId → BitVec 64)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop)
+    (mon : Option (BitVec 64 × Nat)) (w : MemW) (addrVar : VarId) (rest : List Op) (env : List Val)
+    (k : Option (BitVec 64 × Nat) → List Val → SepProp) (P : SepProp) (addr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
+    (hAddr : (envGet env addrVar).as64 = addr) (hLen : bs.length = w.bytes)
+    (hRest : (P ∗ ptsTo addr dq bs) ⊢
+      wpOpsM arm64V4Arch .erased envCtx cfg ab onExit mon rest (Val.decodeLE w bs :: env) k) :
+    (ptsTo addr dq bs ∗ P) ⊢
+      wpOpsM arm64V4Arch .erased envCtx cfg ab onExit mon (Op.load w addrVar :: rest) env k :=
+  wpOpsM_cons_of_wpOps envCtx cfg ab onExit mon (.load w addrVar) rest env k (ptsTo addr dq bs ∗ P) rfl
+    (wpOps_cons_load_erased envCtx cfg ab onExit w addrVar [] env _ P addr dq bs hAddr hLen hRest)
+
+/-- Step a monitor-tracked `Op.store` on initialized memory in `.erased` mode, clearing `mon → none`. -/
+theorem wpOpsM_cons_store_full_erased (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg)
+    (ab : AllocaId → BitVec 64)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop)
+    (mon : Option (BitVec 64 × Nat)) (w : MemW) (addrVar valVar : VarId) (rest : List Op) (env : List Val)
+    (k : Option (BitVec 64 × Nat) → List Val → SepProp) (P : SepProp) (addr : BitVec 64) (oldBs : List (BitVec 8))
+    (hAddr : (envGet env addrVar).as64 = addr) (hLen : oldBs.length = w.bytes)
+    (hRest : (P ∗ ptsTo addr .full (Val.encodeLE w (envGet env valVar))) ⊢
+      wpOpsM arm64V4Arch .erased envCtx cfg ab onExit none rest env k) :
+    (ptsTo addr .full oldBs ∗ P) ⊢
+      wpOpsM arm64V4Arch .erased envCtx cfg ab onExit mon (Op.store w addrVar valVar :: rest) env k :=
+  wpOps_cons_store_full_erased envCtx cfg ab onExit w addrVar valVar [] env
+    (fun env' => wpOpsM arm64V4Arch .erased envCtx cfg ab onExit none rest env' k)
+    P addr oldBs hAddr hLen hRest
 
 /-! ## 6. Pure Raw Island Stepping (`Op.isaRaw`, `LeakModel.erased`) -/
 

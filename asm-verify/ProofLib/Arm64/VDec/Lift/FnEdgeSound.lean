@@ -759,6 +759,7 @@ private noncomputable def liftReadLocList_run {pl : LinkPlacement} {lay : FrameL
                 nextId_le := pr2.nextId_le
                 spOff_eq := pr2.spOff_eq
                 slots_eq := pr2.slots_eq
+                exclMon_eq := pr2.exclMon_eq
                 run := fun env P rest k hrel hwp => by
                   obtain ⟨hid1, hv1⟩ := hrel.vreg_ok vidx id1 hvg
                   obtain ⟨env2, hrel2, hpres02, ⟨hlen2, hmem2, hloc2⟩, hk⟩ := pr2.run env P rest k hrel hwp
@@ -845,6 +846,7 @@ private noncomputable def liftReadLocList_run {pl : LinkPlacement} {lay : FrameL
                   nextId_le := pr2.nextId_le
                   spOff_eq := pr2.spOff_eq
                   slots_eq := pr2.slots_eq
+                  exclMon_eq := pr2.exclMon_eq
                   run := fun env P rest k hrel hwp => by
                     have hid1 : id1 < st.nextId := hrel.slots_wf sid (.ssa id1 .i32) hsl
                     obtain ⟨env2, hrel2, hpres02, ⟨hlen2, hmem2, hloc2⟩, hk⟩ := pr2.run env P rest k hrel hwp
@@ -892,6 +894,7 @@ private noncomputable def liftReadLocList_run {pl : LinkPlacement} {lay : FrameL
                 nextId_le := (pr1.bind pr2).nextId_le
                 spOff_eq := (pr1.bind pr2).spOff_eq
                 slots_eq := (pr1.bind pr2).slots_eq
+                exclMon_eq := (pr1.bind pr2).exclMon_eq
                 run := fun env P rest k hrel hwp => by
                   obtain ⟨env2, hrel2, hpres02, ⟨⟨env1, ⟨hid1, hden1⟩, hpres12⟩, ⟨hlen2, hmem2, hloc2⟩⟩, hk⟩ :=
                     (pr1.bind pr2).run env P rest k hrel hwp
@@ -913,6 +916,13 @@ private noncomputable def liftReadLocList_run {pl : LinkPlacement} {lay : FrameL
                   | succ k'' =>
                     simp only [List.getElem?_cons_succ] at hlk hidk
                     exact ssaLocValOk_slots_congr pr1.slots_eq (hloc2 k'' loc' ty' id' hlk hidk) }
+
+private theorem ite_none_eq_some {α : Type _} {c : Bool} {x : Option α} {v : α}
+    (h : (if (!c) = true then none else x) = some v) : c = true ∧ x = some v := by
+  cases c <;> simp at h; exact ⟨rfl, h⟩
+
+private theorem memWidth_beq_eq {w w' : MemWidth} (h : (w == w') = true) : w = w' := by
+  cases w <;> cases w' <;> first | rfl | cases h
 
 /-- **Edge Transition Pure Run (`liftFnJumpArgs_run`)**:
     verifies edge agreement against target `bin`, produces `FnStateRel` for the target's
@@ -936,7 +946,10 @@ noncomputable def liftFnJumpArgs_run {pl : LinkPlacement} {hints : FnHints} {cal
           (∀ (stackVals : List (BitVec 64)) (stTgtSA : List (Option Nat)),
             StackArgsRel hints.layout stackVals stackArgs st1.nextId env1 →
             blockStackArgs hints.layout bin = some stTgtSA →
-            StackArgsRel hints.layout stackVals stTgtSA stTgt.nextId (envGetList env1 dArgs).reverse)) := by
+            StackArgsRel hints.layout stackVals stTgtSA stTgt.nextId (envGetList env1 dArgs).reverse) ∧
+          (evalExclMon (envGetList env1 dArgs).reverse stTgt.nextId bin.exclMon = none ∨
+            evalExclMon env1 st1.nextId st1.exclMon =
+              evalExclMon (envGetList env1 dArgs).reverse stTgt.nextId bin.exclMon)) := by
   unfold liftFnJumpArgs at h
   cases hbin : hints.blockIns[bid]? with
   | none => simp [hbin] at h
@@ -970,6 +983,7 @@ noncomputable def liftFnJumpArgs_run {pl : LinkPlacement} {hints : FnHints} {cal
         | none => simp [hr] at h
         | some p =>
           rcases p with ⟨ssaIds, stA⟩; simp only [hr] at h
+          obtain ⟨hnot_excl, h⟩ := ite_none_eq_some h
           have pr := liftReadLocList_run (pl := pl) (callees := callees) (rb0 := rb0) (rb := rb) (atomBase := atomBase) hvalid hbin64 hr
           have hsym_spec := checkSymLocs_spec hsym
           -- helper building target FnStateRel + framePrivateOwn transition + StackArgsRel once `dArgs` and `st1` are fixed
@@ -998,7 +1012,10 @@ noncomputable def liftFnJumpArgs_run {pl : LinkPlacement} {hints : FnHints} {cal
                   (∀ (stackVals : List (BitVec 64)) (stTgtSA : List (Option Nat)),
                     StackArgsRel hints.layout stackVals stackArgs stA.nextId env1 →
                     blockStackArgs hints.layout bin = some stTgtSA →
-                    StackArgsRel hints.layout stackVals stTgtSA stTgt.nextId (envGetList env1 dArgs0).reverse)) := by
+                    StackArgsRel hints.layout stackVals stTgtSA stTgt.nextId (envGetList env1 dArgs0).reverse) ∧
+                  (evalExclMon (envGetList env1 dArgs0).reverse stTgt.nextId bin.exclMon = none ∨
+                    evalExclMon env1 stA.nextId stA.exclMon =
+                      evalExclMon (envGetList env1 dArgs0).reverse stTgt.nextId bin.exclMon)) := by
             intro env1 dArgs0 hrelA hlen_ids hloc_ok _ hdArgs_spec env0 hrel0 stTgt paramTys hinit
             obtain ⟨hdT, hvdT, hspT, hspLo, hspHi, hspAl, hslLenT, _, hflNext, hgprT, hvregT, hslotT⟩ :=
               initFnBlockState_spec hinit
@@ -1037,7 +1054,8 @@ noncomputable def liftFnJumpArgs_run {pl : LinkPlacement} {hints : FnHints} {cal
                 gpr_ok := ?_
                 vreg_ok := ?_
                 slots_wf := ?_
-                flags_ok := ?_ }
+                flags_ok := ?_
+                excl_ok := initFnBlockState_exclMon_lt hinit }
               · intro idx sv h31 hg
                 rcases hgprT idx sv h31 hg with ⟨hsym_sv, hmem_sv⟩ | ⟨k, ty, hk, hgetk, _, rfl⟩
                 · obtain ⟨_, hget_st⟩ := hsym_spec (.gpr idx) sv hmem_sv
@@ -1170,7 +1188,30 @@ noncomputable def liftFnJumpArgs_run {pl : LinkPlacement} {hints : FnHints} {cal
               refine ⟨hk_lt_next id hk, v, hv_get, ?_⟩
               dsimp only [toDeBruijn] at hrev_k ⊢
               exact hrev_k.trans (hvalEq.trans henvSrc)
-            exact ⟨hrelTgt, hbupd, hsaTgt⟩
+            have hexclMon : evalExclMon targetArgs.reverse stTgt.nextId bin.exclMon = none ∨
+                evalExclMon env1 stA.nextId stA.exclMon =
+                  evalExclMon targetArgs.reverse stTgt.nextId bin.exclMon := by
+              cases hbm : bin.exclMon with
+              | none => exact Or.inl (evalExclMon_none _ _)
+              | some bm =>
+                rcases bm with ⟨dstIdx, w⟩
+                rw [hbm] at hnot_excl
+                cases hsm : st.exclMon with
+                | none => simp [hsm] at hnot_excl
+                | some sm =>
+                  rcases sm with ⟨srcAddrId, w'⟩
+                  simp only [hsm, Bool.and_eq_true, beq_iff_eq] at hnot_excl
+                  have hw_eq : w = w' := memWidth_beq_eq hnot_excl.1
+                  subst hw_eq
+                  have hsrc_get := hnot_excl.2
+                  have hta_idx := hget_ssa dstIdx srcAddrId hsrc_get
+                  have hrev_idx := envGet_reverse_of_getElem?' targetArgs dstIdx _ hta_idx
+                  rw [hta_len] at hrev_idx
+                  refine Or.inr ?_
+                  rw [pr.exclMon_eq, hsm]
+                  dsimp only [evalExclMon, toDeBruijn] at hrev_idx ⊢
+                  rw [hrev_idx]
+            exact ⟨hrelTgt, hbupd, hsaTgt, hexclMon⟩
           by_cases hfl : bin.hasFlags = true
           · simp only [hfl, ↓reduceIte] at h
             cases hstf : stA.flags with
@@ -1178,7 +1219,7 @@ noncomputable def liftFnJumpArgs_run {pl : LinkPlacement} {hints : FnHints} {cal
             | some fid =>
               simp only [hstf, Option.some.injEq] at h
               obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
-              refine ⟨pr.delta, pr.revOps_eq, pr.nextId_le, pr.spOff_eq, pr.slots_eq,
+              refine ⟨pr.delta, pr.revOps_eq, pr.nextId_le, pr.spOff_eq, pr.slots_eq, pr.exclMon_eq,
                 fun env0 P rest k hrel0 hwp => ?_⟩
               obtain ⟨env1, hrel1, hpres01, ⟨hlen_ids, hmem_ids, hloc_ok⟩, hk⟩ :=
                 pr.run env0 P rest k hrel0 hwp
@@ -1207,7 +1248,7 @@ noncomputable def liftFnJumpArgs_run {pl : LinkPlacement} {hints : FnHints} {cal
           · have hflf : bin.hasFlags = false := Bool.eq_false_iff.mpr hfl
             simp only [hflf, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h
             obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
-            refine ⟨pr.delta, pr.revOps_eq, pr.nextId_le, pr.spOff_eq, pr.slots_eq,
+            refine ⟨pr.delta, pr.revOps_eq, pr.nextId_le, pr.spOff_eq, pr.slots_eq, pr.exclMon_eq,
               fun env0 P rest k hrel0 hwp => ?_⟩
             obtain ⟨env1, hrel1, hpres01, ⟨hlen_ids, hmem_ids, hloc_ok⟩, hk⟩ :=
               pr.run env0 P rest k hrel0 hwp
@@ -1224,5 +1265,44 @@ noncomputable def liftFnJumpArgs_run {pl : LinkPlacement} {hints : FnHints} {cal
                 rw [List.getElem?_map, hk']; rfl
               exact envGetList_getElem? env1 _ k' _ hmap
       · simp only [Bool.eq_false_iff.mpr hsym, Bool.not_false, ↓reduceIte] at h; cases h
+
+/-- Successful `liftFnJumpArgs` certifies exclusive-monitor edge subsumption: if the target block
+    requires an active monitor (`bin.exclMon = some (dstIdx, w)`), then `st.exclMon = some (srcAddrId, w)`. -/
+theorem liftFnJumpArgs_exclMon {hints : FnHints} {st st1 : FnLiftState} {bid : Nat}
+    {dArgs : List Nat} {stackArgs : List (Option Nat)} {bin : FnBlockInHint}
+    (h : liftFnJumpArgs hints st bid stackArgs = some (dArgs, st1))
+    (hbin : hints.blockIns[bid]? = some bin) :
+    bin.exclMon = none ∨ ∃ dstIdx srcAddrId w,
+      bin.exclMon = some (dstIdx, w) ∧ st.exclMon = some (srcAddrId, w) := by
+  unfold liftFnJumpArgs at h
+  simp only [hbin, bind, Option.bind] at h
+  cases hsp : (st.spOff != bin.spOff)
+  · simp only [hsp, Bool.false_eq_true, ↓reduceIte] at h
+    cases hds : ((st.dSaved &&& bin.dSaved) != bin.dSaved)
+    · simp only [hds, Bool.false_eq_true, ↓reduceIte] at h
+      cases hsym : checkSymLocs st bin.symLocs
+      · simp [hsym] at h
+      · simp only [hsym, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
+        cases hr : liftReadLocList hints.layout st bin.ssaLocs stackArgs with
+        | none => simp [hr] at h
+        | some p =>
+          rcases p with ⟨ssaIds, stA⟩; simp only [hr] at h
+          cases hbm : bin.exclMon with
+          | none => exact Or.inl rfl
+          | some bm =>
+            rcases bm with ⟨dstIdx, w⟩
+            rw [hbm] at h
+            cases hsm : st.exclMon with
+            | none => simp [hsm] at h
+            | some sm =>
+              rcases sm with ⟨srcAddrId, w'⟩
+              simp only [hsm] at h
+              cases hw : (w == w')
+              · simp [hw] at h
+              · have heq : w = w' := memWidth_beq_eq hw
+                subst heq
+                exact Or.inr ⟨dstIdx, srcAddrId, w, rfl, rfl⟩
+    · simp [hds] at h
+  · simp [hsp] at h
 
 end VDec.Lift

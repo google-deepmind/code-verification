@@ -1,6 +1,6 @@
-# `ProofLib/Specs`: Reusable Existential Subsystem Interfaces
+# `ProofLib/Arm64/Specs`: Reusable Existential Subsystem Interfaces
 
-[`Allocator.lean`](Allocator.lean) (`namespace AtomSep.Specs`, re-exported by `public import ProofLib.Arm64`) defines the standard AAPCS64 heap-allocator `AbiSpec` contracts and the existential `AllocIface` bundle so heap-using C and Rust libraries verify once against an abstract allocator without depending on any concrete allocator implementation.
+[`Allocator.lean`](Allocator.lean) (`namespace AtomSep.Specs`, re-exported by `public import ProofLib.Arm64`) defines the standard AAPCS64 heap-allocator `AbiSpec` contracts and the existential `AllocIface` bundle so heap-using C and Rust libraries verify once against an abstract allocator without depending on any concrete allocator implementation. *(For VM-aware `mappedPageRange` proofs over `Specs.Dsl.RustContainers` `AllocIfaceFor.heapEnvVm`, see `toDslAtOomEnvVm*` and `SepAllocEnvVm` in [`../Logic/DslBridge.lean`](../Logic/DslBridge.lean).)*
 
 ---
 

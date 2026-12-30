@@ -16,7 +16,6 @@ public import VerifiedLibraries.Libcxx.Proofs.Pure.Introsort
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.Pod16Defs
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.Pod16IndDefs
 public import VerifiedLibraries.Libcxx.Generated.StdIntrosortPod16IndDecomp
-import ProofLib.Arm64.IPM
 import ProofLib.Arm64.Sep.Tactics
 import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.Pod16V5Helpers
 

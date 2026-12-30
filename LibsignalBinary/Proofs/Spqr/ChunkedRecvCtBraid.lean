@@ -31,6 +31,7 @@ import LibsignalBinary.Proofs.Spqr.RelocOwn
 import LibsignalBinary.Proofs.Spqr.PolyBase
 import LibsignalBinary.Proofs.Spqr.StatesDefs
 import LibsignalBinary.Proofs.Spqr.RawVecBase
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # SPQR v1.6.0 Braided `send_ct` Receive Contracts (`ChunkedRecvCtBraid`)
@@ -46,6 +47,7 @@ set_option autoImplicit false
 public section
 
 namespace LibsignalBinary.Proofs.Spqr.ChunkedRecvCtBraid
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
@@ -1544,9 +1546,10 @@ theorem ct1_ack_recv_ek_chunk_of_send_ct2
                                 (relocatable_chunkedCt2SampledOwn m.Block { uc := uc2, sending_ct2 := enc })
                                 (ab 0 + 712#64) (add_ofNat_bound (ptr := ab 0) (n1 := 712) (n2 := 0x1c8) (by omega))
                                 fun ct2sBs Hct2s hct2s_len hct2s_rec => ?_)
-                              prog_alloca_split outPtr into [8, 456, 72]
-                              conv_lhs => simp only [BitVec.add_assoc, BitVec.reduceAdd]
-                              prog_steps_block
+                              conv_lhs =>
+                                rw [show (536 - 8 : Nat) = 456 + 72 from rfl,
+                                  ptsToUninit_split2 (outPtr + 8#64) 456 72 (by decide)]
+                                simp only [BitVec.add_assoc, BitVec.reduceAdd]
                               refine Entails.trans (by sep_perm) (entails_materialize_wpOps_call (outPtr + 464#64) 72 fun tail72 htail72 => ?_)
                               apply wpProgOps_call_ext_gpr1 (xs := [outPtr + 8#64, ab 0 + 712#64, 456#64]) rfl
                                 (hExt_mc ct2sBs) rfl rfl

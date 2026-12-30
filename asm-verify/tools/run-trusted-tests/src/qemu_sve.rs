@@ -1253,7 +1253,7 @@ fn build_specs_for_vl(vl: usize) -> Vec<RawSveSpec> {
     specs.push(make_spec(
         "ctrl/ffr_set_wr_rd",
         vl,
-        "setffr\nrdffr p4.b\nwrffr p1.b\nrdffr p5.b\nrdffr p6.b, p3/z\nrdffrs p7.b, p3/z",
+        "setffr\nrdffr p4.b\nptrue p1.b, vl8\nwrffr p1.b\nrdffr p5.b\nrdffr p6.b, p3/z\nrdffrs p7.b, p3/z",
         vec![],
         dz(),
         dp(),
@@ -1743,6 +1743,133 @@ fn build_specs_for_vl(vl: usize) -> Vec<RawSveSpec> {
         vec![],
     ));
 
+    specs.push(make_spec(
+        "fp/h16_arith_sqrt_abs_neg_minmax_edges",
+        vl,
+        "fadd z4.h, z0.h, z1.h\nfsub z5.h, z0.h, z1.h\nfsubr z6.h, p0/m, z6.h, z1.h\nfmul z7.h, z0.h, z1.h\nfdiv z2.h, p0/m, z2.h, z3.h\nfdivr z3.h, p1/m, z3.h, z0.h\nfabd z8.h, p0/m, z8.h, z1.h\nfabs z9.h, p1/m, z0.h\nfneg z10.h, p0/m, z1.h\nfsqrt z11.h, p0/m, z1.h\nfmin z12.h, p0/m, z12.h, z1.h\nfmax z13.h, p1/m, z13.h, z0.h\nfminnm z14.h, p0/m, z14.h, z1.h\nfmaxnm z15.h, p1/m, z15.h, z0.h",
+        vec![],
+        vec![
+            (0, lanes_u16(vl, &[0x3c00, 0xbc00, 0x0000, 0x8000, 0x0001, 0x03ff, 0x7bff, 0x7c00, 0xfc00, 0x7e01, 0xfe55, 0x7c01, 0xfc02, 0x3e00, 0x4100, 0x8400])),
+            (1, lanes_u16(vl, &[0x3800, 0x4000, 0x8000, 0x0000, 0x03ff, 0x0001, 0x7bff, 0x0000, 0x7c00, 0x3c00, 0xbc00, 0x3c00, 0x7e03, 0xbe00, 0x0400, 0x0001])),
+            (2, lanes_u16(vl, &[0x4800, 0xc800, 0x0000, 0x3c00, 0x7c00, 0x0001, 0x7bff, 0x7e05])),
+            (3, lanes_u16(vl, &[0x4000, 0x0000, 0x0000, 0x8000, 0x7c00, 0x3800, 0x0001, 0x3c00])),
+            (6, lanes_u16(vl, &[0x3c00, 0x8000, 0x7e01, 0xfe02, 0x7c01, 0x0001, 0xfbff, 0x4200])),
+            (8, lanes_u16(vl, &[0xfe07, 0xfc03, 0x3c00, 0x8000, 0x7c00, 0xfc00, 0x0001, 0xbc00])),
+            (12, lanes_u16(vl, &[0x0000, 0x8000, 0x7e01, 0x3c00, 0x7c01, 0xfc00, 0x0001, 0x7bff])),
+            (13, lanes_u16(vl, &[0x8000, 0x0000, 0x7e01, 0xbc00, 0x7c01, 0x7c00, 0x8001, 0xfbff])),
+            (14, lanes_u16(vl, &[0x7e01, 0x3c00, 0x7c01, 0x7e02, 0x0000, 0x8000, 0x7c00, 0xfe09])),
+            (15, lanes_u16(vl, &[0x7e01, 0xbc00, 0x7c01, 0x7e02, 0x8000, 0x0000, 0xfc00, 0xfe09])),
+        ],
+        dp(),
+        vec![],
+        vec![],
+    ));
+
+    specs.push(make_spec(
+        "fp/d64_arith_imm_sqrt_fabd",
+        vl,
+        "fadd z4.d, z0.d, z1.d\nfsub z5.d, z0.d, z1.d\nfsubr z6.d, p0/m, z6.d, z1.d\nfmul z7.d, z0.d, z1.d\nfdiv z2.d, p0/m, z2.d, z3.d\nfdivr z3.d, p1/m, z3.d, z0.d\nfabd z8.d, p0/m, z8.d, z1.d\nfabs z9.d, p1/m, z0.d\nfneg z10.d, p0/m, z1.d\nfsqrt z11.d, p0/m, z1.d\nfadd z0.d, p0/m, z0.d, #0.5\nfsub z0.d, p1/m, z0.d, #1.0\nfsubr z1.d, p0/m, z1.d, #0.5\nfmul z1.d, p1/m, z1.d, #2.0\nfmin z12.d, p0/m, z12.d, #0.0\nfmax z13.d, p1/m, z13.d, #1.0\nfminnm z14.d, p0/m, z14.d, #1.0\nfmaxnm z15.d, p1/m, z15.d, #0.0",
+        vec![],
+        vec![
+            (0, lanes_u64(vl, &[0x3ff0_0000_0000_0000, 0x8000_0000_0000_0000, 0x0000_0000_0000_0001, 0x7ff0_0000_0000_0001, 0xfff8_0000_0000_0011, 0x7fef_ffff_ffff_ffff])),
+            (1, lanes_u64(vl, &[0xbff8_0000_0000_0000, 0x0000_0000_0000_0000, 0x000f_ffff_ffff_ffff, 0x3ff0_0000_0000_0000, 0x7ff0_0000_0000_0000, 0x3ff0_0000_0000_0000])),
+            (2, lanes_u64(vl, &[0x4022_0000_0000_0000, 0x0000_0000_0000_0000, 0x7ff0_0000_0000_0000, 0x0000_0000_0000_0001, 0xbff0_0000_0000_0000, 0x7ff8_0000_0000_0005])),
+            (3, lanes_u64(vl, &[0x4008_0000_0000_0000, 0x0000_0000_0000_0000, 0x7ff0_0000_0000_0000, 0x4000_0000_0000_0000, 0x8000_0000_0000_0000, 0x3ff0_0000_0000_0000])),
+            (6, lanes_u64(vl, &[0x3fe0_0000_0000_0000, 0x8000_0000_0000_0000, 0x7ff8_0000_0000_0003, 0xfff0_0000_0000_0000, 0x0000_0000_0000_0001, 0x4010_0000_0000_0000])),
+            (8, lanes_u64(vl, &[0xfff8_0000_0000_0007, 0xfff0_0000_0000_0002, 0x8000_0000_0000_0000, 0x3ff0_0000_0000_0000, 0x7ff0_0000_0000_0000, 0xbff0_0000_0000_0000])),
+            (12, lanes_u64(vl, &[0x8000_0000_0000_0000, 0x7ff8_0000_0000_0001, 0x3ff0_0000_0000_0000, 0xbff0_0000_0000_0000, 0x7ff0_0000_0000_0001, 0x0000_0000_0000_0000])),
+            (13, lanes_u64(vl, &[0x3ff8_0000_0000_0000, 0x7ff8_0000_0000_0002, 0x8000_0000_0000_0000, 0x3fe0_0000_0000_0000, 0xfff0_0000_0000_0001, 0x7ff0_0000_0000_0000])),
+            (14, lanes_u64(vl, &[0x7ff8_0000_0000_0001, 0x7ff0_0000_0000_0001, 0x4000_0000_0000_0000, 0x8000_0000_0000_0000, 0xfff8_0000_0000_0005, 0x3fe0_0000_0000_0000])),
+            (15, lanes_u64(vl, &[0x7ff8_0000_0000_0001, 0x8000_0000_0000_0000, 0xbff0_0000_0000_0000, 0x7ff0_0000_0000_0002, 0x3ff0_0000_0000_0000, 0xfff0_0000_0000_0000])),
+        ],
+        dp(),
+        vec![],
+        vec![],
+    ));
+
+    specs.push(make_spec(
+        "fp/mla_all_variants_and_indexed_h_s_d",
+        vl,
+        "fmla z4.s, p0/m, z0.s, z1.s\nfmls z5.s, p0/m, z0.s, z1.s\nfnmla z6.s, p0/m, z0.s, z1.s\nfnmls z7.s, p0/m, z0.s, z1.s\nfmad z8.d, p0/m, z2.d, z3.d\nfmsb z9.d, p0/m, z2.d, z3.d\nfnmad z10.d, p0/m, z2.d, z3.d\nfnmsb z11.d, p0/m, z2.d, z3.d\nfmul z12.h, z0.h, z1.h[3]\nfmla z13.s, z0.s, z1.s[2]\nfmls z14.d, z2.d, z3.d[1]",
+        vec![],
+        vec![
+            (0, lanes_u32(vl, &[0x3f80_0000, 0x7f80_0000, 0x7fc0_0011, 0x7f80_0022, 0xbf80_0000, 0x0000_0001, 0x7f7f_ffff, 0x8000_0000])),
+            (1, lanes_u32(vl, &[0x4000_0000, 0x0000_0000, 0x3f80_0000, 0x3f80_0000, 0x3fc0_0000, 0x3f80_0000, 0x4000_0000, 0x0000_0000])),
+            (2, lanes_u64(vl, &[0x3ff0_0000_0000_0001, 0x7ff0_0000_0000_0000, 0x7ff8_0000_0000_0011, 0xfff0_0000_0000_0022, 0x8000_0000_0000_0000, 0x0000_0000_0000_0001])),
+            (3, lanes_u64(vl, &[0x3fef_ffff_ffff_ffff, 0x0000_0000_0000_0000, 0x4000_0000_0000_0000, 0x3ff0_0000_0000_0000, 0x8000_0000_0000_0000, 0x4000_0000_0000_0000])),
+            (4, lanes_u32(vl, &[0x3f00_0000, 0x7fc0_0099, 0x3f80_0000, 0x7fc0_0077, 0x8000_0000, 0x0000_0000, 0xff7f_ffff, 0x8000_0000])),
+            (5, lanes_u32(vl, &[0x3f00_0000, 0x7fc0_0099, 0x3f80_0000, 0x7fc0_0077, 0x8000_0000, 0x0000_0000, 0x7f7f_ffff, 0x0000_0000])),
+            (6, lanes_u32(vl, &[0x3f00_0000, 0x7fc0_0099, 0x3f80_0000, 0x7fc0_0077, 0x8000_0000, 0x0000_0000, 0x7f7f_ffff, 0x8000_0000])),
+            (7, lanes_u32(vl, &[0x3f00_0000, 0x7fc0_0099, 0x3f80_0000, 0x7fc0_0077, 0x8000_0000, 0x0000_0000, 0xff7f_ffff, 0x0000_0000])),
+            (8, lanes_u64(vl, &[0xbff0_0000_0000_0000, 0x7ff8_0000_0000_0099, 0x3ff0_0000_0000_0000, 0x7ff8_0000_0000_0077, 0x8000_0000_0000_0000, 0x3ff0_0000_0000_0000])),
+            (9, lanes_u64(vl, &[0x3ff0_0000_0000_0000, 0x7ff8_0000_0000_0099, 0x3ff0_0000_0000_0000, 0x7ff8_0000_0000_0077, 0x0000_0000_0000_0000, 0xbff0_0000_0000_0000])),
+            (10, lanes_u64(vl, &[0x3ff0_0000_0000_0000, 0x7ff8_0000_0000_0099, 0x3ff0_0000_0000_0000, 0x7ff8_0000_0000_0077, 0x8000_0000_0000_0000, 0x3ff0_0000_0000_0000])),
+            (11, lanes_u64(vl, &[0xbff0_0000_0000_0000, 0x7ff8_0000_0000_0099, 0x3ff0_0000_0000_0000, 0x7ff8_0000_0000_0077, 0x0000_0000_0000_0000, 0xbff0_0000_0000_0000])),
+            (13, lanes_f32(vl, &[1.0, -2.0, 3.0, -4.0, 5.0, -6.0, 7.0, -8.0])),
+            (14, lanes_f64(vl, &[1.0, -2.0, 3.0, -4.0, 5.0, -6.0])),
+        ],
+        dp(),
+        vec![],
+        vec![],
+    ));
+
+    specs.push(make_spec(
+        "fp/conv_all_pairs_fcvt_scvtf_ucvtf_fcvtzs_fcvtzu",
+        vl,
+        "fcvt z4.s, p0/m, z0.h\nfcvt z5.d, p0/m, z0.h\nfcvt z6.h, p0/m, z1.s\nfcvt z7.h, p0/m, z2.d\nscvtf z8.h, p0/m, z3.h\nucvtf z9.h, p0/m, z3.h\nscvtf z10.d, p0/m, z3.d\nucvtf z11.d, p0/m, z3.d\nfcvtzs z12.h, p0/m, z0.h\nfcvtzu z13.h, p0/m, z0.h\nfcvtzs z14.d, p0/m, z2.d\nfcvtzu z15.d, p0/m, z2.d\nfcvtzu z16.s, p0/m, z2.d",
+        vec![],
+        vec![
+            (0, lanes_u16(vl, &[0x3c00, 0xbc00, 0x0001, 0x03ff, 0x7bff, 0xfbff, 0x7c00, 0xfc00, 0x7e05, 0x7c03, 0x8000, 0x3e00, 0x5640, 0xd640, 0x0000, 0xfe09])),
+            (1, lanes_u32(vl, &[0x3f80_0000, 0x4780_0000, 0x3380_0000, 0x3300_0001, 0x7fc0_1234, 0x7f80_0005, 0xc77f_e000, 0x8000_0000])),
+            (2, lanes_u64(vl, &[0x3ff8_0000_0000_0000, 0xc00c_0000_0000_0000, 0x41ef_ffff_ffe0_0000, 0x43f0_0000_0000_0000, 0x7ff8_0000_0000_1234, 0xfff0_0000_0000_0000])),
+            (3, lanes_u64(vl, &[0, 1, 0x7fff_8000_ffff_ffff, 0x8000_0000_0000_0000, 0xffff_ffff_ffff_ffff, 0x7fff_ffff_ffff_ffff])),
+        ],
+        dp(),
+        vec![],
+        vec![],
+    ));
+
+    specs.push(make_spec(
+        "fp/cmp_all_and_fdup_fcpy",
+        vl,
+        "fcmeq p4.h, p0/z, z0.h, z1.h\nfcmne p5.h, p0/z, z0.h, z1.h\nfcmgt p6.s, p0/z, z2.s, z3.s\nfcmge p7.s, p0/z, z2.s, z3.s\nfcmlt p8.d, p0/z, z4.d, z5.d\nfcmle p9.d, p0/z, z4.d, z5.d\nfcmuo p10.s, p0/z, z2.s, z3.s\nfcmge p11.h, p0/z, z0.h, #0.0\nfcmgt p12.s, p0/z, z2.s, #0.0\nfcmle p13.d, p0/z, z4.d, #0.0\nfcmne p14.s, p0/z, z2.s, #0.0\nfdup z6.h, #-1.5\nfdup z7.s, #2.5\nfdup z8.d, #-0.125\nfcpy z9.h, p0/m, #1.0\nfcpy z10.s, p1/m, #-3.0\nfcpy z11.d, p0/m, #4.0",
+        vec![],
+        vec![
+            (0, lanes_u16(vl, &[0x0000, 0x8000, 0x3c00, 0xbc00, 0x7c00, 0xfc00, 0x7e01, 0x7c01, 0x0001, 0x8001, 0x3e00, 0xbe00, 0x7bff, 0xfbff, 0x03ff, 0x83ff])),
+            (1, lanes_u16(vl, &[0x8000, 0x0000, 0x3c00, 0x3c00, 0x7c00, 0x7c00, 0x3c00, 0x3c00, 0x0001, 0x0001, 0x3c00, 0x3c00, 0x7c00, 0xfc00, 0x03ff, 0x03ff])),
+            (2, lanes_u32(vl, &[0x0000_0000, 0x8000_0000, 0x3f80_0000, 0xbf80_0000, 0x7fc0_0001, 0x7f80_0001, 0x7f80_0000, 0xff80_0000])),
+            (3, lanes_u32(vl, &[0x8000_0000, 0x0000_0000, 0x3f00_0000, 0xbf80_0000, 0x3f80_0000, 0x3f80_0000, 0x7f80_0000, 0x7f80_0000])),
+            (4, lanes_u64(vl, &[0x0000_0000_0000_0000, 0x8000_0000_0000_0000, 0x3ff0_0000_0000_0000, 0xbff0_0000_0000_0000, 0x7ff8_0000_0000_0001, 0x7ff0_0000_0000_0001])),
+            (5, lanes_u64(vl, &[0x8000_0000_0000_0000, 0x0000_0000_0000_0000, 0x4000_0000_0000_0000, 0xbff0_0000_0000_0000, 0x3ff0_0000_0000_0000, 0x3ff0_0000_0000_0000])),
+            (9, lanes_u16(vl, &[0x1234, 0x5678, 0x9abc, 0xdef0])),
+            (10, lanes_u32(vl, &[0x1111_2222, 0x3333_4444, 0x5555_6666, 0x7777_8888])),
+            (11, lanes_u64(vl, &[0xaaaa_bbbb_cccc_dddd, 0x1111_2222_3333_4444])),
+        ],
+        dp(),
+        vec![],
+        vec![],
+    ));
+
+    specs.push(make_spec(
+        "fp/reduce_all_h_s_d_and_inactive_nan_negzero",
+        vl,
+        "faddv h4, p0, z0.h\nfminv h5, p0, z0.h\nfmaxv h6, p0, z0.h\nfminnmv h7, p0, z0.h\nfmaxnmv h8, p0, z0.h\nfaddv s9, p1, z1.s\nfminv s10, p1, z1.s\nfmaxv s11, p1, z1.s\nfminnmv s12, p1, z1.s\nfmaxnmv s13, p1, z1.s\nfaddv d14, p2, z2.d\nfminv d15, p2, z2.d\nfmaxv d16, p2, z2.d\nfminnmv d17, p2, z2.d\nfmaxnmv d18, p2, z2.d\nfaddv s19, p0, z3.s",
+        vec![],
+        vec![
+            (0, lanes_u16(vl, &[0x8000, 0x3c00, 0x7e05, 0xbc00, 0x0001, 0x7bff, 0xfbff, 0x0000, 0x3e00, 0xbe00, 0x7c01, 0x4000, 0xc000, 0x03ff, 0x8000, 0x3800])),
+            (1, lanes_u32(vl, &[0x8000_0000, 0x3f80_0000, 0x7fc0_0011, 0xbf80_0000, 0x7f80_0005, 0x0000_0001, 0x7f7f_ffff, 0xff7f_ffff])),
+            (2, lanes_u64(vl, &[0x3ff0_0000_0000_0000, 0xbff0_0000_0000_0000, 0x7ff8_0000_0000_0001, 0x8000_0000_0000_0000])),
+            (3, lanes_u32(vl, &[0x8000_0000, 0x8000_0000, 0x8000_0000, 0x8000_0000, 0x8000_0000, 0x8000_0000, 0x8000_0000, 0x8000_0000])),
+        ],
+        vec![
+            (0, pred_repeat(vl, &[0xff])),
+            (1, pred_repeat(vl, &[0x55])),
+            (2, pred_repeat(vl, &[0x00])), // all-inactive reduction test!
+        ],
+        vec![],
+        vec![],
+    ));
+
     // =========================================================================
     // Group G: NEON-after-SVE V/Z Upper-Bit Zeroing (critical at VL=256!)
     // =========================================================================
@@ -1933,6 +2060,9 @@ pub fn run_sve_differential_validation(
     filter: Option<&str>,
     print_vectors: usize,
 ) -> Result<bool> {
+    crate::host_assumptions::enforce_host_assumptions_once(
+        crate::host_assumptions::TargetArch::Arm64,
+    )?;
     let diff_eval_bin = ensure_diff_eval_bin(repo_root, explicit_diff_eval_bin)?;
     let runner = QemuSveRunner::build()?;
 

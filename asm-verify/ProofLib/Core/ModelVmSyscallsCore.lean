@@ -258,6 +258,23 @@ theorem mapZero_perm_none_of_outside {m : Memory} {base : BitVec 64} {len : Nat}
   have hc := mapZero_cells_out m base len (not_sub_lt_of_outside hnowrap hout)
   simpa [Mem.perm, hc] using hp0
 
+theorem mapZero_mapped_mono (m : Memory) (base : BitVec 64) (len : Nat) (a : BitVec 64)
+    (hm : (m.perm a).mapped = true) : ((m.mapZero base len).perm a).mapped = true := by
+  rw [mapZero_perm]
+  split
+  · rfl
+  · exact hm
+
+theorem mapZero_mapped_in (m : Memory) (base : BitVec 64) (len : Nat) {a : BitVec 64}
+    (hidx : (a - base).toNat < len) : ((m.mapZero base len).perm a).mapped = true := by
+  rw [mapZero_perm]
+  split
+  · rfl
+  · next h =>
+    cases hm : (m.perm a).mapped
+    · exfalso; exact h (by rw [hm]; exact Bool.and_eq_true_iff.mpr ⟨decide_eq_true hidx, rfl⟩)
+    · rfl
+
 /-! ### `unmapNonFrozen` Pointwise Lemmas -/
 
 theorem unmapNonFrozen_cells_in (m : Memory) (base : BitVec 64) (len : Nat) {a : BitVec 64}
@@ -401,7 +418,8 @@ theorem execMmapAt_rw {mem baseMem : Memory} {os : LinuxOsState}
         base := by
   unfold execMmapAt LinuxOsState.rlimitAsExceeded LinuxOsState.rlimitDataExceeded
   have hne : (MMAP_PROT_RW == MMAP_PROT_NONE) = false := by decide
-  simp only [hne, hrlim, hphys, decide_true, Bool.not_true, Bool.and_false, Bool.or_false,
+  have hne_r : (MMAP_PROT_RW == MMAP_PROT_READ) = false := by decide
+  simp only [hne, hne_r, hrlim, hphys, decide_true, Bool.not_true, Bool.and_false, Bool.or_false,
     Bool.false_eq_true, ↓reduceIte]
 
 theorem execMmapAt_keepsFrozen {mem baseMem : Memory} (hfr : KeepsFrozen mem baseMem)
@@ -416,10 +434,16 @@ theorem execMmapAt_keepsFrozen {mem baseMem : Memory} (hfr : KeepsFrozen mem bas
         (keepsFrozen_trans (mapZero_keepsFrozen baseMem base size)
           (setPermNonFrozen_keepsFrozen _ base size Perm.protNone))
   · split
-    · exact keepsFrozen_refl mem
     · split
       · exact keepsFrozen_refl mem
-      · exact keepsFrozen_trans hfr (mapZero_keepsFrozen baseMem base size)
+      · exact keepsFrozen_trans hfr
+          (keepsFrozen_trans (mapZero_keepsFrozen baseMem base size)
+            (setPermNonFrozen_keepsFrozen _ base size Perm.ro))
+    · split
+      · exact keepsFrozen_refl mem
+      · split
+        · exact keepsFrozen_refl mem
+        · exact keepsFrozen_trans hfr (mapZero_keepsFrozen baseMem base size)
 
 theorem execMmapAt_userVaMapped {vaLimit : Nat} (hlim64 : vaLimit ≤ 2 ^ 64)
     {mem baseMem : Memory}
@@ -434,10 +458,14 @@ theorem execMmapAt_userVaMapped {vaLimit : Nat} (hlim64 : vaLimit ≤ 2 ^ 64)
     · exact hva_m
     · exact setPermNonFrozen_userVaMapped (mapZero_userVaMapped hlim64 hva_b hbound) base size Perm.protNone
   · split
-    · exact hva_m
     · split
       · exact hva_m
-      · exact mapZero_userVaMapped hlim64 hva_b hbound
+      · exact setPermNonFrozen_userVaMapped (mapZero_userVaMapped hlim64 hva_b hbound) base size Perm.ro
+    · split
+      · exact hva_m
+      · split
+        · exact hva_m
+        · exact mapZero_userVaMapped hlim64 hva_b hbound
 
 end LinuxMem
 
@@ -548,13 +576,97 @@ section LinuxMemRelVm
 
 variable {cfg : VaSlotConfig} {m : Memory} {os : LinuxOsState}
 
+/-- Clearing stack-byte tags preserves `LinuxMemRel` unconditionally (it can only change
+    `isStackByte` from `true` to `false`). -/
+theorem linuxMemRel_clearStackRange {base : BitVec 64} {len : Nat} {f : LinuxMemFrag}
+    (hrel : LinuxMemRel cfg m os f) :
+    LinuxMemRel cfg m (os.clearStackRange base len) f := by
+  rcases hrel with ⟨hd, hc, ha, hbrk, hphys, hfds, hfdc, hsi, hso, hse, hfs, hva, hsa, hsas, hsm, hsp, hoom, hmp⟩
+  refine ⟨hd, hc, fun a ag hag => ?_, hbrk, hphys, hfds, hfdc, hsi, hso, hse, hfs, hva, hsa, hsas, hsm, hsp, hoom, hmp⟩
+  obtain ⟨heq, han, hns⟩ := ha a ag hag
+  refine ⟨heq, han, ?_⟩
+  unfold LinuxOsState.clearStackRange
+  dsimp only
+  split
+  · rfl
+  · exact hns
+
+theorem clearStackRange_isStackByte_in {os : LinuxOsState} {base a : BitVec 64} {len : Nat}
+    (hnowrap : base.toNat + len ≤ 2 ^ 64)
+    (hidx : (a - base).toNat < len) :
+    (os.clearStackRange base len).isStackByte a = false := by
+  unfold LinuxOsState.clearStackRange
+  dsimp only
+  have hin : base.toNat ≤ a.toNat ∧ a.toNat < base.toNat + len := by
+    have hsub : (a - base).toNat = (a.toNat + (2 ^ 64 - base.toNat)) % 2 ^ 64 := by
+      rw [BitVec.toNat_sub]; omega
+    have ha64 := a.isLt
+    have hb64 := base.isLt
+    by_cases hge : base.toNat ≤ a.toNat
+    · have : (a - base).toNat = a.toNat - base.toNat := by rw [hsub]; omega
+      omega
+    · have : (a - base).toNat = a.toNat + (2 ^ 64 - base.toNat) := by rw [hsub]; omega
+      omega
+  simp [hin]
+
+theorem linuxMemRel_isStackByte_false_of_fragAnonRange {addr : BitVec 64} {size : Nat}
+    {frame : LinuxMemFrag}
+    (hsize64 : size ≤ 2 ^ 64)
+    (hrel : LinuxMemRel cfg m os (LinuxMemFrag.fragAnonRange addr size ⊙ frame))
+    {i : Nat} (hi : i < size) :
+    os.isStackByte (addr + BitVec.ofNat 64 i) = false := by
+  have hr_an := linuxMemRel_mono_left hrel
+  let a := addr + BitVec.ofNat 64 i
+  have hsub : (a - addr).toNat = i := LinuxMem.sub_add_ofNat64_toNat (by omega)
+  have hlt : (a - addr).toNat < size := by omega
+  have hfan : (LinuxMemFrag.fragAnonRange addr size).os.anonMem a = some (Iris.toAgree ⟨true⟩) := by
+    simp only [LinuxMemFrag.fragAnonRange, hsize64, hlt, ↓reduceIte]
+  exact (hr_an.2.2.1 a _ hfan).2.2
+
+theorem touchesUnfaultedStack_false_of_allPerm_ne_rw {os : LinuxOsState} {m : Memory}
+    {base : BitVec 64} {len : Nat}
+    (hne : ∀ i, i < len → m.perm (base + BitVec.ofNat 64 i) ≠ some Perm.rw) :
+    os.touchesUnfaultedStack m base len = false := by
+  unfold LinuxOsState.touchesUnfaultedStack
+  split
+  · rfl
+  · next hcond =>
+    simp only [Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq, not_or] at hcond
+    rw [List.any_eq_false]
+    intro k hk
+    rw [List.mem_range] at hk
+    have hhi_le : min (base.toNat + len) os.initStackFloor ≤ base.toNat + len := Nat.min_le_left _ _
+    have hk_lt : k * 4096 < len := by omega
+    have hperm_ne := hne (k * 4096) hk_lt
+    have hbeq : (m.perm (base + BitVec.ofNat 64 (k * 4096)) == some Perm.rw) = false :=
+      beq_eq_false_iff_ne.mpr hperm_ne
+    simp [hbeq]
+
+theorem touchesUnfaultedStack_false_of_fragAnonRange {addr : BitVec 64} {size : Nat}
+    {frame : LinuxMemFrag}
+    (hsize64 : size ≤ 2 ^ 64)
+    (hrel : LinuxMemRel cfg m os (LinuxMemFrag.fragAnonRange addr size ⊙ frame)) :
+    os.touchesUnfaultedStack m addr size = false := by
+  unfold LinuxOsState.touchesUnfaultedStack
+  split
+  · rfl
+  · next hcond =>
+    simp only [Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq, not_or] at hcond
+    rw [List.any_eq_false]
+    intro k hk
+    rw [List.mem_range] at hk
+    have hhi_le : min (addr.toNat + size) os.initStackFloor ≤ addr.toNat + size := Nat.min_le_left _ _
+    have hk_lt : k * 4096 < size := by omega
+    have hns := linuxMemRel_isStackByte_false_of_fragAnonRange hsize64 hrel hk_lt
+    simp [hns]
+
 /-- Unified frame-preserving `mapZero` transition on `LinuxMemRel`: maps an unmapped range
     `[base, base + size)` (`m.canMap base size = true`) into either `fragPtsToUninit` (`zeroInit = false`)
     or zero-filled `fragPtsTo` (`zeroInit = true`) plus `fragAnonRange` and an optional VA-only
     output fragment `fVaOut`, given the post-state `VaSlotsRelCore` witness `hvas_out`. -/
 theorem linuxMemRel_mapZero_core {base : BitVec 64} {size : Nat} {zeroInit : Bool}
     {fVaOut frame : LinuxMemFrag}
-    (hsize64 : size ≤ 2 ^ 64)
+    (hnowrap : base.toNat + size ≤ 2 ^ 64)
     (hmap : m.canMap base size = true)
     (hva_only : fVaOut.dataMem = (fun _ => none) ∧ fVaOut.codeMem = (fun _ => none) ∧
       fVaOut.os = { vaSlots := fVaOut.os.vaSlots })
@@ -562,11 +674,12 @@ theorem linuxMemRel_mapZero_core {base : BitVec 64} {size : Nat} {zeroInit : Boo
     (hvas_out : VaSlotsRelCore cfg (m.mapZero base size) (fVaOut.os.vaSlots • frame.os.vaSlots)) :
     let fData := if zeroInit then LinuxMemFrag.fragPtsTo base (.own 1) (List.replicate size 0#8)
                  else LinuxMemFrag.fragPtsToUninit base size
-    LinuxMemRel cfg (m.mapZero base size) os
+    LinuxMemRel cfg (m.mapZero base size) (os.clearStackRange base size)
       (fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙ fVaOut ⊙ frame) := by
   intro fData
+  have hsize64 : size ≤ 2 ^ 64 := by omega
   obtain ⟨hva_d, hva_c, hva_os⟩ := hva_only
-  rcases hrel with ⟨hd, hc, ha, hbrk, hphys, hfds, hfdc, hsi, hso, hse, hfs, _, hsa, hsas, hsm, hsp, hoom⟩
+  rcases hrel with ⟨hd, hc, ha, hbrk, hphys, hfds, hfdc, hsi, hso, hse, hfs, _, hsa, hsas, hsm, hsp, hoom, hmp⟩
   have hfData_c : fData.codeMem = fun _ => none := by cases zeroInit <;> rfl
   have hfData_os : fData.os = {} := by cases zeroInit <;> rfl
   have hcode_eq : (fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙ fVaOut ⊙ frame).codeMem = frame.codeMem := by
@@ -594,7 +707,15 @@ theorem linuxMemRel_mapZero_core {base : BitVec 64} {size : Nat} {zeroInit : Boo
     ?_,
     by rw [hos_other (fun u => u.brk) rfl rfl rfl (fun _ _ => rfl)]; exact hbrk,
     by rw [hos_other (fun u => u.physBudget) rfl rfl rfl (fun _ _ => rfl)]; exact hphys,
-    by rw [hos_other (fun u => u.fds) rfl rfl rfl (fun _ _ => rfl)]; exact hfds,
+    by refine ⟨fun hres => hfds.1 ?_, fun fd x hx => hfds.2 fd x ?_⟩
+       · unfold LinuxUR.hasFsRes at hres ⊢
+         rwa [hos_other (·.fdCredit) rfl rfl rfl (fun _ _ => rfl),
+              hos_other (·.stdin) rfl rfl rfl (fun _ _ => rfl),
+              hos_other (·.stdout) rfl rfl rfl (fun _ _ => rfl),
+              hos_other (·.stderr) rfl rfl rfl (fun _ _ => rfl),
+              hos_other (·.fsEntries) rfl rfl rfl (fun _ _ => rfl),
+              hos_other (·.fds) rfl rfl rfl (fun _ _ => rfl)] at hres
+       · rwa [hos_other (·.fds) rfl rfl rfl (fun _ _ => rfl)] at hx,
     by rw [hos_other (fun u => u.fdCredit) rfl rfl rfl (fun _ _ => rfl)]; exact hfdc,
     by rw [hos_other (fun u => u.stdin) rfl rfl rfl (fun _ _ => rfl),
            hos_other (fun u => u.stdout) rfl rfl rfl (fun _ _ => rfl)]; exact hsi,
@@ -607,7 +728,9 @@ theorem linuxMemRel_mapZero_core {base : BitVec 64} {size : Nat} {zeroInit : Boo
     by rw [hos_other (fun u => u.sigAltStack) rfl rfl rfl (fun _ _ => rfl)]; exact hsas,
     by rw [hos_other (fun u => u.sigMask) rfl rfl rfl (fun _ _ => rfl)]; exact hsm,
     by rw [hos_other (fun u => u.sigPending) rfl rfl rfl (fun _ _ => rfl)]; exact hsp,
-    by rw [hos_other (fun u => u.oomMode) rfl rfl rfl (fun _ _ => rfl)]; exact hoom⟩
+    by rw [hos_other (fun u => u.oomMode) rfl rfl rfl (fun _ _ => rfl)]; exact hoom,
+    by rw [hos_other (fun u => u.mappedPages) rfl rfl rfl (fun _ _ => rfl)]
+       exact fun p => mappedPageOptRel_mono_mapped (LinuxMem.mapZero_mapped_mono m base size) (hmp p)⟩
   · -- `dataMem`
     intro a c hca
     change fData.dataMem a • ((LinuxMemFrag.fragAnonRange base size).dataMem a • (fVaOut.dataMem a • frame.dataMem a)) = some c at hca
@@ -667,7 +790,7 @@ theorem linuxMemRel_mapZero_core {base : BitVec 64} {size : Nat} {zeroInit : Boo
       cases hfa : frame.os.anonMem a with
       | none =>
         rw [hfa] at hag; injection hag with heq; subst heq
-        exact ⟨rfl, fun _ => hm'_anon⟩
+        exact ⟨rfl, fun _ => hm'_anon, clearStackRange_isStackByte_in hnowrap hidx⟩
       | some ag2 =>
         have hag2 := (ha a ag2 hfa).1
         rw [hfa, hag2] at hag
@@ -675,15 +798,105 @@ theorem linuxMemRel_mapZero_core {base : BitVec 64} {size : Nat} {zeroInit : Boo
           Iris.toAgree (DiscreteVal.mk true)) = some ag at hag
         rw [Iris.Agree.idemp] at hag
         injection hag with heq; subst heq
-        exact ⟨rfl, fun _ => hm'_anon⟩
+        exact ⟨rfl, fun _ => hm'_anon, clearStackRange_isStackByte_in hnowrap hidx⟩
     · have hfan : (LinuxMemFrag.fragAnonRange base size).os.anonMem a = none := by
         simp only [LinuxMemFrag.fragAnonRange, hsize64, hidx, ↓reduceIte]
       rw [hfan] at hag
       have hm'_cell := LinuxMem.mapZero_cells_out m base size hidx
-      obtain ⟨heq, han⟩ := ha a ag hag
-      refine ⟨heq, fun hmp => ?_⟩
-      have hmp0 : (m.perm a).mapped = true := by simpa [Mem.perm, hm'_cell] using hmp
-      simpa [Mem.isAnon, hm'_cell] using han hmp0
+      obtain ⟨heq, han, hns⟩ := ha a ag hag
+      refine ⟨heq, fun hmp => ?_, ?_⟩
+      · have hmp0 : (m.perm a).mapped = true := by simpa [Mem.perm, hm'_cell] using hmp
+        simpa [Mem.isAnon, hm'_cell] using han hmp0
+      · unfold LinuxOsState.clearStackRange; dsimp only; split <;> first | rfl | exact hns
+
+/-- Mint exclusive `fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE)` after
+    mapping an initially unmapped (`m.canMap base size = true`) page-aligned range `[base, base + size)`. -/
+theorem linuxMemRel_mint_mappedPageRange {m' : Memory} {os' : LinuxOsState} {base : BitVec 64} {size : Nat}
+    {fOut frame : LinuxMemFrag}
+    (hpg : base.toNat % PAGE_SIZE = 0)
+    (hsz_pg : size % PAGE_SIZE = 0)
+    (hnowrap : base.toNat + size ≤ 2 ^ 64)
+    (hmap : m.canMap base size = true)
+    (hmapped' : ∀ a : BitVec 64, (a - base).toNat < size → (m'.perm a).mapped = true)
+    (hfOut_mp : fOut.os.mappedPages = fun _ => none)
+    (hframe_in : LinuxMemRel cfg m os frame)
+    (hrel' : LinuxMemRel cfg m' os' (fOut ⊙ frame)) :
+    LinuxMemRel cfg m' os'
+      (fOut ⊙ LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙ frame) := by
+  let fMp := LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE)
+  have heq_other : ∀ {α : Type} [Iris.UCMRA α] (proj : LinuxMemFrag → α),
+      proj fMp = Iris.UORA.unit →
+      (∀ x y : LinuxMemFrag, proj (x ⊙ y) = proj x • proj y) →
+      proj (fOut ⊙ fMp ⊙ frame) = proj (fOut ⊙ frame) := by
+    intro α _ proj h0 hop
+    rw [hop, hop, hop, h0, Iris.UORA.unit_left_id]
+  rcases hrel' with ⟨hd, hc, ha, hbrk, hphys, hfds, hfdc, hsi, hso, hse, hfs, hva, hsa, hsas, hsm, hsp, hoom, hmp'⟩
+  refine ⟨by rw [heq_other (·.dataMem) rfl (fun _ _ => rfl)]; exact hd,
+    by rw [heq_other (·.codeMem) rfl (fun _ _ => rfl)]; exact hc,
+    by rw [heq_other (·.os.anonMem) rfl (fun _ _ => rfl)]; exact ha,
+    by rw [heq_other (·.os.brk) rfl (fun _ _ => rfl)]; exact hbrk,
+    by rw [heq_other (·.os.physBudget) rfl (fun _ _ => rfl)]; exact hphys,
+    by refine ⟨fun hres => hfds.1 ?_, fun fd x hx => hfds.2 fd x ?_⟩
+       · unfold LinuxUR.hasFsRes at hres ⊢
+         rwa [heq_other (·.os.fdCredit) rfl (fun _ _ => rfl),
+              heq_other (·.os.stdin) rfl (fun _ _ => rfl),
+              heq_other (·.os.stdout) rfl (fun _ _ => rfl),
+              heq_other (·.os.stderr) rfl (fun _ _ => rfl),
+              heq_other (·.os.fsEntries) rfl (fun _ _ => rfl),
+              heq_other (·.os.fds) rfl (fun _ _ => rfl)] at hres
+       · rwa [heq_other (·.os.fds) rfl (fun _ _ => rfl)] at hx,
+    by rw [heq_other (·.os.fdCredit) rfl (fun _ _ => rfl)]; exact hfdc,
+    by rw [heq_other (·.os.stdin) rfl (fun _ _ => rfl), heq_other (·.os.stdout) rfl (fun _ _ => rfl)]; exact hsi,
+    by rw [heq_other (·.os.stdout) rfl (fun _ _ => rfl), heq_other (·.os.stderr) rfl (fun _ _ => rfl)]; exact hso,
+    by rw [heq_other (·.os.stderr) rfl (fun _ _ => rfl)]; exact hse,
+    by rw [heq_other (·.os.fsEntries) rfl (fun _ _ => rfl)]; exact hfs,
+    by rw [heq_other (·.os.vaSlots) rfl (fun _ _ => rfl)]; exact hva,
+    by rw [heq_other (·.os.sigActions) rfl (fun _ _ => rfl)]; exact hsa,
+    by rw [heq_other (·.os.sigAltStack) rfl (fun _ _ => rfl)]; exact hsas,
+    by rw [heq_other (·.os.sigMask) rfl (fun _ _ => rfl)]; exact hsm,
+    by rw [heq_other (·.os.sigPending) rfl (fun _ _ => rfl)]; exact hsp,
+    by rw [heq_other (·.os.oomMode) rfl (fun _ _ => rfl)]; exact hoom,
+    fun p => ?_⟩
+  change MappedPageOptRel m' p (fOut.os.mappedPages p • (fMp.os.mappedPages p • frame.os.mappedPages p))
+  rw [hfOut_mp]
+  change MappedPageOptRel m' p (fMp.os.mappedPages p • frame.os.mappedPages p)
+  have hps : PAGE_SIZE = 4096 := rfl
+  rw [hps] at hpg hsz_pg
+  by_cases hpin : base.toNat / 4096 ≤ p ∧ p < base.toNat / 4096 + size / 4096
+  · have hbound : p * 4096 + 4096 ≤ 2 ^ 64 := by omega
+    have ha0_lt : (BitVec.ofNat 64 (p * 4096 + 0) - base).toNat < size := by
+      have hbv : BitVec.ofNat 64 (p * 4096 + 0) = base + BitVec.ofNat 64 (p * 4096 - base.toNat) := by
+        apply BitVec.eq_of_toNat_eq
+        rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+          Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+        omega
+      rw [hbv, LinuxMem.sub_add_ofNat64_toNat (by omega)]
+      omega
+    have hunmap0 : (m.perm (BitVec.ofNat 64 (p * 4096 + 0))).mapped = false := by
+      have hp0 := LinuxMem.pointwise_of_allPerm hmap ha0_lt
+      rw [LinuxMem.add_sub_toNat_cancel] at hp0
+      simpa using hp0
+    have hfr_none : frame.os.mappedPages p = none :=
+      mappedPageOptRel_none_of_unmapped (hframe_in.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 p)
+        ⟨0, by omega, hunmap0⟩
+    have hfmp_in : fMp.os.mappedPages p = some (Iris.Excl.excl ()) := by
+      simp only [fMp, LinuxMemFrag.fragMappedPageRange, hps, hpin.1, hpin.2, and_self, ↓reduceIte]
+    rw [hfmp_in, hfr_none]
+    refine ⟨hbound, fun i hi => hmapped' _ ?_⟩
+    have hbv : BitVec.ofNat 64 (p * 4096 + i) = base + BitVec.ofNat 64 (p * 4096 + i - base.toNat) := by
+      apply BitVec.eq_of_toNat_eq
+      rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+        Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+      omega
+    rw [hbv, LinuxMem.sub_add_ofNat64_toNat (by omega)]
+    omega
+  · have hfmp_out : fMp.os.mappedPages p = none := by
+      simp only [fMp, LinuxMemFrag.fragMappedPageRange, hps, hpin, ↓reduceIte]
+    rw [hfmp_out]
+    have hmp'_p := hmp' p
+    change MappedPageOptRel m' p (fOut.os.mappedPages p • frame.os.mappedPages p) at hmp'_p
+    rw [hfOut_mp] at hmp'_p
+    exact hmp'_p
 
 /-- Frame-preserving `mapZero` consuming `fragVaSlotsAt g 2` (parameterized by `zeroInit` and `withVma`). -/
 theorem linuxMemRel_mapZero_gen (g : VaGranularity) (zeroInit withVma : Bool)
@@ -696,10 +909,8 @@ theorem linuxMemRel_mapZero_gen (g : VaGranularity) (zeroInit withVma : Bool)
     let fData := if zeroInit then LinuxMemFrag.fragPtsTo base (.own 1) (List.replicate size 0#8)
                  else LinuxMemFrag.fragPtsToUninit base size
     let fVma := if withVma then LinuxMemFrag.fragVmaTokenAt g base size else {}
-    LinuxMemRel cfg (m.mapZero base size) os
+    LinuxMemRel cfg (m.mapZero base size) (os.clearStackRange base size)
       (fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙ fVma ⊙ frame) := by
-  have hsb := g.maxVmaBytes_le_2_36
-  have hsize64 : size ≤ 2 ^ 64 := by omega
   have hrel_fr := linuxMemRel_mono_right hrel
   have hva_in : VaSlotsRelCore cfg m ((LinuxMemFrag.fragVaSlotsAt g 2).os.vaSlots • frame.os.vaSlots) :=
     hrel.2.2.2.2.2.2.2.2.2.2.2.1
@@ -708,14 +919,14 @@ theorem linuxMemRel_mapZero_gen (g : VaGranularity) (zeroInit withVma : Bool)
     fun _ hout hp0 => LinuxMem.mapZero_perm_none_of_outside hnowrap hout hp0
   cases withVma with
   | false =>
-    refine linuxMemRel_mapZero_core (zeroInit := zeroInit) (fVaOut := {}) hsize64 hmap
+    refine linuxMemRel_mapZero_core (zeroInit := zeroInit) (fVaOut := {}) hnowrap hmap
       ⟨rfl, rfl, rfl⟩ hrel_fr ?_
     change VaSlotsRelCore cfg (m.mapZero base size) (Iris.UORA.unit • frame.os.vaSlots)
     rw [Iris.UORA.unit_left_id]
     exact vaSlotsRelCore_preserve_after_map_at g hva_in hsize hunmap_out
   | true =>
     refine linuxMemRel_mapZero_core (zeroInit := zeroInit)
-      (fVaOut := LinuxMemFrag.fragVmaTokenAt g base size) hsize64 hmap
+      (fVaOut := LinuxMemFrag.fragVmaTokenAt g base size) hnowrap hmap
       ⟨rfl, rfl, rfl⟩ hrel_fr ?_
     exact vaSlotsRelCore_issue_vmaToken_at g hva_in (hpos rfl) hsize hnowrap hunmap_out
 
@@ -723,7 +934,7 @@ theorem linuxMemRel_mapZero_at (g : VaGranularity) {base : BitVec 64} {size : Na
     {frame : LinuxMemFrag} (hsize : size ≤ g.maxVmaBytes)
     (hnowrap : base.toNat + size ≤ 2 ^ 64) (hmap : m.canMap base size = true)
     (hrel : LinuxMemRel cfg m os (LinuxMemFrag.fragVaSlotsAt g 2 ⊙ frame)) :
-    LinuxMemRel cfg (m.mapZero base size) os
+    LinuxMemRel cfg (m.mapZero base size) (os.clearStackRange base size)
       (LinuxMemFrag.fragPtsToUninit base size ⊙ LinuxMemFrag.fragAnonRange base size ⊙ frame) := by
   simpa only [Bool.false_eq_true, ↓reduceIte, LinuxMemFrag.empty_op] using
     linuxMemRel_mapZero_gen g false false (fun h => by cases h) hsize hnowrap hmap hrel
@@ -732,7 +943,7 @@ theorem linuxMemRel_mapZero_zero_at (g : VaGranularity) {base : BitVec 64} {size
     {frame : LinuxMemFrag} (hsize : size ≤ g.maxVmaBytes)
     (hnowrap : base.toNat + size ≤ 2 ^ 64) (hmap : m.canMap base size = true)
     (hrel : LinuxMemRel cfg m os (LinuxMemFrag.fragVaSlotsAt g 2 ⊙ frame)) :
-    LinuxMemRel cfg (m.mapZero base size) os
+    LinuxMemRel cfg (m.mapZero base size) (os.clearStackRange base size)
       (LinuxMemFrag.fragPtsTo base (.own 1) (List.replicate size 0#8) ⊙
         LinuxMemFrag.fragAnonRange base size ⊙ frame) := by
   simpa only [Bool.false_eq_true, ↓reduceIte, LinuxMemFrag.empty_op] using
@@ -742,7 +953,7 @@ theorem linuxMemRel_mapZero_vma_at (g : VaGranularity) {base : BitVec 64} {size 
     {frame : LinuxMemFrag} (hpos : 0 < size) (hsize : size ≤ g.maxVmaBytes)
     (hnowrap : base.toNat + size ≤ 2 ^ 64) (hmap : m.canMap base size = true)
     (hrel : LinuxMemRel cfg m os (LinuxMemFrag.fragVaSlotsAt g 2 ⊙ frame)) :
-    LinuxMemRel cfg (m.mapZero base size) os
+    LinuxMemRel cfg (m.mapZero base size) (os.clearStackRange base size)
       (LinuxMemFrag.fragPtsToUninit base size ⊙ LinuxMemFrag.fragAnonRange base size ⊙
         LinuxMemFrag.fragVmaTokenAt g base size ⊙ frame) :=
   linuxMemRel_mapZero_gen g false true (fun _ => hpos) hsize hnowrap hmap hrel
@@ -751,7 +962,7 @@ theorem linuxMemRel_mapZero_zero_vma_at (g : VaGranularity) {base : BitVec 64} {
     {frame : LinuxMemFrag} (hpos : 0 < size) (hsize : size ≤ g.maxVmaBytes)
     (hnowrap : base.toNat + size ≤ 2 ^ 64) (hmap : m.canMap base size = true)
     (hrel : LinuxMemRel cfg m os (LinuxMemFrag.fragVaSlotsAt g 2 ⊙ frame)) :
-    LinuxMemRel cfg (m.mapZero base size) os
+    LinuxMemRel cfg (m.mapZero base size) (os.clearStackRange base size)
       (LinuxMemFrag.fragPtsTo base (.own 1) (List.replicate size 0#8) ⊙
         LinuxMemFrag.fragAnonRange base size ⊙
         LinuxMemFrag.fragVmaTokenAt g base size ⊙ frame) :=
@@ -764,16 +975,14 @@ theorem linuxMemRel_mapZero_vma_large_gen (g : VaGranularity) (zeroInit : Bool)
     (hrel : LinuxMemRel cfg m os (LinuxMemFrag.fragVaSlotsAt g (vmaTokenSlotCost g size) ⊙ frame)) :
     let fData := if zeroInit then LinuxMemFrag.fragPtsTo base (.own 1) (List.replicate size 0#8)
                  else LinuxMemFrag.fragPtsToUninit base size
-    LinuxMemRel cfg (m.mapZero base size) os
+    LinuxMemRel cfg (m.mapZero base size) (os.clearStackRange base size)
       (fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙
         LinuxMemFrag.fragVmaTokenAt g base size ⊙ frame) := by
-  have hsb := g.maxLargeVmaBytes_le_2_36
-  have hsize64 : size ≤ 2 ^ 64 := by omega
   have hva_in : VaSlotsRelCore cfg m
       ((LinuxMemFrag.fragVaSlotsAt g (vmaTokenSlotCost g size)).os.vaSlots • frame.os.vaSlots) :=
     hrel.2.2.2.2.2.2.2.2.2.2.2.1
   exact linuxMemRel_mapZero_core (zeroInit := zeroInit)
-    (fVaOut := LinuxMemFrag.fragVmaTokenAt g base size) hsize64 hmap
+    (fVaOut := LinuxMemFrag.fragVmaTokenAt g base size) hnowrap hmap
     ⟨rfl, rfl, rfl⟩ (linuxMemRel_mono_right hrel)
     (vaSlotsRelCore_issue_vmaToken_large_at g hva_in hpos hsize hnowrap
       fun _ hout hp0 => LinuxMem.mapZero_perm_none_of_outside hnowrap hout hp0)
@@ -785,13 +994,11 @@ theorem linuxMemRel_mapZero_triple_gib2_gen (zeroInit : Bool)
     (hrel : LinuxMemRel cfg m os (LinuxMemFrag.fragVaSlotsAt .gib2 4 ⊙ frame)) :
     let fData := if zeroInit then LinuxMemFrag.fragPtsTo base (.own 1) (List.replicate size 0#8)
                  else LinuxMemFrag.fragPtsToUninit base size
-    LinuxMemRel cfg (m.mapZero base size) os
+    LinuxMemRel cfg (m.mapZero base size) (os.clearStackRange base size)
       (fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙ frame) := by
-  have hsb : VaGranularity.gib2.slotBytes = 2 ^ 31 := rfl
-  have hsize64 : size ≤ 2 ^ 64 := by omega
   have hva_in : VaSlotsRelCore cfg m ((LinuxMemFrag.fragVaSlotsAt .gib2 4).os.vaSlots • frame.os.vaSlots) :=
     hrel.2.2.2.2.2.2.2.2.2.2.2.1
-  have h := linuxMemRel_mapZero_core (zeroInit := zeroInit) (fVaOut := {}) hsize64 hmap
+  have h := linuxMemRel_mapZero_core (zeroInit := zeroInit) (fVaOut := {}) hnowrap hmap
     ⟨rfl, rfl, rfl⟩ (linuxMemRel_mono_right hrel) (by
       change VaSlotsRelCore cfg (m.mapZero base size) (Iris.UORA.unit • frame.os.vaSlots)
       rw [Iris.UORA.unit_left_id]
@@ -807,7 +1014,7 @@ theorem linuxMemRel_mapZero_brk {lo hi oldPage newPage : Nat} {frame : LinuxMemF
     newPage + BRK_GUARD_GAP ≤ cfg.vaLimit ∧
     base.toNat + growBytes ≤ cfg.vaLimit ∧
     m.canMap base (growBytes + BRK_GUARD_GAP) = true ∧
-    LinuxMemRel cfg (m.mapZero base growBytes) os
+    LinuxMemRel cfg (m.mapZero base growBytes) (os.clearStackRange base growBytes)
       (LinuxMemFrag.fragPtsTo base (.own 1) (List.replicate growBytes 0#8) ⊙
         LinuxMemFrag.fragAnonRange base growBytes ⊙
         LinuxMemFrag.fragBrkUnmapped newPage hi ⊙ frame) := by
@@ -821,7 +1028,6 @@ theorem linuxMemRel_mapZero_brk {lo hi oldPage newPage : Nat} {frame : LinuxMemF
   have hbase_nat : base.toNat = oldPage := by
     dsimp only [base]; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hold_lt64]
   have hbase_va : base.toNat + growBytes ≤ cfg.vaLimit := by rw [hbase_nat]; dsimp only [growBytes]; omega
-  have hsize64 : growBytes ≤ 2 ^ 64 := by dsimp only [growBytes]; omega
   have hnowrap : base.toNat + growBytes ≤ 2 ^ 64 := by omega
   have hcanMap_guard : m.canMap base (growBytes + BRK_GUARD_GAP) = true := by
     refine LinuxMem.allPerm_of_pointwise fun i hi_lt => ?_
@@ -839,7 +1045,7 @@ theorem linuxMemRel_mapZero_brk {lo hi oldPage newPage : Nat} {frame : LinuxMemF
     exact (Bool.and_eq_true _ _).mp hcanMap_guard |>.1
   refine ⟨hguard_lim, hbase_va, hcanMap_guard, ?_⟩
   refine linuxMemRel_mapZero_core (zeroInit := true)
-    (fVaOut := LinuxMemFrag.fragBrkUnmapped newPage hi) hsize64 hcanMap_grow
+    (fVaOut := LinuxMemFrag.fragBrkUnmapped newPage hi) hnowrap hcanMap_grow
     ⟨rfl, rfl, rfl⟩ (linuxMemRel_mono_right hrel) ?_
   refine vaSlotsRelCore_brkWindow_advance hva_in (by omega) (by omega) (Nat.le_refl hi) fun a ha_lo _ hp0 => ?_
   exact LinuxMem.mapZero_perm_none_of_outside hnowrap (Or.inr (by rw [hbase_nat]; dsimp only [growBytes]; omega)) hp0
@@ -848,14 +1054,14 @@ theorem linuxMemRel_mapZero_brk {lo hi oldPage newPage : Nat} {frame : LinuxMemF
     consumes **zero** VA slots. -/
 theorem linuxMemRel_mapZero_inplace (zeroInit : Bool) {addr : BitVec 64} {size : Nat}
     {frame : LinuxMemFrag}
-    (hsize64 : size ≤ 2 ^ 64)
+    (hnowrap : addr.toNat + size ≤ 2 ^ 64)
     (hall_mp : m.allPerm (·.mapped) addr size = true)
     (hcanMap1 : (m.unmapNonFrozen addr size).canMap addr size = true)
     (hvas0 : VaSlotsRelCore cfg m frame.os.vaSlots)
     (hrel1 : LinuxMemRel cfg (m.unmapNonFrozen addr size) os frame) :
     let fData := if zeroInit then LinuxMemFrag.fragPtsTo addr (.own 1) (List.replicate size 0#8)
                  else LinuxMemFrag.fragPtsToUninit addr size
-    LinuxMemRel cfg ((m.unmapNonFrozen addr size).mapZero addr size) os
+    LinuxMemRel cfg ((m.unmapNonFrozen addr size).mapZero addr size) (os.clearStackRange addr size)
       (fData ⊙ LinuxMemFrag.fragAnonRange addr size ⊙ frame) := by
   let m1 := m.unmapNonFrozen addr size
   let m2 := m1.mapZero addr size
@@ -871,7 +1077,7 @@ theorem linuxMemRel_mapZero_inplace (zeroInit : Bool) {addr : BitVec 64} {size :
       (LinuxMem.mapZero_cells_out m1 addr size hnidx).trans (LinuxMem.unmapNonFrozen_cells_out m addr size hnidx)
     simpa [Mem.perm, hc] using hp0
   simpa only [LinuxMemFrag.empty_op] using
-    linuxMemRel_mapZero_core (m := m1) (zeroInit := zeroInit) (fVaOut := {}) hsize64 hcanMap1
+    linuxMemRel_mapZero_core (m := m1) (zeroInit := zeroInit) (fVaOut := {}) hnowrap hcanMap1
       ⟨rfl, rfl, rfl⟩ hrel1 hvas_out
 
 /-- Upgrade any `LinuxMemRel cfg (m0.mapZero base size) os` assertion from `fragPtsToUninit`
@@ -938,7 +1144,7 @@ theorem linuxMemRel_upgrade_mapZero_zero {m0 : Memory} {base : BitVec 64} {size 
 /-- Target `Perm` for any `DataExclTag`. -/
 @[expose] def permOfDataExclTagCore : DataExclTag → Perm
   | .uninit | .lazyFree => Perm.rw
-  | .protNone => Perm.protNone
+  | .protNone | .protNoneZero => Perm.protNone
 
 /-- Frame-preserving `setPermNonFrozen` transition between `fragPtsToUninit` (`false`) and
     `fragProtNone` (`true`), also yielding `allPerm (!·.frozen)`, `allPerm (·.mapped)`,
@@ -979,7 +1185,7 @@ theorem linuxMemRel_setPermNonFrozen_excl {inTag outTag : Bool} {addr : BitVec 6
     | false => exact LinuxMem.countRw_eq_len_of_pointwise hpoint
     | true => exact LinuxMem.countRw_eq_zero_of_pointwise fun i hi => by rw [hpoint i hi]; rfl
   refine ⟨hall_nf, hall_mp, hcnt, ?_⟩
-  rcases hrel with ⟨hd, hc, ha, hbrk, hphys, hfds, hfdc, hsi, hso, hse, hfs, hva, hsa, hsas, hsm, hsp⟩
+  rcases hrel with ⟨hd, hc, ha, hbrk, hphys, hfds, hfdc, hsi, hso, hse, hfs, hva, hsa, hsas, hsm, hsp, hoom, hmp⟩
   have hcode_eq : (fragDataExclCore outTag addr size ⊙ frame).codeMem =
       (fragDataExclCore inTag addr size ⊙ frame).codeMem := by
     cases inTag <;> cases outTag <;> rfl
@@ -994,15 +1200,17 @@ theorem linuxMemRel_setPermNonFrozen_excl {inTag outTag : Bool} {addr : BitVec 6
     (by
       rw [hos_eq]
       intro a ag hag
-      obtain ⟨heq, han⟩ := ha a ag hag
-      refine ⟨heq, fun hmp => ?_⟩
+      obtain ⟨heq, han, hns⟩ := ha a ag hag
+      refine ⟨heq, fun hmp => ?_, hns⟩
       rw [LinuxMem.setPermNonFrozen_isAnon]
       exact han (by rwa [← LinuxMem.setPermNonFrozen_mapped m addr size (permOfTagCore outTag) a])),
     hos_eq ▸ hbrk, hos_eq ▸ hphys, hos_eq ▸ hfds, hos_eq ▸ hfdc,
     hos_eq ▸ hsi, hos_eq ▸ hso, hos_eq ▸ hse, hos_eq ▸ hfs,
     hos_eq ▸ vaSlotsRelCore_mono_mem hva
       (fun _ hp0 => LinuxMem.setPermNonFrozen_perm_none_mono m addr size _ hp0),
-    hos_eq ▸ hsa, hos_eq ▸ hsas, hos_eq ▸ hsm, hos_eq ▸ hsp⟩
+    hos_eq ▸ hsa, hos_eq ▸ hsas, hos_eq ▸ hsm, hos_eq ▸ hsp, hos_eq ▸ hoom,
+    hos_eq ▸ fun p => mappedPageOptRel_mono_mapped
+      (fun a hm => by rw [LinuxMem.setPermNonFrozen_mapped]; exact hm) (hmp p)⟩
   intro a c hca
   change (fragDataExclCore outTag addr size).dataMem a • frame.dataMem a = some c at hca
   by_cases hidx : (a - addr).toNat < size
@@ -1034,11 +1242,152 @@ theorem linuxMemRel_setPermNonFrozen_excl {inTag outTag : Bool} {addr : BitVec 6
       (LinuxMem.setPermNonFrozen_cells_out m addr size (permOfTagCore outTag) hidx)
       (hd a c (by change (fragDataExclCore inTag addr size).dataMem a • frame.dataMem a = some c; rw [hin]; exact hca))
 
+/-- Frame-preserving `setPermNonFrozen` transition from zero-filled RW bytes
+    `fragPtsTo addr (.own 1) (List.replicate size 0#8)` to `fragProtNoneZero addr size`
+    (`Perm.protNone`, `read8 = 0#8`, `!isLazyFree`). -/
+theorem linuxMemRel_setPermNonFrozen_zero_to_protNoneZero {addr : BitVec 64} {size : Nat}
+    {frame : LinuxMemFrag}
+    (hsize64 : size ≤ 2 ^ 64)
+    (hrel : LinuxMemRel cfg m os
+      (LinuxMemFrag.fragPtsTo addr (.own 1) (List.replicate size 0#8) ⊙ frame)) :
+    LinuxMemRel cfg (m.setPermNonFrozen addr size Perm.protNone) os
+      (LinuxMemFrag.fragProtNoneZero addr size ⊙ frame) := by
+  let bs : List (BitVec 8) := List.replicate size 0#8
+  have hbs64 : bs.length ≤ 2 ^ 64 := by simp [bs, hsize64]
+  have hfr_perm : ∀ a, (a - addr).toNat < size →
+      frame.dataMem a = none ∧ m.isLazyFree a = false ∧ m.read8 a = 0#8 ∧ m.perm a = some Perm.rw := by
+    intro a hidx
+    have hidx' : (a - addr).toNat < bs.length := by simpa [bs] using hidx
+    have hin : (LinuxMemFrag.fragPtsTo addr (.own 1) bs).dataMem a =
+        some (.inr (.own 1, Iris.toAgree ⟨0#8⟩)) := by
+      simp only [LinuxMemFrag.fragPtsTo, hbs64, hidx', ↓reduceIte, ↓reduceDIte, bs,
+        List.getElem_replicate]
+    exact LinuxMem.dataCellRel_op_own_one_frame_none (m := m) (a := a) (b := 0#8)
+      (fc := frame.dataMem a) fun c0 hc0 => hrel.1 a c0 (by
+        change (LinuxMemFrag.fragPtsTo addr (.own 1) bs).dataMem a • frame.dataMem a = some c0
+        rw [hin]; exact hc0)
+  rcases hrel with ⟨hd, hc, ha, hbrk, hphys, hfds, hfdc, hsi, hso, hse, hfs, hva, hsa, hsas, hsm, hsp, hoom, hmp⟩
+  refine ⟨?_,
+    LinuxMem.codeMem_rel_of_keepsFrozen (LinuxMem.setPermNonFrozen_keepsFrozen m addr size Perm.protNone) hc,
+    (by
+      intro a ag hag
+      obtain ⟨heq, han, hstk⟩ := ha a ag hag
+      refine ⟨heq, fun hmap => ?_, hstk⟩
+      rw [LinuxMem.setPermNonFrozen_isAnon]
+      exact han (by rwa [← LinuxMem.setPermNonFrozen_mapped m addr size Perm.protNone a])),
+    hbrk, hphys, hfds, hfdc, hsi, hso, hse, hfs,
+    vaSlotsRelCore_mono_mem hva
+      (fun _ hp0 => LinuxMem.setPermNonFrozen_perm_none_mono m addr size Perm.protNone hp0),
+    hsa, hsas, hsm, hsp, hoom,
+    fun p => mappedPageOptRel_mono_mapped
+      (fun a hm => by rw [LinuxMem.setPermNonFrozen_mapped]; exact hm) (hmp p)⟩
+  intro a c hca
+  change (LinuxMemFrag.fragProtNoneZero addr size).dataMem a • frame.dataMem a = some c at hca
+  by_cases hidx : (a - addr).toNat < size
+  · obtain ⟨hfr0, hnlf, hr8, hp_in⟩ := hfr_perm a hidx
+    have hout : (LinuxMemFrag.fragProtNoneZero addr size).dataMem a =
+        some (.inl (.excl ⟨.protNoneZero⟩)) := by
+      simp only [LinuxMemFrag.fragProtNoneZero, hsize64, hidx, ↓reduceIte]
+    rw [hout, hfr0] at hca; injection hca with hc_eq; subst hc_eq
+    have hmap : (m.perm a).mapped = true := by rw [hp_in]; rfl
+    have hnf : (m.perm a).frozen = false := by rw [hp_in]; rfl
+    refine ⟨?_, ?_, ?_⟩
+    · rw [LinuxMem.setPermNonFrozen_perm]
+      simp only [hidx, hmap, hnf, decide_true, Bool.not_false, Bool.and_self, ↓reduceIte]
+    · rw [LinuxMem.setPermNonFrozen_read8]; exact hr8
+    · rw [LinuxMem.setPermNonFrozen_isLazyFree]; exact hnlf
+  · have hout : (LinuxMemFrag.fragProtNoneZero addr size).dataMem a = none := by
+      simp only [LinuxMemFrag.fragProtNoneZero, hsize64, hidx, ↓reduceIte]
+    have hidx' : ¬ (a - addr).toNat < bs.length := by simpa [bs] using hidx
+    have hin : (LinuxMemFrag.fragPtsTo addr (.own 1) bs).dataMem a = none := by
+      simp only [LinuxMemFrag.fragPtsTo, hbs64, hidx', ↓reduceIte, ↓reduceDIte]
+    rw [hout] at hca
+    exact LinuxMem.dataCellRel_congr_cells
+      (LinuxMem.setPermNonFrozen_cells_out m addr size Perm.protNone hidx)
+      (hd a c (by change (LinuxMemFrag.fragPtsTo addr (.own 1) bs).dataMem a • frame.dataMem a = some c; rw [hin]; exact hca))
+
+/-- Frame-preserving `setPermNonFrozen` transition from `fragProtNoneZero addr size` to
+    zero-filled RW bytes `fragPtsTo addr (.own 1) (List.replicate size 0#8)`, also yielding
+    `allPerm (!·.frozen)`, `allPerm (·.mapped)`, and `countRw = 0`. -/
+theorem linuxMemRel_setPermNonFrozen_protNoneZero_to_zero {addr : BitVec 64} {size : Nat}
+    {frame : LinuxMemFrag}
+    (hsize64 : size ≤ 2 ^ 64)
+    (hrel : LinuxMemRel cfg m os (LinuxMemFrag.fragProtNoneZero addr size ⊙ frame)) :
+    m.allPerm (fun p => !p.frozen) addr size = true ∧
+    m.allPerm (·.mapped) addr size = true ∧
+    m.countRw addr size = 0 ∧
+    LinuxMemRel cfg (m.setPermNonFrozen addr size Perm.rw) os
+      (LinuxMemFrag.fragPtsTo addr (.own 1) (List.replicate size 0#8) ⊙ frame) := by
+  let bs : List (BitVec 8) := List.replicate size 0#8
+  have hbs64 : bs.length ≤ 2 ^ 64 := by simp [bs, hsize64]
+  have hfr_perm : ∀ a, (a - addr).toNat < size →
+      frame.dataMem a = none ∧ m.perm a = some Perm.protNone ∧ m.read8 a = 0#8 ∧ m.isLazyFree a = false := by
+    intro a hidx
+    have hin : (LinuxMemFrag.fragProtNoneZero addr size).dataMem a =
+        some (.inl (.excl ⟨.protNoneZero⟩)) := by
+      simp only [LinuxMemFrag.fragProtNoneZero, hsize64, hidx, ↓reduceIte]
+    obtain ⟨hfr0, hdc⟩ := dataCellRel_op_excl_frame_none (m := m) (a := a) (tag := .protNoneZero)
+      (fc := frame.dataMem a) fun c0 hc0 => hrel.1 a c0 (by
+        change (LinuxMemFrag.fragProtNoneZero addr size).dataMem a • frame.dataMem a = some c0
+        rw [hin]; exact hc0)
+    exact ⟨hfr0, hdc.1, hdc.2.1, hdc.2.2⟩
+  have hpoint : ∀ i, i < size → m.perm (addr + BitVec.ofNat 64 i) = some Perm.protNone :=
+    fun i hi => (hfr_perm _ (by rw [LinuxMem.sub_add_ofNat64_toNat (by omega)]; exact hi)).2.1
+  have hall_nf : m.allPerm (fun p => !p.frozen) addr size = true :=
+    LinuxMem.allPerm_of_pointwise fun i hi => by rw [hpoint i hi]; rfl
+  have hall_mp : m.allPerm (·.mapped) addr size = true :=
+    LinuxMem.allPerm_of_pointwise fun i hi => by rw [hpoint i hi]; rfl
+  have hcnt : m.countRw addr size = 0 :=
+    LinuxMem.countRw_eq_zero_of_pointwise fun i hi => by rw [hpoint i hi]; rfl
+  refine ⟨hall_nf, hall_mp, hcnt, ?_⟩
+  rcases hrel with ⟨hd, hc, ha, hbrk, hphys, hfds, hfdc, hsi, hso, hse, hfs, hva, hsa, hsas, hsm, hsp, hoom, hmp⟩
+  refine ⟨?_,
+    LinuxMem.codeMem_rel_of_keepsFrozen (LinuxMem.setPermNonFrozen_keepsFrozen m addr size Perm.rw) hc,
+    (by
+      intro a ag hag
+      obtain ⟨heq, han, hstk⟩ := ha a ag hag
+      refine ⟨heq, fun hmap => ?_, hstk⟩
+      rw [LinuxMem.setPermNonFrozen_isAnon]
+      exact han (by rwa [← LinuxMem.setPermNonFrozen_mapped m addr size Perm.rw a])),
+    hbrk, hphys, hfds, hfdc, hsi, hso, hse, hfs,
+    vaSlotsRelCore_mono_mem hva
+      (fun _ hp0 => LinuxMem.setPermNonFrozen_perm_none_mono m addr size Perm.rw hp0),
+    hsa, hsas, hsm, hsp, hoom,
+    fun p => mappedPageOptRel_mono_mapped
+      (fun a hm => by rw [LinuxMem.setPermNonFrozen_mapped]; exact hm) (hmp p)⟩
+  intro a c hca
+  change (LinuxMemFrag.fragPtsTo addr (.own 1) bs).dataMem a • frame.dataMem a = some c at hca
+  by_cases hidx : (a - addr).toNat < size
+  · obtain ⟨hfr0, hp_in, hr8, hnlf⟩ := hfr_perm a hidx
+    have hidx' : (a - addr).toNat < bs.length := by simpa [bs] using hidx
+    have hout : (LinuxMemFrag.fragPtsTo addr (.own 1) bs).dataMem a =
+        some (.inr (.own 1, Iris.toAgree ⟨0#8⟩)) := by
+      simp only [LinuxMemFrag.fragPtsTo, hbs64, hidx', ↓reduceIte, ↓reduceDIte, bs,
+        List.getElem_replicate]
+    rw [hout, hfr0] at hca; injection hca with hc_eq; subst hc_eq
+    have hmap : (m.perm a).mapped = true := by rw [hp_in]; rfl
+    have hnf : (m.perm a).frozen = false := by rw [hp_in]; rfl
+    refine ⟨Iris.DFrac.valid_own_one, 0#8, rfl, ?_, ?_, ?_⟩
+    · rw [LinuxMem.setPermNonFrozen_isLazyFree]; exact hnlf
+    · rw [LinuxMem.setPermNonFrozen_read8]; exact hr8
+    · rw [LinuxMem.setPermNonFrozen_perm]
+      simp only [hidx, hmap, hnf, decide_true, Bool.not_false, Bool.and_self, ↓reduceIte]
+  · have hidx' : ¬ (a - addr).toNat < bs.length := by simpa [bs] using hidx
+    have hout : (LinuxMemFrag.fragPtsTo addr (.own 1) bs).dataMem a = none := by
+      simp only [LinuxMemFrag.fragPtsTo, hbs64, hidx', ↓reduceIte, ↓reduceDIte]
+    have hin : (LinuxMemFrag.fragProtNoneZero addr size).dataMem a = none := by
+      simp only [LinuxMemFrag.fragProtNoneZero, hsize64, hidx, ↓reduceIte]
+    rw [hout] at hca
+    exact LinuxMem.dataCellRel_congr_cells
+      (LinuxMem.setPermNonFrozen_cells_out m addr size Perm.rw hidx)
+      (hd a c (by change (LinuxMemFrag.fragProtNoneZero addr size).dataMem a • frame.dataMem a = some c; rw [hin]; exact hca))
+
 /-! ### Composable `RawMunmapRegionCore` & `unmapNonFrozen` Frame Update -/
 
 /-- Composable architecture-neutral region witness over `[addr, addr + size)` with writable
     physical-byte count `refund` (`countRw addr size = refund`), covering `fragPtsToUninit`,
-    `fragLazyFree`, `fragProtNone`, full `fragPtsTo`, and contiguous concatenations. -/
+    `fragLazyFree`, `fragProtNone`, `fragProtNoneZero`, full `fragPtsTo`, and contiguous
+    concatenations. -/
 inductive RawMunmapRegionCore : LinuxMemFrag → BitVec 64 → Nat → Nat → Prop where
   | zero (addr : BitVec 64) :
       RawMunmapRegionCore {} addr 0 0
@@ -1048,6 +1397,8 @@ inductive RawMunmapRegionCore : LinuxMemFrag → BitVec 64 → Nat → Nat → P
       RawMunmapRegionCore (LinuxMemFrag.fragLazyFree addr len) addr len len
   | protNone (addr : BitVec 64) (len : Nat) (hlen : len ≤ 2 ^ 64) :
       RawMunmapRegionCore (LinuxMemFrag.fragProtNone addr len) addr len 0
+  | protNoneZero (addr : BitVec 64) (len : Nat) (hlen : len ≤ 2 ^ 64) :
+      RawMunmapRegionCore (LinuxMemFrag.fragProtNoneZero addr len) addr len 0
   | ptsTo (addr : BitVec 64) (bs : List (BitVec 8)) (hlen : bs.length ≤ 2 ^ 64) :
       RawMunmapRegionCore (LinuxMemFrag.fragPtsTo addr (.own 1) bs) addr bs.length bs.length
   | sep {f1 f2 : LinuxMemFrag} {addr : BitVec 64} {n1 n2 r1 r2 : Nat}
@@ -1064,6 +1415,7 @@ theorem rawMunmapRegionCore_bounds {f : LinuxMemFrag} {addr : BitVec 64} {size r
   | uninit _ _ hlen => exact ⟨hlen, Nat.le_refl _⟩
   | lazyFree _ _ hlen => exact ⟨hlen, Nat.le_refl _⟩
   | protNone _ _ hlen => exact ⟨hlen, Nat.zero_le _⟩
+  | protNoneZero _ _ hlen => exact ⟨hlen, Nat.zero_le _⟩
   | ptsTo _ _ hlen => exact ⟨hlen, Nat.le_refl _⟩
   | sep _ _ hsum ih1 ih2 => exact ⟨hsum, by omega⟩
 
@@ -1108,6 +1460,12 @@ theorem isExclDataFragCore_of_rawMunmapRegionCore {f frame : LinuxMemFrag}
       ⟨hlen, rfl, rfl, fun a hlt => ⟨.protNone, by simp only [LinuxMemFrag.fragProtNone, hlen, hlt, ↓reduceIte]⟩,
         fun a hnlt => by simp only [LinuxMemFrag.fragProtNone, hlen, hnlt, ↓reduceIte]⟩,
       by simpa using hcnt, hrel⟩
+  | protNoneZero addr len hlen =>
+    obtain ⟨_, _, hcnt, _⟩ := linuxMemRel_setPermNonFrozen_protNoneZero_to_zero hlen hrel
+    exact ⟨LinuxMemFrag.fragProtNoneZero addr len,
+      ⟨hlen, rfl, rfl, fun a hlt => ⟨.protNoneZero, by simp only [LinuxMemFrag.fragProtNoneZero, hlen, hlt, ↓reduceIte]⟩,
+        fun a hnlt => by simp only [LinuxMemFrag.fragProtNoneZero, hlen, hnlt, ↓reduceIte]⟩,
+      hcnt, hrel⟩
   | ptsTo addr bs hlen =>
     have hrel_u := linuxMemRel_ptsTo_to_uninit hlen hrel
     obtain ⟨_, _, hcnt, _⟩ := linuxMemRel_setPermNonFrozen_excl (inTag := false) (outTag := false) hlen hrel_u
@@ -1140,11 +1498,9 @@ theorem isExclDataFragCore_of_rawMunmapRegionCore {f frame : LinuxMemFrag}
       change g1.dataMem a • g2.dataMem a = none
       rw [hg1.hdata_out a (by omega), hg2.hdata_out a (by rw [hiff]; omega)]; rfl
 
-/-- Frame-preserving `unmapNonFrozen` soundness for any `RawMunmapRegionCore`: establishes
-    that `[addr, addr + size)` is non-frozen and fully mapped, has writable count `refund`,
-    becomes unmapped (`canMap` + pointwise `perm = none`) after `unmapNonFrozen`, preserves
-    `VaSlotsRelCore cfg m frame.os.vaSlots`, and leaves `LinuxMemRel cfg (m.unmapNonFrozen addr size) os frame`. -/
-theorem linuxMemRel_unmapNonFrozen_region {f frame : LinuxMemFrag}
+/-- Pure extraction of non-frozen, mapped, and `countRw` properties from `RawMunmapRegionCore`
+    without unmapping memory or requiring `fragMappedPageRange` (used by `madvise` and `MAP_FIXED`). -/
+theorem linuxMemRel_rawMunmapRegion_props {f frame : LinuxMemFrag}
     {addr : BitVec 64} {size refund : Nat}
     (hr : RawMunmapRegionCore f addr size refund)
     (hrel : LinuxMemRel cfg m os (f ⊙ frame)) :
@@ -1153,11 +1509,7 @@ theorem linuxMemRel_unmapNonFrozen_region {f frame : LinuxMemFrag}
     m.allPerm (fun p => !p.frozen) addr size = true ∧
     m.allPerm (·.mapped) addr size = true ∧
     m.countRw addr size = refund ∧
-    (m.unmapNonFrozen addr size).canMap addr size = true ∧
-    (∀ a, (a - addr).toNat < size → (m.unmapNonFrozen addr size).perm a = none) ∧
-    (∀ a, m.perm a = none → (m.unmapNonFrozen addr size).perm a = none) ∧
-    VaSlotsRelCore cfg m frame.os.vaSlots ∧
-    LinuxMemRel cfg (m.unmapNonFrozen addr size) os frame := by
+    VaSlotsRelCore cfg m frame.os.vaSlots := by
   obtain ⟨hsize64, href_le⟩ := rawMunmapRegionCore_bounds hr
   obtain ⟨g, hg, hcnt, hrel_g⟩ := isExclDataFragCore_of_rawMunmapRegionCore hr hrel
   have hr_only_g := linuxMemRel_mono_left hrel_g
@@ -1170,6 +1522,147 @@ theorem linuxMemRel_unmapNonFrozen_region {f frame : LinuxMemFrag}
     cases tag with
     | uninit => exact hdc.1
     | protNone => exact hdc.1
+    | protNoneZero => exact hdc.1
+    | lazyFree => exact hdc
+  have hpoint : ∀ i, i < size → ∃ tag : DataExclTag,
+      m.perm (addr + BitVec.ofNat 64 i) = some (permOfDataExclTagCore tag) :=
+    fun i hi => hpoint_a _ (by rw [LinuxMem.sub_add_ofNat64_toNat (by omega)]; exact hi)
+  have hall_nf : m.allPerm (fun p => !p.frozen) addr size = true :=
+    LinuxMem.allPerm_of_pointwise fun i hi => by obtain ⟨tag, hp⟩ := hpoint i hi; rw [hp]; cases tag <;> rfl
+  have hall_mp : m.allPerm (·.mapped) addr size = true :=
+    LinuxMem.allPerm_of_pointwise fun i hi => by obtain ⟨tag, hp⟩ := hpoint i hi; rw [hp]; cases tag <;> rfl
+  have hva : VaSlotsRelCore cfg m frame.os.vaSlots := by
+    have h := hrel_g.2.2.2.2.2.2.2.2.2.2.2.1
+    have hos_eq : (g ⊙ frame).os = frame.os := by change g.os • frame.os = _; rw [hg.hos, LinuxUR.empty_op]
+    rwa [hos_eq] at h
+  exact ⟨hsize64, href_le, hall_nf, hall_mp, hcnt, hva⟩
+
+/-- In-place `MAP_FIXED` (`(m.unmapNonFrozen addr size).mapZero addr size`) over any
+    `RawMunmapRegionCore` without consuming `fragMappedPageRange`: every previously mapped byte
+    remains mapped in the post-state, preserving all `frame.os.mappedPages` tokens. -/
+theorem linuxMemRel_unmapThenMapZero_region (zeroInit : Bool) {f frame : LinuxMemFrag}
+    {addr : BitVec 64} {size refund : Nat}
+    (hnowrap : addr.toNat + size ≤ 2 ^ 64)
+    (hr : RawMunmapRegionCore f addr size refund)
+    (hrel : LinuxMemRel cfg m os (f ⊙ frame)) :
+    let fData := if zeroInit then LinuxMemFrag.fragPtsTo addr (.own 1) (List.replicate size 0#8)
+                 else LinuxMemFrag.fragPtsToUninit addr size
+    LinuxMemRel cfg ((m.unmapNonFrozen addr size).mapZero addr size) (os.clearStackRange addr size)
+      (fData ⊙ LinuxMemFrag.fragAnonRange addr size ⊙ frame) := by
+  intro fData
+  obtain ⟨hsize64, _, hall_nf, hall_mp, _, hva0⟩ := linuxMemRel_rawMunmapRegion_props hr hrel
+  obtain ⟨g, hg, _, hrel_g⟩ := isExclDataFragCore_of_rawMunmapRegionCore hr hrel
+  have hr_only_g := linuxMemRel_mono_left hrel_g
+  let m1 := m.unmapNonFrozen addr size
+  let m2 := m1.mapZero addr size
+  have hpoint_a : ∀ a, (a - addr).toNat < size →
+      ∃ tag : DataExclTag, m.perm a = some (permOfDataExclTagCore tag) := by
+    intro a hidx
+    obtain ⟨tag, hga⟩ := hg.hdata_in a hidx
+    have hdc := hr_only_g.1 a _ hga
+    cases tag with
+    | uninit => exact ⟨.uninit, hdc.1⟩
+    | protNone => exact ⟨.protNone, hdc.1⟩
+    | protNoneZero => exact ⟨.protNoneZero, hdc.1⟩
+    | lazyFree => exact ⟨.lazyFree, hdc⟩
+  have hunmap_in : ∀ a, (a - addr).toNat < size → m1.perm a = none := by
+    intro a hidx
+    obtain ⟨tag, hp⟩ := hpoint_a a hidx
+    have hnf : (m.perm a).frozen = false := by rw [hp]; cases tag <;> rfl
+    simp [m1, Mem.perm, LinuxMem.unmapNonFrozen_cells_in m addr size hidx hnf]
+  have hcanMap1 : m1.canMap addr size = true :=
+    LinuxMem.allPerm_of_pointwise fun i hi => by
+      rw [hunmap_in _ (by rw [LinuxMem.sub_add_ofNat64_toNat (by omega)]; exact hi)]; rfl
+  have hunmap_mono : ∀ a, m.perm a = none → m1.perm a = none :=
+    fun _ hp0 => LinuxMem.unmapNonFrozen_perm_none_mono m addr size hp0
+  -- Strip `mappedPages` temporarily across the intermediate `m1 = m.unmapNonFrozen`,
+  -- then restore `frame.os.mappedPages` on `m2 = m1.mapZero` where every mapped byte stays mapped.
+  let frameNoMp : LinuxMemFrag := { frame with os := { frame.os with mappedPages := fun _ => none } }
+  rcases hrel_g with ⟨hd, hc, ha, hbrk, hphys, hfds, hfdc, hsi, hso, hse, hfs, hva, hsa, hsas, hsm, hsp, hoom, hmp⟩
+  have hcode_eq : (g ⊙ frame).codeMem = frame.codeMem := by
+    funext a; change g.codeMem a • frame.codeMem a = _; rw [hg.hcode]; rfl
+  have hos_eq : (g ⊙ frame).os = frame.os := by
+    change g.os • frame.os = _; rw [hg.hos, LinuxUR.empty_op]
+  rw [hos_eq] at ha hbrk hphys hfds hfdc hsi hso hse hfs hva hsa hsas hsm hsp hoom hmp
+  rw [hcode_eq] at hc
+  have hm1_noMp : LinuxMemRel cfg m1 os frameNoMp := by
+    refine ⟨?_,
+      LinuxMem.codeMem_rel_of_keepsFrozen (LinuxMem.unmapNonFrozen_keepsFrozen m addr size) hc,
+      ?_, hbrk, hphys, hfds, hfdc, hsi, hso, hse, hfs,
+      vaSlotsRelCore_mono_mem hva hunmap_mono, hsa, hsas, hsm, hsp, hoom, fun _ => trivial⟩
+    · intro a c hca
+      by_cases hidx : (a - addr).toNat < size
+      · obtain ⟨tag, hga⟩ := hg.hdata_in a hidx
+        obtain ⟨hfr0, _⟩ := dataCellRel_op_excl_frame_none (m := m) (a := a) (tag := tag)
+          (fc := frame.dataMem a) fun c0 hc0 => hd a c0 (by
+            change g.dataMem a • frame.dataMem a = some c0; rw [hga]; exact hc0)
+        rw [hfr0] at hca; cases hca
+      · have hdc : DataCellRel m a c := hd a c (by
+          change g.dataMem a • frame.dataMem a = some c; rw [hg.hdata_out a hidx]; exact hca)
+        exact LinuxMem.dataCellRel_congr_cells (LinuxMem.unmapNonFrozen_cells_out m addr size hidx) hdc
+    · intro a ag hag
+      obtain ⟨heq, han, hns⟩ := ha a ag hag
+      refine ⟨heq, fun hmp' => ?_, hns⟩
+      by_cases hidx : (a - addr).toNat < size
+      · rw [hunmap_in a hidx] at hmp'; cases hmp'
+      · have hc_eq := LinuxMem.unmapNonFrozen_cells_out m addr size hidx
+        have hmp0 : (m.perm a).mapped = true := by simpa [m1, Mem.perm, hc_eq] using hmp'
+        simpa [m1, Mem.isAnon, hc_eq] using han hmp0
+  have hm2_noMp := linuxMemRel_mapZero_inplace (frame := frameNoMp) zeroInit hnowrap hall_mp hcanMap1 hva0 hm1_noMp
+  rcases hm2_noMp with ⟨hd2, hc2, ha2, hbrk2, hphys2, hfds2, hfdc2, hsi2, hso2, hse2, hfs2, hva2,
+    hsa2, hsas2, hsm2, hsp2, hoom2, _⟩
+  refine ⟨hd2, hc2, ha2, hbrk2, hphys2, hfds2, hfdc2, hsi2, hso2, hse2, hfs2, hva2,
+    hsa2, hsas2, hsm2, hsp2, hoom2, fun p => ?_⟩
+  have hmp_eq : (fData ⊙ LinuxMemFrag.fragAnonRange addr size ⊙ frame).os.mappedPages p = frame.os.mappedPages p := by
+    have hfd_os : fData.os = {} := by cases zeroInit <;> rfl
+    change fData.os.mappedPages p • ((LinuxMemFrag.fragAnonRange addr size).os.mappedPages p • frame.os.mappedPages p) = _
+    rw [hfd_os]; rfl
+  rw [hmp_eq]
+  refine mappedPageOptRel_mono_mapped (fun a hm => ?_) (hmp p)
+  by_cases hidx : (a - addr).toNat < size
+  · exact LinuxMem.mapZero_mapped_in m1 addr size hidx
+  · have hc2_out : m2.cells a = m.cells a :=
+      (LinuxMem.mapZero_cells_out m1 addr size hidx).trans (LinuxMem.unmapNonFrozen_cells_out m addr size hidx)
+    simpa [m2, m1, Mem.perm, hc2_out] using hm
+
+/-- Frame-preserving `unmapNonFrozen` soundness for any `RawMunmapRegionCore` paired with its
+    exclusive page-unmap authority `fragMappedPageRange (addr.toNat / PAGE_SIZE) (size / PAGE_SIZE)`:
+    establishes that `[addr, addr + size)` is non-frozen and fully mapped, has writable count
+    `refund`, becomes unmapped (`canMap` + pointwise `perm = none`) after `unmapNonFrozen`, preserves
+    `VaSlotsRelCore cfg m frame.os.vaSlots`, and leaves `LinuxMemRel cfg (m.unmapNonFrozen addr size) os frame`. -/
+theorem linuxMemRel_unmapNonFrozen_region {f frame : LinuxMemFrag}
+    {addr : BitVec 64} {size refund : Nat}
+    (hpg : addr.toNat % PAGE_SIZE = 0)
+    (hsz_pg : size % PAGE_SIZE = 0)
+    (hnowrap : addr.toNat + size ≤ 2 ^ 64)
+    (hr : RawMunmapRegionCore f addr size refund)
+    (hrel : LinuxMemRel cfg m os
+      (f ⊙ LinuxMemFrag.fragMappedPageRange (addr.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙ frame)) :
+    size ≤ 2 ^ 64 ∧
+    refund ≤ size ∧
+    m.allPerm (fun p => !p.frozen) addr size = true ∧
+    m.allPerm (·.mapped) addr size = true ∧
+    m.countRw addr size = refund ∧
+    (m.unmapNonFrozen addr size).canMap addr size = true ∧
+    (∀ a, (a - addr).toNat < size → (m.unmapNonFrozen addr size).perm a = none) ∧
+    (∀ a, m.perm a = none → (m.unmapNonFrozen addr size).perm a = none) ∧
+    VaSlotsRelCore cfg m frame.os.vaSlots ∧
+    LinuxMemRel cfg (m.unmapNonFrozen addr size) os frame := by
+  let fMp := LinuxMemFrag.fragMappedPageRange (addr.toNat / PAGE_SIZE) (size / PAGE_SIZE)
+  obtain ⟨hsize64, href_le⟩ := rawMunmapRegionCore_bounds hr
+  obtain ⟨g, hg, hcnt, hrel_g⟩ := isExclDataFragCore_of_rawMunmapRegionCore hr (by
+    rwa [show f ⊙ (fMp ⊙ frame) = f ⊙ fMp ⊙ frame by ac_rfl])
+  have hr_only_g := linuxMemRel_mono_left hrel_g
+  have hpoint_a : ∀ a, (a - addr).toNat < size →
+      ∃ tag : DataExclTag, m.perm a = some (permOfDataExclTagCore tag) := by
+    intro a hidx
+    obtain ⟨tag, hga⟩ := hg.hdata_in a hidx
+    have hdc := hr_only_g.1 a _ hga
+    refine ⟨tag, ?_⟩
+    cases tag with
+    | uninit => exact hdc.1
+    | protNone => exact hdc.1
+    | protNoneZero => exact hdc.1
     | lazyFree => exact hdc
   have hpoint : ∀ i, i < size → ∃ tag : DataExclTag,
       m.perm (addr + BitVec.ofNat 64 i) = some (permOfDataExclTagCore tag) :=
@@ -1189,38 +1682,104 @@ theorem linuxMemRel_unmapNonFrozen_region {f frame : LinuxMemFrag}
       rw [hunmap_in _ (by rw [LinuxMem.sub_add_ofNat64_toNat (by omega)]; exact hi)]; rfl
   have hunmap_mono : ∀ a, m.perm a = none → m'.perm a = none :=
     fun _ hp0 => LinuxMem.unmapNonFrozen_perm_none_mono m addr size hp0
-  rcases hrel_g with ⟨hd, hc, ha, hbrk, hphys, hfds, hfdc, hsi, hso, hse, hfs, hva, hsa, hsas, hsm, hsp⟩
-  have hcode_eq : (g ⊙ frame).codeMem = frame.codeMem := by
-    funext a; change g.codeMem a • frame.codeMem a = _; rw [hg.hcode]; rfl
-  have hos_eq : (g ⊙ frame).os = frame.os := by
-    change g.os • frame.os = _; rw [hg.hos, LinuxUR.empty_op]
-  rw [hos_eq] at ha hbrk hphys hfds hfdc hsi hso hse hfs hva hsa hsas hsm hsp
+  rcases hrel_g with ⟨hd, hc, ha, hbrk, hphys, hfds, hfdc, hsi, hso, hse, hfs, hva, hsa, hsas, hsm, hsp, hoom, hmp⟩
+  have hcode_eq : (g ⊙ (fMp ⊙ frame)).codeMem = frame.codeMem := by
+    funext a; change g.codeMem a • (fMp.codeMem a • frame.codeMem a) = _; rw [hg.hcode]; rfl
+  have hdata_eq : (g ⊙ (fMp ⊙ frame)).dataMem = (g ⊙ frame).dataMem := by
+    funext a; change g.dataMem a • (fMp.dataMem a • frame.dataMem a) = g.dataMem a • frame.dataMem a; rfl
+  have hos_other : ∀ {α : Type} [Iris.UCMRA α] (proj : LinuxUR → α),
+      proj {} = Iris.UORA.unit →
+      proj fMp.os = Iris.UORA.unit →
+      (∀ x y : LinuxUR, proj (x • y) = proj x • proj y) →
+      proj (g ⊙ (fMp ⊙ frame)).os = proj frame.os := by
+    intro α _ proj hu h0 hop
+    change proj (g.os • (fMp.os • frame.os)) = _
+    rw [hg.hos, hop, hop, hu, h0, Iris.UORA.unit_left_id, Iris.UORA.unit_left_id]
   rw [hcode_eq] at hc
+  rw [hos_other (·.anonMem) rfl rfl (fun _ _ => rfl)] at ha
+  rw [hos_other (·.brk) rfl rfl (fun _ _ => rfl)] at hbrk
+  rw [hos_other (·.physBudget) rfl rfl (fun _ _ => rfl)] at hphys
+  have hfds : FdsRel os.fs frame.os :=
+    ⟨fun hres => hfds.1 (by
+       unfold LinuxUR.hasFsRes at hres ⊢
+       rwa [hos_other (·.fdCredit) rfl rfl (fun _ _ => rfl),
+            hos_other (·.stdin) rfl rfl (fun _ _ => rfl),
+            hos_other (·.stdout) rfl rfl (fun _ _ => rfl),
+            hos_other (·.stderr) rfl rfl (fun _ _ => rfl),
+            hos_other (·.fsEntries) rfl rfl (fun _ _ => rfl),
+            hos_other (·.fds) rfl rfl (fun _ _ => rfl)]),
+     fun fd x hx => hfds.2 fd x (by rwa [hos_other (·.fds) rfl rfl (fun _ _ => rfl)])⟩
+  rw [hos_other (·.fdCredit) rfl rfl (fun _ _ => rfl)] at hfdc
+  rw [hos_other (·.stdin) rfl rfl (fun _ _ => rfl), hos_other (·.stdout) rfl rfl (fun _ _ => rfl)] at hsi
+  rw [hos_other (·.stdout) rfl rfl (fun _ _ => rfl), hos_other (·.stderr) rfl rfl (fun _ _ => rfl)] at hso
+  rw [hos_other (·.stderr) rfl rfl (fun _ _ => rfl)] at hse
+  rw [hos_other (·.fsEntries) rfl rfl (fun _ _ => rfl)] at hfs
+  rw [hos_other (·.vaSlots) rfl rfl (fun _ _ => rfl)] at hva
+  rw [hos_other (·.sigActions) rfl rfl (fun _ _ => rfl)] at hsa
+  rw [hos_other (·.sigAltStack) rfl rfl (fun _ _ => rfl)] at hsas
+  rw [hos_other (·.sigMask) rfl rfl (fun _ _ => rfl)] at hsm
+  rw [hos_other (·.sigPending) rfl rfl (fun _ _ => rfl)] at hsp
+  rw [hos_other (·.oomMode) rfl rfl (fun _ _ => rfl)] at hoom
   refine ⟨hsize64, href_le, hall_nf, hall_mp, hcnt, hcanMap, hunmap_in, hunmap_mono, hva, ?_⟩
   refine ⟨?_,
     LinuxMem.codeMem_rel_of_keepsFrozen (LinuxMem.unmapNonFrozen_keepsFrozen m addr size) hc,
     ?_, hbrk, hphys, hfds, hfdc, hsi, hso, hse, hfs,
-    vaSlotsRelCore_mono_mem hva hunmap_mono, hsa, hsas, hsm, hsp⟩
+    vaSlotsRelCore_mono_mem hva hunmap_mono, hsa, hsas, hsm, hsp, hoom, ?_⟩
   · -- `dataMem`
     intro a c hca
     by_cases hidx : (a - addr).toNat < size
     · obtain ⟨tag, hga⟩ := hg.hdata_in a hidx
       obtain ⟨hfr0, _⟩ := dataCellRel_op_excl_frame_none (m := m) (a := a) (tag := tag)
         (fc := frame.dataMem a) fun c0 hc0 => hd a c0 (by
-          change g.dataMem a • frame.dataMem a = some c0; rw [hga]; exact hc0)
+          rw [hdata_eq]; change g.dataMem a • frame.dataMem a = some c0; rw [hga]; exact hc0)
       rw [hfr0] at hca; cases hca
     · have hdc : DataCellRel m a c := hd a c (by
-        change g.dataMem a • frame.dataMem a = some c; rw [hg.hdata_out a hidx]; exact hca)
+        rw [hdata_eq]; change g.dataMem a • frame.dataMem a = some c; rw [hg.hdata_out a hidx]; exact hca)
       exact LinuxMem.dataCellRel_congr_cells (LinuxMem.unmapNonFrozen_cells_out m addr size hidx) hdc
   · -- `anonMem`
     intro a ag hag
-    obtain ⟨heq, han⟩ := ha a ag hag
-    refine ⟨heq, fun hmp => ?_⟩
+    obtain ⟨heq, han, hns⟩ := ha a ag hag
+    refine ⟨heq, fun hmp' => ?_, hns⟩
     by_cases hidx : (a - addr).toNat < size
-    · rw [hunmap_in a hidx] at hmp; cases hmp
+    · rw [hunmap_in a hidx] at hmp'; cases hmp'
     · have hc_eq := LinuxMem.unmapNonFrozen_cells_out m addr size hidx
-      have hmp0 : (m.perm a).mapped = true := by simpa [m', Mem.perm, hc_eq] using hmp
+      have hmp0 : (m.perm a).mapped = true := by simpa [m', Mem.perm, hc_eq] using hmp'
       simpa [m', Mem.isAnon, hc_eq] using han hmp0
+  · -- `mappedPages`
+    intro p
+    have hmp_p := hmp p
+    change MappedPageOptRel m p (g.os.mappedPages p • (fMp.os.mappedPages p • frame.os.mappedPages p)) at hmp_p
+    rw [hg.hos] at hmp_p
+    change MappedPageOptRel m p (fMp.os.mappedPages p • frame.os.mappedPages p) at hmp_p
+    have hps : PAGE_SIZE = 4096 := rfl
+    rw [hps] at hpg hsz_pg
+    by_cases hpin : addr.toNat / 4096 ≤ p ∧ p < addr.toNat / 4096 + size / 4096
+    · have hfmp_in : fMp.os.mappedPages p = some (Iris.Excl.excl ()) := by
+        simp only [fMp, LinuxMemFrag.fragMappedPageRange, hps, hpin.1, hpin.2, and_self, ↓reduceIte]
+      rw [hfmp_in] at hmp_p
+      obtain ⟨hfr_none, _⟩ := mappedPageOptRel_op_excl_frame_none hmp_p
+      rw [hfr_none]; trivial
+    · have hfmp_out : fMp.os.mappedPages p = none := by
+        simp only [fMp, LinuxMemFrag.fragMappedPageRange, hps, hpin, ↓reduceIte]
+      rw [hfmp_out] at hmp_p
+      cases hfp : frame.os.mappedPages p with
+      | none => trivial
+      | some e =>
+        rw [hfp] at hmp_p
+        cases e with
+        | invalid => exact False.elim hmp_p
+        | excl u =>
+          have hbd := hmp_p.1
+          refine ⟨hbd, fun i hi => ?_⟩
+          have ha_nat : (BitVec.ofNat 64 (p * 4096 + i)).toNat = p * 4096 + i := by
+            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+          have hout : (BitVec.ofNat 64 (p * 4096 + i)).toNat < addr.toNat ∨
+              addr.toNat + size ≤ (BitVec.ofNat 64 (p * 4096 + i)).toNat := by
+            rw [ha_nat]; omega
+          have hnidx : ¬ (BitVec.ofNat 64 (p * 4096 + i) - addr).toNat < size :=
+            LinuxMem.not_sub_lt_of_outside hnowrap hout
+          have hc_eq := LinuxMem.unmapNonFrozen_cells_out m addr size hnidx
+          simpa [m', Mem.perm, hc_eq] using hmp_p.2 i hi
 
 end LinuxMemRelVm
 
@@ -1324,8 +1883,9 @@ theorem linuxStep_brk_at (env : LinuxSyscallEnv) (g : VaGranularity) {args : Sys
       have hnowrap : (BitVec.ofNat 64 oldPage).toNat + growBytes ≤ 2 ^ 64 := by omega
       have hres : AsmCore.execBrk env.abi args m os =
           SyscallResult.retVal (m.mapZero (BitVec.ofNat 64 oldPage) growBytes)
-            (((os.setBrk args.a0).setPhysMemAvail (os.physMemAvail - growBytes)).setVmAccounting
-              (os.totalVm + growBytes) (os.dataVm + growBytes)) args.a0 := by
+            ((((os.setBrk args.a0).setPhysMemAvail (os.physMemAvail - growBytes)).setVmAccounting
+              (os.totalVm + growBytes) (os.dataVm + growBytes)).clearStackRange
+                (BitVec.ofNat 64 oldPage) growBytes) args.a0 := by
         have hne_pg' : (pageAlignUp args.a0.toNat == pageAlignUp curBrk.toNat) = false := hne_pg
         have hnlt_pg' : ¬ pageAlignUp args.a0.toNat < pageAlignUp curBrk.toNat := hnlt_pg
         have hva_lim' : pageAlignUp args.a0.toNat + BRK_GUARD_GAP ≤ env.cfg.vaLimit := hva_lim
@@ -1455,8 +2015,9 @@ theorem linuxStep_brk_grow_zero_det (env : LinuxSyscallEnv) {args : SyscallArgs}
   have hnlt_pg : ¬ newPage < oldPage := by omega
   have hres : AsmCore.execBrk env.abi args m os =
       SyscallResult.retVal (m.mapZero (BitVec.ofNat 64 oldPage) growBytes)
-        (((os.setBrk args.a0).setPhysMemAvail (os.physMemAvail - growBytes)).setVmAccounting
-          (os.totalVm + growBytes) (os.dataVm + growBytes)) args.a0 := by
+        ((((os.setBrk args.a0).setPhysMemAvail (os.physMemAvail - growBytes)).setVmAccounting
+          (os.totalVm + growBytes) (os.dataVm + growBytes)).clearStackRange
+            (BitVec.ofNat 64 oldPage) growBytes) args.a0 := by
     have hne_pg' : (pageAlignUp args.a0.toNat == pageAlignUp curBrk.toNat) = false := hne_pg
     have hnlt_pg' : ¬ pageAlignUp args.a0.toNat < pageAlignUp curBrk.toNat := hnlt_pg
     have hva_lim' : pageAlignUp args.a0.toNat + BRK_GUARD_GAP ≤ env.cfg.vaLimit := hva_lim
@@ -1502,6 +2063,7 @@ theorem linuxStep_brk_grow_zero_det (env : LinuxSyscallEnv) {args : SyscallArgs}
 private theorem execMmapRel_anon_iff (env : LinuxSyscallEnv) {args : SyscallArgs}
     {m : Memory} {os : LinuxOsState} {P : SyscallResult → Prop}
     (hlen_pos : 0 < args.a1.toNat)
+    (hlen_le : args.a1.toNat ≤ 2 ^ 64 - PAGE_SIZE)
     (hprot : args.a2 = MMAP_PROT_RW ∨ args.a2 = MMAP_PROT_NONE)
     (hflags : args.a3 = MMAP_FLAGS_PRIVATE_ANON ∨ args.a3 = MMAP_FLAGS_PRIVATE_ANON_STACK)
     (hoff0 : args.a5 = 0#64) :
@@ -1514,16 +2076,18 @@ private theorem execMmapRel_anon_iff (env : LinuxSyscallEnv) {args : SyscallArgs
   intro size
   unfold AsmCore.execMmapRel
   rw [env.vaLimit_eq, hoff0]
-  have hp_bad : (args.a2 != MMAP_PROT_RW && args.a2 != MMAP_PROT_NONE) = false := by
+  have hp_bad : (args.a2 != MMAP_PROT_RW && args.a2 != MMAP_PROT_NONE &&
+      args.a2 != MMAP_PROT_READ) = false := by
     rcases hprot with hp | hp <;> (rw [hp]; decide)
-  have hfl_bad : (args.a3 != MMAP_FLAGS_PRIVATE_ANON && args.a3 != MMAP_FLAGS_PRIVATE_ANON_STACK &&
-      args.a3 != MMAP_FLAGS_PRIVATE_ANON_FIXED) = false := by
+  have hfl_sup : mmapFlagsSupported args.a3 = true := by
     rcases hflags with hf | hf <;> (rw [hf]; decide)
-  have hfl_fix : (args.a3 == MMAP_FLAGS_PRIVATE_ANON_FIXED) = false := by
+  have hfl_fnr : (args.a3 &&& MAP_FIXED_NOREPLACE != 0#64) = false := by
+    rcases hflags with hf | hf <;> (rw [hf]; decide)
+  have hfl_fix : (args.a3 &&& MAP_FIXED != 0#64) = false := by
     rcases hflags with hf | hf <;> (rw [hf]; decide)
   have hlen_beq : (args.a1.toNat == 0) = false := beq_eq_false_iff_ne.mpr (by omega)
-  simp only [hp_bad, hfl_bad, hfl_fix, hlen_beq, bne_self_eq_false, Bool.or_self,
-    Bool.false_eq_true, ↓reduceIte, size]
+  simp only [hp_bad, hfl_sup, hfl_fnr, hfl_fix, hlen_beq, decide_eq_true hlen_le,
+    bne_self_eq_false, Bool.not_true, Bool.or_self, Bool.false_eq_true, ↓reduceIte, size]
 
 private theorem execMmapRel_fixed_iff (env : LinuxSyscallEnv) {args : SyscallArgs}
     {m : Memory} {os : LinuxOsState} {P : SyscallResult → Prop}
@@ -1542,13 +2106,54 @@ private theorem execMmapRel_fixed_iff (env : LinuxSyscallEnv) {args : SyscallArg
   intro size
   unfold AsmCore.execMmapRel
   rw [env.vaLimit_eq, hflags, hoff0]
-  have hp_bad : (args.a2 != MMAP_PROT_RW && args.a2 != MMAP_PROT_NONE) = false := by
+  have hlim48 := env.cfg.vaLimit_le
+  have hle_pg := le_pageAlignUp args.a1.toNat
+  have hlen_le : args.a1.toNat ≤ 2 ^ 64 - PAGE_SIZE := by unfold PAGE_SIZE; omega
+  have hp_bad : (args.a2 != MMAP_PROT_RW && args.a2 != MMAP_PROT_NONE &&
+      args.a2 != MMAP_PROT_READ) = false := by
     rcases hprot with hp | hp <;> (rw [hp]; decide)
+  have hfl_sup : mmapFlagsSupported MMAP_FLAGS_PRIVATE_ANON_FIXED = true := by decide
+  have hfl_fnr : (MMAP_FLAGS_PRIVATE_ANON_FIXED &&& MAP_FIXED_NOREPLACE != 0#64) = false := by decide
+  have hfl_fix : (MMAP_FLAGS_PRIVATE_ANON_FIXED &&& MAP_FIXED != 0#64) = true := by decide
   have hlen_beq : (args.a1.toNat == 0) = false := beq_eq_false_iff_ne.mpr (by omega)
   have hpg_ok : (args.a0.toNat % PAGE_SIZE != 0) = false := by simp [hpg]
   have hmin_not : ¬ args.a0.toNat < MMAP_MIN_ADDR := Nat.not_lt.mpr hmin
-  simp only [hp_bad, hlen_beq, hpg_ok, decide_eq_false hmin_not, decide_eq_true hlim,
-    hall_nf, beq_self_eq_true, bne_self_eq_false, Bool.and_false, Bool.not_true, Bool.or_self,
+  simp only [hp_bad, hfl_sup, hfl_fnr, hfl_fix, hlen_beq, decide_eq_true hlen_le,
+    hpg_ok, decide_eq_false hmin_not, decide_eq_true hlim,
+    hall_nf, bne_self_eq_false, Bool.not_true, Bool.or_self,
+    Bool.false_eq_true, ↓reduceIte, size]
+
+private theorem execMmapRel_fixedNoreplace_iff (env : LinuxSyscallEnv) {args : SyscallArgs}
+    {m : Memory} {os : LinuxOsState} {P : SyscallResult → Prop}
+    (hprot : args.a2 = MMAP_PROT_RW ∨ args.a2 = MMAP_PROT_NONE ∨ args.a2 = MMAP_PROT_READ)
+    (hflags : mmapFlagsSupported args.a3 = true)
+    (hfnr : (args.a3 &&& MAP_FIXED_NOREPLACE) ≠ 0#64)
+    (hoff0 : args.a5 = 0#64)
+    (hpg : args.a0.toNat % PAGE_SIZE = 0)
+    (hmin : MMAP_MIN_ADDR ≤ args.a0.toNat)
+    (hlen_pos : 0 < args.a1.toNat)
+    (hlim : args.a0.toNat + pageAlignUp args.a1.toNat ≤ env.cfg.vaLimit) :
+    let size := pageAlignUp args.a1.toNat
+    AsmCore.execMmapRel env.abi args m os P ↔
+      (if !m.canMap args.a0 size then
+        P (SyscallResult.retVal m os (-EEXIST))
+      else
+        P (execMmapAt m os args.a0 size args.a2)) := by
+  intro size
+  unfold AsmCore.execMmapRel
+  rw [env.vaLimit_eq, hoff0]
+  have hlim48 := env.cfg.vaLimit_le
+  have hle_pg := le_pageAlignUp args.a1.toNat
+  have hlen_le : args.a1.toNat ≤ 2 ^ 64 - PAGE_SIZE := by unfold PAGE_SIZE; omega
+  have hp_bad : (args.a2 != MMAP_PROT_RW && args.a2 != MMAP_PROT_NONE &&
+      args.a2 != MMAP_PROT_READ) = false := by
+    rcases hprot with hp | hp | hp <;> (rw [hp]; decide)
+  have hfnr_b : (args.a3 &&& MAP_FIXED_NOREPLACE != 0#64) = true := bne_iff_ne.mpr hfnr
+  have hlen_beq : (args.a1.toNat == 0) = false := beq_eq_false_iff_ne.mpr (by omega)
+  have hpg_ok : (args.a0.toNat % PAGE_SIZE != 0) = false := by simp [hpg]
+  have hmin_not : ¬ args.a0.toNat < MMAP_MIN_ADDR := Nat.not_lt.mpr hmin
+  simp only [hp_bad, hflags, hfnr_b, hlen_beq, decide_eq_true hlen_le,
+    hpg_ok, hmin_not, decide_eq_true hlim, bne_self_eq_false, Bool.not_true, Bool.or_self,
     Bool.false_eq_true, ↓reduceIte, size]
 
 /-! ### 5a. Anonymous `mmap` with `PROT_NONE` -/
@@ -1570,13 +2175,16 @@ theorem linuxStep_mmap_anon_protNone_gen (env : LinuxSyscallEnv) (g : VaGranular
         MMAP_MIN_ADDR ≤ ret.toNat ∧ ret.toNat % PAGE_SIZE = 0 ∧
         ret.toNat + size ≤ env.cfg.vaLimit ∧
         fPost = LinuxMemFrag.fragProtNone ret size ⊙ LinuxMemFrag.fragAnonRange ret size ⊙
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
           (if withVma then LinuxMemFrag.fragVmaTokenAt g ret size else {})) := by
   intro size m os hva hsig hrel
   have hex : ∃ base, ValidMmapAddr env.cfg.vaLimit m base size :=
     vaSlotsRelCore_validMmapAddr_exists_at env.cfg g (by decide)
       (linuxMemRel_vaSlots hrel) (pageAlignUp_pos hlen_pos) hsize (pageAlignUp_mod args.a1.toNat)
+  have hlen_le : args.a1.toNat ≤ 2 ^ 64 - PAGE_SIZE := by
+    have := le_pageAlignUp args.a1.toNat; have := g.maxVmaBytes_le_2_36; unfold PAGE_SIZE; omega
   have hiff := fun P => execMmapRel_anon_iff env (m := m) (os := os) (P := P)
-    hlen_pos (Or.inr hprot) hflags hoff0
+    hlen_pos hlen_le (Or.inr hprot) hflags hoff0
   constructor
   · obtain ⟨base0, hval0⟩ := hex
     exact ⟨execMmapAt m os base0 size args.a2, fun P hP => (hiff P).mpr (Or.inl ⟨base0, hval0, hP⟩)⟩
@@ -1596,6 +2204,7 @@ theorem linuxStep_mmap_anon_protNone_gen (env : LinuxSyscallEnv) (g : VaGranular
           (LinuxMem.mapZero_userVaMapped (by omega) hva hlim) base size Perm.protNone,
         hsig,
         LinuxMemFrag.fragProtNone base size ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+          LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
           (if withVma then LinuxMemFrag.fragVmaTokenAt g base size else {}),
         fun frame hfr => ?_, hmin, hpg, hlim, rfl⟩
       have hm1 := linuxMemRel_mapZero_gen g false withVma (fun _ => pageAlignUp_pos hlen_pos)
@@ -1609,12 +2218,111 @@ theorem linuxStep_mmap_anon_protNone_gen (env : LinuxSyscallEnv) (g : VaGranular
             LinuxMemFrag.fragPtsToUninit base size ⊙ LinuxMemFrag.fragAnonRange base size ⊙
               (if withVma then LinuxMemFrag.fragVmaTokenAt g base size else {}) ⊙ frame by
                 simp only [fragDataExclCore, Bool.false_eq_true, ↓reduceIte]])).2.2.2
+      have hm3 := linuxMemRel_mint_mappedPageRange (m := m) (base := base) (size := size)
+        (fOut := fragDataExclCore true base size ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+          (if withVma then LinuxMemFrag.fragVmaTokenAt g base size else {}))
+        hpg (pageAlignUp_mod args.a1.toNat) hnowrap hcanMap
+        (fun a hidx => by
+          rw [LinuxMem.setPermNonFrozen_mapped]
+          exact LinuxMem.mapZero_mapped_in m base size hidx)
+        (by cases withVma <;> rfl)
+        (linuxMemRel_mono_right hfr)
+        (by rwa [show (fragDataExclCore true base size ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+              (if withVma then LinuxMemFrag.fragVmaTokenAt g base size else {})) ⊙ frame =
+            fragDataExclCore true base size ⊙
+              (LinuxMemFrag.fragAnonRange base size ⊙
+                (if withVma then LinuxMemFrag.fragVmaTokenAt g base size else {}) ⊙ frame) by ac_rfl])
       rwa [show (LinuxMemFrag.fragProtNone base size ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+            LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
             (if withVma then LinuxMemFrag.fragVmaTokenAt g base size else {})) ⊙ frame =
-          fragDataExclCore true base size ⊙
-            (LinuxMemFrag.fragAnonRange base size ⊙
-              (if withVma then LinuxMemFrag.fragVmaTokenAt g base size else {}) ⊙ frame) by
+          (fragDataExclCore true base size ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+            (if withVma then LinuxMemFrag.fragVmaTokenAt g base size else {})) ⊙
+            LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙ frame by
               simp only [fragDataExclCore, ↓reduceIte]; ac_rfl]
+    · exact absurd hex hno
+
+/-- Unified anonymous `mmap` with `PROT_NONE` yielding zero-filled reservation `fragProtNoneZero`
+    (`0` physical memory charged, `fragVaSlotsAt g 2` consumed, exclusive `fragMappedPageRange`,
+    and optional `fragVmaTokenAt g`). -/
+theorem linuxStep_mmap_anon_protNoneZero_gen (env : LinuxSyscallEnv) (g : VaGranularity) (withVma : Bool)
+    {args : SyscallArgs}
+    {onExit : ProcessOutcome → Prop} {onOom : Memory → LinuxOsState → Prop}
+    (hlen_pos : 0 < args.a1.toNat)
+    (hsize : pageAlignUp args.a1.toNat ≤ g.maxVmaBytes)
+    (hprot : args.a2 = MMAP_PROT_NONE)
+    (hflags : args.a3 = MMAP_FLAGS_PRIVATE_ANON ∨ args.a3 = MMAP_FLAGS_PRIVATE_ANON_STACK)
+    (hoff0 : args.a5 = 0#64) :
+    let size := pageAlignUp args.a1.toNat
+    LinuxSyscallStep env AsmCore.execMmapRel args
+      (LinuxMemFrag.fragVaSlotsAt g 2) onExit onOom
+      (fun ret fPost =>
+        MMAP_MIN_ADDR ≤ ret.toNat ∧ ret.toNat % PAGE_SIZE = 0 ∧
+        ret.toNat + size ≤ env.cfg.vaLimit ∧
+        fPost = LinuxMemFrag.fragProtNoneZero ret size ⊙ LinuxMemFrag.fragAnonRange ret size ⊙
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
+          (if withVma then LinuxMemFrag.fragVmaTokenAt g ret size else {})) := by
+  intro size m os hva hsig hrel
+  have hex : ∃ base, ValidMmapAddr env.cfg.vaLimit m base size :=
+    vaSlotsRelCore_validMmapAddr_exists_at env.cfg g (by decide)
+      (linuxMemRel_vaSlots hrel) (pageAlignUp_pos hlen_pos) hsize (pageAlignUp_mod args.a1.toNat)
+  have hlen_le : args.a1.toNat ≤ 2 ^ 64 - PAGE_SIZE := by
+    have := le_pageAlignUp args.a1.toNat; have := g.maxVmaBytes_le_2_36; unfold PAGE_SIZE; omega
+  have hiff := fun P => execMmapRel_anon_iff env (m := m) (os := os) (P := P)
+    hlen_pos hlen_le (Or.inr hprot) hflags hoff0
+  constructor
+  · obtain ⟨base0, hval0⟩ := hex
+    exact ⟨execMmapAt m os base0 size args.a2, fun P hP => (hiff P).mpr (Or.inl ⟨base0, hval0, hP⟩)⟩
+  · intro P hP
+    rcases (hiff P).mp hP with ⟨base, ⟨_, _, hmin, hpg, hlim, hcanMap⟩, hPb⟩ | ⟨hno, _⟩
+    · have hlim48 := env.cfg.vaLimit_le
+      have hnowrap : base.toNat + size ≤ 2 ^ 64 := by omega
+      have hsize64 : size ≤ 2 ^ 64 := by omega
+      have hres := LinuxMem.execMmapAt_protNone m m os base size 0 0 0 hsig.2.2
+      rw [hprot] at hPb
+      refine ⟨execMmapAt m os base size MMAP_PROT_NONE, hPb,
+        LinuxMem.execMmapAt_keepsFrozen (keepsFrozen_refl m) os base size MMAP_PROT_NONE 0,
+        Or.inr (Or.inr ?_)⟩
+      rw [hres, LinuxMem.setPhysMemAvail_add_zero]
+      refine ⟨rfl, rfl, rfl,
+        LinuxMem.setPermNonFrozen_userVaMapped
+          (LinuxMem.mapZero_userVaMapped (by omega) hva hlim) base size Perm.protNone,
+        hsig,
+        LinuxMemFrag.fragProtNoneZero base size ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+          LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
+          (if withVma then LinuxMemFrag.fragVmaTokenAt g base size else {}),
+        fun frame hfr => ?_, hmin, hpg, hlim, rfl⟩
+      have hm1 := linuxMemRel_mapZero_gen g true withVma (fun _ => pageAlignUp_pos hlen_pos)
+        hsize hnowrap hcanMap hfr
+      dsimp only [↓reduceIte] at hm1
+      have hm2 := linuxMemRel_setPermNonFrozen_zero_to_protNoneZero
+        (addr := base) (size := size) hsize64 (by
+          rwa [show LinuxMemFrag.fragPtsTo base (.own 1) (List.replicate size 0#8) ⊙
+              (LinuxMemFrag.fragAnonRange base size ⊙
+                (if withVma then LinuxMemFrag.fragVmaTokenAt g base size else {}) ⊙ frame) =
+            LinuxMemFrag.fragPtsTo base (.own 1) (List.replicate size 0#8) ⊙
+              LinuxMemFrag.fragAnonRange base size ⊙
+              (if withVma then LinuxMemFrag.fragVmaTokenAt g base size else {}) ⊙ frame by ac_rfl])
+      have hm3 := linuxMemRel_mint_mappedPageRange (m := m) (base := base) (size := size)
+        (fOut := LinuxMemFrag.fragProtNoneZero base size ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+          (if withVma then LinuxMemFrag.fragVmaTokenAt g base size else {}))
+        hpg (pageAlignUp_mod args.a1.toNat) hnowrap hcanMap
+        (fun a hidx => by
+          rw [LinuxMem.setPermNonFrozen_mapped]
+          exact LinuxMem.mapZero_mapped_in m base size hidx)
+        (by cases withVma <;> rfl)
+        (linuxMemRel_mono_right hfr)
+        (by rwa [show (LinuxMemFrag.fragProtNoneZero base size ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+              (if withVma then LinuxMemFrag.fragVmaTokenAt g base size else {})) ⊙ frame =
+            LinuxMemFrag.fragProtNoneZero base size ⊙
+              (LinuxMemFrag.fragAnonRange base size ⊙
+                (if withVma then LinuxMemFrag.fragVmaTokenAt g base size else {}) ⊙ frame) by ac_rfl])
+      rwa [show (LinuxMemFrag.fragProtNoneZero base size ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+            LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
+            (if withVma then LinuxMemFrag.fragVmaTokenAt g base size else {})) ⊙ frame =
+          (LinuxMemFrag.fragProtNoneZero base size ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+            (if withVma then LinuxMemFrag.fragVmaTokenAt g base size else {})) ⊙
+            LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙ frame by
+              ac_rfl]
     · exact absurd hex hno
 
 theorem linuxStep_mmap_anon_protNone_at (env : LinuxSyscallEnv) (g : VaGranularity)
@@ -1631,7 +2339,8 @@ theorem linuxStep_mmap_anon_protNone_at (env : LinuxSyscallEnv) (g : VaGranulari
       (fun ret fPost =>
         MMAP_MIN_ADDR ≤ ret.toNat ∧ ret.toNat % PAGE_SIZE = 0 ∧
         ret.toNat + size ≤ env.cfg.vaLimit ∧
-        fPost = LinuxMemFrag.fragProtNone ret size ⊙ LinuxMemFrag.fragAnonRange ret size) := by
+        fPost = LinuxMemFrag.fragProtNone ret size ⊙ LinuxMemFrag.fragAnonRange ret size ⊙
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE)) := by
   simpa only [Bool.false_eq_true, ↓reduceIte, LinuxMemFrag.op_empty] using
     linuxStep_mmap_anon_protNone_gen env g false (onExit := onExit) (onOom := onOom)
       hlen_pos hsize hprot hflags hoff0
@@ -1651,6 +2360,7 @@ theorem linuxStep_mmap_anon_protNone_vma_at (env : LinuxSyscallEnv) (g : VaGranu
         MMAP_MIN_ADDR ≤ ret.toNat ∧ ret.toNat % PAGE_SIZE = 0 ∧
         ret.toNat + size ≤ env.cfg.vaLimit ∧
         fPost = LinuxMemFrag.fragProtNone ret size ⊙ LinuxMemFrag.fragAnonRange ret size ⊙
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
           LinuxMemFrag.fragVmaTokenAt g ret size) :=
   linuxStep_mmap_anon_protNone_gen env g true hlen_pos hsize hprot hflags hoff0
 
@@ -1674,6 +2384,7 @@ theorem linuxStep_mmap_anon_rw_gen (env : LinuxSyscallEnv) (g : VaGranularity)
         fPost = (if zeroInit then LinuxMemFrag.fragPtsTo ret (.own 1) (List.replicate size 0#8)
                  else LinuxMemFrag.fragPtsToUninit ret size) ⊙
           LinuxMemFrag.fragAnonRange ret size ⊙
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
           (if withVma then LinuxMemFrag.fragVmaTokenAt g ret size else {})) := by
   intro size m os hva hsig hrel
   have hphys_le : size ≤ os.physMemAvail := linuxMemRel_physBudget_le (linuxMemRel_mono_left hrel)
@@ -1681,8 +2392,10 @@ theorem linuxStep_mmap_anon_rw_gen (env : LinuxSyscallEnv) (g : VaGranularity)
     vaSlotsRelCore_validMmapAddr_exists_at env.cfg g (by decide)
       (linuxMemRel_vaSlots (linuxMemRel_mono_right hrel))
       (pageAlignUp_pos hlen_pos) hsize (pageAlignUp_mod args.a1.toNat)
+  have hlen_le : args.a1.toNat ≤ 2 ^ 64 - PAGE_SIZE := by
+    have := le_pageAlignUp args.a1.toNat; have := g.maxVmaBytes_le_2_36; unfold PAGE_SIZE; omega
   have hiff := fun P => execMmapRel_anon_iff env (m := m) (os := os) (P := P)
-    hlen_pos (Or.inl hprot) hflags hoff0
+    hlen_pos hlen_le (Or.inl hprot) hflags hoff0
   constructor
   · obtain ⟨base0, hval0⟩ := hex
     exact ⟨execMmapAt m os base0 size args.a2, fun P hP => (hiff P).mpr (Or.inl ⟨base0, hval0, hP⟩)⟩
@@ -1701,19 +2414,35 @@ theorem linuxStep_mmap_anon_rw_gen (env : LinuxSyscallEnv) (g : VaGranularity)
         Or.inr (Or.inr ?_)⟩
       rw [hres, Nat.add_zero]
       refine ⟨rfl, rfl, rfl, LinuxMem.mapZero_userVaMapped (by omega) hva hlim, hsig,
-        fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙ fVma,
+        fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+          LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙ fVma,
         fun frame hfr => ?_, hmin, hpg, hlim, rfl⟩
-      have hm1 : LinuxMemRel env.cfg (m.mapZero base size) os
+      have hm1 : LinuxMemRel env.cfg (m.mapZero base size) (os.clearStackRange base size)
           (fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙ fVma ⊙
             (LinuxMemFrag.fragPhysMem size ⊙ frame)) :=
         linuxMemRel_mapZero_gen g zeroInit withVma (fun _ => pageAlignUp_pos hlen_pos)
           hsize hnowrap hcanMap (by
             rwa [show LinuxMemFrag.fragVaSlotsAt g 2 ⊙ (LinuxMemFrag.fragPhysMem size ⊙ frame) =
               (LinuxMemFrag.fragPhysMem size ⊙ LinuxMemFrag.fragVaSlotsAt g 2) ⊙ frame by ac_rfl])
+      have hm1_mp := linuxMemRel_mint_mappedPageRange (m := m) (base := base) (size := size)
+        (fOut := fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙ fVma)
+        (frame := LinuxMemFrag.fragPhysMem size ⊙ frame)
+        hpg (pageAlignUp_mod args.a1.toNat) hnowrap hcanMap
+        (fun a hidx => LinuxMem.mapZero_mapped_in m base size hidx)
+        (by dsimp only [fData, fVma]; cases zeroInit <;> cases withVma <;> rfl)
+        (linuxMemRel_mono_right (by
+          rwa [show LinuxMemFrag.fragVaSlotsAt g 2 ⊙ (LinuxMemFrag.fragPhysMem size ⊙ frame) =
+            (LinuxMemFrag.fragPhysMem size ⊙ LinuxMemFrag.fragVaSlotsAt g 2) ⊙ frame by ac_rfl]))
+        (by rwa [show (fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙ fVma) ⊙
+              (LinuxMemFrag.fragPhysMem size ⊙ frame) =
+            fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙ fVma ⊙
+              (LinuxMemFrag.fragPhysMem size ⊙ frame) by ac_rfl])
       exact (linuxMemRel_sub_physBudget (n := size) (by
         rwa [show LinuxMemFrag.fragPhysMem size ⊙
-            ((fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙ fVma) ⊙ frame) =
-          fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙ fVma ⊙
+            ((fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+              LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙ fVma) ⊙ frame) =
+          (fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙ fVma) ⊙
+            LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
             (LinuxMemFrag.fragPhysMem size ⊙ frame) by ac_rfl])).2
     · exact absurd hex hno
 
@@ -1731,7 +2460,8 @@ theorem linuxStep_mmap_anon_rw_at (env : LinuxSyscallEnv) (g : VaGranularity)
       (fun ret fPost =>
         MMAP_MIN_ADDR ≤ ret.toNat ∧ ret.toNat % PAGE_SIZE = 0 ∧
         ret.toNat + size ≤ env.cfg.vaLimit ∧
-        fPost = LinuxMemFrag.fragPtsToUninit ret size ⊙ LinuxMemFrag.fragAnonRange ret size) := by
+        fPost = LinuxMemFrag.fragPtsToUninit ret size ⊙ LinuxMemFrag.fragAnonRange ret size ⊙
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE)) := by
   simpa only [Bool.false_eq_true, ↓reduceIte, LinuxMemFrag.op_empty] using
     linuxStep_mmap_anon_rw_gen env g false false (onExit := onExit) (onOom := onOom)
       hlen_pos hsize hprot hflags hoff0
@@ -1751,7 +2481,8 @@ theorem linuxStep_mmap_anon_rw_zero_at (env : LinuxSyscallEnv) (g : VaGranularit
         MMAP_MIN_ADDR ≤ ret.toNat ∧ ret.toNat % PAGE_SIZE = 0 ∧
         ret.toNat + size ≤ env.cfg.vaLimit ∧
         fPost = LinuxMemFrag.fragPtsTo ret (.own 1) (List.replicate size 0#8) ⊙
-          LinuxMemFrag.fragAnonRange ret size) := by
+          LinuxMemFrag.fragAnonRange ret size ⊙
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE)) := by
   simpa only [Bool.false_eq_true, ↓reduceIte, LinuxMemFrag.op_empty] using
     linuxStep_mmap_anon_rw_gen env g true false (onExit := onExit) (onOom := onOom)
       hlen_pos hsize hprot hflags hoff0
@@ -1771,6 +2502,7 @@ theorem linuxStep_mmap_anon_rw_vma_at (env : LinuxSyscallEnv) (g : VaGranularity
         MMAP_MIN_ADDR ≤ ret.toNat ∧ ret.toNat % PAGE_SIZE = 0 ∧
         ret.toNat + size ≤ env.cfg.vaLimit ∧
         fPost = LinuxMemFrag.fragPtsToUninit ret size ⊙ LinuxMemFrag.fragAnonRange ret size ⊙
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
           LinuxMemFrag.fragVmaTokenAt g ret size) :=
   linuxStep_mmap_anon_rw_gen env g false true hlen_pos hsize hprot hflags hoff0
 
@@ -1790,6 +2522,7 @@ theorem linuxStep_mmap_anon_rw_zero_vma_at (env : LinuxSyscallEnv) (g : VaGranul
         ret.toNat + size ≤ env.cfg.vaLimit ∧
         fPost = LinuxMemFrag.fragPtsTo ret (.own 1) (List.replicate size 0#8) ⊙
           LinuxMemFrag.fragAnonRange ret size ⊙
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
           LinuxMemFrag.fragVmaTokenAt g ret size) :=
   linuxStep_mmap_anon_rw_gen env g true true hlen_pos hsize hprot hflags hoff0
 
@@ -1815,6 +2548,7 @@ private theorem linuxStep_mmap_anon_rw_vma_large_gen (env : LinuxSyscallEnv) (g 
         fPost = (if zeroInit then LinuxMemFrag.fragPtsTo ret (.own 1) (List.replicate size 0#8)
                  else LinuxMemFrag.fragPtsToUninit ret size) ⊙
           LinuxMemFrag.fragAnonRange ret size ⊙
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
           LinuxMemFrag.fragVmaTokenAt g ret size ⊙
           LinuxMemFrag.fragVaSlotsAt g k) := by
   intro size m os hva hsig hrel
@@ -1825,8 +2559,10 @@ private theorem linuxStep_mmap_anon_rw_vma_large_gen (env : LinuxSyscallEnv) (g 
     vaSlotsRelCore_validMmapAddr_exists_large_at env.cfg g hmib (by dsimp only [cost, size] at hcost_ge2; omega) hk_res
       (linuxMemRel_vaSlots (linuxMemRel_mono_right hrel))
       (pageAlignUp_pos hlen_pos) hsize (pageAlignUp_mod args.a1.toNat)
+  have hlen_le : args.a1.toNat ≤ 2 ^ 64 - PAGE_SIZE := by
+    have := le_pageAlignUp args.a1.toNat; have := g.maxLargeVmaBytes_le_2_36; unfold PAGE_SIZE; omega
   have hiff := fun P => execMmapRel_anon_iff env (m := m) (os := os) (P := P)
-    hlen_pos (Or.inl hprot) hflags hoff0
+    hlen_pos hlen_le (Or.inl hprot) hflags hoff0
   constructor
   · obtain ⟨base0, hval0⟩ := hex
     exact ⟨execMmapAt m os base0 size args.a2, fun P hP => (hiff P).mpr (Or.inl ⟨base0, hval0, hP⟩)⟩
@@ -1845,12 +2581,13 @@ private theorem linuxStep_mmap_anon_rw_vma_large_gen (env : LinuxSyscallEnv) (g 
       rw [hres, Nat.add_zero]
       refine ⟨rfl, rfl, rfl, LinuxMem.mapZero_userVaMapped (by omega) hva hlim, hsig,
         fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+          LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
           LinuxMemFrag.fragVmaTokenAt g base size ⊙ LinuxMemFrag.fragVaSlotsAt g k,
         fun frame hfr => ?_, hmin, hpg, hlim, rfl⟩
       have hsplit : LinuxMemFrag.fragVaSlotsAt g (k + cost) =
           LinuxMemFrag.fragVaSlotsAt g cost ⊙ LinuxMemFrag.fragVaSlotsAt g k := by
         rw [Nat.add_comm k cost]; exact LinuxMemFrag.fragVaSlotsAt_add g cost k
-      have hm1 : LinuxMemRel env.cfg (m.mapZero base size) os
+      have hm1 : LinuxMemRel env.cfg (m.mapZero base size) (os.clearStackRange base size)
           (fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙
             LinuxMemFrag.fragVmaTokenAt g base size ⊙
             (LinuxMemFrag.fragVaSlotsAt g k ⊙ LinuxMemFrag.fragPhysMem size ⊙ frame)) :=
@@ -1859,12 +2596,28 @@ private theorem linuxStep_mmap_anon_rw_vma_large_gen (env : LinuxSyscallEnv) (g 
               (LinuxMemFrag.fragVaSlotsAt g k ⊙ LinuxMemFrag.fragPhysMem size ⊙ frame) =
             (LinuxMemFrag.fragPhysMem size ⊙ LinuxMemFrag.fragVaSlotsAt g (k + cost)) ⊙ frame by
               rw [hsplit]; ac_rfl])
+      have hm1_mp := linuxMemRel_mint_mappedPageRange (m := m) (base := base) (size := size)
+        (fOut := fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙ LinuxMemFrag.fragVmaTokenAt g base size)
+        (frame := LinuxMemFrag.fragVaSlotsAt g k ⊙ LinuxMemFrag.fragPhysMem size ⊙ frame)
+        hpg (pageAlignUp_mod args.a1.toNat) hnowrap hcanMap
+        (fun a hidx => LinuxMem.mapZero_mapped_in m base size hidx)
+        (by dsimp only [fData]; cases zeroInit <;> rfl)
+        (linuxMemRel_mono_right (by
+          rwa [show LinuxMemFrag.fragVaSlotsAt g cost ⊙
+              (LinuxMemFrag.fragVaSlotsAt g k ⊙ LinuxMemFrag.fragPhysMem size ⊙ frame) =
+            (LinuxMemFrag.fragPhysMem size ⊙ LinuxMemFrag.fragVaSlotsAt g (k + cost)) ⊙ frame by
+              rw [hsplit]; ac_rfl]))
+        (by rwa [show (fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙ LinuxMemFrag.fragVmaTokenAt g base size) ⊙
+              (LinuxMemFrag.fragVaSlotsAt g k ⊙ LinuxMemFrag.fragPhysMem size ⊙ frame) =
+            fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙ LinuxMemFrag.fragVmaTokenAt g base size ⊙
+              (LinuxMemFrag.fragVaSlotsAt g k ⊙ LinuxMemFrag.fragPhysMem size ⊙ frame) by ac_rfl])
       exact (linuxMemRel_sub_physBudget (n := size) (by
         rwa [show LinuxMemFrag.fragPhysMem size ⊙
             ((fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+              LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
               LinuxMemFrag.fragVmaTokenAt g base size ⊙ LinuxMemFrag.fragVaSlotsAt g k) ⊙ frame) =
-          fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙
-            LinuxMemFrag.fragVmaTokenAt g base size ⊙
+          (fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙ LinuxMemFrag.fragVmaTokenAt g base size) ⊙
+            LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
             (LinuxMemFrag.fragVaSlotsAt g k ⊙ LinuxMemFrag.fragPhysMem size ⊙ frame) by ac_rfl])).2
     · exact absurd hex hno
 
@@ -1888,6 +2641,7 @@ theorem linuxStep_mmap_anon_rw_vma_large_at (env : LinuxSyscallEnv) (g : VaGranu
         ret.toNat + size ≤ env.cfg.vaLimit ∧
         fPost = LinuxMemFrag.fragPtsToUninit ret size ⊙
           LinuxMemFrag.fragAnonRange ret size ⊙
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
           LinuxMemFrag.fragVmaTokenAt g ret size ⊙
           LinuxMemFrag.fragVaSlotsAt g k) :=
   linuxStep_mmap_anon_rw_vma_large_gen env g false hmib hlen_pos hsize hprot hflags hoff0 hk_res
@@ -1912,6 +2666,7 @@ theorem linuxStep_mmap_anon_rw_zero_vma_large_at (env : LinuxSyscallEnv) (g : Va
         ret.toNat + size ≤ env.cfg.vaLimit ∧
         fPost = LinuxMemFrag.fragPtsTo ret (.own 1) (List.replicate size 0#8) ⊙
           LinuxMemFrag.fragAnonRange ret size ⊙
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
           LinuxMemFrag.fragVmaTokenAt g ret size ⊙
           LinuxMemFrag.fragVaSlotsAt g k) :=
   linuxStep_mmap_anon_rw_vma_large_gen env g true hmib hlen_pos hsize hprot hflags hoff0 hk_res
@@ -1937,6 +2692,7 @@ private theorem linuxStep_mmap_anon_rw_gib2_triple_gen (env : LinuxSyscallEnv) (
         fPost = (if zeroInit then LinuxMemFrag.fragPtsTo ret (.own 1) (List.replicate size 0#8)
                  else LinuxMemFrag.fragPtsToUninit ret size) ⊙
           LinuxMemFrag.fragAnonRange ret size ⊙
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
           LinuxMemFrag.fragVaSlotsAt .gib2 k) := by
   intro size m os hva hsig hrel
   have hphys_le : size ≤ os.physMemAvail := linuxMemRel_physBudget_le (linuxMemRel_mono_left hrel)
@@ -1944,8 +2700,12 @@ private theorem linuxStep_mmap_anon_rw_gib2_triple_gen (env : LinuxSyscallEnv) (
     vaSlotsRelCore_validMmapAddr_exists_gib2_triple env.cfg hlim hsup hk
       (linuxMemRel_vaSlots (linuxMemRel_mono_right hrel))
       (pageAlignUp_pos hlen_pos) hsize (pageAlignUp_mod args.a1.toNat)
+  have hlen_le : args.a1.toNat ≤ 2 ^ 64 - PAGE_SIZE := by
+    have := le_pageAlignUp args.a1.toNat
+    have : VaGranularity.gib2.slotBytes = 2 ^ 31 := rfl
+    unfold PAGE_SIZE; omega
   have hiff := fun P => execMmapRel_anon_iff env (m := m) (os := os) (P := P)
-    hlen_pos (Or.inl hprot) hflags hoff0
+    hlen_pos hlen_le (Or.inl hprot) hflags hoff0
   constructor
   · obtain ⟨base0, hval0⟩ := hex
     exact ⟨execMmapAt m os base0 size args.a2, fun P hP => (hiff P).mpr (Or.inl ⟨base0, hval0, hP⟩)⟩
@@ -1963,12 +2723,14 @@ private theorem linuxStep_mmap_anon_rw_gib2_triple_gen (env : LinuxSyscallEnv) (
         Or.inr (Or.inr ?_)⟩
       rw [hres, Nat.add_zero]
       refine ⟨rfl, rfl, rfl, LinuxMem.mapZero_userVaMapped (by omega) hva hlim_b, hsig,
-        fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙ LinuxMemFrag.fragVaSlotsAt .gib2 k,
+        fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+          LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
+          LinuxMemFrag.fragVaSlotsAt .gib2 k,
         fun frame hfr => ?_, hmin, hpg, hlim_b, rfl⟩
       have hsplit : LinuxMemFrag.fragVaSlotsAt .gib2 (k + 4) =
           LinuxMemFrag.fragVaSlotsAt .gib2 4 ⊙ LinuxMemFrag.fragVaSlotsAt .gib2 k := by
         rw [Nat.add_comm k 4]; exact LinuxMemFrag.fragVaSlotsAt_add .gib2 4 k
-      have hm1 : LinuxMemRel env.cfg (m.mapZero base size) os
+      have hm1 : LinuxMemRel env.cfg (m.mapZero base size) (os.clearStackRange base size)
           (fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙
             (LinuxMemFrag.fragVaSlotsAt .gib2 k ⊙ LinuxMemFrag.fragPhysMem size ⊙ frame)) :=
         linuxMemRel_mapZero_triple_gib2_gen zeroInit hsize hnowrap hcanMap (by
@@ -1976,10 +2738,28 @@ private theorem linuxStep_mmap_anon_rw_gib2_triple_gen (env : LinuxSyscallEnv) (
               (LinuxMemFrag.fragVaSlotsAt .gib2 k ⊙ LinuxMemFrag.fragPhysMem size ⊙ frame) =
             (LinuxMemFrag.fragPhysMem size ⊙ LinuxMemFrag.fragVaSlotsAt .gib2 (k + 4)) ⊙ frame by
               rw [hsplit]; ac_rfl])
+      have hm1_mp := linuxMemRel_mint_mappedPageRange (m := m) (base := base) (size := size)
+        (fOut := fData ⊙ LinuxMemFrag.fragAnonRange base size)
+        (frame := LinuxMemFrag.fragVaSlotsAt .gib2 k ⊙ LinuxMemFrag.fragPhysMem size ⊙ frame)
+        hpg (pageAlignUp_mod args.a1.toNat) hnowrap hcanMap
+        (fun a hidx => LinuxMem.mapZero_mapped_in m base size hidx)
+        (by dsimp only [fData]; cases zeroInit <;> rfl)
+        (linuxMemRel_mono_right (by
+          rwa [show LinuxMemFrag.fragVaSlotsAt .gib2 4 ⊙
+              (LinuxMemFrag.fragVaSlotsAt .gib2 k ⊙ LinuxMemFrag.fragPhysMem size ⊙ frame) =
+            (LinuxMemFrag.fragPhysMem size ⊙ LinuxMemFrag.fragVaSlotsAt .gib2 (k + 4)) ⊙ frame by
+              rw [hsplit]; ac_rfl]))
+        (by rwa [show (fData ⊙ LinuxMemFrag.fragAnonRange base size) ⊙
+              (LinuxMemFrag.fragVaSlotsAt .gib2 k ⊙ LinuxMemFrag.fragPhysMem size ⊙ frame) =
+            fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+              (LinuxMemFrag.fragVaSlotsAt .gib2 k ⊙ LinuxMemFrag.fragPhysMem size ⊙ frame) by ac_rfl])
       exact (linuxMemRel_sub_physBudget (n := size) (by
         rwa [show LinuxMemFrag.fragPhysMem size ⊙
-            ((fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙ LinuxMemFrag.fragVaSlotsAt .gib2 k) ⊙ frame) =
-          fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+            ((fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+              LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
+              LinuxMemFrag.fragVaSlotsAt .gib2 k) ⊙ frame) =
+          (fData ⊙ LinuxMemFrag.fragAnonRange base size) ⊙
+            LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
             (LinuxMemFrag.fragVaSlotsAt .gib2 k ⊙ LinuxMemFrag.fragPhysMem size ⊙ frame) by ac_rfl])).2
     · exact absurd hex hno
 
@@ -2003,6 +2783,7 @@ theorem linuxStep_mmap_anon_rw_gib2_triple (env : LinuxSyscallEnv)
         ret.toNat + size ≤ env.cfg.vaLimit ∧
         fPost = LinuxMemFrag.fragPtsToUninit ret size ⊙
           LinuxMemFrag.fragAnonRange ret size ⊙
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
           LinuxMemFrag.fragVaSlotsAt .gib2 k) :=
   linuxStep_mmap_anon_rw_gib2_triple_gen env false hlim hsup hlen_pos hsize hprot hflags hoff0 hk
 
@@ -2026,6 +2807,7 @@ theorem linuxStep_mmap_anon_rw_zero_gib2_triple (env : LinuxSyscallEnv)
         ret.toNat + size ≤ env.cfg.vaLimit ∧
         fPost = LinuxMemFrag.fragPtsTo ret (.own 1) (List.replicate size 0#8) ⊙
           LinuxMemFrag.fragAnonRange ret size ⊙
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
           LinuxMemFrag.fragVaSlotsAt .gib2 k) :=
   linuxStep_mmap_anon_rw_gib2_triple_gen env true hlim hsup hlen_pos hsize hprot hflags hoff0 hk
 
@@ -2054,8 +2836,8 @@ theorem linuxStep_mmap_fixed_protNone (env : LinuxSyscallEnv) {args : SyscallArg
           LinuxMemFrag.fragPhysMem refund) := by
   intro size m os hva hsig hrel
   have hrel0 : LinuxMemRel env.cfg m os (f ⊙ {}) := by simpa only [LinuxMemFrag.op_empty] using hrel
-  obtain ⟨hsize64, _, hall_nf, _, hcnt, _, _, _, _, _⟩ :=
-    linuxMemRel_unmapNonFrozen_region hreg hrel0
+  obtain ⟨hsize64, _, hall_nf, _, hcnt, _⟩ :=
+    linuxMemRel_rawMunmapRegion_props hreg hrel0
   have hiff := fun P => execMmapRel_fixed_iff env (m := m) (os := os) (P := P)
     (Or.inr hprot) hflags hoff0 hpg hmin hlen_pos hlim hall_nf
   have hlim48 := env.cfg.vaLimit_le
@@ -2081,9 +2863,7 @@ theorem linuxStep_mmap_fixed_protNone (env : LinuxSyscallEnv) {args : SyscallArg
     LinuxMemFrag.fragProtNone args.a0 size ⊙ LinuxMemFrag.fragAnonRange args.a0 size ⊙
       LinuxMemFrag.fragPhysMem refund,
     fun frame hfr => ?_, rfl, rfl⟩
-  obtain ⟨_, _, _, hall_mp, _, hcanMap1, _, _, hvas0, hr1⟩ :=
-    linuxMemRel_unmapNonFrozen_region hreg hfr
-  have hr2 := linuxMemRel_mapZero_inplace false hsize64 hall_mp hcanMap1 hvas0 hr1
+  have hr2 := linuxMemRel_unmapThenMapZero_region false (by omega) hreg hfr
   dsimp only [Bool.false_eq_true, ↓reduceIte] at hr2
   have hr3 := (linuxMemRel_setPermNonFrozen_excl (inTag := false) (outTag := true)
     (addr := args.a0) (size := size) hsize64 (by
@@ -2117,8 +2897,8 @@ private theorem linuxStep_mmap_fixed_rw_gen (env : LinuxSyscallEnv) (zeroInit : 
                  else LinuxMemFrag.fragPtsToUninit args.a0 size) ⊙
           LinuxMemFrag.fragAnonRange args.a0 size) := by
   intro size m os hva hsig hrel
-  obtain ⟨hsize64, href_le, hall_nf, _, hcnt, _, _, _, _, _⟩ :=
-    linuxMemRel_unmapNonFrozen_region hreg hrel
+  obtain ⟨hsize64, href_le, hall_nf, _, hcnt, _⟩ :=
+    linuxMemRel_rawMunmapRegion_props hreg hrel
   have hphys_net : size - refund ≤ os.physMemAvail :=
     linuxMemRel_physBudget_le (linuxMemRel_mono_right hrel)
   have hphys_ok : size ≤ os.physMemAvail + refund := by omega
@@ -2146,14 +2926,12 @@ private theorem linuxStep_mmap_fixed_rw_gen (env : LinuxSyscallEnv) (zeroInit : 
     hsig,
     fData ⊙ LinuxMemFrag.fragAnonRange args.a0 size,
     fun frame hfr => ?_, rfl, rfl⟩
-  obtain ⟨_, _, _, hall_mp, _, hcanMap1, _, _, hvas0, hr1⟩ :=
-    linuxMemRel_unmapNonFrozen_region hreg (by
-      rwa [show f ⊙ (LinuxMemFrag.fragPhysMem (size - refund) ⊙ frame) =
-        (f ⊙ LinuxMemFrag.fragPhysMem (size - refund)) ⊙ frame by ac_rfl])
-  have hr2 : LinuxMemRel env.cfg (m1.mapZero args.a0 size) os
+  have hr2 : LinuxMemRel env.cfg (m1.mapZero args.a0 size) (os.clearStackRange args.a0 size)
       (fData ⊙ LinuxMemFrag.fragAnonRange args.a0 size ⊙
         (LinuxMemFrag.fragPhysMem (size - refund) ⊙ frame)) :=
-    linuxMemRel_mapZero_inplace zeroInit hsize64 hall_mp hcanMap1 hvas0 hr1
+    linuxMemRel_unmapThenMapZero_region zeroInit (by omega) hreg (by
+      rwa [show f ⊙ (LinuxMemFrag.fragPhysMem (size - refund) ⊙ frame) =
+        (f ⊙ LinuxMemFrag.fragPhysMem (size - refund)) ⊙ frame by ac_rfl])
   have hr3 := (linuxMemRel_sub_physBudget (n := size - refund) (by
     rwa [show LinuxMemFrag.fragPhysMem (size - refund) ⊙
         ((fData ⊙ LinuxMemFrag.fragAnonRange args.a0 size) ⊙ frame) =
@@ -2208,12 +2986,504 @@ theorem linuxStep_mmap_fixed_rw_zero (env : LinuxSyscallEnv) {args : SyscallArgs
           LinuxMemFrag.fragAnonRange args.a0 size) :=
   linuxStep_mmap_fixed_rw_gen env true hprot hflags hoff0 hpg hmin hlen_pos hlim hreg
 
+/-! ### 5d. `MAP_FIXED_NOREPLACE` Anonymous `mmap` (`PROT_NONE`, `PROT_READ | PROT_WRITE`, & `-EEXIST`) -/
+
+/-- Unified `MAP_FIXED_NOREPLACE` anonymous `mmap` with `PROT_NONE`: either maps `[args.a0, args.a0 + size)`
+    when unmapped (consuming `fragVaSlotsAt g 2`, producing `fragProtNone ⊙ fragAnonRange` and optional
+    `fragVmaTokenAt g`, returning `args.a0`) or returns `-EEXIST` preserving `fragVaSlotsAt g 2` when any
+    byte in `[args.a0, args.a0 + size)` is already mapped. -/
+theorem linuxStep_mmap_fixedNoreplace_protNone_gen (env : LinuxSyscallEnv) (g : VaGranularity)
+    (withVma : Bool) {args : SyscallArgs}
+    {onExit : ProcessOutcome → Prop} {onOom : Memory → LinuxOsState → Prop}
+    (hprot : args.a2 = MMAP_PROT_NONE)
+    (hflags : mmapFlagsSupported args.a3 = true)
+    (hfnr : (args.a3 &&& MAP_FIXED_NOREPLACE) ≠ 0#64)
+    (hoff0 : args.a5 = 0#64)
+    (hpg : args.a0.toNat % PAGE_SIZE = 0)
+    (hmin : MMAP_MIN_ADDR ≤ args.a0.toNat)
+    (hlen_pos : 0 < args.a1.toNat)
+    (hsize : pageAlignUp args.a1.toNat ≤ g.maxVmaBytes)
+    (hlim : args.a0.toNat + pageAlignUp args.a1.toNat ≤ env.cfg.vaLimit) :
+    let size := pageAlignUp args.a1.toNat
+    LinuxSyscallStep env AsmCore.execMmapRel args
+      (LinuxMemFrag.fragVaSlotsAt g 2) onExit onOom
+      (fun ret fPost =>
+        (ret = args.a0 ∧
+          fPost = LinuxMemFrag.fragProtNone args.a0 size ⊙ LinuxMemFrag.fragAnonRange args.a0 size ⊙
+            (if withVma then LinuxMemFrag.fragVmaTokenAt g args.a0 size else {})) ∨
+        (ret = -EEXIST ∧ fPost = LinuxMemFrag.fragVaSlotsAt g 2)) := by
+  intro size m os hva hsig _
+  have hiff := fun P => execMmapRel_fixedNoreplace_iff env (m := m) (os := os) (P := P)
+    (Or.inr (Or.inl hprot)) hflags hfnr hoff0 hpg hmin hlen_pos hlim
+  by_cases hcm : m.canMap args.a0 size = true
+  · have hlim48 := env.cfg.vaLimit_le
+    have hnowrap : args.a0.toNat + size ≤ 2 ^ 64 := by omega
+    have hsize64 : size ≤ 2 ^ 64 := by omega
+    let rDet := execMmapAt m os args.a0 size args.a2
+    have hiff' : ∀ P, AsmCore.execMmapRel env.abi args m os P ↔ P rDet := fun P => by
+      dsimp only [size] at hcm; simpa only [hcm, Bool.not_true, Bool.false_eq_true, ↓reduceIte, rDet] using hiff P
+    refine ⟨⟨rDet, fun P hP => (hiff' P).mpr hP⟩, fun P hP => ⟨rDet, (hiff' P).mp hP, ?_⟩⟩
+    have hr_eq : rDet = SyscallResult.retVal
+        ((m.mapZero args.a0 size).setPermNonFrozen args.a0 size Perm.protNone)
+        ((os.setVmAccounting (os.totalVm + size - 0) (os.dataVm - 0)).clearStackRange args.a0 size) args.a0 := by
+      dsimp only [rDet]; rw [hprot]
+      simpa only [LinuxMem.setPhysMemAvail_add_zero] using
+        LinuxMem.execMmapAt_protNone m m os args.a0 size 0 0 0 hsig.2.2
+    refine ⟨LinuxMem.execMmapAt_keepsFrozen (keepsFrozen_refl m) os args.a0 size args.a2 0,
+      Or.inr (Or.inr ?_)⟩
+    rw [hr_eq]
+    refine ⟨rfl, rfl, rfl,
+      LinuxMem.setPermNonFrozen_userVaMapped
+        (LinuxMem.mapZero_userVaMapped (by omega) hva hlim) args.a0 size Perm.protNone,
+      hsig,
+      LinuxMemFrag.fragProtNone args.a0 size ⊙ LinuxMemFrag.fragAnonRange args.a0 size ⊙
+        (if withVma then LinuxMemFrag.fragVmaTokenAt g args.a0 size else {}),
+      fun frame hfr => ?_, Or.inl ⟨rfl, rfl⟩⟩
+    have hm1 := linuxMemRel_mapZero_gen g false withVma (fun _ => pageAlignUp_pos hlen_pos)
+      hsize hnowrap hcm hfr
+    dsimp only [Bool.false_eq_true, ↓reduceIte] at hm1
+    have hm2 := (linuxMemRel_setPermNonFrozen_excl (inTag := false) (outTag := true)
+      (addr := args.a0) (size := size) hsize64 (by
+        rwa [show fragDataExclCore false args.a0 size ⊙
+            (LinuxMemFrag.fragAnonRange args.a0 size ⊙
+              (if withVma then LinuxMemFrag.fragVmaTokenAt g args.a0 size else {}) ⊙ frame) =
+          LinuxMemFrag.fragPtsToUninit args.a0 size ⊙ LinuxMemFrag.fragAnonRange args.a0 size ⊙
+            (if withVma then LinuxMemFrag.fragVmaTokenAt g args.a0 size else {}) ⊙ frame by
+              simp only [fragDataExclCore, Bool.false_eq_true, ↓reduceIte]])).2.2.2
+    rwa [show (LinuxMemFrag.fragProtNone args.a0 size ⊙ LinuxMemFrag.fragAnonRange args.a0 size ⊙
+          (if withVma then LinuxMemFrag.fragVmaTokenAt g args.a0 size else {})) ⊙ frame =
+        fragDataExclCore true args.a0 size ⊙
+          (LinuxMemFrag.fragAnonRange args.a0 size ⊙
+            (if withVma then LinuxMemFrag.fragVmaTokenAt g args.a0 size else {}) ⊙ frame) by
+            simp only [fragDataExclCore, ↓reduceIte]; ac_rfl]
+  · have hcm_f : m.canMap args.a0 size = false := Bool.eq_false_iff.mpr hcm
+    let rDet := SyscallResult.retVal m os (-EEXIST)
+    have hiff' : ∀ P, AsmCore.execMmapRel env.abi args m os P ↔ P rDet := fun P => by
+      dsimp only [size] at hcm_f; simpa only [hcm_f, Bool.not_false, ↓reduceIte, rDet] using hiff P
+    refine ⟨⟨rDet, fun P hP => (hiff' P).mpr hP⟩, fun P hP => ⟨rDet, (hiff' P).mp hP, ?_⟩⟩
+    exact ⟨keepsFrozen_refl m, Or.inr (Or.inr ⟨rfl, rfl, rfl, hva, hsig,
+      LinuxMemFrag.fragVaSlotsAt g 2, fun _ hfr => hfr, Or.inr ⟨rfl, rfl⟩⟩)⟩
+
+/-- Unified `MAP_FIXED_NOREPLACE` anonymous `mmap` with `PROT_NONE` yielding zero-filled
+    reservation `fragProtNoneZero` plus exclusive `fragMappedPageRange`: either maps
+    `[args.a0, args.a0 + size)` when unmapped (consuming `fragVaSlotsAt g 2`, producing
+    `fragProtNoneZero ⊙ fragAnonRange ⊙ fragMappedPageRange` and optional `fragVmaTokenAt g`,
+    returning `args.a0`) or returns `-EEXIST` preserving `fragVaSlotsAt g 2` when any byte in
+    `[args.a0, args.a0 + size)` is already mapped. -/
+theorem linuxStep_mmap_fixedNoreplace_protNoneZero_gen (env : LinuxSyscallEnv) (g : VaGranularity)
+    (withVma : Bool) {args : SyscallArgs}
+    {onExit : ProcessOutcome → Prop} {onOom : Memory → LinuxOsState → Prop}
+    (hprot : args.a2 = MMAP_PROT_NONE)
+    (hflags : mmapFlagsSupported args.a3 = true)
+    (hfnr : (args.a3 &&& MAP_FIXED_NOREPLACE) ≠ 0#64)
+    (hoff0 : args.a5 = 0#64)
+    (hpg : args.a0.toNat % PAGE_SIZE = 0)
+    (hmin : MMAP_MIN_ADDR ≤ args.a0.toNat)
+    (hlen_pos : 0 < args.a1.toNat)
+    (hsize : pageAlignUp args.a1.toNat ≤ g.maxVmaBytes)
+    (hlim : args.a0.toNat + pageAlignUp args.a1.toNat ≤ env.cfg.vaLimit) :
+    let size := pageAlignUp args.a1.toNat
+    LinuxSyscallStep env AsmCore.execMmapRel args
+      (LinuxMemFrag.fragVaSlotsAt g 2) onExit onOom
+      (fun ret fPost =>
+        (ret = args.a0 ∧
+          fPost = LinuxMemFrag.fragProtNoneZero args.a0 size ⊙ LinuxMemFrag.fragAnonRange args.a0 size ⊙
+            LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
+            (if withVma then LinuxMemFrag.fragVmaTokenAt g args.a0 size else {})) ∨
+        (ret = -EEXIST ∧ fPost = LinuxMemFrag.fragVaSlotsAt g 2)) := by
+  intro size m os hva hsig _
+  have hiff := fun P => execMmapRel_fixedNoreplace_iff env (m := m) (os := os) (P := P)
+    (Or.inr (Or.inl hprot)) hflags hfnr hoff0 hpg hmin hlen_pos hlim
+  by_cases hcm : m.canMap args.a0 size = true
+  · have hlim48 := env.cfg.vaLimit_le
+    have hnowrap : args.a0.toNat + size ≤ 2 ^ 64 := by omega
+    have hsize64 : size ≤ 2 ^ 64 := by omega
+    let rDet := execMmapAt m os args.a0 size args.a2
+    have hiff' : ∀ P, AsmCore.execMmapRel env.abi args m os P ↔ P rDet := fun P => by
+      dsimp only [size] at hcm; simpa only [hcm, Bool.not_true, Bool.false_eq_true, ↓reduceIte, rDet] using hiff P
+    refine ⟨⟨rDet, fun P hP => (hiff' P).mpr hP⟩, fun P hP => ⟨rDet, (hiff' P).mp hP, ?_⟩⟩
+    have hr_eq : rDet = SyscallResult.retVal
+        ((m.mapZero args.a0 size).setPermNonFrozen args.a0 size Perm.protNone)
+        ((os.setVmAccounting (os.totalVm + size - 0) (os.dataVm - 0)).clearStackRange args.a0 size) args.a0 := by
+      dsimp only [rDet]; rw [hprot]
+      simpa only [LinuxMem.setPhysMemAvail_add_zero] using
+        LinuxMem.execMmapAt_protNone m m os args.a0 size 0 0 0 hsig.2.2
+    refine ⟨LinuxMem.execMmapAt_keepsFrozen (keepsFrozen_refl m) os args.a0 size args.a2 0,
+      Or.inr (Or.inr ?_)⟩
+    rw [hr_eq]
+    refine ⟨rfl, rfl, rfl,
+      LinuxMem.setPermNonFrozen_userVaMapped
+        (LinuxMem.mapZero_userVaMapped (by omega) hva hlim) args.a0 size Perm.protNone,
+      hsig,
+      LinuxMemFrag.fragProtNoneZero args.a0 size ⊙ LinuxMemFrag.fragAnonRange args.a0 size ⊙
+        LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
+        (if withVma then LinuxMemFrag.fragVmaTokenAt g args.a0 size else {}),
+      fun frame hfr => ?_, Or.inl ⟨rfl, rfl⟩⟩
+    have hm1 := linuxMemRel_mapZero_gen g true withVma (fun _ => pageAlignUp_pos hlen_pos)
+      hsize hnowrap hcm hfr
+    dsimp only [↓reduceIte] at hm1
+    have hm2 := linuxMemRel_setPermNonFrozen_zero_to_protNoneZero
+      (addr := args.a0) (size := size) hsize64 (by
+        rwa [show LinuxMemFrag.fragPtsTo args.a0 (.own 1) (List.replicate size 0#8) ⊙
+            (LinuxMemFrag.fragAnonRange args.a0 size ⊙
+              (if withVma then LinuxMemFrag.fragVmaTokenAt g args.a0 size else {}) ⊙ frame) =
+          LinuxMemFrag.fragPtsTo args.a0 (.own 1) (List.replicate size 0#8) ⊙
+            LinuxMemFrag.fragAnonRange args.a0 size ⊙
+            (if withVma then LinuxMemFrag.fragVmaTokenAt g args.a0 size else {}) ⊙ frame by ac_rfl])
+    have hm3 := linuxMemRel_mint_mappedPageRange (m := m) (base := args.a0) (size := size)
+      (fOut := LinuxMemFrag.fragProtNoneZero args.a0 size ⊙ LinuxMemFrag.fragAnonRange args.a0 size ⊙
+        (if withVma then LinuxMemFrag.fragVmaTokenAt g args.a0 size else {}))
+      hpg (pageAlignUp_mod args.a1.toNat) hnowrap hcm
+      (fun a hidx => by
+        rw [LinuxMem.setPermNonFrozen_mapped]
+        exact LinuxMem.mapZero_mapped_in m args.a0 size hidx)
+      (by cases withVma <;> rfl)
+      (linuxMemRel_mono_right hfr)
+      (by rwa [show (LinuxMemFrag.fragProtNoneZero args.a0 size ⊙ LinuxMemFrag.fragAnonRange args.a0 size ⊙
+            (if withVma then LinuxMemFrag.fragVmaTokenAt g args.a0 size else {})) ⊙ frame =
+          LinuxMemFrag.fragProtNoneZero args.a0 size ⊙
+            (LinuxMemFrag.fragAnonRange args.a0 size ⊙
+              (if withVma then LinuxMemFrag.fragVmaTokenAt g args.a0 size else {}) ⊙ frame) by ac_rfl])
+    rwa [show (LinuxMemFrag.fragProtNoneZero args.a0 size ⊙ LinuxMemFrag.fragAnonRange args.a0 size ⊙
+          LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
+          (if withVma then LinuxMemFrag.fragVmaTokenAt g args.a0 size else {})) ⊙ frame =
+        (LinuxMemFrag.fragProtNoneZero args.a0 size ⊙ LinuxMemFrag.fragAnonRange args.a0 size ⊙
+          (if withVma then LinuxMemFrag.fragVmaTokenAt g args.a0 size else {})) ⊙
+          LinuxMemFrag.fragMappedPageRange (args.a0.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙ frame by
+            ac_rfl]
+  · have hcm_f : m.canMap args.a0 size = false := Bool.eq_false_iff.mpr hcm
+    let rDet := SyscallResult.retVal m os (-EEXIST)
+    have hiff' : ∀ P, AsmCore.execMmapRel env.abi args m os P ↔ P rDet := fun P => by
+      dsimp only [size] at hcm_f; simpa only [hcm_f, Bool.not_false, ↓reduceIte, rDet] using hiff P
+    refine ⟨⟨rDet, fun P hP => (hiff' P).mpr hP⟩, fun P hP => ⟨rDet, (hiff' P).mp hP, ?_⟩⟩
+    exact ⟨keepsFrozen_refl m, Or.inr (Or.inr ⟨rfl, rfl, rfl, hva, hsig,
+      LinuxMemFrag.fragVaSlotsAt g 2, fun _ hfr => hfr, Or.inr ⟨rfl, rfl⟩⟩)⟩
+
+theorem linuxStep_mmap_fixedNoreplace_protNone_at (env : LinuxSyscallEnv) (g : VaGranularity)
+    {args : SyscallArgs}
+    {onExit : ProcessOutcome → Prop} {onOom : Memory → LinuxOsState → Prop}
+    (hprot : args.a2 = MMAP_PROT_NONE)
+    (hflags : mmapFlagsSupported args.a3 = true)
+    (hfnr : (args.a3 &&& MAP_FIXED_NOREPLACE) ≠ 0#64)
+    (hoff0 : args.a5 = 0#64)
+    (hpg : args.a0.toNat % PAGE_SIZE = 0)
+    (hmin : MMAP_MIN_ADDR ≤ args.a0.toNat)
+    (hlen_pos : 0 < args.a1.toNat)
+    (hsize : pageAlignUp args.a1.toNat ≤ g.maxVmaBytes)
+    (hlim : args.a0.toNat + pageAlignUp args.a1.toNat ≤ env.cfg.vaLimit) :
+    let size := pageAlignUp args.a1.toNat
+    LinuxSyscallStep env AsmCore.execMmapRel args
+      (LinuxMemFrag.fragVaSlotsAt g 2) onExit onOom
+      (fun ret fPost =>
+        (ret = args.a0 ∧
+          fPost = LinuxMemFrag.fragProtNone args.a0 size ⊙ LinuxMemFrag.fragAnonRange args.a0 size) ∨
+        (ret = -EEXIST ∧ fPost = LinuxMemFrag.fragVaSlotsAt g 2)) := by
+  simpa only [Bool.false_eq_true, ↓reduceIte, LinuxMemFrag.op_empty] using
+    linuxStep_mmap_fixedNoreplace_protNone_gen env g false (onExit := onExit) (onOom := onOom)
+      hprot hflags hfnr hoff0 hpg hmin hlen_pos hsize hlim
+
+theorem linuxStep_mmap_fixedNoreplace_protNone_vma_at (env : LinuxSyscallEnv) (g : VaGranularity)
+    {args : SyscallArgs}
+    {onExit : ProcessOutcome → Prop} {onOom : Memory → LinuxOsState → Prop}
+    (hprot : args.a2 = MMAP_PROT_NONE)
+    (hflags : mmapFlagsSupported args.a3 = true)
+    (hfnr : (args.a3 &&& MAP_FIXED_NOREPLACE) ≠ 0#64)
+    (hoff0 : args.a5 = 0#64)
+    (hpg : args.a0.toNat % PAGE_SIZE = 0)
+    (hmin : MMAP_MIN_ADDR ≤ args.a0.toNat)
+    (hlen_pos : 0 < args.a1.toNat)
+    (hsize : pageAlignUp args.a1.toNat ≤ g.maxVmaBytes)
+    (hlim : args.a0.toNat + pageAlignUp args.a1.toNat ≤ env.cfg.vaLimit) :
+    let size := pageAlignUp args.a1.toNat
+    LinuxSyscallStep env AsmCore.execMmapRel args
+      (LinuxMemFrag.fragVaSlotsAt g 2) onExit onOom
+      (fun ret fPost =>
+        (ret = args.a0 ∧
+          fPost = LinuxMemFrag.fragProtNone args.a0 size ⊙ LinuxMemFrag.fragAnonRange args.a0 size ⊙
+            LinuxMemFrag.fragVmaTokenAt g args.a0 size) ∨
+        (ret = -EEXIST ∧ fPost = LinuxMemFrag.fragVaSlotsAt g 2)) :=
+  linuxStep_mmap_fixedNoreplace_protNone_gen env g true hprot hflags hfnr hoff0 hpg hmin hlen_pos hsize hlim
+
+/-- Unified `MAP_FIXED_NOREPLACE` anonymous `mmap` with `PROT_READ | PROT_WRITE`: either maps
+    `[args.a0, args.a0 + size)` when unmapped (consuming `fragPhysMem size ⊙ fragVaSlotsAt g 2`,
+    producing `fragPtsToUninit` or zero-filled `fragPtsTo`, `fragAnonRange`, and optional
+    `fragVmaTokenAt g`, returning `args.a0`) or returns `-EEXIST` preserving
+    `fragPhysMem size ⊙ fragVaSlotsAt g 2` when any byte in `[args.a0, args.a0 + size)` is already mapped. -/
+theorem linuxStep_mmap_fixedNoreplace_rw_gen (env : LinuxSyscallEnv) (g : VaGranularity)
+    (zeroInit withVma : Bool) {args : SyscallArgs}
+    {onExit : ProcessOutcome → Prop} {onOom : Memory → LinuxOsState → Prop}
+    (hprot : args.a2 = MMAP_PROT_RW)
+    (hflags : mmapFlagsSupported args.a3 = true)
+    (hfnr : (args.a3 &&& MAP_FIXED_NOREPLACE) ≠ 0#64)
+    (hoff0 : args.a5 = 0#64)
+    (hpg : args.a0.toNat % PAGE_SIZE = 0)
+    (hmin : MMAP_MIN_ADDR ≤ args.a0.toNat)
+    (hlen_pos : 0 < args.a1.toNat)
+    (hsize : pageAlignUp args.a1.toNat ≤ g.maxVmaBytes)
+    (hlim : args.a0.toNat + pageAlignUp args.a1.toNat ≤ env.cfg.vaLimit) :
+    let size := pageAlignUp args.a1.toNat
+    LinuxSyscallStep env AsmCore.execMmapRel args
+      (LinuxMemFrag.fragPhysMem size ⊙ LinuxMemFrag.fragVaSlotsAt g 2) onExit onOom
+      (fun ret fPost =>
+        (ret = args.a0 ∧
+          fPost = (if zeroInit then LinuxMemFrag.fragPtsTo args.a0 (.own 1) (List.replicate size 0#8)
+                   else LinuxMemFrag.fragPtsToUninit args.a0 size) ⊙
+            LinuxMemFrag.fragAnonRange args.a0 size ⊙
+            (if withVma then LinuxMemFrag.fragVmaTokenAt g args.a0 size else {})) ∨
+        (ret = -EEXIST ∧ fPost = LinuxMemFrag.fragPhysMem size ⊙ LinuxMemFrag.fragVaSlotsAt g 2)) := by
+  intro size m os hva hsig hrel
+  have hphys_le : size ≤ os.physMemAvail := linuxMemRel_physBudget_le (linuxMemRel_mono_left hrel)
+  have hiff := fun P => execMmapRel_fixedNoreplace_iff env (m := m) (os := os) (P := P)
+    (Or.inl hprot) hflags hfnr hoff0 hpg hmin hlen_pos hlim
+  by_cases hcm : m.canMap args.a0 size = true
+  · have hlim48 := env.cfg.vaLimit_le
+    have hnowrap : args.a0.toNat + size ≤ 2 ^ 64 := by omega
+    let rDet := execMmapAt m os args.a0 size args.a2
+    have hiff' : ∀ P, AsmCore.execMmapRel env.abi args m os P ↔ P rDet := fun P => by
+      dsimp only [size] at hcm; simpa only [hcm, Bool.not_true, Bool.false_eq_true, ↓reduceIte, rDet] using hiff P
+    refine ⟨⟨rDet, fun P hP => (hiff' P).mpr hP⟩, fun P hP => ⟨rDet, (hiff' P).mp hP, ?_⟩⟩
+    have hr_eq : rDet = SyscallResult.retVal (m.mapZero args.a0 size)
+        (((os.setPhysMemAvail (os.physMemAvail - size)).setVmAccounting
+          (os.totalVm + size - 0) (os.dataVm + size - 0)).clearStackRange args.a0 size) args.a0 := by
+      dsimp only [rDet]; rw [hprot]
+      simpa only [Nat.add_zero] using
+        LinuxMem.execMmapAt_rw (mem := m) (baseMem := m) (os := os) (base := args.a0)
+          (size := size) (reclaimed := 0) (oldMapped := 0) (oldData := 0) hsig.2.2 (by omega)
+    let fData := if zeroInit then LinuxMemFrag.fragPtsTo args.a0 (.own 1) (List.replicate size 0#8)
+                 else LinuxMemFrag.fragPtsToUninit args.a0 size
+    let fVma := if withVma then LinuxMemFrag.fragVmaTokenAt g args.a0 size else {}
+    refine ⟨LinuxMem.execMmapAt_keepsFrozen (keepsFrozen_refl m) os args.a0 size args.a2 0,
+      Or.inr (Or.inr ?_)⟩
+    rw [hr_eq]
+    refine ⟨rfl, rfl, rfl, LinuxMem.mapZero_userVaMapped (by omega) hva hlim, hsig,
+      fData ⊙ LinuxMemFrag.fragAnonRange args.a0 size ⊙ fVma,
+      fun frame hfr => ?_, Or.inl ⟨rfl, rfl⟩⟩
+    have hm1 : LinuxMemRel env.cfg (m.mapZero args.a0 size) (os.clearStackRange args.a0 size)
+        (fData ⊙ LinuxMemFrag.fragAnonRange args.a0 size ⊙ fVma ⊙
+          (LinuxMemFrag.fragPhysMem size ⊙ frame)) :=
+      linuxMemRel_mapZero_gen g zeroInit withVma (fun _ => pageAlignUp_pos hlen_pos)
+        hsize hnowrap hcm (by
+          rwa [show LinuxMemFrag.fragVaSlotsAt g 2 ⊙ (LinuxMemFrag.fragPhysMem size ⊙ frame) =
+            (LinuxMemFrag.fragPhysMem size ⊙ LinuxMemFrag.fragVaSlotsAt g 2) ⊙ frame by ac_rfl])
+    exact (linuxMemRel_sub_physBudget (n := size) (by
+      rwa [show LinuxMemFrag.fragPhysMem size ⊙
+          ((fData ⊙ LinuxMemFrag.fragAnonRange args.a0 size ⊙ fVma) ⊙ frame) =
+        fData ⊙ LinuxMemFrag.fragAnonRange args.a0 size ⊙ fVma ⊙
+          (LinuxMemFrag.fragPhysMem size ⊙ frame) by ac_rfl])).2
+  · have hcm_f : m.canMap args.a0 size = false := Bool.eq_false_iff.mpr hcm
+    let rDet := SyscallResult.retVal m os (-EEXIST)
+    have hiff' : ∀ P, AsmCore.execMmapRel env.abi args m os P ↔ P rDet := fun P => by
+      dsimp only [size] at hcm_f; simpa only [hcm_f, Bool.not_false, ↓reduceIte, rDet] using hiff P
+    refine ⟨⟨rDet, fun P hP => (hiff' P).mpr hP⟩, fun P hP => ⟨rDet, (hiff' P).mp hP, ?_⟩⟩
+    exact ⟨keepsFrozen_refl m, Or.inr (Or.inr ⟨rfl, rfl, rfl, hva, hsig,
+      LinuxMemFrag.fragPhysMem size ⊙ LinuxMemFrag.fragVaSlotsAt g 2,
+      fun _ hfr => hfr, Or.inr ⟨rfl, rfl⟩⟩)⟩
+
+theorem linuxStep_mmap_fixedNoreplace_rw_at (env : LinuxSyscallEnv) (g : VaGranularity)
+    {args : SyscallArgs}
+    {onExit : ProcessOutcome → Prop} {onOom : Memory → LinuxOsState → Prop}
+    (hprot : args.a2 = MMAP_PROT_RW)
+    (hflags : mmapFlagsSupported args.a3 = true)
+    (hfnr : (args.a3 &&& MAP_FIXED_NOREPLACE) ≠ 0#64)
+    (hoff0 : args.a5 = 0#64)
+    (hpg : args.a0.toNat % PAGE_SIZE = 0)
+    (hmin : MMAP_MIN_ADDR ≤ args.a0.toNat)
+    (hlen_pos : 0 < args.a1.toNat)
+    (hsize : pageAlignUp args.a1.toNat ≤ g.maxVmaBytes)
+    (hlim : args.a0.toNat + pageAlignUp args.a1.toNat ≤ env.cfg.vaLimit) :
+    let size := pageAlignUp args.a1.toNat
+    LinuxSyscallStep env AsmCore.execMmapRel args
+      (LinuxMemFrag.fragPhysMem size ⊙ LinuxMemFrag.fragVaSlotsAt g 2) onExit onOom
+      (fun ret fPost =>
+        (ret = args.a0 ∧
+          fPost = LinuxMemFrag.fragPtsToUninit args.a0 size ⊙ LinuxMemFrag.fragAnonRange args.a0 size) ∨
+        (ret = -EEXIST ∧ fPost = LinuxMemFrag.fragPhysMem size ⊙ LinuxMemFrag.fragVaSlotsAt g 2)) := by
+  simpa only [Bool.false_eq_true, ↓reduceIte, LinuxMemFrag.op_empty] using
+    linuxStep_mmap_fixedNoreplace_rw_gen env g false false (onExit := onExit) (onOom := onOom)
+      hprot hflags hfnr hoff0 hpg hmin hlen_pos hsize hlim
+
+theorem linuxStep_mmap_fixedNoreplace_rw_zero_at (env : LinuxSyscallEnv) (g : VaGranularity)
+    {args : SyscallArgs}
+    {onExit : ProcessOutcome → Prop} {onOom : Memory → LinuxOsState → Prop}
+    (hprot : args.a2 = MMAP_PROT_RW)
+    (hflags : mmapFlagsSupported args.a3 = true)
+    (hfnr : (args.a3 &&& MAP_FIXED_NOREPLACE) ≠ 0#64)
+    (hoff0 : args.a5 = 0#64)
+    (hpg : args.a0.toNat % PAGE_SIZE = 0)
+    (hmin : MMAP_MIN_ADDR ≤ args.a0.toNat)
+    (hlen_pos : 0 < args.a1.toNat)
+    (hsize : pageAlignUp args.a1.toNat ≤ g.maxVmaBytes)
+    (hlim : args.a0.toNat + pageAlignUp args.a1.toNat ≤ env.cfg.vaLimit) :
+    let size := pageAlignUp args.a1.toNat
+    LinuxSyscallStep env AsmCore.execMmapRel args
+      (LinuxMemFrag.fragPhysMem size ⊙ LinuxMemFrag.fragVaSlotsAt g 2) onExit onOom
+      (fun ret fPost =>
+        (ret = args.a0 ∧
+          fPost = LinuxMemFrag.fragPtsTo args.a0 (.own 1) (List.replicate size 0#8) ⊙
+            LinuxMemFrag.fragAnonRange args.a0 size) ∨
+        (ret = -EEXIST ∧ fPost = LinuxMemFrag.fragPhysMem size ⊙ LinuxMemFrag.fragVaSlotsAt g 2)) := by
+  simpa only [Bool.false_eq_true, ↓reduceIte, LinuxMemFrag.op_empty] using
+    linuxStep_mmap_fixedNoreplace_rw_gen env g true false (onExit := onExit) (onOom := onOom)
+      hprot hflags hfnr hoff0 hpg hmin hlen_pos hsize hlim
+
+theorem linuxStep_mmap_fixedNoreplace_rw_vma_at (env : LinuxSyscallEnv) (g : VaGranularity)
+    {args : SyscallArgs}
+    {onExit : ProcessOutcome → Prop} {onOom : Memory → LinuxOsState → Prop}
+    (hprot : args.a2 = MMAP_PROT_RW)
+    (hflags : mmapFlagsSupported args.a3 = true)
+    (hfnr : (args.a3 &&& MAP_FIXED_NOREPLACE) ≠ 0#64)
+    (hoff0 : args.a5 = 0#64)
+    (hpg : args.a0.toNat % PAGE_SIZE = 0)
+    (hmin : MMAP_MIN_ADDR ≤ args.a0.toNat)
+    (hlen_pos : 0 < args.a1.toNat)
+    (hsize : pageAlignUp args.a1.toNat ≤ g.maxVmaBytes)
+    (hlim : args.a0.toNat + pageAlignUp args.a1.toNat ≤ env.cfg.vaLimit) :
+    let size := pageAlignUp args.a1.toNat
+    LinuxSyscallStep env AsmCore.execMmapRel args
+      (LinuxMemFrag.fragPhysMem size ⊙ LinuxMemFrag.fragVaSlotsAt g 2) onExit onOom
+      (fun ret fPost =>
+        (ret = args.a0 ∧
+          fPost = LinuxMemFrag.fragPtsToUninit args.a0 size ⊙ LinuxMemFrag.fragAnonRange args.a0 size ⊙
+            LinuxMemFrag.fragVmaTokenAt g args.a0 size) ∨
+        (ret = -EEXIST ∧ fPost = LinuxMemFrag.fragPhysMem size ⊙ LinuxMemFrag.fragVaSlotsAt g 2)) :=
+  linuxStep_mmap_fixedNoreplace_rw_gen env g false true hprot hflags hfnr hoff0 hpg hmin hlen_pos hsize hlim
+
+theorem linuxStep_mmap_fixedNoreplace_rw_zero_vma_at (env : LinuxSyscallEnv) (g : VaGranularity)
+    {args : SyscallArgs}
+    {onExit : ProcessOutcome → Prop} {onOom : Memory → LinuxOsState → Prop}
+    (hprot : args.a2 = MMAP_PROT_RW)
+    (hflags : mmapFlagsSupported args.a3 = true)
+    (hfnr : (args.a3 &&& MAP_FIXED_NOREPLACE) ≠ 0#64)
+    (hoff0 : args.a5 = 0#64)
+    (hpg : args.a0.toNat % PAGE_SIZE = 0)
+    (hmin : MMAP_MIN_ADDR ≤ args.a0.toNat)
+    (hlen_pos : 0 < args.a1.toNat)
+    (hsize : pageAlignUp args.a1.toNat ≤ g.maxVmaBytes)
+    (hlim : args.a0.toNat + pageAlignUp args.a1.toNat ≤ env.cfg.vaLimit) :
+    let size := pageAlignUp args.a1.toNat
+    LinuxSyscallStep env AsmCore.execMmapRel args
+      (LinuxMemFrag.fragPhysMem size ⊙ LinuxMemFrag.fragVaSlotsAt g 2) onExit onOom
+      (fun ret fPost =>
+        (ret = args.a0 ∧
+          fPost = LinuxMemFrag.fragPtsTo args.a0 (.own 1) (List.replicate size 0#8) ⊙
+            LinuxMemFrag.fragAnonRange args.a0 size ⊙
+            LinuxMemFrag.fragVmaTokenAt g args.a0 size) ∨
+        (ret = -EEXIST ∧ fPost = LinuxMemFrag.fragPhysMem size ⊙ LinuxMemFrag.fragVaSlotsAt g 2)) :=
+  linuxStep_mmap_fixedNoreplace_rw_gen env g true true hprot hflags hfnr hoff0 hpg hmin hlen_pos hsize hlim
+
+/-- Deterministic `-EEXIST` for `MAP_FIXED_NOREPLACE` when an owned non-empty `RawMunmapRegionCore`
+    overlaps `[args.a0, args.a0 + pageAlignUp args.a1.toNat)`: preserves `f` and returns `-EEXIST`. -/
+theorem linuxStep_mmap_fixedNoreplace_eexist (env : LinuxSyscallEnv) {args : SyscallArgs}
+    {f : LinuxMemFrag} {subAddr : BitVec 64} {subSize refund : Nat}
+    {onExit : ProcessOutcome → Prop} {onOom : Memory → LinuxOsState → Prop}
+    (hprot : args.a2 = MMAP_PROT_RW ∨ args.a2 = MMAP_PROT_NONE ∨ args.a2 = MMAP_PROT_READ)
+    (hflags : mmapFlagsSupported args.a3 = true)
+    (hfnr : (args.a3 &&& MAP_FIXED_NOREPLACE) ≠ 0#64)
+    (hoff0 : args.a5 = 0#64)
+    (hpg : args.a0.toNat % PAGE_SIZE = 0)
+    (hmin : MMAP_MIN_ADDR ≤ args.a0.toNat)
+    (hlen_pos : 0 < args.a1.toNat)
+    (hlim : args.a0.toNat + pageAlignUp args.a1.toNat ≤ env.cfg.vaLimit)
+    (hreg : RawMunmapRegionCore f subAddr subSize refund)
+    (hsub_pos : 0 < subSize)
+    (hov : (subAddr - args.a0).toNat < pageAlignUp args.a1.toNat) :
+    LinuxSyscallStep env AsmCore.execMmapRel args f onExit onOom
+      (fun ret fPost => ret = -EEXIST ∧ fPost = f) := by
+  intro m os hva hsig hrel
+  have hrel0 : LinuxMemRel env.cfg m os (f ⊙ {}) := by simpa only [LinuxMemFrag.op_empty] using hrel
+  obtain ⟨_, _, _, hall_mp, _, _⟩ := linuxMemRel_rawMunmapRegion_props hreg hrel0
+  have hmp0 : (m.perm subAddr).mapped = true := by
+    have h0 := LinuxMem.pointwise_of_allPerm hall_mp hsub_pos
+    simpa only [BitVec.ofNat_eq_ofNat, BitVec.add_zero] using h0
+  have hcm_f : m.canMap args.a0 (pageAlignUp args.a1.toNat) = false := by
+    apply Bool.eq_false_iff.mpr
+    intro hcm
+    have hnot := LinuxMem.pointwise_of_allPerm hcm hov
+    rw [LinuxMem.add_sub_toNat_cancel, hmp0] at hnot
+    cases hnot
+  have hiff := fun P => execMmapRel_fixedNoreplace_iff env (m := m) (os := os) (P := P)
+    hprot hflags hfnr hoff0 hpg hmin hlen_pos hlim
+  let rDet := SyscallResult.retVal m os (-EEXIST)
+  have hiff' : ∀ P, AsmCore.execMmapRel env.abi args m os P ↔ P rDet := fun P => by
+    simpa only [hcm_f, Bool.not_false, ↓reduceIte, rDet] using hiff P
+  refine ⟨⟨rDet, fun P hP => (hiff' P).mpr hP⟩, fun P hP => ⟨rDet, (hiff' P).mp hP, ?_⟩⟩
+  exact ⟨keepsFrozen_refl m, Or.inr (Or.inr ⟨rfl, rfl, rfl, hva, hsig, f, fun _ hfr => hfr, rfl, rfl⟩)⟩
+
+/-- Overlapping `MAP_FIXED_NOREPLACE` rejection without the `MMAP_MIN_ADDR ≤ args.a0.toNat` lower
+    bound: when an owned non-empty `RawMunmapRegionCore` overlaps
+    `[args.a0, args.a0 + pageAlignUp args.a1.toNat)`, returns `-EEXIST` (for `args.a0 ≥ MMAP_MIN_ADDR`)
+    or `-EPERM ∨ -EACCES ∨ -EEXIST` (for `args.a0 < MMAP_MIN_ADDR`) and preserves `f`. -/
+theorem linuxStep_mmap_fixedNoreplace_overlap_reject (env : LinuxSyscallEnv) {args : SyscallArgs}
+    {f : LinuxMemFrag} {subAddr : BitVec 64} {subSize refund : Nat}
+    {onExit : ProcessOutcome → Prop} {onOom : Memory → LinuxOsState → Prop}
+    (hprot : args.a2 = MMAP_PROT_RW ∨ args.a2 = MMAP_PROT_NONE ∨ args.a2 = MMAP_PROT_READ)
+    (hflags : mmapFlagsSupported args.a3 = true)
+    (hfnr : (args.a3 &&& MAP_FIXED_NOREPLACE) ≠ 0#64)
+    (hoff0 : args.a5 = 0#64)
+    (hpg : args.a0.toNat % PAGE_SIZE = 0)
+    (hlen_pos : 0 < args.a1.toNat)
+    (hlim : args.a0.toNat + pageAlignUp args.a1.toNat ≤ env.cfg.vaLimit)
+    (hreg : RawMunmapRegionCore f subAddr subSize refund)
+    (hsub_pos : 0 < subSize)
+    (hov : (subAddr - args.a0).toNat < pageAlignUp args.a1.toNat) :
+    LinuxSyscallStep env AsmCore.execMmapRel args f onExit onOom
+      (fun ret fPost => (ret = -EPERM ∨ ret = -EACCES ∨ ret = -EEXIST) ∧ fPost = f) := by
+  intro m os hva hsig hrel
+  have hrel0 : LinuxMemRel env.cfg m os (f ⊙ {}) := by simpa only [LinuxMemFrag.op_empty] using hrel
+  obtain ⟨_, _, _, hall_mp, _, _⟩ := linuxMemRel_rawMunmapRegion_props hreg hrel0
+  have hmp0 : (m.perm subAddr).mapped = true := by
+    have h0 := LinuxMem.pointwise_of_allPerm hall_mp hsub_pos
+    simpa only [BitVec.ofNat_eq_ofNat, BitVec.add_zero] using h0
+  have hcm_f : m.canMap args.a0 (pageAlignUp args.a1.toNat) = false := by
+    apply Bool.eq_false_iff.mpr
+    intro hcm
+    have hnot := LinuxMem.pointwise_of_allPerm hcm hov
+    rw [LinuxMem.add_sub_toNat_cancel, hmp0] at hnot
+    cases hnot
+  by_cases hmin : args.a0.toNat < MMAP_MIN_ADDR
+  · have hlim48 := env.cfg.vaLimit_le
+    have hle_pg := le_pageAlignUp args.a1.toNat
+    have hlen_le : args.a1.toNat ≤ 2 ^ 64 - PAGE_SIZE := by unfold PAGE_SIZE; omega
+    have hp_bad : (args.a2 != MMAP_PROT_RW && args.a2 != MMAP_PROT_NONE &&
+        args.a2 != MMAP_PROT_READ) = false := by
+      rcases hprot with hp | hp | hp <;> (rw [hp]; decide)
+    have hfnr_b : (args.a3 &&& MAP_FIXED_NOREPLACE != 0#64) = true := bne_iff_ne.mpr hfnr
+    have hlen_beq : (args.a1.toNat == 0) = false := beq_eq_false_iff_ne.mpr (by omega)
+    have hpg_ok : (args.a0.toNat % PAGE_SIZE != 0) = false := by simp [hpg]
+    have hiff : ∀ P, AsmCore.execMmapRel env.abi args m os P ↔
+        (P (SyscallResult.retVal m os (-EPERM)) ∨
+         P (SyscallResult.retVal m os (-EACCES)) ∨
+         P (SyscallResult.retVal m os (-EEXIST))) := fun P => by
+      unfold AsmCore.execMmapRel
+      rw [env.vaLimit_eq, hoff0]
+      simp only [hp_bad, hflags, hfnr_b, hlen_beq, decide_eq_true hlen_le,
+        hpg_ok, decide_eq_true hlim, hmin, hcm_f, bne_self_eq_false, Bool.not_true,
+        Bool.not_false, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
+    refine ⟨⟨SyscallResult.retVal m os (-EPERM), fun P hP => (hiff P).mpr (Or.inl hP)⟩,
+      fun P hP => ?_⟩
+    rcases (hiff P).mp hP with h1 | h2 | h3
+    · exact ⟨_, h1, keepsFrozen_refl m, Or.inr (Or.inr ⟨rfl, rfl, rfl, hva, hsig, f,
+        fun _ hfr => hfr, Or.inl rfl, rfl⟩)⟩
+    · exact ⟨_, h2, keepsFrozen_refl m, Or.inr (Or.inr ⟨rfl, rfl, rfl, hva, hsig, f,
+        fun _ hfr => hfr, Or.inr (Or.inl rfl), rfl⟩)⟩
+    · exact ⟨_, h3, keepsFrozen_refl m, Or.inr (Or.inr ⟨rfl, rfl, rfl, hva, hsig, f,
+        fun _ hfr => hfr, Or.inr (Or.inr rfl), rfl⟩)⟩
+  · have hge : MMAP_MIN_ADDR ≤ args.a0.toNat := Nat.le_of_not_lt hmin
+    have hiff := fun P => execMmapRel_fixedNoreplace_iff env (m := m) (os := os) (P := P)
+      hprot hflags hfnr hoff0 hpg hge hlen_pos hlim
+    let rDet := SyscallResult.retVal m os (-EEXIST)
+    have hiff' : ∀ P, AsmCore.execMmapRel env.abi args m os P ↔ P rDet := fun P => by
+      simpa only [hcm_f, Bool.not_false, ↓reduceIte, rDet] using hiff P
+    refine ⟨⟨rDet, fun P hP => (hiff' P).mpr hP⟩, fun P hP => ⟨rDet, (hiff' P).mp hP, ?_⟩⟩
+    exact ⟨keepsFrozen_refl m, Or.inr (Or.inr ⟨rfl, rfl, rfl, hva, hsig, f,
+      fun _ hfr => hfr, Or.inr (Or.inr rfl), rfl⟩)⟩
+
 /-! ## 6. OOM-Mode-Parameterized `LinuxSyscallStepOom` Rules (`brk` & `mmap`) -/
 
 theorem rawMunmapRegionCore_os {f : LinuxMemFrag} {addr : BitVec 64} {size refund : Nat}
     (h : RawMunmapRegionCore f addr size refund) : f.os = {} := by
   induction h with
-  | zero | uninit | lazyFree | protNone | ptsTo => rfl
+  | zero | uninit | lazyFree | protNone | protNoneZero | ptsTo => rfl
   | sep _ _ _ ih1 ih2 =>
     change _ ⊙ _ = ({} : LinuxUR)
     rw [ih1, ih2, LinuxUR.empty_op]
@@ -2295,55 +3565,113 @@ private theorem execMmapAt_phys_mono (mem baseMem : Memory) (os : LinuxOsState)
         simp only [hr0, ↓reduceIte, Bool.false_eq_true] <;>
         exact Or.inr ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
   · simp only [hp, Bool.false_eq_true, ↓reduceIte]
-    by_cases hrl : ((decide (oldMapped < size) && os.rlimitAsExceeded (size - oldMapped)) ||
-        (decide (oldData < size) && os.rlimitDataExceeded (size - oldData))) = true
-    · simp only [hrl, ↓reduceIte]; exact Or.inr ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-    · simp only [hrl, Bool.false_eq_true, ↓reduceIte]
-      by_cases hphys : size ≤ os.physMemAvail + reclaimed
-      · have hphys_big : size ≤ (os.setPhysMemAvail big).physMemAvail + reclaimed := by
-          dsimp only [LinuxOsState.setPhysMemAvail]; omega
-        simp only [decide_eq_true hphys, decide_eq_true hphys_big, Bool.not_true,
-          Bool.false_eq_true, ↓reduceIte]
-        exact Or.inr ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-      · simp only [decide_eq_false hphys, Bool.not_false, ↓reduceIte]
-        exact Or.inl ⟨keepsFrozen_refl mem, rfl, rfl⟩
+    by_cases hpr : (prot == MMAP_PROT_READ) = true
+    · simp only [hpr, ↓reduceIte]
+      by_cases hrl : (decide (oldMapped < size) && os.rlimitAsExceeded (size - oldMapped)) = true
+      · simp only [hrl, ↓reduceIte]; exact Or.inr ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+      · simp only [hrl, Bool.false_eq_true, ↓reduceIte]
+        by_cases hr0 : (reclaimed == 0) = true <;>
+          simp only [hr0, ↓reduceIte, Bool.false_eq_true] <;>
+          exact Or.inr ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · simp only [hpr, Bool.false_eq_true, ↓reduceIte]
+      by_cases hrl : ((decide (oldMapped < size) && os.rlimitAsExceeded (size - oldMapped)) ||
+          os.rlimitDataExceeded (size - oldMapped)) = true
+      · simp only [hrl, ↓reduceIte]; exact Or.inr ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+      · simp only [hrl, Bool.false_eq_true, ↓reduceIte]
+        by_cases hphys : size ≤ os.physMemAvail + reclaimed
+        · have hphys_big : size ≤ (os.setPhysMemAvail big).physMemAvail + reclaimed := by
+            dsimp only [LinuxOsState.setPhysMemAvail]; omega
+          simp only [decide_eq_true hphys, decide_eq_true hphys_big, Bool.not_true,
+            Bool.false_eq_true, ↓reduceIte]
+          exact Or.inr ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+        · simp only [decide_eq_false hphys, Bool.not_false, ↓reduceIte]
+          exact Or.inl ⟨keepsFrozen_refl mem, rfl, rfl⟩
 
 /-- `AsmCore.execMmapRel` is monotonic under increasing `os.physMemAvail`. -/
 theorem physOomMono_execMmapRel (abi : SyscallAbi) (args : SyscallArgs) :
     PhysOomMono abi AsmCore.execMmapRel args := by
   intro m os big hle
   unfold AsmCore.execMmapRel
-  dsimp only [LinuxOsState.setPhysMemAvail]
-  split
-  · exact ⟨⟨_, fun _ h => h⟩, fun _ hP => Or.inr ⟨_, hP, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩⟩⟩
-  · split
-    · exact ⟨⟨_, fun _ h => h⟩, fun _ hP => Or.inr ⟨_, hP, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩⟩⟩
-    · split
-      · split
-        · exact ⟨⟨_, fun _ h => h⟩, fun _ hP => Or.inr ⟨_, hP, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩⟩⟩
-        · split
-          · exact ⟨⟨_, fun _ h => h⟩, fun _ hP => Or.inr ⟨_, hP, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩⟩⟩
-          · refine ⟨⟨_, fun _ h => h⟩, fun P hP => ?_⟩
-            rcases execMmapAt_phys_mono m (m.unmapNonFrozen args.a0 (pageAlignUp args.a1.toNat))
-                os args.a0 (pageAlignUp args.a1.toNat) args.a2
-                (m.countRw args.a0 (pageAlignUp args.a1.toNat))
-                (m.countPerm (·.mapped) args.a0 (pageAlignUp args.a1.toNat))
-                (m.countDataRw os.isStackByte args.a0 (pageAlignUp args.a1.toNat)) big hle with
-              ⟨hfr, hoom, hrmem⟩ | heq
-            · exact Or.inl ⟨_, hP, hfr, hoom, hrmem⟩
-            · exact Or.inr ⟨_, hP, heq⟩
-      · constructor
-        · by_cases hex : ∃ base, ValidMmapAddr abi.userVaLimit.toNat m base (pageAlignUp args.a1.toNat)
-          · obtain ⟨base, hval⟩ := hex
-            exact ⟨_, fun P hP => Or.inl ⟨base, hval, hP⟩⟩
-          · exact ⟨_, fun P hP => Or.inr ⟨hex, hP⟩⟩
-        · intro P hP
-          rcases hP with ⟨base, hval, hPb⟩ | ⟨hno, hPoom⟩
-          · rcases execMmapAt_phys_mono m m os base (pageAlignUp args.a1.toNat) args.a2 0 0 0 big hle with
-              ⟨hfr, hoom, hrmem⟩ | heq
-            · exact Or.inl ⟨_, hPb, hfr, hoom, hrmem⟩
-            · exact Or.inr (Or.inl ⟨base, hval, ⟨_, hPb, heq⟩⟩)
-          · exact Or.inl ⟨SyscallResult.oom m os, hPoom, keepsFrozen_refl m, rfl, rfl⟩
+  by_cases h1 : ((args.a2 != MMAP_PROT_RW && args.a2 != MMAP_PROT_NONE && args.a2 != MMAP_PROT_READ) ||
+      !mmapFlagsSupported args.a3 || args.a5 != 0#64) = true
+  · simp only [h1, ↓reduceIte]
+    exact ⟨⟨_, fun _ h => h⟩, fun _ hP => Or.inr ⟨_, hP, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩⟩⟩
+  · simp only [h1, Bool.false_eq_true, ↓reduceIte]
+    by_cases h2 : (args.a1.toNat == 0) = true
+    · simp only [h2, ↓reduceIte]
+      exact ⟨⟨_, fun _ h => h⟩, fun _ hP => Or.inr ⟨_, hP, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩⟩⟩
+    · simp only [h2, Bool.false_eq_true, ↓reduceIte]
+      by_cases h3 : (!decide (args.a1.toNat ≤ 2 ^ 64 - PAGE_SIZE)) = true
+      · simp only [h3, ↓reduceIte]
+        exact ⟨⟨_, fun _ h => h⟩, fun _ hP => Or.inr ⟨_, hP, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩⟩⟩
+      · simp only [h3, Bool.false_eq_true, ↓reduceIte]
+        by_cases hfnr : ((args.a3 &&& MAP_FIXED_NOREPLACE) != 0#64) = true
+        · simp only [hfnr, ↓reduceIte]
+          by_cases hlim : (!decide (args.a0.toNat + pageAlignUp args.a1.toNat ≤ abi.userVaLimit.toNat)) = true
+          · simp only [hlim, ↓reduceIte]
+            exact ⟨⟨_, fun _ h => h⟩, fun _ hP => Or.inr ⟨_, hP, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩⟩⟩
+          · simp only [hlim, Bool.false_eq_true, ↓reduceIte]
+            by_cases hpg : (args.a0.toNat % PAGE_SIZE != 0) = true
+            · simp only [hpg, ↓reduceIte]
+              exact ⟨⟨_, fun _ h => h⟩, fun _ hP => Or.inr ⟨_, hP, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩⟩⟩
+            · simp only [hpg, Bool.false_eq_true, ↓reduceIte]
+              by_cases hmin : args.a0.toNat < MMAP_MIN_ADDR
+              · simp only [hmin, ↓reduceIte]
+                by_cases hcm : (!m.canMap args.a0 (pageAlignUp args.a1.toNat)) = true
+                · simp only [hcm, ↓reduceIte]
+                  refine ⟨⟨_, fun _ h => Or.inl h⟩, fun P hP => Or.inr ?_⟩
+                  rcases hP with h1 | h2 | h3
+                  · exact Or.inl ⟨_, h1, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
+                  · exact Or.inr (Or.inl ⟨_, h2, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩⟩)
+                  · exact Or.inr (Or.inr ⟨_, h3, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩⟩)
+                · simp only [hcm, Bool.false_eq_true, ↓reduceIte]
+                  exact ⟨⟨_, fun _ h => h⟩, fun _ hP => Or.inr ⟨_, hP, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩⟩⟩
+              · simp only [hmin, ↓reduceIte]
+                by_cases hcm : (!m.canMap args.a0 (pageAlignUp args.a1.toNat)) = true
+                · simp only [hcm, ↓reduceIte]
+                  exact ⟨⟨_, fun _ h => h⟩, fun _ hP => Or.inr ⟨_, hP, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩⟩⟩
+                · simp only [hcm, Bool.false_eq_true, ↓reduceIte]
+                  refine ⟨⟨_, fun _ h => h⟩, fun P hP => ?_⟩
+                  rcases execMmapAt_phys_mono m m os args.a0 (pageAlignUp args.a1.toNat) args.a2 0 0 0 big hle with
+                    ⟨hfr, hoom, hrmem⟩ | heq
+                  · exact Or.inl ⟨_, hP, hfr, hoom, hrmem⟩
+                  · exact Or.inr ⟨_, hP, heq⟩
+        · simp only [hfnr, Bool.false_eq_true, ↓reduceIte]
+          by_cases hfix : ((args.a3 &&& MAP_FIXED) != 0#64) = true
+          · simp only [hfix, ↓reduceIte]
+            by_cases hbad : (args.a0.toNat % PAGE_SIZE != 0 || args.a0.toNat < MMAP_MIN_ADDR ||
+                !decide (args.a0.toNat + pageAlignUp args.a1.toNat ≤ abi.userVaLimit.toNat)) = true
+            · simp only [hbad, ↓reduceIte]
+              exact ⟨⟨_, fun _ h => h⟩, fun _ hP => Or.inr ⟨_, hP, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩⟩⟩
+            · simp only [hbad, Bool.false_eq_true, ↓reduceIte]
+              by_cases hfrz : (!m.allPerm (fun p => !p.frozen) args.a0 (pageAlignUp args.a1.toNat)) = true
+              · simp only [hfrz, ↓reduceIte]
+                exact ⟨⟨_, fun _ h => h⟩, fun _ hP => Or.inr ⟨_, hP, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩⟩⟩
+              · simp only [hfrz, Bool.false_eq_true, ↓reduceIte]
+                refine ⟨⟨_, fun _ h => h⟩, fun P hP => ?_⟩
+                have his : (os.setPhysMemAvail big).isStackByte = os.isStackByte := rfl
+                rw [his]
+                rcases execMmapAt_phys_mono m (m.unmapNonFrozen args.a0 (pageAlignUp args.a1.toNat))
+                    os args.a0 (pageAlignUp args.a1.toNat) args.a2
+                    (m.countRw args.a0 (pageAlignUp args.a1.toNat))
+                    (m.countPerm (·.mapped) args.a0 (pageAlignUp args.a1.toNat))
+                    (m.countDataRw os.isStackByte args.a0 (pageAlignUp args.a1.toNat)) big hle with
+                  ⟨hfr, hoom, hrmem⟩ | heq
+                · exact Or.inl ⟨_, hP, hfr, hoom, hrmem⟩
+                · exact Or.inr ⟨_, hP, heq⟩
+          · simp only [hfix, Bool.false_eq_true, ↓reduceIte]
+            constructor
+            · by_cases hex : ∃ base, ValidMmapAddr abi.userVaLimit.toNat m base (pageAlignUp args.a1.toNat)
+              · obtain ⟨base, hval⟩ := hex
+                exact ⟨_, fun P hP => Or.inl ⟨base, hval, hP⟩⟩
+              · exact ⟨_, fun P hP => Or.inr ⟨hex, hP⟩⟩
+            · intro P hP
+              rcases hP with ⟨base, hval, hPb⟩ | ⟨hno, hPoom⟩
+              · rcases execMmapAt_phys_mono m m os base (pageAlignUp args.a1.toNat) args.a2 0 0 0 big hle with
+                  ⟨hfr, hoom, hrmem⟩ | heq
+                · exact Or.inl ⟨_, hPb, hfr, hoom, hrmem⟩
+                · exact Or.inr (Or.inl ⟨base, hval, ⟨_, hPb, heq⟩⟩)
+              · exact Or.inl ⟨SyscallResult.oom m os, hPoom, keepsFrozen_refl m, rfl, rfl⟩
 
 private theorem vaPool_not_empty_of_val_pos {n : Nat} (hn : 0 < n) :
     ¬ VaPool.Empty { val := n } := by
@@ -2531,11 +3859,12 @@ theorem linuxStep_brk_at_oom (env : LinuxSyscallEnv) {allowOom : Bool} (g : VaGr
               rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hold_lt64]
             have hbase_va : (BitVec.ofNat 64 oldPage).toNat + growBytes ≤ env.cfg.vaLimit := by
               rw [hbase_nat]; dsimp only [growBytes]; omega
-            have hgrow64 : growBytes ≤ 2 ^ 64 := by omega
+            have hnowrap : (BitVec.ofNat 64 oldPage).toNat + growBytes ≤ 2 ^ 64 := by omega
             have hres : AsmCore.execBrk env.abi args m os =
                 SyscallResult.retVal (m.mapZero (BitVec.ofNat 64 oldPage) growBytes)
-                  (((os.setBrk args.a0).setPhysMemAvail (os.physMemAvail - growBytes)).setVmAccounting
-                    (os.totalVm + growBytes) (os.dataVm + growBytes)) args.a0 := by
+                  ((((os.setBrk args.a0).setPhysMemAvail (os.physMemAvail - growBytes)).setVmAccounting
+                    (os.totalVm + growBytes) (os.dataVm + growBytes)).clearStackRange
+                      (BitVec.ofNat 64 oldPage) growBytes) args.a0 := by
               have hne_pg' : (pageAlignUp args.a0.toNat == pageAlignUp curBrk.toNat) = false := hne_pg
               have hnlt_pg' : ¬ pageAlignUp args.a0.toNat < pageAlignUp curBrk.toNat := hnlt_pg
               have hva_lim' : pageAlignUp args.a0.toNat + BRK_GUARD_GAP ≤ env.cfg.vaLimit := hva_lim
@@ -2563,7 +3892,7 @@ theorem linuxStep_brk_at_oom (env : LinuxSyscallEnv) {allowOom : Bool} (g : VaGr
             rw [hpre_strip] at hin
             have h1 := linuxMemRel_upd_brk (brk' := args.a0) hin
             have h2 := linuxMemRel_mapZero_core (cfg := env.cfg) (zeroInit := false) (fVaOut := {})
-              hgrow64 hcanMap ⟨rfl, rfl, rfl⟩ h1 (by
+              hnowrap hcanMap ⟨rfl, rfl, rfl⟩ h1 (by
                 have hunit_va : (LinuxMemFrag.fragBrk brkStart args.a0 ⊙ frame.stripOom).os.vaSlots = {} := by
                   change ({} : VaAccount) ⊙ ({} : VaAccount) = {}; exact vaAccount_empty_op _
                 rw [show ({} : LinuxMemFrag).os.vaSlots ⊙
@@ -2572,8 +3901,9 @@ theorem linuxStep_brk_at_oom (env : LinuxSyscallEnv) {allowOom : Bool} (g : VaGr
                 exact vaSlotsRelCore_unit env.cfg _)
             dsimp only [Bool.false_eq_true, ↓reduceIte] at h2
             have h3 : LinuxMemRel env.cfg (m.mapZero (BitVec.ofNat 64 oldPage) growBytes)
-                (((os.setBrk args.a0).setPhysMemAvail (os.physMemAvail - growBytes)).setVmAccounting
-                  (os.totalVm + growBytes) (os.dataVm + growBytes))
+                ((((os.setBrk args.a0).setPhysMemAvail (os.physMemAvail - growBytes)).setVmAccounting
+                  (os.totalVm + growBytes) (os.dataVm + growBytes)).clearStackRange
+                    (BitVec.ofNat 64 oldPage) growBytes)
                 ((LinuxMemFrag.fragBrk brkStart args.a0 ⊙
                   LinuxMemFrag.fragPtsToUninit (BitVec.ofNat 64 oldPage) growBytes ⊙
                   LinuxMemFrag.fragAnonRange (BitVec.ofNat 64 oldPage) growBytes).stripOom ⊙
@@ -2587,7 +3917,7 @@ theorem linuxStep_brk_at_oom (env : LinuxSyscallEnv) {allowOom : Bool} (g : VaGr
                 apply LinuxMemFrag.ext <;> first | rfl | (apply LinuxUR.ext <;> rfl)
               rw [hstrip_post]
               have h2' : LinuxMemRel env.cfg (m.mapZero (BitVec.ofNat 64 oldPage) growBytes)
-                  (os.setBrk args.a0)
+                  ((os.setBrk args.a0).clearStackRange (BitVec.ofNat 64 oldPage) growBytes)
                   ((LinuxMemFrag.fragBrk brkStart args.a0 ⊙
                     LinuxMemFrag.fragPtsToUninit (BitVec.ofNat 64 oldPage) growBytes ⊙
                     LinuxMemFrag.fragAnonRange (BitVec.ofNat 64 oldPage) growBytes) ⊙
@@ -2660,6 +3990,7 @@ theorem linuxStep_mmap_anon_protNone_oom (env : LinuxSyscallEnv) {allowOom : Boo
     {args : SyscallArgs}
     {onExit : ProcessOutcome → Prop} {onOom : Memory → LinuxOsState → Prop}
     (hlen_pos : 0 < args.a1.toNat)
+    (hlen_le : args.a1.toNat ≤ 2 ^ 64 - PAGE_SIZE)
     (hprot : args.a2 = MMAP_PROT_NONE)
     (hflags : args.a3 = MMAP_FLAGS_PRIVATE_ANON ∨ args.a3 = MMAP_FLAGS_PRIVATE_ANON_STACK)
     (hoff0 : args.a5 = 0#64) :
@@ -2670,12 +4001,13 @@ theorem linuxStep_mmap_anon_protNone_oom (env : LinuxSyscallEnv) {allowOom : Boo
         MMAP_MIN_ADDR ≤ ret.toNat ∧ ret.toNat % PAGE_SIZE = 0 ∧
         ret.toNat + size ≤ env.cfg.vaLimit ∧
         fPost = LinuxMemFrag.fragOomAllowed ⊙ LinuxMemFrag.fragVaSlotsAt .gib64 1 ⊙
-          LinuxMemFrag.fragProtNone ret size ⊙ LinuxMemFrag.fragAnonRange ret size) := by
+          LinuxMemFrag.fragProtNone ret size ⊙ LinuxMemFrag.fragAnonRange ret size ⊙
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE)) := by
   intro size m os hva hsig hrel
   have hallow : allowOom = true := linuxMemRelOom_oomAllowed_eq_true hrel
   subst hallow
   have hiff := fun P => execMmapRel_anon_iff env (m := m) (os := os) (P := P)
-    hlen_pos (Or.inr hprot) hflags hoff0
+    hlen_pos hlen_le (Or.inr hprot) hflags hoff0
   constructor
   · by_cases hex : ∃ base, ValidMmapAddr env.cfg.vaLimit m base size
     · obtain ⟨base0, hval0⟩ := hex
@@ -2696,19 +4028,22 @@ theorem linuxStep_mmap_anon_protNone_oom (env : LinuxSyscallEnv) {allowOom : Boo
           (LinuxMem.mapZero_userVaMapped (by omega) hva hlim) base size Perm.protNone,
         hsig,
         LinuxMemFrag.fragOomAllowed ⊙ LinuxMemFrag.fragVaSlotsAt .gib64 1 ⊙
-          LinuxMemFrag.fragProtNone base size ⊙ LinuxMemFrag.fragAnonRange base size,
+          LinuxMemFrag.fragProtNone base size ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+          LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE),
         fun frame hfr => ?_, hmin, hpg, hlim, rfl⟩
       have hpre_va : (LinuxMemFrag.fragOomAllowed ⊙ LinuxMemFrag.fragVaSlotsAt .gib64 1).os.vaSlots =
           VaAccount.ofPool .gib64 { val := 1 } := by
         change ({} : VaAccount) ⊙ VaAccount.ofPool .gib64 { val := 1 } = _
         exact vaAccount_empty_op _
       have hpost_va : (LinuxMemFrag.fragOomAllowed ⊙ LinuxMemFrag.fragVaSlotsAt .gib64 1 ⊙
-          LinuxMemFrag.fragProtNone base size ⊙ LinuxMemFrag.fragAnonRange base size).os.vaSlots =
+          LinuxMemFrag.fragProtNone base size ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+          LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE)).os.vaSlots =
           VaAccount.ofPool .gib64 { val := 1 } := by
-        change ({} : VaAccount) ⊙ (VaAccount.ofPool .gib64 { val := 1 } ⊙ (({} : VaAccount) ⊙ {})) = _
-        rw [vaAccount_empty_op, vaAccount_empty_op, vaAccount_op_empty]
+        change ({} : VaAccount) ⊙ (VaAccount.ofPool .gib64 { val := 1 } ⊙ (({} : VaAccount) ⊙ (({} : VaAccount) ⊙ {}))) = _
+        rw [vaAccount_empty_op, vaAccount_empty_op, vaAccount_empty_op, vaAccount_op_empty]
       have hoom_eq : (LinuxMemFrag.fragOomAllowed ⊙ LinuxMemFrag.fragVaSlotsAt .gib64 1 ⊙
-          LinuxMemFrag.fragProtNone base size ⊙ LinuxMemFrag.fragAnonRange base size).os.oomMode =
+          LinuxMemFrag.fragProtNone base size ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+          LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE)).os.oomMode =
           (LinuxMemFrag.fragOomAllowed ⊙ LinuxMemFrag.fragVaSlotsAt .gib64 1).os.oomMode := rfl
       refine linuxMemRelOom_true_of_gib64_strip_upd (p1 := { val := 1 }) (p2 := { val := 1 })
         hpre_va (vaPool_not_empty_of_val_pos (by omega)) hpost_va (Or.inr hoom_eq) (fun hin => ?_) hfr
@@ -2716,7 +4051,7 @@ theorem linuxStep_mmap_anon_protNone_oom (env : LinuxSyscallEnv) {allowOom : Boo
         rw [LinuxMemFrag.stripOom_op]; exact LinuxMemFrag.empty_op {}
       rw [hpre_strip, LinuxMemFrag.empty_op] at hin
       have hm1 := linuxMemRel_mapZero_core (cfg := env.cfg) (zeroInit := false) (fVaOut := {})
-        hsize64 hcanMap ⟨rfl, rfl, rfl⟩ hin (by
+        (by omega) hcanMap ⟨rfl, rfl, rfl⟩ hin (by
           change VaSlotsRelCore env.cfg _ (({} : VaAccount) ⊙ ({} : VaAccount))
           rw [vaAccount_empty_op]; exact vaSlotsRelCore_unit env.cfg _)
       dsimp only [Bool.false_eq_true, ↓reduceIte] at hm1
@@ -2727,18 +4062,34 @@ theorem linuxStep_mmap_anon_protNone_oom (env : LinuxSyscallEnv) {allowOom : Boo
             LinuxMemFrag.fragPtsToUninit base size ⊙ LinuxMemFrag.fragAnonRange base size ⊙ {} ⊙
               frame.stripOom by
                 simp only [fragDataExclCore, Bool.false_eq_true, ↓reduceIte, LinuxMemFrag.empty_op]])).2.2.2
+      have hm3 := linuxMemRel_mint_mappedPageRange (m := m) (base := base) (size := size)
+        (fOut := fragDataExclCore true base size ⊙ LinuxMemFrag.fragAnonRange base size)
+        (frame := frame.stripOom)
+        hpg (pageAlignUp_mod args.a1.toNat) (by omega) hcanMap
+        (fun a hidx => by
+          rw [LinuxMem.setPermNonFrozen_mapped]
+          exact LinuxMem.mapZero_mapped_in m base size hidx)
+        rfl hin
+        (by rwa [show (fragDataExclCore true base size ⊙ LinuxMemFrag.fragAnonRange base size) ⊙ frame.stripOom =
+          fragDataExclCore true base size ⊙ (LinuxMemFrag.fragAnonRange base size ⊙ frame.stripOom) by ac_rfl])
       have hpost_strip : (LinuxMemFrag.fragOomAllowed ⊙ LinuxMemFrag.fragVaSlotsAt .gib64 1 ⊙
-          LinuxMemFrag.fragProtNone base size ⊙ LinuxMemFrag.fragAnonRange base size).stripOom =
-          fragDataExclCore true base size ⊙ LinuxMemFrag.fragAnonRange base size := by
-        rw [LinuxMemFrag.stripOom_op, LinuxMemFrag.stripOom_op, LinuxMemFrag.stripOom_op]
+          LinuxMemFrag.fragProtNone base size ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+          LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE)).stripOom =
+          fragDataExclCore true base size ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+            LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) := by
+        rw [LinuxMemFrag.stripOom_op, LinuxMemFrag.stripOom_op, LinuxMemFrag.stripOom_op, LinuxMemFrag.stripOom_op]
         have h1 : LinuxMemFrag.fragOomAllowed.stripOom = {} := rfl
         have h2 : (LinuxMemFrag.fragVaSlotsAt .gib64 1).stripOom = {} := rfl
         have h3 : (LinuxMemFrag.fragProtNone base size).stripOom = fragDataExclCore true base size := rfl
         have h4 : (LinuxMemFrag.fragAnonRange base size).stripOom = LinuxMemFrag.fragAnonRange base size := rfl
-        rw [h1, h2, h3, h4, LinuxMemFrag.empty_op, LinuxMemFrag.empty_op]
+        have h5 : (LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE)).stripOom =
+            LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) := rfl
+        rw [h1, h2, h3, h4, h5, LinuxMemFrag.empty_op, LinuxMemFrag.empty_op]
       rw [hpost_strip]
-      rwa [show (fragDataExclCore true base size ⊙ LinuxMemFrag.fragAnonRange base size) ⊙ frame.stripOom =
-        fragDataExclCore true base size ⊙ (LinuxMemFrag.fragAnonRange base size ⊙ frame.stripOom) by ac_rfl]
+      rwa [show (fragDataExclCore true base size ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+            LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE)) ⊙ frame.stripOom =
+          (fragDataExclCore true base size ⊙ LinuxMemFrag.fragAnonRange base size) ⊙
+            LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙ frame.stripOom by ac_rfl]
     · exact ⟨SyscallResult.oom m os, hPoom, keepsFrozen_refl m, Or.inr (Or.inl ⟨rfl, Or.inl ⟨rfl, rfl⟩⟩)⟩
 
 /-- Unlimited-size OOM-mode anonymous `mmap(..., PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS)`
@@ -2750,6 +4101,7 @@ theorem linuxStep_mmap_anon_rw_oom_gen (env : LinuxSyscallEnv) {allowOom : Bool}
     (zeroInit withVma : Bool) {args : SyscallArgs}
     {onExit : ProcessOutcome → Prop} {onOom : Memory → LinuxOsState → Prop}
     (hlen_pos : 0 < args.a1.toNat)
+    (hlen_le : args.a1.toNat ≤ 2 ^ 64 - PAGE_SIZE)
     (hprot : args.a2 = MMAP_PROT_RW)
     (hflags : args.a3 = MMAP_FLAGS_PRIVATE_ANON ∨ args.a3 = MMAP_FLAGS_PRIVATE_ANON_STACK)
     (hoff0 : args.a5 = 0#64) :
@@ -2763,12 +4115,13 @@ theorem linuxStep_mmap_anon_rw_oom_gen (env : LinuxSyscallEnv) {allowOom : Bool}
           (if zeroInit then LinuxMemFrag.fragPtsTo ret (.own 1) (List.replicate size 0#8)
            else LinuxMemFrag.fragPtsToUninit ret size) ⊙
           LinuxMemFrag.fragAnonRange ret size ⊙
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
           (if withVma then LinuxMemFrag.fragVmaTokenAt .gib64 ret size else {})) := by
   intro size m os hva hsig hrel
   have hallow : allowOom = true := linuxMemRelOom_oomAllowed_eq_true hrel
   subst hallow
   have hiff := fun P => execMmapRel_anon_iff env (m := m) (os := os) (P := P)
-    hlen_pos (Or.inl hprot) hflags hoff0
+    hlen_pos hlen_le (Or.inl hprot) hflags hoff0
   constructor
   · by_cases hex : ∃ base, ValidMmapAddr env.cfg.vaLimit m base size
     · obtain ⟨base0, hval0⟩ := hex
@@ -2791,7 +4144,8 @@ theorem linuxStep_mmap_anon_rw_oom_gen (env : LinuxSyscallEnv) {allowOom : Bool}
         rw [hres, Nat.add_zero]
         refine ⟨rfl, rfl, rfl, LinuxMem.mapZero_userVaMapped (by omega) hva hlim, hsig,
           LinuxMemFrag.fragOomAllowed ⊙ LinuxMemFrag.fragVaSlotsAt .gib64 1 ⊙
-            fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙ fVma,
+            fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+            LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙ fVma,
           fun frame hfr => ?_, hmin, hpg, hlim, rfl⟩
         have hpre_va : (LinuxMemFrag.fragOomAllowed ⊙ LinuxMemFrag.fragVaSlotsAt .gib64 1).os.vaSlots =
             VaAccount.ofPool .gib64 { val := 1 } := by
@@ -2801,15 +4155,17 @@ theorem linuxStep_mmap_anon_rw_oom_gen (env : LinuxSyscallEnv) {allowOom : Bool}
           { tokens := fun a sz => if (size != 0) && (a == base && sz == size) then 1 else 0 }
         else {}
         have hpost_va : (LinuxMemFrag.fragOomAllowed ⊙ LinuxMemFrag.fragVaSlotsAt .gib64 1 ⊙
-            fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙ fVma).os.vaSlots =
+            fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+            LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙ fVma).os.vaSlots =
             VaAccount.ofPool .gib64 (VaPool.add { val := 1 } pVma) := by
           have hfd_va : fData.os.vaSlots = {} := by cases zeroInit <;> rfl
           change ({} : VaAccount) ⊙ (VaAccount.ofPool .gib64 { val := 1 } ⊙
-            (fData.os.vaSlots ⊙ (({} : VaAccount) ⊙ fVma.os.vaSlots))) = _
-          rw [hfd_va, vaAccount_empty_op, vaAccount_empty_op, vaAccount_empty_op]
+            (fData.os.vaSlots ⊙ (({} : VaAccount) ⊙ (({} : VaAccount) ⊙ fVma.os.vaSlots)))) = _
+          rw [hfd_va, vaAccount_empty_op, vaAccount_empty_op, vaAccount_empty_op, vaAccount_empty_op]
           cases withVma <;> simp [fVma, pVma, LinuxMemFrag.fragVmaTokenAt] <;> rfl
         have hoom_eq : (LinuxMemFrag.fragOomAllowed ⊙ LinuxMemFrag.fragVaSlotsAt .gib64 1 ⊙
-            fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙ fVma).os.oomMode =
+            fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+            LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙ fVma).os.oomMode =
             (LinuxMemFrag.fragOomAllowed ⊙ LinuxMemFrag.fragVaSlotsAt .gib64 1).os.oomMode := by
           dsimp only [fData, fVma]
           cases zeroInit <;> cases withVma <;> rfl
@@ -2820,33 +4176,50 @@ theorem linuxStep_mmap_anon_rw_oom_gen (env : LinuxSyscallEnv) {allowOom : Bool}
           rw [LinuxMemFrag.stripOom_op]; exact LinuxMemFrag.empty_op {}
         rw [hpre_strip, LinuxMemFrag.empty_op] at hin
         have hm1 := linuxMemRel_mapZero_core (cfg := env.cfg) (zeroInit := zeroInit) (fVaOut := {})
-          hsize64 hcanMap ⟨rfl, rfl, rfl⟩ hin (by
+          (by omega) hcanMap ⟨rfl, rfl, rfl⟩ hin (by
             change VaSlotsRelCore env.cfg _ (({} : VaAccount) ⊙ ({} : VaAccount))
             rw [vaAccount_empty_op]; exact vaSlotsRelCore_unit env.cfg _)
+        have hm1_mp := linuxMemRel_mint_mappedPageRange (m := m) (base := base) (size := size)
+          (fOut := fData ⊙ LinuxMemFrag.fragAnonRange base size)
+          (frame := frame.stripOom)
+          hpg (pageAlignUp_mod args.a1.toNat) (by omega) hcanMap
+          (fun a hidx => LinuxMem.mapZero_mapped_in m base size hidx)
+          (by dsimp only [fData]; cases zeroInit <;> rfl)
+          hin
+          (by simpa only [fData, LinuxMemFrag.empty_op, Iris.ORA.assoc] using hm1)
         have hpost_strip : (LinuxMemFrag.fragOomAllowed ⊙ LinuxMemFrag.fragVaSlotsAt .gib64 1 ⊙
-            fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙ fVma).stripOom =
-            fData ⊙ LinuxMemFrag.fragAnonRange base size := by
+            fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+            LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙ fVma).stripOom =
+            fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+              LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) := by
           have hfd_s : fData.stripOom = fData := by cases zeroInit <;> rfl
           have han_s : (LinuxMemFrag.fragAnonRange base size).stripOom = LinuxMemFrag.fragAnonRange base size := rfl
+          have hmp_s : (LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE)).stripOom =
+              LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) := rfl
           have hvma_s : fVma.stripOom = {} := by cases withVma <;> rfl
           rw [LinuxMemFrag.stripOom_op, LinuxMemFrag.stripOom_op, LinuxMemFrag.stripOom_op,
-            LinuxMemFrag.stripOom_op]
+            LinuxMemFrag.stripOom_op, LinuxMemFrag.stripOom_op]
           have h1 : LinuxMemFrag.fragOomAllowed.stripOom = {} := rfl
           have h2 : (LinuxMemFrag.fragVaSlotsAt .gib64 1).stripOom = {} := rfl
-          rw [h1, h2, hfd_s, han_s, hvma_s, LinuxMemFrag.empty_op, LinuxMemFrag.empty_op,
+          rw [h1, h2, hfd_s, han_s, hmp_s, hvma_s, LinuxMemFrag.empty_op, LinuxMemFrag.empty_op,
             LinuxMemFrag.op_empty]
         rw [hpost_strip]
-        have hm1' : LinuxMemRel env.cfg (m.mapZero base size) os
-            ((fData ⊙ LinuxMemFrag.fragAnonRange base size) ⊙ frame.stripOom) := by
-          simpa only [fData, LinuxMemFrag.empty_op, Iris.ORA.assoc] using hm1
+        have hm1' : LinuxMemRel env.cfg (m.mapZero base size) (os.clearStackRange base size)
+            ((fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+              LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE)) ⊙ frame.stripOom) := by
+          rwa [show (fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+                LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE)) ⊙ frame.stripOom =
+              (fData ⊙ LinuxMemFrag.fragAnonRange base size) ⊙
+                LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙ frame.stripOom by ac_rfl]
         rcases hm1' with ⟨hd, hc, ha, hbrk', _, hfds, hfdc, hsi, hso, hse, hfs, hva',
-          hsa, hsas, hsm, hsp, hoom'⟩
+          hsa, hsas, hsm, hsp, hoom', hmp'⟩
         exact ⟨hd, hc, ha, hbrk', by cases zeroInit <;> exact Nat.zero_le _, hfds, hfdc, hsi, hso,
-          hse, hfs, hva', hsa, hsas, hsm, hsp, hoom'⟩
+          hse, hfs, hva', hsa, hsas, hsm, hsp, hoom', hmp'⟩
       · have hoom_eq : execMmapAt m os base size MMAP_PROT_RW = SyscallResult.oom m os := by
           unfold execMmapAt LinuxOsState.rlimitAsExceeded LinuxOsState.rlimitDataExceeded
           have hp_ne : (MMAP_PROT_RW == MMAP_PROT_NONE) = false := by decide
-          simp only [hp_ne, hsig.2.2, Nat.add_zero, decide_eq_false hphys, Bool.not_false,
+          have hp_ne_r : (MMAP_PROT_RW == MMAP_PROT_READ) = false := by decide
+          simp only [hp_ne, hp_ne_r, hsig.2.2, Nat.add_zero, decide_eq_false hphys, Bool.not_false,
             Bool.and_false, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
         rw [hoom_eq] at hPb
         exact ⟨SyscallResult.oom m os, hPb, keepsFrozen_refl m, Or.inr (Or.inl ⟨rfl, Or.inl ⟨rfl, rfl⟩⟩)⟩
@@ -2856,45 +4229,7 @@ theorem linuxStep_mmap_anon_rw_oom (env : LinuxSyscallEnv) {allowOom : Bool}
     {args : SyscallArgs}
     {onExit : ProcessOutcome → Prop} {onOom : Memory → LinuxOsState → Prop}
     (hlen_pos : 0 < args.a1.toNat)
-    (hprot : args.a2 = MMAP_PROT_RW)
-    (hflags : args.a3 = MMAP_FLAGS_PRIVATE_ANON ∨ args.a3 = MMAP_FLAGS_PRIVATE_ANON_STACK)
-    (hoff0 : args.a5 = 0#64) :
-    let size := pageAlignUp args.a1.toNat
-    LinuxSyscallStepOom env allowOom AsmCore.execMmapRel args
-      (LinuxMemFrag.fragOomAllowed ⊙ LinuxMemFrag.fragVaSlotsAt .gib64 1) onExit onOom
-      (fun ret fPost =>
-        MMAP_MIN_ADDR ≤ ret.toNat ∧ ret.toNat % PAGE_SIZE = 0 ∧
-        ret.toNat + size ≤ env.cfg.vaLimit ∧
-        fPost = LinuxMemFrag.fragOomAllowed ⊙ LinuxMemFrag.fragVaSlotsAt .gib64 1 ⊙
-          LinuxMemFrag.fragPtsToUninit ret size ⊙ LinuxMemFrag.fragAnonRange ret size) := by
-  simpa only [Bool.false_eq_true, ↓reduceIte, LinuxMemFrag.op_empty] using
-    linuxStep_mmap_anon_rw_oom_gen env (allowOom := allowOom) false false
-      (onExit := onExit) (onOom := onOom) hlen_pos hprot hflags hoff0
-
-theorem linuxStep_mmap_anon_rw_zero_oom (env : LinuxSyscallEnv) {allowOom : Bool}
-    {args : SyscallArgs}
-    {onExit : ProcessOutcome → Prop} {onOom : Memory → LinuxOsState → Prop}
-    (hlen_pos : 0 < args.a1.toNat)
-    (hprot : args.a2 = MMAP_PROT_RW)
-    (hflags : args.a3 = MMAP_FLAGS_PRIVATE_ANON ∨ args.a3 = MMAP_FLAGS_PRIVATE_ANON_STACK)
-    (hoff0 : args.a5 = 0#64) :
-    let size := pageAlignUp args.a1.toNat
-    LinuxSyscallStepOom env allowOom AsmCore.execMmapRel args
-      (LinuxMemFrag.fragOomAllowed ⊙ LinuxMemFrag.fragVaSlotsAt .gib64 1) onExit onOom
-      (fun ret fPost =>
-        MMAP_MIN_ADDR ≤ ret.toNat ∧ ret.toNat % PAGE_SIZE = 0 ∧
-        ret.toNat + size ≤ env.cfg.vaLimit ∧
-        fPost = LinuxMemFrag.fragOomAllowed ⊙ LinuxMemFrag.fragVaSlotsAt .gib64 1 ⊙
-          LinuxMemFrag.fragPtsTo ret (.own 1) (List.replicate size 0#8) ⊙
-          LinuxMemFrag.fragAnonRange ret size) := by
-  simpa only [Bool.false_eq_true, ↓reduceIte, LinuxMemFrag.op_empty] using
-    linuxStep_mmap_anon_rw_oom_gen env (allowOom := allowOom) true false
-      (onExit := onExit) (onOom := onOom) hlen_pos hprot hflags hoff0
-
-theorem linuxStep_mmap_anon_rw_vma_oom (env : LinuxSyscallEnv) {allowOom : Bool}
-    {args : SyscallArgs}
-    {onExit : ProcessOutcome → Prop} {onOom : Memory → LinuxOsState → Prop}
-    (hlen_pos : 0 < args.a1.toNat)
+    (hlen_le : args.a1.toNat ≤ 2 ^ 64 - PAGE_SIZE)
     (hprot : args.a2 = MMAP_PROT_RW)
     (hflags : args.a3 = MMAP_FLAGS_PRIVATE_ANON ∨ args.a3 = MMAP_FLAGS_PRIVATE_ANON_STACK)
     (hoff0 : args.a5 = 0#64) :
@@ -2906,15 +4241,16 @@ theorem linuxStep_mmap_anon_rw_vma_oom (env : LinuxSyscallEnv) {allowOom : Bool}
         ret.toNat + size ≤ env.cfg.vaLimit ∧
         fPost = LinuxMemFrag.fragOomAllowed ⊙ LinuxMemFrag.fragVaSlotsAt .gib64 1 ⊙
           LinuxMemFrag.fragPtsToUninit ret size ⊙ LinuxMemFrag.fragAnonRange ret size ⊙
-          LinuxMemFrag.fragVmaTokenAt .gib64 ret size) := by
-  simpa only [Bool.false_eq_true, ↓reduceIte] using
-    linuxStep_mmap_anon_rw_oom_gen env (allowOom := allowOom) false true
-      (onExit := onExit) (onOom := onOom) hlen_pos hprot hflags hoff0
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE)) := by
+  simpa only [Bool.false_eq_true, ↓reduceIte, LinuxMemFrag.op_empty] using
+    linuxStep_mmap_anon_rw_oom_gen env (allowOom := allowOom) false false
+      (onExit := onExit) (onOom := onOom) hlen_pos hlen_le hprot hflags hoff0
 
-theorem linuxStep_mmap_anon_rw_zero_vma_oom (env : LinuxSyscallEnv) {allowOom : Bool}
+theorem linuxStep_mmap_anon_rw_zero_oom (env : LinuxSyscallEnv) {allowOom : Bool}
     {args : SyscallArgs}
     {onExit : ProcessOutcome → Prop} {onOom : Memory → LinuxOsState → Prop}
     (hlen_pos : 0 < args.a1.toNat)
+    (hlen_le : args.a1.toNat ≤ 2 ^ 64 - PAGE_SIZE)
     (hprot : args.a2 = MMAP_PROT_RW)
     (hflags : args.a3 = MMAP_FLAGS_PRIVATE_ANON ∨ args.a3 = MMAP_FLAGS_PRIVATE_ANON_STACK)
     (hoff0 : args.a5 = 0#64) :
@@ -2927,10 +4263,55 @@ theorem linuxStep_mmap_anon_rw_zero_vma_oom (env : LinuxSyscallEnv) {allowOom : 
         fPost = LinuxMemFrag.fragOomAllowed ⊙ LinuxMemFrag.fragVaSlotsAt .gib64 1 ⊙
           LinuxMemFrag.fragPtsTo ret (.own 1) (List.replicate size 0#8) ⊙
           LinuxMemFrag.fragAnonRange ret size ⊙
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE)) := by
+  simpa only [Bool.false_eq_true, ↓reduceIte, LinuxMemFrag.op_empty] using
+    linuxStep_mmap_anon_rw_oom_gen env (allowOom := allowOom) true false
+      (onExit := onExit) (onOom := onOom) hlen_pos hlen_le hprot hflags hoff0
+
+theorem linuxStep_mmap_anon_rw_vma_oom (env : LinuxSyscallEnv) {allowOom : Bool}
+    {args : SyscallArgs}
+    {onExit : ProcessOutcome → Prop} {onOom : Memory → LinuxOsState → Prop}
+    (hlen_pos : 0 < args.a1.toNat)
+    (hlen_le : args.a1.toNat ≤ 2 ^ 64 - PAGE_SIZE)
+    (hprot : args.a2 = MMAP_PROT_RW)
+    (hflags : args.a3 = MMAP_FLAGS_PRIVATE_ANON ∨ args.a3 = MMAP_FLAGS_PRIVATE_ANON_STACK)
+    (hoff0 : args.a5 = 0#64) :
+    let size := pageAlignUp args.a1.toNat
+    LinuxSyscallStepOom env allowOom AsmCore.execMmapRel args
+      (LinuxMemFrag.fragOomAllowed ⊙ LinuxMemFrag.fragVaSlotsAt .gib64 1) onExit onOom
+      (fun ret fPost =>
+        MMAP_MIN_ADDR ≤ ret.toNat ∧ ret.toNat % PAGE_SIZE = 0 ∧
+        ret.toNat + size ≤ env.cfg.vaLimit ∧
+        fPost = LinuxMemFrag.fragOomAllowed ⊙ LinuxMemFrag.fragVaSlotsAt .gib64 1 ⊙
+          LinuxMemFrag.fragPtsToUninit ret size ⊙ LinuxMemFrag.fragAnonRange ret size ⊙
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
+          LinuxMemFrag.fragVmaTokenAt .gib64 ret size) := by
+  simpa only [Bool.false_eq_true, ↓reduceIte] using
+    linuxStep_mmap_anon_rw_oom_gen env (allowOom := allowOom) false true
+      (onExit := onExit) (onOom := onOom) hlen_pos hlen_le hprot hflags hoff0
+
+theorem linuxStep_mmap_anon_rw_zero_vma_oom (env : LinuxSyscallEnv) {allowOom : Bool}
+    {args : SyscallArgs}
+    {onExit : ProcessOutcome → Prop} {onOom : Memory → LinuxOsState → Prop}
+    (hlen_pos : 0 < args.a1.toNat)
+    (hlen_le : args.a1.toNat ≤ 2 ^ 64 - PAGE_SIZE)
+    (hprot : args.a2 = MMAP_PROT_RW)
+    (hflags : args.a3 = MMAP_FLAGS_PRIVATE_ANON ∨ args.a3 = MMAP_FLAGS_PRIVATE_ANON_STACK)
+    (hoff0 : args.a5 = 0#64) :
+    let size := pageAlignUp args.a1.toNat
+    LinuxSyscallStepOom env allowOom AsmCore.execMmapRel args
+      (LinuxMemFrag.fragOomAllowed ⊙ LinuxMemFrag.fragVaSlotsAt .gib64 1) onExit onOom
+      (fun ret fPost =>
+        MMAP_MIN_ADDR ≤ ret.toNat ∧ ret.toNat % PAGE_SIZE = 0 ∧
+        ret.toNat + size ≤ env.cfg.vaLimit ∧
+        fPost = LinuxMemFrag.fragOomAllowed ⊙ LinuxMemFrag.fragVaSlotsAt .gib64 1 ⊙
+          LinuxMemFrag.fragPtsTo ret (.own 1) (List.replicate size 0#8) ⊙
+          LinuxMemFrag.fragAnonRange ret size ⊙
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
           LinuxMemFrag.fragVmaTokenAt .gib64 ret size) := by
   simpa only [↓reduceIte] using
     linuxStep_mmap_anon_rw_oom_gen env (allowOom := allowOom) true true
-      (onExit := onExit) (onOom := onOom) hlen_pos hprot hflags hoff0
+      (onExit := onExit) (onOom := onOom) hlen_pos hlen_le hprot hflags hoff0
 
 /-- OOM-mode unified anonymous `mmap` with `PROT_NONE`. -/
 theorem linuxStep_mmap_anon_protNone_gen_oom (env : LinuxSyscallEnv) {allowOom : Bool}
@@ -2948,6 +4329,7 @@ theorem linuxStep_mmap_anon_protNone_gen_oom (env : LinuxSyscallEnv) {allowOom :
         MMAP_MIN_ADDR ≤ ret.toNat ∧ ret.toNat % PAGE_SIZE = 0 ∧
         ret.toNat + size ≤ env.cfg.vaLimit ∧
         fPost = LinuxMemFrag.fragProtNone ret size ⊙ LinuxMemFrag.fragAnonRange ret size ⊙
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
           (if withVma then LinuxMemFrag.fragVmaTokenAt g ret size else {})) := by
   intro size
   cases allowOom with
@@ -2956,8 +4338,12 @@ theorem linuxStep_mmap_anon_protNone_gen_oom (env : LinuxSyscallEnv) {allowOom :
     by_cases hg : g = .gib64
     · subst hg
       intro m os hva hsig _
+      have hlen_le : args.a1.toNat ≤ 2 ^ 64 - PAGE_SIZE := by
+        have := le_pageAlignUp args.a1.toNat
+        have := VaGranularity.gib64.maxVmaBytes_le_2_36
+        unfold PAGE_SIZE; omega
       have hiff := fun P => execMmapRel_anon_iff env (m := m) (os := os) (P := P)
-        hlen_pos (Or.inr hprot) hflags hoff0
+        hlen_pos hlen_le (Or.inr hprot) hflags hoff0
       constructor
       · by_cases hex : ∃ base, ValidMmapAddr env.cfg.vaLimit m base size
         · obtain ⟨base0, hval0⟩ := hex
@@ -2978,24 +4364,27 @@ theorem linuxStep_mmap_anon_protNone_gen_oom (env : LinuxSyscallEnv) {allowOom :
             LinuxMem.setPermNonFrozen_userVaMapped
               (LinuxMem.mapZero_userVaMapped (by omega) hva hlim) base size Perm.protNone,
             hsig,
-            LinuxMemFrag.fragProtNone base size ⊙ LinuxMemFrag.fragAnonRange base size ⊙ fVma,
+            LinuxMemFrag.fragProtNone base size ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+              LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙ fVma,
             fun frame hfr => ?_, hmin, hpg, hlim, rfl⟩
           let p2 : VaPool := if withVma then
             { tokens := fun a sz => if (size != 0) && (a == base && sz == size) then 1 else 0 }
           else {}
-          have hpost_va : (LinuxMemFrag.fragProtNone base size ⊙ LinuxMemFrag.fragAnonRange base size ⊙ fVma).os.vaSlots =
+          have hpost_va : (LinuxMemFrag.fragProtNone base size ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+              LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙ fVma).os.vaSlots =
               VaAccount.ofPool .gib64 p2 := by
-            change ({} : VaAccount) ⊙ (({} : VaAccount) ⊙ fVma.os.vaSlots) = _
-            rw [vaAccount_empty_op, vaAccount_empty_op]
+            change ({} : VaAccount) ⊙ (({} : VaAccount) ⊙ (({} : VaAccount) ⊙ fVma.os.vaSlots)) = _
+            rw [vaAccount_empty_op, vaAccount_empty_op, vaAccount_empty_op]
             cases withVma <;> rfl
-          have hpost_oom : (LinuxMemFrag.fragProtNone base size ⊙ LinuxMemFrag.fragAnonRange base size ⊙ fVma).os.oomMode = none := by
+          have hpost_oom : (LinuxMemFrag.fragProtNone base size ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+              LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙ fVma).os.oomMode = none := by
             cases withVma <;> rfl
           refine linuxMemRelOom_true_of_gib64_strip_upd (p1 := { val := 2 }) (p2 := p2)
             rfl (vaPool_not_empty_of_val_pos (by omega)) hpost_va (Or.inl hpost_oom) (fun hin => ?_) hfr
           have hpre_strip : (LinuxMemFrag.fragVaSlotsAt .gib64 2).stripOom = {} := rfl
           rw [hpre_strip, LinuxMemFrag.empty_op] at hin
           have hm1 := linuxMemRel_mapZero_core (cfg := env.cfg) (zeroInit := false) (fVaOut := {})
-            hsize64 hcanMap ⟨rfl, rfl, rfl⟩ hin (by
+            (by omega) hcanMap ⟨rfl, rfl, rfl⟩ hin (by
               change VaSlotsRelCore env.cfg _ (({} : VaAccount) ⊙ ({} : VaAccount))
               rw [vaAccount_empty_op]; exact vaSlotsRelCore_unit env.cfg _)
           dsimp only [Bool.false_eq_true, ↓reduceIte] at hm1
@@ -3006,17 +4395,33 @@ theorem linuxStep_mmap_anon_protNone_gen_oom (env : LinuxSyscallEnv) {allowOom :
                 LinuxMemFrag.fragPtsToUninit base size ⊙ LinuxMemFrag.fragAnonRange base size ⊙ {} ⊙
                   frame.stripOom by
                     simp only [fragDataExclCore, Bool.false_eq_true, ↓reduceIte, LinuxMemFrag.empty_op]])).2.2.2
+          have hm3 := linuxMemRel_mint_mappedPageRange (m := m) (base := base) (size := size)
+            (fOut := fragDataExclCore true base size ⊙ LinuxMemFrag.fragAnonRange base size)
+            (frame := frame.stripOom)
+            hpg (pageAlignUp_mod args.a1.toNat) (by omega) hcanMap
+            (fun a hidx => by
+              rw [LinuxMem.setPermNonFrozen_mapped]
+              exact LinuxMem.mapZero_mapped_in m base size hidx)
+            rfl hin
+            (by rwa [show (fragDataExclCore true base size ⊙ LinuxMemFrag.fragAnonRange base size) ⊙ frame.stripOom =
+              fragDataExclCore true base size ⊙ (LinuxMemFrag.fragAnonRange base size ⊙ frame.stripOom) by ac_rfl])
           have hpost_strip : (LinuxMemFrag.fragProtNone base size ⊙
-              LinuxMemFrag.fragAnonRange base size ⊙ fVma).stripOom =
-              fragDataExclCore true base size ⊙ LinuxMemFrag.fragAnonRange base size := by
-            rw [LinuxMemFrag.stripOom_op, LinuxMemFrag.stripOom_op]
+              LinuxMemFrag.fragAnonRange base size ⊙
+              LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙ fVma).stripOom =
+              fragDataExclCore true base size ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+                LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) := by
+            rw [LinuxMemFrag.stripOom_op, LinuxMemFrag.stripOom_op, LinuxMemFrag.stripOom_op]
             have h1 : (LinuxMemFrag.fragProtNone base size).stripOom = fragDataExclCore true base size := rfl
             have h2 : (LinuxMemFrag.fragAnonRange base size).stripOom = LinuxMemFrag.fragAnonRange base size := rfl
+            have hmp_s : (LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE)).stripOom =
+                LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) := rfl
             have h3 : fVma.stripOom = {} := by cases withVma <;> rfl
-            rw [h1, h2, h3, LinuxMemFrag.op_empty]
+            rw [h1, h2, hmp_s, h3, LinuxMemFrag.op_empty]
           rw [hpost_strip]
-          rwa [show (fragDataExclCore true base size ⊙ LinuxMemFrag.fragAnonRange base size) ⊙ frame.stripOom =
-            fragDataExclCore true base size ⊙ (LinuxMemFrag.fragAnonRange base size ⊙ frame.stripOom) by ac_rfl]
+          rwa [show (fragDataExclCore true base size ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+                LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE)) ⊙ frame.stripOom =
+              (fragDataExclCore true base size ⊙ LinuxMemFrag.fragAnonRange base size) ⊙
+                LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙ frame.stripOom by ac_rfl]
         · exact ⟨SyscallResult.oom m os, hPoom, keepsFrozen_refl m, Or.inr (Or.inl ⟨rfl, Or.inl ⟨rfl, rfl⟩⟩)⟩
     · refine (linuxStep_mmap_anon_protNone_gen env g withVma hlen_pos hsize hprot hflags hoff0).to_oom_of_phys_non_gib64
         (physOomMono_execMmapRel env.abi args) (nonGib64Active_of_fragVaSlotsAt hg (by omega)) rfl
@@ -3036,7 +4441,8 @@ theorem linuxStep_mmap_anon_protNone_at_oom (env : LinuxSyscallEnv) {allowOom : 
       (fun ret fPost =>
         MMAP_MIN_ADDR ≤ ret.toNat ∧ ret.toNat % PAGE_SIZE = 0 ∧
         ret.toNat + size ≤ env.cfg.vaLimit ∧
-        fPost = LinuxMemFrag.fragProtNone ret size ⊙ LinuxMemFrag.fragAnonRange ret size) := by
+        fPost = LinuxMemFrag.fragProtNone ret size ⊙ LinuxMemFrag.fragAnonRange ret size ⊙
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE)) := by
   simpa only [Bool.false_eq_true, ↓reduceIte, LinuxMemFrag.op_empty] using
     linuxStep_mmap_anon_protNone_gen_oom env (allowOom := allowOom) g false
       (onExit := onExit) (onOom := onOom) hlen_pos hsize hprot hflags hoff0
@@ -3056,6 +4462,7 @@ theorem linuxStep_mmap_anon_protNone_vma_at_oom (env : LinuxSyscallEnv) {allowOo
         MMAP_MIN_ADDR ≤ ret.toNat ∧ ret.toNat % PAGE_SIZE = 0 ∧
         ret.toNat + size ≤ env.cfg.vaLimit ∧
         fPost = LinuxMemFrag.fragProtNone ret size ⊙ LinuxMemFrag.fragAnonRange ret size ⊙
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
           LinuxMemFrag.fragVmaTokenAt g ret size) :=
   linuxStep_mmap_anon_protNone_gen_oom env g true hlen_pos hsize hprot hflags hoff0
 
@@ -3065,6 +4472,7 @@ private theorem linuxStep_mmap_anon_rw_gib64_oom_core (env : LinuxSyscallEnv)
     (zeroInit withVma : Bool) (kIn kOut : Nat) (hkIn : 0 < kIn) {args : SyscallArgs}
     {onExit : ProcessOutcome → Prop} {onOom : Memory → LinuxOsState → Prop}
     (hlen_pos : 0 < args.a1.toNat)
+    (hlen_le : args.a1.toNat ≤ 2 ^ 64 - PAGE_SIZE)
     (hprot : args.a2 = MMAP_PROT_RW)
     (hflags : args.a3 = MMAP_FLAGS_PRIVATE_ANON ∨ args.a3 = MMAP_FLAGS_PRIVATE_ANON_STACK)
     (hoff0 : args.a5 = 0#64) :
@@ -3077,11 +4485,12 @@ private theorem linuxStep_mmap_anon_rw_gib64_oom_core (env : LinuxSyscallEnv)
         fPost = (if zeroInit then LinuxMemFrag.fragPtsTo ret (.own 1) (List.replicate size 0#8)
                  else LinuxMemFrag.fragPtsToUninit ret size) ⊙
           LinuxMemFrag.fragAnonRange ret size ⊙
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
           (if withVma then LinuxMemFrag.fragVmaTokenAt .gib64 ret size else {}) ⊙
           (if kOut == 0 then {} else LinuxMemFrag.fragVaSlotsAt .gib64 kOut)) := by
   intro size m os hva hsig _
   have hiff := fun P => execMmapRel_anon_iff env (m := m) (os := os) (P := P)
-    hlen_pos (Or.inl hprot) hflags hoff0
+    hlen_pos hlen_le (Or.inl hprot) hflags hoff0
   constructor
   · by_cases hex : ∃ base, ValidMmapAddr env.cfg.vaLimit m base size
     · obtain ⟨base0, hval0⟩ := hex
@@ -3104,7 +4513,8 @@ private theorem linuxStep_mmap_anon_rw_gib64_oom_core (env : LinuxSyscallEnv)
           Or.inr (Or.inr ?_)⟩
         rw [hres, Nat.add_zero]
         refine ⟨rfl, rfl, rfl, LinuxMem.mapZero_userVaMapped (by omega) hva hlim, hsig,
-          fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙ fVma ⊙ fSlots,
+          fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+            LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙ fVma ⊙ fSlots,
           fun frame hfr => ?_, hmin, hpg, hlim, rfl⟩
         have hpre_va : (LinuxMemFrag.fragPhysMem size ⊙ LinuxMemFrag.fragVaSlotsAt .gib64 kIn).os.vaSlots =
             VaAccount.ofPool .gib64 { val := kIn } := by
@@ -3114,15 +4524,17 @@ private theorem linuxStep_mmap_anon_rw_gib64_oom_core (env : LinuxSyscallEnv)
           { tokens := fun a sz => if (size != 0) && (a == base && sz == size) then 1 else 0 }
         else {}
         let pSlots : VaPool := if kOut == 0 then {} else { val := kOut }
-        have hpost_va : (fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙ fVma ⊙ fSlots).os.vaSlots =
+        have hpost_va : (fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+            LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙ fVma ⊙ fSlots).os.vaSlots =
             VaAccount.ofPool .gib64 (VaPool.add pVma pSlots) := by
           have hfd_va : fData.os.vaSlots = {} := by cases zeroInit <;> rfl
-          change fData.os.vaSlots ⊙ (({} : VaAccount) ⊙ (fVma.os.vaSlots ⊙ fSlots.os.vaSlots)) = _
-          rw [hfd_va, vaAccount_empty_op, vaAccount_empty_op]
+          change fData.os.vaSlots ⊙ (({} : VaAccount) ⊙ (({} : VaAccount) ⊙ (fVma.os.vaSlots ⊙ fSlots.os.vaSlots))) = _
+          rw [hfd_va, vaAccount_empty_op, vaAccount_empty_op, vaAccount_empty_op]
           cases withVma <;> cases hko : (kOut == 0) <;>
             simp [fVma, fSlots, pVma, pSlots, hko, LinuxMemFrag.fragVmaTokenAt, LinuxMemFrag.fragVaSlotsAt] <;>
             rfl
-        have hpost_oom : (fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙ fVma ⊙ fSlots).os.oomMode = none := by
+        have hpost_oom : (fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+            LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙ fVma ⊙ fSlots).os.oomMode = none := by
           dsimp only [fData, fVma, fSlots]
           cases zeroInit <;> cases withVma <;> cases (kOut == 0) <;>
             simp only [Bool.false_eq_true, ↓reduceIte] <;> rfl
@@ -3133,30 +4545,48 @@ private theorem linuxStep_mmap_anon_rw_gib64_oom_core (env : LinuxSyscallEnv)
           rw [LinuxMemFrag.stripOom_op]; exact LinuxMemFrag.empty_op {}
         rw [hpre_strip, LinuxMemFrag.empty_op] at hin
         have hm1 := linuxMemRel_mapZero_core (cfg := env.cfg) (zeroInit := zeroInit) (fVaOut := {})
-          hsize64 hcanMap ⟨rfl, rfl, rfl⟩ hin (by
+          (by omega) hcanMap ⟨rfl, rfl, rfl⟩ hin (by
             change VaSlotsRelCore env.cfg _ (({} : VaAccount) ⊙ ({} : VaAccount))
             rw [vaAccount_empty_op]; exact vaSlotsRelCore_unit env.cfg _)
-        have hpost_strip : (fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙ fVma ⊙ fSlots).stripOom =
-            fData ⊙ LinuxMemFrag.fragAnonRange base size := by
+        have hm1_mp := linuxMemRel_mint_mappedPageRange (m := m) (base := base) (size := size)
+          (fOut := fData ⊙ LinuxMemFrag.fragAnonRange base size)
+          (frame := frame.stripOom)
+          hpg (pageAlignUp_mod args.a1.toNat) (by omega) hcanMap
+          (fun a hidx => LinuxMem.mapZero_mapped_in m base size hidx)
+          (by dsimp only [fData]; cases zeroInit <;> rfl)
+          hin
+          (by simpa only [fData, LinuxMemFrag.empty_op, Iris.ORA.assoc] using hm1)
+        have hpost_strip : (fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+            LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙ fVma ⊙ fSlots).stripOom =
+            fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+              LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) := by
           have hfd_s : fData.stripOom = fData := by cases zeroInit <;> rfl
           have han_s : (LinuxMemFrag.fragAnonRange base size).stripOom = LinuxMemFrag.fragAnonRange base size := rfl
+          have hmp_s : (LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE)).stripOom =
+              LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) := rfl
           have hvma_s : fVma.stripOom = {} := by cases withVma <;> rfl
           have hsl_s : fSlots.stripOom = {} := by
             dsimp only [fSlots]; cases (kOut == 0) <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> rfl
           rw [LinuxMemFrag.stripOom_op, LinuxMemFrag.stripOom_op, LinuxMemFrag.stripOom_op,
-            hfd_s, han_s, hvma_s, hsl_s, LinuxMemFrag.op_empty, LinuxMemFrag.op_empty]
+            LinuxMemFrag.stripOom_op, hfd_s, han_s, hmp_s, hvma_s, hsl_s,
+            LinuxMemFrag.op_empty, LinuxMemFrag.op_empty]
         rw [hpost_strip]
-        have hm1' : LinuxMemRel env.cfg (m.mapZero base size) os
-            ((fData ⊙ LinuxMemFrag.fragAnonRange base size) ⊙ frame.stripOom) := by
-          simpa only [fData, LinuxMemFrag.empty_op, Iris.ORA.assoc] using hm1
+        have hm1' : LinuxMemRel env.cfg (m.mapZero base size) (os.clearStackRange base size)
+            ((fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+              LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE)) ⊙ frame.stripOom) := by
+          rwa [show (fData ⊙ LinuxMemFrag.fragAnonRange base size ⊙
+                LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE)) ⊙ frame.stripOom =
+              (fData ⊙ LinuxMemFrag.fragAnonRange base size) ⊙
+                LinuxMemFrag.fragMappedPageRange (base.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙ frame.stripOom by ac_rfl]
         rcases hm1' with ⟨hd, hc, ha, hbrk', _, hfds, hfdc, hsi, hso, hse, hfs, hva',
-          hsa, hsas, hsm, hsp, hoom'⟩
+          hsa, hsas, hsm, hsp, hoom', hmp'⟩
         exact ⟨hd, hc, ha, hbrk', by cases zeroInit <;> exact Nat.zero_le _, hfds, hfdc, hsi, hso, hse, hfs, hva',
-          hsa, hsas, hsm, hsp, hoom'⟩
+          hsa, hsas, hsm, hsp, hoom', hmp'⟩
       · have hoom_eq : execMmapAt m os base size MMAP_PROT_RW = SyscallResult.oom m os := by
           unfold execMmapAt LinuxOsState.rlimitAsExceeded LinuxOsState.rlimitDataExceeded
           have hp_ne : (MMAP_PROT_RW == MMAP_PROT_NONE) = false := by decide
-          simp only [hp_ne, hsig.2.2, Nat.add_zero, decide_eq_false hphys, Bool.not_false,
+          have hp_ne_r : (MMAP_PROT_RW == MMAP_PROT_READ) = false := by decide
+          simp only [hp_ne, hp_ne_r, hsig.2.2, Nat.add_zero, decide_eq_false hphys, Bool.not_false,
             Bool.and_false, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
         rw [hoom_eq] at hPb
         exact ⟨SyscallResult.oom m os, hPb, keepsFrozen_refl m, Or.inr (Or.inl ⟨rfl, Or.inl ⟨rfl, rfl⟩⟩)⟩
@@ -3180,6 +4610,7 @@ theorem linuxStep_mmap_anon_rw_gen_oom (env : LinuxSyscallEnv) {allowOom : Bool}
         fPost = (if zeroInit then LinuxMemFrag.fragPtsTo ret (.own 1) (List.replicate size 0#8)
                  else LinuxMemFrag.fragPtsToUninit ret size) ⊙
           LinuxMemFrag.fragAnonRange ret size ⊙
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
           (if withVma then LinuxMemFrag.fragVmaTokenAt g ret size else {})) := by
   intro size
   cases allowOom with
@@ -3187,9 +4618,13 @@ theorem linuxStep_mmap_anon_rw_gen_oom (env : LinuxSyscallEnv) {allowOom : Bool}
   | true =>
     by_cases hg : g = .gib64
     · subst hg
+      have hlen_le : args.a1.toNat ≤ 2 ^ 64 - PAGE_SIZE := by
+        have := le_pageAlignUp args.a1.toNat
+        have := VaGranularity.gib64.maxVmaBytes_le_2_36
+        unfold PAGE_SIZE; omega
       simpa only [beq_self_eq_true, ↓reduceIte, LinuxMemFrag.op_empty] using
         linuxStep_mmap_anon_rw_gib64_oom_core env zeroInit withVma 2 0 (by omega)
-          (onExit := onExit) (onOom := onOom) hlen_pos hprot hflags hoff0
+          (onExit := onExit) (onOom := onOom) hlen_pos hlen_le hprot hflags hoff0
     · refine (linuxStep_mmap_anon_rw_gen env g zeroInit withVma hlen_pos hsize hprot hflags hoff0).to_oom_of_phys_non_gib64
         (physOomMono_execMmapRel env.abi args) ?_ rfl fun _ _ ⟨_, _, _, hf⟩ => by
           rw [hf]; cases zeroInit <;> cases withVma <;> rfl
@@ -3212,7 +4647,8 @@ theorem linuxStep_mmap_anon_rw_at_oom (env : LinuxSyscallEnv) {allowOom : Bool}
       (fun ret fPost =>
         MMAP_MIN_ADDR ≤ ret.toNat ∧ ret.toNat % PAGE_SIZE = 0 ∧
         ret.toNat + size ≤ env.cfg.vaLimit ∧
-        fPost = LinuxMemFrag.fragPtsToUninit ret size ⊙ LinuxMemFrag.fragAnonRange ret size) := by
+        fPost = LinuxMemFrag.fragPtsToUninit ret size ⊙ LinuxMemFrag.fragAnonRange ret size ⊙
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE)) := by
   simpa only [Bool.false_eq_true, ↓reduceIte, LinuxMemFrag.op_empty] using
     linuxStep_mmap_anon_rw_gen_oom env (allowOom := allowOom) g false false
       (onExit := onExit) (onOom := onOom) hlen_pos hsize hprot hflags hoff0
@@ -3232,7 +4668,8 @@ theorem linuxStep_mmap_anon_rw_zero_at_oom (env : LinuxSyscallEnv) {allowOom : B
         MMAP_MIN_ADDR ≤ ret.toNat ∧ ret.toNat % PAGE_SIZE = 0 ∧
         ret.toNat + size ≤ env.cfg.vaLimit ∧
         fPost = LinuxMemFrag.fragPtsTo ret (.own 1) (List.replicate size 0#8) ⊙
-          LinuxMemFrag.fragAnonRange ret size) := by
+          LinuxMemFrag.fragAnonRange ret size ⊙
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE)) := by
   simpa only [Bool.false_eq_true, ↓reduceIte, LinuxMemFrag.op_empty] using
     linuxStep_mmap_anon_rw_gen_oom env (allowOom := allowOom) g true false
       (onExit := onExit) (onOom := onOom) hlen_pos hsize hprot hflags hoff0
@@ -3252,6 +4689,7 @@ theorem linuxStep_mmap_anon_rw_vma_at_oom (env : LinuxSyscallEnv) {allowOom : Bo
         MMAP_MIN_ADDR ≤ ret.toNat ∧ ret.toNat % PAGE_SIZE = 0 ∧
         ret.toNat + size ≤ env.cfg.vaLimit ∧
         fPost = LinuxMemFrag.fragPtsToUninit ret size ⊙ LinuxMemFrag.fragAnonRange ret size ⊙
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
           LinuxMemFrag.fragVmaTokenAt g ret size) :=
   linuxStep_mmap_anon_rw_gen_oom env g false true hlen_pos hsize hprot hflags hoff0
 
@@ -3271,6 +4709,7 @@ theorem linuxStep_mmap_anon_rw_zero_vma_at_oom (env : LinuxSyscallEnv) {allowOom
         ret.toNat + size ≤ env.cfg.vaLimit ∧
         fPost = LinuxMemFrag.fragPtsTo ret (.own 1) (List.replicate size 0#8) ⊙
           LinuxMemFrag.fragAnonRange ret size ⊙
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
           LinuxMemFrag.fragVmaTokenAt g ret size) :=
   linuxStep_mmap_anon_rw_gen_oom env g true true hlen_pos hsize hprot hflags hoff0
 
@@ -3296,6 +4735,7 @@ private theorem linuxStep_mmap_anon_rw_vma_large_gen_oom (env : LinuxSyscallEnv)
         fPost = (if zeroInit then LinuxMemFrag.fragPtsTo ret (.own 1) (List.replicate size 0#8)
                  else LinuxMemFrag.fragPtsToUninit ret size) ⊙
           LinuxMemFrag.fragAnonRange ret size ⊙
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
           LinuxMemFrag.fragVmaTokenAt g ret size ⊙
           LinuxMemFrag.fragVaSlotsAt g k) := by
   intro size
@@ -3307,9 +4747,13 @@ private theorem linuxStep_mmap_anon_rw_vma_large_gen_oom (env : LinuxSyscallEnv)
   | true =>
     by_cases hg : g = .gib64
     · subst hg
+      have hlen_le : args.a1.toNat ≤ 2 ^ 64 - PAGE_SIZE := by
+        have := le_pageAlignUp args.a1.toNat
+        have := VaGranularity.gib64.maxLargeVmaBytes_le_2_36
+        unfold PAGE_SIZE; omega
       have hm := linuxStep_mmap_anon_rw_gib64_oom_core env zeroInit true
         (k + vmaTokenSlotCost .gib64 size) k hcost_pos
-        (onExit := onExit) (onOom := onOom) hlen_pos hprot hflags hoff0
+        (onExit := onExit) (onOom := onOom) hlen_pos hlen_le hprot hflags hoff0
       refine LinuxSyscallStepOom.mono hm (fun _ h => h) (fun _ _ h => h) fun ret fPost h => ?_
       rcases h with ⟨hmin, hpg, hlim, hf⟩
       refine ⟨hmin, hpg, hlim, ?_⟩
@@ -3351,6 +4795,7 @@ theorem linuxStep_mmap_anon_rw_vma_large_at_oom (env : LinuxSyscallEnv) {allowOo
         ret.toNat + size ≤ env.cfg.vaLimit ∧
         fPost = LinuxMemFrag.fragPtsToUninit ret size ⊙
           LinuxMemFrag.fragAnonRange ret size ⊙
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
           LinuxMemFrag.fragVmaTokenAt g ret size ⊙
           LinuxMemFrag.fragVaSlotsAt g k) :=
   linuxStep_mmap_anon_rw_vma_large_gen_oom env g false hmib hlen_pos hsize hprot hflags hoff0 hk_res
@@ -3376,6 +4821,7 @@ theorem linuxStep_mmap_anon_rw_zero_vma_large_at_oom (env : LinuxSyscallEnv) {al
         ret.toNat + size ≤ env.cfg.vaLimit ∧
         fPost = LinuxMemFrag.fragPtsTo ret (.own 1) (List.replicate size 0#8) ⊙
           LinuxMemFrag.fragAnonRange ret size ⊙
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
           LinuxMemFrag.fragVmaTokenAt g ret size ⊙
           LinuxMemFrag.fragVaSlotsAt g k) :=
   linuxStep_mmap_anon_rw_vma_large_gen_oom env g true hmib hlen_pos hsize hprot hflags hoff0 hk_res
@@ -3400,6 +4846,7 @@ theorem linuxStep_mmap_anon_rw_gib2_triple_oom (env : LinuxSyscallEnv) {allowOom
         ret.toNat + size ≤ env.cfg.vaLimit ∧
         fPost = LinuxMemFrag.fragPtsToUninit ret size ⊙
           LinuxMemFrag.fragAnonRange ret size ⊙
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
           LinuxMemFrag.fragVaSlotsAt .gib2 k) := by
   refine (linuxStep_mmap_anon_rw_gib2_triple env hlim hsup hlen_pos hsize hprot hflags hoff0 hk).to_oom_of_phys_non_gib64
     (physOomMono_execMmapRel env.abi args) ?_ rfl fun _ _ ⟨_, _, _, hf⟩ => by rw [hf]; rfl
@@ -3428,6 +4875,7 @@ theorem linuxStep_mmap_anon_rw_zero_gib2_triple_oom (env : LinuxSyscallEnv) {all
         ret.toNat + size ≤ env.cfg.vaLimit ∧
         fPost = LinuxMemFrag.fragPtsTo ret (.own 1) (List.replicate size 0#8) ⊙
           LinuxMemFrag.fragAnonRange ret size ⊙
+          LinuxMemFrag.fragMappedPageRange (ret.toNat / PAGE_SIZE) (size / PAGE_SIZE) ⊙
           LinuxMemFrag.fragVaSlotsAt .gib2 k) := by
   refine (linuxStep_mmap_anon_rw_zero_gib2_triple env hlim hsup hlen_pos hsize hprot hflags hoff0 hk).to_oom_of_phys_non_gib64
     (physOomMono_execMmapRel env.abi args) ?_ rfl fun _ _ ⟨_, _, _, hf⟩ => by rw [hf]; rfl
@@ -3458,13 +4906,21 @@ private theorem execMmapAt_fixed_perm_none_mono {m : Memory} {os : LinuxOsState}
       simp only [hout, decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
       exact LinuxMem.unmapNonFrozen_perm_none_mono m addr size ha
   · split
-    · exact ha
     · split
       · exact ha
       · dsimp only [SyscallResult.retVal]
+        rw [LinuxMem.setPermNonFrozen_perm_none_mono]
         rw [LinuxMem.mapZero_perm]
         simp only [hout, decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
         exact LinuxMem.unmapNonFrozen_perm_none_mono m addr size ha
+    · split
+      · exact ha
+      · split
+        · exact ha
+        · dsimp only [SyscallResult.retVal]
+          rw [LinuxMem.mapZero_perm]
+          simp only [hout, decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+          exact LinuxMem.unmapNonFrozen_perm_none_mono m addr size ha
 
 theorem linuxStep_mmap_fixed_protNone_oom (env : LinuxSyscallEnv) {allowOom : Bool}
     {args : SyscallArgs} {f : LinuxMemFrag} {refund : Nat}
@@ -3492,7 +4948,7 @@ theorem linuxStep_mmap_fixed_protNone_oom (env : LinuxSyscallEnv) {allowOom : Bo
     (fun _ _ ⟨_, hf⟩ => by rw [hf]; rfl) (fun _ _ ⟨_, hf⟩ => by rw [hf]; rfl)
     fun m os P _ _ hrel hP => ?_
   have hrel0 : LinuxMemRel env.cfg m os (f ⊙ {}) := by simpa only [LinuxMemFrag.op_empty] using hrel
-  obtain ⟨_, _, hall_nf, hall_mp, _, _, _, _, _, _⟩ := linuxMemRel_unmapNonFrozen_region hreg hrel0
+  obtain ⟨_, _, hall_nf, hall_mp, _, _⟩ := linuxMemRel_rawMunmapRegion_props hreg hrel0
   have hiff := fun Q => execMmapRel_fixed_iff env (m := m) (os := os) (P := Q)
     (Or.inr hprot) hflags hoff0 hpg hmin hlen_pos hlim hall_nf
   exact (hiff _).mpr ⟨(hiff P).mp hP, fun a ha => execMmapAt_fixed_perm_none_mono hall_mp _ _ _ ha⟩
@@ -3523,7 +4979,7 @@ theorem linuxStep_mmap_fixed_rw_oom (env : LinuxSyscallEnv) {allowOom : Bool}
     (by change f.os.oomMode ⊙ none = none; rw [hfos]; rfl)
     (fun _ _ ⟨_, hf⟩ => by rw [hf]; rfl) (fun _ _ ⟨_, hf⟩ => by rw [hf]; rfl)
     fun m os P _ _ hrel hP => ?_
-  obtain ⟨_, _, hall_nf, hall_mp, _, _, _, _, _, _⟩ := linuxMemRel_unmapNonFrozen_region hreg hrel
+  obtain ⟨_, _, hall_nf, hall_mp, _, _⟩ := linuxMemRel_rawMunmapRegion_props hreg hrel
   have hiff := fun Q => execMmapRel_fixed_iff env (m := m) (os := os) (P := Q)
     (Or.inl hprot) hflags hoff0 hpg hmin hlen_pos hlim hall_nf
   exact (hiff _).mpr ⟨(hiff P).mp hP, fun a ha => execMmapAt_fixed_perm_none_mono hall_mp _ _ _ ha⟩
@@ -3554,7 +5010,7 @@ theorem linuxStep_mmap_fixed_rw_zero_oom (env : LinuxSyscallEnv) {allowOom : Boo
     (by change f.os.oomMode ⊙ none = none; rw [hfos]; rfl)
     (fun _ _ ⟨_, hf⟩ => by rw [hf]; rfl) (fun _ _ ⟨_, hf⟩ => by rw [hf]; rfl)
     fun m os P _ _ hrel hP => ?_
-  obtain ⟨_, _, hall_nf, hall_mp, _, _, _, _, _, _⟩ := linuxMemRel_unmapNonFrozen_region hreg hrel
+  obtain ⟨_, _, hall_nf, hall_mp, _, _⟩ := linuxMemRel_rawMunmapRegion_props hreg hrel
   have hiff := fun Q => execMmapRel_fixed_iff env (m := m) (os := os) (P := Q)
     (Or.inl hprot) hflags hoff0 hpg hmin hlen_pos hlim hall_nf
   exact (hiff _).mpr ⟨(hiff P).mp hP, fun a ha => execMmapAt_fixed_perm_none_mono hall_mp _ _ _ ha⟩

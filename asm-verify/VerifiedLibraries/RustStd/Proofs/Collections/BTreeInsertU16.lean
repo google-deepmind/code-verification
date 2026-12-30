@@ -14,7 +14,6 @@ public import VerifiedLibraries.RustStd.Proofs.Collections.BTreeSetAtoms
 public import VerifiedLibraries.RustStd.Proofs.Collections.BTreeInsertU16Leaf
 
 import ProofLib.Arm64.V5
-import ProofLib.Arm64.IPM
 import VerifiedLibraries.RustStd.Generated.Collections.BTreeInsertU16Decomp
 
 /-!

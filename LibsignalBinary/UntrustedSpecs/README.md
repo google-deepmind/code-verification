@@ -49,7 +49,7 @@ The boundary is enforced mechanically on every PR (no manual discipline required
    `import LibsignalBinary.Proofs.*` is allowed solely for discharging theorem proofs.
 3. **Trusted-base isolation (`check_symbolic_deps.py` Rules 5–6, `check_computational_deps.py`
    Rule 2, `scripts/check_spec_imports.py`, `scripts/TrustedClosure.lean`,
-   `Symbolic/scripts/machine_free_deny.txt`, `Symbolic/scripts/check_refinement_hygiene.sh`)**:
+   `Symbolic/scripts/symbolic_spec_forbidden_modules.txt`, `Symbolic/scripts/check_refinement_hygiene.sh`)**:
    No `*/Specifications/` module, `HEADLINE_ROOTS` closure, `Symbolic/Theorems/` public import, or
    headline theorem statement closure may import or unfold any `LibsignalBinary.UntrustedSpecs.*`
    declaration.

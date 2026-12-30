@@ -24,6 +24,7 @@ import LibsignalBinary.Proofs.Spqr.StatesRecvVDecBase
 import LibsignalBinary.Proofs.Spqr.StatesRecvVDecHelpers3
 import LibsignalBinary.Proofs.Spqr.ChunkedRecvCtBraidAck
 import VerifiedLibraries.MuslRust
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # SPQR v1.6.0 `States::recv` ProofLib V5 Arm 7 `Ct1Sampled` (`StatesRecvVDecArmCt1Sampled`)
@@ -38,6 +39,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Spqr.StatesRecvVDecArmCt1Sampled
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64 (leBytes64 leBytes128 word64OfBytesLE word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
 open AtomSep (

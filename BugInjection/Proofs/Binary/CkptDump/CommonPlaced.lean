@@ -49,10 +49,10 @@ open AsmCore (ExecStatus FdAccessMode FdEntry FdKind FsEntry FsPath LinuxVmMeta 
   SigAction SigAltStack TraceEvent)
 open ProofLib.Core.FastExec (ByteTag ByteTag8 ByteTree Cell DirtyMap FastFs FastMem FastRegion
   MemTagLayer MmapRegion Oct1 Page4096 PartialMemTags R32 RegTag ResolvedAddr VRegTag VmaLayer)
-open ProofLib.Arm64.FastExec (Arm64FastState Arm64PartialFastState DecCache fastFetchDecode
-  fastRunChunkPartial fastRunChunkPartialAvoidPcs fastRunChunkPartialGuarded fastRunExactPartial
-  fastRunPowPartial fastRunPowPartialFrozen fastStep1Partial initElfPartialStateFromRegs
-  tryForkCbzPartial)
+open ProofLib.Arm64.FastExec (Arm64FastState Arm64PartialFastState DecCache PartialExclMon
+  fastFetchDecode fastRunChunkPartial fastRunChunkPartialAvoidPcs fastRunChunkPartialGuarded
+  fastRunExactPartial fastRunPowPartial fastRunPowPartialFrozen fastStep1Partial
+  initElfPartialStateFromRegs tryForkCbzPartial)
 open ProofLib.Arm64.FastExec.Arm64PartialFastState (HookMemWrite HookRegWrite)
 open Symbolic.BugInjection.Disproofs.Impl.CkptMacro (encodeByteTree encodeDirtyCells
   encodeHexChunks encodePartialMemTags encodeR32Bv128 encodeR32Bv64 encodeR32RegTags
@@ -613,6 +613,10 @@ def fmtFdKind : FdKind → String
   | .oPath => ".oPath"
   | .socket sock => s!"(.socket ({reprStr sock}))"
   | .devUrandom => ".devUrandom"
+  | .eventfd efd => s!"(.eventfd ({reprStr efd}))"
+  | .epoll ep => s!"(.epoll ({reprStr ep}))"
+  | .pipeEnd pipeId .read => s!"(.pipeEnd {pipeId} .read)"
+  | .pipeEnd pipeId .write => s!"(.pipeEnd {pipeId} .write)"
   | .custom n => s!"(.custom {n})"
 
 def fmtOptFdEntry : Option FdEntry → String
@@ -741,6 +745,14 @@ def fmtGuardedStatic (gs : List (BitVec 64 × Nat)) : String :=
       s!"      ({fmtBv64Lit a}, {len}) -- layout-bypass: concrete-mutant-trace-checkpoint"
     "[\n" ++ String.intercalate ",\n" rows ++ "\n    ]"
 
+def fmtPartialExclMon : PartialExclMon → String
+  | .cleared => ".cleared"
+  | .unknown => ".unknown"
+  | .active (.static addr) sz =>
+    s!"(.active (.static {fmtBv64Lit addr}) {sz}) -- layout-bypass: concrete-mutant-trace-checkpoint"
+  | .active (.rel id off shadowAddr) sz =>
+    s!"(.active (.rel {id} {fmtBv64Lit off} {fmtBv64Lit shadowAddr}) {sz}) -- layout-bypass: concrete-mutant-trace-checkpoint"
+
 def fmtDirtyCellsExpr (elemIndent closeIndent : String) (dm : DirtyMap Cell)
     (chunkBytes : Nat := 180) : String :=
   match dm with
@@ -820,6 +832,8 @@ def fmtFastStateRecord (fs0 fs : Arm64FastState) (chunkBytes : Nat := 180) :
   let ctEmpty := match fs.ctTrace? with | some [] => true | _ => false
   if !ctEmpty then
     throw "fmtFastStateRecord: non-empty ctTrace? in checkpoint"
+  if fs.cpu != fs0.cpu then
+    throw "fmtFastStateRecord: cpu profile changed in checkpoint"
   let regsExpr :=
     if fs.regs == fs0.regs then "ps0.fs.regs"
     else s!"fastexec_r32_bv64 {leanQuoteStr (encodeR32Bv64 fs.regs)}"
@@ -877,6 +891,7 @@ def fmtFastStateRecord (fs0 fs : Arm64FastState) (chunkBytes : Nat := 180) :
     tpidrLine,
     s!"      dit := {fmtBool fs.dit}",
     s!"      exclFails := {exclStr}",
+    "      cpu := ps0.fs.cpu",
     s!"      status := {fmtExecStatus fs.status}",
     s!"      mem := {memExpr}",
     s!"      fs := {fmtFastFsExpr fs0.fs fs.fs}",
@@ -927,7 +942,10 @@ def fmtMkPartialCkptBody (ps0 ps : Arm64PartialFastState) (chunkBytes : Nat := 1
     s!"    nextMmapId := {ps.nextMmapId}",
     s!"    staticLoEnd := {sloExpr}",
     s!"    staticHiStart := {shiExpr}",
-    s!"    guardedStatic := {fmtGuardedStatic ps.guardedStatic} }"
+    s!"    guardedStatic := {fmtGuardedStatic ps.guardedStatic}",
+    s!"    exclMon := {fmtBool ps.exclMon}",
+    s!"    exclMonState := {fmtPartialExclMon ps.exclMonState}",
+    s!"    cpuExact := {fmtBool ps.cpuExact} }"
   ]
   return (dirtyCount, body)
 

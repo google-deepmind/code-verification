@@ -25,6 +25,7 @@ import GeneratedLean.VDec.ProtoV5VerifySigMultipartDecomp
 import LibsignalBinary.Proofs.Protocol.CryptoHmacInit
 import LibsignalBinary.Specifications.CryptoGames.AEAD.HMACDefs
 import LibsignalBinary.Specifications.CryptoGames.Hash.Sha512
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `PublicKey::verify_signature` & Multipart Entry (`Protocol.CoreVerify2`)
@@ -48,6 +49,7 @@ export LibsignalBinary.Proofs.Protocol.CoreVerify2a (
   publicKeyVerifySigPure_eq_realModelPrims publicKeyVerifySigSpec
 )
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
@@ -853,8 +855,8 @@ private theorem verify_sig_mp_b15
     rw [h800_uninit]
     apply bupd_demote_and_frame h832_len128 ⟨rfl, rfl, rfl, rfl, hRepNeg, by simpa [hVec] using hh_mod.2,
       by simpa [sRedVec] using hs_mod.2, h768_32, h400_al, h400_160, h1008_32, h800_al, h800_160⟩
-    · sep_cancel; exact Entails.rfl
-    · sep_cancel; exact Entails.rfl
+    · sep_cancel
+    · sep_cancel
   -- Unpack existential ptR from dsmb postcondition
   dsimp only [edDsmbRelCallSpec, setSretArgs, List.getD, List.getElem?_cons_zero,
     List.getElem?_cons_succ, Option.getD_some]
@@ -868,8 +870,8 @@ private theorem verify_sig_mp_b15
     (xs := [ab 0 + 800#64]) (hNone := rfl) hcall_cmp rfl rfl
   · dsimp only [edCompressRelCallSpec, setSretArgs, List.getD, List.getElem?_cons_zero, Option.getD_some]
     apply bupd_demote_and_frame hsRed_len ⟨rfl, rfl, hRepR, h800_al, h800_160, h1008_32⟩
-    · sep_cancel; exact Entails.rfl
-    · sep_cancel; exact Entails.rfl
+    · sep_cancel
+    · sep_cancel
   dsimp only [edCompressRelCallSpec, setSretArgs, List.getD, List.getElem?_cons_zero, Option.getD_some]
   prog_steps_block
   -- Split sigPtr for ctEq32 (ab 0 + 1008, sigPtr)
@@ -886,7 +888,7 @@ private theorem verify_sig_mp_b15
   · dsimp only [ctEq32Spec, setGprArgs, List.getD, List.getElem?_cons_zero,
       List.getElem?_cons_succ, Option.getD_some]
     apply ret_pure_frame ⟨rfl, rfl, hR_len, hcapR_len, h1008_32, hsig_32_bnd⟩
-    sep_cancel; exact Entails.rfl
+    sep_cancel
   intro ctRet
   dsimp only [ctEq32Spec, setGprArgs, setGprRet, List.getD, List.getElem?_cons_zero,
     List.getElem?_cons_succ, Option.getD_some]
@@ -911,7 +913,7 @@ private theorem verify_sig_mp_b15
     dsimp only [Rpt, hVec, sRedVec, hNat, sNat, data, sClamped]
     simp only [List.Vector.toList_mk]
     rw [hh_mod.1, hs_mod.1]
-  rw [hpure_eq, sepConj_assoc]
+  rw [hpure_eq]; simp only [sepConj_assoc]
   ipm enter
   ipm goal split
   · rw [hct]; exact ct_eq_v5_ret_to_bool (encodeEd Rpt == sigBs.take 32)
@@ -1096,7 +1098,7 @@ private theorem verify_sig_mp_b14
       List.getElem?_cons_succ, Option.getD_some]
     apply ret_pure_frame ⟨rfl, rfl, rfl, by decide +kernel, by decide +kernel, hfblk_len, h928_al, h928_64,
       by rw [hfblk_len]; exact h1008_128⟩
-    sep_cancel; exact Entails.rfl
+    sep_cancel
   dsimp only [sha512CompressBlocksCallSpec, setGprArgs, List.getD, List.getElem?_cons_zero,
     List.getElem?_cons_succ, Option.getD_some]
   set stFin := sha512FinalizeState stMid rem data.length
@@ -1194,7 +1196,7 @@ private theorem verify_sig_mp_b14
     (xs := [ab 0 + 1008#64]) (hNone := rfl) hcall_sw rfl rfl
   · dsimp only [scalarWideVecCallSpec, setSretArgs, List.getD, List.getElem?_cons_zero, Option.getD_some]
     apply ret_pure_frame ⟨rfl, rfl, h1008_64, h768_32⟩
-    sep_cancel; exact Entails.rfl
+    sep_cancel
   dsimp only [scalarWideVecCallSpec, setSretArgs, List.getD, List.getElem?_cons_zero, Option.getD_some]
   -- Next in B14: load sig[32..48] and sig[47..63] from sigPtr, build sClamped at ab 0 + 800..832
   have hsig_32_split : ptsTo sigPtr dqSig sigBs =
@@ -1295,8 +1297,8 @@ private theorem verify_sig_mp_b14
     (xs := [ab 0 + 800#64]) (hNone := rfl) hcall_sm rfl rfl
   · dsimp only [scalarModVecCallSpec, setSretArgs, List.getD, List.getElem?_cons_zero, Option.getD_some]
     apply bupd_demote_and_frame hdig_t32_len ⟨rfl, rfl, h800_32, h1008_32⟩
-    · sep_cancel; exact Entails.rfl
-    · sep_cancel; exact Entails.rfl
+    · sep_cancel
+    · sep_cancel
   dsimp only [scalarModVecCallSpec, setSretArgs, List.getD, List.getElem?_cons_zero, Option.getD_some]
   -- Jump to B15 -> delegate to `verify_sig_mp_b15`!
   prog_steps_block 2
@@ -1406,7 +1408,7 @@ private theorem verify_sig_mp_b12
   prog_steps_block 1
   -- Materialize the uninitialized tail `[560 + rem.length .. 687)` into `bufTail`
   apply elim_uninit_wpOps_load (uAddr := ab 0 + 560#64 + BitVec.ofNat 64 rem.length) (uLen := 127 - rem.length)
-  · sep_cancel; exact Entails.rfl
+  · sep_cancel
   intro bufTail hbtLen
   set buf128 := rem ++ bufTail ++ [BitVec.ofNat 8 rem.length]
   have hbuf128_len : buf128.length = 128 := by simp [buf128, hbtLen]; omega
@@ -1532,8 +1534,8 @@ private theorem verify_sig_mp_b12
       List.getElem?_cons_succ, Option.getD_some]
     rw [h127_toNat]
     apply bupd_demote_and_frame hrest_len hpad_bnd
-    · sep_cancel; exact Entails.rfl
-    · sep_cancel; exact Entails.rfl
+    · sep_cancel
+    · sep_cancel
   intro msRet
   dsimp only [memsetUninitSpec, setGprArgs, setGprRet, List.getD, List.getElem?_cons_zero,
     List.getElem?_cons_succ, Option.getD_some]
@@ -1630,14 +1632,14 @@ private theorem verify_sig_mp_b12
         List.getElem?_cons_succ, Option.getD_some]
       apply ret_pure_frame ⟨rfl, rfl, rfl, by omega, by omega, hpad128_len, h928_al, h928_64,
         by rw [hpad128_len]; exact h1008_128⟩
-      sep_cancel; exact Entails.rfl
+      sep_cancel
     dsimp only [sha512CompressBlocksCallSpec, setGprArgs, List.getD, List.getElem?_cons_zero,
       List.getElem?_cons_succ, Option.getD_some]
     rw [chunks128_one hpad128_len, List.foldl_cons, List.foldl_nil]
     -- Demote [1008..1136) back to ptsToUninit right before the first store .w128 in B13
     prog_steps_block 1
     apply elim_bupd_wpOps_store hpad128_len
-    · sep_cancel; exact Entails.rfl
+    · sep_cancel
     -- Step 7 zero stores + 6 pure batches + wpOps [] + br 14 = 15 steps
     prog_steps_block 15
     conv_lhs => simp only [ptsTo_encodeLE_w128]
@@ -1793,7 +1795,7 @@ private theorem verify_sig_mp_b11
       List.getElem?_cons_succ, Option.getD_some]
     rw [hrem_toNat]
     apply ret_pure_frame ⟨rfl, h560_rem, hsrc_rem⟩
-    sep_cancel; exact Entails.rfl
+    sep_cancel
   intro mcRet
   dsimp only [memcpyUninitSpec, setGprArgs, setGprRet, List.getD, List.getElem?_cons_zero,
     List.getElem?_cons_succ, Option.getD_some]
@@ -1880,7 +1882,7 @@ private theorem verify_sig_mp_b3
     simp [AtomSep.Pure.leBytes64_length, hpt_len]
   sep_rw [h800_168_join]
   apply elim_bupd_wpOps_store h800_168_len
-  · sep_cancel; exact Entails.rfl
+  · sep_cancel
   have h800_352_join : (ptsToUninit (ab 0 + 800#64) 168 ∗ ptsToUninit (ab 0 + 968#64) 184) =
       ptsToUninit (ab 0 + 800#64) 352 := by
     have h := ptsToUninit_add (addr := ab 0 + 800#64) (m := 168) (n := 184) (by omega)
@@ -1905,7 +1907,7 @@ private theorem verify_sig_mp_b3
     (xs := [ab 0 + 208#64]) (hNone := rfl) hcall_neg rfl rfl
   · dsimp only [edNegRelCallSpec, setSretArgs, List.getD, List.getElem?_cons_zero, Option.getD_some]
     apply ret_pure_frame ⟨rfl, rfl, hRepA, h208_al, h208_160, h400_al, h400_160⟩
-    sep_cancel; exact Entails.rfl
+    sep_cancel
   dsimp only [edNegRelCallSpec, setSretArgs, List.getD, List.getElem?_cons_zero, Option.getD_some]
   ipm enter as [[h208_u, exists ptNeg, [pure hRepNeg, hptNeg]], hrest_neg]
   ipm exit
@@ -2006,7 +2008,7 @@ private theorem verify_sig_mp_b3
         List.getElem?_cons_succ, Option.getD_some]
       rw [hmsg_len_toNat]
       apply ret_pure_frame ⟨rfl, h624_bnd, hmsg_bnd⟩
-      sep_cancel; exact Entails.rfl
+      sep_cancel
     intro mcRet
     dsimp only [memcpyUninitSpec, setGprArgs, setGprRet, List.getD, List.getElem?_cons_zero,
       List.getElem?_cons_succ, Option.getD_some]
@@ -2077,8 +2079,8 @@ private theorem verify_sig_mp_b3
       unfold ptsToU8
       apply bupd_demote_and_frame (a := ab 0 + 687#64) (bs := [64#8]) (n := 1) rfl
         ⟨by simp [hm_ge64], h624_64, hmsg_64⟩
-      · sep_cancel; exact Entails.rfl
-      · sep_cancel; exact Entails.rfl
+      · sep_cancel
+      · sep_cancel
     intro mc1
     dsimp only [memcpyUninitSpec, setGprArgs, setGprRet, List.getD, List.getElem?_cons_zero,
       List.getElem?_cons_succ, Option.getD_some]
@@ -2108,7 +2110,7 @@ private theorem verify_sig_mp_b3
         List.getElem?_cons_succ, Option.getD_some]
       apply ret_pure_frame ⟨rfl, rfl, rfl, by omega, by omega, hblk0_len, h688_al, h688_64,
         by rw [hblk0_len]; exact h560_128⟩
-      sep_cancel; exact Entails.rfl
+      sep_cancel
     dsimp only [sha512CompressBlocksCallSpec, setGprArgs, List.getD, List.getElem?_cons_zero,
       List.getElem?_cons_succ, Option.getD_some]
     rw [chunks128_one hblk0_len, List.foldl_cons, List.foldl_nil]
@@ -2116,7 +2118,7 @@ private theorem verify_sig_mp_b3
     -- Demote blk0 at ab 0 + 560..688 to ptsToUninit 127 + ptsToUninit 1 right before store .w8 0#8 at 687
     prog_steps_block 1
     apply elim_bupd_wpOps_store hblk0_len
-    · sep_cancel; exact Entails.rfl
+    · sep_cancel
     have h560_127_1 : ptsToUninit (ab 0 + 560#64) 128 =
         (ptsToUninit (ab 0 + 560#64) 127 ∗ ptsToUninit (ab 0 + 687#64) 1) := by
       have h := ptsToUninit_add (addr := ab 0 + 560#64) (m := 127) (n := 1) (by omega)
@@ -2191,7 +2193,7 @@ private theorem verify_sig_mp_b3
           List.getElem?_cons_succ, Option.getD_some]
         apply ret_pure_frame ⟨rfl, rfl, rfl, hnb_pos, by dsimp only [nb]; omega, hmid_len,
           h688_al, h688_64, hmid_bnd⟩
-        sep_cancel; exact Entails.rfl
+        sep_cancel
       dsimp only [sha512CompressBlocksCallSpec, setGprArgs, List.getD, List.getElem?_cons_zero,
         List.getElem?_cons_succ, Option.getD_some]
       sep_rw [← hdrop_split]
@@ -2497,7 +2499,7 @@ theorem public_key_verify_sig_multipart1_atom_ok
       · dsimp only [montToEdRelCallSpec, setSretArgs, List.getD, List.getElem?_cons_zero,
           List.getElem?_cons_succ, Option.getD_some]
         apply ret_pure_frame ⟨rfl, hsign_tr, hsign_le1, rfl, h16_bnd, h800_al, h800_168⟩
-        sep_cancel; exact Entails.rfl
+        sep_cancel
       dsimp only [montToEdRelCallSpec, setSretArgs, List.getD, List.getElem?_cons_zero,
         List.getElem?_cons_succ, Option.getD_some]
       cases hlift : montLiftEd pk.bytes (sigBs.getD 63 0#8 >>> 7) with
@@ -2563,7 +2565,7 @@ theorem public_key_verify_sig_multipart1_atom_ok
           (xs := [ab 0 + 48#64]) (hNone := rfl) hcall_cmp rfl rfl
         · dsimp only [edCompressRelCallSpec, setSretArgs, List.getD, List.getElem?_cons_zero, Option.getD_some]
           apply ret_pure_frame ⟨rfl, rfl, hRepA, h48_al, h48_160, h368_32⟩
-          sep_cancel; exact Entails.rfl
+          sep_cancel
         dsimp only [edCompressRelCallSpec, setSretArgs, List.getD, List.getElem?_cons_zero, Option.getD_some]
         -- Step B2 comparison: clamped = trunc32 (zext64 b63) &&& 127#32; check 32 ≤ clamped
         prog_steps_block

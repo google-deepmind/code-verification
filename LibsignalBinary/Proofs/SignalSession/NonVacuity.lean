@@ -11,8 +11,6 @@ module
 
 public import LibsignalBinary.Specifications.SignalSession.PqDir
 public import LibsignalBinary.UntrustedSpecs.SignalSession.PqSessionDefs
-import all Init.Data.Repr
-import all Init.Data.String.Defs
 public import LibsignalBinary.Proofs.CryptoGames.Ratchet.LibsignalSessionSMProofDefs
 public import LibsignalBinary.Proofs.SpecLemmas.SignalSession.SmDirProofDefs
 
@@ -49,6 +47,19 @@ theorem wfPq_emptyParty (W : PEParams)
   · simp [emptyParty]
   · simp [emptyParty]
 
+private theorem byteArray_loop_len (bs : ByteArray) (i : Nat) (r : List UInt8) (hi : i ≤ bs.size) :
+    (ByteArray.toList.loop bs i r).length = bs.size - i + r.length := by
+  unfold ByteArray.toList.loop
+  split
+  · next hlt =>
+    have ih := byteArray_loop_len bs (i + 1) (bs.get! i :: r) (by omega)
+    simp only [List.length_cons] at ih
+    omega
+  · next hge =>
+    simp only [List.length_reverse]
+    omega
+termination_by bs.size - i
+
 /-- The empty party's three files (`address` 38 B, `identity-key-pair` 69 B, `registration-id`
 4 B) are at most `fileCapBytes` (`2^21` B), for every `W`. -/
 theorem encodeDir_emptyParty_lt (W : PEParams) :
@@ -57,7 +68,19 @@ theorem encodeDir_emptyParty_lt (W : PEParams) :
   simp only [encodeDir, emptyParty, List.map, List.flatten, List.append_nil,
     List.mem_cons, List.not_mem_nil, or_false] at hf
   rcases hf with rfl | rfl | rfl
-  · decide +kernel
+  · have h1 : ∀ s : String, (textBytes s).length = s.utf8ByteSize := fun s => by
+      unfold textBytes CryptoVerification.LibsignalTripleRatchetRepr.utf8 ByteArray.toList
+      rw [List.length_map, byteArray_loop_len _ 0 [] (Nat.zero_le _), String.toUTF8_eq_toByteArray]
+      simp [String.size_toByteArray]
+    have hn : (partyAddressName .A).utf8ByteSize ≤ 64 := by decide
+    have hd : ".".utf8ByteSize = 1 := by decide
+    have ht1 : toString (1 : Nat) = String.singleton (Nat.digitChar 1) := Nat.repr_of_lt (by omega)
+    have hc := Char.utf8Size_le_four (Nat.digitChar 1)
+    dsimp only
+    rw [h1]
+    simp only [Address.text, partyAddress, ht1, String.utf8ByteSize_append,
+      String.utf8ByteSize_singleton, fileCapBytes]
+    omega
   · simp [RecordCodecs.IdentityKeyPairStructure.encode, RecordCodecs.encodeProto3BytesField,
       encodeBytesField, encodeKey, WireType.toNat, encodeVarint, djbKey]
     decide

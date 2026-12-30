@@ -11,6 +11,7 @@ module
 
 public import Equivalence.Spec.Refinement
 public import Equivalence.Testing.PilotElfKit
+public import ProofLib.Arm64.Process.MtCompat
 
 import Equivalence.Proofs.BatchEquiv
 import ProofLib.Arm64.Process.ElfInit
@@ -171,26 +172,38 @@ private theorem srt_pure {done : State → List Effect → Prop} {s s1 : State} 
     (hicache : ∀ a, s.icache a = .synced := by
       first
       | (intro _; rfl)
-      | assumption
-      | (apply _root_.AtomSep.loadState_icache_of_eq; assumption; rfl)) :
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl))
+    (hmov : s.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl))
+    (hdet : execInstCore inst s = .det (execInstPure inst s) := by rfl) :
     StepReachesTrace Program.pureMem done s tr := by
   have hiff : ∀ s', Step Program.pureMem s s' ↔ s' = s1 := fun s' => by
-    rw [step_pure_iff hrun hfetch hnotSvc hicache, heq]
+    rw [step_pure_iff hrun hfetch hnotSvc hicache hmov hdet, heq]
   exact StepReachesTrace.step hrun ⟨s1, (hiff s1).mpr rfl⟩
     (fun s' hs => (hiff s').mp hs ▸ hnext)
 
 private theorem srt_svc {done : State → List Effect → Prop} {s s1 : State} {tr : List Effect}
     (hrun : s.status = .Running)
     (hiff : ∀ s', Step Program.pureMem s s' ↔
-      ∃ sve' : SveState, sve'.vlLen = s.sve.vlLen ∧ s' = { s1 with sve := sve' })
-    (hnext : ∀ sve' : SveState, sve'.vlLen = s.sve.vlLen →
+      ∃ sve' : SveState, sve'.vlLen = s.sve.vlLen ∧ sve'.pendingMovprfx = none ∧
+        s' = { s1 with sve := sve' })
+    (hnext : ∀ sve' : SveState, sve'.vlLen = s.sve.vlLen → sve'.pendingMovprfx = none →
       StepReachesTrace Program.pureMem done { s1 with sve := sve' }
-        (tr ++ stepEffects Program.pureMem s { s1 with sve := sve' })) :
+        (tr ++ stepEffects Program.pureMem s { s1 with sve := sve' }))
+    (hmov : s.sve.pendingMovprfx = none := by
+      first
+      | rfl
+      | (with_reducible assumption)
+      | (apply _root_.AtomSep.loadState_pendingMovprfx_of_eq; (with_reducible assumption); rfl)) :
     StepReachesTrace Program.pureMem done s tr :=
-  StepReachesTrace.step hrun ⟨{ s1 with sve := s.sve }, (hiff _).mpr ⟨s.sve, rfl, rfl⟩⟩
+  StepReachesTrace.step hrun ⟨{ s1 with sve := s.sve }, (hiff _).mpr ⟨s.sve, rfl, hmov, rfl⟩⟩
     (fun s' hs => by
-      obtain ⟨sve', hvl, rfl⟩ := (hiff s').mp hs
-      exact hnext sve' hvl)
+      obtain ⟨sve', hvl, hmp', rfl⟩ := (hiff s').mp hs
+      exact hnext sve' hvl hmp')
 
 private theorem pilotRx_write8_buf {img : ElfImage} {m : Memory}
     (hRx : PilotRxLoaded img m) (b : BitVec 8) :
@@ -259,13 +272,12 @@ private theorem batchPost_of_exited_writeA (inputs : ProcessInputs) (s : State)
 
 private theorem batchElfA_runsTo_general (pre : ProcessInputs → Prop) (oom : ProcessInputs → State → Prop)
     (hValid : ∀ i, pre i → i.Valid) :
-    ElfRunsTo batchElfA pre batchPost oom Program.pureMem := by
+    SingleElfRunsTo batchElfA pre batchPost oom Program.pureMem := by
   obtain ⟨imgA, parsedA⟩ := batchParsed_of_ok batchSpecOkA
-  unfold ElfRunsTo AsmCore.Process.ElfRunsTo
-  dsimp only [arm64Machine]
-  refine ⟨imgA, parsedA.hParse, fun inputs hpre => ?_⟩
+  unfold SingleElfRunsTo
+  refine ⟨imgA, parsedA.hParse, fun cpu _ inputs hpre _ => ?_⟩
   obtain ⟨s0, hload, hrun0, hpc0, _, _, _, hfs0, htr0, hmem0, _⟩ :=
-    pilot_load_ok parsedA.hWf parsedA.hBrkLe (hValid inputs hpre)
+    pilot_load_ok parsedA.hWf parsedA.hBrkLe (hValid inputs hpre) cpu
   refine ⟨s0, hload, ?_⟩
   have hRx0 : PilotRxLoaded imgA s0.mem := fun a _ hHi =>
     hmem0 a (by unfold STACK_BASE_MIN; omega)
@@ -295,9 +307,9 @@ private theorem batchElfA_runsTo_general (pre : ProcessInputs → Prop) (oom : P
     (by rw [exec_strb_imm s2 (.gpr 3#5) (.gpr 1#5) 0#64 (by decide) hwr2,
             hx1_2, hx3_2, BitVec.add_zero]) ?_
   -- Step 3: movz x0, #1
-  let s3 := (s2.setMem (s0.mem.write8 pilotBufAddr 0x41#8)).advancePC
+  let s3 := (s2.storeMem (s0.mem.write8 pilotBufAddr 0x41#8)).advancePC
   have hRx3 : PilotRxLoaded imgA s3.mem := pilotRx_write8_buf hRx0 0x41#8
-  have hpc3 : s3.pc = 0x40010c#64 := by rw [pc_setMem_adv, hpc2]; decide
+  have hpc3 : s3.pc = 0x40010c#64 := by rw [pc_storeMem_adv, hpc2]; decide
   refine srt_pure hrun0 (parsedA.fetch hRx3 hpc3 3 rfl) (by decide)
     (exec_movz_x_eq s3 (.gpr 0#5) 1#16 0 1#64 (by decide)) ?_
   -- Step 4: movz x2, #1
@@ -329,7 +341,7 @@ private theorem batchElfA_runsTo_general (pre : ProcessInputs → Prop) (oom : P
   refine srt_svc hrun0 (fun s' => step_write_stdout_iff hrun0 (parsedA.fetch hRx3 hpc6 6 rfl)
     hx8_6 hx0_6 hx1_6 hx2_6 (by omega) (by decide)
     (by have : pilotBufAddr.toNat = 0x410000 := rfl; unfold USER_VA_LIMIT; omega)
-    hread6 hopen6) fun sve' _ => ?_
+    hread6 hopen6) fun sve' _ hmov7 => ?_
   -- Step 7: movz x0, #0
   let s7 := { wrapSvcState s6 (applySyscallResult s6
     (.retVal s6.mem (s6.os.appendTrace (TraceEvent.ofBytes .stdout (s6.mem.readBytes pilotBufAddr 1))) 1#64)) with
@@ -342,12 +354,12 @@ private theorem batchElfA_runsTo_general (pre : ProcessInputs → Prop) (oom : P
     icache_synced_wrapSvc (AtomSep.loadState_icache_of_eq hload rfl)
       (AtomSep.loadState_icache_of_eq hload rfl)
   refine srt_pure hrun7 (parsedA.fetch hRx7 hpc7 7 rfl) (by decide)
-    (exec_movz_x_eq s7 (.gpr 0#5) 0#16 0 0#64 (by decide)) ?_
+    (exec_movz_x_eq s7 (.gpr 0#5) 0#16 0 0#64 (by decide)) ?_ hic7 hmov7
   -- Step 8: movz x8, #94
   let s8 := (s7.writeReg64 (.gpr 0#5) 0#64).advancePC
   have hpc8 : s8.pc = 0x400120#64 := by rw [pc_writeReg64_adv, hpc7]; decide
   refine srt_pure hrun7 (parsedA.fetch hRx7 hpc8 8 rfl) (by decide)
-    (exec_movz_x_eq s8 (.gpr 8#5) 94#16 0 SYS_EXIT_GROUP (by decide)) ?_
+    (exec_movz_x_eq s8 (.gpr 8#5) 94#16 0 SYS_EXIT_GROUP (by decide)) ?_ hic7 hmov7
   -- Step 9: svc #0 (SYS_exit_group)
   let s9 := (s8.writeReg64 (.gpr 8#5) SYS_EXIT_GROUP).advancePC
   have hpc9 : s9.pc = 0x400124#64 := by rw [pc_writeReg64_adv, hpc8]; decide
@@ -355,8 +367,8 @@ private theorem batchElfA_runsTo_general (pre : ProcessInputs → Prop) (oom : P
     readReg64_writeReg64_eq _ ⟨by decide, by decide⟩ _
   have hx0_9 : s9.readReg64 Reg.x0 = 0#64 := by
     rw [readReg64_writeReg64_ne _ (by decide), readReg64_writeReg64_eq _ ⟨by decide, by decide⟩]
-  refine srt_svc hrun7 (fun s' => step_exitGroup_iff hrun7 (parsedA.fetch hRx7 hpc9 9 rfl) hx8_9 hic7)
-    fun sve'' _ => ?_
+  refine srt_svc hrun7 (fun s' => step_exitGroup_iff hrun7 (parsedA.fetch hRx7 hpc9 9 rfl) hx8_9 hic7 hmov7)
+    (fun sve'' _ _ => ?_) hmov7
   let sf := { wrapSvcState s9 (applySyscallResult s9
     (.halt s9.mem s9.os (.Exited (s9.readReg64 Reg.x0 &&& 0xff#64)))) with sve := sve'' }
   have hex : sf.status = .Exited 0#64 := by
@@ -370,13 +382,12 @@ private theorem batchElfA_runsTo_general (pre : ProcessInputs → Prop) (oom : P
 
 private theorem batchElfB_runsTo_general (pre : ProcessInputs → Prop) (oom : ProcessInputs → State → Prop)
     (hValid : ∀ i, pre i → i.Valid) :
-    ElfRunsTo batchElfB pre batchPost oom Program.pureMem := by
+    SingleElfRunsTo batchElfB pre batchPost oom Program.pureMem := by
   obtain ⟨imgB, parsedB⟩ := batchParsed_of_ok batchSpecOkB
-  unfold ElfRunsTo AsmCore.Process.ElfRunsTo
-  dsimp only [arm64Machine]
-  refine ⟨imgB, parsedB.hParse, fun inputs hpre => ?_⟩
+  unfold SingleElfRunsTo
+  refine ⟨imgB, parsedB.hParse, fun cpu _ inputs hpre _ => ?_⟩
   obtain ⟨s0, hload, hrun0, hpc0, _, _, _, hfs0, htr0, hmem0, _⟩ :=
-    pilot_load_ok parsedB.hWf parsedB.hBrkLe (hValid inputs hpre)
+    pilot_load_ok parsedB.hWf parsedB.hBrkLe (hValid inputs hpre) cpu
   refine ⟨s0, hload, ?_⟩
   have hRx0 : PilotRxLoaded imgB s0.mem := fun a _ hHi =>
     hmem0 a (by unfold STACK_BASE_MIN; omega)
@@ -415,9 +426,9 @@ private theorem batchElfB_runsTo_general (pre : ProcessInputs → Prop) (oom : P
     (by rw [exec_strb_imm s3 (.gpr 3#5) (.gpr 1#5) 0#64 (by decide) hwr3,
             hx1_3, hx3_3, BitVec.add_zero]) ?_
   -- Step 4: movz x2, #1
-  let s4 := (s3.setMem (s0.mem.write8 pilotBufAddr 0x41#8)).advancePC
+  let s4 := (s3.storeMem (s0.mem.write8 pilotBufAddr 0x41#8)).advancePC
   have hRx4 : PilotRxLoaded imgB s4.mem := pilotRx_write8_buf hRx0 0x41#8
-  have hpc4 : s4.pc = 0x400110#64 := by rw [pc_setMem_adv, hpc3]; decide
+  have hpc4 : s4.pc = 0x400110#64 := by rw [pc_storeMem_adv, hpc3]; decide
   refine srt_pure hrun0 (parsedB.fetch hRx4 hpc4 4 rfl) (by decide)
     (exec_movz_x_eq s4 (.gpr 2#5) 1#16 0 1#64 (by decide)) ?_
   -- Step 5: movz x0, #1
@@ -449,7 +460,7 @@ private theorem batchElfB_runsTo_general (pre : ProcessInputs → Prop) (oom : P
   refine srt_svc hrun0 (fun s' => step_write_stdout_iff hrun0 (parsedB.fetch hRx4 hpc7 7 rfl)
     hx8_7 hx0_7 hx1_7 hx2_7 (by omega) (by decide)
     (by have : pilotBufAddr.toNat = 0x410000 := rfl; unfold USER_VA_LIMIT; omega)
-    hread7 hopen7) fun sve' _ => ?_
+    hread7 hopen7) fun sve' _ hmov8 => ?_
   -- Step 8: movz x8, #94
   let s8 := { wrapSvcState s7 (applySyscallResult s7
     (.retVal s7.mem (s7.os.appendTrace (TraceEvent.ofBytes .stdout (s7.mem.readBytes pilotBufAddr 1))) 1#64)) with
@@ -462,12 +473,12 @@ private theorem batchElfB_runsTo_general (pre : ProcessInputs → Prop) (oom : P
     icache_synced_wrapSvc (AtomSep.loadState_icache_of_eq hload rfl)
       (AtomSep.loadState_icache_of_eq hload rfl)
   refine srt_pure hrun8 (parsedB.fetch hRx8 hpc8 8 rfl) (by decide)
-    (exec_movz_x_eq s8 (.gpr 8#5) 94#16 0 SYS_EXIT_GROUP (by decide)) ?_
+    (exec_movz_x_eq s8 (.gpr 8#5) 94#16 0 SYS_EXIT_GROUP (by decide)) ?_ hic8 hmov8
   -- Step 9: movz x0, #0
   let s9 := (s8.writeReg64 (.gpr 8#5) SYS_EXIT_GROUP).advancePC
   have hpc9 : s9.pc = 0x400124#64 := by rw [pc_writeReg64_adv, hpc8]; decide
   refine srt_pure hrun8 (parsedB.fetch hRx8 hpc9 9 rfl) (by decide)
-    (exec_movz_x_eq s9 (.gpr 0#5) 0#16 0 0#64 (by decide)) ?_
+    (exec_movz_x_eq s9 (.gpr 0#5) 0#16 0 0#64 (by decide)) ?_ hic8 hmov8
   -- Step 10: svc #0 (SYS_exit_group)
   let s10 := (s9.writeReg64 (.gpr 0#5) 0#64).advancePC
   have hpc10 : s10.pc = 0x400128#64 := by rw [pc_writeReg64_adv, hpc9]; decide
@@ -475,8 +486,8 @@ private theorem batchElfB_runsTo_general (pre : ProcessInputs → Prop) (oom : P
     readReg64_writeReg64_eq _ ⟨by decide, by decide⟩ _
   have hx8_10 : s10.readReg64 Reg.x8 = SYS_EXIT_GROUP := by
     rw [readReg64_writeReg64_ne _ (by decide), readReg64_writeReg64_eq _ ⟨by decide, by decide⟩]
-  refine srt_svc hrun8 (fun s' => step_exitGroup_iff hrun8 (parsedB.fetch hRx8 hpc10 10 rfl) hx8_10 hic8)
-    fun sve'' _ => ?_
+  refine srt_svc hrun8 (fun s' => step_exitGroup_iff hrun8 (parsedB.fetch hRx8 hpc10 10 rfl) hx8_10 hic8 hmov8)
+    (fun sve'' _ _ => ?_) hmov8
   let sf := { wrapSvcState s10 (applySyscallResult s10
     (.halt s10.mem s10.os (.Exited (s10.readReg64 Reg.x0 &&& 0xff#64)))) with sve := sve'' }
   have hex : sf.status = .Exited 0#64 := by
@@ -489,16 +500,16 @@ private theorem batchElfB_runsTo_general (pre : ProcessInputs → Prop) (oom : P
     terminated_of_exited hex, batchPost_of_exited_writeA inputs sf hfsf htrf, trivial⟩)
 
 public theorem batchElfA_elfRunsTo_oomTrue :
-    ElfRunsTo batchElfA ProcessInputs.Valid batchPost (fun _ _ => True) Program.pureMem :=
+    SingleElfRunsTo batchElfA ProcessInputs.Valid batchPost (fun _ _ => True) Program.pureMem :=
   batchElfA_runsTo_general ProcessInputs.Valid (fun _ _ => True) (fun _ h => h)
 
 public theorem batchElfA_elfRunsTo_budgeted :
-    ElfRunsTo batchElfA (fun i => i.Valid ∧ 4096 ≤ i.init.physMemAvail) batchPost
+    SingleElfRunsTo batchElfA (fun i => i.Valid ∧ 4096 ≤ i.init.physMemAvail) batchPost
       (fun _ _ => False) Program.pureMem :=
   batchElfA_runsTo_general _ (fun _ _ => False) (fun _ h => h.1)
 
 public theorem batchElfB_elfRunsTo_budgeted :
-    ElfRunsTo batchElfB (fun i => i.Valid ∧ 8192 ≤ i.init.physMemAvail) batchPost
+    SingleElfRunsTo batchElfB (fun i => i.Valid ∧ 8192 ≤ i.init.physMemAvail) batchPost
       (fun _ _ => False) Program.pureMem :=
   batchElfB_runsTo_general _ (fun _ _ => False) (fun _ h => h.1)
 

@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Upper
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.RustStd.Proofs.CcTable
 public import VerifiedLibraries.RustStd.Generated.Float.Dec2FltParseNumV4
 import ProofLib.Core.V4.L2.Raise

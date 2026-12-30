@@ -9,15 +9,12 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Upper
-public import ProofLib.Core.V4.Tactics
-public import VerifiedLibraries.RustStd.Proofs.CcTable
-public import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltBase
-public import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltV4
 public import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltV4Ops
 public import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltParseV4
 public import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltParseTailV4
+import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltV4
 import VerifiedLibraries.RustStd.Proofs.Pure.Float.Dec2FltDecimalSound
 
 set_option autoImplicit false
@@ -27,7 +24,7 @@ public section
 namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.RustStd.Pure.Float.Dec2Flt
 
 /-! ## Standalone BitVec & Pure Helpers (No Inline `bv_omega` Inside WP Proofs) -/

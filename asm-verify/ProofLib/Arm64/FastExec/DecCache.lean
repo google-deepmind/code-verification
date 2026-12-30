@@ -612,21 +612,55 @@ theorem untagDataAddr_pairAligned {OsExt VmExt : Type} (s : Arm64.CpuState OsExt
   | .system false imm => imm == 0#16
   | _ => false
 
-/-- True when `sysreg` is a modeled readable system register (`Arm64.sysRegReadVal?` returns
-    `some _`), independent of the machine state. -/
+/-- True when `sysreg` is a baseline readable system register (`Arm64.sysRegReadVal?` returns
+    `some _` on every `CpuProfile`, excluding optional `FEAT_DIT` `0x5a15`). -/
 @[expose, inline] def sysRegReadKnown (sysreg : BitVec 15) : Bool :=
   sysreg == 0x5e82#15 || sysreg == 0x5a10#15 || sysreg == 0x5a20#15 ||
-  sysreg == 0x5a21#15 || sysreg == 0x5807#15 || sysreg == 0x5801#15 || sysreg == 0x5a15#15
+  sysreg == 0x5a21#15 || sysreg == 0x5807#15 || sysreg == 0x5801#15
 
-private theorem sysRegReadVal?_isSome (s : Arm64.State) (sysreg : BitVec 15) :
-    (Arm64.sysRegReadVal? s sysreg).isSome = sysRegReadKnown sysreg := by
-  unfold Arm64.sysRegReadVal? sysRegReadKnown
-  cases sysreg == 0x5e82#15 <;> cases sysreg == 0x5a10#15 <;> cases sysreg == 0x5a20#15 <;>
-    cases sysreg == 0x5a21#15 <;> cases sysreg == 0x5807#15 <;> cases sysreg == 0x5801#15 <;>
-    cases sysreg == 0x5a15#15 <;> rfl
+/-- True when `sysreg` is a readable system register on at least one `CpuProfile` (including
+    `FEAT_DIT` `0x5a15`). -/
+@[expose, inline] def sysRegReadEverKnown (sysreg : BitVec 15) : Bool :=
+  sysRegReadKnown sysreg || sysreg == 0x5a15#15
+
+private theorem sysRegReadVal?_isSome_of_known (s : Arm64.State) (sysreg : BitVec 15)
+    (h : sysRegReadKnown sysreg = true) :
+    (Arm64.sysRegReadVal? s sysreg).isSome = true := by
+  unfold Arm64.sysRegReadVal?
+  unfold sysRegReadKnown at h
+  cases h1 : (sysreg == 0x5e82#15) <;> cases h2 : (sysreg == 0x5a10#15) <;>
+    cases h3 : (sysreg == 0x5a20#15) <;> cases h4 : (sysreg == 0x5a21#15) <;>
+    cases h5 : (sysreg == 0x5807#15) <;> cases h6 : (sysreg == 0x5801#15) <;>
+    simp_all
+
+private theorem sysRegReadVal?_isSome_eq_false_of_not_ever (s : Arm64.State) (sysreg : BitVec 15)
+    (h : sysRegReadEverKnown sysreg = false) :
+    (Arm64.sysRegReadVal? s sysreg).isSome = false := by
+  unfold Arm64.sysRegReadVal?
+  unfold sysRegReadEverKnown sysRegReadKnown at h
+  cases h1 : (sysreg == 0x5e82#15) <;> cases h2 : (sysreg == 0x5a10#15) <;>
+    cases h3 : (sysreg == 0x5a20#15) <;> cases h4 : (sysreg == 0x5a21#15) <;>
+    cases h5 : (sysreg == 0x5807#15) <;> cases h6 : (sysreg == 0x5801#15) <;>
+    cases h7 : (sysreg == 0x5a15#15) <;> simp_all
+
+private theorem sysRegWriteKnown_of_baseline (cpu : Arm64.CpuProfile) (sysreg : BitVec 15)
+    (h : Arm64.sysRegWriteKnown Arm64.CpuProfile.baseline sysreg = true) :
+    Arm64.sysRegWriteKnown cpu sysreg = true := by
+  unfold Arm64.sysRegWriteKnown at h ⊢
+  have hd : Arm64.CpuProfile.baseline.dit = false := rfl
+  simp only [hd, Bool.and_false, Bool.or_false] at h
+  simp [h]
+
+private theorem sysRegWriteKnown_false_of_appleM4_false (cpu : Arm64.CpuProfile) (sysreg : BitVec 15)
+    (h : Arm64.sysRegWriteKnown Arm64.CpuProfile.appleM4 sysreg = false) :
+    Arm64.sysRegWriteKnown cpu sysreg = false := by
+  unfold Arm64.sysRegWriteKnown at h ⊢
+  have hd : Arm64.CpuProfile.appleM4.dit = true := rfl
+  simp only [hd, Bool.and_true] at h
+  cases h1 : (sysreg == 0x5a21#15) <;> cases h2 : (sysreg == 0x5a15#15) <;> simp_all
 
 /-- True when `inst` is a non-`SVC #0` instruction whose `Arm64.instEffectsBase`
-    always emits `.varTime`. -/
+    always emits `.varTime` on every `CpuProfile`. -/
 @[expose] def instIsVarTime : Arm64.Instr → Bool
   | .udf .. => true
   | .system isHalt imm => isHalt || imm != 0#16
@@ -635,9 +669,10 @@ private theorem sysRegReadVal?_isSome (s : Arm64.State) (sysreg : BitVec 15) :
   | .simdFabdScalar .. | .simdIntToFpScalar .. | .simdFpToIntScalar ..
   | .simdFmulElem2s .. | .simdFaddpScalar ..
   | .sve .. => true
+  | .hint imm => !Arm64.isPureNopHint imm
   | .fmovGprVec sf ftype rmode opcode _ _ => !Arm64.fmovGprVecIsBitwise sf ftype rmode opcode
   | .sysReg isRead sysreg _ =>
-    !(if isRead then sysRegReadKnown sysreg else Arm64.sysRegWriteKnown sysreg)
+    !(if isRead then sysRegReadEverKnown sysreg else Arm64.sysRegWriteKnown Arm64.CpuProfile.appleM4 sysreg)
   | .simdInsDup q op imm5 imm4 _ _ => !Arm64.simdInsDupIsValid q op imm5 imm4
   | .simdPermute q size _ opcode _ _ => !Arm64.simdPermuteIsValid q size opcode
   | .simdExt q _ imm4 _ _ => !Arm64.simdExtIsValid q imm4
@@ -650,12 +685,30 @@ private theorem sysRegReadVal?_isSome (s : Arm64.State) (sysreg : BitVec 15) :
   | .simdScalar op => Arm64.simdScalarOpTiming op == .varTime
   | _ => false
 
+/-- True when `inst`'s `.varTime` emission depends on `s.cpu` (optional ISA extensions gated on
+    `Arm64.CpuProfile`). -/
+@[expose] def instIsCpuGated : Arm64.Instr → Bool
+  | .msrDitImm .. | .crc32 .. | .aes .. | .cryptoSha2Reg .. | .cryptoSha3Reg ..
+  | .cryptoSha512Reg2 .. | .cryptoSha512Reg3 .. | .cryptoSha3FourReg .. | .cryptoXar ..
+  | .ldapr .. | .cas .. | .casp .. | .atomicRmw .. | .ldapurStlur .. => true
+  | .simdPmull _ is64 .. => is64
+  | .sysReg _ sysreg _ => sysreg == 0x5a15#15
+  | .simdElem op =>
+    match op with
+    | .int _ _ .sqrdmlah .. | .int _ _ .sqrdmlsh .. | .dot .. | .fp _ _ _ .h .. => true
+    | _ => false
+  | _ => false
+
+/-- True when `inst` is `MSR FPCR, <Xt>`, whose `.varTime` emission depends on the runtime
+    value written to `FPCR` (failing closed on unsupported extension bits). -/
+@[expose, inline] def instIsMsrFpcr : Arm64.Instr → Bool
+  | .sysReg false sysreg _ => sysreg == 0x5a20#15
+  | _ => false
+
 /-- True when `inst` is guaranteed to emit zero `.varTime` effects across every state transition
-    (all non-`SVC #0`, non-`.varTime` instructions). Allows fast execution to certify
-    `(AsmCore.ctTrace? (Arm64.stepEffects ...)).isSome = true` with zero `List Effect`
-    allocation. -/
+    and every `CpuProfile`. -/
 @[expose, inline] def instIsNoVarTime (inst : Arm64.Instr) : Bool :=
-  !instIsSvc0 inst && !instIsVarTime inst
+  !instIsSvc0 inst && !instIsVarTime inst && !instIsMsrFpcr inst && !instIsCpuGated inst
 
 /-- True when `inst` is `.varTime`-free (non-`SVC #0`, non-floating-point) and covered by
     Armv8.4-A `FEAT_DIT` (`Arm64.isDitCovered inst = true`), so executing it with `PSTATE.DIT = 1`
@@ -756,85 +809,112 @@ private theorem instEffectsBase_ctEffect_id (s s' : Arm64.State) {inst : Arm64.I
     cases isHalt with
     | true => cases hnvt
     | false =>
-      change (!(imm == 0#16) && !(false || imm != 0#16)) = true at hnvt
+      change (!(imm == 0#16) && !(false || imm != 0#16) && !false && !false) = true at hnvt
       cases h : (imm == 0#16) <;> simp [h, bne] at hnvt
+  | hint imm =>
+    have hv : Arm64.isPureNopHint imm = true := by
+      change (!false && !(!Arm64.isPureNopHint imm) && !false && !false) = true at hnvt
+      simpa using hnvt
+    change ∀ (e : Arm64.Effect), e ∈ (if Arm64.isPureNopHint imm then [] else [.varTime]) → _
+    rw [hv]; exact ctEffect_id_nil
   | fmovGprVec sf ftype rmode opcode _ _ =>
     have hbw : Arm64.fmovGprVecIsBitwise sf ftype rmode opcode = true := by
-      change (!false && !(!Arm64.fmovGprVecIsBitwise sf ftype rmode opcode)) = true at hnvt
+      change (!false && !(!Arm64.fmovGprVecIsBitwise sf ftype rmode opcode) && !false && !false) = true at hnvt
       simpa using hnvt
     change ∀ (e : Arm64.Effect), e ∈ (if Arm64.fmovGprVecIsBitwise sf ftype rmode opcode then [] else [.varTime]) → _
     rw [hbw]; exact ctEffect_id_nil
   | sysReg isRead sysreg rt =>
     cases isRead with
     | true =>
+      have hpair : sysRegReadEverKnown sysreg = true ∧ (sysreg == 0x5a15#15) = false := by
+        change (!false && !(!sysRegReadEverKnown sysreg) && !false && !(sysreg == 0x5a15#15)) = true at hnvt
+        simpa [Bool.and_eq_true] using hnvt
       have hok : sysRegReadKnown sysreg = true := by
-        change (!false && !(!sysRegReadKnown sysreg)) = true at hnvt
-        simpa using hnvt
+        have := hpair.1; unfold sysRegReadEverKnown at this; simp [hpair.2] at this; exact this
       change ∀ (e : Arm64.Effect), e ∈ (if (Arm64.sysRegReadVal? s sysreg).isSome then [] else [.varTime]) → _
-      rw [sysRegReadVal?_isSome, hok]; exact ctEffect_id_nil
+      rw [sysRegReadVal?_isSome_of_known s sysreg hok]; exact ctEffect_id_nil
     | false =>
-      have hok : Arm64.sysRegWriteKnown sysreg = true := by
-        change (!false && !(!Arm64.sysRegWriteKnown sysreg)) = true at hnvt
-        simpa using hnvt
-      change ∀ (e : Arm64.Effect), e ∈ (if Arm64.sysRegWriteKnown sysreg then [] else [.varTime]) → _
-      rw [hok]; exact ctEffect_id_nil
+      have htri : Arm64.sysRegWriteKnown Arm64.CpuProfile.appleM4 sysreg = true ∧
+          (sysreg == 0x5a20#15) = false ∧ (sysreg == 0x5a15#15) = false := by
+        change (!false && !(!Arm64.sysRegWriteKnown Arm64.CpuProfile.appleM4 sysreg) &&
+          !(sysreg == 0x5a20#15) && !(sysreg == 0x5a15#15)) = true at hnvt
+        simp only [Bool.not_false, Bool.true_and, Bool.and_eq_true, Bool.not_eq_true',
+          Bool.not_eq_false'] at hnvt
+        exact ⟨hnvt.1.1, hnvt.1.2, hnvt.2⟩
+      have hbase : Arm64.sysRegWriteKnown Arm64.CpuProfile.baseline sysreg = true := by
+        have := htri.1; unfold Arm64.sysRegWriteKnown at this ⊢; simp [htri.2.2] at this ⊢; exact this
+      have hwk := sysRegWriteKnown_of_baseline s.cpu sysreg hbase
+      change ∀ (e : Arm64.Effect),
+        e ∈ (if sysreg == 0x5a20#15 && ((s.readReg64 rt).truncate 32 &&& Arm64.fpcrUnsupportedExtMask) != 0#32
+             then [.varTime]
+             else if Arm64.sysRegWriteKnown s.cpu sysreg then [] else [.varTime]) → _
+      rw [htri.2.1, hwk]; exact ctEffect_id_nil
   | simdInsDup q op imm5 imm4 _ _ =>
     have hv : Arm64.simdInsDupIsValid q op imm5 imm4 = true := by
-      change (!false && !(!Arm64.simdInsDupIsValid q op imm5 imm4)) = true at hnvt
+      change (!false && !(!Arm64.simdInsDupIsValid q op imm5 imm4) && !false && !false) = true at hnvt
       simpa using hnvt
     change ∀ (e : Arm64.Effect), e ∈ (if Arm64.simdInsDupIsValid q op imm5 imm4 then [] else [.varTime]) → _
     rw [hv]; exact ctEffect_id_nil
   | simdPermute q size _ opcode _ _ =>
     have hv : Arm64.simdPermuteIsValid q size opcode = true := by
-      change (!false && !(!Arm64.simdPermuteIsValid q size opcode)) = true at hnvt
+      change (!false && !(!Arm64.simdPermuteIsValid q size opcode) && !false && !false) = true at hnvt
       simpa using hnvt
     change ∀ (e : Arm64.Effect), e ∈ (if Arm64.simdPermuteIsValid q size opcode then [] else [.varTime]) → _
     rw [hv]; exact ctEffect_id_nil
   | simdExt q _ imm4 _ _ =>
     have hv : Arm64.simdExtIsValid q imm4 = true := by
-      change (!false && !(!Arm64.simdExtIsValid q imm4)) = true at hnvt
+      change (!false && !(!Arm64.simdExtIsValid q imm4) && !false && !false) = true at hnvt
       simpa using hnvt
     change ∀ (e : Arm64.Effect), e ∈ (if Arm64.simdExtIsValid q imm4 then [] else [.varTime]) → _
     rw [hv]; exact ctEffect_id_nil
   | simdImmShift q op immh _ opc _ _ =>
     have hfp : (Arm64.simdImmShiftOpTiming q op immh opc == .varTime) = false := by
-      change (!false && !(Arm64.simdImmShiftOpTiming q op immh opc == .varTime)) = true at hnvt
+      change (!false && !(Arm64.simdImmShiftOpTiming q op immh opc == .varTime) && !false && !false) = true at hnvt
       simpa using hnvt
     change ∀ (e : Arm64.Effect), e ∈ (if Arm64.simdImmShiftOpTiming q op immh opc == .varTime then [.varTime] else []) → _
     rw [hfp]; exact ctEffect_id_nil
   | simdThreeSame q u size _ opc _ _ =>
     have hfp : (Arm64.simdThreeSameOpTiming q u size opc == .varTime) = false := by
-      change (!false && !(Arm64.simdThreeSameOpTiming q u size opc == .varTime)) = true at hnvt
+      change (!false && !(Arm64.simdThreeSameOpTiming q u size opc == .varTime) && !false && !false) = true at hnvt
       simpa using hnvt
     change ∀ (e : Arm64.Effect), e ∈ (if Arm64.simdThreeSameOpTiming q u size opc == .varTime then [.varTime] else []) → _
     rw [hfp]; exact ctEffect_id_nil
   | simdTwoRegMisc q u size opc _ _ =>
     have hfp : (Arm64.simdTwoRegMiscOpTiming q u size opc == .varTime) = false := by
-      change (!false && !(Arm64.simdTwoRegMiscOpTiming q u size opc == .varTime)) = true at hnvt
+      change (!false && !(Arm64.simdTwoRegMiscOpTiming q u size opc == .varTime) && !false && !false) = true at hnvt
       simpa using hnvt
     change ∀ (e : Arm64.Effect), e ∈ (if Arm64.simdTwoRegMiscOpTiming q u size opc == .varTime then [.varTime] else []) → _
     rw [hfp]; exact ctEffect_id_nil
   | simdAcrossLanes q u size opc _ _ =>
     have hfp : (Arm64.simdAcrossLanesOpTiming q u size opc == .varTime) = false := by
-      change (!false && !(Arm64.simdAcrossLanesOpTiming q u size opc == .varTime)) = true at hnvt
+      change (!false && !(Arm64.simdAcrossLanesOpTiming q u size opc == .varTime) && !false && !false) = true at hnvt
       simpa using hnvt
     change ∀ (e : Arm64.Effect), e ∈ (if Arm64.simdAcrossLanesOpTiming q u size opc == .varTime then [.varTime] else []) → _
     rw [hfp]; exact ctEffect_id_nil
   | simdThreeDiff _ _ size _ opc _ _ =>
     have hfp : (Arm64.simdThreeDiffOpTiming size opc == .varTime) = false := by
-      change (!false && !(Arm64.simdThreeDiffOpTiming size opc == .varTime)) = true at hnvt
+      change (!false && !(Arm64.simdThreeDiffOpTiming size opc == .varTime) && !false && !false) = true at hnvt
       simpa using hnvt
     change ∀ (e : Arm64.Effect), e ∈ (if Arm64.simdThreeDiffOpTiming size opc == .varTime then [.varTime] else []) → _
     rw [hfp]; exact ctEffect_id_nil
+  | simdPmull _ is64 _ _ _ =>
+    cases is64 with
+    | true => cases hnvt
+    | false => exact ctEffect_id_nil
   | simdElem op =>
-    have hfp : (Arm64.simdElemOpTiming op == .varTime) = false := by
-      change (!false && !(Arm64.simdElemOpTiming op == .varTime)) = true at hnvt
-      simpa using hnvt
-    change ∀ (e : Arm64.Effect), e ∈ (if Arm64.simdElemOpTiming op == .varTime then [.varTime] else []) → _
-    rw [hfp]; exact ctEffect_id_nil
+    have hpair : (Arm64.simdElemOpTiming op == .varTime) = false ∧ instIsCpuGated (.simdElem op) = false := by
+      change (!false && !(Arm64.simdElemOpTiming op == .varTime) && !false && !instIsCpuGated (.simdElem op)) = true at hnvt
+      simpa [Bool.and_eq_true] using hnvt
+    have hng := hpair.2
+    dsimp only [Arm64.instEffectsBase]
+    rw [hpair.1]
+    cases op with
+    | int _ _ op' _ _ _ _ _ => cases op' <;> simp [instIsCpuGated] at hng ⊢ <;> exact ctEffect_id_nil
+    | dot _ _ _ _ _ _ => simp [instIsCpuGated] at hng
+    | fp _ _ _ es _ _ _ _ => cases es <;> simp [instIsCpuGated] at hng ⊢ <;> exact ctEffect_id_nil
   | simdScalar op =>
     have hfp : (Arm64.simdScalarOpTiming op == .varTime) = false := by
-      change (!false && !(Arm64.simdScalarOpTiming op == .varTime)) = true at hnvt
+      change (!false && !(Arm64.simdScalarOpTiming op == .varTime) && !false && !false) = true at hnvt
       simpa using hnvt
     change ∀ (e : Arm64.Effect), e ∈ (if Arm64.simdScalarOpTiming op == .varTime then [.varTime] else []) → _
     rw [hfp]; exact ctEffect_id_nil
@@ -882,6 +962,12 @@ theorem ctTrace?_instEffectsBase_eq_none_of_instIsVarTime (s s' : Arm64.State) {
         simpa using hvt
     change AsmCore.ctTrace? (if !isHalt && imm == 0#16 then Arm64.linuxSvcEffects s s' else [.varTime]) = none
     rw [hcond]; rfl
+  | hint imm =>
+    have hv : Arm64.isPureNopHint imm = false := by
+      change (!Arm64.isPureNopHint imm) = true at hvt
+      simpa using hvt
+    change AsmCore.ctTrace? (if Arm64.isPureNopHint imm then [] else [.varTime]) = none
+    rw [hv]; rfl
   | fmovGprVec sf ftype rmode opcode _ _ =>
     have hbw : Arm64.fmovGprVecIsBitwise sf ftype rmode opcode = false := by
       change (!Arm64.fmovGprVecIsBitwise sf ftype rmode opcode) = true at hvt
@@ -891,17 +977,21 @@ theorem ctTrace?_instEffectsBase_eq_none_of_instIsVarTime (s s' : Arm64.State) {
   | sysReg isRead sysreg rt =>
     cases isRead with
     | true =>
-      have hok : sysRegReadKnown sysreg = false := by
-        change (!sysRegReadKnown sysreg) = true at hvt
+      have hok : sysRegReadEverKnown sysreg = false := by
+        change (!sysRegReadEverKnown sysreg) = true at hvt
         simpa using hvt
       change AsmCore.ctTrace? (if (Arm64.sysRegReadVal? s sysreg).isSome then [] else [.varTime]) = none
-      rw [sysRegReadVal?_isSome, hok]; rfl
+      rw [sysRegReadVal?_isSome_eq_false_of_not_ever s sysreg hok]; rfl
     | false =>
-      have hok : Arm64.sysRegWriteKnown sysreg = false := by
-        change (!Arm64.sysRegWriteKnown sysreg) = true at hvt
+      have hok : Arm64.sysRegWriteKnown Arm64.CpuProfile.appleM4 sysreg = false := by
+        change (!Arm64.sysRegWriteKnown Arm64.CpuProfile.appleM4 sysreg) = true at hvt
         simpa using hvt
-      change AsmCore.ctTrace? (if Arm64.sysRegWriteKnown sysreg then [] else [.varTime]) = none
-      rw [hok]; rfl
+      have hwk := sysRegWriteKnown_false_of_appleM4_false s.cpu sysreg hok
+      change AsmCore.ctTrace?
+        (if sysreg == 0x5a20#15 && ((s.readReg64 rt).truncate 32 &&& Arm64.fpcrUnsupportedExtMask) != 0#32
+         then [.varTime]
+         else if Arm64.sysRegWriteKnown s.cpu sysreg then [] else [.varTime]) = none
+      rw [hwk]; split <;> rfl
   | simdInsDup q op imm5 imm4 _ _ =>
     have hv : Arm64.simdInsDupIsValid q op imm5 imm4 = false := by
       change (!Arm64.simdInsDupIsValid q op imm5 imm4) = true at hvt
@@ -954,8 +1044,8 @@ theorem ctTrace?_instEffectsBase_eq_none_of_instIsVarTime (s s' : Arm64.State) {
     have hfp : (Arm64.simdElemOpTiming op == .varTime) = true := by
       change (Arm64.simdElemOpTiming op == .varTime) = true at hvt
       exact hvt
-    change AsmCore.ctTrace? (if Arm64.simdElemOpTiming op == .varTime then [.varTime] else []) = none
-    rw [hfp]; rfl
+    dsimp only [Arm64.instEffectsBase]
+    rw [hfp, Bool.or_true]; rfl
   | simdScalar op =>
     have hfp : (Arm64.simdScalarOpTiming op == .varTime) = true := by
       change (Arm64.simdScalarOpTiming op == .varTime) = true at hvt
@@ -963,17 +1053,20 @@ theorem ctTrace?_instEffectsBase_eq_none_of_instIsVarTime (s s' : Arm64.State) {
     change AsmCore.ctTrace? (if Arm64.simdScalarOpTiming op == .varTime then [.varTime] else []) = none
     rw [hfp]; rfl
   | sve op =>
-    cases op with
-    | ld1Imm kind _ _ _ _ _ _ _ =>
-      cases kind <;> first | rfl | exact ctTrace?_append_varTime _
-    | ld1Reg kind _ _ _ _ _ _ _ =>
-      cases kind <;> first | rfl | exact ctTrace?_append_varTime _
-    | ld1GatherScalarVec _ _ _ firstFault _ _ _ _ _ _ _ =>
-      cases firstFault <;> rfl
-    | ld1GatherVecImm _ _ _ firstFault _ _ _ _ =>
-      cases firstFault <;> rfl
-    | _ =>
-      first | rfl | exact ctTrace?_append_varTime _
+    dsimp only [Arm64.instEffectsBase]
+    split
+    · rfl
+    · cases op with
+      | ld1Imm kind _ _ _ _ _ _ _ =>
+        cases kind <;> first | rfl | exact ctTrace?_append_varTime _
+      | ld1Reg kind _ _ _ _ _ _ _ =>
+        cases kind <;> first | rfl | exact ctTrace?_append_varTime _
+      | ld1GatherScalarVec _ _ _ firstFault _ _ _ _ _ _ _ =>
+        cases firstFault <;> rfl
+      | ld1GatherVecImm _ _ _ firstFault _ _ _ _ =>
+        cases firstFault <;> rfl
+      | _ =>
+        first | rfl | exact ctTrace?_append_varTime _
   | _ =>
     first | rfl | cases hvt
 

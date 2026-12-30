@@ -28,7 +28,7 @@ import ProofLib.Arm64.V4.Upper
 import ProofLib.Core.V4.Tactics
 import ProofLib.Arm64.V5
 import VerifiedLibraries.MuslRust.Generated.GetauxvalDecomp
-import VerifiedLibraries.MuslRust.Proofs.V4.ShallowHelpers
+import LibsignalBinary.Proofs.Common.V4ShallowCompat
 import GeneratedLean.VDec.CryptoV5AesCpuFeat1Decomp
 
 /-!
@@ -76,8 +76,9 @@ open LibsignalBinary.Proofs.LinkBase (LibsignalCliFullPlacement LibsignalCliStat
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeSatisfiesModule)
 open LibsignalBinary.Proofs.Runtime.PanicHookSpec (PanicHookLoadedCtx PanicHookChunk3 PanicHookChunk4)
 open LibsignalBinary.Proofs.Runtime.StartupCli.Defs (transparentAuxvEntries)
-open LibsignalBinary.Proofs.Cli.MainExecStartup (cliMkMallocngGib2OnExit cliMkMallocngGib2)
-open LibsignalBinary.Proofs.Cli.MainExecStartup1 (cliInputs0)
+open LibsignalBinary.Proofs.Cli.MainExecStartup (cliMkMallocngGib2OnExit cliMkMallocngGib2
+  cliMkMallocngGib2OnExit_ctx_to_cpuCrypto)
+open LibsignalBinary.Proofs.Cli.MainExecStartup1 (CliCpuCryptoCtx cliInputs0)
 open LibsignalBinary.Proofs.Cli.LinkBudgets (cliCallocStack cliSpqrSendBudgets)
 open LibsignalBinary.Proofs.Cli.LinkExtSpqrEnv (
   CliNonProtocolLoaded CliNonProtocolNoMlKemLoaded LibsignalCliCoreNoMlKemNoMainLoaded
@@ -191,14 +192,14 @@ private def getauxvalFoundV4Spec (pl : LinkPlacement) (auxvPtr hwval : BitVec 64
 
 private def getauxvalFoundMem (pl : LinkPlacement) (auxvPtr : BitVec 64)
     (pairs : List (BitVec 64 × BitVec 64)) : ProofLib.V4.Shallow.MemState :=
-  VerifiedLibraries.MuslRust.V4.memState2
+  LibsignalBinary.Proofs.Common.V4ShallowCompat.memState2
     ⟨.immut .discarded, ⟨pl.symAddr "__libc" + 8#64, 8⟩⟩ (leBytes64 auxvPtr)
     ⟨.immut .discarded, ⟨auxvPtr, (encodeAuxvPairs pairs).length⟩⟩ (encodeAuxvPairs pairs)
 
 private theorem getauxvalFoundMem_wellSized (pl : LinkPlacement) (auxvPtr : BitVec 64)
     (pairs : List (BitVec 64 × BitVec 64)) :
     (getauxvalFoundMem pl auxvPtr pairs).WellSized := by
-  refine VerifiedLibraries.MuslRust.V4.memStateOfEntries_wellSized _ fun i o bs h => ?_
+  refine LibsignalBinary.Proofs.Common.V4ShallowCompat.memStateOfEntries_wellSized _ fun i o bs h => ?_
   match i with
   | 0 =>
     simp only [List.getElem?_cons_zero, Option.some.injEq, Prod.mk.injEq] at h
@@ -231,7 +232,7 @@ private theorem getauxval_found_hwcap_sym_ok {onExit : ProcessOutcome → Prop} 
     (hbnd : auxvPtr.toNat + ((pre ++ (16#64, hwval) :: suf).length + 1) * 16 ≤ 2 ^ 64) :
     AbiCallOk onExit (pl.symAddr "getauxval") ctx (getauxvalFoundHwcapSpec hwval) := by
   open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges in
-  open VerifiedLibraries.MuslRust.V4 (
+  open LibsignalBinary.Proofs.Common.V4ShallowCompat (
     shallowStateOfSep shallow_interpWorld_sep
     abiCallOk_of_regionLiftTerm_abiSpec_noTpidr_noAllocas
     wpOps_cons_load_world_off_erased regionLiftTerm_loop_erased
@@ -785,6 +786,15 @@ theorem cli_spqrCpuInitDeps_of_nonProtocolNoMlKem {onExit : ProcessOutcome → P
     (hm : ctx ⊢ (cliMkMallocngGib2OnExit onExit (cliStartupPlacement_of_full hfull) sp0 i phdrAddr phnum γ).Ctx) :
     SpqrCpuInitDeps onExit pl ctx (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag
       0x2319fb#64 32 emp emp := by
+  have hcpu_crypto : ctx ⊢ CliCpuCryptoCtx :=
+    Entails.trans hm (cliMkMallocngGib2OnExit_ctx_to_cpuCrypto onExit
+      (cliStartupPlacement_of_full hfull) sp0 i phdrAddr phnum γ)
+  have hlse_cpu : ctx ⊢ VerifiedLibraries.RustStd.lseFlagGuard lseFlag :=
+    Entails.trans hcpu_crypto
+      (Entails.trans (by unfold CliCpuCryptoCtx; sep_frame : CliCpuCryptoCtx ⊢ AtomSep.cpuLse)
+        (VerifiedLibraries.RustStd.lseFlagGuard_of_cpuLse lseFlag))
+  have hpmull : ctx ⊢ AtomSep.cpuPmull :=
+    Entails.trans hcpu_crypto (by unfold CliCpuCryptoCtx; sep_frame)
   have hph := noMlKem_to_panicHook hstat
   have honce : ctx ⊢ CodeAtomLoaded rNvMs0_NtNtNtNtCsiKaSbYLw9fL_3std3sys4sync4once5futexNtB5_4Once4callAtom pl :=
     Entails.trans hph (by dsimp only [PanicHookLoadedCtx, PanicHookChunk3]; sep_frame)
@@ -804,15 +814,16 @@ theorem cli_spqrCpuInitDeps_of_nonProtocolNoMlKem {onExit : ProcessOutcome → P
     ven_cas2 := hfull.spqrFull.ven_once_cas2
     ven_swp := hfull.spqrFull.ven_once_swp
     ven_init := hfull.spqrFull.ven_cpu_init
-    cas_ok := fun rb cap hsp hcap =>
-      Reaches.mono_pre (sepConj_mono hcas_c Entails.rfl)
-        (aarch64_cas4_acq_sym_ok dqLse lseFlag VerifiedLibraries.RustStd.Pure.ONCE_INCOMPLETE
-          hfull.extra.sym_cas4_acq rb cap hsp hcap)
-    swp_ok := fun rb cap hsp hcap =>
-      Reaches.mono_pre (sepConj_mono hswp_c Entails.rfl)
-        (aarch64_swp4_rel_sym_ok dqLse lseFlag VerifiedLibraries.RustStd.Pure.ONCE_RUNNING
-          hfull.extra.sym_swp4_rel rb cap hsp hcap)
+    cas_ok := AbiCallOk.mono_ctx
+      (Entails.trans (Entails.of_eq (pers_dup ctx)) (sepConj_mono hcas_c hlse_cpu))
+      (aarch64_cas4_acq_sym_ok dqLse lseFlag VerifiedLibraries.RustStd.Pure.ONCE_INCOMPLETE
+        hfull.extra.sym_cas4_acq)
+    swp_ok := AbiCallOk.mono_ctx
+      (Entails.trans (Entails.of_eq (pers_dup ctx)) (sepConj_mono hswp_c hlse_cpu))
+      (aarch64_swp4_rel_sym_ok dqLse lseFlag VerifiedLibraries.RustStd.Pure.ONCE_RUNNING
+        hfull.extra.sym_swp4_rel)
     hwcap_ok := cli_getauxval_hwcap_emp_of_nonProtocolNoMlKem hfull i sp0 γ hstat hm
+    pmull_ok := fun _ => hpmull
   }
 
 /-- `CliNonProtocolLoaded` variant of `cli_spqrCpuInitDeps`. -/

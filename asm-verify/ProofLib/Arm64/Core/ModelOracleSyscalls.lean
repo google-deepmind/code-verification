@@ -254,7 +254,7 @@ theorem step_sys_fcntl_getfl_stdio_raw {pc : BitVec 64} {rb : MachineRegs}
           (Iris.BI.emp_sep.mpr.trans (Iris.BI.sep_mono (Iris.BI.pure_intro ⟨hlt, hmsb⟩) .rfl)))
 
 /-- `SYS_fcntl` (`25`) with `cmd = F_GETFL` (`3`) on open interactive `.pipe` `stdin` (`W0 = 0`),
-    preserving `fragStdinInteractive` and returning exact `0#64` in `x0`. -/
+    preserving `fragStdinInteractive` and returning a non-negative 32-bit status flags word in `x0`. -/
 theorem step_sys_fcntl_getfl_stdio_pipe_raw {pc : BitVec 64} {rb : MachineRegs}
     {pos : Nat} {avail : List (BitVec 8)} {queue : List (List (BitVec 8))}
     {kOut kErr : StdioKind} {closed : BitVec 3} {allBytes : Option (List (BitVec 8))}
@@ -265,14 +265,17 @@ theorem step_sys_fcntl_getfl_stdio_pipe_raw {pc : BitVec 64} {rb : MachineRegs}
     RawStepAt4 0xd4000001#32 pc
       iprop(ownFrag (fragRegs rb) ∗
             ownFrag (fragStdinInteractive pos avail queue .pipe kOut kErr closed allBytes))
-      iprop(ownFrag (fragRegs { rb with x0 := 0#64 }) ∗
+      iprop(∃ ret : BitVec 64, ⌜ret.toNat < 2 ^ 31 ∧ (ret.truncate 32).msb = false⌝ ∗
+            ownFrag (fragRegs { rb with x0 := ret }) ∗
             ownFrag (fragStdinInteractive pos avail queue .pipe kOut kErr closed allBytes)) := by
   refine rawStepAt4_of_linuxSyscallStep_eq halign
     (by simp only [ofLinux_fragStdinInteractive, ownFrag_op]; exact .rfl)
     hnr (syscall_standard_det_dispatch rfl fun _ => rfl)
     (linuxStep_fcntl_getfl_stdin_pipe hfd hopen hcmd)
-    (by rintro ret fPost ⟨rfl, rfl⟩
-        simp only [ofLinux_fragStdinInteractive, ownFrag_op]; exact .rfl)
+    (by rintro ret fPost ⟨hlt, hmsb, rfl⟩
+        simp only [ofLinux_fragStdinInteractive, ownFrag_op]
+        exact Iris.BI.exists_intro_trans ret
+          (Iris.BI.emp_sep.mpr.trans (Iris.BI.sep_mono (Iris.BI.pure_intro ⟨hlt, hmsb⟩) .rfl)))
 
 /-- `SYS_fcntl` (`25`) on a negative 32-bit descriptor (`W0 <s 0`), returning `-EBADF` in `x0`. -/
 theorem step_sys_fcntl_neg_ebadf_raw {pc : BitVec 64} {rb : MachineRegs}

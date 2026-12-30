@@ -18,6 +18,7 @@ import LibsignalBinary.Proofs.Runtime.AllocShims
 import ProofLib.Arm64.V5
 import GeneratedLean.VDec.CliV5DirPutStrDecomp
 import GeneratedLean.VDec.CliV5DirGetDecomp
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-! # `libsignal_cli::stores::Dir::put::<&str>` & `Dir::get` Hit (`Cli.StoresDir3`)
 Contracts `dir_put_str_ok` and `dir_get_hit_ok` in [LibsignalBinary](../../../README.md). -/
@@ -74,6 +75,7 @@ open GeneratedLean.VDec.CliV5DirPutStrDecomp (cliDirPutStr_l2 cliDirPutStr_cc cl
   cliDirPutStr_hints cliDirPutStr_lowerSoundWith)
 open GeneratedLean.VDec.CliV5DirGetDecomp (cliDirGet_l2 cliDirGet_cc cliDirGet_ccTable
   cliDirGet_hints cliDirGet_lowerSoundWith)
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 abbrev dirPutStrAtom := rINvMs_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB5_3Dir3putReEB7Atom
 
@@ -1513,7 +1515,7 @@ private theorem dirGet_hit_finish (ab : ProofLib.V4.AllocaId → BitVec 64)
           show elemPtr + 40#64 = (elemPtr + 24#64) + 16#64 by bv_omega]
       exact rustVecU8Own_close_slice m.Block hv24 hvLe hv63 hvNe hvBnd
     have hout_emp : emp ⊢ (ptsTo 1#64 .full [] ∗ VecU8Tail m.Block 0 1#64 .full []) := by
-      rw [ptsTo_nil]; unfold VecU8Tail; simp only [↓reduceIte]; sep_cancel
+      rw [ptsTo_nil]; unfold VecU8Tail; simp only [↓reduceIte, AtomSep.emp_sepConj]; exact Entails.rfl
     refine Entails.trans ?_ (hfin17 1#64 (by decide) (by decide))
     simp only [List.length_nil, optAllocPhysCost, optAllocSlotsCost, ↓reduceIte, Nat.sub_zero]
     sep_rw [hclose]

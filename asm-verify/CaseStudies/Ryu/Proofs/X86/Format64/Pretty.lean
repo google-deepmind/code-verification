@@ -10,16 +10,13 @@ limitations under the License.
 module
 
 public import CaseStudies.Ryu.Proofs.X86.Format64.Common
-public import CaseStudies.Ryu.Proofs.Math.D2DModel
 public import CaseStudies.Ryu.Proofs.Shared.Format64.PrettyLemmas
 
-import CaseStudies.Ryu.Proofs.X86.Format64.PrettySci
-
 /-!
-# Pretty-Printing (`blk 49..102`) of `format64` (`CaseStudies.Ryu.Proofs.X86.Format64.Pretty`)
+# Pretty-Printing (`blk 49..83`) of `format64` (`CaseStudies.Ryu.Proofs.X86.Format64.Pretty`)
 
 Proves the decimal-length cascade (`blk 49..64`) and fixed-point Cases 1–3 (`blk 65..83`),
-dispatching Case 4 (`blk 85..102`) to `PrettySci.pretty_case4_correct`.
+dispatching Case 4 (`blk 85..102`) to a caller-supplied continuation hypothesis `hSci`.
 -/
 
 set_option autoImplicit false
@@ -609,7 +606,6 @@ private theorem pretty_case3_correct {runCfg : X86.RunCfg} {pl : LinkPlacement} 
 
 public section
 
-set_option maxRecDepth 32768 in
 /-- Full pretty-printer correctness (`blk 49..102` → `blk 84`) for finite non-zero `x`. -/
 theorem pretty_correct {runCfg : X86.RunCfg} {pl : LinkPlacement} {ctx : X86.SepProp}
     [X86.SepPersistent ctx] {tls : Option (BitVec 64)} {x p : BitVec 64}
@@ -620,7 +616,22 @@ theorem pretty_correct {runCfg : X86.RunCfg} {pl : LinkPlacement} {ctx : X86.Sep
     (hP : p.toNat + ryuBufferBytes ≤ 2 ^ 64)
     (hd1 : 1 ≤ d) (hd2 : d < 10 ^ 17) (hk1 : -324 ≤ k) (hk2 : k ≤ 308)
     (hD : (vr + upReg.toNat % 2) % 2 ^ 64 = d) (hK : e10 + (removed : Int) = k)
-    (hRender : render64 x = ryuLayout64 sign d k) :
+    (hRender : render64 x = ryuLayout64 sign d k)
+    (hSci : ∀ (junk4 junk3 : BitVec 64),
+      ((decimalLength d : Int) + k < -4 ∨ 16 < (decimalLength d : Int) + k) →
+      (f64Ro pl ∗ f64Stack3 ab (BitVec.ofNat 64 m2) p (BitVec.ofNat 64 sign.toNat) ∗
+        X86.ptsTo p .full (writeSlice buf0 0 (signBytes sign))) ⊢
+        f64Wp runCfg pl ctx tls x p ab 85
+          [.int .w64 (BitVec.ofNat 64 d),
+           .int .w64 junk4,
+           .int .w64 junk3,
+           .int .w64 (BitVec.ofInt 64 ((decimalLength d : Int) + k - 1)),
+           .int .w64 (BitVec.ofNat 64 sign.toNat),
+           .int .w64 junk1,
+           .int .w64 junk2,
+           .int .w64 (BitVec.ofNat 64 (decimalLength d)),
+           .int .w64 p,
+           .int .w64 (BitVec.ofInt 64 ((decimalLength d : Int) + k))]) :
     (f64Ro pl ∗ f64Stack3 ab (BitVec.ofNat 64 m2) p (BitVec.ofNat 64 sign.toNat) ∗
       X86.ptsTo p .full (writeSlice buf0 0 (signBytes sign))) ⊢
       f64Wp runCfg pl ctx tls x p ab 49
@@ -671,8 +682,7 @@ theorem pretty_correct {runCfg : X86.RunCfg} {pl : LinkPlacement} {ctx : X86.Sep
       · have hDec3 : decide ((decimalLength d : Int) + k + 4 < 0 ∨ (5 : Nat) ≤ (decimalLength d : Int) + k + 4) =
             true := decide_eq_true (by omega)
         simp only [hDec3, ↓reduceIte]
-        exact pretty_case4_correct m2 d k _ junk3 junk1 junk2 hBound hBufLen hP hd2 hk1 hk2
-          (by omega) hRender
+        exact hSci _ junk3 (by omega)
   -- Handler for `blk 65` (branch on `k < 0` vs `blk 66` `kk ≥ 17` vs Case 1)
   have hCont65 : ∀ junk3 : BitVec 64,
       (f64Ro pl ∗ f64Stack3 ab (BitVec.ofNat 64 m2) p (BitVec.ofNat 64 sign.toNat) ∗

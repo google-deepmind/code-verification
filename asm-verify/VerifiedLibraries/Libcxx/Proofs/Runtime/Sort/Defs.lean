@@ -12,7 +12,6 @@ module
 public import ProofLib.Arm64.Logic
 public import ProofLib.Arm64.ABI.V2
 public import VerifiedLibraries.Libcxx.Proofs.Pure.Introsort
-import ProofLib.Arm64.IPM
 
 /-!
 # Shared Models & `CallSpec` Contracts for LLVM 22 `libc++` `uint16_t*` Sort & Find
@@ -268,19 +267,17 @@ theorem u16Array_focus_elem (base : BitVec 64) (dq : Dfrac) (xs : List (BitVec 1
       List.append_nil, List.append_assoc]
   rw [hbytes, AtomSep.ptsTo_append (by rw [hlenTake, List.length_append, leBytes16_length, hlenDrop]; omega)]
   rw [hlenTake, AtomSep.ptsTo_append (by rw [leBytes16_length, hlenDrop]; omega)]
-  ipm enter as [hPre, [hElem, hPost]]
-  ipm goal split left [hElem]
-  · ipm goal exact hElem
-  · ipm intro pure v, hElem'
-    have hbytes' : u16ListBytes (xs.set i v) =
-        u16ListBytes (xs.take i) ++ (Arm64.leBytes16 v ++ u16ListBytes (xs.drop (i + 1))) := by
-      rw [u16List_set_decompose xs i v hi, u16ListBytes_append, u16ListBytes_append,
-        u16ListBytes_cons, u16ListBytes_nil, List.append_nil, List.append_assoc]
-    rw [hbytes', AtomSep.ptsTo_append (by rw [hlenTake, List.length_append, leBytes16_length, hlenDrop]; omega)]
-    rw [hlenTake, AtomSep.ptsTo_append (by rw [leBytes16_length, hlenDrop]; omega)]
-    have hLenV : (Arm64.leBytes16 v).length = (Arm64.leBytes16 xs[i]).length := rfl
-    rw [hLenV]
-    ipm frame!
+  refine Entails.trans (Entails.of_eq (sepConj_left_comm _ _ _))
+    (sepConj_mono_right _ (sepForall_intro fun v => sepImp_intro ?_))
+  have hbytes' : u16ListBytes (xs.set i v) =
+      u16ListBytes (xs.take i) ++ (Arm64.leBytes16 v ++ u16ListBytes (xs.drop (i + 1))) := by
+    rw [u16List_set_decompose xs i v hi, u16ListBytes_append, u16ListBytes_append,
+      u16ListBytes_cons, u16ListBytes_nil, List.append_nil, List.append_assoc]
+  rw [hbytes', AtomSep.ptsTo_append (by rw [hlenTake, List.length_append, leBytes16_length, hlenDrop]; omega)]
+  rw [hlenTake, AtomSep.ptsTo_append (by rw [leBytes16_length, hlenDrop]; omega)]
+  have hLenV : (Arm64.leBytes16 v).length = (Arm64.leBytes16 xs[i]).length := rfl
+  rw [hLenV]
+  exact Entails.of_eq (by rw [sepConj_right_comm, sepConj_assoc])
 
 theorem u16Array_split_at (base : BitVec 64) (dq : Dfrac) (xs : List (BitVec 16))
     (k : Nat) (hk : k ≤ xs.length) (hBound : 2 * xs.length ≤ 2 ^ 64) :

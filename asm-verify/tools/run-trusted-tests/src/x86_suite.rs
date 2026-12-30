@@ -334,16 +334,22 @@ pub fn unicorn_differs_from_native(
         return None;
     }
     // Propagate Lean's architectural undefined masks so Unicorn isn't flagged on undef flags/GPRs.
-    let (lean_uf, lean_ug) = match lean {
-        X86Outcome::Ok(o) => (o.undef_flags_mask, o.undef_gpr_mask),
-        _ => (0, 0),
+    let (lean_uf, lean_ug, lean_ug_hi32) = match lean {
+        X86Outcome::Ok(o) => (
+            o.undef_flags_mask,
+            o.undef_gpr_mask,
+            o.undef_gpr_hi32_mask,
+        ),
+        _ => (0, 0, 0),
     };
-    let diffs = diff_x86(
-        native,
-        unicorn,
-        extra_undef_flags | lean_uf,
-        extra_undef_gpr | lean_ug,
-    );
+    let policy = isa_oracle::x86::X86Policy {
+        compare_df: false,
+        extra_undef_flags: extra_undef_flags | lean_uf,
+        extra_undef_gpr: extra_undef_gpr | lean_ug,
+        extra_undef_gpr_hi32: lean_ug_hi32,
+        ..isa_oracle::x86::X86Policy::default()
+    };
+    let diffs = isa_oracle::x86::diff_x86_with_policy(native, unicorn, &policy);
     if diffs.is_empty() {
         return None;
     }
@@ -1044,12 +1050,12 @@ fn add_gp_shift_rotate_cases(cases: &mut Vec<X86TestCase>) {
         }
     }
 
-    // shld / shrd at 16/32/64-bit with imm8 and CL.
+    // shld / shrd at 16/32/64-bit with imm8 and CL (including 16-bit register count > 16, where
+    // Lean marks dst + all 6 status flags undefined per Intel SDM Vol. 2B).
     for &op in &["shld", "shrd"] {
         for &(wtag, dst, src) in &[("16", "ax", "bx"), ("32", "eax", "ebx"), ("64", "rax", "rbx")] {
-            for &cnt in &[0u8, 1, 7, 15, 16, 31, 32, 63] {
-                // For 16-bit shld/shrd, counts > 16 are architecturally undefined on x86-64.
-                if wtag == "16" && cnt > 16 {
+            for &cnt in &[0u8, 1, 7, 15, 16, 17, 23, 31, 32, 63] {
+                if wtag != "16" && matches!(cnt, 17 | 23) {
                     continue;
                 }
                 let mut st = clean_state();
@@ -1498,6 +1504,30 @@ fn add_gp_lock_rep_fs_nop_cases(cases: &mut Vec<X86TestCase>) {
             )
             .with_mem(X86_DATA_BASE + 0x10, 0x0000_0000_0000_2001u64.to_le_bytes().to_vec()),
         );
+
+        // LOCK BTS/BTR/BTC with negative signed memory bit offsets across 16/32/64-bit operands!
+        let mem_window: Vec<u8> = (0u8..64).map(|i| i.wrapping_mul(0x37).wrapping_add(0xa5)).collect();
+        for &(wtag, ptr_ty, bit_reg, bit_off, otag) in &[
+            ("16", "word ptr", "bx", (-1i64) as u64, "neg1"),
+            ("16", "word ptr", "bx", (-17i64) as u64, "neg17"),
+            ("32", "dword ptr", "ebx", (-1i64) as u64, "neg1"),
+            ("32", "dword ptr", "ebx", (-33i64) as u64, "neg33"),
+            ("64", "qword ptr", "rbx", (-1i64) as u64, "neg1"),
+            ("64", "qword ptr", "rbx", (-65i64) as u64, "neg65"),
+        ] {
+            let mut st_neg = clean_state();
+            st_neg.set_gpr(reg::RBX, bit_off);
+            st_neg.set_gpr(reg::RSI, X86_DATA_BASE + 0x40);
+            cases.push(
+                X86TestCase::asm(
+                    "gp_sys",
+                    format!("lock_{op}_{wtag}_mem_{otag}"),
+                    format!("lock {op} {ptr_ty} [rsi], {bit_reg}"),
+                    st_neg,
+                )
+                .with_mem(X86_DATA_BASE + 0x20, mem_window.clone()),
+            );
+        }
     }
 
     // REP string operations: movsb/movsq/stosb/stosq (fwd DF=0, bwd DF=1, rcx=0, single-step, full)
@@ -1771,6 +1801,8 @@ fn add_sse_fp_cases(cases: &mut Vec<X86TestCase>) {
         ("ninf", 0xff80_0000),
         ("qnan", 0x7fc0_0042),
         ("snan", 0x7f80_0013),
+        ("nqnan", 0xffc0_0042),
+        ("nsnan", 0xff80_0013),
     ];
     let f64_vals: &[(&str, u64)] = &[
         ("pzero", 0x0000_0000_0000_0000),
@@ -1787,6 +1819,8 @@ fn add_sse_fp_cases(cases: &mut Vec<X86TestCase>) {
         ("ninf", 0xfff0_0000_0000_0000),
         ("qnan", 0x7ff8_0000_0000_0042),
         ("snan", 0x7ff0_0000_0000_0013),
+        ("nqnan", 0xfff8_0000_0000_0042),
+        ("nsnan", 0xfff0_0000_0000_0013),
     ];
 
     // Critical binary pairs covering all tricky IEEE-754 & x86 min/max/NaN/zero/subnormal cases.
@@ -1819,6 +1853,12 @@ fn add_sse_fp_cases(cases: &mut Vec<X86TestCase>) {
         (13, 2),  // SNaN, +1
         (2, 13),  // +1, SNaN
         (12, 13), // QNaN, SNaN
+        (14, 2),  // -QNaN, +1 (negative QNaN payload & sign preservation!)
+        (2, 14),  // +1, -QNaN
+        (15, 2),  // -SNaN, +1 (negative SNaN quieted with sign+payload preserved!)
+        (2, 15),  // +1, -SNaN
+        (14, 15), // -QNaN, -SNaN
+        (15, 14), // -SNaN, -QNaN
     ];
 
     for &op in &["addss", "subss", "mulss", "divss", "minss", "maxss"] {
@@ -1892,6 +1932,8 @@ fn add_sse_fp_cases(cases: &mut Vec<X86TestCase>) {
         (2, 12),  // QNaN unordered
         (13, 2),  // SNaN unordered
         (12, 12), // QNaN, QNaN
+        (14, 2),  // -QNaN unordered
+        (15, 2),  // -SNaN unordered
     ];
     for &op in &["ucomiss", "comiss"] {
         for &(ia, ib) in cmp_pairs {
@@ -2694,5 +2736,578 @@ void _start(void) {
             "lean prctl_test failed:\n{}",
             String::from_utf8_lossy(&lean.stdout)
         );
+    }
+
+    /// Assert exact `(undef_flags_mask, undef_gpr_mask, undef_gpr_hi32_mask)` returned by
+    /// `LeanX86Oracle` across shifts, rotates, `SHLD`/`SHRD`, `MUL`/`IMUL`/`DIV`/`IDIV`,
+    /// `BT*`, `BSF`/`BSR`, `TZCNT`/`LZCNT`/`POPCNT`, `BMI1`/`BMI2`, and `CMPXCHG`.
+    #[test]
+    fn test_x86_exact_undef_masks() {
+        let repo_root = crate::default_repo_root();
+        let bin = ensure_x86_diff_eval_bin(&repo_root, None).expect("x86_diff_eval bin");
+        let mut lean = LeanX86Oracle::spawn(&bin).expect("spawn LeanX86Oracle");
+        let asm = X86Assembler::discover().expect("discover llvm-mc");
+
+        const MUL_UNDEF: u64 = RFLAGS_SF | RFLAGS_ZF | RFLAGS_AF | RFLAGS_PF;
+        const BT_UNDEF: u64 = RFLAGS_OF | RFLAGS_SF | RFLAGS_AF | RFLAGS_PF;
+        const BSF_UNDEF: u64 = RFLAGS_CF | RFLAGS_OF | RFLAGS_SF | RFLAGS_AF | RFLAGS_PF;
+        const BMI_AF_PF: u64 = RFLAGS_AF | RFLAGS_PF;
+        const BEXTR_UNDEF: u64 = RFLAGS_AF | RFLAGS_SF | RFLAGS_PF;
+
+        struct MaskCase {
+            name: &'static str,
+            asm: &'static str,
+            rax: u64,
+            rbx: u64,
+            rcx: u64,
+            rdx: u64,
+            mem_u32: Option<u32>,
+            exp_flags: u64,
+            exp_gpr: u16,
+            exp_gpr_hi32: u16,
+        }
+
+        let cases: &[MaskCase] = &[
+            // Shifts: cnt=0, 1, 2, >=w
+            MaskCase { name: "shl64_0", asm: "shl rax, 0", rax: 0x1234, rbx: 0, rcx: 0, rdx: 0, mem_u32: None, exp_flags: 0, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "shr32_0", asm: "shr eax, 0", rax: 0x1234, rbx: 0, rcx: 0, rdx: 0, mem_u32: None, exp_flags: 0, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "shl64_1", asm: "shl rax, 1", rax: 0x1234, rbx: 0, rcx: 0, rdx: 0, mem_u32: None, exp_flags: RFLAGS_AF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "shr32_1", asm: "shr eax, 1", rax: 0x1234, rbx: 0, rcx: 0, rdx: 0, mem_u32: None, exp_flags: RFLAGS_AF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "sar32_1", asm: "sar eax, 1", rax: 0x1234, rbx: 0, rcx: 0, rdx: 0, mem_u32: None, exp_flags: RFLAGS_AF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "shl64_2", asm: "shl rax, 2", rax: 0x1234, rbx: 0, rcx: 0, rdx: 0, mem_u32: None, exp_flags: RFLAGS_AF | RFLAGS_OF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "shr32_2", asm: "shr eax, 2", rax: 0x1234, rbx: 0, rcx: 0, rdx: 0, mem_u32: None, exp_flags: RFLAGS_AF | RFLAGS_OF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "sar32_2", asm: "sar eax, 2", rax: 0x1234, rbx: 0, rcx: 0, rdx: 0, mem_u32: None, exp_flags: RFLAGS_AF | RFLAGS_OF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "shl8_8_gew", asm: "shl al, 8", rax: 0x1234, rbx: 0, rcx: 0, rdx: 0, mem_u32: None, exp_flags: RFLAGS_CF | RFLAGS_AF | RFLAGS_OF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "shr16_16_gew", asm: "shr ax, 16", rax: 0x1234, rbx: 0, rcx: 0, rdx: 0, mem_u32: None, exp_flags: RFLAGS_CF | RFLAGS_AF | RFLAGS_OF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "sar8_8_gew", asm: "sar al, 8", rax: 0x80, rbx: 0, rcx: 0, rdx: 0, mem_u32: None, exp_flags: RFLAGS_AF | RFLAGS_OF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            // Rotates: ROL/ROR/RCL/RCR cnt=0, 1, 2
+            MaskCase { name: "rol32_0", asm: "rol eax, 0", rax: 0x1234, rbx: 0, rcx: 0, rdx: 0, mem_u32: None, exp_flags: 0, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "ror64_0", asm: "ror rax, 0", rax: 0x1234, rbx: 0, rcx: 0, rdx: 0, mem_u32: None, exp_flags: 0, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "rcl32_0", asm: "rcl eax, 0", rax: 0x1234, rbx: 0, rcx: 0, rdx: 0, mem_u32: None, exp_flags: 0, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "rcr64_0", asm: "rcr rax, 0", rax: 0x1234, rbx: 0, rcx: 0, rdx: 0, mem_u32: None, exp_flags: 0, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "rol32_1", asm: "rol eax, 1", rax: 0x1234, rbx: 0, rcx: 0, rdx: 0, mem_u32: None, exp_flags: 0, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "ror64_1", asm: "ror rax, 1", rax: 0x1234, rbx: 0, rcx: 0, rdx: 0, mem_u32: None, exp_flags: 0, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "rcl32_1", asm: "rcl eax, 1", rax: 0x1234, rbx: 0, rcx: 0, rdx: 0, mem_u32: None, exp_flags: 0, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "rcr64_1", asm: "rcr rax, 1", rax: 0x1234, rbx: 0, rcx: 0, rdx: 0, mem_u32: None, exp_flags: 0, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "rol32_2", asm: "rol eax, 2", rax: 0x1234, rbx: 0, rcx: 0, rdx: 0, mem_u32: None, exp_flags: RFLAGS_OF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "ror64_2", asm: "ror rax, 2", rax: 0x1234, rbx: 0, rcx: 0, rdx: 0, mem_u32: None, exp_flags: RFLAGS_OF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "rcl32_2", asm: "rcl eax, 2", rax: 0x1234, rbx: 0, rcx: 0, rdx: 0, mem_u32: None, exp_flags: RFLAGS_OF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "rcr64_2", asm: "rcr rax, 2", rax: 0x1234, rbx: 0, rcx: 0, rdx: 0, mem_u32: None, exp_flags: RFLAGS_OF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            // SHLD / SHRD: cnt=0, 1, 2, 17 (16-bit reg > width)
+            MaskCase { name: "shld32_0", asm: "shld eax, ebx, 0", rax: 0x1234, rbx: 0x5678, rcx: 0, rdx: 0, mem_u32: None, exp_flags: 0, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "shrd64_0", asm: "shrd rax, rbx, 0", rax: 0x1234, rbx: 0x5678, rcx: 0, rdx: 0, mem_u32: None, exp_flags: 0, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "shld32_1", asm: "shld eax, ebx, 1", rax: 0x1234, rbx: 0x5678, rcx: 0, rdx: 0, mem_u32: None, exp_flags: RFLAGS_AF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "shrd64_1", asm: "shrd rax, rbx, 1", rax: 0x1234, rbx: 0x5678, rcx: 0, rdx: 0, mem_u32: None, exp_flags: RFLAGS_AF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "shld32_2", asm: "shld eax, ebx, 2", rax: 0x1234, rbx: 0x5678, rcx: 0, rdx: 0, mem_u32: None, exp_flags: RFLAGS_AF | RFLAGS_OF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "shrd64_2", asm: "shrd rax, rbx, 2", rax: 0x1234, rbx: 0x5678, rcx: 0, rdx: 0, mem_u32: None, exp_flags: RFLAGS_AF | RFLAGS_OF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "shld16_17_reg", asm: "shld ax, bx, 17", rax: 0x1234, rbx: 0x5678, rcx: 0, rdx: 0, mem_u32: None, exp_flags: RFLAGS_STATUS_MASK, exp_gpr: 1u16 << reg::RAX, exp_gpr_hi32: 0 },
+            MaskCase { name: "shrd16_17_reg", asm: "shrd ax, bx, 17", rax: 0x1234, rbx: 0x5678, rcx: 0, rdx: 0, mem_u32: None, exp_flags: RFLAGS_STATUS_MASK, exp_gpr: 1u16 << reg::RAX, exp_gpr_hi32: 0 },
+            // MUL / IMUL / DIV / IDIV
+            MaskCase { name: "mul64", asm: "mul rbx", rax: 7, rbx: 9, rcx: 0, rdx: 0, mem_u32: None, exp_flags: MUL_UNDEF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "imul64_1op", asm: "imul rbx", rax: 7, rbx: 9, rcx: 0, rdx: 0, mem_u32: None, exp_flags: MUL_UNDEF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "imul64_2op", asm: "imul rax, rbx", rax: 7, rbx: 9, rcx: 0, rdx: 0, mem_u32: None, exp_flags: MUL_UNDEF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "imul64_3op", asm: "imul rax, rbx, 3", rax: 7, rbx: 9, rcx: 0, rdx: 0, mem_u32: None, exp_flags: MUL_UNDEF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "div64", asm: "div rbx", rax: 100, rbx: 7, rcx: 0, rdx: 0, mem_u32: None, exp_flags: RFLAGS_STATUS_MASK, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "idiv64", asm: "idiv rbx", rax: 100, rbx: 7, rcx: 0, rdx: 0, mem_u32: None, exp_flags: RFLAGS_STATUS_MASK, exp_gpr: 0, exp_gpr_hi32: 0 },
+            // BT / BTS / BTR / BTC
+            MaskCase { name: "bt64", asm: "bt rax, rbx", rax: 0xaa55, rbx: 3, rcx: 0, rdx: 0, mem_u32: None, exp_flags: BT_UNDEF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "bts64", asm: "bts rax, 3", rax: 0xaa55, rbx: 3, rcx: 0, rdx: 0, mem_u32: None, exp_flags: BT_UNDEF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "btr64", asm: "btr rax, 3", rax: 0xaa55, rbx: 3, rcx: 0, rdx: 0, mem_u32: None, exp_flags: BT_UNDEF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "btc64", asm: "btc rax, 3", rax: 0xaa55, rbx: 3, rcx: 0, rdx: 0, mem_u32: None, exp_flags: BT_UNDEF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            // BSF / BSR (16/32/64 src=0 vs nonzero)
+            MaskCase { name: "bsf16_zero", asm: "bsf ax, bx", rax: 0xdead_beef_1111_2222, rbx: 0, rcx: 0, rdx: 0, mem_u32: None, exp_flags: BSF_UNDEF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "bsf16_nz", asm: "bsf ax, bx", rax: 0xdead_beef_1111_2222, rbx: 0x10, rcx: 0, rdx: 0, mem_u32: None, exp_flags: BSF_UNDEF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "bsf32_zero", asm: "bsf eax, ebx", rax: 0xdead_beef_1111_2222, rbx: 0, rcx: 0, rdx: 0, mem_u32: None, exp_flags: BSF_UNDEF, exp_gpr: 0, exp_gpr_hi32: 1u16 << reg::RAX },
+            MaskCase { name: "bsf32_nz", asm: "bsf eax, ebx", rax: 0xdead_beef_1111_2222, rbx: 0x10, rcx: 0, rdx: 0, mem_u32: None, exp_flags: BSF_UNDEF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "bsr32_zero", asm: "bsr eax, ebx", rax: 0xdead_beef_1111_2222, rbx: 0, rcx: 0, rdx: 0, mem_u32: None, exp_flags: BSF_UNDEF, exp_gpr: 0, exp_gpr_hi32: 1u16 << reg::RAX },
+            MaskCase { name: "bsr32_nz", asm: "bsr eax, ebx", rax: 0xdead_beef_1111_2222, rbx: 0x10, rcx: 0, rdx: 0, mem_u32: None, exp_flags: BSF_UNDEF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "bsf64_zero", asm: "bsf rax, rbx", rax: 0xdead_beef_1111_2222, rbx: 0, rcx: 0, rdx: 0, mem_u32: None, exp_flags: BSF_UNDEF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "bsr64_zero", asm: "bsr rax, rbx", rax: 0xdead_beef_1111_2222, rbx: 0, rcx: 0, rdx: 0, mem_u32: None, exp_flags: BSF_UNDEF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            // TZCNT / LZCNT / POPCNT
+            MaskCase { name: "tzcnt64", asm: "tzcnt rax, rbx", rax: 0, rbx: 0x80, rcx: 0, rdx: 0, mem_u32: None, exp_flags: BT_UNDEF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "lzcnt32", asm: "lzcnt eax, ebx", rax: 0, rbx: 0x80, rcx: 0, rdx: 0, mem_u32: None, exp_flags: BT_UNDEF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "popcnt64", asm: "popcnt rax, rbx", rax: 0, rbx: 0x55aa, rcx: 0, rdx: 0, mem_u32: None, exp_flags: 0, exp_gpr: 0, exp_gpr_hi32: 0 },
+            // BMI1 / BMI2
+            MaskCase { name: "andn64", asm: "andn rax, rbx, rcx", rax: 0, rbx: 0x0f, rcx: 0xff, rdx: 0, mem_u32: None, exp_flags: BMI_AF_PF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "bextr64", asm: "bextr rax, rbx, rcx", rax: 0, rbx: 0x1234, rcx: 0x0804, rdx: 0, mem_u32: None, exp_flags: BEXTR_UNDEF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "blsi64", asm: "blsi rax, rbx", rax: 0, rbx: 0x1230, rcx: 0, rdx: 0, mem_u32: None, exp_flags: BMI_AF_PF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "blsmsk64", asm: "blsmsk rax, rbx", rax: 0, rbx: 0x1230, rcx: 0, rdx: 0, mem_u32: None, exp_flags: BMI_AF_PF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "blsr64", asm: "blsr rax, rbx", rax: 0, rbx: 0x1230, rcx: 0, rdx: 0, mem_u32: None, exp_flags: BMI_AF_PF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "bzhi64", asm: "bzhi rax, rbx, rcx", rax: 0, rbx: 0xffff, rcx: 8, rdx: 0, mem_u32: None, exp_flags: BMI_AF_PF, exp_gpr: 0, exp_gpr_hi32: 0 },
+            // CMPXCHG (32-bit reg mismatch vs match, 64-bit reg mismatch, 32-bit mem mismatch)
+            MaskCase { name: "cmpxchg32_reg_mismatch", asm: "cmpxchg ebx, ecx", rax: 0x1111_1111, rbx: 0xdead_beef_2222_2222, rcx: 0x3333_3333, rdx: 0, mem_u32: None, exp_flags: 0, exp_gpr: 0, exp_gpr_hi32: 1u16 << reg::RBX },
+            MaskCase { name: "cmpxchg32_reg_match", asm: "cmpxchg ebx, ecx", rax: 0x2222_2222, rbx: 0xdead_beef_2222_2222, rcx: 0x3333_3333, rdx: 0, mem_u32: None, exp_flags: 0, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "cmpxchg64_reg_mismatch", asm: "cmpxchg rbx, rcx", rax: 0x1111, rbx: 0x2222, rcx: 0x3333, rdx: 0, mem_u32: None, exp_flags: 0, exp_gpr: 0, exp_gpr_hi32: 0 },
+            MaskCase { name: "cmpxchg32_mem_mismatch", asm: "cmpxchg dword ptr [rsi], ecx", rax: 0x1111_1111, rbx: 0, rcx: 0x3333_3333, rdx: 0, mem_u32: Some(0x2222_2222), exp_flags: 0, exp_gpr: 0, exp_gpr_hi32: 0 },
+        ];
+
+        let snips: Vec<String> = cases.iter().map(|c| c.asm.to_string()).collect();
+        let assembled = asm.assemble_batch(&snips).expect("assemble undef mask cases");
+        let inputs: Vec<X86TestInput> = cases
+            .iter()
+            .zip(assembled.iter())
+            .map(|(c, bytes)| {
+                let mut st = clean_state();
+                st.set_gpr(reg::RAX, c.rax);
+                st.set_gpr(reg::RBX, c.rbx);
+                st.set_gpr(reg::RCX, c.rcx);
+                st.set_gpr(reg::RDX, c.rdx);
+                st.set_gpr(reg::RSI, X86_DATA_BASE + 0x10);
+                let mut tc = X86TestCase::bytes("undef_masks", c.name, bytes.clone(), st)
+                    .with_cpu_profile("x86_64_v3_crypto");
+                if let Some(mval) = c.mem_u32 {
+                    tc = tc.with_mem(X86_DATA_BASE + 0x10, mval.to_le_bytes().to_vec());
+                }
+                build_test_input(&tc, bytes.clone())
+            })
+            .collect();
+
+        let outs = lean.run_batch(&inputs);
+        for (c, out) in cases.iter().zip(outs.iter()) {
+            match out {
+                X86Outcome::Ok(step) => {
+                    assert_eq!(
+                        step.undef_flags_mask, c.exp_flags,
+                        "{} (`{}`): undef_flags_mask mismatch (got 0x{:x}, expected 0x{:x})",
+                        c.name, c.asm, step.undef_flags_mask, c.exp_flags
+                    );
+                    assert_eq!(
+                        step.undef_gpr_mask, c.exp_gpr,
+                        "{} (`{}`): undef_gpr_mask mismatch (got 0x{:x}, expected 0x{:x})",
+                        c.name, c.asm, step.undef_gpr_mask, c.exp_gpr
+                    );
+                    assert_eq!(
+                        step.undef_gpr_hi32_mask, c.exp_gpr_hi32,
+                        "{} (`{}`): undef_gpr_hi32_mask mismatch (got 0x{:x}, expected 0x{:x})",
+                        c.name, c.asm, step.undef_gpr_hi32_mask, c.exp_gpr_hi32
+                    );
+                }
+                other => panic!(
+                    "{} (`{}`): expected Ok, got {}",
+                    c.name,
+                    c.asm,
+                    other.summary()
+                ),
+            }
+        }
+    }
+
+    /// Regression guards for:
+    /// 1. Fail-closed FP evaluation when `MXCSR` has `DAZ=1` (`0x1FC0`), `FTZ=1` (`0x9F80`), or
+    ///    any unmasked `#XM` exception bit (`0x1F00`, `0x1E80`) across scalar SSE, packed SSE,
+    ///    VEX FP, FMA3, and F16C instructions.
+    /// 2. `STMXCSR` masking reserved bits `[31:16]` to `0`.
+    /// 3. `VCVT[T]S{S,D}2SI` rejecting `VEX.L = 1` at decode time (`Unmodeled` / `decode == None`).
+    #[test]
+    fn test_x86_fp_mxcsr_fail_closed_and_stmxcsr_guards() {
+        let repo_root = crate::default_repo_root();
+        let bin = ensure_x86_diff_eval_bin(&repo_root, None).expect("x86_diff_eval bin");
+        let mut lean = LeanX86Oracle::spawn(&bin).expect("spawn LeanX86Oracle");
+        let asm = X86Assembler::discover().expect("discover llvm-mc");
+
+        // 1. Fail-closed MXCSR modes across all 5 FP families.
+        let fp_probes: &[(&str, &str)] = &[
+            ("sse_addss", "addss xmm0, xmm1"),
+            ("sse_addsd", "addsd xmm0, xmm1"),
+            ("sse_ucomiss", "ucomiss xmm0, xmm1"),
+            ("sse_cvtss2si", "cvtss2si eax, xmm1"),
+            ("sse_cvtsi2sd", "cvtsi2sd xmm0, eax"),
+            ("sse_cvtsd2ss", "cvtsd2ss xmm0, xmm1"),
+            ("packed_addps", "addps xmm0, xmm1"),
+            ("packed_mulpd", "mulpd xmm0, xmm1"),
+            ("packed_cmpps", "cmpps xmm0, xmm1, 0"),
+            ("packed_roundss", "roundss xmm0, xmm1, 0"),
+            ("packed_cvtps2dq", "cvtps2dq xmm0, xmm1"),
+            ("vex_vaddss", "vaddss xmm0, xmm1, xmm2"),
+            ("vex_vmulpd256", "vmulpd ymm0, ymm1, ymm2"),
+            ("vex_vcvtss2si", "vcvtss2si eax, xmm1"),
+            ("vex_vroundpd256", "vroundpd ymm0, ymm1, 0"),
+            ("fma3_vfmadd213ss", "vfmadd213ss xmm0, xmm1, xmm2"),
+            ("fma3_vfmadd213pd256", "vfmadd213pd ymm0, ymm1, ymm2"),
+            ("f16c_vcvtph2ps", "vcvtph2ps xmm0, xmm1"),
+            ("f16c_vcvtps2ph", "vcvtps2ph xmm0, xmm1, 0"),
+        ];
+        let snips: Vec<String> = fp_probes.iter().map(|&(_, s)| s.to_string()).collect();
+        let assembled = asm.assemble_batch(&snips).expect("assemble FP MXCSR probes");
+
+        let bad_mxcsrs: &[(&str, u32)] = &[
+            ("daz", 0x1fc0),
+            ("ftz", 0x9f80),
+            ("unmasked_im", 0x1f00),
+            ("unmasked_dm", 0x1e80),
+        ];
+        for (i, &(op_tag, op_asm)) in fp_probes.iter().enumerate() {
+            for &(mtag, mxcsr) in bad_mxcsrs {
+                let mut st = clean_state();
+                st.mxcsr = mxcsr;
+                st.xmm[0] = 0x3f80_0000u128;
+                st.xmm[1] = 0x3f80_0000u128;
+                st.xmm[2] = 0x3f80_0000u128;
+                let tc = X86TestCase::bytes(
+                    "mxcsr_fail_closed",
+                    format!("{op_tag}_{mtag}"),
+                    assembled[i].clone(),
+                    st,
+                )
+                .with_cpu_profile("x86_64_v3_crypto");
+                let inp = build_test_input(&tc, assembled[i].clone());
+                let full_out = lean.run_full(&crate::x86_lean::X86FullTestInput::from_input(inp));
+                match full_out {
+                    crate::x86_lean::X86FullOutcome::Fault(X86FaultKind::Other, ref msg)
+                        if msg.contains("unmodeled MXCSR mode") => {}
+                    other => panic!(
+                        "expected Fault(Other, 'unmodeled MXCSR mode...') for {op_tag} (`{op_asm}`) with {mtag} (0x{mxcsr:04x}), got {}",
+                        other.summary()
+                    ),
+                }
+            }
+        }
+
+        // 2. STMXCSR masks reserved bits [31:16] to 0.
+        let stmxcsr_bytes = asm
+            .assemble_batch(&["stmxcsr dword ptr [rsi]".to_string()])
+            .expect("assemble stmxcsr")
+            .pop()
+            .unwrap();
+        let mut st_mx = clean_state();
+        st_mx.set_gpr(reg::RSI, X86_DATA_BASE + 0x20);
+        st_mx.mxcsr = 0xdead_1f85;
+        let tc_mx = X86TestCase::bytes("stmxcsr_mask", "stmxcsr_reserved_zero", stmxcsr_bytes.clone(), st_mx)
+            .with_mem(X86_DATA_BASE + 0x20, vec![0xff; 4]);
+        let inp_mx = build_test_input(&tc_mx, stmxcsr_bytes);
+        match lean.run(&inp_mx) {
+            X86Outcome::Ok(step) => {
+                let stored_bytes = step
+                    .state
+                    .mem_bytes(X86_DATA_BASE + 0x20, 4)
+                    .expect("watched stmxcsr bytes");
+                let stored = u32::from_le_bytes(stored_bytes.try_into().unwrap());
+                assert_eq!(
+                    stored, 0x0000_1f85,
+                    "STMXCSR must mask reserved bits [31:16] to 0 (got 0x{stored:08x})"
+                );
+            }
+            other => panic!("expected Ok on STMXCSR, got {}", other.summary()),
+        }
+
+        // 3. VCVT[T]S{S,D}2SI with VEX.L=1 must be rejected at decode time (`Unmodeled`).
+        let vex_l1_cvt: &[(&str, &[u8])] = &[
+            ("vcvttss2si_vex2_l1_w0", &[0xc5, 0xfe, 0x2c, 0xc1]),
+            ("vcvttss2si_vex3_l1_w1", &[0xc4, 0xe1, 0xfe, 0x2c, 0xc1]),
+            ("vcvttsd2si_vex2_l1_w0", &[0xc5, 0xff, 0x2c, 0xc1]),
+            ("vcvttsd2si_vex3_l1_w1", &[0xc4, 0xe1, 0xff, 0x2c, 0xc1]),
+            ("vcvtss2si_vex2_l1_w0", &[0xc5, 0xfe, 0x2d, 0xc1]),
+            ("vcvtss2si_vex3_l1_w1", &[0xc4, 0xe1, 0xfe, 0x2d, 0xc1]),
+            ("vcvtsd2si_vex2_l1_w0", &[0xc5, 0xff, 0x2d, 0xc1]),
+            ("vcvtsd2si_vex3_l1_w1", &[0xc4, 0xe1, 0xff, 0x2d, 0xc1]),
+        ];
+        for &(tag, raw) in vex_l1_cvt {
+            let dec = lean.decode(raw).expect("decode RPC");
+            assert!(
+                dec.is_none(),
+                "expected {tag} ({raw:02x?}) to fail closed at decode, got {dec:?}"
+            );
+            let tc = X86TestCase::bytes("vex_l1_cvt", tag, raw.to_vec(), clean_state())
+                .with_cpu_profile("x86_64_v3_crypto");
+            let out = lean.run(&build_test_input(&tc, raw.to_vec()));
+            assert!(
+                matches!(out, X86Outcome::Unmodeled(_)),
+                "expected Unmodeled for {tag}, got {}",
+                out.summary()
+            );
+        }
+    }
+
+    /// Native-silicon architectural property tests for hardware-nondeterministic instructions
+    /// (`RDRAND`, `RDSEED`, `RDTSC`, `RDTSCP`, `CPUID`, `XGETBV`) on `NativeX86Oracle`, plus
+    /// Lean consistency checks for `CPUID`/`XGETBV`.
+    #[test]
+    fn test_x86_native_hw_nondet_invariants() {
+        let asm = X86Assembler::discover().expect("discover llvm-mc");
+        let mut native = NativeX86Oracle::new().expect("init NativeX86Oracle");
+
+        let run_one = |oracle: &mut dyn X86Oracle, bytes: &[u8], st: X86State, profile: Option<&str>| {
+            let mut tc = X86TestCase::bytes("hw_nondet", "probe", bytes.to_vec(), st);
+            if let Some(p) = profile {
+                tc = tc.with_cpu_profile(p);
+            }
+            oracle.run(&build_test_input(&tc, bytes.to_vec()))
+        };
+
+        // 1. RDRAND (16/32/64-bit) architectural invariants on physical silicon.
+        if std::is_x86_feature_detected!("rdrand") {
+            let snips = vec![
+                "rdrand ax".to_string(),
+                "rdrand eax".to_string(),
+                "rdrand rax".to_string(),
+            ];
+            let assembled = asm.assemble_batch(&snips).expect("assemble rdrand");
+            for (idx, width) in [(0usize, 16u32), (1, 32), (2, 64)] {
+                let mut st = clean_state();
+                st.set_gpr(reg::RAX, 0xdead_beef_cafe_babe);
+                st.set_gpr(reg::RBX, 0x1122_3344_5566_7788);
+                st.rflags = RFLAGS_DEFAULT | RFLAGS_STATUS_MASK | RFLAGS_DF;
+                match run_one(&mut native, &assembled[idx], st.clone(), None) {
+                    X86Outcome::Ok(out) => {
+                        let non_cf = RFLAGS_OF | RFLAGS_SF | RFLAGS_ZF | RFLAGS_AF | RFLAGS_PF;
+                        assert_eq!(
+                            out.state.rflags & non_cf,
+                            0,
+                            "rdrand{width} must clear OF/SF/ZF/AF/PF"
+                        );
+                        assert_eq!(out.state.rflags & RFLAGS_DF, RFLAGS_DF, "rdrand{width} preserves DF");
+                        assert_eq!(out.state.gpr(reg::RBX), st.gpr(reg::RBX), "rdrand{width} preserves RBX");
+                        let rax = out.state.gpr(reg::RAX);
+                        let cf = (out.state.rflags & RFLAGS_CF) != 0;
+                        match width {
+                            16 => {
+                                assert_eq!(
+                                    rax & !0xffffu64,
+                                    0xdead_beef_cafe_0000,
+                                    "rdrand16 must preserve RAX[63:16]"
+                                );
+                                if !cf {
+                                    assert_eq!(rax & 0xffff, 0, "rdrand16 CF=0 must zero AX");
+                                }
+                            }
+                            32 => {
+                                assert_eq!(rax >> 32, 0, "rdrand32 must zero-extend RAX[63:32]");
+                                if !cf {
+                                    assert_eq!(rax, 0, "rdrand32 CF=0 must write 0");
+                                }
+                            }
+                            64 => {
+                                if !cf {
+                                    assert_eq!(rax, 0, "rdrand64 CF=0 must write 0");
+                                }
+                            }
+                            _ => unreachable!(),
+                        }
+                    }
+                    other => panic!("rdrand{width} unexpected native outcome: {}", other.summary()),
+                }
+            }
+        }
+
+        // 2. RDSEED (16/32/64-bit) architectural invariants on physical silicon.
+        if std::is_x86_feature_detected!("rdseed") {
+            let snips = vec![
+                "rdseed ax".to_string(),
+                "rdseed eax".to_string(),
+                "rdseed rax".to_string(),
+            ];
+            let assembled = asm.assemble_batch(&snips).expect("assemble rdseed");
+            for (idx, width) in [(0usize, 16u32), (1, 32), (2, 64)] {
+                let mut st = clean_state();
+                st.set_gpr(reg::RAX, 0xdead_beef_cafe_babe);
+                st.set_gpr(reg::RCX, 0x9988_7766_5544_3322);
+                st.rflags = RFLAGS_DEFAULT | RFLAGS_STATUS_MASK;
+                match run_one(&mut native, &assembled[idx], st.clone(), None) {
+                    X86Outcome::Ok(out) => {
+                        let non_cf = RFLAGS_OF | RFLAGS_SF | RFLAGS_ZF | RFLAGS_AF | RFLAGS_PF;
+                        assert_eq!(
+                            out.state.rflags & non_cf,
+                            0,
+                            "rdseed{width} must clear OF/SF/ZF/AF/PF"
+                        );
+                        assert_eq!(out.state.gpr(reg::RCX), st.gpr(reg::RCX));
+                        let rax = out.state.gpr(reg::RAX);
+                        let cf = (out.state.rflags & RFLAGS_CF) != 0;
+                        match width {
+                            16 => {
+                                assert_eq!(rax & !0xffffu64, 0xdead_beef_cafe_0000);
+                                if !cf {
+                                    assert_eq!(rax & 0xffff, 0);
+                                }
+                            }
+                            32 => {
+                                assert_eq!(rax >> 32, 0);
+                                if !cf {
+                                    assert_eq!(rax, 0);
+                                }
+                            }
+                            64 => {
+                                if !cf {
+                                    assert_eq!(rax, 0);
+                                }
+                            }
+                            _ => unreachable!(),
+                        }
+                    }
+                    other => panic!("rdseed{width} unexpected native outcome: {}", other.summary()),
+                }
+            }
+        }
+
+        // 3. RDTSC & RDTSCP: 32-bit zero-extension into RAX/RDX(/RCX) + flag preservation + monotonicity.
+        let rdtsc_bytes = [0x0fu8, 0x31];
+        let mut st_tsc = clean_state();
+        st_tsc.set_gpr(reg::RAX, u64::MAX);
+        st_tsc.set_gpr(reg::RDX, u64::MAX);
+        st_tsc.rflags = RFLAGS_DEFAULT | RFLAGS_CF | RFLAGS_ZF | RFLAGS_OF;
+        let tsc1 = match run_one(&mut native, &rdtsc_bytes, st_tsc.clone(), None) {
+            X86Outcome::Ok(o) => {
+                assert_eq!(o.state.gpr(reg::RAX) >> 32, 0, "rdtsc RAX[63:32] must be 0");
+                assert_eq!(o.state.gpr(reg::RDX) >> 32, 0, "rdtsc RDX[63:32] must be 0");
+                assert_eq!(
+                    o.state.rflags & RFLAGS_STATUS_MASK,
+                    st_tsc.rflags & RFLAGS_STATUS_MASK,
+                    "rdtsc preserves RFLAGS"
+                );
+                (o.state.gpr(reg::RDX) << 32) | o.state.gpr(reg::RAX)
+            }
+            other => panic!("rdtsc unexpected native outcome: {}", other.summary()),
+        };
+        let tsc2 = match run_one(&mut native, &rdtsc_bytes, st_tsc.clone(), None) {
+            X86Outcome::Ok(o) => (o.state.gpr(reg::RDX) << 32) | o.state.gpr(reg::RAX),
+            other => panic!("rdtsc#2 unexpected native outcome: {}", other.summary()),
+        };
+        assert!(tsc2 >= tsc1, "rdtsc must be non-decreasing ({tsc1} -> {tsc2})");
+
+        let rdtscp_bytes = [0x0fu8, 0x01, 0xf9];
+        let mut st_tscp = st_tsc;
+        st_tscp.set_gpr(reg::RCX, u64::MAX);
+        match run_one(&mut native, &rdtscp_bytes, st_tscp.clone(), None) {
+            X86Outcome::Ok(o) => {
+                assert_eq!(o.state.gpr(reg::RAX) >> 32, 0, "rdtscp RAX[63:32] must be 0");
+                assert_eq!(o.state.gpr(reg::RDX) >> 32, 0, "rdtscp RDX[63:32] must be 0");
+                assert_eq!(o.state.gpr(reg::RCX) >> 32, 0, "rdtscp RCX[63:32] must be 0");
+                assert_eq!(
+                    o.state.rflags & RFLAGS_STATUS_MASK,
+                    st_tscp.rflags & RFLAGS_STATUS_MASK,
+                    "rdtscp preserves RFLAGS"
+                );
+            }
+            other => panic!("rdtscp unexpected native outcome: {}", other.summary()),
+        }
+
+        // 4. CPUID across leaves 0, 1, 7.0, 0x80000000, 0x80000001 on physical silicon.
+        let cpuid_bytes = [0x0fu8, 0xa2];
+        for &leaf in &[0u64, 1, 7, 0x8000_0000, 0x8000_0001] {
+            let mut st = clean_state();
+            st.set_gpr(reg::RAX, leaf);
+            st.set_gpr(reg::RCX, 0);
+            st.set_gpr(reg::RBX, u64::MAX);
+            st.set_gpr(reg::RDX, u64::MAX);
+            st.set_gpr(reg::RSI, 0x1234_5678_9abc_def0);
+            match run_one(&mut native, &cpuid_bytes, st.clone(), None) {
+                X86Outcome::Ok(o) => {
+                    for &r in &[reg::RAX, reg::RBX, reg::RCX, reg::RDX] {
+                        assert_eq!(
+                            o.state.gpr(r) >> 32,
+                            0,
+                            "cpuid(0x{leaf:x}) must zero-extend upper 32 bits of reg {r}"
+                        );
+                    }
+                    assert_eq!(o.state.gpr(reg::RSI), st.gpr(reg::RSI));
+                    match leaf {
+                        0 => {
+                            assert!(
+                                o.state.gpr(reg::RAX) >= 7,
+                                "cpuid(0) max_leaf must be >= 7, got {}",
+                                o.state.gpr(reg::RAX)
+                            );
+                            assert_ne!(o.state.gpr(reg::RBX), 0, "cpuid(0) vendor EBX non-zero");
+                        }
+                        1 => {
+                            // SSE (bit 25) & SSE2 (bit 26) mandatory on x86-64.
+                            assert_eq!(
+                                o.state.gpr(reg::RDX) & ((1 << 25) | (1 << 26)),
+                                (1 << 25) | (1 << 26),
+                                "cpuid(1).EDX must advertise SSE & SSE2"
+                            );
+                            if std::is_x86_feature_detected!("avx") {
+                                assert_ne!(o.state.gpr(reg::RCX) & (1 << 28), 0, "cpuid(1).ECX.AVX");
+                                assert_ne!(o.state.gpr(reg::RCX) & (1 << 27), 0, "cpuid(1).ECX.OSXSAVE");
+                            }
+                        }
+                        7 => {
+                            if std::is_x86_feature_detected!("bmi1") {
+                                assert_ne!(o.state.gpr(reg::RBX) & (1 << 3), 0, "cpuid(7.0).EBX.BMI1");
+                            }
+                            if std::is_x86_feature_detected!("avx2") {
+                                assert_ne!(o.state.gpr(reg::RBX) & (1 << 5), 0, "cpuid(7.0).EBX.AVX2");
+                            }
+                            if std::is_x86_feature_detected!("bmi2") {
+                                assert_ne!(o.state.gpr(reg::RBX) & (1 << 8), 0, "cpuid(7.0).EBX.BMI2");
+                            }
+                        }
+                        0x8000_0000 => {
+                            assert!(o.state.gpr(reg::RAX) >= 0x8000_0001);
+                        }
+                        0x8000_0001 => {
+                            // Bit 29 = LM (64-bit long mode).
+                            assert_ne!(o.state.gpr(reg::RDX) & (1 << 29), 0, "cpuid(0x80000001).EDX.LM");
+                        }
+                        _ => {}
+                    }
+                }
+                other => panic!("cpuid(0x{leaf:x}) unexpected native outcome: {}", other.summary()),
+            }
+        }
+
+        // 5. XGETBV (ECX=0) on physical silicon & Lean architectural consistency.
+        let xgetbv_bytes = [0x0fu8, 0x01, 0xd0];
+        if std::is_x86_feature_detected!("xsave") {
+            let mut st = clean_state();
+            st.set_gpr(reg::RCX, 0);
+            st.set_gpr(reg::RAX, u64::MAX);
+            st.set_gpr(reg::RDX, u64::MAX);
+            match run_one(&mut native, &xgetbv_bytes, st, None) {
+                X86Outcome::Ok(o) => {
+                    assert_eq!(o.state.gpr(reg::RAX) >> 32, 0, "xgetbv RAX[63:32] must be 0");
+                    assert_eq!(o.state.gpr(reg::RDX) >> 32, 0, "xgetbv RDX[63:32] must be 0");
+                    let xcr0 = (o.state.gpr(reg::RDX) << 32) | o.state.gpr(reg::RAX);
+                    assert_eq!(xcr0 & 0x03, 0x03, "xcr0 must have x87+SSE bits set");
+                    if std::is_x86_feature_detected!("avx") {
+                        assert_eq!(xcr0 & 0x07, 0x07, "xcr0 must have AVX state enabled");
+                    }
+                    if std::is_x86_feature_detected!("avx512f") {
+                        assert_eq!(xcr0 & 0xe7, 0xe7, "xcr0 must have AVX-512 state enabled");
+                    }
+                }
+                other => panic!("xgetbv unexpected native outcome: {}", other.summary()),
+            }
+        }
+
+        // Cross-check Lean's deterministic CPUID & XGETBV witness invariants when binary is built.
+        let repo_root = crate::default_repo_root();
+        let x86_bin = repo_root
+            .join("X86")
+            .join("Testing")
+            .join(".lake")
+            .join("build")
+            .join("bin")
+            .join("x86_diff_eval");
+        if x86_bin.is_file() {
+            let mut lean = LeanX86Oracle::spawn(&x86_bin).expect("spawn LeanX86Oracle");
+            let mut st0 = clean_state();
+            st0.set_gpr(reg::RAX, 0);
+            st0.set_gpr(reg::RCX, 0);
+            match run_one(&mut lean, &cpuid_bytes, st0, Some("x86_64_v3_crypto")) {
+                X86Outcome::Ok(o) => {
+                    assert!(o.state.gpr(reg::RAX) >= 7, "Lean cpuid(0) max_leaf >= 7");
+                    assert_eq!(o.state.gpr(reg::RAX) >> 32, 0);
+                }
+                other => panic!("Lean cpuid(0) failed: {}", other.summary()),
+            }
+            for &(profile, exp_mask) in &[("x86_64_v3_crypto", 0x07u64), ("x86_64_v4_crypto", 0xe7u64)] {
+                let mut stx = clean_state();
+                stx.set_gpr(reg::RCX, 0);
+                stx.set_gpr(reg::RAX, u64::MAX);
+                stx.set_gpr(reg::RDX, u64::MAX);
+                match run_one(&mut lean, &xgetbv_bytes, stx, Some(profile)) {
+                    X86Outcome::Ok(o) => {
+                        let xcr0 = (o.state.gpr(reg::RDX) << 32) | o.state.gpr(reg::RAX);
+                        assert_eq!(
+                            xcr0 & exp_mask,
+                            exp_mask,
+                            "Lean xgetbv({profile}) xcr0=0x{xcr0:x} missing mask 0x{exp_mask:x}"
+                        );
+                    }
+                    other => panic!("Lean xgetbv({profile}) failed: {}", other.summary()),
+                }
+            }
+        }
     }
 }

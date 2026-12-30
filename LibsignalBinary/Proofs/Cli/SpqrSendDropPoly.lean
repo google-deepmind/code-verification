@@ -24,6 +24,7 @@ import LibsignalBinary.Proofs.Spqr.PolyBase
 import LibsignalBinary.Proofs.Spqr.PolyDropBase
 import LibsignalBinary.Proofs.Spqr.PolyDrop16
 import LibsignalBinary.Proofs.Spqr.ProtoDropBase
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `libsignal_cli_ratchet` `PolyDecoder` & `PolyEncoder` Drop Glues (`Cli.SpqrSendDropPoly`)
@@ -40,6 +41,7 @@ public section
 namespace LibsignalBinary.Proofs.Cli.SpqrSendDropPoly
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   AbiCallOk SepProp SepPersistent Entails emp ptsTo ptsToU32 ptsToU64 ptsToUninit

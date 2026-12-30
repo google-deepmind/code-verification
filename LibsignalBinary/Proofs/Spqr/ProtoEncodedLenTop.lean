@@ -13,6 +13,7 @@ public import LibsignalBinary.Proofs.Spqr.ProtoVarintBase
 import LibsignalBinary.Proofs.Spqr.ProtoEncodedLenLeaf
 import GeneratedLean.VDec.SpqrV5ChainEncLenDecomp
 import ProofLib.Arm64.V5
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # Mid-Level Composite `prost::Message::encoded_len` Proofs (`ProtoEncodedLenTop`)
@@ -29,6 +30,7 @@ set_option autoImplicit false
 public section
 
 namespace LibsignalBinary.Proofs.Spqr.ProtoEncodedLenTop
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64
 open Arm64.Process (ProcessOutcome)

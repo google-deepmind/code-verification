@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import Equivalence.Spec.Refinement
+public import ProofLib.Arm64.Process.MtCompat
 import ProofLib.Arm64.Process.ElfInit
 
 /-!
@@ -25,7 +26,7 @@ import ProofLib.Arm64.Process.ElfInit
   - `hasBehavior_refines_of_hybridSim` & `elfInteractiveRefines_of_hybridSim`: full 5-case
     adequacy (`terminates`, `reacts`, `diverges`, `oom`, `wrong`).
   - `det_collapse_of_hasBehavior_refines`: proves `ElfInteractiveRefines` collapses back to full
-    demonic termination (`ProcessRunsTo`) and exact observable equality whenever `A` terminates
+    demonic termination (`SingleProcessRunsTo`) and exact observable equality whenever `A` terminates
     safely and is observationally deterministic.
   - `BigStepHybridSim` & `hasBehavior_refines_of_bigStep`: lifts demonic unary `StepReaches` blocks
     on `B` into `IsHybridSim` via lexicographic rank `(TransGen lt, InnerLt)`.
@@ -132,19 +133,19 @@ private theorem step_status_running {prog : Program} {s s' : State}
   cases h <;> assumption
 
 private theorem term_status_ne_running {s : State} {out : ProcessOutcome}
-    (hT : ProcessTerminatedOutcome s out) : s.status ≠ .Running := by
+    (hT : SingleTerminatedOutcome s out) : s.status ≠ .Running := by
   rcases hT with ⟨_, hEx, _⟩ | ⟨_, hSig, _⟩
   · intro hR; change s.status = _ at hEx; rw [hR] at hEx; cases hEx
   · intro hR; change s.status = _ at hSig; rw [hR] at hSig; cases hSig
 
 private theorem term_status_ne_oom {s : State} {out : ProcessOutcome}
-    (hT : ProcessTerminatedOutcome s out) : s.status ≠ .OutOfMemory := by
+    (hT : SingleTerminatedOutcome s out) : s.status ≠ .OutOfMemory := by
   rcases hT with ⟨_, hEx, _⟩ | ⟨_, hSig, _⟩
   · intro hO; change s.status = _ at hEx; rw [hO] at hEx; cases hEx
   · intro hO; change s.status = _ at hSig; rw [hO] at hSig; cases hSig
 
 private theorem term_not_wrong {s : State} {out : ProcessOutcome}
-    (hT : ProcessTerminatedOutcome s out) : ¬ IsWrongState s := by
+    (hT : SingleTerminatedOutcome s out) : ¬ IsWrongState s := by
   intro hW
   rcases hT with ⟨_, hEx, _⟩ | ⟨_, hSig, _⟩
   · change s.status = _ at hEx
@@ -340,9 +341,9 @@ public structure IsHybridSimOn {Ev Out α : Type}
     (I : α → Bool → State → State → Prop) : Prop where
   stepB_sub : ∀ s s', stepB s s' → Step Program.linux s s'
   noWrongB  : ∀ k progA sA sB, I k progA sA sB →
-    sB.status = .Running ∨ ∃ outB, ProcessTerminatedOutcome sB outB
-  termMatch : ∀ k progA sA sB outB, I k progA sA sB → ProcessTerminatedOutcome sB outB →
-    ∃ sA' outA, Steps Program.linux sA sA' ∧ ProcessTerminatedOutcome sA' outA ∧
+    sB.status = .Running ∨ ∃ outB, SingleTerminatedOutcome sB outB
+  termMatch : ∀ k progA sA sB outB, I k progA sA sB → SingleTerminatedOutcome sB outB →
+    ∃ sA' outA, Steps Program.linux sA sA' ∧ SingleTerminatedOutcome sA' outA ∧
       obs.projectTrace sA'.trace = obs.projectTrace sB.trace ∧
       obs.outcome outA = obs.outcome outB
   stepMatch : ∀ k progA sA sB, I k progA sA sB → sB.status = .Running →
@@ -583,7 +584,7 @@ public theorem hasBehavior_refines_of_hybridSimOn {Ev Out α : Type}
     {k0 : α} {s0A s0B : State} (hInit : I k0 false s0A s0B) :
     (∀ sf, StepsOn stepB s0B sf → ¬ IsWrongState sf) ∧
     (∀ sf, StepsOn stepB s0B sf → sf.status ≠ .OutOfMemory) ∧
-    (∀ sf rawOut, StepsOn stepB s0B sf → ProcessTerminatedOutcome sf rawOut →
+    (∀ sf rawOut, StepsOn stepB s0B sf → SingleTerminatedOutcome sf rawOut →
       HasBehavior obs s0A (.terminates (obs.projectTrace sf.trace) (obs.outcome rawOut))) ∧
     (∀ (runB : Nat → State) (stream : Nat → Ev),
       runB 0 = s0B → (∀ n, stepB (runB n) (runB (n + 1))) →
@@ -702,26 +703,27 @@ public theorem hasBehavior_refines_of_hybridSim {Ev Out α : Type}
 public theorem elfInteractiveRefines_of_hybridSim {Ev Out : Type}
     {elfB elfA : List (BitVec 8)} {pre : ProcessInputs → Prop}
     {obs : Observer Ev Out} {budget : Nat → MemLimit}
+    {cpuPre : CpuProfile → Prop}
     (hMono : TraceMonotone Program.linux)
     (imgA imgB : ElfImage)
     (hParseA : ElfImage.parse elfA = .ok imgA)
     (hParseB : ElfImage.parse elfB = .ok imgB)
-    (hInputs : ∀ inputs, pre inputs →
-      ∃ s0A, imgA.loadState inputs = .ok s0A ∧
+    (hInputs : ∀ cpu, cpuPre cpu → ∀ inputs, pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      ∃ s0A, imgA.loadState inputs cpu = .ok s0A ∧
         ∃ minB : Nat, MemLimit.finite minB ≤ budget inputs.init.physMemAvail ∧
           ∀ mB, minB ≤ mB →
             ∃ s0B,
-              imgB.loadState (withPhysMem mB inputs) = .ok s0B ∧
+              imgB.loadState (withPhysMem mB inputs) cpu = .ok s0B ∧
               (∀ tr, ¬ HasBehavior obs s0B (.wrong tr)) ∧
               ((∀ tr, ¬ HasBehavior obs s0A (.wrong tr)) →
                (∀ tr, ¬ HasBehavior obs s0A (.oom tr)) →
                 ∃ (α : Type) (lt : α → α → Prop) (hwf : WellFounded lt)
                   (I : α → Bool → State → State → Prop) (k0 : α),
                   IsHybridSim lt hwf obs I ∧ I k0 false s0A s0B)) :
-    ElfInteractiveRefines elfB elfA pre obs budget := by
+    ElfInteractiveRefines elfB elfA pre obs budget cpuPre := by
   refine ⟨imgA, imgB, hParseA, hParseB, ?_⟩
-  intro inputs hpre
-  rcases hInputs inputs hpre with ⟨s0A, hLoadA, minB, hMinLe, hForAll⟩
+  intro cpu hcpu inputs hpre hauxv
+  rcases hInputs cpu hcpu inputs hpre hauxv with ⟨s0A, hLoadA, minB, hMinLe, hForAll⟩
   refine ⟨s0A, hLoadA, minB, hMinLe, fun mB hmB => ?_⟩
   rcases hForAll mB hmB with ⟨s0B, hLoadB, hNoW, hSimEx⟩
   refine ⟨s0B, hLoadB, hNoW, ?_⟩
@@ -735,11 +737,12 @@ public theorem elfInteractiveRefines_of_hybridSim {Ev Out : Type}
 public theorem elfInteractiveRefines_to_noLimit {Ev Out : Type}
     {elfB elfA : List (BitVec 8)} {pre : ProcessInputs → Prop}
     {obs : Observer Ev Out} {budget : Nat → MemLimit}
-    (h : ElfInteractiveRefines elfB elfA pre obs budget) :
-    ElfInteractiveRefines elfB elfA pre obs MemLimit.noLimit := by
+    {cpuPre : CpuProfile → Prop}
+    (h : ElfInteractiveRefines elfB elfA pre obs budget cpuPre) :
+    ElfInteractiveRefines elfB elfA pre obs MemLimit.noLimit cpuPre := by
   rcases h with ⟨imgA, imgB, hPA, hPB, hAll⟩
-  refine ⟨imgA, imgB, hPA, hPB, fun inputs hpre => ?_⟩
-  rcases hAll inputs hpre with ⟨s0A, hLA, minB, _, hForAll⟩
+  refine ⟨imgA, imgB, hPA, hPB, fun cpu hcpu inputs hpre hauxv => ?_⟩
+  rcases hAll cpu hcpu inputs hpre hauxv with ⟨s0A, hLA, minB, _, hForAll⟩
   exact ⟨s0A, hLA, minB, trivial, hForAll⟩
 
 /-! ## 4. Reflexivity, Transitivity, & Deterministic Collapse -/
@@ -812,19 +815,19 @@ public theorem hasBehavior_refines_of_physMem_add {Ev Out : Type} {obs : Observe
     arbitrary non-determinism. -/
 public theorem elfInteractiveRefines_refl {Ev Out : Type}
     {elfA : List (BitVec 8)} {pre : ProcessInputs → Prop}
-    {obs : Observer Ev Out}
+    {obs : Observer Ev Out} {cpuPre : CpuProfile → Prop}
     (hMono : TraceMonotone Program.linux)
     (imgA : ElfImage) (hParse : ElfImage.parse elfA = .ok imgA)
     (hPreShift : ∀ inputs m, pre inputs → inputs.init.physMemAvail ≤ m →
       pre (withPhysMem m inputs))
-    (hLoad : ∀ inputs, pre inputs →
-      ∃ s0A, imgA.loadState inputs = .ok s0A ∧ ∀ tr, ¬ HasBehavior obs s0A (.wrong tr)) :
-    ElfInteractiveRefines elfA elfA pre obs (MemLimit.scaled 1 0) := by
+    (hLoad : ∀ cpu, cpuPre cpu → ∀ inputs, pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      ∃ s0A, imgA.loadState inputs cpu = .ok s0A ∧ ∀ tr, ¬ HasBehavior obs s0A (.wrong tr)) :
+    ElfInteractiveRefines elfA elfA pre obs (MemLimit.scaled 1 0) cpuPre := by
   refine ⟨imgA, imgA, hParse, hParse, ?_⟩
-  intro inputs hpre
-  rcases hLoad inputs hpre with ⟨s0A, hLA, _⟩
+  intro cpu hcpu inputs hpre hauxv
+  rcases hLoad cpu hcpu inputs hpre hauxv with ⟨s0A, hLA, _⟩
   have hPhys0 : s0A.physMemAvail = inputs.init.physMemAvail := by
-    have hMap := AtomSep.Process.loadState_with_physMemAvail imgA inputs inputs.init.physMemAvail
+    have hMap := AtomSep.Process.loadState_with_physMemAvail imgA inputs inputs.init.physMemAvail cpu
     have hId : ({ inputs with init := { inputs.init with physMemAvail := inputs.init.physMemAvail } } :
         ProcessInputs) = inputs := withPhysMem_self inputs
     rw [hId, hLA] at hMap
@@ -832,10 +835,10 @@ public theorem elfInteractiveRefines_refl {Ev Out : Type}
     rw [hEq]; rfl
   refine ⟨s0A, hLA, inputs.init.physMemAvail, by change inputs.init.physMemAvail ≤ 1 * inputs.init.physMemAvail + 0; omega, ?_⟩
   intro mB hmB
-  have hMap := AtomSep.Process.loadState_with_physMemAvail imgA inputs mB
+  have hMap := AtomSep.Process.loadState_with_physMemAvail imgA inputs mB cpu
   rw [hLA] at hMap
-  have hLB : imgA.loadState (withPhysMem mB inputs) = .ok (s0A.setPhysMemAvail mB) := hMap
-  rcases hLoad (withPhysMem mB inputs) (hPreShift inputs mB hpre hmB) with ⟨s0B', hLB', hNoWB'⟩
+  have hLB : imgA.loadState (withPhysMem mB inputs) cpu = .ok (s0A.setPhysMemAvail mB) := hMap
+  rcases hLoad cpu hcpu (withPhysMem mB inputs) (hPreShift inputs mB hpre hmB) hauxv with ⟨s0B', hLB', hNoWB'⟩
   have hEqB : s0B' = s0A.setPhysMemAvail mB := by rw [hLB] at hLB'; exact (Except.ok.inj hLB').symm
   subst hEqB
   refine ⟨s0A.setPhysMemAvail mB, hLB, hNoWB', ?_⟩
@@ -853,22 +856,23 @@ public theorem elfInteractiveRefines_trans {Ev Out : Type}
     {elfC elfB elfA : List (BitVec 8)}
     {preA preB : ProcessInputs → Prop}
     {obs : Observer Ev Out} {b1 b2 : Nat → MemLimit}
+    {cpuPre : CpuProfile → Prop}
     (hPre : ∀ inputs mB, preA inputs → preB (withPhysMem mB inputs))
-    (hCB : ElfInteractiveRefines elfC elfB preB obs b2)
-    (hBA : ElfInteractiveRefines elfB elfA preA obs b1) :
-    ElfInteractiveRefines elfC elfA preA obs (budgetComp b2 b1) := by
+    (hCB : ElfInteractiveRefines elfC elfB preB obs b2 cpuPre)
+    (hBA : ElfInteractiveRefines elfB elfA preA obs b1 cpuPre) :
+    ElfInteractiveRefines elfC elfA preA obs (budgetComp b2 b1) cpuPre := by
   rcases hBA with ⟨imgA, imgB1, hPA, hPB1, hBA'⟩
   rcases hCB with ⟨imgB2, imgC, hPB2, hPC, hCB'⟩
   have hImgEq : imgB2 = imgB1 := by rw [hPB1] at hPB2; exact (Except.ok.inj hPB2).symm
   subst hImgEq
   refine ⟨imgA, imgC, hPA, hPC, ?_⟩
-  intro inputs hpreA
-  rcases hBA' inputs hpreA with ⟨s0A, hLA, minB, hMinBLe, hForAllB⟩
+  intro cpu hcpu inputs hpreA hauxv
+  rcases hBA' cpu hcpu inputs hpreA hauxv with ⟨s0A, hLA, minB, hMinBLe, hForAllB⟩
   refine ⟨s0A, hLA, ?_⟩
   have stepB : ∀ mB, minB ≤ mB →
       ∃ minC : Nat, MemLimit.finite minC ≤ b2 mB ∧
         ∀ mC, minC ≤ mC →
-          ∃ s0C, imgC.loadState (withPhysMem mC inputs) = .ok s0C ∧
+          ∃ s0C, imgC.loadState (withPhysMem mC inputs) cpu = .ok s0C ∧
             (∀ tr, ¬ HasBehavior obs s0C (.wrong tr)) ∧
             ((∀ tr, ¬ HasBehavior obs s0A (.wrong tr)) →
              (∀ tr, ¬ HasBehavior obs s0A (.oom tr)) →
@@ -876,7 +880,7 @@ public theorem elfInteractiveRefines_trans {Ev Out : Type}
               (∀ beh, HasBehavior obs s0C beh → HasBehavior obs s0A beh)) := by
     intro mB hmB
     rcases hForAllB mB hmB with ⟨s0B1, hLB1, hBNoW, hBARef⟩
-    rcases hCB' (withPhysMem mB inputs) (hPre inputs mB hpreA) with ⟨s0B2, hLB2, minC, hMinCLe, hForAllC⟩
+    rcases hCB' cpu hcpu (withPhysMem mB inputs) (hPre inputs mB hpreA) hauxv with ⟨s0B2, hLB2, minC, hMinCLe, hForAllC⟩
     have hsEq : s0B2 = s0B1 := by rw [hLB1] at hLB2; exact (Except.ok.inj hLB2).symm
     subst hsEq
     refine ⟨minC, hMinCLe, fun mC hmC => ?_⟩
@@ -915,18 +919,18 @@ private theorem noInf_of_stepReachesTrace {prog : Program}
 
 private theorem noWrong_noOom_of_processRunsTo {Ev Out : Type}
     {obs : Observer Ev Out} {s0 : State}
-    (hRun : ProcessRunsTo Program.linux s0 (fun _ => True)) :
+    (hRun : SingleProcessRunsTo Program.linux s0 (fun _ => True)) :
     (∀ tr, ¬ HasBehavior obs s0 (.wrong tr)) ∧
     (∀ tr, ¬ HasBehavior obs s0 (.oom tr)) ∧
     (∀ stream, ¬ HasBehavior obs s0 (.reacts stream)) ∧
     (∀ tr, ¬ HasBehavior obs s0 (.diverges tr)) := by
   have hReach : ∀ sf, Steps Program.linux s0 sf →
-      (∃ out, ProcessTerminatedOutcome sf out) ∨ (sf.status = .Running ∧ ∃ s', Step Program.linux sf s') := by
+      (∃ out, SingleTerminatedOutcome sf out) ∨ (sf.status = .Running ∧ ∃ s', Step Program.linux sf s') := by
     have aux : ∀ s tr, StepReachesTrace Program.linux
-        (fun sf _ => (∃ out, ProcessTerminatedOutcome sf out ∧ True ∧ True) ∨
+        (fun sf _ => (∃ out, SingleTerminatedOutcome sf out ∧ True ∧ True) ∨
           (sf.status = .OutOfMemory ∧ False)) s tr →
         ∀ sf, Steps Program.linux s sf →
-          (∃ out, ProcessTerminatedOutcome sf out) ∨ (sf.status = .Running ∧ ∃ s', Step Program.linux sf s') := by
+          (∃ out, SingleTerminatedOutcome sf out) ∨ (sf.status = .Running ∧ ∃ s', Step Program.linux sf s') := by
       intro s tr hsr
       induction hsr with
       | here hdone =>
@@ -943,7 +947,7 @@ private theorem noWrong_noOom_of_processRunsTo {Ev Out : Type}
           | step h1 hrest => exact ih _ h1 sf hrest
     exact aux s0 [] hRun
   have hDoneStop : ∀ sf (trf : List Effect),
-      ((∃ out, ProcessTerminatedOutcome sf out ∧ True ∧ True) ∨
+      ((∃ out, SingleTerminatedOutcome sf out ∧ True ∧ True) ∨
         (sf.status = .OutOfMemory ∧ False)) → sf.status ≠ .Running := by
     intro sf _ h
     rcases h with ⟨_, hT, _, _⟩ | ⟨_, hF⟩
@@ -1028,18 +1032,18 @@ private theorem hasBehavior_of_infRun {Ev Out : Type}
     simpa [hNil] using hsuf.symm
 
 /-- Absence of `.wrong`, `.oom`, `.reacts`, and `.diverges` implies full demonic termination
-    `ProcessRunsTo Program.linux s0 (fun _ => True)`. -/
+    `SingleProcessRunsTo Program.linux s0 (fun _ => True)`. -/
 public theorem processRunsTo_of_noBadBehaviors {Ev Out : Type}
     {obs : Observer Ev Out} (hMono : TraceMonotone Program.linux) {s0 : State}
     (hNoW : ∀ tr, ¬ HasBehavior obs s0 (.wrong tr))
     (hNoO : ∀ tr, ¬ HasBehavior obs s0 (.oom tr))
     (hNoR : ∀ stream, ¬ HasBehavior obs s0 (.reacts stream))
     (hNoD : ∀ tr, ¬ HasBehavior obs s0 (.diverges tr)) :
-    ProcessRunsTo Program.linux s0 (fun _ => True) := by
+    SingleProcessRunsTo Program.linux s0 (fun _ => True) := by
   apply Classical.byContradiction
   intro hNot
   let done : State → List Effect → Prop := fun sf _ =>
-    (∃ out, ProcessTerminatedOutcome sf out ∧ True ∧ True) ∨ (sf.status = .OutOfMemory ∧ False)
+    (∃ out, SingleTerminatedOutcome sf out ∧ True ∧ True) ∨ (sf.status = .OutOfMemory ∧ False)
   have hNextBad : ∀ s tr, Steps Program.linux s0 s → ¬ StepReachesTrace Program.linux done s tr →
       ∃ s', Step Program.linux s s' ∧ ¬ StepReachesTrace Program.linux done s' (tr ++ stepEffects Program.linux s s') := by
     intro s tr hSt hBad
@@ -1088,16 +1092,16 @@ public theorem processRunsTo_of_noBadBehaviors {Ev Out : Type}
   · exact hNoD tr hD
 
 /-- **Deterministic Collapse Theorem**: whenever reference `s0A` terminates safely
-    (`ProcessRunsTo Program.linux s0A (fun _ => True)`) and is observationally deterministic under
+    (`SingleProcessRunsTo Program.linux s0A (fun _ => True)`) and is observationally deterministic under
     `obs`, directional refinement `B ⊑ A` automatically yields full demonic termination of `s0B`
     AND exact agreement on every pair of terminated runs `(sfA, sfB)`. -/
 public theorem det_collapse_of_hasBehavior_refines {Ev Out : Type}
     {obs : Observer Ev Out} (hMono : TraceMonotone Program.linux)
     {s0A s0B : State}
-    (hRunA : ProcessRunsTo Program.linux s0A (fun _ => True))
+    (hRunA : SingleProcessRunsTo Program.linux s0A (fun _ => True))
     (hDetA : ∀ sf1 out1 sf2 out2,
-      Steps Program.linux s0A sf1 → ProcessTerminatedOutcome sf1 out1 →
-      Steps Program.linux s0A sf2 → ProcessTerminatedOutcome sf2 out2 →
+      Steps Program.linux s0A sf1 → SingleTerminatedOutcome sf1 out1 →
+      Steps Program.linux s0A sf2 → SingleTerminatedOutcome sf2 out2 →
       obs.projectTrace sf1.trace = obs.projectTrace sf2.trace ∧
       obs.outcome out1 = obs.outcome out2)
     (hNoWB : ∀ tr, ¬ HasBehavior obs s0B (.wrong tr))
@@ -1105,10 +1109,10 @@ public theorem det_collapse_of_hasBehavior_refines {Ev Out : Type}
             (∀ tr, ¬ HasBehavior obs s0A (.oom tr)) →
             (∀ tr, ¬ HasBehavior obs s0B (.oom tr)) ∧
             (∀ beh, HasBehavior obs s0B beh → HasBehavior obs s0A beh)) :
-    ProcessRunsTo Program.linux s0B (fun _ => True) ∧
+    SingleProcessRunsTo Program.linux s0B (fun _ => True) ∧
     ∀ sfA outA sfB outB,
-      Steps Program.linux s0A sfA → ProcessTerminatedOutcome sfA outA →
-      Steps Program.linux s0B sfB → ProcessTerminatedOutcome sfB outB →
+      Steps Program.linux s0A sfA → SingleTerminatedOutcome sfA outA →
+      Steps Program.linux s0B sfB → SingleTerminatedOutcome sfB outB →
       obs.projectTrace sfA.trace = obs.projectTrace sfB.trace ∧
       obs.outcome outA = obs.outcome outB := by
   have ⟨hANoW, hANoO, hANoR, hANoD⟩ := noWrong_noOom_of_processRunsTo (obs := obs) hRunA
@@ -1198,9 +1202,9 @@ public structure BigStepHybridSim {Ev Out α : Type}
     (obs : Observer Ev Out)
     (J : α → Bool → State → State → Prop) : Prop where
   noWrongB  : ∀ k progA sA sB, J k progA sA sB →
-    sB.status = .Running ∨ ∃ outB, ProcessTerminatedOutcome sB outB
-  termMatch : ∀ k progA sA sB outB, J k progA sA sB → ProcessTerminatedOutcome sB outB →
-    ∃ sA' outA, Steps Program.linux sA sA' ∧ ProcessTerminatedOutcome sA' outA ∧
+    sB.status = .Running ∨ ∃ outB, SingleTerminatedOutcome sB outB
+  termMatch : ∀ k progA sA sB outB, J k progA sA sB → SingleTerminatedOutcome sB outB →
+    ∃ sA' outA, Steps Program.linux sA sA' ∧ SingleTerminatedOutcome sA' outA ∧
       obs.projectTrace sA'.trace = obs.projectTrace sB.trace ∧
       obs.outcome outA = obs.outcome outB
   bigStep   : ∀ k progA sA sB, J k progA sA sB → sB.status = .Running →

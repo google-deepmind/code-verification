@@ -855,7 +855,7 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
         rcases val with ⟨st', out⟩
         have hre' : cliRunEval natBug17Hops fs0.entries (.recv rName rDev) {} stdinBs coinsBs = .ok (st', out) := hre
         have ht : t = (out, commitStoresTree fs0.tree st', false) := by dsimp only [t]; rw [hre']
-        have ho : oBug = .exited 0 out (fsView { fs0 with tree := commitStoresTree fs0.tree st' }) := by
+        have ho : oBug = .exited 0 out (fsView (fs0.setTree (commitStoresTree fs0.tree st'))) := by
           dsimp only [oBug]; unfold cliExecEval; rw [hparse_addr]
           simp only [hcap, hwin_cmd, hnover_cmd, and_self, ↓reduceIte]
           dsimp only [cmd, LibsignalBinary.Proofs.Cli.MainBridge8.cmdToCallVal,
@@ -883,6 +883,6 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
           rw [ho]
           exact congrArg (Outcome.exited 0 out)
             (LibsignalBinary.Proofs.Cli.MainExecStartup1.fsView_eq_fsViewOfEntries
-              { fs0 with tree := commitStoresTree fs0.tree st' }).symm
+              (fs0.setTree (commitStoresTree fs0.tree st'))).symm
 
 end BugInjection.Proofs.Computational.Natural.Bug17

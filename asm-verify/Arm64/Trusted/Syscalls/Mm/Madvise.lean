@@ -31,14 +31,21 @@ end Mem
 
 export AsmCore (
   MADV_NORMAL MADV_RANDOM MADV_SEQUENTIAL MADV_WILLNEED MADV_DONTNEED MADV_FREE
+  MADV_DONTFORK MADV_DOFORK MADV_MERGEABLE MADV_UNMERGEABLE
   MADV_HUGEPAGE MADV_NOHUGEPAGE MADV_DONTDUMP MADV_DODUMP MADV_WIPEONFORK MADV_KEEPONFORK
+  MADV_COLD MADV_PAGEOUT MADV_POPULATE_READ MADV_POPULATE_WRITE
+  MADV_DONTNEED_LOCKED MADV_COLLAPSE MADV_GUARD_INSTALL MADV_GUARD_REMOVE
 )
 
 /-- Linux AArch64 `__NR_madvise` (`233`, `include/uapi/asm-generic/unistd.h`). -/
 def SYS_MADVISE : BitVec 64 := 233#64
 
-/-- `madvise(addr, len, advice)` (`SYS_MADVISE = 233`). -/
+/-- Deterministic `madvise(addr, len, advice)` (`SYS_MADVISE = 233`). -/
 def execMadvise (s : State) : State :=
-  applySyscallResult s (AsmCore.execMadvise arm64Abi (arm64Args s) s.mem s.os)
+  liftHandler AsmCore.execMadvise s
+
+/-- Relational `madvise(addr, len, advice)` (`SYS_MADVISE = 233`). -/
+def execMadviseRel (s s' : State) : Prop :=
+  liftRel AsmCore.execMadviseRel s s'
 
 end Arm64

@@ -24,7 +24,6 @@ focusing/unfocusing lemmas shared by `LocaleGet.lean` and `LocaleSet.lean`.
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 600000
 
 namespace VerifiedLibraries.MuslRust
 

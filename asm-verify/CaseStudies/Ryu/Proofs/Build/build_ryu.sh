@@ -33,7 +33,7 @@ fi
 
 IMPL_DIR="../../Implementation"
 REPO_ROOT="$(cd ../../../.. && pwd)"
-RYU_UPSTREAM="$REPO_ROOT/third_party/ryu-1.0.23"
+RYU_UPSTREAM="${RYU_SRC:-$(dirname "$REPO_ROOT")/third_party/ryu-1.0.23}"
 
 stage_dir="$(mktemp -d)"
 trap 'rm -rf "$stage_dir"' EXIT

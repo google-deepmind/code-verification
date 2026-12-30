@@ -504,6 +504,9 @@ def decode1Byte (pfx : Prefixes) (op : BitVec 8) (c : Cursor) : Option (Instr ×
     if !pfx.rexB then
       if pfx.repPrefix == .rep then pure (.pause, c.pos)
       else pure (.nop, c.pos)
+    else if pfx.repPrefix == .rep then
+      -- F3 + REX.B + 0x90 diverges across silicon (`PAUSE` vs. `XCHG r8, rAX`); fail closed.
+      none
     else
       pure (.xchg sz (.reg .rax) (.reg .r8), c.pos)
   else if 0x91 ≤ opNat && opNat ≤ 0x97 then

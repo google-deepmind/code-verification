@@ -326,14 +326,14 @@ private theorem cliMainPost_align {onExit : ProcessOutcome → Prop} {pl : LinkP
     sa - MainExec.mainValidSlots rs origStdin.length ≤ sa' ∧ rbOut.x0 = code
   have hmk : ∀ {Rest : SepProp} (code : Nat) (out : List (BitVec 8)) (tr : FsTree),
       code < 256 → rbOut.x0 = BitVec.ofNat 64 code →
-      Q (.exited code out (fsView { fs0 with tree := tr })) →
+      Q (.exited code out (fsView (fs0.setTree tr))) →
       (Rest ⊢ stdoutStream out ∗ stderrStream [] ∗ fsTreeOwn .full tr) →
       Rest ⊢ ∃ₛ c : Nat,
         ⌜c < 256 ∧ rbOut.x0 = BitVec.ofNat 64 c ∧
           Q (.exited c out (fsViewOfEntries tr.entries))⌝ ∗
         stdoutStream out ∗ stderrStream [] ∗ fsTreeOwn .full tr := by
     intro Rest code out tr hc hr hq hsp
-    have hfv : fsView { fs0 with tree := tr } = fsViewOfEntries tr.entries := fsView_eq_fsViewOfEntries _
+    have hfv : fsView (fs0.setTree tr) = fsViewOfEntries tr.entries := fsView_eq_fsViewOfEntries _
     rw [hfv] at hq
     exact Entails.trans hsp (Entails.trans
       (pure_sepConj_intro_left (And.intro hc (And.intro hr hq)) Entails.rfl)

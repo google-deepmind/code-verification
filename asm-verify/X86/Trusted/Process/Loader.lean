@@ -110,6 +110,7 @@ def loadState (img : AsmCore.Process.ElfImage) (inputs : AsmCore.Process.Process
   let mappedStackSize :=
     if inputs.init.rlimits.rlimAs.isSome then initStackMapped else inputs.init.stackSize
   let stackLo := inputs.init.stackTop.toNat - mappedStackSize
+  let initStackFloor := inputs.init.stackTop.toNat - initStackMapped
   let stackBase := BitVec.ofNat 64 stackLo
   let baseMem : Memory := ⟨AsmCore.Snapshot.loadCellAt (img.segments ++ [stackRegion])⟩
   let mem := baseMem.mapZero stackBase mappedStackSize
@@ -132,10 +133,11 @@ def loadState (img : AsmCore.Process.ElfImage) (inputs : AsmCore.Process.Process
       totalVm      := initTotalVm
       dataVm       := ptLoadDataBytes
       dataSegBytes := ptLoadDataBytes
-      isStackByte  := fun a => decide (stackLo ≤ a.toNat ∧ a.toNat < inputs.init.stackTop.toNat)
+      isStackByte    := fun a => decide (stackLo ≤ a.toNat ∧ a.toNat < inputs.init.stackTop.toNat)
+      initStackFloor := initStackFloor
       fs           := AsmCore.Process.initFsState inputs
       trace        := []
-      sigMask      := 0#64
+      sigMask      := inputs.init.initSigMask &&& ~~~0x40100#64
       sigPending   := 0#64
     } }
 

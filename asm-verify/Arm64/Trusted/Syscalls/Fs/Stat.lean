@@ -33,6 +33,9 @@ def SYS_FCHMODAT : BitVec 64 := 53#64
 /-- Linux AArch64 `__NR_readlinkat` (`78`, `include/uapi/asm-generic/unistd.h:206`). -/
 def SYS_READLINKAT : BitVec 64 := 78#64
 
+/-- Linux AArch64 `__NR_newfstatat` (`79`, `include/uapi/asm-generic/unistd.h:211,892`). -/
+def SYS_NEWFSTATAT : BitVec 64 := 79#64
+
 /-- Linux AArch64 `__NR_fstat` (`80`, `include/uapi/asm-generic/unistd.h`). -/
 def SYS_FSTAT : BitVec 64 := 80#64
 
@@ -40,6 +43,10 @@ def SYS_FSTAT : BitVec 64 := 80#64
 def SYS_STATX : BitVec 64 := 291#64
 
 export AsmCore (DEV_URANDOM_MODE DEV_URANDOM_RDEV encodeGenericDevStat STATX_BASIC_STATS encodeStatx)
+
+/-- Execute `newfstatat(dfd, pathname, statbuf, flags)` (`SYS_NEWFSTATAT = 79`). -/
+def execNewfstatat (s : State) : State :=
+  liftHandler AsmCore.execNewfstatat s
 
 /-- Execute `fstat(fd, statbuf)` (`SYS_FSTAT = 80`). -/
 def execFstat (s : State) : State :=

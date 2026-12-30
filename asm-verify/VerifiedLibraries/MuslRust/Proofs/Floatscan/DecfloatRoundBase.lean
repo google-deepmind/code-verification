@@ -18,7 +18,6 @@ public import VerifiedLibraries.MuslRust.Proofs.F128.F128Cmp
 public import VerifiedLibraries.MuslRust.Generated.MuslRustAtoms
 
 set_option autoImplicit false
-set_option maxHeartbeats 600000
 
 /-!
 # Musl `decfloat` Shared Epilogue, Tail-Call `scalbnl`, & Rounding Tail (`+085c..+0ac4`)
@@ -309,6 +308,128 @@ private def decfloatRoundWith (ops : F128Ops) (arr : List (BitVec 32)) (a z : Na
   let yInit := ops.mulFn y3 signF
   k arr3 z3 yInit
 
+private theorem dfRound_core_eq_stage85c (ops : F128Ops) (a : Nat)
+    (bits emin sign e2 : BitVec 32)
+    (arr3 : List (BitVec 32)) (z3 : Nat) (yPre frac0 roundTerm : BitVec 128)
+    (bits' : BitVec 32) (tiny0 : Bool) :
+    (let i4 := (a + 4) % 2048
+     let frac1 :=
+       if i4 = z3 then frac0
+       else
+         let w4 := (ringGet arr3 i4).toNat
+         if w4 ≤ 499999999 then
+           if w4 = 0 ∧ (a + 5) % 2048 = z3 then frac0
+           else ops.addFn frac0 (f128SignMulF64 sign 0x3fd0000000000000#64)
+         else if w4 = 500000000 then
+           let rhs := if (a + 5) % 2048 = z3 then 0x3fe0000000000000#64 else 0x3fe8000000000000#64
+           ops.addFn frac0 (f128SignMulF64 sign rhs)
+         else
+           ops.addFn frac0 (f128SignMulF64 sign 0x3fe8000000000000#64)
+     let frac2 :=
+       if i4 ≠ z3 ∧ 1 < (113#32 - bits').toInt then
+         if f128CmpLe (ops.fmodFn frac1 f128One) 0#128 = 0#32 then ops.addFn frac1 f128One else frac1
+       else frac1
+     dfRoundStage8d8 ops yPre frac2 roundTerm bits emin e2 bits' ((e2 + 113#32) - emin) tiny0) =
+    dfRoundStage85c ops arr3 a z3 yPre frac0 roundTerm bits emin sign e2 bits' ((e2 + 113#32) - emin) tiny0 := by
+  unfold dfRoundStage85c dfRoundStage8c8
+  by_cases h4 : (a + 4) % 2048 = z3
+  · simp only [h4, ↓reduceIte, ne_eq, not_true_eq_false, false_and]
+  · simp only [h4, ↓reduceIte, ne_eq, not_false_eq_true, true_and]
+
+private def dfRoundRawTail (ops : F128Ops) (a : Nat) (bits emin sign e2 : BitVec 32)
+    (arr3 : List (BitVec 32)) (z3 : Nat) (yI : BitVec 128) : BitVec 128 × Option (BitVec 32) :=
+  let e2Plus113 : BitVec 32 := e2 + 113#32
+  let bitsSub : BitVec 32 := e2Plus113 - emin
+  let (bits', tiny0) :=
+    if bits.toInt ≤ bitsSub.toInt then (bits, false)
+    else if bitsSub.msb then (0#32, true)
+    else (bitsSub, true)
+  let (yPre, frac0, roundTerm) :=
+    if 112 < bits'.toInt then (yI, 0#128, 0#128)
+    else
+      let r1 := f64ToF128 (scalbnF64Model 0x3ff0000000000000#64 (225#32 - bits'))
+      let rt := f128Copysign r1 yI
+      let modArg := f64ToF128 (scalbnF64Model 0x3ff0000000000000#64 (113#32 - bits'))
+      let rem := ops.fmodFn yI modArg
+      let ySub := ops.subFn yI rem
+      let yPlus := ops.addFn rt ySub
+      (yPlus, rem, rt)
+  let i4 := (a + 4) % 2048
+  let frac1 :=
+    if i4 = z3 then frac0
+    else
+      let w4 := (ringGet arr3 i4).toNat
+      if w4 ≤ 499999999 then
+        if w4 = 0 ∧ (a + 5) % 2048 = z3 then frac0
+        else ops.addFn frac0 (f128SignMulF64 sign 0x3fd0000000000000#64)
+      else if w4 = 500000000 then
+        let rhs := if (a + 5) % 2048 = z3 then 0x3fe0000000000000#64 else 0x3fe8000000000000#64
+        ops.addFn frac0 (f128SignMulF64 sign rhs)
+      else
+        ops.addFn frac0 (f128SignMulF64 sign 0x3fe8000000000000#64)
+  let frac2 :=
+    if i4 ≠ z3 ∧ 1 < (113#32 - bits').toInt then
+      if f128CmpLe (ops.fmodFn frac1 f128One) 0#128 = 0#32 then ops.addFn frac1 f128One else frac1
+    else frac1
+  let yRounded := ops.subFn (ops.addFn yPre frac2) roundTerm
+  let emax : BitVec 32 := (0#32 - emin) - bits
+  let e2Abs : BitVec 32 := e2Plus113 &&& 0x7fffffff#32
+  if e2Abs.toInt < (emax - 1#32).toInt then
+    (scalbnlModel ops.mulFn yRounded e2, none)
+  else
+    let (yFinal, e2Final, tiny1) :=
+      if (f128CmpGe (f128Abs yRounded) f128Two113).msb then
+        (yRounded, e2, tiny0)
+      else
+        (ops.mulFn yRounded f128Half, e2 + 1#32, if bitsSub = bits' then false else tiny0)
+    let isErr : Bool :=
+      if (emax + 3#32).toInt ≤ (e2Final + 112#32).toInt then true
+      else tiny1 && decide (f128CmpLe frac2 0#128 ≠ 0#32)
+    (scalbnlModel ops.mulFn yFinal e2Final, if isErr then some 34#32 else none)
+
+private theorem dfRound_match_stage760 (ops : F128Ops) (a : Nat) (bits emin sign e2 : BitVec 32)
+    (arr3 : List (BitVec 32)) (z3 : Nat) (yI : BitVec 128)
+    (k : BitVec 128 → BitVec 128 → BitVec 128 → BitVec 32 → Bool → BitVec 128 × Option (BitVec 32))
+    (hk : ∀ yPre frac0 roundTerm bits' tiny0,
+      k yPre frac0 roundTerm bits' tiny0 =
+      dfRoundStage85c ops arr3 a z3 yPre frac0 roundTerm bits emin sign e2 bits' ((e2 + 113#32) - emin) tiny0) :
+    (let e2Plus113 : BitVec 32 := e2 + 113#32
+     let bitsSub : BitVec 32 := e2Plus113 - emin
+     let (bits', tiny0) :=
+       if bits.toInt ≤ bitsSub.toInt then (bits, false)
+       else if bitsSub.msb then (0#32, true)
+       else (bitsSub, true)
+     let (yPre, frac0, roundTerm) :=
+       if 112 < bits'.toInt then (yI, 0#128, 0#128)
+       else
+         let r1 := f64ToF128 (scalbnF64Model 0x3ff0000000000000#64 (225#32 - bits'))
+         let rt := f128Copysign r1 yI
+         let modArg := f64ToF128 (scalbnF64Model 0x3ff0000000000000#64 (113#32 - bits'))
+         let rem := ops.fmodFn yI modArg
+         let ySub := ops.subFn yI rem
+         let yPlus := ops.addFn rt ySub
+         (yPlus, rem, rt)
+     k yPre frac0 roundTerm bits' tiny0) =
+    dfRoundStage760 ops arr3 a z3 yI bits emin sign e2 := by
+  unfold dfRoundStage760 dfRoundStage7d0
+  by_cases h1 : bits.toInt ≤ ((e2 + 113#32) - emin).toInt
+  · simp only [h1, ↓reduceIte]
+    by_cases h2 : 112 < bits.toInt <;> simp only [h2, ↓reduceIte, hk]
+  · simp only [h1, ↓reduceIte]
+    cases hb : ((e2 + 113#32) - emin).msb
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      by_cases h3 : 112 < ((e2 + 113#32) - emin).toInt <;> simp only [h3, ↓reduceIte, hk]
+    · simp only [↓reduceIte]
+      by_cases h3 : 112 < (0#32 : BitVec 32).toInt <;> simp only [h3, ↓reduceIte, hk]
+
+private theorem dfRoundRawTail_eq_stage760 (ops : F128Ops) (a : Nat) (bits emin sign e2 : BitVec 32)
+    (arr3 : List (BitVec 32)) (z3 : Nat) (yI : BitVec 128) :
+    dfRoundRawTail ops a bits emin sign e2 arr3 z3 yI =
+    dfRoundStage760 ops arr3 a z3 yI bits emin sign e2 := by
+  unfold dfRoundRawTail
+  exact dfRound_match_stage760 ops a bits emin sign e2 arr3 z3 yI _
+    (dfRound_core_eq_stage85c ops a bits emin sign e2 arr3 z3)
+
 /-- Exact identity bridging `decfloatRound` to `dfRoundStage760` after the 4-limb buildup. -/
 theorem decfloatRound_eq_stage760 (ops : F128Ops) (arr : List (BitVec 32)) (a z : Nat)
     (bits emin sign e2 : BitVec 32) (ha : a < 2048) (hz : z < 2048) (hne : a ≠ z) :
@@ -327,235 +448,17 @@ theorem decfloatRound_eq_stage760 (ops : F128Ops) (arr : List (BitVec 32)) (a z 
       dfRoundStage760 ops arr3 a z3 yInit bits emin sign e2 := by
   have haMod : a % 2048 = a := Nat.mod_eq_of_lt ha
   have hzMod : z % 2048 = z := Nat.mod_eq_of_lt hz
-  have hCore : ∀ (arr3 : List (BitVec 32)) (z3 : Nat) (yPre frac0 roundTerm : BitVec 128)
-      (bits' : BitVec 32) (tiny0 : Bool),
-      (let i4 := (a + 4) % 2048
-       let frac1 :=
-         if i4 = z3 then frac0
-         else
-           let w4 := (ringGet arr3 i4).toNat
-           if w4 ≤ 499999999 then
-             if w4 = 0 ∧ (a + 5) % 2048 = z3 then frac0
-             else ops.addFn frac0 (f128SignMulF64 sign 0x3fd0000000000000#64)
-           else if w4 = 500000000 then
-             let rhs := if (a + 5) % 2048 = z3 then 0x3fe0000000000000#64 else 0x3fe8000000000000#64
-             ops.addFn frac0 (f128SignMulF64 sign rhs)
-           else
-             ops.addFn frac0 (f128SignMulF64 sign 0x3fe8000000000000#64)
-       let frac2 :=
-         if i4 ≠ z3 ∧ 1 < (113#32 - bits').toInt then
-           if f128CmpLe (ops.fmodFn frac1 f128One) 0#128 = 0#32 then ops.addFn frac1 f128One else frac1
-         else frac1
-       dfRoundStage8d8 ops yPre frac2 roundTerm bits emin e2 bits' ((e2 + 113#32) - emin) tiny0) =
-      dfRoundStage85c ops arr3 a z3 yPre frac0 roundTerm bits emin sign e2 bits' ((e2 + 113#32) - emin) tiny0 := by
-    intro arr3 z3 yPre frac0 roundTerm bits' tiny0
-    unfold dfRoundStage85c dfRoundStage8c8
-    by_cases h4 : (a + 4) % 2048 = z3
-    · simp only [h4, ↓reduceIte, ne_eq, not_true_eq_false, false_and]
-    · simp only [h4, ↓reduceIte, ne_eq, not_false_eq_true, true_and]
-  have h760 : ∀ (arr3 : List (BitVec 32)) (z3 : Nat) (yI : BitVec 128),
-      (let (bits', tiny0) :=
-         if bits.toInt ≤ ((e2 + 113#32) - emin).toInt then (bits, false)
-         else if ((e2 + 113#32) - emin).msb then (0#32, true)
-         else ((e2 + 113#32) - emin, true)
-       let (yPre, frac0, roundTerm) :=
-         if 112 < bits'.toInt then (yI, 0#128, 0#128)
-         else
-           let r1 := f64ToF128 (scalbnF64Model 0x3ff0000000000000#64 (225#32 - bits'))
-           let rt := f128Copysign r1 yI
-           let modArg := f64ToF128 (scalbnF64Model 0x3ff0000000000000#64 (113#32 - bits'))
-           let rem := ops.fmodFn yI modArg
-           (ops.addFn rt (ops.subFn yI rem), rem, rt)
-       dfRoundStage85c ops arr3 a z3 yPre frac0 roundTerm bits emin sign e2 bits' ((e2 + 113#32) - emin) tiny0) =
-      dfRoundStage760 ops arr3 a z3 yI bits emin sign e2 := by
-    intro arr3 z3 yI
-    unfold dfRoundStage760 dfRoundStage7d0
-    by_cases h1 : bits.toInt ≤ ((e2 + 113#32) - emin).toInt
-    · simp only [h1, ↓reduceIte]
-      by_cases h2 : 112 < bits.toInt <;> simp only [h2, ↓reduceIte]
-    · simp only [h1, ↓reduceIte]
-      cases hb : ((e2 + 113#32) - emin).msb
-      · simp only [Bool.false_eq_true, ↓reduceIte]
-        by_cases h3 : 112 < ((e2 + 113#32) - emin).toInt <;> simp only [h3, ↓reduceIte]
-      · simp only [↓reduceIte]
-        by_cases h3 : 112 < (0#32 : BitVec 32).toInt <;> simp only [h3, ↓reduceIte]
-  have hStage8d8 : ∀ (yPre frac2 roundTerm : BitVec 128) (bits' : BitVec 32) (tiny0 : Bool),
-      (let yRounded := ops.subFn (ops.addFn yPre frac2) roundTerm
-       let emax : BitVec 32 := (0#32 - emin) - bits
-       let e2Abs : BitVec 32 := (e2 + 113#32) &&& 0x7fffffff#32
-       if e2Abs.toInt < (emax - 1#32).toInt then
-         (scalbnlModel ops.mulFn yRounded e2, none)
-       else
-         let (yFinal, e2Final, tiny1) :=
-           if (f128CmpGe (f128Abs yRounded) f128Two113).msb then
-             (yRounded, e2, tiny0)
-           else
-             (ops.mulFn yRounded f128Half, e2 + 1#32, if (e2 + 113#32) - emin = bits' then false else tiny0)
-         let isErr : Bool :=
-           if (emax + 3#32).toInt ≤ (e2Final + 112#32).toInt then true
-           else tiny1 && decide (f128CmpLe frac2 0#128 ≠ 0#32)
-         (scalbnlModel ops.mulFn yFinal e2Final, if isErr then some 34#32 else none)) =
-      dfRoundStage8d8 ops yPre frac2 roundTerm bits emin e2 bits' ((e2 + 113#32) - emin) tiny0 :=
-    fun _ _ _ _ _ => rfl
-  have hTail : ∀ (arr3 : List (BitVec 32)) (z3 : Nat) (yI : BitVec 128),
-      (let e2Plus113 : BitVec 32 := e2 + 113#32
-       let bitsSub : BitVec 32 := e2Plus113 - emin
-       let (bits', tiny0) :=
-         if bits.toInt ≤ bitsSub.toInt then (bits, false)
-         else if bitsSub.msb then (0#32, true)
-         else (bitsSub, true)
-       let (yPre, frac0, roundTerm) :=
-         if 112 < bits'.toInt then (yI, 0#128, 0#128)
-         else
-           let r1 := f64ToF128 (scalbnF64Model 0x3ff0000000000000#64 (225#32 - bits'))
-           let rt := f128Copysign r1 yI
-           let modArg := f64ToF128 (scalbnF64Model 0x3ff0000000000000#64 (113#32 - bits'))
-           let rem := ops.fmodFn yI modArg
-           let ySub := ops.subFn yI rem
-           let yPlus := ops.addFn rt ySub
-           (yPlus, rem, rt)
-       let i4 := (a + 4) % 2048
-       let frac1 :=
-         if i4 = z3 then frac0
-         else
-           let w4 := (ringGet arr3 i4).toNat
-           if w4 ≤ 499999999 then
-             if w4 = 0 ∧ (a + 5) % 2048 = z3 then frac0
-             else ops.addFn frac0 (f128SignMulF64 sign 0x3fd0000000000000#64)
-           else if w4 = 500000000 then
-             let rhs := if (a + 5) % 2048 = z3 then 0x3fe0000000000000#64 else 0x3fe8000000000000#64
-             ops.addFn frac0 (f128SignMulF64 sign rhs)
-           else
-             ops.addFn frac0 (f128SignMulF64 sign 0x3fe8000000000000#64)
-       let frac2 :=
-         if i4 ≠ z3 ∧ 1 < (113#32 - bits').toInt then
-           if f128CmpLe (ops.fmodFn frac1 f128One) 0#128 = 0#32 then ops.addFn frac1 f128One else frac1
-         else frac1
-       let yRounded := ops.subFn (ops.addFn yPre frac2) roundTerm
-       let emax : BitVec 32 := (0#32 - emin) - bits
-       let e2Abs : BitVec 32 := e2Plus113 &&& 0x7fffffff#32
-       if e2Abs.toInt < (emax - 1#32).toInt then
-         (scalbnlModel ops.mulFn yRounded e2, none)
-       else
-         let (yFinal, e2Final, tiny1) :=
-           if (f128CmpGe (f128Abs yRounded) f128Two113).msb then
-             (yRounded, e2, tiny0)
-           else
-             (ops.mulFn yRounded f128Half, e2 + 1#32, if bitsSub = bits' then false else tiny0)
-         let isErr : Bool :=
-           if (emax + 3#32).toInt ≤ (e2Final + 112#32).toInt then true
-           else tiny1 && decide (f128CmpLe frac2 0#128 ≠ 0#32)
-         (scalbnlModel ops.mulFn yFinal e2Final, if isErr then some 34#32 else none)) =
-      dfRoundStage760 ops arr3 a z3 yI bits emin sign e2 := by
-    intro arr3 z3 yI
-    exact (hStage8d8 _ _ _ _ _).trans ((hCore arr3 z3 _ _ _ _ _).trans (h760 arr3 z3 yI))
   have h0 : (if a % 2048 = z % 2048 then (ringSet arr (z % 2048) 0#32, (z + 1) % 2048) else (arr, z % 2048)) = (arr, z) := by
     rw [haMod, hzMod, ite_eq_right_iff.mpr (fun h => absurd h hne)]
   have hLhs : decfloatRound ops arr a z bits emin sign e2 =
-      decfloatRoundWith ops arr a z sign (fun arr3 z3 yI =>
-        let e2Plus113 : BitVec 32 := e2 + 113#32
-        let bitsSub : BitVec 32 := e2Plus113 - emin
-        let (bits', tiny0) :=
-          if bits.toInt ≤ bitsSub.toInt then (bits, false)
-          else if bitsSub.msb then (0#32, true)
-          else (bitsSub, true)
-        let (yPre, frac0, roundTerm) :=
-          if 112 < bits'.toInt then (yI, 0#128, 0#128)
-          else
-            let r1 := f64ToF128 (scalbnF64Model 0x3ff0000000000000#64 (225#32 - bits'))
-            let rt := f128Copysign r1 yI
-            let modArg := f64ToF128 (scalbnF64Model 0x3ff0000000000000#64 (113#32 - bits'))
-            let rem := ops.fmodFn yI modArg
-            let ySub := ops.subFn yI rem
-            let yPlus := ops.addFn rt ySub
-            (yPlus, rem, rt)
-        let i4 := (a + 4) % 2048
-        let frac1 :=
-          if i4 = z3 then frac0
-          else
-            let w4 := (ringGet arr3 i4).toNat
-            if w4 ≤ 499999999 then
-              if w4 = 0 ∧ (a + 5) % 2048 = z3 then frac0
-              else ops.addFn frac0 (f128SignMulF64 sign 0x3fd0000000000000#64)
-            else if w4 = 500000000 then
-              let rhs := if (a + 5) % 2048 = z3 then 0x3fe0000000000000#64 else 0x3fe8000000000000#64
-              ops.addFn frac0 (f128SignMulF64 sign rhs)
-            else
-              ops.addFn frac0 (f128SignMulF64 sign 0x3fe8000000000000#64)
-        let frac2 :=
-          if i4 ≠ z3 ∧ 1 < (113#32 - bits').toInt then
-            if f128CmpLe (ops.fmodFn frac1 f128One) 0#128 = 0#32 then ops.addFn frac1 f128One else frac1
-          else frac1
-        let yRounded := ops.subFn (ops.addFn yPre frac2) roundTerm
-        let emax : BitVec 32 := (0#32 - emin) - bits
-        let e2Abs : BitVec 32 := e2Plus113 &&& 0x7fffffff#32
-        if e2Abs.toInt < (emax - 1#32).toInt then
-          (scalbnlModel ops.mulFn yRounded e2, none)
-        else
-          let (yFinal, e2Final, tiny1) :=
-            if (f128CmpGe (f128Abs yRounded) f128Two113).msb then
-              (yRounded, e2, tiny0)
-            else
-              (ops.mulFn yRounded f128Half, e2 + 1#32, if bitsSub = bits' then false else tiny0)
-          let isErr : Bool :=
-            if (emax + 3#32).toInt ≤ (e2Final + 112#32).toInt then true
-            else tiny1 && decide (f128CmpLe frac2 0#128 ≠ 0#32)
-          (scalbnlModel ops.mulFn yFinal e2Final, if isErr then some 34#32 else none)) := by
-    unfold decfloatRound decfloatRoundWith
+      decfloatRoundWith ops arr a z sign (dfRoundRawTail ops a bits emin sign e2) := by
+    unfold decfloatRound decfloatRoundWith dfRoundRawTail
     rw [h0]
-  have hFun : (fun arr3 z3 yI =>
-        let e2Plus113 : BitVec 32 := e2 + 113#32
-        let bitsSub : BitVec 32 := e2Plus113 - emin
-        let (bits', tiny0) :=
-          if bits.toInt ≤ bitsSub.toInt then (bits, false)
-          else if bitsSub.msb then (0#32, true)
-          else (bitsSub, true)
-        let (yPre, frac0, roundTerm) :=
-          if 112 < bits'.toInt then (yI, 0#128, 0#128)
-          else
-            let r1 := f64ToF128 (scalbnF64Model 0x3ff0000000000000#64 (225#32 - bits'))
-            let rt := f128Copysign r1 yI
-            let modArg := f64ToF128 (scalbnF64Model 0x3ff0000000000000#64 (113#32 - bits'))
-            let rem := ops.fmodFn yI modArg
-            let ySub := ops.subFn yI rem
-            let yPlus := ops.addFn rt ySub
-            (yPlus, rem, rt)
-        let i4 := (a + 4) % 2048
-        let frac1 :=
-          if i4 = z3 then frac0
-          else
-            let w4 := (ringGet arr3 i4).toNat
-            if w4 ≤ 499999999 then
-              if w4 = 0 ∧ (a + 5) % 2048 = z3 then frac0
-              else ops.addFn frac0 (f128SignMulF64 sign 0x3fd0000000000000#64)
-            else if w4 = 500000000 then
-              let rhs := if (a + 5) % 2048 = z3 then 0x3fe0000000000000#64 else 0x3fe8000000000000#64
-              ops.addFn frac0 (f128SignMulF64 sign rhs)
-            else
-              ops.addFn frac0 (f128SignMulF64 sign 0x3fe8000000000000#64)
-        let frac2 :=
-          if i4 ≠ z3 ∧ 1 < (113#32 - bits').toInt then
-            if f128CmpLe (ops.fmodFn frac1 f128One) 0#128 = 0#32 then ops.addFn frac1 f128One else frac1
-          else frac1
-        let yRounded := ops.subFn (ops.addFn yPre frac2) roundTerm
-        let emax : BitVec 32 := (0#32 - emin) - bits
-        let e2Abs : BitVec 32 := e2Plus113 &&& 0x7fffffff#32
-        if e2Abs.toInt < (emax - 1#32).toInt then
-          (scalbnlModel ops.mulFn yRounded e2, none)
-        else
-          let (yFinal, e2Final, tiny1) :=
-            if (f128CmpGe (f128Abs yRounded) f128Two113).msb then
-              (yRounded, e2, tiny0)
-            else
-              (ops.mulFn yRounded f128Half, e2 + 1#32, if bitsSub = bits' then false else tiny0)
-          let isErr : Bool :=
-            if (emax + 3#32).toInt ≤ (e2Final + 112#32).toInt then true
-            else tiny1 && decide (f128CmpLe frac2 0#128 ≠ 0#32)
-          (scalbnlModel ops.mulFn yFinal e2Final, if isErr then some 34#32 else none)) =
+  have hFun : dfRoundRawTail ops a bits emin sign e2 =
       (fun arr3 z3 yI => dfRoundStage760 ops arr3 a z3 yI bits emin sign e2) :=
-    funext fun arr3 => funext fun z3 => funext fun yI => hTail arr3 z3 yI
-  have hStep := hLhs.trans (congrArg (decfloatRoundWith ops arr a z sign) hFun)
-  exact hStep
+    funext fun arr3 => funext fun z3 => funext fun yI =>
+      dfRoundRawTail_eq_stage760 ops a bits emin sign e2 arr3 z3 yI
+  exact hLhs.trans (congrArg (decfloatRoundWith ops arr a z sign) hFun)
 
 end
 
@@ -670,6 +573,12 @@ private theorem word64_pair_hi_df (a b : BitVec 64) :
     exact List.take_of_length_le (by simp [leBytes64_length])
   rw [htake, word64OfBytesLE_append_leBytes64_eight a (leBytes64 b), word64OfBytesLE_leBytes64]
 
+private theorem bv64_sub_add (sp a b c : BitVec 64) (h : a - b = c) : sp - a + b = sp - c := by
+  subst h; bv_omega
+
+private theorem bv64_sub_add_cancel (sp a : BitVec 64) : sp - a + a = sp := by
+  bv_omega
+
 private theorem join_decfloat_frame (sp0 : BitVec 64) (_hsp : 0x20b0 ≤ sp0.toNat) :
     ptsToUninit (sp0 - 0x20b0#64) 16 ∗ ptsToUninit (sp0 - 0x20a0#64) 16 ∗
     ptsToUninit (sp0 - 0x2090#64) 16 ∗ ptsToUninit (sp0 - 0x2080#64) 16 ∗
@@ -678,28 +587,28 @@ private theorem join_decfloat_frame (sp0 : BitVec 64) (_hsp : 0x20b0 ≤ sp0.toN
     ptsToUninit (sp0 - 0x2030#64) 16 ∗ ptsToUninit (sp0 - 0x2020#64) 16 ∗
     ptsToUninit (sp0 - 0x2010#64) 16 ∗ ptsToUninit (sp0 - 0x2000#64) 8192 =
     ptsToUninit (sp0 - 0x20b0#64) 0x20b0 := by
-  have s1 := ptsToUninit_split (sp0 - 0x20b0#64) 16 0x20a0 (by bv_omega)
-  have s2 := ptsToUninit_split (sp0 - 0x20a0#64) 16 0x2090 (by bv_omega)
-  have s3 := ptsToUninit_split (sp0 - 0x2090#64) 16 0x2080 (by bv_omega)
-  have s4 := ptsToUninit_split (sp0 - 0x2080#64) 16 0x2070 (by bv_omega)
-  have s5 := ptsToUninit_split (sp0 - 0x2070#64) 16 0x2060 (by bv_omega)
-  have s6 := ptsToUninit_split (sp0 - 0x2060#64) 16 0x2050 (by bv_omega)
-  have s7 := ptsToUninit_split (sp0 - 0x2050#64) 16 0x2040 (by bv_omega)
-  have s8 := ptsToUninit_split (sp0 - 0x2040#64) 16 0x2030 (by bv_omega)
-  have s9 := ptsToUninit_split (sp0 - 0x2030#64) 16 0x2020 (by bv_omega)
-  have s10 := ptsToUninit_split (sp0 - 0x2020#64) 16 0x2010 (by bv_omega)
-  have s11 := ptsToUninit_split (sp0 - 0x2010#64) 16 0x2000 (by bv_omega)
-  rw [show sp0 - 0x20b0#64 + BitVec.ofNat 64 16 = sp0 - 0x20a0#64 by bv_omega] at s1
-  rw [show sp0 - 0x20a0#64 + BitVec.ofNat 64 16 = sp0 - 0x2090#64 by bv_omega] at s2
-  rw [show sp0 - 0x2090#64 + BitVec.ofNat 64 16 = sp0 - 0x2080#64 by bv_omega] at s3
-  rw [show sp0 - 0x2080#64 + BitVec.ofNat 64 16 = sp0 - 0x2070#64 by bv_omega] at s4
-  rw [show sp0 - 0x2070#64 + BitVec.ofNat 64 16 = sp0 - 0x2060#64 by bv_omega] at s5
-  rw [show sp0 - 0x2060#64 + BitVec.ofNat 64 16 = sp0 - 0x2050#64 by bv_omega] at s6
-  rw [show sp0 - 0x2050#64 + BitVec.ofNat 64 16 = sp0 - 0x2040#64 by bv_omega] at s7
-  rw [show sp0 - 0x2040#64 + BitVec.ofNat 64 16 = sp0 - 0x2030#64 by bv_omega] at s8
-  rw [show sp0 - 0x2030#64 + BitVec.ofNat 64 16 = sp0 - 0x2020#64 by bv_omega] at s9
-  rw [show sp0 - 0x2020#64 + BitVec.ofNat 64 16 = sp0 - 0x2010#64 by bv_omega] at s10
-  rw [show sp0 - 0x2010#64 + BitVec.ofNat 64 16 = sp0 - 0x2000#64 by bv_omega] at s11
+  have s1 := ptsToUninit_split (sp0 - 0x20b0#64) 16 0x20a0 (by omega)
+  have s2 := ptsToUninit_split (sp0 - 0x20a0#64) 16 0x2090 (by omega)
+  have s3 := ptsToUninit_split (sp0 - 0x2090#64) 16 0x2080 (by omega)
+  have s4 := ptsToUninit_split (sp0 - 0x2080#64) 16 0x2070 (by omega)
+  have s5 := ptsToUninit_split (sp0 - 0x2070#64) 16 0x2060 (by omega)
+  have s6 := ptsToUninit_split (sp0 - 0x2060#64) 16 0x2050 (by omega)
+  have s7 := ptsToUninit_split (sp0 - 0x2050#64) 16 0x2040 (by omega)
+  have s8 := ptsToUninit_split (sp0 - 0x2040#64) 16 0x2030 (by omega)
+  have s9 := ptsToUninit_split (sp0 - 0x2030#64) 16 0x2020 (by omega)
+  have s10 := ptsToUninit_split (sp0 - 0x2020#64) 16 0x2010 (by omega)
+  have s11 := ptsToUninit_split (sp0 - 0x2010#64) 16 0x2000 (by omega)
+  rw [bv64_sub_add sp0 0x20b0#64 (BitVec.ofNat 64 16) 0x20a0#64 rfl] at s1
+  rw [bv64_sub_add sp0 0x20a0#64 (BitVec.ofNat 64 16) 0x2090#64 rfl] at s2
+  rw [bv64_sub_add sp0 0x2090#64 (BitVec.ofNat 64 16) 0x2080#64 rfl] at s3
+  rw [bv64_sub_add sp0 0x2080#64 (BitVec.ofNat 64 16) 0x2070#64 rfl] at s4
+  rw [bv64_sub_add sp0 0x2070#64 (BitVec.ofNat 64 16) 0x2060#64 rfl] at s5
+  rw [bv64_sub_add sp0 0x2060#64 (BitVec.ofNat 64 16) 0x2050#64 rfl] at s6
+  rw [bv64_sub_add sp0 0x2050#64 (BitVec.ofNat 64 16) 0x2040#64 rfl] at s7
+  rw [bv64_sub_add sp0 0x2040#64 (BitVec.ofNat 64 16) 0x2030#64 rfl] at s8
+  rw [bv64_sub_add sp0 0x2030#64 (BitVec.ofNat 64 16) 0x2020#64 rfl] at s9
+  rw [bv64_sub_add sp0 0x2020#64 (BitVec.ofNat 64 16) 0x2010#64 rfl] at s10
+  rw [bv64_sub_add sp0 0x2010#64 (BitVec.ofNat 64 16) 0x2000#64 rfl] at s11
   rw [s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11]
 
 /-! ## 4. Shared Epilogue (`+0280`) & Tail-Call `scalbnl` (`+0914`) -/
@@ -763,7 +672,7 @@ public theorem decfloat_ret_280_ok (onExit : ProcessOutcome → Prop) (pl : Link
       x27_eq := by first | rfl | (dsimp only [rbFin]; exact word64_pair_lo_df _ _),
       x28_eq := by first | rfl | (dsimp only [rbFin]; exact word64_pair_hi_df _ _),
       x29_eq := by first | rfl | (dsimp only [rbFin]; exact word64_pair_lo_df _ _),
-      sp_eq := by first | rfl | (dsimp only [rbFin]; bv_omega),
+      sp_eq := by first | rfl | (dsimp only [rbFin]; exact bv64_sub_add_cancel _ _),
       d8_eq := hSimd.1, d9_eq := hSimd.2.1, d10_eq := hSimd.2.2.1, d11_eq := hSimd.2.2.2.1,
       d12_eq := hSimd.2.2.2.2.1, d13_eq := hSimd.2.2.2.2.2.1, d14_eq := hSimd.2.2.2.2.2.2.1,
       d15_eq := hSimd.2.2.2.2.2.2.2 }, hv0E⟩ ?_
@@ -822,7 +731,7 @@ public theorem decfloat_tail_scalbnl_914_ok (onExit : ProcessOutcome → Prop) (
   sep_apply (Entails.of_eq hFree)
   sym_steps 1
   sym_bind_regs rbSc
-  have hScSp : rbSc.sp = rb0.sp := by first | rfl | (dsimp only [rbSc]; bv_omega)
+  have hScSp : rbSc.sp = rb0.sp := by first | rfl | (dsimp only [rbSc]; exact bv64_sub_add_cancel _ _)
   have hScX30 : rbSc.x30 = rb0.x30 := by first | rfl | (dsimp only [rbSc]; exact word64_pair_hi_df _ _)
   have hScCs : CalleeSavedPreserved rb0 rbSc :=
     { x19_eq := by first | rfl | (dsimp only [rbSc]; exact word64_pair_lo_df _ _),
@@ -862,8 +771,217 @@ public theorem decfloat_tail_scalbnl_914_ok (onExit : ProcessOutcome → Prop) (
 
 private theorem join_slot_4_12 (addr : BitVec 64) :
     ptsToUninit addr 4 ∗ ptsToUninit (addr + 4#64) 12 = ptsToUninit addr 16 := by
-  have s := ptsToUninit_split addr 4 12 (by bv_omega)
+  have s := ptsToUninit_split addr 4 12 (by omega)
   exact s.symm
+
+private theorem join_slot_2040 (sp0 : BitVec 64) :
+    ptsToUninit (sp0 - 0x2040#64) 4 ∗ ptsToUninit (sp0 - 0x203c#64) 12 =
+    ptsToUninit (sp0 - 0x2040#64) 16 := by
+  rw [show sp0 - 0x203c#64 = (sp0 - 0x2040#64) + 4#64 from
+    (bv64_sub_add sp0 0x2040#64 4#64 0x203c#64 rfl).symm]
+  exact join_slot_4_12 _
+
+private theorem join_slot_2050 (sp0 : BitVec 64) :
+    ptsToUninit (sp0 - 0x2050#64) 4 ∗ ptsToUninit (sp0 - 0x204c#64) 12 =
+    ptsToUninit (sp0 - 0x2050#64) 16 := by
+  rw [show sp0 - 0x204c#64 = (sp0 - 0x2050#64) + 4#64 from
+    (bv64_sub_add sp0 0x2050#64 4#64 0x204c#64 rfl).symm]
+  exact join_slot_4_12 _
+
+private theorem sp_sub_2000_arrBd (sp0 : BitVec 64) (hsp_le : 0x20b0 ≤ sp0.toNat) :
+    (sp0 - 0x2000#64).toNat + 8192 ≤ 2 ^ 64 := by
+  bv_omega
+
+private theorem decfloatPl_tail45 {pl : LinkPlacement} (hPl : DecfloatPlacement pl) :
+    pl.veneerAt decfloatAtom.id 0x8ac = none ∧
+    pl.veneerAt decfloatAtom.id 0x8bc = none ∧
+    pl.veneerAt decfloatAtom.id 0x8f0 = none ∧
+    pl.veneerAt decfloatAtom.id 0x8f8 = none ∧
+    pl.veneerAt decfloatAtom.id 0x93c = none ∧
+    pl.veneerAt decfloatAtom.id 0x9b4 = none ∧
+    pl.veneerAt decfloatAtom.id 0x9c4 = none ∧
+    pl.veneerAt decfloatAtom.id 0x9ec = none ∧
+    pl.veneerAt decfloatAtom.id 0x9f4 = none ∧
+    pl.veneerAt decfloatAtom.id 0xa18 = none ∧
+    pl.veneerAt decfloatAtom.id 0xa30 = none ∧
+    pl.veneerAt decfloatAtom.id 0xa40 = none ∧
+    pl.veneerAt decfloatAtom.id 0xa6c = none ∧
+    pl.veneerAt decfloatAtom.id 0xa84 = none ∧
+    pl.veneerAt decfloatAtom.id 0xab8 = none ∧
+    pl.veneerAt decfloatAtom.id 0xb28 = none := by
+  unfold DecfloatPlacement at hPl; rw [decfloatAtom_id_eq] at hPl
+  have h1 := hPl.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  exact h1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+
+private theorem decfloat_round_914_wrap (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    {ops : F128Ops} {addStk subStk mulStk divStk fmodStk shStk : Nat}
+    (hPl : DecfloatPlacement pl) (C : DecfloatCallees onExit pl ops addStk subStk mulStk divStk fmodStk)
+    (tp : BitVec 64) (arrF : List (BitVec 32))
+    (rb0 rbF : MachineRegs) (yFin : BitVec 128) (e2Fin errFin : BitVec 32)
+    (cap : Nat) (RPost : SepProp)
+    (hsp0 : rb0.sp.toNat % 16 = 0) (hsp_le : 0x20b0 ≤ rb0.sp.toNat)
+    (hCap : decfloatStackNeed addStk subStk mulStk divStk fmodStk shStk ≤ cap)
+    (hlenF : arrF.length = 2048)
+    (hspF : rbF.sp = rb0.sp - 0x20b0#64)
+    (hv4F : rbF.simd.v4 = yFin)
+    (hw28F : BitVec.truncate 32 rbF.x28 = e2Fin)
+    (hSimdF : CalleeSavedSimd rb0 rbF) :
+    Reaches onExit (pl.atomAddr decfloatAtom.id + 0x914#64)
+      (CodeAtomLoaded decfloatAtom pl ∗ C.hex.ctx ∗ regsOwn rbF ∗
+        StackBelow (rb0.sp - 0x20b0#64) (cap - 0x20b0) ∗
+        DecfloatSavedRegs rb0.sp rb0 ∗
+        ptsToUninit (rb0.sp - 0x2050#64) 16 ∗
+        ptsToUninit (rb0.sp - 0x2040#64) 16 ∗
+        ptsToUninit (rb0.sp - 0x2030#64) 16 ∗
+        ptsToUninit (rb0.sp - 0x2020#64) 16 ∗
+        ptsToUninit (rb0.sp - 0x2010#64) 16 ∗
+        ptsToWords32 (rb0.sp - 0x2000#64) arrF ∗
+        tpidrOwn .discarded tp ∗
+        ptsTo (tp - 0xa4#64) .full (leBytes32 errFin) ∗ RPost)
+      fun pc' =>
+        ⌜pc' = rb0.x30⌝ ∗
+        sepExists fun rb' =>
+          ⌜CalleeSavedPreserved rb0 rb' ∧ rb'.simd.v0 = scalbnlModel ops.mulFn yFin e2Fin⌝ ∗
+          regsOwn rb' ∗ StackBelow rb0.sp cap ∗
+          tpidrOwn .discarded tp ∗
+          ptsTo (tp - 0xa4#64) .full (leBytes32 errFin) ∗ RPost := by
+  unfold decfloatStackNeed decfloatCalleeStk at hCap
+  sep_apply (ptsToWords32_to_uninit arrF)
+  rw [show 4 * arrF.length = 8192 by omega]
+  exact Reaches.mono_pre (by unfold decfloatCode; sep_perm)
+    (decfloat_tail_scalbnl_914_ok onExit pl hPl C.hex.hScalbnl rb0 rbF yFin e2Fin cap
+      (tpidrOwn .discarded tp ∗ ptsTo (tp - 0xa4#64) .full (leBytes32 errFin) ∗ RPost)
+      hsp0 hsp_le (by omega)
+      hspF hv4F hw28F hSimdF)
+
+/-- Extracted stage `+0a80..+0a98`: set `errno = ERANGE (34)` and branch to `+0914`, with opaque frame `F`. -/
+private theorem decfloat_round_a80_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    {ops : F128Ops} {addStk subStk mulStk divStk fmodStk : Nat}
+    (hva84 : pl.veneerAt decfloatAtom.id 0xa84 = none)
+    (C : DecfloatCallees onExit pl ops addStk subStk mulStk divStk fmodStk)
+    (tp : BitVec 64) (yFin : BitVec 128) (e2Fin oldErrno : BitVec 32)
+    (rb0 rbEr : MachineRegs) (cap : Nat) (F : SepProp) (post : BitVec 64 → SepProp)
+    (hsp0 : rb0.sp.toNat % 16 = 0) (_hCap : 0x20b0 + 64 ≤ cap)
+    (hspEr : rbEr.sp = rb0.sp - 0x20b0#64)
+    (hw28Er : BitVec.truncate 32 rbEr.x28 = e2Fin)
+    (hv4Er : rbEr.simd.v4 = yFin)
+    (hSimdEr : CalleeSavedSimd rb0 rbEr)
+    (hCont : ∀ rbF : MachineRegs,
+      rbF.sp = rb0.sp - 0x20b0#64 →
+      rbF.simd.v4 = yFin →
+      BitVec.truncate 32 rbF.x28 = e2Fin →
+      CalleeSavedSimd rb0 rbF →
+      Reaches onExit (pl.atomAddr decfloatAtom.id + 0x914#64)
+        (CodeAtomLoaded decfloatAtom pl ∗ C.hex.ctx ∗ regsOwn rbF ∗
+          StackBelow (rb0.sp - 0x20b0#64) (cap - 0x20b0) ∗
+          ptsToUninit (rb0.sp - 0x2050#64) 16 ∗
+          tpidrOwn .discarded tp ∗
+          ptsTo (tp - 0xa4#64) .full (leBytes32 34#32) ∗ F) post) :
+    Reaches onExit (pl.atomAddr decfloatAtom.id + 0xa80#64)
+      (CodeAtomLoaded decfloatAtom pl ∗ C.hex.ctx ∗ regsOwn rbEr ∗
+        StackBelow (rb0.sp - 0x20b0#64) (cap - 0x20b0) ∗
+        ptsToUninit (rb0.sp - 0x2050#64) 16 ∗
+        tpidrOwn .discarded tp ∗
+        ptsTo (tp - 0xa4#64) .full (leBytes32 oldErrno) ∗ F) post := by
+  have hsp16 : (rb0.sp - 0x20b0#64).toNat % 16 = 0 := sp_sub_20b0_align16 rb0.sp hsp0
+  have hrbEr : rbEr = { rbEr with sp := rb0.sp - 0x20b0#64 } := by
+    cases rbEr; simp only [MachineRegs.mk.injEq, true_and, and_true]; exact hspEr
+  sep_apply (Entails.of_eq (congrArg regsOwn hrbEr))
+  have hCtxH : (CodeAtomLoaded decfloatAtom pl ∗ C.hex.ctx) ⊢ C.hex.ctx := sepConj_elim_right _ _
+  sym_steps 1
+  sym_call (AbiCallOk.mono_ctx hCtxH (C.hex.hErrno tp))
+  have hSimdEr' := hSimdEr.trans_cs hcs
+  sym_open_inv as ⟨hErrPtr⟩
+  rw [hErrPtr]
+  sym_steps 4
+  rw [hv4Er]
+  sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x2050#64) (bs := leBytes128 yFin) (len := 16) (by simp))
+  sym_bind_regs rbF
+  exact Reaches.mono_pre (by rw [show BitVec.truncate 32 34#64 = 34#32 from rfl]; sep_perm)
+    (hCont rbF rfl rfl (by dsimp only [rbF]; exact hw28Er) hSimdEr')
+
+/-- Extracted stage `+0a54..+0a7c`: overflow/underflow `ERANGE` check -> `+0a80` or `+0914`, with opaque frame `F`. -/
+private theorem decfloat_round_a54_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    {ops : F128Ops} {addStk subStk mulStk divStk fmodStk : Nat}
+    (hva6c : pl.veneerAt decfloatAtom.id 0xa6c = none)
+    (hva84 : pl.veneerAt decfloatAtom.id 0xa84 = none)
+    (C : DecfloatCallees onExit pl ops addStk subStk mulStk divStk fmodStk)
+    (tp : BitVec 64) (yFin frac2 : BitVec 128) (bits emin e2Fin oldErrno : BitVec 32)
+    (tiny1 : Bool) (rb0 rbA : MachineRegs) (cap : Nat) (F : SepProp) (post : BitVec 64 → SepProp)
+    (hsp0 : rb0.sp.toNat % 16 = 0) (hCap : 0x20b0 + 64 ≤ cap)
+    (hspA : rbA.sp = rb0.sp - 0x20b0#64)
+    (hw21A : BitVec.truncate 32 rbA.x21 = (0#32 - emin) - bits)
+    (hw24A : BitVec.truncate 32 rbA.x24 = e2Fin + 112#32)
+    (hw27A : BitVec.truncate 32 rbA.x27 = (if tiny1 then 1#32 else 0#32))
+    (hw28A : BitVec.truncate 32 rbA.x28 = e2Fin)
+    (hv4A : rbA.simd.v4 = yFin)
+    (hv2A : rbA.simd.v2 = frac2)
+    (hSimdA : CalleeSavedSimd rb0 rbA)
+    (hCont : ∀ (rbF : MachineRegs) (errFin : BitVec 32),
+      let isErr : Bool :=
+        if (((0#32 - emin) - bits) + 3#32).toInt ≤ (e2Fin + 112#32).toInt then true
+        else tiny1 && decide (f128CmpLe frac2 0#128 ≠ 0#32)
+      errFin = (if isErr then some 34#32 else none).getD oldErrno →
+      rbF.sp = rb0.sp - 0x20b0#64 →
+      rbF.simd.v4 = yFin →
+      BitVec.truncate 32 rbF.x28 = e2Fin →
+      CalleeSavedSimd rb0 rbF →
+      Reaches onExit (pl.atomAddr decfloatAtom.id + 0x914#64)
+        (CodeAtomLoaded decfloatAtom pl ∗ C.hex.ctx ∗ regsOwn rbF ∗
+          StackBelow (rb0.sp - 0x20b0#64) (cap - 0x20b0) ∗
+          ptsToUninit (rb0.sp - 0x2050#64) 16 ∗
+          tpidrOwn .discarded tp ∗
+          ptsTo (tp - 0xa4#64) .full (leBytes32 errFin) ∗ F) post) :
+    Reaches onExit (pl.atomAddr decfloatAtom.id + 0xa54#64)
+      (CodeAtomLoaded decfloatAtom pl ∗ C.hex.ctx ∗ regsOwn rbA ∗
+        StackBelow (rb0.sp - 0x20b0#64) (cap - 0x20b0) ∗
+        ptsToUninit (rb0.sp - 0x2050#64) 16 ∗
+        tpidrOwn .discarded tp ∗
+        ptsTo (tp - 0xa4#64) .full (leBytes32 oldErrno) ∗ F) post := by
+  have hsp16 : (rb0.sp - 0x20b0#64).toNat % 16 = 0 := sp_sub_20b0_align16 rb0.sp hsp0
+  have hrbA : rbA = { rbA with sp := rb0.sp - 0x20b0#64 } := by
+    cases rbA; simp only [MachineRegs.mk.injEq, true_and, and_true]; exact hspA
+  sep_apply (Entails.of_eq (congrArg regsOwn hrbA))
+  sym_steps 2
+  rw [hw21A, hw24A]
+  sym_branch hOv
+  · have hOvT : (((0#32 - emin) - bits) + 3#32).toInt ≤ (e2Fin + 112#32).toInt := by
+      rw [BitVec.sle_iff_toInt_le] at hOv; simpa using hOv
+    sym_bind_regs rbEr
+    exact Reaches.mono_pre (by sep_perm)
+      (decfloat_round_a80_ok onExit pl hva84 C tp yFin e2Fin oldErrno rb0 rbEr cap F post
+        hsp0 hCap rfl hw28A hv4A hSimdA fun rbF hspF hv4F hw28F hSimdF =>
+          hCont rbF 34#32 (by simp only [hOvT, ↓reduceIte, Option.getD]) hspF hv4F hw28F hSimdF)
+  · have hOvF : ¬ ((((0#32 - emin) - bits) + 3#32).toInt ≤ (e2Fin + 112#32).toInt) := by
+      intro h; apply Bool.false_ne_true
+      rw [← hOv, BitVec.sle_iff_toInt_le]; simpa using h
+    have hCtxH : (CodeAtomLoaded decfloatAtom pl ∗ C.hex.ctx) ⊢ C.hex.ctx := sepConj_elim_right _ _
+    sym_steps 3
+    sym_call (AbiCallOk.mono_ctx hCtxH C.hex.hNe)
+    have hSimdNe := hSimdA.trans_cs hcs
+    sym_open_inv as ⟨hNeRes⟩
+    sym_steps 3
+    rw [hv4A]
+    sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x2050#64) (bs := leBytes128 yFin) (len := 16) (by simp))
+    rw [hNeRes, hv2A]
+    sym_branch hNoErr
+    · have hIsErrF : (tiny1 && decide (f128CmpLe frac2 0#128 ≠ 0#32)) = false := by
+        rw [hw27A, BitVec.or_self] at hNoErr
+        generalize f128CmpLe frac2 0#128 = cmp at hNoErr ⊢
+        cases tiny1 <;> by_cases hc : cmp = 0#32 <;> simp [hc] at hNoErr ⊢
+      sym_bind_regs rbF
+      exact Reaches.mono_pre (by sep_perm)
+        (hCont rbF oldErrno (by simp only [hOvF, hIsErrF, Bool.false_eq_true, ↓reduceIte, Option.getD])
+          rfl rfl (by dsimp only [rbF]; exact hw28A) hSimdNe)
+    · have hIsErrT : (tiny1 && decide (f128CmpLe frac2 0#128 ≠ 0#32)) = true := by
+        rw [hw27A, BitVec.or_self] at hNoErr
+        generalize f128CmpLe frac2 0#128 = cmp at hNoErr ⊢
+        cases tiny1 <;> by_cases hc : cmp = 0#32 <;> simp [hc] at hNoErr ⊢
+      sym_bind_regs rbEr
+      exact Reaches.mono_pre (by sep_perm)
+        (decfloat_round_a80_ok onExit pl hva84 C tp yFin e2Fin oldErrno rb0 rbEr cap F post
+          hsp0 hCap rfl (by dsimp only [rbEr]; exact hw28A) rfl hSimdNe fun rbF hspF hv4F hw28F hSimdF =>
+            hCont rbF 34#32 (by simp only [hOvF, hIsErrT, ↓reduceIte, Option.getD]) hspF hv4F hw28F hSimdF)
 
 /-- Stage `+08d8..+0ac4`: `yRounded = (yPre + frac2) - roundTerm`, `emax`, `ERANGE`, `scalbnl`. -/
 public theorem decfloat_round_8d8_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -906,11 +1024,8 @@ public theorem decfloat_round_8d8_ok (onExit : ProcessOutcome → Prop) (pl : Li
           tpidrOwn .discarded tp ∗
           ptsTo (tp - 0xa4#64) .full (leBytes32 (eoF.getD oldErrno)) ∗ RPost := by
   have hPlSave := hPl
-  unfold DecfloatPlacement at hPl; rw [decfloatAtom_id_eq] at hPl
-  rcases hPl with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-    _, _, _, _, _, _, _, _, _, _, _, _,
-    _, _, _, _, _, _, _, _, _, _, hv8f0, hv8f8,
-    _, _, _, _, _, _, hva30, hva40, hva6c, hva84, hvab8, _⟩
+  obtain ⟨_, _, hv8f0, hv8f8, _, _, _, _, _, _, hva30, hva40, hva6c, hva84, hvab8, _⟩ := decfloatPl_tail45 hPl
+  have hCapSave := hCap
   unfold decfloatStackNeed decfloatCalleeStk at hCap
   have hsp16 : (rb0.sp - 0x20b0#64).toNat % 16 = 0 := sp_sub_20b0_align16 rb0.sp hsp0
   have hCtxHex : (CodeAtomLoaded decfloatAtom pl ∗ decfloatRoundRodata pl ∗ C.hex.ctx ∗ C.ctxEx) ⊢ C.hex.ctx :=
@@ -920,8 +1035,7 @@ public theorem decfloat_round_8d8_ok (onExit : ProcessOutcome → Prop) (pl : Li
   have hrb8 : rb8 = { rb8 with sp := rb0.sp - 0x20b0#64 } := by
     cases rb8; simp only [MachineRegs.mk.injEq, true_and, and_true]; exact hsp8
   sep_apply (Entails.of_eq (congrArg regsOwn hrb8))
-  unfold decfloatAddr decfloatCode decfloatRoundRodata dfRoundStage8d8
-  unfold decfloatRoundRodata at hCtxHex hCtxEx
+  unfold decfloatAddr decfloatCode dfRoundStage8d8
   sym_steps 6
   sym_call (AbiCallOk.mono_ctx hCtxHex C.hex.hAdd)
   have hSimd8a := hSimd8.trans_cs hcs
@@ -933,169 +1047,19 @@ public theorem decfloat_round_8d8_ok (onExit : ProcessOutcome → Prop) (pl : Li
   have hv0_8b' := hv0_8b
   rw [hv0_8a, hv4_8, hv2_8, BitVec.or_self, BitVec.or_self] at hv0_8b'
   sym_steps 5
-  have hGo914 : ∀ (rbF : MachineRegs) (yFin : BitVec 128) (e2Fin errFin : BitVec 32),
-      rbF.sp = rb0.sp - 0x20b0#64 →
-      rbF.simd.v4 = yFin →
-      BitVec.truncate 32 rbF.x28 = e2Fin →
-      CalleeSavedSimd rb0 rbF →
-      Reaches onExit (pl.atomAddr decfloatAtom.id + 0x914#64)
-        (CodeAtomLoaded decfloatAtom pl ∗ C.hex.ctx ∗ regsOwn rbF ∗
-          StackBelow (rb0.sp - 0x20b0#64) (cap - 0x20b0) ∗
-          DecfloatSavedRegs rb0.sp rb0 ∗
-          ptsToUninit (rb0.sp - 0x2050#64) 16 ∗
-          ptsToUninit (rb0.sp - 0x2040#64) 16 ∗
-          ptsToUninit (rb0.sp - 0x2030#64) 16 ∗
-          ptsToUninit (rb0.sp - 0x2020#64) 16 ∗
-          ptsToUninit (rb0.sp - 0x2010#64) 16 ∗
-          ptsToWords32 (rb0.sp - 0x2000#64) arrF ∗
-          tpidrOwn .discarded tp ∗
-          ptsTo (tp - 0xa4#64) .full (leBytes32 errFin) ∗ RPost)
-        fun pc' =>
-          ⌜pc' = rb0.x30⌝ ∗
-          sepExists fun rb' =>
-            ⌜CalleeSavedPreserved rb0 rb' ∧ rb'.simd.v0 = scalbnlModel ops.mulFn yFin e2Fin⌝ ∗
-            regsOwn rb' ∗ StackBelow rb0.sp cap ∗
-            tpidrOwn .discarded tp ∗
-            ptsTo (tp - 0xa4#64) .full (leBytes32 errFin) ∗ RPost := by
-    intro rbF yFin e2Fin errFin hspF hv4F hw28F hSimdF
-    sep_apply (ptsToWords32_to_uninit arrF)
-    rw [show 4 * arrF.length = 8192 by omega]
-    exact Reaches.mono_pre (by unfold decfloatCode; sep_perm)
-      (decfloat_tail_scalbnl_914_ok onExit pl hPlSave C.hex.hScalbnl rb0 rbF yFin e2Fin cap
-        (tpidrOwn .discarded tp ∗ ptsTo (tp - 0xa4#64) .full (leBytes32 errFin) ∗ RPost)
-        hsp0 hsp_le (by omega)
-        hspF hv4F hw28F hSimdF)
-  have hJoin40 : ptsToUninit (rb0.sp - 0x2040#64) 4 ∗ ptsToUninit (rb0.sp - 0x203c#64) 12 =
-      ptsToUninit (rb0.sp - 0x2040#64) 16 := by
-    rw [show rb0.sp - 0x203c#64 = (rb0.sp - 0x2040#64) + 4#64 by bv_omega]
-    exact join_slot_4_12 _
   sym_branch hRangeSlow
   · have hNotFast : ¬ (((e2 + 113#32) &&& 0x7fffffff#32).toInt < (((0#32 - emin) - bits) - 1#32).toInt) := by
       rw [hw19_8, hw24_8, and_7fffffff_w_eq, BitVec.sle_iff_toInt_le] at hRangeSlow
       have h1 : (((0#32 - emin) - bits) - 1#32).toInt ≤ ((e2 + 113#32) &&& 0x7fffffff#32).toInt := hRangeSlow
       omega
     simp only [hNotFast, ↓reduceIte]
-    have hAtA54 : ∀ (rbA : MachineRegs) (yFin : BitVec 128) (e2Fin : BitVec 32) (tiny1 : Bool),
-        rbA.sp = rb0.sp - 0x20b0#64 →
-        BitVec.truncate 32 rbA.x21 = (0#32 - emin) - bits →
-        BitVec.truncate 32 rbA.x24 = e2Fin + 112#32 →
-        BitVec.truncate 32 rbA.x27 = (if tiny1 then 1#32 else 0#32) →
-        BitVec.truncate 32 rbA.x28 = e2Fin →
-        rbA.simd.v4 = yFin →
-        rbA.simd.v2 = frac2 →
-        CalleeSavedSimd rb0 rbA →
-        let isErr : Bool :=
-          if (((0#32 - emin) - bits) + 3#32).toInt ≤ (e2Fin + 112#32).toInt then true
-          else tiny1 && decide (f128CmpLe frac2 0#128 ≠ 0#32)
-        Reaches onExit (pl.atomAddr decfloatAtom.id + 0xa54#64)
-          (CodeAtomLoaded decfloatAtom pl ∗ C.hex.ctx ∗ regsOwn rbA ∗
-            StackBelow (rb0.sp - 0x20b0#64) (cap - 0x20b0) ∗
-            DecfloatSavedRegs rb0.sp rb0 ∗
-            ptsToUninit (rb0.sp - 0x2050#64) 16 ∗
-            ptsToUninit (rb0.sp - 0x2040#64) 16 ∗
-            ptsToUninit (rb0.sp - 0x2030#64) 16 ∗
-            ptsToUninit (rb0.sp - 0x2020#64) 16 ∗
-            ptsToUninit (rb0.sp - 0x2010#64) 16 ∗
-            ptsToWords32 (rb0.sp - 0x2000#64) arrF ∗
-            tpidrOwn .discarded tp ∗
-            ptsTo (tp - 0xa4#64) .full (leBytes32 oldErrno) ∗ RPost)
-          fun pc' =>
-            ⌜pc' = rb0.x30⌝ ∗
-            sepExists fun rb' =>
-              ⌜CalleeSavedPreserved rb0 rb' ∧ rb'.simd.v0 = scalbnlModel ops.mulFn yFin e2Fin⌝ ∗
-              regsOwn rb' ∗ StackBelow rb0.sp cap ∗
-              tpidrOwn .discarded tp ∗
-              ptsTo (tp - 0xa4#64) .full (leBytes32 ((if isErr then some 34#32 else none).getD oldErrno)) ∗ RPost := by
-      intro rbA yFin e2Fin tiny1 hspA hw21A hw24A hw27A hw28A hv4A hv2A hSimdA
-      have hrbA : rbA = { rbA with sp := rb0.sp - 0x20b0#64 } := by
-        cases rbA; simp only [MachineRegs.mk.injEq, true_and, and_true]; exact hspA
-      sep_apply (Entails.of_eq (congrArg regsOwn hrbA))
-      have hAtA80 : ∀ (rbEr : MachineRegs),
-          rbEr.sp = rb0.sp - 0x20b0#64 →
-          BitVec.truncate 32 rbEr.x28 = e2Fin →
-          rbEr.simd.v4 = yFin →
-          CalleeSavedSimd rb0 rbEr →
-          Reaches onExit (pl.atomAddr decfloatAtom.id + 0xa80#64)
-            (CodeAtomLoaded decfloatAtom pl ∗ C.hex.ctx ∗ regsOwn rbEr ∗
-              StackBelow (rb0.sp - 0x20b0#64) (cap - 0x20b0) ∗
-              DecfloatSavedRegs rb0.sp rb0 ∗
-              ptsToUninit (rb0.sp - 0x2050#64) 16 ∗
-              ptsToUninit (rb0.sp - 0x2040#64) 16 ∗
-              ptsToUninit (rb0.sp - 0x2030#64) 16 ∗
-              ptsToUninit (rb0.sp - 0x2020#64) 16 ∗
-              ptsToUninit (rb0.sp - 0x2010#64) 16 ∗
-              ptsToWords32 (rb0.sp - 0x2000#64) arrF ∗
-              tpidrOwn .discarded tp ∗
-              ptsTo (tp - 0xa4#64) .full (leBytes32 oldErrno) ∗ RPost)
-            fun pc' =>
-              ⌜pc' = rb0.x30⌝ ∗
-              sepExists fun rb' =>
-                ⌜CalleeSavedPreserved rb0 rb' ∧ rb'.simd.v0 = scalbnlModel ops.mulFn yFin e2Fin⌝ ∗
-                regsOwn rb' ∗ StackBelow rb0.sp cap ∗
-                tpidrOwn .discarded tp ∗
-                ptsTo (tp - 0xa4#64) .full (leBytes32 34#32) ∗ RPost := by
-        intro rbEr hspEr hw28Er hv4Er hSimdEr
-        have hrbEr : rbEr = { rbEr with sp := rb0.sp - 0x20b0#64 } := by
-          cases rbEr; simp only [MachineRegs.mk.injEq, true_and, and_true]; exact hspEr
-        sep_apply (Entails.of_eq (congrArg regsOwn hrbEr))
-        have hCtxH : (CodeAtomLoaded decfloatAtom pl ∗ C.hex.ctx) ⊢ C.hex.ctx := sepConj_elim_right _ _
-        sym_steps 1
-        sym_call (AbiCallOk.mono_ctx hCtxH (C.hex.hErrno tp))
-        have hSimdEr' := hSimdEr.trans_cs hcs
-        sym_open_inv as ⟨hErrPtr⟩
-        rw [hErrPtr]
-        sym_steps 4
-        rw [hv4Er]
-        sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x2050#64) (bs := leBytes128 yFin) (len := 16) (by simp))
-        sym_bind_regs rbF
-        exact Reaches.mono_pre (by rw [show BitVec.truncate 32 34#64 = 34#32 from rfl]; sep_perm)
-          (hGo914 rbF yFin e2Fin 34#32 rfl (by rfl)
-            (by dsimp only [rbF]; exact hw28Er) hSimdEr')
-      sym_steps 2
-      rw [hw21A, hw24A]
-      sym_branch hOv
-      · have hOvT : (((0#32 - emin) - bits) + 3#32).toInt ≤ (e2Fin + 112#32).toInt := by
-          rw [BitVec.sle_iff_toInt_le] at hOv; simpa using hOv
-        simp only [hOvT, ↓reduceIte, Option.getD]
-        sym_bind_regs rbEr
-        exact Reaches.mono_pre (by sep_perm) (hAtA80 rbEr rfl hw28A hv4A hSimdA)
-      · have hOvF : ¬ ((((0#32 - emin) - bits) + 3#32).toInt ≤ (e2Fin + 112#32).toInt) := by
-          intro h; apply Bool.false_ne_true
-          rw [← hOv, BitVec.sle_iff_toInt_le]; simpa using h
-        simp only [hOvF, ↓reduceIte]
-        have hCtxH : (CodeAtomLoaded decfloatAtom pl ∗ C.hex.ctx) ⊢ C.hex.ctx := sepConj_elim_right _ _
-        sym_steps 3
-        sym_call (AbiCallOk.mono_ctx hCtxH C.hex.hNe)
-        have hSimdNe := hSimdA.trans_cs hcs
-        sym_open_inv as ⟨hNeRes⟩
-        sym_steps 3
-        rw [hv4A]
-        sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x2050#64) (bs := leBytes128 yFin) (len := 16) (by simp))
-        rw [hNeRes, hv2A]
-        sym_branch hNoErr
-        · have hIsErrF : (tiny1 && decide (f128CmpLe frac2 0#128 ≠ 0#32)) = false := by
-            rw [hw27A, BitVec.or_self] at hNoErr
-            generalize f128CmpLe frac2 0#128 = cmp at hNoErr ⊢
-            cases tiny1 <;> by_cases hc : cmp = 0#32 <;> simp [hc] at hNoErr ⊢
-          simp only [hIsErrF, Bool.false_eq_true, ↓reduceIte, Option.getD]
-          sym_bind_regs rbF
-          exact Reaches.mono_pre (by sep_perm)
-            (hGo914 rbF yFin e2Fin oldErrno rfl (by rfl)
-              (by dsimp only [rbF]; exact hw28A) hSimdNe)
-        · have hIsErrT : (tiny1 && decide (f128CmpLe frac2 0#128 ≠ 0#32)) = true := by
-            rw [hw27A, BitVec.or_self] at hNoErr
-            generalize f128CmpLe frac2 0#128 = cmp at hNoErr ⊢
-            cases tiny1 <;> by_cases hc : cmp = 0#32 <;> simp [hc] at hNoErr ⊢
-          simp only [hIsErrT, ↓reduceIte, Option.getD]
-          sym_bind_regs rbEr
-          exact Reaches.mono_pre (by sep_perm)
-            (hAtA80 rbEr rfl (by dsimp only [rbEr]; exact hw28A)
-              (by rfl) hSimdNe)
     rw [hv2_8]
     sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x2040#64) (bs := leBytes32 bits) (len := 4) (by simp))
-    sep_apply (Entails.of_eq hJoin40)
+    sep_apply (Entails.of_eq (join_slot_2040 rb0.sp))
     sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x2050#64) (bs := leBytes128 frac2) (len := 16) (by simp))
     sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x2030#64) (bs := leBytes128 roundTerm) (len := 16) (by simp))
+    unfold decfloatRoundRodata
+    unfold decfloatRoundRodata at hCtxHex hCtxEx
     sym_steps 2
     sym_call (AbiCallOk.mono_ctx hCtxEx C.hFabs)
     have hSimdFb := hSimd8b.trans_cs hcs
@@ -1108,6 +1072,13 @@ public theorem decfloat_round_8d8_ok (onExit : ProcessOutcome → Prop) (pl : Li
     rw [hGeRes, hFbRes, hv0_8b']
     sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x2050#64) (bs := leBytes128 (ops.subFn (ops.addFn yPre frac2) roundTerm)) (len := 16) (by simp))
     sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x2040#64) (bs := leBytes128 frac2) (len := 16) (by simp))
+    let F914 : SepProp :=
+      DecfloatSavedRegs rb0.sp rb0 ∗
+      ptsToUninit (rb0.sp - 0x2040#64) 16 ∗
+      ptsToUninit (rb0.sp - 0x2030#64) 16 ∗
+      ptsToUninit (rb0.sp - 0x2020#64) 16 ∗
+      ptsToUninit (rb0.sp - 0x2010#64) 16 ∗
+      ptsToWords32 (rb0.sp - 0x2000#64) arrF ∗ RPost
     sym_branch hGeMsbF
     · have hMsbF : (f128CmpGe (f128Abs (ops.subFn (ops.addFn yPre frac2) roundTerm)) f128Two113).msb = false := by
         rw [BitVec.msb_eq_getLsbD_last]; simpa using hGeMsbF
@@ -1119,32 +1090,44 @@ public theorem decfloat_round_8d8_ok (onExit : ProcessOutcome → Prop) (pl : Li
       sym_steps 3
       sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x2050#64) (bs := leBytes128 frac2) (len := 16) (by simp))
       sym_bind_regs rbA
-      exact Reaches.mono_pre (Entails.trans (by sep_perm) (sepConj_elim_left _ _))
-        (hAtA54 rbA (ops.mulFn (ops.subFn (ops.addFn yPre frac2) roundTerm) f128Half) (e2 + 1#32)
-          (if bitsSub = bits' then false else tiny0)
+      exact Reaches.mono_pre (Entails.trans (by dsimp only [F914]; sep_perm) (sepConj_elim_left _ _))
+        (decfloat_round_a54_ok onExit pl hva6c hva84 C tp
+          (ops.mulFn (ops.subFn (ops.addFn yPre frac2) roundTerm) f128Half) frac2
+          bits emin (e2 + 1#32) oldErrno (if bitsSub = bits' then false else tiny0)
+          rb0 rbA cap F914 _ hsp0 (by omega)
           rfl
           (by dsimp only [rbA]; rw [hw19_8]; bv_omega)
           (by dsimp only [rbA]; rw [hw24_8]; bv_omega)
           (by dsimp only [rbA]; rw [hw26_8, hw25_8, hw27_8]; by_cases hEq : bitsSub = bits' <;> simp [hEq])
           (by dsimp only [rbA]; rw [hw28_8]; bv_omega)
           (by dsimp only [rbA]; rw [hHalfRes]; simp)
-          (by rfl)
-          hSimdH)
+          rfl hSimdH fun rbF errFin hErr hspF hv4F hw28F hSimdF => by
+            rw [hErr]
+            exact Reaches.mono_pre (by dsimp only [F914]; sep_perm)
+              (decfloat_round_914_wrap onExit pl hPlSave C tp arrF rb0 rbF
+                (ops.mulFn (ops.subFn (ops.addFn yPre frac2) roundTerm) f128Half) (e2 + 1#32) _
+                cap RPost hsp0 hsp_le hCapSave hlenF hspF hv4F hw28F hSimdF))
     · have hMsbT : (f128CmpGe (f128Abs (ops.subFn (ops.addFn yPre frac2) roundTerm)) f128Two113).msb = true := by
         rw [BitVec.msb_eq_getLsbD_last]; simpa using hGeMsbF
       simp only [hMsbT, ↓reduceIte]
       sym_steps 1
       sym_bind_regs rbA
-      exact Reaches.mono_pre (Entails.trans (by sep_perm) (sepConj_elim_left _ _))
-        (hAtA54 rbA (ops.subFn (ops.addFn yPre frac2) roundTerm) e2 tiny0
+      exact Reaches.mono_pre (Entails.trans (by dsimp only [F914]; sep_perm) (sepConj_elim_left _ _))
+        (decfloat_round_a54_ok onExit pl hva6c hva84 C tp
+          (ops.subFn (ops.addFn yPre frac2) roundTerm) frac2
+          bits emin e2 oldErrno tiny0
+          rb0 rbA cap F914 _ hsp0 (by omega)
           rfl
           (by dsimp only [rbA]; rw [hw19_8]; bv_omega)
           (by dsimp only [rbA]; rw [hw28_8]; bv_omega)
           (by dsimp only [rbA]; exact hw27_8)
           (by dsimp only [rbA]; exact hw28_8)
-          (by rfl)
-          (by rfl)
-          hSimdGe)
+          rfl rfl hSimdGe fun rbF errFin hErr hspF hv4F hw28F hSimdF => by
+            rw [hErr]
+            exact Reaches.mono_pre (by dsimp only [F914]; sep_perm)
+              (decfloat_round_914_wrap onExit pl hPlSave C tp arrF rb0 rbF
+                (ops.subFn (ops.addFn yPre frac2) roundTerm) e2 _
+                cap RPost hsp0 hsp_le hCapSave hlenF hspF hv4F hw28F hSimdF))
   · have hFast : ((e2 + 113#32) &&& 0x7fffffff#32).toInt < (((0#32 - emin) - bits) - 1#32).toInt := by
       rw [hw19_8, hw24_8, and_7fffffff_w_eq] at hRangeSlow
       exact Classical.byContradiction fun h => by
@@ -1155,12 +1138,14 @@ public theorem decfloat_round_8d8_ok (onExit : ProcessOutcome → Prop) (pl : Li
     simp only [hFast, ↓reduceIte, Option.getD]
     rw [hv2_8]
     sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x2040#64) (bs := leBytes32 bits) (len := 4) (by simp))
-    sep_apply (Entails.of_eq hJoin40)
+    sep_apply (Entails.of_eq (join_slot_2040 rb0.sp))
     sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x2050#64) (bs := leBytes128 frac2) (len := 16) (by simp))
     sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x2030#64) (bs := leBytes128 roundTerm) (len := 16) (by simp))
     sym_bind_regs rbF
     exact Reaches.mono_pre (Entails.trans (by sep_perm) (sepConj_elim_left _ _))
-      (hGo914 rbF (ops.subFn (ops.addFn yPre frac2) roundTerm) e2 oldErrno rfl
+      (decfloat_round_914_wrap onExit pl hPlSave C tp arrF rb0 rbF
+        (ops.subFn (ops.addFn yPre frac2) roundTerm) e2 oldErrno
+        cap RPost hsp0 hsp_le hCapSave hlenF rfl
         (by dsimp only [rbF]; rw [hv0_8b']; exact BitVec.or_self) (by dsimp only [rbF]; exact hw28_8) hSimd8b)
 
 /-- Stage `+08c8..+08d4`: `fmodl(frac1, 1.0) == 0` adjustment -> `decfloat_round_8d8_ok`. -/
@@ -1204,11 +1189,8 @@ public theorem decfloat_round_8c8_ok (onExit : ProcessOutcome → Prop) (pl : Li
           tpidrOwn .discarded tp ∗
           ptsTo (tp - 0xa4#64) .full (leBytes32 (eoF.getD oldErrno)) ∗ RPost := by
   have hPlSave := hPl
-  unfold DecfloatPlacement at hPl; rw [decfloatAtom_id_eq] at hPl
-  rcases hPl with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-    _, _, _, _, _, _, _, _, _, _, _, _,
-    _, _, _, _, _, _, _, _, _, _, _, _,
-    _, _, _, hv9ec, hv9f4, hva18, _, _, _, _, _, _⟩
+  obtain ⟨_, _, _, _, _, _, _, hv9ec, hv9f4, hva18, _, _, _, _, _, _⟩ := decfloatPl_tail45 hPl
+  have hCapSave := hCap
   unfold decfloatStackNeed decfloatCalleeStk at hCap
   have hsp16 : (rb0.sp - 0x20b0#64).toNat % 16 = 0 := sp_sub_20b0_align16 rb0.sp hsp0
   have hCtxHex : (CodeAtomLoaded decfloatAtom pl ∗ decfloatRoundRodata pl ∗ C.hex.ctx ∗ C.ctxEx) ⊢ C.hex.ctx :=
@@ -1218,14 +1200,15 @@ public theorem decfloat_round_8c8_ok (onExit : ProcessOutcome → Prop) (pl : Li
   have hrbC : rbC = { rbC with sp := rb0.sp - 0x20b0#64 } := by
     cases rbC; simp only [MachineRegs.mk.injEq, true_and, and_true]; exact hspC
   sep_apply (Entails.of_eq (congrArg regsOwn hrbC))
-  unfold decfloatAddr decfloatCode decfloatRoundRodata dfRoundStage8c8
-  unfold decfloatRoundRodata at hCtxHex hCtxEx
+  unfold decfloatAddr decfloatCode dfRoundStage8c8
   sym_steps 3
   rw [hw25C]
   sym_branch hGt1
   · have hGt1T : 1 < (113#32 - bits').toInt := by
       rw [BitVec.slt_iff_toInt_lt] at hGt1; simpa using hGt1
     simp only [hGt1T, ↓reduceIte]
+    unfold decfloatRoundRodata
+    unfold decfloatRoundRodata at hCtxHex hCtxEx
     sym_steps 6
     sym_call (AbiCallOk.mono_ctx hCtxEx C.hFmod)
     have hSimdFm := hSimdC.trans_cs hcs
@@ -1246,11 +1229,11 @@ public theorem decfloat_round_8c8_ok (onExit : ProcessOutcome → Prop) (pl : Li
       sym_bind_regs rb8
       exact Reaches.mono_pre (by unfold decfloatCode decfloatRoundRodata; sep_perm)
         (decfloat_round_8d8_ok onExit pl hPlSave C tp arrF yPre frac1 roundTerm bits emin e2 bits' bitsSub oldErrno tiny0
-          rb0 rb8 cap RPost hsp0 hsp_le hCap hlenF rfl
+          rb0 rb8 cap RPost hsp0 hsp_le hCapSave hlenF rfl
           (by dsimp only [rb8]; exact hw19C) (by dsimp only [rb8]; exact hw24C)
           (by dsimp only [rb8]; exact hw25C) (by dsimp only [rb8]; exact hw26C)
           (by dsimp only [rb8]; exact hw27C) (by dsimp only [rb8]; exact hw28C)
-          (by rfl) (by rfl) hSimdEq)
+          rfl rfl hSimdEq)
     · have hIs0 : f128CmpLe (ops.fmodFn frac1 f128One) 0#128 = 0#32 := by
         rw [hv2C, BitVec.or_self] at hEqNe0; simp only [bne_eq_false_iff_eq] at hEqNe0; exact hEqNe0
       simp only [hIs0, ↓reduceIte]
@@ -1263,20 +1246,126 @@ public theorem decfloat_round_8c8_ok (onExit : ProcessOutcome → Prop) (pl : Li
       sym_bind_regs rb8
       exact Reaches.mono_pre (by unfold decfloatCode decfloatRoundRodata; sep_perm)
         (decfloat_round_8d8_ok onExit pl hPlSave C tp arrF yPre (ops.addFn frac1 f128One) roundTerm bits emin e2 bits' bitsSub oldErrno tiny0
-          rb0 rb8 cap RPost hsp0 hsp_le hCap hlenF rfl
+          rb0 rb8 cap RPost hsp0 hsp_le hCapSave hlenF rfl
           (by dsimp only [rb8]; exact hw19C) (by dsimp only [rb8]; exact hw24C)
           (by dsimp only [rb8]; exact hw25C) (by dsimp only [rb8]; exact hw26C)
           (by dsimp only [rb8]; exact hw27C) (by dsimp only [rb8]; exact hw28C)
-          (by rfl)
-          (by dsimp only [rb8]; rw [hAdRes]; simp) hSimdAd)
+          rfl (by dsimp only [rb8]; rw [hAdRes]; simp) hSimdAd)
   · have hGt1F : ¬ (1 < (113#32 - bits').toInt) := by
       intro h; apply Bool.false_ne_true
       rw [← hGt1, BitVec.slt_iff_toInt_lt]; simpa using h
     simp only [hGt1F, ↓reduceIte]
     sym_bind_regs rb8
-    exact Reaches.mono_pre (by unfold decfloatCode decfloatRoundRodata; sep_perm)
+    exact Reaches.mono_pre (by unfold decfloatCode; sep_perm)
       (decfloat_round_8d8_ok onExit pl hPlSave C tp arrF yPre frac1 roundTerm bits emin e2 bits' bitsSub oldErrno tiny0
-        rb0 rb8 cap RPost hsp0 hsp_le hCap hlenF rfl hw19C hw24C hw25C hw26C hw27C hw28C hv4C hv2C hSimdC)
+        rb0 rb8 cap RPost hsp0 hsp_le hCapSave hlenF rfl hw19C hw24C hw25C hw26C hw27C hw28C hv4C hv2C hSimdC)
+
+/-- Extracted stage `+08a8..+08c4`: `extenddftf2(d1 * d0)` + `addtf3(frac0, _)` -> `+08c8`, with opaque frame `F`. -/
+private theorem decfloat_round_8a8_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    {ops : F128Ops} {addStk subStk mulStk divStk fmodStk shStk : Nat}
+    (hv8ac : pl.veneerAt decfloatAtom.id 0x8ac = none)
+    (hv8bc : pl.veneerAt decfloatAtom.id 0x8bc = none)
+    (C : DecfloatCallees onExit pl ops addStk subStk mulStk divStk fmodStk)
+    (yPre frac0 : BitVec 128) (sign : BitVec 32) (rhsF64 : BitVec 64)
+    (rb0 rbN : MachineRegs) (cap : Nat) (F : SepProp) (post : BitVec 64 → SepProp)
+    (hsp0 : rb0.sp.toNat % 16 = 0)
+    (hCap : decfloatStackNeed addStk subStk mulStk divStk fmodStk shStk ≤ cap)
+    (hspN : rbN.sp = rb0.sp - 0x20b0#64)
+    (hd1N : BitVec.truncate 64 rbN.simd.v1 = Arm64.evalIntToFp64_32 false sign)
+    (hd0N : BitVec.truncate 64 rbN.simd.v0 = rhsF64)
+    (hSimdN : CalleeSavedSimd rb0 rbN)
+    (hCont : ∀ rbC : MachineRegs,
+      rbC.sp = rb0.sp - 0x20b0#64 →
+      rbC.x19 = rbN.x19 → rbC.x24 = rbN.x24 → rbC.x25 = rbN.x25 →
+      rbC.x26 = rbN.x26 → rbC.x27 = rbN.x27 → rbC.x28 = rbN.x28 →
+      rbC.simd.v4 = yPre →
+      rbC.simd.v2 = ops.addFn frac0 (f128SignMulF64 sign rhsF64) →
+      CalleeSavedSimd rb0 rbC →
+      Reaches onExit (pl.atomAddr decfloatAtom.id + 0x8c8#64)
+        (CodeAtomLoaded decfloatAtom pl ∗ C.hex.ctx ∗ regsOwn rbC ∗
+          StackBelow (rb0.sp - 0x20b0#64) (cap - 0x20b0) ∗
+          ptsToUninit (rb0.sp - 0x2020#64) 16 ∗
+          ptsToUninit (rb0.sp - 0x2010#64) 16 ∗ F) post) :
+    Reaches onExit (pl.atomAddr decfloatAtom.id + 0x8a8#64)
+      (CodeAtomLoaded decfloatAtom pl ∗ C.hex.ctx ∗ regsOwn rbN ∗
+        StackBelow (rb0.sp - 0x20b0#64) (cap - 0x20b0) ∗
+        ptsTo (rb0.sp - 0x2020#64) .full (leBytes128 yPre) ∗
+        ptsTo (rb0.sp - 0x2010#64) .full (leBytes128 frac0) ∗ F) post := by
+  unfold decfloatStackNeed decfloatCalleeStk at hCap
+  have hsp16 : (rb0.sp - 0x20b0#64).toNat % 16 = 0 := sp_sub_20b0_align16 rb0.sp hsp0
+  have hCtxH : (CodeAtomLoaded decfloatAtom pl ∗ C.hex.ctx) ⊢ C.hex.ctx := sepConj_elim_right _ _
+  have hrbN : rbN = { rbN with sp := rb0.sp - 0x20b0#64 } := by
+    cases rbN; simp only [MachineRegs.mk.injEq, true_and, and_true]; exact hspN
+  sep_apply (Entails.of_eq (congrArg regsOwn hrbN))
+  sym_steps 1
+  sym_call (AbiCallOk.mono_ctx hCtxH C.hex.hExtend)
+  have hSimdEx := hSimdN.trans_cs hcs
+  sym_open_inv as ⟨hExRes⟩
+  sym_steps 3
+  sym_call (AbiCallOk.mono_ctx hCtxH C.hex.hAdd)
+  have hSimdAd := hSimdEx.trans_cs hcs
+  sym_open_inv as ⟨hAdRes⟩
+  sym_steps 2
+  sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x2020#64) (bs := leBytes128 yPre) (len := 16) (by simp))
+  sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x2010#64) (bs := leBytes128 frac0) (len := 16) (by simp))
+  sym_bind_regs rbC
+  exact Reaches.mono_pre (by sep_perm)
+    (hCont rbC rfl rfl rfl rfl rfl rfl rfl rfl
+      (by dsimp only [rbC]; rw [hAdRes, hExRes]; simp [f128SignMulF64, extract64_zext128_fpMul64, hd1N, hd0N])
+      hSimdAd)
+
+/-- Extracted stage `+09b4..+09d8` (shared by both `w4 = 500000000` sub-branches):
+    `extenddftf2(d0)` + `addtf3(frac0, _)` -> `+08c8`, with opaque frame `F`. -/
+private theorem decfloat_round_9b4_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    {ops : F128Ops} {addStk subStk mulStk divStk fmodStk shStk : Nat}
+    (hv9b4 : pl.veneerAt decfloatAtom.id 0x9b4 = none)
+    (hv9c4 : pl.veneerAt decfloatAtom.id 0x9c4 = none)
+    (C : DecfloatCallees onExit pl ops addStk subStk mulStk divStk fmodStk)
+    (yPre frac0 : BitVec 128) (sign : BitVec 32) (rhsF64 : BitVec 64)
+    (rb0 rbM : MachineRegs) (cap : Nat) (F : SepProp) (post : BitVec 64 → SepProp)
+    (hsp0 : rb0.sp.toNat % 16 = 0)
+    (hCap : decfloatStackNeed addStk subStk mulStk divStk fmodStk shStk ≤ cap)
+    (hspM : rbM.sp = rb0.sp - 0x20b0#64)
+    (hv0M : BitVec.extractLsb' 0 64 rbM.simd.v0 = Arm64.fpMul64 (Arm64.evalIntToFp64_32 false sign) rhsF64)
+    (hSimdM : CalleeSavedSimd rb0 rbM)
+    (hCont : ∀ rbC : MachineRegs,
+      rbC.sp = rb0.sp - 0x20b0#64 →
+      rbC.x19 = rbM.x19 → rbC.x24 = rbM.x24 → rbC.x25 = rbM.x25 →
+      rbC.x26 = rbM.x26 → rbC.x27 = rbM.x27 → rbC.x28 = rbM.x28 →
+      rbC.simd.v4 = yPre →
+      rbC.simd.v2 = ops.addFn frac0 (f128SignMulF64 sign rhsF64) →
+      CalleeSavedSimd rb0 rbC →
+      Reaches onExit (pl.atomAddr decfloatAtom.id + 0x8c8#64)
+        (CodeAtomLoaded decfloatAtom pl ∗ C.hex.ctx ∗ regsOwn rbC ∗
+          StackBelow (rb0.sp - 0x20b0#64) (cap - 0x20b0) ∗
+          ptsToUninit (rb0.sp - 0x2050#64) 16 ∗
+          ptsToUninit (rb0.sp - 0x2020#64) 16 ∗ F) post) :
+    Reaches onExit (pl.atomAddr decfloatAtom.id + 0x9b4#64)
+      (CodeAtomLoaded decfloatAtom pl ∗ C.hex.ctx ∗ regsOwn rbM ∗
+        StackBelow (rb0.sp - 0x20b0#64) (cap - 0x20b0) ∗
+        ptsTo (rb0.sp - 0x2050#64) .full (leBytes128 yPre) ∗
+        ptsTo (rb0.sp - 0x2020#64) .full (leBytes128 frac0) ∗ F) post := by
+  unfold decfloatStackNeed decfloatCalleeStk at hCap
+  have hsp16 : (rb0.sp - 0x20b0#64).toNat % 16 = 0 := sp_sub_20b0_align16 rb0.sp hsp0
+  have hCtxH : (CodeAtomLoaded decfloatAtom pl ∗ C.hex.ctx) ⊢ C.hex.ctx := sepConj_elim_right _ _
+  have hrbM : rbM = { rbM with sp := rb0.sp - 0x20b0#64 } := by
+    cases rbM; simp only [MachineRegs.mk.injEq, true_and, and_true]; exact hspM
+  sep_apply (Entails.of_eq (congrArg regsOwn hrbM))
+  sym_call (AbiCallOk.mono_ctx hCtxH C.hex.hExtend)
+  have hSimdEx := hSimdM.trans_cs hcs
+  sym_open_inv as ⟨hExRes⟩
+  sym_steps 3
+  sym_call (AbiCallOk.mono_ctx hCtxH C.hex.hAdd)
+  have hSimdAd := hSimdEx.trans_cs hcs
+  sym_open_inv as ⟨hAdRes⟩
+  sym_steps 3
+  sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x2050#64) (bs := leBytes128 yPre) (len := 16) (by simp))
+  sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x2020#64) (bs := leBytes128 frac0) (len := 16) (by simp))
+  sym_bind_regs rbC
+  exact Reaches.mono_pre (by sep_perm)
+    (hCont rbC rfl rfl rfl rfl rfl rfl rfl rfl
+      (by dsimp only [rbC]; rw [hAdRes, hExRes, hv0M]; simp [f128SignMulF64])
+      hSimdAd)
 
 /-- Stage `+085c..+08c4`: sticky rounding from `arrF[(a+4)%2048]` -> `decfloat_round_8c8_ok`/`8d8_ok`. -/
 public theorem decfloat_round_85c_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -1322,25 +1411,49 @@ public theorem decfloat_round_85c_ok (onExit : ProcessOutcome → Prop) (pl : Li
           tpidrOwn .discarded tp ∗
           ptsTo (tp - 0xa4#64) .full (leBytes32 (eoF.getD oldErrno)) ∗ RPost := by
   have hPlSave := hPl
-  unfold DecfloatPlacement at hPl; rw [decfloatAtom_id_eq] at hPl
-  rcases hPl with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-    _, _, _, _, _, _, _, _, _, _, _, _,
-    _, _, _, _, _, _, _, _, hv8ac, hv8bc, _, _,
-    _, hv9b4, hv9c4, _, _, _, _, _, _, _, _, _⟩
-  have hArrBd : (rb0.sp - 0x2000#64).toNat + 8192 ≤ 2 ^ 64 := by bv_omega
-  unfold decfloatStackNeed decfloatCalleeStk at hCap
-  have hsp16 : (rb0.sp - 0x20b0#64).toNat % 16 = 0 := sp_sub_20b0_align16 rb0.sp hsp0
-  have hCtxHex : (CodeAtomLoaded decfloatAtom pl ∗ decfloatRoundRodata pl ∗ C.hex.ctx ∗ C.ctxEx) ⊢ C.hex.ctx :=
-    Entails.trans (by sep_perm : _ ⊢ C.hex.ctx ∗ (CodeAtomLoaded decfloatAtom pl ∗ decfloatRoundRodata pl ∗ C.ctxEx)) (sepConj_elim_left _ _)
-  have hJoin50 : ptsToUninit (rb0.sp - 0x2050#64) 4 ∗ ptsToUninit (rb0.sp - 0x204c#64) 12 =
-      ptsToUninit (rb0.sp - 0x2050#64) 16 := by
-    rw [show rb0.sp - 0x204c#64 = (rb0.sp - 0x2050#64) + 4#64 by bv_omega]
-    exact join_slot_4_12 _
+  obtain ⟨hv8ac, hv8bc, _, _, _, hv9b4, hv9c4, _, _, _, _, _, _, _, _, _⟩ := decfloatPl_tail45 hPl
+  have hArrBd : (rb0.sp - 0x2000#64).toNat + 8192 ≤ 2 ^ 64 := sp_sub_2000_arrBd rb0.sp hsp_le
   have hrbS : rbS = { rbS with sp := rb0.sp - 0x20b0#64, x22 := rb0.sp - 0x2000#64 } := by
     cases rbS; simp only [MachineRegs.mk.injEq, true_and, and_true]; exact ⟨hx22S, hspS⟩
   sep_apply (Entails.of_eq (congrArg regsOwn hrbS))
-  unfold decfloatAddr decfloatCode decfloatRoundRodata dfRoundStage85c
-  unfold decfloatRoundRodata at hCtxHex
+  unfold decfloatAddr decfloatCode dfRoundStage85c
+  let FRest : SepProp :=
+    decfloatRoundRodata pl ∗ C.ctxEx ∗ DecfloatSavedRegs rb0.sp rb0 ∗
+    ptsTo (rb0.sp - 0x2040#64) .full (leBytes32 bits) ∗ ptsToUninit (rb0.sp - 0x203c#64) 12 ∗
+    ptsTo (rb0.sp - 0x2030#64) .full (leBytes128 roundTerm) ∗
+    tpidrOwn .discarded tp ∗ ptsTo (tp - 0xa4#64) .full (leBytes32 oldErrno) ∗ RPost
+  have hCall8c8 : ∀ (rbC : MachineRegs) (frac1 : BitVec 128),
+      rbC.sp = rb0.sp - 0x20b0#64 →
+      BitVec.truncate 32 rbC.x19 = emin → BitVec.truncate 32 rbC.x24 = e2 + 113#32 →
+      BitVec.truncate 32 rbC.x25 = bits' → BitVec.truncate 32 rbC.x26 = bitsSub →
+      BitVec.truncate 32 rbC.x27 = (if tiny0 then 1#32 else 0#32) → BitVec.truncate 32 rbC.x28 = e2 →
+      rbC.simd.v4 = yPre → rbC.simd.v2 = frac1 → CalleeSavedSimd rb0 rbC →
+      let (rvF, eoF) := dfRoundStage8c8 ops yPre frac1 roundTerm bits emin e2 bits' bitsSub tiny0
+      Reaches onExit (pl.atomAddr decfloatAtom.id + 0x8c8#64)
+        (CodeAtomLoaded decfloatAtom pl ∗ C.hex.ctx ∗ regsOwn rbC ∗
+          StackBelow (rb0.sp - 0x20b0#64) (cap - 0x20b0) ∗
+          ptsToUninit (rb0.sp - 0x2050#64) 16 ∗
+          ptsToUninit (rb0.sp - 0x2020#64) 16 ∗
+          ptsToUninit (rb0.sp - 0x2010#64) 16 ∗
+          ptsToWords32 (rb0.sp - 0x2000#64) arrF ∗ FRest)
+        fun pc' =>
+          ⌜pc' = rb0.x30⌝ ∗
+          sepExists fun rb' =>
+            ⌜CalleeSavedPreserved rb0 rb' ∧ rb'.simd.v0 = rvF⌝ ∗
+            regsOwn rb' ∗ StackBelow rb0.sp cap ∗
+            tpidrOwn .discarded tp ∗
+            ptsTo (tp - 0xa4#64) .full (leBytes32 (eoF.getD oldErrno)) ∗ RPost := by
+    intro rbC frac1 hspC h19 h24 h25 h26 h27 h28 hv4 hv2 hSimd
+    exact Reaches.mono_pre (by unfold decfloatCode; dsimp only [FRest]; sep_perm)
+      (decfloat_round_8c8_ok onExit pl hPlSave C tp arrF yPre frac1 roundTerm
+        bits emin e2 bits' bitsSub oldErrno tiny0 rb0 rbC cap RPost hsp0 hsp_le hCap hlenF
+        hspC h19 h24 h25 h26 h27 h28 hv4 hv2 hSimd)
+  refine Reaches.mono_pre (by dsimp only [FRest]; sep_perm : _ ⊢
+    CodeAtomLoaded decfloatAtom pl ∗ C.hex.ctx ∗ regsOwn { rbS with sp := rb0.sp - 0x20b0#64, x22 := rb0.sp - 0x2000#64 } ∗
+    StackBelow (rb0.sp - 0x20b0#64) (cap - 0x20b0) ∗
+    ptsTo (rb0.sp - 0x2050#64) .full (leBytes32 sign) ∗ ptsToUninit (rb0.sp - 0x204c#64) 12 ∗
+    ptsToUninit (rb0.sp - 0x2020#64) 16 ∗ ptsToUninit (rb0.sp - 0x2010#64) 16 ∗
+    ptsToWords32 (rb0.sp - 0x2000#64) arrF ∗ FRest) ?_
   sym_steps 3
   rw [hw23S, hw20S, add_k_and_7ff_w_eq a 4 ha (by omega)]
   sym_branch hI4Eq
@@ -1349,9 +1462,9 @@ public theorem decfloat_round_85c_ok (onExit : ProcessOutcome → Prop) (pl : Li
       have := congrArg BitVec.toNat h1; simp at this; omega
     simp only [hEq, ↓reduceIte]
     sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x2050#64) (bs := leBytes32 sign) (len := 4) (by simp))
-    sep_apply (Entails.of_eq hJoin50)
+    sep_apply (Entails.of_eq (join_slot_2050 rb0.sp))
     sym_bind_regs rb8
-    exact Reaches.mono_pre (by unfold decfloatCode decfloatRoundRodata; sep_perm)
+    exact Reaches.mono_pre (by unfold decfloatCode; dsimp only [FRest]; sep_perm)
       (decfloat_round_8d8_ok onExit pl hPlSave C tp arrF yPre frac0 roundTerm bits emin e2 bits' bitsSub oldErrno tiny0
         rb0 rb8 cap RPost hsp0 hsp_le hCap hlenF rfl hw19S hw24S hw25S hw26S hw27S hw28S hv4S hv2S hSimdS)
   · have hNe : (a + 4) % 2048 ≠ zF := by
@@ -1371,65 +1484,9 @@ public theorem decfloat_round_85c_ok (onExit : ProcessOutcome → Prop) (pl : Li
       simp only [List.getD, List.getElem?_eq_getElem hlt, Option.getD_some, List.set_getElem_self]
     rw [hArr4]
     sym_steps 3
-    have hAt8a8 : ∀ (rbN : MachineRegs) (rhsF64 : BitVec 64),
-        rbN.sp = rb0.sp - 0x20b0#64 →
-        BitVec.truncate 32 rbN.x19 = emin →
-        BitVec.truncate 32 rbN.x24 = e2 + 113#32 →
-        BitVec.truncate 32 rbN.x25 = bits' →
-        BitVec.truncate 32 rbN.x26 = bitsSub →
-        BitVec.truncate 32 rbN.x27 = (if tiny0 then 1#32 else 0#32) →
-        BitVec.truncate 32 rbN.x28 = e2 →
-        BitVec.truncate 64 rbN.simd.v1 = Arm64.evalIntToFp64_32 false sign →
-        BitVec.truncate 64 rbN.simd.v0 = rhsF64 →
-        CalleeSavedSimd rb0 rbN →
-        let (rvF, eoF) := dfRoundStage8c8 ops yPre (ops.addFn frac0 (f128SignMulF64 sign rhsF64)) roundTerm
-          bits emin e2 bits' bitsSub tiny0
-        Reaches onExit (pl.atomAddr decfloatAtom.id + 0x8a8#64)
-          (CodeAtomLoaded decfloatAtom pl ∗ decfloatRoundRodata pl ∗ C.hex.ctx ∗ C.ctxEx ∗
-            regsOwn rbN ∗ StackBelow (rb0.sp - 0x20b0#64) (cap - 0x20b0) ∗
-            DecfloatSavedRegs rb0.sp rb0 ∗
-            ptsToUninit (rb0.sp - 0x2050#64) 16 ∗
-            ptsTo (rb0.sp - 0x2040#64) .full (leBytes32 bits) ∗ ptsToUninit (rb0.sp - 0x203c#64) 12 ∗
-            ptsTo (rb0.sp - 0x2030#64) .full (leBytes128 roundTerm) ∗
-            ptsTo (rb0.sp - 0x2020#64) .full (leBytes128 yPre) ∗
-            ptsTo (rb0.sp - 0x2010#64) .full (leBytes128 frac0) ∗
-            ptsToWords32 (rb0.sp - 0x2000#64) arrF ∗
-            tpidrOwn .discarded tp ∗
-            ptsTo (tp - 0xa4#64) .full (leBytes32 oldErrno) ∗ RPost)
-          fun pc' =>
-            ⌜pc' = rb0.x30⌝ ∗
-            sepExists fun rb' =>
-              ⌜CalleeSavedPreserved rb0 rb' ∧ rb'.simd.v0 = rvF⌝ ∗
-              regsOwn rb' ∗ StackBelow rb0.sp cap ∗
-              tpidrOwn .discarded tp ∗
-              ptsTo (tp - 0xa4#64) .full (leBytes32 (eoF.getD oldErrno)) ∗ RPost := by
-      intro rbN rhsF64 hspN hw19N hw24N hw25N hw26N hw27N hw28N hd1N hd0N hSimdN
-      unfold decfloatRoundRodata
-      have hrbN : rbN = { rbN with sp := rb0.sp - 0x20b0#64 } := by
-        cases rbN; simp only [MachineRegs.mk.injEq, true_and, and_true]; exact hspN
-      sep_apply (Entails.of_eq (congrArg regsOwn hrbN))
-      sym_steps 1
-      sym_call (AbiCallOk.mono_ctx hCtxHex C.hex.hExtend)
-      have hSimdEx := hSimdN.trans_cs hcs
-      sym_open_inv as ⟨hExRes⟩
-      sym_steps 3
-      sym_call (AbiCallOk.mono_ctx hCtxHex C.hex.hAdd)
-      have hSimdAd := hSimdEx.trans_cs hcs
-      sym_open_inv as ⟨hAdRes⟩
-      sym_steps 2
-      sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x2020#64) (bs := leBytes128 yPre) (len := 16) (by simp))
-      sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x2010#64) (bs := leBytes128 frac0) (len := 16) (by simp))
-      sym_bind_regs rbC
-      exact Reaches.mono_pre (by unfold decfloatCode decfloatRoundRodata; sep_perm)
-        (decfloat_round_8c8_ok onExit pl hPlSave C tp arrF yPre (ops.addFn frac0 (f128SignMulF64 sign rhsF64)) roundTerm
-          bits emin e2 bits' bitsSub oldErrno tiny0 rb0 rbC cap RPost hsp0 hsp_le hCap hlenF rfl
-          hw19N hw24N hw25N hw26N hw27N hw28N
-          (by rfl)
-          (by dsimp only [rbC]; rw [hAdRes, hExRes]; simp [f128SignMulF64, extract64_zext128_fpMul64, hd1N, hd0N])
-          hSimdAd)
     sym_branch hW4Hi
     · have hGt499 : ¬ ((ringGet arrF ((a + 4) % 2048)).toNat ≤ 499999999) := by
-        have h1 : (499999999#32 : BitVec 32).toNat = 499999999 := by decide
+        have h1 : (499999999#32 : BitVec 32).toNat = 499999999 := rfl
         have h2 : 499999999#32 < ringGet arrF ((a + 4) % 2048) := by simpa using hW4Hi
         have := BitVec.lt_def.mp h2; omega
       simp only [hGt499, ↓reduceIte]
@@ -1437,11 +1494,11 @@ public theorem decfloat_round_85c_ok (onExit : ProcessOutcome → Prop) (pl : Li
       sym_branch hW4Eq500
       · have hEq500 : (ringGet arrF ((a + 4) % 2048)).toNat = 500000000 := by
           have h1 : ringGet arrF ((a + 4) % 2048) = 500000000#32 := by simpa using hW4Eq500
-          rw [h1]; decide
+          rw [h1]; rfl
         simp only [hEq500, ↓reduceIte]
         sym_steps 3
         sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x2050#64) (bs := leBytes32 sign) (len := 4) (by simp))
-        sep_apply (Entails.of_eq hJoin50)
+        sep_apply (Entails.of_eq (join_slot_2050 rb0.sp))
         sym_steps 5
         rw [hw23S, hw20S, add_k_and_7ff_w_eq a 5 ha (by omega)]
         sym_branch hI5Eq
@@ -1450,69 +1507,55 @@ public theorem decfloat_round_85c_ok (onExit : ProcessOutcome → Prop) (pl : Li
             have := congrArg BitVec.toNat h1; simp at this; omega
           simp only [h5Eq, ↓reduceIte]
           sym_steps 1
-          sym_call (AbiCallOk.mono_ctx hCtxHex C.hex.hExtend)
-          have hSimdEx := hSimdS.trans_cs hcs
-          sym_open_inv as ⟨hExRes⟩
-          sym_steps 3
-          sym_call (AbiCallOk.mono_ctx hCtxHex C.hex.hAdd)
-          have hSimdAd := hSimdEx.trans_cs hcs
-          sym_open_inv as ⟨hAdRes⟩
-          sym_steps 3
           rw [hv4S, hv2S]
-          sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x2050#64) (bs := leBytes128 yPre) (len := 16) (by simp))
-          sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x2020#64) (bs := leBytes128 frac0) (len := 16) (by simp))
-          sym_bind_regs rbC
-          exact Reaches.mono_pre (by unfold decfloatCode decfloatRoundRodata; sep_perm)
-            (decfloat_round_8c8_ok onExit pl hPlSave C tp arrF yPre (ops.addFn frac0 (f128SignMulF64 sign 0x3fe0000000000000#64)) roundTerm
-              bits emin e2 bits' bitsSub oldErrno tiny0 rb0 rbC cap RPost hsp0 hsp_le hCap hlenF rfl
-              hw19S hw24S hw25S hw26S hw27S hw28S
-              (by rfl)
-              (by
-                dsimp only [rbC]; rw [hAdRes, hExRes]
-                have hv96 : Arm64.vfpExpandImm64 96#8 = 0x3fe0000000000000#64 := by decide
-                simp [f128SignMulF64, extract64_zext128_fpMul64, hv96, hv2S])
-              hSimdAd)
+          sym_bind_regs rbM
+          exact Reaches.mono_pre (by sep_perm)
+            (decfloat_round_9b4_ok onExit pl hv9b4 hv9c4 C yPre frac0 sign 0x3fe0000000000000#64
+              rb0 rbM cap (ptsToUninit (rb0.sp - 0x2010#64) 16 ∗ ptsToWords32 (rb0.sp - 0x2000#64) arrF ∗ FRest) _
+              hsp0 hCap rfl
+              (by dsimp only [rbM]; have hv96 : Arm64.vfpExpandImm64 96#8 = 0x3fe0000000000000#64 := rfl; rw [extract64_zext128_fpMul64, hv96])
+              hSimdS fun rbC hspC h19 h24 h25 h26 h27 h28 hv4 hv2 hSimd =>
+                Reaches.mono_pre (by sep_perm)
+                  (hCall8c8 rbC _ hspC (by rw [h19]; exact hw19S) (by rw [h24]; exact hw24S)
+                    (by rw [h25]; exact hw25S) (by rw [h26]; exact hw26S) (by rw [h27]; exact hw27S)
+                    (by rw [h28]; exact hw28S) hv4 hv2 hSimd))
         · have h5Ne : (a + 5) % 2048 ≠ zF := by
             intro heq; rw [heq] at hI5Eq; exact absurd hI5Eq (by simp)
           simp only [h5Ne, ↓reduceIte]
           sym_steps 2
-          sym_call (AbiCallOk.mono_ctx hCtxHex C.hex.hExtend)
-          have hSimdEx := hSimdS.trans_cs hcs
-          sym_open_inv as ⟨hExRes⟩
-          sym_steps 3
-          sym_call (AbiCallOk.mono_ctx hCtxHex C.hex.hAdd)
-          have hSimdAd := hSimdEx.trans_cs hcs
-          sym_open_inv as ⟨hAdRes⟩
-          sym_steps 3
           rw [hv4S, hv2S]
-          sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x2050#64) (bs := leBytes128 yPre) (len := 16) (by simp))
-          sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x2020#64) (bs := leBytes128 frac0) (len := 16) (by simp))
-          sym_bind_regs rbC
-          exact Reaches.mono_pre (by unfold decfloatCode decfloatRoundRodata; sep_perm)
-            (decfloat_round_8c8_ok onExit pl hPlSave C tp arrF yPre (ops.addFn frac0 (f128SignMulF64 sign 0x3fe8000000000000#64)) roundTerm
-              bits emin e2 bits' bitsSub oldErrno tiny0 rb0 rbC cap RPost hsp0 hsp_le hCap hlenF rfl
-              hw19S hw24S hw25S hw26S hw27S hw28S
-              (by rfl)
-              (by
-                dsimp only [rbC]; rw [hAdRes, hExRes]
-                have hv104 : Arm64.vfpExpandImm64 104#8 = 0x3fe8000000000000#64 := by decide
-                simp [f128SignMulF64, extract64_zext128_fpMul64, hv104, hv2S])
-              hSimdAd)
+          sym_bind_regs rbM
+          exact Reaches.mono_pre (by sep_perm)
+            (decfloat_round_9b4_ok onExit pl hv9b4 hv9c4 C yPre frac0 sign 0x3fe8000000000000#64
+              rb0 rbM cap (ptsToUninit (rb0.sp - 0x2010#64) 16 ∗ ptsToWords32 (rb0.sp - 0x2000#64) arrF ∗ FRest) _
+              hsp0 hCap rfl
+              (by dsimp only [rbM]; have hv104 : Arm64.vfpExpandImm64 104#8 = 0x3fe8000000000000#64 := rfl; rw [extract64_zext128_fpMul64, hv104])
+              hSimdS fun rbC hspC h19 h24 h25 h26 h27 h28 hv4 hv2 hSimd =>
+                Reaches.mono_pre (by sep_perm)
+                  (hCall8c8 rbC _ hspC (by rw [h19]; exact hw19S) (by rw [h24]; exact hw24S)
+                    (by rw [h25]; exact hw25S) (by rw [h26]; exact hw26S) (by rw [h27]; exact hw27S)
+                    (by rw [h28]; exact hw28S) hv4 hv2 hSimd))
       · have hNe500 : (ringGet arrF ((a + 4) % 2048)).toNat ≠ 500000000 := by
           intro h
           have h500 : BitVec.truncate 32
               (BitVec.zeroExtend 64 (BitVec.truncate 32 25856#64) &&& 18446744069414649855#64 ||| 499974144#64) =
-              500000000#32 := by decide
-          rw [h500, BitVec.eq_of_toNat_eq (by rw [h]; decide : (ringGet arrF ((a + 4) % 2048)).toNat = (500000000#32 : BitVec 32).toNat)] at hW4Eq500
+              500000000#32 := rfl
+          rw [h500, BitVec.eq_of_toNat_eq (by rw [h]; rfl : (ringGet arrF ((a + 4) % 2048)).toNat = (500000000#32 : BitVec 32).toNat)] at hW4Eq500
           simp at hW4Eq500
         simp only [hNe500, ↓reduceIte]
         sym_steps 6
         sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x2050#64) (bs := leBytes32 sign) (len := 4) (by simp))
-        sep_apply (Entails.of_eq hJoin50)
+        sep_apply (Entails.of_eq (join_slot_2050 rb0.sp))
         sym_bind_regs rbN
-        exact Reaches.mono_pre (by unfold decfloatRoundRodata; rw [hv4S, hv2S]; sep_perm)
-          (hAt8a8 rbN 0x3fe8000000000000#64 rfl hw19S hw24S hw25S hw26S hw27S hw28S
-            (by dsimp only [rbN]; simp) (by dsimp only [rbN]; decide) hSimdS)
+        exact Reaches.mono_pre (by rw [hv4S, hv2S]; sep_perm)
+          (decfloat_round_8a8_ok onExit pl hv8ac hv8bc C yPre frac0 sign 0x3fe8000000000000#64
+            rb0 rbN cap (ptsToUninit (rb0.sp - 0x2050#64) 16 ∗ ptsToWords32 (rb0.sp - 0x2000#64) arrF ∗ FRest) _
+            hsp0 hCap rfl (by dsimp only [rbN]; simp) (by dsimp only [rbN]; rfl) hSimdS
+            fun rbC hspC h19 h24 h25 h26 h27 h28 hv4 hv2 hSimd =>
+              Reaches.mono_pre (by sep_perm)
+                (hCall8c8 rbC _ hspC (by rw [h19]; exact hw19S) (by rw [h24]; exact hw24S)
+                  (by rw [h25]; exact hw25S) (by rw [h26]; exact hw26S) (by rw [h27]; exact hw27S)
+                  (by rw [h28]; exact hw28S) hv4 hv2 hSimd))
     · have hLe499 : (ringGet arrF ((a + 4) % 2048)).toNat ≤ 499999999 := by
         have h1 : ¬ (499999999#32 < ringGet arrF ((a + 4) % 2048)) := by simpa using hW4Hi
         have h2 : ¬ (499999999 < (ringGet arrF ((a + 4) % 2048)).toNat) := fun h => h1 (BitVec.lt_def.mpr (by simpa using h))
@@ -1526,11 +1569,17 @@ public theorem decfloat_round_85c_ok (onExit : ProcessOutcome → Prop) (pl : Li
         simp only [hW4Ne0, false_and, ↓reduceIte]
         sym_steps 5
         sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x2050#64) (bs := leBytes32 sign) (len := 4) (by simp))
-        sep_apply (Entails.of_eq hJoin50)
+        sep_apply (Entails.of_eq (join_slot_2050 rb0.sp))
         sym_bind_regs rbN
-        exact Reaches.mono_pre (by unfold decfloatRoundRodata; rw [hv4S, hv2S]; sep_perm)
-          (hAt8a8 rbN 0x3fd0000000000000#64 rfl hw19S hw24S hw25S hw26S hw27S hw28S
-            (by dsimp only [rbN]; simp) (by dsimp only [rbN]; decide) hSimdS)
+        exact Reaches.mono_pre (by rw [hv4S, hv2S]; sep_perm)
+          (decfloat_round_8a8_ok onExit pl hv8ac hv8bc C yPre frac0 sign 0x3fd0000000000000#64
+            rb0 rbN cap (ptsToUninit (rb0.sp - 0x2050#64) 16 ∗ ptsToWords32 (rb0.sp - 0x2000#64) arrF ∗ FRest) _
+            hsp0 hCap rfl (by dsimp only [rbN]; simp) (by dsimp only [rbN]; rfl) hSimdS
+            fun rbC hspC h19 h24 h25 h26 h27 h28 hv4 hv2 hSimd =>
+              Reaches.mono_pre (by sep_perm)
+                (hCall8c8 rbC _ hspC (by rw [h19]; exact hw19S) (by rw [h24]; exact hw24S)
+                  (by rw [h25]; exact hw25S) (by rw [h26]; exact hw26S) (by rw [h27]; exact hw27S)
+                  (by rw [h28]; exact hw28S) hv4 hv2 hSimd))
       · have hW4Eq0 : (ringGet arrF ((a + 4) % 2048)).toNat = 0 := by
           have h0 : ringGet arrF ((a + 4) % 2048) = 0#32 := by simpa using hW4Nz
           rw [h0]; rfl
@@ -1542,21 +1591,25 @@ public theorem decfloat_round_85c_ok (onExit : ProcessOutcome → Prop) (pl : Li
             have := congrArg BitVec.toNat h1; simp at this; omega
           simp only [hW4Eq0, h5Eq, and_self, ↓reduceIte]
           sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x2050#64) (bs := leBytes32 sign) (len := 4) (by simp))
-          sep_apply (Entails.of_eq hJoin50)
+          sep_apply (Entails.of_eq (join_slot_2050 rb0.sp))
           sym_bind_regs rbC
-          exact Reaches.mono_pre (by unfold decfloatCode decfloatRoundRodata; sep_perm)
-            (decfloat_round_8c8_ok onExit pl hPlSave C tp arrF yPre frac0 roundTerm bits emin e2 bits' bitsSub oldErrno tiny0
-              rb0 rbC cap RPost hsp0 hsp_le hCap hlenF rfl
-              hw19S hw24S hw25S hw26S hw27S hw28S hv4S hv2S hSimdS)
+          exact Reaches.mono_pre (by sep_perm)
+            (hCall8c8 rbC frac0 rfl hw19S hw24S hw25S hw26S hw27S hw28S hv4S hv2S hSimdS)
         · have h5Ne : (a + 5) % 2048 ≠ zF := by
             intro heq; rw [heq] at hI5Eq; exact absurd hI5Eq (by simp)
           simp only [hW4Eq0, h5Ne, and_false, ↓reduceIte]
           sym_steps 5
           sep_apply (stackFrame_ptsTo_to_uninit_len (addr := rb0.sp - 0x2050#64) (bs := leBytes32 sign) (len := 4) (by simp))
-          sep_apply (Entails.of_eq hJoin50)
+          sep_apply (Entails.of_eq (join_slot_2050 rb0.sp))
           sym_bind_regs rbN
-          exact Reaches.mono_pre (by unfold decfloatRoundRodata; rw [hv4S, hv2S]; sep_perm)
-            (hAt8a8 rbN 0x3fd0000000000000#64 rfl hw19S hw24S hw25S hw26S hw27S hw28S
-              (by dsimp only [rbN]; simp) (by dsimp only [rbN]; decide) hSimdS)
+          exact Reaches.mono_pre (by rw [hv4S, hv2S]; sep_perm)
+            (decfloat_round_8a8_ok onExit pl hv8ac hv8bc C yPre frac0 sign 0x3fd0000000000000#64
+              rb0 rbN cap (ptsToUninit (rb0.sp - 0x2050#64) 16 ∗ ptsToWords32 (rb0.sp - 0x2000#64) arrF ∗ FRest) _
+              hsp0 hCap rfl (by dsimp only [rbN]; simp) (by dsimp only [rbN]; rfl) hSimdS
+              fun rbC hspC h19 h24 h25 h26 h27 h28 hv4 hv2 hSimd =>
+                Reaches.mono_pre (by sep_perm)
+                  (hCall8c8 rbC _ hspC (by rw [h19]; exact hw19S) (by rw [h24]; exact hw24S)
+                    (by rw [h25]; exact hw25S) (by rw [h26]; exact hw26S) (by rw [h27]; exact hw27S)
+                    (by rw [h28]; exact hw28S) hv4 hv2 hSimd))
 
 end VerifiedLibraries.MuslRust

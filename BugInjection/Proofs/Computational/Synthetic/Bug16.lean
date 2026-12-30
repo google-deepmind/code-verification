@@ -557,7 +557,7 @@ private theorem bug16_witness_bundle_ok :
 private theorem bug16_proto_ok (s0Sp : BitVec 64) (γ : AtomSep.GName)
     (lseFlag : BitVec 8) (featWord : BitVec 64) :
     let hplStart := cliStartupPlacement_of_full bug16FullPlacement
-    let oBug : Outcome := Outcome.exited 1 [] (fsView { tree := bug16DirtyTree })
+    let oBug : Outcome := Outcome.exited 1 [] (fsView (Arm64.FsState.ofTree bug16DirtyTree))
     let Q0 : Outcome → Prop := (· = oBug)
     let onExit := fun out => ∃ o, Q0 o ∧ OutcomeMatchesProcess o out
     let tp := copyTlsTp8 (bug16Pl.atomAddr builtin_tlsAtom.id)
@@ -656,7 +656,7 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
   obtain ⟨elf, hparse, hwf, hentry, hphdr, hphent, hphnum, hbrk⟩ := bug16_parse_ok
   let cmd : Cmd := .recv bug16PeerAddr
   let fs0 := initFsState (cliProcessInputs bug16Inputs)
-  let oBug : Outcome := Outcome.exited 1 [] (fsView { tree := bug16DirtyTree })
+  let oBug : Outcome := Outcome.exited 1 [] (fsView (Arm64.FsState.ofTree bug16DirtyTree))
   have hpair := validAddressPair_partyAddress
   have hvA := validCliAddress_of_pair hpair .A; have hvB := validCliAddress_of_pair hpair .B
   obtain ⟨hascii, hfit, hparse_addr⟩ := pqCmd_argv_valid_for hvA cmd (Or.inr (Or.inr rfl))
@@ -724,7 +724,7 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
     bug16_writable_ok
     fun s0 hload γ lseFlag featWord _hnz => ?_
   · have hdirty_at :
-        ({ tree := bug16DirtyTree } : Arm64.FsState).entries
+        (Arm64.FsState.ofTree bug16DirtyTree).entries
             (Arm64.normalizePath (AtomSep.cStringOfBytes bug16SessRelBytes)) =
           some (.file bug16SessBs) := by
       have hnd : bug16Tree.entries (Arm64.normalizePath (AtomSep.cStringOfBytes bug16SessRelBytes)) ≠ some .dir := by
@@ -737,7 +737,7 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
       unfold bug16DirtyTree
       rw [hwf_ent]
       simp [updateFsEntries]
-    exact bug16_refute_of_exit1_dirty_session hparse { tree := bug16DirtyTree } bug16SessBs hdirty_at hrun_res.2
+    exact bug16_refute_of_exit1_dirty_session hparse (Arm64.FsState.ofTree bug16DirtyTree) bug16SessBs hdirty_at hrun_res.2
   · let Q0 : Outcome → Prop := (· = oBug)
     let onExit := fun out => ∃ o, Q0 o ∧ OutcomeMatchesProcess o out
     let tp := copyTlsTp8 (bug16Pl.atomAddr builtin_tlsAtom.id)
@@ -1031,7 +1031,7 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
         exact pure_sepConj_intro_left ⟨by decide, hr0,
           congrArg (Outcome.exited 1 [])
             (LibsignalBinary.Proofs.Cli.MainExecStartup1.fsView_eq_fsViewOfEntries
-              { tree := bug16DirtyTree }).symm⟩ Entails.rfl
+              (Arm64.FsState.ofTree bug16DirtyTree)).symm⟩ Entails.rfl
 
 end
 

@@ -12,14 +12,15 @@ module
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.Pod16Defs
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.Pod16LexAtoms
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.Pod16LexDefs
-public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.Pod16LexSortSmall
+public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.Pod16LexSort3
+public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.Pod16LexSort4
+public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.Pod16LexSort5
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.Pod16LexPartLeft
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.Pod16LexPartRight
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.Pod16LexInsSort
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.Pod16LexSiftDown
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.Pod16LexPopHeap
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.Pod16LexIntrosort
-import ProofLib.Arm64.IPM
 
 /-!
 # Umbrella & Bundled End-to-End Theorems for 16-Byte Lexicographic-Slice `std::__1::__introsort`
@@ -49,7 +50,7 @@ private theorem atomVeneersLoaded_of_isStdSort3Pod16LexAtom
     unfold isStdSort3Pod16LexAtom at hMatch
     simp only [Bool.and_eq_true, List.isEmpty_iff] at hMatch
     exact hMatch.1.2
-  exact Entails.trans (by ipm enter as [_]; ipm frame!)
+  exact Entails.trans (affine_elim ctx)
     (atomVeneersLoaded_of_noRelocs hEmpty)
 
 public section

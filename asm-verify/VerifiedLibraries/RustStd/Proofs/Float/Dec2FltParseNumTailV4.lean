@@ -9,15 +9,12 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Upper
-public import ProofLib.Core.V4.Tactics
-public import VerifiedLibraries.RustStd.Proofs.CcTable
-public import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.RustStd.Proofs.Pure.Float.Dec2FltModel
 public import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltBase
-public import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltV4
-public import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltV4Ops
 public import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltParseNumV4
+import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltV4
+import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltV4Ops
 
 set_option autoImplicit false
 
@@ -26,7 +23,7 @@ public section
 namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.RustStd.Pure.Float.Dec2Flt
 
 /-! ## 1. `Option<Number>` Separation-Logic Layout (Definitionally Equal to `OptionNumberAt`) -/
@@ -659,7 +656,7 @@ private theorem pn_ret_none_common
   refine Entails.trans (by sep_perm :
       _ ⊢ ptsToUninit (sretPtr + 17#64) 1 ∗
         (ptsToUninit sretPtr 17 ∗ ptsToUninit (sretPtr + 18#64) 6 ∗ ptsTo slicePtr dq bs)) ?_
-  refine ProofLib.V4.Tactics.wpOps_store_uninit_erased (A := arm64V4Arch)
+  refine wpOps_store_uninit_v5
     (w := .w8) (a := sretPtr + 17#64) ?_ ?_
   · v4_eval
   change (ptsTo (sretPtr + 17#64) .full _ ∗ _) ⊢ _
@@ -727,7 +724,7 @@ private theorem pn_blk64_wp
       _ ⊢ ptsToUninit sretPtr 8 ∗
         (ptsToUninit (sretPtr + 8#64) 8 ∗ ptsToUninit (sretPtr + 16#64) 2 ∗
          ptsToUninit (sretPtr + 18#64) 6 ∗ ptsTo slicePtr dq bs)) ?_
-  refine ProofLib.V4.Tactics.wpOps_store_uninit_erased (A := arm64V4Arch) (w := .w64) (a := sretPtr) ?_ ?_
+  refine wpOps_store_uninit_v5 (w := .w64) (a := sretPtr) ?_ ?_
   · v4_eval
   change (ptsTo sretPtr .full _ ∗ _) ⊢ _
   v4_eval; rw [val_encodeLE_w64]
@@ -735,7 +732,7 @@ private theorem pn_blk64_wp
       _ ⊢ ptsToUninit (sretPtr + 8#64) 8 ∗
         (ptsTo sretPtr .full (Arm64.leBytes64 exp) ∗ ptsToUninit (sretPtr + 16#64) 2 ∗
          ptsToUninit (sretPtr + 18#64) 6 ∗ ptsTo slicePtr dq bs)) ?_
-  refine ProofLib.V4.Tactics.wpOps_store_uninit_erased (A := arm64V4Arch) (w := .w64) (a := sretPtr + 8#64) ?_ ?_
+  refine wpOps_store_uninit_v5 (w := .w64) (a := sretPtr + 8#64) ?_ ?_
   · v4_eval
   change (ptsTo (sretPtr + 8#64) .full _ ∗ _) ⊢ _
   v4_eval; rw [val_encodeLE_w64]
@@ -744,7 +741,7 @@ private theorem pn_blk64_wp
       _ ⊢ ptsToUninit (sretPtr + 16#64) 2 ∗
         (ptsTo (sretPtr + 8#64) .full (Arm64.leBytes64 mant) ∗ ptsTo sretPtr .full (Arm64.leBytes64 exp) ∗
          ptsToUninit (sretPtr + 18#64) 6 ∗ ptsTo slicePtr dq bs)) ?_
-  refine ProofLib.V4.Tactics.wpOps_store_uninit_erased (A := arm64V4Arch) (w := .w16) (a := sretPtr + 16#64) ?_ ?_
+  refine wpOps_store_uninit_v5 (w := .w16) (a := sretPtr + 16#64) ?_ ?_
   · v4_eval
   change (ptsTo (sretPtr + 16#64) .full _ ∗ _) ⊢ _
   apply wpOps_nil_erased; apply wpTerm_ret_erased; v4_eval

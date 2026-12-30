@@ -352,7 +352,7 @@ structure InstrInfo where
   s1.mem = s2.mem ∧ s1.tpidrEl0 = s2.tpidrEl0 ∧ s1.fpsr = s2.fpsr ∧ s1.fpcr = s2.fpcr ∧
   s1.dit = s2.dit ∧ s1.tbi0 = s2.tbi0 ∧
   s1.exclFails = s2.exclFails ∧ s1.sve = s2.sve ∧ s1.status = s2.status ∧ s1.os = s2.os ∧
-  s1.icache = s2.icache ∧
+  s1.icache = s2.icache ∧ s1.exclMon = s2.exclMon ∧ s1.cpu = s2.cpu ∧
   (∀ i : BitVec 5, i ≠ 27#5 → s1.regs.regs i = s2.regs.regs i)
 
 /-- Execute a list of instructions sequentially under `_root_.Arm64.execInstPure`. -/
@@ -697,23 +697,30 @@ public theorem spDelta_sound [VmMeta VmExt] {inst : Instr} {d : Int}
   | moveWide _ _ rd _ _ | bitfield _ _ rd _ _ _ | extr _ rd _ _ _
   | condSelect _ _ rd _ _ _ | dataProc1 _ _ rd _ | dataProc2 _ _ rd _ _ | dataProc3 _ _ rd _ _ _ =>
     rcases of_if_notSp hd with ⟨hrd, rfl⟩; exact sp_zero_of_eq (writeReg_sp_of_notSp s _ hrd _)
-  | crc32 _ _ rd _ _ => rcases of_if_notSp hd with ⟨hrd, rfl⟩; exact sp_zero_of_eq (writeReg32_sp_of_notSp s hrd _)
+  | crc32 _ _ rd _ _ =>
+    rcases of_if_notSp hd with ⟨hrd, rfl⟩; revert hrun
+    refine ite_run_sp (fun _ h => by cases h) fun _ _ => sp_zero_of_eq (writeReg32_sp_of_notSp s hrd _)
   | logicalImm _ _ rd _ _ | logicalShift _ _ rd _ _ _ _ | addSubShift _ _ rd _ _ _ _
   | addSubExt _ _ rd _ _ _ _ | addSubCarry _ _ rd _ _ =>
     rcases of_if_notSp hd with ⟨hrd, rfl⟩
     exact sp_zero_of_eq ((optPState_sp _ _).trans (writeReg_sp_of_notSp s _ hrd _))
   | condCompareReg _ _ _ _ _ _ | condCompareImm _ _ _ _ _ _ =>
     cases hd; exact sp_zero_of_eq (ite_sp_eq (optPState_sp s _) rfl)
-  | b _ | bl _ | br _ | blr _ | ret _ | nop | hint _ | msrDitImm _
-  | prfm _ _ | prfmLit _ _ | aes _ _ _ | simdPmull _ _ _ _ _ => cases hd; exact sp_zero_of_eq rfl
+  | b _ | bl _ | br _ | blr _ | ret _ | nop
+  | prfm _ _ | prfmLit _ _ => cases hd; exact sp_zero_of_eq rfl
+  | msrDitImm _ | aes _ _ _ | simdPmull _ _ _ _ _ =>
+    cases hd; revert hrun
+    refine ite_run_sp (fun _ h => by cases h) fun _ _ => sp_zero_of_eq rfl
   | bCond _ _ | cbz _ _ _ _ | tbz _ _ _ _ _ => cases hd; exact sp_zero_of_eq (ite_sp_eq rfl rfl)
-  | barrier _ _ | ldrSimdLit _ _ _ | ldnpSimd _ _ _ _ _ | stnpSimd _ _ _ _ _ | dcZva _ | dcCvau _ | icIvau _ | system _ _ | udf _ =>
+  | hint _ | barrier _ _ | ldrSimdLit _ _ _ | ldnpSimd _ _ _ _ _ | stnpSimd _ _ _ _ _ | dcZva _ | dcCvau _ | icIvau _ | system _ _ | udf _ =>
     cases hd; revert hrun; repeat (any_goals (refine ite_run_sp ?_ ?_ <;> intro _))
     all_goals (intro hrun; first | cases hrun | exact sp_zero_of_eq rfl)
   | ldrLit _ _ _ _ | ldxr _ _ _ _ | stxr _ _ _ _ _ | stxp _ _ _ _ _ _
   | cas _ _ _ _ _ _ | atomicRmw _ _ _ _ _ _ _ | ldapr _ _ _ =>
     rcases of_if_notSp hd with ⟨hrd, rfl⟩; revert hrun
     repeat (any_goals (refine ite_run_sp ?_ ?_ <;> intro _))
+    all_goals
+      try (cases s.exclMon <;> repeat (any_goals (refine ite_run_sp ?_ ?_ <;> intro _)))
     all_goals
       intro hrun
       first | cases hrun | exact sp_zero_of_eq (writeReg_adv_sp_of_notSp _ _ hrd _)
@@ -777,6 +784,8 @@ public theorem succs_sound [VmMeta VmExt] {entry : BitVec 64} {pcOff : Nat} {ins
       revert hrun
       repeat (any_goals (refine ite_run_pc ?_ ?_ <;> intro _))
       all_goals
+        try (cases s.exclMon <;> repeat (any_goals (refine ite_run_pc ?_ ?_ <;> intro _)))
+      all_goals
         intro hrun
         first
         | cases hrun
@@ -788,19 +797,20 @@ public theorem succs_sound [VmMeta VmExt] {entry : BitVec 64} {pcOff : Nat} {ins
 /-! ## Restart-Prefix Side-Effect Freedom & Idempotence -/
 
 private theorem agree_refl (s : CpuState OsExt VmExt) : AgreeExceptR27 s s :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl⟩
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl⟩
 
 private theorem agree_trans {s1 s2 s3 : CpuState OsExt VmExt}
     (h1 : AgreeExceptR27 s1 s2) (h2 : AgreeExceptR27 s2 s3) : AgreeExceptR27 s1 s3 := by
-  rcases h1 with ⟨a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15,a16⟩
-  rcases h2 with ⟨b1,b2,b3,b4,b5,b6,b7,b8,b9,b10,b11,b12,b13,b14,b15,b16⟩
+  rcases h1 with ⟨a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15,a16,a17,a18⟩
+  rcases h2 with ⟨b1,b2,b3,b4,b5,b6,b7,b8,b9,b10,b11,b12,b13,b14,b15,b16,b17,b18⟩
   exact ⟨a1.trans b1, a2.trans b2, a3.trans b3, a4.trans b4, a5.trans b5, a6.trans b6,
          a7.trans b7, a8.trans b8, a9.trans b9, a10.trans b10, a11.trans b11, a12.trans b12,
-         a13.trans b13, a14.trans b14, a15.trans b15, fun i hi => (a16 i hi).trans (b16 i hi)⟩
+         a13.trans b13, a14.trans b14, a15.trans b15, a16.trans b16, a17.trans b17,
+         fun i hi => (a18 i hi).trans (b18 i hi)⟩
 
 private theorem agree_writeX27 (s : CpuState OsExt VmExt) (v : BitVec 64) :
     AgreeExceptR27 (s.writeReg64 Reg.x27 v) s := by
-  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
+  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
   intro i hi
   change (if i = 27#5 then v else s.regs.regs i) = s.regs.regs i
   split
@@ -813,13 +823,13 @@ private theorem agree_writeRegX27 (s : CpuState OsExt VmExt) (w : Width) (v : Bi
 
 private theorem agree_advancePC {s1 s2 : CpuState OsExt VmExt} (h : AgreeExceptR27 s1 s2) :
     AgreeExceptR27 s1.advancePC s2.advancePC := by
-  rcases h with ⟨a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15,a16⟩
-  exact ⟨a1, a2, congrArg (· + 4#64) a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16⟩
+  rcases h with ⟨a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15,a16,a17,a18⟩
+  exact ⟨a1, a2, congrArg (· + 4#64) a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17, a18⟩
 
 private theorem agree_setPC {s1 s2 : CpuState OsExt VmExt} (h : AgreeExceptR27 s1 s2)
     (p : BitVec 64) : AgreeExceptR27 (s1.setPC p) (s2.setPC p) := by
-  rcases h with ⟨a1,a2,_,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15,a16⟩
-  exact ⟨a1, a2, rfl, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16⟩
+  rcases h with ⟨a1,a2,_,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15,a16,a17,a18⟩
+  exact ⟨a1, a2, rfl, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17, a18⟩
 
 private theorem agree_readReg64 {s1 s2 : CpuState OsExt VmExt} (h : AgreeExceptR27 s1 s2)
     {r : Reg} (hr : r ≠ Reg.x27) : s1.readReg64 r = s2.readReg64 r := by
@@ -831,7 +841,7 @@ private theorem agree_readReg64 {s1 s2 : CpuState OsExt VmExt} (h : AgreeExceptR
       (if idx == 31#5 then 0#64 else s2.regs.regs idx)
     split
     · rfl
-    · exact h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 idx (fun heq => hr (by subst heq; rfl))
+    · exact h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 idx (fun heq => hr (by subst heq; rfl))
 
 private theorem agree_readReg64_of_notR27 {s1 s2 : CpuState OsExt VmExt}
     (h : AgreeExceptR27 s1 s2) {r : Reg} (hr : isR27 r = false) :
@@ -852,13 +862,13 @@ private theorem agree_readReg32_of_notR27 {s1 s2 : CpuState OsExt VmExt}
 
 private theorem agree_writeX27_eq {s1 s2 : CpuState OsExt VmExt} (h : AgreeExceptR27 s1 s2)
     (v : BitVec 64) : s1.writeReg64 Reg.x27 v = s2.writeReg64 Reg.x27 v := by
-  rcases h with ⟨a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15,a16⟩
+  rcases h with ⟨a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15,a16,a17,a18⟩
   apply CpuState.ext <;> try assumption
   apply RegFile.ext; funext i
   change (if i = 27#5 then v else s1.regs.regs i) = (if i = 27#5 then v else s2.regs.regs i)
   split
   · rfl
-  · exact a16 i ‹_›
+  · exact a18 i ‹_›
 
 private theorem evalAddSub_noFlags (w : Width) {op : AddSubOp} (hop : op.setsFlags = false)
     (x y : BitVec 64) (c : Option Bool) : (evalAddSub w op x y c).2 = none := by
@@ -894,7 +904,10 @@ public theorem isRestartPrefixSafe_agree [VmMeta VmExt] {inst : Instr}
     (hrun : (_root_.Arm64.execInstPure inst s).status = .Running) :
     AgreeExceptR27 (_root_.Arm64.execInstPure inst s) s.advancePC := by
   cases inst with
-  | nop | hint _ => exact agree_refl _
+  | nop => exact agree_refl _
+  | hint imm =>
+    revert hrun
+    exact ite_run_agree (fun _ _ => agree_refl _) (fun _ h => by cases h)
   | adr _ rd _ =>
     rw [isR27_eq hsafe]; exact agree_advancePC (agree_writeX27 s _)
   | moveWide _ _ rd _ _ | bitfield _ _ rd _ _ _ | extr _ rd _ _ _

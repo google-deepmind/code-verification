@@ -25,4 +25,9 @@ theorem DY.Traceful.mk_eq_1 :
       DY.Traceful.mk f = f :=
   @_root_.DY.Traceful.mk.eq_1
 
+theorem DY.Traceful.run_monadLift_err [DY.ExecTraceTypes] {α : Type}
+    (x : DY.Err α) (tr : DY.ExecTrace) :
+    ((liftM x : DY.Traceful α).run tr) = (x, ⟨tr, DY.Trace.le_refl tr⟩) := by
+  rfl
+
 end

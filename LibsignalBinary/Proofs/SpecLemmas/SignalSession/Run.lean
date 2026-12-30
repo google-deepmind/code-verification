@@ -11,7 +11,6 @@ module
 
 public import LibsignalBinary.Specifications.SignalSession.PqDir
 public import LibsignalBinary.Proofs.SpecLemmas.FsFold -- proof-setup: allow-public-import
-import all Init.Data.Repr
 public import LibsignalBinary.Proofs.AsmConstants -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.CBCDecDefs
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.CBCDefs
@@ -105,28 +104,20 @@ namespace CryptoVerification.SignalSession
 open Arm64 CryptoGames CryptoGames.LibsignalSession CryptoGames.LibsignalSessionApi
 open CryptoVerification.E2E CryptoVerification.LibsignalProtoCodec
 
-private theorem digitChar_ne_dot : ∀ d : Nat, Nat.digitChar d ≠ '.'
-  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 => by decide
-  | _ + 16 => by simp [Nat.digitChar]
-
-private theorem count_dot_toDigitsCore (base : Nat) :
-    ∀ (fuel n : Nat) (ds : List Char),
-      (Nat.toDigitsCore base fuel n ds).count '.' = ds.count '.'
-  | 0, _, ds => rfl
-  | fuel + 1, n, ds => by
-    unfold Nat.toDigitsCore
-    dsimp only
-    by_cases h0 : n / base = 0
-    · simp [h0, digitChar_ne_dot]
-    · simp only [h0, ↓reduceIte]
-      rw [count_dot_toDigitsCore base fuel]
-      simp [digitChar_ne_dot]
-
 /-- Decimal representations `toString n` contain no `'.'` characters. -/
 theorem count_dot_toString (n : Nat) : (toString n).toList.count '.' = 0 := by
-  change (Nat.repr n).toList.count '.' = 0
-  unfold Nat.repr Nat.toDigits
-  rw [String.toList_ofList, count_dot_toDigitsCore]
+  rw [Nat.toString_eq_ofList_toDigits, String.toList_ofList, List.count_eq_zero]
+  intro hmem
+  have hdig := Nat.isDigit_of_mem_toDigits (by decide) (by decide) hmem
+  exact absurd hdig (by decide)
+
+private theorem toString_one : toString (1 : Nat) = "1" := by
+  rw [Nat.toString_eq_ofList_toDigits, Nat.toDigits_of_lt_base (by decide : 1 < 10),
+    Nat.digitChar_eq_one.mpr rfl]
+
+private theorem sessionFile_partyAddress_eq (P : Party) :
+    sessionFile (partyAddress P) = "sessions/" ++ partyAddressName P ++ ".1" := by
+  simp only [sessionFile, partyAddress, Address.text, toString_one, String.append_assoc]
   rfl
 
 private theorem splitSlash_go_cons_ne {c : Char} (cur cs : List Char) (hc : c ≠ '/') :
@@ -276,7 +267,7 @@ private theorem loadable_encodeDir (W : PEParams) (st : PqParty) :
       rcases hsess with ⟨a, ha, rfl⟩
       rw [congrArg Prod.fst ha]
       dsimp only
-      cases st.party.other <;> exact loadablePath_of_bool (by decide)
+      cases st.party.other <;> (rw [sessionFile_partyAddress_eq]; exact loadablePath_of_bool (by decide))
   · rcases hspk with ⟨x, _, rfl⟩
     exact loadablePath_prefix_nat "signed-pre-keys/" x.1.toNat
       (by decide) (by decide) (by decide)
@@ -355,7 +346,7 @@ private theorem loadable_identityFile (P : Party) : LoadablePath (identityFile (
   cases P <;> exact loadablePath_of_bool (by decide)
 
 private theorem loadable_sessionFile (P : Party) : LoadablePath (sessionFile (partyAddress P)) := by
-  cases P <;> exact loadablePath_of_bool (by decide)
+  cases P <;> (rw [sessionFile_partyAddress_eq]; exact loadablePath_of_bool (by decide))
 
 theorem loadable_coinsFile : LoadablePath coinsFile :=
   loadablePath_of_bool (by decide)
@@ -388,7 +379,7 @@ private theorem NoFiles.foldl_dir {a : FsState} (hwf : FsTreeWf a.tree) (h : NoF
   induction l generalizing a with
   | nil => exact h
   | cons x xs ih =>
-    apply ih (hwf.setEntry x (some .dir))
+    apply ih (a := a.setEntry x (some .dir)) (hwf.setEntry x (some .dir))
     intro q
     rw [hwf.state_entries_setEntry]
     split

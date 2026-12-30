@@ -27,6 +27,7 @@ import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.NttMul
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.MlKemCorrectProofs
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # Wave 4C Phase 4 (`b76..b84 -> b85`) of `decapsulate_compressed_key` (ProofLib V5)
@@ -59,6 +60,7 @@ set_option maxHeartbeats 400000
 set_option maxRecDepth 4096
 
 namespace LibsignalBinary.Proofs.Crypto.MlKem.Decaps768V5HashDeser
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64.Process (ProcessOutcome)
 open AsmCore (leBytes32 leBytes64 leBytes128 word32OfBytesLE word64OfBytesLE)

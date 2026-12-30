@@ -13,10 +13,9 @@ public import ProofLib.Arm64
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.RustStd.Proofs.Fmt.StrDisplay
 
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Fmt.BoolDisplayV4
 
 /-!
@@ -111,7 +110,7 @@ theorem display_bool_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacem
       (pl.atomAddr rNvXsg_NtCs2kXltWtc1W_4core3fmtbNtB5_7Display3fmtAtom.id)
       ctx
       (displayBoolSpec vt valPtr vdq b fmtPtr dataPtr fdq flags width prec s) := by
-  open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges in
+  open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5 in
   let strPtr : BitVec 64 :=
     if b then pl.atomAddr cst4_off2cAtomId
     else pl.atomAddr lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_469AtomId
@@ -226,47 +225,22 @@ theorem display_bool_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacem
           ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags width prec) ∗
           vt.recv dataPtr s false)) (by dsimp only [ptsToU8]; sep_perm) ?_
     refine pure_sepConj_elim_left fun hsb => ?_
-    let valBs : Bytes := [if b then 1#8 else 0#8]
-    let w0 : WorldState SepProp :=
-      ⟨memStateSingleImmut vdq valPtr valBs,
-       ptsTo strPtr .discarded bs ∗
-         ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags width prec) ∗
-         vt.recv dataPtr s false⟩
-    have hWs : w0.mem.WellSized := memStateSingleImmut_wellSized vdq valPtr valBs
-    have hNwVal : (⟨valPtr, 1⟩ : Extent).NoWrap := by
-      change valPtr.toNat + 1 ≤ 2 ^ 64; exact valPtr.isLt
-    refine Entails.trans (Q := Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep w0 ∗ emp)
-      (by
-        change _ ⊢ ((ptsTo valPtr vdq valBs ∗ emp) ∗
-          (ptsTo strPtr .discarded bs ∗
-            ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags width prec) ∗
-            vt.recv dataPtr s false)) ∗ emp
-        sep_perm) ?_
-    wp_erased_enter
-    refine wpOps_cons_load_world_off_erased (oid := 0) (off := 0) rfl hNwVal hWs
-      (by simp [envGet]) (by simp [MemW.bytes, valBs]) ?_
-    have hLv : w0.mem.readSlice ⟨0, 0, MemW.w8.bytes⟩ = [if b then 1#8 else 0#8] := rfl
-    rw [loadVal_w8_eq hLv]
-    wp_erased_pure
-    refine wpOps_nil_erased (A := arm64V4Arch) ?_
+    prog_steps
     cases b with
     | true =>
-      refine wpTerm_condBr_false_erased (A := arm64V4Arch) (by simp [envGet, Val.asBool]) ?_
-      simp only [envGetList, BitVec.zero_or]
-      wp_erased_enter; wp_erased_pure
-      refine wpOps_nil_erased (A := arm64V4Arch) ?_
-      refine wpTerm_tailCall_world_erased (spec := padV4Spec) (F' := ptsToU8 valPtr vdq 1#8)
+      simp only [show (BitVec.zeroExtend 64 1#8 &&& 1#64 == 0#64) = false by decide,
+        Bool.false_eq_true, ↓reduceIte]
+      prog_steps
+      refine wpTerm_tailCall_erased (A := arm64V4Arch) (spec := padV4Spec) (F := ptsToU8 valPtr vdq 1#8)
         ⟨rfl, rfl, rfl⟩ ?_ ?_
-      · change ((ptsTo valPtr vdq [1#8] ∗ emp) ∗
-            (ptsTo strPtr .discarded [0x74#8, 0x72#8, 0x75#8, 0x65#8] ∗
-              ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags width prec) ∗
-              vt.recv dataPtr s false)) ∗ emp ⊢ _
-        dsimp only [padV4Spec, ptsToU8, bs, formatBoolBytes, envGetList, envGet]
+      · simp only [arm64V4Arch_logic_entails, arm64V4Arch_logic_sepConj, envGetList]
+        dsimp only [padV4Spec, ptsToU8, bs, formatBoolBytes]
         refine Entails.trans (Q := (ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags width prec) ∗
             ptsTo strPtr .discarded [0x74#8, 0x72#8, 0x75#8, 0x65#8] ∗ vt.recv dataPtr s false) ∗
             ptsTo valPtr vdq [1#8]) (by sep_perm) ?_
         exact sepConj_mono_left _ (pure_sepConj_intro_left ⟨rfl, rfl, rfl, hfa, hfb, hsb, hfl⟩ (Entails.refl _))
       · intro retVals
+        simp only [arm64V4Arch_logic_entails, arm64V4Arch_logic_sepConj]
         dsimp only [padV4Spec, bs, formatBoolBytes]
         split
         · rename_i r0
@@ -279,22 +253,19 @@ theorem display_bool_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacem
           exact sepConj_elim_left _ _
         · exact Entails.trans (sepConj_elim_left _ _) (pure_elim False.elim)
     | false =>
-      refine wpTerm_condBr_true_erased (A := arm64V4Arch) (by simp [envGet, Val.asBool]) ?_
-      simp only [envGetList, BitVec.zero_or]
-      wp_erased_enter; wp_erased_pure
-      refine wpOps_nil_erased (A := arm64V4Arch) ?_
-      refine wpTerm_tailCall_world_erased (spec := padV4Spec) (F' := ptsToU8 valPtr vdq 0#8)
+      simp only [Bool.false_eq_true, ↓reduceIte,
+        show (BitVec.zeroExtend 64 0#8 &&& 1#64 == 0#64) = true by decide]
+      prog_steps
+      refine wpTerm_tailCall_erased (A := arm64V4Arch) (spec := padV4Spec) (F := ptsToU8 valPtr vdq 0#8)
         ⟨rfl, rfl, rfl⟩ ?_ ?_
-      · change ((ptsTo valPtr vdq [0#8] ∗ emp) ∗
-            (ptsTo strPtr .discarded [0x66#8, 0x61#8, 0x6c#8, 0x73#8, 0x65#8] ∗
-              ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags width prec) ∗
-              vt.recv dataPtr s false)) ∗ emp ⊢ _
-        dsimp only [padV4Spec, ptsToU8, bs, formatBoolBytes, envGetList, envGet]
+      · simp only [arm64V4Arch_logic_entails, arm64V4Arch_logic_sepConj, envGetList]
+        dsimp only [padV4Spec, ptsToU8, bs, formatBoolBytes]
         refine Entails.trans (Q := (ptsTo fmtPtr fdq (formatterBytes dataPtr vt.vtablePtr flags width prec) ∗
             ptsTo strPtr .discarded [0x66#8, 0x61#8, 0x6c#8, 0x73#8, 0x65#8] ∗ vt.recv dataPtr s false) ∗
             ptsTo valPtr vdq [0#8]) (by sep_perm) ?_
         exact sepConj_mono_left _ (pure_sepConj_intro_left ⟨rfl, rfl, rfl, hfa, hfb, hsb, hfl⟩ (Entails.refl _))
       · intro retVals
+        simp only [arm64V4Arch_logic_entails, arm64V4Arch_logic_sepConj]
         dsimp only [padV4Spec, bs, formatBoolBytes]
         split
         · rename_i r0

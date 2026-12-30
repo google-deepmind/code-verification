@@ -9,10 +9,8 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Arm64AtomBridge
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.Pod16LexIntrosortCommon
-import ProofLib.Core.V4.Tactics
-import ProofLib.Arm64.V5
 
 set_option autoImplicit false
 

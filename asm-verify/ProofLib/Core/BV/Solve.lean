@@ -186,6 +186,38 @@ theorem bv_or_swap_right {w : Nat} (a b c : BitVec w) :
     (a ||| b) ||| c = (a ||| c) ||| b := by
   rw [BitVec.or_assoc, BitVec.or_comm b c, ← BitVec.or_assoc]
 
+theorem bv_add_congr {w : Nat} {a₁ a₂ b₁ b₂ : BitVec w} (ha : a₁ = a₂) (hb : b₁ = b₂) :
+    (a₁ + b₁) = (a₂ + b₂) := by
+  rw [ha, hb]
+
+theorem bv_add_assoc_left {w : Nat} (x y z : BitVec w) :
+    x + (y + z) = (x + y) + z :=
+  (BitVec.add_assoc x y z).symm
+
+theorem bv_add_swap_right {w : Nat} (a b c : BitVec w) :
+    (a + b) + c = (a + c) + b := by
+  rw [BitVec.add_assoc, BitVec.add_comm b c, ← BitVec.add_assoc]
+
+theorem bv_add_zero_byte_lane {w : Nat} (x : BitVec w) (k : Nat) :
+    x = x + ((0#8).setWidth w <<< k) := by
+  rw [BitVec.setWidth_zero, BitVec.zero_shiftLeft, BitVec.add_zero]
+
+theorem bv_add_zero_byte_lane0 {w : Nat} (x : BitVec w) :
+    x = x + (0#8).setWidth w := by
+  rw [BitVec.setWidth_zero, BitVec.add_zero]
+
+theorem bv_or_zero_byte_lane {w : Nat} (x : BitVec w) (k : Nat) :
+    x = x ||| ((0#8).setWidth w <<< k) := by
+  rw [BitVec.setWidth_zero, BitVec.zero_shiftLeft, BitVec.or_zero]
+
+theorem bv_or_zero_byte_lane0 {w : Nat} (x : BitVec w) :
+    x = x ||| (0#8).setWidth w := by
+  rw [BitVec.setWidth_zero, BitVec.or_zero]
+
+theorem bv_extractLsb'_congr {w off len : Nat} {a b : BitVec w} (h : a = b) :
+    a.extractLsb' off len = b.extractLsb' off len :=
+  congrArg (fun x => BitVec.extractLsb' off len x) h
+
 theorem bv_setWidth_congr {w v : Nat} {a b : BitVec w} (h : a = b) :
     a.setWidth v = b.setWidth v :=
   congrArg (BitVec.setWidth v) h
@@ -228,6 +260,366 @@ theorem bv_reassemble_u32_le (v : BitVec 32) :
           show i - 16 < 32 by omega, show 16 + (i - 16) = i by omega]
       · simp [h8, h16, h24, show ¬ (i - 8 < 8) by omega, show ¬ (i - 16 < 8) by omega,
           show i - 24 < 8 by omega, show i - 24 < 32 by omega, show 24 + (i - 24) = i by omega]
+
+private theorem bv_byte_lane_getLsbD {w : Nat} (b : BitVec 8) (k i : Nat) (hi : i < w) :
+    (b.setWidth w <<< k).getLsbD i =
+      if k ≤ i ∧ i < k + 8 then b.getLsbD (i - k) else false := by
+  simp only [BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth, hi, decide_true, Bool.true_and]
+  by_cases hlo : k ≤ i
+  · by_cases hhi : i < k + 8
+    · have hsub : i - k < w := by omega
+      simp [hlo, hhi, hsub, show ¬ (i < k) by omega]
+    · have hge : 8 ≤ i - k := by omega
+      simp [hlo, hhi, show ¬ (i < k) by omega, BitVec.getLsbD_of_ge b (i - k) hge]
+  · simp [hlo, show i < k by omega]
+
+private theorem bv_byte_lane0_getLsbD {w : Nat} (b : BitVec 8) (i : Nat) (hi : i < w) :
+    (b.setWidth w).getLsbD i = if i < 8 then b.getLsbD i else false := by
+  simp only [BitVec.getLsbD_setWidth, hi, decide_true, Bool.true_and]
+  by_cases h8 : i < 8
+  · simp [h8]
+  · simp [h8, BitVec.getLsbD_of_ge b i (Nat.le_of_not_lt h8)]
+
+private theorem bv_add_byte_lane_eq_or {w : Nat} (acc : BitVec w) (b : BitVec 8) (k : Nat)
+    (hacc : ∀ i, i < w → k ≤ i → acc.getLsbD i = false) :
+    acc + (b.setWidth w <<< k) = acc ||| (b.setWidth w <<< k) := by
+  apply add_eq_or_of_and_eq_zero
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  rw [BitVec.getLsbD_and, BitVec.getLsbD_zero, bv_byte_lane_getLsbD b k i hi]
+  by_cases hk : k ≤ i
+  · simp [hacc i hi hk]
+  · simp [hk]
+
+/-- 2-byte disjoint shift-ADD equals shift-OR in `BitVec 16`. -/
+theorem bv_pack2_add_eq_or (b0 b1 : BitVec 8) :
+    b0.setWidth 16 + (b1.setWidth 16 <<< 8) =
+    b0.setWidth 16 ||| (b1.setWidth 16 <<< 8) := by
+  apply bv_add_byte_lane_eq_or
+  intro i hi h8
+  rw [bv_byte_lane0_getLsbD b0 i hi]
+  simp [show ¬ (i < 8) by omega]
+
+/-- 4-byte disjoint shift-ADD equals shift-OR in `BitVec 32`. -/
+theorem bv_pack4_add_eq_or (b0 b1 b2 b3 : BitVec 8) :
+    (((b0.setWidth 32 + (b1.setWidth 32 <<< 8)) + (b2.setWidth 32 <<< 16)) +
+      (b3.setWidth 32 <<< 24)) =
+    (((b0.setWidth 32 ||| (b1.setWidth 32 <<< 8)) ||| (b2.setWidth 32 <<< 16)) |||
+      (b3.setWidth 32 <<< 24)) := by
+  have h1 : b0.setWidth 32 + (b1.setWidth 32 <<< 8) = b0.setWidth 32 ||| (b1.setWidth 32 <<< 8) :=
+    bv_add_byte_lane_eq_or _ b1 8 fun i hi h => by
+      rw [bv_byte_lane0_getLsbD b0 i hi]; simp [show ¬ (i < 8) by omega]
+  rw [h1]
+  have h2 : (b0.setWidth 32 ||| (b1.setWidth 32 <<< 8)) + (b2.setWidth 32 <<< 16) =
+      (b0.setWidth 32 ||| (b1.setWidth 32 <<< 8)) ||| (b2.setWidth 32 <<< 16) :=
+    bv_add_byte_lane_eq_or _ b2 16 fun i hi h => by
+      rw [BitVec.getLsbD_or, bv_byte_lane0_getLsbD b0 i hi, bv_byte_lane_getLsbD b1 8 i hi]
+      simp [show ¬ (i < 8) by omega, show ¬ (i < 16) by omega]
+  rw [h2]
+  exact bv_add_byte_lane_eq_or _ b3 24 fun i hi h => by
+    simp only [BitVec.getLsbD_or, bv_byte_lane0_getLsbD b0 i hi,
+      bv_byte_lane_getLsbD b1 8 i hi, bv_byte_lane_getLsbD b2 16 i hi]
+    simp [show ¬ (i < 8) by omega, show ¬ (i < 16) by omega, show ¬ (i < 24) by omega]
+
+/-- 8-byte disjoint shift-ADD equals shift-OR in `BitVec 64`. -/
+theorem bv_pack8_add_eq_or (b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 8) :
+    (((((((b0.setWidth 64 + (b1.setWidth 64 <<< 8)) + (b2.setWidth 64 <<< 16)) +
+      (b3.setWidth 64 <<< 24)) + (b4.setWidth 64 <<< 32)) + (b5.setWidth 64 <<< 40)) +
+      (b6.setWidth 64 <<< 48)) + (b7.setWidth 64 <<< 56)) =
+    (((((((b0.setWidth 64 ||| (b1.setWidth 64 <<< 8)) ||| (b2.setWidth 64 <<< 16)) |||
+      (b3.setWidth 64 <<< 24)) ||| (b4.setWidth 64 <<< 32)) ||| (b5.setWidth 64 <<< 40)) |||
+      (b6.setWidth 64 <<< 48)) ||| (b7.setWidth 64 <<< 56)) := by
+  have h1 : b0.setWidth 64 + (b1.setWidth 64 <<< 8) = b0.setWidth 64 ||| (b1.setWidth 64 <<< 8) :=
+    bv_add_byte_lane_eq_or _ b1 8 fun i hi h => by
+      rw [bv_byte_lane0_getLsbD b0 i hi]; simp [show ¬ (i < 8) by omega]
+  rw [h1]
+  have h2 : (b0.setWidth 64 ||| (b1.setWidth 64 <<< 8)) + (b2.setWidth 64 <<< 16) =
+      (b0.setWidth 64 ||| (b1.setWidth 64 <<< 8)) ||| (b2.setWidth 64 <<< 16) :=
+    bv_add_byte_lane_eq_or _ b2 16 fun i hi h => by
+      simp only [BitVec.getLsbD_or, bv_byte_lane0_getLsbD b0 i hi, bv_byte_lane_getLsbD b1 8 i hi]
+      simp [show ¬ (i < 8) by omega, show ¬ (i < 16) by omega]
+  rw [h2]
+  have h3 : ((b0.setWidth 64 ||| (b1.setWidth 64 <<< 8)) ||| (b2.setWidth 64 <<< 16)) +
+      (b3.setWidth 64 <<< 24) =
+      ((b0.setWidth 64 ||| (b1.setWidth 64 <<< 8)) ||| (b2.setWidth 64 <<< 16)) |||
+      (b3.setWidth 64 <<< 24) :=
+    bv_add_byte_lane_eq_or _ b3 24 fun i hi h => by
+      simp only [BitVec.getLsbD_or, bv_byte_lane0_getLsbD b0 i hi,
+        bv_byte_lane_getLsbD b1 8 i hi, bv_byte_lane_getLsbD b2 16 i hi]
+      simp [show ¬ (i < 8) by omega, show ¬ (i < 16) by omega, show ¬ (i < 24) by omega]
+  rw [h3]
+  have h4 : (((b0.setWidth 64 ||| (b1.setWidth 64 <<< 8)) ||| (b2.setWidth 64 <<< 16)) |||
+      (b3.setWidth 64 <<< 24)) + (b4.setWidth 64 <<< 32) =
+      (((b0.setWidth 64 ||| (b1.setWidth 64 <<< 8)) ||| (b2.setWidth 64 <<< 16)) |||
+      (b3.setWidth 64 <<< 24)) ||| (b4.setWidth 64 <<< 32) :=
+    bv_add_byte_lane_eq_or _ b4 32 fun i hi h => by
+      simp only [BitVec.getLsbD_or, bv_byte_lane0_getLsbD b0 i hi,
+        bv_byte_lane_getLsbD b1 8 i hi, bv_byte_lane_getLsbD b2 16 i hi,
+        bv_byte_lane_getLsbD b3 24 i hi]
+      simp [show ¬ (i < 8) by omega, show ¬ (i < 16) by omega,
+        show ¬ (i < 24) by omega, show ¬ (i < 32) by omega]
+  rw [h4]
+  have h5 : ((((b0.setWidth 64 ||| (b1.setWidth 64 <<< 8)) ||| (b2.setWidth 64 <<< 16)) |||
+      (b3.setWidth 64 <<< 24)) ||| (b4.setWidth 64 <<< 32)) + (b5.setWidth 64 <<< 40) =
+      ((((b0.setWidth 64 ||| (b1.setWidth 64 <<< 8)) ||| (b2.setWidth 64 <<< 16)) |||
+      (b3.setWidth 64 <<< 24)) ||| (b4.setWidth 64 <<< 32)) ||| (b5.setWidth 64 <<< 40) :=
+    bv_add_byte_lane_eq_or _ b5 40 fun i hi h => by
+      simp only [BitVec.getLsbD_or, bv_byte_lane0_getLsbD b0 i hi,
+        bv_byte_lane_getLsbD b1 8 i hi, bv_byte_lane_getLsbD b2 16 i hi,
+        bv_byte_lane_getLsbD b3 24 i hi, bv_byte_lane_getLsbD b4 32 i hi]
+      simp [show ¬ (i < 8) by omega, show ¬ (i < 16) by omega, show ¬ (i < 24) by omega,
+        show ¬ (i < 32) by omega, show ¬ (i < 40) by omega]
+  rw [h5]
+  have h6 : (((((b0.setWidth 64 ||| (b1.setWidth 64 <<< 8)) ||| (b2.setWidth 64 <<< 16)) |||
+      (b3.setWidth 64 <<< 24)) ||| (b4.setWidth 64 <<< 32)) ||| (b5.setWidth 64 <<< 40)) +
+      (b6.setWidth 64 <<< 48) =
+      (((((b0.setWidth 64 ||| (b1.setWidth 64 <<< 8)) ||| (b2.setWidth 64 <<< 16)) |||
+      (b3.setWidth 64 <<< 24)) ||| (b4.setWidth 64 <<< 32)) ||| (b5.setWidth 64 <<< 40)) |||
+      (b6.setWidth 64 <<< 48) :=
+    bv_add_byte_lane_eq_or _ b6 48 fun i hi h => by
+      simp only [BitVec.getLsbD_or, bv_byte_lane0_getLsbD b0 i hi,
+        bv_byte_lane_getLsbD b1 8 i hi, bv_byte_lane_getLsbD b2 16 i hi,
+        bv_byte_lane_getLsbD b3 24 i hi, bv_byte_lane_getLsbD b4 32 i hi,
+        bv_byte_lane_getLsbD b5 40 i hi]
+      simp [show ¬ (i < 8) by omega, show ¬ (i < 16) by omega, show ¬ (i < 24) by omega,
+        show ¬ (i < 32) by omega, show ¬ (i < 40) by omega, show ¬ (i < 48) by omega]
+  rw [h6]
+  exact bv_add_byte_lane_eq_or _ b7 56 fun i hi h => by
+    simp only [BitVec.getLsbD_or, bv_byte_lane0_getLsbD b0 i hi,
+      bv_byte_lane_getLsbD b1 8 i hi, bv_byte_lane_getLsbD b2 16 i hi,
+      bv_byte_lane_getLsbD b3 24 i hi, bv_byte_lane_getLsbD b4 32 i hi,
+      bv_byte_lane_getLsbD b5 40 i hi, bv_byte_lane_getLsbD b6 48 i hi]
+    simp [show ¬ (i < 8) by omega, show ¬ (i < 16) by omega, show ¬ (i < 24) by omega,
+      show ¬ (i < 32) by omega, show ¬ (i < 40) by omega, show ¬ (i < 48) by omega,
+      show ¬ (i < 56) by omega]
+
+/-- Reassemble a 16-bit word from its two little-endian `extractLsb'` byte slices via `+`. -/
+theorem bv_reassemble_u16_le_add (v : BitVec 16) :
+    (v.extractLsb' 0 8).setWidth 16 + ((v.extractLsb' 8 8).setWidth 16 <<< 8) = v :=
+  (bv_pack2_add_eq_or _ _).trans (bv_reassemble_u16_le v)
+
+/-- Reassemble a 32-bit word from its four little-endian `extractLsb'` byte slices via `+`. -/
+theorem bv_reassemble_u32_le_add (v : BitVec 32) :
+    (((v.extractLsb' 0 8).setWidth 32 + ((v.extractLsb' 8 8).setWidth 32 <<< 8)) +
+      ((v.extractLsb' 16 8).setWidth 32 <<< 16)) +
+      ((v.extractLsb' 24 8).setWidth 32 <<< 24) = v :=
+  (bv_pack4_add_eq_or _ _ _ _).trans (bv_reassemble_u32_le v)
+
+/-- Extract byte `0` from a 2-byte shift-OR `BitVec 16`. -/
+theorem bv_extract_pack2_or_0 (b0 b1 : BitVec 8) :
+    (b0.setWidth 16 ||| (b1.setWidth 16 <<< 8)).extractLsb' 0 8 = b0 := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  rw [BitVec.getLsbD_extractLsb', Nat.zero_add, BitVec.getLsbD_or,
+    bv_byte_lane0_getLsbD b0 i (by omega), bv_byte_lane_getLsbD b1 8 i (by omega)]
+  simp [hi, show ¬ (8 ≤ i) by omega]
+
+/-- Extract byte `1` from a 2-byte shift-OR `BitVec 16`. -/
+theorem bv_extract_pack2_or_1 (b0 b1 : BitVec 8) :
+    (b0.setWidth 16 ||| (b1.setWidth 16 <<< 8)).extractLsb' 8 8 = b1 := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  rw [BitVec.getLsbD_extractLsb', BitVec.getLsbD_or,
+    bv_byte_lane0_getLsbD b0 (8 + i) (by omega), bv_byte_lane_getLsbD b1 8 (8 + i) (by omega)]
+  simp [hi, show ¬ (8 + i < 8) by omega, show 8 + i < 16 by omega]
+
+theorem bv_extract_pack2_add_0 (b0 b1 : BitVec 8) :
+    (b0.setWidth 16 + (b1.setWidth 16 <<< 8)).extractLsb' 0 8 = b0 := by
+  rw [bv_pack2_add_eq_or]; exact bv_extract_pack2_or_0 b0 b1
+
+theorem bv_extract_pack2_add_1 (b0 b1 : BitVec 8) :
+    (b0.setWidth 16 + (b1.setWidth 16 <<< 8)).extractLsb' 8 8 = b1 := by
+  rw [bv_pack2_add_eq_or]; exact bv_extract_pack2_or_1 b0 b1
+
+/-- Extract byte `0..3` from a 4-byte shift-OR `BitVec 32`. -/
+theorem bv_extract_pack4_or_0 (b0 b1 b2 b3 : BitVec 8) :
+    ((((b0.setWidth 32 ||| (b1.setWidth 32 <<< 8)) ||| (b2.setWidth 32 <<< 16)) |||
+      (b3.setWidth 32 <<< 24)).extractLsb' 0 8) = b0 := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  rw [BitVec.getLsbD_extractLsb', Nat.zero_add,
+    BitVec.getLsbD_or, BitVec.getLsbD_or, BitVec.getLsbD_or,
+    bv_byte_lane0_getLsbD (w := 32) b0 i (by omega),
+    bv_byte_lane_getLsbD (w := 32) b1 8 i (by omega),
+    bv_byte_lane_getLsbD (w := 32) b2 16 i (by omega),
+    bv_byte_lane_getLsbD (w := 32) b3 24 i (by omega)]
+  simp [hi, show ¬ (8 ≤ i) by omega, show ¬ (16 ≤ i) by omega, show ¬ (24 ≤ i) by omega]
+
+theorem bv_extract_pack4_or_1 (b0 b1 b2 b3 : BitVec 8) :
+    ((((b0.setWidth 32 ||| (b1.setWidth 32 <<< 8)) ||| (b2.setWidth 32 <<< 16)) |||
+      (b3.setWidth 32 <<< 24)).extractLsb' 8 8) = b1 := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  rw [BitVec.getLsbD_extractLsb',
+    BitVec.getLsbD_or, BitVec.getLsbD_or, BitVec.getLsbD_or,
+    bv_byte_lane0_getLsbD (w := 32) b0 (8 + i) (by omega),
+    bv_byte_lane_getLsbD (w := 32) b1 8 (8 + i) (by omega),
+    bv_byte_lane_getLsbD (w := 32) b2 16 (8 + i) (by omega),
+    bv_byte_lane_getLsbD (w := 32) b3 24 (8 + i) (by omega)]
+  simp [hi, show ¬ (8 + i < 8) by omega, show 8 + i < 16 by omega,
+    show ¬ (16 ≤ 8 + i) by omega, show ¬ (24 ≤ 8 + i) by omega]
+
+theorem bv_extract_pack4_or_2 (b0 b1 b2 b3 : BitVec 8) :
+    ((((b0.setWidth 32 ||| (b1.setWidth 32 <<< 8)) ||| (b2.setWidth 32 <<< 16)) |||
+      (b3.setWidth 32 <<< 24)).extractLsb' 16 8) = b2 := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  rw [BitVec.getLsbD_extractLsb',
+    BitVec.getLsbD_or, BitVec.getLsbD_or, BitVec.getLsbD_or,
+    bv_byte_lane0_getLsbD (w := 32) b0 (16 + i) (by omega),
+    bv_byte_lane_getLsbD (w := 32) b1 8 (16 + i) (by omega),
+    bv_byte_lane_getLsbD (w := 32) b2 16 (16 + i) (by omega),
+    bv_byte_lane_getLsbD (w := 32) b3 24 (16 + i) (by omega)]
+  simp [hi, show ¬ (16 + i < 8) by omega, show ¬ (16 + i < 16) by omega,
+    show 16 + i < 24 by omega, show ¬ (24 ≤ 16 + i) by omega]
+
+theorem bv_extract_pack4_or_3 (b0 b1 b2 b3 : BitVec 8) :
+    ((((b0.setWidth 32 ||| (b1.setWidth 32 <<< 8)) ||| (b2.setWidth 32 <<< 16)) |||
+      (b3.setWidth 32 <<< 24)).extractLsb' 24 8) = b3 := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  rw [BitVec.getLsbD_extractLsb',
+    BitVec.getLsbD_or, BitVec.getLsbD_or, BitVec.getLsbD_or,
+    bv_byte_lane0_getLsbD (w := 32) b0 (24 + i) (by omega),
+    bv_byte_lane_getLsbD (w := 32) b1 8 (24 + i) (by omega),
+    bv_byte_lane_getLsbD (w := 32) b2 16 (24 + i) (by omega),
+    bv_byte_lane_getLsbD (w := 32) b3 24 (24 + i) (by omega)]
+  simp [hi, show ¬ (24 + i < 8) by omega, show ¬ (24 + i < 16) by omega,
+    show ¬ (24 + i < 24) by omega, show 24 + i < 32 by omega]
+
+theorem bv_extract_pack4_add_0 (b0 b1 b2 b3 : BitVec 8) :
+    ((((b0.setWidth 32 + (b1.setWidth 32 <<< 8)) + (b2.setWidth 32 <<< 16)) +
+      (b3.setWidth 32 <<< 24)).extractLsb' 0 8) = b0 := by
+  rw [bv_pack4_add_eq_or]; exact bv_extract_pack4_or_0 b0 b1 b2 b3
+
+theorem bv_extract_pack4_add_1 (b0 b1 b2 b3 : BitVec 8) :
+    ((((b0.setWidth 32 + (b1.setWidth 32 <<< 8)) + (b2.setWidth 32 <<< 16)) +
+      (b3.setWidth 32 <<< 24)).extractLsb' 8 8) = b1 := by
+  rw [bv_pack4_add_eq_or]; exact bv_extract_pack4_or_1 b0 b1 b2 b3
+
+theorem bv_extract_pack4_add_2 (b0 b1 b2 b3 : BitVec 8) :
+    ((((b0.setWidth 32 + (b1.setWidth 32 <<< 8)) + (b2.setWidth 32 <<< 16)) +
+      (b3.setWidth 32 <<< 24)).extractLsb' 16 8) = b2 := by
+  rw [bv_pack4_add_eq_or]; exact bv_extract_pack4_or_2 b0 b1 b2 b3
+
+theorem bv_extract_pack4_add_3 (b0 b1 b2 b3 : BitVec 8) :
+    ((((b0.setWidth 32 + (b1.setWidth 32 <<< 8)) + (b2.setWidth 32 <<< 16)) +
+      (b3.setWidth 32 <<< 24)).extractLsb' 24 8) = b3 := by
+  rw [bv_pack4_add_eq_or]; exact bv_extract_pack4_or_3 b0 b1 b2 b3
+
+/-- Extract byte `k ∈ [0..7]` from an 8-byte shift-OR `BitVec 64`. -/
+private theorem bv_extract_pack8_or_lane (b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 8) (k : Nat)
+    (hk : k < 8) :
+    ((((((((b0.setWidth 64 ||| (b1.setWidth 64 <<< 8)) ||| (b2.setWidth 64 <<< 16)) |||
+      (b3.setWidth 64 <<< 24)) ||| (b4.setWidth 64 <<< 32)) ||| (b5.setWidth 64 <<< 40)) |||
+      (b6.setWidth 64 <<< 48)) ||| (b7.setWidth 64 <<< 56)).extractLsb' (8 * k) 8) =
+    match k with
+    | 0 => b0 | 1 => b1 | 2 => b2 | 3 => b3
+    | 4 => b4 | 5 => b5 | 6 => b6 | _ => b7 := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  have hl (b : BitVec 8) (m : Nat) :
+      (b.setWidth 64 <<< (8 * m)).getLsbD (8 * k + i) =
+        if m = k then b.getLsbD i else false := by
+    rw [bv_byte_lane_getLsbD b (8 * m) (8 * k + i) (by omega)]
+    by_cases hmk : m = k
+    · subst hmk
+      simp [show 8 * m + i < 8 * m + 8 by omega]
+    · simp [hmk, show ¬ (8 * m ≤ 8 * k + i ∧ 8 * k + i < 8 * m + 8) by omega]
+  have h0 : (b0.setWidth 64).getLsbD (8 * k + i) = if 0 = k then b0.getLsbD i else false := by
+    simpa [BitVec.shiftLeft_zero] using hl b0 0
+  simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_or, hi, decide_true, Bool.true_and, h0]
+  rw [hl b1 1, hl b2 2, hl b3 3, hl b4 4, hl b5 5, hl b6 6, hl b7 7]
+  match k, hk with
+  | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ => simp
+
+theorem bv_extract_pack8_or_0 (b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 8) :
+    ((((((((b0.setWidth 64 ||| (b1.setWidth 64 <<< 8)) ||| (b2.setWidth 64 <<< 16)) |||
+      (b3.setWidth 64 <<< 24)) ||| (b4.setWidth 64 <<< 32)) ||| (b5.setWidth 64 <<< 40)) |||
+      (b6.setWidth 64 <<< 48)) ||| (b7.setWidth 64 <<< 56)).extractLsb' 0 8) = b0 :=
+  bv_extract_pack8_or_lane b0 b1 b2 b3 b4 b5 b6 b7 0 (by decide)
+
+theorem bv_extract_pack8_or_1 (b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 8) :
+    ((((((((b0.setWidth 64 ||| (b1.setWidth 64 <<< 8)) ||| (b2.setWidth 64 <<< 16)) |||
+      (b3.setWidth 64 <<< 24)) ||| (b4.setWidth 64 <<< 32)) ||| (b5.setWidth 64 <<< 40)) |||
+      (b6.setWidth 64 <<< 48)) ||| (b7.setWidth 64 <<< 56)).extractLsb' 8 8) = b1 :=
+  bv_extract_pack8_or_lane b0 b1 b2 b3 b4 b5 b6 b7 1 (by decide)
+
+theorem bv_extract_pack8_or_2 (b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 8) :
+    ((((((((b0.setWidth 64 ||| (b1.setWidth 64 <<< 8)) ||| (b2.setWidth 64 <<< 16)) |||
+      (b3.setWidth 64 <<< 24)) ||| (b4.setWidth 64 <<< 32)) ||| (b5.setWidth 64 <<< 40)) |||
+      (b6.setWidth 64 <<< 48)) ||| (b7.setWidth 64 <<< 56)).extractLsb' 16 8) = b2 :=
+  bv_extract_pack8_or_lane b0 b1 b2 b3 b4 b5 b6 b7 2 (by decide)
+
+theorem bv_extract_pack8_or_3 (b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 8) :
+    ((((((((b0.setWidth 64 ||| (b1.setWidth 64 <<< 8)) ||| (b2.setWidth 64 <<< 16)) |||
+      (b3.setWidth 64 <<< 24)) ||| (b4.setWidth 64 <<< 32)) ||| (b5.setWidth 64 <<< 40)) |||
+      (b6.setWidth 64 <<< 48)) ||| (b7.setWidth 64 <<< 56)).extractLsb' 24 8) = b3 :=
+  bv_extract_pack8_or_lane b0 b1 b2 b3 b4 b5 b6 b7 3 (by decide)
+
+theorem bv_extract_pack8_or_4 (b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 8) :
+    ((((((((b0.setWidth 64 ||| (b1.setWidth 64 <<< 8)) ||| (b2.setWidth 64 <<< 16)) |||
+      (b3.setWidth 64 <<< 24)) ||| (b4.setWidth 64 <<< 32)) ||| (b5.setWidth 64 <<< 40)) |||
+      (b6.setWidth 64 <<< 48)) ||| (b7.setWidth 64 <<< 56)).extractLsb' 32 8) = b4 :=
+  bv_extract_pack8_or_lane b0 b1 b2 b3 b4 b5 b6 b7 4 (by decide)
+
+theorem bv_extract_pack8_or_5 (b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 8) :
+    ((((((((b0.setWidth 64 ||| (b1.setWidth 64 <<< 8)) ||| (b2.setWidth 64 <<< 16)) |||
+      (b3.setWidth 64 <<< 24)) ||| (b4.setWidth 64 <<< 32)) ||| (b5.setWidth 64 <<< 40)) |||
+      (b6.setWidth 64 <<< 48)) ||| (b7.setWidth 64 <<< 56)).extractLsb' 40 8) = b5 :=
+  bv_extract_pack8_or_lane b0 b1 b2 b3 b4 b5 b6 b7 5 (by decide)
+
+theorem bv_extract_pack8_or_6 (b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 8) :
+    ((((((((b0.setWidth 64 ||| (b1.setWidth 64 <<< 8)) ||| (b2.setWidth 64 <<< 16)) |||
+      (b3.setWidth 64 <<< 24)) ||| (b4.setWidth 64 <<< 32)) ||| (b5.setWidth 64 <<< 40)) |||
+      (b6.setWidth 64 <<< 48)) ||| (b7.setWidth 64 <<< 56)).extractLsb' 48 8) = b6 :=
+  bv_extract_pack8_or_lane b0 b1 b2 b3 b4 b5 b6 b7 6 (by decide)
+
+theorem bv_extract_pack8_or_7 (b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 8) :
+    ((((((((b0.setWidth 64 ||| (b1.setWidth 64 <<< 8)) ||| (b2.setWidth 64 <<< 16)) |||
+      (b3.setWidth 64 <<< 24)) ||| (b4.setWidth 64 <<< 32)) ||| (b5.setWidth 64 <<< 40)) |||
+      (b6.setWidth 64 <<< 48)) ||| (b7.setWidth 64 <<< 56)).extractLsb' 56 8) = b7 :=
+  bv_extract_pack8_or_lane b0 b1 b2 b3 b4 b5 b6 b7 7 (by decide)
+
+theorem bv_extract_pack8_add_0 (b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 8) :
+    ((((((((b0.setWidth 64 + (b1.setWidth 64 <<< 8)) + (b2.setWidth 64 <<< 16)) +
+      (b3.setWidth 64 <<< 24)) + (b4.setWidth 64 <<< 32)) + (b5.setWidth 64 <<< 40)) +
+      (b6.setWidth 64 <<< 48)) + (b7.setWidth 64 <<< 56)).extractLsb' 0 8) = b0 := by
+  rw [bv_pack8_add_eq_or]; exact bv_extract_pack8_or_0 b0 b1 b2 b3 b4 b5 b6 b7
+
+theorem bv_extract_pack8_add_1 (b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 8) :
+    ((((((((b0.setWidth 64 + (b1.setWidth 64 <<< 8)) + (b2.setWidth 64 <<< 16)) +
+      (b3.setWidth 64 <<< 24)) + (b4.setWidth 64 <<< 32)) + (b5.setWidth 64 <<< 40)) +
+      (b6.setWidth 64 <<< 48)) + (b7.setWidth 64 <<< 56)).extractLsb' 8 8) = b1 := by
+  rw [bv_pack8_add_eq_or]; exact bv_extract_pack8_or_1 b0 b1 b2 b3 b4 b5 b6 b7
+
+theorem bv_extract_pack8_add_2 (b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 8) :
+    ((((((((b0.setWidth 64 + (b1.setWidth 64 <<< 8)) + (b2.setWidth 64 <<< 16)) +
+      (b3.setWidth 64 <<< 24)) + (b4.setWidth 64 <<< 32)) + (b5.setWidth 64 <<< 40)) +
+      (b6.setWidth 64 <<< 48)) + (b7.setWidth 64 <<< 56)).extractLsb' 16 8) = b2 := by
+  rw [bv_pack8_add_eq_or]; exact bv_extract_pack8_or_2 b0 b1 b2 b3 b4 b5 b6 b7
+
+theorem bv_extract_pack8_add_3 (b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 8) :
+    ((((((((b0.setWidth 64 + (b1.setWidth 64 <<< 8)) + (b2.setWidth 64 <<< 16)) +
+      (b3.setWidth 64 <<< 24)) + (b4.setWidth 64 <<< 32)) + (b5.setWidth 64 <<< 40)) +
+      (b6.setWidth 64 <<< 48)) + (b7.setWidth 64 <<< 56)).extractLsb' 24 8) = b3 := by
+  rw [bv_pack8_add_eq_or]; exact bv_extract_pack8_or_3 b0 b1 b2 b3 b4 b5 b6 b7
+
+theorem bv_extract_pack8_add_4 (b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 8) :
+    ((((((((b0.setWidth 64 + (b1.setWidth 64 <<< 8)) + (b2.setWidth 64 <<< 16)) +
+      (b3.setWidth 64 <<< 24)) + (b4.setWidth 64 <<< 32)) + (b5.setWidth 64 <<< 40)) +
+      (b6.setWidth 64 <<< 48)) + (b7.setWidth 64 <<< 56)).extractLsb' 32 8) = b4 := by
+  rw [bv_pack8_add_eq_or]; exact bv_extract_pack8_or_4 b0 b1 b2 b3 b4 b5 b6 b7
+
+theorem bv_extract_pack8_add_5 (b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 8) :
+    ((((((((b0.setWidth 64 + (b1.setWidth 64 <<< 8)) + (b2.setWidth 64 <<< 16)) +
+      (b3.setWidth 64 <<< 24)) + (b4.setWidth 64 <<< 32)) + (b5.setWidth 64 <<< 40)) +
+      (b6.setWidth 64 <<< 48)) + (b7.setWidth 64 <<< 56)).extractLsb' 40 8) = b5 := by
+  rw [bv_pack8_add_eq_or]; exact bv_extract_pack8_or_5 b0 b1 b2 b3 b4 b5 b6 b7
+
+theorem bv_extract_pack8_add_6 (b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 8) :
+    ((((((((b0.setWidth 64 + (b1.setWidth 64 <<< 8)) + (b2.setWidth 64 <<< 16)) +
+      (b3.setWidth 64 <<< 24)) + (b4.setWidth 64 <<< 32)) + (b5.setWidth 64 <<< 40)) +
+      (b6.setWidth 64 <<< 48)) + (b7.setWidth 64 <<< 56)).extractLsb' 48 8) = b6 := by
+  rw [bv_pack8_add_eq_or]; exact bv_extract_pack8_or_6 b0 b1 b2 b3 b4 b5 b6 b7
+
+theorem bv_extract_pack8_add_7 (b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 8) :
+    ((((((((b0.setWidth 64 + (b1.setWidth 64 <<< 8)) + (b2.setWidth 64 <<< 16)) +
+      (b3.setWidth 64 <<< 24)) + (b4.setWidth 64 <<< 32)) + (b5.setWidth 64 <<< 40)) +
+      (b6.setWidth 64 <<< 48)) + (b7.setWidth 64 <<< 56)).extractLsb' 56 8) = b7 := by
+  rw [bv_pack8_add_eq_or]; exact bv_extract_pack8_or_7 b0 b1 b2 b3 b4 b5 b6 b7
 
 /-- Reassemble a 32-bit word from left-associated `++` of its four `extractLsb'` byte slices. -/
 theorem bv_append_u32_le (v : BitVec 32) :
@@ -672,6 +1064,252 @@ private def ByteOrTree.getExpr : ByteOrTree → Expr
 private def mkBvOrExpr (a b : Expr) : MetaM Expr :=
   mkAppM ``HOr.hOr #[a, b]
 
+private def mkBvBinOpExpr (isAdd : Bool) (a b : Expr) : MetaM Expr :=
+  if isAdd then mkAppM ``HAdd.hAdd #[a, b] else mkAppM ``HOr.hOr #[a, b]
+
+private def matchBvBinOp? (isAdd : Bool) (e : Expr) : Option (Expr × Expr) :=
+  if isAdd then matchBvAdd? e else matchBvOr? e
+
+/-- Canonical shifted byte expression `b.setWidth w [<<< (8 * idx)]` for any `b : BitVec 8`. -/
+private def canonPackedByteTerm (w : Nat) (b : Expr) (idx : Nat) : MetaM Expr := do
+  let wLit := mkNatLit w
+  let ext := mkApp3 (mkConst ``BitVec.setWidth) (mkNatLit 8) wLit b
+  if idx == 0 then
+    return ext
+  else
+    mkAppM ``HShiftLeft.hShiftLeft #[ext, mkNatLit (8 * idx)]
+
+/-- Parse an arbitrary shifted extended byte leaf `b.setWidth w [<<< (8 * idx)]` (or `zeroExtend`)
+    where `b : BitVec 8` and `w ∈ {16, 32, 64}`, returning `(w, idx, b, canonTerm, prf : e = canonTerm)`. -/
+private def parsePackedByteLeaf? (e : Expr) : MetaM (Option (Nat × Nat × Expr × Expr × Expr)) := do
+  let c := e.cleanupAnnotations
+  if let some (inner, shExpr) := matchBvShiftLeft? c then
+    let some sh ← getNatValue? shExpr | return none
+    unless sh % 8 == 0 && sh < 64 do return none
+    let some (tag, bwExpr, outWExpr, byteExpr) := matchWidthCast? inner | return none
+    let some bw ← getNatValue? bwExpr | return none
+    unless bw == 8 do return none
+    let some outW ← getNatValue? outWExpr | return none
+    unless outW == 16 || outW == 32 || outW == 64 do return none
+    unless sh < outW do return none
+    let idx := sh / 8
+    let hCast ← mkWidthCastToSetWidthProof tag bwExpr outWExpr byteExpr
+    let canon ← canonPackedByteTerm outW byteExpr idx
+    let hShiftCast ← mkCongrArg (← withLocalDeclD `x (mkApp (mkConst ``BitVec) outWExpr) fun x => do
+      mkLambdaFVars #[x] (← mkAppM ``HShiftLeft.hShiftLeft #[x, shExpr])) hCast
+    let prf ←
+      if idx == 0 then
+        let hZero := mkAppN (mkConst ``bv_setWidth_shiftLeft_zero_congr)
+          #[mkNatLit 8, mkNatLit outW, byteExpr, byteExpr, ← mkEqRefl byteExpr]
+        mkExpectedTypeHint (← mkEqTrans hShiftCast hZero) (← mkEq c canon)
+      else
+        mkExpectedTypeHint hShiftCast (← mkEq c canon)
+    return some (outW, idx, byteExpr, canon, prf)
+  if let some (tag, bwExpr, outWExpr, byteExpr) := matchWidthCast? c then
+    let some bw ← getNatValue? bwExpr | return none
+    unless bw == 8 do return none
+    let some outW ← getNatValue? outWExpr | return none
+    unless outW == 16 || outW == 32 || outW == 64 do return none
+    let hCast ← mkWidthCastToSetWidthProof tag bwExpr outWExpr byteExpr
+    let canon ← canonPackedByteTerm outW byteExpr 0
+    let prf ← mkExpectedTypeHint hCast (← mkEq c canon)
+    return some (outW, 0, byteExpr, canon, prf)
+  return none
+
+private inductive PackedByteTree
+  | leaf (idx : Nat) (byteExpr : Expr) (canon : Expr)
+  | node (l r : PackedByteTree) (expr : Expr)
+
+private def PackedByteTree.getExpr : PackedByteTree → Expr
+  | .leaf _ _ c => c
+  | .node _ _ e => e
+
+/-- Parse a `+` or `|||` tree of shifted `BitVec 8` leaves of uniform width `w ∈ {16, 32, 64}`. -/
+private partial def parsePackedByteTree? (isAdd : Bool) (e : Expr) (budget : Nat) :
+    MetaM (Option (Nat × Array (Nat × Expr) × PackedByteTree × Expr)) := do
+  if budget == 0 then return none
+  if let some (l, r) := matchBvBinOp? isAdd e then
+    let some (wl, lanesL, tl, hL) ← parsePackedByteTree? isAdd l (budget - 1) | return none
+    if lanesL.size ≥ wl / 8 then return none
+    let some (wr, lanesR, tr, hR) ← parsePackedByteTree? isAdd r (budget - 1) | return none
+    unless wl == wr && lanesL.size + lanesR.size ≤ wl / 8 do return none
+    let normE ← mkBvBinOpExpr isAdd tl.getExpr tr.getExpr
+    let congrNm := if isAdd then ``bv_add_congr else ``bv_or_congr
+    let h := mkAppN (mkConst congrNm) #[mkNatLit wl, l, tl.getExpr, r, tr.getExpr, hL, hR]
+    let h ← mkExpectedTypeHint h (← mkEq e normE)
+    return some (wl, lanesL ++ lanesR, .node tl tr normE, h)
+  else
+    let some (w, idx, byteExpr, canon, prf) ← parsePackedByteLeaf? e | return none
+    return some (w, #[(idx, byteExpr)], .leaf idx byteExpr canon, prf)
+
+private partial def appendPackedByteLeft (isAdd : Bool) (wExpr lhsExpr : Expr)
+    (lhsLeaves : Array (Nat × Expr × Expr)) (rhs : PackedByteTree) :
+    MetaM (Expr × Array (Nat × Expr × Expr) × Expr) := do
+  let congrNm := if isAdd then ``bv_add_congr else ``bv_or_congr
+  let assocNm := if isAdd then ``bv_add_assoc_left else ``bv_or_assoc_left
+  match rhs with
+  | .leaf idx b c =>
+    let res ← mkBvBinOpExpr isAdd lhsExpr c
+    return (res, lhsLeaves.push (idx, b, c), ← mkEqRefl res)
+  | .node rl rr _ =>
+    let rlE := rl.getExpr
+    let rrE := rr.getExpr
+    let hAssoc := mkAppN (mkConst assocNm) #[wExpr, lhsExpr, rlE, rrE]
+    let (midE, midLeaves, hMid) ← appendPackedByteLeft isAdd wExpr lhsExpr lhsLeaves rl
+    let lhsRl ← mkBvBinOpExpr isAdd lhsExpr rlE
+    let hLift := mkAppN (mkConst congrNm) #[wExpr, lhsRl, midE, rrE, rrE, hMid, ← mkEqRefl rrE]
+    let (finE, finLeaves, hFin) ← appendPackedByteLeft isAdd wExpr midE midLeaves rr
+    let prf ← mkEqTrans hAssoc (← mkEqTrans hLift hFin)
+    return (finE, finLeaves, prf)
+
+private partial def flattenPackedByteLeft (isAdd : Bool) (wExpr : Expr) (t : PackedByteTree) :
+    MetaM (Expr × Array (Nat × Expr × Expr) × Expr) := do
+  let congrNm := if isAdd then ``bv_add_congr else ``bv_or_congr
+  match t with
+  | .leaf idx b c => return (c, #[(idx, b, c)], ← mkEqRefl c)
+  | .node l r _ =>
+    let (lE, lLeaves, hL) ← flattenPackedByteLeft isAdd wExpr l
+    let rE := r.getExpr
+    let hLift := mkAppN (mkConst congrNm) #[wExpr, l.getExpr, lE, rE, rE, hL, ← mkEqRefl rE]
+    let (finE, finLeaves, hApp) ← appendPackedByteLeft isAdd wExpr lE lLeaves r
+    return (finE, finLeaves, ← mkEqTrans hLift hApp)
+
+private def mkLeftBinOpChain (isAdd : Bool) (leaves : Array (Nat × Expr × Expr)) : MetaM Expr := do
+  let mut acc := leaves[0]!.2.2
+  for i in [1:leaves.size] do
+    acc ← mkBvBinOpExpr isAdd acc leaves[i]!.2.2
+  return acc
+
+private def swapLeftBinOpAdjacent (isAdd : Bool) (wExpr : Expr)
+    (leaves : Array (Nat × Expr × Expr)) (j : Nat) :
+    MetaM (Array (Nat × Expr × Expr) × Expr) := do
+  let a := leaves[j]!
+  let b := leaves[j + 1]!
+  let commNm := if isAdd then ``BitVec.add_comm else ``BitVec.or_comm
+  let swapNm := if isAdd then ``bv_add_swap_right else ``bv_or_swap_right
+  let congrNm := if isAdd then ``bv_add_congr else ``bv_or_congr
+  let mut h ←
+    if j == 0 then
+      pure (mkAppN (mkConst commNm) #[wExpr, a.2.2, b.2.2])
+    else
+      let pref ← mkLeftBinOpChain isAdd (leaves.extract 0 j)
+      pure (mkAppN (mkConst swapNm) #[wExpr, pref, a.2.2, b.2.2])
+  let mut lhsCur ←
+    if j == 0 then mkBvBinOpExpr isAdd a.2.2 b.2.2
+    else
+      let pref ← mkLeftBinOpChain isAdd (leaves.extract 0 j)
+      mkBvBinOpExpr isAdd (← mkBvBinOpExpr isAdd pref a.2.2) b.2.2
+  let mut rhsCur ←
+    if j == 0 then mkBvBinOpExpr isAdd b.2.2 a.2.2
+    else
+      let pref ← mkLeftBinOpChain isAdd (leaves.extract 0 j)
+      mkBvBinOpExpr isAdd (← mkBvBinOpExpr isAdd pref b.2.2) a.2.2
+  for k in [j + 2 : leaves.size] do
+    let leafK := leaves[k]!.2.2
+    h := mkAppN (mkConst congrNm) #[wExpr, lhsCur, rhsCur, leafK, leafK, h, ← mkEqRefl leafK]
+    lhsCur ← mkBvBinOpExpr isAdd lhsCur leafK
+    rhsCur ← mkBvBinOpExpr isAdd rhsCur leafK
+  let swapped := (leaves.set! j b).set! (j + 1) a
+  return (swapped, h)
+
+/-- Canonicalize a `+` or `|||` byte-packing tree `packed : BitVec w` (`w ∈ {16, 32, 64}`) with
+    distinct byte lanes into the full sorted left-associated `w / 8`-lane form (padding absent
+    lanes with `0#8`), returning `(isAdd, bytes, prf : packed = canonFull)`. -/
+private def canonicalizePackedByteWord? (w : Nat) (packed : Expr) :
+    MetaM (Option (Bool × Array Expr × Expr)) := do
+  let isAdd ←
+    if (matchBvAdd? packed).isSome then pure true
+    else if (matchBvOr? packed).isSome then pure false
+    else return none
+  let numLanes := w / 8
+  let some (pw, lanes, tree, hNorm) ← parsePackedByteTree? isAdd packed (2 * numLanes) | return none
+  unless pw == w && lanes.size ≥ 2 do return none
+  let mut seen : Array Bool := Array.replicate numLanes false
+  for (idx, _) in lanes do
+    if idx ≥ numLanes || seen[idx]! then return none
+    seen := seen.set! idx true
+  let wExpr := mkNatLit w
+  let (flatE0, leaves0, hFlat) ← flattenPackedByteLeft isAdd wExpr tree
+  -- Pad any missing byte lanes with `0#8` so the canonical form always has all `numLanes` lanes.
+  let mut curE := flatE0
+  let mut leaves := leaves0
+  let mut hPad ← mkEqRefl flatE0
+  let zeroByte := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 8) (mkNatLit 0)
+  for idx in [:numLanes] do
+    if !seen[idx]! then
+      let cTerm ← canonPackedByteTerm w zeroByte idx
+      let hStep :=
+        if idx == 0 then
+          let nm := if isAdd then ``bv_add_zero_byte_lane0 else ``bv_or_zero_byte_lane0
+          mkAppN (mkConst nm) #[wExpr, curE]
+        else
+          let nm := if isAdd then ``bv_add_zero_byte_lane else ``bv_or_zero_byte_lane
+          mkAppN (mkConst nm) #[wExpr, curE, mkNatLit (8 * idx)]
+      curE ← mkBvBinOpExpr isAdd curE cTerm
+      leaves := leaves.push (idx, zeroByte, cTerm)
+      hPad ← mkEqTrans hPad hStep
+  let mut hSort ← mkEqRefl curE
+  for _ in [:numLanes] do
+    for j in [:numLanes - 1] do
+      if leaves[j]!.1 > leaves[j + 1]!.1 then
+        let (leaves', hSwap) ← swapLeftBinOpAdjacent isAdd wExpr leaves j
+        leaves := leaves'
+        hSort ← mkEqTrans hSort hSwap
+  let bytes := leaves.map (·.2.1)
+  let prf ← mkEqTrans hNorm (← mkEqTrans hFlat (← mkEqTrans hPad hSort))
+  return some (isAdd, bytes, prf)
+
+private def extractPackThmName? (isAdd : Bool) (w lane : Nat) : Option Name :=
+  match isAdd, w, lane with
+  | false, 16, 0 => some ``bv_extract_pack2_or_0
+  | false, 16, 1 => some ``bv_extract_pack2_or_1
+  | true,  16, 0 => some ``bv_extract_pack2_add_0
+  | true,  16, 1 => some ``bv_extract_pack2_add_1
+  | false, 32, 0 => some ``bv_extract_pack4_or_0
+  | false, 32, 1 => some ``bv_extract_pack4_or_1
+  | false, 32, 2 => some ``bv_extract_pack4_or_2
+  | false, 32, 3 => some ``bv_extract_pack4_or_3
+  | true,  32, 0 => some ``bv_extract_pack4_add_0
+  | true,  32, 1 => some ``bv_extract_pack4_add_1
+  | true,  32, 2 => some ``bv_extract_pack4_add_2
+  | true,  32, 3 => some ``bv_extract_pack4_add_3
+  | false, 64, 0 => some ``bv_extract_pack8_or_0
+  | false, 64, 1 => some ``bv_extract_pack8_or_1
+  | false, 64, 2 => some ``bv_extract_pack8_or_2
+  | false, 64, 3 => some ``bv_extract_pack8_or_3
+  | false, 64, 4 => some ``bv_extract_pack8_or_4
+  | false, 64, 5 => some ``bv_extract_pack8_or_5
+  | false, 64, 6 => some ``bv_extract_pack8_or_6
+  | false, 64, 7 => some ``bv_extract_pack8_or_7
+  | true,  64, 0 => some ``bv_extract_pack8_add_0
+  | true,  64, 1 => some ``bv_extract_pack8_add_1
+  | true,  64, 2 => some ``bv_extract_pack8_add_2
+  | true,  64, 3 => some ``bv_extract_pack8_add_3
+  | true,  64, 4 => some ``bv_extract_pack8_add_4
+  | true,  64, 5 => some ``bv_extract_pack8_add_5
+  | true,  64, 6 => some ``bv_extract_pack8_add_6
+  | true,  64, 7 => some ``bv_extract_pack8_add_7
+  | _, _, _ => none
+
+/-- Core byte extraction from a packed `+` or `|||` word `packed : BitVec w` (`w ∈ {16, 32, 64}`)
+    at byte offset `off = 8 * lane`, proving `packed.extractLsb' off 8 = bytes[lane]`. -/
+private def reduceExtractPackedByteCore (w off : Nat) (packed : Expr) :
+    MetaM (Option (Expr × Expr)) := do
+  unless (w == 16 || w == 32 || w == 64) && off % 8 == 0 && off < w do return none
+  let some (isAdd, bytes, hPack) ← canonicalizePackedByteWord? w packed | return none
+  let lane := off / 8
+  let some thmNm := extractPackThmName? isAdd w lane | return none
+  let wLit := mkNatLit w
+  let offLit := mkNatLit off
+  let lenLit := mkNatLit 8
+  let canonPack := (← inferType hPack).getArg! 2
+  let hCongr := mkAppN (mkConst ``bv_extractLsb'_congr) #[wLit, offLit, lenLit, packed, canonPack, hPack]
+  let hExt := mkAppN (mkConst thmNm) bytes
+  let resByte := bytes[lane]!
+  let lhs := mkApp4 (mkConst ``BitVec.extractLsb') wLit offLit lenLit packed
+  let prf ← mkExpectedTypeHint (← mkEqTrans hCongr hExt) (← mkEq lhs resByte)
+  return some (resByte, prf)
+
 /-- Parse an OR-tree of up to 4 shifted byte leaves from a single `v : BitVec w` (`w ∈ {16, 32}`),
     building `(tree, normProof : e = tree.getExpr)` and recording the shared `(w, v)` and leaf indices. -/
 private partial def parseByteOrTree? (e : Expr) (budget : Nat) :
@@ -786,6 +1424,88 @@ simproc_decl bvByteReassembleOrSimproc (_ ||| _) := fun e => do
   let prf ← mkExpectedTypeHint prf (← mkEq e v)
   return .visit { expr := v, proof? := some prf }
 
+/-- Parse an ADD-tree of up to 4 shifted byte slices of a single `v : BitVec w` (`w ∈ {16, 32}`). -/
+private partial def parseByteAddReassembleTree? (cur : Expr) (budget : Nat) :
+    MetaM (Option (Nat × Expr × Array Nat × PackedByteTree × Expr)) := do
+  if budget == 0 then return none
+  if let some (l, r) := matchBvAdd? cur then
+    let some (wl, vl, idxsL, tl, hL) ← parseByteAddReassembleTree? l (budget - 1) | return none
+    if idxsL.size ≥ 4 then return none
+    let some (wr, vr, idxsR, tr, hR) ← parseByteAddReassembleTree? r (budget - 1) | return none
+    unless wl == wr && vl == vr && idxsL.size + idxsR.size ≤ 4 do return none
+    let normE ← mkBvBinOpExpr true tl.getExpr tr.getExpr
+    let h := mkAppN (mkConst ``bv_add_congr) #[mkNatLit wl, l, tl.getExpr, r, tr.getExpr, hL, hR]
+    let h ← mkExpectedTypeHint h (← mkEq cur normE)
+    return some (wl, vl, idxsL ++ idxsR, .node tl tr normE, h)
+  else
+    let some (w, v, idx, canon, prf) ← parseShiftedByteLeaf? cur | return none
+    return some (w, v, #[idx], .leaf idx v canon, prf)
+
+/-- Simproc: collapse 2-byte (`BitVec 16`) and 4-byte (`BitVec 32`) BE/LE shift-ADD (`+`) byte
+    reassembly trees (arbitrary associativity and byte order, `extractLsb'` or `truncate`/`setWidth`
+    of `v >>> k`) directly to `v` in Tier 1 `bv_norm`. -/
+simproc_decl bvByteReassembleAddSimproc (_ + _) := fun e => do
+  unless (matchBvAdd? e).isSome do return .continue
+  let some (w, v, idxs, tree, hNorm) ← parseByteAddReassembleTree? e 8 | return .continue
+  let expected := w / 8
+  unless idxs.size == expected do return .continue
+  let mut seen : Array Bool := Array.replicate expected false
+  for idx in idxs do
+    if idx ≥ expected || seen[idx]! then return .continue
+    seen := seen.set! idx true
+  let wExpr := mkNatLit w
+  let (flatE, leaves0, hFlat) ← flattenPackedByteLeft true wExpr tree
+  let mut leaves := leaves0
+  let mut hSort ← mkEqRefl flatE
+  for _ in [:expected] do
+    for j in [:expected - 1] do
+      if leaves[j]!.1 > leaves[j + 1]!.1 then
+        let (leaves', hSwap) ← swapLeftBinOpAdjacent true wExpr leaves j
+        leaves := leaves'
+        hSort ← mkEqTrans hSort hSwap
+  let hReasm :=
+    if w == 16 then mkApp (mkConst ``bv_reassemble_u16_le_add) v
+    else mkApp (mkConst ``bv_reassemble_u32_le_add) v
+  let prf ← mkEqTrans hNorm (← mkEqTrans hFlat (← mkEqTrans hSort hReasm))
+  let prf ← mkExpectedTypeHint prf (← mkEq e v)
+  return .visit { expr := v, proof? := some prf }
+
+/-- Simproc: extract a single byte `b_k` from a 2-, 4-, or 8-byte BE/LE shift-ADD (`+`) or
+    shift-OR (`|||`) packed word via `packed.extractLsb' (8 * k) 8` in Tier 1 `bv_norm`. -/
+simproc_decl bvExtractLsbPackedByteSimproc (BitVec.extractLsb' _ _ _) := fun e => do
+  unless e.isAppOfArity ``BitVec.extractLsb' 4 do return .continue
+  let some w ← getNatValue? (e.getArg! 0) | return .continue
+  let some off ← getNatValue? (e.getArg! 1) | return .continue
+  let some len ← getNatValue? (e.getArg! 2) | return .continue
+  unless len == 8 do return .continue
+  let packed := e.getArg! 3
+  let some (resByte, prf0) ← reduceExtractPackedByteCore w off packed | return .continue
+  let prf ← mkExpectedTypeHint prf0 (← mkEq e resByte)
+  return .visit { expr := resByte, proof? := some prf }
+
+/-- Simproc: extract a single byte `b_k` from a 2-, 4-, or 8-byte BE/LE shift-ADD (`+`) or
+    shift-OR (`|||`) packed word via `(packed >>> (8 * k)).setWidth 8` or `packed.setWidth 8`
+    (after `truncate`/`zeroExtend` → `setWidth` normalization) in Tier 1 `bv_norm`. -/
+simproc_decl bvSetWidthPackedByteSimproc (BitVec.setWidth _ _) := fun e => do
+  unless e.isAppOfArity ``BitVec.setWidth 3 do return .continue
+  let wExpr := e.getArg! 0
+  let vExpr := e.getArg! 1
+  let inner := e.getArg! 2
+  let some w ← getNatValue? wExpr | return .continue
+  let some v ← getNatValue? vExpr | return .continue
+  unless v == 8 && (w == 16 || w == 32 || w == 64) do return .continue
+  if let some (packed, offExpr) := matchBvShiftRightLocal? inner then
+    let some off ← getNatValue? offExpr | return .continue
+    let some (resByte, hExt) ← reduceExtractPackedByteCore w off packed | return .continue
+    let hToExt := mkAppN (mkConst ``bv_setWidth_ushiftRight_eq_extractLsb') #[wExpr, vExpr, packed, offExpr]
+    let prf ← mkExpectedTypeHint (← mkEqTrans hToExt hExt) (← mkEq e resByte)
+    return .visit { expr := resByte, proof? := some prf }
+  else
+    let some (resByte, hExt) ← reduceExtractPackedByteCore w 0 inner | return .continue
+    let hToExt := mkAppN (mkConst ``bv_setWidth_eq_extractLsb'_zero) #[wExpr, vExpr, inner]
+    let prf ← mkExpectedTypeHint (← mkEqTrans hToExt hExt) (← mkEq e resByte)
+    return .visit { expr := resByte, proof? := some prf }
+
 /-- Match `a ++ b` (`HAppend.hAppend` or `BitVec.append`). -/
 private def matchBvAppend? (e : Expr) : Option (Expr × Expr) :=
   let c := e.cleanupAnnotations
@@ -831,7 +1551,10 @@ attribute [bv_norm]
   bvMulPow2Simproc
   bvMulPow2RawSimproc
   bvByteReassembleOrSimproc
+  bvByteReassembleAddSimproc
   bvByteReassembleAppendSimproc
+  bvExtractLsbPackedByteSimproc
+  bvSetWidthPackedByteSimproc
 
 /-- When `true`, `bv_solve` logs which tier closed the goal and its elapsed wall time. -/
 register_option proofLib.bv.trace : Bool := {
@@ -2035,6 +2758,9 @@ def bvSolveCore (useSat : Bool := true) : TacticM Unit := do
       evalTactic (← `(tactic| try simp only [bv_norm] at *))
       if (← getGoals).isEmpty then return
       if ← Addr.tryFastRflGoal? then return
+      if ← Addr.tryCloseBvAffineEq? (← getMainGoal) then
+        setGoals []
+        return
       let tgtAfter ← (← getMainGoal).withContext do instantiateMVars (← (← getMainGoal).getType)
       if !hasNonLinearBitwiseOp tgtAfter then
         evalTactic (← `(tactic| with_reducible bv_omega))

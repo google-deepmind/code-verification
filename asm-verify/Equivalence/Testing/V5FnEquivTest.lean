@@ -14,6 +14,8 @@ public import Equivalence.Spec.Basic
 import Equivalence.Proofs.V5FnEquiv
 import ProofLib.Arm64.ABI.V2.FnSpecAt
 import ProofLib.Arm64.Logic.DslBridge
+import ProofLib.Arm64.Logic.Hoare
+import ProofLib.Arm64.BV.MemEval
 
 /-!
 # `Equivalence.Testing.V5FnEquivTest`: End-to-End Tests for `Equivalence.Proofs.V5FnEquiv`
@@ -329,12 +331,20 @@ private theorem stepReaches_of_pure_inst {done : State → Prop} {s : State} {in
     (hrun : s.status = .Running)
     (hfetch : Program.pureMem.fetchState s = some inst)
     (hnotSvc : inst ≠ .system false 0#16)
+    (hmov : s.sve.pendingMovprfx = none := by first | rfl | assumption)
+    (hdet : execInstCore inst s = .det (execInstPure inst s) := by rfl)
     (hnext : StepReaches Program.pureMem done (execInstPure inst s)) :
     StepReaches Program.pureMem done s :=
-  StepReaches.step hrun ⟨execInstPure inst s, Step.exec hrun hfetch hnotSvc⟩ fun s' hs => by
+  have heq : execInst inst s = .det (execInstPure inst s) := by
+    unfold execInst; rw [hmov]; exact hdet
+  StepReaches.step hrun
+    ⟨execInstPure inst s, Step.exec hrun hfetch hnotSvc (by rw [heq]; rfl)⟩ fun s' hs => by
     cases hs with
-    | exec _ hF _ => rw [hfetch] at hF; injection hF with hi; subst hi; exact hnext
-    | exec_svc _ hF _ => rw [hfetch] at hF; injection hF with hi; exact absurd hi hnotSvc
+    | exec _ hF _ hrel =>
+      rw [hfetch] at hF; injection hF with hi; subst hi
+      rw [heq] at hrel; dsimp only [ExecResult.Rel] at hrel; subst hrel; exact hnext
+    | exec_svc _ hF _ _ => rw [hfetch] at hF; injection hF with hi; exact absurd hi hnotSvc
+    | exec_svc_movprfx _ hF _ => rw [hfetch] at hF; injection hF with hi; exact absurd hi hnotSvc
     | halt_unmapped _ hF => rw [hfetch] at hF; cases hF
 
 /-! ## 4. Test 1: Dual-Symbol `inScalar` + GPR `ret` via `fnEquivSymsFull_of_fnSpecAt_fast` -/
@@ -359,14 +369,6 @@ private def addU32CallSpec : CallSpec where
     ⌜(CallSpec.a64 rets 0).setWidth 32 =
       (CallSpec.a64 args 0).setWidth 32 + (CallSpec.a64 args 1).setWidth 32⌝
 
-private theorem exec_add32_lsl0 (s : State) (rd rn rm : Reg) :
-    execInstPure (.addSubShift .W32 .ADD rd rn rm .LSL 0) s =
-      (s.writeReg64 rd (((s.readReg64 rn).setWidth 32 + (s.readReg64 rm).setWidth 32).zeroExtend 64)).advancePC := by
-  simp only [execInstPure, execAddSubShift, shiftVal, shift32, evalAddSub, AddWithCarry32,
-    CpuState.readReg, CpuState.readReg32, CpuState.writeReg, BitVec.truncate, BitVec.zeroExtend,
-    Nat.zero_mod, BitVec.shiftLeft_zero, ↓reduceIte, Bool.false_eq_true]
-  congr 2; bv_omega
-
 private theorem addU32_fnSpecAt (wAdd : BitVec 32) (rn rm : Reg)
     (hdec : Arm64.decode wAdd = some (.addSubShift .W32 .ADD (.gpr 0#5) rn rm .LSL 0))
     (hrn : rn = .gpr 0#5 ∨ rn = .gpr 1#5) (hrm : rm = .gpr 0#5 ∨ rm = .gpr 1#5)
@@ -381,65 +383,43 @@ private theorem addU32_fnSpecAt (wAdd : BitVec 32) (rn rm : Reg)
     RegLoc.gprs, List.finRange, List.take, List.map, RegLoc.read, readGpr8, CallSpec.a64,
     CallSpec.listGetD, AbiVal.as64]
   rw [stackBelow_zero, sepConj_emp, sepConj_emp]
-  let codes : List (BitVec 64 × List (BitVec 8)) :=
-    [(v5SymEntry, leBytes32 wAdd), (v5SymEntry + 4#64, leBytes32 wRet)]
-  have hpre :
-      ((codeAt v5SymEntry (leBytes32 wAdd) ∗ codeAt (v5SymEntry + 4#64) (leBytes32 wRet)) ∗ regsOwn rb) =
-      (codeRangesSep codes ∗ roRangesSep [] ∗ regsOwn rb ∗ rwRangesSep []) := by
-    dsimp only [codes]
-    simp only [codeRangesSep_cons, codeRangesSep_nil, roRangesSep_nil, rwRangesSep_nil,
-      sepConj_emp, emp_sepConj]
-  rw [hpre]
-  refine Reaches.of_pure_stepReaches
-    (done := fun s' => s'.pc = rb.x30 ∧
-      (MachineRegs.ofState s').x0.setWidth 32 = rb.x0.setWidth 32 + rb.x1.setWidth 32 ∧
-      CalleeSavedPreservedFor .sysv rb (MachineRegs.ofState s')) ?_ ?_
-  · intro s hrun hpc hrb _ _ hcodes hic _ _
-    have hc0 := hcodes (v5SymEntry, leBytes32 wAdd) (by simp [codes])
-    have hc1 := hcodes (v5SymEntry + 4#64, leBytes32 wRet) (by simp [codes])
-    have hic0 := hic (v5SymEntry, leBytes32 wAdd) (by simp [codes])
-    have hic1 := hic (v5SymEntry + 4#64, leBytes32 wRet) (by simp [codes])
-    have hf0 : Program.pureMem.fetchState s =
-        some (.addSubShift .W32 .ADD (.gpr 0#5) rn rm .LSL 0) :=
-      fetchState_of_fetchMem (by rw [hpc]; exact fetchMem_of_codeWord (by decide) hdec hc0)
-        (by rw [hpc]; exact fun i hi => hic0 i hi)
-    refine stepReaches_of_pure_inst hrun hf0 (fun h => by cases h) ?_
-    rw [exec_add32_lsl0]
-    let sum32 : BitVec 32 := (s.readReg64 rn).setWidth 32 + (s.readReg64 rm).setWidth 32
-    let s1 : State := (s.writeReg64 (.gpr 0#5) (sum32.zeroExtend 64)).advancePC
-    have hs1_pc : s1.pc = v5SymEntry + 4#64 := by
-      dsimp only [s1, CpuState.advancePC]; exact congrArg (· + 4#64) hpc
-    have hf1 : Program.pureMem.fetchState s1 = some (.ret (.gpr 30#5)) :=
-      fetchState_of_fetchMem (by rw [hs1_pc]; exact fetchMem_of_codeWord (by decide) dec_ret hc1)
-        (by rw [hs1_pc]; exact fun i hi => hic1 i hi)
-    refine stepReaches_of_pure_inst hrun hf1 (fun h => by cases h) ?_
-    refine StepReaches.here ⟨⟨?_, ?_, ?_⟩, hrun, rfl, rfl, rfl, rfl,
-      fun _ ha => by simp [inByteRanges] at ha, fun _ _ => ⟨rfl, rfl, rfl, rfl⟩,
-      fun _ => Nat.le_refl _⟩
-    · rw [← hrb]; rfl
-    · have hsum : sum32 = rb.x0.setWidth 32 + rb.x1.setWidth 32 := by
-        dsimp only [sum32]; rw [← hrb]
-        have hr1 : (MachineRegs.ofState s).readReg64 rn = s.readReg64 rn := by
-          rcases hrn with rfl | rfl <;> rfl
-        have hr2 : (MachineRegs.ofState s).readReg64 rm = s.readReg64 rm := by
-          rcases hrm with rfl | rfl <;> rfl
-        rw [← hr1, ← hr2]; exact hcomm (MachineRegs.ofState s)
-      change (sum32.zeroExtend 64).setWidth 32 = _
-      rw [← hsum]; bv_omega
-    · rw [← hrb]
-      simp only [CalleeSavedPreservedFor, MachineRegs.ofState, CpuState.advancePC,
-        CpuState.writeReg64]
-      constructor <;> rfl
-  · intro s' ⟨hpc', hx0', hpres⟩
-    simp only [List.map_nil, roRangesSep_nil, rwRangesSep_nil, emp_sepConj, sepConj_emp]
-    refine Entails.trans ?_ (bupd_intro _)
-    refine Entails.trans (sepConj_elim_right _ _) ?_
-    refine Entails.trans (pure_sepConj_intro_left hpc' Entails.rfl) ?_
-    refine sepConj_mono Entails.rfl ?_
-    refine Entails.trans ?_ (sepExists_intro _ (MachineRegs.ofState s'))
-    refine Entails.trans (pure_sepConj_intro_left hpres Entails.rfl) ?_
-    refine sepConj_mono Entails.rfl ?_
-    exact pure_sepConj_intro_right hx0' Entails.rfl
+  let ctx : SepProp :=
+    codeAt v5SymEntry (leBytes32 wAdd) ∗ codeAt (v5SymEntry + 4#64) (leBytes32 wRet)
+  let sum32 : BitVec 32 := rb.x0.setWidth 32 + rb.x1.setWidth 32
+  let rb1 : MachineRegs := { rb with x0 := sum32.zeroExtend 64 }
+  have hevalAdd :
+      evalPureInstr? v5SymEntry (.addSubShift .W32 .ADD (.gpr 0#5) rn rm .LSL 0) rb =
+        some (v5SymEntry + 4#64, rb1) := by
+    have hsum : (rb.readReg64 rn).setWidth 32 + (rb.readReg64 rm).setWidth 32 = sum32 := hcomm rb
+    rcases hrn with rfl | rfl <;> rcases hrm with rfl | rfl <;>
+      · simp only [evalPureInstr?, evalAddSubShiftPure, MachineRegs.readReg64, MachineRegs.readReg32,
+          MachineRegs.readReg, MachineRegs.writeReg, shiftVal, shift32, evalAddSubNoCarry,
+          Nat.zero_mod, BitVec.shiftLeft_zero] at hsum ⊢
+        change some (v5SymEntry + 4#64, { rb with x0 := _ }) = some (v5SymEntry + 4#64, rb1)
+        dsimp only [rb1]
+        congr 3
+        rw [← hsum]; bv_omega
+  have hevalRet : evalPureInstr? (v5SymEntry + 4#64) (.ret (.gpr 30#5)) rb1 = some (rb.x30, rb1) := rfl
+  change Reaches _ _ (ctx ∗ regsOwn rb) _
+  rw [← sepConj_emp (regsOwn rb)]
+  refine Reaches.step_pure_in_ctx (ctx := ctx) (R := emp)
+    (sepConj_elim_left _ _) (by decide) hdec hevalAdd ?_
+  refine Reaches.step_pure_in_ctx (ctx := ctx) (R := emp)
+    (sepConj_elim_right _ _) (by decide) dec_ret hevalRet ?_
+  refine Reaches.conseq ?_ (fun _ => Entails.rfl) (Reaches.refl_post _ _ _)
+  refine Entails.trans (sepConj_elim_right _ _) ?_
+  rw [sepConj_emp]
+  refine Entails.trans (pure_sepConj_intro_left (rfl : rb.x30 = rb.x30) Entails.rfl) ?_
+  refine sepConj_mono Entails.rfl ?_
+  refine Entails.trans ?_ (sepExists_intro _ rb1)
+  have hpres : CalleeSavedPreservedFor .sysv rb rb1 := by
+    simp only [CalleeSavedPreservedFor, rb1]; constructor <;> rfl
+  have hx0 : rb1.x0.setWidth 32 = sum32 := by
+    change (sum32.zeroExtend 64).setWidth 32 = sum32; bv_omega
+  refine Entails.trans (pure_sepConj_intro_left hpres Entails.rfl) ?_
+  refine sepConj_mono Entails.rfl ?_
+  rw [emp_sepConj]
+  exact pure_sepConj_intro_right hx0 Entails.rfl
 
 private def addModelR (inp : FnInputs) (_r : Reg) (w : Nat) : BitVec w :=
   match inp.scalars with
@@ -555,215 +535,63 @@ private theorem copyU8_fnSpecAt (wLdr wStr : BitVec 32) (rt : BitVec 5)
   rw [ha0, ha1]
   dsimp only [CallSig.c]
   rw [stackBelow_zero, emp_sepConj]
-  let codes : List (BitVec 64 × List (BitVec 8)) :=
-    [(v5SymEntry, leBytes32 wLdr), (v5SymEntry + 4#64, leBytes32 wStr),
-     (v5SymEntry + 8#64, leBytes32 wRet)]
-  let rws : List (BitVec 64 × List (BitVec 8)) := [(rb.x0, [bIn]), (rb.x1, [bOut])]
-  have hpre :
-      ((codeAt v5SymEntry (leBytes32 wLdr) ∗ codeAt (v5SymEntry + 4#64) (leBytes32 wStr) ∗
-        codeAt (v5SymEntry + 8#64) (leBytes32 wRet)) ∗
-       regsOwn rb ∗ (ptsTo rb.x0 .full [bIn] ∗ ptsTo rb.x1 .full [bOut])) =
-      (codeRangesSep codes ∗ roRangesSep [] ∗ regsOwn rb ∗ rwRangesSep rws) := by
-    dsimp only [codes, rws]
-    simp only [codeRangesSep_cons, codeRangesSep_nil, roRangesSep_nil, rwRangesSep_cons,
-      rwRangesSep_nil, sepConj_emp, emp_sepConj, sepConj_assoc]
-  rw [hpre]
-  -- Extract disjointness of `rb.x0` and `rb.x1` from `ptsTo rb.x0 .full [bIn] ∗ ptsTo rb.x1 .full [bOut]`:
-  have hDisj : rb.x0 ≠ rb.x1 →
-      Reaches (fun _ => False) v5SymEntry
-        (codeRangesSep codes ∗ roRangesSep [] ∗ regsOwn rb ∗ rwRangesSep rws)
-        (fun pc' => ⌜pc' = rb.x30⌝ ∗ ∃ₛ rb',
-          ⌜CalleeSavedPreservedFor .sysv rb rb'⌝ ∗ regsOwn rb' ∗ emp ∗
-            (ptsTo rb.x0 .full [bIn] ∗ ptsTo rb.x1 .full [bIn])) := by
-    intro hne
-    refine Reaches.of_pure_stepReaches
-      (done := fun s' => s'.pc = rb.x30 ∧
-        s'.mem.readBytes rb.x0 1 = [bIn] ∧
-        s'.mem.readBytes rb.x1 1 = [bIn] ∧
-        CalleeSavedPreservedFor .sysv rb (MachineRegs.ofState s')) ?_ ?_
-    · intro s hrun hpc hrb hva _ hcodes hic _ hrws
-      have hc0 := hcodes (v5SymEntry, leBytes32 wLdr) (by simp [codes])
-      have hc1 := hcodes (v5SymEntry + 4#64, leBytes32 wStr) (by simp [codes])
-      have hc2 := hcodes (v5SymEntry + 8#64, leBytes32 wRet) (by simp [codes])
-      have hic0 := hic (v5SymEntry, leBytes32 wLdr) (by simp [codes])
-      have hic1 := hic (v5SymEntry + 4#64, leBytes32 wStr) (by simp [codes])
-      have hic2 := hic (v5SymEntry + 8#64, leBytes32 wRet) (by simp [codes])
-      have hrw0 := hrws (rb.x0, [bIn]) (by simp [rws]) 0 (by simp)
-      have hrw1 := hrws (rb.x1, [bOut]) (by simp [rws]) 0 (by simp)
-      simp only [BitVec.add_zero, List.getElem_cons_zero] at hrw0 hrw1
-      have hx0 : s.readReg64 (.gpr 0#5) = rb.x0 := by rw [← hrb]; rfl
-      have hx1 : s.readReg64 (.gpr 1#5) = rb.x1 := by rw [← hrb]; rfl
-      have hf0 : Program.pureMem.fetchState s =
-          some (.ldr .W32 .B8 false (.gpr rt) (.Offset (.gpr 0#5) 0#64)) :=
-        fetchState_of_fetchMem (by rw [hpc]; exact fetchMem_of_codeWord (by decide) hdecL hc0)
-          (by rw [hpc]; exact fun i hi => hic0 i hi)
-      refine stepReaches_of_pure_inst hrun hf0 (fun h => by cases h) ?_
-      have hcr0 : s.mem.canRead rb.x0 1 = true := by
-        have hmr : s.mem.metaReadable rb.x0 = true := by
-          unfold Mem.metaReadable
-          have hl0 := hrw0.2.1
-          unfold Mem.isLazyFree at hl0
-          cases hc : s.mem.cells rb.x0 with
-          | none => rfl
-          | some cell =>
-            rcases cell with ⟨mp, _⟩
-            cases mp with
-            | none => rfl
-            | some pm =>
-              rw [hc] at hl0; dsimp only at hl0 ⊢
-              change !pm.2.lazyFree = true; rw [hl0]; rfl
-        simp only [Mem.canRead, Mem.allPerm, Mem.allMetaReadable, hrw0.1, hmr]; rfl
-      have hut_of_lt : ∀ (st : State) (a : BitVec 64), a.toNat < 2 ^ 48 → st.untagDataAddr a = a := by
-        intro st a hlt
-        unfold CpuState.untagDataAddr
-        cases st.tbi0
-        · rfl
-        · have hmask : a &&& 0x00ffffffffffffff#64 = a := by
-            apply BitVec.eq_of_toNat_eq
-            rw [BitVec.toNat_and]
-            have hlt56 : a.toNat < 2 ^ 56 := Nat.lt_of_lt_of_le hlt (by decide)
-            have hland : a.toNat &&& (2 ^ 56 - 1) = a.toNat := by
-              rw [Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt hlt56]
-            simpa using hland
-          simp [hmask]
-      have hut0 : s.untagDataAddr rb.x0 = rb.x0 :=
-        hut_of_lt s rb.x0 (hva rb.x0 (by simp [hrw0.1, Option.mapped]))
-      have hs1_eq : execInstPure (.ldr .W32 .B8 false (.gpr rt) (.Offset (.gpr 0#5) 0#64)) s =
-          (s.writeReg64 (.gpr rt) (bIn.zeroExtend 64)).advancePC := by
-        simp only [execInstPure, execLdr, checkAddrSPAligned, checkRegSPAligned, AddrMode.baseReg,
-          evalAddrMode, Mem.readSized, hx0, BitVec.add_zero, hut0, hcr0,
-          Bool.not_true, Bool.false_eq_true, ↓reduceIte, CpuState.writeReg,
-          BitVec.zeroExtend, BitVec.truncate]
-        rw [hrw0.2.2]; congr 2; bv_omega
-      rw [hs1_eq]
-      let s1 : State := (s.writeReg64 (.gpr rt) (bIn.zeroExtend 64)).advancePC
-      have hs1_pc : s1.pc = v5SymEntry + 4#64 := by
-        dsimp only [s1, CpuState.advancePC]; exact congrArg (· + 4#64) hpc
-      have hf1 : Program.pureMem.fetchState s1 =
-          some (.str .B8 (.gpr rt) (.Offset (.gpr 1#5) 0#64)) :=
-        fetchState_of_fetchMem (by rw [hs1_pc]; exact fetchMem_of_codeWord (by decide) hdecS hc1)
-          (by rw [hs1_pc]; exact fun i hi => hic1 i hi)
-      refine stepReaches_of_pure_inst hrun hf1 (fun h => by cases h) ?_
-      have hcw1 : s1.mem.canWrite rb.x1 1 = true := by
-        simp only [s1, CpuState.advancePC, CpuState.writeReg64, Mem.canWrite, Mem.allPerm, hrw1.1]
-        rfl
-      have hx1_1 : s1.readReg64 (.gpr 1#5) = rb.x1 := by
-        rcases hrt with rfl | rfl <;> exact hx1
-      have hrt_1 : s1.readReg64 (.gpr rt) = bIn.zeroExtend 64 := by
-        rcases hrt with rfl | rfl <;> rfl
-      have hut1 : s1.untagDataAddr rb.x1 = rb.x1 :=
-        hut_of_lt s1 rb.x1 (hva rb.x1 (by simp [hrw1.1, Option.mapped]))
-      have hs2_eq : execInstPure (.str .B8 (.gpr rt) (.Offset (.gpr 1#5) 0#64)) s1 =
-          (s1.setMem (s.mem.write8 rb.x1 bIn)).advancePC := by
-        have htrunc : (bIn.zeroExtend 64).setWidth 8 = bIn := by bv_omega
-        simp only [execInstPure, execStr, checkAddrSPAligned, checkRegSPAligned, AddrMode.baseReg,
-          evalAddrMode, Mem.writeSized, hx1_1, BitVec.add_zero, hut1, hcw1,
-          Bool.not_true, Bool.false_eq_true, ↓reduceIte, hrt_1]
-        change (s1.setMem (s.mem.write8 rb.x1 ((bIn.zeroExtend 64).setWidth 8))).advancePC = _
-        rw [htrunc]
-      rw [hs2_eq]
-      let s2 : State := (s1.setMem (s.mem.write8 rb.x1 bIn)).advancePC
-      have hs2_pc : s2.pc = v5SymEntry + 8#64 := by
-        dsimp only [s2, CpuState.advancePC, CpuState.setMem]
-        rw [hs1_pc]; bv_omega
-      have hc2_s2 : memMatchesCodeRanges s2.mem [(v5SymEntry + 8#64, leBytes32 wRet)] := by
-        intro p hp i hi
-        simp only [List.mem_singleton] at hp; subst hp
-        have hCode2 := hc2 i hi
-        have hne_c : v5SymEntry + 8#64 + BitVec.ofNat 64 i ≠ rb.x1 := by
-          intro hEq
-          have hpRx := hCode2.1
-          rw [hEq, hrw1.1] at hpRx; cases hpRx
-        change (s.mem.write8 rb.x1 bIn).perm _ = _ ∧ (s.mem.write8 rb.x1 bIn).isLazyFree _ = _ ∧
-          (s.mem.write8 rb.x1 bIn).read8 _ = _
-        simp only [Mem.perm, Mem.isLazyFree, Mem.read8, Mem.write8, hne_c, ↓reduceIte]
-        exact hCode2
-      have hf2 : Program.pureMem.fetchState s2 = some (.ret (.gpr 30#5)) :=
-        fetchState_of_fetchMem
-          (by rw [hs2_pc]; exact fetchMem_of_codeWord (by decide) dec_ret (hc2_s2 _ List.mem_cons_self))
-          (by rw [hs2_pc]; exact fun i hi => hic2 i hi)
-      refine stepReaches_of_pure_inst hrun hf2 (fun h => by cases h) ?_
-      refine StepReaches.here ⟨⟨?_, ?_, ?_, ?_⟩, hrun, rfl, rfl, rfl, rfl, ?_, ?_,
-        fun _ => Nat.le_refl _⟩
-      · rcases hrt with rfl | rfl <;> (rw [← hrb]; rfl)
-      · change (s.mem.write8 rb.x1 bIn).readBytes rb.x0 1 = [bIn]
-        simp only [Mem.readBytes, Mem.read8, Mem.write8, hne, ↓reduceIte]
-        exact congrArg (· :: []) hrw0.2.2
-      · change (s.mem.write8 rb.x1 bIn).readBytes rb.x1 1 = [bIn]
-        simp only [Mem.readBytes, Mem.read8, Mem.write8, ↓reduceIte]
-      · rcases hrt with rfl | rfl <;>
-          (rw [← hrb]; simp only [CalleeSavedPreservedFor, MachineRegs.ofState,
-            CpuState.advancePC, CpuState.setMem, CpuState.writeReg64, s1]; constructor <;> rfl)
-      · intro a ha
-        by_cases hax1 : a = rb.x1
-        · subst hax1
-          change (s.mem.write8 rb.x1 bIn).perm rb.x1 = some Perm.rw ∧
-            (s.mem.write8 rb.x1 bIn).isLazyFree rb.x1 = false ∧
-            (s.mem.write8 rb.x1 bIn).isAnon rb.x1 = s.mem.isAnon rb.x1
-          simp only [Mem.perm, Mem.isLazyFree, Mem.isAnon, Mem.write8, ↓reduceIte]
-          have hpw := hrw1.1
-          simp only [Mem.perm] at hpw
-          cases hc : s.mem.cells rb.x1 with
-          | none => rw [hc] at hpw; cases hpw
-          | some cell =>
-            rcases cell with ⟨mp, _⟩
-            cases mp with
-            | none => rw [hc] at hpw; cases hpw
-            | some pm =>
-              rw [hc] at hpw; dsimp only at hpw ⊢
-              exact ⟨hpw, rfl, rfl⟩
-        · have hax0 : a = rb.x0 := by
-            rcases ha with ⟨r, hr, hlt⟩
-            simp only [rws, List.mem_cons, List.not_mem_nil, or_false] at hr
-            rcases hr with rfl | rfl
-            · have h0 : (a - rb.x0).toNat = 0 := by
-                simp only [List.length_cons, List.length_nil] at hlt; omega
-              have hbv : a - rb.x0 = 0#64 := BitVec.eq_of_toNat_eq h0
-              rw [← BitVec.sub_add_cancel a rb.x0, hbv, BitVec.zero_add]
-            · have h0 : (a - rb.x1).toNat = 0 := by
-                simp only [List.length_cons, List.length_nil] at hlt; omega
-              have hbv : a - rb.x1 = 0#64 := BitVec.eq_of_toNat_eq h0
-              exact absurd (by rw [← BitVec.sub_add_cancel a rb.x1, hbv, BitVec.zero_add]) hax1
-          subst hax0
-          change (s.mem.write8 rb.x1 bIn).perm rb.x0 = some Perm.rw ∧
-            (s.mem.write8 rb.x1 bIn).isLazyFree rb.x0 = false ∧
-            (s.mem.write8 rb.x1 bIn).isAnon rb.x0 = s.mem.isAnon rb.x0
-          simp only [Mem.perm, Mem.isLazyFree, Mem.isAnon, Mem.write8, hax1, ↓reduceIte]
-          exact ⟨hrw0.1, hrw0.2.1, trivial⟩
-      · intro a hnot
-        have hax1 : a ≠ rb.x1 := by
-          intro hEq; subst hEq
-          apply hnot
-          exact ⟨(rb.x1, [bOut]), by simp [rws], by simp⟩
-        change (s.mem.write8 rb.x1 bIn).perm a = s.mem.perm a ∧
-          (s.mem.write8 rb.x1 bIn).isLazyFree a = s.mem.isLazyFree a ∧
-          (s.mem.write8 rb.x1 bIn).read8 a = s.mem.read8 a ∧
-          (s.mem.write8 rb.x1 bIn).isAnon a = s.mem.isAnon a
-        simp only [Mem.perm, Mem.isLazyFree, Mem.read8, Mem.isAnon, Mem.write8, hax1, ↓reduceIte]
-        exact ⟨trivial, trivial, trivial, trivial⟩
-    · intro s' ⟨hpc', hr0, hr1, hpres⟩
-      dsimp only [rws]
-      simp only [List.map_cons, List.map_nil, List.length_cons, List.length_nil, Nat.zero_add,
-        hr0, hr1, roRangesSep_nil, rwRangesSep_cons, rwRangesSep_nil, emp_sepConj, sepConj_emp]
-      refine Entails.trans ?_ (bupd_intro _)
-      refine Entails.trans (sepConj_elim_right _ _) ?_
-      refine Entails.trans (pure_sepConj_intro_left hpc' Entails.rfl) ?_
-      refine sepConj_mono Entails.rfl ?_
-      refine Entails.trans ?_ (sepExists_intro _ (MachineRegs.ofState s'))
-      refine Entails.trans (pure_sepConj_intro_left hpres Entails.rfl) ?_
-      refine sepConj_mono Entails.rfl ?_
-      exact Entails.rfl
-  by_cases hne : rb.x0 = rb.x1
-  · have hfalse : (ptsTo rb.x0 .full [bIn] ∗ ptsTo rb.x1 .full [bOut]) ⊢ ⌜False⌝ := by
-      rw [← hne]; exact ptsTo_disjoint_full (by simp) (by simp)
-    refine Reaches.conseq (P' := ⌜False⌝) ?_ (fun _ => Entails.rfl)
-      (Reaches.false_left _ _ _)
-    dsimp only [codes, rws]
-    simp only [codeRangesSep_cons, codeRangesSep_nil, roRangesSep_nil, rwRangesSep_cons,
-      rwRangesSep_nil, sepConj_emp, emp_sepConj]
-    refine Entails.trans (sepConj_elim_right _ _) ?_
-    refine Entails.trans (sepConj_elim_right _ _) hfalse
-  · exact hDisj hne
+  let ctx : SepProp :=
+    codeAt v5SymEntry (leBytes32 wLdr) ∗
+    codeAt (v5SymEntry + 4#64) (leBytes32 wStr) ∗
+    codeAt (v5SymEntry + 8#64) (leBytes32 wRet)
+  let rb1 : MachineRegs := rb.writeReg64 (.gpr rt) (bIn.zeroExtend 64)
+  have hcode0 : ctx ⊢ codeAt v5SymEntry (leBytes32 wLdr) := sepConj_elim_left _ _
+  have hcode1 : ctx ⊢ codeAt (v5SymEntry + 4#64) (leBytes32 wStr) :=
+    Entails.trans (sepConj_elim_right _ _) (sepConj_elim_left _ _)
+  have hcode2 : ctx ⊢ codeAt (v5SymEntry + 8#64) (leBytes32 wRet) :=
+    Entails.trans (sepConj_elim_right _ _) (sepConj_elim_right _ _)
+  have hspL : checkMemSPAligned (.ldr .W32 .B8 false (.gpr rt) (.Offset (.gpr 0#5) 0#64)) rb = true := rfl
+  have hadL : evalMemReadAddr? v5SymEntry (.ldr .W32 .B8 false (.gpr rt) (.Offset (.gpr 0#5) 0#64)) rb =
+      some (rb.x0, 1) := by
+    simp [evalMemReadAddr?, evalAddrModePure, MachineRegs.readReg64, MachineRegs.readGpr]
+  have hfinL : evalMemReadFinish? v5SymEntry (.ldr .W32 .B8 false (.gpr rt) (.Offset (.gpr 0#5) 0#64)) rb [bIn] =
+      some (v5SymEntry + 4#64, rb1) := by
+    have hval : ((decodeMemSizedPure .B8 false [bIn] 0).truncate 32).zeroExtend 64 = bIn.zeroExtend 64 := by
+      simp only [decodeMemSizedPure, List.getD, List.getElem?_cons_zero, Option.getD_some,
+        Bool.false_eq_true, ↓reduceIte]
+      bv_omega
+    rcases hrt with rfl | rfl <;>
+      · change some (v5SymEntry + 4#64,
+          rb.writeReg64 _ (((decodeMemSizedPure .B8 false [bIn] 0).truncate 32).zeroExtend 64)) = _
+        rw [hval]
+  have hspS : checkMemSPAligned (.str .B8 (.gpr rt) (.Offset (.gpr 1#5) 0#64)) rb1 = true := rfl
+  have hevalS : evalMemWrite? (v5SymEntry + 4#64) (.str .B8 (.gpr rt) (.Offset (.gpr 1#5) 0#64)) rb1 =
+      some (rb.x1, [bIn], v5SymEntry + 8#64, rb1) := by
+    have hbs : encodeMemSizedPure .B8 (bIn.zeroExtend 64) = [bIn] := by
+      simp only [encodeMemSizedPure]
+      congr 1; bv_omega
+    rcases hrt with rfl | rfl <;>
+      · change some (rb.x1 + 0#64, encodeMemSizedPure .B8 (bIn.zeroExtend 64),
+          v5SymEntry + 4#64 + 4#64, rb1) = _
+        rw [hbs, BitVec.add_zero]; rfl
+  have hevalRet : evalPureInstr? (v5SymEntry + 8#64) (.ret (.gpr 30#5)) rb1 = some (rb.x30, rb1) := by
+    rcases hrt with rfl | rfl <;> rfl
+  refine Reaches.step_evalMemRead_in_ctx (ctx := ctx) (R := ptsTo rb.x1 .full [bOut])
+    hcode0 (by decide) hdecL hspL hadL rfl hfinL ?_
+  refine Reaches.conseq (P' := ctx ∗ regsOwn rb1 ∗ ptsTo rb.x1 .full [bOut] ∗ ptsTo rb.x0 .full [bIn])
+    (by sep_perm) (fun _ => Entails.rfl) ?_
+  refine Reaches.step_evalMemWrite_ptsTo_in_ctx (ctx := ctx) (R := ptsTo rb.x0 .full [bIn])
+    hcode1 (by decide) hdecS hspS hevalS rfl ?_
+  refine Reaches.step_pure_in_ctx (ctx := ctx)
+    (R := ptsTo rb.x1 .full [bIn] ∗ ptsTo rb.x0 .full [bIn])
+    hcode2 (by decide) dec_ret hevalRet ?_
+  refine Reaches.conseq ?_ (fun _ => Entails.rfl) (Reaches.refl_post _ _ _)
+  have hpres : CalleeSavedPreservedFor .sysv rb rb1 := by
+    rcases hrt with rfl | rfl <;>
+      · simp only [CalleeSavedPreservedFor, rb1, MachineRegs.writeReg64]; constructor <;> rfl
+  refine Entails.trans (sepConj_elim_right _ _) ?_
+  refine Entails.trans (pure_sepConj_intro_left (rfl : rb.x30 = rb.x30) Entails.rfl) ?_
+  refine sepConj_mono Entails.rfl ?_
+  refine Entails.trans ?_ (sepExists_intro _ rb1)
+  refine Entails.trans (pure_sepConj_intro_left hpres Entails.rfl) ?_
+  refine sepConj_mono Entails.rfl ?_
+  rw [emp_sepConj]
+  sep_perm
 
 private def copyModelG (inBufs : List (List (BitVec 8))) (_r : Reg) (_n : Nat) : List (BitVec 8) :=
   inBufs.headD []

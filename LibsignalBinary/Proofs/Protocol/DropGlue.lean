@@ -23,12 +23,14 @@ import GeneratedLean.VDec.ProtoV5DropVecMsgKeyDecomp
 import GeneratedLean.VDec.ProtoV5DropVecChainDecomp
 import GeneratedLean.VDec.ProtoV5DropDecodeErrDecomp
 import GeneratedLean.VDec.ProtoV5DropSessionStructDecomp
+import LibsignalBinary.Proofs.Common.IpmBalance
 /-! # `libsignal-protocol` `drop_glue` Contracts (`Protocol.DropGlue`) — Reusable `0-sorry` `AbiCallOk` contracts (`_atom_ok` and `_sym_ok`) and `.FrameX16` / `.FrameX30` -/
 set_option autoImplicit false
 
 public section
 namespace LibsignalBinary.Proofs.Protocol.DropGlue
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open AtomSep (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent Entails Reaches ReachesAt regsOwn emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit ptsTo_append ptsToUninit_add ptsTo_uninit_of_full sepExists_mono pure_sepConj_elim_left pure_sepConj_intro_left sepConj_assoc emp_sepConj sepConj_mono_left sepConj_mono_right sepConj_elim_left sepConj_elim_right pers_dup bupd_frame_r roDataAtomLoaded_extract_slice conditionHolds_CS_addPState)
 open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)

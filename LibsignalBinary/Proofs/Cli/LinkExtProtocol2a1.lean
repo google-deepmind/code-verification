@@ -20,10 +20,9 @@ public import LibsignalBinary.Proofs.Cli.SpqrSendPlacement -- proof-setup: allow
 public import GeneratedLean.CliAtoms -- proof-setup: allow-public-import
 public import GeneratedLean.RuntimeAtoms -- proof-setup: allow-public-import
 import ProofLib.Arm64.V5
-import GeneratedLean.VDec.CliV5IoReadHelperDecomp
-import GeneratedLean.VDec.CliV5RatchetDoReserveDecomp
+import VerifiedLibraries.RustStd.Generated.Alloc.DoReserveAllocV4
+import VerifiedLibraries.RustStd.Proofs.Alloc.DoReserveAllocV4
 import LibsignalBinary.Proofs.Common.RflKernel
-import LibsignalBinary.Proofs.Cli.AutoCliTransfer
 
 /-!
 # `StringBufAt`, `Cli` `finish_grow`, & Specialized `do_reserve_and_handle` (`Cli.LinkExtProtocol2a1`)
@@ -47,7 +46,7 @@ open AtomSep (
   ptsTo_nil ptsTo_append pure_sepConj_elim_left pure_sepConj_intro_left sepExists_intro
   sepExists_elim sepConj_assoc
 )
-open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (CodeAtom AtomId LinkPlacement CodeAtomLoaded pullPlacement0)
 open AtomSep.ABI.V2 (AtomVeneersLoaded CallSig atomVeneersLoaded_of_noVeneers)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (
@@ -56,9 +55,17 @@ open VerifiedLibraries.Mallocng.Pure (
 open VerifiedLibraries.RustStd (
   rustNoAllocShimSym rustAllocSym rustReallocSym
   rustNoAllocShimSpec rdlAllocSpec rdlReallocGrowSpec
+  rustAllocPoolSpec rustReallocPoolSpec
+  allocFinishGrowFreshPoolSpec allocFinishGrowReallocPoolSpec
+  alloc_finish_grow_fresh_pool_atom_ok alloc_finish_grow_realloc_pool_atom_ok
+  rustStdCallConvTable cc3_0 ccId_gpr
 )
 open VerifiedLibraries.RustStd.Pure (
   rawVecGrowCap rawVecGrowCap_ge_eight rawVecGrowCap_ge_double rawVecGrowCap_ge_req
+)
+open VerifiedLibraries.RustStd.AllocV4 (
+  finishGrowB7Atom doReserveBaAtom doReserveBa_hints doReserveBa_l1 doReserveBa_l2
+  doReserveBa_cert1 doReserveBa_cert2
 )
 open LibsignalBinary.Proofs.Runtime.Defs (finishGrowU8FreshSpec finishGrowU8ReallocSpec)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (RustVecU8Own)
@@ -66,26 +73,18 @@ open LibsignalBinary.Proofs.Cli.SpqrSendPlacement (
   ratchetFinishGrowAtom ratchetDoReserveAtom ratchetStringWriteStrAtom
 )
 open scoped LibsignalBinary.Proofs.Common.RflKernel
-open LibsignalBinary.Proofs.Cli.AutoCliTransfer (
-  PlRemap ctx_codeAtomLoaded_of_checkTwin abiCallOk_of_twin_entry
+open ProofLib.V4 (SymId V4CallSpec)
+open ProofLib.Arm64.V4 (
+  Arm64EnvCtx Arm64Loc aapcs64CallConv arm64V4Arch
+  FrameChunksAbLayout arm64AtomBridge_abiLowerSoundTermNoTpidrWith_noTls
 )
-open ProofLib.V4 (CallConvTable SymId V4CallSpec)
-open ProofLib.Arm64.V4 (Arm64EnvCtx Arm64Loc aapcs64CallConv)
 open ProofLib.Arm64.V4.Bridges (mkV4GprSpec matchGprList)
 open ProofLib.Core.V5 (MidProg)
 open ProofLib.Arm64.V5 (
   Arm64ExtSound Arm64ProgLinked aapcs64GprVals
-  abiCallOk_of_wpProgCall_gpr arm64NoTpidr_to_with
-  arm64ExtSound_empty arm64ExtSound_withCall_abiCallOk_gpr
-  arm64ProgLinked_add arm64ProgLinked_empty fnSpecAt_of_abiCallOk_gpr
-  wpProgOps_call_ext_gpr0 wpProgOps_call_ext_gpr1
-)
-open GeneratedLean.VDec.CliV5IoReadHelperDecomp (
-  cliIoReadHelper_ccTable cliIoReadHelper_hints cliIoReadHelper_l2 cliIoReadHelper_lowerSoundWith
-)
-open GeneratedLean.VDec.CliV5RatchetDoReserveDecomp (
-  cliRatchetDoReserve_cc cliRatchetDoReserve_ccEntries cliRatchetDoReserve_ccTable
-  cliRatchetDoReserve_hints cliRatchetDoReserve_l2 cliRatchetDoReserve_lowerSoundWith
+  abiCallOk_of_wpProgCall_gpr
+  arm64ExtSound_empty arm64ProgLinked_add arm64ProgLinked_empty
+  fnSpecAt_of_abiCallOk_gpr wpProgOps_call_ext_gpr1
 )
 
 abbrev handshakeFinishGrowAtom : CodeAtom :=
@@ -105,9 +104,6 @@ abbrev runtimeDoReserveAtom : CodeAtom :=
 
 abbrev runtimeFinishGrowAtom : CodeAtom :=
   LibsignalBinary.Generated.Runtime.rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growB7Atom
-
-private abbrev ioFinishGrowAtom : CodeAtom :=
-  LibsignalBinary.Generated.Cli.rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growCs4gLz47EVBAN_16libsignal_cli_ioAtom
 
 /-! ## 1. Concrete `String` Buffer Invariant & Growth Cost Functions -/
 
@@ -247,6 +243,9 @@ theorem ptsToU64_pair_eq (addr a b : BitVec 64) :
     (by rw [hlen1, hlen2]; decide)
   rw [hlen1] at happ; exact happ.symm
 
+private theorem max_malloc_req_le_pow62 : MAX_MALLOC_REQ ≤ 2 ^ 62 := by
+  dsimp [MAX_MALLOC_REQ]; decide
+
 private abbrev regsOfGpr : List (BitVec 64) → MachineRegs
   | [] => default
   | [x0] => { (default : MachineRegs) with x0 }
@@ -261,228 +260,165 @@ private abbrev gprPre (spec : AbiSpec) (xs : List (BitVec 64)) : SepProp :=
 private abbrev gprPost (spec : AbiSpec) (xs rs : List (BitVec 64)) : SepProp :=
   spec.post (regsOfGpr xs) (regsOfGpr rs)
 
-private theorem ptsToUninit_split24 (p : BitVec 64) :
-    ptsToUninit p 24 ⊢
-      ptsToUninit p 8 ∗ ptsToUninit (p + 8#64) 8 ∗ ptsToUninit (p + 16#64) 8 := by
-  rw [show (24 : Nat) = 8 + 16 from rfl, AtomSep.ptsToUninit_add (by decide)]
-  rw [show (16 : Nat) = 8 + 8 from rfl, AtomSep.ptsToUninit_add (by decide)]
-  have h16 : p + BitVec.ofNat 64 8 + BitVec.ofNat 64 8 = p + 16#64 := by bv_omega
-  rw [h16]
-  sep_cancel
-
-private theorem bit63_zero_of_lt {x : BitVec 64} (hx : x.toNat < 2 ^ 63) :
-    x &&& 0x8000000000000000#64 = 0#64 := by
-  apply BitVec.eq_of_getElem_eq
-  intro i hi
-  simp only [BitVec.getElem_and, BitVec.getElem_zero]
-  by_cases hi63 : i = 63
-  · subst hi63
-    rw [BitVec.getElem_eq_testBit_toNat, Nat.testBit_lt_two_pow hx, Bool.false_and]
-  · have hm : (0x8000000000000000#64 : BitVec 64)[i] = false := by
-      rw [BitVec.getElem_eq_testBit_toNat]
-      change Nat.testBit (2 ^ 63) i = false
-      rw [Nat.testBit_two_pow]
-      simp [Ne.symm hi63]
-    rw [hm, Bool.and_false]
-
-private theorem resolveTarget_sym_zero (pl : LinkPlacement) (name : String) :
-    pl.resolveTarget (.sym name false) 0 = pl.symAddr name := by
-  simp only [AtomSep.ObjLink.LinkPlacement.resolveTarget,
-    AtomSep.ObjLink.LinkPlacement.targetBase]
-  exact BitVec.add_zero _
-
 private theorem entails_pure_left_pair {φ : Prop} {A B Q : SepProp}
     (h : φ → (A ∗ B) ⊢ Q) :
     ((⌜φ⌝ ∗ A) ∗ B) ⊢ Q := by
   refine Entails.trans (by sep_cancel : ((⌜φ⌝ ∗ A) ∗ B) ⊢ ⌜φ⌝ ∗ (A ∗ B)) ?_
   exact pure_sepConj_elim_left h
 
-/-! ## 3. `Cli` `finish_grow` Proofs (`Ratchet` & `Handshake`) via V5 `CliV5IoReadHelperDecomp` + `AutoCliTransfer` -/
+/-! ## 3. `Cli` `finish_grow` Proofs (`Ratchet` & `Handshake`) via `VerifiedLibraries.RustStd` + `retag0` -/
 
-private abbrev fgSymAddr (pl : LinkPlacement) : SymId → BitVec 64
-  | 0 => pl.symAddr rustReallocSym
-  | 1 => pl.symAddr rustNoAllocShimSym
-  | 2 => pl.symAddr rustAllocSym
-  | _ => pl.atomAddr ioFinishGrowAtom.id
+private def fgTwinIdMap (dstId : AtomId) (id : AtomId) : AtomId :=
+  if id == finishGrowB7Atom.id then dstId else id
 
-private theorem fg_prog_linked {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {ext : Arm64EnvCtx} {stackOf : SymId → Nat}
-    (maxCallee : Nat) (hno_ven : ∀ id off, pl.veneerAt id off = none)
-    (hCode : ctx ⊢ CodeAtomLoaded ioFinishGrowAtom pl)
-    (hSymEq : ext.symAddr = fgSymAddr pl) (hCcEq : ext.callConvs = cliIoReadHelper_ccTable)
-    (hExt : Arm64ExtSound onExit ctx ext stackOf .sysv)
-    (hS0 : stackOf 0 ≤ maxCallee) (hS1 : stackOf 1 ≤ maxCallee) (hS2 : stackOf 2 ≤ maxCallee)
-    (hS3 : stackOf 3 = 32 + maxCallee) :
-    Arm64ProgLinked onExit ctx
-      (MidProg.add MidProg.empty 3 { fn := cliIoReadHelper_l2, cc := 0, abPred := fun _ => True })
-      ext stackOf .sysv := by
-  have hVen : ctx ⊢ AtomVeneersLoaded ioFinishGrowAtom pl :=
-    Entails.trans (by sep_cancel) (atomVeneersLoaded_of_noVeneers (hno_ven _))
-  refine arm64ProgLinked_add (arm64ProgLinked_empty hExt) (by rw [hCcEq]; rfl) ?_
-  intro envCtx _ _ _ hCalls
-  rw [hSymEq, hS3]
-  refine arm64NoTpidr_to_with ?_
-  refine (cliIoReadHelper_lowerSoundWith onExit pl ctx envCtx maxCallee
-    (fun d => stackOf d.sym) hCode hVen ?_ ?_).forget
-  · intro d hd
-    simp only [cliIoReadHelper_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
-    rcases hd with rfl | rfl | rfl <;> dsimp only <;> assumption
-  · intro desc calleeCc sig spec hmem hLook hSig hCall
-    simp only [cliIoReadHelper_hints, List.mem_cons, List.not_mem_nil, or_false] at hmem
-    rw [← hCcEq] at hLook
-    rcases hmem with rfl | rfl | rfl
-    · dsimp only at hLook hSig hCall ⊢
-      rw [resolveTarget_sym_zero]
-      have hFn := hCalls 0 1 calleeCc sig spec hLook hSig hCall
-      rw [hSymEq] at hFn; exact ⟨rfl, hFn⟩
-    · dsimp only at hLook hSig hCall ⊢
-      rw [resolveTarget_sym_zero]
-      have hFn := hCalls 1 2 calleeCc sig spec hLook hSig hCall
-      rw [hSymEq] at hFn; exact ⟨rfl, hFn⟩
-    · dsimp only at hLook hSig hCall ⊢
-      rw [resolveTarget_sym_zero]
-      have hFn := hCalls 2 3 calleeCc sig spec hLook hSig hCall
-      rw [hSymEq] at hFn; exact ⟨rfl, hFn⟩
+private abbrev fgTwinPl (dstId : AtomId) (pl : LinkPlacement) : LinkPlacement :=
+  pullPlacement0 pl (fgTwinIdMap dstId) id
 
-private theorem io_fg_fresh_code_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (outPtr : BitVec 64)
-    (physAvail slotsAvail allocStackNeed : Nat)
-    (hno_ven : ∀ id off, pl.veneerAt id off = none)
-    (hcode : ctx ⊢ CodeAtomLoaded ioFinishGrowAtom pl)
-    (hshim : AbiCallOk onExit (pl.symAddr rustNoAllocShimSym) ctx rustNoAllocShimSpec)
+private theorem fgTwinPl_addr (dstId : AtomId) (pl : LinkPlacement) :
+    (fgTwinPl dstId pl).atomAddr finishGrowB7Atom.id = pl.atomAddr dstId := by
+  simp [fgTwinPl, pullPlacement0, fgTwinIdMap]
+
+private theorem fgTwinPl_ven (dstId : AtomId) (pl : LinkPlacement) (off : Nat) :
+    (fgTwinPl dstId pl).veneerAt finishGrowB7Atom.id off = pl.veneerAt dstId off := by
+  simp [fgTwinPl, pullPlacement0, fgTwinIdMap]
+
+private theorem halloc_to_pool {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} {heap : Nat → Nat → SepProp} {block : BitVec 64 → Nat → SepProp}
+    {pa sa asn : Nat}
     (halloc : AbiCallOk onExit (pl.symAddr rustAllocSym) ctx
-      (rdlAllocSpec m.Heap m.Block physAvail slotsAvail allocStackNeed)) :
-    AbiCallOk onExit (pl.atomAddr ioFinishGrowAtom.id) ctx
-      (finishGrowU8FreshSpec m.Heap m.Block outPtr physAvail slotsAvail allocStackNeed) := by
-  let stackOf : SymId → Nat
-    | 0 => 0 | 1 => 0 | 2 => allocStackNeed | _ => 32 + allocStackNeed
-  let allocSpec := rdlAllocSpec m.Heap m.Block physAvail slotsAvail allocStackNeed
-  let targetSpec := finishGrowU8FreshSpec m.Heap m.Block outPtr physAvail slotsAvail allocStackNeed
-  let shimV4 : V4CallSpec SepProp := mkV4GprSpec 2 0 0 (fun _ => emp) (fun _ _ => emp)
-  let allocV4 : V4CallSpec SepProp := mkV4GprSpec 3 2 1 (gprPre allocSpec) (gprPost allocSpec)
-  let ext : Arm64EnvCtx :=
-    ((Arm64EnvCtx.empty (fgSymAddr pl) cliIoReadHelper_ccTable).withCall 1 2 shimV4).withCall 2 3 allocV4
-  have hExtSound : Arm64ExtSound onExit ctx ext stackOf .sysv :=
-    arm64ExtSound_withCall_abiCallOk_gpr
-      (hPrev := arm64ExtSound_withCall_abiCallOk_gpr
-        (hPrev := arm64ExtSound_empty (fgSymAddr pl) cliIoReadHelper_ccTable stackOf)
-        (hCc := rfl) (hStack := Nat.le_refl 0)
-        (hPre := fun _ => Entails.refl _) (hPost := fun _ _ => Entails.refl _) (hOk := hshim))
-      (hCc := rfl) (hStack := Nat.le_refl allocStackNeed)
-      (hPre := fun _ => Entails.refl _) (hPost := fun _ _ => Entails.refl _) (hOk := halloc)
-  have hLinked := fg_prog_linked allocStackNeed hno_ven hcode rfl rfl hExtSound
-    (Nat.zero_le _) (Nat.zero_le _) (Nat.le_refl _) rfl
-  refine abiCallOk_of_wpProgCall_gpr (sym := 3) (ccId := 0) (nArgs := 4) (nRets := 1) (tp := 0#64)
-    hLinked rfl (Nat.le_refl _) (gprPre targetSpec) (gprPost targetSpec)
-    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) ?_
-  intro xs hlen
-  rcases xs with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | _⟩⟩⟩⟩ <;> simp at hlen
-  dsimp only [gprPre, gprPost, targetSpec, finishGrowU8FreshSpec, regsOfGpr]
-  refine Entails.trans (AtomSep.sepConj_elim_right _ _) ?_
-  refine pure_sepConj_elim_left fun ⟨hx0, hout_ne, hout_al, hout_bnd, hx1, hreq_pos, hreq_max, hphys, hslots⟩ => ?_
-  subst x0 x1
-  have hreq_lt63 : x3.toNat < 2 ^ 63 :=
-    Nat.lt_of_le_of_lt hreq_max (by dsimp [MAX_MALLOC_REQ]; decide)
-  have hbit63 : x3 &&& 0x8000000000000000#64 = 0#64 := bit63_zero_of_lt hreq_lt63
-  have hx3_ne0 : x3 ≠ 0#64 := by intro h; rw [h] at hreq_pos; simp at hreq_pos
-  prog_inline; intro ab _; dsimp only [List.map]; prog_enter
-  prog_steps_block; prog_branch_false
-  prog_steps_block; prog_enter; prog_steps_block; prog_branch_false
-  prog_steps_block
-  refine wpProgOps_call_ext_gpr0 (xs := []) (F := ptsToUninit outPtr 24 ∗ m.Heap physAvail slotsAvail)
-    rfl (Or.inr (Or.inl ⟨rfl, rfl, rfl⟩)) rfl rfl (by sep_cancel) ?_
-  prog_steps_block
-  refine wpProgOps_call_ext_gpr1 (xs := [x3, 1#64]) (F := ptsToUninit outPtr 24)
-    rfl (Or.inl ⟨rfl, rfl, rfl⟩) rfl rfl
-    (by
-      dsimp only [gprPre, allocSpec, rdlAllocSpec, regsOfGpr]
-      sep_cancel
-      exact ⟨hreq_pos, hreq_max, by decide, hreq_pos, hphys, hslots⟩)
-    ?_
-  intro newPtr
-  dsimp only [gprPost, allocSpec, rdlAllocSpec, regsOfGpr]
-  refine entails_pure_left_pair fun ⟨hnp_ne, hnp_al, hnp_va, hnp_bnd⟩ => ?_
-  prog_steps_block; prog_branch_true
-  refine Entails.trans (AtomSep.sepConj_mono_right _ (ptsToUninit_split24 outPtr)) ?_
-  prog_steps_block
-  dsimp only [matchGprList]
-  simp only [BitVec.ofNat_toNat, BitVec.setWidth_eq, ProofLib.V4.Val.encodeLE, ptsToU64]
-  refine Entails.trans ?_ (sepExists_intro _ newPtr)
-  sep_cancel
+      (rdlAllocSpec heap block pa sa asn)) :
+    AbiCallOk onExit (pl.symAddr rustAllocSym) ctx
+      (rustAllocPoolSpec (heap pa sa)
+        (fun req => heap (pa - mallocPhysCost req) (sa - mallocSlotsCost req))
+        block
+        (fun req _ => req ≤ MAX_MALLOC_REQ ∧ mallocPhysCost req ≤ pa ∧ mallocSlotsCost req ≤ sa)
+        asn) :=
+  AbiCallOk.conseq (spec := rdlAllocSpec heap block pa sa asn) (Nat.le_refl _)
+    (fun rb => by
+      dsimp only [rustAllocPoolSpec, rdlAllocSpec]
+      refine pure_sepConj_elim_left fun ⟨h1, _, ha16, hareq, hmax, hphys, hslots⟩ => ?_
+      exact pure_sepConj_intro_left ⟨h1, hmax, ha16, hareq, hphys, hslots⟩ Entails.rfl)
+    (fun _ _ => Entails.rfl) halloc
 
-private theorem io_fg_realloc_code_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (outPtr oldPtr : BitVec 64)
-    (bs : List (BitVec 8)) (physAvail slotsAvail reallocStackNeed : Nat)
+private theorem hrealloc_to_pool {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} {heap : Nat → Nat → SepProp} {block : BitVec 64 → Nat → SepProp}
+    {oldPtr : BitVec 64} {bs : List (BitVec 8)} {pa sa rsn : Nat}
+    (hrealloc : ∀ oldReq, AbiCallOk onExit (pl.symAddr rustReallocSym) ctx
+      (rdlReallocGrowSpec heap block oldPtr bs oldReq pa sa rsn)) :
+    ∀ oldReq, AbiCallOk onExit (pl.symAddr rustReallocSym) ctx
+      (rustReallocPoolSpec (heap pa sa)
+        (fun newReq => heap (pa - reallocPhysCost newReq + freePhysRefund oldReq)
+          (sa - reallocSlotsCost newReq))
+        block oldPtr bs oldReq
+        (fun newReq _ => newReq ≤ MAX_MALLOC_REQ ∧ reallocPhysCost newReq ≤ pa ∧
+          reallocSlotsCost newReq ≤ sa)
+        rsn) := fun oldReq =>
+  AbiCallOk.conseq (spec := rdlReallocGrowSpec heap block oldPtr bs oldReq pa sa rsn) (Nat.le_refl _)
+    (fun rb => by
+      dsimp only [rustReallocPoolSpec, rdlReallocGrowSpec]
+      refine pure_sepConj_elim_left fun ⟨hx0, hx1, hold_ne, ha16, hanew, hbs, hold1, hle, _,
+          hmax, hphys, hslots⟩ => ?_
+      rw [← hx1] at hbs hold1 hle ⊢
+      exact pure_sepConj_intro_left
+        ⟨hx0, hold_ne, ha16, hanew, hbs, hle, by omega, hmax, hphys, hslots⟩ Entails.rfl)
+    (fun _ _ => Entails.rfl) (hrealloc oldReq)
+
+private theorem fg_fresh_of_retag {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {atom : CodeAtom}
+    (hretag : CodeAtomLoaded atom pl ⊢ CodeAtomLoaded finishGrowB7Atom (fgTwinPl atom.id pl))
+    (m : MallocngIface onExit pl) (outPtr : BitVec 64) (pa sa asn : Nat)
     (hno_ven : ∀ id off, pl.veneerAt id off = none)
-    (hcode : ctx ⊢ CodeAtomLoaded ioFinishGrowAtom pl)
-    (hrealloc : ∀ oldReq : Nat, AbiCallOk onExit (pl.symAddr rustReallocSym) ctx
-      (rdlReallocGrowSpec m.Heap m.Block oldPtr bs oldReq physAvail slotsAvail reallocStackNeed)) :
-    AbiCallOk onExit (pl.atomAddr ioFinishGrowAtom.id) ctx
-      (finishGrowU8ReallocSpec m.Heap m.Block outPtr oldPtr bs physAvail slotsAvail reallocStackNeed) := by
-  let stackOf : SymId → Nat
-    | 0 => reallocStackNeed | 1 => 0 | 2 => 0 | _ => 32 + reallocStackNeed
-  let mkReallocSpec (oldReq : Nat) :=
-    rdlReallocGrowSpec m.Heap m.Block oldPtr bs oldReq physAvail slotsAvail reallocStackNeed
-  let targetSpec :=
-    finishGrowU8ReallocSpec m.Heap m.Block outPtr oldPtr bs physAvail slotsAvail reallocStackNeed
-  let mkReallocV4 (oldReq : Nat) : V4CallSpec SepProp :=
-    mkV4GprSpec 1 4 1 (gprPre (mkReallocSpec oldReq)) (gprPost (mkReallocSpec oldReq))
-  let ext : Arm64EnvCtx :=
-    { symAddr := fgSymAddr pl
-      callConvs := cliIoReadHelper_ccTable
-      calls := fun s cId sp => s = 0 ∧ cId = 1 ∧ ∃ oldReq, sp = mkReallocV4 oldReq
-      callsInd := fun _ _ _ => False }
-  have hExtSound : Arm64ExtSound onExit ctx ext stackOf .sysv := by
-    intro s cId cc sig sp hCall hLook hSig
-    rcases hCall with ⟨rfl, rfl, oldReq, rfl⟩
-    have hcc : cc = aapcs64CallConv 4 1 0 0 false := Option.some.inj hLook.symm
-    subst hcc
-    have hsig : sig = CallSig.c 4 1 reallocStackNeed .sysv := Option.some.inj hSig.symm
-    subst hsig
-    exact fnSpecAt_of_abiCallOk_gpr (Nat.le_refl reallocStackNeed)
-      (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) (hrealloc oldReq)
-  have hLinked := fg_prog_linked reallocStackNeed hno_ven hcode rfl rfl hExtSound
-    (Nat.le_refl _) (Nat.zero_le _) (Nat.zero_le _) rfl
-  refine abiCallOk_of_wpProgCall_gpr (sym := 3) (ccId := 0) (nArgs := 4) (nRets := 1) (tp := 0#64)
-    hLinked rfl (Nat.le_refl _) (gprPre targetSpec) (gprPost targetSpec)
-    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) ?_
-  intro xs hlen
-  rcases xs with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | _⟩⟩⟩⟩ <;> simp at hlen
-  dsimp only [gprPre, gprPost, targetSpec, finishGrowU8ReallocSpec, regsOfGpr]
-  refine Entails.trans (AtomSep.sepConj_elim_right _ _) ?_
-  refine pure_sepConj_elim_left fun ⟨hx0, hout_ne, hout_al, hout_bnd, hx1_ne, hx2, hold_ne,
-      hbs_le, hold_le, hreq_pos, hreq_max, hphys, hslots⟩ => ?_
-  subst x0 x2
-  have hreq_lt63 : x3.toNat < 2 ^ 63 :=
-    Nat.lt_of_le_of_lt hreq_max (by dsimp [MAX_MALLOC_REQ]; decide)
-  have hbit63 : x3 &&& 0x8000000000000000#64 = 0#64 := bit63_zero_of_lt hreq_lt63
-  prog_inline; intro ab _; dsimp only [List.map]; prog_enter
-  prog_steps_block; prog_branch_false
-  prog_steps_block; prog_branch_false
-  prog_steps_block
-  refine wpProgOps_call_ext_gpr1 (xs := [oldPtr, x1, 1#64, x3]) (F := ptsToUninit outPtr 24)
-    rfl ⟨rfl, rfl, x1.toNat, rfl⟩ rfl rfl
-    (by
-      dsimp only [gprPre, mkReallocSpec, rdlReallocGrowSpec, regsOfGpr]
-      sep_cancel
-      exact ⟨rfl, hold_ne, by decide, hreq_pos, hbs_le, hold_le, hreq_pos, hreq_max, hphys, hslots⟩)
-    ?_
-  intro newPtr
-  dsimp only [gprPost, mkReallocSpec, rdlReallocGrowSpec, regsOfGpr]
-  refine entails_pure_left_pair fun ⟨hnp_ne, hnp_al, hnp_va, hnp_bnd⟩ => ?_
-  prog_steps_block; prog_branch_true
-  refine Entails.trans (AtomSep.sepConj_mono_right _ (ptsToUninit_split24 outPtr)) ?_
-  prog_steps_block
-  dsimp only [matchGprList]
-  simp only [BitVec.ofNat_toNat, BitVec.setWidth_eq, ProofLib.V4.Val.encodeLE, ptsToU64]
-  refine Entails.trans ?_ (sepExists_intro _ newPtr)
-  sep_cancel
+    (hcode : ctx ⊢ CodeAtomLoaded atom pl)
+    (hshim : AbiCallOk onExit (pl.symAddr rustNoAllocShimSym) ctx rustNoAllocShimSpec)
+    (halloc : AbiCallOk onExit (pl.symAddr rustAllocSym) ctx (rdlAllocSpec m.Heap m.Block pa sa asn)) :
+    AbiCallOk onExit (pl.atomAddr atom.id) ctx
+      (finishGrowU8FreshSpec m.Heap m.Block outPtr pa sa asn) := by
+  let poolSpec := allocFinishGrowFreshPoolSpec (m.Heap pa sa)
+    (fun req => m.Heap (pa - mallocPhysCost req) (sa - mallocSlotsCost req))
+    m.Block
+    (fun req _ => req ≤ MAX_MALLOC_REQ ∧ mallocPhysCost req ≤ pa ∧ mallocSlotsCost req ≤ sa)
+    outPtr asn
+  have hbase : AbiCallOk onExit (pl.atomAddr atom.id) ctx poolSpec := by
+    have h0 := alloc_finish_grow_fresh_pool_atom_ok (pl := fgTwinPl atom.id pl)
+      (m.Heap pa sa)
+      (fun req => m.Heap (pa - mallocPhysCost req) (sa - mallocSlotsCost req))
+      m.Block
+      (fun req _ => req ≤ MAX_MALLOC_REQ ∧ mallocPhysCost req ≤ pa ∧ mallocSlotsCost req ≤ sa)
+      outPtr asn
+      (Entails.trans hcode hretag)
+      (by rw [fgTwinPl_ven]; exact hno_ven _ _)
+      (by rw [fgTwinPl_ven]; exact hno_ven _ _)
+      hshim
+      (halloc_to_pool halloc)
+    rwa [fgTwinPl_addr] at h0
+  refine AbiCallOk.conseq (spec := poolSpec) (Nat.le_refl _) (fun rb => ?_) (fun rb rb' => ?_) hbase
+  · dsimp only [finishGrowU8FreshSpec, poolSpec, allocFinishGrowFreshPoolSpec]
+    refine pure_sepConj_elim_left fun ⟨hx0, _, _, hbnd, hx1, hpos, hmax, hphys, hslots⟩ => ?_
+    exact pure_sepConj_intro_left
+      ⟨hx0, hbnd, hx1, hpos, Nat.le_trans hmax max_malloc_req_le_pow62, hmax, hphys, hslots⟩
+      Entails.rfl
+  · dsimp only [finishGrowU8FreshSpec, poolSpec, allocFinishGrowFreshPoolSpec]
+    refine Entails.trans ?_ (sepExists_intro _ rb'.x0)
+    exact Entails.rfl
 
-private def ratchetFgRemap : PlRemap :=
-  { atoms := [(ioFinishGrowAtom.id, .atom ratchetFinishGrowAtom.id 0)] }
+private theorem fg_realloc_of_retag {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {atom : CodeAtom}
+    (hretag : CodeAtomLoaded atom pl ⊢ CodeAtomLoaded finishGrowB7Atom (fgTwinPl atom.id pl))
+    (m : MallocngIface onExit pl) (outPtr oldPtr : BitVec 64) (bs : List (BitVec 8))
+    (pa sa rsn : Nat)
+    (hno_ven : ∀ id off, pl.veneerAt id off = none)
+    (hcode : ctx ⊢ CodeAtomLoaded atom pl)
+    (hrealloc : ∀ oldReq, AbiCallOk onExit (pl.symAddr rustReallocSym) ctx
+      (rdlReallocGrowSpec m.Heap m.Block oldPtr bs oldReq pa sa rsn)) :
+    AbiCallOk onExit (pl.atomAddr atom.id) ctx
+      (finishGrowU8ReallocSpec m.Heap m.Block outPtr oldPtr bs pa sa rsn) := by
+  let poolSpec := allocFinishGrowReallocPoolSpec (m.Heap pa sa)
+    (fun oldReq newReq => m.Heap (pa - reallocPhysCost newReq + freePhysRefund oldReq)
+      (sa - reallocSlotsCost newReq))
+    m.Block
+    (fun _ newReq _ => newReq ≤ MAX_MALLOC_REQ ∧ reallocPhysCost newReq ≤ pa ∧
+      reallocSlotsCost newReq ≤ sa)
+    outPtr oldPtr bs rsn
+  have hbase : AbiCallOk onExit (pl.atomAddr atom.id) ctx poolSpec := by
+    have h0 := alloc_finish_grow_realloc_pool_atom_ok (pl := fgTwinPl atom.id pl)
+      (m.Heap pa sa)
+      (fun oldReq newReq => m.Heap (pa - reallocPhysCost newReq + freePhysRefund oldReq)
+        (sa - reallocSlotsCost newReq))
+      m.Block
+      (fun _ newReq _ => newReq ≤ MAX_MALLOC_REQ ∧ reallocPhysCost newReq ≤ pa ∧
+        reallocSlotsCost newReq ≤ sa)
+      outPtr oldPtr bs rsn
+      (Entails.trans hcode hretag)
+      (by rw [fgTwinPl_ven]; exact hno_ven _ _)
+      (hrealloc_to_pool hrealloc)
+    rwa [fgTwinPl_addr] at h0
+  refine AbiCallOk.conseq (spec := poolSpec) (Nat.le_refl _) (fun rb => ?_) (fun rb rb' => ?_) hbase
+  · dsimp only [finishGrowU8ReallocSpec, poolSpec, allocFinishGrowReallocPoolSpec]
+    refine pure_sepConj_elim_left fun ⟨hx0, _, _, hbnd, hx1_ne, hx2, hold_ne, hbs, hle, _,
+        hmax, hphys, hslots⟩ => ?_
+    have hold1 : 1 ≤ rb.x1.toNat := by
+      by_contra h0
+      have htn : rb.x1.toNat = 0 := by omega
+      exact hx1_ne (BitVec.eq_of_toNat_eq htn)
+    exact pure_sepConj_intro_left
+      ⟨hx0, hbnd, hx1_ne, hx2, hold_ne, hbs, hold1, hle,
+        Nat.le_trans hmax max_malloc_req_le_pow62, hmax, hphys, hslots⟩
+      Entails.rfl
+  · dsimp only [finishGrowU8ReallocSpec, poolSpec, allocFinishGrowReallocPoolSpec]
+    refine Entails.trans ?_ (sepExists_intro _ rb'.x0)
+    exact Entails.rfl
 
-private def handshakeFgRemap : PlRemap :=
-  { atoms := [(ioFinishGrowAtom.id, .atom handshakeFinishGrowAtom.id 0)] }
+private theorem ratchet_fg_retag (pl : LinkPlacement) :
+    CodeAtomLoaded ratchetFinishGrowAtom pl ⊢
+      CodeAtomLoaded finishGrowB7Atom (fgTwinPl ratchetFinishGrowAtom.id pl) :=
+  CodeAtomLoaded.retag0 (idMap := fgTwinIdMap ratchetFinishGrowAtom.id) (symMap := id)
+    (by rfl_kernel) (by rfl_kernel) (by rfl_kernel) (by rfl_kernel) (by rfl_kernel)
+
+private theorem handshake_fg_retag (pl : LinkPlacement) :
+    CodeAtomLoaded handshakeFinishGrowAtom pl ⊢
+      CodeAtomLoaded finishGrowB7Atom (fgTwinPl handshakeFinishGrowAtom.id pl) :=
+  CodeAtomLoaded.retag0 (idMap := fgTwinIdMap handshakeFinishGrowAtom.id) (symMap := id)
+    (by rfl_kernel) (by rfl_kernel) (by rfl_kernel) (by rfl_kernel) (by rfl_kernel)
 
 theorem ratchet_fg_fresh_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (outPtr : BitVec 64)
@@ -492,11 +428,7 @@ theorem ratchet_fg_fresh_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
     (halloc : AbiCallOk onExit (pl.symAddr rustAllocSym) ctx (rdlAllocSpec m.Heap m.Block pa sa asn)) :
     AbiCallOk onExit (pl.atomAddr ratchetFinishGrowAtom.id) ctx
       (finishGrowU8FreshSpec m.Heap m.Block outPtr pa sa asn) :=
-  abiCallOk_of_twin_entry (m := ratchetFgRemap) (aSrc := ratchetFinishGrowAtom)
-    (aDst := ioFinishGrowAtom) (by rfl_kernel)
-    (io_fg_fresh_code_ok (pl := ratchetFgRemap.apply pl) (ratchetFgRemap.liftMallocng m)
-      outPtr pa sa asn (ratchetFgRemap.apply_no_veneers hno_ven)
-      (ctx_codeAtomLoaded_of_checkTwin hcode (by rfl_kernel)) hshim halloc)
+  fg_fresh_of_retag (ratchet_fg_retag pl) m outPtr pa sa asn hno_ven hcode hshim halloc
 
 theorem ratchet_fg_realloc_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (outPtr oldPtr : BitVec 64)
@@ -506,11 +438,7 @@ theorem ratchet_fg_realloc_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       (rdlReallocGrowSpec m.Heap m.Block oldPtr bs oldReq pa sa rsn)) :
     AbiCallOk onExit (pl.atomAddr ratchetFinishGrowAtom.id) ctx
       (finishGrowU8ReallocSpec m.Heap m.Block outPtr oldPtr bs pa sa rsn) :=
-  abiCallOk_of_twin_entry (m := ratchetFgRemap) (aSrc := ratchetFinishGrowAtom)
-    (aDst := ioFinishGrowAtom) (by rfl_kernel)
-    (io_fg_realloc_code_ok (pl := ratchetFgRemap.apply pl) (ratchetFgRemap.liftMallocng m)
-      outPtr oldPtr bs pa sa rsn (ratchetFgRemap.apply_no_veneers hno_ven)
-      (ctx_codeAtomLoaded_of_checkTwin hcode (by rfl_kernel)) hrealloc)
+  fg_realloc_of_retag (ratchet_fg_retag pl) m outPtr oldPtr bs pa sa rsn hno_ven hcode hrealloc
 
 theorem handshake_fg_fresh_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (outPtr : BitVec 64)
@@ -520,11 +448,7 @@ theorem handshake_fg_fresh_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     (halloc : AbiCallOk onExit (pl.symAddr rustAllocSym) ctx (rdlAllocSpec m.Heap m.Block pa sa asn)) :
     AbiCallOk onExit (pl.atomAddr handshakeFinishGrowAtom.id) ctx
       (finishGrowU8FreshSpec m.Heap m.Block outPtr pa sa asn) :=
-  abiCallOk_of_twin_entry (m := handshakeFgRemap) (aSrc := handshakeFinishGrowAtom)
-    (aDst := ioFinishGrowAtom) (by rfl_kernel)
-    (io_fg_fresh_code_ok (pl := handshakeFgRemap.apply pl) (handshakeFgRemap.liftMallocng m)
-      outPtr pa sa asn (handshakeFgRemap.apply_no_veneers hno_ven)
-      (ctx_codeAtomLoaded_of_checkTwin hcode (by rfl_kernel)) hshim halloc)
+  fg_fresh_of_retag (handshake_fg_retag pl) m outPtr pa sa asn hno_ven hcode hshim halloc
 
 theorem handshake_fg_realloc_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (outPtr oldPtr : BitVec 64)
@@ -534,51 +458,38 @@ theorem handshake_fg_realloc_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
       (rdlReallocGrowSpec m.Heap m.Block oldPtr bs oldReq pa sa rsn)) :
     AbiCallOk onExit (pl.atomAddr handshakeFinishGrowAtom.id) ctx
       (finishGrowU8ReallocSpec m.Heap m.Block outPtr oldPtr bs pa sa rsn) :=
-  abiCallOk_of_twin_entry (m := handshakeFgRemap) (aSrc := handshakeFinishGrowAtom)
-    (aDst := ioFinishGrowAtom) (by rfl_kernel)
-    (io_fg_realloc_code_ok (pl := handshakeFgRemap.apply pl) (handshakeFgRemap.liftMallocng m)
-      outPtr oldPtr bs pa sa rsn (handshakeFgRemap.apply_no_veneers hno_ven)
-      (ctx_codeAtomLoaded_of_checkTwin hcode (by rfl_kernel)) hrealloc)
+  fg_realloc_of_retag (handshake_fg_retag pl) m outPtr oldPtr bs pa sa rsn hno_ven hcode hrealloc
 
-/-! ## 4. Specialized `do_reserve_and_handle` Proofs (`Ratchet`, `Runtime`, `Handshake`) -/
+/-! ## 4. Specialized `do_reserve_and_handle` Proofs (`Ratchet`, `Runtime`, `Handshake`) via `DoReserveAllocV4` + `retag0` -/
 
 private theorem ab_out_props {ab : ProofLib.V4.AllocaId → BitVec 64}
-    (hLay : ProofLib.Arm64.V4.FrameChunksAbLayout cliRatchetDoReserve_hints.frameSize
-      cliRatchetDoReserve_hints.chunks ab)
-    (h32 : (ab 0).toNat + 32 ≤ 2 ^ 64) :
-    (ab 0 + 8#64) ≠ 0#64 ∧ (ab 0 + 8#64).toNat % 8 = 0 ∧ (ab 0 + 8#64).toNat + 24 ≤ 2 ^ 64 := by
+    (hLay : FrameChunksAbLayout doReserveBa_hints.frameSize doReserveBa_hints.chunks ab) :
+    ab 0 ≠ 0#64 ∧ (ab 0).toNat % 8 = 0 := by
   obtain ⟨sp0, hspAl, rfl⟩ := hLay
-  have habEq : ProofLib.Arm64.V4.frameChunksAb sp0 cliRatchetDoReserve_hints.frameSize
-      cliRatchetDoReserve_hints.chunks 0 = sp0 + (-64#64) := rfl
-  rw [habEq] at h32 ⊢
-  have hMod16 : (sp0 + (-64#64)).toNat % 16 = 0 := by
+  have habEq : ProofLib.Arm64.V4.frameChunksAb sp0 doReserveBa_hints.frameSize
+      doReserveBa_hints.chunks 0 = sp0 + (-56#64) := rfl
+  rw [habEq]
+  have hMod16 : (sp0 + (-56#64)).toNat % 16 = 8 := by
     rw [BitVec.toNat_add]
-    have hm : ((-64#64 : BitVec 64)).toNat = 2 ^ 64 - 64 := by decide
-    rw [hm]
-    omega
-  have hAdd8 : ((sp0 + (-64#64)) + 8#64).toNat = (sp0 + (-64#64)).toNat + 8 := by
-    rw [BitVec.toNat_add, show (8#64 : BitVec 64).toNat = 8 from rfl, Nat.mod_eq_of_lt (by omega)]
-  refine ⟨fun h => ?_, by omega, by omega⟩
+    have hm : ((-56#64 : BitVec 64)).toNat = 2 ^ 64 - 56 := by decide
+    rw [hm]; omega
+  refine ⟨fun h => ?_, by omega⟩
   have hz := congrArg BitVec.toNat h
-  rw [hAdd8] at hz
-  change (sp0 + (-64#64)).toNat + 8 = 0 at hz
+  change (sp0 + (-56#64)).toNat = 0 at hz
   omega
 
-private theorem alloca32_split {P Q : SepProp} {ab : ProofLib.V4.AllocaId → BitVec 64}
-    (h : (ab 0).toNat + 32 ≤ 2 ^ 64 →
-      (P ∗ ptsToUninit (ab 0) 8 ∗ ptsToUninit (ab 0 + 8#64) 24) ⊢ Q) :
-    (P ∗ ProofLib.Core.V5.midAllocaRes AtomSep.IPM.instIpmLogicAtomSep [{ size := 32, align := 16 }] ab) ⊢ Q := by
-  change (P ∗ (⌜(ab 0).toNat + 32 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 32 ∗ emp)) ⊢ Q
-  rw [AtomSep.ptsToUninit_add (addr := ab 0) (m := 8) (n := 24) (by decide)]
-  refine Entails.trans (by sep_perm : _ ⊢ ⌜(ab 0).toNat + 32 ≤ 2 ^ 64⌝ ∗
-      (P ∗ ptsToUninit (ab 0) 8 ∗ ptsToUninit (ab 0 + 8#64) 24))
+private theorem alloca24_extract {P Q : SepProp} {ab : ProofLib.V4.AllocaId → BitVec 64}
+    (h : (ab 0).toNat + 24 ≤ 2 ^ 64 → (P ∗ ptsToUninit (ab 0) 24) ⊢ Q) :
+    (P ∗ ProofLib.Core.V5.midAllocaRes AtomSep.IPM.instIpmLogicAtomSep [{ size := 24, align := 8 }] ab) ⊢ Q := by
+  change (P ∗ (⌜(ab 0).toNat + 24 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 24 ∗ emp)) ⊢ Q
+  refine Entails.trans (by sep_perm : _ ⊢ ⌜(ab 0).toNat + 24 ≤ 2 ^ 64⌝ ∗ (P ∗ ptsToUninit (ab 0) 24))
     (pure_sepConj_elim_left h)
 
 private theorem entails_exists_left {α : Type} {F : α → SepProp} {R Q : SepProp}
     (h : ∀ a, (F a ∗ R) ⊢ Q) : ((∃ₛ a, F a) ∗ R) ⊢ Q := by
   rw [AtomSep.sepExists_sepConj_left]; exact sepExists_elim h
 
-private theorem bv_max_ult_if {x y : Nat} (hx : x < 2 ^ 64) (hy : y < 2 ^ 64) :
+private theorem bv_max_ugt_if {x y : Nat} (hx : x < 2 ^ 64) (hy : y < 2 ^ 64) :
     (if (BitVec.ofNat 64 y).ult (BitVec.ofNat 64 x) then BitVec.ofNat 64 x else BitVec.ofNat 64 y) =
       BitVec.ofNat 64 (Nat.max x y) := by
   have hiff : (BitVec.ofNat 64 y).ult (BitVec.ofNat 64 x) = true ↔ y < x := by
@@ -590,7 +501,7 @@ private theorem bv_max_ult_if {x y : Nat} (hx : x < 2 ^ 64) (hy : y < 2 ^ 64) :
       Bool.eq_false_iff.mpr (fun ht => h (hiff.mp ht))
     rw [hf]; simp [Nat.max_eq_right (Nat.le_of_not_lt h)]
 
-private theorem grow_cap_3arg_v5 {oldCap : Nat} {x1 x2 : BitVec 64}
+private theorem grow_cap_ba_v5 {oldCap : Nat} {x1 x2 : BitVec 64}
     (hmax : rawVecGrowCap oldCap (x1.toNat + x2.toNat) ≤ MAX_MALLOC_REQ) :
     let sum := x2 + x1
     let dbl := BitVec.ofNat 64 oldCap <<< 1
@@ -612,21 +523,20 @@ private theorem grow_cap_3arg_v5 {oldCap : Nat} {x1 x2 : BitVec 64}
     simp only [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.shiftLeft_eq]
     omega
   dsimp only
-  rw [hsum_eq, hdbl_eq, bv_max_ult_if hsum_lt hdbl_lt]
+  rw [hsum_eq, hdbl_eq, bv_max_ugt_if hsum_lt hdbl_lt]
   have hm1_lt : Nat.max (x1.toNat + x2.toNat) (2 * oldCap) < 2 ^ 64 := by unfold Nat.max; omega
-  rw [show (8#64 : BitVec 64) = BitVec.ofNat 64 8 from rfl, bv_max_ult_if hm1_lt (by decide)]
+  rw [show (8#64 : BitVec 64) = BitVec.ofNat 64 8 from rfl, bv_max_ugt_if hm1_lt (by decide)]
   rfl
 
 private abbrev drSymAddr (pl : LinkPlacement) : SymId → BitVec 64
-  | 0 => pl.atomAddr ratchetFinishGrowAtom.id
-  | 1 => pl.symAddr "_RNvNtCshlmZ2E5RoO1_5alloc7raw_vec12handle_error"
-  | _ => pl.atomAddr ratchetDoReserveAtom.id
+  | 0 => pl.atomAddr finishGrowB7Atom.id
+  | _ => pl.atomAddr doReserveBaAtom.id
 
 private def drFgExt (pl : LinkPlacement) (fgAbi : BitVec 64 → AbiSpec) : Arm64EnvCtx :=
-  { (Arm64EnvCtx.empty (drSymAddr pl) cliRatchetDoReserve_ccTable) with
+  { (Arm64EnvCtx.empty (drSymAddr pl) rustStdCallConvTable) with
     calls := fun s cId sp =>
-      s = 0 ∧ cId = 1 ∧ ∃ outPtr : BitVec 64,
-        sp = mkV4GprSpec 1 4 1 (gprPre (fgAbi outPtr)) (gprPost (fgAbi outPtr)) }
+      s = 0 ∧ cId = ccId_gpr 4 1 ∧ ∃ outPtr : BitVec 64,
+        sp = mkV4GprSpec (ccId_gpr 4 1) 4 1 (gprPre (fgAbi outPtr)) (gprPost (fgAbi outPtr)) }
 
 private theorem drFgExt_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {stackOf : SymId → Nat} {fgAbi : BitVec 64 → AbiSpec}
@@ -634,7 +544,7 @@ private theorem drFgExt_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     (hPre : ∀ outPtr rb, (fgAbi outPtr).pre (regsOfGpr (aapcs64GprVals 4 rb)) ⊢ (fgAbi outPtr).pre rb)
     (hPost : ∀ outPtr rb rb', (fgAbi outPtr).post rb rb' ⊢
       (fgAbi outPtr).post (regsOfGpr (aapcs64GprVals 4 rb)) (regsOfGpr (aapcs64GprVals 1 rb')))
-    (hCall : ∀ outPtr, AbiCallOk onExit (pl.atomAddr ratchetFinishGrowAtom.id) ctx (fgAbi outPtr)) :
+    (hCall : ∀ outPtr, AbiCallOk onExit (pl.atomAddr finishGrowB7Atom.id) ctx (fgAbi outPtr)) :
     Arm64ExtSound onExit ctx (drFgExt pl fgAbi) stackOf .sysv := by
   intro s cId cc sig sp hC hLook hSig
   rcases hC with ⟨rfl, rfl, outPtr, rfl⟩
@@ -643,66 +553,74 @@ private theorem drFgExt_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlace
   subst hcc
   have hsig : sig = CallSig.c 4 1 (stackOf 0) .sysv := Option.some.inj hSig.symm
   subst hsig
-  exact fnSpecAt_of_abiCallOk_gpr (ccId := 1) (nArgs := 4) (nRets := 1)
+  exact fnSpecAt_of_abiCallOk_gpr (ccId := ccId_gpr 4 1) (nArgs := 4) (nRets := 1)
     (hStack outPtr) (hPre outPtr) (hPost outPtr) (hCall outPtr)
 
 private theorem dr_prog_linked {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] {ext : Arm64EnvCtx} {stackOf : SymId → Nat}
+    {ctx : SepProp} [hPers : SepPersistent ctx] {ext : Arm64EnvCtx} {stackOf : SymId → Nat}
     (fgStack : Nat) (hno_ven : ∀ id off, pl.veneerAt id off = none)
-    (hCode : ctx ⊢ CodeAtomLoaded ratchetDoReserveAtom pl)
-    (hSymEq : ext.symAddr = drSymAddr pl) (hCcEq : ext.callConvs = cliRatchetDoReserve_ccTable)
+    (hCode : ctx ⊢ CodeAtomLoaded doReserveBaAtom pl)
+    (hSymEq : ext.symAddr = drSymAddr pl) (hCcEq : ext.callConvs = rustStdCallConvTable)
     (hExt : Arm64ExtSound onExit ctx ext stackOf .sysv)
-    (hS0 : stackOf 0 ≤ fgStack) (hS1 : stackOf 1 ≤ fgStack)
+    (hS0 : stackOf 0 ≤ fgStack)
     (hS2 : stackOf 2 = 64 + fgStack) :
     Arm64ProgLinked onExit ctx
       (MidProg.add MidProg.empty 2
-        { fn := cliRatchetDoReserve_l2, cc := 0,
-          abPred := ProofLib.Arm64.V4.FrameChunksAbLayout cliRatchetDoReserve_hints.frameSize
-            cliRatchetDoReserve_hints.chunks })
+        { fn := doReserveBa_l2, cc := ccId_gpr 3 0,
+          abPred := FrameChunksAbLayout doReserveBa_hints.frameSize doReserveBa_hints.chunks })
       ext stackOf .sysv := by
-  have hVen : ctx ⊢ AtomVeneersLoaded ratchetDoReserveAtom pl :=
+  have hVen : ctx ⊢ AtomVeneersLoaded doReserveBaAtom pl :=
     Entails.trans (by sep_cancel) (atomVeneersLoaded_of_noVeneers (hno_ven _))
   refine arm64ProgLinked_add (arm64ProgLinked_empty hExt) (by rw [hCcEq]; rfl) ?_
   intro envCtx _ _ _ hCalls
   rw [hSymEq, hS2]
-  refine cliRatchetDoReserve_lowerSoundWith onExit pl ctx envCtx fgStack
-    (fun d => stackOf d.sym) hCode hVen ?_ ?_
-  · intro d hd
-    simp only [cliRatchetDoReserve_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
-    rcases hd with rfl | rfl <;> dsimp only <;> assumption
-  · intro desc calleeCc sig spec hmem hLook hSig hCall
-    simp only [cliRatchetDoReserve_hints, List.mem_cons, List.not_mem_nil, or_false] at hmem
-    rw [← hCcEq] at hLook
-    rcases hmem with rfl | rfl
-    · dsimp only at hLook hSig hCall ⊢
-      have hFn := hCalls 0 1 calleeCc sig spec hLook hSig hCall
+  have hL1 := arm64AtomBridge_abiLowerSoundTermNoTpidrWith_noTls onExit doReserveBaAtom pl ctx
+    rustStdCallConvTable cc3_0 doReserveBa_hints doReserveBa_l1 envCtx fgStack
+    (fun d => stackOf d.sym) rfl (fun _ hl => hl) (by rfl_kernel) hCode hVen doReserveBa_cert1
+    (fun d hd => by
+      simp only [doReserveBa_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
+      rcases hd with rfl; exact hS0)
+    (fun desc calleeCc sig spec hmem hLook hSig hCall => by
+      simp only [doReserveBa_hints, List.mem_cons, List.not_mem_nil, or_false] at hmem
+      rcases hmem with rfl
+      rw [← hCcEq] at hLook
+      dsimp only at hLook hSig hCall ⊢
+      have hFn := hCalls 0 (ccId_gpr 4 1) calleeCc sig spec hLook hSig hCall
       rw [hSymEq] at hFn
-      exact ⟨rfl, by
-        convert hFn using 2
-        simp [AtomSep.ObjLink.LinkPlacement.resolveTarget,
-          AtomSep.ObjLink.LinkPlacement.targetBase, drSymAddr, ratchetFinishGrowAtom]; rfl⟩
-    · dsimp only at hLook hSig hCall ⊢
-      rw [resolveTarget_sym_zero]
-      have hFn := hCalls 1 2 calleeCc sig spec hLook hSig hCall
-      rw [hSymEq] at hFn; exact ⟨rfl, hFn⟩
+      refine ⟨rfl, ?_⟩
+      convert hFn using 2
+      simp only [AtomSep.ObjLink.LinkPlacement.resolveTarget,
+        AtomSep.ObjLink.LinkPlacement.targetBase, drSymAddr]
+      rw [show (BitVec.ofInt 64 0) = 0#64 from rfl, BitVec.add_zero, BitVec.add_zero]
+      rfl)
+    (fun _ hd => nomatch hd) (hIndCalls := fun _ _ _ _ hmem => nomatch hmem)
+  have hRef : ProofLib.V4.FnRefinesTerm arm64V4Arch .erased ctx
+      hPers doReserveBa_l2 doReserveBa_l1 :=
+    ProofLib.V4.L2.checkRaise_sound_term arm64V4Arch .erased ctx hPers
+      doReserveBa_l1 doReserveBa_l2 (ProofLib.V4.L2.L2Hints.canonical .erased)
+      (fun _ _ h => False.elim (List.not_mem_nil h))
+      (ProofLib.V4.L2.rawTableConsistent_empty arm64V4Arch) doReserveBa_cert2
+  exact ProofLib.Arm64.V4.Arm64AbiLowerSoundTermNoTpidrWith.of_refines (fnLo := doReserveBa_l1)
+    rfl Entails.rfl hRef hL1
 
-theorem ratchet_dr_fresh_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (selfPtr oldPtr : BitVec 64)
+private theorem dr_ba_fresh_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (selfPtr oldPtr : BitVec 64)
     (pa sa asn : Nat) (hno_ven : ∀ id off, pl.veneerAt id off = none)
-    (hcode : ctx ⊢ CodeAtomLoaded ratchetDoReserveAtom pl)
-    (hfg : ∀ outPtr, AbiCallOk onExit (pl.atomAddr ratchetFinishGrowAtom.id) ctx
-      (finishGrowU8FreshSpec m.Heap m.Block outPtr pa sa asn)) :
-    AbiCallOk onExit (pl.atomAddr ratchetDoReserveAtom.id) ctx
-      (specDoReserveFreshU8Spec m.Heap m.Block selfPtr oldPtr pa sa asn) := by
-  let fgAbi (outPtr : BitVec 64) := finishGrowU8FreshSpec m.Heap m.Block outPtr pa sa asn
-  let targetSpec := specDoReserveFreshU8Spec m.Heap m.Block selfPtr oldPtr pa sa asn
+    (hcode : ctx ⊢ CodeAtomLoaded doReserveBaAtom pl)
+    (hfg : ∀ outPtr, AbiCallOk onExit (pl.atomAddr finishGrowB7Atom.id) ctx
+      (finishGrowU8FreshSpec heap block outPtr pa sa asn)) :
+    AbiCallOk onExit (pl.atomAddr doReserveBaAtom.id) ctx
+      (specDoReserveFreshU8Spec heap block selfPtr oldPtr pa sa asn) := by
+  let fgAbi (outPtr : BitVec 64) := finishGrowU8FreshSpec heap block outPtr pa sa asn
+  let targetSpec := specDoReserveFreshU8Spec heap block selfPtr oldPtr pa sa asn
   let stackOf : SymId → Nat
-    | 0 => 32 + asn | 1 => 0 | _ => 96 + asn
+    | 0 => 32 + asn | _ => 96 + asn
   have hExt : Arm64ExtSound onExit ctx (drFgExt pl fgAbi) stackOf .sysv :=
     drFgExt_sound (fun _ => Nat.le_refl _) (fun _ _ => Entails.refl _) (fun _ _ _ => Entails.refl _) hfg
   have hLinked := dr_prog_linked (32 + asn) hno_ven hcode rfl rfl hExt
-    (Nat.le_refl _) (Nat.zero_le _) (show 96 + asn = 64 + (32 + asn) by omega)
-  refine abiCallOk_of_wpProgCall_gpr (sym := 2) (ccId := 0) (nArgs := 3) (nRets := 1) (tp := 0#64)
+    (Nat.le_refl _) (show 96 + asn = 64 + (32 + asn) by omega)
+  refine abiCallOk_of_wpProgCall_gpr (sym := 2) (ccId := ccId_gpr 3 0) (nArgs := 3) (nRets := 0) (tp := 0#64)
     hLinked rfl (Nat.le_refl _) (gprPre targetSpec) (gprPost targetSpec)
     (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) ?_
   intro xs hlen
@@ -718,25 +636,28 @@ theorem ratchet_dr_fresh_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
   have hcap_lt64 : newCap < 2 ^ 64 := by omega
   have hcap_tn : (BitVec.ofNat 64 newCap).toNat = newCap := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcap_lt64]
-  have hgrow := grow_cap_3arg_v5 (oldCap := 0) (x1 := x1) (x2 := x2) hcapMax
+  have hgrow := grow_cap_ba_v5 (oldCap := 0) (x1 := x1) (x2 := x2) hcapMax
+  have hgrow0 : (if (8#64 : BitVec 64).ult (if (0#64 : BitVec 64).ult (x2 + x1) = true then x2 + x1 else 0#64) = true then
+      if (0#64 : BitVec 64).ult (x2 + x1) = true then x2 + x1 else 0#64 else 8#64) =
+    BitVec.ofNat 64 newCap := by
+    simpa only [show (0#64 : BitVec 64) <<< 1 = 0#64 from rfl] using hgrow
   prog_inline; intro ab hab
   dsimp only [List.map]
-  refine alloca32_split fun hab32 => ?_
-  obtain ⟨hout_nz, hout_al, hout_bnd⟩ := ab_out_props hab hab32
+  refine alloca24_extract fun hout_bnd => ?_
+  obtain ⟨hout_nz, hout_al⟩ := ab_out_props hab
   prog_enter; prog_steps_block
   prog_branch_false by
     simp only [ProofLib.V4.evalOvfPred, ProofLib.V4.W.bits, decide_eq_false_iff_not]; omega
   prog_enter; prog_steps_block
   refine wpProgOps_call_ext_gpr1
-    (xs := [ab 0 + 8#64, 0#64, oldPtr, BitVec.ofNat 64 newCap])
-    (F := ptsToU64 selfPtr .full 0#64 ∗ ptsToU64 (selfPtr + 8#64) .full oldPtr ∗
-      ptsToUninit (ab 0) 8)
-    rfl ⟨rfl, rfl, ab 0 + 8#64, rfl⟩
+    (xs := [ab 0, 0#64, oldPtr, BitVec.ofNat 64 newCap])
+    (F := ptsToU64 selfPtr .full 0#64 ∗ ptsToU64 (selfPtr + 8#64) .full oldPtr)
+    rfl ⟨rfl, rfl, ab 0, rfl⟩
     (by
       simp only [ProofLib.V4.envGetList, ProofLib.V4.envGet, List.map]
-      simpa using congrArg (fun v => [ProofLib.V4.Val.int .w64 (ab 0 + 8#64),
+      simpa using congrArg (fun v => [ProofLib.V4.Val.int .w64 (ab 0),
         ProofLib.V4.Val.int .w64 0#64, ProofLib.V4.Val.int .w64 oldPtr,
-        ProofLib.V4.Val.int .w64 v]) hgrow)
+        ProofLib.V4.Val.int .w64 v]) hgrow0)
     rfl
     (by
       dsimp only [gprPre, fgAbi, finishGrowU8FreshSpec, regsOfGpr]
@@ -749,8 +670,6 @@ theorem ratchet_dr_fresh_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
   refine entails_exists_left fun newPtr => ?_
   refine entails_pure_left_pair fun ⟨hnp_ne, hnp_al, hnp_va, hnp_bnd⟩ => ?_
   rw [hcap_tn] at hnp_va hnp_bnd ⊢
-  rw [show (ab 0 + 8#64) + 8#64 = ab 0 + 16#64 by bv_omega,
-      show (ab 0 + 8#64) + 16#64 = ab 0 + 24#64 by bv_omega]
   prog_steps_block
   rw [show (if (8#64 : BitVec 64).ult (if (0#64 <<< 1).ult (x2 + x1) = true then x2 + x1 else 0#64 <<< 1) = true then
       if (0#64 <<< 1).ult (x2 + x1) = true then x2 + x1 else 0#64 <<< 1 else 8#64) =
@@ -763,24 +682,25 @@ theorem ratchet_dr_fresh_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
   simp only [ProofLib.V4.Val.encodeLE, ptsToU64]
   sep_frame
 
-theorem ratchet_dr_grow_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (selfPtr oldPtr : BitVec 64)
+private theorem dr_ba_grow_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (selfPtr oldPtr : BitVec 64)
     (oldCap : Nat) (bs : List (BitVec 8)) (pa sa rsn : Nat)
     (hno_ven : ∀ id off, pl.veneerAt id off = none)
-    (hcode : ctx ⊢ CodeAtomLoaded ratchetDoReserveAtom pl)
-    (hfg : ∀ outPtr, AbiCallOk onExit (pl.atomAddr ratchetFinishGrowAtom.id) ctx
-      (finishGrowU8ReallocSpec m.Heap m.Block outPtr oldPtr bs pa sa rsn)) :
-    AbiCallOk onExit (pl.atomAddr ratchetDoReserveAtom.id) ctx
-      (specDoReserveGrowU8Spec m.Heap m.Block selfPtr oldPtr oldCap bs pa sa rsn) := by
-  let fgAbi (outPtr : BitVec 64) := finishGrowU8ReallocSpec m.Heap m.Block outPtr oldPtr bs pa sa rsn
-  let targetSpec := specDoReserveGrowU8Spec m.Heap m.Block selfPtr oldPtr oldCap bs pa sa rsn
+    (hcode : ctx ⊢ CodeAtomLoaded doReserveBaAtom pl)
+    (hfg : ∀ outPtr, AbiCallOk onExit (pl.atomAddr finishGrowB7Atom.id) ctx
+      (finishGrowU8ReallocSpec heap block outPtr oldPtr bs pa sa rsn)) :
+    AbiCallOk onExit (pl.atomAddr doReserveBaAtom.id) ctx
+      (specDoReserveGrowU8Spec heap block selfPtr oldPtr oldCap bs pa sa rsn) := by
+  let fgAbi (outPtr : BitVec 64) := finishGrowU8ReallocSpec heap block outPtr oldPtr bs pa sa rsn
+  let targetSpec := specDoReserveGrowU8Spec heap block selfPtr oldPtr oldCap bs pa sa rsn
   let stackOf : SymId → Nat
-    | 0 => 32 + rsn | 1 => 0 | _ => 96 + rsn
+    | 0 => 32 + rsn | _ => 96 + rsn
   have hExt : Arm64ExtSound onExit ctx (drFgExt pl fgAbi) stackOf .sysv :=
     drFgExt_sound (fun _ => Nat.le_refl _) (fun _ _ => Entails.refl _) (fun _ _ _ => Entails.refl _) hfg
   have hLinked := dr_prog_linked (32 + rsn) hno_ven hcode rfl rfl hExt
-    (Nat.le_refl _) (Nat.zero_le _) (show 96 + rsn = 64 + (32 + rsn) by omega)
-  refine abiCallOk_of_wpProgCall_gpr (sym := 2) (ccId := 0) (nArgs := 3) (nRets := 1) (tp := 0#64)
+    (Nat.le_refl _) (show 96 + rsn = 64 + (32 + rsn) by omega)
+  refine abiCallOk_of_wpProgCall_gpr (sym := 2) (ccId := ccId_gpr 3 0) (nArgs := 3) (nRets := 0) (tp := 0#64)
     hLinked rfl (Nat.le_refl _) (gprPre targetSpec) (gprPost targetSpec)
     (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) ?_
   intro xs hlen
@@ -802,23 +722,22 @@ theorem ratchet_dr_grow_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcap_lt64]
   have hold_bv_ne : BitVec.ofNat 64 oldCap ≠ 0#64 := by
     intro h; have ht := congrArg BitVec.toNat h; rw [hold_tn] at ht; change oldCap = 0 at ht; omega
-  have hgrow := grow_cap_3arg_v5 (oldCap := oldCap) (x1 := x1) (x2 := x2) hcapMax
+  have hgrow := grow_cap_ba_v5 (oldCap := oldCap) (x1 := x1) (x2 := x2) hcapMax
   prog_inline; intro ab hab
   dsimp only [List.map]
-  refine alloca32_split fun hab32 => ?_
-  obtain ⟨hout_nz, hout_al, hout_bnd⟩ := ab_out_props hab hab32
+  refine alloca24_extract fun hout_bnd => ?_
+  obtain ⟨hout_nz, hout_al⟩ := ab_out_props hab
   prog_enter; prog_steps_block
   prog_branch_false by
     simp only [ProofLib.V4.evalOvfPred, ProofLib.V4.W.bits, decide_eq_false_iff_not]; omega
   prog_enter; prog_steps_block
   refine wpProgOps_call_ext_gpr1
-    (xs := [ab 0 + 8#64, BitVec.ofNat 64 oldCap, oldPtr, BitVec.ofNat 64 newCap])
-    (F := ptsToU64 selfPtr .full (BitVec.ofNat 64 oldCap) ∗ ptsToU64 (selfPtr + 8#64) .full oldPtr ∗
-      ptsToUninit (ab 0) 8)
-    rfl ⟨rfl, rfl, ab 0 + 8#64, rfl⟩
+    (xs := [ab 0, BitVec.ofNat 64 oldCap, oldPtr, BitVec.ofNat 64 newCap])
+    (F := ptsToU64 selfPtr .full (BitVec.ofNat 64 oldCap) ∗ ptsToU64 (selfPtr + 8#64) .full oldPtr)
+    rfl ⟨rfl, rfl, ab 0, rfl⟩
     (by
       simp only [ProofLib.V4.envGetList, ProofLib.V4.envGet, List.map]
-      simpa using congrArg (fun v => [ProofLib.V4.Val.int .w64 (ab 0 + 8#64),
+      simpa using congrArg (fun v => [ProofLib.V4.Val.int .w64 (ab 0),
         ProofLib.V4.Val.int .w64 (BitVec.ofNat 64 oldCap), ProofLib.V4.Val.int .w64 oldPtr,
         ProofLib.V4.Val.int .w64 v]) hgrow)
     rfl
@@ -835,8 +754,6 @@ theorem ratchet_dr_grow_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
   refine entails_pure_left_pair fun ⟨hnp_ne, hnp_al, hnp_va, hnp_bnd⟩ => ?_
   rw [hcap_tn] at hnp_va hnp_bnd ⊢
   rw [hold_tn]
-  rw [show (ab 0 + 8#64) + 8#64 = ab 0 + 16#64 by bv_omega,
-      show (ab 0 + 8#64) + 16#64 = ab 0 + 24#64 by bv_omega]
   prog_steps_block
   rw [show (if (8#64 : BitVec 64).ult (if (BitVec.ofNat 64 oldCap <<< 1).ult (x2 + x1) = true then x2 + x1
         else BitVec.ofNat 64 oldCap <<< 1) = true then
@@ -851,17 +768,96 @@ theorem ratchet_dr_grow_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
   simp only [ProofLib.V4.Val.encodeLE, ptsToU64]
   sep_frame
 
-private def runtimeDrRemap : PlRemap where
-  atoms := [
-    (ratchetDoReserveAtom.id, .atom runtimeDoReserveAtom.id 0),
-    (ratchetFinishGrowAtom.id, .atom runtimeFinishGrowAtom.id 0)
-  ]
+private def drTwinIdMap (drId fgId : AtomId) (id : AtomId) : AtomId :=
+  if id == doReserveBaAtom.id then drId
+  else if id == finishGrowB7Atom.id then fgId
+  else id
 
-private def handshakeDrRemap : PlRemap where
-  atoms := [
-    (ratchetDoReserveAtom.id, .atom handshakeDoReserveAtom.id 0),
-    (ratchetFinishGrowAtom.id, .atom handshakeFinishGrowAtom.id 0)
-  ]
+private abbrev drTwinPl (drId fgId : AtomId) (pl : LinkPlacement) : LinkPlacement :=
+  pullPlacement0 pl (drTwinIdMap drId fgId) id
+
+private theorem drTwinPl_addr_dr (drId fgId : AtomId) (pl : LinkPlacement) :
+    (drTwinPl drId fgId pl).atomAddr doReserveBaAtom.id = pl.atomAddr drId := by
+  simp [drTwinPl, pullPlacement0, drTwinIdMap]
+
+private theorem drTwinPl_addr_fg (drId fgId : AtomId) (pl : LinkPlacement) :
+    (drTwinPl drId fgId pl).atomAddr finishGrowB7Atom.id = pl.atomAddr fgId := by
+  have hne : finishGrowB7Atom.id ≠ doReserveBaAtom.id := by decide
+  simp [drTwinPl, pullPlacement0, drTwinIdMap, hne]
+
+private theorem dr_fresh_of_retag {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {drAtom fgAtom : CodeAtom}
+    (hretag : CodeAtomLoaded drAtom pl ⊢
+      CodeAtomLoaded doReserveBaAtom (drTwinPl drAtom.id fgAtom.id pl))
+    (m : MallocngIface onExit pl) (selfPtr oldPtr : BitVec 64) (pa sa asn : Nat)
+    (hno_ven : ∀ id off, pl.veneerAt id off = none)
+    (hcode : ctx ⊢ CodeAtomLoaded drAtom pl)
+    (hfg : ∀ outPtr, AbiCallOk onExit (pl.atomAddr fgAtom.id) ctx
+      (finishGrowU8FreshSpec m.Heap m.Block outPtr pa sa asn)) :
+    AbiCallOk onExit (pl.atomAddr drAtom.id) ctx
+      (specDoReserveFreshU8Spec m.Heap m.Block selfPtr oldPtr pa sa asn) := by
+  have hbase := dr_ba_fresh_ok (pl := drTwinPl drAtom.id fgAtom.id pl)
+    m.Heap m.Block selfPtr oldPtr pa sa asn
+    (fun id off => hno_ven _ off) (Entails.trans hcode hretag)
+    (fun outPtr => by rw [drTwinPl_addr_fg]; exact hfg outPtr)
+  rwa [drTwinPl_addr_dr] at hbase
+
+private theorem dr_grow_of_retag {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {drAtom fgAtom : CodeAtom}
+    (hretag : CodeAtomLoaded drAtom pl ⊢
+      CodeAtomLoaded doReserveBaAtom (drTwinPl drAtom.id fgAtom.id pl))
+    (m : MallocngIface onExit pl) (selfPtr oldPtr : BitVec 64)
+    (oldCap : Nat) (bs : List (BitVec 8)) (pa sa rsn : Nat)
+    (hno_ven : ∀ id off, pl.veneerAt id off = none)
+    (hcode : ctx ⊢ CodeAtomLoaded drAtom pl)
+    (hfg : ∀ outPtr, AbiCallOk onExit (pl.atomAddr fgAtom.id) ctx
+      (finishGrowU8ReallocSpec m.Heap m.Block outPtr oldPtr bs pa sa rsn)) :
+    AbiCallOk onExit (pl.atomAddr drAtom.id) ctx
+      (specDoReserveGrowU8Spec m.Heap m.Block selfPtr oldPtr oldCap bs pa sa rsn) := by
+  have hbase := dr_ba_grow_ok (pl := drTwinPl drAtom.id fgAtom.id pl)
+    m.Heap m.Block selfPtr oldPtr oldCap bs pa sa rsn
+    (fun id off => hno_ven _ off) (Entails.trans hcode hretag)
+    (fun outPtr => by rw [drTwinPl_addr_fg]; exact hfg outPtr)
+  rwa [drTwinPl_addr_dr] at hbase
+
+private theorem ratchet_dr_retag (pl : LinkPlacement) :
+    CodeAtomLoaded ratchetDoReserveAtom pl ⊢
+      CodeAtomLoaded doReserveBaAtom (drTwinPl ratchetDoReserveAtom.id ratchetFinishGrowAtom.id pl) :=
+  CodeAtomLoaded.retag0 (idMap := drTwinIdMap ratchetDoReserveAtom.id ratchetFinishGrowAtom.id)
+    (symMap := id) (by rfl_kernel) (by rfl_kernel) (by rfl_kernel) (by rfl_kernel) (by rfl_kernel)
+
+private theorem runtime_dr_retag (pl : LinkPlacement) :
+    CodeAtomLoaded runtimeDoReserveAtom pl ⊢
+      CodeAtomLoaded doReserveBaAtom (drTwinPl runtimeDoReserveAtom.id runtimeFinishGrowAtom.id pl) :=
+  CodeAtomLoaded.retag0 (idMap := drTwinIdMap runtimeDoReserveAtom.id runtimeFinishGrowAtom.id)
+    (symMap := id) (by rfl_kernel) (by rfl_kernel) (by rfl_kernel) (by rfl_kernel) (by rfl_kernel)
+
+private theorem handshake_dr_retag (pl : LinkPlacement) :
+    CodeAtomLoaded handshakeDoReserveAtom pl ⊢
+      CodeAtomLoaded doReserveBaAtom (drTwinPl handshakeDoReserveAtom.id handshakeFinishGrowAtom.id pl) :=
+  CodeAtomLoaded.retag0 (idMap := drTwinIdMap handshakeDoReserveAtom.id handshakeFinishGrowAtom.id)
+    (symMap := id) (by rfl_kernel) (by rfl_kernel) (by rfl_kernel) (by rfl_kernel) (by rfl_kernel)
+
+theorem ratchet_dr_fresh_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (selfPtr oldPtr : BitVec 64)
+    (pa sa asn : Nat) (hno_ven : ∀ id off, pl.veneerAt id off = none)
+    (hcode : ctx ⊢ CodeAtomLoaded ratchetDoReserveAtom pl)
+    (hfg : ∀ outPtr, AbiCallOk onExit (pl.atomAddr ratchetFinishGrowAtom.id) ctx
+      (finishGrowU8FreshSpec m.Heap m.Block outPtr pa sa asn)) :
+    AbiCallOk onExit (pl.atomAddr ratchetDoReserveAtom.id) ctx
+      (specDoReserveFreshU8Spec m.Heap m.Block selfPtr oldPtr pa sa asn) :=
+  dr_fresh_of_retag (ratchet_dr_retag pl) m selfPtr oldPtr pa sa asn hno_ven hcode hfg
+
+theorem ratchet_dr_grow_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (selfPtr oldPtr : BitVec 64)
+    (oldCap : Nat) (bs : List (BitVec 8)) (pa sa rsn : Nat)
+    (hno_ven : ∀ id off, pl.veneerAt id off = none)
+    (hcode : ctx ⊢ CodeAtomLoaded ratchetDoReserveAtom pl)
+    (hfg : ∀ outPtr, AbiCallOk onExit (pl.atomAddr ratchetFinishGrowAtom.id) ctx
+      (finishGrowU8ReallocSpec m.Heap m.Block outPtr oldPtr bs pa sa rsn)) :
+    AbiCallOk onExit (pl.atomAddr ratchetDoReserveAtom.id) ctx
+      (specDoReserveGrowU8Spec m.Heap m.Block selfPtr oldPtr oldCap bs pa sa rsn) :=
+  dr_grow_of_retag (ratchet_dr_retag pl) m selfPtr oldPtr oldCap bs pa sa rsn hno_ven hcode hfg
 
 theorem runtime_dr_fresh_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (selfPtr oldPtr : BitVec 64)
@@ -871,15 +867,7 @@ theorem runtime_dr_fresh_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
       (finishGrowU8FreshSpec m.Heap m.Block outPtr pa sa asn)) :
     AbiCallOk onExit (pl.atomAddr runtimeDoReserveAtom.id) ctx
       (specDoReserveFreshU8Spec m.Heap m.Block selfPtr oldPtr pa sa asn) :=
-  abiCallOk_of_twin_entry (m := runtimeDrRemap) (aSrc := runtimeDoReserveAtom)
-    (aDst := ratchetDoReserveAtom) (by rfl_kernel)
-    (ratchet_dr_fresh_ok (pl := runtimeDrRemap.apply pl) (runtimeDrRemap.liftMallocng m)
-      selfPtr oldPtr pa sa asn (runtimeDrRemap.apply_no_veneers hno_ven)
-      (ctx_codeAtomLoaded_of_checkTwin hcode (by rfl_kernel))
-      (fun outPtr => by
-        rw [runtimeDrRemap.apply_atomAddr_of_lookup pl _ (t := .atom runtimeFinishGrowAtom.id 0) (by rfl_kernel)]
-        simp only [AtomSep.ObjLink.LinkPlacement.targetBase, BitVec.add_zero]
-        exact hfg outPtr))
+  dr_fresh_of_retag (runtime_dr_retag pl) m selfPtr oldPtr pa sa asn hno_ven hcode hfg
 
 theorem runtime_dr_grow_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (selfPtr oldPtr : BitVec 64)
@@ -890,15 +878,7 @@ theorem runtime_dr_grow_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
       (finishGrowU8ReallocSpec m.Heap m.Block outPtr oldPtr bs pa sa rsn)) :
     AbiCallOk onExit (pl.atomAddr runtimeDoReserveAtom.id) ctx
       (specDoReserveGrowU8Spec m.Heap m.Block selfPtr oldPtr oldCap bs pa sa rsn) :=
-  abiCallOk_of_twin_entry (m := runtimeDrRemap) (aSrc := runtimeDoReserveAtom)
-    (aDst := ratchetDoReserveAtom) (by rfl_kernel)
-    (ratchet_dr_grow_ok (pl := runtimeDrRemap.apply pl) (runtimeDrRemap.liftMallocng m)
-      selfPtr oldPtr oldCap bs pa sa rsn (runtimeDrRemap.apply_no_veneers hno_ven)
-      (ctx_codeAtomLoaded_of_checkTwin hcode (by rfl_kernel))
-      (fun outPtr => by
-        rw [runtimeDrRemap.apply_atomAddr_of_lookup pl _ (t := .atom runtimeFinishGrowAtom.id 0) (by rfl_kernel)]
-        simp only [AtomSep.ObjLink.LinkPlacement.targetBase, BitVec.add_zero]
-        exact hfg outPtr))
+  dr_grow_of_retag (runtime_dr_retag pl) m selfPtr oldPtr oldCap bs pa sa rsn hno_ven hcode hfg
 
 theorem handshake_dr_fresh_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (selfPtr oldPtr : BitVec 64)
@@ -908,15 +888,7 @@ theorem handshake_dr_fresh_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       (finishGrowU8FreshSpec m.Heap m.Block outPtr pa sa asn)) :
     AbiCallOk onExit (pl.atomAddr handshakeDoReserveAtom.id) ctx
       (specDoReserveFreshU8Spec m.Heap m.Block selfPtr oldPtr pa sa asn) :=
-  abiCallOk_of_twin_entry (m := handshakeDrRemap) (aSrc := handshakeDoReserveAtom)
-    (aDst := ratchetDoReserveAtom) (by rfl_kernel)
-    (ratchet_dr_fresh_ok (pl := handshakeDrRemap.apply pl) (handshakeDrRemap.liftMallocng m)
-      selfPtr oldPtr pa sa asn (handshakeDrRemap.apply_no_veneers hno_ven)
-      (ctx_codeAtomLoaded_of_checkTwin hcode (by rfl_kernel))
-      (fun outPtr => by
-        rw [handshakeDrRemap.apply_atomAddr_of_lookup pl _ (t := .atom handshakeFinishGrowAtom.id 0) (by rfl_kernel)]
-        simp only [AtomSep.ObjLink.LinkPlacement.targetBase, BitVec.add_zero]
-        exact hfg outPtr))
+  dr_fresh_of_retag (handshake_dr_retag pl) m selfPtr oldPtr pa sa asn hno_ven hcode hfg
 
 theorem handshake_dr_grow_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (selfPtr oldPtr : BitVec 64)
@@ -927,14 +899,6 @@ theorem handshake_dr_grow_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
       (finishGrowU8ReallocSpec m.Heap m.Block outPtr oldPtr bs pa sa rsn)) :
     AbiCallOk onExit (pl.atomAddr handshakeDoReserveAtom.id) ctx
       (specDoReserveGrowU8Spec m.Heap m.Block selfPtr oldPtr oldCap bs pa sa rsn) :=
-  abiCallOk_of_twin_entry (m := handshakeDrRemap) (aSrc := handshakeDoReserveAtom)
-    (aDst := ratchetDoReserveAtom) (by rfl_kernel)
-    (ratchet_dr_grow_ok (pl := handshakeDrRemap.apply pl) (handshakeDrRemap.liftMallocng m)
-      selfPtr oldPtr oldCap bs pa sa rsn (handshakeDrRemap.apply_no_veneers hno_ven)
-      (ctx_codeAtomLoaded_of_checkTwin hcode (by rfl_kernel))
-      (fun outPtr => by
-        rw [handshakeDrRemap.apply_atomAddr_of_lookup pl _ (t := .atom handshakeFinishGrowAtom.id 0) (by rfl_kernel)]
-        simp only [AtomSep.ObjLink.LinkPlacement.targetBase, BitVec.add_zero]
-        exact hfg outPtr))
+  dr_grow_of_retag (handshake_dr_retag pl) m selfPtr oldPtr oldCap bs pa sa rsn hno_ven hcode hfg
 
 end LibsignalBinary.Proofs.Cli.LinkExtProtocol2a1

@@ -22,6 +22,7 @@ import LibsignalBinary.Proofs.Cli.ExtDepsStoresSpecs
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3a2
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3b1
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `message_decrypt_prekey` Stage B Store Tail Part 2a: `save_identity` (`Cli.HandshakeDecryptPrekey3b2a`)
@@ -38,6 +39,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3b2a
 
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64 (FsTree word32OfBytesLE word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
 open LibsignalBinary.Proofs.Runtime.Defs (openatCap)

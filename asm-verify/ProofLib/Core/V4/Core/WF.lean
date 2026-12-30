@@ -265,6 +265,11 @@ theorem checkOpWf_opResultTys
       split at hWf
       · cases hWf; exact ⟨[w.toTy], rfl, rfl⟩
       · cases hWf
+  | loadExcl w ord addr =>
+      simp only [checkOpWf] at hWf
+      split at hWf
+      · cases hWf; exact ⟨[w.toTy], rfl, rfl⟩
+      · cases hWf
   | storeExcl w ord addr val =>
       simp only [checkOpWf] at hWf
       split at hWf

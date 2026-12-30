@@ -1142,7 +1142,7 @@ theorem optOpt64Bridge_abiCallOk_to_subroutine_ok
             ⌜if x = 0#64 then rb'.x0 = 2#64 else rb'.x0 = 1#64 ∧ rb'.x1 = x⌝ }) :
     Specs.Dsl.subroutine_ok codeLoaded entry optOpt64BridgeSpec := by
   refine abiCallOk_to_subroutine_ok hfrozen hctx ?_
-  intro x s0 h_pre _haapcs hwf _hcode hpre_dsl hm_pre
+  intro x s0 h_pre haapcs hwf _hcode hpre_dsl hm_pre
   dsimp only [optOpt64BridgeSpec, Specs.Dsl.SepProp.holds, Specs.Dsl.SepProp.pure] at hpre_dsl
   rcases hpre_dsl with ⟨rfl, hx0⟩
   have hpre_at : GroundHoldsAt s0 (toGroundHeap Specs.Dsl.Heap.empty)
@@ -1154,7 +1154,8 @@ theorem optOpt64Bridge_abiCallOk_to_subroutine_ok
         cases hrl : s0.os.rlimits with
         | mk a d f => rw [hrl] at hr; rcases hr with ⟨rfl, rfl, rfl⟩; rfl⟩
     refine (GroundHoldsExact.to_holdsAt hwf.1 hsig_s0
-      ((toGroundHeap_matches_iff _ _).mpr hm_pre) GroundHoldsExact.emp hwf.2.2.2).entails ?_
+      ((toGroundHeap_matches_iff _ _).mpr hm_pre) GroundHoldsExact.emp hwf.2.2.2
+      (aapcsEntry_pendingMovprfx haapcs)).entails ?_
     rw [stackBelow_zero, emp_sepConj]
     exact pure_intro hx0
   refine ⟨0,
@@ -1216,13 +1217,14 @@ theorem anonRange_rejects_nonAnon_meta (s : State) (addr : BitVec 64)
     ¬ Specs.Dsl.Satisfies
         (toDslAtOomEnv s.os s.tpidrEl0 (fun a => s.mem.metaAnon a) (anonRange addr 1)) s.mem := by
   rintro ⟨h, hholds, hm⟩
-  have hat : GroundHoldsAtOom s (toGroundHeap h) (anonRange addr 1) :=
-    toDslAtOomEnv_to_holdsAtOom hwf hm hholds
+  let s' : State := { s with sve := { s.sve with pendingMovprfx := none } }
+  have hat : GroundHoldsAtOom s' (toGroundHeap h) (anonRange addr 1) :=
+    toDslAtOomEnv_to_holdsAtOom (s := s') hwf hm hholds rfl
   have hsound := (GroundHoldsAtOom.anonRange_sound hat).2 0 (by omega)
   simp only [BitVec.add_zero] at hsound
-  have hperm : (s.mem.perm addr).mapped = true := by simp [Mem.perm, hnonAnon, Option.mapped]
+  have hperm : (s'.mem.perm addr).mapped = true := by simp [s', Mem.perm, hnonAnon, Option.mapped]
   have hisAnon := hsound hperm
-  simp [Mem.isAnon, hnonAnon] at hisAnon
+  simp [s', Mem.isAnon, hnonAnon] at hisAnon
 
 -- `ElfLib.initialEnvWitnessStrong` and `ElfLib.normalReturnWitness` compose cleanly with
 -- `AllocIfaceFor.env` and `TlsIfaceFor.env`, while rejecting vacuous OOM-only executions.
@@ -1409,6 +1411,7 @@ theorem sysMmap_oom_preserves_ground_frame (s0 : State) (h_frame : GroundHeap)
     (hpre : GroundHoldsAtOom s0 GroundHeap.empty (oomAllowed ∗ vaSlots 1))
     (hnr : s0.readReg64 .x8 = SYS_MMAP)
     (hlen : 0 < (s0.readReg64 .x1).toNat)
+    (hlen_le : (s0.readReg64 .x1).toNat ≤ 2 ^ 64 - PAGE_SIZE)
     (hprot : s0.readReg64 .x2 = MMAP_PROT_RW)
     (hflags : s0.readReg64 .x3 = MMAP_FLAGS_PRIVATE_ANON)
     (hoff0 : s0.readReg64 .x5 = 0#64) :
@@ -1440,7 +1443,7 @@ theorem sysMmap_oom_preserves_ground_frame (s0 : State) (h_frame : GroundHeap)
           regsOwn (MachineRegs.ofState s0) ∗ (oomAllowed ∗ vaSlots 1))
         (fun pc' => ∃ₛ rb', ⌜pc' = s0.pc + 4#64⌝ ∗ regsOwn rb' ∗ AtomSep.emp) := by
     have hstep := Reaches.step_sys_mmap_anon_rw_oom (onExit := fun _ => False) (pc := s0.pc)
-      (rb := MachineRegs.ofState s0) halign hnr hlen hprot (Or.inl hflags) hoff0
+      (rb := MachineRegs.ofState s0) halign hnr hlen hlen_le hprot (Or.inl hflags) hoff0
     refine Reaches.mono_post (fun pc' => ?_) hstep
     refine pure_sepConj_elim_left fun hpc' => ?_
     refine sepExists_elim fun base => ?_
@@ -1484,6 +1487,209 @@ theorem sysMmap_oom_preserves_ground_frame (s0 : State) (h_frame : GroundHeap)
       · exact .here (Or.inr ⟨hrun', hpc', GroundHeap.matches_union_right hd' hm'⟩)
     | step hr' hp _ ih => exact .step hr' hp ih
   exact hmono s0 hreach
+
+/-! ### Regression Tests for `heapEnvVm`, `toDslAtOomEnvVm`, and `SepAllocEnvVm` (`mappedPageRange`) -/
+
+-- Backwards compatibility: `AllocIfaceFor` struct literals specifying only `heapEnvAnon`
+-- (omitting `heapEnvVm`) still elaborate unchanged and reduce definitionally to `heapEnvAnon`.
+private def legacyAnonAllocIface
+    (P : LinuxOsState → BitVec 64 → (BitVec 64 → Bool) → Specs.Dsl.SepProp) :
+    AllocIfaceFor LinuxOsState where
+  heapEnvAnon := P
+  block := fun _ _ _ => Specs.Dsl.emp
+
+example (P : LinuxOsState → BitVec 64 → (BitVec 64 → Bool) → Specs.Dsl.SepProp) (s : State) :
+    (legacyAnonAllocIface P).env s = P s.os s.tpidrEl0 s.mem.metaAnon := rfl
+
+-- `(m.perm a).mapped` distinguishes mapped and unmapped bytes and is invariant under `Mem.write8`.
+example (addr : BitVec 64) :
+    let m : Memory :=
+      { cells := fun a => if a = addr then some (some (Perm.rw, { anon := true }), 0#8) else none }
+    (m.perm addr).mapped = true ∧
+    (m.perm (addr + 1#64)).mapped = false ∧
+    ((m.write8 addr 0x42#8).perm addr).mapped = true ∧
+    ((m.write8 addr 0x42#8).perm (addr + 1#64)).mapped = false := by
+  have hne : addr + 1#64 ≠ addr := by bv_omega
+  refine ⟨by simp [Mem.perm, Option.mapped], by simp [Mem.perm, hne, Option.mapped], ?_, ?_⟩
+  · rw [mem_write8_mapped]; simp [Mem.perm, Option.mapped]
+  · rw [mem_write8_mapped]; simp [Mem.perm, hne, Option.mapped]
+
+-- Soundness of `AllocIfaceFor.heapEnvVm` + `toDslAtOomEnvVm` against the unmapped interior-page
+-- collision trap (issue #2710): even when a caller drops its frame (`R = emp`) leaving an interior
+-- page `basePage + 1` of a multi-page (`stride > 4080`) group unobserved in `h_env`, a state where
+-- any byte on `basePage + 1` is unmapped cannot satisfy `toDslAtOomEnvVm ... (mappedPageRange basePage 3)`.
+theorem mappedPageRange_rejects_unmapped_interior_page (s : State) (basePage off : Nat)
+    (hoff : off < 4096)
+    (hunmapped : s.mem.perm (BitVec.ofNat 64 ((basePage + 1) * 4096 + off)) = none)
+    (hwf : Specs.Dsl.WellFormedEntry s) :
+    ¬ Specs.Dsl.Satisfies
+        (toDslAtOomEnvVm s.os s.tpidrEl0 (fun a => s.mem.metaAnon a)
+          (fun a => (s.mem.perm a).mapped) (mappedPageRange basePage 3)) s.mem := by
+  rintro ⟨h, hholds, hm⟩
+  let s' : State := { s with sve := { s.sve with pendingMovprfx := none } }
+  have hat : GroundHoldsAtOom s' (toGroundHeap h) (mappedPageRange basePage 3) :=
+    toDslAtOomEnvVm_to_holdsAtOom (s := s') hwf hm hholds rfl
+  have hsound :=
+    (GroundHoldsAtOom.mappedPageRange_sound hat (basePage + 1) (by omega) (by omega)).2 off hoff
+  change (s.mem.perm (BitVec.ofNat 64 ((basePage + 1) * 4096 + off))).mapped = true at hsound
+  rw [hunmapped] at hsound
+  cases hsound
+
+-- `SepAllocEnvVm` automatic typeclass synthesis across all allocator-environment primitives PLUS
+-- `mappedPageTok` and `mappedPageRange`, plus `SepAllocEnvVm.of_anyVa_vaSlots1`.
+example (b0 b1 tp addr u g l a : BitVec 64) (γ γ2 : GName) (pg : Nat)
+    (m : Nat → Option (List (BitVec 8))) (flag : Bool) (vg : VaGranularity) :
+    SepAllocEnvVm
+      (oomAllowed ∗
+       brkOwn b0 b1 ∗
+       tpidrOwn .discarded tp ∗
+       ptsToU32 (tp - 0xa4#64) .full 0#32 ∗
+       ptsTo addr .full [1#8] ∗
+       ptsTo addr .discarded [2#8] ∗
+       ptsToUninit u 8 ∗
+       protNoneRange g 4096 ∗
+       ptsToLazyFree l 4096 ∗
+       anonRange a 12288 ∗
+       mappedPageTok pg ∗
+       mappedPageRange (pg + 1) 3 ∗
+       physMem 0 ∗
+       vaSlots 4 ∗
+       vmaToken a 12288 ∗
+       ghostNatMapAuth γ m ∗
+       ghostNatMapFrag γ 0 .full [] ∗
+       ghostDfracBytes γ2 .discarded [0#8]) ∧
+    SepAllocEnvVm
+      ((if flag then vaSlotsAt vg 2 else AtomSep.emp) ∗ mappedPageRange pg 3 ∗ vaSlots 1) := by
+  refine ⟨inferInstance, ?_⟩
+  haveI : SepAllocEnvVmAnyVa
+      ((if flag then vaSlotsAt vg 2 else AtomSep.emp) ∗ mappedPageRange pg 3 ∗ vaSlots 1) :=
+    inferInstance
+  exact SepAllocEnvVm.of_anyVa_vaSlots1 (Entails.trans (sepConj_elim_right _ _) (sepConj_elim_right _ _))
+
+-- End-to-end `abiCallOk_to_subroutine_ok_oom` on an `oom_when True` `rust_spec` with
+-- `AllocIfaceFor.heapEnvVm` backed by `toDslAtOomEnvVm` carrying `mappedPageRange` over a 3-page
+-- (`12 KiB`) group, using `toDslAtOomEnvVm_to_holdsAtOom` and `holdsAtOom_to_toDslAtOomEnvVm`.
+private def testOomVmAlloc (p : BitVec 64) : AllocIfaceFor LinuxOsState where
+  heapEnvVm := fun os tp anonOk mappedOk =>
+    toDslAtOomEnvVm os tp anonOk mappedOk
+      (oomAllowed ∗ anonRange p 12288 ∗ mappedPageRange (p.toNat / PAGE_SIZE) 3 ∗ vaSlots 1)
+  block := fun _ _ _ => Specs.Dsl.emp
+
+rust_spec oomVmAllocBridgeSpec (p : BitVec 64) fn% (dst : ptr, v : u64) where
+  oom_when True
+  requires (testOomVmAlloc p).env s0 ∗ (dst ↦₆₄ 0#64)
+  ensures  (testOomVmAlloc p).env sf ∗ (dst ↦₆₄ v)
+
+theorem oomVmAllocBridge_abiCallOk_to_subroutine_ok_oom (p : BitVec 64)
+    {codeLoaded : Memory → Prop} {entry : BitVec 64}
+    {frozenDom : BitVec 64 → Bool} {ctx : AtomSep.SepProp}
+    (hfrozen : ∀ m, codeLoaded m → ∀ a, frozenDom a = true →
+      (m.perm a = some Perm.rx ∨ m.perm a = some Perm.ro) ∧ m.isLazyFree a = false)
+    (hctx : ∀ m, codeLoaded m → memPool m frozenDom ⊢ |==> ctx)
+    (habi : ∀ dst v : BitVec 64,
+      AbiCallOk (fun _ => False) entry ctx
+        { stackNeed := 0
+          pre := fun rb =>
+            ⌜rb.x0 = dst ∧ rb.x1 = v⌝ ∗
+            (ptsToU64 dst .full 0#64 ∗
+              (oomAllowed ∗ anonRange p 12288 ∗ mappedPageRange (p.toNat / PAGE_SIZE) 3 ∗ vaSlots 1))
+          post := fun _ _ =>
+            ptsToU64 dst .full v ∗
+              (oomAllowed ∗ anonRange p 12288 ∗ mappedPageRange (p.toNat / PAGE_SIZE) 3 ∗ vaSlots 1) }) :
+    Specs.Dsl.subroutine_ok codeLoaded entry (oomVmAllocBridgeSpec p) := by
+  refine abiCallOk_to_subroutine_ok_oom hfrozen hctx
+    (hoom := fun _ _ _ _ => ⟨rfl, trivial⟩) ?_
+  intro ⟨dst, v⟩ s0 h_pre _haapcs hwf _hcode hpre_dsl hm_pre
+  rcases hpre_dsl with ⟨h_pure, h_sp, hd_p, rfl, ⟨rfl, hx0, hx1⟩, ⟨h_env, h_dst, hd_ed, rfl, henv_dsl, hdst_dsl⟩⟩
+  have hm_sp : (h_env.union h_dst).Matches s0.mem := by
+    have : Specs.Dsl.Heap.empty.union (h_env.union h_dst) = h_env.union h_dst := rfl
+    rwa [this] at hm_pre
+  have hd_ed_g : (toGroundHeap h_env).Disjoint (toGroundHeap h_dst) :=
+    (toGroundHeap_disjoint_iff h_env h_dst).mpr hd_ed
+  have hm_ed_g : ((toGroundHeap h_env).union (toGroundHeap h_dst)).Matches s0.mem := by
+    rw [← toGroundHeap_union]; exact (toGroundHeap_matches_iff _ _).mpr hm_sp
+  have hm_env : h_env.Matches s0.mem :=
+    (toGroundHeap_matches_iff _ _).mp (GroundHeap.matches_union_left hd_ed_g hm_ed_g)
+  have hm_dst : h_dst.Matches s0.mem :=
+    (toGroundHeap_matches_iff _ _).mp (GroundHeap.matches_union_right hd_ed_g hm_ed_g)
+  have henv_at : GroundHoldsAtOom s0 (toGroundHeap h_env)
+      (oomAllowed ∗ anonRange p 12288 ∗ mappedPageRange (p.toNat / PAGE_SIZE) 3 ∗ vaSlots 1) :=
+    toDslAtOomEnvVm_to_holdsAtOom hwf hm_env henv_dsl
+  have hdst_ex : GroundHoldsExactBupd (toGroundHeap h_dst) (ptsToU64 dst .full 0#64) :=
+    dsl_pointsTo64_to_exact hdst_dsl
+  obtain ⟨Pdst', hdst_upd, hcomb_at⟩ :=
+    GroundHoldsExactBupd.sep_holdsAtOom_bupd (GroundHeap.disjoint_symm hd_ed_g)
+      ((toGroundHeap_matches_iff _ _).mpr hm_dst) hdst_ex henv_at
+  have hunion_eq :
+      toGroundHeap (Specs.Dsl.Heap.empty.union (h_env.union h_dst)) =
+      (toGroundHeap h_dst).union (toGroundHeap h_env) := by
+    have : Specs.Dsl.Heap.empty.union (h_env.union h_dst) = h_env.union h_dst := rfl
+    rw [this, toGroundHeap_union]
+    exact GroundHeap.ext
+      (funext fun a => by
+        dsimp only [GroundHeap.union]
+        rcases hd_ed_g.1 a with h1 | h2 | ⟨b, h1, h2⟩
+        · rw [h1]; cases (toGroundHeap h_dst).phys a <;> rfl
+        · rw [h2]; cases (toGroundHeap h_env).phys a <;> rfl
+        · rw [h1, h2])
+      (funext fun γ => by
+        dsimp only [GroundHeap.union]
+        rcases hd_ed_g.2.1 γ with h1 | h2
+        · rw [h1]; cases (toGroundHeap h_dst).auth γ <;> rfl
+        · rw [h2]; cases (toGroundHeap h_env).auth γ <;> rfl)
+      (funext fun γ => funext fun k => by
+        dsimp only [GroundHeap.union]
+        rcases hd_ed_g.2.2.1 γ k with h1 | h2
+        · rw [h1]; cases (toGroundHeap h_dst).frag γ k <;> rfl
+        · rw [h2]; cases (toGroundHeap h_env).frag γ k <;> rfl)
+  rw [hunion_eq]
+  refine ⟨0,
+    { stackNeed := 0
+      pre := fun rb =>
+        ⌜rb.x0 = dst ∧ rb.x1 = v⌝ ∗
+        (ptsToU64 dst .full 0#64 ∗
+          (oomAllowed ∗ anonRange p 12288 ∗ mappedPageRange (p.toNat / PAGE_SIZE) 3 ∗ vaSlots 1))
+      post := fun _ _ =>
+        ptsToU64 dst .full v ∗
+          (oomAllowed ∗ anonRange p 12288 ∗ mappedPageRange (p.toNat / PAGE_SIZE) 3 ∗ vaSlots 1) },
+    Pdst' ∗ (oomAllowed ∗ anonRange p 12288 ∗ mappedPageRange (p.toNat / PAGE_SIZE) 3 ∗ vaSlots 1),
+    Nat.le_refl _, habi dst v, hcomb_at, ?_, fun _ => inferInstance, ?_⟩
+  · rw [stackBelow_zero, emp_sepConj]
+    refine Entails.trans hdst_upd (bupd_mono ?_)
+    exact pure_sepConj_intro_left ⟨hx0, hx1⟩ (Entails.refl _)
+  · intro sf h_post _hpc _hrun _hcs hpost_at
+    have hpost_clean : GroundHoldsAtOom sf h_post
+        (ptsToU64 dst .full v ∗
+          (oomAllowed ∗ anonRange p 12288 ∗ mappedPageRange (p.toNat / PAGE_SIZE) 3 ∗ vaSlots 1)) :=
+      hpost_at.entails (by rw [stackBelow_zero, emp_sepConj]; exact Entails.refl _)
+    obtain ⟨h1, g2, hd12, hsub12, hh1, hg2⟩ := peel_oom_ptsToU64_full_to_pointsTo64 hpost_clean
+    obtain ⟨h2, hsub2, hh2⟩ := holdsAtOom_to_toDslAtOomEnvVm hg2
+    have hd_g21 : (toGroundHeap h2).Disjoint (toGroundHeap h1) :=
+      GroundHeap.sub_disjoint_left hsub2 (GroundHeap.disjoint_symm hd12)
+    have hsub_all : (toGroundHeap (h2.union h1)).Sub h_post := by
+      have hunion_comm : (toGroundHeap h2).union (toGroundHeap h1) =
+          (toGroundHeap h1).union (toGroundHeap h2) :=
+        GroundHeap.ext
+          (funext fun a => by
+            dsimp only [GroundHeap.union]
+            rcases hd_g21.1 a with ha | hb | ⟨b, ha, hb⟩
+            · rw [ha]; cases (toGroundHeap h1).phys a <;> rfl
+            · rw [hb]; cases (toGroundHeap h2).phys a <;> rfl
+            · rw [ha, hb])
+          (funext fun γ => by
+            dsimp only [GroundHeap.union]
+            rcases hd_g21.2.1 γ with ha | hb
+            · rw [ha]; cases (toGroundHeap h1).auth γ <;> rfl
+            · rw [hb]; cases (toGroundHeap h2).auth γ <;> rfl)
+          (funext fun γ => funext fun k => by
+            dsimp only [GroundHeap.union]
+            rcases hd_g21.2.2.1 γ k with ha | hb
+            · rw [ha]; cases (toGroundHeap h1).frag γ k <;> rfl
+            · rw [hb]; cases (toGroundHeap h2).frag γ k <;> rfl)
+      rw [toGroundHeap_union, hunion_comm]
+      exact GroundHeap.sub_trans (GroundHeap.sub_union (GroundHeap.sub_refl _) hsub2 hd12) hsub12
+    exact ⟨h2.union h1, hsub_all,
+      ⟨h2, h1, (toGroundHeap_disjoint_iff h2 h1).mp hd_g21, rfl, hh2, hh1⟩⟩
 
 end OomAndAllocBridgeTests
 

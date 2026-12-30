@@ -290,7 +290,7 @@ local macro "hw_seg_norm" : tactic =>
 private abbrev sha256Atom := rNvNtNtCsdxtPBhYKizk_4sha26sha25612aarch64_sha28compressAtom
 private abbrev segReaches (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (off : BitVec 64) (P : SepProp) (post : BitVec 64 → SepProp) : Prop :=
-  Reaches onExit (pl.atomAddr sha256Atom.id + off) (CodeAtomLoaded sha256Atom pl ∗ P) post
+  Reaches onExit (pl.atomAddr sha256Atom.id + off) (CodeAtomLoaded sha256Atom pl ∗ AtomSep.cpuSha256 ∗ P) post
 
 section Kernel
 variable {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -420,7 +420,9 @@ private theorem hw_seg3 {rb3 : MachineRegs} {abcd0 efgh0 abcd10 efgh10 s2_2 s3_2
     segReaches onExit pl 0x1b0#64 (regsOwn rb3 ∗ R) post := by
   dsimp only [segReaches, sha256Atom]; rw [hrb3]; dsimp only [setKQuadConsts]
   sym_chunk_steps (chunk := 8) to 0x220; hw_seg_norm
-  exact hcont _ (hwSavedInv_step hinv {} rfl rfl rfl rfl) rfl rfl rfl rfl
+  sym_bind_regs rbOut
+  refine Reaches.mono_pre (by sep_perm)
+    (hcont rbOut (hwSavedInv_step hinv {} rfl rfl rfl rfl) rfl rfl rfl rfl)
 
 theorem hw_one_block {rb : MachineRegs} {dqBlk : Dfrac} {curSt : ShaState} {blk : List (BitVec 8)}
     (hinv : HwSavedInv rbSave rb statePtr endPtr) (h64 : blk.length = 64)
@@ -433,11 +435,11 @@ theorem hw_one_block {rb : MachineRegs} {dqBlk : Dfrac} {curSt : ShaState} {blk 
       Reaches onExit
         (pl.atomAddr rNvNtNtCsdxtPBhYKizk_4sha26sha25612aarch64_sha28compressAtom.id + 0x220#64)
         (CodeAtomLoaded rNvNtNtCsdxtPBhYKizk_4sha26sha25612aarch64_sha28compressAtom pl ∗
-         regsOwn rb' ∗ ptsTo bPtr dqBlk blk ∗ R) post) :
+         AtomSep.cpuSha256 ∗ regsOwn rb' ∗ ptsTo bPtr dqBlk blk ∗ R) post) :
     Reaches onExit
       (pl.atomAddr rNvNtNtCsdxtPBhYKizk_4sha26sha25612aarch64_sha28compressAtom.id + 0x94#64)
       (CodeAtomLoaded rNvNtNtCsdxtPBhYKizk_4sha26sha25612aarch64_sha28compressAtom pl ∗
-       regsOwn rb ∗ ptsTo bPtr dqBlk blk ∗ R) post := by
+       AtomSep.cpuSha256 ∗ regsOwn rb ∗ ptsTo bPtr dqBlk blk ∗ R) post := by
   have hquad := blk64_ptsTo_quad bPtr dqBlk blk h64
   refine Reaches.mono_pre (by rw [hquad]; sep_perm) ?_
   refine hw_seg0 hinv hx1 hv1 hv0 fun rb1 hinv1 hrb1 =>

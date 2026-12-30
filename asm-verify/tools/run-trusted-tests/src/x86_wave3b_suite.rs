@@ -1869,18 +1869,186 @@ fn add_evex_move_and_fault_ref_cases(cases: &mut Vec<Wave3bRefCase>) {
             .with_disasm(&["vpaddd", "{1to16}"]),
         );
     }
-    // 7) Non-fault-suppressing op (Type E6NF `VPBROADCASTD` with k1 = 0 at unmapped X86_DATA_END -> MUST #PF!)
+    // 7a) Non-fault-suppressing op: Type E6NF `VEXTRACTI*` masked store to unwritable memory MUST #PF
+    //     even when `k1 == 0` (no fault suppression per Intel SDM Vol. 2A Table 2-45 / Vol. 2C)!
     {
         let mut st = wave3b_state();
-        st.base.set_gpr(reg::RSI, X86_DATA_END);
+        st.base.set_gpr(reg::RDI, X86_DATA_END);
         st.set_k(1, 0);
         cases.push(
             Wave3bRefCase::asm(
-                fam, "vpbroadcastd_512_k0_no_fault_suppress_pf",
+                fam,
+                "vextracti64x2_512_mem_k0_no_fault_suppress_pf",
+                "vextracti64x2 xmmword ptr [rdi]{k1}, zmm17, 3",
+                st.clone(),
+                Wave3bExpected::Fault(X86FaultKind::Unmapped),
+            )
+            .with_disasm(&["vextracti64x2"]),
+        );
+        cases.push(
+            Wave3bRefCase::asm(
+                fam,
+                "vextracti32x4_512_mem_k0_no_fault_suppress_pf",
+                "vextracti32x4 xmmword ptr [rdi]{k1}, zmm17, 2",
+                st,
+                Wave3bExpected::Fault(X86FaultKind::Unmapped),
+            )
+            .with_disasm(&["vextracti32x4"]),
+        );
+    }
+    // 7b) Type E4.nb `VPAVGB`/`VPAVGW`: masked load from unreadable memory suppresses `#PF` when
+    //     masked off (`k1 == 0`), and faults `#PF` when active (`k1 != 0`).
+    for &(mnem, tag) in &[("vpavgb", "vpavgb"), ("vpavgw", "vpavgw")] {
+        let mut st0 = wave3b_state();
+        st0.base.set_gpr(reg::RSI, X86_DATA_END);
+        st0.set_k(1, 0);
+        let exp0 = st0.clone();
+        push_ok_case(
+            cases,
+            fam,
+            format!("{tag}_512_k0_fault_suppress_ok"),
+            format!("{mnem} zmm16{{k1}}, zmm17, zmmword ptr [rsi]"),
+            st0,
+            vec![],
+            w.clone(),
+            exp0,
+            &[],
+            &[mnem],
+            None,
+        );
+
+        let mut st1 = wave3b_state();
+        st1.base.set_gpr(reg::RSI, X86_DATA_END);
+        st1.set_k(1, 1);
+        cases.push(
+            Wave3bRefCase::asm(
+                fam,
+                format!("{tag}_512_k1_unmapped_pf"),
+                format!("{mnem} zmm16{{k1}}, zmm17, zmmword ptr [rsi]"),
+                st1,
+                Wave3bExpected::Fault(X86FaultKind::Unmapped),
+            )
+            .with_disasm(&[mnem]),
+        );
+    }
+    // 7c) Type E6 `VPBROADCAST*`/`VBROADCASTI*` (OR-folded copy mask fault suppression):
+    //     suppresses `#PF` when all destination lanes reading a source element are masked off,
+    //     and faults `#PF` when ANY replicated copy lane reading that element is active!
+    {
+        // VPBROADCASTD k1=0 at unmapped X86_DATA_END -> MUST SUCCEED; k1=(1<<15) -> MUST #PF!
+        let mut st0 = wave3b_state();
+        st0.base.set_gpr(reg::RSI, X86_DATA_END);
+        st0.set_k(1, 0);
+        let exp0 = st0.clone();
+        push_ok_case(
+            cases,
+            fam,
+            "vpbroadcastd_512_k0_fault_suppress_ok",
+            "vpbroadcastd zmm16{k1}, dword ptr [rsi]",
+            st0,
+            vec![],
+            w.clone(),
+            exp0,
+            &[],
+            &["vpbroadcastd"],
+            None,
+        );
+
+        let mut st1 = wave3b_state();
+        st1.base.set_gpr(reg::RSI, X86_DATA_END);
+        st1.set_k(1, 1u64 << 15);
+        cases.push(
+            Wave3bRefCase::asm(
+                fam,
+                "vpbroadcastd_512_k_hi_copy_active_pf",
                 "vpbroadcastd zmm16{k1}, dword ptr [rsi]",
-                st, Wave3bExpected::Fault(X86FaultKind::Unmapped),
+                st1,
+                Wave3bExpected::Fault(X86FaultKind::Unmapped),
             )
             .with_disasm(&["vpbroadcastd"]),
+        );
+
+        // VBROADCASTI32X4 straddling page end: [X86_DATA_END - 8 .. X86_DATA_END) mapped (elems 0,1),
+        // [X86_DATA_END .. X86_DATA_END + 8) unmapped (elems 2,3).
+        // k1 = 0x3333 activates lanes {0,1, 4,5, 8,9, 12,13} -> only elems 0,1 read -> SUCCEEDS!
+        let mut st_straddle = wave3b_state();
+        st_straddle.base.set_gpr(reg::RSI, X86_DATA_END - 8);
+        st_straddle.set_k(1, 0x3333);
+        let mapped_chunk = [0x11u8, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88];
+        let mut raw_bcast = [0u8; 64];
+        for copy in 0..4 {
+            raw_bcast[copy * 16..copy * 16 + 8].copy_from_slice(&mapped_chunk);
+        }
+        let exp_z16 = ref_apply_evex_mask(
+            VecW::W512,
+            ElemSz::D32,
+            1,
+            false,
+            0x3333,
+            st_straddle.get_zmm_bytes(16),
+            raw_bcast,
+        );
+        let mut exp_straddle = st_straddle.clone();
+        exp_straddle.set_zmm_bytes(16, exp_z16);
+        push_ok_case(
+            cases,
+            fam,
+            "vbroadcasti32x4_512_straddle_or_mask_suppress_ok",
+            "vbroadcasti32x4 zmm16{k1}, xmmword ptr [rsi]",
+            st_straddle,
+            vec![(X86_DATA_END - 8, mapped_chunk.to_vec())],
+            w.clone(),
+            exp_straddle,
+            &[],
+            &["vbroadcasti32x4"],
+            None,
+        );
+
+        // Same straddling address, but k1 = (1 << 14) activates copy 3 elem 2 (unmapped!) -> #PF!
+        let mut st_straddle_pf = wave3b_state();
+        st_straddle_pf.base.set_gpr(reg::RSI, X86_DATA_END - 8);
+        st_straddle_pf.set_k(1, 1u64 << 14);
+        cases.push(
+            Wave3bRefCase::asm(
+                fam,
+                "vbroadcasti32x4_512_straddle_copy3_elem2_pf",
+                "vbroadcasti32x4 zmm16{k1}, xmmword ptr [rsi]",
+                st_straddle_pf,
+                Wave3bExpected::Fault(X86FaultKind::Unmapped),
+            )
+            .with_disasm(&["vbroadcasti32x4"]),
+        );
+
+        // VBROADCASTI64X2 k1=0 at unmapped -> SUCCEEDS; k1=(1<<7) -> #PF!
+        let mut st_q0 = wave3b_state();
+        st_q0.base.set_gpr(reg::RSI, X86_DATA_END);
+        st_q0.set_k(1, 0);
+        let exp_q0 = st_q0.clone();
+        push_ok_case(
+            cases,
+            fam,
+            "vbroadcasti64x2_512_k0_fault_suppress_ok",
+            "vbroadcasti64x2 zmm16{k1}, xmmword ptr [rsi]",
+            st_q0,
+            vec![],
+            w.clone(),
+            exp_q0,
+            &[],
+            &["vbroadcasti64x2"],
+            None,
+        );
+        let mut st_q1 = wave3b_state();
+        st_q1.base.set_gpr(reg::RSI, X86_DATA_END);
+        st_q1.set_k(1, 1u64 << 7);
+        cases.push(
+            Wave3bRefCase::asm(
+                fam,
+                "vbroadcasti64x2_512_k_hi_copy_active_pf",
+                "vbroadcasti64x2 zmm16{k1}, xmmword ptr [rsi]",
+                st_q1,
+                Wave3bExpected::Fault(X86FaultKind::Unmapped),
+            )
+            .with_disasm(&["vbroadcasti64x2"]),
         );
     }
 
@@ -3380,6 +3548,18 @@ pub fn build_wave3b_profile_and_illegal_cases() -> Vec<Wave3bRefCase> {
         // Illegal vector width: 128-bit VPERMD (`L'L=0`) & 256-bit VBROADCASTI32X8 (`L'L=1`)
         ("vpermd_128_illegal", &[0x62, 0xf2, 0x75, 0x08, 0x36, 0xc2]),
         ("vbroadcasti32x8_256_illegal", &[0x62, 0xf2, 0x7d, 0x28, 0x5b, 0x06]),
+        // VEX.R = 0 (`~R = 0` on wire, i.e. p0 bit 7 cleared) on opmask instructions where ModRM.reg
+        // encodes a k-register (`k0..k7` only — SDM requires `VEX.R = 1` on wire):
+        ("kmovw_vex_r0_illegal", &[0xc5, 0x78, 0x90, 0xca]),
+        ("kandw_vex_r0_illegal", &[0xc5, 0x6c, 0x41, 0xcb]),
+        ("knotw_vex_r0_illegal", &[0xc5, 0x78, 0x44, 0xca]),
+        ("kortestw_vex_r0_illegal", &[0xc5, 0x78, 0x98, 0xca]),
+        ("kshiftlw_vex_r0_illegal", &[0xc4, 0x63, 0xf9, 0x32, 0xca, 0x03]),
+        // EVEX.R = 0 (`~R = 0` on wire, p0 bit 7 cleared) on EVEX compare / `VPMOV*2M` where
+        // ModRM.reg encodes a k-register (SDM Table 2-41 requires `EVEX.R = 1` & `EVEX.R' = 1`):
+        ("vpcmpd_evex_r0_illegal", &[0x62, 0x73, 0x7d, 0x48, 0x1f, 0xc9, 0x00]),
+        ("vptestmd_evex_r0_illegal", &[0x62, 0x72, 0x7d, 0x48, 0x27, 0xc9]),
+        ("vpmovd2m_evex_r0_illegal", &[0x62, 0x72, 0x7e, 0x48, 0x39, 0xc9]),
     ];
 
     for &(name, bytes) in illegal_raw {
@@ -3563,7 +3743,12 @@ pub fn run_x86_wave3b_suite(
                     if let Some(dst) = c.dst_zmm {
                         exp.avx512.zmm_hi[dst] = [0u64; 4];
                     }
-                    let diffs = exp.diff_full(&lo.state, lo.undef_flags_mask, lo.undef_gpr_mask);
+                    let diffs = exp.diff_full(
+                        &lo.state,
+                        lo.undef_flags_mask,
+                        lo.undef_gpr_mask,
+                        lo.undef_gpr_hi32_mask,
+                    );
                     if diffs.is_empty() {
                         report.counts.executed_compared += 1;
                     } else {
@@ -3620,7 +3805,12 @@ pub fn run_x86_wave3b_suite(
                 (Wave3bExpected::Ok(exp_template), X86FullOutcome::Ok(lo)) => {
                     let mut exp = (**exp_template).clone();
                     exp.base.rip = X86_CODE_BASE + ref_bytes[i].len() as u64;
-                    let diffs = exp.diff_full(&lo.state, lo.undef_flags_mask, lo.undef_gpr_mask);
+                    let diffs = exp.diff_full(
+                        &lo.state,
+                        lo.undef_flags_mask,
+                        lo.undef_gpr_mask,
+                        lo.undef_gpr_hi32_mask,
+                    );
                     if diffs.is_empty() {
                         report.counts.executed_compared += 1;
                     } else {

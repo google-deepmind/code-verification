@@ -99,6 +99,7 @@ pub fn op_has_traced_leak(op: &Op, raw_table: &[RawOpSpec]) -> bool {
         | Op::StoreAtm { .. }
         | Op::RmwAtm { .. }
         | Op::CasAtm { .. }
+        | Op::LoadExcl { .. }
         | Op::StoreExcl { .. }
         | Op::Call { .. }
         | Op::CallInd { .. }
@@ -132,6 +133,7 @@ pub fn op_is_dce_eligible(op: &Op, lm: LeakModel, raw_table: &[RawOpSpec]) -> bo
         | Op::StoreAtm { .. }
         | Op::RmwAtm { .. }
         | Op::CasAtm { .. }
+        | Op::LoadExcl { .. }
         | Op::StoreExcl { .. }
         | Op::Call { .. }
         | Op::CallInd { .. }
@@ -176,7 +178,9 @@ pub fn analyze_leak_events(fn_ir: &V4Fn) -> FunctionLeakSummary {
                         rhs_var: args[1],
                     });
                 }
-                Op::Load { w, addr } | Op::LoadAtm { w, addr, .. } => {
+                Op::Load { w, addr }
+                | Op::LoadAtm { w, addr, .. }
+                | Op::LoadExcl { w, addr, .. } => {
                     out.mem_sites += 1;
                     out.events.push(LeakEvent::MemRead {
                         addr_var: *addr,

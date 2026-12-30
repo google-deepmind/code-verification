@@ -52,6 +52,79 @@ theorem reloc_word32OfBytesLE_eq (b0 b1 b2 b3 : BitVec 8) :
     BitVec.getLsbD_append]
   all_goals try grind
 
+private def parsePrefixStep (pfx : X86.Prefixes) (b : BitVec 8) : Option X86.Prefixes :=
+  if b == 0xF0#8 then
+    some { pfx with hasLock := true, rex := Option.none }
+  else if b == 0xF2#8 then
+    some { pfx with
+      repPrefix := .repne,
+      ambiguousRep := pfx.ambiguousRep || (pfx.repPrefix == .rep),
+      rex := Option.none }
+  else if b == 0xF3#8 then
+    some { pfx with
+      repPrefix := .rep,
+      ambiguousRep := pfx.ambiguousRep || (pfx.repPrefix == .repne),
+      rex := Option.none }
+  else if b == 0x66#8 then
+    some { pfx with has66 := true, rex := Option.none }
+  else if b == 0x67#8 then
+    some { pfx with has67 := true, rex := Option.none }
+  else if b == 0x64#8 then
+    some { pfx with seg := .fs, rex := Option.none }
+  else if b == 0x65#8 then
+    some { pfx with seg := .gs, rex := Option.none }
+  else if b == 0x2E#8 || b == 0x3E#8 || b == 0x26#8 || b == 0x36#8 then
+    some { pfx with ambiguousSeg := pfx.ambiguousSeg || (pfx.seg != .none), rex := Option.none }
+  else if (b &&& 0xF0#8) == 0x40#8 then
+    some { pfx with rex := some b, sawRex := true }
+  else
+    none
+
+private theorem parsePrefixesAux_succ_cons (fuel : Nat) (pfx0 : X86.Prefixes)
+    (b : BitVec 8) (rest : List (BitVec 8)) (pos0 : Nat) (h : ¬ pos0 ≥ X86.maxInstrLen) :
+    X86.parsePrefixesAux (fuel + 1) pfx0 ⟨b :: rest, pos0⟩ =
+      match parsePrefixStep pfx0 b with
+      | some pfx1 => X86.parsePrefixesAux fuel pfx1 ⟨rest, pos0 + 1⟩
+      | none => (pfx0, ⟨b :: rest, pos0⟩) := by
+  rw [X86.parsePrefixesAux.eq_2]
+  unfold parsePrefixStep
+  simp only [h, ↓reduceIte]
+  cases b == 0xF0#8 with
+  | true => simp only [↓reduceIte]
+  | false =>
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  cases b == 0xF2#8 with
+  | true => simp only [↓reduceIte]
+  | false =>
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  cases b == 0xF3#8 with
+  | true => simp only [↓reduceIte]
+  | false =>
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  cases b == 0x66#8 with
+  | true => simp only [↓reduceIte]
+  | false =>
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  cases b == 0x67#8 with
+  | true => simp only [↓reduceIte]
+  | false =>
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  cases b == 0x64#8 with
+  | true => simp only [↓reduceIte]
+  | false =>
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  cases b == 0x65#8 with
+  | true => simp only [↓reduceIte]
+  | false =>
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  cases (b == 0x2E#8 || b == 0x3E#8 || b == 0x26#8 || b == 0x36#8) with
+  | true => simp only [↓reduceIte]
+  | false =>
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  cases ((b &&& 0xF0#8) == 0x40#8) with
+  | true => simp only [↓reduceIte]
+  | false => simp only [Bool.false_eq_true, ↓reduceIte]
+
 theorem parsePrefixesAux_append_eq : ∀ (fuel : Nat) (pfx0 p : X86.Prefixes)
     (bs rem xs : List (BitVec 8)) (pos0 pos : Nat),
     X86.parsePrefixesAux fuel pfx0 ⟨bs, pos0⟩ = (p, ⟨rem, pos⟩) →
@@ -61,20 +134,26 @@ theorem parsePrefixesAux_append_eq : ∀ (fuel : Nat) (pfx0 p : X86.Prefixes)
       simp only [X86.parsePrefixesAux, Prod.mk.injEq, X86.Cursor.mk.injEq] at h
       rcases h with ⟨rfl, rfl, rfl⟩; rfl
   | fuel + 1, pfx0, p, bs, rem, xs, pos0, pos, h, hne => by
-      unfold X86.parsePrefixesAux at h ⊢
       by_cases hge : pos0 ≥ X86.maxInstrLen
-      · simp only [hge, ↓reduceIte, Prod.mk.injEq, X86.Cursor.mk.injEq] at h
-        rcases h with ⟨rfl, rfl, rfl⟩; simp [hge]
-      · simp only [hge, ↓reduceIte] at h ⊢
-        cases bs with
+      · unfold X86.parsePrefixesAux at h ⊢
+        simp only [hge, ↓reduceIte, Prod.mk.injEq, X86.Cursor.mk.injEq] at h ⊢
+        rcases h with ⟨rfl, rfl, rfl⟩; exact ⟨rfl, rfl, rfl⟩
+      · cases bs with
         | nil =>
-            simp only [Prod.mk.injEq, X86.Cursor.mk.injEq] at h
+            unfold X86.parsePrefixesAux at h
+            simp only [hge, ↓reduceIte, Prod.mk.injEq, X86.Cursor.mk.injEq] at h
             exact absurd h.2.1.symm hne
         | cons b rest =>
-            simp only [List.cons_append]; dsimp only at h ⊢
-            repeat (split at h <;> rename_i hc <;> simp only [hc, ↓reduceIte]; · exact parsePrefixesAux_append_eq fuel _ p rest rem xs (pos0 + 1) pos h hne)
-            simp only [Prod.mk.injEq, X86.Cursor.mk.injEq] at h
-            rcases h with ⟨rfl, rfl, rfl⟩; rfl
+            rw [parsePrefixesAux_succ_cons fuel pfx0 b rest pos0 hge] at h
+            rw [List.cons_append, parsePrefixesAux_succ_cons fuel pfx0 b (rest ++ xs) pos0 hge]
+            cases hStep : parsePrefixStep pfx0 b with
+            | some pfx1 =>
+                rw [hStep] at h
+                exact parsePrefixesAux_append_eq fuel pfx1 p rest rem xs (pos0 + 1) pos h hne
+            | none =>
+                rw [hStep] at h
+                simp only [Prod.mk.injEq, X86.Cursor.mk.injEq] at h
+                rcases h with ⟨rfl, rfl, rfl⟩; rfl
 
 theorem parsePrefixes_append_eq {bs rem xs : List (BitVec 8)} {p : X86.Prefixes} {pos : Nat}
     (h : X86.parsePrefixes (X86.Cursor.init bs) = (p, ⟨rem, pos⟩))
@@ -149,42 +228,57 @@ theorem decodeModRM_append_eq {p : X86.Prefixes} {mBytes rem xs : List (BitVec 8
       rcases p1 with ⟨modrm, ⟨r1, pos1⟩⟩
       rw [h1] at h; rw [cursor_readU8_append h1]
       simp only [bind, Pure.pure, Option.bind_some] at h ⊢
-      split at h <;> rename_i hc <;> simp only [hc, Bool.false_eq_true, ↓reduceIte] at h ⊢
-      · simp only [Option.some.injEq, Prod.mk.injEq, X86.Cursor.mk.injEq] at h
-        rcases h with ⟨rfl, rfl, rfl⟩; rfl
-      · split at h <;> rename_i hc2 <;> simp only [hc2, Bool.false_eq_true, ↓reduceIte] at h ⊢
-        · cases h2 : X86.Cursor.readU8 ⟨r1, pos1⟩ with
+      cases hc : (modrm.extractLsb' 6 2 == 3#2)
+      · simp only [hc, Bool.false_eq_true, ↓reduceIte] at h ⊢
+        cases hc2 : (modrm.extractLsb' 0 3 == 4#3)
+        · simp only [hc2, Bool.false_eq_true, ↓reduceIte] at h ⊢
+          cases hc3 : (modrm.extractLsb' 6 2 == 0#2 && modrm.extractLsb' 0 3 == 5#3)
+          · simp only [hc3, Bool.false_eq_true, ↓reduceIte] at h ⊢
+            cases hc4 : (modrm.extractLsb' 6 2 == 0#2)
+            · simp only [hc4, Bool.false_eq_true, ↓reduceIte] at h ⊢
+              cases hc5 : (modrm.extractLsb' 6 2 == 1#2)
+              · simp only [hc5, Bool.false_eq_true, ↓reduceIte] at h ⊢
+                cases h3 : X86.Cursor.readS32As64 ⟨r1, pos1⟩ with
+                | none => rw [h3] at h; cases h
+                | some p3 => rcases p3 with ⟨_, ⟨_, _⟩⟩; rw [h3] at h; rw [cursor_readS32As64_append h3]; simp only [Option.bind_some, Option.some.injEq, Prod.mk.injEq, X86.Cursor.mk.injEq] at h ⊢; rcases h with ⟨rfl, rfl, rfl⟩; exact ⟨rfl, rfl, rfl⟩
+              · simp only [hc5, ↓reduceIte] at h ⊢
+                cases h3 : X86.Cursor.readS8As64 ⟨r1, pos1⟩ with
+                | none => rw [h3] at h; cases h
+                | some p3 => rcases p3 with ⟨_, ⟨_, _⟩⟩; rw [h3] at h; rw [cursor_readS8As64_append h3]; simp only [Option.bind_some, Option.some.injEq, Prod.mk.injEq, X86.Cursor.mk.injEq] at h ⊢; rcases h with ⟨rfl, rfl, rfl⟩; exact ⟨rfl, rfl, rfl⟩
+            · simp only [hc4, ↓reduceIte, Option.some.injEq, Prod.mk.injEq, X86.Cursor.mk.injEq] at h ⊢
+              rcases h with ⟨rfl, rfl, rfl⟩; exact ⟨rfl, rfl, rfl⟩
+          · simp only [hc3, ↓reduceIte] at h ⊢
+            cases h3 : X86.Cursor.readS32As64 ⟨r1, pos1⟩ with
+            | none => rw [h3] at h; cases h
+            | some p3 => rcases p3 with ⟨_, ⟨_, _⟩⟩; rw [h3] at h; rw [cursor_readS32As64_append h3]; simp only [Option.bind_some, Option.some.injEq, Prod.mk.injEq, X86.Cursor.mk.injEq] at h ⊢; rcases h with ⟨rfl, rfl, rfl⟩; exact ⟨rfl, rfl, rfl⟩
+        · simp only [hc2, ↓reduceIte] at h ⊢
+          cases h2 : X86.Cursor.readU8 ⟨r1, pos1⟩ with
           | none => rw [h2] at h; cases h
           | some p2 =>
               rcases p2 with ⟨sib, ⟨r2, pos2⟩⟩
               rw [h2] at h; rw [cursor_readU8_append h2]
               simp only [Option.bind_some] at h ⊢
-              split at h <;> rename_i hc3 <;> simp only [hc3, Bool.false_eq_true, ↓reduceIte] at h ⊢
-              · cases h3 : X86.Cursor.readS32As64 ⟨r2, pos2⟩ with
-                | none => rw [h3] at h; cases h
-                | some p3 => rcases p3 with ⟨_, ⟨_, _⟩⟩; rw [h3] at h; rw [cursor_readS32As64_append h3]; simp only [Option.bind_some, Option.some.injEq, Prod.mk.injEq, X86.Cursor.mk.injEq] at h ⊢; rcases h with ⟨rfl, rfl, rfl⟩; exact ⟨rfl, rfl, rfl⟩
-              · split at h <;> rename_i hc4 <;> simp only [hc4, Bool.false_eq_true, ↓reduceIte] at h ⊢
-                · simp only [Option.some.injEq, Prod.mk.injEq, X86.Cursor.mk.injEq] at h; rcases h with ⟨rfl, rfl, rfl⟩; rfl
-                · split at h <;> rename_i hc5 <;> simp only [hc5, Bool.false_eq_true, ↓reduceIte] at h ⊢
-                  · cases h3 : X86.Cursor.readS8As64 ⟨r2, pos2⟩ with
-                    | none => rw [h3] at h; cases h
-                    | some p3 => rcases p3 with ⟨_, ⟨_, _⟩⟩; rw [h3] at h; rw [cursor_readS8As64_append h3]; simp only [Option.bind_some, Option.some.injEq, Prod.mk.injEq, X86.Cursor.mk.injEq] at h ⊢; rcases h with ⟨rfl, rfl, rfl⟩; exact ⟨rfl, rfl, rfl⟩
-                  · cases h3 : X86.Cursor.readS32As64 ⟨r2, pos2⟩ with
+              cases hc3 : (modrm.extractLsb' 6 2 == 0#2 && sib.extractLsb' 0 3 == 5#3)
+              · simp only [hc3, Bool.false_eq_true, ↓reduceIte] at h ⊢
+                cases hc4 : (modrm.extractLsb' 6 2 == 0#2)
+                · simp only [hc4, Bool.false_eq_true, ↓reduceIte] at h ⊢
+                  cases hc5 : (modrm.extractLsb' 6 2 == 1#2)
+                  · simp only [hc5, Bool.false_eq_true, ↓reduceIte] at h ⊢
+                    cases h3 : X86.Cursor.readS32As64 ⟨r2, pos2⟩ with
                     | none => rw [h3] at h; cases h
                     | some p3 => rcases p3 with ⟨_, ⟨_, _⟩⟩; rw [h3] at h; rw [cursor_readS32As64_append h3]; simp only [Option.bind_some, Option.some.injEq, Prod.mk.injEq, X86.Cursor.mk.injEq] at h ⊢; rcases h with ⟨rfl, rfl, rfl⟩; exact ⟨rfl, rfl, rfl⟩
-        · split at h <;> rename_i hc3 <;> simp only [hc3, Bool.false_eq_true, ↓reduceIte] at h ⊢
-          · cases h3 : X86.Cursor.readS32As64 ⟨r1, pos1⟩ with
-            | none => rw [h3] at h; cases h
-            | some p3 => rcases p3 with ⟨_, ⟨_, _⟩⟩; rw [h3] at h; rw [cursor_readS32As64_append h3]; simp only [Option.bind_some, Option.some.injEq, Prod.mk.injEq, X86.Cursor.mk.injEq] at h ⊢; rcases h with ⟨rfl, rfl, rfl⟩; exact ⟨rfl, rfl, rfl⟩
-          · split at h <;> rename_i hc4 <;> simp only [hc4, Bool.false_eq_true, ↓reduceIte] at h ⊢
-            · simp only [Option.some.injEq, Prod.mk.injEq, X86.Cursor.mk.injEq] at h; rcases h with ⟨rfl, rfl, rfl⟩; rfl
-            · split at h <;> rename_i hc5 <;> simp only [hc5, Bool.false_eq_true, ↓reduceIte] at h ⊢
-              · cases h3 : X86.Cursor.readS8As64 ⟨r1, pos1⟩ with
-                | none => rw [h3] at h; cases h
-                | some p3 => rcases p3 with ⟨_, ⟨_, _⟩⟩; rw [h3] at h; rw [cursor_readS8As64_append h3]; simp only [Option.bind_some, Option.some.injEq, Prod.mk.injEq, X86.Cursor.mk.injEq] at h ⊢; rcases h with ⟨rfl, rfl, rfl⟩; exact ⟨rfl, rfl, rfl⟩
-              · cases h3 : X86.Cursor.readS32As64 ⟨r1, pos1⟩ with
+                  · simp only [hc5, ↓reduceIte] at h ⊢
+                    cases h3 : X86.Cursor.readS8As64 ⟨r2, pos2⟩ with
+                    | none => rw [h3] at h; cases h
+                    | some p3 => rcases p3 with ⟨_, ⟨_, _⟩⟩; rw [h3] at h; rw [cursor_readS8As64_append h3]; simp only [Option.bind_some, Option.some.injEq, Prod.mk.injEq, X86.Cursor.mk.injEq] at h ⊢; rcases h with ⟨rfl, rfl, rfl⟩; exact ⟨rfl, rfl, rfl⟩
+                · simp only [hc4, ↓reduceIte, Option.some.injEq, Prod.mk.injEq, X86.Cursor.mk.injEq] at h ⊢
+                  rcases h with ⟨rfl, rfl, rfl⟩; exact ⟨rfl, rfl, rfl⟩
+              · simp only [hc3, ↓reduceIte] at h ⊢
+                cases h3 : X86.Cursor.readS32As64 ⟨r2, pos2⟩ with
                 | none => rw [h3] at h; cases h
                 | some p3 => rcases p3 with ⟨_, ⟨_, _⟩⟩; rw [h3] at h; rw [cursor_readS32As64_append h3]; simp only [Option.bind_some, Option.some.injEq, Prod.mk.injEq, X86.Cursor.mk.injEq] at h ⊢; rcases h with ⟨rfl, rfl, rfl⟩; exact ⟨rfl, rfl, rfl⟩
+      · simp only [hc, ↓reduceIte, Option.some.injEq, Prod.mk.injEq, X86.Cursor.mk.injEq] at h ⊢
+        rcases h with ⟨rfl, rfl, rfl⟩; exact ⟨rfl, rfl, rfl⟩
 
 /-- Parse ModRM (+ optional SIB) bytes for a memory operand followed by a 4-byte `disp32`. -/
 @[expose] def parseDisp32ModrmSibRel? (rexX rexB : Bool) (isRipRel : Bool) :
@@ -414,7 +508,19 @@ inductive Disp32ExtOp where
   | mov8 | mov16
   | sseMovdquLoad | sseMovdquStore | sseMovdqaLoad | sseMovdqaStore
   | sseMovapsStore | sseMovupsStore
+  | sseMovqLoad
   | sseBitwiseMem (op : X86.SseBitOp)
+  | ssePackedIntMem (op : X86.SsePackedIntOp)
+  | ssePackedIntExtMem (op : X86.SsePackedIntExtOp)
+  | vexMoveLoad (w : X86.VexWidth) (kind : X86.VexMoveKind)
+  | vexMoveStore (w : X86.VexWidth) (kind : X86.VexMoveKind)
+  | vexBitwiseMem (w : X86.VexWidth) (op : X86.SseBitOp)
+  | vexPackedIntMem (w : X86.VexWidth) (op : X86.SsePackedIntOp)
+  | vexPackedIntExtMem (w : X86.VexWidth) (op : X86.SsePackedIntExtOp)
+  | vexBlendImmMem (w : X86.VexWidth) (op : X86.VexBlendImmOp) (imm : BitVec 8)
+  | vexBroadcastMem (w : X86.VexWidth) (op : X86.VexBroadcastOp)
+  | vexPermMem (op : X86.VexPermOp) (imm : BitVec 8)
+  | vexTestMem (w : X86.VexWidth)
   | aluRegMem (op : X86.AluOp) (sz : OpSize)
   | aluMemReg (op : X86.AluOp) (sz : OpSize) (isLock : Bool)
   | cmpxchgMem (sz : OpSize) (isLock : Bool)
@@ -424,12 +530,13 @@ inductive Disp32ExtOp where
 
 /-- Decoded metadata for an extended relocated `disp32` instruction. -/
 structure Disp32ExtInfo where
-  op     : Disp32ExtOp
-  regGpr : Reg64 := .rax
-  regXmm : XmmReg := .xmm0
-  base?  : Option Reg64 := none
-  index? : Option (Reg64 × X86.Scale) := none
-  ripRel : Bool := false
+  op      : Disp32ExtOp
+  regGpr  : Reg64 := .rax
+  regXmm  : XmmReg := .xmm0
+  src1Xmm : XmmReg := .xmm0
+  base?   : Option Reg64 := none
+  index?  : Option (Reg64 × X86.Scale) := none
+  ripRel  : Bool := false
   deriving Repr, Inhabited
 
 @[expose] def Disp32ExtInfo.mkAddr (info : Disp32ExtInfo) (disp : BitVec 64) : X86.MemAddr :=
@@ -451,7 +558,21 @@ structure Disp32ExtInfo where
   | .sseMovdqaStore => .sseMove128 .movdqa (.mem addr) (.xmm info.regXmm)
   | .sseMovapsStore => .sseMove128 .movaps (.mem addr) (.xmm info.regXmm)
   | .sseMovupsStore => .sseMove128 .movups (.mem addr) (.xmm info.regXmm)
+  | .sseMovqLoad    => .movqXmm (.xmm info.regXmm) (.mem addr)
   | .sseBitwiseMem op => .sseBitwise op info.regXmm (.mem addr)
+  | .ssePackedIntMem op => .ssePackedInt op info.regXmm (.mem addr)
+  | .ssePackedIntExtMem op => .ssePackedIntExt op info.regXmm (.mem addr)
+  | .vexMoveLoad w kind => .vexMoveLoad w kind info.regXmm (.mem addr)
+  | .vexMoveStore w kind => .vexMoveStore w kind addr info.regXmm
+  | .vexBitwiseMem w op => .vexBitwise w op true info.regXmm info.src1Xmm (.mem addr)
+  | .vexPackedIntMem w op => .vexPackedInt w op info.regXmm info.src1Xmm (.mem addr)
+  | .vexPackedIntExtMem w op => .vexPackedIntExt w op info.regXmm info.src1Xmm (.mem addr)
+  | .vexBlendImmMem w op imm => .vexBlendImm w op info.regXmm info.src1Xmm (.mem addr) imm
+  | .vexBroadcastMem w op => .vexBroadcast w op info.regXmm (.mem addr)
+  | .vexPermMem .vpermd _ => .vexPerm .w256 .vpermd info.regXmm info.src1Xmm (.mem addr) 0#8
+  | .vexPermMem .vpermq imm => .vexPerm .w256 .vpermq info.regXmm .xmm0 (.mem addr) imm
+  | .vexPermMem op imm => .vexPerm .w256 op info.regXmm info.src1Xmm (.mem addr) imm
+  | .vexTestMem w => .vexTest w .vptest info.regXmm (.mem addr)
   | .aluRegMem op sz =>
       let dst : X86.RmOperand := if sz == .B8 then .reg8 (Reg8.lowOfReg64 info.regGpr) else .reg info.regGpr
       .alu op sz dst (.mem addr)
@@ -464,6 +585,20 @@ structure Disp32ExtInfo where
   | .movMemImm sz imm => .mov sz (.mem addr) (.imm imm)
   | .aluMemImm op sz imm isLock =>
       if isLock then .lockAlu op sz addr (.imm imm) else .alu op sz (.mem addr) (.imm imm)
+
+/-- Parse a `66 0F 38 op3 modTail` body of an extended relocated `disp32` instruction. -/
+@[expose] def parseDisp32Ext0F38? (p : X86.Prefixes) (isRipRel : Bool)
+    (op3 : BitVec 8) (modTail : List (BitVec 8)) : Option Disp32ExtInfo :=
+  if p.hasLock || p.ssePfx != .p66 then none
+  else
+    match parseDisp32ModrmSibRel? p.rexX p.rexB isRipRel modTail with
+    | none => none
+    | some (regBits, base?, index?) =>
+        let x := XmmReg.ofRexBit p.rexR regBits
+        match op3.toNat with
+        | 0x00 => some { op := .ssePackedIntExtMem .pshufb, regXmm := x, base?, index?, ripRel := isRipRel }
+        | 0x04 => some { op := .ssePackedIntExtMem .pmaddubsw, regXmm := x, base?, index?, ripRel := isRipRel }
+        | _ => none
 
 /-- Parse the `0F op2 modTail` body of an extended relocated `disp32` instruction. -/
 @[expose] def parseDisp32Ext0F? (p : X86.Prefixes) (isRipRel : Bool)
@@ -487,19 +622,171 @@ structure Disp32ExtInfo where
       else if p.hasLock then none
       else
         let x := XmmReg.ofRexBit p.rexR regBits
-        let sp := p.ssePfx
-        match o2, sp with
-        | 0x6F, .pF3 => some { op := .sseMovdquLoad, regXmm := x, base?, index?, ripRel := isRipRel }
-        | 0x7F, .pF3 => some { op := .sseMovdquStore, regXmm := x, base?, index?, ripRel := isRipRel }
-        | 0x6F, .p66 => some { op := .sseMovdqaLoad, regXmm := x, base?, index?, ripRel := isRipRel }
-        | 0x7F, .p66 => some { op := .sseMovdqaStore, regXmm := x, base?, index?, ripRel := isRipRel }
-        | 0x29, .none | 0x29, .p66 => some { op := .sseMovapsStore, regXmm := x, base?, index?, ripRel := isRipRel }
-        | 0x11, .none | 0x11, .p66 => some { op := .sseMovupsStore, regXmm := x, base?, index?, ripRel := isRipRel }
-        | 0xDB, .p66 => some { op := .sseBitwiseMem .pand, regXmm := x, base?, index?, ripRel := isRipRel }
-        | 0xDF, .p66 => some { op := .sseBitwiseMem .pandn, regXmm := x, base?, index?, ripRel := isRipRel }
-        | 0xEB, .p66 => some { op := .sseBitwiseMem .por, regXmm := x, base?, index?, ripRel := isRipRel }
-        | 0xEF, .p66 => some { op := .sseBitwiseMem .pxor, regXmm := x, base?, index?, ripRel := isRipRel }
-        | _, _ => none
+        let op? : Option Disp32ExtOp :=
+          match p.ssePfx with
+          | .pF3 =>
+              if o2 == 0x6F then some .sseMovdquLoad
+              else if o2 == 0x7F then some .sseMovdquStore
+              else if o2 == 0x7E then some .sseMovqLoad
+              else none
+          | .none =>
+              if o2 == 0x29 then some .sseMovapsStore
+              else if o2 == 0x11 then some .sseMovupsStore
+              else none
+          | .p66 =>
+              [(0x6F, Disp32ExtOp.sseMovdqaLoad),
+               (0x7F, .sseMovdqaStore),
+               (0x29, .sseMovapsStore),
+               (0x11, .sseMovupsStore),
+               (0xDB, .sseBitwiseMem .pand),
+               (0xDF, .sseBitwiseMem .pandn),
+               (0xEB, .sseBitwiseMem .por),
+               (0xEF, .sseBitwiseMem .pxor),
+               (0x60, .ssePackedIntMem (.punpckl .b8)),
+               (0x61, .ssePackedIntMem (.punpckl .w16)),
+               (0x62, .ssePackedIntMem (.punpckl .d32)),
+               (0x64, .ssePackedIntMem (.pcmpgt .b8)),
+               (0x65, .ssePackedIntMem (.pcmpgt .w16)),
+               (0x66, .ssePackedIntMem (.pcmpgt .d32)),
+               (0x68, .ssePackedIntMem (.punpckh .b8)),
+               (0x69, .ssePackedIntMem (.punpckh .w16)),
+               (0x6A, .ssePackedIntMem (.punpckh .d32)),
+               (0x6C, .ssePackedIntMem (.punpckl .q64)),
+               (0x6D, .ssePackedIntMem (.punpckh .q64)),
+               (0x74, .ssePackedIntMem (.pcmpeq .b8)),
+               (0x75, .ssePackedIntMem (.pcmpeq .w16)),
+               (0x76, .ssePackedIntMem (.pcmpeq .d32)),
+               (0xD4, .ssePackedIntMem (.padd .q64)),
+               (0xD5, .ssePackedIntExtMem .pmullw),
+               (0xD8, .ssePackedIntExtMem .psubusb),
+               (0xDA, .ssePackedIntMem .pminub),
+               (0xDE, .ssePackedIntMem .pmaxub),
+               (0xE0, .ssePackedIntMem .pavgb),
+               (0xE4, .ssePackedIntExtMem .pmulhuw),
+               (0xF5, .ssePackedIntExtMem .pmaddwd),
+               (0xF8, .ssePackedIntMem (.psub .b8)),
+               (0xF9, .ssePackedIntMem (.psub .w16)),
+               (0xFA, .ssePackedIntMem (.psub .d32)),
+               (0xFB, .ssePackedIntMem (.psub .q64)),
+               (0xFC, .ssePackedIntMem (.padd .b8)),
+               (0xFD, .ssePackedIntMem (.padd .w16)),
+               (0xFE, .ssePackedIntMem (.padd .d32))].lookup o2
+          | .pF2 => none
+        op?.map fun op => { op, regXmm := x, base?, index?, ripRel := isRipRel }
+
+/-- Decode the VEX opcode + mandatory prefix + optional `imm8` suffix into a `Disp32ExtOp`. -/
+@[expose] def parseDisp32ExtVexOp? (vex : X86.VexPrefix) (vop : BitVec 8)
+    (suf : List (BitVec 8)) : Option Disp32ExtOp :=
+  let w := vex.width
+  let noVvvv := vex.vvvv == 0#4
+  let m := vex.mmmmm.toNat
+  let pp := vex.pp.toNat
+  let o := vop.toNat
+  if m == 1 then
+    match suf with
+    | [] =>
+        if pp == 1 then
+          if o == 0x6F then if noVvvv then some (.vexMoveLoad w .vmovdqa) else none
+          else if o == 0x7F then if noVvvv then some (.vexMoveStore w .vmovdqa) else none
+          else
+            [(0xDB, Disp32ExtOp.vexBitwiseMem w .pand),
+             (0xDF, .vexBitwiseMem w .pandn),
+             (0xEB, .vexBitwiseMem w .por),
+             (0xEF, .vexBitwiseMem w .pxor),
+             (0x60, .vexPackedIntMem w (.punpckl .b8)),
+             (0x61, .vexPackedIntMem w (.punpckl .w16)),
+             (0x62, .vexPackedIntMem w (.punpckl .d32)),
+             (0x64, .vexPackedIntMem w (.pcmpgt .b8)),
+             (0x65, .vexPackedIntMem w (.pcmpgt .w16)),
+             (0x66, .vexPackedIntMem w (.pcmpgt .d32)),
+             (0x68, .vexPackedIntMem w (.punpckh .b8)),
+             (0x69, .vexPackedIntMem w (.punpckh .w16)),
+             (0x6A, .vexPackedIntMem w (.punpckh .d32)),
+             (0x6C, .vexPackedIntMem w (.punpckl .q64)),
+             (0x6D, .vexPackedIntMem w (.punpckh .q64)),
+             (0x74, .vexPackedIntMem w (.pcmpeq .b8)),
+             (0x75, .vexPackedIntMem w (.pcmpeq .w16)),
+             (0x76, .vexPackedIntMem w (.pcmpeq .d32)),
+             (0xD4, .vexPackedIntMem w (.padd .q64)),
+             (0xD5, .vexPackedIntExtMem w .pmullw),
+             (0xD8, .vexPackedIntExtMem w .psubusb),
+             (0xDA, .vexPackedIntMem w .pminub),
+             (0xDE, .vexPackedIntMem w .pmaxub),
+             (0xE0, .vexPackedIntMem w .pavgb),
+             (0xE4, .vexPackedIntExtMem w .pmulhuw),
+             (0xF5, .vexPackedIntExtMem w .pmaddwd),
+             (0xF8, .vexPackedIntMem w (.psub .b8)),
+             (0xF9, .vexPackedIntMem w (.psub .w16)),
+             (0xFA, .vexPackedIntMem w (.psub .d32)),
+             (0xFB, .vexPackedIntMem w (.psub .q64)),
+             (0xFC, .vexPackedIntMem w (.padd .b8)),
+             (0xFD, .vexPackedIntMem w (.padd .w16)),
+             (0xFE, .vexPackedIntMem w (.padd .d32))].lookup o
+        else if pp == 2 then
+          if o == 0x6F then if noVvvv then some (.vexMoveLoad w .vmovdqu) else none
+          else if o == 0x7F then if noVvvv then some (.vexMoveStore w .vmovdqu) else none
+          else none
+        else none
+    | _ => none
+  else if m == 2 then
+    match suf with
+    | [] =>
+        if pp == 1 then
+          if o == 0x00 then some (.vexPackedIntExtMem w .pshufb)
+          else if o == 0x04 then some (.vexPackedIntExtMem w .pmaddubsw)
+          else if o == 0x17 then if noVvvv then some (.vexTestMem w) else none
+          else if o == 0x36 then if vex.l && !vex.w then some (.vexPermMem .vpermd 0#8) else none
+          else if o == 0x58 then if noVvvv && !vex.w then some (.vexBroadcastMem w .vpbroadcastd) else none
+          else if o == 0x78 then if noVvvv && !vex.w then some (.vexBroadcastMem w .vpbroadcastb) else none
+          else if o == 0x79 then if noVvvv && !vex.w then some (.vexBroadcastMem w .vpbroadcastw) else none
+          else none
+        else none
+    | _ => none
+  else if m == 3 then
+    match suf with
+    | [imm] =>
+        if pp == 1 then
+          if o == 0x00 then if vex.l && vex.w && noVvvv then some (.vexPermMem .vpermq imm) else none
+          else if o == 0x02 then if !vex.w then some (.vexBlendImmMem w .vpblendd imm) else none
+          else if o == 0x0E then some (.vexBlendImmMem w .vpblendw imm)
+          else none
+        else none
+    | _ => none
+  else none
+
+/-- Decode a VEX `0xC4`/`0xC5` prefix + opcode + ModR/M/SIB body for relocated `disp32` ops. -/
+@[expose] def parseDisp32ExtVexBody? (vex : X86.VexPrefix) (vop : BitVec 8)
+    (suf : List (BitVec 8)) (isRipRel : Bool) (modTail : List (BitVec 8)) :
+    Option Disp32ExtInfo :=
+  match parseDisp32ModrmSibRel? vex.x vex.b isRipRel modTail with
+  | none => none
+  | some (regBits, base?, index?) =>
+      let dstXmm := XmmReg.ofRexBit vex.r regBits
+      let src1Xmm := vex.vvvvXmm
+      (parseDisp32ExtVexOp? vex vop suf).map fun op =>
+        { op, regXmm := dstXmm, src1Xmm, base?, index?, ripRel := isRipRel }
+
+/-- Parse a `0xC4`/`0xC5` VEX extended relocated `disp32` (+ optional `imm8` `suf`) instruction. -/
+@[expose] def parseDisp32ExtVex? (p : X86.Prefixes) (suf : List (BitVec 8))
+    (isRipRel : Bool) (op : BitVec 8) (tail : List (BitVec 8)) : Option Disp32ExtInfo :=
+  if !p.allowsVex then none
+  else if op.toNat == 0xC4 then
+    match tail with
+    | b1 :: b2 :: vop :: modTail =>
+        let vex : X86.VexPrefix :=
+          { r := !b1.getLsbD 7, x := !b1.getLsbD 6, b := !b1.getLsbD 5,
+            mmmmm := b1.extractLsb' 0 5, w := b2.getLsbD 7,
+            vvvv := ~~~(b2.extractLsb' 3 4), l := b2.getLsbD 2, pp := b2.extractLsb' 0 2 }
+        parseDisp32ExtVexBody? vex vop suf isRipRel modTail
+    | _ => none
+  else
+    match tail with
+    | b1 :: vop :: modTail =>
+        let vex : X86.VexPrefix :=
+          { r := !b1.getLsbD 7, x := false, b := false, mmmmm := 1#5, w := false,
+            vvvv := ~~~(b1.extractLsb' 3 4), l := b1.getLsbD 2, pp := b1.extractLsb' 0 2 }
+        parseDisp32ExtVexBody? vex vop suf isRipRel modTail
+    | _ => none
 
 /-- Parse a 1-byte opcode body of an extended relocated `disp32` (+ optional `suf`) instruction. -/
 @[expose] def parseDisp32Ext1B? (p : X86.Prefixes) (pfxLen : Nat) (suf : List (BitVec 8))
@@ -578,10 +865,17 @@ structure Disp32ExtInfo where
     match c1.rem with
     | [] => none
     | op :: tail =>
-        if op.toNat == 0x0F then
+        if op.toNat == 0xC4 || op.toNat == 0xC5 then
+          parseDisp32ExtVex? p suf isRipRel op tail
+        else if op.toNat == 0x0F then
           if !suf.isEmpty then none
           else match tail with
-          | op2 :: modTail => parseDisp32Ext0F? p isRipRel op2 modTail
+          | op2 :: modTail =>
+              if op2.toNat == 0x38 then
+                match modTail with
+                | op3 :: mTail => parseDisp32Ext0F38? p isRipRel op3 mTail
+                | [] => none
+              else parseDisp32Ext0F? p isRipRel op2 modTail
           | [] => none
         else parseDisp32Ext1B? p pfx.length suf isRipRel op tail
 
@@ -593,27 +887,26 @@ private theorem parsePrefixesAux_pos_add : ∀ (fuel : Nat) (pfx0 p : X86.Prefix
       simp only [X86.parsePrefixesAux, Prod.mk.injEq, X86.Cursor.mk.injEq] at h
       rcases h with ⟨_, rfl, rfl⟩; rfl
   | fuel + 1, pfx0, p, bs, rem, pos0, pos, h => by
-      unfold X86.parsePrefixesAux at h
-      split at h
-      · simp only [Prod.mk.injEq, X86.Cursor.mk.injEq] at h
+      by_cases hge : pos0 ≥ X86.maxInstrLen
+      · unfold X86.parsePrefixesAux at h
+        simp only [hge, ↓reduceIte, Prod.mk.injEq, X86.Cursor.mk.injEq] at h
         rcases h with ⟨_, rfl, rfl⟩; rfl
       · cases bs with
         | nil =>
-            simp only [Prod.mk.injEq, X86.Cursor.mk.injEq] at h
+            unfold X86.parsePrefixesAux at h
+            simp only [hge, ↓reduceIte, Prod.mk.injEq, X86.Cursor.mk.injEq] at h
             rcases h with ⟨_, rfl, rfl⟩; rfl
         | cons b rest =>
-            dsimp only at h
-            split at h; · have ih := parsePrefixesAux_pos_add fuel _ p rest rem (pos0 + 1) pos h; simp only [List.length_cons]; omega
-            split at h; · have ih := parsePrefixesAux_pos_add fuel _ p rest rem (pos0 + 1) pos h; simp only [List.length_cons]; omega
-            split at h; · have ih := parsePrefixesAux_pos_add fuel _ p rest rem (pos0 + 1) pos h; simp only [List.length_cons]; omega
-            split at h; · have ih := parsePrefixesAux_pos_add fuel _ p rest rem (pos0 + 1) pos h; simp only [List.length_cons]; omega
-            split at h; · have ih := parsePrefixesAux_pos_add fuel _ p rest rem (pos0 + 1) pos h; simp only [List.length_cons]; omega
-            split at h; · have ih := parsePrefixesAux_pos_add fuel _ p rest rem (pos0 + 1) pos h; simp only [List.length_cons]; omega
-            split at h; · have ih := parsePrefixesAux_pos_add fuel _ p rest rem (pos0 + 1) pos h; simp only [List.length_cons]; omega
-            split at h; · have ih := parsePrefixesAux_pos_add fuel _ p rest rem (pos0 + 1) pos h; simp only [List.length_cons]; omega
-            split at h; · have ih := parsePrefixesAux_pos_add fuel _ p rest rem (pos0 + 1) pos h; simp only [List.length_cons]; omega
-            simp only [Prod.mk.injEq, X86.Cursor.mk.injEq] at h
-            rcases h with ⟨_, rfl, rfl⟩; rfl
+            rw [parsePrefixesAux_succ_cons fuel pfx0 b rest pos0 hge] at h
+            cases hStep : parsePrefixStep pfx0 b with
+            | some pfx1 =>
+                rw [hStep] at h
+                have ih := parsePrefixesAux_pos_add fuel pfx1 p rest rem (pos0 + 1) pos h
+                simp only [List.length_cons]; omega
+            | none =>
+                rw [hStep] at h
+                simp only [Prod.mk.injEq, X86.Cursor.mk.injEq] at h
+                rcases h with ⟨_, rfl, rfl⟩; rfl
 
 private theorem reg8_lowOfReg64_of_not_high {r : X86.Reg8} (h : r.isHigh = false) :
     X86.Reg8.lowOfReg64 r.toReg64 = r := by
@@ -680,23 +973,160 @@ private theorem parseDisp32Ext0F?_ripRel {p : X86.Prefixes} {isRipRel : Bool}
     (h : parseDisp32Ext0F? p isRipRel op2 modTail = some info) : info.ripRel = isRipRel := by
   unfold parseDisp32Ext0F? at h
   cases hMod : parseDisp32ModrmSibRel? p.rexX p.rexB isRipRel modTail with
+  | none => rw [hMod] at h; cases h
+  | some tr =>
+      rcases tr with ⟨regBits, base?, index?⟩
+      rw [hMod] at h; dsimp only at h
+      cases hB : (op2.toNat == 0xB0 || op2.toNat == 0xB1)
+      · simp only [hB, Bool.false_eq_true, ↓reduceIte] at h
+        cases hL : p.hasLock
+        · simp only [hL, Bool.false_eq_true, ↓reduceIte, Option.map_eq_some_iff] at h
+          rcases h with ⟨_, _, rfl⟩; rfl
+        · simp only [hL, ↓reduceIte] at h; cases h
+      · simp only [hB, ↓reduceIte] at h
+        cases hHi : ((op2.toNat == 0xB0) && (Reg8.ofBits p.hasRex p.rexR regBits).isHigh)
+        · simp only [hHi, Bool.false_eq_true, ↓reduceIte] at h
+          cases hRep : (p.repPrefix != .none)
+          · simp only [hRep, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h; subst h; rfl
+          · simp only [hRep, ↓reduceIte] at h; cases h
+        · simp only [hHi, ↓reduceIte] at h; cases h
+
+private theorem parseDisp32Ext0F38?_ripRel {p : X86.Prefixes} {isRipRel : Bool}
+    {op3 : BitVec 8} {modTail : List (BitVec 8)} {info : Disp32ExtInfo}
+    (h : parseDisp32Ext0F38? p isRipRel op3 modTail = some info) : info.ripRel = isRipRel := by
+  unfold parseDisp32Ext0F38? at h
+  split at h; · contradiction
+  cases hMod : parseDisp32ModrmSibRel? p.rexX p.rexB isRipRel modTail with
   | none => simp [hMod] at h
   | some tr =>
       rcases tr with ⟨regBits, base?, index?⟩
       simp only [hMod] at h
       repeat (first | contradiction | (split at h) | (simp only [Option.some.injEq] at h; subst h; rfl))
 
-private theorem parseDisp32Ext1B?_ripRel {p : X86.Prefixes} {pfxLen : Nat} {suf : List (BitVec 8)}
-    {isRipRel : Bool} {op : BitVec 8} {tail : List (BitVec 8)} {info : Disp32ExtInfo}
-    (h : parseDisp32Ext1B? p pfxLen suf isRipRel op tail = some info) : info.ripRel = isRipRel := by
-  unfold parseDisp32Ext1B? at h
-  split at h; · contradiction
-  cases hMod : parseDisp32ModrmSibRel? p.rexX p.rexB isRipRel tail with
+private theorem parseDisp32ExtVexBody?_ripRel {vex : X86.VexPrefix} {vop : BitVec 8}
+    {suf : List (BitVec 8)} {isRipRel : Bool} {modTail : List (BitVec 8)} {info : Disp32ExtInfo}
+    (h : parseDisp32ExtVexBody? vex vop suf isRipRel modTail = some info) : info.ripRel = isRipRel := by
+  unfold parseDisp32ExtVexBody? at h
+  cases hMod : parseDisp32ModrmSibRel? vex.x vex.b isRipRel modTail with
   | none => simp [hMod] at h
   | some tr =>
       rcases tr with ⟨regBits, base?, index?⟩
       simp only [hMod] at h
-      repeat (first | contradiction | (split at h) | (simp only [Option.some.injEq] at h; subst h; rfl))
+      cases hExt : Option.map _ _ <;> rw [hExt] at h
+      · cases h
+      · simp only [Option.some.injEq] at h; subst h
+        simp only [Option.map_eq_some_iff] at hExt
+        rcases hExt with ⟨_, _, rfl⟩; rfl
+
+private theorem parseDisp32ExtVex?_ripRel {p : X86.Prefixes} {suf : List (BitVec 8)}
+    {isRipRel : Bool} {op : BitVec 8} {tail : List (BitVec 8)} {info : Disp32ExtInfo}
+    (h : parseDisp32ExtVex? p suf isRipRel op tail = some info) : info.ripRel = isRipRel := by
+  unfold parseDisp32ExtVex? at h
+  split at h; · contradiction
+  split at h
+  · cases tail with
+    | nil => cases h
+    | cons b1 t1 => cases t1 with
+      | nil => cases h
+      | cons b2 t2 => cases t2 with
+        | nil => cases h
+        | cons vop modTail => exact parseDisp32ExtVexBody?_ripRel h
+  · cases tail with
+    | nil => cases h
+    | cons b1 t1 => cases t1 with
+      | nil => cases h
+      | cons vop modTail => exact parseDisp32ExtVexBody?_ripRel h
+
+private theorem parseDisp32Ext1B?_ripRel {p : X86.Prefixes} {pfxLen : Nat} {suf : List (BitVec 8)}
+    {isRipRel : Bool} {op : BitVec 8} {tail : List (BitVec 8)} {info : Disp32ExtInfo}
+    (h : parseDisp32Ext1B? p pfxLen suf isRipRel op tail = some info) : info.ripRel = isRipRel := by
+  unfold parseDisp32Ext1B? at h
+  cases hc : (p.repPrefix != .none)
+  · simp only [hc, Bool.false_eq_true, ↓reduceIte] at h
+    cases hMod : parseDisp32ModrmSibRel? p.rexX p.rexB isRipRel tail with
+    | none => rw [hMod] at h; cases h
+    | some tr =>
+        rcases tr with ⟨regBits, base?, index?⟩
+        rw [hMod] at h; dsimp only at h
+        cases hc1 : (decide (op.toNat < 0x40) && decide (op.toNat % 8 < 4))
+        · simp only [hc1, Bool.false_eq_true, ↓reduceIte] at h
+          cases hc2 : (op.toNat == 0x80 || op.toNat == 0x81 || op.toNat == 0x83)
+          · simp only [hc2, Bool.false_eq_true, ↓reduceIte] at h
+            cases hc3 : p.hasLock
+            · simp only [hc3, Bool.false_eq_true, ↓reduceIte] at h
+              cases hc4 : (op.toNat == 0x88 && suf.isEmpty)
+              · simp only [hc4, Bool.false_eq_true, ↓reduceIte] at h
+                cases hc5 : (op.toNat == 0x89 && suf.isEmpty)
+                · simp only [hc5, Bool.false_eq_true, ↓reduceIte] at h
+                  cases hc6 : (op.toNat == 0x8A && suf.isEmpty)
+                  · simp only [hc6, Bool.false_eq_true, ↓reduceIte] at h
+                    cases hc7 : (op.toNat == 0x8B && suf.isEmpty && p.gpOpSize == .W16)
+                    · simp only [hc7, Bool.false_eq_true, ↓reduceIte] at h
+                      cases hc8 : ((op.toNat == 0xC6 || op.toNat == 0xC7) && regBits == 0#3)
+                      · simp only [hc8, Bool.false_eq_true, ↓reduceIte] at h; cases h
+                      · simp only [hc8, ↓reduceIte] at h
+                        generalize X86.Cursor.readGpImm (if op.toNat == 0xC6 then OpSize.B8 else p.gpOpSize)
+                            ⟨suf, pfxLen + 4⟩ = ir at h
+                        rcases ir with _ | ⟨_, ⟨_ | _, _⟩⟩
+                        · cases h
+                        · simp only [Option.some.injEq] at h; subst h; rfl
+                        · cases h
+                    · simp only [hc7, ↓reduceIte] at h
+                      cases hc9 : ((Reg64.ofRexBit p.rexR regBits).toNat == Reg64.rsp.toNat)
+                      · simp only [hc9, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h; subst h; rfl
+                      · simp only [hc9, ↓reduceIte] at h; cases h
+                  · simp only [hc6, ↓reduceIte] at h
+                    cases hc9 : ((Reg8.ofBits p.hasRex p.rexR regBits).isHigh ||
+                                 (Reg8.ofBits p.hasRex p.rexR regBits).toReg64.toNat == Reg64.rsp.toNat)
+                    · simp only [hc9, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h; subst h; rfl
+                    · simp only [hc9, ↓reduceIte] at h; cases h
+                · simp only [hc5, ↓reduceIte, Option.some.injEq] at h; subst h; rfl
+              · simp only [hc4, ↓reduceIte] at h
+                cases hc9 : (Reg8.ofBits p.hasRex p.rexR regBits).isHigh
+                · simp only [hc9, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h; subst h; rfl
+                · simp only [hc9, ↓reduceIte] at h; cases h
+            · simp only [hc3, ↓reduceIte] at h; cases h
+          · simp only [hc2, ↓reduceIte] at h
+            cases hc3 : (p.hasLock && X86.AluOp.ofBits3 regBits == .cmp)
+            · simp only [hc3, Bool.false_eq_true, ↓reduceIte] at h
+              generalize (if op.toNat == 0x83 then X86.Cursor.readS8As64 ⟨suf, pfxLen + 4⟩
+                else X86.Cursor.readGpImm (if op.toNat == 0x80 then OpSize.B8 else p.gpOpSize)
+                  ⟨suf, pfxLen + 4⟩) = ir at h
+              rcases ir with _ | ⟨_, ⟨_ | _, _⟩⟩
+              · cases h
+              · simp only [Option.some.injEq] at h; subst h; rfl
+              · cases h
+            · simp only [hc3, ↓reduceIte] at h; cases h
+        · simp only [hc1, ↓reduceIte] at h
+          cases hc2 : (!suf.isEmpty)
+          · simp only [hc2, Bool.false_eq_true, ↓reduceIte] at h
+            cases hM : op.toNat % 8 with
+            | zero =>
+                rw [hM] at h
+                cases hc3 : ((Reg8.ofBits p.hasRex p.rexR regBits).isHigh ||
+                             (p.hasLock && X86.AluOp.ofBits3 (op.extractLsb' 3 3) == .cmp))
+                · simp only [hc3, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h; subst h; rfl
+                · simp only [hc3, ↓reduceIte] at h; cases h
+            | succ n => cases n with
+              | zero =>
+                  rw [hM] at h
+                  cases hc3 : (p.hasLock && X86.AluOp.ofBits3 (op.extractLsb' 3 3) == .cmp)
+                  · simp only [hc3, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h; subst h; rfl
+                  · simp only [hc3, ↓reduceIte] at h; cases h
+              | succ n2 => cases n2 with
+                | zero =>
+                    rw [hM] at h
+                    cases hc3 : (p.hasLock || (Reg8.ofBits p.hasRex p.rexR regBits).isHigh ||
+                                 (Reg8.ofBits p.hasRex p.rexR regBits).toReg64.toNat == Reg64.rsp.toNat)
+                    · simp only [hc3, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h; subst h; rfl
+                    · simp only [hc3, ↓reduceIte] at h; cases h
+                | succ _ =>
+                    rw [hM] at h
+                    cases hc3 : (p.hasLock || (Reg64.ofRexBit p.rexR regBits).toNat == Reg64.rsp.toNat)
+                    · simp only [hc3, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h; subst h; rfl
+                    · simp only [hc3, ↓reduceIte] at h; cases h
+          · simp only [hc2, ↓reduceIte] at h; cases h
+  · simp only [hc, ↓reduceIte] at h; cases h
 
 theorem parseDisp32Ext?_ripRel {pfx suf : List (BitVec 8)} {isRipRel : Bool} {info : Disp32ExtInfo}
     (h : parseDisp32Ext? pfx suf isRipRel = some info) : info.ripRel = isRipRel := by
@@ -710,17 +1140,1106 @@ theorem parseDisp32Ext?_ripRel {pfx suf : List (BitVec 8)} {isRipRel : Bool} {in
     | nil => cases h
     | cons op tail =>
         dsimp only at h
-        cases h0F : (op.toNat == 0x0F)
-        · simp only [h0F, Bool.false_eq_true, ↓reduceIte] at h
-          exact parseDisp32Ext1B?_ripRel h
-        · simp only [h0F, ↓reduceIte] at h
-          split at h; · contradiction
-          cases tail with
-          | nil => cases h
-          | cons op2 modTail => exact parseDisp32Ext0F?_ripRel h
+        cases hVex : (op.toNat == 0xC4 || op.toNat == 0xC5)
+        · simp only [hVex, Bool.false_eq_true, ↓reduceIte] at h
+          cases h0F : (op.toNat == 0x0F)
+          · simp only [h0F, Bool.false_eq_true, ↓reduceIte] at h
+            exact parseDisp32Ext1B?_ripRel h
+          · simp only [h0F, ↓reduceIte] at h
+            split at h; · contradiction
+            cases tail with
+            | nil => cases h
+            | cons op2 modTail =>
+                cases h38 : (op2.toNat == 0x38)
+                · simp only [h38, Bool.false_eq_true, ↓reduceIte] at h
+                  exact parseDisp32Ext0F?_ripRel h
+                · simp only [h38, ↓reduceIte] at h
+                  cases modTail with
+                  | nil => cases h
+                  | cons op3 mTail => exact parseDisp32Ext0F38?_ripRel h
+        · simp only [hVex, ↓reduceIte] at h
+          exact parseDisp32ExtVex?_ripRel h
   · simp [hBad] at h
 
-set_option maxHeartbeats 800000 in
+private theorem vex_toModRmPrefixes_rexR (p : X86.Prefixes) (v : X86.VexPrefix) :
+    (v.toModRmPrefixes p).rexR = v.r := by
+  unfold X86.VexPrefix.toModRmPrefixes X86.Prefixes.rexR
+  cases v.w <;> cases v.r <;> cases v.x <;> cases v.b <;> rfl
+
+private theorem vex_toModRmPrefixes_rexX (p : X86.Prefixes) (v : X86.VexPrefix) :
+    (v.toModRmPrefixes p).rexX = v.x := by
+  unfold X86.VexPrefix.toModRmPrefixes X86.Prefixes.rexX
+  cases v.w <;> cases v.r <;> cases v.x <;> cases v.b <;> rfl
+
+private theorem vex_toModRmPrefixes_rexB (p : X86.Prefixes) (v : X86.VexPrefix) :
+    (v.toModRmPrefixes p).rexB = v.b := by
+  unfold X86.VexPrefix.toModRmPrefixes X86.Prefixes.rexB
+  cases v.w <;> cases v.r <;> cases v.x <;> cases v.b <;> rfl
+
+private theorem decode_disp32Ext0F38_exact {p : X86.Prefixes} {pos pfxLen : Nat}
+    {op3 : BitVec 8} {mTail : List (BitVec 8)} {isRipRel : Bool} {info : Disp32ExtInfo}
+    (hSeg : p.seg = .none) (h67 : p.has67 = false)
+    (hPosAdd : pos + 1 + 1 + 1 + mTail.length = pfxLen) (hTotLe : pfxLen + 4 ≤ X86.maxInstrLen)
+    (hP : parseDisp32Ext0F38? p isRipRel op3 mTail = some info) (b0 b1 b2 b3 : BitVec 8) :
+    X86.decode0F38 p ⟨op3 :: (mTail ++ [b0, b1, b2, b3]), pos + 1 + 1⟩ =
+      some (info.mkInstr ((X86.Obj.word32OfBytesLE [b0, b1, b2, b3] 0).signExtend 64), pfxLen + 4) := by
+  unfold parseDisp32Ext0F38? at hP
+  split at hP; · contradiction
+  rename_i hOk
+  have hOkF := Bool.eq_false_iff.mpr hOk
+  simp only [Bool.or_eq_false_iff] at hOkF
+  rcases hOkF with ⟨hLockF, hSp66⟩
+  cases hMod : parseDisp32ModrmSibRel? p.rexX p.rexB isRipRel mTail with
+  | none => rw [hMod] at hP; cases hP
+  | some tr =>
+      rcases tr with ⟨regBits, base?, index?⟩
+      rw [hMod] at hP; dsimp only at hP
+      have hPos3 : pos + 1 + 1 + 1 ≤ X86.maxInstrLen := by omega
+      obtain ⟨modBits, rmBits, hDecMod⟩ :=
+        decodeModRM_disp32_suf_exact p (pos + 1 + 1 + 1) mTail [] b0 b1 b2 b3 isRipRel
+          (by omega) hSeg h67 hMod
+      have hLenEq : pos + 1 + 1 + 1 + mTail.length + 4 = pfxLen + 4 := by omega
+      rw [hLenEq, List.append_nil] at hDecMod
+      unfold X86.decode0F38
+      simp only [X86.Cursor.readU8, hPos3, ↓reduceIte, bind, Option.bind]
+      split at hP <;> try contradiction
+      all_goals
+        rename_i hO3
+        simp only [Option.some.injEq] at hP; subst hP
+        simp [hO3, X86.decodeSse0F38, hLockF, hSp66, X86.decodeXmmRegRmExt, hDecMod, Pure.pure,
+          Disp32ExtInfo.mkInstr, Disp32ExtInfo.mkAddr, X86.DecodedModRM.xmmReg, X86.DecodedModRM.xmmRm]
+
+private theorem mem_of_lookup_eq_some {β : Type} :
+    ∀ {l : List (Nat × β)} {k : Nat} {v : β}, l.lookup k = some v → (k, v) ∈ l
+  | [], _, _, h => by cases h
+  | (a, b) :: rest, k, v, h => by
+      unfold List.lookup at h
+      cases hEq : (k == a)
+      · simp only [hEq] at h; exact List.mem_cons_of_mem _ (mem_of_lookup_eq_some h)
+      · simp only [hEq, Option.some.injEq] at h
+        have hka : k = a := beq_iff_eq.mp hEq
+        subst hka; subst h; exact List.mem_cons_self
+
+private theorem parseDisp32ExtVexOp?_not_bmi {vex : X86.VexPrefix} {vop : BitVec 8}
+    {suf : List (BitVec 8)} {extOp : Disp32ExtOp}
+    (h : parseDisp32ExtVexOp? vex vop suf = some extOp) :
+    (vex.mmmmm.toNat = 2 → vop.toNat ≠ 0xF2 ∧ vop.toNat ≠ 0xF3 ∧ vop.toNat ≠ 0xF5 ∧ vop.toNat ≠ 0xF6 ∧ vop.toNat ≠ 0xF7) ∧
+    (vex.mmmmm.toNat = 3 → vop.toNat ≠ 0xF0) := by
+  unfold parseDisp32ExtVexOp? at h
+  dsimp only at h
+  constructor
+  · intro hm2
+    simp only [hm2, show (2 == 1) = false from rfl, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte] at h
+    cases suf with
+    | cons _ _ => cases h
+    | nil =>
+        cases hpp : (vex.pp.toNat == 1)
+        · simp only [hpp, Bool.false_eq_true, ↓reduceIte] at h; cases h
+        · simp only [hpp, ↓reduceIte] at h
+          by_cases h00 : vop.toNat = 0x00; · omega
+          simp only [beq_eq_false_iff_ne.mpr h00, Bool.false_eq_true, ↓reduceIte] at h
+          by_cases h04 : vop.toNat = 0x04; · omega
+          simp only [beq_eq_false_iff_ne.mpr h04, Bool.false_eq_true, ↓reduceIte] at h
+          by_cases h17 : vop.toNat = 0x17; · omega
+          simp only [beq_eq_false_iff_ne.mpr h17, Bool.false_eq_true, ↓reduceIte] at h
+          by_cases h36 : vop.toNat = 0x36; · omega
+          simp only [beq_eq_false_iff_ne.mpr h36, Bool.false_eq_true, ↓reduceIte] at h
+          by_cases h58 : vop.toNat = 0x58; · omega
+          simp only [beq_eq_false_iff_ne.mpr h58, Bool.false_eq_true, ↓reduceIte] at h
+          by_cases h78 : vop.toNat = 0x78; · omega
+          simp only [beq_eq_false_iff_ne.mpr h78, Bool.false_eq_true, ↓reduceIte] at h
+          by_cases h79 : vop.toNat = 0x79; · omega
+          simp only [beq_eq_false_iff_ne.mpr h79, Bool.false_eq_true, ↓reduceIte] at h
+          cases h
+  · intro hm3
+    simp only [hm3, show (3 == 1) = false from rfl, show (3 == 2) = false from rfl,
+      beq_self_eq_true, Bool.false_eq_true, ↓reduceIte] at h
+    cases suf with
+    | nil => cases h
+    | cons imm rest => cases rest with
+      | cons _ _ => cases h
+      | nil =>
+          cases hpp : (vex.pp.toNat == 1)
+          · simp only [hpp, Bool.false_eq_true, ↓reduceIte] at h; cases h
+          · simp only [hpp, ↓reduceIte] at h
+            by_cases h00 : vop.toNat = 0x00; · omega
+            simp only [beq_eq_false_iff_ne.mpr h00, Bool.false_eq_true, ↓reduceIte] at h
+            by_cases h02 : vop.toNat = 0x02; · omega
+            simp only [beq_eq_false_iff_ne.mpr h02, Bool.false_eq_true, ↓reduceIte] at h
+            by_cases h0E : vop.toNat = 0x0E; · omega
+            simp only [beq_eq_false_iff_ne.mpr h0E, Bool.false_eq_true, ↓reduceIte] at h
+            cases h
+
+private theorem parseDisp32ExtVexBody?_not_bmi {vex : X86.VexPrefix} {vop : BitVec 8}
+    {suf : List (BitVec 8)} {isRipRel : Bool} {modTail : List (BitVec 8)} {info : Disp32ExtInfo}
+    (h : parseDisp32ExtVexBody? vex vop suf isRipRel modTail = some info) :
+    (vex.mmmmm.toNat = 2 → vop.toNat ≠ 0xF2 ∧ vop.toNat ≠ 0xF3 ∧ vop.toNat ≠ 0xF5 ∧ vop.toNat ≠ 0xF6 ∧ vop.toNat ≠ 0xF7) ∧
+    (vex.mmmmm.toNat = 3 → vop.toNat ≠ 0xF0) := by
+  unfold parseDisp32ExtVexBody? at h
+  cases hMod : parseDisp32ModrmSibRel? vex.x vex.b isRipRel modTail with
+  | none => rw [hMod] at h; cases h
+  | some tr =>
+      rw [hMod] at h
+      simp only [Option.map_eq_some_iff] at h
+      rcases h with ⟨extOp, hOp, _⟩
+      exact parseDisp32ExtVexOp?_not_bmi hOp
+
+private theorem decodeVexRvm_of_modrm {vpfx : X86.Prefixes} {vex : X86.VexPrefix}
+    {c1 : X86.Cursor} {modBits : BitVec 2} {regBits rmBits : BitVec 3}
+    {addr : X86.MemAddr} {rem : List (BitVec 8)} {pos2 : Nat}
+    {mk : XmmReg → XmmReg → XmmRm → X86.Instr}
+    (hRxR : vpfx.rexR = vex.r)
+    (hDec : X86.decodeModRM vpfx c1 = some ({ modBits, regBits, rmBits, mem := some addr }, ⟨rem, pos2⟩)) :
+    X86.decodeVexRvm vpfx vex c1 mk =
+      some (mk (XmmReg.ofRexBit vex.r regBits) vex.vvvvXmm (.mem addr), pos2) := by
+  simp only [X86.decodeVexRvm, bind, Option.bind, hDec, Pure.pure,
+    X86.DecodedModRM.xmmReg, X86.DecodedModRM.xmmRm, hRxR]
+
+private theorem decodeVexUnary_of_modrm {vpfx : X86.Prefixes} {vex : X86.VexPrefix}
+    {c1 : X86.Cursor} {modBits : BitVec 2} {regBits rmBits : BitVec 3}
+    {addr : X86.MemAddr} {rem : List (BitVec 8)} {pos2 : Nat}
+    {mk : XmmReg → XmmRm → X86.Instr}
+    (hNoVvvv : (vex.vvvv == 0#4) = true) (hRxR : vpfx.rexR = vex.r)
+    (hDec : X86.decodeModRM vpfx c1 = some ({ modBits, regBits, rmBits, mem := some addr }, ⟨rem, pos2⟩)) :
+    X86.decodeVexUnary vpfx vex c1 mk =
+      some (mk (XmmReg.ofRexBit vex.r regBits) (.mem addr), pos2) := by
+  have hV : vex.vvvv = 0#4 := beq_iff_eq.mp hNoVvvv
+  simp only [X86.decodeVexUnary, hV, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte,
+    bind, Option.bind, hDec, Pure.pure, X86.DecodedModRM.xmmReg, X86.DecodedModRM.xmmRm, hRxR]
+
+private theorem decodeVexRvmi_of_modrm {vpfx : X86.Prefixes} {vex : X86.VexPrefix}
+    {c1 : X86.Cursor} {modBits : BitVec 2} {regBits rmBits : BitVec 3}
+    {addr : X86.MemAddr} {imm : BitVec 8} {pos2 : Nat}
+    {mk : XmmReg → XmmReg → XmmRm → BitVec 8 → X86.Instr}
+    (hRxR : vpfx.rexR = vex.r) (hPosImm : pos2 + 1 ≤ X86.maxInstrLen)
+    (hDec : X86.decodeModRM vpfx c1 = some ({ modBits, regBits, rmBits, mem := some addr }, ⟨[imm], pos2⟩)) :
+    X86.decodeVexRvmi vpfx vex c1 mk =
+      some (mk (XmmReg.ofRexBit vex.r regBits) vex.vvvvXmm (.mem addr) imm, pos2 + 1) := by
+  simp only [X86.decodeVexRvmi, bind, Option.bind, hDec, X86.Cursor.readU8, hPosImm, ↓reduceIte,
+    Pure.pure, X86.DecodedModRM.xmmReg, X86.DecodedModRM.xmmRm, hRxR]
+
+private theorem decodeVexRmi_of_modrm {vpfx : X86.Prefixes} {vex : X86.VexPrefix}
+    {c1 : X86.Cursor} {modBits : BitVec 2} {regBits rmBits : BitVec 3}
+    {addr : X86.MemAddr} {imm : BitVec 8} {pos2 : Nat}
+    {mk : XmmReg → XmmRm → BitVec 8 → X86.Instr}
+    (hNoVvvv : (vex.vvvv == 0#4) = true) (hRxR : vpfx.rexR = vex.r) (hPosImm : pos2 + 1 ≤ X86.maxInstrLen)
+    (hDec : X86.decodeModRM vpfx c1 = some ({ modBits, regBits, rmBits, mem := some addr }, ⟨[imm], pos2⟩)) :
+    X86.decodeVexRmi vpfx vex c1 mk =
+      some (mk (XmmReg.ofRexBit vex.r regBits) (.mem addr) imm, pos2 + 1) := by
+  have hV : vex.vvvv = 0#4 := beq_iff_eq.mp hNoVvvv
+  simp only [X86.decodeVexRmi, hV, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte,
+    bind, Option.bind, hDec, X86.Cursor.readU8, hPosImm, ↓reduceIte,
+    Pure.pure, X86.DecodedModRM.xmmReg, X86.DecodedModRM.xmmRm, hRxR]
+
+private theorem bv2_eq_ofNat_of_toNat_eq {x : BitVec 2} {n : Nat} (h : x.toNat = n) :
+    x = BitVec.ofNat 2 n := by
+  apply BitVec.eq_of_toNat_eq; rw [h, BitVec.toNat_ofNat]; have := x.isLt; omega
+
+private theorem bv5_eq_ofNat_of_toNat_eq {x : BitVec 5} {n : Nat} (h : x.toNat = n) :
+    x = BitVec.ofNat 5 n := by
+  apply BitVec.eq_of_toNat_eq; rw [h, BitVec.toNat_ofNat]; have := x.isLt; omega
+
+private theorem bv8_eq_ofNat_of_toNat_eq {x : BitVec 8} {n : Nat} (h : x.toNat = n) :
+    x = BitVec.ofNat 8 n := by
+  apply BitVec.eq_of_toNat_eq; rw [h, BitVec.toNat_ofNat]; have := x.isLt; omega
+
+private theorem decode_disp32ExtVexMap1Table_exact {p : X86.Prefixes} {vex : X86.VexPrefix}
+    {vop : BitVec 8} {c1 : X86.Cursor} {modBits : BitVec 2} {regBits rmBits : BitVec 3}
+    {base? : Option Reg64} {index? : Option (Reg64 × X86.Scale)} {isRipRel : Bool}
+    {disp : BitVec 64} {pos2 : Nat} {extOp : Disp32ExtOp}
+    (hM : vex.mmmmm.toNat = 1) (hPP : vex.pp.toNat = 1)
+    (hRxR : (vex.toModRmPrefixes p).rexR = vex.r)
+    (hDecMod : X86.decodeModRM (vex.toModRmPrefixes p) c1 =
+      some ({ modBits, regBits, rmBits,
+              mem := some { seg := .none, base := base?, index := index?, disp, ripRel := isRipRel, addr32 := false } },
+            ⟨[], pos2⟩))
+    (hLookup :
+      [(0xDB, Disp32ExtOp.vexBitwiseMem vex.width .pand),
+       (0xDF, .vexBitwiseMem vex.width .pandn),
+       (0xEB, .vexBitwiseMem vex.width .por),
+       (0xEF, .vexBitwiseMem vex.width .pxor),
+       (0x60, .vexPackedIntMem vex.width (.punpckl .b8)),
+       (0x61, .vexPackedIntMem vex.width (.punpckl .w16)),
+       (0x62, .vexPackedIntMem vex.width (.punpckl .d32)),
+       (0x64, .vexPackedIntMem vex.width (.pcmpgt .b8)),
+       (0x65, .vexPackedIntMem vex.width (.pcmpgt .w16)),
+       (0x66, .vexPackedIntMem vex.width (.pcmpgt .d32)),
+       (0x68, .vexPackedIntMem vex.width (.punpckh .b8)),
+       (0x69, .vexPackedIntMem vex.width (.punpckh .w16)),
+       (0x6A, .vexPackedIntMem vex.width (.punpckh .d32)),
+       (0x6C, .vexPackedIntMem vex.width (.punpckl .q64)),
+       (0x6D, .vexPackedIntMem vex.width (.punpckh .q64)),
+       (0x74, .vexPackedIntMem vex.width (.pcmpeq .b8)),
+       (0x75, .vexPackedIntMem vex.width (.pcmpeq .w16)),
+       (0x76, .vexPackedIntMem vex.width (.pcmpeq .d32)),
+       (0xD4, .vexPackedIntMem vex.width (.padd .q64)),
+       (0xD5, .vexPackedIntExtMem vex.width .pmullw),
+       (0xD8, .vexPackedIntExtMem vex.width .psubusb),
+       (0xDA, .vexPackedIntMem vex.width .pminub),
+       (0xDE, .vexPackedIntMem vex.width .pmaxub),
+       (0xE0, .vexPackedIntMem vex.width .pavgb),
+       (0xE4, .vexPackedIntExtMem vex.width .pmulhuw),
+       (0xF5, .vexPackedIntExtMem vex.width .pmaddwd),
+       (0xF8, .vexPackedIntMem vex.width (.psub .b8)),
+       (0xF9, .vexPackedIntMem vex.width (.psub .w16)),
+       (0xFA, .vexPackedIntMem vex.width (.psub .d32)),
+       (0xFB, .vexPackedIntMem vex.width (.psub .q64)),
+       (0xFC, .vexPackedIntMem vex.width (.padd .b8)),
+       (0xFD, .vexPackedIntMem vex.width (.padd .w16)),
+       (0xFE, .vexPackedIntMem vex.width (.padd .d32))].lookup vop.toNat = some extOp) :
+    X86.decodeVexOpmaskInstr p vex vop c1 = none ∧
+    X86.decodeVexVectorInstr p vex vop c1 =
+      some (({ op := extOp, regXmm := XmmReg.ofRexBit vex.r regBits, src1Xmm := vex.vvvvXmm,
+               base?, index?, ripRel := isRipRel } : Disp32ExtInfo).mkInstr disp, pos2) := by
+  rcases vex with ⟨vr, vx, vb, vmmmmm, vw, vvvvv, vl, vpp⟩
+  obtain rfl := bv5_eq_ofNat_of_toNat_eq hM
+  obtain rfl := bv2_eq_ofNat_of_toNat_eq hPP
+  have hMem := mem_of_lookup_eq_some hLookup
+  simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hMem
+  rcases hMem with ⟨hOp, rfl⟩ | ⟨hOp, rfl⟩ | ⟨hOp, rfl⟩ | ⟨hOp, rfl⟩ |
+    ⟨hOp, rfl⟩ | ⟨hOp, rfl⟩ | ⟨hOp, rfl⟩ | ⟨hOp, rfl⟩ | ⟨hOp, rfl⟩ | ⟨hOp, rfl⟩ |
+    ⟨hOp, rfl⟩ | ⟨hOp, rfl⟩ | ⟨hOp, rfl⟩ | ⟨hOp, rfl⟩ | ⟨hOp, rfl⟩ | ⟨hOp, rfl⟩ |
+    ⟨hOp, rfl⟩ | ⟨hOp, rfl⟩ | ⟨hOp, rfl⟩ | ⟨hOp, rfl⟩ | ⟨hOp, rfl⟩ | ⟨hOp, rfl⟩ |
+    ⟨hOp, rfl⟩ | ⟨hOp, rfl⟩ | ⟨hOp, rfl⟩ | ⟨hOp, rfl⟩ | ⟨hOp, rfl⟩ | ⟨hOp, rfl⟩ |
+    ⟨hOp, rfl⟩ | ⟨hOp, rfl⟩ | ⟨hOp, rfl⟩ | ⟨hOp, rfl⟩ | ⟨hOp, rfl⟩
+  all_goals
+    obtain rfl := bv8_eq_ofNat_of_toNat_eq hOp
+    exact ⟨rfl, decodeVexRvm_of_modrm hRxR hDecMod⟩
+
+private theorem decode_disp32ExtVexBody_exact {p : X86.Prefixes} {vex : X86.VexPrefix}
+    {vop : BitVec 8} {modTail suf : List (BitVec 8)} {posVop pfxLen : Nat}
+    {isRipRel : Bool} {info : Disp32ExtInfo}
+    (hSeg : p.seg = .none) (h67 : p.has67 = false)
+    (hPosAdd : posVop + modTail.length = pfxLen) (hTotLe : pfxLen + 4 + suf.length ≤ X86.maxInstrLen)
+    (hP : parseDisp32ExtVexBody? vex vop suf isRipRel modTail = some info)
+    (b0 b1 b2 b3 : BitVec 8) :
+    X86.decodeVexOpmaskInstr p vex vop ⟨modTail ++ [b0, b1, b2, b3] ++ suf, posVop⟩ = none ∧
+    X86.decodeVexVectorInstr p vex vop ⟨modTail ++ [b0, b1, b2, b3] ++ suf, posVop⟩ =
+      some (info.mkInstr ((X86.Obj.word32OfBytesLE [b0, b1, b2, b3] 0).signExtend 64),
+            pfxLen + 4 + suf.length) := by
+  unfold parseDisp32ExtVexBody? at hP
+  cases hMod : parseDisp32ModrmSibRel? vex.x vex.b isRipRel modTail with
+  | none => rw [hMod] at hP; cases hP
+  | some tr =>
+      rcases tr with ⟨regBits, base?, index?⟩
+      rw [hMod] at hP; dsimp only at hP
+      have hMod' : parseDisp32ModrmSibRel? (vex.toModRmPrefixes p).rexX (vex.toModRmPrefixes p).rexB isRipRel modTail =
+          some (regBits, base?, index?) := by
+        rw [vex_toModRmPrefixes_rexX, vex_toModRmPrefixes_rexB]; exact hMod
+      obtain ⟨modBits, rmBits, hDecMod⟩ :=
+        decodeModRM_disp32_suf_exact (vex.toModRmPrefixes p) posVop modTail suf b0 b1 b2 b3 isRipRel
+          (by omega) (by simp [X86.VexPrefix.toModRmPrefixes, hSeg])
+          (by simp [X86.VexPrefix.toModRmPrefixes, h67]) hMod'
+      have hLenEq : posVop + modTail.length + 4 = pfxLen + 4 := by omega
+      rw [hLenEq] at hDecMod
+      have hRxR : (vex.toModRmPrefixes p).rexR = vex.r := vex_toModRmPrefixes_rexR p vex
+      cases hExt : parseDisp32ExtVexOp? vex vop suf with
+      | none => rw [hExt] at hP; cases hP
+      | some extOp =>
+          rw [hExt] at hP
+          simp only [Option.map_some, Option.some.injEq] at hP
+          subst hP
+          unfold parseDisp32ExtVexOp? at hExt; dsimp only at hExt
+          rcases vex with ⟨vr, vx, vb, vmmmmm, vw, vvvvv, vl, vpp⟩
+          dsimp only at hExt hRxR hDecMod ⊢
+          by_cases hM1 : vmmmmm.toNat = 1
+          · simp only [hM1, beq_self_eq_true, ↓reduceIte] at hExt
+            obtain rfl := bv5_eq_ofNat_of_toNat_eq hM1
+            cases suf with
+            | cons _ _ => cases hExt
+            | nil =>
+                simp only [List.length_nil, Nat.add_zero]
+                by_cases hPP1 : vpp.toNat = 1
+                · simp only [hPP1, beq_self_eq_true, ↓reduceIte] at hExt
+                  obtain rfl := bv2_eq_ofNat_of_toNat_eq hPP1
+                  by_cases h6F : vop.toNat = 0x6F
+                  · simp only [h6F, beq_self_eq_true, ↓reduceIte] at hExt
+                    obtain rfl := bv8_eq_ofNat_of_toNat_eq h6F
+                    cases hV : (vvvvv == 0#4)
+                    · simp only [hV, Bool.false_eq_true, ↓reduceIte] at hExt; cases hExt
+                    · simp only [hV, ↓reduceIte, Option.some.injEq] at hExt; subst hExt
+                      exact ⟨rfl, decodeVexUnary_of_modrm hV hRxR hDecMod⟩
+                  · simp only [beq_eq_false_iff_ne.mpr h6F, Bool.false_eq_true, ↓reduceIte] at hExt
+                    by_cases h7F : vop.toNat = 0x7F
+                    · simp only [h7F, beq_self_eq_true, ↓reduceIte] at hExt
+                      obtain rfl := bv8_eq_ofNat_of_toNat_eq h7F
+                      cases hV : (vvvvv == 0#4)
+                      · simp only [hV, Bool.false_eq_true, ↓reduceIte] at hExt; cases hExt
+                      · simp only [hV, ↓reduceIte, Option.some.injEq] at hExt; subst hExt
+                        obtain rfl : vvvvv = 0#4 := beq_iff_eq.mp hV
+                        refine ⟨rfl, ?_⟩
+                        change (do let (m, c1) ← X86.decodeModRM _ _
+                                   match m.mem with
+                                   | some addr => pure (X86.Instr.vexMoveStore _ .vmovdqa addr (m.xmmReg _), c1.pos)
+                                   | none => _) = _
+                        rw [hDecMod]; simp only [bind, Option.bind, Pure.pure, X86.DecodedModRM.xmmReg, hRxR]; rfl
+                    · simp only [beq_eq_false_iff_ne.mpr h7F, Bool.false_eq_true, ↓reduceIte] at hExt
+                      exact decode_disp32ExtVexMap1Table_exact rfl rfl hRxR hDecMod hExt
+                · simp only [beq_eq_false_iff_ne.mpr hPP1, Bool.false_eq_true, ↓reduceIte] at hExt
+                  by_cases hPP2 : vpp.toNat = 2
+                  · simp only [hPP2, beq_self_eq_true, ↓reduceIte] at hExt
+                    obtain rfl := bv2_eq_ofNat_of_toNat_eq hPP2
+                    by_cases h6F : vop.toNat = 0x6F
+                    · simp only [h6F, beq_self_eq_true, ↓reduceIte] at hExt
+                      obtain rfl := bv8_eq_ofNat_of_toNat_eq h6F
+                      cases hV : (vvvvv == 0#4)
+                      · simp only [hV, Bool.false_eq_true, ↓reduceIte] at hExt; cases hExt
+                      · simp only [hV, ↓reduceIte, Option.some.injEq] at hExt; subst hExt
+                        exact ⟨rfl, decodeVexUnary_of_modrm hV hRxR hDecMod⟩
+                    · simp only [beq_eq_false_iff_ne.mpr h6F, Bool.false_eq_true, ↓reduceIte] at hExt
+                      by_cases h7F : vop.toNat = 0x7F
+                      · simp only [h7F, beq_self_eq_true, ↓reduceIte] at hExt
+                        obtain rfl := bv8_eq_ofNat_of_toNat_eq h7F
+                        cases hV : (vvvvv == 0#4)
+                        · simp only [hV, Bool.false_eq_true, ↓reduceIte] at hExt; cases hExt
+                        · simp only [hV, ↓reduceIte, Option.some.injEq] at hExt; subst hExt
+                          obtain rfl : vvvvv = 0#4 := beq_iff_eq.mp hV
+                          refine ⟨rfl, ?_⟩
+                          change (do let (m, c1) ← X86.decodeModRM _ _
+                                     match m.mem with
+                                     | some addr => pure (X86.Instr.vexMoveStore _ .vmovdqu addr (m.xmmReg _), c1.pos)
+                                     | none => _) = _
+                          rw [hDecMod]; simp only [bind, Option.bind, Pure.pure, X86.DecodedModRM.xmmReg, hRxR]; rfl
+                      · simp only [beq_eq_false_iff_ne.mpr h7F, Bool.false_eq_true, ↓reduceIte] at hExt; cases hExt
+                  · simp only [beq_eq_false_iff_ne.mpr hPP2, Bool.false_eq_true, ↓reduceIte] at hExt; cases hExt
+          · simp only [beq_eq_false_iff_ne.mpr hM1, Bool.false_eq_true, ↓reduceIte] at hExt
+            by_cases hM2 : vmmmmm.toNat = 2
+            · simp only [hM2, beq_self_eq_true, ↓reduceIte] at hExt
+              obtain rfl := bv5_eq_ofNat_of_toNat_eq hM2
+              cases suf with
+              | cons _ _ => cases hExt
+              | nil =>
+                  simp only [List.length_nil, Nat.add_zero]
+                  by_cases hPP1 : vpp.toNat = 1
+                  · simp only [hPP1, beq_self_eq_true, ↓reduceIte] at hExt
+                    obtain rfl := bv2_eq_ofNat_of_toNat_eq hPP1
+                    by_cases h00 : vop.toNat = 0x00
+                    · simp only [h00, beq_self_eq_true, ↓reduceIte, Option.some.injEq] at hExt; subst hExt
+                      obtain rfl := bv8_eq_ofNat_of_toNat_eq h00
+                      exact ⟨rfl, decodeVexRvm_of_modrm hRxR hDecMod⟩
+                    · simp only [beq_eq_false_iff_ne.mpr h00, Bool.false_eq_true, ↓reduceIte] at hExt
+                      by_cases h04 : vop.toNat = 0x04
+                      · simp only [h04, beq_self_eq_true, ↓reduceIte, Option.some.injEq] at hExt; subst hExt
+                        obtain rfl := bv8_eq_ofNat_of_toNat_eq h04
+                        exact ⟨rfl, decodeVexRvm_of_modrm hRxR hDecMod⟩
+                      · simp only [beq_eq_false_iff_ne.mpr h04, Bool.false_eq_true, ↓reduceIte] at hExt
+                        by_cases h17 : vop.toNat = 0x17
+                        · simp only [h17, beq_self_eq_true, ↓reduceIte] at hExt
+                          obtain rfl := bv8_eq_ofNat_of_toNat_eq h17
+                          cases hV : (vvvvv == 0#4)
+                          · simp only [hV, Bool.false_eq_true, ↓reduceIte] at hExt; cases hExt
+                          · simp only [hV, ↓reduceIte, Option.some.injEq] at hExt; subst hExt
+                            exact ⟨rfl, decodeVexUnary_of_modrm hV hRxR hDecMod⟩
+                        · simp only [beq_eq_false_iff_ne.mpr h17, Bool.false_eq_true, ↓reduceIte] at hExt
+                          by_cases h36 : vop.toNat = 0x36
+                          · simp only [h36, beq_self_eq_true, ↓reduceIte] at hExt
+                            obtain rfl := bv8_eq_ofNat_of_toNat_eq h36
+                            cases vl <;> cases vw <;> simp only [Bool.not_true, Bool.not_false, Bool.and_false,
+                              Bool.and_true, Bool.false_eq_true, ↓reduceIte] at hExt
+                            · cases hExt
+                            · cases hExt
+                            · simp only [Option.some.injEq] at hExt; subst hExt
+                              refine ⟨rfl, ?_⟩
+                              dsimp only [Disp32ExtInfo.mkInstr, Disp32ExtInfo.mkAddr]
+                              exact decodeVexRvm_of_modrm (mk := fun d s1 s2 => .vexPerm .w256 .vpermd d s1 s2 0#8) hRxR hDecMod
+                            · cases hExt
+                          · simp only [beq_eq_false_iff_ne.mpr h36, Bool.false_eq_true, ↓reduceIte] at hExt
+                            by_cases h58 : vop.toNat = 0x58
+                            · simp only [h58, beq_self_eq_true, ↓reduceIte] at hExt
+                              obtain rfl := bv8_eq_ofNat_of_toNat_eq h58
+                              cases vw
+                              · simp only [Bool.not_false, Bool.and_true] at hExt
+                                cases hV : (vvvvv == 0#4)
+                                · simp only [hV, Bool.false_eq_true, ↓reduceIte] at hExt; cases hExt
+                                · simp only [hV, ↓reduceIte, Option.some.injEq] at hExt; subst hExt
+                                  exact ⟨rfl, decodeVexUnary_of_modrm hV hRxR hDecMod⟩
+                              · simp only [Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at hExt; cases hExt
+                            · simp only [beq_eq_false_iff_ne.mpr h58, Bool.false_eq_true, ↓reduceIte] at hExt
+                              by_cases h78 : vop.toNat = 0x78
+                              · simp only [h78, beq_self_eq_true, ↓reduceIte] at hExt
+                                obtain rfl := bv8_eq_ofNat_of_toNat_eq h78
+                                cases vw
+                                · simp only [Bool.not_false, Bool.and_true] at hExt
+                                  cases hV : (vvvvv == 0#4)
+                                  · simp only [hV, Bool.false_eq_true, ↓reduceIte] at hExt; cases hExt
+                                  · simp only [hV, ↓reduceIte, Option.some.injEq] at hExt; subst hExt
+                                    exact ⟨rfl, decodeVexUnary_of_modrm hV hRxR hDecMod⟩
+                                · simp only [Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at hExt; cases hExt
+                              · simp only [beq_eq_false_iff_ne.mpr h78, Bool.false_eq_true, ↓reduceIte] at hExt
+                                by_cases h79 : vop.toNat = 0x79
+                                · simp only [h79, beq_self_eq_true, ↓reduceIte] at hExt
+                                  obtain rfl := bv8_eq_ofNat_of_toNat_eq h79
+                                  cases vw
+                                  · simp only [Bool.not_false, Bool.and_true] at hExt
+                                    cases hV : (vvvvv == 0#4)
+                                    · simp only [hV, Bool.false_eq_true, ↓reduceIte] at hExt; cases hExt
+                                    · simp only [hV, ↓reduceIte, Option.some.injEq] at hExt; subst hExt
+                                      exact ⟨rfl, decodeVexUnary_of_modrm hV hRxR hDecMod⟩
+                                  · simp only [Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at hExt; cases hExt
+                                · simp only [beq_eq_false_iff_ne.mpr h79, Bool.false_eq_true, ↓reduceIte] at hExt; cases hExt
+                  · simp only [beq_eq_false_iff_ne.mpr hPP1, Bool.false_eq_true, ↓reduceIte] at hExt; cases hExt
+            · simp only [beq_eq_false_iff_ne.mpr hM2, Bool.false_eq_true, ↓reduceIte] at hExt
+              by_cases hM3 : vmmmmm.toNat = 3
+              · simp only [hM3, beq_self_eq_true, ↓reduceIte] at hExt
+                obtain rfl := bv5_eq_ofNat_of_toNat_eq hM3
+                cases suf with
+                | nil => cases hExt
+                | cons imm rest => cases rest with
+                  | cons _ _ => cases hExt
+                  | nil =>
+                      have hPosImm : pfxLen + 4 + 1 ≤ X86.maxInstrLen := by
+                        simp only [List.length_cons, List.length_nil] at hTotLe; omega
+                      simp only [List.length_cons, List.length_nil, Nat.zero_add]
+                      by_cases hPP1 : vpp.toNat = 1
+                      · simp only [hPP1, beq_self_eq_true, ↓reduceIte] at hExt
+                        obtain rfl := bv2_eq_ofNat_of_toNat_eq hPP1
+                        by_cases h00 : vop.toNat = 0x00
+                        · simp only [h00, beq_self_eq_true, ↓reduceIte] at hExt
+                          obtain rfl := bv8_eq_ofNat_of_toNat_eq h00
+                          cases vl <;> cases vw <;> simp only [Bool.and_false, Bool.false_and,
+                            Bool.true_and, Bool.false_eq_true, ↓reduceIte] at hExt
+                          · cases hExt
+                          · cases hExt
+                          · cases hExt
+                          · cases hV : (vvvvv == 0#4)
+                            · simp only [hV, Bool.false_eq_true, ↓reduceIte] at hExt; cases hExt
+                            · simp only [hV, ↓reduceIte, Option.some.injEq] at hExt; subst hExt
+                              refine ⟨rfl, ?_⟩
+                              dsimp only [Disp32ExtInfo.mkInstr, Disp32ExtInfo.mkAddr]
+                              exact decodeVexRmi_of_modrm (mk := fun d s imm => .vexPerm .w256 .vpermq d .xmm0 s imm) hV hRxR hPosImm hDecMod
+                        · simp only [beq_eq_false_iff_ne.mpr h00, Bool.false_eq_true, ↓reduceIte] at hExt
+                          by_cases h02 : vop.toNat = 0x02
+                          · simp only [h02, beq_self_eq_true, ↓reduceIte] at hExt
+                            obtain rfl := bv8_eq_ofNat_of_toNat_eq h02
+                            cases vw
+                            · simp only [Bool.not_false, ↓reduceIte, Option.some.injEq] at hExt; subst hExt
+                              exact ⟨rfl, decodeVexRvmi_of_modrm hRxR hPosImm hDecMod⟩
+                            · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hExt; cases hExt
+                          · simp only [beq_eq_false_iff_ne.mpr h02, Bool.false_eq_true, ↓reduceIte] at hExt
+                            by_cases h0E : vop.toNat = 0x0E
+                            · simp only [h0E, beq_self_eq_true, ↓reduceIte, Option.some.injEq] at hExt; subst hExt
+                              obtain rfl := bv8_eq_ofNat_of_toNat_eq h0E
+                              exact ⟨rfl, decodeVexRvmi_of_modrm hRxR hPosImm hDecMod⟩
+                            · simp only [beq_eq_false_iff_ne.mpr h0E, Bool.false_eq_true, ↓reduceIte] at hExt; cases hExt
+                      · simp only [beq_eq_false_iff_ne.mpr hPP1, Bool.false_eq_true, ↓reduceIte] at hExt; cases hExt
+              · simp only [beq_eq_false_iff_ne.mpr hM3, Bool.false_eq_true, ↓reduceIte] at hExt; cases hExt
+
+private theorem decode_disp32ExtVex_exact {p : X86.Prefixes} {pos pfxLen : Nat}
+    {op : BitVec 8} {tail suf : List (BitVec 8)} {isRipRel : Bool} {info : Disp32ExtInfo}
+    (hSeg : p.seg = .none) (hAmb : p.ambiguousSeg = false) (hAmbRep : p.ambiguousRep = false)
+    (h67 : p.has67 = false)
+    (hPosAdd : pos + (op :: tail).length = pfxLen) (hTotLe : pfxLen + 4 + suf.length ≤ X86.maxInstrLen)
+    (hVexOp : op.toNat = 0xC4 ∨ op.toNat = 0xC5)
+    (hP : parseDisp32ExtVex? p suf isRipRel op tail = some info) (b0 b1 b2 b3 : BitVec 8) :
+    X86.decode1Byte p op ⟨tail ++ [b0, b1, b2, b3] ++ suf, pos + 1⟩ =
+      some (info.mkInstr ((X86.Obj.word32OfBytesLE [b0, b1, b2, b3] 0).signExtend 64),
+            pfxLen + 4 + suf.length) := by
+  unfold parseDisp32ExtVex? at hP
+  cases hAllow : p.allowsVex with
+  | false => simp [hAllow] at hP
+  | true =>
+      simp only [hAllow, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hP
+      have hLockF : p.hasLock = false := by
+        unfold X86.Prefixes.allowsVex at hAllow
+        cases hL : p.hasLock <;> simp [hL] at hAllow ⊢
+      rcases p with ⟨hasLock, has66, has67, repPrefix, ambRep, seg, ambSeg, rex, sawRex⟩
+      dsimp only at hSeg hAmb hAmbRep h67 hLockF hAllow hP ⊢
+      subst hSeg; subst h67; subst hLockF; subst hAmb; subst hAmbRep
+      rcases hVexOp with hC4 | hC5
+      · simp only [hC4, beq_self_eq_true, ↓reduceIte] at hP
+        obtain rfl := bv8_eq_ofNat_of_toNat_eq hC4
+        cases tail with
+        | nil => cases hP
+        | cons v1 t1 => cases t1 with
+          | nil => cases hP
+          | cons v2 t2 => cases t2 with
+            | nil => cases hP
+            | cons vop modTail =>
+                have hPos2 : pos + 1 + 1 ≤ X86.maxInstrLen := by simp only [List.length_cons] at hPosAdd; omega
+                have hPos3 : pos + 1 + 1 + 1 ≤ X86.maxInstrLen := by simp only [List.length_cons] at hPosAdd; omega
+                have hPos4 : pos + 1 + 1 + 1 + 1 ≤ X86.maxInstrLen := by simp only [List.length_cons] at hPosAdd; omega
+                have hPosAdd' : (pos + 1 + 1 + 1 + 1) + modTail.length = pfxLen := by
+                  simp only [List.length_cons] at hPosAdd; omega
+                obtain ⟨hOpm, hVec⟩ := decode_disp32ExtVexBody_exact (p := { has66, repPrefix, rex, sawRex }) rfl rfl hPosAdd' hTotLe hP b0 b1 b2 b3
+                obtain ⟨hNoBmi2, hNoBmi3⟩ := parseDisp32ExtVexBody?_not_bmi hP
+                dsimp only at hNoBmi2 hNoBmi3
+                change X86.decodeVex3Instr _ ⟨(v1 :: v2 :: vop :: modTail) ++ [b0, b1, b2, b3] ++ suf, pos + 1⟩ = _
+                rw [show (v1 :: v2 :: vop :: modTail) ++ [b0, b1, b2, b3] ++ suf =
+                  v1 :: v2 :: vop :: (modTail ++ [b0, b1, b2, b3] ++ suf) by simp]
+                unfold X86.decodeVex3Instr X86.decodeVex3
+                simp only [hAllow, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+                  X86.Cursor.readU8, hPos2, hPos3, hPos4, bind, Option.bind, Pure.pure]
+                split
+                all_goals first
+                  | (exfalso; have := hNoBmi2 ‹_›; omega)
+                  | (exfalso; have := hNoBmi3 ‹_›; omega)
+                  | (rw [hOpm]; exact hVec)
+      · simp only [hC5, show (0xC5 == 0xC4) = false by decide, Bool.false_eq_true, ↓reduceIte] at hP
+        obtain rfl := bv8_eq_ofNat_of_toNat_eq hC5
+        cases tail with
+        | nil => cases hP
+        | cons v1 t1 => cases t1 with
+          | nil => cases hP
+          | cons vop modTail =>
+              have hPos2 : pos + 1 + 1 ≤ X86.maxInstrLen := by simp only [List.length_cons] at hPosAdd; omega
+              have hPos3 : pos + 1 + 1 + 1 ≤ X86.maxInstrLen := by simp only [List.length_cons] at hPosAdd; omega
+              have hPosAdd' : (pos + 1 + 1 + 1) + modTail.length = pfxLen := by
+                simp only [List.length_cons] at hPosAdd; omega
+              obtain ⟨hOpm, hVec⟩ := decode_disp32ExtVexBody_exact (p := { has66, repPrefix, rex, sawRex }) rfl rfl hPosAdd' hTotLe hP b0 b1 b2 b3
+              change X86.decodeVex2Instr _ ⟨(v1 :: vop :: modTail) ++ [b0, b1, b2, b3] ++ suf, pos + 1⟩ = _
+              rw [show (v1 :: vop :: modTail) ++ [b0, b1, b2, b3] ++ suf =
+                v1 :: vop :: (modTail ++ [b0, b1, b2, b3] ++ suf) by simp]
+              unfold X86.decodeVex2Instr X86.decodeVex2
+              simp only [hAllow, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+                X86.Cursor.readU8, hPos2, hPos3, bind, Option.bind, Pure.pure]
+              rw [hOpm]; exact hVec
+
+private theorem decodeXmmRegRm_of_modrm {p : X86.Prefixes} {c1 : X86.Cursor}
+    {modBits : BitVec 2} {regBits rmBits : BitVec 3} {addr : X86.MemAddr}
+    {rem : List (BitVec 8)} {pos2 : Nat} {mk : XmmReg → XmmRm → X86.Instr}
+    (hDec : X86.decodeModRM p c1 = some ({ modBits, regBits, rmBits, mem := some addr }, ⟨rem, pos2⟩)) :
+    X86.decodeXmmRegRm p c1 mk = some (mk (XmmReg.ofRexBit p.rexR regBits) (.mem addr), pos2) := by
+  simp only [X86.decodeXmmRegRm, bind, Option.bind, hDec, Pure.pure,
+    X86.DecodedModRM.xmmReg, X86.DecodedModRM.xmmRm]
+
+private theorem decodePacked66_of_modrm {p : X86.Prefixes} {c1 : X86.Cursor}
+    {modBits : BitVec 2} {regBits rmBits : BitVec 3} {addr : X86.MemAddr}
+    {rem : List (BitVec 8)} {pos2 : Nat} {op : X86.SsePackedIntOp}
+    (hSp : p.ssePfx = .p66)
+    (hDec : X86.decodeModRM p c1 = some ({ modBits, regBits, rmBits, mem := some addr }, ⟨rem, pos2⟩)) :
+    X86.decodePacked66 p c1 op =
+      some (.ssePackedInt op (XmmReg.ofRexBit p.rexR regBits) (.mem addr), pos2) := by
+  simp only [X86.decodePacked66, hSp, show (X86.SsePfx.p66 == .p66) = true from rfl, ↓reduceIte]
+  exact decodeXmmRegRm_of_modrm hDec
+
+private theorem decodePackedExt66_of_modrm {p : X86.Prefixes} {c1 : X86.Cursor}
+    {modBits : BitVec 2} {regBits rmBits : BitVec 3} {addr : X86.MemAddr}
+    {rem : List (BitVec 8)} {pos2 : Nat} {op : X86.SsePackedIntExtOp}
+    (hSp : p.ssePfx = .p66)
+    (hDec : X86.decodeModRM p c1 = some ({ modBits, regBits, rmBits, mem := some addr }, ⟨rem, pos2⟩)) :
+    X86.decodePackedExt66 p c1 op =
+      some (.ssePackedIntExt op (XmmReg.ofRexBit p.rexR regBits) (.mem addr), pos2) := by
+  simp only [X86.decodePackedExt66, hSp, show (X86.SsePfx.p66 == .p66) = true from rfl, ↓reduceIte,
+    X86.decodeXmmRegRmExt, bind, Option.bind, hDec, Pure.pure,
+    X86.DecodedModRM.xmmReg, X86.DecodedModRM.xmmRm]
+
+private theorem decodeSse0FAll_of_sse0F {p : X86.Prefixes} {op2 : BitVec 8} {c : X86.Cursor}
+    {r : X86.Instr × Nat} (h : X86.decodeSse0F p op2 c = some r) :
+    X86.decodeSse0FAll p op2 c = some r := by
+  unfold X86.decodeSse0FAll; rw [h]
+
+private theorem decodeSse0FAll_of_sse0FExt {p : X86.Prefixes} {op2 : BitVec 8} {c : X86.Cursor}
+    {r : X86.Instr × Nat} (h0 : X86.decodeSse0F p op2 c = none)
+    (h1 : X86.decodeSse0FExt p op2 c = some r) :
+    X86.decodeSse0FAll p op2 c = some r := by
+  unfold X86.decodeSse0FAll; rw [h0]; exact h1
+
+private theorem decodeModRM_bind_sseStore {p : X86.Prefixes} {c1 : X86.Cursor}
+    {modBits : BitVec 2} {regBits rmBits : BitVec 3} {addr : X86.MemAddr}
+    {rem : List (BitVec 8)} {pos2 : Nat} {kind : X86.SseMoveKind}
+    (hDec : X86.decodeModRM p c1 = some ({ modBits, regBits, rmBits, mem := some addr }, ⟨rem, pos2⟩)) :
+    (do let (m, c2) ← X86.decodeModRM p c1
+        pure (X86.Instr.sseMove128 kind (m.xmmRm p) (.xmm (m.xmmReg p)), c2.pos)) =
+      some (.sseMove128 kind (.mem addr) (.xmm (XmmReg.ofRexBit p.rexR regBits)), pos2) := by
+  simp only [bind, Option.bind, hDec, Pure.pure, X86.DecodedModRM.xmmReg, X86.DecodedModRM.xmmRm]
+
+private def isGp0FOp (o : Nat) : Bool :=
+  o == 0xAB || o == 0xB3 || o == 0xBB || o == 0xBA || o == 0xB0 || o == 0xB1 ||
+  o == 0xC0 || o == 0xC1 || o == 0xC7 || o == 0x01 || o == 0x05 || o == 0x0B ||
+  o == 0x0D || o == 0x18 || o == 0x1E || o == 0x1F || o == 0x31 || o == 0x38 ||
+  o == 0x3A || (0x40 ≤ o && o ≤ 0x4F) || (0x80 ≤ o && o ≤ 0x8F) ||
+  (0x90 ≤ o && o ≤ 0x9F) || o == 0xA2 || o == 0xA3 || o == 0xA4 || o == 0xA5 ||
+  o == 0xAC || o == 0xAD || o == 0xAE || o == 0xAF || o == 0xB6 || o == 0xB7 ||
+  o == 0xB8 || o == 0xBC || o == 0xBD || o == 0xBE || o == 0xBF || (0xC8 ≤ o && o ≤ 0xCF)
+
+private theorem decode0F_eq_decodeSse0FAll {p : X86.Prefixes} {op2 : BitVec 8}
+    {bs : List (BitVec 8)} {pos : Nat}
+    (hPos : pos + 1 ≤ X86.maxInstrLen) (hLock : p.hasLock = false)
+    (hNotGp : isGp0FOp op2.toNat = false) :
+    X86.decode0F p ⟨op2 :: bs, pos⟩ = X86.decodeSse0FAll p op2 ⟨bs, pos + 1⟩ := by
+  unfold isGp0FOp at hNotGp
+  simp only [Bool.or_eq_false_iff] at hNotGp
+  unfold X86.decode0F
+  simp only [X86.Cursor.readU8, hPos, ↓reduceIte, bind, Option.bind, hLock,
+    hNotGp, Bool.or_false, Bool.false_eq_true]
+
+private theorem decode_disp32Ext0FP66Table_exact {p : X86.Prefixes} {op2 : BitVec 8}
+    {c1 : X86.Cursor} {modBits : BitVec 2} {regBits rmBits : BitVec 3}
+    {base? : Option Reg64} {index? : Option (Reg64 × X86.Scale)} {isRipRel : Bool}
+    {disp : BitVec 64} {pos2 : Nat} {extOp : Disp32ExtOp}
+    (hLockF : p.hasLock = false) (hSp : p.ssePfx = .p66)
+    (hDecMod : X86.decodeModRM p c1 =
+      some ({ modBits, regBits, rmBits,
+              mem := some { seg := .none, base := base?, index := index?, disp, ripRel := isRipRel, addr32 := false } },
+            ⟨[], pos2⟩))
+    (hLookup :
+      [(0x6F, Disp32ExtOp.sseMovdqaLoad),
+       (0x7F, .sseMovdqaStore),
+       (0x29, .sseMovapsStore),
+       (0x11, .sseMovupsStore),
+       (0xDB, .sseBitwiseMem .pand),
+       (0xDF, .sseBitwiseMem .pandn),
+       (0xEB, .sseBitwiseMem .por),
+       (0xEF, .sseBitwiseMem .pxor),
+       (0x60, .ssePackedIntMem (.punpckl .b8)),
+       (0x61, .ssePackedIntMem (.punpckl .w16)),
+       (0x62, .ssePackedIntMem (.punpckl .d32)),
+       (0x64, .ssePackedIntMem (.pcmpgt .b8)),
+       (0x65, .ssePackedIntMem (.pcmpgt .w16)),
+       (0x66, .ssePackedIntMem (.pcmpgt .d32)),
+       (0x68, .ssePackedIntMem (.punpckh .b8)),
+       (0x69, .ssePackedIntMem (.punpckh .w16)),
+       (0x6A, .ssePackedIntMem (.punpckh .d32)),
+       (0x6C, .ssePackedIntMem (.punpckl .q64)),
+       (0x6D, .ssePackedIntMem (.punpckh .q64)),
+       (0x74, .ssePackedIntMem (.pcmpeq .b8)),
+       (0x75, .ssePackedIntMem (.pcmpeq .w16)),
+       (0x76, .ssePackedIntMem (.pcmpeq .d32)),
+       (0xD4, .ssePackedIntMem (.padd .q64)),
+       (0xD5, .ssePackedIntExtMem .pmullw),
+       (0xD8, .ssePackedIntExtMem .psubusb),
+       (0xDA, .ssePackedIntMem .pminub),
+       (0xDE, .ssePackedIntMem .pmaxub),
+       (0xE0, .ssePackedIntMem .pavgb),
+       (0xE4, .ssePackedIntExtMem .pmulhuw),
+       (0xF5, .ssePackedIntExtMem .pmaddwd),
+       (0xF8, .ssePackedIntMem (.psub .b8)),
+       (0xF9, .ssePackedIntMem (.psub .w16)),
+       (0xFA, .ssePackedIntMem (.psub .d32)),
+       (0xFB, .ssePackedIntMem (.psub .q64)),
+       (0xFC, .ssePackedIntMem (.padd .b8)),
+       (0xFD, .ssePackedIntMem (.padd .w16)),
+       (0xFE, .ssePackedIntMem (.padd .d32))].lookup op2.toNat = some extOp) :
+    isGp0FOp op2.toNat = false ∧
+    X86.decodeSse0FAll p op2 c1 =
+      some (({ op := extOp, regXmm := XmmReg.ofRexBit p.rexR regBits,
+               base?, index?, ripRel := isRipRel } : Disp32ExtInfo).mkInstr disp, pos2) := by
+  rcases p with ⟨hasLock, has66, has67, repPrefix, ambRep, seg, ambSeg, rex, sawRex⟩
+  dsimp only [X86.Prefixes.ssePfx] at hLockF hSp hDecMod ⊢
+  subst hLockF
+  cases repPrefix with
+  | rep => cases hSp
+  | repne => cases hSp
+  | none =>
+      cases has66 with
+      | false => cases hSp
+      | true =>
+          have hMem := mem_of_lookup_eq_some hLookup
+          simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hMem
+          rcases hMem with ⟨hO2, rfl⟩ | ⟨hO2, rfl⟩ | ⟨hO2, rfl⟩ | ⟨hO2, rfl⟩ |
+            ⟨hO2, rfl⟩ | ⟨hO2, rfl⟩ | ⟨hO2, rfl⟩ | ⟨hO2, rfl⟩ | ⟨hO2, rfl⟩ | ⟨hO2, rfl⟩ |
+            ⟨hO2, rfl⟩ | ⟨hO2, rfl⟩ | ⟨hO2, rfl⟩ | ⟨hO2, rfl⟩ | ⟨hO2, rfl⟩ | ⟨hO2, rfl⟩ |
+            ⟨hO2, rfl⟩ | ⟨hO2, rfl⟩ | ⟨hO2, rfl⟩ | ⟨hO2, rfl⟩ | ⟨hO2, rfl⟩ | ⟨hO2, rfl⟩ |
+            ⟨hO2, rfl⟩ | ⟨hO2, rfl⟩ | ⟨hO2, rfl⟩ | ⟨hO2, rfl⟩ | ⟨hO2, rfl⟩ | ⟨hO2, rfl⟩ |
+            ⟨hO2, rfl⟩ | ⟨hO2, rfl⟩ | ⟨hO2, rfl⟩ | ⟨hO2, rfl⟩ | ⟨hO2, rfl⟩ | ⟨hO2, rfl⟩ |
+            ⟨hO2, rfl⟩ | ⟨hO2, rfl⟩ | ⟨hO2, rfl⟩
+          all_goals
+            obtain rfl := bv8_eq_ofNat_of_toNat_eq hO2
+            refine ⟨rfl, ?_⟩
+            dsimp only [Disp32ExtInfo.mkInstr, Disp32ExtInfo.mkAddr]
+            first
+            | exact decodeSse0FAll_of_sse0F (decodePacked66_of_modrm rfl hDecMod)
+            | exact decodeSse0FAll_of_sse0F (decodeXmmRegRm_of_modrm hDecMod)
+            | exact decodeSse0FAll_of_sse0F (decodeXmmRegRm_of_modrm (mk := fun d s => .sseMove128 .movdqa (.xmm d) s) hDecMod)
+            | exact decodeSse0FAll_of_sse0F (decodeModRM_bind_sseStore hDecMod)
+            | exact decodeSse0FAll_of_sse0FExt rfl (decodePackedExt66_of_modrm rfl hDecMod)
+
+private theorem decode_disp32Ext0F_exact {p : X86.Prefixes} {pos pfxLen : Nat}
+    {op2 : BitVec 8} {modTail : List (BitVec 8)} {isRipRel : Bool} {info : Disp32ExtInfo}
+    (hSeg : p.seg = .none) (h67 : p.has67 = false)
+    (hPosAdd : pos + 1 + 1 + modTail.length = pfxLen) (hTotLe : pfxLen + 4 ≤ X86.maxInstrLen)
+    (hP : parseDisp32Ext0F? p isRipRel op2 modTail = some info) (b0 b1 b2 b3 : BitVec 8) :
+    X86.decode0F p ⟨op2 :: (modTail ++ [b0, b1, b2, b3]), pos + 1⟩ =
+      some (info.mkInstr ((X86.Obj.word32OfBytesLE [b0, b1, b2, b3] 0).signExtend 64),
+            pfxLen + 4) := by
+  unfold parseDisp32Ext0F? at hP
+  cases hMod : parseDisp32ModrmSibRel? p.rexX p.rexB isRipRel modTail with
+  | none => rw [hMod] at hP; cases hP
+  | some tr =>
+      rcases tr with ⟨regBits, base?, index?⟩
+      rw [hMod] at hP; dsimp only at hP
+      have hPos2 : pos + 1 + 1 ≤ X86.maxInstrLen := by omega
+      have hModLen : pos + 1 + 1 + modTail.length + 4 = pfxLen + 4 := by omega
+      obtain ⟨modBits, rmBits, hDecMod⟩ :=
+        decodeModRM_disp32_suf_exact p (pos + 1 + 1) modTail [] b0 b1 b2 b3 isRipRel
+          (by omega) hSeg h67 hMod
+      rw [hModLen, List.append_nil] at hDecMod
+      by_cases hB01 : op2.toNat = 0xB0 ∨ op2.toNat = 0xB1
+      · have hB01b : (op2.toNat == 0xB0 || op2.toNat == 0xB1) = true := by
+          rcases hB01 with h | h <;> simp [h]
+        have hNotAB : (op2.toNat == 0xAB || op2.toNat == 0xB3 || op2.toNat == 0xBB) = false := by
+          rcases hB01 with h | h <;> simp [h]
+        have hNotBA : (op2.toNat == 0xBA) = false := by
+          rcases hB01 with h | h <;> simp [h]
+        simp only [hB01b, ↓reduceIte] at hP
+        cases hHi : ((op2.toNat == 0xB0) && (Reg8.ofBits p.hasRex p.rexR regBits).isHigh)
+        · simp only [hHi, Bool.false_eq_true, ↓reduceIte] at hP
+          cases hRep : (p.repPrefix != .none)
+          · simp only [hRep, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hP; subst hP
+            unfold X86.decode0F
+            simp only [X86.Cursor.readU8, hPos2, ↓reduceIte, bind, Option.bind,
+              hB01b, hNotAB, hNotBA, Bool.false_eq_true]
+            rw [hDecMod]
+            rcases hB01 with h | h
+            · simp only [h, beq_self_eq_true, Bool.true_and] at hHi
+              cases hLk : p.hasLock <;>
+                simp [h, Pure.pure, Disp32ExtInfo.mkInstr, Disp32ExtInfo.mkAddr, X86.DecodedModRM.rmOp,
+                  X86.DecodedModRM.reg8, reg8_lowOfReg64_of_not_high hHi,
+                  show (OpSize.B8 == OpSize.B8) = true from rfl]
+            · have hNotB8 : (p.gpOpSize == .B8) = false := by
+                unfold X86.Prefixes.gpOpSize; cases p.rexW <;> cases p.has66 <;> rfl
+              cases hLk : p.hasLock <;>
+                simp [h, hNotB8, Pure.pure, Disp32ExtInfo.mkInstr, Disp32ExtInfo.mkAddr, X86.DecodedModRM.rmOp,
+                  X86.DecodedModRM.reg64]
+          · simp only [hRep, ↓reduceIte] at hP; cases hP
+        · simp only [hHi, ↓reduceIte] at hP; cases hP
+      · have hB01f : (op2.toNat == 0xB0 || op2.toNat == 0xB1) = false := by
+          simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne]
+          exact ⟨fun h => hB01 (Or.inl h), fun h => hB01 (Or.inr h)⟩
+        simp only [hB01f, Bool.false_eq_true, ↓reduceIte] at hP
+        cases hLockF : p.hasLock with
+        | true => simp [hLockF] at hP
+        | false =>
+            simp only [hLockF, Bool.false_eq_true, ↓reduceIte] at hP
+            simp only [Option.map_eq_some_iff] at hP
+            rcases hP with ⟨extOp, hOp, rfl⟩
+            cases hSp : p.ssePfx with
+            | pF2 => rw [hSp] at hOp; cases hOp
+            | pF3 =>
+                rw [hSp] at hOp; dsimp only at hOp
+                rcases p with ⟨hasLock, has66, has67, repPrefix, ambRep, seg, ambSeg, rex, sawRex⟩
+                dsimp only [X86.Prefixes.ssePfx] at hLockF hSp hDecMod ⊢
+                subst hLockF
+                cases repPrefix with
+                | repne => cases hSp
+                | none => cases has66 <;> cases hSp
+                | rep =>
+                    by_cases h6F : op2.toNat = 0x6F
+                    · simp only [h6F, beq_self_eq_true, ↓reduceIte, Option.some.injEq] at hOp; subst hOp
+                      obtain rfl := bv8_eq_ofNat_of_toNat_eq h6F
+                      rw [decode0F_eq_decodeSse0FAll hPos2 rfl rfl]
+                      dsimp only [Disp32ExtInfo.mkInstr, Disp32ExtInfo.mkAddr]
+                      exact decodeSse0FAll_of_sse0F (decodeXmmRegRm_of_modrm (mk := fun d s => .sseMove128 .movdqu (.xmm d) s) hDecMod)
+                    · simp only [beq_eq_false_iff_ne.mpr h6F, Bool.false_eq_true, ↓reduceIte] at hOp
+                      by_cases h7F : op2.toNat = 0x7F
+                      · simp only [h7F, beq_self_eq_true, ↓reduceIte, Option.some.injEq] at hOp; subst hOp
+                        obtain rfl := bv8_eq_ofNat_of_toNat_eq h7F
+                        rw [decode0F_eq_decodeSse0FAll hPos2 rfl rfl]
+                        dsimp only [Disp32ExtInfo.mkInstr, Disp32ExtInfo.mkAddr]
+                        exact decodeSse0FAll_of_sse0F (decodeModRM_bind_sseStore hDecMod)
+                      · simp only [beq_eq_false_iff_ne.mpr h7F, Bool.false_eq_true, ↓reduceIte] at hOp
+                        by_cases h7E : op2.toNat = 0x7E
+                        · simp only [h7E, beq_self_eq_true, ↓reduceIte, Option.some.injEq] at hOp; subst hOp
+                          obtain rfl := bv8_eq_ofNat_of_toNat_eq h7E
+                          rw [decode0F_eq_decodeSse0FAll hPos2 rfl rfl]
+                          dsimp only [Disp32ExtInfo.mkInstr, Disp32ExtInfo.mkAddr]
+                          exact decodeSse0FAll_of_sse0F (decodeXmmRegRm_of_modrm (mk := fun d s => .movqXmm (.xmm d) s) hDecMod)
+                        · simp only [beq_eq_false_iff_ne.mpr h7E, Bool.false_eq_true, ↓reduceIte] at hOp; cases hOp
+            | none =>
+                rw [hSp] at hOp; dsimp only at hOp
+                rcases p with ⟨hasLock, has66, has67, repPrefix, ambRep, seg, ambSeg, rex, sawRex⟩
+                dsimp only [X86.Prefixes.ssePfx] at hLockF hSp hDecMod ⊢
+                subst hLockF
+                cases repPrefix with
+                | rep => cases hSp
+                | repne => cases hSp
+                | none =>
+                    cases has66 with
+                    | true => cases hSp
+                    | false =>
+                        by_cases h29 : op2.toNat = 0x29
+                        · simp only [h29, beq_self_eq_true, ↓reduceIte, Option.some.injEq] at hOp; subst hOp
+                          obtain rfl := bv8_eq_ofNat_of_toNat_eq h29
+                          rw [decode0F_eq_decodeSse0FAll hPos2 rfl rfl]
+                          exact decodeSse0FAll_of_sse0F (decodeModRM_bind_sseStore hDecMod)
+                        · simp only [beq_eq_false_iff_ne.mpr h29, Bool.false_eq_true, ↓reduceIte] at hOp
+                          by_cases h11 : op2.toNat = 0x11
+                          · simp only [h11, beq_self_eq_true, ↓reduceIte, Option.some.injEq] at hOp; subst hOp
+                            obtain rfl := bv8_eq_ofNat_of_toNat_eq h11
+                            rw [decode0F_eq_decodeSse0FAll hPos2 rfl rfl]
+                            exact decodeSse0FAll_of_sse0F (decodeModRM_bind_sseStore hDecMod)
+                          · simp only [beq_eq_false_iff_ne.mpr h11, Bool.false_eq_true, ↓reduceIte] at hOp; cases hOp
+            | p66 =>
+                rw [hSp] at hOp; dsimp only at hOp
+                obtain ⟨hNotGp, hSse⟩ := decode_disp32Ext0FP66Table_exact hLockF hSp hDecMod hOp
+                rw [decode0F_eq_decodeSse0FAll hPos2 hLockF hNotGp]
+                exact hSse
+
+private theorem decode_disp32Ext1B_exact {p : X86.Prefixes} {pos pfxLen : Nat}
+    {op : BitVec 8} {tail suf : List (BitVec 8)} {isRipRel : Bool} {info : Disp32ExtInfo}
+    (hSeg : p.seg = .none) (hAmb : p.ambiguousSeg = false) (hAmbRep : p.ambiguousRep = false)
+    (h67 : p.has67 = false) (h0F : op.toNat ≠ 0x0F)
+    (hPosAdd : pos + 1 + tail.length = pfxLen) (hTotLe : pfxLen + 4 + suf.length ≤ X86.maxInstrLen)
+    (hP : parseDisp32Ext1B? p pfxLen suf isRipRel op tail = some info)
+    (b0 b1 b2 b3 : BitVec 8) :
+    X86.decode1Byte p op ⟨tail ++ [b0, b1, b2, b3] ++ suf, pos + 1⟩ =
+      some (info.mkInstr ((X86.Obj.word32OfBytesLE [b0, b1, b2, b3] 0).signExtend 64),
+            pfxLen + 4 + suf.length) := by
+  unfold parseDisp32Ext1B? at hP
+  cases hRep : (p.repPrefix != .none)
+  · simp only [hRep, Bool.false_eq_true, ↓reduceIte] at hP
+    cases hMod : parseDisp32ModrmSibRel? p.rexX p.rexB isRipRel tail with
+    | none => rw [hMod] at hP; cases hP
+    | some tr =>
+        rcases tr with ⟨regBits, base?, index?⟩
+        rw [hMod] at hP; dsimp only at hP
+        have hModLen : pos + 1 + tail.length + 4 = pfxLen + 4 := by omega
+        obtain ⟨modBits, rmBits, hDecMod⟩ :=
+          decodeModRM_disp32_suf_exact p (pos + 1) tail suf b0 b1 b2 b3 isRipRel
+            (by omega) hSeg h67 hMod
+        rw [hModLen] at hDecMod
+        have h0Ff : (op.toNat == 0x0F) = false := beq_eq_false_iff_ne.mpr h0F
+        by_cases hAlu : op.toNat < 0x40 ∧ op.toNat % 8 < 4
+        · have hAluB : (decide (op.toNat < 0x40) && decide (op.toNat % 8 < 4)) = true := by
+            simp [hAlu.1, hAlu.2]
+          have hAlu6 : (decide (op.toNat < 0x40) && decide (op.toNat % 8 < 6)) = true := by
+            simp [hAlu.1, show op.toNat % 8 < 6 by omega]
+          simp only [hAluB, ↓reduceIte] at hP
+          cases suf with
+          | cons _ _ => simp only [List.isEmpty_cons, Bool.not_false, ↓reduceIte] at hP; cases hP
+          | nil =>
+              simp only [List.isEmpty_nil, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hP
+              simp only [List.length_nil, Nat.add_zero]
+              unfold X86.decode1Byte
+              simp only [hAmb, hAmbRep, h0Ff, hAlu6, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
+              have hMod4 : op.toNat % 8 = 0 ∨ op.toNat % 8 = 1 ∨ op.toNat % 8 = 2 ∨ op.toNat % 8 = 3 := by omega
+              rcases hMod4 with hm | hm | hm | hm
+              · simp only [hm] at hP ⊢
+                cases hOk : ((Reg8.ofBits p.hasRex p.rexR regBits).isHigh ||
+                             (p.hasLock && X86.AluOp.ofBits3 (op.extractLsb' 3 3) == .cmp))
+                · simp only [hOk, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hP; subst hP
+                  simp only [Bool.or_eq_false_iff, Bool.and_eq_false_iff] at hOk
+                  rw [hDecMod]
+                  simp only [bind, Option.bind, X86.mkAlu, X86.DecodedModRM.rmOp, X86.DecodedModRM.reg8,
+                    Disp32ExtInfo.mkInstr, Disp32ExtInfo.mkAddr, reg8_lowOfReg64_of_not_high hOk.1]
+                  cases hLk : p.hasLock
+                  · simp [show (OpSize.B8 == OpSize.B8) = true from rfl]
+                  · have hNeCmp : (X86.AluOp.ofBits3 (op.extractLsb' 3 3) == .cmp) = false := by
+                      rcases hOk.2 with h | h; · rw [hLk] at h; cases h
+                      · exact h
+                    simp [hNeCmp, show (OpSize.B8 == OpSize.B8) = true from rfl]
+                · simp only [hOk, ↓reduceIte] at hP; cases hP
+              · simp only [hm] at hP ⊢
+                cases hOk : (p.hasLock && X86.AluOp.ofBits3 (op.extractLsb' 3 3) == .cmp)
+                · simp only [hOk, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hP; subst hP
+                  simp only [Bool.and_eq_false_iff] at hOk
+                  rw [hDecMod]
+                  simp only [bind, Option.bind, X86.mkAlu, X86.DecodedModRM.rmOp, X86.DecodedModRM.reg64,
+                    Disp32ExtInfo.mkInstr, Disp32ExtInfo.mkAddr]
+                  have hNotB8 : (p.gpOpSize == .B8) = false := by
+                    unfold X86.Prefixes.gpOpSize; cases p.rexW <;> cases p.has66 <;> rfl
+                  cases hLk : p.hasLock
+                  · simp [hNotB8]
+                  · have hNeCmp : (X86.AluOp.ofBits3 (op.extractLsb' 3 3) == .cmp) = false := by
+                      rcases hOk with h | h; · rw [hLk] at h; cases h
+                      · exact h
+                    simp [hNeCmp, hNotB8]
+                · simp only [hOk, ↓reduceIte] at hP; cases hP
+              · simp only [hm] at hP ⊢
+                cases hOk : (p.hasLock || (Reg8.ofBits p.hasRex p.rexR regBits).isHigh ||
+                             (Reg8.ofBits p.hasRex p.rexR regBits).toReg64.toNat == Reg64.rsp.toNat)
+                · simp only [hOk, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hP; subst hP
+                  simp only [Bool.or_eq_false_iff] at hOk
+                  rw [hDecMod]
+                  simp [hOk.1.1, X86.DecodedModRM.rmOp, X86.RmOperand.toOperand, X86.DecodedModRM.reg8,
+                    Disp32ExtInfo.mkInstr, Disp32ExtInfo.mkAddr, reg8_lowOfReg64_of_not_high hOk.1.2,
+                    show (OpSize.B8 == OpSize.B8) = true from rfl]
+                · simp only [hOk, ↓reduceIte] at hP; cases hP
+              · simp only [hm] at hP ⊢
+                cases hOk : (p.hasLock || (Reg64.ofRexBit p.rexR regBits).toNat == Reg64.rsp.toNat)
+                · simp only [hOk, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hP; subst hP
+                  simp only [Bool.or_eq_false_iff] at hOk
+                  rw [hDecMod]
+                  have hNotB8 : (p.gpOpSize == .B8) = false := by
+                    unfold X86.Prefixes.gpOpSize; cases p.rexW <;> cases p.has66 <;> rfl
+                  simp [hOk.1, hNotB8, X86.DecodedModRM.rmOp, X86.RmOperand.toOperand, X86.DecodedModRM.reg64,
+                    Disp32ExtInfo.mkInstr, Disp32ExtInfo.mkAddr]
+                · simp only [hOk, ↓reduceIte] at hP; cases hP
+        · have hAluF : (decide (op.toNat < 0x40) && decide (op.toNat % 8 < 4)) = false := by
+            by_cases h1 : op.toNat < 0x40
+            · simp [h1, show ¬(op.toNat % 8 < 4) from fun h2 => hAlu ⟨h1, h2⟩]
+            · simp [h1]
+          simp only [hAluF, Bool.false_eq_true, ↓reduceIte] at hP
+          by_cases hG1 : op.toNat = 0x80 ∨ op.toNat = 0x81 ∨ op.toNat = 0x83
+          · have hG1b : (op.toNat == 0x80 || op.toNat == 0x81 || op.toNat == 0x83) = true := by
+              rcases hG1 with h | h | h <;> simp [h]
+            have hNotAlu6 : (decide (op.toNat < 0x40) && decide (op.toNat % 8 < 6)) = false := by
+              rcases hG1 with h | h | h <;> simp [h]
+            simp only [hG1b, ↓reduceIte] at hP
+            cases hNotLkCmp : (p.hasLock && X86.AluOp.ofBits3 regBits == .cmp)
+            · simp only [hNotLkCmp, Bool.false_eq_true, ↓reduceIte] at hP
+              simp only [Bool.and_eq_false_iff] at hNotLkCmp
+              cases hImm : (if op.toNat == 0x83 then X86.Cursor.readS8As64 ⟨suf, pfxLen + 4⟩
+                            else X86.Cursor.readGpImm (if op.toNat == 0x80 then OpSize.B8 else p.gpOpSize)
+                              ⟨suf, pfxLen + 4⟩) with
+              | none => rw [hImm] at hP; cases hP
+              | some iv =>
+                  rcases iv with ⟨imm, ⟨remI, posI⟩⟩
+                  rw [hImm] at hP
+                  cases remI with
+                  | cons _ _ => cases hP
+                  | nil =>
+                      simp only [Option.some.injEq] at hP; subst hP
+                      have hPosEq : posI = pfxLen + 4 + suf.length := by
+                        by_cases h83 : op.toNat = 0x83
+                        · simp only [h83, beq_self_eq_true, ↓reduceIte] at hImm
+                          exact readS8As64_nil_pos hImm
+                        · simp only [beq_eq_false_iff_ne.mpr h83, Bool.false_eq_true, ↓reduceIte] at hImm
+                          exact readGpImm_nil_pos hImm
+                      unfold X86.decode1Byte
+                      simp only [hAmb, hAmbRep, h0Ff, hNotAlu6, hG1b, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
+                      rw [hDecMod]; simp only [bind, Option.bind]
+                      by_cases h83 : op.toNat = 0x83
+                      · simp only [h83, beq_self_eq_true, ↓reduceIte] at hImm ⊢
+                        rw [hImm]
+                        simp only [hPosEq, X86.mkAlu, X86.DecodedModRM.rmOp, Disp32ExtInfo.mkInstr,
+                          Disp32ExtInfo.mkAddr]
+                        cases hLk : p.hasLock
+                        · simp only [Bool.false_eq_true, ↓reduceIte]
+                        · have hNeCmp : (X86.AluOp.ofBits3 regBits == .cmp) = false := by
+                            rcases hNotLkCmp with h | h; · rw [hLk] at h; cases h
+                            · exact h
+                          simp only [hNeCmp, Bool.false_eq_true, ↓reduceIte]
+                      · simp only [beq_eq_false_iff_ne.mpr h83, Bool.false_eq_true, ↓reduceIte] at hImm ⊢
+                        rw [hImm]
+                        simp only [hPosEq, X86.mkAlu, X86.DecodedModRM.rmOp, Disp32ExtInfo.mkInstr,
+                          Disp32ExtInfo.mkAddr]
+                        cases hLk : p.hasLock
+                        · simp only [Bool.false_eq_true, ↓reduceIte]
+                        · have hNeCmp : (X86.AluOp.ofBits3 regBits == .cmp) = false := by
+                            rcases hNotLkCmp with h | h; · rw [hLk] at h; cases h
+                            · exact h
+                          simp only [hNeCmp, Bool.false_eq_true, ↓reduceIte]
+            · simp only [hNotLkCmp, ↓reduceIte] at hP; cases hP
+          · have hG1f : (op.toNat == 0x80 || op.toNat == 0x81 || op.toNat == 0x83) = false := by
+              simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne]
+              exact ⟨⟨fun h => hG1 (Or.inl h), fun h => hG1 (Or.inr (Or.inl h))⟩,
+                     fun h => hG1 (Or.inr (Or.inr h))⟩
+            simp only [hG1f, Bool.false_eq_true, ↓reduceIte] at hP
+            cases hLockF : p.hasLock
+            · simp only [hLockF, Bool.false_eq_true, ↓reduceIte] at hP
+              rcases p with ⟨hasLock, has66, has67, repPrefix, ambRep, seg, ambSeg, rex, sawRex⟩
+              dsimp only at hAmb hAmbRep hLockF hDecMod hP ⊢
+              subst hAmb; subst hAmbRep; subst hLockF
+              by_cases h88 : op.toNat = 0x88
+              · simp only [h88, beq_self_eq_true, Bool.true_and] at hP
+                obtain rfl := bv8_eq_ofNat_of_toNat_eq h88
+                cases suf with
+                | cons _ _ => simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at hP; cases hP
+                | nil =>
+                    simp only [List.isEmpty_nil, ↓reduceIte] at hP
+                    cases hHiF : (Reg8.ofBits (X86.Prefixes.hasRex { has66, has67, repPrefix, seg, rex, sawRex })
+                        (X86.Prefixes.rexR { has66, has67, repPrefix, seg, rex, sawRex }) regBits).isHigh
+                    · simp only [hHiF, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hP; subst hP
+                      change (do let (m, c1) ← X86.decodeModRM _ _
+                                 pure (X86.Instr.mov .B8 (m.rmOp _ true) (.reg8 (m.reg8 _)), c1.pos)) = _
+                      rw [hDecMod]
+                      simp only [bind, Option.bind, Pure.pure, X86.DecodedModRM.rmOp, X86.DecodedModRM.reg8,
+                        Disp32ExtInfo.mkInstr, Disp32ExtInfo.mkAddr, reg8_lowOfReg64_of_not_high hHiF,
+                        List.length_nil, Nat.add_zero]
+                    · simp only [hHiF, ↓reduceIte] at hP; cases hP
+              · simp only [beq_eq_false_iff_ne.mpr h88, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hP
+                by_cases h89 : op.toNat = 0x89
+                · simp only [h89, beq_self_eq_true, Bool.true_and] at hP
+                  obtain rfl := bv8_eq_ofNat_of_toNat_eq h89
+                  cases suf with
+                  | cons _ _ => simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at hP; cases hP
+                  | nil =>
+                      simp only [List.isEmpty_nil, ↓reduceIte, Option.some.injEq] at hP; subst hP
+                      change (do let (m, c1) ← X86.decodeModRM _ _
+                                 pure (X86.Instr.mov (X86.Prefixes.gpOpSize _) (m.rmOp _ false) (.reg (m.reg64 _)), c1.pos)) = _
+                      rw [hDecMod]
+                      unfold X86.Prefixes.gpOpSize
+                      cases X86.Prefixes.rexW { has66, has67, repPrefix, seg, rex, sawRex } <;> cases has66 <;>
+                        simp only [bind, Option.bind, Pure.pure, Bool.false_eq_true, ↓reduceIte,
+                          X86.DecodedModRM.rmOp, X86.DecodedModRM.reg64, Disp32ExtInfo.mkInstr,
+                          Disp32ExtInfo.mkAddr, List.length_nil, Nat.add_zero]
+                · simp only [beq_eq_false_iff_ne.mpr h89, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hP
+                  by_cases h8A : op.toNat = 0x8A
+                  · simp only [h8A, beq_self_eq_true, Bool.true_and] at hP
+                    obtain rfl := bv8_eq_ofNat_of_toNat_eq h8A
+                    cases suf with
+                    | cons _ _ => simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at hP; cases hP
+                    | nil =>
+                        simp only [List.isEmpty_nil, ↓reduceIte] at hP
+                        cases hOk : ((Reg8.ofBits (X86.Prefixes.hasRex { has66, has67, repPrefix, seg, rex, sawRex })
+                            (X86.Prefixes.rexR { has66, has67, repPrefix, seg, rex, sawRex }) regBits).isHigh ||
+                            (Reg8.ofBits (X86.Prefixes.hasRex { has66, has67, repPrefix, seg, rex, sawRex })
+                            (X86.Prefixes.rexR { has66, has67, repPrefix, seg, rex, sawRex }) regBits).toReg64.toNat == Reg64.rsp.toNat)
+                        · simp only [hOk, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hP; subst hP
+                          simp only [Bool.or_eq_false_iff] at hOk
+                          change (do let (m, c1) ← X86.decodeModRM _ _
+                                     pure (X86.Instr.mov .B8 (.reg8 (m.reg8 _)) (m.rmOp _ true).toOperand, c1.pos)) = _
+                          rw [hDecMod]
+                          simp only [bind, Option.bind, Pure.pure, X86.DecodedModRM.rmOp,
+                            X86.RmOperand.toOperand, X86.DecodedModRM.reg8, Disp32ExtInfo.mkInstr,
+                            Disp32ExtInfo.mkAddr, reg8_lowOfReg64_of_not_high hOk.1,
+                            List.length_nil, Nat.add_zero]
+                        · simp only [hOk, ↓reduceIte] at hP; cases hP
+                  · simp only [beq_eq_false_iff_ne.mpr h8A, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hP
+                    by_cases h8B : op.toNat = 0x8B
+                    · simp only [h8B, beq_self_eq_true, Bool.true_and] at hP
+                      obtain rfl := bv8_eq_ofNat_of_toNat_eq h8B
+                      cases suf with
+                      | cons _ _ => simp only [List.isEmpty_cons, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hP; cases hP
+                      | nil =>
+                          simp only [List.isEmpty_nil, Bool.true_and] at hP
+                          cases hW16b : (X86.Prefixes.gpOpSize { has66, has67, repPrefix, seg, rex, sawRex } == .W16)
+                          · simp only [hW16b, Bool.false_eq_true, ↓reduceIte] at hP; cases hP
+                          · simp only [hW16b, ↓reduceIte] at hP
+                            have hW16 : X86.Prefixes.gpOpSize { has66, has67, repPrefix, seg, rex, sawRex } = .W16 := by
+                              cases hs : X86.Prefixes.gpOpSize { has66, has67, repPrefix, seg, rex, sawRex } <;>
+                                first | rfl | (rw [hs] at hW16b; cases hW16b)
+                            cases hRsp : ((Reg64.ofRexBit (X86.Prefixes.rexR { has66, has67, repPrefix, seg, rex, sawRex }) regBits).toNat == Reg64.rsp.toNat)
+                            · simp only [hRsp, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hP; subst hP
+                              change (do let (m, c1) ← X86.decodeModRM _ _
+                                         pure (X86.Instr.mov (X86.Prefixes.gpOpSize _) (.reg (m.reg64 _)) (m.rmOp _ false).toOperand, c1.pos)) = _
+                              rw [hDecMod]
+                              simp only [bind, Option.bind, hW16, Pure.pure, X86.DecodedModRM.rmOp,
+                                X86.RmOperand.toOperand, X86.DecodedModRM.reg64, Disp32ExtInfo.mkInstr,
+                                Disp32ExtInfo.mkAddr, List.length_nil, Nat.add_zero]
+                            · simp only [hRsp, ↓reduceIte] at hP; cases hP
+                    · simp only [beq_eq_false_iff_ne.mpr h8B, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hP
+                      cases hC67 : ((op.toNat == 0xC6 || op.toNat == 0xC7) && regBits == 0#3)
+                      · simp only [hC67, Bool.false_eq_true, ↓reduceIte] at hP; cases hP
+                      · simp only [hC67, ↓reduceIte] at hP
+                        simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hC67
+                        rcases hC67 with ⟨hOpC, hReg0⟩
+                        cases hImm : X86.Cursor.readGpImm (if op.toNat == 0xC6 then OpSize.B8 else X86.Prefixes.gpOpSize { has66, has67, repPrefix, seg, rex, sawRex })
+                            ⟨suf, pfxLen + 4⟩ with
+                        | none => rw [hImm] at hP; cases hP
+                        | some iv =>
+                            rcases iv with ⟨imm, ⟨remI, posI⟩⟩
+                            rw [hImm] at hP
+                            cases remI with
+                            | cons _ _ => cases hP
+                            | nil =>
+                                simp only [Option.some.injEq] at hP; subst hP
+                                have hPosEq := readGpImm_nil_pos hImm
+                                rcases hOpC with h | h
+                                · obtain rfl := bv8_eq_ofNat_of_toNat_eq h
+                                  change (do let (m, c1) ← X86.decodeModRM _ _
+                                             if m.regBits == 0#3 then do
+                                               let (imm, c2) ← c1.readGpImm .B8
+                                               pure (X86.Instr.mov .B8 (m.rmOp _ true) (.imm imm), c2.pos)
+                                             else none) = _
+                                  rw [hDecMod]
+                                  simp only [bind, Option.bind, hReg0, beq_self_eq_true, ↓reduceIte]
+                                  rw [show X86.Cursor.readGpImm .B8 ⟨suf, pfxLen + 4⟩ = some (imm, ⟨[], posI⟩) from hImm]
+                                  simp only [Pure.pure, hPosEq, X86.DecodedModRM.rmOp, Disp32ExtInfo.mkInstr, Disp32ExtInfo.mkAddr]; rfl
+                                · obtain rfl := bv8_eq_ofNat_of_toNat_eq h
+                                  change (do let (m, c1) ← X86.decodeModRM _ _
+                                             if m.regBits == 0#3 then do
+                                               let (imm, c2) ← c1.readGpImm (X86.Prefixes.gpOpSize _)
+                                               pure (X86.Instr.mov (X86.Prefixes.gpOpSize _) (m.rmOp _ false) (.imm imm), c2.pos)
+                                             else none) = _
+                                  rw [hDecMod]
+                                  simp only [bind, Option.bind, hReg0, beq_self_eq_true, ↓reduceIte]
+                                  rw [show X86.Cursor.readGpImm (X86.Prefixes.gpOpSize _) ⟨suf, pfxLen + 4⟩ = some (imm, ⟨[], posI⟩) from hImm]
+                                  simp only [Pure.pure, hPosEq, X86.DecodedModRM.rmOp, Disp32ExtInfo.mkInstr, Disp32ExtInfo.mkAddr]; rfl
+            · simp only [hLockF, ↓reduceIte] at hP; cases hP
+  · simp only [hRep, ↓reduceIte] at hP; cases hP
+
 theorem decode_disp32Ext_exact {pfx suf : List (BitVec 8)} {isRipRel : Bool} {info : Disp32ExtInfo}
     (hP : parseDisp32Ext? pfx suf isRipRel = some info)
     (b0 b1 b2 b3 : BitVec 8) :
@@ -751,328 +2270,62 @@ theorem decode_disp32Ext_exact {pfx suf : List (BitVec 8)} {isRipRel : Bool} {in
       unfold X86.decode
       rw [hPP']
       simp only [List.cons_append, X86.Cursor.readU8, hPos1, ↓reduceIte, bind, Option.bind]
+      cases hVexB : (op.toNat == 0xC4 || op.toNat == 0xC5) with
+      | true =>
+        simp only [hVexB, ↓reduceIte] at hP
+        have hVex : op.toNat = 0xC4 ∨ op.toNat = 0xC5 := by
+          simp only [Bool.or_eq_true, beq_iff_eq] at hVexB; exact hVexB
+        rw [show tail ++ b0 :: b1 :: b2 :: b3 :: ([] ++ suf) = tail ++ [b0, b1, b2, b3] ++ suf by simp]
+        exact decode_disp32ExtVex_exact hSeg hAmb hAmbRep h67 hPosAdd hTotLe hVex hP b0 b1 b2 b3
+      | false =>
+      simp only [hVexB, Bool.false_eq_true, ↓reduceIte] at hP
       by_cases h0F : op.toNat = 0x0F
-      · rw [show (op.toNat == 0x0F) = true from beq_iff_eq.mpr h0F] at hP
-        simp only [↓reduceIte] at hP
-        split at hP; · contradiction
-        rename_i hSufE
-        have hSufNil : suf = [] := List.isEmpty_iff.mp (by cases hs : suf.isEmpty <;> simp [hs] at hSufE ⊢)
-        subst hSufNil
-        cases tail with
-        | nil => cases hP
-        | cons op2 modTail =>
-            unfold parseDisp32Ext0F? at hP
-            dsimp only at hP
-            cases hMod : parseDisp32ModrmSibRel? p.rexX p.rexB isRipRel modTail with
-            | none => rw [hMod] at hP; cases hP
-            | some tr =>
-                rcases tr with ⟨regBits, base?, index?⟩
-                rw [hMod] at hP; dsimp only at hP
-                have hPos2 : pos + 1 + 1 ≤ X86.maxInstrLen := by
-                  simp only [List.length_cons] at hPosAdd; omega
-                have hModLen : pos + 1 + 1 + modTail.length + 4 = pfx.length + 4 := by
-                  simp only [List.length_cons] at hPosAdd; omega
-                obtain ⟨modBits, rmBits, hDecMod⟩ :=
-                  decodeModRM_disp32_suf_exact p (pos + 1 + 1) modTail [] b0 b1 b2 b3 isRipRel
-                    (by omega) hSeg h67 hMod
-                rw [hModLen] at hDecMod
-                unfold X86.decode1Byte
-                simp only [hAmb, hAmbRep, h0F, beq_self_eq_true, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
-                unfold X86.decode0F
-                simp only [List.cons_append, X86.Cursor.readU8, hPos2, ↓reduceIte, bind, Option.bind]
-                by_cases hB01 : op2.toNat = 0xB0 ∨ op2.toNat = 0xB1
-                · have hB01b : (op2.toNat == 0xB0 || op2.toNat == 0xB1) = true := by
-                    rcases hB01 with h | h <;> simp [h]
-                  have hNotAB : (op2.toNat == 0xAB || op2.toNat == 0xB3 || op2.toNat == 0xBB) = false := by
-                    rcases hB01 with h | h <;> simp [h]
-                  have hNotBA : (op2.toNat == 0xBA) = false := by
-                    rcases hB01 with h | h <;> simp [h]
-                  simp only [hB01b, hNotAB, hNotBA, Bool.false_eq_true, ↓reduceIte] at hP ⊢
-                  split at hP; · contradiction
-                  rename_i hNotHi
-                  split at hP; · contradiction
-                  simp only [Option.some.injEq] at hP; subst hP
-                  rw [show modTail ++ b0 :: b1 :: b2 :: b3 :: ([] ++ []) = modTail ++ [b0, b1, b2, b3] ++ [] by simp]
-                  rw [hDecMod]
-                  simp only [List.length_nil, Nat.add_zero]
-                  rcases hB01 with h | h
-                  · simp only [h, beq_self_eq_true, Bool.true_and] at hNotHi
-                    have hHiF := Bool.eq_false_iff.mpr hNotHi
-                    cases hLk : p.hasLock <;>
-                      simp [h, Pure.pure, Disp32ExtInfo.mkInstr, Disp32ExtInfo.mkAddr, X86.DecodedModRM.rmOp,
-                        X86.DecodedModRM.reg8, reg8_lowOfReg64_of_not_high hHiF,
-                        show (OpSize.B8 == OpSize.B8) = true from rfl]
-                  · have hNotB8 : (p.gpOpSize == .B8) = false := by
-                      unfold X86.Prefixes.gpOpSize; cases p.rexW <;> cases p.has66 <;> rfl
-                    cases hLk : p.hasLock <;>
-                      simp [h, hNotB8, Pure.pure, Disp32ExtInfo.mkInstr, Disp32ExtInfo.mkAddr, X86.DecodedModRM.rmOp,
-                        X86.DecodedModRM.reg64]
-                · have hB01f : (op2.toNat == 0xB0 || op2.toNat == 0xB1) = false := by
-                    simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne]
-                    exact ⟨fun h => hB01 (Or.inl h), fun h => hB01 (Or.inr h)⟩
-                  rw [hB01f] at hP; simp only [Bool.false_eq_true, ↓reduceIte] at hP
-                  cases hLockF : p.hasLock with
-                  | true => simp [hLockF] at hP
-                  | false =>
-                  rw [hLockF] at hP; simp only [Bool.false_eq_true, ↓reduceIte] at hP
-                  -- All remaining 0F ops are SSE2 (`6F`, `7F`, `29`, `11`, `DB`, `DF`, `EB`, `EF`)
-                  rw [List.length_nil, Nat.add_zero]
-                  rw [show modTail ++ b0 :: b1 :: b2 :: b3 :: ([] ++ []) = modTail ++ [b0, b1, b2, b3] ++ [] by simp]
-                  split at hP <;> try contradiction
-                  all_goals
-                    rename_i hO2 hSp
-                    simp only [Option.some.injEq] at hP; subst hP
-                    simp only [List.append_nil, Nat.add_assoc] at hDecMod
-                    simp [hO2, X86.decodeSse0FAll, X86.decodeSse0F, hLockF, hSp, X86.decodeXmmRegRm, hDecMod, Pure.pure,
-                      Disp32ExtInfo.mkInstr, Disp32ExtInfo.mkAddr,
-                      X86.DecodedModRM.xmmReg, X86.DecodedModRM.xmmRm,
-                      show (SsePfx.p66 == SsePfx.p66) = true from rfl]
-      · -- 1-byte opcodes
-        rw [show (op.toNat == 0x0F) = false from beq_eq_false_iff_ne.mpr h0F] at hP
+      · simp only [show (op.toNat == 0x0F) = true from beq_iff_eq.mpr h0F, ↓reduceIte] at hP
+        obtain rfl := bv8_eq_ofNat_of_toNat_eq h0F
+        cases suf with
+        | cons _ _ => simp only [List.isEmpty_cons, Bool.not_false, ↓reduceIte] at hP; cases hP
+        | nil =>
+            simp only [List.isEmpty_nil, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hP
+            cases tail with
+            | nil => cases hP
+            | cons op2 modTail =>
+                have hTotLe' : pfx.length + 4 ≤ X86.maxInstrLen := by
+                  simp only [List.length_nil, Nat.add_zero] at hTotLe; exact hTotLe
+                simp only [List.length_nil, Nat.add_zero]
+                rw [show (op2 :: modTail) ++ b0 :: b1 :: b2 :: b3 :: ([] ++ []) =
+                    op2 :: (modTail ++ [b0, b1, b2, b3]) by simp]
+                rcases p with ⟨hasLock, has66, has67, repPrefix, ambRep, seg, ambSeg, rex, sawRex⟩
+                dsimp only at hSeg hAmb hAmbRep h67 hP ⊢
+                subst hAmb; subst hAmbRep
+                change X86.decode0F _ ⟨op2 :: (modTail ++ [b0, b1, b2, b3]), pos + 1⟩ = _
+                by_cases h38 : op2.toNat = 0x38
+                · simp only [show (op2.toNat == 0x38) = true from beq_iff_eq.mpr h38, ↓reduceIte] at hP
+                  obtain rfl := bv8_eq_ofNat_of_toNat_eq h38
+                  cases modTail with
+                  | nil => cases hP
+                  | cons op3 mTail =>
+                      have hPos2 : pos + 1 + 1 ≤ X86.maxInstrLen := by
+                        simp only [List.length_cons] at hPosAdd; omega
+                      have hPosAdd38 : pos + 1 + 1 + 1 + mTail.length = pfx.length := by
+                        simp only [List.length_cons] at hPosAdd; omega
+                      cases hasLock with
+                      | true => unfold parseDisp32Ext0F38? at hP; cases hP
+                      | false =>
+                          unfold X86.decode0F
+                          simp only [X86.Cursor.readU8, hPos2, ↓reduceIte, bind, Option.bind, List.cons_append]
+                          exact decode_disp32Ext0F38_exact hSeg h67 hPosAdd38 hTotLe' hP b0 b1 b2 b3
+                · simp only [show (op2.toNat == 0x38) = false from beq_eq_false_iff_ne.mpr h38,
+                    Bool.false_eq_true, ↓reduceIte] at hP
+                  have hPosAdd0F : pos + 1 + 1 + modTail.length = pfx.length := by
+                    simp only [List.length_cons] at hPosAdd; omega
+                  exact decode_disp32Ext0F_exact hSeg h67 hPosAdd0F hTotLe' hP b0 b1 b2 b3
+      · rw [show (op.toNat == 0x0F) = false from beq_eq_false_iff_ne.mpr h0F] at hP
         simp only [Bool.false_eq_true, ↓reduceIte] at hP
-        unfold parseDisp32Ext1B? at hP
-        split at hP; · contradiction
-        cases hMod : parseDisp32ModrmSibRel? p.rexX p.rexB isRipRel tail with
-        | none => rw [hMod] at hP; cases hP
-        | some tr =>
-            rcases tr with ⟨regBits, base?, index?⟩
-            rw [hMod] at hP; dsimp only at hP
-            have hModLen : pos + 1 + tail.length + 4 = pfx.length + 4 := by
-              simp only [List.length_cons] at hPosAdd; omega
-            obtain ⟨modBits, rmBits, hDecMod⟩ :=
-              decodeModRM_disp32_suf_exact p (pos + 1) tail suf b0 b1 b2 b3 isRipRel
-                (by omega) hSeg h67 hMod
-            rw [hModLen] at hDecMod
-            rw [show tail ++ b0 :: b1 :: b2 :: b3 :: ([] ++ suf) = tail ++ [b0, b1, b2, b3] ++ suf by
-              simp [List.append_assoc]]
-            unfold X86.decode1Byte
-            simp only [hAmb, hAmbRep, beq_eq_false_iff_ne.mpr h0F, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
-            by_cases hAlu : op.toNat < 0x40 ∧ op.toNat % 8 < 4
-            · have hAluB : (decide (op.toNat < 0x40) && decide (op.toNat % 8 < 4)) = true := by
-                simp [hAlu.1, hAlu.2]
-              have hAlu6 : (decide (op.toNat < 0x40) && decide (op.toNat % 8 < 6)) = true := by
-                simp [hAlu.1, show op.toNat % 8 < 6 by omega]
-              simp only [hAluB, hAlu6, ↓reduceIte] at hP ⊢
-              split at hP; · contradiction
-              rename_i hSufE
-              have hSufNil : suf = [] := List.isEmpty_iff.mp (by cases hs : suf.isEmpty <;> simp [hs] at hSufE ⊢)
-              subst hSufNil
-              simp only [List.length_nil, Nat.add_zero]
-              have hMod4 : op.toNat % 8 = 0 ∨ op.toNat % 8 = 1 ∨ op.toNat % 8 = 2 ∨ op.toNat % 8 = 3 := by omega
-              rcases hMod4 with hm | hm | hm | hm
-              · simp only [hm] at hP ⊢
-                split at hP; · contradiction
-                rename_i hOk
-                replace hOk := Bool.eq_false_iff.mpr hOk
-                simp only [Bool.or_eq_false_iff, Bool.and_eq_false_iff] at hOk
-                simp only [Option.some.injEq] at hP; subst hP
-                rw [hDecMod]
-                simp only [bind, Option.bind, X86.mkAlu, X86.DecodedModRM.rmOp, X86.DecodedModRM.reg8,
-                  Disp32ExtInfo.mkInstr, Disp32ExtInfo.mkAddr, reg8_lowOfReg64_of_not_high hOk.1
-                  ]
-                cases hLk : p.hasLock
-                · simp [show (OpSize.B8 == OpSize.B8) = true from rfl]
-                · have hNeCmp : (X86.AluOp.ofBits3 (op.extractLsb' 3 3) == .cmp) = false := by
-                    rcases hOk.2 with h | h; · rw [hLk] at h; cases h
-                    · exact h
-                  simp [hNeCmp, show (OpSize.B8 == OpSize.B8) = true from rfl]
-              · simp only [hm] at hP ⊢
-                split at hP; · contradiction
-                rename_i hOk
-                replace hOk := Bool.eq_false_iff.mpr hOk
-                simp only [Bool.and_eq_false_iff] at hOk
-                simp only [Option.some.injEq] at hP; subst hP
-                rw [hDecMod]
-                simp only [bind, Option.bind, X86.mkAlu, X86.DecodedModRM.rmOp, X86.DecodedModRM.reg64,
-                  Disp32ExtInfo.mkInstr, Disp32ExtInfo.mkAddr]
-                have hNotB8 : (p.gpOpSize == .B8) = false := by
-                  unfold X86.Prefixes.gpOpSize; cases p.rexW <;> cases p.has66 <;> rfl
-                cases hLk : p.hasLock
-                · simp [hNotB8]
-                · have hNeCmp : (X86.AluOp.ofBits3 (op.extractLsb' 3 3) == .cmp) = false := by
-                    rcases hOk with h | h; · rw [hLk] at h; cases h
-                    · exact h
-                  simp [hNeCmp, hNotB8]
-              · simp only [hm] at hP ⊢
-                split at hP; · contradiction
-                rename_i hOk
-                replace hOk := Bool.eq_false_iff.mpr hOk
-                simp only [Bool.or_eq_false_iff] at hOk
-                simp only [Option.some.injEq] at hP; subst hP
-                rw [hDecMod]
-                simp [hOk.1.1, X86.DecodedModRM.rmOp, X86.RmOperand.toOperand, X86.DecodedModRM.reg8,
-                  Disp32ExtInfo.mkInstr, Disp32ExtInfo.mkAddr, reg8_lowOfReg64_of_not_high hOk.1.2,
-                  show (OpSize.B8 == OpSize.B8) = true from rfl]
-              · simp only [hm] at hP ⊢
-                split at hP; · contradiction
-                rename_i hOk
-                replace hOk := Bool.eq_false_iff.mpr hOk
-                simp only [Bool.or_eq_false_iff] at hOk
-                simp only [Option.some.injEq] at hP; subst hP
-                rw [hDecMod]
-                have hNotB8 : (p.gpOpSize == .B8) = false := by
-                  unfold X86.Prefixes.gpOpSize; cases p.rexW <;> cases p.has66 <;> rfl
-                simp [hOk.1, hNotB8, X86.DecodedModRM.rmOp, X86.RmOperand.toOperand, X86.DecodedModRM.reg64,
-                  Disp32ExtInfo.mkInstr, Disp32ExtInfo.mkAddr]
-            · have hAluF : (decide (op.toNat < 0x40) && decide (op.toNat % 8 < 4)) = false := by
-                by_cases h1 : op.toNat < 0x40
-                · simp [h1, show ¬(op.toNat % 8 < 4) from fun h2 => hAlu ⟨h1, h2⟩]
-                · simp [h1]
-              simp only [hAluF, Bool.false_eq_true, ↓reduceIte] at hP
-              by_cases hG1 : op.toNat = 0x80 ∨ op.toNat = 0x81 ∨ op.toNat = 0x83
-              · have hG1b : (op.toNat == 0x80 || op.toNat == 0x81 || op.toNat == 0x83) = true := by
-                  rcases hG1 with h | h | h <;> simp [h]
-                have hNotAlu6 : (decide (op.toNat < 0x40) && decide (op.toNat % 8 < 6)) = false := by
-                  rcases hG1 with h | h | h <;> simp [h]
-                simp only [hG1b, hNotAlu6, Bool.false_eq_true, ↓reduceIte] at hP ⊢
-                split at hP; · contradiction
-                rename_i hNotLkCmp
-                replace hNotLkCmp := Bool.eq_false_iff.mpr hNotLkCmp
-                simp only [Bool.and_eq_false_iff] at hNotLkCmp
-                cases hImm : (if op.toNat == 0x83 then X86.Cursor.readS8As64 ⟨suf, pfx.length + 4⟩
-                              else X86.Cursor.readGpImm (if op.toNat == 0x80 then OpSize.B8 else p.gpOpSize)
-                                ⟨suf, pfx.length + 4⟩) with
-                | none => rw [hImm] at hP; cases hP
-                | some iv =>
-                    rcases iv with ⟨imm, ⟨remI, posI⟩⟩
-                    rw [hImm] at hP
-                    cases remI with
-                    | cons _ _ => cases hP
-                    | nil =>
-                        simp only [Option.some.injEq] at hP; subst hP
-                        have hPosEq : posI = pfx.length + 4 + suf.length := by
-                          by_cases h83 : op.toNat = 0x83
-                          · simp only [h83, beq_self_eq_true, ↓reduceIte] at hImm
-                            exact readS8As64_nil_pos hImm
-                          · simp only [beq_eq_false_iff_ne.mpr h83, Bool.false_eq_true, ↓reduceIte] at hImm
-                            exact readGpImm_nil_pos hImm
-                        rw [hDecMod]
-                        simp only [bind, Option.bind]
-                        by_cases h83 : op.toNat = 0x83
-                        · simp only [h83, beq_self_eq_true, ↓reduceIte] at hImm ⊢
-                          rw [hImm]
-                          simp only [hPosEq, X86.mkAlu, X86.DecodedModRM.rmOp, Disp32ExtInfo.mkInstr,
-                            Disp32ExtInfo.mkAddr]
-                          cases hLk : p.hasLock
-                          · simp []
-                          · have hNeCmp : (X86.AluOp.ofBits3 regBits == .cmp) = false := by
-                              rcases hNotLkCmp with h | h; · rw [hLk] at h; cases h
-                              · exact h
-                            simp [hNeCmp]
-                        · simp only [beq_eq_false_iff_ne.mpr h83, Bool.false_eq_true, ↓reduceIte] at hImm ⊢
-                          rw [hImm]
-                          simp only [hPosEq, X86.mkAlu, X86.DecodedModRM.rmOp, Disp32ExtInfo.mkInstr,
-                            Disp32ExtInfo.mkAddr]
-                          cases hLk : p.hasLock
-                          · simp []
-                          · have hNeCmp : (X86.AluOp.ofBits3 regBits == .cmp) = false := by
-                              rcases hNotLkCmp with h | h; · rw [hLk] at h; cases h
-                              · exact h
-                            simp [hNeCmp]
-              · have hG1f : (op.toNat == 0x80 || op.toNat == 0x81 || op.toNat == 0x83) = false := by
-                  simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne]
-                  exact ⟨⟨fun h => hG1 (Or.inl h), fun h => hG1 (Or.inr (Or.inl h))⟩,
-                         fun h => hG1 (Or.inr (Or.inr h))⟩
-                simp only [hG1f, Bool.false_eq_true, ↓reduceIte] at hP
-                split at hP; · contradiction
-                rename_i hNotLock
-                have hLockF : p.hasLock = false := Bool.eq_false_iff.mpr hNotLock
-                -- Remaining 1-byte opcodes: `88`, `89`, `8A`, `8B` (W16), `C6`, `C7`
-                by_cases h88 : op.toNat = 0x88
-                · simp only [h88, beq_self_eq_true, Bool.true_and] at hP
-                  split at hP <;> try contradiction
-                  rename_i hSufE
-                  have hSufNil : suf = [] := List.isEmpty_iff.mp hSufE
-                  subst hSufNil
-                  split at hP; · contradiction
-                  rename_i hNotHi
-                  have hHiF : (Reg8.ofBits p.hasRex p.rexR regBits).isHigh = false := Bool.eq_false_iff.mpr hNotHi
-                  simp only [Option.some.injEq] at hP; subst hP
-                  simp only [h88, hLockF, show (decide (0x88 < 0x40)) = false from rfl,
-                    Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-                  rw [hDecMod]
-                  simp [X86.DecodedModRM.rmOp, X86.DecodedModRM.reg8, Disp32ExtInfo.mkInstr,
-                    Disp32ExtInfo.mkAddr, reg8_lowOfReg64_of_not_high hHiF]
-                · simp only [beq_eq_false_iff_ne.mpr h88, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hP
-                  by_cases h89 : op.toNat = 0x89
-                  · simp only [h89, beq_self_eq_true, Bool.true_and] at hP
-                    split at hP <;> try contradiction
-                    rename_i hSufE
-                    have hSufNil : suf = [] := List.isEmpty_iff.mp hSufE
-                    subst hSufNil
-                    simp only [Option.some.injEq] at hP; subst hP
-                    simp only [h89, hLockF, show (decide (0x89 < 0x40)) = false from rfl,
-                      Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-                    rw [hDecMod]
-                    unfold X86.Prefixes.gpOpSize
-                    cases p.rexW <;> cases p.has66 <;>
-                      simp [X86.DecodedModRM.rmOp, X86.DecodedModRM.reg64, Disp32ExtInfo.mkInstr,
-                        Disp32ExtInfo.mkAddr]
-                  · simp only [beq_eq_false_iff_ne.mpr h89, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hP
-                    by_cases h8A : op.toNat = 0x8A
-                    · simp only [h8A, beq_self_eq_true, Bool.true_and] at hP
-                      split at hP <;> try contradiction
-                      rename_i hSufE
-                      have hSufNil : suf = [] := List.isEmpty_iff.mp hSufE
-                      subst hSufNil
-                      split at hP; · contradiction
-                      rename_i hOk
-                      replace hOk := Bool.eq_false_iff.mpr hOk
-                      simp only [Bool.or_eq_false_iff] at hOk
-                      simp only [Option.some.injEq] at hP; subst hP
-                      simp only [h8A, hLockF, show (decide (0x8A < 0x40)) = false from rfl,
-                        Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-                      rw [hDecMod]
-                      simp [X86.DecodedModRM.rmOp, X86.RmOperand.toOperand, X86.DecodedModRM.reg8,
-                        Disp32ExtInfo.mkInstr, Disp32ExtInfo.mkAddr, reg8_lowOfReg64_of_not_high hOk.1]
-                    · simp only [beq_eq_false_iff_ne.mpr h8A, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hP
-                      by_cases h8B : op.toNat = 0x8B
-                      · simp only [h8B, beq_self_eq_true, Bool.true_and] at hP
-                        split at hP <;> try contradiction
-                        rename_i hCond
-                        simp only [Bool.and_eq_true] at hCond
-                        have hSufNil : suf = [] := List.isEmpty_iff.mp hCond.1
-                        subst hSufNil
-                        split at hP; · contradiction
-                        simp only [Option.some.injEq] at hP; subst hP
-                        simp only [h8B, hLockF, show (decide (0x8B < 0x40)) = false from rfl,
-                          Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-                        have hW16 : p.gpOpSize = .W16 := by
-                          cases hs : p.gpOpSize <;> first | rfl | (rw [hs] at hCond; exact absurd hCond.2 (by decide))
-                        rw [hDecMod]
-                        simp [hW16, Pure.pure, X86.DecodedModRM.rmOp, X86.RmOperand.toOperand,
-                          X86.DecodedModRM.reg64, Disp32ExtInfo.mkInstr, Disp32ExtInfo.mkAddr]
-                      · simp only [beq_eq_false_iff_ne.mpr h8B, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hP
-                        split at hP <;> try contradiction
-                        rename_i hC67
-                        simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hC67
-                        rcases hC67 with ⟨hOpC, hReg0⟩
-                        cases hImm : X86.Cursor.readGpImm (if op.toNat == 0xC6 then OpSize.B8 else p.gpOpSize)
-                            ⟨suf, pfx.length + 4⟩ with
-                        | none => rw [hImm] at hP; cases hP
-                        | some iv =>
-                            rcases iv with ⟨imm, ⟨remI, posI⟩⟩
-                            rw [hImm] at hP
-                            cases remI with
-                            | cons _ _ => cases hP
-                            | nil =>
-                                simp only [Option.some.injEq] at hP; subst hP
-                                have hPosEq := readGpImm_nil_pos hImm
-                                rcases hOpC with h | h
-                                · simp only [h, hLockF, beq_self_eq_true, ↓reduceIte,
-                                    show (decide (0xC6 < 0x40)) = false from rfl, Bool.false_and,
-                                    Bool.false_eq_true] at hImm ⊢
-                                  rw [hDecMod]
-                                  simp only [bind, Option.bind, hReg0, beq_self_eq_true, ↓reduceIte]
-                                  rw [hImm]
-                                  simp [hPosEq, X86.DecodedModRM.rmOp, Disp32ExtInfo.mkInstr, Disp32ExtInfo.mkAddr]
-                                · simp only [h, hLockF, show (0xC7 == 0xC6) = false from rfl,
-                                    show (decide (0xC7 < 0x40)) = false from rfl, Bool.false_and,
-                                    Bool.false_eq_true, ↓reduceIte] at hImm ⊢
-                                  rw [hDecMod]
-                                  simp only [bind, Option.bind, hReg0, beq_self_eq_true, ↓reduceIte]
-                                  rw [hImm]
-                                  simp [hPosEq, X86.DecodedModRM.rmOp, Disp32ExtInfo.mkInstr, Disp32ExtInfo.mkAddr]
+        have hPosAdd1B : pos + 1 + tail.length = pfx.length := by
+          simp only [List.length_cons] at hPosAdd; omega
+        rw [show tail ++ b0 :: b1 :: b2 :: b3 :: ([] ++ suf) = tail ++ [b0, b1, b2, b3] ++ suf by
+          simp [List.append_assoc]]
+        exact decode_disp32Ext1B_exact hSeg hAmb hAmbRep h67 h0F hPosAdd1B hTotLe hP b0 b1 b2 b3
 
 /-! ## 4. `GOTPCREL*` Data-Ref Load (`mov r64, [rip + sym@GOTPCREL]` + Relaxations) -/
 
@@ -1166,6 +2419,53 @@ theorem gotMovBytesRes_of_window {atom : CodeAtom} {pl : LinkPlacement}
       rw [hpatch] at hbytes
       exact .unrelaxed s3 s4 s5 s6 htake hrng (by rw [hbytes]; exact word32OfBytesLE_leBytes32_rel _)
 
+private theorem gotMov_modrm_bits {modrm : BitVec 8} (hMod : (modrm &&& 0xC7#8) = 0x05#8) :
+    modrm.extractLsb' 6 2 = 0#2 ∧ modrm.extractLsb' 0 3 = 5#3 := by
+  constructor
+  · apply BitVec.eq_of_getLsbD_eq; intro i hi
+    have hb := congrArg (fun x => x.getLsbD (6 + i)) hMod
+    simp only [BitVec.getLsbD_and, BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and] at hb ⊢
+    rcases (show i = 0 ∨ i = 1 by omega) with rfl | rfl <;> simpa using hb
+  · apply BitVec.eq_of_getLsbD_eq; intro i hi
+    have hb := congrArg (fun x => x.getLsbD i) hMod
+    simp only [BitVec.getLsbD_and, BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and, Nat.zero_add] at hb ⊢
+    rcases (show i = 0 ∨ i = 1 ∨ i = 2 by omega) with rfl | rfl | rfl <;> simpa using hb
+
+private theorem gotMov_reg_eq (modrm : BitVec 8) :
+    modrm.extractLsb' 3 3 = (modrm >>> 3).extractLsb' 0 3 := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp [BitVec.getLsbD_ushiftRight, hi, Nat.add_comm]
+
+private theorem gotMov_imm_modrm_bits (b : BitVec 8) :
+    let m2 := 0xC0#8 ||| ((b >>> 3) &&& 0x07#8)
+    m2.extractLsb' 6 2 = 3#2 ∧ m2.extractLsb' 3 3 = 0#3 ∧
+    m2.extractLsb' 0 3 = (b >>> 3).extractLsb' 0 3 := by
+  refine ⟨?_, ?_, ?_⟩
+  · apply BitVec.eq_of_getLsbD_eq; intro i hi
+    simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_or, BitVec.getLsbD_and, hi, decide_true, Bool.true_and]
+    rcases (show i = 0 ∨ i = 1 by omega) with rfl | rfl <;> rfl
+  · apply BitVec.eq_of_getLsbD_eq; intro i hi
+    simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_or, BitVec.getLsbD_and, hi, decide_true, Bool.true_and]
+    rcases (show i = 0 ∨ i = 1 ∨ i = 2 by omega) with rfl | rfl | rfl <;> simp
+  · apply BitVec.eq_of_getLsbD_eq; intro i hi
+    simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_or, BitVec.getLsbD_and, hi, decide_true, Bool.true_and, Nat.zero_add]
+    rcases (show i = 0 ∨ i = 1 ∨ i = 2 by omega) with rfl | rfl | rfl <;> simp
+
+private theorem decodeModRM_gotRip (p : X86.Prefixes) (hSeg : p.seg = .none) (h67 : p.has67 = false)
+    {modrm s3 s4 s5 s6 : BitVec 8} (hMod : (modrm &&& 0xC7#8) = 0x05#8) :
+    X86.decodeModRM p ⟨[modrm, s3, s4, s5, s6], 2⟩ =
+      some ({ modBits := 0#2, regBits := (modrm >>> 3).extractLsb' 0 3, rmBits := 5#3,
+              mem := some { seg := .none, base := none, index := none,
+                            disp := (X86.Obj.word32OfBytesLE [s3, s4, s5, s6] 0).signExtend 64,
+                            ripRel := true, addr32 := false } }, ⟨[], 7⟩) := by
+  have hModBits := gotMov_modrm_bits hMod
+  unfold X86.decodeModRM
+  simp only [X86.Cursor.readU8, X86.maxInstrLen, show 2 + 1 ≤ 15 by omega, ↓reduceIte,
+    bind, Option.bind, hModBits.1, hModBits.2, gotMov_reg_eq, beq_self_eq_true,
+    show (0#2 == 3#2) = false from rfl, show (5#3 == 4#3) = false from rfl,
+    Bool.false_eq_true, Bool.true_and, X86.Cursor.readS32As64, X86.Cursor.readU32,
+    show 3 + 4 ≤ 15 by omega, Pure.pure, hSeg, h67, reloc_word32OfBytesLE_eq]
+
 theorem decode_gotMov_unrelaxed {rex modrm s3 s4 s5 s6 : BitVec 8}
     (hRex : rex = 0x48#8 ∨ rex = 0x4C#8)
     (hMod : (modrm &&& 0xC7#8) = 0x05#8) :
@@ -1174,21 +2474,15 @@ theorem decode_gotMov_unrelaxed {rex modrm s3 s4 s5 s6 : BitVec 8}
         (.mem { seg := .none, base := none, index := none,
                 disp := (X86.Obj.word32OfBytesLE [s3, s4, s5, s6] 0).signExtend 64,
                 ripRel := true, addr32 := false }), 7) := by
-  have hModBits : modrm.extractLsb' 6 2 = 0#2 ∧ modrm.extractLsb' 0 3 = 5#3 := by
-    have h1 : ∀ b : BitVec 8, (b &&& 0xC7#8) = 0x05#8 →
-        b.extractLsb' 6 2 = 0#2 ∧ b.extractLsb' 0 3 = 5#3 := by decide
-    exact h1 modrm hMod
-  have hRegEq : modrm.extractLsb' 3 3 = (modrm >>> 3).extractLsb' 0 3 := by
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    simp [BitVec.getLsbD_ushiftRight, hi, Nat.add_comm]
-  rcases hRex with rfl | rfl <;>
-    (unfold X86.decode
-     change (do let (op, c2) ← X86.Cursor.readU8 ⟨[0x8B#8, modrm, s3, s4, s5, s6], 1⟩
-                X86.decode1Byte { rex := some _, sawRex := true } op c2) = _
-     simp [X86.Cursor.readU8, X86.decode1Byte, X86.decodeModRM, X86.Cursor.readS32As64,
-       X86.Cursor.readU32, X86.maxInstrLen, hModBits.1, hModBits.2, hRegEq,
-       X86.DecodedModRM.reg64, X86.DecodedModRM.rmOp, X86.RmOperand.toOperand, X86.Prefixes.gpOpSize,
-       X86.Prefixes.rexW, X86.Prefixes.rexR, reloc_word32OfBytesLE_eq])
+  rcases hRex with rfl | rfl
+  · change (do let (m, c1) ← X86.decodeModRM { rex := some 0x48#8, sawRex := true } ⟨[modrm, s3, s4, s5, s6], 2⟩
+               pure (X86.Instr.mov .Q64 (.reg (m.reg64 { rex := some 0x48#8, sawRex := true }))
+                 (m.rmOp { rex := some 0x48#8, sawRex := true } false).toOperand, c1.pos)) = _
+    rw [decodeModRM_gotRip _ rfl rfl hMod]; rfl
+  · change (do let (m, c1) ← X86.decodeModRM { rex := some 0x4C#8, sawRex := true } ⟨[modrm, s3, s4, s5, s6], 2⟩
+               pure (X86.Instr.mov .Q64 (.reg (m.reg64 { rex := some 0x4C#8, sawRex := true }))
+                 (m.rmOp { rex := some 0x4C#8, sawRex := true } false).toOperand, c1.pos)) = _
+    rw [decodeModRM_gotRip _ rfl rfl hMod]; rfl
 
 theorem decode_gotMov_lea {rex modrm s3 s4 s5 s6 : BitVec 8}
     (hRex : rex = 0x48#8 ∨ rex = 0x4C#8)
@@ -1198,21 +2492,17 @@ theorem decode_gotMov_lea {rex modrm s3 s4 s5 s6 : BitVec 8}
         { seg := .none, base := none, index := none,
           disp := (X86.Obj.word32OfBytesLE [s3, s4, s5, s6] 0).signExtend 64,
           ripRel := true, addr32 := false }, 7) := by
-  have hModBits : modrm.extractLsb' 6 2 = 0#2 ∧ modrm.extractLsb' 0 3 = 5#3 := by
-    have h1 : ∀ b : BitVec 8, (b &&& 0xC7#8) = 0x05#8 →
-        b.extractLsb' 6 2 = 0#2 ∧ b.extractLsb' 0 3 = 5#3 := by decide
-    exact h1 modrm hMod
-  have hRegEq : modrm.extractLsb' 3 3 = (modrm >>> 3).extractLsb' 0 3 := by
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    simp [BitVec.getLsbD_ushiftRight, hi, Nat.add_comm]
-  rcases hRex with rfl | rfl <;>
-    (unfold X86.decode
-     change (do let (op, c2) ← X86.Cursor.readU8 ⟨[0x8D#8, modrm, s3, s4, s5, s6], 1⟩
-                X86.decode1Byte { rex := some _, sawRex := true } op c2) = _
-     simp [X86.Cursor.readU8, X86.decode1Byte, X86.decodeModRM, X86.Cursor.readS32As64,
-       X86.Cursor.readU32, X86.maxInstrLen, hModBits.1, hModBits.2, hRegEq,
-       X86.DecodedModRM.reg64, X86.Prefixes.gpOpSize,
-       X86.Prefixes.rexW, X86.Prefixes.rexR, reloc_word32OfBytesLE_eq])
+  rcases hRex with rfl | rfl
+  · change (do let (m, c1) ← X86.decodeModRM { rex := some 0x48#8, sawRex := true } ⟨[modrm, s3, s4, s5, s6], 2⟩
+               match m.mem with
+               | some addr => pure (X86.Instr.lea .Q64 (m.reg64 { rex := some 0x48#8, sawRex := true }) addr, c1.pos)
+               | none => none) = _
+    rw [decodeModRM_gotRip _ rfl rfl hMod]; rfl
+  · change (do let (m, c1) ← X86.decodeModRM { rex := some 0x4C#8, sawRex := true } ⟨[modrm, s3, s4, s5, s6], 2⟩
+               match m.mem with
+               | some addr => pure (X86.Instr.lea .Q64 (m.reg64 { rex := some 0x4C#8, sawRex := true }) addr, c1.pos)
+               | none => none) = _
+    rw [decodeModRM_gotRip _ rfl rfl hMod]; rfl
 
 theorem decode_gotMov_imm32 {rex modrm s3 s4 s5 s6 : BitVec 8}
     (hRex : rex = 0x48#8 ∨ rex = 0x4C#8) :
@@ -1220,20 +2510,35 @@ theorem decode_gotMov_imm32 {rex modrm s3 s4 s5 s6 : BitVec 8}
                 0xC0#8 ||| ((modrm >>> 3) &&& 0x07#8), s3, s4, s5, s6] =
       some (.mov .Q64 (.reg (Reg64.ofRexBit (rex == 0x4C#8) ((modrm >>> 3).extractLsb' 0 3)))
         (.imm ((X86.Obj.word32OfBytesLE [s3, s4, s5, s6] 0).signExtend 64)), 7) := by
-  have hParts : ∀ b : BitVec 8,
-      let m2 := 0xC0#8 ||| ((b >>> 3) &&& 0x07#8)
-      m2.extractLsb' 6 2 = 3#2 ∧ m2.extractLsb' 3 3 = 0#3 ∧
-      m2.extractLsb' 0 3 = (b >>> 3).extractLsb' 0 3 := by decide
-  obtain ⟨hM3, hR0, hRm⟩ := hParts modrm
-  rcases hRex with rfl | rfl <;>
-    (unfold X86.decode
-     simp only [X86.ObjLink.expectedMovImmRex]
-     change (do let (op, c2) ← X86.Cursor.readU8 ⟨[0xC7#8, 0xC0#8 ||| ((modrm >>> 3) &&& 0x07#8), s3, s4, s5, s6], 1⟩
-                X86.decode1Byte { rex := some _, sawRex := true } op c2) = _
-     simp [X86.Cursor.readU8, X86.decode1Byte, X86.decodeModRM, X86.Cursor.readGpImm,
-       X86.Cursor.readS32As64, X86.Cursor.readU32, X86.maxInstrLen, hM3, hR0, hRm,
-       X86.DecodedModRM.rmOp, X86.Prefixes.gpOpSize,
-       X86.Prefixes.rexW, X86.Prefixes.rexB, reloc_word32OfBytesLE_eq])
+  obtain ⟨hM3, hR0, hRm⟩ := gotMov_imm_modrm_bits modrm
+  have hDec (p : X86.Prefixes) :
+      X86.decodeModRM p ⟨[0xC0#8 ||| ((modrm >>> 3) &&& 0x07#8), s3, s4, s5, s6], 2⟩ =
+        some ({ modBits := 3#2, regBits := 0#3, rmBits := (modrm >>> 3).extractLsb' 0 3, mem := none },
+              ⟨[s3, s4, s5, s6], 3⟩) := by
+    unfold X86.decodeModRM
+    simp only [X86.Cursor.readU8, X86.maxInstrLen, show 2 + 1 ≤ 15 by omega, ↓reduceIte,
+      bind, Option.bind, hM3, hR0, hRm, beq_self_eq_true, Pure.pure]
+  rcases hRex with rfl | rfl
+  · change (do let (m, c1) ← X86.decodeModRM { rex := some 0x48#8, sawRex := true }
+                 ⟨[0xC0#8 ||| ((modrm >>> 3) &&& 0x07#8), s3, s4, s5, s6], 2⟩
+               if m.regBits == 0#3 then do
+                 let (imm, c2) ← c1.readGpImm .Q64
+                 pure (X86.Instr.mov .Q64 (m.rmOp { rex := some 0x48#8, sawRex := true } false) (.imm imm), c2.pos)
+               else none) = _
+    rw [hDec]
+    simp only [bind, Option.bind, beq_self_eq_true, ↓reduceIte, X86.Cursor.readGpImm,
+      X86.Cursor.readS32As64, X86.Cursor.readU32, X86.maxInstrLen, show 3 + 4 ≤ 15 by omega,
+      Pure.pure, X86.DecodedModRM.rmOp, X86.Prefixes.rexB, reloc_word32OfBytesLE_eq]; rfl
+  · change (do let (m, c1) ← X86.decodeModRM { rex := some 0x49#8, sawRex := true }
+                 ⟨[0xC0#8 ||| ((modrm >>> 3) &&& 0x07#8), s3, s4, s5, s6], 2⟩
+               if m.regBits == 0#3 then do
+                 let (imm, c2) ← c1.readGpImm .Q64
+                 pure (X86.Instr.mov .Q64 (m.rmOp { rex := some 0x49#8, sawRex := true } false) (.imm imm), c2.pos)
+               else none) = _
+    rw [hDec]
+    simp only [bind, Option.bind, beq_self_eq_true, ↓reduceIte, X86.Cursor.readGpImm,
+      X86.Cursor.readS32As64, X86.Cursor.readU32, X86.maxInstrLen, show 3 + 4 ≤ 15 by omega,
+      Pure.pure, X86.DecodedModRM.rmOp, X86.Prefixes.rexB, reloc_word32OfBytesLE_eq]; rfl
 
 private theorem read64_of_leBytes64 {m : X86.Memory} {addr val : BitVec 64}
     (hRead : ∀ (k : Nat) (hk : k < (AsmCore.leBytes64 val).length),

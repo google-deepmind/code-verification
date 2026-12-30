@@ -34,6 +34,7 @@ import LibsignalBinary.Proofs.Cli.MainRunReloc2
 import LibsignalBinary.Proofs.Cli.MainRun1b
 import LibsignalBinary.Proofs.Cli.MainRunEpilogue
 import LibsignalBinary.Proofs.Cli.MainRunInit1
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `libsignal_cli::run` — `Call::Init` Stage C (`B253 → B126 / B302`)
@@ -102,6 +103,7 @@ open LibsignalBinary.Proofs.Cli.MainRunInit4 (OpkStageBHold InitFrame4Gap)
 open LibsignalBinary.Generated.Cli (
   lanon_003f00a79e91920624d59726495b7b90_51Atom cst8Atom
 )
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 /-! ## 1. Symbol Addresses, Overlap/Byte Helpers, & `PreKeyBundle` Half-Borrow -/
 
@@ -1620,7 +1622,7 @@ private theorem run_b262_ok_epilogue {onExit : ProcessOutcome → Prop} {pl : Li
     · have hlBeq : (BitVec.ofNat 64 lCap == 0#64) = true := beq_iff_eq.mpr hlZ
       simp only [hlBeq, ↓reduceIte]
       rw [MainRun1b.rawHeapBuf_eq_emp_of_zero m.Block lCap lPtr hlZ hl63]
-      exact Entails.trans (by simp only [AtomSep.emp_sepConj]; sep_perm) hAtB270
+      exact Entails.trans (by sep_perm) hAtB270
     · have hlNe : (BitVec.ofNat 64 lCap == 0#64) = false := by
         cases hEq : (BitVec.ofNat 64 lCap == 0#64) with
         | false => rfl
@@ -1903,7 +1905,7 @@ private theorem run_b274_err_epilogue {onExit : ProcessOutcome → Prop} {pl : L
     · have hlBeq : (BitVec.ofNat 64 lCap == 0#64) = true := beq_iff_eq.mpr hlZ
       simp only [hlBeq, ↓reduceIte]
       rw [MainRun1b.rawHeapBuf_eq_emp_of_zero m.Block lCap lPtr hlZ hl63]
-      exact Entails.trans (by simp only [AtomSep.emp_sepConj]; sep_perm) hAtB283
+      exact Entails.trans (by sep_perm) hAtB283
     · have hlNe : (BitVec.ofNat 64 lCap == 0#64) = false := by
         cases hEq : (BitVec.ofNat 64 lCap == 0#64) with
         | false => rfl

@@ -20,6 +20,7 @@ import ProofLib.Arm64.V5
 import LibsignalBinary.Proofs.Cli.SpqrSendDefs
 import GeneratedLean.VDec.CliV5SpqrDropSliceChainEpochDecomp
 import GeneratedLean.VDec.CliV5SpqrDropUcCt1SentDecomp
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `libsignal_cli_ratchet` `[ChainEpoch]` & `unchunked::Ct1Sent` Drop Glues (`Cli.SpqrSendDropLeaf`)
@@ -36,6 +37,7 @@ public section
 namespace LibsignalBinary.Proofs.Cli.SpqrSendDropLeaf
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   AbiCallOk SepProp SepPersistent Entails emp ptsToU64 ptsToUninit

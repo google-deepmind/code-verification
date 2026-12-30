@@ -10,12 +10,11 @@ limitations under the License.
 module
 
 public import ProofLib.Arm64
-public import ProofLib.Arm64.V4.Upper
-public import ProofLib.Core.V4.Tactics
-public import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecBignumModel
 public import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecV4Common
 public import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecBigMulPow2V4
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 
 /-!
 # ProofLib V4 WP Proof for `Big32x40::mul_pow2`
@@ -33,7 +32,7 @@ public section
 namespace VerifiedLibraries.RustStd.FloatV4
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
 open VerifiedLibraries.RustStd
 
 /-! ## 1. Pure Limb-Shift Specification -/

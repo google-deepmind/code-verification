@@ -502,7 +502,8 @@ private theorem syscall_alloc_iff_allocRand_of_ne {s s' : X86.State}
     cases X86.Syscall.allocTable.find? (·.1 == s.readReg64 .rax) with
     | some _ => rfl
     | none =>
-      simp only [Option.none_or, List.find?_cons, List.find?_nil]
+      unfold X86.liftTable AsmCore.Syscall.randomTable X86.x86RandomNrs
+      simp only [Option.none_or, List.map, List.find?_cons, List.find?_nil]
       have hbf : (__NR_getrandom == s.readReg64 .rax) = false := beq_false_of_ne hne.symm
       rw [hbf]
   simp only [X86.Syscall.alloc, X86.Syscall.allocRand, X86.Syscall.dispatch, hfind]
@@ -549,22 +550,22 @@ private theorem syscall_alloc_to_standard_of_nonException {s s' : X86.State}
       s.readReg64 .rax = __NR_brk ∨ s.readReg64 .rax = __NR_mmap ∨
       s.readReg64 .rax = __NR_munmap ∨ s.readReg64 .rax = __NR_mprotect ∨
       s.readReg64 .rax = __NR_mremap ∨ s.readReg64 .rax = __NR_madvise := by
-    unfold X86.Syscall.allocTable at halloc
-    simp only [List.find?] at halloc
+    unfold X86.Syscall.allocTable X86.liftTable AsmCore.Syscall.allocTable X86.x86AllocNrs at halloc
+    simp only [List.map, List.find?] at halloc
     by_cases h1 : (__NR_brk == s.readReg64 .rax) = true
     · exact Or.inl (beq_iff_eq.mp h1).symm
     · simp only [h1] at halloc
-      by_cases h2 : (__NR_mmap == s.readReg64 .rax) = true
-      · exact Or.inr (Or.inl (beq_iff_eq.mp h2).symm)
+      by_cases h2 : (__NR_munmap == s.readReg64 .rax) = true
+      · exact Or.inr (Or.inr (Or.inl (beq_iff_eq.mp h2).symm))
       · simp only [h2] at halloc
-        by_cases h3 : (__NR_munmap == s.readReg64 .rax) = true
-        · exact Or.inr (Or.inr (Or.inl (beq_iff_eq.mp h3).symm))
+        by_cases h3 : (__NR_mremap == s.readReg64 .rax) = true
+        · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl (beq_iff_eq.mp h3).symm))))
         · simp only [h3] at halloc
-          by_cases h4 : (__NR_mprotect == s.readReg64 .rax) = true
-          · exact Or.inr (Or.inr (Or.inr (Or.inl (beq_iff_eq.mp h4).symm)))
+          by_cases h4 : (__NR_mmap == s.readReg64 .rax) = true
+          · exact Or.inr (Or.inl (beq_iff_eq.mp h4).symm)
           · simp only [h4] at halloc
-            by_cases h5 : (__NR_mremap == s.readReg64 .rax) = true
-            · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl (beq_iff_eq.mp h5).symm))))
+            by_cases h5 : (__NR_mprotect == s.readReg64 .rax) = true
+            · exact Or.inr (Or.inr (Or.inr (Or.inl (beq_iff_eq.mp h5).symm)))
             · simp only [h5] at halloc
               by_cases h6 : (__NR_madvise == s.readReg64 .rax) = true
               · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (beq_iff_eq.mp h6).symm))))
@@ -1798,45 +1799,55 @@ private theorem evalSseFpBin_presVm (op : SseFpBinOp) (w : SseScalarWidth) (dst 
     (src : XmmRm) (len : Nat) (s : X86.State) :
     PresVm s (X86.evalSseFpBin op w dst src len s).state := by
   unfold X86.evalSseFpBin
-  cases w with
-  | f32 => cases X86.readXmmRm32 s src len <;> exact presVm_refl s
-  | f64 => cases X86.readXmmRm64 s src len <;> exact presVm_refl s
+  split
+  · exact presVm_refl s
+  · cases w with
+    | f32 => cases X86.readXmmRm32 s src len <;> exact presVm_refl s
+    | f64 => cases X86.readXmmRm64 s src len <;> exact presVm_refl s
 
 private theorem evalSseFpSqrt_presVm (w : SseScalarWidth) (dst : XmmReg) (src : XmmRm) (len : Nat)
     (s : X86.State) : PresVm s (X86.evalSseFpSqrt w dst src len s).state := by
   unfold X86.evalSseFpSqrt
-  cases w with
-  | f32 => cases X86.readXmmRm32 s src len <;> exact presVm_refl s
-  | f64 => cases X86.readXmmRm64 s src len <;> exact presVm_refl s
+  split
+  · exact presVm_refl s
+  · cases w with
+    | f32 => cases X86.readXmmRm32 s src len <;> exact presVm_refl s
+    | f64 => cases X86.readXmmRm64 s src len <;> exact presVm_refl s
 
 private theorem evalSseFpCmp_presVm (ord : Bool) (w : SseScalarWidth) (lhs : XmmReg) (rhs : XmmRm)
     (len : Nat) (s : X86.State) : PresVm s (X86.evalSseFpCmp ord w lhs rhs len s).state := by
   unfold X86.evalSseFpCmp
-  cases w with
-  | f32 => cases X86.readXmmRm32 s rhs len <;> exact presVm_refl s
-  | f64 => cases X86.readXmmRm64 s rhs len <;> exact presVm_refl s
+  split
+  · exact presVm_refl s
+  · cases w with
+    | f32 => cases X86.readXmmRm32 s rhs len <;> exact presVm_refl s
+    | f64 => cases X86.readXmmRm64 s rhs len <;> exact presVm_refl s
 
 private theorem evalCvtSi2S_presVm (w : SseScalarWidth) (srcSz : OpSize) (dst : XmmReg)
     (src : RmOperand) (len : Nat) (s : X86.State) :
     PresVm s (X86.evalCvtSi2S w srcSz dst src len s).state := by
   unfold X86.evalCvtSi2S
-  cases X86.readRmOperand s srcSz src len with
-  | error _ => exact presVm_refl s
-  | ok _ => cases w <;> exact presVm_refl s
+  split
+  · exact presVm_refl s
+  · cases X86.readRmOperand s srcSz src len with
+    | error _ => exact presVm_refl s
+    | ok _ => cases w <;> exact presVm_refl s
 
 private theorem evalCvtS2Si_presVm (trunc : Bool) (w : SseScalarWidth) (dstSz : OpSize)
     (dst : Reg64) (src : XmmRm) (len : Nat) (s : X86.State) :
     PresVm s (X86.evalCvtS2Si trunc w dstSz dst src len s).state := by
   unfold X86.evalCvtS2Si
-  cases w with
-  | f32 =>
-    cases X86.readXmmRm32 s src len with
-    | error _ => exact presVm_refl s
-    | ok _ => exact presVm_writeRegSize (presVm_refl s) dstSz dst _
-  | f64 =>
-    cases X86.readXmmRm64 s src len with
-    | error _ => exact presVm_refl s
-    | ok _ => exact presVm_writeRegSize (presVm_refl s) dstSz dst _
+  split
+  · exact presVm_refl s
+  · cases w with
+    | f32 =>
+      cases X86.readXmmRm32 s src len with
+      | error _ => exact presVm_refl s
+      | ok _ => exact presVm_writeRegSize (presVm_refl s) dstSz dst _
+    | f64 =>
+      cases X86.readXmmRm64 s src len with
+      | error _ => exact presVm_refl s
+      | ok _ => exact presVm_writeRegSize (presVm_refl s) dstSz dst _
 
 private theorem writePextrDst_presVm {s s' : X86.State} {sz : OpSize} {dst : RmOperand}
     {v : BitVec 64} {len : Nat}
@@ -2190,15 +2201,17 @@ private theorem execInstPure_presVm (inst : Instr) (len : Nat) (s : X86.State) :
     dsimp only [X86.execInstWithSvc, X86.evalVcvtps2ph]
     split
     · exact presVm_refl s
-    · cases w <;> cases dst <;> dsimp only []
-      · exact presVm_of_eq rfl rfl rfl rfl
-      · split
-        · exact presVm_refl s
-        · next m' hw => exact presVm_of_fields (writeOpSize_memPresVm hw) rfl rfl rfl
-      · exact presVm_of_eq rfl rfl rfl rfl
-      · split
-        · exact presVm_refl s
-        · next m' hw => exact presVm_of_fields (writeMem128_memPresVm hw) rfl rfl rfl
+    · split
+      · exact presVm_refl s
+      · cases w <;> cases dst <;> dsimp only []
+        · exact presVm_of_eq rfl rfl rfl rfl
+        · split
+          · exact presVm_refl s
+          · next m' hw => exact presVm_of_fields (writeOpSize_memPresVm hw) rfl rfl rfl
+        · exact presVm_of_eq rfl rfl rfl rfl
+        · split
+          · exact presVm_refl s
+          · next m' hw => exact presVm_of_fields (writeMem128_memPresVm hw) rfl rfl rfl
   | vexCvtFpToGp isSd trunc dstSz dst src =>
     dsimp only [X86.execInstWithSvc, X86.evalVexCvtFpToGp]
     split
@@ -2360,7 +2373,9 @@ private theorem execInstPure_presVm (inst : Instr) (len : Nat) (s : X86.State) :
           dsimp only []
           split
           · exact presVm_refl s
-          · rename_i m' hw; exact presVm_of_fields (evexWriteMaskedMem_memPresVm hw) rfl rfl rfl
+          · split
+            · exact presVm_refl s
+            · rename_i m' hw; exact presVm_of_fields (evexWriteMaskedMem_memPresVm hw) rfl rfl rfl
       | false =>
         simp only [Bool.false_eq_true, ↓reduceIte]
         cases dst with
@@ -2431,8 +2446,9 @@ private theorem wrapSvcState_keepsFrozen (s sRaw : X86.State) :
       have hpf : pm.frozen = true := by simpa [Mem.perm, hc, Option.frozen] using hfr
       simp [hpf]
 
-private theorem step_pureWithSvc_keepsFrozen {svc : X86.Syscall.SyscallRel} {s s' : X86.State}
-    (h : X86.Step (X86.Program.pureWithSvc svc) s s') :
+private theorem step_pureWithSvc_keepsFrozen {svc : X86.Syscall.SyscallRel}
+    {threading : X86.ThreadingMode} {s s' : X86.State}
+    (h : X86.Step (X86.Program.pureWithSvc svc threading) s s') :
     s.mem.KeepsFrozen s'.mem := by
   cases h with
   | exec _ _ _ _ hag => exact (evalResult_agrees_presVm hag).2.1
@@ -2666,7 +2682,8 @@ private theorem execMmapAt_rw_eq {m : X86.Memory} {os : LinuxOsState} {base : Bi
         base := by
   unfold AsmCore.execMmapAt
   have hp_ne : (MMAP_PROT_RW == MMAP_PROT_NONE) = false := by decide
-  simp [hp_ne, hpos, has, hdata, hphys]
+  have hp_ne_r : (MMAP_PROT_RW == MMAP_PROT_READ) = false := by decide
+  simp [hp_ne, hp_ne_r, hpos, has, hdata, hphys]
 
 private theorem execMmapAt_protNone_eq {m : X86.Memory} {os : LinuxOsState} {base : BitVec 64}
     {size : Nat} (hpos : 0 < size) (has : os.rlimitAsExceeded size = false) :
@@ -2799,17 +2816,26 @@ theorem allocOracle_mmap_anon_spec {oracle : SpecsX86.AllocOracle}
       unfold X86.execMmapRel X86.liftRel AsmCore.execMmapRel at hrel
       rw [X86.Model.x86Args_syscallPreState] at hrel
       dsimp only [X86.x86Args, X86.x86Abi] at hrel
-      have hc1 : ((s.readReg64 .rdx != MMAP_PROT_RW && s.readReg64 .rdx != MMAP_PROT_NONE) ||
-          (s.readReg64 .r10 != MMAP_FLAGS_PRIVATE_ANON &&
-            s.readReg64 .r10 != MMAP_FLAGS_PRIVATE_ANON_STACK &&
-            s.readReg64 .r10 != MMAP_FLAGS_PRIVATE_ANON_FIXED) ||
+      have hc1 : ((s.readReg64 .rdx != MMAP_PROT_RW && s.readReg64 .rdx != MMAP_PROT_NONE &&
+            s.readReg64 .rdx != MMAP_PROT_READ) ||
+          !AsmCore.mmapFlagsSupported (s.readReg64 .r10) ||
           s.readReg64 .r9 != 0#64) = false := by
         rw [hoff0]
         rcases hprot with h1 | h1 <;> rcases hflags with h2 | h2 <;> rw [h1, h2] <;> decide
       have hlen_ne : ((s.readReg64 .rsi).toNat == 0) = false := beq_false_of_ne (by omega)
-      have hfix_ne : (s.readReg64 .r10 == MMAP_FLAGS_PRIVATE_ANON_FIXED) = false := by
+      have hlen_le : (!decide ((s.readReg64 .rsi).toNat ≤ 2 ^ 64 - PAGE_SIZE)) = false := by
+        have hsz_le : AsmCore.pageAlignUp (s.readReg64 .rsi).toNat ≤ X86_USER_VA_LIMIT.toNat := by
+          have := hbEx.2.2.2.2.1; omega
+        have hle : (s.readReg64 .rsi).toNat ≤ AsmCore.pageAlignUp (s.readReg64 .rsi).toNat := by
+          unfold AsmCore.pageAlignUp PAGE_SIZE; omega
+        have hva : X86_USER_VA_LIMIT.toNat ≤ 2 ^ 64 - PAGE_SIZE := by decide
+        have : (s.readReg64 .rsi).toNat ≤ 2 ^ 64 - PAGE_SIZE := by omega
+        simp [this]
+      have hfix_nr : ((s.readReg64 .r10 &&& MAP_FIXED_NOREPLACE) != 0#64) = false := by
         rcases hflags with h | h <;> rw [h] <;> decide
-      simp only [hc1, hlen_ne, hfix_ne, Bool.false_eq_true, ↓reduceIte] at hrel
+      have hfix_ne : ((s.readReg64 .r10 &&& MAP_FIXED) != 0#64) = false := by
+        rcases hflags with h | h <;> rw [h] <;> decide
+      simp only [hc1, hlen_ne, hlen_le, hfix_nr, hfix_ne, Bool.false_eq_true, ↓reduceIte] at hrel
       rcases hrel with ⟨b, hb, hsRaw⟩ | ⟨hno, _⟩
       · have hres_eq : ∃ m' os', AsmCore.execMmapAt s.mem s.os b size prot = SyscallResult.retVal m' os' b ∧
             s.mem.KeepsFrozen m' := by

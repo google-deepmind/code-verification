@@ -14,10 +14,9 @@ public import VerifiedLibraries.MuslRust.Generated.MuslRustAtoms
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 import VerifiedLibraries.MuslRust.Proofs.Contracts
 import VerifiedLibraries.MuslRust.Proofs.Leaves.SyscallRet
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import VerifiedLibraries.RustStd.Proofs.CcTable
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Random.GetrandomV4
 import VerifiedLibraries.RustStd.Proofs.Random.HashmapKeysV4
 
@@ -308,7 +307,7 @@ theorem linux_getrandom_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPla
       (pl.atomAddr getrandomAtom.id)
       ctx
       (linuxGetrandomSpec pl bufPtr oldBytes gdq b0 b4) := by
-  open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges VerifiedLibraries.RustStd.RandomV4 in
+  open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5 VerifiedLibraries.RustStd.RandomV4 in
   let sysV4 : BitVec 32 → V4CallSpec SepProp := fun grFlags =>
     { cc := ccId_gpr 4 1
       pre := fun args =>
@@ -403,56 +402,6 @@ theorem linux_getrandom_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPla
       dsimp only [GotSlotFrozen, LinkPlacement.targetBase]
       rw [hsym_gr_null]; rfl
     rw [hgotPts]
-    refine Entails.trans
-      (sepConj_mono (shallow_ptsTo_noWrap _ _ _)
-        (sepConj_mono (shallow_ptsTo_noWrap _ _ _)
-          (sepConj_mono (Entails.refl _)
-            (sepConj_mono (Entails.refl _) (shallow_ptsTo_noWrap _ _ _))))) ?_
-    refine Entails.trans (by sep_perm :
-      _ ⊢ ⌜(pl.atomAddr getrandomAvailAtom.id).toNat + [b0].length ≤ 2 ^ 64⌝ ∗
-          ⌜(pl.atomAddr getrandomAvailAtom.id + 4#64).toNat + [b4].length ≤ 2 ^ 64⌝ ∗
-          ⌜(pl.gotSlot (.sym "getrandom" true)).toNat + (leBytes64 0#64).length ≤ 2 ^ 64⌝ ∗
-          (ptsTo (pl.atomAddr getrandomAvailAtom.id) gdq [b0] ∗
-           ptsTo (pl.atomAddr getrandomAvailAtom.id + 4#64) gdq [b4] ∗
-           ptsTo (pl.gotSlot (.sym "getrandom" true)) .discarded (leBytes64 0#64) ∗
-           ptsTo bufPtr .full oldBytes ∗
-           ptsToUninit (ab 0) 4)) ?_
-    refine pure_sepConj_elim_left fun hNw0 =>
-      pure_sepConj_elim_left fun hNw1 =>
-        pure_sepConj_elim_left fun hNw2 => ?_
-    simp only [List.length_singleton, length_leBytes64] at hNw0 hNw1 hNw2
-    let oB0 : Origin := ⟨.immut gdq, ⟨pl.atomAddr getrandomAvailAtom.id, 1⟩⟩
-    let oB4 : Origin := ⟨.immut gdq, ⟨pl.atomAddr getrandomAvailAtom.id + 4#64, 1⟩⟩
-    let oGot : Origin := ⟨.immut .discarded, ⟨pl.gotSlot (.sym "getrandom" true), 8⟩⟩
-    let memRo : MemState := memState3 oB0 [b0] oB4 [b4] oGot (leBytes64 0#64)
-    have hWsRo : memRo.WellSized := memStateOfEntries_wellSized _ fun i o bs hi => by
-      match i with
-      | 0 => simp [oB0] at hi; rcases hi with ⟨rfl, rfl⟩; rfl
-      | 1 => simp [oB4] at hi; rcases hi with ⟨rfl, rfl⟩; rfl
-      | 2 => simp [oGot] at hi; rcases hi with ⟨rfl, rfl⟩; exact length_leBytes64 0#64
-      | _ + 3 => simp at hi
-    have hMemRoInterp : Shallow.interp (L := arm64V4Arch.logic) memRo =
-        (ptsTo (pl.atomAddr getrandomAvailAtom.id) gdq [b0] ∗
-         ptsTo (pl.atomAddr getrandomAvailAtom.id + 4#64) gdq [b4] ∗
-         ptsTo (pl.gotSlot (.sym "getrandom" true)) .discarded (leBytes64 0#64) ∗ emp) := rfl
-    let w0 : WorldState SepProp := ⟨memRo, ptsTo bufPtr .full oldBytes ∗ ptsToUninit (ab 0) 4⟩
-    have hW0 : (ptsTo (pl.atomAddr getrandomAvailAtom.id) gdq [b0] ∗
-        ptsTo (pl.atomAddr getrandomAvailAtom.id + 4#64) gdq [b4] ∗
-        ptsTo (pl.gotSlot (.sym "getrandom" true)) .discarded (leBytes64 0#64) ∗
-        ptsTo bufPtr .full oldBytes ∗ ptsToUninit (ab 0) 4) ⊢
-        (Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep w0 ∗ emp) := by
-      rw [shallow_interpWorld_sep, hMemRoInterp, sepConj_emp]
-      dsimp only [w0]; exact by sep_perm
-    refine Entails.trans hW0 ?_
-    have hLoadB0 : memRo.loadVal .w8 ⟨0, 0, 1⟩ = .int .w8 b0 :=
-      loadVal_w8_eq (by simp [MemState.readSlice, memRo, memState3, memStateOfEntries])
-    have hLoadB4 : memRo.loadVal .w8 ⟨1, 0, 1⟩ = .int .w8 b4 :=
-      loadVal_w8_eq (by simp [MemState.readSlice, memRo, memState3, memStateOfEntries])
-    have hLoadGot : memRo.loadVal .w64 ⟨2, 0, 8⟩ = .int .w64 0#64 :=
-      loadVal_w64_eq (by
-        simp only [MemState.readSlice, memRo, memState3, memStateOfEntries,
-          List.getElem?_cons_succ, List.getElem?_cons_zero, List.drop_zero]
-        exact List.take_of_length_le (by simp []))
     have hlen_ne0 : lenBv ≠ 0#64 := by
       intro h0
       have := congrArg BitVec.toNat h0
@@ -480,8 +429,7 @@ theorem linux_getrandom_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPla
             (fun rets => |==> ((⌜(ab 0).toNat + 4 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 4 ∗ emp) ∗ postV4 rets))
             (fun rets => |==> ((⌜(ab 0).toNat + 4 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 4 ∗ emp) ∗ postV4 rets))
             (fun out _ => onExit out) 19 [] := fun v32 bytes hblen => by
-      wp_erased_enter
-      wp_erased_term
+      prog_steps_block
       have hrecl : ptsTo (ab 0) .full (leBytes32 v32) ⊢ |==> ptsToUninit (ab 0) 4 := by
         simpa [leBytes32] using ptsTo_uninit_of_full (ab 0) (leBytes32 v32)
       refine Entails.trans (sepConj_mono_left _ hrecl) ?_
@@ -503,47 +451,40 @@ theorem linux_getrandom_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPla
           (Entails.trans (pure_sepConj_intro_left hblen Entails.rfl)
             (sepExists_intro (fun bs => ⌜bs.length = oldBytes.length⌝ ∗ ptsTo bufPtr .full bs) bytes))))
     -- Block 0: load b0 from GETRANDOM_AVAILABLE+0, check != 0 → Block 1
-    wp_erased_enter
-    wp_erased_pure
-    refine wpOps_cons_load_world_off_erased (stSpec := shallowStateOfSep) (world := w0)
-      (oid := 0) (o := oB0) (off := 0) rfl hNw0 hWsRo
-      (by simp [oB0, envCtx, arm64V4Arch, envGet, bv64_adrp_add_lo12]) (Nat.le_refl 1) ?_
-    change (Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep w0 ∗ emp) ⊢
-      wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab (fun out _ => onExit out) _
-        (memRo.loadVal .w8 ⟨0, 0, 1⟩ :: _) _
-    rw [hLoadB0]
-    wp_erased_pure
-    wp_erased_term
-    simp only [BitVec.zero_or, hx0, hx1]
+    prog_enter
+    prog_pure_n 128
+    refine wpOps_load_ptsTo_erased (A := arm64V4Arch)
+      (a := pl.atomAddr getrandomAvailAtom.id) (dq := gdq) (bs := [b0])
+      (by simp [envCtx, arm64V4Arch, envGet]) rfl ?_
+    change (ptsTo (pl.atomAddr getrandomAvailAtom.id) gdq [b0] ∗ _) ⊢ _
+    rw [val_decodeLE_w8]
+    prog_steps_block
+    simp only [hx0, hx1, hb0_zext_eq0, Bool.false_eq_true, ↓reduceIte]
     -- Block 1: check len != 0 → Block 2
-    wp_erased_enter
-    wp_erased_pure
-    wp_erased_term
+    prog_steps_block
+    simp only [hlen_eq0, Bool.false_eq_true, ↓reduceIte]
     -- Block 2: branch on w2 == 0 (blocking vs insecure/nonblocking)
-    wp_erased_enter
-    wp_erased_pure
-    wp_erased_term
-    by_cases hblock : (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 rb.x2)) == 0#32) = true
+    prog_steps_block
+    by_cases hblock : (BitVec.truncate 32 rb.x2 == 0#32) = true
     · -- Blocking path: Block 11 → 14 → 15 → 16 → 17 → 19
       simp only [hblock, ↓reduceIte]
-      wp_erased_enter
-      wp_erased_pure
-      refine wpOps_cons_load_world_off_erased (stSpec := shallowStateOfSep) (world := w0)
-        (oid := 2) (o := oGot) (off := 0) rfl hNw2 hWsRo
-        (by simp [oGot, envCtx, arm64V4Arch, envGet]) (Nat.le_refl 8) ?_
-      change (Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep w0 ∗ emp) ⊢
-        wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab (fun out _ => onExit out) _
-          (memRo.loadVal .w64 ⟨2, 0, 8⟩ :: _) _
-      rw [hLoadGot]
-      wp_erased_pure
-      wp_erased_term
-      simp only [beq_self_eq_true, ↓reduceIte]
+      prog_enter
+      prog_pure_n 128
+      refine Entails.trans (by sep_perm :
+        _ ⊢ ptsTo (pl.gotSlot (.sym "getrandom" true)) .discarded (leBytes64 0#64) ∗
+            (ptsTo (pl.atomAddr getrandomAvailAtom.id) gdq [b0] ∗
+             ptsTo (pl.atomAddr getrandomAvailAtom.id + 4#64) gdq [b4] ∗
+             ptsTo bufPtr .full oldBytes ∗ ptsToUninit (ab 0) 4)) ?_
+      refine wpOps_load_ptsTo_erased (A := arm64V4Arch)
+        (a := pl.gotSlot (.sym "getrandom" true)) (dq := .discarded) (bs := leBytes64 0#64)
+        (by simp [envCtx, arm64V4Arch, envGet]) (length_leBytes64 _) ?_
+      change (ptsTo (pl.gotSlot (.sym "getrandom" true)) .discarded (leBytes64 0#64) ∗ _) ⊢ _
+      rw [val_decodeLE_w64]
+      prog_steps_block
       -- Block 14: store 0#32 at ab 0, call syscall(278, bufPtr, lenBv, 0), check ret + 1 != 0 → Block 15
-      wp_erased_enter
-      wp_erased_pure
-      rw [shallow_interpWorld_sep, hMemRoInterp, sepConj_emp]
-      dsimp only [w0]
-      wp_erased_store
+      prog_enter
+      prog_pure_n 128
+      prog_store
       have ⟨hfm0, hfe0⟩ := grnd_flags_valid_zero
       refine wpOps_call_erased_rule arm64V4Arch envCtx { tlsBase := 0#64 } ab (fun out _ => onExit out)
         (spec := sysV4 0#32)
@@ -553,7 +494,7 @@ theorem linux_getrandom_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPla
           ptsTo (pl.gotSlot (.sym "getrandom" true)) .discarded (leBytes64 0#64))
         ⟨rfl, rfl, 0#32, rfl⟩ ?_ ?_
       · simp only [sysV4, SYS_GETRANDOM, envGetList, envGet, List.getD, List.getElem?_cons_zero,
-          List.getElem?_cons_succ, Option.getD_some, List.map, BitVec.zero_or,
+          List.getElem?_cons_succ, Option.getD_some, List.map,
           arm64V4Arch_logic_sepConj]
         change _ ⊢ _
         refine Entails.trans (by sep_perm : _ ⊢ ptsTo bufPtr .full oldBytes ∗
@@ -581,53 +522,37 @@ theorem linux_getrandom_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPla
                   ptsTo (pl.gotSlot (.sym "getrandom" true)) .discarded (leBytes64 0#64))) ?_
               refine pure_sepConj_elim_left fun ⟨hblen, hret0⟩ => ?_
               subst hret0
-              wp_erased_pure
-              wp_erased_term
+              prog_steps_block
+              simp only [hlen_add1_eq0, Bool.false_eq_true, ↓reduceIte]
               -- Block 15: lenBv - lenBv = 0, lenBv == lenBv = true, lenBv.ult lenBv = false → Block 16
-              wp_erased_enter
-              wp_erased_pure
-              wp_erased_term
+              prog_steps_block
               have hult_self : lenBv.ult lenBv = false := by simp [BitVec.ult]
               simp only [hult_self, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true]
               -- Block 16: condBr 3 (true) → Block 17 → Block 19
-              wp_erased_enter
-              wp_erased_pure
-              wp_erased_term
+              prog_steps_block
               -- Block 17: br 19 []
-              wp_erased_enter
-              wp_erased_term
+              prog_steps_block
               exact hBlock19 0#32 bytes hblen
             | _ => dsimp only [sysV4]; exact Entails.trans (sepConj_elim_left _ _) (false_elim _)
           | _ => dsimp only [sysV4]; exact Entails.trans (sepConj_elim_left _ _) (false_elim _)
         · dsimp only [sysV4]; exact Entails.trans (sepConj_elim_left _ _) (false_elim _)
     · -- Insecure/nonblocking path: Block 3 → 4 → 6 → 7 → 8 → 9 → 19
       simp only [hblock, Bool.false_eq_true, ↓reduceIte]
-      wp_erased_enter
-      wp_erased_pure
-      refine wpOps_cons_load_world_off_erased (stSpec := shallowStateOfSep) (world := w0)
-        (oid := 2) (o := oGot) (off := 0) rfl hNw2 hWsRo
-        (by simp [oGot, envCtx, arm64V4Arch, envGet, bv64_adrp_add_lo12]) (Nat.le_refl 8) ?_
-      change (Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep w0 ∗ emp) ⊢
-        wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab (fun out _ => onExit out) _
-          (memRo.loadVal .w64 ⟨2, 0, 8⟩ :: _) _
-      rw [hLoadGot]
-      wp_erased_term
-      -- Block 4: 0 == 0 → Block 6
-      wp_erased_enter
-      wp_erased_pure
-      wp_erased_term
-      simp only [beq_self_eq_true, ↓reduceIte]
-      -- Block 6: load b4 from GETRANDOM_AVAILABLE+4, compute grFlags, store, call syscall
-      wp_erased_enter
-      wp_erased_pure
-      refine wpOps_cons_load_world_off_erased (stSpec := shallowStateOfSep) (world := w0)
-        (oid := 1) (o := oB4) (off := 0) rfl hNw1 hWsRo
-        (by simp [oB4, envCtx, arm64V4Arch, envGet, bv64_adrp_add_lo12]) (Nat.le_refl 1) ?_
-      change (Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep w0 ∗ emp) ⊢
-        wpOps arm64V4Arch .erased envCtx { tlsBase := 0#64 } ab (fun out _ => onExit out) _
-          (memRo.loadVal .w8 ⟨1, 0, 1⟩ :: _) _
-      rw [hLoadB4]
-      wp_erased_pure
+      prog_enter
+      prog_pure_n 128
+      refine Entails.trans (by sep_perm :
+        _ ⊢ ptsTo (pl.gotSlot (.sym "getrandom" true)) .discarded (leBytes64 0#64) ∗
+            (ptsTo (pl.atomAddr getrandomAvailAtom.id) gdq [b0] ∗
+             ptsTo (pl.atomAddr getrandomAvailAtom.id + 4#64) gdq [b4] ∗
+             ptsTo bufPtr .full oldBytes ∗ ptsToUninit (ab 0) 4)) ?_
+      refine wpOps_load_ptsTo_erased (A := arm64V4Arch)
+        (a := pl.gotSlot (.sym "getrandom" true)) (dq := .discarded) (bs := leBytes64 0#64)
+        (by simp [envCtx, arm64V4Arch, envGet]) (length_leBytes64 _) ?_
+      change (ptsTo (pl.gotSlot (.sym "getrandom" true)) .discarded (leBytes64 0#64) ∗ _) ⊢ _
+      rw [val_decodeLE_w64]
+      prog_steps_block
+      -- Block 4 → Block 6: load b4 from GETRANDOM_AVAILABLE+4, compute grFlags, store to ab 0, stop at call
+      prog_steps_block
       let grFlags : BitVec 32 := if b4 = 0#8 then 1#32 else 4#32
       have hgrFlags_eq :
           (if (BitVec.zeroExtend 32 b4 != 0#32) = true then (4#32 : BitVec 32) else 1#32) =
@@ -647,9 +572,6 @@ theorem linux_getrandom_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPla
         by_cases hb4 : b4 = 0#8
         · simp [hb4, grnd_flags_valid_nonblock]
         · simp [hb4, grnd_flags_valid_insecure]
-      rw [shallow_interpWorld_sep, hMemRoInterp, sepConj_emp]
-      dsimp only [w0]
-      wp_erased_store
       refine wpOps_call_erased_rule arm64V4Arch envCtx { tlsBase := 0#64 } ab (fun out _ => onExit out)
         (spec := sysV4 grFlags)
         (F := ptsTo (ab 0) .full (leBytes32 grFlags) ∗
@@ -658,12 +580,11 @@ theorem linux_getrandom_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPla
           ptsTo (pl.gotSlot (.sym "getrandom" true)) .discarded (leBytes64 0#64))
         ⟨rfl, rfl, grFlags, rfl⟩ ?_ ?_
       · simp only [sysV4, SYS_GETRANDOM, envGetList, envGet, List.getD, List.getElem?_cons_zero,
-          List.getElem?_cons_succ, Option.getD_some, List.map, BitVec.zero_or,
+          List.getElem?_cons_succ, Option.getD_some, List.map, Val.encodeLE,
           arm64V4Arch_logic_sepConj]
-        have h4tr : BitVec.truncate 32 4#64 = 4#32 := rfl
         have htr : BitVec.truncate 32 (BitVec.zeroExtend 64 grFlags) = grFlags := by
           dsimp only [grFlags]; by_cases hb4 : b4 = 0#8 <;> simp [hb4]
-        simp only [h4tr, hgrFlags_eq]
+        simp only [hgrFlags_eq]
         change _ ⊢ _
         refine Entails.trans (by sep_perm : _ ⊢ ptsTo bufPtr .full oldBytes ∗
           (ptsTo (ab 0) .full (leBytes32 grFlags) ∗
@@ -690,21 +611,16 @@ theorem linux_getrandom_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPla
                   ptsTo (pl.gotSlot (.sym "getrandom" true)) .discarded (leBytes64 0#64))) ?_
               refine pure_sepConj_elim_left fun ⟨hblen, hret0⟩ => ?_
               subst hret0
-              wp_erased_pure
-              wp_erased_term
+              prog_steps_block
+              simp only [hlen_add1_eq0, Bool.false_eq_true, ↓reduceIte]
               -- Block 7: lenBv - lenBv = 0, lenBv == lenBv = true, lenBv.ult lenBv = false → Block 8
-              wp_erased_enter
-              wp_erased_pure
-              wp_erased_term
+              prog_steps_block
               have hult_self : lenBv.ult lenBv = false := by simp [BitVec.ult]
               simp only [hult_self, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true]
               -- Block 8: condBr 3 (true) → Block 9 → Block 19
-              wp_erased_enter
-              wp_erased_pure
-              wp_erased_term
+              prog_steps_block
               -- Block 9: br 19 []
-              wp_erased_enter
-              wp_erased_term
+              prog_steps_block
               exact hBlock19 grFlags bytes hblen
             | _ => dsimp only [sysV4]; exact Entails.trans (sepConj_elim_left _ _) (false_elim _)
           | _ => dsimp only [sysV4]; exact Entails.trans (sepConj_elim_left _ _) (false_elim _)
@@ -757,7 +673,7 @@ theorem hashmap_random_keys_atom_ok (onExit : ProcessOutcome → Prop) (pl : Lin
       (pl.atomAddr hashmapKeysAtom.id)
       ctx
       (hashmapRandomKeysSpec pl gdq b0 b4) := by
-  open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges VerifiedLibraries.RustStd.RandomV4 in
+  open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5 VerifiedLibraries.RustStd.RandomV4 in
   let getrandomV4 : BitVec 64 → V4CallSpec SepProp := fun bufPtr =>
     { cc := ccId_gpr 3 0
       pre := fun args =>
@@ -830,11 +746,11 @@ theorem hashmap_random_keys_atom_ok (onExit : ProcessOutcome → Prop) (pl : Lin
       (ptsToUninit (ab 0) 8 ∗ ptsToUninit (ab 0 + 8#64) 8) :=
     ptsToUninit_add (addr := ab 0) (m := 8) (n := 8) (by omega)
   rw [hSplit16]
-  wp_erased_enter
-  wp_erased_pure
-  wp_erased_store
-  wp_erased_pure
-  wp_erased_store
+  prog_enter
+  prog_pure_n 128
+  prog_store
+  prog_pure_n 128
+  prog_store
   have hMerge :
       (ptsTo (ab 0) .full (leBytes64 0#64) ∗ ptsTo (ab 0 + 8#64) .full (leBytes64 0#64)) =
       ptsTo (ab 0) .full (leBytes64 0#64 ++ leBytes64 0#64) :=
@@ -879,17 +795,17 @@ theorem hashmap_random_keys_atom_ok (onExit : ProcessOutcome → Prop) (pl : Lin
            ptsTo (ab 0 + 8#64) .full (leBytes64 (word64OfBytesLE bytes 8))) :=
       (congrArg (ptsTo (ab 0) .full) h16_eq).trans (ptsTo_append (by simp [leBytes64]))
     rw [hSplitBytes]
-    wp_erased_pure
-    wp_erased_load
-    wp_erased_pure
-    wp_erased_load
-    wp_erased_term
+    prog_pure_n 128
+    prog_load
+    prog_pure_n 128
+    prog_load
+    prog_steps_block
     have hUninit16 :
         (ptsTo (ab 0) .full (leBytes64 (word64OfBytesLE bytes 0)) ∗
          ptsTo (ab 0 + 8#64) .full (leBytes64 (word64OfBytesLE bytes 8))) ⊢
         |==> (ptsToUninit (ab 0) 8 ∗ ptsToUninit (ab 0 + 8#64) 8) := by
       rw [← hSplitBytes, ← hSplit16]
-      exact spatial_ptsTo_bupd_uninit_0 Entails.rfl hlen rfl
+      simpa [hlen] using ptsTo_uninit_of_full (ab 0) bytes
     refine Entails.trans (by sep_perm :
         _ ⊢ (ptsTo (ab 0) .full (leBytes64 (word64OfBytesLE bytes 0)) ∗
              ptsTo (ab 0 + 8#64) .full (leBytes64 (word64OfBytesLE bytes 8))) ∗

@@ -15,13 +15,10 @@ public import VerifiedLibraries.CxxAbi.Generated.CxxAbiAtoms
 
 import ProofLib.Arm64.ABI.DeriveFnSpecs
 import ProofLib.Arm64.ABI.FrameAuto
-import ProofLib.Arm64.V4.Upper
 import ProofLib.Arm64.BV.MemEval
 import ProofLib.Core.BV.Solve
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
-import VerifiedLibraries.CxxAbi.Proofs.CcTable
-import VerifiedLibraries.CxxAbi.Proofs.ShallowHelpers
 import VerifiedLibraries.CxxAbi.Generated.CxaGuardAcquireDecomp
 import VerifiedLibraries.CxxAbi.Generated.CxaGuardReleaseDecomp
 import VerifiedLibraries.CxxAbi.Generated.CxaGuardAbortDecomp
@@ -31,8 +28,8 @@ import VerifiedLibraries.CxxAbi.Generated.CxaAtexitDecomp
 # C++ ABI Static-Local Guard, Exit-Registration, & Abort Proofs (`VerifiedLibraries.CxxAbi.Proofs.GuardsAndAbort`)
 
 Verifies the 6 runtime/guard atoms in `VerifiedLibraries.CxxAbi.Generated.CxxAbiAtoms` compiled
-under `-fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-c++-static-destructors` via ProofLib V4
-(`Generated/*Decomp.lean` + `wpFnTerm` for the 4 guard/atexit leaves) and `ProofLib.Core.ObjUnit` / `MemEval`
+under `-fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-c++-static-destructors` via ProofLib V5
+(`Generated/*Decomp.lean` + Tier 0 `MidProg` for the 4 guard/atexit leaves) and `ProofLib.Arm64.Core.ObjUnit` / `MemEval`
 (for the 2 polymorphic `abort` wrappers):
 
 1. `__cxa_guard_acquire` (`cxa_guard_acquireAtom`, 4 insns, `stackNeed := 0`)
@@ -48,142 +45,42 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.CxxAbi
 
-open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
-open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4
-open VerifiedLibraries.CxxAbi.V4
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.CxxAbi.Generated.CxaGuardAcquireDecomp
 open VerifiedLibraries.CxxAbi.Generated.CxaGuardReleaseDecomp
 open VerifiedLibraries.CxxAbi.Generated.CxaGuardAbortDecomp
 open VerifiedLibraries.CxxAbi.Generated.CxaAtexitDecomp
 
-private def emptyCxxEnvCtx : Arm64EnvCtx where
-  symAddr := fun _ => 0#64
-  calls := fun _ _ _ => False
-  callsInd := fun _ _ _ => False
+private theorem atomVeneersLoaded_of_noRelocs {ctx : SepProp}
+    (atom : CodeAtom) (pl : LinkPlacement) (hRel : atom.relocs = [] := by decide) :
+    ctx ⊢ AtomVeneersLoaded atom pl :=
+  Entails.trans (affine_elim ctx)
+    (atomVeneersLoaded_of_relocs fun r hr _ => by rw [hRel] at hr; cases hr)
 
-private def cxaGuardAcquireV4Spec (dq : Dfrac) (b : BitVec 8) : V4CallSpec SepProp where
-  cc := cc1_1
-  pre := fun
-    | [.int .w64 p] => ptsToU8 p dq b
-    | _ => ⌜False⌝
-  post := fun args rets =>
-    match args, rets with
-    | [.int .w64 p], [.int .w64 r] =>
-        ⌜r = (if b = 0#8 then 1#64 else 0#64)⌝ ∗ ptsToU8 p dq b
-    | _, _ => ⌜False⌝
+private theorem cxaGuardAcquire_cc_eq :
+    cxaGuardAcquire_cc = aapcs64CallConv 1 1 0 0 false := by decide
 
-private theorem wp_cxa_guard_acquire (onExit : ProcessOutcome → Prop)
-    (dq : Dfrac) (b : BitVec 8) (args : List Val) (ab : AllocaId → BitVec 64) :
-    ((cxaGuardAcquireV4Spec dq b).pre args ∗ allocaRes cxaGuardAcquire_l2.allocas ab) ⊢
-      wpFnTerm arm64V4Arch .erased emptyCxxEnvCtx { tlsBase := 0#64 } cxaGuardAcquire_l2 ab
-        (fun rets => |==> (allocaRes cxaGuardAcquire_l2.allocas ab ∗ (cxaGuardAcquireV4Spec dq b).post args rets))
-        (fun rets => |==> (allocaRes cxaGuardAcquire_l2.allocas ab ∗ (cxaGuardAcquireV4Spec dq b).post args rets))
-        (fun out _ => onExit out) args := by
-  match args with
-  | [.int .w64 p] =>
-      dsimp only [cxaGuardAcquireV4Spec, ptsToU8]
-      rw [show cxaGuardAcquire_l2.allocas = [] from rfl, allocaRes_nil, sepConj_emp]
-      wp_erased_steps
-      refine wpTerm_ret_bupd ?_
-      simp only [envGetList, List.getD, List.getElem?_cons_zero, Option.getD_some, evalCorePureOp,
-        argAt, Val.asInt, Val.asBool, Val.ty, evalCmpPred, L2.cmpPredInvert]
-      rw [emp_sepConj]
-      refine pure_sepConj_intro_left ?_ (Entails.refl _)
-      by_cases hb : b = 0#8
-      · subst hb; decide
-      · have hne : (BitVec.zeroExtend 32 b != 0#32) = true := by bv_solve
-        simp [hb, hne]
-  | [] | _ :: _ :: _ | [.int .w8 _] | [.int .w16 _] | [.int .w32 _] | [.v128 _] | [.bool _] =>
-      simp only [cxaGuardAcquireV4Spec]
-      exact pure_sepConj_elim_left False.elim
+private theorem cxaGuardAcquire_sn_eq :
+    cxaGuardAcquire_hints.frameSize + cxaGuardAcquire_hints.maxCalleeStack = 0 := by decide
 
-private def cxaGuardReleaseV4Spec (old : BitVec 8) : V4CallSpec SepProp where
-  cc := cc1_0
-  pre := fun
-    | [.int .w64 p] => ptsToU8 p .full old
-    | _ => ⌜False⌝
-  post := fun args rets =>
-    match args, rets with
-    | [.int .w64 p], [] => ptsToU8 p .full 1#8
-    | _, _ => ⌜False⌝
+private theorem cxaGuardRelease_cc_eq :
+    cxaGuardRelease_cc = aapcs64CallConv 1 0 0 0 false := by decide
 
-private theorem wp_cxa_guard_release (onExit : ProcessOutcome → Prop)
-    (old : BitVec 8) (args : List Val) (ab : AllocaId → BitVec 64) :
-    ((cxaGuardReleaseV4Spec old).pre args ∗ allocaRes cxaGuardRelease_l2.allocas ab) ⊢
-      wpFnTerm arm64V4Arch .erased emptyCxxEnvCtx { tlsBase := 0#64 } cxaGuardRelease_l2 ab
-        (fun rets => |==> (allocaRes cxaGuardRelease_l2.allocas ab ∗ (cxaGuardReleaseV4Spec old).post args rets))
-        (fun rets => |==> (allocaRes cxaGuardRelease_l2.allocas ab ∗ (cxaGuardReleaseV4Spec old).post args rets))
-        (fun out _ => onExit out) args := by
-  match args with
-  | [.int .w64 p] =>
-      dsimp only [cxaGuardReleaseV4Spec, ptsToU8]
-      rw [show cxaGuardRelease_l2.allocas = [] from rfl, allocaRes_nil, sepConj_emp]
-      wp_erased_steps
-      refine wpTerm_ret_bupd ?_
-      dsimp only [envGetList, List.reverse, List.reverseAux, List.map]
-      rw [show BitVec.truncate W.w8.bits 1#32 = 1#8 from rfl]
-      sep_perm
-  | [] | _ :: _ :: _ | [.int .w8 _] | [.int .w16 _] | [.int .w32 _] | [.v128 _] | [.bool _] =>
-      simp only [cxaGuardReleaseV4Spec]
-      exact pure_sepConj_elim_left False.elim
+private theorem cxaGuardRelease_sn_eq :
+    cxaGuardRelease_hints.frameSize + cxaGuardRelease_hints.maxCalleeStack = 0 := by decide
 
-private def cxaGuardAbortV4Spec : V4CallSpec SepProp where
-  cc := cc0_0
-  pre := fun
-    | [] => emp
-    | _ => ⌜False⌝
-  post := fun args rets =>
-    match args, rets with
-    | [], [] => emp
-    | _, _ => ⌜False⌝
+private theorem cxaGuardAbort_cc_eq :
+    cxaGuardAbort_cc = aapcs64CallConv 0 0 0 0 false := by decide
 
-private theorem wp_cxa_guard_abort (onExit : ProcessOutcome → Prop)
-    (args : List Val) (ab : AllocaId → BitVec 64) :
-    (cxaGuardAbortV4Spec.pre args ∗ allocaRes cxaGuardAbort_l2.allocas ab) ⊢
-      wpFnTerm arm64V4Arch .erased emptyCxxEnvCtx { tlsBase := 0#64 } cxaGuardAbort_l2 ab
-        (fun rets => |==> (allocaRes cxaGuardAbort_l2.allocas ab ∗ cxaGuardAbortV4Spec.post args rets))
-        (fun rets => |==> (allocaRes cxaGuardAbort_l2.allocas ab ∗ cxaGuardAbortV4Spec.post args rets))
-        (fun out _ => onExit out) args := by
-  match args with
-  | [] =>
-      dsimp only [cxaGuardAbortV4Spec]
-      rw [show cxaGuardAbort_l2.allocas = [] from rfl, allocaRes_nil, sepConj_emp]
-      wp_erased_steps
-      refine wpTerm_ret_bupd ?_
-      dsimp only [envGetList, List.reverse, List.reverseAux, List.map]
-      sep_perm
-  | _ :: _ =>
-      simp only [cxaGuardAbortV4Spec]
-      exact pure_sepConj_elim_left False.elim
+private theorem cxaGuardAbort_sn_eq :
+    cxaGuardAbort_hints.frameSize + cxaGuardAbort_hints.maxCalleeStack = 0 := by decide
 
-private def cxaAtexitV4Spec : V4CallSpec SepProp where
-  cc := cc0_1
-  pre := fun
-    | [] => emp
-    | _ => ⌜False⌝
-  post := fun args rets =>
-    match args, rets with
-    | [], [.int .w64 r] => ⌜r = 0#64⌝
-    | _, _ => ⌜False⌝
+private theorem cxaAtexit_cc_eq :
+    cxaAtexit_cc = aapcs64CallConv 0 1 0 0 false := by decide
 
-private theorem wp_cxa_atexit (onExit : ProcessOutcome → Prop)
-    (args : List Val) (ab : AllocaId → BitVec 64) :
-    (cxaAtexitV4Spec.pre args ∗ allocaRes cxaAtexit_l2.allocas ab) ⊢
-      wpFnTerm arm64V4Arch .erased emptyCxxEnvCtx { tlsBase := 0#64 } cxaAtexit_l2 ab
-        (fun rets => |==> (allocaRes cxaAtexit_l2.allocas ab ∗ cxaAtexitV4Spec.post args rets))
-        (fun rets => |==> (allocaRes cxaAtexit_l2.allocas ab ∗ cxaAtexitV4Spec.post args rets))
-        (fun out _ => onExit out) args := by
-  match args with
-  | [] =>
-      dsimp only [cxaAtexitV4Spec]
-      rw [show cxaAtexit_l2.allocas = [] from rfl, allocaRes_nil, sepConj_emp]
-      wp_erased_steps
-      refine wpTerm_ret_bupd ?_
-      rw [emp_sepConj]
-      exact pure_intro rfl
-  | _ :: _ =>
-      simp only [cxaAtexitV4Spec]
-      exact pure_sepConj_elim_left False.elim
+private theorem cxaAtexit_sn_eq :
+    cxaAtexit_hints.frameSize + cxaAtexit_hints.maxCalleeStack = 0 := by decide
 
 /-- Shared 3-instruction prologue-and-`bl abort` lifter (`stp x29, x30, [sp, #-16]!; mov x29, sp;
     bl abort`) over arbitrary polymorphic `abortSpec : AbiSpec` using `ProofLib.Core.ObjUnit` and
@@ -362,14 +259,25 @@ theorem cxa_guard_acquire_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkP
     AbiCallOk onExit (pl.atomAddr cxa_guard_acquireAtom.id)
       (CodeAtomLoaded cxa_guard_acquireAtom pl)
       (cxaGuardAcquireSpec dq b) :=
-  abiCallOk_of_v4_noTpidr (cc := aapcs64CallConv 1 1 0 0 false)
-    (v4Spec := cxaGuardAcquireV4Spec dq b)
-    (Nat.le_refl 0)
-    (fun _ => Entails.refl _)
-    (fun _ _ => Entails.refl _)
-    (cxaGuardAcquire_lowerSound onExit pl _ emptyCxxEnvCtx (Entails.refl _)
-      (atomVeneersLoaded_of_noRelocs cxa_guard_acquireAtom pl))
-    (wp_cxa_guard_acquire onExit dq b)
+  abiCallOk_of_midFn_ext (ccTable := cxaGuardAcquire_ccTable) 0 0 1 1 cxaGuardAcquire_l2 [] 0
+    (fun | [p] => ptsToU8 p dq b | _ => ⌜False⌝)
+    (fun | [p], [r] => ⌜r = (if b = 0#8 then 1#64 else 0#64)⌝ ∗ ptsToU8 p dq b | _, _ => ⌜False⌝)
+    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _)
+    (fun envCtx _ _ _ _ => by
+      simpa [cxaGuardAcquire_cc_eq, cxaGuardAcquire_sn_eq] using
+        cxaGuardAcquire_lowerSoundWith onExit pl _ envCtx (Entails.refl _)
+          (atomVeneersLoaded_of_noRelocs cxa_guard_acquireAtom pl))
+    (fun xs hLen => by
+      rcases xs with _ | ⟨p, _ | _⟩ <;> try simp at hLen
+      dsimp only [List.map]
+      refine Entails.trans (sepConj_elim_right _ _) ?_
+      prog_inline; intro ab _; prog_steps
+      dsimp only [matchGprList]
+      refine pure_sepConj_intro_left ?_ (Entails.refl _)
+      by_cases hb : b = 0#8
+      · subst hb; decide
+      · have hne : (BitVec.zeroExtend 32 b != 0#32) = true := by bv_solve
+        simp [hb, hne])
 
 @[fn_spec "__cxa_guard_acquire"]
 theorem cxa_guard_acquire_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -398,14 +306,22 @@ theorem cxa_guard_release_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkP
     AbiCallOk onExit (pl.atomAddr cxa_guard_releaseAtom.id)
       (CodeAtomLoaded cxa_guard_releaseAtom pl)
       (cxaGuardReleaseSpec old) :=
-  abiCallOk_of_v4_noTpidr (cc := aapcs64CallConv 1 0 0 0 false)
-    (v4Spec := cxaGuardReleaseV4Spec old)
-    (Nat.le_refl 0)
-    (fun _ => Entails.refl _)
-    (fun _ _ => Entails.refl _)
-    (cxaGuardRelease_lowerSound onExit pl _ emptyCxxEnvCtx (Entails.refl _)
-      (atomVeneersLoaded_of_noRelocs cxa_guard_releaseAtom pl))
-    (wp_cxa_guard_release onExit old)
+  abiCallOk_of_midFn_ext (ccTable := cxaGuardRelease_ccTable) 0 0 1 0 cxaGuardRelease_l2 [] 0
+    (fun | [p] => ptsToU8 p .full old | _ => ⌜False⌝)
+    (fun | [p], [] => ptsToU8 p .full 1#8 | _, _ => ⌜False⌝)
+    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _)
+    (fun envCtx _ _ _ _ => by
+      simpa [cxaGuardRelease_cc_eq, cxaGuardRelease_sn_eq] using
+        cxaGuardRelease_lowerSoundWith onExit pl _ envCtx (Entails.refl _)
+          (atomVeneersLoaded_of_noRelocs cxa_guard_releaseAtom pl))
+    (fun xs hLen => by
+      rcases xs with _ | ⟨p, _ | _⟩ <;> try simp at hLen
+      dsimp only [List.map]
+      refine Entails.trans (sepConj_elim_right _ _) ?_
+      prog_inline; intro ab _; prog_steps
+      dsimp only [matchGprList]
+      rw [sepConj_emp]
+      exact Entails.refl _)
 
 @[fn_spec "__cxa_guard_release"]
 theorem cxa_guard_release_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -433,14 +349,21 @@ theorem cxa_guard_abort_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPla
     AbiCallOk onExit (pl.atomAddr cxa_guard_abortAtom.id)
       (CodeAtomLoaded cxa_guard_abortAtom pl)
       cxaGuardAbortSpec :=
-  abiCallOk_of_v4_noTpidr (cc := aapcs64CallConv 0 0 0 0 false)
-    (v4Spec := cxaGuardAbortV4Spec)
-    (Nat.le_refl 0)
-    (fun _ => Entails.refl _)
-    (fun _ _ => Entails.refl _)
-    (cxaGuardAbort_lowerSound onExit pl _ emptyCxxEnvCtx (Entails.refl _)
-      (atomVeneersLoaded_of_noRelocs cxa_guard_abortAtom pl))
-    (wp_cxa_guard_abort onExit)
+  abiCallOk_of_midFn_ext (ccTable := cxaGuardAbort_ccTable) 0 0 0 0 cxaGuardAbort_l2 [] 0
+    (fun | [] => emp | _ => ⌜False⌝)
+    (fun | [], [] => emp | _, _ => ⌜False⌝)
+    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _)
+    (fun envCtx _ _ _ _ => by
+      simpa [cxaGuardAbort_cc_eq, cxaGuardAbort_sn_eq] using
+        cxaGuardAbort_lowerSoundWith onExit pl _ envCtx (Entails.refl _)
+          (atomVeneersLoaded_of_noRelocs cxa_guard_abortAtom pl))
+    (fun xs hLen => by
+      rcases xs with _ | _ <;> try simp at hLen
+      dsimp only [List.map]
+      refine Entails.trans (sepConj_elim_right _ _) ?_
+      prog_inline; intro ab _; prog_steps
+      dsimp only [matchGprList]
+      exact Entails.refl _)
 
 @[fn_spec "__cxa_guard_abort"]
 theorem cxa_guard_abort_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -467,14 +390,21 @@ theorem cxa_atexit_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacemen
     AbiCallOk onExit (pl.atomAddr cxa_atexitAtom.id)
       (CodeAtomLoaded cxa_atexitAtom pl)
       cxaAtexitSpec :=
-  abiCallOk_of_v4_noTpidr (cc := aapcs64CallConv 0 1 0 0 false)
-    (v4Spec := cxaAtexitV4Spec)
-    (Nat.le_refl 0)
-    (fun _ => Entails.refl _)
-    (fun _ _ => Entails.refl _)
-    (cxaAtexit_lowerSound onExit pl _ emptyCxxEnvCtx (Entails.refl _)
-      (atomVeneersLoaded_of_noRelocs cxa_atexitAtom pl))
-    (wp_cxa_atexit onExit)
+  abiCallOk_of_midFn_ext (ccTable := cxaAtexit_ccTable) 0 0 0 1 cxaAtexit_l2 [] 0
+    (fun | [] => emp | _ => ⌜False⌝)
+    (fun | [], [r] => ⌜r = 0#64⌝ | _, _ => ⌜False⌝)
+    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _)
+    (fun envCtx _ _ _ _ => by
+      simpa [cxaAtexit_cc_eq, cxaAtexit_sn_eq] using
+        cxaAtexit_lowerSoundWith onExit pl _ envCtx (Entails.refl _)
+          (atomVeneersLoaded_of_noRelocs cxa_atexitAtom pl))
+    (fun xs hLen => by
+      rcases xs with _ | _ <;> try simp at hLen
+      dsimp only [List.map]
+      refine Entails.trans (sepConj_elim_right _ _) ?_
+      prog_inline; intro ab _; prog_steps
+      dsimp only [matchGprList]
+      exact pure_intro rfl)
 
 @[fn_spec "__cxa_atexit"]
 theorem cxa_atexit_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}

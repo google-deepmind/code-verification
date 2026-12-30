@@ -31,6 +31,8 @@ import LibsignalBinary.Proofs.Protocol.CoreCurve
 import LibsignalBinary.Proofs.Protocol.DropGlue
 import LibsignalBinary.Proofs.Protocol.CodecsProst
 import LibsignalBinary.Proofs.Protocol.CoreVerify4a
+import LibsignalBinary.Proofs.Common.IpmBalance
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `P002` `IdentityKeyPair::try_from` Unified ProofLib V5 Verification (`Protocol.CoreVerify4`)
@@ -49,6 +51,8 @@ public section
 namespace LibsignalBinary.Proofs.Protocol.CoreVerify4
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   AbiCallOk AbiSpec Dfrac Entails MachineRegs SepPersistent SepProp
@@ -1295,7 +1299,7 @@ private theorem b34_from (c : IdkpCtx onExit pl ctx) (k : Nat) (prefixBs : List 
   dsimp only [Val.encodeLE, Val.as64]
   v5_ipm_do (prog_materialize (c.ab 0 + 104#64 + BitVec.ofNat 64 prefixBs.length))
   intro padRest hpadRest
-  ipm enter as [hpRest, [[[[[[[[H, hheap], hsl], hsret], ha1], hpref], hv2], hu48], hv1]]
+  ipm enter as [hpRest, [[[[[[[H, hu48], hv1], hv2], hpref], ha1], hsret], hsl], hheap]
   let pad40 := prefixBs ++ padRest
   have hpad40 : pad40.length = 40 := by simp [pad40, hpadRest]; omega
   let kindBs := leBytes64 (speTagBaseWord + BitVec.ofNat 64 k) ++ pad40
@@ -1522,7 +1526,7 @@ private theorem b29_clamp (c : IdkpCtx onExit pl ctx) (pubPtr privPtr : BitVec 6
       (ProofLib.Core.V5.wpBlockTerm_bupd_of_absorbs (A := arm64V4Arch)
         (fn := protoIdentityKeyPairTryFrom_l2) (blkId := 50) (post := idkpPost c)
         (fuel := 4) (postBupd := true) (fun _ _ => Entails.of_eq (AtomSep.bupd_trans _)) (by decide +kernel))
-    ipm enter as [hres, [ha0, [hprivCl, [ha1, [hpubCl, [hsl, hheap]]]]]]
+    ipm enter as [hres, [ha0, [hprivCl, [[ha1, hpubCl], [hsl, hheap]]]]]
     ipm update ha0 from hyp ha0
     ipm update hprivCl from hyp hprivCl
     ipm update intro
@@ -1531,7 +1535,7 @@ private theorem b29_clamp (c : IdkpCtx onExit pl ctx) (pubPtr privPtr : BitVec 6
   · have hne0 : (BitVec.ofNat 64 pubCap != 0#64) = true := by
       rw [bne_iff_ne]; intro heq; exact hcb ((ofNat64_eq_zero_iff (by omega)).mp (beq_iff_eq.mpr heq))
     simp only [hne0, hcb, ↓reduceIte]
-    ipm enter as [hres, [ha0, [hprivCl, [ha1, [[hpu, hpb], [hsl, hheap]]]]]]
+    ipm enter as [hres, [ha0, [hprivCl, [[ha1, [hpu, hpb]], [hsl, hheap]]]]]
     ipm update ha0 from hyp ha0
     ipm update hprivCl from hyp hprivCl
     ipm goal apply by b49_free_pub c pubPtr privPtr pubCap privCap pa sa hcb hpPub hcPriv hpPriv hpa hsa

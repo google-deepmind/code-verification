@@ -812,24 +812,17 @@ fn add_shani_cases(cases: &mut Vec<X86TestCase>) {
                 "wave3a_shani",
                 "sha1rnds4_m128_aligned",
                 "sha1rnds4 xmm0, xmmword ptr [rsi], 3",
-                st_m.clone(),
-            )
-            .with_mem(SRC_ADDR, sha1_msg_a.to_le_bytes().to_vec()),
-        );
-        cases.push(
-            X86TestCase::asm(
-                "wave3a_shani",
-                "sha1rnds4_m128_unaligned",
-                "sha1rnds4 xmm0, xmmword ptr [rsi + 1], 0",
                 st_m,
             )
-            .with_mem(SRC_ADDR + 1, sha1_msg_b.to_le_bytes().to_vec()),
+            .with_mem(SRC_ADDR, sha1_msg_a.to_le_bytes().to_vec()),
         );
     }
 
     // 3b. Two-operand SHA-NI instructions: SHA1NEXTE, SHA1MSG1, SHA1MSG2, SHA256MSG1, SHA256MSG2.
-    // Note: Unlike legacy AES-NI/PCLMULQDQ/GFNI, Intel SHA-NI instructions do NOT require 16-byte
-    // alignment on memory operands (verified on both physical silicon and QEMU TCG).
+    // Note: Intel SDM Table 2-21 Type 4 and `sail-x86` require 16-byte alignment (`#GP(0)`) on
+    // SHA-NI memory operands, whereas AMD Zen 3 physical silicon and QEMU TCG do not trap on
+    // unaligned SHA-NI. Aligned/boundary memory cases live here in the multi-oracle suite, while
+    // unaligned `#GP(0)` enforcement is tested in `build_shani_unaligned_gp_cases` (Lean + Sail).
     let two_op_specs: &[(&str, u128, u128)] = &[
         ("sha1nexte", sha1_abcd, sha1_e_w0),
         ("sha1msg1", sha1_msg_a, sha1_msg_b),
@@ -897,16 +890,6 @@ fn add_shani_cases(cases: &mut Vec<X86TestCase>) {
                 st_bnd,
             )
             .with_mem(X86_DATA_END - 16, v2.to_le_bytes().to_vec()),
-        );
-
-        cases.push(
-            X86TestCase::asm(
-                "wave3a_shani",
-                format!("{mnem}_m128_unaligned"),
-                format!("{mnem} xmm0, xmmword ptr [rsi + 1]"),
-                st_m,
-            )
-            .with_mem(SRC_ADDR + 1, v2.to_le_bytes().to_vec()),
         );
     }
 
@@ -990,17 +973,59 @@ fn add_shani_cases(cases: &mut Vec<X86TestCase>) {
             )
             .with_mem(X86_DATA_END - 16, sha256_abef.to_le_bytes().to_vec()),
         );
+    }
+}
 
+/// Build the 7 unaligned SHA-NI memory-operand cases (`SHA1RNDS4`, `SHA1NEXTE`, `SHA1MSG1`,
+/// `SHA1MSG2`, `SHA256RNDS2`, `SHA256MSG1`, `SHA256MSG2`) that must raise `#GP(0)` per Intel SDM
+/// Table 2-21 Type 4 and `sail-x86` (kept separate from the native multi-oracle suite because AMD
+/// Zen 3 physical silicon and QEMU TCG do not trap on unaligned SHA-NI).
+pub fn build_shani_unaligned_gp_cases() -> Vec<X86TestCase> {
+    let sha1_abcd = pack_u32([0x1032_5476, 0x98ba_dcfe, 0xefcd_ab89, 0x6745_2301]);
+    let sha1_msg = pack_u32([0x6162_6380, 0x0000_0000, 0x0000_0000, 0x0000_0018]);
+    let sha256_abef = pack_u32([0x510e_527f, 0x9b05_688c, 0xbb67_ae85, 0x6a09_e667]);
+    let sha256_cdgh = pack_u32([0x5be0_cd19, 0x1f83_d9ab, 0xa54f_f53a, 0x3c6e_f372]);
+    let sha256_wk = pack_u32([0xa3ec_ee18, 0x7137_4491, 0xdead_beef, 0xcafe_babe]);
+
+    let mut cases = Vec::new();
+    let mut st1 = wave3a_state();
+    st1.xmm[0] = sha1_abcd;
+    cases.push(
+        X86TestCase::asm(
+            "wave3a_shani_unaligned_gp",
+            "sha1rnds4_m128_unaligned_gp",
+            "sha1rnds4 xmm0, xmmword ptr [rsi + 1], 0",
+            st1.clone(),
+        )
+        .with_mem(SRC_ADDR + 1, sha1_msg.to_le_bytes().to_vec())
+        .with_gp_sigsegv(),
+    );
+    for &mnem in &["sha1nexte", "sha1msg1", "sha1msg2", "sha256msg1", "sha256msg2"] {
         cases.push(
             X86TestCase::asm(
-                "wave3a_shani",
-                "sha256rnds2_m128_unaligned",
-                "sha256rnds2 xmm1, xmmword ptr [rsi + 1], xmm0",
-                st_m,
+                "wave3a_shani_unaligned_gp",
+                format!("{mnem}_m128_unaligned_gp"),
+                format!("{mnem} xmm0, xmmword ptr [rsi + 1]"),
+                st1.clone(),
             )
-            .with_mem(SRC_ADDR + 1, sha256_abef.to_le_bytes().to_vec()),
+            .with_mem(SRC_ADDR + 1, sha1_msg.to_le_bytes().to_vec())
+            .with_gp_sigsegv(),
         );
     }
+    let mut st2 = wave3a_state();
+    st2.xmm[0] = sha256_wk;
+    st2.xmm[1] = sha256_cdgh;
+    cases.push(
+        X86TestCase::asm(
+            "wave3a_shani_unaligned_gp",
+            "sha256rnds2_m128_unaligned_gp",
+            "sha256rnds2 xmm1, xmmword ptr [rsi + 1], xmm0",
+            st2,
+        )
+        .with_mem(SRC_ADDR + 1, sha256_abef.to_le_bytes().to_vec())
+        .with_gp_sigsegv(),
+    );
+    cases
 }
 
 // ============================================================================
@@ -1190,6 +1215,7 @@ impl GfniRefCase {
             state: st,
             undef_flags_mask: 0,
             undef_gpr_mask: 0,
+            undef_gpr_hi32_mask: 0,
         })
     }
 }
@@ -1783,6 +1809,57 @@ pub fn run_x86_wave3a_profile_suite(
         }
     }
 
+    // Part C: SHA-NI unaligned memory-operand `#GP(0)` enforcement (Intel SDM Table 2-21 Type 4 &
+    // `sail-x86`). Verified against Lean directly because AMD Zen 3 physical silicon and QEMU TCG
+    // do not trap on unaligned SHA-NI.
+    let shani_unaligned = build_shani_unaligned_gp_cases();
+    let filtered_shani: Vec<&X86TestCase> = shani_unaligned
+        .iter()
+        .filter(|c| should_run(c.family, &c.name))
+        .collect();
+    if !filtered_shani.is_empty() {
+        let snips: Vec<String> = filtered_shani
+            .iter()
+            .map(|c| match &c.code {
+                X86Code::Asm(s) => s.clone(),
+                X86Code::Bytes(_) => unreachable!(),
+            })
+            .collect();
+        let shani_bytes = asm.assemble_batch(&snips)?;
+        let inputs: Vec<X86TestInput> = filtered_shani
+            .iter()
+            .zip(shani_bytes.iter())
+            .map(|(c, b)| build_test_input(c, b.clone()))
+            .collect();
+        let lean_outs = lean.run_batch(&inputs);
+        for (i, c) in filtered_shani.iter().enumerate() {
+            report.counts.total_cases += 1;
+            *report
+                .family_counts
+                .entry(c.family.to_string())
+                .or_insert(0) += 1;
+            if matches!(lean_outs[i], X86Outcome::Fault(X86FaultKind::Other)) {
+                report.counts.fault_compared += 1;
+            } else {
+                report.mismatches.push(X86CaseMismatch {
+                    family: c.family.to_string(),
+                    case_name: c.name.clone(),
+                    bytes_hex: format_hex(&shani_bytes[i]),
+                    step_index: None,
+                    lean_outcome: lean_outs[i].summary(),
+                    sail_outcome: None,
+                    unicorn_outcome: None,
+                    native_outcome: None,
+                    oracle_name: "IntelSdmType4(#GP)".to_string(),
+                    diffs: vec![format!(
+                        "expected Fault(Other/#GP) for unaligned SHA-NI, got {}",
+                        lean_outs[i].summary()
+                    )],
+                });
+            }
+        }
+    }
+
     report.elapsed_secs = start.elapsed().as_secs_f64();
     Ok(report)
 }
@@ -2059,7 +2136,7 @@ mod tests {
                 "vaesenc_256_unaligned_m256",
                 "vaesdeclast_256_rrr_hi",
                 "pclmulqdq_edge_msb_x63_sq",
-                "sha1rnds4_m128_unaligned",
+                "sha1rnds4_m128_aligned",
                 "sha256rnds2_rr_fips_iv",
                 "clflushopt_mapped_aligned",
                 "vaesenc_256_boundary_m256",
@@ -2228,6 +2305,70 @@ mod tests {
                 "  (LeanX86Oracle check skipped: {} not built yet)",
                 x86_bin.display()
             );
+        }
+    }
+
+    /// Dedicated Lean-vs-Sail `#GP(0)` check for all 7 unaligned SHA-NI memory-operand instructions
+    /// (`SHA1RNDS4`, `SHA1NEXTE`, `SHA1MSG1`, `SHA1MSG2`, `SHA256RNDS2`, `SHA256MSG1`, `SHA256MSG2`)
+    /// per Intel SDM Table 2-21 Type 4 & `sail-x86`.
+    #[test]
+    fn test_x86_shani_unaligned_gp_lean_vs_sail() {
+        let asm = X86Assembler::discover().expect("discover llvm-mc");
+        let cases = build_shani_unaligned_gp_cases();
+        assert_eq!(cases.len(), 7, "expected all 7 SHA-NI unaligned #GP cases");
+        let snips: Vec<String> = cases
+            .iter()
+            .map(|c| match &c.code {
+                X86Code::Asm(s) => s.clone(),
+                X86Code::Bytes(_) => unreachable!(),
+            })
+            .collect();
+        let bytes = asm
+            .assemble_batch(&snips)
+            .expect("assemble unaligned SHA-NI cases");
+        let inputs: Vec<X86TestInput> = cases
+            .iter()
+            .zip(bytes.iter())
+            .map(|(c, b)| build_test_input(c, b.clone()))
+            .collect();
+
+        // Check `sail-x86`: either raises #GP (Fault(Other)) when modeled or #UD/Unmodeled, never Ok.
+        let mut sail = sail_x86::SailX86Oracle::new().expect("init SailX86Oracle");
+        let sail_outs = sail.run_batch(&inputs);
+        for (i, c) in cases.iter().enumerate() {
+            assert!(
+                matches!(
+                    sail_outs[i],
+                    X86Outcome::Fault(X86FaultKind::Other)
+                        | X86Outcome::Fault(X86FaultKind::Undefined)
+                        | X86Outcome::Unmodeled(_)
+                ),
+                "SailX86Oracle unexpectedly allowed unaligned SHA-NI `{}`: {}",
+                c.name,
+                sail_outs[i].summary()
+            );
+        }
+
+        // Check `LeanX86Oracle`: MUST raise Fault(Other) (#GP(0)) for all 7 SHA-NI ops!
+        let repo_root = crate::default_repo_root();
+        let x86_bin = repo_root
+            .join("X86")
+            .join("Testing")
+            .join(".lake")
+            .join("build")
+            .join("bin")
+            .join("x86_diff_eval");
+        if x86_bin.is_file() {
+            let mut lean = LeanX86Oracle::spawn(&x86_bin).expect("spawn LeanX86Oracle");
+            let lean_outs = lean.run_batch(&inputs);
+            for (i, c) in cases.iter().enumerate() {
+                assert!(
+                    matches!(lean_outs[i], X86Outcome::Fault(X86FaultKind::Other)),
+                    "LeanX86Oracle expected Fault(Other/#GP) on unaligned SHA-NI `{}`, got {}",
+                    c.name,
+                    lean_outs[i].summary()
+                );
+            }
         }
     }
 }

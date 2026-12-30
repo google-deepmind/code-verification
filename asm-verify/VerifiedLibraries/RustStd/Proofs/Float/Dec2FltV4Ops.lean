@@ -9,12 +9,9 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Upper
-public import ProofLib.Core.V4.Tactics
-public import ProofLib.Arm64.V4.Arm64Raw
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.MuslRust.Proofs.Contracts
 public import VerifiedLibraries.RustStd.Proofs.CcTable
-public import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
 public import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltV4
 
 set_option autoImplicit false
@@ -24,10 +21,9 @@ public section
 namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
-open ProofLib.V4.Tactics hiding val_encodeLE_w8 val_encodeLE_w16 val_encodeLE_w32 val_encodeLE_w64
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
 
-/-! ## Additional V4 `.erased` WP Combinators (`UMULH`, sliced loads) -/
+/-! ## Additional V5 `.erased` WP Combinators (`UMULH`, sliced loads) -/
 
 theorem wpOps_umulh_erased
     (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg) (ab : AllocaId → BitVec 64)
@@ -38,7 +34,7 @@ theorem wpOps_umulh_erased
     (hRest : P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit rest
       (.int .w64 (((a.zeroExtend 128 * b.zeroExtend 128) >>> 64).truncate 64) :: env) k) :
     P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.isaRaw 10 [aVar, bVar] :: rest) env k :=
-  wpOps_cons_umulh_erased hArgs hRest
+  ProofLib.Arm64.V5.wpOps_isaRaw_umulh (A := arm64V4Arch) hArgs hRest
 
 theorem wpOps_load_u16_at_erased
     (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg) (ab : AllocaId → BitVec 64)
@@ -52,7 +48,7 @@ theorem wpOps_load_u16_at_erased
       wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (.int .w16 v :: env) k) :
     (ptsTo base dq bs ∗ P) ⊢
       wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.load .w16 addrVar :: rest) env k := by
-  refine wpOps_load_slice_erased (A := arm64V4Arch) hAddr hIdx ?_
+  refine ProofLib.Core.V5.wpOps_load_slice_erased (A := arm64V4Arch) hAddr hIdx ?_
   change (ptsTo base dq bs ∗ P) ⊢
     wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (Val.decodeLE .w16 ((bs.drop idx).take 2) :: env) k
   rw [hSlice, val_decodeLE_w16_leBytes16]
@@ -70,7 +66,7 @@ theorem wpOps_load_u64_at_erased
       wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (.int .w64 v :: env) k) :
     (ptsTo base dq bs ∗ P) ⊢
       wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.load .w64 addrVar :: rest) env k := by
-  refine wpOps_load_slice_erased (A := arm64V4Arch) hAddr hIdx ?_
+  refine ProofLib.Core.V5.wpOps_load_slice_erased (A := arm64V4Arch) hAddr hIdx ?_
   change (ptsTo base dq bs ∗ P) ⊢
     wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (Val.decodeLE .w64 ((bs.drop idx).take 8) :: env) k
   rw [hSlice, val_decodeLE_w64_leBytes64]
@@ -88,7 +84,7 @@ theorem wpOps_load_u64_raw_at_erased
         (.int .w64 (Arm64.word64OfBytesLE ((bs.drop idx).take 8) 0) :: env) k) :
     (ptsTo base dq bs ∗ P) ⊢
       wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.load .w64 addrVar :: rest) env k := by
-  refine wpOps_load_slice_erased (A := arm64V4Arch) hAddr hIdx ?_
+  refine ProofLib.Core.V5.wpOps_load_slice_erased (A := arm64V4Arch) hAddr hIdx ?_
   change (ptsTo base dq bs ∗ P) ⊢
     wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (Val.decodeLE .w64 ((bs.drop idx).take 8) :: env) k
   rw [val_decodeLE_w64_word64OfBytesLE _ (by simp; omega)]
@@ -105,11 +101,10 @@ theorem wpOps_store_u64_at_erased
     (hRest : (ptsTo base .full (buf.take idx ++ Arm64.leBytes64 v ++ buf.drop (idx + 8)) ∗ P) ⊢
       wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env k) :
     (ptsTo base .full buf ∗ P) ⊢
-      wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.store .w64 addrVar valVar :: rest) env k := by
-  refine wpOps_store_slice_erased (A := arm64V4Arch) hAddr (by change idx + 8 ≤ buf.length; omega) ?_
-  change (ptsTo base .full (buf.take idx ++ Val.encodeLE .w64 (envGet env valVar) ++ buf.drop (idx + 8)) ∗ P) ⊢ _
-  rw [hVal, val_encodeLE_w64]
-  exact hRest
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.store .w64 addrVar valVar :: rest) env k :=
+  ProofLib.Core.V5.wpOps_store_slice_erased (A := arm64V4Arch) hAddr
+    (by rw [hVal, val_encodeLE_w64]) (by simp [Arm64.leBytes64])
+    (by change idx + 8 ≤ buf.length; omega) rfl hRest
 
 /-! ## V4 Call Specs for `memset` & `memcpy` -/
 
@@ -198,7 +193,7 @@ theorem wpOps_call_memset_uninit_erased
       wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (.int .w64 dst :: env) k) :
     (ptsToUninit dst n.toNat ∗ F) ⊢
       wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.call sym 16 argVars :: rest) env k := by
-  refine ProofLib.V4.Tactics.wpOps_call_erased_rule (A := arm64V4Arch)
+  refine wpOps_call_v5
     (envCtx := envCtx) (cfg := cfg) (ab := ab) (onExit := onExit)
     (spec := memsetUninitV4Spec) (F := F) hCall ?_ ?_
   · change (ptsToUninit dst n.toNat ∗ F) ⊢ memsetUninitV4Spec.pre (envGetList env argVars) ∗ F
@@ -235,7 +230,7 @@ theorem wpOps_call_memset_full_erased
       wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (.int .w64 dst :: env) k) :
     (ptsTo dst .full oldBs ∗ F) ⊢
       wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.call sym 16 argVars :: rest) env k := by
-  refine ProofLib.V4.Tactics.wpOps_call_erased_rule (A := arm64V4Arch)
+  refine wpOps_call_v5
     (envCtx := envCtx) (cfg := cfg) (ab := ab) (onExit := onExit)
     (spec := memsetV4Spec oldBs) (F := F) hCall ?_ ?_
   · change (ptsTo dst .full oldBs ∗ F) ⊢ (memsetV4Spec oldBs).pre (envGetList env argVars) ∗ F
@@ -274,7 +269,7 @@ theorem wpOps_call_memcpy_uninit_erased
       wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (.int .w64 dst :: env) k) :
     (ptsToUninit dst n.toNat ∗ ptsTo src dq srcBs ∗ F) ⊢
       wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.call sym 16 argVars :: rest) env k := by
-  refine ProofLib.V4.Tactics.wpOps_call_erased_rule (A := arm64V4Arch)
+  refine wpOps_call_v5
     (envCtx := envCtx) (cfg := cfg) (ab := ab) (onExit := onExit)
     (spec := memcpyUninitV4Spec dq srcBs) (F := F) hCall ?_ ?_
   · change (ptsToUninit dst n.toNat ∗ ptsTo src dq srcBs ∗ F) ⊢
@@ -430,7 +425,7 @@ theorem wpOps_call_memcpy_uninit_pad_erased
     (ptsToUninit dst n.toNat ∗ ptsTo src .full prefixBs ∗
       ptsToUninit (src + BitVec.ofNat 64 prefixBs.length) padLen ∗ F) ⊢
       wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.call sym 16 argVars :: rest) env k := by
-  refine ProofLib.V4.Tactics.wpOps_call_erased_rule (A := arm64V4Arch)
+  refine wpOps_call_v5
     (envCtx := envCtx) (cfg := cfg) (ab := ab) (onExit := onExit)
     (spec := memcpyUninitTrailingPadV4Spec prefixBs padLen) (F := F) hCall ?_ ?_
   · change (ptsToUninit dst n.toNat ∗ ptsTo src .full prefixBs ∗

@@ -46,12 +46,12 @@ private theorem x86LocEnv_writeReg64_ne (rb : X86Regs) (r : Reg64) (v : BitVec 6
     x86LocEnv (rb.writeReg64 r v) l = x86LocEnv rb l := by
   cases l with
   | gpr r' => simp [x86LocEnv, X86Regs.readReg64, X86Regs.writeReg64, regFile_get_set_ne _ (fun h => hne (congrArg X86Loc.gpr h))]
-  | xmm _ => rfl | flag f => cases f <;> rfl
+  | xmm _ | ymmHi _ => rfl | flag f => cases f <;> rfl
 
 private theorem x86LocEnv_writeXmm_ne (rb : X86Regs) (x : XmmReg) (v : BitVec 128) {l : X86Loc} (hne : l ≠ .xmm x) :
     x86LocEnv (rb.writeXmm x v) l = x86LocEnv rb l := by
   cases l with
-  | gpr _ => rfl | flag f => cases f <;> rfl
+  | gpr _ | ymmHi _ => rfl | flag f => cases f <;> rfl
   | xmm x' => simp [x86LocEnv, X86Regs.readXmm, X86Regs.writeXmm, xmmFile_get_set_ne _ (fun h => hne (congrArg X86Loc.xmm h))]
 
 private theorem x86EnvAgrees_writeReg64 {locMap : X86LocMap} {env xs : List Val} {rb : X86Regs}
@@ -157,13 +157,15 @@ private theorem step_mem_write_uninit_det {cfg : RunCfg} {pc nextPc addr : BitVe
       (let res := X86.execInstPure inst bs.length s
        res.state.status = .Running ∧ res.state.rip = nextPc ∧ X86Regs.ofState res.state = rb' ∧ res.state.mem = s.mem.writeBytes addr bsNew ∧
        res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧ res.state.os = s.os ∧ res.undefGpr = 0#16 ∧ res.undefFlags = RFlagsMask.none))
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : X86.isLdmxcsr inst = false := by rfl) :
     Reaches cfg pc (codeAt pc bs ∗ regsOwn rb ∗ ptsToUninit addr n) (fun pc' => ⌜pc' = nextPc⌝ ∗ regsOwn rb' ∗ ptsTo addr .full bsNew) := by
   subst hn
   exact reaches_strip_agreeExcept (X86.Reaches.step_mem_write_uninit hext hpos hle15 hdec (fun s h1 h2 h3 h4 => by
     have ⟨a1, a2, a3, am, a4, a5, a6, a7, a8⟩ := heval s h1 h2 h3 h4
     exact ⟨a1, a2, a3, fun a => am ▸ mem_writeBytes_perm s.mem addr bsNew a, fun a => am ▸ mem_writeBytes_anon s.mem addr bsNew a,
-      fun i hi => am ▸ mem_writeBytes_in s.mem addr bsNew hbound i hi, fun a ho => am ▸ mem_writeBytes_cells_out s.mem addr bsNew hbound ho, a4, a5, a6, a7, a8⟩) hdet)
+      fun i hi => am ▸ mem_writeBytes_in s.mem addr bsNew hbound i hi, fun a ho => am ▸ mem_writeBytes_cells_out s.mem addr bsNew hbound ho, a4, a5, a6, a7, a8⟩) hdet hnoHi32 hnoLdmxcsr)
 
 private theorem wpOp_load_x86_elim {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A) (w : MemW) (vAddr : VarId) (env : List Val) (k : List Val → X86.SepProp) :
     wpOp A ctx.lm ctx.envCtx ctx.v4Cfg ctx.ab ctx.onExit (.load w vAddr) env k ⊢
@@ -223,7 +225,9 @@ private theorem lift_baseDisp_load_step {A : V4Arch X86.SepProp} (ctx : X86L1Ctx
            res.state.mem = s.mem ∧ res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧ res.state.os = s.os ∧ res.undefGpr = 0#16 ∧ res.undefFlags = RFlagsMask.none)) ∧
         (wpOps A ctx.lm ctx.envCtx ctx.v4Cfg ctx.ab ctx.onExit tail (Val.decodeLE mw memBs :: .int .w64 (rb.readReg64 base + disp) :: .int .w64 disp :: env) k ⊢ k env') ∧
         x86EnvAgrees locMap' env' rb')
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : X86.isLdmxcsr inst = false := by rfl) :
     X86L1StepSim ctx (X86.codeAt pc bs) pc (fun pc' _ _ => pc' = pc + BitVec.ofNat 64 bs.length) locMap locMap' (baseDispOps disp vBase ++ (.load mw 0 :: tail)) := by
   intro rb env k _; apply l1_start; intro hag; rw [wpOps_baseDisp ctx hag hBase, wpOps]
   refine X86.Reaches.mono_pre (X86.sepConj_mono_right _ (X86.sepConj_mono_right _ (X86.sepConj_mono_right _ (wpOp_load_x86_elim ctx _ _ _ _)))) ?_
@@ -231,7 +235,7 @@ private theorem lift_baseDisp_load_step {A : V4Arch X86.SepProp} (ctx : X86L1Ctx
   apply reaches_lift_load; intro dq memBs hlen; obtain ⟨rb', env', hev, hk, hag'⟩ := hBody rb env k memBs hag hlen
   refine ⟨pc + BitVec.ofNat 64 bs.length, rb', env', ?_, hk, hag', rfl⟩
   exact reaches_strip_agreeExcept (X86.Reaches.step_mem_read (rb' := rb') hext hpos hle15 hdec (fun s h1 h2 h3 h4 h5 =>
-    hev s h1 h2 h3 (by rw [← hlen]; subst h3; exact h4) (by subst h3; exact h5)) hdet)
+    hev s h1 h2 h3 (by rw [← hlen]; subst h3; exact h4) (by subst h3; exact h5)) hdet hnoHi32 hnoLdmxcsr)
 
 private theorem lift_baseDisp_store_step {A : V4Arch X86.SepProp} (ctx : X86L1Ctx A)
     {pc disp : BitVec 64} {bs : List (BitVec 8)} {base : Reg64} {locMap : X86LocMap} {vBase : VarId} {mw : MemW} {pre : List Op} {vAddr vVal : VarId} {inst : Instr}
@@ -248,14 +252,16 @@ private theorem lift_baseDisp_store_step {A : V4Arch X86.SepProp} (ctx : X86L1Ct
            res.state.status = .Running ∧ res.state.rip = pc + BitVec.ofNat 64 bs.length ∧ X86Regs.ofState res.state = rb ∧
            res.state.mem = s.mem.writeBytes (s.readReg64 base + disp) (Val.encodeLE mw vStore) ∧ res.state.fsBase = s.fsBase ∧
            res.state.gsBase = s.gsBase ∧ res.state.os = s.os ∧ res.undefGpr = 0#16 ∧ res.undefFlags = RFlagsMask.none)))
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : X86.isLdmxcsr inst = false := by rfl) :
     X86L1StepSim ctx (X86.codeAt pc bs) pc (fun pc' _ _ => pc' = pc + BitVec.ofNat 64 bs.length)
       locMap (shiftLocMap (pre.length + 2) locMap) (baseDispOps disp vBase ++ (pre ++ [.store mw vAddr vVal])) := by
   intro rb env k _; apply l1_start; intro hag; rw [wpOps_baseDisp ctx hag hBase]
   obtain ⟨xs, vStore, hwp, hxsLen, hev⟩ := hBody rb env k hag; rw [hwp]
   refine reaches_lift_store (bsNew := Val.encodeLE mw vStore) (rb' := rb)
     (step_mem_write_uninit_det (rb' := rb) hext hpos hle15 hdec (Val.encodeLE_length mw vStore) (by cases mw <;> decide)
-      (fun s h1 h2 h3 h4 => by subst h3; exact hev s h1 h2 rfl h4) hdet)
+      (fun s h1 h2 h3 h4 => by subst h3; exact hev s h1 h2 rfl h4) hdet hnoHi32 hnoLdmxcsr)
     (by simpa [hxsLen] using x86EnvAgrees_push_list hag xs) rfl
 
 public section
@@ -564,7 +570,7 @@ private theorem x86EnvAgrees_rspAlu {locMap : X86LocMap} {env : List Val} {rb : 
   · intro l v hl hn; rw [hagK l v hl]
     cases l with
     | gpr r => simp [x86LocEnv, X86Regs.readReg64, X86Regs.writeReg64, X86Regs.setRFlags, regFile_get_set_ne rb.regs (r := .rsp) (r' := r) (fun h => hn 7 (by subst h; simp))]
-    | xmm _ => rfl
+    | xmm _ | ymmHi _ => rfl
     | flag f => cases f with
       | df => simp [x86LocEnv, X86Regs.setRFlags, hdf] | af => simp [killLocMap] at hl
       | cf => exact absurd (by simp) (hn 3) | pf => exact absurd (by simp) (hn 0)

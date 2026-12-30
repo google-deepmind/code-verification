@@ -13,8 +13,11 @@ public import ProofLib.Core.V5
 public import ProofLib.Arm64.V5.Arm64Bridge
 public import ProofLib.Arm64.V5.Arm64RawStep
 public import ProofLib.Arm64.V5.Arm64CtBridge
+public import ProofLib.Arm64.V5.CtLift
 public import ProofLib.Arm64.V5.GoRepr
 public import ProofLib.Arm64.V5.Arm64GoBridge
+public import ProofLib.Arm64.V5.Functionalize
+public import ProofLib.Arm64.V5.OriginLift
 
 /-!
 # AArch64 ProofLib V5 Umbrella (`ProofLib.Arm64.V5`)
@@ -23,8 +26,13 @@ Single root module for `ProofLibArm64V5` inside `ProofLib/Arm64`, re-exporting
 `ProofLib.Core.V5` (`CorePureEval`, Tier 0 `MidProg` + `.traced` rules, Tier 1 `Mem2Reg` + `BufReaches`),
 the AArch64 erased bridge (`ProofLib.Arm64.V5.Arm64Bridge`), raw steppers
 (`ProofLib.Arm64.V5.Arm64RawStep`), the `.traced` constant-time bridge
-(`ProofLib.Arm64.V5.Arm64CtBridge`), and the Go `ABIInternal` representation & red-zone bridge
-(`ProofLib.Arm64.V5.GoRepr`, `ProofLib.Arm64.V5.Arm64GoBridge`).
+(`ProofLib.Arm64.V5.Arm64CtBridge`), the Go `ABIInternal` representation & red-zone bridge
+(`ProofLib.Arm64.V5.GoRepr`, `ProofLib.Arm64.V5.Arm64GoBridge`), ISA-level Certified Block &
+Counted-Loop Functionalization (`ProofLib.Arm64.V5.Functionalize`), and SSA-level Certified
+Read-Only & Write-Origin Lifting (`ProofLib.Arm64.V5.OriginLift`).
+
+Concurrent V5 lowering (`ProofLib.Arm64.V5.Arm64Concurrent` / `ProofLib.Arm64.V5.Arm64ConcLower`)
+is intentionally opt-in and not re-exported here so sequential V5 builds do not pull `MtWpUnified`.
 
 See [`V5/COOKBOOK.md`](V5/COOKBOOK.md) for the tier selection guide, tactic reference, and
 V1/V2/V4 `FnSpecAt`/`AbiCallOk` composition recipes.

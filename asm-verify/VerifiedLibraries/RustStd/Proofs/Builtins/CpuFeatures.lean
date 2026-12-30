@@ -12,13 +12,13 @@ module
 public import ProofLib.Arm64
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.MuslRust.Proofs.Contracts
+public import VerifiedLibraries.RustStd.Proofs.Builtins.Common
 public import VerifiedLibraries.RustStd.Proofs.Builtins.CpuFeaturesCtor
 import VerifiedLibraries.RustStd.Proofs.Builtins.InitCpuFeaturesV4
 import VerifiedLibraries.RustStd.Proofs.Builtins.InitHaveLseV4
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import VerifiedLibraries.RustStd.Proofs.CcTable
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 
 /-!
 # AArch64 CPU Feature Constructors (`VerifiedLibraries.RustStd.Proofs.Builtins.CpuFeatures`)
@@ -35,7 +35,7 @@ Verifies the `compiler_builtins` startup CPU-feature detection `.init_array` rou
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace VerifiedLibraries.RustStd
 
@@ -49,12 +49,64 @@ open VerifiedLibraries.MuslRust
 
 /-- Compute the 1-byte LSE flag stored into `__aarch64_have_lse_atomics` from `AT_HWCAP`
     (`ubfx w0, w0, #8, #1`). -/
-def lseFlagOfHwcap (hwcap : BitVec 64) : BitVec 8 :=
+@[expose] def lseFlagOfHwcap (hwcap : BitVec 64) : BitVec 8 :=
   (((hwcap.truncate 32) >>> 8) &&& 1#32).truncate 8
+
+/-- If `cpu.hwcapMatches hwcap hwcap2` and `cpu.lse = false`, then `lseFlagOfHwcap hwcap = 0#8`. -/
+theorem lseFlagOfHwcap_eq_zero_of_lse_false {cpu : CpuProfile} {hwcap hwcap2 : BitVec 64}
+    (hm : cpu.hwcapMatches hwcap hwcap2) (hlse : cpu.lse = false) :
+    lseFlagOfHwcap hwcap = 0#8 := by
+  have hbit : ∀ (b : Bool) (n : Nat), ((1#64 <<< n) &&& 256#64 = 0#64) →
+      CpuProfile.bit64 b n &&& 256#64 = 0#64 := by
+    intro b n hn
+    cases b <;> simp [CpuProfile.bit64, hn]
+  have hor : ∀ (a b : BitVec 64), a &&& 256#64 = 0#64 → b &&& 256#64 = 0#64 →
+      (a ||| b) &&& 256#64 = 0#64 := by
+    intro a b ha hb
+    bv_solve
+  have hcpu0 : cpu.hwcap &&& 256#64 = 0#64 := by
+    unfold CpuProfile.hwcap
+    rw [hlse]
+    repeat (first | apply hor | exact hbit _ _ (by decide) | decide)
+  have hmask : CpuProfile.hwcapMask &&& 256#64 = 256#64 := by decide
+  have h256 : hwcap &&& 256#64 = 0#64 := by
+    have h1 := congrArg (fun x : BitVec 64 => x &&& 256#64) hm.1
+    rw [BitVec.and_assoc, hmask, hcpu0] at h1
+    exact h1
+  unfold lseFlagOfHwcap
+  bv_solve
+
+/-- Persistent `lseFlagGuard` bridge from `cpuProfileOwn cpu` and `cpu.hwcapMatches hwcap hwcap2`:
+    when `cpu.lse = true`, `cpuProfileOwn cpu ⊢ cpuLse ⊢ lseFlagGuard _`; when `cpu.lse = false`,
+    `lseFlagOfHwcap hwcap = 0#8` so `lseFlagGuard 0#8 = emp`. -/
+theorem lseFlagGuard_of_hwcap (cpu : CpuProfile) {hwcap hwcap2 : BitVec 64}
+    (hm : cpu.hwcapMatches hwcap hwcap2) :
+    cpuProfileOwn cpu ⊢ lseFlagGuard (lseFlagOfHwcap hwcap) := by
+  cases hlse : cpu.lse with
+  | true =>
+    exact Entails.trans (cpuLse_of_profile hlse) (lseFlagGuard_of_cpuLse _)
+  | false =>
+    rw [lseFlagOfHwcap_eq_zero_of_lse_false hm hlse, lseFlagGuard_zero]
+    exact affine_elim _
+
+/-- Persistent `lseFlagGuard` bridge from `cpuProfileOwn cpu` and `cpu.AuxvConsistent a`. -/
+theorem lseFlagGuard_of_auxv (cpu : CpuProfile) (a : AuxvConfig)
+    (haux : cpu.AuxvConsistent a) :
+    cpuProfileOwn cpu ⊢ lseFlagGuard (lseFlagOfHwcap a.hwcap) :=
+  lseFlagGuard_of_hwcap cpu haux
+
+/-- Persistent `lseFlagGuard` bridge for an auxv pair list whose `AT_HWCAP` (`16#64`) entry
+    equals `a.hwcap` under `cpu.AuxvConsistent a`. -/
+theorem lseFlagGuard_of_auxv_pairs (cpu : CpuProfile) (a : AuxvConfig)
+    (pairs : List (BitVec 64 × BitVec 64))
+    (haux : cpu.AuxvConsistent a) (h16 : lookupAuxvFirst pairs 16#64 = a.hwcap) :
+    cpuProfileOwn cpu ⊢ lseFlagGuard (lseFlagOfHwcap (lookupAuxvFirst pairs 16#64)) := by
+  rw [h16]
+  exact lseFlagGuard_of_auxv cpu a haux
 
 /-- Contract for `init_have_lse_atomics()`: queries `getauxval(16)` and writes `lseFlagOfHwcap`
     into `lseAddr` (`__aarch64_have_lse_atomics`). -/
-def initHaveLseAtomicsSpec (lseAddr libcAddr auxvPtr : BitVec 64) (dqLibc dqAuxv : Dfrac)
+@[expose] def initHaveLseAtomicsSpec (lseAddr libcAddr auxvPtr : BitVec 64) (dqLibc dqAuxv : Dfrac)
     (pairs : List (BitVec 64 × BitVec 64)) (prevLse : BitVec 8) : AbiSpec where
   stackNeed := 48
   pre := fun _ =>
@@ -83,7 +135,7 @@ theorem init_have_lse_atomics_atom_ok (onExit : ProcessOutcome → Prop) (pl : L
       (CodeAtomLoaded init_have_lse_atomicsAtom pl ∗ calleeCtx)
       (initHaveLseAtomicsSpec (pl.atomAddr aarch64_have_lse_atomicsAtom.id)
         libcAddr auxvPtr dqLibc dqAuxv pairs prevLse) := by
-  open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges AtomSep.ABI.V2 in
+  open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5 AtomSep.ABI.V2 in
   let lseAddr := pl.atomAddr aarch64_have_lse_atomicsAtom.id
   let getauxvalV4 : V4CallSpec SepProp := {
     cc := ccId_gpr 1 1
@@ -170,40 +222,19 @@ theorem init_have_lse_atomics_atom_ok (onExit : ProcessOutcome → Prop) (pl : L
   have hentry : initHaveLse_l2.entry = 0 := rfl
   rw [hentry]
   refine pure_sepConj_elim_left fun ⟨hnz, hbnd⟩ => ?_
-  refine Entails.trans (by sep_perm :
-    _ ⊢ ptsTo lseAddr .full [prevLse] ∗
-        (ptsToU64 (libcAddr + 8#64) dqLibc auxvPtr ∗
-         ptsTo auxvPtr dqAuxv (encodeAuxvPairs pairs) ∗
-         ErrnoOwn)) ?_
-  refine Entails.trans (sepConj_mono (shallow_ptsTo_noWrap lseAddr .full [prevLse]) (Entails.refl _)) ?_
-  refine Entails.trans (by sep_perm :
-    _ ⊢ ⌜lseAddr.toNat + [prevLse].length ≤ 2 ^ 64⌝ ∗
-        (ptsTo lseAddr .full [prevLse] ∗
-         (ptsToU64 (libcAddr + 8#64) dqLibc auxvPtr ∗
-          ptsTo auxvPtr dqAuxv (encodeAuxvPairs pairs) ∗
-          ErrnoOwn))) ?_
-  refine pure_sepConj_elim_left fun hLseNw => ?_
-  simp only [List.length_singleton] at hLseNw
   let user0 : SepProp :=
     ptsToU64 (libcAddr + 8#64) dqLibc auxvPtr ∗
     ptsTo auxvPtr dqAuxv (encodeAuxvPairs pairs) ∗
     ErrnoOwn
-  let oLse : Origin := ⟨.mut, ⟨lseAddr, 1⟩⟩
-  let w0 : WorldState SepProp := ⟨memStateSingleMut lseAddr [prevLse], user0⟩
-  have hWs0 : w0.mem.WellSized := memStateSingleMut_wellSized lseAddr [prevLse]
-  have hW0 : (ptsTo lseAddr .full [prevLse] ∗ user0) ⊢
-      (Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep w0 ∗ emp) := by
-    rw [shallow_interpWorld_sep, memStateSingleMut_interp_eq, sepConj_emp]
-    exact Entails.refl _
-  refine Entails.trans hW0 ?_
-  wp_erased_enter
-  wp_erased_pure
-  refine wpOps_cons_call_world_sep_erased (stSpec := shallowStateOfSep) (world := w0) (F := emp)
-    (F' := ptsTo lseAddr .full [prevLse]) (spec := getauxvalV4)
+  refine Entails.trans (by dsimp only [user0]; sep_perm : _ ⊢ ptsTo lseAddr .full [prevLse] ∗ user0) ?_
+  prog_enter
+  prog_pure_n 128
+  refine wpOps_call_erased_rule arm64V4Arch envCtx { tlsBase := 0#64 } ab (fun out _ => onExit out)
+    (spec := getauxvalV4) (F := ptsTo lseAddr .full [prevLse])
     ⟨rfl, rfl, rfl⟩ ?_ ?_
-  · rw [shallow_interpWorld_sep, memStateSingleMut_interp_eq, sepConj_emp]
-    dsimp only [getauxvalV4, w0, user0, envGetList, envGet, List.getD, List.getElem?_cons_zero,
-      Option.getD_some, List.map]
+  · dsimp only [getauxvalV4, user0, envGetList, envGet, List.getD, List.getElem?_cons_zero,
+      Option.getD_some, List.map, arm64V4Arch_logic_sepConj]
+    change _ ⊢ _
     refine Entails.trans (by sep_perm :
       _ ⊢ (ptsToU64 (libcAddr + 8#64) dqLibc auxvPtr ∗
            ptsTo auxvPtr dqAuxv (encodeAuxvPairs pairs) ∗
@@ -213,33 +244,27 @@ theorem init_have_lse_atomics_atom_ok (onExit : ProcessOutcome → Prop) (pl : L
       (pure_sepConj_intro_left ⟨by decide, by decide, hnz, hbnd⟩ (Entails.refl _))
       (Entails.refl _)
   · intro rets1
+    rw [arm64V4Arch_logic_sepConj]
     dsimp only [getauxvalV4, envGetList, envGet, List.getD, List.getElem?_cons_zero,
       Option.getD_some, List.map]
     split
     · rename_i hwcap hkey
       cases hkey
       refine Entails.trans (Q := ⌜hwcap = lookupAuxvFirst pairs 16#64⌝ ∗
-          (Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep w0 ∗ emp)) ?_ ?_
-      · rw [shallow_interpWorld_sep, memStateSingleMut_interp_eq, sepConj_emp]
-        dsimp only [w0, user0]; exact by sep_perm
+          (ptsTo lseAddr .full [prevLse] ∗ user0)) ?_ ?_
+      · dsimp only [user0]; exact by sep_perm
       refine pure_sepConj_elim_left fun hhw => ?_
       subst hhw
-      wp_erased_pure
-      have hpage : (lseAddr &&& 0xfffffffffffff000#64) + (lseAddr &&& 0x0000000000000fff#64) = lseAddr := by
-        simpa [Obj.pageOf, Obj.lo12Of] using AtomSep.Pure.pageOf_add_lo12Of lseAddr
-      refine wpOps_cons_store_world_off_erased (stSpec := shallowStateOfSep) (world := w0)
-        (oid := 0) (o := oLse) (off := 0) rfl rfl hLseNw hWs0 ?_ (Nat.le_refl 1) ?_
-      · simp [oLse, envGet, envCtx, arm64V4Arch, hpage]
-      wp_erased_term
-      rw [shallow_interpWorld_sep, sepConj_emp]
-      dsimp only [WorldState.withMem, MemState.storeVal, MemState.writeSlice, MemState.writeOrigin,
-        spliceBytes, w0, memStateSingleMut, memStateOfEntries, Val.encodeLE, user0, Shallow.interp,
-        Shallow.interpFrom, List.getElem?_cons_zero, List.drop_zero, List.take_zero,
-        List.nil_append, List.drop_succ_cons, List.drop_nil, List.append_nil, beq_self_eq_true,
-        ↓reduceIte, arm64V4Arch_logic_sepConj, arm64V4Arch_logic_ptsTo, arm64V4Arch_logic_emp]
-      change (ptsTo lseAddr .full [lseFlagOfHwcap (lookupAuxvFirst pairs 16#64)] ∗ emp) ∗
+      prog_pure_n 128
+      refine wpOps_store_full_erased (A := arm64V4Arch) (a := lseAddr)
+        (oldBs := [prevLse]) (F := user0)
+        (by simp [envGet, envCtx, arm64V4Arch]) rfl ?_
+      change (ptsTo lseAddr .full _ ∗ user0) ⊢ _
+      prog_steps
+      dsimp only [Val.encodeLE, user0]
+      change (ptsTo lseAddr .full [lseFlagOfHwcap (lookupAuxvFirst pairs 16#64)] ∗
         (ptsToU64 (libcAddr + 8#64) dqLibc auxvPtr ∗
-         ptsTo auxvPtr dqAuxv (encodeAuxvPairs pairs) ∗ ErrnoOwn) ⊢ _
+         ptsTo auxvPtr dqAuxv (encodeAuxvPairs pairs) ∗ ErrnoOwn)) ⊢ _
       exact by sep_perm
     · refine Entails.trans (by sep_perm : _ ⊢ ⌜False⌝ ∗ _) ?_
       exact pure_sepConj_elim_left fun h => False.elim h
@@ -265,7 +290,7 @@ theorem init_have_lse_atomics_sym_ok {onExit : ProcessOutcome → Prop} {pl : Li
 
 /-- Contract for `__init_cpu_features()` (`.init_array[2]`): ensures `__aarch64_cpu_features` holds
     a non-zero bitmask (`featVal ≠ 0#64`), leaving `libc.auxv`, `pairs`, and `ErrnoOwn` intact. -/
-def initCpuFeaturesSpec (featAddr libcAddr auxvPtr : BitVec 64) (dqLibc dqAuxv : Dfrac)
+@[expose] def initCpuFeaturesSpec (featAddr libcAddr auxvPtr : BitVec 64) (dqLibc dqAuxv : Dfrac)
     (pairs : List (BitVec 64 × BitVec 64)) (prevFeat : BitVec 64) : AbiSpec where
   stackNeed := 112
   pre := fun _ =>
@@ -298,7 +323,7 @@ theorem init_cpu_features_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkP
         calleeCtx)
       (initCpuFeaturesSpec (pl.atomAddr aarch64_cpu_featuresAtom.id)
         libcAddr auxvPtr dqLibc dqAuxv pairs prevFeat) := by
-  open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges AtomSep.ABI.V2 in
+  open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5 AtomSep.ABI.V2 in
   let featAddr := pl.atomAddr aarch64_cpu_featuresAtom.id
   let getauxvalV4 : V4CallSpec SepProp := {
     cc := ccId_gpr 1 1
@@ -457,58 +482,38 @@ theorem init_cpu_features_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkP
        ptsToUninit (ab 0) 32)) ?_
   refine pure_sepConj_elim_left fun ⟨hnz, hbnd⟩ => ?_
   refine pure_sepConj_elim_left fun hab_bnd => ?_
-  refine Entails.trans (sepConj_mono (shallow_ptsTo_noWrap featAddr .full (leBytes64 prevFeat)) (Entails.refl _)) ?_
-  refine Entails.trans (by sep_perm :
-    _ ⊢ ⌜featAddr.toNat + (leBytes64 prevFeat).length ≤ 2 ^ 64⌝ ∗
-        (ptsTo featAddr .full (leBytes64 prevFeat) ∗
-         (ptsToU64 (libcAddr + 8#64) dqLibc auxvPtr ∗
-          ptsTo auxvPtr dqAuxv (encodeAuxvPairs pairs) ∗
-          ErrnoOwn ∗
-          ptsToUninit (ab 0) 32))) ?_
-  refine pure_sepConj_elim_left fun hFeatNw => ?_
-  simp only [length_leBytes64] at hFeatNw
   let auxUser : SepProp :=
     ptsToU64 (libcAddr + 8#64) dqLibc auxvPtr ∗
     ptsTo auxvPtr dqAuxv (encodeAuxvPairs pairs) ∗
     ErrnoOwn
-  let oFeat : Origin := ⟨.mut, ⟨featAddr, 8⟩⟩
-  let w0 : WorldState SepProp := ⟨memStateSingleMut featAddr (leBytes64 prevFeat), auxUser ∗ ptsToUninit (ab 0) 32⟩
-  have hWs0 : w0.mem.WellSized := memStateSingleMut_wellSized featAddr (leBytes64 prevFeat)
-  have hW0 : (ptsTo featAddr .full (leBytes64 prevFeat) ∗
-      (ptsToU64 (libcAddr + 8#64) dqLibc auxvPtr ∗
-       ptsTo auxvPtr dqAuxv (encodeAuxvPairs pairs) ∗
-       ErrnoOwn ∗
-       ptsToUninit (ab 0) 32)) ⊢
-      (Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep w0 ∗ emp) := by
-    rw [shallow_interpWorld_sep, memStateSingleMut_interp_eq, sepConj_emp]
-    dsimp only [w0, auxUser]; exact by sep_perm
-  refine Entails.trans hW0 ?_
-  wp_erased_enter
-  wp_erased_pure
-  refine wpOps_cons_load_world_off_erased (stSpec := shallowStateOfSep) (world := w0)
-    (oid := 0) (o := oFeat) (off := 0) rfl hFeatNw hWs0 ?_ (Nat.le_refl 8) ?_
-  · simp [oFeat, envGet, envCtx, arm64V4Arch]
-  have hLoadFeat : w0.mem.loadVal .w64 ⟨0, 0, 8⟩ = .int .w64 prevFeat :=
-    loadVal_w64_eq (by
-      simp only [MemState.readSlice, w0, memStateSingleMut, memStateOfEntries,
-        List.getElem?_cons_zero, List.drop_zero]
-      exact List.take_of_length_le (by simp []))
+  refine Entails.trans (by dsimp only [auxUser]; sep_perm :
+    _ ⊢ ptsTo featAddr .full (leBytes64 prevFeat) ∗ (auxUser ∗ ptsToUninit (ab 0) 32)) ?_
+  prog_enter
+  prog_pure_n 128
+  refine wpOps_load_slice_erased (A := arm64V4Arch) (base := featAddr) (dq := .full)
+    (bs := leBytes64 prevFeat) (idx := 0) (F := auxUser ∗ ptsToUninit (ab 0) 32)
+    (by simp [envGet, envCtx, arm64V4Arch]) (by simp [MemW.bytes]) ?_
+  change (ptsTo featAddr .full (leBytes64 prevFeat) ∗ (auxUser ∗ ptsToUninit (ab 0) 32)) ⊢ _
+  have hLoadFeat : Val.decodeLE .w64 ((leBytes64 prevFeat).drop 0 |>.take MemW.w64.bytes) =
+      .int .w64 prevFeat := by
+    simp only [List.drop_zero, MemW.bytes, List.take_of_length_le (by simp : (leBytes64 prevFeat).length ≤ 8)]
+    exact val_decodeLE_w64 prevFeat
   rw [hLoadFeat]
-  wp_erased_pure
-  wp_erased_term
+  prog_steps_block
   by_cases hprev0 : prevFeat = 0#64
   · -- `prevFeat = 0`: block 2 — call `getauxval(16)`, `getauxval(26)`, and constructor
     have hbeq : (prevFeat == 0#64) = true := by rw [hprev0]; rfl
     simp only [
       hbeq, ↓reduceIte]
-    wp_erased_enter
-    wp_erased_pure
-    refine wpOps_cons_call_world_sep_erased (stSpec := shallowStateOfSep) (world := w0) (F := emp)
-      (F' := ptsTo featAddr .full (leBytes64 prevFeat) ∗ ptsToUninit (ab 0) 32) (spec := getauxvalV4)
+    prog_enter
+    prog_pure_n 128
+    refine wpOps_call_erased_rule arm64V4Arch envCtx { tlsBase := tp } ab (fun out _ => onExit out)
+      (spec := getauxvalV4)
+      (F := ptsTo featAddr .full (leBytes64 prevFeat) ∗ ptsToUninit (ab 0) 32)
       (Or.inl ⟨rfl, rfl, rfl⟩) ?_ ?_
-    · rw [shallow_interpWorld_sep, memStateSingleMut_interp_eq, sepConj_emp]
-      dsimp only [getauxvalV4, w0, auxUser, envGetList, envGet, List.getD, List.getElem?_cons_zero,
-        Option.getD_some, List.map]
+    · dsimp only [getauxvalV4, auxUser, envGetList, envGet, List.getD, List.getElem?_cons_zero,
+        Option.getD_some, List.map, arm64V4Arch_logic_sepConj]
+      change _ ⊢ _
       refine Entails.trans (by sep_perm :
         _ ⊢ (ptsToU64 (libcAddr + 8#64) dqLibc auxvPtr ∗
              ptsTo auxvPtr dqAuxv (encodeAuxvPairs pairs) ∗
@@ -518,23 +523,24 @@ theorem init_cpu_features_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkP
         (pure_sepConj_intro_left ⟨by decide, by decide, hnz, hbnd⟩ (Entails.refl _))
         (Entails.refl _)
     · intro rets1
+      rw [arm64V4Arch_logic_sepConj]
       dsimp only [getauxvalV4, envGetList, envGet, List.getD, List.getElem?_cons_zero,
         Option.getD_some, List.map]
       split
       · rename_i hwcap hkey1
         cases hkey1
         refine Entails.trans (Q := ⌜hwcap = lookupAuxvFirst pairs 16#64⌝ ∗
-            (Shallow.interpWorld (L := arm64V4Arch.logic) shallowStateOfSep w0 ∗ emp)) ?_ ?_
-        · rw [shallow_interpWorld_sep, memStateSingleMut_interp_eq, sepConj_emp]
-          dsimp only [w0, auxUser]; exact by sep_perm
+            (ptsTo featAddr .full (leBytes64 prevFeat) ∗ auxUser ∗ ptsToUninit (ab 0) 32)) ?_ ?_
+        · dsimp only [auxUser]; exact by sep_perm
         refine pure_sepConj_elim_left fun _ => ?_
-        wp_erased_pure
-        refine wpOps_cons_call_world_sep_erased (stSpec := shallowStateOfSep) (world := w0) (F := emp)
-          (F' := ptsTo featAddr .full (leBytes64 prevFeat) ∗ ptsToUninit (ab 0) 32) (spec := getauxvalV4)
+        prog_pure_n 128
+        refine wpOps_call_erased_rule arm64V4Arch envCtx { tlsBase := tp } ab (fun out _ => onExit out)
+          (spec := getauxvalV4)
+          (F := ptsTo featAddr .full (leBytes64 prevFeat) ∗ ptsToUninit (ab 0) 32)
           (Or.inl ⟨rfl, rfl, rfl⟩) ?_ ?_
-        · rw [shallow_interpWorld_sep, memStateSingleMut_interp_eq, sepConj_emp]
-          dsimp only [getauxvalV4, w0, auxUser, envGetList, envGet, List.getD, List.getElem?_cons_zero,
-            Option.getD_some, List.map]
+        · dsimp only [getauxvalV4, auxUser, envGetList, envGet, List.getD, List.getElem?_cons_zero,
+            Option.getD_some, List.map, arm64V4Arch_logic_sepConj]
+          change _ ⊢ _
           refine Entails.trans (by sep_perm :
             _ ⊢ (ptsToU64 (libcAddr + 8#64) dqLibc auxvPtr ∗
                  ptsTo auxvPtr dqAuxv (encodeAuxvPairs pairs) ∗
@@ -544,6 +550,7 @@ theorem init_cpu_features_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkP
             (pure_sepConj_intro_left ⟨by decide, by decide, hnz, hbnd⟩ (Entails.refl _))
             (Entails.refl _)
         · intro rets2
+          rw [arm64V4Arch_logic_sepConj]
           dsimp only [getauxvalV4, envGetList, envGet, List.getD, List.getElem?_cons_zero,
             Option.getD_some, List.map]
           split
@@ -577,27 +584,27 @@ theorem init_cpu_features_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkP
                  ptsToUninit (ab 0) 8 ∗
                  auxUser ∗
                  ptsTo featAddr .full (leBytes64 prevFeat))) ?_
-            wp_erased_pure
-            wp_erased_store
-            wp_erased_pure
-            have hadd8 : ab 0 + 8#64 + 8#64 = ab 0 + 16#64 := by rw [BitVec.add_assoc]; rfl
-            rw [hadd8]
-            wp_erased_store
-            wp_erased_pure
-            wp_erased_store
+            prog_pure_n 128
+            prog_store
+            prog_pure_n 128
+            prog_store
+            prog_pure_n 128
+            prog_store
             refine wpOps_call_erased_rule arm64V4Arch envCtx { tlsBase := tp } ab (fun out _ => onExit out)
               (spec := ctorV4 hwcap2) (F := ptsTo (ab 0 + 16#64) .full (leBytes64 hwcap) ∗
                 ptsTo (ab 0 + 8#64) .full (leBytes64 24#64) ∗
                 ptsToUninit (ab 0) 8 ∗ auxUser)
               (Or.inr ⟨rfl, rfl, hwcap2, rfl⟩) ?_ ?_
             · simp only [ctorV4, envGetList, envGet, List.getD, List.getElem?_cons_zero,
-                List.getElem?_cons_succ, Option.getD_some, List.map, BitVec.zero_or,
+                List.getElem?_cons_succ, Option.getD_some, List.map,
                 arm64V4Arch_logic_sepConj]
               change _ ⊢ _
               exact by sep_perm
             · intro rets3
-              wp_erased_term
-              simp only [ctorV4]
+              rw [arm64V4Arch_logic_sepConj]
+              dsimp only [ctorV4, envGetList, envGet, List.getD, List.getElem?_cons_zero,
+                List.getElem?_cons_succ, Option.getD_some, List.map]
+              prog_steps_block
               have hmerge32 :
                   (ptsToUninit (ab 0) 8 ∗
                    ptsTo (ab 0 + 8#64) .full (leBytes64 24#64) ∗
@@ -648,11 +655,8 @@ theorem init_cpu_features_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkP
     have hbeq : (prevFeat == 0#64) = false := beq_false_of_ne hprev0
     simp only [
       hbeq, Bool.false_eq_true, ↓reduceIte]
-    wp_erased_enter
-    wp_erased_term
+    prog_steps_block
     refine Entails.trans ?_ (bupd_intro _)
-    rw [shallow_interpWorld_sep, memStateSingleMut_interp_eq, sepConj_emp]
-    dsimp only [w0]
     have hfeat : ptsTo featAddr .full (leBytes64 prevFeat) ⊢
         ∃ₛ featVal : BitVec 64, ⌜featVal ≠ 0#64⌝ ∗ ptsToU64 featAddr .full featVal :=
       ctor_feat_intro featAddr prevFeat hprev0

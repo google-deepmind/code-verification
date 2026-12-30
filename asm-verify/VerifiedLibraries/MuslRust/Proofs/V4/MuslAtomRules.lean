@@ -9,12 +9,13 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Arm64AtomBridge
+public import ProofLib.Arm64.V5.Arm64Bridge
 public import ProofLib.Arm64.V4.Arm64RulesMem
 public import ProofLib.Arm64.Core.Lo12Reloc
 public import ProofLib.Arm64.Core.ObjUnit
 public import ProofLib.Arm64.Effects.Hoare
 import ProofLib.Arm64.V4.Arm64RulesCtrl
+import ProofLib.Arm64.BV.Atomics
 import ProofLib.Arm64.BV.Decode
 import ProofLib.Arm64.BV.EvalPure
 import ProofLib.Arm64.BV.MemEval
@@ -32,7 +33,7 @@ Zero-TCB placement-generic step checkers and soundness proofs layered strictly o
 required by `VerifiedLibraries/MuslRust` beyond `Arm64AtomBridge`:
 1. `MRS Xt, DCZID_EL0` (`0x5807#15` → `[.pure (.const .w64 4#64) []]`),
 2. `DC ZVA, Xt` (64-byte aligned zeroing → 4×16B `.store .w128` of `0#128`),
-3. 32-bit `STXR`/`STLXR` (`.stxr .W32` → `Op.storeExcl .w32`),
+3. Fused 4-instruction 32-bit LL/SC atomic-OR loop (`ldaxr/orr/stlxr/cbnz` → `Op.rmwAtm .or .w32`),
 4. Standalone `.adrpHi21`, `.addLo12`, and `.ldst{8,16,32,64}Lo12` relocations,
 5. Adjacent (`relaxableGotPairAt`) and interleaved (`.adrGotPage` + `.ld64GotLo12Nc`) GOT accesses
    via persistent `GotSlotFrozen pl target`,
@@ -130,16 +131,6 @@ structure MuslAtomHints where
       .pure (.const .w64 48#64) [],
       .pure (.bin .add .w64) [6, 0],
       .store .w128 0 6 ]
-
-/-- Expected ops for 32-bit `STXR`/`STLXR` (`.stxr .W32 rel rs rn rt`). -/
-@[expose] def muslStxr32Ops (bOps spOps alOps vOps : List Op) (ord : AtomOrd)
-    (eaVar vVar : VarId) : List Op :=
-  bOps ++ spOps ++ alOps ++ vOps ++
-    [ .pure (.trunc .w64 .w32) [vVar],
-      .storeExcl .w32 ord (eaVar + 1) 0,
-      .pure (.const .w64 0#64) [],
-      .pure (.const .w64 1#64) [],
-      .pure (.select (.int .w64)) [2, 1, 0] ]
 
 /-- Memory ordering for a fused 32-bit LL/SC loop given `ldxr` acquire and `stxr` release flags. -/
 @[expose] def muslLlscOr32Ord (acq rel : Bool) : AtomOrd :=
@@ -262,6 +253,33 @@ structure MuslAtomHints where
       else none
   | _ => none
 
+/-- Match a 4-instruction `DCZID_EL0` 64-byte-granule guard block at non-relocated byte offset `off`:
+    `off+0`:  `mrs x_rt, DCZID_EL0`
+    `off+4`:  `and x_rt, x_rt, #0x1f`
+    `off+8`:  `cmp x_rt, #0x4`
+    `off+12`: `b.ne bneOff`
+    with GPR `rt` (`iRt < 31`). Returns `some (iRt, bneOff)`. -/
+@[expose] def matchMuslDczidGuardBlockAt (atom : CodeAtom) (off : Nat) :
+    Option (BitVec 5 × BitVec 64) :=
+  if decide (off % 4 = 0 ∧ off + 16 ≤ atom.bytes.length) &&
+     (relocSiteAt atom.relocs off).isNone &&
+     (relocSiteAt atom.relocs (off + 4)).isNone &&
+     (relocSiteAt atom.relocs (off + 8)).isNone &&
+     (relocSiteAt atom.relocs (off + 12)).isNone then
+    match _root_.Arm64.decode (word32OfBytesLE atom.bytes off),
+          _root_.Arm64.decode (word32OfBytesLE atom.bytes (off + 4)),
+          _root_.Arm64.decode (word32OfBytesLE atom.bytes (off + 8)),
+          _root_.Arm64.decode (word32OfBytesLE atom.bytes (off + 12)) with
+    | some (.sysReg true 0x5807#15 (.gpr iRt)),
+      some (.logicalImm .W64 .AND (.gpr iRt1) (.gpr iRt2) 0x1f#64),
+      some (.addSubImm .W64 .SUBS .xzr (.gpr iRt3) 4#12 false),
+      some (.bCond .NE bneOff) =>
+        if decide (iRt.toNat < 31) && (iRt1 == iRt) && (iRt2 == iRt) && (iRt3 == iRt) then
+          some (iRt, bneOff)
+        else none
+    | _, _, _, _ => none
+  else none
+
 /-- Check `DC ZVA, Xt` (`.dcZva rt`) lowered to 4×16B `.store .w128` of `0#128`. -/
 @[expose] def checkMuslDcZvaInsn (insn : Instr) (st : Arm64StepState) (remOps : List Op) :
     Option (Arm64StepState × List Op) :=
@@ -273,31 +291,6 @@ structure MuslAtomHints where
           match matchExactOpsPrefix (muslDcZvaOps bOps rtVar) remOps with
           | none => none
           | some rest => some ({ st with locMap := LocMap.shift st.locMap (kb + 9) }, rest)
-  | _ => none
-
-/-- Check 32-bit `STXR`/`STLXR` (`.stxr .W32 rel rs rn rt`). -/
-@[expose] def checkMuslStxr32Insn (cc : CallConv Arm64Loc) (insn : Instr)
-    (st : Arm64StepState) (remOps : List Op) : Option (Arm64StepState × List Op) :=
-  match insn with
-  | .stxr .W32 rel rs rn rt =>
-      match lookupRegOps st.locMap rn with
-      | none => none
-      | some (bOps, kb, bVar) =>
-          let spInfo := baseSpOps rn bVar
-          let alOps := natAlignAssertOps spInfo.2.2 .W32
-          let bVar2 := spInfo.2.2 + 4
-          match lookupRegOps (LocMap.shift st.locMap (kb + spInfo.2.1 + 4)) rt with
-          | none => none
-          | some (vOps, kv, vVar) =>
-              let ord : AtomOrd := if rel then .release else .relaxed
-              let pref := muslStxr32Ops bOps spInfo.1 alOps vOps ord (bVar2 + kv) vVar
-              match matchExactOpsPrefix pref remOps with
-              | none => none
-              | some rest =>
-                  let totalShift := kb + spInfo.2.1 + 4 + kv + 5
-                  match checkGprWriteUpdate cc st rs (LocMap.shift st.locMap totalShift) 0 with
-                  | some lm1 => some ({ st with locMap := lm1 }, rest)
-                  | none => none
   | _ => none
 
 /-- Check an adjacent relaxable GOT pair (`relaxableGotPairAt atom off`). -/
@@ -964,30 +957,6 @@ private theorem arm64_wpOp_store_erased (envCtx : Arm64EnvCtx) (cfg : Arm64CallC
       |==> (ptsToWritable a w.bytes ∗ (ptsTo a .full (Val.encodeLE w v) -∗ k env)) :=
   wpOp_store_erased_eq arm64V4Arch envCtx cfg ab onExit w addr val env k
 
-private theorem arm64_wpOp_storeExcl_erased (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg)
-    (ab : AllocaId → BitVec 64)
-    (onExit : ProcessOutcome → List (AsmCore.Effect arm64V4Arch.DivW) → Prop)
-    (w : MemW) (ord : AtomOrd) (addr val : VarId) (env : List Val) (k : List Val → SepProp) :
-    let a := (envGet env addr).as64
-    let newBs := Val.encodeLE w (envGet env val)
-    wpOp arm64V4Arch .erased envCtx cfg ab onExit (.storeExcl w ord addr val) env k =
-      ∃ₛ fuel : Nat, exclFuel fuel ∗
-        ((ptsToUninit a w.bytes ∗
-            ∀ₛ succeeded : Bool,
-              if succeeded then
-                ptsTo a .full newBs -∗ k (.bool true :: env)
-              else
-                ⌜0 < fuel⌝ -∗ exclFuel (fuel - 1) -∗ ptsToUninit a w.bytes -∗
-                  k (.bool false :: env)) ∨ₛ
-         (∃ₛ oldBs : List (BitVec 8), ⌜oldBs.length = w.bytes⌝ ∗ ptsTo a .full oldBs ∗
-            ∀ₛ succeeded : Bool,
-              if succeeded then
-                ptsTo a .full newBs -∗ k (.bool true :: env)
-              else
-                ⌜0 < fuel⌝ -∗ exclFuel (fuel - 1) -∗ ptsTo a .full oldBs -∗
-                  k (.bool false :: env))) :=
-  wpOp_storeExcl_erased_eq arm64V4Arch envCtx cfg ab onExit w ord addr val env k
-
 private theorem arm64_wpOp_assert_true (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg)
     (ab : AllocaId → BitVec 64)
     (onExit : ProcessOutcome → List (AsmCore.Effect arm64V4Arch.DivW) → Prop)
@@ -1180,10 +1149,6 @@ private theorem muslLo12MemOp?_decode {scale : Nat} {w0 : BitVec 32}
             cases il <;> simp at h
           · simp only [hsc] at h; cases h
     · simp only [h3d] at h; cases h
-
-private theorem dcZva_bytes_eq :
-    AtomSep.simdStoreRegsBytes .Q128 (fun _ => 0#128) 4 0#5 = List.replicate 64 0#8 := by
-  decide
 
 private theorem val_encodeLE_zero128 :
     Val.encodeLE .w128 (.v128 0#128) = List.replicate 16 0#8 := by
@@ -1630,122 +1595,7 @@ public section
 
 /-! ## 5. Exported Step Soundness Theorems -/
 
-/-- Soundness of `checkMuslMrsDczidInsn` (`MRS Xt, DCZID_EL0`). -/
-theorem checkMuslMrsDczidInsn_step
-    {atom : CodeAtom} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
-    {cc : CallConv Arm64Loc} {off : Nat} {insn : Instr}
-    {st st' : Arm64StepState} {remOps opsRest : List Op}
-    {onExit : ProcessOutcome → Prop}
-    {envCtx : Arm64EnvCtx} {tp : BitVec 64}
-    {fs : FrameState Arm64Loc} {env : List Val}
-    {tr : List (AsmCore.Effect RegWidth)} {s : _root_.Arm64.State}
-    {k : List Val → SepProp} {cont : BitVec 64 → SepProp}
-    (hAlignAtom : Nat.max atom.align 4 % 4 = 0)
-    (hCode : ctx ⊢ CodeAtomLoaded atom pl)
-    (hOffAl : off % 4 = 0) (hOffBnd : off + 4 ≤ atom.bytes.length)
-    (hNoReloc : relocSiteAt atom.relocs off = none)
-    (hDec : _root_.Arm64.decode (word32OfBytesLE atom.bytes off) = some insn)
-    (hChk : checkMuslMrsDczidInsn cc insn st remOps = some (st', opsRest))
-    (hCont : ∀ (s' : _root_.Arm64.State) (env' : List Val),
-      (l1Ctx arm64L0Machine .erased (effErased ∗ ctx) ∗
-        L1StepRel arm64L0Machine .erased ({ tlsBase := tp } : Arm64CallCfg) cc
-          (fs.withSpOffset st'.spOffset) st'.locMap st'.savedMap st'.retState env' tr s' ∗
-        wpOps arm64V4Arch .erased envCtx ({ tlsBase := tp } : Arm64CallCfg) fs.ab
-          (fun out _ => onExit out) opsRest env' k) ⊢
-      WpAtEff (fun out _ => onExit out) ((pl.atomAddr atom.id + BitVec.ofNat 64 off) + 4#64) cont) :
-    (l1Ctx arm64L0Machine .erased (effErased ∗ ctx) ∗
-      L1StepRel arm64L0Machine .erased ({ tlsBase := tp } : Arm64CallCfg) cc
-        (fs.withSpOffset st.spOffset) st.locMap st.savedMap st.retState env tr s ∗
-      wpOps arm64V4Arch .erased envCtx ({ tlsBase := tp } : Arm64CallCfg) fs.ab
-        (fun out _ => onExit out) remOps env k) ⊢
-    WpAtEff (fun out _ => onExit out) (pl.atomAddr atom.id + BitVec.ofNat 64 off) cont := by
-  let pc := pl.atomAddr atom.id + BitVec.ofNat 64 off
-  cases insn with
-  | sysReg isRead sysreg rt =>
-      cases isRead with
-      | false => simp [checkMuslMrsDczidInsn] at hChk
-      | true =>
-          simp only [checkMuslMrsDczidInsn] at hChk
-          cases hSr : (sysreg == 0x5807#15) with
-          | false => simp [hSr] at hChk
-          | true =>
-              simp only [hSr, ↓reduceIte] at hChk
-              have hSrEq : sysreg = 0x5807#15 := beq_iff_eq.mp hSr
-              subst hSrEq
-              have hEv : evalPureInstr? pc (.sysReg true 0x5807#15 rt) (MachineRegs.ofState s) =
-                  some (pc + 4#64, (MachineRegs.ofState s).writeReg64 rt 4#64) :=
-                (fun _ : MachineRegs => rfl) (MachineRegs.ofState s)
-              have hStep : Reaches onExit pc (ctx ∗ regsOwn (MachineRegs.ofState s))
-                  (fun pc' => ⌜pc' = pc + 4#64⌝ ∗ regsOwn ((MachineRegs.ofState s).writeReg64 rt 4#64)) :=
-                Reaches.mono_pre (Entails.of_eq (by sep_perm))
-                  (step_atom_pure_noReloc hCode hOffAl hOffBnd hNoReloc hAlignAtom hDec hEv
-                    (Reaches.mono_pre (Entails.trans (sepConj_elim_right _ _) (sepConj_elim_left _ _))
-                      (Reaches.refl onExit (pc + 4#64) _)))
-              cases rt with
-              | sp => cases hChk
-              | xzr =>
-                  simp only [Option.some.injEq, Prod.mk.injEq] at hChk
-                  rcases hChk with ⟨rfl, rfl⟩
-                  have hRbEq : (MachineRegs.ofState s).writeReg64 .xzr 4#64 = MachineRegs.ofState s := rfl
-                  rw [hRbEq] at hStep
-                  have hWpStep := wpAtEff_of_reachesEff (reaches_iff_reachesEff_erased.mp hStep)
-                  rw [l1StepRel_unpack]
-                  refine Entails.trans (sepConj_mono_left _ l1Ctx_extract_erased) ?_
-                  refine Entails.trans
-                    (Q := ⌜@LocMap.EnvMatches _ Arm64Loc arm64LocDecEq Arm64Loc.readLoc st.locMap env s ∧
-                        s.sp = (fs.withSpOffset st.spOffset).currentSp ∧ s.tpidrEl0 = tp⌝ ∗
-                      ((effErased ∗ ctx ∗ regsOwn (MachineRegs.ofState s)) ∗
-                        (l1Ctx arm64L0Machine .erased (effErased ∗ ctx) ∗
-                         tpidrOwn .discarded s.tpidrEl0 ∗
-                         PreservedMap.interp arm64L0Machine (fs.withSpOffset st.spOffset) st.savedMap s ∗
-                         retAddrRes arm64L0Machine cc (fs.withSpOffset st.spOffset) st.retState s ∗
-                         wpOps arm64V4Arch .erased envCtx ({ tlsBase := tp } : Arm64CallCfg) fs.ab
-                           (fun out _ => onExit out) remOps env k)))
-                    (by sep_perm)
-                    (pure_sepConj_elim_left fun ⟨hMatch, hSpEq, hTlsEq⟩ => ?_)
-                  let FrameR :=
-                    l1Ctx arm64L0Machine .erased (effErased ∗ ctx) ∗
-                    tpidrOwn .discarded s.tpidrEl0 ∗
-                    PreservedMap.interp arm64L0Machine (fs.withSpOffset st.spOffset) st.savedMap s ∗
-                    retAddrRes arm64L0Machine cc (fs.withSpOffset st.spOffset) st.retState s ∗
-                    wpOps arm64V4Arch .erased envCtx ({ tlsBase := tp } : Arm64CallCfg) fs.ab
-                      (fun out _ => onExit out) remOps env k
-                  have hFramed := Entails.trans (sepConj_mono_left FrameR hWpStep) (wpAtEff_frame FrameR)
-                  refine Entails.trans (Entails.trans hFramed (Entails.of_eq (sepConj_emp _).symm)) ?_
-                  refine Entails.trans (sepConj_mono_right _ (sepForall_intro fun pc' => sepImp_intro ?_))
-                    wpAtEff_bind
-                  refine Entails.trans (sepConj_elim_right _ _) ?_
-                  rw [sepConj_assoc]
-                  refine pure_sepConj_elim_left fun hPc' => ?_
-                  subst hPc'
-                  refine Entails.trans ?_ (hCont s env)
-                  rw [l1StepRel_unpack]
-                  refine Entails.trans (Q := l1Ctx arm64L0Machine .erased (effErased ∗ ctx) ∗
-                    (regsOwn (MachineRegs.ofState s) ∗ tpidrOwn .discarded s.tpidrEl0 ∗
-                     PreservedMap.interp arm64L0Machine (fs.withSpOffset st.spOffset) st.savedMap s ∗
-                     retAddrRes arm64L0Machine cc (fs.withSpOffset st.spOffset) st.retState s) ∗
-                    wpOps arm64V4Arch .erased envCtx ({ tlsBase := tp } : Arm64CallCfg) fs.ab
-                      (fun out _ => onExit out) remOps env k)
-                    (by dsimp only [FrameR]; sep_perm) ?_
-                  exact sepConj_mono_right _ (sepConj_mono_left _
-                    (pure_sepConj_intro_left ⟨hMatch, hSpEq, hTlsEq⟩ (Entails.of_eq (by sep_perm))))
-              | gpr idx =>
-                  cases hPref : matchExactOpsPrefix [.pure (.const .w64 4#64) []] remOps with
-                  | none => simp [hPref] at hChk
-                  | some rest =>
-                      simp only [hPref] at hChk
-                      cases hUpd : checkGprWriteUpdate cc st (.gpr idx) (LocMap.shift st.locMap 1) 0 with
-                      | none => simp [hUpd] at hChk
-                      | some lm1 =>
-                          simp only [hUpd, Option.some.injEq, Prod.mk.injEq] at hChk
-                          rcases hChk with ⟨rfl, rfl⟩
-                          rw [matchExactOpsPrefix_sound hPref]
-                          simp only [List.cons_append, List.nil_append]
-                          rw [arm64_wpOps_cons, arm64_wpOp_pure_erased]
-                          exact wpAtEff_of_reaches_gprWrite (pushedTail := []) hUpd hStep hCont
-  | _ => simp [checkMuslMrsDczidInsn] at hChk
-
-/-- Soundness of `checkMuslDcZvaInsn` (`DC ZVA, Xt`). -/
+/-- Soundness of `checkMuslDcZvaInsn` (`DC ZVA, Xt`) under persistent `zvaGranuleOwn .b64`. -/
 theorem checkMuslDcZvaInsn_step
     {atom : CodeAtom} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     {cc : CallConv Arm64Loc} {off : Nat} {insn : Instr}
@@ -1757,6 +1607,7 @@ theorem checkMuslDcZvaInsn_step
     {k : List Val → SepProp} {cont : BitVec 64 → SepProp}
     (hAlignAtom : Nat.max atom.align 4 % 4 = 0)
     (hCode : ctx ⊢ CodeAtomLoaded atom pl)
+    (hZva : ctx ⊢ zvaGranuleOwn .b64)
     (hOffAl : off % 4 = 0) (hOffBnd : off + 4 ≤ atom.bytes.length)
     (hNoReloc : relocSiteAt atom.relocs off = none)
     (hDec : _root_.Arm64.decode (word32OfBytesLE atom.bytes off) = some insn)
@@ -1898,8 +1749,7 @@ theorem checkMuslDcZvaInsn_step
                 (R := R0) (by decide) (by decide) (by decide) ?_
               refine Entails.trans (sepConj_mono_left _ (wpWritable_to_uninit ea 64)) ?_
               refine Entails.trans (bupd_frame_r _ _) (wpAtEff_bupd_elim ?_)
-              have hz64Eq : z64 = AtomSep.simdStoreRegsBytes .Q128 (fun _ => 0#128) 4 0#5 := by
-                rw [dcZva_bytes_eq]; decide
+              have hz64Eq : z64 = List.replicate AsmCore.CacheLineSize.b64.bytes 0#8 := by decide
               have hCodeWord : ctx ⊢ ⌜pc.toNat % 4 = 0⌝ ∗
                   codeAt pc (leBytes32 (word32OfBytesLE atom.bytes off)) :=
                 Entails.trans hCode (codeAtomLoaded_word_noReloc hOffAl hOffBnd hNoReloc hAlignAtom)
@@ -1907,23 +1757,24 @@ theorem checkMuslDcZvaInsn_step
                   (fun pc' => ⌜pc' = pc + 4#64⌝ ∗ regsOwn rb ∗ ptsTo ea .full z64) := by
                 refine Reaches.mono_pre
                   (sepConj_mono_left _ (Entails.trans (Entails.of_eq (pers_dup ctx))
-                    (sepConj_mono_left _ hCodeWord))) ?_
+                    (sepConj_mono_left _
+                      (Entails.trans (Entails.of_eq (pers_dup ctx))
+                        (sepConj_mono hCodeWord hZva))))) ?_
                 refine Reaches.mono_pre
                   (P' := ⌜pc.toNat % 4 = 0⌝ ∗
-                    (codeAt pc (leBytes32 (word32OfBytesLE atom.bytes off)) ∗
-                      regsOwn rb ∗ ptsToUninit ea 64 ∗ ctx))
+                    ((codeAt pc (leBytes32 (word32OfBytesLE atom.bytes off)) ∗
+                      zvaGranuleOwn .b64 ∗ regsOwn rb ∗
+                      ptsToUninit ea AsmCore.CacheLineSize.b64.bytes) ∗ ctx))
                   (by sep_perm) (Reaches.pure_left fun hAlPc => ?_)
-                have hWr : evalMemWrite? pc (.dcZva rt) rb = some (ea, z64, pc + 4#64, rb) := by
-                  simp only [evalMemWrite?, hz64Eq, ea, rtVal]
-                have hLenZ64 : z64.length = 64 := by decide
-                have hR := Reaches.step_evalMemWrite_uninit (onExit := onExit) (pc := pc)
-                  (word := word32OfBytesLE atom.bytes off) (inst := .dcZva rt) (rb := rb)
-                  (rb' := rb) (addr := ea) (newBs := z64) (nextPc := pc + 4#64)
-                  hAlPc hDec rfl hWr
-                rw [hLenZ64] at hR
+                have hR := Reaches.step_dc_zva_uninit (onExit := onExit) (pc := pc) (ea := ea)
+                  (word := word32OfBytesLE atom.bytes off) (rt := rt) (rb := rb) (g := .b64)
+                  hAlPc hDec rfl
+                rw [← hz64Eq] at hR
                 refine Reaches.conseq (by sep_perm) (fun pc' => ?_) (Reaches.frame ctx hR)
-                exact Entails.trans (Q := (⌜pc' = pc + 4#64⌝ ∗ regsOwn rb ∗ ptsTo ea .full z64) ∗ ctx)
-                  (by sep_perm) (sepConj_elim_left _ ctx)
+                exact Entails.trans
+                  (Q := (⌜pc' = pc + 4#64⌝ ∗ regsOwn rb ∗ ptsTo ea .full z64) ∗
+                    (zvaGranuleOwn .b64 ∗ ctx))
+                  (by sep_perm) (sepConj_elim_left _ _)
               have hWpDc := wpAtEff_of_reachesEff (reaches_iff_reachesEff_erased.mp hStepDc)
               let FrameR :=
                 l1Ctx arm64L0Machine .erased (effErased ∗ ctx) ∗
@@ -1970,406 +1821,6 @@ theorem checkMuslDcZvaInsn_step
               exact sepConj_mono_right _ (sepConj_mono_left _
                 (pure_sepConj_intro_left ⟨hMatchE9, hSpEq, hTlsEq⟩ (Entails.of_eq (by dsimp only [rb]; sep_perm))))
   | _ => simp [checkMuslDcZvaInsn] at hChk
-
-/-- Soundness of `checkMuslStxr32Insn` (32-bit `STXR`/`STLXR`). -/
-theorem checkMuslStxr32Insn_step
-    {atom : CodeAtom} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
-    {cc : CallConv Arm64Loc} {off : Nat} {insn : Instr}
-    {st st' : Arm64StepState} {remOps opsRest : List Op}
-    {onExit : ProcessOutcome → Prop}
-    {envCtx : Arm64EnvCtx} {tp : BitVec 64}
-    {fs : FrameState Arm64Loc} {env : List Val}
-    {tr : List (AsmCore.Effect RegWidth)} {s : _root_.Arm64.State}
-    {k : List Val → SepProp} {cont : BitVec 64 → SepProp}
-    (hAlignAtom : Nat.max atom.align 4 % 4 = 0)
-    (hCode : ctx ⊢ CodeAtomLoaded atom pl)
-    (hOffAl : off % 4 = 0) (hOffBnd : off + 4 ≤ atom.bytes.length)
-    (hNoReloc : relocSiteAt atom.relocs off = none)
-    (hDec : _root_.Arm64.decode (word32OfBytesLE atom.bytes off) = some insn)
-    (hChk : checkMuslStxr32Insn cc insn st remOps = some (st', opsRest))
-    (hCont : ∀ (s' : _root_.Arm64.State) (env' : List Val),
-      (l1Ctx arm64L0Machine .erased (effErased ∗ ctx) ∗
-        L1StepRel arm64L0Machine .erased ({ tlsBase := tp } : Arm64CallCfg) cc
-          (fs.withSpOffset st'.spOffset) st'.locMap st'.savedMap st'.retState env' tr s' ∗
-        wpOps arm64V4Arch .erased envCtx ({ tlsBase := tp } : Arm64CallCfg) fs.ab
-          (fun out _ => onExit out) opsRest env' k) ⊢
-      WpAtEff (fun out _ => onExit out) ((pl.atomAddr atom.id + BitVec.ofNat 64 off) + 4#64) cont) :
-    (l1Ctx arm64L0Machine .erased (effErased ∗ ctx) ∗
-      L1StepRel arm64L0Machine .erased ({ tlsBase := tp } : Arm64CallCfg) cc
-        (fs.withSpOffset st.spOffset) st.locMap st.savedMap st.retState env tr s ∗
-      wpOps arm64V4Arch .erased envCtx ({ tlsBase := tp } : Arm64CallCfg) fs.ab
-        (fun out _ => onExit out) remOps env k) ⊢
-    WpAtEff (fun out _ => onExit out) (pl.atomAddr atom.id + BitVec.ofNat 64 off) cont := by
-  let pc := pl.atomAddr atom.id + BitVec.ofNat 64 off
-  cases insn with
-  | stxr sz rel rs rn rt =>
-      cases sz with
-      | B8 | H16 | X64 => simp [checkMuslStxr32Insn] at hChk
-      | W32 =>
-          simp only [checkMuslStxr32Insn] at hChk
-          cases hLkB : lookupRegOps st.locMap rn with
-          | none => simp [hLkB] at hChk
-          | some tB =>
-              rcases tB with ⟨bOps, kb, bVar⟩
-              simp only [hLkB] at hChk
-              let spInfo := baseSpOps rn bVar
-              let alOps := natAlignAssertOps spInfo.2.2 .W32
-              let bVar2 := spInfo.2.2 + 4
-              cases hLkV : lookupRegOps (LocMap.shift st.locMap (kb + spInfo.2.1 + 4)) rt with
-              | none => simp [spInfo, hLkV] at hChk
-              | some tV =>
-                  rcases tV with ⟨vOps, kv, vVar⟩
-                  simp only [spInfo, hLkV] at hChk
-                  let ord : AtomOrd := if rel then .release else .relaxed
-                  let eaVar := bVar2 + kv
-                  let pref := muslStxr32Ops bOps spInfo.1 alOps vOps ord eaVar vVar
-                  cases hPref : matchExactOpsPrefix pref remOps with
-                  | none => simp [pref, ord, eaVar, bVar2, alOps, spInfo, hPref] at hChk
-                  | some rest =>
-                      simp only [pref, ord, eaVar, bVar2, alOps, spInfo, hPref] at hChk
-                      let totalShift := kb + spInfo.2.1 + 4 + kv + 5
-                      cases hUpd : checkGprWriteUpdate cc st rs (LocMap.shift st.locMap totalShift) 0 with
-                      | none => simp [totalShift, spInfo, hUpd] at hChk
-                      | some lm1 =>
-                          simp only [totalShift, spInfo, hUpd, Option.some.injEq, Prod.mk.injEq] at hChk
-                          rcases hChk with ⟨rfl, rfl⟩
-                          rw [matchExactOpsPrefix_sound hPref, l1StepRel_unpack]
-                          refine Entails.trans (sepConj_mono_left _ l1Ctx_extract_erased) ?_
-                          refine Entails.trans
-                            (Q := ⌜@LocMap.EnvMatches _ Arm64Loc arm64LocDecEq Arm64Loc.readLoc st.locMap env s ∧
-                                s.sp = (fs.withSpOffset st.spOffset).currentSp ∧ s.tpidrEl0 = tp⌝ ∗
-                              (wpOps arm64V4Arch .erased envCtx ({ tlsBase := tp } : Arm64CallCfg) fs.ab
-                                  (fun out _ => onExit out) (pref ++ rest) env k ∗
-                                (effErased ∗ ctx ∗ regsOwn (MachineRegs.ofState s) ∗
-                                  l1Ctx arm64L0Machine .erased (effErased ∗ ctx) ∗
-                                  tpidrOwn .discarded s.tpidrEl0 ∗
-                                  PreservedMap.interp arm64L0Machine (fs.withSpOffset st.spOffset) st.savedMap s ∗
-                                  retAddrRes arm64L0Machine cc (fs.withSpOffset st.spOffset) st.retState s)))
-                            (by sep_perm)
-                            (pure_sepConj_elim_left fun ⟨hMatch, hSpEq, hTlsEq⟩ => ?_)
-                          let rb := MachineRegs.ofState s
-                          let ea := rb.readReg64 rn
-                          let rtVal := rb.readReg64 rt
-                          let newBs := AtomSep.encodeMemSizedPure .W32 rtVal
-                          obtain ⟨pB, hLenB, hEvB, hWpB⟩ := lookupRegOps_eval hLkB hMatch
-                          obtain ⟨pSp, hLenSp, hEvSp, hWpSp⟩ :=
-                            eval_baseSpOps (envCtx := envCtx) (cfg := { tlsBase := tp }) (ab := fs.ab)
-                              (onExit := fun out _ => onExit out)
-                              (k := fun e1 => wpOps arm64V4Arch .erased envCtx ({ tlsBase := tp } : Arm64CallCfg) fs.ab
-                                (fun out _ => onExit out)
-                                (alOps ++ vOps ++
-                                  [.pure (.trunc .w64 .w32) [vVar],
-                                   .storeExcl .w32 ord (eaVar + 1) 0,
-                                   .pure (.const .w64 0#64) [],
-                                   .pure (.const .w64 1#64) [],
-                                   .pure (.select (.int .w64)) [2, 1, 0]] ++ rest) e1 k)
-                              hEvB
-                          obtain ⟨pAl, hLenAl, hWpAl⟩ :=
-                            eval_natAlignAssertOps_w32 (envCtx := envCtx) (cfg := { tlsBase := tp }) (ab := fs.ab)
-                              (onExit := fun out _ => onExit out)
-                              (k := fun e2 => wpOps arm64V4Arch .erased envCtx ({ tlsBase := tp } : Arm64CallCfg) fs.ab
-                                (fun out _ => onExit out)
-                                (vOps ++
-                                  [.pure (.trunc .w64 .w32) [vVar],
-                                   .storeExcl .w32 ord (eaVar + 1) 0,
-                                   .pure (.const .w64 0#64) [],
-                                   .pure (.const .w64 1#64) [],
-                                   .pure (.select (.int .w64)) [2, 1, 0]] ++ rest) e2 k)
-                              hEvSp
-                          have hMatchMid : @LocMap.EnvMatches _ Arm64Loc arm64LocDecEq Arm64Loc.readLoc
-                              (LocMap.shift st.locMap (kb + spInfo.2.1 + 4)) ((pAl ++ pSp ++ pB) ++ env) s := by
-                            have hLen : (pAl ++ pSp ++ pB).length = kb + spInfo.2.1 + 4 := by
-                              simp only [spInfo, List.length_append, hLenAl, hLenSp, hLenB]; omega
-                            rw [← hLen]; exact envMatches_shift_list hMatch
-                          obtain ⟨pV, hLenV, hEvV, hWpV⟩ := lookupRegOps_eval hLkV hMatchMid
-                          let pPre := pV ++ pAl ++ pSp ++ pB
-                          have hLenPre : pPre.length = kb + spInfo.2.1 + 4 + kv := by
-                            dsimp only [pPre, spInfo]
-                            have h1 : (pV ++ pAl ++ pSp ++ pB).length = pV.length + pAl.length + pSp.length + pB.length := by
-                              simp only [List.length_append]
-                            rw [h1, hLenV, hLenAl, hLenSp, hLenB]
-                            omega
-                          have hEaPre : envGet (pPre ++ env) eaVar = .int .w64 ea := by
-                            have h1 := envGet_shift (pV ++ pAl) (pSp ++ pB ++ env) spInfo.2.2
-                            have hIdx : spInfo.2.2 + (pV ++ pAl).length = eaVar := by
-                              dsimp only [eaVar, bVar2]
-                              rw [List.length_append, hLenV, hLenAl, Nat.add_comm kv 4, ← Nat.add_assoc]
-                            rw [hIdx] at h1
-                            simpa [pPre, List.append_assoc, ea, rb] using h1.trans (by simpa [List.append_assoc] using hEvSp)
-                          have hValPre : envGet (pPre ++ env) vVar = .int .w64 rtVal := by
-                            simpa [pPre, List.append_assoc, rtVal, rb] using hEvV
-                          let kTail (succeeded : Bool) : SepProp :=
-                            wpOps arm64V4Arch .erased envCtx ({ tlsBase := tp } : Arm64CallCfg) fs.ab
-                              (fun out _ => onExit out) rest
-                              (.int .w64 (if succeeded then 0#64 else 1#64) ::
-                               .int .w64 1#64 :: .int .w64 0#64 :: .bool succeeded ::
-                               .int .w32 (rtVal.truncate 32) :: (pPre ++ env)) k
-                          have hPrefWp :
-                              wpOps arm64V4Arch .erased envCtx ({ tlsBase := tp } : Arm64CallCfg) fs.ab
-                                (fun out _ => onExit out) (pref ++ rest) env k ⊢
-                              ⌜(match rn with | .sp => rb.spAligned | _ => true) = true ∧
-                                MemWidth.W32.isAligned ea = true⌝ ∗
-                              (∃ₛ fuel : Nat, exclFuel fuel ∗
-                                ((ptsToUninit ea 4 ∗
-                                    ∀ₛ ok : Bool,
-                                      if ok then ptsTo ea .full newBs -∗ kTail true
-                                      else ⌜0 < fuel⌝ -∗ exclFuel (fuel - 1) -∗ ptsToUninit ea 4 -∗ kTail false) ∨ₛ
-                                 (∃ₛ oldBs : List (BitVec 8), ⌜oldBs.length = 4⌝ ∗ ptsTo ea .full oldBs ∗
-                                    ∀ₛ ok : Bool,
-                                      if ok then ptsTo ea .full newBs -∗ kTail true
-                                      else ⌜0 < fuel⌝ -∗ exclFuel (fuel - 1) -∗ ptsTo ea .full oldBs -∗ kTail false))) := by
-                            dsimp only [pref, muslStxr32Ops]
-                            simp only [List.append_assoc]
-                            rw [wpOps_append_erased, hWpB, wpOps_append_erased]
-                            refine Entails.trans (by simpa only [List.append_assoc] using hWpSp)
-                              (pure_sepConj_elim_left fun hSpOk => ?_)
-                            rw [wpOps_append_erased]
-                            refine Entails.trans (by simpa only [List.append_assoc] using hWpAl)
-                              (pure_sepConj_elim_left fun hAlOk => ?_)
-                            refine pure_sepConj_intro_left ⟨by cases rn <;> exact hSpOk, hAlOk⟩ ?_
-                            have hEqApp : pAl ++ (pSp ++ (pB ++ env)) = (pAl ++ pSp ++ pB) ++ env := by
-                              simp [List.append_assoc]
-                            rw [hEqApp, wpOps_append_erased, hWpV]
-                            have hEqPre : pV ++ ((pAl ++ pSp ++ pB) ++ env) = pPre ++ env := by
-                              simp [pPre, List.append_assoc]
-                            rw [hEqPre]
-                            simp only [List.cons_append, List.nil_append]
-                            rw [arm64_wpOps_cons, arm64_wpOp_pure_erased]
-                            simp only [evalCorePureOp, envGetList, List.map, hValPre, argAt,
-                              List.getD, List.getElem?_cons_zero, Option.getD_some, Val.asInt, ↓reduceDIte]
-                            rw [arm64_wpOps_cons, arm64_wpOp_storeExcl_erased]
-                            have hEaShift : (envGet (.int .w32 (rtVal.truncate 32) :: (pPre ++ env)) (eaVar + 1)).as64 = ea := by
-                              change (envGet (pPre ++ env) eaVar).as64 = ea
-                              rw [hEaPre]
-                            have hEnc : Val.encodeLE .w32 (envGet (.int .w32 (rtVal.truncate 32) :: (pPre ++ env)) 0) = newBs := by
-                              simpa [envGet, newBs] using val_encodeLE_w32_eq_encodeMemSizedPure rtVal
-                            simp only [hEaShift, hEnc, MemW.bytes]
-                            have hStat : ∀ ok : Bool,
-                                wpOps arm64V4Arch .erased envCtx ({ tlsBase := tp } : Arm64CallCfg) fs.ab
-                                  (fun out _ => onExit out)
-                                  (.pure (.const .w64 0#64) [] :: .pure (.const .w64 1#64) [] ::
-                                   .pure (.select (.int .w64)) [2, 1, 0] :: rest)
-                                  (.bool ok :: .int .w32 (rtVal.truncate 32) :: (pPre ++ env)) k = kTail ok := by
-                              intro ok
-                              rw [arm64_wpOps_cons, arm64_wpOp_pure_erased]
-                              simp only [evalCorePureOp]
-                              rw [arm64_wpOps_cons, arm64_wpOp_pure_erased]
-                              simp only [evalCorePureOp]
-                              rw [arm64_wpOps_cons, arm64_wpOp_pure_erased]
-                              simp only [evalCorePureOp, envGetList, List.map, argAt, Val.asBool,
-                                envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
-                                Option.getD_some, kTail]
-                              cases ok <;> simp [Val.ty]
-                            refine sepExists_mono fun fuel => sepConj_mono_right _ (sepOr_elim ?_ ?_)
-                            · refine Entails.trans (sepConj_mono_right _ (sepForall_mono fun ok => ?_))
-                                (sepOr_intro_left _ _)
-                              cases ok <;> simp only [↓reduceIte, Bool.false_eq_true, hStat] <;> exact Entails.refl _
-                            · refine Entails.trans (sepExists_mono fun oldBs =>
-                                sepConj_mono_right _ (sepConj_mono_right _ (sepForall_mono fun ok => ?_)))
-                                (sepOr_intro_right _ _)
-                              cases ok <;> simp only [↓reduceIte, Bool.false_eq_true, hStat] <;> exact Entails.refl _
-                          refine Entails.trans (sepConj_mono_left _ hPrefWp) ?_
-                          let StxrBody (fuel : Nat) := exclFuel fuel ∗
-                            ((ptsToUninit ea 4 ∗
-                                ∀ₛ ok : Bool,
-                                  if ok then ptsTo ea .full newBs -∗ kTail true
-                                  else ⌜0 < fuel⌝ -∗ exclFuel (fuel - 1) -∗ ptsToUninit ea 4 -∗ kTail false) ∨ₛ
-                             (∃ₛ oldBs : List (BitVec 8), ⌜oldBs.length = 4⌝ ∗ ptsTo ea .full oldBs ∗
-                                ∀ₛ ok : Bool,
-                                  if ok then ptsTo ea .full newBs -∗ kTail true
-                                  else ⌜0 < fuel⌝ -∗ exclFuel (fuel - 1) -∗ ptsTo ea .full oldBs -∗ kTail false))
-                          refine Entails.trans
-                            (Q := ⌜(match rn with | .sp => rb.spAligned | _ => true) = true ∧
-                                MemWidth.W32.isAligned ea = true⌝ ∗
-                              ((∃ₛ fuel : Nat, StxrBody fuel) ∗
-                                (effErased ∗ ctx ∗ regsOwn rb ∗
-                                  l1Ctx arm64L0Machine .erased (effErased ∗ ctx) ∗
-                                  tpidrOwn .discarded s.tpidrEl0 ∗
-                                  PreservedMap.interp arm64L0Machine (fs.withSpOffset st.spOffset) st.savedMap s ∗
-                                  retAddrRes arm64L0Machine cc (fs.withSpOffset st.spOffset) st.retState s)))
-                            (by dsimp only [StxrBody, rb]; sep_perm)
-                            (pure_sepConj_elim_left fun ⟨hSpOk, hAlOk⟩ => ?_)
-                          refine Entails.trans (by rw [sepExists_sepConj_left]; exact Entails.refl _)
-                            (sepExists_elim fun fuel => ?_)
-                          refine Entails.trans
-                            (Q := (effErased ∗ ctx ∗ StxrBody fuel ∗ regsOwn rb) ∗
-                              (l1Ctx arm64L0Machine .erased (effErased ∗ ctx) ∗
-                                tpidrOwn .discarded s.tpidrEl0 ∗
-                                PreservedMap.interp arm64L0Machine (fs.withSpOffset st.spOffset) st.savedMap s ∗
-                                retAddrRes arm64L0Machine cc (fs.withSpOffset st.spOffset) st.retState s))
-                            (by dsimp only [StxrBody, rb]; sep_perm) ?_
-                          have hCodeWord : ctx ⊢ ⌜pc.toNat % 4 = 0⌝ ∗
-                              codeAt pc (leBytes32 (word32OfBytesLE atom.bytes off)) :=
-                            Entails.trans hCode (codeAtomLoaded_word_noReloc hOffAl hOffBnd hNoReloc hAlignAtom)
-                          have hMp3 : ∀ {A B C D : SepProp}, ((A -∗ B -∗ C -∗ D) ∗ A ∗ B ∗ C) ⊢ D := fun {A B C D} =>
-                            Entails.trans (Entails.of_eq (by sep_perm :
-                              ((A -∗ B -∗ C -∗ D) ∗ A ∗ B ∗ C) = (((A -∗ B -∗ C -∗ D) ∗ A) ∗ B) ∗ C))
-                              (Entails.trans
-                                (sepConj_mono_left C (Entails.trans (sepConj_mono_left B (sepImp_mp _ _)) (sepImp_mp _ _)))
-                                (sepImp_mp _ _))
-                          have hStepReach :
-                              Reaches onExit pc (ctx ∗ StxrBody fuel ∗ regsOwn rb)
-                                (fun pc' => ⌜pc' = pc + 4#64⌝ ∗
-                                  ∃ₛ ok : Bool,
-                                    regsOwn (rb.writeReg64 rs (if ok then 0#64 else 1#64)) ∗ kTail ok) := by
-                            refine Reaches.mono_pre
-                              (sepConj_mono_left _ (Entails.trans (Entails.of_eq (pers_dup ctx))
-                                (sepConj_mono_left _ hCodeWord))) ?_
-                            refine Reaches.mono_pre
-                              (P' := ⌜pc.toNat % 4 = 0⌝ ∗
-                                (((ptsToUninit ea 4 ∗
-                                    ∀ₛ ok : Bool,
-                                      if ok then ptsTo ea .full newBs -∗ kTail true
-                                      else ⌜0 < fuel⌝ -∗ exclFuel (fuel - 1) -∗ ptsToUninit ea 4 -∗ kTail false) ∨ₛ
-                                  (∃ₛ oldBs : List (BitVec 8), ⌜oldBs.length = 4⌝ ∗ ptsTo ea .full oldBs ∗
-                                    ∀ₛ ok : Bool,
-                                      if ok then ptsTo ea .full newBs -∗ kTail true
-                                      else ⌜0 < fuel⌝ -∗ exclFuel (fuel - 1) -∗ ptsTo ea .full oldBs -∗ kTail false)) ∗
-                                 (codeAt pc (leBytes32 (word32OfBytesLE atom.bytes off)) ∗
-                                  regsOwn rb ∗ exclFuel fuel ∗ ctx)))
-                              (by dsimp only [StxrBody]; sep_perm)
-                              (Reaches.pure_left fun hAlPc => ?_)
-                            have hLenNew : newBs.length = MemWidth.W32.bytes := by
-                              simp [newBs, AtomSep.encodeMemSizedPure, AsmCore.leBytes32, MemWidth.bytes]
-                            have hWrite : ∀ m : AsmCore.Memory,
-                                m.writeSized .W32 ea (rb.readReg64 rt) = m.writeBytes ea newBs :=
-                              fun m => AtomSep.mem_writeSized_eq_writeBytes m ea .W32 (rb.readReg64 rt)
-                            have hW32Zero : rb.writeReg .W32 rs 0#64 = rb.writeReg64 rs 0#64 := by
-                              rw [writeReg_w32_eq_writeReg64_zeroExt]; rfl
-                            have hW32One : rb.writeReg .W32 rs 1#64 = rb.writeReg64 rs 1#64 := by
-                              rw [writeReg_w32_eq_writeReg64_zeroExt]; rfl
-                            refine Reaches.mono_pre (by rw [sepOr_sepConj_left]; exact Entails.refl _)
-                              (Reaches.or_left ?_ ?_)
-                            · have hSt := Reaches.step_stxr_uninit (onExit := onExit) (pc := pc) (ea := ea)
-                                (word := word32OfBytesLE atom.bytes off) (sz := .W32) (rel := rel)
-                                (rs := rs) (rn := rn) (rt := rt) (rb := rb) (newBs := newBs) (k := fuel)
-                                hAlPc hDec rfl (by cases rn <;> exact hSpOk) hAlOk hLenNew hWrite
-                              refine Reaches.conseq (by sep_perm) (fun pc' => ?_)
-                                (Reaches.frame (ctx ∗ ∀ₛ ok : Bool,
-                                  if ok then ptsTo ea .full newBs -∗ kTail true
-                                  else ⌜0 < fuel⌝ -∗ exclFuel (fuel - 1) -∗ ptsToUninit ea 4 -∗ kTail false) hSt)
-                              refine Entails.trans
-                                (Q := ⌜pc' = pc + 4#64⌝ ∗
-                                  (((regsOwn (rb.writeReg .W32 rs 0#64) ∗ ptsTo ea .full newBs ∗ exclFuel fuel) ∨ₛ
-                                    (⌜0 < fuel⌝ ∗ regsOwn (rb.writeReg .W32 rs 1#64) ∗ ptsToUninit ea 4 ∗ exclFuel (fuel - 1))) ∗
-                                   (ctx ∗ ∀ₛ ok : Bool,
-                                     if ok then ptsTo ea .full newBs -∗ kTail true
-                                     else ⌜0 < fuel⌝ -∗ exclFuel (fuel - 1) -∗ ptsToUninit ea 4 -∗ kTail false)))
-                                (by sep_perm) (sepConj_mono_right _ ?_)
-                              refine Entails.trans (by rw [sepOr_sepConj_left]; exact Entails.refl _) (sepOr_elim ?_ ?_)
-                              · rw [hW32Zero]
-                                refine Entails.trans ?_ (sepExists_intro _ true)
-                                refine Entails.trans
-                                  (Q := regsOwn (rb.writeReg64 rs 0#64) ∗
-                                    (((∀ₛ ok : Bool,
-                                        if ok then ptsTo ea .full newBs -∗ kTail true
-                                        else ⌜0 < fuel⌝ -∗ exclFuel (fuel - 1) -∗ ptsToUninit ea 4 -∗ kTail false) ∗
-                                      ptsTo ea .full newBs) ∗ (exclFuel fuel ∗ ctx)))
-                                  (by sep_perm) ?_
-                                refine sepConj_mono_right _ (Entails.trans (sepConj_elim_left _ _) ?_)
-                                exact Entails.trans (sepConj_mono_left _ (sepForall_elim _ true)) (sepImp_mp _ _)
-                              · rw [hW32One]
-                                refine Entails.trans ?_ (sepExists_intro _ false)
-                                refine Entails.trans
-                                  (Q := regsOwn (rb.writeReg64 rs 1#64) ∗
-                                    (((∀ₛ ok : Bool,
-                                        if ok then ptsTo ea .full newBs -∗ kTail true
-                                        else ⌜0 < fuel⌝ -∗ exclFuel (fuel - 1) -∗ ptsToUninit ea 4 -∗ kTail false) ∗
-                                      ⌜0 < fuel⌝ ∗ exclFuel (fuel - 1) ∗ ptsToUninit ea 4) ∗ ctx))
-                                  (by sep_perm) ?_
-                                refine sepConj_mono_right _ (Entails.trans (sepConj_elim_left _ _) ?_)
-                                exact Entails.trans (sepConj_mono_left _ (sepForall_elim _ false)) hMp3
-                            · refine Reaches.mono_pre (by rw [sepExists_sepConj_left]; exact Entails.refl _)
-                                (Reaches.exists_left fun oldBs => ?_)
-                              refine Reaches.mono_pre
-                                (P' := ⌜oldBs.length = 4⌝ ∗
-                                  ((codeAt pc (leBytes32 (word32OfBytesLE atom.bytes off)) ∗
-                                    (regsOwn rb ∗ ptsTo ea .full oldBs ∗ exclFuel fuel)) ∗
-                                   (ctx ∗ ∀ₛ ok : Bool,
-                                     if ok then ptsTo ea .full newBs -∗ kTail true
-                                     else ⌜0 < fuel⌝ -∗ exclFuel (fuel - 1) -∗ ptsTo ea .full oldBs -∗ kTail false)))
-                                (by sep_perm) (Reaches.pure_left fun hLenOld => ?_)
-                              have hSt := Reaches.step_stxr_ptsTo (onExit := onExit) (pc := pc) (ea := ea)
-                                (word := word32OfBytesLE atom.bytes off) (sz := .W32) (rel := rel)
-                                (rs := rs) (rn := rn) (rt := rt) (rb := rb) (oldBs := oldBs) (newBs := newBs) (k := fuel)
-                                hAlPc hDec rfl (by cases rn <;> exact hSpOk) hAlOk hLenOld hLenNew hWrite
-                              refine Reaches.conseq (Entails.refl _) (fun pc' => ?_)
-                                (Reaches.frame (ctx ∗ ∀ₛ ok : Bool,
-                                  if ok then ptsTo ea .full newBs -∗ kTail true
-                                  else ⌜0 < fuel⌝ -∗ exclFuel (fuel - 1) -∗ ptsTo ea .full oldBs -∗ kTail false) hSt)
-                              refine Entails.trans
-                                (Q := ⌜pc' = pc + 4#64⌝ ∗
-                                  (((regsOwn (rb.writeReg .W32 rs 0#64) ∗ ptsTo ea .full newBs ∗ exclFuel fuel) ∨ₛ
-                                    (⌜0 < fuel⌝ ∗ regsOwn (rb.writeReg .W32 rs 1#64) ∗ ptsTo ea .full oldBs ∗ exclFuel (fuel - 1))) ∗
-                                   (ctx ∗ ∀ₛ ok : Bool,
-                                     if ok then ptsTo ea .full newBs -∗ kTail true
-                                     else ⌜0 < fuel⌝ -∗ exclFuel (fuel - 1) -∗ ptsTo ea .full oldBs -∗ kTail false)))
-                                (by sep_perm) (sepConj_mono_right _ ?_)
-                              refine Entails.trans (by rw [sepOr_sepConj_left]; exact Entails.refl _) (sepOr_elim ?_ ?_)
-                              · rw [hW32Zero]
-                                refine Entails.trans ?_ (sepExists_intro _ true)
-                                refine Entails.trans
-                                  (Q := regsOwn (rb.writeReg64 rs 0#64) ∗
-                                    (((∀ₛ ok : Bool,
-                                        if ok then ptsTo ea .full newBs -∗ kTail true
-                                        else ⌜0 < fuel⌝ -∗ exclFuel (fuel - 1) -∗ ptsTo ea .full oldBs -∗ kTail false) ∗
-                                      ptsTo ea .full newBs) ∗ (exclFuel fuel ∗ ctx)))
-                                  (by sep_perm) ?_
-                                refine sepConj_mono_right _ (Entails.trans (sepConj_elim_left _ _) ?_)
-                                exact Entails.trans (sepConj_mono_left _ (sepForall_elim _ true)) (sepImp_mp _ _)
-                              · rw [hW32One]
-                                refine Entails.trans ?_ (sepExists_intro _ false)
-                                refine Entails.trans
-                                  (Q := regsOwn (rb.writeReg64 rs 1#64) ∗
-                                    (((∀ₛ ok : Bool,
-                                        if ok then ptsTo ea .full newBs -∗ kTail true
-                                        else ⌜0 < fuel⌝ -∗ exclFuel (fuel - 1) -∗ ptsTo ea .full oldBs -∗ kTail false) ∗
-                                      ⌜0 < fuel⌝ ∗ exclFuel (fuel - 1) ∗ ptsTo ea .full oldBs) ∗ ctx))
-                                  (by sep_perm) ?_
-                                refine sepConj_mono_right _ (Entails.trans (sepConj_elim_left _ _) ?_)
-                                exact Entails.trans (sepConj_mono_left _ (sepForall_elim _ false)) hMp3
-                          have hWpStxr := wpAtEff_of_reachesEff (reaches_iff_reachesEff_erased.mp hStepReach)
-                          let FrameR :=
-                            l1Ctx arm64L0Machine .erased (effErased ∗ ctx) ∗
-                            tpidrOwn .discarded s.tpidrEl0 ∗
-                            PreservedMap.interp arm64L0Machine (fs.withSpOffset st.spOffset) st.savedMap s ∗
-                            retAddrRes arm64L0Machine cc (fs.withSpOffset st.spOffset) st.retState s
-                          have hFramed := Entails.trans (sepConj_mono_left FrameR hWpStxr) (wpAtEff_frame FrameR)
-                          refine Entails.trans (Entails.trans hFramed (Entails.of_eq (sepConj_emp _).symm)) ?_
-                          refine Entails.trans (sepConj_mono_right _ (sepForall_intro fun pc' => sepImp_intro ?_))
-                            wpAtEff_bind
-                          refine Entails.trans (sepConj_elim_right _ _) ?_
-                          rw [sepConj_assoc]
-                          refine pure_sepConj_elim_left fun hPc' => ?_
-                          subst hPc'
-                          refine Entails.trans (by rw [sepExists_sepConj_left]; exact Entails.refl _)
-                            (sepExists_elim fun ok => ?_)
-                          let pushedTail : List Val :=
-                            [.int .w64 1#64, .int .w64 0#64, .bool ok, .int .w32 (rtVal.truncate 32)] ++ pPre
-                          have hTailLen : pushedTail.length + 1 = totalShift := by
-                            simp only [pushedTail, List.length_append, List.length_cons, List.length_nil,
-                              totalShift, hLenPre]
-                            omega
-                          have hUpd' : checkGprWriteUpdate cc st rs
-                              (LocMap.shift st.locMap (pushedTail.length + 1)) 0 = some lm1 := by
-                            rw [hTailLen]; exact hUpd
-                          have hRel := l1StepRel_of_gprWrite (tp := tp) (fs := fs) (tr := tr)
-                            (v := if ok then 0#64 else 1#64) (pushedTail := pushedTail) hUpd' hMatch hSpEq hTlsEq
-                          refine Entails.trans ?_ (hCont
-                            (arm64ApplyRegs (rb.writeReg64 rs (if ok then 0#64 else 1#64)) s)
-                            (.int .w64 (if ok then 0#64 else 1#64) :: (pushedTail ++ env)))
-                          refine Entails.trans
-                            (Q := l1Ctx arm64L0Machine .erased (effErased ∗ ctx) ∗
-                              (regsOwn (rb.writeReg64 rs (if ok then 0#64 else 1#64)) ∗
-                                tpidrOwn .discarded s.tpidrEl0 ∗
-                                PreservedMap.interp arm64L0Machine (fs.withSpOffset st.spOffset) st.savedMap s ∗
-                                retAddrRes arm64L0Machine cc (fs.withSpOffset st.spOffset) st.retState s) ∗
-                              kTail ok)
-                            (by dsimp only [FrameR]; sep_perm) ?_
-                          refine sepConj_mono_right _ (sepConj_mono hRel ?_)
-                          simp only [kTail, pushedTail, List.cons_append, List.nil_append]
-                          exact Entails.refl _
-  | _ => simp [checkMuslStxr32Insn] at hChk
 
 /-- Soundness of `checkMuslAtomGotPair` (adjacent `relaxableGotPairAt`). -/
 theorem checkMuslAtomGotPair_step
@@ -3801,12 +3252,67 @@ private theorem llscOr32_loop_reaches
   have hCode0 : ctx ⊢ ⌜pc0.toNat % 4 = 0⌝ ∗
       codeAt pc0 (leBytes32 (word32OfBytesLE atom.bytes off)) :=
     Entails.trans hCode (codeAtomLoaded_word_noReloc hOffAl (by omega) hNoRel0 hAlignAtom)
+  have hCode4 : ctx ⊢ ⌜(pc0 + 4#64).toNat % 4 = 0⌝ ∗
+      codeAt (pc0 + 4#64) (leBytes32 (word32OfBytesLE atom.bytes (off + 4))) := by
+    rw [← hPc4]
+    exact Entails.trans hCode (codeAtomLoaded_word_noReloc hOffAl4 (by omega) hNoRel4 hAlignAtom)
   have hCode8 : ctx ⊢ ⌜(pc0 + 8#64).toNat % 4 = 0⌝ ∗
       codeAt (pc0 + 8#64) (leBytes32 (word32OfBytesLE atom.bytes (off + 8))) := by
     rw [← hPc8]
     exact Entails.trans hCode (codeAtomLoaded_word_noReloc hOffAl8 (by omega) hNoRel8 hAlignAtom)
   have hTrOld : (old32.zeroExtend 64).truncate 32 = old32 := by
     apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [BitVec.truncate, BitVec.zeroExtend, hi]
+  refine Reaches.mono_pre (P' := ptsTo ea .full oldBs ∗ (ctx ∗ regsOwn rb)) (by sep_perm) ?_
+  refine Reaches_ptsTo_va_bound (by intro h; simp [h] at hLenOld) fun hVaEa => ?_
+  refine Reaches.mono_pre (P' := ctx ∗ regsOwn rb ∗ ptsTo ea .full oldBs) (by sep_perm) ?_
+  have hEaLt48 : ea.toNat < 2 ^ 48 := by
+    unfold Arm64.USER_VA_LIMIT at hVaEa; omega
+  have hLdxrEval : ∀ (rbCur : MachineRegs) (rb1 : MachineRegs),
+      rbCur.readReg64 (.gpr iRn) = ea →
+      rb1 = rbCur.writeReg64 (.gpr iRd) (old32.zeroExtend 64) →
+      ∀ (s : Arm64.State),
+        s.status = .Running → s.pc = pc0 → MachineRegs.ofState s = rbCur →
+        UserVaMappedMem s.mem →
+        s.mem.canRead ea oldBs.length = true → s.mem.readBytes ea oldBs.length = oldBs →
+        (∀ (i : Nat) (hi : i < oldBs.length), s.mem.read8 (ea + BitVec.ofNat 64 i) = oldBs[i]'hi) →
+        let s' := Arm64.execInstPure (.ldxr .W32 acq (.gpr iRn) (.gpr iRd)) s
+        s'.status = .Running ∧ s'.pc = pc0 + 4#64 ∧ MachineRegs.ofState s' = rb1 ∧
+        s'.mem = s.mem ∧ s'.tpidrEl0 = s.tpidrEl0 ∧ s'.brkStart = s.brkStart ∧
+        s'.brk = s.brk ∧ s'.physMemAvail = s.physMemAvail ∧ s'.fs = s.fs ∧
+        s'.trace = s.trace ∧ s'.sigActions = s.sigActions ∧ s'.sigAltStack = s.sigAltStack ∧
+        s'.sigMask = s.sigMask ∧ s'.sigPending = s.sigPending ∧ s'.exclFails = s.exclFails ∧
+        s'.exclMon = some ⟨ea, Arm64.MemWidth.W32.bytes⟩ := by
+    intro rbCur rb1 hRnC hrb1C s hrun hpc hrb _hva hcr hrd hr8
+    have hsp : Arm64.checkRegSPAligned s (.gpr iRn) = true := rfl
+    have hreadRn : s.readReg64 (.gpr iRn) = ea := by
+      rw [← MachineRegs.readReg64_ofState s (.gpr iRn), hrb, hRnC]
+    have huntag : s.untagDataAddr ea = ea := by
+      unfold Arm64.CpuState.untagDataAddr
+      have hmask : ea &&& 0x00ffffffffffffff#64 = ea := by
+        apply BitVec.eq_of_toNat_eq
+        simp only [BitVec.toNat_and, BitVec.toNat_ofNat]
+        change ea.toNat &&& (2 ^ 56 - 1) = ea.toNat
+        rw [Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt (by omega)]
+      cases s.tbi0 <;> cases ea.getLsbD 55 <;> simp [hmask]
+    have hcr4 : s.mem.canRead ea 4 = true := by simpa [hLenOld] using hcr
+    have hAlEa' : Arm64.MemWidth.W32.isAligned ea = true := hAlEa
+    have hread4 : s.mem.readSized .W32 false ea = old32.zeroExtend 64 := by
+      have h1 := mem_readSized_zero s.mem ea oldBs hr8 .W32 false (by rw [hLenOld]; exact Nat.le_refl _)
+      exact h1.trans hOldDec
+    have hexec : Arm64.execInstPure (.ldxr .W32 acq (.gpr iRn) (.gpr iRd)) s =
+        ((s.writeReg .W32 (.gpr iRd) (old32.zeroExtend 64)).setExclMon (some ⟨ea, 4⟩)).advancePC := by
+      simp only [Arm64.execInstPure, hsp, hreadRn, huntag, hAlEa', hcr4, Arm64.MemWidth.bytes,
+        Bool.not_true, Bool.false_eq_true, ↓reduceIte, hread4]
+    dsimp only
+    rw [hexec]
+    refine ⟨hrun, ?_, ?_,
+      rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · simp only [Arm64.CpuState.advancePC, Arm64.CpuState.setExclMon, Arm64.CpuState.writeReg,
+        Arm64.CpuState.writeReg64, hpc]
+    · rw [MachineRegs.ofState_advancePC]
+      change MachineRegs.ofState (s.writeReg .W32 (.gpr iRd) (old32.zeroExtend 64)) = rb1
+      rw [MachineRegs.ofState_writeReg, hrb,
+        writeReg_w32_eq_writeReg64_zeroExt, hTrOld, hrb1C]
   apply Reaches.intro_exclFuel
   intro k
   suffices hInd : ∀ (k : Nat) (rbCur : MachineRegs),
@@ -3841,17 +3347,15 @@ private theorem llscOr32_loop_reaches
           ((codeAt pc0 (leBytes32 (word32OfBytesLE atom.bytes off)) ∗
             regsOwn rbCur ∗ ptsTo ea .full oldBs) ∗ (ctx ∗ exclFuel 0)))
         (by sep_perm) (Reaches.pure_left fun hAl0 => ?_)
-      have hLd0 := Reaches.step_evalMemRead (onExit := onExit) (pc := pc0) (nextPc := pc0 + 4#64)
-        (addr := ea) (word := word32OfBytesLE atom.bytes off)
-        (inst := .ldxr .W32 acq (.gpr iRn) (.gpr iRd)) (rb := rbCur) (rb' := rb1)
-        (dq := .full) (bs := oldBs) (width := 4)
+      have hLd0 := Reaches.step_ldxr_mem_read_at (onExit := onExit) (pc := pc0) (nextPc := pc0 + 4#64)
+        (ea := ea) (word := word32OfBytesLE atom.bytes off)
+        (sz := .W32) (acq := acq) (rn := .gpr iRn) (rt := .gpr iRd) (rb := rbCur) (rb' := rb1)
+        (dq := .full) (bs := oldBs)
         hAl0 hDec0
-        (by change (true && MemWidth.W32.isAligned (rbCur.readReg64 (.gpr iRn))) = true; rw [hRn, hAlEa]; rfl)
-        (by change some (rbCur.readReg64 (.gpr iRn), 4) = some (ea, 4); rw [hRn])
-        hLenOld hFin0
+        (hLdxrEval rbCur rb1 hRn rfl)
       refine Reaches.bind (Reaches.frame (ctx ∗ exclFuel 0) hLd0) fun pc1 => ?_
       refine Reaches.mono_pre
-        (P' := ⌜pc1 = pc0 + 4#64⌝ ∗ (ctx ∗ regsOwn rb1 ∗ (ptsTo ea .full oldBs ∗ exclFuel 0)))
+        (P' := ⌜pc1 = pc0 + 4#64⌝ ∗ (ctx ∗ regsOwnExclAt rb1 ea MemWidth.W32.bytes ∗ (ptsTo ea .full oldBs ∗ exclFuel 0)))
         (by sep_perm) (Reaches.pure_left fun hPc1 => ?_)
       subst hPc1
       -- Step 2: `orr w_rd, op1, op2`
@@ -3868,11 +3372,23 @@ private theorem llscOr32_loop_reaches
         have hPc44 : (pc0 + 4#64) + 4#64 = pc0 + 8#64 := by rw [BitVec.add_assoc]; rfl
         rw [← hPc44]
         exact evalPureInstr?_orr_w32 (pc0 + 4#64) rb1 hOp hRb1Rd hRb1Rm
-      rw [← hPc4]
-      refine step_atom_pure_noReloc (ctx := ctx) (atom := atom) (pl := pl) (off := off + 4)
-        (inst := .logicalShift .W32 .ORR (.gpr iRd) op1 op2 .LSL 0) (rb := rb1) (rb' := rb2)
-        (nextPc := pc0 + 8#64) hCode hOffAl4 (by omega) hNoRel4 hAlignAtom hDec4
-        (by rw [hPc4]; exact hEv4) ?_
+      refine Reaches.mono_pre
+        (sepConj_mono_left _ (Entails.trans (Entails.of_eq (pers_dup ctx))
+          (sepConj_mono_left _ hCode4))) ?_
+      refine Reaches.mono_pre
+        (P' := ⌜(pc0 + 4#64).toNat % 4 = 0⌝ ∗
+          (codeAt (pc0 + 4#64) (leBytes32 (word32OfBytesLE atom.bytes (off + 4))) ∗
+            regsOwnExclAt rb1 ea MemWidth.W32.bytes ∗ (ctx ∗ ptsTo ea .full oldBs ∗ exclFuel 0)))
+        (by sep_perm) (Reaches.pure_left fun hAl4 => ?_)
+      refine Reaches.mono_pre (by sep_perm)
+        (Reaches.step_evalPure_exclAt_in_ctx (onExit := onExit) (pc := pc0 + 4#64) (nextPc := pc0 + 8#64)
+          (ea := ea) (sz := MemWidth.W32.bytes)
+          (ctx := codeAt (pc0 + 4#64) (leBytes32 (word32OfBytesLE atom.bytes (off + 4))))
+          (word := word32OfBytesLE atom.bytes (off + 4))
+          (inst := .logicalShift .W32 .ORR (.gpr iRd) op1 op2 .LSL 0) (rb := rb1) (rb' := rb2)
+          (Entails.refl _) hAl4 hDec4 hEv4 ?_)
+      refine Reaches.mono_pre
+        (P' := ctx ∗ regsOwnExclAt rb2 ea MemWidth.W32.bytes ∗ (ptsTo ea .full oldBs ∗ exclFuel 0)) (by sep_frame) ?_
       -- Step 3: `stxr .W32 rel rs rn rd` with `k = 0` (must succeed!)
       have hRb2Rn : rb2.readReg64 (.gpr iRn) = ea := by
         rw [readReg64_writeReg64_gpr_other rb1 h31Rd hRdRn.symm, hRb1Rn]
@@ -3887,7 +3403,7 @@ private theorem llscOr32_loop_reaches
       refine Reaches.mono_pre
         (P' := ⌜(pc0 + 8#64).toNat % 4 = 0⌝ ∗
           ((codeAt (pc0 + 8#64) (leBytes32 (word32OfBytesLE atom.bytes (off + 8))) ∗
-            (regsOwn rb2 ∗ ptsTo ea .full oldBs ∗ exclFuel 0)) ∗ ctx))
+            (regsOwnExclAt rb2 ea MemWidth.W32.bytes ∗ ptsTo ea .full oldBs ∗ exclFuel 0)) ∗ ctx))
         (by sep_perm) (Reaches.pure_left fun hAl8 => ?_)
       have hSt := Reaches.step_stxr_ptsTo (onExit := onExit) (pc := pc0 + 8#64) (ea := ea)
         (word := word32OfBytesLE atom.bytes (off + 8)) (sz := .W32) (rel := rel)
@@ -3954,17 +3470,15 @@ private theorem llscOr32_loop_reaches
           ((codeAt pc0 (leBytes32 (word32OfBytesLE atom.bytes off)) ∗
             regsOwn rbCur ∗ ptsTo ea .full oldBs) ∗ (ctx ∗ exclFuel (k' + 1))))
         (by sep_perm) (Reaches.pure_left fun hAl0 => ?_)
-      have hLd0 := Reaches.step_evalMemRead (onExit := onExit) (pc := pc0) (nextPc := pc0 + 4#64)
-        (addr := ea) (word := word32OfBytesLE atom.bytes off)
-        (inst := .ldxr .W32 acq (.gpr iRn) (.gpr iRd)) (rb := rbCur) (rb' := rb1)
-        (dq := .full) (bs := oldBs) (width := 4)
+      have hLd0 := Reaches.step_ldxr_mem_read_at (onExit := onExit) (pc := pc0) (nextPc := pc0 + 4#64)
+        (ea := ea) (word := word32OfBytesLE atom.bytes off)
+        (sz := .W32) (acq := acq) (rn := .gpr iRn) (rt := .gpr iRd) (rb := rbCur) (rb' := rb1)
+        (dq := .full) (bs := oldBs)
         hAl0 hDec0
-        (by change (true && MemWidth.W32.isAligned (rbCur.readReg64 (.gpr iRn))) = true; rw [hRn, hAlEa]; rfl)
-        (by change some (rbCur.readReg64 (.gpr iRn), 4) = some (ea, 4); rw [hRn])
-        hLenOld hFin0
+        (hLdxrEval rbCur rb1 hRn rfl)
       refine Reaches.bind (Reaches.frame (ctx ∗ exclFuel (k' + 1)) hLd0) fun pc1 => ?_
       refine Reaches.mono_pre
-        (P' := ⌜pc1 = pc0 + 4#64⌝ ∗ (ctx ∗ regsOwn rb1 ∗ (ptsTo ea .full oldBs ∗ exclFuel (k' + 1))))
+        (P' := ⌜pc1 = pc0 + 4#64⌝ ∗ (ctx ∗ regsOwnExclAt rb1 ea MemWidth.W32.bytes ∗ (ptsTo ea .full oldBs ∗ exclFuel (k' + 1))))
         (by sep_perm) (Reaches.pure_left fun hPc1 => ?_)
       subst hPc1
       -- Step 2: `orr w_rd, op1, op2`
@@ -3981,11 +3495,23 @@ private theorem llscOr32_loop_reaches
         have hPc44 : (pc0 + 4#64) + 4#64 = pc0 + 8#64 := by rw [BitVec.add_assoc]; rfl
         rw [← hPc44]
         exact evalPureInstr?_orr_w32 (pc0 + 4#64) rb1 hOp hRb1Rd hRb1Rm
-      rw [← hPc4]
-      refine step_atom_pure_noReloc (ctx := ctx) (atom := atom) (pl := pl) (off := off + 4)
-        (inst := .logicalShift .W32 .ORR (.gpr iRd) op1 op2 .LSL 0) (rb := rb1) (rb' := rb2)
-        (nextPc := pc0 + 8#64) hCode hOffAl4 (by omega) hNoRel4 hAlignAtom hDec4
-        (by rw [hPc4]; exact hEv4) ?_
+      refine Reaches.mono_pre
+        (sepConj_mono_left _ (Entails.trans (Entails.of_eq (pers_dup ctx))
+          (sepConj_mono_left _ hCode4))) ?_
+      refine Reaches.mono_pre
+        (P' := ⌜(pc0 + 4#64).toNat % 4 = 0⌝ ∗
+          (codeAt (pc0 + 4#64) (leBytes32 (word32OfBytesLE atom.bytes (off + 4))) ∗
+            regsOwnExclAt rb1 ea MemWidth.W32.bytes ∗ (ctx ∗ ptsTo ea .full oldBs ∗ exclFuel (k' + 1))))
+        (by sep_perm) (Reaches.pure_left fun hAl4 => ?_)
+      refine Reaches.mono_pre (by sep_perm)
+        (Reaches.step_evalPure_exclAt_in_ctx (onExit := onExit) (pc := pc0 + 4#64) (nextPc := pc0 + 8#64)
+          (ea := ea) (sz := MemWidth.W32.bytes)
+          (ctx := codeAt (pc0 + 4#64) (leBytes32 (word32OfBytesLE atom.bytes (off + 4))))
+          (word := word32OfBytesLE atom.bytes (off + 4))
+          (inst := .logicalShift .W32 .ORR (.gpr iRd) op1 op2 .LSL 0) (rb := rb1) (rb' := rb2)
+          (Entails.refl _) hAl4 hDec4 hEv4 ?_)
+      refine Reaches.mono_pre
+        (P' := ctx ∗ regsOwnExclAt rb2 ea MemWidth.W32.bytes ∗ (ptsTo ea .full oldBs ∗ exclFuel (k' + 1))) (by sep_frame) ?_
       -- Step 3: `stxr .W32 rel rs rn rd` with `k' + 1`
       have hRb2Rn : rb2.readReg64 (.gpr iRn) = ea := by
         rw [readReg64_writeReg64_gpr_other rb1 h31Rd hRdRn.symm, hRb1Rn]
@@ -4002,7 +3528,7 @@ private theorem llscOr32_loop_reaches
       refine Reaches.mono_pre
         (P' := ⌜(pc0 + 8#64).toNat % 4 = 0⌝ ∗
           ((codeAt (pc0 + 8#64) (leBytes32 (word32OfBytesLE atom.bytes (off + 8))) ∗
-            (regsOwn rb2 ∗ ptsTo ea .full oldBs ∗ exclFuel (k' + 1))) ∗ ctx))
+            (regsOwnExclAt rb2 ea MemWidth.W32.bytes ∗ ptsTo ea .full oldBs ∗ exclFuel (k' + 1))) ∗ ctx))
         (by sep_perm) (Reaches.pure_left fun hAl8 => ?_)
       have hSt := Reaches.step_stxr_ptsTo (onExit := onExit) (pc := pc0 + 8#64) (ea := ea)
         (word := word32OfBytesLE atom.bytes (off + 8)) (sz := .W32) (rel := rel)
@@ -4412,6 +3938,195 @@ theorem checkMuslLlscOr32Loop_step
               refine sepConj_mono ?_ (sepImp_mp _ _)
               exact pure_sepConj_intro_left ⟨hMatchS', hSpS', hTlsS'⟩
                 (Entails.of_eq (by sep_perm))
+
+/-- Soundness of the 4-instruction `DCZID_EL0` 64-byte-granule guard block
+    (`mrs x_rt, DCZID_EL0; and x_rt, x_rt, #0x1f; cmp x_rt, #0x4; b.ne bneOff`),
+    valid across both modeled `CacheLineSize` values (`.b64` falls through to `pc0 + 16#64`
+    with persistent `zvaGranuleOwn .b64`; `.b128` branches to `pc0 + 12#64 + bneOff` with
+    persistent `zvaGranuleOwn .b128`). -/
+theorem step_atom_dczid_guard_block
+    {atom : CodeAtom} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
+    {onExit : ProcessOutcome → Prop}
+    {off : Nat} {iRt : BitVec 5} {bneOff : BitVec 64}
+    {rb : MachineRegs} {R : SepProp} {post : BitVec 64 → SepProp}
+    (hLtRt : iRt.toNat < 31)
+    (hAlignAtom : Nat.max atom.align 4 % 4 = 0)
+    (hCode : ctx ⊢ CodeAtomLoaded atom pl)
+    (hOffAl : off % 4 = 0) (hOffBnd : off + 16 ≤ atom.bytes.length)
+    (hNoRel0 : relocSiteAt atom.relocs off = none)
+    (hNoRel4 : relocSiteAt atom.relocs (off + 4) = none)
+    (hNoRel8 : relocSiteAt atom.relocs (off + 8) = none)
+    (hNoRel12 : relocSiteAt atom.relocs (off + 12) = none)
+    (hDec0 : _root_.Arm64.decode (word32OfBytesLE atom.bytes off) =
+        some (.sysReg true 0x5807#15 (.gpr iRt)))
+    (hDec4 : _root_.Arm64.decode (word32OfBytesLE atom.bytes (off + 4)) =
+        some (.logicalImm .W64 .AND (.gpr iRt) (.gpr iRt) 0x1f#64))
+    (hDec8 : _root_.Arm64.decode (word32OfBytesLE atom.bytes (off + 8)) =
+        some (.addSubImm .W64 .SUBS .xzr (.gpr iRt) 4#12 false))
+    (hDec12 : _root_.Arm64.decode (word32OfBytesLE atom.bytes (off + 12)) =
+        some (.bCond .NE bneOff))
+    (hB64 : ∀ rb' : MachineRegs,
+      (∀ l : Arm64Loc, l ≠ Arm64Loc.x ⟨iRt.toNat, hLtRt⟩ →
+          l ≠ .flagN → l ≠ .flagZ → l ≠ .flagC → l ≠ .flagV →
+          Arm64Loc.readMachineRegs rb' l = Arm64Loc.readMachineRegs rb l) →
+      Reaches onExit ((pl.atomAddr atom.id + BitVec.ofNat 64 off) + 16#64)
+        (ctx ∗ zvaGranuleOwn .b64 ∗ regsOwn rb' ∗ R) post)
+    (hB128 : ∀ rb' : MachineRegs,
+      (∀ l : Arm64Loc, l ≠ Arm64Loc.x ⟨iRt.toNat, hLtRt⟩ →
+          l ≠ .flagN → l ≠ .flagZ → l ≠ .flagC → l ≠ .flagV →
+          Arm64Loc.readMachineRegs rb' l = Arm64Loc.readMachineRegs rb l) →
+      Reaches onExit ((pl.atomAddr atom.id + BitVec.ofNat 64 off) + 12#64 + bneOff)
+        (ctx ∗ zvaGranuleOwn .b128 ∗ regsOwn rb' ∗ R) post) :
+    Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
+      (ctx ∗ regsOwn rb ∗ R) post := by
+  let base := pl.atomAddr atom.id
+  let pc0 := base + BitVec.ofNat 64 off
+  have h31Rt : iRt ≠ 31#5 := by intro h; subst h; exact absurd hLtRt (by decide)
+  have hPc4 : base + BitVec.ofNat 64 (off + 4) = pc0 + 4#64 := by
+    dsimp only [pc0, base]; rw [BitVec.ofNat_add, BitVec.add_assoc]
+  have hPc8 : base + BitVec.ofNat 64 (off + 8) = pc0 + 8#64 := by
+    dsimp only [pc0, base]; rw [BitVec.ofNat_add, BitVec.add_assoc]
+  have hPc12 : base + BitVec.ofNat 64 (off + 12) = pc0 + 12#64 := by
+    dsimp only [pc0, base]; rw [BitVec.ofNat_add, BitVec.add_assoc]
+  have hPc44 : (pc0 + 4#64) + 4#64 = pc0 + 8#64 := by rw [BitVec.add_assoc]; rfl
+  have hPc84 : (pc0 + 8#64) + 4#64 = pc0 + 12#64 := by rw [BitVec.add_assoc]; rfl
+  have hPc124 : (pc0 + 12#64) + 4#64 = pc0 + 16#64 := by rw [BitVec.add_assoc]; rfl
+  have hOffAl4 : (off + 4) % 4 = 0 := by omega
+  have hOffAl8 : (off + 8) % 4 = 0 := by omega
+  have hOffAl12 : (off + 12) % 4 = 0 := by omega
+  have hCode0 : ctx ⊢ ⌜pc0.toNat % 4 = 0⌝ ∗
+      codeAt pc0 (leBytes32 (word32OfBytesLE atom.bytes off)) :=
+    Entails.trans hCode (codeAtomLoaded_word_noReloc hOffAl (by omega) hNoRel0 hAlignAtom)
+  have hReadOtherPstate : ∀ (rb0 : MachineRegs) (ps : Arm64.PState) (l : Arm64Loc),
+      l ≠ .flagN → l ≠ .flagZ → l ≠ .flagC → l ≠ .flagV →
+      Arm64Loc.readMachineRegs { rb0 with pstate := ps } l =
+        Arm64Loc.readMachineRegs rb0 l := by
+    intro rb0 ps l hN hZ hC hV
+    cases l with
+    | x _ | v _ | sp => rfl
+    | flagN => exact absurd rfl hN
+    | flagZ => exact absurd rfl hZ
+    | flagC => exact absurd rfl hC
+    | flagV => exact absurd rfl hV
+  -- Step 1 (`off+0`): `mrs x_rt, DCZID_EL0` mints `zvaGranuleOwn g` and writes `dczidVal g`.
+  refine Reaches.mono_pre
+    (sepConj_mono_left _ (Entails.trans (Entails.of_eq (pers_dup ctx))
+      (sepConj_mono_left _ hCode0))) ?_
+  refine Reaches.mono_pre
+    (P' := ⌜pc0.toNat % 4 = 0⌝ ∗
+      ((codeAt pc0 (leBytes32 (word32OfBytesLE atom.bytes off)) ∗ regsOwn rb) ∗ (ctx ∗ R)))
+    (by sep_perm) (Reaches.pure_left fun hAl0 => ?_)
+  refine Reaches.bind (Reaches.frame (ctx ∗ R)
+    (Reaches.step_mrs_dczid (onExit := onExit) (pc := pc0)
+      (word := word32OfBytesLE atom.bytes off) (rt := .gpr iRt) (rb := rb) hAl0 hDec0)) fun pc1 => ?_
+  refine Reaches.mono_pre
+    (P' := ⌜pc1 = pc0 + 4#64⌝ ∗
+      ((∃ₛ g : AsmCore.CacheLineSize, zvaGranuleOwn g ∗
+        regsOwn (rb.writeReg64 (.gpr iRt) (Arm64.dczidVal g))) ∗ (ctx ∗ R)))
+    (by sep_perm) (Reaches.pure_left fun hPc1 => ?_)
+  subst hPc1
+  rw [sepExists_sepConj_left]
+  refine Reaches.exists_left fun g => ?_
+  cases g with
+  | b64 =>
+      let rb1 := rb.writeReg64 (.gpr iRt) 4#64
+      have hRb1Rt : rb1.readReg64 (.gpr iRt) = 4#64 := by
+        dsimp only [rb1]; exact readReg64_writeReg64_gpr_same rb h31Rt 4#64
+      -- Step 2 (`off+4`): `and x_rt, x_rt, #0x1f` -> `x_rt = 4#64`
+      let rb2 := rb1.writeReg64 (.gpr iRt) 4#64
+      have hEv4 : evalPureInstr? (pc0 + 4#64) (.logicalImm .W64 .AND (.gpr iRt) (.gpr iRt) 0x1f#64) rb1 =
+          some (pc0 + 8#64, rb2) := by
+        rw [← hPc44]
+        change some ((pc0 + 4#64) + 4#64,
+          rb1.writeReg64 (.gpr iRt) (rb1.readReg64 (.gpr iRt) &&& 0x1f#64)) = some ((pc0 + 4#64) + 4#64, rb2)
+        rw [hRb1Rt]; rfl
+      rw [← hPc4]
+      refine Reaches.mono_pre (P' := ctx ∗ regsOwn rb1 ∗ (zvaGranuleOwn .b64 ∗ R)) (by sep_perm) ?_
+      refine step_atom_pure_noReloc (ctx := ctx) (atom := atom) (pl := pl) (off := off + 4)
+        (inst := .logicalImm .W64 .AND (.gpr iRt) (.gpr iRt) 0x1f#64) (rb := rb1) (rb' := rb2)
+        (nextPc := pc0 + 8#64) hCode hOffAl4 (by omega) hNoRel4 hAlignAtom hDec4
+        (by rw [hPc4]; exact hEv4) ?_
+      -- Step 3 (`off+8`): `cmp x_rt, #0x4` -> `Z = true`
+      have hRb2Rt : rb2.readReg64 (.gpr iRt) = 4#64 := by
+        dsimp only [rb2]; exact readReg64_writeReg64_gpr_same rb1 h31Rt 4#64
+      let ps3 : Arm64.PState := { n := false, z := true, c := true, v := false }
+      let rb3 : MachineRegs := { rb2 with pstate := ps3 }
+      have hEv8 : evalPureInstr? (pc0 + 8#64) (.addSubImm .W64 .SUBS .xzr (.gpr iRt) 4#12 false) rb2 =
+          some (pc0 + 12#64, rb3) := by
+        rw [← hPc84]
+        simp only [evalPureInstr?, evalAddSubImmPure, MachineRegs.readReg, hRb2Rt]
+        rfl
+      rw [← hPc8]
+      refine step_atom_pure_noReloc (ctx := ctx) (atom := atom) (pl := pl) (off := off + 8)
+        (inst := .addSubImm .W64 .SUBS .xzr (.gpr iRt) 4#12 false) (rb := rb2) (rb' := rb3)
+        (nextPc := pc0 + 12#64) hCode hOffAl8 (by omega) hNoRel8 hAlignAtom hDec8
+        (by rw [hPc8]; exact hEv8) ?_
+      -- Step 4 (`off+12`): `b.ne bneOff` -> NOT TAKEN (`Z = true`), falls through to `pc0 + 16#64`
+      have hEv12 : evalPureInstr? (pc0 + 12#64) (.bCond .NE bneOff) rb3 =
+          some (pc0 + 16#64, rb3) := by
+        rw [← hPc124]
+        simp only [evalPureInstr?, rb3, ps3, Arm64.ConditionHolds]
+        rfl
+      rw [← hPc12]
+      refine step_atom_pure_noReloc (ctx := ctx) (atom := atom) (pl := pl) (off := off + 12)
+        (inst := .bCond .NE bneOff) (rb := rb3) (rb' := rb3)
+        (nextPc := pc0 + 16#64) hCode hOffAl12 (by omega) hNoRel12 hAlignAtom hDec12
+        (by rw [hPc12]; exact hEv12) ?_
+      refine Reaches.mono_pre (P' := ctx ∗ zvaGranuleOwn .b64 ∗ regsOwn rb3 ∗ R) (by sep_perm) ?_
+      refine hB64 rb3 fun l hneRt hN hZ hC hV => ?_
+      calc Arm64Loc.readMachineRegs rb3 l
+          = Arm64Loc.readMachineRegs rb2 l := hReadOtherPstate rb2 ps3 l hN hZ hC hV
+        _ = Arm64Loc.readMachineRegs rb1 l := readMachineRegs_writeReg64_gpr_other rb1 hLtRt 4#64 hneRt
+        _ = Arm64Loc.readMachineRegs rb l := readMachineRegs_writeReg64_gpr_other rb hLtRt 4#64 hneRt
+  | b128 =>
+      let rb1 := rb.writeReg64 (.gpr iRt) 5#64
+      have hRb1Rt : rb1.readReg64 (.gpr iRt) = 5#64 := by
+        dsimp only [rb1]; exact readReg64_writeReg64_gpr_same rb h31Rt 5#64
+      -- Step 2 (`off+4`): `and x_rt, x_rt, #0x1f` -> `x_rt = 5#64`
+      let rb2 := rb1.writeReg64 (.gpr iRt) 5#64
+      have hEv4 : evalPureInstr? (pc0 + 4#64) (.logicalImm .W64 .AND (.gpr iRt) (.gpr iRt) 0x1f#64) rb1 =
+          some (pc0 + 8#64, rb2) := by
+        rw [← hPc44]
+        change some ((pc0 + 4#64) + 4#64,
+          rb1.writeReg64 (.gpr iRt) (rb1.readReg64 (.gpr iRt) &&& 0x1f#64)) = some ((pc0 + 4#64) + 4#64, rb2)
+        rw [hRb1Rt]; rfl
+      rw [← hPc4]
+      refine Reaches.mono_pre (P' := ctx ∗ regsOwn rb1 ∗ (zvaGranuleOwn .b128 ∗ R)) (by sep_perm) ?_
+      refine step_atom_pure_noReloc (ctx := ctx) (atom := atom) (pl := pl) (off := off + 4)
+        (inst := .logicalImm .W64 .AND (.gpr iRt) (.gpr iRt) 0x1f#64) (rb := rb1) (rb' := rb2)
+        (nextPc := pc0 + 8#64) hCode hOffAl4 (by omega) hNoRel4 hAlignAtom hDec4
+        (by rw [hPc4]; exact hEv4) ?_
+      -- Step 3 (`off+8`): `cmp x_rt, #0x4` -> `Z = false`
+      have hRb2Rt : rb2.readReg64 (.gpr iRt) = 5#64 := by
+        dsimp only [rb2]; exact readReg64_writeReg64_gpr_same rb1 h31Rt 5#64
+      let ps3 : Arm64.PState := { n := false, z := false, c := true, v := false }
+      let rb3 : MachineRegs := { rb2 with pstate := ps3 }
+      have hEv8 : evalPureInstr? (pc0 + 8#64) (.addSubImm .W64 .SUBS .xzr (.gpr iRt) 4#12 false) rb2 =
+          some (pc0 + 12#64, rb3) := by
+        rw [← hPc84]
+        simp only [evalPureInstr?, evalAddSubImmPure, MachineRegs.readReg, hRb2Rt]
+        rfl
+      rw [← hPc8]
+      refine step_atom_pure_noReloc (ctx := ctx) (atom := atom) (pl := pl) (off := off + 8)
+        (inst := .addSubImm .W64 .SUBS .xzr (.gpr iRt) 4#12 false) (rb := rb2) (rb' := rb3)
+        (nextPc := pc0 + 12#64) hCode hOffAl8 (by omega) hNoRel8 hAlignAtom hDec8
+        (by rw [hPc8]; exact hEv8) ?_
+      -- Step 4 (`off+12`): `b.ne bneOff` -> TAKEN (`Z = false`), jumps to `pc0 + 12#64 + bneOff`
+      have hEv12 : evalPureInstr? (pc0 + 12#64) (.bCond .NE bneOff) rb3 =
+          some (pc0 + 12#64 + bneOff, rb3) := by
+        simp only [evalPureInstr?, rb3, ps3, Arm64.ConditionHolds]
+        rfl
+      rw [← hPc12]
+      refine step_atom_pure_noReloc (ctx := ctx) (atom := atom) (pl := pl) (off := off + 12)
+        (inst := .bCond .NE bneOff) (rb := rb3) (rb' := rb3)
+        (nextPc := pc0 + 12#64 + bneOff) hCode hOffAl12 (by omega) hNoRel12 hAlignAtom hDec12
+        (by rw [hPc12]; exact hEv12) ?_
+      refine Reaches.mono_pre (P' := ctx ∗ zvaGranuleOwn .b128 ∗ regsOwn rb3 ∗ R) (by sep_perm) ?_
+      refine hB128 rb3 fun l hneRt hN hZ hC hV => ?_
+      calc Arm64Loc.readMachineRegs rb3 l
+          = Arm64Loc.readMachineRegs rb2 l := hReadOtherPstate rb2 ps3 l hN hZ hC hV
+        _ = Arm64Loc.readMachineRegs rb1 l := readMachineRegs_writeReg64_gpr_other rb1 hLtRt 5#64 hneRt
+        _ = Arm64Loc.readMachineRegs rb l := readMachineRegs_writeReg64_gpr_other rb hLtRt 5#64 hneRt
 
 end -- public section
 

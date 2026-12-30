@@ -9,15 +9,14 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64
 public import VerifiedLibraries.MuslRust.Proofs.Contracts
 public import VerifiedLibraries.MuslRust.Generated.MuslRustAtoms
-public import VerifiedLibraries.MuslRust.Proofs.Leaves.SyscallRet
-public import VerifiedLibraries.RustStd.Proofs.Builtins.Cas4Acq
-public import VerifiedLibraries.RustStd.Proofs.Builtins.Swp4Rel
-public import VerifiedLibraries.RustStd.Proofs.Rt.Cleanup
-public import VerifiedLibraries.RustStd.Proofs.Io.UnixStdout
 public import CaseStudies.Hashbrown.Proofs.Base
+import VerifiedLibraries.MuslRust.Proofs.Leaves.SyscallRet
+import VerifiedLibraries.RustStd.Proofs.Builtins.Cas4Acq
+import VerifiedLibraries.RustStd.Proofs.Builtins.Swp4Rel
+import VerifiedLibraries.RustStd.Proofs.Rt.Cleanup
+import VerifiedLibraries.RustStd.Proofs.Io.UnixStdout
 import VerifiedLibraries.RustStd.Proofs.Io.Stderr
 
 /-!
@@ -439,7 +438,8 @@ private theorem stderr_ref_write_all_param_ok {onExit : ProcessOutcome → Prop}
     (bs errBytes : List (BitVec 8))
     (hmax : bs.length ≤ MAX_RW_COUNT)
     (hpl : StderrPlacement pl)
-    (hctx : ctx ⊢ StderrCodeCtx pl) :
+    (hctx : ctx ⊢ StderrCodeCtx pl)
+    (hlse : ctx ⊢ VerifiedLibraries.RustStd.lseFlagGuard lseFlag) :
     AbiCallOk onExit (pl.symAddr stderrRefWriteAllSym) ctx
       (VerifiedLibraries.RustStd.stderrRefWriteAllParamSpec pl 32 selfRefPtr stderrPtr
         (pl.atomAddr stderrInstanceDataAtom.id) bufPtr tp tid
@@ -469,12 +469,12 @@ private theorem stderr_ref_write_all_param_ok {onExit : ProcessOutcome → Prop}
   have hcas4 : AbiCallOk onExit (pl'.symAddr "__aarch64_cas4_acq") ctx
       (VerifiedLibraries.RustStd.aarch64Cas4AcqSpec (pl'.symAddr "__aarch64_have_lse_atomics")
         dqLse lseFlag 0#32) :=
-    AbiCallOk.mono_ctx hcode_cas
+    AbiCallOk.mono_ctx (VerifiedLibraries.RustStd.ctx_with_lseFlagGuard hcode_cas hlse)
       (VerifiedLibraries.RustStd.aarch64_cas4_acq_sym_ok dqLse lseFlag 0#32 hpl.sym_cas4_acq)
   have hswp4 : AbiCallOk onExit (pl'.symAddr "__aarch64_swp4_rel") ctx
       (VerifiedLibraries.RustStd.aarch64Swp4RelSpec (pl'.symAddr "__aarch64_have_lse_atomics")
         dqLse lseFlag 1#32) :=
-    AbiCallOk.mono_ctx hcode_swp
+    AbiCallOk.mono_ctx (VerifiedLibraries.RustStd.ctx_with_lseFlagGuard hcode_swp hlse)
       (VerifiedLibraries.RustStd.aarch64_swp4_rel_sym_ok dqLse lseFlag 1#32 hpl.sym_swp4_rel)
   have hwrite := musl_write_stderr_sym_ok (onExit := onExit) dqBuf bs errBytes
     hpl hcode_w hcode_cp hcode_cpc hcode_ret
@@ -504,13 +504,14 @@ theorem stderr_ref_write_all_atom_ok {onExit : ProcessOutcome → Prop} {pl : Li
     (dqRef dqStd dqBuf dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
     (bs errBytes : List (BitVec 8))
     (hpl : StderrPlacement pl)
-    (hctx : ctx ⊢ StderrCodeCtx pl) :
+    (hctx : ctx ⊢ StderrCodeCtx pl)
+    (hlse : ctx ⊢ VerifiedLibraries.RustStd.lseFlagGuard lseFlag) :
     AbiCallOk onExit (pl.atomAddr stderrRefWriteAllAtom.id) ctx
       (stderrRefWriteAllSpec pl selfRefPtr stderrPtr bufPtr tp tid
         dqRef dqStd dqBuf dqTp dqTid dqLse lseFlag bs errBytes) := by
   by_cases hmax : bs.length ≤ MAX_RW_COUNT
   · have hok := stderr_ref_write_all_param_ok (onExit := onExit) selfRefPtr stderrPtr bufPtr tp tid
-      dqRef dqStd dqBuf dqTp dqTid dqLse lseFlag bs errBytes hmax hpl hctx
+      dqRef dqStd dqBuf dqTp dqTid dqLse lseFlag bs errBytes hmax hpl hctx hlse
     rw [hpl.sym_stderr_ref_write_all] at hok
     refine hok.conseq (Nat.le_refl 224) (fun rb => ?_) (fun _ rb' => ?_)
     · dsimp only [stderrRefWriteAllSpec, VerifiedLibraries.RustStd.stderrRefWriteAllParamSpec,
@@ -584,7 +585,8 @@ theorem stderr_write_all_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
     (dqStd dqBuf dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
     (bs errBytes : List (BitVec 8))
     (hpl : StderrPlacement pl)
-    (hctx : ctx ⊢ StderrCodeCtx pl) :
+    (hctx : ctx ⊢ StderrCodeCtx pl)
+    (hlse : ctx ⊢ VerifiedLibraries.RustStd.lseFlagGuard lseFlag) :
     AbiCallOk onExit (pl.atomAddr stderrWriteAllAtom.id) ctx
       (stderrWriteAllSpec pl stderrPtr bufPtr tp tid
         dqStd dqBuf dqTp dqTid dqLse lseFlag bs errBytes) := by
@@ -597,7 +599,7 @@ theorem stderr_write_all_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
       (stderrStream errBytes) (stderrStream (errBytes ++ bs))
       ⟨hpl.sym_stderr_write_all, hpl.ven_stderr_ref⟩ hcode
       (fun selfRefPtr => stderr_ref_write_all_param_ok (onExit := onExit) selfRefPtr stderrPtr bufPtr tp tid
-        .full dqStd dqBuf dqTp dqTid dqLse lseFlag bs errBytes hmax hpl hctx)
+        .full dqStd dqBuf dqTp dqTid dqLse lseFlag bs errBytes hmax hpl hctx hlse)
     rw [hpl.sym_stderr_write_all] at hok
     refine hok.conseq (Nat.le_refl 256) (fun rb => ?_) (fun _ rb' => ?_)
     · dsimp only [stderrWriteAllSpec, VerifiedLibraries.RustStd.stderrWriteAllParamSpec,
@@ -630,13 +632,14 @@ theorem stderr_write_all_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
     (dqStd dqBuf dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
     (bs errBytes : List (BitVec 8))
     (hpl : StderrPlacement pl)
-    (hctx : ctx ⊢ StderrCodeCtx pl) :
+    (hctx : ctx ⊢ StderrCodeCtx pl)
+    (hlse : ctx ⊢ VerifiedLibraries.RustStd.lseFlagGuard lseFlag) :
     AbiCallOk onExit (pl.symAddr stderrWriteAllSym) ctx
       (stderrWriteAllSpec pl stderrPtr bufPtr tp tid
         dqStd dqBuf dqTp dqTid dqLse lseFlag bs errBytes) := by
   rw [hpl.sym_stderr_write_all]
   exact stderr_write_all_atom_ok stderrPtr bufPtr tp tid
-    dqStd dqBuf dqTp dqTid dqLse lseFlag bs errBytes hpl hctx
+    dqStd dqBuf dqTp dqTid dqLse lseFlag bs errBytes hpl hctx hlse
 
 end CaseStudies.Hashbrown.Proofs.V2
 

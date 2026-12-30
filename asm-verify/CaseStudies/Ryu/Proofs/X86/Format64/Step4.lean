@@ -12,8 +12,6 @@ module
 public import CaseStudies.Ryu.Proofs.X86.Format64.Common
 public import CaseStudies.Ryu.Proofs.Math.D2DModel
 
-import CaseStudies.Ryu.Proofs.X86.Format64.Step3
-
 /-!
 # Step 4 (Shortest Decimal & Rounding) of `format64` (`CaseStudies.Ryu.Proofs.X86.Format64.Step4`)
 
@@ -298,7 +296,6 @@ private def genAfter1 (e10 : Int) (ab : Bool)
 
 public section
 
-set_option maxRecDepth 16384 in
 /-- Step 4 common path (`s.vmTz = false ∧ s.vrTz = false`, `blk 30..31, 37..43`):
     reaches `blk 49` with `(vr, removed, upReg)` yielding `d2dStep4 s (m2 % 2 == 0)`. -/
 theorem step4_common_correct {runCfg : X86.RunCfg} {pl : LinkPlacement} {ctx : X86.SepProp}
@@ -473,7 +470,6 @@ theorem step4_common_correct {runCfg : X86.RunCfg} {pl : LinkPlacement} {ctx : X
       (by rw [bvInsertBits_0_8_truncate8_pub]; cases decide (50 ≤ s.vr % 100) <;> rfl)
       ⟨by rw [hStep4], by rw [hStep4]⟩
 
-set_option maxRecDepth 32768 in
 /-- Step 4 general path (`s.vmTz = true ∨ s.vrTz = true`, `blk 32..36, 44..48`):
     reaches `blk 49` with `(vr, removed, upReg)` yielding `d2dStep4 s (m2 % 2 == 0)`. -/
 theorem step4_general_correct {runCfg : X86.RunCfg} {pl : LinkPlacement} {ctx : X86.SepProp}

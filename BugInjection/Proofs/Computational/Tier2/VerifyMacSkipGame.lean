@@ -228,7 +228,11 @@ private def vNorm8 : List FsPath :=
 private theorem initFsState_files_entries (dirs : List String)
     (files : List (String × Bytes)) :
     (initFsState { dirs := dirs, files := files }).entries =
-      (filesFold files (dirsFold dirs {})).entries := rfl
+      (filesFold files (dirsFold dirs {})).entries :=
+  congrArg Arm64.FsTree.entries (CryptoVerification.SignalSession.initFsState_tree { dirs := dirs, files := files })
+
+private theorem wf_setEntry {fs : FsState} (hwf : FsTreeWf fs.tree) (p : FsPath) (v : Option FsEntry) :
+    FsTreeWf (fs.setEntry p v).tree := hwf.setEntry p v
 
 private theorem setFile_entries_eq (fs : FsState) (hwf : FsTreeWf fs.tree) (p : String) (v : Option FsEntry) :
     (fs.setFile p v).entries (normalizePath p) = v := by
@@ -247,7 +251,7 @@ private theorem foldl_setEntry_entries_ne (prefs : List FsPath)
   | cons hd tl ih =>
       have hne : np ≠ hd := fun h => hnot (by simp [h])
       have htl : np ∉ tl := fun h => hnot (List.mem_cons_of_mem hd h)
-      rw [List.foldl_cons, ih _ (hwf.setEntry hd v) htl, hwf.state_entries_setEntry]; simp [hne]
+      rw [List.foldl_cons, ih (fs.setEntry hd v) (wf_setEntry hwf hd v) htl, hwf.state_entries_setEntry]; simp [hne]
 
 private def vNorm8Lit : List FsPath :=
   [["identities", partyAddressName .B], ["sessions", addrBText],
@@ -370,12 +374,14 @@ private theorem filesFold_valid8_at_valid (fs0 : FsState) (hwf : FsTreeWf fs0.tr
   | cons hd tl ih =>
       rcases hd with ⟨hp0, bs0⟩
       have hhd : hp0 ∈ vPaths8 := hfiles (hp0, bs0) List.mem_cons_self
-      have hwf1 : FsTreeWf (((FsPath.nonEmptyPrefixes (normalizePath hp0)).dropLast.foldl
-          (fun acc pref => acc.setEntry pref (some .dir)) fs0)).tree := hwf.foldl_dir _
+      let fsAnc := (FsPath.nonEmptyPrefixes (normalizePath hp0)).dropLast.foldl
+        (fun acc pref => acc.setEntry pref (some .dir)) fs0
+      have hwf1 : FsTreeWf fsAnc.tree := hwf.foldl_dir _
       unfold filesFold at ih ⊢
       rw [List.foldl_cons]
       simp only [validPaths8_not_empty hhd, Bool.false_eq_true, ↓reduceIte]
-      rw [ih _ (hwf1.setEntry _ _) (fun f hf => hfiles f (List.mem_cons_of_mem _ hf)),
+      rw [ih (fsAnc.setEntry (normalizePath hp0) (some (.file bs0)))
+          (wf_setEntry hwf1 _ _) (fun f hf => hfiles f (List.mem_cons_of_mem _ hf)),
         List.reverse_cons, List.find?_append]
       cases tl.reverse.find? (fun e => e.1 == p) with
       | some e => rfl
@@ -395,8 +401,8 @@ private theorem filesOf_at {files : FList}
   unfold filesOf fsView
   simp only [validPaths8_not_stdio hp, ↓reduceIte, FsState.files, FsState.getEntry,
     Arm64.FsTree.getEntry, validPaths8_not_empty hp, Bool.false_eq_true]
-  change (match (filesFold files (dirsFold [] {})).entries (normalizePath p) with
-    | some (.file bs) => some bs | _ => none) = _
+  rw [show (initFsState { files := files }).kernel.tree.entries =
+      (filesFold files (dirsFold [] {})).entries from initFsState_files_entries [] files]
   rw [filesFold_valid8_at_valid _ (FsTreeWf.base.dirsFold []) files hfiles hp,
     dirsFold_empty_entries_valid8 (Or.inl rfl) hp]
   cases files.reverse.find? (fun e => e.1 == p) <;> rfl
@@ -481,7 +487,7 @@ private theorem foldl_setEntry_dir_not_file (prefs : List FsPath) (np : FsPath)
   induction prefs generalizing fs with
   | nil => exact h
   | cons hd _ ih =>
-      refine fun bs => ih _ (hwf.setEntry hd (some .dir)) (fun bs' h' => ?_) bs
+      refine fun bs => ih (fs.setEntry hd (some .dir)) (wf_setEntry hwf hd (some .dir)) (fun bs' h' => ?_) bs
       rw [hwf.state_entries_setEntry] at h'; split_ifs at h'
       · cases h'
       · exact h bs' h'
@@ -496,7 +502,7 @@ private theorem foldl_setEntry_dir_eq (prefs : List FsPath) (fs : FsState) (hwf 
         rw [hwf.state_entries_setEntry]; split_ifs with hx
         · rw [hx, h pr List.mem_cons_self]
         · rfl
-      rw [List.foldl_cons, ih _ (hwf.setEntry pr (some .dir))
+      rw [List.foldl_cons, ih (fs.setEntry pr (some .dir)) (wf_setEntry hwf pr (some .dir))
         (fun pr' hpr' => by rw [ha_eq]; exact h pr' (List.mem_cons_of_mem pr hpr')), ha_eq]
 
 private theorem filesOf_not_norm {files : FList} (hfiles : ∀ f ∈ files, f.1 ∈ vPaths8)
@@ -519,9 +525,11 @@ private theorem filesOf_not_norm {files : FList} (hfiles : ∀ f ∈ files, f.1 
             unfold filesFold at ih ⊢
             rw [List.foldl_cons]
             simp only [validPaths8_not_empty hhd, Bool.false_eq_true, ↓reduceIte]
-            have hwf1 : FsTreeWf (((FsPath.nonEmptyPrefixes (normalizePath hd.1)).dropLast.foldl
-                (fun acc pref => acc.setEntry pref (some .dir)) fs)).tree := hwf.foldl_dir _
-            refine ih _ (hwf1.setEntry _ _) (fun f hf => hl f (List.mem_cons_of_mem _ hf)) fun bs hEq => ?_
+            let fsAnc := (FsPath.nonEmptyPrefixes (normalizePath hd.1)).dropLast.foldl
+              (fun acc pref => acc.setEntry pref (some .dir)) fs
+            have hwf1 : FsTreeWf fsAnc.tree := hwf.foldl_dir _
+            refine ih (fsAnc.setEntry (normalizePath hd.1) (some (.file hd.2)))
+              (wf_setEntry hwf1 _ _) (fun f hf => hl f (List.mem_cons_of_mem _ hf)) fun bs hEq => ?_
             rw [hwf1.state_entries_setEntry] at hEq
             split_ifs at hEq with hnorm
             · exact hnot (List.mem_map.mpr ⟨hd.1, hhd, hnorm.symm⟩)
@@ -530,8 +538,9 @@ private theorem filesOf_not_norm {files : FList} (hfiles : ∀ f ∈ files, f.1 
         cases hp' : normalizePath p with
         | nil => simp [hp'] at hemp
         | cons _ _ => rw [hp'] at h; change none = _ at h; cases h
-      change (match (filesFold files (dirsFold [] {})).entries (normalizePath p) with
-        | some (.file bs) => some bs | _ => none) = none
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      rw [show (initFsState { files := files }).kernel.tree.entries =
+          (filesFold files (dirsFold [] {})).entries from initFsState_files_entries [] files]
       cases hent : (filesFold files (dirsFold [] {})).entries (normalizePath p) with
       | none => rfl
       | some e => cases e with | file bs => exact (h0 bs hent).elim | _ => rfl
@@ -626,12 +635,11 @@ private theorem initFsState_valid8_files_outside {ds : List String}
           intro fs hwf hl ha hfs_dir
           have hhd := hl hd List.mem_cons_self
           have hprefs := fun pr hpr => hfs_dir pr (ha hd List.mem_cons_self pr hpr)
-          have hwf_dir : FsTreeWf (((FsPath.nonEmptyPrefixes (normalizePath hd.1)).dropLast).foldl
-              (fun acc pref => acc.setEntry pref (some .dir)) fs).tree := hwf.foldl_dir _
-          let fs1 : FsState :=
-            (((FsPath.nonEmptyPrefixes (normalizePath hd.1)).dropLast).foldl
-              (fun acc pref => acc.setEntry pref (some .dir)) fs).setFile hd.1 (some (.file hd.2))
-          have hwf1 : FsTreeWf fs1.tree := hwf_dir.setEntry _ _
+          let fsAnc := ((FsPath.nonEmptyPrefixes (normalizePath hd.1)).dropLast).foldl
+            (fun acc pref => acc.setEntry pref (some .dir)) fs
+          have hwf_dir : FsTreeWf fsAnc.tree := hwf.foldl_dir _
+          let fs1 : FsState := fsAnc.setFile hd.1 (some (.file hd.2))
+          have hwf1 : FsTreeWf fs1.tree := wf_setEntry hwf_dir _ _
           have hadd_p : fs1.entries (normalizePath p) = fs.entries (normalizePath p) := by
             dsimp only [fs1]
             rw [setFile_entries_ne _ hwf_dir _ (fun h => hnot (List.mem_map.mpr ⟨hd.1, hhd, h.symm⟩)),

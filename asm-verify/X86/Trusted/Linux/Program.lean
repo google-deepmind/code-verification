@@ -30,8 +30,9 @@ namespace X86
 abbrev Program := CpuProgram AsmCore.LinuxOsState AsmCore.LinuxVmMeta
 
 /-- Hook-free `Program` executing `SYSCALL` via relation `svc`. -/
-def Program.pureWithSvc (svc : Syscall.SyscallRel) : Program :=
-  CpuProgram.ofSvc svc
+def Program.pureWithSvc (svc : Syscall.SyscallRel)
+    (threading : ThreadingMode := .singleThread) : Program :=
+  CpuProgram.ofSvc svc threading
 
 /-- Hook-free `Program` trapping on every `SYSCALL`. -/
 def Program.noSyscalls : Program := Program.pureWithSvc (SvcRel.ofFn X86.noSyscalls)
@@ -53,10 +54,11 @@ def Program.alloc : Program := Program.pureWithSvc Syscall.alloc
 def Program.allocRand : Program := Program.pureWithSvc Syscall.allocRand
 
 /-- Default hook-free `Program` running the full modeled Linux x86-64 syscall table
-    (`Syscall.standard`). -/
-abbrev Program.pureMem : Program := Program.pureWithSvc Syscall.standard
+    (`Syscall.standard`) with native multi-threaded Linux syscalls (`clone`, `futex`, `exit`,
+    `exit_group`, `gettid`, `set_tid_address`, `sched_yield`) enabled. -/
+abbrev Program.pureMem : Program := Program.pureWithSvc Syscall.standard (threading := .multiThread)
 
 /-- Alias for `Program.pureMem`. -/
-def Program.linux : Program := CpuProgram.ofSvc Syscall.standard
+def Program.linux : Program := Program.pureWithSvc Syscall.standard (threading := .multiThread)
 
 end X86

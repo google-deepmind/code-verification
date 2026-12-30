@@ -17,7 +17,6 @@ public import VerifiedLibraries.Libcxx.Proofs.Pure.StableSort
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.StableSortDefs
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.StableSortInplaceMergeCommon
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.StableSortInplaceMergeRotate
-import ProofLib.Arm64.IPM
 
 /-!
 # Binary-Search Split (`B9..B21`, `B93`) for `std::__1::__inplace_merge<Movable64Sp3*>`

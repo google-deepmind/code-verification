@@ -10,15 +10,15 @@ limitations under the License.
 module
 
 public import ProofLib.X86.ABI.Contract
-public import ProofLib.X86.Lowering.Cert
 public import VerifiedLibraries.MallocngX86.Proofs.Spec
 public import VerifiedLibraries.MallocngX86.Proofs.HeapInv
-public import VerifiedLibraries.MallocngX86.Proofs.PosixMemalign
-public import VerifiedLibraries.MallocngX86.Proofs.GetMeta
 
+import ProofLib.X86.Lowering.Cert
 import ProofLib.X86.Program.Tiers
 import ProofLib.X86.Sep.Tactics
 import ProofLib.Core.V4.Tactics.ErasedStep
+import VerifiedLibraries.MallocngX86.Proofs.PosixMemalign
+import VerifiedLibraries.MallocngX86.Proofs.GetMeta
 import VerifiedLibraries.MallocngX86.Proofs.HeapOps
 import VerifiedLibraries.MallocngX86.Proofs.Leaves
 import VerifiedLibraries.MallocngX86.Proofs.V5Helpers
@@ -280,7 +280,6 @@ private theorem aa_sext_idx1 {idx : Nat} (hidx : idx < 32) :
 
 /-! ## 3. Isolated MidProg Block Proofs for `aligned_allocCert` -/
 
-set_option maxRecDepth 2000 in
 /-- Entry blocks `B0 -> B1 -> B2 -> B3 -> B5` (`align ∈ {1,2,4,8,16}`, `__malloc_replaced == 0`,
     delegates to `__libc_malloc_impl(len)` -> `B6`). -/
 private theorem alignedAlloc_entry_wp
@@ -392,7 +391,6 @@ private theorem aa_sc_addr_add0 (scAddr : BitVec 64) (sc : Nat) (hSc : sc < 48) 
   rw [Nat.mod_eq_of_lt (by omega : sc < 2 ^ 32), Nat.mod_eq_of_lt (by omega : sc < 2 ^ 64),
       show (1 : Nat) % 2 ^ 64 = 1 from rfl, Nat.shiftLeft_eq]; omega
 
-set_option maxRecDepth 2000 in
 /-- Blocks `B6 -> B8 -> B13 -> B15 -> B17 -> B19 -> B21 -> B23 -> {B24 -> B26 | B31} -> B33`
     (`get_meta(p)` for `aligned_allocCert`). -/
 private theorem alignedAlloc_blk6_wp
@@ -642,7 +640,7 @@ private theorem alignedAlloc_blk6_wp
   prog_steps
   simp only [beq_self_eq_true, ↓reduceIte]
   -- B23: sc load
-  prog_enter
+  prog_steps_block 1
   repeat prog_pure
   refine X86.Entails.trans (by sep_perm :
     _ ⊢ (X86.ptsTo (gMeta + 32#64) .full (AsmCore.leBytes64 flV) ∗
@@ -788,7 +786,6 @@ private theorem alignedAlloc_blk6_wp
       List.getD, List.getElem?_cons_zero, Option.getD_some, ↓reduceDIte, hMmapMask, ↓reduceIte]
     exact X86.Entails.trans (by sep_perm) hBlk33
 
-set_option maxRecDepth 2000 in
 /-- Blocks `B33 -> {B45 -> B46 | B34 -> B43 -> {B46 | B44}} -> B47 -> B36`
     (`get_stride(g)`, `end = storage + (idx+1)*stride - 4`, `adj = (-p) & 15 = 0`). -/
 private theorem alignedAlloc_blk33_wp
@@ -860,7 +857,7 @@ private theorem alignedAlloc_blk33_wp
         [.int .w64 p, .int .w64 (BitVec.ofNat 64 stride), .int .w64 gMeta,
          .int .w64 16#64, .int .w64 lenBv, .int .w64 (BitVec.ofNat 64 idx),
          .int .w64 (BitVec.ofNat 64 idx), .int .w64 (BitVec.zeroExtend 64 ibByte)] := by
-    prog_enter
+    prog_steps_block 1
     repeat prog_pure
     refine X86.Entails.trans (by sep_perm :
       _ ⊢ (X86.ptsTo (gMeta + 16#64) .full (AsmCore.leBytes64 gAddr) ∗
@@ -900,7 +897,7 @@ private theorem alignedAlloc_blk33_wp
     refine wpOps_load_u8_w8 rfl ?_
     prog_steps_block 2
     rw [hIbIdx]
-    prog_enter
+    prog_steps_block 1
     repeat prog_pure
     refine X86.Entails.trans (by sep_perm :
       _ ⊢ (X86.ptsTo (gMeta + 32#64) .full (AsmCore.leBytes64 flV) ∗
@@ -1019,7 +1016,7 @@ private theorem alignedAlloc_blk33_wp
         apply beq_false_of_ne; intro hEq; have hN := congrArg BitVec.toNat hEq
         simp only [BitVec.toNat_ofNat] at hN; omega
       simp only [L2.cmpPredInvert, evalCmpPred, W.bits, bne, hNeLast, Bool.not_false, ↓reduceIte]
-      prog_enter
+      prog_steps_block 1
       repeat prog_pure
       refine wpOps_load_u64_lo16 rfl ?_
       repeat prog_pure
@@ -1055,7 +1052,18 @@ private theorem alignedAlloc_blk33_wp
                (AsmCore.leBytes16 (BitVec.ofNat 16 (Pure.sizeClassUnits sc))))) ?_
       exact X86.Entails.trans (X86.sepConj_elim_left _ _) hB47
 
-set_option maxRecDepth 2000 in
+private theorem aa_sub5_add1 (a : BitVec 64) :
+    a - 5#64 + BitVec.ofNat 64 1 = a + 0xfffffffffffffffc#64 := by
+  bv_omega
+
+private theorem aa_sub5_eq_add (a : BitVec 64) :
+    a - 5#64 = a + 0xfffffffffffffffb#64 := by
+  bv_omega
+
+private theorem aa_addr5_of_sub {slotEnd p x : BitVec 64} (h : slotEnd - p = x + 5#64) :
+    p + x = slotEnd + 0xfffffffffffffffb#64 := by
+  bv_omega
+
 /-- Blocks `B36 -> {B39 | B37 -> {B40 | B38} -> B39} -> B29` (`adj == 0` idempotent
     `set_size(p, end, len)` returning `p`). -/
 private theorem alignedAlloc_blk36_wp
@@ -1191,8 +1199,8 @@ private theorem alignedAlloc_blk36_wp
            X86.ptsTo (slotEnd + 0xfffffffffffffffc#64) .full (AsmCore.leBytes32 v)) := by
         intro v
         have hAdd1 : slotEnd - 5#64 + BitVec.ofNat 64 ([0#8] : List (BitVec 8)).length = slotEnd + 0xfffffffffffffffc#64 := by
-          simp only [List.length_singleton]; bv_omega
-        have hSub5 : slotEnd - 5#64 = slotEnd + 0xfffffffffffffffb#64 := by bv_omega
+          simp only [List.length_singleton]; exact aa_sub5_add1 slotEnd
+        have hSub5 : slotEnd - 5#64 = slotEnd + 0xfffffffffffffffb#64 := aa_sub5_eq_add slotEnd
         rw [X86.ptsTo_append (by simp [AsmCore.leBytes32]), hAdd1, hSub5]
       by_cases hEq5 : remSlack = 5
       · subst hEq5
@@ -1203,8 +1211,8 @@ private theorem alignedAlloc_blk36_wp
             show ¬(5 ≤ 4) by decide, show (5 == 5) = true from rfl, ↓reduceIte]
           exact hSplit5 5#32
         have hAddr5 : p + BitVec.ofNat 64 len = slotEnd + 0xfffffffffffffffb#64 := by
-          have hEq : slotEnd = p + BitVec.ofNat 64 (len + 5) := by rw [← hEndSubP]; bv_omega
-          rw [hEq, BitVec.ofNat_add]; generalize BitVec.ofNat 64 len = x; bv_omega
+          rw [BitVec.ofNat_add] at hEndSubP
+          exact aa_addr5_of_sub hEndSubP
         rw [hSufUnfold] at hPost ⊢
         prog_enter
         repeat prog_pure

@@ -15,7 +15,7 @@ Copy-pasteable V1 recipes for proving compiled AArch64 `CodeAtom`s with `ProofLi
 | An already-verified `-O1`/reference atom to transfer to `-O3` or a monomorphized clone | [Recipe 5](#recipe-5-cross-optimization-and-clone-equivalence-transfer-autoequiv) |
 | A large switch or multi-arm dispatcher (`≥ 25` blocks / `≥ 150` insns) | [Recipe 6](#recipe-6-splitting-large-dispatchers-across-parallel-arm-modules---split-arms) |
 
-> **Preflight (`< 100 ms`):** Run `.agents/skills/lean-ide/lean-ide doctor --build` before starting a proof. Never abandon VDec over a missing binary; `arm64-decompile` lives at `tools/target/release/arm64-decompile` (`tools/Cargo.toml`) and builds in ~20 s. Pair VDec proofs with `bv_solve`/`bv_smt`, `slice_smt`, and `limb_smt` ([`ProofLib/Arm64/BV/README.md`](../BV/README.md)), plus the deterministic solvers in `ProofLib/Solvers/` (`list_solve`, `nat_ring`, `nat_divmod`, `cond_solve`, `enc_cursor_solve`).
+> **Preflight:** Build `arm64-decompile` via `cargo build --release --locked --manifest-path tools/Cargo.toml --bin arm64-decompile` (~20 s). Pair VDec proofs with `bv_solve`/`bv_smt`, `slice_smt`, and `limb_smt` ([`ProofLib/Arm64/BV/README.md`](../BV/README.md)), plus the deterministic solvers in `ProofLib/Solvers/` (`list_solve`, `nat_ring`, `nat_divmod`, `cond_solve`, `enc_cursor_solve`).
 
 ---
 
@@ -324,13 +324,10 @@ theorem myLoop_licm_refines (callees : CalleeEnv) (cfg c : BitVec 64) (dq : Dfra
 
 ## Recipe 6: Splitting Large Dispatchers Across Parallel Arm Modules (`--split-arms`)
 
-Never pack a large switch or cascaded-branch dispatcher (`≥ 25` basic blocks or `≥ 150` instructions) into a single multi-thousand-line proof file. First inspect its disassembly with `arm64-dev disasm`, then generate independent per-arm `module` scaffolds with `arm64-decompile --split-arms`:
+Never pack a large switch or cascaded-branch dispatcher (`≥ 25` basic blocks or `≥ 150` instructions) into a single multi-thousand-line proof file. Generate independent per-arm `module` scaffolds with `arm64-decompile --split-arms`:
 
 ```bash
-# 1. Inspect disassembly, offsets, and relocations:
-.agents/skills/lean-ide/arm64-dev disasm MyPkg/Generated/WidgetAtoms.lean dispatch_tag
-
-# 2. Emit sharded *Decomp.lean plus parallel arm proof modules (Common + Arm0..ArmK + Dispatch):
+# Emit sharded *Decomp.lean plus parallel arm proof modules (Common + Arm0..ArmK + Dispatch):
 ./tools/target/release/arm64-decompile \
   --atoms MyPkg/Generated/WidgetAtoms.lean \
   --atom dispatch_tag \
@@ -341,7 +338,7 @@ Never pack a large switch or cascaded-branch dispatcher (`≥ 25` basic blocks o
   --max-arms 8
 ```
 
-This writes `Common.lean` (shared state & postcondition types), `Arm0.lean`..`Arm{K-1}.lean` (disjoint `module` leaves, each privately importing `DispatchTagDecomp` and proving one balanced arm group in `~300–600` LOC), and `Dispatch.lean` (thin glue composing all arms). Assign each `Arm<k>.lean` to an independent worker using `.agents/skills/lean-ide/lean-ide check <ArmK.lean> --decl <fn>_arm<k>_ok`, then clean up any linter warnings in one pass with `.agents/skills/lean-ide/lean-ide fix <ArmK.lean>`.
+This writes `Common.lean` (shared state & postcondition types), `Arm0.lean`..`Arm{K-1}.lean` (disjoint `module` leaves, each privately importing `DispatchTagDecomp` and proving one balanced arm group in `~300–600` LOC), and `Dispatch.lean` (thin glue composing all arms). Each `Arm<k>.lean` can then be proved and built independently with `lake build`.
 
 ---
 

@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import AsmCore.Syscalls.Include.Abi
+public import AsmCore.Syscalls.Include.Numbers
 public import AsmCore.Syscalls.Fs.Path
 public import AsmCore.Syscalls.Fs.Stat
 public import Arm64.Trusted.Linux.Program
@@ -94,8 +95,9 @@ abbrev arm64Abi : AsmCore.SyscallAbi where
   oLargefile  := O_LARGEFILE_W32.zeroExtend 64
   encodeStat    := encodeLinuxStat
   encodeDevStat := AsmCore.encodeGenericDevStat
-  minSigStkSz   := BitVec.ofNat 64 MINSIGSTKSZ
-  uapiSaFlags := UAPI_SA_FLAGS
+  minSigStkSz      := BitVec.ofNat 64 MINSIGSTKSZ
+  uapiSaFlags      := UAPI_SA_FLAGS
+  epollEventLayout := .natural16
 
 /-- Extract Linux AArch64 syscall arguments (`X0..X5` and `SP`) from `s : State`. -/
 abbrev arm64Args (s : State) : AsmCore.SyscallArgs where
@@ -117,6 +119,19 @@ abbrev applySyscallResult (s : State) (r : AsmCore.SyscallResult) : State :=
     mem    := r.mem
     os     := r.os
     status := match r.status with | .Running => s.status | st => st }
+
+/-- Lift a deterministic ISA-neutral `AsmCore.SyscallHandler` to `State → State`. -/
+abbrev liftHandler (h : AsmCore.SyscallHandler) (s : State) : State :=
+  applySyscallResult s (h arm64Abi (arm64Args s) s.mem s.os)
+
+/-- Lift a relational ISA-neutral `AsmCore.SyscallHandlerRel` to `State → State → Prop`. -/
+abbrev liftRel (h : AsmCore.SyscallHandlerRel) (s s' : State) : Prop :=
+  h arm64Abi (arm64Args s) s.mem s.os (fun r => s' = applySyscallResult s r)
+
+/-- Lift an ISA-neutral `(nr, SyscallHandlerRel)` table into an AArch64 `(nr, SyscallRel)` table. -/
+abbrev liftTable (table : List (BitVec 64 × AsmCore.SyscallHandlerRel)) :
+    List (BitVec 64 × SvcRel LinuxOsState LinuxVmMeta) :=
+  table.map fun (nr, h) => (nr, liftRel h)
 
 namespace Syscall
 

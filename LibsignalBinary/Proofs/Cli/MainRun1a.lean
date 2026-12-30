@@ -14,6 +14,7 @@ public import ProofLib.Arm64.V5
 public import GeneratedLean.CliAtoms -- proof-setup: allow-public-import
 public import GeneratedLean.VDec.CliV5MainRunDecompShards.Meta -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.HrmSpecs -- proof-setup: allow-public-import
+import ProofLib.Arm64.V4.Arm64ShallowBridges
 import GeneratedLean.VDec.CliV5MainRunDecomp
 
 /-!

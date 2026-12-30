@@ -135,7 +135,7 @@ abbrev bug16StoreSessionPollAtom :=
   0#8 ∉ fullPath ∧ valBytes.length ≤ FS_SAFE_MAX_FILESIZE ∧
   ValidRelFilePath (cStringOfBytes fullPath) ∧
   (∀ e, tree.entries norm = some e → e.kind = .regFile) ∧
-  fsResolveParentTarget? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+  fsResolveParentTarget? (resolveAtPath (FsState.ofTree tree) AT_FDCWD_W32
     (cStringOfBytes fullPath) (followLast := true)) =
     some (some (parentDir norm), some norm, tree.lookupName norm) ∧
   (if (tree.lookupName norm).isSome then fsTreePathHasMode tree norm S_IWUSR

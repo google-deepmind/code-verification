@@ -87,7 +87,8 @@ theorem mmap_anon_rw_vma_at_atom_ok (vg : VaGranularity) (onExit : ProcessOutcom
       let pgLen := Arm64.pageAlignUp rb.x1.toNat
       ⌜MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % PAGE_SIZE = 0 ∧
         base.toNat + pgLen ≤ USER_VA_LIMIT⌝ ∗
-      ptsToUninit base pgLen ∗ anonRange base pgLen ∗ vmaTokenAt vg base pgLen)
+      ptsToUninit base pgLen ∗ anonRange base pgLen ∗
+      mappedPageRange (base.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE) ∗ vmaTokenAt vg base pgLen)
     3#32 hsym_ret hven_ret (Nat.le_refl _)
     (fun _ => by dsimp only [mmapAnonRwVmaSpecAt]; exact Entails.refl _)
     (fun _ ⟨hx0, _, hmax, hprot, hflg, hfd, hoff⟩ =>
@@ -138,7 +139,7 @@ theorem mmap_anon_rw_at_atom_ok (vg : VaGranularity) (onExit : ProcessOutcome �
         ⟨h0, h1, Nat.le_trans h2 vg.slotBytes_le_maxVmaBytes, h3, h4, h5, h6⟩ (Entails.refl _))
     (fun rb rb' => by
       dsimp only [mmapAnonRwSpecAt, mmapAnonRwVmaSpecAt]
-      exact sepConj_mono_right _ (sepConj_mono_right _ (sepConj_elim_left _ _)))
+      exact sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_elim_left _ _))))
     (mmap_anon_rw_vma_at_atom_ok vg onExit pl hsym_ret hven_ret)
 
 @[fn_spec "mmap"]
@@ -171,7 +172,8 @@ theorem mmap_anon_rw_zero_vma_at_atom_ok (vg : VaGranularity) (onExit : ProcessO
       let pgLen := Arm64.pageAlignUp rb.x1.toNat
       ⌜MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % PAGE_SIZE = 0 ∧
         base.toNat + pgLen ≤ USER_VA_LIMIT⌝ ∗
-      ptsTo base .full (List.replicate pgLen 0#8) ∗ anonRange base pgLen ∗ vmaTokenAt vg base pgLen)
+      ptsTo base .full (List.replicate pgLen 0#8) ∗ anonRange base pgLen ∗
+      mappedPageRange (base.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE) ∗ vmaTokenAt vg base pgLen)
     3#32 hsym_ret hven_ret (Nat.le_refl _)
     (fun _ => by dsimp only [mmapAnonRwZeroVmaSpecAt]; exact Entails.refl _)
     (fun _ ⟨hx0, _, hmax, hprot, hflg, hfd, hoff⟩ =>
@@ -222,7 +224,7 @@ theorem mmap_anon_rw_zero_at_atom_ok (vg : VaGranularity) (onExit : ProcessOutco
         ⟨h0, h1, Nat.le_trans h2 vg.slotBytes_le_maxVmaBytes, h3, h4, h5, h6⟩ (Entails.refl _))
     (fun rb rb' => by
       dsimp only [mmapAnonRwZeroSpecAt, mmapAnonRwZeroVmaSpecAt]
-      exact sepConj_mono_right _ (sepConj_mono_right _ (sepConj_elim_left _ _)))
+      exact sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_elim_left _ _))))
     (mmap_anon_rw_zero_vma_at_atom_ok vg onExit pl hsym_ret hven_ret)
 
 @[fn_spec "mmap"]
@@ -261,6 +263,7 @@ theorem mmap_anon_rw_zero_vma_large_at_atom_ok (vg : VaGranularity) (onExit : Pr
       ⌜MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % PAGE_SIZE = 0 ∧
         base.toNat + pgLen ≤ USER_VA_LIMIT⌝ ∗
       ptsTo base .full (List.replicate pgLen 0#8) ∗ anonRange base pgLen ∗
+      mappedPageRange (base.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE) ∗
       vmaTokenAt vg base pgLen ∗ vaSlotsAt vg k)
     3#32 hsym_ret hven_ret (Nat.le_refl _)
     (fun _ => by dsimp only [mmapAnonRwZeroVmaLargeSpecAt]; exact Entails.refl _)
@@ -314,7 +317,8 @@ theorem mmap_anon_protNone_at_atom_ok (vg : VaGranularity) (onExit : ProcessOutc
       let pgLen := Arm64.pageAlignUp rb.x1.toNat
       ⌜MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % PAGE_SIZE = 0 ∧
         base.toNat + pgLen ≤ USER_VA_LIMIT⌝ ∗
-      protNoneRange base pgLen ∗ anonRange base pgLen)
+      protNoneRange base pgLen ∗ anonRange base pgLen ∗
+      mappedPageRange (base.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE))
     0#32 hsym_ret hven_ret (Nat.le_refl _)
     (fun _ => by dsimp only [mmapAnonProtNoneSpecAt]; exact Entails.refl _)
     (fun _ ⟨hx0, _, hslot, hprot, hflg, hfd, hoff⟩ =>
@@ -366,7 +370,9 @@ theorem munmap_vma_at_atom_ok (vg : VaGranularity) (onExit : ProcessOutcome → 
     (φ := fun rb => rb.x0.toNat % PAGE_SIZE = 0 ∧ 0 < rb.x1.toNat ∧
       rb.x0.toNat + Arm64.pageAlignUp rb.x1.toNat ≤ USER_VA_LIMIT ∧
       MunmapRegion P_mem rb.x0 (Arm64.pageAlignUp rb.x1.toNat) refund)
-    (preR := fun rb => P_mem ∗ vmaTokenAt vg rb.x0 (Arm64.pageAlignUp rb.x1.toNat))
+    (preR := fun rb => P_mem ∗
+      mappedPageRange (rb.x0.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
+      vmaTokenAt vg rb.x0 (Arm64.pageAlignUp rb.x1.toNat))
     (postR := fun _ => physMem refund ∗ vaSlotsAt vg 2)
     hsym_vw hndef_vw hsym_ret hven_vw hven_ret (Nat.le_refl _)
     (fun _ => by dsimp only [munmapVmaSpecAt]; exact Entails.refl _)
@@ -415,7 +421,9 @@ theorem munmap_vma_exact_at_atom_ok (vg : VaGranularity) (onExit : ProcessOutcom
     (φ := fun rb => rb.x0.toNat % PAGE_SIZE = 0 ∧ 0 < rb.x1.toNat ∧
       rb.x0.toNat + Arm64.pageAlignUp rb.x1.toNat ≤ USER_VA_LIMIT ∧
       MunmapRegion P_mem rb.x0 (Arm64.pageAlignUp rb.x1.toNat) refund)
-    (preR := fun rb => P_mem ∗ vmaTokenAt vg rb.x0 (Arm64.pageAlignUp rb.x1.toNat))
+    (preR := fun rb => P_mem ∗
+      mappedPageRange (rb.x0.toNat / PAGE_SIZE) (Arm64.pageAlignUp rb.x1.toNat / PAGE_SIZE) ∗
+      vmaTokenAt vg rb.x0 (Arm64.pageAlignUp rb.x1.toNat))
     (postR := fun rb => physMem refund ∗ vaSlotsAt vg (vmaTokenSlotCost vg (Arm64.pageAlignUp rb.x1.toNat)))
     hsym_vw hndef_vw hsym_ret hven_vw hven_ret (Nat.le_refl _)
     (fun _ => by dsimp only [munmapVmaExactSpecAt]; exact Entails.refl _)
@@ -466,6 +474,7 @@ theorem mremap_maymove_at_atom_ok (vg : VaGranularity) (onExit : ProcessOutcome 
     ptsTo rb.x0 .full bs ∗
     ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned rb - bs.length) ∗
     anonRange rb.x0 (oldAligned rb) ∗
+    mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned rb / PAGE_SIZE) ∗
     physMem (newAligned rb - oldAligned rb) ∗
     vaSlotsAt vg 2
   refine mremap_v4_generic pl (mremapMaymoveSpecAt vg bs)
@@ -480,7 +489,8 @@ theorem mremap_maymove_at_atom_ok (vg : VaGranularity) (onExit : ProcessOutcome 
         newBase.toNat + newAligned rb ≤ USER_VA_LIMIT⌝ ∗
       ptsTo newBase .full bs ∗
       ptsToUninit (newBase + BitVec.ofNat 64 bs.length) (newAligned rb - bs.length) ∗
-      anonRange newBase (newAligned rb))
+      anonRange newBase (newAligned rb) ∗
+      mappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned rb / PAGE_SIZE))
     (postErr := preRes)
     hsym_ret hsym_errno hven_ret hven_errno (Nat.le_refl _)
     (fun rb => by dsimp only [mremapMaymoveSpecAt, preRes, oldAligned, newAligned]; sep_perm)
@@ -556,6 +566,7 @@ theorem mremap_maymove_vma_at_atom_ok (vg : VaGranularity) (onExit : ProcessOutc
     ptsTo rb.x0 .full bs ∗
     ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned rb - bs.length) ∗
     anonRange rb.x0 (oldAligned rb) ∗
+    mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned rb / PAGE_SIZE) ∗
     vmaTokenAt vg rb.x0 (oldAligned rb) ∗
     physMem (newAligned rb - oldAligned rb) ∗
     vaSlotsAt vg 2
@@ -572,6 +583,7 @@ theorem mremap_maymove_vma_at_atom_ok (vg : VaGranularity) (onExit : ProcessOutc
       ptsTo newBase .full bs ∗
       ptsToUninit (newBase + BitVec.ofNat 64 bs.length) (newAligned rb - bs.length) ∗
       anonRange newBase (newAligned rb) ∗
+      mappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned rb / PAGE_SIZE) ∗
       vmaTokenAt vg newBase (newAligned rb) ∗
       vaSlotsAt vg 2)
     (postErr := preRes)
@@ -650,6 +662,7 @@ theorem mremap_maymove_vma_large_at_atom_ok (vg : VaGranularity) (onExit : Proce
     ptsTo rb.x0 .full bs ∗
     ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned rb - bs.length) ∗
     anonRange rb.x0 (oldAligned rb) ∗
+    mappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned rb / PAGE_SIZE) ∗
     vmaTokenAt vg rb.x0 (oldAligned rb) ∗
     physMem (newAligned rb - oldAligned rb) ∗
     vaSlotsAt vg (k + delta rb)
@@ -667,6 +680,7 @@ theorem mremap_maymove_vma_large_at_atom_ok (vg : VaGranularity) (onExit : Proce
       ptsTo newBase .full bs ∗
       ptsToUninit (newBase + BitVec.ofNat 64 bs.length) (newAligned rb - bs.length) ∗
       anonRange newBase (newAligned rb) ∗
+      mappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned rb / PAGE_SIZE) ∗
       vmaTokenAt vg newBase (newAligned rb) ∗
       vaSlotsAt vg k)
     (postErr := preRes)

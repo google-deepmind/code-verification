@@ -1634,8 +1634,7 @@ public theorem quicksortU64_partition_step_wp
       -- Load `ancVal = [x23]`, `pivVal = [ptr + 8*pivIdx]`, `xs[0] = [ptr]`
       ipm exit
       rw [pers_emp, emp_sepConj]
-      rw [show (F ∗ ptsTo ptr .full (u64ListBytes xs)) ∗ ptsTo x23 dq (Arm64.leBytes64 ancVal) =
-        ptsTo ptr .full (u64ListBytes xs) ∗ ptsTo x23 dq (Arm64.leBytes64 ancVal) ∗ F by sep_perm]
+      rw [sepConj_assoc]
       refine wpOps_load_u64_exact (p := x23) (dq := dq) (v := ancVal)
         (F := ptsTo ptr .full (u64ListBytes xs) ∗ F)
         (by sep_perm) (by simp [envGet]) ?_

@@ -35,6 +35,8 @@ public meta import ProofLib.Arm64.VDec.Transfer.CrossOpt
 /-!
 # Verified Decompilation Umbrella (`ProofLib.VDec`)
 
+- **Status**: **Deprecated VDec V1 umbrella** — prefer `ProofLib.Arm64.VDec.V2` (ARM64 production
+  default) or `ProofLib.Arm64.V5` (forward-looking IR) for all new proofs.
 - **Layer / Role**: Untrusted verified decompilation framework (`VDec` precompiled library,
   `libprooflib_ProofLib_VDec.so`).
 - **Purpose**: Single plugin root for `ProofLib.VDec.*`, covering kernel-checked AArch64-to-LowIR

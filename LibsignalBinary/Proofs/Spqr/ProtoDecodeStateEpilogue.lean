@@ -30,6 +30,7 @@ import LibsignalBinary.Proofs.Spqr.ProtoMergeStep
 import LibsignalBinary.Proofs.Spqr.ProtoMergeReloc
 import LibsignalBinary.Proofs.Spqr.RawVec
 import GeneratedLean.SpqrAtoms
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # SPQR v1.6.0 `spqr::decode_state` V5 Environment, Callee Bridges, & Epilogue Blocks (`ProtoDecodeStateEpilogue`)
@@ -45,6 +46,7 @@ set_option autoImplicit false
 namespace LibsignalBinary.Proofs.Spqr.ProtoDecodeStateEpilogue
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   AbiSpec AbiCallOk AbiFlavor MachineRegs SepProp SepPersistent Dfrac Entails emp
@@ -1022,13 +1024,11 @@ theorem wp_ds_135 (st : PqRatchetState) (pa' sa' : Nat)
       v5_ipm_do (prog_ext_call! hmc => r1)
       · exact ⟨rfl, htail_len, add_bnd_v5 (p := sretPtr) (off := 0x10) (sz := 0x150) (by omega), by omega⟩
       · v5_ipm_do prog_steps_block
-        ipm exit
-        ipm enter as [_, [[[[[[[[[[[hs8, hs0], hmc_dst2], hp1], hu150], hH], hp0], hh], hvec], hu2c0], ha1], hmc_src], hs10]
         ipm goal apply by dsWp_184_bupd deps vecHdrPtr sretPtr dq bs physAvail slotsAvail ab []
-        ipm update hu_0 consuming hmc_dst2 by ptsTo_uninit_of_full (ab 0) tail336
+        ipm update hu_0 consuming H11110 by ptsTo_uninit_of_full (ab 0) tail336
         ipm update hu_160 consuming hp0 by ptsTo_u64_to_uninit (ab 0 + 0x160#64) w0
         ipm update hu_168 consuming hp1 by ptsTo_u64_to_uninit (ab 0 + 0x168#64) w1
-        ipm update hu_170 consuming hmc_src by ptsTo_uninit_of_full (ab 0 + 0x170#64) tail336
+        ipm update hu_170 consuming hptail by ptsTo_uninit_of_full (ab 0 + 0x170#64) tail336
         ipm update intro
         rw [htail_len]
         have ha0_merge :
@@ -1233,18 +1233,15 @@ theorem wp_ds_179 (stErr : PqRatchetState) (boxPtr : BitVec 64) (maxStack pa' sa
   · exact ⟨rfl, hpqLen,
       add_bnd_v5 (p := ab 0) (off := 0x2c0) (sz := 0x160) (by omega),
       add_bnd_v5 (p := ab 0) (off := 0x160) (sz := 0x160) (by omega)⟩
-  · ipm exit
-    ipm enter as [_, [[[[[[[[hpq_dst, hpq_src], hu0], herr], ha1], hsret], hvec], hh], hu_420], hpq_h]
-    ipm have hpq2 consuming [hpq_dst, hpq_h] by
+  · ipm have hpq2 consuming [H, hpq_h] by
       hpqRb (ab 0 + 0x2c0#64) (add_bnd_v5 (p := ab 0) (off := 0x2c0) (sz := 0x160) (by omega))
     v5_ipm_do prog_steps_block
-    ipm update hu_160 consuming hpq_src by ptsTo_uninit_of_full (ab 0 + 0x160#64) pqBs
+    ipm update hu_160 consuming hpq_p by ptsTo_uninit_of_full (ab 0 + 0x160#64) pqBs
     rw [hpqLen]
     v5_ipm_do (prog_ext_call! hdp => _)
     · exact ⟨rfl, add_bnd_v5 (p := ab 0) (off := 0x2c0) (sz := 0x160) (by omega)⟩
     · v5_ipm_do (dsimp only [wpOps, wpTerm])
-      ipm exit
-      ipm enter as [_, [[[[[[[[exists pa2, [pure hpa2, hu_2c0', hh2]], hvec], hu_420], hsret], ha1], herr], hu0], hu_160]]
+      ipm have exists pa2, [pure hpa2, hu_2c0', hh2] from hyp H
       have ha0_merge :
           (ptsToUninit (ab 0) 0x160 ∗ ptsToUninit (ab 0 + 0x160#64) 0x160 ∗
            ptsToUninit (ab 0 + 0x2c0#64) 0x160 ∗ ptsToUninit (ab 0 + 0x420#64) 0xf0) =

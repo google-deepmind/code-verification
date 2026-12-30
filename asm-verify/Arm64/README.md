@@ -9,7 +9,7 @@
 
 **Lake package.** [`Arm64/lakefile.toml`](./lakefile.toml) defines the `arm64` Lake package, which depends only on [`AsmCore/lakefile.toml`](../AsmCore/lakefile.toml) (`asm-core`) and owns `Arm64.lean` + `Arm64.Trusted.*` (`srcDir = ".."`, so module paths are resolved from the repository root). `lake -d Arm64 build` compiles the trusted library with nothing else on `LEAN_PATH` and without a Rust toolchain. [`ProofLib/Arm64/lakefile.toml`](../ProofLib/Arm64/lakefile.toml) (package `prooflib-arm64`) requires `arm64` and [`ProofLib/Core/lakefile.toml`](../ProofLib/Core/lakefile.toml) (`prooflib-core`).
 
-> **ISA Testing, Formal Validation & Differential Conformance**: See **[`Arm64/TESTING.md`](./TESTING.md)** and **[`Arm64/Testing/README.md`](./Testing/README.md)** for the validation architecture covering concrete & `decide +kernel` conformance suites ([`Arm64/Testing/Conformance/IsaConformance.lean`](./Testing/Conformance/IsaConformance.lean)), LLVM + Unicorn + `ld.lld` differential testing (`run-trusted-tests`), the Sail Armv9.4-A formal reference oracle, `qemu-aarch64` loader/syscall/process differential testing, and official ARM A64 XML/ASL 1.0 extraction & review (`tools/dev/arm-asl-extract`, `.agents/skills/review-arm64-asl/SKILL.md`).
+> **ISA Testing, Formal Validation & Differential Conformance**: See **[`Arm64/TESTING.md`](./TESTING.md)** and **[`Arm64/Testing/README.md`](./Testing/README.md)** for the validation architecture covering concrete & `decide +kernel` conformance suites ([`Arm64/Testing/Conformance/IsaConformance.lean`](./Testing/Conformance/IsaConformance.lean)), LLVM + Unicorn + `ld.lld` differential testing (`run-trusted-tests`), the Sail Armv9.4-A formal reference oracle, `qemu-aarch64` loader/syscall/process differential testing, and official ARM A64 XML/ASL 1.0 extraction & review.
 
 ## Design Principles
 
@@ -54,7 +54,7 @@ Whole-binary `Spec/Top.lean` files typically `public import Arm64.Trusted.Proces
 ## Navigation & Audit Rule
 
 - **100% Theorem-Free TCB (`Role::Spec`):** `Arm64.lean` and `Arm64/Trusted/` are enforced by `check-trust-guards` to contain **0 theorems or lemmas**. All proof rules, separation-logic tactics, and symbolic execution live in [`ProofLib/`](../ProofLib/README.md).
-- **Check Top-of-File Headers or Outlines First:** Every `.lean` file in `Arm64/Trusted/` and `Arm64/Testing/` starts with a concise `/-! ... -/` summary header within the first 35 lines. Always inspect the first 35 lines or run `./tools/dev/lean-sig/lean-sig outline Arm64/Trusted/<SubLayer>/<Module>.lean` before reading further, and never read large modules (`Syntax.lean`, `Decode.lean`, `Eval.lean`) end-to-end.
+- **Check Top-of-File Headers or Outlines First:** Every `.lean` file in `Arm64/Trusted/` and `Arm64/Testing/` starts with a concise `/-! ... -/` summary header within the first 35 lines. Always inspect the first 35 lines before reading further, and never read large modules (`Syntax.lean`, `Decode.lean`, `Eval.lean`) end-to-end.
 
 ## What Lives Outside the TCB (Untrusted Validation & Proof Libraries)
 

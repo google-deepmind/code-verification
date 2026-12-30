@@ -9,18 +9,16 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Upper
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.Libcxx.Proofs.Containers.RbPtrTreeAt
 public import VerifiedLibraries.Libcxx.Generated.TreeRemoveDecomp
 
-import ProofLib.Core.V4.Tactics
 import ProofLib.Arm64.Sep.Tactics
-import VerifiedLibraries.Libcxx.Proofs.ShallowHelpers
 import VerifiedLibraries.Libcxx.Proofs.V4.RbTreeWpHelpers
 import VerifiedLibraries.Libcxx.Proofs.V4.RbTreeRemoveRotWp
 
 /-!
-# ProofLib V4 Body Proof for `std::__1::__tree_remove` Phase 2 Double-Black Fixup
+# ProofLib V5 Body Proof for `std::__1::__tree_remove` Phase 2 Double-Black Fixup
 
 Verifies blocks 22..54 of `treeRemove_l2` (the upward double-black rebalancing loop in LLVM
 `libc++` `std::__1::__tree_remove`), reusing the terminal Case 3/4 rotation proofs in
@@ -35,65 +33,14 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Libcxx
 
-open Arm64 Arm64.Process AtomSep ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4
+open Arm64 Arm64.Process AtomSep ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.Libcxx.Generated.TreeRemoveDecomp
 open VerifiedLibraries.Libcxx.Pure
 
-private theorem opMapVars_store (f : VarId → VarId) (w : MemW) (a v : VarId) :
-    L2.opMapVars f (.store w a v) = .store w (f a) (f v) := rfl
-
-private theorem stepOp_store (st : List L2.Fact) (w : MemW) (a v : VarId) :
-    L2.Fact.stepOp st (.store w a v) = st := rfl
-
-private theorem resolveAlias_nil (v : VarId) :
-    L2.Fact.resolveAlias [] v = v := rfl
-
-private theorem zext32_8 : BitVec.zeroExtend W.w64.bits 8#32 = 8#64 := rfl
-
-private theorem zext32_1 : BitVec.zeroExtend W.w64.bits 1#32 = 1#64 := rfl
-
-private theorem select_int64_ty (c : Bool) (a b : BitVec 64) :
-    (if (if c = true then Val.int W.w64 a else Val.int W.w64 b).ty = Ty.int W.w64 then
-      if c = true then Val.int W.w64 a else Val.int W.w64 b
-    else Val.default (Ty.int W.w64)) = Val.int W.w64 (if c = true then a else b) := by
-  cases c <;> rfl
-
-private theorem on_wpOps {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
-    {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
-    {P : SepProp} {ops : List Op} {env : List Val} {k : List Val → SepProp}
-    (h : P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit ops env k) :
-    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit ops env k := h
-
-private theorem on_wpTerm {envCtx : Arm64EnvCtx}
-    {P : SepProp} {blkId : BlockId} {jump : BlockId → List Val → SepProp}
-    {post tailPost : List Val → SepProp} {t : Term} {env : List Val}
-    (h : P ⊢ wpTerm arm64V4Arch .erased envCtx blkId jump post tailPost t env) :
-    P ⊢ wpTerm arm64V4Arch .erased envCtx blkId jump post tailPost t env := h
-
-local macro "wp_norm_l2" : tactic => `(tactic| (
-  try (
-    (first | rw [opMapVars_store] | rw [stepOp_store] | rw [resolveAlias_nil])
-    repeat first
-      | rw [opMapVars_store]
-      | rw [stepOp_store]
-      | rw [resolveAlias_nil]
-      | rw [List.getD_cons_zero]
-      | rw [List.getD_cons_succ]
-      | rw [ProofLib.V4.Tactics.val_encodeLE_w64]
-      | rw [ProofLib.V4.Tactics.val_encodeLE_w8]
-      | rw [ProofLib.V4.Tactics.val_decodeLE_w64]
-      | rw [ProofLib.V4.Tactics.val_decodeLE_w8]
-      | rw [ProofLib.V4.Tactics.val_as64_int64]
-      | rw [Val.asInt_int]
-      | rw [dite_true])))
-
-/-- Normalize the goal head to concrete `AtomSep.Entails` before running `wp_erased_steps`. -/
+/-- Step one `.erased` V5 block and normalize stored `Val.encodeLE` cells back to `leBytes64`/`[b]`. -/
 local macro "v4_steps" : tactic => `(tactic| (
-  refine Entails.trans (Entails.refl _) ?_
-  wp_erased_steps
-  try ((with_reducible apply on_wpOps); wp_norm_l2; wp_erased_steps)
-  try ((with_reducible apply on_wpTerm); (conv => rhs; arg 8; whnf); wp_erased_term)
-  wp_norm_l2
+  prog_steps_block
+  try (repeat first | rw [rb_val_encodeLE_w64] | rw [rb_val_encodeLE_w8])
 ))
 
 private theorem entails_ite_true {P Q₁ Q₂ : SepProp} {c : Prop} [Decidable c]
@@ -305,9 +252,6 @@ private theorem treeRemove_stepUp_blk23_wp
       v4_steps
       have hne_b : (p == gpL.rootPtr) = false := beq_false_of_ne hne
       simp only [hne_b, Bool.false_eq_true, ↓reduceIte, BitVec.add_zero]
-      refine Entails.trans
-        (Entails.of_eq (by sep_perm : _ = ptsTo gp .full (leBytes64 gpL.rootPtr) ∗ _))
-        (wpOps_load_u64_le (addr := gp) (v := gpL.rootPtr) rfl ?_)
       v4_steps
       refine Entails.trans ?_ hBlk24
       rw [rbPtrTreeOwn_node_eq]; dsimp only [RbNodeFieldsOwn]; sep_perm
@@ -486,7 +430,7 @@ private theorem treeRemove_blk36_wp
         36 [.int .w64 oldRoot, .int .w64 8#64, .int .w64 1#64, .int .w64 wPtr,
             .int .w64 p, .int .w64 wPtr] := by
   dsimp only [RbNodeFieldsOwn]; v4_steps
-  rw [select_int64_ty, hSel]
+  rw [hSel]
   refine Entails.trans ?_
     (treeRemove_fixupL_blackW_blk37_wp (pay := pay)
       (rest := .left wPtr true wD wR :: rest) (bh := bh)
@@ -693,7 +637,7 @@ private theorem treeRemove_fixupR_blackW_blk46_wp
             dsimp only [RbPtrZipperOwn, RbPtrStepOwn, RbPtrStep.nodePtr, RbPtrTreeOwn,
               RbNodeFieldsOwn, rbZipperRootPtr, rbZipperPar]
             v4_steps; v4_if_false
-            v4_steps; refine entails_ite_false (by simp [L2.cmpPredInvert]) ?_
+            v4_steps; refine entails_ite_false (by simp) ?_
             refine Entails.trans ?_
               (treeRemove_blk52_wp (pay := pay) (pB := true)
                 (lSub := .node wPtr false wD wL wR) (rSub := cur) (rest := []) (bh := bh)
@@ -711,7 +655,7 @@ private theorem treeRemove_fixupR_blackW_blk46_wp
             v4_steps
             have hne' : p ≠ rbZipperRootPtr s2.nodePtr rest2 := by simpa [rbZipperRootPtr] using hne
             dsimp only [RbPtrStep.nodePtr] at hne'
-            refine entails_ite_true (by simp [L2.cmpPredInvert, hne']) ?_
+            refine entails_ite_true (by simp [hne']) ?_
             refine Entails.trans ?_ (hStepUp s2 rest2 rfl rfl hLB hRB)
             dsimp only [RbPtrTreeOwn, RbNodeFieldsOwn, RbPtrTree.rootPtr, rbZipperPar,
               rbZipperRootPtr, RbPtrStep.nodePtr]; sep_perm
@@ -1120,7 +1064,6 @@ theorem treeRemove_fixup_blk22_wp {α : Type} {pay : BitVec 64 → α → SepPro
         22 [.int .w64 (Pure.rbZipperRootPtr cur.rootPtr (s :: rest)),
             .int .w64 s.sib.rootPtr] := by
   v4_steps
-  rw [zext32_8, zext32_1]
   exact treeRemove_fixup_blk24_wp rest s cur bh hEntries hAllNe hCurBlack hCurCwf hCurBh
     hZCwf hZBh hRet
 

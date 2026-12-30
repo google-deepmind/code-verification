@@ -12,14 +12,14 @@ module
 public meta import Lean
 public import ProofLib.Arm64.Logic
 public import ProofLib.Arm64.ABI.V2
-public import ProofLib.Arm64.V4.Upper
+public import ProofLib.Arm64.V5
 
 import ProofLib.Arm64.Sep.Tactics
 
 /-!
-# V4 Calling-Convention Table & Fast Erased-WP Helpers (`VerifiedLibraries.Musl.Proofs.Snprintf.WpFast`)
+# ProofLib V5 Calling-Convention Table & Fast Erased-WP Helpers (`VerifiedLibraries.Musl.Proofs.Snprintf.WpFast`)
 
-Self-contained V4 calling-convention table (`snprintfCcTable`), typed `ptsToU*` load/store
+Self-contained calling-convention table (`snprintfCcTable`), typed `ptsToU*` load/store
 steppers, `AbiCallOk` lifting bridges, and fast erased pure-op steppers for the musl `snprintf`
 proof stack.
 -/

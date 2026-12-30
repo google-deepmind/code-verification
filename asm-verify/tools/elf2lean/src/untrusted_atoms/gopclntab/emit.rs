@@ -26,6 +26,7 @@ use crate::trusted_common::lean_string_lit;
 use crate::trusted_extractor::doc_safe;
 use crate::untrusted_atoms::emit::{default_apache_header_lines, render_int_lit};
 
+use super::abi::{GoFuncAbiMeta, render_go_abi_lean_decls};
 use super::{
     AbsState, BlockInv, CalleeAbi, CalleeKind, GoFuncEntry, GoPclnReport, GoVerifyHint, GoWordTy,
     HintMap, HintRegTy, HintSlotTy, PcRange, RawGoFuncBytes, StackMap, StackObjectRecord, WbRegion,
@@ -511,6 +512,17 @@ pub fn emit_lean_module_resolved(
     resolved_hints: &[Option<&GoVerifyHint>],
     opts: &EmitLeanOptions,
 ) -> String {
+    emit_lean_module_with_abi(report, resolved_hints, None, opts)
+}
+
+/// Emit a Lean 4 `module` using pre-resolved per-function hints and optional Go `ABIInternal` /
+/// `ABI0`, `morestack`, and `gcWriteBarrier` metadata (`abi`, aligned with `report.functions`).
+pub fn emit_lean_module_with_abi(
+    report: &GoPclnReport,
+    resolved_hints: &[Option<&GoVerifyHint>],
+    abi: Option<&[GoFuncAbiMeta]>,
+    opts: &EmitLeanOptions,
+) -> String {
     let mut out = String::new();
     out.push_str("/-\n");
     for line in default_apache_header_lines() {
@@ -548,10 +560,16 @@ pub fn emit_lean_module_resolved(
     out.push_str("public section\n\n");
 
     let mut used = BTreeSet::new();
+    let mut idents = Vec::with_capacity(report.functions.len());
     for (idx, func) in report.functions.iter().enumerate() {
         let ident = unique_ident(&func.meta.name, &mut used);
         let hint = resolved_hints.get(idx).copied().flatten();
         write_func_defs(&mut out, &ident, func, hint, opts.emit_raw);
+        idents.push(ident);
+    }
+
+    if let Some(abi_entries) = abi {
+        out.push_str(&render_go_abi_lean_decls(abi_entries, &idents));
     }
 
     out.push_str("end\n");

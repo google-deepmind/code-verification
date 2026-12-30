@@ -11,9 +11,7 @@ module
 
 public import VerifiedLibraries.Mallocng.Proofs.Free
 public import VerifiedLibraries.Mallocng.Proofs.V4.UnitOomIface
-import VerifiedLibraries.Mallocng.Proofs.ShallowHelpers
-import ProofLib.Core.V4.Tactics.ErasedStep
-import ProofLib.Arm64.V4.Arm64ErasedBridges
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
 
 /-!
@@ -48,6 +46,8 @@ open AtomSep.ABI.V2
 open VerifiedLibraries.MuslRust
 open ProofLib.V4
 open ProofLib.Arm64.V4
+open ProofLib.Core.V5
+open ProofLib.Arm64.V5
 
 public section
 
@@ -206,6 +206,253 @@ instance instSepNoStop_MallocngHeapNoVma (γ : GName) (pl : LinkPlacement) :
     SepNoStop (MallocngHeapNoVma γ pl) := by
   unfold MallocngHeapNoVma; infer_instance
 
+/-! ### `SepNoStop` & `SepAllocEnvVm` Instances for `Mallocng` Heaps & `unboundedOomHeap` -/
+
+instance instSepNoStop_metaAreaSepOpt (trackVma : Bool) (secret : BitVec 64)
+    (ma : Pure.MetaAreaDesc) : SepNoStop (metaAreaSepOpt trackVma secret ma) := by
+  unfold metaAreaSepOpt
+  split <;> (try split) <;> infer_instance
+
+instance instSepNoStop_metaAreaSep (secret : BitVec 64) (ma : Pure.MetaAreaDesc) :
+    SepNoStop (metaAreaSep secret ma) := by
+  unfold metaAreaSep
+  split <;> (try split) <;> infer_instance
+
+instance instSepNoStop_optVmaToken (ovg : Option VaGranularity) (base : BitVec 64) (sz : Nat) :
+    SepNoStop (optVmaToken ovg base sz) := by
+  cases ovg <;> unfold optVmaToken <;> infer_instance
+
+instance instSepNoStop_groupSepOpt (ovg : Option VaGranularity) (g : Pure.GroupDesc) :
+    SepNoStop (groupSepOpt ovg g) := by
+  unfold groupSepOpt; dsimp only
+  split <;> (try split) <;> infer_instance
+
+instance instSepNoStop_groupSepAt (vg : VaGranularity) (g : Pure.GroupDesc) :
+    SepNoStop (groupSepAt vg g) := by
+  unfold groupSepAt; dsimp only
+  split <;> (try split) <;> infer_instance
+
+instance instSepNoStop_groupSep (g : Pure.GroupDesc) :
+    SepNoStop (groupSep g) := by
+  unfold groupSep; dsimp only
+  split <;> (try split) <;> infer_instance
+
+instance instSepNoStop_MallocngHeapCore (γ : GName) (pl : LinkPlacement)
+    (physAvail slotsAvail : Nat) : SepNoStop (MallocngHeapCore γ pl physAvail slotsAvail) := by
+  unfold MallocngHeapCore; infer_instance
+
+instance instSepNoStop_MallocngHeap (γ : GName) (pl : LinkPlacement)
+    (physAvail slotsAvail : Nat) : SepNoStop (MallocngHeap γ pl physAvail slotsAvail) := by
+  unfold MallocngHeap; infer_instance
+
+instance instSepNoStop_MallocngHeapCoreP (P : HeapStatePred) (γ : GName) (pl : LinkPlacement)
+    (physAvail slotsAvail : Nat) : SepNoStop (MallocngHeapCoreP P γ pl physAvail slotsAvail) := by
+  unfold MallocngHeapCoreP; infer_instance
+
+instance instSepNoStop_MallocngHeapP (P : HeapStatePred) (γ : GName) (pl : LinkPlacement)
+    (physAvail slotsAvail : Nat) : SepNoStop (MallocngHeapP P γ pl physAvail slotsAvail) := by
+  unfold MallocngHeapP; infer_instance
+
+instance instSepNoStop_unboundedOomHeapCore {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {maxSingleReq : Nat} (m : MallocngIface onExit pl maxSingleReq)
+    [∀ pa sa, SepNoStop (m.HeapCore pa sa)] :
+    SepNoStop (unboundedOomHeapCore m) := by
+  unfold unboundedOomHeapCore; infer_instance
+
+instance instSepNoStop_unboundedOomHeap {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {maxSingleReq : Nat} (m : MallocngIface onExit pl maxSingleReq)
+    [∀ pa sa, SepNoStop (m.HeapCore pa sa)] :
+    SepNoStop (unboundedOomHeap m) := by
+  unfold unboundedOomHeap; infer_instance
+
+instance instSepAllocEnvVmMode_sepList {gib64Only : Bool} {α : Type} (f : α → SepProp)
+    [hf : ∀ x, SepAllocEnvVmMode gib64Only (f x)] :
+    ∀ xs : List α, SepAllocEnvVmMode gib64Only (sepList f xs)
+  | [] => by dsimp only [sepList]; infer_instance
+  | x :: xs =>
+      letI := hf x
+      letI := instSepAllocEnvVmMode_sepList (gib64Only := gib64Only) f xs
+      by dsimp only [sepList]; infer_instance
+
+instance instSepAllocEnvVmMode_ErrnoOwn {gib64Only : Bool} :
+    SepAllocEnvVmMode gib64Only ErrnoOwn := by
+  unfold ErrnoOwn; infer_instance
+
+instance instSepAllocEnvVmMode_mallocCtxSep {gib64Only : Bool} (ctxAddr : BitVec 64)
+    (st : Pure.MallocngState) :
+    SepAllocEnvVmMode gib64Only (mallocCtxSep ctxAddr st) := by
+  unfold mallocCtxSep; infer_instance
+
+instance instSepAllocEnvVmAnyVa_metaAreaSepOpt (trackVma : Bool) (secret : BitVec 64)
+    (ma : Pure.MetaAreaDesc) :
+    SepAllocEnvVmAnyVa (metaAreaSepOpt trackVma secret ma) := by
+  unfold metaAreaSepOpt; infer_instance
+
+instance instSepAllocEnvVmMode_metaAreaSepOpt_false {gib64Only : Bool} (secret : BitVec 64)
+    (ma : Pure.MetaAreaDesc) :
+    SepAllocEnvVmMode gib64Only (metaAreaSepOpt false secret ma) := by
+  unfold metaAreaSepOpt
+  simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+  infer_instance
+
+instance instSepAllocEnvVmAnyVa_metaAreaSep (secret : BitVec 64) (ma : Pure.MetaAreaDesc) :
+    SepAllocEnvVmAnyVa (metaAreaSep secret ma) := by
+  unfold metaAreaSep; infer_instance
+
+instance instSepAllocEnvVmMode_freeMetaNodeSep {gib64Only : Bool} (ring : List (BitVec 64))
+    (pair : BitVec 64 × Nat) :
+    SepAllocEnvVmMode gib64Only (freeMetaNodeSep ring pair) := by
+  rcases pair with ⟨m, i⟩
+  unfold freeMetaNodeSep; infer_instance
+
+instance instSepAllocEnvVmMode_activeSlotPrefixSep {gib64Only : Bool} (slot : BitVec 64)
+    (idx remSlack baseOffUnits offUnits : Nat) :
+    SepAllocEnvVmMode gib64Only (activeSlotPrefixSep slot idx remSlack baseOffUnits offUnits) := by
+  unfold activeSlotPrefixSep; dsimp only; split <;> infer_instance
+
+instance instSepAllocEnvVmMode_nestedSlotPrefixSep {gib64Only : Bool} (slot : BitVec 64)
+    (idx baseOffUnits offUnits : Nat) :
+    SepAllocEnvVmMode gib64Only (nestedSlotPrefixSep slot idx baseOffUnits offUnits) := by
+  unfold nestedSlotPrefixSep; dsimp only; split <;> infer_instance
+
+instance instSepAllocEnvVmMode_activeSlotSuffixSep {gib64Only : Bool}
+    (payloadEnd slotEnd : BitVec 64) (remSlack : Nat) :
+    SepAllocEnvVmMode gib64Only (activeSlotSuffixSep payloadEnd slotEnd remSlack) := by
+  unfold activeSlotSuffixSep; split <;> (try split) <;> (try split) <;> infer_instance
+
+instance instSepAllocEnvVmMode_slotSep {gib64Only : Bool} (g : Pure.GroupDesc)
+    (pair : Pure.SlotStatus × Nat) :
+    SepAllocEnvVmMode gib64Only (slotSep g pair) := by
+  rcases pair with ⟨sl, idx⟩
+  unfold slotSep; dsimp only
+  cases sl with
+  | free oh => cases oh <;> infer_instance
+  | userAlloc aid req off => infer_instance
+  | nestedGroup gid preq off => infer_instance
+
+instance instSepAllocEnvVmAnyVa_optVmaToken (ovg : Option VaGranularity) (base : BitVec 64)
+    (sz : Nat) : SepAllocEnvVmAnyVa (optVmaToken ovg base sz) := by
+  cases ovg <;> unfold optVmaToken <;> infer_instance
+
+instance instSepAllocEnvVmAnyVa_groupSepOpt (ovg : Option VaGranularity) (g : Pure.GroupDesc) :
+    SepAllocEnvVmAnyVa (groupSepOpt ovg g) := by
+  unfold groupSepOpt; dsimp only; infer_instance
+
+instance instSepAllocEnvVmMode_groupSepOpt_none {gib64Only : Bool} (g : Pure.GroupDesc) :
+    SepAllocEnvVmMode gib64Only (groupSepOpt none g) := by
+  unfold groupSepOpt optVmaToken; dsimp only; infer_instance
+
+instance instSepAllocEnvVmAnyVa_groupSepAt (vg : VaGranularity) (g : Pure.GroupDesc) :
+    SepAllocEnvVmAnyVa (groupSepAt vg g) := by
+  unfold groupSepAt; dsimp only; infer_instance
+
+instance instSepAllocEnvVmMode_groupSep {gib64Only : Bool} (g : Pure.GroupDesc) :
+    SepAllocEnvVmMode gib64Only (groupSep g) := by
+  unfold groupSep; dsimp only; infer_instance
+
+instance instSepAllocEnvVmMode_MallocngBlockWithId {gib64Only : Bool} (γ : GName) (allocId : Nat)
+    (ptr : BitVec 64) (reqSize : Nat) :
+    SepAllocEnvVmMode gib64Only (MallocngBlockWithId γ allocId ptr reqSize) := by
+  unfold MallocngBlockWithId; infer_instance
+
+instance instSepAllocEnvVmMode_MallocngBlock {gib64Only : Bool} (γ : GName) (ptr : BitVec 64)
+    (reqSize : Nat) :
+    SepAllocEnvVmMode gib64Only (MallocngBlock γ ptr reqSize) := by
+  unfold MallocngBlock; infer_instance
+
+instance instSepAllocEnvVmMode_unboundedOomBlock {gib64Only : Bool}
+    (block : BitVec 64 → Nat → SepProp) (maxSingleReq : Nat) (ptr : BitVec 64) (req : Nat)
+    [SepAllocEnvVmMode gib64Only (block ptr req)] :
+    SepAllocEnvVmMode gib64Only (unboundedOomBlock block maxSingleReq ptr req) := by
+  unfold unboundedOomBlock; infer_instance
+
+instance instSepAllocEnvVmMode_MallocngHeapNoVma {gib64Only : Bool} (γ : GName)
+    (pl : LinkPlacement) :
+    SepAllocEnvVmMode gib64Only (MallocngHeapNoVma γ pl) := by
+  unfold MallocngHeapNoVma; infer_instance
+
+instance instSepAllocEnvVmAnyVa_MallocngHeapCore (γ : GName) (pl : LinkPlacement)
+    (physAvail slotsAvail : Nat) :
+    SepAllocEnvVmAnyVa (MallocngHeapCore γ pl physAvail slotsAvail) := by
+  unfold MallocngHeapCore; infer_instance
+
+instance instSepAllocEnvVmAnyVa_MallocngHeap (γ : GName) (pl : LinkPlacement)
+    (physAvail slotsAvail : Nat) :
+    SepAllocEnvVmAnyVa (MallocngHeap γ pl physAvail slotsAvail) := by
+  unfold MallocngHeap; infer_instance
+
+instance instSepAllocEnvVmAnyVa_MallocngHeapCoreP (P : HeapStatePred) (γ : GName)
+    (pl : LinkPlacement) (physAvail slotsAvail : Nat) :
+    SepAllocEnvVmAnyVa (MallocngHeapCoreP P γ pl physAvail slotsAvail) := by
+  unfold MallocngHeapCoreP; infer_instance
+
+instance instSepAllocEnvVmAnyVa_MallocngHeapP (P : HeapStatePred) (γ : GName)
+    (pl : LinkPlacement) (physAvail slotsAvail : Nat) :
+    SepAllocEnvVmAnyVa (MallocngHeapP P γ pl physAvail slotsAvail) := by
+  unfold MallocngHeapP; infer_instance
+
+/-- Any `MallocngHeapCore` with `1 ≤ slotsAvail` satisfies `SepAllocEnvVm`, enabling projection
+    through `toDslAtOomEnvVm` into `Specs.Dsl.RustAbi.AllocIfaceFor.heapEnvVm`. -/
+theorem sepAllocEnvVm_MallocngHeapCore (γ : GName) (pl : LinkPlacement)
+    (physAvail slotsAvail : Nat) (hsa : 1 ≤ slotsAvail) :
+    SepAllocEnvVm (MallocngHeapCore γ pl physAvail slotsAvail) := by
+  refine SepAllocEnvVm.of_anyVa_vaSlots1 ?_
+  unfold MallocngHeapCore
+  refine sepExists_elim fun _ => sepExists_elim fun _ =>
+    sepExists_elim fun slotsExtra => sepExists_elim fun _ => ?_
+  have hadd : slotsAvail + slotsExtra = 1 + (slotsAvail - 1 + slotsExtra) := by omega
+  rw [hadd, vaSlots_add]
+  sep_frame
+
+/-- Any `MallocngHeap` with `1 ≤ slotsAvail` satisfies `SepAllocEnvVm`. -/
+theorem sepAllocEnvVm_MallocngHeap (γ : GName) (pl : LinkPlacement)
+    (physAvail slotsAvail : Nat) (hsa : 1 ≤ slotsAvail) :
+    SepAllocEnvVm (MallocngHeap γ pl physAvail slotsAvail) := by
+  rw [MallocngHeap_eq_errno_sep]
+  haveI := sepAllocEnvVm_MallocngHeapCore γ pl physAvail slotsAvail hsa
+  infer_instance
+
+/-- Any `MallocngHeapCoreP P` with `1 ≤ slotsAvail` satisfies `SepAllocEnvVm`. -/
+theorem sepAllocEnvVm_MallocngHeapCoreP (P : HeapStatePred) (γ : GName) (pl : LinkPlacement)
+    (physAvail slotsAvail : Nat) (hsa : 1 ≤ slotsAvail) :
+    SepAllocEnvVm (MallocngHeapCoreP P γ pl physAvail slotsAvail) := by
+  refine SepAllocEnvVm.of_anyVa_vaSlots1 ?_
+  unfold MallocngHeapCoreP
+  refine sepExists_elim fun _ => sepExists_elim fun _ =>
+    sepExists_elim fun slotsExtra => sepExists_elim fun _ => ?_
+  have hadd : slotsAvail + slotsExtra = 1 + (slotsAvail - 1 + slotsExtra) := by omega
+  rw [hadd, vaSlots_add]
+  sep_frame
+
+/-- Any `MallocngHeapP P` with `1 ≤ slotsAvail` satisfies `SepAllocEnvVm`. -/
+theorem sepAllocEnvVm_MallocngHeapP (P : HeapStatePred) (γ : GName) (pl : LinkPlacement)
+    (physAvail slotsAvail : Nat) (hsa : 1 ≤ slotsAvail) :
+    SepAllocEnvVm (MallocngHeapP P γ pl physAvail slotsAvail) := by
+  rw [MallocngHeapP_eq_errno_sep]
+  haveI := sepAllocEnvVm_MallocngHeapCoreP P γ pl physAvail slotsAvail hsa
+  infer_instance
+
+/-- Generic `SepAllocEnvVm` lift for `unboundedOomHeapCore m` whenever `m.HeapCore pa sa`
+    satisfies `SepAllocEnvVm` for `1 ≤ sa`. -/
+theorem sepAllocEnvVm_unboundedOomHeapCore {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {maxSingleReq : Nat} (m : MallocngIface onExit pl maxSingleReq)
+    (hCore : ∀ pa sa, 1 ≤ sa → SepAllocEnvVm (m.HeapCore pa sa)) :
+    SepAllocEnvVm (unboundedOomHeapCore m) := by
+  unfold unboundedOomHeapCore
+  haveI : ∀ pa sa, SepAllocEnvVm (⌜1 ≤ sa⌝ ∗ m.HeapCore pa sa) :=
+    fun pa sa => SepAllocEnvVmMode.of_pure_sep (hCore pa sa)
+  infer_instance
+
+/-- Generic `SepAllocEnvVm` lift for `unboundedOomHeap m` whenever `m.HeapCore pa sa`
+    satisfies `SepAllocEnvVm` for `1 ≤ sa`. -/
+theorem sepAllocEnvVm_unboundedOomHeap {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {maxSingleReq : Nat} (m : MallocngIface onExit pl maxSingleReq)
+    (hCore : ∀ pa sa, 1 ≤ sa → SepAllocEnvVm (m.HeapCore pa sa)) :
+    SepAllocEnvVm (unboundedOomHeap m) := by
+  unfold unboundedOomHeap
+  haveI := sepAllocEnvVm_unboundedOomHeapCore m hCore
+  infer_instance
+
 /-! ## 2. `vmaToken`-Free `free` & `__libc_free` Proofs (`stackNeed := 1680`) -/
 
 end
@@ -229,14 +476,14 @@ private theorem fnSpecAt_unlockNoopV4Spec_of_ok {onExit : ProcessOutcome → Pro
       (V4CallSpec.toCallSpec (CallSig.c 1 0 1632 .sysv) unlockNoopV4Spec) := by
   have hArgs10 : ∀ rb : MachineRegs, readCallConvArgs cc1_0 rb = [.int .w64 rb.x0] := fun _ => rfl
   have hRets10 : ∀ rb : MachineRegs, readCallConvRets cc1_0 rb = [] := fun _ => rfl
-  refine ShallowHelpers.fnSpecAt_of_abiCallOk_v4_cc (callConvToCallSig?_cc1_0 1632) rfl
+  refine fnSpecAt_of_abiCallOk_seam (callConvToCallSig?_cc1_0 1632)
     (by dsimp [unlockNoopSpec]; decide) ?_ ?_ hUnlock
   · intro rb
     rw [hArgs10]
     dsimp only [unlockNoopV4Spec, unlockNoopSpec, argAt,
       List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64]
     exact Entails.rfl
-  · intro rb rb'
+  · intro rb rb' _
     rw [hArgs10, hRets10]
     dsimp only [unlockNoopV4Spec, unlockNoopSpec, argAt,
       List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64]
@@ -249,17 +496,116 @@ private theorem fnSpecAt_errnoLocationV4Spec_of_ok {onExit : ProcessOutcome → 
     ctx ⊢ FnSpecAt onExit (pl.symAddr "__errno_location")
       (V4CallSpec.toCallSpec (CallSig.c 0 1 1632 .sysv) (errnoLocationV4Spec tp)) := by
   have hRets01 : ∀ rb : MachineRegs, readCallConvRets cc0_1 rb = [.int .w64 rb.x0] := fun _ => rfl
-  refine ShallowHelpers.fnSpecAt_of_abiCallOk_v4_cc (callConvToCallSig?_cc0_1 1632) rfl
+  refine fnSpecAt_of_abiCallOk_seam (callConvToCallSig?_cc0_1 1632)
     (by dsimp [errnoLocationSpec]; decide) ?_ ?_ hErrno
   · intro rb
     dsimp only [errnoLocationV4Spec, errnoLocationSpec]
     exact Entails.rfl
-  · intro rb rb'
+  · intro rb rb' _
     rw [hRets01]
     dsimp only [errnoLocationV4Spec, errnoLocationSpec]
     rw [sepConj_comm]
     apply pure_sepConj_elim_left; intro hx0
     rw [hx0]; exact pure_sepConj_intro_left rfl Entails.rfl
+
+private def libcFreeSymAddrNoVma (pl : LinkPlacement) : SymId → BitVec 64 := fun sym =>
+  if sym = lfSymMallocContext then pl.atomAddr malloc_contextAtom.id
+  else if sym = lfSymSizeClasses then pl.atomAddr malloc_size_classesAtom.id
+  else if sym = lfSymLibc then pl.symAddr "__libc"
+  else if sym = lfSymMallocLock then pl.atomAddr malloc_lockAtom.id
+  else if sym = lfCallNontrivialFree then pl.symAddr "nontrivial_free"
+  else if sym = lfCallUnlock then pl.symAddr "__unlock"
+  else if sym = lfCallErrno then pl.symAddr "__errno_location"
+  else if sym = lfCallMunmap then pl.symAddr "munmap"
+  else if sym = lfCallLock then pl.symAddr "__lock"
+  else if sym = lfSymSelf then pl.atomAddr libc_freeAtom.id
+  else 0#64
+
+private theorem libcFree_noVma_abiCallOk_of_wp {onExit : ProcessOutcome → Prop}
+    {ctx : SepProp} [SepPersistent ctx] {pl : LinkPlacement}
+    (hpl : MallocngPlacement pl)
+    (hcode_lf : ctx ⊢ CodeAtomLoaded libc_freeAtom pl)
+    {envCtx : Arm64EnvCtx} {spec : AbiSpec}
+    (hSym : envCtx.symAddr = libcFreeSymAddrNoVma pl)
+    (hCcs : envCtx.callConvs = mallocngCallConvs)
+    (hExt : Arm64ExtSound onExit ctx envCtx libcFreeStackOf .sysv)
+    (preX0 : BitVec 64 → SepProp) (post0 : SepProp)
+    (hstack : 1680 ≤ spec.stackNeed)
+    (hPre : ∀ rb : MachineRegs, spec.pre rb ⊢ preX0 rb.x0)
+    (hPost : ∀ rb rb' : MachineRegs, post0 ⊢ spec.post rb rb')
+    (hWp : ∀ (x0 : BitVec 64) (ab : AllocaId → BitVec 64),
+      (preX0 x0 ∗ allocaRes libcFreeV4Fn.allocas ab) ⊢
+        wpBlockTerm (libcFreeArch envCtx { tlsBase := 0#64 } (fun o _ => onExit o)) .erased
+          envCtx { tlsBase := 0#64 } libcFreeV4Fn ab
+          (fun _ => |==> (allocaRes libcFreeV4Fn.allocas ab ∗ post0))
+          (fun _ => |==> (allocaRes libcFreeV4Fn.allocas ab ∗ post0))
+          (fun o _ => onExit o) 0 [.int .w64 x0]) :
+    AbiCallOk onExit (pl.symAddr "__libc_free") ctx spec := by
+  let v4Spec : V4CallSpec SepProp := {
+    cc := ccId1_0
+    pre := fun args => match args with | [.int .w64 x0] => preX0 x0 | _ => ⌜False⌝
+    post := fun _ _ => post0
+  }
+  have hLinked : Arm64ProgLinked onExit ctx libcFreeProg envCtx libcFreeStackOf .sysv := {
+    extSound := fun s cId c sig sp _ hCall hLk hSig => hExt s cId c sig sp hCall hLk hSig
+    fnLower := fun s mf cc envCtx' hLk hCc hSym' _ _ hEnv => by
+      by_cases hEq : s = lfSymSelf
+      · subst hEq
+        rw [libcFreeProg, MidProg.lookup_add_eq] at hLk; cases hLk
+        rw [hCcs] at hCc
+        have hCcEq : cc = cc1_0 := Option.some.inj (hCc.symm.trans rfl)
+        subst hCcEq
+        rw [hSym]
+        exact libc_free_v4_lower (onExit := onExit) hpl hcode_lf envCtx'
+          (by rw [hSym', hSym]; rfl) (by rw [hSym', hSym]; rfl)
+          (by rw [hSym', hSym]; rfl) (by rw [hSym', hSym]; rfl)
+          (fun sig sp hSig hCall => by
+            have h := hEnv lfCallNontrivialFree ccId2_2 cc2_2 sig sp (by rw [hCcs]; rfl) hSig hCall
+            rw [hSym] at h; exact h)
+          (fun sig sp hSig hCall => by
+            have h := hEnv lfCallUnlock ccId1_0 cc1_0 sig sp (by rw [hCcs]; rfl) hSig hCall
+            rw [hSym] at h; exact h)
+          (fun sig sp hSig hCall => by
+            have h := hEnv lfCallErrno ccId0_1 cc0_1 sig sp (by rw [hCcs]; rfl) hSig hCall
+            rw [hSym] at h; exact h)
+          (fun sig sp hSig hCall => by
+            have h := hEnv lfCallMunmap ccId2_1 cc2_1 sig sp (by rw [hCcs]; rfl) hSig hCall
+            rw [hSym] at h; exact h)
+          (fun sig sp hSig hCall => by
+            have h := hEnv lfCallLock ccId1_0 cc1_0 sig sp (by rw [hCcs]; rfl) hSig hCall
+            rw [hSym] at h; exact h)
+      · rw [libcFreeProg, MidProg.lookup_add_ne _ _ hEq, MidProg.lookup_empty] at hLk
+        cases hLk
+  }
+  have hOk := abiCallOk_of_wpProgCall (tp := 0#64) (sym := lfSymSelf) (ccId := ccId1_0)
+    (spec := v4Spec) hLinked (by rw [hCcs]; rfl) (callConvToCallSig?_cc1_0 1680) fun args => by
+    cases args with
+    | nil => exact Entails.trans (Entails.of_eq (sepConj_emp _).symm) (pure_sepConj_elim_left False.elim)
+    | cons a rest =>
+      cases a with
+      | int w x0 =>
+        cases w with
+        | w64 =>
+          cases rest with
+          | nil =>
+            refine Entails.trans ?_ (wpProgCall_unfold arm64V4Arch .erased libcFreeProg envCtx
+              { tlsBase := 0#64 } (fun o _ => onExit o) lfSymSelf ccId1_0 [.int .w64 x0] (fun _ => post0))
+            unfold wpProgCallStep
+            rw [show libcFreeProg.fns lfSymSelf = some libcFreeMidFn by rfl]
+            dsimp only
+            refine Entails.trans ?_ (uninitBupd_intro arm64V4Arch.logic _)
+            refine pure_sepConj_intro_left rfl ?_
+            refine sepForall_intro fun ab => sepImp_intro ?_
+            rw [sepConj_comm]; refine pure_sepConj_elim_left fun _ => sepImp_intro ?_
+            exact Entails.trans (hWp x0 ab) (uninitBupd_intro arm64V4Arch.logic _)
+          | cons _ _ => exact Entails.trans (Entails.of_eq (sepConj_emp _).symm) (pure_sepConj_elim_left False.elim)
+        | _ => exact Entails.trans (Entails.of_eq (sepConj_emp _).symm) (pure_sepConj_elim_left False.elim)
+      | _ => exact Entails.trans (Entails.of_eq (sepConj_emp _).symm) (pure_sepConj_elim_left False.elim)
+  have hEntry : envCtx.symAddr lfSymSelf = pl.symAddr "__libc_free" := by
+    rw [hSym, hpl.sym_libc_free]; rfl
+  rw [hEntry] at hOk
+  exact AbiCallOk.conseq (spec := V4CallSpec.toAbiSpec cc1_0 1680 v4Spec)
+    hstack (fun rb => hPre rb) (fun rb rb' => hPost rb rb') hOk
 
 private theorem freeBlockSlotOpenPostSepOpt_to_open {ovg : Option VaGranularity} {γ : GName}
     {pl : LinkPlacement} {st : Pure.MallocngState} {ptr : BitVec 64}
@@ -327,12 +673,7 @@ theorem libc_free_block_open_noVma_of_deps_ok {onExit : ProcessOutcome → Prop}
   refine abiCallOk_absorb_pers_noVma (R := RODataAtomLoaded malloc_size_classesAtom pl) hsc_ro ?_
   refine abiCallOk_absorb_pers_noVma (R := ptsTo (pl.symAddr "__libc" + 3#64) .discarded [0#8]) hnl0 ?_
   let envCtx : Arm64EnvCtx := {
-    symAddr := fun sym =>
-      if sym = lfSymMallocContext then pl.atomAddr malloc_contextAtom.id
-      else if sym = lfSymSizeClasses then pl.atomAddr malloc_size_classesAtom.id
-      else if sym = lfSymLibc then pl.symAddr "__libc"
-      else if sym = lfSymMallocLock then pl.atomAddr malloc_lockAtom.id
-      else 0#64
+    symAddr := libcFreeSymAddrNoVma pl
     calls := fun sym ccId s =>
       (sym = lfCallNontrivialFree ∧ ccId = ccId2_2 ∧
         ∃ (st1 : Pure.MallocngState) (gPos idx : Nat) (hvac : Pure.VacatedSlotState st1 gPos idx)
@@ -343,66 +684,54 @@ theorem libc_free_block_open_noVma_of_deps_ok {onExit : ProcessOutcome → Prop}
       (sym = lfCallMunmap ∧ ccId = ccId2_1 ∧
         ∃ (uPtr : BitVec 64) (len : Nat), s = munmapNoVmaV4Spec uPtr len)
     callsInd := fun _ _ _ => False
+    callConvs := mallocngCallConvs
   }
   have hSymCtx : envCtx.symAddr lfSymMallocContext = pl.atomAddr malloc_contextAtom.id := rfl
   have hSymSc : envCtx.symAddr lfSymSizeClasses = pl.atomAddr malloc_size_classesAtom.id := rfl
   have hSymLibc : envCtx.symAddr lfSymLibc = pl.symAddr "__libc" := rfl
   have hSymLock : envCtx.symAddr lfSymMallocLock = pl.atomAddr malloc_lockAtom.id := rfl
-  have hLower := libc_free_v4_lower (onExit := onExit) hpl hcode_lf envCtx
-    hSymCtx hSymSc hSymLibc hSymLock
-    (fun sig s hsig hcall => by
-      have hsig_eq : sig = CallSig.c 2 2 1568 .sysv := by
-        rw [callConvToCallSig?_cc2_2] at hsig; exact Option.some.inj hsig.symm
-      subst hsig_eq
-      rcases hcall with ⟨_, _, st1, gPos, idx, hvac, FGhost, rfl⟩ | ⟨h, _⟩ | ⟨h, _⟩ | ⟨h, _⟩
-      · exact fnSpecAt_nontrivialFreeBupdV4SpecOpt (ovg := none) hpl hcode_nf hsc_ro hvac FGhost
-      · cases h
-      · cases h
-      · cases h)
-    (fun sig s hsig hcall => by
-      have hsig_eq : sig = CallSig.c 1 0 1632 .sysv := by
-        rw [callConvToCallSig?_cc1_0] at hsig; exact Option.some.inj hsig.symm
-      subst hsig_eq
-      rcases hcall with ⟨h, _⟩ | ⟨_, _, rfl⟩ | ⟨h, _⟩ | ⟨h, _⟩
-      · cases h
-      · exact fnSpecAt_unlockNoopV4Spec_of_ok h_unlock
-      · cases h
-      · cases h)
-    (fun sig s hsig hcall => by
-      have hsig_eq : sig = CallSig.c 0 1 1632 .sysv := by
-        rw [callConvToCallSig?_cc0_1] at hsig; exact Option.some.inj hsig.symm
-      subst hsig_eq
-      rcases hcall with ⟨h, _⟩ | ⟨h, _⟩ | ⟨_, _, tp, rfl⟩ | ⟨h, _⟩
-      · cases h
-      · cases h
-      · exact fnSpecAt_errnoLocationV4Spec_of_ok tp (h_errno tp)
-      · cases h)
-    (fun sig s hsig hcall => by
-      have hsig_eq : sig = CallSig.c 2 1 1632 .sysv := by
-        rw [callConvToCallSig?_cc2_1] at hsig; exact Option.some.inj hsig.symm
-      subst hsig_eq
-      rcases hcall with ⟨h, _⟩ | ⟨h, _⟩ | ⟨h, _⟩ | ⟨_, _, uPtr, len, rfl⟩
-      · cases h
-      · cases h
-      · cases h
-      · exact fnSpecAt_munmapNoVmaV4Spec uPtr len (h_munmap (ptsToUninit uPtr len) len))
-    (fun _ _ _ hcall => by
-      rcases hcall with ⟨h, _⟩ | ⟨h, _⟩ | ⟨h, _⟩ | ⟨h, _⟩ <;> cases h)
-  rw [hpl.sym_libc_free]
-  refine ShallowHelpers.abiCallOk_of_v4_noTpidrWith_rb
-    (post := fun _ _ =>
-      ∃ₛ allocId : Nat, freeBlockOpenPostSepOpt none γ pl st ptr allocId req retiredIds 0 0)
-    hstack
-    (fun _ _ _ => Entails.rfl)
-    hLower ?_
-  intro rb ab _hab
-  unfold wpFnTerm
-  have hArgs10 : readCallConvArgs cc1_0 rb = [.int .w64 rb.x0] := rfl
-  rw [hArgs10]
-  dsimp only [freeBlockOpenNoVmaSpec]
-  change _ ⊢ wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } libcFreeV4Fn ab _ _ _ 0 [.int .w64 rb.x0]
+  have hExt : Arm64ExtSound onExit ctx envCtx libcFreeStackOf .sysv := by
+    intro sym ccId calleeCc sig s hCall hLk hSig
+    rcases hCall with ⟨rfl, rfl, st1, gPos, idx, hvac, FGhost, rfl⟩ | ⟨rfl, rfl, rfl⟩ |
+      ⟨rfl, rfl, tp, rfl⟩ | ⟨rfl, rfl, uPtr, len, rfl⟩
+    · have hCcEq : calleeCc = cc2_2 := Option.some.inj (hLk.symm.trans rfl); subst hCcEq
+      have hSigEq : sig = CallSig.c 2 2 1568 .sysv := by
+        rw [callConvToCallSig?_cc2_2] at hSig; exact Option.some.inj hSig.symm
+      subst hSigEq
+      exact fnSpecAt_nontrivialFreeBupdV4SpecOpt (ovg := none) hpl hcode_nf hsc_ro hvac FGhost
+    · have hCcEq : calleeCc = cc1_0 := Option.some.inj (hLk.symm.trans rfl); subst hCcEq
+      have hSigEq : sig = CallSig.c 1 0 1632 .sysv := by
+        rw [callConvToCallSig?_cc1_0] at hSig; exact Option.some.inj hSig.symm
+      subst hSigEq
+      exact fnSpecAt_unlockNoopV4Spec_of_ok h_unlock
+    · have hCcEq : calleeCc = cc0_1 := Option.some.inj (hLk.symm.trans rfl); subst hCcEq
+      have hSigEq : sig = CallSig.c 0 1 1632 .sysv := by
+        rw [callConvToCallSig?_cc0_1] at hSig; exact Option.some.inj hSig.symm
+      subst hSigEq
+      exact fnSpecAt_errnoLocationV4Spec_of_ok tp (h_errno tp)
+    · have hCcEq : calleeCc = cc2_1 := Option.some.inj (hLk.symm.trans rfl); subst hCcEq
+      have hSigEq : sig = CallSig.c 2 1 1632 .sysv := by
+        rw [callConvToCallSig?_cc2_1] at hSig; exact Option.some.inj hSig.symm
+      subst hSigEq
+      exact fnSpecAt_munmapNoVmaV4Spec uPtr len (h_munmap (ptsToUninit uPtr len) len)
+  refine libcFree_noVma_abiCallOk_of_wp hpl hcode_lf (envCtx := envCtx) rfl rfl hExt
+    (fun x0 =>
+      ptsTo (pl.symAddr "__libc" + 3#64) .discarded [0#8] ∗
+      RODataAtomLoaded malloc_size_classesAtom pl ∗
+      ⌜x0 = ptr ∧ ptr ≠ 0#64 ∧ Pure.MallocngStateInv st⌝ ∗
+      ptsToUninit ptr req ∗
+      MallocngBlock γ ptr req ∗
+      ghostNatMapAuth γ st.allocTable ∗
+      sepList (fun aid => ghostNatMapFrag γ aid .full []) retiredIds ∗
+      ptsToU32 (pl.atomAddr malloc_lockAtom.id) .full 0#32 ∗
+      ptsToU32 (pl.atomAddr malloc_replacedAtom.id) .full 0#32 ∗
+      allocMetaStateSepOpt none pl st 0 0 ∗
+      sepList (groupSepOpt none) st.groups)
+    (∃ₛ allocId : Nat, freeBlockOpenPostSepOpt none γ pl st ptr allocId req retiredIds 0 0)
+    hstack (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_
+  intro x0 ab
   refine Entails.trans
-    (Q := ⌜rb.x0 = ptr ∧ ptr ≠ 0#64 ∧ Pure.MallocngStateInv st⌝ ∗
+    (Q := ⌜x0 = ptr ∧ ptr ≠ 0#64 ∧ Pure.MallocngStateInv st⌝ ∗
       (RODataAtomLoaded malloc_size_classesAtom pl ∗
         ptsTo (pl.symAddr "__libc" + 3#64) .discarded [0#8] ∗
         ptsToUninit ptr req ∗ MallocngBlock γ ptr req ∗
@@ -603,30 +932,17 @@ theorem libc_free_null_noVma_sym_ok {onExit : ProcessOutcome → Prop}
     AbiCallOk onExit (pl.symAddr "__libc_free") ctx
       (freeNullUnitSpec (MallocngHeapNoVma γ pl) 1680) := by
   let envCtx : Arm64EnvCtx := {
-    symAddr := fun sym =>
-      if sym = lfSymMallocContext then pl.atomAddr malloc_contextAtom.id
-      else if sym = lfSymSizeClasses then pl.atomAddr malloc_size_classesAtom.id
-      else if sym = lfSymLibc then pl.symAddr "__libc"
-      else if sym = lfSymMallocLock then pl.atomAddr malloc_lockAtom.id
-      else 0#64
+    symAddr := libcFreeSymAddrNoVma pl
     calls := fun _ _ _ => False
     callsInd := fun _ _ _ => False
+    callConvs := mallocngCallConvs
   }
-  have hLower := libc_free_v4_lower (onExit := onExit) hpl hcode_lf envCtx rfl rfl rfl rfl
-    (fun _ _ _ h => h.elim) (fun _ _ _ h => h.elim) (fun _ _ _ h => h.elim)
-    (fun _ _ _ h => h.elim) (fun _ _ _ h => h.elim)
-  rw [hpl.sym_libc_free]
-  refine ShallowHelpers.abiCallOk_of_v4_noTpidrWith_rb
-    (post := fun _ _ => MallocngHeapNoVma γ pl)
-    (Nat.le_refl 1680)
-    (fun _ _ _ => Entails.rfl)
-    hLower ?_
-  intro rb ab _hab
-  unfold wpFnTerm
-  have hArgs10 : readCallConvArgs cc1_0 rb = [.int .w64 rb.x0] := rfl
-  rw [hArgs10]
-  dsimp only [freeNullUnitSpec]
-  change _ ⊢ wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } libcFreeV4Fn ab _ _ _ 0 [.int .w64 rb.x0]
+  refine libcFree_noVma_abiCallOk_of_wp hpl hcode_lf (envCtx := envCtx) rfl rfl
+    (fun _ _ _ _ _ h _ _ => h.elim)
+    (fun x0 => ⌜x0 = 0#64⌝ ∗ MallocngHeapNoVma γ pl)
+    (MallocngHeapNoVma γ pl)
+    (Nat.le_refl 1680) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_
+  intro x0 ab
   rw [sepConj_assoc]
   apply pure_sepConj_elim_left; intro hx0
   rw [hx0]

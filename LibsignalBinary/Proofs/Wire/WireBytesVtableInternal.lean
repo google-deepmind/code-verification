@@ -23,6 +23,7 @@ import GeneratedLean.VDec.WireV5BytesSharedToVecDecomp
 import GeneratedLean.VDec.WireV5BytesSharedToVecImplDecomp
 import GeneratedLean.VDec.WireV5BytesSharedToMutDecomp
 import GeneratedLean.VDec.WireV5BytesSharedToMutImplDecomp
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # Internal `STATIC_VTABLE` & `bytes::SHARED_VTABLE` Proofs (`Wire.WireBytesVtableInternal`)
@@ -39,6 +40,7 @@ public section
 namespace LibsignalBinary.Proofs.Wire.WireBytesVtableInternal
 
 open Arm64 (USER_VA_LIMIT countLeadingZeros leBytes64)
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk AbiFlavor MachineRegs
@@ -325,7 +327,8 @@ private theorem lowerSound_liveVeneers_l2 {onExit : ProcessOutcome → Prop}
     (hTailTop :
       ProofLib.Arm64.V4.frameChunksNoLocalAllocas hints.chunks = true ∨
       atom.relocs.all (fun r => r.kind != .jump26) = true := by
-      first | exact Or.inl (by decide +kernel) | exact Or.inr (by decide +kernel)) :
+      first | exact Or.inl (by decide +kernel) | exact Or.inr (by decide +kernel))
+    (hNoStxr : ProofLib.V4.fnHasNoStoreExcl fn1 = true := by decide +kernel) :
     Arm64AbiLowerSoundTermNoTpidrWith onExit (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack) .sysv
       (FrameChunksAbLayout hints.frameSize hints.chunks) (raiseL2 fn1) := by
@@ -346,6 +349,7 @@ private theorem lowerSound_liveVeneers_l2 {onExit : ProcessOutcome → Prop}
     (hNoIndExt := by rw [hIE]; intro _ h; cases h)
     (hNoTailInd := hTI)
     (hJumpTablesExt := by rw [hJT]; intro _ h; cases h)
+    (hNoStxr := hNoStxr)
   exact Arm64AbiLowerSoundTermNoTpidrWith.of_refines
     (raiseFn_meta .erased fn1 {}).2.2
     entails_emp

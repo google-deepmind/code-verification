@@ -1380,8 +1380,7 @@ theorem bug04_recv_exec_and_ne :
       oneTime := [],
       sessions := [(addressTextBytes rName rDev, encodeRecordUnderExtras (fun _ => xB') gB')],
       pubDir := [] }
-  have hbug_fs : fsView { fs0 with tree :=
-      LibsignalBinary.Proofs.Cli.MainExecDefs.commitStoresTree fs0.tree stBug }
+  have hbug_fs : fsView (fs0.setTree (LibsignalBinary.Proofs.Cli.MainExecDefs.commitStoresTree fs0.tree stBug))
       (oneTimePreKeyFile 1#32) =
       filesOf (bug04RecvInp.files ++
         LibsignalBinary.Proofs.Cli.AddressParamDefs.encodeDirFor realPEParams

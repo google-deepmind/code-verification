@@ -18,7 +18,7 @@ use super::simd::{
 };
 use super::{
     CalleeReg, FnBlockInHint, FnHints, FnMachBlock, FnMachCfg, FnMachInst, FrameLayout,
-    FrameRegion, Loc, RelocExpect, SymVal,
+    FrameRegion, Loc, RelocExpect, SymVal, inst_clears_excl_mon_before,
 };
 use crate::cfg::IrTy;
 use crate::decode::{Instr, MemWidth, Reg, SimdMemSize};
@@ -1273,6 +1273,94 @@ fn compute_fn_hints_once(
         bail!("entry block requires live-in CPU flags");
     }
 
+    // 3b. Backward exclusive-monitor demand analysis for cross-block LL/SC (`LDXR` -> `STXR`).
+    let mut mon_req_in: Vec<Option<(Loc, MemWidth)>> = vec![None; n];
+    let has_any_stxr = cfg.blocks.iter().any(|b| {
+        !b.is_unreachable
+            && b.insts.iter().any(|mi| {
+                matches!(mi.reloc, RelocExpect::None) && matches!(mi.inst, Instr::Stxr { .. })
+            })
+    });
+    if has_any_stxr {
+        // Precompute per-instruction defined Locs for each reachable block.
+        let mut blk_inst_defs: Vec<Vec<BTreeSet<Loc>>> = vec![Vec::new(); n];
+        for bid in 0..n {
+            if cfg.blocks[bid].is_unreachable {
+                continue;
+            }
+            let Some(mut st) = abs_in[bid].clone() else {
+                continue;
+            };
+            let mut per_inst = Vec::with_capacity(cfg.blocks[bid].insts.len());
+            for mi in &cfg.blocks[bid].insts {
+                let (_, defs, _, _) = st.step_inst(&layout, mi)?;
+                per_inst.push(defs);
+            }
+            blk_inst_defs[bid] = per_inst;
+        }
+        loop {
+            let mut changed = false;
+            for bid in (0..n).rev() {
+                if cfg.blocks[bid].is_unreachable || abs_in[bid].is_none() {
+                    continue;
+                }
+                let mut cur: Option<(Loc, MemWidth)> = None;
+                let mut conflict = false;
+                for &s in &succs[bid] {
+                    if let Some(req) = mon_req_in[s] {
+                        match cur {
+                            None => cur = Some(req),
+                            Some(prev) if prev == req => {}
+                            Some(_) => {
+                                conflict = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if conflict {
+                    cur = None;
+                }
+                for (mi, defs) in cfg.blocks[bid]
+                    .insts
+                    .iter()
+                    .zip(blk_inst_defs[bid].iter())
+                    .rev()
+                {
+                    if matches!(mi.reloc, RelocExpect::None) {
+                        if let Instr::Stxr { sz, rn, .. } = mi.inst {
+                            cur = match rn {
+                                Reg::Gpr(g) if g < 31 => Some((Loc::Gpr(g), sz)),
+                                _ => None,
+                            };
+                            continue;
+                        }
+                        if matches!(mi.inst, Instr::Ldxr { .. }) {
+                            cur = None;
+                            continue;
+                        }
+                    }
+                    if inst_clears_excl_mon_before(mi) {
+                        cur = None;
+                        continue;
+                    }
+                    if let Some((loc, _)) = cur {
+                        if defs.contains(&loc) {
+                            cur = None;
+                        }
+                    }
+                }
+                if cur != mon_req_in[bid] {
+                    mon_req_in[bid] = cur;
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+    }
+
     // 4. Build FnBlockInHint per block.
     let mut maybe_def_slots: BTreeSet<usize> = BTreeSet::new();
     let mut block_ins = Vec::with_capacity(n);
@@ -1333,6 +1421,7 @@ fn compute_fn_hints_once(
                 ssa_locs,
                 has_flags: false,
                 d_saved: 0xff,
+                excl_mon: None,
             });
         } else {
             let Some(st) = &abs_in[bid] else {
@@ -1389,12 +1478,19 @@ fn compute_fn_hints_once(
                     ssa_locs.sort_by_key(|&(loc, _)| loc);
                 }
             }
+            let excl_mon = mon_req_in[bid].and_then(|(loc, w)| {
+                ssa_locs
+                    .iter()
+                    .position(|&(l, _)| l == loc)
+                    .map(|idx| (idx, w))
+            });
             block_ins.push(FnBlockInHint {
                 sp_off: st.sp_off,
                 sym_locs,
                 ssa_locs,
                 has_flags: live_in_fl[bid],
                 d_saved: st.d_saved,
+                excl_mon,
             });
         }
     }

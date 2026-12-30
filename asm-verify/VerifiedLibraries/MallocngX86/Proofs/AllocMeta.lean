@@ -9,20 +9,14 @@ limitations under the License.
 
 module
 
-public import ProofLib.X86.Logic.Core
-public import ProofLib.X86.Logic.StackFrame
-public import ProofLib.X86.ABI.Contract
-public import ProofLib.X86.Lowering.Placement
-public import VerifiedLibraries.MallocngX86.Proofs.Spec
-public import VerifiedLibraries.MallocngX86.Proofs.HeapInv
-public import VerifiedLibraries.MallocngX86.Proofs.Deps
-public import VerifiedLibraries.MallocngX86.Proofs.MallocImplEnframe
-public import VerifiedLibraries.MallocngX86.Proofs.AllocMetaSlow
+public import VerifiedLibraries.MallocngX86.Proofs.AllocMetaSpecs
 
 import ProofLib.X86.Sep.Tactics
 import ProofLib.X86.SymExec.StepShapes
 import VerifiedLibraries.Mallocng.Proofs.Pure.AllocMetaPure
 import VerifiedLibraries.MallocngX86.Proofs.AllocMetaSteps
+import VerifiedLibraries.MallocngX86.Proofs.AllocMetaSlow
+import VerifiedLibraries.MallocngX86.Proofs.AllocMetaBrk
 
 /-!
 # Verified x86-64 Machine Proof for `__malloc_alloc_meta`
@@ -34,7 +28,6 @@ slow paths) on top of `AllocMetaSlow`, exporting `malloc_alloc_meta_open_fnSpecA
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 4096
 
 namespace VerifiedLibraries.MallocngX86.AllocMeta
 
@@ -326,7 +319,7 @@ private theorem allocMeta_avail_23c {onExit : AsmCore.Process.ProcessOutcome →
   -- `0x23c`: `mov AVAIL_META_COUNT(%rip), %rax` (7B, reloc `0x23f`, addend `0x1c`)
   rcases allocMeta_reloc_ctx hPl hLh hreal (off := 0x23c) (relocOff := 0x23f) (len := 7) (addend := 0x1c)
     (pfx := [0x48#8, 0x8b#8, 0x05#8]) (sfx := [])
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) with
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) with
     ⟨a0, a1, a2, a3, hc23c, ha23c⟩
   have hdec23c : X86.decode [0x48#8, 0x8b#8, 0x05#8, a0, a1, a2, a3] =
       some (.mov .Q64 (.reg .rax) (.mem (ripRelAddr a0 a1 a2 a3)), 7) := by
@@ -349,9 +342,9 @@ private theorem allocMeta_avail_23c {onExit : AsmCore.Process.ProcessOutcome →
   let rb1 := rb.writeReg64 .rax (BitVec.ofNat 64 st.availMetaCount)
   -- `0x243`: `test %rax, %rax` (3B: `48 85 c0`)
   have hc243 := allocMeta_noReloc (off := 0x243) (len := 3) (bs := [0x48#8, 0x85#8, 0xc0#8])
-    hreal (by decide) (by decide) (by decide)
+    hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
   refine step_bind hc243 (step_test_r64_self (bs := [0x48#8, 0x85#8, 0xc0#8]) (r := .rax) (rb := rb1)
-    rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
+    rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)) (by sep_perm) ?_
   have hpc246 : base + 0x243#64 + BitVec.ofNat 64 [0x48#8, 0x85#8, 0xc0#8].length = base + 0x246#64 := by
     rw [show [0x48#8, 0x85#8, 0xc0#8].length = 3 from rfl, BitVec.add_assoc]; rfl
   rw [hpc246]
@@ -370,10 +363,10 @@ private theorem allocMeta_avail_23c {onExit : AsmCore.Process.ProcessOutcome →
     rw [computeLogicFlags_Q64_zf]; dsimp only [rb1]; rw [readReg64_writeReg64_self, beq_false_of_ne hAvNe0]
   -- `0x246`: `je 0xd7` (6B: `0f 84 8b fe ff ff`, NOT taken)
   have hc246 := allocMeta_noReloc (off := 0x246) (len := 6)
-    (bs := [0x0f#8, 0x84#8, 0x8b#8, 0xfe#8, 0xff#8, 0xff#8]) hreal (by decide) (by decide) (by decide)
+    (bs := [0x0f#8, 0x84#8, 0x8b#8, 0xfe#8, 0xff#8, 0xff#8]) hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
   refine step_bind hc246 (step_jcc_rel (bs := [0x0f#8, 0x84#8, 0x8b#8, 0xfe#8, 0xff#8, 0xff#8])
     (cc := .e) (disp := BitVec.ofInt 64 (-373)) (rb := rb2)
-    rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
+    rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)) (by sep_perm) ?_
   have hpc24c : (if evalCond .e rb2.rflags = true then
       base + 0x246#64 + BitVec.ofNat 64 [0x0f#8, 0x84#8, 0x8b#8, 0xfe#8, 0xff#8, 0xff#8].length +
         BitVec.ofInt 64 (-373)
@@ -386,7 +379,7 @@ private theorem allocMeta_avail_23c {onExit : AsmCore.Process.ProcessOutcome →
   -- `0x24c`: `mov AVAIL_META(%rip), %r12` (7B, reloc `0x24f`, addend `0x14`)
   rcases allocMeta_reloc_ctx hPl hLh hreal (off := 0x24c) (relocOff := 0x24f) (len := 7) (addend := 0x14)
     (pfx := [0x4c#8, 0x8b#8, 0x25#8]) (sfx := [])
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) with
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) with
     ⟨b0, b1, b2, b3, hc24c, ha24c⟩
   have hdec24c : X86.decode [0x4c#8, 0x8b#8, 0x25#8, b0, b1, b2, b3] =
       some (.mov .Q64 (.reg .r12) (.mem (ripRelAddr b0 b1 b2 b3)), 7) := by
@@ -409,10 +402,10 @@ private theorem allocMeta_avail_23c {onExit : AsmCore.Process.ProcessOutcome →
   let rb3 := rb2.writeReg64 .r12 st.availMeta
   -- `0x253`: `sub $1, %rax` (4B: `48 83 e8 01`)
   have hc253 := allocMeta_noReloc (off := 0x253) (len := 4) (bs := [0x48#8, 0x83#8, 0xe8#8, 0x01#8])
-    hreal (by decide) (by decide) (by decide)
+    hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
   refine step_bind hc253 (step_addsub_r64_imm (bs := [0x48#8, 0x83#8, 0xe8#8, 0x01#8])
     (op := .sub) (r := .rax) (imm := 1#64) (rb := rb3) (Or.inr rfl)
-    rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
+    rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)) (by sep_perm) ?_
   have hpc257 : base + 0x253#64 + BitVec.ofNat 64 [0x48#8, 0x83#8, 0xe8#8, 0x01#8].length = base + 0x257#64 := by
     rw [show [0x48#8, 0x83#8, 0xe8#8, 0x01#8].length = 4 from rfl, BitVec.add_assoc]; rfl
   rw [hpc257]
@@ -425,8 +418,8 @@ private theorem allocMeta_avail_23c {onExit : AsmCore.Process.ProcessOutcome →
     simp only [reduceCtorEq, ↓reduceIte, hRax3]
     rw [show BitVec.ofNat 64 st.availMetaCount = BitVec.ofNat 64 (st.availMetaCount - 1) + 1#64 by
       have : st.availMetaCount = (st.availMetaCount - 1) + 1 := by omega
-      rw [this]; bv_omega]
-    bv_omega
+      rw [this, BitVec.ofNat_add]; rfl, BitVec.sub_eq_add_neg, BitVec.add_assoc,
+      show (1#64 : BitVec 64) + -1#64 = 0#64 from rfl, BitVec.add_zero]
   rw [hSubIf]
   have hdf3 : rb3.rflags.df = false := by
     dsimp only [rb3]; change rb2.rflags.df = false; rw [hdf2]; exact hwf.2.2.2.2.1
@@ -557,9 +550,9 @@ private theorem allocMeta_avail_23c {onExit : AsmCore.Process.ProcessOutcome →
     dsimp only [st', Pure.carveAvailMetaState, ctxAddr, freeMetaHead, activeRingHead]
     sep_perm
 
+
 /-! ## 3. Slow Path `SYS_brk` & Fallback Dispatch (`0xd7..0x12d`, `0x194..0x209`) -/
 
-set_option maxHeartbeats 800000 in
 private theorem allocMeta_slow_d7 {onExit : AsmCore.Process.ProcessOutcome → Prop}
     {oom : X86.State → Prop} {onFault : String → Prop}
     {vg : VaGranularity} {pl : LinkPlacement} {slice : List (BitVec 8)}
@@ -589,1377 +582,12 @@ private theorem allocMeta_slow_d7 {onExit : AsmCore.Process.ProcessOutcome → P
          (rb0.readReg64 .rbx) (rb0.readReg64 .rbp) (rb0.readReg64 .r12) ∗
        UnlockedHeapInv x86VmResources vg pl physAvail slotsAvail st ∗
        AllocatorExtraInv physAvail st)
-      (AllocMetaCoreReturnPost vg false pl physAvail slotsAvail st rb0 retAddr cap) := by
-  intro cfg base
-  let ctxAddr := pl.atomAddr malloc_contextAtomId
-  have hInvF := inv_allocMeta_facts hInv
-  unfold UnlockedHeapInv AllocCtx AllocatorExtraInv
-  refine X86.Reaches.mono_pre (by sep_perm :
-    _ ⊢ (⌜Pure.MallocngStateInv st ∧ X86VaBounds st⌝ ∗ _)) ?_
-  refine X86.reaches_pure_elim fun _ => ?_
-  refine X86.Reaches.mono_pre (by sep_perm :
-    _ ⊢ (⌜4096 * st.metaAreas.length + (st.groups.map Pure.GroupDesc.physBytes).sum + physAvail ≤
-            X86_MAX_HEAP_PHYS_INIT ∧
-          (0 < st.availMetaAreas →
-            st.availMetaAreaBrk.toNat + 4096 * st.availMetaAreas ≤ X86_USER_VA_LIMIT.toNat) ∧
-          st.brkStart.toNat + 16384 + X86_MAX_HEAP_PHYS_INIT ≤ X86_USER_VA_LIMIT.toNat⌝ ∗ _)) ?_
-  refine X86.reaches_pure_elim fun _ => ?_
-  -- `0xd7`: `cmpq $0, AVAIL_META_AREAS(%rip)` (8B, reloc `0xda`, addend `0x23`)
-  rcases allocMeta_reloc_ctx hPl hLh hreal (off := 0xd7) (relocOff := 0xda) (len := 8) (addend := 0x23)
-    (pfx := [0x48#8, 0x83#8, 0x3d#8]) (sfx := [0x00#8])
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) with
-    ⟨a0, a1, a2, a3, hc0d7, ha0d7⟩
-  have hdec0d7 : X86.decode [0x48#8, 0x83#8, 0x3d#8, a0, a1, a2, a3, 0x00#8] =
-      some (.alu .cmp .Q64 (.mem (ripRelAddr a0 a1 a2 a3)) (.imm 0#64), 8) := by
-    dsimp only [ripRelAddr]; rw [← bv32_append_eq_word32OfBytesLE]; rfl
-  have hs0d7 := step_cmp_mem64_imm (cfg := cfg) (pc := base + 0xd7#64)
-    (addr := ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_AVAIL_META_AREAS)
-    (imm := 0#64) (bs := [0x48#8, 0x83#8, 0x3d#8, a0, a1, a2, a3, 0x00#8]) (rb := rb)
-    (q := .full) (v := BitVec.ofNat 64 st.availMetaAreas) rfl (by simp) (by simp) hdec0d7
-    (by
-      dsimp only [evalAddrRegs, List.length]
-      have hpc : base + 0xd7#64 + 8#64 = base + BitVec.ofNat 64 (0xd7 + 8) := by
-        rw [BitVec.add_assoc]; rfl
-      rw [show BitVec.ofNat 64 (0 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1) = 8#64 from rfl, hpc, ha0d7]; rfl)
-  refine step_bind (by simpa using hc0d7) hs0d7 (by dsimp only [ctxAddr]; sep_perm) ?_
-  have hpc0df : base + 0xd7#64 + BitVec.ofNat 64 ([0x48#8, 0x83#8, 0x3d#8, a0, a1, a2, a3, 0x00#8] : List (BitVec 8)).length =
-      base + 0xdf#64 := by
-    rw [show ([0x48#8, 0x83#8, 0x3d#8, a0, a1, a2, a3, 0x00#8] : List (BitVec 8)).length = 8 from rfl,
-        BitVec.add_assoc]; rfl
-  rw [hpc0df]
-  have hzf0df : (computeSub .Q64 (BitVec.ofNat 64 st.availMetaAreas) 0#64 false rb.rflags.df).2.zf =
-      (BitVec.ofNat 64 st.availMetaAreas == 0#64) := computeSub_Q64_zf _ _ _
-  have hdf0df : (computeSub .Q64 (BitVec.ofNat 64 st.availMetaAreas) 0#64 false rb.rflags.df).2.df = false :=
-    hwf.2.2.2.2.1
-  generalize (computeSub .Q64 (BitVec.ofNat 64 st.availMetaAreas) 0#64 false rb.rflags.df).2 = rf0df at hzf0df hdf0df ⊢
-  let rb0df := rb.setRFlags rf0df
-  -- `0xdf`: `jne 0x287` (6B: `0f 85 a2 01 00 00`)
-  have hc0df := allocMeta_noReloc (off := 0xdf) (len := 6)
-    (bs := [0x0f#8, 0x85#8, 0xa2#8, 0x01#8, 0x00#8, 0x00#8]) hreal (by decide) (by decide) (by decide)
-  refine step_bind hc0df (step_jcc_rel (bs := [0x0f#8, 0x85#8, 0xa2#8, 0x01#8, 0x00#8, 0x00#8])
-    (cc := .ne) (disp := 0x1a2#64) (rb := rb0df)
-    rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
-  have hwf0df : AllocMetaRegsWf rb0 rb0df :=
-    ⟨hwf.1, hwf.2.1, hwf.2.2.1, hwf.2.2.2.1, hdf0df, hwf.2.2.2.2.2⟩
-  by_cases hAvPos : 0 < st.availMetaAreas
-  · -- Cached `avail_meta_areas > 0` -> jump to `0x287` (`allocMeta_cached_287`)
-    have hAvNe0 : BitVec.ofNat 64 st.availMetaAreas ≠ 0#64 := by
-      intro heq
-      have h := congrArg BitVec.toNat heq
-      have hlt64 : X86_USER_VA_LIMIT.toNat < 2 ^ 64 := by decide
-      have hlim := hAvLim0 hAvPos
-      simp only [BitVec.toNat_ofNat] at h
-      rw [Nat.mod_eq_of_lt (by omega)] at h
-      omega
-    have hpc287 : (if evalCond .ne rb0df.rflags = true then
-        base + 0xdf#64 + BitVec.ofNat 64 [0x0f#8, 0x85#8, 0xa2#8, 0x01#8, 0x00#8, 0x00#8].length + 0x1a2#64
-      else base + 0xdf#64 + BitVec.ofNat 64 [0x0f#8, 0x85#8, 0xa2#8, 0x01#8, 0x00#8, 0x00#8].length) =
-      base + 0x287#64 := by
-      rw [show evalCond .ne rb0df.rflags = !rf0df.zf from rfl, hzf0df, beq_false_of_ne hAvNe0]
-      simp only [Bool.not_false, ↓reduceIte]
-      rw [show [0x0f#8, 0x85#8, 0xa2#8, 0x01#8, 0x00#8, 0x00#8].length = 6 from rfl,
-          BitVec.add_assoc, BitVec.add_assoc]; rfl
-    rw [hpc287]
-    refine X86.Reaches.mono_pre ?_
-      (allocMeta_cached_287 hPl hLh hSpecs hreal hcap128 hcap264 hspAlign0 (by omega)
-        hInv hVa hCap0 hAvLim0 hBrkLim0 hinit hring havc0 hAvPos hwf0df)
-    unfold UnlockedHeapInv AllocCtx AllocatorExtraInv
-    refine X86.Entails.trans ?_ (X86.sepConj_mono_right _ (X86.sepConj_mono_right _
-      (X86.sepConj_mono_right _ (X86.sepConj_mono_right _
-        (X86.sepConj_mono (X86.pure_sepConj_intro_left ⟨hInv, hVa⟩ X86.Entails.rfl)
-          (X86.Entails.trans (by rw [X86.sepConj_emp]; exact X86.Entails.rfl)
-            (X86.sepConj_mono_right _ (X86.pure_intro ⟨hCap0, hAvLim0, hBrkLim0⟩))))))))
-    dsimp only [ctxAddr]; sep_perm
-  · -- `st.availMetaAreas = 0` -> fall through to `0xe5`
-    have hav0 : st.availMetaAreas = 0 := by omega
-    have hpc0e5 : (if evalCond .ne rb0df.rflags = true then
-        base + 0xdf#64 + BitVec.ofNat 64 [0x0f#8, 0x85#8, 0xa2#8, 0x01#8, 0x00#8, 0x00#8].length + 0x1a2#64
-      else base + 0xdf#64 + BitVec.ofNat 64 [0x0f#8, 0x85#8, 0xa2#8, 0x01#8, 0x00#8, 0x00#8].length) =
-      base + 0xe5#64 := by
-      rw [show evalCond .ne rb0df.rflags = !rf0df.zf from rfl, hzf0df, hav0]
-      simp only [beq_self_eq_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-      rw [show [0x0f#8, 0x85#8, 0xa2#8, 0x01#8, 0x00#8, 0x00#8].length = 6 from rfl,
-          BitVec.add_assoc]; rfl
-    rw [hpc0e5]
-    -- Shared `0x115` brk-failure handler: set `ctx.brk := -1` and fall through to `allocMeta_mmap_12e`
-    have hFail115 : ∀ (rbF : X86Regs) (curCtxBrk : BitVec 64),
-        AllocMetaRegsWf rb0 rbF →
-        X86.Reaches cfg (base + 0x115#64)
-          (X86.codeAt base slice ∗ ctxCallee ∗ X86.regsOwn rbF ∗
-           AllocMetaSavedFrame (rb0.readReg64 .rsp) retAddr cap
-             (rb0.readReg64 .rbx) (rb0.readReg64 .rbp) (rb0.readReg64 .r12) ∗
-           X86.ptsToU64 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_SECRET) .full st.secret ∗
-           X86.ptsToU32 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_INIT_DONE) .full (BitVec.ofNat 32 st.initDone) ∗
-           X86.ptsToU32 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_MMAP_COUNTER) .full (BitVec.ofNat 32 st.mmapCounter) ∗
-           X86.ptsToU64 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_FREE_META_HEAD) .full (freeMetaHead st) ∗
-           X86.ptsToU64 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_AVAIL_META) .full st.availMeta ∗
-           X86.ptsToU64 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_AVAIL_META_COUNT) .full (BitVec.ofNat 64 st.availMetaCount) ∗
-           X86.ptsToU64 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_AVAIL_META_AREAS) .full (BitVec.ofNat 64 st.availMetaAreas) ∗
-           X86.ptsToU64 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_META_ALLOC_SHIFT) .full (BitVec.ofNat 64 st.metaAllocShift) ∗
-           X86.ptsToU64 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_META_AREA_HEAD) .full st.metaAreaHead ∗
-           X86.ptsToU64 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_META_AREA_TAIL) .full st.metaAreaTail ∗
-           X86.ptsToU64 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_AVAIL_META_AREA_BRK) .full st.availMetaAreaBrk ∗
-           u64ArrayAt (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_ACTIVE)
-             ((List.range Pure.NUM_SIZE_CLASSES).map (activeRingHead st)) ∗
-           u64ArrayAt (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_USAGE_BY_CLASS) st.usageByClass ∗
-           X86.ptsTo (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_UNMAP_SEQ) .full st.unmapSeq ∗
-           X86.ptsTo (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_BOUNCES) .full st.bounces ∗
-           X86.ptsToU8 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_SEQ) .full st.seq ∗
-           X86.ptsToUninit (ctxAddr + BitVec.ofNat 64 (Pure.CTX_OFF_SEQ + 1)) 7 ∗
-           X86.ptsToU64 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_BRK) .full curCtxBrk ∗
-           sepList MetaSlot st.groups ∗
-           sepList (GroupAt x86VmResources vg) st.groups ∗
-           sepList (MetaAreaAt x86VmResources vg st.secret) st.metaAreas ∗
-           FreeMetaRingSep st.freeMetaRing ∗
-           X86.brkOwn st.brkStart st.brkCur ∗
-           SlabPool x86VmResources vg physAvail slotsAvail)
-          (AllocMetaCoreReturnPost vg false pl physAvail slotsAvail st rb0 retAddr cap) := by
-      intro rbF curCtxBrk hwfF
-      -- `0x115`: `cmpq $0, AVAIL_META_AREAS(%rip)` (8B, reloc `0x118`, addend `0x23`)
-      rcases allocMeta_reloc_ctx hPl hLh hreal (off := 0x115) (relocOff := 0x118) (len := 8) (addend := 0x23)
-        (pfx := [0x48#8, 0x83#8, 0x3d#8]) (sfx := [0x00#8])
-        (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) with
-        ⟨f0, f1, f2, f3, hc115, ha115⟩
-      have hdec115 : X86.decode [0x48#8, 0x83#8, 0x3d#8, f0, f1, f2, f3, 0x00#8] =
-          some (.alu .cmp .Q64 (.mem (ripRelAddr f0 f1 f2 f3)) (.imm 0#64), 8) := by
-        dsimp only [ripRelAddr]; rw [← bv32_append_eq_word32OfBytesLE]; rfl
-      have hs115 := step_cmp_mem64_imm (cfg := cfg) (pc := base + 0x115#64)
-        (addr := ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_AVAIL_META_AREAS) (imm := 0#64)
-        (bs := [0x48#8, 0x83#8, 0x3d#8, f0, f1, f2, f3, 0x00#8]) (rb := rbF)
-        (q := .full) (v := BitVec.ofNat 64 st.availMetaAreas) rfl (by simp) (by simp) hdec115
-        (by
-          dsimp only [evalAddrRegs, List.length]
-          have hpc : base + 0x115#64 + 8#64 = base + BitVec.ofNat 64 (0x115 + 8) := by
-            rw [BitVec.add_assoc]; rfl
-          rw [show BitVec.ofNat 64 (0 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1) = 8#64 from rfl, hpc, ha115]; rfl)
-      refine step_bind (by simpa using hc115) hs115 (by sep_perm) ?_
-      have hpc11d : base + 0x115#64 + BitVec.ofNat 64 ([0x48#8, 0x83#8, 0x3d#8, f0, f1, f2, f3, 0x00#8] : List (BitVec 8)).length =
-          base + 0x11d#64 := by
-        rw [show ([0x48#8, 0x83#8, 0x3d#8, f0, f1, f2, f3, 0x00#8] : List (BitVec 8)).length = 8 from rfl,
-            BitVec.add_assoc]; rfl
-      rw [hpc11d]
-      have hzf11d : (computeSub .Q64 (BitVec.ofNat 64 st.availMetaAreas) 0#64 false rbF.rflags.df).2.zf = true := by
-        rw [computeSub_Q64_zf, hav0]; rfl
-      have hdf11d : (computeSub .Q64 (BitVec.ofNat 64 st.availMetaAreas) 0#64 false rbF.rflags.df).2.df = false :=
-        hwfF.2.2.2.2.1
-      generalize (computeSub .Q64 (BitVec.ofNat 64 st.availMetaAreas) 0#64 false rbF.rflags.df).2 = rf11d at hzf11d hdf11d ⊢
-      let rbF1 := rbF.setRFlags rf11d
-      -- `0x11d`: `movq $-1, BRK(%rip)` (11B, reloc `0x120`, addend `0x390`)
-      rcases allocMeta_reloc_ctx hPl hLh hreal (off := 0x11d) (relocOff := 0x120) (len := 11) (addend := 0x390)
-        (pfx := [0x48#8, 0xc7#8, 0x05#8]) (sfx := [0xff#8, 0xff#8, 0xff#8, 0xff#8])
-        (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) with
-        ⟨g0, g1, g2, g3, hc11d, ha11d⟩
-      have hdec11d : X86.decode [0x48#8, 0xc7#8, 0x05#8, g0, g1, g2, g3, 0xff#8, 0xff#8, 0xff#8, 0xff#8] =
-          some (.mov .Q64 (.mem (ripRelAddr g0 g1 g2 g3)) (.imm 0xffffffffffffffff#64), 11) := by
-        dsimp only [ripRelAddr]; rw [← bv32_append_eq_word32OfBytesLE]; rfl
-      have hs11d := step_mov_store64_full (cfg := cfg) (pc := base + 0x11d#64)
-        (addr := ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_BRK)
-        (bs := [0x48#8, 0xc7#8, 0x05#8, g0, g1, g2, g3, 0xff#8, 0xff#8, 0xff#8, 0xff#8]) (rb := rbF1)
-        (oldVal := curCtxBrk) (newVal := -1#64) rfl (by simp) (by simp) hdec11d
-        (by
-          dsimp only [evalAddrRegs, List.length]
-          have hpc : base + 0x11d#64 + 11#64 = base + BitVec.ofNat 64 (0x11d + 11) := by
-            rw [BitVec.add_assoc]; rfl
-          rw [show BitVec.ofNat 64 (0 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1) = 11#64 from rfl, hpc, ha11d]; rfl)
-        rfl (Or.inr ⟨0xffffffffffffffff#64, rfl⟩)
-      refine step_bind (by simpa using hc11d) hs11d (by sep_perm) ?_
-      have hpc128 : base + 0x11d#64 + BitVec.ofNat 64 ([0x48#8, 0xc7#8, 0x05#8, g0, g1, g2, g3, 0xff#8, 0xff#8, 0xff#8, 0xff#8] : List (BitVec 8)).length =
-          base + 0x128#64 := by
-        rw [show ([0x48#8, 0xc7#8, 0x05#8, g0, g1, g2, g3, 0xff#8, 0xff#8, 0xff#8, 0xff#8] : List (BitVec 8)).length = 11 from rfl,
-            BitVec.add_assoc]; rfl
-      rw [hpc128]
-      -- `0x128`: `jne 0x287` (6B: `0f 85 59 01 00 00`, NOT taken)
-      have hc128 := allocMeta_noReloc (off := 0x128) (len := 6)
-        (bs := [0x0f#8, 0x85#8, 0x59#8, 0x01#8, 0x00#8, 0x00#8]) hreal (by decide) (by decide) (by decide)
-      refine step_bind hc128 (step_jcc_rel (bs := [0x0f#8, 0x85#8, 0x59#8, 0x01#8, 0x00#8, 0x00#8])
-        (cc := .ne) (disp := 0x159#64) (rb := rbF1)
-        rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
-      have hpc12e : (if evalCond .ne rbF1.rflags = true then
-          base + 0x128#64 + BitVec.ofNat 64 [0x0f#8, 0x85#8, 0x59#8, 0x01#8, 0x00#8, 0x00#8].length + 0x159#64
-        else base + 0x128#64 + BitVec.ofNat 64 [0x0f#8, 0x85#8, 0x59#8, 0x01#8, 0x00#8, 0x00#8].length) =
-        base + 0x12e#64 := by
-        rw [show evalCond .ne rbF1.rflags = !rf11d.zf from rfl, hzf11d]
-        simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-        rw [show [0x0f#8, 0x85#8, 0x59#8, 0x01#8, 0x00#8, 0x00#8].length = 6 from rfl,
-            BitVec.add_assoc]; rfl
-      rw [hpc12e]
-      let stM : Pure.MallocngState := { st with ctxBrk := -1#64 }
-      have hInvM : Pure.MallocngStateInv stM := inv_set_ctxBrk_neg1 hInv
-      have hwfF1 : AllocMetaRegsWf rb0 rbF1 :=
-        ⟨hwfF.1, hwfF.2.1, hwfF.2.2.1, hwfF.2.2.2.1, hdf11d, hwfF.2.2.2.2.2⟩
-      have hMmap := allocMeta_mmap_12e (retAddr := retAddr) (st := stM) hPl hLh hMetaVma hSpecs hreal
-        hcap128 hcap264 hspAlign0 (by omega) hSlots2 hInvM hVa hCap0 hBrkLim0 hinit hring havc0 hav0 hwfF1
-      refine X86.Reaches.conseq ?_ (fun _ => X86.Entails.rfl) hMmap
-      dsimp only [stM, ctxAddr, freeMetaHead, activeRingHead]
-      rw [hav0]; sep_perm
-    -- Shared `0x1f7` brk-success handler: `mov %rbp, BRK(%rip); movq $1, AVAIL_META_AREAS(%rip); jmp 0x29f`
-    have hSucc1f7 : ∀ (rbS : X86Regs) (p curCtxBrk newBrk : BitVec 64) (physRem slotsRem : Nat),
-        AllocMetaRegsWf rb0 rbS →
-        rbS.readReg64 .rbx = p →
-        rbS.readReg64 .rbp = newBrk →
-        physRem = physAvail - 4096 →
-        slotsAvail - 2 ≤ slotsRem →
-        slotsRem ≤ slotsAvail →
-        p.toNat % 4096 = 0 →
-        Pure.PURE_MMAP_MIN_ADDR ≤ p.toNat →
-        p.toNat + 4096 ≤ X86_USER_VA_LIMIT.toNat →
-        st.brkStart.toNat ≤ newBrk.toNat →
-        newBrk.toNat ≤ st.brkStart.toNat + 8192 + 4096 * (st.metaAreas.length + 1) →
-        newBrk.toNat ≤ X86_USER_VA_LIMIT.toNat →
-        newBrk ≠ 0#64 →
-        newBrk ≠ -1#64 →
-        newBrk.toNat % 4096 = 0 →
-        X86.Reaches cfg (base + 0x1f7#64)
-          (X86.codeAt base slice ∗ ctxCallee ∗ X86.regsOwn rbS ∗
-           AllocMetaSavedFrame (rb0.readReg64 .rsp) retAddr cap
-             (rb0.readReg64 .rbx) (rb0.readReg64 .rbp) (rb0.readReg64 .r12) ∗
-           X86.ptsToUninit p 4096 ∗
-           X86.ptsToU64 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_SECRET) .full st.secret ∗
-           X86.ptsToU32 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_INIT_DONE) .full (BitVec.ofNat 32 st.initDone) ∗
-           X86.ptsToU32 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_MMAP_COUNTER) .full (BitVec.ofNat 32 st.mmapCounter) ∗
-           X86.ptsToU64 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_FREE_META_HEAD) .full (freeMetaHead st) ∗
-           X86.ptsToU64 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_AVAIL_META) .full st.availMeta ∗
-           X86.ptsToU64 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_AVAIL_META_COUNT) .full (BitVec.ofNat 64 st.availMetaCount) ∗
-           X86.ptsToU64 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_AVAIL_META_AREAS) .full (BitVec.ofNat 64 st.availMetaAreas) ∗
-           X86.ptsToU64 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_META_ALLOC_SHIFT) .full (BitVec.ofNat 64 st.metaAllocShift) ∗
-           X86.ptsToU64 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_META_AREA_HEAD) .full st.metaAreaHead ∗
-           X86.ptsToU64 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_META_AREA_TAIL) .full st.metaAreaTail ∗
-           X86.ptsToU64 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_AVAIL_META_AREA_BRK) .full st.availMetaAreaBrk ∗
-           u64ArrayAt (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_ACTIVE)
-             ((List.range Pure.NUM_SIZE_CLASSES).map (activeRingHead st)) ∗
-           u64ArrayAt (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_USAGE_BY_CLASS) st.usageByClass ∗
-           X86.ptsTo (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_UNMAP_SEQ) .full st.unmapSeq ∗
-           X86.ptsTo (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_BOUNCES) .full st.bounces ∗
-           X86.ptsToU8 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_SEQ) .full st.seq ∗
-           X86.ptsToUninit (ctxAddr + BitVec.ofNat 64 (Pure.CTX_OFF_SEQ + 1)) 7 ∗
-           X86.ptsToU64 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_BRK) .full curCtxBrk ∗
-           sepList MetaSlot st.groups ∗
-           sepList (GroupAt x86VmResources vg) st.groups ∗
-           sepList (MetaAreaAt x86VmResources vg st.secret) st.metaAreas ∗
-           FreeMetaRingSep st.freeMetaRing ∗
-           X86.brkOwn st.brkStart newBrk ∗
-           SlabPool x86VmResources vg physRem slotsRem)
-          (AllocMetaCoreReturnPost vg false pl physAvail slotsAvail st rb0 retAddr cap) := by
-      intro rbS p curCtxBrk newBrk physRem slotsRem hwfS hrbxS hrbpS hPhysRemEq hSlotsRemLo hSlotsRemHi
-        hpPg hpMin hpLim hBrkGe hBrkLe hBrkX86 hBrkNe0 hBrkNeM1 hBrkPg
-      -- `0x1f7`: `mov %rbp, BRK(%rip)` (7B, reloc `0x1fa`, addend `0x394`)
-      rcases allocMeta_reloc_ctx hPl hLh hreal (off := 0x1f7) (relocOff := 0x1fa) (len := 7) (addend := 0x394)
-        (pfx := [0x48#8, 0x89#8, 0x2d#8]) (sfx := [])
-        (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) with
-        ⟨s0, s1, s2, s3, hc1f7, ha1f7⟩
-      have hdec1f7 : X86.decode [0x48#8, 0x89#8, 0x2d#8, s0, s1, s2, s3] =
-          some (.mov .Q64 (.mem (ripRelAddr s0 s1 s2 s3)) (.reg .rbp), 7) := by
-        dsimp only [ripRelAddr]; rw [← bv32_append_eq_word32OfBytesLE]; rfl
-      have hs1f7 := step_mov_store64_full (cfg := cfg) (pc := base + 0x1f7#64)
-        (addr := ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_BRK)
-        (bs := [0x48#8, 0x89#8, 0x2d#8, s0, s1, s2, s3]) (rb := rbS)
-        (oldVal := curCtxBrk) (newVal := newBrk) rfl (by simp) (by simp) hdec1f7
-        (by
-          dsimp only [evalAddrRegs, List.length]
-          have hpc : base + 0x1f7#64 + 7#64 = base + BitVec.ofNat 64 (0x1f7 + 7) := by
-            rw [BitVec.add_assoc]; rfl
-          rw [show BitVec.ofNat 64 (0 + 1 + 1 + 1 + 1 + 1 + 1 + 1) = 7#64 from rfl, hpc, ha1f7]; rfl)
-        hrbpS (Or.inl ⟨.rbp, rfl⟩)
-      refine step_bind (by simpa using hc1f7) hs1f7 (by sep_perm) ?_
-      have hpc1fe : base + 0x1f7#64 + BitVec.ofNat 64 ([0x48#8, 0x89#8, 0x2d#8, s0, s1, s2, s3] : List (BitVec 8)).length =
-          base + 0x1fe#64 := by
-        rw [show ([0x48#8, 0x89#8, 0x2d#8, s0, s1, s2, s3] : List (BitVec 8)).length = 7 from rfl,
-            BitVec.add_assoc]; rfl
-      rw [hpc1fe]
-      -- `0x1fe`: `movq $1, AVAIL_META_AREAS(%rip)` (11B, reloc `0x201`, addend `0x20`)
-      rcases allocMeta_reloc_ctx hPl hLh hreal (off := 0x1fe) (relocOff := 0x201) (len := 11) (addend := 0x20)
-        (pfx := [0x48#8, 0xc7#8, 0x05#8]) (sfx := [0x01#8, 0x00#8, 0x00#8, 0x00#8])
-        (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) with
-        ⟨t0, t1, t2, t3, hc1fe, ha1fe⟩
-      have hdec1fe : X86.decode [0x48#8, 0xc7#8, 0x05#8, t0, t1, t2, t3, 0x01#8, 0x00#8, 0x00#8, 0x00#8] =
-          some (.mov .Q64 (.mem (ripRelAddr t0 t1 t2 t3)) (.imm 1#64), 11) := by
-        dsimp only [ripRelAddr]; rw [← bv32_append_eq_word32OfBytesLE]; rfl
-      have hs1fe := step_mov_store64_full (cfg := cfg) (pc := base + 0x1fe#64)
-        (addr := ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_AVAIL_META_AREAS)
-        (bs := [0x48#8, 0xc7#8, 0x05#8, t0, t1, t2, t3, 0x01#8, 0x00#8, 0x00#8, 0x00#8]) (rb := rbS)
-        (oldVal := BitVec.ofNat 64 st.availMetaAreas) (newVal := BitVec.ofNat 64 (0 + 1)) rfl (by simp) (by simp) hdec1fe
-        (by
-          dsimp only [evalAddrRegs, List.length]
-          have hpc : base + 0x1fe#64 + 11#64 = base + BitVec.ofNat 64 (0x1fe + 11) := by
-            rw [BitVec.add_assoc]; rfl
-          rw [show BitVec.ofNat 64 (0 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1) = 11#64 from rfl, hpc, ha1fe]; rfl)
-        rfl (Or.inr ⟨1#64, rfl⟩)
-      refine step_bind (by simpa using hc1fe) hs1fe (by sep_perm) ?_
-      have hpc209 : base + 0x1fe#64 + BitVec.ofNat 64 ([0x48#8, 0xc7#8, 0x05#8, t0, t1, t2, t3, 0x01#8, 0x00#8, 0x00#8, 0x00#8] : List (BitVec 8)).length =
-          base + 0x209#64 := by
-        rw [show ([0x48#8, 0xc7#8, 0x05#8, t0, t1, t2, t3, 0x01#8, 0x00#8, 0x00#8, 0x00#8] : List (BitVec 8)).length = 11 from rfl,
-            BitVec.add_assoc]; rfl
-      rw [hpc209]
-      -- `0x209`: `jmp 0x29f` (5B: `e9 91 00 00 00`)
-      have hc209 := allocMeta_noReloc (off := 0x209) (len := 5)
-        (bs := [0xe9#8, 0x91#8, 0x00#8, 0x00#8, 0x00#8]) hreal (by decide) (by decide) (by decide)
-      refine step_bind hc209 (step_jmp_rel (bs := [0xe9#8, 0x91#8, 0x00#8, 0x00#8, 0x00#8])
-        (disp := 0x91#64) (rb := rbS) rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
-      have hpc29f : base + 0x209#64 + BitVec.ofNat 64 [0xe9#8, 0x91#8, 0x00#8, 0x00#8, 0x00#8].length + 0x91#64 =
-          base + 0x29f#64 := by
-        rw [show [0xe9#8, 0x91#8, 0x00#8, 0x00#8, 0x00#8].length = 5 from rfl,
-            BitVec.add_assoc, BitVec.add_assoc]; rfl
-      rw [hpc29f]
-      have hShLb : 0 < st.metaAllocShift →
-          2 ^ (st.metaAllocShift + 1) - 2 - 2 * st.metaAllocShift ≤ Pure.mprotectMetaCount st.metaAreas + 0 := by
-        intro hpos; have := (inv_extra_facts hInv).2.2.2.2 hpos; rw [hav0] at this; exact this
-      refine X86.Reaches.mono_pre ?_
-        (allocMeta_link_29f (fromMmap := false) (physRem := physRem) (slotsRem := slotsRem)
-          (newAvailAreas := 0) (newShift := st.metaAllocShift)
-          (newCtxBrk := newBrk) (newBrkCur := newBrk) (p := p) (oldAvailBrk := st.availMetaAreaBrk)
-          hPl hLh hreal (by omega) hcap264 (by omega) hPhysRemEq hSlotsRemLo hSlotsRemHi
-          hInv hVa hCap0 hBrkLim0 hinit hring havc0 hpPg hpMin (by omega) hInvF.2.1
-          hBrkGe hBrkLe hBrkX86 (fun h0 => absurd h0 hBrkNe0)
-          (fun _ => ⟨rfl, hBrkPg⟩) hShLb hwfS hrbxS)
-      simp only [Nat.lt_irrefl, ↓reduceIte]
-      refine X86.Entails.trans (by sep_perm : _ ⊢ (ctxCallee ∗ _)) (X86.sepConj_elim_right _ _)
-    -- `0xe5`: `mov BRK(%rip), %rbx` (7B, reloc `0xe8`, addend `0x394`)
-    rcases allocMeta_reloc_ctx hPl hLh hreal (off := 0xe5) (relocOff := 0xe8) (len := 7) (addend := 0x394)
-      (pfx := [0x48#8, 0x8b#8, 0x1d#8]) (sfx := [])
-      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) with
-      ⟨b0, b1, b2, b3, hc0e5, ha0e5⟩
-    have hdec0e5 : X86.decode [0x48#8, 0x8b#8, 0x1d#8, b0, b1, b2, b3] =
-        some (.mov .Q64 (.reg .rbx) (.mem (ripRelAddr b0 b1 b2 b3)), 7) := by
-      dsimp only [ripRelAddr]; rw [← bv32_append_eq_word32OfBytesLE]; rfl
-    have hs0e5 := step_mov_load64 (cfg := cfg) (pc := base + 0xe5#64)
-      (addr := ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_BRK)
-      (bs := [0x48#8, 0x8b#8, 0x1d#8, b0, b1, b2, b3]) (dst := .rbx) (rb := rb0df)
-      (q := .full) (v := st.ctxBrk) rfl (by simp) (by simp) hdec0e5
-      (by
-        dsimp only [evalAddrRegs, List.length]
-        have hpc : base + 0xe5#64 + 7#64 = base + BitVec.ofNat 64 (0xe5 + 7) := by
-          rw [BitVec.add_assoc]; rfl
-        rw [show BitVec.ofNat 64 (0 + 1 + 1 + 1 + 1 + 1 + 1 + 1) = 7#64 from rfl, hpc, ha0e5]; rfl)
-    refine step_bind (by simpa using hc0e5) hs0e5 (by sep_perm) ?_
-    have hpc0ec : base + 0xe5#64 + BitVec.ofNat 64 ([0x48#8, 0x8b#8, 0x1d#8, b0, b1, b2, b3] : List (BitVec 8)).length =
-        base + 0xec#64 := by
-      rw [show ([0x48#8, 0x8b#8, 0x1d#8, b0, b1, b2, b3] : List (BitVec 8)).length = 7 from rfl,
-          BitVec.add_assoc]; rfl
-    rw [hpc0ec]
-    let rbE1 := rb0df.writeReg64 .rbx st.ctxBrk
-    -- `0xec`: `cmp $-1, %rbx` (4B: `48 83 fb ff`)
-    have hc0ec := allocMeta_noReloc (off := 0xec) (len := 4) (bs := [0x48#8, 0x83#8, 0xfb#8, 0xff#8])
-      hreal (by decide) (by decide) (by decide)
-    refine step_bind hc0ec (step_cmp_r64_imm (bs := [0x48#8, 0x83#8, 0xfb#8, 0xff#8])
-      (lhs := .rbx) (imm := 0xffffffffffffffff#64) (rb := rbE1)
-      rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
-    have hpc0f0 : base + 0xec#64 + BitVec.ofNat 64 [0x48#8, 0x83#8, 0xfb#8, 0xff#8].length = base + 0xf0#64 := by
-      rw [show [0x48#8, 0x83#8, 0xfb#8, 0xff#8].length = 4 from rfl, BitVec.add_assoc]; rfl
-    rw [hpc0f0]
-    have hzf0f0 : (computeSub .Q64 (rbE1.readReg64 .rbx) 0xffffffffffffffff#64 false rbE1.rflags.df).2.zf =
-        (st.ctxBrk == -1#64) := by
-      rw [computeSub_Q64_zf]; dsimp only [rbE1]; rw [readReg64_writeReg64_self]; rfl
-    have hdf0f0 : (computeSub .Q64 (rbE1.readReg64 .rbx) 0xffffffffffffffff#64 false rbE1.rflags.df).2.df = false :=
-      hdf0df
-    generalize (computeSub .Q64 (rbE1.readReg64 .rbx) 0xffffffffffffffff#64 false rbE1.rflags.df).2 = rf0f0 at hzf0f0 hdf0f0 ⊢
-    let rbE2 := rbE1.setRFlags rf0f0
-    have hwfE2 : AllocMetaRegsWf rb0 rbE2 := by
-      refine ⟨?_, ?_, ?_, ?_, hdf0f0, hwf.2.2.2.2.2⟩
-      · dsimp only [rbE2, rbE1]; rw [readReg64_setRFlags, readReg64_writeReg64_of_ne _ (by decide)]; exact hwf0df.1
-      · dsimp only [rbE2, rbE1]; rw [readReg64_setRFlags, readReg64_writeReg64_of_ne _ (by decide)]; exact hwf0df.2.1
-      · dsimp only [rbE2, rbE1]; rw [readReg64_setRFlags, readReg64_writeReg64_of_ne _ (by decide)]; exact hwf0df.2.2.1
-      · dsimp only [rbE2, rbE1]; rw [readReg64_setRFlags, readReg64_writeReg64_of_ne _ (by decide)]; exact hwf0df.2.2.2.1
-    -- `0xf0`: `je 0x12e` (2B: `74 3c`)
-    have hc0f0 := allocMeta_noReloc (off := 0xf0) (len := 2) (bs := [0x74#8, 0x3c#8])
-      hreal (by decide) (by decide) (by decide)
-    refine step_bind hc0f0 (step_jcc_rel (bs := [0x74#8, 0x3c#8]) (cc := .e) (disp := 0x3c#64) (rb := rbE2)
-      rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
-    by_cases hBrkM1 : st.ctxBrk = -1#64
-    · have hpc12e : (if evalCond .e rbE2.rflags = true then
-          base + 0xf0#64 + BitVec.ofNat 64 [0x74#8, 0x3c#8].length + 0x3c#64
-        else base + 0xf0#64 + BitVec.ofNat 64 [0x74#8, 0x3c#8].length) = base + 0x12e#64 := by
-        rw [show evalCond .e rbE2.rflags = rf0f0.zf from rfl, hzf0f0, hBrkM1]
-        simp only [beq_self_eq_true, ↓reduceIte]
-        rw [show [0x74#8, 0x3c#8].length = 2 from rfl, BitVec.add_assoc, BitVec.add_assoc]; rfl
-      rw [hpc12e]
-      refine X86.Reaches.mono_pre ?_
-        (allocMeta_mmap_12e hPl hLh hMetaVma hSpecs hreal hcap128 hcap264 hspAlign0 (by omega) hSlots2
-          hInv hVa hCap0 hBrkLim0 hinit hring havc0 hav0 hwfE2)
-      simp only [show ¬(0 < st.availMetaAreas) by omega, ↓reduceIte]
-      rw [hav0, hBrkM1]
-      dsimp only [ctxAddr]; sep_perm
-    · have hpc0f2 : (if evalCond .e rbE2.rflags = true then
-          base + 0xf0#64 + BitVec.ofNat 64 [0x74#8, 0x3c#8].length + 0x3c#64
-        else base + 0xf0#64 + BitVec.ofNat 64 [0x74#8, 0x3c#8].length) = base + 0xf2#64 := by
-        rw [show evalCond .e rbE2.rflags = rf0f0.zf from rfl, hzf0f0, beq_false_of_ne hBrkM1]
-        simp only [Bool.false_eq_true, ↓reduceIte]
-        rw [show [0x74#8, 0x3c#8].length = 2 from rfl, BitVec.add_assoc]; rfl
-      rw [hpc0f2]
-      -- `0xf2`: `test %rbx, %rbx` (3B: `48 85 db`)
-      have hc0f2 := allocMeta_noReloc (off := 0xf2) (len := 3) (bs := [0x48#8, 0x85#8, 0xdb#8])
-        hreal (by decide) (by decide) (by decide)
-      refine step_bind hc0f2 (step_test_r64_self (bs := [0x48#8, 0x85#8, 0xdb#8]) (r := .rbx) (rb := rbE2)
-        rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
-      have hpc0f5 : base + 0xf2#64 + BitVec.ofNat 64 [0x48#8, 0x85#8, 0xdb#8].length = base + 0xf5#64 := by
-        rw [show [0x48#8, 0x85#8, 0xdb#8].length = 3 from rfl, BitVec.add_assoc]; rfl
-      rw [hpc0f5]
-      refine reaches_step_exists_elim fun rbE3 => reaches_step_pure_elim fun hagE3 => ?_
-      obtain ⟨hregsE3, _, _, hdfE3, hzfE3, _, _, _⟩ := agreeExcept_af_preserves hagE3
-      have hrbxE2 : rbE2.readReg64 .rbx = st.ctxBrk := by
-        dsimp only [rbE2, rbE1]; rw [readReg64_setRFlags, readReg64_writeReg64_self]
-      have hzfE3_eq : rbE3.rflags.zf = (st.ctxBrk == 0#64) := by
-        rw [hzfE3]; change (computeLogicFlags .Q64 (rbE2.readReg64 .rbx) rbE2.rflags.df).1.zf = _
-        rw [computeLogicFlags_Q64_zf, hrbxE2]
-      have hrbxE3 : rbE3.readReg64 .rbx = st.ctxBrk := by
-        change rbE3.regs.get .rbx = _; rw [hregsE3, regs_setRFlags]; exact hrbxE2
-      have hwfE3 : AllocMetaRegsWf rb0 rbE3 := by
-        refine ⟨?_, ?_, ?_, ?_, ?_, hwf.2.2.2.2.2⟩
-        · change rbE3.regs.get .rsp = _; rw [hregsE3, regs_setRFlags]; exact hwfE2.1
-        · change rbE3.regs.get .r13 = _; rw [hregsE3, regs_setRFlags]; exact hwfE2.2.1
-        · change rbE3.regs.get .r14 = _; rw [hregsE3, regs_setRFlags]; exact hwfE2.2.2.1
-        · change rbE3.regs.get .r15 = _; rw [hregsE3, regs_setRFlags]; exact hwfE2.2.2.2.1
-        · rw [hdfE3]; exact hdf0f0
-      -- `0xf5`: `je 0x194` (6B: `0f 84 99 00 00 00`)
-      have hc0f5 := allocMeta_noReloc (off := 0xf5) (len := 6)
-        (bs := [0x0f#8, 0x84#8, 0x99#8, 0x00#8, 0x00#8, 0x00#8]) hreal (by decide) (by decide) (by decide)
-      refine step_bind hc0f5 (step_jcc_rel (bs := [0x0f#8, 0x84#8, 0x99#8, 0x00#8, 0x00#8, 0x00#8])
-        (cc := .e) (disp := 0x99#64) (rb := rbE3)
-        rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
-      simp only [show ¬(0 < st.availMetaAreas) by omega, ↓reduceIte]
-      by_cases hBrk0 : st.ctxBrk = 0#64
-      · -- Subcase B: initial `ctx.brk = 0` (`0x194..0x1f7`)
-        have hpc194 : (if evalCond .e rbE3.rflags = true then
-            base + 0xf5#64 + BitVec.ofNat 64 [0x0f#8, 0x84#8, 0x99#8, 0x00#8, 0x00#8, 0x00#8].length + 0x99#64
-          else base + 0xf5#64 + BitVec.ofNat 64 [0x0f#8, 0x84#8, 0x99#8, 0x00#8, 0x00#8, 0x00#8].length) =
-          base + 0x194#64 := by
-          dsimp only [evalCond]; simp only [hzfE3_eq, hBrk0, beq_self_eq_true, ↓reduceIte]
-          rw [show [0x0f#8, 0x84#8, 0x99#8, 0x00#8, 0x00#8, 0x00#8].length = 6 from rfl,
-              BitVec.add_assoc, BitVec.add_assoc]; rfl
-        rw [hpc194]
-        obtain ⟨hMaNil, _, hBrkEqStart⟩ := hInvF.2.2.2.2.2.2.1 hBrk0
-        -- `0x194`: `mov $0xc, %edx` (5B: `ba 0c 00 00 00`)
-        have hc194 := allocMeta_noReloc (off := 0x194) (len := 5) (bs := [0xba#8, 0x0c#8, 0x00#8, 0x00#8, 0x00#8])
-          hreal (by decide) (by decide) (by decide)
-        refine step_bind hc194 (step_mov_r32_imm (bs := [0xba#8, 0x0c#8, 0x00#8, 0x00#8, 0x00#8])
-          (dst := .rdx) (imm := 0xc#64) (rb := rbE3) rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
-        have hpc199 : base + 0x194#64 + BitVec.ofNat 64 [0xba#8, 0x0c#8, 0x00#8, 0x00#8, 0x00#8].length =
-            base + 0x199#64 := by
-          rw [show [0xba#8, 0x0c#8, 0x00#8, 0x00#8, 0x00#8].length = 5 from rfl, BitVec.add_assoc]; rfl
-        rw [hpc199]
-        let rbB1 := rbE3.writeReg64 .rdx (((0xc#64 : BitVec 64).truncate 32).zeroExtend 64)
-        -- `0x199`: `mov %rbx, %rdi` (3B: `48 89 df`)
-        have hc199 := allocMeta_noReloc (off := 0x199) (len := 3) (bs := [0x48#8, 0x89#8, 0xdf#8])
-          hreal (by decide) (by decide) (by decide)
-        refine step_bind hc199 (step_mov_r64_r64 (bs := [0x48#8, 0x89#8, 0xdf#8])
-          (dst := .rdi) (src := .rbx) (rb := rbB1) rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
-        have hpc19c : base + 0x199#64 + BitVec.ofNat 64 [0x48#8, 0x89#8, 0xdf#8].length = base + 0x19c#64 := by
-          rw [show [0x48#8, 0x89#8, 0xdf#8].length = 3 from rfl, BitVec.add_assoc]; rfl
-        rw [hpc19c]
-        let rbB2 := rbB1.writeReg64 .rdi (rbB1.readReg64 .rbx)
-        -- `0x19c`: `mov %rdx, %rax` (3B: `48 89 d0`)
-        have hc19c := allocMeta_noReloc (off := 0x19c) (len := 3) (bs := [0x48#8, 0x89#8, 0xd0#8])
-          hreal (by decide) (by decide) (by decide)
-        refine step_bind hc19c (step_mov_r64_r64 (bs := [0x48#8, 0x89#8, 0xd0#8])
-          (dst := .rax) (src := .rdx) (rb := rbB2) rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
-        have hpc19f : base + 0x19c#64 + BitVec.ofNat 64 [0x48#8, 0x89#8, 0xd0#8].length = base + 0x19f#64 := by
-          rw [show [0x48#8, 0x89#8, 0xd0#8].length = 3 from rfl, BitVec.add_assoc]; rfl
-        rw [hpc19f]
-        let rbB3 := rbB2.writeReg64 .rax (rbB2.readReg64 .rdx)
-        -- `0x19f`: `syscall` (`SYS_brk(0)` query)
-        have hc19f := allocMeta_noReloc (off := 0x19f) (len := 2) (bs := [0x0f#8, 0x05#8])
-          hreal (by decide) (by decide) (by decide)
-        have hs19f := X86.Reaches.step_syscall_brk_query (onExit := onExit) (oom := oom) (onFault := onFault)
-          (pc := base + 0x19f#64) (rb := rbB3) (brkStart := st.brkStart) (curBrk := st.brkCur)
-          (by
-            change rbB3.readReg64 .rax = _
-            dsimp only [rbB3, rbB2, rbB1]
-            rw [readReg64_writeReg64_self, readReg64_writeReg64_of_ne _ (by decide),
-                readReg64_writeReg64_self]; rfl)
-          (Or.inl (by
-            change rbB3.readReg64 .rdi = 0#64
-            dsimp only [rbB3, rbB2, rbB1]
-            rw [readReg64_writeReg64_of_ne _ (by decide), readReg64_writeReg64_self,
-                readReg64_writeReg64_of_ne _ (by decide), hrbxE3, hBrk0]))
-        refine step_bind hc19f hs19f (by sep_perm) ?_
-        have hpc1a1 : base + 0x19f#64 + 2#64 = base + 0x1a1#64 := by rw [BitVec.add_assoc]; rfl
-        rw [hpc1a1]
-        have hwfB3 : AllocMetaRegsWf rb0 rbB3 := by
-          refine ⟨?_, ?_, ?_, ?_, hwfE3.2.2.2.2.1, hwf.2.2.2.2.2⟩
-          · dsimp only [rbB3, rbB2, rbB1]; rw [readReg64_writeReg64_of_ne _ (by decide),
-              readReg64_writeReg64_of_ne _ (by decide), readReg64_writeReg64_of_ne _ (by decide)]; exact hwfE3.1
-          · dsimp only [rbB3, rbB2, rbB1]; rw [readReg64_writeReg64_of_ne _ (by decide),
-              readReg64_writeReg64_of_ne _ (by decide), readReg64_writeReg64_of_ne _ (by decide)]; exact hwfE3.2.1
-          · dsimp only [rbB3, rbB2, rbB1]; rw [readReg64_writeReg64_of_ne _ (by decide),
-              readReg64_writeReg64_of_ne _ (by decide), readReg64_writeReg64_of_ne _ (by decide)]; exact hwfE3.2.2.1
-          · dsimp only [rbB3, rbB2, rbB1]; rw [readReg64_writeReg64_of_ne _ (by decide),
-              readReg64_writeReg64_of_ne _ (by decide), readReg64_writeReg64_of_ne _ (by decide)]; exact hwfE3.2.2.2.1
-        refine X86.Reaches.mono_pre (by sep_perm : _ ⊢ (X86.codeAt base slice ∗ X86.Reaches.afterSyscallRegsOwn rbB3 st.brkCur ∗ _)) ?_
-        refine X86.Reaches.exists_in_ctx fun rcx' => X86.Reaches.exists_in_ctx fun r11' => ?_
-        let rbB4 := X86.Reaches.afterSyscallRegs rbB3 rcx' r11' st.brkCur
-        obtain ⟨hwfB4, hraxB4, _, _, _, hrdxB4⟩ := allocMetaRegsWf_after_syscall (rcx' := rcx') (r11' := r11') (ret := st.brkCur) hwfB3
-        have hrdxB4_val : rbB4.readReg64 .rdx = 12#64 := by
-          rw [hrdxB4]; dsimp only [rbB3, rbB2, rbB1]
-          rw [readReg64_writeReg64_of_ne _ (by decide), readReg64_writeReg64_of_ne _ (by decide),
-              readReg64_writeReg64_self]; rfl
-        -- `0x1a1`: `mov %rax, %rbx` (3B: `48 89 c3`)
-        have hc1a1 := allocMeta_noReloc (off := 0x1a1) (len := 3) (bs := [0x48#8, 0x89#8, 0xc3#8])
-          hreal (by decide) (by decide) (by decide)
-        refine step_bind hc1a1 (step_mov_r64_r64 (bs := [0x48#8, 0x89#8, 0xc3#8])
-          (dst := .rbx) (src := .rax) (rb := rbB4) rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
-        have hpc1a4 : base + 0x1a1#64 + BitVec.ofNat 64 [0x48#8, 0x89#8, 0xc3#8].length = base + 0x1a4#64 := by
-          rw [show [0x48#8, 0x89#8, 0xc3#8].length = 3 from rfl, BitVec.add_assoc]; rfl
-        rw [hpc1a4]
-        let rbB5 := rbB4.writeReg64 .rbx (rbB4.readReg64 .rax)
-        -- `0x1a4`: `neg %rbx` (3B: `48 f7 db`)
-        have hc1a4 := allocMeta_noReloc (off := 0x1a4) (len := 3) (bs := [0x48#8, 0xf7#8, 0xdb#8])
-          hreal (by decide) (by decide) (by decide)
-        refine step_bind hc1a4 (step_neg_r64 (bs := [0x48#8, 0xf7#8, 0xdb#8]) (r := .rbx) (rb := rbB5)
-          rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
-        have hpc1a7 : base + 0x1a4#64 + BitVec.ofNat 64 [0x48#8, 0xf7#8, 0xdb#8].length = base + 0x1a7#64 := by
-          rw [show [0x48#8, 0xf7#8, 0xdb#8].length = 3 from rfl, BitVec.add_assoc]; rfl
-        rw [hpc1a7]
-        have hdfB6 : (computeSub .Q64 0#64 (rbB5.readReg64 .rbx) false rbB5.rflags.df).2.df = false :=
-          hwfB4.2.2.2.2.1
-        generalize (computeSub .Q64 0#64 (rbB5.readReg64 .rbx) false rbB5.rflags.df).2 = rfB6 at hdfB6 ⊢
-        let rbB6 := (rbB5.writeReg64 .rbx (0#64 - rbB5.readReg64 .rbx)).setRFlags rfB6
-        -- `0x1a7`: `and $0xfff, %ebx` (6B: `81 e3 ff 0f 00 00`)
-        have hc1a7 := allocMeta_noReloc (off := 0x1a7) (len := 6)
-          (bs := [0x81#8, 0xe3#8, 0xff#8, 0x0f#8, 0x00#8, 0x00#8]) hreal (by decide) (by decide) (by decide)
-        refine step_bind hc1a7 (step_and_r32_imm (bs := [0x81#8, 0xe3#8, 0xff#8, 0x0f#8, 0x00#8, 0x00#8])
-          (r := .rbx) (imm := 0xfff#64) (rb := rbB6) rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
-        have hpc1ad : base + 0x1a7#64 + BitVec.ofNat 64 [0x81#8, 0xe3#8, 0xff#8, 0x0f#8, 0x00#8, 0x00#8].length =
-            base + 0x1ad#64 := by
-          rw [show [0x81#8, 0xe3#8, 0xff#8, 0x0f#8, 0x00#8, 0x00#8].length = 6 from rfl, BitVec.add_assoc]; rfl
-        rw [hpc1ad]
-        refine reaches_step_exists_elim fun rbB7 => reaches_step_pure_elim fun hagB7 => ?_
-        obtain ⟨hregsB7, _, _, hdfB7, _, _, _, _⟩ := agreeExcept_af_preserves hagB7
-        -- `0x1ad`: `add %rax, %rbx` (3B: `48 01 c3`)
-        have hc1ad := allocMeta_noReloc (off := 0x1ad) (len := 3) (bs := [0x48#8, 0x01#8, 0xc3#8])
-          hreal (by decide) (by decide) (by decide)
-        refine step_bind hc1ad (step_add_r64_r64 (bs := [0x48#8, 0x01#8, 0xc3#8])
-          (dst := .rbx) (src := .rax) (rb := rbB7) rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
-        have hpc1b0 : base + 0x1ad#64 + BitVec.ofNat 64 [0x48#8, 0x01#8, 0xc3#8].length = base + 0x1b0#64 := by
-          rw [show [0x48#8, 0x01#8, 0xc3#8].length = 3 from rfl, BitVec.add_assoc]; rfl
-        rw [hpc1b0]
-        have hdfB8 : (computeAdd .Q64 (rbB7.readReg64 .rbx) (rbB7.readReg64 .rax) false rbB7.rflags.df).2.df = false := by
-          rw [hdfB7]; exact hdfB6
-        generalize (computeAdd .Q64 (rbB7.readReg64 .rbx) (rbB7.readReg64 .rax) false rbB7.rflags.df).2 = rfB8 at hdfB8 ⊢
-        let rbB8 := (rbB7.writeReg64 .rbx (rbB7.readReg64 .rbx + rbB7.readReg64 .rax)).setRFlags rfB8
-        have hBrkCurPureLim : st.brkCur.toNat + 4096 ≤ Pure.PURE_USER_VA_LIMIT := by
-          have := hInvF.2.2.2.2.2.1; rw [hBrkEqStart]; have h1 := hBrkLim0
-          have h2 : X86_USER_VA_LIMIT.toNat ≤ Pure.PURE_USER_VA_LIMIT := by decide
-          omega
-        have hAlignBv := Pure.brk_alignUp4096_bv hBrkCurPureLim
-        let aligned := BitVec.ofNat 64 (AsmCore.pageAlignUp st.brkCur.toNat)
-        have hAlignedEq : aligned = BitVec.ofNat 64 ((st.brkCur.toNat + 4095) / 4096 * 4096) := by
-          dsimp only [aligned]; unfold AsmCore.pageAlignUp AsmCore.PAGE_SIZE; rfl
-        have hrbxB8 : rbB8.readReg64 .rbx = aligned := by
-          dsimp only [rbB8]; rw [readReg64_setRFlags, readReg64_writeReg64_self]
-          have h7rbx : rbB7.readReg64 .rbx = (-st.brkCur) &&& 4095#64 := by
-            change rbB7.regs.get .rbx = _; rw [hregsB7, regs_setRFlags]
-            change (rbB6.writeReg64 .rbx _).readReg64 .rbx = _; rw [readReg64_writeReg64_self]
-            have h6 : rbB6.readReg32 .rbx = (-st.brkCur).truncate 32 := by
-              change (rbB6.readReg64 .rbx).truncate 32 = _
-              dsimp only [rbB6, rbB5]; rw [readReg64_setRFlags, readReg64_writeReg64_self,
-                readReg64_writeReg64_self, hraxB4]; bv_omega
-            rw [h6]
-            have hAnd : ∀ x : BitVec 64, (x.truncate 32 &&& (0xfff#64 : BitVec 64).truncate 32).zeroExtend 64 =
-                x &&& 4095#64 := fun x => by
-              apply BitVec.eq_of_getLsbD_eq; intro i hi
-              simp only [BitVec.truncate, BitVec.zeroExtend, BitVec.getLsbD_setWidth,
-                BitVec.getLsbD_and, hi, decide_true, Bool.true_and]
-              by_cases h12 : i < 12
-              · have h32 : i < 32 := by omega
-                have hm2 : (4095#64 : BitVec 64).getLsbD i = true := by revert i h12; decide
-                simp [h32, hm2]
-              · have hm2 : (4095#64 : BitVec 64).getLsbD i = false := by revert i hi h12; decide
-                by_cases h32 : i < 32
-                · simp [h32, hm2]
-                · simp [h32, hm2]
-            exact hAnd (-st.brkCur)
-          have h7rax : rbB7.readReg64 .rax = st.brkCur := by
-            change rbB7.regs.get .rax = _; rw [hregsB7, regs_setRFlags]
-            change (rbB6.writeReg64 .rbx _).readReg64 .rax = _
-            rw [readReg64_writeReg64_of_ne _ (by decide)]
-            dsimp only [rbB6, rbB5]; rw [readReg64_setRFlags, readReg64_writeReg64_of_ne _ (by decide),
-              readReg64_writeReg64_of_ne _ (by decide), hraxB4]
-          rw [h7rbx, h7rax, hAlignedEq]; exact hAlignBv.1
-        -- `0x1b0`: `mov %rdx, %rax` (3B: `48 89 d0`)
-        have hc1b0 := allocMeta_noReloc (off := 0x1b0) (len := 3) (bs := [0x48#8, 0x89#8, 0xd0#8])
-          hreal (by decide) (by decide) (by decide)
-        refine step_bind hc1b0 (step_mov_r64_r64 (bs := [0x48#8, 0x89#8, 0xd0#8])
-          (dst := .rax) (src := .rdx) (rb := rbB8) rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
-        have hpc1b3 : base + 0x1b0#64 + BitVec.ofNat 64 [0x48#8, 0x89#8, 0xd0#8].length = base + 0x1b3#64 := by
-          rw [show [0x48#8, 0x89#8, 0xd0#8].length = 3 from rfl, BitVec.add_assoc]; rfl
-        rw [hpc1b3]
-        let rbB9 := rbB8.writeReg64 .rax (rbB8.readReg64 .rdx)
-        -- `0x1b3`: `lea 0x2000(%rbx), %rbp` (7B: `48 8d ab 00 20 00 00`)
-        have hc1b3 := allocMeta_noReloc (off := 0x1b3) (len := 7)
-          (bs := [0x48#8, 0x8d#8, 0xab#8, 0x00#8, 0x20#8, 0x00#8, 0x00#8]) hreal (by decide) (by decide) (by decide)
-        refine step_bind hc1b3 (step_lea_r64 (bs := [0x48#8, 0x8d#8, 0xab#8, 0x00#8, 0x20#8, 0x00#8, 0x00#8])
-          (dst := .rbp) (ma := { seg := .none, base := some .rbx, index := none, disp := 0x2000#64, ripRel := false, addr32 := false })
-          (rb := rbB9) rfl (by decide) (by decide) (by decide) rfl) (by sep_perm) ?_
-        have hpc1ba : base + 0x1b3#64 + BitVec.ofNat 64 [0x48#8, 0x8d#8, 0xab#8, 0x00#8, 0x20#8, 0x00#8, 0x00#8].length =
-            base + 0x1ba#64 := by
-          rw [show [0x48#8, 0x8d#8, 0xab#8, 0x00#8, 0x20#8, 0x00#8, 0x00#8].length = 7 from rfl, BitVec.add_assoc]; rfl
-        rw [hpc1ba]
-        let rbB10 := rbB9.writeReg64 .rbp (evalAddrRegs (base + 0x1b3#64) 7 rbB9
-          { seg := .none, base := some .rbx, index := none, disp := 0x2000#64, ripRel := false, addr32 := false })
-        have hrbxB10 : rbB10.readReg64 .rbx = aligned := by
-          dsimp only [rbB10, rbB9]; rw [readReg64_writeReg64_of_ne _ (by decide),
-            readReg64_writeReg64_of_ne _ (by decide), hrbxB8]
-        have hrbpB10 : rbB10.readReg64 .rbp = aligned + 8192#64 := by
-          dsimp only [rbB10]; rw [readReg64_writeReg64_self]
-          simp only [evalAddrRegs, Bool.false_eq_true, ↓reduceIte, BitVec.add_zero]
-          dsimp only [rbB9]; rw [readReg64_writeReg64_of_ne _ (by decide), hrbxB8]
-        -- `0x1ba`: `mov %rbx, BRK(%rip)` (7B, reloc `0x1bd`, addend `0x394`)
-        rcases allocMeta_reloc_ctx hPl hLh hreal (off := 0x1ba) (relocOff := 0x1bd) (len := 7) (addend := 0x394)
-          (pfx := [0x48#8, 0x89#8, 0x1d#8]) (sfx := [])
-          (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) with
-          ⟨c0, c1, c2, c3, hc1ba, ha1ba⟩
-        have hdec1ba : X86.decode [0x48#8, 0x89#8, 0x1d#8, c0, c1, c2, c3] =
-            some (.mov .Q64 (.mem (ripRelAddr c0 c1 c2 c3)) (.reg .rbx), 7) := by
-          dsimp only [ripRelAddr]; rw [← bv32_append_eq_word32OfBytesLE]; rfl
-        have hs1ba := step_mov_store64_full (cfg := cfg) (pc := base + 0x1ba#64)
-          (addr := ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_BRK)
-          (bs := [0x48#8, 0x89#8, 0x1d#8, c0, c1, c2, c3]) (rb := rbB10)
-          (oldVal := st.ctxBrk) (newVal := aligned) rfl (by simp) (by simp) hdec1ba
-          (by
-            dsimp only [evalAddrRegs, List.length]
-            have hpc : base + 0x1ba#64 + 7#64 = base + BitVec.ofNat 64 (0x1ba + 7) := by
-              rw [BitVec.add_assoc]; rfl
-            rw [show BitVec.ofNat 64 (0 + 1 + 1 + 1 + 1 + 1 + 1 + 1) = 7#64 from rfl, hpc, ha1ba]; rfl)
-          hrbxB10 (Or.inl ⟨.rbx, rfl⟩)
-        refine step_bind (by simpa using hc1ba) hs1ba (by sep_perm) ?_
-        have hpc1c1 : base + 0x1ba#64 + BitVec.ofNat 64 ([0x48#8, 0x89#8, 0x1d#8, c0, c1, c2, c3] : List (BitVec 8)).length =
-            base + 0x1c1#64 := by
-          rw [show ([0x48#8, 0x89#8, 0x1d#8, c0, c1, c2, c3] : List (BitVec 8)).length = 7 from rfl,
-              BitVec.add_assoc]; rfl
-        rw [hpc1c1]
-        -- `0x1c1`: `mov %rbp, %rdi` (3B: `48 89 ef`)
-        have hc1c1 := allocMeta_noReloc (off := 0x1c1) (len := 3) (bs := [0x48#8, 0x89#8, 0xef#8])
-          hreal (by decide) (by decide) (by decide)
-        refine step_bind hc1c1 (step_mov_r64_r64 (bs := [0x48#8, 0x89#8, 0xef#8])
-          (dst := .rdi) (src := .rbp) (rb := rbB10) rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
-        have hpc1c4 : base + 0x1c1#64 + BitVec.ofNat 64 [0x48#8, 0x89#8, 0xef#8].length = base + 0x1c4#64 := by
-          rw [show [0x48#8, 0x89#8, 0xef#8].length = 3 from rfl, BitVec.add_assoc]; rfl
-        rw [hpc1c4]
-        let rbB11 := rbB10.writeReg64 .rdi (rbB10.readReg64 .rbp)
-        have hregB11 : ∀ r, r ≠ .rax → r ≠ .rbx → r ≠ .rbp → r ≠ .rdi → rbB11.readReg64 r = rbB4.readReg64 r := by
-          intro r h1 h2 h3 h4
-          dsimp only [rbB11, rbB10, rbB9, rbB8]
-          rw [readReg64_writeReg64_of_ne _ h4.symm, readReg64_writeReg64_of_ne _ h3.symm,
-              readReg64_writeReg64_of_ne _ h1.symm, readReg64_setRFlags, readReg64_writeReg64_of_ne _ h2.symm]
-          change rbB7.regs.get r = _; rw [hregsB7, regs_setRFlags]
-          change (rbB6.writeReg64 .rbx _).readReg64 r = _; rw [readReg64_writeReg64_of_ne _ h2.symm]
-          dsimp only [rbB6, rbB5]; rw [readReg64_setRFlags, readReg64_writeReg64_of_ne _ h2.symm,
-            readReg64_writeReg64_of_ne _ h2.symm]
-        have hwfB11 : AllocMetaRegsWf rb0 rbB11 := by
-          refine ⟨?_, ?_, ?_, ?_, hdfB8, hwf.2.2.2.2.2⟩
-          · rw [hregB11 .rsp (by decide) (by decide) (by decide) (by decide)]; exact hwfB4.1
-          · rw [hregB11 .r13 (by decide) (by decide) (by decide) (by decide)]; exact hwfB4.2.1
-          · rw [hregB11 .r14 (by decide) (by decide) (by decide) (by decide)]; exact hwfB4.2.2.1
-          · rw [hregB11 .r15 (by decide) (by decide) (by decide) (by decide)]; exact hwfB4.2.2.2.1
-        have hraxB11 : rbB11.readReg64 .rax = 12#64 := by
-          dsimp only [rbB11, rbB10, rbB9]
-          rw [readReg64_writeReg64_of_ne _ (by decide), readReg64_writeReg64_of_ne _ (by decide),
-              readReg64_writeReg64_self]
-          have h8rdx : rbB8.readReg64 .rdx = rbB4.readReg64 .rdx := by
-            have := hregB11 .rdx (by decide) (by decide) (by decide) (by decide)
-            dsimp only [rbB11, rbB10, rbB9] at this
-            rw [readReg64_writeReg64_of_ne _ (by decide), readReg64_writeReg64_of_ne _ (by decide),
-                readReg64_writeReg64_of_ne _ (by decide)] at this
-            exact this
-          rw [h8rdx, hrdxB4_val]
-        have hrdiB11 : rbB11.readReg64 .rdi = aligned + 8192#64 := by
-          dsimp only [rbB11]; rw [readReg64_writeReg64_self, hrbpB10]
-        -- Arithmetic facts for `aligned` and `aligned + 8192#64`
-        have hlt64 : X86_USER_VA_LIMIT.toNat < 2 ^ 64 := by decide
-        have hAlToNat : aligned.toNat = AsmCore.pageAlignUp st.brkCur.toNat := by
-          have : AsmCore.pageAlignUp st.brkCur.toNat ≤ st.brkCur.toNat + 4095 := by
-            unfold AsmCore.pageAlignUp AsmCore.PAGE_SIZE; omega
-          have := hBrkLim0; rw [← hBrkEqStart] at this
-          dsimp only [aligned]; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-        have hAlPg : aligned.toNat % 4096 = 0 := by
-          rw [hAlToNat]; unfold AsmCore.pageAlignUp AsmCore.PAGE_SIZE; omega
-        have hAlGe : st.brkCur.toNat ≤ aligned.toNat := by
-          rw [hAlToNat]; unfold AsmCore.pageAlignUp AsmCore.PAGE_SIZE; omega
-        have hAlLe : aligned.toNat ≤ st.brkStart.toNat + 4095 := by
-          rw [hAlToNat, hBrkEqStart]; unfold AsmCore.pageAlignUp AsmCore.PAGE_SIZE; omega
-        have hNewToNat : (aligned + 8192#64).toNat = aligned.toNat + 8192 := by
-          have h8k : (8192#64 : BitVec 64).toNat = 8192 := rfl
-          rw [BitVec.toNat_add, h8k, Nat.mod_eq_of_lt (by omega)]
-        have hNewPg : AsmCore.pageAlignUp (aligned + 8192#64).toNat = aligned.toNat + 8192 := by
-          rw [hNewToNat]; unfold AsmCore.pageAlignUp AsmCore.PAGE_SIZE; omega
-        have hGrowEq : AsmCore.pageAlignUp (aligned + 8192#64).toNat - AsmCore.pageAlignUp st.brkCur.toNat = 8192 := by
-          rw [hNewPg, ← hAlToNat]; omega
-        have hNewNe0 : aligned + 8192#64 ≠ 0#64 := by
-          intro h0; have := congrArg BitVec.toNat h0
-          rw [hNewToNat] at this; simp only [BitVec.toNat_ofNat] at this; omega
-        have hNewNeM1 : aligned + 8192#64 ≠ -1#64 := by
-          intro h0; have := congrArg BitVec.toNat h0
-          have hff : (-1#64 : BitVec 64).toNat = 2 ^ 64 - 1 := by decide
-          rw [hNewToNat, hff] at this; omega
-        have hNewNeCur : aligned + 8192#64 ≠ st.brkCur := by
-          intro h0; have := congrArg BitVec.toNat h0; rw [hNewToNat] at this; omega
-        -- Split `8192` phys + `2` VA slots from `SlabPool` for `SYS_brk(aligned + 8192)`
-        have hPoolSplit : SlabPool x86VmResources vg physAvail slotsAvail ⊢
-            (X86.physMemOwn 8192 ∗ X86.vaSlotsAt vg 2 ∗
-             SlabPool x86VmResources vg (physAvail - 8192) (slotsAvail - 2)) := by
-          unfold SlabPool VaSlots x86VmResources; dsimp only
-          refine X86.sepExists_elim fun pe => X86.sepExists_elim fun se => ?_
-          refine X86.Entails.trans ?_ (X86.sepConj_mono_right _ (X86.sepConj_mono_right _
-            (X86.sepExists_intro _ pe)))
-          refine X86.Entails.trans ?_ (X86.sepConj_mono_right _ (X86.sepConj_mono_right _
-            (X86.sepExists_intro _ se)))
-          have hp : physAvail + pe = 8192 + (physAvail - 8192 + pe) := by omega
-          have hs : slotsAvail + se = 2 + (slotsAvail - 2 + se) := by omega
-          rw [hp, hs]
-          simp only [X86.physMemOwn_add, X86.vaSlotsAt_add]
-          sep_perm
-        have hPoolJoin : (X86.physMemOwn 8192 ∗ X86.vaSlotsAt vg 2 ∗
-            SlabPool x86VmResources vg (physAvail - 8192) (slotsAvail - 2)) ⊢
-            SlabPool x86VmResources vg physAvail slotsAvail := by
-          unfold SlabPool VaSlots x86VmResources; dsimp only
-          refine X86.Entails.trans (by sep_perm :
-            _ ⊢ ((∃ₛ pe se : Nat, X86.physMemOwn (physAvail - 8192 + pe) ∗ X86.vaSlotsAt vg (slotsAvail - 2 + se)) ∗
-                 X86.physMemOwn 8192 ∗ X86.vaSlotsAt vg 2)) ?_
-          rw [X86.sepExists_sepConj_left]
-          refine X86.sepExists_elim fun pe => ?_
-          rw [X86.sepExists_sepConj_left]
-          refine X86.sepExists_elim fun se => ?_
-          refine X86.Entails.trans ?_ (X86.sepExists_intro _ pe)
-          refine X86.Entails.trans ?_ (X86.sepExists_intro _ se)
-          have hp : physAvail + pe = 8192 + (physAvail - 8192 + pe) := by omega
-          have hs : slotsAvail + se = 2 + (slotsAvail - 2 + se) := by omega
-          rw [hp, hs]
-          simp only [X86.physMemOwn_add, X86.vaSlotsAt_add]
-          sep_perm
-        -- `0x1c4`: `syscall` (`SYS_brk(aligned + 8192)`)
-        have hrdiB11' : rbB11.regs.get .rdi = aligned + 8192#64 := hrdiB11
-        have hc1c4 := allocMeta_noReloc (off := 0x1c4) (len := 2) (bs := [0x0f#8, 0x05#8])
-          hreal (by decide) (by decide) (by decide)
-        have hs1c4 := X86.Reaches.step_syscall_brk_grow_at vg (onExit := onExit) (oom := oom) (onFault := onFault)
-          (pc := base + 0x1c4#64) (rb := rbB11) (brkStart := st.brkStart) (curBrk := st.brkCur)
-          hraxB11 (by rw [hrdiB11']; exact hNewNe0)
-          (by rw [hrdiB11', BitVec.ult, decide_eq_false_iff_not]; omega)
-          (by rw [hrdiB11', hNewPg, ← hAlToNat]; omega)
-          (by rw [hrdiB11', hGrowEq]; have : 8192 ≤ vg.maxVmaBytes := (by cases vg <;> decide); omega)
-        dsimp only at hs1c4
-        have hGrowBytes : AsmCore.pageAlignUp (rbB11.regs.get .rdi).toNat - AsmCore.pageAlignUp st.brkCur.toNat = 8192 := by
-          rw [hrdiB11']; exact hGrowEq
-        rw [hGrowBytes] at hs1c4
-        refine step_bind hc1c4 hs1c4
-          (X86.Entails.trans (by sep_perm : _ ⊢ (SlabPool x86VmResources vg physAvail slotsAvail ∗ _))
-            (X86.Entails.trans (X86.sepConj_mono_left _ hPoolSplit) (by sep_perm))) ?_
-        have hpc1c6 : base + 0x1c4#64 + 2#64 = base + 0x1c6#64 := by rw [BitVec.add_assoc]; rfl
-        rw [hpc1c6]
-        -- Case split on `SYS_brk` success vs failure
-        rw [X86.sepOr_sepConj_left, X86.sepOr_sepConj_right]
-        refine reaches_or_elim ?_ ?_
-        · -- `SYS_brk` SUCCEEDED (`rax = aligned + 8192`)
-          refine X86.Reaches.mono_pre (by sep_perm : _ ⊢ (X86.codeAt base slice ∗ X86.Reaches.afterSyscallRegsOwn rbB11 (rbB11.regs.get .rdi) ∗ _)) ?_
-          refine X86.Reaches.exists_in_ctx fun rcx' => X86.Reaches.exists_in_ctx fun r11' => ?_
-          let rbS0 := X86.Reaches.afterSyscallRegs rbB11 rcx' r11' (rbB11.regs.get .rdi)
-          obtain ⟨hwfS0, hraxS0, hrbxS0, hrbpS0, _, _⟩ :=
-            allocMetaRegsWf_after_syscall (rcx' := rcx') (r11' := r11') (ret := rbB11.regs.get .rdi) hwfB11
-          have hraxS0' : rbS0.readReg64 .rax = aligned + 8192#64 := by rw [hraxS0]; exact hrdiB11
-          have hrbpS0' : rbS0.readReg64 .rbp = aligned + 8192#64 := by
-            rw [hrbpS0]; dsimp only [rbB11]; rw [readReg64_writeReg64_of_ne _ (by decide), hrbpB10]
-          have hrbxS0' : rbS0.readReg64 .rbx = aligned := by
-            rw [hrbxS0]; dsimp only [rbB11]; rw [readReg64_writeReg64_of_ne _ (by decide), hrbxB10]
-          -- `0x1c6`: `cmp %rax, %rbp` (3B: `48 39 c5`)
-          have hc1c6 := allocMeta_noReloc (off := 0x1c6) (len := 3) (bs := [0x48#8, 0x39#8, 0xc5#8])
-            hreal (by decide) (by decide) (by decide)
-          refine step_bind hc1c6 (step_cmp_r64_r64 (bs := [0x48#8, 0x39#8, 0xc5#8])
-            (lhs := .rbp) (rhs := .rax) (rb := rbS0) rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
-          have hpc1c9 : base + 0x1c6#64 + BitVec.ofNat 64 [0x48#8, 0x39#8, 0xc5#8].length = base + 0x1c9#64 := by
-            rw [show [0x48#8, 0x39#8, 0xc5#8].length = 3 from rfl, BitVec.add_assoc]; rfl
-          rw [hpc1c9]
-          have hzfS1 : (computeSub .Q64 (rbS0.readReg64 .rbp) (rbS0.readReg64 .rax) false rbS0.rflags.df).2.zf = true := by
-            rw [computeSub_Q64_zf, hrbpS0', hraxS0']; exact beq_self_eq_true _
-          have hdfS1 : (computeSub .Q64 (rbS0.readReg64 .rbp) (rbS0.readReg64 .rax) false rbS0.rflags.df).2.df = false := by
-            rw [computeSub_df]; exact hwfS0.2.2.2.2.1
-          generalize (computeSub .Q64 (rbS0.readReg64 .rbp) (rbS0.readReg64 .rax) false rbS0.rflags.df).2 = rfS1 at hzfS1 hdfS1 ⊢
-          let rbS1 := rbS0.setRFlags rfS1
-          -- `0x1c9`: `jne 0x115` (6B: `0f 85 46 ff ff ff`, NOT taken)
-          have hc1c9 := allocMeta_noReloc (off := 0x1c9) (len := 6)
-            (bs := [0x0f#8, 0x85#8, 0x46#8, 0xff#8, 0xff#8, 0xff#8]) hreal (by decide) (by decide) (by decide)
-          refine step_bind hc1c9 (step_jcc_rel (bs := [0x0f#8, 0x85#8, 0x46#8, 0xff#8, 0xff#8, 0xff#8])
-            (cc := .ne) (disp := BitVec.ofInt 64 (-186)) (rb := rbS1)
-            rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
-          have hpc1cf : (if evalCond .ne rbS1.rflags = true then
-              base + 0x1c9#64 + BitVec.ofNat 64 [0x0f#8, 0x85#8, 0x46#8, 0xff#8, 0xff#8, 0xff#8].length + BitVec.ofInt 64 (-186)
-            else base + 0x1c9#64 + BitVec.ofNat 64 [0x0f#8, 0x85#8, 0x46#8, 0xff#8, 0xff#8, 0xff#8].length) =
-            base + 0x1cf#64 := by
-            rw [show evalCond .ne rbS1.rflags = !rfS1.zf from rfl, hzfS1]
-            simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-            rw [show [0x0f#8, 0x85#8, 0x46#8, 0xff#8, 0xff#8, 0xff#8].length = 6 from rfl, BitVec.add_assoc]; rfl
-          rw [hpc1cf]
-          -- `0x1cf`: `xor %r9d, %r9d` (3B: `45 31 c9`)
-          have hc1cf := allocMeta_noReloc (off := 0x1cf) (len := 3) (bs := [0x45#8, 0x31#8, 0xc9#8])
-            hreal (by decide) (by decide) (by decide)
-          refine step_bind hc1cf (step_xor_r32_self (bs := [0x45#8, 0x31#8, 0xc9#8]) (r := .r9) (rb := rbS1)
-            rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
-          have hpc1d2 : base + 0x1cf#64 + BitVec.ofNat 64 [0x45#8, 0x31#8, 0xc9#8].length = base + 0x1d2#64 := by
-            rw [show [0x45#8, 0x31#8, 0xc9#8].length = 3 from rfl, BitVec.add_assoc]; rfl
-          rw [hpc1d2]
-          refine reaches_step_exists_elim fun rbS2 => reaches_step_pure_elim fun hagS2 => ?_
-          obtain ⟨hregsS2, _, _, hdfS2, _, _, _, _⟩ := agreeExcept_af_preserves hagS2
-          -- `0x1d2`: `mov $0xffffffff, %r8d` (6B: `41 b8 ff ff ff ff`)
-          have hc1d2 := allocMeta_noReloc (off := 0x1d2) (len := 6)
-            (bs := [0x41#8, 0xb8#8, 0xff#8, 0xff#8, 0xff#8, 0xff#8]) hreal (by decide) (by decide) (by decide)
-          refine step_bind hc1d2 (step_mov_r32_imm (bs := [0x41#8, 0xb8#8, 0xff#8, 0xff#8, 0xff#8, 0xff#8])
-            (dst := .r8) (imm := 0xffffffff#64) (rb := rbS2) rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
-          have hpc1d8 : base + 0x1d2#64 + BitVec.ofNat 64 [0x41#8, 0xb8#8, 0xff#8, 0xff#8, 0xff#8, 0xff#8].length =
-              base + 0x1d8#64 := by
-            rw [show [0x41#8, 0xb8#8, 0xff#8, 0xff#8, 0xff#8, 0xff#8].length = 6 from rfl, BitVec.add_assoc]; rfl
-          rw [hpc1d8]
-          let rbS3 := rbS2.writeReg64 .r8 (((0xffffffff#64 : BitVec 64).truncate 32).zeroExtend 64)
-          -- `0x1d8`: `mov $0x32, %ecx` (5B: `b9 32 00 00 00`)
-          have hc1d8 := allocMeta_noReloc (off := 0x1d8) (len := 5) (bs := [0xb9#8, 0x32#8, 0x00#8, 0x00#8, 0x00#8])
-            hreal (by decide) (by decide) (by decide)
-          refine step_bind hc1d8 (step_mov_r32_imm (bs := [0xb9#8, 0x32#8, 0x00#8, 0x00#8, 0x00#8])
-            (dst := .rcx) (imm := 0x32#64) (rb := rbS3) rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
-          have hpc1dd : base + 0x1d8#64 + BitVec.ofNat 64 [0xb9#8, 0x32#8, 0x00#8, 0x00#8, 0x00#8].length =
-              base + 0x1dd#64 := by
-            rw [show [0xb9#8, 0x32#8, 0x00#8, 0x00#8, 0x00#8].length = 5 from rfl, BitVec.add_assoc]; rfl
-          rw [hpc1dd]
-          let rbS4 := rbS3.writeReg64 .rcx (((0x32#64 : BitVec 64).truncate 32).zeroExtend 64)
-          -- `0x1dd`: `xor %edx, %edx` (2B: `31 d2`)
-          have hc1dd := allocMeta_noReloc (off := 0x1dd) (len := 2) (bs := [0x31#8, 0xd2#8])
-            hreal (by decide) (by decide) (by decide)
-          refine step_bind hc1dd (step_xor_r32_self (bs := [0x31#8, 0xd2#8]) (r := .rdx) (rb := rbS4)
-            rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
-          have hpc1df : base + 0x1dd#64 + BitVec.ofNat 64 [0x31#8, 0xd2#8].length = base + 0x1df#64 := by
-            rw [show [0x31#8, 0xd2#8].length = 2 from rfl, BitVec.add_assoc]; rfl
-          rw [hpc1df]
-          refine reaches_step_exists_elim fun rbS5 => reaches_step_pure_elim fun hagS5 => ?_
-          obtain ⟨hregsS5, _, _, hdfS5, _, _, _, _⟩ := agreeExcept_af_preserves hagS5
-          -- `0x1df`: `mov BRK(%rip), %rdi` (7B, reloc `0x1e2`, addend `0x394`)
-          rcases allocMeta_reloc_ctx hPl hLh hreal (off := 0x1df) (relocOff := 0x1e2) (len := 7) (addend := 0x394)
-            (pfx := [0x48#8, 0x8b#8, 0x3d#8]) (sfx := [])
-            (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) with
-            ⟨d0, d1, d2, d3, hc1df, ha1df⟩
-          have hdec1df : X86.decode [0x48#8, 0x8b#8, 0x3d#8, d0, d1, d2, d3] =
-              some (.mov .Q64 (.reg .rdi) (.mem (ripRelAddr d0 d1 d2 d3)), 7) := by
-            dsimp only [ripRelAddr]; rw [← bv32_append_eq_word32OfBytesLE]; rfl
-          have hs1df := step_mov_load64 (cfg := cfg) (pc := base + 0x1df#64)
-            (addr := ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_BRK)
-            (bs := [0x48#8, 0x8b#8, 0x3d#8, d0, d1, d2, d3]) (dst := .rdi) (rb := rbS5)
-            (q := .full) (v := aligned) rfl (by simp) (by simp) hdec1df
-            (by
-              dsimp only [evalAddrRegs, List.length]
-              have hpc : base + 0x1df#64 + 7#64 = base + BitVec.ofNat 64 (0x1df + 7) := by
-                rw [BitVec.add_assoc]; rfl
-              rw [show BitVec.ofNat 64 (0 + 1 + 1 + 1 + 1 + 1 + 1 + 1) = 7#64 from rfl, hpc, ha1df]; rfl)
-          refine step_bind (by simpa using hc1df) hs1df (by sep_perm) ?_
-          have hpc1e6 : base + 0x1df#64 + BitVec.ofNat 64 ([0x48#8, 0x8b#8, 0x3d#8, d0, d1, d2, d3] : List (BitVec 8)).length =
-              base + 0x1e6#64 := by
-            rw [show ([0x48#8, 0x8b#8, 0x3d#8, d0, d1, d2, d3] : List (BitVec 8)).length = 7 from rfl,
-                BitVec.add_assoc]; rfl
-          rw [hpc1e6]
-          let rbS6 := rbS5.writeReg64 .rdi aligned
-          -- `0x1e6`: `mov $0x1000, %esi` (5B: `be 00 10 00 00`)
-          have hc1e6 := allocMeta_noReloc (off := 0x1e6) (len := 5) (bs := [0xbe#8, 0x00#8, 0x10#8, 0x00#8, 0x00#8])
-            hreal (by decide) (by decide) (by decide)
-          refine step_bind hc1e6 (step_mov_r32_imm (bs := [0xbe#8, 0x00#8, 0x10#8, 0x00#8, 0x00#8])
-            (dst := .rsi) (imm := 0x1000#64) (rb := rbS6) rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
-          have hpc1eb : base + 0x1e6#64 + BitVec.ofNat 64 [0xbe#8, 0x00#8, 0x10#8, 0x00#8, 0x00#8].length =
-              base + 0x1eb#64 := by
-            rw [show [0xbe#8, 0x00#8, 0x10#8, 0x00#8, 0x00#8].length = 5 from rfl, BitVec.add_assoc]; rfl
-          rw [hpc1eb]
-          let rbS7 := rbS6.writeReg64 .rsi (((0x1000#64 : BitVec 64).truncate 32).zeroExtend 64)
-          -- `0x1eb`: `add $0x1000, %rbx` (7B: `48 81 c3 00 10 00 00`)
-          have hc1eb := allocMeta_noReloc (off := 0x1eb) (len := 7)
-            (bs := [0x48#8, 0x81#8, 0xc3#8, 0x00#8, 0x10#8, 0x00#8, 0x00#8]) hreal (by decide) (by decide) (by decide)
-          refine step_bind hc1eb (step_addsub_r64_imm (bs := [0x48#8, 0x81#8, 0xc3#8, 0x00#8, 0x10#8, 0x00#8, 0x00#8])
-            (op := .add) (r := .rbx) (imm := 0x1000#64) (rb := rbS7) (Or.inl rfl)
-            rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
-          have hpc1f2 : base + 0x1eb#64 + BitVec.ofNat 64 [0x48#8, 0x81#8, 0xc3#8, 0x00#8, 0x10#8, 0x00#8, 0x00#8].length =
-              base + 0x1f2#64 := by
-            rw [show [0x48#8, 0x81#8, 0xc3#8, 0x00#8, 0x10#8, 0x00#8, 0x00#8].length = 7 from rfl, BitVec.add_assoc]; rfl
-          rw [hpc1f2]
-          have hregS7 : ∀ r, r ≠ .r9 → r ≠ .r8 → r ≠ .rcx → r ≠ .rdx → r ≠ .rdi → r ≠ .rsi →
-              rbS7.readReg64 r = rbS0.readReg64 r := by
-            intro r h1 h2 h3 h4 h5 h6
-            dsimp only [rbS7, rbS6]; rw [readReg64_writeReg64_of_ne _ h6.symm, readReg64_writeReg64_of_ne _ h5.symm]
-            change rbS5.regs.get r = _; rw [hregsS5, regs_setRFlags]
-            change (rbS4.writeReg64 .rdx 0#64).readReg64 r = _; rw [readReg64_writeReg64_of_ne _ h4.symm]
-            dsimp only [rbS4, rbS3]; rw [readReg64_writeReg64_of_ne _ h3.symm, readReg64_writeReg64_of_ne _ h2.symm]
-            change rbS2.regs.get r = _; rw [hregsS2, regs_setRFlags]
-            change (rbS1.writeReg64 .r9 0#64).readReg64 r = _; rw [readReg64_writeReg64_of_ne _ h1.symm]
-            dsimp only [rbS1]; exact readReg64_setRFlags _ _ _
-          have hAddRbx : (if AluOp.add = AluOp.add then rbS7.readReg64 .rbx + 0x1000#64 else rbS7.readReg64 .rbx - 0x1000#64) =
-              aligned + 4096#64 := by
-            simp only [↓reduceIte]
-            rw [hregS7 .rbx (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), hrbxS0']
-          rw [hAddRbx]
-          have hdfS8 : (match AluOp.add with
-              | .add => computeAdd .Q64 (rbS7.readReg64 .rbx) 0x1000#64 false rbS7.rflags.df
-              | _ => computeSub .Q64 (rbS7.readReg64 .rbx) 0x1000#64 false rbS7.rflags.df).2.df = false := by
-            change (computeAdd .Q64 (rbS7.readReg64 .rbx) 0x1000#64 false rbS7.rflags.df).2.df = false
-            rw [computeAdd_df]
-            dsimp only [rbS7, rbS6]; change rbS5.rflags.df = false; rw [hdfS5]
-            dsimp only [rbS4, rbS3]; change rbS2.rflags.df = false; rw [hdfS2]; exact hdfS1
-          generalize (match AluOp.add with
-              | .add => computeAdd .Q64 (rbS7.readReg64 .rbx) 0x1000#64 false rbS7.rflags.df
-              | _ => computeSub .Q64 (rbS7.readReg64 .rbx) 0x1000#64 false rbS7.rflags.df).2 = rfS8 at hdfS8 ⊢
-          let rbS8 := (rbS7.writeReg64 .rbx (aligned + 4096#64)).setRFlags rfS8
-          have hwfS8 : AllocMetaRegsWf rb0 rbS8 := by
-            refine ⟨?_, ?_, ?_, ?_, hdfS8, hwf.2.2.2.2.2⟩
-            · dsimp only [rbS8]; rw [readReg64_setRFlags, readReg64_writeReg64_of_ne _ (by decide),
-                hregS7 .rsp (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)]; exact hwfS0.1
-            · dsimp only [rbS8]; rw [readReg64_setRFlags, readReg64_writeReg64_of_ne _ (by decide),
-                hregS7 .r13 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)]; exact hwfS0.2.1
-            · dsimp only [rbS8]; rw [readReg64_setRFlags, readReg64_writeReg64_of_ne _ (by decide),
-                hregS7 .r14 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)]; exact hwfS0.2.2.1
-            · dsimp only [rbS8]; rw [readReg64_setRFlags, readReg64_writeReg64_of_ne _ (by decide),
-                hregS7 .r15 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)]; exact hwfS0.2.2.2.1
-          -- `0x1f2`: `call __mmap(aligned, 4096, PROT_NONE, MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED, -1, 0)`
-          rcases allocMeta_reloc_call hreal (off := 0x1f2) (relocOff := 0x1f3) (symName := "__mmap")
-            hLh.ndef_mmap (by decide) rfl (by decide) (by decide) (by decide) (by decide) with
-            ⟨m0, m1, m2, m3, hc1f2, htgt1f2⟩
-          rw [hPl.sym_mmap_alias] at htgt1f2
-          -- Split `[aligned, aligned + 8192)` into guard `[aligned, aligned + 4096)` + meta_area `[aligned + 4096, aligned + 8192)`
-          have hSplit8k : (X86.ptsToUninit aligned 8192 ∗ X86.anonRange aligned 8192) =
-              ((X86.ptsToUninit aligned 4096 ∗ X86.anonRange aligned 4096) ∗
-               X86.ptsToUninit (aligned + 4096#64) 4096 ∗ X86.anonRange (aligned + 4096#64) 4096) := by
-            rw [show (8192 : Nat) = 4096 + 4096 from rfl,
-                X86.ptsToUninit_add (by decide), X86.anonRange_add (by decide)]
-            sep_perm
-          have hspAlignCall : rspAlignedEntry (rbS8.readReg64 .rsp - 8#64) := by
-            unfold rspAlignedEntry at hspAlign0 ⊢; rw [hwfS8.1]; bv_omega
-          let rbCall := rbS8.writeReg64 .rsp (rbS8.readReg64 .rsp - 8#64)
-          have hArgsFixed :
-              (mmapFixedProtNoneFnSpec aligned 4096 (X86.ptsToUninit aligned 4096 ∗ X86.anonRange aligned 4096) 4096).spec.pre
-                (readCallConvArgs sysv6Cc rbCall) =
-              (⌜aligned = aligned ∧ (4096#64 : BitVec 64).toNat = 4096 ∧ 0 < 4096 ∧
-                aligned.toNat % AsmCore.PAGE_SIZE = 0 ∧ AsmCore.MMAP_MIN_ADDR ≤ aligned.toNat ∧
-                aligned.toNat + AsmCore.pageAlignUp 4096 ≤ X86_USER_VA_LIMIT.toNat ∧
-                (0#64 : BitVec 64).truncate 32 = AsmCore.MMAP_PROT_NONE.truncate 32 ∧
-                (0x32#64 : BitVec 64).truncate 32 = AsmCore.MMAP_FLAGS_PRIVATE_ANON_FIXED.truncate 32 ∧
-                (0#64 : BitVec 64) = 0#64⌝ ∗
-                (X86.ptsToUninit aligned 4096 ∗ X86.anonRange aligned 4096)) := by
-            dsimp only [mmapFixedProtNoneFnSpec, sysv6Cc]
-            rw [readCallConvArgs_sysv6]
-            have hrdi : rbCall.readReg64 .rdi = aligned := by
-              dsimp only [rbCall, rbS8, rbS7, rbS6]; rw [readReg64_writeReg64_of_ne _ (by decide),
-                readReg64_setRFlags, readReg64_writeReg64_of_ne _ (by decide),
-                readReg64_writeReg64_of_ne _ (by decide), readReg64_writeReg64_self]
-            have hrsi : rbCall.readReg64 .rsi = 4096#64 := by
-              dsimp only [rbCall, rbS8, rbS7]; rw [readReg64_writeReg64_of_ne _ (by decide),
-                readReg64_setRFlags, readReg64_writeReg64_of_ne _ (by decide), readReg64_writeReg64_self]; rfl
-            have hrdx : rbCall.readReg64 .rdx = 0#64 := by
-              dsimp only [rbCall, rbS8, rbS7, rbS6]; rw [readReg64_writeReg64_of_ne _ (by decide),
-                readReg64_setRFlags, readReg64_writeReg64_of_ne _ (by decide),
-                readReg64_writeReg64_of_ne _ (by decide), readReg64_writeReg64_of_ne _ (by decide)]
-              change rbS5.regs.get .rdx = 0#64; rw [hregsS5, regs_setRFlags]
-              exact readReg64_writeReg64_self rbS4 .rdx 0#64
-            have hrcx : rbCall.readReg64 .rcx = 0x32#64 := by
-              dsimp only [rbCall, rbS8, rbS7, rbS6]; rw [readReg64_writeReg64_of_ne _ (by decide),
-                readReg64_setRFlags, readReg64_writeReg64_of_ne _ (by decide),
-                readReg64_writeReg64_of_ne _ (by decide), readReg64_writeReg64_of_ne _ (by decide)]
-              change rbS5.regs.get .rcx = _; rw [hregsS5, regs_setRFlags]
-              change (rbS4.writeReg64 .rdx 0#64).readReg64 .rcx = _
-              rw [readReg64_writeReg64_of_ne _ (by decide)]
-              dsimp only [rbS4]; rw [readReg64_writeReg64_self]; rfl
-            have hr9 : rbCall.readReg64 .r9 = 0#64 := by
-              dsimp only [rbCall, rbS8, rbS7, rbS6]; rw [readReg64_writeReg64_of_ne _ (by decide),
-                readReg64_setRFlags, readReg64_writeReg64_of_ne _ (by decide),
-                readReg64_writeReg64_of_ne _ (by decide), readReg64_writeReg64_of_ne _ (by decide)]
-              change rbS5.regs.get .r9 = 0#64; rw [hregsS5, regs_setRFlags]
-              change (rbS4.writeReg64 .rdx 0#64).readReg64 .r9 = _
-              rw [readReg64_writeReg64_of_ne _ (by decide)]
-              dsimp only [rbS4, rbS3]; rw [readReg64_writeReg64_of_ne _ (by decide),
-                readReg64_writeReg64_of_ne _ (by decide)]
-              change rbS2.regs.get .r9 = 0#64; rw [hregsS2, regs_setRFlags]
-              exact readReg64_writeReg64_self rbS1 .r9 0#64
-            rw [hrdi, hrsi, hrdx, hrcx, hr9]
-          let Fmfix : X86.SepProp :=
-            X86.codeAt base slice ∗
-            X86.ptsToUninit (rb0.readReg64 .rsp - 40#64) 16 ∗
-            X86.ptsToU64 (rb0.readReg64 .rsp - 24#64) .full (rb0.readReg64 .rbx) ∗
-            X86.ptsToU64 (rb0.readReg64 .rsp - 16#64) .full (rb0.readReg64 .rbp) ∗
-            X86.ptsToU64 (rb0.readReg64 .rsp - 8#64) .full (rb0.readReg64 .r12) ∗
-            X86.retSlot (rb0.readReg64 .rsp) retAddr ∗
-            X86.ptsToUninit (aligned + 4096#64) 4096 ∗
-            X86.anonRange (aligned + 4096#64) 4096 ∗
-            X86.ptsToU64 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_SECRET) .full st.secret ∗
-            X86.ptsToU32 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_INIT_DONE) .full (BitVec.ofNat 32 st.initDone) ∗
-            X86.ptsToU32 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_MMAP_COUNTER) .full (BitVec.ofNat 32 st.mmapCounter) ∗
-            X86.ptsToU64 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_FREE_META_HEAD) .full (freeMetaHead st) ∗
-            X86.ptsToU64 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_AVAIL_META) .full st.availMeta ∗
-            X86.ptsToU64 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_AVAIL_META_COUNT) .full (BitVec.ofNat 64 st.availMetaCount) ∗
-            X86.ptsToU64 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_AVAIL_META_AREAS) .full (BitVec.ofNat 64 st.availMetaAreas) ∗
-            X86.ptsToU64 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_META_ALLOC_SHIFT) .full (BitVec.ofNat 64 st.metaAllocShift) ∗
-            X86.ptsToU64 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_META_AREA_HEAD) .full st.metaAreaHead ∗
-            X86.ptsToU64 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_META_AREA_TAIL) .full st.metaAreaTail ∗
-            X86.ptsToU64 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_AVAIL_META_AREA_BRK) .full st.availMetaAreaBrk ∗
-            u64ArrayAt (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_ACTIVE)
-              ((List.range Pure.NUM_SIZE_CLASSES).map (activeRingHead st)) ∗
-            u64ArrayAt (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_USAGE_BY_CLASS) st.usageByClass ∗
-            X86.ptsTo (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_UNMAP_SEQ) .full st.unmapSeq ∗
-            X86.ptsTo (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_BOUNCES) .full st.bounces ∗
-            X86.ptsToU8 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_SEQ) .full st.seq ∗
-            X86.ptsToUninit (ctxAddr + BitVec.ofNat 64 (Pure.CTX_OFF_SEQ + 1)) 7 ∗
-            X86.ptsToU64 (ctxAddr + BitVec.ofNat 64 Pure.CTX_OFF_BRK) .full aligned ∗
-            sepList MetaSlot st.groups ∗
-            sepList (GroupAt x86VmResources vg) st.groups ∗
-            sepList (MetaAreaAt x86VmResources vg st.secret) st.metaAreas ∗
-            FreeMetaRingSep st.freeMetaRing ∗
-            X86.brkOwn st.brkStart (aligned + 8192#64) ∗
-            SlabPool x86VmResources vg (physAvail - 8192) (slotsAvail - 2)
-          have hBrkOwnEq : X86.brkOwn st.brkStart (rbB11.regs.get .rdi) =
-              X86.brkOwn st.brkStart (aligned + 8192#64) := by
-            change X86.brkOwn st.brkStart (rbB11.readReg64 .rdi) = _; rw [hrdiB11]
-          refine X86.Reaches.mono_pre (by
-              have hcode := X86.extract_pers hc1f2
-              refine X86.Entails.trans (X86.sepConj_mono_left _ hcode) ?_
-              unfold AllocMetaSavedFrame
-              have hsb : X86.stackBytes (rb0.readReg64 .rsp - 40#64) (cap - 40) =
-                  X86.stackBytes (rbS8.readReg64 .rsp) (cap - 40) := by rw [hwfS8.1]
-              dsimp only [rbCall] at hArgsFixed
-              rw [hsb, hBrkOwnEq, hArgsFixed]
-              have hP8k : X86.ptsToUninit aligned 8192 =
-                  (X86.ptsToUninit aligned 4096 ∗ X86.ptsToUninit (aligned + 4096#64) 4096) :=
-                X86.ptsToUninit_add (addr := aligned) (n := 4096) (m := 4096) (by decide)
-              have hA8k : X86.anonRange aligned 8192 =
-                  (X86.anonRange aligned 4096 ∗ X86.anonRange (aligned + 4096#64) 4096) :=
-                X86.anonRange_add (addr := aligned) (n := 4096) (m := 4096) (by decide)
-              dsimp only [aligned] at hP8k hA8k
-              rw [hP8k, hA8k]
-              have hAlign4096 : AsmCore.pageAlignUp 4096 = 4096 := by decide
-              have hMmapMin : AsmCore.MMAP_MIN_ADDR ≤ aligned.toNat := by
-                have := hInvF.2.2.2.1; unfold AsmCore.MMAP_MIN_ADDR; unfold Pure.PURE_MMAP_MIN_ADDR at this; omega
-              refine X86.Entails.trans ?_ (X86.sepConj_mono_right _ (X86.sepConj_mono_right _
-                (X86.sepConj_mono_right _ (X86.sepConj_mono_right _ (X86.sepConj_mono_left _
-                  (X86.pure_sepConj_intro_left
-                    ⟨rfl, by decide, by decide, hAlPg, hMmapMin, by rw [hAlign4096]; omega,
-                     by decide, by decide, rfl⟩ X86.Entails.rfl))))))
-              dsimp only [Fmfix, rbCall]; sep_perm)
-            (step_call_sysv6 (cfg := cfg) (pc := base + 0x1f2#64) (target := pl.symAddr "mmap")
-              (b0 := m0) (b1 := m1) (b2 := m2) (b3 := m3) (ctx := ctxCallee) (F := Fmfix)
-              (rb := rbS8) (cap := cap - 40)
-              (spec := mmapFixedProtNoneFnSpec aligned 4096 (X86.ptsToUninit aligned 4096 ∗ X86.anonRange aligned 4096) 4096)
-              rfl rfl rfl rfl htgt1f2 (by omega) (by omega) hspAlignCall hwfS8.2.2.2.2.1
-              (by dsimp only [mmapFixedProtNoneFnSpec]; omega) (hSpecs.hMmapFixed aligned)
-              fun rbOut hPres => ?_)
-          have hpc1f7 : base + 0x1f2#64 + 5#64 = base + 0x1f7#64 := by rw [BitVec.add_assoc]; rfl
-          rw [hpc1f7]
-          obtain ⟨hwfOut, hrbxOut, hrbpOut, _⟩ := allocMetaRegsWf_after_sysv6 hwfS8 hPres
-          have hrbxOut' : rbOut.readReg64 .rbx = aligned + 4096#64 := by
-            rw [hrbxOut]; dsimp only [rbS8]; rw [readReg64_setRFlags, readReg64_writeReg64_self]
-          have hrbpOut' : rbOut.readReg64 .rbp = aligned + 8192#64 := by
-            rw [hrbpOut]; dsimp only [rbS8]; rw [readReg64_setRFlags, readReg64_writeReg64_of_ne _ (by decide),
-              hregS7 .rbp (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), hrbpS0']
-          have hpToNat : (aligned + 4096#64).toNat = aligned.toNat + 4096 := by
-            have h4k : (4096#64 : BitVec 64).toNat = 4096 := rfl
-            rw [BitVec.toNat_add, h4k, Nat.mod_eq_of_lt (by omega)]
-          have hPoolRefund4k :
-              (X86.physMemOwn 4096 ∗
-                SlabPool x86VmResources vg (physAvail - 8192) (slotsAvail - 2)) ⊢
-              SlabPool x86VmResources vg (physAvail - 4096) (slotsAvail - 2) := by
-            unfold SlabPool VaSlots x86VmResources; dsimp only
-            rw [X86.sepExists_sepConj_right]
-            refine X86.sepExists_elim fun pe => ?_
-            rw [X86.sepExists_sepConj_right]
-            refine X86.sepExists_elim fun se => ?_
-            refine X86.Entails.trans ?_ (X86.sepExists_intro _ pe)
-            refine X86.Entails.trans ?_ (X86.sepExists_intro _ se)
-            have hp : physAvail - 4096 + pe = 4096 + (physAvail - 8192 + pe) := by omega
-            rw [hp]
-            simp only [X86.physMemOwn_add]
-            sep_perm
-          refine X86.Reaches.mono_pre ?_
-            (hSucc1f7 rbOut (aligned + 4096#64) aligned (aligned + 8192#64) (physAvail - 4096) (slotsAvail - 2)
-              hwfOut hrbxOut' hrbpOut' rfl (Nat.le_refl _) (by omega)
-              (by rw [hpToNat]; omega)
-              (by have := hInvF.2.2.2.1; rw [hpToNat]; omega)
-              (by rw [hpToNat]; omega)
-              (by rw [hNewToNat]; omega)
-              (by rw [hNewToNat]; omega)
-              (by rw [hNewToNat]; omega)
-              hNewNe0 hNewNeM1 (by rw [hNewToNat]; omega))
-          dsimp only [Fmfix, mmapFixedProtNoneFnSpec]
-          unfold AllocMetaSavedFrame
-          rw [hwfS8.1]
-          refine X86.Entails.trans (by sep_perm :
-            _ ⊢ ((⌜readCallConvRets sysv6Cc rbOut = [.int .w64 aligned]⌝ ∗
-                  X86.protNoneRange aligned (AsmCore.pageAlignUp 4096) ∗
-                  X86.anonRange aligned (AsmCore.pageAlignUp 4096) ∗
-                  X86.anonRange (aligned + 4096#64) 4096) ∗
-                 ((X86.physMemOwn 4096 ∗
-                   SlabPool x86VmResources vg (physAvail - 8192) (slotsAvail - 2)) ∗ _))) ?_
-          refine X86.Entails.trans (X86.sepConj_elim_right _ _) ?_
-          exact X86.Entails.trans (X86.sepConj_mono_left _ hPoolRefund4k) (by sep_perm)
-        · -- `SYS_brk` FAILED (`rax = st.brkCur ≠ aligned + 8192`) -> `0x1c6` -> `jne 0x115` -> `hFail115`
-          refine X86.Reaches.mono_pre (by sep_perm : _ ⊢ (X86.codeAt base slice ∗ X86.Reaches.afterSyscallRegsOwn rbB11 st.brkCur ∗ _)) ?_
-          refine X86.Reaches.exists_in_ctx fun rcx' => X86.Reaches.exists_in_ctx fun r11' => ?_
-          let rbF0 := X86.Reaches.afterSyscallRegs rbB11 rcx' r11' st.brkCur
-          obtain ⟨hwfF0, hraxF0, _, hrbpF0, _, _⟩ :=
-            allocMetaRegsWf_after_syscall (rcx' := rcx') (r11' := r11') (ret := st.brkCur) hwfB11
-          have hrbpF0' : rbF0.readReg64 .rbp = aligned + 8192#64 := by
-            rw [hrbpF0]; dsimp only [rbB11]; rw [readReg64_writeReg64_of_ne _ (by decide), hrbpB10]
-          have hc1c6 := allocMeta_noReloc (off := 0x1c6) (len := 3) (bs := [0x48#8, 0x39#8, 0xc5#8])
-            hreal (by decide) (by decide) (by decide)
-          refine step_bind hc1c6 (step_cmp_r64_r64 (bs := [0x48#8, 0x39#8, 0xc5#8])
-            (lhs := .rbp) (rhs := .rax) (rb := rbF0) rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
-          have hpc1c9 : base + 0x1c6#64 + BitVec.ofNat 64 [0x48#8, 0x39#8, 0xc5#8].length = base + 0x1c9#64 := by
-            rw [show [0x48#8, 0x39#8, 0xc5#8].length = 3 from rfl, BitVec.add_assoc]; rfl
-          rw [hpc1c9]
-          have hzfF1 : (computeSub .Q64 (rbF0.readReg64 .rbp) (rbF0.readReg64 .rax) false rbF0.rflags.df).2.zf = false := by
-            rw [computeSub_Q64_zf, hrbpF0', hraxF0, beq_false_of_ne hNewNeCur]
-          have hdfF1 : (computeSub .Q64 (rbF0.readReg64 .rbp) (rbF0.readReg64 .rax) false rbF0.rflags.df).2.df = false := by
-            rw [computeSub_df]; exact hwfF0.2.2.2.2.1
-          generalize (computeSub .Q64 (rbF0.readReg64 .rbp) (rbF0.readReg64 .rax) false rbF0.rflags.df).2 = rfF1 at hzfF1 hdfF1 ⊢
-          let rbF1 := rbF0.setRFlags rfF1
-          have hc1c9 := allocMeta_noReloc (off := 0x1c9) (len := 6)
-            (bs := [0x0f#8, 0x85#8, 0x46#8, 0xff#8, 0xff#8, 0xff#8]) hreal (by decide) (by decide) (by decide)
-          refine step_bind hc1c9 (step_jcc_rel (bs := [0x0f#8, 0x85#8, 0x46#8, 0xff#8, 0xff#8, 0xff#8])
-            (cc := .ne) (disp := BitVec.ofInt 64 (-186)) (rb := rbF1)
-            rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
-          have hpc115 : (if evalCond .ne rbF1.rflags = true then
-              base + 0x1c9#64 + BitVec.ofNat 64 [0x0f#8, 0x85#8, 0x46#8, 0xff#8, 0xff#8, 0xff#8].length + BitVec.ofInt 64 (-186)
-            else base + 0x1c9#64 + BitVec.ofNat 64 [0x0f#8, 0x85#8, 0x46#8, 0xff#8, 0xff#8, 0xff#8].length) =
-            base + 0x115#64 := by
-            rw [show evalCond .ne rbF1.rflags = !rfF1.zf from rfl, hzfF1]
-            simp only [Bool.not_false, ↓reduceIte]
-            rw [show [0x0f#8, 0x85#8, 0x46#8, 0xff#8, 0xff#8, 0xff#8].length = 6 from rfl,
-                BitVec.add_assoc, BitVec.add_assoc]; rfl
-          rw [hpc115]
-          have hwfF1 : AllocMetaRegsWf rb0 rbF1 := allocMetaRegsWf_setRFlags hwfF0 hdfF1
-          refine X86.Reaches.mono_pre ?_ (hFail115 rbF1 aligned hwfF1)
-          refine X86.Entails.trans (by sep_perm :
-            _ ⊢ ((X86.physMemOwn 8192 ∗ X86.vaSlotsAt vg 2 ∗
-                  SlabPool x86VmResources vg (physAvail - 8192) (slotsAvail - 2)) ∗ _))
-            (X86.Entails.trans (X86.sepConj_mono_left _ hPoolJoin) (by sep_perm))
-      · -- Subcase A: steady-state `ctx.brk ≠ 0 ∧ ≠ -1` (`0xfb..0x115`)
-        have hpc0fb : (if evalCond .e rbE3.rflags = true then
-            base + 0xf5#64 + BitVec.ofNat 64 [0x0f#8, 0x84#8, 0x99#8, 0x00#8, 0x00#8, 0x00#8].length + 0x99#64
-          else base + 0xf5#64 + BitVec.ofNat 64 [0x0f#8, 0x84#8, 0x99#8, 0x00#8, 0x00#8, 0x00#8].length) =
-          base + 0xfb#64 := by
-          dsimp only [evalCond]; simp only [hzfE3_eq, beq_false_of_ne hBrk0, Bool.false_eq_true, ↓reduceIte]
-          rw [show [0x0f#8, 0x84#8, 0x99#8, 0x00#8, 0x00#8, 0x00#8].length = 6 from rfl, BitVec.add_assoc]; rfl
-        rw [hpc0fb]
-        obtain ⟨hBrkEqCur, hBrkPg⟩ := hInvF.2.2.2.2.2.2.2.1 ⟨hBrk0, hBrkM1⟩
-        -- `0xfb`: `lea 0x1000(%rbx), %rbp` (7B: `48 8d ab 00 10 00 00`)
-        have hc0fb := allocMeta_noReloc (off := 0xfb) (len := 7)
-          (bs := [0x48#8, 0x8d#8, 0xab#8, 0x00#8, 0x10#8, 0x00#8, 0x00#8]) hreal (by decide) (by decide) (by decide)
-        refine step_bind hc0fb (step_lea_r64 (bs := [0x48#8, 0x8d#8, 0xab#8, 0x00#8, 0x10#8, 0x00#8, 0x00#8])
-          (dst := .rbp) (ma := { seg := .none, base := some .rbx, index := none, disp := 0x1000#64, ripRel := false, addr32 := false })
-          (rb := rbE3) rfl (by decide) (by decide) (by decide) rfl) (by sep_perm) ?_
-        have hpc102 : base + 0xfb#64 + BitVec.ofNat 64 [0x48#8, 0x8d#8, 0xab#8, 0x00#8, 0x10#8, 0x00#8, 0x00#8].length =
-            base + 0x102#64 := by
-          rw [show [0x48#8, 0x8d#8, 0xab#8, 0x00#8, 0x10#8, 0x00#8, 0x00#8].length = 7 from rfl, BitVec.add_assoc]; rfl
-        rw [hpc102]
-        let rbA1 := rbE3.writeReg64 .rbp (evalAddrRegs (base + 0xfb#64) 7 rbE3
-          { seg := .none, base := some .rbx, index := none, disp := 0x1000#64, ripRel := false, addr32 := false })
-        have hrbpA1 : rbA1.readReg64 .rbp = st.brkCur + 4096#64 := by
-          dsimp only [rbA1]; rw [readReg64_writeReg64_self]
-          simp only [evalAddrRegs, Bool.false_eq_true, ↓reduceIte, BitVec.add_zero, hrbxE3, hBrkEqCur]
-        -- `0x102`: `mov $0xc, %eax` (5B: `b8 0c 00 00 00`)
-        have hc102 := allocMeta_noReloc (off := 0x102) (len := 5) (bs := [0xb8#8, 0x0c#8, 0x00#8, 0x00#8, 0x00#8])
-          hreal (by decide) (by decide) (by decide)
-        refine step_bind hc102 (step_mov_r32_imm (bs := [0xb8#8, 0x0c#8, 0x00#8, 0x00#8, 0x00#8])
-          (dst := .rax) (imm := 0xc#64) (rb := rbA1) rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
-        have hpc107 : base + 0x102#64 + BitVec.ofNat 64 [0xb8#8, 0x0c#8, 0x00#8, 0x00#8, 0x00#8].length =
-            base + 0x107#64 := by
-          rw [show [0xb8#8, 0x0c#8, 0x00#8, 0x00#8, 0x00#8].length = 5 from rfl, BitVec.add_assoc]; rfl
-        rw [hpc107]
-        let rbA2 := rbA1.writeReg64 .rax (((0xc#64 : BitVec 64).truncate 32).zeroExtend 64)
-        -- `0x107`: `mov %rbp, %rdi` (3B: `48 89 ef`)
-        have hc107 := allocMeta_noReloc (off := 0x107) (len := 3) (bs := [0x48#8, 0x89#8, 0xef#8])
-          hreal (by decide) (by decide) (by decide)
-        refine step_bind hc107 (step_mov_r64_r64 (bs := [0x48#8, 0x89#8, 0xef#8])
-          (dst := .rdi) (src := .rbp) (rb := rbA2) rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
-        have hpc10a : base + 0x107#64 + BitVec.ofNat 64 [0x48#8, 0x89#8, 0xef#8].length = base + 0x10a#64 := by
-          rw [show [0x48#8, 0x89#8, 0xef#8].length = 3 from rfl, BitVec.add_assoc]; rfl
-        rw [hpc10a]
-        let rbA3 := rbA2.writeReg64 .rdi (rbA2.readReg64 .rbp)
-        have hwfA3 : AllocMetaRegsWf rb0 rbA3 := by
-          refine ⟨?_, ?_, ?_, ?_, hwfE3.2.2.2.2.1, hwf.2.2.2.2.2⟩
-          · dsimp only [rbA3, rbA2, rbA1]; rw [readReg64_writeReg64_of_ne _ (by decide),
-              readReg64_writeReg64_of_ne _ (by decide), readReg64_writeReg64_of_ne _ (by decide)]; exact hwfE3.1
-          · dsimp only [rbA3, rbA2, rbA1]; rw [readReg64_writeReg64_of_ne _ (by decide),
-              readReg64_writeReg64_of_ne _ (by decide), readReg64_writeReg64_of_ne _ (by decide)]; exact hwfE3.2.1
-          · dsimp only [rbA3, rbA2, rbA1]; rw [readReg64_writeReg64_of_ne _ (by decide),
-              readReg64_writeReg64_of_ne _ (by decide), readReg64_writeReg64_of_ne _ (by decide)]; exact hwfE3.2.2.1
-          · dsimp only [rbA3, rbA2, rbA1]; rw [readReg64_writeReg64_of_ne _ (by decide),
-              readReg64_writeReg64_of_ne _ (by decide), readReg64_writeReg64_of_ne _ (by decide)]; exact hwfE3.2.2.2.1
-        have hrdiA3 : rbA3.readReg64 .rdi = st.brkCur + 4096#64 := by
-          dsimp only [rbA3, rbA2]; rw [readReg64_writeReg64_self, readReg64_writeReg64_of_ne _ (by decide), hrbpA1]
-        have hraxA3 : rbA3.readReg64 .rax = 12#64 := by
-          dsimp only [rbA3, rbA2]; rw [readReg64_writeReg64_of_ne _ (by decide), readReg64_writeReg64_self]; rfl
-        have hBrkPg' : st.brkCur.toNat % 4096 = 0 := by rw [← hBrkEqCur]; exact hBrkPg
-        have hlt64 : X86_USER_VA_LIMIT.toNat < 2 ^ 64 := by decide
-        have hBrkBound : st.brkCur.toNat + 4096 ≤ X86_USER_VA_LIMIT.toNat := by
-          have := hInvF.2.2.2.2.2.1; omega
-        have hNewToNat : (st.brkCur + 4096#64).toNat = st.brkCur.toNat + 4096 := by
-          have h4k : (4096#64 : BitVec 64).toNat = 4096 := rfl
-          rw [BitVec.toNat_add, h4k, Nat.mod_eq_of_lt (by omega)]
-        have hOldPg : AsmCore.pageAlignUp st.brkCur.toNat = st.brkCur.toNat := by
-          unfold AsmCore.pageAlignUp AsmCore.PAGE_SIZE; omega
-        have hNewPg : AsmCore.pageAlignUp (st.brkCur + 4096#64).toNat = st.brkCur.toNat + 4096 := by
-          rw [hNewToNat]; unfold AsmCore.pageAlignUp AsmCore.PAGE_SIZE; omega
-        have hNewNe0 : st.brkCur + 4096#64 ≠ 0#64 := by
-          intro h0; have := congrArg BitVec.toNat h0
-          rw [hNewToNat] at this; simp only [BitVec.toNat_ofNat] at this; omega
-        have hNewNeM1 : st.brkCur + 4096#64 ≠ -1#64 := by
-          intro h0; have := congrArg BitVec.toNat h0
-          have hff : (-1#64 : BitVec 64).toNat = 2 ^ 64 - 1 := by decide
-          rw [hNewToNat, hff] at this; omega
-        have hNewNeCur : st.brkCur ≠ st.brkCur + 4096#64 := by
-          intro h0; have := congrArg BitVec.toNat h0; rw [hNewToNat] at this; omega
-        have hPoolSplit : SlabPool x86VmResources vg physAvail slotsAvail ⊢
-            (X86.physMemOwn 4096 ∗ X86.vaSlotsAt vg 2 ∗
-             SlabPool x86VmResources vg (physAvail - 4096) (slotsAvail - 2)) := by
-          unfold SlabPool VaSlots x86VmResources; dsimp only
-          refine X86.sepExists_elim fun pe => X86.sepExists_elim fun se => ?_
-          refine X86.Entails.trans ?_ (X86.sepConj_mono_right _ (X86.sepConj_mono_right _
-            (X86.sepExists_intro _ pe)))
-          refine X86.Entails.trans ?_ (X86.sepConj_mono_right _ (X86.sepConj_mono_right _
-            (X86.sepExists_intro _ se)))
-          have hp : physAvail + pe = 4096 + (physAvail - 4096 + pe) := by omega
-          have hs : slotsAvail + se = 2 + (slotsAvail - 2 + se) := by omega
-          rw [hp, hs]
-          simp only [X86.physMemOwn_add, X86.vaSlotsAt_add]
-          sep_perm
-        have hPoolJoin : (X86.physMemOwn 4096 ∗ X86.vaSlotsAt vg 2 ∗
-            SlabPool x86VmResources vg (physAvail - 4096) (slotsAvail - 2)) ⊢
-            SlabPool x86VmResources vg physAvail slotsAvail := by
-          unfold SlabPool VaSlots x86VmResources; dsimp only
-          refine X86.Entails.trans (by sep_perm :
-            _ ⊢ ((∃ₛ pe se : Nat, X86.physMemOwn (physAvail - 4096 + pe) ∗ X86.vaSlotsAt vg (slotsAvail - 2 + se)) ∗
-                 X86.physMemOwn 4096 ∗ X86.vaSlotsAt vg 2)) ?_
-          rw [X86.sepExists_sepConj_left]
-          refine X86.sepExists_elim fun pe => ?_
-          rw [X86.sepExists_sepConj_left]
-          refine X86.sepExists_elim fun se => ?_
-          refine X86.Entails.trans ?_ (X86.sepExists_intro _ pe)
-          refine X86.Entails.trans ?_ (X86.sepExists_intro _ se)
-          have hp : physAvail + pe = 4096 + (physAvail - 4096 + pe) := by omega
-          have hs : slotsAvail + se = 2 + (slotsAvail - 2 + se) := by omega
-          rw [hp, hs]
-          simp only [X86.physMemOwn_add, X86.vaSlotsAt_add]
-          sep_perm
-        -- `0x10a`: `syscall` (`SYS_brk(st.brkCur + 4096)`)
-        have hrdiA3' : rbA3.regs.get .rdi = st.brkCur + 4096#64 := hrdiA3
-        have hc10a := allocMeta_noReloc (off := 0x10a) (len := 2) (bs := [0x0f#8, 0x05#8])
-          hreal (by decide) (by decide) (by decide)
-        have hs10a := X86.Reaches.step_syscall_brk_grow_at vg (onExit := onExit) (oom := oom) (onFault := onFault)
-          (pc := base + 0x10a#64) (rb := rbA3) (brkStart := st.brkStart) (curBrk := st.brkCur)
-          hraxA3 (by rw [hrdiA3']; exact hNewNe0)
-          (by rw [hrdiA3', BitVec.ult, decide_eq_false_iff_not]; have := hInvF.2.2.2.2.1; omega)
-          (by rw [hrdiA3', hOldPg, hNewPg]; omega)
-          (by rw [hrdiA3', hOldPg, hNewPg]; have : 4096 ≤ vg.maxVmaBytes := (by cases vg <;> decide); omega)
-        dsimp only at hs10a
-        have hGrow4k : AsmCore.pageAlignUp (rbA3.regs.get .rdi).toNat - AsmCore.pageAlignUp st.brkCur.toNat = 4096 := by
-          rw [hrdiA3', hOldPg, hNewPg]; omega
-        rw [hGrow4k, hOldPg, BitVec.ofNat_toNat] at hs10a
-        refine step_bind hc10a hs10a
-          (X86.Entails.trans (by sep_perm : _ ⊢ (SlabPool x86VmResources vg physAvail slotsAvail ∗ _))
-            (X86.Entails.trans (X86.sepConj_mono_left _ hPoolSplit) (by sep_perm))) ?_
-        have hpc10c : base + 0x10a#64 + 2#64 = base + 0x10c#64 := by rw [BitVec.add_assoc]; rfl
-        rw [hpc10c]
-        rw [X86.sepOr_sepConj_left, X86.sepOr_sepConj_right]
-        refine reaches_or_elim ?_ ?_
-        · -- `SYS_brk` SUCCEEDED -> `0x10c`: `cmp %rbp, %rax`, `0x10f`: `je 0x1f7` TAKEN -> `hSucc1f7`
-          refine X86.Reaches.mono_pre (by sep_perm : _ ⊢ (X86.codeAt base slice ∗ X86.Reaches.afterSyscallRegsOwn rbA3 (rbA3.regs.get .rdi) ∗ _)) ?_
-          refine X86.Reaches.exists_in_ctx fun rcx' => X86.Reaches.exists_in_ctx fun r11' => ?_
-          let rbS0 := X86.Reaches.afterSyscallRegs rbA3 rcx' r11' (rbA3.regs.get .rdi)
-          obtain ⟨hwfS0, hraxS0, hrbxS0, hrbpS0, _, _⟩ :=
-            allocMetaRegsWf_after_syscall (rcx' := rcx') (r11' := r11') (ret := rbA3.regs.get .rdi) hwfA3
-          have hraxS0' : rbS0.readReg64 .rax = st.brkCur + 4096#64 := by rw [hraxS0]; exact hrdiA3
-          have hrbpS0' : rbS0.readReg64 .rbp = st.brkCur + 4096#64 := by
-            rw [hrbpS0]; dsimp only [rbA3, rbA2]; rw [readReg64_writeReg64_of_ne _ (by decide),
-              readReg64_writeReg64_of_ne _ (by decide), hrbpA1]
-          have hrbxS0' : rbS0.readReg64 .rbx = st.brkCur := by
-            rw [hrbxS0]; dsimp only [rbA3, rbA2, rbA1]
-            rw [readReg64_writeReg64_of_ne _ (by decide), readReg64_writeReg64_of_ne _ (by decide),
-                readReg64_writeReg64_of_ne _ (by decide), hrbxE3, hBrkEqCur]
-          have hc10c := allocMeta_noReloc (off := 0x10c) (len := 3) (bs := [0x48#8, 0x39#8, 0xe8#8])
-            hreal (by decide) (by decide) (by decide)
-          refine step_bind hc10c (step_cmp_r64_r64 (bs := [0x48#8, 0x39#8, 0xe8#8])
-            (lhs := .rax) (rhs := .rbp) (rb := rbS0) rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
-          have hpc10f : base + 0x10c#64 + BitVec.ofNat 64 [0x48#8, 0x39#8, 0xe8#8].length = base + 0x10f#64 := by
-            rw [show [0x48#8, 0x39#8, 0xe8#8].length = 3 from rfl, BitVec.add_assoc]; rfl
-          rw [hpc10f]
-          have hzfS1 : (computeSub .Q64 (rbS0.readReg64 .rax) (rbS0.readReg64 .rbp) false rbS0.rflags.df).2.zf = true := by
-            rw [computeSub_Q64_zf, hraxS0', hrbpS0']; exact beq_self_eq_true _
-          have hdfS1 : (computeSub .Q64 (rbS0.readReg64 .rax) (rbS0.readReg64 .rbp) false rbS0.rflags.df).2.df = false := by
-            rw [computeSub_df]; exact hwfS0.2.2.2.2.1
-          generalize (computeSub .Q64 (rbS0.readReg64 .rax) (rbS0.readReg64 .rbp) false rbS0.rflags.df).2 = rfS1 at hzfS1 hdfS1 ⊢
-          let rbS1 := rbS0.setRFlags rfS1
-          have hc10f := allocMeta_noReloc (off := 0x10f) (len := 6)
-            (bs := [0x0f#8, 0x84#8, 0xe2#8, 0x00#8, 0x00#8, 0x00#8]) hreal (by decide) (by decide) (by decide)
-          refine step_bind hc10f (step_jcc_rel (bs := [0x0f#8, 0x84#8, 0xe2#8, 0x00#8, 0x00#8, 0x00#8])
-            (cc := .e) (disp := 0xe2#64) (rb := rbS1)
-            rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
-          have hpc1f7 : (if evalCond .e rbS1.rflags = true then
-              base + 0x10f#64 + BitVec.ofNat 64 [0x0f#8, 0x84#8, 0xe2#8, 0x00#8, 0x00#8, 0x00#8].length + 0xe2#64
-            else base + 0x10f#64 + BitVec.ofNat 64 [0x0f#8, 0x84#8, 0xe2#8, 0x00#8, 0x00#8, 0x00#8].length) =
-            base + 0x1f7#64 := by
-            rw [show evalCond .e rbS1.rflags = rfS1.zf from rfl, hzfS1]
-            simp only [↓reduceIte]
-            rw [show [0x0f#8, 0x84#8, 0xe2#8, 0x00#8, 0x00#8, 0x00#8].length = 6 from rfl,
-                BitVec.add_assoc, BitVec.add_assoc]; rfl
-          rw [hpc1f7]
-          have hwfS1 : AllocMetaRegsWf rb0 rbS1 := allocMetaRegsWf_setRFlags hwfS0 hdfS1
-          have hBrkOwnEq : X86.brkOwn st.brkStart (rbA3.regs.get .rdi) =
-              X86.brkOwn st.brkStart (st.brkCur + 4096#64) := by
-            change X86.brkOwn st.brkStart (rbA3.readReg64 .rdi) = _; rw [hrdiA3]
-          refine X86.Reaches.mono_pre ?_
-            (hSucc1f7 rbS1 st.brkCur st.ctxBrk (st.brkCur + 4096#64) (physAvail - 4096) (slotsAvail - 2)
-              hwfS1
-              (by dsimp only [rbS1]; rw [readReg64_setRFlags]; exact hrbxS0')
-              (by dsimp only [rbS1]; rw [readReg64_setRFlags]; exact hrbpS0')
-              rfl (Nat.le_refl _) (by omega) hBrkPg'
-              (by have := hInvF.2.2.2.1; have := hInvF.2.2.2.2.1; omega)
-              hBrkBound
-              (by rw [hNewToNat]; have := hInvF.2.2.2.2.1; omega)
-              (by rw [hNewToNat]; have := hInvF.2.2.2.2.2.1; omega)
-              (by rw [hNewToNat]; omega)
-              hNewNe0 hNewNeM1 (by rw [hNewToNat]; omega))
-          rw [hBrkOwnEq]
-          simp only [BitVec.setWidth_eq]
-          refine X86.Entails.trans (by sep_perm : _ ⊢ (X86.anonRange st.brkCur 4096 ∗ _))
-            (X86.sepConj_elim_right _ _)
-        · -- `SYS_brk` FAILED -> `0x10c`: `cmp %rbp, %rax`, `0x10f`: `je 0x1f7` NOT taken -> `0x115` (`hFail115`)
-          refine X86.Reaches.mono_pre (by sep_perm : _ ⊢ (X86.codeAt base slice ∗ X86.Reaches.afterSyscallRegsOwn rbA3 st.brkCur ∗ _)) ?_
-          refine X86.Reaches.exists_in_ctx fun rcx' => X86.Reaches.exists_in_ctx fun r11' => ?_
-          let rbF0 := X86.Reaches.afterSyscallRegs rbA3 rcx' r11' st.brkCur
-          obtain ⟨hwfF0, hraxF0, _, hrbpF0, _, _⟩ :=
-            allocMetaRegsWf_after_syscall (rcx' := rcx') (r11' := r11') (ret := st.brkCur) hwfA3
-          have hrbpF0' : rbF0.readReg64 .rbp = st.brkCur + 4096#64 := by
-            rw [hrbpF0]; dsimp only [rbA3, rbA2]; rw [readReg64_writeReg64_of_ne _ (by decide),
-              readReg64_writeReg64_of_ne _ (by decide), hrbpA1]
-          have hc10c := allocMeta_noReloc (off := 0x10c) (len := 3) (bs := [0x48#8, 0x39#8, 0xe8#8])
-            hreal (by decide) (by decide) (by decide)
-          refine step_bind hc10c (step_cmp_r64_r64 (bs := [0x48#8, 0x39#8, 0xe8#8])
-            (lhs := .rax) (rhs := .rbp) (rb := rbF0) rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
-          have hpc10f : base + 0x10c#64 + BitVec.ofNat 64 [0x48#8, 0x39#8, 0xe8#8].length = base + 0x10f#64 := by
-            rw [show [0x48#8, 0x39#8, 0xe8#8].length = 3 from rfl, BitVec.add_assoc]; rfl
-          rw [hpc10f]
-          have hzfF1 : (computeSub .Q64 (rbF0.readReg64 .rax) (rbF0.readReg64 .rbp) false rbF0.rflags.df).2.zf = false := by
-            rw [computeSub_Q64_zf, hraxF0, hrbpF0', beq_false_of_ne hNewNeCur]
-          have hdfF1 : (computeSub .Q64 (rbF0.readReg64 .rax) (rbF0.readReg64 .rbp) false rbF0.rflags.df).2.df = false := by
-            rw [computeSub_df]; exact hwfF0.2.2.2.2.1
-          generalize (computeSub .Q64 (rbF0.readReg64 .rax) (rbF0.readReg64 .rbp) false rbF0.rflags.df).2 = rfF1 at hzfF1 hdfF1 ⊢
-          let rbF1 := rbF0.setRFlags rfF1
-          have hc10f := allocMeta_noReloc (off := 0x10f) (len := 6)
-            (bs := [0x0f#8, 0x84#8, 0xe2#8, 0x00#8, 0x00#8, 0x00#8]) hreal (by decide) (by decide) (by decide)
-          refine step_bind hc10f (step_jcc_rel (bs := [0x0f#8, 0x84#8, 0xe2#8, 0x00#8, 0x00#8, 0x00#8])
-            (cc := .e) (disp := 0xe2#64) (rb := rbF1)
-            rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
-          have hpc115 : (if evalCond .e rbF1.rflags = true then
-              base + 0x10f#64 + BitVec.ofNat 64 [0x0f#8, 0x84#8, 0xe2#8, 0x00#8, 0x00#8, 0x00#8].length + 0xe2#64
-            else base + 0x10f#64 + BitVec.ofNat 64 [0x0f#8, 0x84#8, 0xe2#8, 0x00#8, 0x00#8, 0x00#8].length) =
-            base + 0x115#64 := by
-            rw [show evalCond .e rbF1.rflags = rfF1.zf from rfl, hzfF1]
-            simp only [Bool.false_eq_true, ↓reduceIte]
-            rw [show [0x0f#8, 0x84#8, 0xe2#8, 0x00#8, 0x00#8, 0x00#8].length = 6 from rfl, BitVec.add_assoc]; rfl
-          rw [hpc115]
-          have hwfF1 : AllocMetaRegsWf rb0 rbF1 := allocMetaRegsWf_setRFlags hwfF0 hdfF1
-          refine X86.Reaches.mono_pre ?_ (hFail115 rbF1 st.ctxBrk hwfF1)
-          refine X86.Entails.trans (by sep_perm :
-            _ ⊢ ((X86.physMemOwn 4096 ∗ X86.vaSlotsAt vg 2 ∗
-                  SlabPool x86VmResources vg (physAvail - 4096) (slotsAvail - 2)) ∗ _))
-            (X86.Entails.trans (X86.sepConj_mono_left _ hPoolJoin) (by sep_perm))
+      (AllocMetaCoreReturnPost vg false pl physAvail slotsAvail st rb0 retAddr cap)
+ :=
+  allocMeta_slow_d7_cont allocMeta_cached_287 allocMeta_link_29f allocMeta_mmap_12e hPl hLh hMetaVma hSpecs hreal hcap128 hcap264 hspAlign0 hPhys8 hSlots2 hInv hVa hCap0 hAvLim0 hBrkLim0 hinit hring havc0 hwf
 
 /-! ## 4. Post-Init Dispatch (`0x12..0x58`, `0xc7..0xd2`, `0x23c..0x246`) -/
 
-set_option maxHeartbeats 800000 in
 private theorem allocMeta_dispatch_12 {onExit : AsmCore.Process.ProcessOutcome → Prop}
     {oom : X86.State → Prop} {onFault : String → Prop}
     {vg : VaGranularity} {fastOnly : Bool} {pl : LinkPlacement} {slice : List (BitVec 8)}
@@ -2008,7 +636,7 @@ private theorem allocMeta_dispatch_12 {onExit : AsmCore.Process.ProcessOutcome �
   -- `0x12`: `mov FREE_META_HEAD(%rip), %r12` (7B, reloc `0x15`, addend `0xc`)
   rcases allocMeta_reloc_ctx hPl hLh hreal (off := 0x12) (relocOff := 0x15) (len := 7) (addend := 0xc)
     (pfx := [0x4c#8, 0x8b#8, 0x25#8]) (sfx := [])
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) with
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) with
     ⟨a0, a1, a2, a3, hc012, ha012⟩
   have hdec012 : X86.decode [0x4c#8, 0x8b#8, 0x25#8, a0, a1, a2, a3] =
       some (.mov .Q64 (.reg .r12) (.mem (ripRelAddr a0 a1 a2 a3)), 7) := by
@@ -2030,9 +658,9 @@ private theorem allocMeta_dispatch_12 {onExit : AsmCore.Process.ProcessOutcome �
   let rb1 := rb.writeReg64 .r12 (freeMetaHead st)
   -- `0x19`: `test %r12, %r12` (3B: `4d 85 e4`)
   have hc019 := allocMeta_noReloc (off := 0x19) (len := 3) (bs := [0x4d#8, 0x85#8, 0xe4#8])
-    hreal (by decide) (by decide) (by decide)
+    hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
   refine step_bind hc019 (step_test_r64_self (bs := [0x4d#8, 0x85#8, 0xe4#8]) (r := .r12) (rb := rb1)
-    rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
+    rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)) (by sep_perm) ?_
   have hpc01c : base + 0x19#64 + BitVec.ofNat 64 [0x4d#8, 0x85#8, 0xe4#8].length = base + 0x1c#64 := by
     rw [show [0x4d#8, 0x85#8, 0xe4#8].length = 3 from rfl, BitVec.add_assoc]; rfl
   rw [hpc01c]
@@ -2053,10 +681,10 @@ private theorem allocMeta_dispatch_12 {onExit : AsmCore.Process.ProcessOutcome �
     · rw [hdf2]; exact hwf.2.2.2.2.1
   -- `0x1c`: `je 0x23c` (6B: `0f 84 1a 02 00 00`)
   have hc01c := allocMeta_noReloc (off := 0x1c) (len := 6)
-    (bs := [0x0f#8, 0x84#8, 0x1a#8, 0x02#8, 0x00#8, 0x00#8]) hreal (by decide) (by decide) (by decide)
+    (bs := [0x0f#8, 0x84#8, 0x1a#8, 0x02#8, 0x00#8, 0x00#8]) hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
   refine step_bind hc01c (step_jcc_rel (bs := [0x0f#8, 0x84#8, 0x1a#8, 0x02#8, 0x00#8, 0x00#8])
     (cc := .e) (disp := 0x21a#64) (rb := rb2)
-    rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
+    rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)) (by sep_perm) ?_
   cases hring : st.freeMetaRing with
   | nil =>
     have hHead0 : freeMetaHead st = 0#64 := by unfold freeMetaHead; rw [hring]; rfl
@@ -2085,7 +713,7 @@ private theorem allocMeta_dispatch_12 {onExit : AsmCore.Process.ProcessOutcome �
       -- Step `0x23c..0x246`: `mov AVAIL_META_COUNT(%rip), %rax; test %rax, %rax; je 0xd7` TAKEN
       rcases allocMeta_reloc_ctx hPl hLh hreal (off := 0x23c) (relocOff := 0x23f) (len := 7) (addend := 0x1c)
         (pfx := [0x48#8, 0x8b#8, 0x05#8]) (sfx := [])
-        (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) with
+        (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) with
         ⟨b0, b1, b2, b3, hc23c, ha23c⟩
       have hdec23c : X86.decode [0x48#8, 0x8b#8, 0x05#8, b0, b1, b2, b3] =
           some (.mov .Q64 (.reg .rax) (.mem (ripRelAddr b0 b1 b2 b3)), 7) := by
@@ -2106,9 +734,9 @@ private theorem allocMeta_dispatch_12 {onExit : AsmCore.Process.ProcessOutcome �
       rw [hpc243]
       let rb3 := rb2.writeReg64 .rax (BitVec.ofNat 64 st.availMetaCount)
       have hc243 := allocMeta_noReloc (off := 0x243) (len := 3) (bs := [0x48#8, 0x85#8, 0xc0#8])
-        hreal (by decide) (by decide) (by decide)
+        hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
       refine step_bind hc243 (step_test_r64_self (bs := [0x48#8, 0x85#8, 0xc0#8]) (r := .rax) (rb := rb3)
-        rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
+        rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)) (by sep_perm) ?_
       have hpc246 : base + 0x243#64 + BitVec.ofNat 64 [0x48#8, 0x85#8, 0xc0#8].length = base + 0x246#64 := by
         rw [show [0x48#8, 0x85#8, 0xc0#8].length = 3 from rfl, BitVec.add_assoc]; rfl
       rw [hpc246]
@@ -2125,10 +753,10 @@ private theorem allocMeta_dispatch_12 {onExit : AsmCore.Process.ProcessOutcome �
         · change rb4.regs.get .r15 = _; rw [hregs4, regs_setRFlags]; change rb3.readReg64 .r15 = _; dsimp only [rb3]; rw [readReg64_writeReg64_of_ne _ (by decide)]; exact hwf2.2.2.2.1
         · rw [hdf4]; exact hwf2.2.2.2.2.1
       have hc246 := allocMeta_noReloc (off := 0x246) (len := 6)
-        (bs := [0x0f#8, 0x84#8, 0x8b#8, 0xfe#8, 0xff#8, 0xff#8]) hreal (by decide) (by decide) (by decide)
+        (bs := [0x0f#8, 0x84#8, 0x8b#8, 0xfe#8, 0xff#8, 0xff#8]) hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
       refine step_bind hc246 (step_jcc_rel (bs := [0x0f#8, 0x84#8, 0x8b#8, 0xfe#8, 0xff#8, 0xff#8])
         (cc := .e) (disp := BitVec.ofInt 64 (-373)) (rb := rb4)
-        rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
+        rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)) (by sep_perm) ?_
       have hpc0d7 : (if evalCond .e rb4.rflags = true then
           base + 0x246#64 + BitVec.ofNat 64 [0x0f#8, 0x84#8, 0x8b#8, 0xfe#8, 0xff#8, 0xff#8].length +
             BitVec.ofInt 64 (-373)
@@ -2190,7 +818,7 @@ private theorem allocMeta_dispatch_12 {onExit : AsmCore.Process.ProcessOutcome �
       rw [freeMetaRingSep_pop_singleton]
       -- `0x22`: `mov 8(%r12), %rax` (5B: `49 8b 44 24 08`)
       have hc022 := allocMeta_noReloc (off := 0x22) (len := 5) (bs := [0x49#8, 0x8b#8, 0x44#8, 0x24#8, 0x08#8])
-        hreal (by decide) (by decide) (by decide)
+        hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
       refine step_bind hc022 (step_mov_load64 (addr := m + 8#64)
         (ma := { seg := .none, base := some .r12, index := none, disp := 8#64, ripRel := false, addr32 := false })
         (bs := [0x49#8, 0x8b#8, 0x44#8, 0x24#8, 0x08#8]) (dst := .rax) (rb := rb2) (q := .full) (v := m)
@@ -2203,9 +831,9 @@ private theorem allocMeta_dispatch_12 {onExit : AsmCore.Process.ProcessOutcome �
       let rb3 := rb2.writeReg64 .rax m
       -- `0x27`: `cmp %rax, %r12` (3B: `49 39 c4`)
       have hc027 := allocMeta_noReloc (off := 0x27) (len := 3) (bs := [0x49#8, 0x39#8, 0xc4#8])
-        hreal (by decide) (by decide) (by decide)
+        hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
       refine step_bind hc027 (step_cmp_r64_r64 (bs := [0x49#8, 0x39#8, 0xc4#8])
-        (lhs := .r12) (rhs := .rax) (rb := rb3) rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
+        (lhs := .r12) (rhs := .rax) (rb := rb3) rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)) (by sep_perm) ?_
       have hpc02a : base + 0x27#64 + BitVec.ofNat 64 [0x49#8, 0x39#8, 0xc4#8].length = base + 0x2a#64 := by
         rw [show [0x49#8, 0x39#8, 0xc4#8].length = 3 from rfl, BitVec.add_assoc]; rfl
       rw [hpc02a]
@@ -2218,9 +846,9 @@ private theorem allocMeta_dispatch_12 {onExit : AsmCore.Process.ProcessOutcome �
       let rb4 := rb3.setRFlags rf4
       -- `0x2a`: `je 0xc7` (6B: `0f 84 97 00 00 00`, TAKEN)
       have hc02a := allocMeta_noReloc (off := 0x2a) (len := 6)
-        (bs := [0x0f#8, 0x84#8, 0x97#8, 0x00#8, 0x00#8, 0x00#8]) hreal (by decide) (by decide) (by decide)
+        (bs := [0x0f#8, 0x84#8, 0x97#8, 0x00#8, 0x00#8, 0x00#8]) hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
       refine step_bind hc02a (step_jcc_rel (bs := [0x0f#8, 0x84#8, 0x97#8, 0x00#8, 0x00#8, 0x00#8])
-        (cc := .e) (disp := 0x97#64) (rb := rb4) rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
+        (cc := .e) (disp := 0x97#64) (rb := rb4) rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)) (by sep_perm) ?_
       have hpc0c7 : (if evalCond .e rb4.rflags = true then
           base + 0x2a#64 + BitVec.ofNat 64 [0x0f#8, 0x84#8, 0x97#8, 0x00#8, 0x00#8, 0x00#8].length + 0x97#64
         else base + 0x2a#64 + BitVec.ofNat 64 [0x0f#8, 0x84#8, 0x97#8, 0x00#8, 0x00#8, 0x00#8].length) =
@@ -2232,7 +860,7 @@ private theorem allocMeta_dispatch_12 {onExit : AsmCore.Process.ProcessOutcome �
       -- `0xc7`: `movq $0, FREE_META_HEAD(%rip)` (11B, reloc `0xca`, addend `0x8`)
       rcases allocMeta_reloc_ctx hPl hLh hreal (off := 0xc7) (relocOff := 0xca) (len := 11) (addend := 0x8)
         (pfx := [0x48#8, 0xc7#8, 0x05#8]) (sfx := [0x00#8, 0x00#8, 0x00#8, 0x00#8])
-        (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) with
+        (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) with
         ⟨c0, c1, c2, c3, hc0c7, ha0c7⟩
       have hdec0c7 : X86.decode [0x48#8, 0xc7#8, 0x05#8, c0, c1, c2, c3, 0x00#8, 0x00#8, 0x00#8, 0x00#8] =
           some (.mov .Q64 (.mem (ripRelAddr c0 c1 c2 c3)) (.imm 0#64), 11) := by
@@ -2255,9 +883,9 @@ private theorem allocMeta_dispatch_12 {onExit : AsmCore.Process.ProcessOutcome �
       rw [hpc0d2]
       -- `0xd2`: `jmp 0x26a` (5B: `e9 93 01 00 00`)
       have hc0d2 := allocMeta_noReloc (off := 0xd2) (len := 5) (bs := [0xe9#8, 0x93#8, 0x01#8, 0x00#8, 0x00#8])
-        hreal (by decide) (by decide) (by decide)
+        hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
       refine step_bind hc0d2 (step_jmp_rel (bs := [0xe9#8, 0x93#8, 0x01#8, 0x00#8, 0x00#8])
-        (disp := 0x193#64) (rb := rb4) rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
+        (disp := 0x193#64) (rb := rb4) rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)) (by sep_perm) ?_
       have hpc26a : base + 0xd2#64 + BitVec.ofNat 64 [0xe9#8, 0x93#8, 0x01#8, 0x00#8, 0x00#8].length + 0x193#64 =
           base + 0x26a#64 := by
         rw [show [0xe9#8, 0x93#8, 0x01#8, 0x00#8, 0x00#8].length = 5 from rfl,
@@ -2313,7 +941,7 @@ private theorem allocMeta_dispatch_12 {onExit : AsmCore.Process.ProcessOutcome �
       rw [hRingOld]
       -- `0x22`: `mov 8(%r12), %rax` (`rax := m1`)
       have hc022 := allocMeta_noReloc (off := 0x22) (len := 5) (bs := [0x49#8, 0x8b#8, 0x44#8, 0x24#8, 0x08#8])
-        hreal (by decide) (by decide) (by decide)
+        hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
       refine step_bind hc022 (step_mov_load64 (addr := m + 8#64)
         (ma := { seg := .none, base := some .r12, index := none, disp := 8#64, ripRel := false, addr32 := false })
         (bs := [0x49#8, 0x8b#8, 0x44#8, 0x24#8, 0x08#8]) (dst := .rax) (rb := rb2) (q := .full) (v := m1)
@@ -2326,9 +954,9 @@ private theorem allocMeta_dispatch_12 {onExit : AsmCore.Process.ProcessOutcome �
       let rb3 := rb2.writeReg64 .rax m1
       -- `0x27`: `cmp %rax, %r12` (`m ≠ m1` -> `zf = false`)
       have hc027 := allocMeta_noReloc (off := 0x27) (len := 3) (bs := [0x49#8, 0x39#8, 0xc4#8])
-        hreal (by decide) (by decide) (by decide)
+        hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
       refine step_bind hc027 (step_cmp_r64_r64 (bs := [0x49#8, 0x39#8, 0xc4#8])
-        (lhs := .r12) (rhs := .rax) (rb := rb3) rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
+        (lhs := .r12) (rhs := .rax) (rb := rb3) rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)) (by sep_perm) ?_
       have hpc02a : base + 0x27#64 + BitVec.ofNat 64 [0x49#8, 0x39#8, 0xc4#8].length = base + 0x2a#64 := by
         rw [show [0x49#8, 0x39#8, 0xc4#8].length = 3 from rfl, BitVec.add_assoc]; rfl
       rw [hpc02a]
@@ -2341,9 +969,9 @@ private theorem allocMeta_dispatch_12 {onExit : AsmCore.Process.ProcessOutcome �
       let rb4 := rb3.setRFlags rf4
       -- `0x2a`: `je 0xc7` (NOT taken -> `0x30`)
       have hc02a := allocMeta_noReloc (off := 0x2a) (len := 6)
-        (bs := [0x0f#8, 0x84#8, 0x97#8, 0x00#8, 0x00#8, 0x00#8]) hreal (by decide) (by decide) (by decide)
+        (bs := [0x0f#8, 0x84#8, 0x97#8, 0x00#8, 0x00#8, 0x00#8]) hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
       refine step_bind hc02a (step_jcc_rel (bs := [0x0f#8, 0x84#8, 0x97#8, 0x00#8, 0x00#8, 0x00#8])
-        (cc := .e) (disp := 0x97#64) (rb := rb4) rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
+        (cc := .e) (disp := 0x97#64) (rb := rb4) rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)) (by sep_perm) ?_
       have hpc030 : (if evalCond .e rb4.rflags = true then
           base + 0x2a#64 + BitVec.ofNat 64 [0x0f#8, 0x84#8, 0x97#8, 0x00#8, 0x00#8, 0x00#8].length + 0x97#64
         else base + 0x2a#64 + BitVec.ofNat 64 [0x0f#8, 0x84#8, 0x97#8, 0x00#8, 0x00#8, 0x00#8].length) =
@@ -2357,7 +985,7 @@ private theorem allocMeta_dispatch_12 {onExit : AsmCore.Process.ProcessOutcome �
         dsimp only [rb4, rb3]; rw [readReg64_setRFlags, readReg64_writeReg64_self]
       -- `0x30`: `mov (%r12), %rdx` (4B: `49 8b 14 24`, `rdx := prev`)
       have hc030 := allocMeta_noReloc (off := 0x30) (len := 4) (bs := [0x49#8, 0x8b#8, 0x14#8, 0x24#8])
-        hreal (by decide) (by decide) (by decide)
+        hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
       refine step_bind hc030 (step_mov_load64 (addr := m)
         (ma := { seg := .none, base := some .r12, index := none, disp := 0#64, ripRel := false, addr32 := false })
         (bs := [0x49#8, 0x8b#8, 0x14#8, 0x24#8]) (dst := .rdx) (rb := rb4) (q := .full) (v := prev)
@@ -2370,7 +998,7 @@ private theorem allocMeta_dispatch_12 {onExit : AsmCore.Process.ProcessOutcome �
       let rb5 := rb4.writeReg64 .rdx prev
       -- `0x34`: `mov %rax, 8(%rdx)` (4B: `48 89 42 08`, `prev->next := m1`)
       have hc034 := allocMeta_noReloc (off := 0x34) (len := 4) (bs := [0x48#8, 0x89#8, 0x42#8, 0x08#8])
-        hreal (by decide) (by decide) (by decide)
+        hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
       refine step_bind hc034 (step_mov_store64_full (addr := prev + 8#64)
         (ma := { seg := .none, base := some .rdx, index := none, disp := 8#64, ripRel := false, addr32 := false })
         (src := .reg .rax) (bs := [0x48#8, 0x89#8, 0x42#8, 0x08#8]) (rb := rb5) (oldVal := m) (newVal := m1)
@@ -2384,7 +1012,7 @@ private theorem allocMeta_dispatch_12 {onExit : AsmCore.Process.ProcessOutcome �
       rw [hpc038]
       -- `0x38`: `mov (%r12), %rdx` (4B: `49 8b 14 24`, `rdx := prev`)
       have hc038 := allocMeta_noReloc (off := 0x38) (len := 4) (bs := [0x49#8, 0x8b#8, 0x14#8, 0x24#8])
-        hreal (by decide) (by decide) (by decide)
+        hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
       refine step_bind hc038 (step_mov_load64 (addr := m)
         (ma := { seg := .none, base := some .r12, index := none, disp := 0#64, ripRel := false, addr32 := false })
         (bs := [0x49#8, 0x8b#8, 0x14#8, 0x24#8]) (dst := .rdx) (rb := rb5) (q := .full) (v := prev)
@@ -2398,7 +1026,7 @@ private theorem allocMeta_dispatch_12 {onExit : AsmCore.Process.ProcessOutcome �
       let rb6 := rb5.writeReg64 .rdx prev
       -- `0x3c`: `mov %rdx, (%rax)` (3B: `48 89 10`, `m1->prev := prev`)
       have hc03c := allocMeta_noReloc (off := 0x3c) (len := 3) (bs := [0x48#8, 0x89#8, 0x10#8])
-        hreal (by decide) (by decide) (by decide)
+        hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
       refine step_bind hc03c (step_mov_store64_full (addr := m1)
         (ma := { seg := .none, base := some .rax, index := none, disp := 0#64, ripRel := false, addr32 := false })
         (src := .reg .rdx) (bs := [0x48#8, 0x89#8, 0x10#8]) (rb := rb6) (oldVal := m) (newVal := prev)
@@ -2414,7 +1042,7 @@ private theorem allocMeta_dispatch_12 {onExit : AsmCore.Process.ProcessOutcome �
       -- `0x3f`: `cmp FREE_META_HEAD(%rip), %r12` (7B, reloc `0x42`, addend `0xc`)
       rcases allocMeta_reloc_ctx hPl hLh hreal (off := 0x3f) (relocOff := 0x42) (len := 7) (addend := 0xc)
         (pfx := [0x4c#8, 0x3b#8, 0x25#8]) (sfx := [])
-        (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) with
+        (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) with
         ⟨d0, d1, d2, d3, hc03f, ha03f⟩
       have hdec03f : X86.decode [0x4c#8, 0x3b#8, 0x25#8, d0, d1, d2, d3] =
           some (.alu .cmp .Q64 (.reg .r12) (.mem (ripRelAddr d0 d1 d2 d3)), 7) := by
@@ -2443,9 +1071,9 @@ private theorem allocMeta_dispatch_12 {onExit : AsmCore.Process.ProcessOutcome �
       let rb7 := rb6.setRFlags rf7
       -- `0x46`: `jne 0x26a` (6B: `0f 85 1e 02 00 00`, NOT taken -> `0x4c`)
       have hc046 := allocMeta_noReloc (off := 0x46) (len := 6)
-        (bs := [0x0f#8, 0x85#8, 0x1e#8, 0x02#8, 0x00#8, 0x00#8]) hreal (by decide) (by decide) (by decide)
+        (bs := [0x0f#8, 0x85#8, 0x1e#8, 0x02#8, 0x00#8, 0x00#8]) hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
       refine step_bind hc046 (step_jcc_rel (bs := [0x0f#8, 0x85#8, 0x1e#8, 0x02#8, 0x00#8, 0x00#8])
-        (cc := .ne) (disp := 0x21e#64) (rb := rb7) rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
+        (cc := .ne) (disp := 0x21e#64) (rb := rb7) rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)) (by sep_perm) ?_
       have hpc04c : (if evalCond .ne rb7.rflags = true then
           base + 0x46#64 + BitVec.ofNat 64 [0x0f#8, 0x85#8, 0x1e#8, 0x02#8, 0x00#8, 0x00#8].length + 0x21e#64
         else base + 0x46#64 + BitVec.ofNat 64 [0x0f#8, 0x85#8, 0x1e#8, 0x02#8, 0x00#8, 0x00#8].length) =
@@ -2455,7 +1083,7 @@ private theorem allocMeta_dispatch_12 {onExit : AsmCore.Process.ProcessOutcome �
       rw [hpc04c]
       -- `0x4c`: `mov 8(%r12), %rax` (`rax := m1`)
       have hc04c := allocMeta_noReloc (off := 0x4c) (len := 5) (bs := [0x49#8, 0x8b#8, 0x44#8, 0x24#8, 0x08#8])
-        hreal (by decide) (by decide) (by decide)
+        hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
       refine step_bind hc04c (step_mov_load64 (addr := m + 8#64)
         (ma := { seg := .none, base := some .r12, index := none, disp := 8#64, ripRel := false, addr32 := false })
         (bs := [0x49#8, 0x8b#8, 0x44#8, 0x24#8, 0x08#8]) (dst := .rax) (rb := rb7) (q := .full) (v := m1)
@@ -2470,7 +1098,7 @@ private theorem allocMeta_dispatch_12 {onExit : AsmCore.Process.ProcessOutcome �
       -- `0x51`: `mov %rax, FREE_META_HEAD(%rip)` (7B, reloc `0x54`, addend `0xc`)
       rcases allocMeta_reloc_ctx hPl hLh hreal (off := 0x51) (relocOff := 0x54) (len := 7) (addend := 0xc)
         (pfx := [0x48#8, 0x89#8, 0x05#8]) (sfx := [])
-        (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) with
+        (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) with
         ⟨e0, e1, e2, e3, hc051, ha051⟩
       have hdec051 : X86.decode [0x48#8, 0x89#8, 0x05#8, e0, e1, e2, e3] =
           some (.mov .Q64 (.mem (ripRelAddr e0 e1 e2 e3)) (.reg .rax), 7) := by
@@ -2492,9 +1120,9 @@ private theorem allocMeta_dispatch_12 {onExit : AsmCore.Process.ProcessOutcome �
       rw [hpc058]
       -- `0x58`: `jmp 0x26a` (5B: `e9 0d 02 00 00`)
       have hc058 := allocMeta_noReloc (off := 0x58) (len := 5) (bs := [0xe9#8, 0x0d#8, 0x02#8, 0x00#8, 0x00#8])
-        hreal (by decide) (by decide) (by decide)
+        hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
       refine step_bind hc058 (step_jmp_rel (bs := [0xe9#8, 0x0d#8, 0x02#8, 0x00#8, 0x00#8])
-        (disp := 0x20d#64) (rb := rb8) rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
+        (disp := 0x20d#64) (rb := rb8) rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)) (by sep_perm) ?_
       have hpc26a : base + 0x58#64 + BitVec.ofNat 64 [0xe9#8, 0x0d#8, 0x02#8, 0x00#8, 0x00#8].length + 0x20d#64 =
           base + 0x26a#64 := by
         rw [show [0xe9#8, 0x0d#8, 0x02#8, 0x00#8, 0x00#8].length = 5 from rfl,
@@ -2536,7 +1164,6 @@ private theorem allocMeta_dispatch_12 {onExit : AsmCore.Process.ProcessOutcome �
 
 /-! ## 5. Secret Initialization & `auxv` Scan (`0x5d..0xc2 -> allocMeta_dispatch_12`) -/
 
-set_option maxHeartbeats 800000 in
 private theorem allocMeta_init_5d {onExit : AsmCore.Process.ProcessOutcome → Prop}
     {oom : X86.State → Prop} {onFault : String → Prop}
     {vg : VaGranularity} {pl : LinkPlacement} {slice : List (BitVec 8)}
@@ -2580,7 +1207,8 @@ private theorem allocMeta_init_5d {onExit : AsmCore.Process.ProcessOutcome → P
   have hSplit16 : X86.ptsToUninit (rsp0 - 40#64) 16 =
       (X86.ptsToUninit (rsp0 - 40#64) 8 ∗ X86.ptsToUninit (rsp0 - 32#64) 8) := by
     have h1 := X86.ptsToUninit_add (addr := rsp0 - 40#64) (n := 8) (m := 8) (by decide)
-    have ha : rsp0 - 40#64 + 8#64 = rsp0 - 32#64 := by bv_omega
+    have ha : rsp0 - 40#64 + 8#64 = rsp0 - 32#64 := by
+      rw [BitVec.sub_eq_add_neg, BitVec.add_assoc, BitVec.sub_eq_add_neg]; rfl
     rw [ha] at h1; exact h1
   unfold AllocMetaSavedFrame
   rw [hSplit16]
@@ -2606,10 +1234,10 @@ private theorem allocMeta_init_5d {onExit : AsmCore.Process.ProcessOutcome → P
   refine X86.reaches_pure_elim fun hSlotVa => ?_
   -- `0x5d`: `lea 8(%rsp), %rbx` (5B: `48 8d 5c 24 08`)
   have hc05d := allocMeta_noReloc (off := 0x5d) (len := 5) (bs := [0x48#8, 0x8d#8, 0x5c#8, 0x24#8, 0x08#8])
-    hreal (by decide) (by decide) (by decide)
+    hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
   refine step_bind hc05d (step_lea_r64 (bs := [0x48#8, 0x8d#8, 0x5c#8, 0x24#8, 0x08#8])
     (dst := .rbx) (ma := { seg := .none, base := some .rsp, index := none, disp := 8#64, ripRel := false, addr32 := false })
-    (rb := rb) rfl (by decide) (by decide) (by decide) rfl) (by sep_perm) ?_
+    (rb := rb) rfl (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl) (by sep_perm) ?_
   have hpc062 : base + 0x5d#64 + BitVec.ofNat 64 [0x48#8, 0x8d#8, 0x5c#8, 0x24#8, 0x08#8].length = base + 0x62#64 := by
     rw [show [0x48#8, 0x8d#8, 0x5c#8, 0x24#8, 0x08#8].length = 5 from rfl, BitVec.add_assoc]; rfl
   rw [hpc062]
@@ -2618,11 +1246,11 @@ private theorem allocMeta_init_5d {onExit : AsmCore.Process.ProcessOutcome → P
   have hrbx1 : rb1.readReg64 .rbx = rsp0 - 32#64 := by
     dsimp only [rb1]; rw [readReg64_writeReg64_self]
     simp only [evalAddrRegs, Bool.false_eq_true, ↓reduceIte, BitVec.add_zero]
-    rw [hwf.1]; dsimp only [rsp0]; bv_omega
+    rw [hwf.1]; dsimp only [rsp0]; rw [BitVec.sub_eq_add_neg, BitVec.add_assoc, BitVec.sub_eq_add_neg]; rfl
   -- `0x62`: `mov __libc+8(%rip), %rdx` (7B, reloc `0x65`, addend `4`)
   rcases allocMeta_reloc_libc hLh hreal (off := 0x62) (relocOff := 0x65) (len := 7) (addend := 4)
     (pfx := [0x48#8, 0x8b#8, 0x15#8]) (sfx := [])
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) with
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) with
     ⟨a0, a1, a2, a3, hc062, ha062⟩
   have hdec062 : X86.decode [0x48#8, 0x8b#8, 0x15#8, a0, a1, a2, a3] =
       some (.mov .Q64 (.reg .rdx) (.mem (ripRelAddr a0 a1 a2 a3)), 7) := by
@@ -2674,9 +1302,9 @@ private theorem allocMeta_init_5d {onExit : AsmCore.Process.ProcessOutcome → P
   let rb2 := rb1.writeReg64 .rdx auxvPtr
   -- `0x69`: `xor %r12d, %r12d` (3B: `45 31 e4`)
   have hc069 := allocMeta_noReloc (off := 0x69) (len := 3) (bs := [0x45#8, 0x31#8, 0xe4#8])
-    hreal (by decide) (by decide) (by decide)
+    hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
   refine step_bind hc069 (step_xor_r32_self (bs := [0x45#8, 0x31#8, 0xe4#8]) (r := .r12) (rb := rb2)
-    rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
+    rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)) (by sep_perm) ?_
   have hpc06c : base + 0x69#64 + BitVec.ofNat 64 [0x45#8, 0x31#8, 0xe4#8].length = base + 0x6c#64 := by
     rw [show [0x45#8, 0x31#8, 0xe4#8].length = 3 from rfl, BitVec.add_assoc]; rfl
   rw [hpc06c]
@@ -2684,10 +1312,10 @@ private theorem allocMeta_init_5d {onExit : AsmCore.Process.ProcessOutcome → P
   obtain ⟨hregs3, _, _, hdf3, _, _, _, _⟩ := agreeExcept_af_preserves hag3
   -- `0x6c`: `imul $0x41c64e6d, %rbx, %rax` (7B: `48 69 c3 6d 4e c6 41`)
   have hc06c := allocMeta_noReloc (off := 0x6c) (len := 7)
-    (bs := [0x48#8, 0x69#8, 0xc3#8, 0x6d#8, 0x4e#8, 0xc6#8, 0x41#8]) hreal (by decide) (by decide) (by decide)
+    (bs := [0x48#8, 0x69#8, 0xc3#8, 0x6d#8, 0x4e#8, 0xc6#8, 0x41#8]) hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
   refine step_bind hc06c (step_imul3_r64_imm (bs := [0x48#8, 0x69#8, 0xc3#8, 0x6d#8, 0x4e#8, 0xc6#8, 0x41#8])
     (dst := .rax) (src := .rbx) (imm := 0x41c64e6d#64) (rb := rb3)
-    rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
+    rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)) (by sep_perm) ?_
   have hpc073 : base + 0x6c#64 + BitVec.ofNat 64 [0x48#8, 0x69#8, 0xc3#8, 0x6d#8, 0x4e#8, 0xc6#8, 0x41#8].length =
       base + 0x73#64 := by
     rw [show [0x48#8, 0x69#8, 0xc3#8, 0x6d#8, 0x4e#8, 0xc6#8, 0x41#8].length = 7 from rfl, BitVec.add_assoc]; rfl
@@ -2727,22 +1355,22 @@ private theorem allocMeta_init_5d {onExit : AsmCore.Process.ProcessOutcome → P
     exact readReg64_writeReg64_self rb2 .r12 0#64
   -- `0x73`: `mov %rax, 8(%rsp)` (5B: `48 89 44 24 08`)
   have hc073 := allocMeta_noReloc (off := 0x73) (len := 5) (bs := [0x48#8, 0x89#8, 0x44#8, 0x24#8, 0x08#8])
-    hreal (by decide) (by decide) (by decide)
+    hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
   refine step_bind hc073 (step_mov_store64_uninit (addr := rsp0 - 32#64)
     (ma := { seg := .none, base := some .rsp, index := none, disp := 8#64, ripRel := false, addr32 := false })
     (src := .reg .rax) (bs := [0x48#8, 0x89#8, 0x44#8, 0x24#8, 0x08#8]) (rb := rb4) (newVal := seed0)
     rfl (by decide) (by decide) (by decide)
     (by dsimp only [evalAddrRegs]; simp only [Bool.false_eq_true, ↓reduceIte, BitVec.add_zero]
-        rw [hwf4.1]; dsimp only [rsp0]; bv_omega)
+        rw [hwf4.1]; dsimp only [rsp0]; rw [BitVec.sub_eq_add_neg, BitVec.add_assoc, BitVec.sub_eq_add_neg]; rfl)
     rfl (Or.inl ⟨.rax, rfl⟩)) (by sep_perm) ?_
   have hpc078 : base + 0x73#64 + BitVec.ofNat 64 [0x48#8, 0x89#8, 0x44#8, 0x24#8, 0x08#8].length = base + 0x78#64 := by
     rw [show [0x48#8, 0x89#8, 0x44#8, 0x24#8, 0x08#8].length = 5 from rfl, BitVec.add_assoc]; rfl
   rw [hpc078]
   -- `0x78`: `jmp 0x9b` (2B: `eb 21`)
   have hc078 := allocMeta_noReloc (off := 0x78) (len := 2) (bs := [0xeb#8, 0x21#8])
-    hreal (by decide) (by decide) (by decide)
+    hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
   refine step_bind hc078 (step_jmp_rel (bs := [0xeb#8, 0x21#8]) (disp := 0x21#64) (rb := rb4)
-    rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
+    rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)) (by sep_perm) ?_
   have hpc09b : base + 0x78#64 + BitVec.ofNat 64 [0xeb#8, 0x21#8].length + 0x21#64 = base + 0x9b#64 := by
     rw [show [0xeb#8, 0x21#8].length = 2 from rfl, BitVec.add_assoc, BitVec.add_assoc]; rfl
   rw [hpc09b]
@@ -2775,7 +1403,7 @@ private theorem allocMeta_init_5d {onExit : AsmCore.Process.ProcessOutcome → P
       unfold AuxvMem
       -- `0x9b`: `mov (%rdx,%r12,1), %rax` (`rax := 0`)
       have hc09b := allocMeta_noReloc (off := 0x9b) (len := 4) (bs := [0x4a#8, 0x8b#8, 0x04#8, 0x22#8])
-        hreal (by decide) (by decide) (by decide)
+        hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
       refine step_bind hc09b (step_mov_load64 (addr := auxvPtr + off)
         (ma := { seg := .none, base := some .rdx, index := some (.r12, .s1), disp := 0#64, ripRel := false, addr32 := false })
         (bs := [0x4a#8, 0x8b#8, 0x04#8, 0x22#8]) (dst := .rax) (rb := rbL) (q := .discarded) (v := 0#64)
@@ -2789,9 +1417,9 @@ private theorem allocMeta_init_5d {onExit : AsmCore.Process.ProcessOutcome → P
       let rbL1 := rbL.writeReg64 .rax 0#64
       -- `0x9f`: `test %rax, %rax` (3B: `48 85 c0`)
       have hc09f := allocMeta_noReloc (off := 0x9f) (len := 3) (bs := [0x48#8, 0x85#8, 0xc0#8])
-        hreal (by decide) (by decide) (by decide)
+        hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
       refine step_bind hc09f (step_test_r64_self (bs := [0x48#8, 0x85#8, 0xc0#8]) (r := .rax) (rb := rbL1)
-        rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
+        rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)) (by sep_perm) ?_
       have hpc0a2 : base + 0x9f#64 + BitVec.ofNat 64 [0x48#8, 0x85#8, 0xc0#8].length = base + 0xa2#64 := by
         rw [show [0x48#8, 0x85#8, 0xc0#8].length = 3 from rfl, BitVec.add_assoc]; rfl
       rw [hpc0a2]
@@ -2802,9 +1430,9 @@ private theorem allocMeta_init_5d {onExit : AsmCore.Process.ProcessOutcome → P
         rw [computeLogicFlags_Q64_zf]; dsimp only [rbL1]; rw [readReg64_writeReg64_self]; rfl
       -- `0xa2`: `je 0xac` (2B: `74 08`, TAKEN)
       have hc0a2 := allocMeta_noReloc (off := 0xa2) (len := 2) (bs := [0x74#8, 0x08#8])
-        hreal (by decide) (by decide) (by decide)
+        hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
       refine step_bind hc0a2 (step_jcc_rel (bs := [0x74#8, 0x08#8]) (cc := .e) (disp := 0x8#64) (rb := rbL2)
-        rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
+        rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)) (by sep_perm) ?_
       have hpc0ac : (if evalCond .e rbL2.rflags = true then
           base + 0xa2#64 + BitVec.ofNat 64 [0x74#8, 0x08#8].length + 0x8#64
         else base + 0xa2#64 + BitVec.ofNat 64 [0x74#8, 0x08#8].length) = base + 0xac#64 := by
@@ -2833,7 +1461,7 @@ private theorem allocMeta_init_5d {onExit : AsmCore.Process.ProcessOutcome → P
       -- `0xac`: `movl $1, INIT_DONE(%rip)` (10B, reloc `0xae`, addend `0`)
       rcases allocMeta_reloc_ctx hPl hLh hreal (off := 0xac) (relocOff := 0xae) (len := 10) (addend := 0)
         (pfx := [0xc7#8, 0x05#8]) (sfx := [0x01#8, 0x00#8, 0x00#8, 0x00#8])
-        (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) with
+        (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) with
         ⟨c0, c1, c2, c3, hc0ac, ha0ac⟩
       have hdec0ac : X86.decode [0xc7#8, 0x05#8, c0, c1, c2, c3, 0x01#8, 0x00#8, 0x00#8, 0x00#8] =
           some (.mov .D32 (.mem (ripRelAddr c0 c1 c2 c3)) (.imm 1#64), 10) := by
@@ -2855,13 +1483,13 @@ private theorem allocMeta_init_5d {onExit : AsmCore.Process.ProcessOutcome → P
       rw [hpc0b6]
       -- `0xb6`: `mov 8(%rsp), %rax` (5B: `48 8b 44 24 08`)
       have hc0b6 := allocMeta_noReloc (off := 0xb6) (len := 5) (bs := [0x48#8, 0x8b#8, 0x44#8, 0x24#8, 0x08#8])
-        hreal (by decide) (by decide) (by decide)
+        hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
       refine step_bind hc0b6 (step_mov_load64 (addr := rsp0 - 32#64)
         (ma := { seg := .none, base := some .rsp, index := none, disp := 8#64, ripRel := false, addr32 := false })
         (bs := [0x48#8, 0x8b#8, 0x44#8, 0x24#8, 0x08#8]) (dst := .rax) (rb := rbL2) (q := .full) (v := curSec)
         rfl (by decide) (by decide) (by decide)
         (by dsimp only [evalAddrRegs]; simp only [Bool.false_eq_true, ↓reduceIte, BitVec.add_zero]
-            rw [hwfL2.1]; dsimp only [rsp0]; bv_omega))
+            rw [hwfL2.1]; dsimp only [rsp0]; rw [BitVec.sub_eq_add_neg, BitVec.add_assoc, BitVec.sub_eq_add_neg]; rfl))
         (by sep_perm) ?_
       have hpc0bb : base + 0xb6#64 + BitVec.ofNat 64 [0x48#8, 0x8b#8, 0x44#8, 0x24#8, 0x08#8].length = base + 0xbb#64 := by
         rw [show [0x48#8, 0x8b#8, 0x44#8, 0x24#8, 0x08#8].length = 5 from rfl, BitVec.add_assoc]; rfl
@@ -2870,7 +1498,7 @@ private theorem allocMeta_init_5d {onExit : AsmCore.Process.ProcessOutcome → P
       -- `0xbb`: `mov %rax, SECRET(%rip)` (7B, reloc `0xbe`, addend `-4`)
       rcases allocMeta_reloc_ctx hPl hLh hreal (off := 0xbb) (relocOff := 0xbe) (len := 7) (addend := -4)
         (pfx := [0x48#8, 0x89#8, 0x05#8]) (sfx := [])
-        (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) with
+        (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) with
         ⟨d0, d1, d2, d3, hc0bb, ha0bb⟩
       have hdec0bb : X86.decode [0x48#8, 0x89#8, 0x05#8, d0, d1, d2, d3] =
           some (.mov .Q64 (.mem (ripRelAddr d0 d1 d2 d3)) (.reg .rax), 7) := by
@@ -2892,9 +1520,9 @@ private theorem allocMeta_init_5d {onExit : AsmCore.Process.ProcessOutcome → P
       rw [hpc0c2]
       -- `0xc2`: `jmp 0x12` (5B: `e9 4b ff ff ff`)
       have hc0c2 := allocMeta_noReloc (off := 0xc2) (len := 5) (bs := [0xe9#8, 0x4b#8, 0xff#8, 0xff#8, 0xff#8])
-        hreal (by decide) (by decide) (by decide)
+        hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
       refine step_bind hc0c2 (step_jmp_rel (bs := [0xe9#8, 0x4b#8, 0xff#8, 0xff#8, 0xff#8])
-        (disp := BitVec.ofInt 64 (-181)) (rb := rbL3) rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
+        (disp := BitVec.ofInt 64 (-181)) (rb := rbL3) rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)) (by sep_perm) ?_
       have hpc012 : base + 0xc2#64 + BitVec.ofNat 64 [0xe9#8, 0x4b#8, 0xff#8, 0xff#8, 0xff#8].length + BitVec.ofInt 64 (-181) =
           base + 0x12#64 := by
         rw [show [0xe9#8, 0x4b#8, 0xff#8, 0xff#8, 0xff#8].length = 5 from rfl,
@@ -2961,7 +1589,7 @@ private theorem allocMeta_init_5d {onExit : AsmCore.Process.ProcessOutcome → P
       refine X86.reaches_pure_elim fun hkNe0 => ?_
       -- `0x9b`: `mov (%rdx,%r12,1), %rax` (`rax := k`)
       have hc09b := allocMeta_noReloc (off := 0x9b) (len := 4) (bs := [0x4a#8, 0x8b#8, 0x04#8, 0x22#8])
-        hreal (by decide) (by decide) (by decide)
+        hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
       refine step_bind hc09b (step_mov_load64 (addr := auxvPtr + off)
         (ma := { seg := .none, base := some .rdx, index := some (.r12, .s1), disp := 0#64, ripRel := false, addr32 := false })
         (bs := [0x4a#8, 0x8b#8, 0x04#8, 0x22#8]) (dst := .rax) (rb := rbL) (q := .discarded) (v := k)
@@ -2975,9 +1603,9 @@ private theorem allocMeta_init_5d {onExit : AsmCore.Process.ProcessOutcome → P
       let rbL1 := rbL.writeReg64 .rax k
       -- `0x9f`: `test %rax, %rax` (3B: `48 85 c0`)
       have hc09f := allocMeta_noReloc (off := 0x9f) (len := 3) (bs := [0x48#8, 0x85#8, 0xc0#8])
-        hreal (by decide) (by decide) (by decide)
+        hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
       refine step_bind hc09f (step_test_r64_self (bs := [0x48#8, 0x85#8, 0xc0#8]) (r := .rax) (rb := rbL1)
-        rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
+        rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)) (by sep_perm) ?_
       have hpc0a2 : base + 0x9f#64 + BitVec.ofNat 64 [0x48#8, 0x85#8, 0xc0#8].length = base + 0xa2#64 := by
         rw [show [0x48#8, 0x85#8, 0xc0#8].length = 3 from rfl, BitVec.add_assoc]; rfl
       rw [hpc0a2]
@@ -2988,9 +1616,9 @@ private theorem allocMeta_init_5d {onExit : AsmCore.Process.ProcessOutcome → P
         rw [computeLogicFlags_Q64_zf]; dsimp only [rbL1]; rw [readReg64_writeReg64_self, beq_false_of_ne hkNe0]
       -- `0xa2`: `je 0xac` (NOT taken -> `0xa4`)
       have hc0a2 := allocMeta_noReloc (off := 0xa2) (len := 2) (bs := [0x74#8, 0x08#8])
-        hreal (by decide) (by decide) (by decide)
+        hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
       refine step_bind hc0a2 (step_jcc_rel (bs := [0x74#8, 0x08#8]) (cc := .e) (disp := 0x8#64) (rb := rbL2)
-        rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
+        rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)) (by sep_perm) ?_
       have hpc0a4 : (if evalCond .e rbL2.rflags = true then
           base + 0xa2#64 + BitVec.ofNat 64 [0x74#8, 0x08#8].length + 0x8#64
         else base + 0xa2#64 + BitVec.ofNat 64 [0x74#8, 0x08#8].length) = base + 0xa4#64 := by
@@ -2999,9 +1627,9 @@ private theorem allocMeta_init_5d {onExit : AsmCore.Process.ProcessOutcome → P
       rw [hpc0a4]
       -- `0xa4`: `cmp $0x19, %rax` (4B: `48 83 f8 19`)
       have hc0a4 := allocMeta_noReloc (off := 0xa4) (len := 4) (bs := [0x48#8, 0x83#8, 0xf8#8, 0x19#8])
-        hreal (by decide) (by decide) (by decide)
+        hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
       refine step_bind hc0a4 (step_cmp_r64_imm (bs := [0x48#8, 0x83#8, 0xf8#8, 0x19#8])
-        (lhs := .rax) (imm := 25#64) (rb := rbL2) rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
+        (lhs := .rax) (imm := 25#64) (rb := rbL2) rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)) (by sep_perm) ?_
       have hpc0a8 : base + 0xa4#64 + BitVec.ofNat 64 [0x48#8, 0x83#8, 0xf8#8, 0x19#8].length = base + 0xa8#64 := by
         rw [show [0x48#8, 0x83#8, 0xf8#8, 0x19#8].length = 4 from rfl, BitVec.add_assoc]; rfl
       rw [hpc0a8]
@@ -3046,10 +1674,10 @@ private theorem allocMeta_init_5d {onExit : AsmCore.Process.ProcessOutcome → P
             (AllocMetaCoreReturnPost vg false pl physAvail slotsAvail st rb0 retAddr cap) := by
         intro rbT nextSec hwfT hrbxT hrdxT hr12T
         have hc097 := allocMeta_noReloc (off := 0x97) (len := 4) (bs := [0x49#8, 0x83#8, 0xc4#8, 0x10#8])
-          hreal (by decide) (by decide) (by decide)
+          hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
         refine step_bind hc097 (step_addsub_r64_imm (bs := [0x49#8, 0x83#8, 0xc4#8, 0x10#8])
           (op := .add) (r := .r12) (imm := 16#64) (rb := rbT) (Or.inl rfl)
-          rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
+          rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)) (by sep_perm) ?_
         have hpc09b' : base + 0x97#64 + BitVec.ofNat 64 [0x49#8, 0x83#8, 0xc4#8, 0x10#8].length = base + 0x9b#64 := by
           rw [show [0x49#8, 0x83#8, 0xc4#8, 0x10#8].length = 4 from rfl, BitVec.add_assoc]; rfl
         rw [hpc09b']
@@ -3080,9 +1708,9 @@ private theorem allocMeta_init_5d {onExit : AsmCore.Process.ProcessOutcome → P
             (by dsimp only [rbT1]; rw [readReg64_setRFlags, readReg64_writeReg64_self]))
       -- `0xa8`: `jne 0x97` (2B: `75 ed`)
       have hc0a8 := allocMeta_noReloc (off := 0xa8) (len := 2) (bs := [0x75#8, 0xed#8])
-        hreal (by decide) (by decide) (by decide)
+        hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
       refine step_bind hc0a8 (step_jcc_rel (bs := [0x75#8, 0xed#8]) (cc := .ne) (disp := BitVec.ofInt 64 (-19)) (rb := rbL3)
-        rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
+        rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)) (by sep_perm) ?_
       by_cases hk25 : k = 25#64
       · -- `k = AT_RANDOM (25)` -> `jne 0x97` NOT taken -> `0xaa (jmp 0x7a)` -> `memcpy(rsp+8, randPtr+8, 8)` -> `0x90` -> `0x97`
         have hpc0aa : (if evalCond .ne rbL3.rflags = true then
@@ -3147,15 +1775,15 @@ private theorem allocMeta_init_5d {onExit : AsmCore.Process.ProcessOutcome → P
         refine X86.reaches_pure_elim fun ⟨hlen16, hlim16⟩ => ?_
         -- `0xaa`: `jmp 0x7a` (2B: `eb ce`)
         have hc0aa := allocMeta_noReloc (off := 0xaa) (len := 2) (bs := [0xeb#8, 0xce#8])
-          hreal (by decide) (by decide) (by decide)
+          hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
         refine step_bind hc0aa (step_jmp_rel (bs := [0xeb#8, 0xce#8]) (disp := BitVec.ofInt 64 (-50)) (rb := rbL3)
-          rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
+          rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)) (by sep_perm) ?_
         have hpc07a : base + 0xaa#64 + BitVec.ofNat 64 [0xeb#8, 0xce#8].length + BitVec.ofInt 64 (-50) = base + 0x7a#64 := by
           rw [show [0xeb#8, 0xce#8].length = 2 from rfl, BitVec.add_assoc, BitVec.add_assoc]; rfl
         rw [hpc07a]
         -- `0x7a`: `mov 8(%rdx,%r12,1), %rsi` (5B: `4a 8b 74 22 08`, `rsi := v = randPtr`)
         have hc07a := allocMeta_noReloc (off := 0x7a) (len := 5) (bs := [0x4a#8, 0x8b#8, 0x74#8, 0x22#8, 0x08#8])
-          hreal (by decide) (by decide) (by decide)
+          hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
         refine step_bind hc07a (step_mov_load64 (addr := auxvPtr + off + 8#64)
           (ma := { seg := .none, base := some .rdx, index := some (.r12, .s1), disp := 8#64, ripRel := false, addr32 := false })
           (bs := [0x4a#8, 0x8b#8, 0x74#8, 0x22#8, 0x08#8]) (dst := .rsi) (rb := rbL3) (q := .discarded) (v := v)
@@ -3170,28 +1798,28 @@ private theorem allocMeta_init_5d {onExit : AsmCore.Process.ProcessOutcome → P
         let rbC1 := rbL3.writeReg64 .rsi v
         -- `0x7f`: `mov %rbx, %rdi` (3B: `48 89 df`)
         have hc07f := allocMeta_noReloc (off := 0x7f) (len := 3) (bs := [0x48#8, 0x89#8, 0xdf#8])
-          hreal (by decide) (by decide) (by decide)
+          hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
         refine step_bind hc07f (step_mov_r64_r64 (bs := [0x48#8, 0x89#8, 0xdf#8])
-          (dst := .rdi) (src := .rbx) (rb := rbC1) rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
+          (dst := .rdi) (src := .rbx) (rb := rbC1) rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)) (by sep_perm) ?_
         have hpc082 : base + 0x7f#64 + BitVec.ofNat 64 [0x48#8, 0x89#8, 0xdf#8].length = base + 0x82#64 := by
           rw [show [0x48#8, 0x89#8, 0xdf#8].length = 3 from rfl, BitVec.add_assoc]; rfl
         rw [hpc082]
         let rbC2 := rbC1.writeReg64 .rdi (rbC1.readReg64 .rbx)
         -- `0x82`: `mov $8, %edx` (5B: `ba 08 00 00 00`)
         have hc082 := allocMeta_noReloc (off := 0x82) (len := 5) (bs := [0xba#8, 0x08#8, 0x00#8, 0x00#8, 0x00#8])
-          hreal (by decide) (by decide) (by decide)
+          hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
         refine step_bind hc082 (step_mov_r32_imm (bs := [0xba#8, 0x08#8, 0x00#8, 0x00#8, 0x00#8])
-          (dst := .rdx) (imm := 8#64) (rb := rbC2) rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
+          (dst := .rdx) (imm := 8#64) (rb := rbC2) rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)) (by sep_perm) ?_
         have hpc087 : base + 0x82#64 + BitVec.ofNat 64 [0xba#8, 0x08#8, 0x00#8, 0x00#8, 0x00#8].length = base + 0x87#64 := by
           rw [show [0xba#8, 0x08#8, 0x00#8, 0x00#8, 0x00#8].length = 5 from rfl, BitVec.add_assoc]; rfl
         rw [hpc087]
         let rbC3 := rbC2.writeReg64 .rdx (((8#64 : BitVec 64).truncate 32).zeroExtend 64)
         -- `0x87`: `add $8, %rsi` (4B: `48 83 c6 08`)
         have hc087 := allocMeta_noReloc (off := 0x87) (len := 4) (bs := [0x48#8, 0x83#8, 0xc6#8, 0x08#8])
-          hreal (by decide) (by decide) (by decide)
+          hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
         refine step_bind hc087 (step_addsub_r64_imm (bs := [0x48#8, 0x83#8, 0xc6#8, 0x08#8])
           (op := .add) (r := .rsi) (imm := 8#64) (rb := rbC3) (Or.inl rfl)
-          rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
+          rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)) (by sep_perm) ?_
         have hpc08b : base + 0x87#64 + BitVec.ofNat 64 [0x48#8, 0x83#8, 0xc6#8, 0x08#8].length = base + 0x8b#64 := by
           rw [show [0x48#8, 0x83#8, 0xc6#8, 0x08#8].length = 4 from rfl, BitVec.add_assoc]; rfl
         rw [hpc08b]
@@ -3223,11 +1851,15 @@ private theorem allocMeta_init_5d {onExit : AsmCore.Process.ProcessOutcome → P
            hdfC4, hwf.2.2.2.2.2⟩
         -- `0x8b`: `call memcpy(rsp0 - 32, randPtr + 8, 8)`
         rcases allocMeta_reloc_call hreal (off := 0x8b) (relocOff := 0x8c) (symName := "memcpy")
-          hLh.ndef_memcpy (by decide) rfl (by decide) (by decide) (by decide) (by decide) with
+          hLh.ndef_memcpy (by decide +kernel) rfl (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) with
           ⟨m0, m1, m2, m3, hc08b, htgt08b⟩
         have hDropLen : (rand16.drop 8).length = 8 := by simp [hlen16]
         have hspAlignCall : rspAlignedEntry (rbC4.readReg64 .rsp - 8#64) := by
-          unfold rspAlignedEntry at hspAlign0 ⊢; rw [hwfC4.1]; bv_omega
+          unfold rspAlignedEntry at hspAlign0 ⊢
+          rw [hwfC4.1]
+          have h48 : rb0.readReg64 .rsp - 40#64 - 8#64 = rb0.readReg64 .rsp - 48#64 := by
+            rw [BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg, BitVec.add_assoc, BitVec.sub_eq_add_neg]; rfl
+          rw [h48, BitVec.toNat_sub, show (48#64 : BitVec 64).toNat = 48 from rfl]; omega
         let rbCall := rbC4.writeReg64 .rsp (rbC4.readReg64 .rsp - 8#64)
         have hArgsMemcpy :
             (memcpyFnSpec (rsp0 - 32#64) (randPtr + 8#64) .discarded (rand16.drop 8) (AsmCore.leBytes64 curSec)).spec.pre
@@ -3307,7 +1939,7 @@ private theorem allocMeta_init_5d {onExit : AsmCore.Process.ProcessOutcome → P
         -- `0x90`: `mov __libc+8(%rip), %rdx` (7B, reloc `0x93`, addend `4`)
         rcases allocMeta_reloc_libc hLh hreal (off := 0x90) (relocOff := 0x93) (len := 7) (addend := 4)
           (pfx := [0x48#8, 0x8b#8, 0x15#8]) (sfx := [])
-          (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) with
+          (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) with
           ⟨n0, n1, n2, n3, hc090, ha090⟩
         have hdec090 : X86.decode [0x48#8, 0x8b#8, 0x15#8, n0, n1, n2, n3] =
             some (.mov .Q64 (.reg .rdx) (.mem (ripRelAddr n0 n1 n2 n3)), 7) := by
@@ -3517,9 +2149,12 @@ private theorem allocMeta_core_reaches {onExit : AsmCore.Process.ProcessOutcome 
     have h1 := X86.ptsToUninit_add (addr := rsp0 - 40#64) (n := 16) (m := 24) (by decide)
     have h2 := X86.ptsToUninit_add (addr := rsp0 - 24#64) (n := 8) (m := 16) (by decide)
     have h3 := X86.ptsToUninit_add (addr := rsp0 - 16#64) (n := 8) (m := 8) (by decide)
-    have ha1 : rsp0 - 40#64 + 16#64 = rsp0 - 24#64 := by bv_omega
-    have ha2 : rsp0 - 24#64 + 8#64 = rsp0 - 16#64 := by bv_omega
-    have ha3 : rsp0 - 16#64 + 8#64 = rsp0 - 8#64 := by bv_omega
+    have ha1 : rsp0 - 40#64 + 16#64 = rsp0 - 24#64 := by
+      rw [BitVec.sub_eq_add_neg, BitVec.add_assoc, BitVec.sub_eq_add_neg]; rfl
+    have ha2 : rsp0 - 24#64 + 8#64 = rsp0 - 16#64 := by
+      rw [BitVec.sub_eq_add_neg, BitVec.add_assoc, BitVec.sub_eq_add_neg]; rfl
+    have ha3 : rsp0 - 16#64 + 8#64 = rsp0 - 8#64 := by
+      rw [BitVec.sub_eq_add_neg, BitVec.add_assoc, BitVec.sub_eq_add_neg]; rfl
     rw [ha1] at h1; rw [ha2] at h2; rw [ha3] at h3
     rw [show (40 : Nat) = 16 + 24 from rfl, h1, show (24 : Nat) = 8 + 16 from rfl, h2,
         show (16 : Nat) = 8 + 8 from rfl, h3]
@@ -3536,20 +2171,20 @@ private theorem allocMeta_core_reaches {onExit : AsmCore.Process.ProcessOutcome 
     (by rw [← hStackSplit]; exact X86.Entails.rfl) ?_
   -- `0x0`: `push %r12` (2B: `41 54`)
   have hc000 := allocMeta_noReloc (off := 0x0) (len := 2) (bs := [0x41#8, 0x54#8])
-    hreal (by decide) (by decide) (by decide)
+    hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
   have hs000 := X86.step_push_reg64 (cfg := cfg) (pc := base) (bs := [0x41#8, 0x54#8])
-    (src := .r12) (rb := rb0) rfl (by decide) (by decide) (by decide)
+    (src := .r12) (rb := rb0) rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)
   refine step_bind (by simpa using hc000) hs000 (by dsimp only [rsp0]; sep_perm) ?_
   have hpc002 : base + BitVec.ofNat 64 [0x41#8, 0x54#8].length = base + 0x2#64 := rfl
   rw [hpc002]
   let rb1 := rb0.writeReg64 .rsp (rsp0 - 8#64)
   -- `0x2`: `push %rbp` (1B: `55`)
   have hc002 := allocMeta_noReloc (off := 0x2) (len := 1) (bs := [0x55#8])
-    hreal (by decide) (by decide) (by decide)
+    hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
   have hs002 := X86.step_push_reg64 (cfg := cfg) (pc := base + 0x2#64) (bs := [0x55#8])
-    (src := .rbp) (rb := rb1) rfl (by decide) (by decide) (by decide)
+    (src := .rbp) (rb := rb1) rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)
   have hrsp1_sub : rb1.readReg64 .rsp - 8#64 = rsp0 - 16#64 := by
-    dsimp only [rb1]; rw [readReg64_writeReg64_self]; bv_omega
+    dsimp only [rb1]; rw [readReg64_writeReg64_self, BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg, BitVec.add_assoc, BitVec.sub_eq_add_neg]; rfl
   have hrbp1 : rb1.readReg64 .rbp = rb0.readReg64 .rbp := by
     dsimp only [rb1]; exact readReg64_writeReg64_of_ne _ (by decide) _
   rw [hrsp1_sub, hrbp1] at hs002
@@ -3560,11 +2195,11 @@ private theorem allocMeta_core_reaches {onExit : AsmCore.Process.ProcessOutcome 
   let rb2 := rb1.writeReg64 .rsp (rsp0 - 16#64)
   -- `0x3`: `push %rbx` (1B: `53`)
   have hc003 := allocMeta_noReloc (off := 0x3) (len := 1) (bs := [0x53#8])
-    hreal (by decide) (by decide) (by decide)
+    hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
   have hs003 := X86.step_push_reg64 (cfg := cfg) (pc := base + 0x3#64) (bs := [0x53#8])
-    (src := .rbx) (rb := rb2) rfl (by decide) (by decide) (by decide)
+    (src := .rbx) (rb := rb2) rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)
   have hrsp2_sub : rb2.readReg64 .rsp - 8#64 = rsp0 - 24#64 := by
-    dsimp only [rb2]; rw [readReg64_writeReg64_self]; bv_omega
+    dsimp only [rb2]; rw [readReg64_writeReg64_self, BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg, BitVec.add_assoc, BitVec.sub_eq_add_neg]; rfl
   have hrbx2 : rb2.readReg64 .rbx = rb0.readReg64 .rbx := by
     dsimp only [rb2, rb1]; rw [readReg64_writeReg64_of_ne _ (by decide), readReg64_writeReg64_of_ne _ (by decide)]
   rw [hrsp2_sub, hrbx2] at hs003
@@ -3575,16 +2210,17 @@ private theorem allocMeta_core_reaches {onExit : AsmCore.Process.ProcessOutcome 
   let rb3 := rb2.writeReg64 .rsp (rsp0 - 24#64)
   -- `0x4`: `sub $0x10, %rsp` (4B: `48 83 ec 10`)
   have hc004 := allocMeta_noReloc (off := 0x4) (len := 4) (bs := [0x48#8, 0x83#8, 0xec#8, 0x10#8])
-    hreal (by decide) (by decide) (by decide)
+    hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
   refine step_bind hc004 (step_addsub_r64_imm (bs := [0x48#8, 0x83#8, 0xec#8, 0x10#8])
     (op := .sub) (r := .rsp) (imm := 16#64) (rb := rb3) (Or.inr rfl)
-    rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
+    rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)) (by sep_perm) ?_
   have hpc008 : base + 0x4#64 + BitVec.ofNat 64 [0x48#8, 0x83#8, 0xec#8, 0x10#8].length = base + 0x8#64 := by
     rw [show [0x48#8, 0x83#8, 0xec#8, 0x10#8].length = 4 from rfl, BitVec.add_assoc]; rfl
   rw [hpc008]
   have hSubRsp : (if AluOp.sub = AluOp.add then rb3.readReg64 .rsp + 16#64 else rb3.readReg64 .rsp - 16#64) =
       rsp0 - 40#64 := by
-    simp only [reduceCtorEq, ↓reduceIte]; dsimp only [rb3]; rw [readReg64_writeReg64_self]; bv_omega
+    simp only [reduceCtorEq, ↓reduceIte]; dsimp only [rb3]
+    rw [readReg64_writeReg64_self, BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg, BitVec.add_assoc, BitVec.sub_eq_add_neg]; rfl
   rw [hSubRsp]
   have hdf4 : (match AluOp.sub with
       | .add => computeAdd .Q64 (rb3.readReg64 .rsp) 16#64 false rb3.rflags.df
@@ -3596,7 +2232,7 @@ private theorem allocMeta_core_reaches {onExit : AsmCore.Process.ProcessOutcome 
   -- `0x8`: `mov INIT_DONE(%rip), %eax` (6B, reloc `0xa`, addend `4`)
   rcases allocMeta_reloc_ctx hPl hLh hreal (off := 0x8) (relocOff := 0xa) (len := 6) (addend := 4)
     (pfx := [0x8b#8, 0x05#8]) (sfx := [])
-    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) with
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) with
     ⟨a0, a1, a2, a3, hc008, ha008⟩
   have hdec008 : X86.decode [0x8b#8, 0x05#8, a0, a1, a2, a3] =
       some (.mov .D32 (.reg .rax) (.mem (ripRelAddr a0 a1 a2 a3)), 6) := by
@@ -3619,9 +2255,9 @@ private theorem allocMeta_core_reaches {onExit : AsmCore.Process.ProcessOutcome 
   let rb5 := rb4.writeReg64 .rax ((BitVec.ofNat 32 st.initDone).zeroExtend 64)
   -- `0xe`: `test %eax, %eax` (2B: `85 c0`)
   have hc00e := allocMeta_noReloc (off := 0xe) (len := 2) (bs := [0x85#8, 0xc0#8])
-    hreal (by decide) (by decide) (by decide)
+    hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
   refine step_bind hc00e (step_test_r32_self (bs := [0x85#8, 0xc0#8]) (r := .rax) (rb := rb5)
-    rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
+    rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)) (by sep_perm) ?_
   have hpc010 : base + 0xe#64 + BitVec.ofNat 64 [0x85#8, 0xc0#8].length = base + 0x10#64 := by
     rw [show [0x85#8, 0xc0#8].length = 2 from rfl, BitVec.add_assoc]; rfl
   rw [hpc010]
@@ -3655,9 +2291,9 @@ private theorem allocMeta_core_reaches {onExit : AsmCore.Process.ProcessOutcome 
     · rw [hdf6]; exact hdf4
   -- `0x10`: `je 0x5d` (2B: `74 4b`)
   have hc010 := allocMeta_noReloc (off := 0x10) (len := 2) (bs := [0x74#8, 0x4b#8])
-    hreal (by decide) (by decide) (by decide)
+    hreal (by decide +kernel) (by decide +kernel) (by decide +kernel)
   refine step_bind hc010 (step_jcc_rel (bs := [0x74#8, 0x4b#8]) (cc := .e) (disp := 0x4b#64) (rb := rb6)
-    rfl (by decide) (by decide) (by decide)) (by sep_perm) ?_
+    rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)) (by sep_perm) ?_
   have hInitLe1 := (inv_extra_facts hInv).1
   by_cases hInit0 : st.initDone = 0
   · have hpc05d : (if evalCond .e rb6.rflags = true then

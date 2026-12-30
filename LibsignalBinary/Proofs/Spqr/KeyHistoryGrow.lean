@@ -21,6 +21,7 @@ import LibsignalBinary.Proofs.Spqr.RelocOwn
 import LibsignalBinary.Proofs.Spqr.KeyHistoryDrop
 import ProofLib.Arm64.V5
 import GeneratedLean.VDec.SpqrV5VecDequeGrowEpoch1Decomp
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # SPQR v1.6.0 `VecDeque<ChainEpoch>::grow` (`LibsignalBinary.Proofs.Spqr.KeyHistoryGrow`)
@@ -35,6 +36,7 @@ set_option autoImplicit false
 public section
 
 namespace LibsignalBinary.Proofs.Spqr.KeyHistoryGrow
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64
 open Arm64.Process (ProcessOutcome)

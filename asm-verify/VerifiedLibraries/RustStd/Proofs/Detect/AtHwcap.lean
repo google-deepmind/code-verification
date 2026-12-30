@@ -11,9 +11,8 @@ module
 
 public import ProofLib.Arm64
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import ProofLib.Arm64.V5
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Detect.AtHwcapV4
 
 /-!

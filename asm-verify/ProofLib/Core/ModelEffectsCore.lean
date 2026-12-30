@@ -28,11 +28,12 @@ public import Iris.BI.DerivedLaws
   3. Composable orthogonal channel specifications (`EffFragStepCore`, `RawSlotSpecCore`,
      `CtSlotSpecCore`, `SyscSlotSpecCore`, `MemSlotSpecCore`, `DitSlotSpecCore`,
      `EffFragStepCore.of_channels`) and exit observations (`EffExitObsRawCore`).
-  4. Generic traced single-step transition rule `step_exec_eff_frag_raw_core` and fixed-PC
+  4. Generic traced single-step transition rules `step_exec_eff_frag_mon_raw_core` /
+     `step_exec_eff_frag_oom_mon_raw_core` / `step_exec_eff_frag_if_mon_core` and fixed-PC
      continuation helper `cont_fixed_pc_eff_core`.
   5. Initial effect-channel fragment (`initEffFragCore`, `ownEffFragCore_initEffFragCore`) and
-     budgeted traced adequacy (`adequacy_safeRunEff_raw_budget_core`,
-     `adequacy_processRunsTo_eff_raw_budget_core`).
+     budgeted / OOM traced adequacy (`adequacy_safeRunTraceEffMon_raw_core`,
+     `adequacy_safeRunEff_raw_budget_core`, `adequacy_safeRunEffOomOrMon_raw_core`).
 -/
 
 set_option autoImplicit false
@@ -411,6 +412,238 @@ theorem to_safeRunEffOom {State Eff : Type}
 
 end SafeRunEffOomOrCore
 
+/-- Exclusive-monitor-tracked stop-predicate-aware inductive traced total-safety witness over
+    `stepRel` accumulating both the state trace `tr` and the effect trace `eff`. -/
+inductive SafeRunTraceEffMonCore {State Eff : Type}
+    (statusOf : State → ExecStatus)
+    (osOf : State → LinuxOsState)
+    (stepRel : State → State → Prop)
+    (stepEffects : State → State → List Eff)
+    (monReady : State → Bool → Prop)
+    (monNext : State → State → Bool → Bool)
+    (onExit : ProcessOutcome → List Eff → Prop)
+    (onStop : StopPredMonCore State) :
+    Bool → List State → List Eff → State → Prop where
+  | exited {mon : Bool} {tr : List State} {eff : List Eff} {s : State} {code : BitVec 64}
+      (hst : statusOf s = .Exited code)
+      (hout : onExit (ProcessOutcome.ofOsState code (osOf s)) eff) :
+      SafeRunTraceEffMonCore statusOf osOf stepRel stepEffects monReady monNext onExit onStop mon tr eff s
+  | signaled {mon : Bool} {tr : List State} {eff : List Eff} {s : State} {sig : BitVec 7}
+      (hst : statusOf s = .Signaled sig)
+      (hout : onExit (ProcessOutcome.ofOsSignal sig (osOf s)) eff) :
+      SafeRunTraceEffMonCore statusOf osOf stepRel stepEffects monReady monNext onExit onStop mon tr eff s
+  | stop {mon : Bool} {tr : List State} {eff : List Eff} {s : State}
+      (hrun : statusOf s = .Running)
+      (hstop : onStop mon tr s) :
+      SafeRunTraceEffMonCore statusOf osOf stepRel stepEffects monReady monNext onExit onStop mon tr eff s
+  | step {mon : Bool} {tr : List State} {eff : List Eff} {s : State}
+      (hrun : statusOf s = .Running)
+      (hmon : monReady s mon)
+      (hprog : ∃ s', stepRel s s')
+      (hnext : ∀ s', stepRel s s' →
+        SafeRunTraceEffMonCore statusOf osOf stepRel stepEffects monReady monNext onExit onStop
+          (monNext s s' mon) (tr ++ [s']) (eff ++ stepEffects s s') s') :
+      SafeRunTraceEffMonCore statusOf osOf stepRel stepEffects monReady monNext onExit onStop mon tr eff s
+
+namespace SafeRunTraceEffMonCore
+
+theorem mono_exit {State Eff : Type}
+    {statusOf : State → ExecStatus} {osOf : State → LinuxOsState}
+    {stepRel : State → State → Prop} {stepEffects : State → State → List Eff}
+    {monReady : State → Bool → Prop} {monNext : State → State → Bool → Bool}
+    {onExit1 onExit2 : ProcessOutcome → List Eff → Prop}
+    {onStop : StopPredMonCore State}
+    (himp : ∀ out eff, onExit1 out eff → onExit2 out eff)
+    {mon : Bool} {tr : List State} {eff : List Eff} {s : State}
+    (h : SafeRunTraceEffMonCore statusOf osOf stepRel stepEffects monReady monNext onExit1 onStop mon tr eff s) :
+    SafeRunTraceEffMonCore statusOf osOf stepRel stepEffects monReady monNext onExit2 onStop mon tr eff s := by
+  induction h with
+  | exited hst hout => exact .exited hst (himp _ _ hout)
+  | signaled hst hout => exact .signaled hst (himp _ _ hout)
+  | stop hrun hstop => exact .stop hrun hstop
+  | step hrun hmon hprog _ ih => exact .step hrun hmon hprog ih
+
+theorem mono_stop {State Eff : Type}
+    {statusOf : State → ExecStatus} {osOf : State → LinuxOsState}
+    {stepRel : State → State → Prop} {stepEffects : State → State → List Eff}
+    {monReady : State → Bool → Prop} {monNext : State → State → Bool → Bool}
+    {onExit : ProcessOutcome → List Eff → Prop}
+    {onStop1 onStop2 : StopPredMonCore State}
+    (himp : ∀ mon tr s, onStop1 mon tr s → onStop2 mon tr s)
+    {mon : Bool} {tr : List State} {eff : List Eff} {s : State}
+    (h : SafeRunTraceEffMonCore statusOf osOf stepRel stepEffects monReady monNext onExit onStop1 mon tr eff s) :
+    SafeRunTraceEffMonCore statusOf osOf stepRel stepEffects monReady monNext onExit onStop2 mon tr eff s := by
+  induction h with
+  | exited hst hout => exact .exited hst hout
+  | signaled hst hout => exact .signaled hst hout
+  | stop hrun hstop => exact .stop hrun (himp _ _ _ hstop)
+  | step hrun hmon hprog _ ih => exact .step hrun hmon hprog ih
+
+theorem to_safeRunTraceEff {State Eff : Type}
+    {statusOf : State → ExecStatus} {osOf : State → LinuxOsState}
+    {stepRel : State → State → Prop} {stepEffects : State → State → List Eff}
+    {monReady : State → Bool → Prop} {monNext : State → State → Bool → Bool}
+    {onExit : ProcessOutcome → List Eff → Prop} {onStop : StopPredCore State}
+    {mon : Bool} {tr : List State} {eff : List Eff} {s : State}
+    (h : SafeRunTraceEffMonCore statusOf osOf stepRel stepEffects monReady monNext onExit (fun _ => onStop) mon tr eff s) :
+    SafeRunTraceEffCore statusOf osOf stepRel stepEffects onExit onStop tr eff s := by
+  generalize hpred : (fun (_ : Bool) => onStop) = pred at h
+  induction h with
+  | exited hst hout => exact .exited hst hout
+  | signaled hst hout => exact .signaled hst hout
+  | stop hrun hstop => subst hpred; exact .stop hrun hstop
+  | step hrun _ hprog _ ih => exact .step hrun hprog ih
+
+theorem to_safeRunTraceMon {State Eff : Type}
+    {statusOf : State → ExecStatus} {osOf : State → LinuxOsState}
+    {stepRel : State → State → Prop} {stepEffects : State → State → List Eff}
+    {monReady : State → Bool → Prop} {monNext : State → State → Bool → Bool}
+    {onExit : ProcessOutcome → Prop} {onStop : StopPredMonCore State}
+    {mon : Bool} {tr : List State} {eff : List Eff} {s : State}
+    (h : SafeRunTraceEffMonCore statusOf osOf stepRel stepEffects monReady monNext
+      (fun out _ => onExit out) onStop mon tr eff s) :
+    SafeRunTraceMonCore statusOf osOf stepRel monReady monNext onExit onStop mon tr s := by
+  induction h with
+  | exited hst hout => exact .exited hst hout
+  | signaled hst hout => exact .signaled hst hout
+  | stop hrun hstop => exact .stop hrun hstop
+  | step hrun hmon hprog _ ih => exact .step hrun hmon hprog ih
+
+theorem of_safeRunTraceMon {State Eff : Type}
+    {statusOf : State → ExecStatus} {osOf : State → LinuxOsState}
+    {stepRel : State → State → Prop} {stepEffects : State → State → List Eff}
+    {monReady : State → Bool → Prop} {monNext : State → State → Bool → Bool}
+    {onExit : ProcessOutcome → Prop} {onStop : StopPredMonCore State}
+    {mon : Bool} {tr : List State} {s : State}
+    (h : SafeRunTraceMonCore statusOf osOf stepRel monReady monNext onExit onStop mon tr s)
+    (eff : List Eff) :
+    SafeRunTraceEffMonCore statusOf osOf stepRel stepEffects monReady monNext
+      (fun out _ => onExit out) onStop mon tr eff s := by
+  induction h generalizing eff with
+  | exited hst hout => exact .exited hst hout
+  | signaled hst hout => exact .signaled hst hout
+  | stop hrun hstop => exact .stop hrun hstop
+  | step hrun hmon hprog _ ih => exact .step hrun hmon hprog fun s' hs' => ih s' hs' _
+
+end SafeRunTraceEffMonCore
+
+/-- Exclusive-monitor-tracked OOM-tolerant traced demonic safety witness parameterized by an
+    OOM-mode stop predicate `onOomStop` (mirroring `SafeRunOomOrMonCore`). -/
+inductive SafeRunEffOomOrMonCore {State Eff : Type}
+    (statusOf : State → ExecStatus) (osOf : State → LinuxOsState)
+    (stepRel : State → State → Prop) (stepEffects : State → State → List Eff)
+    (monReady : State → Bool → Prop) (monNext : State → State → Bool → Bool)
+    (onExit : ProcessOutcome → List Eff → Prop) (onOomStop : Bool → State → Prop) :
+    Bool → List Eff → State → Prop where
+  | exited {mon : Bool} {eff : List Eff} {s : State} {code : BitVec 64}
+      (hst : statusOf s = .Exited code)
+      (hout : onExit (ProcessOutcome.ofOsState code (osOf s)) eff) :
+      SafeRunEffOomOrMonCore statusOf osOf stepRel stepEffects monReady monNext onExit onOomStop mon eff s
+  | signaled {mon : Bool} {eff : List Eff} {s : State} {sig : BitVec 7}
+      (hst : statusOf s = .Signaled sig)
+      (hout : onExit (ProcessOutcome.ofOsSignal sig (osOf s)) eff) :
+      SafeRunEffOomOrMonCore statusOf osOf stepRel stepEffects monReady monNext onExit onOomStop mon eff s
+  | oom {mon : Bool} {eff : List Eff} {s : State}
+      (hst : statusOf s = .OutOfMemory) :
+      SafeRunEffOomOrMonCore statusOf osOf stepRel stepEffects monReady monNext onExit onOomStop mon eff s
+  | stop {mon : Bool} {eff : List Eff} {s : State}
+      (hrun : statusOf s = .Running)
+      (hstop : onOomStop mon s) :
+      SafeRunEffOomOrMonCore statusOf osOf stepRel stepEffects monReady monNext onExit onOomStop mon eff s
+  | step {mon : Bool} {eff : List Eff} {s : State}
+      (hrun : statusOf s = .Running)
+      (hmon : monReady s mon)
+      (hprog : ∃ s', stepRel s s')
+      (hnext : ∀ s', stepRel s s' →
+        SafeRunEffOomOrMonCore statusOf osOf stepRel stepEffects monReady monNext onExit onOomStop
+          (monNext s s' mon) (eff ++ stepEffects s s') s') :
+      SafeRunEffOomOrMonCore statusOf osOf stepRel stepEffects monReady monNext onExit onOomStop mon eff s
+
+namespace SafeRunEffOomOrMonCore
+
+theorem mono_exit {State Eff : Type}
+    {statusOf : State → ExecStatus} {osOf : State → LinuxOsState}
+    {stepRel : State → State → Prop} {stepEffects : State → State → List Eff}
+    {monReady : State → Bool → Prop} {monNext : State → State → Bool → Bool}
+    {onExit1 onExit2 : ProcessOutcome → List Eff → Prop} {onOomStop : Bool → State → Prop}
+    (himp : ∀ out tr, onExit1 out tr → onExit2 out tr)
+    {mon : Bool} {eff : List Eff} {s : State}
+    (h : SafeRunEffOomOrMonCore statusOf osOf stepRel stepEffects monReady monNext onExit1 onOomStop mon eff s) :
+    SafeRunEffOomOrMonCore statusOf osOf stepRel stepEffects monReady monNext onExit2 onOomStop mon eff s := by
+  induction h with
+  | exited hst hout => exact .exited hst (himp _ _ hout)
+  | signaled hst hout => exact .signaled hst (himp _ _ hout)
+  | oom hst => exact .oom hst
+  | stop hrun hstop => exact .stop hrun hstop
+  | step hrun hmon hprog _ ih => exact .step hrun hmon hprog ih
+
+theorem mono_stop {State Eff : Type}
+    {statusOf : State → ExecStatus} {osOf : State → LinuxOsState}
+    {stepRel : State → State → Prop} {stepEffects : State → State → List Eff}
+    {monReady : State → Bool → Prop} {monNext : State → State → Bool → Bool}
+    {onExit : ProcessOutcome → List Eff → Prop} {onOomStop1 onOomStop2 : Bool → State → Prop}
+    (himp : ∀ mon s, onOomStop1 mon s → onOomStop2 mon s)
+    {mon : Bool} {eff : List Eff} {s : State}
+    (h : SafeRunEffOomOrMonCore statusOf osOf stepRel stepEffects monReady monNext onExit onOomStop1 mon eff s) :
+    SafeRunEffOomOrMonCore statusOf osOf stepRel stepEffects monReady monNext onExit onOomStop2 mon eff s := by
+  induction h with
+  | exited hst hout => exact .exited hst hout
+  | signaled hst hout => exact .signaled hst hout
+  | oom hst => exact .oom hst
+  | stop hrun hstop => exact .stop hrun (himp _ _ hstop)
+  | step hrun hmon hprog _ ih => exact .step hrun hmon hprog ih
+
+theorem to_safeRunEffOomOr {State Eff : Type}
+    {statusOf : State → ExecStatus} {osOf : State → LinuxOsState}
+    {stepRel : State → State → Prop} {stepEffects : State → State → List Eff}
+    {monReady : State → Bool → Prop} {monNext : State → State → Bool → Bool}
+    {onExit : ProcessOutcome → List Eff → Prop} {onOomStop : State → Prop}
+    {mon : Bool} {eff : List Eff} {s : State}
+    (h : SafeRunEffOomOrMonCore statusOf osOf stepRel stepEffects monReady monNext onExit (fun _ => onOomStop) mon eff s) :
+    SafeRunEffOomOrCore statusOf osOf stepRel stepEffects onExit onOomStop eff s := by
+  generalize hpred : (fun (_ : Bool) => onOomStop) = pred at h
+  induction h with
+  | exited hst hout => exact .exited hst hout
+  | signaled hst hout => exact .signaled hst hout
+  | oom hst => exact .oom hst
+  | stop hrun hstop => subst hpred; exact .stop hrun hstop
+  | step hrun _ hprog _ ih => exact .step hrun hprog ih
+
+theorem to_safeRunOomOrMon {State Eff : Type}
+    {statusOf : State → ExecStatus} {osOf : State → LinuxOsState}
+    {stepRel : State → State → Prop} {stepEffects : State → State → List Eff}
+    {monReady : State → Bool → Prop} {monNext : State → State → Bool → Bool}
+    {onExit : ProcessOutcome → Prop} {onOomStop : Bool → State → Prop}
+    {mon : Bool} {eff : List Eff} {s : State}
+    (h : SafeRunEffOomOrMonCore statusOf osOf stepRel stepEffects monReady monNext
+      (fun out _ => onExit out) onOomStop mon eff s) :
+    SafeRunOomOrMonCore statusOf osOf stepRel monReady monNext onExit onOomStop mon s := by
+  induction h with
+  | exited hst hout => exact .exited hst hout
+  | signaled hst hout => exact .signaled hst hout
+  | oom hst => exact .oom hst
+  | stop hrun hstop => exact .stop hrun hstop
+  | step hrun hmon hprog _ ih => exact .step hrun hmon hprog ih
+
+theorem of_safeRunOomOrMon {State Eff : Type}
+    {statusOf : State → ExecStatus} {osOf : State → LinuxOsState}
+    {stepRel : State → State → Prop} {stepEffects : State → State → List Eff}
+    {monReady : State → Bool → Prop} {monNext : State → State → Bool → Bool}
+    {onExit : ProcessOutcome → Prop} {onOomStop : Bool → State → Prop}
+    {mon : Bool} {s : State}
+    (h : SafeRunOomOrMonCore statusOf osOf stepRel monReady monNext onExit onOomStop mon s)
+    (eff : List Eff) :
+    SafeRunEffOomOrMonCore statusOf osOf stepRel stepEffects monReady monNext
+      (fun out _ => onExit out) onOomStop mon eff s := by
+  induction h generalizing eff with
+  | exited hst hout => exact .exited hst hout
+  | signaled hst hout => exact .signaled hst hout
+  | oom hst => exact .oom hst
+  | stop hrun hstop => exact .stop hrun hstop
+  | step hrun hmon hprog _ ih => exact .step hrun hmon hprog fun s' hs' => ih s' hs' _
+
+end SafeRunEffOomOrMonCore
+
 /-- Inductive demonic safety witness for traced `stepRel` execution from `(eff, s)` allowing
     termination satisfying `onExit`, `ExecStatus.OutOfMemory` satisfying `onOom`, or an OOM-mode
     stop predicate `onOomStop`. -/
@@ -502,6 +735,151 @@ theorem to_safeRunEffOomOr {State Eff : Type}
 
 end SafeRunEffOomInvOrCore
 
+/-- Exclusive-monitor-tracked OOM-tolerant traced demonic safety witness combining `onOom`
+    invariant preservation and `monReady`/`monNext` tracking (mirroring `SafeRunOomInvOrMonCore`). -/
+inductive SafeRunEffOomInvOrMonCore {State Eff : Type}
+    (statusOf : State → ExecStatus) (osOf : State → LinuxOsState)
+    (stepRel : State → State → Prop) (stepEffects : State → State → List Eff)
+    (monReady : State → Bool → Prop) (monNext : State → State → Bool → Bool)
+    (onExit : ProcessOutcome → List Eff → Prop) (onOomStop : Bool → State → Prop)
+    (onOom : State → Prop) : Bool → List Eff → State → Prop where
+  | exited {mon : Bool} {eff : List Eff} {s : State} {code : BitVec 64}
+      (hst : statusOf s = .Exited code)
+      (hout : onExit (ProcessOutcome.ofOsState code (osOf s)) eff) :
+      SafeRunEffOomInvOrMonCore statusOf osOf stepRel stepEffects monReady monNext onExit onOomStop onOom mon eff s
+  | signaled {mon : Bool} {eff : List Eff} {s : State} {sig : BitVec 7}
+      (hst : statusOf s = .Signaled sig)
+      (hout : onExit (ProcessOutcome.ofOsSignal sig (osOf s)) eff) :
+      SafeRunEffOomInvOrMonCore statusOf osOf stepRel stepEffects monReady monNext onExit onOomStop onOom mon eff s
+  | oom {mon : Bool} {eff : List Eff} {s : State}
+      (hst : statusOf s = .OutOfMemory)
+      (hoom : onOom s) :
+      SafeRunEffOomInvOrMonCore statusOf osOf stepRel stepEffects monReady monNext onExit onOomStop onOom mon eff s
+  | stop {mon : Bool} {eff : List Eff} {s : State}
+      (hrun : statusOf s = .Running)
+      (hstop : onOomStop mon s) :
+      SafeRunEffOomInvOrMonCore statusOf osOf stepRel stepEffects monReady monNext onExit onOomStop onOom mon eff s
+  | step {mon : Bool} {eff : List Eff} {s : State}
+      (hrun : statusOf s = .Running)
+      (hmon : monReady s mon)
+      (hprog : ∃ s', stepRel s s')
+      (hnext : ∀ s', stepRel s s' →
+        SafeRunEffOomInvOrMonCore statusOf osOf stepRel stepEffects monReady monNext onExit onOomStop onOom
+          (monNext s s' mon) (eff ++ stepEffects s s') s') :
+      SafeRunEffOomInvOrMonCore statusOf osOf stepRel stepEffects monReady monNext onExit onOomStop onOom mon eff s
+
+namespace SafeRunEffOomInvOrMonCore
+
+theorem mono_exit {State Eff : Type}
+    {statusOf : State → ExecStatus} {osOf : State → LinuxOsState}
+    {stepRel : State → State → Prop} {stepEffects : State → State → List Eff}
+    {monReady : State → Bool → Prop} {monNext : State → State → Bool → Bool}
+    {onExit1 onExit2 : ProcessOutcome → List Eff → Prop} {onOomStop : Bool → State → Prop}
+    {onOom : State → Prop}
+    (himp : ∀ out tr, onExit1 out tr → onExit2 out tr)
+    {mon : Bool} {eff : List Eff} {s : State}
+    (h : SafeRunEffOomInvOrMonCore statusOf osOf stepRel stepEffects monReady monNext onExit1 onOomStop onOom mon eff s) :
+    SafeRunEffOomInvOrMonCore statusOf osOf stepRel stepEffects monReady monNext onExit2 onOomStop onOom mon eff s := by
+  induction h with
+  | exited hst hout => exact .exited hst (himp _ _ hout)
+  | signaled hst hout => exact .signaled hst (himp _ _ hout)
+  | oom hst hoom => exact .oom hst hoom
+  | stop hrun hstop => exact .stop hrun hstop
+  | step hrun hmon hprog _ ih => exact .step hrun hmon hprog ih
+
+theorem mono_stop {State Eff : Type}
+    {statusOf : State → ExecStatus} {osOf : State → LinuxOsState}
+    {stepRel : State → State → Prop} {stepEffects : State → State → List Eff}
+    {monReady : State → Bool → Prop} {monNext : State → State → Bool → Bool}
+    {onExit : ProcessOutcome → List Eff → Prop} {onOomStop1 onOomStop2 : Bool → State → Prop}
+    {onOom : State → Prop}
+    (himp : ∀ mon s, onOomStop1 mon s → onOomStop2 mon s)
+    {mon : Bool} {eff : List Eff} {s : State}
+    (h : SafeRunEffOomInvOrMonCore statusOf osOf stepRel stepEffects monReady monNext onExit onOomStop1 onOom mon eff s) :
+    SafeRunEffOomInvOrMonCore statusOf osOf stepRel stepEffects monReady monNext onExit onOomStop2 onOom mon eff s := by
+  induction h with
+  | exited hst hout => exact .exited hst hout
+  | signaled hst hout => exact .signaled hst hout
+  | oom hst hoom => exact .oom hst hoom
+  | stop hrun hstop => exact .stop hrun (himp _ _ hstop)
+  | step hrun hmon hprog _ ih => exact .step hrun hmon hprog ih
+
+theorem to_safeRunEffOomOrMon {State Eff : Type}
+    {statusOf : State → ExecStatus} {osOf : State → LinuxOsState}
+    {stepRel : State → State → Prop} {stepEffects : State → State → List Eff}
+    {monReady : State → Bool → Prop} {monNext : State → State → Bool → Bool}
+    {onExit : ProcessOutcome → List Eff → Prop} {onOomStop : Bool → State → Prop}
+    {onOom : State → Prop} {mon : Bool} {eff : List Eff} {s : State}
+    (h : SafeRunEffOomInvOrMonCore statusOf osOf stepRel stepEffects monReady monNext onExit onOomStop onOom mon eff s) :
+    SafeRunEffOomOrMonCore statusOf osOf stepRel stepEffects monReady monNext onExit onOomStop mon eff s := by
+  induction h with
+  | exited hst hout => exact .exited hst hout
+  | signaled hst hout => exact .signaled hst hout
+  | oom hst _ => exact .oom hst
+  | stop hrun hstop => exact .stop hrun hstop
+  | step hrun hmon hprog _ ih => exact .step hrun hmon hprog ih
+
+theorem to_safeRunEffOomInvOr {State Eff : Type}
+    {statusOf : State → ExecStatus} {osOf : State → LinuxOsState}
+    {stepRel : State → State → Prop} {stepEffects : State → State → List Eff}
+    {monReady : State → Bool → Prop} {monNext : State → State → Bool → Bool}
+    {onExit : ProcessOutcome → List Eff → Prop} {onOomStop onOom : State → Prop}
+    {mon : Bool} {eff : List Eff} {s : State}
+    (h : SafeRunEffOomInvOrMonCore statusOf osOf stepRel stepEffects monReady monNext onExit (fun _ => onOomStop) onOom mon eff s) :
+    SafeRunEffOomInvOrCore statusOf osOf stepRel stepEffects onExit onOomStop onOom eff s := by
+  generalize hpred : (fun (_ : Bool) => onOomStop) = pred at h
+  induction h with
+  | exited hst hout => exact .exited hst hout
+  | signaled hst hout => exact .signaled hst hout
+  | oom hst hoom => exact .oom hst hoom
+  | stop hrun hstop => subst hpred; exact .stop hrun hstop
+  | step hrun _ hprog _ ih => exact .step hrun hprog ih
+
+theorem to_safeRunEffOomOr {State Eff : Type}
+    {statusOf : State → ExecStatus} {osOf : State → LinuxOsState}
+    {stepRel : State → State → Prop} {stepEffects : State → State → List Eff}
+    {monReady : State → Bool → Prop} {monNext : State → State → Bool → Bool}
+    {onExit : ProcessOutcome → List Eff → Prop} {onOomStop : State → Prop}
+    {onOom : State → Prop} {mon : Bool} {eff : List Eff} {s : State}
+    (h : SafeRunEffOomInvOrMonCore statusOf osOf stepRel stepEffects monReady monNext onExit (fun _ => onOomStop) onOom mon eff s) :
+    SafeRunEffOomOrCore statusOf osOf stepRel stepEffects onExit onOomStop eff s :=
+  (to_safeRunEffOomInvOr h).to_safeRunEffOomOr
+
+theorem to_safeRunOomInvOrMon {State Eff : Type}
+    {statusOf : State → ExecStatus} {osOf : State → LinuxOsState}
+    {stepRel : State → State → Prop} {stepEffects : State → State → List Eff}
+    {monReady : State → Bool → Prop} {monNext : State → State → Bool → Bool}
+    {onExit : ProcessOutcome → Prop} {onOomStop : Bool → State → Prop}
+    {onOom : State → Prop} {mon : Bool} {eff : List Eff} {s : State}
+    (h : SafeRunEffOomInvOrMonCore statusOf osOf stepRel stepEffects monReady monNext
+      (fun out _ => onExit out) onOomStop onOom mon eff s) :
+    SafeRunOomInvOrMonCore statusOf osOf stepRel monReady monNext onExit onOomStop onOom mon s := by
+  induction h with
+  | exited hst hout => exact .exited hst hout
+  | signaled hst hout => exact .signaled hst hout
+  | oom hst hoom => exact .oom hst hoom
+  | stop hrun hstop => exact .stop hrun hstop
+  | step hrun hmon hprog _ ih => exact .step hrun hmon hprog ih
+
+theorem of_safeRunOomInvOrMon {State Eff : Type}
+    {statusOf : State → ExecStatus} {osOf : State → LinuxOsState}
+    {stepRel : State → State → Prop} {stepEffects : State → State → List Eff}
+    {monReady : State → Bool → Prop} {monNext : State → State → Bool → Bool}
+    {onExit : ProcessOutcome → Prop} {onOomStop : Bool → State → Prop}
+    {onOom : State → Prop} {mon : Bool} {s : State}
+    (h : SafeRunOomInvOrMonCore statusOf osOf stepRel monReady monNext onExit onOomStop onOom mon s)
+    (eff : List Eff) :
+    SafeRunEffOomInvOrMonCore statusOf osOf stepRel stepEffects monReady monNext
+      (fun out _ => onExit out) onOomStop onOom mon eff s := by
+  induction h generalizing eff with
+  | exited hst hout => exact .exited hst hout
+  | signaled hst hout => exact .signaled hst hout
+  | oom hst hoom => exact .oom hst hoom
+  | stop hrun hstop => exact .stop hrun hstop
+  | step hrun hmon hprog _ ih => exact .step hrun hmon hprog fun s' hs' => ih s' hs' _
+
+end SafeRunEffOomInvOrMonCore
+
 /-- Reflexive-transitive closure of `stepRel` accumulating per-step effects. -/
 inductive StepsTraceRelCore {State Eff : Type} (stepRel : State → State → Prop)
     (stepEffects : State → State → List Eff) : State → State → List Eff → Prop where
@@ -542,15 +920,6 @@ def PartialOomRunEffCore {State Eff : Type}
     statusOf sf = .OutOfMemory ∨
     (statusOf sf = .Running ∧ ∃ sf', stepRel sf sf')
 
-/-- Relaxed traced stop predicate for OOM-partial mode. -/
-def oomRelaxStopEffCore {State Eff : Type}
-    (statusOf : State → ExecStatus) (osOf : State → LinuxOsState)
-    (stepRel : State → State → Prop) (stepEffects : State → State → List Eff)
-    (onExit : ProcessOutcome → List Eff → Prop) (onStop : List State → State → Prop) :
-    List State → List Eff → State → Prop :=
-  fun tr eff u =>
-    onStop tr u ∨ PartialOomRunEffCore statusOf osOf stepRel stepEffects onExit eff u
-
 /-- OOM-tolerant traced safety witness parameterized by an explicit history-and-effect stop
     predicate `onStop` (mirroring `SafeRunTraceOomCore`). -/
 inductive SafeRunTraceEffOomCore {State Eff : Type}
@@ -581,6 +950,26 @@ inductive SafeRunTraceEffOomCore {State Eff : Type}
           (tr ++ [s']) (eff ++ stepEffects s s') s') :
       SafeRunTraceEffOomCore statusOf osOf stepRel stepEffects onExit onStop tr eff s
 
+/-- Trace-relative OOM-tolerant traced partial safety: for every finite horizon `H`,
+    `SafeRunTraceEffOomCore` holds with exit postcondition `onExit` and stop predicate
+    `addHorizonCore onStop (some H)`. -/
+def PartialOomRunEffRelCore {State Eff : Type}
+    (statusOf : State → ExecStatus) (osOf : State → LinuxOsState)
+    (stepRel : State → State → Prop) (stepEffects : State → State → List Eff)
+    (onExit : ProcessOutcome → List Eff → Prop) (onStop : List State → State → Prop)
+    (tr : List State) (eff : List Eff) (s : State) : Prop :=
+  ∀ H : Nat, SafeRunTraceEffOomCore statusOf osOf stepRel stepEffects onExit
+    (fun tr' _ u => addHorizonCore onStop (some H) tr' u) tr eff s
+
+/-- Relaxed traced stop predicate for OOM-partial mode. -/
+def oomRelaxStopEffCore {State Eff : Type}
+    (statusOf : State → ExecStatus) (osOf : State → LinuxOsState)
+    (stepRel : State → State → Prop) (stepEffects : State → State → List Eff)
+    (onExit : ProcessOutcome → List Eff → Prop) (onStop : List State → State → Prop) :
+    List State → List Eff → State → Prop :=
+  fun tr eff u =>
+    onStop tr u ∨ PartialOomRunEffRelCore statusOf osOf stepRel stepEffects onExit onStop tr eff u
+
 namespace SafeRunTraceEffOomCore
 
 theorem mono {State Eff : Type}
@@ -600,6 +989,36 @@ theorem mono {State Eff : Type}
   | stop hrun hstop => exact .stop hrun (hstopImp _ _ _ hstop)
   | step hrun hprog _ ih => exact .step hrun hprog ih
 
+theorem to_safeRunTraceOom_plain {State Eff : Type}
+    {statusOf : State → ExecStatus} {osOf : State → LinuxOsState}
+    {stepRel : State → State → Prop} {stepEffects : State → State → List Eff}
+    {onExit : ProcessOutcome → Prop} {onStop : List State → State → Prop}
+    {tr : List State} {eff : List Eff} {s : State}
+    (h : SafeRunTraceEffOomCore statusOf osOf stepRel stepEffects (fun out _ => onExit out)
+      (fun tr' _ u => onStop tr' u) tr eff s) :
+    SafeRunTraceOomCore statusOf osOf stepRel onExit onStop tr s := by
+  induction h with
+  | exited hst hout => exact .exited hst hout
+  | signaled hst hout => exact .signaled hst hout
+  | oom hst => exact .oom hst
+  | stop hrun hstop => exact .stop hrun hstop
+  | step hrun hprog _ ih => exact .step hrun hprog ih
+
+theorem of_safeRunTraceOom_plain {State Eff : Type}
+    {statusOf : State → ExecStatus} {osOf : State → LinuxOsState}
+    {stepRel : State → State → Prop} {stepEffects : State → State → List Eff}
+    {onExit : ProcessOutcome → Prop} {onStop : List State → State → Prop}
+    {tr : List State} {s : State}
+    (h : SafeRunTraceOomCore statusOf osOf stepRel onExit onStop tr s) (eff : List Eff) :
+    SafeRunTraceEffOomCore statusOf osOf stepRel stepEffects (fun out _ => onExit out)
+      (fun tr' _ u => onStop tr' u) tr eff s := by
+  induction h generalizing eff with
+  | exited hst hout => exact .exited hst hout
+  | signaled hst hout => exact .signaled hst hout
+  | oom hst => exact .oom hst
+  | stop hrun hstop => exact .stop hrun hstop
+  | step hrun hprog _ ih => exact .step hrun hprog fun s' hs' => ih s' hs' _
+
 theorem to_safeRunTraceOom {State Eff : Type}
     {statusOf : State → ExecStatus} {osOf : State → LinuxOsState}
     {stepRel : State → State → Prop} {stepEffects : State → State → List Eff}
@@ -618,9 +1037,7 @@ theorem to_safeRunTraceOom {State Eff : Type}
     refine .stop hrun ?_
     rcases hstop with hst | hpart
     · exact Or.inl hst
-    · refine Or.inr fun sf hsteps => ?_
-      obtain ⟨effTr, htr⟩ := stepsRelCore_to_stepsTraceRelCore stepEffects hsteps
-      exact hpart sf effTr htr
+    · exact Or.inr fun H => to_safeRunTraceOom_plain (hpart H)
   | step hrun hprog _ ih => exact .step hrun hprog ih
 
 theorem of_safeRunTraceOom {State Eff : Type}
@@ -641,10 +1058,181 @@ theorem of_safeRunTraceOom {State Eff : Type}
     refine .stop hrun ?_
     rcases hstop with hst | hpart
     · exact Or.inl hst
-    · exact Or.inr fun sf _ htr => hpart sf (stepsTraceRelCore_to_stepsRelCore htr)
+    · exact Or.inr fun H => of_safeRunTraceOom_plain (hpart H) eff
   | step hrun hprog _ ih => exact .step hrun hprog fun s' hs' => ih s' hs' _
 
 end SafeRunTraceEffOomCore
+
+/-- Exclusive-monitor-tracked OOM-tolerant traced safety witness parameterized by an explicit
+    monitor-and-history-and-effect stop predicate `onStop`. -/
+inductive SafeRunTraceEffOomMonCore {State Eff : Type}
+    (statusOf : State → ExecStatus) (osOf : State → LinuxOsState)
+    (stepRel : State → State → Prop) (stepEffects : State → State → List Eff)
+    (monReady : State → Bool → Prop) (monNext : State → State → Bool → Bool)
+    (onExit : ProcessOutcome → List Eff → Prop)
+    (onStop : Bool → List State → List Eff → State → Prop) :
+    Bool → List State → List Eff → State → Prop where
+  | exited {mon : Bool} {tr : List State} {eff : List Eff} {s : State} {code : BitVec 64}
+      (hst : statusOf s = .Exited code)
+      (hout : onExit (ProcessOutcome.ofOsState code (osOf s)) eff) :
+      SafeRunTraceEffOomMonCore statusOf osOf stepRel stepEffects monReady monNext onExit onStop mon tr eff s
+  | signaled {mon : Bool} {tr : List State} {eff : List Eff} {s : State} {sig : BitVec 7}
+      (hst : statusOf s = .Signaled sig)
+      (hout : onExit (ProcessOutcome.ofOsSignal sig (osOf s)) eff) :
+      SafeRunTraceEffOomMonCore statusOf osOf stepRel stepEffects monReady monNext onExit onStop mon tr eff s
+  | oom {mon : Bool} {tr : List State} {eff : List Eff} {s : State}
+      (hst : statusOf s = .OutOfMemory) :
+      SafeRunTraceEffOomMonCore statusOf osOf stepRel stepEffects monReady monNext onExit onStop mon tr eff s
+  | stop {mon : Bool} {tr : List State} {eff : List Eff} {s : State}
+      (hrun : statusOf s = .Running)
+      (hstop : onStop mon tr eff s) :
+      SafeRunTraceEffOomMonCore statusOf osOf stepRel stepEffects monReady monNext onExit onStop mon tr eff s
+  | step {mon : Bool} {tr : List State} {eff : List Eff} {s : State}
+      (hrun : statusOf s = .Running)
+      (hmon : monReady s mon)
+      (hprog : ∃ s', stepRel s s')
+      (hnext : ∀ s', stepRel s s' →
+        SafeRunTraceEffOomMonCore statusOf osOf stepRel stepEffects monReady monNext onExit onStop
+          (monNext s s' mon) (tr ++ [s']) (eff ++ stepEffects s s') s') :
+      SafeRunTraceEffOomMonCore statusOf osOf stepRel stepEffects monReady monNext onExit onStop mon tr eff s
+
+/-- Exclusive-monitor-tracked OOM-tolerant traced partial safety relative to `onStop`. -/
+def PartialOomRunEffMonCore {State Eff : Type}
+    (statusOf : State → ExecStatus) (osOf : State → LinuxOsState)
+    (stepRel : State → State → Prop) (stepEffects : State → State → List Eff)
+    (monReady : State → Bool → Prop) (monNext : State → State → Bool → Bool)
+    (onExit : ProcessOutcome → List Eff → Prop) (onStop : StopPredMonCore State)
+    (mon : Bool) (tr : List State) (eff : List Eff) (s : State) : Prop :=
+  ∀ H : Nat, SafeRunTraceEffOomMonCore statusOf osOf stepRel stepEffects monReady monNext
+    onExit (fun m tr' _ u => addHorizonMonCore onStop (some H) m tr' u) mon tr eff s
+
+/-- Exclusive-monitor-tracked relaxed traced stop predicate for OOM-partial mode. -/
+def oomRelaxStopEffMonCore {State Eff : Type}
+    (statusOf : State → ExecStatus) (osOf : State → LinuxOsState)
+    (stepRel : State → State → Prop) (stepEffects : State → State → List Eff)
+    (monReady : State → Bool → Prop) (monNext : State → State → Bool → Bool)
+    (onExit : ProcessOutcome → List Eff → Prop) (onStop : StopPredMonCore State) :
+    Bool → List State → List Eff → State → Prop :=
+  fun mon tr eff u =>
+    onStop mon tr u ∨
+    PartialOomRunEffMonCore statusOf osOf stepRel stepEffects monReady monNext onExit onStop mon tr eff u
+
+namespace SafeRunTraceEffOomMonCore
+
+theorem mono {State Eff : Type}
+    {statusOf : State → ExecStatus} {osOf : State → LinuxOsState}
+    {stepRel : State → State → Prop} {stepEffects : State → State → List Eff}
+    {monReady : State → Bool → Prop} {monNext : State → State → Bool → Bool}
+    {onExit1 onExit2 : ProcessOutcome → List Eff → Prop}
+    {onStop1 onStop2 : Bool → List State → List Eff → State → Prop}
+    (himp : ∀ out tr, onExit1 out tr → onExit2 out tr)
+    (hstopImp : ∀ mon tr eff u, onStop1 mon tr eff u → onStop2 mon tr eff u)
+    {mon : Bool} {tr : List State} {eff : List Eff} {s : State}
+    (h : SafeRunTraceEffOomMonCore statusOf osOf stepRel stepEffects monReady monNext onExit1 onStop1 mon tr eff s) :
+    SafeRunTraceEffOomMonCore statusOf osOf stepRel stepEffects monReady monNext onExit2 onStop2 mon tr eff s := by
+  induction h with
+  | exited hst hout => exact .exited hst (himp _ _ hout)
+  | signaled hst hout => exact .signaled hst (himp _ _ hout)
+  | oom hst => exact .oom hst
+  | stop hrun hstop => exact .stop hrun (hstopImp _ _ _ _ hstop)
+  | step hrun hmon hprog _ ih => exact .step hrun hmon hprog ih
+
+theorem to_safeRunTraceEffOom {State Eff : Type}
+    {statusOf : State → ExecStatus} {osOf : State → LinuxOsState}
+    {stepRel : State → State → Prop} {stepEffects : State → State → List Eff}
+    {monReady : State → Bool → Prop} {monNext : State → State → Bool → Bool}
+    {onExit : ProcessOutcome → List Eff → Prop} {onStop : List State → List Eff → State → Prop}
+    {mon : Bool} {tr : List State} {eff : List Eff} {s : State}
+    (h : SafeRunTraceEffOomMonCore statusOf osOf stepRel stepEffects monReady monNext onExit
+      (fun _ => onStop) mon tr eff s) :
+    SafeRunTraceEffOomCore statusOf osOf stepRel stepEffects onExit onStop tr eff s := by
+  induction h with
+  | exited hst hout => exact .exited hst hout
+  | signaled hst hout => exact .signaled hst hout
+  | oom hst => exact .oom hst
+  | stop hrun hstop => exact .stop hrun hstop
+  | step hrun _ hprog _ ih => exact .step hrun hprog ih
+
+theorem to_safeRunTraceOomMon_plain {State Eff : Type}
+    {statusOf : State → ExecStatus} {osOf : State → LinuxOsState}
+    {stepRel : State → State → Prop} {stepEffects : State → State → List Eff}
+    {monReady : State → Bool → Prop} {monNext : State → State → Bool → Bool}
+    {onExit : ProcessOutcome → Prop} {onStop : StopPredMonCore State}
+    {mon : Bool} {tr : List State} {eff : List Eff} {s : State}
+    (h : SafeRunTraceEffOomMonCore statusOf osOf stepRel stepEffects monReady monNext
+      (fun out _ => onExit out) (fun m tr' _ u => onStop m tr' u) mon tr eff s) :
+    SafeRunTraceOomMonCore statusOf osOf stepRel monReady monNext onExit onStop mon tr s := by
+  induction h with
+  | exited hst hout => exact .exited hst hout
+  | signaled hst hout => exact .signaled hst hout
+  | oom hst => exact .oom hst
+  | stop hrun hstop => exact .stop hrun hstop
+  | step hrun hmon hprog _ ih => exact .step hrun hmon hprog ih
+
+theorem of_safeRunTraceOomMon_plain {State Eff : Type}
+    {statusOf : State → ExecStatus} {osOf : State → LinuxOsState}
+    {stepRel : State → State → Prop} {stepEffects : State → State → List Eff}
+    {monReady : State → Bool → Prop} {monNext : State → State → Bool → Bool}
+    {onExit : ProcessOutcome → Prop} {onStop : StopPredMonCore State}
+    {mon : Bool} {tr : List State} {s : State}
+    (h : SafeRunTraceOomMonCore statusOf osOf stepRel monReady monNext onExit onStop mon tr s)
+    (eff : List Eff) :
+    SafeRunTraceEffOomMonCore statusOf osOf stepRel stepEffects monReady monNext
+      (fun out _ => onExit out) (fun m tr' _ u => onStop m tr' u) mon tr eff s := by
+  induction h generalizing eff with
+  | exited hst hout => exact .exited hst hout
+  | signaled hst hout => exact .signaled hst hout
+  | oom hst => exact .oom hst
+  | stop hrun hstop => exact .stop hrun hstop
+  | step hrun hmon hprog _ ih => exact .step hrun hmon hprog fun s' hs' => ih s' hs' _
+
+theorem to_safeRunTraceOomMon {State Eff : Type}
+    {statusOf : State → ExecStatus} {osOf : State → LinuxOsState}
+    {stepRel : State → State → Prop} {stepEffects : State → State → List Eff}
+    {monReady : State → Bool → Prop} {monNext : State → State → Bool → Bool}
+    {onExit : ProcessOutcome → Prop} {onStop : StopPredMonCore State}
+    {mon : Bool} {tr : List State} {eff : List Eff} {s : State}
+    (h : SafeRunTraceEffOomMonCore statusOf osOf stepRel stepEffects monReady monNext
+      (fun out _ => onExit out)
+      (oomRelaxStopEffMonCore statusOf osOf stepRel stepEffects monReady monNext (fun out _ => onExit out) onStop)
+      mon tr eff s) :
+    SafeRunTraceOomMonCore statusOf osOf stepRel monReady monNext onExit
+      (oomRelaxStopMonCore statusOf osOf stepRel monReady monNext onExit onStop) mon tr s := by
+  induction h with
+  | exited hst hout => exact .exited hst hout
+  | signaled hst hout => exact .signaled hst hout
+  | oom hst => exact .oom hst
+  | stop hrun hstop =>
+    refine .stop hrun ?_
+    rcases hstop with hst | hpart
+    · exact Or.inl hst
+    · exact Or.inr fun H => to_safeRunTraceOomMon_plain (hpart H)
+  | step hrun hmon hprog _ ih => exact .step hrun hmon hprog ih
+
+theorem of_safeRunTraceOomMon {State Eff : Type}
+    {statusOf : State → ExecStatus} {osOf : State → LinuxOsState}
+    {stepRel : State → State → Prop} {stepEffects : State → State → List Eff}
+    {monReady : State → Bool → Prop} {monNext : State → State → Bool → Bool}
+    {onExit : ProcessOutcome → Prop} {onStop : StopPredMonCore State}
+    {mon : Bool} {tr : List State} {s : State}
+    (h : SafeRunTraceOomMonCore statusOf osOf stepRel monReady monNext onExit
+      (oomRelaxStopMonCore statusOf osOf stepRel monReady monNext onExit onStop) mon tr s) (eff : List Eff) :
+    SafeRunTraceEffOomMonCore statusOf osOf stepRel stepEffects monReady monNext
+      (fun out _ => onExit out)
+      (oomRelaxStopEffMonCore statusOf osOf stepRel stepEffects monReady monNext (fun out _ => onExit out) onStop)
+      mon tr eff s := by
+  induction h generalizing eff with
+  | exited hst hout => exact .exited hst hout
+  | signaled hst hout => exact .signaled hst hout
+  | oom hst => exact .oom hst
+  | stop hrun hstop =>
+    refine .stop hrun ?_
+    rcases hstop with hst | hpart
+    · exact Or.inl hst
+    · exact Or.inr fun H => of_safeRunTraceOomMon_plain (hpart H) eff
+  | step hrun hmon hprog _ ih => exact .step hrun hmon hprog fun s' hs' => ih s' hs' _
+
+end SafeRunTraceEffOomMonCore
 
 /-! ## 2. Traced Execution Anchor `ExecAtEffRawCore`, `EffFragStepCore`, & Generic Step Rule -/
 
@@ -654,6 +1242,8 @@ structure LinuxEffArch (State Regs DivW : Type) where
   view : LinuxCpuView State Regs
   statePc : State → BitVec 64
   stateDit : State → Bool
+  exclMonReady : State → Bool → Prop := fun _ _ => True
+  exclMonNext : State → State → Bool → Bool := fun _ _ m => m
   stepRel : State → State → Prop
   stepEffects : State → State → List (AsmCore.Effect DivW)
 
@@ -697,54 +1287,61 @@ theorem traceEffectsCore_concat {State Eff : Type}
         traceEffectsCore stepEffects (s :: tr2)
     rw [ih, List.append_assoc]
 
-/-- Strict (budgeted, `oom := False`) traced continuation-passing execution anchor at `pc`. -/
+/-- Strict (budgeted, `oom := False`) traced continuation-passing execution anchor at `pc`,
+    tracking both state-trace synchronization (`synced : Bool`) and the single-thread exclusive
+    monitor flag (`mon : Bool`) through `A.exclMonReady` / `A.exclMonNext`. -/
 @[expose] def ExecAtEffStrictRawCore {State Regs DivW : Type}
     (A : LinuxEffArch State Regs DivW)
     (onExit : ProcessOutcome → List (AsmCore.Effect DivW) → Prop) (pc : BitVec 64) :
     Iris.UPred (WorldURCore A.view DivW) :=
-  iprop(∀ (box : DiscreteVal (StopPredCore State)) (horizon : Option Nat) (tr : List State)
-      (eff : List (AsmCore.Effect DivW)) (memCap : Option Nat) (synced : Bool) (s : State),
+  iprop(∀ (box : DiscreteVal (StopPredMonCore State)) (horizon : Option Nat) (tr : List State)
+      (eff : List (AsmCore.Effect DivW)) (memCap : Option Nat) (synced : Bool) (mon : Bool)
+      (s : State),
     ⌜A.view.stateStatus s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s ∧
       (synced = true → eff = traceEffectsCore A.stepEffects tr)⌝ -∗
-    (StateInterpCore A.view DivW s ∗
-      StopTraceEffInterpCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon synced) -∗
-    |==> ⌜SafeRunTraceEffCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
-      onExit (addHorizonCore box.val horizon) tr eff s⌝)
+    (StateInterpMonCore A.view DivW mon s ∗
+      StopTraceEffInterpMonCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon synced) -∗
+    |==> ⌜SafeRunTraceEffMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+      A.exclMonReady A.exclMonNext onExit (addHorizonMonCore box.val horizon) mon tr eff s⌝)
 
 /-- OOM-tolerant (`oom := True`) traced continuation-passing execution anchor at `pc`,
-    preserving a framed data-memory map `dmBox.val` prior to any `.OutOfMemory` transition. -/
+    tracking the single-thread exclusive monitor flag `mon : Bool` through
+    `A.exclMonReady` / `A.exclMonNext` and preserving a framed data-memory map `dmBox.val`
+    prior to any `.OutOfMemory` transition. -/
 @[expose] def ExecAtEffOomRawCore {State Regs DivW : Type}
     (A : LinuxEffArch State Regs DivW)
     (onExit : ProcessOutcome → List (AsmCore.Effect DivW) → Prop) (pc : BitVec 64) :
     Iris.UPred (WorldURCore A.view DivW) :=
-  iprop(∀ (oomBox : DiscreteVal (State → Prop))
+  iprop(∀ (oomBox : DiscreteVal (Bool → State → Prop))
       (dmBox : DiscreteVal (BitVec 64 → Option DataCellUR))
       (eff : List (AsmCore.Effect DivW))
-      (memCap : Option Nat) (s : State),
+      (memCap : Option Nat) (mon : Bool) (s : State),
     ⌜A.view.stateStatus s = .Running ∧ A.statePc s = pc⌝ -∗
-    (StateInterpOomCore A.view DivW true s ∗
-      (StopTraceEffInterpOomCore A.view DivW oomBox.val true eff (A.stateDit s) memCap dmBox.val ∗
+    (StateInterpOomMonCore A.view DivW true mon s ∗
+      (StopTraceEffInterpOomMonCore A.view DivW oomBox.val true eff (A.stateDit s) memCap dmBox.val ∗
         ownFragCore A.view DivW (fragDataMemCore dmBox.val))) -∗
-    |==> ⌜SafeRunEffOomInvOrCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
-      onExit oomBox.val (fun s_pre => DataMemRel (A.view.stateMem s_pre) dmBox.val) eff s⌝)
+    |==> ⌜SafeRunEffOomInvOrMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+      A.exclMonReady A.exclMonNext onExit oomBox.val
+      (fun s_pre => DataMemRel (A.view.stateMem s_pre) dmBox.val) mon eff s⌝)
 
 /-- OOM-tolerant trace-stop traced continuation-passing execution anchor at `pc`: combines
-    `StateInterpOomCore true` with `StopTraceEffInterpCore` so `oomAllowed` and
-    `stopAllowed` can be used simultaneously. -/
+    `StateInterpOomMonCore true mon` with `StopTraceEffInterpMonCore` so `oomAllowed` and
+    `stopAllowed` can be used simultaneously while tracking `mon : Bool`. -/
 @[expose] def ExecAtEffOomPartialRawCore {State Regs DivW : Type}
     (A : LinuxEffArch State Regs DivW)
     (onExit : ProcessOutcome → List (AsmCore.Effect DivW) → Prop) (pc : BitVec 64) :
     Iris.UPred (WorldURCore A.view DivW) :=
-  iprop(∀ (box : DiscreteVal (StopPredCore State)) (horizon : Option Nat) (tr : List State)
-      (eff : List (AsmCore.Effect DivW)) (memCap : Option Nat) (s : State),
+  iprop(∀ (box : DiscreteVal (StopPredMonCore State)) (horizon : Option Nat) (tr : List State)
+      (eff : List (AsmCore.Effect DivW)) (memCap : Option Nat) (mon : Bool) (s : State),
     ⌜A.view.stateStatus s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s⌝ -∗
-    (StateInterpOomCore A.view DivW true s ∗
-      StopTraceEffInterpCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon) -∗
-    |==> ⌜SafeRunTraceEffOomCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
-      onExit
-      (oomRelaxStopEffCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects onExit
-        (addHorizonCore box.val horizon))
-      tr eff s⌝)
+    (StateInterpOomMonCore A.view DivW true mon s ∗
+      StopTraceEffInterpMonCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon) -∗
+    |==> ⌜SafeRunTraceEffOomMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+      A.exclMonReady A.exclMonNext onExit
+      (oomRelaxStopEffMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+        A.exclMonReady A.exclMonNext onExit
+        (addHorizonMonCore box.val horizon))
+      mon tr eff s⌝)
 
 /-- Continuation-passing traced execution anchor at `pc` in `UPred (WorldURCore A.view DivW)`:
     conjunction of the strict budgeted anchor, the OOM-tolerant total anchor, and the
@@ -771,33 +1368,35 @@ theorem bupd_execAtEffRawCore {State Regs DivW : Type} (A : LinuxEffArch State R
     refine Iris.BI.forall_intro fun eff => ?_
     refine Iris.BI.forall_intro fun memCap => ?_
     refine Iris.BI.forall_intro fun synced => ?_
+    refine Iris.BI.forall_intro fun mon => ?_
     refine Iris.BI.forall_intro fun s => ?_
     apply Iris.BI.wand_intro
     apply Iris.BI.wand_intro
     have h1 :
         iprop(((|==> Body) ∗ ⌜A.view.stateStatus s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s ∧
             (synced = true → eff = traceEffectsCore A.stepEffects tr)⌝) ∗
-          (StateInterpCore A.view DivW s ∗
-            StopTraceEffInterpCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon synced)) ⊢
+          (StateInterpMonCore A.view DivW mon s ∗
+            StopTraceEffInterpMonCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon synced)) ⊢
         iprop(|==> ((Body ∗ ⌜A.view.stateStatus s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s ∧
             (synced = true → eff = traceEffectsCore A.stepEffects tr)⌝) ∗
-          (StateInterpCore A.view DivW s ∗
-            StopTraceEffInterpCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon synced))) :=
+          (StateInterpMonCore A.view DivW mon s ∗
+            StopTraceEffInterpMonCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon synced))) :=
       (Iris.BI.sep_mono Iris.BIUpdate.frame_right .rfl).trans Iris.BIUpdate.frame_right
     refine h1.trans ?_
     refine (Iris.BIUpdate.mono ?_).trans Iris.BIUpdate.trans
     have hb : Body ⊢ iprop(⌜A.view.stateStatus s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s ∧
           (synced = true → eff = traceEffectsCore A.stepEffects tr)⌝ -∗
-        (StateInterpCore A.view DivW s ∗
-          StopTraceEffInterpCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon synced) -∗
-        |==> ⌜SafeRunTraceEffCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
-          onExit (addHorizonCore box.val horizon) tr eff s⌝) := by
+        (StateInterpMonCore A.view DivW mon s ∗
+          StopTraceEffInterpMonCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon synced) -∗
+        |==> ⌜SafeRunTraceEffMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+          A.exclMonReady A.exclMonNext onExit (addHorizonMonCore box.val horizon) mon tr eff s⌝) := by
       dsimp only [Body]
       refine Iris.BI.and_elim_l.trans ?_
       unfold ExecAtEffStrictRawCore
-      exact ((((((Iris.BI.forall_elim box).trans (Iris.BI.forall_elim horizon)).trans
+      exact (((((((Iris.BI.forall_elim box).trans (Iris.BI.forall_elim horizon)).trans
         (Iris.BI.forall_elim tr)).trans (Iris.BI.forall_elim eff)).trans
-        (Iris.BI.forall_elim memCap)).trans (Iris.BI.forall_elim synced)).trans (Iris.BI.forall_elim s)
+        (Iris.BI.forall_elim memCap)).trans (Iris.BI.forall_elim synced)).trans
+        (Iris.BI.forall_elim mon)).trans (Iris.BI.forall_elim s)
     refine (Iris.BI.sep_mono (Iris.BI.sep_mono hb .rfl) .rfl).trans ?_
     exact (Iris.BI.sep_mono (Iris.BI.wand_elim .rfl) .rfl).trans (Iris.BI.wand_elim .rfl)
   · apply Iris.BI.and_intro
@@ -806,12 +1405,13 @@ theorem bupd_execAtEffRawCore {State Regs DivW : Type} (A : LinuxEffArch State R
       refine Iris.BI.forall_intro fun dmBox => ?_
       refine Iris.BI.forall_intro fun eff => ?_
       refine Iris.BI.forall_intro fun memCap => ?_
+      refine Iris.BI.forall_intro fun mon => ?_
       refine Iris.BI.forall_intro fun s => ?_
       apply Iris.BI.wand_intro
       apply Iris.BI.wand_intro
       let SInterp : Iris.UPred (WorldURCore A.view DivW) :=
-        iprop(StateInterpOomCore A.view DivW true s ∗
-          (StopTraceEffInterpOomCore A.view DivW oomBox.val true eff (A.stateDit s) memCap dmBox.val ∗
+        iprop(StateInterpOomMonCore A.view DivW true mon s ∗
+          (StopTraceEffInterpOomMonCore A.view DivW oomBox.val true eff (A.stateDit s) memCap dmBox.val ∗
             ownFragCore A.view DivW (fragDataMemCore dmBox.val)))
       have h1 :
           iprop(((|==> Body) ∗ ⌜A.view.stateStatus s = .Running ∧ A.statePc s = pc⌝) ∗ SInterp) ⊢
@@ -821,13 +1421,15 @@ theorem bupd_execAtEffRawCore {State Regs DivW : Type} (A : LinuxEffArch State R
       refine (Iris.BIUpdate.mono ?_).trans Iris.BIUpdate.trans
       have hb : Body ⊢ iprop(⌜A.view.stateStatus s = .Running ∧ A.statePc s = pc⌝ -∗
           SInterp -∗
-          |==> ⌜SafeRunEffOomInvOrCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
-            onExit oomBox.val (fun s_pre => DataMemRel (A.view.stateMem s_pre) dmBox.val) eff s⌝) := by
+          |==> ⌜SafeRunEffOomInvOrMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+            A.exclMonReady A.exclMonNext onExit oomBox.val
+            (fun s_pre => DataMemRel (A.view.stateMem s_pre) dmBox.val) mon eff s⌝) := by
         dsimp only [Body]
         refine Iris.BI.and_elim_r.trans (Iris.BI.and_elim_l.trans ?_)
         unfold ExecAtEffOomRawCore
-        exact ((((Iris.BI.forall_elim oomBox).trans (Iris.BI.forall_elim dmBox)).trans
-          (Iris.BI.forall_elim eff)).trans (Iris.BI.forall_elim memCap)).trans (Iris.BI.forall_elim s)
+        exact (((((Iris.BI.forall_elim oomBox).trans (Iris.BI.forall_elim dmBox)).trans
+          (Iris.BI.forall_elim eff)).trans (Iris.BI.forall_elim memCap)).trans
+          (Iris.BI.forall_elim mon)).trans (Iris.BI.forall_elim s)
       refine (Iris.BI.sep_mono (Iris.BI.sep_mono hb .rfl) .rfl).trans ?_
       exact (Iris.BI.sep_mono (Iris.BI.wand_elim .rfl) .rfl).trans (Iris.BI.wand_elim .rfl)
     · unfold ExecAtEffOomPartialRawCore
@@ -836,33 +1438,35 @@ theorem bupd_execAtEffRawCore {State Regs DivW : Type} (A : LinuxEffArch State R
       refine Iris.BI.forall_intro fun tr => ?_
       refine Iris.BI.forall_intro fun eff => ?_
       refine Iris.BI.forall_intro fun memCap => ?_
+      refine Iris.BI.forall_intro fun mon => ?_
       refine Iris.BI.forall_intro fun s => ?_
       apply Iris.BI.wand_intro
       apply Iris.BI.wand_intro
       have h1 :
           iprop(((|==> Body) ∗ ⌜A.view.stateStatus s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s⌝) ∗
-            (StateInterpOomCore A.view DivW true s ∗
-              StopTraceEffInterpCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon)) ⊢
+            (StateInterpOomMonCore A.view DivW true mon s ∗
+              StopTraceEffInterpMonCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon)) ⊢
           iprop(|==> ((Body ∗ ⌜A.view.stateStatus s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s⌝) ∗
-            (StateInterpOomCore A.view DivW true s ∗
-              StopTraceEffInterpCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon))) :=
+            (StateInterpOomMonCore A.view DivW true mon s ∗
+              StopTraceEffInterpMonCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon))) :=
         (Iris.BI.sep_mono Iris.BIUpdate.frame_right .rfl).trans Iris.BIUpdate.frame_right
       refine h1.trans ?_
       refine (Iris.BIUpdate.mono ?_).trans Iris.BIUpdate.trans
       have hb : Body ⊢ iprop(⌜A.view.stateStatus s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s⌝ -∗
-          (StateInterpOomCore A.view DivW true s ∗
-            StopTraceEffInterpCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon) -∗
-          |==> ⌜SafeRunTraceEffOomCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
-            onExit
-            (oomRelaxStopEffCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects onExit
-              (addHorizonCore box.val horizon))
-            tr eff s⌝) := by
+          (StateInterpOomMonCore A.view DivW true mon s ∗
+            StopTraceEffInterpMonCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon) -∗
+          |==> ⌜SafeRunTraceEffOomMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+            A.exclMonReady A.exclMonNext onExit
+            (oomRelaxStopEffMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+              A.exclMonReady A.exclMonNext onExit
+              (addHorizonMonCore box.val horizon))
+            mon tr eff s⌝) := by
         dsimp only [Body]
         refine Iris.BI.and_elim_r.trans (Iris.BI.and_elim_r.trans ?_)
         unfold ExecAtEffOomPartialRawCore
-        exact (((((Iris.BI.forall_elim box).trans (Iris.BI.forall_elim horizon)).trans
+        exact ((((((Iris.BI.forall_elim box).trans (Iris.BI.forall_elim horizon)).trans
           (Iris.BI.forall_elim tr)).trans (Iris.BI.forall_elim eff)).trans
-          (Iris.BI.forall_elim memCap)).trans (Iris.BI.forall_elim s)
+          (Iris.BI.forall_elim memCap)).trans (Iris.BI.forall_elim mon)).trans (Iris.BI.forall_elim s)
       refine (Iris.BI.sep_mono (Iris.BI.sep_mono hb .rfl) .rfl).trans ?_
       exact (Iris.BI.sep_mono (Iris.BI.wand_elim .rfl) .rfl).trans (Iris.BI.wand_elim .rfl)
 
@@ -881,118 +1485,122 @@ theorem execAtEffRawCore_mono {State Regs DivW : Type} (A : LinuxEffArch State R
     refine Iris.BI.forall_intro fun eff => ?_
     refine Iris.BI.forall_intro fun memCap => ?_
     refine Iris.BI.forall_intro fun synced => ?_
+    refine Iris.BI.forall_intro fun mon => ?_
     refine Iris.BI.forall_intro fun s => ?_
     apply Iris.BI.wand_intro
     apply Iris.BI.wand_intro
     have hb1 : Body1 ⊢ iprop(⌜A.view.stateStatus s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s ∧
           (synced = true → eff = traceEffectsCore A.stepEffects tr)⌝ -∗
-        (StateInterpCore A.view DivW s ∗
-          StopTraceEffInterpCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon synced) -∗
-        |==> ⌜SafeRunTraceEffCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
-          onExit1 (addHorizonCore box.val horizon) tr eff s⌝) := by
+        (StateInterpMonCore A.view DivW mon s ∗
+          StopTraceEffInterpMonCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon synced) -∗
+        |==> ⌜SafeRunTraceEffMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+          A.exclMonReady A.exclMonNext onExit1 (addHorizonMonCore box.val horizon) mon tr eff s⌝) := by
       dsimp only [Body1]
       refine Iris.BI.and_elim_l.trans ?_
       unfold ExecAtEffStrictRawCore
-      exact ((((((Iris.BI.forall_elim box).trans (Iris.BI.forall_elim horizon)).trans
+      exact (((((((Iris.BI.forall_elim box).trans (Iris.BI.forall_elim horizon)).trans
         (Iris.BI.forall_elim tr)).trans (Iris.BI.forall_elim eff)).trans
-        (Iris.BI.forall_elim memCap)).trans (Iris.BI.forall_elim synced)).trans (Iris.BI.forall_elim s)
+        (Iris.BI.forall_elim memCap)).trans (Iris.BI.forall_elim synced)).trans
+        (Iris.BI.forall_elim mon)).trans (Iris.BI.forall_elim s)
     have h1 :
         iprop((Body1 ∗ ⌜A.view.stateStatus s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s ∧
             (synced = true → eff = traceEffectsCore A.stepEffects tr)⌝) ∗
-          (StateInterpCore A.view DivW s ∗
-            StopTraceEffInterpCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon synced)) ⊢
-        iprop(|==> ⌜SafeRunTraceEffCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
-          onExit1 (addHorizonCore box.val horizon) tr eff s⌝) := by
+          (StateInterpMonCore A.view DivW mon s ∗
+            StopTraceEffInterpMonCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon synced)) ⊢
+        iprop(|==> ⌜SafeRunTraceEffMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+          A.exclMonReady A.exclMonNext onExit1 (addHorizonMonCore box.val horizon) mon tr eff s⌝) := by
       refine (Iris.BI.sep_mono (Iris.BI.sep_mono hb1 .rfl) .rfl).trans ?_
       exact (Iris.BI.sep_mono (Iris.BI.wand_elim .rfl) .rfl).trans (Iris.BI.wand_elim .rfl)
     refine h1.trans (Iris.BIUpdate.mono ?_)
-    exact Iris.BI.pure_mono (SafeRunTraceEffCore.mono himp)
+    exact Iris.BI.pure_mono (SafeRunTraceEffMonCore.mono_exit himp)
   · apply Iris.BI.and_intro
     · unfold ExecAtEffOomRawCore
       refine Iris.BI.forall_intro fun oomBox => ?_
       refine Iris.BI.forall_intro fun dmBox => ?_
       refine Iris.BI.forall_intro fun eff => ?_
       refine Iris.BI.forall_intro fun memCap => ?_
+      refine Iris.BI.forall_intro fun mon => ?_
       refine Iris.BI.forall_intro fun s => ?_
       apply Iris.BI.wand_intro
       apply Iris.BI.wand_intro
       let SInterp : Iris.UPred (WorldURCore A.view DivW) :=
-        iprop(StateInterpOomCore A.view DivW true s ∗
-          (StopTraceEffInterpOomCore A.view DivW oomBox.val true eff (A.stateDit s) memCap dmBox.val ∗
+        iprop(StateInterpOomMonCore A.view DivW true mon s ∗
+          (StopTraceEffInterpOomMonCore A.view DivW oomBox.val true eff (A.stateDit s) memCap dmBox.val ∗
             ownFragCore A.view DivW (fragDataMemCore dmBox.val)))
       have hb1 : Body1 ⊢ iprop(⌜A.view.stateStatus s = .Running ∧ A.statePc s = pc⌝ -∗
           SInterp -∗
-          |==> ⌜SafeRunEffOomInvOrCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
-            onExit1 oomBox.val (fun s_pre => DataMemRel (A.view.stateMem s_pre) dmBox.val) eff s⌝) := by
+          |==> ⌜SafeRunEffOomInvOrMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+            A.exclMonReady A.exclMonNext onExit1 oomBox.val
+            (fun s_pre => DataMemRel (A.view.stateMem s_pre) dmBox.val) mon eff s⌝) := by
         dsimp only [Body1]
         refine Iris.BI.and_elim_r.trans (Iris.BI.and_elim_l.trans ?_)
         unfold ExecAtEffOomRawCore
-        exact ((((Iris.BI.forall_elim oomBox).trans (Iris.BI.forall_elim dmBox)).trans
-          (Iris.BI.forall_elim eff)).trans (Iris.BI.forall_elim memCap)).trans (Iris.BI.forall_elim s)
+        exact (((((Iris.BI.forall_elim oomBox).trans (Iris.BI.forall_elim dmBox)).trans
+          (Iris.BI.forall_elim eff)).trans (Iris.BI.forall_elim memCap)).trans
+          (Iris.BI.forall_elim mon)).trans (Iris.BI.forall_elim s)
       have h1 :
           iprop((Body1 ∗ ⌜A.view.stateStatus s = .Running ∧ A.statePc s = pc⌝) ∗ SInterp) ⊢
-          iprop(|==> ⌜SafeRunEffOomInvOrCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
-            onExit1 oomBox.val (fun s_pre => DataMemRel (A.view.stateMem s_pre) dmBox.val) eff s⌝) := by
+          iprop(|==> ⌜SafeRunEffOomInvOrMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+            A.exclMonReady A.exclMonNext onExit1 oomBox.val
+            (fun s_pre => DataMemRel (A.view.stateMem s_pre) dmBox.val) mon eff s⌝) := by
         refine (Iris.BI.sep_mono (Iris.BI.sep_mono hb1 .rfl) .rfl).trans ?_
         exact (Iris.BI.sep_mono (Iris.BI.wand_elim .rfl) .rfl).trans (Iris.BI.wand_elim .rfl)
       refine h1.trans (Iris.BIUpdate.mono ?_)
-      exact Iris.BI.pure_mono (SafeRunEffOomInvOrCore.mono himp)
+      exact Iris.BI.pure_mono (SafeRunEffOomInvOrMonCore.mono_exit himp)
     · unfold ExecAtEffOomPartialRawCore
       refine Iris.BI.forall_intro fun box => ?_
       refine Iris.BI.forall_intro fun horizon => ?_
       refine Iris.BI.forall_intro fun tr => ?_
       refine Iris.BI.forall_intro fun eff => ?_
       refine Iris.BI.forall_intro fun memCap => ?_
+      refine Iris.BI.forall_intro fun mon => ?_
       refine Iris.BI.forall_intro fun s => ?_
       apply Iris.BI.wand_intro
       apply Iris.BI.wand_intro
       have hb1 : Body1 ⊢ iprop(⌜A.view.stateStatus s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s⌝ -∗
-          (StateInterpOomCore A.view DivW true s ∗
-            StopTraceEffInterpCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon) -∗
-          |==> ⌜SafeRunTraceEffOomCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
-            onExit1
-            (oomRelaxStopEffCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects onExit1
-              (addHorizonCore box.val horizon))
-            tr eff s⌝) := by
+          (StateInterpOomMonCore A.view DivW true mon s ∗
+            StopTraceEffInterpMonCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon) -∗
+          |==> ⌜SafeRunTraceEffOomMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+            A.exclMonReady A.exclMonNext onExit1
+            (oomRelaxStopEffMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+              A.exclMonReady A.exclMonNext onExit1
+              (addHorizonMonCore box.val horizon))
+            mon tr eff s⌝) := by
         dsimp only [Body1]
         refine Iris.BI.and_elim_r.trans (Iris.BI.and_elim_r.trans ?_)
         unfold ExecAtEffOomPartialRawCore
-        exact (((((Iris.BI.forall_elim box).trans (Iris.BI.forall_elim horizon)).trans
+        exact ((((((Iris.BI.forall_elim box).trans (Iris.BI.forall_elim horizon)).trans
           (Iris.BI.forall_elim tr)).trans (Iris.BI.forall_elim eff)).trans
-          (Iris.BI.forall_elim memCap)).trans (Iris.BI.forall_elim s)
+          (Iris.BI.forall_elim memCap)).trans (Iris.BI.forall_elim mon)).trans (Iris.BI.forall_elim s)
       have h1 :
           iprop((Body1 ∗ ⌜A.view.stateStatus s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s⌝) ∗
-            (StateInterpOomCore A.view DivW true s ∗
-              StopTraceEffInterpCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon)) ⊢
-          iprop(|==> ⌜SafeRunTraceEffOomCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
-            onExit1
-            (oomRelaxStopEffCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects onExit1
-              (addHorizonCore box.val horizon))
-            tr eff s⌝) := by
+            (StateInterpOomMonCore A.view DivW true mon s ∗
+              StopTraceEffInterpMonCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon)) ⊢
+          iprop(|==> ⌜SafeRunTraceEffOomMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+            A.exclMonReady A.exclMonNext onExit1
+            (oomRelaxStopEffMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+              A.exclMonReady A.exclMonNext onExit1
+              (addHorizonMonCore box.val horizon))
+            mon tr eff s⌝) := by
         refine (Iris.BI.sep_mono (Iris.BI.sep_mono hb1 .rfl) .rfl).trans ?_
         exact (Iris.BI.sep_mono (Iris.BI.wand_elim .rfl) .rfl).trans (Iris.BI.wand_elim .rfl)
       refine h1.trans (Iris.BIUpdate.mono ?_)
-      refine Iris.BI.pure_mono (SafeRunTraceEffOomCore.mono himp ?_)
-      intro tr' eff' u hst
+      refine Iris.BI.pure_mono (SafeRunTraceEffOomMonCore.mono himp ?_)
+      intro mon' tr' eff' u hst
       rcases hst with h1 | hpart
       · exact Or.inl h1
-      · refine Or.inr fun sf trE htrE => ?_
-        rcases hpart sf trE htrE with ⟨c, hc, ho⟩ | ⟨sg, hsg, ho⟩ | hoom | hrun
-        · exact Or.inl ⟨c, hc, himp _ _ ho⟩
-        · exact Or.inr (Or.inl ⟨sg, hsg, himp _ _ ho⟩)
-        · exact Or.inr (Or.inr (Or.inl hoom))
-        · exact Or.inr (Or.inr (Or.inr hrun))
+      · exact Or.inr fun H => (hpart H).mono himp fun _ _ _ _ h => h
 
-private theorem stateInterpOomCore_materialize_uninit {State Regs DivW : Type}
-    (V : LinuxCpuView State Regs) (allowOom : Bool) (s : State) (addr : BitVec 64) (len : Nat) :
-    iprop(StateInterpOomCore V DivW allowOom s ∗ ownFragCore V DivW (fragPtsToUninitCore addr len)) ⊢
-      |==> iprop(StateInterpOomCore V DivW allowOom s ∗
+private theorem stateInterpOomMonCore_materialize_uninit {State Regs DivW : Type}
+    (V : LinuxCpuView State Regs) (allowOom mon : Bool) (s : State) (addr : BitVec 64) (len : Nat) :
+    iprop(StateInterpOomMonCore V DivW allowOom mon s ∗ ownFragCore V DivW (fragPtsToUninitCore addr len)) ⊢
+      |==> iprop(StateInterpOomMonCore V DivW allowOom mon s ∗
         ownFragCore V DivW (fragPtsToCore addr (.own 1)
           (List.ofFn fun i : Fin len => (V.stateMem s).read8 (addr + BitVec.ofNat 64 i.val)))) := by
   let bs : List (BitVec 8) :=
     List.ofFn fun i : Fin len => (V.stateMem s).read8 (addr + BitVec.ofNat 64 i.val)
   have hbs_len : bs.length = len := List.length_ofFn
-  refine stateInterpOomCore_ownFragCore_bupd_update V DivW (allowOom := allowOom) fun bf hrel => ?_
+  refine stateInterpOomMonCore_ownFragCore_bupd_update V DivW (allowOom := allowOom) (mon := mon) fun bf hrel => ?_
   by_cases hlen : len ≤ 2 ^ 64
   · have hbs64 : bs.length ≤ 2 ^ 64 := by omega
     rcases hrel with ⟨hr_r, hr_tp, hr_d, hr_c, hr_a, hr_b, hr_p, hr_f, hr_fc,
@@ -1057,33 +1665,34 @@ theorem execAtEffRawCore_materialize_uninit {State Regs DivW : Type}
     refine Iris.BI.forall_intro fun eff => ?_
     refine Iris.BI.forall_intro fun memCap => ?_
     refine Iris.BI.forall_intro fun synced => ?_
+    refine Iris.BI.forall_intro fun mon => ?_
     refine Iris.BI.forall_intro fun s => ?_
     apply Iris.BI.wand_intro
     apply Iris.BI.wand_intro
     let bs : List (BitVec 8) :=
       List.ofFn fun i : Fin len => (A.view.stateMem s).read8 (addr + BitVec.ofNat 64 i.val)
     have hbs_len : bs.length = len := List.length_ofFn
-    have hupd0 := stateInterpOomCore_materialize_uninit (DivW := DivW) A.view false s addr len
+    have hupd0 := stateInterpOomMonCore_materialize_uninit (DivW := DivW) A.view false mon s addr len
     let SInterp : Iris.UPred (WorldURCore A.view DivW) :=
-      iprop(StateInterpCore A.view DivW s ∗
-        StopTraceEffInterpCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon synced)
+      iprop(StateInterpMonCore A.view DivW mon s ∗
+        StopTraceEffInterpMonCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon synced)
     have hupd :
         iprop(SInterp ∗ ownFragCore A.view DivW (fragPtsToUninitCore addr len)) ⊢
           |==> iprop(SInterp ∗ ownFragCore A.view DivW (fragPtsToCore addr (.own 1) bs)) := by
       dsimp only [SInterp]
       have hin :
-          iprop((StateInterpCore A.view DivW s ∗
-              StopTraceEffInterpCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon synced) ∗
+          iprop((StateInterpMonCore A.view DivW mon s ∗
+              StopTraceEffInterpMonCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon synced) ∗
             ownFragCore A.view DivW (fragPtsToUninitCore addr len)) ⊢
-          iprop((StateInterpCore A.view DivW s ∗ ownFragCore A.view DivW (fragPtsToUninitCore addr len)) ∗
-            StopTraceEffInterpCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon synced) :=
+          iprop((StateInterpMonCore A.view DivW mon s ∗ ownFragCore A.view DivW (fragPtsToUninitCore addr len)) ∗
+            StopTraceEffInterpMonCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon synced) :=
         Iris.BI.sep_assoc.mp.trans
           ((Iris.BI.sep_mono .rfl Iris.BI.sep_symm).trans Iris.BI.sep_assoc.mpr)
       have hout :
-          iprop((StateInterpCore A.view DivW s ∗ ownFragCore A.view DivW (fragPtsToCore addr (.own 1) bs)) ∗
-            StopTraceEffInterpCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon synced) ⊢
-          iprop((StateInterpCore A.view DivW s ∗
-              StopTraceEffInterpCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon synced) ∗
+          iprop((StateInterpMonCore A.view DivW mon s ∗ ownFragCore A.view DivW (fragPtsToCore addr (.own 1) bs)) ∗
+            StopTraceEffInterpMonCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon synced) ⊢
+          iprop((StateInterpMonCore A.view DivW mon s ∗
+              StopTraceEffInterpMonCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon synced) ∗
             ownFragCore A.view DivW (fragPtsToCore addr (.own 1) bs)) :=
         Iris.BI.sep_assoc.mp.trans
           ((Iris.BI.sep_mono .rfl Iris.BI.sep_symm).trans Iris.BI.sep_assoc.mpr)
@@ -1113,10 +1722,11 @@ theorem execAtEffRawCore_materialize_uninit {State Regs DivW : Type}
     refine (Iris.BIUpdate.mono (hpost.trans ?_)).trans Iris.BIUpdate.trans
     have hs := (h bs hbs_len).trans Iris.BI.and_elim_l
     unfold ExecAtEffStrictRawCore at hs
-    have hs1 := ((((((hs.trans (Iris.BI.forall_elim box)).trans
+    have hs1 := (((((((hs.trans (Iris.BI.forall_elim box)).trans
       (Iris.BI.forall_elim horizon)).trans (Iris.BI.forall_elim tr)).trans
       (Iris.BI.forall_elim eff)).trans (Iris.BI.forall_elim memCap)).trans
-      (Iris.BI.forall_elim synced)).trans (Iris.BI.forall_elim s)
+      (Iris.BI.forall_elim synced)).trans (Iris.BI.forall_elim mon)).trans
+      (Iris.BI.forall_elim s)
     exact (Iris.BI.sep_mono (Iris.BI.wand_elim hs1) .rfl).trans (Iris.BI.wand_elim .rfl)
   · apply Iris.BI.and_intro
     · unfold ExecAtEffOomRawCore
@@ -1124,33 +1734,34 @@ theorem execAtEffRawCore_materialize_uninit {State Regs DivW : Type}
       refine Iris.BI.forall_intro fun dmBox => ?_
       refine Iris.BI.forall_intro fun eff => ?_
       refine Iris.BI.forall_intro fun memCap => ?_
+      refine Iris.BI.forall_intro fun mon => ?_
       refine Iris.BI.forall_intro fun s => ?_
       apply Iris.BI.wand_intro
       apply Iris.BI.wand_intro
       let bs : List (BitVec 8) :=
         List.ofFn fun i : Fin len => (A.view.stateMem s).read8 (addr + BitVec.ofNat 64 i.val)
       have hbs_len : bs.length = len := List.length_ofFn
-      have hupd0 := stateInterpOomCore_materialize_uninit (DivW := DivW) A.view true s addr len
+      have hupd0 := stateInterpOomMonCore_materialize_uninit (DivW := DivW) A.view true mon s addr len
       let STDm : Iris.UPred (WorldURCore A.view DivW) :=
-        iprop(StopTraceEffInterpOomCore A.view DivW oomBox.val true eff (A.stateDit s) memCap dmBox.val ∗
+        iprop(StopTraceEffInterpOomMonCore A.view DivW oomBox.val true eff (A.stateDit s) memCap dmBox.val ∗
           ownFragCore A.view DivW (fragDataMemCore dmBox.val))
       let SInterp : Iris.UPred (WorldURCore A.view DivW) :=
-        iprop(StateInterpOomCore A.view DivW true s ∗ STDm)
+        iprop(StateInterpOomMonCore A.view DivW true mon s ∗ STDm)
       have hupd :
           iprop(SInterp ∗ ownFragCore A.view DivW (fragPtsToUninitCore addr len)) ⊢
             |==> iprop(SInterp ∗ ownFragCore A.view DivW (fragPtsToCore addr (.own 1) bs)) := by
         dsimp only [SInterp]
         have hin :
-            iprop((StateInterpOomCore A.view DivW true s ∗ STDm) ∗
+            iprop((StateInterpOomMonCore A.view DivW true mon s ∗ STDm) ∗
               ownFragCore A.view DivW (fragPtsToUninitCore addr len)) ⊢
-            iprop((StateInterpOomCore A.view DivW true s ∗ ownFragCore A.view DivW (fragPtsToUninitCore addr len)) ∗
+            iprop((StateInterpOomMonCore A.view DivW true mon s ∗ ownFragCore A.view DivW (fragPtsToUninitCore addr len)) ∗
               STDm) :=
           Iris.BI.sep_assoc.mp.trans
             ((Iris.BI.sep_mono .rfl Iris.BI.sep_symm).trans Iris.BI.sep_assoc.mpr)
         have hout :
-            iprop((StateInterpOomCore A.view DivW true s ∗ ownFragCore A.view DivW (fragPtsToCore addr (.own 1) bs)) ∗
+            iprop((StateInterpOomMonCore A.view DivW true mon s ∗ ownFragCore A.view DivW (fragPtsToCore addr (.own 1) bs)) ∗
               STDm) ⊢
-            iprop((StateInterpOomCore A.view DivW true s ∗ STDm) ∗
+            iprop((StateInterpOomMonCore A.view DivW true mon s ∗ STDm) ∗
               ownFragCore A.view DivW (fragPtsToCore addr (.own 1) bs)) :=
           Iris.BI.sep_assoc.mp.trans
             ((Iris.BI.sep_mono .rfl Iris.BI.sep_symm).trans Iris.BI.sep_assoc.mpr)
@@ -1177,8 +1788,9 @@ theorem execAtEffRawCore_materialize_uninit {State Regs DivW : Type}
       refine (Iris.BIUpdate.mono (hpost.trans ?_)).trans Iris.BIUpdate.trans
       have hs := (h bs hbs_len).trans (Iris.BI.and_elim_r.trans Iris.BI.and_elim_l)
       unfold ExecAtEffOomRawCore at hs
-      have hs1 := ((((hs.trans (Iris.BI.forall_elim oomBox)).trans (Iris.BI.forall_elim dmBox)).trans
-        (Iris.BI.forall_elim eff)).trans (Iris.BI.forall_elim memCap)).trans (Iris.BI.forall_elim s)
+      have hs1 := (((((hs.trans (Iris.BI.forall_elim oomBox)).trans (Iris.BI.forall_elim dmBox)).trans
+        (Iris.BI.forall_elim eff)).trans (Iris.BI.forall_elim memCap)).trans
+        (Iris.BI.forall_elim mon)).trans (Iris.BI.forall_elim s)
       exact (Iris.BI.sep_mono (Iris.BI.wand_elim hs1) .rfl).trans (Iris.BI.wand_elim .rfl)
     · unfold ExecAtEffOomPartialRawCore
       refine Iris.BI.forall_intro fun box => ?_
@@ -1186,33 +1798,34 @@ theorem execAtEffRawCore_materialize_uninit {State Regs DivW : Type}
       refine Iris.BI.forall_intro fun tr => ?_
       refine Iris.BI.forall_intro fun eff => ?_
       refine Iris.BI.forall_intro fun memCap => ?_
+      refine Iris.BI.forall_intro fun mon => ?_
       refine Iris.BI.forall_intro fun s => ?_
       apply Iris.BI.wand_intro
       apply Iris.BI.wand_intro
       let bs : List (BitVec 8) :=
         List.ofFn fun i : Fin len => (A.view.stateMem s).read8 (addr + BitVec.ofNat 64 i.val)
       have hbs_len : bs.length = len := List.length_ofFn
-      have hupd0 := stateInterpOomCore_materialize_uninit (DivW := DivW) A.view true s addr len
+      have hupd0 := stateInterpOomMonCore_materialize_uninit (DivW := DivW) A.view true mon s addr len
       let SInterp : Iris.UPred (WorldURCore A.view DivW) :=
-        iprop(StateInterpOomCore A.view DivW true s ∗
-          StopTraceEffInterpCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon)
+        iprop(StateInterpOomMonCore A.view DivW true mon s ∗
+          StopTraceEffInterpMonCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon)
       have hupd :
           iprop(SInterp ∗ ownFragCore A.view DivW (fragPtsToUninitCore addr len)) ⊢
             |==> iprop(SInterp ∗ ownFragCore A.view DivW (fragPtsToCore addr (.own 1) bs)) := by
         dsimp only [SInterp]
         have hin :
-            iprop((StateInterpOomCore A.view DivW true s ∗
-                StopTraceEffInterpCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon) ∗
+            iprop((StateInterpOomMonCore A.view DivW true mon s ∗
+                StopTraceEffInterpMonCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon) ∗
               ownFragCore A.view DivW (fragPtsToUninitCore addr len)) ⊢
-            iprop((StateInterpOomCore A.view DivW true s ∗ ownFragCore A.view DivW (fragPtsToUninitCore addr len)) ∗
-              StopTraceEffInterpCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon) :=
+            iprop((StateInterpOomMonCore A.view DivW true mon s ∗ ownFragCore A.view DivW (fragPtsToUninitCore addr len)) ∗
+              StopTraceEffInterpMonCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon) :=
           Iris.BI.sep_assoc.mp.trans
             ((Iris.BI.sep_mono .rfl Iris.BI.sep_symm).trans Iris.BI.sep_assoc.mpr)
         have hout :
-            iprop((StateInterpOomCore A.view DivW true s ∗ ownFragCore A.view DivW (fragPtsToCore addr (.own 1) bs)) ∗
-              StopTraceEffInterpCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon) ⊢
-            iprop((StateInterpOomCore A.view DivW true s ∗
-                StopTraceEffInterpCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon) ∗
+            iprop((StateInterpOomMonCore A.view DivW true mon s ∗ ownFragCore A.view DivW (fragPtsToCore addr (.own 1) bs)) ∗
+              StopTraceEffInterpMonCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon) ⊢
+            iprop((StateInterpOomMonCore A.view DivW true mon s ∗
+                StopTraceEffInterpMonCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon) ∗
               ownFragCore A.view DivW (fragPtsToCore addr (.own 1) bs)) :=
           Iris.BI.sep_assoc.mp.trans
             ((Iris.BI.sep_mono .rfl Iris.BI.sep_symm).trans Iris.BI.sep_assoc.mpr)
@@ -1239,9 +1852,10 @@ theorem execAtEffRawCore_materialize_uninit {State Regs DivW : Type}
       refine (Iris.BIUpdate.mono (hpost.trans ?_)).trans Iris.BIUpdate.trans
       have hs := (h bs hbs_len).trans (Iris.BI.and_elim_r.trans Iris.BI.and_elim_r)
       unfold ExecAtEffOomPartialRawCore at hs
-      have hs1 := (((((hs.trans (Iris.BI.forall_elim box)).trans
+      have hs1 := ((((((hs.trans (Iris.BI.forall_elim box)).trans
         (Iris.BI.forall_elim horizon)).trans (Iris.BI.forall_elim tr)).trans
-        (Iris.BI.forall_elim eff)).trans (Iris.BI.forall_elim memCap)).trans (Iris.BI.forall_elim s)
+        (Iris.BI.forall_elim eff)).trans (Iris.BI.forall_elim memCap)).trans
+        (Iris.BI.forall_elim mon)).trans (Iris.BI.forall_elim s)
       exact (Iris.BI.sep_mono (Iris.BI.wand_elim hs1) .rfl).trans (Iris.BI.wand_elim .rfl)
 
 /-! ### Composable Channel Specifications (`EffFragStepCore` & `EffExitObsRawCore`) -/
@@ -1521,37 +2135,40 @@ theorem cont_fixed_pc_eff_core {State Regs DivW : Type} (A : LinuxEffArch State 
   subst hpc'
   exact Iris.BI.wand_elim .rfl
 
-/-- Per-state core of `step_exec_eff_frag_raw_core`, allowing callers whose effect-channel step
+/-- Per-state core of `step_exec_eff_frag_mon_raw_core`, allowing callers whose effect-channel step
     depends on a property of the current state `s` (e.g. `STXR` commit vs spurious failure) to
     select different `EffFragStepCore` transitions per branch. -/
-theorem step_exec_eff_frag_raw_core_at {State Regs DivW : Type} (A : LinuxEffArch State Regs DivW)
+theorem step_exec_eff_frag_mon_raw_core_at {State Regs DivW : Type} (A : LinuxEffArch State Regs DivW)
     {onExit : ProcessOutcome → List (AsmCore.Effect DivW) → Prop}
     {pc : BitVec 64}
     {Pdelta : List (AsmCore.Effect DivW) → Prop} {Pdit : Bool → Prop} {ditNext : Bool → Bool}
     {fPre fPost : EffFragCore DivW}
     {Pcode P : Iris.UPred (WorldURCore A.view DivW)}
     {Q : BitVec 64 → Iris.UPred (WorldURCore A.view DivW)}
-    (box : DiscreteVal (StopPredCore State)) (horizon : Option Nat) (tr : List State)
-    (eff0 : List (AsmCore.Effect DivW)) (memCap : Option Nat) (synced : Bool) (s : State)
+    (box : DiscreteVal (StopPredMonCore State)) (horizon : Option Nat) (tr : List State)
+    (eff0 : List (AsmCore.Effect DivW)) (memCap : Option Nat) (synced : Bool) (mon : Bool)
+    (s : State)
     (hprog : ∀ {s : State}, A.view.stateStatus s = .Running → ∃ s', A.stepRel s s')
     (heff : EffFragStepCore Pdelta Pdit ditNext fPre fPost)
+    (hready : A.view.stateStatus s = .Running → A.statePc s = pc → Pdit (A.stateDit s) →
+      iprop(StateInterpMonCore A.view DivW mon s ∗ Pcode ∗ P) ⊢ |==> ⌜A.exclMonReady s mon⌝)
     (hstep : A.view.stateStatus s = .Running → A.statePc s = pc → Pdit (A.stateDit s) →
       ∀ s' : State, A.stepRel s s' →
-        iprop(StateInterpCore A.view DivW s ∗ Pcode ∗ P) ⊢
+        iprop(StateInterpMonCore A.view DivW mon s ∗ Pcode ∗ P) ⊢
           |==> ∃ nextPc : BitVec 64,
             iprop(⌜A.view.stateStatus s' = .Running ∧ A.statePc s' = nextPc ∧
                    A.stateDit s' = ditNext (A.stateDit s) ∧
                    Pdelta (A.stepEffects s s')⌝ ∗
-                  StateInterpCore A.view DivW s' ∗ Q nextPc)) :
+                  StateInterpMonCore A.view DivW (A.exclMonNext s s' mon) s' ∗ Q nextPc)) :
     iprop(((Pcode ∗ ownEffFragCore A.view DivW fPre ∗ P ∗
       (∀ nextPc : BitVec 64, (ownEffFragCore A.view DivW fPost ∗ Q nextPc) -∗
         ExecAtEffRawCore A onExit nextPc)) ∗
       ⌜A.view.stateStatus s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s ∧
         (synced = true → eff0 = traceEffectsCore A.stepEffects tr)⌝) ∗
-      (StateInterpCore A.view DivW s ∗
-        StopTraceEffInterpCore A.view DivW box.val tr true eff0 (A.stateDit s) memCap horizon synced)) ⊢
-      iprop(|==> ⌜SafeRunTraceEffCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
-        onExit (addHorizonCore box.val horizon) tr eff0 s⌝) := by
+      (StateInterpMonCore A.view DivW mon s ∗
+        StopTraceEffInterpMonCore A.view DivW box.val tr true eff0 (A.stateDit s) memCap horizon synced)) ⊢
+      iprop(|==> ⌜SafeRunTraceEffMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+        A.exclMonReady A.exclMonNext onExit (addHorizonMonCore box.val horizon) mon tr eff0 s⌝) := by
   let Cont : Iris.UPred (WorldURCore A.view DivW) :=
     iprop(∀ nextPc : BitVec 64, (ownEffFragCore A.view DivW fPost ∗ Q nextPc) -∗
       ExecAtEffRawCore A onExit nextPc)
@@ -1560,24 +2177,24 @@ theorem step_exec_eff_frag_raw_core_at {State Regs DivW : Type} (A : LinuxEffArc
       iprop(((Pcode ∗ ownEffFragCore A.view DivW fPre ∗ P ∗ Cont) ∗
         ⌜A.view.stateStatus s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s ∧
           (synced = true → eff0 = traceEffectsCore A.stepEffects tr)⌝) ∗
-        (StateInterpCore A.view DivW s ∗
-          StopTraceEffInterpCore A.view DivW onStop tr true eff0 (A.stateDit s) memCap horizon synced)) ⊢
+        (StateInterpMonCore A.view DivW mon s ∗
+          StopTraceEffInterpMonCore A.view DivW onStop tr true eff0 (A.stateDit s) memCap horizon synced)) ⊢
       iprop(⌜A.view.stateStatus s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s ∧
           (synced = true → eff0 = traceEffectsCore A.stepEffects tr)⌝ ∗
-        (((StateInterpCore A.view DivW s ∗ Pcode ∗ P) ∗
-          (StopTraceEffInterpCore A.view DivW onStop tr true eff0 (A.stateDit s) memCap horizon synced ∗
+        (((StateInterpMonCore A.view DivW mon s ∗ Pcode ∗ P) ∗
+          (StopTraceEffInterpMonCore A.view DivW onStop tr true eff0 (A.stateDit s) memCap horizon synced ∗
             ownEffFragCore A.view DivW fPre)) ∗ Cont)) := by
     have h1 :
         iprop(((Pcode ∗ ownEffFragCore A.view DivW fPre ∗ P ∗ Cont) ∗
           ⌜A.view.stateStatus s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s ∧
             (synced = true → eff0 = traceEffectsCore A.stepEffects tr)⌝) ∗
-          (StateInterpCore A.view DivW s ∗
-            StopTraceEffInterpCore A.view DivW onStop tr true eff0 (A.stateDit s) memCap horizon synced)) ⊢
+          (StateInterpMonCore A.view DivW mon s ∗
+            StopTraceEffInterpMonCore A.view DivW onStop tr true eff0 (A.stateDit s) memCap horizon synced)) ⊢
         iprop(⌜A.view.stateStatus s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s ∧
             (synced = true → eff0 = traceEffectsCore A.stepEffects tr)⌝ ∗
           ((Pcode ∗ ownEffFragCore A.view DivW fPre ∗ P ∗ Cont) ∗
-            (StateInterpCore A.view DivW s ∗
-              StopTraceEffInterpCore A.view DivW onStop tr true eff0 (A.stateDit s) memCap horizon synced))) :=
+            (StateInterpMonCore A.view DivW mon s ∗
+              StopTraceEffInterpMonCore A.view DivW onStop tr true eff0 (A.stateDit s) memCap horizon synced))) :=
       (Iris.BI.sep_mono Iris.BI.sep_symm .rfl).trans Iris.BI.sep_assoc.mp
     refine h1.trans (Iris.BI.sep_mono .rfl ?_)
     have hsplit :
@@ -1599,12 +2216,12 @@ theorem step_exec_eff_frag_raw_core_at {State Regs DivW : Type} (A : LinuxEffArc
     exact Iris.BI.sep_mono .rfl Iris.BI.sep_symm
   refine hpure.trans (pure_sep_elim_l_core fun ⟨hrun, hpc, hlast, hsync⟩ => ?_)
   have hdit_agree :
-      iprop(StopTraceEffInterpCore A.view DivW onStop tr true eff0 (A.stateDit s) memCap horizon synced ∗
+      iprop(StopTraceEffInterpMonCore A.view DivW onStop tr true eff0 (A.stateDit s) memCap horizon synced ∗
         ownEffFragCore A.view DivW fPre) ⊢
       iprop(⌜Pdit (A.stateDit s)⌝ ∗
-        (StopTraceEffInterpCore A.view DivW onStop tr true eff0 (A.stateDit s) memCap horizon synced ∗
+        (StopTraceEffInterpMonCore A.view DivW onStop tr true eff0 (A.stateDit s) memCap horizon synced ∗
           ownEffFragCore A.view DivW fPre)) :=
-    assert_pure_l_core (stopTraceEffInterpCore_ownEffFrag_extract A.view DivW onStop tr eff0
+    assert_pure_l_core (stopTraceEffInterpMonCore_ownEffFrag_extract A.view DivW onStop tr eff0
       (A.stateDit s) memCap fPre (fun hr => heff.dit_ok ⟨eff0, A.stateDit s, memCap, synced⟩ hr) horizon)
   refine (Iris.BI.sep_mono (Iris.BI.sep_mono .rfl hdit_agree) .rfl).trans ?_
   refine (Iris.BI.sep_mono (Iris.BI.sep_symm.trans Iris.BI.sep_assoc.mp) .rfl).trans ?_
@@ -1612,28 +2229,32 @@ theorem step_exec_eff_frag_raw_core_at {State Regs DivW : Type} (A : LinuxEffArc
   refine (Iris.BI.sep_mono Iris.BI.sep_symm .rfl).trans ?_
   refine Iris.BI.Entails.trans ?_ Iris.BIUpdate.intro
   intro n x hA
-  refine SafeRunTraceEffCore.step hrun (hprog hrun) fun s' hmstep => ?_
+  have hmonReady : A.exclMonReady s mon :=
+    ((sep_elim_l_core.trans (sep_elim_l_core.trans (hready hrun hpc hdit_ok))).trans
+      bupd_pure_elim_core) n x hA
+  refine SafeRunTraceEffMonCore.step hrun hmonReady (hprog hrun) fun s' hmstep => ?_
   have hlast' : (tr ++ [s']).getLast? = some s' := getLast?_concat_core tr s'
   let delta := A.stepEffects s s'
+  let mon' := A.exclMonNext s s' mon
   have hsync' : synced = true → eff0 ++ delta = traceEffectsCore A.stepEffects (tr ++ [s']) := by
     intro hs
     rw [hsync hs, traceEffectsCore_append_singleton A.stepEffects tr s s' hlast]
   have hbranch :
-      iprop(((StateInterpCore A.view DivW s ∗ Pcode ∗ P) ∗
-        (StopTraceEffInterpCore A.view DivW onStop tr true eff0 (A.stateDit s) memCap horizon synced ∗
+      iprop(((StateInterpMonCore A.view DivW mon s ∗ Pcode ∗ P) ∗
+        (StopTraceEffInterpMonCore A.view DivW onStop tr true eff0 (A.stateDit s) memCap horizon synced ∗
           ownEffFragCore A.view DivW fPre)) ∗ Cont) ⊢
-      iprop(|==> ⌜SafeRunTraceEffCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
-        onExit (addHorizonCore onStop horizon) (tr ++ [s']) (eff0 ++ delta) s'⌝) := by
+      iprop(|==> ⌜SafeRunTraceEffMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+        A.exclMonReady A.exclMonNext onExit (addHorizonMonCore onStop horizon) mon' (tr ++ [s']) (eff0 ++ delta) s'⌝) := by
     have hstep_bupd := hstep hrun hpc hdit_ok s' hmstep
     have h1 :
-        iprop(((StateInterpCore A.view DivW s ∗ Pcode ∗ P) ∗
-          (StopTraceEffInterpCore A.view DivW onStop tr true eff0 (A.stateDit s) memCap horizon synced ∗
+        iprop(((StateInterpMonCore A.view DivW mon s ∗ Pcode ∗ P) ∗
+          (StopTraceEffInterpMonCore A.view DivW onStop tr true eff0 (A.stateDit s) memCap horizon synced ∗
             ownEffFragCore A.view DivW fPre)) ∗ Cont) ⊢
         iprop(|==> (((∃ nextPc : BitVec 64,
             ⌜A.view.stateStatus s' = .Running ∧ A.statePc s' = nextPc ∧
              A.stateDit s' = ditNext (A.stateDit s) ∧ Pdelta delta⌝ ∗
-            StateInterpCore A.view DivW s' ∗ Q nextPc) ∗
-          (StopTraceEffInterpCore A.view DivW onStop tr true eff0 (A.stateDit s) memCap horizon synced ∗
+            StateInterpMonCore A.view DivW mon' s' ∗ Q nextPc) ∗
+          (StopTraceEffInterpMonCore A.view DivW onStop tr true eff0 (A.stateDit s) memCap horizon synced ∗
             ownEffFragCore A.view DivW fPre)) ∗ Cont)) :=
       (Iris.BI.sep_mono ((Iris.BI.sep_mono hstep_bupd .rfl).trans Iris.BIUpdate.frame_right) .rfl).trans
         Iris.BIUpdate.frame_right
@@ -1644,38 +2265,38 @@ theorem step_exec_eff_frag_raw_core_at {State Regs DivW : Type} (A : LinuxEffArc
     have hpull :
         iprop(((⌜A.view.stateStatus s' = .Running ∧ A.statePc s' = nextPc ∧
                 A.stateDit s' = ditNext (A.stateDit s) ∧ Pdelta delta⌝ ∗
-            StateInterpCore A.view DivW s' ∗ Q nextPc) ∗
-          (StopTraceEffInterpCore A.view DivW onStop tr true eff0 (A.stateDit s) memCap horizon synced ∗
+            StateInterpMonCore A.view DivW mon' s' ∗ Q nextPc) ∗
+          (StopTraceEffInterpMonCore A.view DivW onStop tr true eff0 (A.stateDit s) memCap horizon synced ∗
             ownEffFragCore A.view DivW fPre)) ∗ Cont) ⊢
         iprop(⌜A.view.stateStatus s' = .Running ∧ A.statePc s' = nextPc ∧
               A.stateDit s' = ditNext (A.stateDit s) ∧ Pdelta delta⌝ ∗
-          (((StateInterpCore A.view DivW s' ∗ Q nextPc) ∗
-            (StopTraceEffInterpCore A.view DivW onStop tr true eff0 (A.stateDit s) memCap horizon synced ∗
+          (((StateInterpMonCore A.view DivW mon' s' ∗ Q nextPc) ∗
+            (StopTraceEffInterpMonCore A.view DivW onStop tr true eff0 (A.stateDit s) memCap horizon synced ∗
               ownEffFragCore A.view DivW fPre)) ∗ Cont)) :=
       (Iris.BI.sep_mono Iris.BI.sep_assoc.mp .rfl).trans Iris.BI.sep_assoc.mp
     refine hpull.trans (pure_sep_elim_l_core fun ⟨hrun', hpc', hdit', hpd⟩ => ?_)
     have hst_upd :
-        iprop(StopTraceEffInterpCore A.view DivW onStop tr true eff0 (A.stateDit s) memCap horizon synced ∗
+        iprop(StopTraceEffInterpMonCore A.view DivW onStop tr true eff0 (A.stateDit s) memCap horizon synced ∗
           ownEffFragCore A.view DivW fPre) ⊢
-        iprop(|==> (StopTraceEffInterpCore A.view DivW onStop (tr ++ [s']) true (eff0 ++ delta)
+        iprop(|==> (StopTraceEffInterpMonCore A.view DivW onStop (tr ++ [s']) true (eff0 ++ delta)
           (A.stateDit s') memCap horizon synced ∗ ownEffFragCore A.view DivW fPost)) := by
       rw [hdit']
-      exact stopTraceEffInterpCore_step_update_general A.view DivW onStop tr eff0 delta
+      exact stopTraceEffInterpMonCore_step_update_general A.view DivW onStop tr eff0 delta
         (A.stateDit s) (ditNext (A.stateDit s)) memCap s' fPre fPost
         (fun bf hr => heff.upd eff0 delta (A.stateDit s) memCap synced bf hpd hr) horizon
     have h2 :
-        iprop(((StateInterpCore A.view DivW s' ∗ Q nextPc) ∗
-          (StopTraceEffInterpCore A.view DivW onStop tr true eff0 (A.stateDit s) memCap horizon synced ∗
+        iprop(((StateInterpMonCore A.view DivW mon' s' ∗ Q nextPc) ∗
+          (StopTraceEffInterpMonCore A.view DivW onStop tr true eff0 (A.stateDit s) memCap horizon synced ∗
             ownEffFragCore A.view DivW fPre)) ∗ Cont) ⊢
-        iprop(|==> (((StateInterpCore A.view DivW s' ∗ Q nextPc) ∗
-          (StopTraceEffInterpCore A.view DivW onStop (tr ++ [s']) true (eff0 ++ delta)
+        iprop(|==> (((StateInterpMonCore A.view DivW mon' s' ∗ Q nextPc) ∗
+          (StopTraceEffInterpMonCore A.view DivW onStop (tr ++ [s']) true (eff0 ++ delta)
             (A.stateDit s') memCap horizon synced ∗ ownEffFragCore A.view DivW fPost)) ∗ Cont)) := by
       have ha :
-          iprop((StateInterpCore A.view DivW s' ∗ Q nextPc) ∗
-            (StopTraceEffInterpCore A.view DivW onStop tr true eff0 (A.stateDit s) memCap horizon synced ∗
+          iprop((StateInterpMonCore A.view DivW mon' s' ∗ Q nextPc) ∗
+            (StopTraceEffInterpMonCore A.view DivW onStop tr true eff0 (A.stateDit s) memCap horizon synced ∗
               ownEffFragCore A.view DivW fPre)) ⊢
-          iprop(|==> ((StateInterpCore A.view DivW s' ∗ Q nextPc) ∗
-            (StopTraceEffInterpCore A.view DivW onStop (tr ++ [s']) true (eff0 ++ delta)
+          iprop(|==> ((StateInterpMonCore A.view DivW mon' s' ∗ Q nextPc) ∗
+            (StopTraceEffInterpMonCore A.view DivW onStop (tr ++ [s']) true (eff0 ++ delta)
               (A.stateDit s') memCap horizon synced ∗ ownEffFragCore A.view DivW fPost))) :=
         (Iris.BI.sep_mono .rfl hst_upd).trans
           (Iris.BI.sep_symm.trans (Iris.BIUpdate.frame_right.trans (Iris.BIUpdate.mono Iris.BI.sep_symm)))
@@ -1686,21 +2307,21 @@ theorem step_exec_eff_frag_raw_core_at {State Regs DivW : Type} (A : LinuxEffArc
       Iris.BI.forall_elim nextPc
     refine (Iris.BI.sep_mono .rfl hc1).trans ?_
     have hre :
-        iprop(((StateInterpCore A.view DivW s' ∗ Q nextPc) ∗
-          (StopTraceEffInterpCore A.view DivW onStop (tr ++ [s']) true (eff0 ++ delta)
+        iprop(((StateInterpMonCore A.view DivW mon' s' ∗ Q nextPc) ∗
+          (StopTraceEffInterpMonCore A.view DivW onStop (tr ++ [s']) true (eff0 ++ delta)
             (A.stateDit s') memCap horizon synced ∗ ownEffFragCore A.view DivW fPost)) ∗
           ((ownEffFragCore A.view DivW fPost ∗ Q nextPc) -∗ ExecAtEffRawCore A onExit nextPc)) ⊢
         iprop(((ownEffFragCore A.view DivW fPost ∗ Q nextPc) ∗
             ((ownEffFragCore A.view DivW fPost ∗ Q nextPc) -∗ ExecAtEffRawCore A onExit nextPc)) ∗
-          (StateInterpCore A.view DivW s' ∗
-            StopTraceEffInterpCore A.view DivW onStop (tr ++ [s']) true (eff0 ++ delta)
+          (StateInterpMonCore A.view DivW mon' s' ∗
+            StopTraceEffInterpMonCore A.view DivW onStop (tr ++ [s']) true (eff0 ++ delta)
               (A.stateDit s') memCap horizon synced)) := by
       have ha1 :
-          iprop((StateInterpCore A.view DivW s' ∗ Q nextPc) ∗
-            (StopTraceEffInterpCore A.view DivW onStop (tr ++ [s']) true (eff0 ++ delta)
+          iprop((StateInterpMonCore A.view DivW mon' s' ∗ Q nextPc) ∗
+            (StopTraceEffInterpMonCore A.view DivW onStop (tr ++ [s']) true (eff0 ++ delta)
               (A.stateDit s') memCap horizon synced ∗ ownEffFragCore A.view DivW fPost)) ⊢
-          iprop((StateInterpCore A.view DivW s' ∗
-              StopTraceEffInterpCore A.view DivW onStop (tr ++ [s']) true (eff0 ++ delta)
+          iprop((StateInterpMonCore A.view DivW mon' s' ∗
+              StopTraceEffInterpMonCore A.view DivW onStop (tr ++ [s']) true (eff0 ++ delta)
                 (A.stateDit s') memCap horizon synced) ∗
             (ownEffFragCore A.view DivW fPost ∗ Q nextPc)) := by
         refine Iris.BI.sep_assoc.mp.trans ?_
@@ -1712,11 +2333,11 @@ theorem step_exec_eff_frag_raw_core_at {State Regs DivW : Type} (A : LinuxEffArc
     have hq_elim :
         iprop((ownEffFragCore A.view DivW fPost ∗ Q nextPc) ∗
           ((ownEffFragCore A.view DivW fPost ∗ Q nextPc) -∗ ExecAtEffRawCore A onExit nextPc)) ⊢
-        iprop((StateInterpCore A.view DivW s' ∗
-            StopTraceEffInterpCore A.view DivW onStop (tr ++ [s']) true (eff0 ++ delta)
+        iprop((StateInterpMonCore A.view DivW mon' s' ∗
+            StopTraceEffInterpMonCore A.view DivW onStop (tr ++ [s']) true (eff0 ++ delta)
               (A.stateDit s') memCap horizon synced) -∗
-          |==> ⌜SafeRunTraceEffCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
-            onExit (addHorizonCore onStop horizon) (tr ++ [s']) (eff0 ++ delta) s'⌝) := by
+          |==> ⌜SafeRunTraceEffMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+            A.exclMonReady A.exclMonNext onExit (addHorizonMonCore onStop horizon) mon' (tr ++ [s']) (eff0 ++ delta) s'⌝) := by
       have h1 :
           iprop((ownEffFragCore A.view DivW fPost ∗ Q nextPc) ∗
             ((ownEffFragCore A.view DivW fPost ∗ Q nextPc) -∗ ExecAtEffRawCore A onExit nextPc)) ⊢
@@ -1727,53 +2348,57 @@ theorem step_exec_eff_frag_raw_core_at {State Regs DivW : Type} (A : LinuxEffArc
           iprop(⌜A.view.stateStatus s' = .Running ∧ A.statePc s' = nextPc ∧
               (tr ++ [s']).getLast? = some s' ∧
               (synced = true → eff0 ++ delta = traceEffectsCore A.stepEffects (tr ++ [s']))⌝ -∗
-            (StateInterpCore A.view DivW s' ∗
-              StopTraceEffInterpCore A.view DivW onStop (tr ++ [s']) true (eff0 ++ delta)
+            (StateInterpMonCore A.view DivW mon' s' ∗
+              StopTraceEffInterpMonCore A.view DivW onStop (tr ++ [s']) true (eff0 ++ delta)
                 (A.stateDit s') memCap horizon synced) -∗
-            |==> ⌜SafeRunTraceEffCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
-              onExit (addHorizonCore onStop horizon) (tr ++ [s']) (eff0 ++ delta) s'⌝) := by
+            |==> ⌜SafeRunTraceEffMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+              A.exclMonReady A.exclMonNext onExit (addHorizonMonCore onStop horizon) mon' (tr ++ [s']) (eff0 ++ delta) s'⌝) := by
         refine Iris.BI.and_elim_l.trans ?_
         unfold ExecAtEffStrictRawCore
-        exact ((((((Iris.BI.forall_elim box).trans (Iris.BI.forall_elim horizon)).trans
+        exact (((((((Iris.BI.forall_elim box).trans (Iris.BI.forall_elim horizon)).trans
           (Iris.BI.forall_elim (tr ++ [s']))).trans
           (Iris.BI.forall_elim (eff0 ++ delta))).trans (Iris.BI.forall_elim memCap)).trans
-          (Iris.BI.forall_elim synced)).trans (Iris.BI.forall_elim s')
+          (Iris.BI.forall_elim synced)).trans (Iris.BI.forall_elim mon')).trans
+          (Iris.BI.forall_elim s')
       exact (pure_sep_intro_l_core ⟨hrun', hpc', hlast', hsync'⟩ (h1.trans h2)).trans
         (Iris.BI.sep_symm.trans (Iris.BI.wand_elim .rfl))
     exact (Iris.BI.sep_mono hq_elim .rfl).trans (Iris.BI.wand_elim .rfl)
   exact (hbranch.trans bupd_pure_elim_core) n x hA
 
-/-- OOM-mode per-state core for traced single-step transitions. -/
-theorem step_exec_eff_frag_oom_core_at {State Regs DivW : Type} (A : LinuxEffArch State Regs DivW)
+/-- OOM-mode per-state core for traced single-step transitions with exclusive-monitor tracking. -/
+theorem step_exec_eff_frag_oom_mon_core_at {State Regs DivW : Type} (A : LinuxEffArch State Regs DivW)
     {onExit : ProcessOutcome → List (AsmCore.Effect DivW) → Prop}
     {pc : BitVec 64}
     {Pdelta : List (AsmCore.Effect DivW) → Prop} {Pdit : Bool → Prop} {ditNext : Bool → Bool}
     {fPre fPost : EffFragCore DivW}
     {Pcode P : Iris.UPred (WorldURCore A.view DivW)}
     {Q : BitVec 64 → Iris.UPred (WorldURCore A.view DivW)}
-    (oomBox : DiscreteVal (State → Prop))
+    (oomBox : DiscreteVal (Bool → State → Prop))
     (dmBox : DiscreteVal (BitVec 64 → Option DataCellUR))
-    (eff0 : List (AsmCore.Effect DivW)) (memCap : Option Nat) (s : State)
+    (eff0 : List (AsmCore.Effect DivW)) (memCap : Option Nat) (mon : Bool) (s : State)
     (hprog : ∀ {s : State}, A.view.stateStatus s = .Running → ∃ s', A.stepRel s s')
     (heff : EffFragStepCore Pdelta Pdit ditNext fPre fPost)
+    (hready : A.view.stateStatus s = .Running → A.statePc s = pc → Pdit (A.stateDit s) →
+      iprop(StateInterpOomMonCore A.view DivW true mon s ∗ Pcode ∗ P) ⊢ |==> ⌜A.exclMonReady s mon⌝)
     (hstep : A.view.stateStatus s = .Running → A.statePc s = pc → Pdit (A.stateDit s) →
       ∀ s' : State, A.stepRel s s' →
-        iprop(StateInterpOomCore A.view DivW true s ∗ Pcode ∗ P) ⊢
+        iprop(StateInterpOomMonCore A.view DivW true mon s ∗ Pcode ∗ P) ⊢
           |==> (⌜A.view.stateStatus s' = .OutOfMemory ∧ A.view.stateMem s' = A.view.stateMem s⌝ ∨
             ∃ nextPc : BitVec 64,
               iprop(⌜A.view.stateStatus s' = .Running ∧ A.statePc s' = nextPc ∧
                      A.stateDit s' = ditNext (A.stateDit s) ∧
                      Pdelta (A.stepEffects s s')⌝ ∗
-                    StateInterpOomCore A.view DivW true s' ∗ Q nextPc))) :
+                    StateInterpOomMonCore A.view DivW true (A.exclMonNext s s' mon) s' ∗ Q nextPc))) :
     iprop(((Pcode ∗ ownEffFragCore A.view DivW fPre ∗ P ∗
       (∀ nextPc : BitVec 64, (ownEffFragCore A.view DivW fPost ∗ Q nextPc) -∗
         ExecAtEffRawCore A onExit nextPc)) ∗
       ⌜A.view.stateStatus s = .Running ∧ A.statePc s = pc⌝) ∗
-      (StateInterpOomCore A.view DivW true s ∗
-        (StopTraceEffInterpOomCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val ∗
+      (StateInterpOomMonCore A.view DivW true mon s ∗
+        (StopTraceEffInterpOomMonCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val ∗
           ownFragCore A.view DivW (fragDataMemCore dmBox.val)))) ⊢
-      iprop(|==> ⌜SafeRunEffOomInvOrCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
-        onExit oomBox.val (fun s_pre => DataMemRel (A.view.stateMem s_pre) dmBox.val) eff0 s⌝) := by
+      iprop(|==> ⌜SafeRunEffOomInvOrMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+        A.exclMonReady A.exclMonNext onExit oomBox.val
+        (fun s_pre => DataMemRel (A.view.stateMem s_pre) dmBox.val) mon eff0 s⌝) := by
   let Cont : Iris.UPred (WorldURCore A.view DivW) :=
     iprop(∀ nextPc : BitVec 64, (ownEffFragCore A.view DivW fPost ∗ Q nextPc) -∗
       ExecAtEffRawCore A onExit nextPc)
@@ -1782,38 +2407,38 @@ theorem step_exec_eff_frag_oom_core_at {State Regs DivW : Type} (A : LinuxEffArc
   have hpure :
       iprop(((Pcode ∗ ownEffFragCore A.view DivW fPre ∗ P ∗ Cont) ∗
         ⌜A.view.stateStatus s = .Running ∧ A.statePc s = pc⌝) ∗
-        (StateInterpOomCore A.view DivW true s ∗
-          (StopTraceEffInterpOomCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val ∗ DmF))) ⊢
+        (StateInterpOomMonCore A.view DivW true mon s ∗
+          (StopTraceEffInterpOomMonCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val ∗ DmF))) ⊢
       iprop(⌜A.view.stateStatus s = .Running ∧ A.statePc s = pc⌝ ∗
-        ((((StateInterpOomCore A.view DivW true s ∗ Pcode ∗ P) ∗
-          (StopTraceEffInterpOomCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val ∗
+        ((((StateInterpOomMonCore A.view DivW true mon s ∗ Pcode ∗ P) ∗
+          (StopTraceEffInterpOomMonCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val ∗
             ownEffFragCore A.view DivW fPre)) ∗ Cont) ∗ DmF)) := by
     have hpullDm :
-        iprop(StateInterpOomCore A.view DivW true s ∗
-          (StopTraceEffInterpOomCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val ∗ DmF)) ⊢
-        iprop((StateInterpOomCore A.view DivW true s ∗
-          StopTraceEffInterpOomCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val) ∗ DmF) :=
+        iprop(StateInterpOomMonCore A.view DivW true mon s ∗
+          (StopTraceEffInterpOomMonCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val ∗ DmF)) ⊢
+        iprop((StateInterpOomMonCore A.view DivW true mon s ∗
+          StopTraceEffInterpOomMonCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val) ∗ DmF) :=
       Iris.BI.sep_assoc.mpr
     refine (Iris.BI.sep_mono .rfl hpullDm).trans ?_
     refine Iris.BI.sep_assoc.mpr.trans ?_
     have hcore :
         iprop(((Pcode ∗ ownEffFragCore A.view DivW fPre ∗ P ∗ Cont) ∗
           ⌜A.view.stateStatus s = .Running ∧ A.statePc s = pc⌝) ∗
-          (StateInterpOomCore A.view DivW true s ∗
-            StopTraceEffInterpOomCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val)) ⊢
+          (StateInterpOomMonCore A.view DivW true mon s ∗
+            StopTraceEffInterpOomMonCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val)) ⊢
         iprop(⌜A.view.stateStatus s = .Running ∧ A.statePc s = pc⌝ ∗
-          (((StateInterpOomCore A.view DivW true s ∗ Pcode ∗ P) ∗
-            (StopTraceEffInterpOomCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val ∗
+          (((StateInterpOomMonCore A.view DivW true mon s ∗ Pcode ∗ P) ∗
+            (StopTraceEffInterpOomMonCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val ∗
               ownEffFragCore A.view DivW fPre)) ∗ Cont)) := by
       have h1 :
           iprop(((Pcode ∗ ownEffFragCore A.view DivW fPre ∗ P ∗ Cont) ∗
             ⌜A.view.stateStatus s = .Running ∧ A.statePc s = pc⌝) ∗
-            (StateInterpOomCore A.view DivW true s ∗
-              StopTraceEffInterpOomCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val)) ⊢
+            (StateInterpOomMonCore A.view DivW true mon s ∗
+              StopTraceEffInterpOomMonCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val)) ⊢
           iprop(⌜A.view.stateStatus s = .Running ∧ A.statePc s = pc⌝ ∗
             ((Pcode ∗ ownEffFragCore A.view DivW fPre ∗ P ∗ Cont) ∗
-              (StateInterpOomCore A.view DivW true s ∗
-                StopTraceEffInterpOomCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val))) :=
+              (StateInterpOomMonCore A.view DivW true mon s ∗
+                StopTraceEffInterpOomMonCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val))) :=
         (Iris.BI.sep_mono Iris.BI.sep_symm .rfl).trans Iris.BI.sep_assoc.mp
       refine h1.trans (Iris.BI.sep_mono .rfl ?_)
       have hsplit :
@@ -1836,46 +2461,52 @@ theorem step_exec_eff_frag_oom_core_at {State Regs DivW : Type} (A : LinuxEffArc
     exact (Iris.BI.sep_mono hcore .rfl).trans Iris.BI.sep_assoc.mp
   refine hpure.trans (pure_sep_elim_l_core fun ⟨hrun, hpc⟩ => ?_)
   have hdit_agree :
-      iprop(StopTraceEffInterpOomCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val ∗
+      iprop(StopTraceEffInterpOomMonCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val ∗
         ownEffFragCore A.view DivW fPre) ⊢
       iprop(⌜Pdit (A.stateDit s)⌝ ∗
-        (StopTraceEffInterpOomCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val ∗
+        (StopTraceEffInterpOomMonCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val ∗
           ownEffFragCore A.view DivW fPre)) :=
-    assert_pure_l_core (stopTraceEffInterpOomCore_ownEffFrag_extract A.view DivW oomBox.val eff0
+    assert_pure_l_core (stopTraceEffInterpOomMonCore_ownEffFrag_extract A.view DivW oomBox.val eff0
       (A.stateDit s) memCap fPre (fun hr => heff.dit_ok ⟨eff0, A.stateDit s, memCap, false⟩ hr) dmBox.val)
   refine (Iris.BI.sep_mono (Iris.BI.sep_mono (Iris.BI.sep_mono .rfl hdit_agree) .rfl) .rfl).trans ?_
   refine (Iris.BI.sep_mono (Iris.BI.sep_mono (Iris.BI.sep_symm.trans Iris.BI.sep_assoc.mp) .rfl) .rfl).trans ?_
   refine (Iris.BI.sep_mono Iris.BI.sep_assoc.mp .rfl).trans (Iris.BI.sep_assoc.mp.trans (pure_sep_elim_l_core fun hdit_ok => ?_))
   refine (Iris.BI.sep_mono (Iris.BI.sep_mono Iris.BI.sep_symm .rfl) .rfl).trans ?_
   have hdm_ext :
-      iprop((((StateInterpOomCore A.view DivW true s ∗ Pcode ∗ P) ∗
-        (StopTraceEffInterpOomCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val ∗
+      iprop((((StateInterpOomMonCore A.view DivW true mon s ∗ Pcode ∗ P) ∗
+        (StopTraceEffInterpOomMonCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val ∗
           ownEffFragCore A.view DivW fPre)) ∗ Cont) ∗ DmF) ⊢
       ⌜DataMemRel (A.view.stateMem s) dmBox.val⌝ := by
     refine (Iris.BI.sep_mono (sep_elim_l_core.trans (sep_elim_l_core.trans sep_elim_l_core)) .rfl).trans ?_
-    exact stateInterpOomCore_fragDataMem_rel A.view DivW true s dmBox.val
+    exact (stateInterpOomMonCore_ownFragCore_rel A.view DivW true mon s (fragDataMemCore dmBox.val)).trans
+      (Iris.BI.pure_mono fun hrel => hrel.2.2.1)
   refine (assert_pure_l_core hdm_ext).trans (pure_sep_elim_l_core fun hdm_pre => ?_)
   refine Iris.BI.Entails.trans ?_ Iris.BIUpdate.intro
   intro n x hA
-  refine SafeRunEffOomInvOrCore.step hrun (hprog hrun) fun s' hmstep => ?_
+  have hmonReady : A.exclMonReady s mon :=
+    ((sep_elim_l_core.trans (sep_elim_l_core.trans (sep_elim_l_core.trans (hready hrun hpc hdit_ok)))).trans
+      bupd_pure_elim_core) n x hA
+  refine SafeRunEffOomInvOrMonCore.step hrun hmonReady (hprog hrun) fun s' hmstep => ?_
   let delta := A.stepEffects s s'
+  let mon' := A.exclMonNext s s' mon
   have hbranch :
-      iprop((((StateInterpOomCore A.view DivW true s ∗ Pcode ∗ P) ∗
-        (StopTraceEffInterpOomCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val ∗
+      iprop((((StateInterpOomMonCore A.view DivW true mon s ∗ Pcode ∗ P) ∗
+        (StopTraceEffInterpOomMonCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val ∗
           ownEffFragCore A.view DivW fPre)) ∗ Cont) ∗ DmF) ⊢
-      iprop(|==> ⌜SafeRunEffOomInvOrCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
-        onExit oomBox.val (fun s_pre => DataMemRel (A.view.stateMem s_pre) dmBox.val) (eff0 ++ delta) s'⌝) := by
+      iprop(|==> ⌜SafeRunEffOomInvOrMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+        A.exclMonReady A.exclMonNext onExit oomBox.val
+        (fun s_pre => DataMemRel (A.view.stateMem s_pre) dmBox.val) mon' (eff0 ++ delta) s'⌝) := by
     have hstep_bupd := hstep hrun hpc hdit_ok s' hmstep
     have h1 :
-        iprop((((StateInterpOomCore A.view DivW true s ∗ Pcode ∗ P) ∗
-          (StopTraceEffInterpOomCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val ∗
+        iprop((((StateInterpOomMonCore A.view DivW true mon s ∗ Pcode ∗ P) ∗
+          (StopTraceEffInterpOomMonCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val ∗
             ownEffFragCore A.view DivW fPre)) ∗ Cont) ∗ DmF) ⊢
         iprop(|==> ((((⌜A.view.stateStatus s' = .OutOfMemory ∧ A.view.stateMem s' = A.view.stateMem s⌝ ∨
             ∃ nextPc : BitVec 64,
               ⌜A.view.stateStatus s' = .Running ∧ A.statePc s' = nextPc ∧
                A.stateDit s' = ditNext (A.stateDit s) ∧ Pdelta delta⌝ ∗
-              StateInterpOomCore A.view DivW true s' ∗ Q nextPc) ∗
-          (StopTraceEffInterpOomCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val ∗
+              StateInterpOomMonCore A.view DivW true mon' s' ∗ Q nextPc) ∗
+          (StopTraceEffInterpOomMonCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val ∗
             ownEffFragCore A.view DivW fPre)) ∗ Cont) ∗ DmF)) :=
       (Iris.BI.sep_mono
         ((Iris.BI.sep_mono ((Iris.BI.sep_mono hstep_bupd .rfl).trans Iris.BIUpdate.frame_right) .rfl).trans
@@ -1886,45 +2517,45 @@ theorem step_exec_eff_frag_oom_core_at {State Regs DivW : Type} (A : LinuxEffArc
     refine Iris.BI.or_elim ?_ ?_
     · refine sep_elim_l_core.trans ((Iris.BI.sep_mono sep_elim_l_core .rfl).trans (sep_elim_l_core.trans ?_))
       exact (Iris.BI.pure_mono fun ⟨hst, hmem_eq⟩ =>
-        SafeRunEffOomInvOrCore.oom hst (hmem_eq ▸ hdm_pre)).trans Iris.BIUpdate.intro
+        SafeRunEffOomInvOrMonCore.oom hst (hmem_eq ▸ hdm_pre)).trans Iris.BIUpdate.intro
     refine (Iris.BI.sep_mono ((Iris.BI.sep_mono Iris.BI.sep_exists_right.mp .rfl).trans Iris.BI.sep_exists_right.mp) .rfl).trans ?_
     refine Iris.BI.sep_exists_right.mp.trans ?_
     refine Iris.BI.exists_elim fun nextPc => ?_
     have hpull :
         iprop((((⌜A.view.stateStatus s' = .Running ∧ A.statePc s' = nextPc ∧
                 A.stateDit s' = ditNext (A.stateDit s) ∧ Pdelta delta⌝ ∗
-            StateInterpOomCore A.view DivW true s' ∗ Q nextPc) ∗
-          (StopTraceEffInterpOomCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val ∗
+            StateInterpOomMonCore A.view DivW true mon' s' ∗ Q nextPc) ∗
+          (StopTraceEffInterpOomMonCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val ∗
             ownEffFragCore A.view DivW fPre)) ∗ Cont) ∗ DmF) ⊢
         iprop(⌜A.view.stateStatus s' = .Running ∧ A.statePc s' = nextPc ∧
               A.stateDit s' = ditNext (A.stateDit s) ∧ Pdelta delta⌝ ∗
-          ((((StateInterpOomCore A.view DivW true s' ∗ Q nextPc) ∗
-            (StopTraceEffInterpOomCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val ∗
+          ((((StateInterpOomMonCore A.view DivW true mon' s' ∗ Q nextPc) ∗
+            (StopTraceEffInterpOomMonCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val ∗
               ownEffFragCore A.view DivW fPre)) ∗ Cont) ∗ DmF)) :=
       (Iris.BI.sep_mono ((Iris.BI.sep_mono Iris.BI.sep_assoc.mp .rfl).trans Iris.BI.sep_assoc.mp) .rfl).trans Iris.BI.sep_assoc.mp
     refine hpull.trans (pure_sep_elim_l_core fun ⟨hrun', hpc', hdit', hpd⟩ => ?_)
     have hst_upd :
-        iprop(StopTraceEffInterpOomCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val ∗
+        iprop(StopTraceEffInterpOomMonCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val ∗
           ownEffFragCore A.view DivW fPre) ⊢
-        iprop(|==> (StopTraceEffInterpOomCore A.view DivW oomBox.val true (eff0 ++ delta)
+        iprop(|==> (StopTraceEffInterpOomMonCore A.view DivW oomBox.val true (eff0 ++ delta)
           (A.stateDit s') memCap dmBox.val ∗ ownEffFragCore A.view DivW fPost)) := by
       rw [hdit']
-      exact stopTraceEffInterpOomCore_step_update_general A.view DivW oomBox.val eff0 delta
+      exact stopTraceEffInterpOomMonCore_step_update_general A.view DivW oomBox.val eff0 delta
         (A.stateDit s) (ditNext (A.stateDit s)) memCap fPre fPost
         (fun bf hr => heff.upd eff0 delta (A.stateDit s) memCap false bf hpd hr) dmBox.val
     have h2 :
-        iprop((((StateInterpOomCore A.view DivW true s' ∗ Q nextPc) ∗
-          (StopTraceEffInterpOomCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val ∗
+        iprop((((StateInterpOomMonCore A.view DivW true mon' s' ∗ Q nextPc) ∗
+          (StopTraceEffInterpOomMonCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val ∗
             ownEffFragCore A.view DivW fPre)) ∗ Cont) ∗ DmF) ⊢
-        iprop(|==> ((((StateInterpOomCore A.view DivW true s' ∗ Q nextPc) ∗
-          (StopTraceEffInterpOomCore A.view DivW oomBox.val true (eff0 ++ delta)
+        iprop(|==> ((((StateInterpOomMonCore A.view DivW true mon' s' ∗ Q nextPc) ∗
+          (StopTraceEffInterpOomMonCore A.view DivW oomBox.val true (eff0 ++ delta)
             (A.stateDit s') memCap dmBox.val ∗ ownEffFragCore A.view DivW fPost)) ∗ Cont) ∗ DmF)) := by
       have ha :
-          iprop((StateInterpOomCore A.view DivW true s' ∗ Q nextPc) ∗
-            (StopTraceEffInterpOomCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val ∗
+          iprop((StateInterpOomMonCore A.view DivW true mon' s' ∗ Q nextPc) ∗
+            (StopTraceEffInterpOomMonCore A.view DivW oomBox.val true eff0 (A.stateDit s) memCap dmBox.val ∗
               ownEffFragCore A.view DivW fPre)) ⊢
-          iprop(|==> ((StateInterpOomCore A.view DivW true s' ∗ Q nextPc) ∗
-            (StopTraceEffInterpOomCore A.view DivW oomBox.val true (eff0 ++ delta)
+          iprop(|==> ((StateInterpOomMonCore A.view DivW true mon' s' ∗ Q nextPc) ∗
+            (StopTraceEffInterpOomMonCore A.view DivW oomBox.val true (eff0 ++ delta)
               (A.stateDit s') memCap dmBox.val ∗ ownEffFragCore A.view DivW fPost))) :=
         (Iris.BI.sep_mono .rfl hst_upd).trans
           (Iris.BI.sep_symm.trans (Iris.BIUpdate.frame_right.trans (Iris.BIUpdate.mono Iris.BI.sep_symm)))
@@ -1935,21 +2566,21 @@ theorem step_exec_eff_frag_oom_core_at {State Regs DivW : Type} (A : LinuxEffArc
       Iris.BI.forall_elim nextPc
     refine (Iris.BI.sep_mono (Iris.BI.sep_mono .rfl hc1) .rfl).trans ?_
     have hre :
-        iprop((((StateInterpOomCore A.view DivW true s' ∗ Q nextPc) ∗
-          (StopTraceEffInterpOomCore A.view DivW oomBox.val true (eff0 ++ delta)
+        iprop((((StateInterpOomMonCore A.view DivW true mon' s' ∗ Q nextPc) ∗
+          (StopTraceEffInterpOomMonCore A.view DivW oomBox.val true (eff0 ++ delta)
             (A.stateDit s') memCap dmBox.val ∗ ownEffFragCore A.view DivW fPost)) ∗
           ((ownEffFragCore A.view DivW fPost ∗ Q nextPc) -∗ ExecAtEffRawCore A onExit nextPc)) ∗ DmF) ⊢
         iprop(((ownEffFragCore A.view DivW fPost ∗ Q nextPc) ∗
             ((ownEffFragCore A.view DivW fPost ∗ Q nextPc) -∗ ExecAtEffRawCore A onExit nextPc)) ∗
-          (StateInterpOomCore A.view DivW true s' ∗
-            (StopTraceEffInterpOomCore A.view DivW oomBox.val true (eff0 ++ delta)
+          (StateInterpOomMonCore A.view DivW true mon' s' ∗
+            (StopTraceEffInterpOomMonCore A.view DivW oomBox.val true (eff0 ++ delta)
               (A.stateDit s') memCap dmBox.val ∗ DmF))) := by
       have ha1 :
-          iprop((StateInterpOomCore A.view DivW true s' ∗ Q nextPc) ∗
-            (StopTraceEffInterpOomCore A.view DivW oomBox.val true (eff0 ++ delta)
+          iprop((StateInterpOomMonCore A.view DivW true mon' s' ∗ Q nextPc) ∗
+            (StopTraceEffInterpOomMonCore A.view DivW oomBox.val true (eff0 ++ delta)
               (A.stateDit s') memCap dmBox.val ∗ ownEffFragCore A.view DivW fPost)) ⊢
-          iprop((StateInterpOomCore A.view DivW true s' ∗
-              StopTraceEffInterpOomCore A.view DivW oomBox.val true (eff0 ++ delta)
+          iprop((StateInterpOomMonCore A.view DivW true mon' s' ∗
+              StopTraceEffInterpOomMonCore A.view DivW oomBox.val true (eff0 ++ delta)
                 (A.stateDit s') memCap dmBox.val) ∗
             (ownEffFragCore A.view DivW fPost ∗ Q nextPc)) := by
         refine Iris.BI.sep_assoc.mp.trans ?_
@@ -1957,15 +2588,15 @@ theorem step_exec_eff_frag_oom_core_at {State Regs DivW : Type} (A : LinuxEffArc
         refine Iris.BI.sep_symm.trans ?_
         exact Iris.BI.sep_assoc.mp
       have ha2 :
-          iprop((((StateInterpOomCore A.view DivW true s' ∗
-              StopTraceEffInterpOomCore A.view DivW oomBox.val true (eff0 ++ delta)
+          iprop((((StateInterpOomMonCore A.view DivW true mon' s' ∗
+              StopTraceEffInterpOomMonCore A.view DivW oomBox.val true (eff0 ++ delta)
                 (A.stateDit s') memCap dmBox.val) ∗
             (ownEffFragCore A.view DivW fPost ∗ Q nextPc)) ∗
             ((ownEffFragCore A.view DivW fPost ∗ Q nextPc) -∗ ExecAtEffRawCore A onExit nextPc)) ∗ DmF) ⊢
           iprop(((ownEffFragCore A.view DivW fPost ∗ Q nextPc) ∗
               ((ownEffFragCore A.view DivW fPost ∗ Q nextPc) -∗ ExecAtEffRawCore A onExit nextPc)) ∗
-            ((StateInterpOomCore A.view DivW true s' ∗
-              StopTraceEffInterpOomCore A.view DivW oomBox.val true (eff0 ++ delta)
+            ((StateInterpOomMonCore A.view DivW true mon' s' ∗
+              StopTraceEffInterpOomMonCore A.view DivW oomBox.val true (eff0 ++ delta)
                 (A.stateDit s') memCap dmBox.val) ∗ DmF)) := by
         refine (Iris.BI.sep_mono (Iris.BI.sep_assoc.mp.trans Iris.BI.sep_symm) .rfl).trans ?_
         exact Iris.BI.sep_assoc.mp
@@ -1975,11 +2606,12 @@ theorem step_exec_eff_frag_oom_core_at {State Regs DivW : Type} (A : LinuxEffArc
     have hq_elim :
         iprop((ownEffFragCore A.view DivW fPost ∗ Q nextPc) ∗
           ((ownEffFragCore A.view DivW fPost ∗ Q nextPc) -∗ ExecAtEffRawCore A onExit nextPc)) ⊢
-        iprop((StateInterpOomCore A.view DivW true s' ∗
-            (StopTraceEffInterpOomCore A.view DivW oomBox.val true (eff0 ++ delta)
+        iprop((StateInterpOomMonCore A.view DivW true mon' s' ∗
+            (StopTraceEffInterpOomMonCore A.view DivW oomBox.val true (eff0 ++ delta)
               (A.stateDit s') memCap dmBox.val ∗ DmF)) -∗
-          |==> ⌜SafeRunEffOomInvOrCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
-            onExit oomBox.val (fun s_pre => DataMemRel (A.view.stateMem s_pre) dmBox.val) (eff0 ++ delta) s'⌝) := by
+          |==> ⌜SafeRunEffOomInvOrMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+            A.exclMonReady A.exclMonNext onExit oomBox.val
+            (fun s_pre => DataMemRel (A.view.stateMem s_pre) dmBox.val) mon' (eff0 ++ delta) s'⌝) := by
       have h1 :
           iprop((ownEffFragCore A.view DivW fPost ∗ Q nextPc) ∗
             ((ownEffFragCore A.view DivW fPost ∗ Q nextPc) -∗ ExecAtEffRawCore A onExit nextPc)) ⊢
@@ -1988,23 +2620,24 @@ theorem step_exec_eff_frag_oom_core_at {State Regs DivW : Type} (A : LinuxEffArc
       have h2 :
           ExecAtEffRawCore A onExit nextPc ⊢
           iprop(⌜A.view.stateStatus s' = .Running ∧ A.statePc s' = nextPc⌝ -∗
-            (StateInterpOomCore A.view DivW true s' ∗
-              (StopTraceEffInterpOomCore A.view DivW oomBox.val true (eff0 ++ delta)
+            (StateInterpOomMonCore A.view DivW true mon' s' ∗
+              (StopTraceEffInterpOomMonCore A.view DivW oomBox.val true (eff0 ++ delta)
                 (A.stateDit s') memCap dmBox.val ∗ DmF)) -∗
-            |==> ⌜SafeRunEffOomInvOrCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
-              onExit oomBox.val (fun s_pre => DataMemRel (A.view.stateMem s_pre) dmBox.val) (eff0 ++ delta) s'⌝) := by
+            |==> ⌜SafeRunEffOomInvOrMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+              A.exclMonReady A.exclMonNext onExit oomBox.val
+              (fun s_pre => DataMemRel (A.view.stateMem s_pre) dmBox.val) mon' (eff0 ++ delta) s'⌝) := by
         refine Iris.BI.and_elim_r.trans (Iris.BI.and_elim_l.trans ?_)
         unfold ExecAtEffOomRawCore
-        exact ((((Iris.BI.forall_elim oomBox).trans (Iris.BI.forall_elim dmBox)).trans
+        exact (((((Iris.BI.forall_elim oomBox).trans (Iris.BI.forall_elim dmBox)).trans
           (Iris.BI.forall_elim (eff0 ++ delta))).trans
-          (Iris.BI.forall_elim memCap)).trans (Iris.BI.forall_elim s')
+          (Iris.BI.forall_elim memCap)).trans (Iris.BI.forall_elim mon')).trans (Iris.BI.forall_elim s')
       exact (pure_sep_intro_l_core ⟨hrun', hpc'⟩ (h1.trans h2)).trans
         (Iris.BI.sep_symm.trans (Iris.BI.wand_elim .rfl))
     exact (Iris.BI.sep_mono hq_elim .rfl).trans (Iris.BI.wand_elim .rfl)
   exact (hbranch.trans bupd_pure_elim_core) n x hA
 
-/-- OOM-partial per-state core for traced single-step transitions. -/
-theorem step_exec_eff_frag_oom_partial_core_at {State Regs DivW : Type}
+/-- OOM-partial per-state core for traced single-step transitions with exclusive-monitor tracking. -/
+theorem step_exec_eff_frag_oom_partial_mon_core_at {State Regs DivW : Type}
     (A : LinuxEffArch State Regs DivW)
     {onExit : ProcessOutcome → List (AsmCore.Effect DivW) → Prop}
     {pc : BitVec 64}
@@ -2012,51 +2645,55 @@ theorem step_exec_eff_frag_oom_partial_core_at {State Regs DivW : Type}
     {fPre fPost : EffFragCore DivW}
     {Pcode P : Iris.UPred (WorldURCore A.view DivW)}
     {Q : BitVec 64 → Iris.UPred (WorldURCore A.view DivW)}
-    (box : DiscreteVal (StopPredCore State)) (horizon : Option Nat) (tr : List State)
-    (eff0 : List (AsmCore.Effect DivW)) (memCap : Option Nat) (s : State)
+    (box : DiscreteVal (StopPredMonCore State)) (horizon : Option Nat) (tr : List State)
+    (eff0 : List (AsmCore.Effect DivW)) (memCap : Option Nat) (mon : Bool) (s : State)
     (hprog : ∀ {s : State}, A.view.stateStatus s = .Running → ∃ s', A.stepRel s s')
     (heff : EffFragStepCore Pdelta Pdit ditNext fPre fPost)
+    (hready : A.view.stateStatus s = .Running → A.statePc s = pc → Pdit (A.stateDit s) →
+      iprop(StateInterpOomMonCore A.view DivW true mon s ∗ Pcode ∗ P) ⊢
+        |==> ⌜A.exclMonReady s mon⌝)
     (hstep : A.view.stateStatus s = .Running → A.statePc s = pc → Pdit (A.stateDit s) →
       ∀ s' : State, A.stepRel s s' →
-        iprop(StateInterpOomCore A.view DivW true s ∗ Pcode ∗ P) ⊢
+        iprop(StateInterpOomMonCore A.view DivW true mon s ∗ Pcode ∗ P) ⊢
           |==> (⌜A.view.stateStatus s' = .OutOfMemory⌝ ∨
             ∃ nextPc : BitVec 64,
               iprop(⌜A.view.stateStatus s' = .Running ∧ A.statePc s' = nextPc ∧
                      A.stateDit s' = ditNext (A.stateDit s) ∧
                      Pdelta (A.stepEffects s s')⌝ ∗
-                    StateInterpOomCore A.view DivW true s' ∗ Q nextPc))) :
+                    StateInterpOomMonCore A.view DivW true (A.exclMonNext s s' mon) s' ∗ Q nextPc))) :
     iprop(((Pcode ∗ ownEffFragCore A.view DivW fPre ∗ P ∗
       (∀ nextPc : BitVec 64, (ownEffFragCore A.view DivW fPost ∗ Q nextPc) -∗
         ExecAtEffRawCore A onExit nextPc)) ∗
       ⌜A.view.stateStatus s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s⌝) ∗
-      (StateInterpOomCore A.view DivW true s ∗
-        StopTraceEffInterpCore A.view DivW box.val tr true eff0 (A.stateDit s) memCap horizon)) ⊢
-      iprop(|==> ⌜SafeRunTraceEffOomCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
-        onExit
-        (oomRelaxStopEffCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects onExit
-          (addHorizonCore box.val horizon))
-        tr eff0 s⌝) := by
+      (StateInterpOomMonCore A.view DivW true mon s ∗
+        StopTraceEffInterpMonCore A.view DivW box.val tr true eff0 (A.stateDit s) memCap horizon)) ⊢
+      iprop(|==> ⌜SafeRunTraceEffOomMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+        A.exclMonReady A.exclMonNext onExit
+        (oomRelaxStopEffMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+          A.exclMonReady A.exclMonNext onExit
+          (addHorizonMonCore box.val horizon))
+        mon tr eff0 s⌝) := by
   let Cont : Iris.UPred (WorldURCore A.view DivW) :=
     iprop(∀ nextPc : BitVec 64, (ownEffFragCore A.view DivW fPost ∗ Q nextPc) -∗
       ExecAtEffRawCore A onExit nextPc)
   have hpure :
       iprop(((Pcode ∗ ownEffFragCore A.view DivW fPre ∗ P ∗ Cont) ∗
         ⌜A.view.stateStatus s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s⌝) ∗
-        (StateInterpOomCore A.view DivW true s ∗
-          StopTraceEffInterpCore A.view DivW box.val tr true eff0 (A.stateDit s) memCap horizon)) ⊢
+        (StateInterpOomMonCore A.view DivW true mon s ∗
+          StopTraceEffInterpMonCore A.view DivW box.val tr true eff0 (A.stateDit s) memCap horizon)) ⊢
       iprop(⌜A.view.stateStatus s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s⌝ ∗
-        (((StateInterpOomCore A.view DivW true s ∗ Pcode ∗ P) ∗
-          (StopTraceEffInterpCore A.view DivW box.val tr true eff0 (A.stateDit s) memCap horizon ∗
+        (((StateInterpOomMonCore A.view DivW true mon s ∗ Pcode ∗ P) ∗
+          (StopTraceEffInterpMonCore A.view DivW box.val tr true eff0 (A.stateDit s) memCap horizon ∗
             ownEffFragCore A.view DivW fPre)) ∗ Cont)) := by
     have h1 :
         iprop(((Pcode ∗ ownEffFragCore A.view DivW fPre ∗ P ∗ Cont) ∗
           ⌜A.view.stateStatus s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s⌝) ∗
-          (StateInterpOomCore A.view DivW true s ∗
-            StopTraceEffInterpCore A.view DivW box.val tr true eff0 (A.stateDit s) memCap horizon)) ⊢
+          (StateInterpOomMonCore A.view DivW true mon s ∗
+            StopTraceEffInterpMonCore A.view DivW box.val tr true eff0 (A.stateDit s) memCap horizon)) ⊢
         iprop(⌜A.view.stateStatus s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s⌝ ∗
           ((Pcode ∗ ownEffFragCore A.view DivW fPre ∗ P ∗ Cont) ∗
-            (StateInterpOomCore A.view DivW true s ∗
-              StopTraceEffInterpCore A.view DivW box.val tr true eff0 (A.stateDit s) memCap horizon))) :=
+            (StateInterpOomMonCore A.view DivW true mon s ∗
+              StopTraceEffInterpMonCore A.view DivW box.val tr true eff0 (A.stateDit s) memCap horizon))) :=
       (Iris.BI.sep_mono Iris.BI.sep_symm .rfl).trans Iris.BI.sep_assoc.mp
     refine h1.trans (Iris.BI.sep_mono .rfl ?_)
     have hsplit :
@@ -2078,12 +2715,12 @@ theorem step_exec_eff_frag_oom_partial_core_at {State Regs DivW : Type}
     exact Iris.BI.sep_mono .rfl Iris.BI.sep_symm
   refine hpure.trans (pure_sep_elim_l_core fun ⟨hrun, hpc, _⟩ => ?_)
   have hdit_agree :
-      iprop(StopTraceEffInterpCore A.view DivW box.val tr true eff0 (A.stateDit s) memCap horizon ∗
+      iprop(StopTraceEffInterpMonCore A.view DivW box.val tr true eff0 (A.stateDit s) memCap horizon ∗
         ownEffFragCore A.view DivW fPre) ⊢
       iprop(⌜Pdit (A.stateDit s)⌝ ∗
-        (StopTraceEffInterpCore A.view DivW box.val tr true eff0 (A.stateDit s) memCap horizon ∗
+        (StopTraceEffInterpMonCore A.view DivW box.val tr true eff0 (A.stateDit s) memCap horizon ∗
           ownEffFragCore A.view DivW fPre)) :=
-    assert_pure_l_core (stopTraceEffInterpCore_ownEffFrag_extract A.view DivW box.val tr eff0
+    assert_pure_l_core (stopTraceEffInterpMonCore_ownEffFrag_extract A.view DivW box.val tr eff0
       (A.stateDit s) memCap fPre (fun hr => heff.dit_ok ⟨eff0, A.stateDit s, memCap, false⟩ hr) horizon)
   refine (Iris.BI.sep_mono (Iris.BI.sep_mono .rfl hdit_agree) .rfl).trans ?_
   refine (Iris.BI.sep_mono (Iris.BI.sep_symm.trans Iris.BI.sep_assoc.mp) .rfl).trans ?_
@@ -2091,29 +2728,34 @@ theorem step_exec_eff_frag_oom_partial_core_at {State Regs DivW : Type}
   refine (Iris.BI.sep_mono Iris.BI.sep_symm .rfl).trans ?_
   refine Iris.BI.Entails.trans ?_ Iris.BIUpdate.intro
   intro n x hA
-  refine SafeRunTraceEffOomCore.step hrun (hprog hrun) fun s' hmstep => ?_
+  have hmonReady : A.exclMonReady s mon :=
+    ((sep_elim_l_core.trans (sep_elim_l_core.trans (hready hrun hpc hdit_ok))).trans
+      bupd_pure_elim_core) n x hA
+  refine SafeRunTraceEffOomMonCore.step hrun hmonReady (hprog hrun) fun s' hmstep => ?_
   let delta := A.stepEffects s s'
+  let mon' := A.exclMonNext s s' mon
   have hlast' : (tr ++ [s']).getLast? = some s' := by simp
   have hbranch :
-      iprop(((StateInterpOomCore A.view DivW true s ∗ Pcode ∗ P) ∗
-        (StopTraceEffInterpCore A.view DivW box.val tr true eff0 (A.stateDit s) memCap horizon ∗
+      iprop(((StateInterpOomMonCore A.view DivW true mon s ∗ Pcode ∗ P) ∗
+        (StopTraceEffInterpMonCore A.view DivW box.val tr true eff0 (A.stateDit s) memCap horizon ∗
           ownEffFragCore A.view DivW fPre)) ∗ Cont) ⊢
-      iprop(|==> ⌜SafeRunTraceEffOomCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
-        onExit
-        (oomRelaxStopEffCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects onExit
-          (addHorizonCore box.val horizon))
-        (tr ++ [s']) (eff0 ++ delta) s'⌝) := by
+      iprop(|==> ⌜SafeRunTraceEffOomMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+        A.exclMonReady A.exclMonNext onExit
+        (oomRelaxStopEffMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+          A.exclMonReady A.exclMonNext onExit
+          (addHorizonMonCore box.val horizon))
+        mon' (tr ++ [s']) (eff0 ++ delta) s'⌝) := by
     have hstep_bupd := hstep hrun hpc hdit_ok s' hmstep
     have h1 :
-        iprop(((StateInterpOomCore A.view DivW true s ∗ Pcode ∗ P) ∗
-          (StopTraceEffInterpCore A.view DivW box.val tr true eff0 (A.stateDit s) memCap horizon ∗
+        iprop(((StateInterpOomMonCore A.view DivW true mon s ∗ Pcode ∗ P) ∗
+          (StopTraceEffInterpMonCore A.view DivW box.val tr true eff0 (A.stateDit s) memCap horizon ∗
             ownEffFragCore A.view DivW fPre)) ∗ Cont) ⊢
         iprop(|==> (((⌜A.view.stateStatus s' = .OutOfMemory⌝ ∨
             ∃ nextPc : BitVec 64,
               ⌜A.view.stateStatus s' = .Running ∧ A.statePc s' = nextPc ∧
                A.stateDit s' = ditNext (A.stateDit s) ∧ Pdelta delta⌝ ∗
-              StateInterpOomCore A.view DivW true s' ∗ Q nextPc) ∗
-          (StopTraceEffInterpCore A.view DivW box.val tr true eff0 (A.stateDit s) memCap horizon ∗
+              StateInterpOomMonCore A.view DivW true mon' s' ∗ Q nextPc) ∗
+          (StopTraceEffInterpMonCore A.view DivW box.val tr true eff0 (A.stateDit s) memCap horizon ∗
             ownEffFragCore A.view DivW fPre)) ∗ Cont)) :=
       (Iris.BI.sep_mono ((Iris.BI.sep_mono hstep_bupd .rfl).trans Iris.BIUpdate.frame_right) .rfl).trans
         Iris.BIUpdate.frame_right
@@ -2122,45 +2764,45 @@ theorem step_exec_eff_frag_oom_partial_core_at {State Regs DivW : Type}
     refine Iris.BI.sep_or_right.mp.trans ?_
     refine Iris.BI.or_elim ?_ ?_
     · refine (Iris.BI.sep_mono sep_elim_l_core .rfl).trans (sep_elim_l_core.trans ?_)
-      exact (Iris.BI.pure_mono SafeRunTraceEffOomCore.oom).trans Iris.BIUpdate.intro
+      exact (Iris.BI.pure_mono SafeRunTraceEffOomMonCore.oom).trans Iris.BIUpdate.intro
     refine (Iris.BI.sep_mono Iris.BI.sep_exists_right.mp .rfl).trans ?_
     refine Iris.BI.sep_exists_right.mp.trans ?_
     refine Iris.BI.exists_elim fun nextPc => ?_
     have hpull :
         iprop(((⌜A.view.stateStatus s' = .Running ∧ A.statePc s' = nextPc ∧
                 A.stateDit s' = ditNext (A.stateDit s) ∧ Pdelta delta⌝ ∗
-            StateInterpOomCore A.view DivW true s' ∗ Q nextPc) ∗
-          (StopTraceEffInterpCore A.view DivW box.val tr true eff0 (A.stateDit s) memCap horizon ∗
+            StateInterpOomMonCore A.view DivW true mon' s' ∗ Q nextPc) ∗
+          (StopTraceEffInterpMonCore A.view DivW box.val tr true eff0 (A.stateDit s) memCap horizon ∗
             ownEffFragCore A.view DivW fPre)) ∗ Cont) ⊢
         iprop(⌜A.view.stateStatus s' = .Running ∧ A.statePc s' = nextPc ∧
               A.stateDit s' = ditNext (A.stateDit s) ∧ Pdelta delta⌝ ∗
-          (((StateInterpOomCore A.view DivW true s' ∗ Q nextPc) ∗
-            (StopTraceEffInterpCore A.view DivW box.val tr true eff0 (A.stateDit s) memCap horizon ∗
+          (((StateInterpOomMonCore A.view DivW true mon' s' ∗ Q nextPc) ∗
+            (StopTraceEffInterpMonCore A.view DivW box.val tr true eff0 (A.stateDit s) memCap horizon ∗
               ownEffFragCore A.view DivW fPre)) ∗ Cont)) :=
       (Iris.BI.sep_mono Iris.BI.sep_assoc.mp .rfl).trans Iris.BI.sep_assoc.mp
     refine hpull.trans (pure_sep_elim_l_core fun ⟨hrun', hpc', hdit', hpd⟩ => ?_)
     have hst_upd :
-        iprop(StopTraceEffInterpCore A.view DivW box.val tr true eff0 (A.stateDit s) memCap horizon ∗
+        iprop(StopTraceEffInterpMonCore A.view DivW box.val tr true eff0 (A.stateDit s) memCap horizon ∗
           ownEffFragCore A.view DivW fPre) ⊢
-        iprop(|==> (StopTraceEffInterpCore A.view DivW box.val (tr ++ [s']) true (eff0 ++ delta)
+        iprop(|==> (StopTraceEffInterpMonCore A.view DivW box.val (tr ++ [s']) true (eff0 ++ delta)
           (A.stateDit s') memCap horizon ∗ ownEffFragCore A.view DivW fPost)) := by
       rw [hdit']
-      exact stopTraceEffInterpCore_step_update_general A.view DivW box.val tr eff0 delta
+      exact stopTraceEffInterpMonCore_step_update_general A.view DivW box.val tr eff0 delta
         (A.stateDit s) (ditNext (A.stateDit s)) memCap s' fPre fPost
         (fun bf hr => heff.upd eff0 delta (A.stateDit s) memCap false bf hpd hr) horizon
     have h2 :
-        iprop(((StateInterpOomCore A.view DivW true s' ∗ Q nextPc) ∗
-          (StopTraceEffInterpCore A.view DivW box.val tr true eff0 (A.stateDit s) memCap horizon ∗
+        iprop(((StateInterpOomMonCore A.view DivW true mon' s' ∗ Q nextPc) ∗
+          (StopTraceEffInterpMonCore A.view DivW box.val tr true eff0 (A.stateDit s) memCap horizon ∗
             ownEffFragCore A.view DivW fPre)) ∗ Cont) ⊢
-        iprop(|==> (((StateInterpOomCore A.view DivW true s' ∗ Q nextPc) ∗
-          (StopTraceEffInterpCore A.view DivW box.val (tr ++ [s']) true (eff0 ++ delta)
+        iprop(|==> (((StateInterpOomMonCore A.view DivW true mon' s' ∗ Q nextPc) ∗
+          (StopTraceEffInterpMonCore A.view DivW box.val (tr ++ [s']) true (eff0 ++ delta)
             (A.stateDit s') memCap horizon ∗ ownEffFragCore A.view DivW fPost)) ∗ Cont)) := by
       have ha :
-          iprop((StateInterpOomCore A.view DivW true s' ∗ Q nextPc) ∗
-            (StopTraceEffInterpCore A.view DivW box.val tr true eff0 (A.stateDit s) memCap horizon ∗
+          iprop((StateInterpOomMonCore A.view DivW true mon' s' ∗ Q nextPc) ∗
+            (StopTraceEffInterpMonCore A.view DivW box.val tr true eff0 (A.stateDit s) memCap horizon ∗
               ownEffFragCore A.view DivW fPre)) ⊢
-          iprop(|==> ((StateInterpOomCore A.view DivW true s' ∗ Q nextPc) ∗
-            (StopTraceEffInterpCore A.view DivW box.val (tr ++ [s']) true (eff0 ++ delta)
+          iprop(|==> ((StateInterpOomMonCore A.view DivW true mon' s' ∗ Q nextPc) ∗
+            (StopTraceEffInterpMonCore A.view DivW box.val (tr ++ [s']) true (eff0 ++ delta)
               (A.stateDit s') memCap horizon ∗ ownEffFragCore A.view DivW fPost))) :=
         (Iris.BI.sep_mono .rfl hst_upd).trans
           (Iris.BI.sep_symm.trans (Iris.BIUpdate.frame_right.trans (Iris.BIUpdate.mono Iris.BI.sep_symm)))
@@ -2171,21 +2813,21 @@ theorem step_exec_eff_frag_oom_partial_core_at {State Regs DivW : Type}
       Iris.BI.forall_elim nextPc
     refine (Iris.BI.sep_mono .rfl hc1).trans ?_
     have hre :
-        iprop(((StateInterpOomCore A.view DivW true s' ∗ Q nextPc) ∗
-          (StopTraceEffInterpCore A.view DivW box.val (tr ++ [s']) true (eff0 ++ delta)
+        iprop(((StateInterpOomMonCore A.view DivW true mon' s' ∗ Q nextPc) ∗
+          (StopTraceEffInterpMonCore A.view DivW box.val (tr ++ [s']) true (eff0 ++ delta)
             (A.stateDit s') memCap horizon ∗ ownEffFragCore A.view DivW fPost)) ∗
           ((ownEffFragCore A.view DivW fPost ∗ Q nextPc) -∗ ExecAtEffRawCore A onExit nextPc)) ⊢
         iprop(((ownEffFragCore A.view DivW fPost ∗ Q nextPc) ∗
             ((ownEffFragCore A.view DivW fPost ∗ Q nextPc) -∗ ExecAtEffRawCore A onExit nextPc)) ∗
-          (StateInterpOomCore A.view DivW true s' ∗
-            StopTraceEffInterpCore A.view DivW box.val (tr ++ [s']) true (eff0 ++ delta)
+          (StateInterpOomMonCore A.view DivW true mon' s' ∗
+            StopTraceEffInterpMonCore A.view DivW box.val (tr ++ [s']) true (eff0 ++ delta)
               (A.stateDit s') memCap horizon)) := by
       have ha1 :
-          iprop((StateInterpOomCore A.view DivW true s' ∗ Q nextPc) ∗
-            (StopTraceEffInterpCore A.view DivW box.val (tr ++ [s']) true (eff0 ++ delta)
+          iprop((StateInterpOomMonCore A.view DivW true mon' s' ∗ Q nextPc) ∗
+            (StopTraceEffInterpMonCore A.view DivW box.val (tr ++ [s']) true (eff0 ++ delta)
               (A.stateDit s') memCap horizon ∗ ownEffFragCore A.view DivW fPost)) ⊢
-          iprop((StateInterpOomCore A.view DivW true s' ∗
-              StopTraceEffInterpCore A.view DivW box.val (tr ++ [s']) true (eff0 ++ delta)
+          iprop((StateInterpOomMonCore A.view DivW true mon' s' ∗
+              StopTraceEffInterpMonCore A.view DivW box.val (tr ++ [s']) true (eff0 ++ delta)
                 (A.stateDit s') memCap horizon) ∗
             (ownEffFragCore A.view DivW fPost ∗ Q nextPc)) := by
         refine Iris.BI.sep_assoc.mp.trans ?_
@@ -2197,14 +2839,15 @@ theorem step_exec_eff_frag_oom_partial_core_at {State Regs DivW : Type}
     have hq_elim :
         iprop((ownEffFragCore A.view DivW fPost ∗ Q nextPc) ∗
           ((ownEffFragCore A.view DivW fPost ∗ Q nextPc) -∗ ExecAtEffRawCore A onExit nextPc)) ⊢
-        iprop((StateInterpOomCore A.view DivW true s' ∗
-            StopTraceEffInterpCore A.view DivW box.val (tr ++ [s']) true (eff0 ++ delta)
+        iprop((StateInterpOomMonCore A.view DivW true mon' s' ∗
+            StopTraceEffInterpMonCore A.view DivW box.val (tr ++ [s']) true (eff0 ++ delta)
               (A.stateDit s') memCap horizon) -∗
-          |==> ⌜SafeRunTraceEffOomCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
-            onExit
-            (oomRelaxStopEffCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects onExit
-              (addHorizonCore box.val horizon))
-            (tr ++ [s']) (eff0 ++ delta) s'⌝) := by
+          |==> ⌜SafeRunTraceEffOomMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+            A.exclMonReady A.exclMonNext onExit
+            (oomRelaxStopEffMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+              A.exclMonReady A.exclMonNext onExit
+              (addHorizonMonCore box.val horizon))
+            mon' (tr ++ [s']) (eff0 ++ delta) s'⌝) := by
       have h1 :
           iprop((ownEffFragCore A.view DivW fPost ∗ Q nextPc) ∗
             ((ownEffFragCore A.view DivW fPost ∗ Q nextPc) -∗ ExecAtEffRawCore A onExit nextPc)) ⊢
@@ -2214,28 +2857,30 @@ theorem step_exec_eff_frag_oom_partial_core_at {State Regs DivW : Type}
           ExecAtEffRawCore A onExit nextPc ⊢
           iprop(⌜A.view.stateStatus s' = .Running ∧ A.statePc s' = nextPc ∧
               (tr ++ [s']).getLast? = some s'⌝ -∗
-            (StateInterpOomCore A.view DivW true s' ∗
-              StopTraceEffInterpCore A.view DivW box.val (tr ++ [s']) true (eff0 ++ delta)
+            (StateInterpOomMonCore A.view DivW true mon' s' ∗
+              StopTraceEffInterpMonCore A.view DivW box.val (tr ++ [s']) true (eff0 ++ delta)
                 (A.stateDit s') memCap horizon) -∗
-            |==> ⌜SafeRunTraceEffOomCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
-              onExit
-              (oomRelaxStopEffCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects onExit
-                (addHorizonCore box.val horizon))
-              (tr ++ [s']) (eff0 ++ delta) s'⌝) := by
+            |==> ⌜SafeRunTraceEffOomMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+              A.exclMonReady A.exclMonNext onExit
+              (oomRelaxStopEffMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+                A.exclMonReady A.exclMonNext onExit
+                (addHorizonMonCore box.val horizon))
+              mon' (tr ++ [s']) (eff0 ++ delta) s'⌝) := by
         refine Iris.BI.and_elim_r.trans (Iris.BI.and_elim_r.trans ?_)
         unfold ExecAtEffOomPartialRawCore
-        exact (((((Iris.BI.forall_elim box).trans (Iris.BI.forall_elim horizon)).trans
+        exact ((((((Iris.BI.forall_elim box).trans (Iris.BI.forall_elim horizon)).trans
           (Iris.BI.forall_elim (tr ++ [s']))).trans
           (Iris.BI.forall_elim (eff0 ++ delta))).trans (Iris.BI.forall_elim memCap)).trans
-          (Iris.BI.forall_elim s')
+          (Iris.BI.forall_elim mon')).trans (Iris.BI.forall_elim s')
       exact (pure_sep_intro_l_core ⟨hrun', hpc', hlast'⟩ (h1.trans h2)).trans
         (Iris.BI.sep_symm.trans (Iris.BI.wand_elim .rfl))
     exact (Iris.BI.sep_mono hq_elim .rfl).trans (Iris.BI.wand_elim .rfl)
   exact (hbranch.trans bupd_pure_elim_core) n x hA
 
 /-- Unified ISA-neutral relational single-step traced transition rule over any
-    `EffFragStepCore Pdelta Pdit ditNext fPre fPost` and arbitrary code assertion `Pcode`. -/
-theorem step_exec_eff_frag_raw_core {State Regs DivW : Type} (A : LinuxEffArch State Regs DivW)
+    `EffFragStepCore Pdelta Pdit ditNext fPre fPost` and arbitrary code assertion `Pcode`,
+    tracking the exclusive monitor flag `mon : Bool` through `A.exclMonReady` / `A.exclMonNext`. -/
+theorem step_exec_eff_frag_mon_raw_core {State Regs DivW : Type} (A : LinuxEffArch State Regs DivW)
     {onExit : ProcessOutcome → List (AsmCore.Effect DivW) → Prop}
     {pc : BitVec 64}
     {Pdelta : List (AsmCore.Effect DivW) → Prop} {Pdit : Bool → Prop} {ditNext : Bool → Bool}
@@ -2247,14 +2892,18 @@ theorem step_exec_eff_frag_raw_core {State Regs DivW : Type} (A : LinuxEffArch S
     [∀ pc', NoOomUPredCore A.view DivW (Q pc')]
     (hprog : ∀ {s : State}, A.view.stateStatus s = .Running → ∃ s', A.stepRel s s')
     (heff : EffFragStepCore Pdelta Pdit ditNext fPre fPost)
-    (hstep : ∀ s : State, A.view.stateStatus s = .Running → A.statePc s = pc → Pdit (A.stateDit s) →
+    (hready : ∀ (mon : Bool) (s : State),
+      A.view.stateStatus s = .Running → A.statePc s = pc → Pdit (A.stateDit s) →
+      iprop(StateInterpMonCore A.view DivW mon s ∗ Pcode ∗ P) ⊢ |==> ⌜A.exclMonReady s mon⌝)
+    (hstep : ∀ (mon : Bool) (s : State),
+      A.view.stateStatus s = .Running → A.statePc s = pc → Pdit (A.stateDit s) →
       ∀ s' : State, A.stepRel s s' →
-        iprop(StateInterpCore A.view DivW s ∗ Pcode ∗ P) ⊢
+        iprop(StateInterpMonCore A.view DivW mon s ∗ Pcode ∗ P) ⊢
           |==> ∃ nextPc : BitVec 64,
             iprop(⌜A.view.stateStatus s' = .Running ∧ A.statePc s' = nextPc ∧
                    A.stateDit s' = ditNext (A.stateDit s) ∧
                    Pdelta (A.stepEffects s s')⌝ ∗
-                  StateInterpCore A.view DivW s' ∗ Q nextPc)) :
+                  StateInterpMonCore A.view DivW (A.exclMonNext s s' mon) s' ∗ Q nextPc)) :
     iprop(Pcode ∗ ownEffFragCore A.view DivW fPre ∗ P ∗
       (∀ nextPc : BitVec 64, (ownEffFragCore A.view DivW fPost ∗ Q nextPc) -∗
         ExecAtEffRawCore A onExit nextPc)) ⊢
@@ -2268,31 +2917,36 @@ theorem step_exec_eff_frag_raw_core {State Regs DivW : Type} (A : LinuxEffArch S
     refine Iris.BI.forall_intro fun eff0 => ?_
     refine Iris.BI.forall_intro fun memCap => ?_
     refine Iris.BI.forall_intro fun synced => ?_
+    refine Iris.BI.forall_intro fun mon => ?_
     refine Iris.BI.forall_intro fun s => ?_
     apply Iris.BI.wand_intro
     apply Iris.BI.wand_intro
-    exact step_exec_eff_frag_raw_core_at A box horizon tr eff0 memCap synced s hprog heff (hstep s)
+    exact step_exec_eff_frag_mon_raw_core_at A box horizon tr eff0 memCap synced mon s hprog heff
+      (hready mon s) (hstep mon s)
   · apply Iris.BI.and_intro
     · unfold ExecAtEffOomRawCore
       refine Iris.BI.forall_intro fun oomBox => ?_
       refine Iris.BI.forall_intro fun dmBox => ?_
       refine Iris.BI.forall_intro fun eff0 => ?_
       refine Iris.BI.forall_intro fun memCap => ?_
+      refine Iris.BI.forall_intro fun mon => ?_
       refine Iris.BI.forall_intro fun s => ?_
       apply Iris.BI.wand_intro
       apply Iris.BI.wand_intro
-      refine step_exec_eff_frag_oom_core_at A oomBox dmBox eff0 memCap s hprog heff fun hrun hpc hdit s' hmstep => ?_
+      refine step_exec_eff_frag_oom_mon_core_at A oomBox dmBox eff0 memCap mon s hprog heff
+        (fun hrun hpc hdit => stateInterpOomMonCore_pure_of_strict A.view DivW (hready mon s hrun hpc hdit))
+        fun hrun hpc hdit s' hmstep => ?_
       have h1 :
-          iprop(StateInterpCore A.view DivW s ∗ (Pcode ∗ P)) ⊢
-          |==> iprop(StateInterpCore A.view DivW s' ∗
+          iprop(StateInterpMonCore A.view DivW mon s ∗ (Pcode ∗ P)) ⊢
+          |==> iprop(StateInterpMonCore A.view DivW (A.exclMonNext s s' mon) s' ∗
             (⌜A.view.stateStatus s' = .Running ∧ A.stateDit s' = ditNext (A.stateDit s) ∧
                Pdelta (A.stepEffects s s')⌝ ∗ Q (A.statePc s'))) := by
-        refine (hstep s hrun hpc hdit s' hmstep).trans (Iris.BIUpdate.mono ?_)
+        refine (hstep mon s hrun hpc hdit s' hmstep).trans (Iris.BIUpdate.mono ?_)
         refine Iris.BI.exists_elim fun nextPc => ?_
         refine pure_sep_elim_l_core fun ⟨hrun', hpc', hdit', hpd⟩ => ?_
         subst hpc'
         exact Iris.BI.sep_mono .rfl (pure_sep_intro_l_core ⟨hrun', hdit', hpd⟩ .rfl)
-      have h2 := stateInterpOomCore_step_of_strict A.view DivW h1
+      have h2 := stateInterpOomMonCore_step_of_strict A.view DivW h1
       refine h2.trans (Iris.BIUpdate.mono (Iris.BI.Entails.trans ?_ Iris.BI.or_intro_r))
       refine Iris.BI.exists_intro_trans (A.statePc s') ?_
       refine Iris.BI.sep_assoc.mpr.trans ?_
@@ -2305,21 +2959,24 @@ theorem step_exec_eff_frag_raw_core {State Regs DivW : Type} (A : LinuxEffArch S
       refine Iris.BI.forall_intro fun tr => ?_
       refine Iris.BI.forall_intro fun eff0 => ?_
       refine Iris.BI.forall_intro fun memCap => ?_
+      refine Iris.BI.forall_intro fun mon => ?_
       refine Iris.BI.forall_intro fun s => ?_
       apply Iris.BI.wand_intro
       apply Iris.BI.wand_intro
-      refine step_exec_eff_frag_oom_partial_core_at A box horizon tr eff0 memCap s hprog heff fun hrun hpc hdit s' hmstep => ?_
+      refine step_exec_eff_frag_oom_partial_mon_core_at A box horizon tr eff0 memCap mon s hprog heff
+        (fun hrun hpc hdit => stateInterpOomMonCore_pure_of_strict A.view DivW (hready mon s hrun hpc hdit))
+        fun hrun hpc hdit s' hmstep => ?_
       have h1 :
-          iprop(StateInterpCore A.view DivW s ∗ (Pcode ∗ P)) ⊢
-          |==> iprop(StateInterpCore A.view DivW s' ∗
+          iprop(StateInterpMonCore A.view DivW mon s ∗ (Pcode ∗ P)) ⊢
+          |==> iprop(StateInterpMonCore A.view DivW (A.exclMonNext s s' mon) s' ∗
             (⌜A.view.stateStatus s' = .Running ∧ A.stateDit s' = ditNext (A.stateDit s) ∧
                Pdelta (A.stepEffects s s')⌝ ∗ Q (A.statePc s'))) := by
-        refine (hstep s hrun hpc hdit s' hmstep).trans (Iris.BIUpdate.mono ?_)
+        refine (hstep mon s hrun hpc hdit s' hmstep).trans (Iris.BIUpdate.mono ?_)
         refine Iris.BI.exists_elim fun nextPc => ?_
         refine pure_sep_elim_l_core fun ⟨hrun', hpc', hdit', hpd⟩ => ?_
         subst hpc'
         exact Iris.BI.sep_mono .rfl (pure_sep_intro_l_core ⟨hrun', hdit', hpd⟩ .rfl)
-      have h2 := stateInterpOomCore_step_of_strict A.view DivW h1
+      have h2 := stateInterpOomMonCore_step_of_strict A.view DivW h1
       refine h2.trans (Iris.BIUpdate.mono (Iris.BI.Entails.trans ?_ Iris.BI.or_intro_r))
       refine Iris.BI.exists_intro_trans (A.statePc s') ?_
       refine Iris.BI.sep_assoc.mpr.trans ?_
@@ -2327,10 +2984,10 @@ theorem step_exec_eff_frag_raw_core {State Regs DivW : Type} (A : LinuxEffArch S
       refine pure_sep_elim_l_core fun ⟨hrun', hdit', hpd⟩ => ?_
       exact pure_sep_intro_l_core ⟨hrun', rfl, hdit', hpd⟩ .rfl
 
-/-- OOM-aware single-step traced transition rule over `EffFragStepCore`: works for arbitrary
-    (possibly OOM-sensitive) `P`, `Q` by taking an explicit `allowOom : Bool` step rule that may
-    exit with `ExecStatus.OutOfMemory` when `allowOom = true`. -/
-theorem step_exec_eff_frag_oom_raw_core {State Regs DivW : Type} (A : LinuxEffArch State Regs DivW)
+/-- OOM- and exclusive-monitor-aware single-step traced transition rule over `EffFragStepCore`:
+    works for arbitrary (possibly OOM-sensitive) `P`, `Q` by taking an explicit `allowOom : Bool`
+    and `mon : Bool` step rule that may exit with `ExecStatus.OutOfMemory` when `allowOom = true`. -/
+theorem step_exec_eff_frag_oom_mon_raw_core {State Regs DivW : Type} (A : LinuxEffArch State Regs DivW)
     {onExit : ProcessOutcome → List (AsmCore.Effect DivW) → Prop}
     {pc : BitVec 64}
     {Pdelta : List (AsmCore.Effect DivW) → Prop} {Pdit : Bool → Prop} {ditNext : Bool → Bool}
@@ -2339,17 +2996,21 @@ theorem step_exec_eff_frag_oom_raw_core {State Regs DivW : Type} (A : LinuxEffAr
     {Q : BitVec 64 → Iris.UPred (WorldURCore A.view DivW)}
     (hprog : ∀ {s : State}, A.view.stateStatus s = .Running → ∃ s', A.stepRel s s')
     (heff : EffFragStepCore Pdelta Pdit ditNext fPre fPost)
-    (hstep : ∀ (allowOom : Bool) (s : State),
+    (hready : ∀ (allowOom mon : Bool) (s : State),
+      A.view.stateStatus s = .Running → A.statePc s = pc → Pdit (A.stateDit s) →
+      iprop(StateInterpOomMonCore A.view DivW allowOom mon s ∗ Pcode ∗ P) ⊢
+        |==> ⌜A.exclMonReady s mon⌝)
+    (hstep : ∀ (allowOom mon : Bool) (s : State),
       A.view.stateStatus s = .Running → A.statePc s = pc → Pdit (A.stateDit s) →
       ∀ s' : State, A.stepRel s s' →
-        iprop(StateInterpOomCore A.view DivW allowOom s ∗ Pcode ∗ P) ⊢
+        iprop(StateInterpOomMonCore A.view DivW allowOom mon s ∗ Pcode ∗ P) ⊢
           |==> (⌜allowOom = true ∧ A.view.stateStatus s' = .OutOfMemory ∧
                   A.view.stateMem s' = A.view.stateMem s⌝ ∨
             ∃ nextPc : BitVec 64,
               iprop(⌜A.view.stateStatus s' = .Running ∧ A.statePc s' = nextPc ∧
                      A.stateDit s' = ditNext (A.stateDit s) ∧
                      Pdelta (A.stepEffects s s')⌝ ∗
-                    StateInterpOomCore A.view DivW allowOom s' ∗ Q nextPc))) :
+                    StateInterpOomMonCore A.view DivW allowOom (A.exclMonNext s s' mon) s' ∗ Q nextPc))) :
     iprop(Pcode ∗ ownEffFragCore A.view DivW fPre ∗ P ∗
       (∀ nextPc : BitVec 64, (ownEffFragCore A.view DivW fPost ∗ Q nextPc) -∗
         ExecAtEffRawCore A onExit nextPc)) ⊢
@@ -2363,12 +3024,13 @@ theorem step_exec_eff_frag_oom_raw_core {State Regs DivW : Type} (A : LinuxEffAr
     refine Iris.BI.forall_intro fun eff0 => ?_
     refine Iris.BI.forall_intro fun memCap => ?_
     refine Iris.BI.forall_intro fun synced => ?_
+    refine Iris.BI.forall_intro fun mon => ?_
     refine Iris.BI.forall_intro fun s => ?_
     apply Iris.BI.wand_intro
     apply Iris.BI.wand_intro
-    refine step_exec_eff_frag_raw_core_at A box horizon tr eff0 memCap synced s hprog heff
-      fun hrun hpc hdit s' hmstep => ?_
-    refine (hstep false s hrun hpc hdit s' hmstep).trans (Iris.BIUpdate.mono ?_)
+    refine step_exec_eff_frag_mon_raw_core_at A box horizon tr eff0 memCap synced mon s hprog heff
+      (hready false mon s) fun hrun hpc hdit s' hmstep => ?_
+    refine (hstep false mon s hrun hpc hdit s' hmstep).trans (Iris.BIUpdate.mono ?_)
     exact Iris.BI.or_elim (Iris.BI.pure_elim' fun ⟨hf, _⟩ => by cases hf) .rfl
   · apply Iris.BI.and_intro
     · unfold ExecAtEffOomRawCore
@@ -2376,12 +3038,13 @@ theorem step_exec_eff_frag_oom_raw_core {State Regs DivW : Type} (A : LinuxEffAr
       refine Iris.BI.forall_intro fun dmBox => ?_
       refine Iris.BI.forall_intro fun eff0 => ?_
       refine Iris.BI.forall_intro fun memCap => ?_
+      refine Iris.BI.forall_intro fun mon => ?_
       refine Iris.BI.forall_intro fun s => ?_
       apply Iris.BI.wand_intro
       apply Iris.BI.wand_intro
-      refine step_exec_eff_frag_oom_core_at A oomBox dmBox eff0 memCap s hprog heff
-        fun hrun hpc hdit s' hmstep => ?_
-      refine (hstep true s hrun hpc hdit s' hmstep).trans (Iris.BIUpdate.mono ?_)
+      refine step_exec_eff_frag_oom_mon_core_at A oomBox dmBox eff0 memCap mon s hprog heff
+        (hready true mon s) fun hrun hpc hdit s' hmstep => ?_
+      refine (hstep true mon s hrun hpc hdit s' hmstep).trans (Iris.BIUpdate.mono ?_)
       exact Iris.BI.or_elim ((Iris.BI.pure_mono And.right).trans Iris.BI.or_intro_l) Iris.BI.or_intro_r
     · unfold ExecAtEffOomPartialRawCore
       refine Iris.BI.forall_intro fun box => ?_
@@ -2389,18 +3052,20 @@ theorem step_exec_eff_frag_oom_raw_core {State Regs DivW : Type} (A : LinuxEffAr
       refine Iris.BI.forall_intro fun tr => ?_
       refine Iris.BI.forall_intro fun eff0 => ?_
       refine Iris.BI.forall_intro fun memCap => ?_
+      refine Iris.BI.forall_intro fun mon => ?_
       refine Iris.BI.forall_intro fun s => ?_
       apply Iris.BI.wand_intro
       apply Iris.BI.wand_intro
-      refine step_exec_eff_frag_oom_partial_core_at A box horizon tr eff0 memCap s hprog heff
-        fun hrun hpc hdit s' hmstep => ?_
-      refine (hstep true s hrun hpc hdit s' hmstep).trans (Iris.BIUpdate.mono ?_)
+      refine step_exec_eff_frag_oom_partial_mon_core_at A box horizon tr eff0 memCap mon s hprog heff
+        (hready true mon s) fun hrun hpc hdit s' hmstep => ?_
+      refine (hstep true mon s hrun hpc hdit s' hmstep).trans (Iris.BIUpdate.mono ?_)
       exact Iris.BI.or_elim ((Iris.BI.pure_mono (fun ⟨_, hst, _⟩ => hst)).trans Iris.BI.or_intro_l) Iris.BI.or_intro_r
 
 /-- Two-branch single-step traced transition rule splitting on a boolean predicate `cond s`,
     allowing distinct `EffFragStepCore` transitions (and therefore distinct trace deltas and
-    memory-credit charges) on the `false` and `true` branches from a shared precondition `Rpre`. -/
-theorem step_exec_eff_frag_if_core {State Regs DivW : Type} (A : LinuxEffArch State Regs DivW)
+    memory-credit charges) on the `false` and `true` branches from a shared precondition `Rpre`,
+    with exclusive-monitor tracking. -/
+theorem step_exec_eff_frag_if_mon_core {State Regs DivW : Type} (A : LinuxEffArch State Regs DivW)
     {onExit : ProcessOutcome → List (AsmCore.Effect DivW) → Prop}
     {pc nextPc : BitVec 64} (cond : State → Bool)
     {PdeltaF PdeltaT : List (AsmCore.Effect DivW) → Prop} {Pdit : Bool → Prop}
@@ -2416,14 +3081,19 @@ theorem step_exec_eff_frag_if_core {State Regs DivW : Type} (A : LinuxEffArch St
     (heffF : EffFragStepCore PdeltaF Pdit ditNext fPreF fPostF)
     (hpreT : Rpre ⊢ ownEffFragCore A.view DivW fPreT)
     (heffT : EffFragStepCore PdeltaT Pdit ditNext fPreT fPostT)
-    (hstep : ∀ s : State, A.view.stateStatus s = .Running → A.statePc s = pc → Pdit (A.stateDit s) →
+    (hready : ∀ (mon : Bool) (s : State),
+      A.view.stateStatus s = .Running → A.statePc s = pc → Pdit (A.stateDit s) →
+      iprop(StateInterpMonCore A.view DivW mon s ∗ Pcode ∗ P) ⊢ |==> ⌜A.exclMonReady s mon⌝)
+    (hstep : ∀ (mon : Bool) (s : State),
+      A.view.stateStatus s = .Running → A.statePc s = pc → Pdit (A.stateDit s) →
       ∀ s' : State, A.stepRel s s' →
-        iprop(StateInterpCore A.view DivW s ∗ Pcode ∗ P) ⊢
+        iprop(StateInterpMonCore A.view DivW mon s ∗ Pcode ∗ P) ⊢
           |==> iprop(⌜A.view.stateStatus s' = .Running ∧ A.statePc s' = nextPc ∧
                       A.stateDit s' = ditNext (A.stateDit s) ∧
                       (if cond s then PdeltaT (A.stepEffects s s')
                        else PdeltaF (A.stepEffects s s'))⌝ ∗
-                     StateInterpCore A.view DivW s' ∗ (if cond s then QT else QF))) :
+                     StateInterpMonCore A.view DivW (A.exclMonNext s s' mon) s' ∗
+                     (if cond s then QT else QF))) :
     iprop(Pcode ∗ Rpre ∗ P ∗
       (((ownEffFragCore A.view DivW fPostF ∗ QF) ∨ (ownEffFragCore A.view DivW fPostT ∗ QT)) -∗
         ExecAtEffRawCore A onExit nextPc)) ⊢
@@ -2437,6 +3107,7 @@ theorem step_exec_eff_frag_if_core {State Regs DivW : Type} (A : LinuxEffArch St
     refine Iris.BI.forall_intro fun eff0 => ?_
     refine Iris.BI.forall_intro fun memCap => ?_
     refine Iris.BI.forall_intro fun synced => ?_
+    refine Iris.BI.forall_intro fun mon => ?_
     refine Iris.BI.forall_intro fun s => ?_
     apply Iris.BI.wand_intro
     apply Iris.BI.wand_intro
@@ -2452,9 +3123,9 @@ theorem step_exec_eff_frag_if_core {State Regs DivW : Type} (A : LinuxEffArch St
         (Iris.BI.wand_mono Iris.BI.or_intro_l .rfl).trans (cont_fixed_pc_eff_core A)
       refine (Iris.BI.sep_mono (Iris.BI.sep_mono
         (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono hpreF (Iris.BI.sep_mono .rfl hcont))) .rfl) .rfl).trans ?_
-      refine step_exec_eff_frag_raw_core_at A box horizon tr eff0 memCap synced s hprog heffF
-        fun hrun hpc hdit s' hmstep => ?_
-      have hs := hstep s hrun hpc hdit s' hmstep
+      refine step_exec_eff_frag_mon_raw_core_at A box horizon tr eff0 memCap synced mon s hprog heffF
+        (hready mon s) fun hrun hpc hdit s' hmstep => ?_
+      have hs := hstep mon s hrun hpc hdit s' hmstep
       simp only [hc, Bool.false_eq_true, ↓reduceIte] at hs
       refine hs.trans (Iris.BIUpdate.mono ?_)
       exact Iris.BI.exists_intro_trans nextPc
@@ -2470,9 +3141,9 @@ theorem step_exec_eff_frag_if_core {State Regs DivW : Type} (A : LinuxEffArch St
         (Iris.BI.wand_mono Iris.BI.or_intro_r .rfl).trans (cont_fixed_pc_eff_core A)
       refine (Iris.BI.sep_mono (Iris.BI.sep_mono
         (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono hpreT (Iris.BI.sep_mono .rfl hcont))) .rfl) .rfl).trans ?_
-      refine step_exec_eff_frag_raw_core_at A box horizon tr eff0 memCap synced s hprog heffT
-        fun hrun hpc hdit s' hmstep => ?_
-      have hs := hstep s hrun hpc hdit s' hmstep
+      refine step_exec_eff_frag_mon_raw_core_at A box horizon tr eff0 memCap synced mon s hprog heffT
+        (hready mon s) fun hrun hpc hdit s' hmstep => ?_
+      have hs := hstep mon s hrun hpc hdit s' hmstep
       simp only [hc, ↓reduceIte] at hs
       refine hs.trans (Iris.BIUpdate.mono ?_)
       exact Iris.BI.exists_intro_trans nextPc
@@ -2483,6 +3154,7 @@ theorem step_exec_eff_frag_if_core {State Regs DivW : Type} (A : LinuxEffArch St
       refine Iris.BI.forall_intro fun dmBox => ?_
       refine Iris.BI.forall_intro fun eff0 => ?_
       refine Iris.BI.forall_intro fun memCap => ?_
+      refine Iris.BI.forall_intro fun mon => ?_
       refine Iris.BI.forall_intro fun s => ?_
       apply Iris.BI.wand_intro
       apply Iris.BI.wand_intro
@@ -2498,20 +3170,21 @@ theorem step_exec_eff_frag_if_core {State Regs DivW : Type} (A : LinuxEffArch St
           (Iris.BI.wand_mono Iris.BI.or_intro_l .rfl).trans (cont_fixed_pc_eff_core A)
         refine (Iris.BI.sep_mono (Iris.BI.sep_mono
           (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono hpreF (Iris.BI.sep_mono .rfl hcont))) .rfl) .rfl).trans ?_
-        refine step_exec_eff_frag_oom_core_at A oomBox dmBox eff0 memCap s hprog heffF
+        refine step_exec_eff_frag_oom_mon_core_at A oomBox dmBox eff0 memCap mon s hprog heffF
+          (fun hrun hpc hdit => stateInterpOomMonCore_pure_of_strict A.view DivW (hready mon s hrun hpc hdit))
           fun hrun hpc hdit s' hmstep => ?_
-        have hs := hstep s hrun hpc hdit s' hmstep
+        have hs := hstep mon s hrun hpc hdit s' hmstep
         simp only [hc, Bool.false_eq_true, ↓reduceIte] at hs
         have h1 :
-            iprop(StateInterpCore A.view DivW s ∗ (Pcode ∗ P)) ⊢
-            |==> iprop(StateInterpCore A.view DivW s' ∗
+            iprop(StateInterpMonCore A.view DivW mon s ∗ (Pcode ∗ P)) ⊢
+            |==> iprop(StateInterpMonCore A.view DivW (A.exclMonNext s s' mon) s' ∗
               (⌜A.view.stateStatus s' = .Running ∧ A.statePc s' = nextPc ∧
                  A.stateDit s' = ditNext (A.stateDit s) ∧
                  PdeltaF (A.stepEffects s s')⌝ ∗ QF)) := by
           refine hs.trans (Iris.BIUpdate.mono ?_)
           refine pure_sep_elim_l_core fun hp => ?_
           exact Iris.BI.sep_mono .rfl (pure_sep_intro_l_core hp .rfl)
-        have h2 := stateInterpOomCore_step_of_strict A.view DivW h1
+        have h2 := stateInterpOomMonCore_step_of_strict A.view DivW h1
         refine h2.trans (Iris.BIUpdate.mono (Iris.BI.Entails.trans ?_ Iris.BI.or_intro_r))
         refine Iris.BI.exists_intro_trans nextPc ?_
         refine Iris.BI.sep_assoc.mpr.trans ?_
@@ -2529,20 +3202,21 @@ theorem step_exec_eff_frag_if_core {State Regs DivW : Type} (A : LinuxEffArch St
           (Iris.BI.wand_mono Iris.BI.or_intro_r .rfl).trans (cont_fixed_pc_eff_core A)
         refine (Iris.BI.sep_mono (Iris.BI.sep_mono
           (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono hpreT (Iris.BI.sep_mono .rfl hcont))) .rfl) .rfl).trans ?_
-        refine step_exec_eff_frag_oom_core_at A oomBox dmBox eff0 memCap s hprog heffT
+        refine step_exec_eff_frag_oom_mon_core_at A oomBox dmBox eff0 memCap mon s hprog heffT
+          (fun hrun hpc hdit => stateInterpOomMonCore_pure_of_strict A.view DivW (hready mon s hrun hpc hdit))
           fun hrun hpc hdit s' hmstep => ?_
-        have hs := hstep s hrun hpc hdit s' hmstep
+        have hs := hstep mon s hrun hpc hdit s' hmstep
         simp only [hc, ↓reduceIte] at hs
         have h1 :
-            iprop(StateInterpCore A.view DivW s ∗ (Pcode ∗ P)) ⊢
-            |==> iprop(StateInterpCore A.view DivW s' ∗
+            iprop(StateInterpMonCore A.view DivW mon s ∗ (Pcode ∗ P)) ⊢
+            |==> iprop(StateInterpMonCore A.view DivW (A.exclMonNext s s' mon) s' ∗
               (⌜A.view.stateStatus s' = .Running ∧ A.statePc s' = nextPc ∧
                  A.stateDit s' = ditNext (A.stateDit s) ∧
                  PdeltaT (A.stepEffects s s')⌝ ∗ QT)) := by
           refine hs.trans (Iris.BIUpdate.mono ?_)
           refine pure_sep_elim_l_core fun hp => ?_
           exact Iris.BI.sep_mono .rfl (pure_sep_intro_l_core hp .rfl)
-        have h2 := stateInterpOomCore_step_of_strict A.view DivW h1
+        have h2 := stateInterpOomMonCore_step_of_strict A.view DivW h1
         refine h2.trans (Iris.BIUpdate.mono (Iris.BI.Entails.trans ?_ Iris.BI.or_intro_r))
         refine Iris.BI.exists_intro_trans nextPc ?_
         refine Iris.BI.sep_assoc.mpr.trans ?_
@@ -2555,6 +3229,7 @@ theorem step_exec_eff_frag_if_core {State Regs DivW : Type} (A : LinuxEffArch St
       refine Iris.BI.forall_intro fun tr => ?_
       refine Iris.BI.forall_intro fun eff0 => ?_
       refine Iris.BI.forall_intro fun memCap => ?_
+      refine Iris.BI.forall_intro fun mon => ?_
       refine Iris.BI.forall_intro fun s => ?_
       apply Iris.BI.wand_intro
       apply Iris.BI.wand_intro
@@ -2570,20 +3245,21 @@ theorem step_exec_eff_frag_if_core {State Regs DivW : Type} (A : LinuxEffArch St
           (Iris.BI.wand_mono Iris.BI.or_intro_l .rfl).trans (cont_fixed_pc_eff_core A)
         refine (Iris.BI.sep_mono (Iris.BI.sep_mono
           (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono hpreF (Iris.BI.sep_mono .rfl hcont))) .rfl) .rfl).trans ?_
-        refine step_exec_eff_frag_oom_partial_core_at A box horizon tr eff0 memCap s hprog heffF
+        refine step_exec_eff_frag_oom_partial_mon_core_at A box horizon tr eff0 memCap mon s hprog heffF
+          (fun hrun hpc hdit => stateInterpOomMonCore_pure_of_strict A.view DivW (hready mon s hrun hpc hdit))
           fun hrun hpc hdit s' hmstep => ?_
-        have hs := hstep s hrun hpc hdit s' hmstep
+        have hs := hstep mon s hrun hpc hdit s' hmstep
         simp only [hc, Bool.false_eq_true, ↓reduceIte] at hs
         have h1 :
-            iprop(StateInterpCore A.view DivW s ∗ (Pcode ∗ P)) ⊢
-            |==> iprop(StateInterpCore A.view DivW s' ∗
+            iprop(StateInterpMonCore A.view DivW mon s ∗ (Pcode ∗ P)) ⊢
+            |==> iprop(StateInterpMonCore A.view DivW (A.exclMonNext s s' mon) s' ∗
               (⌜A.view.stateStatus s' = .Running ∧ A.statePc s' = nextPc ∧
                  A.stateDit s' = ditNext (A.stateDit s) ∧
                  PdeltaF (A.stepEffects s s')⌝ ∗ QF)) := by
           refine hs.trans (Iris.BIUpdate.mono ?_)
           refine pure_sep_elim_l_core fun hp => ?_
           exact Iris.BI.sep_mono .rfl (pure_sep_intro_l_core hp .rfl)
-        have h2 := stateInterpOomCore_step_of_strict A.view DivW h1
+        have h2 := stateInterpOomMonCore_step_of_strict A.view DivW h1
         refine h2.trans (Iris.BIUpdate.mono (Iris.BI.Entails.trans ?_ Iris.BI.or_intro_r))
         refine Iris.BI.exists_intro_trans nextPc ?_
         refine Iris.BI.sep_assoc.mpr.trans ?_
@@ -2601,20 +3277,21 @@ theorem step_exec_eff_frag_if_core {State Regs DivW : Type} (A : LinuxEffArch St
           (Iris.BI.wand_mono Iris.BI.or_intro_r .rfl).trans (cont_fixed_pc_eff_core A)
         refine (Iris.BI.sep_mono (Iris.BI.sep_mono
           (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono hpreT (Iris.BI.sep_mono .rfl hcont))) .rfl) .rfl).trans ?_
-        refine step_exec_eff_frag_oom_partial_core_at A box horizon tr eff0 memCap s hprog heffT
+        refine step_exec_eff_frag_oom_partial_mon_core_at A box horizon tr eff0 memCap mon s hprog heffT
+          (fun hrun hpc hdit => stateInterpOomMonCore_pure_of_strict A.view DivW (hready mon s hrun hpc hdit))
           fun hrun hpc hdit s' hmstep => ?_
-        have hs := hstep s hrun hpc hdit s' hmstep
+        have hs := hstep mon s hrun hpc hdit s' hmstep
         simp only [hc, ↓reduceIte] at hs
         have h1 :
-            iprop(StateInterpCore A.view DivW s ∗ (Pcode ∗ P)) ⊢
-            |==> iprop(StateInterpCore A.view DivW s' ∗
+            iprop(StateInterpMonCore A.view DivW mon s ∗ (Pcode ∗ P)) ⊢
+            |==> iprop(StateInterpMonCore A.view DivW (A.exclMonNext s s' mon) s' ∗
               (⌜A.view.stateStatus s' = .Running ∧ A.statePc s' = nextPc ∧
                  A.stateDit s' = ditNext (A.stateDit s) ∧
                  PdeltaT (A.stepEffects s s')⌝ ∗ QT)) := by
           refine hs.trans (Iris.BIUpdate.mono ?_)
           refine pure_sep_elim_l_core fun hp => ?_
           exact Iris.BI.sep_mono .rfl (pure_sep_intro_l_core hp .rfl)
-        have h2 := stateInterpOomCore_step_of_strict A.view DivW h1
+        have h2 := stateInterpOomMonCore_step_of_strict A.view DivW h1
         refine h2.trans (Iris.BIUpdate.mono (Iris.BI.Entails.trans ?_ Iris.BI.or_intro_r))
         refine Iris.BI.exists_intro_trans nextPc ?_
         refine Iris.BI.sep_assoc.mpr.trans ?_
@@ -2667,9 +3344,10 @@ theorem ownEffFragCore_initEffFragCore {State Regs : Type} (V : LinuxCpuView Sta
   rw [heq, ownEffFragCore_op, ownEffFragCore_op, ownEffFragCore_op, ownEffFragCore_op, ownEffFragCore_op]
   cases memCap <;> rfl
 
-/-- Core traced adequacy theorem for `ExecAtEffRawCore` with optional memory-access cap `memCap`,
-    seeding all orthogonal effect, CT, syscall, DIT, and memory-access channels. -/
-theorem adequacy_safeRunEff_raw_budget_core {State Regs DivW : Type}
+/-- Exclusive-monitor-tracked traced adequacy theorem for `ExecAtEffRawCore` with optional
+    memory-access cap `memCap`, seeding all orthogonal effect, CT, syscall, DIT, and memory-access
+    channels (`SafeRunTraceEffMonCore ... false [s0] [] s0`). -/
+theorem adequacy_safeRunTraceEffMon_raw_core {State Regs DivW : Type}
     (A : LinuxEffArch State Regs DivW)
     {onExit : ProcessOutcome → List (AsmCore.Effect DivW) → Prop}
     {s0 : State} {entryPc : BitVec 64} {f0 : MachineFragCore Regs LinuxUR} (memCap : Option Nat)
@@ -2681,9 +3359,14 @@ theorem adequacy_safeRunEff_raw_budget_core {State Regs DivW : Type}
         ownEffFragCore A.view DivW (initEffFragCore (A.stateDit s0) memCap)) ⊢
       ExecAtEffRawCore A onExit entryPc)
     (hsig : SigStateInvCore (A.view.stateOs s0))
-    (hinv : A.view.stateInv s0 := by trivial) :
-    SafeRunEffCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects onExit [] s0 := by
+    (hinv : A.view.stateInv s0 := by trivial)
+    (hmon : ExclMonOptRel false f0.exclMon := by first | assumption | trivial)
+    (hhw : HwMonRel A.view s0 f0.hwMon := by
+      first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
+    SafeRunTraceEffMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+      A.exclMonReady A.exclMonNext onExit (fun _ _ _ => False) false [s0] [] s0 := by
   let onStopFalse : StopPredCore State := fun _ _ => False
+  let onStopFalseMon : StopPredMonCore State := fun _ => onStopFalse
   have h1 : iprop(ownFragCore A.view DivW f0 ∗
         ownEffFragCore A.view DivW (initEffFragCore (A.stateDit s0) memCap)) ⊢
       iprop(⌜A.view.stateStatus s0 = .Running ∧ A.statePc s0 = entryPc ∧
@@ -2691,28 +3374,29 @@ theorem adequacy_safeRunEff_raw_budget_core {State Regs DivW : Type}
           (false = true → ([] : List (AsmCore.Effect DivW)) = traceEffectsCore A.stepEffects [s0])⌝ -∗
         (StateInterpCore A.view DivW s0 ∗
           StopTraceEffInterpCore A.view DivW onStopFalse [s0] true [] (A.stateDit s0) memCap none) -∗
-        |==> ⌜SafeRunTraceEffCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
-          onExit (addHorizonCore onStopFalse none) [s0] [] s0⌝) := by
+        |==> ⌜SafeRunTraceEffMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+          A.exclMonReady A.exclMonNext onExit (addHorizonMonCore onStopFalseMon none) false [s0] [] s0⌝) := by
     have hexec' := hexec.trans Iris.BI.and_elim_l
     unfold ExecAtEffStrictRawCore at hexec'
-    exact ((((((hexec'.trans (Iris.BI.forall_elim (DiscreteVal.mk onStopFalse))).trans
+    exact (((((((hexec'.trans (Iris.BI.forall_elim (DiscreteVal.mk onStopFalseMon))).trans
       (Iris.BI.forall_elim (none : Option Nat))).trans
       (Iris.BI.forall_elim [s0])).trans (Iris.BI.forall_elim [])).trans
-      (Iris.BI.forall_elim memCap)).trans (Iris.BI.forall_elim false)).trans (Iris.BI.forall_elim s0)
+      (Iris.BI.forall_elim memCap)).trans (Iris.BI.forall_elim false)).trans
+      (Iris.BI.forall_elim false)).trans (Iris.BI.forall_elim s0)
   have h2 :
       iprop((StateInterpCore A.view DivW s0 ∗
           StopTraceEffInterpCore A.view DivW onStopFalse [s0] true [] (A.stateDit s0) memCap none) ∗
         (ownFragCore A.view DivW f0 ∗
           ownEffFragCore A.view DivW (initEffFragCore (A.stateDit s0) memCap))) ⊢
-        |==> (⌜SafeRunTraceEffCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
-          onExit (addHorizonCore onStopFalse none) [s0] [] s0⌝ :
+        |==> (⌜SafeRunTraceEffMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+          A.exclMonReady A.exclMonNext onExit (addHorizonMonCore onStopFalseMon none) false [s0] [] s0⌝ :
           Iris.UPred (WorldURCore A.view DivW)) := by
     have h1' : iprop(ownFragCore A.view DivW f0 ∗
           ownEffFragCore A.view DivW (initEffFragCore (A.stateDit s0) memCap)) ⊢
         iprop((StateInterpCore A.view DivW s0 ∗
             StopTraceEffInterpCore A.view DivW onStopFalse [s0] true [] (A.stateDit s0) memCap none) -∗
-          |==> ⌜SafeRunTraceEffCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
-            onExit (addHorizonCore onStopFalse none) [s0] [] s0⌝) :=
+          |==> ⌜SafeRunTraceEffMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+            A.exclMonReady A.exclMonNext onExit (addHorizonMonCore onStopFalseMon none) false [s0] [] s0⌝) :=
       (pure_sep_intro_l_core ⟨hrun, hpc, rfl, fun h => nomatch h⟩ h1).trans
         (Iris.BI.sep_symm.trans (Iris.BI.wand_elim .rfl))
     exact Iris.BI.sep_symm.trans ((Iris.BI.sep_mono h1' .rfl).trans (Iris.BI.wand_elim .rfl))
@@ -2721,10 +3405,12 @@ theorem adequacy_safeRunEff_raw_budget_core {State Regs DivW : Type}
           StopTraceEffInterpCore A.view DivW onStopFalse [s0] true [] (A.stateDit s0) memCap none) ∗
         (ownFragCore A.view DivW f0 ∗
           ownEffFragCore A.view DivW (initEffFragCore (A.stateDit s0) memCap))) ⊢
-        (⌜SafeRunTraceEffCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
-          onExit (addHorizonCore onStopFalse none) [s0] [] s0⌝ :
+        (⌜SafeRunTraceEffMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+          A.exclMonReady A.exclMonNext onExit onStopFalseMon false [s0] [] s0⌝ :
           Iris.UPred (WorldURCore A.view DivW)) :=
-    h2.trans bupd_pure_elim_core
+    (h2.trans bupd_pure_elim_core).trans
+      (Iris.BI.pure_mono (SafeRunTraceEffMonCore.mono_stop fun _ _ _ h =>
+        h.elim id fun ⟨_, hsome, _⟩ => nomatch hsome))
   let x0 : WorldURCore A.view DivW :=
     (Iris.ORA.op (authStateCore A.view s0) (◯V f0),
       (Iris.ORA.op (authStopTraceEffCore onStopFalse [s0] true [] (A.stateDit s0) memCap none)
@@ -2732,7 +3418,8 @@ theorem adequacy_safeRunEff_raw_budget_core {State Regs DivW : Type}
         (Iris.UORA.unit : GhostUR)))
   have hv0 : ✓{0} x0 := by
     refine ⟨?_, ⟨?_, Iris.UORA.unit_valid.validN⟩⟩
-    · exact (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelCore A.view) (n := 0)).mpr ⟨hva, hsig, hinv, hrel⟩
+    · exact (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelCore A.view) (n := 0)).mpr
+        ⟨hva, hsig, hinv, hrel, hmon, hhw⟩
     · refine (Iris.View.auth_one_op_frag_validN_iff (R := StopTraceViewRelCore State DivW) (n := 0)).mpr
         (And.intro (fun _ h => nomatch h)
           (And.intro (fun _ h => nomatch h)
@@ -2755,7 +3442,8 @@ theorem adequacy_safeRunEff_raw_budget_core {State Regs DivW : Type}
           UPred.ownM (authStateCore A.view s0,
             (authStopTraceEffCore onStopFalse [s0] true [] (A.stateDit s0) memCap none,
               (Iris.UORA.unit : GhostUR))) := by
-      unfold StateInterpCore StateInterpOomCore StopTraceEffInterpCore stopTraceWorldCore
+      unfold StateInterpCore StateInterpOomMonCore StopTraceEffInterpCore StopTraceEffInterpMonCore
+        stopTraceWorldCore
       rw [← (UPred.ownM_op _ _).to_eq]
       exact congrArg UPred.ownM
         (Prod.ext
@@ -2778,9 +3466,200 @@ theorem adequacy_safeRunEff_raw_budget_core {State Regs DivW : Type}
     exact congrArg UPred.ownM (Prod.ext rfl (Prod.ext rfl Iris.UORA.unit_left_id))
   rw [hop_eq] at h3
   have hown0 : (UPred.ownM x0) 0 ⟨x0, hv0⟩ := Iris.ORA.ordN_refl _
-  exact SafeRunTraceEffCore.to_safeRunEff
-    (fun _ _ h => by rcases h with h | ⟨_, h, _⟩ <;> exact nomatch h)
-    (h3 0 ⟨x0, hv0⟩ hown0)
+  exact h3 0 ⟨x0, hv0⟩ hown0
+
+/-- Core traced adequacy theorem for `ExecAtEffRawCore` with optional memory-access cap `memCap`,
+    seeding all orthogonal effect, CT, syscall, DIT, and memory-access channels. -/
+theorem adequacy_safeRunEff_raw_budget_core {State Regs DivW : Type}
+    (A : LinuxEffArch State Regs DivW)
+    {onExit : ProcessOutcome → List (AsmCore.Effect DivW) → Prop}
+    {s0 : State} {entryPc : BitVec 64} {f0 : MachineFragCore Regs LinuxUR} (memCap : Option Nat)
+    (hrun : A.view.stateStatus s0 = .Running)
+    (hpc : A.statePc s0 = entryPc)
+    (hva : UserVaMappedCore A.view.vaCfg.vaLimit (A.view.stateMem s0))
+    (hrel : MachineRelPropCore A.view s0 f0)
+    (hexec : iprop(ownFragCore A.view DivW f0 ∗
+        ownEffFragCore A.view DivW (initEffFragCore (A.stateDit s0) memCap)) ⊢
+      ExecAtEffRawCore A onExit entryPc)
+    (hsig : SigStateInvCore (A.view.stateOs s0))
+    (hinv : A.view.stateInv s0 := by trivial)
+    (hmon : ExclMonOptRel false f0.exclMon := by first | assumption | trivial)
+    (hhw : HwMonRel A.view s0 f0.hwMon := by
+      first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
+    SafeRunEffCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects onExit [] s0 :=
+  SafeRunTraceEffCore.to_safeRunEff (fun _ _ h => h)
+    (adequacy_safeRunTraceEffMon_raw_core A memCap hrun hpc hva hrel hexec hsig hinv hmon hhw).to_safeRunTraceEff
+
+/-- Exclusive-monitor-tracked OOM-tolerant traced adequacy theorem for `ExecAtEffRawCore` with
+    optional memory-access cap `memCap` (`SafeRunEffOomOrMonCore ... false [] s0`). -/
+theorem adequacy_safeRunEffOomOrMon_raw_core {State Regs DivW : Type}
+    (A : LinuxEffArch State Regs DivW)
+    {onExit : ProcessOutcome → List (AsmCore.Effect DivW) → Prop}
+    {s0 : State} {entryPc : BitVec 64} {f0 : MachineFragCore Regs LinuxUR} (memCap : Option Nat)
+    (hrun : A.view.stateStatus s0 = .Running)
+    (hpc : A.statePc s0 = entryPc)
+    (hva : UserVaMappedCore A.view.vaCfg.vaLimit (A.view.stateMem s0))
+    (hrel : MachineRelPropOomCore A.view true s0 f0)
+    (hexec : iprop(ownFragCore A.view DivW fragOomAllowedCore ∗ ownFragCore A.view DivW f0 ∗
+        ownEffFragCore A.view DivW (initEffFragCore (A.stateDit s0) memCap)) ⊢
+      ExecAtEffRawCore A onExit entryPc)
+    (hsig : SigStateInvCore (A.view.stateOs s0))
+    (hinv : A.view.stateInv s0 := by trivial)
+    (hmon : ExclMonOptRel false f0.exclMon := by first | assumption | trivial)
+    (hhw : HwMonRel A.view s0 f0.hwMon := by
+      first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
+    SafeRunEffOomOrMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+      A.exclMonReady A.exclMonNext onExit (fun _ _ => False) false [] s0 := by
+  let oomFalse : State → Prop := fun _ => False
+  let oomFalseMon : Bool → State → Prop := fun _ => oomFalse
+  let emptyDm : BitVec 64 → Option DataCellUR := fun _ => none
+  have h1 : iprop(ownFragCore A.view DivW fragOomAllowedCore ∗ ownFragCore A.view DivW f0 ∗
+        ownEffFragCore A.view DivW (initEffFragCore (A.stateDit s0) memCap)) ⊢
+      iprop(⌜A.view.stateStatus s0 = .Running ∧ A.statePc s0 = entryPc⌝ -∗
+        (StateInterpOomCore A.view DivW true s0 ∗
+          (StopTraceEffInterpOomCore A.view DivW oomFalse true [] (A.stateDit s0) memCap emptyDm ∗
+            ownFragCore A.view DivW (fragDataMemCore emptyDm))) -∗
+        |==> ⌜SafeRunEffOomInvOrMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+          A.exclMonReady A.exclMonNext onExit oomFalseMon
+          (fun s_pre => DataMemRel (A.view.stateMem s_pre) emptyDm) false [] s0⌝) := by
+    have hexec' := hexec.trans (Iris.BI.and_elim_r.trans Iris.BI.and_elim_l)
+    unfold ExecAtEffOomRawCore at hexec'
+    exact (((((hexec'.trans (Iris.BI.forall_elim (DiscreteVal.mk oomFalseMon))).trans
+      (Iris.BI.forall_elim (DiscreteVal.mk emptyDm))).trans
+      (Iris.BI.forall_elim [])).trans (Iris.BI.forall_elim memCap)).trans
+      (Iris.BI.forall_elim false)).trans (Iris.BI.forall_elim s0)
+  have h2 :
+      iprop((StateInterpOomCore A.view DivW true s0 ∗
+          (StopTraceEffInterpOomCore A.view DivW oomFalse true [] (A.stateDit s0) memCap emptyDm ∗
+            ownFragCore A.view DivW (fragDataMemCore emptyDm))) ∗
+        (ownFragCore A.view DivW fragOomAllowedCore ∗ ownFragCore A.view DivW f0 ∗
+          ownEffFragCore A.view DivW (initEffFragCore (A.stateDit s0) memCap))) ⊢
+        |==> (⌜SafeRunEffOomInvOrMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+          A.exclMonReady A.exclMonNext onExit oomFalseMon
+          (fun s_pre => DataMemRel (A.view.stateMem s_pre) emptyDm) false [] s0⌝ :
+          Iris.UPred (WorldURCore A.view DivW)) := by
+    have h1' : iprop(ownFragCore A.view DivW fragOomAllowedCore ∗ ownFragCore A.view DivW f0 ∗
+          ownEffFragCore A.view DivW (initEffFragCore (A.stateDit s0) memCap)) ⊢
+        iprop((StateInterpOomCore A.view DivW true s0 ∗
+            (StopTraceEffInterpOomCore A.view DivW oomFalse true [] (A.stateDit s0) memCap emptyDm ∗
+              ownFragCore A.view DivW (fragDataMemCore emptyDm))) -∗
+          |==> ⌜SafeRunEffOomInvOrMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+            A.exclMonReady A.exclMonNext onExit oomFalseMon
+            (fun s_pre => DataMemRel (A.view.stateMem s_pre) emptyDm) false [] s0⌝) :=
+      (pure_sep_intro_l_core ⟨hrun, hpc⟩ h1).trans
+        (Iris.BI.sep_symm.trans (Iris.BI.wand_elim .rfl))
+    exact Iris.BI.sep_symm.trans ((Iris.BI.sep_mono h1' .rfl).trans (Iris.BI.wand_elim .rfl))
+  have h3 :
+      iprop((StateInterpOomCore A.view DivW true s0 ∗
+          (StopTraceEffInterpOomCore A.view DivW oomFalse true [] (A.stateDit s0) memCap emptyDm ∗
+            ownFragCore A.view DivW (fragDataMemCore emptyDm))) ∗
+        (ownFragCore A.view DivW fragOomAllowedCore ∗ ownFragCore A.view DivW f0 ∗
+          ownEffFragCore A.view DivW (initEffFragCore (A.stateDit s0) memCap))) ⊢
+        (⌜SafeRunEffOomInvOrMonCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects
+          A.exclMonReady A.exclMonNext onExit oomFalseMon
+          (fun s_pre => DataMemRel (A.view.stateMem s_pre) emptyDm) false [] s0⌝ :
+          Iris.UPred (WorldURCore A.view DivW)) :=
+    h2.trans bupd_pure_elim_core
+  have hrel_all : MachineRelPropOomCore A.view true s0 (fragOomAllowedCore • f0) := by
+    rw [machineRelPropOomCore_iff_linux] at hrel ⊢
+    rcases hrel with ⟨hr, htp, hex, hic, hd, hc, han, hbrk, _, hfds, hfdc, hsi_, hso, hse, hfs, hva_, hsa, hsas, hsm, hsp, hoom, hmp⟩
+    refine ⟨hr, htp, hex, hic, hd, hc, han, hbrk, trivial,
+      fdsRel_op_left_no_fs rfl rfl rfl rfl rfl rfl hfds,
+      by show 0 + (toLinuxCore f0).os.fdCredit.val ≤ freeDynamicFds (A.view.stateOs s0).fs; omega,
+      hsi_, hso, hse, hfs, ?_, hsa, hsas, hsm, hsp, ?_, hmp⟩
+    · change VaSlotsRelOomCore A.view.vaCfg (A.view.stateMem s0) (Iris.ORA.op (Iris.UORA.unit : VaAccount) f0.vaSlots)
+      rw [Iris.UORA.unit_left_id]; exact hva_
+    · intro ag hag
+      change Iris.ORA.op (some (Iris.toAgree (DiscreteVal.mk true))) f0.oomMode = some ag at hag
+      cases hf0 : f0.oomMode with
+      | none => rw [hf0] at hag; injection hag with h; exact h.symm
+      | some ag0 =>
+        have hag0 := hoom ag0 hf0
+        subst hag0
+        rw [hf0] at hag
+        injection hag with h
+        rw [← h]; exact Iris.Agree.idemp
+  let x0 : WorldURCore A.view DivW :=
+    (Iris.ORA.op (authStateOomCore A.view true s0) (◯V (fragOomAllowedCore (Regs := Regs) • f0)),
+      (Iris.ORA.op (authStopTraceEffOomCore oomFalse true [] (A.stateDit s0) memCap emptyDm)
+        (fragEffCore (initEffFragCore (A.stateDit s0) memCap)),
+        (Iris.UORA.unit : GhostUR)))
+  have hv0 : ✓{0} x0 := by
+    refine ⟨?_, ⟨?_, Iris.UORA.unit_valid.validN⟩⟩
+    · exact (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelCore A.view) (n := 0)).mpr
+        ⟨hva, hsig, hinv, hrel_all,
+          by change ExclMonOptRel false (none • f0.exclMon); exact hmon,
+          by change HwMonRel A.view s0 ((Iris.UORA.unit : HwMonFrag) • f0.hwMon)
+             rw [Iris.UORA.unit_left_id]; exact hhw⟩
+    · refine (Iris.View.auth_one_op_frag_validN_iff (R := StopTraceViewRelCore State DivW) (n := 0)).mpr
+        (And.intro (fun _ h => nomatch h)
+          (And.intro (fun _ h => nomatch h)
+            (And.intro (fun _ _ h => nomatch h) ?_)))
+      refine ⟨rfl, rfl, rfl, ⟨Iris.DFrac.valid_own_one, rfl⟩, ?_, ?_, Nat.le_refl 0, (fun h => nomatch h), (fun _ h => nomatch h)⟩
+      · intro ag hag; injection hag with heq; subst heq; exact .rfl
+      · cases memCap with
+        | none => trivial
+        | some B =>
+          change memAccessBytes ([] : List (AsmCore.Effect DivW)) + B ≤ B
+          simp [memAccessBytes]
+  have hop_eq :
+      iprop((StateInterpOomCore A.view DivW true s0 ∗
+          (StopTraceEffInterpOomCore A.view DivW oomFalse true [] (A.stateDit s0) memCap emptyDm ∗
+            ownFragCore A.view DivW (fragDataMemCore emptyDm))) ∗
+        (ownFragCore A.view DivW fragOomAllowedCore ∗ ownFragCore A.view DivW f0 ∗
+          ownEffFragCore A.view DivW (initEffFragCore (A.stateDit s0) memCap))) = UPred.ownM x0 := by
+    have hdmUnit : ownFragCore A.view DivW (fragDataMemCore (Regs := Regs) emptyDm) =
+        UPred.ownM (Iris.UORA.unit : WorldURCore A.view DivW) := rfl
+    have hsi :
+        iprop(StateInterpOomCore A.view DivW true s0 ∗
+            (StopTraceEffInterpOomCore A.view DivW oomFalse true [] (A.stateDit s0) memCap emptyDm ∗
+              ownFragCore A.view DivW (fragDataMemCore emptyDm))) =
+          UPred.ownM (authStateOomCore A.view true s0,
+            (authStopTraceEffOomCore oomFalse true [] (A.stateDit s0) memCap emptyDm,
+              (Iris.UORA.unit : GhostUR))) := by
+      rw [hdmUnit]
+      unfold StateInterpOomCore StateInterpOomMonCore StopTraceEffInterpOomCore
+        StopTraceEffInterpOomMonCore stopTraceWorldCore
+      rw [← (UPred.ownM_op _ _).to_eq, ← (UPred.ownM_op _ _).to_eq]
+      exact congrArg UPred.ownM
+        (Prod.ext
+          (by change Iris.ORA.op (authStateOomCore A.view true s0)
+                (Iris.ORA.op (Iris.UORA.unit : MachineURCore A.view) Iris.UORA.unit) =
+                authStateOomCore A.view true s0
+              rw [Iris.UORA.unit_left_id, Iris.ORA.comm, Iris.UORA.unit_left_id])
+          (Prod.ext
+            (by change Iris.ORA.op Iris.UORA.unit
+                  (Iris.ORA.op (authStopTraceEffOomCore oomFalse true [] (A.stateDit s0) memCap emptyDm) Iris.UORA.unit) = _
+                rw [Iris.ORA.comm (x := authStopTraceEffOomCore oomFalse true [] (A.stateDit s0) memCap emptyDm),
+                  Iris.UORA.unit_left_id, Iris.UORA.unit_left_id])
+            (by change Iris.ORA.op (Iris.UORA.unit : GhostUR) (Iris.ORA.op Iris.UORA.unit Iris.UORA.unit) = _
+                rw [Iris.UORA.unit_left_id, Iris.UORA.unit_left_id])))
+    have hfr :
+        iprop(ownFragCore A.view DivW fragOomAllowedCore ∗ ownFragCore A.view DivW f0 ∗
+            ownEffFragCore A.view DivW (initEffFragCore (A.stateDit s0) memCap)) =
+          UPred.ownM (◯V (fragOomAllowedCore (Regs := Regs) • f0),
+            (fragEffCore (initEffFragCore (A.stateDit s0) memCap), (Iris.UORA.unit : GhostUR))) := by
+      have hassoc :
+          iprop(ownFragCore A.view DivW fragOomAllowedCore ∗ ownFragCore A.view DivW f0 ∗
+              ownEffFragCore A.view DivW (initEffFragCore (A.stateDit s0) memCap)) =
+            iprop(ownFragCore A.view DivW (fragOomAllowedCore (Regs := Regs) • f0) ∗
+              ownEffFragCore A.view DivW (initEffFragCore (A.stateDit s0) memCap)) := by
+        rw [ownFragCore_op]
+        exact Iris.BI.sep_assoc.symm.to_eq
+      rw [hassoc]
+      unfold ownFragCore ownEffFragCore machineFragWorldCore stopTraceWorldCore
+      rw [← (UPred.ownM_op _ _).to_eq]
+      exact congrArg UPred.ownM
+        (Prod.ext
+          (by change Iris.ORA.op (◯V (fragOomAllowedCore (Regs := Regs) • f0)) Iris.UORA.unit =
+                ◯V (fragOomAllowedCore (Regs := Regs) • f0)
+              rw [Iris.ORA.comm, Iris.UORA.unit_left_id])
+          (Prod.ext Iris.UORA.unit_left_id Iris.UORA.unit_left_id))
+    rw [hsi, hfr, ← (UPred.ownM_op _ _).to_eq]
+    exact congrArg UPred.ownM (Prod.ext rfl (Prod.ext rfl Iris.UORA.unit_left_id))
+  rw [hop_eq] at h3
+  have hown0 : (UPred.ownM x0) 0 ⟨x0, hv0⟩ := Iris.ORA.ordN_refl _
+  exact (h3 0 ⟨x0, hv0⟩ hown0).to_safeRunEffOomOrMon
 
 /-! ## 4. Exact Erased-Mode Bridge Between `ExecAtRawCore` and `ExecAtEffRawCore` -/
 
@@ -2793,6 +3672,8 @@ theorem adequacy_safeRunEff_raw_budget_core {State Regs DivW : Type}
   view := A.view
   statePc := A.statePc
   stateDit := A.stateDit
+  exclMonReady := A.exclMonReady
+  exclMonNext := A.exclMonNext
   stepRel := M.Step M.defaultProg
   stepEffects := stepEffects
 
@@ -2806,24 +3687,25 @@ theorem effErased_elim_execAtRawCore {M : Machine} {Regs DivW : Type}
   change Body ⊢ ExecAtRawCore A onExit pc
   unfold ExecAtRawCore
   apply Iris.BI.and_intro
-  · unfold ExecAtStrictRawCore StateInterpTraceHCore
+  · unfold ExecAtStrictRawCore StateInterpTraceHMonCore
     refine Iris.BI.forall_intro fun box => ?_
     refine Iris.BI.forall_intro fun horizon => ?_
     refine Iris.BI.forall_intro fun tr => ?_
+    refine Iris.BI.forall_intro fun mon => ?_
     refine Iris.BI.forall_intro fun s => ?_
     apply Iris.BI.wand_intro
     apply Iris.BI.wand_intro
-    have halloc := stopTraceInterpHCore_alloc_effErased A.view DivW box.val horizon tr
+    have halloc := stopTraceInterpHMonCore_alloc_effErased A.view DivW box.val horizon tr
     have h1 :
         iprop((Body ∗ ⌜M.statusOf s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s⌝) ∗
-          (StateInterpCore A.view DivW s ∗ StopTraceInterpHCore A.view DivW box.val horizon tr)) ⊢
+          (StateInterpMonCore A.view DivW mon s ∗ StopTraceInterpHMonCore A.view DivW box.val horizon tr)) ⊢
         iprop(|==> ((Body ∗ ⌜M.statusOf s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s⌝) ∗
-          (StateInterpCore A.view DivW s ∗
-            (StopTraceInterpHCore A.view DivW box.val horizon tr ∗ ownEffErasedCore A.view DivW)))) := by
+          (StateInterpMonCore A.view DivW mon s ∗
+            (StopTraceInterpHMonCore A.view DivW box.val horizon tr ∗ ownEffErasedCore A.view DivW)))) := by
       have ha :
-          iprop(StateInterpCore A.view DivW s ∗ StopTraceInterpHCore A.view DivW box.val horizon tr) ⊢
-          iprop(|==> (StateInterpCore A.view DivW s ∗
-            (StopTraceInterpHCore A.view DivW box.val horizon tr ∗ ownEffErasedCore A.view DivW))) :=
+          iprop(StateInterpMonCore A.view DivW mon s ∗ StopTraceInterpHMonCore A.view DivW box.val horizon tr) ⊢
+          iprop(|==> (StateInterpMonCore A.view DivW mon s ∗
+            (StopTraceInterpHMonCore A.view DivW box.val horizon tr ∗ ownEffErasedCore A.view DivW))) :=
         (Iris.BI.sep_mono .rfl halloc).trans
           (Iris.BI.sep_symm.trans (Iris.BIUpdate.frame_right.trans (Iris.BIUpdate.mono Iris.BI.sep_symm)))
       exact (Iris.BI.sep_mono .rfl ha).trans
@@ -2831,16 +3713,16 @@ theorem effErased_elim_execAtRawCore {M : Machine} {Regs DivW : Type}
     refine h1.trans ((Iris.BIUpdate.mono ?_).trans Iris.BIUpdate.trans)
     have hre :
         iprop((Body ∗ ⌜M.statusOf s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s⌝) ∗
-          (StateInterpCore A.view DivW s ∗
-            (StopTraceInterpHCore A.view DivW box.val horizon tr ∗ ownEffErasedCore A.view DivW))) ⊢
+          (StateInterpMonCore A.view DivW mon s ∗
+            (StopTraceInterpHMonCore A.view DivW box.val horizon tr ∗ ownEffErasedCore A.view DivW))) ⊢
         iprop(((ownEffErasedCore A.view DivW ∗ Body) ∗
             ⌜M.statusOf s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s⌝) ∗
-          (StateInterpCore A.view DivW s ∗ StopTraceInterpHCore A.view DivW box.val horizon tr)) := by
+          (StateInterpMonCore A.view DivW mon s ∗ StopTraceInterpHMonCore A.view DivW box.val horizon tr)) := by
       have hpull :
-          iprop(StateInterpCore A.view DivW s ∗
-            (StopTraceInterpHCore A.view DivW box.val horizon tr ∗ ownEffErasedCore A.view DivW)) ⊢
+          iprop(StateInterpMonCore A.view DivW mon s ∗
+            (StopTraceInterpHMonCore A.view DivW box.val horizon tr ∗ ownEffErasedCore A.view DivW)) ⊢
           iprop(ownEffErasedCore A.view DivW ∗
-            (StateInterpCore A.view DivW s ∗ StopTraceInterpHCore A.view DivW box.val horizon tr)) :=
+            (StateInterpMonCore A.view DivW mon s ∗ StopTraceInterpHMonCore A.view DivW box.val horizon tr)) :=
         Iris.BI.sep_assoc.mpr.trans Iris.BI.sep_symm
       refine (Iris.BI.sep_mono .rfl hpull).trans ?_
       refine Iris.BI.sep_symm.trans (Iris.BI.sep_assoc.mp.trans ?_)
@@ -2853,41 +3735,42 @@ theorem effErased_elim_execAtRawCore {M : Machine} {Regs DivW : Type}
     have hexec :
         ExecAtRawCore A onExit pc ⊢
         iprop(⌜M.statusOf s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s⌝ -∗
-          (StateInterpCore A.view DivW s ∗ StopTraceInterpHCore A.view DivW box.val horizon tr) -∗
-          |==> ⌜SafeRunTraceCore M.statusOf M.osOf (M.Step M.defaultProg) onExit
-            (addHorizonCore box.val horizon) tr s⌝) := by
+          (StateInterpMonCore A.view DivW mon s ∗ StopTraceInterpHMonCore A.view DivW box.val horizon tr) -∗
+          |==> ⌜SafeRunTraceMonCore M.statusOf M.osOf (M.Step M.defaultProg) A.exclMonReady A.exclMonNext onExit
+            (addHorizonMonCore box.val horizon) mon tr s⌝) := by
       refine Iris.BI.and_elim_l.trans ?_
-      unfold ExecAtStrictRawCore StateInterpTraceHCore
-      exact (((Iris.BI.forall_elim box).trans (Iris.BI.forall_elim horizon)).trans
-        (Iris.BI.forall_elim tr)).trans (Iris.BI.forall_elim s)
+      unfold ExecAtStrictRawCore StateInterpTraceHMonCore
+      exact ((((Iris.BI.forall_elim box).trans (Iris.BI.forall_elim horizon)).trans
+        (Iris.BI.forall_elim tr)).trans (Iris.BI.forall_elim mon)).trans (Iris.BI.forall_elim s)
     refine (Iris.BI.sep_mono (Iris.BI.sep_mono (hw.trans hexec) .rfl) .rfl).trans ?_
     exact (Iris.BI.sep_mono (Iris.BI.wand_elim .rfl) .rfl).trans (Iris.BI.wand_elim .rfl)
   · apply Iris.BI.and_intro
     · unfold ExecAtOomRawCore
-      refine Iris.BI.forall_intro fun oomBox => Iris.BI.forall_intro fun dmBox => Iris.BI.forall_intro fun s => ?_
+      refine Iris.BI.forall_intro fun oomBox => Iris.BI.forall_intro fun dmBox =>
+        Iris.BI.forall_intro fun mon => Iris.BI.forall_intro fun s => ?_
       apply Iris.BI.wand_intro
       apply Iris.BI.wand_intro
       apply Iris.BI.wand_intro
       let DmF : Iris.UPred (WorldURCore A.view DivW) :=
         ownFragCore A.view DivW (fragDataMemCore dmBox.val)
       refine Iris.BI.sep_assoc.mp.trans ?_
-      have halloc := stopTraceInterpOomCore_alloc_effErased A.view DivW oomBox.val dmBox.val
+      have halloc := stopTraceInterpOomMonCore_alloc_effErased A.view DivW oomBox.val dmBox.val
       have h1 :
           iprop((Body ∗ ⌜M.statusOf s = .Running ∧ A.statePc s = pc⌝) ∗
-            (StateInterpOomCore A.view DivW true s ∗
-              (StopTraceInterpOomCore A.view DivW oomBox.val dmBox.val ∗ DmF))) ⊢
+            (StateInterpOomMonCore A.view DivW true mon s ∗
+              (StopTraceInterpOomMonCore A.view DivW oomBox.val dmBox.val ∗ DmF))) ⊢
           iprop(|==> ((Body ∗ ⌜M.statusOf s = .Running ∧ A.statePc s = pc⌝) ∗
-            (StateInterpOomCore A.view DivW true s ∗
-              ((StopTraceInterpOomCore A.view DivW oomBox.val dmBox.val ∗ ownEffErasedCore A.view DivW) ∗ DmF)))) := by
+            (StateInterpOomMonCore A.view DivW true mon s ∗
+              ((StopTraceInterpOomMonCore A.view DivW oomBox.val dmBox.val ∗ ownEffErasedCore A.view DivW) ∗ DmF)))) := by
         have hb :
-            iprop(StopTraceInterpOomCore A.view DivW oomBox.val dmBox.val ∗ DmF) ⊢
-            iprop(|==> ((StopTraceInterpOomCore A.view DivW oomBox.val dmBox.val ∗ ownEffErasedCore A.view DivW) ∗ DmF)) :=
+            iprop(StopTraceInterpOomMonCore A.view DivW oomBox.val dmBox.val ∗ DmF) ⊢
+            iprop(|==> ((StopTraceInterpOomMonCore A.view DivW oomBox.val dmBox.val ∗ ownEffErasedCore A.view DivW) ∗ DmF)) :=
           (Iris.BI.sep_mono halloc .rfl).trans Iris.BIUpdate.frame_right
         have ha :
-            iprop(StateInterpOomCore A.view DivW true s ∗
-              (StopTraceInterpOomCore A.view DivW oomBox.val dmBox.val ∗ DmF)) ⊢
-            iprop(|==> (StateInterpOomCore A.view DivW true s ∗
-              ((StopTraceInterpOomCore A.view DivW oomBox.val dmBox.val ∗ ownEffErasedCore A.view DivW) ∗ DmF))) :=
+            iprop(StateInterpOomMonCore A.view DivW true mon s ∗
+              (StopTraceInterpOomMonCore A.view DivW oomBox.val dmBox.val ∗ DmF)) ⊢
+            iprop(|==> (StateInterpOomMonCore A.view DivW true mon s ∗
+              ((StopTraceInterpOomMonCore A.view DivW oomBox.val dmBox.val ∗ ownEffErasedCore A.view DivW) ∗ DmF))) :=
           (Iris.BI.sep_mono .rfl hb).trans
             (Iris.BI.sep_symm.trans (Iris.BIUpdate.frame_right.trans (Iris.BIUpdate.mono Iris.BI.sep_symm)))
         exact (Iris.BI.sep_mono .rfl ha).trans
@@ -2895,21 +3778,21 @@ theorem effErased_elim_execAtRawCore {M : Machine} {Regs DivW : Type}
       refine h1.trans ((Iris.BIUpdate.mono ?_).trans Iris.BIUpdate.trans)
       have hre :
           iprop((Body ∗ ⌜M.statusOf s = .Running ∧ A.statePc s = pc⌝) ∗
-            (StateInterpOomCore A.view DivW true s ∗
-              ((StopTraceInterpOomCore A.view DivW oomBox.val dmBox.val ∗ ownEffErasedCore A.view DivW) ∗ DmF))) ⊢
+            (StateInterpOomMonCore A.view DivW true mon s ∗
+              ((StopTraceInterpOomMonCore A.view DivW oomBox.val dmBox.val ∗ ownEffErasedCore A.view DivW) ∗ DmF))) ⊢
           iprop(((ownEffErasedCore A.view DivW ∗ Body) ∗
               ⌜M.statusOf s = .Running ∧ A.statePc s = pc⌝) ∗
-            (StateInterpOomCore A.view DivW true s ∗
-              (StopTraceInterpOomCore A.view DivW oomBox.val dmBox.val ∗ DmF))) := by
+            (StateInterpOomMonCore A.view DivW true mon s ∗
+              (StopTraceInterpOomMonCore A.view DivW oomBox.val dmBox.val ∗ DmF))) := by
         have hpull :
-            iprop(StateInterpOomCore A.view DivW true s ∗
-              ((StopTraceInterpOomCore A.view DivW oomBox.val dmBox.val ∗ ownEffErasedCore A.view DivW) ∗ DmF)) ⊢
+            iprop(StateInterpOomMonCore A.view DivW true mon s ∗
+              ((StopTraceInterpOomMonCore A.view DivW oomBox.val dmBox.val ∗ ownEffErasedCore A.view DivW) ∗ DmF)) ⊢
             iprop(ownEffErasedCore A.view DivW ∗
-              (StateInterpOomCore A.view DivW true s ∗
-                (StopTraceInterpOomCore A.view DivW oomBox.val dmBox.val ∗ DmF))) := by
+              (StateInterpOomMonCore A.view DivW true mon s ∗
+                (StopTraceInterpOomMonCore A.view DivW oomBox.val dmBox.val ∗ DmF))) := by
           have hp1 :
-              iprop((StopTraceInterpOomCore A.view DivW oomBox.val dmBox.val ∗ ownEffErasedCore A.view DivW) ∗ DmF) ⊢
-              iprop((StopTraceInterpOomCore A.view DivW oomBox.val dmBox.val ∗ DmF) ∗ ownEffErasedCore A.view DivW) :=
+              iprop((StopTraceInterpOomMonCore A.view DivW oomBox.val dmBox.val ∗ ownEffErasedCore A.view DivW) ∗ DmF) ⊢
+              iprop((StopTraceInterpOomMonCore A.view DivW oomBox.val dmBox.val ∗ DmF) ∗ ownEffErasedCore A.view DivW) :=
             Iris.BI.sep_assoc.mp.trans ((Iris.BI.sep_mono .rfl Iris.BI.sep_symm).trans Iris.BI.sep_assoc.mpr)
           exact (Iris.BI.sep_mono .rfl hp1).trans (Iris.BI.sep_assoc.mpr.trans Iris.BI.sep_symm)
         refine (Iris.BI.sep_mono .rfl hpull).trans ?_
@@ -2923,35 +3806,37 @@ theorem effErased_elim_execAtRawCore {M : Machine} {Regs DivW : Type}
       have hexec :
           ExecAtRawCore A onExit pc ⊢
           iprop(⌜M.statusOf s = .Running ∧ A.statePc s = pc⌝ -∗
-            StateInterpOomCore A.view DivW true s -∗
-            (StopTraceInterpOomCore A.view DivW oomBox.val dmBox.val ∗ DmF) ==∗
-            ⌜SafeRunOomInvOrCore M.statusOf M.osOf (M.Step M.defaultProg) onExit oomBox.val
-              (fun s_pre => DataMemRel (A.view.stateMem s_pre) dmBox.val) s⌝) := by
+            StateInterpOomMonCore A.view DivW true mon s -∗
+            (StopTraceInterpOomMonCore A.view DivW oomBox.val dmBox.val ∗ DmF) ==∗
+            ⌜SafeRunOomInvOrMonCore M.statusOf M.osOf (M.Step M.defaultProg) A.exclMonReady A.exclMonNext onExit
+              oomBox.val (fun s_pre => DataMemRel (A.view.stateMem s_pre) dmBox.val) mon s⌝) := by
         refine Iris.BI.and_elim_r.trans (Iris.BI.and_elim_l.trans ?_)
         unfold ExecAtOomRawCore
-        exact ((Iris.BI.forall_elim oomBox).trans (Iris.BI.forall_elim dmBox)).trans (Iris.BI.forall_elim s)
+        exact (((Iris.BI.forall_elim oomBox).trans (Iris.BI.forall_elim dmBox)).trans
+          (Iris.BI.forall_elim mon)).trans (Iris.BI.forall_elim s)
       refine (Iris.BI.sep_mono (Iris.BI.sep_mono (hw.trans hexec) .rfl) .rfl).trans ?_
       refine (Iris.BI.sep_mono (Iris.BI.wand_elim .rfl) .rfl).trans ?_
       refine Iris.BI.sep_assoc.mpr.trans ?_
       exact (Iris.BI.sep_mono (Iris.BI.wand_elim .rfl) .rfl).trans (Iris.BI.wand_elim .rfl)
-    · unfold ExecAtOomPartialRawCore StateInterpTraceHOomCore
+    · unfold ExecAtOomPartialRawCore StateInterpTraceHOomMonCore
       refine Iris.BI.forall_intro fun box => ?_
       refine Iris.BI.forall_intro fun horizon => ?_
       refine Iris.BI.forall_intro fun tr => ?_
+      refine Iris.BI.forall_intro fun mon => ?_
       refine Iris.BI.forall_intro fun s => ?_
       apply Iris.BI.wand_intro
       apply Iris.BI.wand_intro
-      have halloc := stopTraceInterpHCore_alloc_effErased A.view DivW box.val horizon tr
+      have halloc := stopTraceInterpHMonCore_alloc_effErased A.view DivW box.val horizon tr
       have h1 :
           iprop((Body ∗ ⌜M.statusOf s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s⌝) ∗
-            (StateInterpOomCore A.view DivW true s ∗ StopTraceInterpHCore A.view DivW box.val horizon tr)) ⊢
+            (StateInterpOomMonCore A.view DivW true mon s ∗ StopTraceInterpHMonCore A.view DivW box.val horizon tr)) ⊢
           iprop(|==> ((Body ∗ ⌜M.statusOf s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s⌝) ∗
-            (StateInterpOomCore A.view DivW true s ∗
-              (StopTraceInterpHCore A.view DivW box.val horizon tr ∗ ownEffErasedCore A.view DivW)))) := by
+            (StateInterpOomMonCore A.view DivW true mon s ∗
+              (StopTraceInterpHMonCore A.view DivW box.val horizon tr ∗ ownEffErasedCore A.view DivW)))) := by
         have ha :
-            iprop(StateInterpOomCore A.view DivW true s ∗ StopTraceInterpHCore A.view DivW box.val horizon tr) ⊢
-            iprop(|==> (StateInterpOomCore A.view DivW true s ∗
-              (StopTraceInterpHCore A.view DivW box.val horizon tr ∗ ownEffErasedCore A.view DivW))) :=
+            iprop(StateInterpOomMonCore A.view DivW true mon s ∗ StopTraceInterpHMonCore A.view DivW box.val horizon tr) ⊢
+            iprop(|==> (StateInterpOomMonCore A.view DivW true mon s ∗
+              (StopTraceInterpHMonCore A.view DivW box.val horizon tr ∗ ownEffErasedCore A.view DivW))) :=
           (Iris.BI.sep_mono .rfl halloc).trans
             (Iris.BI.sep_symm.trans (Iris.BIUpdate.frame_right.trans (Iris.BIUpdate.mono Iris.BI.sep_symm)))
         exact (Iris.BI.sep_mono .rfl ha).trans
@@ -2959,16 +3844,16 @@ theorem effErased_elim_execAtRawCore {M : Machine} {Regs DivW : Type}
       refine h1.trans ((Iris.BIUpdate.mono ?_).trans Iris.BIUpdate.trans)
       have hre :
           iprop((Body ∗ ⌜M.statusOf s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s⌝) ∗
-            (StateInterpOomCore A.view DivW true s ∗
-              (StopTraceInterpHCore A.view DivW box.val horizon tr ∗ ownEffErasedCore A.view DivW))) ⊢
+            (StateInterpOomMonCore A.view DivW true mon s ∗
+              (StopTraceInterpHMonCore A.view DivW box.val horizon tr ∗ ownEffErasedCore A.view DivW))) ⊢
           iprop(((ownEffErasedCore A.view DivW ∗ Body) ∗
               ⌜M.statusOf s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s⌝) ∗
-            (StateInterpOomCore A.view DivW true s ∗ StopTraceInterpHCore A.view DivW box.val horizon tr)) := by
+            (StateInterpOomMonCore A.view DivW true mon s ∗ StopTraceInterpHMonCore A.view DivW box.val horizon tr)) := by
         have hpull :
-            iprop(StateInterpOomCore A.view DivW true s ∗
-              (StopTraceInterpHCore A.view DivW box.val horizon tr ∗ ownEffErasedCore A.view DivW)) ⊢
+            iprop(StateInterpOomMonCore A.view DivW true mon s ∗
+              (StopTraceInterpHMonCore A.view DivW box.val horizon tr ∗ ownEffErasedCore A.view DivW)) ⊢
             iprop(ownEffErasedCore A.view DivW ∗
-              (StateInterpOomCore A.view DivW true s ∗ StopTraceInterpHCore A.view DivW box.val horizon tr)) :=
+              (StateInterpOomMonCore A.view DivW true mon s ∗ StopTraceInterpHMonCore A.view DivW box.val horizon tr)) :=
           Iris.BI.sep_assoc.mpr.trans Iris.BI.sep_symm
         refine (Iris.BI.sep_mono .rfl hpull).trans ?_
         refine Iris.BI.sep_symm.trans (Iris.BI.sep_assoc.mp.trans ?_)
@@ -2981,14 +3866,15 @@ theorem effErased_elim_execAtRawCore {M : Machine} {Regs DivW : Type}
       have hexec :
           ExecAtRawCore A onExit pc ⊢
           iprop(⌜M.statusOf s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s⌝ -∗
-            (StateInterpOomCore A.view DivW true s ∗ StopTraceInterpHCore A.view DivW box.val horizon tr) -∗
-            |==> ⌜SafeRunTraceOomCore M.statusOf M.osOf (M.Step M.defaultProg) onExit
-              (addHorizonCore (oomRelaxStopCore M.statusOf M.osOf (M.Step M.defaultProg) onExit box.val)
-                horizon) tr s⌝) := by
+            (StateInterpOomMonCore A.view DivW true mon s ∗ StopTraceInterpHMonCore A.view DivW box.val horizon tr) -∗
+            |==> ⌜SafeRunTraceOomMonCore M.statusOf M.osOf (M.Step M.defaultProg) A.exclMonReady A.exclMonNext onExit
+              (addHorizonMonCore (oomRelaxStopMonCore M.statusOf M.osOf (M.Step M.defaultProg)
+                A.exclMonReady A.exclMonNext onExit box.val)
+                horizon) mon tr s⌝) := by
         refine Iris.BI.and_elim_r.trans (Iris.BI.and_elim_r.trans ?_)
-        unfold ExecAtOomPartialRawCore StateInterpTraceHOomCore
-        exact (((Iris.BI.forall_elim box).trans (Iris.BI.forall_elim horizon)).trans
-          (Iris.BI.forall_elim tr)).trans (Iris.BI.forall_elim s)
+        unfold ExecAtOomPartialRawCore StateInterpTraceHOomMonCore
+        exact ((((Iris.BI.forall_elim box).trans (Iris.BI.forall_elim horizon)).trans
+          (Iris.BI.forall_elim tr)).trans (Iris.BI.forall_elim mon)).trans (Iris.BI.forall_elim s)
       refine (Iris.BI.sep_mono (Iris.BI.sep_mono (hw.trans hexec) .rfl) .rfl).trans ?_
       exact (Iris.BI.sep_mono (Iris.BI.wand_elim .rfl) .rfl).trans (Iris.BI.wand_elim .rfl)
 
@@ -3014,6 +3900,7 @@ theorem effErased_execAtRawCore_to_execAtEffRawCore {M : Machine} {Regs DivW : T
     refine Iris.BI.forall_intro fun eff => ?_
     refine Iris.BI.forall_intro fun memCap => ?_
     refine Iris.BI.forall_intro fun synced => ?_
+    refine Iris.BI.forall_intro fun mon => ?_
     refine Iris.BI.forall_intro fun s => ?_
     apply Iris.BI.wand_intro
     apply Iris.BI.wand_intro
@@ -3022,11 +3909,11 @@ theorem effErased_execAtRawCore_to_execAtEffRawCore {M : Machine} {Regs DivW : T
             ⌜(A.toEffArch stepEffects).view.stateStatus s = .Running ∧
               (A.toEffArch stepEffects).statePc s = pc ∧ tr.getLast? = some s ∧
               (synced = true → eff = traceEffectsCore (A.toEffArch stepEffects).stepEffects tr)⌝) ∗
-          (StateInterpCore A.view DivW s ∗
-            StopTraceEffInterpCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon synced)) ⊢
+          (StateInterpMonCore A.view DivW mon s ∗
+            StopTraceEffInterpMonCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon synced)) ⊢
         iprop((Body ∗ ⌜M.statusOf s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s⌝) ∗
-          (StateInterpCore A.view DivW s ∗
-            (StopTraceEffInterpCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon synced ∗
+          (StateInterpMonCore A.view DivW mon s ∗
+            (StopTraceEffInterpMonCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon synced ∗
               ownEffErasedCore A.view DivW))) := by
       have hst : (A.toEffArch stepEffects).view.stateStatus s = M.statusOf s :=
         congrFun hstatus s
@@ -3034,8 +3921,8 @@ theorem effErased_execAtRawCore_to_execAtEffRawCore {M : Machine} {Regs DivW : T
       change iprop(((ownEffErasedCore A.view DivW ∗ Body) ∗
           ⌜M.statusOf s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s ∧
             (synced = true → eff = traceEffectsCore stepEffects tr)⌝) ∗
-        (StateInterpCore A.view DivW s ∗
-          StopTraceEffInterpCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon synced)) ⊢ _
+        (StateInterpMonCore A.view DivW mon s ∗
+          StopTraceEffInterpMonCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon synced)) ⊢ _
       have hweaken :
           (⌜M.statusOf s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s ∧
             (synced = true → eff = traceEffectsCore stepEffects tr)⌝ : Iris.UPred (WorldURCore A.view DivW)) ⊢
@@ -3052,55 +3939,56 @@ theorem effErased_execAtRawCore_to_execAtEffRawCore {M : Machine} {Regs DivW : T
       refine Iris.BI.sep_assoc.mp.trans ?_
       refine Iris.BI.sep_symm.trans (Iris.BI.sep_assoc.mp.trans (Iris.BI.sep_mono .rfl Iris.BI.sep_assoc.mp))
     refine hre.trans ?_
-    have hupd := stopTraceEffInterpCore_to_untracked_of_erased A.view DivW box.val tr eff (A.stateDit s) memCap horizon synced
+    have hupd := stopTraceEffInterpMonCore_to_untracked_of_erased A.view DivW box.val tr eff (A.stateDit s) memCap horizon synced
     have h2 :
         iprop((Body ∗ ⌜M.statusOf s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s⌝) ∗
-          (StateInterpCore A.view DivW s ∗
-            (StopTraceEffInterpCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon synced ∗
+          (StateInterpMonCore A.view DivW mon s ∗
+            (StopTraceEffInterpMonCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon synced ∗
               ownEffErasedCore A.view DivW))) ⊢
         iprop(|==> ((Body ∗ ⌜M.statusOf s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s⌝) ∗
-          (StateInterpCore A.view DivW s ∗
-            (StopTraceInterpHCore A.view DivW box.val horizon tr ∗ ownEffErasedCore A.view DivW)))) := by
+          (StateInterpMonCore A.view DivW mon s ∗
+            (StopTraceInterpHMonCore A.view DivW box.val horizon tr ∗ ownEffErasedCore A.view DivW)))) := by
       have ha :
-          iprop(StateInterpCore A.view DivW s ∗
-            (StopTraceEffInterpCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon synced ∗
+          iprop(StateInterpMonCore A.view DivW mon s ∗
+            (StopTraceEffInterpMonCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon synced ∗
               ownEffErasedCore A.view DivW)) ⊢
-          iprop(|==> (StateInterpCore A.view DivW s ∗
-            (StopTraceInterpHCore A.view DivW box.val horizon tr ∗ ownEffErasedCore A.view DivW))) :=
+          iprop(|==> (StateInterpMonCore A.view DivW mon s ∗
+            (StopTraceInterpHMonCore A.view DivW box.val horizon tr ∗ ownEffErasedCore A.view DivW))) :=
         (Iris.BI.sep_mono .rfl hupd).trans
           (Iris.BI.sep_symm.trans (Iris.BIUpdate.frame_right.trans (Iris.BIUpdate.mono Iris.BI.sep_symm)))
       exact (Iris.BI.sep_mono .rfl ha).trans
         (Iris.BI.sep_symm.trans (Iris.BIUpdate.frame_right.trans (Iris.BIUpdate.mono Iris.BI.sep_symm)))
     refine h2.trans ((Iris.BIUpdate.mono ?_).trans Iris.BIUpdate.trans)
     have hdrop :
-        iprop(StopTraceInterpHCore A.view DivW box.val horizon tr ∗ ownEffErasedCore A.view DivW) ⊢
-          StopTraceInterpHCore A.view DivW box.val horizon tr :=
+        iprop(StopTraceInterpHMonCore A.view DivW box.val horizon tr ∗ ownEffErasedCore A.view DivW) ⊢
+          StopTraceInterpHMonCore A.view DivW box.val horizon tr :=
       sep_elim_l_core
     refine (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl hdrop)).trans ?_
     have hexec :
         Body ⊢
         iprop(⌜M.statusOf s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s⌝ -∗
-          (StateInterpCore A.view DivW s ∗ StopTraceInterpHCore A.view DivW box.val horizon tr) -∗
-          |==> ⌜SafeRunTraceCore M.statusOf M.osOf (M.Step M.defaultProg) onExit
-            (addHorizonCore box.val horizon) tr s⌝) := by
+          (StateInterpMonCore A.view DivW mon s ∗ StopTraceInterpHMonCore A.view DivW box.val horizon tr) -∗
+          |==> ⌜SafeRunTraceMonCore M.statusOf M.osOf (M.Step M.defaultProg) A.exclMonReady A.exclMonNext onExit
+            (addHorizonMonCore box.val horizon) mon tr s⌝) := by
       dsimp only [Body]
       refine Iris.BI.and_elim_l.trans ?_
-      unfold ExecAtStrictRawCore StateInterpTraceHCore
-      exact (((Iris.BI.forall_elim box).trans (Iris.BI.forall_elim horizon)).trans
-        (Iris.BI.forall_elim tr)).trans (Iris.BI.forall_elim s)
+      unfold ExecAtStrictRawCore StateInterpTraceHMonCore
+      exact ((((Iris.BI.forall_elim box).trans (Iris.BI.forall_elim horizon)).trans
+        (Iris.BI.forall_elim tr)).trans (Iris.BI.forall_elim mon)).trans (Iris.BI.forall_elim s)
     refine ((Iris.BI.sep_mono (Iris.BI.sep_mono hexec .rfl) .rfl).trans
       ((Iris.BI.sep_mono (Iris.BI.wand_elim .rfl) .rfl).trans (Iris.BI.wand_elim .rfl))).trans ?_
     refine Iris.BIUpdate.mono (Iris.BI.pure_mono fun hsafe => ?_)
-    change SafeRunTraceEffCore A.view.stateStatus A.view.stateOs (M.Step M.defaultProg) stepEffects
-      (fun out _ => onExit out) (addHorizonCore box.val horizon) tr eff s
+    change SafeRunTraceEffMonCore A.view.stateStatus A.view.stateOs (M.Step M.defaultProg) stepEffects
+      A.exclMonReady A.exclMonNext (fun out _ => onExit out) (addHorizonMonCore box.val horizon) mon tr eff s
     rw [hstatus, hos]
-    exact SafeRunTraceEffCore.of_safeRunTrace hsafe eff
+    exact SafeRunTraceEffMonCore.of_safeRunTraceMon hsafe eff
   · apply Iris.BI.and_intro
     · unfold ExecAtEffOomRawCore
       refine Iris.BI.forall_intro fun oomBox => ?_
       refine Iris.BI.forall_intro fun dmBox => ?_
       refine Iris.BI.forall_intro fun eff => ?_
       refine Iris.BI.forall_intro fun memCap => ?_
+      refine Iris.BI.forall_intro fun mon => ?_
       refine Iris.BI.forall_intro fun s => ?_
       apply Iris.BI.wand_intro
       apply Iris.BI.wand_intro
@@ -3110,19 +3998,19 @@ theorem effErased_execAtRawCore_to_execAtEffRawCore {M : Machine} {Regs DivW : T
           iprop(((ownEffErasedCore A.view DivW ∗ Body) ∗
               ⌜(A.toEffArch stepEffects).view.stateStatus s = .Running ∧
                 (A.toEffArch stepEffects).statePc s = pc⌝) ∗
-            (StateInterpOomCore A.view DivW true s ∗
-              (StopTraceEffInterpOomCore A.view DivW oomBox.val true eff (A.stateDit s) memCap dmBox.val ∗ DmF))) ⊢
+            (StateInterpOomMonCore A.view DivW true mon s ∗
+              (StopTraceEffInterpOomMonCore A.view DivW oomBox.val true eff (A.stateDit s) memCap dmBox.val ∗ DmF))) ⊢
           iprop((Body ∗ ⌜M.statusOf s = .Running ∧ A.statePc s = pc⌝) ∗
-            (StateInterpOomCore A.view DivW true s ∗
-              ((StopTraceEffInterpOomCore A.view DivW oomBox.val true eff (A.stateDit s) memCap dmBox.val ∗
+            (StateInterpOomMonCore A.view DivW true mon s ∗
+              ((StopTraceEffInterpOomMonCore A.view DivW oomBox.val true eff (A.stateDit s) memCap dmBox.val ∗
                 ownEffErasedCore A.view DivW) ∗ DmF))) := by
         have hst : (A.toEffArch stepEffects).view.stateStatus s = M.statusOf s :=
           congrFun hstatus s
         rw [hst]
         change iprop(((ownEffErasedCore A.view DivW ∗ Body) ∗
             ⌜M.statusOf s = .Running ∧ A.statePc s = pc⌝) ∗
-          (StateInterpOomCore A.view DivW true s ∗
-            (StopTraceEffInterpOomCore A.view DivW oomBox.val true eff (A.stateDit s) memCap dmBox.val ∗ DmF))) ⊢ _
+          (StateInterpOomMonCore A.view DivW true mon s ∗
+            (StopTraceEffInterpOomMonCore A.view DivW oomBox.val true eff (A.stateDit s) memCap dmBox.val ∗ DmF))) ⊢ _
         have h1 :
             iprop((ownEffErasedCore A.view DivW ∗ Body) ∗
               ⌜M.statusOf s = .Running ∧ A.statePc s = pc⌝) ⊢
@@ -3135,62 +4023,65 @@ theorem effErased_execAtRawCore_to_execAtEffRawCore {M : Machine} {Regs DivW : T
         refine Iris.BI.sep_assoc.mp.trans (Iris.BI.sep_mono .rfl ?_)
         exact Iris.BI.sep_assoc.mp.trans ((Iris.BI.sep_mono .rfl Iris.BI.sep_symm).trans Iris.BI.sep_assoc.mpr)
       refine hre.trans ?_
-      have hupd := stopTraceEffInterpOomCore_to_untracked_of_erased A.view DivW oomBox.val eff (A.stateDit s) memCap dmBox.val
+      have hupd := stopTraceEffInterpOomMonCore_to_untracked_of_erased A.view DivW oomBox.val eff (A.stateDit s) memCap dmBox.val
       have h2 :
           iprop((Body ∗ ⌜M.statusOf s = .Running ∧ A.statePc s = pc⌝) ∗
-            (StateInterpOomCore A.view DivW true s ∗
-              ((StopTraceEffInterpOomCore A.view DivW oomBox.val true eff (A.stateDit s) memCap dmBox.val ∗
+            (StateInterpOomMonCore A.view DivW true mon s ∗
+              ((StopTraceEffInterpOomMonCore A.view DivW oomBox.val true eff (A.stateDit s) memCap dmBox.val ∗
                 ownEffErasedCore A.view DivW) ∗ DmF))) ⊢
           iprop(|==> ((Body ∗ ⌜M.statusOf s = .Running ∧ A.statePc s = pc⌝) ∗
-            (StateInterpOomCore A.view DivW true s ∗
-              ((StopTraceInterpOomCore A.view DivW oomBox.val dmBox.val ∗ ownEffErasedCore A.view DivW) ∗ DmF)))) := by
+            (StateInterpOomMonCore A.view DivW true mon s ∗
+              ((StopTraceInterpOomMonCore A.view DivW oomBox.val dmBox.val ∗ ownEffErasedCore A.view DivW) ∗ DmF)))) := by
         have hb :
-            iprop((StopTraceEffInterpOomCore A.view DivW oomBox.val true eff (A.stateDit s) memCap dmBox.val ∗
+            iprop((StopTraceEffInterpOomMonCore A.view DivW oomBox.val true eff (A.stateDit s) memCap dmBox.val ∗
                 ownEffErasedCore A.view DivW) ∗ DmF) ⊢
-            iprop(|==> ((StopTraceInterpOomCore A.view DivW oomBox.val dmBox.val ∗ ownEffErasedCore A.view DivW) ∗ DmF)) :=
+            iprop(|==> ((StopTraceInterpOomMonCore A.view DivW oomBox.val dmBox.val ∗ ownEffErasedCore A.view DivW) ∗ DmF)) :=
           (Iris.BI.sep_mono hupd .rfl).trans Iris.BIUpdate.frame_right
         have ha :
-            iprop(StateInterpOomCore A.view DivW true s ∗
-              ((StopTraceEffInterpOomCore A.view DivW oomBox.val true eff (A.stateDit s) memCap dmBox.val ∗
+            iprop(StateInterpOomMonCore A.view DivW true mon s ∗
+              ((StopTraceEffInterpOomMonCore A.view DivW oomBox.val true eff (A.stateDit s) memCap dmBox.val ∗
                 ownEffErasedCore A.view DivW) ∗ DmF)) ⊢
-            iprop(|==> (StateInterpOomCore A.view DivW true s ∗
-              ((StopTraceInterpOomCore A.view DivW oomBox.val dmBox.val ∗ ownEffErasedCore A.view DivW) ∗ DmF))) :=
+            iprop(|==> (StateInterpOomMonCore A.view DivW true mon s ∗
+              ((StopTraceInterpOomMonCore A.view DivW oomBox.val dmBox.val ∗ ownEffErasedCore A.view DivW) ∗ DmF))) :=
           (Iris.BI.sep_mono .rfl hb).trans
             (Iris.BI.sep_symm.trans (Iris.BIUpdate.frame_right.trans (Iris.BIUpdate.mono Iris.BI.sep_symm)))
         exact (Iris.BI.sep_mono .rfl ha).trans
           (Iris.BI.sep_symm.trans (Iris.BIUpdate.frame_right.trans (Iris.BIUpdate.mono Iris.BI.sep_symm)))
       refine h2.trans ((Iris.BIUpdate.mono ?_).trans Iris.BIUpdate.trans)
       have hdrop :
-          iprop((StopTraceInterpOomCore A.view DivW oomBox.val dmBox.val ∗ ownEffErasedCore A.view DivW) ∗ DmF) ⊢
-            iprop(StopTraceInterpOomCore A.view DivW oomBox.val dmBox.val ∗ DmF) :=
+          iprop((StopTraceInterpOomMonCore A.view DivW oomBox.val dmBox.val ∗ ownEffErasedCore A.view DivW) ∗ DmF) ⊢
+            iprop(StopTraceInterpOomMonCore A.view DivW oomBox.val dmBox.val ∗ DmF) :=
         Iris.BI.sep_mono sep_elim_l_core .rfl
       refine (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl hdrop)).trans ?_
       have hexec :
           Body ⊢
           iprop(⌜M.statusOf s = .Running ∧ A.statePc s = pc⌝ -∗
-            StateInterpOomCore A.view DivW true s -∗
-            (StopTraceInterpOomCore A.view DivW oomBox.val dmBox.val ∗ DmF) ==∗
-            ⌜SafeRunOomInvOrCore M.statusOf M.osOf (M.Step M.defaultProg) onExit oomBox.val
-              (fun s_pre => DataMemRel (A.view.stateMem s_pre) dmBox.val) s⌝) := by
+            StateInterpOomMonCore A.view DivW true mon s -∗
+            (StopTraceInterpOomMonCore A.view DivW oomBox.val dmBox.val ∗ DmF) ==∗
+            ⌜SafeRunOomInvOrMonCore M.statusOf M.osOf (M.Step M.defaultProg) A.exclMonReady A.exclMonNext onExit
+              oomBox.val (fun s_pre => DataMemRel (A.view.stateMem s_pre) dmBox.val) mon s⌝) := by
         dsimp only [Body]
         refine Iris.BI.and_elim_r.trans (Iris.BI.and_elim_l.trans ?_)
         unfold ExecAtOomRawCore
-        exact ((Iris.BI.forall_elim oomBox).trans (Iris.BI.forall_elim dmBox)).trans (Iris.BI.forall_elim s)
+        exact (((Iris.BI.forall_elim oomBox).trans (Iris.BI.forall_elim dmBox)).trans
+          (Iris.BI.forall_elim mon)).trans (Iris.BI.forall_elim s)
       refine ((Iris.BI.sep_mono (Iris.BI.sep_mono hexec .rfl) .rfl).trans
         ((Iris.BI.sep_mono (Iris.BI.wand_elim .rfl) .rfl).trans
           (Iris.BI.sep_assoc.mpr.trans
             ((Iris.BI.sep_mono (Iris.BI.wand_elim .rfl) .rfl).trans (Iris.BI.wand_elim .rfl))))).trans ?_
       refine Iris.BIUpdate.mono (Iris.BI.pure_mono fun hsafe => ?_)
-      change SafeRunEffOomInvOrCore A.view.stateStatus A.view.stateOs (M.Step M.defaultProg) stepEffects
-        (fun out _ => onExit out) oomBox.val (fun s_pre => DataMemRel (A.view.stateMem s_pre) dmBox.val) eff s
+      change SafeRunEffOomInvOrMonCore A.view.stateStatus A.view.stateOs (M.Step M.defaultProg) stepEffects
+        A.exclMonReady A.exclMonNext (fun out _ => onExit out) oomBox.val
+        (fun s_pre => DataMemRel (A.view.stateMem s_pre) dmBox.val) mon eff s
       rw [hstatus, hos]
-      exact SafeRunEffOomInvOrCore.of_safeRunOomInvOr hsafe eff
+      exact SafeRunEffOomInvOrMonCore.of_safeRunOomInvOrMon hsafe eff
     · unfold ExecAtEffOomPartialRawCore
       refine Iris.BI.forall_intro fun box => ?_
       refine Iris.BI.forall_intro fun horizon => ?_
       refine Iris.BI.forall_intro fun tr => ?_
       refine Iris.BI.forall_intro fun eff => ?_
       refine Iris.BI.forall_intro fun memCap => ?_
+      refine Iris.BI.forall_intro fun mon => ?_
       refine Iris.BI.forall_intro fun s => ?_
       apply Iris.BI.wand_intro
       apply Iris.BI.wand_intro
@@ -3198,19 +4089,19 @@ theorem effErased_execAtRawCore_to_execAtEffRawCore {M : Machine} {Regs DivW : T
           iprop(((ownEffErasedCore A.view DivW ∗ Body) ∗
               ⌜(A.toEffArch stepEffects).view.stateStatus s = .Running ∧
                 (A.toEffArch stepEffects).statePc s = pc ∧ tr.getLast? = some s⌝) ∗
-            (StateInterpOomCore A.view DivW true s ∗
-              StopTraceEffInterpCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon)) ⊢
+            (StateInterpOomMonCore A.view DivW true mon s ∗
+              StopTraceEffInterpMonCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon)) ⊢
           iprop((Body ∗ ⌜M.statusOf s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s⌝) ∗
-            (StateInterpOomCore A.view DivW true s ∗
-              (StopTraceEffInterpCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon ∗
+            (StateInterpOomMonCore A.view DivW true mon s ∗
+              (StopTraceEffInterpMonCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon ∗
                 ownEffErasedCore A.view DivW))) := by
         have hst : (A.toEffArch stepEffects).view.stateStatus s = M.statusOf s :=
           congrFun hstatus s
         rw [hst]
         change iprop(((ownEffErasedCore A.view DivW ∗ Body) ∗
             ⌜M.statusOf s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s⌝) ∗
-          (StateInterpOomCore A.view DivW true s ∗
-            StopTraceEffInterpCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon)) ⊢ _
+          (StateInterpOomMonCore A.view DivW true mon s ∗
+            StopTraceEffInterpMonCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon)) ⊢ _
         have h1 :
             iprop((ownEffErasedCore A.view DivW ∗ Body) ∗
               ⌜M.statusOf s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s⌝) ⊢
@@ -3221,57 +4112,58 @@ theorem effErased_execAtRawCore_to_execAtEffRawCore {M : Machine} {Regs DivW : T
         refine Iris.BI.sep_assoc.mp.trans ?_
         refine Iris.BI.sep_symm.trans (Iris.BI.sep_assoc.mp.trans (Iris.BI.sep_mono .rfl Iris.BI.sep_assoc.mp))
       refine hre.trans ?_
-      have hupd := stopTraceEffInterpCore_to_untracked_of_erased A.view DivW box.val tr eff (A.stateDit s) memCap horizon
+      have hupd := stopTraceEffInterpMonCore_to_untracked_of_erased A.view DivW box.val tr eff (A.stateDit s) memCap horizon
       have h2 :
           iprop((Body ∗ ⌜M.statusOf s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s⌝) ∗
-            (StateInterpOomCore A.view DivW true s ∗
-              (StopTraceEffInterpCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon ∗
+            (StateInterpOomMonCore A.view DivW true mon s ∗
+              (StopTraceEffInterpMonCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon ∗
                 ownEffErasedCore A.view DivW))) ⊢
           iprop(|==> ((Body ∗ ⌜M.statusOf s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s⌝) ∗
-            (StateInterpOomCore A.view DivW true s ∗
-              (StopTraceInterpHCore A.view DivW box.val horizon tr ∗ ownEffErasedCore A.view DivW)))) := by
+            (StateInterpOomMonCore A.view DivW true mon s ∗
+              (StopTraceInterpHMonCore A.view DivW box.val horizon tr ∗ ownEffErasedCore A.view DivW)))) := by
         have ha :
-            iprop(StateInterpOomCore A.view DivW true s ∗
-              (StopTraceEffInterpCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon ∗
+            iprop(StateInterpOomMonCore A.view DivW true mon s ∗
+              (StopTraceEffInterpMonCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon ∗
                 ownEffErasedCore A.view DivW)) ⊢
-            iprop(|==> (StateInterpOomCore A.view DivW true s ∗
-              (StopTraceInterpHCore A.view DivW box.val horizon tr ∗ ownEffErasedCore A.view DivW))) :=
+            iprop(|==> (StateInterpOomMonCore A.view DivW true mon s ∗
+              (StopTraceInterpHMonCore A.view DivW box.val horizon tr ∗ ownEffErasedCore A.view DivW))) :=
           (Iris.BI.sep_mono .rfl hupd).trans
             (Iris.BI.sep_symm.trans (Iris.BIUpdate.frame_right.trans (Iris.BIUpdate.mono Iris.BI.sep_symm)))
         exact (Iris.BI.sep_mono .rfl ha).trans
           (Iris.BI.sep_symm.trans (Iris.BIUpdate.frame_right.trans (Iris.BIUpdate.mono Iris.BI.sep_symm)))
       refine h2.trans ((Iris.BIUpdate.mono ?_).trans Iris.BIUpdate.trans)
       have hdrop :
-          iprop(StopTraceInterpHCore A.view DivW box.val horizon tr ∗ ownEffErasedCore A.view DivW) ⊢
-            StopTraceInterpHCore A.view DivW box.val horizon tr :=
+          iprop(StopTraceInterpHMonCore A.view DivW box.val horizon tr ∗ ownEffErasedCore A.view DivW) ⊢
+            StopTraceInterpHMonCore A.view DivW box.val horizon tr :=
         sep_elim_l_core
       refine (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl hdrop)).trans ?_
       have hexec :
           Body ⊢
           iprop(⌜M.statusOf s = .Running ∧ A.statePc s = pc ∧ tr.getLast? = some s⌝ -∗
-            (StateInterpOomCore A.view DivW true s ∗ StopTraceInterpHCore A.view DivW box.val horizon tr) -∗
-            |==> ⌜SafeRunTraceOomCore M.statusOf M.osOf (M.Step M.defaultProg) onExit
-              (addHorizonCore (oomRelaxStopCore M.statusOf M.osOf (M.Step M.defaultProg) onExit box.val)
-                horizon) tr s⌝) := by
+            (StateInterpOomMonCore A.view DivW true mon s ∗ StopTraceInterpHMonCore A.view DivW box.val horizon tr) -∗
+            |==> ⌜SafeRunTraceOomMonCore M.statusOf M.osOf (M.Step M.defaultProg) A.exclMonReady A.exclMonNext onExit
+              (addHorizonMonCore (oomRelaxStopMonCore M.statusOf M.osOf (M.Step M.defaultProg)
+                A.exclMonReady A.exclMonNext onExit box.val)
+                horizon) mon tr s⌝) := by
         dsimp only [Body]
         refine Iris.BI.and_elim_r.trans (Iris.BI.and_elim_r.trans ?_)
-        unfold ExecAtOomPartialRawCore StateInterpTraceHOomCore
-        exact (((Iris.BI.forall_elim box).trans (Iris.BI.forall_elim horizon)).trans
-          (Iris.BI.forall_elim tr)).trans (Iris.BI.forall_elim s)
+        unfold ExecAtOomPartialRawCore StateInterpTraceHOomMonCore
+        exact ((((Iris.BI.forall_elim box).trans (Iris.BI.forall_elim horizon)).trans
+          (Iris.BI.forall_elim tr)).trans (Iris.BI.forall_elim mon)).trans (Iris.BI.forall_elim s)
       refine ((Iris.BI.sep_mono (Iris.BI.sep_mono hexec .rfl) .rfl).trans
         ((Iris.BI.sep_mono (Iris.BI.wand_elim .rfl) .rfl).trans (Iris.BI.wand_elim .rfl))).trans ?_
       refine Iris.BIUpdate.mono (Iris.BI.pure_mono fun hsafe => ?_)
-      change SafeRunTraceEffOomCore A.view.stateStatus A.view.stateOs (M.Step M.defaultProg) stepEffects
-        (fun out _ => onExit out)
-        (oomRelaxStopEffCore A.view.stateStatus A.view.stateOs (M.Step M.defaultProg) stepEffects
-          (fun out _ => onExit out) (addHorizonCore box.val horizon))
-        tr eff s
+      change SafeRunTraceEffOomMonCore A.view.stateStatus A.view.stateOs (M.Step M.defaultProg) stepEffects
+        A.exclMonReady A.exclMonNext (fun out _ => onExit out)
+        (oomRelaxStopEffMonCore A.view.stateStatus A.view.stateOs (M.Step M.defaultProg) stepEffects
+          A.exclMonReady A.exclMonNext (fun out _ => onExit out) (addHorizonMonCore box.val horizon))
+        mon tr eff s
       rw [hstatus, hos]
-      refine SafeRunTraceEffOomCore.of_safeRunTraceOom ?_ eff
-      refine SafeRunTraceOomCore.mono_stop (fun tr' u hst => ?_) hsafe
+      refine SafeRunTraceEffOomMonCore.of_safeRunTraceOomMon ?_ eff
+      refine SafeRunTraceOomMonCore.mono_stop (fun _ _ _ hst => ?_) hsafe
       rcases hst with (hb | hp) | hh
       · exact Or.inl (Or.inl hb)
-      · exact Or.inr hp
+      · exact Or.inr (hp.mono_stop fun _ _ _ hb => Or.inl hb)
       · exact Or.inl (Or.inr hh)
 
 private theorem dfrac_not_validN_own_one_op_eff (dq : Iris.DFrac) :
@@ -3307,10 +4199,11 @@ theorem execAtEffRawCore_to_execAtRawCore {M : Machine} {Regs DivW : Type}
   change Body ⊢ ExecAtRawCore A onExit pc
   unfold ExecAtRawCore
   apply Iris.BI.and_intro
-  · unfold ExecAtStrictRawCore StateInterpTraceHCore
+  · unfold ExecAtStrictRawCore StateInterpTraceHMonCore
     refine Iris.BI.forall_intro fun box => ?_
     refine Iris.BI.forall_intro fun horizon => ?_
     refine Iris.BI.forall_intro fun tr => ?_
+    refine Iris.BI.forall_intro fun mon => ?_
     refine Iris.BI.forall_intro fun s => ?_
     apply Iris.BI.wand_intro
     apply Iris.BI.wand_intro
@@ -3323,19 +4216,19 @@ theorem execAtEffRawCore_to_execAtRawCore {M : Machine} {Regs DivW : Type}
     obtain ⟨zst, hzst⟩ := Iris.OrdIncN.ordN_incN hst
     have hvn : ✓{n} (x_exec • (x_m • x_st)) :=
       Iris.ORA.validN_of_ordN ((Iris.ORA.op_monoN_right_ord x_exec hdist_si).trans hdist) x.property
-    have hst_eq : x_st = stopTraceWorldCore A.view DivW (authStopTraceHCore box.val horizon tr) • zst :=
+    have hst_eq : x_st = stopTraceWorldCore A.view DivW (authStopTraceHMonCore box.val horizon tr) • zst :=
       Iris.OFE.Discrete.discrete_0 (hzst.le (Nat.zero_le n))
-    have hv_st0 : ✓{0} (authStopTraceHCore (DivW := DivW) box.val horizon tr •
+    have hv_st0 : ✓{0} (authStopTraceHMonCore (DivW := DivW) box.val horizon tr •
         ((x_exec.2.1 • x_m.2.1) • zst.2.1)) := by
-      have h0 : ✓{0} (x_exec.2.1 • (x_m.2.1 • (authStopTraceHCore (DivW := DivW) box.val horizon tr • zst.2.1))) := by
+      have h0 : ✓{0} (x_exec.2.1 • (x_m.2.1 • (authStopTraceHMonCore (DivW := DivW) box.val horizon tr • zst.2.1))) := by
         have hv0 := Iris.ORA.validN_of_le (Nat.zero_le n) hvn.2.1
         rw [hst_eq] at hv0
         exact hv0
       have hperm :
-          x_exec.2.1 • (x_m.2.1 • (authStopTraceHCore (DivW := DivW) box.val horizon tr • zst.2.1)) =
-          authStopTraceHCore (DivW := DivW) box.val horizon tr • ((x_exec.2.1 • x_m.2.1) • zst.2.1) := by
+          x_exec.2.1 • (x_m.2.1 • (authStopTraceHMonCore (DivW := DivW) box.val horizon tr • zst.2.1)) =
+          authStopTraceHMonCore (DivW := DivW) box.val horizon tr • ((x_exec.2.1 • x_m.2.1) • zst.2.1) := by
         rw [Iris.ORA.assoc (x := x_exec.2.1), Iris.ORA.comm (x := x_exec.2.1 • x_m.2.1),
-            ← Iris.ORA.assoc (x := authStopTraceHCore (DivW := DivW) box.val horizon tr),
+            ← Iris.ORA.assoc (x := authStopTraceHMonCore (DivW := DivW) box.val horizon tr),
             Iris.ORA.comm (x := zst.2.1)]
       exact hperm ▸ h0
     rcases hrest : ((x_exec.2.1 • x_m.2.1) • zst.2.1) with ⟨restAuth, restFrag⟩
@@ -3346,7 +4239,7 @@ theorem execAtEffRawCore_to_execAtRawCore {M : Machine} {Regs DivW : Type}
         rcases pa with ⟨dq, _⟩
         rw [hrest] at hv_st0
         dsimp only [Iris.ORA.ValidN, Iris.View.ValidN, Iris.ORA.op, Iris.View.Op,
-          authStopTraceHCore, authStopTraceEffCore, Iris.optionOp] at hv_st0
+          authStopTraceHMonCore, authStopTraceEffMonCore, Iris.optionOp] at hv_st0
         exact False.elim (dfrac_not_validN_own_one_op_eff dq hv_st0.1)
     subst hrestAuth
     have hrel_old :
@@ -3358,7 +4251,7 @@ theorem execAtEffRawCore_to_execAtRawCore {M : Machine} {Regs DivW : Type}
     let k_spent : Nat := restFrag.2.memSpent.val
     let eff0 : List (AsmCore.Effect DivW) := [.memRead 0#64 k_spent]
     let x_st' : WorldURCore A.view DivW :=
-      stopTraceWorldCore A.view DivW (authStopTraceEffCore box.val tr true eff0 (A.stateDit s) none horizon) • zst
+      stopTraceWorldCore A.view DivW (authStopTraceEffMonCore box.val tr true eff0 (A.stateDit s) none horizon) • zst
     let x' : WorldURCore A.view DivW := x_exec • (x_m • x_st')
     have hv_x' : ✓{n} x' := by
       refine ⟨?_, ⟨?_, ?_⟩⟩
@@ -3367,11 +4260,11 @@ theorem execAtEffRawCore_to_execAtRawCore {M : Machine} {Regs DivW : Type}
         rw [hm_eq]; exact hvn.1
       · have hperm' :
             x'.2.1 =
-            authStopTraceEffCore box.val tr true eff0 (A.stateDit s) none horizon •
+            authStopTraceEffMonCore box.val tr true eff0 (A.stateDit s) none horizon •
               ((x_exec.2.1 • x_m.2.1) • zst.2.1) := by
-          change x_exec.2.1 • (x_m.2.1 • (authStopTraceEffCore box.val tr true eff0 (A.stateDit s) none horizon • zst.2.1)) = _
+          change x_exec.2.1 • (x_m.2.1 • (authStopTraceEffMonCore box.val tr true eff0 (A.stateDit s) none horizon • zst.2.1)) = _
           rw [Iris.ORA.assoc (x := x_exec.2.1), Iris.ORA.comm (x := x_exec.2.1 • x_m.2.1),
-              ← Iris.ORA.assoc (x := authStopTraceEffCore box.val tr true eff0 (A.stateDit s) none horizon),
+              ← Iris.ORA.assoc (x := authStopTraceEffMonCore box.val tr true eff0 (A.stateDit s) none horizon),
               Iris.ORA.comm (x := zst.2.1)]
         rw [hperm', hrest]
         refine (Iris.View.auth_one_op_frag_validN_iff (R := StopTraceViewRelCore M.State DivW) (n := n)).mpr ?_
@@ -3389,48 +4282,50 @@ theorem execAtEffRawCore_to_execAtRawCore {M : Machine} {Regs DivW : Type}
           rw [hst_eq]; rfl
         rw [hg_eq]; exact hvn.2.2
     have hsi' :
-        iprop(StateInterpCore A.view DivW s ∗
-          StopTraceEffInterpCore A.view DivW box.val tr true eff0 (A.stateDit s) none horizon)
+        iprop(StateInterpMonCore A.view DivW mon s ∗
+          StopTraceEffInterpMonCore A.view DivW box.val tr true eff0 (A.stateDit s) none horizon)
           n ⟨x_m • x_st', Iris.ORA.validN_op_left (Iris.ORA.validN_ne (Iris.OFE.Dist.of_eq Iris.ORA.comm) hv_x')⟩ :=
       ⟨x_m, x_st', Iris.ORA.ordN_refl _, hm, Iris.IncOrd.incN_ordN ⟨zst, .rfl⟩⟩
     have happ :
-        iprop(Body ∗ (StateInterpCore A.view DivW s ∗
-          StopTraceEffInterpCore A.view DivW box.val tr true eff0 (A.stateDit s) none horizon)) ⊢
-        iprop(⌜SafeRunTraceEffCore A.view.stateStatus A.view.stateOs (M.Step M.defaultProg) stepEffects
-          (fun out _ => onExit out) (addHorizonCore box.val horizon) tr eff0 s⌝) := by
+        iprop(Body ∗ (StateInterpMonCore A.view DivW mon s ∗
+          StopTraceEffInterpMonCore A.view DivW box.val tr true eff0 (A.stateDit s) none horizon)) ⊢
+        iprop(⌜SafeRunTraceEffMonCore A.view.stateStatus A.view.stateOs (M.Step M.defaultProg) stepEffects
+          A.exclMonReady A.exclMonNext (fun out _ => onExit out) (addHorizonMonCore box.val horizon) mon tr eff0 s⌝) := by
       have h1 :
           Body ⊢
           iprop(⌜(A.toEffArch stepEffects).view.stateStatus s = .Running ∧
               (A.toEffArch stepEffects).statePc s = pc ∧ tr.getLast? = some s ∧
               (false = true → eff0 = traceEffectsCore (A.toEffArch stepEffects).stepEffects tr)⌝ -∗
-            (StateInterpCore A.view DivW s ∗
-              StopTraceEffInterpCore A.view DivW box.val tr true eff0 (A.stateDit s) none horizon) -∗
-            |==> ⌜SafeRunTraceEffCore A.view.stateStatus A.view.stateOs (M.Step M.defaultProg) stepEffects
-              (fun out _ => onExit out) (addHorizonCore box.val horizon) tr eff0 s⌝) := by
+            (StateInterpMonCore A.view DivW mon s ∗
+              StopTraceEffInterpMonCore A.view DivW box.val tr true eff0 (A.stateDit s) none horizon) -∗
+            |==> ⌜SafeRunTraceEffMonCore A.view.stateStatus A.view.stateOs (M.Step M.defaultProg) stepEffects
+              A.exclMonReady A.exclMonNext (fun out _ => onExit out) (addHorizonMonCore box.val horizon) mon tr eff0 s⌝) := by
         dsimp only [Body]
         refine Iris.BI.and_elim_l.trans ?_
         unfold ExecAtEffStrictRawCore
-        exact ((((((Iris.BI.forall_elim box).trans (Iris.BI.forall_elim horizon)).trans
+        exact (((((((Iris.BI.forall_elim box).trans (Iris.BI.forall_elim horizon)).trans
           (Iris.BI.forall_elim tr)).trans (Iris.BI.forall_elim eff0)).trans
-          (Iris.BI.forall_elim (none : Option Nat))).trans (Iris.BI.forall_elim false)).trans (Iris.BI.forall_elim s)
+          (Iris.BI.forall_elim (none : Option Nat))).trans (Iris.BI.forall_elim false)).trans
+          (Iris.BI.forall_elim mon)).trans (Iris.BI.forall_elim s)
       have hrun' : (A.toEffArch stepEffects).view.stateStatus s = .Running := by
         change A.view.stateStatus s = .Running
         rw [hstatus]; exact hrun
       have h2 :
           Body ⊢
-          iprop((StateInterpCore A.view DivW s ∗
-              StopTraceEffInterpCore A.view DivW box.val tr true eff0 (A.stateDit s) none horizon) -∗
-            |==> ⌜SafeRunTraceEffCore A.view.stateStatus A.view.stateOs (M.Step M.defaultProg) stepEffects
-              (fun out _ => onExit out) (addHorizonCore box.val horizon) tr eff0 s⌝) :=
+          iprop((StateInterpMonCore A.view DivW mon s ∗
+              StopTraceEffInterpMonCore A.view DivW box.val tr true eff0 (A.stateDit s) none horizon) -∗
+            |==> ⌜SafeRunTraceEffMonCore A.view.stateStatus A.view.stateOs (M.Step M.defaultProg) stepEffects
+              A.exclMonReady A.exclMonNext (fun out _ => onExit out) (addHorizonMonCore box.val horizon) mon tr eff0 s⌝) :=
         (pure_sep_intro_l_core ⟨hrun', hpc, hlast, fun h => nomatch h⟩ h1).trans
           (Iris.BI.sep_symm.trans (Iris.BI.wand_elim .rfl))
       exact ((Iris.BI.sep_mono h2 .rfl).trans (Iris.BI.wand_elim .rfl)).trans bupd_pure_elim_core
     have hres := happ n ⟨x', hv_x'⟩ ⟨x_exec, x_m • x_st', Iris.ORA.ordN_refl _, hexec, hsi'⟩
     rw [hstatus, hos] at hres
-    exact SafeRunTraceEffCore.to_safeRunTrace hres
+    exact SafeRunTraceEffMonCore.to_safeRunTraceMon hres
   · apply Iris.BI.and_intro
     · unfold ExecAtOomRawCore
-      refine Iris.BI.forall_intro fun oomBox => Iris.BI.forall_intro fun dmBox => Iris.BI.forall_intro fun s => ?_
+      refine Iris.BI.forall_intro fun oomBox => Iris.BI.forall_intro fun dmBox =>
+        Iris.BI.forall_intro fun mon => Iris.BI.forall_intro fun s => ?_
       apply Iris.BI.wand_intro
       apply Iris.BI.wand_intro
       apply Iris.BI.wand_intro
@@ -3447,19 +4342,19 @@ theorem execAtEffRawCore_to_execAtRawCore {M : Machine} {Regs DivW : Type}
         Iris.ORA.validN_of_ordN
           ((Iris.ORA.op_monoN_right_ord x_exec ((Iris.ORA.op_monoN_right_ord x_m hdist_stdm).trans hdist_si)).trans hdist)
           x.property
-      have hst_eq : x_st = stopTraceWorldCore A.view DivW (authStopTraceOomCore (State := M.State) (DivW := DivW) oomBox.val dmBox.val) • zst :=
+      have hst_eq : x_st = stopTraceWorldCore A.view DivW (authStopTraceOomMonCore (State := M.State) (DivW := DivW) oomBox.val dmBox.val) • zst :=
         Iris.OFE.Discrete.discrete_0 (hzst.le (Nat.zero_le n))
-      have hv_st0 : ✓{0} (authStopTraceOomCore (State := M.State) (DivW := DivW) oomBox.val dmBox.val •
+      have hv_st0 : ✓{0} (authStopTraceOomMonCore (State := M.State) (DivW := DivW) oomBox.val dmBox.val •
           (((x_exec.2.1 • x_m.2.1) • x_dm.2.1) • zst.2.1)) := by
-        have h0 : ✓{0} (x_exec.2.1 • (x_m.2.1 • ((authStopTraceOomCore (State := M.State) (DivW := DivW) oomBox.val dmBox.val • zst.2.1) • x_dm.2.1))) := by
+        have h0 : ✓{0} (x_exec.2.1 • (x_m.2.1 • ((authStopTraceOomMonCore (State := M.State) (DivW := DivW) oomBox.val dmBox.val • zst.2.1) • x_dm.2.1))) := by
           have hv0 := Iris.ORA.validN_of_le (Nat.zero_le n) hvn.2.1
           rw [hst_eq] at hv0
           exact hv0
         haveI : Std.Associative (α := StopTraceURCore M.State DivW) Iris.ORA.op := ⟨fun _ _ _ => Iris.ORA.assoc.symm⟩
         haveI : Std.Commutative (α := StopTraceURCore M.State DivW) Iris.ORA.op := ⟨fun _ _ => Iris.ORA.comm⟩
         have hperm :
-            x_exec.2.1 • (x_m.2.1 • ((authStopTraceOomCore (State := M.State) (DivW := DivW) oomBox.val dmBox.val • zst.2.1) • x_dm.2.1)) =
-            authStopTraceOomCore (State := M.State) (DivW := DivW) oomBox.val dmBox.val • (((x_exec.2.1 • x_m.2.1) • x_dm.2.1) • zst.2.1) := by
+            x_exec.2.1 • (x_m.2.1 • ((authStopTraceOomMonCore (State := M.State) (DivW := DivW) oomBox.val dmBox.val • zst.2.1) • x_dm.2.1)) =
+            authStopTraceOomMonCore (State := M.State) (DivW := DivW) oomBox.val dmBox.val • (((x_exec.2.1 • x_m.2.1) • x_dm.2.1) • zst.2.1) := by
           ac_rfl
         exact hperm ▸ h0
       rcases hrest : (((x_exec.2.1 • x_m.2.1) • x_dm.2.1) • zst.2.1) with ⟨restAuth, restFrag⟩
@@ -3470,7 +4365,7 @@ theorem execAtEffRawCore_to_execAtRawCore {M : Machine} {Regs DivW : Type}
           rcases pa with ⟨dq, _⟩
           rw [hrest] at hv_st0
           dsimp only [Iris.ORA.ValidN, Iris.View.ValidN, Iris.ORA.op, Iris.View.Op,
-            authStopTraceOomCore, authStopTraceEffOomCore, Iris.optionOp] at hv_st0
+            authStopTraceOomMonCore, authStopTraceEffOomMonCore, Iris.optionOp] at hv_st0
           exact False.elim (dfrac_not_validN_own_one_op_eff dq hv_st0.1)
       subst hrestAuth
       have hrel_old :
@@ -3482,7 +4377,7 @@ theorem execAtEffRawCore_to_execAtRawCore {M : Machine} {Regs DivW : Type}
       let k_spent : Nat := restFrag.2.memSpent.val
       let eff0 : List (AsmCore.Effect DivW) := [.memRead 0#64 k_spent]
       let x_st' : WorldURCore A.view DivW :=
-        stopTraceWorldCore A.view DivW (authStopTraceEffOomCore oomBox.val true eff0 (A.stateDit s) none dmBox.val) • zst
+        stopTraceWorldCore A.view DivW (authStopTraceEffOomMonCore oomBox.val true eff0 (A.stateDit s) none dmBox.val) • zst
       let x' : WorldURCore A.view DivW := x_exec • (x_m • (x_st' • x_dm))
       have hv_x' : ✓{n} x' := by
         refine ⟨?_, ⟨?_, ?_⟩⟩
@@ -3493,9 +4388,9 @@ theorem execAtEffRawCore_to_execAtRawCore {M : Machine} {Regs DivW : Type}
           haveI : Std.Commutative (α := StopTraceURCore M.State DivW) Iris.ORA.op := ⟨fun _ _ => Iris.ORA.comm⟩
           have hperm' :
               x'.2.1 =
-              authStopTraceEffOomCore oomBox.val true eff0 (A.stateDit s) none dmBox.val •
+              authStopTraceEffOomMonCore oomBox.val true eff0 (A.stateDit s) none dmBox.val •
                 (((x_exec.2.1 • x_m.2.1) • x_dm.2.1) • zst.2.1) := by
-            change x_exec.2.1 • (x_m.2.1 • ((authStopTraceEffOomCore oomBox.val true eff0 (A.stateDit s) none dmBox.val • zst.2.1) • x_dm.2.1)) = _
+            change x_exec.2.1 • (x_m.2.1 • ((authStopTraceEffOomMonCore oomBox.val true eff0 (A.stateDit s) none dmBox.val • zst.2.1) • x_dm.2.1)) = _
             ac_rfl
           rw [hperm', hrest]
           refine (Iris.View.auth_one_op_frag_validN_iff (R := StopTraceViewRelCore M.State DivW) (n := n)).mpr ?_
@@ -3513,52 +4408,57 @@ theorem execAtEffRawCore_to_execAtRawCore {M : Machine} {Regs DivW : Type}
             rw [hst_eq]; rfl
           rw [hg_eq]; exact hvn.2.2
       have hsi' :
-          iprop(StateInterpOomCore A.view DivW true s ∗
-            (StopTraceEffInterpOomCore A.view DivW oomBox.val true eff0 (A.stateDit s) none dmBox.val ∗
+          iprop(StateInterpOomMonCore A.view DivW true mon s ∗
+            (StopTraceEffInterpOomMonCore A.view DivW oomBox.val true eff0 (A.stateDit s) none dmBox.val ∗
               ownFragCore A.view DivW (fragDataMemCore dmBox.val)))
             n ⟨x_m • (x_st' • x_dm), Iris.ORA.validN_op_left (Iris.ORA.validN_ne (Iris.OFE.Dist.of_eq Iris.ORA.comm) hv_x')⟩ :=
         ⟨x_m, x_st' • x_dm, Iris.ORA.ordN_refl _, hm, ⟨x_st', x_dm, Iris.ORA.ordN_refl _, Iris.IncOrd.incN_ordN ⟨zst, .rfl⟩, hdm⟩⟩
       have happ :
-          iprop(Body ∗ (StateInterpOomCore A.view DivW true s ∗
-            (StopTraceEffInterpOomCore A.view DivW oomBox.val true eff0 (A.stateDit s) none dmBox.val ∗
+          iprop(Body ∗ (StateInterpOomMonCore A.view DivW true mon s ∗
+            (StopTraceEffInterpOomMonCore A.view DivW oomBox.val true eff0 (A.stateDit s) none dmBox.val ∗
               ownFragCore A.view DivW (fragDataMemCore dmBox.val)))) ⊢
-          iprop(⌜SafeRunEffOomInvOrCore A.view.stateStatus A.view.stateOs (M.Step M.defaultProg) stepEffects
-            (fun out _ => onExit out) oomBox.val (fun s_pre => DataMemRel (A.view.stateMem s_pre) dmBox.val) eff0 s⌝) := by
+          iprop(⌜SafeRunEffOomInvOrMonCore A.view.stateStatus A.view.stateOs (M.Step M.defaultProg) stepEffects
+            A.exclMonReady A.exclMonNext (fun out _ => onExit out) oomBox.val
+            (fun s_pre => DataMemRel (A.view.stateMem s_pre) dmBox.val) mon eff0 s⌝) := by
         have h1 :
             Body ⊢
             iprop(⌜(A.toEffArch stepEffects).view.stateStatus s = .Running ∧
                 (A.toEffArch stepEffects).statePc s = pc⌝ -∗
-              (StateInterpOomCore A.view DivW true s ∗
-                (StopTraceEffInterpOomCore A.view DivW oomBox.val true eff0 (A.stateDit s) none dmBox.val ∗
+              (StateInterpOomMonCore A.view DivW true mon s ∗
+                (StopTraceEffInterpOomMonCore A.view DivW oomBox.val true eff0 (A.stateDit s) none dmBox.val ∗
                   ownFragCore A.view DivW (fragDataMemCore dmBox.val))) -∗
-              |==> ⌜SafeRunEffOomInvOrCore A.view.stateStatus A.view.stateOs (M.Step M.defaultProg) stepEffects
-                (fun out _ => onExit out) oomBox.val (fun s_pre => DataMemRel (A.view.stateMem s_pre) dmBox.val) eff0 s⌝) := by
+              |==> ⌜SafeRunEffOomInvOrMonCore A.view.stateStatus A.view.stateOs (M.Step M.defaultProg) stepEffects
+                A.exclMonReady A.exclMonNext (fun out _ => onExit out) oomBox.val
+                (fun s_pre => DataMemRel (A.view.stateMem s_pre) dmBox.val) mon eff0 s⌝) := by
           dsimp only [Body]
           refine Iris.BI.and_elim_r.trans (Iris.BI.and_elim_l.trans ?_)
           unfold ExecAtEffOomRawCore
-          exact ((((Iris.BI.forall_elim oomBox).trans (Iris.BI.forall_elim dmBox)).trans
+          exact (((((Iris.BI.forall_elim oomBox).trans (Iris.BI.forall_elim dmBox)).trans
             (Iris.BI.forall_elim eff0)).trans
-            (Iris.BI.forall_elim (none : Option Nat))).trans (Iris.BI.forall_elim s)
+            (Iris.BI.forall_elim (none : Option Nat))).trans (Iris.BI.forall_elim mon)).trans
+            (Iris.BI.forall_elim s)
         have hrun' : (A.toEffArch stepEffects).view.stateStatus s = .Running := by
           change A.view.stateStatus s = .Running
           rw [hstatus]; exact hrun
         have h2 :
             Body ⊢
-            iprop((StateInterpOomCore A.view DivW true s ∗
-                (StopTraceEffInterpOomCore A.view DivW oomBox.val true eff0 (A.stateDit s) none dmBox.val ∗
+            iprop((StateInterpOomMonCore A.view DivW true mon s ∗
+                (StopTraceEffInterpOomMonCore A.view DivW oomBox.val true eff0 (A.stateDit s) none dmBox.val ∗
                   ownFragCore A.view DivW (fragDataMemCore dmBox.val))) -∗
-              |==> ⌜SafeRunEffOomInvOrCore A.view.stateStatus A.view.stateOs (M.Step M.defaultProg) stepEffects
-                (fun out _ => onExit out) oomBox.val (fun s_pre => DataMemRel (A.view.stateMem s_pre) dmBox.val) eff0 s⌝) :=
+              |==> ⌜SafeRunEffOomInvOrMonCore A.view.stateStatus A.view.stateOs (M.Step M.defaultProg) stepEffects
+                A.exclMonReady A.exclMonNext (fun out _ => onExit out) oomBox.val
+                (fun s_pre => DataMemRel (A.view.stateMem s_pre) dmBox.val) mon eff0 s⌝) :=
           (pure_sep_intro_l_core ⟨hrun', hpc⟩ h1).trans
             (Iris.BI.sep_symm.trans (Iris.BI.wand_elim .rfl))
         exact ((Iris.BI.sep_mono h2 .rfl).trans (Iris.BI.wand_elim .rfl)).trans bupd_pure_elim_core
       have hres := happ n ⟨x', hv_x'⟩ ⟨x_exec, x_m • (x_st' • x_dm), Iris.ORA.ordN_refl _, hexec, hsi'⟩
       rw [hstatus, hos] at hres
-      exact SafeRunEffOomInvOrCore.to_safeRunOomInvOr hres
-    · unfold ExecAtOomPartialRawCore StateInterpTraceHOomCore
+      exact SafeRunEffOomInvOrMonCore.to_safeRunOomInvOrMon hres
+    · unfold ExecAtOomPartialRawCore StateInterpTraceHOomMonCore
       refine Iris.BI.forall_intro fun box => ?_
       refine Iris.BI.forall_intro fun horizon => ?_
       refine Iris.BI.forall_intro fun tr => ?_
+      refine Iris.BI.forall_intro fun mon => ?_
       refine Iris.BI.forall_intro fun s => ?_
       apply Iris.BI.wand_intro
       apply Iris.BI.wand_intro
@@ -3571,19 +4471,19 @@ theorem execAtEffRawCore_to_execAtRawCore {M : Machine} {Regs DivW : Type}
       obtain ⟨zst, hzst⟩ := Iris.OrdIncN.ordN_incN hst
       have hvn : ✓{n} (x_exec • (x_m • x_st)) :=
         Iris.ORA.validN_of_ordN ((Iris.ORA.op_monoN_right_ord x_exec hdist_si).trans hdist) x.property
-      have hst_eq : x_st = stopTraceWorldCore A.view DivW (authStopTraceHCore box.val horizon tr) • zst :=
+      have hst_eq : x_st = stopTraceWorldCore A.view DivW (authStopTraceHMonCore box.val horizon tr) • zst :=
         Iris.OFE.Discrete.discrete_0 (hzst.le (Nat.zero_le n))
-      have hv_st0 : ✓{0} (authStopTraceHCore (DivW := DivW) box.val horizon tr •
+      have hv_st0 : ✓{0} (authStopTraceHMonCore (DivW := DivW) box.val horizon tr •
           ((x_exec.2.1 • x_m.2.1) • zst.2.1)) := by
-        have h0 : ✓{0} (x_exec.2.1 • (x_m.2.1 • (authStopTraceHCore (DivW := DivW) box.val horizon tr • zst.2.1))) := by
+        have h0 : ✓{0} (x_exec.2.1 • (x_m.2.1 • (authStopTraceHMonCore (DivW := DivW) box.val horizon tr • zst.2.1))) := by
           have hv0 := Iris.ORA.validN_of_le (Nat.zero_le n) hvn.2.1
           rw [hst_eq] at hv0
           exact hv0
         have hperm :
-            x_exec.2.1 • (x_m.2.1 • (authStopTraceHCore (DivW := DivW) box.val horizon tr • zst.2.1)) =
-            authStopTraceHCore (DivW := DivW) box.val horizon tr • ((x_exec.2.1 • x_m.2.1) • zst.2.1) := by
+            x_exec.2.1 • (x_m.2.1 • (authStopTraceHMonCore (DivW := DivW) box.val horizon tr • zst.2.1)) =
+            authStopTraceHMonCore (DivW := DivW) box.val horizon tr • ((x_exec.2.1 • x_m.2.1) • zst.2.1) := by
           rw [Iris.ORA.assoc (x := x_exec.2.1), Iris.ORA.comm (x := x_exec.2.1 • x_m.2.1),
-              ← Iris.ORA.assoc (x := authStopTraceHCore (DivW := DivW) box.val horizon tr),
+              ← Iris.ORA.assoc (x := authStopTraceHMonCore (DivW := DivW) box.val horizon tr),
               Iris.ORA.comm (x := zst.2.1)]
         exact hperm ▸ h0
       rcases hrest : ((x_exec.2.1 • x_m.2.1) • zst.2.1) with ⟨restAuth, restFrag⟩
@@ -3594,7 +4494,7 @@ theorem execAtEffRawCore_to_execAtRawCore {M : Machine} {Regs DivW : Type}
           rcases pa with ⟨dq, _⟩
           rw [hrest] at hv_st0
           dsimp only [Iris.ORA.ValidN, Iris.View.ValidN, Iris.ORA.op, Iris.View.Op,
-            authStopTraceHCore, authStopTraceEffCore, Iris.optionOp] at hv_st0
+            authStopTraceHMonCore, authStopTraceEffMonCore, Iris.optionOp] at hv_st0
           exact False.elim (dfrac_not_validN_own_one_op_eff dq hv_st0.1)
       subst hrestAuth
       have hrel_old :
@@ -3606,7 +4506,7 @@ theorem execAtEffRawCore_to_execAtRawCore {M : Machine} {Regs DivW : Type}
       let k_spent : Nat := restFrag.2.memSpent.val
       let eff0 : List (AsmCore.Effect DivW) := [.memRead 0#64 k_spent]
       let x_st' : WorldURCore A.view DivW :=
-        stopTraceWorldCore A.view DivW (authStopTraceEffCore box.val tr true eff0 (A.stateDit s) none horizon) • zst
+        stopTraceWorldCore A.view DivW (authStopTraceEffMonCore box.val tr true eff0 (A.stateDit s) none horizon) • zst
       let x' : WorldURCore A.view DivW := x_exec • (x_m • x_st')
       have hv_x' : ✓{n} x' := by
         refine ⟨?_, ⟨?_, ?_⟩⟩
@@ -3615,11 +4515,11 @@ theorem execAtEffRawCore_to_execAtRawCore {M : Machine} {Regs DivW : Type}
           rw [hm_eq]; exact hvn.1
         · have hperm' :
               x'.2.1 =
-              authStopTraceEffCore box.val tr true eff0 (A.stateDit s) none horizon •
+              authStopTraceEffMonCore box.val tr true eff0 (A.stateDit s) none horizon •
                 ((x_exec.2.1 • x_m.2.1) • zst.2.1) := by
-            change x_exec.2.1 • (x_m.2.1 • (authStopTraceEffCore box.val tr true eff0 (A.stateDit s) none horizon • zst.2.1)) = _
+            change x_exec.2.1 • (x_m.2.1 • (authStopTraceEffMonCore box.val tr true eff0 (A.stateDit s) none horizon • zst.2.1)) = _
             rw [Iris.ORA.assoc (x := x_exec.2.1), Iris.ORA.comm (x := x_exec.2.1 • x_m.2.1),
-                ← Iris.ORA.assoc (x := authStopTraceEffCore box.val tr true eff0 (A.stateDit s) none horizon),
+                ← Iris.ORA.assoc (x := authStopTraceEffMonCore box.val tr true eff0 (A.stateDit s) none horizon),
                 Iris.ORA.comm (x := zst.2.1)]
           rw [hperm', hrest]
           refine (Iris.View.auth_one_op_frag_validN_iff (R := StopTraceViewRelCore M.State DivW) (n := n)).mpr ?_
@@ -3637,58 +4537,83 @@ theorem execAtEffRawCore_to_execAtRawCore {M : Machine} {Regs DivW : Type}
             rw [hst_eq]; rfl
           rw [hg_eq]; exact hvn.2.2
       have hsi' :
-          iprop(StateInterpOomCore A.view DivW true s ∗
-            StopTraceEffInterpCore A.view DivW box.val tr true eff0 (A.stateDit s) none horizon)
+          iprop(StateInterpOomMonCore A.view DivW true mon s ∗
+            StopTraceEffInterpMonCore A.view DivW box.val tr true eff0 (A.stateDit s) none horizon)
             n ⟨x_m • x_st', Iris.ORA.validN_op_left (Iris.ORA.validN_ne (Iris.OFE.Dist.of_eq Iris.ORA.comm) hv_x')⟩ :=
         ⟨x_m, x_st', Iris.ORA.ordN_refl _, hm, Iris.IncOrd.incN_ordN ⟨zst, .rfl⟩⟩
       have happ :
-          iprop(Body ∗ (StateInterpOomCore A.view DivW true s ∗
-            StopTraceEffInterpCore A.view DivW box.val tr true eff0 (A.stateDit s) none horizon)) ⊢
-          iprop(⌜SafeRunTraceEffOomCore A.view.stateStatus A.view.stateOs (M.Step M.defaultProg) stepEffects
-            (fun out _ => onExit out)
-            (oomRelaxStopEffCore A.view.stateStatus A.view.stateOs (M.Step M.defaultProg) stepEffects
-              (fun out _ => onExit out) (addHorizonCore box.val horizon))
-            tr eff0 s⌝) := by
+          iprop(Body ∗ (StateInterpOomMonCore A.view DivW true mon s ∗
+            StopTraceEffInterpMonCore A.view DivW box.val tr true eff0 (A.stateDit s) none horizon)) ⊢
+          iprop(⌜SafeRunTraceEffOomMonCore A.view.stateStatus A.view.stateOs (M.Step M.defaultProg) stepEffects
+            A.exclMonReady A.exclMonNext (fun out _ => onExit out)
+            (oomRelaxStopEffMonCore A.view.stateStatus A.view.stateOs (M.Step M.defaultProg) stepEffects
+              A.exclMonReady A.exclMonNext (fun out _ => onExit out) (addHorizonMonCore box.val horizon))
+            mon tr eff0 s⌝) := by
         have h1 :
             Body ⊢
             iprop(⌜(A.toEffArch stepEffects).view.stateStatus s = .Running ∧
                 (A.toEffArch stepEffects).statePc s = pc ∧ tr.getLast? = some s⌝ -∗
-              (StateInterpOomCore A.view DivW true s ∗
-                StopTraceEffInterpCore A.view DivW box.val tr true eff0 (A.stateDit s) none horizon) -∗
-              |==> ⌜SafeRunTraceEffOomCore A.view.stateStatus A.view.stateOs (M.Step M.defaultProg) stepEffects
-                (fun out _ => onExit out)
-                (oomRelaxStopEffCore A.view.stateStatus A.view.stateOs (M.Step M.defaultProg) stepEffects
-                  (fun out _ => onExit out) (addHorizonCore box.val horizon))
-                tr eff0 s⌝) := by
+              (StateInterpOomMonCore A.view DivW true mon s ∗
+                StopTraceEffInterpMonCore A.view DivW box.val tr true eff0 (A.stateDit s) none horizon) -∗
+              |==> ⌜SafeRunTraceEffOomMonCore A.view.stateStatus A.view.stateOs (M.Step M.defaultProg) stepEffects
+                A.exclMonReady A.exclMonNext (fun out _ => onExit out)
+                (oomRelaxStopEffMonCore A.view.stateStatus A.view.stateOs (M.Step M.defaultProg) stepEffects
+                  A.exclMonReady A.exclMonNext (fun out _ => onExit out) (addHorizonMonCore box.val horizon))
+                mon tr eff0 s⌝) := by
           dsimp only [Body]
           refine Iris.BI.and_elim_r.trans (Iris.BI.and_elim_r.trans ?_)
           unfold ExecAtEffOomPartialRawCore
-          exact (((((Iris.BI.forall_elim box).trans (Iris.BI.forall_elim horizon)).trans
+          exact ((((((Iris.BI.forall_elim box).trans (Iris.BI.forall_elim horizon)).trans
             (Iris.BI.forall_elim tr)).trans (Iris.BI.forall_elim eff0)).trans
-            (Iris.BI.forall_elim (none : Option Nat))).trans (Iris.BI.forall_elim s)
+            (Iris.BI.forall_elim (none : Option Nat))).trans (Iris.BI.forall_elim mon)).trans
+            (Iris.BI.forall_elim s)
         have hrun' : (A.toEffArch stepEffects).view.stateStatus s = .Running := by
           change A.view.stateStatus s = .Running
           rw [hstatus]; exact hrun
         have h2 :
             Body ⊢
-            iprop((StateInterpOomCore A.view DivW true s ∗
-                StopTraceEffInterpCore A.view DivW box.val tr true eff0 (A.stateDit s) none horizon) -∗
-              |==> ⌜SafeRunTraceEffOomCore A.view.stateStatus A.view.stateOs (M.Step M.defaultProg) stepEffects
-                (fun out _ => onExit out)
-                (oomRelaxStopEffCore A.view.stateStatus A.view.stateOs (M.Step M.defaultProg) stepEffects
-                  (fun out _ => onExit out) (addHorizonCore box.val horizon))
-                tr eff0 s⌝) :=
+            iprop((StateInterpOomMonCore A.view DivW true mon s ∗
+                StopTraceEffInterpMonCore A.view DivW box.val tr true eff0 (A.stateDit s) none horizon) -∗
+              |==> ⌜SafeRunTraceEffOomMonCore A.view.stateStatus A.view.stateOs (M.Step M.defaultProg) stepEffects
+                A.exclMonReady A.exclMonNext (fun out _ => onExit out)
+                (oomRelaxStopEffMonCore A.view.stateStatus A.view.stateOs (M.Step M.defaultProg) stepEffects
+                  A.exclMonReady A.exclMonNext (fun out _ => onExit out) (addHorizonMonCore box.val horizon))
+                mon tr eff0 s⌝) :=
           (pure_sep_intro_l_core ⟨hrun', hpc, hlast⟩ h1).trans
             (Iris.BI.sep_symm.trans (Iris.BI.wand_elim .rfl))
         exact ((Iris.BI.sep_mono h2 .rfl).trans (Iris.BI.wand_elim .rfl)).trans bupd_pure_elim_core
       have hres := happ n ⟨x', hv_x'⟩ ⟨x_exec, x_m • x_st', Iris.ORA.ordN_refl _, hexec, hsi'⟩
       rw [hstatus, hos] at hres
-      refine SafeRunTraceOomCore.mono_stop (fun tr' u hst => ?_)
-        (SafeRunTraceEffOomCore.to_safeRunTraceOom hres)
-      rcases hst with (hb | hh) | hp
-      · exact Or.inl (Or.inl hb)
-      · exact Or.inr hh
-      · exact Or.inl (Or.inr hp)
+      have hmon_res := SafeRunTraceEffOomMonCore.to_safeRunTraceOomMon hres
+      cases horizon with
+      | none =>
+        refine SafeRunTraceOomMonCore.mono_stop (fun _ _ _ hst => ?_) hmon_res
+        rcases hst with (hb | ⟨_, hsome, _⟩) | hp
+        · exact Or.inl (Or.inl hb)
+        · nomatch hsome
+        · exact Or.inl (Or.inr (hp.mono_stop fun _ _ _ hs => hs.elim id fun ⟨_, hsome, _⟩ => nomatch hsome))
+      | some H =>
+        have hswap : ∀ {mon' tr' s'},
+            SafeRunTraceOomMonCore M.statusOf M.osOf (M.Step M.defaultProg) A.exclMonReady A.exclMonNext onExit
+              (oomRelaxStopMonCore M.statusOf M.osOf (M.Step M.defaultProg) A.exclMonReady A.exclMonNext onExit
+                (addHorizonMonCore box.val (some H))) mon' tr' s' →
+            SafeRunTraceOomMonCore M.statusOf M.osOf (M.Step M.defaultProg) A.exclMonReady A.exclMonNext onExit
+              (addHorizonMonCore
+                (oomRelaxStopMonCore M.statusOf M.osOf (M.Step M.defaultProg) A.exclMonReady A.exclMonNext onExit
+                  box.val) (some H)) mon' tr' s' := by
+          intro mon' tr' s' h
+          induction h with
+          | exited hst hout => exact .exited hst hout
+          | signaled hst hout => exact .signaled hst hout
+          | oom hst => exact .oom hst
+          | stop hrun' hst =>
+            rcases hst with (hb | hh) | hp
+            · exact .stop hrun' (Or.inl (Or.inl hb))
+            · exact .stop hrun' (Or.inr hh)
+            · exact (hp H).mono_stop fun _ _ _ hs => hs.elim
+                (fun h1 => h1.elim (fun hb => Or.inl (Or.inl hb)) Or.inr) Or.inr
+          | step hrun' hready hprog _ ih => exact .step hrun' hready hprog ih
+        exact hswap hmon_res
 
 /-! ## 5. History-Indexed Traced Safety, Execution Anchors, & Adequacy (`SafeRunEffHistCore`) -/
 
@@ -4092,7 +5017,7 @@ theorem execAtEffHistInvRawCore_materialize_uninit {State Regs DivW : Type}
   let bs : List (BitVec 8) :=
     List.ofFn fun i : Fin len => (A.view.stateMem s).read8 (addr + BitVec.ofNat 64 i.val)
   have hbs_len : bs.length = len := List.length_ofFn
-  have hupd0 := stateInterpOomCore_materialize_uninit (DivW := DivW) A.view false s addr len
+  have hupd0 := stateInterpOomMonCore_materialize_uninit (DivW := DivW) A.view false false s addr len
   let SInterp : Iris.UPred (WorldURCore A.view DivW) :=
     iprop(StateInterpCore A.view DivW s ∗
       StopTraceEffInterpCore A.view DivW box.val tr true eff (A.stateDit s) memCap horizon synced)
@@ -4167,17 +5092,19 @@ theorem execAtEffStrictRawCore_to_execAtEffHistInvRawCore {State Regs DivW : Typ
     Iris.BI.forall_intro fun tr => Iris.BI.forall_intro fun eff =>
     Iris.BI.forall_intro fun memCap => Iris.BI.forall_intro fun synced =>
     Iris.BI.forall_intro fun s => Iris.BI.wand_intro (Iris.BI.wand_intro ?_)
+  let boxMon : DiscreteVal (StopPredMonCore State) := DiscreteVal.mk (fun _ => box.val)
   have hb : Body ⊢ iprop(⌜A_raw.view.stateStatus s = .Running ∧ A_raw.statePc s = pc ∧
         tr.getLast? = some s ∧ (synced = true → eff = traceEffectsCore A_raw.stepEffects tr)⌝ -∗
       (StateInterpCore A_raw.view DivW s ∗
         StopTraceEffInterpCore A_raw.view DivW box.val tr true eff (A_raw.stateDit s) memCap horizon synced) -∗
-      |==> ⌜SafeRunTraceEffCore A_raw.view.stateStatus A_raw.view.stateOs A_raw.stepRel A_raw.stepEffects
-        onExit (addHorizonCore box.val horizon) tr eff s⌝) := by
+      |==> ⌜SafeRunTraceEffMonCore A_raw.view.stateStatus A_raw.view.stateOs A_raw.stepRel A_raw.stepEffects
+        A_raw.exclMonReady A_raw.exclMonNext onExit (addHorizonMonCore boxMon.val horizon) false tr eff s⌝) := by
     dsimp only [Body]
     unfold ExecAtEffStrictRawCore
-    exact ((((((Iris.BI.forall_elim box).trans (Iris.BI.forall_elim horizon)).trans
+    exact (((((((Iris.BI.forall_elim boxMon).trans (Iris.BI.forall_elim horizon)).trans
       (Iris.BI.forall_elim tr)).trans (Iris.BI.forall_elim eff)).trans
-      (Iris.BI.forall_elim memCap)).trans (Iris.BI.forall_elim synced)).trans (Iris.BI.forall_elim s)
+      (Iris.BI.forall_elim memCap)).trans (Iris.BI.forall_elim synced)).trans
+      (Iris.BI.forall_elim false)).trans (Iris.BI.forall_elim s)
   have hweaken :
       (⌜A_hist.view.stateStatus s = .Running ∧ A_hist.statePc s = pc ∧ Pstate s ∧
         tr.getLast? = some s ∧ (synced = true → eff = traceEffectsCore A_hist.stepEffects tr)⌝ :
@@ -4187,7 +5114,9 @@ theorem execAtEffStrictRawCore_to_execAtEffHistInvRawCore {State Regs DivW : Typ
     Iris.BI.pure_mono fun ⟨h1, h2, _, h4, h5⟩ => ⟨h1, h2, h4, h5⟩
   have h1 := (Iris.BI.sep_mono (Iris.BI.sep_mono hb hweaken) .rfl).trans
     ((Iris.BI.sep_mono (Iris.BI.wand_elim .rfl) .rfl).trans (Iris.BI.wand_elim .rfl))
-  exact h1.trans (Iris.BIUpdate.mono (Iris.BI.pure_mono (SafeRunTraceEffHistCore.of_safeRunTraceEff href hprog)))
+  exact h1.trans (Iris.BIUpdate.mono (Iris.BI.pure_mono fun hs =>
+    SafeRunTraceEffHistCore.of_safeRunTraceEff href hprog
+      (SafeRunTraceEffMonCore.to_safeRunTraceEff (onStop := addHorizonCore box.val horizon) hs)))
 
 /-- Per-state core of `step_exec_eff_hist_inv_frag_raw_core`: passes the accumulated history `eff0`,
     current state invariant `Pstate s`, effect-fragment relation `EffFragRelCore`, and history-indexed
@@ -4476,7 +5405,10 @@ theorem adequacy_safeRunEffHist_raw_budget_core {State Regs DivW : Type}
         ownEffFragCore A.view DivW (initEffFragCore (A.stateDit s0) memCap)) ⊢
       ExecAtEffHistInvRawCore A onExit Pstate entryPc)
     (hsig : SigStateInvCore (A.view.stateOs s0))
-    (hinv : A.view.stateInv s0 := by trivial) :
+    (hinv : A.view.stateInv s0 := by trivial)
+    (hmon : ExclMonOptRel false f0.exclMon := by first | assumption | trivial)
+    (hhw : HwMonRel A.view s0 f0.hwMon := by
+      first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
     SafeRunEffHistCore A.view.stateStatus A.view.stateOs A.stepRel A.stepEffects onExit [] s0 := by
   let onStopFalse : StopPredCore State := fun _ _ => False
   have h1 : iprop(ownFragCore A.view DivW f0 ∗
@@ -4526,7 +5458,7 @@ theorem adequacy_safeRunEffHist_raw_budget_core {State Regs DivW : Type}
         (Iris.UORA.unit : GhostUR)))
   have hv0 : ✓{0} x0 := by
     refine ⟨?_, ⟨?_, Iris.UORA.unit_valid.validN⟩⟩
-    · exact (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelCore A.view) (n := 0)).mpr ⟨hva, hsig, hinv, hrel⟩
+    · exact (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelCore A.view) (n := 0)).mpr ⟨hva, hsig, hinv, hrel, hmon, hhw⟩
     · refine (Iris.View.auth_one_op_frag_validN_iff (R := StopTraceViewRelCore State DivW) (n := 0)).mpr
         (And.intro (fun _ h => nomatch h)
           (And.intro (fun _ h => nomatch h)
@@ -4549,7 +5481,8 @@ theorem adequacy_safeRunEffHist_raw_budget_core {State Regs DivW : Type}
           UPred.ownM (authStateCore A.view s0,
             (authStopTraceEffCore onStopFalse [s0] true [] (A.stateDit s0) memCap none,
               (Iris.UORA.unit : GhostUR))) := by
-      unfold StateInterpCore StateInterpOomCore StopTraceEffInterpCore stopTraceWorldCore
+      unfold StateInterpCore StateInterpOomMonCore StopTraceEffInterpCore StopTraceEffInterpMonCore
+        stopTraceWorldCore
       rw [← (UPred.ownM_op _ _).to_eq]
       exact congrArg UPred.ownM
         (Prod.ext

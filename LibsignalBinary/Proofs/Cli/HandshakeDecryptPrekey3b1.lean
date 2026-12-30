@@ -23,6 +23,7 @@ import LibsignalBinary.Proofs.Cli.RatchetEncrypt1
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt3
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3a2
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `message_decrypt_prekey` Stage B Store Tail Part 1 (`Cli.HandshakeDecryptPrekey3b1`)
@@ -42,6 +43,7 @@ public section
 namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3b1
 
 open Arm64 (leBytes32 leBytes128 word32OfBytesLE word128OfBytesLE)
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   SepProp SepPersistent Dfrac Entails emp

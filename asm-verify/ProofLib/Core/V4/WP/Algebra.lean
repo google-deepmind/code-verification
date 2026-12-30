@@ -137,6 +137,20 @@ theorem wpOp_loadAtm_erased_eq {Prop_ : Type} (A : V4Arch Prop_)
               (L.sepImp (L.ptsTo a dq bs) (k (Val.decodeLE w bs :: env)))) := by
   simp only [wpOp, A.emitLeak_erased, A.logic.emp_sepConj]
 
+theorem wpOp_loadExcl_erased_eq {Prop_ : Type} (A : V4Arch Prop_)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (ab : AllocaId → BitVec 64)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    (w : MemW) (ord : AtomOrd) (addr : VarId) (env : List Val) (k : List Val → Prop_) :
+    let L := A.logic
+    let a := (envGet env addr).as64
+    wpOp A .erased envCtx cfg ab onExit (.loadExcl w ord addr) env k =
+      L.sepExistsT fun dq : AtomSep.Dfrac =>
+        L.sepExistsT fun bs : List (BitVec 8) =>
+          L.sepConj (L.pure (bs.length = w.bytes))
+            (L.sepConj (L.ptsTo a dq bs)
+              (L.sepImp (L.ptsTo a dq bs) (k (Val.decodeLE w bs :: env)))) := by
+  simp only [wpOp, A.emitLeak_erased, A.logic.emp_sepConj]
+
 theorem wpOp_storeAtm_erased_eq {Prop_ : Type} (A : V4Arch Prop_)
     (envCtx : A.EnvCtx) (cfg : A.CallCfg) (ab : AllocaId → BitVec 64)
     (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
@@ -662,6 +676,79 @@ theorem wpOp_storeExcl_intro_uninit {Prop_ : Type} (A : V4Arch Prop_) (lm : Leak
       rw [L.sepConj_assoc]
       exact hFail hPos
 
+/-- Introduction rule for monitor-tracked `Op.loadExcl` (arms the monitor to
+    `some ((envGet env addr).as64, w.bytes)`). -/
+theorem wpOpM_loadExcl_intro {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (ab : AllocaId → BitVec 64)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    (mon : Option (BitVec 64 × Nat)) (w : MemW) (ord : AtomOrd) (addr : VarId) (env : List Val)
+    (k : Option (BitVec 64 × Nat) → List Val → Prop_)
+    (dq : AtomSep.Dfrac) (bs : List (BitVec 8)) (hLen : bs.length = w.bytes)
+    {P : Prop_}
+    (hK : A.logic.Entails (A.logic.sepConj P (A.logic.ptsTo (envGet env addr).as64 dq bs))
+      (k (some ((envGet env addr).as64, w.bytes)) (Val.decodeLE w bs :: env))) :
+    A.logic.Entails
+      (A.stepLeak lm (.memRead (envGet env addr).as64 w)
+        (A.logic.sepConj (A.logic.ptsTo (envGet env addr).as64 dq bs) P))
+      (wpOpM A lm envCtx cfg ab onExit mon (.loadExcl w ord addr) env k) := by
+  let L := A.logic
+  simp only [wpOpM, wpOp]
+  refine A.stepLeak_mono lm _ ?_
+  refine L.entails_trans ?_ (L.sepExistsT_intro _ dq)
+  refine L.entails_trans ?_ (L.sepExistsT_intro _ bs)
+  refine L.pure_sepConj_intro_left hLen ?_
+  exact L.sepConj_mono (L.entails_refl _) (L.sepImp_intro hK)
+
+/-- Introduction rule for monitor-tracked `Op.storeExcl` on initialized memory (requires
+    `mon = some ((envGet env addr).as64, w.bytes)`, clears the monitor to `none`). -/
+theorem wpOpM_storeExcl_intro_init {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (ab : AllocaId → BitVec 64)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    (w : MemW) (ord : AtomOrd) (addr val : VarId) (env : List Val)
+    (k : Option (BitVec 64 × Nat) → List Val → Prop_)
+    (fuel : Nat) (oldBs : List (BitVec 8)) (hLen : oldBs.length = w.bytes) {P : Prop_}
+    (hSucc : A.logic.Entails
+      (A.logic.sepConj P (A.logic.ptsTo (envGet env addr).as64 .full (Val.encodeLE w (envGet env val))))
+      (k none (.bool true :: env)))
+    (hFail : 0 < fuel → A.logic.Entails
+      (A.logic.sepConj P
+        (A.logic.sepConj (A.exclFuel (fuel - 1)) (A.logic.ptsTo (envGet env addr).as64 .full oldBs)))
+      (k none (.bool false :: env))) :
+    A.logic.Entails
+      (A.logic.sepConj (A.exclFuel fuel)
+        (A.stepLeak lm (.memWrite (envGet env addr).as64 w)
+          (A.logic.sepConj (A.logic.ptsTo (envGet env addr).as64 .full oldBs) P)))
+      (wpOpM A lm envCtx cfg ab onExit (some ((envGet env addr).as64, w.bytes)) (.storeExcl w ord addr val) env k) := by
+  simp only [wpOpM]
+  exact A.logic.pure_sepConj_intro_left trivial
+    (wpOp_storeExcl_intro_init A lm envCtx cfg ab onExit w ord addr val env (k none)
+      fuel oldBs hLen hSucc hFail)
+
+/-- Introduction rule for monitor-tracked `Op.storeExcl` on uninitialized memory (requires
+    `mon = some ((envGet env addr).as64, w.bytes)`, clears the monitor to `none`). -/
+theorem wpOpM_storeExcl_intro_uninit {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
+    (envCtx : A.EnvCtx) (cfg : A.CallCfg) (ab : AllocaId → BitVec 64)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop)
+    (w : MemW) (ord : AtomOrd) (addr val : VarId) (env : List Val)
+    (k : Option (BitVec 64 × Nat) → List Val → Prop_)
+    (fuel : Nat) {P : Prop_}
+    (hSucc : A.logic.Entails
+      (A.logic.sepConj P (A.logic.ptsTo (envGet env addr).as64 .full (Val.encodeLE w (envGet env val))))
+      (k none (.bool true :: env)))
+    (hFail : 0 < fuel → A.logic.Entails
+      (A.logic.sepConj P
+        (A.logic.sepConj (A.exclFuel (fuel - 1)) (A.logic.ptsToUninit (envGet env addr).as64 w.bytes)))
+      (k none (.bool false :: env))) :
+    A.logic.Entails
+      (A.logic.sepConj (A.exclFuel fuel)
+        (A.stepLeak lm (.memWrite (envGet env addr).as64 w)
+          (A.logic.sepConj (A.logic.ptsToUninit (envGet env addr).as64 w.bytes) P)))
+      (wpOpM A lm envCtx cfg ab onExit (some ((envGet env addr).as64, w.bytes)) (.storeExcl w ord addr val) env k) := by
+  simp only [wpOpM]
+  exact A.logic.pure_sepConj_intro_left trivial
+    (wpOp_storeExcl_intro_uninit A lm envCtx cfg ab onExit w ord addr val env (k none)
+      fuel hSucc hFail)
+
 /-- In `.traced` mode, any `Op.isaRaw` tagged `RawTiming.varTime` fails closed whenever the
     architecture enforces `∀ P, emitLeakTraced (.rawVarTime id) P ⊢ ⌜False⌝`. -/
 theorem wpOp_isaRaw_varTime_failClosed {Prop_ : Type} (A : V4Arch Prop_)
@@ -794,6 +881,19 @@ theorem wpOp_frame_l {Prop_ : Type} (A : V4Arch Prop_) (lm : LeakModel)
         refine IpmLogic.sepConj_mono_right _ ?_
         rw [sepConj_swap_l L]
         exact IpmLogic.sepConj_mono_right _ (sepImp_frame_l L R _ _)
+  | loadExcl w ord addr =>
+      simp only [wpOp]
+      refine L.entails_trans (A.stepLeak_frame lm _ R _)
+        (A.stepLeak_mono lm _ (L.entails_trans (sepExistsT_frame_l L R _) ?_))
+      refine L.sepExistsT_elim fun dq =>
+        L.entails_trans (sepExistsT_frame_l L R _)
+          (L.entails_trans ?_ (L.sepExistsT_intro _ dq))
+      refine L.sepExistsT_elim fun bs =>
+        L.entails_trans ?_ (L.sepExistsT_intro _ bs)
+      rw [sepConj_swap_l L]
+      refine IpmLogic.sepConj_mono_right _ ?_
+      rw [sepConj_swap_l L]
+      exact IpmLogic.sepConj_mono_right _ (sepImp_frame_l L R _ _)
   | storeExcl w ord addr val =>
       simp only [wpOp]
       refine L.entails_trans (sepExistsT_frame_l L R _) ?_

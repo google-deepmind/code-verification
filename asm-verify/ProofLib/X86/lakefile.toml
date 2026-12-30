@@ -5,7 +5,7 @@ name = "prooflib-x86"
 version = "0.1.0"
 srcDir = "../.."
 packagesDir = "../../.lake/packages"
-defaultTargets = ["ProofLibX86"]
+defaultTargets = ["ProofLibX86", "ProofLibX86Concurrent"]
 weakLeanArgs = ["-M", "12288", "-j4"]
 moreGlobalServerArgs = ["-M", "12288", "-j4"]
 
@@ -13,6 +13,10 @@ moreGlobalServerArgs = ["-M", "12288", "-j4"]
 warningAsError = true
 autoImplicit = false
 relaxedAutoImplicit = false
+weak.linter.unreachableTactic = false
+weak.linter.unnecessarySeqFocus = false
+weak.linter.iris.dupNamespace = false
+weak.linter.iris.style.nameCheck = false
 
 [[require]]
 name = "asm-core"
@@ -33,6 +37,7 @@ globs = [
   "ProofLib.X86.Core.Regs",
   "ProofLib.X86.Core.Decode",
   "ProofLib.X86.Core.World",
+  "ProofLib.X86.Process.MtSingleBridge",
   "ProofLib.X86.Core.Model",
   "ProofLib.X86.Core.ModelEffects",
   "ProofLib.X86.Core.GroundBridge",
@@ -68,6 +73,7 @@ globs = [
   "ProofLib.X86.Effects.SubroutineCtAlloc",
   "ProofLib.X86.Effects.SubroutineCtDeclass",
   "ProofLib.X86.Effects.SubroutineCtExt",
+  "ProofLib.X86.Effects.SubroutineOk",
   "ProofLib.X86.Program.Link",
   "ProofLib.X86.Program.Tiers",
   "ProofLib.X86.Lowering.CertReloc",
@@ -75,12 +81,33 @@ globs = [
   "ProofLib.X86.Lowering.CertLemmas",
   "ProofLib.X86.Lowering.CertAluMem",
   "ProofLib.X86.Lowering.CertShiftMisc",
+  "ProofLib.X86.Lowering.CertAvxBase",
+  "ProofLib.X86.Lowering.CertAvxMem",
+  "ProofLib.X86.Lowering.CertAvx",
   "ProofLib.X86.Lowering.CertSites",
   "ProofLib.X86.Lowering.Cert",
   "ProofLib.X86",
 ]
 libName = "prooflib_x2dx86_ProofLib_X86"
 precompileModules = true
+
+[[lean_lib]]
+name = "ProofLibX86Concurrent"
+roots = ["ProofLib.X86.Concurrent"]
+globs = [
+  "ProofLib.X86.Concurrent.Cameras",
+  "ProofLib.X86.Concurrent.World",
+  "ProofLib.X86.Concurrent.Invariants",
+  "ProofLib.X86.Concurrent.Ghost",
+  "ProofLib.X86.Concurrent.Wp",
+  "ProofLib.X86.Concurrent.Adequacy",
+  "ProofLib.X86.Concurrent.Steps",
+  "ProofLib.X86.Concurrent.SyscallSteps",
+  "ProofLib.X86.Concurrent.Ipm",
+  "ProofLib.X86.Concurrent.ElfBridge",
+  "ProofLib.X86.Concurrent.SeqLift",
+  "ProofLib.X86.Concurrent",
+]
 
 [[lean_lib]]
 name = "ProofLibX86Testing"
@@ -96,9 +123,11 @@ globs = [
   "ProofLib.X86.Testing.V4EmitterAlignmentTests",
   "ProofLib.X86.Testing.V5ProgramTests",
   "ProofLib.X86.Testing.LoweringCertTests",
+  "ProofLib.X86.Testing.LoweringAvxTests",
   "ProofLib.X86.Testing.Effects.SubroutineCtTests",
   "ProofLib.X86.Testing.Effects.SubroutineCtAllocTests",
   "ProofLib.X86.Testing.Effects.SubroutineCtExtTests",
   "ProofLib.X86.Testing.Effects.CryptoAcidTestCt",
+  "ProofLib.X86.Testing.Concurrency.SmokeTests",
   "ProofLib.X86.Testing",
 ]

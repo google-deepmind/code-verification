@@ -43,8 +43,12 @@ structure LinuxSyscallEnv where
   vaLimit_eq : abi.userVaLimit.toNat = cfg.vaLimit
   untag_of_le : ∀ x : BitVec 64, x.toNat ≤ cfg.vaLimit → abi.untagAddr x = x
   statLen : Nat
+  statLen_pos : 0 < statLen := by decide
   length_encodeStat : ∀ (ino : InodeId) (inode : FsInode) (nlink : Nat),
     (abi.encodeStat ino inode nlink).length = statLen
+  length_encodeDevStat_pos : ∀ (mode : BitVec 32) (rdev : BitVec 64),
+    0 < (abi.encodeDevStat mode rdev).length := by
+      intro _ _; simp [AsmCore.leBytes64, AsmCore.leBytes32]
 
 /-- Frozen-cell preservation between pre- and post-syscall memories, ensuring `wrapSvcState` across
     ISA backends leaves `r.mem` intact. -/
@@ -584,10 +588,10 @@ theorem to_oom_of_phys_perm_mono {env : LinuxSyscallEnv} {allowOom : Bool} {h : 
     have hle_big : os.physMemAvail ≤ big := Nat.le_add_right _ _
     obtain ⟨htot, hmono⟩ := hphys_mono m os big hle_big
     have hrel_big : LinuxMemRel env.cfg m osBig fPre := by
-      rcases hrel with ⟨hd, hc, ha, hbrk, _, hfds, hfdc, hsi, hso, hse, hfs, _, hsa, hsas, hsm, hsp, _⟩
+      rcases hrel with ⟨hd, hc, ha, hbrk, _, hfds, hfdc, hsi, hso, hse, hfs, _, hsa, hsas, hsm, hsp, _, hmp⟩
       exact ⟨hd, hc, ha, hbrk, Nat.le_add_left _ _, hfds, hfdc, hsi, hso, hse, hfs,
         by rw [hpre_va]; exact vaSlotsRelCore_unit env.cfg m,
-        hsa, hsas, hsm, hsp, fun _ h => by rw [hpre_oom] at h; cases h⟩
+        hsa, hsas, hsm, hsp, (fun _ h => by rw [hpre_oom] at h; cases h), hmp⟩
     have hsig_big : SigStateInvCore osBig := sigStateInvCore_setPhysMemAvail big hsig
     obtain ⟨_, hstep_big⟩ := hs m osBig hva hsig_big hrel_big
     refine ⟨htot, fun P hP => ?_⟩
@@ -608,7 +612,7 @@ theorem to_oom_of_phys_perm_mono {env : LinuxSyscallEnv} {allowOom : Bool} {h : 
           by rw [hos_eq]; exact sigStateInvCore_setPhysMemAvail _ hsig',
           fPost, fun frame hfr => ?_, by rw [hret_eq]; exact hp⟩)
         have hfr_big : LinuxMemRel env.cfg m osBig (fPre • frame.stripOom) := by
-          rcases hfr with ⟨hd, hc, ha, hbrk, _, hfds, hfdc, hsi, hso, hse, hfs, _, hsa, hsas, hsm, hsp, _⟩
+          rcases hfr with ⟨hd, hc, ha, hbrk, _, hfds, hfdc, hsi, hso, hse, hfs, _, hsa, hsas, hsm, hsp, _, hmp⟩
           have hphys_le : (fPre • frame.stripOom).os.physBudget.val ≤ osBig.physMemAvail := by
             change fPre.os.physBudget.val + 0 ≤ os.physMemAvail + fPre.os.physBudget.val
             omega
@@ -616,11 +620,11 @@ theorem to_oom_of_phys_perm_mono {env : LinuxSyscallEnv} {allowOom : Bool} {h : 
             change fPre.os.vaSlots • ({} : VaAccount) = {}
             rw [hpre_va]; exact Iris.UORA.unit_left_id
           have hoom_eq : (fPre • frame.stripOom).os.oomMode = none := by
-            change fPre.os.oomMode • none = none
+            change fPre.os.oomMode • (none : Option (Iris.Agree (DiscreteVal Bool))) = none
             rw [hpre_oom]; rfl
           exact ⟨hd, hc, ha, hbrk, hphys_le, hfds, hfdc, hsi, hso, hse, hfs,
             by rw [hva_eq]; exact vaSlotsRelCore_unit env.cfg m,
-            hsa, hsas, hsm, hsp, fun _ h => by rw [hoom_eq] at h; cases h⟩
+            hsa, hsas, hsm, hsp, (fun _ h => by rw [hoom_eq] at h; cases h), hmp⟩
         have hout_big := hupd frame.stripOom hfr_big
         have hva_in : VaSlotsRelOomCore env.cfg m frame.os.vaSlots := by
           have h := hfr.2.2.2.2.2.2.2.2.2.2.2.1
@@ -630,13 +634,13 @@ theorem to_oom_of_phys_perm_mono {env : LinuxSyscallEnv} {allowOom : Bool} {h : 
           exact h
         have hoom_in : ∀ ag, frame.os.oomMode = some ag → ag = Iris.toAgree (DiscreteVal.mk true) := by
           intro ag hag
-          exact hfr.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 ag
+          exact hfr.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ag
             (by change fPre.os.oomMode • frame.os.oomMode = some ag; rw [hpre_oom, hag]; rfl)
         rw [hmem_eq, hos_eq]
         apply linuxMemRelOom_true_setPhysMemAvail
-        rcases hout_big with ⟨hd, hc, ha, hbrk, _, hfds, hfdc, hsi, hso, hse, hfs, _, hsa, hsas, hsm, hsp, _⟩
+        rcases hout_big with ⟨hd, hc, ha, hbrk, _, hfds, hfdc, hsi, hso, hse, hfs, _, hsa, hsas, hsm, hsp, _, hmp⟩
         refine ⟨hd, hc, ha, hbrk, trivial, hfds, hfdc, hsi, hso, hse, hfs, ?_,
-          hsa, hsas, hsm, hsp, fun ag hag => ?_⟩
+          hsa, hsas, hsm, hsp, (fun ag hag => ?_), hmp⟩
         · change VaSlotsRelOomCore env.cfg rBig.mem (fPost.os.vaSlots • frame.os.vaSlots)
           rw [hpost_va rBig.ret fPost hp,
             show ({} : VaAccount) • frame.os.vaSlots = frame.os.vaSlots from Iris.UORA.unit_left_id]
@@ -667,10 +671,10 @@ theorem to_oom_of_phys_non_gib64 {env : LinuxSyscallEnv} {allowOom : Bool} {h : 
     have hle_big : os.physMemAvail ≤ big := Nat.le_add_right _ _
     obtain ⟨htot, hmono⟩ := hphys_mono m os big hle_big
     have hrel_big : LinuxMemRel env.cfg m osBig fPre := by
-      rcases hrel with ⟨hd, hc, ha, hbrk, _, hfds, hfdc, hsi, hso, hse, hfs, hva_oom, hsa, hsas, hsm, hsp, _⟩
+      rcases hrel with ⟨hd, hc, ha, hbrk, _, hfds, hfdc, hsi, hso, hse, hfs, hva_oom, hsa, hsas, hsm, hsp, _, hmp⟩
       exact ⟨hd, hc, ha, hbrk, Nat.le_add_left _ _, hfds, hfdc, hsi, hso, hse, hfs,
         vaSlotsRelOomCore_to_strict_of_non_gib64 hva_oom hpre_ng,
-        hsa, hsas, hsm, hsp, fun _ h => by rw [hpre_oom] at h; cases h⟩
+        hsa, hsas, hsm, hsp, (fun _ h => by rw [hpre_oom] at h; cases h), hmp⟩
     have hsig_big : SigStateInvCore osBig := sigStateInvCore_setPhysMemAvail big hsig
     obtain ⟨_, hstep_big⟩ := hs m osBig hva hsig_big hrel_big
     refine ⟨htot, fun P hP => ?_⟩
@@ -690,32 +694,32 @@ theorem to_oom_of_phys_non_gib64 {env : LinuxSyscallEnv} {allowOom : Bool} {h : 
           by rw [hos_eq]; exact sigStateInvCore_setPhysMemAvail _ hsig',
           fPost, fun frame hfr => ?_, by rw [hret_eq]; exact hp⟩)
         have hfr_big : LinuxMemRel env.cfg m osBig (fPre • frame.stripPhysOom) := by
-          rcases hfr with ⟨hd, hc, ha, hbrk, _, hfds, hfdc, hsi, hso, hse, hfs, hva_oom, hsa, hsas, hsm, hsp, _⟩
+          rcases hfr with ⟨hd, hc, ha, hbrk, _, hfds, hfdc, hsi, hso, hse, hfs, hva_oom, hsa, hsas, hsm, hsp, _, hmp⟩
           have hphys_le : (fPre • frame.stripPhysOom).os.physBudget.val ≤ osBig.physMemAvail := by
             change fPre.os.physBudget.val + 0 ≤ os.physMemAvail + fPre.os.physBudget.val
             omega
           have hoom_eq : (fPre • frame.stripPhysOom).os.oomMode = none := by
-            change fPre.os.oomMode • none = none
+            change fPre.os.oomMode • (none : Option (Iris.Agree (DiscreteVal Bool))) = none
             rw [hpre_oom]; rfl
           exact ⟨hd, hc, ha, hbrk, hphys_le, hfds, hfdc, hsi, hso, hse, hfs,
             vaSlotsRelOomCore_to_strict_of_non_gib64 hva_oom
               (vaAccount_nonGib64Active_op_left hva_oom hpre_ng),
-            hsa, hsas, hsm, hsp, fun _ h => by rw [hoom_eq] at h; cases h⟩
+            hsa, hsas, hsm, hsp, (fun _ h => by rw [hoom_eq] at h; cases h), hmp⟩
         have hout_big := hupd frame.stripPhysOom hfr_big
         have hoom_in : ∀ ag, frame.os.oomMode = some ag → ag = Iris.toAgree (DiscreteVal.mk true) := by
           intro ag hag
-          exact hfr.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 ag
+          exact hfr.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ag
             (by change fPre.os.oomMode • frame.os.oomMode = some ag; rw [hpre_oom, hag]; rfl)
         rw [hmem_eq, hos_eq]
         apply linuxMemRelOom_true_setPhysMemAvail
         rcases hout_big with ⟨hd, hc, ha, hbrk, _, hfds, hfdc, hsi, hso, hse, hfs, hva_out,
-          hsa, hsas, hsm, hsp, _⟩
+          hsa, hsas, hsm, hsp, _, hmp⟩
         exact ⟨hd, hc, ha, hbrk, trivial, hfds, hfdc, hsi, hso, hse, hfs,
           vaSlotsRelCore_to_oom hva_out,
-          hsa, hsas, hsm, hsp, fun ag hag => by
+          hsa, hsas, hsm, hsp, (fun ag hag => by
             change fPost.os.oomMode • frame.os.oomMode = some ag at hag
             rw [hpost_oom rBig.ret fPost hp] at hag
-            exact hoom_in ag hag⟩
+            exact hoom_in ag hag), hmp⟩
 
 end LinuxSyscallStep
 
@@ -751,12 +755,12 @@ theorem linuxMemRelOom_true_of_gib64_strip_upd {cfg : VaSlotConfig}
     · change fPost.os.oomMode • frame.os.oomMode = some ag at hag
       rw [hnone] at hag
       have hrel_fr := linuxMemRelOom_mono_left (by rw [Iris.ORA.comm]; exact hrel)
-      exact hrel_fr.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 ag hag
+      exact hrel_fr.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ag hag
     · change fPost.os.oomMode • frame.os.oomMode = some ag at hag
       rw [heq] at hag
-      exact hrel.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 ag hag
-  rcases hstrict_out with ⟨hd, hc, ha, hbrk, _, hfds, hfdc, hsi, hso, hse, hfs, _, hsa, hsas, hsm, hsp, _⟩
+      exact hrel.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ag hag
+  rcases hstrict_out with ⟨hd, hc, ha, hbrk, _, hfds, hfdc, hsi, hso, hse, hfs, _, hsa, hsas, hsm, hsp, _, hmp⟩
   exact ⟨hd, hc, ha, hbrk, trivial, hfds, hfdc, hsi, hso, hse, hfs, hva_out,
-    hsa, hsas, hsm, hsp, hoom_out⟩
+    hsa, hsas, hsm, hsp, hoom_out, hmp⟩
 
 end AtomSep

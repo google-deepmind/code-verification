@@ -29,6 +29,7 @@ import GeneratedLean.VDec.ProtoV5Core14Decomp
 import GeneratedLean.VDec.ProtoV5Core15Decomp
 import GeneratedLean.VDec.ProtoV5Core16Decomp
 import GeneratedLean.VDec.ProtoV5Core17Decomp
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `libsignal-core::address` & `libsignal-protocol::{identity_key, kem}` Leaf Verification
@@ -43,6 +44,7 @@ set_option linter.unusedTactic false
 public section
 
 namespace LibsignalBinary.Proofs.Protocol.CoreKeysAddr
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit CodeAtomLoaded sepExists sepExists_intro sepConj_mono_left pure_sepConj_intro_left ptsTo_append ptsToUninit_add)
@@ -420,20 +422,20 @@ theorem identity_key_try_from_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
     rw [show ab 1 + 4#64 = ab 0 + 92#64 by rw [hab1_eq]; bv_omega,
         show ab 1 + 6#64 = ab 0 + 94#64 by rw [hab1_eq]; bv_omega, hab1_eq]
     prog_steps; repeat rw [ProofLib.V4.Val.encodeLE_decodeLE _ (by simp [hin_len])]
-    refine rw_buf_patch_at (by sep_cancel; exact Entails.rfl) (by simp [hin_len]) hout40 (by omega) fun b1 hb1 hb1_len => ?_
+    refine rw_buf_patch_at (by sep_cancel) (by simp [hin_len]) hout40 (by omega) fun b1 hb1 hb1_len => ?_
     prog_steps; repeat rw [ProofLib.V4.Val.encodeLE_decodeLE _ (by simp [hin_len])]
-    refine rw_buf_patch_at (by sep_cancel; exact Entails.rfl) (by simp [hin_len]) hb1_len (by omega) fun b2 hb2 hb2_len => ?_
+    refine rw_buf_patch_at (by sep_cancel) (by simp [hin_len]) hb1_len (by omega) fun b2 hb2 hb2_len => ?_
     prog_steps; repeat rw [ProofLib.V4.Val.encodeLE_decodeLE _ (by simp [hin_len])]
-    refine rw_buf_patch_at (by sep_cancel; exact Entails.rfl) (by simp [hin_len]) hb2_len (by omega) fun b3 hb3 hb3_len => ?_
+    refine rw_buf_patch_at (by sep_cancel) (by simp [hin_len]) hb2_len (by omega) fun b3 hb3 hb3_len => ?_
     prog_steps; repeat rw [ProofLib.V4.Val.encodeLE_decodeLE _ (by simp [hin_len])]
-    refine rw_buf_patch_at (by sep_cancel; exact Entails.rfl) (by simp [hin_len]) hb3_len (by omega) fun b4 hb4 hb4_len => ?_
+    refine rw_buf_patch_at (by sep_cancel) (by simp [hin_len]) hb3_len (by omega) fun b4 hb4 hb4_len => ?_
     prog_steps; repeat rw [ProofLib.V4.Val.encodeLE_decodeLE _ (by simp [hin_len])]
-    refine rw_buf_patch_at (by sep_cancel; exact Entails.rfl) (by simp [hin_len]) hb4_len (by omega) fun b5 hb5 hb5_len => ?_
+    refine rw_buf_patch_at (by sep_cancel) (by simp [hin_len]) hb4_len (by omega) fun b5 hb5 hb5_len => ?_
     prog_steps; repeat rw [ProofLib.V4.Val.encodeLE_decodeLE _ (by simp [hin_len])]
-    refine rw_buf_patch_at (by sep_cancel; exact Entails.rfl) (by simp [hin_len]) hb5_len (by omega) fun b6 hb6 hb6_len => ?_
+    refine rw_buf_patch_at (by sep_cancel) (by simp [hin_len]) hb5_len (by omega) fun b6 hb6 hb6_len => ?_
     prog_steps; repeat rw [ProofLib.V4.Val.encodeLE_decodeLE _ (by simp [hin_len])]
-    refine rw_buf_patch_at (by sep_cancel; exact Entails.rfl) (by simp [hin_len]) hb6_len (by omega) fun b7 hb7 hb7_len => ?_
-    prog_steps; refine rw_buf_patch_at (by sep_cancel; exact Entails.rfl) (by rfl) hb7_len (by omega) fun b8 hb8 hb8_len => ?_
+    refine rw_buf_patch_at (by sep_cancel) (by simp [hin_len]) hb6_len (by omega) fun b7 hb7 hb7_len => ?_
+    prog_steps; refine rw_buf_patch_at (by sep_cancel) (by rfl) hb7_len (by omega) fun b8 hb8 hb8_len => ?_
     have hb8_drop := sret_ik_copy_eq out40 in41 pk.bytes.toList b1 b2 b3 b4 b5 b6 b7 b8 hout40 hin_len (by rw [hin41_def, List.drop_append]; simp [hpre8]) hb1 hb2 hb3 hb4 hb5 hb6 hb7 hb8
     sep_rw [Entails.of_eq (ik_b8_split sret b8 pk.bytes.toList hb8_len hb8_drop)]
     prog_steps
@@ -523,22 +525,22 @@ theorem identity_key_decode_atom_ok {onExit : ProcessOutcome → Prop} {pl : Lin
     rw [show ab 1 + 4#64 = ab 0 + 92#64 by rw [hab1_eq]; bv_omega,
         show ab 1 + 6#64 = ab 0 + 94#64 by rw [hab1_eq]; bv_omega, hab1_eq]
     prog_steps; repeat rw [ProofLib.V4.Val.encodeLE_decodeLE _ (by simp [hin_len])]
-    refine rw_buf_patch_at (by sep_cancel; exact Entails.rfl) (by simp [hin_len]) hout40 (by omega) fun b1 hb1 hb1_len => ?_
+    refine rw_buf_patch_at (by sep_cancel) (by simp [hin_len]) hout40 (by omega) fun b1 hb1 hb1_len => ?_
     prog_steps; repeat rw [ProofLib.V4.Val.encodeLE_decodeLE _ (by simp [hin_len])]
-    refine rw_buf_patch_at (by sep_cancel; exact Entails.rfl) (by simp [hin_len]) hb1_len (by omega) fun b2 hb2 hb2_len => ?_
+    refine rw_buf_patch_at (by sep_cancel) (by simp [hin_len]) hb1_len (by omega) fun b2 hb2 hb2_len => ?_
     prog_steps; repeat rw [ProofLib.V4.Val.encodeLE_decodeLE _ (by simp [hin_len])]
-    refine rw_buf_patch_at (by sep_cancel; exact Entails.rfl) (by simp [hin_len]) hb2_len (by omega) fun b3 hb3 hb3_len => ?_
-    refine rw_buf_patch_at (a := ab 0) (by sep_cancel; exact Entails.rfl) (by simp [hin_len]) hin_len (by omega) fun in41_a _ hin_a_len => ?_
+    refine rw_buf_patch_at (by sep_cancel) (by simp [hin_len]) hb2_len (by omega) fun b3 hb3 hb3_len => ?_
+    refine rw_buf_patch_at (a := ab 0) (by sep_cancel) (by simp [hin_len]) hin_len (by omega) fun in41_a _ hin_a_len => ?_
     prog_steps; repeat rw [ProofLib.V4.Val.encodeLE_decodeLE _ (by simp [hin_len])]
-    refine rw_buf_patch_at (by sep_cancel; exact Entails.rfl) (by simp [hin_len]) hb3_len (by omega) fun b4 hb4 hb4_len => ?_
+    refine rw_buf_patch_at (by sep_cancel) (by simp [hin_len]) hb3_len (by omega) fun b4 hb4 hb4_len => ?_
     prog_steps; repeat rw [ProofLib.V4.Val.encodeLE_decodeLE _ (by simp [hin_len])]
-    refine rw_buf_patch_at (a := ab 0) (by sep_cancel; exact Entails.rfl) (by simp [hin_len]) hin_a_len (by omega) fun in41_b _ hin_b_len => ?_
-    refine rw_buf_patch_at (by sep_cancel; exact Entails.rfl) (by simp [hin_len]) hb4_len (by omega) fun b5 hb5 hb5_len => ?_
+    refine rw_buf_patch_at (a := ab 0) (by sep_cancel) (by simp [hin_len]) hin_a_len (by omega) fun in41_b _ hin_b_len => ?_
+    refine rw_buf_patch_at (by sep_cancel) (by simp [hin_len]) hb4_len (by omega) fun b5 hb5 hb5_len => ?_
     prog_steps; repeat rw [ProofLib.V4.Val.encodeLE_decodeLE _ (by simp [hin_len])]
-    refine rw_buf_patch_at (by sep_cancel; exact Entails.rfl) (by simp [hin_len]) hb5_len (by omega) fun b6 hb6 hb6_len => ?_
+    refine rw_buf_patch_at (by sep_cancel) (by simp [hin_len]) hb5_len (by omega) fun b6 hb6 hb6_len => ?_
     prog_steps; repeat rw [ProofLib.V4.Val.encodeLE_decodeLE _ (by simp [hin_len])]
-    refine rw_buf_patch_at (by sep_cancel; exact Entails.rfl) (by simp [hin_len]) hb6_len (by omega) fun b7 hb7 hb7_len => ?_
-    prog_steps; refine rw_buf_patch_at (by sep_cancel; exact Entails.rfl) (by rfl) hb7_len (by omega) fun b8 hb8 hb8_len => ?_
+    refine rw_buf_patch_at (by sep_cancel) (by simp [hin_len]) hb6_len (by omega) fun b7 hb7 hb7_len => ?_
+    prog_steps; refine rw_buf_patch_at (by sep_cancel) (by rfl) hb7_len (by omega) fun b8 hb8 hb8_len => ?_
     have hb8_drop := sret_ik_copy_eq out40 in41 pk.bytes.toList b1 b2 b3 b4 b5 b6 b7 b8 hout40 hin_len (by rw [hin41_def, List.drop_append]; simp [hpre8]) hb1 hb2 hb3 hb4 hb5 hb6 hb7 hb8
     sep_rw [Entails.of_eq (ik_b8_split sret b8 pk.bytes.toList hb8_len hb8_drop)]
     prog_steps
@@ -733,7 +735,7 @@ theorem identity_key_is_same_account_atom_ok {onExit : ProcessOutcome → Prop} 
         simp only [kindByte, ↓reduceIte, Bool.false_eq_true] at hspA' ⊢
         prog_steps
         sep_rw [Entails.of_eq hspA']
-        refine v5_demote_at (addr := ab 0 + 12#64) (n := 17) (by sep_cancel; exact Entails.rfl) (by simp [uA.toList_length]) ?_
+        refine v5_demote_at (addr := ab 0 + 12#64) (n := 17) (by sep_cancel) (by simp [uA.toList_length]) ?_
         prog_ext_call! (ProofLib.Arm64.V4.Arm64EnvCtx.withCallFam_self _ 1 2 sidFam (ab 0 + 12#64, bufB, dqAddrB, nameB)) => _
         · dsimp only; exact ⟨rfl, rfl, rfl, by omega, hab12_bnd, hbufB_bnd⟩
         dsimp only [v4SidParsePost]
@@ -1026,7 +1028,7 @@ theorem kem_key_pair_from_public_and_private_atom_ok {onExit : ProcessOutcome �
                  ptsToUninit sret 8 ∗ ptsToUninit (sret + 8#64) 8 ∗ ptsToUninit (sret + 16#64) 8)
               · dsimp only [allocFam, ProofLib.Arm64.V4.Bridges.mkV4GprSpec, ProofLib.Arm64.V4.Bridges.matchGprList, ProofLib.V4.envGetList,
                   ProofLib.V4.envGet, List.map, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, ProofLib.V4.Val.as64, v4AllocPre]
-                rw [AtomSep.sepConj_assoc]
+                simp only [AtomSep.sepConj_assoc]
                 refine pure_sepConj_intro_left ⟨by decide, by decide, by decide, by decide,
                   by change mallocPhysCost 3168 ≤ _; omega, by change mallocSlotsCost 3168 ≤ _; omega⟩ ?_; sep_cancel
               intro rets

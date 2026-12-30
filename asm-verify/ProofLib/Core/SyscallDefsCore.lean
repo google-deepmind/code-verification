@@ -450,51 +450,20 @@ theorem vmaTokenSlotCost_mono (g : VaGranularity) {a b : Nat} (hab : a ≤ b) :
 /-- Initial dynamic free-FD count on `initFsState inputs` is `FsState.maxOpenFds - 3` (`1021`). -/
 theorem countFreeDynamicFds_initFsState (inputs : AsmCore.Process.ProcessInputs) :
     countFreeDynamicFds (AsmCore.Process.initFsState inputs) = FsState.maxOpenFds - 3 := by
-  have hfold_entry : ∀ (prefs : List FsPath) (fs : FsState),
-      (prefs.foldl (fun acc pref => acc.setEntry pref (some .dir)) fs).fds = fs.fds := by
-    intro prefs; induction prefs with
-    | nil => intro fs; rfl
-    | cons p ps ih => intro fs; exact ih _
-  have hfold_dirs : ∀ (ds : List String) (fs : FsState),
-      (ds.foldl (fun fs d =>
-        (FsPath.nonEmptyPrefixes (normalizePath d)).foldl
-          (fun acc pref => acc.setEntry pref (some .dir)) fs) fs).fds = fs.fds := by
-    intro ds; induction ds with
-    | nil => intro fs; rfl
-    | cons d ds ih => intro fs; rw [List.foldl_cons, ih, hfold_entry]
-  have hfold_files : ∀ (fls : List (String × List (BitVec 8))) (fs : FsState),
-      (fls.foldl (fun fs kv =>
-        let norm := normalizePath kv.1
-        if norm.isEmpty then fs
-        else
-          ((FsPath.nonEmptyPrefixes norm).dropLast.foldl
-            (fun acc pref => acc.setEntry pref (some .dir)) fs).setEntry norm (some (.file kv.2))) fs).fds =
-      fs.fds := by
-    intro fls; induction fls with
-    | nil => intro fs; rfl
-    | cons kv fls ih =>
-      intro fs
-      rw [List.foldl_cons, ih]
-      dsimp only
-      split
-      · rfl
-      · exact hfold_entry _ _
   have hfds : ∀ k : BitVec 64,
       (AsmCore.Process.initFsState inputs).fds k =
-        if k == 2#64 then some stdioOutFdEntry
+        if k == 0#64 then some (stdinFdEntry 0)
         else if k == 1#64 then some stdioOutFdEntry
-        else if k == 0#64 then some (stdinFdEntry 0)
+        else if k == 2#64 then some stdioOutFdEntry
         else none := by
     intro k
-    unfold AsmCore.Process.initFsState
-    dsimp only [FsState.setFd]
+    unfold AsmCore.Process.initFsState FsState.fds ProcFsState.initStdio
+    dsimp only
     split
     · rfl
     · split
       · rfl
-      · split
-        · rfl
-        · rw [hfold_files, hfold_dirs]
+      · split <;> rfl
   have hall : ∀ i ∈ List.range (FsState.maxOpenFds - 3),
       ((AsmCore.Process.initFsState inputs).fds (BitVec.ofNat 64 (i + 3)) == none) = true := by
     intro i hi

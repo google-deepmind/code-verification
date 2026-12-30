@@ -109,9 +109,8 @@ private def scAtomicRmwCasIR : IRFn :=
         .storeAtomic .X64 5 0, .atomicRmw .ADD .X64 true 5 4, .cas .X64 true 6 0 4,
         .pure (.const64 0#64) [], .pure .or64 [0, 1]] }] }
 private theorem scAtomicRmwCas_decompiled :
-    checkFnDecompiled scAtomicRmwCasAtom scAtomicRmwCasMach scAtomicRmwCasHints scAtomicRmwCasIR = true :=
-  checkFnDecompiled_of_perBlock [([], scAtomicRmwCasAtom.bytes)] [] [0]
-    (by decide +kernel) (.cons (by decide +kernel) .nil) (.cons (by decide +kernel) .nil)
+    checkFnDecompiledLse scAtomicRmwCasAtom scAtomicRmwCasMach scAtomicRmwCasHints scAtomicRmwCasIR = true := by
+  decide +kernel
 private theorem scAtomicRmwCas_monadic_eq (symAddr : SymId → BitVec 64) (ab : AllocaId → BitVec 64)
     (p0 p1 p2 : BitVec 64) :
     evalMonadicFuel scAtomicRmwCasIR symAddr ab 1 0 [.i64 p0, .i64 p1, .i64 p2] =
@@ -123,13 +122,15 @@ private theorem scAtomicRmwCas_monadic_eq (symAddr : SymId → BitVec 64) (ab : 
 
 public theorem scAtomicRmwCas_abiCallOk {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (hctx : ctx ⊢ CodeAtomLoaded scAtomicRmwCasAtom pl)
-    (v : BitVec 64) :
+    (hlse : ctx ⊢ cpuLse) (v : BitVec 64) :
     AbiCallOk onExit (pl.atomAddr scAtomicRmwCasAtom.id) ctx (scAtomicRmwCasAbiSpec v) := by
-  refine liftFnAtom_monadic_sound scAtomicRmwCasAtom scAtomicRmwCasMach scAtomicRmwCasHints
+  refine liftFnAtom_abi_sound_lse scAtomicRmwCasAtom scAtomicRmwCasMach scAtomicRmwCasHints
     scAtomicRmwCasIR (calleeEnvEmpty pl []) (scAtomicRmwCasAbiSpec v) 3 1
-    (fun _ => []) (fun rb => [RWRegion.init rb.x0 (Arm64.leBytes64 v)])
-    (fun rb => ⌜MemWidth.X64.isAligned rb.x0 = true⌝ ∗ emp) (fun _ => 1)
-    hctx scAtomicRmwCas_decompiled (by decide +kernel) rfl rfl rfl rfl {} calleeAbiEnv_empty ?_ ?_
+    hctx hlse scAtomicRmwCas_decompiled (by decide +kernel) rfl rfl rfl rfl {} calleeAbiEnv_empty ?_
+  refine irFnOk_of_evalMonadicFuel (argCount := 3)
+    (roOf := fun _ => []) (rwIn := fun rb => [RWRegion.init rb.x0 (Arm64.leBytes64 v)])
+    (frameIn := fun rb => ⌜MemWidth.X64.isAligned rb.x0 = true⌝ ∗ emp) (fuelOf := fun _ => 1)
+    (by decide) ?_ ?_
   · intro rb; dsimp only [scAtomicRmwCasAbiSpec]
     refine pure_sepConj_elim_left fun hal => Entails.trans ?_ (bupd_intro _)
     simp only [rwRegionsOwn, regionsOwn, RWRegion.init, sepConj_emp]
@@ -478,7 +479,281 @@ public theorem v0ArgAndLdst128Lo12_abiCallOk {onExit : ProcessOutcome → Prop} 
     simp only [abiCallSpecLocs, abiCallPreLocs, hnone, Option.elim]
     exact IRReaches.pure_left False.elim
 
-/-! ## 5. Strict 3-Axiom Pinning (`[propext, Classical.choice, Quot.sound]`) -/
+/-! ## 5. Cross-Block LL/SC CAS (`exclMon := true` Across Block Edge) & Negative `exclMon` Tests -/
+
+/-- Assembled AArch64 cross-block LL/SC CAS `llsc_cas(x0 = ptr, x1 = expected, x2 = desired)` (28 bytes):
+    Block 0 (off 0):  `ldaxr x8, [x0]; cmp x8, x1; b.ne +12` (sets `exclMon := true`, branches to
+                      block 2 with `exclMon := false` or falls through to block 1 with `exclMon := true`)
+    Block 1 (off 12): `stlxr w10, x2, [x0]; cbnz w10, -16` (requires `exclMon = true`, clears `exclMon`)
+    Block 2 (off 20): `mov x0, x8; ret`. -/
+@[expose] public def llscCasAtom : CodeAtom :=
+  { id := ⟨"llsc_cas", 1⟩, debugName := ".text.llsc_cas", align := 4, relocs := [],
+    bytes := [
+      0x08#8, 0xfc#8, 0x5f#8, 0xc8#8, -- ldaxr x8, [x0]
+      0x1f#8, 0x01#8, 0x01#8, 0xeb#8, -- cmp x8, x1 (subs xzr, x8, x1)
+      0x61#8, 0x00#8, 0x00#8, 0x54#8, -- b.ne +12 (-> off 20)
+      0x02#8, 0xfc#8, 0x0a#8, 0xc8#8, -- stlxr w10, x2, [x0]
+      0x8a#8, 0xff#8, 0xff#8, 0x35#8, -- cbnz w10, -16 (-> off 0)
+      0xe0#8, 0x03#8, 0x08#8, 0xaa#8, -- mov x0, x8
+      0xc0#8, 0x03#8, 0x5f#8, 0xd6#8] } -- ret
+
+/-- ABI contract for `llsc_cas(ptr, expected, desired)` on an aligned 64-bit word holding `v`:
+    stores `desired` iff `v = expected` and returns the old word `v`. -/
+@[expose] public def llscCasAbiSpec (v : BitVec 64) : AbiSpec where
+  stackNeed := 0
+  pre rb := ⌜MemWidth.X64.isAligned rb.x0 = true⌝ ∗ ptsTo rb.x0 .full (Arm64.leBytes64 v)
+  post rb rb' :=
+    let final := if v == rb.x1 then rb.x2 else v
+    ⌜rb'.x0 = v⌝ ∗ ptsTo rb.x0 .full (Arm64.leBytes64 final)
+
+private def llscCasMach : FnMachCFG :=
+  { entry := 0, symSigs := [], blocks := [
+      { startOff := 0,
+        insts := [
+          { inst := .ldxr .X64 true (.gpr 0#5) (.gpr 8#5) },
+          { inst := .addSubShift .W64 .SUBS .xzr (.gpr 8#5) (.gpr 1#5) .LSL 0 }],
+        term := some { inst := .bCond .NE 12#64 } },
+      { startOff := 12,
+        insts := [{ inst := .stxr .X64 true (.gpr 10#5) (.gpr 0#5) (.gpr 2#5) }],
+        term := some { inst := .cbz .W32 true (.gpr 10#5) 0xfffffffffffffff0#64 } },
+      { startOff := 20,
+        insts := [{ inst := .logicalShift .W64 .ORR (.gpr 0#5) .xzr (.gpr 8#5) .LSL 0 }],
+        term := some { inst := .ret (.gpr 30#5) } }] }
+
+private def llscCasHints : FnHints :=
+  { layout := emptyLay, retRegs := [(.gpr 0#5, .i64)],
+    blockIns := [
+      mkEntryBin [(.gpr 0#5, .i64), (.gpr 1#5, .i64), (.gpr 2#5, .i64)],
+      { mkEntryBin [(.gpr 0#5, .i64), (.gpr 1#5, .i64), (.gpr 2#5, .i64), (.gpr 8#5, .i64)] with
+        exclMon := some (0, .X64) },
+      mkEntryBin [(.gpr 8#5, .i64)]] }
+
+private def llscCasIR : IRFn :=
+  { name := "", entry := 0, params := [.i64, .i64, .i64], retTys := [.i64], allocas := [], blocks := [
+      { params := [.i64, .i64, .i64],
+        ops := [.loadAtomic .X64 true 2, .pure .sub64 [0, 2], .pure .subFlags64 [1, 3]],
+        term := .condBr (.flags .NE 0) 2 [2] 1 [5, 4, 3, 2] },
+      { params := [.i64, .i64, .i64, .i64],
+        ops := [.stxr .X64 3 1],
+        term := .condBr (.neZero32 0) 0 [4, 3, 2] 2 [1] },
+      { params := [.i64],
+        ops := [.pure (.const64 0#64) [], .pure .or64 [0, 1]],
+        term := .ret [0] }] }
+
+private theorem llscCas_decompiled :
+    checkFnDecompiled llscCasAtom llscCasMach llscCasHints llscCasIR = true :=
+  checkFnDecompiled_of_perBlock
+    [([], llscCasAtom.bytes.take 12),
+     ([], (llscCasAtom.bytes.drop 12).take 8),
+     ([], llscCasAtom.bytes.drop 20)] [] [0, 12, 20]
+    (by decide +kernel)
+    (.cons (by decide +kernel) (.cons (by decide +kernel) (.cons (by decide +kernel) .nil)))
+    (.cons (by decide +kernel) (.cons (by decide +kernel) (.cons (by decide +kernel) .nil)))
+
+private theorem llscCas_step_eq (symAddr : SymId → BitVec 64) (ab : AllocaId → BitVec 64)
+    (fuel : Nat) (p exp des : BitVec 64) :
+    evalMonadicFuel llscCasIR symAddr ab (fuel + 3) 0 [.i64 p, .i64 exp, .i64 des] =
+      .readAtomic p .X64 fun bs =>
+        if AsmCore.ConditionHolds .NE (subPState (Arm64.word64OfBytesLE bs 0) exp) then
+          .ret [.i64 (0#64 ||| Arm64.word64OfBytesLE bs 0)]
+        else
+          .stxrOp .X64 p (Arm64.leBytes64 des) fun st =>
+            if st != 0#32 then evalMonadicFuel llscCasIR symAddr ab (fuel + 1) 0 [.i64 p, .i64 exp, .i64 des]
+            else .ret [.i64 (0#64 ||| Arm64.word64OfBytesLE bs 0)] := rfl
+
+private theorem condHolds_ne_subPState (a b : BitVec 64) :
+    AsmCore.ConditionHolds .NE (subPState a b) = !(a == b) := by
+  simp only [AsmCore.ConditionHolds, subPState, AddWithCarry]
+  by_cases h : a = b
+  · subst h; simp; bv_omega
+  · simp [beq_eq_false_iff_ne.mpr h]; bv_omega
+
+private theorem llscCas_mprogOk (callees : CalleeEnv) (ab : AllocaId → BitVec 64)
+    (tailPost : List Val → SepProp) (p exp des v : BitVec 64) (hal : MemWidth.X64.isAligned p = true)
+    (Q : List Val → List RWRegion → SepProp)
+    (hret : rwRegionsOwn [RWRegion.init p (Arm64.leBytes64 (if v == exp then des else v))] ∗ regionsOwn [] ∗ emp ⊢
+      |==> Q [.i64 v] [RWRegion.init p (Arm64.leBytes64 (if v == exp then des else v))]) (k : Nat) :
+    MProgOk callees [] tailPost
+      (evalMonadicFuel llscCasIR callees.symAddr ab (2 * k + 3) 0 [.i64 p, .i64 exp, .i64 des])
+      [RWRegion.init p (Arm64.leBytes64 v)] (exclFuel k ∗ emp) Q := by
+  induction k with
+  | zero =>
+    rw [show 2 * 0 + 3 = 0 + 3 from rfl, llscCas_step_eq]
+    refine .readAtomic hal (readStateMem1_some p v) ?_
+    rw [AtomSep.Pure.word64OfBytesLE_leBytes64, condHolds_ne_subPState]
+    cases heq : (v == exp) with
+    | false =>
+      simp only [heq, Bool.false_eq_true, ↓reduceIte] at hret
+      simp only [Bool.not_false, ↓reduceIte, BitVec.zero_or]
+      exact .ret (Entails.trans (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (sepConj_elim_right _ _))) hret)
+    | true =>
+      simp only [heq, ↓reduceIte] at hret
+      simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+      refine .stxrOp (fuel := 0) (R := emp) hal (AtomSep.Pure.leBytes64_length _)
+        (readRW1_hit p v) (writeRW1_some p v des) Entails.rfl ?_ (fun h => by omega)
+      simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, BitVec.zero_or]
+      exact .ret (Entails.trans (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (sepConj_elim_right _ _))) hret)
+  | succ k ih =>
+    rw [show 2 * (k + 1) + 3 = (2 * k + 2) + 3 by omega, llscCas_step_eq]
+    refine .readAtomic hal (readStateMem1_some p v) ?_
+    rw [AtomSep.Pure.word64OfBytesLE_leBytes64, condHolds_ne_subPState]
+    cases heq : (v == exp) with
+    | false =>
+      simp only [heq, Bool.false_eq_true, ↓reduceIte] at hret
+      simp only [Bool.not_false, ↓reduceIte, BitVec.zero_or]
+      exact .ret (Entails.trans (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (sepConj_elim_right _ _))) hret)
+    | true =>
+      simp only [heq, ↓reduceIte] at hret
+      simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+      refine .stxrOp (fuel := k + 1) (R := emp) hal (AtomSep.Pure.leBytes64_length _)
+        (readRW1_hit p v) (writeRW1_some p v des) Entails.rfl ?_ (fun _ => ?_)
+      · simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, BitVec.zero_or]
+        exact .ret (Entails.trans (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (sepConj_elim_right _ _))) hret)
+      · simp only [show (1#32 != 0#32) = true from rfl, ↓reduceIte, Nat.add_sub_cancel]
+        exact ih
+
+private theorem llscCas_abiCallOk_fuel {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] (hctx : ctx ⊢ CodeAtomLoaded llscCasAtom pl)
+    (v : BitVec 64) (k : Nat) :
+    AbiCallOk onExit (pl.atomAddr llscCasAtom.id) ctx
+      { llscCasAbiSpec v with pre := fun rb => exclFuel k ∗ (llscCasAbiSpec v).pre rb } := by
+  refine liftFnAtom_monadic_sound llscCasAtom llscCasMach llscCasHints llscCasIR
+    (calleeEnvEmpty pl [])
+    { llscCasAbiSpec v with pre := fun rb => exclFuel k ∗ (llscCasAbiSpec v).pre rb } 3 1
+    (fun _ => []) (fun rb => [RWRegion.init rb.x0 (Arm64.leBytes64 v)])
+    (fun rb => ⌜MemWidth.X64.isAligned rb.x0 = true⌝ ∗ (exclFuel k ∗ emp)) (fun _ => 2 * k + 3)
+    hctx llscCas_decompiled (by decide +kernel) rfl rfl rfl rfl {} calleeAbiEnv_empty ?_ ?_
+  · intro rb; dsimp only [llscCasAbiSpec]
+    have hperm : exclFuel k ∗ (⌜MemWidth.X64.isAligned rb.x0 = true⌝ ∗ ptsTo rb.x0 .full (Arm64.leBytes64 v)) ⊢
+        ⌜MemWidth.X64.isAligned rb.x0 = true⌝ ∗ (exclFuel k ∗ ptsTo rb.x0 .full (Arm64.leBytes64 v)) := by sep_perm
+    refine Entails.trans hperm (pure_sepConj_elim_left fun hal => Entails.trans ?_ (bupd_intro _))
+    simp only [rwRegionsOwn, regionsOwn, RWRegion.init, sepConj_emp]
+    exact Entails.trans (sepConj_mono Entails.rfl (ptsTo_to_rwBytesOwn rb.x0 _))
+      (Entails.trans (pure_sepConj_intro_left hal Entails.rfl) (by sep_perm))
+  · intro rb ab
+    rw [show readCallArgVals rb 3 = [.i64 rb.x0, .i64 rb.x1, .i64 rb.x2] from rfl,
+      show llscCasIR.entry = 0 from rfl, show llscCasIR.allocas = [] from rfl]
+    simp only [allocasToRWRegions, List.nil_append]
+    refine .pure_left fun hal => llscCas_mprogOk _ ab _ rb.x0 rb.x1 rb.x2 v hal _ ?_ k
+    simp only [rwRegionsOwn, regionsOwn, RWRegion.init, abiCallPost, llscCasAbiSpec,
+      allocasUninit, sepConj_emp]
+    rw [show regsOfArgs [.i64 rb.x0, .i64 rb.x1, .i64 rb.x2] =
+      { x0 := rb.x0, x1 := rb.x1, x2 := rb.x2 } from rfl]
+    exact Entails.trans (rwBytesOwn_to_ptsTo rb.x0 _)
+      (Entails.trans (pure_sepConj_intro_left trivial Entails.rfl) (bupd_intro _))
+
+public theorem llscCas_abiCallOk {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] (hctx : ctx ⊢ CodeAtomLoaded llscCasAtom pl)
+    (v : BitVec 64) :
+    AbiCallOk onExit (pl.atomAddr llscCasAtom.id) ctx (llscCasAbiSpec v) := by
+  intro rb cap hsp hcap
+  refine Reaches.intro_exclFuel fun k =>
+    Reaches.conseq ?_ (fun _ => Entails.rfl) (llscCas_abiCallOk_fuel hctx v k rb cap hsp hcap)
+  show exclFuel k ∗ ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ (llscCasAbiSpec v).pre rb ⊢
+    ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ (exclFuel k ∗ (llscCasAbiSpec v).pre rb)
+  sep_perm
+
+/-- Negative test: `LDAR` (non-exclusive acquire load) followed by `STLXR` is rejected by `liftFnAt`. -/
+private theorem ldar_then_stxr_rejected :
+    let m : FnMachCFG := { entry := 0, symSigs := [], blocks := [{
+      startOff := 0,
+      insts := [
+        { inst := .ldarStlr .X64 true (.gpr 0#5) (.gpr 8#5) },
+        { inst := .stxr .X64 true (.gpr 10#5) (.gpr 0#5) (.gpr 8#5) }],
+      term := some { inst := .ret (.gpr 30#5) } }] }
+    let hints : FnHints :=
+      { layout := emptyLay, retRegs := [(.gpr 0#5, .i64)],
+        blockIns := [mkEntryBin [(.gpr 0#5, .i64)]] }
+    liftFnAt m hints = none := by
+  decide +kernel
+
+/-- Negative test: `LDAXR; CLREX; STLXR` (`CLREX` clears `exclMon`) is rejected by `liftFnAt`. -/
+private theorem ldxr_clrex_stxr_rejected :
+    let m : FnMachCFG := { entry := 0, symSigs := [], blocks := [{
+      startOff := 0,
+      insts := [
+        { inst := .ldxr .X64 true (.gpr 0#5) (.gpr 8#5) },
+        { inst := .barrier 0xf#4 2#3 },
+        { inst := .stxr .X64 true (.gpr 10#5) (.gpr 0#5) (.gpr 8#5) }],
+      term := some { inst := .ret (.gpr 30#5) } }] }
+    let hints : FnHints :=
+      { layout := emptyLay, retRegs := [(.gpr 0#5, .i64)],
+        blockIns := [mkEntryBin [(.gpr 0#5, .i64)]] }
+    liftFnAt m hints = none := by
+  decide +kernel
+
+/-- Negative test: bare `STLXR` with no preceding `LDXR` is rejected by `liftFnAt`. -/
+private theorem bare_stxr_rejected :
+    let m : FnMachCFG := { entry := 0, symSigs := [], blocks := [{
+      startOff := 0,
+      insts := [{ inst := .stxr .X64 true (.gpr 10#5) (.gpr 0#5) (.gpr 1#5) }],
+      term := some { inst := .ret (.gpr 30#5) } }] }
+    let hints : FnHints :=
+      { layout := emptyLay, retRegs := [(.gpr 0#5, .i64)],
+        blockIns := [mkEntryBin [(.gpr 0#5, .i64), (.gpr 1#5, .i64)]] }
+    liftFnAt m hints = none := by
+  decide +kernel
+
+/-- Negative test: entry block requiring `exclMon := some (0, .X64)` is rejected by `checkEntryBin`. -/
+private theorem entry_exclMon_rejected :
+    checkEntryBin { mkEntryBin [(.gpr 0#5, .i64)] with exclMon := some (0, .X64) } 0 = false := by
+  decide +kernel
+
+/-- Negative test: jumping from a block with `exclMon = none` to one requiring `exclMon = some (0, .X64)`
+    is rejected by `liftFnAt`. -/
+private theorem edge_false_to_true_exclMon_rejected :
+    let m : FnMachCFG := { entry := 0, symSigs := [], blocks := [
+      { startOff := 0, insts := [], term := some { inst := .b 4#64 } },
+      { startOff := 4,
+        insts := [{ inst := .stxr .X64 true (.gpr 10#5) (.gpr 0#5) (.gpr 1#5) }],
+        term := some { inst := .ret (.gpr 30#5) } }] }
+    let hints : FnHints :=
+      { layout := emptyLay, retRegs := [(.gpr 0#5, .i64)],
+        blockIns := [
+          mkEntryBin [(.gpr 0#5, .i64), (.gpr 1#5, .i64)],
+          { mkEntryBin [(.gpr 0#5, .i64), (.gpr 1#5, .i64)] with exclMon := some (0, .X64) }] }
+    liftFnAt m hints = none := by
+  decide +kernel
+
+/-- Positive `liftFnBlockFast` test: cross-block `LDAXR` (block 0) → `CMP`/`B.NE` → `SUB`/`STLXR`
+    (block 1) succeeds when `FnBlockInHint.exclMon := some (1, .W32)` is populated on block 1 and
+    fails when `exclMon` is omitted (`none`). -/
+private theorem cross_block_ldaxr_stlxr_liftFnBlockFast :
+    let b1 : FnMachBlock :=
+      { startOff := 12,
+        insts := [
+          { inst := .addSubImm .W32 .SUB (.gpr 1#5) (.gpr 1#5) 1#12 false },
+          { inst := .stxr .W32 true (.gpr 3#5) (.gpr 0#5) (.gpr 1#5) }],
+        term := some { inst := .cbz .W32 true (.gpr 3#5) (-20#64) } }
+    let m : FnMachCFG := { entry := 0, symSigs := [], blocks := [
+      { startOff := 0,
+        insts := [
+          { inst := .ldxr .W32 true (.gpr 0#5) (.gpr 2#5) },
+          { inst := .addSubShift .W32 .SUBS .xzr (.gpr 2#5) (.gpr 1#5) .LSL 0 }],
+        term := some { inst := .bCond .NE 16#64 } },
+      b1,
+      { startOff := 24,
+        insts := [],
+        term := some { inst := .ret (.gpr 30#5) } }] }
+    let offs : List Nat := [0, 12, 24]
+    let hintsOk : FnHints :=
+      { layout := emptyLay, retRegs := [],
+        blockIns := [
+          mkEntryBin [(.gpr 0#5, .i64), (.gpr 1#5, .i64)],
+          { mkEntryBin [(.gpr 1#5, .i64), (.gpr 0#5, .i64)] with exclMon := some (1, .W32) },
+          mkEntryBin []] }
+    let hintsMissing : FnHints :=
+      { layout := emptyLay, retRegs := [],
+        blockIns := [
+          mkEntryBin [(.gpr 0#5, .i64), (.gpr 1#5, .i64)],
+          mkEntryBin [(.gpr 1#5, .i64), (.gpr 0#5, .i64)],
+          mkEntryBin []] }
+    (liftFnBlockFast offs hintsOk 1 b1).isSome = true ∧
+    (liftFnBlockFast offs hintsMissing 1 b1).isNone = true ∧
+    (liftFnAt m hintsOk).isSome = true := by
+  decide +kernel
+
+/-! ## 6. Strict 3-Axiom Pinning (`[propext, Classical.choice, Quot.sound]`) -/
 
 /-- info: 'VDec.Testing.AtomicsFrames.scAtomicRmwCas_abiCallOk' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms scAtomicRmwCas_abiCallOk
@@ -492,5 +767,7 @@ info: 'VDec.Testing.AtomicsFrames.singleRegSpAndEntrySpAlloca_abiCallOk' depends
 #guard_msgs in #print axioms singleRegSpAndEntrySpAlloca_abiCallOk
 /-- info: 'VDec.Testing.AtomicsFrames.v0ArgAndLdst128Lo12_abiCallOk' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms v0ArgAndLdst128Lo12_abiCallOk
+/-- info: 'VDec.Testing.AtomicsFrames.llscCas_abiCallOk' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms llscCas_abiCallOk
 
 end VDec.Testing.AtomicsFrames

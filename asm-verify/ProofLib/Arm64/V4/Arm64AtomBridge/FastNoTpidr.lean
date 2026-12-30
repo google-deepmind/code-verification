@@ -108,13 +108,13 @@ private theorem checkArm64AtomNonRelocStepFast_forbid_mono
         dsimp only [checkArm64AtomNonRelocStepFast] at h
         split at h
         · cases h
-        · cases hF : checkArm64AtomNoRelocStepFast cc localBaseOff (.system isBrk imm16) st freeSlots remOps <;>
+        · cases hF : checkArm64AtomNoRelocStepFast cc localBaseOff (.system isBrk imm16) st freeSlots remOps hints.reqCpu <;>
             simp only [hF, reduceCtorEq] at h
       · intro extra remAfter st' fs' h
         dsimp only [checkArm64AtomNonRelocStepFast] at h
         split at h
         · cases h
-        · cases hF : checkArm64AtomNoRelocStepFast cc localBaseOff (.system isBrk imm16) st freeSlots remOps <;>
+        · cases hF : checkArm64AtomNoRelocStepFast cc localBaseOff (.system isBrk imm16) st freeSlots remOps hints.reqCpu <;>
             simp only [hF, reduceCtorEq] at h
   | sysReg isRead sysreg rt =>
       refine ⟨?_, ?_, ?_⟩
@@ -128,7 +128,10 @@ private theorem checkArm64AtomNonRelocStepFast_forbid_mono
             simp at hF
           have hNoTp : insnUsesTpidr (.sysReg isRead sysreg rt) = false := by
             unfold insnUsesTpidr; split <;> simp_all
-          exact ⟨h, hNoTp⟩
+          refine ⟨?_, hNoTp⟩
+          split
+          · simp_all
+          · exact h
       · intro remRest20 st' opsRest h
         dsimp only [checkArm64AtomNonRelocStepFast] at h
         split at h
@@ -1670,6 +1673,148 @@ theorem checkAtomNoTpidr_of_noTpidrAtFast (atom : CodeAtom)
     (h : checkArm64AtomNoTpidrAtFast atom ccTable hints fn = true) :
     checkAtomNoTpidr atom hints = true := by
   unfold checkArm64AtomNoTpidrAtFast at h
+  cases hcc : ccTable.lookup fn.cc with
+  | none => simp [hcc] at h
+  | some cc =>
+      simp only [hcc, Bool.and_eq_true] at h
+      have hNoTpidr := checkArm64AtomBlocksAuxSuperFast_to_noTpidrAux atom ccTable cc hints fn.entry
+        (frameChunksInitSlots (-(hints.frameSize : Int)) hints.chunks)
+        (some (frameChunksLocalBaseOffAt hints.frameBaseOff hints.chunks))
+        (hints.blocks.any fun b => !b.d64Spills.isEmpty) (0, none, atom.bytes) hints.blocks fn.blocks
+        (cursorValid_init atom.bytes) h.2
+      exact checkArm64AtomBlocksAuxNoTpidr_to_noTpidr atom ccTable cc hints
+        (mcfgOfBase 0#64 fn.entry hints.blocks)
+        (frameChunksInitSlots (-(hints.frameSize : Int)) hints.chunks)
+        _ _ _ _ _ _ hints.blocks fn.blocks hNoTpidr
+
+/-- Reassemble `checkArm64AtomCpu` from `checkArm64AtomHeaderCpu` and a full
+    `checkArm64AtomBlocksSliceNoTpidr`. -/
+theorem checkArm64AtomCpu_of_header_and_blocksNoTpidr (atom : CodeAtom)
+    (ccTable : CallConvTable Arm64Loc) (cc : CallConv Arm64Loc)
+    (hints : Arm64AtomHints) (fn : V4Fn)
+    (hcc : ccTable.lookup fn.cc = some cc)
+    (hHdr : checkArm64AtomHeaderCpu atom ccTable hints fn = true)
+    (hBlks : checkArm64AtomBlocksSliceNoTpidr atom ccTable cc hints fn 0 hints.blocks.length = true) :
+    checkArm64AtomCpu atom ccTable hints fn = true := by
+  unfold checkArm64AtomHeaderCpu at hHdr
+  rw [hcc] at hHdr
+  have hLen : hints.blocks.length = fn.blocks.length := by
+    have h := hHdr
+    unfold checkArm64AtomHeaderForCpu at h
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    exact h.1.2
+  unfold checkArm64AtomBlocksSliceNoTpidr at hBlks
+  rw [List.drop_zero, List.drop_zero, List.take_length, hLen, List.take_length] at hBlks
+  have hNoTpidr := checkArm64AtomBlocksAuxSuperFast_to_noTpidrAux atom ccTable cc hints fn.entry
+    (frameChunksInitSlots (-(hints.frameSize : Int)) hints.chunks)
+    (some (frameChunksLocalBaseOffAt hints.frameBaseOff hints.chunks))
+    (hints.blocks.any fun b => !b.d64Spills.isEmpty) (0, none, atom.bytes) hints.blocks fn.blocks
+    (cursorValid_init atom.bytes) hBlks
+  unfold checkArm64AtomCpu
+  rw [hcc, Bool.and_eq_true]
+  exact ⟨hHdr, checkArm64AtomBlocksAuxNoTpidr_to_aux atom ccTable cc hints
+    (mcfgOfBase 0#64 fn.entry hints.blocks)
+    (frameChunksInitSlots (-(hints.frameSize : Int)) hints.chunks)
+    hints.blocks fn.blocks hNoTpidr⟩
+
+/-- Reassemble `checkArm64AtomAtCpu` from `checkArm64AtomHeaderAtCpu` and a full
+    `checkArm64AtomBlocksSliceNoTpidr`. -/
+theorem checkArm64AtomAtCpu_of_header_and_blocksNoTpidr (atom : CodeAtom)
+    (ccTable : CallConvTable Arm64Loc) (cc : CallConv Arm64Loc)
+    (hints : Arm64AtomHints) (fn : V4Fn)
+    (hcc : ccTable.lookup fn.cc = some cc)
+    (hHdr : checkArm64AtomHeaderAtCpu atom ccTable hints fn = true)
+    (hBlks : checkArm64AtomBlocksSliceNoTpidr atom ccTable cc hints fn 0 hints.blocks.length = true) :
+    checkArm64AtomAtCpu atom ccTable hints fn = true := by
+  unfold checkArm64AtomHeaderAtCpu at hHdr
+  rw [hcc] at hHdr
+  have hLen : hints.blocks.length = fn.blocks.length := by
+    have h := hHdr
+    unfold checkArm64AtomHeaderForAtCpu at h
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    exact h.1.2
+  unfold checkArm64AtomBlocksSliceNoTpidr at hBlks
+  rw [List.drop_zero, List.drop_zero, List.take_length, hLen, List.take_length] at hBlks
+  have hNoTpidr := checkArm64AtomBlocksAuxSuperFast_to_noTpidrAux atom ccTable cc hints fn.entry
+    (frameChunksInitSlots (-(hints.frameSize : Int)) hints.chunks)
+    (some (frameChunksLocalBaseOffAt hints.frameBaseOff hints.chunks))
+    (hints.blocks.any fun b => !b.d64Spills.isEmpty) (0, none, atom.bytes) hints.blocks fn.blocks
+    (cursorValid_init atom.bytes) hBlks
+  unfold checkArm64AtomAtCpu checkArm64AtomAtOffCpu
+  rw [hcc, Bool.and_eq_true]
+  exact ⟨hHdr, checkArm64AtomBlocksAuxNoTpidr_to_aux atom ccTable cc hints
+    (mcfgOfBase 0#64 fn.entry hints.blocks)
+    (frameChunksInitSlots (-(hints.frameSize : Int)) hints.chunks)
+    hints.blocks fn.blocks hNoTpidr⟩
+
+/-- Derive `checkArm64AtomCpu` from single-pass `checkArm64AtomNoTpidrFastCpu`. -/
+theorem checkArm64AtomCpu_of_noTpidrFastCpu (atom : CodeAtom)
+    (ccTable : CallConvTable Arm64Loc) (hints : Arm64AtomHints) (fn : V4Fn)
+    (h : checkArm64AtomNoTpidrFastCpu atom ccTable hints fn = true) :
+    checkArm64AtomCpu atom ccTable hints fn = true := by
+  unfold checkArm64AtomNoTpidrFastCpu at h
+  unfold checkArm64AtomCpu
+  cases hcc : ccTable.lookup fn.cc with
+  | none => simp [hcc] at h
+  | some cc =>
+      simp only [hcc, Bool.and_eq_true] at h ⊢
+      have hNoTpidr := checkArm64AtomBlocksAuxSuperFast_to_noTpidrAux atom ccTable cc hints fn.entry
+        (frameChunksInitSlots (-(hints.frameSize : Int)) hints.chunks)
+        (some (frameChunksLocalBaseOffAt hints.frameBaseOff hints.chunks))
+        (hints.blocks.any fun b => !b.d64Spills.isEmpty) (0, none, atom.bytes) hints.blocks fn.blocks
+        (cursorValid_init atom.bytes) h.2
+      exact ⟨h.1, checkArm64AtomBlocksAuxNoTpidr_to_aux atom ccTable cc hints
+        (mcfgOfBase 0#64 fn.entry hints.blocks)
+        (frameChunksInitSlots (-(hints.frameSize : Int)) hints.chunks)
+        hints.blocks fn.blocks hNoTpidr⟩
+
+/-- Derive `checkAtomNoTpidr` from single-pass `checkArm64AtomNoTpidrFastCpu`. -/
+theorem checkAtomNoTpidr_of_noTpidrFastCpu (atom : CodeAtom)
+    (ccTable : CallConvTable Arm64Loc) (hints : Arm64AtomHints) (fn : V4Fn)
+    (h : checkArm64AtomNoTpidrFastCpu atom ccTable hints fn = true) :
+    checkAtomNoTpidr atom hints = true := by
+  unfold checkArm64AtomNoTpidrFastCpu at h
+  cases hcc : ccTable.lookup fn.cc with
+  | none => simp [hcc] at h
+  | some cc =>
+      simp only [hcc, Bool.and_eq_true] at h
+      have hNoTpidr := checkArm64AtomBlocksAuxSuperFast_to_noTpidrAux atom ccTable cc hints fn.entry
+        (frameChunksInitSlots (-(hints.frameSize : Int)) hints.chunks)
+        (some (frameChunksLocalBaseOffAt hints.frameBaseOff hints.chunks))
+        (hints.blocks.any fun b => !b.d64Spills.isEmpty) (0, none, atom.bytes) hints.blocks fn.blocks
+        (cursorValid_init atom.bytes) h.2
+      exact checkArm64AtomBlocksAuxNoTpidr_to_noTpidr atom ccTable cc hints
+        (mcfgOfBase 0#64 fn.entry hints.blocks)
+        (frameChunksInitSlots (-(hints.frameSize : Int)) hints.chunks)
+        _ _ _ _ _ _ hints.blocks fn.blocks hNoTpidr
+
+/-- Derive `checkArm64AtomAtCpu` from single-pass `checkArm64AtomNoTpidrAtFastCpu`. -/
+theorem checkArm64AtomAtCpu_of_noTpidrAtFastCpu (atom : CodeAtom)
+    (ccTable : CallConvTable Arm64Loc) (hints : Arm64AtomHints) (fn : V4Fn)
+    (h : checkArm64AtomNoTpidrAtFastCpu atom ccTable hints fn = true) :
+    checkArm64AtomAtCpu atom ccTable hints fn = true := by
+  unfold checkArm64AtomNoTpidrAtFastCpu at h
+  unfold checkArm64AtomAtCpu checkArm64AtomAtOffCpu
+  cases hcc : ccTable.lookup fn.cc with
+  | none => simp [hcc] at h
+  | some cc =>
+      simp only [hcc, Bool.and_eq_true] at h ⊢
+      have hNoTpidr := checkArm64AtomBlocksAuxSuperFast_to_noTpidrAux atom ccTable cc hints fn.entry
+        (frameChunksInitSlots (-(hints.frameSize : Int)) hints.chunks)
+        (some (frameChunksLocalBaseOffAt hints.frameBaseOff hints.chunks))
+        (hints.blocks.any fun b => !b.d64Spills.isEmpty) (0, none, atom.bytes) hints.blocks fn.blocks
+        (cursorValid_init atom.bytes) h.2
+      exact ⟨h.1, checkArm64AtomBlocksAuxNoTpidr_to_aux atom ccTable cc hints
+        (mcfgOfBase 0#64 fn.entry hints.blocks)
+        (frameChunksInitSlots (-(hints.frameSize : Int)) hints.chunks)
+        hints.blocks fn.blocks hNoTpidr⟩
+
+/-- Derive `checkAtomNoTpidr` from single-pass `checkArm64AtomNoTpidrAtFastCpu`. -/
+theorem checkAtomNoTpidr_of_noTpidrAtFastCpu (atom : CodeAtom)
+    (ccTable : CallConvTable Arm64Loc) (hints : Arm64AtomHints) (fn : V4Fn)
+    (h : checkArm64AtomNoTpidrAtFastCpu atom ccTable hints fn = true) :
+    checkAtomNoTpidr atom hints = true := by
+  unfold checkArm64AtomNoTpidrAtFastCpu at h
   cases hcc : ccTable.lookup fn.cc with
   | none => simp [hcc] at h
   | some cc =>

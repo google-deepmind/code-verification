@@ -20,6 +20,7 @@ import LibsignalBinary.Proofs.Spqr.KdfExpandPure
 import ProofLib.Arm64.V5
 import GeneratedLean.VDec.SpqrV5HkdfToSliceDecomp
 import LibsignalBinary.Proofs.Common.V5Kit
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # SPQR v1.6.0 `kdf::hkdf_to_slice` ProofLib V5 Proof (`KdfExpand`)
@@ -35,6 +36,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Spqr.KdfExpand
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
@@ -98,9 +100,6 @@ private def hkdfHintsDead : Arm64AtomHints :=
 
 private def hkdfL1Dead : V4Fn :=
   markDeadFn spqrHkdfToSlice_l1 deadBlockIds
-
-private def hkdfL2Dead : V4Fn :=
-  ProofLib.V4.L2.raiseFn .erased hkdfL1Dead {}
 
 private theorem hkdfL1Dead_atom_ok :
     checkArm64Atom hkdfToSliceAtom spqrHkdfToSlice_ccTable hkdfHintsDead hkdfL1Dead = true :=
@@ -249,7 +248,7 @@ private def hkdfExt (pl : LinkPlacement) (F : ShaState → List (BitVec 8) → S
 
 private def hkdfProg : MidProg :=
   MidProg.add MidProg.empty hkdfEntrySym
-    { fn := hkdfL2Dead
+    { fn := hkdfL1Dead
       cc := 0
       abPred := FrameChunksAbLayout hkdfHintsDead.frameSize hkdfHintsDead.chunks }
 
@@ -329,46 +328,34 @@ private theorem hkdf_lower_l2 {onExit : ProcessOutcome → Prop} {pl : LinkPlace
         (ProofLib.Arm64.V4.V4CallSpec.toCallSpec sig sp)) :
     Arm64AbiLowerSoundTermNoTpidrWith onExit (pl.atomAddr hkdfToSliceAtom.id) ctx envCtx
       spqrHkdfToSlice_cc (688 + (544 + csn)) .sysv
-      (FrameChunksAbLayout hkdfHintsDead.frameSize hkdfHintsDead.chunks) hkdfL2Dead := by
-  have hL1 : Arm64AbiLowerSoundTermNoTpidrWith onExit (pl.atomAddr hkdfToSliceAtom.id) ctx envCtx
-      spqrHkdfToSlice_cc (hkdfHintsDead.frameSize + (544 + csn)) .sysv
       (FrameChunksAbLayout hkdfHintsDead.frameSize hkdfHintsDead.chunks) hkdfL1Dead := by
-    refine arm64AtomBridge_abiLowerSoundTermNoTpidrWith_liveVeneers
-      onExit hkdfToSliceAtom pl ctx spqrHkdfToSlice_ccTable spqrHkdfToSlice_cc
-      hkdfHintsDead hkdfL1Dead envCtx (544 + csn) (fun d => hkdfStackOf csn d.sym)
-      rfl (by intro l hl; simp only [ProofLib.Arm64.V4.Arm64Loc.aapcs64Preserved, spqrHkdfToSlice_cc,
-        List.mem_cons, List.not_mem_nil, or_false] at hl ⊢; tauto)
-      hkdfL1Dead_noTls hcode
-      (Entails.trans (by sep_perm : ctx ⊢ AtomSep.emp) hven)
-      hkdfL1Dead_atom_ok ?_ ?_ (hSyms := ?_)
-    · intro d hd
-      change d ∈ spqrHkdfToSlice_hints.callees at hd
-      simp only [spqrHkdfToSlice_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
-      rcases hd with rfl | rfl | rfl | rfl | rfl | rfl <;> simp only [hkdfStackOf] <;> omega
-    · intro desc calleeCc sig spec hmem hcc hsig hcall
-      change desc ∈ spqrHkdfToSlice_hints.callees at hmem
-      simp only [spqrHkdfToSlice_hints, List.mem_cons, List.not_mem_nil, or_false] at hmem
-      rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl <;> dsimp only at hcc hsig hcall ⊢
-      · exact ⟨rfl, by rw [LinkPlacement.resolveTarget_atom_zero]; exact hCalls 0 1 calleeCc sig spec hcc hsig hcall⟩
-      · exact ⟨rfl, by rw [LinkPlacement.resolveTarget_sym_zero]; exact hCalls 1 1 calleeCc sig spec hcc hsig hcall⟩
-      · exact ⟨rfl, by rw [LinkPlacement.resolveTarget_sym_zero]; exact hCalls 2 2 calleeCc sig spec hcc hsig hcall⟩
-      · exact ⟨rfl, by rw [LinkPlacement.resolveTarget_atom_zero]; exact hCalls 3 3 calleeCc sig spec hcc hsig hcall⟩
-      · exact ⟨rfl, by simpa [hkdfSymAddr, spqrHkdfToSlice_hints] using hCalls 7 4 calleeCc sig spec hcc hsig hcall⟩
-      · exact ⟨rfl, by simpa [hkdfSymAddr, spqrHkdfToSlice_hints] using hCalls 12 4 calleeCc sig spec hcc hsig hcall⟩
-    · intro desc hmem
-      rw [hSym]
-      change desc ∈ spqrHkdfToSlice_hints.syms at hmem
-      simp only [spqrHkdfToSlice_hints, List.mem_cons, List.not_mem_nil, or_false] at hmem
-      rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
-  have hPersEmp : arm64V4Arch.logic.Persistent AtomSep.emp :=
-    ProofLib.V4.pers_emp_persistent arm64V4Arch.logic
-  have hRef : ProofLib.V4.FnRefinesTerm arm64V4Arch .erased AtomSep.emp
-      hPersEmp hkdfL2Dead hkdfL1Dead :=
-    ProofLib.V4.L2.raiseFn_refines_term arm64V4Arch .erased AtomSep.emp
-      hPersEmp hkdfL1Dead {}
-      (by intro _ _ h; cases h) (by intro id _ h; simp [ProofLib.V4.L2.rawTableLookup] at h)
-  have hMeta := (ProofLib.V4.L2.raiseFn_meta .erased hkdfL1Dead {}).2.2
-  exact hL1.of_refines hMeta (by sep_perm) hRef
+  refine arm64AtomBridge_abiLowerSoundTermNoTpidrWith_liveVeneers
+    onExit hkdfToSliceAtom pl ctx spqrHkdfToSlice_ccTable spqrHkdfToSlice_cc
+    hkdfHintsDead hkdfL1Dead envCtx (544 + csn) (fun d => hkdfStackOf csn d.sym)
+    rfl (by intro l hl; simp only [ProofLib.Arm64.V4.Arm64Loc.aapcs64Preserved, spqrHkdfToSlice_cc,
+      List.mem_cons, List.not_mem_nil, or_false] at hl ⊢; tauto)
+    hkdfL1Dead_noTls hcode
+    (Entails.trans (by sep_perm : ctx ⊢ AtomSep.emp) hven)
+    hkdfL1Dead_atom_ok ?_ ?_ (hSyms := ?_)
+  · intro d hd
+    change d ∈ spqrHkdfToSlice_hints.callees at hd
+    simp only [spqrHkdfToSlice_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
+    rcases hd with rfl | rfl | rfl | rfl | rfl | rfl <;> simp only [hkdfStackOf] <;> omega
+  · intro desc calleeCc sig spec hmem hcc hsig hcall
+    change desc ∈ spqrHkdfToSlice_hints.callees at hmem
+    simp only [spqrHkdfToSlice_hints, List.mem_cons, List.not_mem_nil, or_false] at hmem
+    rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl <;> dsimp only at hcc hsig hcall ⊢
+    · exact ⟨rfl, by rw [LinkPlacement.resolveTarget_atom_zero]; exact hCalls 0 1 calleeCc sig spec hcc hsig hcall⟩
+    · exact ⟨rfl, by rw [LinkPlacement.resolveTarget_sym_zero]; exact hCalls 1 1 calleeCc sig spec hcc hsig hcall⟩
+    · exact ⟨rfl, by rw [LinkPlacement.resolveTarget_sym_zero]; exact hCalls 2 2 calleeCc sig spec hcc hsig hcall⟩
+    · exact ⟨rfl, by rw [LinkPlacement.resolveTarget_atom_zero]; exact hCalls 3 3 calleeCc sig spec hcc hsig hcall⟩
+    · exact ⟨rfl, by simpa [hkdfSymAddr, spqrHkdfToSlice_hints] using hCalls 7 4 calleeCc sig spec hcc hsig hcall⟩
+    · exact ⟨rfl, by simpa [hkdfSymAddr, spqrHkdfToSlice_hints] using hCalls 12 4 calleeCc sig spec hcc hsig hcall⟩
+  · intro desc hmem
+    rw [hSym]
+    change desc ∈ spqrHkdfToSlice_hints.syms at hmem
+    simp only [spqrHkdfToSlice_hints, List.mem_cons, List.not_mem_nil, or_false] at hmem
+    rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
 
 private theorem hkdfExt_call_hmacNew (pl : LinkPlacement) (F : ShaState → List (BitVec 8) → ShaState)
     (shaInv : SepProp) (sret keyPtr : BitVec 64) (dqK : Dfrac) (key : List (BitVec 8)) :
@@ -541,22 +528,146 @@ private theorem bv_add_drop_le {p : BitVec 64} {n m : Nat}
   · rw [hm]; exact Nat.le_of_lt (Nat.mod_lt _ (by decide : 0 < 2 ^ 64))
   · rw [Nat.mod_eq_of_lt (by omega)]; omega
 
+private theorem tr8_ze64_tr32 (x : BitVec 32) :
+    BitVec.truncate 8 (BitVec.zeroExtend 64 x) = BitVec.truncate 8 x := by
+  apply BitVec.eq_of_toNat_eq; simp [BitVec.truncate_eq_setWidth]
+
+private theorem tr32_ze64_u8 (b : BitVec 8) :
+    BitVec.truncate 32 (BitVec.zeroExtend 64 b) = BitVec.zeroExtend 32 b := by
+  apply BitVec.eq_of_toNat_eq; simp [BitVec.truncate_eq_setWidth]
+
+private theorem tr8_ofNat64 (n : Nat) :
+    BitVec.truncate 8 (BitVec.ofNat 64 n) = BitVec.ofNat 8 n := by
+  apply BitVec.eq_of_toNat_eq; simp
+
+private theorem tr32_ofNat64 (n : Nat) :
+    BitVec.truncate 32 (BitVec.ofNat 64 n) = BitVec.ofNat 32 n := by
+  apply BitVec.eq_of_toNat_eq; simp
+
+private theorem tr8_tr32_ofNat64 (n : Nat) :
+    BitVec.truncate 8 (BitVec.truncate 32 (BitVec.ofNat 64 n)) = BitVec.ofNat 8 n := by
+  apply BitVec.eq_of_toNat_eq; simp
+
+private theorem ze32_ofNat8 {n : Nat} (h : n < 256) :
+    BitVec.zeroExtend 32 (BitVec.ofNat 8 n) = BitVec.ofNat 32 n := by
+  apply BitVec.eq_of_toNat_eq; simp [Nat.mod_eq_of_lt h]
+
+private theorem ze64_ofNat8 {n : Nat} (h : n < 256) :
+    BitVec.zeroExtend 64 (BitVec.ofNat 8 n) = BitVec.ofNat 64 n := by
+  apply BitVec.eq_of_toNat_eq; simp [Nat.mod_eq_of_lt h]
+
+private theorem ze64_ofNat32 {n : Nat} (h : n < 2 ^ 32) :
+    BitVec.zeroExtend 64 (BitVec.ofNat 32 n) = BitVec.ofNat 64 n := by
+  apply BitVec.eq_of_toNat_eq
+  have h64 : n < 2 ^ 64 := Nat.lt_trans h (by decide : 2 ^ 32 < 2 ^ 64)
+  rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt h, Nat.mod_eq_of_lt h64]
+
+private theorem tr8_tr32_ofNat64_add1 (n : Nat) :
+    BitVec.truncate 8 (BitVec.truncate 32 (BitVec.ofNat 64 n) + 1#32) = BitVec.ofNat 8 (n + 1) := by
+  apply BitVec.eq_of_toNat_eq; simp
+
+private theorem ze64_tr32_ofNat64_add1 {n : Nat} (h : n + 1 < 2 ^ 32) :
+    BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 n) + 1#32) = BitVec.ofNat 64 (n + 1) := by
+  rw [tr32_ofNat64, show (1#32 : BitVec 32) = BitVec.ofNat 32 1 from rfl, ← BitVec.ofNat_add, ze64_ofNat32 h]
+
+private theorem tr8_32_add_tr32_ofNat64 (n : Nat) :
+    BitVec.truncate 8 (32#32 + BitVec.truncate 32 (BitVec.ofNat 64 n)) = BitVec.ofNat 8 (32 + n) := by
+  apply BitVec.eq_of_toNat_eq; simp
+
+private theorem ofNat64_add1 (n : Nat) :
+    BitVec.ofNat 64 n + 1#64 = BitVec.ofNat 64 (n + 1) := by
+  apply BitVec.eq_of_toNat_eq; simp
+
+private theorem ofNat64_add_ofNat64 (a b : Nat) :
+    BitVec.ofNat 64 a + BitVec.ofNat 64 b = BitVec.ofNat 64 (a + b) :=
+  (BitVec.ofNat_add a b).symm
+
+private theorem ofNat64_sub_ofNat64 {a b : Nat} (hba : b ≤ a) (_ha : a < 2 ^ 64) :
+    BitVec.ofNat 64 a - BitVec.ofNat 64 b = BitVec.ofNat 64 (a - b) := by
+  have h := BitVec.add_sub_cancel (BitVec.ofNat 64 (a - b)) (BitVec.ofNat 64 b)
+  rw [ofNat64_add_ofNat64, Nat.sub_add_cancel hba] at h
+  exact h
+
+private theorem ule_32_ofNat64_false {n : Nat} (h : n < 32) :
+    (!(32#64).ule (BitVec.ofNat 64 n)) = true := by
+  rw [Bool.not_eq_true', BitVec.ule, decide_eq_false_iff_not,
+    show (32#64 : BitVec 64).toNat = 32 from rfl, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (Nat.lt_trans h (by decide))]
+  exact Nat.not_le.mpr h
+
+private theorem ule_32_ofNat64_true {n : Nat} (hge : 32 ≤ n) (hlt : n < 2 ^ 64) :
+    (!(32#64).ule (BitVec.ofNat 64 n)) = false := by
+  rw [Bool.not_eq_false', BitVec.ule, decide_eq_true_iff,
+    show (32#64 : BitVec 64).toNat = 32 from rfl, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
+  exact hge
+
+private theorem lt64_of_lt61 {n : Nat} (h : n < 2 ^ 61) : n < 2 ^ 64 :=
+  Nat.lt_trans h (by decide)
+
+private theorem lt64_of_le_maxOkm {n : Nat} (h : n ≤ hkdfMaxOkmLen) : n < 2 ^ 64 :=
+  Nat.lt_of_le_of_lt h (by decide)
+
+private theorem nat_64_add_mul64_div64 (k : Nat) : (64 + 64 * k) / 64 = 1 + k := by
+  rw [show 64 + 64 * k = 64 * (1 + k) by rw [Nat.mul_add, Nat.mul_one], Nat.mul_div_cancel_left _ (by decide)]
+
+private theorem nat_mul32_add_sub32 {ctr rem : Nat} (h32 : 32 ≤ rem) :
+    32 * (ctr + 1) + (rem - 32) = 32 * ctr + rem := by
+  rw [Nat.mul_add, Nat.mul_one, Nat.add_assoc, Nat.add_sub_of_le h32]
+
+private theorem alloca592_sub_bnd {ab : AllocaId → BitVec 64} {k n : Nat}
+    (hbnd : (ab 0).toNat + 592 ≤ 2 ^ 64)
+    (hk : (ab 0 + BitVec.ofNat 64 k).toNat = (ab 0).toNat + k) (hkn : k + n ≤ 592) :
+    (ab 0 + BitVec.ofNat 64 k).toNat + n ≤ 2 ^ 64 := by
+  rw [hk, Nat.add_assoc]; exact Nat.le_trans (Nat.add_le_add_left hkn _) hbnd
+
+private theorem ofNat64_sub_255_ne_zero {n : Nat} (h : n < 255) :
+    (BitVec.ofNat 64 n - 255#64 == 0#64) = false := by
+  rw [beq_eq_false_iff_ne]; intro h0
+  have ht := congrArg BitVec.toNat h0
+  simp only [BitVec.toNat_sub, BitVec.toNat_ofNat] at ht; omega
+
+private theorem ofNat64_ne_zero {n : Nat} (hpos : 0 < n) (hlt : n < 2 ^ 64) :
+    (BitVec.ofNat 64 n == 0#64) = false := by
+  rw [beq_eq_false_iff_ne]; intro h
+  have ht := congrArg BitVec.toNat h
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt, show (0#64 : BitVec 64).toNat = 0 from rfl] at ht
+  omega
+
+private theorem ofNat32_sub_63_ne_zero {n : Nat} (h : n < 63) :
+    (BitVec.ofNat 32 n - 63#32 == 0#32) = false := by
+  rw [beq_eq_false_iff_ne]; intro h0
+  have ht := congrArg BitVec.toNat h0
+  simp only [BitVec.toNat_sub, BitVec.toNat_ofNat] at ht; omega
+
+private theorem ule_64_ofNat64_true {n : Nat} (hge : 64 ≤ n) (hlt : n < 2 ^ 64) :
+    (64#64).ule (BitVec.ofNat 64 n) = true := by
+  rw [BitVec.ule, decide_eq_true_iff, show (64#64 : BitVec 64).toNat = 64 from rfl,
+    BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
+  exact hge
+
+private theorem ule_64_ofNat64_false {n : Nat} (hlt64 : n < 64) :
+    (64#64).ule (BitVec.ofNat 64 n) = false := by
+  rw [BitVec.ule, decide_eq_false_iff_not, show (64#64 : BitVec 64).toNat = 64 from rfl,
+    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hlt64 (by decide))]
+  exact Nat.not_le.mpr hlt64
+
 private theorem bv_min32 {n : Nat} (hn : n < 2 ^ 64) :
-    (if (BitVec.ofNat 64 n).ult 32#64 = true then BitVec.ofNat 64 n else 32#64) =
+    (if (!(32#64).ule (BitVec.ofNat 64 n)) = true then BitVec.ofNat 64 n else 32#64) =
       BitVec.ofNat 64 (min n 32) := by
   by_cases h : n < 32
-  · have hu : (BitVec.ofNat 64 n).ult 32#64 = true := by
-      rw [BitVec.ult, decide_eq_true_iff, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]; simp; omega
+  · have hu : (!(32#64).ule (BitVec.ofNat 64 n)) = true := by
+      simp only [Bool.not_eq_true', BitVec.ule, decide_eq_false_iff_not, BitVec.toNat_ofNat,
+        Nat.mod_eq_of_lt hn]; omega
     rw [Nat.min_eq_left (by omega), hu]; rfl
-  · have hu : (BitVec.ofNat 64 n).ult 32#64 = false := by
-      rw [BitVec.ult, decide_eq_false_iff_not, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]; simp; omega
+  · have hu : (!(32#64).ule (BitVec.ofNat 64 n)) = false := by
+      simp only [Bool.not_eq_false', BitVec.ule, decide_eq_true_iff, BitVec.toNat_ofNat,
+        Nat.mod_eq_of_lt hn]; omega
     rw [Nat.min_eq_right (by omega), hu]; rfl
 
 private theorem bv_sub_min32 {n : Nat} (hn : n < 2 ^ 64) :
-    BitVec.ofNat 64 n - BitVec.ofNat 64 (min n 32) = BitVec.ofNat 64 (n - min n 32) := by
-  have h1 : min n 32 ≤ n := Nat.min_le_left _ _
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_sub, BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat]; omega
+    BitVec.ofNat 64 n - BitVec.ofNat 64 (min n 32) = BitVec.ofNat 64 (n - min n 32) :=
+  ofNat64_sub_ofNat64 (Nat.min_le_left n 32) hn
 
 private theorem foldl_hmac_ipad (F : ShaState → List (BitVec 8) → ShaState) (key bs : List (BitVec 8)) :
     (chunks64 bs).foldl F (F sha256IV (hmacIpad F key)) =
@@ -944,9 +1055,9 @@ private abbrev hkdfCtx (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     ext := hkdfExt pl F shaInv
     cfg := {}
     onExit := fun o _ => onExit o
-    fn := hkdfL2Dead
+    fn := hkdfL1Dead
     ab := ab
-    post := fun rets => |==> (ProofLib.Core.V5.midAllocaRes arm64V4Arch.logic hkdfL2Dead.allocas ab ∗
+    post := fun rets => |==> (ProofLib.Core.V5.midAllocaRes arm64V4Arch.logic hkdfL1Dead.allocas ab ∗
       ProofLib.Arm64.V4.Bridges.matchGprList 1 rets
         (hkdfPost F shaInv saltPtr ikmPtr infoPtr okmPtr dqSalt dqIkm dqInfo salt ikm info okmLen xs)) }
 
@@ -959,10 +1070,7 @@ private structure HkdfBnds (info : List (BitVec 8)) (infoPtr okmPtr : BitVec 64)
   hob : okmPtr.toNat + okmLen ≤ 2 ^ 64
   hokmLe : okmLen ≤ hkdfMaxOkmLen
 
-private theorem hkdfL2Dead_allocas : hkdfL2Dead.allocas = [{ size := 592, align := 16 }] := by
-  unfold hkdfL2Dead
-  rw [(ProofLib.V4.L2.raiseFn_meta .erased hkdfL1Dead {}).2.2]
-  decide +kernel
+private theorem hkdfL1Dead_allocas : hkdfL1Dead.allocas = [{ size := 592, align := 16 }] := rfl
 
 private abbrev HkdfLoopPre (F : ShaState → List (BitVec 8) → ShaState) (shaInv : SepProp)
     (saltPtr ikmPtr infoPtr okmPtr : BitVec 64) (dqSalt dqIkm dqInfo : Dfrac)
@@ -1008,7 +1116,7 @@ private theorem hkdf_blk11 {retV : BitVec 64} {xs : List (BitVec 64)}
   prog_alloca_split (ab 0) into [32, 16, 16, 16, 16, 112, 16, 16, 16, 16, 320]
   prog_steps_block
   dsimp only [hkdfCtx]
-  rw [hkdfL2Dead_allocas]
+  rw [hkdfL1Dead_allocas]
   prog_reclaim
   unfold HkdfCallerFrame hkdfPost
   simp only [ProofLib.Arm64.V4.Bridges.matchGprList]
@@ -1035,6 +1143,7 @@ private theorem hkdf_blk10 {retV unkV : BitVec 64} {xs : List (BitVec 64)}
 
 /-! ## 5a. Multi-Block HKDF-Expand Loop (Blocks 24, 34–36, 23, 25–33, 40–41) -/
 
+set_option maxHeartbeats 400000 in
 private theorem hkdf_loop_blk24 {prkTail newProc newPend newTail : List (BitVec 8)}
     {oldPos : BitVec 8} {rem ctr : Nat}
     (hb : HkdfBnds info infoPtr okmPtr okmLen ab)
@@ -1078,7 +1187,14 @@ private theorem hkdf_loop_blk24 {prkTail newProc newPend newTail : List (BitVec 
   set chunk := min rem 32
   have hc_le32 : chunk ≤ 32 := Nat.min_le_right _ _
   have hc_leRem : chunk ≤ rem := Nat.min_le_left _ _
-  have hokmLenLt : okmLen < 2 ^ 64 := by unfold hkdfMaxOkmLen at hokmLe; omega
+  have hokmLenLt : okmLen < 2 ^ 64 := lt64_of_le_maxOkm hokmLe
+  have hremLe : rem ≤ okmLen := by rw [← hsum]; exact Nat.le_add_left rem _
+  have hremLt64 : rem < 2 ^ 64 := Nat.lt_of_le_of_lt hremLe hokmLenLt
+  have h32ctrLe : 32 * ctr ≤ okmLen := by rw [← hsum]; exact Nat.le_add_right _ rem
+  have h32ctr_chunk_le : 32 * ctr + chunk ≤ okmLen := by
+    rw [← hsum]; exact Nat.add_le_add_left hc_leRem _
+  have ha540_32 : (ab 0 + 540#64).toNat + 32 ≤ 2 ^ 64 := alloca592_sub_bnd hbnd (ha_k 540 (by decide)).1 (by decide)
+  have ha32_144 : (ab 0 + 32#64).toNat + 144 ≤ 2 ^ 64 := alloca592_sub_bnd hbnd (ha_k 32 (by decide)).1 (by decide)
   prog_enter
   prog_pure_n 1
   refine elim_bupd_wp ?_
@@ -1107,25 +1223,26 @@ private theorem hkdf_loop_blk24 {prkTail newProc newPend newTail : List (BitVec 
   simp only [AtomSep.atomAddr_add_off_add, Nat.reduceAdd] at hm32
   refine entails_sub (by sep_perm) (Entails.of_eq hm32) ?_
   prog_ext_call! (hkdfExt_call_hmacFin pl F shaInv (ab 0 + 540#64) (ab 0 + 32#64) prk newProc newPend newTail) => _r
-  · exact ⟨rfl, rfl, by have := (ha_k 540 (by decide)).1; omega, (ha_k 32 (by decide)).2.1 (by decide),
-      by have := (ha_k 32 (by decide)).1; omega, hproc, hpend, htail, hcnt⟩
+  · exact ⟨rfl, rfl, ha540_32, (ha_k 32 (by decide)).2.1 (by decide), ha32_144, hproc, hpend, htail, hcnt⟩
   rw [heq]
   have hT_eq : hmacWith F prk (prev ++ info ++ [BitVec.ofNat 8 (ctr + 1)]) = hkdfBlockAt F prk info ctr := by
-    obtain ⟨k, rfl⟩ : ∃ k, ctr = k + 1 := Nat.exists_eq_succ_of_ne_zero (by omega); rfl
+    obtain ⟨k, rfl⟩ : ∃ k, ctr = k + 1 := Nat.exists_eq_succ_of_ne_zero (Nat.ne_of_gt hctr1); rfl
   rw [hT_eq]
   set Tk := hkdfBlockAt F prk info ctr
   have hTkL : Tk.length = 32 := length_hkdfBlockAt F prk info ctr
   prog_steps_block
-  have hTk_split := ptsTo_split_at (ab 0 + 540#64) .full Tk chunk (by omega) (by omega)
+  have hTk_split := ptsTo_split_at (ab 0 + 540#64) .full Tk chunk (by rw [hTkL]; exact hc_le32) (by rw [hTkL]; decide)
   have hokm_split : ptsToUninit (okmPtr + BitVec.ofNat 64 (32 * ctr)) rem =
       (ptsToUninit (okmPtr + BitVec.ofNat 64 (32 * ctr)) chunk ∗
        ptsToUninit (okmPtr + BitVec.ofNat 64 (32 * ctr) + BitVec.ofNat 64 chunk) (rem - chunk)) := by
-    conv_lhs => rw [show rem = chunk + (rem - chunk) by omega]
-    exact ptsToUninit_add (by omega)
+    have hrem_eq : rem = chunk + (rem - chunk) := (Nat.add_sub_of_le hc_leRem).symm
+    conv_lhs => rw [hrem_eq]
+    exact ptsToUninit_add (by rw [← hrem_eq]; exact Nat.le_of_lt hremLt64)
   rw [hTk_split, hokm_split]
   prog_ext_call! (hkdfExt_call_memcpy pl F shaInv .full (Tk.take chunk) chunk) => _r
-  · exact ⟨rfl, List.length_take_of_le (by omega), by omega,
-      bv_add_drop_le (by omega) (by omega), by have := (ha_k 540 (by decide)).1; omega⟩
+  · exact ⟨rfl, List.length_take_of_le (by rw [hTkL]; exact hc_le32), Nat.lt_of_le_of_lt hc_le32 (by decide),
+      bv_add_drop_le (Nat.lt_of_le_of_lt h32ctrLe hokmLenLt) (Nat.le_trans (Nat.add_le_add_left h32ctr_chunk_le _) hob),
+      Nat.le_trans (Nat.add_le_add_left hc_le32 _) ha540_32⟩
   have hokm_len : (hkdfToSliceUnchecked F salt ikm info okmLen).length = okmLen := by
     rw [hkdfToSliceUnchecked_eq_expandTail]; exact KdfExpandPure.length_hkdfExpandTail F prk info 0 okmLen
   have hokm_merge :
@@ -1135,8 +1252,11 @@ private theorem hkdf_loop_blk24 {prkTail newProc newPend newTail : List (BitVec 
     have hstep : (hkdfToSliceUnchecked F salt ikm info okmLen).take (32 * ctr + chunk) =
         (hkdfToSliceUnchecked F salt ikm info okmLen).take (32 * ctr) ++ Tk.take chunk := by
       rw [hkdfToSliceUnchecked_eq_expandTail]
-      exact hkdfExpandTail_take_step F prk info okmLen ctr chunk (by omega) hc_le32
-    rw [hstep, ptsTo_append (by simp; omega), List.length_take_of_le (by omega)]
+      exact hkdfExpandTail_take_step F prk info okmLen ctr chunk h32ctr_chunk_le hc_le32
+    have htkL1 : ((hkdfToSliceUnchecked F salt ikm info okmLen).take (32 * ctr)).length = 32 * ctr :=
+      List.length_take_of_le (by rw [hokm_len]; exact h32ctrLe)
+    have htkL2 : (Tk.take chunk).length = chunk := List.length_take_of_le (by rw [hTkL]; exact hc_le32)
+    rw [hstep, ptsTo_append (by rw [htkL1, htkL2]; exact Nat.le_of_lt (Nat.lt_of_le_of_lt h32ctr_chunk_le hokmLenLt)), htkL1]
   have hTk_2x16 : (ptsTo (ab 0 + 540#64) .full (Tk.take chunk) ∗
       ptsTo (ab 0 + 540#64 + BitVec.ofNat 64 chunk) .full (Tk.drop chunk)) =
       (ptsTo (ab 0 + 540#64) .full (leBytes128 (word128OfBytesLE Tk 0)) ∗
@@ -1160,8 +1280,8 @@ private theorem hkdf_loop_blk24 {prkTail newProc newPend newTail : List (BitVec 
     prog_branch_true by rw [hrem_sub]; decide
     refine Entails.trans ?_ (hkdf_blk10 hbnd hokmLe)
     rw [show (hkdfToSliceUnchecked F salt ikm info okmLen).take (32 * ctr + chunk) =
-          hkdfToSliceUnchecked F salt ikm info okmLen by rw [hc_eq, hsum, List.take_of_length_le (by omega)],
-        show rem - chunk = 0 by omega, ptsToUninit_zero]
+          hkdfToSliceUnchecked F salt ikm info okmLen by rw [hc_eq, hsum, List.take_of_length_le (Nat.le_of_eq hokm_len)],
+        show rem - chunk = 0 by rw [hc_eq, Nat.sub_self], ptsToUninit_zero]
     refine entails_bupd_u64 (ab 0 + 8#64) infoPtr (by sep_perm) ?_
     refine entails_bupd_u64 (ab 0 + 16#64) (BitVec.ofNat 64 info.length) (by sep_perm) ?_
     refine entails_bupd_u64 (ab 0 + 24#64) (ab 0 + 508#64) (by sep_perm) ?_
@@ -1171,16 +1291,16 @@ private theorem hkdf_loop_blk24 {prkTail newProc newPend newTail : List (BitVec 
     refine entails_bupd_ptsTo (ab 0 + 540#64) Tk 32 hTkL (by sep_perm) ?_
     prog_reclaim
     unfold ptsToU64; sep_perm
-  · have hc32 : chunk = 32 := Nat.min_eq_right (by omega)
+  · have hremGt32 : 32 < rem := Nat.lt_of_not_le hdone
+    have hremGe32 : 32 ≤ rem := Nat.le_of_lt hremGt32
+    have hc32 : chunk = 32 := Nat.min_eq_right hremGe32
     have hrem_sub : BitVec.ofNat 64 rem - BitVec.ofNat 64 chunk = BitVec.ofNat 64 (rem - 32) := by
-      rw [hc32]; apply BitVec.eq_of_toNat_eq; simp; omega
+      rw [hc32]; exact ofNat64_sub_ofNat64 hremGe32 hremLt64
     have hptr_next : okmPtr + BitVec.ofNat 64 (32 * ctr) + BitVec.ofNat 64 chunk =
         okmPtr + BitVec.ofNat 64 (32 * (ctr + 1)) := by
       rw [hc32, AtomSep.atomAddr_add_off_add]; congr 1
-    have hctr_next : BitVec.ofNat 64 ctr + 1#64 = BitVec.ofNat 64 (ctr + 1) := by
-      apply BitVec.eq_of_toNat_eq; simp
-    prog_branch_false by
-      rw [hrem_sub, beq_eq_false_iff_ne]; intro h; have := congrArg BitVec.toNat h; simp at this; omega
+    have hctr_next : BitVec.ofNat 64 ctr + 1#64 = BitVec.ofNat 64 (ctr + 1) := ofNat64_add1 ctr
+    prog_branch_false by rw [hrem_sub]; exact ofNat64_ne_zero (Nat.sub_pos_of_lt hremGt32) (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hremLt64)
     have hargs_eq :
         [Val.int .w64 (ab 0 + 592#64), Val.int .w64 (okmPtr + BitVec.ofNat 64 (32 * ctr) + BitVec.ofNat 64 chunk),
           Val.int .w64 (BitVec.ofNat 64 info.length), Val.int .w64 (BitVec.ofNat 64 rem - BitVec.ofNat 64 chunk),
@@ -1190,10 +1310,11 @@ private theorem hkdf_loop_blk24 {prkTail newProc newPend newTail : List (BitVec 
           BitVec.ofNat 64 (rem - 32), BitVec.ofNat 64 (ctr + 1), ab 0 + 352#64, ab 0 + 352#64, 64#64].map (.int .w64)) := by
       simp [hptr_next, hrem_sub, hctr_next]
     rw [hargs_eq]
-    refine Entails.trans ?_ (hLoop (rem - 32) (by omega) (ctr + 1) (by omega) (by omega) (by omega))
+    refine Entails.trans ?_ (hLoop (rem - 32) (Nat.sub_lt hremPos (by decide)) (ctr + 1) (Nat.le_add_left 1 ctr)
+      (Nat.sub_pos_of_lt hremGt32) (by rw [nat_mul32_add_sub32 hremGe32, hsum]))
     dsimp only [HkdfLoopPre, HkdfHdr]
-    rw [show 32 * ctr + chunk = 32 * (ctr + 1) by omega, hptr_next, show rem - chunk = rem - 32 by omega,
-        show ctr + 1 - 1 = ctr by omega]
+    rw [hptr_next, hc32, show 32 * ctr + 32 = 32 * (ctr + 1) by rw [Nat.mul_add, Nat.mul_one],
+        Nat.add_sub_cancel]
     refine entails_bupd_ptsTo (ab 0 + 352#64) wBs 144 hwBsL (by sep_perm) ?_
     refine entails_bupd_ptsTo (ab 0 + 540#64) Tk 32 hTkL (by sep_perm) ?_
     prog_reclaim
@@ -1232,17 +1353,16 @@ private theorem hkdf_loop_blk34 {prkTail proc pend tail : List (BitVec 8)}
   set prk := hkdfExtractBytes F salt ikm
   have hctrLt : ctr < 255 := by unfold hkdfMaxOkmLen at hokmLe; omega
   have hctrByte : BitVec.truncate 8 (BitVec.truncate 32 (BitVec.ofNat 64 ctr) + 1#32) =
-      BitVec.ofNat 8 (ctr + 1) := by apply BitVec.eq_of_toNat_eq; simp
+      BitVec.ofNat 8 (ctr + 1) := tr8_tr32_ofNat64_add1 ctr
   have hctr64 : BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 ctr) + 1#32) =
-      BitVec.ofNat 64 (ctr + 1) := by apply BitVec.eq_of_toNat_eq; simp; omega
-  have hpos32 : BitVec.zeroExtend 32 (BitVec.ofNat 8 pend.length) = BitVec.ofNat 32 pend.length := by
-    apply BitVec.eq_of_toNat_eq; simp; omega
-  have hpos64 : BitVec.zeroExtend 64 (BitVec.ofNat 8 pend.length) = BitVec.ofNat 64 pend.length := by
-    apply BitVec.eq_of_toNat_eq; simp; omega
+      BitVec.ofNat 64 (ctr + 1) := ze64_tr32_ofNat64_add1 (by omega)
+  have hpos32 : BitVec.zeroExtend 32 (BitVec.ofNat 8 pend.length) = BitVec.ofNat 32 pend.length :=
+    ze32_ofNat8 (by omega)
+  have hpos64 : BitVec.zeroExtend 64 (BitVec.ofNat 8 pend.length) = BitVec.ofNat 64 pend.length :=
+    ze64_ofNat8 (by omega)
   prog_enter
   prog_steps_block
-  prog_branch_false by
-    rw [beq_eq_false_iff_ne]; intro h; have := congrArg BitVec.toNat h; simp at this; omega
+  prog_branch_false by exact ofNat64_sub_255_ne_zero hctrLt
   prog_enter
   prog_pure_n 1
   refine elim_bupd_wp ?_
@@ -1252,11 +1372,11 @@ private theorem hkdf_loop_blk34 {prkTail proc pend tail : List (BitVec 8)}
   prog_steps_block
   dsimp only [ProofLib.V4.Val.encodeLE, ProofLib.V4.Val.asInt]
   simp only [↓reduceDIte]
-  rw [hctrByte]
+  rw [tr8_ze64_tr32, hctrByte]
   by_cases h63 : pend.length = 63
   · have htail_nil : tail = [] := List.eq_nil_of_length_eq_zero (by omega)
     subst htail_nil
-    prog_branch_true by rw [hpos32, h63]; decide
+    prog_branch_true by rw [tr32_ze64_u8, hpos32, h63]; decide
     prog_enter; prog_steps_block
     have hpos_eq64 : BitVec.zeroExtend 64 (BitVec.ofNat 8 pend.length) = 63#64 := by rw [hpos64, h63]
     rw [hpos_eq64]; simp only [AtomSep.atomAddr_add_off_add, Nat.reduceAdd]
@@ -1279,7 +1399,7 @@ private theorem hkdf_loop_blk34 {prkTail proc pend tail : List (BitVec 8)}
         BitVec.ofNat 64 (1 + (proc ++ (pend ++ [BitVec.ofNat 8 (ctr + 1)])).length / 64) := by
       have hlen : (proc ++ (pend ++ [BitVec.ofNat 8 (ctr + 1)])).length / 64 = proc.length / 64 + 1 := by simp [h63]
       rw [hlen, show 1 + (proc.length / 64 + 1) = (1 + proc.length / 64) + 1 by omega]
-      apply BitVec.eq_of_toNat_eq; simp
+      exact ofNat64_add1 _
     refine Entails.trans ?_
       (hkdf_loop_blk24 (newProc := proc ++ (pend ++ [BitVec.ofNat 8 (ctr + 1)]))
         (newPend := []) (newTail := pend) (oldPos := BitVec.ofNat 8 (ctr + 1))
@@ -1290,9 +1410,7 @@ private theorem hkdf_loop_blk34 {prkTail proc pend tail : List (BitVec 8)}
     unfold HmacFields352 ptsToU8 ptsToU64
     simp only [List.length_nil, BitVec.add_zero, ptsTo_nil]
     sep_perm
-  · have hpos_ne32 : BitVec.zeroExtend 32 (BitVec.ofNat 8 pend.length) ≠ 63#32 := by
-      rw [hpos32]; intro h; have := congrArg BitVec.toNat h; simp at this; omega
-    prog_branch_false by simp [hpos_ne32]
+  · prog_branch_false by rw [tr32_ze64_u8, hpos32]; exact ofNat32_sub_63_ne_zero (by omega)
     cases tail with
     | nil => simp at htail; omega
     | cons t0 tail' =>
@@ -1303,11 +1421,11 @@ private theorem hkdf_loop_blk34 {prkTail proc pend tail : List (BitVec 8)}
       dsimp only [ProofLib.V4.Val.encodeLE, ProofLib.V4.Val.asInt]
       simp only [↓reduceDIte]
       have hctr_t8 : BitVec.truncate 8 (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 ctr) + 1#32)) =
-          BitVec.ofNat 8 (ctr + 1) := by rw [hctr64]; apply BitVec.eq_of_toNat_eq; simp
+          BitVec.ofNat 8 (ctr + 1) := by rw [hctr64]; exact tr8_ofNat64 _
       have hnp_len : (pend ++ [BitVec.ofNat 8 (ctr + 1)]).length = pend.length + 1 := by simp
       have hnp_bv : BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.ofNat 8 pend.length)) + 1#32) =
           BitVec.ofNat 64 (pend ++ [BitVec.ofNat 8 (ctr + 1)]).length := by
-        rw [hpos64, hnp_len]; apply BitVec.eq_of_toNat_eq; simp; omega
+        rw [hpos64, hnp_len]; exact ze64_tr32_ofNat64_add1 (by omega)
       have hmerge_np :
           (ptsTo (ab 0 + 352#64) .full pend ∗
             ptsTo (ab 0 + 352#64 + BitVec.zeroExtend 64 (BitVec.ofNat 8 pend.length)) .full
@@ -1341,7 +1459,7 @@ private theorem hkdf_loop_blk25 {prkTail : List (BitVec 8)}
   have hbs0L : bs0.length = 144 := length_hmacSha256Bytes (pending := []) (tail := prkTail) (by simpa using hpt)
   set prev := hkdfBlockAt F prk info (ctr - 1)
   have hprevL : prev.length = 32 := length_hkdfBlockAt F prk info (ctr - 1)
-  have hchunk_bv : (if (BitVec.ofNat 64 rem).ult 32#64 = true then BitVec.ofNat 64 rem else 32#64) =
+  have hchunk_bv : (if (!(32#64).ule (BitVec.ofNat 64 rem)) = true then BitVec.ofNat 64 rem else 32#64) =
       BitVec.ofNat 64 (min rem 32) := bv_min32 (by unfold hkdfMaxOkmLen at hokmLe; omega)
   dsimp only [HkdfLoopTarget, HkdfLoopPre]
   prog_enter
@@ -1402,8 +1520,7 @@ private theorem hkdf_loop_blk25 {prkTail : List (BitVec 8)}
   simp only [AtomSep.atomAddr_add_off_add, Nat.reduceAdd] at hmP352 hmP508
   refine entails_sub (by sep_perm) (Entails.of_eq (congrArg₂ (· ∗ ·) hmP352 hmP508)) ?_
   by_cases hinfoLt : info.length < 32
-  · prog_branch_true by
-      rw [BitVec.ult, decide_eq_true_iff, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; simp; omega
+  · prog_branch_true by exact ule_32_ofNat64_false hinfoLt
     prog_enter; prog_steps_block
     have htkL : ((prkTail.drop 32).take info.length).length = info.length :=
       List.length_take_of_le (by simp [hpt]; omega)
@@ -1421,23 +1538,22 @@ private theorem hkdf_loop_blk25 {prkTail : List (BitVec 8)}
       rw [ptsTo_append (by simp [hprevL]; omega), hprevL, AtomSep.atomAddr_add_off_add]
     have htail_addr : ab 0 + 384#64 + BitVec.ofNat 64 info.length =
         ab 0 + 352#64 + BitVec.ofNat 64 (prev ++ info).length := by
-      rw [hpiL, AtomSep.atomAddr_add_off_add, AtomSep.atomAddr_add_off_add]
-      congr 1; apply BitVec.eq_of_toNat_eq; simp; omega
+      rw [hpiL, AtomSep.atomAddr_add_off_add, AtomSep.atomAddr_add_off_add, ← Nat.add_assoc]
     have hpos_b : BitVec.truncate 8 (32#32 + BitVec.truncate 32 (BitVec.ofNat 64 info.length)) =
-        BitVec.ofNat 8 (prev ++ info).length := by rw [hpiL]; apply BitVec.eq_of_toNat_eq; simp
+        BitVec.ofNat 8 (prev ++ info).length := by rw [hpiL]; exact tr8_32_add_tr32_ofNat64 _
     refine Entails.trans ?_
       (hkdf_loop_blk34 (proc := []) (pend := prev ++ info) (tail := prkTail.drop (32 + info.length))
         hb hpt hctr1 hremPos hsum (by decide) (by omega) (by simp [hpt, hpiL]; omega) rfl (by decide) hih)
     refine entails_bupd_ptsTo (ab 0 + 32#64) (bs0.drop 64) 80 hbs0_64L (by sep_perm) ?_
     prog_reclaim
     unfold HkdfCallerFrame HkdfHdr HmacFields352 ptsToU8
-    rw [← hmerge_pi, ← htail_addr, hpos_b, show (prkTail.drop 32).drop info.length =
+    simp only [↓reduceDIte]
+    rw [← hmerge_pi, ← htail_addr, tr8_ze64_tr32, hpos_b, show (prkTail.drop 32).drop info.length =
           prkTail.drop (32 + info.length) by rw [List.drop_drop, Nat.add_comm], foldl_hmac_ipad_nil]
     simp only [List.length_nil, Nat.zero_div, Nat.add_zero]
     sep_perm
   · have hinfoGe32 : 32 ≤ info.length := Nat.not_lt.mp hinfoLt
-    prog_branch_false by
-      rw [BitVec.ult, decide_eq_false_iff_not, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; simp; omega
+    prog_branch_false by exact ule_32_ofNat64_true hinfoGe32 (Nat.lt_trans hnl (by decide))
     prog_enter; prog_steps_block
     prog_enter; prog_steps_block
     have hinfo32_split := ptsTo_split_at infoPtr dqInfo info 32 hinfoGe32 (by omega)
@@ -1477,7 +1593,7 @@ private theorem hkdf_loop_blk25 {prkTail : List (BitVec 8)}
     set restInfo := info.drop 32
     have hrestL : restInfo.length = info.length - 32 := hd32L
     have hrest_sub : BitVec.ofNat 64 info.length - 32#64 = BitVec.ofNat 64 restInfo.length := by
-      rw [hrestL]; apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_sub, BitVec.toNat_ofNat, BitVec.toNat_ofNat]; simp; omega
+      rw [hrestL]; exact ofNat64_sub_ofNat64 hinfoGe32 (by omega)
     have hnb_rest : BitVec.ofNat 64 restInfo.length >>> 6 = BitVec.ofNat 64 (restInfo.length / 64) :=
       lsr6_of_lt61 (by omega)
     have hfl_rest : BitVec.ofNat 64 restInfo.length &&& 0x7fffffffffffffc0#64 =
@@ -1489,9 +1605,7 @@ private theorem hkdf_loop_blk25 {prkTail : List (BitVec 8)}
     have hfr_takeL : (restInfo.take fullRest).length = fullRest := List.length_take_of_le hfr_le
     have hfr_dropL : (restInfo.drop fullRest).length = restInfo.length % 64 := by simp [fullRest]; omega
     by_cases hrest64 : 64 ≤ restInfo.length
-    · prog_branch_false by
-        rw [hrest_sub, hnb_rest, beq_eq_false_iff_ne]; intro heq
-        have h0 := congrArg BitVec.toNat heq; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at h0; simp at h0; omega
+    · prog_branch_false by rw [hrest_sub, hnb_rest]; exact ofNat64_ne_zero (by omega) (by omega)
       prog_enter; prog_steps_block
       dsimp only [ProofLib.V4.Val.encodeLE, ProofLib.V4.Val.asInt]
       have hrest_split := ptsTo_split_at (infoPtr + 32#64) dqInfo restInfo fullRest hfr_le (by omega)
@@ -1531,10 +1645,10 @@ private theorem hkdf_loop_blk25 {prkTail : List (BitVec 8)}
           (chunks64 (hmacIpad F prk ++ proc2)).foldl F sha256IV := by
         rw [foldl_hmac_ipad F prk (prev ++ info.take 32), foldl_hmac_append F prk _ _ (by simp [hprevL, ht32L])]
       have hcnt2 : 2#64 + BitVec.ofNat 64 restInfo.length >>> 6 = BitVec.ofNat 64 (1 + proc2.length / 64) := by
-        rw [hnb_rest, hproc2L, show (64 + fullRest) / 64 = 1 + restInfo.length / 64 by simp [fullRest]; omega]
-        apply BitVec.eq_of_toNat_eq; simp; omega
+        rw [hnb_rest, hproc2L, nat_64_add_mul64_div64,
+          show (2#64 : BitVec 64) = BitVec.ofNat 64 2 from rfl, ofNat64_add_ofNat64, ← Nat.add_assoc]
       have hpos2 : BitVec.truncate 8 (BitVec.ofNat 64 (restInfo.length % 64)) = BitVec.ofNat 8 pend2.length := by
-        rw [hfr_dropL]; apply BitVec.eq_of_toNat_eq; simp
+        rw [hfr_dropL]; exact tr8_ofNat64 _
       have hinfo_remerge : (ptsTo infoPtr dqInfo (info.take 32) ∗
           ptsTo (infoPtr + 32#64) dqInfo (restInfo.take fullRest) ∗
           ptsTo (infoPtr + 32#64 + BitVec.ofNat 64 fullRest) dqInfo pend2) = ptsTo infoPtr dqInfo info := by
@@ -1571,8 +1685,8 @@ private theorem hkdf_loop_blk25 {prkTail : List (BitVec 8)}
       rw [hchunk_bv]
       set proc3 := prev ++ info.take 32
       have hproc3L : proc3.length = 64 := by simp [proc3, hprevL, ht32L]
-      have hpos3 : BitVec.truncate 8 (BitVec.ofNat 64 restInfo.length) = BitVec.ofNat 8 restInfo.length := by
-        apply BitVec.eq_of_toNat_eq; simp
+      have hpos3 : BitVec.truncate 8 (BitVec.ofNat 64 restInfo.length) = BitVec.ofNat 8 restInfo.length :=
+        tr8_ofNat64 _
       refine Entails.trans ?_
         (hkdf_loop_blk34 (proc := proc3) (pend := restInfo)
           (tail := ((prev ++ info.take 32).take 63).drop restInfo.length)
@@ -1745,7 +1859,7 @@ private theorem hkdf_blk14 {prkTail proc pend tail : List (BitVec 8)}
     simp only [↓reduceDIte]
     have hlen1 : (pend ++ [1#8]).length = pend.length + 1 := by simp
     have hbv_eq : BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 pend.length) + 1#32) =
-        BitVec.ofNat 64 (pend ++ [1#8]).length := by rw [hlen1]; apply BitVec.eq_of_toNat_eq; simp; omega
+        BitVec.ofNat 64 (pend ++ [1#8]).length := by rw [hlen1]; exact ze64_tr32_ofNat64_add1 (by omega)
     have hmerge_pend :
         (ptsTo (ab 0 + 352#64) .full pend ∗
           ptsTo (ab 0 + 352#64 + BitVec.ofNat 64 pend.length) .full [BitVec.truncate 8 1#64]) =
@@ -1835,7 +1949,7 @@ private theorem hkdf_blk12 {prkTail : List (BitVec 8)}
   set prk := hkdfExtractBytes F salt ikm
   set bs0 := hkdfBs0 F salt ikm prkTail
   have hbs0L : bs0.length = 144 := length_hmacSha256Bytes (pending := []) (tail := prkTail) (by simpa using hpt)
-  have hc1_bv : (if (BitVec.ofNat 64 okmLen).ult 32#64 = true then BitVec.ofNat 64 okmLen else 32#64) =
+  have hc1_bv : (if (!(32#64).ule (BitVec.ofNat 64 okmLen)) = true then BitVec.ofNat 64 okmLen else 32#64) =
       BitVec.ofNat 64 (min okmLen 32) := bv_min32 (by unfold hkdfMaxOkmLen at hokmLe; omega)
   have hrem1_bv : BitVec.ofNat 64 okmLen - BitVec.ofNat 64 (min okmLen 32) =
       BitVec.ofNat 64 (okmLen - min okmLen 32) := bv_sub_min32 (by unfold hkdfMaxOkmLen at hokmLe; omega)
@@ -1878,17 +1992,14 @@ private theorem hkdf_blk12 {prkTail : List (BitVec 8)}
   rw [hmacBytes_unpack_nil (ab 0 + 352#64) hpt, hsplit32]
   simp only [AtomSep.atomAddr_add_off_add, Nat.reduceAdd]
   by_cases hinfo : 64 ≤ info.length
-  · prog_branch_true by
-      rw [BitVec.ule, decide_eq_true_iff, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; simp; omega
+  · prog_branch_true by exact ule_64_ofNat64_true hinfo (by omega)
     prog_enter; prog_steps_block
     prog_enter; prog_steps_block
     have hnb_info : BitVec.ofNat 64 info.length >>> 6 = BitVec.ofNat 64 (info.length / 64) := lsr6_of_lt61 (by omega)
     have hfl : BitVec.ofNat 64 info.length &&& 0x7fffffffffffffc0#64 =
         BitVec.ofNat 64 (64 * (info.length / 64)) := and_mask64_of_lt61 (by omega)
     have hrm : BitVec.ofNat 64 info.length &&& 0x3f#64 = BitVec.ofNat 64 (info.length % 64) := and_63_of_lt64 (by omega)
-    prog_branch_false by
-      rw [hnb_info, beq_eq_false_iff_ne]; intro heq
-      have h0 := congrArg BitVec.toNat heq; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at h0; simp at h0; omega
+    prog_branch_false by rw [hnb_info]; exact ofNat64_ne_zero (by omega) (by omega)
     prog_enter; prog_steps_block
     dsimp only [ProofLib.V4.Val.encodeLE, ProofLib.V4.Val.asInt]
     set fullLen := 64 * (info.length / 64)
@@ -1913,18 +2024,18 @@ private theorem hkdf_blk12 {prkTail : List (BitVec 8)}
     prog_steps_block
     dsimp only [ProofLib.V4.Val.encodeLE, ProofLib.V4.Val.asInt]
     simp only [↓reduceDIte]
-    have hpos8 : BitVec.truncate 8 (BitVec.ofNat 64 (info.length % 64)) = BitVec.ofNat 8 (info.length % 64) := by
-      apply BitVec.eq_of_toNat_eq; simp
+    have hpos8 : BitVec.truncate 8 (BitVec.ofNat 64 (info.length % 64)) = BitVec.ofNat 8 (info.length % 64) :=
+      tr8_ofNat64 _
     have hpos32 : BitVec.zeroExtend 32 (BitVec.truncate 8 (BitVec.ofNat 64 (info.length % 64))) =
-        BitVec.ofNat 32 (info.length % 64) := by rw [hpos8]; apply BitVec.eq_of_toNat_eq; simp; omega
+        BitVec.ofNat 32 (info.length % 64) := by rw [hpos8]; exact ze32_ofNat8 (by omega)
     have hpos64 : BitVec.zeroExtend 64 (BitVec.zeroExtend 32 (BitVec.truncate 8 (BitVec.ofNat 64 (info.length % 64)))) =
-        BitVec.ofNat 64 (info.drop fullLen).length := by rw [hpos32, hdropL]; apply BitVec.eq_of_toNat_eq; simp; omega
+        BitVec.ofNat 64 (info.drop fullLen).length := by rw [hpos32, hdropL]; exact ze64_ofNat32 (by omega)
     have hcnt_eq : (1#64 + BitVec.ofNat 64 info.length >>> 6) =
         BitVec.ofNat 64 (1 + (info.take fullLen).length / 64) := by
       rw [hnb_info, htakeL, show fullLen / 64 = info.length / 64 by simp [fullLen]]; simp [BitVec.ofNat_add]
     by_cases h63 : info.length % 64 = 63
-    · prog_branch_false by rw [hpos32, h63]; decide
-      rw [hc1_bv, hrem1_bv, hpos64, hdropL, h63]
+    · prog_branch_false by rw [tr32_ze64_u8, hpos32, h63]; decide
+      rw [hc1_bv, hrem1_bv, tr32_ze64_u8, hpos64, hdropL, h63]
       refine Entails.trans ?_
         (hkdf_blk20 (proc := info.take fullLen) (pend := info.drop fullLen) hb hge1 hpt
           (by rw [htakeL]; exact Nat.mul_mod_right _ _) (by rw [hdropL, h63]) (List.take_append_drop _ _)
@@ -1936,9 +2047,8 @@ private theorem hkdf_blk12 {prkTail : List (BitVec 8)}
           show prkTail.drop 63 = [] by rw [List.drop_eq_nil_of_le (by omega)], ptsTo_nil]
       sep_perm
     · prog_branch_true by
-        rw [hpos32]; simp [bne_iff_ne]; intro heq
-        have ht := congrArg BitVec.toNat heq; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at ht; simp at ht; omega
-      rw [hc1_bv, hrem1_bv, hpos64]
+        rw [tr32_ze64_u8, hpos32, Bool.not_eq_true']; exact ofNat32_sub_63_ne_zero (by omega)
+      rw [hc1_bv, hrem1_bv, tr32_ze64_u8, hpos64]
       refine Entails.trans ?_
         (hkdf_blk14 (proc := info.take fullLen) (pend := info.drop fullLen) (tail := prkTail.drop (info.length % 64))
           hb hge1 hpt (by rw [htakeL]; exact Nat.mul_mod_right _ _) (by rw [hdropL]; omega)
@@ -1947,8 +2057,7 @@ private theorem hkdf_blk12 {prkTail : List (BitVec 8)}
       unfold HkdfCallerFrame HkdfHdr HmacFields352 ptsToU8 ptsToU64
       rw [hinfo_split, foldl_hmac_ipad F prk (info.take fullLen), hcnt_eq, hpos8, hdropL]
       sep_perm
-  · prog_branch_false by
-      rw [BitVec.ule, decide_eq_false_iff_not, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; simp; omega
+  · prog_branch_false by exact ule_64_ofNat64_false (by omega)
     prog_enter; prog_steps_block
     have htk_i : (prkTail.take info.length).length = info.length := List.length_take_of_le (by omega)
     rw [ptsTo_split_at (ab 0 + 352#64) .full prkTail info.length (by omega) (by omega)]
@@ -1958,12 +2067,12 @@ private theorem hkdf_blk12 {prkTail : List (BitVec 8)}
     prog_steps_block
     dsimp only [ProofLib.V4.Val.encodeLE, ProofLib.V4.Val.asInt]
     simp only [↓reduceDIte]
-    have hpos32 : BitVec.truncate 32 (BitVec.ofNat 64 info.length) = BitVec.ofNat 32 info.length := by
-      apply BitVec.eq_of_toNat_eq; simp
+    have hpos32 : BitVec.truncate 32 (BitVec.ofNat 64 info.length) = BitVec.ofNat 32 info.length :=
+      tr32_ofNat64 _
     have hpos64 : BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 info.length)) =
-        BitVec.ofNat 64 info.length := by rw [hpos32]; apply BitVec.eq_of_toNat_eq; simp; omega
+        BitVec.ofNat 64 info.length := by rw [hpos32]; exact ze64_ofNat32 (by omega)
     have hpos8 : BitVec.truncate 8 (BitVec.truncate 32 (BitVec.ofNat 64 info.length)) =
-        BitVec.ofNat 8 info.length := by apply BitVec.eq_of_toNat_eq; simp
+        BitVec.ofNat 8 info.length := tr8_tr32_ofNat64 _
     by_cases h63 : info.length = 63
     · prog_branch_true by rw [hpos32, h63]; decide
       rw [hc1_bv, hrem1_bv, show BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 info.length)) = 63#64 by
@@ -1972,19 +2081,17 @@ private theorem hkdf_blk12 {prkTail : List (BitVec 8)}
         (hkdf_blk20 (proc := []) (pend := info) hb hge1 hpt (by decide) h63 rfl (by decide))
       refine entails_bupd_bs0_175 (ab 0) bs0 (by sep_perm) ?_
       unfold HkdfCallerFrame HkdfHdr ptsToU8 ptsToU64
-      rw [foldl_hmac_ipad_nil, hpos8, h63, show prkTail.drop 63 = [] by rw [List.drop_eq_nil_of_le (by omega)], ptsTo_nil]
+      rw [h63, foldl_hmac_ipad_nil, show BitVec.truncate 8 63#64 = 63#8 by decide, show prkTail.drop 63 = [] by rw [List.drop_eq_nil_of_le (by omega)], ptsTo_nil]
       simp only [List.length_nil, Nat.zero_div, Nat.add_zero]
       sep_perm
-    · prog_branch_false by
-        rw [hpos32, beq_eq_false_iff_ne]; intro heq
-        have ht := congrArg BitVec.toNat heq; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at ht; simp at ht; omega
+    · prog_branch_false by rw [hpos32]; exact ofNat32_sub_63_ne_zero (by omega)
       rw [hc1_bv, hrem1_bv, hpos64]
       refine Entails.trans ?_
         (hkdf_blk14 (proc := []) (pend := info) (tail := prkTail.drop info.length)
           hb hge1 hpt (by decide) (by omega) (by simp [hpt]; omega) rfl (by decide))
       refine entails_bupd_bs0_175 (ab 0) bs0 (by sep_perm) ?_
       unfold HkdfCallerFrame HkdfHdr HmacFields352 ptsToU8 ptsToU64
-      rw [foldl_hmac_ipad_nil, hpos8]
+      rw [foldl_hmac_ipad_nil, tr8_ofNat64]
       simp only [List.length_nil, Nat.zero_div, Nat.add_zero]
       sep_perm
 
@@ -2054,6 +2161,7 @@ private theorem hkdf_blk8 {proc pend tail : List (BitVec 8)}
   prog_alloca_split (ab 0) into [8, 8]
   prog_alloca_split (ab 0 + 32#64) into [32, 16, 16, 16, 16, 16, 16, 16, 16, 16]
   simp only [AtomSep.atomAddr_add_off_add, Nat.reduceAdd]
+  prog_branch_false by decide
   prog_enter
   prog_steps_block
   dsimp only [ProofLib.V4.Val.encodeLE, ProofLib.V4.Val.as128]
@@ -2125,6 +2233,7 @@ private theorem hkdf_wpFn
   dsimp only [ptsTo144x16, ptsTo16]
   prog_alloca_split (ab 0 + 208#64) into [16, 16, 16, 16, 16, 16, 16, 16, 16]
   simp only [AtomSep.atomAddr_add_off_add, Nat.reduceAdd]
+  prog_branch_false by decide
   prog_enter
   prog_steps_block
   have hsplit256 := ptsTo_split_byte63 (ab 0 + 256#64)
@@ -2180,7 +2289,7 @@ private theorem hkdf_wpFn
         BitVec.ofNat 64 (1 + (ikm.take fullLen).length / 64) := by
       rw [hnb_ikm, htakeL, show fullLen / 64 = ikm.length / 64 by simp [fullLen]]; simp [BitVec.ofNat_add]
     have hpos_eq : BitVec.truncate 8 (BitVec.ofNat 64 (ikm.length % 64)) =
-        BitVec.ofNat 8 (ikm.drop fullLen).length := by rw [hdropL]; apply BitVec.eq_of_toNat_eq; simp
+        BitVec.ofNat 8 (ikm.drop fullLen).length := by rw [hdropL]; exact tr8_ofNat64 _
     have heBs_eq := hmacBytes_unpack_full (ab 0 + 208#64)
       (pend := ikm.drop fullLen) (tail := saltTail.drop (ikm.length % 64))
       (inSt := (chunks64 (hmacIpad F salt ++ ikm.take fullLen)).foldl F sha256IV)
@@ -2196,8 +2305,7 @@ private theorem hkdf_wpFn
     rw [heBs_eq, ← hpos_eq, hdropL, foldl_hmac_ipad F salt (ikm.take fullLen), hcnt_eq, hikm_split]
     simp only [AtomSep.atomAddr_add_off_add, ptsToU8]
     sep_perm
-  · prog_branch_false by
-      rw [BitVec.ule, decide_eq_false_iff_not, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; simp; omega
+  · prog_branch_false by exact ule_64_ofNat64_false (by omega)
     prog_enter; prog_steps_block
     have htk_i : (saltTail.take ikm.length).length = ikm.length := List.length_take_of_le (by omega)
     rw [ptsTo_split_at (ab 0 + 208#64) .full saltTail ikm.length (by omega) (by omega)]
@@ -2213,7 +2321,7 @@ private theorem hkdf_wpFn
       (by simp [hst]; omega)
     simp only [AtomSep.atomAddr_add_off_add, Nat.reduceAdd] at heBs_eq
     have hpos_eq : BitVec.truncate 8 (BitVec.truncate 32 (BitVec.ofNat 64 ikm.length)) =
-        BitVec.ofNat 8 ikm.length := by apply BitVec.eq_of_toNat_eq; simp
+        BitVec.ofNat 8 ikm.length := tr8_tr32_ofNat64 _
     refine Entails.trans ?_
       (hkdf_blk8 (proc := []) (pend := ikm) (tail := saltTail.drop ikm.length)
         hb (by decide) (by omega) (by simp [hst]; omega) rfl (by decide))
@@ -2299,7 +2407,7 @@ theorem hkdf_to_slice_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     prog_inline
     intro ab hab
     refine Entails.trans (sepConj_mono_right _ (Entails.of_eq (by
-      rw [hkdfL2Dead_allocas, ProofLib.Core.V5.midAllocaRes_singleton]))) ?_
+      rw [hkdfL1Dead_allocas, ProofLib.Core.V5.midAllocaRes_singleton]))) ?_
     change ((shaInv ∗ HkdfCallerFrame saltPtr ikmPtr infoPtr dqSalt dqIkm dqInfo salt ikm info ∗
         ptsToUninit okmPtr okmLen) ∗
         (⌜(ab 0).toNat + 592 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 592 ∗ AtomSep.emp)) ⊢ _

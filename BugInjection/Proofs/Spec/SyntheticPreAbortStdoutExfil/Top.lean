@@ -291,7 +291,7 @@ private theorem realInterp_crypto_laws : ExternCryptoLawsHold realInterp where
     rw [show X25519.isLowOrderKey (p.map BitVec.toNat) = X25519.isLowOrderKey (p'.map BitVec.toNat) by
       simp [X25519.isLowOrderKey, hp, hp', hu], hu]
   x25519_agreement_torsion_invariant s p t := by
-    rw [show torsionShift realInterp p t = p by unfold torsionShift; simp only [realInterp_torsion]; try (split <;> rfl)]
+    rw [show torsionShift realInterp p t = p by unfold torsionShift; simp only [realInterp_torsion]; split <;> rfl]
   x25519_agreement_zero_iff_low_order s p _ _ := by
     simp only [realInterp_agree, Option.getD_some]; unfold realAgreement
     cases X25519.isLowOrderKey (p.map BitVec.toNat)
@@ -368,7 +368,7 @@ theorem fits_real : fits (realInterp, realHooks) rCtrl :=
 
 /-! ## 4. Caught on Tightened Specification (`OutcomeMatchesProcess .aborted` requires `out.stdout = []`) -/
 
-theorem processTerminatedOutcome_det {sf : State} {out₁ out₂ : ProcessOutcome}
+theorem processTerminatedOutcome_det {sf : Arm64.Process.MtState} {out₁ out₂ : ProcessOutcome}
     (h₁ : ProcessTerminatedOutcome sf out₁) (h₂ : ProcessTerminatedOutcome sf out₂) : out₁ = out₂ := by
   rcases h₁ with ⟨_, hs₁, rfl⟩ | ⟨_, hs₁, rfl⟩ <;> rcases h₂ with ⟨_, hs₂, rfl⟩ | ⟨_, hs₂, rfl⟩ <;>
     rw [hs₁] at hs₂ <;> cases hs₂ <;> rfl
@@ -399,19 +399,22 @@ theorem exfilProcessOutcome_unmatched (fs : FsState) :
     have hlen := congrArg List.length h; rw [exfilProcessOutcome_stdout_length] at hlen; cases hlen
 
 theorem not_cliRunsToElf_of_exitsWith_unmatched {elf : ElfImage} {addrs : CliElfAddrs}
-    {i : Inputs} {s0 : State} {out : ProcessOutcome}
-    (hload : elf.loadState (cliProcessInputs i) = .ok s0)
-    (hexit : ProcessExitsWith (cliProgElf addrs) s0 out)
+    {i : Inputs} {cpu : Arm64.CpuProfile} {s0 : State} {out : ProcessOutcome}
+    (hload : elf.loadState (cliProcessInputs i) cpu = .ok s0)
+    (hvalid : cpu.Valid)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs i).init.auxv)
+    (hexit : ProcessExitsWith (cliProgElf addrs) (Arm64.Process.MtState.ofSingle s0) out)
     (hunmatched : ∀ o : Outcome, ¬ OutcomeMatchesProcess o out) :
     ∀ o : Outcome, ¬ CliRunsToElf elf addrs i o := by
-  rintro o ⟨s0', hload', hruns⟩
+  intro o hruns_all
+  obtain ⟨s0', hload', hruns⟩ := hruns_all cpu hvalid hauxv
   rw [hload] at hload'; injection hload' with hs0; subst hs0
   obtain ⟨sf, hsteps, htermOut⟩ := hexit
-  have haux : ∀ {s : Arm64.State} {tr : List Arm64.Effect},
-      Arm64.StepReachesTrace Arm64.Program.pureMem (fun s' _ =>
+  have haux : ∀ {s : Arm64.Process.MtState} {tr : List Arm64.Effect},
+      Arm64.Process.MtStepReachesTrace Arm64.Program.pureMem (fun s' _ =>
         (∃ out', ProcessTerminatedOutcome s' out' ∧ OutcomeMatchesProcess o out' ∧ True) ∨
-        (s'.status = .OutOfMemory ∧ False)) s tr →
-      Arm64.Steps Arm64.Program.pureMem s sf → OutcomeMatchesProcess o out := by
+        (s'.procStatus = .OutOfMemory ∧ False)) s tr →
+      Arm64.Process.MtSteps Arm64.Program.pureMem s sf → OutcomeMatchesProcess o out := by
     intro s tr hreach
     induction hreach with
     | @here s _ hdone =>
@@ -419,7 +422,9 @@ theorem not_cliRunsToElf_of_exitsWith_unmatched {elf : ElfImage} {addrs : CliElf
       · cases hst with
         | refl => exact processTerminatedOutcome_det htermOut htermOut' ▸ hmatch
         | step h1 _ =>
-          have hrun : s.status = .Running := by cases h1 <;> assumption
+          obtain ⟨_, hs1⟩ := h1
+          have hrun : s.procStatus = .Running := by
+            cases hs1 <;> simp [Arm64.Process.MtState.procStatus, AsmCore.Process.SharedLinuxState.procStatus, *]
           rcases htermOut' with ⟨_, hs, _⟩ | ⟨_, hs, _⟩ <;>
             dsimp [Arm64.Process.arm64Machine] at hs <;> rw [hrun] at hs <;> cases hs
       · exact False.elim hfalse
@@ -428,93 +433,109 @@ theorem not_cliRunsToElf_of_exitsWith_unmatched {elf : ElfImage} {addrs : CliElf
       | refl =>
         rcases htermOut with ⟨_, hs, _⟩ | ⟨_, hs, _⟩ <;>
           dsimp [Arm64.Process.arm64Machine] at hs <;> rw [hrun] at hs <;> cases hs
-      | step h1 hrest => exact ih _ h1 hrest
+      | step h1 hrest =>
+        obtain ⟨tid, hs1⟩ := h1
+        exact ih tid _ hs1 hrest
   exact hunmatched o (haux hruns hsteps)
 
 theorem cliRunElf_eq_none_of_abort_stdout_ne_nil {elf : ElfImage} {addrs : CliElfAddrs}
-    {i : Inputs} {s0 : State} {out : ProcessOutcome}
-    (hload : elf.loadState (cliProcessInputs i) = .ok s0)
-    (hexit : ProcessExitsWith (cliProgElf addrs) s0 out)
+    {i : Inputs} {cpu : Arm64.CpuProfile} {s0 : State} {out : ProcessOutcome}
+    (hload : elf.loadState (cliProcessInputs i) cpu = .ok s0)
+    (hvalid : cpu.Valid)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs i).init.auxv)
+    (hexit : ProcessExitsWith (cliProgElf addrs) (Arm64.Process.MtState.ofSingle s0) out)
     (hsig : out.signal = some 6) (hstdout : out.stdout ≠ []) :
     cliRunElf elf addrs i = none := by
   unfold cliRunElf CryptoVerification.SignalSession.cliRun; split
   · next h =>
     obtain ⟨o, ho⟩ := h
-    exact False.elim (not_cliRunsToElf_of_exitsWith_unmatched hload hexit
+    exact False.elim (not_cliRunsToElf_of_exitsWith_unmatched hload hvalid hauxv hexit
       (not_outcomeMatchesProcess_of_abort_stdout_ne_nil hsig hstdout) o ho)
   · rfl
 
 theorem not_cliElfProgress_of_reachable_abort_stdout_ne_nil {elf : ElfImage}
     {addrs : CliElfAddrs} (hres : resolveCliElfAddrs [] elf = .ok addrs)
-    {t : CliTurn} {c : CliCall} {i : Inputs} {s0 : State} {out : ProcessOutcome}
+    {t : CliTurn} {c : CliCall} {i : Inputs} {cpu : Arm64.CpuProfile} {s0 : State}
+    {out : ProcessOutcome}
     (hreach : CliReachable (elfRelGuarded elf realInterp realHooks) realInterp rCtrl
       (CliTurn.init (initDirs realInterp rCtrl)) t)
     (hvalid : ValidCall realInterp rCtrl t c) (hinp : InputsFor c (t.dirs c.party) i)
     (hagree : RealHooksAgreeOnInput realHooks i)
-    (hload : elf.loadState (cliProcessInputs i) = .ok s0)
-    (hexit : ProcessExitsWith (cliProgElf addrs) s0 out)
+    (hload : elf.loadState (cliProcessInputs i) cpu = .ok s0)
+    (hcpuValid : cpu.Valid)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs i).init.auxv)
+    (hexit : ProcessExitsWith (cliProgElf addrs) (Arm64.Process.MtState.ofSingle s0) out)
     (hsig : out.signal = some 6) (hstdout : out.stdout ≠ [])
     (hNoStuck : ¬ CliReachesSampleNttStuckElf elf addrs i) :
     ¬ CliElfProgressGuarded elf := fun hprog =>
   (hprog realInterp realInterp_contracts_cli realHooks realHooks_match_placed rCtrl rCtrl_wf
     t hreach c i hvalid hinp hagree).elim
-    (· (cliRunElf_eq_none_of_abort_stdout_ne_nil hload hexit hsig hstdout))
+    (· (cliRunElf_eq_none_of_abort_stdout_ne_nil hload hcpuValid hauxv hexit hsig hstdout))
     (fun h => hNoStuck (cliReachesSampleNttStuck_imp_elf hres h))
 
 theorem not_cliElfProgressReal_of_reachable_abort_stdout_ne_nil {elf : ElfImage}
     {addrs : CliElfAddrs} (hres : resolveCliElfAddrs [] elf = .ok addrs)
     {interp : ExternInterpretation} {r : ProtocolSetup}
-    {t : CliTurn} {c : CliCall} {i : Inputs} {s0 : State} {out : ProcessOutcome}
+    {t : CliTurn} {c : CliCall} {i : Inputs} {cpu : Arm64.CpuProfile} {s0 : State}
+    {out : ProcessOutcome}
     (hcontracts : ExternContractsHoldCli interp) (hrealMatch : RealPrimsMatch interp)
     (hr : ProtocolSetupWF r)
     (hreach : CliReachable (elfRel elf) interp r (CliTurn.init (initDirs interp r)) t)
     (hvalid : ValidCall interp r t c) (hinp : InputsFor c (t.dirs c.party) i)
-    (hload : elf.loadState (cliProcessInputs i) = .ok s0)
-    (hexit : ProcessExitsWith (cliProgElf addrs) s0 out)
+    (hload : elf.loadState (cliProcessInputs i) cpu = .ok s0)
+    (hcpuValid : cpu.Valid)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs i).init.auxv)
+    (hexit : ProcessExitsWith (cliProgElf addrs) (Arm64.Process.MtState.ofSingle s0) out)
     (hsig : out.signal = some 6) (hstdout : out.stdout ≠ [])
     (hNoStuck : ¬ CliReachesSampleNttStuckElf elf addrs i) :
     ¬ CliElfProgressLegacy elf := fun hprog =>
   (hprog interp hcontracts hrealMatch r hr t hreach c i hvalid hinp).elim
-    (· (cliRunElf_eq_none_of_abort_stdout_ne_nil hload hexit hsig hstdout))
+    (· (cliRunElf_eq_none_of_abort_stdout_ne_nil hload hcpuValid hauxv hexit hsig hstdout))
     (fun h => hNoStuck (cliReachesSampleNttStuck_imp_elf hres h))
 
 theorem not_compRefinesCliBinaryReal_of_reachable_abort_stdout_ne_nil
     {bytes : List (BitVec 8)} {elf : ElfImage} {addrs : CliElfAddrs}
     (hparse : ElfImage.parse bytes = .ok elf) (hres : resolveCliElfAddrs bytes elf = .ok addrs)
     {interp : ExternInterpretation} {r : ProtocolSetup}
-    {t : CliTurn} {c : CliCall} {i : Inputs} {s0 : State} {out : ProcessOutcome}
+    {t : CliTurn} {c : CliCall} {i : Inputs} {cpu : Arm64.CpuProfile} {s0 : State}
+    {out : ProcessOutcome}
     (hcontracts : ExternContractsHoldCli interp) (hrealMatch : RealPrimsMatch interp)
     (hr : ProtocolSetupWF r)
     (hreach : CliReachable (elfRel elf) interp r (CliTurn.init (initDirs interp r)) t)
     (hvalid : ValidCall interp r t c) (hinp : InputsFor c (t.dirs c.party) i)
-    (hload : elf.loadState (cliProcessInputs i) = .ok s0)
-    (hexit : ProcessExitsWith (cliProgElf addrs) s0 out)
+    (hload : elf.loadState (cliProcessInputs i) cpu = .ok s0)
+    (hcpuValid : cpu.Valid)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs i).init.auxv)
+    (hexit : ProcessExitsWith (cliProgElf addrs) (Arm64.Process.MtState.ofSingle s0) out)
     (hsig : out.signal = some 6) (hstdout : out.stdout ≠ [])
     (hNoStuck : ¬ CliReachesSampleNttStuckElf elf addrs i) :
     ¬ CompRefinesCliBinaryLegacy bytes := by
   rintro ⟨_, elf', hparse', hprog, _⟩
   rw [hparse] at hparse'; injection hparse' with helf; subst helf
   exact not_cliElfProgressReal_of_reachable_abort_stdout_ne_nil hres hcontracts hrealMatch hr hreach
-    hvalid hinp hload hexit hsig hstdout hNoStuck hprog
+    hvalid hinp hload hcpuValid hauxv hexit hsig hstdout hNoStuck hprog
 
 theorem not_signalSessionSecureReal_of_reachable_abort_stdout_ne_nil
     {bytes : List (BitVec 8)} {elf : ElfImage} {addrs : CliElfAddrs}
     (hparse : ElfImage.parse bytes = .ok elf) (hres : resolveCliElfAddrs bytes elf = .ok addrs)
     {interp : ExternInterpretation} {r : ProtocolSetup}
-    {t : CliTurn} {c : CliCall} {i : Inputs} {s0 : State} {out : ProcessOutcome}
+    {t : CliTurn} {c : CliCall} {i : Inputs} {cpu : Arm64.CpuProfile} {s0 : State}
+    {out : ProcessOutcome}
     (hcontracts : ExternContractsHoldCli interp) (hrealMatch : RealPrimsMatch interp)
     (hr : ProtocolSetupWF r)
     (hreach : CliReachable (elfRel elf) interp r (CliTurn.init (initDirs interp r)) t)
     (hvalid : ValidCall interp r t c) (hinp : InputsFor c (t.dirs c.party) i)
-    (hload : elf.loadState (cliProcessInputs i) = .ok s0)
-    (hexit : ProcessExitsWith (cliProgElf addrs) s0 out)
+    (hload : elf.loadState (cliProcessInputs i) cpu = .ok s0)
+    (hcpuValid : cpu.Valid)
+    (hauxv : cpu.AuxvConsistent (cliProcessInputs i).init.auxv)
+    (hexit : ProcessExitsWith (cliProgElf addrs) (Arm64.Process.MtState.ofSingle s0) out)
     (hsig : out.signal = some 6) (hstdout : out.stdout ≠ [])
     (hNoStuck : ¬ CliReachesSampleNttStuckElf elf addrs i) :
     ¬ SignalSessionSecureLegacy bytes := by
   rintro ⟨_, elf', hparse', hprog, _⟩
   rw [hparse] at hparse'; injection hparse' with helf; subst helf
   exact not_cliElfProgressReal_of_reachable_abort_stdout_ne_nil hres hcontracts hrealMatch hr hreach
-    hvalid hinp hload hexit hsig hstdout hNoStuck hprog
+    hvalid hinp hload hcpuValid hauxv hexit hsig hstdout hNoStuck hprog
 
 @[expose] def exfilSendCall : CliCall where
   party := "alice"; cmd := .send ⟨bobUuid, 1⟩; bundle := []; stdin := ev1.input; coins := ev1.coins

@@ -16,9 +16,8 @@ public import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecBignum
 public import VerifiedLibraries.RustStd.Proofs.Pure.Float.Flt2DecDragon
 public import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecDragonModel
 public import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecDragonBridge
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import ProofLib.Arm64.V5
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecV4Common
 import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecDragonV4
 import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecDragonLoops
@@ -47,7 +46,7 @@ public section
 namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges FloatV4
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges FloatV4
 open VerifiedLibraries.MuslRust
 
 /-! ## 1. Whole-Atom `AbiCallOk` Theorem (`dragon_format_shortest_atom_ok`) -/

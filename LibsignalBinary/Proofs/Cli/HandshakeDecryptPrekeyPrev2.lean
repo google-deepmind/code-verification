@@ -28,6 +28,7 @@ import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev1c
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev2b
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev2d
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev2e
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `message_decrypt_prekey` Full Archived-Session Decode (`Cli.HandshakeDecryptPrekeyPrev2`)
@@ -47,6 +48,7 @@ public section
 namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev2
 
 open Arm64 (leBytes32)
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open ProofLib.V4 (AllocaId Val)
 open ProofLib.Core.V5 (wpBlockTerm_bupd_of_absorbs_false)
@@ -425,14 +427,14 @@ theorem mdp_exit_and_bounce_b323 {onExit : ProcessOutcome → Prop} {pl : LinkPl
   ipm goal apply by mdp_reclaim_ptsTo_post (p := ab 0 + 0x7f0#64) h320_len
   ipm goal split left [h7f0_5]; · ipm goal exact h7f0_5
   ipm intro hu7f0_5
-  ipm update hu930 consuming [H] by u_reclaim8 _ _
+  ipm update hu930 consuming [H16] by u_reclaim8 _ _
   ipm update hu938 consuming [h938] by u_reclaim8 _ _
   ipm update hubf8 consuming [hbf8] by u_reclaim8 _ _
   have hmerge16 : (ptsToUninit (ab 0 + 0x930#64) 8 ∗ ptsToUninit (ab 0 + 0x938#64) 8) =
       ptsToUninit (ab 0 + 0x930#64) 16 := by
     simpa only [BitVec.add_assoc, BitVec.reduceAdd] using (uninit_split_2 (ab 0 + 0x930#64) 8 8 (by decide)).symm
   ipm have hu930_16 consuming [hu930, hu938] by Entails.of_eq hmerge16
-  ipm ctx rename H1 to hik_len_new
+  ipm ctx rename H to hik_len_new
   have hpack_ik :
       (ptsToU64 (ab 0 + 0x940#64) .full (BitVec.ofNat 64 ikCap) ∗
        ptsToU64 (ab 0 + 0x948#64) .full ikBuf ∗

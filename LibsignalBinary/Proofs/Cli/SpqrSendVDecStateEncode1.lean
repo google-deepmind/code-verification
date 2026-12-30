@@ -17,6 +17,7 @@ public import LibsignalBinary.Proofs.Cli.SpqrSendDefs -- proof-setup: allow-publ
 public import LibsignalBinary.Proofs.Cli.SpqrSendOwn -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.SpqrSendExtDeps -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.SpqrSendVDecBase -- proof-setup: allow-public-import
+import ProofLib.Arm64.V4.Arm64ShallowBridges
 import GeneratedLean.VDec.CliV5SpqrSendCoinsDecomp
 import VerifiedLibraries.MuslRust
 import VerifiedLibraries.RustStd
@@ -26,6 +27,7 @@ import LibsignalBinary.Proofs.Cli.SpqrSendVarint
 import LibsignalBinary.Proofs.Cli.SpqrSendMsgEncodeBase
 import LibsignalBinary.Proofs.Cli.SpqrSendEncodedLenBridge
 import LibsignalBinary.Proofs.Cli.SpqrSendVDecStateEncode2
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # V5 `spqr::send::<Coins>` Top-Level `PqRatchetState` Encoding (`B77..B89`, `B105..B186`) (`Cli.SpqrSendVDecStateEncode1`)
@@ -45,6 +47,7 @@ set_option maxRecDepth 4096
 public section
 
 namespace LibsignalBinary.Proofs.Cli.SpqrSendVDecStateEncode1
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64
 open Arm64.Process (ProcessOutcome)

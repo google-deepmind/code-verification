@@ -16,7 +16,6 @@ public import VerifiedLibraries.Libcxx.Proofs.Pure.RbTreeSlice
 public import VerifiedLibraries.Libcxx.Proofs.Containers.RbTreeSliceAt
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.RbTree.Atoms
 
-import ProofLib.Arm64.IPM
 import ProofLib.Arm64.Sep.Tactics
 import ProofLib.Arm64.Sep.Focus
 import ProofLib.Arm64.Sep.StackFrame
@@ -513,7 +512,7 @@ theorem RbTreeDeleterLiveVeneersLoaded.get {real : CodeAtom} {pl : LinkPlacement
   refine Entails.trans (sepForall_elim _ v) ?_
   exact Entails.trans
     (pure_sepConj_intro_left ⟨hmem, hkind, hoff, hven⟩ Entails.rfl)
-    (AtomSep.IPM.IpmLogic.sepImp_mp_symm _ _)
+    (sepImp_mp_symm _ _)
 
 /-- Discharge `RbTreeDeleterLiveVeneersLoaded` from `veneerAt = none` at `0x24` and `0x34`. -/
 theorem rbTreeDeleterLiveVeneersLoaded_of_none {real : CodeAtom} {pl : LinkPlacement}
@@ -521,9 +520,9 @@ theorem rbTreeDeleterLiveVeneersLoaded_of_none {real : CodeAtom} {pl : LinkPlace
     (h34 : pl.veneerAt real.id 0x34 = none) :
     emp ⊢ RbTreeDeleterLiveVeneersLoaded real pl := by
   unfold RbTreeDeleterLiveVeneersLoaded
-  ipm update intro
-  ipm intro pure r, pure v, pure h
-  rcases h with ⟨_, _, hOff, hVen⟩
+  refine Entails.trans (Entails.of_eq pers_emp.symm) (pers_mono ?_)
+  refine sepForall_intro fun _ => sepForall_intro fun _ => sepImp_intro ?_
+  refine pure_sepConj_elim_right fun ⟨_, _, hOff, hVen⟩ => ?_
   rcases hOff with hOff | hOff <;> rw [hOff] at hVen
   · rw [h24] at hVen; cases hVen
   · rw [h34] at hVen; cases hVen
@@ -532,14 +531,11 @@ theorem rbTreeDeleterLiveVeneersLoaded_of_none {real : CodeAtom} {pl : LinkPlace
 theorem rbTreeDeleterLiveVeneersLoaded_of_atomVeneersLoaded {real : CodeAtom}
     {pl : LinkPlacement} :
     AtomVeneersLoaded real pl ⊢ RbTreeDeleterLiveVeneersLoaded real pl := by
-  have hget := @AtomVeneersLoaded.get real pl
   unfold RbTreeDeleterLiveVeneersLoaded
-  ipm intro pers hV
-  ipm update intro
-  ipm intro pure r, pure v, pure h
-  rcases h with ⟨hmem, hkind, _, hven⟩
-  ipm goal apply by (hget hmem hkind hven)
-  ipm goal exact hV
+  refine Entails.trans (Entails.of_eq (pers_eq_self (AtomVeneersLoaded real pl)).symm) (pers_mono ?_)
+  refine sepForall_intro fun _ => sepForall_intro fun _ => sepImp_intro ?_
+  refine pure_sepConj_elim_right fun ⟨hmem, hkind, _, hven⟩ => ?_
+  exact AtomVeneersLoaded.get hmem hkind hven
 
 /-- Allocator-parametric `CallSpec` for sized deallocation `operator delete(void* p, size_t sz)`
     (`_ZdlPvm`), releasing a `nodeSize`-byte node at `p` and advancing `allocState k` to
@@ -609,10 +605,10 @@ private theorem rbTreeDeleterLiveVeneers_transport {nodeSize : Nat} {real : Code
     simp [rbTreeIdMap1, rbTreeDeleterCanonAtom, canonRbTreeDeleterId]
   have hget := @RbTreeDeleterLiveVeneersLoaded.get real pl
   unfold AtomVeneersLoaded
-  ipm intro pers hV
-  ipm update intro
-  ipm intro pure r, pure v, pure h
-  rcases h with ⟨hmem, hkind, hven⟩
+  refine Entails.trans
+    (Entails.of_eq (pers_eq_self (RbTreeDeleterLiveVeneersLoaded real pl)).symm) (pers_mono ?_)
+  refine sepForall_intro fun r => sepForall_intro fun v => sepImp_intro ?_
+  refine pure_sepConj_elim_right fun ⟨hmem, hkind, hven⟩ => ?_
   have hOff : r.offset = 0x24 ∨ r.offset = 0x34 := by
     dsimp only [rbTreeDeleterCanonAtom] at hmem
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
@@ -640,8 +636,7 @@ private theorem rbTreeDeleterLiveVeneers_transport {nodeSize : Nat} {real : Code
     simp [pullPlacement0_resolveTarget, remapReloc0, remapReloc0For]
   have hgoal := hget hmem' hkind' hOff' hven'
   rw [← hres] at hgoal
-  ipm goal apply by hgoal
-  ipm goal exact hV
+  exact hgoal
 
 private theorem callTarget_abiCallOk_of_veneers {onExit : ProcessOutcome → Prop}
     {atom : CodeAtom} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]

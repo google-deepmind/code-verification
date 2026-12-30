@@ -1365,7 +1365,7 @@ fn fixture_obj(
                 offset,
                 symbol,
                 addend: 0,
-                flags: RelocationFlags::Elf { r_type },
+                flags: RelocationFlags::Elf { r_type: object::elf::RelocationType(r_type) },
             },
         )
         .unwrap();
@@ -1456,8 +1456,8 @@ fn image_a() -> Image {
         &code,
         &[("alpha_entry", 0, 24), ("alpha_abs", 24, 4)],
         &[
-            (8, "widget_value", R_AARCH64_CALL26),
-            (24, "abs", R_AARCH64_JUMP26),
+            (8, "widget_value", R_AARCH64_CALL26.0),
+            (24, "abs", R_AARCH64_JUMP26.0),
         ],
         Some(("alpha_ptr", "alpha_entry")),
     );
@@ -2795,7 +2795,7 @@ fn verify_pagesep_truncated_p_filesz_reports_single_error_per_region() {
         let ph = e_phoff + idx * e_phentsize;
         let p_type = u32::from_le_bytes(elf_bytes[ph..ph + 4].try_into().unwrap());
         let p_vaddr = u64::from_le_bytes(elf_bytes[ph + 16..ph + 24].try_into().unwrap());
-        if p_type == object::elf::PT_LOAD && (p_vaddr == base + PAGE || p_vaddr == base + 3 * PAGE)
+        if p_type == object::elf::PT_LOAD.0 && (p_vaddr == base + PAGE || p_vaddr == base + 3 * PAGE)
         {
             elf_bytes[ph + 32..ph + 40].copy_from_slice(&0u64.to_le_bytes());
             patched += 1;
@@ -3088,8 +3088,60 @@ fn std_binary_reproducible_across_tempdirs_passes_checks_and_runs_in_qemu() {
         (elf_path, elf_bytes, link_json)
     };
 
-    let (elf_path_a, elf_a, json_a) = build_one(dir_a.path());
-    let (_elf_path_b, elf_b, json_b) = build_one(dir_b.path());
+    let ((elf_path_a, elf_a, json_a), (_elf_path_b, elf_b, json_b), img_res) =
+        std::thread::scope(|s| {
+            let a = s.spawn(|| build_one(dir_a.path()));
+            let b = s.spawn(|| build_one(dir_b.path()));
+            // Also link the same `std` binary crate alongside a pre-verified `--config` image,
+            // exercising fixed-VA image placement, `stubs.o` allocator bridge emission, and
+            // `check_images` + `check_std_elf`. Runs concurrently with the two reproducibility
+            // tempdirs since all three use disjoint roots and Cargo target dirs.
+            let img = s.spawn(|| {
+                if untrusted_driver::resolve_zig("0.17.1").is_err() {
+                    return None;
+                }
+                let dir_img = std_test_tempdir("snap_std_with_img_");
+                std::fs::write(
+                    dir_img.path().join("lib.c"),
+                    "typedef unsigned long size_t;\nextern void *memcpy(void *d, const void *s, size_t n);\nint helper_copy(void *d, const void *s, size_t n) { memcpy(d, s, n); return (int)n; }\n",
+                )
+                .unwrap();
+                let img_cfg = dir_img.path().join("translation.toml");
+                std::fs::write(
+                    &img_cfg,
+                    "obj_name = \"helperLib\"\ntitle = \"Helper lib\"\npage_separate_data = true\n[native_compiler]\nzig_version = \"0.17.1\"\n[[native_objects]]\nname = \"lib\"\nsource = \"lib.c\"\nc_flags = [\"-fno-builtin\"]\n[[externs]]\nname = \"memcpy\"\nkind = \"func\"\n[[targets]]\nname = \"helper_lib\"\nlean_file = \"Out.lean\"\nsub_namespace = \"HelperLib\"\nprog_name = \"helperLibBin\"\ntitle = \"Helper lib\"\nlemma_allowlist = [\"helper_copy\"]\n",
+                )
+                .unwrap();
+                let manifest =
+                    write_std_bin_fixture(dir_img.path(), VALID_STD_CARGO_TOML, VALID_STD_MAIN_RS);
+                std::fs::write(manifest.parent().unwrap().join("Cargo.lock"), std_lockfile)
+                    .unwrap();
+                let out_img = dir_img.path().join("out_img");
+                let cli_img = Cli::parse_from([
+                    "snapshot-link",
+                    "--repo-root",
+                    dir_img.path().to_str().unwrap(),
+                    "--config",
+                    "translation.toml",
+                    "--base",
+                    "0x400000",
+                    "--main-rust",
+                    "my_app/Cargo.toml",
+                    "--out-dir",
+                    out_img.to_str().unwrap(),
+                    "--name",
+                    "with_img.elf",
+                ]);
+                run(cli_img).expect("std binary + pre-verified --config image link must succeed");
+                let elf_img = std::fs::read(out_img.join("with_img.elf")).unwrap();
+                let json_img: serde_json::Value = serde_json::from_str(
+                    &std::fs::read_to_string(out_img.join("link.json")).unwrap(),
+                )
+                .unwrap();
+                Some((dir_img, out_img, elf_img, json_img))
+            });
+            (a.join().unwrap(), b.join().unwrap(), img.join().unwrap())
+        });
 
     assert_eq!(
         sha256(&elf_a),
@@ -3139,7 +3191,7 @@ fn std_binary_reproducible_across_tempdirs_passes_checks_and_runs_in_qemu() {
     );
 
     let mut bad_pt_dyn = elf_a.clone();
-    bad_pt_dyn[e_phoff..e_phoff + 4].copy_from_slice(&object::elf::PT_DYNAMIC.to_le_bytes());
+    bad_pt_dyn[e_phoff..e_phoff + 4].copy_from_slice(&object::elf::PT_DYNAMIC.0.to_le_bytes());
     assert!(
         verify::check_std_elf(&bad_pt_dyn)
             .unwrap_err()
@@ -3180,46 +3232,8 @@ fn std_binary_reproducible_across_tempdirs_passes_checks_and_runs_in_qemu() {
     assert_eq!(run_out.status.code(), Some(0));
     assert_eq!(String::from_utf8_lossy(&run_out.stdout), "ok\n");
 
-    // Also link the same `std` binary crate alongside a pre-verified `--config` image, exercising
-    // fixed-VA image placement, `stubs.o` allocator bridge emission, and `check_images` + `check_std_elf`.
-    if untrusted_driver::resolve_zig("0.17.1").is_ok() {
-        let dir_img = std_test_tempdir("snap_std_with_img_");
-        std::fs::write(
-            dir_img.path().join("lib.c"),
-            "typedef unsigned long size_t;\nextern void *memcpy(void *d, const void *s, size_t n);\nint helper_copy(void *d, const void *s, size_t n) { memcpy(d, s, n); return (int)n; }\n",
-        )
-        .unwrap();
-        let img_cfg = dir_img.path().join("translation.toml");
-        std::fs::write(
-            &img_cfg,
-            "obj_name = \"helperLib\"\ntitle = \"Helper lib\"\npage_separate_data = true\n[native_compiler]\nzig_version = \"0.17.1\"\n[[native_objects]]\nname = \"lib\"\nsource = \"lib.c\"\nc_flags = [\"-fno-builtin\"]\n[[externs]]\nname = \"memcpy\"\nkind = \"func\"\n[[targets]]\nname = \"helper_lib\"\nlean_file = \"Out.lean\"\nsub_namespace = \"HelperLib\"\nprog_name = \"helperLibBin\"\ntitle = \"Helper lib\"\nlemma_allowlist = [\"helper_copy\"]\n",
-        )
-        .unwrap();
-        let manifest =
-            write_std_bin_fixture(dir_img.path(), VALID_STD_CARGO_TOML, VALID_STD_MAIN_RS);
-        std::fs::write(manifest.parent().unwrap().join("Cargo.lock"), std_lockfile).unwrap();
-        let out_img = dir_img.path().join("out_img");
-        let cli_img = Cli::parse_from([
-            "snapshot-link",
-            "--repo-root",
-            dir_img.path().to_str().unwrap(),
-            "--config",
-            "translation.toml",
-            "--base",
-            "0x400000",
-            "--main-rust",
-            "my_app/Cargo.toml",
-            "--out-dir",
-            out_img.to_str().unwrap(),
-            "--name",
-            "with_img.elf",
-        ]);
-        run(cli_img).expect("std binary + pre-verified --config image link must succeed");
-        let elf_img = std::fs::read(out_img.join("with_img.elf")).unwrap();
+    if let Some((_dir_img, out_img, elf_img, json_img)) = img_res {
         verify::check_std_elf(&elf_img).expect("check_std_elf must accept image+std ELF");
-        let json_img: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(out_img.join("link.json")).unwrap())
-                .unwrap();
         assert!(json_img["image"].is_object());
         assert_eq!(json_img["stdProfile"]["rustc"], "1.98.1");
         let run_img = Command::new(&qemu_bin)
@@ -3261,8 +3275,8 @@ fn pinned_layout_models_alloc_note_as_rodata_and_rejects_writable_note() {
         sections: vec![
             ObjSection {
                 name: ".text.entry".into(),
-                sh_type: elf::SHT_PROGBITS,
-                sh_flags: (elf::SHF_ALLOC | elf::SHF_EXECINSTR) as u64,
+                sh_type: elf::SHT_PROGBITS.0,
+                sh_flags: elf::SHF_ALLOC.0 | elf::SHF_EXECINSTR.0,
                 addr: 0,
                 align: 4,
                 entsize: 0,
@@ -3274,7 +3288,7 @@ fn pinned_layout_models_alloc_note_as_rodata_and_rejects_writable_note() {
             },
             ObjSection {
                 name: ".note.gnu.property".into(),
-                sh_type: elf::SHT_NOTE,
+                sh_type: elf::SHT_NOTE.0,
                 sh_flags: note_flags,
                 addr: 0,
                 align: 8,
@@ -3301,7 +3315,7 @@ fn pinned_layout_models_alloc_note_as_rodata_and_rejects_writable_note() {
     };
 
     let li = pinned_layout::link_with_layout(
-        &[make_obj(elf::SHF_ALLOC as u64)],
+        &[make_obj(elf::SHF_ALLOC.0)],
         &[],
         0,
         pinned_layout::DataLayout::PageSeparated,
@@ -3312,7 +3326,7 @@ fn pinned_layout_models_alloc_note_as_rodata_and_rejects_writable_note() {
     assert_eq!(li.ro_data, vec![(li.data_off, note.len() as u64)]);
 
     let err = pinned_layout::link_with_layout(
-        &[make_obj((elf::SHF_ALLOC | elf::SHF_WRITE) as u64)],
+        &[make_obj(elf::SHF_ALLOC.0 | elf::SHF_WRITE.0)],
         &[],
         0,
         pinned_layout::DataLayout::PageSeparated,

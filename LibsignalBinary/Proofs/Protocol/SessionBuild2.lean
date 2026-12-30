@@ -20,12 +20,14 @@ import GeneratedLean.ProtocolAtoms
 import GeneratedLean.VDec.ProtoV5SessionLocalIkDecomp
 import LibsignalBinary.Proofs.Protocol.CoreCurve
 import LibsignalBinary.Proofs.Protocol.SessionClone0
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-! # `SessionState::local_identity_key` ProofLib V5 Proof (`Protocol.SessionBuild2`, `P069`) -/
 
 set_option autoImplicit false
 
 namespace LibsignalBinary.Proofs.Protocol.SessionBuild2
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64
 open Arm64.Process (ProcessOutcome)

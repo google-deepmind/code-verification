@@ -328,8 +328,7 @@ private theorem parseProgramHeader_subset {cfg : AsmCore.Process.ElfArchConfig}
                   simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at h
                   obtain ⟨rfl, _, _⟩ := h
                   exact fun r hr => (mem_insertRegionSorted _ r accRegs).mpr (Or.inr hr)
-                · simp only [hm0, ↓reduceIte, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at h
-                  obtain ⟨rfl, _, _⟩ := h; exact fun _ hr => hr
+                · simp only [hm0, ↓reduceIte] at h; cases h
             · simp only [hign, ↓reduceIte, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at h
               obtain ⟨rfl, _, _⟩ := h; exact fun _ hr => hr
           · simp only [hgs, ↓reduceIte] at h

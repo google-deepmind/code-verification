@@ -22,6 +22,7 @@ import LibsignalBinary.Proofs.Cli.StoresSessionPreKey1
 import LibsignalBinary.Proofs.Cli.StoresSessionPreKey2
 import ProofLib.Arm64.V5
 import GeneratedLean.VDec.CliV5StoresGetKpkPollDecomp
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `KyberPreKeyFiles::get_kyber_pre_key::{closure#0}` Poll Proof (`Cli.StoresKyber2`)
@@ -35,6 +36,7 @@ set_option autoImplicit false
 public section
 
 namespace LibsignalBinary.Proofs.Cli.StoresKyber2
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64
 open Arm64.Process (ProcessOutcome)

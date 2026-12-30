@@ -57,8 +57,7 @@ theorem initFsState_entries_eq_of_inputsEquiv_of_visible {i i' : Inputs}
 theorem initFsState_fields_eq_of_inputsEquiv {i i' : Inputs}
     (heq : InputsEquivRaw i i') :
     Arm64.Process.initFsState (cliProcessInputs i) =
-      { Arm64.Process.initFsState (cliProcessInputs i') with
-        tree := (Arm64.Process.initFsState (cliProcessInputs i)).tree } :=
+      ((Arm64.Process.initFsState (cliProcessInputs i')).setTree ((Arm64.Process.initFsState (cliProcessInputs i)).tree)) :=
   LibsignalBinary.Proofs.SignalSession.Cli.Parity.initFsState_fields_eq_of_inputsEquiv heq
 
 /-- Every inode allocated in `(initFsState inp).tree` carries its default POSIX mode
@@ -76,8 +75,7 @@ theorem loadState_map_eq_of_inputsEquiv_of_loadable (elf : ElfImage) {i i' : Inp
     (hload : ∀ f ∈ i.files, LoadableFile f) (hload' : ∀ f ∈ i'.files, LoadableFile f) :
     elf.loadState (cliProcessInputs i') =
       (elf.loadState (cliProcessInputs i)).map fun s =>
-        { s with os := { s.os with fs := { s.os.fs with
-          tree := (Arm64.Process.initFsState (cliProcessInputs i')).tree } } } :=
+        { s with os := { s.os with fs := (s.os.fs.setTree ((Arm64.Process.initFsState (cliProcessInputs i')).tree)) } } :=
   LibsignalBinary.Proofs.SignalSession.Cli.Parity.loadState_map_eq_of_inputsEquiv_of_loadable
     elf heq hload hload'
 

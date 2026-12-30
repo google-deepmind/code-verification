@@ -645,7 +645,7 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
   let rName := bytesOfString (partyAddress .B).name
   let rDev := BitVec.ofNat 8 (partyAddress .B).device
   obtain ⟨st', hrun_dom, hrun_ev, hcom_valid⟩ := nat06_init_run_ok
-  let oBug : Outcome := .exited 0 [] (fsView { fs0 with tree := commitStoresTree fs0.tree st' })
+  let oBug : Outcome := .exited 0 [] (fsView (fs0.setTree (commitStoresTree fs0.tree st')))
   have hpair := validAddressPair_partyAddress
   have hvB := validCliAddress_of_pair hpair .B
   obtain ⟨hascii, hfit, hparse_addr⟩ := pqCmd_argv_valid_for hvB cmd (Or.inl rfl)
@@ -1036,6 +1036,6 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
         dsimp only [Q0, oBug]
         exact congrArg (Outcome.exited 0 [])
           (LibsignalBinary.Proofs.Cli.MainExecStartup1.fsView_eq_fsViewOfEntries
-            { fs0 with tree := commitStoresTree fs0.tree st' }).symm
+            (fs0.setTree (commitStoresTree fs0.tree st'))).symm
 
 end BugInjection.Proofs.Computational.Natural.Bug06

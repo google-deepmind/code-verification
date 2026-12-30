@@ -2836,7 +2836,8 @@ theorem l1StepRelFalse_peek_gpr (tp : BitVec 64)
 theorem arm64_step_decoded_pure_noTpidr_wp
     {onExit : AsmCore.Process.ProcessOutcome → Prop}
     {pc nextPc : BitVec 64} {insn : Instr} {rb rb' : MachineRegs}
-    (hEval : evalPureInstr? pc insn rb = some (nextPc, rb')) :
+    (hEval : evalPureInstr? pc insn rb = some (nextPc, rb'))
+    (hcpu : AtomSep.instrSupportedBy .baseline insn = true := by rfl) :
     (effErased ∗ arm64DecodedAt pc insn ∗ regsOwn rb) ⊢
       WpAtEff (fun out _ => onExit out) pc (fun pc' => ⌜pc' = nextPc⌝ ∗ regsOwn rb') := by
   unfold arm64DecodedAt
@@ -2851,7 +2852,7 @@ theorem arm64_step_decoded_pure_noTpidr_wp
       (fun pc' => ⌜pc' = nextPc⌝ ∗ regsOwn rb') :=
     Reaches.mono_pre (Entails.of_eq (by rw [sepConj_emp]))
       (Reaches.step_pure_in_ctx (ctx := codeAt pc (leBytes32 word)) (R := emp)
-        (Entails.refl _) hAlign hDecWord hEval
+        (Entails.refl _) hAlign hDecWord hEval (hcpu := hcpu)
         (Reaches.mono_pre (by sep_perm) (Reaches.refl onExit nextPc (regsOwn rb'))))
   exact Entails.trans (by sep_perm) (wpAtEff_of_reachesEff (reaches_iff_reachesEff_erased.mp hReach))
 

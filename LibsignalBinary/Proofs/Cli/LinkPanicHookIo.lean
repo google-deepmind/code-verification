@@ -16,11 +16,9 @@ import ProofLib.Core.V4.Tactics
 import ProofLib.Arm64.Sep.Tactics
 import VerifiedLibraries.MuslRust.Proofs.V4.CcTable
 import VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomBridge
-import VerifiedLibraries.MuslRust.Proofs.V4.IoSyscallsV4
-import VerifiedLibraries.MuslRust.Proofs.V4.ShallowHelpers
+import LibsignalBinary.Proofs.Common.V4ShallowCompat
 import VerifiedLibraries.MuslRust.Proofs.Leaves.SyscallRet
-import VerifiedLibraries.MuslRust.Generated.SyscallCpDecomp
-import VerifiedLibraries.MuslRust.Generated.WriteDecomp
+import VerifiedLibraries.MuslRust.Proofs.Syscalls.Interactive.ReadWrite
 import GeneratedLean.VDec.CliV5PhStderrWriteAllDecomp
 import GeneratedLean.VDec.CliV5PhDropIoResultDecomp
 import LibsignalBinary.Proofs.Cli.AutoCliTransfer
@@ -143,15 +141,13 @@ open ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.MuslRust.V4 (
   MuslAtomHints cc1_1 cc7_1 checkMuslAtom muslCcTable
   muslAtomBridge_abiLowerSoundTermTpidr
-  syscall_cp_c_l2 syscall_cp_c_lower_l2
-  abiCallOk_of_v4_tpidr abiCallOk_of_v4_noTpidr_noAllocas fnSpecAt_of_abiCallOk_v4
-  callConvToCallSig?_cc1_1 callConvToCallSig?_cc7_1
+  callConvToCallSig?_cc1_1
 )
-open VerifiedLibraries.MuslRust.Generated.SyscallCpDecomp (
-  syscallCp_cc syscallCp_hints syscallCp_l2 syscallCp_lowerSound
+open LibsignalBinary.Proofs.Common.V4ShallowCompat (
+  abiCallOk_of_v4_tpidr fnSpecAt_of_abiCallOk_v4
 )
-open VerifiedLibraries.MuslRust.Generated.WriteDecomp (
-  write_cc write_hints write_l2 write_lowerSound
+open VerifiedLibraries.MuslRust.Interactive (
+  WritePlacement ofNat_lt_syscallErrThreshold writeCtx write_generic_sym_ok
 )
 open GeneratedLean.VDec.CliV5PhStderrWriteAllDecomp (
   cliPhStderrWriteAll_cc cliPhStderrWriteAll_ccTable cliPhStderrWriteAll_hints
@@ -272,6 +268,7 @@ theorem syscall_gettid_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     {ctx : SepProp} [SepPersistent ctx]
     (hcode : ctx ⊢ CodeAtomLoaded syscallAtom pl)
     (hret_code : ctx ⊢ CodeAtomLoaded syscall_retAtom pl)
+    (hmain : ctx ⊢ AtomSep.isMainThread)
     (hsym : pl.symAddr "syscall" = pl.atomAddr syscallAtom.id)
     (hsym_ret : pl.symAddr "__syscall_ret" = pl.atomAddr syscall_retAtom.id)
     (hven_ret : pl.veneerAt syscallAtom.id 0x50 = none) :
@@ -307,10 +304,17 @@ theorem syscall_gettid_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       rcases hCall with ⟨h10, _, _⟩ | ⟨_, _, rfl⟩
       · cases h10
       · dsimp only [svcGettidV4Spec, List.map, Arm64Loc.readMachineRegs]
+        have hdup_main : ctx ⊢ AtomSep.isMainThread ∗ ctx := by
+          conv => lhs; rw [AtomSep.pers_dup ctx]
+          exact AtomSep.sepConj_mono_left ctx hmain
         refine Reaches.mono_pre
           (P' := ⌜rb.x8 = SYS_GETTID⌝ ∗
-            ((codeAt pc0 (leBytes32 svc0InstrWord) ∗ regsOwn rb) ∗ (ctx ∗ tpidrOwn .discarded tp0)))
-          (by sep_perm) (Reaches.pure_left fun hnr => ?_)
+            ((AtomSep.isMainThread ∗ codeAt pc0 (leBytes32 svc0InstrWord) ∗ regsOwn rb) ∗
+              (ctx ∗ tpidrOwn .discarded tp0)))
+          (Entails.trans
+            (by sep_perm : _ ⊢ ctx ∗ (⌜rb.x8 = SYS_GETTID⌝ ∗ codeAt pc0 (leBytes32 svc0InstrWord) ∗ regsOwn rb ∗ tpidrOwn .discarded tp0))
+            (Entails.trans (AtomSep.sepConj_mono_left _ hdup_main) (by sep_perm)))
+          (Reaches.pure_left fun hnr => ?_)
         have hStep := Reaches.frame (ctx ∗ tpidrOwn .discarded tp0)
           (Reaches.step_sys_tid (onExit := onExit) (pc := pc0) (rb := rb) hAl (Or.inr (Or.inr hnr)))
         refine Reaches.mono_post (fun pc' => ?_) hStep
@@ -443,176 +447,10 @@ theorem syscall_gettid_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     exact Entails.trans (by sep_perm) (AtomSep.bupd_intro _)
   · exact pure_sepConj_elim_left False.elim
 
-/-! ## Section 2: Musl `write(2, buf, count)` to `stderrStream` (V4/V5) -/
+/-! ## Section 2: Musl `write(2, buf, count)` to `stderrStream` (via `VerifiedLibraries.MuslRust`) -/
 
-private def sccpWriteStderrV4Spec (ccId : CallConvId) (dq : Dfrac)
-    (bs errBytes : List (BitVec 8)) : V4CallSpec SepProp where
-  cc := ccId
-  pre := fun
-    | [.int .w64 nr, .int .w64 fd, .int .w64 buf, .int .w64 cnt, .int .w64 _, .int .w64 _, .int .w64 _] =>
-      ⌜nr = 64#64 ∧ fd.truncate 32 = 2#32 ∧ cnt.toNat = bs.length ∧
-        (bs = [] → buf.toNat ≤ Arm64.USER_VA_LIMIT)⌝ ∗
-      ptsTo buf dq bs ∗ stderrStream errBytes
-    | _ => ⌜False⌝
-  post := fun args rets =>
-    match args, rets with
-    | [.int .w64 _, .int .w64 _, .int .w64 buf, .int .w64 _, .int .w64 _, .int .w64 _, .int .w64 _],
-      [.int .w64 r] =>
-      let n := min bs.length MAX_RW_COUNT
-      ⌜r = BitVec.ofNat 64 n⌝ ∗ ptsTo buf dq bs ∗ stderrStream (errBytes ++ bs.take n)
-    | _, _ => ⌜False⌝
-
-private instance instSepNoTpidr_sccpStderr_pre (ccId : CallConvId) (dq : Dfrac)
-    (bs errBytes : List (BitVec 8)) (args : List Val) :
-    SepNoTpidr ((sccpWriteStderrV4Spec ccId dq bs errBytes).pre args) := by
-  dsimp only [sccpWriteStderrV4Spec]; split <;> infer_instance
-
-private instance instSepNoTpidr_sccpStderr_post (ccId : CallConvId) (dq : Dfrac)
-    (bs errBytes : List (BitVec 8)) (args rets : List Val) :
-    SepNoTpidr ((sccpWriteStderrV4Spec ccId dq bs errBytes).post args rets) := by
-  dsimp only [sccpWriteStderrV4Spec]; split <;> infer_instance
-
-private def writeStderrV4Spec (ccId : CallConvId) (dq : Dfrac) (bs errBytes : List (BitVec 8)) :
-    V4CallSpec SepProp where
-  cc := ccId
-  pre := fun
-    | [.int .w64 fd, .int .w64 buf, .int .w64 cnt] =>
-      ⌜fd.truncate 32 = 2#32 ∧ cnt.toNat = bs.length ∧ cnt < syscallErrThreshold ∧
-        (bs = [] → buf.toNat ≤ Arm64.USER_VA_LIMIT)⌝ ∗
-      ptsTo buf dq bs ∗ stderrStream errBytes
-    | _ => ⌜False⌝
-  post := fun args rets =>
-    match args, rets with
-    | [.int .w64 _, .int .w64 buf, .int .w64 _], [.int .w64 r] =>
-      let n := min bs.length MAX_RW_COUNT
-      ⌜r = BitVec.ofNat 64 n⌝ ∗ ptsTo buf dq bs ∗ stderrStream (errBytes ++ bs.take n)
-    | _, _ => ⌜False⌝
-
-private theorem shl32_ashr32_eq_two (fd : BitVec 64) (hfd : fd.truncate 32 = 2#32) :
-    (fd <<< 32).sshiftRight 32 = 2#64 := by
-  bv_solve
-
-private theorem sccp_c_write_stderr_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] (dq : Dfrac) (bs errBytes : List (BitVec 8))
-    (hcp_c : ctx ⊢ CodeAtomLoaded syscall_cp_cAtom pl) :
-    AbiCallOk onExit (pl.atomAddr syscall_cp_cAtom.id) ctx (sccpWriteStderrSpec dq bs errBytes) := by
-  let v4Spec := sccpWriteStderrV4Spec 12 dq bs errBytes
-  let svcSpec := sccpWriteStderrV4Spec 1 dq bs errBytes
-  let envCtx : Arm64EnvCtx :=
-    { symAddr := fun _ => 0#64
-      calls := fun sym cc spec => sym = 1 ∧ cc = 1 ∧ spec = svcSpec
-      callsInd := fun _ _ _ => False }
-  have hLower := syscall_cp_c_lower_l2 (onExit := onExit) pl ctx envCtx hcp_c
-    (fun spec ⟨_, _, hEq⟩ pc0 rb tp0 hAl => by
-      subst hEq; dsimp only [svcSpec, sccpWriteStderrV4Spec]
-      refine Reaches.mono_pre
-        (P' := ⌜rb.x8 = 64#64 ∧ rb.x0.truncate 32 = 2#32 ∧ rb.x2.toNat = bs.length ∧
-            (bs = [] → rb.x1.toNat ≤ Arm64.USER_VA_LIMIT)⌝ ∗
-          ((codeAt pc0 (leBytes32 svc0InstrWord) ∗ regsOwn rb ∗
-            ptsTo rb.x1 dq bs ∗ stderrStream errBytes) ∗ (ctx ∗ tpidrOwn .discarded tp0)))
-        (by sep_perm) (Reaches.pure_left fun ⟨hnr, hfd, hlen, hzero⟩ => ?_)
-      have hStep := Reaches.frame (ctx ∗ tpidrOwn .discarded tp0)
-        (Reaches.step_sys_write_stderr_clamped (onExit := onExit) (dq := dq) (bs := bs)
-          (errBytes := errBytes) hAl hnr hfd hlen hzero)
-      refine Reaches.mono_post (fun pc' => ?_) hStep
-      let n := min bs.length MAX_RW_COUNT
-      refine Entails.trans
-        (Q := ctx ∗ (⌜pc' = pc0 + 4#64⌝ ∗ tpidrOwn .discarded tp0 ∗
-          (regsOwn { rb with x0 := BitVec.ofNat 64 n } ∗
-            (⌜BitVec.ofNat 64 n = BitVec.ofNat 64 n⌝ ∗ ptsTo rb.x1 dq bs ∗
-              stderrStream (errBytes ++ bs.take n)))))
-        (by
-          refine Entails.trans ?_ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
-            (sepConj_mono_right _ (pure_sepConj_intro_left rfl (Entails.refl _))))))
-          sep_perm)
-        (Entails.trans (AtomSep.sepConj_elim_right _ _)
-          (sepConj_mono_right _ (sepConj_mono_right _
-            (sepExists_intro (fun r => regsOwn { rb with x0 := r } ∗
-              ⌜r = BitVec.ofNat 64 n⌝ ∗ ptsTo rb.x1 dq bs ∗ stderrStream (errBytes ++ bs.take n))
-              (BitVec.ofNat 64 n))))))
-  refine abiCallOk_of_v4_tpidr (cc := cc7_1) (v4Spec := v4Spec) (Nat.zero_le _)
-    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) hLower ?_
-  intro tp args ab
-  dsimp only [v4Spec, sccpWriteStderrV4Spec]
-  split
-  · rename_i a0 a1 a2 a3 a4 a5 a6
-    dsimp only [allocaRes]
-    wp_erased_enter; wp_erased_steps
-    refine wpOps_call_ret64_erased (A := arm64V4Arch) (spec := svcSpec) (F := emp)
-      (postBody := fun r =>
-        let n := min bs.length MAX_RW_COUNT
-        ⌜r = BitVec.ofNat 64 n⌝ ∗ ptsTo a2 dq bs ∗ stderrStream (errBytes ++ bs.take n))
-      ⟨rfl, rfl, rfl⟩
-      (by
-        simp only [envGetList, envGet, List.map_cons, List.map_nil, List.getD,
-          List.getElem?_cons_succ, List.getElem?_cons_zero, Option.getD_some,
-          BitVec.zero_or, svcSpec, sccpWriteStderrV4Spec]
-        exact Entails.refl _)
-      (fun r => by
-        simp only [envGetList, envGet, List.map_cons, List.map_nil, List.getD,
-          List.getElem?_cons_succ, List.getElem?_cons_zero, Option.getD_some,
-          BitVec.zero_or, svcSpec, sccpWriteStderrV4Spec]
-        exact Entails.refl _)
-      (fun rets hne => by
-        simp only [envGetList, envGet, List.map_cons, List.map_nil, List.getD,
-          List.getElem?_cons_succ, List.getElem?_cons_zero, Option.getD_some,
-          BitVec.zero_or, svcSpec, sccpWriteStderrV4Spec]
-        split
-        · exact False.elim (hne _ rfl)
-        · exact Entails.refl _)
-      (fun r => ?_)
-    wp_erased_steps
-    dsimp only [syscall_cp_c_l2, allocaResAux]
-    exact Entails.trans (by sep_perm) (AtomSep.bupd_intro _)
-  · exact pure_sepConj_elim_left False.elim
-
-private theorem sccp_write_stderr_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] (dq : Dfrac) (bs errBytes : List (BitVec 8))
-    (hcp : ctx ⊢ CodeAtomLoaded syscall_cpAtom pl)
-    (hcp_c : ctx ⊢ CodeAtomLoaded syscall_cp_cAtom pl)
-    (hsym_cp : pl.symAddr "__syscall_cp" = pl.atomAddr syscall_cpAtom.id)
-    (hsym_cp_c : pl.symAddr "__syscall_cp_c" = pl.atomAddr syscall_cp_cAtom.id)
-    (hndef_cp_c : pl.undefWeak "__syscall_cp_c" = false)
-    (hven_cp_c : pl.veneerAt syscall_cpAtom.id 0x00 = none) :
-    AbiCallOk onExit (pl.symAddr "__syscall_cp") ctx (sccpWriteStderrSpec dq bs errBytes) := by
-  rw [hsym_cp]
-  let v4Spec := sccpWriteStderrV4Spec 0 dq bs errBytes
-  let calleeSpec := sccpWriteStderrV4Spec 1 dq bs errBytes
-  let envCtx : Arm64EnvCtx :=
-    { symAddr := fun _ => 0#64
-      calls := fun sym cc spec => sym = 0 ∧ cc = 1 ∧ spec = calleeSpec
-      callsInd := fun _ _ _ => False }
-  have hVen : ctx ⊢ AtomVeneersLoaded syscall_cpAtom pl := by
-    refine Entails.trans (AtomSep.affine_elim _) (atomVeneersLoaded_of_relocs fun r hr _ => ?_)
-    have h0 : r.offset = 0x00 := by revert r hr; decide
-    rw [h0]; exact hven_cp_c
-  have hLower := syscallCp_lowerSound onExit pl ctx envCtx hcp hVen
-    (fun desc calleeCc sig spec hMem hCc hSig hCall => by
-      simp only [syscallCp_hints, List.mem_singleton] at hMem; subst hMem
-      change some cc7_1 = some calleeCc at hCc; cases hCc
-      rw [callConvToCallSig?_cc7_1] at hSig; cases hSig
-      rcases hCall with ⟨_, _, rfl⟩
-      refine ⟨hndef_cp_c, ?_⟩
-      simpa only [LinkPlacement.resolveTarget, LinkPlacement.targetBase, BitVec.ofInt_ofNat,
-        BitVec.add_zero, hsym_cp_c] using
-        fnSpecAt_of_abiCallOk_v4 (cc := cc7_1) (stackNeed := 0)
-          (callConvToCallSig?_cc7_1 0) rfl (Nat.le_refl 0)
-          (fun _ => Entails.refl _) (fun _ _ => Entails.refl _)
-          (sccp_c_write_stderr_atom_ok dq bs errBytes hcp_c))
-  have hAlloc : syscallCp_l2.allocas = [] := by
-    rw [syscallCp_l2, (ProofLib.V4.L2.raiseFn_meta _ _ _).2.2]; rfl
-  refine abiCallOk_of_v4_noTpidr_noAllocas (cc := syscallCp_cc) (v4Spec := v4Spec) hAlloc
-    (Nat.zero_le _) (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) hLower ?_
-  intro args ab
-  dsimp only [v4Spec, sccpWriteStderrV4Spec]
-  split
-  · rename_i a0 a1 a2 a3 a4 a5 a6
-    wp_erased_enter; wp_erased_steps
-    refine wpTerm_tailCall_erased (A := arm64V4Arch) (spec := calleeSpec) (F := emp)
-      ⟨rfl, rfl, rfl⟩ (Entails.of_eq (sepConj_emp _).symm) (fun _ => Entails.of_eq (sepConj_emp _))
-  · exact pure_elim False.elim
-
-/-- Symbol-level proof of Musl `write(2, buf, count)` writing to `stderrStream`. -/
+/-- Symbol-level proof of Musl `write(2, buf, count)` writing to `stderrStream`,
+delegating to `VerifiedLibraries.MuslRust.Interactive.write_generic_sym_ok`. -/
 theorem write_stderr_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (dq : Dfrac) (bs errBytes : List (BitVec 8))
     (hw : ctx ⊢ CodeAtomLoaded writeAtom pl)
@@ -628,107 +466,32 @@ theorem write_stderr_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
     (hven_cp : pl.veneerAt writeAtom.id 0x28 = none)
     (hven_ret : pl.veneerAt writeAtom.id 0x30 = none) :
     AbiCallOk onExit (pl.symAddr "write") ctx (muslStderrWriteSpec dq bs errBytes) := by
-  rw [hsym_w]
-  let cpSpec := sccpWriteStderrV4Spec 1 dq bs errBytes
-  let retSpec := syscallRetOkV4Spec 2
-  let envCtx : Arm64EnvCtx :=
-    { symAddr := fun _ => 0#64
-      calls := fun sym cc spec =>
-        (sym = 0 ∧ cc = 1 ∧ spec = cpSpec) ∨ (sym = 1 ∧ cc = 2 ∧ spec = retSpec)
-      callsInd := fun _ _ _ => False }
-  have hVen : ctx ⊢ AtomVeneersLoaded writeAtom pl := by
-    refine Entails.trans (AtomSep.affine_elim _) (atomVeneersLoaded_of_relocs fun r hr hk => ?_)
-    have hall : ∀ r ∈ writeAtom.relocs,
-        (r.kind = .call26 ∨ r.kind = .jump26) → r.offset = 0x28 ∨ r.offset = 0x30 := by decide
-    rcases hall r hr hk with h28 | h30
-    · rw [h28]; exact hven_cp
-    · rw [h30]; exact hven_ret
-  have hLower := write_lowerSound onExit pl ctx envCtx hw hVen
-    (fun desc calleeCc sig spec hMem hCc hSig hCall => by
-      simp only [write_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
-      rcases hMem with rfl | rfl
-      · change some cc7_1 = some calleeCc at hCc; cases hCc
-        rw [callConvToCallSig?_cc7_1] at hSig; cases hSig
-        rcases hCall with ⟨_, _, rfl⟩ | ⟨h01, _, _⟩
-        · refine ⟨rfl, ?_⟩
-          simpa only [LinkPlacement.resolveTarget, LinkPlacement.targetBase, BitVec.ofInt_ofNat,
-            BitVec.add_zero] using
-            fnSpecAt_of_abiCallOk_v4 (cc := cc7_1) (stackNeed := 0)
-              (callConvToCallSig?_cc7_1 0) rfl (Nat.le_refl 0)
-              (fun _ => Entails.refl _) (fun _ _ => Entails.refl _)
-              (sccp_write_stderr_sym_ok dq bs errBytes hcp hcp_c hsym_cp hsym_cp_c hndef_cp_c hven_cp_c)
-        · cases h01
-      · change some cc1_1 = some calleeCc at hCc; cases hCc
-        rw [callConvToCallSig?_cc1_1] at hSig; cases hSig
-        rcases hCall with ⟨h10, _, _⟩ | ⟨_, _, rfl⟩
-        · cases h10
-        · refine ⟨rfl, ?_⟩
-          simpa only [LinkPlacement.resolveTarget, LinkPlacement.targetBase, BitVec.ofInt_ofNat,
-            BitVec.add_zero] using
-            fnSpecAt_of_abiCallOk_v4 (cc := cc1_1) (stackNeed := 32)
-              (callConvToCallSig?_cc1_1 32) rfl (Nat.le_refl 32)
-              (fun _ => Entails.refl _) (fun _ _ => Entails.refl _)
-              (AbiCallOk.mono_ctx hret_c (syscall_ret_sym_fast_ok hsym_ret)))
-  have hAlloc : write_l2.allocas = [] := by
-    rw [write_l2, (ProofLib.V4.L2.raiseFn_meta _ _ _).2.2]; rfl
-  refine abiCallOk_of_v4_noTpidr_noAllocas (cc := write_cc)
-    (v4Spec := writeStderrV4Spec 0 dq bs errBytes) hAlloc (Nat.le_refl 32)
-    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) hLower ?_
-  intro args ab
-  dsimp only [writeStderrV4Spec]
-  split
-  · rename_i fd buf cnt
-    refine pure_sepConj_elim_left fun ⟨hfd, hlen, _hcnt, hzero⟩ => ?_
-    wp_erased_enter; wp_erased_steps
-    let n := min bs.length MAX_RW_COUNT
-    refine wpOps_call_ret64_erased (A := arm64V4Arch) (spec := cpSpec) (F := emp)
-      (postBody := fun r =>
-        ⌜r = BitVec.ofNat 64 n⌝ ∗ ptsTo buf dq bs ∗ stderrStream (errBytes ++ bs.take n))
-      (Or.inl ⟨rfl, rfl, rfl⟩)
-      (by
-        simp only [envGetList, envGet, List.map_cons, List.map_nil, List.getD,
-          List.getElem?_cons_succ, List.getElem?_cons_zero, Option.getD_some,
-          BitVec.zero_or, cpSpec, sccpWriteStderrV4Spec]
-        rw [shl32_ashr32_eq_two fd hfd]
-        exact Entails.trans (Entails.of_eq (sepConj_emp _).symm)
-          (sepConj_mono_left emp (pure_sepConj_intro_left ⟨trivial, by decide, hlen, hzero⟩ (Entails.refl _))))
-      (fun r => by
-        simp only [envGetList, envGet, List.map_cons, List.map_nil, List.getD,
-          List.getElem?_cons_succ, List.getElem?_cons_zero, Option.getD_some,
-          BitVec.zero_or, cpSpec, sccpWriteStderrV4Spec]
-        exact Entails.refl _)
-      (fun rets hne => by
-        simp only [envGetList, envGet, List.map_cons, List.map_nil, List.getD,
-          List.getElem?_cons_succ, List.getElem?_cons_zero, Option.getD_some,
-          BitVec.zero_or, cpSpec, sccpWriteStderrV4Spec]
-        split
-        · exact False.elim (hne _ rfl)
-        · exact Entails.refl _)
-      (fun r => ?_)
-    refine Entails.trans (Entails.of_eq (sepConj_emp _)) (pure_sepConj_elim_left fun hr => ?_)
-    subst hr
-    have hlt_ret : BitVec.ofNat 64 n < syscallErrThreshold := by
-      rw [BitVec.lt_def, BitVec.toNat_ofNat]
-      exact Nat.lt_of_le_of_lt (Nat.le_trans (Nat.mod_le _ _) (Nat.min_le_right _ _)) (by decide)
-    wp_erased_steps
-    refine wpTerm_tailCall_erased (A := arm64V4Arch) (spec := retSpec)
-      (F := ptsTo buf dq bs ∗ stderrStream (errBytes ++ bs.take n))
-      (Or.inr ⟨rfl, rfl, rfl⟩)
-      (by simp only [retSpec, syscallRetOkV4Spec]; exact pure_sepConj_intro_left hlt_ret (Entails.refl _))
-      (fun rets => by
-        simp only [retSpec, syscallRetOkV4Spec]
-        rcases rets with _ | ⟨v, _ | _⟩
-        · exact pure_sepConj_elim_left False.elim
-        · cases v with
-          | int w rv =>
-            cases w
-            · exact pure_sepConj_elim_left False.elim
-            · exact pure_sepConj_elim_left False.elim
-            · exact pure_sepConj_elim_left False.elim
-            · exact pure_sepConj_elim_left fun hrv => pure_sepConj_intro_left hrv (Entails.refl _)
-          | _ => exact pure_sepConj_elim_left False.elim
-        · exact pure_sepConj_elim_left False.elim)
-  · exact pure_elim False.elim
+  have hpl : WritePlacement pl :=
+    ⟨⟨hsym_cp, hsym_cp_c, hndef_cp_c, hven_cp_c⟩, hsym_w, hsym_ret, hven_cp, hven_ret⟩
+  have hctx : ctx ⊢ writeCtx pl := by
+    unfold writeCtx VerifiedLibraries.MuslRust.Interactive.syscallCpCtx
+    have hd1 : ctx ⊢ ctx ∗ ctx := Entails.of_eq (AtomSep.pers_dup ctx)
+    refine Entails.trans hd1 (sepConj_mono hw ?_)
+    refine Entails.trans hd1 (sepConj_mono ?_ hret_c)
+    exact Entails.trans hd1 (sepConj_mono hcp hcp_c)
+  let n := min bs.length MAX_RW_COUNT
+  have hbase := write_generic_sym_ok (onExit := onExit) (pl := pl)
+    (φ := fun rb =>
+      rb.x0.truncate 32 = 2#32 ∧ rb.x2.toNat = bs.length ∧
+      rb.x2 < syscallErrThreshold ∧ (bs = [] → rb.x1.toNat ≤ Arm64.USER_VA_LIMIT))
+    (P := fun rb => ptsTo rb.x1 dq bs ∗ stderrStream errBytes)
+    (retVal := fun _ => BitVec.ofNat 64 n)
+    (Q := fun rb => ptsTo rb.x1 dq bs ∗ stderrStream (errBytes ++ bs.take n))
+    hpl
+    (fun _ _ => ofNat_lt_syscallErrThreshold (Nat.min_le_right _ _))
+    (fun pc rb rSvc hAl ⟨hfd, hlen, _, hzero⟩ hx8 hx0 hx1 hx2 => by
+      have hfd' : rSvc.x0.truncate 32 = 2#32 := by rw [hx0, hfd]; decide
+      have hlen' : rSvc.x2.toNat = bs.length := by rw [hx2]; exact hlen
+      have hzero' : bs = [] → rSvc.x1.toNat ≤ Arm64.USER_VA_LIMIT := by rw [hx1]; exact hzero
+      rw [← hx1]
+      exact Reaches.step_sys_write_stderr_clamped (onExit := onExit) (dq := dq) (bs := bs)
+        (errBytes := errBytes) hAl hx8 hfd' hlen' hzero')
+  exact AbiCallOk.mono_ctx hctx hbase
 
 /-! ## Section 3: `<std::sys::stdio::unix::Stderr as Write>::write_all` (V5 Tier 0 `MidProg`) -/
 

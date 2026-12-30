@@ -24,6 +24,7 @@ import LibsignalBinary.Proofs.SpqrV1.ProtoRepr.Defs
 import LibsignalBinary.Proofs.Cli.SpqrSendDefs
 import LibsignalBinary.Proofs.Cli.SpqrSendVarint
 import LibsignalBinary.Proofs.Cli.SpqrSendEncodedLenBridge
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # VDec `spqr::send::<Coins>` `V1State` Inner Encoding & `B211` Dispatch (`Cli.SpqrSendVDecStateEncode2`)
@@ -41,6 +42,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Cli.SpqrSendVDecStateEncode2
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (

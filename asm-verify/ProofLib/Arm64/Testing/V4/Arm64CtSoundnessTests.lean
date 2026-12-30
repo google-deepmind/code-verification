@@ -326,9 +326,9 @@ private theorem retElfImg_wellFormed : retElfImg.WellFormed = true := by
 
 private theorem retElfImg_brk_le : retElfImg.brkStart.toNat ≤ STACK_BASE_MIN := by decide
 
-private theorem loadState_mem_eq {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
+private theorem loadState_mem_eq {img : ElfImage} {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
     (hvalid : inputs.Valid) (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
-    (hload : img.loadState inputs = .ok s0) :
+    (hload : img.loadState inputs cpu = .ok s0) :
     s0.mem = (⟨Snapshot.loadCellAt (img.segments ++ [{
       start := execveInitialSp inputs
       perm  := Perm.rw
@@ -352,9 +352,9 @@ private theorem loadState_mem_eq {img : ElfImage} {inputs : ProcessInputs} {s0 :
   subst hs0
   rfl
 
-private theorem retElfImg_carve_world {inputs : ProcessInputs} {s0 : State}
+private theorem retElfImg_carve_world {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
     (hvalid : inputs.Valid)
-    (hload : retElfImg.loadState inputs = .ok s0) :
+    (hload : retElfImg.loadState inputs cpu = .ok s0) :
     fullStateWorld s0 ⊢
       |==> (codeAt retElfProgBase retElfProgBytes ∗
             regsOwn (initMachineRegs s0.sp) ∗
@@ -516,10 +516,11 @@ public section
     end-to-end consistency (refuting the vacuity of the broken pre-fix contract). -/
 theorem retV4Fn_elf_adequacy_ct_unbounded
     (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg)
-    (inputs : ProcessInputs) (hvalid : inputs.Valid) :
+    (inputs : ProcessInputs) (hvalid : inputs.Valid)
+    (cpu : CpuProfile) (hdit : cpu.dit = true) :
     ∃ s0 : State,
-      retElfImg.loadState inputs = .ok s0 ∧
-      ProcessRunsTo Program.pureMem s0
+      retElfImg.loadState inputs cpu = .ok s0 ∧
+      ProcessRunsTo Program.pureMem (MtState.ofSingle s0)
         (fun out => out.signal = none ∧ out.stdout = [] ∧ out.stderr = [] ∧
           out.fs.entries = (initFsState inputs).entries)
         (fun _ => False)
@@ -529,13 +530,17 @@ theorem retV4Fn_elf_adequacy_ct_unbounded
               [.pc 0x10000#64, .pc 0x10004#64, .pc 0x10010#64, .pc 0x10008#64, .pc 0x1000c#64,
                .svcObs 93#64 [x0], .syscall (.exit (x0 &&& 0xff#64))] ∧
             (ctTrace? tr).map List.length = some 7) := by
-  obtain ⟨s0, hload⟩ := loadState_ok_of_valid retElfImg_wellFormed retElfImg_brk_le hvalid
+  obtain ⟨s0, hload⟩ := loadState_ok_of_valid retElfImg_wellFormed retElfImg_brk_le hvalid cpu
   refine ⟨s0, hload, ?_⟩
   have htop : inputs.init.stackTop.toNat ≤ USER_VA_LIMIT := by
     have hb := execve_nat_bounds hvalid
     have : TASK_SIZE ≤ USER_VA_LIMIT := by decide
     omega
-  refine elf_adequacy_ct_unbounded htop (rlimits_eq_default_of_valid hvalid) hload ?_
+  refine elf_loadState_adequacy_eff_unbounded_at_cpu .gib64 htop
+    (rlimits_eq_default_of_valid hvalid) hload ?_
+  rw [fullStateWorldAt_gib64]
+  have hcpuDit : cpuProfileOwn s0.cpu ⊢ cpuDit :=
+    cpuDit_of_profile ((loadState_cpu_eq hload).symm ▸ hdit)
   have hprops := loadState_state_props hvalid retElfImg_brk_le hload
   have hspAlign : s0.sp.toNat % 16 = 0 := hprops.2.2.2.2.1
   let cap := s0.sp.toNat - execveStackBaseNat inputs
@@ -547,8 +552,25 @@ theorem retV4Fn_elf_adequacy_ct_unbounded
         [.pc 0x10000#64, .pc 0x10004#64, .pc 0x10010#64, .pc 0x10008#64, .pc 0x1000c#64,
          .svcObs 93#64 [x0], .syscall (.exit (x0 &&& 0xff#64))] ∧
       (ctTrace? tr).map List.length = some 7)
-  refine ExecAtEff.bupd_left
-    (Entails.trans (sepConj_mono_left _ (retElfImg_carve_world hvalid hload)) (bupd_frame_r _ _)) ?_
+  have hInit :
+      ((fullStateWorld s0 ∗ cpuProfileOwn s0.cpu) ∗
+        (effectsOwn [] ∗ ctTraceOwn [] ∗ syscallTraceOwn [] ∗ ditOwn .full false ∗
+          memCreditsUnbounded)) ⊢
+        |==> ((codeAt retElfProgBase retElfProgBytes ∗
+                regsOwn (initMachineRegs s0.sp) ∗
+                StackBelow s0.sp (s0.sp.toNat - execveStackBaseNat inputs) ∗
+                stdoutStream [] ∗ stderrStream [] ∗
+                fsEntries .full (initFsState inputs).entries) ∗
+              cpuDit ∗
+              (ctUnboundedCtx ∗ ctTraceOwn [] ∗ ditOwn .full false)) := by
+    refine Entails.trans (sepConj_mono (sepConj_mono (retElfImg_carve_world hvalid hload) hcpuDit)
+      enter_ctUnboundedCtx) ?_
+    refine Entails.trans (sepConj_mono_left _ (bupd_frame_r _ _)) ?_
+    refine Entails.trans (bupd_frame_r _ _) ?_
+    refine Entails.trans (bupd_mono (bupd_frame_l _ _)) ?_
+    rw [bupd_trans]
+    exact bupd_mono (by sep_perm)
+  refine ExecAtEff.bupd_left hInit ?_
   change _ ⊢ ExecAtEff onExit 0x10000#64
   rw [retElfProgBytes_split]
   -- Step 1: `0x10000: MSR DIT, #1`
@@ -694,16 +716,24 @@ theorem retV4Fn_elf_adequacy_ct_unbounded
   refine ExecAtEff.frame_drop _ ?_
   have hSvcEq : svc0Word = svc0InstrWord := rfl
   rw [hSvcEq]
-  refine ExecAtEff.step_sys_exit_obs (by decide) (Or.inl (show rb2.x8 = SYS_EXIT from rfl))
-    (EffExitObs.ct ([.pc 0x10000#64, .pc 0x10004#64, .pc 0x10010#64] ++ [.pc 0x10008#64])) ?_
-  intro eff fs hct hfs
-  refine ⟨⟨rfl, rfl, rfl, hfs⟩, rb2.x0, ?_, ?_⟩
-  · rw [ctTrace?_append, hct]
-    change some (([Effect.pc 0x10000#64, Effect.pc 0x10004#64, Effect.pc 0x10010#64, Effect.pc 0x10008#64] : List Effect) ++
-        [Effect.pc 0x1000c#64, Effect.svcObs 93#64 [rb2.x0], Effect.syscall (.exit (rb2.x0 &&& 0xff#64))]) = _
-    rfl
-  · rw [ctTrace?_append, hct]
-    rfl
+  refine Entails.trans (by sep_perm :
+      _ ⊢ ctTraceOwn ([.pc 0x10000#64, .pc 0x10004#64, .pc 0x10010#64] ++ [.pc 0x10008#64]) ∗
+        (codeAt 0x1000c#64 (leBytes32 svc0InstrWord) ∗ regsOwn rb2 ∗
+         stdoutStream [] ∗ stderrStream [] ∗ fsEntries .full (initFsState inputs).entries)) ?_
+  refine ExecAtEff.intro_singleThread_of_ctTraceOwn ?_
+  have hex := ExecAtEff.step_sys_exit_obs (onExit := onExit) (pc := 0x1000c#64)
+    (outBytes := []) (errBytes := []) (dq := .full) (entries := (initFsState inputs).entries)
+    (by decide) (Or.inl (show rb2.x8 = SYS_EXIT from rfl))
+    (EffExitObs.ct ([.pc 0x10000#64, .pc 0x10004#64, .pc 0x10010#64] ++ [.pc 0x10008#64]))
+    fun eff fs hct hfs => by
+      refine ⟨⟨rfl, rfl, rfl, hfs⟩, rb2.x0, ?_, ?_⟩
+      · rw [ctTrace?_append, hct]
+        change some (([Effect.pc 0x10000#64, Effect.pc 0x10004#64, Effect.pc 0x10010#64, Effect.pc 0x10008#64] : List Effect) ++
+            [Effect.pc 0x1000c#64, Effect.svcObs 93#64 [rb2.x0], Effect.syscall (.exit (rb2.x0 &&& 0xff#64))]) = _
+        rfl
+      · rw [ctTrace?_append, hct]
+        rfl
+  exact Entails.trans (by sep_perm) hex
 
 end
 

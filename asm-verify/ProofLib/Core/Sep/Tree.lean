@@ -581,6 +581,66 @@ namespace AtomSep
 
 open Lean Meta
 
+/-- Descriptor of `SepIdxTree` / `SepEnv` bitmask reflection combinators for a separation logic.
+    When `alg?` is `some algConst`, every theorem takes `algConst : SepAlgebra` as its first
+    argument; when `alg?` is `none` (e.g. `carbonSepOps`), specialized zero-projection lemmas
+    are invoked directly. -/
+structure SepIdxOpsNames where
+  alg? : Option Name := none
+  eqCheck : Name
+  eqCheckEnvEq : Name
+  eqPers : Name
+  eqPersEnvEq : Name
+  entailsLin : Name
+  entailsLinEnvEq : Name
+  entailsPers : Name
+  entailsPersEnvEq : Name
+  persZero : Name
+  persCons : Name
+  extractFalse : Name
+  dropTrueLhs : Name
+  extractPureLhs : Name
+  introTrueRhs : Name
+  introPureRhs : Name
+  introTrueRhsBupd : Name
+  introPureRhsBupd : Name
+  entailsRhsEq : Name
+  entailsBupdRhsEq : Name
+  finishResPlain : Name
+  finishResBupd : Name
+  deriving Inhabited, BEq
+
+/-- Build a `SepIdxOpsNames` descriptor backed by `SepAlgebra` with zero per-logic boilerplate. -/
+def SepIdxOpsNames.ofAlgebra (algConst : Name) : SepIdxOpsNames := {
+  alg? := some algConst
+  eqCheck := `AtomSep.SepIdxTree.eval_eq_of_check
+  eqCheckEnvEq := `AtomSep.SepIdxTree.eval_eq_of_check_envEq
+  eqPers := `AtomSep.SepIdxTree.eval_eq_of_checkPers
+  eqPersEnvEq := `AtomSep.SepIdxTree.eval_eq_of_checkPers_envEq
+  entailsLin := `AtomSep.SepIdxTree.eval_entails_of_checkLinear
+  entailsLinEnvEq := `AtomSep.SepIdxTree.eval_entails_of_checkLinear_envEq
+  entailsPers := `AtomSep.SepIdxTree.eval_entails_of_checkPers
+  entailsPersEnvEq := `AtomSep.SepIdxTree.eval_entails_of_checkPers_envEq
+  persZero := `AtomSep.SepEnvPers.zero
+  persCons := `AtomSep.SepEnvPers.cons
+  extractFalse := `AtomSep.SepAlgebra.sepIdx_extract_false
+  dropTrueLhs := `AtomSep.SepAlgebra.sepIdx_drop_true_lhs
+  extractPureLhs := `AtomSep.SepAlgebra.sepIdx_extract_pure_lhs
+  introTrueRhs := `AtomSep.SepAlgebra.sepIdx_intro_true_rhs
+  introPureRhs := `AtomSep.SepAlgebra.sepIdx_intro_pure_rhs
+  introTrueRhsBupd := `AtomSep.SepAlgebra.sepIdx_intro_true_rhs_bupd
+  introPureRhsBupd := `AtomSep.SepAlgebra.sepIdx_intro_pure_rhs_bupd
+  entailsRhsEq := `AtomSep.SepAlgebra.sepIdx_entails_rhs_eq
+  entailsBupdRhsEq := `AtomSep.SepAlgebra.sepIdx_entails_bupd_rhs_eq
+  finishResPlain := `AtomSep.SepAlgebra.sepIdx_finish_residual_plain
+  finishResBupd := `AtomSep.SepAlgebra.sepIdx_finish_residual_bupd
+}
+
+@[inline] def SepIdxOpsNames.mkComb (iops : SepIdxOpsNames) (nm : Name) : Expr :=
+  match iops.alg? with
+  | some algNm => mkApp (mkConst nm) (mkConst algNm)
+  | none => mkConst nm
+
 /-- Descriptor bundling the Lean constant names for an affine separation-logic proposition
     type so `sep_perm`, `sep_cancel`, `sep_frame`, `sep_frame!`, `sep_rw`, and `sep_apply`
     can dispatch automatically across multiple separation logics.
@@ -729,6 +789,7 @@ structure SepOpsNames where
   extraPtsToAliases : Array Name := #[]
   extraKnownHeads : Array Name := #[]
   useSpatialPlanner : Bool := false
+  idxOps? : Option SepIdxOpsNames := none
   deriving Inhabited, BEq
 
 @[inline] def SepOpsNames.mkComb (ops : SepOpsNames) (nm : Name) : Expr :=
@@ -871,6 +932,7 @@ def SepOpsNames.ofAlgebra
   sepTreeStepCarve2Plain? := some ``SepAlgebra.sepTree_step_carve_2_plain
   sepTreeStepCarve2Bupd? := some ``SepAlgebra.sepTree_step_carve_2_bupd
   reaches?, reachesMonoPre?, reachesBupdLeft?, execAt?, execAtBupdLeft?
+  idxOps? := some (SepIdxOpsNames.ofAlgebra algConst)
 }
 
 

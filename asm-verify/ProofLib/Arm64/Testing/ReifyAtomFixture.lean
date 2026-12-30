@@ -195,6 +195,34 @@ set_option maxRecDepth 20000 in
       _extLargeRelocsData_relocs_chunk_2
     ] }
 
+@[expose] def extLarge38076AtomId : AtomId := ⟨"ext_fixture_38k.o", 23⟩
+
+/-- Standalone 38,076-byte `include_bytes%`-style `cons16` chunk chain (matching large `.rodata`
+    tables with non-16-byte-aligned trailing bytes). -/
+@[expose] def extCert38076Bytes : List (BitVec 8) :=
+  fixture_bytes_chunked% 38076 53
+
+/-- 38,076-byte `ObjDataAtom` with an independent `include_bytes%`-style `cons16` chunk chain
+    sharing identical byte contents with `extCert38076Bytes`. -/
+@[expose] def extLarge38076DataAtom : ObjDataAtom :=
+  { id := extLarge38076AtomId
+    debugName := "ext_large_38076_table"
+    kind := .rodata
+    align := 8
+    size := 38076
+    bytes := fixture_bytes_chunked% 38076 53
+    relocs := [] }
+
+/-- 38,076-byte `ObjDataAtom` differing by 1 byte at the very end, for negative tests. -/
+@[expose] def extLarge38076MismatchAtom : ObjDataAtom :=
+  { id := extLarge38076AtomId
+    debugName := "ext_large_38076_table"
+    kind := .rodata
+    align := 8
+    size := 38076
+    bytes := fixture_bytes_chunked% 38076 54
+    relocs := [] }
+
 end AtomSep.Testing.ReifyAtomFixture
 
 end

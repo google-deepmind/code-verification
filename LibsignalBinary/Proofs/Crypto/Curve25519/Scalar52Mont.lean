@@ -16,6 +16,7 @@ public import LibsignalBinary.Proofs.Crypto.Curve25519.Field51Base
 
 import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
+import LibsignalBinary.Proofs.Common.FastSep
 import GeneratedLean.VDec.C25519V5Scalar52MontMulDecomp
 import GeneratedLean.VDec.C25519V5SubtleBlackBoxDecomp
 
@@ -51,19 +52,20 @@ open LibsignalBinary.Generated.Crypto (
   rNvMs2_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u646scalarNtB5_8Scalar5214montgomery_mulAtom
 )
 open ProofLib.V4 (Val W V4CallSpec evalBinOp evalAdc evalOvfPred)
-open ProofLib.Arm64.V4 (Arm64EnvCtx callConvToCallSig? readCallConvArgs)
+open ProofLib.Arm64.V4 (Arm64EnvCtx callConvToCallSig? readCallConvArgs arm64AtomBridge_abiLowerSoundTermNoTpidrWith)
 open ProofLib.Core.V5 (Mem2RegPlan checkMem2Reg inferEntryAbs initRegs)
 open ProofLib.Arm64.V5 (
   bufWitness_intro arm64WpPromotedBlock
   abiCallOk_of_funcIR_promoted_noKept_noTpidr fnSpecAt_of_funcIR_buf_noTpidr
 )
 open GeneratedLean.VDec.C25519V5Scalar52MontMulDecomp (
-  c25519Scalar52MontMul_cc c25519Scalar52MontMul_hints c25519Scalar52MontMul_l1
-  c25519Scalar52MontMul_l2 c25519Scalar52MontMul_lowerSoundWith
+  c25519Scalar52MontMul_cc c25519Scalar52MontMul_ccTable c25519Scalar52MontMul_hints
+  c25519Scalar52MontMul_l1 c25519Scalar52MontMul_atom_ok c25519Scalar52MontMul_no_tpidr
 )
 open GeneratedLean.VDec.C25519V5SubtleBlackBoxDecomp (
   c25519SubtleBlackBox_cc c25519SubtleBlackBox_l2 c25519SubtleBlackBox_lowerSound
 )
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 /-! ## 1. Public Specification -/
 
@@ -128,29 +130,52 @@ private theorem v5_mul_L2 {x : BitVec 64} (hx : x.toNat < 2 ^ 52) :
       (x.toNat * 0x0014def9) (2 ^ 52 * 0x0014def9) := by
   rw [P128, v5_pair128_mul]; exact ⟨rfl, Nat.mul_lt_mul_of_pos_right hx (by decide)⟩
 
+private theorem v5_adc_nat {P hi1 lo1 hi2 lo2 : Nat}
+    (hlo1 : lo1 < P) (hlo2 : lo2 < P) (h1P : 1 < P)
+    (hsum : hi1 * P + lo1 + (hi2 * P + lo2) < P * P) :
+    (if P ≤ lo1 + lo2 then ((hi1 + hi2) % P + 1 % P) % P else ((hi1 + hi2) % P + 0 % P) % P) * P +
+      (lo1 + lo2) % P =
+    (hi1 * P + lo1) + (hi2 * P + lo2) := by
+  by_cases hc : P ≤ lo1 + lo2
+  · simp only [hc, ↓reduceIte]
+    have hcarry : hi1 + hi2 + 1 < P := by
+      have hm : (hi1 + hi2 + 1) * P ≤ hi1 * P + lo1 + (hi2 * P + lo2) := by
+        rw [Nat.add_mul, Nat.add_mul, Nat.one_mul]; omega
+      exact Nat.lt_of_mul_lt_mul_right (Nat.lt_of_le_of_lt hm hsum)
+    rw [Nat.mod_eq_of_lt h1P, Nat.mod_eq_of_lt (by omega : hi1 + hi2 < P),
+      Nat.mod_eq_of_lt hcarry, Nat.mod_eq_sub_mod hc,
+      Nat.mod_eq_of_lt (by omega : lo1 + lo2 - P < P),
+      Nat.add_mul, Nat.add_mul, Nat.one_mul]
+    omega
+  · simp only [hc, ↓reduceIte]
+    have hcarry : hi1 + hi2 < P := by
+      have hm : (hi1 + hi2) * P ≤ hi1 * P + lo1 + (hi2 * P + lo2) := by
+        rw [Nat.add_mul]; omega
+      exact Nat.lt_of_mul_lt_mul_right (Nat.lt_of_le_of_lt hm hsum)
+    rw [Nat.zero_mod, Nat.add_zero, Nat.mod_eq_of_lt hcarry, Nat.mod_eq_of_lt hcarry,
+      Nat.mod_eq_of_lt (by omega : lo1 + lo2 < P), Nat.add_mul]
+    omega
+
 private theorem v5_adc {hi1 lo1 hi2 lo2 hi lo : BitVec 64} {A B M1 M2 : Nat}
     (h1 : P128 hi1 lo1 A M1) (h2 : P128 hi2 lo2 B M2)
     (hlo : lo1 + lo2 = lo) (hhi : evalAdc .w64 hi1 hi2 (evalOvfPred .addU .w64 lo1 lo2) = hi)
     (hm : M1 + M2 ≤ 2 ^ 128 := by decide) :
     P128 hi lo (A + B) (M1 + M2) := by
   subst hlo; subst hhi
-  have h1' : hi1.toNat * 2 ^ 64 + lo1.toNat = A := h1.1
-  have h2' : hi2.toNat * 2 ^ 64 + lo2.toNat = B := h2.1
-  have := h1.2; have := h2.2; have := lo1.isLt; have := lo2.isLt; have := hi1.isLt; have := hi2.isLt
-  refine ⟨?_, by omega⟩
+  have hAB : A + B < M1 + M2 := Nat.add_lt_add h1.2 h2.2
+  have hsum : hi1.toNat * 2 ^ 64 + lo1.toNat + (hi2.toNat * 2 ^ 64 + lo2.toNat) < 2 ^ 64 * 2 ^ 64 := by
+    rw [show hi1.toNat * 2 ^ 64 + lo1.toNat = A from h1.1,
+      show hi2.toNat * 2 ^ 64 + lo2.toNat = B from h2.1]
+    exact Nat.lt_of_lt_of_le hAB hm
+  refine ⟨?_, hAB⟩
+  rw [← h1.1, ← h2.1]
   dsimp only [pair128, evalAdc, evalOvfPred, W.bits]
+  have hres := v5_adc_nat lo1.isLt lo2.isLt (by decide) hsum
   by_cases hc : 2 ^ 64 ≤ lo1.toNat + lo2.toNat
-  · simp only [hc, decide_true, ↓reduceIte, BitVec.toNat_add, BitVec.toNat_ofNat]
-    rw [Nat.mod_eq_of_lt (by decide : 1 < 2 ^ 64), Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_sub_mod hc,
-      Nat.mod_eq_of_lt (Nat.sub_lt_left_of_lt_add hc (by omega)),
-      Nat.add_mul, Nat.add_mul, Nat.one_mul, Nat.add_assoc, Nat.add_sub_of_le hc, ← h1', ← h2']
-    simp only [Nat.add_assoc, Nat.add_left_comm, Nat.add_comm]
-  · simp only [hc, decide_false, Bool.false_eq_true, ↓reduceIte, BitVec.toNat_add, BitVec.toNat_ofNat]
-    rw [Nat.mod_eq_of_lt (by decide : 0 < 2 ^ 64), Nat.add_zero,
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-      Nat.mod_eq_of_lt (Nat.lt_of_not_ge hc), Nat.add_mul, ← h1', ← h2']
-    simp only [Nat.add_assoc, Nat.add_left_comm, Nat.add_comm]
+  · simp only [hc, decide_true, ↓reduceIte, BitVec.toNat_add, BitVec.toNat_ofNat] at hres ⊢
+    exact hres
+  · simp only [hc, decide_false, Bool.false_eq_true, ↓reduceIte, BitVec.toNat_add, BitVec.toNat_ofNat] at hres ⊢
+    exact hres
 
 private theorem v5_adc_cross {hi1 lo1 hi2 lo2 hi lo : BitVec 64} {A B M1 M2 : Nat}
     (h1 : P128 hi1 lo1 A M1) (h2 : P128 hi2 lo2 B M2)
@@ -296,71 +321,8 @@ private def montPlan : Mem2RegPlan :=
     entryAbs := [[], entryAbsOne 27 25 144#64, entryAbsOne 26 21 144#64,
                  entryAbsOne 30 25 144#64, entryAbsOne 15 12 144#64, []] }
 
-private def checkEntryAbsBlock (plan : Mem2RegPlan) (bid : Nat) (blk : ProofLib.V4.V4Block) : Bool :=
-  match ProofLib.Core.V5.termEdges blk.term with
-  | [] => true
-  | _ =>
-      let aenvEnd := ProofLib.Core.V5.runAbsOps plan.retArities
-        (ProofLib.Core.V5.entryAbsAt plan bid).reverse blk.ops
-      ProofLib.Core.V5.checkTermAbs plan aenvEnd blk.term
-
-private theorem checkMem2Reg_of_raiseFn (fn1 : ProofLib.V4.V4Fn) (plan : Mem2RegPlan)
-    (hValid : ProofLib.Core.V5.checkPlanValid fn1.allocas plan = true)
-    (hEntry : (ProofLib.Core.V5.entryAbsAt plan fn1.entry).all (ProofLib.Core.V5.AbsPtr.beq · .unknown) = true)
-    (hBlks : ∀ i (hi : i < fn1.blocks.length),
-      checkEntryAbsBlock plan i
-        (ProofLib.V4.L2.raiseBlock .erased ProofLib.V4.L2.L2Hints.default fn1.blocks[i]) = true) :
-    checkMem2Reg (ProofLib.V4.L2.raiseFn .erased fn1 ProofLib.V4.L2.L2Hints.default) plan = true := by
-  unfold checkMem2Reg ProofLib.Core.V5.checkEntryAbs
-  have ⟨_, hEnt, hAll⟩ := ProofLib.V4.L2.raiseFn_meta .erased fn1 ProofLib.V4.L2.L2Hints.default
-  have hBlkEq := ProofLib.V4.L2.raiseFn_blocks_eq_map .erased fn1 ProofLib.V4.L2.L2Hints.default (Or.inl rfl)
-  rw [hAll, hEnt, hBlkEq, hValid, Bool.true_and]
-  split
-  · rfl
-  · rw [hEntry, Bool.true_and, List.all_eq_true]
-    intro p hp
-    rw [List.mem_iff_getElem] at hp
-    rcases hp with ⟨i, hi, rfl⟩
-    have hlen : i < fn1.blocks.length := by simpa using hi
-    have hzi : ((fn1.blocks.map (ProofLib.V4.L2.raiseBlock .erased ProofLib.V4.L2.L2Hints.default)).zipIdx)[i] =
-        (ProofLib.V4.L2.raiseBlock .erased ProofLib.V4.L2.L2Hints.default fn1.blocks[i], i) := by
-      rw [List.getElem_zipIdx, List.getElem_map]
-      simp
-    rw [hzi]
-    have hBlk := hBlks i hlen
-    revert hBlk
-    generalize ProofLib.V4.L2.raiseBlock .erased ProofLib.V4.L2.L2Hints.default fn1.blocks[i] = blk
-    intro hBlk
-    exact hBlk
-
-private theorem montPlan_valid :
-    ProofLib.Core.V5.checkPlanValid c25519Scalar52MontMul_l1.allocas montPlan = true := by decide +kernel
-private theorem montPlan_entry :
-    (ProofLib.Core.V5.entryAbsAt montPlan c25519Scalar52MontMul_l1.entry).all
-      (ProofLib.Core.V5.AbsPtr.beq · .unknown) = true := by decide +kernel
-private theorem montPlan_blk0 :
-    checkEntryAbsBlock montPlan 0 (ProofLib.V4.L2.raiseBlock .erased {} c25519Scalar52MontMul_l1.blocks[0]) = true := by decide +kernel
-private theorem montPlan_blk1 :
-    checkEntryAbsBlock montPlan 1 (ProofLib.V4.L2.raiseBlock .erased {} c25519Scalar52MontMul_l1.blocks[1]) = true := by decide +kernel
-private theorem montPlan_blk2 :
-    checkEntryAbsBlock montPlan 2 (ProofLib.V4.L2.raiseBlock .erased {} c25519Scalar52MontMul_l1.blocks[2]) = true := by decide +kernel
-private theorem montPlan_blk3 :
-    checkEntryAbsBlock montPlan 3 (ProofLib.V4.L2.raiseBlock .erased {} c25519Scalar52MontMul_l1.blocks[3]) = true := by decide +kernel
-private theorem montPlan_blk4 :
-    checkEntryAbsBlock montPlan 4 (ProofLib.V4.L2.raiseBlock .erased {} c25519Scalar52MontMul_l1.blocks[4]) = true := by decide +kernel
-private theorem montPlan_blk5 :
-    checkEntryAbsBlock montPlan 5 (ProofLib.V4.L2.raiseBlock .erased {} c25519Scalar52MontMul_l1.blocks[5]) = true := by decide +kernel
-
-private theorem montPlan_ok : checkMem2Reg c25519Scalar52MontMul_l2 montPlan = true := by
-  refine checkMem2Reg_of_raiseFn c25519Scalar52MontMul_l1 montPlan montPlan_valid montPlan_entry ?_
-  intro i hi
-  match i, hi with
-  | 0, _ => exact montPlan_blk0
-  | 1, _ => exact montPlan_blk1
-  | 2, _ => exact montPlan_blk2
-  | 3, _ => exact montPlan_blk3
-  | 4, _ => exact montPlan_blk4
-  | 5, _ => exact montPlan_blk5
+private theorem montPlan_ok : checkMem2Reg c25519Scalar52MontMul_l1 montPlan = true := by
+  decide +kernel
 
 private theorem mont_ven_ok {pl : LinkPlacement}
     (hven : pl.veneerAt rNvMs2_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u646scalarNtB5_8Scalar5214montgomery_mulAtom.id 0x4a4 = none) :
@@ -434,7 +396,7 @@ private theorem mont_blk4_5_ok {onExit : ProcessOutcome → Prop}
       (ptsTo outPtr .full (scalar52Bytes out) ∗ F) ⊢ post []) :
     (ptsToUninit outPtr 40 ∗ F) ⊢
       arm64WpPromotedBlock envCtx { tlsBase := 0#64 } ab onExit
-        c25519Scalar52MontMul_l2 montPlan post post 4
+        c25519Scalar52MontMul_l1 montPlan post post 4
         [Val.int .w64 a.l4, Val.int .w64 u0, Val.int .w64 c6_lo, Val.int .w64 w4,
          Val.int .w64 q6lo, Val.int .w64 p7_lo, Val.int .w64 p7_hi, Val.int .w64 w3,
          Val.int .w64 b.l4, Val.int .w64 0x0014def9#64, Val.int .w64 0xdea2f79cd6581#64,
@@ -566,7 +528,7 @@ private theorem mont_blk3_ok {onExit : ProcessOutcome → Prop}
     {r0 r1 r2 r3 r4 r5 r6 r7 r9 r10 r11 : Option Val} :
     (ptsToUninit outPtr 40 ∗ F) ⊢
       arm64WpPromotedBlock envCtx { tlsBase := 0#64 } ab onExit
-        c25519Scalar52MontMul_l2 montPlan post post 3
+        c25519Scalar52MontMul_l1 montPlan post post 3
         [Val.int .w64 b.l1, Val.int .w64 (n2 * 1367801#64), Val.int .w64 (b.l4 * a.l0), Val.int .w64 n3,
          Val.int .w64 a.l4, Val.int .w64 1439961107955227#64, Val.int .w64 p6_lo,
          Val.int .w64 (evalBinOp .mulhU .w64 n3 3916664325105025#64), Val.int .w64 q3lo,
@@ -583,7 +545,7 @@ private theorem mont_blk3_ok {onExit : ProcessOutcome → Prop}
          some (.int .w64 outPtr)] := by
   have _ := montPlan_ok
   rcases ha with ⟨ha0, ha1, ha2, ha3, ha4⟩; rcases hb with ⟨hb0, hb1, hb2, hb3, hb4⟩
-  funcm_enter; funcm_pure 65
+  funcm_enter; funcm_pure 110
   generalize hq3hi : (c3s_hi >>> 52 : BitVec 64) = q3hi
   have ⟨e3, h_q3⟩ := v5_mont_div52 h_c3 hw3 hn3 hq3hi hq3lo h_c3s
   adc_m (p4_hi, p4_lo, h_p4) a.l3, b.l1, ha3, hb1 => c4a_hi c4a_lo h_c4a
@@ -669,7 +631,7 @@ private theorem mont_blk2_ok {onExit : ProcessOutcome → Prop}
     {r0 r1 r2 r5 : Option Val} :
     (ptsToUninit outPtr 40 ∗ F) ⊢
       arm64WpPromotedBlock envCtx { tlsBase := 0#64 } ab onExit
-        c25519Scalar52MontMul_l2 montPlan post post 2
+        c25519Scalar52MontMul_l1 montPlan post post 2
         [Val.int .w64 b.l1, Val.int .w64 (evalBinOp .mulhU .w64 n0 1367801#64),
          Val.int .w64 (evalBinOp .mulhU .w64 a.l2 b.l2), Val.int .w64 a.l4,
          Val.int .w64 1439961107955227#64, Val.int .w64 p6_lo, Val.int .w64 n1, Val.int .w64 p2_lo, Val.int .w64 b.l2,
@@ -727,8 +689,8 @@ private theorem mont_blk0_3_ok {onExit : ProcessOutcome → Prop}
         (ptsTo aPtr dqA (scalar52Bytes a) ∗ ptsTo bPtr dqB (scalar52Bytes b))) ⊢ post []) :
     (ptsToUninit outPtr 40 ∗ ptsTo aPtr dqA (scalar52Bytes a) ∗ ptsTo bPtr dqB (scalar52Bytes b)) ⊢
       arm64WpPromotedBlock envCtx { tlsBase := 0#64 } ab onExit
-        c25519Scalar52MontMul_l2 montPlan post post
-        c25519Scalar52MontMul_l2.entry
+        c25519Scalar52MontMul_l1 montPlan post post
+        c25519Scalar52MontMul_l1.entry
         [.int .w64 outPtr, .int .w64 aPtr, .int .w64 bPtr]
         (initRegs montPlan) := by
   have _ := montPlan_ok
@@ -774,8 +736,14 @@ theorem scalar52_montgomery_mul_atom_ok
   let ctx := CodeAtomLoaded rNvMs2_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u646scalarNtB5_8Scalar5214montgomery_mulAtom pl ∗
     CodeAtomLoaded rINvCs7kxhSvIOAtE_6subtle9black_boxhECsk1SDsd9Puwl_16curve25519_dalekAtom pl
   let envCtx : Arm64EnvCtx := ProofLib.Arm64.V5.Arm64EnvCtx.withCall (Arm64EnvCtx.empty (fun _ => 0#64)) 0 1 bbV4Spec
-  have hLowerWith := c25519Scalar52MontMul_lowerSoundWith onExit pl ctx envCtx 16 (fun _ => 16)
-    (AtomSep.sepConj_elim_left _ _) (Entails.trans (by sep_cancel) (mont_ven_ok hven)) (fun _ _ => Nat.le_refl 16)
+  have hLowerWith := arm64AtomBridge_abiLowerSoundTermNoTpidrWith onExit
+    rNvMs2_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u646scalarNtB5_8Scalar5214montgomery_mulAtom
+    pl ctx c25519Scalar52MontMul_ccTable c25519Scalar52MontMul_cc c25519Scalar52MontMul_hints
+    c25519Scalar52MontMul_l1 envCtx 16 (fun _ => 16)
+    rfl (fun _ h => h)
+    (AtomSep.sepConj_elim_left _ _) (Entails.trans (by sep_cancel) (mont_ven_ok hven))
+    c25519Scalar52MontMul_atom_ok c25519Scalar52MontMul_no_tpidr
+    (fun _ _ => Nat.le_refl 16)
     (fun desc calleeCc sig spec hMem hCc hSig hCall => by
       simp only [c25519Scalar52MontMul_hints, List.mem_singleton] at hMem; subst hMem
       rcases hCall with ⟨_, _, rfl⟩ | hEmpty
@@ -785,7 +753,7 @@ theorem scalar52_montgomery_mul_atom_ok
         change ctx ⊢ FnSpecAt onExit (pl.symAddr subtleBlackBoxU8Sym + BitVec.ofInt 64 0) (ProofLib.Arm64.V4.V4CallSpec.toCallSpec sig bbV4Spec)
         rw [hAdd0, hsym]
         have hCcEq : calleeCc = c25519SubtleBlackBox_cc := Option.some.inj (hCc.symm.trans (rfl :
-          GeneratedLean.VDec.C25519V5Scalar52MontMulDecomp.c25519Scalar52MontMul_ccTable.lookup 1 = some c25519SubtleBlackBox_cc))
+          c25519Scalar52MontMul_ccTable.lookup 1 = some c25519SubtleBlackBox_cc))
         subst hCcEq; exact bb_fnSpecAt (AtomSep.sepConj_elim_right _ _) hSig
       · exact False.elim hEmpty)
   have hBase := abiCallOk_of_funcIR_promoted_noKept_noTpidr montPlan_ok rfl hLowerWith.forget

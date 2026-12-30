@@ -19,7 +19,6 @@ public import LibsignalBinary.Proofs.Cli.MainExecStartup -- proof-setup: allow-p
 public import LibsignalBinary.Proofs.Cli.MainExecStartup1 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.LinkBudgets -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.LinkExtSpqrEnv -- proof-setup: allow-public-import
-import VerifiedLibraries.Mallocng.Proofs.MallocImplSlotted
 import LibsignalBinary.Proofs.Protocol.PoolAllocRatchet2a
 
 /-!
@@ -53,8 +52,7 @@ open VerifiedLibraries.Mallocng (MallocngPlacement MallocngExtPlacement Mallocng
   MallocngBlock callocAtom malloc_allzeropAtom malloc_replacedAtom malloc_size_classesAtom
   mallocNonOomSpec mallocAllzeropSpec malloc_allzerop_p_sym_ok_at
   mmapOpenHeapSepAt allocMetaStateSepAt mmapOpenHeapSepAt_to_heapPAt sepList
-  calloc_v4_driver calloc_after_malloc_either_v4 abi1ToV4Spec abi1ToV4Spec_post_other
-  fnSpecAt_abi1ToV4Spec memsetFlexV4Spec memsetFlexV4Spec_fnSpecAt mallocngHeapPAt_dup_tpidr)
+  calloc_v5_driver CallocAfterMalloc)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.RustStd (rustAllocZeroedSym rdlAllocSpec callocCustomSpec
   rust_alloc_zeroed_of_callocCustom_shim_ok rNvCs1njKG4L9aB3_7_rustc18_rdl_alloc_zeroedAtom)
@@ -110,36 +108,17 @@ theorem calloc_uninit_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome �
     Entails.trans hctx (by unfold MallocngCodeRodataCtx; sep_frame)
   let heapP := MallocngHeapPAt vg P γ pl
   let mAbi := mallocNonOomSpec heapP (MallocngBlock γ) physAvail slotsAvail 4880
-  let mSpec := abi1ToV4Spec mAbi
-  have hm_fn := fnSpecAt_abi1ToV4Spec (stackNeed := 4880) (Nat.le_refl _)
-    (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) hm_ok
-  let azCalls : ProofLib.V4.V4CallSpec SepProp → Prop := fun spec =>
-    ∃ (ptr : BitVec 64) (total : Nat),
-      spec = abi1ToV4Spec (mallocAllzeropSpec heapP (MallocngBlock γ) ptr total
-        (physAvail - mallocPhysCost total) (slotsAvail - mallocSlotsCost total))
-  refine calloc_v4_driver hcode_calloc hpl.sym_malloc_replaced hplExt.ndef_allzerop
+  refine calloc_v5_driver hcode_calloc hpl.sym_malloc_replaced hplExt.ndef_allzerop
     hplExt.ven_calloc_malloc hplExt.ven_calloc_memset1 hplExt.ven_calloc_allzerop hplExt.ven_calloc_memset2
     (callocUninitSpec heapP (MallocngBlock γ) physAvail slotsAvail 4928)
     (Nat.le_refl _)
-    (fun rb => by
-      dsimp only [callocUninitSpec, callocCustomSpec, heapP]
-      refine pure_sepConj_elim_left fun hp => ?_
-      refine Entails.trans (mallocngHeapPAt_dup_tpidr vg P γ pl physAvail slotsAvail)
-        (sepExists_mono fun tp => ?_)
-      exact sepConj_mono_right _ (pure_sepConj_intro_left hp Entails.rfl))
-    (fun rb rb1 rb2 hx => by dsimp only [callocUninitSpec, callocCustomSpec]; rw [hx]; exact Entails.rfl)
-    mSpec hm_fn (fun t => abi1ToV4Spec_post_other mAbi [.int .w64 t])
-    azCalls
-    (fun spec ⟨ptr, total, hspec⟩ => by
-      subst hspec
-      exact fnSpecAt_abi1ToV4Spec (stackNeed := 0) (Nat.le_refl _)
-        (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
-        (malloc_allzerop_p_sym_ok_at (vg := vg) (P := P) (γ := γ)
-          hpl hplExt hcode_allzerop hsc_ro ptr total _ _))
-    (fun spec => spec = memsetFlexV4Spec)
-    (fun spec hspec => by subst hspec; exact memsetFlexV4Spec_fnSpecAt hmemset)
+    (fun rb rb' => by dsimp only [callocUninitSpec, callocCustomSpec]; exact Entails.rfl)
+    mAbi (Nat.le_refl _)
+    (fun _ => by dsimp only [mAbi, mallocNonOomSpec]; exact Entails.rfl)
+    (fun _ _ => by dsimp only [mAbi, mallocNonOomSpec]; exact Entails.rfl)
+    hm_ok
     (fun rb0 => by
-      dsimp only [callocUninitSpec, callocCustomSpec, mSpec, abi1ToV4Spec, mAbi, mallocNonOomSpec]
+      dsimp only [callocUninitSpec, callocCustomSpec, mAbi, mallocNonOomSpec]
       refine pure_sepConj_elim_left fun ⟨h1, hmax, hpc, hsc⟩ => ?_
       have hlt64 : rb0.x0.toNat * rb0.x1.toNat < 2 ^ 64 := Nat.lt_of_le_of_lt hmax (by decide)
       have htn : (BitVec.ofNat 64 (rb0.x0.toNat * rb0.x1.toNat)).toNat = rb0.x0.toNat * rb0.x1.toNat := by
@@ -149,13 +128,13 @@ theorem calloc_uninit_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome �
       rw [htn]
       exact pure_sepConj_intro_left ⟨h1, hlt64⟩
         (pure_sepConj_intro_left ⟨h1, hmax, hpc, hsc⟩ Entails.rfl))
-    fun tp rb0 ab ptr h1 hlt64 => ?_
-  let total := rb0.x0.toNat * rb0.x1.toNat
+    fun x0 x1 ptr h1 hlt64 => ?_
+  let total := x0.toNat * x1.toNat
   let pa' := physAvail - mallocPhysCost total
   let sa' := slotsAvail - mallocSlotsCost total
   have htn : (BitVec.ofNat 64 total).toNat = total := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt64]
-  dsimp only [mSpec, abi1ToV4Spec, mAbi, mallocNonOomSpec]
+  dsimp only [mAbi, mallocNonOomSpec]
   rw [htn]
   refine pure_sepConj_elim_left fun ⟨hptr_nz, hptr_16, hptr_va, hptr_64⟩ => ?_
   refine pure_sepConj_intro_left hptr_nz ?_
@@ -171,8 +150,6 @@ theorem calloc_uninit_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome �
         P stQ pa' peQ sa' seQ⌝ ∗ _) ?_
   refine pure_sepConj_elim_left fun ⟨hinvQ, hcapQ, hPQ⟩ => ?_
   let azAbi := mallocAllzeropSpec heapP (MallocngBlock γ) ptr total pa' sa'
-  let azSpec := abi1ToV4Spec azAbi
-  have hAzCall : azCalls azSpec := ⟨ptr, total, rfl⟩
   let R_mid : SepProp :=
     MallocngBlock γ ptr total ∗ AtomSep.ghostNatMapAuth γ stQ.allocTable ∗
     sepList (fun aid => AtomSep.ghostNatMapFrag γ aid .full []) retiredIdsQ ∗
@@ -188,13 +165,17 @@ theorem calloc_uninit_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome �
   refine Entails.trans
     (Q := ptsToUninit ptr total ∗ ptsToU32 (pl.atomAddr malloc_replacedAtom.id) .full 0#32 ∗ R_mid)
     (by dsimp only [R_mid]; sep_perm) ?_
-  refine calloc_after_malloc_either_v4
-    (azSpec := azSpec) (F_az := emp) (R_out := R_out)
-    rfl (Or.inr (Or.inl ⟨rfl, rfl, hAzCall⟩)) (Or.inr (Or.inr ⟨rfl, rfl, rfl⟩))
-    h1 hlt64 hptr_nz hptr_64
+  refine CallocAfterMalloc.of_either
+    (azAbi := azAbi) (F_az := emp) (R_out := R_out)
+    rfl
+    (fun _ => by dsimp only [azAbi, mallocAllzeropSpec]; exact Entails.rfl)
+    (fun _ _ => by dsimp only [azAbi, mallocAllzeropSpec]; exact Entails.rfl)
+    (malloc_allzerop_p_sym_ok_at (vg := vg) (P := P) (γ := γ)
+      hpl hplExt hcode_allzerop hsc_ro ptr total pa' sa')
+    hmemset hptr_64
     (by
       rw [sepConj_emp]
-      dsimp only [azSpec, abi1ToV4Spec, azAbi, mallocAllzeropSpec, R_mid, heapP]
+      dsimp only [azAbi, mallocAllzeropSpec, R_mid, heapP]
       have hf := mmapOpenHeapSepAt_to_heapPAt (vg := vg) (Q := P) (γ := γ)
         (pl := pl) (retiredIds := retiredIdsQ) (sa := sa') (se := seQ) hinvQ hcapQ hPQ
       refine pure_sepConj_intro_left rfl
@@ -202,18 +183,15 @@ theorem calloc_uninit_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome �
       unfold mmapOpenHeapSepAt allocMetaStateSepAt; sep_frame)
     (fun rv => by
       rw [sepConj_emp]
-      dsimp only [azSpec, abi1ToV4Spec, azAbi, mallocAllzeropSpec, R_out]
+      dsimp only [azAbi, mallocAllzeropSpec, R_out]
       exact Entails.rfl)
-    (abi1ToV4Spec_post_other azAbi [.int .w64 ptr])
     (by
-      rw [emp_sepConj]
       dsimp only [callocUninitSpec, callocCustomSpec, R_out, total, pa', sa']
       have hu : ptsTo ptr .full (List.replicate total 0#8) ⊢ |==> ptsToUninit ptr total := by
         simpa [List.length_replicate] using ptsTo_uninit_of_full ptr (List.replicate total 0#8)
       refine Entails.trans (Entails.trans (sepConj_mono_left _ hu) (bupd_frame_r _ _)) (bupd_mono ?_)
       exact pure_sepConj_intro_left ⟨hptr_nz, hptr_16, hptr_va, hptr_64⟩ Entails.rfl)
     (by
-      rw [emp_sepConj]
       dsimp only [callocUninitSpec, callocCustomSpec, R_out, total, pa', sa']
       refine Entails.trans ?_ (bupd_intro _)
       exact pure_sepConj_intro_left ⟨hptr_nz, hptr_16, hptr_va, hptr_64⟩ Entails.rfl)

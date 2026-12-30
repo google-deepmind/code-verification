@@ -14,13 +14,12 @@ public import VerifiedLibraries.RustStd.Proofs.Pure.Float.Dec2FltModel
 public import VerifiedLibraries.RustStd.Proofs.Pure.Float.Dec2FltRne
 public import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltBase
 public import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltLemire
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import VerifiedLibraries.RustStd.Proofs.Pure.Float.Dec2FltTables
 import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltDecimal
 import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltParse
 import VerifiedLibraries.RustStd.Proofs.CcTable
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltV4
 import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltFromStrV4
 import VerifiedLibraries.RustStd.Proofs.Float.Dec2FltFromStrV4Ops
@@ -45,7 +44,7 @@ public section
 namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.RustStd.Pure.Float
 open VerifiedLibraries.RustStd.Pure.Float.Dec2Flt
 
@@ -315,22 +314,7 @@ theorem f64_from_str_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacem
   have hWithRo :
       AbiCallOk onExit (pl.atomAddr f64FromStrAtom.id) ctx
         (AbiSpec.withPersCtx roCtx (f64FromStrSpec outPtr strPtr dq lit)) := by
-    refine abiCallOk_of_regionLiftTerm_abiSpec_noTpidrWith (U := SepProp) (stSpec := shallowStateOfSep)
-      (rv := { entry := f64FromStr_l2.entry, bodyBlocks := [], exits := [] })
-      (pre := fun ab args w =>
-        args = [.int .w64 strPtr, .int .w64 (BitVec.ofNat 64 lit.bytes.length), .int .w64 outPtr] ∧
-        lit.Valid ∧
-        (pl.atomAddr pow10F64_346Atom.id).toNat + 184 ≤ 2 ^ 64 ∧
-        (pl.atomAddr intPow10_0Atom.id).toNat + 128 ≤ 2 ^ 64 ∧
-        w = ⟨memStateEmpty,
-          allocaRes f64FromStr_l2.allocas ab ∗
-          ptsToUninit outPtr 16 ∗ ptsTo strPtr dq lit.bytes ∗
-          ptsTo (pl.atomAddr pow10F64_346Atom.id) .discarded (pow10F64_346Atom.bytes.take 184) ∗
-          ptsTo (pl.atomAddr intPow10_0Atom.id) .discarded (intPow10_0Atom.bytes.take 128) ∗
-          ptsTo (pl.atomAddr oneE22Atom.id) .discarded oneE22Atom.bytes ∗
-          ptsTo (pl.atomAddr shiftTable32Atom.id) .discarded (shiftTable32Atom.bytes.take 19)⟩)
-      (exitPost := fun _ _ _ => False) (v4Spec := v4Spec)
-      (Nat.le_refl f64FromStrStackNeed) ?_ ?_ hLower ?_ ?_ rfl (fun _ _ _ _ h => h)
+    refine abiCallOk_of_v4_noTpidrWith (v4Spec := v4Spec) (Nat.le_refl f64FromStrStackNeed) ?_ ?_ hLower ?_
     · intro rb
       dsimp only [AbiSpec.withPersCtx, f64FromStrSpec, v4Spec]
       rw [readCallConvArgs_ccSret2]
@@ -349,10 +333,11 @@ theorem f64_from_str_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacem
     · intro _ _
       dsimp only [AbiSpec.withPersCtx, f64FromStrSpec, v4Spec]
       exact sepConj_elim_right _ _
-    · intro args ab _
+    · intro args ab hMod
       dsimp only [v4Spec, roCtx]
       rw [sepConj_assoc]
       refine pure_sepConj_elim_left fun ⟨hargs, hV⟩ => ?_
+      subst hargs
       have ⟨hR1, hEq1, hGe1, hSz1⟩ := pow10F64_meta
       have ⟨hR2, hEq2, hGe2, hSz2⟩ := intPow10_meta
       have ⟨hR3, hL3, hS3⟩ := oneE22_meta
@@ -378,24 +363,6 @@ theorem f64_from_str_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacem
       refine pure_sepConj_elim_left fun hVa2 => ?_
       refine pure_sepConj_elim_left fun _ => ?_
       refine pure_sepConj_elim_left fun _ => ?_
-      refine Entails.trans ?_
-        (sepExists_intro _ ⟨memStateEmpty,
-          allocaRes f64FromStr_l2.allocas ab ∗
-          ptsToUninit outPtr 16 ∗ ptsTo strPtr dq lit.bytes ∗
-          ptsTo (pl.atomAddr pow10F64_346Atom.id) .discarded (pow10F64_346Atom.bytes.take 184) ∗
-          ptsTo (pl.atomAddr intPow10_0Atom.id) .discarded (intPow10_0Atom.bytes.take 128) ∗
-          ptsTo (pl.atomAddr oneE22Atom.id) .discarded oneE22Atom.bytes ∗
-          ptsTo (pl.atomAddr shiftTable32Atom.id) .discarded (shiftTable32Atom.bytes.take 19)⟩)
-      refine pure_sepConj_intro_left ⟨hargs, hV, hVa1, hVa2, rfl⟩ ?_
-      rw [shallow_interpWorld_sep, memStateEmpty_interp, emp_sepConj]
-      exact Entails.refl _
-    · intro args ab w0 hMod ⟨hargs, hV, hVa1, hVa2, hw0⟩
-      subst hargs hw0
-      dsimp only [v4Spec]
-      refine regionLiftTerm_of_wpFnTerm_sep ?_
-      have ⟨_, _, hGe1, _⟩ := pow10F64_meta
-      have ⟨_, _, hGe2, _⟩ := intPow10_meta
-      have ⟨_, _, hGe4, _⟩ := shiftTable_meta
       rw [oneE22_bytes_eq]
       have hwp := f64FromStr_wp_ok envCtx { tlsBase := 0#64 } ab (fun out _ => onExit out)
         outPtr strPtr

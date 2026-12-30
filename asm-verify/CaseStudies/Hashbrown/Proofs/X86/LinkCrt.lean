@@ -9,24 +9,22 @@ limitations under the License.
 
 module
 
-public import CaseStudies.Hashbrown.Proofs.X86.LinkAlloc
 public import CaseStudies.Hashbrown.Proofs.X86.LinkIo
 public import CaseStudies.Hashbrown.Proofs.X86.Main
-public import VerifiedLibraries.MuslRustX86.Proofs.Spec
-public import VerifiedLibraries.MuslRustX86.Proofs.SysconfStdio
+public import VerifiedLibraries.MuslRustX86.Proofs.Syscall
 public import VerifiedLibraries.MuslRustX86.Proofs.Sigaction
 public import VerifiedLibraries.MuslRustX86.Proofs.Signals
 public import VerifiedLibraries.MuslRustX86.Proofs.IoOracles
-public import VerifiedLibraries.MuslRustX86.Proofs.VmOps
-public import VerifiedLibraries.MallocngX86.Proofs.Turnkey
-public import VerifiedLibraries.RustStdX86.Proofs.LangStart
 public import VerifiedLibraries.RustStdX86.Proofs.MakeHandler
-public import VerifiedLibraries.RustStdX86.Proofs.DropHandler
-public import VerifiedLibraries.RustStdX86.Proofs.LangStartDeps
 
 import ProofLib.X86.Sep.Tactics
+import VerifiedLibraries.MallocngX86.Proofs.Turnkey
+import VerifiedLibraries.MuslRustX86.Proofs.SysconfStdio
 import VerifiedLibraries.MuslRustX86.Proofs.RustIoGlue
 import VerifiedLibraries.MuslRustX86.Proofs.RustCrtGlue
+import VerifiedLibraries.RustStdX86.Proofs.LangStart
+import VerifiedLibraries.RustStdX86.Proofs.DropHandler
+import VerifiedLibraries.RustStdX86.Proofs.LangStartDeps
 
 /-!
 # Whole-Binary x86-64 `main` / `std::rt::lang_start_internal` Linking (`CaseStudies.Hashbrown.Proofs.X86.LinkCrt`)
@@ -40,7 +38,6 @@ Composes `CaseStudies.Hashbrown.X86.main_fnSpecAt`, `VerifiedLibraries.RustStdX8
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 4000
 
 namespace CaseStudies.Hashbrown.X86
 
@@ -275,6 +272,12 @@ public structure HashbrownCrtEnv (onExit : ProcessOutcome → Prop) (oom : X86.S
   X86.ptsTo (pl.atomAddr malloc_lockAtomId) .full (List.replicate 4 0#8) ∗
   MuslSigactionGlobals pl
 
+private theorem le_sub_of_add4_le {a b c d e : Nat} (h : a + b + c + d ≤ e) :
+    b + c + d ≤ e - a := by omega
+
+private theorem le_of_add4_left {a b c d e : Nat} (h : a + b + c + d ≤ e) :
+    a ≤ e := by omega
+
 private theorem mallocng_auxvLookup_mem {k : BitVec 64} {pairs : List (BitVec 64 × BitVec 64)}
     {v : BitVec 64} (h : VerifiedLibraries.MallocngX86.auxvLookup k pairs = some v) :
     (k, v) ∈ pairs := by
@@ -383,13 +386,14 @@ public theorem hashbrownCli_c_main_fnSpecAt
       Pure.hashbrownStdinPhysBound stdinBs.length +
       (VerifiedLibraries.Mallocng.Pure.HASHBROWN_POOL_OVERHEAD +
        Pure.hashbrownNetBudget stdinBs.length) ≤ physInit := by
-    have h2 := hPhysB.2; omega
+    rw [Nat.add_assoc]
+    exact hPhysB.2
   let slotsInit : Nat := X86.x86VaInitSupply .gib64 - 2
   have hSlotsGeNeed :
-      VerifiedLibraries.Mallocng.Pure.mallocSlotsCost 8192 + 800 + 1000 ≤ slotsInit := by
-    have hS := hb_slots_budget_bounds; dsimp only [slotsInit]; omega
-  have hSlotsGe2 : 2 ≤ X86.x86VaInitSupply .gib64 := by
-    have hS := hb_slots_budget_bounds; omega
+      VerifiedLibraries.Mallocng.Pure.mallocSlotsCost 8192 + 800 + 1000 ≤ slotsInit :=
+    le_sub_of_add4_le hb_slots_budget_bounds
+  have hSlotsGe2 : 2 ≤ X86.x86VaInitSupply .gib64 :=
+    le_of_add4_left hb_slots_budget_bounds
   -- 2. Turnkey allocator deps + context entailment
   let td := mkCoreTurnkeyDeps (onExit := onExit) (oom := oom) (onFault := onFault)
     (vg := .gib64) (pl := pl) (tp := tp)
@@ -481,6 +485,7 @@ public theorem hashbrownCli_c_main_fnSpecAt
     X86.sigAltStackOwn { sp := mainAltFin, size := ssSize, ssFlags := 0#32 } ∗
     X86.protNoneRange mmapPtr 4096 ∗
     X86.ptsToUninit mainAltFin (allocSz - 4096) ∗
+    X86.mappedPageRange (mmapPtr.toNat / AsmCore.PAGE_SIZE) (allocSz / AsmCore.PAGE_SIZE) ∗
     X86.vmaTokenAt .gib64 mmapPtr allocSz
   let P0 : X86.SepProp :=
     X86.stdinOwn stdinBs ∗ X86.stdoutOwn [] ∗ X86.stderrOwn [] ∗
@@ -532,6 +537,7 @@ public theorem hashbrownCli_c_main_fnSpecAt
      mmapPtr.toNat + allocSz ≤ X86_USER_VA_LIMIT.toNat⌝ ∗
     X86.protNoneRange mmapPtr 4096 ∗
     X86.ptsToUninit mainAltFin (allocSz - 4096) ∗
+    X86.mappedPageRange (mmapPtr.toNat / AsmCore.PAGE_SIZE) (allocSz / AsmCore.PAGE_SIZE) ∗
     X86.vmaTokenAt .gib64 mmapPtr allocSz ∗
     VerifiedLibraries.MuslRustX86.ErrnoOwn tp ∗
     X86.ptsToU64 mainSlot .full (pl.atomAddr rustMainAtom.id) ∗
@@ -662,6 +668,7 @@ public theorem hashbrownCli_c_main_fnSpecAt
         ⌜AsmCore.MMAP_MIN_ADDR ≤ mmapPtr.toNat ∧ mmapPtr.toNat % AsmCore.PAGE_SIZE = 0 ∧
          mmapPtr.toNat + allocSz ≤ X86_USER_VA_LIMIT.toNat⌝ ∗
         X86.ptsToUninit mmapPtr allocSz ∗ X86.anonRange mmapPtr allocSz ∗
+        X86.mappedPageRange (mmapPtr.toNat / AsmCore.PAGE_SIZE) (allocSz / AsmCore.PAGE_SIZE) ∗
         X86.vmaTokenAt .gib64 mmapPtr allocSz ∗
         X86.sigAltStackOwn {} ∗ VerifiedLibraries.MuslRustX86.ErrnoOwn tp ∗ MHFrame
       let MP4 (mmapPtr : BitVec 64) : X86.SepProp :=
@@ -669,7 +676,7 @@ public theorem hashbrownCli_c_main_fnSpecAt
          mmapPtr.toNat + allocSz ≤ X86_USER_VA_LIMIT.toNat⌝ ∗
         X86.protNoneRange mmapPtr 4096 ∗
         X86.ptsToUninit (mmapPtr + 4096#64) (allocSz - 4096) ∗
-        X86.anonRange mmapPtr allocSz ∗ X86.vmaTokenAt .gib64 mmapPtr allocSz ∗
+        X86.anonRange mmapPtr allocSz ∗ X86.mappedPageRange (mmapPtr.toNat / AsmCore.PAGE_SIZE) (allocSz / AsmCore.PAGE_SIZE) ∗ X86.vmaTokenAt .gib64 mmapPtr allocSz ∗
         X86.sigAltStackOwn {} ∗ VerifiedLibraries.MuslRustX86.ErrnoOwn tp ∗ MHFrame
       let MQ (mmapPtr : BitVec 64) : X86.SepProp :=
         ⌜AsmCore.MMAP_MIN_ADDR ≤ mmapPtr.toNat ∧ mmapPtr.toNat % AsmCore.PAGE_SIZE = 0 ∧
@@ -677,7 +684,7 @@ public theorem hashbrownCli_c_main_fnSpecAt
         X86.sigAltStackOwn { sp := mmapPtr + 4096#64, size := ssSize, ssFlags := 0#32 } ∗
         X86.protNoneRange mmapPtr 4096 ∗
         X86.ptsToUninit (mmapPtr + 4096#64) (allocSz - 4096) ∗
-        X86.anonRange mmapPtr allocSz ∗ X86.vmaTokenAt .gib64 mmapPtr allocSz ∗
+        X86.anonRange mmapPtr allocSz ∗ X86.mappedPageRange (mmapPtr.toNat / AsmCore.PAGE_SIZE) (allocSz / AsmCore.PAGE_SIZE) ∗ X86.vmaTokenAt .gib64 mmapPtr allocSz ∗
         VerifiedLibraries.MuslRustX86.ErrnoOwn tp ∗ MHFrame
       have hMh := makeHandler_install_fnSpecAt (runCfg := cfg) (tls := some tp) (pl := pl) (ctx := ctx)
         .full .full oldBs minSigStkSz totalLen 4096#64 ssSize
@@ -726,7 +733,7 @@ public theorem hashbrownCli_c_main_fnSpecAt
           have hMp := VerifiedLibraries.MuslRustX86.mprotect_guard_page_fnSpecAt
             (onExit := onExit) (oom := oom) (onFault := onFault)
             env.hVmPl env.hVmCode tp mmapPtr allocSz hAllocLo hAllocLt
-            (X86.anonRange mmapPtr allocSz ∗ X86.vmaTokenAt .gib64 mmapPtr allocSz ∗
+            (X86.anonRange mmapPtr allocSz ∗ X86.mappedPageRange (mmapPtr.toNat / AsmCore.PAGE_SIZE) (allocSz / AsmCore.PAGE_SIZE) ∗ X86.vmaTokenAt .gib64 mmapPtr allocSz ∗
              X86.sigAltStackOwn {} ∗ VerifiedLibraries.MuslRustX86.ErrnoOwn tp ∗ MHFrame)
             64 (by decide)
           refine FnSpec.weaken (Nat.le_refl 64) (fun args => ?_) (fun _ rets => ?_) hMp
@@ -745,7 +752,7 @@ public theorem hashbrownCli_c_main_fnSpecAt
               mmapPtr.toNat + allocSz ≤ X86_USER_VA_LIMIT.toNat⌝ ∗
              X86.protNoneRange mmapPtr 4096 ∗
              X86.ptsToUninit (mmapPtr + 4096#64) (allocSz - 4096) ∗
-             X86.anonRange mmapPtr allocSz ∗ X86.vmaTokenAt .gib64 mmapPtr allocSz ∗
+             X86.anonRange mmapPtr allocSz ∗ X86.mappedPageRange (mmapPtr.toNat / AsmCore.PAGE_SIZE) (allocSz / AsmCore.PAGE_SIZE) ∗ X86.vmaTokenAt .gib64 mmapPtr allocSz ∗
              VerifiedLibraries.MuslRustX86.ErrnoOwn tp ∗ MHFrame)
             64 (by decide)
           refine FnSpec.weaken (Nat.le_refl 64) (fun args => ?_) (fun _ rets => ?_) hSet
@@ -1031,6 +1038,7 @@ public theorem hashbrownCli_c_main_fnSpecAt
             (mainAltFin - 4096#64).toNat % AsmCore.PAGE_SIZE = 0 ∧
             (mainAltFin - 4096#64).toNat + allocSz ≤ X86_USER_VA_LIMIT.toNat⌝ ∗
            X86.protNoneRange (mainAltFin - 4096#64) 4096 ∗
+           X86.mappedPageRange ((mainAltFin - 4096#64).toNat / AsmCore.PAGE_SIZE) (allocSz / AsmCore.PAGE_SIZE) ∗
            X86.vmaTokenAt .gib64 (mainAltFin - 4096#64) allocSz ∗
            VerifiedLibraries.MuslRustX86.ErrnoOwn tp ∗
            X86.ptsToU64 mainSlot .full (pl.atomAddr rustMainAtom.id) ∗

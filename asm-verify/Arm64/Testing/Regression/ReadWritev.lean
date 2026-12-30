@@ -62,7 +62,7 @@ def s0 : State :=
      { start := rvec, perm := .rw,
        bytes := iovecBytes rbuf 3#64 ++ iovecBytes (rbuf + 8#64) 4#64 },
      { start := negVec, perm := .rw, bytes := iovecBytes bufA 0x8000000000000000#64 }]
-  let fs0 := ({ stdin := [0x01#8, 0x02#8, 0x03#8, 0x04#8, 0x05#8] } : FsState)
+  let fs0 := ({} : FsState).setStdin [0x01#8, 0x02#8, 0x03#8, 0x04#8, 0x05#8]
     |>.setEntry ["sub"] (some .dir)
     |>.setFile "out.bin" (some (.file []))
     |>.setFile "in.bin" (some (.file ((List.range 9).map fun i => BitVec.ofNat 8 (0x11 + i))))
@@ -162,7 +162,7 @@ def checkRwvErrors : Bool :=
   wvDir.status == .Running && wvDir.readReg64 .x0 == -EBADF &&
   rvDirLfs.status == .Running && rvDirLfs.readReg64 .x0 == -EINVAL &&
   wvTrunc.status == .Running && wvTrunc.readReg64 .x0 == 11#64 &&
-  isExceptionStatus wvStdin.status
+  wvStdin.status == .Running && wvStdin.readReg64 .x0 == -EBADF
 
 theorem rwv_errors_ok : checkRwvErrors = true := by
   decide +kernel

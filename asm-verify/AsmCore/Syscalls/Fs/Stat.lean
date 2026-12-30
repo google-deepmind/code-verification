@@ -40,19 +40,6 @@ def encodeGenericStat (ino : InodeId) (inode : FsInode) (nlink : Nat) : List (Bi
   leBytes64 (BitVec.ofNat 64 sz) ++ leBytes32 4096#32 ++ leBytes32 0#32 ++ leBytes64 blks ++
   List.replicate 56 0#8
 
-/-- Serialize a 128-byte little-endian `asm-generic` Linux `struct stat` for non-regular
-    standard streams (`StdioKind.pipe`: `S_IFIFO | 0600 = 0x1180`; `StdioKind.tty`:
-    `S_IFCHR | 0620 = 0x2190`). -/
-def encodeGenericStdioStat (k : StdioKind) : List (BitVec 8) :=
-  let mode : BitVec 32 := match k with
-    | .pipe    => 0x1180#32
-    | .tty     => 0x2190#32
-    | .regFile => 0x81a4#32
-  leBytes64 0#64 ++ leBytes64 1#64 ++ leBytes32 mode ++ leBytes32 1#32 ++
-  leBytes32 0#32 ++ leBytes32 0#32 ++ leBytes64 0#64 ++ leBytes64 0#64 ++
-  leBytes64 0#64 ++ leBytes32 4096#32 ++ leBytes32 0#32 ++ leBytes64 0#64 ++
-  List.replicate 56 0#8
-
 /-- Mode (`S_IFCHR | 0o666 = 0x21b6`) and device ID (`makedev(1, 9) = 0x109`) for `/dev/urandom`
     (`drivers/char/mem.c`, `drivers/char/random.c`). -/
 def DEV_URANDOM_MODE : BitVec 32 := 0x21b6#32
@@ -61,7 +48,7 @@ def DEV_URANDOM_RDEV : BitVec 64 := 0x109#64
 /-- Serialize a 128-byte little-endian `asm-generic` Linux `struct stat` for a character device
     (`include/uapi/asm-generic/stat.h:24`, `fs/stat.c:405` `cp_new_stat`) with `st_mode = mode`
     and `st_rdev = rdev` (`st_nlink = 1`, `st_size = 0`, `st_blksize = 4096`; synthetic `st_dev = 0`,
-    `st_ino = 1`, and zero timestamps matching `encodeGenericStat` / `encodeGenericStdioStat`). -/
+    `st_ino = 1`, and zero timestamps matching `encodeGenericStat`). -/
 def encodeGenericDevStat (mode : BitVec 32) (rdev : BitVec 64) : List (BitVec 8) :=
   leBytes64 0#64 ++ leBytes64 1#64 ++ leBytes32 mode ++ leBytes32 1#32 ++
   leBytes32 0#32 ++ leBytes32 0#32 ++ leBytes64 rdev ++ leBytes64 0#64 ++
@@ -73,6 +60,17 @@ def encodeGenericDevStat (mode : BitVec 32) (rdev : BitVec 64) : List (BitVec 8)
     returning `-EBADF` on closed fds and raising `.Exception` on unmodeled descriptors. -/
 def execFstat (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : LinuxOsState) : SyscallResult :=
   let statbuf := args.a1
+  let vaLim := abi.userVaLimit.toNat
+  let writeStat (statBytes : List (BitVec 8)) : SyscallResult :=
+    if !decide (statbuf.toNat + statBytes.length ≤ vaLim) then
+      SyscallResult.retVal mem os EFAULT_RET
+    else if !mem.canWrite statbuf statBytes.length then
+      if mem.canWrite statbuf 1 then
+        SyscallResult.trap mem os "unmodeled fstat partial-fault statbuf"
+      else
+        SyscallResult.retVal mem os EFAULT_RET
+    else
+      SyscallResult.retVal (mem.writeBytes statbuf statBytes) os 0#64
   match os.fs.lookupFd (args.a0.truncate 32) with
   | .errno err => SyscallResult.retVal mem os (-err)
   | .trap msg  => SyscallResult.trap mem os msg
@@ -80,15 +78,11 @@ def execFstat (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : Linux
     if desc.kind == .stdio then
       let statBytes := match os.fs.stdioKindOf fd desc with
         | .regFile => abi.encodeStat rootInodeId (FsInode.ofFsEntry (.file os.fs.allStdin)) 1
-        | k        => encodeGenericStdioStat k
-      if !mem.canWrite statbuf statBytes.length then
-        SyscallResult.retVal mem os EFAULT_RET
-      else SyscallResult.retVal (mem.writeBytes statbuf statBytes) os 0#64
+        | .pipe    => abi.encodeDevStat 0x1180#32 0#64
+        | .tty     => abi.encodeDevStat 0x2190#32 0#64
+      writeStat statBytes
     else if desc.kind == .devUrandom then
-      let statBytes := abi.encodeDevStat DEV_URANDOM_MODE DEV_URANDOM_RDEV
-      if !mem.canWrite statbuf statBytes.length then
-        SyscallResult.retVal mem os EFAULT_RET
-      else SyscallResult.retVal (mem.writeBytes statbuf statBytes) os 0#64
+      writeStat (abi.encodeDevStat DEV_URANDOM_MODE DEV_URANDOM_RDEV)
     else if !(desc.kind == .localFile || desc.kind == .localDir ||
               desc.kind == .memfd || desc.kind == .oPath) then
       SyscallResult.trap mem os "unmodeled non-file fd"
@@ -96,10 +90,7 @@ def execFstat (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : Linux
       let inode := match os.fs.tree.inodes desc.ino with
         | some i => i
         | none   => if desc.kind == .localDir then FsInode.ofFsEntry .dir else FsInode.ofFsEntry (.file [])
-      let statBytes := abi.encodeStat desc.ino inode (os.fs.tree.linkCount desc.ino)
-      if !mem.canWrite statbuf statBytes.length then
-        SyscallResult.retVal mem os EFAULT_RET
-      else SyscallResult.retVal (mem.writeBytes statbuf statBytes) os 0#64
+      writeStat (abi.encodeStat desc.ino inode (os.fs.tree.linkCount desc.ino))
 
 /-- Linux `STATX_BASIC_STATS` mask (`0x07ff`, `include/uapi/linux/stat.h:214`). -/
 def STATX_BASIC_STATS : BitVec 32 := 0x07ff#32
@@ -259,14 +250,14 @@ def execFchmod (_abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : Lin
         if inode.content.kind == .symlink then
           SyscallResult.retVal mem os (-EOPNOTSUPP)
         else
-          let fs' := { os.fs with tree := os.fs.tree.updateInode desc.ino fun i => { i with mode := newMode } }
+          let fs' := os.fs.setTree (os.fs.tree.updateInode desc.ino fun i => { i with mode := newMode })
           SyscallResult.retVal mem (os.setFs fs') 0#64
       | none =>
-        let fs' := { os.fs with tree := os.fs.tree.updateInode desc.ino fun i => { i with mode := newMode } }
+        let fs' := os.fs.setTree (os.fs.tree.updateInode desc.ino fun i => { i with mode := newMode })
         SyscallResult.retVal mem (os.setFs fs') 0#64
     | .oPath =>
       SyscallResult.retVal mem os (-EBADF)
-    | .stdio | .socket _ | .devUrandom | .custom _ =>
+    | .stdio | .socket _ | .devUrandom | .eventfd _ | .epoll _ | .pipeEnd _ _ | .custom _ =>
       SyscallResult.trap mem os "unmodeled non-file fd"
 
 /-- Execute `fchmodat(dfd, pathname, mode)` (`fs/open.c:747` `SYSCALL_DEFINE3(fchmodat)` ->
@@ -295,7 +286,69 @@ def execFchmodat (_abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : L
         if inode.content.kind == .symlink then
           SyscallResult.retVal mem os (-EOPNOTSUPP)
         else
-          let fs' := { os.fs with tree := os.fs.tree.updateInode targetIno fun i => { i with mode := newMode } }
+          let fs' := os.fs.setTree (os.fs.tree.updateInode targetIno fun i => { i with mode := newMode })
           SyscallResult.retVal mem (os.setFs fs') 0#64
+
+/-- `newfstatat(dfd, pathname, statbuf, flags)` (`fs/stat.c:488` `SYSCALL_DEFINE4(newfstatat)` ->
+    `vfs_fstatat` -> `cp_new_stat`): supports `AT_FDCWD` / open-directory `dfd`,
+    `AT_SYMLINK_NOFOLLOW`, and `AT_EMPTY_PATH` on open descriptors, serializing via
+    `abi.encodeStat`. Unmodeled flag bits fail closed (`[INTENTIONAL_SCOPE]`). -/
+def execNewfstatat (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : LinuxOsState) : SyscallResult :=
+  let dfd     := args.a0.truncate 32
+  let pathPtr := args.a1
+  let statbuf := args.a2
+  let flags   := args.a3.truncate 32
+  let knownMask := AT_SYMLINK_NOFOLLOW_W32 ||| AT_EMPTY_PATH_W32
+  let vaLim := abi.userVaLimit.toNat
+  if (flags &&& (~~~knownMask)) != 0#32 then
+    SyscallResult.trap mem os "unmodeled newfstatat flags"
+  else
+    let allowEmpty := (flags &&& AT_EMPTY_PATH_W32) != 0#32
+    let followLast := (flags &&& AT_SYMLINK_NOFOLLOW_W32) == 0#32
+    -- Linux `vfs_fstatat` (`fs/stat.c:365-374`) uses `filename_maybe_null`, permitting
+    -- `pathname == NULL` when `AT_EMPTY_PATH` is set.
+    let pathRes :=
+      if pathPtr == 0#64 && allowEmpty then .ok ""
+      else readCString mem pathPtr
+    match pathRes with
+    | .trap msg  => SyscallResult.trap mem os msg
+    | .errno err => SyscallResult.retVal mem os (-err)
+    | .ok rawPath =>
+      if rawPath.isEmpty && allowEmpty && !dfd.slt 0#32 then
+        execFstat abi { args with a0 := args.a0, a1 := statbuf } mem os
+      else
+        match resolveAtPath os.fs dfd rawPath (followLast := followLast) (allowEmpty := allowEmpty) with
+        | .trap msg  => SyscallResult.trap mem os msg
+        | .errno err => SyscallResult.retVal mem os (-err)
+        | .ok (_, _, none) => SyscallResult.retVal mem os (-ENOENT)
+        | .ok (_, _, some targetIno) =>
+          match os.fs.tree.inodes targetIno with
+          | none => SyscallResult.retVal mem os (-ENOENT)
+          | some inode =>
+            let statBytes := abi.encodeStat targetIno inode (os.fs.tree.linkCount targetIno)
+            if !decide (statbuf.toNat + statBytes.length ≤ vaLim) then
+              SyscallResult.retVal mem os EFAULT_RET
+            else if !mem.canWrite statbuf statBytes.length then
+              if mem.canWrite statbuf 1 then
+                SyscallResult.trap mem os "unmodeled newfstatat partial-fault statbuf"
+              else
+                SyscallResult.retVal mem os EFAULT_RET
+            else
+              SyscallResult.retVal (mem.writeBytes statbuf statBytes) os 0#64
+
+/-- Legacy `stat(pathname, statbuf)` (`fs/stat.c:455`) forwarded to
+    `newfstatat(AT_FDCWD, pathname, statbuf, 0)`. -/
+def execStat (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : LinuxOsState) : SyscallResult :=
+  execNewfstatat abi
+    { a0 := AT_FDCWD_W32.signExtend 64, a1 := args.a0, a2 := args.a1, a3 := 0#64, sp := args.sp }
+    mem os
+
+/-- Legacy `lstat(pathname, statbuf)` (`fs/stat.c:469`) forwarded to
+    `newfstatat(AT_FDCWD, pathname, statbuf, AT_SYMLINK_NOFOLLOW)`. -/
+def execLstat (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : LinuxOsState) : SyscallResult :=
+  execNewfstatat abi
+    { a0 := AT_FDCWD_W32.signExtend 64, a1 := args.a0, a2 := args.a1,
+      a3 := AT_SYMLINK_NOFOLLOW_W32.zeroExtend 64, sp := args.sp }
+    mem os
 
 end AsmCore

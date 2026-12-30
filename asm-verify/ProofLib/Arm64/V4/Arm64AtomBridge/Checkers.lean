@@ -20,8 +20,8 @@ public import ProofLib.Arm64.Core.ObjUnit
 public import ProofLib.Arm64.BV.FastDecodeWord
 public import ProofLib.Arm64.V4.Arm64FastState
 public import ProofLib.Arm64.V4.Arm64FastHelpers
-public import ProofLib.Arm64.V4.Arm64FastRules
-public import ProofLib.Arm64.V4.Arm64FastRulesMem
+public import ProofLib.Arm64.V4.Arm64FastRulesDefs
+public import ProofLib.Arm64.V4.Arm64FastRulesMemDefs
 
 import ProofLib.Arm64.BV.Decode
 import ProofLib.Core.V4.L1.Prologue
@@ -2360,8 +2360,10 @@ theorem matchGotLdrOps?_eq_some {ops opsRest : List Op} {pageSym targetSym : Sym
     store-exclusive `checkArm64StxrInsn`, untracked-destination `MOVK`, or SP-based
     flag-setting `SUBS`/`ADDS`). -/
 @[expose] def checkArm64AtomNoRelocStep (cc : CallConv Arm64Loc) (localBaseOff? : Option Int)
-    (insn : Instr) (st : Arm64StepState) (freeSlots : List Int) (remOps : List Op) :
+    (insn : Instr) (st : Arm64StepState) (freeSlots : List Int) (remOps : List Op)
+    (reqCpu : _root_.Arm64.CpuProfile := .baseline) :
     Option (Arm64StepState × List Int × List Op) :=
+  if !AtomSep.instrSupportedBy reqCpu insn then none else
   -- 1. Prologue 64-bit STP spill (0 IR ops)
   match checkArm64PrologueStpSpill cc insn st with
   | some (eaOff, st') =>
@@ -2403,7 +2405,6 @@ theorem matchGotLdrOps?_eq_some {ops opsRest : List Op} {pageSym targetSym : Sym
   | none =>
   -- 3. Standard PC-irrelevant AArch64 instruction via `findArm64InsnSplit`,
   --    falling back to `findArm64MemExtInsnSplit` (64-bit LDP/STP & SP-relative alloca)
-  --    and `findArm64StxrInsnSplit` (32/64-bit STXR/STLXR)
   if insnPcIrrel insn then
     match findArm64InsnSplit .erased cc 0#64 insn st remOps with
     | some (st', _ops1, ops2) => some (st', freeSlots, ops2)
@@ -2411,23 +2412,21 @@ theorem matchGotLdrOps?_eq_some {ops opsRest : List Op} {pageSym targetSym : Sym
         match findArm64MemExtInsnSplit cc localBaseOff? insn st remOps with
         | some (st', _ops1, ops2) => some (st', freeSlots, ops2)
         | none =>
-            match findArm64StxrInsnSplit cc insn st remOps with
-            | some (st', _ops1, ops2) => some (st', freeSlots, ops2)
+            match checkArm64AtomMovkUndef cc insn st remOps with
+            | some (st', ops2) => some (st', freeSlots, ops2)
             | none =>
-                match checkArm64AtomMovkUndef cc insn st remOps with
+                match localBaseOff?.bind fun localBaseOff =>
+                    checkArm64AtomSpFlagsStep cc localBaseOff insn st remOps with
                 | some (st', ops2) => some (st', freeSlots, ops2)
-                | none =>
-                    match localBaseOff?.bind fun localBaseOff =>
-                        checkArm64AtomSpFlagsStep cc localBaseOff insn st remOps with
-                    | some (st', ops2) => some (st', freeSlots, ops2)
-                    | none => none
+                | none => none
   else none
 
 /-- Fast single-dispatch equivalent of `checkArm64AtomNoRelocStep` using `findArm64InsnSplitFast`.
     Dispatches once on `insn` so common instructions bypass all prologue/epilogue/SVC/mem-ext/
     STXR/MOVK matchers and `insnPcIrrel`, delegating directly to `findArm64InsnSplitFast`. -/
 @[expose] def checkArm64AtomNoRelocStepFast (cc : CallConv Arm64Loc) (localBaseOff? : Option Int)
-    (insn : Instr) (st : Arm64StepState) (freeSlots : List Int) (remOps : List Op) :
+    (insn : Instr) (st : Arm64StepState) (freeSlots : List Int) (remOps : List Op)
+    (reqCpu : _root_.Arm64.CpuProfile := .baseline) :
     Option (Arm64StepState × List Int × List Op) :=
   match insn with
   | .adr _ _ _ => none
@@ -2634,13 +2633,6 @@ theorem matchGotLdrOps?_eq_some {ops opsRest : List Op} {pageSym targetSym : Sym
           match findArm64InsnSplitFast .erased cc 0#64 insn st remOps with
           | some (st', _, ops2) => some (st', freeSlots, ops2)
           | none => none
-  | .stxr _ _ _ _ _ =>
-      match findArm64InsnSplitFast .erased cc 0#64 insn st remOps with
-      | some (st', _, ops2) => some (st', freeSlots, ops2)
-      | none =>
-          match findArm64StxrInsnSplit cc insn st remOps with
-          | some (st', _, ops2) => some (st', freeSlots, ops2)
-          | none => none
   | .moveWide _ op rd _ _ =>
       match op with
       | .MOVK =>
@@ -2661,9 +2653,11 @@ theorem matchGotLdrOps?_eq_some {ops opsRest : List Op} {pageSym targetSym : Sym
           | some (st', _, ops2) => some (st', freeSlots, ops2)
           | none => none
   | _ =>
-      match findArm64InsnSplitFast .erased cc 0#64 insn st remOps with
-      | some (st', _, ops2) => some (st', freeSlots, ops2)
-      | none => none
+      if !AtomSep.instrSupportedBy reqCpu insn then none
+      else
+        match findArm64InsnSplitFast .erased cc 0#64 insn st remOps with
+        | some (st', _, ops2) => some (st', freeSlots, ops2)
+        | none => none
 
 /-- Check a mixed 64-bit `(saved/x30, local)` / `(local, saved/x30)` `STP` spill or `LDP` reload
     instruction against `localBaseOff?`. -/
@@ -3285,7 +3279,7 @@ inductive JumpTableLoadKind where
                               | none =>
                                   match checkArm64AtomNoRelocStep cc
                                       (some (frameChunksLocalBaseOffAt hints.frameBaseOff hints.chunks))
-                                      insn st freeSlots remOps with
+                                      insn st freeSlots remOps hints.reqCpu with
                                   | some (st', fs', opsRest) =>
                                       checkArm64AtomBlockInsnsSlow atom ccTable cc hints mcfg0 initFreeSlots term
                                         n (curOff + 4) st' fs' d64Spills opsRest
@@ -4076,11 +4070,11 @@ inductive NonRelocStepRes where
   | .system isBrk imm16 =>
       if !isBrk && imm16 == 0#16 && (forbidTpidr || (w != AtomSep.svc0InstrWord)) then .fail
       else
-        match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps with
+        match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps hints.reqCpu with
         | some (st', fs', opsRest) => .step1 st' fs' d64Spills opsRest
         | none => .fail
   | .sysReg isRead sysreg _ =>
-      if forbidTpidr && isRead && sysreg == 0x5e82#15 then .fail
+      if (forbidTpidr && isRead && sysreg == 0x5e82#15) || !AtomSep.instrSupportedBy hints.reqCpu insn then .fail
       else
         match findArm64InsnSplitFast .erased cc 0#64 insn st remOps with
         | some (st', _, opsRest) => .step1 st' freeSlots d64Spills opsRest
@@ -4135,7 +4129,7 @@ inductive NonRelocStepRes where
                   match goMulti? with
                   | some (extra, st', fs', remAfter) => .goMulti extra remAfter st' fs'
                   | none =>
-                      match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps with
+                      match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps hints.reqCpu with
                       | some (st', fs', opsRest) => .step1 st' fs' d64Spills opsRest
                       | none =>
                           match checkArm64AtomGoFramePtrSetup cc insn st with
@@ -4149,21 +4143,21 @@ inductive NonRelocStepRes where
               match goMulti? with
               | some (extra, st', fs', remAfter) => .goMulti extra remAfter st' fs'
               | none =>
-                  match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps with
+                  match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps hints.reqCpu with
                   | some (st', fs', opsRest) => .step1 st' fs' d64Spills opsRest
                   | none =>
                       match checkArm64AtomGoFramePtrSetup cc insn st with
                       | some st' => .step1 st' freeSlots d64Spills remOps
                       | none => .fail
           | .ADD, .gpr _, _ =>
-              match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps with
+              match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps hints.reqCpu with
               | some (st', fs', opsRest) => .step1 st' fs' d64Spills opsRest
               | none =>
                   match checkArm64FramePtrSetup cc insn st [] with
                   | some st' => .step1 st' freeSlots d64Spills remOps
                   | none => .fail
           | _, _, _ =>
-              match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps with
+              match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps hints.reqCpu with
               | some (st', fs', opsRest) => .step1 st' fs' d64Spills opsRest
               | none => .fail
       | _, _ =>
@@ -4173,7 +4167,7 @@ inductive NonRelocStepRes where
   | .addSubExt w _ _ rn _ _ _ =>
       match w, rn with
       | .W64, .sp =>
-          match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps with
+          match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps hints.reqCpu with
           | some (st', fs', opsRest) => .step1 st' fs' d64Spills opsRest
           | none => .fail
       | _, _ =>
@@ -4193,13 +4187,13 @@ inductive NonRelocStepRes where
           match d64Step? with
           | some (st', fs', d64') => .step1 st' fs' d64' remOps
           | none =>
-              match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps with
+              match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps hints.reqCpu with
               | some (st', fs', opsRest) => .step1 st' fs' d64Spills opsRest
               | none => .fail
       | _ =>
           match addr with
           | .Offset .sp _ | .UnscaledOffset .sp _ =>
-              match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps with
+              match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps hints.reqCpu with
               | some (st', fs', opsRest) => .step1 st' fs' d64Spills opsRest
               | none => .fail
           | _ =>
@@ -4219,13 +4213,13 @@ inductive NonRelocStepRes where
           match d64Step? with
           | some (st', fs', d64') => .step1 st' fs' d64' remOps
           | none =>
-              match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps with
+              match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps hints.reqCpu with
               | some (st', fs', opsRest) => .step1 st' fs' d64Spills opsRest
               | none => .fail
       | _ =>
           match addr with
           | .Offset .sp _ | .UnscaledOffset .sp _ =>
-              match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps with
+              match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps hints.reqCpu with
               | some (st', fs', opsRest) => .step1 st' fs' d64Spills opsRest
               | none => .fail
           | _ =>
@@ -4238,13 +4232,13 @@ inductive NonRelocStepRes where
           match checkArm64AtomD64Prologue insn st freeSlots d64Spills with
           | some (st', fs', d64') => .step1 st' fs' d64' remOps
           | none =>
-              match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps with
+              match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps hints.reqCpu with
               | some (st', fs', opsRest) => .step1 st' fs' d64Spills opsRest
               | none => .fail
       | _ =>
           match addr with
           | .Offset .sp _ | .UnscaledOffset .sp _ =>
-              match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps with
+              match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps hints.reqCpu with
               | some (st', fs', opsRest) => .step1 st' fs' d64Spills opsRest
               | none => .fail
           | _ =>
@@ -4257,13 +4251,13 @@ inductive NonRelocStepRes where
           match checkArm64AtomD64Epilogue cc insn st freeSlots d64Spills with
           | some (st', fs', d64') => .step1 st' fs' d64' remOps
           | none =>
-              match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps with
+              match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps hints.reqCpu with
               | some (st', fs', opsRest) => .step1 st' fs' d64Spills opsRest
               | none => .fail
       | _ =>
           match addr with
           | .Offset .sp _ | .UnscaledOffset .sp _ =>
-              match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps with
+              match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps hints.reqCpu with
               | some (st', fs', opsRest) => .step1 st' fs' d64Spills opsRest
               | none => .fail
           | _ =>
@@ -4271,7 +4265,7 @@ inductive NonRelocStepRes where
               | some (st', _, opsRest) => .step1 st' freeSlots d64Spills opsRest
               | none => .fail
   | .stp w _ _ _ =>
-      match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps with
+      match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps hints.reqCpu with
       | some (st', fs', opsRest) => .step1 st' fs' d64Spills opsRest
       | none =>
           match w with
@@ -4281,7 +4275,7 @@ inductive NonRelocStepRes where
               | none => .fail
           | .W32 => .fail
   | .ldp w signed _ _ _ =>
-      match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps with
+      match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps hints.reqCpu with
       | some (st', fs', opsRest) => .step1 st' fs' d64Spills opsRest
       | none =>
           match w, signed with
@@ -4293,7 +4287,7 @@ inductive NonRelocStepRes where
   | .str _ _ addr =>
       match addr with
       | .Offset .sp _ | .UnscaledOffset .sp _ | .PreIndex .sp _ | .PostIndex .sp _ =>
-          match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps with
+          match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps hints.reqCpu with
           | some (st', fs', opsRest) => .step1 st' fs' d64Spills opsRest
           | none => .fail
       | _ =>
@@ -4303,7 +4297,7 @@ inductive NonRelocStepRes where
   | .ldr _ _ _ _ addr =>
       match addr with
       | .Offset .sp _ | .UnscaledOffset .sp _ | .PostIndex .sp _ =>
-          match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps with
+          match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps hints.reqCpu with
           | some (st', fs', opsRest) => .step1 st' fs' d64Spills opsRest
           | none => .fail
       | _ =>
@@ -4311,7 +4305,7 @@ inductive NonRelocStepRes where
           | some (st', _, opsRest) => .step1 st' freeSlots d64Spills opsRest
           | none => .fail
   | .stxr _ _ _ _ _ =>
-      match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps with
+      match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps hints.reqCpu with
       | some (st', fs', opsRest) => .step1 st' fs' d64Spills opsRest
       | none => .fail
   | .moveWide w op rd _ _ =>
@@ -4328,7 +4322,7 @@ inductive NonRelocStepRes where
               | some (st', _, opsRest) => .step1 st' freeSlots d64Spills opsRest
               | none => .fail
       | _, .MOVK, _ =>
-          match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps with
+          match checkArm64AtomNoRelocStepFast cc localBaseOff insn st freeSlots remOps hints.reqCpu with
           | some (st', fs', opsRest) => .step1 st' fs' d64Spills opsRest
           | none => .fail
       | _, _, _ =>
@@ -4336,9 +4330,11 @@ inductive NonRelocStepRes where
           | some (st', _, opsRest) => .step1 st' freeSlots d64Spills opsRest
           | none => .fail
   | _ =>
-      match findArm64InsnSplitFast .erased cc 0#64 insn st remOps with
-      | some (st', _, opsRest) => .step1 st' freeSlots d64Spills opsRest
-      | none => .fail
+      if !AtomSep.instrSupportedBy hints.reqCpu insn then .fail
+      else
+        match findArm64InsnSplitFast .erased cc 0#64 insn st remOps with
+        | some (st', _, opsRest) => .step1 st' freeSlots d64Spills opsRest
+        | none => .fail
 
 /-- Inner linear-time checker for a single block's instruction stream from `curOff` for `count`
     4-byte instructions, threading `prevW?`, `remBytes = atom.bytes.drop curOff`, hoisted per-atom
@@ -4673,8 +4669,9 @@ inductive NonRelocStepRes where
       checkArm64AtomBlocksAux atom ccTable cc hints mcfg0 initFreeSlots hs bs
   | _, _ => false
 
-/-- Whole-atom header check for a resolved entry calling convention `cc` at `entryOff`. -/
-@[expose] def checkArm64AtomHeaderForAt (entryOff : Nat) (atom : CodeAtom) (cc : CallConv Arm64Loc)
+/-- Whole-atom header check for a resolved entry calling convention `cc` at `entryOff`,
+    allowing non-baseline `hints.reqCpu` optional ISA extensions. -/
+@[expose] def checkArm64AtomHeaderForAtCpu (entryOff : Nat) (atom : CodeAtom) (cc : CallConv Arm64Loc)
     (hints : Arm64AtomHints) (fn : V4Fn) : Bool :=
   let initFreeSlots := frameChunksInitSlots (-(hints.frameSize : Int)) hints.chunks
   !hints.goFpRedZone &&
@@ -4701,8 +4698,39 @@ inductive NonRelocStepRes where
        eh.d64Spills.isEmpty
    | _, _ => false)
 
-/-- Whole-atom header check for a resolved entry calling convention `cc` at offset `+0`. -/
-@[expose] def checkArm64AtomHeaderFor (atom : CodeAtom) (cc : CallConv Arm64Loc)
+/-- Whole-atom header check for a resolved entry calling convention `cc` at `entryOff`
+    (baseline ARMv8.0-A: enforces `hints.reqCpu == .baseline` while preserving the 12-conjunct
+    structure expected by structural header proofs). -/
+@[expose] def checkArm64AtomHeaderForAt (entryOff : Nat) (atom : CodeAtom) (cc : CallConv Arm64Loc)
+    (hints : Arm64AtomHints) (fn : V4Fn) : Bool :=
+  let initFreeSlots := frameChunksInitSlots (-(hints.frameSize : Int)) hints.chunks
+  !hints.goFpRedZone &&
+  decide (Nat.max atom.align 4 % 4 = 0) &&
+  decide (hints.frameSize % 16 = 0) &&
+  decide (hints.frameSize = frameChunksBytes hints.chunks) &&
+  decide (hints.frameSize ≤ 2 ^ 64 ∧ (hints.reqCpu == .baseline) = true) &&
+  checkFrameChunksAllocasAux 0 hints.chunks fn.allocas &&
+  checkSpillDescs hints.frameSize hints.chunks hints.spills &&
+  !cc.callerReturnSlot &&
+  decide (cc.stackAlign = 16) &&
+  arm64LocsNodup cc.argLocs &&
+  (hints.blocks.length == fn.blocks.length) &&
+  (match hints.blocks[fn.entry]?, fn.blocks[fn.entry]? with
+   | some eh, some eb =>
+       !eh.dead &&
+       (eh.off == entryOff) &&
+       (eb.params.length == cc.argLocs.length) &&
+       arm64LocMapEq eh.entryLocs (@LocMap.ofParams Arm64Loc arm64LocDecEq cc.argLocs) &&
+       decide (eh.spOff = 0) &&
+       arm64SavedMapEq eh.saved (@PreservedMap.allInReg Arm64Loc arm64LocDecEq .sp cc) &&
+       SavedLocState.beq eh.retState .inReg &&
+       permSlots eh.freeSlots initFreeSlots &&
+       eh.d64Spills.isEmpty
+   | _, _ => false)
+
+/-- Whole-atom header check for a resolved entry calling convention `cc` at offset `+0`,
+    allowing non-baseline `hints.reqCpu` optional ISA extensions. -/
+@[expose] def checkArm64AtomHeaderForCpu (atom : CodeAtom) (cc : CallConv Arm64Loc)
     (hints : Arm64AtomHints) (fn : V4Fn) : Bool :=
   let initFreeSlots := frameChunksInitSlots (-(hints.frameSize : Int)) hints.chunks
   !hints.goFpRedZone &&
@@ -4729,11 +4757,76 @@ inductive NonRelocStepRes where
        eh.d64Spills.isEmpty
    | _, _ => false)
 
+/-- Whole-atom header check for a resolved entry calling convention `cc` at offset `+0`
+    (baseline ARMv8.0-A: enforces `hints.reqCpu == .baseline` while preserving the 12-conjunct
+    structure expected by structural header proofs). -/
+@[expose] def checkArm64AtomHeaderFor (atom : CodeAtom) (cc : CallConv Arm64Loc)
+    (hints : Arm64AtomHints) (fn : V4Fn) : Bool :=
+  let initFreeSlots := frameChunksInitSlots (-(hints.frameSize : Int)) hints.chunks
+  !hints.goFpRedZone &&
+  decide (Nat.max atom.align 4 % 4 = 0) &&
+  decide (hints.frameSize % 16 = 0) &&
+  decide (hints.frameSize = frameChunksBytes hints.chunks) &&
+  decide (hints.frameSize ≤ 2 ^ 64 ∧ (hints.reqCpu == .baseline) = true) &&
+  checkFrameChunksAllocasAux 0 hints.chunks fn.allocas &&
+  checkSpillDescs hints.frameSize hints.chunks hints.spills &&
+  !cc.callerReturnSlot &&
+  decide (cc.stackAlign = 16) &&
+  arm64LocsNodup cc.argLocs &&
+  (hints.blocks.length == fn.blocks.length) &&
+  (match hints.blocks[fn.entry]?, fn.blocks[fn.entry]? with
+   | some eh, some eb =>
+       !eh.dead &&
+       (eh.off == 0) &&
+       (eb.params.length == cc.argLocs.length) &&
+       arm64LocMapEq eh.entryLocs (@LocMap.ofParams Arm64Loc arm64LocDecEq cc.argLocs) &&
+       decide (eh.spOff = 0) &&
+       arm64SavedMapEq eh.saved (@PreservedMap.allInReg Arm64Loc arm64LocDecEq .sp cc) &&
+       SavedLocState.beq eh.retState .inReg &&
+       permSlots eh.freeSlots initFreeSlots &&
+       eh.d64Spills.isEmpty
+   | _, _ => false)
+
+theorem checkArm64AtomHeaderForAt_iff_cpu (entryOff : Nat) (atom : CodeAtom) (cc : CallConv Arm64Loc)
+    (hints : Arm64AtomHints) (fn : V4Fn) :
+    checkArm64AtomHeaderForAt entryOff atom cc hints fn = true ↔
+      (hints.reqCpu == .baseline) = true ∧ checkArm64AtomHeaderForAtCpu entryOff atom cc hints fn = true := by
+  unfold checkArm64AtomHeaderForAt checkArm64AtomHeaderForAtCpu
+  simp only [Bool.and_eq_true, decide_eq_true_eq]
+  constructor
+  · rintro ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, ⟨h5, hCpu⟩⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩
+    exact ⟨hCpu, ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩⟩
+  · rintro ⟨hCpu, ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩⟩
+    exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, ⟨h5, hCpu⟩⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩
+
+theorem checkArm64AtomHeaderFor_iff_cpu (atom : CodeAtom) (cc : CallConv Arm64Loc)
+    (hints : Arm64AtomHints) (fn : V4Fn) :
+    checkArm64AtomHeaderFor atom cc hints fn = true ↔
+      (hints.reqCpu == .baseline) = true ∧ checkArm64AtomHeaderForCpu atom cc hints fn = true := by
+  unfold checkArm64AtomHeaderFor checkArm64AtomHeaderForCpu
+  simp only [Bool.and_eq_true, decide_eq_true_eq]
+  constructor
+  · rintro ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, ⟨h5, hCpu⟩⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩
+    exact ⟨hCpu, ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩⟩
+  · rintro ⟨hCpu, ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩⟩
+    exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, ⟨h5, hCpu⟩⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩
+
+theorem checkArm64AtomNoRelocStep_eq_baseline
+    (cc : CallConv Arm64Loc) (localBaseOff? : Option Int) (insn : _root_.Arm64.Instr)
+    (st : Arm64StepState) (freeSlots : List Int) (remOps : List Op)
+    (reqCpu : _root_.Arm64.CpuProfile)
+    (hBase : AtomSep.instrSupportedBy .baseline insn = true) :
+    checkArm64AtomNoRelocStep cc localBaseOff? insn st freeSlots remOps reqCpu =
+      checkArm64AtomNoRelocStep cc localBaseOff? insn st freeSlots remOps .baseline := by
+  unfold checkArm64AtomNoRelocStep
+  rw [hBase, AtomSep.instrSupportedBy_of_baseline hBase reqCpu]
+
 /-- Whole-atom header check for Go `ABIInternal` functions using Go's `-8(sp)` frame-pointer
     red zone (`hints.goFpRedZone = true`). -/
 @[expose] def checkArm64AtomGoHeaderFor (atom : CodeAtom) (cc : CallConv Arm64Loc)
     (hints : Arm64AtomHints) (fn : V4Fn) : Bool :=
   let initFreeSlots := frameChunksInitSlots hints.frameBaseOff hints.chunks
+  (hints.reqCpu == .baseline) &&
   hints.goFpRedZone &&
   decide (Nat.max atom.align 4 % 4 = 0) &&
   decide (hints.frameSize % 16 = 0) &&
@@ -4775,12 +4868,27 @@ inductive NonRelocStepRes where
     ((hints.blocks.drop start).take count)
     ((fn.blocks.drop start).take count)
 
+/-- Whole-atom header check at `hints.entryOff` for sharded `decide +kernel` checking
+    (allowing non-baseline `hints.reqCpu`). -/
+@[expose] def checkArm64AtomHeaderAtCpu (atom : CodeAtom) (ccTable : CallConvTable Arm64Loc)
+    (hints : Arm64AtomHints) (fn : V4Fn) : Bool :=
+  match ccTable.lookup fn.cc with
+  | none => false
+  | some cc => checkArm64AtomHeaderForAtCpu hints.entryOff atom cc hints fn
+
 /-- Whole-atom header check at `hints.entryOff` for sharded `decide +kernel` checking. -/
 @[expose] def checkArm64AtomHeaderAt (atom : CodeAtom) (ccTable : CallConvTable Arm64Loc)
     (hints : Arm64AtomHints) (fn : V4Fn) : Bool :=
   match ccTable.lookup fn.cc with
   | none => false
   | some cc => checkArm64AtomHeaderForAt hints.entryOff atom cc hints fn
+
+/-- Whole-atom header check for sharded `decide +kernel` checking (allowing non-baseline `hints.reqCpu`). -/
+@[expose] def checkArm64AtomHeaderCpu (atom : CodeAtom) (ccTable : CallConvTable Arm64Loc)
+    (hints : Arm64AtomHints) (fn : V4Fn) : Bool :=
+  match ccTable.lookup fn.cc with
+  | none => false
+  | some cc => checkArm64AtomHeaderForCpu atom cc hints fn
 
 /-- Whole-atom header check (alignment, frame layout, allocas, spills, entry ABI & entry block)
     for sharded `decide +kernel` checking of large atoms. -/
@@ -4810,14 +4918,14 @@ inductive NonRelocStepRes where
       checkArm64AtomSegmentBlocksAux atom ccTable cc hints mcfg0 initFreeSlots hs bs
   | _, _ => false
 
-/-- Decidable check that every non-dead, non-stop block in a segment ends in a jump or
+/-- Decidable check that every non-dead, non-stop block in a segment ends in a jump, switch, or
     `unreachable` (never executing a function-level `RET` or tail-call). -/
 @[expose] def checkArm64SegmentNoNonStopExitAux : List Arm64AtomBlockHint → List V4Block → Bool
   | [], [] => true
   | h :: hs, b :: bs =>
       (if h.dead || h.stop then true
        else match b.term with
-         | .br _ _ | .condBr _ _ _ _ _ | .unreachable => true
+         | .br _ _ | .condBr _ _ _ _ _ | .switch _ _ _ | .unreachable => true
          | _ => false) &&
       checkArm64SegmentNoNonStopExitAux hs bs
   | _, _ => false
@@ -4835,6 +4943,7 @@ inductive NonRelocStepRes where
   | some cc =>
       let initFreeSlots := frameChunksInitSlots (-(hints.frameSize : Int)) hints.chunks
       let mcfg0 := mcfgOfBase 0#64 fn.entry hints.blocks
+      (hints.reqCpu == .baseline) &&
       !hints.goFpRedZone &&
       decide (Nat.max atom.align 4 % 4 = 0) &&
       decide (hints.frameSize % 16 = 0) &&
@@ -4853,6 +4962,36 @@ inductive NonRelocStepRes where
        | some eh, some _ => !eh.dead && !eh.stop
        | _, _ => false) &&
       checkArm64AtomSegmentBlocksAux atom ccTable cc hints mcfg0 initFreeSlots hints.blocks fn.blocks
+
+/-- Whole-atom `decide +kernel`-reducible Cert 1 checker for placement-generic `CodeAtom`s
+    entering at an explicit byte offset `entryOff`, allowing non-baseline `hints.reqCpu`. -/
+@[expose] def checkArm64AtomAtOffCpu (entryOff : Nat) (atom : CodeAtom)
+    (ccTable : CallConvTable Arm64Loc) (hints : Arm64AtomHints) (fn : V4Fn) : Bool :=
+  match ccTable.lookup fn.cc with
+  | none => false
+  | some cc =>
+      let initFreeSlots := frameChunksInitSlots (-(hints.frameSize : Int)) hints.chunks
+      let mcfg0 := mcfgOfBase 0#64 fn.entry hints.blocks
+      checkArm64AtomHeaderForAtCpu entryOff atom cc hints fn &&
+      checkArm64AtomBlocksAux atom ccTable cc hints mcfg0 initFreeSlots hints.blocks fn.blocks
+
+/-- Whole-atom `decide +kernel`-reducible Cert 1 checker for placement-generic `CodeAtom`s
+    entering at `hints.entryOff`, allowing non-baseline `hints.reqCpu`. -/
+@[expose] def checkArm64AtomAtCpu (atom : CodeAtom) (ccTable : CallConvTable Arm64Loc)
+    (hints : Arm64AtomHints) (fn : V4Fn) : Bool :=
+  checkArm64AtomAtOffCpu hints.entryOff atom ccTable hints fn
+
+/-- Whole-atom `decide +kernel`-reducible Cert 1 checker for placement-generic `CodeAtom`s,
+    allowing non-baseline `hints.reqCpu`. -/
+@[expose] def checkArm64AtomCpu (atom : CodeAtom) (ccTable : CallConvTable Arm64Loc)
+    (hints : Arm64AtomHints) (fn : V4Fn) : Bool :=
+  match ccTable.lookup fn.cc with
+  | none => false
+  | some cc =>
+      let initFreeSlots := frameChunksInitSlots (-(hints.frameSize : Int)) hints.chunks
+      let mcfg0 := mcfgOfBase 0#64 fn.entry hints.blocks
+      checkArm64AtomHeaderForCpu atom cc hints fn &&
+      checkArm64AtomBlocksAux atom ccTable cc hints mcfg0 initFreeSlots hints.blocks fn.blocks
 
 /-- Whole-atom `decide +kernel`-reducible Cert 1 checker for placement-generic `CodeAtom`s
     entering at an explicit byte offset `entryOff`. -/
@@ -5027,6 +5166,25 @@ theorem checkArm64AtomAt_of_header_and_blocks (atom : CodeAtom) (ccTable : CallC
   refine ⟨hHdr, ?_⟩
   rwa [← checkArm64AtomBlocksSlice_full atom ccTable cc hints fn hLen]
 
+/-- Reassemble `checkArm64AtomAtCpu` from `checkArm64AtomHeaderAtCpu` and a full `checkArm64AtomBlocksSlice`. -/
+theorem checkArm64AtomAtCpu_of_header_and_blocks (atom : CodeAtom) (ccTable : CallConvTable Arm64Loc)
+    (cc : CallConv Arm64Loc) (hints : Arm64AtomHints) (fn : V4Fn)
+    (hcc : ccTable.lookup fn.cc = some cc)
+    (hHdr : checkArm64AtomHeaderAtCpu atom ccTable hints fn = true)
+    (hBlks : checkArm64AtomBlocksSlice atom ccTable cc hints fn 0 hints.blocks.length = true) :
+    checkArm64AtomAtCpu atom ccTable hints fn = true := by
+  unfold checkArm64AtomHeaderAtCpu at hHdr
+  rw [hcc] at hHdr
+  have hLen : hints.blocks.length = fn.blocks.length := by
+    have h := hHdr
+    unfold checkArm64AtomHeaderForAtCpu at h
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    exact h.1.2
+  unfold checkArm64AtomAtCpu checkArm64AtomAtOffCpu
+  rw [hcc, Bool.and_eq_true]
+  refine ⟨hHdr, ?_⟩
+  rwa [← checkArm64AtomBlocksSlice_full atom ccTable cc hints fn hLen]
+
 /-- Reassemble `checkArm64Atom` from `checkArm64AtomHeader` and a full `checkArm64AtomBlocksSlice`. -/
 theorem checkArm64Atom_of_header_and_blocks (atom : CodeAtom) (ccTable : CallConvTable Arm64Loc)
     (cc : CallConv Arm64Loc) (hints : Arm64AtomHints) (fn : V4Fn)
@@ -5042,6 +5200,25 @@ theorem checkArm64Atom_of_header_and_blocks (atom : CodeAtom) (ccTable : CallCon
     simp only [Bool.and_eq_true, beq_iff_eq] at h
     exact h.1.2
   unfold checkArm64Atom
+  rw [hcc, Bool.and_eq_true]
+  refine ⟨hHdr, ?_⟩
+  rwa [← checkArm64AtomBlocksSlice_full atom ccTable cc hints fn hLen]
+
+/-- Reassemble `checkArm64AtomCpu` from `checkArm64AtomHeaderCpu` and a full `checkArm64AtomBlocksSlice`. -/
+theorem checkArm64AtomCpu_of_header_and_blocks (atom : CodeAtom) (ccTable : CallConvTable Arm64Loc)
+    (cc : CallConv Arm64Loc) (hints : Arm64AtomHints) (fn : V4Fn)
+    (hcc : ccTable.lookup fn.cc = some cc)
+    (hHdr : checkArm64AtomHeaderCpu atom ccTable hints fn = true)
+    (hBlks : checkArm64AtomBlocksSlice atom ccTable cc hints fn 0 hints.blocks.length = true) :
+    checkArm64AtomCpu atom ccTable hints fn = true := by
+  unfold checkArm64AtomHeaderCpu at hHdr
+  rw [hcc] at hHdr
+  have hLen : hints.blocks.length = fn.blocks.length := by
+    have h := hHdr
+    unfold checkArm64AtomHeaderForCpu at h
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    exact h.1.2
+  unfold checkArm64AtomCpu
   rw [hcc, Bool.and_eq_true]
   refine ⟨hHdr, ?_⟩
   rwa [← checkArm64AtomBlocksSlice_full atom ccTable cc hints fn hLen]
@@ -5210,6 +5387,18 @@ theorem checkArm64Atom_of_headerFor_and_blocksAux (atom : CodeAtom)
 @[expose] def checkAtomNoTpidr (atom : CodeAtom) (hints : Arm64AtomHints) : Bool :=
   hints.blocks.all fun bh =>
     if bh.dead then true else checkAtomNoTpidrBlockInsns atom bh.insnsLen bh.off
+
+/-- Combined `checkArm64AtomAtCpu` + `checkAtomNoTpidr` Cert 1 checker for `NoTpidr` lowering
+    entering at `hints.entryOff`, allowing non-baseline `hints.reqCpu`. -/
+@[expose] def checkArm64AtomNoTpidrAtCpu (atom : CodeAtom) (ccTable : CallConvTable Arm64Loc)
+    (hints : Arm64AtomHints) (fn : V4Fn) : Bool :=
+  checkArm64AtomAtCpu atom ccTable hints fn && checkAtomNoTpidr atom hints
+
+/-- Combined `checkArm64AtomCpu` + `checkAtomNoTpidr` Cert 1 checker for `NoTpidr` lowering,
+    allowing non-baseline `hints.reqCpu`. -/
+@[expose] def checkArm64AtomNoTpidrCpu (atom : CodeAtom) (ccTable : CallConvTable Arm64Loc)
+    (hints : Arm64AtomHints) (fn : V4Fn) : Bool :=
+  checkArm64AtomCpu atom ccTable hints fn && checkAtomNoTpidr atom hints
 
 /-- Combined `checkArm64AtomAt` + `checkAtomNoTpidr` Cert 1 checker for `NoTpidr` lowering
     entering at `hints.entryOff`. -/
@@ -5440,8 +5629,7 @@ inductive SuperFastStepRes where
   | .simdFabdScalar .. | .simdIntToFpScalar .. | .simdFpToIntScalar ..
   | .simdThreeSame .. | .simdTwoRegMisc .. | .simdAcrossLanes .. | .simdPermute ..
   | .simdExt .. | .simdAddpScalar .. | .simdTbl .. | .simdDupScalar ..
-  | .simdPmull .. | .simdThreeDiff ..
-  | .aes .. | .cryptoSha2Reg .. | .cryptoSha3Reg .. | .cryptoSha512Reg2 .. | .cryptoSha512Reg3 .. =>
+  | .simdThreeDiff .. =>
       match checkArm64AluInsnFast .erased cc insn fst remOps with
       | some (fst', opsRest) => .step1 fst' freeSlots d64Spills opsRest
       | none => .fail
@@ -5962,6 +6150,42 @@ inductive SuperFastStepRes where
       let localBaseOff := some (frameChunksLocalBaseOffAt hints.frameBaseOff hints.chunks)
       let anyBlkD64 := hints.blocks.any fun b => !b.d64Spills.isEmpty
       checkArm64AtomHeaderFor atom cc hints fn &&
+      checkArm64AtomBlocksAuxSuperFast atom ccTable cc hints fn.entry initFreeSlots
+        blkTree relocIdx allInRegSaved localBaseOff anyBlkD64 true
+        (0, none, atom.bytes) hints.blocks fn.blocks
+
+/-- Single-pass whole-atom Cert 1 + `NoTpidr` checker entering at `hints.entryOff`,
+    allowing non-baseline `hints.reqCpu`. -/
+@[expose] def checkArm64AtomNoTpidrAtFastCpu (atom : CodeAtom) (ccTable : CallConvTable Arm64Loc)
+    (hints : Arm64AtomHints) (fn : V4Fn) : Bool :=
+  match ccTable.lookup fn.cc with
+  | none => false
+  | some cc =>
+      let initFreeSlots := frameChunksInitSlots (-(hints.frameSize : Int)) hints.chunks
+      let blkTree := IdxTree.ofList hints.blocks
+      let relocIdx := RelocIndex.ofList atom.relocs
+      let allInRegSaved := @PreservedMap.allInReg Arm64Loc arm64LocDecEq .sp cc
+      let localBaseOff := some (frameChunksLocalBaseOffAt hints.frameBaseOff hints.chunks)
+      let anyBlkD64 := hints.blocks.any fun b => !b.d64Spills.isEmpty
+      checkArm64AtomHeaderForAtCpu hints.entryOff atom cc hints fn &&
+      checkArm64AtomBlocksAuxSuperFast atom ccTable cc hints fn.entry initFreeSlots
+        blkTree relocIdx allInRegSaved localBaseOff anyBlkD64 true
+        (0, none, atom.bytes) hints.blocks fn.blocks
+
+/-- Single-pass whole-atom Cert 1 + `NoTpidr` checker entering at offset `+0`,
+    allowing non-baseline `hints.reqCpu`. -/
+@[expose] def checkArm64AtomNoTpidrFastCpu (atom : CodeAtom) (ccTable : CallConvTable Arm64Loc)
+    (hints : Arm64AtomHints) (fn : V4Fn) : Bool :=
+  match ccTable.lookup fn.cc with
+  | none => false
+  | some cc =>
+      let initFreeSlots := frameChunksInitSlots (-(hints.frameSize : Int)) hints.chunks
+      let blkTree := IdxTree.ofList hints.blocks
+      let relocIdx := RelocIndex.ofList atom.relocs
+      let allInRegSaved := @PreservedMap.allInReg Arm64Loc arm64LocDecEq .sp cc
+      let localBaseOff := some (frameChunksLocalBaseOffAt hints.frameBaseOff hints.chunks)
+      let anyBlkD64 := hints.blocks.any fun b => !b.d64Spills.isEmpty
+      checkArm64AtomHeaderForCpu atom cc hints fn &&
       checkArm64AtomBlocksAuxSuperFast atom ccTable cc hints fn.entry initFreeSlots
         blkTree relocIdx allInRegSaved localBaseOff anyBlkD64 true
         (0, none, atom.bytes) hints.blocks fn.blocks

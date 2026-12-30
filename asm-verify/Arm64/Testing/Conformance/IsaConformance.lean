@@ -197,8 +197,9 @@ private theorem execBrk_grow_ok_eq (s : State) (m : Memory) (addr : BitVec 64) (
     (hrlim : s.os.rlimits = {}) :
     execBrk s =
       let growBytes := newPage - oldPage
-      let os' := ((s.os.setBrk addr).setPhysMemAvail (s.physMemAvail - growBytes)).setVmAccounting
-        (s.os.totalVm + growBytes) (s.os.dataVm + growBytes)
+      let os' := (((s.os.setBrk addr).setPhysMemAvail (s.physMemAvail - growBytes)).setVmAccounting
+        (s.os.totalVm + growBytes) (s.os.dataVm + growBytes)).clearStackRange
+        (BitVec.ofNat 64 oldPage) growBytes
       (({ (s.setMem (m.mapZero (BitVec.ofNat 64 oldPage) growBytes)) with os := os' }).writeReg64 Reg.x0 addr).advancePC := by
   have hne : (newPage == oldPage) = false := by simp; omega
   have hnlt : ¬(newPage < oldPage) := by omega
@@ -332,8 +333,9 @@ theorem brk_fail_closed_conformance :
   let sGrowIn : State := sQueryVal.writeReg64 .x0 0x40004#64
   let sGrowVal : State :=
     let growBytes := 0x41000 - 0x40000
-    let os' := ((sGrowIn.os.setBrk 0x40004#64).setPhysMemAvail (sGrowIn.physMemAvail - growBytes)).setVmAccounting
-      (sGrowIn.os.totalVm + growBytes) (sGrowIn.os.dataVm + growBytes)
+    let os' := (((sGrowIn.os.setBrk 0x40004#64).setPhysMemAvail (sGrowIn.physMemAvail - growBytes)).setVmAccounting
+      (sGrowIn.os.totalVm + growBytes) (sGrowIn.os.dataVm + growBytes)).clearStackRange
+      (BitVec.ofNat 64 0x40000) growBytes
     (({ (sGrowIn.setMem (brkTestMem0.mapZero (BitVec.ofNat 64 0x40000) growBytes)) with os := os' }).writeReg64 Reg.x0 0x40004#64).advancePC
   let sSeedVal : State := sGrowVal.setMem (sGrowVal.mem.write8 0x40000#64 0xab#8)
   let sSubIn : State := sSeedVal.writeReg64 .x0 0x40100#64
@@ -487,8 +489,10 @@ def checkMprotectConformance : Bool :=
     (((s0.writeReg64 .x0 0x0001000000000000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 3#64)
   let sProtFrozen := execMprotect
     (((s0.writeReg64 .x0 0x60000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 3#64)
-  let sProtBad := execMprotect
+  let sProtRead := execMprotect
     (((s0.writeReg64 .x0 0x50000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 1#64)
+  let sProtBad := execMprotect
+    (((s0.writeReg64 .x0 0x50000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 2#64)
   let sProtExecOnly := execMprotect
     (((s0.writeReg64 .x0 0x70000#64).writeReg64 .x1 0x1000#64).writeReg64 .x2 4#64)
   let sProtRwx := execMprotect
@@ -507,7 +511,12 @@ def checkMprotectConformance : Bool :=
   sProtRxZero.readReg64 .x0 == 0#64 &&
   sProtRxEinval.readReg64 .x0 == -22#64 &&
   sProtRxEnomem.readReg64 .x0 == -12#64 &&
-  sProtRxPartial.status == .Exception "mprotect on partially mapped range" &&
+  -- Partial-range `[rx, unmapped]` under `PROT_RX`: prefix stays `Perm.rx` (`.synced`), returns `-ENOMEM`.
+  sProtRxPartial.status == .Running &&
+  sProtRxPartial.readReg64 .x0 == -12#64 &&
+  sProtRxPartial.mem.perm 0x70000#64 == some .rx &&
+  sProtRxPartial.mem.perm 0x71000#64 == none &&
+  sProtRxPartial.icache 0x70000#64 == .synced &&
   sProtRxOnRw.readReg64 .x0 == 0#64 &&
   sProtRxOnRw.mem.perm 0x50000#64 == some .rx &&
   sProtRxOnRw.mem.read8 0x50000#64 == 0x41#8 &&
@@ -544,29 +553,113 @@ def checkMprotectConformance : Bool :=
   sProtEinval.readReg64 .x0 == -22#64 &&
   sProtZero.readReg64 .x0 == 0#64 &&
   sProtEnomem.readReg64 .x0 == -12#64 &&
-  sProtPartial.status == .Exception "mprotect on partially mapped range" &&
+  -- Partial-range `[rw, unmapped]` under `PROT_NONE`: commits prefix to `Perm.protNone`,
+  -- decrements `dataVm`, leaves hole unmapped, and returns `-ENOMEM`.
+  sProtPartial.status == .Running &&
+  sProtPartial.readReg64 .x0 == -12#64 &&
+  sProtPartial.mem.perm 0x50000#64 == some .protNone &&
+  sProtPartial.mem.read8 0x50000#64 == 0x41#8 &&
+  sProtPartial.mem.perm 0x51000#64 == none &&
+  sProtPartial.os.dataVm == 0 &&
+  -- Partial-range Linux 7.3 `do_mprotect_pkey` prefix-commit + `-ENOMEM` checks:
+  -- (1) `[protNone, protNone, hole, protNone]` -> `PROT_RW`: commits P0..P1 to `Perm.rw`, leaves P2 unmapped
+  --     and P3 `Perm.protNone`, charges `0x2000` `physMemAvail`/`dataVm`, returns `-ENOMEM`.
+  (let memGap : Memory := ⟨fun a =>
+     let n := a.toNat
+     cond ((Nat.ble 0x50000 n && Nat.ble n 0x51fff) || (Nat.ble 0x53000 n && Nat.ble n 0x53fff))
+       (some (some (Perm.protNone, {}), 0#8))
+       none⟩
+   let sGap : State := { mem := memGap, os := { physMemAvail := 0x4000, dataVm := 0 } }
+   let rGapRw := execMprotect
+     (((sGap.writeReg64 .x0 0x50000#64).writeReg64 .x1 0x4000#64).writeReg64 .x2 3#64)
+   -- (2) Hole at start (`[hole, rw]` and `[hole, ro]`): commits 0 pages and returns `-ENOMEM`.
+   let rHoleFirstRw := execMprotect
+     (((s0.writeReg64 .x0 0x4f000#64).writeReg64 .x1 0x2000#64).writeReg64 .x2 0#64)
+   let rHoleFirstRo := execMprotect
+     (((s0.writeReg64 .x0 0x5f000#64).writeReg64 .x1 0x2000#64).writeReg64 .x2 3#64)
+   -- (3) `[rw, hole]` -> `PROT_READ` and `[ro, hole]` -> `PROT_READ`: commits/keeps prefix, returns `-ENOMEM`.
+   let rPartRo := execMprotect
+     (((s0.writeReg64 .x0 0x50000#64).writeReg64 .x1 0x2000#64).writeReg64 .x2 1#64)
+   let rPartRoIdem := execMprotect
+     (((s0.writeReg64 .x0 0x60000#64).writeReg64 .x1 0x2000#64).writeReg64 .x2 1#64)
+   -- (4) `[rw, hole]` -> `PROT_RX`: freezes prefix `RW -> RX`, dirties prefix I-cache only, returns `-ENOMEM`.
+   let rPartRxFreeze := execMprotect
+     (((s0.writeReg64 .x0 0x50000#64).writeReg64 .x1 0x2000#64).writeReg64 .x2 5#64)
+   -- (5) Overflow `-ENOMEM` on `PROT_RX` starting at `Perm.rw` page: no permission change and no I-cache dirtying.
+   let rRxOverflow := execMprotect
+     (((s0.writeReg64 .x0 0x50000#64).writeReg64 .x1 0xfffffffffffff000#64).writeReg64 .x2 5#64)
+   -- (6) Sub-page partially mapped hole (only first half of page `0x51000` mapped): fails closed.
+   let memSubPage : Memory := ⟨fun a =>
+     let n := a.toNat
+     cond (Nat.ble 0x50000 n && Nat.ble n 0x517ff)
+       (some (some (Perm.rw, {}), 0#8))
+       none⟩
+   let sSubPage : State := { mem := memSubPage, os := { physMemAvail := 0x2000 } }
+   let rSubPage := execMprotect
+     (((sSubPage.writeReg64 .x0 0x50000#64).writeReg64 .x1 0x2000#64).writeReg64 .x2 0#64)
+   rGapRw.status == .Running &&
+   rGapRw.readReg64 .x0 == -12#64 &&
+   rGapRw.mem.perm 0x50000#64 == some .rw &&
+   rGapRw.mem.perm 0x51fff#64 == some .rw &&
+   rGapRw.mem.perm 0x52000#64 == none &&
+   rGapRw.mem.perm 0x53000#64 == some .protNone &&
+   rGapRw.physMemAvail == 0x2000 &&
+   rGapRw.os.dataVm == 0x2000 &&
+   rHoleFirstRw.status == .Running &&
+   rHoleFirstRw.readReg64 .x0 == -12#64 &&
+   rHoleFirstRw.mem.perm 0x50000#64 == some .rw &&
+   rHoleFirstRo.status == .Running &&
+   rHoleFirstRo.readReg64 .x0 == -12#64 &&
+   rHoleFirstRo.mem.perm 0x60000#64 == some .ro &&
+   rPartRo.status == .Running &&
+   rPartRo.readReg64 .x0 == -12#64 &&
+   rPartRo.mem.perm 0x50000#64 == some .ro &&
+   rPartRo.os.dataVm == 0 &&
+   rPartRoIdem.status == .Running &&
+   rPartRoIdem.readReg64 .x0 == -12#64 &&
+   rPartRoIdem.mem.perm 0x60000#64 == some .ro &&
+   rPartRxFreeze.status == .Running &&
+   rPartRxFreeze.readReg64 .x0 == -12#64 &&
+   rPartRxFreeze.mem.perm 0x50000#64 == some .rx &&
+   rPartRxFreeze.mem.perm 0x51000#64 == none &&
+   rPartRxFreeze.icache 0x50000#64 == .dirty &&
+   rPartRxFreeze.icache 0x50fff#64 == .dirty &&
+   rPartRxFreeze.icache 0x51000#64 == .synced &&
+   rPartRxFreeze.os.dataVm == 0 &&
+   rRxOverflow.status == .Running &&
+   rRxOverflow.readReg64 .x0 == -12#64 &&
+   rRxOverflow.mem.perm 0x50000#64 == some .rw &&
+   rRxOverflow.icache 0x50000#64 == .synced &&
+   rSubPage.status == .Exception "mprotect on partially mapped range") &&
   sProtAbove.status == .Exception "mprotect range exceeds user VA space" &&
   sProtFrozen.status == .Exception "mprotect on frozen memory" &&
+  sProtRead.readReg64 .x0 == 0#64 &&
+  sProtRead.mem.perm 0x50000#64 == some .ro &&
+  sProtRead.mem.read8 0x50000#64 == 0x41#8 &&
+  sProtRead.os.dataVm == 0 &&
   sProtBad.status ==
-    .Exception "unmodeled mprotect (only PROT_NONE, PROT_READ|PROT_WRITE, and PROT_READ|PROT_EXEC)" &&
+    .Exception "unmodeled mprotect (only PROT_NONE, PROT_READ, PROT_READ|PROT_WRITE, and PROT_READ|PROT_EXEC)" &&
   sProtExecOnly.status ==
-    .Exception "unmodeled mprotect (only PROT_NONE, PROT_READ|PROT_WRITE, and PROT_READ|PROT_EXEC)" &&
+    .Exception "unmodeled mprotect (only PROT_NONE, PROT_READ, PROT_READ|PROT_WRITE, and PROT_READ|PROT_EXEC)" &&
   sProtRwx.status ==
-    .Exception "unmodeled mprotect (only PROT_NONE, PROT_READ|PROT_WRITE, and PROT_READ|PROT_EXEC)"
+    .Exception "unmodeled mprotect (only PROT_NONE, PROT_READ, PROT_READ|PROT_WRITE, and PROT_READ|PROT_EXEC)"
 
 /-- Conformance tests for `execMprotect`:
     - transitions `[0x50000, 0x51000)` to `some Perm.protNone` and back to `some Perm.rw`
-      without altering byte contents;
+      without altering byte contents, and supports one-way `PROT_READ` (`1`) freezing to `some Perm.ro`;
     - allows `PROT_READ | PROT_EXEC` (`5`) idempotently on already-`Perm.rx` pages and as a
       one-way W^X freeze on initialized (`metaReadable`) `Perm.rw` pages (preserving byte contents
-      and `physMemAvail`, decrementing `dataVm`, and preventing subsequent `PROT_READ | PROT_WRITE`
-      or `munmap`), returning `-EINVAL` on unaligned `addr`, `0` on `len = 0`, `-ENOMEM` on
-      unmapped pages, and `.Exception` on partially mapped, `MADV_FREE` lazy-free, or other
-      non-`Perm.rx` (`Perm.ro` / `Perm.protNone`) pages;
-    - returns `-EINVAL` on unaligned `addr`, `0` on `len = 0`, `-ENOMEM` on completely unmapped
-      pages, and `.Exception` on partially mapped ranges, ranges past `2 ^ 48`, frozen
-      (`Perm.ro`) memory under `PROT_NONE`/`PROT_READ|PROT_WRITE`, or unmodeled `prot`
-      (including `PROT_READ`, `PROT_EXEC` alone, and `PROT_READ|PROT_WRITE|PROT_EXEC`). -/
+      and `physMemAvail`, decrementing `dataVm`, marking AArch64 I-cache `.dirty`, and preventing
+      subsequent `PROT_READ | PROT_WRITE` or `munmap`), returning `-EINVAL` on unaligned `addr`,
+      `0` on `len = 0`, `-ENOMEM` on unmapped pages, and `.Exception` on `MADV_FREE` lazy-free
+      or other non-`Perm.rx` (`Perm.ro` / `Perm.protNone`) pages;
+    - on page-aligned partially mapped ranges (`do_mprotect_pkey`), returns `-ENOMEM` immediately
+      when the first page is unmapped (leaving later pages untouched), commits the maximal
+      contiguous mapped prefix in address order before returning `-ENOMEM` (for `PROT_NONE`,
+      `PROT_READ`, `PROT_RW`, and `PROT_RX`, dirtying only the frozen prefix in AArch64 I-cache),
+      leaves permissions and I-cache untouched on length overflow `-ENOMEM`, and fails closed with
+      `.Exception` on sub-page partial mappings, ranges past `2 ^ 48`, frozen (`Perm.ro`) memory
+      under `PROT_NONE`/`PROT_READ|PROT_WRITE`, or unmodeled `prot`. -/
 theorem mprotect_conformance : checkMprotectConformance = true := by
   decide +kernel
 
@@ -696,9 +789,11 @@ theorem clock_gettime_rel_conformance :
   refine ⟨execClockGettimeWith_rel ts0 sIn0, execClockGettimeWith_rel ts1 sIn0, ?_, ?_⟩
   · intro s' h
     have hclk : ¬ ((sInEfault.readReg64 Reg.x0).truncate 32).toNat > 7 := by decide +kernel
-    have hcw : (!sInEfault.mem.canWrite (sInEfault.readReg64 Reg.x1) 16) = true := by decide +kernel
+    have hva : (!decide ((sInEfault.readReg64 Reg.x1).toNat + TIMESPEC_SIZE ≤ (BitVec.ofNat 64 USER_VA_LIMIT).toNat)) = false := by decide +kernel
+    have hcw : (!sInEfault.mem.canWrite (sInEfault.readReg64 Reg.x1) TIMESPEC_SIZE) = true := by decide +kernel
+    have hcw1 : sInEfault.mem.canWrite (sInEfault.readReg64 Reg.x1) 1 = false := by decide +kernel
     unfold execClockGettimeRel AsmCore.execClockGettimeRel at h
-    simp only [hclk, hcw, ↓reduceIte] at h
+    simp only [hclk, hva, hcw, hcw1, Bool.false_eq_true, ↓reduceIte] at h
     exact h
   · intro s' h
     have hclk : ((sInBadClk.readReg64 Reg.x0).truncate 32).toNat > 7 := by decide +kernel
@@ -835,6 +930,14 @@ theorem fpsr_fpcr_conformance :
     let sMsrFpcrRtp := execInstPure (.sysReg false 0x5a20#15 .x0) (s0.writeReg64 .x0 (1#64 <<< 22))
     let sMrsFpcrRtp := execInstPure (.sysReg true 0x5a20#15 .x1) sMsrFpcrRtp
     let sMsrFpcrAll := execInstPure (.sysReg false 0x5a20#15 .x0) (s0.writeReg64 .x0 0xffffffff_ffffffff#64)
+    let sMsrFpcrValid := execInstPure (.sysReg false 0x5a20#15 .x0)
+      (s0.writeReg64 .x0 (~~~(fpcrUnsupportedExtMask.zeroExtend 64)))
+    let sTraps : State :=
+      { cpu := { fp16 := true, fpcrTrapIoe := true, fpcrTrapDze := true, fpcrTrapOfe := true,
+                 fpcrTrapUfe := true, fpcrTrapIxe := true, fpcrTrapIde := true }
+        os := {} }
+    let sMsrFpcrTraps := execInstPure (.sysReg false 0x5a20#15 .x0)
+      (sTraps.writeReg64 .x0 (~~~(fpcrUnsupportedExtMask.zeroExtend 64)))
     let sFaddRtp := execInstPure (.fpDataProc2 0b01#2 1#5 0b0010#4 0#5 2#5)
       ((sMsrFpcrRtp.writeVReg64 0#5 0x3ff0000000000000#64).writeVReg64 1#5 0x3c90000000000000#64)
     let sFaddFz := execInstPure (.fpDataProc2 0b01#2 1#5 0b0010#4 0#5 2#5)
@@ -846,7 +949,11 @@ theorem fpsr_fpcr_conformance :
     sMsrFpcrRtp.status = .Running ∧
     sMsrFpcrRtp.fpcr = 0x00400000#32 ∧
     sMrsFpcrRtp.readReg64 .x1 = 0x00400000#64 ∧
-    sMsrFpcrAll.fpcr = fpcrMask ∧
+    sMsrFpcrAll.status = .Exception "unsupported FPCR extension bits" ∧
+    sMsrFpcrValid.status = .Running ∧
+    sMsrFpcrValid.fpcr = fpcrArchMask ∧
+    sMsrFpcrTraps.status = .Running ∧
+    sMsrFpcrTraps.fpcr = fpcrMask ∧
     -- FADD 1.0 + 2^-54 under FPCR.RMode = RTP rounds up to 1.0 + 2^-52 (0x3ff0000000000001)
     sFaddRtp.status = .Running ∧
     sFaddRtp.readVReg64 2#5 = 0x3ff0000000000001#64 ∧
@@ -936,15 +1043,15 @@ theorem ld4r_scalar_shl_dit_conformance :
     let sShl0 := execInstPure (.simdShlScalar 0#6 30#5 10#5) sShlIn
     let sShl7 := execInstPure (.simdShlScalar 7#6 30#5 11#5) sShlIn
     let sShl63 := execInstPure (.simdShlScalar 63#6 31#5 12#5) sShlIn
-    let sDitInit := execInstPure (.sysReg true 0x5a15#15 .x3) ({ os := {} } : State)
+    let sDitInit := execInstPure (.sysReg true 0x5a15#15 .x3) ({ cpu := CpuProfile.appleM4, os := {} } : State)
     let sDitSetReg := execInstPure (.sysReg false 0x5a15#15 .x4)
-      ({ regs := ⟨fun _ => 0xffffffff_ffffffff#64⟩, os := {} } : State)
+      ({ regs := ⟨fun _ => 0xffffffff_ffffffff#64⟩, cpu := CpuProfile.appleM4, os := {} } : State)
     let sDitClrReg := execInstPure (.sysReg false 0x5a15#15 .x4)
-      ({ dit := true, regs := ⟨fun _ => ~~~(1#64 <<< 24)⟩, os := {} } : State)
-    let sDitRead1 := execInstPure (.sysReg true 0x5a15#15 .x5) ({ dit := true, os := {} } : State)
-    let sDitAfterCmp := execInstPure (.addSubImm .W64 .SUBS .xzr .x1 1#12 false) ({ dit := true, os := {} } : State)
-    let sDitClrImm := execInstPure (.msrDitImm 0b1110#4) ({ dit := true, os := {} } : State)
-    let sDitSetImm := execInstPure (.msrDitImm 0b0001#4) ({ os := {} } : State)
+      ({ dit := true, regs := ⟨fun _ => ~~~(1#64 <<< 24)⟩, cpu := CpuProfile.appleM4, os := {} } : State)
+    let sDitRead1 := execInstPure (.sysReg true 0x5a15#15 .x5) ({ dit := true, cpu := CpuProfile.appleM4, os := {} } : State)
+    let sDitAfterCmp := execInstPure (.addSubImm .W64 .SUBS .xzr .x1 1#12 false) ({ dit := true, cpu := CpuProfile.appleM4, os := {} } : State)
+    let sDitClrImm := execInstPure (.msrDitImm 0b1110#4) ({ dit := true, cpu := CpuProfile.appleM4, os := {} } : State)
+    let sDitSetImm := execInstPure (.msrDitImm 0b0001#4) ({ cpu := CpuProfile.appleM4, os := {} } : State)
     decode 0x4d60e820#32 = some (.simdLd4r true 2#2 .x1 false 0#5 0#5) ∧
     encode (.simdLd4r true 2#2 .x1 false 0#5 0#5) = some 0x4d60e820#32 ∧
     decode 0x4dffe820#32 = some (.simdLd4r true 2#2 .x1 true 31#5 0#5) ∧
@@ -1399,5 +1506,96 @@ theorem tbi0_multi_access_bit55_conformance :
     sStnp.mem.read64 ea1 = 0xaaaa_bbbb_cccc_dddd#64 ∧
     sStnp.mem.read64 ea2 = 0x1234_5678_9abc_def0#64 := by
   decide +kernel
+
+/-- Conformance: `HINT #imm7` whitelists pure architectural NOP hints (`NOP`, `YIELD`, `CSDB`,
+    `BTI c`, ...) and fails closed on pointer-authentication/feature-check hints (`XPACLRI`,
+    `PACIASP`, `AUTIASP`, `CHKFEAT`) and unallocated encodings. -/
+theorem hint_whitelist_conformance :
+    let s0 : State := { os := {} }
+    (execInstPure (.hint 0#7) s0).status = .Running ∧
+    (execInstPure (.hint 1#7) s0).status = .Running ∧
+    (execInstPure (.hint 20#7) s0).status = .Running ∧
+    (execInstPure (.hint 34#7) s0).status = .Running ∧
+    (execInstPure (.hint 7#7) s0).status = .Exception "unsupported HINT" ∧
+    (execInstPure (.hint 25#7) s0).status = .Exception "unsupported HINT" ∧
+    (execInstPure (.hint 29#7) s0).status = .Exception "unsupported HINT" ∧
+    (execInstPure (.hint 40#7) s0).status = .Exception "unsupported HINT" ∧
+    (execInstPure (.hint 63#7) s0).status = .Exception "unsupported HINT" := by
+  decide +kernel
+
+/-- Conformance: local exclusive monitor (`exclMon`) on `LDXR`/`STXR`/`CLREX`/same-thread `STR`,
+    and configurable `zvaGranule` / `cacheLine` (`64B` vs `128B`) for `DCZID_EL0`/`CTR_EL0`/`DC ZVA`. -/
+theorem exclMon_and_cacheLine_conformance :
+    let base : BitVec 64 := 0x10000#64
+    let m0 : Memory := (Mem.empty.mapZero base 256).write32 base 0x11223344#32
+    let s0 : State := (({ mem := m0, os := {} } : State).writeReg64 .x1 base).writeReg64 .x2 0xdeadbeef#64
+    -- Standalone STXR without LDXR fails (W0 = 1) and leaves memory unchanged
+    let sStxrNoMon := execInstPure (.stxr .W32 false .x0 .x1 .x2) s0
+    -- LDXR sets exclMon; matching STXR commits (W0 = 0) and clears exclMon
+    let sLdxr := execInstPure (.ldxr .W32 false .x1 .x3) s0
+    let sStxrOk := execInstPure (.stxr .W32 false .x0 .x1 .x2) sLdxr
+    -- Mismatched size STXR fails closed (CONSTRAINED UNPREDICTABLE)
+    let sStxrMismatch := execInstPure (.stxr .X64 false .x0 .x1 .x2) sLdxr
+    -- CLREX and same-thread STR clear exclMon
+    let sClrex := execInstPure (.barrier 0xf#4 2#3) sLdxr
+    let sAfterStr := execInstPure (.str .W32 .x2 (.Offset .x1 16#64)) sLdxr
+    -- 128-byte cache-line / DC ZVA granule parameterization
+    let s128 : State := { s0 with cpu := { s0.cpu with zvaGranule := .b128, cacheLine := .b128 } }
+    let sDczid128 := execInstPure (.sysReg true 0x5807#15 .x4) s128
+    let sCtr128 := execInstPure (.sysReg true 0x5801#15 .x5) s128
+    sStxrNoMon.status = .Running ∧
+    sStxrNoMon.readReg64 .x0 = 1#64 ∧
+    sStxrNoMon.mem.read32 base = 0x11223344#32 ∧
+    sLdxr.exclMon = some ⟨base, 4⟩ ∧
+    sStxrOk.status = .Running ∧
+    sStxrOk.readReg64 .x0 = 0#64 ∧
+    sStxrOk.mem.read32 base = 0xdeadbeef#32 ∧
+    sStxrOk.exclMon = none ∧
+    sStxrMismatch.status = .Exception "CONSTRAINED UNPREDICTABLE mismatched STXR" ∧
+    sClrex.exclMon = none ∧
+    sAfterStr.exclMon = none ∧
+    sDczid128.readReg64 .x4 = 5#64 ∧
+    sCtr128.readReg64 .x5 = ctrEl0ValOf .b128 := by
+  decide +kernel
+
+/-- Conformance: `CpuProfile`-parameterized `MSR FPCR` `ImpDefBool` trap-enable bits
+    (`[15, 12:8]`), non-monotonic SVE `WRFFR`, and SVE `MOVPRFX` pairing enforcement. -/
+theorem execInst_nondet_and_movprfx_conformance :
+    let s0 : State := { os := {} }
+    let sSve : State := { cpu := CpuProfile.neoverseV2, os := {} }
+    -- MSR FPCR writing trap-enable bit IOE (bit 8): RAZ/WI on baseline, latched when fpcrTrapIoe = true
+    let sFpcrBase := s0.writeReg64 .x0 0x00400100#64
+    let sFpcrIoe := ({ s0 with cpu := { fpcrTrapIoe := true } }).writeReg64 .x0 0x00400100#64
+    let msrFpcr : Instr := .sysReg false 0x5a20#15 .x0
+    (execInst msrFpcr sFpcrBase).Rel ((sFpcrBase.setFpcr 0x00400000#32).advancePC) ∧
+    (execInst msrFpcr sFpcrIoe).Rel ((sFpcrIoe.setFpcr 0x00400100#32).advancePC) ∧
+    ¬ (execInst msrFpcr sFpcrBase).Rel ((sFpcrBase.setFpcr 0x00400200#32).advancePC) ∧
+    -- Non-monotonic WRFFR (0x55) is nondeterministic, allowing arbitrary FFR post-state
+    let sWrffrIn := sSve.writePReg 1#4 0x0055#256
+    (execInst (.sve (.wrffr 1#4)) sWrffrIn).Rel ((sWrffrIn.writeFfr 0#256).advancePC) ∧
+    (execInst (.sve (.wrffr 1#4)) sWrffrIn).Rel ((sWrffrIn.writeFfr 0xffff#256).advancePC) ∧
+    -- MOVPRFX followed by a legal destructive SVE op clears pendingMovprfx; followed by NOP traps
+    let sMp := execInstPure (.sve (.movprfxUnpred 2#5 1#5)) sSve
+    sMp.sve.pendingMovprfx = some ⟨1#5, none⟩ ∧
+    (∀ s', (execInst (.sve (.intBinImm .S32 .add 1#5 1#8 false)) sMp).Rel s' →
+      s'.status = .Running ∧ s'.sve.pendingMovprfx = none) ∧
+    (∀ s', (execInst .nop sMp).Rel s' →
+      s'.status = .Exception "CONSTRAINED UNPREDICTABLE MOVPRFX") := by
+  dsimp only
+  refine ⟨rfl, rfl, ?_, ?_, ?_, rfl, ?_, ?_⟩
+  · intro h
+    have hfp := congrArg CpuState.fpcr h
+    revert hfp
+    decide
+  · exact ⟨0#256, rfl⟩
+  · exact ⟨0xffff#256, rfl⟩
+  · intro s' h
+    change s' = _ at h
+    rw [h]
+    exact ⟨by decide, by decide⟩
+  · intro s' h
+    change s' = _ at h
+    rw [h]
+    decide
 
 end Testing

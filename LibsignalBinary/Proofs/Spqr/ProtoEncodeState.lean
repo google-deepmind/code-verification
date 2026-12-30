@@ -31,6 +31,8 @@ import LibsignalBinary.Proofs.Spqr.ProtoEncodedLen
 import LibsignalBinary.Proofs.Spqr.ProtoEncodeMsg
 import LibsignalBinary.Proofs.Spqr.ProtoEncodeStateVDecBase
 import LibsignalBinary.Proofs.Common.V5Kit
+import LibsignalBinary.Proofs.Common.FastSep
+meta import Lean
 
 /-!
 # SPQR v1.6.0 `PqRatchetState::encode_to_vec` ProofLib V5 Proof (`ProtoEncodeState`)
@@ -44,6 +46,7 @@ set_option autoImplicit false
 
 namespace LibsignalBinary.Proofs.Spqr.ProtoEncodeState
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
@@ -271,6 +274,26 @@ private theorem OffTree.hasInRange_false_mem {t : OffTree} {lo? hi? : Option Nat
         · have hge : v ≤ x := (OffTree.isSortedBst_bounds hr hx).1 v rfl; omega
       · simp only [h2] at hFalse; cases hFalse
 
+private def OffTree.contains (x : Nat) : OffTree → Bool
+  | .leaf => false
+  | .node v l r =>
+    if x == v then true
+    else if Nat.blt x v then l.contains x
+    else r.contains x
+
+private theorem OffTree.contains_mem_inOrder {t : OffTree} {x : Nat} (h : t.contains x = true) :
+    x ∈ t.inOrder := by
+  induction t with
+  | leaf => cases h
+  | node v l r ihl ihr =>
+    unfold OffTree.contains at h
+    by_cases heq : (x == v) = true
+    · simp [OffTree.inOrder, beq_iff_eq.mp heq]
+    · simp only [heq, Bool.false_eq_true, ↓reduceIte] at h
+      split at h
+      · simp [OffTree.inOrder, ihl h]
+      · simp [OffTree.inOrder, ihr h]
+
 private def pqEncUncoveredOffs : List Nat :=
   (pqRatchetEncodeToVecAtom.relocs.filter fun r =>
     (r.kind == .call26 || r.kind == .jump26) && !encodeToVecOffs.contains r.offset).map (·.offset)
@@ -278,17 +301,77 @@ private def pqEncUncoveredOffs : List Nat :=
 private def pqEncUncoveredTree : OffTree :=
   (OffTree.build pqEncUncoveredOffs pqEncUncoveredOffs.length).1
 
-private theorem pqEncUncoveredTree_bst : pqEncUncoveredTree.isSortedBst none none = true := by
+local elab "declare_pq_uncovered_tree_lit" : command => do
+  let ns ← Lean.getCurrNamespace
+  let litName := Lean.mkPrivateName (← Lean.getEnv) (ns ++ `pqEncUncoveredTreeLit)
+  Lean.Elab.Command.liftTermElabM do
+    let treeTy := Lean.mkConst (Lean.mkPrivateName (← Lean.getEnv) (ns ++ `OffTree))
+    let treeConst := Lean.mkConst (Lean.mkPrivateName (← Lean.getEnv) (ns ++ `pqEncUncoveredTree))
+    let treeLit ← Lean.withOptions (fun o => Lean.maxRecDepth.set o (Nat.max (Lean.maxRecDepth.get o) 65536)) do
+      Lean.Meta.reduce treeConst (explicitOnly := false) (skipTypes := true) (skipProofs := true)
+    Lean.addDecl (.defnDecl {
+      name := litName, levelParams := [], type := treeTy, value := treeLit,
+      hints := .abbrev, safety := .safe
+    })
+
+declare_pq_uncovered_tree_lit
+
+private theorem pqEncUncoveredTreeLit_bst : pqEncUncoveredTreeLit.isSortedBst none none = true := by
   decide +kernel
 
-private theorem pqEncUncoveredTree_inOrder : pqEncUncoveredTree.inOrder = pqEncUncoveredOffs := by
+private theorem pqEnc_relocs_in_tree :
+    pqRatchetEncodeToVecAtom.relocs.all (fun r =>
+      if (r.kind == .call26 || r.kind == .jump26) && !encodeToVecOffs.contains r.offset then
+        pqEncUncoveredTreeLit.contains r.offset
+      else true) = true := by
   decide +kernel
+
+private def pqIsDeadFast (i : Nat) : Bool :=
+  decide (287 ≤ i && i < 356) || i == 26 || i == 38 || i == 74 || i == 185
+
+private theorem pqIsDeadFast_eq (i : Nat) :
+    deadPqEncV5Blocks.contains i = pqIsDeadFast i := by
+  apply Bool.eq_iff_iff.mpr
+  simp only [deadPqEncV5Blocks, pqIsDeadFast, List.contains_eq_mem, List.mem_append, List.mem_cons,
+    List.not_mem_nil, or_false, List.mem_range'_1, Bool.or_eq_true, decide_eq_true_eq,
+    beq_iff_eq, Bool.and_eq_true]
+  omega
+
+private def pqCheckBlocksNoUncovered (t : OffTree) : Nat → List Arm64AtomBlockHint → Bool
+  | _, [] => true
+  | i, b :: bs =>
+    (if b.dead || pqIsDeadFast i then true else !t.hasInRange b.off (b.off + b.insnsLen * 4)) &&
+    pqCheckBlocksNoUncovered t (i + 1) bs
+
+private theorem pqCheckBlocksNoUncovered_ok :
+    pqCheckBlocksNoUncovered pqEncUncoveredTreeLit 0 spqrPqEncodeToVec_hints.blocks = true := by
+  decide +kernel
+
+private theorem pqCheckBlocksNoUncovered_all {t : OffTree} {i : Nat} {bs : List Arm64AtomBlockHint}
+    (h : pqCheckBlocksNoUncovered t i bs = true) :
+    ∀ b ∈ LibsignalBinary.Proofs.Common.V5Kit.mapIdxFast
+      (LibsignalBinary.Proofs.Common.V5Kit.markDeadBlockHint deadPqEncV5Blocks) i bs,
+      (if b.dead then true else !t.hasInRange b.off (b.off + b.insnsLen * 4)) = true := by
+  induction bs generalizing i with
+  | nil => intro b hb; simp [LibsignalBinary.Proofs.Common.V5Kit.mapIdxFast] at hb
+  | cons b0 rest ih =>
+    simp only [pqCheckBlocksNoUncovered, Bool.and_eq_true] at h
+    intro b hb
+    simp only [LibsignalBinary.Proofs.Common.V5Kit.mapIdxFast, List.mem_cons] at hb
+    rcases hb with rfl | hb
+    · have hEq := pqIsDeadFast_eq i
+      simp only [LibsignalBinary.Proofs.Common.V5Kit.markDeadBlockHint, hEq]
+      by_cases hd : pqIsDeadFast i = true
+      · simp [hd]
+      · simp only [hd, Bool.false_eq_true, ↓reduceIte, Bool.or_false] at h ⊢
+        exact h.1
+    · exact ih h.2 b hb
 
 private theorem pqEnc_live_relocs_in_encodeToVecOffs :
     (pqEncHints.blocks.all fun b =>
       if b.dead then true
-      else !pqEncUncoveredTree.hasInRange b.off (b.off + b.insnsLen * 4)) = true := by
-  decide +kernel
+      else !pqEncUncoveredTreeLit.hasInRange b.off (b.off + b.insnsLen * 4)) = true :=
+  List.all_eq_true.mpr (pqCheckBlocksNoUncovered_all pqCheckBlocksNoUncovered_ok)
 
 private theorem pq_entails_emp (P : SepProp) : P ⊢ emp :=
   Entails.trans (Entails.of_eq (AtomSep.emp_sepConj P).symm) (AtomSep.sepConj_elim_left emp P)
@@ -305,12 +388,9 @@ private theorem pqEnc_liveVeneers {pl : LinkPlacement} {ctx : SepProp}
     simp only [hnd, Bool.false_eq_true, ↓reduceIte, Bool.not_eq_true'] at hb'
     have hk : (r.kind == .call26 || r.kind == .jump26) = true := by
       rcases hkind with h | h <;> simp [h]
-    have hInOffs : r.offset ∈ pqEncUncoveredOffs := by
-      unfold pqEncUncoveredOffs
-      refine List.mem_map.mpr ⟨r, List.mem_filter.mpr ⟨hr, ?_⟩, rfl⟩
-      simp only [hk, Bool.eq_false_iff.mpr hmem, Bool.not_false, Bool.and_self]
-    rw [← pqEncUncoveredTree_inOrder] at hInOffs
-    exact OffTree.hasInRange_false_mem pqEncUncoveredTree_bst hb' hInOffs ⟨hlo, hhi⟩
+    have htr := List.all_eq_true.mp pqEnc_relocs_in_tree r hr
+    simp only [hk, Bool.eq_false_iff.mpr hmem, Bool.not_false, Bool.and_self, ↓reduceIte] at htr
+    exact OffTree.hasInRange_false_mem pqEncUncoveredTreeLit_bst hb' (OffTree.contains_mem_inOrder htr) ⟨hlo, hhi⟩
 
 private def pqEncSymAddr (pl : LinkPlacement) (sym : SymId) : BitVec 64 :=
   match spqrPqEncodeToVec_hints.callees.find? (·.sym == sym) with
@@ -458,6 +538,117 @@ private abbrev PqEncWP {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (tailPost : List Val → SepProp := post) : Prop :=
   P ⊢ wpBlockTerm (pqArch onExit ctx pl aSN) .erased (pqEncExt onExit ctx pl aSN)
     { tlsBase := 0#64 } pqEncL2 ab post tailPost (fun o _ => onExit o) bid args
+
+private theorem pq_raiseFn_markDead_getElem? (bid : BlockId) {b1 b2 : V4Block}
+    (hLive : pqIsDeadFast bid = false)
+    (h1 : spqrPqEncodeToVec_l1.blocks[bid]? = some b1)
+    (h2 : L2.raiseBlock .erased {} b1 = b2) :
+    pqEncL2.blocks[bid]? = some b2 := by
+  refine L2.raiseFn_blocks_getElem?_eq_of_raiseBlock .erased pqEncL1 {} bid (Or.inl rfl) ?_ h2
+  change (LibsignalBinary.Proofs.Common.V5Kit.mapIdxFast
+    (LibsignalBinary.Proofs.Common.V5Kit.markDeadBlock deadPqEncV5Blocks) 0
+    spqrPqEncodeToVec_l1.blocks)[bid]? = some b1
+  rw [LibsignalBinary.Proofs.Common.V5Kit.mapIdxFast_getElem?, Nat.zero_add, h1]
+  simp only [Option.map_some, LibsignalBinary.Proofs.Common.V5Kit.markDeadBlock,
+    pqIsDeadFast_eq bid, hLive, Bool.false_eq_true, ↓reduceIte]
+
+private meta def pqNatLit? (e : Lean.Expr) : Option Nat :=
+  match e.cleanupAnnotations with
+  | .lit (.natVal n) => some n
+  | .const ``Nat.zero _ => some 0
+  | e' =>
+    if e'.isAppOfArity ``OfNat.ofNat 3 then
+      match (e'.getArg! 1).cleanupAnnotations with
+      | .lit (.natVal n) => some n
+      | _ => none
+    else none
+
+private meta partial def pqValListToList : Lean.Expr → Option (List Lean.Expr)
+  | e => match e.consumeMData.getAppFnArgs with
+    | (``List.nil, _) => some []
+    | (``List.cons, #[_, hd, tl]) => (pqValListToList tl).map (hd :: ·)
+    | _ => none
+
+private meta partial def pqNthBlockRaw? (k : Nat) (e : Lean.Expr) : Option Lean.Expr :=
+  match e.consumeMData with
+  | .letE _ _ v b _ => pqNthBlockRaw? k (b.instantiate1 v)
+  | e' =>
+    match e'.getAppFnArgs with
+    | (``List.cons, #[_, hd, tl]) =>
+      if k == 0 then some hd else pqNthBlockRaw? (k - 1) tl
+    | _ => none
+
+private meta def pqGetL1BlockRaw? (k : Nat) : Lean.MetaM (Option Lean.Expr) := do
+  let some ci := (← Lean.getEnv).find? ``GeneratedLean.VDec.SpqrV5PqEncodeToVecDecomp.spqrPqEncodeToVec_l1 | return none
+  let some val := ci.value? | return none
+  let (``ProofLib.V4.V4Fn.mk, #[_, _, _, blocksE]) := val.consumeMData.getAppFnArgs | return none
+  return pqNthBlockRaw? k blocksE
+
+private meta def pqL2BlockEq? (blkId : Lean.Expr) : Lean.MetaM (Option (Lean.Expr × Lean.Expr)) := do
+  let bidW ← Lean.Meta.whnf blkId
+  let some k := pqNatLit? bidW | return none
+  let some b1Raw ← pqGetL1BlockRaw? k | return none
+  let kLit := Lean.mkNatLit k
+  let lmE := Lean.mkConst ``ProofLib.V4.LeakModel.erased
+  let hintsE := Lean.mkConst ``ProofLib.V4.L2.L2Hints.default
+  let some (b2, h2) ← Lean.withOptions (fun o => Lean.maxRecDepth.set o (Nat.max (Lean.maxRecDepth.get o) 65536))
+    (ProofLib.V4.Tactics.reduceL2BlockProof lmE hintsE b1Raw) | return none
+  let b1 := if h2.isAppOfArity ``ProofLib.V4.L2.raiseBlock_eq 7 then h2.getAppArgs[3]! else b1Raw
+  let hLive ← Lean.Meta.mkEqRefl (Lean.mkConst ``Bool.false)
+  let h1 ← Lean.Meta.mkEqRefl (Lean.mkApp2 (Lean.mkConst ``Option.some [0]) (Lean.mkConst ``ProofLib.V4.V4Block) b1)
+  let hBlk := Lean.mkAppN (Lean.mkConst ``pq_raiseFn_markDead_getElem?) #[kLit, b1, b2, hLive, h1, h2]
+  return some (b2, hBlk)
+
+local macro "orig_pq_prog_enter" : tactic => `(tactic| prog_enter)
+
+local syntax (priority := high) "prog_enter" : tactic
+
+local elab_rules : tactic
+  | `(tactic| prog_enter) => do
+    let g ← Lean.Elab.Tactic.getMainGoal
+    let handled ← g.withContext do
+      let ty ← Lean.instantiateMVars (← g.getType)
+      let tyW ← Lean.Meta.whnfR ty
+      let some (pre, rhs0) :=
+        (match tyW.consumeMData.getAppFnArgs with
+        | (``AtomSep.Entails, #[p, q]) => some (p, q)
+        | (``AtomSep.IPM.IpmLogic.Entails, #[_, _, p, q]) => some (p, q)
+        | _ => none)
+        | return false
+      let rhs ← Lean.Meta.whnfR rhs0
+      let (``ProofLib.V4.wpBlockTerm, #[propTy, arch, lm, envCtx, cfg, fnExpr, ab, post, tailPost, onExit, blkId, blkArgs]) :=
+        rhs.consumeMData.getAppFnArgs | return false
+      if !lm.consumeMData.isConstOf ``ProofLib.V4.LeakModel.erased then return false
+      if !(fnExpr.consumeMData.isConstOf ``pqEncL2 ||
+          (fnExpr.consumeMData.constName?.map (·.toString.endsWith ".pqEncL2")).getD false) then
+        return false
+      let some (b2, hBlk) ← pqL2BlockEq? blkId | throwError "pq_prog_enter: missing L2 block for {blkId}"
+      let some xs := pqValListToList blkArgs | throwError "pq_prog_enter: non-literal args {blkArgs}"
+      let valTy := Lean.mkConst ``ProofLib.V4.Val
+      let revArgs := xs.reverse.foldr (fun x acc => Lean.mkApp3 (Lean.mkConst ``List.cons [0]) valTy x acc)
+        (Lean.mkApp (Lean.mkConst ``List.nil [0]) valTy)
+      let b2W ← Lean.Meta.whnfR b2
+      let (``ProofLib.V4.V4Block.mk, #[_, ops2, term2]) := b2W.getAppFnArgs
+        | throwError "pq_prog_enter: non-ctor block"
+      let listValTy := Lean.mkApp (Lean.mkConst ``List [0]) valTy
+      let jumpFn := Lean.mkAppN (Lean.mkConst ``ProofLib.V4.wpBlockTerm)
+        #[propTy, arch, lm, envCtx, cfg, fnExpr, ab, post, tailPost, onExit]
+      let kLam := Lean.Expr.lam `env' listValTy
+        (Lean.mkAppN (Lean.mkConst ``ProofLib.V4.wpTerm)
+          #[propTy, arch, lm, envCtx, blkId, jumpFn, post, tailPost, term2, Lean.Expr.bvar 0]) .default
+      let nextWp := Lean.mkAppN (Lean.mkConst ``ProofLib.V4.wpOps)
+        #[propTy, arch, lm, envCtx, cfg, ab, onExit, ops2, revArgs, kLam]
+      let mv ← Lean.Meta.mkFreshExprMVar (Lean.mkApp2 (Lean.mkConst ``AtomSep.Entails) pre nextWp)
+      let hRev ← Lean.Meta.mkEqRefl revArgs
+      let pf := Lean.mkAppN (Lean.mkConst ``ProofLib.Core.V5.wpBlockTerm_enter_erased_eq)
+        #[propTy, arch, envCtx, cfg, fnExpr, ab, post, tailPost, onExit, blkId, blkArgs, revArgs, b2, pre, hBlk, hRev, mv]
+      if !(← Lean.Meta.isDefEq (← Lean.Meta.inferType pf) ty) then
+        throwError "pq_prog_enter: isDefEq failed"
+      g.assign pf
+      Lean.Elab.Tactic.replaceMainGoal [mv.mvarId!]
+      return true
+    if !handled then
+      Lean.Elab.Tactic.evalTactic (← `(tactic| orig_pq_prog_enter))
 
 private theorem bvClz_eq_countLeadingZeros (v : BitVec 64) : ProofLib.V4.bvClz v = Arm64.countLeadingZeros v := by
   unfold ProofLib.V4.bvClz Arm64.countLeadingZeros
@@ -957,23 +1148,57 @@ private theorem pack_optAuth {block : BitVec 64 → Nat → SepProp} {p : BitVec
     {a : ProtoAuthenticator} {opt : Option ProtoAuthenticator} (h : opt = some a) :
     ProtoAuthenticatorOwn block p dq a ⊢ OptProtoAuthenticatorOwn block p dq opt := by rw [h]; exact Entails.rfl
 
+private theorem pq_lt_of_add_add_le {a b c : Nat} (h : a + (1 + b) ≤ c) : a < c :=
+  Nat.lt_of_lt_of_le (Nat.lt_succ_self a) (Nat.le_trans (Nat.add_assoc a 1 b ▸ Nat.le_add_right (a + 1) b) h)
+
+private theorem pq_fit_of_add_add_le {a b c : Nat} (h : a + (1 + b) ≤ c) : a + 1 + b ≤ c :=
+  Nat.add_assoc a 1 b ▸ h
+
+private theorem pq_lt_of_add3_le {a b c d : Nat} (h : a + 1 + b + c ≤ d) : a < d :=
+  Nat.lt_of_lt_of_le (Nat.lt_succ_self a)
+    (Nat.le_trans (Nat.le_add_right (a + 1) b) (Nat.le_trans (Nat.le_add_right _ c) h))
+
+private theorem pq_fit2_of_add3_le {a b c d : Nat} (h : a + 1 + b + c ≤ d) : a + 1 + b ≤ d :=
+  Nat.le_trans (Nat.le_add_right _ c) h
+
+private theorem pq_pos_of_add3_le {a b c d : Nat} (h : a + 1 + b + c ≤ d) : 0 < d :=
+  Nat.lt_of_le_of_lt (Nat.zero_le a) (pq_lt_of_add3_le h)
+
+private theorem pq_src_bnd {fBuf : BitVec 64} {len fCap : Nat} (hle : len ≤ fCap)
+    (hbnd : fBuf.toNat + fCap ≤ 2 ^ 64) : fBuf.toNat + len ≤ 2 ^ 64 :=
+  Nat.le_trans (Nat.add_le_add_left hle fBuf.toNat) hbnd
+
+private theorem vecCap_lt {v b : BitVec 64} {c : Nat} (_ : VecCapFacts v b c) (n : Nat) (h : n < c) : n < c := h
+
+local macro "pq_push_byte_of" cur:term:arg b:term:arg hvf:term:arg hlt:term:arg : tactic =>
+  `(tactic| (
+    have hcap63_ := ($hvf).2.1
+    have hlt_ := $hlt
+    refine pq_conseq (by sep_perm) (pq_open_vec_byte $cur $hvf hlt_ ?_)
+    prog_enter; prog_steps_block
+    refine pq_condBr_false (bv64_eq_false_of_gt hlt_ hcap63_) ?_
+    prog_enter; prog_steps_block
+    refine pq_apply (pq_close_vec_byte $cur $b $hvf hlt_) ?_))
+
 local macro "pq_push_byte" cur:term:arg b:term:arg hvf:term:arg : tactic =>
   `(tactic| (
     have hcap63_ := ($hvf).2.1
-    refine pq_conseq (by sep_perm) (pq_open_vec_byte $cur $hvf (by omega) ?_)
+    have hlt_ := vecCap_lt $hvf ($cur).length (by omega)
+    refine pq_conseq (by sep_perm) (pq_open_vec_byte $cur $hvf hlt_ ?_)
     prog_enter; prog_steps_block
-    refine pq_condBr_false (bv64_eq_false_of_gt (by omega) hcap63_) ?_
+    refine pq_condBr_false (bv64_eq_false_of_gt hlt_ hcap63_) ?_
     prog_enter; prog_steps_block
-    refine pq_apply (pq_close_vec_byte $cur $b $hvf (by omega)) ?_))
+    refine pq_apply (pq_close_vec_byte $cur $b $hvf hlt_) ?_))
 
 local macro "pq_push_byte_mid" cur:term:arg b:term:arg hvf:term:arg : tactic =>
   `(tactic| (
     have hcap63_ := ($hvf).2.1
-    refine pq_conseq (by sep_perm) (pq_open_vec_byte $cur $hvf (by omega) ?_)
+    have hlt_ := vecCap_lt $hvf ($cur).length (by omega)
+    refine pq_conseq (by sep_perm) (pq_open_vec_byte $cur $hvf hlt_ ?_)
     prog_steps_block
-    refine pq_condBr_false (bv64_eq_false_of_gt (by omega) hcap63_) ?_
+    refine pq_condBr_false (bv64_eq_false_of_gt hlt_ hcap63_) ?_
     prog_enter; prog_steps_block
-    refine pq_apply (pq_close_vec_byte $cur $b $hvf (by omega)) ?_))
+    refine pq_apply (pq_close_vec_byte $cur $b $hvf hlt_) ?_))
 
 local macro "pq_step_u64" deps:term:arg hvf:term:arg cur:term:arg tag:term:arg keyByte:term:arg hkey:term:arg val:term:arg hfit:term:arg : tactic =>
   `(tactic| (
@@ -986,10 +1211,12 @@ local macro "pq_step_u64" deps:term:arg hvf:term:arg cur:term:arg tag:term:arg k
       have hne_len : (encodeUint64Field $tag $val).length = 1 + varintLen $val := by
         rw [encodeUint64Field_ne_zero _ _ hz, hkey_, List.length_append, List.length_singleton, encodeVarint_length_eq]
       have hfit' := vecCap_fit $hvf (($cur).length + (encodeUint64Field $tag $val).length) $hfit
+      have hfit1_ : ($cur).length + (1 + varintLen $val) ≤ _ := hne_len ▸ hfit'
       refine pq_condBr_false (beq_false_of_ne hz) ?_
-      pq_push_byte $cur $keyByte $hvf
+      pq_push_byte_of $cur $keyByte $hvf (pq_lt_of_add_add_le hfit1_)
       refine pq_call_varint_vf $deps $val ($cur ++ [$keyByte]) $hvf rfl
-        (by simp only [List.length_append, List.length_singleton, encodeVarint_length_eq]; omega) (by sep_frame; exact Entails.rfl) fun _ => ?_
+        (by simp only [List.length_append, List.length_singleton, encodeVarint_length_eq]; exact pq_fit_of_add_add_le hfit1_)
+        (by sep_frame; exact Entails.rfl) fun _ => ?_
       prog_term
       rw [show ($cur ++ [$keyByte]) ++ encodeVarint $val = $cur ++ encodeUint64Field $tag $val by rw [encodeUint64Field_ne_zero _ _ hz, hkey_, List.append_assoc]]))
 
@@ -1004,10 +1231,12 @@ local macro "pq_step_i32" deps:term:arg hvf:term:arg cur:term:arg tag:term:arg k
       have hne_len : (encodeInt32Field $tag $val).length = 1 + varintLen (($val).signExtend 64) := by
         rw [encodeInt32Field_ne_zero _ _ hz, hkey_, List.length_append, List.length_singleton, encodeVarint_length_eq]
       have hfit' := vecCap_fit $hvf (($cur).length + (encodeInt32Field $tag $val).length) $hfit
+      have hfit1_ : ($cur).length + (1 + varintLen (($val).signExtend 64)) ≤ _ := hne_len ▸ hfit'
       refine pq_condBr_false (beq_false_of_ne hz) ?_
-      pq_push_byte $cur $keyByte $hvf
+      pq_push_byte_of $cur $keyByte $hvf (pq_lt_of_add_add_le hfit1_)
       refine pq_call_varint_vf $deps (($val).signExtend 64) ($cur ++ [$keyByte]) $hvf rfl
-        (by simp only [List.length_append, List.length_singleton, encodeVarint_length_eq]; omega) (by sep_frame; exact Entails.rfl) fun _ => ?_
+        (by simp only [List.length_append, List.length_singleton, encodeVarint_length_eq]; exact pq_fit_of_add_add_le hfit1_)
+        (by sep_frame; exact Entails.rfl) fun _ => ?_
       prog_term
       rw [show ($cur ++ [$keyByte]) ++ encodeVarint (($val).signExtend 64) = $cur ++ encodeInt32Field $tag $val by rw [encodeInt32Field_ne_zero _ _ hz, hkey_, List.append_assoc]]))
 
@@ -1026,25 +1255,28 @@ local macro "pq_step_bytes" deps:term:arg hvf:term:arg p:term:arg p8:term:arg p1
       have hfl_pos : 0 < ($bs).length := List.length_pos_of_ne_nil hnil
       have hlen_bv : (BitVec.ofNat 64 ($bs).length).toNat = ($bs).length := bv64_len_toNat hf_le hf_lt
       have hfl_ne : BitVec.ofNat 64 ($bs).length ≠ 0#64 := fun h => by
-        have := congrArg BitVec.toNat h; rw [hlen_bv, BitVec.toNat_zero] at this; omega
+        have := congrArg BitVec.toNat h; rw [hlen_bv, BitVec.toNat_zero] at this; exact Nat.ne_of_gt hfl_pos this
       have hbf : encodeBytesField $tag $bs = [$keyByte] ++ encodeVarint (BitVec.ofNat 64 ($bs).length) ++ $bs := by
-        rw [encodeBytesField_ne_zero _ _ (by omega), hkey_]
+        rw [encodeBytesField_ne_zero _ _ (Nat.ne_of_gt hfl_pos), hkey_]
       have hfl_fit := vecCap_fit $hvf (($cur).length + 1 + varintLen (BitVec.ofNat 64 ($bs).length) + ($bs).length)
-        (by rw [hbf] at hfitF_; simp only [List.length_append, List.length_singleton, encodeVarint_length_eq] at hfitF_; omega)
+        (by rw [hbf] at hfitF_; simp only [List.length_append, List.length_singleton, encodeVarint_length_eq] at hfitF_; rwa [← Nat.add_assoc, ← Nat.add_assoc] at hfitF_)
       refine pq_condBr_false (beq_false_of_ne hfl_ne) ?_
-      have hfcap_ne : fCap ≠ 0 := by omega
+      have hfcap_ne : fCap ≠ 0 := Nat.ne_of_gt (Nat.lt_of_lt_of_le hfl_pos hf_le)
       simp only [hfcap_ne, ↓reduceIte] at hrepB ⊢
-      pq_push_byte $cur $keyByte $hvf
+      pq_push_byte_of $cur $keyByte $hvf (pq_lt_of_add3_le hfl_fit)
       refine pq_call_varint_vf $deps (BitVec.ofNat 64 ($bs).length) ($cur ++ [$keyByte]) $hvf rfl
-        (by simp only [List.length_append, List.length_singleton, encodeVarint_length_eq]; omega) (by sep_frame; exact Entails.rfl) fun _ => ?_
+        (by simp only [List.length_append, List.length_singleton, encodeVarint_length_eq]; exact pq_fit2_of_add3_le hfl_fit)
+        (by sep_frame; exact Entails.rfl) fun _ => ?_
       set curF1 := ($cur ++ [$keyByte]) ++ encodeVarint (BitVec.ofNat 64 ($bs).length)
       have hcurF1_len : curF1.length = ($cur).length + 1 + varintLen (BitVec.ofNat 64 ($bs).length) := by
         simp only [curF1, List.length_append, List.length_singleton, encodeVarint_length_eq]
-      refine pq_conseq (by sep_perm) (pq_open_vec_slice curF1 ($bs).length $hvf (by omega) (by omega) ?_)
-      prog_steps_block; refine pq_condBr_false (bv64_sub_ult_false (by omega) hcap63_) ?_; prog_enter; prog_steps_block
-      refine pq_call_memcpy $deps $bs rfl ⟨hlen_bv.symm, bv64_dst_bound hfl_pos (by omega) hcap63_ ($hvf).2.2.2, by rw [hlen_bv]; omega⟩
+      have hcurF1_fit : curF1.length + ($bs).length ≤ _ := hcurF1_len.symm ▸ hfl_fit
+      have hcap_pos_ : 0 < _ := pq_pos_of_add3_le hfl_fit
+      refine pq_conseq (by sep_perm) (pq_open_vec_slice curF1 ($bs).length $hvf hcurF1_fit hcap_pos_ ?_)
+      prog_steps_block; refine pq_condBr_false (bv64_sub_ult_false hcurF1_fit hcap63_) ?_; prog_enter; prog_steps_block
+      refine pq_call_memcpy $deps $bs rfl ⟨hlen_bv.symm, bv64_dst_bound hfl_pos hcurF1_fit hcap63_ ($hvf).2.2.2, by rw [hlen_bv]; exact pq_src_bnd hf_le hf_bnd⟩
         (by rw [hlen_bv]; sep_frame; exact Entails.rfl) fun _ => ?_
-      prog_steps_block; refine pq_apply (pq_close_vec_slice curF1 $bs $hvf (by omega) (by omega)) ?_; refine pq_apply hrepB ?_
+      prog_steps_block; refine pq_apply (pq_close_vec_slice curF1 $bs $hvf hcurF1_fit hcap_pos_) ?_; refine pq_apply hrepB ?_
       rw [show curF1 ++ $bs = $cur ++ encodeBytesField $tag $bs by rw [hbf]; simp only [curF1, List.append_assoc]]))
 
 local macro "pq_step_opt_auth_core" deps:term:arg hvf:term:arg authPtr:term:arg auth:term:arg curA:term:arg heqA:term:arg hfitA:term:arg : tactic =>
@@ -2874,7 +3106,6 @@ private theorem b0_encode_to_vec_ok {onExit : ProcessOutcome → Prop} {pl : Lin
         (AbPrefix ∗ SpqrByteVecCapOwn (ab 0 + 24#64) bufPtr totalLen (encodeState st) ∗ ptsToUninit outVecPtr 24 ∗
           OptPqRatchetInnerPBOwn m.Block (selfPtr + 0x80#64) dq st.inner ∗ OptChainPBOwn m.Block (selfPtr + 0x30#64) dq st.chain ∗
           OptVersionNegotiationPBOwn m.Block selfPtr dq st.versionNegotiation ∗
-          ptsTo (pl.atomAddr pqRatchetEncodeToVecJtAtom.id) .discarded pqRatchetEncodeToVecJtAtom.bytes ∗
           (if totalLen = 0 then emp else m.Block bufPtr totalLen) ∗ m.Heap physAfter slotsAfter) goalPost := by
       refine b87_epilogue_ok (outVecPtr := outVecPtr) (bufPtr := bufPtr) (cap := totalLen) (fullBs := encodeState st) hab48 habP rfl hout_bnd ?_
       dsimp only [postInner, PqRatchetStatePBOwn]
@@ -2897,8 +3128,7 @@ private theorem b0_encode_to_vec_ok {onExit : ProcessOutcome → Prop} {pl : Lin
         (OptVersionNegotiationPBOwn m.Block selfPtr dq st.versionNegotiation ∗
           OptChainPBOwn m.Block (selfPtr + 0x30#64) dq st.chain ∗
           OptPqRatchetInnerPBOwn m.Block (selfPtr + 0x80#64) dq st.inner) ⊢ _)) ?_
-      exact Entails.trans (by sep_perm : _ ⊢ _ ∗ ptsTo (pl.atomAddr pqRatchetEncodeToVecJtAtom.id) .discarded pqRatchetEncodeToVecJtAtom.bytes)
-        (sepConj_elim_left _ _)
+      sep_perm
     refine pq_conseq (by sep_perm) (b58_chain_ok deps
       (curBs := encodeOptMessage VersionNegotiationPB.encodeRaw 1#32 st.versionNegotiation) st.chain hvf hwCh (by omega) ?_)
     intro u1 u2 u3

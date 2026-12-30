@@ -19,7 +19,6 @@ import ProofLib.Arm64.Sep.Tactics
 import ProofLib.Arm64.Sep.StackFrame
 import ProofLib.Core.BV.Solve
 import ProofLib.Core.Pure.Bytes
-import ProofLib.Arm64.IPM.Arm64
 
 /-!
 # Shared V5 Contracts & Spatial Invariants for Zig 0.17.1 / Musl 1.2.5 `snprintf`

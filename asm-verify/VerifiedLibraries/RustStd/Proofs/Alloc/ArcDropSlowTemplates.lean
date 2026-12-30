@@ -71,7 +71,7 @@ def ArcLdadd8RelOps.ofAtom {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     (htarget : pl.resolveTarget ldaddTarget 0 = pl.atomAddr aarch64_ldadd8_relAtom.id)
     (dqLse : Dfrac) (lseFlag : BitVec 8) :
     ArcLdadd8RelOps onExit pl where
-  Ctx := CodeAtomLoaded aarch64_ldadd8_relAtom pl
+  Ctx := CodeAtomLoaded aarch64_ldadd8_relAtom pl ∗ lseFlagGuard lseFlag
   LseRes := ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag
   ldaddTarget := ldaddTarget
   ldadd_not_undef := hndef
@@ -97,6 +97,7 @@ def ArcLdadd8RelOps.ofAtomPersistent {onExit : ProcessOutcome → Prop} {pl : Li
     ArcLdadd8RelOps onExit pl where
   Ctx :=
     CodeAtomLoaded aarch64_ldadd8_relAtom pl ∗
+    lseFlagGuard lseFlag ∗
     ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag
   LseRes := emp
   ldaddTarget := ldaddTarget
@@ -105,14 +106,15 @@ def ArcLdadd8RelOps.ofAtomPersistent {onExit : ProcessOutcome → Prop} {pl : Li
     rw [htarget]
     intro rb cap hsp hcap
     let lse : SepProp := ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag
-    let ctx0 : SepProp := CodeAtomLoaded aarch64_ldadd8_relAtom pl ∗ lse
+    let ctx0 : SepProp :=
+      CodeAtomLoaded aarch64_ldadd8_relAtom pl ∗ lseFlagGuard lseFlag ∗ lse
     have hrun :=
       (AbiCallOk.mono_ctx (ctx' := ctx0)
-        (sepConj_elim_left (CodeAtomLoaded aarch64_ldadd8_relAtom pl) lse)
+        (by dsimp only [ctx0]; sep_cancel)
         (aarch64_ldadd8_rel_atom_ok onExit pl .discarded lseFlag old0)) rb cap hsp hcap
     dsimp only [aarch64Ldadd8Spec] at hrun ⊢
     have hdup : ctx0 ⊢ ctx0 ∗ lse :=
-      (Entails.of_eq (extract_pers_eq (sepConj_elim_right (CodeAtomLoaded aarch64_ldadd8_relAtom pl) lse))).trans
+      (Entails.of_eq (extract_pers_eq (by dsimp only [ctx0]; sep_cancel : ctx0 ⊢ lse))).trans
         (by dsimp only [ctx0]; sep_perm)
     refine Reaches.conseq ?_ (fun pc' => ?_) hrun
     · change (ctx0 ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗

@@ -1006,12 +1006,12 @@ theorem bug20_whisper_bridge :
         change cliRunEval hops fs0.tree.entries (.recv aliceAddrName aliceAddrDev) {} (2#8 :: cleanMsg20_0.inner) (keyToBytes32 recvCoins1b) = _ at hok
         rw [hrun2.2, cleanSm20_0_eq] at hok; dsimp only [hops, recvWhisperOnlyHrmOps] at hok
         rw [hdec_eval_t] at hok; injection hok with h'; rcases Prod.mk.inj h' with ⟨rfl, _⟩; exact hcv)
-  refine ⟨hpre, pt, fsView { fs0 with tree := commitStoresTree fs0.tree stStores }, ?_, ?_⟩
+  refine ⟨hpre, pt, fsView (fs0.setTree (commitStoresTree fs0.tree stStores)), ?_, ?_⟩
   · rw [hev]; dsimp only [cmdToCallVal, cmdEffInput, wireWhisper]
     change (match cliRunEval hops fs0.tree.entries (.recv aliceAddrName aliceAddrDev) {}
         (2#8 :: cleanMsg20_0.inner) (keyToBytes32 recvCoins1b) with
       | .panic => Outcome.aborted | .err => .exited 1 [] (fsView fs0)
-      | .ok (st', out) => .exited 0 out (fsView { fs0 with tree := commitStoresTree fs0.tree st' })) = _
+      | .ok (st', out) => .exited 0 out (fsView (fs0.setTree (commitStoresTree fs0.tree st')))) = _
     rw [hrun2.2, cleanSm20_0_eq]; dsimp only [hops, recvWhisperOnlyHrmOps]; rw [hdec_eval_t]
   · rw [hfsView, cleanBobWhisper_sessionFile_eq]
     have hfs_at : filesOf ((cliProcessInputs inp).files ++ storesChangesToFiles stStores)

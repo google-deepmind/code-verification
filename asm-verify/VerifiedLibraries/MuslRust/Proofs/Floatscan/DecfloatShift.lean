@@ -17,7 +17,6 @@ public import VerifiedLibraries.MuslRust.Proofs.Floatscan.DecfloatShiftLeft
 public import VerifiedLibraries.MuslRust.Generated.MuslRustAtoms
 
 set_option autoImplicit false
-set_option maxHeartbeats 600000
 
 /-!
 # Musl `decfloat` Strip-Zeros & Mod-9 Alignment Machine Proof (`+0c28..+0cd8`, `+03f4..+0408`)
@@ -483,40 +482,165 @@ private theorem decfloat_shift_left_40c_direct (onExit : ProcessOutcome → Prop
   have hSl := decfloat_shift_left_40c_ok onExit pl hPl C tp arr a z bits emin sign rp oldErrno rb0 rbE cap RPost
     hsp0 hsp_le hCap hInv hRpHi hspE hw19E hw20E hx22E hw23E hw24E hSimd
   unfold decfloatAddr at hSl; rw [decfloatAtom_id_eq] at hSl
-  have h1 := let5_eq hSlRes (fun arrL' aL' zL' rpL' e2L' =>
-    let (arrR', aR', zR', _, e2R') := decfloatShiftRightFuel arrL' aL' zL' rpL' e2L' 60000
-    let (rv', eo') := decfloatRound ops arrR' aR' zR' bits emin sign e2R'
-    Reaches onExit (pl.atomAddr decfloatAtom.id + 0x40c#64)
-      (decfloatShiftLeftCode pl ∗ decfloatRoundRodata pl ∗ C.hex.ctx ∗ C.ctxEx ∗
-        regsOwn rbE ∗ StackBelow (rb0.sp - 0x20b0#64) (cap - 0x20b0) ∗
-        DecfloatSavedRegs rb0.sp rb0 ∗
-        ptsTo (rb0.sp - 0x2050#64) .full (leBytes32 sign) ∗ ptsToUninit (rb0.sp - 0x204c#64) 12 ∗
-        ptsTo (rb0.sp - 0x2040#64) .full (leBytes32 bits) ∗ ptsToUninit (rb0.sp - 0x203c#64) 12 ∗
-        ptsTo (rb0.sp - 0x2030#64) .full (leBytes128 (f128OfInt32 sign)) ∗
-        ptsToUninit (rb0.sp - 0x2020#64) 16 ∗ ptsToUninit (rb0.sp - 0x2010#64) 16 ∗
-        ptsToWords32 (rb0.sp - 0x2000#64) arr ∗
-        tpidrOwn .discarded tp ∗ ptsTo (tp - 0xa4#64) .full (leBytes32 oldErrno) ∗ RPost)
-      fun pc' => ⌜pc' = rb0.x30⌝ ∗ sepExists fun rb' =>
-        ⌜CalleeSavedPreserved rb0 rb' ∧ rb'.simd.v0 = rv'⌝ ∗ regsOwn rb' ∗ StackBelow rb0.sp cap ∗
-        tpidrOwn .discarded tp ∗ ptsTo (tp - 0xa4#64) .full (leBytes32 (eo'.getD oldErrno)) ∗ RPost)
-  have h2 := let5_eq hSrRes (fun arrR' aR' zR' _ e2R' =>
-    let (rv', eo') := decfloatRound ops arrR' aR' zR' bits emin sign e2R'
-    Reaches onExit (pl.atomAddr decfloatAtom.id + 0x40c#64)
-      (decfloatShiftLeftCode pl ∗ decfloatRoundRodata pl ∗ C.hex.ctx ∗ C.ctxEx ∗
-        regsOwn rbE ∗ StackBelow (rb0.sp - 0x20b0#64) (cap - 0x20b0) ∗
-        DecfloatSavedRegs rb0.sp rb0 ∗
-        ptsTo (rb0.sp - 0x2050#64) .full (leBytes32 sign) ∗ ptsToUninit (rb0.sp - 0x204c#64) 12 ∗
-        ptsTo (rb0.sp - 0x2040#64) .full (leBytes32 bits) ∗ ptsToUninit (rb0.sp - 0x203c#64) 12 ∗
-        ptsTo (rb0.sp - 0x2030#64) .full (leBytes128 (f128OfInt32 sign)) ∗
-        ptsToUninit (rb0.sp - 0x2020#64) 16 ∗ ptsToUninit (rb0.sp - 0x2010#64) 16 ∗
-        ptsToWords32 (rb0.sp - 0x2000#64) arr ∗
-        tpidrOwn .discarded tp ∗ ptsTo (tp - 0xa4#64) .full (leBytes32 oldErrno) ∗ RPost)
-      fun pc' => ⌜pc' = rb0.x30⌝ ∗ sepExists fun rb' =>
-        ⌜CalleeSavedPreserved rb0 rb' ∧ rb'.simd.v0 = rv'⌝ ∗ regsOwn rb' ∗ StackBelow rb0.sp cap ∗
-        tpidrOwn .discarded tp ∗ ptsTo (tp - 0xa4#64) .full (leBytes32 (eo'.getD oldErrno)) ∗ RPost)
-  have hSl' := h2.mp (h1.mp hSl)
-  rw [hRdRes] at hSl'
-  exact hSl'
+  rw [hSlRes] at hSl; dsimp only at hSl
+  rw [hSrRes] at hSl; dsimp only at hSl
+  rw [hRdRes] at hSl; dsimp only at hSl
+  exact hSl
+
+/-- Extracted 5-atom mod-9 alignment setup `+0c40..+0c94` -> `+040c` (`decfloat_align9_loop_c98_ok`). -/
+private theorem decfloat_mod9_c40_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (arrP : List (BitVec 32)) (zStrip : Nat) (emin rp32 : BitVec 32) (rp2 : BitVec 64)
+    (rb0 rb4 : MachineRegs) (RShared : SepProp) (QFin : BitVec 64 → SepProp)
+    (hArrBd : (rb0.sp - 0x2000#64).toNat + 8192 ≤ 2 ^ 64)
+    (hLenP : arrP.length = 2048) (hzStripMax : zStrip ≤ 2045)
+    (hRpLo : -17226 ≤ rp2.toInt) (hRpHi : rp2.toInt ≤ 8500)
+    (hRp32Int : rp32.toInt = rp2.toInt)
+    (hsp4 : rb4.sp = rb0.sp - 0x20b0#64)
+    (hx22_4 : rb4.x22 = rb0.sp - 0x2000#64)
+    (hw19_4 : BitVec.truncate 32 rb4.x19 = emin)
+    (hw20_4 : BitVec.truncate 32 rb4.x20 = BitVec.ofNat 32 zStrip)
+    (hw24_4 : BitVec.truncate 32 rb4.x24 = rp32)
+    (hx28_4 : rb4.x28 = rp2)
+    (hSimd4 : CalleeSavedSimd rb0 rb4)
+    (arrA : List (BitVec 32)) (aA zA : Nat) (rpA : BitVec 32)
+    (hAlignRes : decfloatAlign9 arrP zStrip rp32 = (arrA, aA, zA, rpA))
+    (hCont : ∀ rbS : MachineRegs,
+      rbS.sp = rb0.sp - 0x20b0#64 →
+      BitVec.truncate 32 rbS.x19 = emin →
+      BitVec.truncate 32 rbS.x20 = BitVec.ofNat 32 zA →
+      rbS.x22 = rb0.sp - 0x2000#64 →
+      BitVec.truncate 32 rbS.x23 = BitVec.ofNat 32 aA →
+      BitVec.truncate 32 rbS.x24 = rpA →
+      CalleeSavedSimd rb0 rbS →
+      Reaches onExit (pl.atomAddr decfloatAtom.id + 0x40c#64)
+        (CodeAtomLoaded decfloatAtom pl ∗ regsOwn rbS ∗
+          ptsToWords32 (rb0.sp - 0x2000#64) arrA ∗ RShared) QFin) :
+    Reaches onExit (pl.atomAddr decfloatAtom.id + 0xc40#64)
+      (CodeAtomLoaded decfloatAtom pl ∗ regsOwn rb4 ∗
+        ptsToWords32 (rb0.sp - 0x2000#64) arrP ∗
+        ptsTo (pl.atomAddr p10s_4036Atom.id) .discarded decfloatP10sBytes ∗ RShared) QFin := by
+  have hrb4 : rb4 = { rb4 with sp := rb0.sp - 0x20b0#64, x22 := rb0.sp - 0x2000#64 } := by
+    cases rb4; simp only [MachineRegs.mk.injEq, true_and, and_true]; exact ⟨hx22_4, hsp4⟩
+  sep_apply (Entails.of_eq (congrArg regsOwn hrb4))
+  sym_steps 2
+  sym_bind_regs rbM
+  have hw24M : BitVec.truncate 32 rbM.x24 = rp32 := hw24_4
+  have hrbM : rbM = { rbM with x23 := 0x38e38e39#64 } := by
+    simp only [rbM, MachineRegs.mk.injEq, true_and, and_true]; rfl
+  sep_apply (Entails.of_eq (congrArg regsOwn hrbM))
+  sym_steps 5
+  have hSbfm1 : (BitfieldOp.SBFM == BitfieldOp.UBFM) = false := rfl
+  have hSbfm2 : (BitfieldOp.SBFM == BitfieldOp.SBFM) = true := rfl
+  have hConst : BitVec.truncate 32 0x38e38e39#64 = 0x38e38e39#32 := rfl
+  rw [hSbfm1, hSbfm2, hw24M, hConst]
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  have hRemEq := decfloat_rem9_smull_eq rp32 (by omega) (by omega)
+  have hSextConst : BitVec.signExtend 64 0x38e38e39#32 = 0x38e38e39#64 := rfl
+  have hRemIff := smull_rem_eq_iff rp32 (by omega) (by omega)
+  dsimp only at hRemEq hRemIff
+  rw [hSextConst] at hRemEq
+  sym_branch hRemZero
+  · have hRem0 : rp32.toInt.tmod 9 = 0 := of_decide_eq_true hRemZero
+    have hAlign0 : decfloatAlign9 arrP zStrip rp32 = (arrP, 0, zStrip, rp32) := by
+      unfold decfloatAlign9; simp [hRem0]
+    rw [hAlign0, Prod.mk.injEq] at hAlignRes
+    rcases hAlignRes with ⟨rfl, rfl, rfl, rfl⟩
+    sym_bind_regs rbS
+    have hw23S : BitVec.truncate 32 rbS.x23 = BitVec.ofNat 32 0 := by
+      dsimp only [rbS]; rw [trunc32_zext64, hRemEq, hRem0]; rfl
+    exact Reaches.mono_pre
+      (Entails.trans (by sep_perm) (sepConj_elim_right (ptsTo (pl.atomAddr p10s_4036Atom.id) .discarded decfloatP10sBytes) _))
+      (hCont rbS rfl hw19_4 hw20_4 rfl hw23S hw24_4 (calleeSavedSimd_of_eq hSimd4))
+  · have hRemNe0 : rp32.toInt.tmod 9 ≠ 0 := of_decide_eq_false hRemZero
+    have hTmod := tmod9_bounds rp32.toInt
+    let remSigned : Int := rp32.toInt.tmod 9
+    let remAdj : Int := if rp32.toInt < 0 then remSigned + 9 else remSigned
+    have hRemAdjBd : 1 ≤ remAdj ∧ remAdj ≤ 8 := by
+      dsimp only [remAdj, remSigned]
+      by_cases hn : rp32.toInt < 0
+      · simp only [hn, ↓reduceIte]; have := hTmod.2.2 hn; omega
+      · simp only [hn, ↓reduceIte]; have := hTmod.2.1 (by omega); omega
+    let p10Idx : Nat := (8 - remAdj).toNat
+    have hp10IdxLt : p10Idx < 8 := by omega
+    let p10 : BitVec 32 := decfloatP10s p10Idx
+    sym_steps 12
+    have hW23Eq :
+        (if decide (rb4.x28.toInt < 0) then BitVec.ofInt 32 remSigned + 9#32 else BitVec.ofInt 32 remSigned) =
+          BitVec.ofInt 32 remAdj := by
+      rw [hx28_4, ← hRp32Int]
+      dsimp only [remAdj]
+      by_cases hn : rp32.toInt < 0
+      · simp only [hn, decide_true, ↓reduceIte]; exact remAdj_bv_eq remSigned hTmod.1.1 hTmod.1.2
+      · simp only [hn, decide_false, Bool.false_eq_true, ↓reduceIte]
+    have hW1Eq : 8#32 - BitVec.ofInt 32 remAdj = BitVec.ofNat 32 p10Idx :=
+      p10Idx_bv_eq remAdj hRemAdjBd.1 hRemAdjBd.2
+    sep_apply (ptsTo_focus_p10s (pl.atomAddr p10s_4036Atom.id) p10Idx hp10IdxLt)
+    sym_bind_regs rbPreLdr
+    have hrbPreLdr_x0 : rbPreLdr.x0 = pl.atomAddr p10s_4036Atom.id := by
+      dsimp only [rbPreLdr]; exact AtomSep.Pure.pageOf_add_lo12Of (pl.atomAddr p10s_4036Atom.id)
+    have hrbPreLdr_w23 : BitVec.truncate 32 rbPreLdr.x23 = BitVec.ofInt 32 remAdj := by
+      dsimp only [rbPreLdr]
+      rw [trunc32_zext64, hRemEq]
+      split <;> rename_i hSlt
+      · rw [trunc32_zext64]
+        have hLt : rb4.x28.toInt < 0 := by
+          have := (BitVec.slt_iff_toInt_lt (x := rb4.x28) (y := 0#64)).mp hSlt
+          simpa using this
+        simpa [hLt, remSigned] using hW23Eq
+      · rw [trunc32_zext64]
+        have hGe : ¬ rb4.x28.toInt < 0 := by
+          intro hLt; apply hSlt
+          exact (BitVec.slt_iff_toInt_lt (x := rb4.x28) (y := 0#64)).mpr (by simpa using hLt)
+        simpa [hGe, remSigned] using hW23Eq
+    have hrbPreLdr_x23 : rbPreLdr.x23 = BitVec.zeroExtend 64 (BitVec.ofInt 32 remAdj) := by
+      rw [← hrbPreLdr_w23]; dsimp only [rbPreLdr]; rw [trunc32_zext64]
+    have hrbPreLdr_x1 : rbPreLdr.x1 = BitVec.zeroExtend 64 (BitVec.ofNat 32 p10Idx) := by
+      have h23 : BitVec.truncate 32 rbPreLdr.x23 = BitVec.ofInt 32 remAdj := hrbPreLdr_w23
+      dsimp only [rbPreLdr] at h23 ⊢
+      rw [trunc32_zext64] at h23
+      rw [h23, show BitVec.truncate 32 8#64 = 8#32 from rfl, hW1Eq]
+    have hrbPreLdr : rbPreLdr = { rbPreLdr with
+        x0 := pl.atomAddr p10s_4036Atom.id,
+        x1 := BitVec.zeroExtend 64 (BitVec.ofNat 32 p10Idx),
+        x23 := BitVec.zeroExtend 64 (BitVec.ofInt 32 remAdj) } := by
+      have h0 := hrbPreLdr_x0; have h1 := hrbPreLdr_x1; have h23 := hrbPreLdr_x23
+      dsimp only [rbPreLdr] at h0 h1 h23 ⊢
+      simp only [MachineRegs.mk.injEq, true_and, and_true]
+      exact ⟨h0, h1, h23⟩
+    sep_apply (Entails.of_eq (congrArg regsOwn hrbPreLdr))
+    have hP10Addr :
+        pl.atomAddr p10s_4036Atom.id + BitVec.ofNat 64 (4 * p10Idx) =
+        pl.atomAddr p10s_4036Atom.id + (BitVec.signExtend 64 (BitVec.ofNat 32 p10Idx) <<< 2) := by
+      rw [sxtw_lsl2_of_lt2048 p10Idx (by omega)]
+    rw [hP10Addr]
+    sym_steps 2
+    sym_bind_regs rbL0
+    have hAlignInit :
+        (let (arr', a', z', rp') := decfloatAlign9Loop arrP p10 zStrip 0 0 rp32 0#32
+         (arr', a', z', rp' - BitVec.ofInt 32 remAdj + 9#32) = (arrA, aA, zA, rpA)) := by
+      rw [← hAlignRes]; unfold decfloatAlign9; simp only [hRemNe0, ↓reduceIte]
+      rcases decfloatAlign9Loop arrP p10 zStrip 0 0 rp32 0#32 with ⟨_, _, _, _⟩; rfl
+    have hp10Ne0 : p10 ≠ 0#32 := by
+      dsimp only [p10]
+      have : p10Idx = 0 ∨ p10Idx = 1 ∨ p10Idx = 2 ∨ p10Idx = 3 ∨ p10Idx = 4 ∨ p10Idx = 5 ∨ p10Idx = 6 ∨ p10Idx = 7 := by omega
+      rcases this with h | h | h | h | h | h | h | h <;> rw [h] <;> decide
+    exact Reaches.mono_pre
+      (Entails.trans
+        (by sep_perm : _ ⊢ ptsTo (pl.atomAddr p10s_4036Atom.id + BitVec.signExtend 64 (BitVec.ofNat 32 p10Idx) <<< 2) .discarded (leBytes32 p10) ∗
+          (CodeAtomLoaded decfloatAtom pl ∗ regsOwn rbL0 ∗ ptsToWords32 (rb0.sp - 0x2000#64) arrP ∗ RShared))
+        (sepConj_elim_right _ _))
+      (decfloat_align9_loop_c98_ok onExit pl p10 emin zStrip remAdj rb0 RShared QFin
+        hArrBd hzStripMax hp10Ne0 arrA aA zA rpA hCont
+        zStrip arrP 0 0 rp32 0#32 rbL0 (by omega) hLenP (by omega) (by omega) rfl rfl
+        (by dsimp only [rbL0]; exact ptr_add_zero _)
+        (by dsimp only [rbL0]; rfl)
+        (by dsimp only [rbL0]; rw [trunc32_zext64])
+        (by dsimp only [rbL0]; rfl)
+        (by dsimp only [rbL0]; rfl)
+        (by dsimp only [rbL0]; rfl)
+        hw19_4 hw20_4
+        (by dsimp only [rbL0]; exact trunc32_zext64 _)
+        hw24_4 (calleeSavedSimd_of_eq hSimd4) hAlignInit)
 
 /-- Verifies `+0c28..+0cd8` and `+03f4..+0408` of `decfloatAtom`, executing `decfloatStripZeros`,
     `decfloatAlign9`, and chaining into `decfloat_shift_left_40c_ok`. -/
@@ -567,10 +691,9 @@ public theorem decfloat_strip_align_c28_ok (onExit : ProcessOutcome → Prop) (p
   rcases hRdRes : decfloatRound ops arrR aR zR bits emin sign e2R with ⟨rv, eo⟩
   simp only [decfloatStripAlignVal_eq ops arrP kP bits emin sign rp2 hAlignRes hSlRes hSrRes hRdRes]
   unfold decfloatStripCode
-  have hp10 : p10s_4036Atom.relocs = [] ∧ p10s_4036Atom.bytes = decfloatP10sBytes := by decide +kernel
   have hP10sMat : RODataAtomLoaded p10s_4036Atom pl ⊢
-      ptsTo (pl.atomAddr p10s_4036Atom.id) .discarded decfloatP10sBytes := by
-    rw [← hp10.2]; exact roDataAtomLoaded_noRelocs hp10.1 rfl
+      ptsTo (pl.atomAddr p10s_4036Atom.id) .discarded decfloatP10sBytes :=
+    decfloatP10sCodeCtx_to_rodata pl
   sep_apply hP10sMat
   have hArrBd : (rb0.sp - 0x2000#64).toNat + 8192 ≤ 2 ^ 64 := by bv_omega
   have hRp32Int : rp32.toInt = rp2.toInt := trunc32_toInt_of_range rp2 hRpLo hRpHi
@@ -583,7 +706,6 @@ public theorem decfloat_strip_align_c28_ok (onExit : ProcessOutcome → Prop) (p
   sep_apply (Entails.of_eq (congrArg regsOwn hrbE))
   unfold decfloatAddr
   rw [decfloatAtom_id_eq]
-  -- `+0c28..+0c2c`: `sxtw x25, w25; add x22, sp, #0xb0`
   sym_steps 2
   let RShared : SepProp :=
     decfloatShiftLeftCode pl ∗ decfloatRoundRodata pl ∗ C.hex.ctx ∗ C.ctxEx ∗
@@ -601,7 +723,6 @@ public theorem decfloat_strip_align_c28_ok (onExit : ProcessOutcome → Prop) (p
       regsOwn rb' ∗ StackBelow rb0.sp cap ∗
       tpidrOwn .discarded tp ∗
       ptsTo (tp - 0xa4#64) .full (leBytes32 (eo.getD oldErrno)) ∗ RPost
-  -- Launch strip-zeros loop (`+0c30..+0c3c`), then prove mod-9 alignment (`+0c40..+0c94`) and launch `decfloat_align9_loop_c98_ok`!
   sym_bind_regs rbS0
   have hx25S0 : rbS0.x25 = BitVec.ofNat 64 kP := by
     dsimp only [rbS0]; exact sxtw_raw_eq rbE.x25 kP (by omega) hw25E
@@ -611,140 +732,13 @@ public theorem decfloat_strip_align_c28_ok (onExit : ProcessOutcome → Prop) (p
       (by dsimp only [rbS0]; exact sp_sub_20b0_add_b0 rb0.sp) hx25S0 hw19E hw24E hx28E
       (calleeSavedSimd_of_eq hSimd) rfl)
   intro rb4 hsp4 hx22_4 hw19_4 hw20_4 hw24_4 hx28_4 hSimd4
-  have hrb4 : rb4 = { rb4 with sp := rb0.sp - 0x20b0#64, x22 := rb0.sp - 0x2000#64 } := by
-    cases rb4; simp only [MachineRegs.mk.injEq, true_and, and_true]; exact ⟨hx22_4, hsp4⟩
-  sep_apply (Entails.of_eq (congrArg regsOwn hrb4))
-  -- `+0c40..+0c44`: load `0x38e38e39` into `w23`, normalize, then `+0c48..+0c58`: `smull` remainder mod 9
-  sym_steps 2
-  sym_bind_regs rbM
-  have hw24M : BitVec.truncate 32 rbM.x24 = rp32 := hw24_4
-  have hrbM : rbM = { rbM with x23 := 0x38e38e39#64 } := by
-    simp only [rbM, MachineRegs.mk.injEq, true_and, and_true]; decide
-  sep_apply (Entails.of_eq (congrArg regsOwn hrbM))
-  sym_steps 5
-  have hSbfm1 : (BitfieldOp.SBFM == BitfieldOp.UBFM) = false := rfl
-  have hSbfm2 : (BitfieldOp.SBFM == BitfieldOp.SBFM) = true := rfl
-  have hConst : BitVec.truncate 32 0x38e38e39#64 = 0x38e38e39#32 := rfl
-  rw [hSbfm1, hSbfm2, hw24M, hConst]
-  simp only [Bool.false_eq_true, ↓reduceIte]
-  have hRemEq := decfloat_rem9_smull_eq rp32 (by omega) (by omega)
-  have hSextConst : BitVec.signExtend 64 0x38e38e39#32 = 0x38e38e39#64 := rfl
-  have hRemIff := smull_rem_eq_iff rp32 (by omega) (by omega)
-  dsimp only at hRemEq hRemIff
-  rw [hSextConst] at hRemEq
-  sym_branch hRemZero
-  · have hRem0 : rp32.toInt.tmod 9 = 0 := of_decide_eq_true hRemZero
-    have hAlign0 : decfloatAlign9 arrP zStrip rp32 = (arrP, 0, zStrip, rp32) := by
-      unfold decfloatAlign9; simp [hRem0]
-    rw [hAlign0, Prod.mk.injEq] at hAlignRes
-    rcases hAlignRes with ⟨rfl, rfl, rfl, rfl⟩
-    sym_bind_regs rbS
-    have hw23S : BitVec.truncate 32 rbS.x23 = BitVec.ofNat 32 0 := by
-      dsimp only [rbS]; rw [trunc32_zext64, hRemEq, hRem0]; decide
-    exact Reaches.mono_pre
-      (Entails.trans (by simp only [RWithP10, RShared]; sep_perm) (sepConj_elim_left _ _))
-      (decfloat_shift_left_40c_direct onExit pl hPl C tp arrP 0 zStrip bits emin sign rp32 oldErrno rb0 rbS cap RPost
-        hSlRes hSrRes hRdRes hsp0 hsp_le hCap hAlignInv.1 hAlignInv.2 rfl hw19_4 hw20_4 rfl hw23S hw24_4
-        (calleeSavedSimd_of_eq hSimd4))
-  · have hRemNe0 : rp32.toInt.tmod 9 ≠ 0 := of_decide_eq_false hRemZero
-    have hTmod := tmod9_bounds rp32.toInt
-    let remSigned : Int := rp32.toInt.tmod 9
-    let remAdj : Int := if rp32.toInt < 0 then remSigned + 9 else remSigned
-    have hRemAdjBd : 1 ≤ remAdj ∧ remAdj ≤ 8 := by
-      dsimp only [remAdj, remSigned]
-      by_cases hn : rp32.toInt < 0
-      · simp only [hn, ↓reduceIte]; have := hTmod.2.2 hn; omega
-      · simp only [hn, ↓reduceIte]; have := hTmod.2.1 (by omega); omega
-    let p10Idx : Nat := (8 - remAdj).toNat
-    have hp10IdxLt : p10Idx < 8 := by omega
-    let p10 : BitVec 32 := decfloatP10s p10Idx
-    -- `+0c60..+0c8c` (12 insns)
-    sym_steps 12
-    have hW23Eq :
-        (if decide (rb4.x28.toInt < 0) then BitVec.ofInt 32 remSigned + 9#32 else BitVec.ofInt 32 remSigned) =
-          BitVec.ofInt 32 remAdj := by
-      rw [hx28_4, ← hRp32Int]
-      dsimp only [remAdj]
-      by_cases hn : rp32.toInt < 0
-      · simp only [hn, decide_true, ↓reduceIte]; exact remAdj_bv_eq remSigned hTmod.1.1 hTmod.1.2
-      · simp only [hn, decide_false, Bool.false_eq_true, ↓reduceIte]
-    have hW1Eq : 8#32 - BitVec.ofInt 32 remAdj = BitVec.ofNat 32 p10Idx :=
-      p10Idx_bv_eq remAdj hRemAdjBd.1 hRemAdjBd.2
-    have hP10sFocus : RWithP10 ⊢
-        ptsTo (pl.atomAddr p10s_4036Atom.id + BitVec.ofNat 64 (4 * p10Idx)) .discarded (leBytes32 p10) ∗ RShared :=
-      sepConj_mono (ptsTo_focus_p10s (pl.atomAddr p10s_4036Atom.id) p10Idx hp10IdxLt) (Entails.refl _)
-    sep_apply hP10sFocus
-    sym_bind_regs rbPreLdr
-    have hrbPreLdr_x0 : rbPreLdr.x0 = pl.atomAddr p10s_4036Atom.id := by
-      dsimp only [rbPreLdr]; exact AtomSep.Pure.pageOf_add_lo12Of (pl.atomAddr p10s_4036Atom.id)
-    have hrbPreLdr_w23 : BitVec.truncate 32 rbPreLdr.x23 = BitVec.ofInt 32 remAdj := by
-      dsimp only [rbPreLdr]
-      rw [trunc32_zext64, hRemEq]
-      split <;> rename_i hSlt
-      · rw [trunc32_zext64]
-        have hLt : rb4.x28.toInt < 0 := by
-          have := (BitVec.slt_iff_toInt_lt (x := rb4.x28) (y := 0#64)).mp hSlt
-          simpa using this
-        simpa [hLt, remSigned] using hW23Eq
-      · rw [trunc32_zext64]
-        have hGe : ¬ rb4.x28.toInt < 0 := by
-          intro hLt; apply hSlt
-          exact (BitVec.slt_iff_toInt_lt (x := rb4.x28) (y := 0#64)).mpr (by simpa using hLt)
-        simpa [hGe, remSigned] using hW23Eq
-    have hrbPreLdr_x23 : rbPreLdr.x23 = BitVec.zeroExtend 64 (BitVec.ofInt 32 remAdj) := by
-      rw [← hrbPreLdr_w23]; dsimp only [rbPreLdr]; rw [trunc32_zext64]
-    have hrbPreLdr_x1 : rbPreLdr.x1 = BitVec.zeroExtend 64 (BitVec.ofNat 32 p10Idx) := by
-      have h23 : BitVec.truncate 32 rbPreLdr.x23 = BitVec.ofInt 32 remAdj := hrbPreLdr_w23
-      dsimp only [rbPreLdr] at h23 ⊢
-      rw [trunc32_zext64] at h23
-      rw [h23, show BitVec.truncate 32 8#64 = 8#32 from rfl, hW1Eq]
-    have hrbPreLdr : rbPreLdr = { rbPreLdr with
-        x0 := pl.atomAddr p10s_4036Atom.id,
-        x1 := BitVec.zeroExtend 64 (BitVec.ofNat 32 p10Idx),
-        x23 := BitVec.zeroExtend 64 (BitVec.ofInt 32 remAdj) } := by
-      have h0 := hrbPreLdr_x0; have h1 := hrbPreLdr_x1; have h23 := hrbPreLdr_x23
-      dsimp only [rbPreLdr] at h0 h1 h23 ⊢
-      simp only [MachineRegs.mk.injEq, true_and, and_true]
-      exact ⟨h0, h1, h23⟩
-    sep_apply (Entails.of_eq (congrArg regsOwn hrbPreLdr))
-    have hP10Addr :
-        pl.atomAddr p10s_4036Atom.id + BitVec.ofNat 64 (4 * p10Idx) =
-        pl.atomAddr p10s_4036Atom.id + (BitVec.signExtend 64 (BitVec.ofNat 32 p10Idx) <<< 2) := by
-      rw [sxtw_lsl2_of_lt2048 p10Idx (by omega)]
-    rw [hP10Addr]
-    -- `+0c90..+0c94`: `ldr w5, [x0, w1, sxtw #2]; movk w9, #0x3b9a, lsl #16`
-    sym_steps 2
-    sym_bind_regs rbL0
-    have hAlignInit :
-        (let (arr', a', z', rp') := decfloatAlign9Loop arrP p10 zStrip 0 0 rp32 0#32
-         (arr', a', z', rp' - BitVec.ofInt 32 remAdj + 9#32) = (arrA, aA, zA, rpA)) := by
-      rw [← hAlignRes]; unfold decfloatAlign9; simp only [hRemNe0, ↓reduceIte]
-      rcases decfloatAlign9Loop arrP p10 zStrip 0 0 rp32 0#32 with ⟨_, _, _, _⟩; rfl
-    have hp10Ne0 : p10 ≠ 0#32 := by
-      dsimp only [p10]
-      have : p10Idx = 0 ∨ p10Idx = 1 ∨ p10Idx = 2 ∨ p10Idx = 3 ∨ p10Idx = 4 ∨ p10Idx = 5 ∨ p10Idx = 6 ∨ p10Idx = 7 := by omega
-      rcases this with h | h | h | h | h | h | h | h <;> rw [h] <;> decide
-    refine Reaches.mono_pre
-      (Entails.trans
-        (by sep_perm : _ ⊢ ptsTo (pl.atomAddr p10s_4036Atom.id + BitVec.signExtend 64 (BitVec.ofNat 32 p10Idx) <<< 2) .discarded (leBytes32 p10) ∗
-          (CodeAtomLoaded decfloatAtom pl ∗ regsOwn rbL0 ∗ ptsToWords32 (rb0.sp - 0x2000#64) arrP ∗ RShared))
-        (sepConj_elim_right _ _))
-      (decfloat_align9_loop_c98_ok onExit pl p10 emin zStrip remAdj rb0 RShared QFin
-        hArrBd (by omega) hp10Ne0 arrA aA zA rpA ?_
-        zStrip arrP 0 0 rp32 0#32 rbL0 (by omega) hLenP (by omega) (by omega) rfl rfl
-        (by dsimp only [rbL0]; exact ptr_add_zero _)
-        (by dsimp only [rbL0]; decide)
-        (by dsimp only [rbL0]; rw [trunc32_zext64])
-        (by dsimp only [rbL0]; decide)
-        (by dsimp only [rbL0]; decide)
-        (by dsimp only [rbL0]; decide)
-        hw19_4 hw20_4
-        (by dsimp only [rbL0]; exact trunc32_zext64 _)
-        hw24_4 (calleeSavedSimd_of_eq hSimd4) hAlignInit)
-    intro rbS hspS hw19S hw20S hx22S hw23S hw24S hSimdS
-    exact Reaches.mono_pre
-      (Entails.trans (by simp only [RShared]; sep_perm : _ ⊢ CodeAtomLoaded decfloatAtom pl ∗ _) (sepConj_elim_right _ _))
-      (decfloat_shift_left_40c_direct onExit pl hPl C tp arrA aA zA bits emin sign rpA oldErrno rb0 rbS cap RPost
-        hSlRes hSrRes hRdRes hsp0 hsp_le hCap hAlignInv.1 hAlignInv.2 hspS hw19S hw20S hx22S hw23S hw24S hSimdS)
+  exact Reaches.mono_pre (by dsimp only [RWithP10]; sep_perm)
+    (decfloat_mod9_c40_ok onExit pl arrP zStrip emin rp32 rp2 rb0 rb4 RShared QFin
+      hArrBd hLenP (by omega) hRpLo hRpHi hRp32Int hsp4 hx22_4 hw19_4 hw20_4 hw24_4 hx28_4 hSimd4
+      arrA aA zA rpA hAlignRes fun rbS hspS hw19S hw20S hx22S hw23S hw24S hSimdS =>
+        Reaches.mono_pre
+          (Entails.trans (by dsimp only [RShared]; sep_perm) (sepConj_elim_right (CodeAtomLoaded decfloatAtom pl) _))
+          (decfloat_shift_left_40c_direct onExit pl hPl C tp arrA aA zA bits emin sign rpA oldErrno rb0 rbS cap RPost
+            hSlRes hSrRes hRdRes hsp0 hsp_le hCap hAlignInv.1 hAlignInv.2 hspS hw19S hw20S hx22S hw23S hw24S hSimdS))
 
 end VerifiedLibraries.MuslRust

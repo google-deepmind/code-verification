@@ -19,6 +19,7 @@ import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsTablesFromBase
 import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulNafBase
 import LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulMath
 import LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Edwards
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # Verification of `EdwardsPoint::vartime_double_scalar_mul_basepoint` (`EdwardsMulVartime`)
@@ -39,7 +40,7 @@ open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open ProofLib.V4 (Val CallConv SymId AllocaId V4CallSpec V4Fn)
 open ProofLib.Arm64.V4 (Arm64Loc Arm64EnvCtx Arm64AtomHints arm64V4Arch FrameChunksAbLayout AtomLiveVeneersLoaded
   isLiveAtomOffset atomLiveVeneersLoaded_of_relocs arm64AtomBridge_abiLowerSoundTermNoTpidrWith_liveVeneers
-  Arm64AbiLowerSoundTermNoTpidrWith callConvToCallSig?)
+  callConvToCallSig? checkArm64AtomNoTpidrFast checkArm64Atom_of_noTpidrFast)
 open ProofLib.Core.V5 (MidProg MidBlockCtx midAllocaRes wpProgCall_enter wpBlockTerm_loop_gen)
 open ProofLib.Arm64.V5 (Arm64ExtSound Arm64ProgLinked arm64ProgLinked_empty arm64ProgLinked_add
   abiCallOk_seam_fnSpecAt mkV4SretSpec wpProgOps_call_ext_sret_bupd)
@@ -76,6 +77,7 @@ open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulMath (
   ptsTo_ed51_fields ptsTo_completed51_fields ptsTo_proj51_fields fe51Bytes_ptsTo16_eq proj51Bytes_ptsTo16_eq
   ptsTo_flatMap_split_at bupd_uninit slot_bnd_of_le completed51_as_proj51_valid completed51_as_ed51_valid proj51_as_ed51_valid)
 open LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Edwards (edOnCurve_edZero edOnCurve_edBasepoint edAdd_edZero)
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 /-- Call-site byte offsets in `EdwardsPoint::vartime_double_scalar_mul_basepoint` (29 calls). -/
 @[expose] public def vartimeCallOffsets : List Nat :=
@@ -120,19 +122,29 @@ private def vtExt (pl : LinkPlacement) : Arm64EnvCtx :=
       | 9, 2 => ∃ dst src dIn fe k, sp = vtSret2V4Spec (fe51Pow2kSpec dst src dIn fe k)
       | _, _ => False }
 
+private def vtPatchHintBlocks : Nat → List ProofLib.Arm64.V4.Arm64AtomBlockHint → List ProofLib.Arm64.V4.Arm64AtomBlockHint
+  | _, [] => []
+  | i, b :: rest => (if i == 37 then { b with insnsLen := 0, dead := true } else b) :: vtPatchHintBlocks (i + 1) rest
+
+private def vtPatchFnBlocks : Nat → List ProofLib.V4.V4Block → List ProofLib.V4.V4Block
+  | _, [] => []
+  | i, b :: rest => (if i == 37 then { b with ops := [], term := .unreachable } else b) :: vtPatchFnBlocks (i + 1) rest
+
 private def vtHints : Arm64AtomHints :=
   { edwardsVartimeDoubleMul_hints with
-    blocks := edwardsVartimeDoubleMul_hints.blocks.mapIdx fun i b => if i = 37 then { b with insnsLen := 0, dead := true } else b }
+    blocks := vtPatchHintBlocks 0 edwardsVartimeDoubleMul_hints.blocks }
 
 private def vtL1 : V4Fn :=
   { edwardsVartimeDoubleMul_l1 with
-    blocks := edwardsVartimeDoubleMul_l1.blocks.mapIdx fun i b => if i = 37 then { b with ops := [], term := .unreachable } else b }
+    blocks := vtPatchFnBlocks 0 edwardsVartimeDoubleMul_l1.blocks }
 
-private def vtL2 : V4Fn := ProofLib.V4.L2.raiseFn .erased vtL1 ProofLib.V4.L2.L2Hints.default
-private def vtProg : MidProg := MidProg.add MidProg.empty vtSym { fn := vtL2, cc := 0, abPred := FrameChunksAbLayout vtHints.frameSize vtHints.chunks }
+private def vtProg : MidProg := MidProg.add MidProg.empty vtSym { fn := vtL1, cc := 0, abPred := FrameChunksAbLayout vtHints.frameSize vtHints.chunks }
 private def vtStackOf : SymId → Nat := fun s => if s = vtSym then vtHints.frameSize + 2640 else 2640
 
-private theorem vt_atom_ok : ProofLib.Arm64.V4.checkArm64Atom vtAtom edwardsVartimeDoubleMul_ccTable vtHints vtL1 = true := by decide +kernel
+private theorem vt_atom_noTpidr_fast_ok :
+    checkArm64AtomNoTpidrFast vtAtom edwardsVartimeDoubleMul_ccTable vtHints vtL1 = true := by decide +kernel
+private theorem vt_atom_ok : ProofLib.Arm64.V4.checkArm64Atom vtAtom edwardsVartimeDoubleMul_ccTable vtHints vtL1 = true :=
+  checkArm64Atom_of_noTpidrFast vtAtom edwardsVartimeDoubleMul_ccTable vtHints vtL1 vt_atom_noTpidr_fast_ok
 private theorem vt_live_relocs_check :
     ∀ r ∈ vtAtom.relocs, (r.kind = .call26 ∨ r.kind = .jump26) → isLiveAtomOffset vtHints r.offset → r.offset ∈ vartimeCallOffsets := by
   unfold isLiveAtomOffset; decide +kernel
@@ -187,7 +199,7 @@ private theorem vt_prog_linked {onExit : ProcessOutcome → Prop} {pl : LinkPlac
   refine arm64ProgLinked_add (arm64ProgLinked_empty hExt) (cc := edwardsVartimeDoubleMul_cc) rfl fun envCtx hSymAddr _ _ hCallsEnv => ?_
   have hVenLive : ctx ⊢ AtomLiveVeneersLoaded vtAtom vtHints pl :=
     Entails.trans (by sep_cancel) (atomLiveVeneersLoaded_of_relocs fun r hr hk hlive => hven r.offset (vt_live_relocs_check r hr hk hlive))
-  have hLower1 := arm64AtomBridge_abiLowerSoundTermNoTpidrWith_liveVeneers
+  exact arm64AtomBridge_abiLowerSoundTermNoTpidrWith_liveVeneers
     onExit vtAtom pl ctx edwardsVartimeDoubleMul_ccTable edwardsVartimeDoubleMul_cc vtHints vtL1 envCtx 2640 (fun _ => 2640)
     rfl (fun _ h => h) (by decide +kernel) hcode hVenLive vt_atom_ok (fun _ _ => Nat.le_refl 2640)
     (fun desc calleeCc sig spec hmem hcc hsig hcall => by
@@ -206,9 +218,6 @@ private theorem vt_prog_linked {onExit : ProcessOutcome → Prop} {pl : LinkPlac
       rw [hSymAddr]; change desc ∈ edwardsVartimeDoubleMul_hints.syms at hmem
       dsimp only [edwardsVartimeDoubleMul_hints] at hmem; simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
       rcases hmem with rfl | rfl | rfl <;> (simp only [LinkPlacement.resolveTarget, LinkPlacement.targetBase, vtExt, vtSymAddr, BitVec.reduceOfInt, BitVec.add_zero]; rfl))
-  exact Arm64AbiLowerSoundTermNoTpidrWith.of_refines (fnHi := vtL2) (fnLo := vtL1) (hPers := hPers) rfl (Entails.refl ctx)
-    (ProofLib.V4.L2.raiseFn_refines_term arm64V4Arch .erased ctx hPers vtL1 ProofLib.V4.L2.L2Hints.default
-      (ProofLib.V4.L2.rodataCtxOk_nil arm64V4Arch ctx) (ProofLib.V4.L2.rawTableConsistent_empty arm64V4Arch)) hLower1
 
 private structure VtIn where
   outPtr : BitVec 64
@@ -232,11 +241,11 @@ private def vtEntryV4Spec (v : VtIn) : V4CallSpec SepProp :=
 /-! ## 1. V5 Block Context, Stack Layout, & External Callee Helpers -/
 
 private abbrev vtPost (ab : AllocaId → BitVec 64) (v : VtIn) : List Val → SepProp :=
-  fun rets => |==> (midAllocaRes arm64V4Arch.logic vtL2.allocas ab ∗
+  fun rets => |==> (midAllocaRes arm64V4Arch.logic vtL1.allocas ab ∗
     (vtEntryV4Spec v).post [.int .w64 v.outPtr, .int .w64 v.aPtr, .int .w64 v.ptPtr, .int .w64 v.bPtr] rets)
 
 private abbrev vtCtx (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) (ab : AllocaId → BitVec 64) (v : VtIn) : MidBlockCtx arm64V4Arch .erased :=
-  { prog := vtProg, ext := vtExt pl, cfg := { tlsBase := 0#64 }, fn := vtL2, ab := ab, onExit := fun o _ => onExit o, post := vtPost ab v, tailPost := vtPost ab v }
+  { prog := vtProg, ext := vtExt pl, cfg := { tlsBase := 0#64 }, fn := vtL1, ab := ab, onExit := fun o _ => onExit o, post := vtPost ab v, tailPost := vtPost ab v }
 
 private abbrev vtWords5 (ab : AllocaId → BitVec 64) (bs : List (BitVec 8)) : SepProp :=
   ptsToU64 (ab 0 + 528#64) .full (Arm64.word64OfBytesLE bs 0) ∗ ptsToU64 (ab 0 + 536#64) .full (Arm64.word64OfBytesLE bs 8) ∗
@@ -300,7 +309,7 @@ private theorem vt_wpOps_call_fe51Mul_bupd {argVars rest env P R kCont} {dst pA 
   refine vt_wpOps_sret2_bupd (R := R) (abi := fe51MulSpec dst pA pB dqA dqB a b) rfl ⟨_, _, _, _, _, _, _, rfl⟩ hargs
     (Entails.trans hent (AtomSep.bupd_mono (Entails.trans (by sep_perm)
       (sepConj_mono_left R (AtomSep.pure_sepConj_intro_left ⟨rfl, rfl, rfl, ha, hb, hdst, hpA, hpB⟩ Entails.rfl))))) ?_
-  dsimp only [fe51MulSpec]; refine Entails.trans (by sep_perm) ?_; rw [AtomSep.sepExists_sepConj_left]
+  dsimp only [fe51MulSpec]; rw [sepConj_assoc, AtomSep.sepExists_sepConj_left]
   refine AtomSep.sepExists_elim fun t => by rw [sepConj_assoc]; exact AtomSep.pure_sepConj_elim_left fun ⟨ht, hfp⟩ => Entails.trans (by sep_perm) (hnext t ht hfp)
 
 private theorem vt_wpOps_call_fe51Mul {argVars rest env P R kCont} {dst pA pB : BitVec 64} {dqA dqB : Dfrac} {a b : Fe51}
@@ -322,7 +331,7 @@ private theorem vt_wpOps_call_pow2k {argVars rest env P R kCont} {dst src : BitV
   refine vt_wpOps_sret2_bupd (R := R) (abi := fe51Pow2kSpec dst src dqIn fe k) rfl ⟨_, _, _, _, _, rfl⟩ hargs ?_ ?_
   · refine Entails.trans hent (Entails.trans ?_ (AtomSep.bupd_intro _)); dsimp only [fe51Pow2kSpec]
     exact Entails.trans (by sep_perm) (sepConj_mono_left R (AtomSep.pure_sepConj_intro_left ⟨rfl, rfl, BitVec.eq_of_toNat_eq (by simp), hk0, hk32, hfe, hdst, hsrc⟩ Entails.rfl))
-  · dsimp only [fe51Pow2kSpec]; refine Entails.trans (by sep_perm) ?_; rw [AtomSep.sepExists_sepConj_left]
+  · dsimp only [fe51Pow2kSpec]; rw [sepConj_assoc, AtomSep.sepExists_sepConj_left]
     refine AtomSep.sepExists_elim fun t => by rw [sepConj_assoc]; exact AtomSep.pure_sepConj_elim_left fun ⟨ht, hfp⟩ => Entails.trans (by sep_perm) (hnext t ht hfp)
 
 private theorem vt_wpOps_call_projDouble_bupd {argVars rest env P R kCont} {dst src : BitVec 64} {dqIn : Dfrac} {p : Proj51Point} {Q : EdPoint}
@@ -335,7 +344,7 @@ private theorem vt_wpOps_call_projDouble_bupd {argVars rest env P R kCont} {dst 
   refine vt_wpOps_sret1_bupd (R := R) (abi := projDoubleSpec dst src dqIn p Q) rfl ⟨_, _, _, _, _, rfl⟩ hargs
     (Entails.trans hent (AtomSep.bupd_mono (Entails.trans (by sep_perm)
       (sepConj_mono_left R (AtomSep.pure_sepConj_intro_left ⟨rfl, rfl, hp, hdst, hsrc⟩ Entails.rfl))))) ?_
-  dsimp only [projDoubleSpec]; refine Entails.trans (by sep_perm) ?_; rw [AtomSep.sepExists_sepConj_left]
+  dsimp only [projDoubleSpec]; rw [sepConj_assoc, AtomSep.sepExists_sepConj_left]
   refine AtomSep.sepExists_elim fun c => by rw [sepConj_assoc]; exact AtomSep.pure_sepConj_elim_left fun hc => Entails.trans (by sep_perm) (hnext c hc)
 
 private theorem vt_wpOps_call_nafLookup5From {argVars rest env P R kCont} {dst src : BitVec 64} {dqIn : Dfrac} {p : Ed51Point} {Q : EdPoint}
@@ -348,7 +357,7 @@ private theorem vt_wpOps_call_nafLookup5From {argVars rest env P R kCont} {dst s
   refine vt_wpOps_sret1_bupd (R := R) (abi := nafLookup5FromSpec dst src dqIn p Q) rfl ⟨_, _, _, _, _, rfl⟩ hargs
     (Entails.trans hent (AtomSep.bupd_mono (Entails.trans (by sep_perm)
       (sepConj_mono_left R (AtomSep.pure_sepConj_intro_left ⟨rfl, rfl, hp, hdst, hsrc⟩ Entails.rfl))))) ?_
-  dsimp only [nafLookup5FromSpec]; refine Entails.trans (by sep_perm) ?_; rw [AtomSep.sepExists_sepConj_left]
+  dsimp only [nafLookup5FromSpec]; rw [sepConj_assoc, AtomSep.sepExists_sepConj_left]
   refine AtomSep.sepExists_elim fun ns => by rw [sepConj_assoc]; exact AtomSep.pure_sepConj_elim_left fun hns => Entails.trans (by sep_perm) (hnext ns hns)
 
 private theorem vt_wpOps_call_niels_op {α : Type} {argVars rest env P R kCont} {sym : SymId} {tblAddr : BitVec 64} {dqT : Dfrac} {entrySz cnt j : Nat}
@@ -372,7 +381,7 @@ private theorem vt_wpOps_call_niels_op {α : Type} {argVars rest env P R kCont} 
   · refine Entails.trans hent ?_; rw [hsplit]
     exact Entails.trans (AtomSep.sepConj_mono_left _ (bupd_uninit _ _ _ (vt_length_completed51Bytes c)))
       (Entails.trans (AtomSep.bupd_frame_r _ _) (AtomSep.bupd_mono (Entails.trans (by sep_perm) (sepConj_mono_left _ hpre))))
-  · refine Entails.trans (sepConj_mono_left _ hpost) (Entails.trans (by sep_perm) ?_); rw [AtomSep.sepExists_sepConj_left]
+  · refine Entails.trans (sepConj_mono_left _ hpost) ?_; rw [sepConj_assoc, AtomSep.sepExists_sepConj_left]
     refine AtomSep.sepExists_elim fun c' => by
       rw [sepConj_assoc]; refine AtomSep.pure_sepConj_elim_left fun hc' => Entails.trans ?_ (hnext c' hc'); rw [hsplit]
       exact Entails.trans (by sep_perm : _ ⊢ ptsTo (ab 0 + 2096#64) .full (ed51Bytes ed) ∗ _)
@@ -447,7 +456,7 @@ private theorem vt_straus_blk36_exit {aNaf bNaf : List (BitVec 8)} {ns : List Pr
     refine Entails.trans ?_ (AtomSep.sepExists_intro _ outPt)
     exact AtomSep.pure_sepConj_intro_left (proj51_as_ed51_valid hfinal hXot hXofp hYot hYofp hZot hZofp hTot hTofp) Entails.rfl
   rw [ptsTo_ed51_fields v.outPtr .full outPt] at hex
-  have halloc : vtL2.allocas = [{ size := 2272, align := 16 }] := (ProofLib.V4.L2.raiseFn_meta .erased vtL1 ProofLib.V4.L2.L2Hints.default).2.2
+  have halloc : vtL1.allocas = [{ size := 2272, align := 16 }] := rfl
   dsimp only [vtPost, vtEntryV4Spec, edwardsVartimeDoubleScalarMulSpec]
   rw [halloc, ProofLib.Arm64.V5.midAllocaRes_arm64_eq]
   dsimp only [ProofLib.Arm64.V4.allocaRes, ProofLib.Arm64.V4.allocaResAux, outPt] at hex ⊢
@@ -533,6 +542,53 @@ private theorem vt_bv64_sub1 {idx : Nat} (h0 : 0 < idx) (hhi : idx < 256) : BitV
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_sub_of_le (by simp [BitVec.le_def, Nat.mod_eq_of_lt (by omega : idx < 2 ^ 64)]; omega)]
   simp [Nat.mod_eq_of_lt (by omega : idx < 2 ^ 64), Nat.mod_eq_of_lt (by omega : idx - 1 < 2 ^ 64)]
+
+private theorem vt_ule_sub_ne_eq_ult {n : Nat} (a b : BitVec n) :
+    (a.ule b && !(b - a == 0#n)) = a.ult b := by
+  have hsub : (b - a == 0#n) = (b == a) := by
+    by_cases h : b = a
+    · subst h; simp
+    · rw [beq_false_of_ne h, beq_eq_false_iff_ne]
+      intro hs
+      have h' := congrArg (· + a) hs
+      rw [BitVec.sub_add_cancel, BitVec.zero_add] at h'
+      exact h h'
+  rw [hsub]
+  simp only [BitVec.ule, BitVec.ult]
+  by_cases h1 : a.toNat ≤ b.toNat <;> by_cases h2 : b = a
+  · subst h2; simp
+  · have hne : a.toNat ≠ b.toNat := fun h => h2 (BitVec.eq_of_toNat_eq h.symm)
+    simp [h1, h2, show a.toNat < b.toNat by omega]
+  · subst h2; simp at h1
+  · simp [h1, show ¬ a.toNat < b.toNat by omega]
+
+private theorem vt_not_ule_eq_ult {n : Nat} (a b : BitVec n) :
+    (!a.ule b) = b.ult a := by
+  simp only [BitVec.ule, BitVec.ult]
+  by_cases h : a.toNat ≤ b.toNat
+  · simp [h, show ¬ b.toNat < a.toNat by omega]
+  · simp [h, show b.toNat < a.toNat by omega]
+
+private theorem vt_not_ult_eq_ule {n : Nat} (a b : BitVec n) :
+    (!a.ult b) = b.ule a := by
+  simp only [BitVec.ule, BitVec.ult]
+  by_cases h : a.toNat < b.toNat
+  · simp [h, show ¬ b.toNat ≤ a.toNat by omega]
+  · simp [h, show b.toNat ≤ a.toNat by omega]
+
+private theorem vt_sub_ne_zero_iff {n : Nat} (a b : BitVec n) :
+    (!(a - b == 0#n)) = (a != b) := by
+  by_cases h : a = b
+  · subst h; simp
+  · have hne : a - b ≠ 0#n := fun hs => by
+      have h' := congrArg (· + b) hs
+      rw [BitVec.sub_add_cancel, BitVec.zero_add] at h'
+      exact h h'
+    simp [bne, beq_false_of_ne h, beq_false_of_ne hne]
+
+private theorem vt_tr8_ze64_u32 (x : BitVec 32) :
+    BitVec.truncate 8 (BitVec.zeroExtend 64 x) = BitVec.truncate 8 x := by
+  apply BitVec.eq_of_toNat_eq; simp [BitVec.truncate_eq_setWidth]
 
 private theorem vt_naf5_v5_step {buf : Nat} (hbuf : buf < 33) :
     (BitVec.truncate 8 ((if (15#64).ult (BitVec.ofNat 64 buf) = true then 4294967264#32 else 0#32) + BitVec.truncate 32 (BitVec.ofNat 64 buf)) = naf5Digit buf) ∧
@@ -632,7 +688,9 @@ private theorem vt_naf5_reaches (R : SepProp) (ha_len : v.aBytes.length = 32) (h
       obtain ⟨hdig, hcar⟩ := vt_naf5_v5_step hbuf_lt
       obtain ⟨hds'_len, hds'_val, hds'_zero⟩ := naf_set_props hds_len hpos hd_val hds_val hds_zero
       have hinv' := vt_naf_odd_inv (w := 5) hpos hds_len hds_zero hinv (by simpa [buf] using hd_eq)
-      prog_enter; prog_steps_block; rw [hdig, hcar, vt_list_take_cons_drop_eq_set ds pos _ (by omega)]; split
+      prog_enter; prog_steps_block
+      simp only [vt_tr8_ze64_u32, vt_ule_sub_ne_eq_ult, vt_not_ule_eq_ult, vt_not_ult_eq_ule]
+      rw [hdig, hcar, vt_list_take_cons_drop_eq_set ds pos _ (by omega)]; split
       · rename_i hlt251
         have hpos251 : pos < 251 := by simpa [BitVec.ult, Nat.mod_eq_of_lt (by omega : pos < 2 ^ 64)] using hlt251
         prog_enter; prog_steps 2
@@ -643,16 +701,16 @@ private theorem vt_naf5_reaches (R : SepProp) (ha_len : v.aBytes.length = 32) (h
         exact hcont _ hds'_len hds'_val (naf_odd_exit_eval ha_lt (by omega) (by decide) (by decide) hcarry hinv' hc'_hi)
     · rename_i heven
       have heven_div : (leBytesToNat v.aBytes / 2 ^ pos + carry) % 2 = 0 := by have : ¬ buf % 2 = 1 := fun h => heven (vt_and1_ne_zero.mpr h); omega
-      prog_enter; prog_steps_block; split
+      prog_enter; prog_steps_block; rw [vt_sub_ne_zero_iff]; split
       · rename_i hne256
         exact Entails.trans (vt_naf_inv_intro (vt_bv64_add1_ne_256 hpos hne256) hcarry hds_len hds_val (fun j hj1 hj2 => hds_zero j (by omega) hj2)
-          (vt_naf_even_inv hcarry heven_div hinv) (by simp only [vtNaf5Args, BitVec.ofNat_add, List.cons.injEq, Val.int.injEq, and_true, true_and]; exact heq_of_eq (by bv_solve)))
+          (vt_naf_even_inv hcarry heven_div hinv) (by simp only [vtNaf5Args, BitVec.ofNat_add, List.cons.injEq, Val.int.injEq, and_true, true_and]; exact heq_of_eq (by bv_omega)))
           (ih (256 - (pos + 1)) _ (by omega))
       · rename_i heq256; have hpos255 := vt_bv64_add1_eq_256 hpos heq256; subst hpos255
         prog_enter; prog_steps 1; exact hcont ds hds_len hds_val (vt_naf_even_exit_eval ha_lt hcarry heven_div hinv)
   dsimp only [vtNaf5Args]; prog_enter; prog_steps_block
   refine vt_words5_load_at (bs := v.aBytes) (q := pos / 64) (by omega) (by simp [ProofLib.V4.envGet, addr_off_word_pos hpos]) (by sep_perm) ?_
-  prog_steps_block; split
+  prog_steps_block; rw [vt_not_ule_eq_ult]; split
   · rename_i hult; have hlt59 : pos % 64 < 59 := by rw [← vt_and63_toNat]; simpa [BitVec.ult] using hult
     prog_enter; prog_steps_block; exact Entails.trans (by sep_perm) (hblk4 _ fun b hb => extract_single_word_bits ha_len ha_lt pos 5 hpos (by omega) b hb)
   · rename_i hult; have hge59 : 59 ≤ pos % 64 := Nat.le_of_not_lt (by rw [← vt_and63_toNat]; simpa [BitVec.ult] using hult)
@@ -690,7 +748,9 @@ private theorem vt_naf8_reaches (R : SepProp) (hb_len : v.bBytes.length = 32) (h
       obtain ⟨hdig, hcar⟩ := vt_naf8_v5_step hbuf_lt
       obtain ⟨hds'_len, hds'_val, hds'_zero⟩ := naf_set_props hds_len hpos hd_val hds_val hds_zero
       have hinv' := vt_naf_odd_inv (w := 8) hpos hds_len hds_zero hinv (by simpa [buf] using hd_eq)
-      prog_enter; prog_steps_block; rw [hdig, hcar, vt_list_take_cons_drop_eq_set ds pos _ (by omega)]; split
+      prog_enter; prog_steps_block
+      simp only [vt_ule_sub_ne_eq_ult, vt_not_ule_eq_ult, vt_not_ult_eq_ule]
+      rw [hdig, hcar, vt_list_take_cons_drop_eq_set ds pos _ (by omega)]; split
       · rename_i hlt248
         have hpos248 : pos < 248 := by simpa [BitVec.ult, Nat.mod_eq_of_lt (by omega : pos < 2 ^ 64)] using hlt248
         prog_enter; prog_steps 2
@@ -701,16 +761,16 @@ private theorem vt_naf8_reaches (R : SepProp) (hb_len : v.bBytes.length = 32) (h
         exact hcont _ hds'_len hds'_val (naf_odd_exit_eval hb_lt (by omega) (by decide) (by decide) hcarry hinv' hc'_hi)
     · rename_i heven
       have heven_div : (leBytesToNat v.bBytes / 2 ^ pos + carry) % 2 = 0 := by have : ¬ buf % 2 = 1 := fun h => heven (vt_and1_ne_zero.mpr h); omega
-      prog_enter; prog_steps_block; split
+      prog_enter; prog_steps_block; rw [vt_sub_ne_zero_iff]; split
       · rename_i hne256
         exact Entails.trans (vt_naf_inv_intro (vt_bv64_add1_ne_256 hpos hne256) hcarry hds_len hds_val (fun j hj1 hj2 => hds_zero j (by omega) hj2)
-          (vt_naf_even_inv hcarry heven_div hinv) (by simp only [vtNaf8Args, BitVec.ofNat_add, List.cons.injEq, Val.int.injEq, and_true, true_and]; exact heq_of_eq (by bv_solve)))
+          (vt_naf_even_inv hcarry heven_div hinv) (by simp only [vtNaf8Args, BitVec.ofNat_add, List.cons.injEq, Val.int.injEq, and_true, true_and]; exact heq_of_eq (by bv_omega)))
           (ih (256 - (pos + 1)) _ (by omega))
       · rename_i heq256; have hpos255 := vt_bv64_add1_eq_256 hpos heq256; subst hpos255
         prog_enter; prog_steps 1; exact hcont ds hds_len hds_val (vt_naf_even_exit_eval hb_lt hcarry heven_div hinv)
   dsimp only [vtNaf8Args]; prog_enter; prog_steps_block
   refine vt_words5_load_at (bs := v.bBytes) (q := pos / 64) (by omega) (by simp [ProofLib.V4.envGet, addr_off_word_pos hpos]) (by sep_perm) ?_
-  prog_steps_block; split
+  prog_steps_block; rw [vt_not_ule_eq_ult]; split
   · rename_i hult; have hlt56 : pos % 64 < 56 := by rw [← vt_and63_toNat]; simpa [BitVec.ult] using hult
     prog_enter; prog_steps_block; exact Entails.trans (by sep_perm) (hblk12 _ fun b hb => extract_single_word_bits hb_len hb_lt pos 8 hpos (by omega) b hb)
   · rename_i hult; have hge56 : 56 ≤ pos % 64 := Nat.le_of_not_lt (by rw [← vt_and63_toNat]; simpa [BitVec.ult] using hult)
@@ -844,8 +904,19 @@ private theorem vt_getElem_eq_getD {xs : List (BitVec 8)} {i : Nat} (hi : i < xs
 private theorem vt_ite_true {α : Sort _} {c : Prop} [Decidable c] {a b : α} (h : c) : (if c then a else b) = a := by simp [h]
 private theorem vt_ite_false {α : Sort _} {c : Prop} [Decidable c] {a b : α} (h : ¬ c) : (if c then a else b) = b := by simp [h]
 
+private theorem vt_evalOvfPred_subS_zero (s : BitVec 32) :
+    ProofLib.V4.evalOvfPred ProofLib.V4.OvfPred.subS ProofLib.V4.W.w32 s 0#32 = false := by
+  dsimp only [ProofLib.V4.evalOvfPred, ProofLib.V4.W.bits]
+  have hlo := s.le_toInt
+  have hhi := s.toInt_lt
+  simp only [BitVec.toInt_zero, Int.sub_zero, decide_eq_false_iff_not, not_or, Int.not_lt]
+  constructor <;> omega
+
 private def vtSignTag (d : BitVec 8) : BitVec 32 :=
-  (if (0#32).sle (BitVec.signExtend 32 d) = true then if (BitVec.signExtend 32 d).sle 0#32 = true then 0#32 else 1#32 else 4294967295#32) &&& 255#32
+  let s := BitVec.truncate 32 (BitVec.signExtend 64 d)
+  (if (!s.slt 0#32) = true then
+    if (!(!s == 0#32 && !s.slt 0#32)) = true then 0#32 else 1#32
+   else 4294967295#32) &&& 255#32
 
 private theorem vt_signTag_cases (d : BitVec 8) :
     (d = 0#8 ∧ vtSignTag d = 0#32) ∨ (0 < d.toInt ∧ vtSignTag d = 1#32) ∨ (d.toInt < 0 ∧ vtSignTag d = 255#32) := by
@@ -910,7 +981,7 @@ private theorem vt_straus_blk25_b_dispatch {c : Completed51Point} {rPt : Proj51P
       (ptsTo oddAddr .discarded (affineNielsTableBytes oddNs) ∗ ptsTo (ab 0 + 272#64) .full bNaf ∗ R)) :
     (ptsTo (ab 0 + 1936#64) .full (completed51Bytes c) ∗ (|==> ptsToUninit (ab 0 + 2096#64) 160) ∗ ptsTo (ab 0 + 1808#64) .full (proj51Bytes rPt) ∗
       ptsTo oddAddr .discarded (affineNielsTableBytes oddNs) ∗ ptsTo (ab 0 + 272#64) .full bNaf ∗ R) ⊢ vtWp 25 (vtSArgs ab oddAddr idx) := by
-  dsimp only [vtCtx, MidBlockCtx.wpBlk, vtSArgs]; prog_enter; prog_steps_block; rw [vt_getElem_eq_getD (by omega)]
+  dsimp only [vtCtx, MidBlockCtx.wpBlk, vtSArgs]; prog_enter; prog_steps_block; rw [vt_getElem_eq_getD (by omega), vt_evalOvfPred_subS_zero, Bool.bne_false]
   change _ ⊢ if ((vtSignTag (bNaf.getD idx 0#8) != 0#32) = true) then _ else _
   rcases vt_signTag_zero_or_nz (bNaf.getD idx 0#8) with ⟨h0, htag⟩ | ⟨hnz, hne, _⟩
   · rw [htag, vt_ite_false (by decide)]; prog_enter; prog_steps 1
@@ -962,27 +1033,27 @@ private theorem vt_straus_reaches {ns : List ProjNiels51} {oddNs : List AffineNi
     refine vt_wpOps_call_projDouble_bupd (dqIn := .full) hr (slot_bnd_of_le hab (off := 1936) (by omega)) (slot_bnd_of_le hab (off := 1808) (by omega))
       (by simp [ProofLib.V4.envGetList, ProofLib.V4.envGet])
       (Entails.trans (by sep_perm : _ ⊢ (|==> ptsToUninit (ab 0 + 1936#64) 160) ∗ ptsTo (ab 0 + 1808#64) .full (proj51Bytes rPt) ∗ _) (AtomSep.bupd_frame_r _ _)) fun c hc => ?_
-    rw [straus_double_eq zA zB honP] at hc; prog_steps_block; rw [vt_getElem_eq_getD (by omega)]
-    rw [show ((if (0#32).sle (BitVec.signExtend 32 (aNaf.getD idx 0#8)) = true then if (BitVec.signExtend 32 (aNaf.getD idx 0#8)).sle 0#32 = true then 0#32 else 1#32 else 4294967295#32) &&& 255#32) = vtSignTag (aNaf.getD idx 0#8) from rfl]
+    rw [straus_double_eq zA zB honP] at hc; prog_steps_block; rw [vt_getElem_eq_getD (by omega), vt_evalOvfPred_subS_zero, Bool.bne_false]
+    change _ ⊢ if ((vtSignTag (aNaf.getD idx 0#8) == 0#32) = true) then _ else _
     rcases vt_signTag_cases (aNaf.getD idx 0#8) with ⟨h0A, htagA⟩ | ⟨hposA, htagA⟩ | ⟨hnegA, htagA⟩
     · rw [htagA, vt_ite_true (by decide)]
       exact Entails.trans (by dsimp only [R_a]; sep_perm) (vt_straus_blk25_b_dispatch (c := c) (rPt := rPt) R_a hab hodd_bnd honP hodd hidx hbNaf_len hbNaf_val
         (by rw [show (aNaf.getD idx 0#8).toInt + 2 * zA = 2 * zA by rw [h0A]; simp]; exact hc) hCont)
-    · rw [htagA, vt_ite_false (by decide)]
+    · rw [htagA, vt_ite_false (by decide)]; dsimp only [vtSignTag] at htagA; rw [htagA]
       obtain ⟨hj, hdj, hnob, hsh⟩ := vt_naf5_pos (aNaf.getD idx 0#8) (haNaf_val idx hidx) hposA
       prog_enter; prog_steps_block; prog_enter; prog_steps_block; refine vt_wpOps_completed_to_ed51 hab hc rfl (by sep_perm) fun ed hed => ?_
       prog_steps_block; rw [hnob, hsh, vt_ite_false (by decide)]; prog_enter; prog_steps_block
       refine vt_wpOps_call_a_op false (c := c) hab hed hns hj (by simp only [ProofLib.V4.envGetList, BitVec.ofNat_mul]; rfl) (by sep_perm) fun c' hc' => ?_
       rw [straus_a_step false (2 * zA) (2 * zB) _ (aNaf.getD idx 0#8) honP (by omega) hdj] at hc'; prog_steps 1
       exact Entails.trans (by dsimp only [R_a]; sep_perm) (vt_straus_blk25_b_dispatch (rPt := rPt) R_a hab hodd_bnd honP hodd hidx hbNaf_len hbNaf_val hc' hCont)
-    · rw [htagA, vt_ite_false (by decide)]
+    · rw [htagA, vt_ite_false (by decide)]; dsimp only [vtSignTag] at htagA; rw [htagA]
       obtain ⟨hj, hdj, hnob, hsh⟩ := vt_naf5_neg (aNaf.getD idx 0#8) (haNaf_val idx hidx) hnegA
       prog_enter; prog_steps_block; prog_enter; prog_steps_block; refine vt_wpOps_completed_to_ed51 hab hc rfl (by sep_perm) fun ed hed => ?_
       prog_steps_block; rw [hnob, hsh, vt_ite_false (by decide)]; prog_enter; prog_steps_block
       refine vt_wpOps_call_a_op true (c := c) hab hed hns hj (by simp only [ProofLib.V4.envGetList, BitVec.ofNat_mul]; rfl) (by sep_perm) fun c' hc' => ?_
       rw [straus_a_step true (2 * zA) (2 * zB) _ (aNaf.getD idx 0#8) honP (by omega) hdj] at hc'
-      prog_steps_block; rw [vt_getElem_eq_getD (by omega)]
-      rw [show ((if (0#32).sle (BitVec.signExtend 32 (bNaf.getD idx 0#8)) = true then if (BitVec.signExtend 32 (bNaf.getD idx 0#8)).sle 0#32 = true then 0#32 else 1#32 else 4294967295#32) &&& 255#32) = vtSignTag (bNaf.getD idx 0#8) from rfl]
+      prog_steps_block; rw [vt_getElem_eq_getD (by omega), vt_evalOvfPred_subS_zero, Bool.bne_false]
+      change _ ⊢ if ((vtSignTag (bNaf.getD idx 0#8) == 0#32) = true) then _ else _
       rcases vt_signTag_zero_or_nz (bNaf.getD idx 0#8) with ⟨h0B, htagB⟩ | ⟨hnzB, _, heqB⟩
       · rw [htagB, vt_ite_true (by decide)]
         exact Entails.trans (by dsimp only [R_a]; sep_perm) (vt_straus_blk34_proj (c := c') (rPt := rPt) _ hab (by rw [show (bNaf.getD idx 0#8).toInt + 2 * zB = 2 * zB by rw [h0B]; simp]; exact hc') hidx hCont)
@@ -1126,8 +1197,8 @@ public theorem edwards_vartime_double_scalar_mul_atom_ok {onExit : ProcessOutcom
           refine AtomSep.pure_sepConj_elim_left fun hodd_bnd => ?_
           rw [AtomSep.sepConj_comm (ptsTo _ .discarded _), sepConj_assoc, sepConj_assoc]
           refine AtomSep.pure_sepConj_elim_left fun _ => wpProgCall_enter (A := arm64V4Arch) (sym := vtSym) (cc := 0) rfl rfl fun ab _ => ?_
-          have halloc : vtL2.allocas = [{ size := 2272, align := 16 }] := (ProofLib.V4.L2.raiseFn_meta .erased vtL1 ProofLib.V4.L2.L2Hints.default).2.2
-          change (_ ∗ midAllocaRes arm64V4Arch.logic vtL2.allocas ab) ⊢ _
+          have halloc : vtL1.allocas = [{ size := 2272, align := 16 }] := rfl
+          change (_ ∗ midAllocaRes arm64V4Arch.logic vtL1.allocas ab) ⊢ _
           rw [halloc, ProofLib.Arm64.V5.midAllocaRes_arm64_eq]; dsimp only [ProofLib.Arm64.V4.allocaRes, ProofLib.Arm64.V4.allocaResAux]
           rw [AtomSep.sepConj_comm _ (⌜_⌝ ∗ _), sepConj_assoc]
           exact AtomSep.pure_sepConj_elim_left fun hab =>

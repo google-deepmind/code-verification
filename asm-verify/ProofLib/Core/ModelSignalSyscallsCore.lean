@@ -121,25 +121,26 @@ private theorem canRead_and_bound {env : LinuxSyscallEnv} {m : Memory} {os : Lin
     {addr : BitVec 64} {dq : Iris.DFrac} {bs : List (BitVec 8)} {n : Nat}
     (hva : UserVaMappedCore env.cfg.vaLimit m) (hn_pos : 0 < n) (hn_le : n ≤ 2 ^ 64)
     (hlen : bs.length = n) (hrel : LinuxMemRel env.cfg m os (LinuxMemFrag.fragPtsTo addr dq bs)) :
-    m.canRead addr n = true ∧ m.allPerm (·.r) addr n = true ∧ decide (addr.toNat + n ≤ 2 ^ 64) = true := by
+    m.canRead addr n = true ∧ m.allPerm (·.r) addr n = true ∧
+      decide (addr.toNat + n ≤ env.abi.userVaLimit.toNat) = true := by
   have hcr : m.canRead addr n = true := hlen ▸ linuxMemRel_ptsTo_canRead hrel
   have hallR : m.allPerm (·.r) addr n = true :=
     ((Bool.and_eq_true _ _).mp (by simpa [Mem.canRead] using hcr)).1
-  have hbound : addr.toNat + n ≤ env.cfg.vaLimit :=
-    va_bound_of_canReadCore env.cfg.vaLimit_le hva hn_pos hn_le hcr
-  have hlim : env.cfg.vaLimit ≤ 2 ^ 64 := Nat.le_trans env.cfg.vaLimit_le (by decide)
-  exact ⟨hcr, hallR, decide_eq_true (Nat.le_trans hbound hlim)⟩
+  have hbound : addr.toNat + n ≤ env.abi.userVaLimit.toNat := by
+    rw [env.vaLimit_eq]
+    exact va_bound_of_canReadCore env.cfg.vaLimit_le hva hn_pos hn_le hcr
+  exact ⟨hcr, hallR, decide_eq_true hbound⟩
 
 private theorem canWrite_and_bound {env : LinuxSyscallEnv} {m : Memory} {os : LinuxOsState}
     {addr : BitVec 64} {n : Nat}
     (hva : UserVaMappedCore env.cfg.vaLimit m) (hn_pos : 0 < n) (hn_le : n ≤ 2 ^ 64)
     (hrel : LinuxMemRel env.cfg m os (LinuxMemFrag.fragPtsToUninit addr n)) :
-    m.canWrite addr n = true ∧ decide (addr.toNat + n ≤ 2 ^ 64) = true := by
+    m.canWrite addr n = true ∧ decide (addr.toNat + n ≤ env.abi.userVaLimit.toNat) = true := by
   have hcw : m.canWrite addr n = true := (linuxMemRel_ptsToUninit_canWrite hrel).2
-  have hbound : addr.toNat + n ≤ env.cfg.vaLimit :=
-    va_bound_of_canWriteCore env.cfg.vaLimit_le hva hn_pos hn_le hcw
-  have hlim : env.cfg.vaLimit ≤ 2 ^ 64 := Nat.le_trans env.cfg.vaLimit_le (by decide)
-  exact ⟨hcw, decide_eq_true (Nat.le_trans hbound hlim)⟩
+  have hbound : addr.toNat + n ≤ env.abi.userVaLimit.toNat := by
+    rw [env.vaLimit_eq]
+    exact va_bound_of_canWriteCore env.cfg.vaLimit_le hva hn_pos hn_le hcw
+  exact ⟨hcw, decide_eq_true hbound⟩
 
 private theorem bv64_and_mask_zero_of_zero {a b c : BitVec 64} (h : a &&& c = 0#64) :
     (a &&& b) &&& c = 0#64 := by
@@ -501,11 +502,16 @@ private theorem execRtSigaction_set_eval {env : LinuxSyscallEnv} {args : Syscall
         sigPending := evalRtSigactionPending signum os.sigPending actBs }
     execRtSigaction env.abi args m os =
       if args.a2 == 0#64 then SyscallResult.retVal m os1 0#64
-      else if !decide (args.a2.toNat + 32 ≤ 2 ^ 64) || !m.canWrite args.a2 32 then
+      else if !decide (args.a2.toNat + 32 ≤ env.abi.userVaLimit.toNat) then
         SyscallResult.retVal m os1 EFAULT_RET
+      else if !m.canWrite args.a2 32 then
+        if m.canWrite args.a2 1 then
+          SyscallResult.trap m os1 "unmodeled rt_sigaction partial-fault oldact"
+        else
+          SyscallResult.retVal m os1 EFAULT_RET
       else
         SyscallResult.retVal (m.writeBytes args.a2 (SigAction.toBytes (acts signum))) os1 0#64 := by
-  obtain ⟨hlen32, hsig_pos, hsig_le, hne_kill, hne_stop, hdisp⟩ := hvalid
+  obtain ⟨hlen32, hsig_pos, hsig_le, hne_kill, hne_stop, _⟩ := hvalid
   obtain ⟨hcr32, hallR, hbound1⟩ := canRead_and_bound hva (by decide) (by decide) hlen32 hactRel
   have hbytes := linuxMemRel_ptsTo_bytes hactRel
   have hr0 : m.read64 args.a1 = word64OfBytesLE actBs 0 := by
@@ -522,15 +528,10 @@ private theorem execRtSigaction_set_eval {env : LinuxSyscallEnv} {args : Syscall
   have hact_bne : (args.a1 != 0#64) = true := bne_iff_ne.mpr hact_ne
   have hkill_f : (args.a0.truncate 32 == LINUX_SIGKILL) = false := beq_eq_false_iff_ne.mpr hne_kill
   have hstop_f : (args.a0.truncate 32 == LINUX_SIGSTOP) = false := beq_eq_false_iff_ne.mpr hne_stop
-  have hguard_f :
-      (args.a1 != 0#64 && m.read64 args.a1 != SIG_DFL && m.read64 args.a1 != SIG_IGN &&
-        args.a0.truncate 32 != LINUX_SIGSEGV && args.a0.truncate 32 != LINUX_SIGBUS) = false := by
-    rw [hr0]; rcases hdisp with hh | hh | hh | hh <;> simp [hh]
   have hget : os.getSigAction (args.a0.truncate 32) = acts (args.a0.truncate 32) := by
     simp [LinuxOsState.getSigAction, hacts]
   have hos1 := execRtSigaction_set_os1_eq env.abi args m os hacts hr0 hr8 hr16 hr24
   dsimp only at hos1 ⊢
-  rw [hguard_f]
   simp only [hsz, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, hact_bne, hbound1,
     Bool.not_true, hallR, Bool.or_false, Bool.and_false, hcr32, hsig_pos, hnle, decide_false,
     hkill_f, hstop_f, hact_beq, hget]
@@ -608,8 +609,7 @@ theorem linuxStep_rt_sigaction_set_old {env : LinuxSyscallEnv} {args : SyscallAr
       SyscallResult.retVal (m.writeBytes args.a2 oldBytes) { os with sigActions := acts' } 0#64 := by
     rw [heval]
     have hold_beq : (args.a2 == 0#64) = false := beq_eq_false_iff_ne.mpr hold_ne
-    simp only [hold_beq, Bool.false_eq_true, ↓reduceIte, hbound2, Bool.not_true, hcw,
-      Bool.or_false, hpend_eq]
+    simp only [hold_beq, Bool.false_eq_true, ↓reduceIte, hbound2, Bool.not_true, hcw, hpend_eq]
     rfl
   rw [heval']
   refine ⟨LinuxMem.writeBytes_keepsFrozen (by rw [length_sigAction_toBytes]; exact hcw),
@@ -734,8 +734,7 @@ theorem linuxStep_rt_sigaction_set_old_pending {env : LinuxSyscallEnv} {args : S
         { os with sigActions := acts', sigPending := pend' } 0#64 := by
     rw [heval]
     have hold_beq : (args.a2 == 0#64) = false := beq_eq_false_iff_ne.mpr hold_ne
-    simp only [hold_beq, Bool.false_eq_true, ↓reduceIte, hbound2, Bool.not_true, hcw,
-      Bool.or_false, hpend]
+    simp only [hold_beq, Bool.false_eq_true, ↓reduceIte, hbound2, Bool.not_true, hcw, hpend]
     rfl
   rw [heval']
   refine ⟨LinuxMem.writeBytes_keepsFrozen (by rw [length_sigAction_toBytes]; exact hcw),
@@ -822,7 +821,7 @@ theorem linuxStep_sigaltstack_query_uoss {env : LinuxSyscallEnv} {args : Syscall
     unfold execSigaltstack
     have huoss_beq : (args.a1 == 0#64) = false := beq_eq_false_iff_ne.mpr huoss_ne
     simp only [huss, bne_self_eq_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
-      beq_self_eq_true, hsas, huoss_beq, hbound, Bool.not_true, hcw, Bool.or_false]
+      beq_self_eq_true, hsas, huoss_beq, hbound, Bool.not_true, hcw]
   rw [heval]
   refine ⟨LinuxMem.writeBytes_keepsFrozen (by rw [length_sigAltStack_toBytes]; exact hcw),
     rfl, rfl, rfl, LinuxMem.writeBytes_userVaMapped hva _ _, hsig,
@@ -861,8 +860,13 @@ private theorem execSigaltstack_set_eval {env : LinuxSyscallEnv} {args : Syscall
     let os1 := os.setSigAltStack (evalSigAltStackUpdate ussBs)
     execSigaltstack env.abi args m os =
       if args.a1 == 0#64 then SyscallResult.retVal m os1 0#64
-      else if !decide (args.a1.toNat + 24 ≤ 2 ^ 64) || !m.canWrite args.a1 24 then
+      else if !decide (args.a1.toNat + 24 ≤ env.abi.userVaLimit.toNat) then
         SyscallResult.retVal m os1 EFAULT_RET
+      else if !m.canWrite args.a1 24 then
+        if m.canWrite args.a1 1 then
+          SyscallResult.trap m os1 "unmodeled sigaltstack partial-fault uoss"
+        else
+          SyscallResult.retVal m os1 EFAULT_RET
       else
         SyscallResult.retVal (m.writeBytes args.a1 (sas.toBytes args.sp)) os1 0#64 := by
   obtain ⟨hlen24, honFalse, hmodeOk⟩ := hvalid
@@ -960,7 +964,7 @@ theorem linuxStep_sigaltstack_set_uoss {env : LinuxSyscallEnv} {args : SyscallAr
       SyscallResult.retVal (m.writeBytes args.a1 oldBytes) (os.setSigAltStack sas') 0#64 := by
     rw [heval]
     have huoss_beq : (args.a1 == 0#64) = false := beq_eq_false_iff_ne.mpr huoss_ne
-    simp only [huoss_beq, Bool.false_eq_true, ↓reduceIte, hbound2, Bool.not_true, hcw, Bool.or_false]
+    simp only [huoss_beq, Bool.false_eq_true, ↓reduceIte, hbound2, Bool.not_true, hcw]
     rfl
   rw [heval']
   refine ⟨LinuxMem.writeBytes_keepsFrozen (by rw [length_sigAltStack_toBytes]; exact hcw),
@@ -1032,7 +1036,7 @@ theorem linuxStep_rt_sigprocmask_query_old {env : LinuxSyscallEnv} {args : Sysca
     have hold_beq : (args.a2 == 0#64) = false := beq_eq_false_iff_ne.mpr hold_ne
     have hdeliv : os.sigPending &&& ~~~os.sigMask = 0#64 := hsig.1
     simp only [hset, hsz, bne_self_eq_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
-      beq_self_eq_true, hold_beq, hbound, Bool.not_true, hcw, Bool.or_false, hdeliv]
+      beq_self_eq_true, hold_beq, hbound, Bool.not_true, hcw, Bool.and_false, Bool.or_false, hdeliv]
   rw [heval]
   refine ⟨LinuxMem.writeBytes_keepsFrozen (by simpa [leBytes64] using hcw),
     rfl, rfl, rfl, LinuxMem.writeBytes_userVaMapped hva _ _, hsig,
@@ -1076,7 +1080,7 @@ theorem linuxStep_rt_sigprocmask_query_old_own {env : LinuxSyscallEnv} {args : S
     have hold_beq : (args.a2 == 0#64) = false := beq_eq_false_iff_ne.mpr hold_ne
     have hdeliv : os.sigPending &&& ~~~mask = 0#64 := hmask ▸ hsig.1
     simp only [hset, hsz, bne_self_eq_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
-      beq_self_eq_true, hold_beq, hbound, Bool.not_true, hcw, Bool.or_false, hmask, hdeliv]
+      beq_self_eq_true, hold_beq, hbound, Bool.not_true, hcw, Bool.and_false, Bool.or_false, hmask, hdeliv]
   rw [heval]
   refine ⟨LinuxMem.writeBytes_keepsFrozen (by simpa [leBytes64] using hcw),
     rfl, rfl, rfl, LinuxMem.writeBytes_userVaMapped hva _ _, hsig,
@@ -1115,8 +1119,10 @@ private theorem execRtSigprocmask_set_eval {env : LinuxSyscallEnv} {args : Sysca
     (hset_ne : args.a1 ≠ 0#64)
     (hset_len : setBs.length = 8)
     (hsz : args.a3 = 8#64)
+    (hnoPartial : (args.a2 != 0#64 && decide (args.a2.toNat + 8 ≤ env.abi.userVaLimit.toNat) &&
+      m.canWrite args.a2 1 && !m.canWrite args.a2 8) = false)
     (hmem2 : (if args.a2 == 0#64 then (m, 0#64)
-      else if !decide (args.a2.toNat + 8 ≤ 2 ^ 64) || !m.canWrite args.a2 8 then (m, EFAULT_RET)
+      else if !decide (args.a2.toNat + 8 ≤ env.abi.userVaLimit.toNat) || !m.canWrite args.a2 8 then (m, EFAULT_RET)
       else (m.writeBytes args.a2 (leBytes64 mask), 0#64)) = (mem2, ret2)) :
     execRtSigprocmask env.abi args m os =
       if (os.sigPending &&& ~~~evalRtSigprocmaskUpdate (args.a0.truncate 32) mask setBs) == 0#64 then
@@ -1149,7 +1155,7 @@ private theorem execRtSigprocmask_set_eval {env : LinuxSyscallEnv} {args : Sysca
       else word64OfBytesLE setBs 0) &&& ~~~SIG_UNBLOCKABLE_MASK) =
       evalRtSigprocmaskUpdate (args.a0.truncate 32) mask setBs := rfl
   simp only [hsz, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, hbound1, Bool.not_true,
-    Bool.and_false, hallR, hcr8, hhow_guard', hset_beq, hmask, hr64, hnm, hmem2]
+    Bool.and_false, hallR, hcr8, hhow_guard', hset_beq, hmask, hr64, hnm, hnoPartial, hmem2]
   rfl
 
 /-- `rt_sigprocmask(how, set, NULL, 8)` updating `fragSigMask` when no pending signal becomes
@@ -1175,7 +1181,7 @@ theorem linuxStep_rt_sigprocmask_set_mask {env : LinuxSyscallEnv} {args : Syscal
   have hpend := linuxMemRel_sigPending_eq (linuxMemRel_mono_left hrest)
   have hsetRel := linuxMemRel_mono_right hrest
   have heval := execRtSigprocmask_set_eval hva hmask hsetRel hhow hset_ne hset_len hsz
-    (mem2 := m) (ret2 := 0#64) (by simp [hold])
+    (mem2 := m) (ret2 := 0#64) (by simp [hold]) (by simp [hold])
   let newMask := evalRtSigprocmaskUpdate (args.a0.truncate 32) mask setBs
   have heval' : execRtSigprocmask env.abi args m os =
       SyscallResult.retVal m (os.setSigMask newMask) 0#64 := by
@@ -1222,6 +1228,7 @@ theorem linuxStep_rt_sigprocmask_set_mask_old {env : LinuxSyscallEnv} {args : Sy
   have hold_beq : (args.a2 == 0#64) = false := beq_eq_false_iff_ne.mpr hold_ne
   have heval := execRtSigprocmask_set_eval hva hmask hsetRel hhow hset_ne hset_len hsz
     (mem2 := m.writeBytes args.a2 (leBytes64 mask)) (ret2 := 0#64)
+    (by simp [hcw])
     (by simp only [hold_beq, Bool.false_eq_true, ↓reduceIte, hbound2, Bool.not_true, hcw, Bool.or_false])
   let newMask := evalRtSigprocmaskUpdate (args.a0.truncate 32) mask setBs
   have heval' : execRtSigprocmask env.abi args m os =
@@ -1295,7 +1302,7 @@ theorem linuxStep_rt_sigprocmask_unblock_nonabrt {env : LinuxSyscallEnv} {args :
   have hmask := linuxMemRel_sigMask_eq (linuxMemRel_mono_left hrel)
   have hsetRel := linuxMemRel_mono_right hrel
   have heval := execRtSigprocmask_set_eval hva hmask hsetRel (Or.inr (Or.inl hhow)) hset_ne hset_len hsz
-    (mem2 := m) (ret2 := 0#64) (by simp [hold])
+    (mem2 := m) (ret2 := 0#64) (by simp [hold]) (by simp [hold])
   let newMask := (mask &&& ~~~word64OfBytesLE setBs 0) &&& ~~~SIG_UNBLOCKABLE_MASK
   have hnm : evalRtSigprocmaskUpdate (args.a0.truncate 32) mask setBs = newMask := by
     rw [hhow]; rfl
@@ -1364,7 +1371,7 @@ theorem linuxStep_rt_sigprocmask_deliver_sigabrt {env : LinuxSyscallEnv} {args :
     have hr3 := linuxMemRel_mono_right hr2
     have hsetRel := linuxMemRel_mono_left hr3
     have heval := execRtSigprocmask_set_eval hva hmask hsetRel hhow hset_ne hset_len hsz
-      (mem2 := m) (ret2 := 0#64) (by simp [hold])
+      (mem2 := m) (ret2 := 0#64) (by simp [hold]) (by simp [hold])
     have hne0 : (SIGABRT_MASK == 0#64) = false := by decide
     have hdisp : ((os.setSigMask (evalRtSigprocmaskUpdate (args.a0.truncate 32) mask setBs)).setSigPending
         (pend &&& ~~~SIGABRT_MASK)).getSigAction LINUX_SIGABRT = acts LINUX_SIGABRT := by
@@ -1425,6 +1432,7 @@ theorem linuxStep_rt_sigprocmask_deliver_sigabrt_old {env : LinuxSyscallEnv} {ar
     have hold_beq : (args.a2 == 0#64) = false := beq_eq_false_iff_ne.mpr hold_ne
     have heval := execRtSigprocmask_set_eval hva hmask hsetRel hhow hset_ne hset_len hsz
       (mem2 := m.writeBytes args.a2 (leBytes64 mask)) (ret2 := 0#64)
+      (by simp [hcw])
       (by simp only [hold_beq, Bool.false_eq_true, ↓reduceIte, hbound2, Bool.not_true, hcw, Bool.or_false])
     have hne0 : (SIGABRT_MASK == 0#64) = false := by decide
     have hdisp : ((os.setSigMask (evalRtSigprocmaskUpdate (args.a0.truncate 32) mask setBs)).setSigPending

@@ -9,22 +9,22 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Upper
-public import ProofLib.Core.V4.Tactics
-public import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+public import ProofLib.Arm64.V5
+import ProofLib.Core.V4.WP.Algebra
+import ProofLib.Arm64.Sep.Tactics
 
 /-!
-# Shared Erased-Mode V4 WP Stepping Helpers (`Io.StdoutV4Helpers`)
+# Shared Erased-Mode V5 WP Stepping Helpers (`Io.StdoutV4Helpers`)
 
 Lightweight `O(1)` stepping lemmas for `wpFnTerm` / `wpBlockTerm` / `wpOps` over
-`arm64V4Arch` in `LeakModel.erased` mode, used across the `Io.Stdout*` V4 proofs.
+`arm64V4Arch` in `LeakModel.erased` mode, used across the `Io.Stdout*` proofs.
 -/
 
 set_option autoImplicit false
 
 namespace VerifiedLibraries.RustStd.StdoutV4
 
-open AtomSep ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4
+open AtomSep ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Core.V5
 
 public theorem wpFnTerm_unfold_blk {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     {fn : V4Fn} {ab : AllocaId → BitVec 64}
@@ -37,7 +37,7 @@ public theorem wpFnTerm_unfold_blk {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
         (wpBlockTerm arm64V4Arch .erased envCtx cfg fn ab post tailPost onExit)
         post tailPost blk.term env')) :
     P ⊢ wpFnTerm arm64V4Arch .erased envCtx cfg fn ab post tailPost onExit args :=
-  wpFnTerm_enter_erased (A := arm64V4Arch) hBlk hBody
+  ProofLib.Core.V5.wpFnTerm_enter_erased_eq (A := arm64V4Arch) hBlk rfl hBody
 
 public theorem wpBlockTerm_unfold_blk {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     {fn : V4Fn} {ab : AllocaId → BitVec 64}
@@ -50,7 +50,7 @@ public theorem wpBlockTerm_unfold_blk {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg
         (wpBlockTerm arm64V4Arch .erased envCtx cfg fn ab post tailPost onExit)
         post tailPost blk.term env')) :
     P ⊢ wpBlockTerm arm64V4Arch .erased envCtx cfg fn ab post tailPost onExit blkId args :=
-  wpBlockTerm_enter_erased (A := arm64V4Arch) hBlk hBody
+  ProofLib.Core.V5.wpBlockTerm_enter_erased_eq (A := arm64V4Arch) hBlk rfl hBody
 
 public theorem wpFnTerm_unfold_mk {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     {fn : V4Fn} {ab : AllocaId → BitVec 64}
@@ -84,8 +84,19 @@ public theorem wp_pure_step {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : Al
     {k : List Val → SepProp} {P : SepProp} {v : Val}
     (hv : evalCorePureOp envCtx.symAddr ab cfg.tlsBase pop (envGetList env args) = v)
     (hCont : P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (v :: env) k) :
-    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.pure pop args :: rest) env k :=
-  wpOps_pure_erased_step_val (A := arm64V4Arch) hv hCont
+    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.pure pop args :: rest) env k := by
+  change P ⊢ wpOp arm64V4Arch .erased envCtx cfg ab onExit (.pure pop args) env
+    (fun env' => wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env' k)
+  cases pop with
+  | bin bop w =>
+    simp only [wpOp, arm64V4Arch.emitLeak_erased, arm64V4Arch.logic.emp_sepConj, ite_self]
+    change P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit rest
+      (evalCorePureOp envCtx.symAddr ab cfg.tlsBase (.bin bop w) (envGetList env args) :: env) k
+    rw [hv]; exact hCont
+  | _ =>
+    change P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit rest
+      (evalCorePureOp envCtx.symAddr ab cfg.tlsBase _ (envGetList env args) :: env) k
+    rw [hv]; exact hCont
 
 public theorem wp_assert_step {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect AsmCore.RegWidth) → Prop}
@@ -93,8 +104,11 @@ public theorem wp_assert_step {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : 
     {k : List Val → SepProp} {P : SepProp}
     (hCond : (envGet env condVar).asBool = true)
     (hCont : P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env k) :
-    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.assert condVar :: rest) env k :=
-  wpOps_assert_erased (A := arm64V4Arch) hCond hCont
+    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.assert condVar :: rest) env k := by
+  change P ⊢ wpOp arm64V4Arch .erased envCtx cfg ab onExit (.assert condVar) env
+    (fun env' => wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env' k)
+  rw [wpOp_assert_true_eq arm64V4Arch .erased envCtx cfg ab onExit condVar env _ hCond]
+  exact hCont
 
 public theorem wp_load_step {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect AsmCore.RegWidth) → Prop}
@@ -106,9 +120,14 @@ public theorem wp_load_step {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : Al
     (hDec : Val.decodeLE w bs = v)
     (hPre : P ⊢ ptsTo addr dq bs ∗ F)
     (hCont : (F ∗ ptsTo addr dq bs) ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (v :: env) k) :
-    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.load w addrVar :: rest) env k :=
-  Entails.trans hPre (wpOps_load_ptsTo_erased (A := arm64V4Arch) hAddr hLen
-    (by rw [hDec]; exact Entails.trans (Entails.of_eq (sepConj_comm _ _)) hCont))
+    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.load w addrVar :: rest) env k := by
+  change P ⊢ wpOp arm64V4Arch .erased envCtx cfg ab onExit (.load w addrVar) env
+    (fun env' => wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env' k)
+  have h1 := wpOp_load_intro arm64V4Arch .erased envCtx cfg ab onExit w addrVar env
+    (fun env' => wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env' k)
+    dq bs hLen (P := F) (by rw [hAddr, hDec]; exact hCont)
+  rw [hAddr, arm64V4Arch.emitLeak_erased, arm64V4Arch.logic.emp_sepConj] at h1
+  exact Entails.trans hPre h1
 
 public theorem wp_loadAtm_step {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect AsmCore.RegWidth) → Prop}
@@ -120,9 +139,20 @@ public theorem wp_loadAtm_step {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab :
     (hDec : Val.decodeLE w bs = v)
     (hPre : P ⊢ ptsTo addr dq bs ∗ F)
     (hCont : (F ∗ ptsTo addr dq bs) ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (v :: env) k) :
-    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.loadAtm w ord addrVar :: rest) env k :=
-  Entails.trans hPre (wpOps_loadAtm_ptsTo_erased (A := arm64V4Arch) hAddr hLen
-    (by rw [hDec]; exact Entails.trans (Entails.of_eq (sepConj_comm _ _)) hCont))
+    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.loadAtm w ord addrVar :: rest) env k := by
+  change P ⊢ wpOp arm64V4Arch .erased envCtx cfg ab onExit (.loadAtm w ord addrVar) env
+    (fun env' => wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env' k)
+  have hEq := wpOp_loadAtm_erased_eq arm64V4Arch envCtx cfg ab onExit w ord addrVar env
+    (fun env' => wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env' k)
+  refine Entails.trans ?_ (Entails.of_eq hEq.symm)
+  refine Entails.trans hPre ?_
+  rw [hAddr]
+  refine Entails.trans ?_ (arm64V4Arch.logic.sepExistsT_intro _ dq)
+  refine Entails.trans ?_ (arm64V4Arch.logic.sepExistsT_intro _ bs)
+  refine pure_sepConj_intro_left hLen ?_
+  refine sepConj_mono (Entails.refl _) (sepImp_intro ?_)
+  rw [hDec]
+  exact hCont
 
 public theorem wp_store_full_step {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect AsmCore.RegWidth) → Prop}
@@ -133,9 +163,14 @@ public theorem wp_store_full_step {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {a
     (hEnc : Val.encodeLE w (envGet env valVar) = newBs)
     (hPre : P ⊢ ptsTo addr .full oldBs ∗ F)
     (hCont : (F ∗ ptsTo addr .full newBs) ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env k) :
-    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.store w addrVar valVar :: rest) env k :=
-  Entails.trans hPre (wpOps_store_full_erased (A := arm64V4Arch) hAddr hLen
-    (by rw [hEnc]; exact Entails.trans (Entails.of_eq (sepConj_comm _ _)) hCont))
+    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.store w addrVar valVar :: rest) env k := by
+  change P ⊢ wpOp arm64V4Arch .erased envCtx cfg ab onExit (.store w addrVar valVar) env
+    (fun env' => wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env' k)
+  have h1 := wpOp_store_intro_full arm64V4Arch .erased envCtx cfg ab onExit w addrVar valVar env
+    (fun env' => wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env' k)
+    oldBs hLen (P := F) (by rw [hAddr, hEnc]; exact hCont)
+  rw [hAddr, arm64V4Arch.emitLeak_erased, arm64V4Arch.logic.emp_sepConj] at h1
+  exact Entails.trans hPre h1
 
 public theorem wp_store_uninit_step {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect AsmCore.RegWidth) → Prop}
@@ -145,9 +180,14 @@ public theorem wp_store_uninit_step {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} 
     (hEnc : Val.encodeLE w (envGet env valVar) = newBs)
     (hPre : P ⊢ ptsToUninit addr w.bytes ∗ F)
     (hCont : (F ∗ ptsTo addr .full newBs) ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env k) :
-    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.store w addrVar valVar :: rest) env k :=
-  Entails.trans hPre (wpOps_store_uninit_erased (A := arm64V4Arch) hAddr
-    (by rw [hEnc]; exact Entails.trans (Entails.of_eq (sepConj_comm _ _)) hCont))
+    P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.store w addrVar valVar :: rest) env k := by
+  change P ⊢ wpOp arm64V4Arch .erased envCtx cfg ab onExit (.store w addrVar valVar) env
+    (fun env' => wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env' k)
+  have h1 := wpOp_store_intro_uninit arm64V4Arch .erased envCtx cfg ab onExit w addrVar valVar env
+    (fun env' => wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env' k)
+    (P := F) (by rw [hAddr, hEnc]; exact hCont)
+  rw [hAddr, arm64V4Arch.emitLeak_erased, arm64V4Arch.logic.emp_sepConj] at h1
+  exact Entails.trans hPre h1
 
 public theorem wp_call_step {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect AsmCore.RegWidth) → Prop}
@@ -159,13 +199,15 @@ public theorem wp_call_step {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : Al
     (hCont : ∀ rets : List Val, (spec.post argVals rets ∗ F) ⊢
       wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (rets.reverse ++ env) k) :
     P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.call sym cc argVars :: rest) env k := by
-  refine wpOps_call_erased_rule (A := arm64V4Arch) (envCtx := envCtx) (cfg := cfg)
-    (ab := ab) (onExit := onExit) (F := F) (spec := spec) hCall ?_ ?_
-  · change P ⊢ spec.pre (envGetList env argVars) ∗ F
-    rw [hArgs]; exact hPre
-  · intro rets
-    change (spec.post (envGetList env argVars) rets ∗ F) ⊢ _
-    rw [hArgs]; exact hCont rets
+  change P ⊢ wpOp arm64V4Arch .erased envCtx cfg ab onExit (.call sym cc argVars) env
+    (fun env' => wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env' k)
+  have h1 := wpOp_call_intro arm64V4Arch .erased envCtx cfg ab onExit sym cc argVars env
+    (fun env' => wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env' k)
+    spec hCall (P := F) fun rets => by
+      rw [hArgs]
+      exact Entails.trans (Entails.of_eq (sepConj_comm _ _)) (hCont rets)
+  rw [hArgs] at h1
+  exact Entails.trans hPre h1
 
 public theorem wp_callInd_step {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect AsmCore.RegWidth) → Prop}
@@ -179,14 +221,17 @@ public theorem wp_callInd_step {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab :
     (hCont : ∀ rets : List Val, (spec.post argVals rets ∗ F) ⊢
       wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (rets.reverse ++ env) k) :
     P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit (.callInd tgtVar cc argVars :: rest) env k := by
-  refine wpOps_callInd_erased_rule (A := arm64V4Arch) (envCtx := envCtx) (cfg := cfg)
-    (ab := ab) (onExit := onExit) (F := F) (spec := spec)
-    (by change envCtx.callsInd _ _ _; rw [hTgt]; exact hCall) ?_ ?_
-  · change P ⊢ spec.pre (envGetList env argVars) ∗ F
-    rw [hArgs]; exact hPre
-  · intro rets
-    change (spec.post (envGetList env argVars) rets ∗ F) ⊢ _
-    rw [hArgs]; exact hCont rets
+  change P ⊢ wpOp arm64V4Arch .erased envCtx cfg ab onExit (.callInd tgtVar cc argVars) env
+    (fun env' => wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env' k)
+  have hEq := wpOp_callInd_erased_eq arm64V4Arch envCtx cfg ab onExit tgtVar cc argVars env
+    (fun env' => wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env' k)
+  refine Entails.trans ?_ (Entails.of_eq hEq.symm)
+  refine Entails.trans hPre (Entails.trans ?_ (bupd_intro _))
+  refine Entails.trans ?_ (arm64V4Arch.logic.sepExistsT_intro _ spec)
+  refine pure_sepConj_intro_left (by change envCtx.callsInd _ _ _; rw [hTgt]; exact hCall) ?_
+  rw [hArgs]
+  refine sepConj_mono (Entails.refl _) (arm64V4Arch.logic.sepForallT_intro fun rets => sepImp_intro ?_)
+  exact Entails.trans (Entails.of_eq (sepConj_comm _ _)) (hCont rets)
 
 public theorem wp_ret_step {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect AsmCore.RegWidth) → Prop}
@@ -196,8 +241,9 @@ public theorem wp_ret_step {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : All
     (hRets : envGetList env retVars = retVals)
     (hPost : P ⊢ post retVals) :
     P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit [] env
-      (fun env' => wpTerm arm64V4Arch .erased envCtx blkId jump post tailPost (.ret retVars) env') :=
-  wpOps_nil_erased (A := arm64V4Arch) (wpTerm_ret_erased (A := arm64V4Arch) (by rw [hRets]; exact hPost))
+      (fun env' => wpTerm arm64V4Arch .erased envCtx blkId jump post tailPost (.ret retVars) env') := by
+  change P ⊢ post (envGetList env retVars)
+  rw [hRets]; exact hPost
 
 public theorem wp_br_step {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect AsmCore.RegWidth) → Prop}
@@ -207,8 +253,9 @@ public theorem wp_br_step {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : Allo
     (hArgs : envGetList env argVars = argVals)
     (hJump : P ⊢ jump tgt argVals) :
     P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit [] env
-      (fun env' => wpTerm arm64V4Arch .erased envCtx blkId jump post tailPost (.br tgt argVars) env') :=
-  wpOps_nil_erased (A := arm64V4Arch) (wpTerm_br_erased (A := arm64V4Arch) (by rw [hArgs]; exact hJump))
+      (fun env' => wpTerm arm64V4Arch .erased envCtx blkId jump post tailPost (.br tgt argVars) env') := by
+  change P ⊢ jump tgt (envGetList env argVars)
+  rw [hArgs]; exact hJump
 
 public theorem wp_condBr_true_step {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect AsmCore.RegWidth) → Prop}
@@ -220,9 +267,14 @@ public theorem wp_condBr_true_step {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {
     (hJump : P ⊢ jump tBlk argVals) :
     P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit [] env
       (fun env' => wpTerm arm64V4Arch .erased envCtx blkId jump post tailPost
-        (.condBr condVar tBlk tArgs eBlk eArgs) env') :=
-  wpOps_nil_erased (A := arm64V4Arch)
-    (wpTerm_condBr_true_erased (A := arm64V4Arch) hCond (by rw [hArgs]; exact hJump))
+        (.condBr condVar tBlk tArgs eBlk eArgs) env') := by
+  change P ⊢ wpTerm arm64V4Arch .erased envCtx blkId jump post tailPost
+    (.condBr condVar tBlk tArgs eBlk eArgs) env
+  have hEq := ProofLib.V4.wpTerm_condBr_erased_eq arm64V4Arch envCtx blkId jump post tailPost
+    condVar tBlk tArgs eBlk eArgs env
+  refine Entails.trans ?_ (Entails.of_eq hEq.symm)
+  simp only [hCond, ↓reduceIte, hArgs]
+  exact hJump
 
 public theorem wp_condBr_false_step {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect AsmCore.RegWidth) → Prop}
@@ -234,9 +286,14 @@ public theorem wp_condBr_false_step {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} 
     (hJump : P ⊢ jump eBlk argVals) :
     P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit [] env
       (fun env' => wpTerm arm64V4Arch .erased envCtx blkId jump post tailPost
-        (.condBr condVar tBlk tArgs eBlk eArgs) env') :=
-  wpOps_nil_erased (A := arm64V4Arch)
-    (wpTerm_condBr_false_erased (A := arm64V4Arch) hCond (by rw [hArgs]; exact hJump))
+        (.condBr condVar tBlk tArgs eBlk eArgs) env') := by
+  change P ⊢ wpTerm arm64V4Arch .erased envCtx blkId jump post tailPost
+    (.condBr condVar tBlk tArgs eBlk eArgs) env
+  have hEq := ProofLib.V4.wpTerm_condBr_erased_eq arm64V4Arch envCtx blkId jump post tailPost
+    condVar tBlk tArgs eBlk eArgs env
+  refine Entails.trans ?_ (Entails.of_eq hEq.symm)
+  simp only [hCond, Bool.false_eq_true, ↓reduceIte, hArgs]
+  exact hJump
 
 public theorem wp_tailCall_step {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect AsmCore.RegWidth) → Prop}
@@ -250,12 +307,14 @@ public theorem wp_tailCall_step {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab 
     P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit [] env
       (fun env' => wpTerm arm64V4Arch .erased envCtx blkId jump post tailPost
         (.tailCall sym cc argVars) env') := by
-  refine wpOps_nil_erased (A := arm64V4Arch) (wpTerm_tailCall_erased (A := arm64V4Arch) (F := F) hCall ?_ ?_)
-  · change P ⊢ spec.pre (envGetList env argVars) ∗ F
-    rw [hArgs]; exact hPre
-  · intro rets
-    change (spec.post (envGetList env argVars) rets ∗ F) ⊢ tailPost rets
-    rw [hArgs]; exact hPost rets
+  change P ⊢ wpTerm arm64V4Arch .erased envCtx blkId jump post tailPost (.tailCall sym cc argVars) env
+  simp only [wpTerm]
+  refine Entails.trans hPre ?_
+  refine Entails.trans ?_ (arm64V4Arch.logic.sepExistsT_intro _ spec)
+  refine pure_sepConj_intro_left hCall ?_
+  rw [hArgs]
+  refine sepConj_mono (Entails.refl _) (arm64V4Arch.logic.sepForallT_intro fun rets => sepImp_intro ?_)
+  exact Entails.trans (Entails.of_eq (sepConj_comm _ _)) (hPost rets)
 
 public theorem wp_tailCallInd_step {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect AsmCore.RegWidth) → Prop}
@@ -270,12 +329,17 @@ public theorem wp_tailCallInd_step {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {
     P ⊢ wpOps arm64V4Arch .erased envCtx cfg ab onExit [] env
       (fun env' => wpTerm arm64V4Arch .erased envCtx blkId jump post tailPost
         (.tailCallInd tgtVar cc argVars) env') := by
-  refine wpOps_nil_erased (A := arm64V4Arch) (wpTerm_tailCallInd_erased (A := arm64V4Arch) (F := F) hTgt hCall ?_ ?_)
-  · change P ⊢ spec.pre (envGetList env argVars) ∗ F
-    rw [hArgs]; exact hPre
-  · intro rets
-    change (spec.post (envGetList env argVars) rets ∗ F) ⊢ tailPost rets
-    rw [hArgs]; exact hPost rets
+  change P ⊢ wpTerm arm64V4Arch .erased envCtx blkId jump post tailPost
+    (.tailCallInd tgtVar cc argVars) env
+  have hEq := wpTerm_tailCallInd_erased_eq arm64V4Arch envCtx blkId jump post tailPost
+    tgtVar cc argVars env
+  refine Entails.trans ?_ (Entails.of_eq hEq.symm)
+  refine Entails.trans hPre (Entails.trans ?_ (bupd_intro _))
+  refine Entails.trans ?_ (arm64V4Arch.logic.sepExistsT_intro _ spec)
+  refine pure_sepConj_intro_left (by change envCtx.callsInd _ _ _; rw [hTgt]; exact hCall) ?_
+  rw [hArgs]
+  refine sepConj_mono (Entails.refl _) (arm64V4Arch.logic.sepForallT_intro fun rets => sepImp_intro ?_)
+  exact Entails.trans (Entails.of_eq (sepConj_comm _ _)) (hPost rets)
 
 public theorem decodeLE_w64_leBytes64 (v : BitVec 64) :
     Val.decodeLE .w64 (Arm64.leBytes64 v) = .int .w64 v :=

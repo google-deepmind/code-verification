@@ -29,6 +29,7 @@ import LibsignalBinary.Proofs.Spqr.ProtoMergeV1Vec
 import LibsignalBinary.Proofs.Spqr.ProtoMergeReloc
 import LibsignalBinary.Proofs.Spqr.ProtoMergeV1Copy
 import LibsignalBinary.Proofs.Spqr.AutoArm64W1S3StepDefs
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # SPQR v1.6.0 `V1State` Merge Arms: CS & CA jump-table arms + inline PolyDec error drops (`ProtoMergeV1StateArms1`)
@@ -39,6 +40,7 @@ set_option autoImplicit false
 namespace LibsignalBinary.Proofs.Spqr.ProtoMergeV1StateArms1
 
 open Arm64 (leBytes16 leBytes32 leBytes64 leBytes128 word64OfBytesLE word128OfBytesLE)
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open AtomSep (AbiCallOk AbiSpec MachineRegs SepProp SepPersistent Dfrac Entails emp ptsTo ptsToU64 ptsToUninit
   length_leBytes64 length_leBytes128

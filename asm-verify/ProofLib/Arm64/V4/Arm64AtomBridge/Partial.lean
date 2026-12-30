@@ -133,6 +133,30 @@ public section
           regsOwn rb' ∗ StackBelow rb.sp cap ∗
           (post (readCallConvRets cc rb') ∨ₛ tailPost (readCallConvRets cc rb')))
 
+/-- Monitor-aware `tpidr`-free partial-correctness cyclic soundness certificate parameterized by
+    `abPred ab`, consuming persistent `stopAllowedMon (partialStopMon onExit)` so diverging
+    loops lift unconditionally to multi-threaded `MtSteps` divergence. -/
+@[expose] def Arm64AbiLowerSoundPartialMonNoTpidrWith (onExit : AsmCore.Process.ProcessOutcome → Prop)
+    (entry : BitVec 64) (ctx : SepProp)
+    (envCtx : Arm64EnvCtx) (cc : CallConv Arm64Loc) (stackNeed : Nat) (flavor : AbiFlavor)
+    (abPred : (AllocaId → BitVec 64) → Prop) (fn : V4Fn) : Prop :=
+  ∀ (tp : BitVec 64) (rb : MachineRegs)
+    (cap : Nat) (post tailPost : List Val → SepProp),
+    rb.sp.toNat % 16 = 0 → stackNeed ≤ cap →
+    ∃ ab : AllocaId → BitVec 64,
+      abPred ab ∧
+      Reaches onExit entry
+        (stopAllowedMon (partialStopMon onExit) ∗
+          ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗
+          (allocaRes fn.allocas ab -∗
+            wpFnPartial arm64V4Arch .erased envCtx { tlsBase := tp } fn ab
+              (fun rets => |==> (allocaRes fn.allocas ab ∗ post rets))
+              (fun rets => |==> (allocaRes fn.allocas ab ∗ tailPost rets))
+              (fun out _ => onExit out) (readCallConvArgs cc rb)))
+        (fun pc' => ⌜pc' = rb.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreservedFor flavor rb rb'⌝ ∗
+          regsOwn rb' ∗ StackBelow rb.sp cap ∗
+          (post (readCallConvRets cc rb') ∨ₛ tailPost (readCallConvRets cc rb')))
+
 /-- `tpidr`-free partial-correctness cyclic soundness certificate. -/
 @[expose] def Arm64AbiLowerSoundPartialNoTpidr (onExit : AsmCore.Process.ProcessOutcome → Prop)
     (entry : BitVec 64) (ctx : SepProp)
@@ -451,6 +475,64 @@ theorem fnSpecAt_of_abiLowerSoundPartialNoTpidrWith {onExit : AsmCore.Process.Pr
   dsimp only [V4CallSpec.toCallSpec]; rw [hFlav]
   exact abiCallOk_of_abiLowerSoundPartialNoTpidrWith hLower hWp
 
+/-- Lift `wpFnPartial` + `Arm64AbiLowerSoundPartialMonNoTpidrWith` into `AbiCallOk` under
+    `stopAllowedMon (partialStopMon onExit) ∗ ctx`. -/
+theorem abiCallOk_of_abiLowerSoundPartialMonNoTpidrWith {onExit : AsmCore.Process.ProcessOutcome → Prop}
+    {entry : BitVec 64} {ctx : SepProp} {envCtx : Arm64EnvCtx}
+    {cc : CallConv Arm64Loc} {stackNeed : Nat} {flavor : AbiFlavor}
+    {abPred : (AllocaId → BitVec 64) → Prop} {fn : V4Fn}
+    {spec : V4CallSpec SepProp}
+    (hLower : Arm64AbiLowerSoundPartialMonNoTpidrWith onExit entry ctx envCtx cc stackNeed flavor abPred fn)
+    (hWp : ∀ (args : List Val) (ab : AllocaId → BitVec 64),
+      abPred ab →
+      (stopAllowedMon (partialStopMon onExit) ∗ spec.pre args ∗ allocaRes fn.allocas ab) ⊢
+        wpFnPartial arm64V4Arch .erased envCtx { tlsBase := 0#64 } fn ab
+          (fun rets => |==> (allocaRes fn.allocas ab ∗ spec.post args rets))
+          (fun rets => |==> (allocaRes fn.allocas ab ∗ spec.post args rets))
+          (fun out _ => onExit out) args) :
+    AbiCallOk onExit entry (stopAllowedMon (partialStopMon onExit) ∗ ctx)
+      (V4CallSpec.toAbiSpec cc stackNeed spec) flavor := by
+  rw [AbiCallOk.def_iff]
+  intro rb cap hsp hcap
+  dsimp only [V4CallSpec.toAbiSpec]
+  let args := readCallConvArgs cc rb
+  obtain ⟨ab, hAb, hReach⟩ := hLower 0#64 rb cap (spec.post args) (spec.post args) hsp hcap
+  have hDup : stopAllowedMon (partialStopMon onExit) ⊢
+      stopAllowedMon (partialStopMon onExit) ∗ stopAllowedMon (partialStopMon onExit) :=
+    Entails.of_eq (pers_dup _)
+  refine Reaches.conseq ?_ (fun pc' => sepConj_mono_right _ (sepExists_elim fun rb' => ?_)) hReach
+  · refine Entails.trans (sepConj_mono_left _ (sepConj_mono_left _ hDup)) ?_
+    refine Entails.trans (Q := stopAllowedMon (partialStopMon onExit) ∗ ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗
+        (stopAllowedMon (partialStopMon onExit) ∗ spec.pre args)) (by sep_perm) ?_
+    refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_)))
+    exact sepImp_intro (Entails.trans (by sep_perm) (hWp args ab hAb))
+  · refine Entails.trans ?_ (sepExists_intro _ rb')
+    exact sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
+      (sepOr_elim (Entails.refl _) (Entails.refl _))))
+
+/-- Lift `wpFnPartial` + `Arm64AbiLowerSoundPartialMonNoTpidrWith` directly into persistent ABI V2
+    `FnSpecAt` under `stopAllowedMon (partialStopMon onExit) ∗ ctx`. -/
+theorem fnSpecAt_of_abiLowerSoundPartialMonNoTpidrWith {onExit : AsmCore.Process.ProcessOutcome → Prop}
+    {entry : BitVec 64} {ctx : SepProp} [SepPersistent ctx] {envCtx : Arm64EnvCtx}
+    {cc : CallConv Arm64Loc} {stackNeed : Nat} {flavor : AbiFlavor}
+    {abPred : (AllocaId → BitVec 64) → Prop} {fn : V4Fn}
+    {spec : V4CallSpec SepProp} {sig : CallSig}
+    (hSig : callConvToCallSig? cc stackNeed flavor = some sig)
+    (hLower : Arm64AbiLowerSoundPartialMonNoTpidrWith onExit entry ctx envCtx cc stackNeed flavor abPred fn)
+    (hWp : ∀ (args : List Val) (ab : AllocaId → BitVec 64),
+      abPred ab →
+      (stopAllowedMon (partialStopMon onExit) ∗ spec.pre args ∗ allocaRes fn.allocas ab) ⊢
+        wpFnPartial arm64V4Arch .erased envCtx { tlsBase := 0#64 } fn ab
+          (fun rets => |==> (allocaRes fn.allocas ab ∗ spec.post args rets))
+          (fun rets => |==> (allocaRes fn.allocas ab ∗ spec.post args rets))
+          (fun out _ => onExit out) args) :
+    (stopAllowedMon (partialStopMon onExit) ∗ ctx) ⊢ FnSpecAt onExit entry (V4CallSpec.toCallSpec sig spec) := by
+  have hFlav : sig.flavor = flavor := (callConvToCallSig?_unpack_local hSig).2.2.2
+  apply fnSpecAt_of_abiCallOk
+  rw [V4CallSpec.toCallSpec_toAbiSpec_eq hSig]
+  dsimp only [V4CallSpec.toCallSpec]; rw [hFlav]
+  exact abiCallOk_of_abiLowerSoundPartialMonNoTpidrWith hLower hWp
+
 /-- Lift `wpFnPartial` + `Arm64AbiLowerSoundPartialNoTpidr` directly into persistent ABI V2
     `FnSpecAt` under `stopAllowed (partialStop onExit) ∗ ctx`. -/
 theorem fnSpecAt_of_abiLowerSoundPartialNoTpidr {onExit : AsmCore.Process.ProcessOutcome → Prop}
@@ -661,6 +743,12 @@ private theorem arm64AtomBridge_abiLowerSoundPartialOptGenAt
     (entryOff : Nat)
     (tpidrMode : Option Dfrac) (exactPres : Bool) {svcNoTpidr : Bool}
     (onExit : AsmCore.Process.ProcessOutcome → Prop)
+    (stopTok : SepProp) [SepPersistent stopTok]
+    (hPartialLoop : ∀ {pc_hdr : BitVec 64} {Inv : SepProp} {Mid post : BitVec 64 → SepProp},
+      Reaches onExit pc_hdr (stopTok ∗ Inv) (fun pc => (⌜pc ≠ pc_hdr⌝ ∗ Mid pc) ∨ₛ post pc) →
+      (∀ pc_mid, pc_mid ≠ pc_hdr →
+        Reaches onExit pc_mid (stopTok ∗ Mid pc_mid) (fun pc => (⌜pc = pc_hdr⌝ ∗ Inv) ∨ₛ post pc)) →
+      Reaches onExit pc_hdr (stopTok ∗ Inv) post)
     (onUnwind : BitVec 64 → SepProp)
     (atom : CodeAtom) (pl : LinkPlacement) (ctx : SepProp) [SepPersistent ctx]
     (ccTable : CallConvTable Arm64Loc) (cc : CallConv Arm64Loc)
@@ -680,6 +768,8 @@ private theorem arm64AtomBridge_abiLowerSoundPartialOptGenAt
     (hVen : exactPres = false → ctx ⊢ AtomLiveVeneersLoaded atom hints pl)
     (hChk : checkArm64AtomAtOff entryOff atom ccTable hints fn = true)
     (hProg : checkArm64AtomPartialProgress hints fn = true)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial)
     (hNoTp : tpidrMode = none → checkAtomNoMrsTpidr atom hints = true ∨ fnUsesTlsBase fn = false)
     (hNoSvc : svcNoTpidr = true ∨ tpidrMode = some .discarded ∨
       (tpidrMode = none ∧ checkAtomNoTpidr atom hints = true) ∨
@@ -713,7 +803,7 @@ private theorem arm64AtomBridge_abiLowerSoundPartialOptGenAt
       callConvToCallSig? calleeCc (calleeStack desc) desc.flavor = some sig →
       (envCtx ab).calls desc.sym desc.ccId spec →
       pl.isUndefWeakTarget desc.target = false ∧
-      ((stopAllowed (partialStop onExit) ∗ ctx) ⊢
+      ((stopTok ∗ ctx) ⊢
         AtomSep.ABI.V2.UnwindFnSpecAt ⟨onExit, v4CallUnwind fn.allocas ab onUnwind⟩
           (pl.resolveTarget desc.target desc.addend)
           (V4CallSpec.toCallSpec sig spec)))
@@ -733,7 +823,7 @@ private theorem arm64AtomBridge_abiLowerSoundPartialOptGenAt
         callConvToCallSig? calleeCc (calleeStack desc) desc.flavor = some sig →
         (envCtx ab).calls desc.sym desc.ccId spec →
         pl.isUndefWeakTarget desc.target = false ∧
-        ((stopAllowed (partialStop onExit) ∗ ctx) ⊢
+        ((stopTok ∗ ctx) ⊢
           AtomSep.ABI.V2.UnwindFnSpecAt ⟨onExit, v4CallUnwind fn.allocas ab onUnwind⟩
             (pl.resolveTarget desc.target desc.addend)
             (V4CallSpec.toCallSpec sig spec))) ∧
@@ -753,7 +843,7 @@ private theorem arm64AtomBridge_abiLowerSoundPartialOptGenAt
           (∀ args, spec.pre args ⊢ |==> (allocaRes fn.allocas ab ∗ realSpec.pre args)) ∧
           (∀ args rets, realSpec.post args rets ⊢ spec.post args rets) ∧
           pl.isUndefWeakTarget desc.target = false ∧
-          ((stopAllowed (partialStop onExit) ∗ ctx) ⊢
+          ((stopTok ∗ ctx) ⊢
             AtomSep.ABI.V2.UnwindFnSpecAt ⟨onExit, onUnwind⟩ (pl.resolveTarget desc.target desc.addend)
               (V4CallSpec.toCallSpec sig realSpec))) ∧
        (∀ (ab : AllocaId → BitVec 64) (desc : Arm64AtomCalleeDesc)
@@ -768,7 +858,7 @@ private theorem arm64AtomBridge_abiLowerSoundPartialOptGenAt
           (∀ args, spec.pre args ⊢ |==> (allocaRes fn.allocas ab ∗ realSpec.pre args)) ∧
           (∀ args rets, realSpec.post args rets ⊢ spec.post args rets) ∧
           pl.isUndefWeakTarget desc.target = false ∧
-          ((stopAllowed (partialStop onExit) ∗ ctx) ⊢
+          ((stopTok ∗ ctx) ⊢
             AtomSep.ABI.V2.UnwindFnSpecAt ⟨onExit, onUnwind⟩ (pl.resolveTarget desc.target desc.addend)
               (V4CallSpec.toCallSpec sig realSpec))) ∧
        (∀ (ab : AllocaId → BitVec 64) (tailPost : List Val → SepProp) (rets : List Val),
@@ -792,7 +882,7 @@ private theorem arm64AtomBridge_abiLowerSoundPartialOptGenAt
       ∃ (indStack : Nat) (sig : CallSig),
         indStack ≤ (if desc.isTail then hints.frameSize + maxCalleeStack else maxCalleeStack) ∧
         callConvToCallSig? calleeCc indStack desc.flavor = some sig ∧
-        ((stopAllowed (partialStop onExit) ∗ ctx) ⊢
+        ((stopTok ∗ ctx) ⊢
           AtomSep.ABI.V2.UnwindFnSpecAt ⟨onExit, v4CallUnwind fn.allocas ab onUnwind⟩
             targetPc (V4CallSpec.toCallSpec sig spec)))
     (hCallsInd : ∀ (ab : AllocaId → BitVec 64) (desc : Arm64IndCallDesc)
@@ -802,7 +892,7 @@ private theorem arm64AtomBridge_abiLowerSoundPartialOptGenAt
       ccTable.lookup desc.ccId = some calleeCc →
       callConvToCallSig? calleeCc (indCalleeStack desc) desc.flavor = some sig →
       (envCtx ab).callsInd fnPtr desc.ccId spec →
-      (stopAllowed (partialStop onExit) ∗ ctx) ⊢
+      (stopTok ∗ ctx) ⊢
         AtomSep.ABI.V2.UnwindFnSpecAt ⟨onExit, v4CallUnwind fn.allocas ab onUnwind⟩
           fnPtr (V4CallSpec.toCallSpec sig spec))
     (hCallsIndExt : ∀ (ab : AllocaId → BitVec 64) (desc : Arm64IndCalleeDesc)
@@ -812,7 +902,7 @@ private theorem arm64AtomBridge_abiLowerSoundPartialOptGenAt
       ccTable.lookup desc.ccId = some calleeCc →
       callConvToCallSig? calleeCc (indCalleeExtStack desc) desc.flavor = some sig →
       (envCtx ab).callsInd fnPtr desc.ccId spec →
-      (stopAllowed (partialStop onExit) ∗ ctx) ⊢
+      (stopTok ∗ ctx) ⊢
         AtomSep.ABI.V2.UnwindFnSpecAt ⟨onExit, v4CallUnwind fn.allocas ab onUnwind⟩
           fnPtr (V4CallSpec.toCallSpec sig spec))
     (hTailAllocIndCalls : ∀ (ab : AllocaId → BitVec 64) (desc : Arm64IndCalleeDesc)
@@ -825,7 +915,7 @@ private theorem arm64AtomBridge_abiLowerSoundPartialOptGenAt
       ∃ realSpec : V4CallSpec SepProp,
         (∀ args, spec.pre args ⊢ |==> (allocaRes fn.allocas ab ∗ realSpec.pre args)) ∧
         (∀ args rets, realSpec.post args rets ⊢ spec.post args rets) ∧
-        ((stopAllowed (partialStop onExit) ∗ ctx) ⊢
+        ((stopTok ∗ ctx) ⊢
           AtomSep.ABI.V2.UnwindFnSpecAt ⟨onExit, onUnwind⟩ fnPtr (V4CallSpec.toCallSpec sig realSpec)))
     (hJumpTablesExt : ∀ (ab : AllocaId → BitVec 64) (d : Arm64JumpTableDesc),
       FrameChunksAbLayout hints.frameSize hints.chunks ab →
@@ -854,7 +944,7 @@ private theorem arm64AtomBridge_abiLowerSoundPartialOptGenAt
       ∃ ab : AllocaId → BitVec 64,
         FrameChunksAbLayoutMin (hints.frameSize + maxCalleeStack) hints.frameSize hints.chunks ab ∧
         Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 entryOff)
-          (stopAllowed (partialStop onExit) ∗
+          (stopTok ∗
             ((ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗
               (allocaRes fn.allocas ab -∗
                 wpFnPartial (arm64V4ArchOpt svcNoTpidr) .erased (envCtx ab) { tlsBase := tp } fn ab
@@ -868,10 +958,11 @@ private theorem arm64AtomBridge_abiLowerSoundPartialOptGenAt
               (post (readCallConvRets cc rb') ∨ₛ tailPost (readCallConvRets cc rb'))) ∨ₛ
              (StackBelow rb.sp cap ∗ onUnwind pc')) ∗
            tpidrOpt tpidrMode tp) := by
+  let _ := hNoStxr
   unfold checkArm64AtomAtOff checkArm64AtomHeaderForAt at hChk
   rw [hcc] at hChk
   simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true', beq_iff_eq] at hChk
-  rcases hChk with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hNotGo, hAlignAtom⟩, hFrameMod⟩, hFrameBytes⟩, hFrameBound⟩, hChunksAlloc⟩,
+  rcases hChk with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hNotGo, hAlignAtom⟩, hFrameMod⟩, hFrameBytes⟩, ⟨hFrameBound, hReqBase⟩⟩, hChunksAlloc⟩,
     _hSpillsChk⟩, hNoSlot⟩, hStackAl16⟩, hNodup⟩, hLenEq⟩, hEntryChk⟩, hBlocksChk⟩
   have hBaseOffEq : hints.frameBaseOff = -(hints.frameSize : Int) := by
     simp [Arm64AtomHints.frameBaseOff, hNotGo]
@@ -954,7 +1045,7 @@ private theorem arm64AtomBridge_abiLowerSoundPartialOptGenAt
         rw [hRearr, hReclaim]
       rw [hCarve]
       let base := pl.atomAddr atom.id
-      let ctxS : SepProp := stopAllowed (partialStop onExit) ∗ ctx
+      let ctxS : SepProp := stopTok ∗ ctx
       let retTarget : BitVec 64 → SepProp := fun pc' =>
         ((⌜pc' = rb.x30⌝ ∗ ∃ₛ rb', ⌜PresRel exactPres cc rb rb'⌝ ∗
           regsOwn rb' ∗ StackBelow rb.sp cap ∗
@@ -1016,7 +1107,8 @@ private theorem arm64AtomBridge_abiLowerSoundPartialOptGenAt
             (tailWrap ab tailPost) I (fun pc' => |==> cont pc') := by
         intro b blk cont hBlkMem hRet
         have hCtxTo : ctxS ⊢ ctx := sepConj_elim_right _ _
-        refine ⟨⟨blk, hBlkMem, rfl, rfl⟩, hAlignAtom, hFrameMod, hSpAl,
+        refine ⟨⟨blk, hBlkMem, rfl, rfl⟩,
+          hAlignAtom, hFrameMod, hSpAl,
           (by rw [hRedBytesEq]; omega),
           fun h => Bool.noConfusion (hNotGo.symm.trans h),
           (by rw [hBaseOffEq]; rfl), hCap,
@@ -1036,7 +1128,8 @@ private theorem arm64AtomBridge_abiLowerSoundPartialOptGenAt
             ⟨h.1, Entails.trans h.2 UnwindFnSpecAt.toCallSpecAtSp_of_toCallSpec⟩,
           fun h => Bool.noConfusion (hNotGo.symm.trans h),
           fun _ desc calleeCc targetPc spec hd hcc' hc =>
-            hIndCalls ab desc calleeCc targetPc spec hAbLayout hd hcc' hc,
+            let ⟨s, sig, h1, h2, hf⟩ := hIndCalls ab desc calleeCc targetPc spec hAbLayout hd hcc' hc
+            ⟨s, sig, h1, h2, Entails.trans hf UnwindFnSpecAt.toCallSpec_ind_of_toCallSpec⟩,
           fun h => Bool.noConfusion (hNotGo.symm.trans h),
           fun _ desc calleeCc sig fnPtr spec hd hcc' hsig hc =>
             hCallsInd ab desc calleeCc sig fnPtr spec hAbLayout hd hcc' hsig hc,
@@ -1056,7 +1149,8 @@ private theorem arm64AtomBridge_abiLowerSoundPartialOptGenAt
             refine Entails.trans ?_ (hRet pc')
             dsimp only [retTarget]
             exact Entails.trans (by sep_perm) (sepConj_mono_left _ (sepOr_intro_right _ _))),
-          (fun h => by cases h)⟩
+          (fun h => by cases h),
+          (fun hNe => absurd (cpuProfile_eq_of_beq hReqBase) hNe)⟩
         · intro hNotEx _ pc' rb2 hNoAlloc hPc' hCs
           subst hNotEx
           refine Entails.trans
@@ -1204,19 +1298,19 @@ private theorem arm64AtomBridge_abiLowerSoundPartialOptGenAt
             (hArm post (fun _ => sepOr_intro_left _ _))
             (Entails.trans (sepConj_mono_left _ (l1RetRel_false_elim (useTpidr := false) (Q := ⌜False⌝)))
               (pure_sepConj_elim_left False.elim))
-      have hL1CtxS : (effErased ∗ stopAllowed (partialStop onExit) ∗ ctx) ⊢
+      have hL1CtxS : (effErased ∗ stopTok ∗ ctx) ⊢
           l1Ctx (arm64L0MachineOpt false) .erased (effErased ∗ ctxS) := by
         simp only [l1Ctx, arm64L0MachineOpt_ditCtx_erased, v4_sepConj, v4_pers, ctxS]
-        exact Entails.trans (SepPersistent.persistent (P := effErased ∗ stopAllowed (partialStop onExit) ∗ ctx))
+        exact Entails.trans (SepPersistent.persistent (P := effErased ∗ stopTok ∗ ctx))
           (Entails.of_eq (sepConj_emp _).symm)
       have hL1CtxElim : l1Ctx (arm64L0MachineOpt false) .erased (effErased ∗ ctxS) ⊢
-          (effErased ∗ stopAllowed (partialStop onExit) ∗ ctx) := by
+          (effErased ∗ stopTok ∗ ctx) := by
         simp only [l1Ctx, arm64L0MachineOpt_ditCtx_erased, v4_sepConj, v4_pers, ctxS]
         exact Entails.trans (sepConj_elim_left _ _) (pers_elim _)
       let GoalFor : (BitVec 64 → SepProp) → BlockId → Prop := fun cont b =>
         ∀ (bh : Arm64AtomBlockHint), hints.blocks[b]? = some bh →
           Reaches onExit (base + BitVec.ofNat 64 bh.off)
-            (stopAllowed (partialStop onExit) ∗ BlkState b bh)
+            (stopTok ∗ BlkState b bh)
             cont
       have hClose : ∀ (S : List BlockId) (cont : BitVec 64 → SepProp),
           (∀ pc', retTarget pc' ⊢ cont pc') →
@@ -1235,7 +1329,7 @@ private theorem arm64AtomBridge_abiLowerSoundPartialOptGenAt
               | none =>
                   rw [reaches_iff_reachesEff_erased]
                   apply reachesEff_of_wpAtEff
-                  refine Entails.trans (Q := BlkState h bh ∗ (effErased ∗ stopAllowed (partialStop onExit))) (by sep_perm) ?_
+                  refine Entails.trans (Q := BlkState h bh ∗ (effErased ∗ stopTok)) (by sep_perm) ?_
                   dsimp only [BlkState]
                   simp only [sepExists_sepConj_left]
                   refine sepExists_elim fun vs => sepExists_elim fun fs =>
@@ -1259,7 +1353,7 @@ private theorem arm64AtomBridge_abiLowerSoundPartialOptGenAt
                       cases hT : blk.term <;> simp [hT] at hTermUnr
                       rw [reaches_iff_reachesEff_erased]
                       apply reachesEff_of_wpAtEff
-                      refine Entails.trans (Q := BlkState h bh ∗ (effErased ∗ stopAllowed (partialStop onExit))) (by sep_perm) ?_
+                      refine Entails.trans (Q := BlkState h bh ∗ (effErased ∗ stopTok)) (by sep_perm) ?_
                       dsimp only [BlkState]
                       simp only [sepExists_sepConj_left]
                       refine sepExists_elim fun vs => sepExists_elim fun fs =>
@@ -1364,14 +1458,14 @@ private theorem arm64AtomBridge_abiLowerSoundPartialOptGenAt
                           ∃ₛ (tgt : BlockId) (tgtBh : Arm64AtomBlockHint),
                             ⌜pc' = base + BitVec.ofNat 64 tgtBh.off ∧ hints.blocks[tgt]? = some tgtBh⌝ ∗
                             BlkState tgt tgtBh
-                        refine Reaches.partial_loop_multi (pc_hdr := pc_hdr) (Inv := Inv) (Mid := Mid) (post := cont) ?_ ?_
+                        refine hPartialLoop (pc_hdr := pc_hdr) (Inv := Inv) (Mid := Mid) (post := cont) ?_ ?_
                         · -- `hMid`: execute block `h`, stopping at `Mid (base + tgtBh.off)` or `cont`
                           apply reaches_bupd_post
                           rw [reaches_iff_reachesEff_erased]
                           apply reachesEff_of_wpAtEff
                           dsimp only [Inv]
                           refine Entails.trans (Q := BlkState h bh ∗
-                              (effErased ∗ stopAllowed (partialStop onExit))) (by sep_perm) ?_
+                              (effErased ∗ stopTok)) (by sep_perm) ?_
                           dsimp only [BlkState]
                           simp only [sepExists_sepConj_left]
                           refine sepExists_elim fun vs => sepExists_elim fun fs =>
@@ -1450,7 +1544,7 @@ private theorem arm64AtomBridge_abiLowerSoundPartialOptGenAt
                           refine Entails.trans (Q := I h vs ∗ _) (by sep_perm) ?_
                           refine Entails.trans (sepConj_mono_left _ (hUnfoldI h vs)) ?_
                           simp only [wpBlockStep, hBlk, arm64V4ArchOpt_emitLeak_erased, v4Opt_sepConj, emp_sepConj]
-                          refine Entails.trans (Q := (effErased ∗ stopAllowed (partialStop onExit) ∗ ctx) ∗ _) (by sep_perm) ?_
+                          refine Entails.trans (Q := (effErased ∗ stopTok ∗ ctx) ∗ _) (by sep_perm) ?_
                           refine Entails.trans (sepConj_mono_left _ hL1CtxS) ?_
                           refine Entails.trans (by dsimp only [FrameBlk, StackRem, stInit]; sep_perm) hUndefSound
                         · -- `hBack`: resume from `Mid pc_mid` via `hAllLoop`
@@ -1461,7 +1555,7 @@ private theorem arm64AtomBridge_abiLowerSoundPartialOptGenAt
                           rw [sepExists_sepConj_right]
                           refine Reaches.exists_left fun tgtBh => ?_
                           refine Reaches.mono_pre (P' := ⌜pc_mid = base + BitVec.ofNat 64 tgtBh.off ∧ hints.blocks[tgt]? = some tgtBh⌝ ∗
-                              (stopAllowed (partialStop onExit) ∗ BlkState tgt tgtBh))
+                              (stopTok ∗ BlkState tgt tgtBh))
                             (by sep_perm) (Reaches.pure_left fun ⟨hPcEq, hTgtBh⟩ => ?_)
                           rw [hPcEq]
                           exact hAllLoop tgt tgtBh hTgtBh
@@ -1510,14 +1604,14 @@ private theorem arm64AtomBridge_abiLowerSoundPartialOptGenAt
                                 wpTerm (arm64V4ArchOpt svcNoTpidr) .erased (envCtx ab) h I
                                   (fun rets => |==> (allocaRes fn.allocas ab ∗ post rets))
                                   (tailWrap ab tailPost) blk.term env'')
-                        refine Reaches.partial_loop_multi (pc_hdr := pc_hdr) (Inv := Inv) (Mid := Mid) (post := cont) ?_ ?_
+                        refine hPartialLoop (pc_hdr := pc_hdr) (Inv := Inv) (Mid := Mid) (post := cont) ?_ ?_
                         · -- `hMid`: execute first instruction/reloc-sequence of block `h` via `checkArm64AtomBlockInsns_sound_step`
                           apply reaches_bupd_post
                           rw [reaches_iff_reachesEff_erased]
                           apply reachesEff_of_wpAtEff
                           dsimp only [Inv]
                           refine Entails.trans (Q := BlkState h bh ∗
-                              (effErased ∗ stopAllowed (partialStop onExit))) (by sep_perm) ?_
+                              (effErased ∗ stopTok)) (by sep_perm) ?_
                           dsimp only [BlkState]
                           simp only [sepExists_sepConj_left]
                           refine sepExists_elim fun vs => sepExists_elim fun fs =>
@@ -1596,7 +1690,7 @@ private theorem arm64AtomBridge_abiLowerSoundPartialOptGenAt
                           refine Entails.trans (Q := I h vs ∗ _) (by sep_perm) ?_
                           refine Entails.trans (sepConj_mono_left _ (hUnfoldI h vs)) ?_
                           simp only [wpBlockStep, hBlk, arm64V4ArchOpt_emitLeak_erased, v4Opt_sepConj, emp_sepConj]
-                          refine Entails.trans (Q := (effErased ∗ stopAllowed (partialStop onExit) ∗ ctx) ∗ _) (by sep_perm) ?_
+                          refine Entails.trans (Q := (effErased ∗ stopTok ∗ ctx) ∗ _) (by sep_perm) ?_
                           refine Entails.trans (sepConj_mono_left _ hL1CtxS) ?_
                           refine Entails.trans (by dsimp only [FrameBlk, StackRem, stInit]; sep_perm) hUndefSound
                         · -- `hBack`: finish remaining `m` insns of block `h` via `checkArm64AtomBlockInsnsSlow_sound`,
@@ -1606,7 +1700,7 @@ private theorem arm64AtomBridge_abiLowerSoundPartialOptGenAt
                           rw [reaches_iff_reachesEff_erased]
                           apply reachesEff_of_wpAtEff
                           refine Entails.trans (Q := Mid pc_mid ∗
-                              (effErased ∗ stopAllowed (partialStop onExit))) (by sep_perm) ?_
+                              (effErased ∗ stopTok)) (by sep_perm) ?_
                           dsimp only [Mid]
                           simp only [sepExists_sepConj_left]
                           refine sepExists_elim fun m => sepExists_elim fun curOff' =>
@@ -1640,7 +1734,7 @@ private theorem arm64AtomBridge_abiLowerSoundPartialOptGenAt
                             refine Entails.trans ?_ hWpTgt
                             dsimp only [BlkState]
                             refine Entails.trans
-                              (Q := effErased ∗ stopAllowed (partialStop onExit) ∗
+                              (Q := effErased ∗ stopTok ∗
                                 (ctx ∗
                                   L1StepRel (arm64L0MachineOpt false) .erased { tlsBase := tp } cc (fsJ.withSpOffset tgtBh.spOff)
                                     tgtBh.entryLocs tgtBh.saved tgtBh.retState tgtArgs.reverse trJ sJ ∗
@@ -1725,7 +1819,7 @@ private theorem arm64AtomBridge_abiLowerSoundPartialOptGenAt
       refine Reaches.mono_pre ?_ hEntryGoal
       dsimp only [BlkState]
       refine Entails.trans
-        (Q := stopAllowed (partialStop onExit) ∗
+        (Q := stopTok ∗
           (ctx ∗ regsOwn rb ∗ StackRem ∗ freeSlotsRes rb.sp initFreeSlots ∗ emp ∗ tpidrOpt tpidrMode tp ∗
             ((allocaRes fn.allocas ab -∗ I fn.entry (readCallConvArgs cc rb)) ∗ allocaRes fn.allocas ab)))
         (by dsimp only [StackRem, PadRes, initFreeSlots, ab, I, wpFnPartial]; sep_perm) ?_
@@ -1747,6 +1841,12 @@ private theorem arm64AtomBridge_abiLowerSoundPartialOptGenAt
 private theorem arm64AtomBridge_abiLowerSoundPartialOptCore
     (tpidrMode : Option Dfrac) (exactPres : Bool)
     (onExit : AsmCore.Process.ProcessOutcome → Prop)
+    (stopTok : SepProp) [SepPersistent stopTok]
+    (hPartialLoop : ∀ {pc_hdr : BitVec 64} {Inv : SepProp} {Mid post : BitVec 64 → SepProp},
+      Reaches onExit pc_hdr (stopTok ∗ Inv) (fun pc => (⌜pc ≠ pc_hdr⌝ ∗ Mid pc) ∨ₛ post pc) →
+      (∀ pc_mid, pc_mid ≠ pc_hdr →
+        Reaches onExit pc_mid (stopTok ∗ Mid pc_mid) (fun pc => (⌜pc = pc_hdr⌝ ∗ Inv) ∨ₛ post pc)) →
+      Reaches onExit pc_hdr (stopTok ∗ Inv) post)
     (atom : CodeAtom) (pl : LinkPlacement) (ctx : SepProp) [SepPersistent ctx]
     (ccTable : CallConvTable Arm64Loc) (cc : CallConv Arm64Loc)
     (hints : Arm64AtomHints) (fn : V4Fn) (envCtx : Arm64EnvCtx)
@@ -1763,6 +1863,8 @@ private theorem arm64AtomBridge_abiLowerSoundPartialOptCore
     (hVen : exactPres = false → ctx ⊢ AtomLiveVeneersLoaded atom hints pl)
     (hChk : checkArm64Atom atom ccTable hints fn = true)
     (hProg : checkArm64AtomPartialProgress hints fn = true)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial)
     (hNoTp : tpidrMode = none → checkAtomNoTpidr atom hints = true ∨ fnUsesTlsBase fn = false)
     (hNoSvc : tpidrMode = some .discarded ∨
       (tpidrMode = none ∧ checkAtomNoTpidr atom hints = true) ∨
@@ -1790,7 +1892,7 @@ private theorem arm64AtomBridge_abiLowerSoundPartialOptCore
       callConvToCallSig? calleeCc (calleeStack desc) desc.flavor = some sig →
       envCtx.calls desc.sym desc.ccId spec →
       pl.isUndefWeakTarget desc.target = false ∧
-      ((stopAllowed (partialStop onExit) ∗ ctx) ⊢ FnSpecAt onExit (pl.resolveTarget desc.target desc.addend)
+      ((stopTok ∗ ctx) ⊢ FnSpecAt onExit (pl.resolveTarget desc.target desc.addend)
         (V4CallSpec.toCallSpec sig spec)))
     (hDataRefs : ∀ (desc : Arm64DataRefDesc), desc ∈ hints.dataRefs →
       envCtx.symAddr desc.sym + BitVec.ofInt 64 desc.symAddend =
@@ -1804,21 +1906,21 @@ private theorem arm64AtomBridge_abiLowerSoundPartialOptCore
       ∃ (indStack : Nat) (sig : CallSig),
         indStack ≤ (if desc.isTail then hints.frameSize + maxCalleeStack else maxCalleeStack) ∧
         callConvToCallSig? calleeCc indStack desc.flavor = some sig ∧
-        ((stopAllowed (partialStop onExit) ∗ ctx) ⊢ FnSpecAt onExit targetPc (V4CallSpec.toCallSpec sig spec)))
+        ((stopTok ∗ ctx) ⊢ FnSpecAt onExit targetPc (V4CallSpec.toCallSpec sig spec)))
     (hCallsInd : ∀ (desc : Arm64IndCallDesc) (calleeCc : CallConv Arm64Loc)
         (sig : CallSig) (fnPtr : BitVec 64) (spec : V4CallSpec SepProp),
       desc ∈ hints.indCallees →
       ccTable.lookup desc.ccId = some calleeCc →
       callConvToCallSig? calleeCc (indCalleeStack desc) desc.flavor = some sig →
       envCtx.callsInd fnPtr desc.ccId spec →
-      (stopAllowed (partialStop onExit) ∗ ctx) ⊢ FnSpecAt onExit fnPtr (V4CallSpec.toCallSpec sig spec))
+      (stopTok ∗ ctx) ⊢ FnSpecAt onExit fnPtr (V4CallSpec.toCallSpec sig spec))
     (hCallsIndExt : ∀ (desc : Arm64IndCalleeDesc) (calleeCc : CallConv Arm64Loc)
         (sig : CallSig) (fnPtr : BitVec 64) (spec : V4CallSpec SepProp),
       desc ∈ hints.indCalleesExt →
       ccTable.lookup desc.ccId = some calleeCc →
       callConvToCallSig? calleeCc (indCalleeExtStack desc) desc.flavor = some sig →
       envCtx.callsInd fnPtr desc.ccId spec →
-      (stopAllowed (partialStop onExit) ∗ ctx) ⊢ FnSpecAt onExit fnPtr (V4CallSpec.toCallSpec sig spec))
+      (stopTok ∗ ctx) ⊢ FnSpecAt onExit fnPtr (V4CallSpec.toCallSpec sig spec))
     (hJumpTablesExt : ∀ (d : Arm64JumpTableDesc), d ∈ hints.jumpTablesExt →
       ctx ⊢ ptsTo (envCtx.symAddr d.tblSym + BitVec.ofInt 64 d.tblAddend) .discarded
         (d.entries.flatMap AsmCore.leBytes16))
@@ -1838,7 +1940,7 @@ private theorem arm64AtomBridge_abiLowerSoundPartialOptCore
       ∃ ab : AllocaId → BitVec 64,
         FrameChunksAbLayoutMin (hints.frameSize + maxCalleeStack) hints.frameSize hints.chunks ab ∧
         Reaches onExit (pl.atomAddr atom.id)
-          (stopAllowed (partialStop onExit) ∗
+          (stopTok ∗
             ((ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗
               (allocaRes fn.allocas ab -∗
                 wpFnPartial arm64V4Arch .erased envCtx { tlsBase := tp } fn ab
@@ -1851,10 +1953,10 @@ private theorem arm64AtomBridge_abiLowerSoundPartialOptCore
             (post (readCallConvRets cc rb') ∨ₛ tailPost (readCallConvRets cc rb'))) ∗
            tpidrOpt tpidrMode tp) := by
   have hGen := arm64AtomBridge_abiLowerSoundPartialOptGenAt 0 tpidrMode exactPres (svcNoTpidr := false)
-    onExit (fun _ => ⌜False⌝) atom pl ctx ccTable cc hints fn (fun _ => envCtx)
+    onExit stopTok hPartialLoop (fun _ => ⌜False⌝) atom pl ctx ccTable cc hints fn (fun _ => envCtx)
     (fun ab tp' rets => |==> (allocaRes fn.allocas ab ∗ tp' rets))
     maxCalleeStack calleeStack (fun d => d.stackNeed) indCalleeStack indCalleeExtStack (fun d => d.stackNeed)
-    hcc hPres hExact hCode hVen hChk hProg
+    hcc hPres hExact hCode hVen hChk hProg hNoStxr
     (fun hNone => (hNoTp hNone).imp (checkAtomNoMrsTpidr_of_checkAtomNoTpidr atom hints) id)
     (Or.inr hNoSvc)
     hStackLe hTailStackLe (fun d hd => False.elim (hNoTailAlloc d hd))
@@ -1971,14 +2073,17 @@ theorem arm64AtomBridge_abiLowerSoundPartialNoTpidrWith_liveVeneers
     (hIndExtEmpty : ∀ d ∈ hints.indCalleesExt, False := by intro _ h; cases h)
     (hNoTailInd : hints.tailAllocIndCallees = [] := by rfl)
     (hJtExtEmpty : ∀ d ∈ hints.jumpTablesExt, False := by intro _ h; cases h)
-    (hProg : checkArm64AtomPartialProgress hints fn = true := by decide) :
+    (hProg : checkArm64AtomPartialProgress hints fn = true := by decide)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64AbiLowerSoundPartialNoTpidrWith onExit (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack) .sysv
       (FrameChunksAbLayout hints.frameSize hints.chunks) fn := by
-  have hCore := arm64AtomBridge_abiLowerSoundPartialOptCore none false onExit atom pl ctx ccTable cc hints fn
+  have hCore := arm64AtomBridge_abiLowerSoundPartialOptCore none false onExit
+    (stopAllowed (partialStop onExit)) (fun hM hB => Reaches.partial_loop_multi hM hB) atom pl ctx ccTable cc hints fn
     envCtx maxCalleeStack calleeStack indCalleeStack (fun d => d.stackNeed) hcc (fun _ => hPres) (fun h => by cases h)
     hCode (fun _ => hVen)
-    hChk hProg (fun _ => Or.inl hNoTp) (Or.inr (Or.inl ⟨rfl, hNoTp⟩))
+    hChk hProg hNoStxr (fun _ => Or.inl hNoTp) (Or.inr (Or.inl ⟨rfl, hNoTp⟩))
     (fun d hd _ => hStackLe d hd)
     (fun d hd _ => Nat.le_trans (hStackLe d hd) (Nat.le_add_left _ _))
     hNoTailAlloc
@@ -2069,7 +2174,9 @@ theorem arm64AtomBridge_abiLowerSoundPartialNoTpidrWith
     (hIndExtEmpty : ∀ d ∈ hints.indCalleesExt, False := by intro _ h; cases h)
     (hNoTailInd : hints.tailAllocIndCallees = [] := by rfl)
     (hJtExtEmpty : ∀ d ∈ hints.jumpTablesExt, False := by intro _ h; cases h)
-    (hProg : checkArm64AtomPartialProgress hints fn = true := by decide) :
+    (hProg : checkArm64AtomPartialProgress hints fn = true := by decide)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64AbiLowerSoundPartialNoTpidrWith onExit (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack) .sysv
       (FrameChunksAbLayout hints.frameSize hints.chunks) fn :=
@@ -2078,7 +2185,200 @@ theorem arm64AtomBridge_abiLowerSoundPartialNoTpidrWith
     (Entails.trans hVen atomLiveVeneersLoaded_of_atomVeneersLoaded)
     hChk hNoTp hStackLe hCalls hDataRefs hIndCalls hGotRefs hSyms hTailTop
     indCalleeStack hIndStackLe hCallsInd hGotPairs hTlsDescRefs
-    hNoTailAlloc hIndExtEmpty hNoTailInd hJtExtEmpty hProg
+    hNoTailAlloc hIndExtEmpty hNoTailInd hJtExtEmpty hProg hNoStxr
+
+/-- Monitor-aware `tpidr`-free placement-generic Cert 1 partial-correctness soundness theorem
+    over `checkArm64Atom = true`, requiring only live veneers (`AtomLiveVeneersLoaded`) and
+    consuming `stopAllowedMon (partialStopMon onExit)` via `Reaches.partial_loop_multi_mon`. -/
+theorem arm64AtomBridge_abiLowerSoundPartialMonNoTpidrWith_liveVeneers
+    (onExit : AsmCore.Process.ProcessOutcome → Prop)
+    (atom : CodeAtom) (pl : LinkPlacement) (ctx : SepProp) [SepPersistent ctx]
+    (ccTable : CallConvTable Arm64Loc) (cc : CallConv Arm64Loc)
+    (hints : Arm64AtomHints) (fn : V4Fn) (envCtx : Arm64EnvCtx)
+    (maxCalleeStack : Nat) (calleeStack : Arm64AtomCalleeDesc → Nat)
+    (hcc : ccTable.lookup fn.cc = some cc)
+    (hPres : ∀ l ∈ Arm64Loc.aapcs64Preserved, l ∈ cc.preservedLocs)
+    (hCode : ctx ⊢ CodeAtomLoaded atom pl)
+    (hVen : ctx ⊢ AtomLiveVeneersLoaded atom hints pl)
+    (hChk : checkArm64Atom atom ccTable hints fn = true)
+    (hNoTp : checkAtomNoTpidr atom hints = true)
+    (hStackLe : ∀ d ∈ hints.callees, calleeStack d ≤ maxCalleeStack)
+    (hCalls : ∀ (desc : Arm64AtomCalleeDesc) (calleeCc : CallConv Arm64Loc)
+        (sig : CallSig) (spec : V4CallSpec SepProp),
+      desc ∈ hints.callees →
+      ccTable.lookup desc.ccId = some calleeCc →
+      callConvToCallSig? calleeCc (calleeStack desc) desc.flavor = some sig →
+      envCtx.calls desc.sym desc.ccId spec →
+      pl.isUndefWeakTarget desc.target = false ∧
+      ((stopAllowedMon (partialStopMon onExit) ∗ ctx) ⊢
+        FnSpecAt onExit (pl.resolveTarget desc.target desc.addend)
+          (V4CallSpec.toCallSpec sig spec)))
+    (hDataRefs : ∀ (desc : Arm64DataRefDesc), desc ∈ hints.dataRefs →
+      envCtx.symAddr desc.sym + BitVec.ofInt 64 desc.symAddend =
+        pl.resolveTarget desc.target desc.addend := by intro _ h; cases h)
+    (hIndCalls : ∀ (desc : Arm64IndCallDesc) (calleeCc : CallConv Arm64Loc)
+        (targetPc : BitVec 64) (spec : V4CallSpec SepProp),
+      desc ∈ hints.indCalls →
+      ccTable.lookup desc.ccId = some calleeCc →
+      envCtx.callsInd targetPc desc.ccId spec →
+      ∃ (indStack : Nat) (sig : CallSig),
+        indStack ≤ (if desc.isTail then hints.frameSize + maxCalleeStack else maxCalleeStack) ∧
+        callConvToCallSig? calleeCc indStack desc.flavor = some sig ∧
+        ((stopAllowedMon (partialStopMon onExit) ∗ ctx) ⊢
+          FnSpecAt onExit targetPc (V4CallSpec.toCallSpec sig spec)) := by
+      first | (intro _ _ _ _ h1; cases h1) | (intro _ _ _ _ _ _ h3; cases h3))
+    (hGotRefs : ∀ (desc : Arm64GotRefDesc), desc ∈ hints.gotRefs →
+      envCtx.symAddr desc.pageSym = Arm64.Obj.pageOf (pl.gotSlot desc.target) ∧
+      envCtx.symAddr desc.targetSym = pl.targetBase desc.target ∧
+      (ctx ⊢ GotSlotFrozen pl desc.target) := by intro _ h; cases h)
+    (hSyms : ∀ desc ∈ hints.syms,
+      envCtx.symAddr desc.sym = pl.resolveTarget desc.target desc.addend := by intro _ h; cases h)
+    (hTailTop :
+      frameChunksNoLocalAllocas hints.chunks = true ∨
+      atom.relocs.all (fun r => r.kind != .jump26) = true ∨
+      (∀ d ∈ hints.callees, arm64CalleeHasJump26 atom d = true →
+        d.stackNeed ≤ frameChunksTopNonAllocaBytes hints.chunks →
+        calleeStack d ≤ frameChunksTopNonAllocaBytes hints.chunks) := by
+      first
+      | exact Or.inl (by decide)
+      | exact Or.inr (Or.inl (by decide))
+      | exact Or.inr (Or.inr (arm64TailTop_of_all_not_jump26 (by decide))))
+    (indCalleeStack : Arm64IndCallDesc → Nat := fun d => d.stackNeed)
+    (hIndStackLe : ∀ d ∈ hints.indCallees, indCalleeStack d ≤ maxCalleeStack := by intro _ h; cases h)
+    (hCallsInd : ∀ (desc : Arm64IndCallDesc) (calleeCc : CallConv Arm64Loc)
+        (sig : CallSig) (fnPtr : BitVec 64) (spec : V4CallSpec SepProp),
+      desc ∈ hints.indCallees →
+      ccTable.lookup desc.ccId = some calleeCc →
+      callConvToCallSig? calleeCc (indCalleeStack desc) desc.flavor = some sig →
+      envCtx.callsInd fnPtr desc.ccId spec →
+      (stopAllowedMon (partialStopMon onExit) ∗ ctx) ⊢
+        FnSpecAt onExit fnPtr (V4CallSpec.toCallSpec sig spec) := by intro _ _ _ _ _ h; cases h)
+    (hGotPairs : ∀ (desc : Arm64GotPairDesc), desc ∈ hints.gotPairs →
+      envCtx.symAddr desc.sym + BitVec.ofInt 64 desc.symAddend = pl.gotSlot desc.target ∧
+      (ctx ⊢ GotSlotFrozen pl desc.target) := by intro _ h; cases h)
+    (hTlsDescRefs : ∀ (desc : Arm64TlsDescRefDesc), desc ∈ hints.tlsDescRefs →
+      envCtx.symAddr desc.sym + BitVec.ofInt 64 desc.symAddend =
+        pl.resolveTarget desc.target desc.addend &&& 0xffffffff#64 := by intro _ h; cases h)
+    (hNoTailAlloc : ∀ d ∈ hints.tailAllocCallees, False := by intro _ h; cases h)
+    (hIndExtEmpty : ∀ d ∈ hints.indCalleesExt, False := by intro _ h; cases h)
+    (hNoTailInd : hints.tailAllocIndCallees = [] := by rfl)
+    (hJtExtEmpty : ∀ d ∈ hints.jumpTablesExt, False := by intro _ h; cases h)
+    (hProg : checkArm64AtomPartialProgress hints fn = true := by decide)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
+    Arm64AbiLowerSoundPartialMonNoTpidrWith onExit (pl.atomAddr atom.id) ctx envCtx cc
+      (hints.frameSize + maxCalleeStack) .sysv
+      (FrameChunksAbLayout hints.frameSize hints.chunks) fn := by
+  have hCore := arm64AtomBridge_abiLowerSoundPartialOptCore none false onExit
+    (stopAllowedMon (partialStopMon onExit)) (fun hM hB => Reaches.partial_loop_multi_mon hM hB)
+    atom pl ctx ccTable cc hints fn
+    envCtx maxCalleeStack calleeStack indCalleeStack (fun d => d.stackNeed) hcc (fun _ => hPres) (fun h => by cases h)
+    hCode (fun _ => hVen)
+    hChk hProg hNoStxr (fun _ => Or.inl hNoTp) (Or.inr (Or.inl ⟨rfl, hNoTp⟩))
+    (fun d hd _ => hStackLe d hd)
+    (fun d hd _ => Nat.le_trans (hStackLe d hd) (Nat.le_add_left _ _))
+    hNoTailAlloc
+    (fun d hd _ => hIndStackLe d hd)
+    (fun d hd _ => Nat.le_trans (hIndStackLe d hd) (Nat.le_add_left _ _))
+    (fun d hd => False.elim (hIndExtEmpty d hd)) hNoTailInd
+    hTailTop hCalls hDataRefs hSyms hIndCalls hCallsInd
+    (fun d _ _ _ _ hd => False.elim (hIndExtEmpty d hd))
+    (fun d hd => False.elim (hJtExtEmpty d hd))
+    hGotRefs hGotPairs hTlsDescRefs
+  intro tp rb cap post tailPost hSpAl hCap
+  obtain ⟨ab, hLay, hReach⟩ := hCore tp rb cap post tailPost hSpAl hCap
+  refine ⟨ab, hLay.toLayout, ?_⟩
+  simp only [tpidrOpt, PresRel, Bool.false_eq_true, ↓reduceIte] at hReach
+  exact Reaches.conseq (by sep_perm) (fun pc' => by sep_perm) hReach
+
+/-- Monitor-aware `tpidr`-free placement-generic Cert 1 partial-correctness soundness theorem
+    over `checkArm64Atom = true`, consuming `stopAllowedMon (partialStopMon onExit)` via
+    `Reaches.partial_loop_multi_mon`. -/
+theorem arm64AtomBridge_abiLowerSoundPartialMonNoTpidrWith
+    (onExit : AsmCore.Process.ProcessOutcome → Prop)
+    (atom : CodeAtom) (pl : LinkPlacement) (ctx : SepProp) [SepPersistent ctx]
+    (ccTable : CallConvTable Arm64Loc) (cc : CallConv Arm64Loc)
+    (hints : Arm64AtomHints) (fn : V4Fn) (envCtx : Arm64EnvCtx)
+    (maxCalleeStack : Nat) (calleeStack : Arm64AtomCalleeDesc → Nat)
+    (hcc : ccTable.lookup fn.cc = some cc)
+    (hPres : ∀ l ∈ Arm64Loc.aapcs64Preserved, l ∈ cc.preservedLocs)
+    (hCode : ctx ⊢ CodeAtomLoaded atom pl)
+    (hVen : ctx ⊢ AtomVeneersLoaded atom pl)
+    (hChk : checkArm64Atom atom ccTable hints fn = true)
+    (hNoTp : checkAtomNoTpidr atom hints = true)
+    (hStackLe : ∀ d ∈ hints.callees, calleeStack d ≤ maxCalleeStack)
+    (hCalls : ∀ (desc : Arm64AtomCalleeDesc) (calleeCc : CallConv Arm64Loc)
+        (sig : CallSig) (spec : V4CallSpec SepProp),
+      desc ∈ hints.callees →
+      ccTable.lookup desc.ccId = some calleeCc →
+      callConvToCallSig? calleeCc (calleeStack desc) desc.flavor = some sig →
+      envCtx.calls desc.sym desc.ccId spec →
+      pl.isUndefWeakTarget desc.target = false ∧
+      ((stopAllowedMon (partialStopMon onExit) ∗ ctx) ⊢
+        FnSpecAt onExit (pl.resolveTarget desc.target desc.addend)
+          (V4CallSpec.toCallSpec sig spec)))
+    (hDataRefs : ∀ (desc : Arm64DataRefDesc), desc ∈ hints.dataRefs →
+      envCtx.symAddr desc.sym + BitVec.ofInt 64 desc.symAddend =
+        pl.resolveTarget desc.target desc.addend := by intro _ h; cases h)
+    (hIndCalls : ∀ (desc : Arm64IndCallDesc) (calleeCc : CallConv Arm64Loc)
+        (targetPc : BitVec 64) (spec : V4CallSpec SepProp),
+      desc ∈ hints.indCalls →
+      ccTable.lookup desc.ccId = some calleeCc →
+      envCtx.callsInd targetPc desc.ccId spec →
+      ∃ (indStack : Nat) (sig : CallSig),
+        indStack ≤ (if desc.isTail then hints.frameSize + maxCalleeStack else maxCalleeStack) ∧
+        callConvToCallSig? calleeCc indStack desc.flavor = some sig ∧
+        ((stopAllowedMon (partialStopMon onExit) ∗ ctx) ⊢
+          FnSpecAt onExit targetPc (V4CallSpec.toCallSpec sig spec)) := by
+      first | (intro _ _ _ _ h1; cases h1) | (intro _ _ _ _ _ _ h3; cases h3))
+    (hGotRefs : ∀ (desc : Arm64GotRefDesc), desc ∈ hints.gotRefs →
+      envCtx.symAddr desc.pageSym = Arm64.Obj.pageOf (pl.gotSlot desc.target) ∧
+      envCtx.symAddr desc.targetSym = pl.targetBase desc.target ∧
+      (ctx ⊢ GotSlotFrozen pl desc.target) := by intro _ h; cases h)
+    (hSyms : ∀ desc ∈ hints.syms,
+      envCtx.symAddr desc.sym = pl.resolveTarget desc.target desc.addend := by intro _ h; cases h)
+    (hTailTop :
+      frameChunksNoLocalAllocas hints.chunks = true ∨
+      atom.relocs.all (fun r => r.kind != .jump26) = true ∨
+      (∀ d ∈ hints.callees, arm64CalleeHasJump26 atom d = true →
+        d.stackNeed ≤ frameChunksTopNonAllocaBytes hints.chunks →
+        calleeStack d ≤ frameChunksTopNonAllocaBytes hints.chunks) := by
+      first
+      | exact Or.inl (by decide)
+      | exact Or.inr (Or.inl (by decide))
+      | exact Or.inr (Or.inr (arm64TailTop_of_all_not_jump26 (by decide))))
+    (indCalleeStack : Arm64IndCallDesc → Nat := fun d => d.stackNeed)
+    (hIndStackLe : ∀ d ∈ hints.indCallees, indCalleeStack d ≤ maxCalleeStack := by intro _ h; cases h)
+    (hCallsInd : ∀ (desc : Arm64IndCallDesc) (calleeCc : CallConv Arm64Loc)
+        (sig : CallSig) (fnPtr : BitVec 64) (spec : V4CallSpec SepProp),
+      desc ∈ hints.indCallees →
+      ccTable.lookup desc.ccId = some calleeCc →
+      callConvToCallSig? calleeCc (indCalleeStack desc) desc.flavor = some sig →
+      envCtx.callsInd fnPtr desc.ccId spec →
+      (stopAllowedMon (partialStopMon onExit) ∗ ctx) ⊢
+        FnSpecAt onExit fnPtr (V4CallSpec.toCallSpec sig spec) := by intro _ _ _ _ _ h; cases h)
+    (hGotPairs : ∀ (desc : Arm64GotPairDesc), desc ∈ hints.gotPairs →
+      envCtx.symAddr desc.sym + BitVec.ofInt 64 desc.symAddend = pl.gotSlot desc.target ∧
+      (ctx ⊢ GotSlotFrozen pl desc.target) := by intro _ h; cases h)
+    (hTlsDescRefs : ∀ (desc : Arm64TlsDescRefDesc), desc ∈ hints.tlsDescRefs →
+      envCtx.symAddr desc.sym + BitVec.ofInt 64 desc.symAddend =
+        pl.resolveTarget desc.target desc.addend &&& 0xffffffff#64 := by intro _ h; cases h)
+    (hNoTailAlloc : ∀ d ∈ hints.tailAllocCallees, False := by intro _ h; cases h)
+    (hIndExtEmpty : ∀ d ∈ hints.indCalleesExt, False := by intro _ h; cases h)
+    (hNoTailInd : hints.tailAllocIndCallees = [] := by rfl)
+    (hJtExtEmpty : ∀ d ∈ hints.jumpTablesExt, False := by intro _ h; cases h)
+    (hProg : checkArm64AtomPartialProgress hints fn = true := by decide)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
+    Arm64AbiLowerSoundPartialMonNoTpidrWith onExit (pl.atomAddr atom.id) ctx envCtx cc
+      (hints.frameSize + maxCalleeStack) .sysv
+      (FrameChunksAbLayout hints.frameSize hints.chunks) fn :=
+  arm64AtomBridge_abiLowerSoundPartialMonNoTpidrWith_liveVeneers onExit atom pl ctx ccTable cc hints fn
+    envCtx maxCalleeStack calleeStack hcc hPres hCode
+    (Entails.trans hVen atomLiveVeneersLoaded_of_atomVeneersLoaded)
+    hChk hNoTp hStackLe hCalls hDataRefs hIndCalls hGotRefs hSyms hTailTop
+    indCalleeStack hIndStackLe hCallsInd hGotPairs hTlsDescRefs
+    hNoTailAlloc hIndExtEmpty hNoTailInd hJtExtEmpty hProg hNoStxr
 
 /-- Minimum-SP variant of `arm64AtomBridge_abiLowerSoundPartialNoTpidrWith` exposing
     `FrameChunksAbLayoutMin (hints.frameSize + maxCalleeStack) hints.frameSize hints.chunks`. -/
@@ -2152,14 +2452,17 @@ theorem arm64AtomBridge_abiLowerSoundPartialNoTpidrWithMin
     (hIndExtEmpty : ∀ d ∈ hints.indCalleesExt, False := by intro _ h; cases h)
     (hNoTailInd : hints.tailAllocIndCallees = [] := by rfl)
     (hJtExtEmpty : ∀ d ∈ hints.jumpTablesExt, False := by intro _ h; cases h)
-    (hProg : checkArm64AtomPartialProgress hints fn = true := by decide) :
+    (hProg : checkArm64AtomPartialProgress hints fn = true := by decide)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64AbiLowerSoundPartialNoTpidrWith onExit (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack) .sysv
       (FrameChunksAbLayoutMin (hints.frameSize + maxCalleeStack) hints.frameSize hints.chunks) fn := by
-  have hCore := arm64AtomBridge_abiLowerSoundPartialOptCore none false onExit atom pl ctx ccTable cc hints fn
+  have hCore := arm64AtomBridge_abiLowerSoundPartialOptCore none false onExit
+    (stopAllowed (partialStop onExit)) (fun hM hB => Reaches.partial_loop_multi hM hB) atom pl ctx ccTable cc hints fn
     envCtx maxCalleeStack calleeStack indCalleeStack (fun d => d.stackNeed) hcc (fun _ => hPres) (fun h => by cases h)
     hCode (fun _ => Entails.trans hVen atomLiveVeneersLoaded_of_atomVeneersLoaded)
-    hChk hProg (fun _ => Or.inl hNoTp) (Or.inr (Or.inl ⟨rfl, hNoTp⟩))
+    hChk hProg hNoStxr (fun _ => Or.inl hNoTp) (Or.inr (Or.inl ⟨rfl, hNoTp⟩))
     (fun d hd _ => hStackLe d hd)
     (fun d hd _ => Nat.le_trans (hStackLe d hd) (Nat.le_add_left _ _))
     hNoTailAlloc
@@ -2234,14 +2537,17 @@ theorem arm64AtomBridge_abiLowerSoundPartialNoTpidr
     (hIndExtEmpty : ∀ d ∈ hints.indCalleesExt, False := by intro _ h; cases h)
     (hNoTailInd : hints.tailAllocIndCallees = [] := by rfl)
     (hJtExtEmpty : ∀ d ∈ hints.jumpTablesExt, False := by intro _ h; cases h)
-    (hProg : checkArm64AtomPartialProgress hints fn = true := by decide) :
+    (hProg : checkArm64AtomPartialProgress hints fn = true := by decide)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64AbiLowerSoundPartialNoTpidr onExit (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + hints.maxCalleeStack) .sysv fn := by
-  have hCore := arm64AtomBridge_abiLowerSoundPartialOptCore none false onExit atom pl ctx ccTable cc hints fn
+  have hCore := arm64AtomBridge_abiLowerSoundPartialOptCore none false onExit
+    (stopAllowed (partialStop onExit)) (fun hM hB => Reaches.partial_loop_multi hM hB) atom pl ctx ccTable cc hints fn
     envCtx hints.maxCalleeStack (fun d => d.stackNeed) (fun d => d.stackNeed) (fun d => d.stackNeed)
     hcc (fun _ => hPres) (fun h => by cases h)
     hCode (fun _ => Entails.trans hVen atomLiveVeneersLoaded_of_atomVeneersLoaded)
-    hChk hProg (fun _ => Or.inl hNoTp) (Or.inr (Or.inl ⟨rfl, hNoTp⟩))
+    hChk hProg hNoStxr (fun _ => Or.inl hNoTp) (Or.inr (Or.inl ⟨rfl, hNoTp⟩))
     (fun _ _ h => h) (fun _ _ h => h) hNoTailAlloc
     (fun _ _ h => h) (fun _ _ h => h)
     (fun d hd => False.elim (hIndExtEmpty d hd)) hNoTailInd
@@ -2328,15 +2634,18 @@ theorem arm64AtomBridge_abiLowerSoundPartialTpidrWith
     (hIndExtEmpty : ∀ d ∈ hints.indCalleesExt, False := by intro _ h; cases h)
     (hNoTailInd : hints.tailAllocIndCallees = [] := by rfl)
     (hJtExtEmpty : ∀ d ∈ hints.jumpTablesExt, False := by intro _ h; cases h)
-    (hProg : checkArm64AtomPartialProgress hints fn = true := by decide) :
+    (hProg : checkArm64AtomPartialProgress hints fn = true := by decide)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64AbiLowerSoundPartialTpidrWith onExit (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack) .sysv
       (FrameChunksAbLayout hints.frameSize hints.chunks) fn := by
-  have hCore := arm64AtomBridge_abiLowerSoundPartialOptCore (some .discarded) false onExit atom pl ctx
+  have hCore := arm64AtomBridge_abiLowerSoundPartialOptCore (some .discarded) false onExit
+    (stopAllowed (partialStop onExit)) (fun hM hB => Reaches.partial_loop_multi hM hB) atom pl ctx
     ccTable cc hints fn envCtx maxCalleeStack calleeStack indCalleeStack (fun d => d.stackNeed)
     hcc (fun _ => hPres) (fun h => by cases h)
     hCode (fun _ => Entails.trans hVen atomLiveVeneersLoaded_of_atomVeneersLoaded)
-    hChk hProg (fun h => by cases h) (Or.inl rfl)
+    hChk hProg hNoStxr (fun h => by cases h) (Or.inl rfl)
     (fun d hd _ => hStackLe d hd)
     (fun d hd _ => Nat.le_trans (hStackLe d hd) (Nat.le_add_left _ _))
     hNoTailAlloc
@@ -2409,14 +2718,17 @@ theorem arm64AtomBridge_abiLowerSoundPartialTpidr
     (hIndExtEmpty : ∀ d ∈ hints.indCalleesExt, False := by intro _ h; cases h)
     (hNoTailInd : hints.tailAllocIndCallees = [] := by rfl)
     (hJtExtEmpty : ∀ d ∈ hints.jumpTablesExt, False := by intro _ h; cases h)
-    (hProg : checkArm64AtomPartialProgress hints fn = true := by decide) :
+    (hProg : checkArm64AtomPartialProgress hints fn = true := by decide)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64AbiLowerSoundPartialTpidr onExit (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + hints.maxCalleeStack) .sysv fn := by
-  have hCore := arm64AtomBridge_abiLowerSoundPartialOptCore (some .discarded) false onExit atom pl ctx
+  have hCore := arm64AtomBridge_abiLowerSoundPartialOptCore (some .discarded) false onExit
+    (stopAllowed (partialStop onExit)) (fun hM hB => Reaches.partial_loop_multi hM hB) atom pl ctx
     ccTable cc hints fn envCtx hints.maxCalleeStack (fun d => d.stackNeed) (fun d => d.stackNeed)
     (fun d => d.stackNeed) hcc (fun _ => hPres) (fun h => by cases h)
     hCode (fun _ => Entails.trans hVen atomLiveVeneersLoaded_of_atomVeneersLoaded)
-    hChk hProg (fun h => by cases h) (Or.inl rfl)
+    hChk hProg hNoStxr (fun h => by cases h) (Or.inl rfl)
     (fun _ _ h => h) (fun _ _ h => h) hNoTailAlloc
     (fun _ _ h => h) (fun _ _ h => h)
     (fun d hd => False.elim (hIndExtEmpty d hd)) hNoTailInd
@@ -2504,17 +2816,19 @@ theorem arm64AtomBridge_abiLowerSoundPartialNoTpidrSvcWith
     (hIndExtEmpty : ∀ d ∈ hints.indCalleesExt, False := by intro _ h; cases h)
     (hNoTailInd : hints.tailAllocIndCallees = [] := by rfl)
     (hJtExtEmpty : ∀ d ∈ hints.jumpTablesExt, False := by intro _ h; cases h)
-    (hProg : checkArm64AtomPartialProgress hints fn = true := by decide) :
+    (hProg : checkArm64AtomPartialProgress hints fn = true := by decide)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     Arm64AbiLowerSoundPartialNoTpidrSvcWith onExit (pl.atomAddr atom.id) ctx envCtx cc
       (hints.frameSize + maxCalleeStack) .sysv
       (FrameChunksAbLayout hints.frameSize hints.chunks) fn := by
   have hGen := arm64AtomBridge_abiLowerSoundPartialOptGenAt 0 none false (svcNoTpidr := true)
-    onExit (fun _ => ⌜False⌝) atom pl ctx ccTable cc hints fn (fun _ => envCtx)
+    onExit (stopAllowed (partialStop onExit)) (fun hM hB => Reaches.partial_loop_multi hM hB) (fun _ => ⌜False⌝) atom pl ctx ccTable cc hints fn (fun _ => envCtx)
     (fun ab tp' rets => |==> (allocaRes fn.allocas ab ∗ tp' rets))
     maxCalleeStack calleeStack (fun d => d.stackNeed) indCalleeStack (fun d => d.stackNeed) (fun d => d.stackNeed)
     hcc (fun _ => hPres) (fun h => by cases h)
     hCode (fun _ => Entails.trans hVen atomLiveVeneersLoaded_of_atomVeneersLoaded)
-    hChk hProg (fun _ => Or.inl hNoMrsTp) (Or.inl rfl)
+    hChk hProg hNoStxr (fun _ => Or.inl hNoMrsTp) (Or.inl rfl)
     (fun d hd _ => hStackLe d hd)
     (fun d hd _ => Nat.le_trans (hStackLe d hd) (Nat.le_add_left _ _))
     (fun d hd => False.elim (hNoTailAlloc d hd))
@@ -2603,6 +2917,57 @@ theorem arm64AtomBridge_partial_loop {onExit : AsmCore.Process.ProcessOutcome �
             (fun out _ => onExit out) jump hdr vs) :
     (stopAllowed (partialStop onExit) ∗ ctx) ⊢ FnSpecAt onExit entry (V4CallSpec.toCallSpec sig spec) := by
   refine fnSpecAt_of_abiLowerSoundPartialNoTpidrWith hSig hLower fun args ab hAb => ?_
+  refine hEntry args ab hAb fun vs => ?_
+  exact wpBlockPartial_loop arm64V4Arch .erased envCtx { tlsBase := 0#64 } fn ab
+    (fun rets => |==> (allocaRes fn.allocas ab ∗ spec.post args rets))
+    (fun rets => |==> (allocaRes fn.allocas ab ∗ spec.post args rets))
+    (fun out _ => onExit out) hdr (Inv args ab) (hLoop args ab hAb) vs
+
+/-- Monitor-aware single-header partial-loop combinator over
+    `Arm64AbiLowerSoundPartialMonNoTpidrWith`, proving `FnSpecAt` under
+    `stopAllowedMon (partialStopMon onExit) ∗ ctx`. -/
+theorem arm64AtomBridge_partial_loop_mon {onExit : AsmCore.Process.ProcessOutcome → Prop}
+    {entry : BitVec 64} {ctx : SepProp} [SepPersistent ctx] {envCtx : Arm64EnvCtx}
+    {cc : CallConv Arm64Loc} {stackNeed : Nat} {flavor : AbiFlavor}
+    {abPred : (AllocaId → BitVec 64) → Prop} {fn : V4Fn}
+    {spec : V4CallSpec SepProp} {sig : CallSig}
+    (hdr : BlockId)
+    (Inv : List Val → (AllocaId → BitVec 64) → List Val → SepProp)
+    (hSig : callConvToCallSig? cc stackNeed flavor = some sig)
+    (hLower : Arm64AbiLowerSoundPartialMonNoTpidrWith onExit entry ctx envCtx cc stackNeed flavor abPred fn)
+    (hEntry : ∀ (args : List Val) (ab : AllocaId → BitVec 64),
+      abPred ab →
+      (∀ vs, Inv args ab vs ⊢
+        wpBlockPartial arm64V4Arch .erased envCtx { tlsBase := 0#64 } fn ab
+          (fun rets => |==> (allocaRes fn.allocas ab ∗ spec.post args rets))
+          (fun rets => |==> (allocaRes fn.allocas ab ∗ spec.post args rets))
+          (fun out _ => onExit out) hdr vs) →
+      (stopAllowedMon (partialStopMon onExit) ∗ spec.pre args ∗ allocaRes fn.allocas ab) ⊢
+        wpFnPartial arm64V4Arch .erased envCtx { tlsBase := 0#64 } fn ab
+          (fun rets => |==> (allocaRes fn.allocas ab ∗ spec.post args rets))
+          (fun rets => |==> (allocaRes fn.allocas ab ∗ spec.post args rets))
+          (fun out _ => onExit out) args)
+    (hLoop : ∀ (args : List Val) (ab : AllocaId → BitVec 64),
+      abPred ab →
+      ∀ (jump : BlockId → List Val → SepProp),
+        (∀ vs, Inv args ab vs ⊢ jump hdr vs) →
+        (∀ b vs,
+          wpBlockPartial arm64V4Arch .erased envCtx { tlsBase := 0#64 } fn ab
+            (fun rets => |==> (allocaRes fn.allocas ab ∗ spec.post args rets))
+            (fun rets => |==> (allocaRes fn.allocas ab ∗ spec.post args rets))
+            (fun out _ => onExit out) b vs ⊢ jump b vs) →
+        (∀ b vs,
+          wpBlockStep arm64V4Arch .erased envCtx { tlsBase := 0#64 } fn ab
+            (fun rets => |==> (allocaRes fn.allocas ab ∗ spec.post args rets))
+            (fun rets => |==> (allocaRes fn.allocas ab ∗ spec.post args rets))
+            (fun out _ => onExit out) jump b vs ⊢ jump b vs) →
+        ∀ vs, Inv args ab vs ⊢
+          wpBlockStep arm64V4Arch .erased envCtx { tlsBase := 0#64 } fn ab
+            (fun rets => |==> (allocaRes fn.allocas ab ∗ spec.post args rets))
+            (fun rets => |==> (allocaRes fn.allocas ab ∗ spec.post args rets))
+            (fun out _ => onExit out) jump hdr vs) :
+    (stopAllowedMon (partialStopMon onExit) ∗ ctx) ⊢ FnSpecAt onExit entry (V4CallSpec.toCallSpec sig spec) := by
+  refine fnSpecAt_of_abiLowerSoundPartialMonNoTpidrWith hSig hLower fun args ab hAb => ?_
   refine hEntry args ab hAb fun vs => ?_
   exact wpBlockPartial_loop arm64V4Arch .erased envCtx { tlsBase := 0#64 } fn ab
     (fun rets => |==> (allocaRes fn.allocas ab ∗ spec.post args rets))
@@ -2737,7 +3102,9 @@ theorem arm64AtomBridge_abiLowerSoundPartialUnwindOptCore
       FrameChunksAbLayout hints.frameSize hints.chunks ab →
       desc ∈ hints.tlsDescRefs →
       (envCtx ab).symAddr desc.sym + BitVec.ofInt 64 desc.symAddend =
-        pl.resolveTarget desc.target desc.addend &&& 0xffffffff#64) :
+        pl.resolveTarget desc.target desc.addend &&& 0xffffffff#64)
+    {StxrCompat : Prop}
+    (hNoStxr : StxrCompat := by exact trivial) :
     ∀ (tp : BitVec 64) (rb : MachineRegs)
       (cap : Nat) (post tailPost : List Val → SepProp),
       rb.sp.toNat % 16 = 0 → hints.frameSize + maxCalleeStack ≤ cap →
@@ -2759,10 +3126,10 @@ theorem arm64AtomBridge_abiLowerSoundPartialUnwindOptCore
              (StackBelow rb.sp cap ∗ onUnwind pc')) ∗
            (match tpidrMode with | none => emp | some q => tpidrOwn q tp)) := by
   have hGen := arm64AtomBridge_abiLowerSoundPartialOptGenAt entryOff tpidrMode false (svcNoTpidr := false)
-    onExit onUnwind atom pl ctx ccTable cc hints fn envCtx
+    onExit (stopAllowed (partialStop onExit)) (fun hM hB => Reaches.partial_loop_multi hM hB) onUnwind atom pl ctx ccTable cc hints fn envCtx
     (fun ab tp' rets => |==> (allocaRes fn.allocas ab ∗ tp' rets))
     maxCalleeStack calleeStack (fun d => d.stackNeed) indCalleeStack indCalleeExtStack (fun d => d.stackNeed)
-    hcc (fun _ => hPres) (fun h => by cases h) hCode (fun _ => hVen) hChk hProg hNoTp (Or.inr hNoSvc)
+    hcc (fun _ => hPres) (fun h => by cases h) hCode (fun _ => hVen) hChk hProg hNoStxr hNoTp (Or.inr hNoSvc)
     hStackLe hTailStackLe (fun d hd => False.elim (hNoTailAlloc d hd))
     hIndStackLe hTailIndStackLe hIndExtStackLe
     (fun d hd => Nat.le_trans (hIndExtStackLe d hd) (Nat.le_add_left _ _))

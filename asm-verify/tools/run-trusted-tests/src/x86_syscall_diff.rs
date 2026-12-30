@@ -84,7 +84,7 @@ __asm__(
     "  call probe_main\n"
 );
 
-static inline i64 sys0(i64 nr) {
+__attribute__((unused)) static inline i64 sys0(i64 nr) {
     i64 ret;
     __asm__ volatile ("syscall"
         : "=a"(ret)
@@ -93,7 +93,7 @@ static inline i64 sys0(i64 nr) {
     return ret;
 }
 
-static inline i64 sys1(i64 nr, i64 a0) {
+__attribute__((unused)) static inline i64 sys1(i64 nr, i64 a0) {
     i64 ret;
     __asm__ volatile ("syscall"
         : "=a"(ret)
@@ -102,7 +102,7 @@ static inline i64 sys1(i64 nr, i64 a0) {
     return ret;
 }
 
-static inline i64 sys2(i64 nr, i64 a0, i64 a1) {
+__attribute__((unused)) static inline i64 sys2(i64 nr, i64 a0, i64 a1) {
     i64 ret;
     __asm__ volatile ("syscall"
         : "=a"(ret)
@@ -111,7 +111,7 @@ static inline i64 sys2(i64 nr, i64 a0, i64 a1) {
     return ret;
 }
 
-static inline i64 sys3(i64 nr, i64 a0, i64 a1, i64 a2) {
+__attribute__((unused)) static inline i64 sys3(i64 nr, i64 a0, i64 a1, i64 a2) {
     i64 ret;
     __asm__ volatile ("syscall"
         : "=a"(ret)
@@ -120,7 +120,7 @@ static inline i64 sys3(i64 nr, i64 a0, i64 a1, i64 a2) {
     return ret;
 }
 
-static inline i64 sys4(i64 nr, i64 a0, i64 a1, i64 a2, i64 a3) {
+__attribute__((unused)) static inline i64 sys4(i64 nr, i64 a0, i64 a1, i64 a2, i64 a3) {
     i64 ret;
     register i64 r10 __asm__("r10") = a3;
     __asm__ volatile ("syscall"
@@ -130,7 +130,7 @@ static inline i64 sys4(i64 nr, i64 a0, i64 a1, i64 a2, i64 a3) {
     return ret;
 }
 
-static inline i64 sys5(i64 nr, i64 a0, i64 a1, i64 a2, i64 a3, i64 a4) {
+__attribute__((unused)) static inline i64 sys5(i64 nr, i64 a0, i64 a1, i64 a2, i64 a3, i64 a4) {
     i64 ret;
     register i64 r10 __asm__("r10") = a3;
     register i64 r8 __asm__("r8") = a4;
@@ -141,7 +141,7 @@ static inline i64 sys5(i64 nr, i64 a0, i64 a1, i64 a2, i64 a3, i64 a4) {
     return ret;
 }
 
-static inline i64 sys6(i64 nr, i64 a0, i64 a1, i64 a2, i64 a3, i64 a4, i64 a5) {
+__attribute__((unused)) static inline i64 sys6(i64 nr, i64 a0, i64 a1, i64 a2, i64 a3, i64 a4, i64 a5) {
     i64 ret;
     register i64 r10 __asm__("r10") = a3;
     register i64 r8 __asm__("r8") = a4;
@@ -158,18 +158,18 @@ static inline __attribute__((noreturn)) void sys_exit(i64 code) {
     __builtin_unreachable();
 }
 
-static char out_buf[1024];
+static char out_buf[4096];
 static u64 out_len = 0;
 
-static void put_ch(char c) {
+static inline void put_ch(char c) {
     if (out_len < sizeof(out_buf)) out_buf[out_len++] = c;
 }
 
-static void put_str(const char *s) {
+static inline void put_str(const char *s) {
     while (*s) put_ch(*s++);
 }
 
-static void put_i64(i64 v) {
+static inline void put_i64(i64 v) {
     char tmp[24];
     int pos = 0;
     u64 mag;
@@ -190,22 +190,26 @@ static void put_i64(i64 v) {
     while (pos > 0) put_ch(tmp[--pos]);
 }
 
-static void kv(const char *key, i64 val) {
+static inline void kv(const char *key, i64 val) {
     put_str(key);
     put_ch('=');
     put_i64(val);
     put_ch('\n');
 }
 
-static void flush_out(void) {
+static inline void flush_out(void) {
     if (out_len > 0) sys3(1L, 1L, (i64)out_buf, (i64)out_len);
 }
 
-static u32 load_le32(const u8 *p) {
+__attribute__((unused)) static inline u16 load_le16(const u8 *p) {
+    return (u16)p[0] | ((u16)p[1] << 8);
+}
+
+__attribute__((unused)) static inline u32 load_le32(const u8 *p) {
     return (u32)p[0] | ((u32)p[1] << 8) | ((u32)p[2] << 16) | ((u32)p[3] << 24);
 }
 
-static u64 load_le64(const u8 *p) {
+__attribute__((unused)) static inline u64 load_le64(const u8 *p) {
     return (u64)load_le32(p) | ((u64)load_le32(p + 4) << 32);
 }
 "#;
@@ -619,6 +623,82 @@ static void probe_main(void) {
 "#,
     },
     SyscallProbe {
+        name: "vm_mprotect_partial_rw_hole",
+        expected: Termination::Exited(0),
+        body: r#"
+static void probe_main(void) {
+    /* SYS_mmap = 9, SYS_mprotect = 10, SYS_munmap = 11 */
+    /* 1. [PROT_NONE, PROT_NONE, HOLE, PROT_NONE] -> PROT_RW commits [0, 2*4096) and returns -ENOMEM. */
+    i64 p_raw = sys6(9L, 0L, 4L * 4096L, 0L, 0x22L, -1L, 0L);
+    kv("mmap4", (p_raw > 0 && (p_raw & 0xfffL) == 0) ? 1 : 0);
+    kv("unm2", sys2(11L, p_raw + 2L * 4096L, 4096L));
+    kv("mp_rw_part", sys3(10L, p_raw, 4L * 4096L, 3L));
+    volatile u8 *buf = (volatile u8 *)(u64)p_raw;
+    buf[0] = 0x41;
+    buf[4096] = 0x42;
+    kv("rw_ok", (buf[0] == 0x41 && buf[4096] == 0x42) ? 1 : 0);
+
+    /* 2. [HOLE, RW] -> PROT_NONE / PROT_READ return -ENOMEM and leave page 1 writable. */
+    i64 h_raw = sys6(9L, 0L, 2L * 4096L, 3L, 0x22L, -1L, 0L);
+    kv("mmap_h", (h_raw > 0 && (h_raw & 0xfffL) == 0) ? 1 : 0);
+    volatile u8 *hbuf = (volatile u8 *)(u64)h_raw;
+    hbuf[4096] = 0x77;
+    kv("unm_h0", sys2(11L, h_raw, 4096L));
+    kv("mp_hole_none", sys3(10L, h_raw, 2L * 4096L, 0L));
+    kv("after_hole_r", hbuf[4096] == 0x77 ? 1 : 0);
+    kv("mp_hole_ro", sys3(10L, h_raw, 2L * 4096L, 1L));
+    hbuf[4096] = 0x88;
+    kv("after_hole_w", hbuf[4096] == 0x88 ? 1 : 0);
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
+    SyscallProbe {
+        name: "vm_mprotect_partial_ro",
+        expected: Termination::Exited(0),
+        body: r#"
+static void probe_main(void) {
+    /* [RW, HOLE] -> PROT_READ freezes page 0 to RO and returns -ENOMEM; repeat is idempotent. */
+    i64 r_raw = sys6(9L, 0L, 2L * 4096L, 3L, 0x22L, -1L, 0L);
+    kv("mmap_r", (r_raw > 0 && (r_raw & 0xfffL) == 0) ? 1 : 0);
+    volatile u8 *rbuf = (volatile u8 *)(u64)r_raw;
+    rbuf[0] = 0x55;
+    kv("unm_r1", sys2(11L, r_raw + 4096L, 4096L));
+    kv("mp_ro_part", sys3(10L, r_raw, 2L * 4096L, 1L));
+    kv("ro_val", rbuf[0] == 0x55 ? 1 : 0);
+    kv("mp_ro_idem", sys3(10L, r_raw, 2L * 4096L, 1L));
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
+    SyscallProbe {
+        name: "vm_mprotect_partial_rx",
+        expected: Termination::Exited(0),
+        body: r#"
+static void probe_main(void) {
+    /* [RW, HOLE] -> PROT_RX freezes page 0 to RX and returns -ENOMEM; repeat is idempotent. */
+    i64 q_raw = sys6(9L, 0L, 2L * 4096L, 3L, 0x22L, -1L, 0L);
+    kv("mmap2", (q_raw > 0 && (q_raw & 0xfffL) == 0) ? 1 : 0);
+    volatile u8 *code = (volatile u8 *)(u64)q_raw;
+    /* Emit `lea rax, [rdi + 1]; ret` (48 8d 47 01 c3) */
+    code[0] = 0x48; code[1] = 0x8d; code[2] = 0x47; code[3] = 0x01; code[4] = 0xc3;
+    kv("unm_q1", sys2(11L, q_raw + 4096L, 4096L));
+    kv("mp_rx_part", sys3(10L, q_raw, 2L * 4096L, 5L));
+    kv("mp_rx_idem", sys3(10L, q_raw, 2L * 4096L, 5L));
+    typedef u64 (*inc_fn)(u64);
+    inc_fn f = (inc_fn)(u64)q_raw;
+    kv("call1", (i64)f(41ULL));
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
+    SyscallProbe {
         name: "vm_mremap",
         expected: Termination::Exited(0),
         body: r#"
@@ -903,6 +983,931 @@ static void probe_main(void) {
 }
 "#,
     },
+    SyscallProbe {
+        name: "madvise_populate_perm",
+        expected: Termination::Exited(0),
+        body: r#"
+static void probe_main(void) {
+    /* __NR_mmap = 9, __NR_madvise = 28; MADV_POPULATE_READ = 22, MADV_POPULATE_WRITE = 23. */
+    i64 p_none = sys6(9L, 0L, 4096L, 0L, 0x22L, -1L, 0L);
+    kv("m_none", (p_none > 0 && (p_none & 0xfffL) == 0) ? 1 : 0);
+    kv("pop_r_none", sys3(28L, p_none, 4096L, 22L));
+    kv("pop_w_none", sys3(28L, p_none, 4096L, 23L));
+
+    i64 p_rw = sys6(9L, 0L, 4096L, 3L, 0x22L, -1L, 0L);
+    kv("m_rw", (p_rw > 0 && (p_rw & 0xfffL) == 0) ? 1 : 0);
+    kv("pop_r_rw", sys3(28L, p_rw, 4096L, 22L));
+    kv("pop_w_rw", sys3(28L, p_rw, 4096L, 23L));
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
+    SyscallProbe {
+        name: "fstat_stdio_layout",
+        expected: Termination::Exited(0),
+        body: r#"
+static u64 stwords[20]; // 144-byte x86-64 `struct stat` + 16-byte canary
+
+static void check_stdio(const char *tag, i64 fd) {
+    stwords[18] = 0x5a5a5a5a5a5a5a5aULL;
+    stwords[19] = 0xa5a5a5a5a5a5a5a5ULL;
+    i64 rc = sys2(5L, fd, (i64)stwords);
+    const u8 *st = (const u8 *)stwords;
+    u64 nlink   = load_le64(st + 16);
+    u32 mode    = load_le32(st + 24);
+    u64 blksize = load_le64(st + 56);
+    u32 ftype   = mode & 0170000U;
+    i64 ok = (rc == 0 &&
+              nlink == 1ULL &&
+              ftype == 0010000U && // S_IFIFO (captured stdout/stderr pipe)
+              blksize == 4096ULL &&
+              stwords[18] == 0x5a5a5a5a5a5a5a5aULL &&
+              stwords[19] == 0xa5a5a5a5a5a5a5a5ULL);
+    kv(tag, ok ? 1 : 0);
+}
+
+static void probe_main(void) {
+    check_stdio("fstat1", 1L);
+    check_stdio("fstat2", 2L);
+    kv("efault_null", sys2(5L, 1L, 0L));
+    kv("efault_hi", sys2(5L, 1L, (i64)0x7ffffffff000ULL));
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
+    SyscallProbe {
+        name: "newfstatat_null_empty_path",
+        expected: Termination::Exited(0),
+        body: r#"
+static u64 stwords[20];
+
+static void probe_main(void) {
+    i64 fd = sys4(257L, -100L, (i64)"nf_null_probe.bin", 0x242L, 0644L);
+    kv("open", fd >= 3 ? 1 : 0);
+    kv("wr", sys3(1L, fd, (i64)"hello-fs5-ok!", 13L));
+
+    stwords[18] = 0x5a5a5a5a5a5a5a5aULL;
+    stwords[19] = 0xa5a5a5a5a5a5a5a5ULL;
+    i64 rc = sys4(262L, fd, 0L, (i64)stwords, 0x1000L);
+    const u8 *st = (const u8 *)stwords;
+    u64 nlink   = load_le64(st + 16);
+    u32 mode    = load_le32(st + 24);
+    u64 size    = load_le64(st + 48);
+    u64 blksize = load_le64(st + 56);
+    kv("null_ok", (rc == 0 && (mode & 0170000U) == 0100000U && nlink == 1ULL &&
+                   size == 13ULL && blksize > 0ULL &&
+                   stwords[18] == 0x5a5a5a5a5a5a5a5aULL &&
+                   stwords[19] == 0xa5a5a5a5a5a5a5a5ULL) ? 1 : 0);
+    kv("null_noflag", sys4(262L, fd, 0L, (i64)stwords, 0L));
+    kv("cls", sys1(3L, fd));
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
+    SyscallProbe {
+        name: "eventfd2_read_basic",
+        expected: Termination::Exited(0),
+        body: r#"
+#define EFD_NONBLOCK  0x00800L
+#define EFD_CLOEXEC   0x80000L
+
+static void probe_main(void) {
+    i64 efd = sys2(290L, 5L, EFD_NONBLOCK | EFD_CLOEXEC);
+    kv("efd", efd >= 3 ? 1 : 0);
+
+    u64 v = 0;
+    kv("r1", sys3(0L, efd, (i64)&v, 8L));
+    kv("v1", (i64)v);
+    kv("r_eagain", sys3(0L, efd, (i64)&v, 8L));
+    kv("r_short", sys3(0L, efd, (i64)&v, 4L));
+    kv("c1", sys1(3L, efd));
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
+    SyscallProbe {
+        name: "eventfd2_write_and_errors",
+        expected: Termination::Exited(0),
+        body: r#"
+#define EFD_NONBLOCK  0x00800L
+#define EFD_CLOEXEC   0x80000L
+
+static void probe_main(void) {
+    i64 efd = sys2(290L, 0L, EFD_NONBLOCK | EFD_CLOEXEC);
+    kv("efd", efd >= 3 ? 1 : 0);
+
+    u64 v = 0;
+    u64 add3 = 3ULL;
+    u64 add5 = 5ULL;
+    u64 max64 = 0xffffffffffffffffULL;
+    kv("w3", sys3(1L, efd, (i64)&add3, 8L));
+    kv("w5", sys3(1L, efd, (i64)&add5, 8L));
+    kv("r2", sys3(0L, efd, (i64)&v, 8L));
+    kv("v2", (i64)v);
+    kv("w_max", sys3(1L, efd, (i64)&max64, 8L));
+    kv("w_short", sys3(1L, efd, (i64)&add3, 4L));
+    kv("c1", sys1(3L, efd));
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
+    SyscallProbe {
+        name: "eventfd2_iov_zero",
+        expected: Termination::Exited(0),
+        body: r#"
+#define EFD_NONBLOCK  0x00800L
+#define EFD_CLOEXEC   0x80000L
+
+struct iovec_t {
+    void *iov_base;
+    u64 iov_len;
+};
+
+static void probe_main(void) {
+    i64 efd = sys2(290L, 0L, EFD_NONBLOCK | EFD_CLOEXEC);
+    kv("efd", efd >= 3 ? 1 : 0);
+
+    struct iovec_t ziov = { (void *)0, 0ULL };
+    kv("rv0", sys3(19L, efd, 0L, 0L));
+    kv("wv0", sys3(20L, efd, 0L, 0L));
+    kv("rv_z1", sys3(19L, efd, (i64)&ziov, 1L));
+    kv("wv_z1", sys3(20L, efd, (i64)&ziov, 1L));
+    kv("c1", sys1(3L, efd));
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
+    SyscallProbe {
+        name: "eventfd2_semaphore_and_bad_flags",
+        expected: Termination::Exited(0),
+        body: r#"
+#define EFD_SEMAPHORE 0x00001L
+#define EFD_NONBLOCK  0x00800L
+#define EFD_CLOEXEC   0x80000L
+
+static void probe_main(void) {
+    kv("bad_fl", sys2(290L, 0L, 0x12345L));
+
+    i64 sfd = sys2(290L, 2L, EFD_SEMAPHORE | EFD_NONBLOCK | EFD_CLOEXEC);
+    kv("sfd", sfd >= 3 ? 1 : 0);
+    u64 v = 0;
+    kv("sr1", sys3(0L, sfd, (i64)&v, 8L));
+    kv("sv1", (i64)v);
+    kv("sr2", sys3(0L, sfd, (i64)&v, 8L));
+    kv("sv2", (i64)v);
+    kv("sr3", sys3(0L, sfd, (i64)&v, 8L));
+    kv("c2", sys1(3L, sfd));
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
+    SyscallProbe {
+        name: "epoll_ctl_add_pwait",
+        expected: Termination::Exited(0),
+        body: r#"
+#define EPOLL_CLOEXEC 0x80000L
+#define EPOLL_CTL_ADD 1L
+#define EPOLLIN       0x00000001U
+
+struct epoll_event_x86 {
+    u32 events;
+    u64 data;
+} __attribute__((packed));
+
+_Static_assert(sizeof(struct epoll_event_x86) == 12, "x86-64 epoll_event must be 12 bytes");
+
+static struct epoll_event_x86 out_ev[4];
+
+static void probe_main(void) {
+    i64 epfd = sys1(291L, EPOLL_CLOEXEC);
+    kv("epfd", epfd >= 3 ? 1 : 0);
+    i64 efd = sys2(290L, 1L, 0x80800L);
+    kv("efd", efd >= 3 ? 1 : 0);
+
+    struct epoll_event_x86 ev;
+    ev.events = EPOLLIN;
+    ev.data = 0x1122334455667788ULL;
+    kv("add", sys4(233L, epfd, EPOLL_CTL_ADD, efd, (i64)&ev));
+
+    kv("pw1", sys6(281L, epfd, (i64)out_ev, 4L, 0L, 0L, 8L));
+    kv("pw1_ev", (i64)out_ev[0].events);
+    kv("pw1_dat", out_ev[0].data == 0x1122334455667788ULL ? 1 : 0);
+    kv("c1", sys1(3L, efd));
+    kv("c2", sys1(3L, epfd));
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
+    SyscallProbe {
+        name: "epoll_ctl_mod_del_pwait",
+        expected: Termination::Exited(0),
+        body: r#"
+#define EPOLL_CLOEXEC 0x80000L
+#define EPOLL_CTL_ADD 1L
+#define EPOLL_CTL_DEL 2L
+#define EPOLL_CTL_MOD 3L
+#define EPOLLIN       0x00000001U
+#define EPOLLOUT      0x00000004U
+
+struct epoll_event_x86 {
+    u32 events;
+    u64 data;
+} __attribute__((packed));
+
+static struct epoll_event_x86 out_ev[4];
+
+static void probe_main(void) {
+    i64 epfd = sys1(291L, EPOLL_CLOEXEC);
+    i64 efd = sys2(290L, 1L, 0x80800L);
+
+    struct epoll_event_x86 ev;
+    ev.events = EPOLLIN;
+    ev.data = 0x1122334455667788ULL;
+    kv("add", sys4(233L, epfd, EPOLL_CTL_ADD, efd, (i64)&ev));
+
+    ev.events = EPOLLIN | EPOLLOUT;
+    ev.data = 0xdeadbeefcafebabeULL;
+    kv("mod", sys4(233L, epfd, EPOLL_CTL_MOD, efd, (i64)&ev));
+    kv("pw2", sys6(281L, epfd, (i64)out_ev, 4L, 0L, 0L, 8L));
+    kv("pw2_ev", (i64)out_ev[0].events);
+    kv("pw2_dat", out_ev[0].data == 0xdeadbeefcafebabeULL ? 1 : 0);
+
+    kv("del1", sys4(233L, epfd, EPOLL_CTL_DEL, efd, 0L));
+    kv("del2", sys4(233L, epfd, EPOLL_CTL_DEL, efd, 0L));
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
+    SyscallProbe {
+        name: "epoll_ctl_add_errors",
+        expected: Termination::Exited(0),
+        body: r#"
+#define EPOLL_CLOEXEC 0x80000L
+#define EPOLL_CTL_ADD 1L
+#define EPOLLIN       0x00000001U
+
+struct epoll_event_x86 {
+    u32 events;
+    u64 data;
+} __attribute__((packed));
+
+static void probe_main(void) {
+    kv("bad_fl", sys1(291L, 0x1234L));
+    i64 epfd = sys1(291L, EPOLL_CLOEXEC);
+    i64 efd = sys2(290L, 1L, 0x80800L);
+
+    struct epoll_event_x86 ev;
+    ev.events = EPOLLIN;
+    ev.data = 0x1122334455667788ULL;
+    kv("add", sys4(233L, epfd, EPOLL_CTL_ADD, efd, (i64)&ev));
+    kv("dup", sys4(233L, epfd, EPOLL_CTL_ADD, efd, (i64)&ev));
+    kv("self", sys4(233L, epfd, EPOLL_CTL_ADD, epfd, (i64)&ev));
+    kv("c1", sys1(3L, efd));
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
+    SyscallProbe {
+        name: "epoll_rw_and_pwait_errors",
+        expected: Termination::Exited(0),
+        body: r#"
+#define EPOLL_CLOEXEC 0x80000L
+
+struct epoll_event_x86 {
+    u32 events;
+    u64 data;
+} __attribute__((packed));
+
+static struct epoll_event_x86 out_ev[4];
+static u64 dummy_buf = 0;
+static u64 sig_mask = 0;
+
+static void probe_main(void) {
+    i64 epfd = sys1(291L, EPOLL_CLOEXEC);
+    kv("epfd", epfd >= 3 ? 1 : 0);
+
+    kv("pwrite_ep", sys4(18L, epfd, (i64)&dummy_buf, 8L, 0L));
+    kv("write_ep", sys3(1L, epfd, (i64)&dummy_buf, 8L));
+    kv("read_ep", sys3(0L, epfd, (i64)&dummy_buf, 8L));
+    kv("pw_max0", sys6(281L, epfd, (i64)out_ev, 0L, 0L, 0L, 8L));
+    kv("pw_sigsz", sys6(281L, epfd, (i64)out_ev, 4L, 0L, (i64)&sig_mask, 4L));
+    kv("c2", sys1(3L, epfd));
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
+    SyscallProbe {
+        name: "prctl_set_vma_anon_name",
+        expected: Termination::Exited(0),
+        body: r#"
+#define PR_SET_VMA           0x53564d41L
+#define PR_SET_VMA_ANON_NAME 0L
+
+static void probe_main(void) {
+    i64 p = sys6(9L, 0L, 4096L, 3L, 0x22L, -1L, 0L);
+    kv("mmap", (p > 0 && (p & 0xfffL) == 0) ? 1 : 0);
+
+    // CONFIG_ANON_VMA_NAME may be enabled (0) or disabled (-EINVAL = -22).
+    i64 rc_ok = sys5(157L, PR_SET_VMA, PR_SET_VMA_ANON_NAME, p, 4096L, (i64)"audit_test");
+    kv("set_ok", (rc_ok == 0 || rc_ok == -22) ? 1 : 0);
+    i64 rc_clr = sys5(157L, PR_SET_VMA, PR_SET_VMA_ANON_NAME, p, 4096L, 0L);
+    kv("clr_ok", (rc_clr == 0 || rc_clr == -22) ? 1 : 0);
+    kv("yield", sys0(24L));
+    kv("unmap", sys2(11L, p, 4096L));
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
+    SyscallProbe {
+        name: "prctl_set_vma_anon_name_errors",
+        expected: Termination::Exited(0),
+        body: r#"
+#define PR_SET_VMA           0x53564d41L
+#define PR_SET_VMA_ANON_NAME 0L
+
+static void probe_main(void) {
+    i64 p = sys6(9L, 0L, 4096L, 3L, 0x22L, -1L, 0L);
+    kv("mmap", (p > 0 && (p & 0xfffL) == 0) ? 1 : 0);
+
+    kv("bad_nl", sys5(157L, PR_SET_VMA, PR_SET_VMA_ANON_NAME, p, 4096L, (i64)"bad\nname"));
+    kv("bad_br", sys5(157L, PR_SET_VMA, PR_SET_VMA_ANON_NAME, p, 4096L, (i64)"bad[name]"));
+    kv("bad_sub", sys5(157L, PR_SET_VMA, 1L, p, 4096L, (i64)"audit_test"));
+    kv("unalign", sys5(157L, PR_SET_VMA, PR_SET_VMA_ANON_NAME, p + 1L, 4096L, (i64)"audit_test"));
+    kv("unmap", sys2(11L, p, 4096L));
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
+    SyscallProbe {
+        name: "mmap_fixed_noreplace",
+        expected: Termination::Exited(0),
+        body: r#"
+#define MAP_PRIV_ANON       0x000022L
+#define MAP_FIXED_NOREPLACE 0x100000L
+
+static void probe_main(void) {
+    i64 p = sys6(9L, 0L, 8192L, 3L, MAP_PRIV_ANON, -1L, 0L);
+    kv("mmap", (p > 0 && (p & 0xfffL) == 0) ? 1 : 0);
+    // Free second page so p + 4096 is guaranteed unmapped on both Linux and Lean.
+    kv("unmap2", sys2(11L, p + 4096L, 4096L));
+    kv("norep_exist", sys6(9L, p, 4096L, 3L, MAP_PRIV_ANON | MAP_FIXED_NOREPLACE, -1L, 0L));
+    i64 p2 = sys6(9L, p + 4096L, 4096L, 3L, MAP_PRIV_ANON | MAP_FIXED_NOREPLACE, -1L, 0L);
+    kv("norep_ok", p2 == p + 4096L ? 1 : 0);
+    kv("unm1", sys2(11L, p, 8192L));
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
+    SyscallProbe {
+        name: "mmap_prot_read",
+        expected: Termination::Exited(0),
+        body: r#"
+#define MAP_PRIV_ANON 0x000022L
+
+static void probe_main(void) {
+    i64 p = sys6(9L, 0L, 4096L, 3L, MAP_PRIV_ANON, -1L, 0L);
+    kv("mmap", (p > 0 && (p & 0xfffL) == 0) ? 1 : 0);
+
+    i64 pro = sys6(9L, 0L, 4096L, 1L, MAP_PRIV_ANON, -1L, 0L);
+    kv("mmap_ro", (pro > 0 && (pro & 0xfffL) == 0) ? 1 : 0);
+    volatile const u8 *ro = (volatile const u8 *)(u64)pro;
+    kv("ro_zero", ro[0] == 0 ? 1 : 0);
+
+    volatile u8 *buf = (volatile u8 *)(u64)p;
+    buf[0] = 0x33;
+    /* One-way freeze RW -> RO; frozen Perm.ro pages are intentionally not munmap'd here. */
+    kv("mp_ro", sys3(10L, p, 4096L, 1L));
+    kv("ro_val", buf[0] == 0x33 ? 1 : 0);
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
+    SyscallProbe {
+        name: "madvise_dontneed_and_free",
+        expected: Termination::Exited(0),
+        body: r#"
+#define MAP_PRIV_ANON 0x000022L
+
+static void probe_main(void) {
+    i64 p = sys6(9L, 0L, 4096L, 3L, MAP_PRIV_ANON, -1L, 0L);
+    kv("mmap", (p > 0 && (p & 0xfffL) == 0) ? 1 : 0);
+
+    volatile u8 *buf = (volatile u8 *)(u64)p;
+    buf[0] = 0x5a;
+    kv("madv_dn", sys3(28L, p, 4096L, 4L));
+    kv("dn_zero", buf[0] == 0 ? 1 : 0);
+
+    buf[0] = 0x7b;
+    kv("madv_dnl", sys3(28L, p, 4096L, 24L));
+    kv("dnl_zero", buf[0] == 0 ? 1 : 0);
+
+    kv("madv_free", sys3(28L, p, 4096L, 8L));
+    kv("unm", sys2(11L, p, 4096L));
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
+    SyscallProbe {
+        name: "madvise_ksm_and_invalid",
+        expected: Termination::Exited(0),
+        body: r#"
+#define MAP_PRIV_ANON 0x000022L
+
+static void probe_main(void) {
+    i64 p = sys6(9L, 0L, 4096L, 3L, MAP_PRIV_ANON, -1L, 0L);
+    kv("mmap", (p > 0 && (p & 0xfffL) == 0) ? 1 : 0);
+
+    volatile u8 *buf = (volatile u8 *)(u64)p;
+    buf[0] = 0x33;
+    kv("madv_norm", sys3(28L, p, 4096L, 0L));
+    kv("madv_wipe", sys3(28L, p, 4096L, 18L));
+    i64 rc_mrg = sys3(28L, p, 4096L, 12L);
+    kv("madv_mrg", (rc_mrg == 0 || rc_mrg == -22 || rc_mrg == -11) ? 1 : 0);
+    kv("madv_bad", sys3(28L, p, 4096L, 999L));
+    kv("val_ok", buf[0] == 0x33 ? 1 : 0);
+    kv("unm", sys2(11L, p, 4096L));
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
+    SyscallProbe {
+        name: "fs_mkdirat_openat2_errors",
+        expected: Termination::Exited(0),
+        body: r#"
+#define X86_O_RDONLY 0x00000L
+#define X86_O_RDWR   0x00002L
+#define X86_O_CREAT  0x00040L
+#define X86_O_TRUNC  0x00200L
+
+struct open_how_t {
+    u64 flags;
+    u64 mode;
+    u64 resolve;
+};
+
+static void probe_main(void) {
+    kv("mkdir", sys3(258L, -100L, (i64)"extdir", 0755L));
+    kv("mkdir_dup", sys3(258L, -100L, (i64)"extdir", 0755L));
+
+    struct open_how_t how_ok = { (u64)(X86_O_CREAT | X86_O_RDWR | X86_O_TRUNC), 0644ULL, 0ULL };
+    struct open_how_t how_bad = { (u64)X86_O_RDONLY, 0644ULL, 0ULL };
+    kv("oa2_sm", sys4(437L, -100L, (i64)"extdir/f1.bin", (i64)&how_ok, 16L));
+    kv("oa2_big", sys4(437L, -100L, (i64)"extdir/f1.bin", (i64)&how_ok, 8192L));
+    kv("oa2_mode", sys4(437L, -100L, (i64)"extdir/f1.bin", (i64)&how_bad, 24L));
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
+    SyscallProbe {
+        name: "fs_openat2_pread_pwrite",
+        expected: Termination::Exited(0),
+        body: r#"
+#define X86_O_RDWR  0x00002L
+#define X86_O_CREAT 0x00040L
+#define X86_O_TRUNC 0x00200L
+
+struct open_how_t {
+    u64 flags;
+    u64 mode;
+    u64 resolve;
+};
+
+static u8 rbuf[32];
+
+static void probe_main(void) {
+    kv("mkdir", sys3(258L, -100L, (i64)"extdir", 0755L));
+    struct open_how_t how_ok = { (u64)(X86_O_CREAT | X86_O_RDWR | X86_O_TRUNC), 0644ULL, 0ULL };
+    i64 fd = sys4(437L, -100L, (i64)"extdir/f1.bin", (i64)&how_ok, 24L);
+    kv("oa2_ok", fd >= 3 ? 1 : 0);
+
+    kv("pw", sys4(18L, fd, (i64)"ABCDEFGH", 8L, 4L));
+    i64 pr = sys4(17L, fd, (i64)rbuf, 12L, 0L);
+    kv("pr", pr);
+    int pr_ok = (pr == 12 && rbuf[0] == 0 && rbuf[3] == 0 && rbuf[4] == 'A' && rbuf[11] == 'H');
+    kv("pr_ok", pr_ok);
+    kv("cls", sys1(3L, fd));
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
+    SyscallProbe {
+        name: "fs_fallocate_ftruncate_fsync",
+        expected: Termination::Exited(0),
+        body: r#"
+#define X86_O_RDWR  0x00002L
+#define X86_O_CREAT 0x00040L
+#define X86_O_TRUNC 0x00200L
+
+static void probe_main(void) {
+    i64 fd = sys4(257L, -100L, (i64)"f1.bin", X86_O_CREAT | X86_O_RDWR | X86_O_TRUNC, 0644L);
+    kv("open", fd >= 3 ? 1 : 0);
+    kv("fal_neg", sys4(285L, fd, 0L, -1L, 16L));
+    kv("fal_len0", sys4(285L, fd, 0L, 0L, 0L));
+    kv("fal_ok", sys4(285L, fd, 0L, 0L, 64L));
+    kv("ftrunc", sys2(77L, fd, 20L));
+    kv("fsync", sys1(74L, fd));
+    kv("cls", sys1(3L, fd));
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
+    SyscallProbe {
+        name: "fs_fchmod_statx",
+        expected: Termination::Exited(0),
+        body: r#"
+#define X86_O_RDWR  0x00002L
+#define X86_O_CREAT 0x00040L
+#define X86_O_TRUNC 0x00200L
+
+static u8 stx_buf[256];
+
+static void probe_main(void) {
+    i64 fd = sys4(257L, -100L, (i64)"f1.bin", X86_O_CREAT | X86_O_RDWR | X86_O_TRUNC, 0644L);
+    kv("open", fd >= 3 ? 1 : 0);
+    kv("ftrunc", sys2(77L, fd, 20L));
+    kv("fchmod", sys2(91L, fd, 0600L));
+    kv("fchmodat", sys3(268L, -100L, (i64)"f1.bin", 0640L));
+    kv("cls1", sys1(3L, fd));
+
+    kv("stx_res", sys5(332L, -100L, (i64)"f1.bin", 0L, (i64)0x80000000UL, (i64)stx_buf));
+    kv("stx_ok", sys5(332L, -100L, (i64)"f1.bin", 0L, 0x7ffL, (i64)stx_buf));
+    u16 stx_mode = load_le16(stx_buf + 28);
+    u64 stx_size = load_le64(stx_buf + 40);
+    kv("stx_chk", ((stx_mode & 0170000U) == 0100000U && (stx_mode & 07777U) == 0640U &&
+                   stx_size == 20ULL) ? 1 : 0);
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
+    SyscallProbe {
+        name: "fs_symlinkat_readlinkat",
+        expected: Termination::Exited(0),
+        body: r#"
+#define X86_O_RDWR  0x00002L
+#define X86_O_CREAT 0x00040L
+
+static char lbuf[32];
+
+static void probe_main(void) {
+    i64 fd1 = sys4(257L, -100L, (i64)"f1.bin", X86_O_CREAT | X86_O_RDWR, 0644L);
+    kv("cls1", sys1(3L, fd1));
+
+    kv("sym", sys3(266L, (i64)"f1.bin", -100L, (i64)"lnk"));
+    i64 rl = sys4(267L, -100L, (i64)"lnk", (i64)lbuf, 32L);
+    kv("rl", rl);
+    kv("rl_eq", (rl == 6 && lbuf[0] == 'f' && lbuf[1] == '1' && lbuf[5] == 'n') ? 1 : 0);
+    kv("ul_lnk", sys3(263L, -100L, (i64)"lnk", 0L));
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
+    SyscallProbe {
+        name: "fs_renameat_renameat2",
+        expected: Termination::Exited(0),
+        body: r#"
+#define X86_O_RDWR       0x00002L
+#define X86_O_CREAT      0x00040L
+#define RENAME_NOREPLACE 1L
+#define RENAME_EXCHANGE  2L
+
+static void probe_main(void) {
+    i64 fd1 = sys4(257L, -100L, (i64)"f1.bin", X86_O_CREAT | X86_O_RDWR, 0644L);
+    kv("cls1", sys1(3L, fd1));
+    kv("ren1", sys4(264L, -100L, (i64)"f1.bin", -100L, (i64)"f2.bin"));
+    i64 fd3 = sys4(257L, -100L, (i64)"f3.bin", X86_O_CREAT | X86_O_RDWR, 0644L);
+    kv("cls3", sys1(3L, fd3));
+    kv("ren2_ex", sys5(316L, -100L, (i64)"f2.bin", -100L, (i64)"f3.bin", RENAME_NOREPLACE));
+    kv("ren2_bad", sys5(316L, -100L, (i64)"f2.bin", -100L, (i64)"f3.bin",
+                        RENAME_NOREPLACE | RENAME_EXCHANGE));
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
+    SyscallProbe {
+        name: "fs_getdents64",
+        expected: Termination::Exited(0),
+        body: r#"
+#define X86_O_RDONLY    0x00000L
+#define X86_O_RDWR      0x00002L
+#define X86_O_CREAT     0x00040L
+#define X86_O_DIRECTORY 0x10000L
+
+static u8 dbuf[1024];
+
+static int str_eq(const char *a, const char *b) {
+    while (*a && *b) {
+        if (*a != *b) return 0;
+        a++; b++;
+    }
+    return *a == *b;
+}
+
+static void probe_main(void) {
+    kv("mkdir", sys3(258L, -100L, (i64)"extdir", 0755L));
+    i64 fd1 = sys4(257L, -100L, (i64)"extdir/f2.bin", X86_O_CREAT | X86_O_RDWR, 0644L);
+    kv("cls1", sys1(3L, fd1));
+    kv("sym", sys3(266L, (i64)"f2.bin", -100L, (i64)"extdir/lnk"));
+
+    i64 dfd = sys4(257L, -100L, (i64)"extdir", X86_O_RDONLY | X86_O_DIRECTORY, 0L);
+    int seen_mask = 0;
+    int total_ents = 0;
+    for (;;) {
+        i64 n = sys3(217L, dfd, (i64)dbuf, (i64)sizeof(dbuf));
+        if (n <= 0) break;
+        i64 off = 0;
+        while (off < n) {
+            u16 reclen = load_le16(dbuf + off + 16);
+            u8 dtype = dbuf[off + 18];
+            const char *name = (const char *)(dbuf + off + 19);
+            if (str_eq(name, ".") && dtype == 4) seen_mask |= 1;
+            else if (str_eq(name, "..") && dtype == 4) seen_mask |= 2;
+            else if (str_eq(name, "f2.bin") && dtype == 8) seen_mask |= 4;
+            else if (str_eq(name, "lnk") && dtype == 10) seen_mask |= 8;
+            total_ents++;
+            off += reclen;
+        }
+    }
+    kv("dents", (seen_mask == 15 && total_ents == 4) ? 1 : 0);
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
+    SyscallProbe {
+        name: "fs_fchdir",
+        expected: Termination::Exited(0),
+        body: r#"
+#define X86_O_RDONLY    0x00000L
+#define X86_O_DIRECTORY 0x10000L
+
+static u8 stx_buf[256];
+
+static void probe_main(void) {
+    kv("mkdir", sys3(258L, -100L, (i64)"extdir", 0755L));
+    kv("mksub", sys3(258L, -100L, (i64)"extdir/sub", 0755L));
+
+    i64 orig_dfd = sys4(257L, -100L, (i64)".", X86_O_RDONLY | X86_O_DIRECTORY, 0L);
+    i64 dfd = sys4(257L, -100L, (i64)"extdir", X86_O_RDONLY | X86_O_DIRECTORY, 0L);
+
+    kv("fch1", sys1(81L, dfd));
+    kv("stx_sub", sys5(332L, -100L, (i64)"sub", 0L, 0x7ffL, (i64)stx_buf));
+    kv("fch2", sys1(81L, orig_dfd));
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
+    SyscallProbe {
+        name: "fs_utimensat_and_umask",
+        expected: Termination::Exited(0),
+        body: r#"
+#define X86_O_RDWR  0x00002L
+#define X86_O_CREAT 0x00040L
+#define UTIME_OMIT  0x3ffffffeL
+
+struct timespec_t {
+    i64 tv_sec;
+    i64 tv_nsec;
+};
+
+static void probe_main(void) {
+    i64 fd = sys4(257L, -100L, (i64)"f1.bin", X86_O_CREAT | X86_O_RDWR, 0644L);
+    kv("cls", sys1(3L, fd));
+
+    struct timespec_t ts_omit[2] = { { 0, UTIME_OMIT }, { 0, UTIME_OMIT } };
+    struct timespec_t ts_bad[2] = { { 0, 1000000000L }, { 0, 0 } };
+    kv("ut_omit", sys4(280L, -100L, (i64)"no_such_utime", (i64)ts_omit, 0L));
+    kv("ut_bad", sys4(280L, -100L, (i64)"f1.bin", (i64)ts_bad, 0L));
+
+    i64 u0 = sys1(95L, 0077L);
+    kv("um0", (u0 >= 0 && (u0 & ~0777L) == 0) ? 1 : 0);
+    kv("um1", sys1(95L, 0022L));
+    kv("um2", sys1(95L, 0022L));
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
+    SyscallProbe {
+        name: "fs_unlinkat_rmdir",
+        expected: Termination::Exited(0),
+        body: r#"
+#define X86_O_RDWR   0x00002L
+#define X86_O_CREAT  0x00040L
+#define AT_REMOVEDIR 0x00200L
+
+static void probe_main(void) {
+    kv("mkdir", sys3(258L, -100L, (i64)"extdir", 0755L));
+    i64 fd = sys4(257L, -100L, (i64)"extdir/f2.bin", X86_O_CREAT | X86_O_RDWR, 0644L);
+    kv("cls", sys1(3L, fd));
+
+    kv("rmdir_ne", sys3(263L, -100L, (i64)"extdir", AT_REMOVEDIR));
+    kv("ul1", sys3(263L, -100L, (i64)"extdir/f2.bin", 0L));
+    kv("rmdir_ok", sys3(263L, -100L, (i64)"extdir", AT_REMOVEDIR));
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
+    SyscallProbe {
+        name: "net_socket_shutdown_recvfrom",
+        expected: Termination::Exited(0),
+        body: r#"
+#define AF_INET     2L
+#define SOCK_STREAM 1L
+#define SHUT_RD     0L
+
+static u8 rbuf[16];
+
+static void probe_main(void) {
+    i64 s = sys3(41L, AF_INET, SOCK_STREAM, 0L);
+    kv("sock", s >= 3 ? 1 : 0);
+    kv("recv_pre", sys6(45L, s, (i64)rbuf, 16L, 0L, 0L, 0L));
+    kv("shut_rd", sys2(48L, s, SHUT_RD));
+    kv("recv_post", sys6(45L, s, (i64)rbuf, 16L, 0L, 0L, 0L));
+    kv("shut_bad", sys2(48L, s, 99L));
+    kv("cls", sys1(3L, s));
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
+    SyscallProbe {
+        name: "net_socket_create_errors",
+        expected: Termination::Exited(0),
+        body: r#"
+#define AF_INET     2L
+#define SOCK_STREAM 1L
+
+static void probe_main(void) {
+    kv("bad_type", sys3(41L, AF_INET, 0x1000000L | SOCK_STREAM, 0L));
+    kv("bad_af", sys3(41L, 99L, SOCK_STREAM, 0L));
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
+    SyscallProbe {
+        name: "net_socket_sockopts",
+        expected: Termination::Exited(0),
+        body: r#"
+#define AF_INET     2L
+#define SOCK_STREAM 1L
+#define SOL_SOCKET  1L
+#define SO_ERROR    4L
+#define SO_SNDBUF   7L
+#define SO_LINGER   13L
+
+static void probe_main(void) {
+    i64 s = sys3(41L, AF_INET, SOCK_STREAM, 0L);
+    kv("sock", s >= 3 ? 1 : 0);
+
+    i32 sndbuf = 65536;
+    kv("ss_ok", sys5(54L, s, SOL_SOCKET, SO_SNDBUF, (i64)&sndbuf, 4L));
+    kv("ss_neg", sys5(54L, s, SOL_SOCKET, SO_SNDBUF, (i64)&sndbuf, -1L));
+    i32 linger_pair[2] = { 0, 0 };
+    kv("ss_lng", sys5(54L, s, SOL_SOCKET, SO_LINGER, (i64)linger_pair, 8L));
+    kv("ss_lng_sm", sys5(54L, s, SOL_SOCKET, SO_LINGER, (i64)linger_pair, 4L));
+
+    i32 err = -1;
+    i32 elen = 4;
+    kv("gs_ok", sys5(55L, s, SOL_SOCKET, SO_ERROR, (i64)&err, (i64)&elen));
+    kv("gs_val", (err == 0 && elen == 4) ? 1 : 0);
+    kv("cls", sys1(3L, s));
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
+    SyscallProbe {
+        name: "clock_gettime_valid_and_efault",
+        expected: Termination::Exited(0),
+        body: r#"
+struct timespec_t {
+    i64 tv_sec;
+    i64 tv_nsec;
+};
+
+static void probe_main(void) {
+    struct timespec_t ts = { -1, -1 };
+    kv("clk0", sys2(228L, 0L, (i64)&ts));
+    kv("clk0_ok", (ts.tv_sec >= 0 && ts.tv_nsec >= 0 && ts.tv_nsec < 1000000000L) ? 1 : 0);
+
+    ts.tv_sec = -1;
+    ts.tv_nsec = -1;
+    kv("clk1", sys2(228L, 1L, (i64)&ts));
+    kv("clk1_ok", (ts.tv_sec >= 0 && ts.tv_nsec >= 0 && ts.tv_nsec < 1000000000L) ? 1 : 0);
+
+    ts.tv_sec = -1;
+    ts.tv_nsec = -1;
+    kv("clk7", sys2(228L, 7L, (i64)&ts));
+    kv("clk7_ok", (ts.tv_sec >= 0 && ts.tv_nsec >= 0 && ts.tv_nsec < 1000000000L) ? 1 : 0);
+
+    kv("clk_efault", sys2(228L, 1L, 0L));
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
+    SyscallProbe {
+        name: "getrandom_basic_and_errors",
+        expected: Termination::Exited(0),
+        body: r#"
+static u8 rnd_buf[16];
+
+static void probe_main(void) {
+    kv("gr16", sys3(318L, (i64)rnd_buf, 16L, 0L));
+    kv("gr0", sys3(318L, (i64)rnd_buf, 0L, 0L));
+    kv("gr_bad", sys3(318L, (i64)rnd_buf, 16L, 0xffL));
+    kv("gr_both", sys3(318L, (i64)rnd_buf, 16L, 6L));
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
+    SyscallProbe {
+        name: "sched_affinity_and_ids",
+        expected: Termination::Exited(0),
+        body: r#"
+static u64 cpu_mask[32]; // 256 bytes = up to 2048 CPUs
+
+static void probe_main(void) {
+    i64 aff = sys3(204L, 0L, (i64)sizeof(cpu_mask), (i64)cpu_mask);
+    int any_bit = 0;
+    if (aff > 0 && aff <= (i64)sizeof(cpu_mask)) {
+        for (i64 i = 0; i < aff / 8; i++) {
+            if (cpu_mask[i] != 0ULL) any_bit = 1;
+        }
+    }
+    kv("aff_ok", (aff > 0 && aff <= (i64)sizeof(cpu_mask) && (aff % 8) == 0 && any_bit) ? 1 : 0);
+    kv("aff_badlen", sys3(204L, 0L, 7L, (i64)cpu_mask));
+    kv("aff_esrch", sys3(204L, -1L, (i64)sizeof(cpu_mask), (i64)cpu_mask));
+
+    i64 pid = sys0(39L);
+    i64 tid = sys0(186L);
+    i64 tid2 = sys1(218L, 0L);
+    kv("ids", (pid > 0 && tid > 0 && pid == tid && tid2 == tid) ? 1 : 0);
+
+    flush_out();
+    sys_exit(0);
+}
+"#,
+    },
 ];
 
 /// Discover a host x86-64 C compiler (`gcc`, falling back to `clang` + `lld`) able to emit
@@ -940,6 +1945,8 @@ fn compile_probe(cc: &Path, is_clang: bool, c_path: &Path, elf_path: &Path) -> R
         "-static",
         "-no-pie",
         "-fno-stack-protector",
+        "-Wall",
+        "-Werror",
     ]);
     if is_clang {
         cmd.args(["-target", "x86_64-unknown-linux-gnu", "-fuse-ld=lld"]);
@@ -964,7 +1971,9 @@ fn compile_probe(cc: &Path, is_clang: bool, c_path: &Path, elf_path: &Path) -> R
 fn parse_lean_termination(raw: &str) -> Termination {
     for line in raw.lines() {
         if let Some(rest) = line.strip_prefix("status: ") {
-            if let Some(inner) = rest.strip_prefix("exited(").and_then(|s| s.strip_suffix(')'))
+            if let Some(inner) = rest
+                .strip_prefix("exited(")
+                .and_then(|s| s.strip_suffix(')'))
                 && let Ok(code) = inner.parse::<i32>()
             {
                 return Termination::Exited(code);
@@ -1012,11 +2021,160 @@ fn host_kernel_at_least(req_major: u32, req_minor: u32) -> bool {
 }
 
 fn probe_supported_on_host(probe_name: &str) -> bool {
-    if probe_name == "openat_creat_odir" {
-        host_kernel_at_least(6, 4)
-    } else {
-        true
+    match probe_name {
+        "openat_creat_odir" => host_kernel_at_least(6, 4),
+        // `MADV_POPULATE_READ` / `MADV_POPULATE_WRITE` landed in Linux 5.14 (absent on gVisor 4.4.0).
+        "madvise_populate_perm" => host_kernel_at_least(5, 14),
+        // `vfs_fstatat` `filename_maybe_null` (`newfstatat(fd, NULL, ..., AT_EMPTY_PATH)`) landed in Linux 6.11.
+        "newfstatat_null_empty_path" => host_kernel_at_least(6, 11),
+        // `PR_SET_VMA_ANON_NAME` landed in Linux 5.17.
+        "prctl_set_vma_anon_name" | "prctl_set_vma_anon_name_errors" => host_kernel_at_least(5, 17),
+        // `MAP_FIXED_NOREPLACE` landed in Linux 4.17.
+        "mmap_fixed_noreplace" => host_kernel_at_least(4, 17),
+        // `MADV_DONTNEED_LOCKED` landed in Linux 5.18.
+        "madvise_dontneed_and_free" => host_kernel_at_least(5, 18),
+        // `openat2` landed in Linux 5.6.
+        "fs_mkdirat_openat2_errors" | "fs_openat2_pread_pwrite" => host_kernel_at_least(5, 6),
+        // `statx` landed in Linux 4.11.
+        "fs_fchmod_statx" | "fs_fchdir" => host_kernel_at_least(4, 11),
+        _ => true,
     }
+}
+
+fn expected_native_stdout(probe_name: &str) -> Option<&'static str> {
+    match probe_name {
+        "fstat_stdio_layout" => Some("fstat1=1\nfstat2=1\nefault_null=-14\nefault_hi=-14\n"),
+        "newfstatat_null_empty_path" => Some("open=1\nwr=13\nnull_ok=1\nnull_noflag=-14\ncls=0\n"),
+        "eventfd2_read_basic" => Some("efd=1\nr1=8\nv1=5\nr_eagain=-11\nr_short=-22\nc1=0\n"),
+        "eventfd2_write_and_errors" => {
+            Some("efd=1\nw3=8\nw5=8\nr2=8\nv2=8\nw_max=-22\nw_short=-22\nc1=0\n")
+        }
+        "eventfd2_iov_zero" => Some("efd=1\nrv0=0\nwv0=0\nrv_z1=0\nwv_z1=0\nc1=0\n"),
+        "eventfd2_semaphore_and_bad_flags" => {
+            Some("bad_fl=-22\nsfd=1\nsr1=8\nsv1=1\nsr2=8\nsv2=1\nsr3=-11\nc2=0\n")
+        }
+        "epoll_ctl_add_pwait" => {
+            Some("epfd=1\nefd=1\nadd=0\npw1=1\npw1_ev=1\npw1_dat=1\nc1=0\nc2=0\n")
+        }
+        "epoll_ctl_mod_del_pwait" => {
+            Some("add=0\nmod=0\npw2=1\npw2_ev=5\npw2_dat=1\ndel1=0\ndel2=-2\n")
+        }
+        "epoll_ctl_add_errors" => Some("bad_fl=-22\nadd=0\ndup=-17\nself=-22\nc1=0\n"),
+        "epoll_rw_and_pwait_errors" => {
+            Some("epfd=1\npwrite_ep=-29\nwrite_ep=-22\nread_ep=-22\npw_max0=-22\npw_sigsz=-22\nc2=0\n")
+        }
+        "prctl_set_vma_anon_name" => Some("mmap=1\nset_ok=1\nclr_ok=1\nyield=0\nunmap=0\n"),
+        "prctl_set_vma_anon_name_errors" => {
+            Some("mmap=1\nbad_nl=-22\nbad_br=-22\nbad_sub=-22\nunalign=-22\nunmap=0\n")
+        }
+        "mmap_fixed_noreplace" => {
+            Some("mmap=1\nunmap2=0\nnorep_exist=-17\nnorep_ok=1\nunm1=0\n")
+        }
+        "mmap_prot_read" => Some("mmap=1\nmmap_ro=1\nro_zero=1\nmp_ro=0\nro_val=1\n"),
+        "vm_mprotect_partial_rw_hole" => Some(concat!(
+            "mmap4=1\nunm2=0\nmp_rw_part=-12\nrw_ok=1\n",
+            "mmap_h=1\nunm_h0=0\nmp_hole_none=-12\nafter_hole_r=1\nmp_hole_ro=-12\nafter_hole_w=1\n"
+        )),
+        "vm_mprotect_partial_ro" => {
+            Some("mmap_r=1\nunm_r1=0\nmp_ro_part=-12\nro_val=1\nmp_ro_idem=-12\n")
+        }
+        "vm_mprotect_partial_rx" => {
+            Some("mmap2=1\nunm_q1=0\nmp_rx_part=-12\nmp_rx_idem=-12\ncall1=42\n")
+        }
+        "madvise_dontneed_and_free" => {
+            Some("mmap=1\nmadv_dn=0\ndn_zero=1\nmadv_dnl=0\ndnl_zero=1\nmadv_free=0\nunm=0\n")
+        }
+        "madvise_ksm_and_invalid" => Some(
+            "mmap=1\nmadv_norm=0\nmadv_wipe=0\nmadv_mrg=1\nmadv_bad=-22\nval_ok=1\nunm=0\n",
+        ),
+        "fs_mkdirat_openat2_errors" => {
+            Some("mkdir=0\nmkdir_dup=-17\noa2_sm=-22\noa2_big=-7\noa2_mode=-22\n")
+        }
+        "fs_openat2_pread_pwrite" => Some("mkdir=0\noa2_ok=1\npw=8\npr=12\npr_ok=1\ncls=0\n"),
+        "fs_fallocate_ftruncate_fsync" => {
+            Some("open=1\nfal_neg=-22\nfal_len0=-22\nfal_ok=0\nftrunc=0\nfsync=0\ncls=0\n")
+        }
+        "fs_fchmod_statx" => Some(concat!(
+            "open=1\nftrunc=0\nfchmod=0\nfchmodat=0\ncls1=0\n",
+            "stx_res=-22\nstx_ok=0\nstx_chk=1\n"
+        )),
+        "fs_symlinkat_readlinkat" => Some("cls1=0\nsym=0\nrl=6\nrl_eq=1\nul_lnk=0\n"),
+        "fs_renameat_renameat2" => Some("cls1=0\nren1=0\ncls3=0\nren2_ex=-17\nren2_bad=-22\n"),
+        "fs_getdents64" => Some("mkdir=0\ncls1=0\nsym=0\ndents=1\n"),
+        "fs_fchdir" => Some("mkdir=0\nmksub=0\nfch1=0\nstx_sub=0\nfch2=0\n"),
+        "fs_utimensat_and_umask" => Some("cls=0\nut_omit=0\nut_bad=-22\num0=1\num1=63\num2=18\n"),
+        "fs_unlinkat_rmdir" => Some("mkdir=0\ncls=0\nrmdir_ne=-39\nul1=0\nrmdir_ok=0\n"),
+        "net_socket_shutdown_recvfrom" => {
+            Some("sock=1\nrecv_pre=-107\nshut_rd=-107\nrecv_post=0\nshut_bad=-22\ncls=0\n")
+        }
+        "net_socket_create_errors" => Some("bad_type=-22\nbad_af=-97\n"),
+        "net_socket_sockopts" => {
+            Some("sock=1\nss_ok=0\nss_neg=-22\nss_lng=0\nss_lng_sm=-22\ngs_ok=0\ngs_val=1\ncls=0\n")
+        }
+        "clock_gettime_valid_and_efault" => {
+            Some("clk0=0\nclk0_ok=1\nclk1=0\nclk1_ok=1\nclk7=0\nclk7_ok=1\nclk_efault=-14\n")
+        }
+        "getrandom_basic_and_errors" => Some("gr16=16\ngr0=0\ngr_bad=-22\ngr_both=-22\n"),
+        "sched_affinity_and_ids" => Some("aff_ok=1\naff_badlen=-22\naff_esrch=-3\nids=1\n"),
+        _ => None,
+    }
+}
+
+/// Compile and execute native Linux x86-64 `SyscallDiff` probes without invoking `x86_diff_eval`,
+/// verifying clean `-Wall -Werror` compilation, expected termination status, exact expected
+/// `stdout` (where specified), and empty `stderr`.
+pub fn run_x86_syscall_probes_native_only(filter: Option<&str>) -> Result<X86SyscallDiffResult> {
+    let (cc, is_clang) = discover_x86_cc()?;
+    let tmp = tempfile::tempdir().context("create tempdir for native x86 SyscallDiff")?;
+
+    let mut res = X86SyscallDiffResult::default();
+    for probe in SYSCALL_PROBES {
+        if let Some(flt) = filter
+            && !probe.name.contains(flt)
+        {
+            continue;
+        }
+        if !probe_supported_on_host(probe.name) {
+            continue;
+        }
+        res.cases_run += 1;
+
+        let c_path = tmp.path().join(format!("{}.c", probe.name));
+        let elf_path = tmp.path().join(format!("{}.elf", probe.name));
+        let native_cwd = tmp.path().join(format!("cwd_{}", probe.name));
+        fs::create_dir_all(&native_cwd)?;
+        fs::write(&c_path, format!("{PROBE_PRELUDE}\n{}", probe.body))?;
+        compile_probe(&cc, is_clang, &c_path, &elf_path)?;
+
+        let nat_out = Command::new(&elf_path)
+            .current_dir(&native_cwd)
+            .output()
+            .with_context(|| format!("run native x86 SyscallDiff probe {}", probe.name))?;
+        let nat_term = native_termination(nat_out.status);
+        let nat_stdout = String::from_utf8_lossy(&nat_out.stdout).to_string();
+        let nat_stderr = String::from_utf8_lossy(&nat_out.stderr).to_string();
+        let stdout_ok = match expected_native_stdout(probe.name) {
+            Some(exp) => nat_stdout == exp,
+            None => !nat_stdout.is_empty(),
+        };
+
+        if nat_term == probe.expected && nat_stderr.is_empty() && stdout_ok {
+            res.passed += 1;
+        } else {
+            res.failures.push(format!(
+                "native_syscall_probe[{}]: expected={} native={}\n  \
+                 expected_stdout={:?}\n  \
+                 native_stdout  ={nat_stdout:?}\n  \
+                 native_stderr  ={nat_stderr:?}",
+                probe.name,
+                probe.expected,
+                nat_term,
+                expected_native_stdout(probe.name)
+            ));
+        }
+    }
+
+    Ok(res)
 }
 
 pub fn run_x86_syscall_diff_suite(
@@ -1024,6 +2182,15 @@ pub fn run_x86_syscall_diff_suite(
     x86_diff_eval_override: Option<&Path>,
     filter: Option<&str>,
 ) -> Result<X86SyscallDiffResult> {
+    crate::host_assumptions::enforce_host_assumptions_once(
+        crate::host_assumptions::TargetArch::X86_64,
+    )?;
+    let host_cpu_json = crate::host_assumptions::detect_native_x86_cpu_profile()
+        .ok()
+        .map(|p| {
+            eprintln!("[cpu-profile] x86-64 host detected: {}", p.summary());
+            p.to_lean_json().to_string()
+        });
     let bin = ensure_x86_diff_eval_bin(repo_root, x86_diff_eval_override)?;
     let (cc, is_clang) = discover_x86_cc()?;
     let tmp = tempfile::tempdir().context("create tempdir for x86 SyscallDiff")?;
@@ -1056,11 +2223,16 @@ pub fn run_x86_syscall_diff_suite(
         let nat_stdout = String::from_utf8_lossy(&nat_out.stdout).to_string();
         let nat_stderr = String::from_utf8_lossy(&nat_out.stderr).to_string();
 
-        // 2. Run under Lean `x86_diff_eval --run-elf`.
-        let lean_out = Command::new(&bin)
+        // 2. Run under Lean `x86_diff_eval --run-elf`, parameterized by the live host CpuProfile.
+        let mut lean_cmd = Command::new(&bin);
+        lean_cmd
             .args(["--run-elf"])
             .arg(&elf_path)
-            .args(["--max-steps", "50000"])
+            .args(["--max-steps", "50000"]);
+        if let Some(ref prof_json) = host_cpu_json {
+            lean_cmd.args(["--cpu-profile", prof_json]);
+        }
+        let lean_out = lean_cmd
             .output()
             .with_context(|| format!("run Lean x86_diff_eval on probe {}", probe.name))?;
         let lean_raw = String::from_utf8_lossy(&lean_out.stdout).to_string();
@@ -1094,6 +2266,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn test_x86_native_linux_probes_compile_and_run() {
+        let res = run_x86_syscall_probes_native_only(None)
+            .expect("x86 native Linux probe compilation & execution");
+        assert!(
+            res.failures.is_empty(),
+            "x86 native probe failures ({}/{} passed):\n{}",
+            res.passed,
+            res.cases_run,
+            res.failures.join("\n")
+        );
+        let expected_run = SYSCALL_PROBES
+            .iter()
+            .filter(|p| probe_supported_on_host(p.name))
+            .count();
+        assert_eq!(res.cases_run, expected_run);
+    }
+
+    #[test]
     fn test_x86_native_linux_syscall_diff() {
         let repo_root = crate::default_repo_root();
         let res = run_x86_syscall_diff_suite(&repo_root, None, None)
@@ -1110,5 +2300,80 @@ mod tests {
             .filter(|p| probe_supported_on_host(p.name))
             .count();
         assert_eq!(res.cases_run, expected_run);
+    }
+
+    #[test]
+    fn test_x86_munmap_frozen_ro_fails_closed() {
+        let repo_root = crate::default_repo_root();
+        let bin = ensure_x86_diff_eval_bin(&repo_root, None).expect("ensure `x86_diff_eval` binary");
+        let (cc, is_clang) = discover_x86_cc().expect("discover x86 C compiler");
+        let tmp = tempfile::tempdir().expect("create tempdir");
+        let c_path = tmp.path().join("munmap_frozen_ro.c");
+        let elf_path = tmp.path().join("munmap_frozen_ro.elf");
+        let body = r#"
+static void probe_main(void) {
+    i64 pro = sys6(9L, 0L, 4096L, 1L, 0x22L, -1L, 0L);
+    (void)sys2(11L, pro, 4096L);
+    sys_exit(0);
+}
+"#;
+        fs::write(&c_path, format!("{PROBE_PRELUDE}\n{body}")).expect("write probe source");
+        compile_probe(&cc, is_clang, &c_path, &elf_path).expect("compile frozen-ro probe");
+
+        let lean_out = Command::new(&bin)
+            .args(["--run-elf"])
+            .arg(&elf_path)
+            .args(["--max-steps", "50000"])
+            .output()
+            .expect("invoke x86_diff_eval --run-elf on frozen-ro munmap probe");
+        let lean_raw = String::from_utf8_lossy(&lean_out.stdout);
+        assert!(
+            !lean_out.status.success(),
+            "expected munmap on frozen PROT_READ page to fail closed, got exit 0:\n{lean_raw}"
+        );
+        assert!(
+            lean_raw.contains("status: exception: munmap on frozen memory"),
+            "expected `status: exception: munmap on frozen memory` in x86_diff_eval output, got:\n{lean_raw}"
+        );
+    }
+
+    #[test]
+    fn test_x86_clock_gettime_unmodeled_clockid_fails_closed() {
+        let repo_root = crate::default_repo_root();
+        let bin = ensure_x86_diff_eval_bin(&repo_root, None).expect("ensure `x86_diff_eval` binary");
+        let (cc, is_clang) = discover_x86_cc().expect("discover x86 C compiler");
+        let tmp = tempfile::tempdir().expect("create tempdir");
+        let c_path = tmp.path().join("clock_unmodeled.c");
+        let elf_path = tmp.path().join("clock_unmodeled.elf");
+        let body = r#"
+struct timespec_t {
+    i64 tv_sec;
+    i64 tv_nsec;
+};
+
+static void probe_main(void) {
+    struct timespec_t ts = { 0, 0 };
+    (void)sys2(228L, 99L, (i64)&ts);
+    sys_exit(0);
+}
+"#;
+        fs::write(&c_path, format!("{PROBE_PRELUDE}\n{body}")).expect("write probe source");
+        compile_probe(&cc, is_clang, &c_path, &elf_path).expect("compile clock_gettime probe");
+
+        let lean_out = Command::new(&bin)
+            .args(["--run-elf"])
+            .arg(&elf_path)
+            .args(["--max-steps", "50000"])
+            .output()
+            .expect("invoke x86_diff_eval --run-elf on unmodeled clockid probe");
+        let lean_raw = String::from_utf8_lossy(&lean_out.stdout);
+        assert!(
+            !lean_out.status.success(),
+            "expected unmodeled clock_gettime clockid to fail closed, got exit 0:\n{lean_raw}"
+        );
+        assert!(
+            lean_raw.contains("status: exception: unmodeled clock_gettime clockid"),
+            "expected `status: exception: unmodeled clock_gettime clockid` in x86_diff_eval output, got:\n{lean_raw}"
+        );
     }
 }

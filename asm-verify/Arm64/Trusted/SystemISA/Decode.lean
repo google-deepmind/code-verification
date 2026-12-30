@@ -40,7 +40,8 @@ def classifySysMaint (op1 : BitVec 3) (crn crm : BitVec 4) (op2 : BitVec 3) : Sy
     else if (op1 == 0b000#3 && (crm == 0b0001#4 || crm == 0b0101#4) && op2 == 0b000#3) ||
             (op1 == 0b011#3 && crm == 0b0101#4 && op2 == 0b001#3) then
       .ic
-    else if crm == 0b0100#4 || crm == 0b0110#4 || crm == 0b1010#4 || crm == 0b1011#4 ||
+    else if (crm == 0b0100#4 && op1 == 0b011#3 && op2 == 0b001#3) ||
+            crm == 0b0110#4 || crm == 0b1010#4 || crm == 0b1011#4 ||
             crm == 0b1100#4 || crm == 0b1101#4 || crm == 0b1110#4 || crm == 0b1111#4 then
       .dc
     else

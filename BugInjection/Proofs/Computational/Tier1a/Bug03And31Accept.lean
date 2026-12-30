@@ -272,6 +272,11 @@ private theorem PatchKind.noJump26 : ∀ k : PatchKind,
   | .bug03 => by decide +kernel
   | .bug31 => by decide +kernel
 
+private theorem PatchKind.noStoreExcl : ∀ k : PatchKind,
+    ProofLib.V4.fnHasNoStoreExcl k.l1 = true
+  | .bug03 => by decide +kernel
+  | .bug31 => by decide +kernel
+
 private theorem bug03_l2_blocks_ne {j : BlockId} (hne : j ≠ 0) :
     bug03_l2.blocks[j]? = pqxdhAccept_l2.blocks[j]? :=
   raiseFn_patch_getElem?_ne .erased {} (Or.inl rfl) (List.getElem?_set_ne (Ne.symm hne))
@@ -1595,7 +1600,7 @@ public theorem pqxdh_patch_accept_ok (k : PatchKind)
   have hExt := pqxdhMutExt_sound m F kyberDecaps
     halloc hdealloc hnoAlloc hcanon hagree hdecaps hmemcpy hexpand hextract happend
   have hLowerL1 := pqxdhMut_lowerSound_of_check k.atom k.l1 m F kyberDecaps
-    (k.l1_cc) hcode hnoVenAll (k.atom_no_tpidr_ok) (k.noJump26)
+    (k.l1_cc) hcode hnoVenAll (k.atom_no_tpidr_ok) (k.noJump26) (hNoStxr := k.noStoreExcl)
   have hLowerL2 := abiLowerSoundTermNoTpidrWith_raiseFn hLowerL1
   have hBase : AbiCallOk onExit (pl.atomAddr k.atom.id) ctx
       (pqxdhAcceptSpecOf

@@ -72,7 +72,7 @@ def isSocketErrnoBool (e : BitVec 64) : Bool :=
   e == EACCES || e == EPERM || e == EADDRINUSE || e == EADDRNOTAVAIL || e == EAFNOSUPPORT ||
   e == EAGAIN || e == EALREADY || e == EBADF || e == ECONNABORTED || e == ECONNREFUSED ||
   e == ECONNRESET || e == EFAULT || e == EHOSTDOWN || e == EHOSTUNREACH || e == EINTR ||
-  e == EISCONN || e == ENETDOWN || e == ENETUNREACH || e == ENOBUFS || e == ENOMEM ||
+  e == EISCONN || e == EMSGSIZE || e == ENETDOWN || e == ENETUNREACH || e == ENOBUFS || e == ENOMEM ||
   e == ENONET || e == ENOPROTOOPT || e == ENOTSOCK || e == EOPNOTSUPP || e == EPIPE ||
   e == EPROTO || e == EPROTOTYPE || e == ETIMEDOUT
 
@@ -115,8 +115,10 @@ def checkClockGettimeOutcome (s : State) (ret : BitVec 64) (outBytes : List (Bit
   let tp  := s.readReg64 Reg.x1
   if clk.toNat > 7 then
     false
-  else if !s.mem.canWrite tp 16 then
+  else if !decide (tp.toNat + TIMESPEC_SIZE ≤ USER_VA_LIMIT) then
     ret == EFAULT_RET
+  else if !s.mem.canWrite tp TIMESPEC_SIZE then
+    if s.mem.canWrite tp 1 then false else ret == EFAULT_RET
   else if ret != 0#64 || outBytes.length != 16 then
     false
   else
@@ -130,7 +132,7 @@ def checkClockGettimeOutcome (s : State) (ret : BitVec 64) (outBytes : List (Bit
 /-- Construct the candidate `execClockGettimeRel` post-state for `(ret, outBytes)`. -/
 def buildClockGettimePost (s : State) (ret : BitVec 64) (outBytes : List (BitVec 8)) : State :=
   let tp := s.readReg64 Reg.x1
-  if !s.mem.canWrite tp 16 then
+  if !decide (tp.toNat + TIMESPEC_SIZE ≤ USER_VA_LIMIT) || !s.mem.canWrite tp TIMESPEC_SIZE then
     (s.writeReg64 Reg.x0 ret).advancePC
   else
     ((s.setMem (s.mem.writeBytes tp outBytes)).writeReg64 Reg.x0 ret).advancePC
@@ -141,26 +143,35 @@ theorem checkClockGettimeOutcome_sound (s : State) (ret : BitVec 64) (outBytes :
   unfold checkClockGettimeOutcome at h
   unfold execClockGettimeRel AsmCore.execClockGettimeRel buildClockGettimePost
   dsimp only [arm64Abi, arm64Args, CpuState.readReg32] at h ⊢
+  rw [show (BitVec.ofNat 64 USER_VA_LIMIT).toNat = USER_VA_LIMIT from rfl]
   by_cases hclk : ((s.readReg64 Reg.x0).truncate 32).toNat > 7
   · simp only [hclk, ↓reduceIte] at h; cases h
   · simp only [hclk, ↓reduceIte] at h ⊢
-    cases hcw : !s.mem.canWrite (s.readReg64 Reg.x1) 16
-    · simp only [hcw, Bool.false_eq_true, ↓reduceIte] at h ⊢
-      cases hret : (ret != 0#64 || outBytes.length != 16)
-      · simp only [hret, Bool.false_eq_true, ↓reduceIte] at h
-        have hret0 : ret = 0#64 := by
-          simp only [Bool.or_eq_false_iff, bne_eq_false_iff_eq] at hret
-          exact hret.1
-        split at h
-        · rename_i hn
-          have hout : outBytes = encodeTimespec
-              { sec := decodeLE64 (outBytes.take 8), nsec := ⟨(decodeLE64 (outBytes.drop 8)).toNat, hn⟩ } := by
-            simpa [beq_iff_eq] using h
-          exact ⟨{ sec := decodeLE64 (outBytes.take 8), nsec := ⟨(decodeLE64 (outBytes.drop 8)).toNat, hn⟩ },
-            by rw [hret0]; exact congrArg (fun bs => ((s.setMem (s.mem.writeBytes (s.readReg64 Reg.x1) bs)).writeReg64 Reg.x0 0#64).advancePC) hout⟩
-        · cases h
-      · simp only [hret, ↓reduceIte] at h; cases h
-    · simp only [hcw, ↓reduceIte] at h ⊢
+    cases hva : !decide ((s.readReg64 Reg.x1).toNat + TIMESPEC_SIZE ≤ USER_VA_LIMIT)
+    · simp only [hva, Bool.false_eq_true, Bool.false_or, ↓reduceIte] at h ⊢
+      cases hcw : !s.mem.canWrite (s.readReg64 Reg.x1) TIMESPEC_SIZE
+      · simp only [hcw, Bool.false_eq_true, ↓reduceIte] at h ⊢
+        cases hret : (ret != 0#64 || outBytes.length != 16)
+        · simp only [hret, Bool.false_eq_true, ↓reduceIte] at h
+          have hret0 : ret = 0#64 := by
+            simp only [Bool.or_eq_false_iff, bne_eq_false_iff_eq] at hret
+            exact hret.1
+          split at h
+          · rename_i hn
+            have hout : outBytes = encodeTimespec
+                { sec := decodeLE64 (outBytes.take 8), nsec := ⟨(decodeLE64 (outBytes.drop 8)).toNat, hn⟩ } := by
+              simpa [beq_iff_eq] using h
+            exact ⟨{ sec := decodeLE64 (outBytes.take 8), nsec := ⟨(decodeLE64 (outBytes.drop 8)).toNat, hn⟩ },
+              by rw [hret0]; exact congrArg (fun bs => ((s.setMem (s.mem.writeBytes (s.readReg64 Reg.x1) bs)).writeReg64 Reg.x0 0#64).advancePC) hout⟩
+          · cases h
+        · simp only [hret, ↓reduceIte] at h; cases h
+      · simp only [hcw, ↓reduceIte] at h ⊢
+        cases hcw1 : s.mem.canWrite (s.readReg64 Reg.x1) 1
+        · simp only [hcw1, Bool.false_eq_true, ↓reduceIte] at h ⊢
+          have hret : ret = EFAULT_RET := by simpa [beq_iff_eq] using h
+          rw [hret]; rfl
+        · simp only [hcw1, ↓reduceIte] at h; cases h
+    · simp only [hva, Bool.true_or, ↓reduceIte] at h ⊢
       have hret : ret = EFAULT_RET := by simpa [beq_iff_eq] using h
       rw [hret]; rfl
 
@@ -287,7 +298,7 @@ theorem checkSchedGetaffinityOutcome_sound (s : State) (ret : BitVec 64)
     execSchedGetaffinityRel s (buildSchedGetaffinityPost s ret outBytes) := by
   unfold checkSchedGetaffinityOutcome at h
   unfold execSchedGetaffinityRel AsmCore.execSchedGetaffinityRel buildSchedGetaffinityPost
-  dsimp only [arm64Abi, arm64Args, CpuState.readReg32] at h ⊢
+  dsimp only [liftRel, arm64Abi, arm64Args, CpuState.readReg32] at h ⊢
   rw [show (BitVec.ofNat 64 USER_VA_LIMIT).toNat = USER_VA_LIMIT from rfl]
   cases hlen : (((s.readReg64 Reg.x1).truncate 32 * 8#32) == 0#32 || ((s.readReg64 Reg.x1).truncate 32 &&& 7#32) != 0#32)
   · simp only [hlen, Bool.false_eq_true, ↓reduceIte, Bool.false_or] at h ⊢
@@ -368,18 +379,22 @@ def checkMmapOutcome (s : State) (ret : BitVec 64) : Bool :=
   let len   := (s.readReg64 Reg.x1).toNat
   let prot  := s.readReg64 Reg.x2
   let flags := s.readReg64 Reg.x3
-  if (prot != MMAP_PROT_RW && prot != MMAP_PROT_NONE) ||
-      (flags != MMAP_FLAGS_PRIVATE_ANON && flags != MMAP_FLAGS_PRIVATE_ANON_STACK) ||
+  if (prot != MMAP_PROT_RW && prot != MMAP_PROT_NONE && prot != MMAP_PROT_READ) ||
+      !mmapFlagsSupported flags ||
+      (flags &&& MAP_FIXED_NOREPLACE) != 0#64 ||
+      (flags &&& MAP_FIXED) != 0#64 ||
       s.readReg64 Reg.x5 != 0#64 then
     false
   else if len == 0 then
     ret == -EINVAL
+  else if !decide (len ≤ 2 ^ 64 - PAGE_SIZE) then
+    ret == -ENOMEM
   else
     let size := pageAlignUp len
     decide (0 < size) && size % PAGE_SIZE == 0 &&
     decide (MMAP_MIN_ADDR ≤ ret.toNat) && ret.toNat % PAGE_SIZE == 0 &&
     decide (ret.toNat + size ≤ USER_VA_LIMIT) && s.mem.canMap ret size &&
-    (prot == MMAP_PROT_NONE || decide (size ≤ s.physMemAvail))
+    (prot == MMAP_PROT_NONE || prot == MMAP_PROT_READ || decide (size ≤ s.physMemAvail))
 
 /-- Construct the candidate non-fixed `execMmapRel` post-state for `ret`. -/
 def buildMmapPost (s : State) (ret : BitVec 64) : State :=
@@ -387,6 +402,8 @@ def buildMmapPost (s : State) (ret : BitVec 64) : State :=
   let prot := s.readReg64 Reg.x2
   if len == 0 then
     (s.writeReg64 Reg.x0 (-EINVAL)).advancePC
+  else if !decide (len ≤ 2 ^ 64 - PAGE_SIZE) then
+    (s.writeReg64 Reg.x0 (-ENOMEM)).advancePC
   else
     execMmapAt s ret (pageAlignUp len) prot
 
@@ -397,26 +414,32 @@ theorem checkMmapOutcome_sound (s : State) (ret : BitVec 64)
   unfold execMmapRel AsmCore.execMmapRel buildMmapPost
   dsimp only [arm64Abi, arm64Args] at h ⊢
   rw [show (BitVec.ofNat 64 USER_VA_LIMIT).toNat = USER_VA_LIMIT from rfl]
-  cases hbad : ((s.readReg64 Reg.x2 != MMAP_PROT_RW && s.readReg64 Reg.x2 != MMAP_PROT_NONE) ||
-      (s.readReg64 Reg.x3 != MMAP_FLAGS_PRIVATE_ANON &&
-        s.readReg64 Reg.x3 != MMAP_FLAGS_PRIVATE_ANON_STACK) ||
+  cases hbad : ((s.readReg64 Reg.x2 != MMAP_PROT_RW && s.readReg64 Reg.x2 != MMAP_PROT_NONE &&
+        s.readReg64 Reg.x2 != MMAP_PROT_READ) ||
+      !mmapFlagsSupported (s.readReg64 Reg.x3) ||
+      (s.readReg64 Reg.x3 &&& MAP_FIXED_NOREPLACE) != 0#64 ||
+      (s.readReg64 Reg.x3 &&& MAP_FIXED) != 0#64 ||
       s.readReg64 Reg.x5 != 0#64)
   · simp only [hbad, Bool.false_eq_true, ↓reduceIte] at h
-    have hbadRel : ((s.readReg64 Reg.x2 != MMAP_PROT_RW && s.readReg64 Reg.x2 != MMAP_PROT_NONE) ||
-        (s.readReg64 Reg.x3 != MMAP_FLAGS_PRIVATE_ANON &&
-          s.readReg64 Reg.x3 != MMAP_FLAGS_PRIVATE_ANON_STACK &&
-          s.readReg64 Reg.x3 != MMAP_FLAGS_PRIVATE_ANON_FIXED) ||
+    simp only [Bool.or_eq_false_iff] at hbad
+    have hbadRel : ((s.readReg64 Reg.x2 != MMAP_PROT_RW && s.readReg64 Reg.x2 != MMAP_PROT_NONE &&
+          s.readReg64 Reg.x2 != MMAP_PROT_READ) ||
+        !mmapFlagsSupported (s.readReg64 Reg.x3) ||
         s.readReg64 Reg.x5 != 0#64) = false := by
-      simp only [Bool.or_eq_false_iff, Bool.and_eq_false_iff] at hbad ⊢
-      exact ⟨⟨hbad.1.1, Or.inl hbad.1.2⟩, hbad.2⟩
-    have hnotFixed : (s.readReg64 Reg.x3 == MMAP_FLAGS_PRIVATE_ANON_FIXED) = false := by
-      simp only [Bool.or_eq_false_iff, Bool.and_eq_false_iff, bne_eq_false_iff_eq] at hbad
-      rcases hbad.1.2 with hf | hf <;> (rw [hf]; decide)
+      simp only [Bool.or_eq_false_iff]
+      exact ⟨⟨hbad.1.1.1.1, hbad.1.1.1.2⟩, hbad.2⟩
+    have hnotFixedNr : ((s.readReg64 Reg.x3 &&& MAP_FIXED_NOREPLACE) != 0#64) = false :=
+      hbad.1.1.2
+    have hnotFixed : ((s.readReg64 Reg.x3 &&& MAP_FIXED) != 0#64) = false :=
+      hbad.1.2
     simp only [hbadRel, Bool.false_eq_true, ↓reduceIte]
     cases hlen : ((s.readReg64 Reg.x1).toNat == 0)
-    · simp only [hlen, hnotFixed, Bool.false_eq_true, ↓reduceIte] at h ⊢
-      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
-      exact Or.inl ⟨ret, ⟨h.1.1.1.1.1.1, h.1.1.1.1.1.2, h.1.1.1.1.2, h.1.1.1.2, h.1.1.2, h.1.2⟩, rfl⟩
+    · simp only [hlen, Bool.false_eq_true, ↓reduceIte] at h ⊢
+      cases hovf : !decide ((s.readReg64 Reg.x1).toNat ≤ 2 ^ 64 - PAGE_SIZE)
+      · simp only [hovf, hnotFixedNr, hnotFixed, Bool.false_eq_true, ↓reduceIte] at h ⊢
+        simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
+        exact Or.inl ⟨ret, ⟨h.1.1.1.1.1.1, h.1.1.1.1.1.2, h.1.1.1.1.2, h.1.1.1.2, h.1.1.2, h.1.2⟩, rfl⟩
+      · simp only [↓reduceIte]; rfl
     · simp only [↓reduceIte]; rfl
   · simp only [hbad, ↓reduceIte] at h; cases h
 
@@ -758,7 +781,7 @@ def checkPread64Outcome (s : State) (ret : BitVec 64) (outBytes : List (BitVec 8
     | .ok (fd, desc) =>
       if desc.kind == .oPath then
         ret == -EBADF && outBytes.isEmpty
-      else if match desc.kind with | .socket _ => true | _ => false then
+      else if match desc.kind with | .socket _ | .pipeEnd _ _ => true | _ => false then
         ret == -ESPIPE && outBytes.isEmpty
       else if desc.kind == .stdio then
         match s.os.fs.stdioKindOf fd desc with
@@ -842,6 +865,11 @@ theorem checkPread64Outcome_sound (s : State) (ret : BitVec 64) (outBytes : List
         simp only [show (FdKind.socket sock == FdKind.oPath) = false from rfl,
           Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h ⊢
         rw [h.1, h.2]; rfl
+      | pipeEnd p e =>
+        rw [hk] at h
+        simp only [show (FdKind.pipeEnd p e == FdKind.oPath) = false from rfl,
+          Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h ⊢
+        rw [h.1, h.2]; rfl
       | stdio =>
         rw [hk] at h
         simp only [show (FdKind.stdio == FdKind.oPath) = false from rfl,
@@ -890,6 +918,22 @@ theorem checkPread64Outcome_sound (s : State) (ret : BitVec 64) (outBytes : List
           Bool.false_eq_true, ↓reduceIte] at h ⊢
         exact checkDevUrandomReadOutcome_sound s (s.readReg64 Reg.x1) (s.readReg64 Reg.x2)
           (s.readReg64 Reg.x3).toNat desc.accMode ret outBytes h
+      | eventfd _ =>
+        rw [hk] at h
+        simp only [show (FdKind.eventfd _ == FdKind.oPath) = false from rfl,
+          show (FdKind.eventfd _ == FdKind.stdio) = false from rfl,
+          show (FdKind.eventfd _ == FdKind.localDir) = false from rfl,
+          show (FdKind.eventfd _ == AsmCore.FdKind.devUrandom) = false from rfl,
+          show (!(FdKind.eventfd _ == FdKind.localFile || FdKind.eventfd _ == FdKind.memfd)) = true from rfl,
+          Bool.false_eq_true, ↓reduceIte] at h
+      | epoll _ =>
+        rw [hk] at h
+        simp only [show (FdKind.epoll _ == FdKind.oPath) = false from rfl,
+          show (FdKind.epoll _ == FdKind.stdio) = false from rfl,
+          show (FdKind.epoll _ == FdKind.localDir) = false from rfl,
+          show (FdKind.epoll _ == AsmCore.FdKind.devUrandom) = false from rfl,
+          show (!(FdKind.epoll _ == FdKind.localFile || FdKind.epoll _ == FdKind.memfd)) = true from rfl,
+          Bool.false_eq_true, ↓reduceIte] at h
       | custom tag =>
         rw [hk] at h
         simp only [show (FdKind.custom tag == FdKind.oPath) = false from rfl,
@@ -1314,7 +1358,8 @@ def checkGetdents64Outcome (s : State) (ret : BitVec 64) (outBytes : List (BitVe
     match desc.kind with
     | .oPath => ret == -EBADF && outBytes.isEmpty
     | .custom _ => false
-    | .localFile | .memfd | .stdio | .socket _ | .devUrandom => ret == -ENOTDIR && outBytes.isEmpty
+    | .localFile | .memfd | .stdio | .socket _ | .devUrandom | .eventfd _ | .epoll _ | .pipeEnd _ _ =>
+      ret == -ENOTDIR && outBytes.isEmpty
     | .localDir =>
       match s.os.fs.tree.pathOf desc.ino with
       | none => ret == -ENOENT && outBytes.isEmpty
@@ -1382,7 +1427,7 @@ theorem checkGetdents64Outcome_sound (s : State) (ret : BitVec 64) (outBytes : L
     rcases pair with ⟨fd, desc⟩
     simp only [hfd] at h ⊢
     cases hk : desc.kind with
-    | oPath | localFile | memfd | stdio | socket _ | devUrandom =>
+    | oPath | localFile | memfd | stdio | socket _ | devUrandom | eventfd _ | epoll _ | pipeEnd _ _ =>
       simp only [hk, Bool.and_eq_true, beq_iff_eq] at h ⊢
       rw [h.1]
     | custom _ => simp only [hk] at h; cases h
@@ -1569,7 +1614,7 @@ def validPollReventsBool (fs : FsState) (ufds : BitVec 64) (mem : Memory) :
         rev == 0#16
       else
         match fs.fds (fd.zeroExtend 64) with
-        | none => rev == POLLNVAL
+        | none => (!decide (fd.toNat < 3) || fs.isStdioClosed fd.toNat) && rev == POLLNVAL
         | some desc =>
           match desc.kind with
           | .oPath => rev == POLLNVAL
@@ -1591,7 +1636,12 @@ private theorem validPollReventsBool_sound (fs : FsState) (ufds : BitVec 64) (me
     cases hlt : (mem.read32 ufds).slt 0#32
     · simp only [hlt, Bool.false_eq_true, ↓reduceIte] at h1 ⊢
       cases hfd : fs.fds ((mem.read32 ufds).zeroExtend 64) with
-      | none => simpa [hfd, beq_iff_eq] using h1
+      | none =>
+        simp only [hfd, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h1 ⊢
+        refine ⟨fun hlt => ?_, h1.2⟩
+        rcases h1.1 with hge | hcl
+        · exact absurd hlt (by simpa using hge)
+        · exact hcl
       | some desc =>
         simp only [hfd] at h1 ⊢
         cases hk : desc.kind with
@@ -1599,7 +1649,7 @@ private theorem validPollReventsBool_sound (fs : FsState) (ufds : BitVec 64) (me
         | socket sock =>
           simp only [hk, Bool.and_eq_true, beq_iff_eq] at h1
           exact h1
-        | localFile | localDir | stdio | memfd | devUrandom | custom _ =>
+        | localFile | localDir | stdio | memfd | devUrandom | eventfd _ | epoll _ | pipeEnd _ _ | custom _ =>
           simp only [hk] at h1; cases h1
     · simp only [hlt, ↓reduceIte] at h1 ⊢
       simpa [beq_iff_eq] using h1
@@ -1621,9 +1671,12 @@ def evalPpollEntriesWithRevs (fs : FsState) (m : Memory) (ufds : BitVec 64) :
     else
       match fs.fds (fd.zeroExtend 64) with
       | none =>
-        match evalPpollEntriesWithRevs fs (m.write16 (entry + 6#64) POLLNVAL) ufds rem (idx + 1) (count + 1) with
-        | some (m', c', rs) => some (m', c', POLLNVAL :: rs)
-        | none => none
+        if fs.isStdioClosed fd.toNat then
+          match evalPpollEntriesWithRevs fs (m.write16 (entry + 6#64) POLLNVAL) ufds rem (idx + 1) (count + 1) with
+          | some (m', c', rs) => some (m', c', POLLNVAL :: rs)
+          | none => none
+        else
+          none
       | some desc =>
         if desc.kind == .stdio || desc.kind == .localFile then
           match evalPpollEntriesWithRevs fs (m.write16 (entry + 6#64) 0#16) ufds rem (idx + 1) count with
@@ -1659,19 +1712,22 @@ private theorem evalPpollEntriesWithRevs_spec (fs : FsState) (ufds : BitVec 64) 
       · simp only [Bool.false_eq_true, ↓reduceIte]
         cases hfd : fs.fds ((m.read32 (ufds + BitVec.ofNat 64 (idx * 8))).zeroExtend 64) with
         | none =>
-          have ih := evalPpollEntriesWithRevs_spec fs ufds rem
-            (m.write16 (ufds + BitVec.ofNat 64 (idx * 8) + 6#64) POLLNVAL) (idx + 1) (count + 1)
-          cases hrec : evalPpollEntriesWithRevs fs
-              (m.write16 (ufds + BitVec.ofNat 64 (idx * 8) + 6#64) POLLNVAL) ufds rem (idx + 1) (count + 1) with
-          | none =>
-            rw [hrec] at ih
-            simpa [hfd] using ih
-          | some r =>
-            rcases r with ⟨m', c', rs⟩
-            rw [hrec] at ih
-            rcases ih with ⟨hev, hm, hc⟩
-            refine ⟨hev, ?_, by omega⟩
-            simpa [writePollRevents, hadr] using hm
+          cases hcl : fs.isStdioClosed (m.read32 (ufds + BitVec.ofNat 64 (idx * 8))).toNat
+          · simp only [Bool.false_eq_true, ↓reduceIte]
+          · simp only [↓reduceIte]
+            have ih := evalPpollEntriesWithRevs_spec fs ufds rem
+              (m.write16 (ufds + BitVec.ofNat 64 (idx * 8) + 6#64) POLLNVAL) (idx + 1) (count + 1)
+            cases hrec : evalPpollEntriesWithRevs fs
+                (m.write16 (ufds + BitVec.ofNat 64 (idx * 8) + 6#64) POLLNVAL) ufds rem (idx + 1) (count + 1) with
+            | none =>
+              rw [hrec] at ih
+              simpa [hfd] using ih
+            | some r =>
+              rcases r with ⟨m', c', rs⟩
+              rw [hrec] at ih
+              rcases ih with ⟨hev, hm, hc⟩
+              refine ⟨hev, ?_, by omega⟩
+              simpa [writePollRevents, hadr] using hm
         | some desc =>
           cases hok : (desc.kind == .stdio || desc.kind == .localFile)
           · simp only [hok, Bool.false_eq_true, ↓reduceIte]
@@ -1748,7 +1804,7 @@ def checkPpollPostTsp (s : State) (ret : BitVec 64) (outBytes : List (BitVec 8))
         if fd.slt 0#32 then true
         else
           match s.os.fs.fds (fd.zeroExtend 64) with
-          | none => true
+          | none => !decide (fd.toNat < 3) || s.os.fs.isStdioClosed fd.toNat
           | some desc =>
             match desc.kind with
             | .oPath => true
@@ -1985,7 +2041,7 @@ private theorem checkPpollOutcome_sound_postTsp (s : State) (ret : BitVec 64)
           if fd.slt 0#32 then true
           else
             match s.os.fs.fds (fd.zeroExtend 64) with
-            | none => true
+            | none => !decide (fd.toNat < 3) || s.os.fs.isStdioClosed fd.toNat
             | some desc =>
               match desc.kind with
               | .oPath => true
@@ -2093,7 +2149,7 @@ private theorem checkPpollOutcome_sound_postTsp (s : State) (ret : BitVec 64)
                       if fd.slt 0#32 then true
                       else
                         match s.os.fs.fds (fd.zeroExtend 64) with
-                        | none => true
+                        | none => !decide (fd.toNat < 3) || s.os.fs.isStdioClosed fd.toNat
                         | some desc =>
                           match desc.kind with
                           | .oPath => true
@@ -2151,7 +2207,7 @@ private theorem checkPpollOutcome_sound_postTsp (s : State) (ret : BitVec 64)
                       if fd.slt 0#32 then true
                       else
                         match s.os.fs.fds (fd.zeroExtend 64) with
-                        | none => true
+                        | none => !decide (fd.toNat < 3) || s.os.fs.isStdioClosed fd.toNat
                         | some desc =>
                           match desc.kind with
                           | .oPath => true
@@ -2538,7 +2594,7 @@ theorem checkConnectOutcome_sound (s : State) (ret : BitVec 64) (outBytes : List
           · simp only [haddrC, Bool.false_eq_true, ↓reduceIte] at h ⊢
             cases hk : desc.kind with
             | custom _ => simp only [hk] at h; cases h
-            | localFile | localDir | stdio | memfd | oPath | devUrandom =>
+            | localFile | localDir | stdio | memfd | oPath | devUrandom | eventfd _ | epoll _ | pipeEnd _ _ =>
               simp only [hk, beq_iff_eq] at h ⊢
               rw [h]
               split <;> rfl
@@ -2791,7 +2847,7 @@ def checkSendtoOutcome (s : State) (ret : BitVec 64) (outBytes : List (BitVec 8)
                     if peer.port == 0#16 then
                       ret == -EINVAL
                     else if len' > 65507 then
-                      ret == -EMSGSIZE
+                      isSocketErrnoBool (-ret) || -ret == ENOTCONN
                     else
                       checkSendtoDoSend s ret .dgram
               else
@@ -2802,7 +2858,7 @@ def checkSendtoOutcome (s : State) (ret : BitVec 64) (outBytes : List (BitVec 8)
                   ret == -EDESTADDRREQ
                 | .connected _ =>
                   if len' > 65507 then
-                    ret == -EMSGSIZE
+                    isSocketErrnoBool (-ret) || -ret == ENOTCONN
                   else
                     checkSendtoDoSend s ret .dgram
             | .inet .seqpacket _ =>
@@ -2962,7 +3018,7 @@ theorem checkSendtoOutcome_sound (s : State) (ret : BitVec 64) (outBytes : List 
         simp only [hfd] at h ⊢
         cases hk : desc.kind with
         | custom _ => simp only [hk] at h; cases h
-        | localFile | localDir | stdio | memfd | oPath | devUrandom =>
+        | localFile | localDir | stdio | memfd | oPath | devUrandom | eventfd _ | epoll _ | pipeEnd _ _ =>
           simp only [hk, beq_iff_eq] at h ⊢
           unfold buildSendtoPost; rw [h]
         | socket sock =>
@@ -3021,8 +3077,11 @@ theorem checkSendtoOutcome_sound (s : State) (ret : BitVec 64) (outBytes : List 
                                 cases hport : (peer.port == 0#16)
                                 · simp only [hport, Bool.false_eq_true, ↓reduceIte] at h ⊢
                                   by_cases hmtu : min (s.readReg64 Reg.x2).toNat MAX_RW_COUNT > 65507
-                                  · simp only [hmtu, ↓reduceIte, beq_iff_eq] at h ⊢
-                                    unfold buildSendtoPost; rw [h]
+                                  · simp only [hmtu, ↓reduceIte, Bool.or_eq_true, beq_iff_eq] at h ⊢
+                                    refine ⟨-ret, ?_, by unfold buildSendtoPost; rw [BitVec.neg_neg]⟩
+                                    rcases h with hs | hnc
+                                    · exact Or.inl (isSocketErrnoBool_sound hs)
+                                    · exact Or.inr hnc
                                   · simp only [hmtu, ↓reduceIte] at h ⊢
                                     exact checkSendtoDoSend_sound s ret outBytes .dgram h
                                 · simp only [hport, ↓reduceIte, beq_iff_eq] at h ⊢
@@ -3040,8 +3099,11 @@ theorem checkSendtoOutcome_sound (s : State) (ret : BitVec 64) (outBytes : List 
                           cases hda : (s.readReg64 Reg.x4 != 0#64)
                           · simp only [hda, Bool.false_eq_true, ↓reduceIte] at h ⊢
                             by_cases hmtu : min (s.readReg64 Reg.x2).toNat MAX_RW_COUNT > 65507
-                            · simp only [hmtu, ↓reduceIte, beq_iff_eq] at h ⊢
-                              unfold buildSendtoPost; rw [h]
+                            · simp only [hmtu, ↓reduceIte, Bool.or_eq_true, beq_iff_eq] at h ⊢
+                              refine ⟨-ret, ?_, by unfold buildSendtoPost; rw [BitVec.neg_neg]⟩
+                              rcases h with hs | hnc
+                              · exact Or.inl (isSocketErrnoBool_sound hs)
+                              · exact Or.inr hnc
                             · simp only [hmtu, ↓reduceIte] at h ⊢
                               exact checkSendtoDoSend_sound s ret outBytes .dgram h
                           · simp only [hda, ↓reduceIte] at h ⊢
@@ -3058,8 +3120,11 @@ theorem checkSendtoOutcome_sound (s : State) (ret : BitVec 64) (outBytes : List 
                                 cases hport : (peer.port == 0#16)
                                 · simp only [hport, Bool.false_eq_true, ↓reduceIte] at h ⊢
                                   by_cases hmtu : min (s.readReg64 Reg.x2).toNat MAX_RW_COUNT > 65507
-                                  · simp only [hmtu, ↓reduceIte, beq_iff_eq] at h ⊢
-                                    unfold buildSendtoPost; rw [h]
+                                  · simp only [hmtu, ↓reduceIte, Bool.or_eq_true, beq_iff_eq] at h ⊢
+                                    refine ⟨-ret, ?_, by unfold buildSendtoPost; rw [BitVec.neg_neg]⟩
+                                    rcases h with hs | hnc
+                                    · exact Or.inl (isSocketErrnoBool_sound hs)
+                                    · exact Or.inr hnc
                                   · simp only [hmtu, ↓reduceIte] at h ⊢
                                     exact checkSendtoDoSend_sound s ret outBytes .dgram h
                                 · simp only [hport, ↓reduceIte, beq_iff_eq] at h ⊢
@@ -3133,12 +3198,14 @@ def checkRecvfromDoRecv (s : State) (ret : BitVec 64) (outBytes : List (BitVec 8
           else
             let klen : Nat := if st == .dgram then 16 else 0
             let copyLen := min userLen.toNat klen
-            if !s.mem.canWrite addrlenPtr 4 ||
-                (copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ USER_VA_LIMIT) ||
-                  !s.mem.canWrite srcAddr copyLen)) then
-              if !s.mem.canWrite addrlenPtr 1 ||
-                  (copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ USER_VA_LIMIT) ||
-                    !s.mem.canWrite srcAddr 1)) then
+            if !s.mem.canWrite addrlenPtr 4 then
+              if !s.mem.canWrite addrlenPtr 1 then
+                checkFailSrc EFAULT_RET
+              else
+                false
+            else if copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ USER_VA_LIMIT) ||
+                !s.mem.canWrite srcAddr copyLen) then
+              if !decide (srcAddr.toNat + copyLen ≤ USER_VA_LIMIT) || !s.mem.canWrite srcAddr 1 then
                 checkFailSrc EFAULT_RET
               else
                 false
@@ -3185,10 +3252,22 @@ def checkRecvfromOutcome (s : State) (ret : BitVec 64) (outBytes : List (BitVec 
               checkRecvfromDoRecv s ret outBytes st none
           | .inet _ (.connecting _) =>
             false
-          | .inet .stream .unconnected
+          | .inet .stream .unconnected =>
+            if hasTrunc then
+              false
+            else if desc.sockRcvShutdown then
+              ret == 0#64 && outBytes.isEmpty
+            else
+              ret == -ENOTCONN && outBytes.isEmpty
           | .inet .stream (.connectFailed _) =>
             if hasTrunc then
               false
+            else if !desc.sockErrCleared then
+              outBytes.isEmpty &&
+              (isSocketErrnoBool (-ret) ||
+                ret == (if desc.sockRcvShutdown then 0#64 else -ENOTCONN))
+            else if desc.sockRcvShutdown then
+              ret == 0#64 && outBytes.isEmpty
             else
               ret == -ENOTCONN && outBytes.isEmpty
           | .inet .stream (.connected peer) =>
@@ -3205,6 +3284,60 @@ def checkRecvfromOutcome (s : State) (ret : BitVec 64) (outBytes : List (BitVec 
             false
       | _ => ret == -ENOTSOCK && outBytes.isEmpty
 
+/-- Base memory for negative-return `buildRecvfromPost`: matches Linux `move_addr_to_user`,
+    which writes `klen` to `*addrlenPtr` before faulting on `srcAddr`. -/
+def recvfromFaultBaseMem (s : State) (ret : BitVec 64) : Memory :=
+  let rawFd      := s.readReg32 Reg.x0
+  let buf        := s.readReg64 Reg.x1
+  let len'       := min (s.readReg64 Reg.x2).toNat MAX_RW_COUNT
+  let flags      := s.readReg32 Reg.x3
+  let hasTrunc   := (flags &&& MSG_TRUNC) != 0#32
+  let srcAddr    := s.readReg64 Reg.x4
+  let addrlenPtr := s.readReg64 Reg.x5
+  if ret == EFAULT_RET && decide (buf.toNat + len' ≤ USER_VA_LIMIT) &&
+      (flags &&& ~~~(MSG_TRUNC ||| MSG_DONTWAIT ||| MSG_NOSIGNAL)) == 0#32 &&
+      srcAddr != 0#64 then
+    match s.os.fs.lookupFd rawFd with
+    | .ok (_, desc) =>
+      match desc.kind with
+      | .socket (.inet st (.connected _)) =>
+        if !(hasTrunc && st == .stream) &&
+            decide (addrlenPtr.toNat + 4 ≤ USER_VA_LIMIT) &&
+            s.mem.allPerm (·.r) addrlenPtr 4 &&
+            s.mem.canRead addrlenPtr 4 &&
+            !(s.mem.read32 addrlenPtr).slt 0#32 &&
+            s.mem.canWrite addrlenPtr 4 then
+          let klen : Nat := if st == .dgram then 16 else 0
+          let copyLen := min (s.mem.read32 addrlenPtr).toNat klen
+          if copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ USER_VA_LIMIT) ||
+              !s.mem.canWrite srcAddr copyLen) then
+            s.mem.writeBytes addrlenPtr (leBytes32 (BitVec.ofNat 32 klen))
+          else s.mem
+        else s.mem
+      | _ => s.mem
+    | _ => s.mem
+  else s.mem
+
+/-- Post-OS state for `buildRecvfromPost`: sets `sockErrCleared := true` when consuming a pending
+    error on a `.inet .stream (.connectFailed _)` socket with a valid buffer VA range. -/
+def recvfromPostOs (s : State) : LinuxOsState :=
+  let rawFd := s.readReg32 Reg.x0
+  let buf   := s.readReg64 Reg.x1
+  let len'  := min (s.readReg64 Reg.x2).toNat MAX_RW_COUNT
+  if decide (buf.toNat + len' ≤ USER_VA_LIMIT) then
+    match s.os.fs.lookupFd rawFd with
+    | .ok (fd, desc) =>
+      match desc.kind with
+      | .socket (.inet .stream (.connectFailed _)) =>
+        if !desc.sockErrCleared then
+          s.os.setFs (s.os.fs.setFd fd (some { desc with sockErrCleared := true }))
+        else
+          s.os
+      | _ => s.os
+    | _ => s.os
+  else
+    s.os
+
 /-- Construct the candidate `execRecvfromRel` post-state for `(ret, outBytes)`. -/
 def buildRecvfromPost (s : State) (ret : BitVec 64) (outBytes : List (BitVec 8)) : State :=
   let rawFd      := s.readReg32 Reg.x0
@@ -3213,7 +3346,7 @@ def buildRecvfromPost (s : State) (ret : BitVec 64) (outBytes : List (BitVec 8))
   let addrlenPtr := s.readReg64 Reg.x5
   let mem' :=
     if ret.slt 0#64 then
-      s.mem.writeBytes buf outBytes
+      (recvfromFaultBaseMem s ret).writeBytes buf outBytes
     else
       let m0 := s.mem.writeBytes buf outBytes
       if srcAddr == 0#64 then
@@ -3230,11 +3363,13 @@ def buildRecvfromPost (s : State) (ret : BitVec 64) (outBytes : List (BitVec 8))
             if copyLen > 0 then m1.writeBytes srcAddr (sinBytes.take copyLen) else m1
           | _ => m0
         | _ => m0
-  applySyscallResult s (AsmCore.SyscallResult.retVal mem' s.os ret)
+  applySyscallResult s (AsmCore.SyscallResult.retVal mem' (recvfromPostOs s) ret)
 
 private theorem checkRecvfromErr_sound (s : State) (ret : BitVec 64)
     (outBytes : List (BitVec 8)) (st : SocketType) (peer? : Option SockaddrIn)
-    (h : checkRecvfromErr ret outBytes st peer? = true) :
+    (h : checkRecvfromErr ret outBytes st peer? = true)
+    (hmBase : recvfromFaultBaseMem s ret = s.mem)
+    (hos : recvfromPostOs s = s.os) :
     ∃ e : BitVec 64,
       (IsSocketErrno e ∨ e = ENOTCONN ∨ (peer?.isNone ∧ st = .stream ∧ e = EINVAL)) ∧
       buildRecvfromPost s ret outBytes = applySyscallResult s (AsmCore.SyscallResult.retVal s.mem s.os (-e)) := by
@@ -3257,12 +3392,14 @@ private theorem checkRecvfromErr_sound (s : State) (ret : BitVec 64)
       exact Or.inr (Or.inr ⟨hnone, hst', hinv⟩)
   refine ⟨-ret, he, ?_⟩
   unfold buildRecvfromPost
-  rw [hslt, hout, BitVec.neg_neg]; rfl
+  rw [hslt, hmBase, hos, hout, BitVec.neg_neg]; rfl
 
 private theorem checkRecvfromFinish_sound (s : State) (ret : BitVec 64)
     (outBytes : List (BitVec 8)) (st : SocketType) (peer? : Option SockaddrIn)
     (applySrc : Memory → Memory)
     (h : checkRecvfromFinish s ret outBytes st peer? = true)
+    (hmBase : recvfromFaultBaseMem s ret = s.mem)
+    (hos : recvfromPostOs s = s.os)
     (hsrc : ret.slt 0#64 = false →
       buildRecvfromPost s ret outBytes =
         applySyscallResult s (AsmCore.SyscallResult.retVal
@@ -3303,7 +3440,7 @@ private theorem checkRecvfromFinish_sound (s : State) (ret : BitVec 64)
       rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
       exact hsrc (bv64_slt_zero_false_of_toNat_le_intMax hok.1)
   · right
-    exact checkRecvfromErr_sound s ret outBytes st peer? herr
+    exact checkRecvfromErr_sound s ret outBytes st peer? herr hmBase hos
 
 private theorem checkRecvfromCheckSrcAddr_sound (s : State) (ret : BitVec 64)
     (outBytes : List (BitVec 8)) (st : SocketType) (peer? : Option SockaddrIn)
@@ -3339,12 +3476,14 @@ private theorem checkRecvfromCheckSrcAddr_sound (s : State) (ret : BitVec 64)
            else
              let klen : Nat := if st == .dgram then 16 else 0
              let copyLen := min userLen.toNat klen
-             if !s.mem.canWrite addrlenPtr 4 ||
-                 (copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ USER_VA_LIMIT) ||
-                   !s.mem.canWrite srcAddr copyLen)) then
-               if !s.mem.canWrite addrlenPtr 1 ||
-                   (copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ USER_VA_LIMIT) ||
-                     !s.mem.canWrite srcAddr 1)) then
+             if !s.mem.canWrite addrlenPtr 4 then
+               if !s.mem.canWrite addrlenPtr 1 then
+                 checkFailSrc EFAULT_RET
+               else
+                 false
+             else if copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ USER_VA_LIMIT) ||
+                 !s.mem.canWrite srcAddr copyLen) then
+               if !decide (srcAddr.toNat + copyLen ≤ USER_VA_LIMIT) || !s.mem.canWrite srcAddr 1 then
                  checkFailSrc EFAULT_RET
                else
                  false
@@ -3353,9 +3492,13 @@ private theorem checkRecvfromCheckSrcAddr_sound (s : State) (ret : BitVec 64)
              else
                ((ret == EFAULT_RET || ret == 0#64) && outBytes.isEmpty) ||
                checkRecvfromErr ret outBytes st peer?) = true →
+    (hvaOk : decide ((s.readReg64 Reg.x1).toNat + min (s.readReg64 Reg.x2).toNat MAX_RW_COUNT ≤ USER_VA_LIMIT) = true) →
+    (hflOk : ((s.readReg64 Reg.x3).truncate 32 &&& ~~~(MSG_TRUNC ||| MSG_DONTWAIT ||| MSG_NOSIGNAL)) == 0#32) →
+    (htrOk : !(((s.readReg64 Reg.x3).truncate 32 &&& MSG_TRUNC) != 0#32 && st == .stream) = true) →
     (∀ peer, peer? = some peer →
       ∃ fd desc, s.os.fs.lookupFd ((s.readReg64 Reg.x0).truncate 32) = .ok (fd, desc) ∧
         desc.kind = .socket (.inet st (.connected peer))) →
+    (hos : recvfromPostOs s = s.os) →
     let buf        := s.readReg64 Reg.x1
     let len'       := min (s.readReg64 Reg.x2).toNat MAX_RW_COUNT
     let hasTrunc   := ((s.readReg64 Reg.x3).truncate 32 &&& MSG_TRUNC) != 0#32
@@ -3384,56 +3527,61 @@ private theorem checkRecvfromCheckSrcAddr_sound (s : State) (ret : BitVec 64)
       | none =>
         post (AsmCore.SyscallResult.trap s.mem s.os "unmodeled recvfrom srcAddr on AF_UNIX socket")
       | some peer =>
-        let failSrc (errRet : BitVec 64) : Prop :=
+        let failSrc (mBase : Memory) (errRet : BitVec 64) : Prop :=
           if bufWritable then
             (∃ bs : List (BitVec 8), bs.length ≤ len' ∧
-              post (AsmCore.SyscallResult.retVal (s.mem.writeBytes buf bs) s.os errRet)) ∨
+              post (AsmCore.SyscallResult.retVal (mBase.writeBytes buf bs) s.os errRet)) ∨
             recvErr
           else
-            post (AsmCore.SyscallResult.retVal s.mem s.os EFAULT_RET) ∨
-            post (AsmCore.SyscallResult.retVal s.mem s.os errRet) ∨
+            post (AsmCore.SyscallResult.retVal mBase s.os EFAULT_RET) ∨
+            post (AsmCore.SyscallResult.retVal mBase s.os errRet) ∨
             recvErr
         if !decide (addrlenPtr.toNat + 4 ≤ USER_VA_LIMIT) || !s.mem.allPerm (·.r) addrlenPtr 4 then
-          failSrc EFAULT_RET
+          failSrc s.mem EFAULT_RET
         else if !s.mem.canRead addrlenPtr 4 then
           post (AsmCore.SyscallResult.trap s.mem s.os "recvfrom addrlen in lazy-free memory")
         else
           let userLen := s.mem.read32 addrlenPtr
           if userLen.slt 0#32 then
-            failSrc (-EINVAL)
+            failSrc s.mem (-EINVAL)
           else
             let klen : Nat := if st == .dgram then 16 else 0
             let copyLen := min userLen.toNat klen
-            if !s.mem.canWrite addrlenPtr 4 ||
-                (copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ USER_VA_LIMIT) ||
-                  !s.mem.canWrite srcAddr copyLen)) then
-              if !s.mem.canWrite addrlenPtr 1 ||
-                  (copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ USER_VA_LIMIT) ||
-                    !s.mem.canWrite srcAddr 1)) then
-                failSrc EFAULT_RET
+            if !s.mem.canWrite addrlenPtr 4 then
+              if !s.mem.canWrite addrlenPtr 1 then
+                failSrc s.mem EFAULT_RET
               else
-                post (AsmCore.SyscallResult.trap s.mem s.os "unmodeled recvfrom partial-fault srcAddr")
+                post (AsmCore.SyscallResult.trap s.mem s.os "unmodeled recvfrom partial-fault addrlen")
             else
-              let sinBytes := encodeSockaddrIn peer
-              let applySrc (m : Memory) : Memory :=
-                let m1 := m.writeBytes addrlenPtr (leBytes32 (BitVec.ofNat 32 klen))
-                if copyLen > 0 then m1.writeBytes srcAddr (sinBytes.take copyLen) else m1
-              if bufWritable then
-                (∃ origLen : Nat, ∃ bs : List (BitVec 8),
-                  (if hasTrunc && (st == .dgram || st == .seqpacket) then
-                    origLen ≤ INT_MAX ∧ bs.length = min len' origLen
-                   else
-                    origLen ≤ len' ∧ bs.length = origLen) ∧
-                  post (AsmCore.SyscallResult.retVal
-                    (applySrc (s.mem.writeBytes buf bs)) s.os (BitVec.ofNat 64 origLen))) ∨
-                recvErr
+              let mLen := s.mem.writeBytes addrlenPtr (leBytes32 (BitVec.ofNat 32 klen))
+              if copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ USER_VA_LIMIT) ||
+                  !s.mem.canWrite srcAddr copyLen) then
+                if !decide (srcAddr.toNat + copyLen ≤ USER_VA_LIMIT) || !s.mem.canWrite srcAddr 1 then
+                  failSrc mLen EFAULT_RET
+                else
+                  post (AsmCore.SyscallResult.trap s.mem s.os "unmodeled recvfrom partial-fault srcAddr")
               else
-                post (AsmCore.SyscallResult.retVal s.mem s.os EFAULT_RET) ∨
-                recvErr ∨
-                post (AsmCore.SyscallResult.retVal (applySrc s.mem) s.os 0#64) := by
-  intro h hpeer
+                let sinBytes := encodeSockaddrIn peer
+                let applySrc (m : Memory) : Memory :=
+                  let m1 := m.writeBytes addrlenPtr (leBytes32 (BitVec.ofNat 32 klen))
+                  if copyLen > 0 then m1.writeBytes srcAddr (sinBytes.take copyLen) else m1
+                if bufWritable then
+                  (∃ origLen : Nat, ∃ bs : List (BitVec 8),
+                    (if hasTrunc && (st == .dgram || st == .seqpacket) then
+                      origLen ≤ INT_MAX ∧ bs.length = min len' origLen
+                     else
+                      origLen ≤ len' ∧ bs.length = origLen) ∧
+                    post (AsmCore.SyscallResult.retVal
+                      (applySrc (s.mem.writeBytes buf bs)) s.os (BitVec.ofNat 64 origLen))) ∨
+                  recvErr
+                else
+                  post (AsmCore.SyscallResult.retVal s.mem s.os EFAULT_RET) ∨
+                  recvErr ∨
+                  post (AsmCore.SyscallResult.retVal (applySrc s.mem) s.os 0#64) := by
+  intro h hvaOk hflOk htrOk hpeer hos
   dsimp only at h ⊢
-  have hfailSrc : ∀ (errRet : BitVec 64), errRet.slt 0#64 = true →
+  have hfailSrcMem : ∀ (errRet : BitVec 64), errRet.slt 0#64 = true →
+      recvfromFaultBaseMem s ret = s.mem →
       (if bufWritable then
           (ret == errRet && decide (outBytes.length ≤ min (s.readReg64 Reg.x2).toNat MAX_RW_COUNT)) ||
           checkRecvfromErr ret outBytes st peer?
@@ -3453,100 +3601,192 @@ private theorem checkRecvfromCheckSrcAddr_sound (s : State) (ret : BitVec 64)
           (∃ e : BitVec 64,
             (IsSocketErrno e ∨ e = ENOTCONN ∨ (peer?.isNone ∧ st = .stream ∧ e = EINVAL)) ∧
             buildRecvfromPost s ret outBytes = applySyscallResult s (AsmCore.SyscallResult.retVal s.mem s.os (-e)))) := by
-    intro errRet hslt hchk
+    intro errRet hslt hmBase hchk
     cases bufWritable
     · simp only [Bool.false_eq_true, ↓reduceIte, Bool.or_eq_true] at hchk ⊢
       rcases hchk with hret | herr
       · simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, List.isEmpty_iff] at hret
         rcases hret with ⟨hef | herr', hout⟩
-        · left; unfold buildRecvfromPost; rw [hef, hout]; rfl
-        · right; left; unfold buildRecvfromPost; rw [herr', hslt, hout]; rfl
-      · right; right; exact checkRecvfromErr_sound s ret outBytes st peer? herr
+        · left; unfold buildRecvfromPost; rw [hmBase, hos, hef, hout]; rfl
+        · right; left; unfold buildRecvfromPost; rw [hmBase, hos, herr', hslt, hout]; rfl
+      · right; right; exact checkRecvfromErr_sound s ret outBytes st peer? herr hmBase hos
     · simp only [↓reduceIte, Bool.or_eq_true] at hchk ⊢
       rcases hchk with hret | herr
       · left
         simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hret
         refine ⟨outBytes, hret.2, ?_⟩
-        unfold buildRecvfromPost; rw [hret.1, hslt]; rfl
-      · right; exact checkRecvfromErr_sound s ret outBytes st peer? herr
+        unfold buildRecvfromPost; rw [hmBase, hos, hret.1, hslt]; rfl
+      · right; exact checkRecvfromErr_sound s ret outBytes st peer? herr hmBase hos
   by_cases hsrc0 : (s.readReg64 Reg.x4 == 0#64) = true
-  · simp only [hsrc0, ↓reduceIte] at h ⊢
+  · have hmBase0 : recvfromFaultBaseMem s ret = s.mem := by
+      unfold recvfromFaultBaseMem
+      simp [beq_iff_eq.mp hsrc0]
+    simp only [hsrc0, ↓reduceIte] at h ⊢
     cases bufWritable
     · simp only [Bool.false_eq_true, ↓reduceIte, Bool.or_eq_true] at h ⊢
       rcases h with hret | herr
       · simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, List.isEmpty_iff] at hret
         rcases hret with ⟨hef | h0, hout⟩
-        · left; unfold buildRecvfromPost; rw [hef, hout]; rfl
-        · right; right; unfold buildRecvfromPost; simp only [h0, hsrc0, ↓reduceIte, hout]; rfl
-      · right; left; exact checkRecvfromErr_sound s ret outBytes st peer? herr
+        · left; unfold buildRecvfromPost; rw [hmBase0, hos, hef, hout]; rfl
+        · right; right; unfold buildRecvfromPost; simp only [h0, hsrc0, hos, ↓reduceIte, hout]; rfl
+      · right; left; exact checkRecvfromErr_sound s ret outBytes st peer? herr hmBase0 hos
     · simp only [↓reduceIte] at h ⊢
-      refine checkRecvfromFinish_sound s ret outBytes st peer? id h ?_
+      refine checkRecvfromFinish_sound s ret outBytes st peer? id h hmBase0 hos ?_
       intro hslt
       unfold buildRecvfromPost
-      simp only [hslt, hsrc0, Bool.false_eq_true, ↓reduceIte, id_eq]
+      simp only [hslt, hsrc0, hos, Bool.false_eq_true, ↓reduceIte, id_eq]
   · have hsrc0 : (s.readReg64 Reg.x4 == 0#64) = false := Bool.eq_false_iff.mpr hsrc0
+    have hsrcNe : (s.readReg64 Reg.x4 != 0#64) = true := by
+      simp [bne, hsrc0]
     simp only [hsrc0, Bool.false_eq_true, ↓reduceIte] at h ⊢
     cases peer? with
     | none => cases h
     | some peer =>
+      rcases hpeer peer rfl with ⟨fd, desc, hfd, hk⟩
       dsimp only at h ⊢
       cases halR : (!decide ((s.readReg64 Reg.x5).toNat + 4 ≤ USER_VA_LIMIT) ||
           !s.mem.allPerm (·.r) (s.readReg64 Reg.x5) 4)
-      · simp only [halR, Bool.false_eq_true, ↓reduceIte] at h ⊢
+      · have halR1 : decide ((s.readReg64 Reg.x5).toNat + 4 ≤ USER_VA_LIMIT) = true := by
+          simp only [Bool.or_eq_false_iff, Bool.not_eq_false'] at halR; exact halR.1
+        have halR2 : s.mem.allPerm (·.r) (s.readReg64 Reg.x5) 4 = true := by
+          simp only [Bool.or_eq_false_iff, Bool.not_eq_false'] at halR; exact halR.2
+        simp only [halR, Bool.false_eq_true, ↓reduceIte] at h ⊢
         cases halC : !s.mem.canRead (s.readReg64 Reg.x5) 4
-        · simp only [halC, Bool.false_eq_true, ↓reduceIte] at h ⊢
+        · have halC1 : s.mem.canRead (s.readReg64 Reg.x5) 4 = true := by
+            simpa [Bool.not_eq_false'] using halC
+          simp only [halC, Bool.false_eq_true, ↓reduceIte] at h ⊢
           cases hul : (s.mem.read32 (s.readReg64 Reg.x5)).slt 0#32
           · simp only [hul, Bool.false_eq_true, ↓reduceIte] at h ⊢
-            cases hsw : (!s.mem.canWrite (s.readReg64 Reg.x5) 4 ||
-                (decide (min (s.mem.read32 (s.readReg64 Reg.x5)).toNat (if st == .dgram then 16 else 0) > 0) &&
+            cases halW : !s.mem.canWrite (s.readReg64 Reg.x5) 4
+            · have halW1 : s.mem.canWrite (s.readReg64 Reg.x5) 4 = true := by
+                simpa [Bool.not_eq_false'] using halW
+              simp only [halW, Bool.false_eq_true, ↓reduceIte] at h ⊢
+              cases hsrcW : (decide (min (s.mem.read32 (s.readReg64 Reg.x5)).toNat (if st == .dgram then 16 else 0) > 0) &&
                   (!decide ((s.readReg64 Reg.x4).toNat + min (s.mem.read32 (s.readReg64 Reg.x5)).toNat (if st == .dgram then 16 else 0) ≤ USER_VA_LIMIT) ||
-                    !s.mem.canWrite (s.readReg64 Reg.x4) (min (s.mem.read32 (s.readReg64 Reg.x5)).toNat (if st == .dgram then 16 else 0)))))
-            · simp only [hsw, Bool.false_eq_true, ↓reduceIte] at h ⊢
-              rcases hpeer peer rfl with ⟨fd, desc, hfd, hk⟩
-              let klen : Nat := if st == .dgram then 16 else 0
-              let copyLen := min (s.mem.read32 (s.readReg64 Reg.x5)).toNat klen
-              let sinBytes := encodeSockaddrIn peer
-              let applySrc : Memory → Memory := fun m =>
-                let m1 := m.writeBytes (s.readReg64 Reg.x5) (leBytes32 (BitVec.ofNat 32 klen))
-                if copyLen > 0 then m1.writeBytes (s.readReg64 Reg.x4) (sinBytes.take copyLen) else m1
-              cases bufWritable
-              · simp only [Bool.false_eq_true, ↓reduceIte, Bool.or_eq_true] at h ⊢
-                rcases h with hret | herr
-                · simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, List.isEmpty_iff] at hret
-                  rcases hret with ⟨hef | h0, hout⟩
-                  · left; unfold buildRecvfromPost; rw [hef, hout]; rfl
-                  · right; right
-                    unfold buildRecvfromPost
-                    dsimp only [CpuState.readReg32]
-                    simp only [h0, hsrc0, Bool.false_eq_true, ↓reduceIte, hfd, hk, hout]
-                    rfl
-                · right; left; exact checkRecvfromErr_sound s ret outBytes st (some peer) herr
-              · simp only [↓reduceIte] at h ⊢
-                refine checkRecvfromFinish_sound s ret outBytes st (some peer) applySrc h ?_
-                intro hslt
-                unfold buildRecvfromPost
-                dsimp only [CpuState.readReg32, applySrc, klen, copyLen, sinBytes]
-                simp only [hslt, hsrc0, Bool.false_eq_true, ↓reduceIte, hfd, hk]
-            · simp only [hsw, ↓reduceIte] at h ⊢
-              cases hsw1 : (!s.mem.canWrite (s.readReg64 Reg.x5) 1 ||
-                  (decide (min (s.mem.read32 (s.readReg64 Reg.x5)).toNat (if st == .dgram then 16 else 0) > 0) &&
-                    (!decide ((s.readReg64 Reg.x4).toNat + min (s.mem.read32 (s.readReg64 Reg.x5)).toNat (if st == .dgram then 16 else 0) ≤ USER_VA_LIMIT) ||
-                      !s.mem.canWrite (s.readReg64 Reg.x4) 1)))
-              · simp only [hsw1, Bool.false_eq_true, ↓reduceIte] at h
-              · simp only [hsw1, ↓reduceIte] at h ⊢
-                exact hfailSrc EFAULT_RET (by decide) h
-          · simp only [hul, ↓reduceIte] at h ⊢
-            exact hfailSrc (-EINVAL) (by decide) h
+                    !s.mem.canWrite (s.readReg64 Reg.x4) (min (s.mem.read32 (s.readReg64 Reg.x5)).toNat (if st == .dgram then 16 else 0))))
+              · have hmBaseOk : recvfromFaultBaseMem s ret = s.mem := by
+                  unfold recvfromFaultBaseMem
+                  dsimp only [CpuState.readReg32]
+                  simp only [hvaOk, hflOk, hsrcNe, hfd, hk, halR1, halR2, halC1, hul, halW1,
+                    hsrcW, Bool.not_false, Bool.and_true, Bool.false_eq_true, ↓reduceIte, ite_self]
+                simp only [hsrcW, Bool.false_eq_true, ↓reduceIte] at h ⊢
+                let klen : Nat := if st == .dgram then 16 else 0
+                let copyLen := min (s.mem.read32 (s.readReg64 Reg.x5)).toNat klen
+                let sinBytes := encodeSockaddrIn peer
+                let applySrc : Memory → Memory := fun m =>
+                  let m1 := m.writeBytes (s.readReg64 Reg.x5) (leBytes32 (BitVec.ofNat 32 klen))
+                  if copyLen > 0 then m1.writeBytes (s.readReg64 Reg.x4) (sinBytes.take copyLen) else m1
+                cases bufWritable
+                · simp only [Bool.false_eq_true, ↓reduceIte, Bool.or_eq_true] at h ⊢
+                  rcases h with hret | herr
+                  · simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, List.isEmpty_iff] at hret
+                    rcases hret with ⟨hef | h0, hout⟩
+                    · left; unfold buildRecvfromPost; rw [hmBaseOk, hos, hef, hout]; rfl
+                    · right; right
+                      unfold buildRecvfromPost
+                      dsimp only [CpuState.readReg32]
+                      simp only [h0, hsrc0, hos, Bool.false_eq_true, ↓reduceIte, hfd, hk, hout]
+                      rfl
+                  · right; left; exact checkRecvfromErr_sound s ret outBytes st (some peer) herr hmBaseOk hos
+                · simp only [↓reduceIte] at h ⊢
+                  refine checkRecvfromFinish_sound s ret outBytes st (some peer) applySrc h hmBaseOk hos ?_
+                  intro hslt
+                  unfold buildRecvfromPost
+                  dsimp only [CpuState.readReg32, applySrc, klen, copyLen, sinBytes]
+                  simp only [hslt, hsrc0, hos, Bool.false_eq_true, ↓reduceIte, hfd, hk]
+              · simp only [hsrcW, ↓reduceIte] at h ⊢
+                cases hsrcW1 : (!decide ((s.readReg64 Reg.x4).toNat + min (s.mem.read32 (s.readReg64 Reg.x5)).toNat (if st == .dgram then 16 else 0) ≤ USER_VA_LIMIT) ||
+                    !s.mem.canWrite (s.readReg64 Reg.x4) 1)
+                · simp only [hsrcW1, Bool.false_eq_true, ↓reduceIte] at h
+                · simp only [hsrcW1, ↓reduceIte] at h ⊢
+                  by_cases hef : ret = EFAULT_RET
+                  · have hmBaseLen : recvfromFaultBaseMem s ret =
+                        s.mem.writeBytes (s.readReg64 Reg.x5)
+                          (leBytes32 (BitVec.ofNat 32 (if st == .dgram then 16 else 0))) := by
+                      unfold recvfromFaultBaseMem
+                      dsimp only [CpuState.readReg32]
+                      have htr' : (!(((s.readReg64 Reg.x3).truncate 32 &&& MSG_TRUNC) != 0#32 && st == .stream)) = true := htrOk
+                      simp only [hef, beq_self_eq_true, hvaOk, hflOk, hsrcNe, hfd, hk,
+                        halR1, halR2, halC1, hul, halW1, hsrcW, Bool.not_false, Bool.and_true, ↓reduceIte]
+                      have hcond : (!((BitVec.truncate 32 (s.readReg64 Reg.x3) &&& MSG_TRUNC) != 0#32 && st == .stream)) = true := htr'
+                      rw [hcond]; simp only [↓reduceIte]
+                    cases bufWritable
+                    · simp only [Bool.false_eq_true, ↓reduceIte, Bool.or_eq_true] at h ⊢
+                      have hout : outBytes = [] := by
+                        rcases h with hret | herr
+                        · simp only [Bool.and_eq_true, List.isEmpty_iff] at hret; exact hret.2
+                        · unfold checkRecvfromErr at herr
+                          simp only [Bool.and_eq_true, List.isEmpty_iff] at herr; exact herr.1
+                      left
+                      unfold buildRecvfromPost
+                      rw [hmBaseLen, hos, hef, hout]; rfl
+                    · simp only [↓reduceIte, Bool.or_eq_true] at h ⊢
+                      have hle : outBytes.length ≤ min (s.readReg64 Reg.x2).toNat MAX_RW_COUNT := by
+                        rcases h with hret | herr
+                        · simp only [Bool.and_eq_true, decide_eq_true_eq] at hret; exact hret.2
+                        · unfold checkRecvfromErr at herr
+                          simp only [Bool.and_eq_true, List.isEmpty_iff] at herr
+                          rw [herr.1]; exact Nat.zero_le _
+                      left
+                      refine ⟨outBytes, hle, ?_⟩
+                      unfold buildRecvfromPost
+                      rw [hmBaseLen, hos, hef]; rfl
+                  · have hmBaseNe : recvfromFaultBaseMem s ret = s.mem := by
+                      unfold recvfromFaultBaseMem
+                      simp [beq_eq_false_iff_ne.mpr hef]
+                    cases bufWritable
+                    · simp only [Bool.false_eq_true, ↓reduceIte, Bool.or_eq_true,
+                        beq_eq_false_iff_ne.mpr hef, Bool.or_self, Bool.false_and, false_or] at h ⊢
+                      right; right
+                      exact checkRecvfromErr_sound s ret outBytes st (some peer) h hmBaseNe hos
+                    · simp only [↓reduceIte, Bool.or_eq_true,
+                        beq_eq_false_iff_ne.mpr hef, Bool.false_and, Bool.false_eq_true, false_or] at h ⊢
+                      right
+                      exact checkRecvfromErr_sound s ret outBytes st (some peer) h hmBaseNe hos
+            · have hmBaseAlW : recvfromFaultBaseMem s ret = s.mem := by
+                have halW0 : s.mem.canWrite (s.readReg64 Reg.x5) 4 = false := by
+                  simpa [Bool.not_eq_true'] using halW
+                unfold recvfromFaultBaseMem
+                dsimp only [CpuState.readReg32]
+                simp only [hfd, hk, halW0, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+                split <;> rfl
+              simp only [halW, ↓reduceIte] at h ⊢
+              cases halW1 : !s.mem.canWrite (s.readReg64 Reg.x5) 1
+              · simp only [halW1, Bool.false_eq_true, ↓reduceIte] at h
+              · simp only [halW1, ↓reduceIte] at h ⊢
+                exact hfailSrcMem EFAULT_RET (by decide) hmBaseAlW h
+          · have hmBaseUl : recvfromFaultBaseMem s ret = s.mem := by
+              unfold recvfromFaultBaseMem
+              dsimp only [CpuState.readReg32]
+              simp only [hfd, hk, hul, Bool.not_true, Bool.and_false, Bool.false_and,
+                Bool.false_eq_true, ↓reduceIte]
+              split <;> rfl
+            simp only [hul, ↓reduceIte] at h ⊢
+            exact hfailSrcMem (-EINVAL) (by decide) hmBaseUl h
         · simp only [halC, ↓reduceIte] at h; cases h
-      · simp only [halR, ↓reduceIte] at h ⊢
-        exact hfailSrc EFAULT_RET (by decide) h
+      · have hmBaseAlR : recvfromFaultBaseMem s ret = s.mem := by
+          unfold recvfromFaultBaseMem
+          dsimp only [CpuState.readReg32]
+          simp only [hfd, hk]
+          simp only [Bool.or_eq_true, Bool.not_eq_true'] at halR
+          rcases halR with h1 | h2
+          · simp only [h1, Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+            split <;> rfl
+          · simp only [h2, Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+            split <;> rfl
+        simp only [halR, ↓reduceIte] at h ⊢
+        exact hfailSrcMem EFAULT_RET (by decide) hmBaseAlR h
 
 private theorem checkRecvfromDoRecv_sound (s : State) (ret : BitVec 64)
     (outBytes : List (BitVec 8)) (st : SocketType) (peer? : Option SockaddrIn) :
     checkRecvfromDoRecv s ret outBytes st peer? = true →
+    (hvaOk : decide ((s.readReg64 Reg.x1).toNat + min (s.readReg64 Reg.x2).toNat MAX_RW_COUNT ≤ USER_VA_LIMIT) = true) →
+    (hflOk : ((s.readReg64 Reg.x3).truncate 32 &&& ~~~(MSG_TRUNC ||| MSG_DONTWAIT ||| MSG_NOSIGNAL)) == 0#32) →
+    (htrOk : !(((s.readReg64 Reg.x3).truncate 32 &&& MSG_TRUNC) != 0#32 && st == .stream) = true) →
     (∀ peer, peer? = some peer →
       ∃ fd desc, s.os.fs.lookupFd ((s.readReg64 Reg.x0).truncate 32) = .ok (fd, desc) ∧
         desc.kind = .socket (.inet st (.connected peer))) →
+    (hos : recvfromPostOs s = s.os) →
     let buf        := s.readReg64 Reg.x1
     let len'       := min (s.readReg64 Reg.x2).toNat MAX_RW_COUNT
     let hasTrunc   := ((s.readReg64 Reg.x3).truncate 32 &&& MSG_TRUNC) != 0#32
@@ -3576,53 +3816,57 @@ private theorem checkRecvfromDoRecv_sound (s : State) (ret : BitVec 64)
         | none =>
           post (AsmCore.SyscallResult.trap s.mem s.os "unmodeled recvfrom srcAddr on AF_UNIX socket")
         | some peer =>
-          let failSrc (errRet : BitVec 64) : Prop :=
+          let failSrc (mBase : Memory) (errRet : BitVec 64) : Prop :=
             if bufWritable then
               (∃ bs : List (BitVec 8), bs.length ≤ len' ∧
-                post (AsmCore.SyscallResult.retVal (s.mem.writeBytes buf bs) s.os errRet)) ∨
+                post (AsmCore.SyscallResult.retVal (mBase.writeBytes buf bs) s.os errRet)) ∨
               recvErr
             else
-              post (AsmCore.SyscallResult.retVal s.mem s.os EFAULT_RET) ∨
-              post (AsmCore.SyscallResult.retVal s.mem s.os errRet) ∨
+              post (AsmCore.SyscallResult.retVal mBase s.os EFAULT_RET) ∨
+              post (AsmCore.SyscallResult.retVal mBase s.os errRet) ∨
               recvErr
           if !decide (addrlenPtr.toNat + 4 ≤ USER_VA_LIMIT) || !s.mem.allPerm (·.r) addrlenPtr 4 then
-            failSrc EFAULT_RET
+            failSrc s.mem EFAULT_RET
           else if !s.mem.canRead addrlenPtr 4 then
             post (AsmCore.SyscallResult.trap s.mem s.os "recvfrom addrlen in lazy-free memory")
           else
             let userLen := s.mem.read32 addrlenPtr
             if userLen.slt 0#32 then
-              failSrc (-EINVAL)
+              failSrc s.mem (-EINVAL)
             else
               let klen : Nat := if st == .dgram then 16 else 0
               let copyLen := min userLen.toNat klen
-              if !s.mem.canWrite addrlenPtr 4 ||
-                  (copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ USER_VA_LIMIT) ||
-                    !s.mem.canWrite srcAddr copyLen)) then
-                if !s.mem.canWrite addrlenPtr 1 ||
-                    (copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ USER_VA_LIMIT) ||
-                      !s.mem.canWrite srcAddr 1)) then
-                  failSrc EFAULT_RET
+              if !s.mem.canWrite addrlenPtr 4 then
+                if !s.mem.canWrite addrlenPtr 1 then
+                  failSrc s.mem EFAULT_RET
                 else
-                  post (AsmCore.SyscallResult.trap s.mem s.os "unmodeled recvfrom partial-fault srcAddr")
+                  post (AsmCore.SyscallResult.trap s.mem s.os "unmodeled recvfrom partial-fault addrlen")
               else
-                let sinBytes := encodeSockaddrIn peer
-                let applySrc (m : Memory) : Memory :=
-                  let m1 := m.writeBytes addrlenPtr (leBytes32 (BitVec.ofNat 32 klen))
-                  if copyLen > 0 then m1.writeBytes srcAddr (sinBytes.take copyLen) else m1
-                if bufWritable then
-                  (∃ origLen : Nat, ∃ bs : List (BitVec 8),
-                    (if hasTrunc && (st == .dgram || st == .seqpacket) then
-                      origLen ≤ INT_MAX ∧ bs.length = min len' origLen
-                     else
-                      origLen ≤ len' ∧ bs.length = origLen) ∧
-                    post (AsmCore.SyscallResult.retVal
-                      (applySrc (s.mem.writeBytes buf bs)) s.os (BitVec.ofNat 64 origLen))) ∨
-                  recvErr
+                let mLen := s.mem.writeBytes addrlenPtr (leBytes32 (BitVec.ofNat 32 klen))
+                if copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ USER_VA_LIMIT) ||
+                    !s.mem.canWrite srcAddr copyLen) then
+                  if !decide (srcAddr.toNat + copyLen ≤ USER_VA_LIMIT) || !s.mem.canWrite srcAddr 1 then
+                    failSrc mLen EFAULT_RET
+                  else
+                    post (AsmCore.SyscallResult.trap s.mem s.os "unmodeled recvfrom partial-fault srcAddr")
                 else
-                  post (AsmCore.SyscallResult.retVal s.mem s.os EFAULT_RET) ∨
-                  recvErr ∨
-                  post (AsmCore.SyscallResult.retVal (applySrc s.mem) s.os 0#64)
+                  let sinBytes := encodeSockaddrIn peer
+                  let applySrc (m : Memory) : Memory :=
+                    let m1 := m.writeBytes addrlenPtr (leBytes32 (BitVec.ofNat 32 klen))
+                    if copyLen > 0 then m1.writeBytes srcAddr (sinBytes.take copyLen) else m1
+                  if bufWritable then
+                    (∃ origLen : Nat, ∃ bs : List (BitVec 8),
+                      (if hasTrunc && (st == .dgram || st == .seqpacket) then
+                        origLen ≤ INT_MAX ∧ bs.length = min len' origLen
+                       else
+                        origLen ≤ len' ∧ bs.length = origLen) ∧
+                      post (AsmCore.SyscallResult.retVal
+                        (applySrc (s.mem.writeBytes buf bs)) s.os (BitVec.ofNat 64 origLen))) ∨
+                    recvErr
+                  else
+                    post (AsmCore.SyscallResult.retVal s.mem s.os EFAULT_RET) ∨
+                    recvErr ∨
+                    post (AsmCore.SyscallResult.retVal (applySrc s.mem) s.os 0#64)
     if len' > 0 && !s.mem.canWrite buf len' then
       if !s.mem.canWrite buf 1 then
         checkSrcAddr false
@@ -3630,21 +3874,21 @@ private theorem checkRecvfromDoRecv_sound (s : State) (ret : BitVec 64)
         post (AsmCore.SyscallResult.trap s.mem s.os "unmodeled recvfrom partial-fault buf")
     else
       checkSrcAddr true := by
-  intro h hpeer
+  intro h hvaOk hflOk htrOk hpeer hos
   unfold checkRecvfromDoRecv at h
   dsimp only [CpuState.readReg32] at h ⊢
   cases hbw : (decide (min (s.readReg64 Reg.x2).toNat MAX_RW_COUNT > 0) &&
       !s.mem.canWrite (s.readReg64 Reg.x1) (min (s.readReg64 Reg.x2).toNat MAX_RW_COUNT))
   · simp only [hbw, Bool.false_eq_true, ↓reduceIte] at h ⊢
     have hsub := checkRecvfromCheckSrcAddr_sound s ret outBytes st peer? true
-      (by simpa only [↓reduceIte] using h) hpeer
+      (by simpa only [↓reduceIte] using h) hvaOk hflOk htrOk hpeer hos
     simpa only [↓reduceIte] using hsub
   · simp only [hbw, ↓reduceIte] at h ⊢
     cases hbw1 : !s.mem.canWrite (s.readReg64 Reg.x1) 1
     · simp only [hbw1, Bool.false_eq_true, ↓reduceIte] at h
     · simp only [hbw1, ↓reduceIte] at h ⊢
       have hsub := checkRecvfromCheckSrcAddr_sound s ret outBytes st peer? false
-        (by simpa only [Bool.false_eq_true, ↓reduceIte] using h) hpeer
+        (by simpa only [Bool.false_eq_true, ↓reduceIte] using h) hvaOk hflOk htrOk hpeer hos
       simpa only [Bool.false_eq_true, ↓reduceIte] using hsub
 
 theorem checkRecvfromOutcome_sound (s : State) (ret : BitVec 64) (outBytes : List (BitVec 8))
@@ -3655,21 +3899,35 @@ theorem checkRecvfromOutcome_sound (s : State) (ret : BitVec 64) (outBytes : Lis
   dsimp only [arm64Abi, arm64Args, CpuState.readReg32] at h ⊢
   rw [show (BitVec.ofNat 64 USER_VA_LIMIT).toNat = USER_VA_LIMIT from rfl]
   cases hva : !decide ((s.readReg64 Reg.x1).toNat + min (s.readReg64 Reg.x2).toNat MAX_RW_COUNT ≤ USER_VA_LIMIT)
-  · simp only [hva, Bool.false_eq_true, ↓reduceIte] at h ⊢
+  · have hvaOk : decide ((s.readReg64 Reg.x1).toNat + min (s.readReg64 Reg.x2).toNat MAX_RW_COUNT ≤ USER_VA_LIMIT) = true := by
+      simpa [Bool.not_eq_false'] using hva
+    simp only [hva, Bool.false_eq_true, ↓reduceIte] at h ⊢
     cases hfd : s.os.fs.lookupFd ((s.readReg64 Reg.x0).truncate 32) with
     | errno e =>
       simp only [hfd, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h ⊢
+      have hmBase : recvfromFaultBaseMem s ret = s.mem := by
+        unfold recvfromFaultBaseMem; dsimp only [CpuState.readReg32]
+        simp only [hfd]; split <;> rfl
+      have hos : recvfromPostOs s = s.os := by
+        unfold recvfromPostOs; dsimp only [CpuState.readReg32]
+        simp only [hfd, ite_self]
       unfold buildRecvfromPost
-      rw [h.1, h.2]
+      rw [hmBase, hos, h.1, h.2]
       have hslt : (-e).slt 0#64 = true := by
         dsimp only [FsState.lookupFd] at hfd
-        split at hfd
-        · cases hfd; decide
-        · split at hfd
-          · split at hfd
-            · cases hfd
-            · cases hfd; decide
-          · cases hfd
+        cases hslot : s.os.fs.lookupFdSlot ((s.readReg64 Reg.x0).truncate 32) with
+        | errno e' =>
+          rw [hslot] at hfd; cases hfd
+          dsimp only [FsState.lookupFdSlot] at hslot
+          split at hslot
+          · cases hslot; decide
+          · split at hslot
+            · split at hslot
+              · cases hslot
+              · cases hslot; decide
+            · split at hslot <;> cases hslot
+        | trap _ => rw [hslot] at hfd; cases hfd
+        | ok _ => rw [hslot] at hfd; cases hfd
       simp only [hslt, ↓reduceIte]; rfl
     | trap msg => simp only [hfd] at h; cases h
     | ok pair =>
@@ -3677,30 +3935,103 @@ theorem checkRecvfromOutcome_sound (s : State) (ret : BitVec 64) (outBytes : Lis
       simp only [hfd] at h ⊢
       cases hk : desc.kind with
       | custom _ => simp only [hk] at h; cases h
-      | localFile | localDir | stdio | memfd | oPath | devUrandom =>
+      | localFile | localDir | stdio | memfd | oPath | devUrandom | eventfd _ | epoll _ | pipeEnd _ _ =>
         simp only [hk, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h ⊢
-        unfold buildRecvfromPost; rw [h.1, h.2]; rfl
+        have hmBase : recvfromFaultBaseMem s ret = s.mem := by
+          unfold recvfromFaultBaseMem; dsimp only [CpuState.readReg32]
+          simp only [hfd, hk]; split <;> rfl
+        have hos : recvfromPostOs s = s.os := by
+          unfold recvfromPostOs; dsimp only [CpuState.readReg32]
+          simp only [hfd, hk, ite_self]
+        unfold buildRecvfromPost; rw [hmBase, hos, h.1, h.2]; rfl
       | socket sock =>
         simp only [hk] at h ⊢
         cases hfl : (((s.readReg64 Reg.x3).truncate 32 &&& ~~~(MSG_TRUNC ||| MSG_DONTWAIT ||| MSG_NOSIGNAL)) != 0#32)
-        · simp only [hfl, Bool.false_eq_true, ↓reduceIte] at h ⊢
+        · have hflOk : ((s.readReg64 Reg.x3).truncate 32 &&& ~~~(MSG_TRUNC ||| MSG_DONTWAIT ||| MSG_NOSIGNAL)) == 0#32 := by
+            simpa [bne] using hfl
+          simp only [hfl, Bool.false_eq_true, ↓reduceIte] at h ⊢
           cases hsock : sock with
           | unix st =>
             simp only [hsock] at h ⊢
             cases hts : ((((s.readReg64 Reg.x3).truncate 32 &&& MSG_TRUNC) != 0#32) && st == .stream)
             · simp only [hts, Bool.false_eq_true, ↓reduceIte] at h ⊢
-              exact checkRecvfromDoRecv_sound s ret outBytes st none h (fun _ hc => by cases hc)
+              exact checkRecvfromDoRecv_sound s ret outBytes st none h hvaOk hflOk
+                (by simp [hts]) (fun _ hc => by cases hc)
+                (by unfold recvfromPostOs; dsimp only [CpuState.readReg32]; simp only [hfd, hk, hsock, ite_self])
             · simp only [hts, ↓reduceIte] at h; cases h
           | inet st sockState =>
             simp only [hsock] at h ⊢
             cases sockState with
             | connecting _ => cases h
-            | unconnected | connectFailed _ =>
+            | unconnected =>
               cases st with
               | stream =>
                 cases htr : (((s.readReg64 Reg.x3).truncate 32 &&& MSG_TRUNC) != 0#32)
-                · simp only [htr, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h ⊢
-                  unfold buildRecvfromPost; rw [h.1, h.2]; rfl
+                · simp only [htr, Bool.false_eq_true, ↓reduceIte] at h ⊢
+                  have hos : recvfromPostOs s = s.os := by
+                    unfold recvfromPostOs; dsimp only [CpuState.readReg32]
+                    simp only [hfd, hk, hsock, ite_self]
+                  cases hshut : desc.sockRcvShutdown
+                  · simp only [hshut, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h ⊢
+                    have hmBase : recvfromFaultBaseMem s ret = s.mem := by
+                      unfold recvfromFaultBaseMem; dsimp only [CpuState.readReg32]
+                      simp only [hfd, hk, hsock]; split <;> rfl
+                    unfold buildRecvfromPost; rw [hmBase, hos, h.1, h.2]; rfl
+                  · simp only [hshut, ↓reduceIte, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h ⊢
+                    unfold buildRecvfromPost; dsimp only [CpuState.readReg32]
+                    simp only [h.1, h.2, hos, show (0#64 : BitVec 64).slt 0#64 = false by decide,
+                      Bool.false_eq_true, ↓reduceIte, hfd, hk, hsock, ite_self]; rfl
+                · simp only [htr, ↓reduceIte] at h; cases h
+              | dgram | seqpacket => cases h
+            | connectFailed _ =>
+              cases st with
+              | stream =>
+                cases htr : (((s.readReg64 Reg.x3).truncate 32 &&& MSG_TRUNC) != 0#32)
+                · simp only [htr, Bool.false_eq_true, ↓reduceIte] at h ⊢
+                  cases hclr : !desc.sockErrCleared
+                  · simp only [hclr, Bool.false_eq_true, ↓reduceIte] at h ⊢
+                    have hos : recvfromPostOs s = s.os := by
+                      unfold recvfromPostOs; dsimp only [CpuState.readReg32]
+                      simp only [hfd, hk, hsock, hclr, Bool.false_eq_true, ↓reduceIte, ite_self]
+                    cases hshut : desc.sockRcvShutdown
+                    · simp only [hshut, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h ⊢
+                      have hmBase : recvfromFaultBaseMem s ret = s.mem := by
+                        unfold recvfromFaultBaseMem; dsimp only [CpuState.readReg32]
+                        simp only [hfd, hk, hsock]; split <;> rfl
+                      unfold buildRecvfromPost; rw [hmBase, hos, h.1, h.2]; rfl
+                    · simp only [hshut, ↓reduceIte, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h ⊢
+                      unfold buildRecvfromPost; dsimp only [CpuState.readReg32]
+                      simp only [h.1, h.2, hos, show (0#64 : BitVec 64).slt 0#64 = false by decide,
+                        Bool.false_eq_true, ↓reduceIte, hfd, hk, hsock, ite_self]; rfl
+                  · simp only [hclr, ↓reduceIte, Bool.and_eq_true, Bool.or_eq_true,
+                      beq_iff_eq, List.isEmpty_iff] at h ⊢
+                    have hos : recvfromPostOs s =
+                        s.os.setFs (s.os.fs.setFd fd (some { desc with sockErrCleared := true })) := by
+                      unfold recvfromPostOs; dsimp only [CpuState.readReg32]
+                      simp only [hvaOk, ↓reduceIte, hfd, hk, hsock, hclr]
+                    rcases h with ⟨hout, herr | hret⟩
+                    · left
+                      refine ⟨-ret, isSocketErrnoBool_sound herr, ?_⟩
+                      have hslt : ret.slt 0#64 = true := by
+                        have h1 := isSocketErrnoBool_neg_slt herr
+                        rwa [BitVec.neg_neg] at h1
+                      have hmBase : recvfromFaultBaseMem s ret = s.mem := by
+                        unfold recvfromFaultBaseMem; dsimp only [CpuState.readReg32]
+                        simp only [hfd, hk, hsock]; split <;> rfl
+                      unfold buildRecvfromPost
+                      rw [hslt, hmBase, hos, hout, BitVec.neg_neg, hk, hsock]; rfl
+                    · right
+                      cases hshut : desc.sockRcvShutdown
+                      · simp only [hshut, Bool.false_eq_true, ↓reduceIte] at hret ⊢
+                        have hmBase : recvfromFaultBaseMem s ret = s.mem := by
+                          unfold recvfromFaultBaseMem; dsimp only [CpuState.readReg32]
+                          simp only [hfd, hk, hsock]; split <;> rfl
+                        unfold buildRecvfromPost
+                        rw [hmBase, hos, hret, hout, hk, hsock, hshut]; rfl
+                      · simp only [hshut, ↓reduceIte] at hret ⊢
+                        unfold buildRecvfromPost; dsimp only [CpuState.readReg32]
+                        simp only [hret, hout, hos, show (0#64 : BitVec 64).slt 0#64 = false by decide,
+                          Bool.false_eq_true, ↓reduceIte, hfd, hk, hsock, hshut, ite_self]; rfl
                 · simp only [htr, ↓reduceIte] at h; cases h
               | dgram | seqpacket => cases h
             | connected peer =>
@@ -3709,19 +4040,31 @@ theorem checkRecvfromOutcome_sound (s : State) (ret : BitVec 64) (outBytes : Lis
                 cases htr : (((s.readReg64 Reg.x3).truncate 32 &&& MSG_TRUNC) != 0#32)
                 · simp only [htr, Bool.false_eq_true, ↓reduceIte] at h ⊢
                   simpa [htr] using checkRecvfromDoRecv_sound s ret outBytes .stream (some peer) h
+                    hvaOk hflOk (by simp [htr])
                     (fun p hp => by
                       cases hp
                       exact ⟨fd, desc, hfd, by rw [hk, hsock]⟩)
+                    (by unfold recvfromPostOs; dsimp only [CpuState.readReg32]; simp only [hfd, hk, hsock, ite_self])
                 · simp only [htr, ↓reduceIte] at h; cases h
               | dgram =>
                 exact checkRecvfromDoRecv_sound s ret outBytes .dgram (some peer) h
+                  hvaOk hflOk (by simp [show (SocketType.dgram == SocketType.stream) = false from rfl])
                   (fun p hp => by
                     cases hp
                     exact ⟨fd, desc, hfd, by rw [hk, hsock]⟩)
+                  (by unfold recvfromPostOs; dsimp only [CpuState.readReg32]; simp only [hfd, hk, hsock, ite_self])
               | seqpacket => cases h
         · simp only [hfl, ↓reduceIte] at h; cases h
   · simp only [hva, ↓reduceIte, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at h ⊢
-    unfold buildRecvfromPost; rw [h.1, h.2]; rfl
+    have hva0 : decide ((s.readReg64 Reg.x1).toNat + min (s.readReg64 Reg.x2).toNat MAX_RW_COUNT ≤ USER_VA_LIMIT) = false := by
+      simpa [Bool.not_eq_true'] using hva
+    have hmBase : recvfromFaultBaseMem s ret = s.mem := by
+      unfold recvfromFaultBaseMem
+      simp only [hva0, Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+    have hos : recvfromPostOs s = s.os := by
+      unfold recvfromPostOs
+      simp only [hva0, Bool.false_eq_true, ↓reduceIte]
+    unfold buildRecvfromPost; rw [hmBase, hos, h.1, h.2]; rfl
 
 /-! ## 13. `getsockopt` Relational Checker -/
 
@@ -3797,13 +4140,19 @@ theorem checkGetsockoptOutcome_sound (s : State) (ret : BitVec 64) (outBytes : L
     rw [h.1]
     have hne : -e ≠ 0#64 := by
       dsimp only [FsState.lookupFd] at hfd
-      split at hfd
-      · cases hfd; decide
-      · split at hfd
-        · split at hfd
-          · cases hfd
-          · cases hfd; decide
-        · cases hfd
+      cases hslot : s.os.fs.lookupFdSlot ((s.readReg64 Reg.x0).truncate 32) with
+      | errno e' =>
+        rw [hslot] at hfd; cases hfd
+        dsimp only [FsState.lookupFdSlot] at hslot
+        split at hslot
+        · cases hslot; decide
+        · split at hslot
+          · split at hslot
+            · cases hslot
+            · cases hslot; decide
+          · split at hslot <;> cases hslot
+      | trap _ => rw [hslot] at hfd; cases hfd
+      | ok _ => rw [hslot] at hfd; cases hfd
     simp only [hne, ↓reduceIte]
   | trap msg => simp only [hfd] at h; cases h
   | ok pair =>
@@ -3811,7 +4160,7 @@ theorem checkGetsockoptOutcome_sound (s : State) (ret : BitVec 64) (outBytes : L
     simp only [hfd] at h ⊢
     cases hk : desc.kind with
     | custom _ => simp only [hk] at h; cases h
-    | localFile | localDir | stdio | memfd | oPath | devUrandom =>
+    | localFile | localDir | stdio | memfd | oPath | devUrandom | eventfd _ | epoll _ | pipeEnd _ _ =>
       simp only [hk, Bool.and_eq_true, beq_iff_eq] at h ⊢
       rw [h.1]; rfl
     | socket sock =>
@@ -3950,7 +4299,28 @@ def checkShutdownOutcome (s : State) (ret : BitVec 64) (outBytes : List (BitVec 
 
 /-- Construct the candidate `execShutdownRel` post-state for `(ret, outBytes)`. -/
 def buildShutdownPost (s : State) (ret : BitVec 64) (_outBytes : List (BitVec 8)) : State :=
-  applySyscallResult s (AsmCore.SyscallResult.retVal s.mem s.os ret)
+  let rawFd := s.readReg32 Reg.x0
+  let how   := s.readReg32 Reg.x1
+  let os' :=
+    match s.os.fs.lookupFd rawFd with
+    | .ok (fd, desc) =>
+      match desc.kind with
+      | .socket sock =>
+        if how != SHUT_RD && how != SHUT_WR && how != SHUT_RDWR then s.os
+        else
+          let setsRcv := how == SHUT_RD || how == SHUT_RDWR
+          let osShut :=
+            if setsRcv && !desc.sockRcvShutdown then
+              s.os.setFs (s.os.fs.setFd fd (some { desc with sockRcvShutdown := true }))
+            else s.os
+          match sock with
+          | .inet .stream .unconnected
+          | .inet .stream (.connectFailed _)
+          | .inet _ (.connected _) => osShut
+          | _ => s.os
+      | _ => s.os
+    | _ => s.os
+  applySyscallResult s (AsmCore.SyscallResult.retVal s.mem os' ret)
 
 theorem checkShutdownOutcome_sound (s : State) (ret : BitVec 64) (outBytes : List (BitVec 8))
     (h : checkShutdownOutcome s ret outBytes = true) :
@@ -3966,11 +4336,11 @@ theorem checkShutdownOutcome_sound (s : State) (ret : BitVec 64) (outBytes : Lis
       rw [h]
     | trap msg => simp only [hfd] at h; cases h
     | ok pair =>
-      rcases pair with ⟨_, desc⟩
+      rcases pair with ⟨fd, desc⟩
       simp only [hfd] at h ⊢
       cases hk : desc.kind with
       | custom _ => simp only [hk] at h; cases h
-      | localFile | localDir | stdio | memfd | oPath | devUrandom =>
+      | localFile | localDir | stdio | memfd | oPath | devUrandom | eventfd _ | epoll _ | pipeEnd _ _ =>
         simp only [hk, beq_iff_eq] at h ⊢
         rw [h]
       | socket sock =>
@@ -3983,13 +4353,12 @@ theorem checkShutdownOutcome_sound (s : State) (ret : BitVec 64) (outBytes : Lis
           | unix _ =>
             simp only [hsock, beq_iff_eq] at h ⊢
             rw [h]
-          | inet _ sockState =>
+          | inet st sockState =>
             simp only [hsock] at h ⊢
             cases sockState with
             | connecting _ => cases h
             | unconnected | connectFailed _ =>
-              simp only [beq_iff_eq] at h ⊢
-              rw [h]
+              cases st <;> (simp only [beq_iff_eq] at h ⊢; rw [h])
             | connected _ =>
               simp only [Bool.or_eq_true, beq_iff_eq] at h ⊢
               rcases h with h0 | hnc
@@ -4413,11 +4782,11 @@ def buildFsFromJson (j : Json) : Except String FsState := do
         tree := insertFsEntryAt tree pathStr ino (.symlink (Process.bytesOfString targetStr))
       | _ => throw "expected [path, ino, targetString] in concrete_symlinks"
   | .ok _ => throw "expected JSON array for concrete_symlinks"
-  let mut fs : FsState := { baseFs with tree := tree }
+  let mut fs : FsState := baseFs.setTree tree
   match j.getObjVal? "stdio_closed" with
   | .error _ => pure ()
   | .ok v =>
-    fs := { fs with stdioClosed := (parseU64Field (Json.mkObj [("v", v)]) "v").truncate 3 }
+    fs := fs.setStdioClosed ((parseU64Field (Json.mkObj [("v", v)]) "v").truncate 3)
   match j.getObjVal? "fds" with
   | .error _ => pure ()
   | .ok (.arr arr) =>

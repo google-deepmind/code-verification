@@ -1,0 +1,35 @@
+# Translation configuration for `CaseStudies/Base64SimdX86` (x86-64; `elf2lean`).
+
+obj_name = "base64_x86"
+arch = "x86_64"
+title = "`CaseStudies/Base64SimdX86/Implementation` (`aklomp/base64` v0.6.0, x86-64)"
+namespace_prefix = "CaseStudies.Base64SimdX86.X86"
+hashed_inputs = [
+  "build_atoms_x86.sh",
+  "../../Implementation/config.h",
+]
+build_script = "build_atoms_x86.sh"
+c_archives = ["build/x86_64/libbase64_x86.a"]
+
+[native_compiler]
+zig_version = "0.17.1"
+
+[atoms]
+atoms_file = "Generated/Base64X86Atoms.lean"
+placement_file = "Generated/Base64X86Placement.lean"
+prefix = "base64X86"
+elf = "../../Implementation/libbase64_x86_64.elf"
+elf_sha256 = "c7e5667c28b5563697419f87912c592068830473a45a5fafe0a43732edd73f34"
+exports = [
+  "base64_encode",
+  "base64_decode",
+  "codec_choose",
+  "base64_stream_encode_plain",
+  "base64_stream_decode_plain",
+  "base64_stream_encode_ssse3",
+  "base64_stream_decode_ssse3",
+  "base64_stream_encode_avx2",
+  "base64_stream_decode_avx2",
+]
+bind_strong_exports = false
+cone_only = false

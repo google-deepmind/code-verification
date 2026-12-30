@@ -57,6 +57,81 @@ theorem ipm_step_persG {Prop_ : Type} [L : IpmLogic Prop_]
   EnvsEntails.conseq_goal hstep
     (EnvsEntails.frame_pers_left hpull L.entails_rfl (EnvsEntails.wand_intro_drop hnext))
 
+/-- Zero-rebuild spatial read step: reads leaf at `path` in `Δs` without modifying `Δs`. -/
+theorem ipm_step_spatial_readG {Prop_ : Type} [L : IpmLogic Prop_]
+    {Δp Δs : Env Prop_} (path : EnvPath) {Q G : Prop_}
+    (hstep : L.Entails (L.sepConj (path.get Δs) (L.sepImp (path.get Δs) Q)) G)
+    (hnext : EnvsEntails Δp Δs Q) :
+    EnvsEntails Δp Δs G := by
+  unfold EnvsEntails at hnext ⊢
+  refine L.entails_trans ?_ hstep
+  rw [Env.pull_path Δs path] at hnext ⊢
+  rw [IpmLogic.sepConj_left_comm]
+  refine IpmLogic.sepConj_mono_right (path.get Δs) (L.sepImp_intro ?_)
+  rw [L.sepConj_comm _ (path.get Δs), ← IpmLogic.sepConj_left_comm]
+  exact hnext
+
+/-- Zero-rebuild persistent read step along `path : EnvPath` (no `Δp'` or `hpull` in proof term). -/
+theorem ipm_step_pers_pathG {Prop_ : Type} [L : IpmLogic Prop_]
+    {Δp Δs : Env Prop_} (path : EnvPath) {Q G : Prop_}
+    (hstep : L.Entails (L.sepConj (path.get Δp) (L.sepImp (path.get Δp) Q)) G)
+    (hnext : EnvsEntails Δp Δs Q) :
+    EnvsEntails Δp Δs G :=
+  ipm_step_persG (Env.pull_path Δp path) hstep hnext
+
+/-- In-place spatial store step replacing the leaf at `path` in `Δs` with `.leaf name R`
+    (preserves tree balance, zero `Env.mkNode`, zero `Δs'`/`hpull` in proof term). -/
+theorem ipm_step_spatial_replaceG {Prop_ : Type} [L : IpmLogic Prop_] (name : String)
+    {Δp Δs : Env Prop_} (path : EnvPath) {R Q G : Prop_}
+    (hstep : L.Entails (L.sepConj (path.get Δs) (L.sepImp R Q)) G)
+    (hnext : EnvsEntails Δp (path.replace name R Δs) Q) :
+    EnvsEntails Δp Δs G := by
+  unfold EnvsEntails at hnext ⊢
+  rw [Env.interp_replace_path Δs path name R] at hnext
+  refine L.entails_trans ?_ hstep
+  rw [Env.pull_path Δs path, IpmLogic.sepConj_left_comm]
+  refine IpmLogic.sepConj_mono_right (path.get Δs) (L.sepImp_intro ?_)
+  rw [L.sepConj_comm _ R, ← IpmLogic.sepConj_left_comm]
+  exact hnext
+
+/-- Zero-rebuild spatial pair read step: reads two distinct leaves at `path1` in `Δs` and
+    `path2` in `path1.remove Δs` without modifying `Δs`. -/
+theorem ipm_step_spatial_read_pairG {Prop_ : Type} [L : IpmLogic Prop_]
+    {Δp Δs : Env Prop_} (path1 path2 : EnvPath) {Q G : Prop_}
+    (hstep : L.Entails
+      (L.sepConj (path1.get Δs)
+        (L.sepConj (path2.get (path1.remove Δs))
+          (L.sepImp (L.sepConj (path1.get Δs) (path2.get (path1.remove Δs))) Q))) G)
+    (hnext : EnvsEntails Δp Δs Q) :
+    EnvsEntails Δp Δs G := by
+  unfold EnvsEntails at hnext ⊢
+  have h1 := Env.pull_path Δs path1
+  have h2 := Env.pull_path (path1.remove Δs) path2
+  rw [h1, h2] at hnext ⊢
+  refine L.entails_trans ?_ hstep
+  rw [IpmLogic.sepConj_left_comm (L.pers Δp.interp) (path1.get Δs)]
+  refine IpmLogic.sepConj_mono_right (path1.get Δs) ?_
+  rw [IpmLogic.sepConj_left_comm (L.pers Δp.interp) (path2.get (path1.remove Δs))]
+  refine IpmLogic.sepConj_mono_right (path2.get (path1.remove Δs)) (L.sepImp_intro ?_)
+  rw [L.sepConj_comm _ (L.sepConj (path1.get Δs) _), L.sepConj_assoc,
+      ← IpmLogic.sepConj_left_comm (L.pers Δp.interp) (path2.get (path1.remove Δs)),
+      ← IpmLogic.sepConj_left_comm (L.pers Δp.interp) (path1.get Δs)]
+  exact hnext
+
+/-- Zero-rebuild persistent pair read step along `path1`, `path2` in `Δp`. -/
+theorem ipm_step_pers_read_pairG {Prop_ : Type} [L : IpmLogic Prop_]
+    {Δp Δs : Env Prop_} (path1 path2 : EnvPath) {Q G : Prop_}
+    (hstep : L.Entails
+      (L.sepConj (path1.get Δp)
+        (L.sepConj (path2.get Δp)
+          (L.sepImp (L.sepConj (path1.get Δp) (path2.get Δp)) Q))) G)
+    (hnext : EnvsEntails Δp Δs Q) :
+    EnvsEntails Δp Δs G :=
+  EnvsEntails.conseq_goal hstep
+    (EnvsEntails.frame_pers_left (Env.pull_path Δp path1) L.entails_rfl
+      (EnvsEntails.frame_pers_left (Env.pull_path Δp path2) L.entails_rfl
+        (EnvsEntails.wand_intro_drop hnext)))
+
 theorem ipm_step_spatial_pairG {Prop_ : Type} [L : IpmLogic Prop_] (n1 n2 : String)
     {Δp Δs Δs1 Δs2 : Env Prop_} {P1 P2 R1 R2 Q G : Prop_}
     (hpull1 : Δs.interp = L.sepConj P1 Δs1.interp)
@@ -1567,6 +1642,24 @@ private def dsimpIrGoal (g : MVarId) : TacticM MVarId := do
     g.replaceTargetDefEq newTy
   simpIrGoalCached g (qOnly := false)
 
+/-- Close `g` directly from a single local hypothesis `hypName` whose WHNF type is `False`,
+    avoiding full-context `contradiction` scans over large `FnSpecAt`/`CodeAtomLoaded` hyps. -/
+private def closeByFalseHyp? (g : MVarId) (hypName : Name) : TacticM Bool := do
+  let saved ← saveState
+  let closed ← g.withContext do
+    let some decl := (← getLCtx).findFromUserName? hypName | return false
+    let hTy ← whnf (← instantiateMVars decl.type)
+    if hTy.isConstOf ``False then
+      let tgt ← instantiateMVars (← g.getType)
+      let u ← getLevel tgt
+      g.assign (mkApp2 (mkConst ``False.elim [u]) tgt decl.toExpr)
+      return true
+    return false
+  if closed then
+    return true
+  restoreState saved
+  return false
+
 /-- Unpack `args` against concrete `spec.sig.argLocs` and `v2Ops.argsMatchLocsConst` at entry. -/
 private def unpackEntryArgs (v2Ops : V2ArchOps) (g : MVarId) (argsName hmatchName : Name) :
     TacticM MVarId := do
@@ -1602,7 +1695,8 @@ private def unpackEntryArgs (v2Ops : V2ArchOps) (g : MVarId) (argsName hmatchNam
           sNil.mvarId.tryClear mDecl.fvarId
         else
           return sNil.mvarId
-      let _ ← evalTacticAt (← `(tactic| contradiction)) sCons.mvarId
+      if !(← closeByFalseHyp? sCons.mvarId curHmName) then
+        let _ ← evalTacticAt (← `(tactic| contradiction)) sCons.mvarId
       g := gNil
       break
     | some false =>
@@ -1613,7 +1707,8 @@ private def unpackEntryArgs (v2Ops : V2ArchOps) (g : MVarId) (argsName hmatchNam
       let subs ← g.cases argsFVar
         #[{ varNames := [] }, { varNames := [`_v_tmp, restName] }]
       let #[sNil, sCons] := subs | break
-      let _ ← evalTacticAt (← `(tactic| contradiction)) sNil.mvarId
+      if !(← closeByFalseHyp? sNil.mvarId curHmName) then
+        let _ ← evalTacticAt (← `(tactic| contradiction)) sNil.mvarId
       let vSubs ← sCons.mvarId.withContext do
         let some vDecl := (← getLCtx).findFromUserName? `_v_tmp
           | throwError "unpackEntryArgs: missing `_v_tmp`"
@@ -1621,6 +1716,8 @@ private def unpackEntryArgs (v2Ops : V2ArchOps) (g : MVarId) (argsName hmatchNam
           #[{ varNames := [argName] }, { varNames := [argName] },
             { varNames := [argName] }, { varNames := [argName] }]
       let mut nextGoal? : Option MVarId := none
+      let hm0Id := mkIdent hm0Name
+      let hmRestId := mkIdent hmRestName
       for vs in vSubs do
         let hmSubs ← vs.mvarId.withContext do
           let some mDecl := (← getLCtx).findFromUserName? curHmName
@@ -1629,21 +1726,38 @@ private def unpackEntryArgs (v2Ops : V2ArchOps) (g : MVarId) (argsName hmatchNam
         let #[sAnd] := hmSubs
           | throwError "unpackEntryArgs: unexpected `ArgsMatchLocs` cases result"
         let gsSimp ← evalTacticAt (← `(tactic|
-          try dsimp only [$argsMatchId:ident, $matchesValId:ident] at *)) sAnd.mvarId
+          try dsimp only [$argsMatchId:ident, $matchesValId:ident] at $hm0Id:ident $hmRestId:ident))
+          sAnd.mvarId
         let [gSimp] := gsSimp | continue
-        let saved ← saveState
-        let closed ← try
-          let rem ← evalTacticAt (← `(tactic| contradiction)) gSimp
-          if rem.isEmpty then
-            Pure.pure true
-          else
-            restoreState saved
-            Pure.pure false
-        catch _ =>
-          restoreState saved
-          Pure.pure false
-        if closed then
+        if ← closeByFalseHyp? gSimp hm0Name then
           continue
+        let hm0IsTrue ← gSimp.withContext do
+          if let some hm0Decl := (← getLCtx).findFromUserName? hm0Name then
+            return (← whnf (← instantiateMVars hm0Decl.type)).isConstOf ``True
+          return false
+        if !hm0IsTrue then
+          let saved ← saveState
+          let closed ← try
+            let rem ← evalTacticAt (← `(tactic| nomatch $hm0Id:ident)) gSimp
+            if rem.isEmpty then
+              Pure.pure true
+            else
+              restoreState saved
+              Pure.pure false
+          catch _ =>
+            restoreState saved
+            try
+              let rem ← evalTacticAt (← `(tactic| contradiction)) gSimp
+              if rem.isEmpty then
+                Pure.pure true
+              else
+                restoreState saved
+                Pure.pure false
+            catch _ =>
+              restoreState saved
+              Pure.pure false
+          if closed then
+            continue
         let gClean ← gSimp.withContext do
           if let some hm0Decl := (← getLCtx).findFromUserName? hm0Name then
             gSimp.tryClear hm0Decl.fvarId
@@ -2706,9 +2820,8 @@ def solvePureSideGoal (goalTy : Expr) : TacticM (Option Expr) := do
     restoreState savedTop
     return none
 
-/-- `TacticM` variant of `pullEnvCtxBy?` returning an auxiliary proof payload alongside the pulled
-    leaf so side-goal proofs computed during leaf scanning are never discarded and re-proved. -/
-private partial def pullEnvTacticCtxWith? {α : Type} (ctx : IpmCtx) (env : Expr)
+/-- Legacy `Env.pull_node_*` fallback for `pullEnvTacticCtxWith?`. -/
+private partial def pullEnvTacticCtxWithLegacy? {α : Type} (ctx : IpmCtx) (env : Expr)
     (pred : String → Expr → TacticM (Option α)) :
     TacticM (Option (String × Expr × Expr × Expr × α)) := do
   let env ← whnfR env
@@ -2725,7 +2838,7 @@ private partial def pullEnvTacticCtxWith? {α : Type} (ctx : IpmCtx) (env : Expr
     else
       return none
   | (``Env.node, #[_, l, r]) =>
-    if let some (name, p, l', hl, payload) ← pullEnvTacticCtxWith? ctx l pred then
+    if let some (name, p, l', hl, payload) ← pullEnvTacticCtxWithLegacy? ctx l pred then
       if ← isEnvEmpty l' then
         let prf := ctx.mkApp ``Env.pull_node_left_empty #[l, r, p, hl]
         return some (name, p, r, prf, payload)
@@ -2733,7 +2846,7 @@ private partial def pullEnvTacticCtxWith? {α : Type} (ctx : IpmCtx) (env : Expr
         let env' := ctx.mkEnvNode l' r
         let prf := ctx.mkApp ``Env.pull_node_left #[l, l', r, p, hl]
         return some (name, p, env', prf, payload)
-    else if let some (name, p, r', hr, payload) ← pullEnvTacticCtxWith? ctx r pred then
+    else if let some (name, p, r', hr, payload) ← pullEnvTacticCtxWithLegacy? ctx r pred then
       if ← isEnvEmpty r' then
         let prf := ctx.mkApp ``Env.pull_node_right_empty #[l, r, p, hr]
         return some (name, p, l, prf, payload)
@@ -2745,8 +2858,53 @@ private partial def pullEnvTacticCtxWith? {α : Type} (ctx : IpmCtx) (env : Expr
       return none
   | _ => return none
 
+/-- Path-tracking `TacticM` pull returning `(name, p, rem, pathBits, remConc, pathOk, payload)`. -/
+private partial def pullEnvPathTacticAux? {α : Type} (ctx : IpmCtx) (env : Expr)
+    (pred : String → Expr → TacticM (Option α)) :
+    TacticM (Option (String × Expr × Expr × List Bool × Bool × Bool × α)) := do
+  let env ← whnfR env
+  match env.getAppFnArgs with
+  | (``Env.empty, #[_]) => return none
+  | (``Env.leaf, #[_, nameExpr, p]) =>
+    let name := match nameExpr with
+      | .lit (.strVal s) => s
+      | _ => "?"
+    if let some payload ← pred name p then
+      return some (name, p, ctx.mkEnvEmpty, [], true, true, payload)
+    else
+      return none
+  | (``Env.node, #[_, l, r]) =>
+    if let some (name, p, l', path, lConc, lOk, payload) ← pullEnvPathTacticAux? ctx l pred then
+      if l'.isAppOfArity ``Env.empty 1 then
+        return some (name, p, r, false :: path, isConcreteEnvHead r, lOk && lConc, payload)
+      else
+        return some (name, p, ctx.mkEnvNode l' r, false :: path, true, lOk && lConc, payload)
+    else if let some (name, p, r', path, rConc, rOk, payload) ← pullEnvPathTacticAux? ctx r pred then
+      if r'.isAppOfArity ``Env.empty 1 then
+        return some (name, p, l, true :: path, isConcreteEnvHead l, rOk && rConc, payload)
+      else
+        return some (name, p, ctx.mkEnvNode l r', true :: path, true, rOk && rConc, payload)
+    else
+      return none
+  | _ => return none
+
+/-- `TacticM` variant of `pullEnvCtxBy?` returning an auxiliary proof payload alongside the pulled
+    leaf so side-goal proofs computed during leaf scanning are never discarded and re-proved.
+    Emits a single reflected `Env.pull_path` proof term (zero `pull_node_*` chains). -/
+private def pullEnvTacticCtxWith? {α : Type} (ctx : IpmCtx) (env : Expr)
+    (pred : String → Expr → TacticM (Option α)) :
+    TacticM (Option (String × Expr × Expr × Expr × α)) := do
+  match ← pullEnvPathTacticAux? ctx env pred with
+  | none => return none
+  | some (name, p, rem, path, _, pathOk, payload) =>
+    if pathOk then
+      let prf := ctx.mkApp ``Env.pull_path #[env, mkEnvPathExpr path]
+      return some (name, p, rem, prf, payload)
+    else
+      pullEnvTacticCtxWithLegacy? ctx env pred
+
 /-- `TacticM` variant of `pullEnvCtxBy?` allowing pure side-goal tactical predicates. -/
-private partial def pullEnvTacticCtxBy? (ctx : IpmCtx) (env : Expr)
+private def pullEnvTacticCtxBy? (ctx : IpmCtx) (env : Expr)
     (pred : String → Expr → TacticM Bool) :
     TacticM (Option (String × Expr × Expr × Expr)) := do
   let res ← pullEnvTacticCtxWith? ctx env (fun nm p => do
@@ -2809,18 +2967,19 @@ private def tryCarveUninit? (g : MVarId) (addr : Expr) (needBytes : Nat) :
   let g2 ← normIpmGoal g2
   return some (← dsimpIrGoalQOnly g2)
 
-/-- Pull one `ptsTo addr dq bs` with `bs.length = expectedLen` from `Δs` or `Δp` (exact defeq address). -/
-private def findPtsToHyp? (ctx : IpmCtx) (Δp Δs addr expectedLen : Expr) :
-    TacticM (Option (Bool × String × Expr × Expr × Expr × Expr × Expr × Expr)) := do
+/-- Pull one `ptsTo addr dq bs` with `bs.length = expectedLen` from `Δs` or `Δp` (exact defeq address),
+    returning `(isPers, hName, p, path, dq, bs, hlen)`. -/
+private def findPtsToHypPath? (ctx : IpmCtx) (Δp Δs addr expectedLen : Expr) :
+    TacticM (Option (Bool × String × Expr × List Bool × Expr × Expr × Expr)) := do
   let checkLeaf (_ : String) (p : Expr) : TacticM (Option (Expr × Expr × Expr)) := do
     let some (dq, bs) ← isPtsToMatching? ctx addr p | return none
     let some hlen ← solvePureSideGoal (← mkEq (← mkAppM ``List.length #[bs]) expectedLen)
       | return none
     return some (dq, bs, hlen)
-  if let some (hName, p, rem, hpull, (dq, bs, hlen)) ← pullEnvTacticCtxWith? ctx Δs checkLeaf then
-    return some (false, hName, p, rem, hpull, dq, bs, hlen)
-  if let some (hName, p, rem, hpull, (dq, bs, hlen)) ← pullEnvTacticCtxWith? ctx Δp checkLeaf then
-    return some (true, hName, p, rem, hpull, dq, bs, hlen)
+  if let some (hName, p, _, path, _, _, (dq, bs, hlen)) ← pullEnvPathTacticAux? ctx Δs checkLeaf then
+    return some (false, hName, p, path, dq, bs, hlen)
+  if let some (hName, p, _, path, _, _, (dq, bs, hlen)) ← pullEnvPathTacticAux? ctx Δp checkLeaf then
+    return some (true, hName, p, path, dq, bs, hlen)
   return none
 
 /-- Extract `(rNew, nextQ)` from a single-resource step lemma type `Entails (P ∗ (rNew -∗ nextQ)) G`. -/
@@ -2850,35 +3009,39 @@ private def extractPairStepNextQ (ctx : IpmCtx) (hstepTy : Expr) : Expr :=
     | none => ctx.mkEmp
   | none => ctx.mkEmp
 
-/-- Execute one single-resource read step (`load`, `loadD`, `loadQ`) via `ipm_step_spatialG`/`persG`. -/
-private def applySingleLoadStep (g : MVarId) (isPers : Bool) (hName : String)
-    (p rem hpull hstep : Expr) (_fullSimp : Bool := true) :
+/-- Execute one single-resource read step (`load`, `loadD`, `loadQ`) via zero-rebuild
+    `ipm_step_spatial_readG` / `ipm_step_pers_pathG` (leaves `Δs` unchanged, zero `Env.mkNode`). -/
+private def applySingleLoadStepPath (g : MVarId) (isPers : Bool)
+    (p : Expr) (path : List Bool) (hstep : Expr) (_fullSimp : Bool := true) :
     TacticM (Option (List MVarId)) := g.withContext do
   let some (ctx, Δp, Δs, Q) ← parseEnvsEntailsCtx? (← g.getType) | return none
   let (_, newK) := extractSingleStepCont ctx p (← inferType hstep)
+  let pathExpr := mkEnvPathExpr path
   let prf :=
     if isPers then
-      ctx.mkApp ``VDec.V2.ipm_step_persG #[Δp, rem, Δs, p, newK, Q, hpull, hstep]
+      ctx.mkApp ``VDec.V2.ipm_step_pers_pathG #[Δp, Δs, pathExpr, newK, Q, hstep]
     else
-      ctx.mkApp ``VDec.V2.ipm_step_spatialG
-        #[mkStrLit hName, Δp, Δs, rem, p, p, newK, Q, hpull, hstep]
+      ctx.mkApp ``VDec.V2.ipm_step_spatial_readG #[Δp, Δs, pathExpr, newK, Q, hstep]
   let [g'] ← g.apply prf | return none
-  let g' ← normIpmGoal g'
   let g' ← dsimpIrGoalQOnly g'
   return some [g']
 
-/-- Execute one single-resource store step (`store`, `storeD`, `storeQ`) updating `ptsTo` in place. -/
-private def applySingleStoreStep (g : MVarId) (hName : String)
-    (p rem hpull hstep : Expr) (fullSimp : Bool := true) :
+/-- Execute one single-resource store step (`store`, `storeD`, `storeQ`) updating `ptsTo` in place
+    at `path` via `ipm_step_spatial_replaceG` (preserves tree balance, zero `Env.mkNode`). -/
+private def applySingleStoreStepPath (g : MVarId) (hName : String)
+    (p : Expr) (path : List Bool) (hstep : Expr) (fullSimp : Bool := true) :
     TacticM (Option (List MVarId)) := g.withContext do
   let some (ctx, Δp, Δs, Q) ← parseEnvsEntailsCtx? (← g.getType) | return none
   let v2Ops ← findV2ArchOps? (← archExprFromGoalQ? Q) (some ctx.propTy)
   let (rNewRaw, newK) := extractSingleStepCont ctx p (← inferType hstep)
   let rNew ← dsimpIrExpr ctx v2Ops rNewRaw
-  let prf := ctx.mkApp ``VDec.V2.ipm_step_spatialG
-    #[mkStrLit hName, Δp, Δs, rem, p, rNew, newK, Q, hpull, hstep]
+  let nameExpr := mkStrLit hName
+  let pathExpr := mkEnvPathExpr path
+  let prf := ctx.mkApp ``VDec.V2.ipm_step_spatial_replaceG
+    #[nameExpr, Δp, Δs, pathExpr, rNew, newK, Q, hstep]
   let [g'] ← g.apply prf | return none
-  let g' ← normIpmGoal g'
+  let ΔsNext := replaceEnvAtPathMeta ctx nameExpr rNew Δs path
+  let g' ← g'.change (ctx.mkEnvsEntails Δp ΔsNext newK)
   let g' ← if fullSimp then dsimpIrGoal g' else dsimpIrGoalQOnly g'
   return some [g']
 
@@ -2919,6 +3082,16 @@ private def evalMemAddrOff (mc : MemStepCtx) (addr1 : Expr) (offset : Nat) : Met
   dsimpIrExprWith mc.ctx mc.v2Ops mc.sctx
     (← mkAppM ``HAdd.hAdd #[addr1, mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) (mkNatLit offset)])
 
+private def findFullPtsToPathInEnv? (ctx : IpmCtx) (env addr expectedLen : Expr) :
+    TacticM (Option (String × Expr × List Bool × Expr × Expr)) := do
+  let res ← pullEnvPathTacticAux? ctx env (fun _ p => do
+    let some (dq, bs) ← isPtsToMatching? ctx addr p | return none
+    if !(← isDefEq dq (mkConst ``Dfrac.full)) then return none
+    let some hlen ← solvePureSideGoal (← mkEq (← mkAppM ``List.length #[bs]) expectedLen)
+      | return none
+    return some (bs, hlen))
+  return res.map fun (hName, p, _, path, _, _, (bs, hlen)) => (hName, p, path, bs, hlen)
+
 private def findFullPtsToInEnv? (ctx : IpmCtx) (env addr expectedLen : Expr) :
     TacticM (Option (String × Expr × Expr × Expr × Expr × Expr)) := do
   let res ← pullEnvTacticCtxWith? ctx env (fun _ p => do
@@ -2929,14 +3102,22 @@ private def findFullPtsToInEnv? (ctx : IpmCtx) (env addr expectedLen : Expr) :
     return some (bs, hlen))
   return res.map fun (hName, p, rem, hpull, (bs, hlen)) => (hName, p, rem, hpull, bs, hlen)
 
-private def findPtsToInEnv? (ctx : IpmCtx) (env addr expectedLen : Expr) :
-    TacticM (Option (String × Expr × Expr × Expr × Expr × Expr × Expr)) := do
-  let res ← pullEnvTacticCtxWith? ctx env (fun _ p => do
+private def findPtsToPathInEnv? (ctx : IpmCtx) (env addr expectedLen : Expr) :
+    TacticM (Option (String × Expr × Expr × List Bool × Bool × Expr × Expr × Expr)) := do
+  let res ← pullEnvPathTacticAux? ctx env (fun _ p => do
     let some (dq, bs) ← isPtsToMatching? ctx addr p | return none
     let some hlen ← solvePureSideGoal (← mkEq (← mkAppM ``List.length #[bs]) expectedLen)
       | return none
     return some (dq, bs, hlen))
-  return res.map fun (hName, p, rem, hpull, (dq, bs, hlen)) => (hName, p, rem, hpull, dq, bs, hlen)
+  return res.map fun (hName, p, rem, path, _, pathOk, (dq, bs, hlen)) =>
+    (hName, p, rem, path, pathOk, dq, bs, hlen)
+
+private def findUninitDefEqPathInEnv? (ctx : IpmCtx) (env addr expectedLen : Expr) :
+    TacticM (Option (String × Expr × List Bool)) := do
+  let res ← pullEnvPathTacticAux? ctx env (fun _ p => do
+    let some len ← isPtsToUninitMatching? ctx addr p | return none
+    if ← isDefEq len expectedLen then return some () else return none)
+  return res.map fun (hName, p, _, path, _, _, _) => (hName, p, path)
 
 private def findUninitDefEqInEnv? (ctx : IpmCtx) (env addr expectedLen : Expr) :
     TacticM (Option (String × Expr × Expr × Expr)) :=
@@ -2944,11 +3125,12 @@ private def findUninitDefEqInEnv? (ctx : IpmCtx) (env addr expectedLen : Expr) :
     let some len ← isPtsToUninitMatching? ctx addr p | return false
     isDefEq len expectedLen)
 
-private def findUninitPureInEnv? (ctx : IpmCtx) (env addr expectedLen : Expr) :
-    TacticM (Option (String × Expr × Expr × Expr)) :=
-  pullEnvTacticCtxBy? ctx env (fun _ p => do
-    let some len ← isPtsToUninitMatching? ctx addr p | return false
-    return (← solvePureSideGoal (← mkEq len expectedLen)).isSome)
+private def findUninitPurePathInEnv? (ctx : IpmCtx) (env addr expectedLen : Expr) :
+    TacticM (Option (String × Expr × List Bool)) := do
+  let res ← pullEnvPathTacticAux? ctx env (fun _ p => do
+    let some len ← isPtsToUninitMatching? ctx addr p | return none
+    if (← solvePureSideGoal (← mkEq len expectedLen)).isSome then return some () else return none)
+  return res.map fun (hName, p, _, path, _, _, _) => (hName, p, path)
 
 private def solveAlignSideGoal? (w rawAddr : Expr) : TacticM (Option Expr) := do
   let alignTy ← mkEq (mkApp2 (mkConst ``AsmCore.MemWidth.isAligned) w rawAddr) (mkConst ``Bool.true)
@@ -2972,50 +3154,64 @@ private def solveAlignSideGoal? (w rawAddr : Expr) : TacticM (Option Expr) := do
 @[noinline] private def stepMemLoad (mc : MemStepCtx) (addrIdx expectedLen : Expr)
     (stepLem : Name) (opArgs : Array Expr) : TacticM MemStepRes := do
   let (_, addr) ← evalMemAddr mc addrIdx
-  let some (isPers, hName, p, rem, hpull, dq, bs, hlen) ←
-    findPtsToHyp? mc.ctx mc.Δp mc.Δs addr expectedLen | return .none
+  let some (isPers, _, p, path, dq, bs, hlen) ←
+    findPtsToHypPath? mc.ctx mc.Δp mc.Δs addr expectedLen | return .none
   let hstep := mkAppN (mkConst stepLem)
     (#[mc.ctx.propTy, mc.arch, mc.envCtx, mc.cfg, mc.allocaBase] ++ opArgs ++
       #[mc.rest, mc.env, mc.K, dq, bs, hlen])
-  return MemStepRes.ofOption (← applySingleLoadStep mc.g isPers hName p rem hpull hstep mc.fullSimp)
+  return MemStepRes.ofOption (← applySingleLoadStepPath mc.g isPers p path hstep mc.fullSimp)
 
 @[noinline] private def stepMemLoadPair (mc : MemStepCtx) (addrIdx : Expr)
     (elemBytes : Nat) (stepLem : Name) : TacticM MemStepRes := do
   let (_, addr1) ← evalMemAddr mc addrIdx
   let addr2 ← evalMemAddrOff mc addr1 elemBytes
   let lenE := mkOfNat elemBytes
-  if let some (n1, p1, rem1, hpull1, dq1, bs1, h1) ← findPtsToInEnv? mc.ctx mc.Δs addr1 lenE then
-    if let some (n2, p2, rem2, hpull2, dq2, bs2, h2) ← findPtsToInEnv? mc.ctx rem1 addr2 lenE then
+  if let some (n1, p1, rem1, path1, ok1, dq1, bs1, h1) ← findPtsToPathInEnv? mc.ctx mc.Δs addr1 lenE then
+    if let some (n2, p2, rem2, path2, _, dq2, bs2, h2) ← findPtsToPathInEnv? mc.ctx rem1 addr2 lenE then
       if !(← isDefEq dq1 dq2) then return .none
       let hstep := mkAppN (mkConst stepLem)
         #[mc.ctx.propTy, mc.arch, mc.envCtx, mc.cfg, mc.allocaBase, addrIdx, mc.rest, mc.env, mc.K,
           dq1, bs1, bs2, h1, h2]
+      if ok1 then
+        let newK := extractPairStepNextQ mc.ctx (← inferType hstep)
+        let prf := mc.ctx.mkApp ``VDec.V2.ipm_step_spatial_read_pairG
+          #[mc.Δp, mc.Δs, mkEnvPathExpr path1, mkEnvPathExpr path2, newK, mc.Q, hstep]
+        let [g'] ← mc.g.apply prf | return .none
+        return .done [← dsimpIrGoalQOnly g']
+      let some (_, _, _, hpull1, _) ← pullEnvTacticCtxWith? mc.ctx mc.Δs (fun _ p => do
+          return if p == p1 then some () else none) | return .none
+      let some (_, _, _, hpull2, _) ← pullEnvTacticCtxWith? mc.ctx rem1 (fun _ p => do
+          return if p == p2 then some () else none) | return .none
       return ← applyPairStep mc false n1 n2 rem1 rem2 p1 p2 p1 p2 hpull1 hpull2 hstep
-  if let some (_, p1, rem1, hpull1, dq1, bs1, h1) ← findPtsToInEnv? mc.ctx mc.Δp addr1 lenE then
-    if let some (_, p2, rem2, hpull2, dq2, bs2, h2) ← findPtsToInEnv? mc.ctx mc.Δp addr2 lenE then
+  if let some (_, _, _, path1, _, dq1, bs1, h1) ← findPtsToPathInEnv? mc.ctx mc.Δp addr1 lenE then
+    if let some (_, _, _, path2, _, dq2, bs2, h2) ← findPtsToPathInEnv? mc.ctx mc.Δp addr2 lenE then
       if !(← isDefEq dq1 dq2) then return .none
       let hstep := mkAppN (mkConst stepLem)
         #[mc.ctx.propTy, mc.arch, mc.envCtx, mc.cfg, mc.allocaBase, addrIdx, mc.rest, mc.env, mc.K,
           dq1, bs1, bs2, h1, h2]
-      return ← applyPairStep mc true "" "" rem1 rem2 p1 p2 p1 p2 hpull1 hpull2 hstep
+      let newK := extractPairStepNextQ mc.ctx (← inferType hstep)
+      let prf := mc.ctx.mkApp ``VDec.V2.ipm_step_pers_read_pairG
+        #[mc.Δp, mc.Δs, mkEnvPathExpr path1, mkEnvPathExpr path2, newK, mc.Q, hstep]
+      let [g'] ← mc.g.apply prf | return .none
+      return .done [← dsimpIrGoalQOnly g']
   return .none
 
 @[noinline] private def stepMemStore (mc : MemStepCtx) (w addrIdx valIdx : Expr) :
     TacticM MemStepRes := do
   let (_, addr) ← evalMemAddr mc addrIdx
   let expectedLen ← dsimpIrExprWith mc.ctx mc.v2Ops mc.sctx (mkApp (mkConst ``AsmCore.MemWidth.bytes) w)
-  if let some (hName, p, rem, hpull) ← findUninitPureInEnv? mc.ctx mc.Δs addr expectedLen then
+  if let some (hName, p, path) ← findUninitPurePathInEnv? mc.ctx mc.Δs addr expectedLen then
     let p' := mc.ctx.mkPtsToUninit addr expectedLen
     let hstep := mkAppN (mkConst ``VDec.V2.wpOpsG_store_uninit)
       #[mc.ctx.propTy, mc.arch, mc.envCtx, mc.cfg, mc.allocaBase, w, addrIdx, valIdx,
         mc.rest, mc.env, mc.K]
     if ← isDefEq p p' then
-      return MemStepRes.ofOption (← applySingleStoreStep mc.g hName p rem hpull hstep mc.fullSimp)
-  if let some (hName, p, rem, hpull, bs, hlen) ← findFullPtsToInEnv? mc.ctx mc.Δs addr expectedLen then
+      return MemStepRes.ofOption (← applySingleStoreStepPath mc.g hName p path hstep mc.fullSimp)
+  if let some (hName, p, path, bs, hlen) ← findFullPtsToPathInEnv? mc.ctx mc.Δs addr expectedLen then
     let hstep := mkAppN (mkConst ``VDec.V2.wpOpsG_store_full)
       #[mc.ctx.propTy, mc.arch, mc.envCtx, mc.cfg, mc.allocaBase, w, addrIdx, valIdx,
         mc.rest, mc.env, mc.K, bs, hlen]
-    return MemStepRes.ofOption (← applySingleStoreStep mc.g hName p rem hpull hstep mc.fullSimp)
+    return MemStepRes.ofOption (← applySingleStoreStepPath mc.g hName p path hstep mc.fullSimp)
   if mc.allowCarve then
     if let some wBytes := expectedLen.nat? then
       if let some gCarved ← tryCarveUninit? mc.g addr wBytes then
@@ -3026,16 +3222,16 @@ private def solveAlignSideGoal? (w rawAddr : Expr) : TacticM (Option Expr) := do
     (elemBytes : Nat) (uninitLem fullLem : Name) : TacticM MemStepRes := do
   let (_, addr) ← evalMemAddr mc addrIdx
   let lenE := mkOfNat elemBytes
-  if let some (hName, p, rem, hpull) ← findUninitDefEqInEnv? mc.ctx mc.Δs addr lenE then
+  if let some (hName, p, path) ← findUninitDefEqPathInEnv? mc.ctx mc.Δs addr lenE then
     let hstep := mkAppN (mkConst uninitLem)
       #[mc.ctx.propTy, mc.arch, mc.envCtx, mc.cfg, mc.allocaBase, addrIdx, valIdx,
         mc.rest, mc.env, mc.K]
-    return MemStepRes.ofOption (← applySingleStoreStep mc.g hName p rem hpull hstep mc.fullSimp)
-  if let some (hName, p, rem, hpull, bs, hlen) ← findFullPtsToInEnv? mc.ctx mc.Δs addr lenE then
+    return MemStepRes.ofOption (← applySingleStoreStepPath mc.g hName p path hstep mc.fullSimp)
+  if let some (hName, p, path, bs, hlen) ← findFullPtsToPathInEnv? mc.ctx mc.Δs addr lenE then
     let hstep := mkAppN (mkConst fullLem)
       #[mc.ctx.propTy, mc.arch, mc.envCtx, mc.cfg, mc.allocaBase, addrIdx, valIdx,
         mc.rest, mc.env, mc.K, bs, hlen]
-    return MemStepRes.ofOption (← applySingleStoreStep mc.g hName p rem hpull hstep mc.fullSimp)
+    return MemStepRes.ofOption (← applySingleStoreStepPath mc.g hName p path hstep mc.fullSimp)
   if mc.allowCarve then
     if let some gCarved ← tryCarveUninit? mc.g addr elemBytes then
       return .retry gCarved
@@ -3096,15 +3292,15 @@ private def solveAlignSideGoal? (w rawAddr : Expr) : TacticM (Option Expr) := do
   let elemSize ← mkAppM ``ite #[← mkEq q (mkConst ``Bool.true), mkOfNat 16, mkOfNat 8]
   let totalRaw ← mkAppM ``HMul.hMul #[n, elemSize]
   let expectedLen ← whnf totalRaw
-  let some (isPers, hName, p, rem, hpull, dq, bs, hlen) ←
-    findPtsToHyp? mc.ctx mc.Δp mc.Δs addr expectedLen | return .none
+  let some (isPers, _, p, path, dq, bs, hlen) ←
+    findPtsToHypPath? mc.ctx mc.Δp mc.Δs addr expectedLen | return .none
   let hlenTy ← mkEq (← mkAppM ``List.length #[bs]) totalRaw
   let some hlenExact ← solvePureSideGoal hlenTy | return .none
   let _ := hlen
   let hstep := mkAppN (mkConst ``VDec.V2.wpOpsG_loadVecN)
     #[mc.ctx.propTy, mc.arch, mc.envCtx, mc.cfg, mc.allocaBase, q, n, addrIdx,
       mc.rest, mc.env, mc.K, dq, bs, hlenExact]
-  let some gs1 ← applySingleLoadStep mc.g isPers hName p rem hpull hstep mc.fullSimp | return .none
+  let some gs1 ← applySingleLoadStepPath mc.g isPers p path hstep mc.fullSimp | return .none
   let gs' ← gs1.mapM fun g1 => do
     let gs ← evalTacticAt (← `(tactic|
       try simp only [VDec.IR.decodeVecN, VDec.IR.decodeVecNAux, List.reverse, List.reverseAux,
@@ -3127,17 +3323,17 @@ private def simpStoreVecNGoals (gs1 : List MVarId) : TacticM (List MVarId) :=
   let elemSize ← mkAppM ``ite #[← mkEq q (mkConst ``Bool.true), mkOfNat 16, mkOfNat 8]
   let totalRaw ← mkAppM ``HMul.hMul #[nExpr, elemSize]
   let expectedLen ← whnf totalRaw
-  if let some (hName, p, rem, hpull) ← findUninitDefEqInEnv? mc.ctx mc.Δs addr expectedLen then
+  if let some (hName, p, path) ← findUninitDefEqPathInEnv? mc.ctx mc.Δs addr expectedLen then
     let hstep := mkAppN (mkConst ``VDec.V2.wpOpsG_storeVecN_uninit)
       #[mc.ctx.propTy, mc.arch, mc.envCtx, mc.cfg, mc.allocaBase, q, addrIdx, valIdxs,
         mc.rest, mc.env, mc.K]
-    let some gs1 ← applySingleStoreStep mc.g hName p rem hpull hstep mc.fullSimp | return .none
+    let some gs1 ← applySingleStoreStepPath mc.g hName p path hstep mc.fullSimp | return .none
     return .done (← simpStoreVecNGoals gs1)
-  if let some (hName, p, rem, hpull, bs, hlen) ← findFullPtsToInEnv? mc.ctx mc.Δs addr totalRaw then
+  if let some (hName, p, path, bs, hlen) ← findFullPtsToPathInEnv? mc.ctx mc.Δs addr totalRaw then
     let hstep := mkAppN (mkConst ``VDec.V2.wpOpsG_storeVecN_full)
       #[mc.ctx.propTy, mc.arch, mc.envCtx, mc.cfg, mc.allocaBase, q, addrIdx, valIdxs,
         mc.rest, mc.env, mc.K, bs, hlen]
-    let some gs1 ← applySingleStoreStep mc.g hName p rem hpull hstep mc.fullSimp | return .none
+    let some gs1 ← applySingleStoreStepPath mc.g hName p path hstep mc.fullSimp | return .none
     return .done (← simpStoreVecNGoals gs1)
   if mc.allowCarve then
     if let some totalNat ← evalNatExpr? expectedLen then
@@ -3150,30 +3346,30 @@ private def simpStoreVecNGoals (gs1 : List MVarId) : TacticM (List MVarId) :=
   let (rawAddr, addr) ← evalMemAddr mc addrIdx
   let expectedLen ← dsimpIrExprWith mc.ctx mc.v2Ops mc.sctx (mkApp (mkConst ``AsmCore.MemWidth.bytes) w)
   let some halign ← solveAlignSideGoal? w rawAddr | return .none
-  let some (isPers, hName, p, rem, hpull, dq, bs, hlen) ←
-    findPtsToHyp? mc.ctx mc.Δp mc.Δs addr expectedLen | return .none
+  let some (isPers, _, p, path, dq, bs, hlen) ←
+    findPtsToHypPath? mc.ctx mc.Δp mc.Δs addr expectedLen | return .none
   let hstep := mkAppN (mkConst ``VDec.V2.wpOpsG_loadAtomic)
     #[mc.ctx.propTy, mc.arch, mc.envCtx, mc.cfg, mc.allocaBase, w, out64, addrIdx,
       mc.rest, mc.env, mc.K, dq, bs, halign, hlen]
-  return MemStepRes.ofOption (← applySingleLoadStep mc.g isPers hName p rem hpull hstep mc.fullSimp)
+  return MemStepRes.ofOption (← applySingleLoadStepPath mc.g isPers p path hstep mc.fullSimp)
 
 @[noinline] private def stepMemStoreAtomic (mc : MemStepCtx) (w addrIdx valIdx : Expr) :
     TacticM MemStepRes := do
   let (rawAddr, addr) ← evalMemAddr mc addrIdx
   let expectedLen ← dsimpIrExprWith mc.ctx mc.v2Ops mc.sctx (mkApp (mkConst ``AsmCore.MemWidth.bytes) w)
   let some halign ← solveAlignSideGoal? w rawAddr | return .none
-  if let some (hName, p, rem, hpull) ← findUninitPureInEnv? mc.ctx mc.Δs addr expectedLen then
+  if let some (hName, p, path) ← findUninitPurePathInEnv? mc.ctx mc.Δs addr expectedLen then
     let p' := mc.ctx.mkPtsToUninit addr expectedLen
     if ← isDefEq p p' then
       let hstep := mkAppN (mkConst ``VDec.V2.wpOpsG_storeAtomic_uninit)
         #[mc.ctx.propTy, mc.arch, mc.envCtx, mc.cfg, mc.allocaBase, w, addrIdx, valIdx,
           mc.rest, mc.env, mc.K, halign]
-      return MemStepRes.ofOption (← applySingleStoreStep mc.g hName p rem hpull hstep mc.fullSimp)
-  if let some (hName, p, rem, hpull, bs, hlen) ← findFullPtsToInEnv? mc.ctx mc.Δs addr expectedLen then
+      return MemStepRes.ofOption (← applySingleStoreStepPath mc.g hName p path hstep mc.fullSimp)
+  if let some (hName, p, path, bs, hlen) ← findFullPtsToPathInEnv? mc.ctx mc.Δs addr expectedLen then
     let hstep := mkAppN (mkConst ``VDec.V2.wpOpsG_storeAtomic_full)
       #[mc.ctx.propTy, mc.arch, mc.envCtx, mc.cfg, mc.allocaBase, w, addrIdx, valIdx,
         mc.rest, mc.env, mc.K, bs, halign, hlen]
-    return MemStepRes.ofOption (← applySingleStoreStep mc.g hName p rem hpull hstep mc.fullSimp)
+    return MemStepRes.ofOption (← applySingleStoreStepPath mc.g hName p path hstep mc.fullSimp)
   if mc.allowCarve then
     if let some wBytes := expectedLen.nat? then
       if let some gCarved ← tryCarveUninit? mc.g addr wBytes then
@@ -3185,11 +3381,11 @@ private def simpStoreVecNGoals (gs1 : List MVarId) : TacticM (List MVarId) :=
   let (rawAddr, addr) ← evalMemAddr mc addrIdx
   let expectedLen ← dsimpIrExprWith mc.ctx mc.v2Ops mc.sctx (mkApp (mkConst ``AsmCore.MemWidth.bytes) w)
   let some halign ← solveAlignSideGoal? w rawAddr | return .none
-  if let some (hName, p, rem, hpull, bs, hlen) ← findFullPtsToInEnv? mc.ctx mc.Δs addr expectedLen then
+  if let some (hName, p, path, bs, hlen) ← findFullPtsToPathInEnv? mc.ctx mc.Δs addr expectedLen then
     let hstep := mkAppN (mkConst stepLem)
       (#[mc.ctx.propTy, mc.arch, mc.envCtx, mc.cfg, mc.allocaBase] ++ opArgs ++
         #[mc.rest, mc.env, mc.K, bs, halign, hlen])
-    return MemStepRes.ofOption (← applySingleStoreStep mc.g hName p rem hpull hstep mc.fullSimp)
+    return MemStepRes.ofOption (← applySingleStoreStepPath mc.g hName p path hstep mc.fullSimp)
   return .none
 
 @[noinline] private def stepMemStxr (mc : MemStepCtx) (w addrIdx valIdx : Expr) :
@@ -3512,8 +3708,8 @@ private partial def isCheckCallSimpEqType (ty : Expr) : Bool :=
   if !okOmega then restoreState savedP
   return okOmega
 
-private partial def solveCheckCallConjunct (v2Ops : V2ArchOps) (g : MVarId) :
-    TacticM (List MVarId) := do
+private partial def solveCheckCallConjunct (v2Ops : V2ArchOps) (g : MVarId)
+    (specUnfoldNames : Array Name := #[]) : TacticM (List MVarId) := do
   let goalClean ← g.withContext do
     return (← instantiateMVars (← g.getType)).cleanupAnnotations
   -- Split `And` recursively first.
@@ -3521,10 +3717,22 @@ private partial def solveCheckCallConjunct (v2Ops : V2ArchOps) (g : MVarId) :
     let gs ← evalTacticAt (← `(tactic| apply And.intro)) g
     let mut rem : List MVarId := []
     for sub in gs do
-      rem := rem ++ (← solveCheckCallConjunct v2Ops sub)
+      rem := rem ++ (← solveCheckCallConjunct v2Ops sub specUnfoldNames)
     return rem
-  -- 1. Fast reducible `rfl` and `assumption`.
+  -- 1. Fast reducible `rfl`, `Nat.le_refl`, and `assumption`.
   if ← g.withContext (tryReflReducible g goalClean) then return []
+  if goalClean.isAppOfArity ``LE.le 4 &&
+      (goalClean.getArg! 0).cleanupAnnotations.isConstOf ``Nat then
+    let lhs := goalClean.getArg! 2
+    let rhs := goalClean.getArg! 3
+    if lhs == rhs then
+      g.assign (mkApp (mkConst ``Nat.le_refl) lhs)
+      return []
+    let savedLe ← saveState
+    if ← g.withContext (withReducibleAndInstances <| isDefEq lhs rhs) then
+      g.assign (mkApp (mkConst ``Nat.le_refl) lhs)
+      return []
+    restoreState savedLe
   if ← tryAssumptionReducible g goalClean then return []
   -- 1b. Unwrap `decide P = true` -> `P` unconditionally (keeping `P` even if unclosed so
   --     `nat_max_le`, pruned `omega`, and caller-supplied side-goal proofs see `P` directly).
@@ -3532,7 +3740,7 @@ private partial def solveCheckCallConjunct (v2Ops : V2ArchOps) (g : MVarId) :
     if eqTy.cleanupAnnotations.isConstOf ``Bool && rhs.cleanupAnnotations.isConstOf ``Bool.true &&
         lhs.cleanupAnnotations.isAppOfArity ``decide 2 then
       if let some gSub ← tryUnwrapDecideEqTrue g then
-        return ← solveCheckCallConjunct v2Ops gSub
+        return ← solveCheckCallConjunct v2Ops gSub specUnfoldNames
   -- 2a. Default-transparency `rfl` on `Eq` goals (works even when unused fields contain FVars,
   --     e.g. `(myOpaqueCallSpec fvar1 fvar2).sig.flavor == AbiFlavor.sysv = true`).
   if goalClean.eq?.isSome then
@@ -3546,12 +3754,15 @@ private partial def solveCheckCallConjunct (v2Ops : V2ArchOps) (g : MVarId) :
   if !goalClean.hasFVar then
     if ← tryCheckCallGroundDecide g then return []
   -- 3. `O(depth)` algebraic `Nat` `max`-tree solver (handles `stackNeed ≤ maxStack` directly).
-  if ← AtomSep.Solvers.tryCloseNatMaxLe? g v2Ops.checkCallSimpConsts (unfoldOpaqueDefs := false) then
+  let extraUnfold :=
+    if specUnfoldNames.isEmpty then v2Ops.checkCallSimpConsts
+    else v2Ops.checkCallSimpConsts ++ specUnfoldNames
+  if ← AtomSep.Solvers.tryCloseNatMaxLe? g extraUnfold (unfoldOpaqueDefs := false) then
     return []
   -- 4. Disjunctions (`A ∨ B`): try left ground `decide`/`nat_max_le`, then right `nat_max_le`/pruned `omega`.
   if goalClean.isAppOfArity ``Or 2 then
-    if ← tryCheckCallOrBranch g true (solveCheckCallConjunct v2Ops) then return []
-    if ← tryCheckCallOrBranch g false (solveCheckCallConjunct v2Ops) then return []
+    if ← tryCheckCallOrBranch g true (fun sub => solveCheckCallConjunct v2Ops sub specUnfoldNames) then return []
+    if ← tryCheckCallOrBranch g false (fun sub => solveCheckCallConjunct v2Ops sub specUnfoldNames) then return []
   -- 5. Pruned `omega` (stripping spatial/`FnSpecAt` hypotheses first).
   if ← tryCheckCallPrunedOmega g goalClean then return []
   -- 6. Bounded pruned default `assumption`.
@@ -3573,10 +3784,13 @@ private partial def solveCheckCallConjunct (v2Ops : V2ArchOps) (g : MVarId) :
     restoreState saved
     return false
 
-@[noinline] private def solveCheckCallStage1 (v2Ops : V2ArchOps) (hchkMv : MVarId) :
+@[noinline] private def solveCheckCallStage1 (v2Ops : V2ArchOps) (hchkMv : MVarId)
+    (specUnfoldNames : Array Name := #[]) :
     TacticM (Option MVarId) :=
   hchkMv.withContext do
-    let thms ← getCachedCheckCallSimpTheorems v2Ops
+    let mut thms ← getCachedCheckCallSimpTheorems v2Ops
+    for sn in specUnfoldNames do
+      thms ← thms.addDeclToUnfold sn
     let sctx ← Simp.mkContext
       (config := { zetaDelta := true, beta := true, iota := true, proj := true })
       (simpTheorems := #[thms])
@@ -3589,7 +3803,8 @@ private partial def solveCheckCallConjunct (v2Ops : V2ArchOps) (g : MVarId) :
     catch _ =>
       return some hchkMv
 
-@[noinline] private def solveCheckCallStage2Sub (v2Ops : V2ArchOps) (sub : MVarId) :
+@[noinline] private def solveCheckCallStage2Sub (v2Ops : V2ArchOps) (sub : MVarId)
+    (specUnfoldNames : Array Name := #[]) :
     TacticM Bool := do
   let saved ← saveState
   let subRem ← try
@@ -3599,6 +3814,8 @@ private partial def solveCheckCallConjunct (v2Ops : V2ArchOps) (g : MVarId) :
     let subConsts := subClean.getUsedConstantsAsSet
     let g2? ← sub.withContext do
       let mut thms ← getCachedCheckCallSimpTheorems v2Ops
+      for sn in specUnfoldNames do
+        thms ← thms.addDeclToUnfold sn
       let mut addedLocal := false
       for ldecl in ← getLCtx do
         if ldecl.isImplementationDetail || ldecl.value?.isSome then continue
@@ -3627,7 +3844,7 @@ private partial def solveCheckCallConjunct (v2Ops : V2ArchOps) (g : MVarId) :
       | some (_, g') => return some g'
     match g2? with
     | none => Pure.pure []
-    | some g2 => solveCheckCallConjunct v2Ops g2
+    | some g2 => solveCheckCallConjunct v2Ops g2 specUnfoldNames
   catch _ =>
     restoreState saved
     Pure.pure [sub]
@@ -3637,14 +3854,15 @@ private partial def solveCheckCallConjunct (v2Ops : V2ArchOps) (g : MVarId) :
     restoreState saved
     return false
 
-@[noinline] private def solveCheckCallStage3Sub (v2Ops : V2ArchOps) (sub : MVarId) :
+@[noinline] private def solveCheckCallStage3Sub (v2Ops : V2ArchOps) (sub : MVarId)
+    (specUnfoldNames : Array Name := #[]) :
     TacticM Bool := do
   let saved ← saveState
   let closed ← try
     let gsSimp ← evalTacticAt (← `(tactic| try simp)) sub
     let mut allClosed := true
     for sg in gsSimp do
-      let sgRem ← solveCheckCallConjunct v2Ops sg
+      let sgRem ← solveCheckCallConjunct v2Ops sg specUnfoldNames
       if !sgRem.isEmpty then
         allClosed := false
         break
@@ -3657,7 +3875,8 @@ private partial def solveCheckCallConjunct (v2Ops : V2ArchOps) (g : MVarId) :
 /-- Solve a `checkCall ... = true` / `checkTailCall ... = true` side goal for any registered
     `V2ArchOps`, using reducible head-guarded `assumption`, cached minimal `SimpTheorems`,
     `O(depth)` algebraic `nat_max_le` for `max`-tree stack bounds, and pruned `omega`. -/
-private def solveCheckCallGoal (v2Ops : V2ArchOps) (hchkMv : MVarId) : TacticM (List MVarId) := do
+private def solveCheckCallGoal (v2Ops : V2ArchOps) (hchkMv : MVarId)
+    (specUnfoldNames : Array Name := #[]) : TacticM (List MVarId) := do
   let goalClean ← hchkMv.withContext do
     return (← instantiateMVars (← hchkMv.getType)).cleanupAnnotations
   -- Fast path 0: reducible `rfl` / `assumption` (zero default-transparency scan over spatial hyps),
@@ -3687,22 +3906,22 @@ private def solveCheckCallGoal (v2Ops : V2ArchOps) (hchkMv : MVarId) : TacticM (
   -- Stage 1: cached minimal `SimpTheorems` (zero global `getSimpTheorems`, zero local hyps first
   -- so cyclic non-checkCall local equalities like `line = pfx ++ rest` / `rest = List.drop _ line`
   -- can never loop `simp`).
-  let g1 ← solveCheckCallStage1 v2Ops hchkMv
+  let g1 ← solveCheckCallStage1 v2Ops hchkMv specUnfoldNames
   let rem1 ← match g1 with
     | none => return []
-    | some g' => solveCheckCallConjunct v2Ops g'
+    | some g' => solveCheckCallConjunct v2Ops g' specUnfoldNames
   if rem1.isEmpty then return []
   -- Stage 2: for any remaining conjuncts, retry with strictly-typed relevant local equalities
   -- (`Nat`/`Bool`/`CallCfg`/`CallSig`/`AbiFlavor`, never `List (BitVec 8)` or `SepProp`).
   let mut rem2 : List MVarId := []
   for sub in rem1 do
-    if !(← solveCheckCallStage2Sub v2Ops sub) then
+    if !(← solveCheckCallStage2Sub v2Ops sub specUnfoldNames) then
       rem2 := rem2 ++ [sub]
   if rem2.isEmpty then return []
   -- Stage 3: compatibility fallback ONLY for unclosed leaves that rely on user `@[simp]` rules:
   let mut finalRem : List MVarId := []
   for sub in rem2 do
-    if !(← solveCheckCallStage3Sub v2Ops sub) then
+    if !(← solveCheckCallStage3Sub v2Ops sub specUnfoldNames) then
       finalRem := finalRem ++ [sub]
   return finalRem
 
@@ -3733,7 +3952,8 @@ private def solveCheckCallGoal (v2Ops : V2ArchOps) (hchkMv : MVarId) : TacticM (
 
 @[noinline] private def applyCallStepLemmaCore (tacticName : String) (g : MVarId)
     (ctx : IpmCtx) (Δp Δs goalQ arch : Expr) (v2Ops : V2ArchOps) (specExpr : Expr)
-    (hstepLem : Name) (tailCount chkBackOff : Nat) (vretBackOff? vargsBackOff? : Option Nat) :
+    (hstepLem : Name) (tailCount chkBackOff : Nat) (vretBackOff? vargsBackOff? : Option Nat)
+    (specUnfoldNames : Array Name := #[]) :
     TacticM (List MVarId × MVarId) := do
   let lemExpr ← mkConstWithFreshMVarLevels hstepLem
   let (mvs, _, _) ← forallMetaTelescope (← inferType lemExpr)
@@ -3760,7 +3980,7 @@ private def solveCheckCallGoal (v2Ops : V2ArchOps) (hchkMv : MVarId) : TacticM (
   let conseqPrf := ctx.mkApp ``AtomSep.IPM.EnvsEntails.conseq_goal
     #[Δp, Δs, goalQ, stepQ', stepApp, hgMv]
   let _ ← g.apply conseqPrf
-  let remChk ← solveCheckCallGoal v2Ops hchkMv
+  let remChk ← solveCheckCallGoal v2Ops hchkMv specUnfoldNames
   let remVret ← match hvretMv? with
     | none => Pure.pure []
     | some mv => evalTacticAt (← `(tactic| first | rfl | decide | omega)) mv
@@ -3774,7 +3994,8 @@ private def solveCheckCallGoal (v2Ops : V2ArchOps) (hchkMv : MVarId) : TacticM (
   return (remChk ++ remVret ++ remVargs, hgMv.mvarId!)
 
 @[noinline] private def wpCallApplyStepLemma (g : MVarId) (v2Ops : V2ArchOps) (specExpr : Expr)
-    (retCount? vretCount? : Option Nat) : TacticM (List MVarId × MVarId) := g.withContext do
+    (retCount? vretCount? : Option Nat) (specUnfoldNames : Array Name := #[]) :
+    TacticM (List MVarId × MVarId) := g.withContext do
   let some (ctx, Δp, Δs, goalQ) ← parseEnvsEntailsCtx? (← g.getType)
     | throwError "wp_call: lost goal"
   let some (arch, _, _, _, op, _, _, _) ← parseEnvAndHeadOp? goalQ
@@ -3798,13 +4019,14 @@ private def solveCheckCallGoal (v2Ops : V2ArchOps) (hchkMv : MVarId) : TacticM (
     | true,  _,      _      => ``VDec.V2.wpOpsG_callIndirect
   applyCallStepLemmaCore "wp_call" g ctx Δp Δs goalQ arch v2Ops specExpr hstepLem
     (if isInd then 3 else 2) (if isInd then 2 else 1) none (if isInd then some 1 else none)
+    specUnfoldNames
 
 def wpCallCoreExpr (specExprOpt : Option Expr) : TacticM Unit := do
   let (g, _) ← ensureIpmGoal (← getMainGoal)
   let g ← normIpmGoal g
   let (v2Ops, specExpr, retCount?, vretCount?) ← wpCallResolveTargetAndSpec g specExprOpt
-  let (sideGoals, mainMv) ← wpCallApplyStepLemma g v2Ops specExpr retCount? vretCount?
   let specUnfoldNames ← g.withContext do collectSpecUnfoldNames specExpr
+  let (sideGoals, mainMv) ← wpCallApplyStepLemma g v2Ops specExpr retCount? vretCount? specUnfoldNames
   let dsimpWithSpec (sg : MVarId) : TacticM MVarId := do
     let sg ← dsimpIrGoal sg
     if !specUnfoldNames.isEmpty then
@@ -3823,8 +4045,11 @@ def wpCallCoreExpr (specExprOpt : Option Expr) : TacticM Unit := do
     let mut res : List MVarId := []
     for g1 in gs1 do
       let g1' ← dsimpWithSpec g1
-      let gs2 ← evalTacticAt (← `(tactic| try ipm frame!)) g1'
-      res := res ++ gs2
+      if g1' == g1 then
+        res := res ++ [g1']
+      else
+        let gs2 ← evalTacticAt (← `(tactic| try ipm frame!)) g1'
+        res := res ++ gs2
     return res
   let introCont (cg : MVarId) : TacticM (List MVarId) := do
     let pats : List AtomSep.IPM.CoreOps.IPat := match retCount?, vretCount? with
@@ -4083,9 +4308,11 @@ elab "wp_ret" : tactic => wpRetCore
   let some arch ← archExprFromGoalQ? goalQ
     | throwError "wp_tail_call: lost arch"
   let hstepLem := if isIndirect then ``VDec.V2.wpTermG_tailCallIndirect else ``VDec.V2.wpTermG_tailCall
+  let specUnfoldNames ← collectSpecUnfoldNames specExpr
   applyCallStepLemmaCore "wp_tail_call" g ctx Δp Δs goalQ arch v2Ops specExpr hstepLem
     (if isIndirect then 4 else 2) (if isIndirect then 3 else 1)
     (if isIndirect then some 2 else none) (if isIndirect then some 1 else none)
+    specUnfoldNames
 
 /-- Core implementation of `wp_tail_call` (with optional explicit `spec`). -/
 private def wpTailCallCore (specOpt : Option (TSyntax `term)) :

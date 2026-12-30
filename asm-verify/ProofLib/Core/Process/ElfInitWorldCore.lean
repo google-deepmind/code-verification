@@ -112,8 +112,8 @@ structure PhysMemShiftArch where
       { inputs with init := { inputs.init with physMemAvail := m } } ↔
     ProcessInputs.ValidFor assump inputs := by
   constructor <;>
-    rintro ⟨⟨h1, h2, h3, h4, h5⟩, ⟨haux, ⟨s1, s2, s3, s4, s5, s6⟩, ⟨r1, r2, r3⟩⟩, ⟨f1, f2, f3, f4, f5⟩⟩ <;>
-    exact ⟨⟨h1, h2, h3, h4, h5⟩, ⟨haux, ⟨s1, s2, s3, s4, s5, s6⟩, ⟨r1, r2, r3⟩⟩, ⟨f1, f2, f3, f4, f5⟩⟩
+    rintro ⟨⟨h1, h2, h3, h4, h5⟩, ⟨haux, ⟨s1, s2, s3, s4, s5, s6⟩, ⟨r1, r2, r3⟩, hsm⟩, ⟨f1, f2, f3, f4, f5⟩⟩ <;>
+    exact ⟨⟨h1, h2, h3, h4, h5⟩, ⟨haux, ⟨s1, s2, s3, s4, s5, s6⟩, ⟨r1, r2, r3⟩, hsm⟩, ⟨f1, f2, f3, f4, f5⟩⟩
 
 private theorem terminated_setPhysMemAvail (A : PhysMemShiftArch)
     {s : A.M.State} {out : ProcessOutcome} {n : Nat}

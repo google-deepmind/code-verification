@@ -61,10 +61,6 @@ open LibsignalBinary.Proofs.Runtime.PanicHookSpec (
 open LibsignalBinary.Generated.PanicHook (
   rNvXs1i_NtCs2kXltWtc1W_4core3fmtReNtB6_7Display3fmtCsiKaSbYLw9fL_3stdAtom
 )
-open LibsignalBinary.Generated.Runtime (
-  rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter3padAtom
-  rNvXsi_NtCs2kXltWtc1W_4core3fmteNtB5_7Display3fmtAtom
-)
 open LibsignalBinary.Proofs.Cli.LinkPanicHookBase (
   PanicHookExtraCtx PanicHookExtraPlacement
 )
@@ -273,14 +269,11 @@ theorem formatter_pad_unpadded_sym_ok {onExit : ProcessOutcome → Prop} {pl : L
     AbiCallOk onExit
       (pl.symAddr "_RNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter3pad")
       ctx (formatterPadUnpaddedSpec vt fmtPtr dataPtr fdq flags width prec strPtr sdq bs s) := by
-  let idMap : AtomSep.ObjLink.AtomId → AtomSep.ObjLink.AtomId :=
-    fun _ => rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter3padAtom.id
-  let pl' := AtomSep.ObjLink.pullPlacement0 pl idMap id
+  let pl' := AtomSep.ObjLink.pullPlacement0 pl (fun _ => LibsignalBinary.Proofs.Runtime.PanicHook.FmtPad.padAtom.id) id
   have hcode : ctx ⊢ CodeAtomLoaded
       VerifiedLibraries.RustStd.rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter3padAtom pl' :=
     Entails.trans (Entails.trans hctxEx (by unfold PanicHookExtraCtx; sep_cancel))
-      (AtomSep.ObjLink.CodeAtomLoaded.retag0 (idMap := idMap) (symMap := id)
-        rfl (by decide) (by decide +kernel) (by decide) (by decide))
+      (AtomSep.ObjLink.CodeAtomLoaded.retag0 rfl (by decide) (by decide +kernel) (by decide) (by decide))
   rw [hplEx.sym_fmt_pad]
   exact VerifiedLibraries.RustStd.formatter_pad_unpadded_atom_ok onExit pl' ctx vt
     fmtPtr dataPtr fdq flags width prec strPtr sdq bs s hcode

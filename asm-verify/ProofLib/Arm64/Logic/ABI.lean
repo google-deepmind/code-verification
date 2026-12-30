@@ -11,6 +11,7 @@ module
 
 public import ProofLib.Arm64.Logic.Hoare
 public import ProofLib.Arm64.BV.Decode
+public meta import Lean
 
 /-!
 # AAPCS64 Procedure-Call Contract, Call Rules, & Linker Stubs (`ProofLib.Logic.ABI`)
@@ -25,6 +26,132 @@ public import ProofLib.Arm64.BV.Decode
   - closure under 4-byte `B` trampolines (`AbiCallOk.of_trampoline`, `AbiCallOk.of_branchWord_trampoline`)
     and 12-byte `ADRP x16; ADD x16, x16, :lo12:; BR x16` linker veneers (`AbiCallOk.of_x16_veneer`).
 -/
+
+/-! ## Projection-Eliminating ABI Auto-Param Tactics (`abi_stack_refl`, `abi_entails_rfl`) -/
+
+public meta section
+
+namespace AtomSep
+
+open Lean Meta Elab Tactic
+
+/-- Peel leading structure projections (`AbiSpec.stackNeed`, `GenericCallSpec.sig`,
+    `CallSig.stackNeed`, etc.) by running `whnf` ONLY on the structure receiver, never unfolding
+    the projected `Nat` or `SepProp` payload. -/
+partial def stripAbiProj (e : Expr) : MetaM Expr := do
+  let e ← instantiateMVars e
+  match e with
+  | .proj nm idx s =>
+    let s' ← whnf s
+    match ← reduceProj? (.proj nm idx s') with
+    | some r => stripAbiProj r
+    | none => return .proj nm idx s'
+  | _ =>
+    if e.getAppFn.isConst then
+      if let some projInfo ← getProjectionFnInfo? e.getAppFn.constName! then
+        if e.getAppNumArgs == projInfo.numParams + 1 then
+          let s' ← whnf e.appArg!
+          let e' := e.appFn!.app s'
+          if let some r ← unfoldDefinition? e' then
+            let r' := r.headBeta
+            match ← reduceProj? r' with
+            | some r'' => return ← stripAbiProj r''
+            | none =>
+              if r' != e then
+                return ← stripAbiProj r'
+    return e
+
+/-- Peel leading structure projections in head position of an applied `SepProp` term (such as
+    `spec.pre rb` or `spec.post rb rb'`) and `headBeta`-reduce, without unfolding the resulting
+    `SepProp` body. Also reduces embedded `CallSpec.sig` / `CallSig.readArgs` / `readRets` /
+    `CallSpec.a64` argument extractors so `CallSpec.toAbiSpec (.fn* ...)` leaves zero
+    `CallSpec`/`CallSig` projections in `@AtomSep.Entails.rfl P`. -/
+partial def stripAbiAppProj (e : Expr) : MetaM Expr := do
+  let e := (← instantiateMVars e).headBeta
+  let fn := e.getAppFn
+  let args := e.getAppArgs
+  let fn' ← stripAbiProj fn
+  if fn' != fn then
+    return ← stripAbiAppProj (mkAppN fn' args).headBeta
+  else if !args.isEmpty && fn.isConst then
+    if let some projInfo ← getProjectionFnInfo? fn.constName! then
+      let k := projInfo.numParams + 1
+      if args.size > k then
+        let headApp := mkAppN fn (args.extract 0 k)
+        let head' ← stripAbiProj headApp
+        if head' != headApp then
+          return ← stripAbiAppProj (mkAppN head' (args.extract k args.size)).headBeta
+  -- Reduce any embedded non-`SepProp` `CallSig.readArgs`/`readRets`/`a64`/`r64`/`sig` projections
+  -- (e.g. from `CallSpec.toAbiSpec (.fn* ...)`) without unfolding `SepProp` predicates.
+  let e' ← Meta.transform e (pre := fun sub => do
+    let sub := sub.headBeta
+    let sFn := sub.getAppFn
+    if sFn.isConst then
+      let sNm := sFn.constName!.toString
+      if sNm.endsWith ".readArgs" || sNm.endsWith ".readRets" ||
+         sNm.endsWith "CallSpec.a64" || sNm.endsWith "CallSpec.r64" ||
+         sNm.endsWith "CallSpec.a32" || sNm.endsWith "CallSpec.r32" ||
+         sNm.endsWith "GenericCallSpec.sig" then
+        let sub' ← whnf sub
+        if sub' != sub then
+          return .visit sub'
+    return .continue)
+  let e'' := e'.headBeta
+  if e'' != e then
+    return ← stripAbiAppProj e''
+  return e''
+
+end AtomSep
+
+open Lean Meta Elab Tactic in
+/-- Close a same-stack inequality `spec.stackNeed ≤ spec'.stackNeed` by peeling `AbiSpec` /
+    `CallSpec` projections via `whnf` on ONLY the spec receiver and assigning `@Nat.le_refl n`
+    (never unfolding `n` or touching `SepProp` fields, and emitting zero `Expr.proj` on
+    `AbiSpec`/`CallSpec` in the kernel proof term). -/
+elab "abi_stack_refl" : tactic => do
+  let mvarId ← getMainGoal
+  let ok ← mvarId.withContext do
+    let tgt ← instantiateMVars (← mvarId.getType)
+    if tgt.isAppOfArity ``LE.le 4 then
+      let lhs := tgt.getArg! 2
+      let rhs := tgt.getArg! 3
+      let lhs' ← AtomSep.stripAbiProj lhs
+      let rhs' ← AtomSep.stripAbiProj rhs
+      if ← isDefEq lhs' rhs' then
+        mvarId.assign (mkApp (mkConst ``Nat.le_refl) lhs')
+        return true
+      let lhsW ← whnf lhs'
+      let rhsW ← whnf rhs'
+      if ← isDefEq lhsW rhsW then
+        mvarId.assign (mkApp (mkConst ``Nat.le_refl) lhsW)
+        return true
+      if ← isDefEq lhsW (mkNatLit 0) then
+        mvarId.assign (mkApp (mkConst ``Nat.zero_le) rhsW)
+        return true
+    return false
+  if ok then return
+  evalTactic (← `(tactic| exact Nat.le_refl _))
+
+open Lean Meta Elab Tactic in
+/-- Close a reflexive `SepProp` entailment (`∀ ..., spec'.pre rb ⊢ spec.pre rb` or
+    `spec.post rb rb' ⊢ spec'.post rb rb'`) by peeling leading `AbiSpec`/`CallSpec` projections
+    and emitting `@AtomSep.Entails.rfl P` with zero `Expr.proj` on `AbiSpec`/`CallSpec`. -/
+elab "abi_entails_rfl" : tactic => do
+  let mvarId ← getMainGoal
+  let (_, mvarId) ← mvarId.intros
+  let ok ← mvarId.withContext do
+    let tgt ← instantiateMVars (← mvarId.getType)
+    if tgt.isAppOfArity ``AtomSep.Entails 2 then
+      let lhs' ← AtomSep.stripAbiAppProj (tgt.getArg! 0)
+      let rhs' ← AtomSep.stripAbiAppProj (tgt.getArg! 1)
+      if ← isDefEq lhs' rhs' then
+        mvarId.assign (mkApp (mkConst ``AtomSep.Entails.rfl) lhs')
+        return true
+    return false
+  if ok then return
+  evalTactic (← `(tactic| exact AtomSep.Entails.rfl))
+
+end
 
 public section
 
@@ -387,7 +514,7 @@ theorem mono_ctx {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
 /-- Weaken `spec` (`need ≤ need'`, `pre' ⊢ pre`, `post ⊢ post'`). -/
 theorem conseq {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
     {ctx : SepProp} {spec spec' : AbiSpec} {flavor : AbiFlavor}
-    (hneed : spec.stackNeed ≤ spec'.stackNeed)
+    (hneed : spec.stackNeed ≤ spec'.stackNeed := by abi_stack_refl)
     (hpre : ∀ rb, spec'.pre rb ⊢ spec.pre rb)
     (hpost : ∀ rb rb', spec.post rb rb' ⊢ spec'.post rb rb')
     (hok : AbiCallOk onExit entry ctx spec flavor) :
@@ -398,6 +525,17 @@ theorem conseq {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
       (fun _ => sepConj_mono_right _ (sepExists_mono fun rb' =>
         sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (hpost rb rb')))))
       (def_iff.mp hok rb cap hsp (Nat.le_trans hneed hle))
+
+/-- Same-stack consequence on `AbiCallOk`, discharging `spec.stackNeed ≤ spec'.stackNeed`
+    via `abi_stack_refl` with zero `AbiSpec` projection in the kernel proof term. -/
+theorem conseq_same_stack {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
+    {ctx : SepProp} {spec spec' : AbiSpec} {flavor : AbiFlavor}
+    (hpre : ∀ rb, spec'.pre rb ⊢ spec.pre rb)
+    (hpost : ∀ rb rb', spec.post rb rb' ⊢ spec'.post rb rb')
+    (hok : AbiCallOk onExit entry ctx spec flavor)
+    (hneed : spec.stackNeed ≤ spec'.stackNeed := by abi_stack_refl) :
+    AbiCallOk onExit entry ctx spec' flavor :=
+  conseq hneed hpre hpost hok
 
 /-- Weaken an `AbiCallOk` procedure contract by increasing its required `stackNeed` bound. -/
 theorem mono_stackNeed {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
@@ -855,7 +993,7 @@ theorem mono_ctx {prog : Program} {hstep : ∀ s, s.status = .Running → ∃ s'
 theorem conseq {prog : Program} {hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s'}
     {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
     {ctx : SepProp} {spec spec' : AbiSpec} {flavor : AbiFlavor}
-    (hneed : spec.stackNeed ≤ spec'.stackNeed)
+    (hneed : spec.stackNeed ≤ spec'.stackNeed := by abi_stack_refl)
     (hpre : ∀ rb, spec'.pre rb ⊢ spec.pre rb)
     (hpost : ∀ rb rb', spec.post rb rb' ⊢ spec'.post rb rb')
     (hok : AbiCallOkProg prog hstep onExit entry ctx spec flavor) :
@@ -866,6 +1004,18 @@ theorem conseq {prog : Program} {hstep : ∀ s, s.status = .Running → ∃ s', 
       (fun _ => sepConj_mono_right _ (sepExists_mono fun rb' =>
         sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (hpost rb rb')))))
       (def_iff.mp hok rb cap hsp (Nat.le_trans hneed hle))
+
+/-- Same-stack consequence on `AbiCallOkProg`, discharging `spec.stackNeed ≤ spec'.stackNeed`
+    via `abi_stack_refl` with zero `AbiSpec` projection in the kernel proof term. -/
+theorem conseq_same_stack {prog : Program} {hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s'}
+    {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
+    {ctx : SepProp} {spec spec' : AbiSpec} {flavor : AbiFlavor}
+    (hpre : ∀ rb, spec'.pre rb ⊢ spec.pre rb)
+    (hpost : ∀ rb rb', spec.post rb rb' ⊢ spec'.post rb rb')
+    (hok : AbiCallOkProg prog hstep onExit entry ctx spec flavor)
+    (hneed : spec.stackNeed ≤ spec'.stackNeed := by abi_stack_refl) :
+    AbiCallOkProg prog hstep onExit entry ctx spec' flavor :=
+  conseq hneed hpre hpost hok
 
 theorem mono_stackNeed {prog : Program} {hstep : ∀ s, s.status = .Running → ∃ s', Step prog s s'}
     {onExit : ProcessOutcome → Prop} {entry : BitVec 64}

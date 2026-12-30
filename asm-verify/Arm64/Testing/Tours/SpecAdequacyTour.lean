@@ -78,7 +78,7 @@ Here are the definitions in `Specs/Dsl/` that the supporting kit unfolds (see
   cell has `(m.perm a).r = true` and `m.isLazyFree a = false`).
 * `WellFormedEntry s₀` requires `UserVaMapped s₀.mem` (every mapped address lies below `2 ^ 48`)
   and `SigStateInv s₀` (pending signals are blocked and at most `SIGABRT`).
-* `AapcsEntry s₀ entry` requires `s₀.pc = entry`, `s₀.status = .Running`, and `s₀.spAligned = true`.
+* `AapcsEntry s₀ entry` requires `s₀.pc = entry`, `s₀.status = .Running`, `s₀.spAligned = true`, and `s₀.sve.pendingMovprfx = none`.
 * `CodeIcacheSynced codeLoaded s₀.icache` requires every address pinned frozen by `codeLoaded` to
   have a `.synced` instruction cache in `s₀.icache` (leaving unrelated pages unconstrained).
 * `subroutine_ok codeLoaded entry spec` says: for every ghost value `x`, every caller frame
@@ -130,6 +130,7 @@ theorem memSwapSpec_adequacy (codeLoaded : Memory → Prop) (entry : BitVec 64) 
       s₀.status = .Running →
       s₀.pc = entry →
       s₀.spAligned = true →
+      s₀.sve.pendingMovprfx = none →
       CodeIcacheSynced codeLoaded s₀.icache →
       WellFormedEntry s₀ →
       codeLoaded s₀.mem →
@@ -190,6 +191,7 @@ theorem upperBufSpec_adequacy (codeLoaded : Memory → Prop) (entry : BitVec 64)
       s₀.status = .Running →
       s₀.pc = entry →
       s₀.spAligned = true →
+      s₀.sve.pendingMovprfx = none →
       CodeIcacheSynced codeLoaded s₀.icache →
       WellFormedEntry s₀ →
       codeLoaded s₀.mem →
@@ -218,6 +220,7 @@ theorem elfLib_upperBuf_adequacy (lib : ElfLib)
         s₀.status = .Running →
         s₀.pc = entry →
         s₀.spAligned = true →
+        s₀.sve.pendingMovprfx = none →
         CodeIcacheSynced (ElfCodeLoaded img) s₀.icache →
         WellFormedEntry s₀ →
         ElfCodeLoaded img s₀.mem →
@@ -278,6 +281,7 @@ theorem memsetSpec_adequacy (codeLoaded : Memory → Prop) (entry : BitVec 64) :
       s₀.status = .Running →
       s₀.pc = entry →
       s₀.spAligned = true →
+      s₀.sve.pendingMovprfx = none →
       CodeIcacheSynced codeLoaded s₀.icache →
       WellFormedEntry s₀ →
       codeLoaded s₀.mem →
@@ -306,6 +310,7 @@ theorem elfLib_memset_adequacy (lib : ElfLib)
         s₀.status = .Running →
         s₀.pc = entry →
         s₀.spAligned = true →
+        s₀.sve.pendingMovprfx = none →
         CodeIcacheSynced (ElfCodeLoaded img) s₀.icache →
         WellFormedEntry s₀ →
         ElfCodeLoaded img s₀.mem →
@@ -358,6 +363,7 @@ theorem optionLookupSpec_adequacy (codeLoaded : Memory → Prop) (entry : BitVec
       s₀.status = .Running →
       s₀.pc = entry →
       s₀.spAligned = true →
+      s₀.sve.pendingMovprfx = none →
       CodeIcacheSynced codeLoaded s₀.icache →
       WellFormedEntry s₀ →
       codeLoaded s₀.mem →
@@ -410,10 +416,12 @@ theorem stepReaches_exists (prog : Program) (done : State → Prop) (s₀ : Stat
     StepReaches prog done s₀ → ∃ sf : State, Steps prog s₀ sf ∧ done sf :=
   stepReaches_exists_proof
 
-/-- Non-`SVC #0` small-step determinism: from any state `s` not executing `SVC #0`, at most one
-    next state is reachable in one step under `Arm64.Step`. -/
+/-- Deterministic non-`SVC #0` small-step determinism: from any state `s` whose fetched instruction
+    is unmapped or deterministically evaluated (`execInst inst s = .det sDet`), at most one next
+    state is reachable in one step under `Arm64.Step`. -/
 theorem step_deterministic_non_svc (prog : Program) (s s₁ s₂ : State) :
-    prog.fetchState s ≠ some (.system false 0#16) →
+    (∀ inst, prog.fetchState s = some inst →
+      inst ≠ .system false 0#16 ∧ ∃ sDet, execInst inst s = .det sDet) →
     Step prog s s₁ → Step prog s s₂ → s₁ = s₂ :=
   step_deterministic_non_svc_proof
 
@@ -497,6 +505,7 @@ theorem stackStoreSpec_adequacy (codeLoaded : Memory → Prop) (entry : BitVec 6
       s₀.status = .Running →
       s₀.pc = entry →
       s₀.spAligned = true →
+      s₀.sve.pendingMovprfx = none →
       CodeIcacheSynced codeLoaded s₀.icache →
       WellFormedEntry s₀ →
       codeLoaded s₀.mem →
@@ -559,6 +568,7 @@ theorem elfLib_subroutineOk_unfold {α : Type} (lib : ElfLib) (fnName : String) 
         s₀.pc = entry →
         s₀.status = .Running →
         s₀.spAligned = true →
+        s₀.sve.pendingMovprfx = none →
         CodeIcacheSynced (ElfCodeLoaded img) s₀.icache →
         WellFormedEntry s₀ →
         ElfCodeLoaded img s₀.mem →

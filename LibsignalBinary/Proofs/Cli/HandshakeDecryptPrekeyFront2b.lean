@@ -29,6 +29,8 @@ import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2b
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3a2
 import ProofLib.Core.V5
 import ProofLib.Arm64.V5
+import LibsignalBinary.Proofs.Common.IpmBalance
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `message_decrypt_prekey` Stage A Part 2b (`Cli.HandshakeDecryptPrekeyFront2b`)
@@ -44,7 +46,9 @@ set_option maxRecDepth 20000
 public section
 
 namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2b
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64 (
   FsTree leBytes32 leBytes64 word32OfBytesLE word64OfBytesLE word128OfBytesLE
 )
@@ -709,7 +713,7 @@ private theorem mdp_err_str_b552 {onExit : ProcessOutcome → Prop} {pl : LinkPl
     (by rw [htws.2.2.2.1]) (by rw [htws.2.2.2.1]; decide)
   dsimp only [mdpWpBlock] at h234
   ipm goal apply by h234
-  ipm goal split left []; · ipm have [hc, _] from hyp H1; ipm frame
+  ipm goal split left [hctx]; · ipm goal exact hctx
   ipm goal split left [hsret]; · ipm goal exact hsret
   ipm goal split left [hf0, hargs, hrec, h250, h2c0, h2c1, henv, u398_60, h488, h4f2, h4f3]
   · dsimp only [MdpPpiFutErrOwn]; ipm frame
@@ -1094,7 +1098,7 @@ private theorem mdp_spk_err_b183 {onExit : ProcessOutcome → Prop} {pl : LinkPl
     ha hw0_ne2 hw0_ne3 htl40_len rfl rfl rfl rfl rfl rfl
   dsimp only [mdpWpBlock] at h235
   ipm goal apply by h235
-  ipm goal split left []; · ipm frame
+  ipm goal split left [hctx]; · ipm goal exact hctx
   ipm goal split left [hsret]; · ipm goal exact hsret
   ipm goal split left [hfut]; · ipm goal exact hfut
   ipm goal split left [hu00_90, hs90, hu98_18, hsb0_new, hub8_18, hsd0_new, ud8_ba8]
@@ -1429,7 +1433,7 @@ private theorem mdp_spk_ok_b201 {onExit : ProcessOutcome → Prop} {pl : LinkPla
   ipm update u68 consuming [hs68] by u_reclaim8 _ _
   ipm update u88 consuming [hs88] by u_reclaim8 _ _
   ipm update u3f0 consuming [hs3f0] by u_reclaim8 _ _
-  ipm update u3f8 consuming [H111111149] by u_reclaim1 _ _
+  ipm update u3f8 consuming [H11111115] by u_reclaim1 _ _
   ipm update u940 consuming [h940_3] by forget_ptsTo_len (ab 0 + 0x940#64) [a0, a1, a2] 3 rfl
   ipm update u943 consuming [h943_w] by u_reclaim4 _ _
   ipm update uaa0 consuming [hkp_b0] by u_reclaim1 _ _

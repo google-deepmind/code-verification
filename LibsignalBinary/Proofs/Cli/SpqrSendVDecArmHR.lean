@@ -34,6 +34,7 @@ import LibsignalBinary.Proofs.Cli.SpqrSendReloc
 import LibsignalBinary.Proofs.Cli.SpqrSendDropBase
 import LibsignalBinary.Proofs.Cli.SpqrSendKemHelpers
 import LibsignalBinary.Proofs.Cli.SpqrSendVDecArmsSimple
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # VDec `States::HeaderReceived` Arm (`B23..B35 -> B51`) (`Cli.SpqrSendVDecArmHR`)
@@ -47,6 +48,7 @@ set_option autoImplicit false
 public section
 
 namespace LibsignalBinary.Proofs.Cli.SpqrSendVDecArmHR
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64
 open Arm64.Process (ProcessOutcome)

@@ -2206,7 +2206,8 @@ theorem otr_encrypt_coins_atom_ok_of_send
           unfold otrEncryptPureWith; rw [hnone]
         rw [hPureErr]; dsimp only
         sep_rw [show AesHwStorageInv pl ⊢ ∃ₛ v : BitVec 8,
-            ptsToU8 (pl.symAddr featuresAesStorageSym) .full v ∗ ⌜v = 0xff#8 ∨ v = 1#8⌝ from Entails.rfl]
+            ptsToU8 (pl.symAddr featuresAesStorageSym) .full v ∗ ⌜v = 0xff#8 ∨ v = 1#8⌝ from
+          AtomSep.sepConj_elim_left _ _]
         ipm enter as [[exists aesSt, [hAesU8, pure haesSt]], hRest]
         ipm exit
         have hOtrRepack :

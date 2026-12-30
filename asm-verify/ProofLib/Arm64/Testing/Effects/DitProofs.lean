@@ -77,42 +77,48 @@ private theorem ctTrace?_cons (e : Effect) (es : List Effect) :
 theorem crc32_isDitCovered (crc32c : Bool) (sz : MemWidth) (rd rn rm : Reg) :
     isDitCovered (.crc32 crc32c sz rd rn rm) = true := rfl
 
-/-- **With `PSTATE.DIT = 1`**: every `CRC32*` / `CRC32C*` instruction has data-independent timing
-    (`instEffects = []`, hence `ctTraceEquiv`) across completely arbitrary secret states `s₁, s₂`. -/
+/-- **With `PSTATE.DIT = 1`** (and `FEAT_CRC32` enabled): every `CRC32*` / `CRC32C*` instruction
+    has data-independent timing (`instEffects = []`, hence `ctTraceEquiv`) across completely
+    arbitrary secret states `s₁, s₂`. -/
 theorem crc32_dit1_secret_ctTraceEquiv (crc32c : Bool) (sz : MemWidth) (rd rn rm : Reg)
-    (s₁ s₂ s₁' s₂' : State) (hd₁ : s₁.dit = true) (hd₂ : s₂.dit = true) :
+    (s₁ s₂ s₁' s₂' : State) (hc₁ : s₁.cpu.crc32 = true) (hc₂ : s₂.cpu.crc32 = true)
+    (hd₁ : s₁.dit = true) (hd₂ : s₂.dit = true) :
     let inst := Instr.crc32 crc32c sz rd rn rm
     ctTraceEquiv (instEffects s₁ s₁' inst) (instEffects s₂ s₂' inst) := by
   intro inst
   exact ⟨[],
-    by simp [inst, instEffects, instEffectsBase, isDitCovered, hd₁, ctTrace?],
-    by simp [inst, instEffects, instEffectsBase, isDitCovered, hd₂, ctTrace?]⟩
+    by simp [inst, instEffects, instEffectsBase, isDitCovered, hc₁, hd₁, ctTrace?],
+    by simp [inst, instEffects, instEffectsBase, isDitCovered, hc₂, hd₂, ctTrace?]⟩
 
 /-- **Without assuming `PSTATE.DIT = 1` (`∀ dit : Bool`) — public operands**: when both runs have
-    the same `PSTATE.DIT` value and equal `(rn, rm)` operands at the instruction's operand widths,
-    `CRC32*` / `CRC32C*` satisfies `ctTraceEquiv` without requiring `dit = true`. -/
+    `FEAT_CRC32` enabled, the same `PSTATE.DIT` value, and equal `(rn, rm)` operands at the
+    instruction's operand widths, `CRC32*` / `CRC32C*` satisfies `ctTraceEquiv` without requiring
+    `dit = true`. -/
 theorem crc32_any_dit_public_ctTraceEquiv (crc32c : Bool) (sz : MemWidth) (rd rn rm : Reg)
-    (dit : Bool) (s₁ s₂ s₁' s₂' : State) (hd₁ : s₁.dit = dit) (hd₂ : s₂.dit = dit)
+    (dit : Bool) (s₁ s₂ s₁' s₂' : State)
+    (hc₁ : s₁.cpu.crc32 = true) (hc₂ : s₂.cpu.crc32 = true)
+    (hd₁ : s₁.dit = dit) (hd₂ : s₂.dit = dit)
     (hrn : s₁.readReg .W32 rn = s₂.readReg .W32 rn)
     (hrm : s₁.readReg (crc32RmWidth sz) rm = s₂.readReg (crc32RmWidth sz) rm) :
     let inst := Instr.crc32 crc32c sz rd rn rm
     ctTraceEquiv (instEffects s₁ s₁' inst) (instEffects s₂ s₂' inst) := by
   intro inst
   cases dit with
-  | true => exact crc32_dit1_secret_ctTraceEquiv crc32c sz rd rn rm s₁ s₂ s₁' s₂' hd₁ hd₂
+  | true => exact crc32_dit1_secret_ctTraceEquiv crc32c sz rd rn rm s₁ s₂ s₁' s₂' hc₁ hc₂ hd₁ hd₂
   | false =>
     refine ⟨[.nonDit [s₁.readReg .W32 rn, s₁.readReg (crc32RmWidth sz) rm]], ?_, ?_⟩
     · cases sz <;>
         simp [inst, crc32RmWidth, instEffects, instEffectsBase, isDitCovered, nonDitDataVals,
-          hd₁, ctTrace?_cons, ctTrace?_nil, ctEffect?]
+          hc₁, hd₁, ctTrace?_cons, ctTrace?_nil, ctEffect?]
     · cases sz <;>
         (simp only [crc32RmWidth] at hrm
          simp [inst, crc32RmWidth, instEffects, instEffectsBase, isDitCovered, nonDitDataVals,
-           hd₂, hrn, hrm, ctTrace?_cons, ctTrace?_nil, ctEffect?])
+           hc₂, hd₂, hrn, hrm, ctTrace?_cons, ctTrace?_nil, ctEffect?])
 
 /-- **Without `PSTATE.DIT = 1` (`dit = false`) — differing secrets fail `ctTraceEquiv`**:
     under Linux's default `PSTATE.DIT = 0`, any two states whose `CRC32*` accumulator (`rn`) or
-    data input (`rm`) differ at operand width fail `ctTraceEquiv` because `.nonDit` reveals them. -/
+    data input (`rm`) differ at operand width fail `ctTraceEquiv` because `.nonDit` reveals them
+    (or `.varTime` fails closed if `FEAT_CRC32` is absent). -/
 theorem crc32_dit0_secret_not_ctTraceEquiv (crc32c : Bool) (sz : MemWidth) (rd rn rm : Reg)
     (s₁ s₂ s₁' s₂' : State) (hd₁ : s₁.dit = false) (hd₂ : s₂.dit = false)
     (hdiff : s₁.readReg .W32 rn ≠ s₂.readReg .W32 rn ∨
@@ -121,22 +127,36 @@ theorem crc32_dit0_secret_not_ctTraceEquiv (crc32c : Bool) (sz : MemWidth) (rd r
     ¬ ctTraceEquiv (instEffects s₁ s₁' inst) (instEffects s₂ s₂' inst) := by
   intro inst
   rintro ⟨t, h1, h2⟩
-  cases sz <;> (
-    simp only [inst, crc32RmWidth, instEffects, instEffectsBase, isDitCovered, nonDitDataVals,
-      hd₁, hd₂, Bool.false_and, Bool.false_eq_true, ↓reduceIte, List.nil_append,
-      ctTrace?_cons, ctTrace?_nil, ctEffect?, Option.some.injEq] at h1 h2 hdiff
-    have ht := h1.trans h2.symm
-    have hcons := (List.cons.inj ht).1
-    injection hcons with hxs
-    cases hdiff with
-    | inl h => exact h (List.cons.inj hxs).1
-    | inr h => exact h (List.cons.inj (List.cons.inj hxs).2).1)
+  cases hc₁ : s₁.cpu.crc32 with
+  | false =>
+    simp only [inst, instEffects, instEffectsBase, isDitCovered, hd₁, hc₁,
+      Bool.false_and, Bool.false_eq_true, ↓reduceIte] at h1
+    split at h1 <;> simp [ctTrace?_cons, ctEffect?] at h1
+  | true =>
+    cases hc₂ : s₂.cpu.crc32 with
+    | false =>
+      simp only [inst, instEffects, instEffectsBase, isDitCovered, hd₂, hc₂,
+        Bool.false_and, Bool.false_eq_true, ↓reduceIte] at h2
+      split at h2 <;> simp [ctTrace?_cons, ctEffect?] at h2
+    | true =>
+      cases sz <;> (
+        simp only [inst, crc32RmWidth, instEffects, instEffectsBase, isDitCovered, nonDitDataVals,
+          hc₁, hc₂, hd₁, hd₂, Bool.false_and, Bool.false_eq_true, ↓reduceIte, List.nil_append,
+          ctTrace?_cons, ctTrace?_nil, ctEffect?, Option.some.injEq] at h1 h2 hdiff
+        have ht := h1.trans h2.symm
+        have hcons := (List.cons.inj ht).1
+        injection hcons with hxs
+        cases hdiff with
+        | inl h => exact h (List.cons.inj hxs).1
+        | inr h => exact h (List.cons.inj (List.cons.inj hxs).2).1)
 
-/-- Exact `PSTATE.DIT` characterization for `CRC32*` / `CRC32C*` when both runs share `dit : Bool`:
-    `ctTraceEquiv` holds iff either `dit = true` (Arm `FEAT_DIT` suppresses data leakage) or both
-    operands are equal (public). -/
+/-- Exact `PSTATE.DIT` characterization for `CRC32*` / `CRC32C*` when both runs have `FEAT_CRC32`
+    enabled and share `dit : Bool`: `ctTraceEquiv` holds iff either `dit = true` (Arm `FEAT_DIT`
+    suppresses data leakage) or both operands are equal (public). -/
 theorem crc32_ctTraceEquiv_iff (crc32c : Bool) (sz : MemWidth) (rd rn rm : Reg)
-    (dit : Bool) (s₁ s₂ s₁' s₂' : State) (hd₁ : s₁.dit = dit) (hd₂ : s₂.dit = dit) :
+    (dit : Bool) (s₁ s₂ s₁' s₂' : State)
+    (hc₁ : s₁.cpu.crc32 = true) (hc₂ : s₂.cpu.crc32 = true)
+    (hd₁ : s₁.dit = dit) (hd₂ : s₂.dit = dit) :
     let inst := Instr.crc32 crc32c sz rd rn rm
     ctTraceEquiv (instEffects s₁ s₁' inst) (instEffects s₂ s₂' inst) ↔
       (dit = true ∨
@@ -157,8 +177,8 @@ theorem crc32_ctTraceEquiv_iff (crc32c : Bool) (sz : MemWidth) (rd rn rm : Reg)
       · exact absurd hct (crc32_dit0_secret_not_ctTraceEquiv crc32c sz rd rn rm
           s₁ s₂ s₁' s₂' hd₁ hd₂ (Or.inl hrn))
   · rintro (rfl | ⟨hrn, hrm⟩)
-    · exact crc32_dit1_secret_ctTraceEquiv crc32c sz rd rn rm s₁ s₂ s₁' s₂' hd₁ hd₂
-    · exact crc32_any_dit_public_ctTraceEquiv crc32c sz rd rn rm dit s₁ s₂ s₁' s₂' hd₁ hd₂ hrn hrm
+    · exact crc32_dit1_secret_ctTraceEquiv crc32c sz rd rn rm s₁ s₂ s₁' s₂' hc₁ hc₂ hd₁ hd₂
+    · exact crc32_any_dit_public_ctTraceEquiv crc32c sz rd rn rm dit s₁ s₂ s₁' s₂' hc₁ hc₂ hd₁ hd₂ hrn hrm
 
 /-! ## 2. Encoded Multi-Step `StepsTrace` Programs: With `DIT = 1` vs Without Assuming It -/
 
@@ -172,10 +192,12 @@ theorem crc32_ctTraceEquiv_iff (crc32c : Bool) (sz : MemWidth) (rd rn rm : Reg)
   let bs := words.flatMap leBytes32
   (Mem.empty.mapFresh demoCodeBase 4096 .rx).writeBytes demoCodeBase bs
 
-/-- Initial state for the encoded `CRC32X`/`CRC32CX` trace demos. -/
+/-- Initial state for the encoded `CRC32X`/`CRC32CX` trace demos (with `FEAT_DIT` and
+    `FEAT_CRC32` enabled in `CpuProfile`). -/
 @[expose] def mkDemoState (words : List (BitVec 32)) (initDit : Bool)
     (acc d1 d2 : BitVec 64) : State :=
-  ({ mem := mkCodeMem words, pc := demoCodeBase, os := {} } : State)
+  ({ mem := mkCodeMem words, pc := demoCodeBase,
+     cpu := { CpuProfile.baseline with dit := true, crc32 := true }, os := {} } : State)
     |>.setDit initDit
     |>.writeReg64 .x0 acc
     |>.writeReg64 .x1 d1
@@ -227,45 +249,45 @@ theorem crc32_prog_with_msr_dit_stepsTrace (initDit : Bool) (acc d1 d2 : BitVec 
   have hmem0 : s0.mem = mkCodeMem crc32xProgWithDit := rfl
   have hpc0 : s0.pc = 0x400000#64 := rfl
   have hrun0 : s0.status = .Running := rfl
+  have hditCpu0 : s0.cpu.dit = true := rfl
   have hfs0 : Program.pureMem.fetchState s0 = some (.msrDitImm 1#4) := by
     have hic0 : ∀ a, s0.icache a = .synced := fun _ => rfl
     simp [CpuProgram.fetchState, CpuState.allIcacheSynced, hic0, hmem0, hpc0, fetch_withDit_0]
-  have hstep1 : Step Program.pureMem s0 s1 := by
-    refine Step.exec hrun0 hfs0 ?_
-    intro h; cases h
+  have hstep1 : Step Program.pureMem s0 s1 :=
+    Step.exec hrun0 hfs0 (by intro h; cases h) (by change s1 = s1; rfl)
   have hmem1 : s1.mem = mkCodeMem crc32xProgWithDit := rfl
   have hpc1 : s1.pc = 0x400004#64 := by
-    simp [s1, execInstPure, CpuState.advancePC, CpuState.setDit, hpc0]
+    simp [s1, execInstPure, CpuState.advancePC, CpuState.setDit, hpc0, hditCpu0]
   have hdit1 : s1.dit = true := by
-    simp [s1, execInstPure, CpuState.advancePC, CpuState.setDit]
+    simp [s1, execInstPure, CpuState.advancePC, CpuState.setDit, hditCpu0]
   have hrun1 : s1.status = .Running := rfl
+  have hcrcCpu1 : s1.cpu.crc32 = true := rfl
   have hfs1 : Program.pureMem.fetchState s1 = some (.crc32 false .X64 .x0 .x0 .x1) := by
     have hic1 : ∀ a, s1.icache a = .synced := fun _ => rfl
     simp [CpuProgram.fetchState, CpuState.allIcacheSynced, hic1, hmem1, hpc1, fetch_withDit_1]
-  have hstep2 : Step Program.pureMem s1 s2 := by
-    refine Step.exec hrun1 hfs1 ?_
-    intro h; cases h
+  have hstep2 : Step Program.pureMem s1 s2 :=
+    Step.exec hrun1 hfs1 (by intro h; cases h) (by change s2 = s2; rfl)
   have hmem2 : s2.mem = mkCodeMem crc32xProgWithDit := rfl
   have hpc2 : s2.pc = 0x400008#64 := by
-    simp [s2, execInstPure, CpuState.advancePC, CpuState.writeReg32, CpuState.writeReg64, hpc1]
+    simp [s2, execInstPure, CpuState.advancePC, CpuState.writeReg32, CpuState.writeReg64, hpc1, hcrcCpu1]
   have hdit2 : s2.dit = true := by
-    simp [s2, execInstPure, CpuState.advancePC, CpuState.writeReg32, CpuState.writeReg64, hdit1]
+    simp [s2, execInstPure, CpuState.advancePC, CpuState.writeReg32, CpuState.writeReg64, hdit1, hcrcCpu1]
   have hrun2 : s2.status = .Running := rfl
+  have hcrcCpu2 : s2.cpu.crc32 = true := rfl
   have hfs2 : Program.pureMem.fetchState s2 = some (.crc32 true .X64 .x0 .x0 .x2) := by
     have hic2 : ∀ a, s2.icache a = .synced := fun _ => rfl
     simp [CpuProgram.fetchState, CpuState.allIcacheSynced, hic2, hmem2, hpc2, fetch_withDit_2]
-  have hstep3 : Step Program.pureMem s2 s3 := by
-    refine Step.exec hrun2 hfs2 ?_
-    intro h; cases h
+  have hstep3 : Step Program.pureMem s2 s3 :=
+    Step.exec hrun2 hfs2 (by intro h; cases h) (by change s3 = s3; rfl)
   have heff1 : stepEffects Program.pureMem s0 s1 = [.pc 0x400000#64] := by
     simp [stepEffects, hfs0, hpc0, instEffects, instEffectsBase,
-      isDitCovered, nonDitDataVals]
+      isDitCovered, nonDitDataVals, hditCpu0]
   have heff2 : stepEffects Program.pureMem s1 s2 = [.pc 0x400004#64] := by
     simp [stepEffects, hfs1, hpc1, instEffects, instEffectsBase,
-      isDitCovered, hdit1]
+      isDitCovered, hdit1, hcrcCpu1]
   have heff3 : stepEffects Program.pureMem s2 s3 = [.pc 0x400008#64] := by
     simp [stepEffects, hfs2, hpc2, instEffects, instEffectsBase,
-      isDitCovered, hdit2]
+      isDitCovered, hdit2, hcrcCpu2]
   have htrace : StepsTrace Program.pureMem s0 s3
       [.pc 0x400000#64, .pc 0x400004#64, .pc 0x400008#64] := by
     have h := StepsTrace.step hstep1 (StepsTrace.step hstep2 (StepsTrace.step hstep3 (.refl s3)))
@@ -287,8 +309,8 @@ theorem crc32_prog_with_msr_dit_stepsTrace (initDit : Bool) (acc d1 d2 : BitVec 
     simp [s2, s1, s0, mkDemoState, execInstPure, CpuState.advancePC, CpuState.setDit,
       CpuState.writeReg32, CpuState.writeReg64, CpuState.readReg64, RegFile.read, RegFile.write]
   refine ⟨s3, htrace, ?_, ?_, ?_⟩
-  · simp [s3, execInstPure, CpuState.advancePC, CpuState.writeReg32, CpuState.writeReg64, hpc2]
-  · simp [s3, execInstPure, CpuState.advancePC, CpuState.writeReg32, CpuState.writeReg64, hdit2]
+  · simp [s3, execInstPure, CpuState.advancePC, CpuState.writeReg32, CpuState.writeReg64, hpc2, hcrcCpu2]
+  · simp [s3, execInstPure, CpuState.advancePC, CpuState.writeReg32, CpuState.writeReg64, hdit2, hcrcCpu2]
   · change ((s2.writeReg32 .x0 (evalCrc32 true .X64 (s2.readReg32 .x0) (s2.readReg64 .x2))).advancePC).readReg64 .x0 = _
     rw [h1_x0, h1_x2]
     simp [CpuState.advancePC, CpuState.writeReg32, CpuState.writeReg64,
@@ -331,24 +353,24 @@ theorem crc32_prog_bare_stepsTrace (dit : Bool) (acc d1 d2 : BitVec 64) :
   have hpc0 : s0.pc = 0x400000#64 := rfl
   have hdit0 : s0.dit = dit := rfl
   have hrun0 : s0.status = .Running := rfl
+  have hcrcCpu0 : s0.cpu.crc32 = true := rfl
   have hfs0 : Program.pureMem.fetchState s0 = some (.crc32 false .X64 .x0 .x0 .x1) := by
     have hic0 : ∀ a, s0.icache a = .synced := fun _ => rfl
     simp [CpuProgram.fetchState, CpuState.allIcacheSynced, hic0, hmem0, hpc0, fetch_bare_0]
-  have hstep1 : Step Program.pureMem s0 s1 := by
-    refine Step.exec hrun0 hfs0 ?_
-    intro h; cases h
+  have hstep1 : Step Program.pureMem s0 s1 :=
+    Step.exec hrun0 hfs0 (by intro h; cases h) (by change s1 = s1; rfl)
   have hmem1 : s1.mem = mkCodeMem crc32xProgBare := rfl
   have hpc1 : s1.pc = 0x400004#64 := by
-    simp [s1, execInstPure, CpuState.advancePC, CpuState.writeReg32, CpuState.writeReg64, hpc0]
+    simp [s1, execInstPure, CpuState.advancePC, CpuState.writeReg32, CpuState.writeReg64, hpc0, hcrcCpu0]
   have hdit1 : s1.dit = dit := by
-    simp [s1, execInstPure, CpuState.advancePC, CpuState.writeReg32, CpuState.writeReg64, hdit0]
+    simp [s1, execInstPure, CpuState.advancePC, CpuState.writeReg32, CpuState.writeReg64, hdit0, hcrcCpu0]
   have hrun1 : s1.status = .Running := rfl
+  have hcrcCpu1 : s1.cpu.crc32 = true := rfl
   have hfs1 : Program.pureMem.fetchState s1 = some (.crc32 true .X64 .x0 .x0 .x2) := by
     have hic1 : ∀ a, s1.icache a = .synced := fun _ => rfl
     simp [CpuProgram.fetchState, CpuState.allIcacheSynced, hic1, hmem1, hpc1, fetch_bare_1]
-  have hstep2 : Step Program.pureMem s1 s2 := by
-    refine Step.exec hrun1 hfs1 ?_
-    intro h; cases h
+  have hstep2 : Step Program.pureMem s1 s2 :=
+    Step.exec hrun1 hfs1 (by intro h; cases h) (by change s2 = s2; rfl)
   have hregs0_x0 : s0.readReg .W32 .x0 = (acc.truncate 32).zeroExtend 64 := by
     simp [s0, mkDemoState, CpuState.readReg, CpuState.readReg32, CpuState.readReg64,
       CpuState.writeReg64, RegFile.read, RegFile.write]
@@ -369,23 +391,24 @@ theorem crc32_prog_bare_stepsTrace (dit : Bool) (acc d1 d2 : BitVec 64) :
       CpuState.readReg, CpuState.readReg32, CpuState.readReg64, RegFile.read, RegFile.write,
       htrunc32]
   have hregs1_x2 : s1.readReg .W64 .x2 = d2 := by
-    simp [s1, s0, mkDemoState, execInstPure, CpuState.advancePC, CpuState.writeReg32,
-      CpuState.writeReg64, CpuState.readReg, CpuState.readReg64, RegFile.read, RegFile.write]
+    simp [s1, s0, mkDemoState, execInstPure, CpuState.advancePC, CpuState.setDit,
+      CpuState.writeReg32, CpuState.writeReg64, CpuState.readReg, CpuState.readReg64,
+      RegFile.read, RegFile.write]
   have heff : stepEffects Program.pureMem s0 s1 ++ stepEffects Program.pureMem s1 s2 = tr := by
     cases dit with
     | true =>
       simp [tr, stepEffects, hfs0, hpc0, hfs1, hpc1,
-        instEffects, instEffectsBase, isDitCovered, hdit0, hdit1]
+        instEffects, instEffectsBase, isDitCovered, hdit0, hdit1, hcrcCpu0, hcrcCpu1]
     | false =>
       simp [tr, stepEffects, hfs0, hpc0, hfs1, hpc1,
         instEffects, instEffectsBase, isDitCovered, nonDitDataVals, hdit0, hdit1,
-        hregs0_x0, hregs0_x1, hregs1_x0, hregs1_x2]
+        hcrcCpu0, hcrcCpu1, hregs0_x0, hregs0_x1, hregs1_x0, hregs1_x2]
   have htrace : StepsTrace Program.pureMem s0 s2 tr := by
     have h := StepsTrace.step hstep1 (StepsTrace.step hstep2 (.refl s2))
     simpa [List.append_nil, heff] using h
   exact ⟨s2, htrace,
-    by simp [s2, execInstPure, CpuState.advancePC, CpuState.writeReg32, CpuState.writeReg64, hpc1],
-    by simp [s2, execInstPure, CpuState.advancePC, CpuState.writeReg32, CpuState.writeReg64, hdit1]⟩
+    by simp [s2, execInstPure, CpuState.advancePC, CpuState.writeReg32, CpuState.writeReg64, hpc1, hcrcCpu1],
+    by simp [s2, execInstPure, CpuState.advancePC, CpuState.writeReg32, CpuState.writeReg64, hdit1, hcrcCpu1]⟩
 
 /-- **Contrast for bare `CRC32X; CRC32CX` (no `MSR DIT, #1`)**:
     1. **With `PSTATE.DIT = 1`**: constant-time (`ctTraceEquiv`) for arbitrary secret inputs.
@@ -506,7 +529,7 @@ theorem bitwise_fmov_general_public_ok_secret_rejected :
     and `LDR (literal)`. -/
 theorem non_dit_instructions_reject_secrets_even_at_dit1 :
     let mkV (v : BitVec 128) : State :=
-      ({ os := {} } : State).writeVReg128 1#5 v |>.setDit true
+      ({ cpu := CpuProfile.neoverseV2, os := {} } : State).writeVReg128 1#5 v |>.setDit true
     let sqadd := Instr.simdThreeSame true false 0b10#2 2#5 0b00001#5 1#5 0#5
     let srhadd := Instr.simdThreeSame true false 0b10#2 2#5 0b00010#5 1#5 0#5
     let sqrdmlsh := Instr.simdElem (.int false true .sqrdmlsh true 0#3 2#5 1#5 0#5)
@@ -518,7 +541,8 @@ theorem non_dit_instructions_reject_secrets_even_at_dit1 :
     let cas := Instr.cas .X64 false false .x1 .x2 .x0
     let ea : BitVec 64 := 0x1000#64
     let mkMem (x1val : BitVec 64) (memVal : BitVec 64) : State :=
-      ({ mem := (Mem.empty.mapZero ea 16).writeBytes ea (leBytes64 memVal), os := {} } : State)
+      ({ mem := (Mem.empty.mapZero ea 16).writeBytes ea (leBytes64 memVal),
+         cpu := CpuProfile.neoverseV2, os := {} } : State)
         |>.writeReg64 .x1 x1val |>.writeReg64 .x2 ea |>.setDit true
     let smA := mkMem 10#64 99#64
     let smB := mkMem 20#64 99#64
@@ -546,7 +570,7 @@ theorem non_dit_instructions_reject_secrets_even_at_dit1 :
     secret operands. -/
 theorem dit_covered_peers_accept_secrets_at_dit1 :
     let mkV (v : BitVec 128) : State :=
-      ({ os := {} } : State).writeVReg128 1#5 v |>.setDit true
+      ({ cpu := CpuProfile.neoverseV2, os := {} } : State).writeVReg128 1#5 v |>.setDit true
     let sa := mkV 1#128
     let sb := mkV 2#128
     let shadd := Instr.simdThreeSame true false 0b10#2 2#5 0b00000#5 1#5 0#5
@@ -558,7 +582,8 @@ theorem dit_covered_peers_accept_secrets_at_dit1 :
     let ea : BitVec 64 := 0x1000#64
     let ldadd := Instr.atomicRmw .ADD .X64 false false .x1 .x2 .x0
     let mkMem (x1val : BitVec 64) : State :=
-      ({ mem := (Mem.empty.mapZero ea 16).writeBytes ea (leBytes64 99#64), os := {} } : State)
+      ({ mem := (Mem.empty.mapZero ea 16).writeBytes ea (leBytes64 99#64),
+         cpu := CpuProfile.neoverseV2, os := {} } : State)
         |>.writeReg64 .x1 x1val |>.writeReg64 .x2 ea |>.setDit true
     let smA := mkMem 10#64
     let smB := mkMem 20#64

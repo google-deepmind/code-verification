@@ -712,7 +712,7 @@ theorem bug16_dirty_exit1_ne_expected (X : UnreachedPqxdhPrimitives)
   rw [ite_eq_right hns, ← bug16_sessRel_norm.1] at hAt
   have hne : (normalizePath (cStringOfBytes bug16SessRelBytes)).isEmpty = false := by
     rw [bug16_sessRel_norm.1, bug16_sessRel_norm.2]; rfl
-  rw [show fs'.tree.entries = fs'.entries from rfl] at hAt
+  rw [show fs'.kernel.tree.entries = fs'.entries from rfl] at hAt
   simp only [hne, Bool.false_eq_true, ↓reduceIte, hSess] at hAt
   cases hAt
 

@@ -22,6 +22,7 @@ import LibsignalBinary.Proofs.Cli.RatchetEncrypt1
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev0
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev1a
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `message_decrypt_prekey` Archived-Session `.rodata` & Tag Dispatch (`Cli.HandshakeDecryptPrekeyPrev2a`)
@@ -39,6 +40,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev2a
 
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64 (leBytes64 leBytes128 word64OfBytesLE word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
 open AtomSep (SepProp SepPersistent Dfrac Entails emp ptsTo ptsToU8 ptsToU64 ptsToU128
@@ -459,7 +461,7 @@ theorem mdp_step_tag_b323 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
   ipm goal apply by mdp_step_tag_b324 E hab retPost tailPost a tagByte tagVal wireVal idx prevBuf
     curPtr dq afterTag pa sa v8 v9 htag_lt htag_ze hwire_eq hwire_lt hidx_active hfn_nz hidx_eq
     hlen62 hp72 hs72
-  ipm goal split left []; · ipm goal exact hctx
+  ipm goal split left [hctx]; · ipm goal exact hctx
   ipm goal split left [hcur_back]; · ipm goal exact hcur_back
   ipm goal split left [hpts]; · ipm goal exact hpts
   ipm goal split left [hheap]; · ipm goal exact hheap

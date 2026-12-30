@@ -3003,6 +3003,7 @@ mod tests {
                     ssa_locs: vec![(Loc::Gpr(0), IrTy::I64), (Loc::Gpr(1), IrTy::I64)],
                     has_flags: false,
                     d_saved: 0xff,
+                    excl_mon: None,
                 },
                 FnBlockInHint {
                     sp_off: 0,
@@ -3014,6 +3015,7 @@ mod tests {
                     ],
                     has_flags: false,
                     d_saved: 0xff,
+                    excl_mon: None,
                 },
                 FnBlockInHint {
                     sp_off: 0,
@@ -3025,6 +3027,7 @@ mod tests {
                     ],
                     has_flags: false,
                     d_saved: 0xff,
+                    excl_mon: None,
                 },
                 FnBlockInHint {
                     sp_off: 0,
@@ -3032,6 +3035,7 @@ mod tests {
                     ssa_locs: vec![(Loc::Gpr(0), IrTy::I64)],
                     has_flags: false,
                     d_saved: 0xff,
+                    excl_mon: None,
                 },
             ],
             ret_regs: vec![(Reg::Gpr(0), IrTy::I64)],
@@ -3138,6 +3142,7 @@ mod tests {
                     ssa_locs: vec![(Loc::Gpr(0), IrTy::I64), (Loc::Gpr(1), IrTy::I64)],
                     has_flags: false,
                     d_saved: 0xff,
+                    excl_mon: None,
                 },
                 FnBlockInHint {
                     sp_off: -32,
@@ -3145,6 +3150,7 @@ mod tests {
                     ssa_locs: vec![(Loc::Gpr(0), IrTy::I64)],
                     has_flags: false,
                     d_saved: 0xff,
+                    excl_mon: None,
                 },
                 FnBlockInHint {
                     sp_off: -32,
@@ -3152,6 +3158,7 @@ mod tests {
                     ssa_locs: vec![],
                     has_flags: false,
                     d_saved: 0xff,
+                    excl_mon: None,
                 },
             ],
             ret_regs: vec![(Reg::Gpr(0), IrTy::I64)],
@@ -3207,6 +3214,7 @@ mod tests {
                 ssa_locs,
                 has_flags: false,
                 d_saved: 0xff,
+                excl_mon: None,
             }],
             ret_regs: vec![(Reg::Gpr(0), IrTy::I64)],
             ret_vregs: vec![],
@@ -3371,6 +3379,7 @@ mod tests {
                     ssa_locs: vec![(Loc::Gpr(0), IrTy::I32), (Loc::Gpr(1), IrTy::I32)],
                     has_flags: false,
                     d_saved: 0xff,
+                    excl_mon: None,
                 },
                 FnBlockInHint {
                     sp_off: 0,
@@ -3378,6 +3387,7 @@ mod tests {
                     ssa_locs: vec![(Loc::Gpr(0), IrTy::I32)],
                     has_flags: false,
                     d_saved: 0xff,
+                    excl_mon: None,
                 },
                 FnBlockInHint {
                     sp_off: 0,
@@ -3385,6 +3395,7 @@ mod tests {
                     ssa_locs: vec![(Loc::Gpr(0), IrTy::I32)],
                     has_flags: false,
                     d_saved: 0xff,
+                    excl_mon: None,
                 },
             ],
             ret_regs: vec![(Reg::Gpr(0), IrTy::I32)],

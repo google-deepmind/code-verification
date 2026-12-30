@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Arm64AtomBridge
+public import ProofLib.Arm64.V5.Arm64Bridge
 public import VerifiedLibraries.MuslRust.Generated.MuslRustAtoms
 public import VerifiedLibraries.MuslRust.Generated.StartupMainV4
 public import VerifiedLibraries.MuslRust.Proofs.V4.CcTable
@@ -19,13 +19,12 @@ import ProofLib.Arm64.V4.Arm64Rules
 import ProofLib.Arm64.V4.Arm64RulesAlu
 import ProofLib.Arm64.V4.Arm64RulesMem
 import ProofLib.Arm64.V4.Arm64RulesMemExt
-import ProofLib.Arm64.V4.Upper
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Core.ObjUnit
-import ProofLib.Core.V4.Tactics
 import ProofLib.Arm64.Effects.Hoare
 import ProofLib.Core.Process.ElfInitCore
 import VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomRules
-import VerifiedLibraries.MuslRust.Proofs.V4.ShallowHelpers
+import VerifiedLibraries.MuslRust.Proofs.V4.V5Helpers
 
 /-!
 # ProofLib V4 Cert 1 + Cert 2 Lowering & Segment Helpers for CRT Startup
@@ -49,8 +48,8 @@ set_option autoImplicit false
 namespace VerifiedLibraries.MuslRust.V4
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2 AtomSep.Effects
-open ProofLib.V4 ProofLib.V4.L1 ProofLib.V4.L2 ProofLib.V4.Shallow ProofLib.V4.Tactics
-open ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.V4.L1 ProofLib.V4.L2 ProofLib.Core.V5
+open ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Arm64.V5
 open VerifiedLibraries.MuslRust
 
 /-! ## 1. Shared Private Helpers & Straight-Line V4 Segment Checker -/
@@ -369,6 +368,7 @@ private def checkStraightSeg (atom : CodeAtom) (cc : CallConv Arm64Loc)
                               | none =>
                                   match findPrefixSplit (checkArm64AluInsn .erased cc insn st) remOps with
                                   | some (st', _, opsRest) =>
+                                      AtomSep.instrSupportedBy .baseline insn &&
                                       checkStraightSeg atom cc hints localBaseOff? endOff stEnd freeSlotsEnd
                                         k (curOff + 4) st' freeSlots opsRest
                                   | none =>
@@ -777,10 +777,12 @@ private theorem checkStraightSeg_sound
                                     | some p =>
                                         rcases p with ⟨st', ops1, opsRest⟩
                                         rw [hAlu] at hChk; dsimp only at hChk
+                                        have ⟨hCpuBase, hChk⟩ := (Bool.and_eq_true _ _).mp hChk
                                         obtain ⟨hAluChk, rfl⟩ := findPrefixSplit_sound _ _ hAlu
                                         have hIH := ih (curOff + 4) st' freeSlots opsRest hChk
                                         have hStep := checkArm64AluInsn_sound .erased ctxEff cc
                                           (pl.atomAddr atom.id + BitVec.ofNat 64 curOff) insn st st' ops1 hAluChk
+                                          (fun h => by rw [hCpuBase] at h; cases h)
                                           envCtx { tlsBase := tp } fs (fun out _ => onExit out) env tr s
                                           (fun env' => wpOps arm64V4Arch .erased envCtx { tlsBase := tp } fs.ab
                                             (fun out _ => onExit out) opsRest env' k)
@@ -1339,10 +1341,8 @@ theorem libc_start_main_stage2_prologue_reaches_v4 {onExit : ProcessOutcome → 
       wpOps arm64V4Arch .erased envCtx0 { tlsBase := tp } fs0.ab (fun out _ => onExit out)
         stage2PrologueOps env0 k := by
     dsimp only [stage2PrologueOps, env0, k]
-    wp_erased_pure
-    simp only [wpOps, envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
-      Option.getD_some, BitVec.zero_or]
-    exact pure_sepConj_intro_left ⟨trivial, trivial, rfl, trivial⟩ (Entails.refl _)
+    prog_steps
+    exact pure_sepConj_intro_left ⟨rfl, rfl, rfl, rfl⟩ (Entails.refl _)
   have hSeg := checkStraightSeg_sound (atom := libc_start_main_stage2Atom) (pl := pl)
     (ctx := CodeAtomLoaded libc_start_main_stage2Atom pl) (cc := cc3_0)
     (hints := libcStartMainStage2_hints) (localBaseOff? := some (-48))
@@ -1485,10 +1485,8 @@ theorem libc_start_main_stage2_prep_main_reaches_v4 {onExit : ProcessOutcome →
       wpOps arm64V4Arch .erased envCtx0 { tlsBase := tp } fs0.ab (fun out _ => onExit out)
         stage2PrepOps env0 k := by
     dsimp only [stage2PrepOps, env0, k]
-    wp_erased_pure
-    simp only [wpOps, envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
-      Option.getD_some, BitVec.zero_or]
-    exact pure_intro ⟨trivial, trivial, trivial, trivial⟩
+    prog_steps
+    exact pure_intro ⟨rfl, rfl, rfl, rfl⟩
   have hSeg := checkStraightSeg_sound (atom := libc_start_main_stage2Atom) (pl := pl)
     (ctx := CodeAtomLoaded libc_start_main_stage2Atom pl) (cc := cc0_0)
     (hints := libcStartMainStage2_hints) (localBaseOff? := none)
@@ -1659,20 +1657,8 @@ theorem libc_start_main_prologue_reaches_v4 {onExit : ProcessOutcome → Prop}
       wpOps arm64V4Arch .erased envCtx0 { tlsBase := tp } fs0.ab (fun out _ => onExit out)
         lsmPrologueOps env0 k := by
     dsimp only [lsmPrologueOps, env0, k]
-    wp_erased_pure
-    refine Entails.trans (by sep_perm : _ ⊢
-        ptsTo rb.x2 argv0Dq (leBytes64 argv0Ptr) ∗
-        (StackBelow (rb.sp - 48#64) (cap - 48) ∗ ptsToUninit (rb.sp + intToBv64 (-8)) 8)) ?_
-    refine wpOps_load_ptsTo_erased (A := arm64V4Arch)
-      (by simp [envGet, BitVec.zero_or]) (by simp [leBytes64]) ?_
-    rw [val_decodeLE_w64]
-    simp only [wpOps, envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
-      Option.getD_some, BitVec.zero_or]
-    change (ptsToU64 rb.x2 argv0Dq argv0Ptr ∗ _) ⊢ _
-    refine Entails.trans (by sep_perm : _ ⊢
-        StackBelow (rb.sp - 48#64) (cap - 48) ∗ ptsToU64 rb.x2 argv0Dq argv0Ptr ∗
-        ptsToUninit (rb.sp + intToBv64 (-8)) 8) ?_
-    exact pure_sepConj_intro_left ⟨trivial, rfl, trivial, trivial, trivial⟩ (Entails.refl _)
+    prog_steps
+    exact pure_sepConj_intro_left ⟨rfl, rfl, rfl, rfl, rfl⟩ (Entails.refl _)
   have hSeg := checkStraightSeg_sound (atom := libc_start_mainAtom) (pl := pl)
     (ctx := CodeAtomLoaded libc_start_mainAtom pl) (cc := cc6_1)
     (hints := libcStartMain_hints) (localBaseOff? := some (-48))
@@ -1853,10 +1839,8 @@ private theorem lsm_epi1_reaches_v4 {onExit : ProcessOutcome → Prop}
       wpOps arm64V4Arch .erased envCtx0 { tlsBase := tp } fs0.ab (fun out _ => onExit out)
         lsmEpi1Ops env0 k := by
     dsimp only [lsmEpi1Ops, env0, k]
-    wp_erased_pure
-    simp only [wpOps, envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
-      Option.getD_some, BitVec.zero_or]
-    exact pure_intro ⟨trivial, trivial, trivial⟩
+    prog_steps
+    exact pure_intro ⟨rfl, rfl, rfl⟩
   have hSeg := checkStraightSeg_sound (atom := libc_start_mainAtom) (pl := pl)
     (ctx := CodeAtomLoaded libc_start_mainAtom pl) (cc := cc0_0)
     (hints := libcStartMain_hints) (localBaseOff? := none)
@@ -1999,10 +1983,8 @@ private theorem lsm_epi2_reaches_v4 {onExit : ProcessOutcome → Prop}
       wpOps arm64V4Arch .erased envCtx0 { tlsBase := tp } fs0.ab (fun out _ => onExit out)
         lsmEpi2Ops env0 k := by
     dsimp only [lsmEpi2Ops, env0, k]
-    wp_erased_pure
-    simp only [wpOps, envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
-      Option.getD_some, BitVec.zero_or]
-    exact pure_sepConj_intro_left ⟨trivial, trivial, trivial, trivial⟩ (Entails.refl _)
+    prog_steps
+    exact pure_sepConj_intro_left ⟨rfl, rfl, rfl, rfl⟩ (Entails.refl _)
   have hSeg := checkStraightSeg_sound (atom := libc_start_mainAtom) (pl := pl)
     (ctx := CodeAtomLoaded libc_start_mainAtom pl) (cc := cc6_1)
     (hints := libcStartMain_hints) (localBaseOff? := none)
@@ -2303,26 +2285,10 @@ theorem start_c_body_reaches_v4 {onExit : ProcessOutcome → Prop}
       wpOps arm64V4Arch .erased envCtx0 { tlsBase := tp } fs0.ab (fun out _ => onExit out)
         startCBodyOps env0 k := by
     dsimp only [startCBodyOps, startC_l1, env0, k]
-    wp_erased_pure
-    refine wpOps_assert_erased (A := arm64V4Arch) (by simp [envGet, Val.asBool]) ?_
-    wp_erased_pure
-    refine wpOps_assert_erased (A := arm64V4Arch) (by simp [envGet, Val.asBool]) ?_
-    wp_erased_pure
-    refine wpOps_assert_erased (A := arm64V4Arch) (by simp [envGet, Val.asBool]) ?_
-    wp_erased_pure
-    refine Entails.trans (by sep_perm : _ ⊢ ptsTo rb.sp .discarded (leBytes64 argcVal) ∗ emp) ?_
-    refine wpOps_load_ptsTo_erased (A := arm64V4Arch)
-      (by simp [envGet, BitVec.zero_or]) (by simp [leBytes64]) ?_
-    rw [val_decodeLE_w64]
-    simp only [wpOps, envGet, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
-      Option.getD_some, BitVec.zero_or, envCtx0, Arm64EnvCtx.empty, symFn]
-    change (ptsToU64 rb.sp .discarded argcVal ∗ emp) ⊢ _
-    refine Entails.trans (by sep_perm : (ptsToU64 rb.sp .discarded argcVal ∗ emp) ⊢
-        ptsToU64 rb.sp .discarded argcVal) ?_
-    refine pure_sepConj_intro_left ⟨trivial, trivial, ?_, ?_, trivial, ?_⟩ (Entails.refl _)
-    · rfl
-    · rfl
-    · rfl
+    prog_steps
+    simp only [BitVec.zero_or]
+    prog_steps
+    exact pure_sepConj_intro_left ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ (Entails.refl _)
   have hGotRefs : ∀ (desc : MuslGotRefDesc), desc ∈ startC_hints.gotRefs →
       envCtx0.symAddr desc.sym = pl.targetBase desc.target ∧
       envCtx0.symAddr desc.gotPageSym = Arm64.Obj.pageOf (pl.gotSlot desc.target) ∧

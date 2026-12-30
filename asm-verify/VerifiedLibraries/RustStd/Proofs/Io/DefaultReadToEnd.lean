@@ -10,9 +10,8 @@ limitations under the License.
 module
 
 public import VerifiedLibraries.RustStd.Proofs.Io.DefaultReadToEndLoop
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import ProofLib.Arm64.V5
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Io.DefaultReadToEndV4
 import VerifiedLibraries.RustStd.Proofs.Io.DefaultReadToEndV4Wp
 
@@ -32,7 +31,7 @@ public section
 namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Core.V5 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
 open VerifiedLibraries.Mallocng VerifiedLibraries.MuslRust
 open VerifiedLibraries.RustStd.Io.DefaultReadToEndV4
 open VerifiedLibraries.RustStd.Io.DefaultReadToEndV4Wp

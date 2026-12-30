@@ -78,7 +78,7 @@ private theorem option_none_op {α : Type} [Iris.ORA α] (x : Option α) :
 
 @[simp] theorem fragRxStage_nil (stage : ICacheState) (addr : BitVec 64) :
     fragRxStage stage addr [] = ({} : MachineFrag) := by
-  refine MachineFrag.ext rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl ?_
+  refine MachineFrag.ext rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl ?_
   funext a
   simp [fragRxStage, fragRxStageCore]; rfl
 
@@ -88,7 +88,7 @@ theorem fragRxStage_append (stage : ICacheState) {addr : BitVec 64} {bs1 bs2 : L
       fragRxStage stage addr bs1 • fragRxStage stage (addr + BitVec.ofNat 64 bs1.length) bs2 := by
   have h1 : bs1.length ≤ 2 ^ 64 := by omega
   have h2 : bs2.length ≤ 2 ^ 64 := by omega
-  refine MachineFrag.ext rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl ?_
+  refine MachineFrag.ext rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl ?_
   funext a
   change (fragRxStage stage addr (bs1 ++ bs2)).rxStage a =
     (fragRxStage stage addr bs1).rxStage a ⊙
@@ -257,62 +257,100 @@ private theorem machineRelProp_icache_advance_rxStage {s s' : State} {rb : Machi
 
 /-! ## 4. `DC CVAU`, `DSB ISH/OSH/SY`, `IC IVAU`, & `ISB` Raw Step Rules -/
 
-/-- `DC CVAU, Xt`: cleans the 64-byte D-cache line `[ea, ea + 64)` (`ea = rb.readReg64 rt &&& ~~~63#64`)
-    to Point of Unification, advancing `fragRxStage stage ea bs` to `fragRxStage .dcCleaned ea bs`. -/
+private theorem toNat_lt_2_48_of_and_alignMask_lt (x : BitVec 64) (c : AsmCore.CacheLineSize)
+    (h : (x &&& c.alignMask).toNat < 2 ^ 48) :
+    x.toNat < 2 ^ 48 := by
+  have hhi : (x &&& c.alignMask) >>> 48 = x >>> 48 := by
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    simp only [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_and]
+    by_cases hlt : 48 + i < 64
+    · have hm : c.alignMask.getLsbD (48 + i) = true := by
+        have hi16 : i < 16 := by omega
+        cases c with
+        | b64 => revert i hi16; decide
+        | b128 => revert i hi16; decide
+      rw [hm, Bool.and_true]
+    · have h1 : x.getLsbD (48 + i) = false := BitVec.getLsbD_of_ge x (48 + i) (by omega)
+      rw [h1, Bool.false_and]
+  have hdiv : x.toNat / 2 ^ 48 = (x &&& c.alignMask).toNat / 2 ^ 48 := by
+    have hnat := congrArg BitVec.toNat hhi
+    simp only [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow] at hnat
+    exact hnat.symm
+  have hzero : (x &&& c.alignMask).toNat / 2 ^ 48 = 0 := Nat.div_eq_of_lt h
+  rw [hzero] at hdiv
+  have := Nat.div_add_mod x.toNat (2 ^ 48)
+  have := Nat.mod_lt x.toNat (show 0 < 2 ^ 48 by decide)
+  omega
+
+/-- `DC CVAU, Xt`: cleans the `c.bytes`-byte D-cache line `[ea, ea + c.bytes)`
+    (`ea = rb.readReg64 rt &&& c.alignMask`) to Point of Unification, advancing
+    `fragRxStage stage ea bs` to `fragRxStage .dcCleaned ea bs`. -/
 theorem step_dc_cvau_raw {pc : BitVec 64} {word : BitVec 32} {rt : Reg}
-    {rb : MachineRegs} {stage : ICacheState} {ea : BitVec 64} {bs : List (BitVec 8)}
+    {rb : MachineRegs} {c : AsmCore.CacheLineSize} {stage : ICacheState} {ea : BitVec 64}
+    {bs : List (BitVec 8)}
     (halign : pc.toNat % 4 = 0)
     (hdec : Arm64.decode word = some (.dcCvau rt))
-    (hea : rb.readReg64 rt &&& ~~~63#64 = ea)
-    (hlen64 : bs.length = 64) :
+    (hea : rb.readReg64 rt &&& c.alignMask = ea)
+    (hlen_cl : bs.length = c.bytes) :
     RawStepAt4 word pc
-      iprop(ownFrag (fragRegs rb) ∗ ownFrag (fragRxStage stage ea bs))
-      iprop(ownFrag (fragRegs rb) ∗ ownFrag (fragRxStage .dcCleaned ea bs)) := by
-  refine rawStepAt4_of_frag_va halign hdec (by rw [ownFrag_op])
-    (fun s hva hrun hpc hrel => ?_)
+      iprop(ownFrag (fragCacheLine c) ∗ ownFrag (fragRegs rb) ∗ ownFrag (fragRxStage stage ea bs))
+      iprop(ownFrag (fragCacheLine c) ∗ ownFrag (fragRegs rb) ∗ ownFrag (fragRxStage .dcCleaned ea bs)) := by
+  refine rawStepAt4_of_frag_va
+    (b := fragCacheLine c ⊙ (fragRegs rb ⊙ fragRxStage stage ea bs))
+    halign hdec (by rw [ownFrag_op, ownFrag_op])
+    (fun _ _ _ _ _ hf _ _ _ => Arm64.Process.arm64ExclMonReady_of_not_stx hf
+      (fun _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ h => by cases h))
+    (fun _ s hva hrun hpc _ hrel _ hhw => ?_)
+  have hc_eq : s.cacheLine = c := by
+    have hag : (fragCacheLine c ⊙ (fragRegs rb ⊙ fragRxStage stage ea bs)).hwMon.cacheLine =
+        some (Iris.toAgree ⟨c⟩) := rfl
+    have heq := hhw.2.2.1 _ hag
+    exact congrArg DiscreteVal.val (Iris.toAgree.inj (Iris.OFE.Dist.of_eq (n := 0) heq)).symm
+  have hpos : 0 < c.bytes := by cases c <;> decide
+  have hle64 : c.bytes ≤ 2 ^ 64 := by cases c <;> decide
   have hlen : bs.length ≤ 2 ^ 64 := by omega
-  have hrb : MachineRegs.ofState s = rb := regs_of_fragRegs hrel
-  have hea_s : s.readReg64 rt &&& ~~~63#64 = ea := by
+  have hrel_rest : MachineRelProp s (fragRegs rb ⊙ fragRxStage stage ea bs) :=
+    machineRelProp_mono hrel ⟨fragCacheLine c, Iris.ORA.comm⟩
+  have hrb : MachineRegs.ofState s = rb := regs_of_fragRegs hrel_rest
+  have hea_s : s.readReg64 rt &&& c.alignMask = ea := by
     rw [← MachineRegs.readReg64_ofState, hrb, hea]
-  have hcr : s.mem.canRead ea 64 = true := by
+  have hcr : s.mem.canRead ea c.bytes = true := by
     have hrel' : MachineRelProp s (fragRxStage stage ea bs ⊙ fragRegs rb) := by
       rwa [Iris.ORA.comm]
     have hc := canRead_of_fragRxStage hlen hrel'
-    rwa [hlen64] at hc
+    rwa [hlen_cl] at hc
   have hrt_lt : (s.readReg64 rt).toNat < 2 ^ 48 := by
-    have hb := va_bound_of_canRead hva (by decide) (by decide) hcr
+    have hb := va_bound_of_canRead hva hpos hle64 hcr
     unfold USER_VA_LIMIT at hb
-    have hshift : s.readReg64 rt &&& ~~~63#64 = (s.readReg64 rt >>> 6) <<< 6 := by
-      apply BitVec.eq_of_getElem_eq
-      intro i hi
-      have h63 : (63#64 : BitVec 64)[i] = decide (i < 6) := by
-        rw [← BitVec.getLsbD_eq_getElem hi, BitVec.getLsbD_ofNat]
-        simp only [hi, decide_true, Bool.true_and, show (63 : Nat) = 2 ^ 6 - 1 from rfl,
-          Nat.testBit_two_pow_sub_one]
-      simp only [BitVec.getElem_and, BitVec.getElem_not, BitVec.getElem_shiftLeft,
-        BitVec.getElem_ushiftRight, h63]
-      by_cases h6 : i < 6
-      · simp [h6]
-      · simp [h6, show 6 + (i - 6) = i by omega, BitVec.getLsbD_eq_getElem hi]
-    have hmod : ea.toNat = (s.readReg64 rt).toNat / 64 * 64 := by
-      rw [← hea_s, hshift, BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight]
-      have hlt64 := (s.readReg64 rt).isLt
-      simp only [Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow]
-      exact Nat.mod_eq_of_lt (by omega)
-    omega
+    have hea_lt : ea.toNat < 2 ^ 48 := by omega
+    exact toNat_lt_2_48_of_and_alignMask_lt (s.readReg64 rt) c (by rw [hea_s]; exact hea_lt)
   have huntag : s.untagDataAddr (s.readReg64 rt) = s.readReg64 rt :=
     untagDataAddr_eq_of_lt_2_48 s hrt_lt
   have hstep_eq : execInstPure (.dcCvau rt) s = (s.dcCvauLine ea).advancePC := by
-    change (let ea' := s.untagDataAddr (s.readReg64 rt) &&& ~~~63#64
-      if !s.mem.canRead ea' 64 then s.setStatus (.Exception "permission fault")
+    change (let ea' := s.untagDataAddr (s.readReg64 rt) &&& s.cacheLine.alignMask
+      if !s.mem.canRead ea' s.cacheLine.bytes then s.setStatus (.Exception "permission fault")
       else (s.dcCvauLine ea').advancePC) = _
     dsimp only
-    rw [huntag, hea_s, hcr]
+    rw [huntag, hc_eq, hea_s, hcr]
     rfl
   rw [hstep_eq]
   refine ⟨hrun, by simp [CpuState.advancePC, CpuState.dcCvauLine, hpc],
-    fragRegs rb ⊙ fragRxStage .dcCleaned ea bs, fun bf hrel_bf => ?_, by rw [ownFrag_op]⟩
-  refine machineRelProp_icache_advance_rxStage hlen hrel_bf hrb
+    fragCacheLine c ⊙ (fragRegs rb ⊙ fragRxStage .dcCleaned ea bs), fun bf hrel_bf => ?_,
+    fun bf hmon => by
+      obtain ⟨hbf, _⟩ := exclMonOptRel_op_some_frame_none hmon
+      change ExclMonOptRel _ ((none ⊙ (some (.excl ⟨none⟩) ⊙ none)) ⊙ bf.exclMon)
+      rw [hbf]; trivial,
+    fun _ hhw_bf => hhw_bf,
+    by rw [ownFrag_op, ownFrag_op]⟩
+  have hrel_bf' : MachineRelProp s ((fragRegs rb ⊙ fragRxStage stage ea bs) ⊙ (fragCacheLine c ⊙ bf)) := by
+    have heq : (fragCacheLine c ⊙ (fragRegs rb ⊙ fragRxStage stage ea bs)) ⊙ bf =
+        (fragRegs rb ⊙ fragRxStage stage ea bs) ⊙ (fragCacheLine c ⊙ bf) := by
+      rw [← Iris.ORA.assoc, Iris.ORA.comm (x := fragCacheLine c),
+          ← Iris.ORA.assoc, Iris.ORA.comm (x := bf)]
+    exact heq ▸ hrel_bf
+  have hpost := machineRelProp_icache_advance_rxStage (s' := (s.dcCvauLine ea).advancePC)
+    (stPost := .dcCleaned) hlen hrel_bf' hrb
     rfl rfl rfl rfl
     (fun a => by
       dsimp only [CpuState.advancePC, CpuState.dcCvauLine]
@@ -320,9 +358,14 @@ theorem step_dc_cvau_raw {pc : BitVec 64} {word : BitVec 32} {rt : Reg}
       · exact icache_rank_le_onDcCvau _
       · exact Nat.le_refl _)
     (fun a hidx _ => by
-      have hlt : (a - ea).toNat < 64 := by omega
+      have hlt : (a - ea).toNat < s.cacheLine.bytes := by rw [hc_eq]; omega
       simp only [CpuState.advancePC, CpuState.dcCvauLine, hlt, ↓reduceIte]
       exact icache_one_le_onDcCvau _)
+  have heq : (fragCacheLine c ⊙ (fragRegs rb ⊙ fragRxStage .dcCleaned ea bs)) ⊙ bf =
+      (fragRegs rb ⊙ fragRxStage .dcCleaned ea bs) ⊙ (fragCacheLine c ⊙ bf) := by
+    rw [← Iris.ORA.assoc, Iris.ORA.comm (x := fragCacheLine c),
+        ← Iris.ORA.assoc, Iris.ORA.comm (x := bf)]
+  exact heq.symm ▸ hpost
 
 /-- `DSB ISH`/`OSH`/`SY` (`crm ∈ {0xb, 0x3, 0xf}`, `op2 = 4`): orders completed `DC CVAU`
     operations across an arbitrary byte slice, advancing `fragRxStage .dcCleaned addr bs` to
@@ -337,80 +380,93 @@ theorem step_dsb_ish_dc_raw {pc : BitVec 64} {word : BitVec 32} {crm : BitVec 4}
       iprop(ownFrag (fragRegs rb) ∗ ownFrag (fragRxStage .dcCleaned addr bs))
       iprop(ownFrag (fragRegs rb) ∗ ownFrag (fragRxStage .dsbAfterDc addr bs)) := by
   refine rawStepAt4_of_frag halign hdec (by rw [ownFrag_op])
-    (fun s hrun hpc hrel => ?_)
+    (fun _ _ _ _ hf _ _ _ => Arm64.Process.arm64ExclMonReady_of_not_stx hf
+      (fun _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ h => by cases h))
+    (fun _ s hrun hpc _ hrel _ _ => ?_)
   have hrb : MachineRegs.ofState s = rb := regs_of_fragRegs hrel
-  have hcond : (4#3 == (4#3 : BitVec 3) && (crm == 0xb#4 || crm == 0x3#4 || crm == 0xf#4)) = true := by
-    rcases hcrm with rfl | rfl | rfl <;> decide
   have hstep_eq : execInstPure (.barrier crm 4#3) s = s.dsbIcache.advancePC := by
-    change (if (4#3 == (4#3 : BitVec 3) && (crm == 0xb#4 || crm == 0x3#4 || crm == 0xf#4)) then
-      s.dsbIcache.advancePC
-      else if (4#3 == (6#3 : BitVec 3)) then s.isbIcache.advancePC else s.advancePC) = _
-    rw [hcond]; rfl
+    rcases hcrm with rfl | rfl | rfl <;> rfl
   rw [hstep_eq]
   refine ⟨hrun, by simp [CpuState.advancePC, CpuState.dsbIcache, hpc],
-    fragRegs rb ⊙ fragRxStage .dsbAfterDc addr bs, fun bf hrel_bf => ?_, by rw [ownFrag_op]⟩
+    fragRegs rb ⊙ fragRxStage .dsbAfterDc addr bs, fun bf hrel_bf => ?_,
+    fun bf hmon => by
+      obtain ⟨hbf, _⟩ := exclMonOptRel_op_some_frame_none hmon
+      change ExclMonOptRel _ ((some (.excl ⟨none⟩) ⊙ none) ⊙ bf.exclMon)
+      rw [hbf]; trivial,
+    fun _ hhw_bf => hhw_bf,
+    by rw [ownFrag_op]⟩
   refine machineRelProp_icache_advance_rxStage hlen hrel_bf hrb
     rfl rfl rfl rfl
     (fun a => icache_rank_le_onDsb (s.icache a))
     (fun a _ hrank => icache_two_le_onDsb hrank)
 
-/-- `IC IVAU, Xt`: invalidates the 64-byte I-cache line `[ea, ea + 64)` (`ea = rb.readReg64 rt &&& ~~~63#64`)
-    to Point of Unification, advancing `fragRxStage .dsbAfterDc ea bs` to
-    `fragRxStage .icInvalidated ea bs`. -/
+/-- `IC IVAU, Xt`: invalidates the `c.bytes`-byte I-cache line `[ea, ea + c.bytes)`
+    (`ea = rb.readReg64 rt &&& c.alignMask`) to Point of Unification, advancing
+    `fragRxStage .dsbAfterDc ea bs` to `fragRxStage .icInvalidated ea bs`. -/
 theorem step_ic_ivau_raw {pc : BitVec 64} {word : BitVec 32} {rt : Reg}
-    {rb : MachineRegs} {ea : BitVec 64} {bs : List (BitVec 8)}
+    {rb : MachineRegs} {c : AsmCore.CacheLineSize} {ea : BitVec 64} {bs : List (BitVec 8)}
     (halign : pc.toNat % 4 = 0)
     (hdec : Arm64.decode word = some (.icIvau rt))
-    (hea : rb.readReg64 rt &&& ~~~63#64 = ea)
-    (hlen64 : bs.length = 64) :
+    (hea : rb.readReg64 rt &&& c.alignMask = ea)
+    (hlen_cl : bs.length = c.bytes) :
     RawStepAt4 word pc
-      iprop(ownFrag (fragRegs rb) ∗ ownFrag (fragRxStage .dsbAfterDc ea bs))
-      iprop(ownFrag (fragRegs rb) ∗ ownFrag (fragRxStage .icInvalidated ea bs)) := by
-  refine rawStepAt4_of_frag_va halign hdec (by rw [ownFrag_op])
-    (fun s hva hrun hpc hrel => ?_)
+      iprop(ownFrag (fragCacheLine c) ∗ ownFrag (fragRegs rb) ∗ ownFrag (fragRxStage .dsbAfterDc ea bs))
+      iprop(ownFrag (fragCacheLine c) ∗ ownFrag (fragRegs rb) ∗ ownFrag (fragRxStage .icInvalidated ea bs)) := by
+  refine rawStepAt4_of_frag_va
+    (b := fragCacheLine c ⊙ (fragRegs rb ⊙ fragRxStage .dsbAfterDc ea bs))
+    halign hdec (by rw [ownFrag_op, ownFrag_op])
+    (fun _ _ _ _ _ hf _ _ _ => Arm64.Process.arm64ExclMonReady_of_not_stx hf
+      (fun _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ h => by cases h))
+    (fun _ s hva hrun hpc _ hrel _ hhw => ?_)
+  have hc_eq : s.cacheLine = c := by
+    have hag : (fragCacheLine c ⊙ (fragRegs rb ⊙ fragRxStage .dsbAfterDc ea bs)).hwMon.cacheLine =
+        some (Iris.toAgree ⟨c⟩) := rfl
+    have heq := hhw.2.2.1 _ hag
+    exact congrArg DiscreteVal.val (Iris.toAgree.inj (Iris.OFE.Dist.of_eq (n := 0) heq)).symm
+  have hpos : 0 < c.bytes := by cases c <;> decide
+  have hle64 : c.bytes ≤ 2 ^ 64 := by cases c <;> decide
   have hlen : bs.length ≤ 2 ^ 64 := by omega
-  have hrb : MachineRegs.ofState s = rb := regs_of_fragRegs hrel
-  have hea_s : s.readReg64 rt &&& ~~~63#64 = ea := by
+  have hrel_rest : MachineRelProp s (fragRegs rb ⊙ fragRxStage .dsbAfterDc ea bs) :=
+    machineRelProp_mono hrel ⟨fragCacheLine c, Iris.ORA.comm⟩
+  have hrb : MachineRegs.ofState s = rb := regs_of_fragRegs hrel_rest
+  have hea_s : s.readReg64 rt &&& c.alignMask = ea := by
     rw [← MachineRegs.readReg64_ofState, hrb, hea]
-  have hcr : s.mem.canRead ea 64 = true := by
+  have hcr : s.mem.canRead ea c.bytes = true := by
     have hrel' : MachineRelProp s (fragRxStage .dsbAfterDc ea bs ⊙ fragRegs rb) := by
       rwa [Iris.ORA.comm]
     have hc := canRead_of_fragRxStage hlen hrel'
-    rwa [hlen64] at hc
+    rwa [hlen_cl] at hc
   have hrt_lt : (s.readReg64 rt).toNat < 2 ^ 48 := by
-    have hb := va_bound_of_canRead hva (by decide) (by decide) hcr
+    have hb := va_bound_of_canRead hva hpos hle64 hcr
     unfold USER_VA_LIMIT at hb
-    have hshift : s.readReg64 rt &&& ~~~63#64 = (s.readReg64 rt >>> 6) <<< 6 := by
-      apply BitVec.eq_of_getElem_eq
-      intro i hi
-      have h63 : (63#64 : BitVec 64)[i] = decide (i < 6) := by
-        rw [← BitVec.getLsbD_eq_getElem hi, BitVec.getLsbD_ofNat]
-        simp only [hi, decide_true, Bool.true_and, show (63 : Nat) = 2 ^ 6 - 1 from rfl,
-          Nat.testBit_two_pow_sub_one]
-      simp only [BitVec.getElem_and, BitVec.getElem_not, BitVec.getElem_shiftLeft,
-        BitVec.getElem_ushiftRight, h63]
-      by_cases h6 : i < 6
-      · simp [h6]
-      · simp [h6, show 6 + (i - 6) = i by omega, BitVec.getLsbD_eq_getElem hi]
-    have hmod : ea.toNat = (s.readReg64 rt).toNat / 64 * 64 := by
-      rw [← hea_s, hshift, BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight]
-      have hlt64 := (s.readReg64 rt).isLt
-      simp only [Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow]
-      exact Nat.mod_eq_of_lt (by omega)
-    omega
+    have hea_lt : ea.toNat < 2 ^ 48 := by omega
+    exact toNat_lt_2_48_of_and_alignMask_lt (s.readReg64 rt) c (by rw [hea_s]; exact hea_lt)
   have huntag : s.untagDataAddr (s.readReg64 rt) = s.readReg64 rt :=
     untagDataAddr_eq_of_lt_2_48 s hrt_lt
   have hstep_eq : execInstPure (.icIvau rt) s = (s.icIvauLine ea).advancePC := by
-    change (let ea' := s.untagDataAddr (s.readReg64 rt) &&& ~~~63#64
-      if !s.mem.canRead ea' 64 then s.setStatus (.Exception "permission fault")
+    change (let ea' := s.untagDataAddr (s.readReg64 rt) &&& s.cacheLine.alignMask
+      if !s.mem.canRead ea' s.cacheLine.bytes then s.setStatus (.Exception "permission fault")
       else (s.icIvauLine ea').advancePC) = _
     dsimp only
-    rw [huntag, hea_s, hcr]
+    rw [huntag, hc_eq, hea_s, hcr]
     rfl
   rw [hstep_eq]
   refine ⟨hrun, by simp [CpuState.advancePC, CpuState.icIvauLine, hpc],
-    fragRegs rb ⊙ fragRxStage .icInvalidated ea bs, fun bf hrel_bf => ?_, by rw [ownFrag_op]⟩
-  refine machineRelProp_icache_advance_rxStage hlen hrel_bf hrb
+    fragCacheLine c ⊙ (fragRegs rb ⊙ fragRxStage .icInvalidated ea bs), fun bf hrel_bf => ?_,
+    fun bf hmon => by
+      obtain ⟨hbf, _⟩ := exclMonOptRel_op_some_frame_none hmon
+      change ExclMonOptRel _ ((none ⊙ (some (.excl ⟨none⟩) ⊙ none)) ⊙ bf.exclMon)
+      rw [hbf]; trivial,
+    fun _ hhw_bf => hhw_bf,
+    by rw [ownFrag_op, ownFrag_op]⟩
+  have hrel_bf' : MachineRelProp s ((fragRegs rb ⊙ fragRxStage .dsbAfterDc ea bs) ⊙ (fragCacheLine c ⊙ bf)) := by
+    have heq : (fragCacheLine c ⊙ (fragRegs rb ⊙ fragRxStage .dsbAfterDc ea bs)) ⊙ bf =
+        (fragRegs rb ⊙ fragRxStage .dsbAfterDc ea bs) ⊙ (fragCacheLine c ⊙ bf) := by
+      rw [← Iris.ORA.assoc, Iris.ORA.comm (x := fragCacheLine c),
+          ← Iris.ORA.assoc, Iris.ORA.comm (x := bf)]
+    exact heq ▸ hrel_bf
+  have hpost := machineRelProp_icache_advance_rxStage (s' := (s.icIvauLine ea).advancePC)
+    (stPost := .icInvalidated) hlen hrel_bf' hrb
     rfl rfl rfl rfl
     (fun a => by
       dsimp only [CpuState.advancePC, CpuState.icIvauLine]
@@ -418,9 +474,14 @@ theorem step_ic_ivau_raw {pc : BitVec 64} {word : BitVec 32} {rt : Reg}
       · exact icache_rank_le_onIcIvau _
       · exact Nat.le_refl _)
     (fun a hidx hrank => by
-      have hlt : (a - ea).toNat < 64 := by omega
+      have hlt : (a - ea).toNat < s.cacheLine.bytes := by rw [hc_eq]; omega
       simp only [CpuState.advancePC, CpuState.icIvauLine, hlt, ↓reduceIte]
       exact icache_three_le_onIcIvau hrank)
+  have heq : (fragCacheLine c ⊙ (fragRegs rb ⊙ fragRxStage .icInvalidated ea bs)) ⊙ bf =
+      (fragRegs rb ⊙ fragRxStage .icInvalidated ea bs) ⊙ (fragCacheLine c ⊙ bf) := by
+    rw [← Iris.ORA.assoc, Iris.ORA.comm (x := fragCacheLine c),
+        ← Iris.ORA.assoc, Iris.ORA.comm (x := bf)]
+  exact heq.symm ▸ hpost
 
 /-- `DSB ISH`/`OSH`/`SY` (`crm ∈ {0xb, 0x3, 0xf}`, `op2 = 4`): orders completed `IC IVAU`
     operations across an arbitrary byte slice, advancing `fragRxStage .icInvalidated addr bs` to
@@ -435,18 +496,21 @@ theorem step_dsb_ish_ic_raw {pc : BitVec 64} {word : BitVec 32} {crm : BitVec 4}
       iprop(ownFrag (fragRegs rb) ∗ ownFrag (fragRxStage .icInvalidated addr bs))
       iprop(ownFrag (fragRegs rb) ∗ ownFrag (fragRxStage .dsbAfterIc addr bs)) := by
   refine rawStepAt4_of_frag halign hdec (by rw [ownFrag_op])
-    (fun s hrun hpc hrel => ?_)
+    (fun _ _ _ _ hf _ _ _ => Arm64.Process.arm64ExclMonReady_of_not_stx hf
+      (fun _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ h => by cases h))
+    (fun _ s hrun hpc _ hrel _ _ => ?_)
   have hrb : MachineRegs.ofState s = rb := regs_of_fragRegs hrel
-  have hcond : (4#3 == (4#3 : BitVec 3) && (crm == 0xb#4 || crm == 0x3#4 || crm == 0xf#4)) = true := by
-    rcases hcrm with rfl | rfl | rfl <;> decide
   have hstep_eq : execInstPure (.barrier crm 4#3) s = s.dsbIcache.advancePC := by
-    change (if (4#3 == (4#3 : BitVec 3) && (crm == 0xb#4 || crm == 0x3#4 || crm == 0xf#4)) then
-      s.dsbIcache.advancePC
-      else if (4#3 == (6#3 : BitVec 3)) then s.isbIcache.advancePC else s.advancePC) = _
-    rw [hcond]; rfl
+    rcases hcrm with rfl | rfl | rfl <;> rfl
   rw [hstep_eq]
   refine ⟨hrun, by simp [CpuState.advancePC, CpuState.dsbIcache, hpc],
-    fragRegs rb ⊙ fragRxStage .dsbAfterIc addr bs, fun bf hrel_bf => ?_, by rw [ownFrag_op]⟩
+    fragRegs rb ⊙ fragRxStage .dsbAfterIc addr bs, fun bf hrel_bf => ?_,
+    fun bf hmon => by
+      obtain ⟨hbf, _⟩ := exclMonOptRel_op_some_frame_none hmon
+      change ExclMonOptRel _ ((some (.excl ⟨none⟩) ⊙ none) ⊙ bf.exclMon)
+      rw [hbf]; trivial,
+    fun _ hhw_bf => hhw_bf,
+    by rw [ownFrag_op]⟩
   refine machineRelProp_icache_advance_rxStage hlen hrel_bf hrb
     rfl rfl rfl rfl
     (fun a => icache_rank_le_onDsb (s.icache a))
@@ -463,12 +527,20 @@ theorem step_isb_to_codeAt_raw {pc : BitVec 64} {word : BitVec 32} {crm : BitVec
       iprop(ownFrag (fragRegs rb) ∗ ownFrag (fragRxStage .dsbAfterIc addr bs))
       iprop(ownFrag (fragRegs rb) ∗ ownFrag (fragCodeAt addr bs)) := by
   refine rawStepAt4_of_frag halign hdec (by rw [ownFrag_op])
-    (fun s hrun hpc hrel => ?_)
+    (fun _ _ _ _ hf _ _ _ => Arm64.Process.arm64ExclMonReady_of_not_stx hf
+      (fun _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ h => by cases h))
+    (fun _ s hrun hpc _ hrel _ _ => ?_)
   have hrb : MachineRegs.ofState s = rb := regs_of_fragRegs hrel
   have hstep_eq : execInstPure (.barrier crm 6#3) s = s.isbIcache.advancePC := rfl
   rw [hstep_eq]
   refine ⟨hrun, by simp [CpuState.advancePC, CpuState.isbIcache, hpc],
-    fragRegs rb ⊙ fragCodeAt addr bs, fun bf hrel_bf => ?_, by rw [ownFrag_op]⟩
+    fragRegs rb ⊙ fragCodeAt addr bs, fun bf hrel_bf => ?_,
+    fun bf hmon => by
+      obtain ⟨hbf, _⟩ := exclMonOptRel_op_some_frame_none hmon
+      change ExclMonOptRel _ ((some (.excl ⟨none⟩) ⊙ none) ⊙ bf.exclMon)
+      rw [hbf]; trivial,
+    fun _ hhw_bf => hhw_bf,
+    by rw [ownFrag_op]⟩
   rw [machineRelProp_iff_linux] at hrel_bf ⊢
   rcases hrel_bf with ⟨hregs, htp, hexcl, hic, hlin⟩
   have hregs' : MachineRegs.ofState s.isbIcache.advancePC = rb := hrb
@@ -584,17 +656,21 @@ theorem step_dsb_ish_noop_raw {pc : BitVec 64} {word : BitVec 32} {crm : BitVec 
     (hdec : Arm64.decode word = some (.barrier crm 4#3))
     (hcrm : crm = 0xb#4 ∨ crm = 0x3#4 ∨ crm = 0xf#4) :
     RawStepAt4 word pc (ownFrag (fragRegs rb)) (ownFrag (fragRegs rb)) := by
-  refine rawStepAt4_of_frag halign hdec .rfl (fun s hrun hpc hrel => ?_)
+  refine rawStepAt4_of_frag halign hdec .rfl
+    (fun _ _ _ _ hf _ _ _ => Arm64.Process.arm64ExclMonReady_of_not_stx hf
+      (fun _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ h => by cases h))
+    (fun _ s hrun hpc _ hrel _ _ => ?_)
   have hrb : MachineRegs.ofState s = rb := hrel.1
-  have hcond : (4#3 == (4#3 : BitVec 3) && (crm == 0xb#4 || crm == 0x3#4 || crm == 0xf#4)) = true := by
-    rcases hcrm with rfl | rfl | rfl <;> decide
   have hstep_eq : execInstPure (.barrier crm 4#3) s = s.dsbIcache.advancePC := by
-    change (if (4#3 == (4#3 : BitVec 3) && (crm == 0xb#4 || crm == 0x3#4 || crm == 0xf#4)) then
-      s.dsbIcache.advancePC
-      else if (4#3 == (6#3 : BitVec 3)) then s.isbIcache.advancePC else s.advancePC) = _
-    rw [hcond]; rfl
+    rcases hcrm with rfl | rfl | rfl <;> rfl
   rw [hstep_eq]
-  refine ⟨hrun, by simp [CpuState.advancePC, CpuState.dsbIcache, hpc], fragRegs rb, fun bf hrel_bf => ?_, .rfl⟩
+  refine ⟨hrun, by simp [CpuState.advancePC, CpuState.dsbIcache, hpc], fragRegs rb, fun bf hrel_bf => ?_,
+    fun bf hmon => by
+      obtain ⟨hbf, _⟩ := exclMonOptRel_op_some_frame_none hmon
+      change ExclMonOptRel _ (some (.excl ⟨none⟩) ⊙ bf.exclMon)
+      rw [hbf]; trivial,
+    fun _ hhw_bf => hhw_bf,
+    .rfl⟩
   exact machineRelPropCore_update_regs arm64LinuxCpuView (s := s) hrb
     rfl rfl ⟨rfl, rfl⟩ rfl rfl rfl rfl rfl rfl hrel_bf rfl rfl
     (fun a => icache_rank_le_onDsb (s.icache a))
@@ -605,11 +681,20 @@ theorem step_isb_noop_raw {pc : BitVec 64} {word : BitVec 32} {crm : BitVec 4}
     (halign : pc.toNat % 4 = 0)
     (hdec : Arm64.decode word = some (.barrier crm 6#3)) :
     RawStepAt4 word pc (ownFrag (fragRegs rb)) (ownFrag (fragRegs rb)) := by
-  refine rawStepAt4_of_frag halign hdec .rfl (fun s hrun hpc hrel => ?_)
+  refine rawStepAt4_of_frag halign hdec .rfl
+    (fun _ _ _ _ hf _ _ _ => Arm64.Process.arm64ExclMonReady_of_not_stx hf
+      (fun _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ _ h => by cases h))
+    (fun _ s hrun hpc _ hrel _ _ => ?_)
   have hrb : MachineRegs.ofState s = rb := hrel.1
   have hstep_eq : execInstPure (.barrier crm 6#3) s = s.isbIcache.advancePC := rfl
   rw [hstep_eq]
-  refine ⟨hrun, by simp [CpuState.advancePC, CpuState.isbIcache, hpc], fragRegs rb, fun bf hrel_bf => ?_, .rfl⟩
+  refine ⟨hrun, by simp [CpuState.advancePC, CpuState.isbIcache, hpc], fragRegs rb, fun bf hrel_bf => ?_,
+    fun bf hmon => by
+      obtain ⟨hbf, _⟩ := exclMonOptRel_op_some_frame_none hmon
+      change ExclMonOptRel _ (some (.excl ⟨none⟩) ⊙ bf.exclMon)
+      rw [hbf]; trivial,
+    fun _ hhw_bf => hhw_bf,
+    .rfl⟩
   exact machineRelPropCore_update_regs arm64LinuxCpuView (s := s) hrb
     rfl rfl ⟨rfl, rfl⟩ rfl rfl rfl rfl rfl rfl hrel_bf rfl rfl
     (fun a => icache_rank_le_onIsb (s.icache a))

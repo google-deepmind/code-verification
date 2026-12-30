@@ -197,6 +197,12 @@ theorem list_drop_take_length {α : Type} (l : List α) (n : Nat) :
   · rw [Nat.min_eq_left h]
   · rw [Nat.min_eq_right (by omega), List.drop_length, List.drop_of_length_le (by omega)]
 
+private theorem fs_lookupFd_eq_ok_of_fds {fs : FsState} {rawFd : BitVec 32} {desc : FdEntry}
+    (hslt : rawFd.slt 0#32 = false) (hfds : fs.fds (rawFd.zeroExtend 64) = some desc) :
+    fs.lookupFd rawFd = .ok (rawFd.zeroExtend 64, desc) := by
+  obtain ⟨slot, ofd, hlook, _, _, hdesc⟩ := fs_lookupFdSlot_eq_ok_of_fds hslt hfds
+  simp [FsState.lookupFd, hlook, hdesc]
+
 /-! ## 1. Process Termination (`exit` / `exit_group`) -/
 
 /-- `exit` / `exit_group` (`AsmCore.execExit`): consumes `fragStdout outBs • fragStderr errBs •
@@ -299,17 +305,23 @@ theorem linuxStep_write_stdout_clamped {env : LinuxSyscallEnv} {args : SyscallAr
   have hopen : os.fs.isStdioClosed 1#64 = false :=
     linuxMemRel_stdout_open (linuxMemRel_mono_right hrel)
   obtain ⟨d1, hfd1, hkd1, hwr1⟩ := linuxMemRel_stdout_fd1 (linuxMemRel_mono_right hrel)
+  have hinv : FsOfdInv os.fs := linuxMemRel_fsOfdInv_of_stdout (linuxMemRel_mono_right hrel)
+  have hslt : (1#32 : BitVec 32).slt 0#32 = false := by decide
+  have h1eq : ((1#32 : BitVec 32).zeroExtend 64) = 1#64 := by decide
+  obtain ⟨slot, ofd, hlook, hslot, _, hdesc⟩ :=
+    fs_lookupFdSlot_eq_ok_of_fds hslt (h1eq.symm ▸ hfd1)
+  rw [h1eq] at hlook hslot
+  have hstream : os.fs.stdioOutputStream? 1#64 slot = some .stdout :=
+    fs_stdioOutputStream_one hinv hopen hslot
   have hres : AsmCore.execWrite env.abi args m os =
       SyscallResult.retVal m
         (os.appendTrace (TraceEvent.ofBytes .stdout (bufBs.take n)))
         (BitVec.ofNat 64 n) := by
-    unfold AsmCore.execWrite AsmCore.execWriteCommon FsState.lookupFd
-    have hslt : (1#32 : BitVec 32).slt 0#32 = false := by decide
-    have h1eq : ((1#32 : BitVec 32).zeroExtend 64) = 1#64 := by decide
+    unfold AsmCore.execWrite AsmCore.execWriteCommon
     have hnotgt : ¬ args.a1.toNat + args.a2.toNat > env.abi.userVaLimit.toNat := by
       rw [env.vaLimit_eq, hcnt]; omega
     have hst : (FdKind.stdio == FdKind.stdio) = true := rfl
-    simp only [hfd, hslt, h1eq, hfd1, hkd1, hst, hwr1, hopen, beq_self_eq_true, Bool.true_or,
+    simp only [hfd, hlook, hdesc, hkd1, hst, hwr1, hstream,
       show (FdKind.stdio == FdKind.oPath) = false from rfl,
       Bool.false_and, Bool.not_true, hnotgt, decide_false, Bool.false_eq_true, ↓reduceIte]
     by_cases hcz : (args.a2 == 0#64) = true
@@ -321,11 +333,10 @@ theorem linuxStep_write_stdout_clamped {env : LinuxSyscallEnv} {args : SyscallAr
     · simp only [hcz, Bool.false_eq_true, ↓reduceIte, hcnt]
       change (if m.canRead args.a1 n then
           SyscallResult.retVal m
-            (os.appendTrace (TraceEvent.ofBytes (OutputStream.ofFd 1#64) (m.readBytes args.a1 n)))
+            (os.appendTrace (TraceEvent.ofBytes .stdout (m.readBytes args.a1 n)))
             (BitVec.ofNat 64 n)
         else _) = _
       simp only [hcrN, hreadN, ↓reduceIte]
-      rfl
   rw [hres]
   refine ⟨keepsFrozen_refl m, rfl, rfl, rfl, hva, hsig,
     LinuxMemFrag.fragPtsTo args.a1 dq bufBs • LinuxMemFrag.fragStdout (oldOut ++ bufBs.take n),
@@ -403,17 +414,23 @@ theorem linuxStep_write_stderr_clamped {env : LinuxSyscallEnv} {args : SyscallAr
   have hopen : os.fs.isStdioClosed 2#64 = false :=
     linuxMemRel_stderr_open (linuxMemRel_mono_right hrel)
   obtain ⟨d2, hfd2, hkd2, hwr2⟩ := linuxMemRel_stderr_fd2 (linuxMemRel_mono_right hrel)
+  have hinv : FsOfdInv os.fs := linuxMemRel_fsOfdInv_of_stderr (linuxMemRel_mono_right hrel)
+  have hslt : (2#32 : BitVec 32).slt 0#32 = false := by decide
+  have h2eq : ((2#32 : BitVec 32).zeroExtend 64) = 2#64 := by decide
+  obtain ⟨slot, ofd, hlook, hslot, _, hdesc⟩ :=
+    fs_lookupFdSlot_eq_ok_of_fds hslt (h2eq.symm ▸ hfd2)
+  rw [h2eq] at hlook hslot
+  have hstream : os.fs.stdioOutputStream? 2#64 slot = some .stderr :=
+    fs_stdioOutputStream_two hinv hopen hslot
   have hres : AsmCore.execWrite env.abi args m os =
       SyscallResult.retVal m
         (os.appendTrace (TraceEvent.ofBytes .stderr (bufBs.take n)))
         (BitVec.ofNat 64 n) := by
-    unfold AsmCore.execWrite AsmCore.execWriteCommon FsState.lookupFd
-    have hslt : (2#32 : BitVec 32).slt 0#32 = false := by decide
-    have h2eq : ((2#32 : BitVec 32).zeroExtend 64) = 2#64 := by decide
+    unfold AsmCore.execWrite AsmCore.execWriteCommon
     have hnotgt : ¬ args.a1.toNat + args.a2.toNat > env.abi.userVaLimit.toNat := by
       rw [env.vaLimit_eq, hcnt]; omega
     have hst : (FdKind.stdio == FdKind.stdio) = true := rfl
-    simp only [hfd, hslt, h2eq, hfd2, hkd2, hst, hwr2, hopen, beq_self_eq_true, Bool.or_true,
+    simp only [hfd, hlook, hdesc, hkd2, hst, hwr2, hstream,
       show (FdKind.stdio == FdKind.oPath) = false from rfl,
       Bool.false_and, Bool.not_true, hnotgt, decide_false, Bool.false_eq_true, ↓reduceIte]
     by_cases hcz : (args.a2 == 0#64) = true
@@ -425,11 +442,10 @@ theorem linuxStep_write_stderr_clamped {env : LinuxSyscallEnv} {args : SyscallAr
     · simp only [hcz, Bool.false_eq_true, ↓reduceIte, hcnt]
       change (if m.canRead args.a1 n then
           SyscallResult.retVal m
-            (os.appendTrace (TraceEvent.ofBytes (OutputStream.ofFd 2#64) (m.readBytes args.a1 n)))
+            (os.appendTrace (TraceEvent.ofBytes .stderr (m.readBytes args.a1 n)))
             (BitVec.ofNat 64 n)
         else _) = _
       simp only [hcrN, hreadN, ↓reduceIte]
-      rfl
   rw [hres]
   refine ⟨keepsFrozen_refl m, rfl, rfl, rfl, hva, hsig,
     LinuxMemFrag.fragPtsTo args.a1 dq bufBs • LinuxMemFrag.fragStderr (oldErr ++ bufBs.take n),
@@ -512,6 +528,9 @@ theorem linuxStep_read_stdin_clamped {env : LinuxSyscallEnv} {args : SyscallArgs
   have hcwChunk : m.canWrite args.a1 chunk.length = true := canWrite_prefix hchunkLe hcwFull
   have hslt : (0#32 : BitVec 32).slt 0#32 = false := by decide
   have h0eq : ((0#32 : BitVec 32).zeroExtend 64) = 0#64 := by decide
+  have hlook0 : os.fs.lookupFd 0#32 = .ok (0#64, stdioStdinFd pos) := by
+    have h := fs_lookupFd_eq_ok_of_fds hslt (h0eq.symm ▸ hfd0)
+    rwa [h0eq] at h
   have hnotgt : ¬ args.a1.toNat + bufLen > env.abi.userVaLimit.toNat := by
     rw [env.vaLimit_eq]; omega
   have hdir : (FdKind.stdio == FdKind.localDir) = false := rfl
@@ -528,10 +547,8 @@ theorem linuxStep_read_stdin_clamped {env : LinuxSyscallEnv} {args : SyscallArgs
   · have hremNil : rem = [] := List.isEmpty_iff.mp (Bool.and_eq_true _ _ |>.mp hempty).1
     have hchunkNil : chunk = [] := by simp [chunk, hremNil]
     have hres : AsmCore.execRead env.abi args m os = SyscallResult.retVal m os 0#64 := by
-      unfold AsmCore.execRead FsState.lookupFd
-      simp only [hfd, hslt, h0eq, Bool.false_eq_true, ↓reduceIte]
-      rw [hfd0]
-      simp only [stdioStdinFd, FdAccessMode.canRead, hdir, hlf, hst, hcnt,
+      unfold AsmCore.execRead
+      simp only [hfd, hlook0, stdioStdinFd, FdAccessMode.canRead, hdir, hlf, hst, hcnt,
         show (FdKind.stdio == FdKind.oPath) = false from rfl,
         show (FdKind.stdio == FdKind.memfd) = false from rfl,
         hnotgt, decide_false, Bool.or_true, Bool.or_false,
@@ -567,13 +584,11 @@ theorem linuxStep_read_stdin_clamped {env : LinuxSyscallEnv} {args : SyscallArgs
   · have hres : AsmCore.execRead env.abi args m os =
         SyscallResult.retVal
           (m.writeBytes args.a1 chunk)
-          ((os.setFs ({ os.fs with stdinPos := pos + chunk.length }.setFd 0#64
+          ((os.setFs ((os.fs.setStdinPos (pos + chunk.length)).setFd 0#64
             (some (stdioStdinFd (pos + chunk.length))))).appendTrace (TraceEvent.ofStdinBytes chunk))
           (BitVec.ofNat 64 chunk.length) := by
-      unfold AsmCore.execRead FsState.lookupFd
-      simp only [hfd, hslt, h0eq, Bool.false_eq_true, ↓reduceIte]
-      rw [hfd0]
-      simp only [stdioStdinFd, FdAccessMode.canRead, hdir, hlf, hst, hcnt,
+      unfold AsmCore.execRead
+      simp only [hfd, hlook0, stdioStdinFd, FdAccessMode.canRead, hdir, hlf, hst, hcnt,
         show (FdKind.stdio == FdKind.oPath) = false from rfl,
         show (FdKind.stdio == FdKind.memfd) = false from rfl,
         hnotgt, decide_false, Bool.or_true, Bool.or_false,
@@ -744,7 +759,10 @@ theorem linuxStep_ioctl_file {env : LinuxSyscallEnv} {args : SyscallArgs}
       onExit onOom
       (fun ret f => ret = -ENOTTY ∧ f = LinuxMemFrag.fragFdOwn fd dq entry) := by
   refine LinuxSyscallStep.ofDetRunning fun m os hva hsig hrel => ?_
-  have hsfd := (linuxMemRel_fd_eq hrel).2.2
+  have hsfd := (linuxMemRel_fd_eq_of_ne_stdio (by rw [hkind]; decide) hrel).2.2
+  have hlook : os.fs.lookupFd (args.a0.truncate 32) = .ok (fd, entry) := by
+    have h := fs_lookupFd_eq_ok_of_fds hnonneg (hfd.symm ▸ hsfd)
+    rwa [hfd] at h
   have hnot_fioclex : (args.a1.truncate 32 == FIOCLEX_W32) = false :=
     Bool.eq_false_iff.mpr fun h => by rw [eq_of_beq h] at hcmd; cases hcmd
   have hnot_fionclex : (args.a1.truncate 32 == FIONCLEX_W32) = false :=
@@ -752,8 +770,8 @@ theorem linuxStep_ioctl_file {env : LinuxSyscallEnv} {args : SyscallArgs}
   have hnot_fionread : (args.a1.truncate 32 == FIONREAD_W32) = false :=
     Bool.eq_false_iff.mpr fun h => by rw [eq_of_beq h] at hcmd; cases hcmd
   have hres : AsmCore.execIoctl env.abi args m os = SyscallResult.retVal m os (-ENOTTY) := by
-    unfold AsmCore.execIoctl FsState.lookupFd
-    simp only [hnonneg, hfd, hsfd, hkind, hnot_fioclex, hnot_fionclex, hnot_fionread, hcmd,
+    unfold AsmCore.execIoctl
+    simp only [hlook, hkind, hnot_fioclex, hnot_fionclex, hnot_fionread, hcmd,
       show (FdKind.localFile == FdKind.oPath) = false from rfl,
       show (FdKind.localFile == FdKind.stdio) = false from rfl,
       show (FdKind.localFile != FdKind.localFile) = false from rfl,
@@ -777,12 +795,17 @@ theorem linuxStep_close {env : LinuxSyscallEnv} {args : SyscallArgs}
       onExit onOom
       (fun ret f => ret = 0#64 ∧ f = LinuxMemFrag.fragFdCredit 1) := by
   refine LinuxSyscallStep.ofDetRunning fun m os hva hsig hrel => ?_
-  have hsfd := (linuxMemRel_fd_eq hrel).2.2
+  have hsfd := (linuxMemRel_fd_eq_of_ne_stdio (by rcases hkind with hk | hk <;> (rw [hk]; decide)) hrel).2.2
+  have hlook : os.fs.lookupFd (args.a0.truncate 32) = .ok (fd, entry) := by
+    have h := fs_lookupFd_eq_ok_of_fds hnonneg (hfd.symm ▸ hsfd)
+    rwa [hfd] at h
   have hres : AsmCore.execClose env.abi args m os =
       SyscallResult.retVal m (os.setFs (os.fs.setFd fd none)) 0#64 := by
-    unfold AsmCore.execClose FsState.lookupFd
-    simp only [hnonneg, hfd, hsfd, Bool.false_eq_true, ↓reduceIte]
-    rcases hkind with hk | hk <;> rw [hk]
+    unfold AsmCore.execClose
+    rw [hlook]
+    have hcl : (os.fs.setFd fd none).closeStdio fd = os.fs.setFd fd none := by
+      simp [FsState.closeStdio, ProcFsState.closeStdio, show ¬ fd.toNat < 3 by omega]
+    rcases hkind with hk | hk <;> simp [hk, hcl]
   rw [hres]
   exact ⟨keepsFrozen_refl m, rfl, rfl, rfl, hva, hsig, LinuxMemFrag.fragFdCredit 1,
     fun _ hfr => linuxMemRel_close_fd hrange hfr, rfl, rfl⟩
@@ -858,23 +881,31 @@ theorem linuxStep_write_stdout_channel_clamped {env : LinuxSyscallEnv} {args : S
   have hcrN : m.canRead args.a1 n = true := canRead_prefix hnLe hcrFull
   have hreadN : m.readBytes args.a1 n = bufBs.take n := by
     rw [readBytes_take_of_le m args.a1 n bufBs.length hnLe, hreadFull]
+  have hsiRel := linuxMemRel_mono_left (linuxMemRel_mono_right hrel)
   have hclosed : os.fs.stdioClosed = closed :=
-    (linuxMemRel_stdinInteractive_full (linuxMemRel_mono_left (linuxMemRel_mono_right hrel))).2.2.2.1
+    (linuxMemRel_stdinInteractive_full hsiRel).2.2.2.1
   have hopen1 : os.fs.isStdioClosed 1#64 = false := by
-    simp [FsState.isStdioClosed, hclosed]; exact bv3_bit1_zero hopen
+    unfold FsState.stdioClosed at hclosed
+    simp [FsState.isStdioClosed, ProcFsState.isStdioClosed, hclosed]; exact bv3_bit1_zero hopen
   obtain ⟨d1, hfd1, hkd1, hwr1⟩ :=
-    (linuxMemRel_stdinInteractive_stdio12 (linuxMemRel_mono_left (linuxMemRel_mono_right hrel))).1 hopen1
+    (linuxMemRel_stdinInteractive_stdio12 hsiRel).1 hopen1
+  have hinv : FsOfdInv os.fs := linuxMemRel_fsOfdInv_of_stdinInteractive hsiRel
+  have hslt : (1#32 : BitVec 32).slt 0#32 = false := by decide
+  have h1eq : ((1#32 : BitVec 32).zeroExtend 64) = 1#64 := by decide
+  obtain ⟨slot, ofd, hlook, hslot, _, hdesc⟩ :=
+    fs_lookupFdSlot_eq_ok_of_fds hslt (h1eq.symm ▸ hfd1)
+  rw [h1eq] at hlook hslot
+  have hstream : os.fs.stdioOutputStream? 1#64 slot = some .stdout :=
+    fs_stdioOutputStream_one hinv hopen1 hslot
   have hres : AsmCore.execWrite env.abi args m os =
       SyscallResult.retVal m
         (os.appendTrace (TraceEvent.ofBytes .stdout (bufBs.take n)))
         (BitVec.ofNat 64 n) := by
-    unfold AsmCore.execWrite AsmCore.execWriteCommon FsState.lookupFd
-    have hslt : (1#32 : BitVec 32).slt 0#32 = false := by decide
-    have h1eq : ((1#32 : BitVec 32).zeroExtend 64) = 1#64 := by decide
+    unfold AsmCore.execWrite AsmCore.execWriteCommon
     have hnotgt : ¬ args.a1.toNat + args.a2.toNat > env.abi.userVaLimit.toNat := by
       rw [env.vaLimit_eq, hcnt]; omega
     have hst : (FdKind.stdio == FdKind.stdio) = true := rfl
-    simp only [hfd, hslt, h1eq, hfd1, hkd1, hst, hwr1, hopen1, beq_self_eq_true, Bool.true_or,
+    simp only [hfd, hlook, hdesc, hkd1, hst, hwr1, hstream,
       show (FdKind.stdio == FdKind.oPath) = false from rfl,
       Bool.false_and, Bool.not_true, hnotgt, decide_false, Bool.false_eq_true, ↓reduceIte]
     by_cases hcz : (args.a2 == 0#64) = true
@@ -886,10 +917,10 @@ theorem linuxStep_write_stdout_channel_clamped {env : LinuxSyscallEnv} {args : S
     · simp only [hcz, Bool.false_eq_true, ↓reduceIte, hcnt]
       change (if m.canRead args.a1 n then
           SyscallResult.retVal m
-            (os.appendTrace (TraceEvent.ofBytes (OutputStream.ofFd 1#64) (m.readBytes args.a1 n)))
+            (os.appendTrace (TraceEvent.ofBytes .stdout (m.readBytes args.a1 n)))
             (BitVec.ofNat 64 n)
         else _) = _
-      simp only [hcrN, hreadN, ↓reduceIte]; rfl
+      simp only [hcrN, hreadN, ↓reduceIte]
   rw [hres]
   refine ⟨keepsFrozen_refl m, rfl, rfl, rfl, hva, hsig,
     LinuxMemFrag.fragPtsTo args.a1 dq bufBs •
@@ -938,23 +969,31 @@ theorem linuxStep_write_stderr_channel_clamped {env : LinuxSyscallEnv} {args : S
   have hcrN : m.canRead args.a1 n = true := canRead_prefix hnLe hcrFull
   have hreadN : m.readBytes args.a1 n = bufBs.take n := by
     rw [readBytes_take_of_le m args.a1 n bufBs.length hnLe, hreadFull]
+  have hsiRel := linuxMemRel_mono_left (linuxMemRel_mono_right hrel)
   have hclosed : os.fs.stdioClosed = closed :=
-    (linuxMemRel_stdinInteractive_full (linuxMemRel_mono_left (linuxMemRel_mono_right hrel))).2.2.2.1
+    (linuxMemRel_stdinInteractive_full hsiRel).2.2.2.1
   have hopen2 : os.fs.isStdioClosed 2#64 = false := by
-    simp [FsState.isStdioClosed, hclosed]; exact bv3_bit2_zero hopen
+    unfold FsState.stdioClosed at hclosed
+    simp [FsState.isStdioClosed, ProcFsState.isStdioClosed, hclosed]; exact bv3_bit2_zero hopen
   obtain ⟨d2, hfd2, hkd2, hwr2⟩ :=
-    (linuxMemRel_stdinInteractive_stdio12 (linuxMemRel_mono_left (linuxMemRel_mono_right hrel))).2.2.1 hopen2
+    (linuxMemRel_stdinInteractive_stdio12 hsiRel).2.2.1 hopen2
+  have hinv : FsOfdInv os.fs := linuxMemRel_fsOfdInv_of_stdinInteractive hsiRel
+  have hslt : (2#32 : BitVec 32).slt 0#32 = false := by decide
+  have h2eq : ((2#32 : BitVec 32).zeroExtend 64) = 2#64 := by decide
+  obtain ⟨slot, ofd, hlook, hslot, _, hdesc⟩ :=
+    fs_lookupFdSlot_eq_ok_of_fds hslt (h2eq.symm ▸ hfd2)
+  rw [h2eq] at hlook hslot
+  have hstream : os.fs.stdioOutputStream? 2#64 slot = some .stderr :=
+    fs_stdioOutputStream_two hinv hopen2 hslot
   have hres : AsmCore.execWrite env.abi args m os =
       SyscallResult.retVal m
         (os.appendTrace (TraceEvent.ofBytes .stderr (bufBs.take n)))
         (BitVec.ofNat 64 n) := by
-    unfold AsmCore.execWrite AsmCore.execWriteCommon FsState.lookupFd
-    have hslt : (2#32 : BitVec 32).slt 0#32 = false := by decide
-    have h2eq : ((2#32 : BitVec 32).zeroExtend 64) = 2#64 := by decide
+    unfold AsmCore.execWrite AsmCore.execWriteCommon
     have hnotgt : ¬ args.a1.toNat + args.a2.toNat > env.abi.userVaLimit.toNat := by
       rw [env.vaLimit_eq, hcnt]; omega
     have hst : (FdKind.stdio == FdKind.stdio) = true := rfl
-    simp only [hfd, hslt, h2eq, hfd2, hkd2, hst, hwr2, hopen2, beq_self_eq_true, Bool.or_true,
+    simp only [hfd, hlook, hdesc, hkd2, hst, hwr2, hstream,
       show (FdKind.stdio == FdKind.oPath) = false from rfl,
       Bool.false_and, Bool.not_true, hnotgt, decide_false, Bool.false_eq_true, ↓reduceIte]
     by_cases hcz : (args.a2 == 0#64) = true
@@ -966,10 +1005,10 @@ theorem linuxStep_write_stderr_channel_clamped {env : LinuxSyscallEnv} {args : S
     · simp only [hcz, Bool.false_eq_true, ↓reduceIte, hcnt]
       change (if m.canRead args.a1 n then
           SyscallResult.retVal m
-            (os.appendTrace (TraceEvent.ofBytes (OutputStream.ofFd 2#64) (m.readBytes args.a1 n)))
+            (os.appendTrace (TraceEvent.ofBytes .stderr (m.readBytes args.a1 n)))
             (BitVec.ofNat 64 n)
         else _) = _
-      simp only [hcrN, hreadN, ↓reduceIte]; rfl
+      simp only [hcrN, hreadN, ↓reduceIte]
   rw [hres]
   refine ⟨keepsFrozen_refl m, rfl, rfl, rfl, hva, hsig,
     LinuxMemFrag.fragPtsTo args.a1 dq bufBs •
@@ -1003,10 +1042,8 @@ private theorem execRead_stdin_interactive_branch
           if m.canWrite args.a1 chunk.length then
             let m' := m.writeBytes args.a1 chunk
             let newPos := pos + chunk.length
-            let fs' := ({ os.fs with
-                stdin := os.fs.stdin ++ nextChunk,
-                stdinQueue := rest,
-                stdinPos := newPos }).setFd 0#64 (some (stdioStdinFd newPos))
+            let fs' := (os.fs.setStdinState (os.fs.stdin ++ nextChunk) rest newPos).setFd
+              0#64 (some (stdioStdinFd newPos))
             SyscallResult.retVal m' ((os.setFs fs').appendTrace (TraceEvent.ofStdinBytes chunk))
               (BitVec.ofNat 64 chunk.length)
           else
@@ -1022,7 +1059,7 @@ private theorem execRead_stdin_interactive_branch
         if m.canWrite args.a1 chunk.length then
           let m' := m.writeBytes args.a1 chunk
           let newPos := pos + chunk.length
-          let fs' := ({ os.fs with stdinPos := newPos }).setFd 0#64 (some (stdioStdinFd newPos))
+          let fs' := (os.fs.setStdinPos newPos).setFd 0#64 (some (stdioStdinFd newPos))
           SyscallResult.retVal m' ((os.setFs fs').appendTrace (TraceEvent.ofStdinBytes chunk))
             (BitVec.ofNat 64 chunk.length)
         else
@@ -1030,13 +1067,14 @@ private theorem execRead_stdin_interactive_branch
           else SyscallResult.trap m os "unmodeled partial-fault short read" := by
   have hslt : (0#32 : BitVec 32).slt 0#32 = false := by decide
   have h0eq : ((0#32 : BitVec 32).zeroExtend 64) = 0#64 := by decide
+  have hlook0 : os.fs.lookupFd 0#32 = .ok (0#64, stdioStdinFd off0) := by
+    have h := fs_lookupFd_eq_ok_of_fds hslt (h0eq.symm ▸ hfd0)
+    rwa [h0eq] at h
   have hdir : (FdKind.stdio == FdKind.localDir) = false := rfl
   have hlf : (FdKind.stdio == FdKind.localFile) = false := rfl
   have hst : (FdKind.stdio == FdKind.stdio) = true := rfl
-  unfold AsmCore.execRead FsState.lookupFd
-  simp only [hfd, hslt, h0eq, Bool.false_eq_true, ↓reduceIte]
-  rw [hfd0]
-  simp only [stdioStdinFd, FdAccessMode.canRead, hdir, hlf, hst, hcnt,
+  unfold AsmCore.execRead
+  simp only [hfd, hlook0, stdioStdinFd, FdAccessMode.canRead, hdir, hlf, hst, hcnt,
     show (FdKind.stdio == FdKind.oPath) = false from rfl,
     show (FdKind.stdio == FdKind.memfd) = false from rfl,
     hnotgt, decide_false, Bool.or_true, Bool.or_false,
@@ -1080,7 +1118,8 @@ theorem linuxStep_read_stdin_interactive_clamped {env : LinuxSyscallEnv} {args :
   have hsiRel := linuxMemRel_stdinInteractive_full (linuxMemRel_mono_left (linuxMemRel_mono_right hrel))
   obtain ⟨_, _, _, hcl, hfd0_imp, _, hposEq, hplen, hdrop, hq⟩ := hsiRel
   have hopen0 : os.fs.isStdioClosed 0#64 = false := by
-    simp [FsState.isStdioClosed, hcl]; exact bv3_bit0_zero hopen
+    unfold FsState.stdioClosed at hcl
+    simp [FsState.isStdioClosed, ProcFsState.isStdioClosed, hcl]; exact bv3_bit0_zero hopen
   obtain ⟨off0, _, hfd0⟩ := hfd0_imp hopen0
   have hvaLe : args.a1.toNat + bufLen ≤ env.cfg.vaLimit := by
     by_cases hz : bufLen = 0
@@ -1168,10 +1207,7 @@ theorem linuxStep_read_stdin_interactive_clamped {env : LinuxSyscallEnv} {args :
       have hres : AsmCore.execRead env.abi args m os =
           SyscallResult.retVal
             (m.writeBytes args.a1 chunk)
-            ((os.setFs (({ os.fs with
-                stdin := os.fs.stdin ++ nextChunk,
-                stdinQueue := rest,
-                stdinPos := pos + chunk.length }).setFd 0#64
+            ((os.setFs ((os.fs.setStdinState (os.fs.stdin ++ nextChunk) rest (pos + chunk.length)).setFd 0#64
               (some (stdioStdinFd (pos + chunk.length))))).appendTrace (TraceEvent.ofStdinBytes chunk))
             (BitVec.ofNat 64 chunk.length) := by
         rw [hbranch]; simp only [hempty', ↓reduceIte, hq_case]
@@ -1203,7 +1239,11 @@ theorem linuxStep_read_stdin_interactive_clamped {env : LinuxSyscallEnv} {args :
       have h4 := linuxMemRel_upd_stdinInteractive_read
         (stdin' := os.fs.stdin ++ nextChunk) (queue' := rest) (chunk := chunk)
         (pos' := pos + chunk.length) hopen0 hplen' hdrop' h3
-        (by simp [FsState.allStdin, hq, hq_case, List.append_assoc])
+        (by
+          unfold FsState.allStdin
+          have hq' : os.fs.kernel.stdinQueue = nextChunk :: rest := hq.trans hq_case
+          rw [hq']
+          exact List.append_assoc os.fs.kernel.stdin nextChunk rest.flatten)
       rw [hqueue'Eq]
       exact (frag_assoc4_out _ _ _ _ _) ▸ (frag_swap22 _ _ _ _ _) ▸ h4
   · have hresEq : res = (avail.take n, avail.drop (avail.take n).length, queue) := by
@@ -1216,7 +1256,7 @@ theorem linuxStep_read_stdin_interactive_clamped {env : LinuxSyscallEnv} {args :
     have hres : AsmCore.execRead env.abi args m os =
         SyscallResult.retVal
           (m.writeBytes args.a1 chunk)
-          ((os.setFs ({ os.fs with stdinPos := pos + chunk.length }.setFd 0#64
+          ((os.setFs ((os.fs.setStdinPos (pos + chunk.length)).setFd 0#64
             (some (stdioStdinFd (pos + chunk.length))))).appendTrace (TraceEvent.ofStdinBytes chunk))
           (BitVec.ofNat 64 chunk.length) := by
       rw [hbranch]; simp only [hempty', Bool.false_eq_true, ↓reduceIte]
@@ -1248,12 +1288,283 @@ theorem linuxStep_read_stdin_interactive_clamped {env : LinuxSyscallEnv} {args :
     have h4 := linuxMemRel_upd_stdinInteractive_read
       (stdin' := os.fs.stdin) (queue' := queue) (chunk := chunk)
       (pos' := pos + chunk.length) hopen0 hplen' hdrop' h3
-      (by simp [FsState.allStdin, hq])
-    have hfsEq : ({ os.fs with stdin := os.fs.stdin, stdinQueue := queue, stdinPos := pos + chunk.length } : FsState) =
-        { os.fs with stdinPos := pos + chunk.length } := by
-      rw [← hq]
+      (by
+        unfold FsState.allStdin
+        have hq' : os.fs.kernel.stdinQueue = queue := hq
+        rw [hq']; rfl)
+    have hfsEq : os.fs.setStdinState os.fs.stdin queue (pos + chunk.length) =
+        os.fs.setStdinPos (pos + chunk.length) := by
+      unfold FsState.setStdinState FsState.setStdinPos
+      have hq' : os.fs.kernel.stdinQueue = queue := hq
+      rw [← hq']; rfl
     rw [hfsEq] at h4
     rw [hqueue'Eq]
     exact (frag_assoc4_out _ _ _ _ _) ▸ (frag_swap22 _ _ _ _ _) ▸ h4
+
+/-! ## 13. `sched_yield` & `prctl` (`PR_SET_VMA` / `PR_SET_VMA_ANON_NAME`) -/
+
+/-- `sched_yield` (`AsmCore.execSchedYield`): voluntary scheduler hint that returns `0#64`
+    without modifying memory or OS state. -/
+theorem linuxStep_sched_yield {env : LinuxSyscallEnv} {args : SyscallArgs}
+    {onExit : ProcessOutcome → Prop} {onOom : Memory → LinuxOsState → Prop} :
+    LinuxSyscallStep env (SyscallHandlerRel.ofFn AsmCore.execSchedYield) args {}
+      onExit onOom (fun ret f => ret = 0#64 ∧ f = {}) :=
+  LinuxSyscallStep.ofPureRet fun _ _ _ _ => rfl
+
+/-- `prctl(PR_SET_VMA, subop, ...)` with any `subop ≠ PR_SET_VMA_ANON_NAME`: returns `-EINVAL`
+    without modifying memory or OS state. -/
+theorem linuxStep_prctl_set_vma_invalid_subop {env : LinuxSyscallEnv} {args : SyscallArgs}
+    {onExit : ProcessOutcome → Prop} {onOom : Memory → LinuxOsState → Prop}
+    (hopt : args.a0.truncate 32 = PR_SET_VMA)
+    (hsub : args.a1 ≠ PR_SET_VMA_ANON_NAME) :
+    LinuxSyscallStep env AsmCore.execPrctlRel args {} onExit onOom
+      (fun ret f => ret = -EINVAL ∧ f = {}) := by
+  intro m os hva hsig _
+  have hne : (args.a1 != PR_SET_VMA_ANON_NAME) = true := bne_iff_ne.mpr hsub
+  have heq : ∀ P, AsmCore.execPrctlRel env.abi args m os P ↔ P (SyscallResult.retVal m os (-EINVAL)) := by
+    intro P; unfold AsmCore.execPrctlRel
+    simp only [hopt, hne, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
+  refine ⟨⟨SyscallResult.retVal m os (-EINVAL), fun P hP => (heq P).mpr hP⟩, fun P hP => ?_⟩
+  exact ⟨SyscallResult.retVal m os (-EINVAL), (heq P).mp hP, keepsFrozen_refl m,
+    Or.inr (Or.inr ⟨rfl, rfl, rfl, hva, hsig, {}, fun _ h => h, rfl, rfl⟩)⟩
+
+private theorem readAnonVmaNameAux_of_bytes {m : Memory} {base : BitVec 64}
+    {name rest : List (BitVec 8)}
+    (hbytes : ∀ (i : Nat) (hi : i < (name ++ 0#8 :: rest).length),
+      m.isLazyFree (base + BitVec.ofNat 64 i) = false ∧
+      m.read8 (base + BitVec.ofNat 64 i) = (name ++ 0#8 :: rest)[i]'hi ∧
+      (m.perm (base + BitVec.ofNat 64 i)).r = true)
+    (hnul : ∀ b ∈ name, b ≠ 0#8)
+    (k : Nat) (hk : k ≤ name.length) (fuel : Nat) (hfuel : name.length - k < fuel)
+    (acc : List (BitVec 8)) :
+    readAnonVmaNameAux m (base + BitVec.ofNat 64 k) fuel acc = .ok (acc.reverse ++ name.drop k) := by
+  induction hrem : name.length - k generalizing k fuel acc with
+  | zero =>
+    cases fuel with
+    | zero => omega
+    | succ fuel' =>
+      have hk_eq : k = name.length := by omega
+      subst hk_eq
+      have hlt : name.length < (name ++ 0#8 :: rest).length := by simp
+      have hb := hbytes name.length hlt
+      have hr8 : m.read8 (base + BitVec.ofNat 64 name.length) = 0#8 := by
+        simpa [List.getElem_append_right] using hb.2.1
+      have hall_r : m.allPerm (·.r) (base + BitVec.ofNat 64 name.length) 1 = true := by
+        simp [Mem.allPerm, hb.2.2]
+      have hcr : m.canRead (base + BitVec.ofNat 64 name.length) 1 = true := by
+        have hmr : m.allMetaReadable (base + BitVec.ofNat 64 name.length) 1 = true :=
+          LinuxMem.allMetaReadable_of_pointwise fun j hj => by
+            have : j = 0 := by omega
+            subst this; simpa using hb.1
+        simp [Mem.canRead, hall_r, hmr]
+      simp [readAnonVmaNameAux, hall_r, hcr, hr8]
+  | succ d ih =>
+    cases fuel with
+    | zero => omega
+    | succ fuel' =>
+      have hk_lt : k < name.length := by omega
+      have hlt : k < (name ++ 0#8 :: rest).length := by simp; omega
+      have hb := hbytes k hlt
+      have hr8 : m.read8 (base + BitVec.ofNat 64 k) = name[k]'hk_lt := by
+        simpa [List.getElem_append_left hk_lt] using hb.2.1
+      have hall_r : m.allPerm (·.r) (base + BitVec.ofNat 64 k) 1 = true := by
+        simp [Mem.allPerm, hb.2.2]
+      have hcr : m.canRead (base + BitVec.ofNat 64 k) 1 = true := by
+        have hmr : m.allMetaReadable (base + BitVec.ofNat 64 k) 1 = true :=
+          LinuxMem.allMetaReadable_of_pointwise fun j hj => by
+            have : j = 0 := by omega
+            subst this; simpa using hb.1
+        simp [Mem.canRead, hall_r, hmr]
+      have hb_ne : (name[k]'hk_lt == 0#8) = false :=
+        beq_eq_false_iff_ne.mpr (hnul _ (List.getElem_mem hk_lt))
+      have hnext : base + BitVec.ofNat 64 k + 1#64 = base + BitVec.ofNat 64 (k + 1) := by
+        rw [BitVec.add_assoc]; congr 1; bv_omega
+      simp only [readAnonVmaNameAux, hall_r, hcr, hr8, hb_ne, Bool.not_true,
+        Bool.false_eq_true, ↓reduceIte, hnext]
+      rw [ih (k + 1) (by omega) fuel' (by omega) ((name[k]'hk_lt) :: acc) (by omega)]
+      rw [List.reverse_cons, List.append_assoc, List.singleton_append, ← List.drop_eq_getElem_cons hk_lt]
+
+private theorem prctl_checkRange_step {env : LinuxSyscallEnv} {args : SyscallArgs}
+    {fPre : LinuxMemFrag} {m : Memory} {os : LinuxOsState}
+    {onExit : ProcessOutcome → Prop} {onOom : Memory → LinuxOsState → Prop}
+    (hva : UserVaMappedCore env.cfg.vaLimit m)
+    (hsig : SigStateInvCore os)
+    (hpg : args.a2.toNat % 4096 = 0)
+    (hlim : args.a2.toNat + (args.a3.toNat + 4095) / 4096 * 4096 ≤ env.cfg.vaLimit)
+    (hmapped : args.a3 ≠ 0#64 →
+      m.allPerm (fun p => !p.frozen) args.a2 ((args.a3.toNat + 4095) / 4096 * 4096) = true ∧
+      m.allPerm (·.mapped) args.a2 ((args.a3.toNat + 4095) / 4096 * 4096) = true) :
+    let size := (args.a3.toNat + 4095) / 4096 * 4096
+    let addr := args.a2
+    let checkRange := fun (post : SyscallResult → Prop) =>
+      if args.a2.toNat % 4096 != 0 || !decide (args.a3.toNat ≤ 2 ^ 64 - 4096) ||
+          !decide (args.a2.toNat + size < 2 ^ 64) then
+        post (SyscallResult.retVal m os (-EINVAL))
+      else if args.a3.toNat == 0 then
+        post (SyscallResult.retVal m os 0#64) ∨
+        post (SyscallResult.retVal m os (-EINVAL))
+      else if !decide (addr.toNat + size ≤ env.abi.userVaLimit.toNat) then
+        post (SyscallResult.trap m os "prctl PR_SET_VMA_ANON_NAME range exceeds user VA space")
+      else if !m.allPerm (fun p => !p.frozen) addr size then
+        post (SyscallResult.trap m os "prctl PR_SET_VMA_ANON_NAME on frozen memory")
+      else if !m.allPerm (·.mapped) addr size then
+        if m.canMap addr size then
+          post (SyscallResult.retVal m os (-ENOMEM)) ∨
+          post (SyscallResult.retVal m os (-EINVAL))
+        else
+          post (SyscallResult.trap m os "prctl PR_SET_VMA_ANON_NAME on partially mapped range")
+      else if !m.allAnon addr size then
+        post (SyscallResult.retVal m os (-EBADF)) ∨
+        post (SyscallResult.retVal m os (-EINVAL))
+      else
+        post (SyscallResult.retVal m os 0#64) ∨
+        post (SyscallResult.retVal m os (-EINVAL)) ∨
+        post (SyscallResult.retVal m os (-ENOMEM)) ∨
+        post (SyscallResult.retVal m os (-EAGAIN))
+    (∃ r, ∀ P, P r → checkRange P) ∧
+    (∀ P, checkRange P → ∃ r, P r ∧ LinuxSyscallOutcomeOk env m os fPre onExit onOom
+      (fun ret f => (ret = 0#64 ∨ ret = -EINVAL ∨ ret = -ENOMEM ∨ ret = -EAGAIN ∨ ret = -EBADF) ∧
+        f = fPre) r) := by
+  intro size addr checkRange
+  have hlim48 := env.cfg.vaLimit_le
+  have hle_sz : args.a3.toNat ≤ size := by dsimp only [size]; omega
+  have hlen_le : args.a3.toNat ≤ 2 ^ 64 - 4096 := by omega
+  have hsum_lt64 : args.a2.toNat + size < 2 ^ 64 := by omega
+  have hlim_abi : addr.toNat + size ≤ env.abi.userVaLimit.toNat := by
+    rw [env.vaLimit_eq]; exact hlim
+  have hcond0 : (args.a2.toNat % 4096 != 0 || !decide (args.a3.toNat ≤ 2 ^ 64 - 4096) ||
+      !decide (args.a2.toNat + size < 2 ^ 64)) = false := by
+    rw [decide_eq_true hlen_le, decide_eq_true hsum_lt64]; simp [hpg]
+  have hok : ∀ ret : BitVec 64,
+      (ret = 0#64 ∨ ret = -EINVAL ∨ ret = -ENOMEM ∨ ret = -EAGAIN ∨ ret = -EBADF) →
+      LinuxSyscallOutcomeOk env m os fPre onExit onOom
+        (fun r f => (r = 0#64 ∨ r = -EINVAL ∨ r = -ENOMEM ∨ r = -EAGAIN ∨ r = -EBADF) ∧ f = fPre)
+        (SyscallResult.retVal m os ret) :=
+    fun ret hret => ⟨keepsFrozen_refl m, Or.inr (Or.inr ⟨rfl, rfl, rfl, hva, hsig, fPre,
+      fun _ h => h, hret, rfl⟩)⟩
+  by_cases hz : args.a3 = 0#64
+  · have hz_b : (args.a3.toNat == 0) = true := by rw [hz]; decide
+    have hcr : ∀ P, checkRange P ↔
+        (P (SyscallResult.retVal m os 0#64) ∨ P (SyscallResult.retVal m os (-EINVAL))) := fun P => by
+      dsimp only [checkRange]
+      simp only [hcond0, hz_b, Bool.false_eq_true, ↓reduceIte]
+    refine ⟨⟨SyscallResult.retVal m os 0#64, fun P hP => (hcr P).mpr (Or.inl hP)⟩, fun P hP => ?_⟩
+    rcases (hcr P).mp hP with h0 | he
+    · exact ⟨_, h0, hok 0#64 (Or.inl rfl)⟩
+    · exact ⟨_, he, hok (-EINVAL) (Or.inr (Or.inl rfl))⟩
+  · have hz_b : (args.a3.toNat == 0) = false := beq_eq_false_iff_ne.mpr (fun h => hz (BitVec.eq_of_toNat_eq h))
+    obtain ⟨hnf, hmp⟩ := hmapped hz
+    change m.allPerm (fun p => !p.frozen) addr size = true at hnf
+    change m.allPerm (·.mapped) addr size = true at hmp
+    by_cases han : m.allAnon addr size = true
+    · have hcr : ∀ P, checkRange P ↔
+          (P (SyscallResult.retVal m os 0#64) ∨ P (SyscallResult.retVal m os (-EINVAL)) ∨
+           P (SyscallResult.retVal m os (-ENOMEM)) ∨ P (SyscallResult.retVal m os (-EAGAIN))) := fun P => by
+        dsimp only [checkRange]
+        simp only [hcond0, hz_b, decide_eq_true hlim_abi, hnf, hmp, han,
+          Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+      refine ⟨⟨SyscallResult.retVal m os 0#64, fun P hP => (hcr P).mpr (Or.inl hP)⟩, fun P hP => ?_⟩
+      rcases (hcr P).mp hP with h0 | he | hm | ha
+      · exact ⟨_, h0, hok 0#64 (Or.inl rfl)⟩
+      · exact ⟨_, he, hok (-EINVAL) (Or.inr (Or.inl rfl))⟩
+      · exact ⟨_, hm, hok (-ENOMEM) (Or.inr (Or.inr (Or.inl rfl)))⟩
+      · exact ⟨_, ha, hok (-EAGAIN) (Or.inr (Or.inr (Or.inr (Or.inl rfl))))⟩
+    · have han_f : m.allAnon addr size = false := Bool.eq_false_iff.mpr han
+      have hcr : ∀ P, checkRange P ↔
+          (P (SyscallResult.retVal m os (-EBADF)) ∨ P (SyscallResult.retVal m os (-EINVAL))) := fun P => by
+        dsimp only [checkRange]
+        simp only [hcond0, hz_b, decide_eq_true hlim_abi, hnf, hmp, han_f,
+          Bool.not_true, Bool.not_false, Bool.false_eq_true, ↓reduceIte]
+      refine ⟨⟨SyscallResult.retVal m os (-EBADF), fun P hP => (hcr P).mpr (Or.inl hP)⟩, fun P hP => ?_⟩
+      rcases (hcr P).mp hP with hb | he
+      · exact ⟨_, hb, hok (-EBADF) (Or.inr (Or.inr (Or.inr (Or.inr rfl))))⟩
+      · exact ⟨_, he, hok (-EINVAL) (Or.inr (Or.inl rfl))⟩
+
+/-- `prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, addr, len, NULL)` (`AsmCore.execPrctlRel`): clears the
+    anonymous VMA name on any owned non-frozen mapped region `f` (or `{}` when `len = 0`), leaving
+    memory and OS state unchanged and returning one of `{0, -EINVAL, -ENOMEM, -EAGAIN, -EBADF}`. -/
+theorem linuxStep_prctl_set_vma_anon_name_clear {env : LinuxSyscallEnv} {args : SyscallArgs}
+    {f : LinuxMemFrag}
+    {onExit : ProcessOutcome → Prop} {onOom : Memory → LinuxOsState → Prop}
+    (hopt : args.a0.truncate 32 = PR_SET_VMA)
+    (hsub : args.a1 = PR_SET_VMA_ANON_NAME)
+    (hnull : args.a4 = 0#64)
+    (hpg : args.a2.toNat % 4096 = 0)
+    (hlim : args.a2.toNat + (args.a3.toNat + 4095) / 4096 * 4096 ≤ env.cfg.vaLimit)
+    (hmapped : ∀ m os, LinuxMemRel env.cfg m os f → args.a3 ≠ 0#64 →
+      m.allPerm (fun p => !p.frozen) args.a2 ((args.a3.toNat + 4095) / 4096 * 4096) = true ∧
+      m.allPerm (·.mapped) args.a2 ((args.a3.toNat + 4095) / 4096 * 4096) = true) :
+    LinuxSyscallStep env AsmCore.execPrctlRel args f onExit onOom
+      (fun ret fPost =>
+        (ret = 0#64 ∨ ret = -EINVAL ∨ ret = -ENOMEM ∨ ret = -EAGAIN ∨ ret = -EBADF) ∧
+        fPost = f) := by
+  intro m os hva hsig hrel
+  have heq : ∀ P, AsmCore.execPrctlRel env.abi args m os P ↔ _ := fun P => by
+    unfold AsmCore.execPrctlRel
+    simp only [hopt, hsub, hnull, bne_self_eq_false, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]
+    exact Iff.rfl
+  obtain ⟨⟨r0, htot⟩, hsafe⟩ := prctl_checkRange_step (fPre := f) hva hsig hpg hlim (hmapped m os hrel)
+  exact ⟨⟨r0, fun P hP => (heq P).mpr (htot P hP)⟩, fun P hP => hsafe P ((heq P).mp hP)⟩
+
+/-- `prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, addr, len, namePtr)` (`AsmCore.execPrctlRel`) with a
+    readable NUL-terminated user string `name ++ 0#8 :: rest` (`name.length < ANON_VMA_NAME_MAX_LEN`)
+    at `args.a4` (any `dq`, including `.discard` for `.rodata` string literals): preserves
+    `f • fragPtsTo args.a4 dq (name ++ 0#8 :: rest)` and returns one of
+    `{0, -EINVAL, -ENOMEM, -EAGAIN, -EBADF}`. -/
+theorem linuxStep_prctl_set_vma_anon_name_set {env : LinuxSyscallEnv} {args : SyscallArgs}
+    {f : LinuxMemFrag} {dq : Iris.DFrac} {name rest : List (BitVec 8)}
+    {onExit : ProcessOutcome → Prop} {onOom : Memory → LinuxOsState → Prop}
+    (hopt : args.a0.truncate 32 = PR_SET_VMA)
+    (hsub : args.a1 = PR_SET_VMA_ANON_NAME)
+    (hnonnull : args.a4 ≠ 0#64)
+    (hlen_name : name.length < ANON_VMA_NAME_MAX_LEN)
+    (hnul : ∀ b ∈ name, b ≠ 0#8)
+    (hpg : args.a2.toNat % 4096 = 0)
+    (hlim : args.a2.toNat + (args.a3.toNat + 4095) / 4096 * 4096 ≤ env.cfg.vaLimit)
+    (hmapped : ∀ m os, LinuxMemRel env.cfg m os f → args.a3 ≠ 0#64 →
+      m.allPerm (fun p => !p.frozen) args.a2 ((args.a3.toNat + 4095) / 4096 * 4096) = true ∧
+      m.allPerm (·.mapped) args.a2 ((args.a3.toNat + 4095) / 4096 * 4096) = true) :
+    let fPre := f • LinuxMemFrag.fragPtsTo args.a4 dq (name ++ 0#8 :: rest)
+    LinuxSyscallStep env AsmCore.execPrctlRel args fPre onExit onOom
+      (fun ret fPost =>
+        (ret = 0#64 ∨ ret = -EINVAL ∨ ret = -ENOMEM ∨ ret = -EAGAIN ∨ ret = -EBADF) ∧
+        fPost = fPre) := by
+  intro fPre m os hva hsig hrel
+  have hread : readAnonVmaNameAux m args.a4 ANON_VMA_NAME_MAX_LEN [] = .ok name := by
+    have h0 := readAnonVmaNameAux_of_bytes
+      (linuxMemRel_ptsTo_bytes (linuxMemRel_mono_right hrel)) hnul 0 (Nat.zero_le _)
+      ANON_VMA_NAME_MAX_LEN (by omega) []
+    simpa only [BitVec.ofNat_eq_ofNat, BitVec.add_zero, List.reverse_nil, List.nil_append,
+      List.drop_zero] using h0
+  have hnn_b : (args.a4 == 0#64) = false := beq_eq_false_iff_ne.mpr hnonnull
+  by_cases hvalid : name.all isValidAnonVmaNameChar = true
+  · have hstep := prctl_checkRange_step (env := env) (args := args) (fPre := fPre)
+      (onExit := onExit) (onOom := onOom) hva hsig hpg hlim
+      (hmapped m os (linuxMemRel_mono_left hrel))
+    have heq : ∀ P, AsmCore.execPrctlRel env.abi args m os P ↔ _ := fun P => by
+      unfold AsmCore.execPrctlRel
+      simp only [hopt, hsub, hnn_b, hread, hvalid, bne_self_eq_false, Bool.not_true,
+        Bool.false_eq_true, ↓reduceIte]
+      exact Iff.rfl
+    obtain ⟨⟨r0, htot⟩, hsafe⟩ := hstep
+    refine ⟨⟨r0, fun P hP => (heq P).mpr (Or.inl (htot P hP))⟩, fun P hP => ?_⟩
+    rcases (heq P).mp hP with hcr | hnomem
+    · exact hsafe P hcr
+    · exact ⟨SyscallResult.retVal m os (-ENOMEM), hnomem, keepsFrozen_refl m,
+        Or.inr (Or.inr ⟨rfl, rfl, rfl, hva, hsig, fPre, fun _ h => h,
+          Or.inr (Or.inr (Or.inl rfl)), rfl⟩)⟩
+  · have hinv : name.all isValidAnonVmaNameChar = false := Bool.eq_false_iff.mpr hvalid
+    have heq : ∀ P, AsmCore.execPrctlRel env.abi args m os P ↔
+        P (SyscallResult.retVal m os (-EINVAL)) ∨ P (SyscallResult.retVal m os (-ENOMEM)) := fun P => by
+      unfold AsmCore.execPrctlRel
+      simp only [hopt, hsub, hnn_b, hread, hinv, bne_self_eq_false, Bool.not_false,
+        Bool.false_eq_true, ↓reduceIte]
+    refine ⟨⟨SyscallResult.retVal m os (-EINVAL), fun P hP => (heq P).mpr (Or.inl hP)⟩, fun P hP => ?_⟩
+    rcases (heq P).mp hP with hinval | hnomem
+    · exact ⟨SyscallResult.retVal m os (-EINVAL), hinval, keepsFrozen_refl m,
+        Or.inr (Or.inr ⟨rfl, rfl, rfl, hva, hsig, fPre, fun _ h => h, Or.inr (Or.inl rfl), rfl⟩)⟩
+    · exact ⟨SyscallResult.retVal m os (-ENOMEM), hnomem, keepsFrozen_refl m,
+        Or.inr (Or.inr ⟨rfl, rfl, rfl, hva, hsig, fPre, fun _ h => h,
+          Or.inr (Or.inr (Or.inl rfl)), rfl⟩)⟩
 
 end AtomSep

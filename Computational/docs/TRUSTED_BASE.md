@@ -334,7 +334,7 @@ Because Lean verifies every proof *against* the specifications, human review che
   [`comparator/run.sh`](../../comparator/run.sh) and reported by `scripts/trusted-closure.sh`.
 - **Mathlib and VCVio:** Pinned in [`lake-manifest.json`](../../lake-manifest.json). VCVio provides
   the oracle probability monad, `boolBias`, and `PRGScheme`.
-- **`asm-verify`:** Git submodule (`v0.96.3` / `7c0b519cc0a5`) providing the AArch64 ISA
+- **`asm-verify`:** Git submodule (`v0.101.0` / `492bd93990`) providing the AArch64 ISA
   semantics, ELF process loader, and syscall models under `Arm64/Trusted/` (differentially tested
   against Unicorn/QEMU, Sail Armv9.4-A, and LLVM; free of soundness escapes). Every engine
   definition reached by any headline lives under `Arm64/Trusted/`; `Curve25519.lean` lives directly

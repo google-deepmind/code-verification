@@ -760,7 +760,7 @@ private theorem opRemapVarsM_no_syscall (f : VarId → Option VarId) (op op' : O
   cases op with
   | syscall _ _ => simp [opHasSyscall] at hNo
   | undef _ => simp only [opRemapVarsM, Option.some.injEq] at h; subst h; rfl
-  | pure _ _ | assert _ | load _ _ | loadAtm _ _ _ | call _ _ _ | isaRaw _ _ =>
+  | pure _ _ | assert _ | load _ _ | loadAtm _ _ _ | loadExcl _ _ _ | call _ _ _ | isaRaw _ _ =>
       simp only [opRemapVarsM, Option.map_eq_some_iff] at h
       rcases h with ⟨_, _, rfl⟩; rfl
   | store _ _ _ | storeAtm _ _ _ _ | rmwAtm _ _ _ _ _ | storeExcl _ _ _ _ | callInd _ _ _ =>
@@ -1045,6 +1045,155 @@ theorem runL2PassBlock_storeCoalesce_disabled (lm : LeakModel) (hints : L2Hints)
 theorem runL2PassBlock_storeCoalesce_traced (hints : L2Hints) (b : V4Block) :
     runL2PassBlock .traced hints .storeCoalesce b = b := by
   simp only [runL2PassBlock, ite_self]
+
+/-- Traced-mode `rodataConstFold` pass is the identity. -/
+theorem runL2PassBlock_rodata_traced (hints : L2Hints) (b : V4Block) :
+    runL2PassBlock .traced hints .rodataConstFold b = b := rfl
+
+/-- Empty-rodata `rodataConstFold` pass is the identity (zero block traversal). -/
+theorem runL2PassBlock_rodata_empty (lm : LeakModel) (hints : L2Hints) (b : V4Block)
+    (hEmpty : hints.rodata = []) :
+    runL2PassBlock lm hints .rodataConstFold b = b := by
+  cases lm <;> simp [runL2PassBlock, hEmpty]
+
+/-- Non-empty erased-mode `rodataConstFold` equality wrapper for chunked block reduction. -/
+theorem runL2PassBlock_rodata_erased_eq (hints : L2Hints) {b b' : V4Block}
+    (hNonEmpty : hints.rodata.isEmpty = false)
+    (hEq : rewriteBlockWithFacts (rodataStepOp hints.rodata) (fun _ t => t) b = b') :
+    runL2PassBlock .erased hints .rodataConstFold b = b' := by
+  simp only [runL2PassBlock, hNonEmpty, Bool.false_eq_true, ↓reduceIte, hEq]
+
+/-- Fast syntactic filter: whether `op` can possibly trigger `stepExplodedFlags`. -/
+@[expose] def opCanTriggerExplodedFlags : Op → Bool
+  | .pure (.boolNot) _
+  | .pure (.ovf .subU _) _
+  | .pure (.cmp .eq _) _
+  | .pure (.cmp .ne _) _
+  | .pure (.boolOr) _
+  | .pure (.boolAnd) _
+  | .pure (.boolXor) _
+  | .pure (.adc _) _
+  | .pure (.adcCarry _) _
+  | .pure (.adcOvf _) _
+  | .pure (.sbb _) _
+  | .pure (.sbbBorrow _) _
+  | .pure (.sbbOvf _) _ => true
+  | _ => false
+
+/-- Fast syntactic filter: whether `b` can possibly be rewritten by `explodedFlagCmpFusion`. -/
+@[expose] def blockCanTriggerExplodedFlags (lm : LeakModel) (b : V4Block) : Bool :=
+  b.ops.any opCanTriggerExplodedFlags ||
+    match lm, b.term with
+    | .erased, .condBr _ _ _ _ _ => true
+    | _, _ => false
+
+private theorem rewriteOpsWithFacts_explodedFlags_noop (ops : List Op) (st : List Fact)
+    (hNoAlias : Fact.NoAliases st) (hNone : ops.any opCanTriggerExplodedFlags = false) :
+    (rewriteOpsWithFacts stepExplodedFlags st ops).1 = ops ∧
+    Fact.NoAliases (rewriteOpsWithFacts stepExplodedFlags st ops).2 := by
+  induction ops generalizing st with
+  | nil => exact ⟨rfl, hNoAlias⟩
+  | cons op rest ih =>
+      simp only [List.any_cons, Bool.or_eq_false_iff] at hNone
+      have hRes : Fact.resolveAlias st = id := Fact.resolveAlias_of_noAliases hNoAlias
+      have hStep : stepExplodedFlags st op = (op, Fact.stepOp st op) := by
+        unfold stepExplodedFlags
+        rw [hRes, opMapVars_id]
+        cases op with
+        | pure pop args =>
+            have hRw : rewritePureOp? st pop args = none := by
+              cases pop with
+              | boolNot | boolOr | boolAnd | boolXor | adc _ | adcCarry _ | adcOvf _
+              | sbb _ | sbbBorrow _ | sbbOvf _ =>
+                  simp [opCanTriggerExplodedFlags] at hNone
+              | ovf p _ =>
+                  cases p with
+                  | subU => simp [opCanTriggerExplodedFlags] at hNone
+                  | _ =>
+                      rcases args with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | _⟩⟩⟩ <;>
+                        simp [rewritePureOp?, foldCarryFalse?]
+              | cmp p _ =>
+                  cases p with
+                  | eq | ne => simp [opCanTriggerExplodedFlags] at hNone
+                  | _ =>
+                      rcases args with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | _⟩⟩⟩ <;>
+                        simp [rewritePureOp?, foldCarryFalse?]
+              | _ =>
+                  rcases args with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | _⟩⟩⟩ <;>
+                    simp [rewritePureOp?, foldCarryFalse?]
+            have hDbl : matchDoubleNotAlias? st pop args = none := by
+              cases pop with
+              | boolNot => simp [opCanTriggerExplodedFlags] at hNone
+              | _ => rfl
+            simp only [hRw, hDbl]
+        | _ => rfl
+      simp only [rewriteOpsWithFacts, hStep]
+      have ⟨hTail, hEnd⟩ := ih (Fact.stepOp st op) (Fact.stepOp_noAliases hNoAlias op) hNone.2
+      exact ⟨congrArg (op :: ·) hTail, hEnd⟩
+
+/-- Structural no-op shortcut for `explodedFlagCmpFusion` (zero `Fact` table evaluation). -/
+theorem runL2PassBlock_explodedFlags_noop (lm : LeakModel) (hints : L2Hints) (b : V4Block)
+    (hNo : blockCanTriggerExplodedFlags lm b = false) :
+    runL2PassBlock lm hints .explodedFlagCmpFusion b = b := by
+  simp only [blockCanTriggerExplodedFlags, Bool.or_eq_false_iff] at hNo
+  have ⟨hOps, hEnd⟩ := rewriteOpsWithFacts_explodedFlags_noop b.ops [] Fact.noAliases_nil hNo.1
+  have hTerm : stepExplodedFlagsTerm lm (rewriteOpsWithFacts stepExplodedFlags [] b.ops).2 b.term = b.term := by
+    unfold stepExplodedFlagsTerm
+    rw [Fact.resolveAlias_of_noAliases hEnd, termMapVars_id]
+    cases lm with
+    | traced => rfl
+    | erased =>
+        cases ht : b.term with
+        | condBr _ _ _ _ _ => simp [ht] at hNo
+        | _ => rfl
+  simp only [runL2PassBlock, rewriteBlockWithFacts, hOps, hTerm]
+
+/-- Fast syntactic filter: whether `op` can possibly trigger `stepPartialReg`. -/
+@[expose] def opCanTriggerPartialReg : Op → Bool
+  | .pure (.trunc _ _) _
+  | .pure (.zext _ _) _
+  | .pure (.sext _ _) _
+  | .pure (.insertBits _ _ _) _
+  | .pure (.bin .and _) _ => true
+  | _ => false
+
+/-- Fast syntactic filter: whether `b` can possibly be rewritten by `partialRegInsertFold`. -/
+@[expose] def blockCanTriggerPartialReg (b : V4Block) : Bool :=
+  b.ops.any opCanTriggerPartialReg
+
+private theorem rewriteOpsWithFacts_partialReg_noop (ops : List Op) (st : List Fact)
+    (hNoAlias : Fact.NoAliases st) (hNone : ops.any opCanTriggerPartialReg = false) :
+    (rewriteOpsWithFacts stepPartialReg st ops).1 = ops ∧
+    Fact.NoAliases (rewriteOpsWithFacts stepPartialReg st ops).2 := by
+  induction ops generalizing st with
+  | nil => exact ⟨rfl, hNoAlias⟩
+  | cons op rest ih =>
+      simp only [List.any_cons, Bool.or_eq_false_iff] at hNone
+      have hRes : Fact.resolveAlias st = id := Fact.resolveAlias_of_noAliases hNoAlias
+      have hStep : stepPartialReg st op = (op, Fact.stepOp st op) := by
+        unfold stepPartialReg
+        rw [hRes, opMapVars_id]
+        cases op with
+        | pure pop args =>
+            cases pop with
+            | trunc _ _ | zext _ _ | sext _ _ | insertBits _ _ _ =>
+                simp [opCanTriggerPartialReg] at hNone
+            | bin bop _ =>
+                cases bop with
+                | and => simp [opCanTriggerPartialReg] at hNone
+                | _ => rfl
+            | _ => rfl
+        | _ => rfl
+      simp only [rewriteOpsWithFacts, hStep]
+      have ⟨hTail, hEnd⟩ := ih (Fact.stepOp st op) (Fact.stepOp_noAliases hNoAlias op) hNone.2
+      exact ⟨congrArg (op :: ·) hTail, hEnd⟩
+
+/-- Structural no-op shortcut for `partialRegInsertFold` (zero `Fact` table evaluation). -/
+theorem runL2PassBlock_partialReg_noop (lm : LeakModel) (hints : L2Hints) (b : V4Block)
+    (hNo : blockCanTriggerPartialReg b = false) :
+    runL2PassBlock lm hints .partialRegInsertFold b = b := by
+  have ⟨hOps, hEnd⟩ := rewriteOpsWithFacts_partialReg_noop b.ops [] Fact.noAliases_nil hNo
+  simp only [runL2PassBlock, rewriteBlockWithFacts, hOps, Fact.resolveAlias_of_noAliases hEnd, termMapVars_id]
 
 /-- Linear-time equality wrapper for `runL2PassBlock lm hints .deadCodeElim`. -/
 theorem runL2PassBlock_dce_eq (lm : LeakModel) (hints : L2Hints) {b b' : V4Block}

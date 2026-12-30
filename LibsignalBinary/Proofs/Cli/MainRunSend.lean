@@ -22,6 +22,7 @@ import LibsignalBinary.Proofs.Cli.MainRunReloc3
 import LibsignalBinary.Proofs.Cli.ParseConcat2
 import LibsignalBinary.Proofs.Cli.StoresDropRec
 import LibsignalBinary.Proofs.Cli.StoresDrop1
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `libsignal_cli::run` `Call::Send` Arm (`Cli.MainRunSend`)
@@ -38,6 +39,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Cli.MainRunSend
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (

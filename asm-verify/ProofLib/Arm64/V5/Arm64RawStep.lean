@@ -1713,15 +1713,16 @@ end Neon16BSteppers
 
 /-! ## 7. Memory Barriers (`DMB` / `DSB` / `ISB` / `CLREX`) -/
 
-/-- AArch64 data/exclusive barriers (`DMB`, `CLREX`, decoded as `Arm64.Instr.barrier crm op2` with
-    `op2 ≠ 4#3` and `op2 ≠ 6#3`) are sequential no-ops advancing PC by 4 without modifying
-    registers, memory, or I-cache state. -/
+/-- AArch64 data/non-CLREX barriers (`DMB`, decoded as `Arm64.Instr.barrier crm op2` with
+    `op2 ≠ 2#3`, `op2 ≠ 4#3`, and `op2 ≠ 6#3`) are sequential no-ops advancing PC by 4 without
+    modifying registers, exclusive monitor, memory, or I-cache state. -/
 theorem execInstPure_dmb_barrier (crm : BitVec 4) (op2 : BitVec 3) (s : _root_.Arm64.State)
-    (hnotDsb : op2 ≠ 4#3) (hnotIsb : op2 ≠ 6#3) :
+    (hnotClrex : op2 ≠ 2#3) (hnotDsb : op2 ≠ 4#3) (hnotIsb : op2 ≠ 6#3) :
     _root_.Arm64.execInstPure (.barrier crm op2) s = s.advancePC := by
-  change (if op2 == 4#3 && (crm == 0xb#4 || crm == 0x3#4 || crm == 0xf#4) then
+  change (if op2 == 2#3 then s.clearExclMon.advancePC
+    else if op2 == 4#3 && (crm == 0xb#4 || crm == 0x3#4 || crm == 0xf#4) then
     s.dsbIcache.advancePC else if op2 == 6#3 then s.isbIcache.advancePC else s.advancePC) = s.advancePC
-  simp [hnotDsb, hnotIsb]
+  simp [hnotClrex, hnotDsb, hnotIsb]
 
 /-- Specialization of `execInstPure_dmb_barrier` for `DMB <option>` (`dmb ish`, `dmb ishst`,
     `dmb sy`, etc., encoded as `Arm64.Instr.barrier crm 5#3`). -/

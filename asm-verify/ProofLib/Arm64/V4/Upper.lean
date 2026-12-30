@@ -14,7 +14,6 @@ public import ProofLib.Arm64.V4.Arm64AtomBridge
 public import ProofLib.Arm64.V4.Arm64ErasedBridges
 public import ProofLib.Arm64.V4.Arm64ShallowBridges
 public import ProofLib.Arm64.V4.Arm64CtBridge
-public import ProofLib.Arm64.V4.Arm64AllocBridge
 
 /-!
 # AArch64 ProofLib V4 Upper-Layer Umbrella (`ProofLib.Arm64.V4.Upper`)
@@ -45,8 +44,4 @@ public import ProofLib.Arm64.V4.Arm64AllocBridge
     `ProofLib.V4.Shallow.CtCallSummary`, and `PublicLayout` to `ProofLib.Effects`
     (`FnSpecEffAt`, `CtFnSpecAt`, `AsmCore.ctTraceEquiv`, `ditOwn .discarded true`,
     and `ElfRunsTo` `memCredits` / `memAccessBytes` bounds).
-  - `ProofLib.Arm64.V4.Arm64AllocBridge`: bridges `AllocModel` (`.oomAllowed`, `.monotonic B`,
-    `.reclaiming B`), `AllocCallSummary`, and `Arm64AllocBackend` (`SepNoTpidr` `Heap`/`Block`,
-    `V4CallSpec.ofAllocCallSummaryAt`, `Arm64AllocLeafProof`) to `FnSpecAt` and whole-binary
-    `ElfRunsTo` adequacy (`elfRunsTo_oomAllowed_of_alloc`, `elfRunsTo_bounded_of_alloc`).
 -/

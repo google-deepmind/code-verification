@@ -107,6 +107,27 @@ def execRwvCommon (step : SyscallHandler) (isRead : Bool) (abi : SyscallAbi) (ar
   let vec := args.a1
   let nrSegs := (args.a2.truncate 32).toNat
   let vaLim := abi.userVaLimit.toNat
+  -- `eventfd` rejects `count = 0` with `-EINVAL` in `read`/`write`, whereas `vfs_readv`/`vfs_writev`
+  -- (`fs/read_write.c:1007-1056`) return `0` when total iovec length is `0` and support vectored I/O
+  -- otherwise (`[INTENTIONAL_SCOPE]`: fail closed on non-zero `readv`/`writev` on `eventfd`).
+  let isEventfd := match os.fs.lookupFd (args.a0.truncate 32) with
+    | .ok (_, desc) => match desc.kind with | .eventfd _ => true | _ => false
+    | _ => false
+  if isEventfd then
+    if nrSegs > UIO_MAXIOV then SyscallResult.retVal mem os (-EINVAL)
+    else if nrSegs = 0 then SyscallResult.retVal mem os 0#64
+    else if vec.toNat + 16 * nrSegs > vaLim then SyscallResult.retVal mem os EFAULT_RET
+    else
+      match readIovecs mem os vec nrSegs with
+      | .error r => r
+      | .ok segs =>
+        let total := (segs.map fun p => p.2.toNat).sum
+        if total > MAX_RW_COUNT then SyscallResult.trap mem os "iovec total exceeds MAX_RW_COUNT"
+        else if segs.any (fun p => p.1.toNat + p.2.toNat > vaLim) then
+          SyscallResult.retVal mem os EFAULT_RET
+        else if total == 0 then SyscallResult.retVal mem os 0#64
+        else SyscallResult.trap mem os "unmodeled readv/writev on eventfd"
+  else
   let probe := step abi { args with a1 := 0#64, a2 := 0#64 } mem os
   match probe.status with
   | .Running =>

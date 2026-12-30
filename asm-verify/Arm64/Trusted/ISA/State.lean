@@ -10,8 +10,10 @@ limitations under the License.
 module
 
 public import AsmCore.ExecStatus
+public import AsmCore.Pure.CacheLine
 public import Arm64.Trusted.ISA.Syntax
 public import Arm64.Trusted.ISA.Memory
+public import Arm64.Trusted.ISA.CpuProfile
 public import Arm64.Trusted.ISA.SveState
 
 /-!
@@ -88,11 +90,19 @@ def write (vf : VRegFile) (idx : BitVec 5) (val : BitVec 128) : VRegFile :=
 
 end VRegFile
 
-export AsmCore (ExecStatus)
+export AsmCore (ExecStatus CacheLineSize)
 
 namespace ExecStatus
 export AsmCore.ExecStatus (Running Halted Exited Signaled Panicked OutOfMemory Exception)
 end ExecStatus
+
+/-- Local exclusive reservation monitor set by `LDXR*`/`LDXP*` and cleared by `STXR*`/`STXP*`,
+    `CLREX`, `SVC #0`, same-thread memory stores, or (in multi-threaded execution) another thread's
+    write to the reserved range. -/
+structure ExclMonitor where
+  addr : BitVec 64
+  size : Nat
+  deriving DecidableEq, Repr
 
 /-- Modeled `FPSR` mask (`0x0800009f`): cumulative IEEE 754 exception flags
     `IOC` (bit 0), `DZC` (bit 1), `OFC` (bit 2), `UFC` (bit 3), `IXC` (bit 4),
@@ -121,21 +131,54 @@ def fpsrIDC : BitVec 32 := 0x00000080#32
 /-- `FPSR.QC` (bit 27): Cumulative SIMD saturation flag. -/
 def fpsrQC : BitVec 32 := 0x08000000#32
 
-/-- Modeled `FPCR` writable control-bit mask (`0x07c89f00`): `AHP` (bit 26), `DN` (bit 25),
-    `FZ` (bit 24), `RMode` (bits `[23:22]`), `FZ16` (bit 19), `IDE` (bit 15), `IXE` (bit 12),
-    `UFE` (bit 11), `OFE` (bit 10), `DZE` (bit 9), and `IOE` (bit 8). Reserved `RES0` bits
-    (`[63:27]`, `[21:20]`, `[18:16]`, `[14:13]`, `[7:0]`) are RAZ/WI. -/
+/-- Baseline architecturally required `FPCR` control bits (`0x07c00000`): `AHP` (bit 26), `DN`
+    (bit 25), `FZ` (bit 24), and `RMode` (bits `[23:22]`). Always latched deterministically on
+    `MSR FPCR, Xt` on every ARMv8.0-A+ CPU. -/
+def fpcrArchMask : BitVec 32 := 0x07c00000#32
+
+/-- `FPCR.FZ16` bit (`0x00080000`, bit 19): half-precision flush-to-zero control bit. Latched when
+    `FEAT_FP16` (`CpuProfile.fp16 = true`) is implemented and `RES0` (RAZ/WI) when `fp16 = false`. -/
+def fpcrFz16Mask : BitVec 32 := 0x00080000#32
+
+/-- `FPCR` floating-point exception trap-enable bits (`0x00009f00`): `IDE` (bit 15), `IXE`
+    (bit 12), `UFE` (bit 11), `OFE` (bit 10), `DZE` (bit 9), and `IOE` (bit 8). Per ARM ASL
+    `FPCR`, each bit is `ImpDefBool` (either RAZ/WI when untrapped or R/W when FP trapping is
+    implemented). -/
+def fpcrTrapMask : BitVec 32 := 0x00009f00#32
+
+/-- Unmodeled `FPCR` extension control bits (`0x00002007`): `FEAT_AFP` (`FIZ` bit 0, `AH` bit 1,
+    `NEP` bit 2) and `FEAT_EBF16` (`EBF` bit 13). Writing any of these bits non-zero via
+    `MSR FPCR, Xt` fails closed rather than silently discarding them as RAZ/WI. -/
+def fpcrUnsupportedExtMask : BitVec 32 := 0x00002007#32
+
+/-- Maximum modeled `FPCR` writable control-bit mask
+    (`fpcrArchMask ||| fpcrFz16Mask ||| fpcrTrapMask = 0x07c89f00`):
+    `AHP` (bit 26), `DN` (bit 25), `FZ` (bit 24), `RMode` (bits `[23:22]`), `FZ16` (bit 19,
+    gated on `FEAT_FP16`), `IDE` (bit 15), `IXE` (bit 12), `UFE` (bit 11), `OFE` (bit 10), `DZE`
+    (bit 9), and `IOE` (bit 8). Reserved `RES0` bits (`[63:27]`, `[21:20]`, `[18:16]`, `[14]`,
+    `[7:3]`) are RAZ/WI. -/
 def fpcrMask : BitVec 32 := 0x07c89f00#32
 
 /-- `FPCR.RMode` mask (`bits [23:22]`): rounding-mode control field (`00=RN`, `01=RP`, `10=RM`,
     `11=RZ`). -/
 def fpcrRModeMask : BitVec 32 := 0x00c00000#32
 
-/-- Modeled `CTR_EL0` value (`0x8444c004`): `RES1 = 1` (bit 31), `DIC = 0` (I-cache invalidation
-    required), `IDC = 0` (D-cache clean to PoU required), `CWG = 4` (64-byte granule), `ERG = 4`
-    (64-byte granule), `DminLine = 4` (64-byte D-cache line, matching `DCZID_EL0.BS = 4`),
-    `L1Ip = 3` (PIPT), and `IminLine = 4` (64-byte I-cache line). -/
-def ctrEl0Val : BitVec 64 := 0x8444c004#64
+/-- Modeled `DCZID_EL0` value for `DC ZVA` block granule `g`: `DZP = 0` (`DC ZVA` permitted),
+    `BS = g.log2Words` (`4` for 64 bytes, `5` for 128 bytes). -/
+def dczidVal (g : CacheLineSize) : BitVec 64 :=
+  BitVec.ofNat 64 g.log2Words
+
+/-- Modeled `CTR_EL0` value for minimum cache-line granule `c`: `RES1 = 1` (bit 31), `DIC = 0`
+    (I-cache invalidation required), `IDC = 0` (D-cache clean to PoU required), `CWG = ERG =
+    DminLine = IminLine = c.log2Words` (`4` for 64 bytes, `5` for 128 bytes), and `L1Ip = 3`
+    (PIPT). -/
+def ctrEl0ValOf (c : CacheLineSize) : BitVec 64 :=
+  match c with
+  | .b64  => 0x8444c004#64
+  | .b128 => 0x8555c005#64
+
+/-- Default 64-byte `CTR_EL0` value (`ctrEl0ValOf .b64 = 0x8444c004`). -/
+def ctrEl0Val : BitVec 64 := ctrEl0ValOf .b64
 
 /-- Per-byte AArch64 instruction-cache coherency stage (ARMv8-A §B2.4.4).
     Static ELF `.text` and initial states default to `.synced`. One-way W^X freezing
@@ -221,13 +264,19 @@ structure CpuState (OsExt : Type := Unit) (VmExt : Type := Unit) where
   dit       : Bool := false
   /-- Remaining schedule of spurious store-exclusive (`STXR*`/`STLXR*`/`STXP`/`STLXP`) failures.
       Every execution has finitely many spurious failures, adversarially placed: each
-      non-faulting store-exclusive consumes the head (`headD false`), failing (`Ws := 1`,
-      memory unchanged) on `true` and succeeding (`Ws := 0`, performing the store) on `false`
-      or once `exclFails` is empty. -/
-  exclFails : List Bool := []
-  /-- ARMv9 SVE / SVE2 architectural state (`vlLen`, upper `Z0..Z31`, `P0..P15`, `FFR`).
-      Defaults to 128-bit zeroed SVE state (`SveState.empty`). -/
-  sve       : SveState := SveState.empty
+      non-faulting store-exclusive with a matching active `exclMon` consumes the head
+      (`headD false`), failing (`Ws := 1`, memory unchanged) on `true` and succeeding (`Ws := 0`,
+      performing the store) on `false` or once `exclFails` is empty. -/
+  exclFails  : List Bool := []
+  /-- Local exclusive reservation monitor set by `LDXR*`/`LDXP*` and cleared by `STXR*`/`STXP*`,
+      `CLREX`, `SVC #0`, and same-thread stores. -/
+  exclMon    : Option ExclMonitor := none
+  /-- Fixed-before-execution architectural CPU hardware profile (cache/ZVA granules, `FPCR`
+      `ImpDefBool` trap-enable support, optional ISA feature flags, and SVE vector length). -/
+  cpu        : CpuProfile := CpuProfile.baseline
+  /-- ARMv9 SVE / SVE2 architectural state (`vlLen`, upper `Z0..Z31`, `P0..P15`, `FFR`,
+      `pendingMovprfx`). Defaults to 128-bit zeroed SVE state (`SveState.empty`). -/
+  sve        : SveState := SveState.empty
   /-- Per-byte AArch64 instruction-cache coherency state (`ICacheState`), defaulting to `.synced`
       for static ELF `.text` and pure ISA tests. -/
   icache    : BitVec 64 → ICacheState := fun _ => .synced
@@ -239,6 +288,14 @@ instance {OsExt VmExt : Type} [Inhabited OsExt] : Inhabited (CpuState OsExt VmEx
   ⟨{ os := default }⟩
 
 namespace CpuState
+
+/-- Hardware `DC ZVA` zero-block granule from `s.cpu`. -/
+@[inline] def zvaGranule {OsExt VmExt : Type} (s : CpuState OsExt VmExt) : CacheLineSize :=
+  s.cpu.zvaGranule
+
+/-- Hardware minimum cache-line granule from `s.cpu`. -/
+@[inline] def cacheLine {OsExt VmExt : Type} (s : CpuState OsExt VmExt) : CacheLineSize :=
+  s.cpu.cacheLine
 
 /-- Read a 128-bit SIMD/FP register (`V0..V31` / `Q0..Q31`). -/
 def readVReg128 {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (idx : BitVec 5) : BitVec 128 :=
@@ -393,9 +450,23 @@ def setFpcr {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (fpcr : BitVec 32) :
 def setDit {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (dit : Bool) : CpuState OsExt VmExt :=
   { s with dit := dit }
 
-/-- Update memory. -/
+/-- Update memory without modifying the local exclusive monitor. -/
 def setMem {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (m : Mem VmExt) : CpuState OsExt VmExt :=
   { s with mem := m }
+
+/-- Update memory for a user-space store instruction, clearing the local exclusive monitor per
+    ARM ARM B2.9.2. -/
+def storeMem {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (m : Mem VmExt) : CpuState OsExt VmExt :=
+  { s with mem := m, exclMon := none }
+
+/-- Set the local exclusive reservation monitor. -/
+def setExclMon {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (mon : Option ExclMonitor) :
+    CpuState OsExt VmExt :=
+  { s with exclMon := mon }
+
+/-- Clear the local exclusive reservation monitor. -/
+def clearExclMon {OsExt VmExt : Type} (s : CpuState OsExt VmExt) : CpuState OsExt VmExt :=
+  { s with exclMon := none }
 
 /-- Update execution status. -/
 def setStatus {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (st : ExecStatus) : CpuState OsExt VmExt :=
@@ -422,15 +493,17 @@ def dirtyIcacheRange {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (base : Bit
     (len : Nat) : CpuState OsExt VmExt :=
   { s with icache := fun a => if (a - base).toNat < len then .dirty else s.icache a }
 
-/-- Apply `DC CVAU` to the 64-byte cache line `[ea, ea + 64)`. -/
+/-- Apply `DC CVAU` to the `s.cacheLine.bytes`-byte cache line `[ea, ea + s.cacheLine.bytes)`. -/
 def dcCvauLine {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (ea : BitVec 64) :
     CpuState OsExt VmExt :=
-  { s with icache := fun a => if (a - ea).toNat < 64 then (s.icache a).onDcCvau else s.icache a }
+  let n := s.cacheLine.bytes
+  { s with icache := fun a => if (a - ea).toNat < n then (s.icache a).onDcCvau else s.icache a }
 
-/-- Apply `IC IVAU` to the 64-byte cache line `[ea, ea + 64)`. -/
+/-- Apply `IC IVAU` to the `s.cacheLine.bytes`-byte cache line `[ea, ea + s.cacheLine.bytes)`. -/
 def icIvauLine {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (ea : BitVec 64) :
     CpuState OsExt VmExt :=
-  { s with icache := fun a => if (a - ea).toNat < 64 then (s.icache a).onIcIvau else s.icache a }
+  let n := s.cacheLine.bytes
+  { s with icache := fun a => if (a - ea).toNat < n then (s.icache a).onIcIvau else s.icache a }
 
 /-- Apply `DSB ISH`/`OSH`/`SY` globally to `s.icache`. -/
 def dsbIcache {OsExt VmExt : Type} (s : CpuState OsExt VmExt) : CpuState OsExt VmExt :=

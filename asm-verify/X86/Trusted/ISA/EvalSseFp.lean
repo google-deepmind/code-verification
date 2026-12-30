@@ -120,6 +120,9 @@ def computeFpLane128 (op : SseFpLaneOp) (a b : BitVec 128) : BitVec 128 :=
 def evalSsePackedFp {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (op : SsePackedFpOp)
     (w : SsePackedFpWidth) (dst : XmmReg) (src : XmmRm) (insnLen : Nat)
     (s : CpuState OsExt VmExt) : EvalResult OsExt VmExt :=
+  if !mxcsrModeSupported s.mxcsr then
+    EvalResult.fault s "unmodeled MXCSR mode (FTZ/DAZ/unmasked FP)"
+  else
   let rm := FpRoundMode.ofMxcsr s.mxcsr
   let nextRip := s.rip + BitVec.ofNat 64 insnLen
   match readXmmRm128 s src insnLen true with
@@ -136,6 +139,9 @@ def evalSsePackedFp {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (op : SsePackedF
 def evalSsePackedFpCmp {OsExt VmExt : Type} [AsmCore.VmMeta VmExt]
     (w : SsePackedFpWidth) (dst : XmmReg) (src : XmmRm) (imm : BitVec 8)
     (insnLen : Nat) (s : CpuState OsExt VmExt) : EvalResult OsExt VmExt :=
+  if !mxcsrModeSupported s.mxcsr then
+    EvalResult.fault s "unmodeled MXCSR mode (FTZ/DAZ/unmasked FP)"
+  else
   let nextRip := s.rip + BitVec.ofNat 64 insnLen
   match readXmmRm128 s src insnLen true with
   | .error msg => EvalResult.fault s msg
@@ -151,6 +157,9 @@ def evalSsePackedFpCmp {OsExt VmExt : Type} [AsmCore.VmMeta VmExt]
 def evalSseCvt {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (op : SseCvtOp)
     (dst : XmmReg) (src : XmmRm) (insnLen : Nat) (s : CpuState OsExt VmExt) :
     EvalResult OsExt VmExt :=
+  if !mxcsrModeSupported s.mxcsr then
+    EvalResult.fault s "unmodeled MXCSR mode (FTZ/DAZ/unmasked FP)"
+  else
   let rm := FpRoundMode.ofMxcsr s.mxcsr
   let nextRip := s.rip + BitVec.ofNat 64 insnLen
   match op with
@@ -215,6 +224,8 @@ def evalSseRound {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (kind : SseRoundKin
     (s : CpuState OsExt VmExt) : EvalResult OsExt VmExt :=
   if !s.cpu.sse4_1 then
     EvalResult.fault s "#UD: round* requires SSE4.1"
+  else if !mxcsrModeSupported s.mxcsr then
+    EvalResult.fault s "unmodeled MXCSR mode (FTZ/DAZ/unmasked FP)"
   else
     let (rm, suppressPE) := roundImmControl s.mxcsr imm
     let nextRip := s.rip + BitVec.ofNat 64 insnLen

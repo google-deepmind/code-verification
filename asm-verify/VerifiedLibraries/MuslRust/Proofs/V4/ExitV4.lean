@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Arm64AtomBridge
+public import ProofLib.Arm64.V5.Arm64Bridge
 public import VerifiedLibraries.MuslRust.Generated.ExitV4
 public import VerifiedLibraries.MuslRust.Generated.MuslRustAtoms
 public import VerifiedLibraries.MuslRust.Proofs.V4.CcTable
@@ -18,11 +18,9 @@ import ProofLib.Arm64.V4.Arm64RulesAlu
 import ProofLib.Arm64.V4.Arm64RulesCtrl
 import ProofLib.Arm64.V4.Arm64RulesMem
 import ProofLib.Arm64.V4.Arm64RulesMemExt
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Effects.Hoare
-import ProofLib.Arm64.IPM
-import VerifiedLibraries.MuslRust.Proofs.V4.ShallowHelpers
+import VerifiedLibraries.MuslRust.Proofs.V4.V5Helpers
 
 /-!
 # ProofLib V4 Cert 1 + Cert 2 Lowering for `exit` (`exit_exitAtom`)
@@ -40,8 +38,8 @@ set_option autoImplicit false
 namespace VerifiedLibraries.MuslRust.V4
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2 AtomSep.Effects
-open ProofLib.V4 ProofLib.V4.L1 ProofLib.V4.L2 ProofLib.V4.Shallow ProofLib.V4.Tactics
-open ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.V4.L1 ProofLib.V4.L2 ProofLib.Core.V5
+open ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Arm64.V5
 open VerifiedLibraries.MuslRust
 
 /-! ## 1. Shared Private Helpers -/
@@ -376,8 +374,8 @@ theorem exit_exit_prologue_reaches_v4 {onExit : ProcessOutcome → Prop}
   let k1 : List Val → SepProp := fun env1 => ⌜env1 = .int .w64 (rb.sp + intToBv64 (-32)) :: env0⌝
   have hWp1 : emp ⊢ wpOps arm64V4Arch .erased envCtx0 cfg0 fs0.ab (fun out _ => onExit out) ops1 env0 k1 := by
     dsimp only [ops1, k1]
-    wp_erased_pure
-    dsimp only [wpOps, fs0]
+    prog_steps
+    dsimp only [fs0]
     exact pure_intro rfl
   have hStep1 := checkArm64MemExtInsn_sound .erased ctxEff cc1_0 (some (-32)) (base + 4#64)
     insn1 st1 st2 ops1 hChk1 envCtx0 cfg0 fs0 (fun out _ => onExit out) env0 tr1 s1 k1
@@ -486,12 +484,10 @@ theorem exit_exit_prologue_reaches_v4 {onExit : ProcessOutcome → Prop}
     ⌜envGet env3 0 = .int .w64 (BitVec.zeroExtend 64 (rb.x0.truncate 32))⌝
   have hWp3 : emp ⊢ wpOps arm64V4Arch .erased envCtx0 cfg0 fs0.ab (fun out _ => onExit out) ops3 env2 k3 := by
     dsimp only [ops3, env2, env0, k3]
-    wp_erased_pure
-    simp only [wpOps, envGet, List.getD, List.getElem?_cons_zero, Option.getD_some,
-      BitVec.zero_or]
-    exact pure_intro trivial
+    prog_steps
+    exact pure_intro rfl
   have hStep3 := checkArm64AluInsn_sound .erased ctxEff cc1_0 (base + 12#64) insn3 st3 st4 ops3 hChk3
-    envCtx0 cfg0 fs0 (fun out _ => onExit out) env2 tr3 s3 k3
+    (hcpu := fun h => nomatch h) envCtx0 cfg0 fs0 (fun out _ => onExit out) env2 tr3 s3 k3
   have h1216 : (base + 12#64) + 4#64 = base + 0x10#64 := by bv_omega
   have hStep3Framed :
       (L1StepRel arm64L0Machine .erased cfg0 cc1_0 { fs0 with spOffset := st3.spOffset }
@@ -611,12 +607,10 @@ theorem exit_exit_mov_w0_w19_reaches_v4 {onExit : ProcessOutcome → Prop}
     ⌜envGet env1 0 = .int .w64 (BitVec.zeroExtend 64 (rb.x19.truncate 32))⌝
   have hWp : emp ⊢ wpOps arm64V4Arch .erased envCtx0 cfg0 fs0.ab (fun out _ => onExit out) ops env0 k := by
     dsimp only [ops, env0, k]
-    wp_erased_pure
-    simp only [wpOps, envGet, List.getD, List.getElem?_cons_zero, Option.getD_some,
-      BitVec.zero_or]
-    exact pure_intro trivial
+    prog_steps
+    exact pure_intro rfl
   have hStep := checkArm64AluInsn_sound .erased ctxEff cc0_0 (base + 0x1c#64) insn st0 st1 ops hChk
-    envCtx0 cfg0 fs0 (fun out _ => onExit out) env0 [] s0 k
+    (hcpu := fun h => nomatch h) envCtx0 cfg0 fs0 (fun out _ => onExit out) env0 [] s0 k
   have hEntryRel :
       (regsOwn rb ∗ tpidrOwn .discarded tp) ⊢
       L1StepRel arm64L0Machine .erased cfg0 cc0_0 { fs0 with spOffset := st0.spOffset }

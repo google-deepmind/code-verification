@@ -11,7 +11,6 @@ module
 
 public import LibsignalBinary.Specifications.SignalSession.PqDir
 public import LibsignalBinary.UntrustedSpecs.SignalSession.PqSessionDefs
-import all Init.Data.Repr
 import LibsignalBinary.Proofs.ProtoCodecRoundTrip
 import LibsignalBinary.Proofs.RecordCodecs.RoundTrip
 import LibsignalBinary.Proofs.SignalSession.SM.RecordInj.Fields
@@ -74,53 +73,9 @@ private theorem kyberKey_inj {a b : List.Vector (BitVec 8) 1568}
   simp only [kyberKey, List.cons.injEq, true_and] at h
   exact List.Vector.eq a b h
 
-private theorem digitChar_val (d : ℕ) (hd : d < 10) : d.digitChar.toNat - 48 = d := by
-  match d with
-  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 => decide
-  | d + 10 => omega
-
-private theorem toDigitsCore_append :
-    ∀ (fuel n : ℕ) (ds : List Char),
-      Nat.toDigitsCore 10 fuel n ds = Nat.toDigitsCore 10 fuel n [] ++ ds
-  | 0, _, ds => by simp [Nat.toDigitsCore]
-  | fuel + 1, n, ds => by
-    simp only [Nat.toDigitsCore]
-    split
-    · simp
-    · rw [toDigitsCore_append fuel (n / 10) (_ :: ds),
-          toDigitsCore_append fuel (n / 10) [_]]
-      simp
-
-private def parseDec : List Char → ℕ :=
-  List.foldl (fun acc c => 10 * acc + (c.toNat - 48)) 0
-
-private theorem parseDec_toDigitsCore :
-    ∀ (fuel n : ℕ), n < fuel → parseDec (Nat.toDigitsCore 10 fuel n []) = n
-  | 0, _, h => absurd h (Nat.not_lt_zero _)
-  | fuel + 1, n, h => by
-    unfold parseDec
-    simp only [Nat.toDigitsCore]
-    have hd : (n % 10).digitChar.toNat - 48 = n % 10 := digitChar_val (n % 10) (by omega)
-    split
-    · next hdiv =>
-      simp only [List.foldl_cons, List.foldl_nil, hd]
-      omega
-    · next hdiv =>
-      rw [toDigitsCore_append fuel (n / 10) [_], List.foldl_append, List.foldl_cons, List.foldl_nil]
-      have ih := parseDec_toDigitsCore fuel (n / 10) (by omega)
-      unfold parseDec at ih
-      rw [ih, hd]
-      omega
-
 private theorem toString_nat_inj {n m : ℕ} (h : toString n = toString m) : n = m := by
-  have hl : (toString n).toList = (toString m).toList := congrArg String.toList h
-  rw [Nat.toString_eq_ofList_toDigits, Nat.toString_eq_ofList_toDigits,
-      String.toList_ofList, String.toList_ofList] at hl
-  have hp := congrArg parseDec hl
-  unfold Nat.toDigits at hp
-  rw [parseDec_toDigitsCore (n + 1) n (Nat.lt_succ_self n),
-      parseDec_toDigitsCore (m + 1) m (Nat.lt_succ_self m)] at hp
-  exact hp
+  have hl := congrArg (fun s => Nat.ofDigitChars 10 s.toList 0) h
+  simpa [Nat.toString_eq_ofList_toDigits] using hl
 
 private theorem bv32_toString_inj {a b : BitVec 32} (h : toString a.toNat = toString b.toNat) :
     a = b :=

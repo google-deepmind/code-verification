@@ -11,6 +11,7 @@ module
 
 public import X86.Trusted.Process
 public import ProofLib.X86.Core.Regs
+public import ProofLib.X86.Process.MtSingleBridge
 public import ProofLib.Core.Dfrac
 public import ProofLib.Core.SyscallDefsCore
 public import ProofLib.Core.GroundDefs
@@ -471,6 +472,17 @@ def fsBaseOwnAt (q : Dfrac) (base : BitVec 64) : SepProp :=
 abbrev fsBaseOwn (base : BitVec 64) : SepProp := fsBaseOwnAt .full base
 /-- Exclusive ownership of the `GS` segment base (`gsBase`). -/
 def gsBaseOwn (base : BitVec 64) : SepProp := ownFragSep (X86.World.fragGsBase base)
+/-- Persistent ownership of the architectural CPU feature profile (`s.cpu`). -/
+def cpuOwn (c : CpuProfile) : SepProp := ownFragSep (X86.World.fragCpu c)
+/-- Persistent ownership of the MXCSR control and reserved bits (`s.mxcsr &&& 0xFFFFFFC0#32`). -/
+def mxcsrCtrlOwn (ctrl : BitVec 32) : SepProp := ownFragSep (X86.World.fragMxcsrCtrl ctrl)
+/-- True iff `inst` is `LDMXCSR`, the only instruction that modifies MXCSR control/reserved bits. -/
+@[expose] def isLdmxcsr : Instr → Bool
+  | .ldmxcsr _ => true
+  | _ => false
+private theorem isLdmxcsr_eq_model (inst : Instr) :
+    isLdmxcsr inst = X86.Model.isLdmxcsr inst := by
+  cases inst <;> rfl
 /-- Byte-slice data memory ownership `[addr, addr + bs.length)` with discardable fraction `q`. -/
 def ptsTo (addr : BitVec 64) (q : Dfrac) (bs : List (BitVec 8)) : SepProp :=
   ownFragSep (X86.World.fragPtsTo addr (dfracToIris q) bs)
@@ -507,6 +519,12 @@ def ptsToLazyFree (addr : BitVec 64) (len : Nat) : SepProp :=
 /-- Persistent witness that `[addr, addr + len)` is anonymous (private, non-file-backed) memory. -/
 def anonRange (addr : BitVec 64) (len : Nat) : SepProp :=
   ownFragSep (X86.World.ofLinux (AtomSep.LinuxMemFrag.fragAnonRange addr len))
+/-- Exclusive VMA-unmap authority for 4 KiB virtual page `p` (`[p * 4096, p * 4096 + 4096)`). -/
+def mappedPageTok (p : Nat) : SepProp :=
+  ownFragSep (X86.World.ofLinux (AtomSep.LinuxMemFrag.fragMappedPageTok p))
+/-- Exclusive VMA-unmap authority for contiguous 4 KiB virtual pages `[basePage, basePage + count)`. -/
+def mappedPageRange (basePage count : Nat) : SepProp :=
+  ownFragSep (X86.World.ofLinux (AtomSep.LinuxMemFrag.fragMappedPageRange basePage count))
 /-- Exclusive ownership of the unmapped brk headroom window `[lo, hi)`. -/
 def brkUnmapped (lo hi : Nat) : SepProp :=
   ownFragSep (X86.World.ofLinux (AtomSep.LinuxMemFrag.fragBrkUnmapped lo hi))
@@ -554,6 +572,9 @@ abbrev sigStateOwn (acts : BitVec 32 → AsmCore.SigAction) (sas : AsmCore.SigAl
 @[simp] private theorem fsBaseOwn_toU (v : BitVec 64) : (fsBaseOwn v).toU = X86.World.ownFrag (X86.World.fragFsBase v) := by
   simpa only [fsBaseOwn, dfracToIris_full] using fsBaseOwnAt_toU .full v
 @[simp] private theorem gsBaseOwn_toU (v : BitVec 64) : (gsBaseOwn v).toU = X86.World.ownFrag (X86.World.fragGsBase v) := ownFragSep_toU _
+@[simp] private theorem cpuOwn_toU (c : CpuProfile) : (cpuOwn c).toU = X86.World.ownFrag (X86.World.fragCpu c) := ownFragSep_toU _
+@[simp] private theorem mxcsrCtrlOwn_toU (ctrl : BitVec 32) :
+    (mxcsrCtrlOwn ctrl).toU = X86.World.ownFrag (X86.World.fragMxcsrCtrl ctrl) := ownFragSep_toU _
 @[simp] private theorem ptsTo_toU (a : BitVec 64) (q : Dfrac) (bs : List (BitVec 8)) :
     (ptsTo a q bs).toU = X86.World.ownFrag (X86.World.fragPtsTo a (dfracToIris q) bs) := ownFragSep_toU _
 @[simp] private theorem ptsToUninit_toU (a : BitVec 64) (n : Nat) :
@@ -587,6 +608,14 @@ abbrev sigStateOwn (acts : BitVec 32 → AsmCore.SigAction) (sas : AsmCore.SigAl
 @[simp] private theorem anonRange_toU (addr : BitVec 64) (len : Nat) :
     (anonRange addr len).toU =
       X86.World.ownFrag (X86.World.ofLinux (AtomSep.LinuxMemFrag.fragAnonRange addr len)) :=
+  ownFragSep_toU _
+@[simp] private theorem mappedPageTok_toU (p : Nat) :
+    (mappedPageTok p).toU =
+      X86.World.ownFrag (X86.World.ofLinux (AtomSep.LinuxMemFrag.fragMappedPageTok p)) :=
+  ownFragSep_toU _
+@[simp] private theorem mappedPageRange_toU (basePage count : Nat) :
+    (mappedPageRange basePage count).toU =
+      X86.World.ownFrag (X86.World.ofLinux (AtomSep.LinuxMemFrag.fragMappedPageRange basePage count)) :=
   ownFragSep_toU _
 @[simp] private theorem brkUnmapped_toU (lo hi : Nat) :
     (brkUnmapped lo hi).toU =
@@ -657,6 +686,16 @@ instance sepPersistent_ptsTo_discarded (addr : BitVec 64) (bs : List (BitVec 8))
 instance sepPersistent_fsBaseOwnAt_discarded (base : BitVec 64) :
     SepPersistent (fsBaseOwnAt .discarded base) :=
   sepPersistent_of_coreId (f := X86.World.fragFsBaseAt .discard base)
+instance sepPersistent_cpuOwn (c : CpuProfile) :
+    SepPersistent (cpuOwn c) :=
+  sepPersistent_of_coreId (f := X86.World.fragCpu c)
+theorem cpuOwn_agree (c1 c2 : CpuProfile) : (cpuOwn c1 ∗ cpuOwn c2) ⊢ ⌜c1 = c2⌝ := by
+  unseal_sep; rw [cpuOwn_toU, cpuOwn_toU]; exact X86.World.own_cpu_agree
+instance sepPersistent_mxcsrCtrlOwn (ctrl : BitVec 32) :
+    SepPersistent (mxcsrCtrlOwn ctrl) :=
+  sepPersistent_of_coreId (f := X86.World.fragMxcsrCtrl ctrl)
+theorem mxcsrCtrlOwn_agree (c1 c2 : BitVec 32) : (mxcsrCtrlOwn c1 ∗ mxcsrCtrlOwn c2) ⊢ ⌜c1 = c2⌝ := by
+  unseal_sep; rw [mxcsrCtrlOwn_toU, mxcsrCtrlOwn_toU]; exact X86.World.own_mxcsrCtrl_agree
 instance sepPersistent_fsOwn_discarded (entries : AsmCore.FsPath → Option AsmCore.FsEntry) :
     SepPersistent (fsOwn .discarded entries) :=
   sepPersistent_of_coreId (f := X86.World.fragFsEntries .discard entries)
@@ -805,9 +844,9 @@ local macro "unseal_frag" : tactic =>
   `(tactic| simp +zetaDelta only [Entails_unseal, emp_toU, pure_toU, sepConj_toU, sepImp_toU,
     sepAnd_toU, sepOr_toU, sepExists_toU, sepForall_toU, pers_toU, bupd_toU, SepProp.toU_ofU,
     dfracToIris_full, dfracToIris_discarded, ownFragSep_toU, regsOwn_toU, fsBaseOwnAt_toU, fsBaseOwn_toU,
-    gsBaseOwn_toU, ptsTo_toU, ptsToUninit_toU, codeAt_toU,
+    gsBaseOwn_toU, cpuOwn_toU, mxcsrCtrlOwn_toU, ptsTo_toU, ptsToUninit_toU, codeAt_toU,
     stdinOwn_toU, stdoutOwn_toU, stderrOwn_toU, fsOwn_toU, brkOwn_toU, fdOwn_toU,
-    protNoneRange_toU, ptsToLazyFree_toU, anonRange_toU, brkUnmapped_toU, physMemOwn_toU,
+    protNoneRange_toU, ptsToLazyFree_toU, anonRange_toU, mappedPageTok_toU, mappedPageRange_toU, brkUnmapped_toU, physMemOwn_toU,
     vaSlotsAt_toU, vmaTokenAt_toU, fdCredit_toU, sigActionsOwn_toU, sigAltStackOwn_toU,
     sigMaskOwn_toU, sigPendingOwn_toU] at *)
 theorem fsBaseOwnAt_frac_add (q1 q2 : Qp) (base : BitVec 64) :
@@ -998,6 +1037,47 @@ theorem anonRange_add {addr : BitVec 64} {m n : Nat} (h : m + n ≤ 2 ^ 64) :
           · exact h2 h'
         simp only [h1, h12, h2, ↓reduceIte]; rfl
   unfold anonRange; rw [hfrag, X86.World.ofLinux_op, ownFragSep_op]
+theorem mappedPageTok_excl (p : Nat) :
+    (mappedPageTok p ∗ mappedPageTok p) ⊢ ⌜False⌝ := by
+  unseal_frag; exact X86.World.own_mappedPageTok_excl p
+@[simp] theorem mappedPageRange_zero (basePage : Nat) :
+    mappedPageRange basePage 0 = emp := by
+  unfold mappedPageRange
+  rw [AtomSep.LinuxMemFrag.fragMappedPageRange_zero, X86.World.ofLinux_unit, ownFragSep_unit]
+theorem mappedPageRange_one (basePage : Nat) :
+    mappedPageRange basePage 1 = mappedPageTok basePage := by
+  unfold mappedPageRange mappedPageTok
+  rw [AtomSep.LinuxMemFrag.fragMappedPageRange_one]
+theorem mappedPageRange_add (basePage a b : Nat) :
+    mappedPageRange basePage (a + b) =
+      (mappedPageRange basePage a ∗ mappedPageRange (basePage + a) b) := by
+  unfold mappedPageRange
+  rw [AtomSep.LinuxMemFrag.fragMappedPageRange_add, X86.World.ofLinux_op, ownFragSep_op]
+theorem mappedPageRange_succ (basePage count : Nat) :
+    mappedPageRange basePage (count + 1) =
+      (mappedPageTok basePage ∗ mappedPageRange (basePage + 1) count) := by
+  rw [Nat.add_comm count 1, mappedPageRange_add, mappedPageRange_one]
+theorem mappedPageRange_split_bytes {addr : BitVec 64} {n1 n2 : Nat}
+    (haddr : addr.toNat % AsmCore.PAGE_SIZE = 0)
+    (hn1 : n1 % AsmCore.PAGE_SIZE = 0)
+    (hn2 : n2 % AsmCore.PAGE_SIZE = 0)
+    (hnowrap : addr.toNat + n1 < 2 ^ 64) :
+    mappedPageRange (addr.toNat / AsmCore.PAGE_SIZE) ((n1 + n2) / AsmCore.PAGE_SIZE) =
+      (mappedPageRange (addr.toNat / AsmCore.PAGE_SIZE) (n1 / AsmCore.PAGE_SIZE) ∗
+       mappedPageRange ((addr + BitVec.ofNat 64 n1).toNat / AsmCore.PAGE_SIZE)
+         (n2 / AsmCore.PAGE_SIZE)) := by
+  have hpg : AsmCore.PAGE_SIZE = 4096 := rfl
+  have hdiv_add : (n1 + n2) / AsmCore.PAGE_SIZE =
+      n1 / AsmCore.PAGE_SIZE + n2 / AsmCore.PAGE_SIZE := by
+    rw [hpg] at hn1 hn2 ⊢; omega
+  have haddr_add : (addr + BitVec.ofNat 64 n1).toNat / AsmCore.PAGE_SIZE =
+      addr.toNat / AsmCore.PAGE_SIZE + n1 / AsmCore.PAGE_SIZE := by
+    have htoNat : (addr + BitVec.ofNat 64 n1).toNat = addr.toNat + n1 := by
+      rw [BitVec.toNat_add, BitVec.toNat_ofNat,
+        Nat.mod_eq_of_lt (show n1 < 2 ^ 64 by omega),
+        Nat.mod_eq_of_lt hnowrap]
+    rw [htoNat]; rw [hpg] at haddr hn1 ⊢; omega
+  rw [hdiv_add, haddr_add, mappedPageRange_add]
 @[simp] theorem physMemOwn_zero : physMemOwn 0 = emp := by
   have h0 : AtomSep.LinuxMemFrag.fragPhysMem 0 = {} := rfl
   unfold physMemOwn; rw [h0, X86.World.ofLinux_unit, ownFragSep_unit]
@@ -1069,9 +1149,9 @@ local macro "unseal_exec" : tactic =>
   `(tactic| simp +zetaDelta only [Entails_unseal, emp_toU, pure_toU, sepConj_toU, sepImp_toU,
     sepAnd_toU, sepOr_toU, sepExists_toU, sepForall_toU, pers_toU, bupd_toU, SepProp.toU_ofU,
     dfracToIris_full, dfracToIris_discarded, ownFragSep_toU, regsOwn_toU, fsBaseOwnAt_toU, fsBaseOwn_toU,
-    gsBaseOwn_toU, ptsTo_toU, ptsToUninit_toU, codeAt_toU,
+    gsBaseOwn_toU, cpuOwn_toU, mxcsrCtrlOwn_toU, ptsTo_toU, ptsToUninit_toU, codeAt_toU,
     stdinOwn_toU, stdoutOwn_toU, stderrOwn_toU, fsOwn_toU, brkOwn_toU, fdOwn_toU,
-    protNoneRange_toU, ptsToLazyFree_toU, anonRange_toU, brkUnmapped_toU, physMemOwn_toU,
+    protNoneRange_toU, ptsToLazyFree_toU, anonRange_toU, mappedPageTok_toU, mappedPageRange_toU, brkUnmapped_toU, physMemOwn_toU,
     vaSlotsAt_toU, vmaTokenAt_toU, fdCredit_toU, sigActionsOwn_toU, sigAltStackOwn_toU,
     sigMaskOwn_toU, sigPendingOwn_toU,
     ExecAt_toU, Reaches_unseal] at *)
@@ -1097,8 +1177,8 @@ private theorem state_uninit_to_ptsTo_upd (s : X86.State) (addr : BitVec 64) (le
   intro bs
   have hbs_len : bs.length = len := List.length_ofFn
   refine X86.World.own_state_frag_update fun frame ⟨hva, hsig, hm⟩ => ?_
-  refine ⟨hva, hsig, hm.1, hm.2.1, hm.2.2.1, ?_, hm.2.2.2.2⟩
-  have hd := hm.2.2.2.1
+  refine ⟨hva, hsig, hm.1, hm.2.1, hm.2.2.1, hm.2.2.2.1, hm.2.2.2.2.1, ?_, hm.2.2.2.2.2.2⟩
+  have hd := hm.2.2.2.2.2.1
   intro a c hc
   have hlen : len ≤ 2 ^ 64 := Decidable.byContradiction fun hgt => by
     have hfu : (X86.World.fragPtsToUninit addr len).linux.dataMem 0#64 = some Iris.Csum.invalid := by
@@ -1161,20 +1241,40 @@ theorem materialize_uninit {cfg : RunCfg} {pc : BitVec 64} {P : SepProp}
     have hb := h bs hbs; unseal_exec; exact hb
   unseal_exec
   unfold X86.Model.ExecAtRaw
-  refine Iris.BI.forall_intro fun s => Iris.BI.wand_intro (Iris.BI.wand_intro ?_)
+  refine Iris.BI.forall_intro fun box => Iris.BI.forall_intro fun tr =>
+    Iris.BI.forall_intro fun trackEff => Iris.BI.forall_intro fun eff =>
+    Iris.BI.forall_intro fun memCap => Iris.BI.forall_intro fun horizon =>
+    Iris.BI.forall_intro fun synced => Iris.BI.forall_intro fun s =>
+    Iris.BI.wand_intro (Iris.BI.wand_intro ?_)
   let bs : List (BitVec 8) :=
     List.ofFn fun i : Fin len => s.mem.read8 (addr + BitVec.ofNat 64 i.val)
   have hbs_len : bs.length = len := List.length_ofFn
   have hupd := state_uninit_to_ptsTo_upd s addr len
+  let ST := X86.World.StopTraceEffInterp box.val tr trackEff eff memCap horizon synced
   have hstep : Iris.BI.BIBase.Entails
       (Iris.BI.BIBase.sep (Iris.BI.BIBase.sep
         (Iris.BI.BIBase.sep (X86.World.ownFrag (X86.World.fragPtsToUninit addr len)) P.toU)
-        (Iris.BI.BIBase.pure (s.status = .Running ∧ s.rip = pc))) (X86.World.StateInterp s))
+        (Iris.BI.BIBase.pure (s.status = .Running ∧ s.rip = pc)))
+        (Iris.BI.BIBase.sep (X86.World.StateInterp s) ST))
       (Iris.BI.BIBase.sep
         (Iris.BI.BIBase.sep (X86.World.StateInterp s) (X86.World.ownFrag (X86.World.fragPtsToUninit addr len)))
-        (Iris.BI.BIBase.sep P.toU (Iris.BI.BIBase.pure (s.status = .Running ∧ s.rip = pc)))) :=
-    Iris.BI.sep_comm.mp.trans
-      ((Iris.BI.sep_mono_right Iris.BI.sep_assoc.mp).trans Iris.BI.sep_assoc.mpr)
+        (Iris.BI.BIBase.sep (Iris.BI.BIBase.sep P.toU (Iris.BI.BIBase.pure (s.status = .Running ∧ s.rip = pc))) ST)) := by
+    have h1 :
+        Iris.BI.BIBase.Entails
+          (Iris.BI.BIBase.sep (Iris.BI.BIBase.sep
+            (Iris.BI.BIBase.sep (X86.World.ownFrag (X86.World.fragPtsToUninit addr len)) P.toU)
+            (Iris.BI.BIBase.pure (s.status = .Running ∧ s.rip = pc)))
+            (Iris.BI.BIBase.sep (X86.World.StateInterp s) ST))
+          (Iris.BI.BIBase.sep
+            (Iris.BI.BIBase.sep (X86.World.StateInterp s) ST)
+            (Iris.BI.BIBase.sep (X86.World.ownFrag (X86.World.fragPtsToUninit addr len))
+              (Iris.BI.BIBase.sep P.toU (Iris.BI.BIBase.pure (s.status = .Running ∧ s.rip = pc))))) :=
+      Iris.BI.sep_comm.mp.trans (Iris.BI.sep_mono_right Iris.BI.sep_assoc.mp)
+    refine h1.trans ?_
+    refine Iris.BI.sep_assoc.mp.trans ?_
+    refine (Iris.BI.sep_mono_right (Iris.BI.sep_assoc.mpr.trans (Iris.BI.sep_mono_left Iris.BI.sep_comm.mp) |>.trans Iris.BI.sep_assoc.mp)).trans ?_
+    refine Iris.BI.sep_assoc.mpr.trans ?_
+    exact Iris.BI.sep_mono_right Iris.BI.sep_comm.mp
   refine hstep.trans ?_
   refine (Iris.BI.sep_mono_left hupd).trans ?_
   refine Iris.BIUpdate.frame_right.trans ?_
@@ -1184,16 +1284,21 @@ theorem materialize_uninit {cfg : RunCfg} {pc : BitVec 64} {P : SepProp}
   have hre : Iris.BI.BIBase.Entails
       (Iris.BI.BIBase.sep
         (Iris.BI.BIBase.sep (X86.World.StateInterp s) (X86.World.ownFrag (X86.World.fragPtsTo addr (.own 1) bs)))
-        (Iris.BI.BIBase.sep P.toU (Iris.BI.BIBase.pure (s.status = .Running ∧ s.rip = pc))))
+        (Iris.BI.BIBase.sep (Iris.BI.BIBase.sep P.toU (Iris.BI.BIBase.pure (s.status = .Running ∧ s.rip = pc))) ST))
       (Iris.BI.BIBase.sep
         (Iris.BI.BIBase.sep
           (Iris.BI.BIBase.sep (X86.World.ownFrag (X86.World.fragPtsTo addr (.own 1) bs)) P.toU)
           (Iris.BI.BIBase.pure (s.status = .Running ∧ s.rip = pc)))
-        (X86.World.StateInterp s)) :=
-    Iris.BI.sep_assoc.mp.trans
-      ((Iris.BI.sep_mono_right Iris.BI.sep_assoc.mpr).trans Iris.BI.sep_comm.mp)
+        (Iris.BI.BIBase.sep (X86.World.StateInterp s) ST)) := by
+    refine (Iris.BI.sep_mono_right Iris.BI.sep_comm.mp).trans ?_
+    refine Iris.BI.sep_assoc.mp.trans ?_
+    refine (Iris.BI.sep_mono_right (Iris.BI.sep_assoc.mpr.trans (Iris.BI.sep_mono_left Iris.BI.sep_comm.mp) |>.trans Iris.BI.sep_assoc.mp)).trans ?_
+    refine Iris.BI.sep_assoc.mpr.trans ?_
+    exact (Iris.BI.sep_mono_right Iris.BI.sep_assoc.mpr).trans Iris.BI.sep_comm.mp
   refine hre.trans ?_
-  have hs1 := hcont.trans (Iris.BI.forall_elim s)
+  have hs1 := ((((((((hcont.trans (Iris.BI.forall_elim box)).trans (Iris.BI.forall_elim tr)).trans
+    (Iris.BI.forall_elim trackEff)).trans (Iris.BI.forall_elim eff)).trans (Iris.BI.forall_elim memCap)).trans
+    (Iris.BI.forall_elim horizon)).trans (Iris.BI.forall_elim synced)).trans (Iris.BI.forall_elim s))
   exact (Iris.BI.sep_mono_left (Iris.BI.wand_elim hs1)).trans (Iris.BI.wand_elim .rfl)
 
 end ExecAt
@@ -1365,11 +1470,12 @@ theorem step_pure {cfg : RunCfg} {pc nextPc : BitVec 64} {bs : List (BitVec 8)} 
       X86Regs.ofState res.state = rb' ∧ res.state.mem = s.mem ∧
       res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
       res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl) :
     Reaches cfg pc (codeAt pc bs ∗ regsOwn rb)
       (fun pc' => ⌜pc' = nextPc⌝ ∗
         ∃ₛ rbFinal : X86Regs, ⌜X86Regs.agreeExcept ug uf rb' rbFinal⌝ ∗ regsOwn rbFinal) := by
-  unseal_exec; exact X86.Model.step_pure_raw hext hpos hle15 hdec heval hdet
+  unseal_exec; exact X86.Model.step_pure_raw hext hpos hle15 hdec heval hdet hnoHi32
 theorem step_pure_agree {cfg : RunCfg} {pc nextPc : BitVec 64} {bs : List (BitVec 8)} {inst : Instr}
     {rb rb' : X86Regs} {ug : BitVec 16} {uf : RFlagsMask}
     (hext : cfg.prog.externAt? pc = none)
@@ -1399,10 +1505,49 @@ theorem step_pure_det {cfg : RunCfg} {pc nextPc : BitVec 64} {bs : List (BitVec 
       X86Regs.ofState res.state = rb' ∧ res.state.mem = s.mem ∧
       res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
       res.state.os = s.os ∧ res.undefGpr = 0#16 ∧ res.undefFlags = RFlagsMask.none)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl) :
     Reaches cfg pc (codeAt pc bs ∗ regsOwn rb)
       (fun pc' => ⌜pc' = nextPc⌝ ∗ regsOwn rb') := by
-  unseal_exec; exact X86.Model.step_pure_det_raw hext hpos hle15 hdec heval hdet
+  unseal_exec; exact X86.Model.step_pure_det_raw hext hpos hle15 hdec heval hdet hnoHi32
+/-- Single-step rule for register-only / branching instructions whose evaluation depends on `s.cpu`. -/
+theorem step_pure_cpu {cfg : RunCfg} {pc nextPc : BitVec 64} {bs : List (BitVec 8)} {inst : Instr}
+    {rb rb' : X86Regs} {c : CpuProfile} {ug : BitVec 16} {uf : RFlagsMask}
+    (hext : cfg.prog.externAt? pc = none)
+    (hpos : 1 ≤ bs.length) (hle15 : bs.length ≤ 15)
+    (hdec : X86.decode bs = some (inst, bs.length))
+    (heval : ∀ s : X86.State,
+      s.status = .Running → s.rip = pc → X86Regs.ofState s = rb → s.cpu = c →
+      let res := X86.execInstPure inst bs.length s
+      res.state.status = .Running ∧ res.state.rip = nextPc ∧
+      X86Regs.ofState res.state = rb' ∧ res.state.mem = s.mem ∧
+      res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
+      res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf)
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl) :
+    Reaches cfg pc (codeAt pc bs ∗ regsOwn rb ∗ cpuOwn c)
+      (fun pc' => ⌜pc' = nextPc⌝ ∗
+        (∃ₛ rbFinal : X86Regs, ⌜X86Regs.agreeExcept ug uf rb' rbFinal⌝ ∗ regsOwn rbFinal) ∗
+        cpuOwn c) := by
+  unseal_exec; exact X86.Model.step_pure_cpu_raw hext hpos hle15 hdec heval hdet hnoHi32
+/-- Single-step rule for enabled hardware-nondeterministic instructions (`CPUID`, `XGETBV`, `RDRAND`,
+    `RDSEED`, `RDTSC`, `RDTSCP`) stepping via `Step.exec_nondet` (`NondetHwStep`). -/
+theorem step_nondet_hw {cfg : RunCfg} {pc nextPc : BitVec 64} {bs : List (BitVec 8)} {inst : Instr}
+    {rb : X86Regs} {c : CpuProfile} {Ppost : X86Regs → Prop}
+    (hext : cfg.prog.externAt? pc = none)
+    (hpos : 1 ≤ bs.length) (hle15 : bs.length ≤ 15)
+    (hdec : X86.decode bs = some (inst, bs.length))
+    (hnondet : inst.isNondetHw = true := by rfl)
+    (hstep : ∀ s : X86.State,
+      s.status = .Running → s.rip = pc → X86Regs.ofState s = rb → s.cpu = c →
+      (∃ s', X86.NondetHwStep inst bs.length s s') ∧
+      ∀ s', X86.NondetHwStep inst bs.length s s' →
+        s'.rip = nextPc ∧ Ppost (X86Regs.ofState s')) :
+    Reaches cfg pc (codeAt pc bs ∗ regsOwn rb ∗ cpuOwn c)
+      (fun pc' => ⌜pc' = nextPc⌝ ∗
+        (∃ₛ rbFinal : X86Regs, ⌜Ppost rbFinal⌝ ∗ regsOwn rbFinal) ∗
+        cpuOwn c) := by
+  unseal_exec; exact X86.Model.step_nondet_hw_raw hext hpos hle15 hdec hnondet hstep
 /-- Single-step rule for architecturally faulting instructions (e.g., 128/64 `div` `#DE` on zero divisor or quotient overflow, or unaligned 128-bit `movaps`/`movdqa` `#GP`). -/
 theorem step_fault {cfg : RunCfg} {pc : BitVec 64} {bs : List (BitVec 8)} {inst : Instr}
     {rb : X86Regs} {msg : String} {post : BitVec 64 → SepProp}
@@ -1447,12 +1592,14 @@ theorem step_mem_read {cfg : RunCfg} {pc nextPc addr : BitVec 64} {bs : List (Bi
       X86Regs.ofState res.state = rb' ∧ res.state.mem = s.mem ∧
       res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
       res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : isLdmxcsr inst = false := by rfl) :
     Reaches cfg pc (codeAt pc bs ∗ regsOwn rb ∗ ptsTo addr q memBs)
       (fun pc' => ⌜pc' = nextPc⌝ ∗
         (∃ₛ rbFinal : X86Regs, ⌜X86Regs.agreeExcept ug uf rb' rbFinal⌝ ∗ regsOwn rbFinal) ∗
         ptsTo addr q memBs) := by
-  unseal_exec; exact X86.Model.step_mem_read_raw hext hpos hle15 hdec heval hdet
+  unseal_exec; exact X86.Model.step_mem_read_raw hext hpos hle15 hdec heval hdet hnoHi32 ((isLdmxcsr_eq_model inst).symm.trans hnoLdmxcsr)
 theorem step_mem_write_ptsTo {cfg : RunCfg} {pc nextPc addr : BitVec 64} {bs : List (BitVec 8)}
     {inst : Instr} {rb rb' : X86Regs} {bsOld bsNew : List (BitVec 8)}
     {ug : BitVec 16} {uf : RFlagsMask}
@@ -1476,12 +1623,14 @@ theorem step_mem_write_ptsTo {cfg : RunCfg} {pc nextPc addr : BitVec 64} {bs : L
       (∀ a, ¬ (a - addr).toNat < bsNew.length → res.state.mem.cells a = s.mem.cells a) ∧
       res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
       res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : isLdmxcsr inst = false := by rfl) :
     Reaches cfg pc (codeAt pc bs ∗ regsOwn rb ∗ ptsTo addr .full bsOld)
       (fun pc' => ⌜pc' = nextPc⌝ ∗
         (∃ₛ rbFinal : X86Regs, ⌜X86Regs.agreeExcept ug uf rb' rbFinal⌝ ∗ regsOwn rbFinal) ∗
         ptsTo addr .full bsNew) := by
-  unseal_exec; exact X86.Model.step_mem_write_ptsTo_raw hext hpos hle15 hdec hlenEq heval hdet
+  unseal_exec; exact X86.Model.step_mem_write_ptsTo_raw hext hpos hle15 hdec hlenEq heval hdet hnoHi32 ((isLdmxcsr_eq_model inst).symm.trans hnoLdmxcsr)
 theorem step_mem_write_uninit {cfg : RunCfg} {pc nextPc addr : BitVec 64} {bs : List (BitVec 8)}
     {inst : Instr} {rb rb' : X86Regs} {bsNew : List (BitVec 8)}
     {ug : BitVec 16} {uf : RFlagsMask}
@@ -1502,12 +1651,14 @@ theorem step_mem_write_uninit {cfg : RunCfg} {pc nextPc addr : BitVec 64} {bs : 
       (∀ a, ¬ (a - addr).toNat < bsNew.length → res.state.mem.cells a = s.mem.cells a) ∧
       res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
       res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : isLdmxcsr inst = false := by rfl) :
     Reaches cfg pc (codeAt pc bs ∗ regsOwn rb ∗ ptsToUninit addr bsNew.length)
       (fun pc' => ⌜pc' = nextPc⌝ ∗
         (∃ₛ rbFinal : X86Regs, ⌜X86Regs.agreeExcept ug uf rb' rbFinal⌝ ∗ regsOwn rbFinal) ∗
         ptsTo addr .full bsNew) := by
-  unseal_exec; exact X86.Model.step_mem_write_uninit_raw hext hpos hle15 hdec heval hdet
+  unseal_exec; exact X86.Model.step_mem_write_uninit_raw hext hpos hle15 hdec heval hdet hnoHi32 ((isLdmxcsr_eq_model inst).symm.trans hnoLdmxcsr)
 theorem step_mem_read_write_uninit {cfg : RunCfg} {pc nextPc readAddr writeAddr : BitVec 64}
     {bs : List (BitVec 8)} {inst : Instr} {rb rb' : X86Regs}
     {q : Dfrac} {readBs bsNew : List (BitVec 8)} {ug : BitVec 16} {uf : RFlagsMask}
@@ -1530,12 +1681,14 @@ theorem step_mem_read_write_uninit {cfg : RunCfg} {pc nextPc readAddr writeAddr 
       (∀ a, ¬ (a - writeAddr).toNat < bsNew.length → res.state.mem.cells a = s.mem.cells a) ∧
       res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
       res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : isLdmxcsr inst = false := by rfl) :
     Reaches cfg pc (codeAt pc bs ∗ regsOwn rb ∗ ptsTo readAddr q readBs ∗ ptsToUninit writeAddr bsNew.length)
       (fun pc' => ⌜pc' = nextPc⌝ ∗
         (∃ₛ rbFinal : X86Regs, ⌜X86Regs.agreeExcept ug uf rb' rbFinal⌝ ∗ regsOwn rbFinal) ∗
         ptsTo readAddr q readBs ∗ ptsTo writeAddr .full bsNew) := by
-  unseal_exec; exact X86.Model.step_mem_read_write_uninit_raw hext hpos hle15 hdec heval hdet
+  unseal_exec; exact X86.Model.step_mem_read_write_uninit_raw hext hpos hle15 hdec heval hdet hnoHi32 ((isLdmxcsr_eq_model inst).symm.trans hnoLdmxcsr)
 theorem step_mem_read_write_ptsTo {cfg : RunCfg} {pc nextPc readAddr writeAddr : BitVec 64}
     {bs : List (BitVec 8)} {inst : Instr} {rb rb' : X86Regs}
     {q : Dfrac} {readBs bsOld bsNew : List (BitVec 8)} {ug : BitVec 16} {uf : RFlagsMask}
@@ -1561,14 +1714,16 @@ theorem step_mem_read_write_ptsTo {cfg : RunCfg} {pc nextPc readAddr writeAddr :
       (∀ a, ¬ (a - writeAddr).toNat < bsNew.length → res.state.mem.cells a = s.mem.cells a) ∧
       res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
       res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : isLdmxcsr inst = false := by rfl) :
     Reaches cfg pc (codeAt pc bs ∗ regsOwn rb ∗ ptsTo readAddr q readBs ∗ ptsTo writeAddr .full bsOld)
       (fun pc' => ⌜pc' = nextPc⌝ ∗
         (∃ₛ rbFinal : X86Regs, ⌜X86Regs.agreeExcept ug uf rb' rbFinal⌝ ∗ regsOwn rbFinal) ∗
         ptsTo readAddr q readBs ∗ ptsTo writeAddr .full bsNew) := by
   unseal_exec
   exact X86.Model.step_mem_read_write_ptsTo_raw hext hpos hle15 hdec hlenEq
-    (fun s h1 h2 h3 h4 h5 hcw hcr h8 => heval s h1 h2 h3 h4 h5 hcr (hlenEq ▸ hcw) h8) hdet
+    (fun s h1 h2 h3 h4 h5 hcw hcr h8 => heval s h1 h2 h3 h4 h5 hcr (hlenEq ▸ hcw) h8) hdet hnoHi32 ((isLdmxcsr_eq_model inst).symm.trans hnoLdmxcsr)
 theorem step_fs_read {cfg : RunCfg} {pc nextPc addr fsVal : BitVec 64} {bs : List (BitVec 8)}
     {inst : Instr} {rb rb' : X86Regs} {dqFs q : Dfrac} {memBs : List (BitVec 8)}
     {ug : BitVec 16} {uf : RFlagsMask}
@@ -1584,12 +1739,14 @@ theorem step_fs_read {cfg : RunCfg} {pc nextPc addr fsVal : BitVec 64} {bs : Lis
       X86Regs.ofState res.state = rb' ∧ res.state.mem = s.mem ∧
       res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
       res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : isLdmxcsr inst = false := by rfl) :
     Reaches cfg pc (codeAt pc bs ∗ regsOwn rb ∗ fsBaseOwnAt dqFs fsVal ∗ ptsTo addr q memBs)
       (fun pc' => ⌜pc' = nextPc⌝ ∗
         (∃ₛ rbFinal : X86Regs, ⌜X86Regs.agreeExcept ug uf rb' rbFinal⌝ ∗ regsOwn rbFinal) ∗
         fsBaseOwnAt dqFs fsVal ∗ ptsTo addr q memBs) := by
-  unseal_exec; exact X86.Model.step_fs_read_raw hext hpos hle15 hdec heval hdet
+  unseal_exec; exact X86.Model.step_fs_read_raw hext hpos hle15 hdec heval hdet hnoHi32 ((isLdmxcsr_eq_model inst).symm.trans hnoLdmxcsr)
 theorem step_fs_write_ptsTo {cfg : RunCfg} {pc nextPc addr fsVal : BitVec 64} {bs : List (BitVec 8)}
     {inst : Instr} {rb rb' : X86Regs} {dqFs : Dfrac} {bsOld bsNew : List (BitVec 8)}
     {ug : BitVec 16} {uf : RFlagsMask}
@@ -1613,12 +1770,14 @@ theorem step_fs_write_ptsTo {cfg : RunCfg} {pc nextPc addr fsVal : BitVec 64} {b
       (∀ a, ¬ (a - addr).toNat < bsNew.length → res.state.mem.cells a = s.mem.cells a) ∧
       res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
       res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : isLdmxcsr inst = false := by rfl) :
     Reaches cfg pc (codeAt pc bs ∗ regsOwn rb ∗ fsBaseOwnAt dqFs fsVal ∗ ptsTo addr .full bsOld)
       (fun pc' => ⌜pc' = nextPc⌝ ∗
         (∃ₛ rbFinal : X86Regs, ⌜X86Regs.agreeExcept ug uf rb' rbFinal⌝ ∗ regsOwn rbFinal) ∗
         fsBaseOwnAt dqFs fsVal ∗ ptsTo addr .full bsNew) := by
-  unseal_exec; exact X86.Model.step_fs_write_ptsTo_raw hext hpos hle15 hdec hlenEq heval hdet
+  unseal_exec; exact X86.Model.step_fs_write_ptsTo_raw hext hpos hle15 hdec hlenEq heval hdet hnoHi32 ((isLdmxcsr_eq_model inst).symm.trans hnoLdmxcsr)
 theorem step_fs_write_uninit {cfg : RunCfg} {pc nextPc addr fsVal : BitVec 64} {bs : List (BitVec 8)}
     {inst : Instr} {rb rb' : X86Regs} {dqFs : Dfrac} {bsNew : List (BitVec 8)}
     {ug : BitVec 16} {uf : RFlagsMask}
@@ -1639,12 +1798,14 @@ theorem step_fs_write_uninit {cfg : RunCfg} {pc nextPc addr fsVal : BitVec 64} {
       (∀ a, ¬ (a - addr).toNat < bsNew.length → res.state.mem.cells a = s.mem.cells a) ∧
       res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
       res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : isLdmxcsr inst = false := by rfl) :
     Reaches cfg pc (codeAt pc bs ∗ regsOwn rb ∗ fsBaseOwnAt dqFs fsVal ∗ ptsToUninit addr bsNew.length)
       (fun pc' => ⌜pc' = nextPc⌝ ∗
         (∃ₛ rbFinal : X86Regs, ⌜X86Regs.agreeExcept ug uf rb' rbFinal⌝ ∗ regsOwn rbFinal) ∗
         fsBaseOwnAt dqFs fsVal ∗ ptsTo addr .full bsNew) := by
-  unseal_exec; exact X86.Model.step_fs_write_uninit_raw hext hpos hle15 hdec heval hdet
+  unseal_exec; exact X86.Model.step_fs_write_uninit_raw hext hpos hle15 hdec heval hdet hnoHi32 ((isLdmxcsr_eq_model inst).symm.trans hnoLdmxcsr)
 /-- Two-byte x86-64 `SYSCALL` opcode (`0F 05`). -/
 @[expose] def syscallBytes : List (BitVec 8) := [0x0F#8, 0x05#8]
 /-- Architectural register bank after a normal returning x86-64 `SYSCALL` (`SYSRETQ`) with
@@ -2005,7 +2166,8 @@ theorem step_syscall_mmap_anon_protNone_at (g : AtomSep.VaGranularity)
     Reaches ⟨X86.Program.pureMem, onExit, oom, onFault⟩ pc (codeAt pc syscallBytes ∗ regsOwn rb ∗ vaSlotsAt g 2)
     (fun pc' => ⌜pc' = pc + 2#64⌝ ∗ ∃ₛ base : BitVec 64,
     ⌜AsmCore.MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % AsmCore.PAGE_SIZE = 0 ∧ base.toNat + size ≤ X86_USER_VA_LIMIT.toNat⌝ ∗
-    afterSyscallRegsOwn rb base ∗ protNoneRange base size ∗ anonRange base size) := by
+    afterSyscallRegsOwn rb base ∗ protNoneRange base size ∗ anonRange base size ∗
+    mappedPageRange (base.toNat / AsmCore.PAGE_SIZE) (size / AsmCore.PAGE_SIZE)) := by
   intro size
   prep_sys_goal
   refine reachesRaw_of_syscallStep <| X86.Model.syscallStepObligation_of_linuxSyscallStep hnr (fun _ _ h => X86.Model.syscall_standard_mmap h)
@@ -2030,7 +2192,8 @@ theorem step_syscall_mmap_anon_protNone (hnr : rb.regs.get .rax = __NR_mmap)
           ⌜AsmCore.MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % AsmCore.PAGE_SIZE = 0 ∧
             base.toNat + size ≤ X86_USER_VA_LIMIT.toNat⌝ ∗
           afterSyscallRegsOwn rb base ∗
-          protNoneRange base size ∗ anonRange base size) :=
+          protNoneRange base size ∗ anonRange base size ∗
+          mappedPageRange (base.toNat / AsmCore.PAGE_SIZE) (size / AsmCore.PAGE_SIZE)) :=
   step_syscall_mmap_anon_protNone_at .gib64 hnr hlen_pos hsize hprot hflags hoff0
 
 end
@@ -2045,7 +2208,8 @@ theorem step_syscall_mmap_anon_protNone_vma_at (g : AtomSep.VaGranularity)
     Reaches ⟨X86.Program.pureMem, onExit, oom, onFault⟩ pc (codeAt pc syscallBytes ∗ regsOwn rb ∗ vaSlotsAt g 2)
     (fun pc' => ⌜pc' = pc + 2#64⌝ ∗ ∃ₛ base : BitVec 64,
     ⌜AsmCore.MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % AsmCore.PAGE_SIZE = 0 ∧ base.toNat + size ≤ X86_USER_VA_LIMIT.toNat⌝ ∗
-    afterSyscallRegsOwn rb base ∗ protNoneRange base size ∗ anonRange base size ∗ vmaTokenAt g base size) := by
+    afterSyscallRegsOwn rb base ∗ protNoneRange base size ∗ anonRange base size ∗
+    mappedPageRange (base.toNat / AsmCore.PAGE_SIZE) (size / AsmCore.PAGE_SIZE) ∗ vmaTokenAt g base size) := by
   intro size
   prep_sys_goal
   refine reachesRaw_of_syscallStep <| X86.Model.syscallStepObligation_of_linuxSyscallStep hnr (fun _ _ h => X86.Model.syscall_standard_mmap h)
@@ -2070,7 +2234,8 @@ theorem step_syscall_mmap_anon_protNone_vma (hnr : rb.regs.get .rax = __NR_mmap)
           ⌜AsmCore.MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % AsmCore.PAGE_SIZE = 0 ∧
             base.toNat + size ≤ X86_USER_VA_LIMIT.toNat⌝ ∗
           afterSyscallRegsOwn rb base ∗
-          protNoneRange base size ∗ anonRange base size ∗ vmaToken base size) :=
+          protNoneRange base size ∗ anonRange base size ∗
+          mappedPageRange (base.toNat / AsmCore.PAGE_SIZE) (size / AsmCore.PAGE_SIZE) ∗ vmaToken base size) :=
   step_syscall_mmap_anon_protNone_vma_at .gib64 hnr hlen_pos hsize hprot hflags hoff0
 
 end
@@ -2085,7 +2250,8 @@ theorem step_syscall_mmap_anon_at (g : AtomSep.VaGranularity)
     Reaches ⟨X86.Program.pureMem, onExit, oom, onFault⟩ pc (codeAt pc syscallBytes ∗ regsOwn rb ∗ physMemOwn size ∗ vaSlotsAt g 2)
     (fun pc' => ⌜pc' = pc + 2#64⌝ ∗ ∃ₛ base : BitVec 64,
     ⌜AsmCore.MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % AsmCore.PAGE_SIZE = 0 ∧ base.toNat + size ≤ X86_USER_VA_LIMIT.toNat⌝ ∗
-    afterSyscallRegsOwn rb base ∗ ptsToUninit base size ∗ anonRange base size) := by
+    afterSyscallRegsOwn rb base ∗ ptsToUninit base size ∗ anonRange base size ∗
+    mappedPageRange (base.toNat / AsmCore.PAGE_SIZE) (size / AsmCore.PAGE_SIZE)) := by
   intro size
   prep_sys_goal
   refine reachesRaw_of_syscallStep <| X86.Model.syscallStepObligation_of_linuxSyscallStep hnr (fun _ _ h => X86.Model.syscall_standard_mmap h)
@@ -2110,7 +2276,8 @@ theorem step_syscall_mmap_anon (hnr : rb.regs.get .rax = __NR_mmap)
           ⌜AsmCore.MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % AsmCore.PAGE_SIZE = 0 ∧
             base.toNat + size ≤ X86_USER_VA_LIMIT.toNat⌝ ∗
           afterSyscallRegsOwn rb base ∗
-          ptsToUninit base size ∗ anonRange base size) :=
+          ptsToUninit base size ∗ anonRange base size ∗
+          mappedPageRange (base.toNat / AsmCore.PAGE_SIZE) (size / AsmCore.PAGE_SIZE)) :=
   step_syscall_mmap_anon_at .gib64 hnr hlen_pos hsize hprot hflags hoff0
 
 end
@@ -2125,7 +2292,8 @@ theorem step_syscall_mmap_anon_zero_at (g : AtomSep.VaGranularity)
     Reaches ⟨X86.Program.pureMem, onExit, oom, onFault⟩ pc (codeAt pc syscallBytes ∗ regsOwn rb ∗ physMemOwn size ∗ vaSlotsAt g 2)
     (fun pc' => ⌜pc' = pc + 2#64⌝ ∗ ∃ₛ base : BitVec 64,
     ⌜AsmCore.MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % AsmCore.PAGE_SIZE = 0 ∧ base.toNat + size ≤ X86_USER_VA_LIMIT.toNat⌝ ∗
-    afterSyscallRegsOwn rb base ∗ ptsTo base .full (List.replicate size 0#8) ∗ anonRange base size) := by
+    afterSyscallRegsOwn rb base ∗ ptsTo base .full (List.replicate size 0#8) ∗ anonRange base size ∗
+    mappedPageRange (base.toNat / AsmCore.PAGE_SIZE) (size / AsmCore.PAGE_SIZE)) := by
   intro size
   prep_sys_goal
   refine reachesRaw_of_syscallStep <| X86.Model.syscallStepObligation_of_linuxSyscallStep hnr (fun _ _ h => X86.Model.syscall_standard_mmap h)
@@ -2150,7 +2318,8 @@ theorem step_syscall_mmap_anon_zero (hnr : rb.regs.get .rax = __NR_mmap)
           ⌜AsmCore.MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % AsmCore.PAGE_SIZE = 0 ∧
             base.toNat + size ≤ X86_USER_VA_LIMIT.toNat⌝ ∗
           afterSyscallRegsOwn rb base ∗
-          ptsTo base .full (List.replicate size 0#8) ∗ anonRange base size) :=
+          ptsTo base .full (List.replicate size 0#8) ∗ anonRange base size ∗
+          mappedPageRange (base.toNat / AsmCore.PAGE_SIZE) (size / AsmCore.PAGE_SIZE)) :=
   step_syscall_mmap_anon_zero_at .gib64 hnr hlen_pos hsize hprot hflags hoff0
 
 end
@@ -2165,7 +2334,8 @@ theorem step_syscall_mmap_anon_vma_at (g : AtomSep.VaGranularity)
     Reaches ⟨X86.Program.pureMem, onExit, oom, onFault⟩ pc (codeAt pc syscallBytes ∗ regsOwn rb ∗ physMemOwn size ∗ vaSlotsAt g 2)
     (fun pc' => ⌜pc' = pc + 2#64⌝ ∗ ∃ₛ base : BitVec 64,
     ⌜AsmCore.MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % AsmCore.PAGE_SIZE = 0 ∧ base.toNat + size ≤ X86_USER_VA_LIMIT.toNat⌝ ∗
-    afterSyscallRegsOwn rb base ∗ ptsToUninit base size ∗ anonRange base size ∗ vmaTokenAt g base size) := by
+    afterSyscallRegsOwn rb base ∗ ptsToUninit base size ∗ anonRange base size ∗
+    mappedPageRange (base.toNat / AsmCore.PAGE_SIZE) (size / AsmCore.PAGE_SIZE) ∗ vmaTokenAt g base size) := by
   intro size
   prep_sys_goal
   refine reachesRaw_of_syscallStep <| X86.Model.syscallStepObligation_of_linuxSyscallStep hnr (fun _ _ h => X86.Model.syscall_standard_mmap h)
@@ -2190,7 +2360,8 @@ theorem step_syscall_mmap_anon_vma (hnr : rb.regs.get .rax = __NR_mmap)
           ⌜AsmCore.MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % AsmCore.PAGE_SIZE = 0 ∧
             base.toNat + size ≤ X86_USER_VA_LIMIT.toNat⌝ ∗
           afterSyscallRegsOwn rb base ∗
-          ptsToUninit base size ∗ anonRange base size ∗ vmaToken base size) :=
+          ptsToUninit base size ∗ anonRange base size ∗
+          mappedPageRange (base.toNat / AsmCore.PAGE_SIZE) (size / AsmCore.PAGE_SIZE) ∗ vmaToken base size) :=
   step_syscall_mmap_anon_vma_at .gib64 hnr hlen_pos hsize hprot hflags hoff0
 
 end
@@ -2206,7 +2377,8 @@ theorem step_syscall_mmap_anon_zero_vma_at (g : AtomSep.VaGranularity)
     (fun pc' => ⌜pc' = pc + 2#64⌝ ∗ ∃ₛ base : BitVec 64,
     ⌜AsmCore.MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % AsmCore.PAGE_SIZE = 0 ∧ base.toNat + size ≤ X86_USER_VA_LIMIT.toNat⌝ ∗
     afterSyscallRegsOwn rb base ∗
-    ptsTo base .full (List.replicate size 0#8) ∗ anonRange base size ∗ vmaTokenAt g base size) := by
+    ptsTo base .full (List.replicate size 0#8) ∗ anonRange base size ∗
+    mappedPageRange (base.toNat / AsmCore.PAGE_SIZE) (size / AsmCore.PAGE_SIZE) ∗ vmaTokenAt g base size) := by
   intro size
   prep_sys_goal
   refine reachesRaw_of_syscallStep <| X86.Model.syscallStepObligation_of_linuxSyscallStep hnr (fun _ _ h => X86.Model.syscall_standard_mmap h)
@@ -2231,7 +2403,8 @@ theorem step_syscall_mmap_anon_zero_vma (hnr : rb.regs.get .rax = __NR_mmap)
           ⌜AsmCore.MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % AsmCore.PAGE_SIZE = 0 ∧
             base.toNat + size ≤ X86_USER_VA_LIMIT.toNat⌝ ∗
           afterSyscallRegsOwn rb base ∗
-          ptsTo base .full (List.replicate size 0#8) ∗ anonRange base size ∗ vmaToken base size) :=
+          ptsTo base .full (List.replicate size 0#8) ∗ anonRange base size ∗
+          mappedPageRange (base.toNat / AsmCore.PAGE_SIZE) (size / AsmCore.PAGE_SIZE) ∗ vmaToken base size) :=
   step_syscall_mmap_anon_zero_vma_at .gib64 hnr hlen_pos hsize hprot hflags hoff0
 /-- Anonymous `MAP_FIXED` `mmap` (`__NR_mmap = 9`) replacing an owned `MunmapRegion` with `PROT_NONE`, refunding `physMemOwn refund`. -/
 theorem step_syscall_mmap_fixed_protNone {Preg : SepProp} {refund : Nat} (hnr : rb.regs.get .rax = __NR_mmap)
@@ -2280,19 +2453,23 @@ theorem step_syscall_mmap_fixed_zero {Preg : SepProp} {refund : Nat} (hnr : rb.r
   obtain ⟨fReg, hraw, rfl⟩ := munmapRegion_to_raw hreg
   prep_sys_goal
   exact reachesRaw_of_syscallStep <| X86.Model.syscallStepObligation_of_linuxSyscallStep_eq hnr (fun _ _ h => X86.Model.syscall_standard_mmap h) (AtomSep.linuxStep_mmap_fixed_rw_zero X86.World.x86SyscallEnv hprot hflags hoff0 hpg hmin hlen_pos hlim hraw)
-/-- `munmap(addr, len)` (`__NR_munmap = 11`) over an owned `MunmapRegion`, refunding `physMemOwn refund` and returning `0#64` in `rax`. -/
+/-- `munmap(addr, len)` (`__NR_munmap = 11`) over an owned `MunmapRegion` paired with its exclusive page-unmap authority, refunding `physMemOwn refund` and returning `0#64` in `rax`. -/
 theorem step_syscall_munmap {Preg : SepProp} {refund : Nat} (hnr : rb.regs.get .rax = __NR_munmap)
     (hpg : (rb.regs.get .rdi).toNat % AsmCore.PAGE_SIZE = 0) (hlen_pos : 0 < (rb.regs.get .rsi).toNat)
     (hlim : (rb.regs.get .rdi).toNat + AsmCore.pageAlignUp (rb.regs.get .rsi).toNat ≤ X86_USER_VA_LIMIT.toNat)
     (hreg : MunmapRegion Preg (rb.regs.get .rdi) (AsmCore.pageAlignUp (rb.regs.get .rsi).toNat) refund) :
-    Reaches ⟨X86.Program.pureMem, onExit, oom, onFault⟩ pc (codeAt pc syscallBytes ∗ regsOwn rb ∗ Preg)
+    let size := AsmCore.pageAlignUp (rb.regs.get .rsi).toNat
+    Reaches ⟨X86.Program.pureMem, onExit, oom, onFault⟩ pc
+    (codeAt pc syscallBytes ∗ regsOwn rb ∗ Preg ∗
+      mappedPageRange ((rb.regs.get .rdi).toNat / AsmCore.PAGE_SIZE) (size / AsmCore.PAGE_SIZE))
     (fun pc' => ⌜pc' = pc + 2#64⌝ ∗ afterSyscallRegsOwn rb 0#64 ∗ physMemOwn refund) := by
+  intro size
   obtain ⟨fReg, hraw, rfl⟩ := munmapRegion_to_raw hreg
   prep_sys_goal
   exact reachesRaw_of_syscallStep <| X86.Model.syscallStepObligation_of_linuxSyscallStep_eq hnr (fun _ _ h => X86.Model.syscall_standard_munmap h) (AtomSep.linuxStep_munmap hpg hlen_pos hlim hraw)
 
 end
-/-- `munmap(addr, len)` (`__NR_munmap = 11`) with a `vmaTokenAt g addr size`, refunding both `physMemOwn refund` and `vaSlotsAt g 2`. -/
+/-- `munmap(addr, len)` (`__NR_munmap = 11`) with exclusive page-unmap authority and a `vmaTokenAt g addr size`, refunding both `physMemOwn refund` and `vaSlotsAt g 2`. -/
 theorem step_syscall_munmap_vma_at (g : AtomSep.VaGranularity)
     {onExit : AsmCore.Process.ProcessOutcome → Prop} {oom : X86.State → Prop}
     {onFault : String → Prop} {pc : BitVec 64} {rb : X86Regs} {Preg : SepProp} {refund : Nat}
@@ -2302,7 +2479,9 @@ theorem step_syscall_munmap_vma_at (g : AtomSep.VaGranularity)
     (hreg : MunmapRegion Preg (rb.regs.get .rdi) (AsmCore.pageAlignUp (rb.regs.get .rsi).toNat) refund) :
     let size := AsmCore.pageAlignUp (rb.regs.get .rsi).toNat
     Reaches ⟨X86.Program.pureMem, onExit, oom, onFault⟩ pc
-    (codeAt pc syscallBytes ∗ regsOwn rb ∗ Preg ∗ vmaTokenAt g (rb.regs.get .rdi) size) (fun pc' => ⌜pc' = pc + 2#64⌝ ∗
+    (codeAt pc syscallBytes ∗ regsOwn rb ∗ Preg ∗
+      mappedPageRange ((rb.regs.get .rdi).toNat / AsmCore.PAGE_SIZE) (size / AsmCore.PAGE_SIZE) ∗
+      vmaTokenAt g (rb.regs.get .rdi) size) (fun pc' => ⌜pc' = pc + 2#64⌝ ∗
     afterSyscallRegsOwn rb 0#64 ∗ physMemOwn refund ∗ vaSlotsAt g 2) := by
   intro size
   obtain ⟨fReg, hraw, rfl⟩ := munmapRegion_to_raw hreg
@@ -2319,14 +2498,16 @@ theorem step_syscall_munmap_vma {Preg : SepProp} {refund : Nat}
     (hreg : MunmapRegion Preg (rb.regs.get .rdi) (AsmCore.pageAlignUp (rb.regs.get .rsi).toNat) refund) :
     let size := AsmCore.pageAlignUp (rb.regs.get .rsi).toNat
     Reaches ⟨X86.Program.pureMem, onExit, oom, onFault⟩ pc
-      (codeAt pc syscallBytes ∗ regsOwn rb ∗ Preg ∗ vmaToken (rb.regs.get .rdi) size)
+      (codeAt pc syscallBytes ∗ regsOwn rb ∗ Preg ∗
+        mappedPageRange ((rb.regs.get .rdi).toNat / AsmCore.PAGE_SIZE) (size / AsmCore.PAGE_SIZE) ∗
+        vmaToken (rb.regs.get .rdi) size)
       (fun pc' => ⌜pc' = pc + 2#64⌝ ∗
         afterSyscallRegsOwn rb 0#64 ∗
         physMemOwn refund ∗ vaSlots 2) :=
   step_syscall_munmap_vma_at .gib64 hnr hpg hlen_pos hlim hreg
 
 end
-/-- `munmap(addr, len)` (`__NR_munmap = 11`) with exact VMA slot refund `vmaTokenSlotCost g size`. -/
+/-- `munmap(addr, len)` (`__NR_munmap = 11`) with exclusive page-unmap authority and exact VMA slot refund `vmaTokenSlotCost g size`. -/
 theorem step_syscall_munmap_vma_exact_at (g : AtomSep.VaGranularity)
     {onExit : AsmCore.Process.ProcessOutcome → Prop} {oom : X86.State → Prop}
     {onFault : String → Prop} {pc : BitVec 64} {rb : X86Regs} {Preg : SepProp} {refund : Nat}
@@ -2336,7 +2517,9 @@ theorem step_syscall_munmap_vma_exact_at (g : AtomSep.VaGranularity)
     (hreg : MunmapRegion Preg (rb.regs.get .rdi) (AsmCore.pageAlignUp (rb.regs.get .rsi).toNat) refund) :
     let size := AsmCore.pageAlignUp (rb.regs.get .rsi).toNat
     Reaches ⟨X86.Program.pureMem, onExit, oom, onFault⟩ pc
-    (codeAt pc syscallBytes ∗ regsOwn rb ∗ Preg ∗ vmaTokenAt g (rb.regs.get .rdi) size) (fun pc' => ⌜pc' = pc + 2#64⌝ ∗
+    (codeAt pc syscallBytes ∗ regsOwn rb ∗ Preg ∗
+      mappedPageRange ((rb.regs.get .rdi).toNat / AsmCore.PAGE_SIZE) (size / AsmCore.PAGE_SIZE) ∗
+      vmaTokenAt g (rb.regs.get .rdi) size) (fun pc' => ⌜pc' = pc + 2#64⌝ ∗
     afterSyscallRegsOwn rb 0#64 ∗ physMemOwn refund ∗ vaSlotsAt g (AtomSep.vmaTokenSlotCost g size)) := by
   intro size
   obtain ⟨fReg, hraw, rfl⟩ := munmapRegion_to_raw hreg
@@ -2359,8 +2542,9 @@ theorem step_syscall_mprotect_uninit_to_protNone (hnr : rb.regs.get .rax = __NR_
     (hlim : (rb.regs.get .rdi).toNat + AsmCore.pageAlignUp (rb.regs.get .rsi).toNat ≤ X86_USER_VA_LIMIT.toNat) :
     let size := AsmCore.pageAlignUp (rb.regs.get .rsi).toNat
     Reaches ⟨X86.Program.pureMem, onExit, oom, onFault⟩ pc
-    (codeAt pc syscallBytes ∗ regsOwn rb ∗ ptsToUninit (rb.regs.get .rdi) size) (fun pc' => ⌜pc' = pc + 2#64⌝ ∗
-    afterSyscallRegsOwn rb 0#64 ∗ protNoneRange (rb.regs.get .rdi) size) := by
+    (codeAt pc syscallBytes ∗ regsOwn rb ∗ ptsToUninit (rb.regs.get .rdi) size ∗ anonRange (rb.regs.get .rdi) size)
+    (fun pc' => ⌜pc' = pc + 2#64⌝ ∗
+      afterSyscallRegsOwn rb 0#64 ∗ protNoneRange (rb.regs.get .rdi) size ∗ anonRange (rb.regs.get .rdi) size) := by
   intro size
   prep_sys_goal
   exact reachesRaw_of_syscallStep <| X86.Model.syscallStepObligation_of_linuxSyscallStep_eq hnr (fun _ _ h => X86.Model.syscall_standard_mprotect h) (AtomSep.linuxStep_mprotect_uninit_to_protNone hprot hpg hlen_pos hlim)
@@ -2383,8 +2567,9 @@ theorem step_syscall_mprotect_uninit_to_uninit (hnr : rb.regs.get .rax = __NR_mp
     (hlim : (rb.regs.get .rdi).toNat + AsmCore.pageAlignUp (rb.regs.get .rsi).toNat ≤ X86_USER_VA_LIMIT.toNat) :
     let size := AsmCore.pageAlignUp (rb.regs.get .rsi).toNat
     Reaches ⟨X86.Program.pureMem, onExit, oom, onFault⟩ pc
-    (codeAt pc syscallBytes ∗ regsOwn rb ∗ ptsToUninit (rb.regs.get .rdi) size) (fun pc' => ⌜pc' = pc + 2#64⌝ ∗
-    afterSyscallRegsOwn rb 0#64 ∗ ptsToUninit (rb.regs.get .rdi) size) := by
+    (codeAt pc syscallBytes ∗ regsOwn rb ∗ ptsToUninit (rb.regs.get .rdi) size ∗ anonRange (rb.regs.get .rdi) size)
+    (fun pc' => ⌜pc' = pc + 2#64⌝ ∗
+      afterSyscallRegsOwn rb 0#64 ∗ ptsToUninit (rb.regs.get .rdi) size ∗ anonRange (rb.regs.get .rdi) size) := by
   intro size
   prep_sys_goal
   exact reachesRaw_of_syscallStep <| X86.Model.syscallStepObligation_of_linuxSyscallStep_eq hnr (fun _ _ h => X86.Model.syscall_standard_mprotect h) (AtomSep.linuxStep_mprotect_uninit_to_uninit hprot hpg hlen_pos hlim)
@@ -2403,13 +2588,21 @@ theorem step_syscall_mprotect_rw_to_rx {bs : List (BitVec 8)} (hnr : rb.regs.get
     (hprot : rb.regs.get .rdx = AsmCore.MMAP_PROT_RX) (hpg : (rb.regs.get .rdi).toNat % AsmCore.PAGE_SIZE = 0)
     (hlim : (rb.regs.get .rdi).toNat + AsmCore.pageAlignUp (rb.regs.get .rsi).toNat ≤ X86_USER_VA_LIMIT.toNat)
     (hbs_len : bs.length = AsmCore.pageAlignUp (rb.regs.get .rsi).toNat) :
-    Reaches ⟨X86.Program.pureMem, onExit, oom, onFault⟩ pc (codeAt pc syscallBytes ∗ regsOwn rb ∗ ptsTo (rb.regs.get .rdi) .full bs)
-    (fun pc' => ⌜pc' = pc + 2#64⌝ ∗ afterSyscallRegsOwn rb 0#64 ∗ codeAt (rb.regs.get .rdi) bs) := by
-  prep_sys_goal; exact reachesRaw_of_syscallStep <| X86.Model.syscallStepObligation_of_linuxSyscallStep_eq hnr (fun _ _ h => X86.Model.syscall_standard_mprotect h) (AtomSep.linuxStep_mprotect_rw_to_rx hprot hpg hlim hbs_len)
+    Reaches ⟨X86.Program.pureMem, onExit, oom, onFault⟩ pc
+      (codeAt pc syscallBytes ∗ regsOwn rb ∗ ptsTo (rb.regs.get .rdi) .full bs ∗ anonRange (rb.regs.get .rdi) bs.length)
+      (fun pc' => ⌜pc' = pc + 2#64⌝ ∗ afterSyscallRegsOwn rb 0#64 ∗ codeAt (rb.regs.get .rdi) bs ∗
+        anonRange (rb.regs.get .rdi) bs.length) := by
+  prep_sys_goal
+  have h := reachesRaw_of_syscallStep (onExit := onExit) (oom := oom) (onFault := onFault) (pc := pc) <|
+    X86.Model.syscallStepObligation_of_linuxSyscallStep_eq hnr (fun _ _ h => X86.Model.syscall_standard_mprotect h)
+      (AtomSep.linuxStep_mprotect_rw_to_rx hprot hpg hlim hbs_len)
+  simp only [X86.World.ofLinux_op, X86.World.ownFrag_op] at h ⊢
+  exact h
 /-- One-way W^X `mprotect(addr, len, PROT_READ | PROT_EXEC)` (`__NR_mprotect = 10`) on a
-    partially populated page (`ptsTo addr .full bs ∗ ptsToUninit (addr + bs.length) tailLen` with
-    `bs.length + tailLen = AsmCore.pageAlignUp len`): materializes the uninitialized tail, freezes
-    the page, and produces persistent `codeAt addr bs` (plus an existential frozen tail). -/
+    partially populated page (`ptsTo addr .full bs ∗ ptsToUninit (addr + bs.length) tailLen ∗
+    anonRange addr size` with `bs.length + tailLen = AsmCore.pageAlignUp len`): materializes the
+    uninitialized tail, freezes the page, and produces persistent `codeAt addr bs ∗ anonRange addr size`
+    (plus an existential frozen tail). -/
 theorem step_syscall_mprotect_rw_to_rx_uninit_tail {bs : List (BitVec 8)} (hnr : rb.regs.get .rax = __NR_mprotect)
     (hprot : rb.regs.get .rdx = AsmCore.MMAP_PROT_RX) (hpg : (rb.regs.get .rdi).toNat % AsmCore.PAGE_SIZE = 0)
     (hlim : (rb.regs.get .rdi).toNat + AsmCore.pageAlignUp (rb.regs.get .rsi).toNat ≤ X86_USER_VA_LIMIT.toNat)
@@ -2417,28 +2610,35 @@ theorem step_syscall_mprotect_rw_to_rx_uninit_tail {bs : List (BitVec 8)} (hnr :
     let size := AsmCore.pageAlignUp (rb.regs.get .rsi).toNat
     Reaches ⟨X86.Program.pureMem, onExit, oom, onFault⟩ pc
       (codeAt pc syscallBytes ∗ regsOwn rb ∗ ptsTo (rb.regs.get .rdi) .full bs ∗
-        ptsToUninit (rb.regs.get .rdi + BitVec.ofNat 64 bs.length) (size - bs.length))
-      (fun pc' => ⌜pc' = pc + 2#64⌝ ∗ afterSyscallRegsOwn rb 0#64 ∗ codeAt (rb.regs.get .rdi) bs) := by
+        ptsToUninit (rb.regs.get .rdi + BitVec.ofNat 64 bs.length) (size - bs.length) ∗
+        anonRange (rb.regs.get .rdi) size)
+      (fun pc' => ⌜pc' = pc + 2#64⌝ ∗ afterSyscallRegsOwn rb 0#64 ∗ codeAt (rb.regs.get .rdi) bs ∗
+        anonRange (rb.regs.get .rdi) size) := by
   intro size
   have hpull : (codeAt pc syscallBytes ∗ regsOwn rb ∗ ptsTo (rb.regs.get .rdi) .full bs ∗
-        ptsToUninit (rb.regs.get .rdi + BitVec.ofNat 64 bs.length) (size - bs.length)) =
+        ptsToUninit (rb.regs.get .rdi + BitVec.ofNat 64 bs.length) (size - bs.length) ∗
+        anonRange (rb.regs.get .rdi) size) =
       (ptsToUninit (rb.regs.get .rdi + BitVec.ofNat 64 bs.length) (size - bs.length) ∗
-        (codeAt pc syscallBytes ∗ regsOwn rb ∗ ptsTo (rb.regs.get .rdi) .full bs)) := by ac_rfl
+        (codeAt pc syscallBytes ∗ regsOwn rb ∗ ptsTo (rb.regs.get .rdi) .full bs ∗
+          anonRange (rb.regs.get .rdi) size)) := by ac_rfl
   rw [hpull]
   refine Reaches.ptsToUninit_to_ptsTo _ _ fun tail htail => ?_
   have hsum : bs.length + tail.length ≤ 2 ^ 64 := by
     have : X86_USER_VA_LIMIT.toNat ≤ 2 ^ 48 := by decide
     omega
+  have hlen_app : (bs ++ tail).length = size := by simp [htail]; omega
   have hjoin : (ptsTo (rb.regs.get .rdi + BitVec.ofNat 64 bs.length) .full tail ∗
-        (codeAt pc syscallBytes ∗ regsOwn rb ∗ ptsTo (rb.regs.get .rdi) .full bs)) =
-      (codeAt pc syscallBytes ∗ regsOwn rb ∗ ptsTo (rb.regs.get .rdi) .full (bs ++ tail)) := by
-    rw [ptsTo_append hsum]
+        (codeAt pc syscallBytes ∗ regsOwn rb ∗ ptsTo (rb.regs.get .rdi) .full bs ∗
+          anonRange (rb.regs.get .rdi) size)) =
+      (codeAt pc syscallBytes ∗ regsOwn rb ∗ ptsTo (rb.regs.get .rdi) .full (bs ++ tail) ∗
+        anonRange (rb.regs.get .rdi) (bs ++ tail).length) := by
+    rw [hlen_app, ptsTo_append hsum]
     ac_rfl
   rw [hjoin]
   refine Reaches.mono_post (fun pc' => ?_)
-    (step_syscall_mprotect_rw_to_rx hnr hprot hpg hlim (by simp [htail]; omega))
-  rw [codeAt_append hsum]
-  exact sepConj_mono_right _ (sepConj_mono_right _ (sepConj_elim_left _ _))
+    (step_syscall_mprotect_rw_to_rx hnr hprot hpg hlim hlen_app)
+  rw [hlen_app, codeAt_append hsum]
+  exact sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_left _ (sepConj_elim_left _ _)))
 
 end
 /-- `mremap(oldAddr, oldSize, newSize, MREMAP_MAYMOVE)` (`__NR_mremap = 25`) at granularity `g`. -/
@@ -2457,13 +2657,17 @@ theorem step_syscall_mremap_maymove_at (g : AtomSep.VaGranularity)
     let physRefund := oldAligned - newAligned
     let Ppre := ptsTo (rb.regs.get .rdi) .full bs ∗
     ptsToUninit (rb.regs.get .rdi + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
-    anonRange (rb.regs.get .rdi) oldAligned ∗ vaSlotsAt g 2 ∗ physMemOwn physNeed
+    anonRange (rb.regs.get .rdi) oldAligned ∗
+    mappedPageRange ((rb.regs.get .rdi).toNat / AsmCore.PAGE_SIZE) (oldAligned / AsmCore.PAGE_SIZE) ∗
+    vaSlotsAt g 2 ∗ physMemOwn physNeed
     Reaches ⟨X86.Program.pureMem, onExit, oom, onFault⟩ pc (codeAt pc syscallBytes ∗ regsOwn rb ∗ Ppre)
     (fun pc' => ⌜pc' = pc + 2#64⌝ ∗ ((∃ₛ newBase : BitVec 64,
     ⌜AsmCore.MMAP_MIN_ADDR ≤ newBase.toNat ∧ newBase.toNat % AsmCore.PAGE_SIZE = 0 ∧
     newBase.toNat + newAligned ≤ X86_USER_VA_LIMIT.toNat⌝ ∗ afterSyscallRegsOwn rb newBase ∗
     ptsTo newBase .full (bs.take newAligned) ∗ ptsToUninit (newBase + BitVec.ofNat 64 keepLen) (newAligned - keepLen) ∗
-    anonRange newBase newAligned ∗ physMemOwn physRefund) ∨ₛ (∃ₛ errRet : BitVec 64,
+    anonRange newBase newAligned ∗
+    mappedPageRange (newBase.toNat / AsmCore.PAGE_SIZE) (newAligned / AsmCore.PAGE_SIZE) ∗
+    physMemOwn physRefund) ∨ₛ (∃ₛ errRet : BitVec 64,
     ⌜errRet = -AsmCore.ENOMEM ∨ errRet = AsmCore.EFAULT_RET⌝ ∗ afterSyscallRegsOwn rb errRet ∗ Ppre))) := by
   intro oldAligned newAligned keepLen physNeed physRefund Ppre
   prep_sys_goal
@@ -2495,6 +2699,7 @@ theorem step_syscall_mremap_maymove {bs : List (BitVec 8)}
       ptsTo (rb.regs.get .rdi) .full bs ∗
       ptsToUninit (rb.regs.get .rdi + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
       anonRange (rb.regs.get .rdi) oldAligned ∗
+      mappedPageRange ((rb.regs.get .rdi).toNat / AsmCore.PAGE_SIZE) (oldAligned / AsmCore.PAGE_SIZE) ∗
       vaSlots 2 ∗
       physMemOwn physNeed
     Reaches ⟨X86.Program.pureMem, onExit, oom, onFault⟩ pc
@@ -2507,6 +2712,7 @@ theorem step_syscall_mremap_maymove {bs : List (BitVec 8)}
             ptsTo newBase .full (bs.take newAligned) ∗
             ptsToUninit (newBase + BitVec.ofNat 64 keepLen) (newAligned - keepLen) ∗
             anonRange newBase newAligned ∗
+            mappedPageRange (newBase.toNat / AsmCore.PAGE_SIZE) (newAligned / AsmCore.PAGE_SIZE) ∗
             physMemOwn physRefund) ∨ₛ
          (∃ₛ errRet : BitVec 64,
             ⌜errRet = -AsmCore.ENOMEM ∨ errRet = AsmCore.EFAULT_RET⌝ ∗
@@ -2530,13 +2736,17 @@ theorem step_syscall_mremap_maymove_vma_at (g : AtomSep.VaGranularity)
     let physRefund := oldAligned - newAligned
     let Ppre := ptsTo (rb.regs.get .rdi) .full bs ∗
     ptsToUninit (rb.regs.get .rdi + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
-    anonRange (rb.regs.get .rdi) oldAligned ∗ vmaTokenAt g (rb.regs.get .rdi) oldAligned ∗ vaSlotsAt g 2 ∗ physMemOwn physNeed
+    anonRange (rb.regs.get .rdi) oldAligned ∗
+    mappedPageRange ((rb.regs.get .rdi).toNat / AsmCore.PAGE_SIZE) (oldAligned / AsmCore.PAGE_SIZE) ∗
+    vmaTokenAt g (rb.regs.get .rdi) oldAligned ∗ vaSlotsAt g 2 ∗ physMemOwn physNeed
     Reaches ⟨X86.Program.pureMem, onExit, oom, onFault⟩ pc (codeAt pc syscallBytes ∗ regsOwn rb ∗ Ppre)
     (fun pc' => ⌜pc' = pc + 2#64⌝ ∗ ((∃ₛ newBase : BitVec 64,
     ⌜AsmCore.MMAP_MIN_ADDR ≤ newBase.toNat ∧ newBase.toNat % AsmCore.PAGE_SIZE = 0 ∧
     newBase.toNat + newAligned ≤ X86_USER_VA_LIMIT.toNat⌝ ∗ afterSyscallRegsOwn rb newBase ∗
     ptsTo newBase .full (bs.take newAligned) ∗ ptsToUninit (newBase + BitVec.ofNat 64 keepLen) (newAligned - keepLen) ∗
-    anonRange newBase newAligned ∗ vmaTokenAt g newBase newAligned ∗ vaSlotsAt g 2 ∗ physMemOwn physRefund) ∨ₛ
+    anonRange newBase newAligned ∗
+    mappedPageRange (newBase.toNat / AsmCore.PAGE_SIZE) (newAligned / AsmCore.PAGE_SIZE) ∗
+    vmaTokenAt g newBase newAligned ∗ vaSlotsAt g 2 ∗ physMemOwn physRefund) ∨ₛ
     (∃ₛ errRet : BitVec 64, ⌜errRet = -AsmCore.ENOMEM ∨ errRet = AsmCore.EFAULT_RET⌝ ∗
     afterSyscallRegsOwn rb errRet ∗ Ppre))) := by
   intro oldAligned newAligned keepLen physNeed physRefund Ppre
@@ -2569,6 +2779,7 @@ theorem step_syscall_mremap_maymove_vma {bs : List (BitVec 8)}
       ptsTo (rb.regs.get .rdi) .full bs ∗
       ptsToUninit (rb.regs.get .rdi + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
       anonRange (rb.regs.get .rdi) oldAligned ∗
+      mappedPageRange ((rb.regs.get .rdi).toNat / AsmCore.PAGE_SIZE) (oldAligned / AsmCore.PAGE_SIZE) ∗
       vmaToken (rb.regs.get .rdi) oldAligned ∗
       vaSlots 2 ∗
       physMemOwn physNeed
@@ -2582,6 +2793,7 @@ theorem step_syscall_mremap_maymove_vma {bs : List (BitVec 8)}
             ptsTo newBase .full (bs.take newAligned) ∗
             ptsToUninit (newBase + BitVec.ofNat 64 keepLen) (newAligned - keepLen) ∗
             anonRange newBase newAligned ∗
+            mappedPageRange (newBase.toNat / AsmCore.PAGE_SIZE) (newAligned / AsmCore.PAGE_SIZE) ∗
             vmaToken newBase newAligned ∗
             vaSlots 2 ∗
             physMemOwn physRefund) ∨ₛ
@@ -2605,13 +2817,17 @@ theorem step_syscall_mremap_maymove_shrink_vma_at (g : AtomSep.VaGranularity)
     let newAligned := AsmCore.pageAlignUp (rb.regs.get .rdx).toNat
     let Ppre := ptsTo (rb.regs.get .rdi) .full bs ∗
     ptsToUninit (rb.regs.get .rdi + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
-    anonRange (rb.regs.get .rdi) oldAligned ∗ vmaTokenAt g (rb.regs.get .rdi) oldAligned ∗ vaSlotsAt g 2
+    anonRange (rb.regs.get .rdi) oldAligned ∗
+    mappedPageRange ((rb.regs.get .rdi).toNat / AsmCore.PAGE_SIZE) (oldAligned / AsmCore.PAGE_SIZE) ∗
+    vmaTokenAt g (rb.regs.get .rdi) oldAligned ∗ vaSlotsAt g 2
     Reaches ⟨X86.Program.pureMem, onExit, oom, onFault⟩ pc (codeAt pc syscallBytes ∗ regsOwn rb ∗ Ppre)
     (fun pc' => ⌜pc' = pc + 2#64⌝ ∗ ((∃ₛ newBase : BitVec 64,
     ⌜AsmCore.MMAP_MIN_ADDR ≤ newBase.toNat ∧ newBase.toNat % AsmCore.PAGE_SIZE = 0 ∧
     newBase.toNat + newAligned ≤ X86_USER_VA_LIMIT.toNat⌝ ∗ afterSyscallRegsOwn rb newBase ∗
     ptsTo newBase .full (bs.take newAligned) ∗ ptsToUninit (newBase + BitVec.ofNat 64 (bs.take newAligned).length)
-    (newAligned - (bs.take newAligned).length) ∗ anonRange newBase newAligned ∗ vmaTokenAt g newBase newAligned ∗
+    (newAligned - (bs.take newAligned).length) ∗ anonRange newBase newAligned ∗
+    mappedPageRange (newBase.toNat / AsmCore.PAGE_SIZE) (newAligned / AsmCore.PAGE_SIZE) ∗
+    vmaTokenAt g newBase newAligned ∗
     physMemOwn (oldAligned - newAligned) ∗ vaSlotsAt g 2) ∨ₛ (∃ₛ errRet : BitVec 64,
     ⌜errRet = -AsmCore.ENOMEM ∨ errRet = AsmCore.EFAULT_RET⌝ ∗ afterSyscallRegsOwn rb errRet ∗ Ppre))) := by
   intro oldAligned newAligned Ppre
@@ -2643,6 +2859,7 @@ theorem step_syscall_mremap_maymove_shrink_vma {bs : List (BitVec 8)}
       ptsTo (rb.regs.get .rdi) .full bs ∗
       ptsToUninit (rb.regs.get .rdi + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
       anonRange (rb.regs.get .rdi) oldAligned ∗
+      mappedPageRange ((rb.regs.get .rdi).toNat / AsmCore.PAGE_SIZE) (oldAligned / AsmCore.PAGE_SIZE) ∗
       vmaToken (rb.regs.get .rdi) oldAligned ∗
       vaSlots 2
     Reaches ⟨X86.Program.pureMem, onExit, oom, onFault⟩ pc
@@ -2656,6 +2873,7 @@ theorem step_syscall_mremap_maymove_shrink_vma {bs : List (BitVec 8)}
             ptsToUninit (newBase + BitVec.ofNat 64 (bs.take newAligned).length)
               (newAligned - (bs.take newAligned).length) ∗
             anonRange newBase newAligned ∗
+            mappedPageRange (newBase.toNat / AsmCore.PAGE_SIZE) (newAligned / AsmCore.PAGE_SIZE) ∗
             vmaToken newBase newAligned ∗
             physMemOwn (oldAligned - newAligned) ∗
             vaSlots 2) ∨ₛ
@@ -2673,12 +2891,16 @@ theorem step_syscall_mremap_shrink_zero {bs : List (BitVec 8)} (hnr : rb.regs.ge
     let oldAligned := AsmCore.pageAlignUp (rb.regs.get .rsi).toNat
     let newAligned := AsmCore.pageAlignUp (rb.regs.get .rdx).toNat
     let Ppre := ptsTo (rb.regs.get .rdi) .full bs ∗
-    ptsToUninit (rb.regs.get .rdi + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗ anonRange (rb.regs.get .rdi) oldAligned
+    ptsToUninit (rb.regs.get .rdi + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
+    anonRange (rb.regs.get .rdi) oldAligned ∗
+    mappedPageRange ((rb.regs.get .rdi).toNat / AsmCore.PAGE_SIZE) (oldAligned / AsmCore.PAGE_SIZE)
     Reaches ⟨X86.Program.pureMem, onExit, oom, onFault⟩ pc (codeAt pc syscallBytes ∗ regsOwn rb ∗ Ppre)
     (fun pc' => ⌜pc' = pc + 2#64⌝ ∗ ((afterSyscallRegsOwn rb (rb.regs.get .rdi) ∗
     ptsTo (rb.regs.get .rdi) .full (bs.take newAligned) ∗
     ptsToUninit (rb.regs.get .rdi + BitVec.ofNat 64 (bs.take newAligned).length) (newAligned - (bs.take newAligned).length) ∗
-    anonRange (rb.regs.get .rdi) newAligned ∗ physMemOwn (oldAligned - newAligned)) ∨ₛ (∃ₛ errRet : BitVec 64,
+    anonRange (rb.regs.get .rdi) newAligned ∗
+    mappedPageRange ((rb.regs.get .rdi).toNat / AsmCore.PAGE_SIZE) (newAligned / AsmCore.PAGE_SIZE) ∗
+    physMemOwn (oldAligned - newAligned)) ∨ₛ (∃ₛ errRet : BitVec 64,
     ⌜errRet = -AsmCore.ENOMEM ∨ errRet = AsmCore.EFAULT_RET⌝ ∗ afterSyscallRegsOwn rb errRet ∗ Ppre))) := by
   intro oldAligned newAligned Ppre
   prep_sys_goal
@@ -2694,7 +2916,7 @@ theorem step_syscall_madvise_invalid_advice (hnr : rb.regs.get .rax = __NR_madvi
     (hinv : AtomSep.isMadviseBehaviorValid (((rb.regs.get .rdx).truncate 32).signExtend 64) = false) :
     Reaches ⟨X86.Program.pureMem, onExit, oom, onFault⟩ pc (codeAt pc syscallBytes ∗ regsOwn rb) (fun pc' => ⌜pc' = pc + 2#64⌝ ∗
     afterSyscallRegsOwn rb (-AsmCore.EINVAL)) := by
-  prep_sys_goal; exact reachesRaw_of_syscallStep_empty <| X86.Model.syscallStepObligation_of_linuxSyscallStep_eq hnr (fun _ _ h => X86.Model.syscall_standard_madvise h) (AtomSep.linuxStep_madvise_invalid_advice X86.World.x86SyscallEnv hinv)
+  prep_sys_goal; exact reachesRaw_of_syscallStep_empty <| X86.Model.syscallStepObligation_of_linuxSyscallStep_eq hnr (fun _ _ h => X86.Model.syscall_standard_madvise h) (AtomSep.linuxStep_madviseRel_invalid_advice X86.World.x86SyscallEnv hinv)
 /-- `madvise(addr, 0, advice)` (`__NR_madvise = 28`, zero length, valid advice): no-op returning `0#64`. -/
 theorem step_syscall_madvise_zero (hnr : rb.regs.get .rax = __NR_madvise) (hadv : rb.regs.get .rdx = AsmCore.MADV_DONTNEED ∨
     rb.regs.get .rdx = AsmCore.MADV_FREE ∨ rb.regs.get .rdx = AsmCore.MADV_WIPEONFORK ∨
@@ -2702,18 +2924,21 @@ theorem step_syscall_madvise_zero (hnr : rb.regs.get .rax = __NR_madvise) (hadv 
     (hlen0 : rb.regs.get .rsi = 0#64) (hlim : (rb.regs.get .rdi).toNat ≤ X86_USER_VA_LIMIT.toNat) :
     Reaches ⟨X86.Program.pureMem, onExit, oom, onFault⟩ pc (codeAt pc syscallBytes ∗ regsOwn rb) (fun pc' => ⌜pc' = pc + 2#64⌝ ∗
     afterSyscallRegsOwn rb 0#64) := by
-  prep_sys_goal; exact reachesRaw_of_syscallStep_empty <| X86.Model.syscallStepObligation_of_linuxSyscallStep_eq hnr (fun _ _ h => X86.Model.syscall_standard_madvise h) (AtomSep.linuxStep_madvise_zero X86.World.x86SyscallEnv hadv hpg hlen0 hlim)
+  prep_sys_goal; exact reachesRaw_of_syscallStep_empty <| X86.Model.syscallStepObligation_of_linuxSyscallStep_eq hnr (fun _ _ h => X86.Model.syscall_standard_madvise h) (AtomSep.linuxStep_madviseRel_zero X86.World.x86SyscallEnv hadv hpg hlen0 hlim)
 /-- `madvise(addr, len, hint)` (`__NR_madvise = 28`) with a no-op advisory hint over an owned region. -/
 theorem step_syscall_madvise_noop {Preg : SepProp} {refund : Nat} (hnr : rb.regs.get .rax = __NR_madvise)
     (hadv : AtomSep.isMadviseNoopHint (rb.regs.get .rdx) = true) (hpg : (rb.regs.get .rdi).toNat % AsmCore.PAGE_SIZE = 0)
     (hlen_pos : 0 < (rb.regs.get .rsi).toNat)
     (hlim : (rb.regs.get .rdi).toNat + AsmCore.pageAlignUp (rb.regs.get .rsi).toNat ≤ X86_USER_VA_LIMIT.toNat)
     (hreg : MunmapRegion Preg (rb.regs.get .rdi) (AsmCore.pageAlignUp (rb.regs.get .rsi).toNat) refund) :
-    Reaches ⟨X86.Program.pureMem, onExit, oom, onFault⟩ pc (codeAt pc syscallBytes ∗ regsOwn rb ∗ Preg)
-    (fun pc' => ⌜pc' = pc + 2#64⌝ ∗ afterSyscallRegsOwn rb 0#64 ∗ Preg) := by
+    let size := AsmCore.pageAlignUp (rb.regs.get .rsi).toNat
+    Reaches ⟨X86.Program.pureMem, onExit, oom, onFault⟩ pc
+      (codeAt pc syscallBytes ∗ regsOwn rb ∗ Preg ∗ anonRange (rb.regs.get .rdi) size)
+      (fun pc' => ⌜pc' = pc + 2#64⌝ ∗ afterSyscallRegsOwn rb 0#64 ∗ Preg ∗ anonRange (rb.regs.get .rdi) size) := by
+  intro size
   obtain ⟨fReg, hraw, rfl⟩ := munmapRegion_to_raw hreg
   prep_sys_goal
-  exact reachesRaw_of_syscallStep <| X86.Model.syscallStepObligation_of_linuxSyscallStep_eq hnr (fun _ _ h => X86.Model.syscall_standard_madvise h) (AtomSep.linuxStep_madvise_noop X86.World.x86SyscallEnv hadv hpg hlen_pos hlim hraw)
+  exact reachesRaw_of_syscallStep <| X86.Model.syscallStepObligation_of_linuxSyscallStep_eq hnr (fun _ _ h => X86.Model.syscall_standard_madvise h) (AtomSep.linuxStep_madviseRel_noop X86.World.x86SyscallEnv hadv hpg hlen_pos hlim hraw)
 /-- `madvise(addr, len, MADV_WIPEONFORK)` (`__NR_madvise = 28`) on anonymous owned memory: preserves memory and returns `0#64`. -/
 theorem step_syscall_madvise_wipeonfork {Preg : SepProp} {refund : Nat} (hnr : rb.regs.get .rax = __NR_madvise)
     (hadv : rb.regs.get .rdx = AsmCore.MADV_WIPEONFORK) (hpg : (rb.regs.get .rdi).toNat % AsmCore.PAGE_SIZE = 0)
@@ -2727,7 +2952,7 @@ theorem step_syscall_madvise_wipeonfork {Preg : SepProp} {refund : Nat} (hnr : r
   intro size
   obtain ⟨fReg, hraw, rfl⟩ := munmapRegion_to_raw hreg
   prep_sys_goal
-  exact reachesRaw_of_syscallStep <| X86.Model.syscallStepObligation_of_linuxSyscallStep_eq hnr (fun _ _ h => X86.Model.syscall_standard_madvise h) (AtomSep.linuxStep_madvise_wipeonfork X86.World.x86SyscallEnv hadv hpg hlen_pos hlim hraw)
+  exact reachesRaw_of_syscallStep <| X86.Model.syscallStepObligation_of_linuxSyscallStep_eq hnr (fun _ _ h => X86.Model.syscall_standard_madvise h) (AtomSep.linuxStep_madviseRel_wipeonfork X86.World.x86SyscallEnv hadv hpg hlen_pos hlim hraw)
 /-- `madvise(addr, len, MADV_DONTNEED)` (`__NR_madvise = 28`) on anonymous writable memory (`MunmapRegion Preg addr size size`): zeroes `[addr, addr + size)` and returns `0#64`. -/
 theorem step_syscall_madvise_dontneed {Preg : SepProp} (hnr : rb.regs.get .rax = __NR_madvise)
     (hadv : rb.regs.get .rdx = AsmCore.MADV_DONTNEED) (hpg : (rb.regs.get .rdi).toNat % AsmCore.PAGE_SIZE = 0)
@@ -2743,7 +2968,7 @@ theorem step_syscall_madvise_dontneed {Preg : SepProp} (hnr : rb.regs.get .rax =
   intro size
   obtain ⟨fReg, hraw, rfl⟩ := munmapRegion_to_raw hreg
   prep_sys_goal
-  exact reachesRaw_of_syscallStep <| X86.Model.syscallStepObligation_of_linuxSyscallStep_eq hnr (fun _ _ h => X86.Model.syscall_standard_madvise h) (AtomSep.linuxStep_madvise_dontneed X86.World.x86SyscallEnv hadv hpg hlen_pos hlim hraw)
+  exact reachesRaw_of_syscallStep <| X86.Model.syscallStepObligation_of_linuxSyscallStep_eq hnr (fun _ _ h => X86.Model.syscall_standard_madvise h) (AtomSep.linuxStep_madviseRel_dontneed X86.World.x86SyscallEnv hadv hpg hlen_pos hlim hraw)
 /-- `madvise(addr, len, MADV_FREE)` (`__NR_madvise = 28`) on anonymous writable memory (`MunmapRegion Preg addr size size`): transitions into `ptsToLazyFree` and returns `0#64`. -/
 theorem step_syscall_madvise_free {Preg : SepProp} (hnr : rb.regs.get .rax = __NR_madvise)
     (hadv : rb.regs.get .rdx = AsmCore.MADV_FREE) (hpg : (rb.regs.get .rdi).toNat % AsmCore.PAGE_SIZE = 0)
@@ -2758,7 +2983,7 @@ theorem step_syscall_madvise_free {Preg : SepProp} (hnr : rb.regs.get .rax = __N
   intro size
   obtain ⟨fReg, hraw, rfl⟩ := munmapRegion_to_raw hreg
   prep_sys_goal
-  exact reachesRaw_of_syscallStep <| X86.Model.syscallStepObligation_of_linuxSyscallStep_eq hnr (fun _ _ h => X86.Model.syscall_standard_madvise h) (AtomSep.linuxStep_madvise_free X86.World.x86SyscallEnv hadv hpg hlen_pos hlim hraw)
+  exact reachesRaw_of_syscallStep <| X86.Model.syscallStepObligation_of_linuxSyscallStep_eq hnr (fun _ _ h => X86.Model.syscall_standard_madvise h) (AtomSep.linuxStep_madviseRel_free X86.World.x86SyscallEnv hadv hpg hlen_pos hlim hraw)
 
 /-! ### Signal Syscall Rules (`rt_sigaction`, `sigaltstack`, `rt_sigprocmask`, `tkill`, `tgkill`) -/
 
@@ -3569,11 +3794,29 @@ private theorem reaches_adequacy_ownFrag {f : X86.World.X86MachineFrag}
     (hrun : s0.status = .Running) (hrel : X86.World.X86WorldRel s0 f)
     (hP : ownFragSep f ⊢ P)
     (hreach : Reaches ⟨prog, onExit, oom, fun _ => False⟩ s0.rip P (fun _ => ⌜False⌝)) :
-    X86.Process.ProcessRunsTo prog s0 onExit oom := by
+    X86.Process.SingleProcessRunsTo prog s0 onExit oom := by
   have hP' : Iris.BI.BIBase.Entails (X86.World.ownFrag f) P.toU := by
     rw [Entails_unseal, ownFragSep_toU] at hP; exact hP
   rw [Reaches_unseal] at hreach
   exact X86.Model.reaches_adequacy hrun hrel hP' (by simpa only [pure_toU] using hreach)
+/-- OFD table well-formedness invariant on `AsmCore.FsState` (matches `AtomSep.FsOfdInv`). -/
+def FsOfdValid (fs : AsmCore.FsState) : Prop :=
+  (∀ fd slot, fs.proc.fds fd = some slot →
+    slot.ofd < fs.kernel.nextOfd ∧ (fs.kernel.ofds slot.ofd).isSome) ∧
+  (∀ fd1 fd2 slot1 slot2 ofd,
+    fs.proc.fds fd1 = some slot1 → fs.proc.fds fd2 = some slot2 →
+    slot1.ofd = slot2.ofd → fs.kernel.ofds slot1.ofd = some ofd →
+    fd1 ≠ fd2 → ofd.kind = .stdio ∧ ofd.accMode.canRead = true) ∧
+  (∀ slot, fs.proc.fds 1#64 = some slot → slot.ofd ≠ 2) ∧
+  (∀ slot, fs.proc.fds 2#64 = some slot → slot.ofd ≠ 1)
+
+theorem fsOfdValid_initFsState (inputs : AsmCore.Process.ProcessInputs) :
+    FsOfdValid (AsmCore.Process.initFsState inputs) :=
+  AtomSep.fsOfdInv_initFsState inputs
+
+theorem fsOfdValid_empty : FsOfdValid ({} : AsmCore.FsState) :=
+  AtomSep.fsOfdInv_empty
+
 /-- Sealed adequacy theorem lifting `X86.Reaches` from `fullStateWorld s0` into `X86.Process.ProcessRunsTo`. -/
 theorem reaches_adequacy_fullStateWorld {prog : X86.Program}
     {onExit : AsmCore.Process.ProcessOutcome → Prop} {oom : X86.State → Prop}
@@ -3588,10 +3831,11 @@ theorem reaches_adequacy_fullStateWorld {prog : X86.Program}
     (hfd2 : s0.os.fs.fds 2#64 = some ({ accMode := .wronly, kind := .stdio } : AsmCore.FdEntry) := by rfl)
     (hstd : s0.os.fs.stdioClosed = 0#3 := by rfl) (hpos : s0.os.fs.stdinPos = 0 := by rfl)
     (hq : s0.os.fs.stdinQueue = [] := by rfl) (hcwd : s0.os.fs.cwd = AsmCore.rootInodeId := by rfl)
-    (humask : s0.os.fs.umask = 0o022#16 := by rfl) :
-    X86.Process.ProcessRunsTo prog s0 onExit oom :=
-  reaches_adequacy_ownFrag hrun (X86.World.x86WorldRel_initWorldFrag hva hsig hstdin hfd1 hfd2 hstd hpos hq hcwd humask) hP hreach
-/-- Sealed adequacy theorem lifting `fullStateWorld s0 ⊢ ExecAt ... s0.rip` into `X86.Process.ProcessRunsTo`. -/
+    (humask : s0.os.fs.umask = 0o022#16 := by rfl)
+    (hofd : FsOfdValid s0.os.fs := by first | exact fsOfdValid_initFsState _ | exact fsOfdValid_empty) :
+    X86.Process.SingleProcessRunsTo prog s0 onExit oom :=
+  reaches_adequacy_ownFrag hrun (X86.World.x86WorldRel_initWorldFrag hva hsig hstdin hfd1 hfd2 hstd hpos hq hcwd humask hofd) hP hreach
+/-- Sealed adequacy theorem lifting `fullStateWorld s0 ⊢ ExecAt ... s0.rip` into `X86.Process.SingleProcessRunsTo`. -/
 theorem execAt_adequacy_fullStateWorld {prog : X86.Program}
     {onExit : AsmCore.Process.ProcessOutcome → Prop} {oom : X86.State → Prop}
     {s0 : X86.State} (hrun : s0.status = .Running)
@@ -3604,10 +3848,11 @@ theorem execAt_adequacy_fullStateWorld {prog : X86.Program}
     (hfd2 : s0.os.fs.fds 2#64 = some ({ accMode := .wronly, kind := .stdio } : AsmCore.FdEntry) := by rfl)
     (hstd : s0.os.fs.stdioClosed = 0#3 := by rfl) (hpos : s0.os.fs.stdinPos = 0 := by rfl)
     (hq : s0.os.fs.stdinQueue = [] := by rfl) (hcwd : s0.os.fs.cwd = AsmCore.rootInodeId := by rfl)
-    (humask : s0.os.fs.umask = 0o022#16 := by rfl) :
-    X86.Process.ProcessRunsTo prog s0 onExit oom :=
+    (humask : s0.os.fs.umask = 0o022#16 := by rfl)
+    (hofd : FsOfdValid s0.os.fs := by first | exact fsOfdValid_initFsState _ | exact fsOfdValid_empty) :
+    X86.Process.SingleProcessRunsTo prog s0 onExit oom :=
   reaches_adequacy_fullStateWorld hrun hva hsig hstdin Entails.rfl
-    (Reaches.iff_execAt.mpr (Entails.trans (sepConj_elim_left _ _) hexec)) hfd1 hfd2 hstd hpos hq hcwd humask
+    (Reaches.iff_execAt.mpr (Entails.trans (sepConj_elim_left _ _) hexec)) hfd1 hfd2 hstd hpos hq hcwd humask hofd
 theorem fullStateWorldAt_eq (g : AtomSep.VaGranularity) (s : X86.State) :
     fullStateWorldAt g s =
       (fullStateWorld s ∗ brkOwn s.os.brkStart s.os.brk ∗ physMemOwn s.os.physMemAvail ∗
@@ -3629,9 +3874,10 @@ theorem reaches_adequacy_fullStateWorldAt (g : AtomSep.VaGranularity)
     (hfd2 : s0.os.fs.fds 2#64 = some ({ accMode := .wronly, kind := .stdio } : AsmCore.FdEntry) := by rfl)
     (hstd : s0.os.fs.stdioClosed = 0#3 := by rfl) (hpos : s0.os.fs.stdinPos = 0 := by rfl)
     (hq : s0.os.fs.stdinQueue = [] := by rfl) (hcwd : s0.os.fs.cwd = AsmCore.rootInodeId := by rfl)
-    (humask : s0.os.fs.umask = 0o022#16 := by rfl) :
-    X86.Process.ProcessRunsTo prog s0 onExit oom :=
-  reaches_adequacy_ownFrag hrun (X86.World.x86WorldRel_initWorldFragAt (g := g) hva hsig hstdin hfd1 hfd2 hstd hpos hq hcwd humask) hP hreach
+    (humask : s0.os.fs.umask = 0o022#16 := by rfl)
+    (hofd : FsOfdValid s0.os.fs := by first | exact fsOfdValid_initFsState _ | exact fsOfdValid_empty) :
+    X86.Process.SingleProcessRunsTo prog s0 onExit oom :=
+  reaches_adequacy_ownFrag hrun (X86.World.x86WorldRel_initWorldFragAt (g := g) hva hsig hstdin hfd1 hfd2 hstd hpos hq hcwd humask hofd) hP hreach
 theorem execAt_adequacy_fullStateWorldAt (g : AtomSep.VaGranularity)
     {prog : X86.Program} {onExit : AsmCore.Process.ProcessOutcome → Prop}
     {oom : X86.State → Prop} {s0 : X86.State} (hrun : s0.status = .Running)
@@ -3644,10 +3890,11 @@ theorem execAt_adequacy_fullStateWorldAt (g : AtomSep.VaGranularity)
     (hfd2 : s0.os.fs.fds 2#64 = some ({ accMode := .wronly, kind := .stdio } : AsmCore.FdEntry) := by rfl)
     (hstd : s0.os.fs.stdioClosed = 0#3 := by rfl) (hpos : s0.os.fs.stdinPos = 0 := by rfl)
     (hq : s0.os.fs.stdinQueue = [] := by rfl) (hcwd : s0.os.fs.cwd = AsmCore.rootInodeId := by rfl)
-    (humask : s0.os.fs.umask = 0o022#16 := by rfl) :
-    X86.Process.ProcessRunsTo prog s0 onExit oom :=
+    (humask : s0.os.fs.umask = 0o022#16 := by rfl)
+    (hofd : FsOfdValid s0.os.fs := by first | exact fsOfdValid_initFsState _ | exact fsOfdValid_empty) :
+    X86.Process.SingleProcessRunsTo prog s0 onExit oom :=
   reaches_adequacy_fullStateWorldAt g hrun hva hsig hstdin Entails.rfl
-    (Reaches.iff_execAt.mpr (Entails.trans (sepConj_elim_left _ _) hexec)) hfd1 hfd2 hstd hpos hq hcwd humask
+    (Reaches.iff_execAt.mpr (Entails.trans (sepConj_elim_left _ _) hexec)) hfd1 hfd2 hstd hpos hq hcwd humask hofd
 /-- Complete initial machine world with `brkOwn`, `brkUnmapped lo hi`, and `physMemOwn`. -/
 def fullStateWorldBrk (lo hi : Nat) (s : X86.State) : SepProp :=
   ownFragSep (X86.World.initWorldFragBrk lo hi s)
@@ -3671,9 +3918,10 @@ theorem reaches_adequacy_fullStateWorldBrk {lo hi : Nat}
     (hfd2 : s0.os.fs.fds 2#64 = some ({ accMode := .wronly, kind := .stdio } : AsmCore.FdEntry) := by rfl)
     (hstd : s0.os.fs.stdioClosed = 0#3 := by rfl) (hpos : s0.os.fs.stdinPos = 0 := by rfl)
     (hq : s0.os.fs.stdinQueue = [] := by rfl) (hcwd : s0.os.fs.cwd = AsmCore.rootInodeId := by rfl)
-    (humask : s0.os.fs.umask = 0o022#16 := by rfl) :
-    X86.Process.ProcessRunsTo prog s0 onExit oom :=
-  reaches_adequacy_ownFrag hrun (X86.World.x86WorldRel_initWorldFragBrk hva hsig hstdin hlo hhi hunmap hfd1 hfd2 hstd hpos hq hcwd humask) hP hreach
+    (humask : s0.os.fs.umask = 0o022#16 := by rfl)
+    (hofd : FsOfdValid s0.os.fs := by first | exact fsOfdValid_initFsState _ | exact fsOfdValid_empty) :
+    X86.Process.SingleProcessRunsTo prog s0 onExit oom :=
+  reaches_adequacy_ownFrag hrun (X86.World.x86WorldRel_initWorldFragBrk hva hsig hstdin hlo hhi hunmap hfd1 hfd2 hstd hpos hq hcwd humask hofd) hP hreach
 theorem execAt_adequacy_fullStateWorldBrk {lo hi : Nat}
     {prog : X86.Program} {onExit : AsmCore.Process.ProcessOutcome → Prop}
     {oom : X86.State → Prop} {s0 : X86.State} (hrun : s0.status = .Running)
@@ -3688,10 +3936,11 @@ theorem execAt_adequacy_fullStateWorldBrk {lo hi : Nat}
     (hfd2 : s0.os.fs.fds 2#64 = some ({ accMode := .wronly, kind := .stdio } : AsmCore.FdEntry) := by rfl)
     (hstd : s0.os.fs.stdioClosed = 0#3 := by rfl) (hpos : s0.os.fs.stdinPos = 0 := by rfl)
     (hq : s0.os.fs.stdinQueue = [] := by rfl) (hcwd : s0.os.fs.cwd = AsmCore.rootInodeId := by rfl)
-    (humask : s0.os.fs.umask = 0o022#16 := by rfl) :
-    X86.Process.ProcessRunsTo prog s0 onExit oom :=
+    (humask : s0.os.fs.umask = 0o022#16 := by rfl)
+    (hofd : FsOfdValid s0.os.fs := by first | exact fsOfdValid_initFsState _ | exact fsOfdValid_empty) :
+    X86.Process.SingleProcessRunsTo prog s0 onExit oom :=
   reaches_adequacy_fullStateWorldBrk hrun hva hsig hstdin hlo hhi hunmap Entails.rfl
-    (Reaches.iff_execAt.mpr (Entails.trans (sepConj_elim_left _ _) hexec)) hfd1 hfd2 hstd hpos hq hcwd humask
+    (Reaches.iff_execAt.mpr (Entails.trans (sepConj_elim_left _ _) hexec)) hfd1 hfd2 hstd hpos hq hcwd humask hofd
 
 /-! ## 10. Sealed Effect-Trace Channels, `ExecAtEff`, `ReachesEff`, & Ground Bridge -/
 
@@ -4104,7 +4353,8 @@ theorem step_pure_ct {prog : X86.Program}
       res.state.mem = s.mem ∧ res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
       res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf ∧
       ∀ s', res.Agrees s' → AsmCore.ctTrace? (.pc pc :: X86.instEffects s s' inst bs.length) = some ctDelta)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl) :
     ReachesEff prog onExit pc
       (codeAt pc bs ∗ regsOwn rb ∗ ctUnboundedCtx ∗ ctTraceOwn ct)
       (fun pc' => ⌜pc' = nextPc⌝ ∗
@@ -4112,7 +4362,7 @@ theorem step_pure_ct {prog : X86.Program}
         ctUnboundedCtx ∗ ctTraceOwn (ct ++ ctDelta)) := by
   have h1 := X86.Model.step_pure_eff_raw (prog := prog) (onExit := onExit)
     (Pdelta := fun d => AsmCore.ctTrace? d = some ctDelta)
-    hext hpos hle15 hdec (effFragStep_ctUnbounded ct ctDelta fun _ h => h) heval hdet
+    hext hpos hle15 hdec (effFragStep_ctUnbounded ct ctDelta fun _ h => h) heval hdet hnoHi32
   have hpreEq :
       (codeAt pc bs ∗ regsOwn rb ∗ ctUnboundedCtx ∗ ctTraceOwn ct).toU =
       Iris.BI.BIBase.sep
@@ -4162,13 +4412,14 @@ theorem step_pure_det_ct {prog : X86.Program}
       res.state.mem = s.mem ∧ res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
       res.state.os = s.os ∧ res.undefGpr = 0#16 ∧ res.undefFlags = {} ∧
       ∀ s', res.Agrees s' → AsmCore.ctTrace? (.pc pc :: X86.instEffects s s' inst bs.length) = some ctDelta)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl) :
     ReachesEff prog onExit pc
       (codeAt pc bs ∗ regsOwn rb ∗ ctUnboundedCtx ∗ ctTraceOwn ct)
       (fun pc' => ⌜pc' = nextPc⌝ ∗ regsOwn rb' ∗ ctUnboundedCtx ∗ ctTraceOwn (ct ++ ctDelta)) := by
   have h1 := X86.Model.step_pure_det_eff_raw (prog := prog) (onExit := onExit)
     (Pdelta := fun d => AsmCore.ctTrace? d = some ctDelta)
-    hext hpos hle15 hdec (effFragStep_ctUnbounded ct ctDelta fun _ h => h) heval hdet
+    hext hpos hle15 hdec (effFragStep_ctUnbounded ct ctDelta fun _ h => h) heval hdet hnoHi32
   have hpreEq :
       (codeAt pc bs ∗ regsOwn rb ∗ ctUnboundedCtx ∗ ctTraceOwn ct).toU =
       Iris.BI.BIBase.sep
@@ -4216,7 +4467,9 @@ theorem step_mem_read_ct {prog : X86.Program}
       res.state.mem = s.mem ∧ res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
       res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf ∧
       ∀ s', res.Agrees s' → AsmCore.ctTrace? (.pc pc :: X86.instEffects s s' inst bs.length) = some ctDelta)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : isLdmxcsr inst = false := by rfl) :
     ReachesEff prog onExit pc
       (codeAt pc bs ∗ regsOwn rb ∗ ptsTo addr q memBs ∗ ctUnboundedCtx ∗ ctTraceOwn ct)
       (fun pc' => ⌜pc' = nextPc⌝ ∗
@@ -4224,7 +4477,7 @@ theorem step_mem_read_ct {prog : X86.Program}
         ptsTo addr q memBs ∗ ctUnboundedCtx ∗ ctTraceOwn (ct ++ ctDelta)) := by
   have h1 := X86.Model.step_mem_read_eff_raw (prog := prog) (onExit := onExit)
     (dq := dfracToIris q) (Pdelta := fun d => AsmCore.ctTrace? d = some ctDelta)
-    hext hpos hle15 hdec (effFragStep_ctUnbounded ct ctDelta fun _ h => h) heval hdet
+    hext hpos hle15 hdec (effFragStep_ctUnbounded ct ctDelta fun _ h => h) heval hdet hnoHi32 ((isLdmxcsr_eq_model inst).symm.trans hnoLdmxcsr)
   have hpreEq :
       (codeAt pc bs ∗ regsOwn rb ∗ ptsTo addr q memBs ∗ ctUnboundedCtx ∗ ctTraceOwn ct).toU =
       Iris.BI.BIBase.sep
@@ -4289,7 +4542,9 @@ theorem step_mem_write_ptsTo_ct {prog : X86.Program}
       res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
       res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf ∧
       ∀ s', res.Agrees s' → AsmCore.ctTrace? (.pc pc :: X86.instEffects s s' inst bs.length) = some ctDelta)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : isLdmxcsr inst = false := by rfl) :
     ReachesEff prog onExit pc
       (codeAt pc bs ∗ regsOwn rb ∗ ptsTo addr .full bsOld ∗ ctUnboundedCtx ∗ ctTraceOwn ct)
       (fun pc' => ⌜pc' = nextPc⌝ ∗
@@ -4297,7 +4552,7 @@ theorem step_mem_write_ptsTo_ct {prog : X86.Program}
         ptsTo addr .full bsNew ∗ ctUnboundedCtx ∗ ctTraceOwn (ct ++ ctDelta)) := by
   have h1 := X86.Model.step_mem_write_ptsTo_eff_raw (prog := prog) (onExit := onExit)
     (Pdelta := fun d => AsmCore.ctTrace? d = some ctDelta)
-    hext hpos hle15 hdec hlenEq (effFragStep_ctUnbounded ct ctDelta fun _ h => h) heval hdet
+    hext hpos hle15 hdec hlenEq (effFragStep_ctUnbounded ct ctDelta fun _ h => h) heval hdet hnoHi32 ((isLdmxcsr_eq_model inst).symm.trans hnoLdmxcsr)
   have hpreEq :
       (codeAt pc bs ∗ regsOwn rb ∗ ptsTo addr .full bsOld ∗ ctUnboundedCtx ∗ ctTraceOwn ct).toU =
       Iris.BI.BIBase.sep
@@ -4359,7 +4614,9 @@ theorem step_mem_write_uninit_ct {prog : X86.Program}
       res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
       res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf ∧
       ∀ s', res.Agrees s' → AsmCore.ctTrace? (.pc pc :: X86.instEffects s s' inst bs.length) = some ctDelta)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : isLdmxcsr inst = false := by rfl) :
     ReachesEff prog onExit pc
       (codeAt pc bs ∗ regsOwn rb ∗ ptsToUninit addr bsNew.length ∗ ctUnboundedCtx ∗ ctTraceOwn ct)
       (fun pc' => ⌜pc' = nextPc⌝ ∗
@@ -4367,7 +4624,7 @@ theorem step_mem_write_uninit_ct {prog : X86.Program}
         ptsTo addr .full bsNew ∗ ctUnboundedCtx ∗ ctTraceOwn (ct ++ ctDelta)) := by
   have h1 := X86.Model.step_mem_write_uninit_eff_raw (prog := prog) (onExit := onExit)
     (Pdelta := fun d => AsmCore.ctTrace? d = some ctDelta)
-    hext hpos hle15 hdec (effFragStep_ctUnbounded ct ctDelta fun _ h => h) heval hdet
+    hext hpos hle15 hdec (effFragStep_ctUnbounded ct ctDelta fun _ h => h) heval hdet hnoHi32 ((isLdmxcsr_eq_model inst).symm.trans hnoLdmxcsr)
   have hpreEq :
       (codeAt pc bs ∗ regsOwn rb ∗ ptsToUninit addr bsNew.length ∗ ctUnboundedCtx ∗ ctTraceOwn ct).toU =
       Iris.BI.BIBase.sep
@@ -4422,6 +4679,10 @@ instance sepNoStop_fsBaseOwnAt (q : Dfrac) (v : BitVec 64) : SepNoStop (fsBaseOw
   ⟨by rw [fsBaseOwnAt_toU]; exact X86.GroundBridge.NoStopUPred.ownFrag _⟩
 instance sepNoStop_gsBaseOwn (v : BitVec 64) : SepNoStop (gsBaseOwn v) :=
   ⟨by rw [gsBaseOwn_toU]; exact X86.GroundBridge.NoStopUPred.ownFrag _⟩
+instance sepNoStop_cpuOwn (c : CpuProfile) : SepNoStop (cpuOwn c) :=
+  ⟨by rw [cpuOwn_toU]; exact X86.GroundBridge.NoStopUPred.ownFrag _⟩
+instance sepNoStop_mxcsrCtrlOwn (ctrl : BitVec 32) : SepNoStop (mxcsrCtrlOwn ctrl) :=
+  ⟨by rw [mxcsrCtrlOwn_toU]; exact X86.GroundBridge.NoStopUPred.ownFrag _⟩
 instance sepNoStop_ptsTo (a : BitVec 64) (q : Dfrac) (bs : List (BitVec 8)) : SepNoStop (ptsTo a q bs) :=
   ⟨by rw [ptsTo_toU]; exact X86.GroundBridge.NoStopUPred.ownFrag _⟩
 instance sepNoStop_ptsToUninit (a : BitVec 64) (n : Nat) : SepNoStop (ptsToUninit a n) :=
@@ -4434,6 +4695,10 @@ instance sepNoStop_ptsToLazyFree (a : BitVec 64) (n : Nat) : SepNoStop (ptsToLaz
   ⟨by rw [ptsToLazyFree_toU]; exact X86.GroundBridge.NoStopUPred.ownFrag _⟩
 instance sepNoStop_anonRange (a : BitVec 64) (n : Nat) : SepNoStop (anonRange a n) :=
   ⟨by rw [anonRange_toU]; exact X86.GroundBridge.NoStopUPred.ownFrag _⟩
+instance sepNoStop_mappedPageTok (p : Nat) : SepNoStop (mappedPageTok p) :=
+  ⟨by rw [mappedPageTok_toU]; exact X86.GroundBridge.NoStopUPred.ownFrag _⟩
+instance sepNoStop_mappedPageRange (basePage count : Nat) : SepNoStop (mappedPageRange basePage count) :=
+  ⟨by rw [mappedPageRange_toU]; exact X86.GroundBridge.NoStopUPred.ownFrag _⟩
 instance sepNoStop_physMemOwn (n : Nat) : SepNoStop (physMemOwn n) :=
   ⟨by rw [physMemOwn_toU]; exact X86.GroundBridge.NoStopUPred.ownFrag _⟩
 instance sepNoStop_vaSlotsAt (g : AtomSep.VaGranularity) (k : Nat) : SepNoStop (vaSlotsAt g k) :=
@@ -4618,6 +4883,35 @@ theorem peel_gsBase {s : X86.State} {h : AtomSep.GroundHeap} {v : BitVec 64}
     s.gsBase = v ∧ GroundHoldsAt s h P := by
   unfold GroundHoldsAt at hp ⊢; rw [sepConj_toU, gsBaseOwn_toU] at hp
   exact X86.GroundBridge.GroundHoldsAtRaw.peel_gsBase hp
+theorem cpuOwn_holdsAt {s : X86.State}
+    (hva : ∀ a : BitVec 64, (s.mem.perm a).mapped = true → a.toNat < X86_USER_VA_LIMIT.toNat)
+    (hsig : (s.os.sigPending &&& ~~~s.os.sigMask) = 0#64 ∧
+            (s.os.sigPending &&& ~~~AsmCore.SIGABRT_MASK) = 0#64 ∧ s.os.rlimits = {}) :
+    GroundHoldsAt s AtomSep.GroundHeap.empty (cpuOwn s.cpu) := by
+  unfold GroundHoldsAt; rw [cpuOwn_toU]
+  exact X86.GroundBridge.GroundHoldsAtRaw.cpuOwn_holdsAt hva hsig
+theorem peel_cpuOwn {s : X86.State} {h : AtomSep.GroundHeap} {c : CpuProfile}
+    {P : SepProp} (hp : GroundHoldsAt s h (cpuOwn c ∗ P)) :
+    s.cpu = c ∧ GroundHoldsAt s h P := by
+  unfold GroundHoldsAt at hp ⊢; rw [sepConj_toU, cpuOwn_toU] at hp
+  exact X86.GroundBridge.GroundHoldsAtRaw.peel_cpuOwn hp
+theorem mxcsrCtrlOwn_holdsAt {s : X86.State}
+    (hva : ∀ a : BitVec 64, (s.mem.perm a).mapped = true → a.toNat < X86_USER_VA_LIMIT.toNat)
+    (hsig : (s.os.sigPending &&& ~~~s.os.sigMask) = 0#64 ∧
+            (s.os.sigPending &&& ~~~AsmCore.SIGABRT_MASK) = 0#64 ∧ s.os.rlimits = {}) :
+    GroundHoldsAt s AtomSep.GroundHeap.empty (mxcsrCtrlOwn (s.mxcsr &&& 0xFFFFFFC0#32)) := by
+  unfold GroundHoldsAt; rw [mxcsrCtrlOwn_toU]
+  exact X86.GroundBridge.GroundHoldsAtRaw.mxcsrCtrlOwn_holdsAt hva hsig
+theorem peel_mxcsrCtrlOwn {s : X86.State} {h : AtomSep.GroundHeap} {ctrl : BitVec 32}
+    {P : SepProp} (hp : GroundHoldsAt s h (mxcsrCtrlOwn ctrl ∗ P)) :
+    (s.mxcsr &&& 0xFFFFFFC0#32) = ctrl ∧ GroundHoldsAt s h P := by
+  unfold GroundHoldsAt at hp ⊢; rw [sepConj_toU, mxcsrCtrlOwn_toU] at hp
+  exact X86.GroundBridge.GroundHoldsAtRaw.peel_mxcsrCtrlOwn hp
+theorem sep_mxcsrCtrlOwn {s : X86.State} {h : AtomSep.GroundHeap} {P : SepProp}
+    (hp : GroundHoldsAt s h P) :
+    GroundHoldsAt s h (mxcsrCtrlOwn (s.mxcsr &&& 0xFFFFFFC0#32) ∗ P) := by
+  unfold GroundHoldsAt at hp ⊢; rw [sepConj_toU, mxcsrCtrlOwn_toU]
+  exact X86.GroundBridge.GroundHoldsAtRaw.sep_mxcsrCtrlOwn hp
 theorem peel_ptsTo_full {s : X86.State} {h : AtomSep.GroundHeap}
     {addr : BitVec 64} {bs : List (BitVec 8)} {P2 : SepProp} (hlen : bs.length ≤ 2 ^ 64)
     (hp : GroundHoldsAt s h (ptsTo addr .full bs ∗ P2)) :
@@ -4759,6 +5053,97 @@ theorem ReachesEff.ground_adequacy_stepReachesTrace {prog : X86.Program}
     (fun pc' rb' => (hns pc' rb').noStop)
     hrun hpc hva hsig hd hm hfrozen hctx' hpre hreach_raw
 
+/-- Sealed untraced ground adequacy lifting plain `X86.Reaches` directly into `X86.StepReaches prog`,
+    framing any disjoint caller ground heap `h_frame` across the entire execution and providing
+    persistent `cpuOwn s0.cpu` in the entry precondition. -/
+theorem Reaches.ground_adequacy_stepReaches {prog : X86.Program}
+    {s0 : X86.State} {entryPc : BitVec 64}
+    {h_pre h_frame : AtomSep.GroundHeap} {frozenDom : BitVec 64 → Bool}
+    {ctx P_pre : SepProp}
+    {P_reg : BitVec 64 → X86Regs → Prop}
+    {R_post : BitVec 64 → X86Regs → SepProp}
+    [hns : ∀ pc' rb', SepNoStop (R_post pc' rb')]
+    (hrun : s0.status = .Running)
+    (hpc : s0.rip = entryPc)
+    (hva : ∀ a : BitVec 64, (s0.mem.perm a).mapped = true → a.toNat < X86_USER_VA_LIMIT.toNat)
+    (hsig : (s0.os.sigPending &&& ~~~s0.os.sigMask) = 0#64 ∧
+            (s0.os.sigPending &&& ~~~AsmCore.SIGABRT_MASK) = 0#64 ∧ s0.os.rlimits = {})
+    (hd : h_pre.Disjoint h_frame)
+    (hm : (h_pre.union h_frame).Matches s0.mem)
+    (hfrozen : ∀ a, frozenDom a = true →
+      (s0.mem.perm a = some AsmCore.Perm.rx ∨ s0.mem.perm a = some AsmCore.Perm.ro) ∧
+      s0.mem.isLazyFree a = false)
+    (hctx : memPool s0.mem frozenDom ⊢ |==> ctx)
+    (hpre : GroundHoldsAt s0 h_pre P_pre)
+    (hreach :
+      Reaches { prog := prog, onExit := fun _ => False, oom := fun _ => False } entryPc
+        (ctx ∗ regsOwn (X86Regs.ofState s0) ∗ cpuOwn s0.cpu ∗ P_pre)
+        (fun pc' => ∃ₛ rb', ⌜P_reg pc' rb'⌝ ∗ regsOwn rb' ∗ R_post pc' rb')) :
+    X86.StepReaches prog
+      (fun sf =>
+        ∃ h_post : AtomSep.GroundHeap,
+          sf.status = .Running ∧
+          P_reg sf.rip (X86Regs.ofState sf) ∧
+          h_post.Disjoint h_frame ∧
+          (h_post.union h_frame).Matches sf.mem ∧
+          GroundHoldsAt sf h_post (R_post sf.rip (X86Regs.ofState sf)))
+      s0 := by
+  have hctx' : Iris.BI.BIBase.Entails
+      (X86.World.ownFrag (X86.World.fragMemPool s0.mem frozenDom)) (Iris.BUpd.bupd ctx.toU) := by
+    unfold memPool at hctx; unseal_exec; exact hctx
+  have hreach_raw :
+      X86.Model.ReachesRaw prog (fun _ => False) (fun _ => False) (fun _ => False) entryPc
+        (Iris.BI.BIBase.sep ctx.toU
+          (Iris.BI.BIBase.sep (X86.World.ownFrag (X86.World.fragRegs (X86Regs.ofState s0)))
+            (Iris.BI.BIBase.sep (X86.World.ownFrag (X86.World.fragCpu s0.cpu)) P_pre.toU)))
+        (fun pc' => Iris.BI.BIBase.exists fun rb' =>
+          Iris.BI.BIBase.sep (Iris.BI.BIBase.pure (P_reg pc' rb'))
+            (Iris.BI.BIBase.sep (X86.World.ownFrag (X86.World.fragRegs rb')) (R_post pc' rb').toU)) := by
+    have hr := hreach
+    rw [Reaches_unseal] at hr
+    simpa only [sepConj_toU, sepExists_toU, pure_toU, regsOwn_toU, cpuOwn_toU] using hr
+  exact X86.GroundBridge.ground_reaches_stop_adequacy
+    (fun pc' rb' => (hns pc' rb').noStop)
+    hrun hpc hva hsig hd hm hfrozen hctx' hpre hreach_raw
+
+/-- Sealed untraced ground adequacy supplying both persistent `cpuOwn s0.cpu` and
+    persistent `mxcsrCtrlOwn (s0.mxcsr &&& 0xFFFFFFC0#32)` in the entry precondition. -/
+theorem Reaches.ground_adequacy_stepReaches_cpu_mxcsr {prog : X86.Program}
+    {s0 : X86.State} {entryPc : BitVec 64}
+    {h_pre h_frame : AtomSep.GroundHeap} {frozenDom : BitVec 64 → Bool}
+    {ctx P_pre : SepProp}
+    {P_reg : BitVec 64 → X86Regs → Prop}
+    {R_post : BitVec 64 → X86Regs → SepProp}
+    [hns : ∀ pc' rb', SepNoStop (R_post pc' rb')]
+    (hrun : s0.status = .Running)
+    (hpc : s0.rip = entryPc)
+    (hva : ∀ a : BitVec 64, (s0.mem.perm a).mapped = true → a.toNat < X86_USER_VA_LIMIT.toNat)
+    (hsig : (s0.os.sigPending &&& ~~~s0.os.sigMask) = 0#64 ∧
+            (s0.os.sigPending &&& ~~~AsmCore.SIGABRT_MASK) = 0#64 ∧ s0.os.rlimits = {})
+    (hd : h_pre.Disjoint h_frame)
+    (hm : (h_pre.union h_frame).Matches s0.mem)
+    (hfrozen : ∀ a, frozenDom a = true →
+      (s0.mem.perm a = some AsmCore.Perm.rx ∨ s0.mem.perm a = some AsmCore.Perm.ro) ∧
+      s0.mem.isLazyFree a = false)
+    (hctx : memPool s0.mem frozenDom ⊢ |==> ctx)
+    (hpre : GroundHoldsAt s0 h_pre P_pre)
+    (hreach :
+      Reaches { prog := prog, onExit := fun _ => False, oom := fun _ => False } entryPc
+        (ctx ∗ regsOwn (X86Regs.ofState s0) ∗ cpuOwn s0.cpu ∗
+          mxcsrCtrlOwn (s0.mxcsr &&& 0xFFFFFFC0#32) ∗ P_pre)
+        (fun pc' => ∃ₛ rb', ⌜P_reg pc' rb'⌝ ∗ regsOwn rb' ∗ R_post pc' rb')) :
+    X86.StepReaches prog
+      (fun sf =>
+        ∃ h_post : AtomSep.GroundHeap,
+          sf.status = .Running ∧
+          P_reg sf.rip (X86Regs.ofState sf) ∧
+          h_post.Disjoint h_frame ∧
+          (h_post.union h_frame).Matches sf.mem ∧
+          GroundHoldsAt sf h_post (R_post sf.rip (X86Regs.ofState sf)))
+      s0 :=
+  Reaches.ground_adequacy_stepReaches hrun hpc hva hsig hd hm hfrozen hctx
+    (GroundHoldsAt.sep_mxcsrCtrlOwn hpre) hreach
+
 /-! ## 12. History-Indexed State-Invariant Traced Hoare Core (`ExecAtEffHistInv`, `ReachesEffHistInv`) -/
 
 private opaque ExecAtEffHistInv_seal :
@@ -4838,7 +5223,7 @@ local macro "unseal_hist" : tactic =>
     sepAnd_toU, sepOr_toU, sepExists_toU, sepForall_toU, pers_toU, bupd_toU, SepProp.toU_ofU,
     dfracToIris_full, dfracToIris_discarded, ownFragSep_toU, ownEffSep_toU,
     regsOwn_toU, fsBaseOwnAt_toU, fsBaseOwn_toU, gsBaseOwn_toU, ptsTo_toU, ptsToUninit_toU,
-    codeAt_toU, protNoneRange_toU, ptsToLazyFree_toU, anonRange_toU, physMemOwn_toU,
+    codeAt_toU, protNoneRange_toU, ptsToLazyFree_toU, anonRange_toU, mappedPageTok_toU, mappedPageRange_toU, physMemOwn_toU,
     vaSlotsAt_toU, vmaTokenAt_toU, effectsOwn_toU, effectsIgnored_toU, ctTraceOwn_toU,
     ctTraceIgnored_toU, syscallTraceOwn_toU, syscallTraceIgnored_toU, memCapOwn_toU,
     memCredits_toU, memCreditsUnbounded_toU, memSpent_toU, ExecAtEff_toU, ReachesEff_unseal,
@@ -5254,7 +5639,8 @@ theorem step_pure_ct
       res.state.status = .Running ∧ res.state.rip = nextPc ∧ X86Regs.ofState res.state = rb' ∧
       res.state.mem = s.mem ∧ res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
       res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl) :
     ReachesEffHistInv stepRel stepEffects onExit Pstate Pstate' pc
       (codeAt pc bs ∗ regsOwn rb ∗ ctUnboundedCtx ∗ ctTraceOwn ct0)
       (fun pc' => ⌜pc' = nextPc⌝ ∗
@@ -5267,7 +5653,7 @@ theorem step_pure_ct
     hpos hle15 hdec hprog (ReachesEff.effFragStep_ctUnbounded ct0 ctDelta fun _ h => h)
     (fun eff0 _ _ s s' hrun hrip hpst hrel hs' =>
       href eff0 s s' hrun hrip hpst (effFragRel_ctUnbounded_ct hrel) hs')
-    heval hdet
+    heval hdet hnoHi32
   rw [ReachesEffHistInv_unseal]
   have hpreEq :
       (codeAt pc bs ∗ regsOwn rb ∗ ctUnboundedCtx ∗ ctTraceOwn ct0).toU =
@@ -5306,7 +5692,8 @@ theorem step_pure_det_ct
       res.state.status = .Running ∧ res.state.rip = nextPc ∧ X86Regs.ofState res.state = rb' ∧
       res.state.mem = s.mem ∧ res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
       res.state.os = s.os ∧ res.undefGpr = 0#16 ∧ res.undefFlags = {})
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl) :
     ReachesEffHistInv stepRel stepEffects onExit Pstate Pstate' pc
       (codeAt pc bs ∗ regsOwn rb ∗ ctUnboundedCtx ∗ ctTraceOwn ct0)
       (fun pc' => ⌜pc' = nextPc⌝ ∗ regsOwn rb' ∗ ctUnboundedCtx ∗ ctTraceOwn (ct0 ++ ctDelta)) := by
@@ -5317,7 +5704,7 @@ theorem step_pure_det_ct
     hpos hle15 hdec hprog (ReachesEff.effFragStep_ctUnbounded ct0 ctDelta fun _ h => h)
     (fun eff0 _ _ s s' hrun hrip hpst hrel hs' =>
       href eff0 s s' hrun hrip hpst (effFragRel_ctUnbounded_ct hrel) hs')
-    heval hdet
+    heval hdet hnoHi32
   rw [ReachesEffHistInv_unseal]
   have hpreEq :
       (codeAt pc bs ∗ regsOwn rb ∗ ctUnboundedCtx ∗ ctTraceOwn ct0).toU =
@@ -5360,7 +5747,9 @@ theorem step_mem_read_ct
       res.state.status = .Running ∧ res.state.rip = nextPc ∧ X86Regs.ofState res.state = rb' ∧
       res.state.mem = s.mem ∧ res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
       res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : isLdmxcsr inst = false := by rfl) :
     ReachesEffHistInv stepRel stepEffects onExit Pstate Pstate' pc
       (codeAt pc bs ∗ regsOwn rb ∗ ptsTo addr q memBs ∗ ctUnboundedCtx ∗ ctTraceOwn ct0)
       (fun pc' => ⌜pc' = nextPc⌝ ∗
@@ -5373,7 +5762,7 @@ theorem step_mem_read_ct
     hpos hle15 hdec hprog (ReachesEff.effFragStep_ctUnbounded ct0 ctDelta fun _ h => h)
     (fun eff0 _ _ s s' hrun hrip hpst hrel hs' =>
       href eff0 s s' hrun hrip hpst (effFragRel_ctUnbounded_ct hrel) hs')
-    heval hdet
+    heval hdet hnoHi32 ((isLdmxcsr_eq_model inst).symm.trans hnoLdmxcsr)
   rw [ReachesEffHistInv_unseal]
   have hpreEq :
       (codeAt pc bs ∗ regsOwn rb ∗ ptsTo addr q memBs ∗ ctUnboundedCtx ∗ ctTraceOwn ct0).toU =
@@ -5426,7 +5815,9 @@ theorem step_mem_write_ptsTo_ct
       (∀ a, ¬ (a - addr).toNat < bsNew.length → res.state.mem.cells a = s.mem.cells a) ∧
       res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
       res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : isLdmxcsr inst = false := by rfl) :
     ReachesEffHistInv stepRel stepEffects onExit Pstate Pstate' pc
       (codeAt pc bs ∗ regsOwn rb ∗ ptsTo addr .full bsOld ∗ ctUnboundedCtx ∗ ctTraceOwn ct0)
       (fun pc' => ⌜pc' = nextPc⌝ ∗
@@ -5439,7 +5830,7 @@ theorem step_mem_write_ptsTo_ct
     hpos hle15 hdec hlenEq hprog (ReachesEff.effFragStep_ctUnbounded ct0 ctDelta fun _ h => h)
     (fun eff0 _ _ s s' hrun hrip hpst hrel hs' =>
       href eff0 s s' hrun hrip hpst (effFragRel_ctUnbounded_ct hrel) hs')
-    heval hdet
+    heval hdet hnoHi32 ((isLdmxcsr_eq_model inst).symm.trans hnoLdmxcsr)
   rw [ReachesEffHistInv_unseal]
   have hpreEq :
       (codeAt pc bs ∗ regsOwn rb ∗ ptsTo addr .full bsOld ∗ ctUnboundedCtx ∗ ctTraceOwn ct0).toU =
@@ -5489,7 +5880,9 @@ theorem step_mem_write_uninit_ct
       (∀ a, ¬ (a - addr).toNat < bsNew.length → res.state.mem.cells a = s.mem.cells a) ∧
       res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
       res.state.os = s.os ∧ res.undefGpr = ug ∧ res.undefFlags = uf)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : isLdmxcsr inst = false := by rfl) :
     ReachesEffHistInv stepRel stepEffects onExit Pstate Pstate' pc
       (codeAt pc bs ∗ regsOwn rb ∗ ptsToUninit addr bsNew.length ∗ ctUnboundedCtx ∗ ctTraceOwn ct0)
       (fun pc' => ⌜pc' = nextPc⌝ ∗
@@ -5502,7 +5895,7 @@ theorem step_mem_write_uninit_ct
     hpos hle15 hdec hprog (ReachesEff.effFragStep_ctUnbounded ct0 ctDelta fun _ h => h)
     (fun eff0 _ _ s s' hrun hrip hpst hrel hs' =>
       href eff0 s s' hrun hrip hpst (effFragRel_ctUnbounded_ct hrel) hs')
-    heval hdet
+    heval hdet hnoHi32 ((isLdmxcsr_eq_model inst).symm.trans hnoLdmxcsr)
   rw [ReachesEffHistInv_unseal]
   have hpreEq :
       (codeAt pc bs ∗ regsOwn rb ∗ ptsToUninit addr bsNew.length ∗ ctUnboundedCtx ∗ ctTraceOwn ct0).toU =
@@ -5524,7 +5917,9 @@ private theorem applySyscallResult_fields_hist (s : X86.State) (r : AsmCore.Sysc
     (X86.applySyscallResult s r).os = r.os ∧
     (X86.applySyscallResult s r).status = r.status ∧
     (X86.applySyscallResult s r).fsBase = s.fsBase ∧
-    (X86.applySyscallResult s r).gsBase = s.gsBase := by
+    (X86.applySyscallResult s r).gsBase = s.gsBase ∧
+    (X86.applySyscallResult s r).cpu = s.cpu ∧
+    (X86.applySyscallResult s r).mxcsr = s.mxcsr := by
   unfold X86.applySyscallResult
   cases r.writeRet <;> cases r.advancePc <;>
     simp [X86.CpuState.writeReg64, X86.CpuState.setRip]
@@ -5633,7 +6028,7 @@ private theorem reachesEffHistInv_of_linuxSyscallStep
       | extern _ hsome _ => cases hsome
       | extern_fault _ hsome _ => cases hsome
     have hlinPre : AtomSep.LinuxMemRel X86.World.x86VaSlotConfig s.mem s.os fPre := by
-      have hlinAll := hrel.2.2.2.2.2
+      have hlinAll := hrel.2.2.2.2.2.2.2
       simp only [X86.World.X86MachineFrag.op_linux, X86.World.fragCodeAt, X86.World.fragRegs,
         X86.World.ofLinux, AtomSep.LinuxMemFrag.empty_op] at hlinAll
       exact AtomSep.linuxMemRel_mono_right hlinAll
@@ -5647,7 +6042,7 @@ private theorem reachesEffHistInv_of_linuxSyscallStep
     unfold X86.liftRel at hstd; rw [hargs] at hstd
     obtain ⟨r, rfl, hfr, hout⟩ :=
       hsafe (fun r => sRaw = X86.applySyscallResult (X86.Model.syscallPreState s) r) hstd
-    obtain ⟨hmem, hos, hstat, hfs, hgs⟩ := applySyscallResult_fields_hist (X86.Model.syscallPreState s) r
+    obtain ⟨hmem, hos, hstat, hfs, hgs, hcpu, hmx⟩ := applySyscallResult_fields_hist (X86.Model.syscallPreState s) r
     have hwrap : X86.wrapSvcState (X86.Model.syscallPreState s)
           (X86.applySyscallResult (X86.Model.syscallPreState s) r) =
         X86.applySyscallResult (X86.Model.syscallPreState s) r :=
@@ -5682,6 +6077,8 @@ private theorem reachesEffHistInv_of_linuxSyscallStep
               rw [hmem]; exact hva')
           (by change AtomSep.SigStateInvCore (X86.applySyscallResult (X86.Model.syscallPreState s) r).os
               rw [hos]; exact hsig')
+          hcpu
+          (by change (X86.applySyscallResult (X86.Model.syscallPreState s) r).mxcsr &&& _ = _; rw [hmx]; rfl)
       · rw [hrip', X86.World.ownFrag_op]
         simp only [sepConj_toU, pure_toU, ctUnbounded_toU (ct0 ++ ctD)]
         exact X86.Model.pure_sep_intro_l trivial
@@ -5744,7 +6141,8 @@ theorem step_sys_mmap_anon_rw_zero_at (g : AtomSep.VaGranularity)
           base.toNat + size ≤ X86_USER_VA_LIMIT.toNat⌝ ∗
           Reaches.afterSyscallRegsOwn rb base ∗
           ptsTo base .full (List.replicate size 0#8) ∗
-          anonRange base size) ∗
+          anonRange base size ∗
+          mappedPageRange (base.toNat / AsmCore.PAGE_SIZE) (size / AsmCore.PAGE_SIZE)) ∗
         ctUnboundedCtx ∗ ctTraceOwn (ct0 ++ ctD)) := by
   intro size
   have h := reachesEffHistInv_of_linuxSyscallStep
@@ -5755,7 +6153,8 @@ theorem step_sys_mmap_anon_rw_zero_at (g : AtomSep.VaGranularity)
         base.toNat + size ≤ X86_USER_VA_LIMIT.toNat⌝ ∗
       Reaches.afterSyscallRegsOwn rb base ∗
       ptsTo base .full (List.replicate size 0#8) ∗
-      anonRange base size)
+      anonRange base size ∗
+      mappedPageRange (base.toNat / AsmCore.PAGE_SIZE) (size / AsmCore.PAGE_SIZE))
     hnr (fun _ _ h => X86.Model.syscall_standard_mmap h)
     (AtomSep.linuxStep_mmap_anon_rw_zero_at X86.World.x86SyscallEnv g hlen_pos hsize hprot hflags hoff0)
     hprog hpin
@@ -5763,8 +6162,9 @@ theorem step_sys_mmap_anon_rw_zero_at (g : AtomSep.VaGranularity)
       have hret : ret = base := hrax.symm.trans hbase
       subst hret; subst hf
       simp only [sepConj_toU, pure_toU, sepExists_toU, regsOwn_toU, ptsTo_toU, anonRange_toU,
-        dfracToIris_full, X86.World.ofLinux_op, X86.World.ownFrag_op, X86.World.ofLinux_fragPtsTo,
-        X86.Model.ownFragAfterSyscall, X86.Model.afterSyscallRegs, Reaches.afterSyscallRegs]
+        mappedPageRange_toU, dfracToIris_full, X86.World.ofLinux_op, X86.World.ownFrag_op,
+        X86.World.ofLinux_fragPtsTo, X86.Model.ownFragAfterSyscall, X86.Model.afterSyscallRegs,
+        Reaches.afterSyscallRegs]
       exact X86.Model.pure_sep_intro_l ⟨hmin, hpg, hlim⟩ .rfl)
   refine mono_pre ?_ h
   unfold physMemOwn vaSlotsAt
@@ -5807,7 +6207,9 @@ theorem step_sys_mremap_maymove_at (g : AtomSep.VaGranularity)
     let physRefund := oldAligned - newAligned
     let Ppre := ptsTo (rb.regs.get .rdi) .full bs ∗
       ptsToUninit (rb.regs.get .rdi + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
-      anonRange (rb.regs.get .rdi) oldAligned ∗ vaSlotsAt g 2 ∗ physMemOwn physNeed
+      anonRange (rb.regs.get .rdi) oldAligned ∗
+      mappedPageRange ((rb.regs.get .rdi).toNat / AsmCore.PAGE_SIZE) (oldAligned / AsmCore.PAGE_SIZE) ∗
+      vaSlotsAt g 2 ∗ physMemOwn physNeed
     ReachesEffHistInv stepRel stepEffects onExit Pstate Pstate' pc
       (codeAt pc Reaches.syscallBytes ∗ regsOwn rb ∗ Ppre ∗ ctUnboundedCtx ∗ ctTraceOwn ct0)
       (fun pc' => ⌜pc' = pc + 2#64⌝ ∗
@@ -5816,7 +6218,9 @@ theorem step_sys_mremap_maymove_at (g : AtomSep.VaGranularity)
           Reaches.afterSyscallRegsOwn rb ret ∗
           ptsTo ret .full (bs.take newAligned) ∗
           ptsToUninit (ret + BitVec.ofNat 64 keepLen) (newAligned - keepLen) ∗
-          anonRange ret newAligned ∗ physMemOwn physRefund) ∨ₛ
+          anonRange ret newAligned ∗
+          mappedPageRange (ret.toNat / AsmCore.PAGE_SIZE) (newAligned / AsmCore.PAGE_SIZE) ∗
+          physMemOwn physRefund) ∨ₛ
          (⌜ret = -AsmCore.ENOMEM ∨ ret = AsmCore.EFAULT_RET⌝ ∗
           Reaches.afterSyscallRegsOwn rb ret ∗ Ppre)) ∗
         ctUnboundedCtx ∗ ctTraceOwn (ct0 ++ ctD)) := by
@@ -5831,7 +6235,9 @@ theorem step_sys_mremap_maymove_at (g : AtomSep.VaGranularity)
         Reaches.afterSyscallRegsOwn rb ret ∗
         ptsTo ret .full (bs.take newAligned) ∗
         ptsToUninit (ret + BitVec.ofNat 64 keepLen) (newAligned - keepLen) ∗
-        anonRange ret newAligned ∗ physMemOwn physRefund) ∨ₛ
+        anonRange ret newAligned ∗
+        mappedPageRange (ret.toNat / AsmCore.PAGE_SIZE) (newAligned / AsmCore.PAGE_SIZE) ∗
+        physMemOwn physRefund) ∨ₛ
       (⌜ret = -AsmCore.ENOMEM ∨ ret = AsmCore.EFAULT_RET⌝ ∗
         Reaches.afterSyscallRegsOwn rb ret ∗ Ppre))
     hnr (fun _ _ h => X86.Model.syscall_standard_mremap h)
@@ -5845,28 +6251,31 @@ theorem step_sys_mremap_maymove_at (g : AtomSep.VaGranularity)
         rw [sepOr_toU]
         refine Iris.BI.Entails.trans ?_ Iris.BI.or_intro_l
         simp only [sepConj_toU, pure_toU, sepExists_toU, regsOwn_toU, ptsTo_toU, ptsToUninit_toU,
-          anonRange_toU, physMemOwn_toU, dfracToIris_full, X86.World.ofLinux_op, X86.World.ownFrag_op,
-          X86.World.ofLinux_fragPtsTo, X86.World.ofLinux_fragPtsToUninit,
-          X86.Model.ownFragAfterSyscall, X86.Model.afterSyscallRegs, Reaches.afterSyscallRegs]
+          anonRange_toU, mappedPageRange_toU, physMemOwn_toU, dfracToIris_full,
+          X86.World.ofLinux_op, X86.World.ownFrag_op, X86.World.ofLinux_fragPtsTo,
+          X86.World.ofLinux_fragPtsToUninit, X86.Model.ownFragAfterSyscall,
+          X86.Model.afterSyscallRegs, Reaches.afterSyscallRegs]
         exact X86.Model.pure_sep_intro_l ⟨hmin, hpg_r, hlim_r⟩ .rfl
       · subst hf
         rw [sepOr_toU]
         refine Iris.BI.Entails.trans ?_ Iris.BI.or_intro_r
         dsimp only [Ppre]
         simp only [sepConj_toU, pure_toU, sepExists_toU, regsOwn_toU, ptsTo_toU, ptsToUninit_toU,
-          anonRange_toU, vaSlotsAt_toU, physMemOwn_toU, dfracToIris_full, X86.World.ofLinux_op,
-          X86.World.ownFrag_op, X86.World.ofLinux_fragPtsTo, X86.World.ofLinux_fragPtsToUninit,
-          X86.Model.ownFragAfterSyscall, X86.Model.afterSyscallRegs, Reaches.afterSyscallRegs]
+          anonRange_toU, mappedPageRange_toU, vaSlotsAt_toU, physMemOwn_toU, dfracToIris_full,
+          X86.World.ofLinux_op, X86.World.ownFrag_op, X86.World.ofLinux_fragPtsTo,
+          X86.World.ofLinux_fragPtsToUninit, X86.Model.ownFragAfterSyscall,
+          X86.Model.afterSyscallRegs, Reaches.afterSyscallRegs]
         exact X86.Model.pure_sep_intro_l herr .rfl)
   refine mono_pre ?_ h
   dsimp only [Ppre]
-  unfold ptsTo ptsToUninit anonRange vaSlotsAt physMemOwn
+  unfold ptsTo ptsToUninit anonRange mappedPageRange vaSlotsAt physMemOwn
   simp only [dfracToIris_full, X86.World.ofLinux_op, ownFragSep_op,
     ← X86.World.ofLinux_fragPtsTo, ← X86.World.ofLinux_fragPtsToUninit, sepConj_assoc]
   exact Entails.rfl
 
-/-- History-indexed traced `SYS_munmap` (`__NR_munmap = 11`) over an owned `MunmapRegion`,
-    refunding `physMemOwn refund` and returning `0#64` in `rax` (havocing `rcx`/`r11`). -/
+/-- History-indexed traced `SYS_munmap` (`__NR_munmap = 11`) over an owned `MunmapRegion` paired
+    with its exclusive page-unmap authority, refunding `physMemOwn refund` and returning `0#64` in
+    `rax` (havocing `rcx`/`r11`). -/
 theorem step_sys_munmap
     {stepRel : List X86.Effect → X86.State → X86.State → Prop}
     {stepEffects : X86.State → X86.State → List X86.Effect}
@@ -5889,13 +6298,17 @@ theorem step_sys_munmap
       X86.Step X86.Program.pureMem s s' ∧
       (s'.status = .Running → s'.rip = pc + 2#64 →
         Pstate' (pc + 2#64) s' ∧ AsmCore.ctTrace? (stepEffects s s') = some ctD)) :
+    let size := AsmCore.pageAlignUp (rb.regs.get .rsi).toNat
     ReachesEffHistInv stepRel stepEffects onExit Pstate Pstate' pc
-      (codeAt pc Reaches.syscallBytes ∗ regsOwn rb ∗ Preg ∗ ctUnboundedCtx ∗ ctTraceOwn ct0)
+      (codeAt pc Reaches.syscallBytes ∗ regsOwn rb ∗ Preg ∗
+        mappedPageRange ((rb.regs.get .rdi).toNat / AsmCore.PAGE_SIZE) (size / AsmCore.PAGE_SIZE) ∗
+        ctUnboundedCtx ∗ ctTraceOwn ct0)
       (fun pc' => ⌜pc' = pc + 2#64⌝ ∗
         (Reaches.afterSyscallRegsOwn rb 0#64 ∗ physMemOwn refund) ∗
         ctUnboundedCtx ∗ ctTraceOwn (ct0 ++ ctD)) := by
+  intro size
   obtain ⟨fReg, hraw, rfl⟩ := munmapRegion_to_raw hreg
-  exact reachesEffHistInv_of_linuxSyscallStep
+  have h := reachesEffHistInv_of_linuxSyscallStep
     (stepRel := stepRel) (stepEffects := stepEffects) (onExit := onExit)
     (Pstate := Pstate) (Pstate' := Pstate') (pc := pc) (rb := rb)
     (Ppin := fun _ => True) (ct0 := ct0) (ctD := ctD)
@@ -5911,6 +6324,10 @@ theorem step_sys_munmap
       simp only [sepConj_toU, sepExists_toU, regsOwn_toU, physMemOwn_toU,
         X86.Model.ownFragAfterSyscall, X86.Model.afterSyscallRegs, Reaches.afterSyscallRegs]
       exact .rfl)
+  refine mono_pre ?_ h
+  unfold mappedPageRange
+  simp only [X86.World.ofLinux_op, ownFragSep_op, sepConj_assoc]
+  exact Entails.rfl
 
 /-- Strictly demonic history-indexed traced `SYS_getrandom` (`__NR_getrandom = 318`) overwriting
     `ptsTo (rb.regs.get .rdi) .full oldBytes`: universally quantifies over all output byte lists
@@ -5971,5 +6388,975 @@ theorem step_sys_getrandom
   exact Entails.rfl
 
 end ReachesEffHistInv
+
+/-! ## 13. Pre-Step State-Guarded Execution (`ExecAtWith`, `ReachesWith`) -/
+
+private def ExecAtWithRaw (prog : X86.Program)
+    (onExit : AsmCore.Process.ProcessOutcome → Prop)
+    (oom : X86.State → Prop) (onFault : String → Prop)
+    (pc : BitVec 64) (G : X86.State → Prop) : Iris.UPred X86.World.X86WorldUR :=
+  Iris.BI.BIBase.forall fun (box : AtomSep.DiscreteVal (AtomSep.StopPredCore X86.State)) =>
+    Iris.BI.BIBase.forall fun (tr : List X86.State) =>
+      Iris.BI.BIBase.forall fun (trackEff : Bool) =>
+        Iris.BI.BIBase.forall fun (eff : List X86.Effect) =>
+          Iris.BI.BIBase.forall fun (memCap : Option Nat) =>
+            Iris.BI.BIBase.forall fun (horizon : Option Nat) =>
+              Iris.BI.BIBase.forall fun (synced : Bool) =>
+                Iris.BI.BIBase.forall fun (s : X86.State) =>
+                  Iris.BI.BIBase.wand (Iris.BI.BIBase.pure (s.status = .Running ∧ s.rip = pc ∧ G s))
+                    (Iris.BI.BIBase.wand
+                      (Iris.BI.BIBase.sep (X86.World.StateInterp s)
+                        (X86.World.StopTraceEffInterp box.val tr trackEff eff memCap horizon synced))
+                      (Iris.BUpd.bupd (Iris.BI.BIBase.pure
+                        (X86.Model.SafeRun prog onExit oom onFault (fun st => ∀ tr', box.val tr' st) s))))
+
+private opaque ExecAtWith_seal :
+    { f : RunCfg → BitVec 64 → (X86.State → Prop) → SepProp //
+      f = fun cfg pc G => SepProp.ofU (ExecAtWithRaw cfg.prog cfg.onExit cfg.oom cfg.onFault pc G) } :=
+  ⟨fun cfg pc G => SepProp.ofU (ExecAtWithRaw cfg.prog cfg.onExit cfg.oom cfg.onFault pc G), rfl⟩
+
+/-- Sealed pre-step state-guarded execution anchor at `pc` (assuming pure guard `G s` on the
+    current concrete state `s` prior to stepping). -/
+def ExecAtWith (cfg : RunCfg) (pc : BitVec 64) (G : X86.State → Prop) : SepProp :=
+  ExecAtWith_seal.1 cfg pc G
+
+private theorem ExecAtWith_unseal (cfg : RunCfg) (pc : BitVec 64) (G : X86.State → Prop) :
+    ExecAtWith cfg pc G = SepProp.ofU (ExecAtWithRaw cfg.prog cfg.onExit cfg.oom cfg.onFault pc G) :=
+  congrFun (congrFun (congrFun ExecAtWith_seal.2 cfg) pc) G
+
+@[simp] private theorem ExecAtWith_toU (cfg : RunCfg) (pc : BitVec 64) (G : X86.State → Prop) :
+    (ExecAtWith cfg pc G).toU = ExecAtWithRaw cfg.prog cfg.onExit cfg.oom cfg.onFault pc G := by
+  rw [ExecAtWith_unseal, SepProp.toU_ofU]
+
+/-- Pre-step state-guarded `Reaches` judgment over `X86.SepProp`: accumulates pure read-only
+    observations (`s.cpu = c`, `s.mem.canRead`/`read8`) into `G s` across `bupd` and
+    `materialize_uninit` prior to executing one concrete machine step. -/
+@[expose] def ReachesWith (cfg : RunCfg) (pc : BitVec 64) (G : X86.State → Prop)
+    (P : SepProp) (post : BitVec 64 → SepProp) : Prop :=
+  P ⊢ ((∀ₛ pc', post pc' -∗ ExecAt cfg pc') -∗ ExecAtWith cfg pc G)
+
+private theorem ExecAtWithRaw.bupd {prog : X86.Program}
+    {onExit : AsmCore.Process.ProcessOutcome → Prop} {oom : X86.State → Prop}
+    {onFault : String → Prop} {pc : BitVec 64} {G : X86.State → Prop} :
+    Iris.BI.BIBase.Entails (Iris.BUpd.bupd (ExecAtWithRaw prog onExit oom onFault pc G))
+      (ExecAtWithRaw prog onExit oom onFault pc G) := by
+  unfold ExecAtWithRaw
+  refine Iris.BI.forall_intro fun box => Iris.BI.forall_intro fun tr =>
+    Iris.BI.forall_intro fun trackEff => Iris.BI.forall_intro fun eff =>
+    Iris.BI.forall_intro fun memCap => Iris.BI.forall_intro fun horizon =>
+    Iris.BI.forall_intro fun synced => Iris.BI.forall_intro fun s =>
+    Iris.BI.wand_intro (Iris.BI.wand_intro ?_)
+  refine (Iris.BI.sep_mono Iris.BIUpdate.frame_right .rfl).trans ?_
+  refine Iris.BIUpdate.frame_right.trans ?_
+  refine (Iris.BIUpdate.mono ?_).trans Iris.BIUpdate.trans
+  have hs : Iris.BI.BIBase.Entails (ExecAtWithRaw prog onExit oom onFault pc G)
+      (Iris.BI.BIBase.wand (Iris.BI.BIBase.pure (s.status = .Running ∧ s.rip = pc ∧ G s))
+        (Iris.BI.BIBase.wand
+          (Iris.BI.BIBase.sep (X86.World.StateInterp s)
+            (X86.World.StopTraceEffInterp box.val tr trackEff eff memCap horizon synced))
+          (Iris.BUpd.bupd (Iris.BI.BIBase.pure
+            (X86.Model.SafeRun prog onExit oom onFault (fun st => ∀ tr', box.val tr' st) s))))) :=
+    ((((((((Iris.BI.forall_elim box).trans (Iris.BI.forall_elim tr)).trans
+      (Iris.BI.forall_elim trackEff)).trans (Iris.BI.forall_elim eff)).trans (Iris.BI.forall_elim memCap)).trans
+      (Iris.BI.forall_elim horizon)).trans (Iris.BI.forall_elim synced)).trans (Iris.BI.forall_elim s))
+  exact (Iris.BI.sep_mono (Iris.BI.sep_mono hs .rfl |>.trans (Iris.BI.wand_elim .rfl)) .rfl).trans
+    (Iris.BI.wand_elim .rfl)
+
+private theorem sep_move_state_frag_left {F P G_p S ST : Iris.UPred X86.World.X86WorldUR} :
+    Iris.BI.BIBase.Entails
+      (Iris.BI.BIBase.sep (Iris.BI.BIBase.sep (Iris.BI.BIBase.sep F P) G_p) (Iris.BI.BIBase.sep S ST))
+      (Iris.BI.BIBase.sep (Iris.BI.BIBase.sep S F) (Iris.BI.BIBase.sep (Iris.BI.BIBase.sep P G_p) ST)) := by
+  have h1 :
+      Iris.BI.BIBase.Entails
+        (Iris.BI.BIBase.sep (Iris.BI.BIBase.sep (Iris.BI.BIBase.sep F P) G_p) (Iris.BI.BIBase.sep S ST))
+        (Iris.BI.BIBase.sep (Iris.BI.BIBase.sep S ST) (Iris.BI.BIBase.sep F (Iris.BI.BIBase.sep P G_p))) :=
+    Iris.BI.sep_comm.mp.trans (Iris.BI.sep_mono_right Iris.BI.sep_assoc.mp)
+  refine h1.trans ?_
+  refine Iris.BI.sep_assoc.mp.trans ?_
+  refine (Iris.BI.sep_mono_right (Iris.BI.sep_assoc.mpr.trans (Iris.BI.sep_mono_left Iris.BI.sep_comm.mp) |>.trans Iris.BI.sep_assoc.mp)).trans ?_
+  refine Iris.BI.sep_assoc.mpr.trans ?_
+  exact Iris.BI.sep_mono_right Iris.BI.sep_comm.mp
+
+private theorem sep_move_state_frag_back {F P G_p S ST : Iris.UPred X86.World.X86WorldUR} :
+    Iris.BI.BIBase.Entails
+      (Iris.BI.BIBase.sep (Iris.BI.BIBase.sep S F) (Iris.BI.BIBase.sep (Iris.BI.BIBase.sep P G_p) ST))
+      (Iris.BI.BIBase.sep (Iris.BI.BIBase.sep (Iris.BI.BIBase.sep F P) G_p) (Iris.BI.BIBase.sep S ST)) := by
+  refine (Iris.BI.sep_mono_right Iris.BI.sep_comm.mp).trans ?_
+  refine Iris.BI.sep_assoc.mp.trans ?_
+  refine (Iris.BI.sep_mono_right (Iris.BI.sep_assoc.mpr.trans (Iris.BI.sep_mono_left Iris.BI.sep_comm.mp) |>.trans Iris.BI.sep_assoc.mp)).trans ?_
+  refine Iris.BI.sep_assoc.mpr.trans ?_
+  exact (Iris.BI.sep_mono_right Iris.BI.sep_assoc.mpr).trans Iris.BI.sep_comm.mp
+
+private theorem ExecAtWith.observe_frag {cfg : RunCfg} {pc : BitVec 64}
+    {G : X86.State → Prop} {f : X86.World.X86MachineFrag} {P : SepProp}
+    {φ : X86.State → Prop}
+    (hobs : ∀ s, X86.World.X86WorldRel s f → φ s)
+    (h : (ownFragSep f ∗ P) ⊢ ExecAtWith cfg pc (fun s => G s ∧ φ s)) :
+    (ownFragSep f ∗ P) ⊢ ExecAtWith cfg pc G := by
+  unseal_exec
+  rw [ExecAtWith_toU] at h ⊢
+  unfold ExecAtWithRaw at h ⊢
+  refine Iris.BI.forall_intro fun box => Iris.BI.forall_intro fun tr =>
+    Iris.BI.forall_intro fun trackEff => Iris.BI.forall_intro fun eff =>
+    Iris.BI.forall_intro fun memCap => Iris.BI.forall_intro fun horizon =>
+    Iris.BI.forall_intro fun synced => Iris.BI.forall_intro fun s =>
+    Iris.BI.wand_intro (Iris.BI.wand_intro ?_)
+  refine sep_move_state_frag_left.trans ?_
+  refine (Iris.BI.sep_mono_left (X86.Model.assert_pure_l (X86.World.own_state_frag_agree s f))).trans ?_
+  refine Iris.BI.sep_assoc.mp.trans ?_
+  refine X86.Model.pure_sep_elim_l fun hrel => ?_
+  have hphi : φ s := hobs s hrel
+  refine sep_move_state_frag_back.trans ?_
+  have hs := ((((((((h.trans (Iris.BI.forall_elim box)).trans (Iris.BI.forall_elim tr)).trans
+    (Iris.BI.forall_elim trackEff)).trans (Iris.BI.forall_elim eff)).trans (Iris.BI.forall_elim memCap)).trans
+    (Iris.BI.forall_elim horizon)).trans (Iris.BI.forall_elim synced)).trans (Iris.BI.forall_elim s))
+  refine (Iris.BI.sep_mono_left (Iris.BI.sep_mono hs (Iris.BI.pure_elim' fun ⟨hr, hp, hg⟩ => Iris.BI.pure_intro ⟨hr, hp, hg, hphi⟩) |>.trans (Iris.BI.wand_elim .rfl))).trans ?_
+  exact Iris.BI.wand_elim .rfl
+
+/-- Lift a `ReachesWith` proof starting from trivial guard `fun _ => True` into `Reaches`. -/
+theorem Reaches.of_reachesWith {cfg : RunCfg} {pc : BitVec 64} {P : SepProp}
+    {post : BitVec 64 → SepProp}
+    (h : ReachesWith cfg pc (fun _ => True) P post) :
+    Reaches cfg pc P post := by
+  unfold ReachesWith at h
+  unseal_exec
+  rw [ExecAtWith_toU] at h
+  unfold X86.Model.ReachesRaw
+  refine h.trans (Iris.BI.wand_mono .rfl ?_)
+  unfold ExecAtWithRaw X86.Model.ExecAtRaw
+  refine Iris.BI.forall_intro fun box => Iris.BI.forall_intro fun tr =>
+    Iris.BI.forall_intro fun trackEff => Iris.BI.forall_intro fun eff =>
+    Iris.BI.forall_intro fun memCap => Iris.BI.forall_intro fun horizon =>
+    Iris.BI.forall_intro fun synced => Iris.BI.forall_intro fun s => ?_
+  have hs : Iris.BI.BIBase.Entails (ExecAtWithRaw cfg.prog cfg.onExit cfg.oom cfg.onFault pc (fun _ => True))
+      (Iris.BI.BIBase.wand (Iris.BI.BIBase.pure (s.status = .Running ∧ s.rip = pc ∧ True))
+        (Iris.BI.BIBase.wand
+          (Iris.BI.BIBase.sep (X86.World.StateInterp s)
+            (X86.World.StopTraceEffInterp box.val tr trackEff eff memCap horizon synced))
+          (Iris.BUpd.bupd (Iris.BI.BIBase.pure
+            (X86.Model.SafeRun cfg.prog cfg.onExit cfg.oom cfg.onFault (fun st => ∀ tr', box.val tr' st) s))))) :=
+    ((((((((Iris.BI.forall_elim box).trans (Iris.BI.forall_elim tr)).trans
+      (Iris.BI.forall_elim trackEff)).trans (Iris.BI.forall_elim eff)).trans (Iris.BI.forall_elim memCap)).trans
+      (Iris.BI.forall_elim horizon)).trans (Iris.BI.forall_elim synced)).trans (Iris.BI.forall_elim s))
+  exact hs.trans (Iris.BI.wand_mono (Iris.BI.pure_elim' fun ⟨hr, hp⟩ => Iris.BI.pure_intro ⟨hr, hp, trivial⟩) .rfl)
+
+namespace ReachesWith
+
+theorem mono_pre {cfg : RunCfg} {pc : BitVec 64} {G : X86.State → Prop}
+    {P P' : SepProp} {post : BitVec 64 → SepProp}
+    (hP : P ⊢ P') (h : ReachesWith cfg pc G P' post) :
+    ReachesWith cfg pc G P post :=
+  Entails.trans hP h
+
+theorem mono_post {cfg : RunCfg} {pc : BitVec 64} {G : X86.State → Prop}
+    {P : SepProp} {post post' : BitVec 64 → SepProp}
+    (hQ : ∀ pc', post pc' ⊢ post' pc') (h : ReachesWith cfg pc G P post) :
+    ReachesWith cfg pc G P post' := by
+  unfold ReachesWith at h ⊢
+  refine sepImp_intro (Entails.trans (sepConj_mono_right _ ?_) (sepImp_elim h))
+  exact sepForall_intro fun pc' => Entails.trans (sepForall_elim _ pc')
+    (sepImp_intro (Entails.trans (sepConj_mono_right _ (hQ pc')) (sepImp_elim Entails.rfl)))
+
+theorem frame {cfg : RunCfg} {pc : BitVec 64} {G : X86.State → Prop}
+    {P : SepProp} {post : BitVec 64 → SepProp} (R : SepProp)
+    (h : ReachesWith cfg pc G P post) :
+    ReachesWith cfg pc G (P ∗ R) (fun pc' => post pc' ∗ R) := by
+  unfold ReachesWith at h ⊢
+  refine sepImp_intro ?_
+  refine Entails.trans (Q := P ∗ (R ∗ ∀ₛ pc', (post pc' ∗ R) -∗ ExecAt cfg pc'))
+    (Entails.of_eq (sepConj_assoc _ _ _)) ?_
+  refine Entails.trans (sepConj_mono_right _ ?_) (sepImp_elim h)
+  refine sepForall_intro fun pc' => sepImp_intro ?_
+  refine Entails.trans (Q := ((∀ₛ pc', (post pc' ∗ R) -∗ ExecAt cfg pc') ∗ (post pc' ∗ R)))
+    (Entails.of_eq (by rw [sepConj_comm R, sepConj_assoc, sepConj_comm R])) ?_
+  exact Entails.trans (sepConj_mono_left _ (sepForall_elim _ pc')) (sepImp_elim Entails.rfl)
+
+theorem bupd_left {cfg : RunCfg} {pc : BitVec 64} {G : X86.State → Prop}
+    {P Q : SepProp} {post : BitVec 64 → SepProp}
+    (hupd : P ⊢ |==> Q) (h : ReachesWith cfg pc G Q post) :
+    ReachesWith cfg pc G P post := by
+  unfold ReachesWith at h ⊢
+  refine sepImp_intro ?_
+  refine Entails.trans (sepConj_mono_left _ hupd) ?_
+  refine Entails.trans (bupd_frame_r _ _) ?_
+  refine Entails.trans (bupd_mono (sepImp_elim h)) ?_
+  unseal_exec; rw [ExecAtWith_toU]; exact ExecAtWithRaw.bupd
+
+theorem pure_left {cfg : RunCfg} {pc : BitVec 64} {G : X86.State → Prop}
+    {φ : Prop} {P : SepProp} {post : BitVec 64 → SepProp}
+    (h : φ → ReachesWith cfg pc G P post) :
+    ReachesWith cfg pc G (⌜φ⌝ ∗ P) post :=
+  pure_sepConj_elim_left h
+
+theorem exists_left {α : Sort _} {cfg : RunCfg} {pc : BitVec 64} {G : X86.State → Prop}
+    {P : α → SepProp} {post : BitVec 64 → SepProp}
+    (h : ∀ a, ReachesWith cfg pc G (P a) post) :
+    ReachesWith cfg pc G (∃ₛ a, P a) post :=
+  sepExists_elim h
+
+theorem or_left {cfg : RunCfg} {pc : BitVec 64} {G : X86.State → Prop}
+    {P1 P2 : SepProp} {post : BitVec 64 → SepProp}
+    (h1 : ReachesWith cfg pc G P1 post) (h2 : ReachesWith cfg pc G P2 post) :
+    ReachesWith cfg pc G (P1 ∨ₛ P2) post :=
+  sepOr_elim h1 h2
+
+/-- Materialize `ptsToUninit addr len` into `ptsTo addr .full bs` (`bs.length = len`) inside
+    `ReachesWith`, preserving `G`. -/
+theorem materialize_uninit {cfg : RunCfg} {pc : BitVec 64} {G : X86.State → Prop}
+    {P : SepProp} {post : BitVec 64 → SepProp} (addr : BitVec 64) (len : Nat)
+    (h : ∀ bs : List (BitVec 8), bs.length = len →
+      ReachesWith cfg pc G (ptsTo addr .full bs ∗ P) post) :
+    ReachesWith cfg pc G (ptsToUninit addr len ∗ P) post := by
+  unfold ReachesWith at h ⊢
+  refine sepImp_intro ?_
+  let K : SepProp := ∀ₛ pc', post pc' -∗ ExecAt cfg pc'
+  have hraw : ∀ bs : List (BitVec 8), bs.length = len →
+      Iris.BI.BIBase.Entails
+        (Iris.BI.BIBase.sep (X86.World.ownFrag (X86.World.fragPtsTo addr (.own 1) bs)) (P ∗ K).toU)
+        (ExecAtWithRaw cfg.prog cfg.onExit cfg.oom cfg.onFault pc G) := fun bs hbs => by
+    have hb : (ptsTo addr .full bs ∗ (P ∗ K)) ⊢ ExecAtWith cfg pc G :=
+      Entails.trans (Entails.of_eq (sepConj_assoc _ _ _).symm) (sepImp_elim (h bs hbs))
+    unseal_exec; rw [ExecAtWith_toU] at hb; exact hb
+  refine Entails.trans (Entails.of_eq (sepConj_assoc _ _ _)) ?_
+  change (ptsToUninit addr len ∗ (P ∗ K)) ⊢ ExecAtWith cfg pc G
+  unseal_exec
+  rw [ExecAtWith_toU]
+  unfold ExecAtWithRaw
+  refine Iris.BI.forall_intro fun box => Iris.BI.forall_intro fun tr =>
+    Iris.BI.forall_intro fun trackEff => Iris.BI.forall_intro fun eff =>
+    Iris.BI.forall_intro fun memCap => Iris.BI.forall_intro fun horizon =>
+    Iris.BI.forall_intro fun synced => Iris.BI.forall_intro fun s =>
+    Iris.BI.wand_intro (Iris.BI.wand_intro ?_)
+  let bs : List (BitVec 8) :=
+    List.ofFn fun i : Fin len => s.mem.read8 (addr + BitVec.ofNat 64 i.val)
+  have hbs_len : bs.length = len := List.length_ofFn
+  refine sep_move_state_frag_left.trans ?_
+  refine (Iris.BI.sep_mono_left (ExecAt.state_uninit_to_ptsTo_upd s addr len)).trans ?_
+  refine Iris.BIUpdate.frame_right.trans ?_
+  refine (Iris.BIUpdate.mono ?_).trans Iris.BIUpdate.trans
+  have hcont := hraw bs hbs_len
+  unfold ExecAtWithRaw at hcont
+  refine sep_move_state_frag_back.trans ?_
+  have hs1 := ((((((((hcont.trans (Iris.BI.forall_elim box)).trans (Iris.BI.forall_elim tr)).trans
+    (Iris.BI.forall_elim trackEff)).trans (Iris.BI.forall_elim eff)).trans (Iris.BI.forall_elim memCap)).trans
+    (Iris.BI.forall_elim horizon)).trans (Iris.BI.forall_elim synced)).trans (Iris.BI.forall_elim s))
+  exact (Iris.BI.sep_mono_left (Iris.BI.wand_elim hs1)).trans (Iris.BI.wand_elim .rfl)
+
+/-- Observe `s.cpu = c` from `cpuOwn c` into `G`, keeping `cpuOwn c` intact. -/
+theorem observe_cpu {cfg : RunCfg} {pc : BitVec 64} {c : CpuProfile}
+    {G : X86.State → Prop} {P : SepProp} {post : BitVec 64 → SepProp}
+    (h : ReachesWith cfg pc (fun s => G s ∧ s.cpu = c) (cpuOwn c ∗ P) post) :
+    ReachesWith cfg pc G (cpuOwn c ∗ P) post := by
+  unfold ReachesWith at h ⊢
+  refine sepImp_intro (Entails.trans (Entails.of_eq (sepConj_assoc _ _ _)) ?_)
+  refine ExecAtWith.observe_frag (f := X86.World.fragCpu c) (φ := fun s => s.cpu = c)
+    (fun s hrel => X86.World.x86MachineRel_cpu_eq hrel.2.2) ?_
+  exact Entails.trans (Entails.of_eq (sepConj_assoc _ _ _).symm) (sepImp_elim h)
+
+/-- Observe `s.mem.canRead` and byte contents from `ptsTo addr q bs` into `G`, keeping
+    `ptsTo addr q bs` intact (so its wand can be applied before stepping). -/
+theorem observe_ptsTo {cfg : RunCfg} {pc addr : BitVec 64} {q : Dfrac} {bs : List (BitVec 8)}
+    {G : X86.State → Prop} {P : SepProp} {post : BitVec 64 → SepProp}
+    (h : ReachesWith cfg pc
+           (fun s => G s ∧ s.mem.canRead addr bs.length = true ∧
+             ∀ (i : Nat) (hi : i < bs.length), s.mem.read8 (addr + BitVec.ofNat 64 i) = bs[i]'hi)
+           (ptsTo addr q bs ∗ P) post) :
+    ReachesWith cfg pc G (ptsTo addr q bs ∗ P) post := by
+  unfold ReachesWith at h ⊢
+  refine sepImp_intro (Entails.trans (Entails.of_eq (sepConj_assoc _ _ _)) ?_)
+  refine ExecAtWith.observe_frag (f := X86.World.fragPtsTo addr (dfracToIris q) bs)
+    (φ := fun s => s.mem.canRead addr bs.length = true ∧
+      ∀ (i : Nat) (hi : i < bs.length), s.mem.read8 (addr + BitVec.ofNat 64 i) = bs[i]'hi)
+    (fun s hrel => by
+      obtain ⟨_, hcr, hpt⟩ := X86.Model.ptsTo_bytes_of_rel hrel.2.2
+      exact ⟨hcr, fun i hi => (hpt i hi).2.1⟩) ?_
+  exact Entails.trans (Entails.of_eq (sepConj_assoc _ _ _).symm) (sepImp_elim h)
+
+/-- Single-step rule under pre-step state guard `G` for deterministic register-only / read-only
+    instructions (`mem`, `fsBase`, `gsBase`, `os` unchanged). -/
+theorem step_pure_det {cfg : RunCfg} {pc nextPc : BitVec 64} {bs : List (BitVec 8)}
+    {inst : Instr} {rb rb' : X86Regs} {G : X86.State → Prop}
+    (hext : cfg.prog.externAt? pc = none)
+    (hpos : 1 ≤ bs.length) (hle15 : bs.length ≤ 15)
+    (hdec : X86.decode bs = some (inst, bs.length))
+    (heval : ∀ s : X86.State,
+      s.status = .Running → s.rip = pc → X86Regs.ofState s = rb → G s →
+      let res := X86.execInstPure inst bs.length s
+      res.state.status = .Running ∧ res.state.rip = nextPc ∧
+      X86Regs.ofState res.state = rb' ∧ res.state.mem = s.mem ∧
+      res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
+      res.state.os = s.os ∧ res.undefGpr = 0#16 ∧ res.undefFlags = RFlagsMask.none)
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : isLdmxcsr inst = false := by rfl) :
+    ReachesWith cfg pc G (codeAt pc bs ∗ regsOwn rb)
+      (fun pc' => ⌜pc' = nextPc⌝ ∗ regsOwn rb') := by
+  unfold ReachesWith
+  unseal_exec
+  rw [ExecAtWith_toU]
+  rw [← X86.World.ownFrag_op]
+  unfold ExecAtWithRaw
+  refine Iris.BI.wand_intro (Iris.BI.forall_intro fun box => Iris.BI.forall_intro fun tr =>
+    Iris.BI.forall_intro fun trackEff => Iris.BI.forall_intro fun eff =>
+    Iris.BI.forall_intro fun memCap => Iris.BI.forall_intro fun horizon =>
+    Iris.BI.forall_intro fun synced => Iris.BI.forall_intro fun s =>
+    Iris.BI.wand_intro (Iris.BI.wand_intro ?_))
+  refine (Iris.BI.sep_mono (Iris.BI.sep_mono Iris.BI.sep_symm .rfl) .rfl).trans ?_
+  refine (Iris.BI.sep_mono Iris.BI.sep_assoc.mp .rfl).trans ?_
+  refine Iris.BI.sep_assoc.mp.trans ?_
+  refine (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono Iris.BI.sep_symm .rfl |>.trans Iris.BI.sep_assoc.mp)).trans ?_
+  refine Iris.BI.sep_symm.trans ?_
+  refine Iris.BI.sep_assoc.mp.trans ?_
+  refine X86.Model.pure_sep_elim_l fun ⟨hrun, hrip, hG⟩ => ?_
+  refine (Iris.BI.sep_mono
+    (Iris.BI.sep_assoc.mpr.trans (Iris.BI.sep_mono
+      (Iris.BI.sep_symm.trans (X86.Model.assert_pure_l (X86.World.own_state_frag_agree s (X86.World.fragCodeAt pc bs • X86.World.fragRegs rb)))) .rfl))
+    .rfl).trans ?_
+  refine (Iris.BI.sep_mono Iris.BI.sep_assoc.mp .rfl).trans ?_
+  refine Iris.BI.sep_assoc.mp.trans ?_
+  refine X86.Model.pure_sep_elim_l fun hrel => ?_
+  have hcodeRel : X86.World.X86MachineRel s (X86.World.fragCodeAt pc bs) :=
+    X86.World.x86MachineRel_mono_left hrel.2.2
+  have hrb : X86Regs.ofState s = rb := by
+    have h2 := hrel.2.2; rw [Iris.ORA.comm] at h2
+    exact (X86.World.x86MachineRel_mono_left h2).1
+  have hfetch : cfg.prog.fetchMem s.mem s.rip = some (inst, bs.length) := by
+    rw [hrip]; unfold CpuProgram.fetchMem; rw [hext]
+    exact X86.Model.codeAt_fetch_of_rel hpos hle15 hdec hcodeRel
+  obtain ⟨hst', hrip', hrb', hmem', hfs', hgs', hos', hug', huf'⟩ := heval s hrun hrip hrb hG
+  have hnsvc : inst ≠ .syscall := X86.Model.not_syscall_of_running_pure hst'
+  have hhi32 : (X86.execInstPure inst bs.length s).undefGprHi32 = 0#16 :=
+    X86.Model.execInstPure_undefGprHi32_zero hnoHi32
+  intro n x hx
+  rcases hx with ⟨x1, x2, hx_eq, hsf, hK⟩
+  refine fun k xf hkn hvalid => ⟨x.val, hvalid, ?_⟩
+  refine X86.Model.safeRun_of_fetch hrun (hrip ▸ hext) hfetch hnsvc (Or.inl hdet) fun s' hagree => ?_
+  rcases hagree with ⟨hagGpr, hagXmm, hagVecHi, _hagKmasks, hagRip, hagFlg, hagMx, hagFs, hagGs, hagMem, hagSt, hagCpu, hagOs⟩
+  have hRbEq : X86Regs.ofState s' = rb' :=
+    X86Regs.agreeExcept_zero_iff.mp
+      ⟨X86.RegFile.agreeExcept_of_agreeExceptMask_zero (by rw [hhi32, hug'] at hagGpr; rw [← hrb']; exact hagGpr),
+       by rw [← hrb']; exact hagXmm,
+       by rw [huf'] at hagFlg; rw [← hrb']; exact hagFlg,
+       by rw [← hrb']; exact hagMx,
+       by rw [← hrb']; exact hagVecHi⟩
+  have hupd : ∀ frame, X86.World.X86WorldRel s ((X86.World.fragCodeAt pc bs • X86.World.fragRegs rb) • frame) →
+      X86.World.X86WorldRel s' (X86.World.fragRegs rb' • frame) := fun frame hfr => by
+    rw [← hRbEq]
+    exact X86.Model.x86WorldRel_update_regs_only (hagMem.trans hmem') (hagFs.trans hfs')
+      (hagGs.trans hgs') (hagOs.trans hos') rfl hfr
+      (hagCpu.trans (X86.Model.execInstPure_cpu_eq inst bs.length s))
+      (by rw [hagMx]; exact X86.Model.execInstPure_mxcsrCtrl_preserved inst bs.length s ((isLdmxcsr_eq_model inst).symm.trans hnoLdmxcsr))
+  have hstep_u :
+      Iris.BI.BIBase.Entails
+        (Iris.BI.BIBase.sep
+          (Iris.BI.BIBase.sep
+            (Iris.BI.BIBase.sep (X86.World.StateInterp s) (X86.World.ownFrag (X86.World.fragCodeAt pc bs • X86.World.fragRegs rb)))
+            (X86.World.StopTraceEffInterp box.val tr trackEff eff memCap horizon synced))
+          (Iris.BI.BIBase.forall fun pc' =>
+            Iris.BI.BIBase.wand (Iris.BI.BIBase.sep (Iris.BI.BIBase.pure (pc' = nextPc)) (X86.World.ownFrag (X86.World.fragRegs rb')))
+              (X86.Model.ExecAtRaw cfg.prog cfg.onExit cfg.oom cfg.onFault pc')))
+        (Iris.BUpd.bupd (Iris.BI.BIBase.pure
+          (X86.Model.SafeRun cfg.prog cfg.onExit cfg.oom cfg.onFault (fun st => ∀ tr', box.val tr' st) s'))) := by
+    refine (Iris.BI.sep_mono (Iris.BI.sep_mono (X86.World.own_state_frag_update hupd) .rfl) .rfl).trans ?_
+    refine (Iris.BI.sep_mono Iris.BIUpdate.frame_right .rfl).trans ?_
+    refine Iris.BIUpdate.frame_right.trans ?_
+    refine (Iris.BIUpdate.mono ?_).trans Iris.BIUpdate.trans
+    have hpost : Iris.BI.BIBase.Entails (X86.World.ownFrag (X86.World.fragRegs rb'))
+        (Iris.BI.BIBase.sep (Iris.BI.BIBase.pure (s'.rip = nextPc)) (X86.World.ownFrag (X86.World.fragRegs rb'))) :=
+      X86.Model.pure_sep_intro_l (hagRip.trans hrip') .rfl
+    refine (Iris.BI.sep_mono (Iris.BI.sep_mono (Iris.BI.sep_mono .rfl hpost) .rfl) (Iris.BI.forall_elim s'.rip)).trans ?_
+    refine ((Iris.BI.sep_mono ((Iris.BI.sep_mono Iris.BI.sep_symm .rfl).trans Iris.BI.sep_assoc.mp) .rfl).trans
+      (Iris.BI.sep_assoc.mp.trans (Iris.BI.sep_symm.trans Iris.BI.sep_assoc.mp))).trans ?_
+    refine (Iris.BI.sep_mono .rfl (Iris.BI.wand_elim .rfl)).trans ?_
+    refine Iris.BI.sep_symm.trans ?_
+    refine (Iris.BI.sep_mono
+      ((((((((Iris.BI.forall_elim box).trans (Iris.BI.forall_elim tr)).trans
+        (Iris.BI.forall_elim trackEff)).trans (Iris.BI.forall_elim eff)).trans (Iris.BI.forall_elim memCap)).trans
+        (Iris.BI.forall_elim horizon)).trans (Iris.BI.forall_elim synced)).trans (Iris.BI.forall_elim s')) .rfl).trans ?_
+    refine (Iris.BI.sep_mono (Iris.BI.sep_emp.mpr.trans (Iris.BI.sep_mono .rfl (Iris.BI.pure_intro ⟨hagSt.trans hst', rfl⟩)) |>.trans (Iris.BI.wand_elim .rfl)) .rfl).trans ?_
+    exact Iris.BI.wand_elim .rfl
+  exact (hstep_u.trans X86.Model.bupd_pure_elim) n x ⟨x1, x2, hx_eq, hsf, hK⟩
+
+/-- Single-step rule under pre-step state guard `G` for deterministic memory-writing instructions
+    initializing `ptsToUninit addr bsNew.length` with `bsNew`. -/
+theorem step_mem_write_uninit_det {cfg : RunCfg} {pc nextPc addr : BitVec 64}
+    {bs : List (BitVec 8)} {inst : Instr} {rb rb' : X86Regs} {bsNew : List (BitVec 8)}
+    {G : X86.State → Prop}
+    (hext : cfg.prog.externAt? pc = none)
+    (hpos : 1 ≤ bs.length) (hle15 : bs.length ≤ 15)
+    (hdec : X86.decode bs = some (inst, bs.length))
+    (heval : ∀ s : X86.State,
+      s.status = .Running → s.rip = pc → X86Regs.ofState s = rb → G s →
+      s.mem.canWrite addr bsNew.length = true →
+      let res := X86.execInstPure inst bs.length s
+      res.state.status = .Running ∧ res.state.rip = nextPc ∧
+      X86Regs.ofState res.state = rb' ∧
+      (∀ a, res.state.mem.perm a = s.mem.perm a) ∧
+      (∀ a, res.state.mem.isAnon a = s.mem.isAnon a) ∧
+      (∀ (i : Nat) (hi : i < bsNew.length),
+        res.state.mem.isLazyFree (addr + BitVec.ofNat 64 i) = false ∧
+        res.state.mem.read8 (addr + BitVec.ofNat 64 i) = bsNew[i]'hi) ∧
+      (∀ a, ¬ (a - addr).toNat < bsNew.length → res.state.mem.cells a = s.mem.cells a) ∧
+      res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
+      res.state.os = s.os ∧ res.undefGpr = 0#16 ∧ res.undefFlags = RFlagsMask.none)
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : isLdmxcsr inst = false := by rfl) :
+    ReachesWith cfg pc G (codeAt pc bs ∗ regsOwn rb ∗ ptsToUninit addr bsNew.length)
+      (fun pc' => ⌜pc' = nextPc⌝ ∗ regsOwn rb' ∗ ptsTo addr .full bsNew) := by
+  unfold ReachesWith
+  unseal_exec
+  rw [ExecAtWith_toU]
+  let fPre : X86.World.X86MachineFrag :=
+    (X86.World.fragCodeAt pc bs • X86.World.fragRegs rb) • X86.World.fragPtsToUninit addr bsNew.length
+  have hPreEnt :
+      Iris.BI.BIBase.Entails
+        (Iris.BI.BIBase.sep (X86.World.ownFrag (X86.World.fragCodeAt pc bs))
+          (Iris.BI.BIBase.sep (X86.World.ownFrag (X86.World.fragRegs rb))
+            (X86.World.ownFrag (X86.World.fragPtsToUninit addr bsNew.length))))
+        (X86.World.ownFrag fPre) := by
+    dsimp only [fPre]; rw [X86.World.ownFrag_op, X86.World.ownFrag_op]; exact Iris.BI.sep_assoc.mpr
+  refine hPreEnt.trans ?_
+  unfold ExecAtWithRaw
+  refine Iris.BI.wand_intro (Iris.BI.forall_intro fun box => Iris.BI.forall_intro fun tr =>
+    Iris.BI.forall_intro fun trackEff => Iris.BI.forall_intro fun eff =>
+    Iris.BI.forall_intro fun memCap => Iris.BI.forall_intro fun horizon =>
+    Iris.BI.forall_intro fun synced => Iris.BI.forall_intro fun s =>
+    Iris.BI.wand_intro (Iris.BI.wand_intro ?_))
+  refine (Iris.BI.sep_mono (Iris.BI.sep_mono Iris.BI.sep_symm .rfl) .rfl).trans ?_
+  refine (Iris.BI.sep_mono Iris.BI.sep_assoc.mp .rfl).trans ?_
+  refine Iris.BI.sep_assoc.mp.trans ?_
+  refine (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono Iris.BI.sep_symm .rfl |>.trans Iris.BI.sep_assoc.mp)).trans ?_
+  refine Iris.BI.sep_symm.trans ?_
+  refine Iris.BI.sep_assoc.mp.trans ?_
+  refine X86.Model.pure_sep_elim_l fun ⟨hrun, hrip, hG⟩ => ?_
+  refine (Iris.BI.sep_mono
+    (Iris.BI.sep_assoc.mpr.trans (Iris.BI.sep_mono
+      (Iris.BI.sep_symm.trans (X86.Model.assert_pure_l (X86.World.own_state_frag_agree s fPre))) .rfl))
+    .rfl).trans ?_
+  refine (Iris.BI.sep_mono Iris.BI.sep_assoc.mp .rfl).trans ?_
+  refine Iris.BI.sep_assoc.mp.trans ?_
+  refine X86.Model.pure_sep_elim_l fun hrel => ?_
+  have hcr : X86.World.X86MachineRel s (X86.World.fragCodeAt pc bs • X86.World.fragRegs rb) :=
+    X86.World.x86MachineRel_mono_left hrel.2.2
+  have hcodeRel : X86.World.X86MachineRel s (X86.World.fragCodeAt pc bs) :=
+    X86.World.x86MachineRel_mono_left hcr
+  have hrb : X86Regs.ofState s = rb := by
+    have h2 := hcr; rw [Iris.ORA.comm] at h2
+    exact (X86.World.x86MachineRel_mono_left h2).1
+  have hmemRel : X86.World.X86MachineRel s (X86.World.fragPtsToUninit addr bsNew.length) := by
+    have h2 := hrel.2.2; dsimp only [fPre] at h2; rw [Iris.ORA.comm] at h2
+    exact X86.World.x86MachineRel_mono_left h2
+  have hcw : s.mem.canWrite addr bsNew.length = true :=
+    (AtomSep.linuxMemRel_ptsToUninit_canWrite hmemRel.2.2.2.2.2).2
+  obtain ⟨hlenNew, hpermRw, hexcl⟩ := X86.Model.memOld_uninit_ok hmemRel
+  have hfetch : cfg.prog.fetchMem s.mem s.rip = some (inst, bs.length) := by
+    rw [hrip]; unfold CpuProgram.fetchMem; rw [hext]
+    exact X86.Model.codeAt_fetch_of_rel hpos hle15 hdec hcodeRel
+  obtain ⟨hst', hrip', hrb', hperm', hanon', hwin, hwout, hfs', hgs', hos', hug', huf'⟩ :=
+    heval s hrun hrip hrb hG hcw
+  have hnsvc : inst ≠ .syscall := X86.Model.not_syscall_of_running_pure hst'
+  have hhi32 : (X86.execInstPure inst bs.length s).undefGprHi32 = 0#16 :=
+    X86.Model.execInstPure_undefGprHi32_zero hnoHi32
+  intro n x hx
+  rcases hx with ⟨x1, x2, hx_eq, hsf, hK⟩
+  refine fun k xf hkn hvalid => ⟨x.val, hvalid, ?_⟩
+  refine X86.Model.safeRun_of_fetch hrun (hrip ▸ hext) hfetch hnsvc (Or.inl hdet) fun s' hagree => ?_
+  rcases hagree with ⟨hagGpr, hagXmm, hagVecHi, _hagKmasks, hagRip, hagFlg, hagMx, hagFs, hagGs, hagMem, hagSt, hagCpu, hagOs⟩
+  have hRbEq : X86Regs.ofState s' = rb' :=
+    X86Regs.agreeExcept_zero_iff.mp
+      ⟨X86.RegFile.agreeExcept_of_agreeExceptMask_zero (by rw [hhi32, hug'] at hagGpr; rw [← hrb']; exact hagGpr),
+       by rw [← hrb']; exact hagXmm,
+       by rw [huf'] at hagFlg; rw [← hrb']; exact hagFlg,
+       by rw [← hrb']; exact hagMx,
+       by rw [← hrb']; exact hagVecHi⟩
+  have hupd : ∀ frame, X86.World.X86WorldRel s (fPre • frame) →
+      X86.World.X86WorldRel s' ((X86.World.fragRegs rb' • X86.World.fragPtsTo addr (.own 1) bsNew) • frame) := fun frame hfr => by
+    rw [← hRbEq]
+    exact X86.Model.x86WorldRel_update_regs_and_mem rfl (fun _ => rfl) rfl hlenNew hexcl hpermRw
+      (fun a => by rw [hagMem]; exact hperm' a) (fun a => by rw [hagMem]; exact hanon' a)
+      (fun i hi => by rw [hagMem]; exact hwin i hi) (fun a hout => by rw [hagMem]; exact hwout a hout)
+      (hagFs.trans hfs') (hagGs.trans hgs') (hagOs.trans hos') hfr
+      (hagCpu.trans (X86.Model.execInstPure_cpu_eq inst bs.length s))
+      (by rw [hagMx]; exact X86.Model.execInstPure_mxcsrCtrl_preserved inst bs.length s ((isLdmxcsr_eq_model inst).symm.trans hnoLdmxcsr))
+  have hstep_u :
+      Iris.BI.BIBase.Entails
+        (Iris.BI.BIBase.sep
+          (Iris.BI.BIBase.sep
+            (Iris.BI.BIBase.sep (X86.World.StateInterp s) (X86.World.ownFrag fPre))
+            (X86.World.StopTraceEffInterp box.val tr trackEff eff memCap horizon synced))
+          (Iris.BI.BIBase.forall fun pc' =>
+            Iris.BI.BIBase.wand
+              (Iris.BI.BIBase.sep (Iris.BI.BIBase.pure (pc' = nextPc))
+                (Iris.BI.BIBase.sep (X86.World.ownFrag (X86.World.fragRegs rb'))
+                  (X86.World.ownFrag (X86.World.fragPtsTo addr (.own 1) bsNew))))
+              (X86.Model.ExecAtRaw cfg.prog cfg.onExit cfg.oom cfg.onFault pc')))
+        (Iris.BUpd.bupd (Iris.BI.BIBase.pure
+          (X86.Model.SafeRun cfg.prog cfg.onExit cfg.oom cfg.onFault (fun st => ∀ tr', box.val tr' st) s'))) := by
+    refine (Iris.BI.sep_mono (Iris.BI.sep_mono (X86.World.own_state_frag_update hupd) .rfl) .rfl).trans ?_
+    refine (Iris.BI.sep_mono Iris.BIUpdate.frame_right .rfl).trans ?_
+    refine Iris.BIUpdate.frame_right.trans ?_
+    refine (Iris.BIUpdate.mono ?_).trans Iris.BIUpdate.trans
+    have hpost : Iris.BI.BIBase.Entails
+        (X86.World.ownFrag (X86.World.fragRegs rb' • X86.World.fragPtsTo addr (.own 1) bsNew))
+        (Iris.BI.BIBase.sep (Iris.BI.BIBase.pure (s'.rip = nextPc))
+          (Iris.BI.BIBase.sep (X86.World.ownFrag (X86.World.fragRegs rb'))
+            (X86.World.ownFrag (X86.World.fragPtsTo addr (.own 1) bsNew)))) := by
+      rw [X86.World.ownFrag_op]; exact X86.Model.pure_sep_intro_l (hagRip.trans hrip') .rfl
+    refine (Iris.BI.sep_mono (Iris.BI.sep_mono (Iris.BI.sep_mono .rfl hpost) .rfl) (Iris.BI.forall_elim s'.rip)).trans ?_
+    refine ((Iris.BI.sep_mono ((Iris.BI.sep_mono Iris.BI.sep_symm .rfl).trans Iris.BI.sep_assoc.mp) .rfl).trans
+      (Iris.BI.sep_assoc.mp.trans (Iris.BI.sep_symm.trans Iris.BI.sep_assoc.mp))).trans ?_
+    refine (Iris.BI.sep_mono .rfl (Iris.BI.wand_elim .rfl)).trans ?_
+    refine Iris.BI.sep_symm.trans ?_
+    refine (Iris.BI.sep_mono
+      ((((((((Iris.BI.forall_elim box).trans (Iris.BI.forall_elim tr)).trans
+        (Iris.BI.forall_elim trackEff)).trans (Iris.BI.forall_elim eff)).trans (Iris.BI.forall_elim memCap)).trans
+        (Iris.BI.forall_elim horizon)).trans (Iris.BI.forall_elim synced)).trans (Iris.BI.forall_elim s')) .rfl).trans ?_
+    refine (Iris.BI.sep_mono (Iris.BI.sep_emp.mpr.trans (Iris.BI.sep_mono .rfl (Iris.BI.pure_intro ⟨hagSt.trans hst', rfl⟩)) |>.trans (Iris.BI.wand_elim .rfl)) .rfl).trans ?_
+    exact Iris.BI.wand_elim .rfl
+  exact (hstep_u.trans X86.Model.bupd_pure_elim) n x ⟨x1, x2, hx_eq, hsf, hK⟩
+
+private def memWriteSlice (m : X86.Memory) (addr : BitVec 64) (bs : List (BitVec 8)) : X86.Memory :=
+  ⟨fun a =>
+    if h : (a - addr).toNat < bs.length then
+      let pv' := match m.cells a with
+        | some (some (p, v), _) => some (p, AsmCore.VmMeta.onWrite v)
+        | _ => none
+      some (pv', bs[(a - addr).toNat]'h)
+    else m.cells a⟩
+
+private theorem memWriteSlice_perm (m : X86.Memory) (addr : BitVec 64) (bs : List (BitVec 8)) (a : BitVec 64) :
+    (memWriteSlice m addr bs).perm a = m.perm a := by
+  by_cases h : (a - addr).toNat < bs.length
+  · simp only [AsmCore.Mem.perm, memWriteSlice, h, ↓reduceDIte]
+    cases hcell : m.cells a with
+    | none => rfl
+    | some c =>
+        rcases c with ⟨pv, b⟩
+        cases pv with
+        | none => rfl
+        | some pv' => rfl
+  · simp only [AsmCore.Mem.perm, memWriteSlice, h, ↓reduceDIte]
+
+private theorem memWriteSlice_isAnon (m : X86.Memory) (addr : BitVec 64) (bs : List (BitVec 8)) (a : BitVec 64) :
+    (memWriteSlice m addr bs).isAnon a = m.isAnon a := by
+  by_cases h : (a - addr).toNat < bs.length
+  · simp only [AsmCore.Mem.isAnon, memWriteSlice, h, ↓reduceDIte]
+    cases hcell : m.cells a with
+    | none => rfl
+    | some c =>
+        rcases c with ⟨pv, b⟩
+        cases pv with
+        | none => rfl
+        | some pv' => rfl
+  · simp only [AsmCore.Mem.isAnon, memWriteSlice, h, ↓reduceDIte]
+
+private theorem memWriteSlice_in (m : X86.Memory) (addr : BitVec 64) (bs : List (BitVec 8))
+    (hlen : bs.length ≤ 2 ^ 64) {i : Nat} (hi : i < bs.length) :
+    (memWriteSlice m addr bs).isLazyFree (addr + BitVec.ofNat 64 i) = false ∧
+    (memWriteSlice m addr bs).read8 (addr + BitVec.ofNat 64 i) = bs[i]'hi := by
+  have hsub : ((addr + BitVec.ofNat 64 i) - addr).toNat = i := by
+    rw [show (addr + BitVec.ofNat 64 i) - addr = BitVec.ofNat 64 i by bv_omega,
+      BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hlt : ((addr + BitVec.ofNat 64 i) - addr).toNat < bs.length := by rw [hsub]; exact hi
+  constructor
+  · simp only [AsmCore.Mem.isLazyFree, memWriteSlice, hlt, ↓reduceDIte]
+    cases hcell : m.cells (addr + BitVec.ofNat 64 i) with
+    | none => rfl
+    | some c =>
+        rcases c with ⟨pv, b⟩
+        cases pv with
+        | none => rfl
+        | some pv' => rfl
+  · simp only [AsmCore.Mem.read8, memWriteSlice, hlt, ↓reduceDIte]
+    congr 1
+
+private theorem memWriteSlice_out (m : X86.Memory) (addr : BitVec 64) (bs : List (BitVec 8))
+    {a : BitVec 64} (hout : ¬ (a - addr).toNat < bs.length) :
+    (memWriteSlice m addr bs).cells a = m.cells a := by
+  simp only [memWriteSlice, hout, ↓reduceDIte]
+
+private theorem allPerm_add (m : X86.Memory) (p : Option AsmCore.Perm → Bool) (addr : BitVec 64)
+    (n1 n2 : Nat) :
+    m.allPerm p addr (n1 + n2) = (m.allPerm p addr n1 && m.allPerm p (addr + BitVec.ofNat 64 n1) n2) := by
+  induction n1 generalizing addr with
+  | zero => simp [AsmCore.Mem.allPerm]
+  | succ k ih =>
+      rw [Nat.succ_add, AsmCore.Mem.allPerm, AsmCore.Mem.allPerm, ih (addr + 1#64)]
+      have hA : (addr + 1#64) + BitVec.ofNat 64 k = addr + BitVec.ofNat 64 (k + 1) := by
+        rw [BitVec.ofNat_add]; bv_omega
+      rw [hA, Bool.and_assoc]
+
+private theorem allPerm_congr (m1 m2 : X86.Memory) (p : Option AsmCore.Perm → Bool)
+    (h : ∀ a, m1.perm a = m2.perm a) (addr : BitVec 64) (n : Nat) :
+    m1.allPerm p addr n = m2.allPerm p addr n := by
+  induction n generalizing addr with
+  | zero => rfl
+  | succ k ih => simp only [AsmCore.Mem.allPerm, h, ih]
+
+private theorem canWrite_add_split (m : X86.Memory) (addr : BitVec 64)
+    (h1 : m.canWrite addr 16 = true) (h2 : m.canWrite (addr + 16#64) 16 = true) :
+    m.canWrite addr 32 = true := by
+  change m.allPerm (fun p => p.w && !p.x) addr (16 + 16) = true
+  rw [allPerm_add]
+  exact Bool.and_eq_true_iff.mpr ⟨h1, h2⟩
+
+/-- Single-step rule under pre-step state guard `G` for deterministic 32-byte (256-bit) memory
+    stores whose V4 IR lowers into two sequenced 16-byte stores at `addr` and `addr + 16`. -/
+theorem step_mem_write_pair_seq {cfg : RunCfg} {pc nextPc addr : BitVec 64}
+    {bs : List (BitVec 8)} {inst : Instr} {rb rb' : X86Regs} {G : X86.State → Prop}
+    {bs1 bs2 : List (BitVec 8)} {K : SepProp}
+    (hlen1 : bs1.length = 16) (hlen2 : bs2.length = 16)
+    (hext : cfg.prog.externAt? pc = none)
+    (hpos : 1 ≤ bs.length) (hle15 : bs.length ≤ 15)
+    (hdec : X86.decode bs = some (inst, bs.length))
+    (heval : ∀ s : X86.State,
+      s.status = .Running → s.rip = pc → X86Regs.ofState s = rb → G s →
+      s.mem.canWrite addr 32 = true →
+      let res := X86.execInstPure inst bs.length s
+      res.state.status = .Running ∧ res.state.rip = nextPc ∧
+      X86Regs.ofState res.state = rb' ∧
+      (∀ a, res.state.mem.perm a = s.mem.perm a) ∧
+      (∀ a, res.state.mem.isAnon a = s.mem.isAnon a) ∧
+      (∀ (i : Nat) (hi : i < 32),
+        res.state.mem.isLazyFree (addr + BitVec.ofNat 64 i) = false ∧
+        res.state.mem.read8 (addr + BitVec.ofNat 64 i) = (bs1 ++ bs2)[i]'(by rw [List.length_append, hlen1, hlen2]; omega)) ∧
+      (∀ a, ¬ (a - addr).toNat < 32 → res.state.mem.cells a = s.mem.cells a) ∧
+      res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
+      res.state.os = s.os ∧ res.undefGpr = 0#16 ∧ res.undefFlags = RFlagsMask.none)
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : isLdmxcsr inst = false := by rfl) :
+    ReachesWith cfg pc G
+      (codeAt pc bs ∗ regsOwn rb ∗ ptsToUninit addr 16 ∗
+        (ptsTo addr .full bs1 -∗
+          |==> (ptsToUninit (addr + 16#64) 16 ∗ (ptsTo (addr + 16#64) .full bs2 -∗ K))))
+      (fun pc' => ⌜pc' = nextPc⌝ ∗ regsOwn rb' ∗ K) := by
+  unfold ReachesWith
+  unseal_exec
+  rw [ExecAtWith_toU]
+  let f1 : X86.World.X86MachineFrag :=
+    (X86.World.fragCodeAt pc bs • X86.World.fragRegs rb) • X86.World.fragPtsToUninit addr 16
+  let W1 : Iris.UPred X86.World.X86WorldUR :=
+    Iris.BI.BIBase.wand (X86.World.ownFrag (X86.World.fragPtsTo addr (.own 1) bs1))
+      (Iris.BUpd.bupd (Iris.BI.BIBase.sep
+        (X86.World.ownFrag (X86.World.fragPtsToUninit (addr + 16#64) 16))
+        (Iris.BI.BIBase.wand (X86.World.ownFrag (X86.World.fragPtsTo (addr + 16#64) (.own 1) bs2)) K.toU)))
+  unfold ExecAtWithRaw
+  refine Iris.BI.wand_intro (Iris.BI.forall_intro fun box => Iris.BI.forall_intro fun tr =>
+    Iris.BI.forall_intro fun trackEff => Iris.BI.forall_intro fun eff =>
+    Iris.BI.forall_intro fun memCap => Iris.BI.forall_intro fun horizon =>
+    Iris.BI.forall_intro fun synced => Iris.BI.forall_intro fun s =>
+    Iris.BI.wand_intro (Iris.BI.wand_intro ?_))
+  let ST := X86.World.StopTraceEffInterp box.val tr trackEff eff memCap horizon synced
+  let PostK := Iris.BI.BIBase.forall fun pc' =>
+    Iris.BI.BIBase.wand
+      (Iris.BI.BIBase.sep (Iris.BI.BIBase.pure (pc' = nextPc))
+        (Iris.BI.BIBase.sep (X86.World.ownFrag (X86.World.fragRegs rb')) K.toU))
+      (X86.Model.ExecAtRaw cfg.prog cfg.onExit cfg.oom cfg.onFault pc')
+  have hGroupPre :
+      Iris.BI.BIBase.Entails
+        (Iris.BI.BIBase.sep
+          (Iris.BI.BIBase.sep
+            (Iris.BI.BIBase.sep
+              (Iris.BI.BIBase.sep (X86.World.ownFrag (X86.World.fragCodeAt pc bs))
+                (Iris.BI.BIBase.sep (X86.World.ownFrag (X86.World.fragRegs rb))
+                  (Iris.BI.BIBase.sep (X86.World.ownFrag (X86.World.fragPtsToUninit addr 16)) W1)))
+              PostK)
+            (Iris.BI.BIBase.pure (s.status = .Running ∧ s.rip = pc ∧ G s)))
+          (Iris.BI.BIBase.sep (X86.World.StateInterp s) ST))
+        (Iris.BI.BIBase.sep (Iris.BI.BIBase.pure (s.status = .Running ∧ s.rip = pc ∧ G s))
+          (Iris.BI.BIBase.sep
+            (Iris.BI.BIBase.sep (X86.World.StateInterp s) (X86.World.ownFrag f1))
+            (Iris.BI.BIBase.sep W1 (Iris.BI.BIBase.sep PostK ST)))) := by
+    have hf1 :
+        Iris.BI.BIBase.Entails
+          (Iris.BI.BIBase.sep (X86.World.ownFrag (X86.World.fragCodeAt pc bs))
+            (Iris.BI.BIBase.sep (X86.World.ownFrag (X86.World.fragRegs rb))
+              (Iris.BI.BIBase.sep (X86.World.ownFrag (X86.World.fragPtsToUninit addr 16)) W1)))
+          (Iris.BI.BIBase.sep (X86.World.ownFrag f1) W1) := by
+      dsimp only [f1]
+      rw [X86.World.ownFrag_op, X86.World.ownFrag_op]
+      exact Iris.BI.sep_assoc.mpr.trans Iris.BI.sep_assoc.mpr
+    refine (Iris.BI.sep_mono (Iris.BI.sep_mono (Iris.BI.sep_mono hf1 .rfl) .rfl) .rfl).trans ?_
+    refine (Iris.BI.sep_mono (Iris.BI.sep_mono Iris.BI.sep_assoc.mp .rfl) .rfl).trans ?_
+    refine (Iris.BI.sep_mono Iris.BI.sep_symm .rfl).trans ?_
+    refine Iris.BI.sep_assoc.mp.trans ?_
+    refine Iris.BI.sep_mono_right ?_
+    refine Iris.BI.sep_comm.mp.trans ?_
+    refine Iris.BI.sep_assoc.mp.trans ?_
+    refine (Iris.BI.sep_mono_right (Iris.BI.sep_comm.mp.trans Iris.BI.sep_assoc.mp)).trans ?_
+    refine Iris.BI.sep_assoc.mpr.trans ?_
+    refine Iris.BI.sep_mono_right ?_
+    exact Iris.BI.sep_assoc.mp
+  refine hGroupPre.trans ?_
+  refine X86.Model.pure_sep_elim_l fun ⟨hrun, hrip, hG⟩ => ?_
+  refine (Iris.BI.sep_mono_left (X86.Model.assert_pure_l (X86.World.own_state_frag_agree s f1))).trans ?_
+  refine Iris.BI.sep_assoc.mp.trans ?_
+  refine X86.Model.pure_sep_elim_l fun hrel1 => ?_
+  have hcr : X86.World.X86MachineRel s (X86.World.fragCodeAt pc bs • X86.World.fragRegs rb) :=
+    X86.World.x86MachineRel_mono_left hrel1.2.2
+  have hcodeRel : X86.World.X86MachineRel s (X86.World.fragCodeAt pc bs) :=
+    X86.World.x86MachineRel_mono_left hcr
+  have hrb : X86Regs.ofState s = rb := by
+    have h2 := hcr; rw [Iris.ORA.comm] at h2
+    exact (X86.World.x86MachineRel_mono_left h2).1
+  have hmemRel1 : X86.World.X86MachineRel s (X86.World.fragPtsToUninit addr 16) := by
+    have h2 := hrel1.2.2; dsimp only [f1] at h2; rw [Iris.ORA.comm] at h2
+    exact X86.World.x86MachineRel_mono_left h2
+  have hcw1 : s.mem.canWrite addr 16 = true :=
+    (AtomSep.linuxMemRel_ptsToUninit_canWrite hmemRel1.2.2.2.2.2).2
+  obtain ⟨hlen1_le, hpermRw1, hexcl1⟩ := X86.Model.memOld_uninit_ok (bsNew := bs1) (hlen1 ▸ hmemRel1)
+  have hfetch : cfg.prog.fetchMem s.mem s.rip = some (inst, bs.length) := by
+    rw [hrip]; unfold CpuProgram.fetchMem; rw [hext]
+    exact X86.Model.codeAt_fetch_of_rel hpos hle15 hdec hcodeRel
+  -- Ghost intermediate state `sMid`: identical to `s` except `[addr, addr + 16)` holds `bs1`.
+  let sMid : X86.State := { s with mem := memWriteSlice s.mem addr bs1 }
+  have hupdMid : ∀ frame, X86.World.X86WorldRel s (f1 • frame) →
+      X86.World.X86WorldRel sMid ((X86.World.fragRegs rb • X86.World.fragPtsTo addr (.own 1) bs1) • frame) := by
+    intro frame hfr
+    have hRbMid : X86Regs.ofState sMid = rb := hrb
+    have hfr' : X86.World.X86WorldRel s
+        (((X86.World.fragCodeAt pc bs • X86.World.fragRegs rb) • X86.World.fragPtsToUninit addr bs1.length) • frame) := by
+      rw [hlen1]; exact hfr
+    rw [← hRbMid]
+    exact X86.Model.x86WorldRel_update_regs_and_mem rfl (fun _ => rfl) rfl hlen1_le hexcl1 hpermRw1
+      (memWriteSlice_perm s.mem addr bs1) (memWriteSlice_isAnon s.mem addr bs1)
+      (fun i hi => memWriteSlice_in s.mem addr bs1 hlen1_le hi)
+      (fun a hout => memWriteSlice_out s.mem addr bs1 hout)
+      rfl rfl rfl hfr' rfl
+  refine (Iris.BI.sep_mono_left (X86.World.own_state_frag_update hupdMid)).trans ?_
+  refine Iris.BIUpdate.frame_right.trans ?_
+  refine (Iris.BIUpdate.mono ?_).trans Iris.BIUpdate.trans
+  -- Feed `fragPtsTo addr (.own 1) bs1` into `W1` to extract `fragPtsToUninit (addr + 16) 16` + `W2`.
+  let W2 : Iris.UPred X86.World.X86WorldUR :=
+    Iris.BI.BIBase.wand (X86.World.ownFrag (X86.World.fragPtsTo (addr + 16#64) (.own 1) bs2)) K.toU
+  have hApplyW1 :
+      Iris.BI.BIBase.Entails
+        (Iris.BI.BIBase.sep
+          (Iris.BI.BIBase.sep (X86.World.StateInterp sMid)
+            (X86.World.ownFrag (X86.World.fragRegs rb • X86.World.fragPtsTo addr (.own 1) bs1)))
+          (Iris.BI.BIBase.sep W1 (Iris.BI.BIBase.sep PostK ST)))
+        (Iris.BUpd.bupd
+          (Iris.BI.BIBase.sep
+            (Iris.BI.BIBase.sep (X86.World.StateInterp sMid)
+              (X86.World.ownFrag (X86.World.fragRegs rb • X86.World.fragPtsToUninit (addr + 16#64) 16)))
+            (Iris.BI.BIBase.sep W2 (Iris.BI.BIBase.sep PostK ST)))) := by
+    rw [X86.World.ownFrag_op, X86.World.ownFrag_op]
+    have hMove :
+        Iris.BI.BIBase.Entails
+          (Iris.BI.BIBase.sep
+            (Iris.BI.BIBase.sep (X86.World.StateInterp sMid)
+              (Iris.BI.BIBase.sep (X86.World.ownFrag (X86.World.fragRegs rb))
+                (X86.World.ownFrag (X86.World.fragPtsTo addr (.own 1) bs1))))
+            (Iris.BI.BIBase.sep W1 (Iris.BI.BIBase.sep PostK ST)))
+          (Iris.BI.BIBase.sep
+            (Iris.BI.BIBase.sep W1 (X86.World.ownFrag (X86.World.fragPtsTo addr (.own 1) bs1)))
+            (Iris.BI.BIBase.sep (Iris.BI.BIBase.sep (X86.World.StateInterp sMid) (X86.World.ownFrag (X86.World.fragRegs rb)))
+              (Iris.BI.BIBase.sep PostK ST))) := by
+      refine (Iris.BI.sep_mono Iris.BI.sep_assoc.mpr .rfl).trans ?_
+      refine Iris.BI.sep_assoc.mp.trans ?_
+      refine (Iris.BI.sep_mono_right (Iris.BI.sep_assoc.mpr.trans (Iris.BI.sep_mono_left Iris.BI.sep_comm.mp))).trans ?_
+      refine Iris.BI.sep_comm.mp.trans ?_
+      refine Iris.BI.sep_assoc.mp.trans ?_
+      exact Iris.BI.sep_mono_right Iris.BI.sep_comm.mp
+    refine hMove.trans ?_
+    refine (Iris.BI.sep_mono_left (Iris.BI.wand_elim .rfl)).trans ?_
+    refine Iris.BIUpdate.frame_right.trans ?_
+    refine Iris.BIUpdate.mono ?_
+    refine (Iris.BI.sep_mono Iris.BI.sep_comm.mp .rfl).trans ?_
+    refine Iris.BI.sep_assoc.mp.trans ?_
+    refine (Iris.BI.sep_mono_right (Iris.BI.sep_assoc.mpr.trans (Iris.BI.sep_mono_left (Iris.BI.sep_comm.mp.trans Iris.BI.sep_assoc.mp)))).trans ?_
+    refine Iris.BI.sep_assoc.mpr.trans ?_
+    refine (Iris.BI.sep_mono_left Iris.BI.sep_comm.mp).trans ?_
+    exact Iris.BI.sep_assoc.mp
+  refine hApplyW1.trans ?_
+  refine (Iris.BIUpdate.mono ?_).trans Iris.BIUpdate.trans
+  -- Observe `sMid.mem.canWrite (addr + 16) 16` → `s.mem.canWrite addr 32`.
+  let f2 : X86.World.X86MachineFrag :=
+    X86.World.fragRegs rb • X86.World.fragPtsToUninit (addr + 16#64) 16
+  refine (Iris.BI.sep_mono_left (X86.Model.assert_pure_l (X86.World.own_state_frag_agree sMid f2))).trans ?_
+  refine Iris.BI.sep_assoc.mp.trans ?_
+  refine X86.Model.pure_sep_elim_l fun hrel2 => ?_
+  have hmemRel2 : X86.World.X86MachineRel sMid (X86.World.fragPtsToUninit (addr + 16#64) 16) := by
+    have h2 := hrel2.2.2; dsimp only [f2] at h2; rw [Iris.ORA.comm] at h2
+    exact X86.World.x86MachineRel_mono_left h2
+  have hcw2Mid : sMid.mem.canWrite (addr + 16#64) 16 = true :=
+    (AtomSep.linuxMemRel_ptsToUninit_canWrite hmemRel2.2.2.2.2.2).2
+  have hcw2 : s.mem.canWrite (addr + 16#64) 16 = true := by
+    change s.mem.allPerm (fun p => p.w && !p.x) (addr + 16#64) 16 = true
+    rw [← allPerm_congr sMid.mem s.mem (fun p => p.w && !p.x) (memWriteSlice_perm s.mem addr bs1)]
+    exact hcw2Mid
+  have hcw32 : s.mem.canWrite addr 32 = true := canWrite_add_split s.mem addr hcw1 hcw2
+  have hmemRel2' : X86.World.X86MachineRel sMid (X86.World.fragPtsToUninit (addr + 16#64) bs2.length) := by
+    rw [hlen2]; exact hmemRel2
+  obtain ⟨hlen2_le, hpermRw2, hexcl2⟩ := X86.Model.memOld_uninit_ok (bsNew := bs2) hmemRel2'
+  obtain ⟨hst', hrip', hrb', hperm', hanon', hwin, hwout, hfs', hgs', hos', hug', huf'⟩ :=
+    heval s hrun hrip hrb hG hcw32
+  have hnsvc : inst ≠ .syscall := X86.Model.not_syscall_of_running_pure hst'
+  have hhi32 : (X86.execInstPure inst bs.length s).undefGprHi32 = 0#16 :=
+    X86.Model.execInstPure_undefGprHi32_zero hnoHi32
+  intro n x hx
+  rcases hx with ⟨x1, x2, hx_eq, hsf, hRest⟩
+  refine fun k xf hkn hvalid => ⟨x.val, hvalid, ?_⟩
+  refine X86.Model.safeRun_of_fetch hrun (hrip ▸ hext) hfetch hnsvc (Or.inl hdet) fun s' hagree => ?_
+  rcases hagree with ⟨hagGpr, hagXmm, hagVecHi, _hagKmasks, hagRip, hagFlg, hagMx, hagFs, hagGs, hagMem, hagSt, hagCpu, hagOs⟩
+  have hRbEq : X86Regs.ofState s' = rb' :=
+    X86Regs.agreeExcept_zero_iff.mp
+      ⟨X86.RegFile.agreeExcept_of_agreeExceptMask_zero (by rw [hhi32, hug'] at hagGpr; rw [← hrb']; exact hagGpr),
+       by rw [← hrb']; exact hagXmm,
+       by rw [huf'] at hagFlg; rw [← hrb']; exact hagFlg,
+       by rw [← hrb']; exact hagMx,
+       by rw [← hrb']; exact hagVecHi⟩
+  have hupdFinal : ∀ frame, X86.World.X86WorldRel sMid (f2 • frame) →
+      X86.World.X86WorldRel s' ((X86.World.fragRegs rb' • X86.World.fragPtsTo (addr + 16#64) (.own 1) bs2) • frame) := by
+    intro frame hfr
+    have hfrAssoc : X86.World.X86WorldRel sMid
+        ((((Iris.UORA.unit : X86.World.X86MachineFrag) • X86.World.fragRegs rb) • X86.World.fragPtsToUninit (addr + 16#64) bs2.length) • frame) := by
+      have heq : (((Iris.UORA.unit : X86.World.X86MachineFrag) • X86.World.fragRegs rb) • X86.World.fragPtsToUninit (addr + 16#64) bs2.length) • frame =
+          f2 • frame := by
+        dsimp only [f2]; rw [hlen2, Iris.UORA.unit_left_id]
+      exact heq ▸ hfr
+    rw [← hRbEq]
+    refine X86.Model.x86WorldRel_update_regs_and_mem (s := sMid) (s' := s')
+      (codeFrag := Iris.UORA.unit) (fMemOld := X86.World.fragPtsToUninit (addr + 16#64) bs2.length)
+      rfl (fun _ => rfl) rfl hlen2_le hexcl2 hpermRw2
+      (fun a => by dsimp only [sMid]; rw [hagMem, hperm' a, memWriteSlice_perm])
+      (fun a => by dsimp only [sMid]; rw [hagMem, hanon' a, memWriteSlice_isAnon])
+      (fun i hi => by
+        have hi32 : 16 + i < 32 := by omega
+        have hAddrEq : (addr + 16#64) + BitVec.ofNat 64 i = addr + BitVec.ofNat 64 (16 + i) := by
+          rw [BitVec.ofNat_add, BitVec.add_assoc]
+        rw [hagMem, hAddrEq]
+        obtain ⟨hlf, hr8⟩ := hwin (16 + i) hi32
+        refine ⟨hlf, hr8.trans ?_⟩
+        rw [List.getElem_append_right (by omega)]
+        congr 1; omega)
+      (fun a hout => by
+        by_cases hIn1 : (a - addr).toNat < 16
+        · have hIdx32 : (a - addr).toNat < 32 := by omega
+          have hAeq : addr + BitVec.ofNat 64 (a - addr).toNat = a := by
+            rw [BitVec.ofNat_toNat, BitVec.setWidth_eq, BitVec.add_comm, BitVec.sub_add_cancel]
+          obtain ⟨hlf', hr8'⟩ := hwin (a - addr).toNat hIdx32
+          rw [hAeq] at hlf' hr8'
+          rw [List.getElem_append_left (by omega)] at hr8'
+          have hPermRw : s.mem.perm a = some AsmCore.Perm.rw := hpermRw1 a (by omega)
+          have hPermS' : s'.mem.perm a = some AsmCore.Perm.rw := by rw [hagMem, hperm' a]; exact hPermRw
+          have hAnonS' : s'.mem.isAnon a = s.mem.isAnon a := by rw [hagMem]; exact hanon' a
+          have hLfS' : s'.mem.isLazyFree a = false := by rw [hagMem]; exact hlf'
+          have hR8S' : s'.mem.read8 a = bs1[(a - addr).toNat]'(by omega) := by rw [hagMem]; exact hr8'
+          dsimp only [sMid, memWriteSlice]
+          simp only [show (a - addr).toNat < bs1.length by omega, ↓reduceDIte]
+          cases hcs : s.mem.cells a with
+          | none => simp [AsmCore.Mem.perm, hcs] at hPermRw
+          | some cs =>
+              rcases cs with ⟨pvs, bsOld⟩
+              cases pvs with
+              | none => simp [AsmCore.Mem.perm, hcs] at hPermRw
+              | some pvPair =>
+                  rcases pvPair with ⟨ps, vs⟩
+                  simp only [AsmCore.Mem.perm, hcs] at hPermRw
+                  injection hPermRw with hps; subst hps
+                  cases hcs' : s'.mem.cells a with
+                  | none => simp [AsmCore.Mem.perm, hcs'] at hPermS'
+                  | some cs' =>
+                      rcases cs' with ⟨pvs', b'⟩
+                      cases pvs' with
+                      | none => simp [AsmCore.Mem.perm, hcs'] at hPermS'
+                      | some pvPair' =>
+                          rcases pvPair' with ⟨ps', vs'⟩
+                          simp only [AsmCore.Mem.perm, hcs'] at hPermS'
+                          injection hPermS' with hps'; subst hps'
+                          simp only [AsmCore.Mem.isAnon, hcs', hcs] at hAnonS'
+                          simp only [AsmCore.Mem.isLazyFree, hcs'] at hLfS'
+                          simp only [AsmCore.Mem.read8, hcs'] at hR8S'
+                          have hvsEq : vs' = AsmCore.VmMeta.onWrite vs := by
+                            cases vs; cases vs'
+                            dsimp only [AsmCore.VmMeta.anon, AsmCore.VmMeta.onWrite] at hAnonS' hLfS' ⊢
+                            rw [hLfS', hAnonS']
+                          subst hvsEq; subst hR8S'; rfl
+        · have hNot32 : ¬ (a - addr).toNat < 32 := by
+            intro h32
+            apply hout
+            have hSub : (a - (addr + 16#64)).toNat = (a - addr).toNat - 16 := by
+              bv_omega
+            omega
+          rw [hagMem, hwout a hNot32]
+          dsimp only [sMid]
+          exact (memWriteSlice_out s.mem addr bs1 (by omega)).symm)
+      (hagFs.trans hfs') (hagGs.trans hgs') (hagOs.trans hos') hfrAssoc
+      (hagCpu.trans (X86.Model.execInstPure_cpu_eq inst bs.length s))
+      (by rw [hagMx]; exact X86.Model.execInstPure_mxcsrCtrl_preserved inst bs.length s ((isLdmxcsr_eq_model inst).symm.trans hnoLdmxcsr))
+  have hstep_u :
+      Iris.BI.BIBase.Entails
+        (Iris.BI.BIBase.sep
+          (Iris.BI.BIBase.sep (X86.World.StateInterp sMid) (X86.World.ownFrag f2))
+          (Iris.BI.BIBase.sep W2 (Iris.BI.BIBase.sep PostK ST)))
+        (Iris.BUpd.bupd (Iris.BI.BIBase.pure
+          (X86.Model.SafeRun cfg.prog cfg.onExit cfg.oom cfg.onFault (fun st => ∀ tr', box.val tr' st) s'))) := by
+    refine (Iris.BI.sep_mono_left (X86.World.own_state_frag_update hupdFinal)).trans ?_
+    refine Iris.BIUpdate.frame_right.trans ?_
+    refine (Iris.BIUpdate.mono ?_).trans Iris.BIUpdate.trans
+    rw [X86.World.ownFrag_op]
+    have hApplyW2 :
+        Iris.BI.BIBase.Entails
+          (Iris.BI.BIBase.sep
+            (Iris.BI.BIBase.sep (X86.World.StateInterp s')
+              (Iris.BI.BIBase.sep (X86.World.ownFrag (X86.World.fragRegs rb'))
+                (X86.World.ownFrag (X86.World.fragPtsTo (addr + 16#64) (.own 1) bs2))))
+            (Iris.BI.BIBase.sep W2 (Iris.BI.BIBase.sep PostK ST)))
+          (Iris.BI.BIBase.sep
+            (Iris.BI.BIBase.sep
+              (Iris.BI.BIBase.sep (X86.World.StateInterp s')
+                (Iris.BI.BIBase.sep (Iris.BI.BIBase.pure (s'.rip = nextPc))
+                  (Iris.BI.BIBase.sep (X86.World.ownFrag (X86.World.fragRegs rb')) K.toU)))
+              ST)
+            PostK) := by
+      have h1 :
+          Iris.BI.BIBase.Entails
+            (Iris.BI.BIBase.sep
+              (Iris.BI.BIBase.sep (X86.World.StateInterp s')
+                (Iris.BI.BIBase.sep (X86.World.ownFrag (X86.World.fragRegs rb'))
+                  (X86.World.ownFrag (X86.World.fragPtsTo (addr + 16#64) (.own 1) bs2))))
+              (Iris.BI.BIBase.sep W2 (Iris.BI.BIBase.sep PostK ST)))
+            (Iris.BI.BIBase.sep
+              (Iris.BI.BIBase.sep W2 (X86.World.ownFrag (X86.World.fragPtsTo (addr + 16#64) (.own 1) bs2)))
+              (Iris.BI.BIBase.sep
+                (Iris.BI.BIBase.sep (X86.World.StateInterp s') (X86.World.ownFrag (X86.World.fragRegs rb')))
+                (Iris.BI.BIBase.sep PostK ST))) := by
+        refine (Iris.BI.sep_mono Iris.BI.sep_assoc.mpr .rfl).trans ?_
+        refine Iris.BI.sep_assoc.mp.trans ?_
+        refine (Iris.BI.sep_mono_right (Iris.BI.sep_assoc.mpr.trans (Iris.BI.sep_mono_left Iris.BI.sep_comm.mp))).trans ?_
+        refine Iris.BI.sep_comm.mp.trans ?_
+        refine Iris.BI.sep_assoc.mp.trans ?_
+        exact Iris.BI.sep_mono_right Iris.BI.sep_comm.mp
+      refine h1.trans ?_
+      refine (Iris.BI.sep_mono_left (Iris.BI.wand_elim .rfl)).trans ?_
+      refine Iris.BI.sep_comm.mp.trans ?_
+      refine (Iris.BI.sep_mono_left (Iris.BI.sep_mono_right Iris.BI.sep_comm.mp)).trans ?_
+      refine (Iris.BI.sep_mono_left Iris.BI.sep_assoc.mpr).trans ?_
+      refine Iris.BI.sep_assoc.mp.trans ?_
+      refine (Iris.BI.sep_mono_right Iris.BI.sep_comm.mp).trans ?_
+      refine Iris.BI.sep_assoc.mpr.trans ?_
+      refine Iris.BI.sep_mono_left ?_
+      refine (Iris.BI.sep_assoc.mp.trans (Iris.BI.sep_mono_right Iris.BI.sep_comm.mp) |>.trans Iris.BI.sep_assoc.mpr).trans ?_
+      refine Iris.BI.sep_mono_left ?_
+      refine Iris.BI.sep_assoc.mp.trans ?_
+      exact Iris.BI.sep_mono_right (X86.Model.pure_sep_intro_l (hagRip.trans hrip') .rfl)
+    refine hApplyW2.trans ?_
+    refine (Iris.BI.sep_mono .rfl (Iris.BI.forall_elim s'.rip)).trans ?_
+    refine ((Iris.BI.sep_mono ((Iris.BI.sep_mono Iris.BI.sep_symm .rfl).trans Iris.BI.sep_assoc.mp) .rfl).trans
+      (Iris.BI.sep_assoc.mp.trans (Iris.BI.sep_symm.trans Iris.BI.sep_assoc.mp))).trans ?_
+    refine (Iris.BI.sep_mono .rfl (Iris.BI.wand_elim .rfl)).trans ?_
+    refine Iris.BI.sep_symm.trans ?_
+    refine (Iris.BI.sep_mono
+      ((((((((Iris.BI.forall_elim box).trans (Iris.BI.forall_elim tr)).trans
+        (Iris.BI.forall_elim trackEff)).trans (Iris.BI.forall_elim eff)).trans (Iris.BI.forall_elim memCap)).trans
+        (Iris.BI.forall_elim horizon)).trans (Iris.BI.forall_elim synced)).trans (Iris.BI.forall_elim s')) .rfl).trans ?_
+    refine (Iris.BI.sep_mono (Iris.BI.sep_emp.mpr.trans (Iris.BI.sep_mono .rfl (Iris.BI.pure_intro ⟨hagSt.trans hst', rfl⟩)) |>.trans (Iris.BI.wand_elim .rfl)) .rfl).trans ?_
+    exact Iris.BI.wand_elim .rfl
+  exact (hstep_u.trans X86.Model.bupd_pure_elim) n x ⟨x1, x2, hx_eq, hsf, hRest⟩
+
+end ReachesWith
 
 end X86

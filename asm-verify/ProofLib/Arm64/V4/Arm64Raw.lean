@@ -1445,6 +1445,7 @@ public def arm64RawStep (cfg : Arm64CallCfg) (insn : Instr)
   s.fpcr = 0#32 ∧
   s.dit = true ∧
   cfg.ditEnabled = true ∧
+  AtomSep.instrSupportedBy s.cpu insn = true ∧
   s' = { s_exec with pc := s.pc, fpsr := s.fpsr } ∧
   effs = .pc s.pc :: instEffects s s_exec insn
 
@@ -1485,18 +1486,53 @@ private theorem evalAesOp_aesimc_ignore_vd (vd vn : BitVec 128) :
 -- Direct definitional reductions of `execInstPure` and `instEffects` on the 12 legacy
 -- islands, avoiding lazy `Arm64.execInstPure.eq_*` / `Arm64.instEffectsBase.match_*` /
 -- `Arm64.isDitCovered.match_*` / `Arm64.nonDitDataVals.match_*` synthesis.
-private theorem execInstPure_aes (op : AesOp) (rd rn : VReg) (s : State) :
+private theorem execInstPure_aes (op : AesOp) (rd rn : VReg) (s : State)
+    (hcpu : AtomSep.instrSupportedBy s.cpu (.aes op rd rn) = true) :
     execInstPure (.aes op rd rn) s =
-      (s.writeVReg128 rd (evalAesOp op (s.readVReg128 rd) (s.readVReg128 rn))).advancePC := rfl
+      (s.writeVReg128 rd (evalAesOp op (s.readVReg128 rd) (s.readVReg128 rn))).advancePC := by
+  change s.cpu.aes = true at hcpu
+  change (if !s.cpu.aes = true then _ else _) = _
+  rw [hcpu]; rfl
 
-private theorem execInstPure_pmull64 (rm rn rd : VReg) (s : State) :
+private theorem execInstPure_pmull64 (rm rn rd : VReg) (s : State)
+    (hcpu : AtomSep.instrSupportedBy s.cpu (.simdPmull false true rm rn rd) = true) :
     execInstPure (.simdPmull false true rm rn rd) s =
-      (s.writeVReg128 rd (evalPmull false true (s.readVReg128 rn) (s.readVReg128 rm))).advancePC := rfl
+      (s.writeVReg128 rd (evalPmull false true (s.readVReg128 rn) (s.readVReg128 rm))).advancePC := by
+  change (!true || s.cpu.pmullEnabled) = true at hcpu
+  simp only [Bool.not_true, Bool.false_or] at hcpu
+  change (if (true && !s.cpu.pmullEnabled) = true then _ else _) = _
+  rw [hcpu]; rfl
 
-private theorem execInstPure_sha256h (rm rn rd : VReg) (s : State) :
+private theorem execInstPure_sha256h (rm rn rd : VReg) (s : State)
+    (hcpu : AtomSep.instrSupportedBy s.cpu (.cryptoSha3Reg 4#3 rm rn rd) = true) :
     execInstPure (.cryptoSha3Reg 4#3 rm rn rd) s =
       (s.writeVReg128 rd
-        (sha256Hash (s.readVReg128 rd) (s.readVReg128 rn) (s.readVReg128 rm) true)).advancePC := rfl
+        (sha256Hash (s.readVReg128 rd) (s.readVReg128 rn) (s.readVReg128 rm) true)).advancePC := by
+  change s.cpu.sha256 = true at hcpu
+  change (if _ = true then _ else if _ = true then _ else _) = _
+  rw [hcpu]; rfl
+
+private theorem instEffectsBase_aes (op : AesOp) (rd rn : VReg) (s s' : State)
+    (hcpu : AtomSep.instrSupportedBy s.cpu (.aes op rd rn) = true) :
+    instEffectsBase s s' (.aes op rd rn) = [] := by
+  change s.cpu.aes = true at hcpu
+  change (if s.cpu.aes = true then [] else _) = []
+  rw [hcpu]; rfl
+
+private theorem instEffectsBase_pmull64 (rm rn rd : VReg) (s s' : State)
+    (hcpu : AtomSep.instrSupportedBy s.cpu (.simdPmull false true rm rn rd) = true) :
+    instEffectsBase s s' (.simdPmull false true rm rn rd) = [] := by
+  change (!true || s.cpu.pmullEnabled) = true at hcpu
+  simp only [Bool.not_true, Bool.false_or] at hcpu
+  change (if (!true || s.cpu.pmullEnabled) = true then [] else _) = []
+  rw [hcpu]; rfl
+
+private theorem instEffectsBase_sha256h (rm rn rd : VReg) (s s' : State)
+    (hcpu : AtomSep.instrSupportedBy s.cpu (.cryptoSha3Reg 4#3 rm rn rd) = true) :
+    instEffectsBase s s' (.cryptoSha3Reg 4#3 rm rn rd) = [] := by
+  change s.cpu.sha256 = true at hcpu
+  change (if _ = true then _ else if _ = true then _ else []) = []
+  rw [hcpu]; rfl
 
 private theorem execInstPure_simdCnt16B (rn rd : VReg) (s : State) :
     execInstPure (.simdTwoRegMisc true false 0b00#2 0b00101#5 rn rd) s =
@@ -1838,7 +1874,7 @@ private theorem arm64RawClassifyLegacy_sound (cfg : Arm64CallCfg) (insn : Instr)
       s' = Arm64Loc.writeLocs s (outLocs.zip outs) ∧
       (rawTiming? arm64RawTable r = some .ditSafe →
         ∀ e ∈ effs, match e with | .pc _ => True | _ => False) := by
-  rcases hStep with ⟨_, hFpcr, hDit, _, hs', hEffs⟩
+  rcases hStep with ⟨_, hFpcr, hDit, _, hcpu, hs', hEffs⟩
   cases insn with
   | aes op rd rn =>
       cases op
@@ -1849,10 +1885,10 @@ private theorem arm64RawClassifyLegacy_sound (cfg : Arm64CallCfg) (insn : Instr)
         · refine ⟨s.readVReg128 rd, s.readVReg128 rn, ?_, rfl⟩
           simp [readLoc_ofVReg]
         · rw [hs', List.zip_cons_cons, List.zip_nil_left, writeLocs_singleton_ofVReg,
-              execInstPure_aes]
+              execInstPure_aes .AESE rd rn s hcpu]
           rfl
         · intro _ e he
-          rw [hEffs, instEffects_eq_nil_of_dit hDit rfl rfl] at he
+          rw [hEffs, instEffects_eq_nil_of_dit hDit (instEffectsBase_aes .AESE rd rn s _ hcpu) rfl] at he
           simp at he; subst he; trivial
       · -- AESD
         simp [arm64RawClassifyLegacy] at hCls
@@ -1861,10 +1897,10 @@ private theorem arm64RawClassifyLegacy_sound (cfg : Arm64CallCfg) (insn : Instr)
         · refine ⟨s.readVReg128 rd, s.readVReg128 rn, ?_, rfl⟩
           simp [readLoc_ofVReg]
         · rw [hs', List.zip_cons_cons, List.zip_nil_left, writeLocs_singleton_ofVReg,
-              execInstPure_aes]
+              execInstPure_aes .AESD rd rn s hcpu]
           rfl
         · intro _ e he
-          rw [hEffs, instEffects_eq_nil_of_dit hDit rfl rfl] at he
+          rw [hEffs, instEffects_eq_nil_of_dit hDit (instEffectsBase_aes .AESD rd rn s _ hcpu) rfl] at he
           simp at he; subst he; trivial
       · -- AESMC
         simp [arm64RawClassifyLegacy] at hCls
@@ -1873,10 +1909,10 @@ private theorem arm64RawClassifyLegacy_sound (cfg : Arm64CallCfg) (insn : Instr)
         · refine ⟨s.readVReg128 rn, ?_, rfl⟩
           simp [readLoc_ofVReg]
         · rw [hs', List.zip_cons_cons, List.zip_nil_left, writeLocs_singleton_ofVReg,
-              execInstPure_aes, evalAesOp_aesmc_ignore_vd]
+              execInstPure_aes .AESMC rd rn s hcpu, evalAesOp_aesmc_ignore_vd]
           rfl
         · intro _ e he
-          rw [hEffs, instEffects_eq_nil_of_dit hDit rfl rfl] at he
+          rw [hEffs, instEffects_eq_nil_of_dit hDit (instEffectsBase_aes .AESMC rd rn s _ hcpu) rfl] at he
           simp at he; subst he; trivial
       · -- AESIMC
         simp [arm64RawClassifyLegacy] at hCls
@@ -1885,10 +1921,10 @@ private theorem arm64RawClassifyLegacy_sound (cfg : Arm64CallCfg) (insn : Instr)
         · refine ⟨s.readVReg128 rn, ?_, rfl⟩
           simp [readLoc_ofVReg]
         · rw [hs', List.zip_cons_cons, List.zip_nil_left, writeLocs_singleton_ofVReg,
-              execInstPure_aes, evalAesOp_aesimc_ignore_vd]
+              execInstPure_aes .AESIMC rd rn s hcpu, evalAesOp_aesimc_ignore_vd]
           rfl
         · intro _ e he
-          rw [hEffs, instEffects_eq_nil_of_dit hDit rfl rfl] at he
+          rw [hEffs, instEffects_eq_nil_of_dit hDit (instEffectsBase_aes .AESIMC rd rn s _ hcpu) rfl] at he
           simp at he; subst he; trivial
   | simdPmull q is64 rm rn rd =>
       simp only [arm64RawClassifyLegacy] at hCls
@@ -1902,10 +1938,10 @@ private theorem arm64RawClassifyLegacy_sound (cfg : Arm64CallCfg) (insn : Instr)
         · refine ⟨s.readVReg128 rn, s.readVReg128 rm, ?_, rfl⟩
           simp [readLoc_ofVReg]
         · rw [hs', List.zip_cons_cons, List.zip_nil_left, writeLocs_singleton_ofVReg,
-              execInstPure_pmull64]
+              execInstPure_pmull64 rm rn rd s hcpu]
           rfl
         · intro _ e he
-          rw [hEffs, instEffects_eq_nil_of_dit hDit rfl rfl] at he
+          rw [hEffs, instEffects_eq_nil_of_dit hDit (instEffectsBase_pmull64 rm rn rd s _ hcpu) rfl] at he
           simp at he; subst he; trivial
       · cases hCls
   | cryptoSha3Reg opcode rm rn rd =>
@@ -1920,10 +1956,10 @@ private theorem arm64RawClassifyLegacy_sound (cfg : Arm64CallCfg) (insn : Instr)
         · refine ⟨s.readVReg128 rd, s.readVReg128 rn, s.readVReg128 rm, ?_, rfl⟩
           simp [readLoc_ofVReg]
         · rw [hs', List.zip_cons_cons, List.zip_nil_left, writeLocs_singleton_ofVReg,
-              execInstPure_sha256h]
+              execInstPure_sha256h rm rn rd s hcpu]
           rfl
         · intro _ e he
-          rw [hEffs, instEffects_eq_nil_of_dit hDit rfl rfl] at he
+          rw [hEffs, instEffects_eq_nil_of_dit hDit (instEffectsBase_sha256h rm rn rd s _ hcpu) rfl] at he
           simp at he; subst he; trivial
       · cases hCls
   | simdTwoRegMisc q u size opcode rn rd =>
@@ -2072,10 +2108,10 @@ public theorem arm64RawClassify_sound (cfg : Arm64CallCfg) (insn : Instr) (r : R
         ∀ e ∈ effs, match e with | .pc _ => True | _ => False) := by
   rcases arm64RawClassify_cases hCls with hLeg | ⟨_, hSimd⟩
   · exact arm64RawClassifyLegacy_sound cfg insn r inLocs outLocs s s' effs hLeg hStep
-  · rcases hStep with ⟨hRun, hFpcr, hDit, _, hs', hEffs⟩
+  · rcases hStep with ⟨hRun, hFpcr, hDit, _, hcpu, hs', hEffs⟩
     have hGe := arm64RawSimdClassify_disjoint_legacy hSimd
     rcases arm64RawSimd_table_ok insn r inLocs outLocs hSimd with ⟨eff, timing, retTys, hTblSimd, _⟩
-    rcases arm64RawSimd_step_sound s hRun hFpcr hSimd hTblSimd with
+    rcases arm64RawSimd_step_sound s hRun hFpcr hSimd hTblSimd hcpu with
       ⟨outs, hRelSimd, hsEq, _, _, _, _, _⟩
     refine ⟨outs, (arm64RawRel_of_ge_0x100 cfg hGe _ _).mpr hRelSimd, hs'.trans hsEq, ?_⟩
     intro hTiming e he
@@ -2085,7 +2121,7 @@ public theorem arm64RawClassify_sound (cfg : Arm64CallCfg) (insn : Instr) (r : R
       simp [rawTiming?, hTblFull] at hTiming
       exact hTiming
     subst hTimEq
-    have hEffNil := (arm64RawSimd_ditSafe_ctTrace? s hDit hSimd hTblSimd).1
+    have hEffNil := (arm64RawSimd_ditSafe_ctTrace? s hDit hSimd hTblSimd hcpu).1
     rw [hEffs, hEffNil] at he
     simp at he
     subst he; trivial
@@ -2137,11 +2173,12 @@ public theorem arm64IslandSpec_ditSafe_ctTrace?
 /-- Every running DIT-enabled state admits a concrete `arm64RawStep` for any instruction. -/
 public theorem arm64RawStep_exists (cfg : Arm64CallCfg) (insn : Instr) (s : State)
     (hRun : s.status = .Running) (hFpcr : s.fpcr = 0#32)
-    (hDit : s.dit = true) (hCfg : cfg.ditEnabled = true) :
+    (hDit : s.dit = true) (hCfg : cfg.ditEnabled = true)
+    (hcpu : AtomSep.instrSupportedBy s.cpu insn = true := by rfl) :
     ∃ s' effs, arm64RawStep cfg insn s s' effs :=
   ⟨{ execInstPure insn s with pc := s.pc, fpsr := s.fpsr },
    .pc s.pc :: instEffects s (execInstPure insn s) insn,
-   hRun, hFpcr, hDit, hCfg, rfl, rfl⟩
+   hRun, hFpcr, hDit, hCfg, hcpu, rfl, rfl⟩
 
 /-- Timing classifications for all `.ditSafe` islands (crypto, integer SIMD `CNT`, `SMULH`/`UMULH`). -/
 public theorem rawTiming?_aese : rawTiming? arm64RawTable Arm64RawId.aese.toRawId = some .ditSafe := rfl
@@ -2323,7 +2360,7 @@ public theorem arm64RawStep_simdSqadd16B_nonDit
     {cfg : Arm64CallCfg} {rm rn rd : VReg} {s s' : State} {effs : List (AsmCore.Effect RegWidth)}
     (hStep : arm64RawStep cfg (.simdThreeSame true false 0b00#2 rm 0b00001#5 rn rd) s s' effs) :
     ∃ vals, AsmCore.Effect.nonDit vals ∈ effs := by
-  rcases hStep with ⟨_, _, _, _, _, hEffs⟩
+  rcases hStep with ⟨_, _, _, _, _, _, hEffs⟩
   rw [hEffs, instEffects_simdSqadd16B]
   exact ⟨vregWords s rn ++ vregWords s rm ++ vregWords s rd, by simp⟩
 
@@ -2332,7 +2369,7 @@ public theorem arm64RawStep_fdivF64_varTime
     {cfg : Arm64CallCfg} {rm rn rd : VReg} {s s' : State} {effs : List (AsmCore.Effect RegWidth)}
     (hStep : arm64RawStep cfg (.fpDataProc2 0b01#2 rm 0b0001#4 rn rd) s s' effs) :
     AsmCore.Effect.varTime ∈ effs := by
-  rcases hStep with ⟨_, _, _, _, _, hEffs⟩
+  rcases hStep with ⟨_, _, _, _, _, _, hEffs⟩
   rw [hEffs, instEffects_eq_varTime rfl rfl]
   simp
 
@@ -2341,7 +2378,7 @@ public theorem arm64RawStep_fsqrtF64_varTime
     {cfg : Arm64CallCfg} {rn rd : VReg} {s s' : State} {effs : List (AsmCore.Effect RegWidth)}
     (hStep : arm64RawStep cfg (.fpDataProc1 0b01#2 0b000011#6 rn rd) s s' effs) :
     AsmCore.Effect.varTime ∈ effs := by
-  rcases hStep with ⟨_, _, _, _, _, hEffs⟩
+  rcases hStep with ⟨_, _, _, _, _, _, hEffs⟩
   rw [hEffs, instEffects_eq_varTime rfl rfl]
   simp
 
@@ -2357,15 +2394,19 @@ private theorem arm64RawStep_ditSafe_preserves_fpsr_legacy
   unfold arm64ExecFpsr
   cases insn with
   | aes op rd rn =>
-      cases op <;> rfl
+      cases op <;> (change (if !s.cpu.aes = true then (_ : State) else (_ : State)).fpsr = s.fpsr; split <;> rfl)
   | simdPmull q is64 rm rn rd =>
       cases q <;> cases is64 <;> simp [arm64RawClassifyLegacy] at hCls
-      rfl
+      change (if (true && !s.cpu.pmullEnabled) = true then (_ : State) else (_ : State)).fpsr = s.fpsr
+      split <;> rfl
   | cryptoSha3Reg opcode rm rn rd =>
       by_cases hop : opcode == 4#3
       · have hop' : opcode = 4#3 := eq_of_beq hop
         subst hop'
-        rfl
+        change (if _ = true then (_ : State) else if _ = true then (_ : State) else (_ : State)).fpsr = s.fpsr
+        split
+        · rfl
+        · split <;> rfl
       · simp [arm64RawClassifyLegacy, hop] at hCls
   | simdTwoRegMisc q u size opcode rn rd =>
       by_cases hcond : q && !u && size == 0b00#2 && opcode == 0b00101#5
@@ -2443,11 +2484,12 @@ public theorem arm64RawRel_cfg_irrel (cfg1 cfg2 : Arm64CallCfg) (r : RawId) (ins
     `s.dit = true`, and `cfg.ditEnabled = true`. -/
 public theorem arm64RawStep_mk (cfg : Arm64CallCfg) (insn : Instr) (s : State)
     (hRun : s.status = .Running) (hFpcr : s.fpcr = 0#32)
-    (hDit : s.dit = true) (hCfg : cfg.ditEnabled = true) :
+    (hDit : s.dit = true) (hCfg : cfg.ditEnabled = true)
+    (hcpu : AtomSep.instrSupportedBy s.cpu insn = true := by rfl) :
     arm64RawStep cfg insn s
       { execInstPure insn s with pc := s.pc, fpsr := s.fpsr }
       (.pc s.pc :: instEffects s (execInstPure insn s) insn) :=
-  ⟨hRun, hFpcr, hDit, hCfg, rfl, rfl⟩
+  ⟨hRun, hFpcr, hDit, hCfg, hcpu, rfl, rfl⟩
 
 /-! ## 7. `IslandMachineBridge` & `Arm64.ExecAtEff` Bridge Lemmas -/
 
@@ -2608,13 +2650,28 @@ public theorem arm64RawStep_ditSafe_effs
     (hTiming : rawTiming? arm64RawTable r = some .ditSafe)
     (hStep : arm64RawStep cfg insn s s' effs) :
     effs = [.pc s.pc] := by
-  rcases hStep with ⟨_, _, hDit, _, _, hEffs⟩
+  rcases hStep with ⟨_, _, hDit, _, hcpu, _, hEffs⟩
   rw [hEffs]
   rcases arm64RawClassify_cases hCls with hLeg | ⟨_, hSimd⟩
-  · cases classifiedArm64Raw_of_classify hLeg <;>
-      simp [rawTiming?, arm64RawTable, Arm64RawId.toRawId, Arm64RawId.ofRawId?] at hTiming
-    all_goals
-      rw [instEffects_eq_nil_of_dit hDit rfl rfl]
+  · cases classifiedArm64Raw_of_classify hLeg with
+    | aese rd rn =>
+        rw [instEffects_eq_nil_of_dit hDit (instEffectsBase_aes .AESE rd rn s _ hcpu) rfl]
+    | aesd rd rn =>
+        rw [instEffects_eq_nil_of_dit hDit (instEffectsBase_aes .AESD rd rn s _ hcpu) rfl]
+    | aesmc rd rn =>
+        rw [instEffects_eq_nil_of_dit hDit (instEffectsBase_aes .AESMC rd rn s _ hcpu) rfl]
+    | aesimc rd rn =>
+        rw [instEffects_eq_nil_of_dit hDit (instEffectsBase_aes .AESIMC rd rn s _ hcpu) rfl]
+    | pmull64 rm rn rd =>
+        rw [instEffects_eq_nil_of_dit hDit (instEffectsBase_pmull64 rm rn rd s _ hcpu) rfl]
+    | sha256h rm rn rd =>
+        rw [instEffects_eq_nil_of_dit hDit (instEffectsBase_sha256h rm rn rd s _ hcpu) rfl]
+    | simdCnt16B rn rd =>
+        rw [instEffects_eq_nil_of_dit hDit rfl rfl]
+    | smulh _ _ _ _ _ _ _ | umulh _ _ _ _ _ _ _ =>
+        rw [instEffects_eq_nil_of_dit hDit rfl rfl]
+    | fdivF64 _ _ _ | fsqrtF64 _ _ | simdSqadd16B _ _ _ =>
+        simp [rawTiming?, arm64RawTable, Arm64RawId.toRawId, Arm64RawId.ofRawId?] at hTiming
   · have hGe := arm64RawSimdClassify_disjoint_legacy hSimd
     rcases arm64RawSimd_table_ok insn r inLocs outLocs hSimd with ⟨eff, timing, retTys, hTblSimd, _⟩
     have hTblFull : arm64RawTable r = some (eff, timing, retTys) := by
@@ -2623,7 +2680,7 @@ public theorem arm64RawStep_ditSafe_effs
       simp [rawTiming?, hTblFull] at hTiming
       exact hTiming
     subst hTimEq
-    rw [(arm64RawSimd_ditSafe_ctTrace? s hDit hSimd hTblSimd).1]
+    rw [(arm64RawSimd_ditSafe_ctTrace? s hDit hSimd hTblSimd hcpu).1]
 
 /-- Every `.leakInputs` classified AArch64 island emits `.pc s.pc` followed by `.nonDit` matching
     `arm64RawSimdLeakWords r (inLocs.map (Arm64Loc.readLoc s))` under `arm64RawStep`. -/
@@ -2634,7 +2691,7 @@ public theorem arm64RawStep_leakInputs_effs
     (hTiming : rawTiming? arm64RawTable r = some .leakInputs)
     (hStep : arm64RawStep cfg insn s s' effs) :
     effs = [.pc s.pc, .nonDit (arm64RawSimdLeakWords r (inLocs.map (Arm64Loc.readLoc s)))] := by
-  rcases hStep with ⟨_, _, _, _, _, hEffs⟩
+  rcases hStep with ⟨_, _, _, _, _, _, hEffs⟩
   rw [hEffs]
   rcases arm64RawClassify_cases hCls with hLeg | ⟨_, hSimd⟩
   · cases classifiedArm64Raw_of_classify hLeg <;>
@@ -2656,7 +2713,8 @@ public theorem arm64RawStep_leakInputs_effs
 public theorem arm64RawClassify_execInstPure_env
     {insn : Instr} {r : RawId} {inLocs outLocs : List Arm64Loc} (s : State)
     (hCls : arm64RawClassify insn = some (r, inLocs, outLocs))
-    (hRun : s.status = .Running) (hFpcr : s.fpcr = 0#32) :
+    (hRun : s.status = .Running) (hFpcr : s.fpcr = 0#32)
+    (hcpu : AtomSep.instrSupportedBy s.cpu insn = true := by rfl) :
     let s' := execInstPure insn s
     s'.status = .Running ∧
     s'.pc = s.pc + 4#64 ∧
@@ -2677,13 +2735,13 @@ public theorem arm64RawClassify_execInstPure_env
   rcases arm64RawClassify_cases hCls with hLeg | ⟨_, hSimd⟩
   · cases classifiedArm64Raw_of_classify hLeg with
     | aese rd rn | aesd rd rn | aesmc rd rn | aesimc rd rn =>
-        rw [execInstPure_aes]
+        rw [execInstPure_aes _ rd rn s hcpu]
         exact ⟨hRun, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     | pmull64 rm rn rd =>
-        rw [execInstPure_pmull64]
+        rw [execInstPure_pmull64 rm rn rd s hcpu]
         exact ⟨hRun, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     | sha256h rm rn rd =>
-        rw [execInstPure_sha256h]
+        rw [execInstPure_sha256h rm rn rd s hcpu]
         exact ⟨hRun, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     | simdCnt16B rn rd =>
         rw [execInstPure_simdCnt16B]
@@ -2705,7 +2763,7 @@ public theorem arm64RawClassify_execInstPure_env
         cases evalSimdThreeSameExtSatFlags true false 0b00#2 0b00001#5
             (s.readVReg128 rn) (s.readVReg128 rm) <;>
           exact ⟨hRun, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  · exact arm64RawSimd_execInstPure_env s hSimd hRun hFpcr
+  · exact arm64RawSimd_execInstPure_env s hSimd hRun hFpcr hcpu
 
 /-- Register-bank determinism for classified AArch64 islands: `execInstPure` depends only on
     `AtomSep.MachineRegs.ofState`. -/
@@ -2714,7 +2772,9 @@ public theorem arm64RawClassify_machineRegs_eq
     (hCls : arm64RawClassify insn = some (r, inLocs, outLocs))
     (hRun₁ : s₁.status = .Running) (hRun₂ : s₂.status = .Running)
     (hFpcr₁ : s₁.fpcr = 0#32) (hFpcr₂ : s₂.fpcr = 0#32)
-    (hRegs : AtomSep.MachineRegs.ofState s₁ = AtomSep.MachineRegs.ofState s₂) :
+    (hRegs : AtomSep.MachineRegs.ofState s₁ = AtomSep.MachineRegs.ofState s₂)
+    (hcpu₁ : AtomSep.instrSupportedBy s₁.cpu insn = true := by rfl)
+    (hcpu₂ : AtomSep.instrSupportedBy s₂.cpu insn = true := by rfl) :
     AtomSep.MachineRegs.ofState (execInstPure insn s₁) =
       AtomSep.MachineRegs.ofState (execInstPure insn s₂) := by
   rcases arm64RawClassify_cases hCls with hLeg | ⟨_, hSimd⟩
@@ -2726,13 +2786,13 @@ public theorem arm64RawClassify_machineRegs_eq
       rw [← AtomSep.MachineRegs.readReg64_ofState, ← AtomSep.MachineRegs.readReg64_ofState, hRegs]
     cases classifiedArm64Raw_of_classify hLeg with
     | aese rd rn | aesd rd rn | aesmc rd rn | aesimc rd rn =>
-        rw [execInstPure_aes, execInstPure_aes]
+        rw [execInstPure_aes _ rd rn s₁ hcpu₁, execInstPure_aes _ rd rn s₂ hcpu₂]
         simp [hV128, hRegs]
     | pmull64 rm rn rd =>
-        rw [execInstPure_pmull64, execInstPure_pmull64]
+        rw [execInstPure_pmull64 rm rn rd s₁ hcpu₁, execInstPure_pmull64 rm rn rd s₂ hcpu₂]
         simp [hV128, hRegs]
     | sha256h rm rn rd =>
-        rw [execInstPure_sha256h, execInstPure_sha256h]
+        rw [execInstPure_sha256h rm rn rd s₁ hcpu₁, execInstPure_sha256h rm rn rd s₂ hcpu₂]
         simp [hV128, hRegs]
     | simdCnt16B rn rd =>
         rw [execInstPure_simdCnt16B, execInstPure_simdCnt16B]
@@ -2754,7 +2814,7 @@ public theorem arm64RawClassify_machineRegs_eq
         cases evalSimdThreeSameExtSatFlags true false 0b00#2 0b00001#5
             (s₂.readVReg128 rn) (s₂.readVReg128 rm) <;>
           simp [applySimdSatResult, hRegs]
-  · exact arm64RawSimd_machineRegs_eq hSimd hRun₁ hRun₂ hFpcr₁ hFpcr₂ hRegs
+  · exact arm64RawSimd_machineRegs_eq hSimd hRun₁ hRun₂ hFpcr₁ hFpcr₂ hRegs hcpu₁ hcpu₂
 
 private theorem vregs_read_eq_of_readLoc_eq {s₁ s₂ : State}
     (hLoc : ∀ l, Arm64Loc.readLoc s₁ l = Arm64Loc.readLoc s₂ l) (v : VReg) :
@@ -2797,7 +2857,9 @@ public theorem arm64RawClassify_instEffects_eq
     (hCls : arm64RawClassify insn = some (r, inLocs, outLocs))
     (_hRun₁ : s₁.status = .Running) (_hRun₂ : s₂.status = .Running)
     (hDit : s₁.dit = s₂.dit)
-    (hLoc : ∀ l, Arm64Loc.readLoc s₁ l = Arm64Loc.readLoc s₂ l) :
+    (hLoc : ∀ l, Arm64Loc.readLoc s₁ l = Arm64Loc.readLoc s₂ l)
+    (hcpu₁ : AtomSep.instrSupportedBy s₁.cpu insn = true := by rfl)
+    (hcpu₂ : AtomSep.instrSupportedBy s₂.cpu insn = true := by rfl) :
     instEffects s₁ (execInstPure insn s₁) insn =
       instEffects s₂ (execInstPure insn s₂) insn := by
   rcases arm64RawClassify_cases hCls with hLeg | ⟨_, hSimd⟩
@@ -2812,11 +2874,15 @@ public theorem arm64RawClassify_instEffects_eq
           [s₂.readReg64 (.gpr rn), s₂.readReg64 (.gpr rm)]
         rw [readReg64_eq_of_readLoc_eq hLoc, readReg64_eq_of_readLoc_eq hLoc]
     | aese rd rn | aesd rd rn | aesmc rd rn | aesimc rd rn =>
-        refine instEffects_congr hDit rfl ?_
+        refine instEffects_congr hDit
+          ((instEffectsBase_aes _ rd rn s₁ s₁' hcpu₁).trans
+            (instEffectsBase_aes _ rd rn s₂ s₂' hcpu₂).symm) ?_
         change vregWords s₁ rd ++ vregWords s₁ rn = vregWords s₂ rd ++ vregWords s₂ rn
         rw [vregWords_eq_of_readLoc_eq hLoc, vregWords_eq_of_readLoc_eq hLoc]
     | pmull64 rm rn rd =>
-        refine instEffects_congr hDit rfl ?_
+        refine instEffects_congr hDit
+          ((instEffectsBase_pmull64 rm rn rd s₁ s₁' hcpu₁).trans
+            (instEffectsBase_pmull64 rm rn rd s₂ s₂' hcpu₂).symm) ?_
         change vregWords s₁ rn ++ vregWords s₁ rm = vregWords s₂ rn ++ vregWords s₂ rm
         rw [vregWords_eq_of_readLoc_eq hLoc, vregWords_eq_of_readLoc_eq hLoc]
     | simdCnt16B rn rd =>
@@ -2824,7 +2890,9 @@ public theorem arm64RawClassify_instEffects_eq
         change vregWords s₁ rn ++ vregWords s₁ rd = vregWords s₂ rn ++ vregWords s₂ rd
         rw [vregWords_eq_of_readLoc_eq hLoc, vregWords_eq_of_readLoc_eq hLoc]
     | sha256h rm rn rd =>
-        refine instEffects_congr hDit rfl ?_
+        refine instEffects_congr hDit
+          ((instEffectsBase_sha256h rm rn rd s₁ s₁' hcpu₁).trans
+            (instEffectsBase_sha256h rm rn rd s₂ s₂' hcpu₂).symm) ?_
         change vregWords s₁ rd ++ vregWords s₁ rn ++ vregWords s₁ rm =
           vregWords s₂ rd ++ vregWords s₂ rn ++ vregWords s₂ rm
         rw [vregWords_eq_of_readLoc_eq hLoc, vregWords_eq_of_readLoc_eq hLoc,
@@ -2835,7 +2903,7 @@ public theorem arm64RawClassify_instEffects_eq
           vregWords s₂ rn ++ vregWords s₂ rm ++ vregWords s₂ rd
         rw [vregWords_eq_of_readLoc_eq hLoc, vregWords_eq_of_readLoc_eq hLoc,
           vregWords_eq_of_readLoc_eq hLoc]
-  · exact arm64RawSimd_instEffects_eq hSimd _hRun₁ _hRun₂ hDit hLoc
+  · exact arm64RawSimd_instEffects_eq hSimd _hRun₁ _hRun₂ hDit hLoc hcpu₁ hcpu₂
 
 /-- Public unfolding equivalence for `arm64RawStep` across `module` boundaries. -/
 public theorem arm64RawStep_iff (cfg : Arm64CallCfg) (insn : Instr)
@@ -2845,6 +2913,7 @@ public theorem arm64RawStep_iff (cfg : Arm64CallCfg) (insn : Instr)
       s.fpcr = 0#32 ∧
       s.dit = true ∧
       cfg.ditEnabled = true ∧
+      AtomSep.instrSupportedBy s.cpu insn = true ∧
       s' = { execInstPure insn s with pc := s.pc, fpsr := s.fpsr } ∧
       effs = .pc s.pc :: instEffects s (execInstPure insn s) insn :=
   Iff.rfl
@@ -2862,7 +2931,8 @@ public theorem arm64RawClassify_execInstPure_setFpsr
     {insn : Instr} {r : RawId} {inLocs outLocs : List Arm64Loc}
     (s : State) (fpsr : BitVec 32)
     (hCls : arm64RawClassify insn = some (r, inLocs, outLocs))
-    (hFpcr : s.fpcr = 0#32) :
+    (hFpcr : s.fpcr = 0#32)
+    (hcpu : AtomSep.instrSupportedBy s.cpu insn = true := by rfl) :
     AtomSep.MachineRegs.ofState (execInstPure insn { s with fpsr := fpsr }) =
       { AtomSep.MachineRegs.ofState (execInstPure insn s) with
         fpsr := (execInstPure insn { s with fpsr := fpsr }).fpsr } := by
@@ -2878,17 +2948,19 @@ public theorem arm64RawClassify_execInstPure_setFpsr
     have hFpcr' : ({ s with fpsr := fpsr } : State).fpcr = 0#32 := hFpcr
     cases classifiedArm64Raw_of_classify hLeg with
     | aese rd rn | aesd rd rn | aesmc rd rn | aesimc rd rn =>
-        rw [execInstPure_aes, execInstPure_aes]
+        rw [execInstPure_aes _ rd rn { s with fpsr := fpsr } hcpu, execInstPure_aes _ rd rn s hcpu]
         simp only [hV128, AtomSep.MachineRegs.ofState_advancePC,
           AtomSep.MachineRegs.ofState_writeVReg128, hOf, AtomSep.MachineRegs.writeVReg128]
         rfl
     | pmull64 rm rn rd =>
-        rw [execInstPure_pmull64, execInstPure_pmull64]
+        rw [execInstPure_pmull64 rm rn rd { s with fpsr := fpsr } hcpu,
+          execInstPure_pmull64 rm rn rd s hcpu]
         simp only [hV128, AtomSep.MachineRegs.ofState_advancePC,
           AtomSep.MachineRegs.ofState_writeVReg128, hOf, AtomSep.MachineRegs.writeVReg128]
         rfl
     | sha256h rm rn rd =>
-        rw [execInstPure_sha256h, execInstPure_sha256h]
+        rw [execInstPure_sha256h rm rn rd { s with fpsr := fpsr } hcpu,
+          execInstPure_sha256h rm rn rd s hcpu]
         simp only [hV128, AtomSep.MachineRegs.ofState_advancePC,
           AtomSep.MachineRegs.ofState_writeVReg128, hOf, AtomSep.MachineRegs.writeVReg128]
         rfl
@@ -2928,6 +3000,6 @@ public theorem arm64RawClassify_execInstPure_setFpsr
           AtomSep.MachineRegs.ofState_writeVReg64, hOf, AtomSep.MachineRegs.orFpsr,
           AtomSep.MachineRegs.writeVReg64, AtomSep.MachineRegs.writeVReg128]
         rfl
-  · exact arm64RawSimd_execInstPure_setFpsr s fpsr hSimd hFpcr
+  · exact arm64RawSimd_execInstPure_setFpsr s fpsr hSimd hFpcr hcpu
 
 end ProofLib.Arm64.V4

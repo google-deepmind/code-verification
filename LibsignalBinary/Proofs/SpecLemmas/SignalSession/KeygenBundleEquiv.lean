@@ -82,7 +82,8 @@ private theorem addFileEntry_wf (fs : Arm64.FsState) (hfs : FsTreeWf fs.tree)
   split
   · exact hfs
   · exact FsTreeWf.setEntry
-      (FsTreeWf.foldl_dir hfs ((Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath e.1)).dropLast)) _ _
+      (FsTreeWf.foldl_dir hfs ((Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath e.1)).dropLast))
+      (Arm64.normalizePath e.1) (some (.file e.2))
 
 private theorem addFileEntry_entries_ne (fs : Arm64.FsState) (hfs : FsTreeWf fs.tree)
     (e : String × List (BitVec 8)) (np : Arm64.FsPath)
@@ -120,9 +121,12 @@ private theorem filesOf_split_eq (l₁ l₂ : List (String × List (BitVec 8)))
     filesOf (l₁ ++ (p, bs) :: l₂) p = some bs := by
   unfold filesOf fsView
   simp only [hnot_stdio, ↓reduceIte, Arm64.FsState.files, Arm64.FsState.getEntry]
-  have hget_eq : (Arm64.Process.initFsState { files := l₁ ++ (p, bs) :: l₂ }).tree.getEntry (Arm64.normalizePath p) =
+  have hget_eq : (Arm64.Process.initFsState { files := l₁ ++ (p, bs) :: l₂ }).kernel.tree.getEntry (Arm64.normalizePath p) =
       (Arm64.Process.initFsState { files := l₁ ++ (p, bs) :: l₂ }).entries (Arm64.normalizePath p) := by
-    simp [Arm64.FsState.entries, Arm64.FsTree.entries, Arm64.FsTree.getEntry, hne_nil]
+    unfold Arm64.FsState.entries Arm64.FsTree.entries Arm64.FsTree.getEntry
+    cases h : Arm64.normalizePath p with
+    | nil => simp [h] at hne_nil
+    | cons _ _ => rfl
   rw [hget_eq, initFsState_entries { files := l₁ ++ (p, bs) :: l₂ } (Arm64.normalizePath p) hnot_stdio]
   change (match (filesFold (l₁ ++ (p, bs) :: l₂) ({} : Arm64.FsState)).entries (Arm64.normalizePath p) with
     | some (.file data) => some data

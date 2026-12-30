@@ -10,10 +10,8 @@ limitations under the License.
 module
 
 public import CaseStudies.Ryu.Proofs.X86.Format32.Common
-public import CaseStudies.Ryu.Proofs.Math.F2DModel
 
 import CaseStudies.Ryu.Proofs.X86.Format32.PrettyArith
-import CaseStudies.Ryu.Proofs.X86.Format32.Step4
 import CaseStudies.Ryu.Proofs.Shared.Format32.Step3Arith
 import CaseStudies.Ryu.Proofs.Shared.Format32.Step4Lemmas
 
@@ -21,7 +19,7 @@ import CaseStudies.Ryu.Proofs.Shared.Format32.Step4Lemmas
 # `format32` Step 3 Positive Exponent Branch (`e2 ≥ 0`)
 
 Proves blocks `B3`–`B6`, `B14`–`B21`, `B26`–`B34`, bridging entry to `B3` (`e2 ≥ 0`)
-into `fmt32_common_b35` and `fmt32_general_b42`.
+into `Fmt32CommonCont` and `Fmt32GeneralCont`.
 -/
 
 set_option autoImplicit false
@@ -39,7 +37,7 @@ local macro "prog_finish_block" : tactic =>
   `(tactic| ((repeat (first | prog_pure_n 200 | prog_load | prog_store)); try (prog_term; prog_term)))
 
 local macro "step1_l2" : tactic =>
-  `(tactic| ((try dsimp only [fmt32WpL2, fmt32Arch]); wp_erased_enter_l2; prog_finish_block))
+  `(tactic| ((try dsimp only [fmt32WpL2, fmt32Arch]); prog_steps_block 1; prog_finish_block))
 
 /-! ## `pow5Factor` & Per-Exponent Certificate (`e2 ≤ 102`) -/
 
@@ -97,7 +95,7 @@ private theorem mod64_collapse (a b c : Nat) : ((a + b % 2 ^ 32) % 2 ^ 32 % 2 ^ 
 private theorem x86_pos_p5 {k : Nat} (hk : k ≤ 31) : ((BitVec.ofNat 32 k * 0x0012934f#32) >>> 19).toNat = pow5bits k - 1 := by
   rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : k < 2 ^ 32), BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : 0x0012934f < 2 ^ 32), Nat.mod_eq_of_lt (by omega : k * 0x0012934f < 2 ^ 32)]; unfold pow5bits; omega
 private theorem x86_pos_q {e2 : Nat} (he2 : e2 ≤ 102) : (BitVec.ofNat 32 e2 * 0x00013441#32) >>> 18 = BitVec.ofNat 32 (log10Pow2 e2) := by
-  apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : e2 < 2 ^ 32), BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : 0x00013441 < 2 ^ 32), Nat.mod_eq_of_lt (by omega : e2 * 0x00013441 < 2 ^ 32), BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold log10Pow2; omega : log10Pow2 e2 < 2 ^ 32)]; rfl
+  apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : e2 < 2 ^ 32), BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : 0x00013441 < 2 ^ 32), Nat.mod_eq_of_lt (by omega : e2 * 0x00013441 < 2 ^ 32), BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold log10Pow2; omega : log10Pow2 e2 < 2 ^ 32)]; unfold log10Pow2; omega
 private theorem x86_pos_sh0 {e2 : Nat} (he2 : e2 ≤ 102) (hqLe : log10Pow2 e2 ≤ 31) (hiLo : 32 ≤ f32PosI e2) (hiHi : f32PosI e2 < 64) :
     (((BitVec.truncate 8 (((BitVec.ofNat 32 (log10Pow2 e2) * 0x0012934f#32) >>> 19) + (BitVec.ofNat 32 (log10Pow2 e2) - BitVec.ofNat 32 e2)) + 0x3d#8) &&& 0x3f#8) ^^^ 0x20#8).toNat % 64 = f32PosI e2 - 32 := by
   have hAnd : (BitVec.truncate 8 (((BitVec.ofNat 32 (log10Pow2 e2) * 0x0012934f#32) >>> 19) + (BitVec.ofNat 32 (log10Pow2 e2) - BitVec.ofNat 32 e2)) + 0x3d#8) &&& 0x3f#8 = BitVec.ofNat 8 (f32PosI e2) := by
@@ -130,7 +128,9 @@ private theorem pos_s_bounds {vr vp vm q lrd m2 mmShift : Nat} (hvr : vr < 2 ^ 3
 
 /-! ## Block Proofs (`B34` down to `B3`) -/
 
-private structure S3Base (x : BitVec 32) (ab : AllocaId → BitVec 64) (sign : Bool) (buf : List (BitVec 8)) (vrRaw vmRaw lrdRaw : BitVec 64) (s : F2DStep3) (acc : Bool) : Prop where
+private structure S3Base (runCfg : X86.RunCfg) (pl : LinkPlacement) (ctx : X86.SepProp) [X86.SepPersistent ctx]
+    (tls : Option (BitVec 64)) (x : BitVec 32) (p : BitVec 64) (ab : AllocaId → BitVec 64)
+    (s1 s2 : BitVec 64) (sign : Bool) (buf : List (BitVec 8)) (vrRaw vmRaw lrdRaw : BitVec 64) (s : F2DStep3) (acc : Bool) : Prop where
   sane : s.Sane
   vrLt : s.vr < 2 ^ 32
   vpLt : s.vp < 2 ^ 32
@@ -139,7 +139,8 @@ private structure S3Base (x : BitVec 32) (ab : AllocaId → BitVec 64) (sign : B
   hVr : BitVec.truncate 32 vrRaw = BitVec.ofNat 32 s.vr
   hVm : BitVec.truncate 32 vmRaw = BitVec.ofNat 32 s.vm
   hLrd : BitVec.truncate 8 lrdRaw = BitVec.ofNat 8 s.lrd
-  hOut : Fmt32OutSpec x ab sign buf (f2dStep4 s acc).1 (f2dStep4 s acc).2
+  hCommon : Fmt32CommonCont runCfg pl ctx tls x p ab s1 s2 sign buf s
+  hGeneral : Fmt32GeneralCont runCfg pl ctx tls x p ab s1 s2 sign buf s acc
 
 local macro "step_pow5_loop" mv:ident " => " exitTac:tactic : tactic =>
   `(tactic| (intro v; induction v using Nat.strongRecOn with | ind v ih =>
@@ -154,20 +155,18 @@ variable {runCfg : X86.RunCfg} {pl : LinkPlacement} {ctx : X86.SepProp} [X86.Sep
   {tls : Option (BitVec 64)} {x : BitVec 32} {p : BitVec 64} {ab : AllocaId → BitVec 64}
   {s1 s2 : BitVec 64} {buf : List (BitVec 8)} {sign : Bool}
 
-set_option maxRecDepth 2048 in
 private theorem fmt32_b34 {vrTzRaw vmTzRaw vrRaw vmRaw e10Raw lrdRaw vpRaw notAccRaw : BitVec 64} {s : F2DStep3} {acc : Bool}
-    (hVmTzF : s.vmTz = false) (hs : S3Base x ab sign buf vrRaw vmRaw lrdRaw s acc) (hVp : BitVec.truncate 32 vpRaw = BitVec.ofNat 32 s.vp)
+    (hVmTzF : s.vmTz = false) (hs : S3Base runCfg pl ctx tls x p ab s1 s2 sign buf vrRaw vmRaw lrdRaw s acc) (hVp : BitVec.truncate 32 vpRaw = BitVec.ofNat 32 s.vp)
     (hVrTz : BitVec.truncate 8 vrTzRaw = if s.vrTz then 1#8 else 0#8) (hVmTz : BitVec.truncate 8 vmTzRaw = 0#8)
     (hE10 : BitVec.truncate 32 e10Raw = BitVec.ofInt 32 s.e10) (hAcc : ((BitVec.truncate 8 notAccRaw &&& 1#8) == 0#8) = acc) :
     (fmt32RoTables pl ∗ fmt32Spill ab s1 s2 ∗ X86.ptsTo p .full buf) ⊢
       fmt32WpL2 runCfg pl ctx tls x p ab 34 [.int .w64 vrTzRaw, .int .w64 vmTzRaw, .int .w64 vrRaw, .int .w64 p, .int .w64 vmRaw, .int .w64 e10Raw, .int .w64 lrdRaw, .int .w64 (BitVec.ofNat 64 sign.toNat), .int .w64 vpRaw, .int .w64 notAccRaw] := by
   step1_l2; rw [hVrTz, bv8_and_self_ne_zero]; split
-  · rename_i hT; exact fmt32_wp_from_l2 (fmt32_general_b42 (Or.inr hT) hs.sane hs.vrLt hs.vpLt hs.vmLt hs.lrdLt hVrTz (by rw [hVmTzF]; exact hVmTz) hs.hVr hVp hs.hVm hE10 hs.hLrd hAcc hs.hOut)
-  · rename_i hF; exact fmt32_wp_from_l2 (fmt32_common_b35 ⟨hVmTzF, by cases h : s.vrTz <;> simp_all⟩ hs.vrLt hs.vpLt hs.vmLt hs.lrdLt hs.hVr hVp hs.hVm hE10 hs.hLrd hs.hOut)
+  · rename_i hT; exact fmt32_wp_from_l2 (hs.hGeneral (Or.inr hT) hs.sane hs.vrLt hs.vpLt hs.vmLt hs.lrdLt hVrTz (by rw [hVmTzF]; exact hVmTz) hs.hVr hVp hs.hVm hE10 hs.hLrd hAcc)
+  · rename_i hF; exact fmt32_wp_from_l2 (hs.hCommon ⟨hVmTzF, by cases h : s.vrTz <;> simp_all⟩ hs.vrLt hs.vpLt hs.vmLt hs.lrdLt hs.hVr hVp hs.hVm hE10 hs.hLrd)
 
-set_option maxRecDepth 2048 in
 private theorem fmt32_b28 {vrRaw vmRaw lrdRaw vpRaw magic : BitVec 64} {q mv m2 : Nat} {s : F2DStep3} (hq : q ≤ 31) (hmv1 : 1 ≤ mv) (hmv : mv < 2 ^ 32)
-    (hS : s = ⟨s.vr, s.vp, s.vm, (q : Int), false, multipleOfPowerOf5 mv q, s.lrd⟩) (hs : S3Base x ab sign buf vrRaw vmRaw lrdRaw s (m2 % 2 == 0)) (hVp : BitVec.truncate 32 vpRaw = BitVec.ofNat 32 s.vp) :
+    (hS : s = ⟨s.vr, s.vp, s.vm, (q : Int), false, multipleOfPowerOf5 mv q, s.lrd⟩) (hs : S3Base runCfg pl ctx tls x p ab (BitVec.ofNat 64 m2) s2 sign buf vrRaw vmRaw lrdRaw s (m2 % 2 == 0)) (hVp : BitVec.truncate 32 vpRaw = BitVec.ofNat 32 s.vp) :
     (fmt32RoTables pl ∗ fmt32Spill ab (BitVec.ofNat 64 m2) s2 ∗ X86.ptsTo p .full buf) ⊢
       fmt32WpL2 runCfg pl ctx tls x p ab 28 [.int .w64 (BitVec.ofNat 64 (pow5Factor mv)), .int .w64 magic, .int .w64 vrRaw, .int .w64 p, .int .w64 vmRaw, .int .w64 (BitVec.ofNat 64 q), .int .w64 lrdRaw, .int .w64 (BitVec.ofNat 64 sign.toNat), .int .w64 vpRaw] := by
   step1_l2; refine wp_load_spill1 (by rfl) ?_; dsimp only [fmt32Arch]; prog_finish_block
@@ -175,17 +174,15 @@ private theorem fmt32_b28 {vrRaw vmRaw lrdRaw vpRaw magic : BitVec 64} {q mv m2 
   rw [bv32_trunc_ofNat64 (by omega), bv32_trunc_ofNat64 hCntLt, bv32_ule_iff (by omega) hCntLt, pow5Factor_ge_iff q hmv1]
   exact fmt32_b34 (by rw [hS]) hs hVp (by rw [hS]; exact trunc_w8_insertBits_bool magic _) rfl (by rw [bv32_trunc_ofNat64 (by omega), bv32_ofNat_eq_ofInt, hS]) (bv8_m2_even m2)
 
-set_option maxRecDepth 2048 in
 private theorem fmt32_b27 {vrRaw vmRaw lrdRaw vpRaw : BitVec 64} {q mv m2 : Nat} {s : F2DStep3} (hq : q ≤ 31) (hmv1 : 1 ≤ mv) (hmv : mv < 2 ^ 32)
-    (hS : s = ⟨s.vr, s.vp, s.vm, (q : Int), false, multipleOfPowerOf5 mv q, s.lrd⟩) (hs : S3Base x ab sign buf vrRaw vmRaw lrdRaw s (m2 % 2 == 0)) (hVp : BitVec.truncate 32 vpRaw = BitVec.ofNat 32 s.vp) :
+    (hS : s = ⟨s.vr, s.vp, s.vm, (q : Int), false, multipleOfPowerOf5 mv q, s.lrd⟩) (hs : S3Base runCfg pl ctx tls x p ab (BitVec.ofNat 64 m2) s2 sign buf vrRaw vmRaw lrdRaw s (m2 % 2 == 0)) (hVp : BitVec.truncate 32 vpRaw = BitVec.ofNat 32 s.vp) :
     ∀ (v cnt : Nat), 1 ≤ v → v < 2 ^ 32 → v % 5 = 0 → cnt + pow5Factor v = pow5Factor mv →
       (fmt32RoTables pl ∗ fmt32Spill ab (BitVec.ofNat 64 m2) s2 ∗ X86.ptsTo p .full buf) ⊢
         fmt32WpL2 runCfg pl ctx tls x p ab 27 [.int .w64 (BitVec.ofNat 64 cnt), .int .w64 0x00000000cccccccd#64, .int .w64 vrRaw, .int .w64 p, .int .w64 vmRaw, .int .w64 (BitVec.ofNat 64 q), .int .w64 lrdRaw, .int .w64 (BitVec.ofNat 64 sign.toNat), .int .w64 vpRaw, .int .w64 (BitVec.ofNat 64 v)] := by
   step_pow5_loop mv => exact fmt32_b28 hq hmv1 hmv hS hs hVp
 
-set_option maxRecDepth 2048 in
 private theorem fmt32_b20 {junk vrRaw vmRaw lrdRaw vpRaw : BitVec 64} {q mm m2 : Nat} {s : F2DStep3} (hq : q ≤ 31) (hmm1 : 1 ≤ mm) (hmm : mm < 2 ^ 32)
-    (hS : s = ⟨s.vr, s.vp, s.vm, (q : Int), multipleOfPowerOf5 mm q, false, s.lrd⟩) (hs : S3Base x ab sign buf vrRaw vmRaw lrdRaw s (m2 % 2 == 0)) (hVp : BitVec.truncate 32 vpRaw = BitVec.ofNat 32 s.vp) :
+    (hS : s = ⟨s.vr, s.vp, s.vm, (q : Int), multipleOfPowerOf5 mm q, false, s.lrd⟩) (hs : S3Base runCfg pl ctx tls x p ab (BitVec.ofNat 64 m2) s2 sign buf vrRaw vmRaw lrdRaw s (m2 % 2 == 0)) (hVp : BitVec.truncate 32 vpRaw = BitVec.ofNat 32 s.vp) :
     (fmt32RoTables pl ∗ fmt32Spill ab (BitVec.ofNat 64 m2) s2 ∗ X86.ptsTo p .full buf) ⊢
       fmt32WpL2 runCfg pl ctx tls x p ab 20 [.int .w64 (BitVec.ofNat 64 (pow5Factor mm)), .int .w64 junk, .int .w64 vrRaw, .int .w64 p, .int .w64 vmRaw, .int .w64 (BitVec.ofNat 64 q), .int .w64 lrdRaw, .int .w64 (BitVec.ofNat 64 sign.toNat), .int .w64 vpRaw, .int .w64 (BitVec.ofNat 64 m2)] := by
   step1_l2; have hCntLt : pow5Factor mm < 2 ^ 32 := Nat.lt_of_le_of_lt (pow5Factor_le mm) hmm
@@ -195,19 +192,17 @@ private theorem fmt32_b20 {junk vrRaw vmRaw lrdRaw vpRaw : BitVec 64} {q mm m2 :
   · rename_i hVmF; have hF : s.vmTz = false := by cases h : s.vmTz <;> simp [h] at hVmF ⊢
     exact fmt32_b34 hF hs hVp (by rw [hS]; rfl) (by rw [hVmTz, hF]; rfl) (by rw [bv32_trunc_ofNat64 (by omega), bv32_ofNat_eq_ofInt, hS]) (bv8_m2_even m2)
   · rename_i hVmT; step1_l2
-    exact fmt32_wp_from_l2 (fmt32_general_b42 (Or.inl (by cases h : s.vmTz <;> simp [h] at hVmT ⊢)) hs.sane hs.vrLt hs.vpLt hs.vmLt hs.lrdLt (by rw [hS]; rfl) hVmTz hs.hVr hVp hs.hVm (by rw [bv32_trunc_ofNat64 (by omega), bv32_ofNat_eq_ofInt, hS]) hs.hLrd (bv8_m2_even m2) hs.hOut)
+    exact fmt32_wp_from_l2 (hs.hGeneral (Or.inl (by cases h : s.vmTz <;> simp [h] at hVmT ⊢)) hs.sane hs.vrLt hs.vpLt hs.vmLt hs.lrdLt (by rw [hS]; rfl) hVmTz hs.hVr hVp hs.hVm (by rw [bv32_trunc_ofNat64 (by omega), bv32_ofNat_eq_ofInt, hS]) hs.hLrd (bv8_m2_even m2))
 
-set_option maxRecDepth 2048 in
 private theorem fmt32_b19 {junk vrRaw vmRaw lrdRaw vpRaw : BitVec 64} {q mm m2 : Nat} {s : F2DStep3} (hq : q ≤ 31) (hmm1 : 1 ≤ mm) (hmm : mm < 2 ^ 32)
-    (hS : s = ⟨s.vr, s.vp, s.vm, (q : Int), multipleOfPowerOf5 mm q, false, s.lrd⟩) (hs : S3Base x ab sign buf vrRaw vmRaw lrdRaw s (m2 % 2 == 0)) (hVp : BitVec.truncate 32 vpRaw = BitVec.ofNat 32 s.vp) :
+    (hS : s = ⟨s.vr, s.vp, s.vm, (q : Int), multipleOfPowerOf5 mm q, false, s.lrd⟩) (hs : S3Base runCfg pl ctx tls x p ab (BitVec.ofNat 64 m2) s2 sign buf vrRaw vmRaw lrdRaw s (m2 % 2 == 0)) (hVp : BitVec.truncate 32 vpRaw = BitVec.ofNat 32 s.vp) :
     ∀ (v cnt : Nat), 1 ≤ v → v < 2 ^ 32 → v % 5 = 0 → cnt + pow5Factor v = pow5Factor mm →
       (fmt32RoTables pl ∗ fmt32Spill ab (BitVec.ofNat 64 m2) s2 ∗ X86.ptsTo p .full buf) ⊢
         fmt32WpL2 runCfg pl ctx tls x p ab 19 [.int .w64 (BitVec.ofNat 64 cnt), .int .w64 0x00000000cccccccd#64, .int .w64 junk, .int .w64 vrRaw, .int .w64 p, .int .w64 vmRaw, .int .w64 (BitVec.ofNat 64 v), .int .w64 (BitVec.ofNat 64 q), .int .w64 lrdRaw, .int .w64 (BitVec.ofNat 64 sign.toNat), .int .w64 vpRaw, .int .w64 (BitVec.ofNat 64 m2)] := by
   step_pow5_loop mm => exact fmt32_b20 hq hmm1 hmm hS hs hVp
 
-set_option maxRecDepth 2048 in
 private theorem fmt32_b33 {vrRaw vmRaw lrdRaw vpRaw : BitVec 64} {q mp m2 vp : Nat} {s : F2DStep3} (hq : q ≤ 31) (hmp1 : 1 ≤ mp) (hmp : mp < 2 ^ 32) (hvp0 : vp < 2 ^ 32)
-    (hS : s = ⟨s.vr, wsub32 vp (if multipleOfPowerOf5 mp q then 1 else 0), s.vm, (q : Int), false, false, s.lrd⟩) (hs : S3Base x ab sign buf vrRaw vmRaw lrdRaw s (m2 % 2 == 0)) (hVp : BitVec.truncate 32 vpRaw = BitVec.ofNat 32 vp) :
+    (hS : s = ⟨s.vr, wsub32 vp (if multipleOfPowerOf5 mp q then 1 else 0), s.vm, (q : Int), false, false, s.lrd⟩) (hs : S3Base runCfg pl ctx tls x p ab (BitVec.ofNat 64 m2) s2 sign buf vrRaw vmRaw lrdRaw s (m2 % 2 == 0)) (hVp : BitVec.truncate 32 vpRaw = BitVec.ofNat 32 vp) :
     (fmt32RoTables pl ∗ fmt32Spill ab (BitVec.ofNat 64 m2) s2 ∗ X86.ptsTo p .full buf) ⊢
       fmt32WpL2 runCfg pl ctx tls x p ab 33 [.int .w64 (BitVec.ofNat 64 (pow5Factor mp)), .int .w64 vrRaw, .int .w64 p, .int .w64 vmRaw, .int .w64 (BitVec.ofNat 64 q), .int .w64 lrdRaw, .int .w64 (BitVec.ofNat 64 sign.toNat), .int .w64 vpRaw, .int .w64 (BitVec.ofNat 64 m2)] := by
   step1_l2; have hCntLt : pow5Factor mp < 2 ^ 32 := Nat.lt_of_le_of_lt (pow5Factor_le mp) hmp
@@ -218,15 +213,13 @@ private theorem fmt32_b33 {vrRaw vmRaw lrdRaw vpRaw : BitVec 64} {q mp m2 vp : N
     rw [bv64_zext32_ofNat32 hlt, bv32_trunc_ofNat64 hlt, hS]
   exact fmt32_b34 (by rw [hS]) hs hVp' (by rw [hS]; rfl) rfl (by rw [bv32_trunc_ofNat64 (by omega), bv32_ofNat_eq_ofInt, hS]) (bv8_m2_even m2)
 
-set_option maxRecDepth 2048 in
 private theorem fmt32_b32 {vrRaw vmRaw lrdRaw vpRaw : BitVec 64} {q mp m2 vp : Nat} {s : F2DStep3} (hq : q ≤ 31) (hmp1 : 1 ≤ mp) (hmp : mp < 2 ^ 32) (hvp0 : vp < 2 ^ 32)
-    (hS : s = ⟨s.vr, wsub32 vp (if multipleOfPowerOf5 mp q then 1 else 0), s.vm, (q : Int), false, false, s.lrd⟩) (hs : S3Base x ab sign buf vrRaw vmRaw lrdRaw s (m2 % 2 == 0)) (hVp : BitVec.truncate 32 vpRaw = BitVec.ofNat 32 vp) :
+    (hS : s = ⟨s.vr, wsub32 vp (if multipleOfPowerOf5 mp q then 1 else 0), s.vm, (q : Int), false, false, s.lrd⟩) (hs : S3Base runCfg pl ctx tls x p ab (BitVec.ofNat 64 m2) s2 sign buf vrRaw vmRaw lrdRaw s (m2 % 2 == 0)) (hVp : BitVec.truncate 32 vpRaw = BitVec.ofNat 32 vp) :
     ∀ (v cnt : Nat), 1 ≤ v → v < 2 ^ 32 → v % 5 = 0 → cnt + pow5Factor v = pow5Factor mp →
       (fmt32RoTables pl ∗ fmt32Spill ab (BitVec.ofNat 64 m2) s2 ∗ X86.ptsTo p .full buf) ⊢
         fmt32WpL2 runCfg pl ctx tls x p ab 32 [.int .w64 (BitVec.ofNat 64 cnt), .int .w64 0x00000000cccccccd#64, .int .w64 vrRaw, .int .w64 p, .int .w64 vmRaw, .int .w64 (BitVec.ofNat 64 q), .int .w64 lrdRaw, .int .w64 (BitVec.ofNat 64 sign.toNat), .int .w64 (BitVec.ofNat 64 v), .int .w64 vpRaw, .int .w64 (BitVec.ofNat 64 m2)] := by
   step_pow5_loop mp => exact fmt32_b33 hq hmp1 hmp hvp0 hS hs hVp
 
-set_option maxRecDepth 2048 in
 private theorem fmt32_b15 {junk vrRaw vmRaw lrdRaw vpRaw : BitVec 64} {q m2 mmShift vr vp vm lrd : Nat} {s : F2DStep3}
     (hq : q ≤ 9) (hm2_1 : 1 ≤ m2) (hm2 : m2 < 2 ^ 24) (hmmShift : mmShift ≤ 1) (hvr0 : vr < 2 ^ 32) (hvp0 : vp < 2 ^ 32) (hvm0 : vm < 2 ^ 32) (hlrd0 : lrd < 10)
     (hS : s = if 4 * m2 % 5 = 0 then ⟨vr, vp, vm, q, false, multipleOfPowerOf5 (4 * m2) q, lrd⟩
@@ -234,12 +227,13 @@ private theorem fmt32_b15 {junk vrRaw vmRaw lrdRaw vpRaw : BitVec 64} {q m2 mmSh
               else ⟨vr, wsub32 vp (if multipleOfPowerOf5 (4 * m2 + 2) q then 1 else 0), vm, q, false, false, lrd⟩)
     (hSane : s.Sane) (hVr : BitVec.truncate 32 vrRaw = BitVec.ofNat 32 vr) (hVp : BitVec.truncate 32 vpRaw = BitVec.ofNat 32 vp)
     (hVm : BitVec.truncate 32 vmRaw = BitVec.ofNat 32 vm) (hLrd : BitVec.truncate 8 lrdRaw = BitVec.ofNat 8 lrd)
-    (hOut : Fmt32OutSpec x ab sign buf (f2dStep4 s (m2 % 2 == 0)).1 (f2dStep4 s (m2 % 2 == 0)).2) :
+    (hCommon : Fmt32CommonCont runCfg pl ctx tls x p ab (BitVec.ofNat 64 m2) s2 sign buf s)
+    (hGeneral : Fmt32GeneralCont runCfg pl ctx tls x p ab (BitVec.ofNat 64 m2) s2 sign buf s (m2 % 2 == 0)) :
     (fmt32RoTables pl ∗ fmt32Spill ab (BitVec.ofNat 64 m2) s2 ∗ X86.ptsTo p .full buf) ⊢
       fmt32WpL2 runCfg pl ctx tls x p ab 15 [.int .w64 junk, .int .w64 vrRaw, .int .w64 p, .int .w64 vmRaw, .int .w64 (BitVec.ofNat 64 (4 * m2 - 1 - mmShift)), .int .w64 (BitVec.ofNat 64 q), .int .w64 lrdRaw, .int .w64 (BitVec.ofNat 64 sign.toNat), .int .w64 (BitVec.ofNat 64 (4 * m2 + 2)), .int .w64 vpRaw, .int .w64 (BitVec.ofNat 64 (4 * m2))] := by
   obtain ⟨hvr, hvp, hvm⟩ := pos_s_bounds hvr0 hvp0 hvm0 hS
-  have mkB : s.vr = vr → s.vm = vm → s.lrd = lrd → S3Base x ab sign buf vrRaw vmRaw lrdRaw s (m2 % 2 == 0) :=
-    fun h1 h2 h3 => ⟨hSane, hvr, hvp, hvm, h3 ▸ hlrd0, h1 ▸ hVr, h2 ▸ hVm, h3 ▸ hLrd, hOut⟩
+  have mkB : s.vr = vr → s.vm = vm → s.lrd = lrd → S3Base runCfg pl ctx tls x p ab (BitVec.ofNat 64 m2) s2 sign buf vrRaw vmRaw lrdRaw s (m2 % 2 == 0) :=
+    fun h1 h2 h3 => ⟨hSane, hvr, hvp, hvm, h3 ▸ hlrd0, h1 ▸ hVr, h2 ▸ hVm, h3 ▸ hLrd, hCommon, hGeneral⟩
   step1_l2; rw [bv32_trunc_ofNat64 (by omega), f32_inv5_ule (4 * m2) (by omega)]; split
   · rename_i hMv5; have hMv5' := of_decide_eq_true hMv5
     have hS1 : s = ⟨vr, vp, vm, q, false, multipleOfPowerOf5 (4 * m2) q, lrd⟩ := by rw [hS]; simp [hMv5']
@@ -261,19 +255,18 @@ private theorem fmt32_b15 {junk vrRaw vmRaw lrdRaw vpRaw : BitVec 64} {q m2 mmSh
         exact fmt32_b20 (mm := 4 * m2 - 1 - mmShift) (by omega) (by omega) (by omega) (by rw [hS1]) hs (by rw [hS1]; exact hVp)
       · rename_i h5; step1_l2; exact fmt32_b19 (mm := 4 * m2 - 1 - mmShift) (by omega) (by omega) (by omega) (by rw [hS1]) hs (by rw [hS1]; exact hVp) (4 * m2 - 1 - mmShift) 0 (by omega) (by omega) (Decidable.byContradiction fun hc => by simp [hc] at h5) (by omega)
 
-private theorem fmt32_pos_common {vrRaw vmRaw vpRaw lrdRaw : BitVec 64} {q lrd : Nat} {s : F2DStep3} {acc : Bool}
+private theorem fmt32_pos_common {vrRaw vmRaw vpRaw lrdRaw : BitVec 64} {q lrd : Nat} {s : F2DStep3}
     (hq : q ≤ 31) (hlrd : lrd < 10)
     (hS : s = ⟨s.vr, s.vp, s.vm, q, false, false, lrd⟩)
     (hvr : s.vr < 2 ^ 32) (hvp : s.vp < 2 ^ 32) (hvm : s.vm < 2 ^ 32)
     (hVr : BitVec.truncate 32 vrRaw = BitVec.ofNat 32 s.vr) (hVp : BitVec.truncate 32 vpRaw = BitVec.ofNat 32 s.vp)
     (hVm : BitVec.truncate 32 vmRaw = BitVec.ofNat 32 s.vm) (hLrd : BitVec.truncate 8 lrdRaw = BitVec.ofNat 8 lrd)
-    (hOut : Fmt32OutSpec x ab sign buf (f2dStep4 s acc).1 (f2dStep4 s acc).2) :
+    (hCommon : Fmt32CommonCont runCfg pl ctx tls x p ab s1 s2 sign buf s) :
     (fmt32RoTables pl ∗ fmt32Spill ab s1 s2 ∗ X86.ptsTo p .full buf) ⊢
       fmt32WpL2 runCfg pl ctx tls x p ab 35 [.int .w64 vrRaw, .int .w64 p, .int .w64 vmRaw, .int .w64 (BitVec.ofNat 64 q), .int .w64 lrdRaw, .int .w64 (BitVec.ofNat 64 sign.toNat), .int .w64 vpRaw] :=
-  fmt32_wp_from_l2 (fmt32_common_b35 (s := s) (by rw [hS]; exact ⟨rfl, rfl⟩) hvr hvp hvm (by rw [hS]; exact hlrd)
-    hVr hVp hVm (by rw [bv32_trunc_ofNat64 (by omega), bv32_ofNat_eq_ofInt, hS]) (by rw [hS]; exact hLrd) hOut)
+  fmt32_wp_from_l2 (hCommon (by rw [hS]; exact ⟨rfl, rfl⟩) hvr hvp hvm (by rw [hS]; exact hlrd)
+    hVr hVp hVm (by rw [bv32_trunc_ofNat64 (by omega), bv32_ofNat_eq_ofInt, hS]) (by rw [hS]; exact hLrd))
 
-set_option maxRecDepth 2048 in
 private theorem fmt32_b5 {junk vrRaw vmRaw vpRaw : BitVec 64} {e2 m2 mmShift : Nat}
     (he2 : e2 ≤ 102) (hm2_1 : 1 ≤ m2) (hm2 : m2 < 2 ^ 24) (hmmShift : mmShift ≤ 1)
     (hLrd0 : ¬ (log10Pow2 e2 ≠ 0 ∧
@@ -282,7 +275,8 @@ private theorem fmt32_b5 {junk vrRaw vmRaw vpRaw : BitVec 64} {e2 m2 mmShift : N
     (hVr : BitVec.truncate 32 vrRaw = BitVec.ofNat 32 (mulPow5InvDivPow2 (4 * m2) (log10Pow2 e2) (f32PosI e2)))
     (hVp : BitVec.truncate 32 vpRaw = BitVec.ofNat 32 (mulPow5InvDivPow2 (4 * m2 + 2) (log10Pow2 e2) (f32PosI e2)))
     (hVm : BitVec.truncate 32 vmRaw = BitVec.ofNat 32 (mulPow5InvDivPow2 (4 * m2 - 1 - mmShift) (log10Pow2 e2) (f32PosI e2)))
-    (hOut : Fmt32OutSpec x ab sign buf (f2dStep4 (f2dStep3Pos e2 m2 mmShift (m2 % 2 == 0)) (m2 % 2 == 0)).1 (f2dStep4 (f2dStep3Pos e2 m2 mmShift (m2 % 2 == 0)) (m2 % 2 == 0)).2) :
+    (hCommon : Fmt32CommonCont runCfg pl ctx tls x p ab (BitVec.ofNat 64 m2) (BitVec.ofNat 64 sign.toNat) sign buf (f2dStep3Pos e2 m2 mmShift (m2 % 2 == 0)))
+    (hGeneral : Fmt32GeneralCont runCfg pl ctx tls x p ab (BitVec.ofNat 64 m2) (BitVec.ofNat 64 sign.toNat) sign buf (f2dStep3Pos e2 m2 mmShift (m2 % 2 == 0)) (m2 % 2 == 0)) :
     (fmt32RoTables pl ∗ fmt32Spill ab (BitVec.ofNat 64 m2) (BitVec.ofNat 64 sign.toNat) ∗ X86.ptsTo p .full buf) ⊢
       fmt32WpL2 runCfg pl ctx tls x p ab 5 [.int .w64 junk, .int .w64 (BitVec.ofNat 64 e2), .int .w64 vrRaw, .int .w64 p, .int .w64 vmRaw,
         .int .w64 (BitVec.ofNat 64 (4 * m2 - 1 - mmShift)), .int .w64 (BitVec.ofNat 64 (log10Pow2 e2)), .int .w64 (BitVec.ofNat 64 (4 * m2 + 2)), .int .w64 vpRaw, .int .w64 (BitVec.ofNat 64 (4 * m2))] := by
@@ -291,15 +285,14 @@ private theorem fmt32_b5 {junk vrRaw vmRaw vpRaw : BitVec 64} {e2 m2 mmShift : N
   rw [bv32_trunc_ofNat64 (by omega), show (0x00000022#32 : BitVec 32) = BitVec.ofNat 32 34 from rfl, bv32_ult_iff (by omega) (by omega)]; split
   · rename_i hLt; have hq9 := hQ9.mp (of_decide_eq_true hLt)
     exact fmt32_b15 (lrd := 0) (s := s) hq9 hm2_1 hm2 hmmShift (mulShift32_lt _ _ _) (mulShift32_lt _ _ _) (mulShift32_lt _ _ _) (by omega)
-      (by dsimp only [f32PosI] at hLrd0; simp only [s, f2dStep3Pos, f32PosI, hLrd0, hq9, ↓reduceIte]; rfl) hSane hVr hVp hVm rfl hOut
+      (by dsimp only [f32PosI] at hLrd0; simp only [s, f2dStep3Pos, f32PosI, hLrd0, hq9, ↓reduceIte]; rfl) hSane hVr hVp hVm rfl hCommon hGeneral
   · rename_i hGe; have hqGt9 : ¬ log10Pow2 e2 ≤ 9 := fun h => by have := hQ9.mpr h; simp [this] at hGe
     have hS1 : s = ⟨mulPow5InvDivPow2 (4 * m2) (log10Pow2 e2) (f32PosI e2), mulPow5InvDivPow2 (4 * m2 + 2) (log10Pow2 e2) (f32PosI e2),
         mulPow5InvDivPow2 (4 * m2 - 1 - mmShift) (log10Pow2 e2) (f32PosI e2), log10Pow2 e2, false, false, 0⟩ := by
       dsimp only [f32PosI] at hLrd0; simp only [s, f2dStep3Pos, f32PosI, hLrd0, hqGt9, ↓reduceIte]
     step1_l2; exact fmt32_pos_common (s := s) hqLe (by decide) (by rw [hS1]; rfl) (by rw [hS1]; exact mulShift32_lt _ _ _) (by rw [hS1]; exact mulShift32_lt _ _ _)
-      (by rw [hS1]; exact mulShift32_lt _ _ _) (by rw [hS1]; exact hVr) (by rw [hS1]; exact hVp) (by rw [hS1]; exact hVm) rfl hOut
+      (by rw [hS1]; exact mulShift32_lt _ _ _) (by rw [hS1]; exact hVr) (by rw [hS1]; exact hVp) (by rw [hS1]; exact hVm) rfl hCommon
 
-set_option maxRecDepth 2048 in
 private theorem fmt32_b14 {vrRaw vmRaw vpRaw : BitVec 64} {e2 m2 mmShift : Nat}
     (he2 : e2 ≤ 102) (hm2_1 : 1 ≤ m2) (hm2 : m2 < 2 ^ 24) (hmmShift : mmShift ≤ 1) (hqNe : log10Pow2 e2 ≠ 0)
     (hLrdCond : wsub32 (mulPow5InvDivPow2 (4 * m2 + 2) (log10Pow2 e2) (f32PosI e2)) 1 / 10 ≤ mulPow5InvDivPow2 (4 * m2 - 1 - mmShift) (log10Pow2 e2) (f32PosI e2) / 10)
@@ -307,7 +300,8 @@ private theorem fmt32_b14 {vrRaw vmRaw vpRaw : BitVec 64} {e2 m2 mmShift : Nat}
     (hVr : BitVec.truncate 32 vrRaw = BitVec.ofNat 32 (mulPow5InvDivPow2 (4 * m2) (log10Pow2 e2) (f32PosI e2)))
     (hVp : BitVec.truncate 32 vpRaw = BitVec.ofNat 32 (mulPow5InvDivPow2 (4 * m2 + 2) (log10Pow2 e2) (f32PosI e2)))
     (hVm : BitVec.truncate 32 vmRaw = BitVec.ofNat 32 (mulPow5InvDivPow2 (4 * m2 - 1 - mmShift) (log10Pow2 e2) (f32PosI e2)))
-    (hOut : Fmt32OutSpec x ab sign buf (f2dStep4 (f2dStep3Pos e2 m2 mmShift (m2 % 2 == 0)) (m2 % 2 == 0)).1 (f2dStep4 (f2dStep3Pos e2 m2 mmShift (m2 % 2 == 0)) (m2 % 2 == 0)).2) :
+    (hCommon : Fmt32CommonCont runCfg pl ctx tls x p ab (BitVec.ofNat 64 m2) (BitVec.ofNat 64 sign.toNat) sign buf (f2dStep3Pos e2 m2 mmShift (m2 % 2 == 0)))
+    (hGeneral : Fmt32GeneralCont runCfg pl ctx tls x p ab (BitVec.ofNat 64 m2) (BitVec.ofNat 64 sign.toNat) sign buf (f2dStep3Pos e2 m2 mmShift (m2 % 2 == 0)) (m2 % 2 == 0)) :
     (fmt32RoTables pl ∗ fmt32Spill ab (BitVec.ofNat 64 m2) (BitVec.ofNat 64 sign.toNat) ∗ X86.ptsTo p .full buf) ⊢
       fmt32WpL2 runCfg pl ctx tls x p ab 14 [.int .w64 0x00000000cccccccd#64, .int .w64 (BitVec.zeroExtend 64 (BitVec.ofNat 32 (log10Pow2 e2) - BitVec.ofNat 32 e2)),
         .int .w64 (BitVec.ofNat 64 e2), .int .w64 vrRaw, .int .w64 p, .int .w64 vmRaw, .int .w64 (BitVec.ofNat 64 (4 * m2 - 1 - mmShift)),
@@ -331,17 +325,17 @@ private theorem fmt32_b14 {vrRaw vmRaw vpRaw : BitVec 64} {e2 m2 mmShift : Nat}
         mulPow5InvDivPow2 (4 * m2 - 1 - mmShift) q (f32PosI e2), q, false, false, lrd⟩ := by
       dsimp only [f32PosI] at hLrdCond; simp only [s, f2dStep3Pos, f32PosI, f32PosI1, q, i1, val1, lrd, hqNe, hLrdCond, hqGt9, ne_eq, not_false_eq_true, and_self, ↓reduceIte]
     exact fmt32_pos_common (s := s) hqLe (by omega) (by rw [hS1]) (by rw [hS1]; exact mulShift32_lt _ _ _) (by rw [hS1]; exact mulShift32_lt _ _ _)
-      (by rw [hS1]; exact mulShift32_lt _ _ _) (by rw [hS1]; exact hVr) (by rw [hS1]; exact hVp) (by rw [hS1]; exact hVm) hLrdTrunc hOut
+      (by rw [hS1]; exact mulShift32_lt _ _ _) (by rw [hS1]; exact hVr) (by rw [hS1]; exact hVp) (by rw [hS1]; exact hVm) hLrdTrunc hCommon
   · rename_i hLt; have hq9 : q ≤ 9 := hQ9.mp (Decidable.byContradiction fun hc => by simp [show 34 ≤ e2 by omega] at hLt)
     exact fmt32_b15 (s := s) hq9 hm2_1 hm2 hmmShift (mulShift32_lt _ _ _) (mulShift32_lt _ _ _) (mulShift32_lt _ _ _) (by omega)
       (by dsimp only [f32PosI] at hLrdCond; simp only [s, f2dStep3Pos, f32PosI, f32PosI1, q, i1, val1, lrd, hqNe, hLrdCond, hq9, ne_eq, not_false_eq_true, and_self, ↓reduceIte]; rfl)
-      hSane hVr hVp hVm hLrdTrunc hOut
+      hSane hVr hVp hVm hLrdTrunc hCommon hGeneral
 
-set_option maxRecDepth 4096 in
 /-- `B3`: Step 3 positive exponent (`e2 ≥ 0`) entry, bridging `B3` -> `B4`/`B5`/`B14`/`B15` -> Step 4. -/
 public theorem fmt32_step3_pos_b3 {e2 m2 mmShift : Nat} (he2 : e2 ≤ 102) (hm2_1 : 1 ≤ m2) (hm2 : m2 < 2 ^ 24) (hmmShift : mmShift ≤ 1)
     (hSane : (f2dStep3Pos e2 m2 mmShift (m2 % 2 == 0)).Sane)
-    (hOut : Fmt32OutSpec x ab sign buf (f2dStep4 (f2dStep3Pos e2 m2 mmShift (m2 % 2 == 0)) (m2 % 2 == 0)).1 (f2dStep4 (f2dStep3Pos e2 m2 mmShift (m2 % 2 == 0)) (m2 % 2 == 0)).2) :
+    (hCommon : Fmt32CommonCont runCfg pl ctx tls x p ab (BitVec.ofNat 64 m2) (BitVec.ofNat 64 sign.toNat) sign buf (f2dStep3Pos e2 m2 mmShift (m2 % 2 == 0)))
+    (hGeneral : Fmt32GeneralCont runCfg pl ctx tls x p ab (BitVec.ofNat 64 m2) (BitVec.ofNat 64 sign.toNat) sign buf (f2dStep3Pos e2 m2 mmShift (m2 % 2 == 0)) (m2 % 2 == 0)) :
     (fmt32RoTables pl ∗ fmt32Spill ab (BitVec.ofNat 64 m2) (BitVec.ofNat 64 sign.toNat) ∗ X86.ptsTo p .full buf) ⊢
       fmt32Wp runCfg pl ctx tls x p ab 3 [.int .w64 (BitVec.ofNat 64 (4 * m2 + 2)), .int .w64 (BitVec.ofNat 64 e2), .int .w64 p, .int .w64 (BitVec.ofNat 64 (4 * m2 - 1 - mmShift)),
         .int .w64 (BitVec.ofNat 64 (4 * m2 - 1 - mmShift)), .int .w64 (BitVec.ofNat 64 (4 * m2)), .int .w64 (BitVec.ofNat 64 (4 * m2 + 2)), .int .w64 (BitVec.ofNat 64 (4 * m2))] := by
@@ -360,13 +354,13 @@ public theorem fmt32_step3_pos_b3 {e2 m2 mmShift : Nat} (he2 : e2 ≤ 102) (hm2_
   generalize (((BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 (pow5InvSplit q).2 + 1#64)) * BitVec.ofNat 64 (4 * m2 + 2)) >>> 32 + BitVec.ofNat 64 (4 * m2 + 2) * ((BitVec.ofNat 64 (pow5InvSplit q).2 + 1#64) >>> 32))) >>> (i - 32) = vpRaw at hVp ⊢
   generalize (((BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 (pow5InvSplit q).2 + 1#64)) * BitVec.ofNat 64 (4 * m2 - 1 - mmShift)) >>> 32 + ((BitVec.ofNat 64 (pow5InvSplit q).2 + 1#64) >>> 32) * BitVec.ofNat 64 (4 * m2 - 1 - mmShift))) >>> (i - 32) = vmRaw at hVm ⊢
   split
-  · rename_i hQ0; exact fmt32_b5 he2 hm2_1 hm2 hmmShift (fun h => h.1 (of_decide_eq_true hQ0)) hSane hVr hVp hVm hOut
+  · rename_i hQ0; exact fmt32_b5 he2 hm2_1 hm2 hmmShift (fun h => h.1 (of_decide_eq_true hQ0)) hSane hVr hVp hVm hCommon hGeneral
   · rename_i hQNe; have hQNe' : q ≠ 0 := fun hc => hQNe (decide_eq_true hc); step1_l2
     have hVpLt : mulPow5InvDivPow2 (4 * m2 + 2) q i < 2 ^ 32 := mulShift32_lt _ _ _; have hVmLt : mulPow5InvDivPow2 (4 * m2 - 1 - mmShift) q i < 2 ^ 32 := mulShift32_lt _ _ _
     have hWsubLt : wsub32 (mulPow5InvDivPow2 (4 * m2 + 2) q i) 1 < 2 ^ 32 := by unfold wsub32; exact Nat.mod_lt _ (by omega)
     rw [wsub32_raw hVpLt hVp, div10_magic hWsubLt, hVm, div10_magic hVmLt, bv32_trunc_ofNat64 (by omega), bv32_trunc_ofNat64 (by omega), bv32_ule_iff (by omega) (by omega)]; split
-    · rename_i hLe; exact fmt32_b14 he2 hm2_1 hm2 hmmShift hQNe' (of_decide_eq_true hLe) hSane hVr hVp hVm hOut
-    · rename_i hGt; exact fmt32_b5 he2 hm2_1 hm2 hmmShift (fun h => hGt (decide_eq_true h.2)) hSane hVr hVp hVm hOut
+    · rename_i hLe; exact fmt32_b14 he2 hm2_1 hm2 hmmShift hQNe' (of_decide_eq_true hLe) hSane hVr hVp hVm hCommon hGeneral
+    · rename_i hGt; exact fmt32_b5 he2 hm2_1 hm2 hmmShift (fun h => hGt (decide_eq_true h.2)) hSane hVr hVp hVm hCommon hGeneral
 
 end Step3PosProofs
 

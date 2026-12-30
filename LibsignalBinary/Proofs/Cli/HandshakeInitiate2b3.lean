@@ -18,6 +18,8 @@ import LibsignalBinary.Proofs.Cli.HandshakeClone0
 import LibsignalBinary.Proofs.Cli.RatchetClone0
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt1
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt2
+import LibsignalBinary.Proofs.Common.IpmBalance
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `libsignal_cli_handshake::initiate` Stage 2b3 (`b128..b153`) (`Cli.HandshakeInitiate2b3`)
@@ -34,8 +36,10 @@ set_option maxRecDepth 20000
 public section
 
 namespace LibsignalBinary.Proofs.Cli.HandshakeInitiate2b3
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   Qp Dfrac SepProp SepPersistent Entails emp sepConj sepImp sepExists sepForall pure
@@ -1542,7 +1546,7 @@ private theorem hs_blk137_to_140_kem {onExit : ProcessOutcome → Prop} {pl : Li
     ipm update u5640 consuming [h5640_n] by u_reclaim8 _ _
     ipm update u7200 consuming [hss7200] by u_reclaim16 _ _
     ipm update u7216 consuming [hss7216] by u_reclaim16 _ _
-    ipm update u7232 consuming [H113] by u_reclaim16 _ _
+    ipm update u7232 consuming [H1120] by u_reclaim16 _ _
     ipm update u7248 consuming [H11] by u_reclaim16 _ _
     ipm have mu1 consuming [u2496, u4064] by u_merge_ab (ab 0) 2496 1568 1568 4064
     ipm have mu2 consuming [mu1, u5632] by u_merge_ab (ab 0) 2496 3136 8 5632
@@ -2300,18 +2304,18 @@ private theorem hs_blk147_to_154_spqr {onExit : ProcessOutcome → Prop} {pl : L
   ipm intro padSpqr; ipm intro pure hpadSpqr; ipm intro hpad5668
   -- Fold SpqrParamsOwn @ 5632 with authKey @ 2304
   ipm have hp5652 consuming [H] by Entails.of_eq (enc32_to_u32 _ _)
-  ipm have hp5664 consuming [H] by Entails.of_eq (enc32_to_u32 _ _)
-  ipm have hp5656u consuming [H11] by Entails.of_eq (enc64_to_u64 _ _)
+  ipm have hp5664 consuming [H31] by Entails.of_eq (enc32_to_u32 _ _)
+  ipm have hp5656u consuming [H] by Entails.of_eq (enc64_to_u64 _ _)
   ipm have hp5656 consuming [hp5656u] by
     Entails.of_eq (congrArg (ptsToU64 (ab 0 + 5656#64) .full)
       (show BitVec.truncate 64 (BitVec.zeroExtend 128 4294967296#64) = 4294967296#64 from rfl))
   ipm have hp5640 consuming [H11] by Entails.of_eq (enc64_to_u64 _ _)
-  ipm have hp5648u consuming [H1] by Entails.of_eq (enc32_to_u32 _ _)
+  ipm have hp5648u consuming [H30] by Entails.of_eq (enc32_to_u32 _ _)
   ipm have hp5648 consuming [hp5648u] by
     Entails.of_eq (congrArg (ptsToU32 (ab 0 + 5648#64) .full)
       (show BitVec.truncate 32 (if selfS = true then 0xffffffff#64 else 25000#64) =
           (if selfS then 0xffffffff#32 else 25000#32) by cases selfS <;> rfl))
-  ipm have hp5632 consuming [H131] by Entails.of_eq (enc64_to_u64 _ _)
+  ipm have hp5632 consuming [H1] by Entails.of_eq (enc64_to_u64 _ _)
   have h5632_40 : (ab 0 + 5632#64).toNat + 40 ≤ 2 ^ 64 := ab0_bound hab (by omega)
   have h2304_ne : ab 0 + 2304#64 ≠ 0#64 := ab0_ne_zero hab (by omega) (by omega)
   have h2304_32 : (ab 0 + 2304#64).toNat + 32 ≤ 2 ^ 64 := ab0_bound hab (by omega)

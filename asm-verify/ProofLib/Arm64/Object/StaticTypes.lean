@@ -15,8 +15,10 @@ public import ProofLib.Arm64.Object.Types
 /-!
 # Declarative Static ELF64 Carving Descriptors (`ProofLib.Object.StaticTypes`)
 
+- **Status**: **Deprecated compatibility re-export** — kept for downstream `elf2lean` users; new
+  ISA-independent consumers should prefer `ProofLib.Core.Object.StaticTypesCore`.
 - **Layer / Role**: Untrusted proof infrastructure (`ProofLib.Object`, thin compatibility facade
-  re-exporting `ProofLib.Object.StaticTypesCore`).
+  re-exporting `ProofLib.Core.Object.StaticTypesCore`).
 - **Purpose & Key Exports**: Re-exports `StaticAtomKind`, `StaticAtomEntry`, and
   `StaticElfConfig` in `AtomSep.ObjLink` and `Carbon.ObjLink` for generated `<Prefix>Placement.lean`
   modules and `elab_static_carve`.

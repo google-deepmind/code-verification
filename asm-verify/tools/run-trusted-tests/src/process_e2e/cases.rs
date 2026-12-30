@@ -182,6 +182,9 @@ pub fn regen_or_check_vectors(
     elf_infos_override: Option<Vec<BuiltElfInfo>>,
     check_only: bool,
 ) -> Result<ProcessE2ESuite> {
+    crate::host_assumptions::enforce_host_assumptions_once(
+        crate::host_assumptions::TargetArch::Arm64,
+    )?;
     let (qemu_bin, qemu_version) = resolve_qemu_aarch64(repo_root)?;
     let elf_infos = match elf_infos_override {
         Some(v) => v,

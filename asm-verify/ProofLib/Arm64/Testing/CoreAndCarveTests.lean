@@ -939,6 +939,19 @@ elab_static_carve badMaskOpaqueSym from maskElfBytes using maskStaticConfig
 
 end StaticCarveMaskingTests
 
+/-- Regression test for `AtomSep.memPool_mono_rx_to_ro`: shrinking `rx` permissions to `ro`
+    preserves `memPool` entailment across `dom`. -/
+theorem test_memPool_mono_rx_to_ro {m1 m2 : Memory} (dom : BitVec 64 → Bool)
+    (heq : ∀ a, dom a = true →
+      (m2.perm a = m1.perm a ∨ (m1.perm a = some Perm.rx ∧ m2.perm a = some Perm.ro)) ∧
+      m2.isLazyFree a = m1.isLazyFree a ∧ m2.read8 a = m1.read8 a) :
+    memPool m1 dom ⊢ memPool m2 dom :=
+  memPool_mono_rx_to_ro dom heq
+
+/-- info: 'AtomSep.Testing.CoreAndCarve.test_memPool_mono_rx_to_ro' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms test_memPool_mono_rx_to_ro
+
 end AtomSep.Testing.CoreAndCarve
 
 end

@@ -340,8 +340,9 @@ theorem mono_onExit {onExit1 onExit2 : ProcessOutcome → Prop}
     [∀ rb rb', SepNoStop (spec.post rb rb')] [∀ pc', SepNoStop (onUnwind pc')]
     (himp : ∀ out, onExit1 out → onExit2 out)
     (hok : UnwindAbiCallOk onExit1 onUnwind entry ctx spec flavor) :
-    UnwindAbiCallOk onExit2 onUnwind entry ctx spec flavor :=
-  fun rb cap hsp hcap => Reaches.mono_exit himp (hok rb cap hsp hcap)
+    UnwindAbiCallOk onExit2 onUnwind entry (singleThreadMode ∗ ctx) spec flavor :=
+  fun rb cap hsp hcap =>
+    Reaches.conseq (by sep_perm) (fun _ => Entails.rfl) (Reaches.mono_exit himp (hok rb cap hsp hcap))
 
 /-- Consequence rule on `UnwindAbiCallOk` (relax `stackNeed`, strengthen `pre`, weaken `post`,
     and optionally weaken `onUnwind`). -/
@@ -455,7 +456,7 @@ theorem mono_onExit {env : UnwindEnv} {onExit' : ProcessOutcome → Prop}
     [∀ pc', SepNoStop (env.onUnwind pc')]
     (himp : ∀ out, env.onExit out → onExit' out)
     (h : ctx ⊢ UnwindFnSpecAt env entry spec) :
-    ctx ⊢ UnwindFnSpecAt { env with onExit := onExit' } entry spec := by
+    (singleThreadMode ∗ ctx) ⊢ UnwindFnSpecAt { env with onExit := onExit' } entry spec := by
   haveI : ∀ rb, SepNoStop (spec.toAbiSpec.pre rb) := fun rb => hpre (spec.sig.readArgs rb)
   haveI : ∀ rb rb', SepNoStop (spec.toAbiSpec.post rb rb') :=
     fun rb rb' => hpost (spec.sig.readArgs rb) (spec.sig.readRets rb')
@@ -467,11 +468,10 @@ theorem mono {env : UnwindEnv} {entry : BitVec 64}
     {spec1 spec2 : CallSpec}
     (hpre : ∀ args, spec2.pre args ⊢ spec1.pre args)
     (hpost : ∀ args rets, spec1.post args rets ⊢ spec2.post args rets)
-    (hstack : spec1.sig.stackNeed ≤ spec2.sig.stackNeed :=
-      by first | exact Nat.le_refl _ | exact Nat.zero_le _ | decide | omega)
-    (harg : spec1.sig.argLocs = spec2.sig.argLocs := by rfl)
-    (hret : spec1.sig.retLocs = spec2.sig.retLocs := by rfl)
-    (hflav : spec1.sig.flavor = spec2.sig.flavor := by rfl) :
+    (hstack : spec1.sig.stackNeed ≤ spec2.sig.stackNeed := by abi_sig_stack_le)
+    (harg : spec1.sig.argLocs = spec2.sig.argLocs := by abi_sig_rfl)
+    (hret : spec1.sig.retLocs = spec2.sig.retLocs := by abi_sig_rfl)
+    (hflav : spec1.sig.flavor = spec2.sig.flavor := by abi_sig_rfl) :
     UnwindFnSpecAt env entry spec1 ⊢ UnwindFnSpecAt env entry spec2 := by
   have hreadArgs : ∀ rb, spec1.sig.readArgs rb = spec2.sig.readArgs rb := fun rb => by
     dsimp only [CallSig.readArgs]; rw [harg]
@@ -502,11 +502,10 @@ theorem conseq {env : UnwindEnv} {entry : BitVec 64}
     {spec1 spec2 : CallSpec}
     (hpre : ∀ args, spec2.pre args ⊢
       spec1.pre args ∗ ∀ₛ rets : List AbiVal, (spec1.post args rets -∗ spec2.post args rets))
-    (hstack : spec1.sig.stackNeed ≤ spec2.sig.stackNeed :=
-      by first | exact Nat.le_refl _ | exact Nat.zero_le _ | decide | omega)
-    (harg : spec1.sig.argLocs = spec2.sig.argLocs := by rfl)
-    (hret : spec1.sig.retLocs = spec2.sig.retLocs := by rfl)
-    (hflav : spec1.sig.flavor = spec2.sig.flavor := by rfl) :
+    (hstack : spec1.sig.stackNeed ≤ spec2.sig.stackNeed := by abi_sig_stack_le)
+    (harg : spec1.sig.argLocs = spec2.sig.argLocs := by abi_sig_rfl)
+    (hret : spec1.sig.retLocs = spec2.sig.retLocs := by abi_sig_rfl)
+    (hflav : spec1.sig.flavor = spec2.sig.flavor := by abi_sig_rfl) :
     UnwindFnSpecAt env entry spec1 ⊢ UnwindFnSpecAt env entry spec2 := by
   have hreadArgs : ∀ rb, spec1.sig.readArgs rb = spec2.sig.readArgs rb := fun rb => by
     dsimp only [CallSig.readArgs]; rw [harg]

@@ -6,11 +6,26 @@ ELF rebuilt via [`Implementation/rebuild-elf.sh`](Implementation/rebuild-elf.sh)
 under the `AtomSep` (`ProofLib`) plan
 (Phase 3: Vertical Slices, Slice 3).
 
+## Build and Audit
+
+```bash
+scripts/fetch-upstream-sources.sh hashbrown       # hashbrown 0.17.1 crate (checksummed, not committed)
+# AArch64 whole-binary build & strict axiom audit:
+timeout 600 lake -d CaseStudies/Hashbrown build --no-ansi
+./scripts/axiom-audit --strict --batch CaseStudies.Hashbrown.Theorems
+# x86-64 whole-binary build & strict axiom audit (experimental):
+timeout 600 lake -d CaseStudies/Hashbrown build --no-ansi HashbrownTheoremsX86
+./scripts/axiom-audit --strict --batch CaseStudies.Hashbrown.Theorems.TopX86
+```
+
 ## Preserved Trusted & Implementation Files
 
-- [`Spec/Top.lean`](Spec/Top.lean) (`Role::Spec`): Frozen whole-binary ELF specification
+- [`Spec/Top.lean`](Spec/Top.lean) (`Role::Spec`): Frozen whole-binary AArch64 ELF specification
   (`HashbrownCliUniversalStmt`, `HashbrownCliPost`, `HashbrownStdinBudget`, `evalLines`,
   `parseCommand`, `splitLines`) over [`Implementation/hashbrown_cli.elf`](Implementation/hashbrown_cli.elf).
+- [`Spec/TopX86.lean`](Spec/TopX86.lean) (`Role::Spec`): Experimental whole-binary x86-64 ELF specification
+  (`HashbrownCliX86UniversalStmt`) over [`Implementation/hashbrown_cli_x86_64.elf`](Implementation/hashbrown_cli_x86_64.elf)
+  (discharged in [`Theorems/TopX86.lean`](Theorems/TopX86.lean)).
 - [`Spec.lean`](Spec.lean) (`Role::Spec`): Specification barrel.
 - [`SpecExamples.lean`](SpecExamples.lean): Kernel-checked (`:= by decide`) examples exercising
   command parsing, line splitting, and `HashbrownCliPost`.

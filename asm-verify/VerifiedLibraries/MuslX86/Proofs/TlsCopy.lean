@@ -791,6 +791,9 @@ private theorem ptsToU64_of_bytes8 {addr : BitVec 64} {q : Dfrac} {bs : List (Bi
       show ¬(56 + i - 32 - 8 - 8 < 8) by omega, show 56 + i - 32 - 8 - 8 - 8 = i by omega, ↓reduceIte]
 
 /-- Program-header scan loop of `__init_tls` (`0x36..0x8d` -> `0xcf`) when no `PT_TLS` exists. -/
+private theorem rflags_df_with_cf (rf : RFlags) (b : Bool) :
+    ({ rf with cf := b } : RFlags).df = rf.df := rfl
+
 private theorem init_tls_phdr_loop {cfg : RunCfg} {pl : LinkPlacement}
     {phdrAddr : BitVec 64} {phnum : Nat} {phdrBytes : List (BitVec 8)}
     {Frame : X86.SepProp} {post : BitVec 64 → X86.SepProp}
@@ -881,6 +884,10 @@ private theorem init_tls_phdr_loop {cfg : RunCfg} {pl : LinkPlacement}
           apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_sub, BitVec.toNat_ofNat]; omega
         rw [hsub]; by_cases hz : rem' = 0 <;> simp [hz]
         intro hEq; have htn := congrArg BitVec.toNat hEq; simp [BitVec.toNat_ofNat] at htn; omega
+      have hdfT2 : rbT2.rflags.df = false := by
+        dsimp only [rbT2]; rw [rflags_df_setRFlags, rflags_df_with_cf, computeSub_df]
+        dsimp only [rbT1]; rw [rflags_df_setRFlags, computeAdd_df]
+        exact hdfT
       have hj5c := step_jcc_rel (cfg := cfg) (pc := base + BitVec.ofNat 64 0x5c) (bs := [0x75#8, 0xd8#8])
         (cc := .ne) (disp := 0xffffffffffffffd8#64) (rb := rbT2) (hext _) (by decide) (by decide) (by decide)
       cases rem' with
@@ -915,7 +922,7 @@ private theorem init_tls_phdr_loop {cfg : RunCfg} {pl : LinkPlacement}
         · rw [agreeExcept_af_regs hag3 .r12]; simp [rbT2, rbT1, readReg64_setRFlags, readReg64_writeReg64_of_ne, hr12T]
         · rw [agreeExcept_af_regs hag3 .r13]; simp [rbT2, rbT1, readReg64_setRFlags, readReg64_writeReg64_of_ne, hr13T]
         · rw [agreeExcept_af_regs hag3 .r15]; simp [rbT2, rbT1, readReg64_setRFlags, readReg64_writeReg64_of_ne, hr15T]
-        · rw [agreeExcept_af_df hag3]; exact hdfT
+        · rw [agreeExcept_af_df hag3, rflags_df_setRFlags, computeLogicFlags_df]; exact hdfT2
       | succ rem'' =>
         have h5cpc : base + BitVec.ofNat 64 0x5c + BitVec.ofNat 64 2 + 0xffffffffffffffd8#64 = base + BitVec.ofNat 64 0x36 := by
           rw [bv64_add_ofNat, BitVec.add_assoc]; rfl
@@ -931,7 +938,7 @@ private theorem init_tls_phdr_loop {cfg : RunCfg} {pl : LinkPlacement}
           (by simp [rbT2, rbT1, readReg64_setRFlags, readReg64_writeReg64_of_ne, hrbpT])
           (by simp [rbT2, rbT1, readReg64_setRFlags, readReg64_writeReg64_of_ne, hr12T])
           (by simp [rbT2, rbT1, readReg64_setRFlags, readReg64_writeReg64_of_ne, hr13T])
-          (by simp [rbT2, rbT1, readReg64_setRFlags, readReg64_writeReg64_of_ne, hr15T]) hdfT
+          (by simp [rbT2, rbT1, readReg64_setRFlags, readReg64_writeReg64_of_ne, hr15T]) hdfT2
         simp only [rbT2, rbT1, readReg64_setRFlags, readReg64_writeReg64_of_ne, readReg64_writeReg64_self,
           ne_eq, reduceCtorEq, not_false_eq_true, hr11T, hrdiT, bv64_add_ofNat]
         congr 2
@@ -979,6 +986,8 @@ private theorem init_tls_phdr_loop {cfg : RunCfg} {pl : LinkPlacement}
             show (0xffffffff#64 : BitVec 64).toNat = 4294967295 by rfl, Nat.and_two_pow_sub_one_eq_mod _ 32]
           simp only [BitVec.toNat_ofNat]; omega
         rw [hsub] at htn; simp only [BitVec.toNat_ofNat] at htn ⊢; omega
+    have hdf2 : rb2.rflags.df = false := by
+      dsimp only [rb2, rb1]; rw [rflags_df_setRFlags, computeSub_df, rflags_df_writeReg64]; exact hdf
     have hj3c := step_jcc_rel (cfg := cfg) (pc := base + BitVec.ofNat 64 0x3c) (bs := [0x75#8, 0x05#8])
       (cc := .ne) (disp := 5#64) (rb := rb2) (hext _) (by decide) (by decide) (by decide)
     by_cases h6 : pType = 6#32
@@ -1021,7 +1030,8 @@ private theorem init_tls_phdr_loop {cfg : RunCfg} {pl : LinkPlacement}
         (by simp [rb3, rb2, rb1, readReg64_setRFlags, readReg64_writeReg64_of_ne, hrbp])
         (by simp [rb3, rb2, rb1, readReg64_setRFlags, readReg64_writeReg64_of_ne, hr12])
         (by simp [rb3, rb2, rb1, readReg64_setRFlags, readReg64_writeReg64_of_ne, hr13])
-        (by simp [rb3, rb2, rb1, readReg64_setRFlags, readReg64_writeReg64_of_ne, hr15]) hdf
+        (by simp [rb3, rb2, rb1, readReg64_setRFlags, readReg64_writeReg64_of_ne, hr15])
+        (by rw [rflags_df_setRFlags, computeSub_df]; dsimp only [rb3]; rw [rflags_df_writeReg64]; exact hdf2)
     · -- pType ≠ 6: 0x43 test r8, r8; 0x46 je 0x60; 0x60 cmp ebx, 7; 0x63 cmove rdx, r11; 0x67 cmp ebx, PT_GNU_STACK
       have h3cpc : base + BitVec.ofNat 64 0x3c + BitVec.ofNat 64 2 + 5#64 = base + BitVec.ofNat 64 0x43 := by
         rw [bv64_add_ofNat, bv64_add_ofNat]
@@ -1044,7 +1054,8 @@ private theorem init_tls_phdr_loop {cfg : RunCfg} {pl : LinkPlacement}
       refine step_atom_reg (off := 0x46) (nextOff := 0x60) rfl (by rw [hinitTlsLen]; decide) rfl hj46 ?_
       have hrbx3 : rb3.readReg64 .rbx = pType.zeroExtend 64 := by
         rw [agreeExcept_af_regs hag3 .rbx]; simp [rb2, rb1, readReg64_setRFlags, readReg64_writeReg64_self]
-      have hdf3 : rb3.rflags.df = false := by rw [agreeExcept_af_df hag3]; exact hdf
+      have hdf3 : rb3.rflags.df = false := by
+        rw [agreeExcept_af_df hag3, rflags_df_setRFlags, computeLogicFlags_df]; exact hdf2
       -- 0x60: cmp ebx, 7 (false by hnoTls!)
       have hc60 := step_cmp32_imm (cfg := cfg) (pc := base + BitVec.ofNat 64 0x60) (imm := 7#64)
         (bs := [0x83#8, 0xfb#8, 0x07#8]) (r := .rbx) (rb := rb3) (hext _) (by decide) (by decide) (by decide)
@@ -1078,8 +1089,11 @@ private theorem init_tls_phdr_loop {cfg : RunCfg} {pl : LinkPlacement}
       refine step_atom_reg (off := 0x67) (nextOff := 0x6d) rfl (by rw [hinitTlsLen]; decide) rfl hc67 ?_
       let rb5 := rb4.setRFlags (computeSub .D32 (((rb4.readReg64 .rbx).truncate 32).zeroExtend 64) (0x6474e551#64 &&& 0xffffffff#64) false rb4.rflags.df).2
       have hreg5 : ∀ r, r ≠ .rbx → rb5.readReg64 r = rb.readReg64 r := by
-        intro r hr; change rb3.readReg64 r = rb.readReg64 r
-        rw [agreeExcept_af_regs hag3 r]; simp [rb2, rb1, readReg64_setRFlags, readReg64_writeReg64_of_ne, hr.symm]
+        intro r hr
+        dsimp only [rb5, rb4]; rw [readReg64_setRFlags, readReg64_setRFlags, agreeExcept_af_regs hag3 r, readReg64_setRFlags]
+        dsimp only [rb2, rb1]; rw [readReg64_setRFlags, readReg64_writeReg64_of_ne _ _ hr.symm]
+      have hdf5 : rb5.rflags.df = false := by
+        dsimp only [rb5, rb4]; rw [rflags_df_setRFlags, computeSub_df, rflags_df_setRFlags, computeSub_df]; exact hdf3
       have hj6d := step_jcc_rel (cfg := cfg) (pc := base + BitVec.ofNat 64 0x6d) (bs := [0x75#8, 0xe7#8])
         (cc := .ne) (disp := 0xffffffffffffffe7#64) (rb := rb5) (hext _) (by decide) (by decide) (by decide)
       by_cases hgs : rb5.rflags.zf = false
@@ -1092,7 +1106,7 @@ private theorem init_tls_phdr_loop {cfg : RunCfg} {pl : LinkPlacement}
           (by rw [hreg5 .r8 (by decide), hr8]) (by rw [hreg5 .r10 (by decide), hr10])
           (by rw [hreg5 .r9 (by decide), hr9]) (by rw [hreg5 .rsp (by decide), hrsp])
           (by rw [hreg5 .rbp (by decide), hrbp]) (by rw [hreg5 .r12 (by decide), hr12])
-          (by rw [hreg5 .r13 (by decide), hr13]) (by rw [hreg5 .r15 (by decide), hr15]) hdf3
+          (by rw [hreg5 .r13 (by decide), hr13]) (by rw [hreg5 .r15 (by decide), hr15]) hdf5
       · have hzfT : rb5.rflags.zf = true := by revert hgs; cases rb5.rflags.zf <;> simp
         simp only [List.length_cons, List.length_nil, evalCond, hzfT, Bool.not_true, bv64_add_ofNat] at hj6d
         refine step_atom_reg (off := 0x6d) (nextOff := 0x6f) rfl (by rw [hinitTlsLen]; decide) rfl hj6d ?_
@@ -1121,6 +1135,13 @@ private theorem init_tls_phdr_loop {cfg : RunCfg} {pl : LinkPlacement}
         rw [bv64_add_ofNat] at hc76
         refine step_atom_reg (off := 0x76) (nextOff := 0x79) rfl (by rw [hinitTlsLen]; decide) rfl hc76 ?_
         let rb8 := rb7.setRFlags (computeSub .Q64 (rb7.readReg64 .rbx) (rb7.readReg64 .r14) false rb7.rflags.df).2
+        have hdf8 : rb8.rflags.df = false := by
+          dsimp only [rb8, rb7, rb6]; rw [rflags_df_setRFlags, computeSub_df, rflags_df_writeReg64, rflags_df_writeReg64]; exact hdf5
+        have hreg8 : ∀ r, r ≠ .rbx → r ≠ .r14 → rb8.readReg64 r = rb.readReg64 r := by
+          intro r hbx h14
+          dsimp only [rb8, rb7, rb6]
+          rw [readReg64_setRFlags, readReg64_writeReg64_of_ne _ _ h14.symm, readReg64_writeReg64_of_ne _ _ hbx.symm]
+          exact hreg5 r hbx
         have hj79 := step_jcc_rel (cfg := cfg) (pc := base + BitVec.ofNat 64 0x79) (bs := [0x76#8, 0xdb#8])
           (cc := .be) (disp := 0xffffffffffffffdb#64) (rb := rb8) (hext _) (by decide) (by decide) (by decide)
         by_cases hbe : evalCond .be rb8.rflags = true
@@ -1129,18 +1150,18 @@ private theorem init_tls_phdr_loop {cfg : RunCfg} {pl : LinkPlacement}
           simp only [List.length_cons, List.length_nil, hbe, ↓reduceIte, h79pc] at hj79
           refine step_atom_reg (off := 0x79) (nextOff := 0x56) rfl (by rw [hinitTlsLen]; decide) rfl hj79 ?_
           exact h56 rb8 defStack
-            (by simp [rb8, rb7, rb6, readReg64_setRFlags, readReg64_writeReg64_of_ne, hreg5 .r11 (by decide), hr11])
-            (by simp [rb8, rb7, rb6, readReg64_setRFlags, readReg64_writeReg64_of_ne, hreg5 .rcx (by decide), hrcx])
-            (by simp [rb8, rb7, rb6, readReg64_setRFlags, readReg64_writeReg64_of_ne, hreg5 .rdi (by decide), hrdi])
-            (by simp [rb8, rb7, rb6, readReg64_setRFlags, readReg64_writeReg64_of_ne, hreg5 .rdx (by decide), hrdx])
-            (by simp [rb8, rb7, rb6, readReg64_setRFlags, readReg64_writeReg64_of_ne, hreg5 .r8 (by decide), hr8])
-            (by simp [rb8, rb7, rb6, readReg64_setRFlags, readReg64_writeReg64_of_ne, hreg5 .r10 (by decide), hr10])
-            (by simp [rb8, rb7, rb6, readReg64_setRFlags, readReg64_writeReg64_of_ne, hreg5 .r9 (by decide), hr9])
-            (by simp [rb8, rb7, rb6, readReg64_setRFlags, readReg64_writeReg64_of_ne, hreg5 .rsp (by decide), hrsp])
-            (by simp [rb8, rb7, rb6, readReg64_setRFlags, readReg64_writeReg64_of_ne, hrbp, hreg5 .rbp (by decide)])
-            (by simp [rb8, rb7, rb6, readReg64_setRFlags, readReg64_writeReg64_of_ne, hreg5 .r12 (by decide), hr12])
-            (by simp [rb8, rb7, rb6, readReg64_setRFlags, readReg64_writeReg64_of_ne, hreg5 .r13 (by decide), hr13])
-            (by simp [rb8, rb7, rb6, readReg64_setRFlags, readReg64_writeReg64_of_ne, hreg5 .r15 (by decide), hr15]) hdf3
+            (by rw [hreg8 .r11 (by decide) (by decide), hr11])
+            (by rw [hreg8 .rcx (by decide) (by decide), hrcx])
+            (by rw [hreg8 .rdi (by decide) (by decide), hrdi])
+            (by rw [hreg8 .rdx (by decide) (by decide), hrdx])
+            (by rw [hreg8 .r8 (by decide) (by decide), hr8])
+            (by rw [hreg8 .r10 (by decide) (by decide), hr10])
+            (by rw [hreg8 .r9 (by decide) (by decide), hr9])
+            (by rw [hreg8 .rsp (by decide) (by decide), hrsp])
+            (by rw [hreg8 .rbp (by decide) (by decide), hrbp])
+            (by rw [hreg8 .r12 (by decide) (by decide), hr12])
+            (by rw [hreg8 .r13 (by decide) (by decide), hr13])
+            (by rw [hreg8 .r15 (by decide) (by decide), hr15]) hdf8
         · have hbeF : evalCond .be rb8.rflags = false := Bool.eq_false_iff.mpr hbe
           simp only [List.length_cons, List.length_nil, hbeF, bv64_add_ofNat] at hj79
           refine step_atom_reg (off := 0x79) (nextOff := 0x7b) rfl (by rw [hinitTlsLen]; decide) rfl hj79 ?_
@@ -1190,14 +1211,16 @@ private theorem init_tls_phdr_loop {cfg : RunCfg} {pl : LinkPlacement}
             intro r hr; dsimp [rb10]; by_cases hc : evalCond .ae rb9.rflags = true <;> simp [hc, readReg64_writeReg64_of_ne, hr.symm]
           have h11ok : ∀ r, r ≠ .r9 → r ≠ .rbx → r ≠ .r14 → rb11.readReg64 r = rb.readReg64 r := by
             intro r h9 hbx h14
-            simp only [rb11, readReg64_writeReg64_of_ne, h9.symm, ne_eq, not_false_eq_true, hreg10 r hbx]
-            have h97 : rb9.readReg64 r = rb7.readReg64 r := rfl
-            rw [h97]
-            simp only [rb7, rb6, readReg64_writeReg64_of_ne, h14.symm, hbx.symm, ne_eq, not_false_eq_true, hreg5 r hbx]
+            dsimp only [rb11]; rw [readReg64_writeReg64_of_ne _ _ h9.symm, hreg10 r hbx]
+            dsimp only [rb9]; rw [readReg64_setRFlags]; exact hreg8 r hbx h14
           have hdf11 : rb11.rflags.df = false := by
-            have hdf9 : rb9.rflags.df = false := hdf3
-            change rb10.rflags.df = false; dsimp only [rb10]
-            by_cases hc : evalCond .ae rb9.rflags = true <;> simp [hc, X86Regs.writeReg64, hdf9]
+            have hdf9 : rb9.rflags.df = false := by
+              dsimp only [rb9]; rw [rflags_df_setRFlags, computeSub_df]; exact hdf8
+            dsimp only [rb11]; rw [rflags_df_writeReg64]
+            dsimp only [rb10]
+            by_cases hc : evalCond .ae rb9.rflags = true
+            · simp only [hc, ↓reduceIte]; rw [rflags_df_writeReg64]; exact hdf9
+            · simp only [hc]; exact hdf9
           rw [hdefBase, BitVec.add_zero]
           exact h56 rb11 newDef
             (by rw [h11ok .r11 (by decide) (by decide) (by decide), hr11])

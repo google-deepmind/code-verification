@@ -18,6 +18,7 @@ public import AsmCore.Syscalls.Fs.Stat
 public import AsmCore.Syscalls.Fs.Fcntl
 public import AsmCore.Syscalls.Fs.Ioctl
 public import AsmCore.Syscalls.Fs.Select
+public import AsmCore.Syscalls.Fs.Eventpoll
 public import AsmCore.Syscalls.Fs.Namei
 public import AsmCore.Syscalls.Fs.Readdir
 public import AsmCore.Syscalls.Fs.Utimes
@@ -28,17 +29,34 @@ public import AsmCore.Syscalls.Mm.Mprotect
 public import AsmCore.Syscalls.Mm.Mremap
 public import AsmCore.Syscalls.Mm.Madvise
 public import AsmCore.Syscalls.Kernel.Exit
+public import AsmCore.Syscalls.Kernel.Fork
 public import AsmCore.Syscalls.Kernel.Signal
 public import AsmCore.Syscalls.Kernel.Sys
 public import AsmCore.Syscalls.Kernel.Time
 public import AsmCore.Syscalls.Drivers.Random
+public import AsmCore.Syscalls.Stdio
+public import AsmCore.Syscalls.FileIo
+public import AsmCore.Syscalls.Alloc
 
 /-!
 # ISA-Agnostic Linux Syscalls Umbrella (`AsmCore.Syscalls`)
 
 - **Layer / Role**: `AsmCore` Trusted Computing Base (`Role::Spec`, `CoreInitOnly`, barrel module,
   0 theorems).
-- **Purpose**: Re-exports all ISA-neutral Linux 7.3 syscall handlers under `AsmCore/Syscalls/`.
+- **Purpose**: Re-exports all ISA-neutral Linux 7.3 syscall handlers and per-family table builders
+  under `AsmCore/Syscalls/`, and defines the unified 64-entry `AsmCore.Syscall.standardTable`.
 -/
 
 @[expose] public section
+
+namespace AsmCore.Syscall
+
+/-- Unified 64-entry ISA-neutral Linux `7.3` syscall dispatch table combining all 10 shared
+    families (`Stdio`, `FileIo`, `Poll`, `Eventpoll`, `Alloc`, `Signals`, `Time`, `Random`,
+    `Misc`, `Net`) parameterized by architecture syscall numbers `nrs`. -/
+def standardTable (nrs : StandardSyscallNrs) : List (BitVec 64 × SyscallHandlerRel) :=
+  stdioTable nrs.stdio ++ fileIoOnlyTable nrs.fileIo ++ pollTable nrs.poll ++
+    eventpollTable nrs.eventpoll ++ allocTable nrs.alloc ++ signalsTable nrs.signals ++
+    timeTable nrs.time ++ randomTable nrs.random ++ miscTable nrs.misc ++ netTable nrs.net
+
+end AsmCore.Syscall

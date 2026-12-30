@@ -25,6 +25,7 @@ import VerifiedLibraries.MuslRust
 import LibsignalBinary.Specifications.LibsignalSpqrV1.Proto
 import GeneratedLean.VDec.ProtoV5ProstEncodeChainDecomp
 import LibsignalBinary.Proofs.Protocol.SessionClone0
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `prost::encoding::message::encode::<Chain, Vec<u8>>` (`Protocol.SessionEncode3`, `P034`)
@@ -38,6 +39,7 @@ in [LibsignalBinary](../../../README.md).
 set_option autoImplicit false
 
 namespace LibsignalBinary.Proofs.Protocol.SessionEncode3
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64
 open Arm64.Process (ProcessOutcome)

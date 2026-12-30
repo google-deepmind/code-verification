@@ -33,6 +33,7 @@ import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3b1
 import LibsignalBinary.Proofs.Protocol.DropGlue
 import GeneratedLean.CliAtoms
 import GeneratedLean.VDec.CliV5HsMsgDecryptPrekeyDecomp
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `message_decrypt_prekey` Stage B Store-Session Tail (ProofLib V5, `Cli.HandshakeDecryptPrekey3b`)
@@ -49,6 +50,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3b
 
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open AtomSep (SepProp SepPersistent Dfrac Entails emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128
   ptsToUninit emp_sepConj sepConj_emp sepConj_assoc sepConj_mono_left sepConj_mono_right
@@ -826,7 +828,7 @@ theorem mdp_store_session_b54 {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     cases prev with
     | nil =>
       simp only [List.length_nil, beq_self_eq_true, ↓reduceIte]
-      ipm have hback' consuming [H13] by
+      ipm have hback' consuming [H3] by
         Entails.of_eq (by
           by_cases hc0 : cap = 0
           · simp [hc0]
@@ -837,7 +839,7 @@ theorem mdp_store_session_b54 {onExit : ProcessOutcome → Prop} {pl : LinkPlace
              else emp) =
           (if cap = 0 then emp else ptsToUninit bufPtr (24 * cap) ∗ m.Block bufPtr (24 * cap)))
       ipm goal apply by h72
-      ipm goal split left [hback', hcap, hbuf, hlenw, huc344, hu280_24, hsret, hst, H117, H116, hu394_16, hpt_wand, hheap4]
+      ipm goal split left [hback', hcap, hbuf, hlenw, huc344, hu280_24, hsret, hst, H9, H10, hu394_16, hpt_wand, hheap4]
       · ipm frame
       · ipm intro hfin
         ipm have [hrec_u, hpt_u, hpoll_ok, hst1, htail_ex, hheap5] from hyp hfin
@@ -856,7 +858,7 @@ theorem mdp_store_session_b54 {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       have hcapNz : cap ≠ 0 := by simp at hle; omega
       rw [show (v :: rest).length = rest.length + 1 from rfl, beq_eq_false_iff_ne.mpr hlenNz]
       simp only [Bool.false_eq_true, ↓reduceIte, hcapNz]
-      ipm have [hsl, htailu, hblk] from hyp H13
+      ipm have [hsl, htailu, hblk] from hyp H3
       v5_ipm_do prog_steps_block
       ipm goal apply by mdp_drop_prev_slice_b67 E ab retPost tailPost a.futPtr a.pollSretPtr
         (ab 0 + 544#64) bufPtr w22v pa2 sa2 rest v bufPtr (by simp at hle hc24; omega)
@@ -871,7 +873,7 @@ theorem mdp_store_session_b54 {onExit : ProcessOutcome → Prop} {pl : LinkPlace
           ptsToUninit bufPtr (24 * cap) ∗ m.Block bufPtr (24 * cap) =
           if cap = 0 then emp else ptsToUninit bufPtr (24 * cap) ∗ m.Block bufPtr (24 * cap))
       ipm goal apply by h72
-      ipm goal split left [hout, hcap, hbuf, hlenw, huc344, hu280_24, hsret, hst, H117, H116, hu394_16, hpt_wand, hheap5]
+      ipm goal split left [hout, hcap, hbuf, hlenw, huc344, hu280_24, hsret, hst, H9, H10, hu394_16, hpt_wand, hheap5]
       · ipm frame
       · ipm intro hfin
         ipm have [hrec_u, hpt_u, hpoll_ok, hst1, htail_ex, hheap6] from hyp hfin

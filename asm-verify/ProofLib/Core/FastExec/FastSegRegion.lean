@@ -798,8 +798,7 @@ private theorem fastParseProgramHeaderFor_boundsOk (cfg : ElfArchConfig) {ph : L
               by_cases ht1 : (pType == 1) = true
               · simp only [ht1, ↓reduceIte] at h
                 by_cases hmz0 : (pMemsz == 0) = true
-                · simp only [hmz0, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h
-                  rcases h with ⟨rfl, _, _⟩; exact hacc
+                · simp only [hmz0, ↓reduceIte] at h; nomatch h
                 · simp only [hmz0, Bool.false_eq_true, ↓reduceIte] at h
                   by_cases hc1 : pOffset + pFilesz > fileSize
                   · simp only [hc1, ↓reduceIte] at h; nomatch h

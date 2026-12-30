@@ -902,7 +902,7 @@ theorem agreeExcept_af_xmms {rb rb' : X86Regs}
 
 theorem agreeExcept_af_mxcsr {rb rb' : X86Regs}
     (h : X86Regs.agreeExcept 0#16 { af := true } rb rb') :
-    rb'.mxcsr = rb.mxcsr := h.2.2.2
+    rb'.mxcsr = rb.mxcsr := h.2.2.2.1
 
 theorem evalCond_jb_subFlags (a b : BitVec 64) (df : Bool) :
     evalCond .b (computeSub .Q64 a b false df).2 = decide (a < b) := by

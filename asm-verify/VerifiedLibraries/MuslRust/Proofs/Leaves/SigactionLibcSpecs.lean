@@ -12,15 +12,14 @@ module
 public import VerifiedLibraries.MuslRust.Proofs.Leaves.SigactionBase
 import VerifiedLibraries.MuslRust.Proofs.Leaves.SigactionLibc
 import VerifiedLibraries.MuslRust.Proofs.V4.SigactionLibcV4
-import VerifiedLibraries.MuslRust.Proofs.V4.ShallowHelpers
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
+import ProofLib.Arm64.Sep.Tactics
 import ProofLib.Core.Pure.Bytes
 
 /-!
 # `__libc_sigaction` Public Specifications (`VerifiedLibraries.MuslRust.Proofs.Leaves.SigactionLibcSpecs`)
 
-Assembles the ProofLib V4 lowering certificate (`libc_sigaction_lower_l2`) and modular block proofs
+Assembles the ProofLib V5 lowering certificate (`libc_sigaction_lower_l2`) and modular block proofs
 (`SigactionLibc`) into the seven `AbiCallOk` contracts on `libc_sigactionAtom` and registers all
 seven `@[fn_spec "__libc_sigaction"]` entrypoints.
 -/
@@ -30,10 +29,10 @@ set_option autoImplicit false
 namespace VerifiedLibraries.MuslRust
 
 open Arm64 Arm64.Process AtomSep AtomSep.Reaches AtomSep.ObjLink AtomSep.ABI.V2
-open ProofLib.V4 ProofLib.Arm64.V4
+open ProofLib.V4 ProofLib.Core.V5 ProofLib.Arm64.V4 ProofLib.Arm64.V5
 open VerifiedLibraries.MuslRust.V4 VerifiedLibraries.MuslRust.SigactionLibcV4Proof
 
-/-! ## Private Shared V4 Infrastructure -/
+/-! ## Private Shared V5 Infrastructure -/
 
 private instance sepNoTpidr_muslSigactionGlobals (pl : LinkPlacement) :
     SepNoTpidr (MuslSigactionGlobals pl) := by

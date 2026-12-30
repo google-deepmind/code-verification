@@ -36,6 +36,8 @@ import LibsignalBinary.Proofs.Cli.MainRunBundleLeaves
 import LibsignalBinary.Proofs.Cli.MainRun1b
 import LibsignalBinary.Proofs.Cli.MainRunEpilogue
 import LibsignalBinary.Proofs.Cli.MainRun1
+import LibsignalBinary.Proofs.Common.FastSep
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `libsignal_cli::run` `Call::Init` Shared Frame/Error Helpers & Stages 1–2a (`Cli.MainRunInit2`)
@@ -107,6 +109,8 @@ open LibsignalBinary.Generated.Cli (
   lanon_003f00a79e91920624d59726495b7b90_67Atom
   cst4_offcAtom
 )
+open scoped LibsignalBinary.Proofs.Common.FastSep
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 
 /-! ## 1. Pure Helpers, Overlap Copies, & `InitFrame2Gap` -/
 
@@ -115,6 +119,19 @@ open LibsignalBinary.Generated.Cli (
 
 @[expose] def INIT_READ5_SLOTS : Nat :=
   5 * (PATH_SLOTS + IO_CALL_SLOTS) + 5 * mallocSlotsCost 22 + 5 * mallocSlotsCost 14
+
+private theorem mri2_a_le_add3 {a b c x : Nat} (h : a + b + c ≤ x) : a ≤ x :=
+  Nat.le_trans (Nat.le_add_right a b) (Nat.le_trans (Nat.le_add_right (a + b) c) h)
+private theorem mri2_b_le_sub_add3 {a b c x : Nat} (h : a + b + c ≤ x) : b ≤ x - a :=
+  Nat.add_sub_cancel_left a b ▸ Nat.sub_le_sub_right (Nat.le_trans (Nat.le_add_right (a + b) c) h) a
+private theorem mri2_c_le_of_add3_sub2 {a b c x y : Nat} (h1 : a + b + c ≤ x) (h2 : x - a - b ≤ y) : c ≤ y :=
+  Nat.le_trans (Nat.add_sub_cancel_left (a + b) c ▸ Nat.sub_le_sub_right h1 (a + b)) (Nat.sub_add_eq x a b ▸ h2)
+private theorem mri2_sub_add_of_sub_sub {x a b y : Nat} (h : x - a - b ≤ y) : x - (a + b) ≤ y :=
+  Nat.sub_add_eq x a b ▸ h
+private theorem mri2_fl_of_sub2 {fl a b c x y : Nat} (h1 : fl ≤ x - (a + b + c)) (h2 : x - a - b ≤ y) : fl ≤ y - c :=
+  Nat.le_trans h1 (Nat.sub_add_eq x (a + b) c ▸ Nat.sub_le_sub_right (Nat.sub_add_eq x a b ▸ h2) c)
+private theorem mri2_fl_le_of_sub2 {fl a b c x y : Nat} (h1 : fl ≤ x - (a + b + c)) (h2 : x - a - b ≤ y) : fl ≤ y :=
+  Nat.le_trans h1 (Nat.le_trans (Nat.sub_le_sub_left (Nat.le_add_right (a + b) c) x) (Nat.sub_add_eq x a b ▸ h2))
 
 theorem w64_pair_0 (a b : BitVec 64) : word64OfBytesLE (leBytes64 a ++ leBytes64 b) 0 = a :=
   word64OfBytesLE_leBytes64_append a (leBytes64 b)
@@ -1102,7 +1119,7 @@ theorem run_b52_to_b60_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
         ptsTo (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_50Atom.id) .discarded idKeyFileBytes ∗
         m.Heap paCur saCur) ∗ _) ?_
   refine sepConj_mono (pure_sepConj_intro_left
-    ⟨rfl, rfl, rfl, rfl, rfl, h5968Bnd, hbSlBnd, h50Bnd, hDirLen, by omega, by omega⟩ Entails.rfl)
+    ⟨rfl, rfl, rfl, rfl, rfl, h5968Bnd, hbSlBnd, h50Bnd, hDirLen, mri2_a_le_add3 hPaIn, mri2_a_le_add3 hSaIn⟩ Entails.rfl)
     (AtomSep.sepImp_intro ?_)
   dsimp only [runWpOps]
   -- Open `RustVecU8Own` at `ab 0 + 5968` for `path`, step to `io::read_file` (`sym=27, cc=2`).
@@ -1137,7 +1154,7 @@ theorem run_b52_to_b60_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     _ ⊢ (ptsToUninit (ab 0 + 9136#64) 24 ∗ openatCap ∗ fsTreeOwn dqFs tree ∗
         ptsTo pathPtr .full (pathBytes bundleDir idKeyFileBytes) ∗ m.Heap paP saP) ∗ _) ?_
   refine sepConj_mono (pure_sepConj_intro_left
-    ⟨rfl, rfl, rfl, h9136Nz, h9136Al, h9136Bnd, hpathSlBnd, hbv.1, by omega, by omega⟩ Entails.rfl)
+    ⟨rfl, rfl, rfl, h9136Nz, h9136Al, h9136Bnd, hpathSlBnd, hbv.1, mri2_b_le_sub_add3 hPaIn, mri2_b_le_sub_add3 hSaIn⟩ Entails.rfl)
     (AtomSep.sepImp_intro ?_)
   dsimp only [runWpOps]
   refine pull_fourth_r ?_
@@ -1195,8 +1212,8 @@ theorem run_b52_to_b60_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     refine Entails.trans (by sep_perm : _ ⊢ m.Heap pa1 sa1 ∗ _) ?_
     refine sepConj_mono (pure_sepConj_intro_left
       ⟨by decide, by decide, by decide, by decide,
-        by show mallocPhysCost 22 ≤ pa1; omega,
-        by show mallocSlotsCost 22 ≤ sa1; omega⟩ Entails.rfl)
+        mri2_c_le_of_add3_sub2 hPaIn hpa1,
+        mri2_c_le_of_add3_sub2 hSaIn hsa1⟩ Entails.rfl)
       (AtomSep.sepForall_intro fun bufPtr => AtomSep.sepImp_intro ?_)
     dsimp only [runWpOps]
     refine Entails.trans (by sep_perm :
@@ -1317,7 +1334,7 @@ theorem run_b52_to_b60_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
             apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi, show i < 64 by omega])
           (Entails.trans (by sep_perm)
             (hErr (Or.inl hidRead) (pa1 - mallocPhysCost 22) (sa1 - mallocSlotsCost 22)
-              (by omega) (by omega))))
+              (mri2_fl_of_sub2 hPaFl hpa1) (mri2_fl_of_sub2 hSaFl hsa1))))
     -- Branch on `pathCap != 0` (`B55` deallocs `pathPtr`, `B73` skips directly to `B56`).
     have hpath64 : pathCap < 2 ^ 64 := Nat.lt_trans hpath63 (by decide)
     by_cases hp0 : pathCap = 0
@@ -1524,7 +1541,7 @@ theorem run_b52_to_b60_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
               (ptsToUninit callPtr 56 ∗ openatCap ∗ fsTreeOwn dqFs tree ∗ F)
               hpl_d hctx_d hrt hm hAbBnd hsret (by omega) hlLe hl63 hlNe hb63
               (sroa_of_detached6_b99 w0 w1 w2 w3 w4 w5)
-              (Entails.trans (by sep_perm) (hErr (Or.inr ⟨idBs, err, hidRead, hdec⟩) pa1 sa1 (by omega) (by omega))))
+              (Entails.trans (by sep_perm) (hErr (Or.inr ⟨idBs, err, hidRead, hdec⟩) pa1 sa1 (mri2_fl_le_of_sub2 hPaFl hpa1) (mri2_fl_le_of_sub2 hSaFl hsa1))))
         · have hNe : (BitVec.ofNat 64 idCap == 0#64) = false := by
             refine beq_false_of_ne ?_; intro h
             have hNat := congrArg BitVec.toNat h
@@ -1604,7 +1621,7 @@ theorem run_b52_to_b60_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
               (ptsToUninit callPtr 56 ∗ openatCap ∗ fsTreeOwn dqFs tree ∗ F)
               hpl_d hctx_d hrt hm hAbBnd hsret (by omega) hlLe hl63 hlNe hb63
               (sroa_of_detached6_b99 w0 w1 w2 w3 w4 w5)
-              (Entails.trans (by sep_perm) (hErr (Or.inr ⟨idBs, err, hidRead, hdec⟩) pa1 sa1 (by omega) (by omega))))
+              (Entails.trans (by sep_perm) (hErr (Or.inr ⟨idBs, err, hidRead, hdec⟩) pa1 sa1 (mri2_fl_le_of_sub2 hPaFl hpa1) (mri2_fl_le_of_sub2 hSaFl hsa1))))
       | ok ik =>
         refine Entails.trans (by sep_perm :
           _ ⊢ ResultNeg2Own m.Block 32 IdentityKeyAt (ab 0 + 1232#64) .full (.ok ik) ∗ _) ?_
@@ -1681,7 +1698,7 @@ theorem run_b52_to_b60_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
           simp only [show (BitVec.ofNat 64 0 == 0#64) = true by decide, ↓reduceIte]
           rw [rawHeapBuf_zero]
           exact Entails.trans (by dsimp only [Val.encodeLE]; sep_perm)
-            (hB60 idBs ik bCap bPtr pa1 sa1 hidRead hdec hbLe hb63 hbNe hbBnd (by omega) (by omega))
+            (hB60 idBs ik bCap bPtr pa1 sa1 hidRead hdec hbLe hb63 hbNe hbBnd (mri2_sub_add_of_sub_sub hpa1) (mri2_sub_add_of_sub_sub hsa1))
         · have hNe : (BitVec.ofNat 64 idCap == 0#64) = false := by
             refine beq_false_of_ne ?_; intro h
             have hNat := congrArg BitVec.toNat h
@@ -1695,7 +1712,7 @@ theorem run_b52_to_b60_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
           refine run_call_dealloc m idPtr idCap pa1 sa1 _ hpl_d hrt hm (by omega) hidPtrNe rfl ?_
           dsimp only [runWpOps, wpOps]; prog_term
           exact Entails.trans (by dsimp only [Val.encodeLE]; sep_perm)
-            (hB60 idBs ik bCap bPtr pa1 sa1 hidRead hdec hbLe hb63 hbNe hbBnd (by omega) (by omega))
+            (hB60 idBs ik bCap bPtr pa1 sa1 hidRead hdec hbLe hb63 hbNe hbBnd (mri2_sub_add_of_sub_sub hpa1) (mri2_sub_add_of_sub_sub hsa1))
     -- Finish `B54` branch on `pathCap == 0` into `hB56Ok`.
     have hpath64 : pathCap < 2 ^ 64 := Nat.lt_trans hpath63 (by decide)
     by_cases hp0 : pathCap = 0
@@ -2103,7 +2120,7 @@ theorem run_b60_to_b97_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
         ptsTo (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_13Atom.id) .discarded regIdFileBytes ∗
         m.Heap pa1 sa1) ∗ _) ?_
   refine sepConj_mono (pure_sepConj_intro_left
-    ⟨rfl, rfl, rfl, rfl, rfl, h1232Bnd, by omega, h13Bnd, hDirLen, by omega, by omega⟩ Entails.rfl)
+    ⟨rfl, rfl, rfl, rfl, rfl, h1232Bnd, Nat.le_trans (Nat.add_le_add_left hbLe _) hbBnd, h13Bnd, hDirLen, mri2_a_le_add3 hPa22, mri2_a_le_add3 hSa22⟩ Entails.rfl)
     (AtomSep.sepImp_intro ?_)
   dsimp only [runWpOps]
   refine Entails.trans (by sep_perm :
@@ -2137,7 +2154,7 @@ theorem run_b60_to_b97_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     _ ⊢ (ptsToUninit (ab 0 + 5968#64) 24 ∗ openatCap ∗ fsTreeOwn dqFs tree ∗
         ptsTo pathPtr .full (pathBytes bundleDir regIdFileBytes) ∗ m.Heap paP saP) ∗ _) ?_
   refine sepConj_mono (pure_sepConj_intro_left
-    ⟨rfl, rfl, rfl, h5968Nz, h5968Al, h5968Bnd, hpathSlBnd, hbv.2.1, by omega, by omega⟩ Entails.rfl)
+    ⟨rfl, rfl, rfl, h5968Nz, h5968Al, h5968Bnd, hpathSlBnd, hbv.2.1, mri2_b_le_sub_add3 hPa22, mri2_b_le_sub_add3 hSa22⟩ Entails.rfl)
     (AtomSep.sepImp_intro ?_)
   dsimp only [runWpOps]
   refine pull_fourth_r ?_
@@ -2241,8 +2258,8 @@ theorem run_b60_to_b97_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     refine Entails.trans (by sep_perm : _ ⊢ m.Heap pa2 sa2 ∗ _) ?_
     refine sepConj_mono (pure_sepConj_intro_left
       ⟨by decide, by decide, by decide, by decide,
-        by show mallocPhysCost 22 ≤ pa2; omega,
-        by show mallocSlotsCost 22 ≤ sa2; omega⟩ Entails.rfl)
+        mri2_c_le_of_add3_sub2 hPa22 hpa2,
+        mri2_c_le_of_add3_sub2 hSa22 hsa2⟩ Entails.rfl)
       (AtomSep.sepForall_intro fun bufPtr => AtomSep.sepImp_intro ?_)
     dsimp only [runWpOps]
     refine Entails.trans (by sep_perm :
@@ -2357,7 +2374,7 @@ theorem run_b60_to_b97_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
             apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi, show i < 64 by omega])
           (Entails.trans (by sep_perm)
             (hErr (Or.inl hregRead) (pa2 - mallocPhysCost 22) (sa2 - mallocSlotsCost 22)
-              (by omega) (by omega))))
+              (mri2_fl_of_sub2 hPaFl22 hpa2) (mri2_fl_of_sub2 hSaFl22 hsa2))))
     -- Enter `B93`: load `pathCap` from `ab 0 + 1232`, branch on `pathCap == 0` (`B94` frees `pathPtr`).
     prog_enter
     v5_ipm_do (repeat (first | prog_pure | prog_load))
@@ -2509,7 +2526,7 @@ theorem run_b60_to_b97_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
               ptsToU64 (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_67Atom.id + 6#64) .discarded 0x656c69662064656d#64) ∗ _) ?_
         refine Entails.trans (AtomSep.sepConj_elim_right _ _) ?_
         exact Entails.trans (by sep_perm)
-          (hB97 regBs regId rCap rPtr pa2 sa2 hregRead hru h4 hrLe hr63 hrNe hrBnd (by omega) (by omega))
+          (hB97 regBs regId rCap rPtr pa2 sa2 hregRead hru h4 hrLe hr63 hrNe hrBnd (mri2_sub_add_of_sub_sub hpa2) (mri2_sub_add_of_sub_sub hsa2))
       · have hru : readU32LE regBs = none := by
           rcases regBs with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, _ | _⟩⟩⟩⟩ <;> simp [readU32LE] at h4 ⊢
         have hEq4 : (BitVec.ofNat 64 regBs.length - 4#64 == 0#64) = false := by
@@ -2522,10 +2539,10 @@ theorem run_b60_to_b97_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
           (run_b109_short_reg_ok m sretPtr storesPtr rPtr lPtr bPtr rCap lCap bCap pa2 sa2 qTail
             rName bundleDir lName regBs rDev ik st (openatCap ∗ fsTreeOwn dqFs tree ∗ F)
             hpl hctx hrt hm hAbBnd hsret hStack hrLe hr63 hrNe hlLe hl63 hlNe hbLe hb63 hbNe
-            (by omega) (by omega)
+            (mri2_c_le_of_add3_sub2 hPa14 hpa2) (mri2_c_le_of_add3_sub2 hSa14 hsa2)
             (Entails.trans (by sep_perm)
               (hErr (Or.inr ⟨regBs, hregRead, hru⟩) (pa2 - mallocPhysCost 14) (sa2 - mallocSlotsCost 14)
-                (by omega) (by omega))))
+                (mri2_fl_of_sub2 hPaFl14 hpa2) (mri2_fl_of_sub2 hSaFl14 hsa2))))
     -- Enter `B93` for `some regBs`: load `pathCap`, dealloc `pathPtr` if `pathCap ≠ 0`, jump to `hB95Ok`.
     prog_enter
     v5_ipm_do (repeat (first | prog_pure | prog_load))

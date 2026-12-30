@@ -39,6 +39,7 @@ def pureState (dit : Bool) : State :=
     fpsr := 0#32
     dit := dit
     exclFails := []
+    cpu := CpuProfile.neoverseV2
     status := .Running
     os := {} }
 

@@ -10,13 +10,13 @@ limitations under the License.
 module
 
 public import ProofLib.X86.ABI.Contract
-public import ProofLib.X86.Lowering.Cert
 public import VerifiedLibraries.MallocngX86.Proofs.Spec
 public import VerifiedLibraries.MallocngX86.Proofs.GetMeta
-public import VerifiedLibraries.MallocngX86.Proofs.PosixMemalign
 
+import ProofLib.X86.Lowering.Cert
 import ProofLib.X86.Program.Tiers
 import ProofLib.X86.Sep.Tactics
+import VerifiedLibraries.MallocngX86.Proofs.PosixMemalign
 import VerifiedLibraries.MallocngX86.Proofs.Leaves
 import VerifiedLibraries.MallocngX86.Generated.X86.AllzeropCert
 
@@ -267,9 +267,27 @@ private theorem wpOps_load_u16_w16 {envCtx : ProofLib.X86.V4.X86EnvCtx}
     List.take_of_length_le (by simp [AsmCore.leBytes16]), ProofLib.V4.Tactics.val_decodeLE_w16]
   exact hCont
 
+private theorem az_sizeClassUnits_le_8191 : ∀ k : Fin 48, Pure.sizeClassUnits k.val ≤ 8191 := by
+  decide
+
+private theorem az_sc_addr_add (a : BitVec 64) (sc : Nat) (h : sc < 48) :
+    a + BitVec.zeroExtend 64 (BitVec.ofNat 32 sc) <<< 1 = a + BitVec.ofNat 64 (2 * sc) := by
+  bv_omega
+
+private theorem az_trunc32_zext64_ofNat16 (n : Nat) (h : n < 2 ^ 16) :
+    BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.ofNat 16 n)) = BitVec.ofNat 32 n := by
+  bv_omega
+
+private theorem az_trunc32_zext64_ofNat32_add1 (n : Nat) (_h : n < 32) :
+    BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.ofNat 32 n)) + 1#32 = BitVec.ofNat 32 (n + 1) := by
+  bv_omega
+
+private theorem az_trunc32_zext64_ofNat32 (n : Nat) :
+    BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.ofNat 32 n)) = BitVec.ofNat 32 n := by
+  bv_omega
+
 /-! ## 3. Clean Symbolic Body Stepping (`allzerop_body_wp`) -/
 
-set_option maxRecDepth 2000 in
 /-- Shared block 27 (`allzerop(g)` epilogue after `get_meta` succeeds):
     checks `sc > 47` (returns 1) or `lastIdx == 0 && maplen > 0 && maplen - 16 < stride`. -/
 private theorem allzerop_blk27_wp
@@ -317,7 +335,7 @@ private theorem allzerop_blk27_wp
   · have hNotGt47 : (47#8).ult (BitVec.ofNat 8 sc) = false := by
       simp [BitVec.ult, BitVec.toNat_ofNat]; omega
     simp only [hNotGt47, Bool.false_eq_true, ↓reduceIte]
-    prog_enter
+    prog_steps_block 1
     repeat prog_pure
     have hSym2Sc : env.symAddr 2 = scAddr := hEnvSymSc 2 (by decide)
     -- Duplicate `ctx` and extract `size_classes[sc]` (`u16`)
@@ -330,7 +348,8 @@ private theorem allzerop_blk27_wp
         Option.getD_some, Val.as64, W.bits, progArch, midArch, x86V4Arch, x86V4ArchWith,
         ProofLib.X86.Program.X86EnvCtx.toV4, L2.Fact.resolveAlias, L2.Fact.resolveAliasAux,
         List.length_nil, ↓reduceDIte, hSym2Sc]
-      have hTr : BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.ofNat 32 sc)) = BitVec.ofNat 32 sc := by bv_omega
+      have hTr : BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.ofNat 32 sc)) = BitVec.ofNat 32 sc :=
+        az_trunc32_zext64_ofNat32 sc
       have hScAnd : BitVec.ofNat 32 sc &&& 63#32 = BitVec.ofNat 32 sc := by
         apply BitVec.eq_of_toNat_eq
         simp only [BitVec.toNat_and, BitVec.toNat_ofNat]
@@ -780,14 +799,13 @@ private theorem allzerop_body_wp
         simp only [BitVec.toNat_and, BitVec.toNat_ofNat]
         have h63 : 63 % 2 ^ 32 = 63 := by decide
         rw [h63, Nat.and_two_pow_sub_one_eq_mod _ 6]; omega
-      rw [hSym2Sc, hScAnd]; bv_omega
+      rw [hSym2Sc, hScAnd]; exact az_sc_addr_add scAddr sc hSc48
     prog_steps
     have hBounds := hScBounds hSc48
-    have hUnitsLe : Pure.sizeClassUnits sc ≤ 8191 :=
-      (by decide : ∀ k < 48, Pure.sizeClassUnits k ≤ 8191) sc hSc48
+    have hUnitsLe : Pure.sizeClassUnits sc ≤ 8191 := az_sizeClassUnits_le_8191 ⟨sc, hSc48⟩
     have hTrOff : BitVec.truncate W.w32.bits (BitVec.zeroExtend 64 (BitVec.ofNat 16 totalOff))
-        = BitVec.ofNat 32 totalOff := by
-      dsimp only [W.bits]; bv_omega
+        = BitVec.ofNat 32 totalOff :=
+      az_trunc32_zext64_ofNat16 totalOff (by omega)
     have hOffGe : evalCmpPred (L2.cmpPredInvert CmpPred.slt) W.w32
         (BitVec.truncate W.w32.bits (BitVec.zeroExtend 64 (BitVec.ofNat 16 totalOff)))
         (BitVec.ofNat 32 idx * BitVec.zeroExtend W.w32.bits (BitVec.ofNat 16 (Pure.sizeClassUnits sc))) = true := by
@@ -812,8 +830,10 @@ private theorem allzerop_body_wp
         ((BitVec.truncate W.w32.bits (BitVec.zeroExtend 64 (BitVec.ofNat 32 idx)) + 1#32) *
           BitVec.truncate W.w32.bits (BitVec.zeroExtend W.w64.bits (BitVec.ofNat 16 (Pure.sizeClassUnits sc)))) = true := by
       rw [hTrOff]; dsimp only [W.bits]
-      have hIdx1 : BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.ofNat 32 idx)) + 1#32 = BitVec.ofNat 32 (idx + 1) := by bv_omega
-      have hU : BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.ofNat 16 (Pure.sizeClassUnits sc))) = BitVec.ofNat 32 (Pure.sizeClassUnits sc) := by bv_omega
+      have hIdx1 : BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.ofNat 32 idx)) + 1#32 = BitVec.ofNat 32 (idx + 1) :=
+        az_trunc32_zext64_ofNat32_add1 idx (by omega)
+      have hU : BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.ofNat 16 (Pure.sizeClassUnits sc))) = BitVec.ofNat 32 (Pure.sizeClassUnits sc) :=
+        az_trunc32_zext64_ofNat16 (Pure.sizeClassUnits sc) (by omega)
       rw [hIdx1, hU]
       have hMul : BitVec.ofNat 32 (idx + 1) * BitVec.ofNat 32 (Pure.sizeClassUnits sc)
           = BitVec.ofNat 32 ((idx + 1) * Pure.sizeClassUnits sc) := by

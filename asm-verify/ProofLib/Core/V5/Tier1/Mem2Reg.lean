@@ -634,7 +634,7 @@ inductive StepOutcome where
               .isaRaw id (envGetList env args) fun outs =>
                 evalPromotedOps symAddr ab tls rest (outs.reverse ++ env) regs k
           | .loadAtm _ _ _ | .storeAtm _ _ _ _ | .rmwAtm _ _ _ _ _
-          | .casAtm _ _ _ _ _ _ | .storeExcl _ _ _ _ =>
+          | .casAtm _ _ _ _ _ _ | .loadExcl _ _ _ | .storeExcl _ _ _ _ =>
               .unreachable
 
 /-- Execute a `Term` in `FuncM`, producing a `StepOutcome` (or `.tailCall`/`.unreachable`). -/
@@ -1210,7 +1210,8 @@ theorem evalPromotedOps_sound {α : Type}
       | isaRaw id args =>
           exact wpOp_isaRaw_of_funcM A envCtx cfg ab onExit _ id args env post tailPost _ _ fun outs =>
             ih [] (outs.reverse ++ env) regs (absEnvMatches_nil ab _) hWf hK
-      | loadAtm _ _ _ | storeAtm _ _ _ _ | rmwAtm _ _ _ _ _ | casAtm _ _ _ _ _ _ | storeExcl _ _ _ _ =>
+      | loadAtm _ _ _ | storeAtm _ _ _ _ | rmwAtm _ _ _ _ _ | casAtm _ _ _ _ _ _
+      | loadExcl _ _ _ | storeExcl _ _ _ _ =>
           simp only [evalPromotedOps]; rw [L.sepConj_comm]; exact L.pure_sepConj_elim_left False.elim
 
 /-- One-block simulation theorem: `planFieldsRes` + `wpFuncM (evalPromotedBlockStep ...)` entails

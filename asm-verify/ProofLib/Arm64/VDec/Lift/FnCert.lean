@@ -3386,12 +3386,13 @@ private theorem bv5_beq_31_false_iff (r : BitVec 5) :
       | .vreg _ | .stackArg _ => none
 
 private theorem initSymLocsRaw_eq (spOff : Int) (vreg : RegTree (Option Nat))
-    (flags : Option Nat) (nextId : Nat) (revOps : List Op) (dSaved : BitVec 8) :
+    (flags : Option Nat) (nextId : Nat) (revOps : List Op) (dSaved : BitVec 8)
+    (exclMon : Option (Nat × MemWidth)) :
     ∀ (xs : List (Loc × SymVal)) (gpr : RegTree (Option SymVal)) (slots : List (Option SymVal)),
       (match initSymLocsRaw xs gpr slots with
-       | some (g', s') => some ({ spOff, gpr := g', vreg, slots := s', flags, nextId, revOps, dSaved } : FnLiftState)
+       | some (g', s') => some ({ spOff, gpr := g', vreg, slots := s', flags, nextId, revOps, dSaved, exclMon } : FnLiftState)
        | none => none) =
-      initFnSymLocs xs { spOff, gpr, vreg, slots, flags, nextId, revOps, dSaved }
+      initFnSymLocs xs { spOff, gpr, vreg, slots, flags, nextId, revOps, dSaved, exclMon }
   | [], _, _ => rfl
   | (loc, sv) :: rest, gpr, slots => by
       cases loc with
@@ -3406,7 +3407,7 @@ private theorem initSymLocsRaw_eq (spOff : Int) (vreg : RegTree (Option Nat))
                 | some _ => rfl
                 | none =>
                     simp only [Option.isNone_none, ↓reduceIte]
-                    exact initSymLocsRaw_eq spOff vreg flags nextId revOps dSaved rest gpr (slots.set id (some (.savedCallee c)))
+                    exact initSymLocsRaw_eq spOff vreg flags nextId revOps dSaved exclMon rest gpr (slots.set id (some (.savedCallee c)))
               · simp [hlt]
           | ssa _ _ | codeTarget _ _ _ => simp [SymVal.isSymbolic]
           | savedD _ | entrySp _ | symPage _ _ _ | gotPage _ _ | codeAnchor _ =>
@@ -3417,7 +3418,7 @@ private theorem initSymLocsRaw_eq (spOff : Int) (vreg : RegTree (Option Nat))
                 | some _ => rfl
                 | none =>
                     simp only [Option.isNone_none, ↓reduceIte]
-                    exact initSymLocsRaw_eq spOff vreg flags nextId revOps dSaved rest gpr (slots.set id (some _))
+                    exact initSymLocsRaw_eq spOff vreg flags nextId revOps dSaved exclMon rest gpr (slots.set id (some _))
               · simp [hlt]
       | gpr r =>
           have hto : r.toFin.val = r.toNat := rfl
@@ -3436,7 +3437,7 @@ private theorem initSymLocsRaw_eq (spOff : Int) (vreg : RegTree (Option Nat))
                   cases gpr.get r.toNat with
                   | some _ => rfl
                   | none =>
-                      exact initSymLocsRaw_eq spOff vreg flags nextId revOps dSaved rest (gpr.set (some _) r.toNat) slots
+                      exact initSymLocsRaw_eq spOff vreg flags nextId revOps dSaved exclMon rest (gpr.set (some _) r.toNat) slots
       | vreg vr =>
           simp only [initSymLocsRaw, initFnSymLocs, FnLiftState.getLoc, FnLiftState.setLoc]
           cases sv with
@@ -3502,15 +3503,15 @@ private theorem initSymLocsRaw_eq (spOff : Int) (vreg : RegTree (Option Nat))
           | .i32 | .v128 | .flags => none
 
 private theorem initSsaAndStackRaw_eq (spOff : Int) (flags : Option Nat) (nextId : Nat)
-    (revOps : List Op) (dSaved : BitVec 8) :
+    (revOps : List Op) (dSaved : BitVec 8) (exclMon : Option (Nat × MemWidth)) :
     ∀ (id : Nat) (xs : List (Loc × Ty))
       (gpr : RegTree (Option SymVal)) (vreg : RegTree (Option Nat))
       (slots : List (Option SymVal)) (sa : List (Option Nat)),
       (match initSsaAndStackRaw id xs gpr vreg slots sa with
        | some (g', v', s', sa', tys, n) =>
-           some (({ spOff, gpr := g', vreg := v', slots := s', flags, nextId, revOps, dSaved } : FnLiftState), sa', tys, n)
+           some (({ spOff, gpr := g', vreg := v', slots := s', flags, nextId, revOps, dSaved, exclMon } : FnLiftState), sa', tys, n)
        | none => none) =
-      match blockStackArgsAux xs id sa, initFnSsaLocs id xs { spOff, gpr, vreg, slots, flags, nextId, revOps, dSaved } with
+      match blockStackArgsAux xs id sa, initFnSsaLocs id xs { spOff, gpr, vreg, slots, flags, nextId, revOps, dSaved, exclMon } with
       | some sa', some st' => some (st', sa', xs.map Prod.snd, id + xs.length)
       | _, _ => none
   | id, [], gpr, vreg, slots, sa => by simp [initSsaAndStackRaw, blockStackArgsAux, initFnSsaLocs]
@@ -3526,7 +3527,7 @@ private theorem initSsaAndStackRaw_eq (spOff : Int) (flags : Option Nat) (nextId
                 | some _ => rfl
                 | none =>
                     simp only [Option.isNone_none, ↓reduceIte]
-                    have ih := initSsaAndStackRaw_eq spOff flags nextId revOps dSaved (id + 1) rest gpr vreg slots (sa.set idx (some id))
+                    have ih := initSsaAndStackRaw_eq spOff flags nextId revOps dSaved exclMon (id + 1) rest gpr vreg slots (sa.set idx (some id))
                     cases hr : initSsaAndStackRaw (id + 1) rest gpr vreg slots (sa.set idx (some id)) with
                     | none =>
                         rw [hr] at ih; dsimp only [] at ih
@@ -3559,7 +3560,7 @@ private theorem initSsaAndStackRaw_eq (spOff : Int) (flags : Option Nat) (nextId
                   | some _ => cases blockStackArgsAux rest (id + 1) sa <;> rfl
                   | none =>
                       generalize hgv : (gpr.set _ r.toNat) = g1
-                      have ih := initSsaAndStackRaw_eq spOff flags nextId revOps dSaved (id + 1) rest g1 vreg slots sa
+                      have ih := initSsaAndStackRaw_eq spOff flags nextId revOps dSaved exclMon (id + 1) rest g1 vreg slots sa
                       cases hr : initSsaAndStackRaw (id + 1) rest g1 vreg slots sa with
                       | none =>
                           cases hb : blockStackArgsAux rest (id + 1) sa <;>
@@ -3584,7 +3585,7 @@ private theorem initSsaAndStackRaw_eq (spOff : Int) (flags : Option Nat) (nextId
                 | none =>
                     simp only [Option.isNone_none, ↓reduceIte]
                     generalize hsv : (slots.set sid _) = s1
-                    have ih := initSsaAndStackRaw_eq spOff flags nextId revOps dSaved (id + 1) rest gpr vreg s1 sa
+                    have ih := initSsaAndStackRaw_eq spOff flags nextId revOps dSaved exclMon (id + 1) rest gpr vreg s1 sa
                     cases hr : initSsaAndStackRaw (id + 1) rest gpr vreg s1 sa with
                     | none =>
                         cases hb : blockStackArgsAux rest (id + 1) sa <;>
@@ -3610,7 +3611,7 @@ private theorem initSsaAndStackRaw_eq (spOff : Int) (flags : Option Nat) (nextId
                 cases vreg.get vr.toNat <;> simp
               rcases hv with h | ⟨x, h⟩
               · simp only [h, Option.map_none, Option.isNone_none, Bool.and_true, ↓reduceIte]
-                have ih := initSsaAndStackRaw_eq spOff flags nextId revOps dSaved (id + 1) rest gpr (vreg.set (some id) vr.toNat) slots sa
+                have ih := initSsaAndStackRaw_eq spOff flags nextId revOps dSaved exclMon (id + 1) rest gpr (vreg.set (some id) vr.toNat) slots sa
                 cases hr : initSsaAndStackRaw (id + 1) rest gpr (vreg.set (some id) vr.toNat) slots sa with
                 | none =>
                     rw [hr] at ih; dsimp only [] at ih
@@ -3676,21 +3677,26 @@ private theorem checkSpOffFast_eq (frameSize : Nat) (spOff : Int) :
   match checkSpOffFast lay.frameSize bin.spOff with
   | false => none
   | true =>
-      match initSymLocsRaw bin.symLocs (RegTree.mk32 none) (List.replicate lay.numSlots none) with
-      | none => none
-      | some (g1, s1) =>
-          match initSsaAndStackRaw 0 bin.ssaLocs g1 (RegTree.mk32 none) s1 (List.replicate lay.numStackArgs none) with
+      match (match bin.exclMon with | none => true | some (idx, _) => decide (idx < bin.ssaLocs.length)) with
+      | false => none
+      | true =>
+          match initSymLocsRaw bin.symLocs (RegTree.mk32 none) (List.replicate lay.numSlots none) with
           | none => none
-          | some (g2, v2, s2, sa, regTys, n) =>
-              match bin.hasFlags with
-              | true =>
-                  some ({ spOff := bin.spOff, gpr := g2, vreg := v2, slots := s2,
-                          flags := some n, nextId := n + 1, revOps := [], dSaved := bin.dSaved },
-                        sa, regTys ++ [.flags])
-              | false =>
-                  some ({ spOff := bin.spOff, gpr := g2, vreg := v2, slots := s2,
-                          flags := none, nextId := n, revOps := [], dSaved := bin.dSaved },
-                        sa, regTys)
+          | some (g1, s1) =>
+              match initSsaAndStackRaw 0 bin.ssaLocs g1 (RegTree.mk32 none) s1 (List.replicate lay.numStackArgs none) with
+              | none => none
+              | some (g2, v2, s2, sa, regTys, n) =>
+                  match bin.hasFlags with
+                  | true =>
+                      some ({ spOff := bin.spOff, gpr := g2, vreg := v2, slots := s2,
+                              flags := some n, nextId := n + 1, revOps := [], dSaved := bin.dSaved,
+                              exclMon := bin.exclMon },
+                            sa, regTys ++ [.flags])
+                  | false =>
+                      some ({ spOff := bin.spOff, gpr := g2, vreg := v2, slots := s2,
+                              flags := none, nextId := n, revOps := [], dSaved := bin.dSaved,
+                              exclMon := bin.exclMon },
+                            sa, regTys)
 
 private theorem initFnBlockStateFast_eq (lay : FrameLayout) (bin : FnBlockInHint) :
     initFnBlockStateFast lay bin =
@@ -3703,7 +3709,60 @@ private theorem initFnBlockStateFast_eq (lay : FrameLayout) (bin : FnBlockInHint
   | false => rfl
   | true =>
       simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-      have hsymEq := initSymLocsRaw_eq bin.spOff (RegTree.mk32 none) none 0 [] bin.dSaved
+      suffices hmain :
+          (match bin.exclMon with | none => true | some (idx, _) => decide (idx < bin.ssaLocs.length)) = true →
+          (match initSymLocsRaw bin.symLocs (RegTree.mk32 none) (List.replicate lay.numSlots none) with
+          | none => none
+          | some (g1, s1) =>
+              match initSsaAndStackRaw 0 bin.ssaLocs g1 (RegTree.mk32 none) s1 (List.replicate lay.numStackArgs none) with
+              | none => none
+              | some (g2, v2, s2, sa, regTys, n) =>
+                  match bin.hasFlags with
+                  | true =>
+                      some ({ spOff := bin.spOff, gpr := g2, vreg := v2, slots := s2,
+                              flags := some n, nextId := n + 1, revOps := [], dSaved := bin.dSaved,
+                              exclMon := bin.exclMon },
+                            sa, regTys ++ [Ty.flags])
+                  | false =>
+                      some ({ spOff := bin.spOff, gpr := g2, vreg := v2, slots := s2,
+                              flags := none, nextId := n, revOps := [], dSaved := bin.dSaved,
+                              exclMon := bin.exclMon },
+                            sa, regTys)) =
+          (Option.bind (blockStackArgsAux bin.ssaLocs 0 (List.replicate lay.numStackArgs none)) fun _ =>
+            Option.bind
+              (Option.bind (initFnSymLocs bin.symLocs {
+                  spOff := bin.spOff, gpr := RegTree.mk32 none, vreg := RegTree.mk32 none,
+                  slots := List.replicate lay.numSlots none, flags := none, nextId := 0,
+                  revOps := [], dSaved := bin.dSaved, exclMon := bin.exclMon }) fun st1 =>
+                Option.bind (initFnSsaLocs 0 bin.ssaLocs st1) fun st2 =>
+                  if bin.hasFlags = true then
+                    some ({ st2 with flags := some bin.ssaLocs.length, nextId := bin.ssaLocs.length + 1 },
+                          bin.ssaLocs.map Prod.snd ++ [Ty.flags])
+                  else
+                    some ({ st2 with nextId := bin.ssaLocs.length }, bin.ssaLocs.map Prod.snd))
+              fun (st0, paramTys) =>
+                Option.bind (blockStackArgsAux bin.ssaLocs 0 (List.replicate lay.numStackArgs none)) fun stackArgs =>
+                  some (st0, stackArgs, paramTys)) by
+        cases hbm : bin.exclMon with
+        | none =>
+            have hm := hmain (by simp [hbm])
+            dsimp only [Option.bind] at hm ⊢
+            cases hb : blockStackArgsAux bin.ssaLocs 0 (List.replicate lay.numStackArgs none) <;>
+              simpa [hbm, hb] using hm
+        | some p =>
+            rcases p with ⟨idx, w⟩
+            cases hidx : decide (idx < bin.ssaLocs.length) with
+            | false =>
+                cases blockStackArgsAux bin.ssaLocs 0 (List.replicate lay.numStackArgs none) <;>
+                  simp [hidx]
+            | true =>
+                have hm := hmain (by simp [hbm, hidx])
+                dsimp only [Option.bind] at hm ⊢
+                cases hb : blockStackArgsAux bin.ssaLocs 0 (List.replicate lay.numStackArgs none) <;>
+                  simpa [hbm, hidx, hb] using hm
+      intro _
+      dsimp only [Option.bind]
+      have hsymEq := initSymLocsRaw_eq bin.spOff (RegTree.mk32 none) none 0 [] bin.dSaved bin.exclMon
         bin.symLocs (RegTree.mk32 none) (List.replicate lay.numSlots none)
       rw [← hsymEq]
       cases initSymLocsRaw bin.symLocs (RegTree.mk32 none) (List.replicate lay.numSlots none) with
@@ -3711,7 +3770,7 @@ private theorem initFnBlockStateFast_eq (lay : FrameLayout) (bin : FnBlockInHint
       | some gs =>
           rcases gs with ⟨g1, s1⟩
           dsimp only []
-          have hssaEq := initSsaAndStackRaw_eq bin.spOff none 0 [] bin.dSaved 0 bin.ssaLocs
+          have hssaEq := initSsaAndStackRaw_eq bin.spOff none 0 [] bin.dSaved bin.exclMon 0 bin.ssaLocs
             g1 (RegTree.mk32 none) s1 (List.replicate lay.numStackArgs none)
           cases hr : initSsaAndStackRaw 0 bin.ssaLocs g1 (RegTree.mk32 none) s1 (List.replicate lay.numStackArgs none) with
           | none =>
@@ -4151,12 +4210,22 @@ private theorem mapToDeBruijnSnoc_eq (nextId fId : Nat) : ∀ xs : List Nat,
                   match liftReadLocListFast hints.layout st bin.ssaLocs stackArgs with
                   | none => none
                   | some (ssaIds, st1) =>
-                      match bin.hasFlags with
+                      let exclOk : Bool :=
+                        match bin.exclMon with
+                        | none => true
+                        | some (dstIdx, w) =>
+                            match st.exclMon with
+                            | some (srcAddrId, w') => (w == w') && (ssaIds[dstIdx]? == some srcAddrId)
+                            | none => false
+                      match exclOk with
+                      | false => none
                       | true =>
-                          match st1.flags with
-                          | none => none
-                          | some fId => some (mapToDeBruijnSnoc st1.nextId fId ssaIds, st1)
-                      | false => some (mapToDeBruijn st1.nextId ssaIds, st1)
+                          match bin.hasFlags with
+                          | true =>
+                              match st1.flags with
+                              | none => none
+                              | some fId => some (mapToDeBruijnSnoc st1.nextId fId ssaIds, st1)
+                          | false => some (mapToDeBruijn st1.nextId ssaIds, st1)
 
 private theorem dSaved_mask_eq (a b : BitVec 8) :
     Nat.beq (Nat.land a.toNat b.toNat) b.toNat = ((a &&& b) == b) := by
@@ -4189,13 +4258,35 @@ private theorem liftFnJumpArgsFast_eq (hints : FnHints) (st : FnLiftState) (bid 
             | some p =>
                 rcases p with ⟨ssaIds, st1⟩
                 dsimp only []
-                cases bin.hasFlags with
-                | false => simp only [mapToDeBruijn_eq]; rfl
-                | true =>
+                cases bin.exclMon with
+                | none =>
                     dsimp only []
-                    cases st1.flags with
-                    | none => rfl
-                    | some fId => simp only [mapToDeBruijnSnoc_eq]; rfl
+                    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+                    cases bin.hasFlags with
+                    | false => simp only [mapToDeBruijn_eq]; rfl
+                    | true =>
+                        dsimp only []
+                        cases st1.flags with
+                        | none => rfl
+                        | some fId => simp only [mapToDeBruijnSnoc_eq]; rfl
+                | some p =>
+                    rcases p with ⟨dstIdx, w⟩
+                    cases st.exclMon with
+                    | none => dsimp only []; rfl
+                    | some q =>
+                        rcases q with ⟨srcAddrId, w'⟩
+                        cases hchk : ((w == w') && (ssaIds[dstIdx]? == some srcAddrId)) with
+                        | false => dsimp only []; simp only [hchk]; rfl
+                        | true =>
+                            dsimp only []
+                            simp only [hchk, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+                            cases bin.hasFlags with
+                            | false => simp only [mapToDeBruijn_eq]; rfl
+                            | true =>
+                                dsimp only []
+                                cases st1.flags with
+                                | none => rfl
+                                | some fId => simp only [mapToDeBruijnSnoc_eq]; rfl
           · have hcf : checkSymLocs st bin.symLocs = false := Bool.eq_false_iff.mpr hc
             simp [hcf]
         · have hdf : ((st.dSaved &&& bin.dSaved) == bin.dSaved) = false := Bool.eq_false_iff.mpr hd

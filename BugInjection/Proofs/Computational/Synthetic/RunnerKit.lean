@@ -349,12 +349,12 @@ theorem fsView_entries_eq (fs1 fs2 : FsState)
 
 theorem fsView_with_tree_eq (fs1 fs2 : FsState)
     (t1 t2 : FsTree) (h : t1 = t2) :
-    fsView { fs1 with tree := t1 } = fsView { fs2 with tree := t2 } :=
+    fsView (fs1.setTree t1) = fsView (fs2.setTree t2) :=
   LibsignalBinary.Proofs.Cli.MainExecStartup1.fsView_eq_of_tree_eq h
 
 theorem fsView_with_entries_eq (fs1 fs2 : FsState)
     (t1 t2 : FsTree) (h : t1.entries = t2.entries) :
-    fsView { fs1 with tree := t1 } = fsView { fs2 with tree := t2 } :=
+    fsView (fs1.setTree t1) = fsView (fs2.setTree t2) :=
   LibsignalBinary.Proofs.Cli.MainExecStartup1.fsView_eq_of_entries_eq h
 
 /-- Build `cliExecPre` from a single parsed `(rName, rDev)` witness. -/
@@ -392,7 +392,7 @@ theorem cliExecEval_of_valid
       | .panic => .aborted
       | .err => .exited 1 [] (fsView fs0)
       | .ok (st', out) =>
-        .exited 0 out (fsView { fs0 with tree := commitStoresTree fs0.tree st' }) := by
+        .exited 0 out (fsView (fs0.setTree (commitStoresTree fs0.tree st'))) := by
   unfold cliExecEval; rw [hparse]
   simp only [hcap, hwin, hnover, and_self, ↓reduceIte]; rfl
 
@@ -1186,7 +1186,7 @@ theorem cli_mutant_exec_runsTo_raw {elf : ElfImage}
           (cmdEffInput cmd stdinBs) coins = .ok (st', out) := hre
       have ht : t = (out, commitStoresTree fs0.tree st', false) := by dsimp only [t]; rw [hre']
       have ho : oBug = .exited 0 out
-          (fsView { fs0 with tree := commitStoresTree fs0.tree st' }) := by
+          (fsView (fs0.setTree (commitStoresTree fs0.tree st'))) := by
         dsimp only [oBug]; unfold cliExecEval; rw [hparse_addr]
         simp only [hcap_coins, hwin_cmd, hnover_cmd, and_self, ↓reduceIte, hre']
       rw [ht]
@@ -1208,7 +1208,7 @@ theorem cli_mutant_exec_runsTo_raw {elf : ElfImage}
         rw [ho]
         exact congrArg (Outcome.exited 0 out)
           (LibsignalBinary.Proofs.Cli.MainExecStartup1.fsView_eq_fsViewOfEntries
-            { fs0 with tree := commitStoresTree fs0.tree st' }).symm
+            (fs0.setTree (commitStoresTree fs0.tree st'))).symm
 
 private theorem mkMainCalleeDeps_std {pl : LinkPlacement}
     {entryAddr phdrAddr tdataVaddr : BitVec 64} {phnum : Nat}

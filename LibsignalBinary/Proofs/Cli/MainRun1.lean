@@ -22,7 +22,7 @@ public import LibsignalBinary.Proofs.Cli.MainRun1a -- proof-setup: allow-public-
 import VerifiedLibraries.RustStd
 import LibsignalBinary.Specifications.LibsignalTripleRatchetRepr
 import LibsignalBinary.Proofs.Runtime.Defs
-import LibsignalBinary.Proofs.Runtime.Utf8Step
+import LibsignalBinary.Proofs.Runtime.Utf8Time
 import LibsignalBinary.Proofs.Runtime.AllocShims
 import LibsignalBinary.Proofs.Protocol.DefsLayout
 import LibsignalBinary.Proofs.Cli.ParseConcat2
@@ -32,6 +32,8 @@ import LibsignalBinary.Proofs.Cli.MainRunReloc
 import LibsignalBinary.Proofs.Cli.MainRunBundleLeaves
 import LibsignalBinary.Proofs.Cli.MainRun1b
 import LibsignalBinary.Proofs.Cli.MainRunEpilogue
+import LibsignalBinary.Proofs.Common.FastSep
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `libsignal_cli::run` Entry, `me.txt` Resolution, & `Call` Tag Dispatch (`Cli.MainRun1`)
@@ -47,6 +49,8 @@ set_option autoImplicit false
 public section
 
 namespace LibsignalBinary.Proofs.Cli.MainRun1
+open scoped LibsignalBinary.Proofs.Common.FastSep
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
@@ -66,7 +70,7 @@ open VerifiedLibraries.RustStd (rustNoAllocShimSpec rdlAllocSpec)
 open CryptoVerification.LibsignalTripleRatchetRepr (uuidTryParse)
 open LibsignalBinary.Proofs.Runtime.Defs (Utf8ErrorInfo utf8Validate fromUtf8Spec FromUtf8ResultOwn openatCap)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
-open LibsignalBinary.Proofs.Runtime.Utf8Step (from_utf8_sym_ok)
+open LibsignalBinary.Proofs.Runtime.Utf8Time (from_utf8_sym_ok)
 open LibsignalBinary.Proofs.Runtime.AllocShims (
   rust_no_alloc_shim_in_runtime_ctx rust_alloc_in_runtime_ctx
 )
@@ -248,45 +252,28 @@ private theorem uninit_join {p : BitVec 64} {m n : Nat} (hmn : m + n ≤ 2 ^ 64)
 private theorem bupd_reclaim_u8_err (p aPtr : BitVec 64) (len : Nat) (errInfo : Utf8ErrorInfo) :
     FromUtf8ResultOwn p aPtr len (some errInfo) ⊢
       |==> (ptsToU32 p .full 1#32 ∗ ptsToUninit (p + 4#64) 20) := by
-  have hcore : ∀ (idx : Nat) (b0 b1 : BitVec 8),
-      (ptsToU64 p .full 1#64 ∗ ptsToU64 (p + 8#64) .full (BitVec.ofNat 64 idx) ∗
-        ptsToU8 (p + 16#64) .full b0 ∗ ptsToU8 (p + 17#64) .full b1 ∗
-        ptsToUninit (p + 18#64) 6) ⊢
-      |==> (ptsToU32 p .full 1#32 ∗ ptsToUninit (p + 4#64) 20) := fun idx b0 b1 => by
-    rw [ptsToU64_eq_u32_pair p .full 1#64, sepConj_assoc]; dsimp only [ptsToU8]
-    simp only [
-      show (1#64 : BitVec 64).truncate 32 = 1#32 from rfl,
-      show (1#64 >>> 32 : BitVec 64).truncate 32 = 0#32 from rfl]
-    refine Entails.trans (sepConj_mono Entails.rfl
-      (sepConj_mono (bupd_forget_bytes (p + 4#64) (n := 4) _ (by decide))
-        (sepConj_mono (bupd_forget_bytes (p + 8#64) (n := 8) (leBytes64 (BitVec.ofNat 64 idx)) (by simp [leBytes64]))
-          (sepConj_mono (bupd_forget_bytes (p + 16#64) (n := 1) _ rfl)
-            (sepConj_mono (bupd_forget_bytes (p + 17#64) (n := 1) _ rfl) (bupd_intro _)))))) ?_
-    have h4 : (|==> ptsToUninit (p + 4#64) 4 ∗ |==> ptsToUninit (p + 8#64) 8 ∗
-        |==> ptsToUninit (p + 16#64) 1 ∗ |==> ptsToUninit (p + 17#64) 1 ∗
-        |==> ptsToUninit (p + 18#64) 6) ⊢ |==> ptsToUninit (p + 4#64) 20 := by
-      refine Entails.trans (sepConj_mono_right _
-        (Entails.trans (sepConj_mono_right _
-          (Entails.trans (sepConj_mono_right _ (bupd_merge _ _)) (bupd_merge _ _)))
-          (bupd_merge _ _)))
-        (Entails.trans (bupd_merge _ _) (bupd_mono ?_))
-      have hEq : ptsToUninit (p + 4#64) 20 =
-          ptsToUninit (p + 4#64) 4 ∗ ptsToUninit (p + 8#64) 8 ∗
-          ptsToUninit (p + 16#64) 1 ∗ ptsToUninit (p + 17#64) 1 ∗
-          ptsToUninit (p + 18#64) 6 := by
-        rw [ptsToUninit_add (addr := p + 4#64) (m := 4) (n := 16) (by decide),
-            ptsToUninit_add (addr := (p + 4#64) + 4#64) (m := 8) (n := 8) (by decide),
-            ptsToUninit_add (addr := ((p + 4#64) + 4#64) + 8#64) (m := 1) (n := 7) (by decide),
-            ptsToUninit_add (addr := (((p + 4#64) + 4#64) + 8#64) + 1#64) (m := 1) (n := 6) (by decide)]
-        simp only [BitVec.add_assoc, BitVec.reduceAdd]
-      exact Entails.of_eq hEq.symm
-    refine Entails.trans (sepConj_mono_right _ h4) ?_
-    exact Entails.trans (AtomSep.bupd_frame_l _ _) (bupd_mono Entails.rfl)
-  cases errInfo with
-  | mk validUpTo errorLen =>
-    cases errorLen with
-    | none => dsimp only [FromUtf8ResultOwn]; exact sepExists_elim fun junk17 => hcore validUpTo 0#8 junk17
-    | some el => dsimp only [FromUtf8ResultOwn]; exact hcore validUpTo 1#8 (BitVec.ofNat 8 el)
+  dsimp only [FromUtf8ResultOwn]
+  refine sepExists_elim fun idx => ?_
+  rw [ptsToU64_eq_u32_pair p .full 1#64, sepConj_assoc]
+  simp only [
+    show (1#64 : BitVec 64).truncate 32 = 1#32 from rfl,
+    show (1#64 >>> 32 : BitVec 64).truncate 32 = 0#32 from rfl]
+  refine Entails.trans (sepConj_mono Entails.rfl
+    (sepConj_mono (bupd_forget_bytes (p + 4#64) (n := 4) _ (by decide))
+      (sepConj_mono (bupd_forget_bytes (p + 8#64) (n := 8) (leBytes64 (BitVec.ofNat 64 idx)) (by simp [leBytes64]))
+        (bupd_intro _)))) ?_
+  have h4 : (|==> ptsToUninit (p + 4#64) 4 ∗ |==> ptsToUninit (p + 8#64) 8 ∗
+      |==> ptsToUninit (p + 16#64) 8) ⊢ |==> ptsToUninit (p + 4#64) 20 := by
+    refine Entails.trans (sepConj_mono_right _ (bupd_merge _ _))
+      (Entails.trans (bupd_merge _ _) (bupd_mono ?_))
+    have hEq : ptsToUninit (p + 4#64) 20 =
+        ptsToUninit (p + 4#64) 4 ∗ ptsToUninit (p + 8#64) 8 ∗ ptsToUninit (p + 16#64) 8 := by
+      rw [ptsToUninit_add (addr := p + 4#64) (m := 4) (n := 16) (by decide),
+          ptsToUninit_add (addr := (p + 4#64) + 4#64) (m := 8) (n := 8) (by decide)]
+      simp only [BitVec.add_assoc, BitVec.reduceAdd]
+    exact Entails.of_eq hEq.symm
+  refine Entails.trans (sepConj_mono_right _ h4) ?_
+  exact Entails.trans (AtomSep.bupd_frame_l _ _) (bupd_mono Entails.rfl)
 
 private theorem bupd_prep_overlap14 (dst : BitVec 64) :
     (ptsToU64 dst .full 0x656d726f666c616d#64 ∗ ptsToUninit (dst + 8#64) 6) ⊢
@@ -1142,7 +1129,7 @@ theorem run_b0_entry_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       List.getElem?_cons_succ, Option.getD]
     refine Entails.trans (by sep_perm : _ ⊢ (ptsTo aPtr .full addrBs ∗ ptsToUninit (ab 0 + 1232#64) 24) ∗ _) ?_
     refine sepConj_mono (pure_sepConj_intro_left
-      ⟨rfl, rfl, rfl, haNe, haSlBnd, h1232Nz, h1232Al, by omega⟩ Entails.rfl)
+      ⟨rfl, rfl, rfl, haNe, haSlBnd, h1232Nz, h1232Al, by omega, by omega⟩ Entails.rfl)
       (AtomSep.sepImp_intro ?_)
     dsimp only [runWpOps]
     cases hutf : utf8Validate addrBs with
@@ -1656,7 +1643,7 @@ theorem run_b0_keygen_entry_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
   refine Entails.trans (by sep_perm : _ ⊢ ptsToUninit (ab 0 + 1232#64) 24 ∗ _) ?_
   refine Entails.trans (sepConj_mono_left _ hAddNil) ?_
   refine sepConj_mono (pure_sepConj_intro_left
-    ⟨rfl, rfl, rfl, by decide, by decide, h1232Nz, h1232Al, by omega⟩ Entails.rfl)
+    ⟨rfl, rfl, rfl, by decide, by decide, h1232Nz, h1232Al, by omega, by decide⟩ Entails.rfl)
     (AtomSep.sepImp_intro ?_)
   dsimp only [runWpOps]
   have hDropNil : ptsTo 1#64 .full [] ∗ FromUtf8ResultOwn (ab 0 + 1232#64) 1#64 0 (utf8Validate []) ⊢

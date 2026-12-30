@@ -25,7 +25,6 @@ and spatial helpers for `localeCachePtsTo` name focusing and `muslLocaleStructPt
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 600000
 
 namespace VerifiedLibraries.MuslRust
 

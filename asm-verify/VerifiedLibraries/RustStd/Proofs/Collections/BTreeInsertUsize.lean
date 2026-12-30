@@ -15,7 +15,6 @@ public import VerifiedLibraries.RustStd.Proofs.Collections.BTreeInsertUsizeLeaf
 public import VerifiedLibraries.RustStd.Proofs.Collections.BTreeInsertUsizeDefs
 
 import ProofLib.Arm64.V5
-import ProofLib.Arm64.IPM
 import VerifiedLibraries.RustStd.Generated.Collections.BTreeInsertUsizeDecomp
 import VerifiedLibraries.RustStd.Proofs.Collections.BTreeInsertUsizeBase
 import VerifiedLibraries.RustStd.Proofs.Collections.BTreeInsertUsizeDescent

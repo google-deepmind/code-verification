@@ -295,6 +295,34 @@ instance (priority := low - 1) instCombineSepAsDefault {Prop_ : Type} [L : IpmLo
     (P1 P2 : Prop_) : CombineSepAs P1 P2 (L.sepConj P1 P2) where
   combine_sep_as := L.entails_refl _
 
+/-! ## 1b. Self-Naming Propositions (`named`, `"h" ∷ P`) -/
+
+/-- Zero-TCB self-naming proposition wrapper (`"h" ∷ P`).
+    Intentionally semireducible (neither `@[reducible]` nor `@[simp]`) so `whnfR` and
+    `dsimp only [MyInv]` preserve the embedded hypothesis name for IPM, `sl_unpack`, and `MT-IPM`
+    while remaining definitionally equal to `P` (`rfl` erasure, zero kernel proof overhead). -/
+@[expose] def named {α : Type} (_name : String) (P : α) : α := P
+
+/-- Infix notation `"h" ∷ P` for self-naming separation-logic assertions.
+    Precedence 65 binds tighter than `∗` (60 in `SepProp`, 35 in `iprop`), `∧ₛ` (62), `∨ₛ` (58),
+    and `-∗` (55 / 25), and looser than `□`, `▷`, `|==>`, `⌜·⌝`, and function application, so
+    multi-field invariants parse without parentheses. -/
+infixr:65 (name := atomSepNamed) " ∷ " => AtomSep.IPM.named
+
+theorem named_eq {α : Type} (name : String) (P : α) : named name P = P := rfl
+
+instance instIsPersistentNamed {Prop_ : Type} [L : IpmLogic Prop_]
+    (name : String) (P : Prop_) [hp : IsPersistent (L := L) P] :
+    IsPersistent (L := L) (named name P) := hp
+
+instance instElimBupdNamed {Prop_ : Type} [IpmLogic Prop_]
+    (name : String) (Q : Prop_) [hq : ElimBupd Q] :
+    ElimBupd (named name Q) := hq
+
+instance instElimModalNamed {Prop_ : Type} [IpmLogic Prop_]
+    (name : String) (P P' Q : Prop_) [h : ElimModal P P' Q] :
+    ElimModal (named name P) P' Q := h
+
 /-! ## 2. Balanced Named Hypothesis Environment (`Env`) -/
 
 /-- Named balanced binary tree of separation-logic hypotheses over any proposition carrier `Prop_`. -/
@@ -316,8 +344,23 @@ inductive Env (Prop_ : Type) where
   | l, .empty => l
   | l, r => .node l r
 
+/-- Build `Env.node l r` skipping `.empty` on `l` only (never scrutinizes `r`; zero `brecOn`). -/
+noncomputable abbrev Env.mkNodeL {Prop_ : Type} (l r : Env Prop_) : Env Prop_ :=
+  @Env.casesOn Prop_ (fun _ => Env Prop_) l r (fun _ _ => .node l r) (fun _ _ => .node l r)
+
+/-- Build `Env.node l r` skipping `.empty` on `r` only (never scrutinizes `l`; zero `brecOn`). -/
+noncomputable abbrev Env.mkNodeR {Prop_ : Type} (l r : Env Prop_) : Env Prop_ :=
+  @Env.casesOn Prop_ (fun _ => Env Prop_) r l (fun _ _ => .node l r) (fun _ _ => .node l r)
+
+/-- Smart `Env.node` constructor avoiding `.empty` via nested `@Env.casesOn` (zero `brecOn`). -/
+noncomputable abbrev Env.mkNodeFast {Prop_ : Type} (l r : Env Prop_) : Env Prop_ :=
+  @Env.casesOn Prop_ (fun _ => Env Prop_) l
+    r
+    (fun _ _ => Env.mkNodeR l r)
+    (fun _ _ => Env.mkNodeR l r)
+
 /-- Push a leaf onto `acc` using `@Env.casesOn` (single-step reduction, zero `brecOn`). -/
-@[expose] noncomputable def Env.pushLeaf {Prop_ : Type} (acc : Env Prop_) (n : String) (P : Prop_) :
+noncomputable abbrev Env.pushLeaf {Prop_ : Type} (acc : Env Prop_) (n : String) (P : Prop_) :
     Env Prop_ :=
   @Env.casesOn Prop_ (fun _ => Env Prop_) acc
     (.leaf n P)
@@ -326,13 +369,128 @@ inductive Env (Prop_ : Type) where
 
 /-- Flatten an `Env` tree onto `acc` as a strictly left-associated spine preserving `.interp`,
     implemented via direct `@Env.rec` (zero `brecOn`). -/
-@[expose] noncomputable def Env.flattenLeft {Prop_ : Type} (acc : Env Prop_) (e : Env Prop_) :
+noncomputable abbrev Env.flattenLeft {Prop_ : Type} (acc : Env Prop_) (e : Env Prop_) :
     Env Prop_ :=
   @Env.rec Prop_ (fun _ => Env Prop_ → Env Prop_)
     (fun a => a)
     (fun n P a => Env.pushLeaf a n P)
     (fun _ _ ihl ihr a => ihr (ihl a))
     e acc
+
+/-- Insert a non-empty `Env` into a 2-adic carry list of power-of-2 balanced subtrees (zero `brecOn`). -/
+noncomputable abbrev Env.addBin {Prop_ : Type} (t : Env Prop_)
+    (bins : List (Option (Env Prop_))) : List (Option (Env Prop_)) :=
+  @List.rec (Option (Env Prop_)) (fun _ => Env Prop_ → List (Option (Env Prop_)))
+    (fun x => [some x])
+    (fun hd tl ih x =>
+      @Option.casesOn (Env Prop_) (fun _ => List (Option (Env Prop_))) hd
+        (some x :: tl)
+        (fun y => none :: ih (.node y x)))
+    bins t
+
+/-- Fold all leaves of `e` left-to-right into a 2-adic carry list (zero `brecOn`). -/
+noncomputable abbrev Env.foldBin {Prop_ : Type} (e : Env Prop_)
+    (bins : List (Option (Env Prop_))) : List (Option (Env Prop_)) :=
+  @Env.rec Prop_ (fun _ => List (Option (Env Prop_)) → List (Option (Env Prop_)))
+    (fun bs => bs)
+    (fun n P bs => Env.addBin (.leaf n P) bs)
+    (fun _ _ ihl ihr bs => ihr (ihl bs))
+    e bins
+
+/-- Collapse a 2-adic carry list into a single balanced `Env` preserving left-to-right order (zero `brecOn`). -/
+noncomputable abbrev Env.mergeBin {Prop_ : Type}
+    (bins : List (Option (Env Prop_))) (acc : Env Prop_) : Env Prop_ :=
+  @List.rec (Option (Env Prop_)) (fun _ => Env Prop_ → Env Prop_)
+    (fun a => a)
+    (fun hd _ ih a =>
+      @Option.casesOn (Env Prop_) (fun _ => Env Prop_) hd
+        (ih a)
+        (fun y => ih (Env.mkNodeR y a)))
+    bins acc
+
+/-- Flatten `acc` and `e` into a depth-`⌈log₂ N⌉` balanced binary tree preserving left-to-right
+    leaf order and `.interp`, implemented via direct `.rec`/`.casesOn` (zero `brecOn`). -/
+noncomputable abbrev Env.flattenBalanced {Prop_ : Type} (acc e : Env Prop_) : Env Prop_ :=
+  Env.mergeBin (Env.foldBin e (Env.foldBin acc [])) .empty
+
+/-- Dispatch between left-associated (`false`) and balanced (`true`) flattening (zero `brecOn`). -/
+noncomputable abbrev Env.flattenMode {Prop_ : Type} (balanced : Bool)
+    (acc e : Env Prop_) : Env Prop_ :=
+  @Bool.casesOn (fun _ => Env Prop_) balanced (Env.flattenLeft acc e) (Env.flattenBalanced acc e)
+
+/-- Type-free path into an `Env` binary tree (globally hash-consed across all proofs). -/
+inductive EnvPath where
+  | here
+  | l (p : EnvPath)
+  | r (p : EnvPath)
+
+/-- Extract the proposition at `p` in `e` (`L.emp` if `p` does not land on a `.leaf`),
+    implemented via direct `@EnvPath.rec` + `@Env.casesOn` (zero `brecOn`). -/
+noncomputable abbrev EnvPath.get {Prop_ : Type} [L : IpmLogic Prop_]
+    (p : EnvPath) (e : Env Prop_) : Prop_ :=
+  @EnvPath.rec (fun _ => Env Prop_ → Prop_)
+    (fun e => @Env.casesOn Prop_ (fun _ => Prop_) e L.emp (fun _ P => P) (fun _ _ => L.emp))
+    (fun _ ih e => @Env.casesOn Prop_ (fun _ => Prop_) e L.emp (fun _ _ => L.emp) (fun l _ => ih l))
+    (fun _ ih e => @Env.casesOn Prop_ (fun _ => Prop_) e L.emp (fun _ _ => L.emp) (fun _ r => ih r))
+    p e
+
+/-- Remove the leaf at `p` from `e` (leaving `e` unchanged if `p` does not land on a `.leaf`),
+    implemented via direct `@EnvPath.rec` + `@Env.casesOn` (zero `brecOn`). -/
+noncomputable abbrev EnvPath.remove {Prop_ : Type} (p : EnvPath) (e : Env Prop_) : Env Prop_ :=
+  @EnvPath.rec (fun _ => Env Prop_ → Env Prop_)
+    (fun e => @Env.casesOn Prop_ (fun _ => Env Prop_) e .empty (fun _ _ => .empty) (fun l r => .node l r))
+    (fun _ ih e => @Env.casesOn Prop_ (fun _ => Env Prop_) e .empty (fun n P => .leaf n P) (fun l r => Env.mkNodeL (ih l) r))
+    (fun _ ih e => @Env.casesOn Prop_ (fun _ => Env Prop_) e .empty (fun n P => .leaf n P) (fun l r => Env.mkNodeR l (ih r)))
+    p e
+
+/-- Replace the leaf at `p` in `e` in-place with `.leaf name R`, preserving exact tree shape
+    (zero `brecOn`, never scrutinizes siblings). -/
+noncomputable abbrev EnvPath.replace {Prop_ : Type} (p : EnvPath)
+    (name : String) (R : Prop_) (e : Env Prop_) : Env Prop_ :=
+  @EnvPath.rec (fun _ => Env Prop_ → Env Prop_)
+    (fun e => @Env.casesOn Prop_ (fun _ => Env Prop_) e
+      (.leaf name R) (fun _ _ => .leaf name R) (fun l r => .node (.leaf name R) (.node l r)))
+    (fun _ ih e => @Env.casesOn Prop_ (fun _ => Env Prop_) e
+      (.leaf name R) (fun n P => .node (.leaf name R) (.leaf n P)) (fun l r => .node (ih l) r))
+    (fun _ ih e => @Env.casesOn Prop_ (fun _ => Env Prop_) e
+      (.leaf name R) (fun n P => .node (.leaf name R) (.leaf n P)) (fun l r => .node l (ih r)))
+    p e
+
+/-- Type-free partition mask for an `Env` binary tree (globally hash-consed across all proofs).
+    `lR`/`lL` send the left subtree wholly right/left and split the right subtree by `m`;
+    `rR`/`rL` send the right subtree wholly right/left and split the left subtree by `m`. -/
+inductive EnvMask where
+  | allL
+  | allR
+  | lR (m : EnvMask)
+  | lL (m : EnvMask)
+  | rR (m : EnvMask)
+  | rL (m : EnvMask)
+  | node (ml mr : EnvMask)
+
+/-- Left partition of `e` under mask `m` via direct `@EnvMask.rec` + `@Env.casesOn` (zero `brecOn`). -/
+noncomputable abbrev EnvMask.filterL {Prop_ : Type} (m : EnvMask) (e : Env Prop_) : Env Prop_ :=
+  @EnvMask.rec (fun _ => Env Prop_ → Env Prop_)
+    (fun e => e)
+    (fun _ => .empty)
+    (fun _ ih e => @Env.casesOn Prop_ (fun _ => Env Prop_) e .empty (fun n P => .leaf n P) (fun _ r => ih r))
+    (fun _ ih e => @Env.casesOn Prop_ (fun _ => Env Prop_) e .empty (fun n P => .leaf n P) (fun l r => Env.mkNodeR l (ih r)))
+    (fun _ ih e => @Env.casesOn Prop_ (fun _ => Env Prop_) e .empty (fun n P => .leaf n P) (fun l _ => ih l))
+    (fun _ ih e => @Env.casesOn Prop_ (fun _ => Env Prop_) e .empty (fun n P => .leaf n P) (fun l r => Env.mkNodeL (ih l) r))
+    (fun _ _ ihl ihr e => @Env.casesOn Prop_ (fun _ => Env Prop_) e .empty (fun n P => .leaf n P) (fun l r => Env.mkNodeFast (ihl l) (ihr r)))
+    m e
+
+/-- Right partition of `e` under mask `m` via direct `@EnvMask.rec` + `@Env.casesOn` (zero `brecOn`). -/
+noncomputable abbrev EnvMask.filterR {Prop_ : Type} (m : EnvMask) (e : Env Prop_) : Env Prop_ :=
+  @EnvMask.rec (fun _ => Env Prop_ → Env Prop_)
+    (fun _ => .empty)
+    (fun e => e)
+    (fun _ ih e => @Env.casesOn Prop_ (fun _ => Env Prop_) e .empty (fun _ _ => .empty) (fun l r => Env.mkNodeR l (ih r)))
+    (fun _ ih e => @Env.casesOn Prop_ (fun _ => Env Prop_) e .empty (fun _ _ => .empty) (fun _ r => ih r))
+    (fun _ ih e => @Env.casesOn Prop_ (fun _ => Env Prop_) e .empty (fun _ _ => .empty) (fun l r => Env.mkNodeL (ih l) r))
+    (fun _ ih e => @Env.casesOn Prop_ (fun _ => Env Prop_) e .empty (fun _ _ => .empty) (fun l _ => ih l))
+    (fun _ _ ihl ihr e => @Env.casesOn Prop_ (fun _ => Env Prop_) e .empty (fun _ _ => .empty) (fun l r => Env.mkNodeFast (ihl l) (ihr r)))
+    m e
 
 section EnvLaws
 
@@ -342,21 +500,208 @@ theorem Env.interp_mkNode (l r : Env Prop_) :
     (Env.mkNode l r).interp = L.sepConj l.interp r.interp := by
   cases l <;> cases r <;> simp [Env.mkNode, Env.interp, L.emp_sepConj, IpmLogic.sepConj_emp]
 
+theorem Env.interp_mkNodeL (l r : Env Prop_) :
+    (Env.mkNodeL l r).interp = L.sepConj l.interp r.interp := by
+  cases l <;> simp [Env.interp, L.emp_sepConj]
+
+theorem Env.interp_mkNodeR (l r : Env Prop_) :
+    (Env.mkNodeR l r).interp = L.sepConj l.interp r.interp := by
+  cases r <;> simp [Env.interp, IpmLogic.sepConj_emp]
+
+theorem Env.interp_mkNodeFast (l r : Env Prop_) :
+    (Env.mkNodeFast l r).interp = L.sepConj l.interp r.interp := by
+  cases l with
+  | empty => simp [Env.interp, L.emp_sepConj]
+  | leaf n P => exact Env.interp_mkNodeR (.leaf n P) r
+  | node l1 l2 => exact Env.interp_mkNodeR (.node l1 l2) r
+
 theorem Env.interp_pushLeaf (acc : Env Prop_) (n : String) (P : Prop_) :
     (Env.pushLeaf acc n P).interp = L.sepConj acc.interp P := by
-  cases acc <;> simp [Env.pushLeaf, Env.interp, L.emp_sepConj]
+  cases acc <;> simp [Env.interp, L.emp_sepConj]
 
 theorem Env.interp_flattenLeft (acc e : Env Prop_) :
     (Env.flattenLeft acc e).interp = L.sepConj acc.interp e.interp := by
   induction e generalizing acc with
   | empty =>
-    simp only [Env.flattenLeft, Env.interp, L.sepConj_comm acc.interp L.emp, L.emp_sepConj]
+    simp only [Env.interp, L.sepConj_comm acc.interp L.emp, L.emp_sepConj]
   | leaf n P =>
     exact Env.interp_pushLeaf acc n P
   | node l r ihl ihr =>
     change (Env.flattenLeft (Env.flattenLeft acc l) r).interp =
       L.sepConj acc.interp (L.sepConj l.interp r.interp)
     rw [ihr, ihl, L.sepConj_assoc]
+
+private def binsInterp : List (Option (Env Prop_)) → Prop_
+  | [] => L.emp
+  | none :: tl => binsInterp tl
+  | some y :: tl => L.sepConj (binsInterp tl) y.interp
+
+private theorem binsInterp_addBin (t : Env Prop_) (bins : List (Option (Env Prop_))) :
+    binsInterp (Env.addBin t bins) = L.sepConj (binsInterp bins) t.interp := by
+  induction bins generalizing t with
+  | nil =>
+    simp [binsInterp]
+  | cons hd tl ih =>
+    cases hd with
+    | none =>
+      simp [binsInterp]
+    | some y =>
+      change binsInterp (none :: Env.addBin (.node y t) tl) =
+        L.sepConj (L.sepConj (binsInterp tl) y.interp) t.interp
+      simp only [binsInterp]
+      rw [ih (.node y t), Env.interp, L.sepConj_assoc]
+
+private theorem binsInterp_foldBin (e : Env Prop_) (bins : List (Option (Env Prop_))) :
+    binsInterp (Env.foldBin e bins) = L.sepConj (binsInterp bins) e.interp := by
+  induction e generalizing bins with
+  | empty =>
+    simp [Env.interp, IpmLogic.sepConj_emp]
+  | leaf n P =>
+    exact binsInterp_addBin (.leaf n P) bins
+  | node l r ihl ihr =>
+    change binsInterp (Env.foldBin r (Env.foldBin l bins)) =
+      L.sepConj (binsInterp bins) (L.sepConj l.interp r.interp)
+    rw [ihr, ihl, L.sepConj_assoc]
+
+private theorem interp_mergeBin (bins : List (Option (Env Prop_))) (acc : Env Prop_) :
+    (Env.mergeBin bins acc).interp = L.sepConj (binsInterp bins) acc.interp := by
+  induction bins generalizing acc with
+  | nil =>
+    simp [binsInterp, L.emp_sepConj]
+  | cons hd tl ih =>
+    cases hd with
+    | none =>
+      exact ih acc
+    | some y =>
+      change (Env.mergeBin tl (Env.mkNodeR y acc)).interp =
+        L.sepConj (L.sepConj (binsInterp tl) y.interp) acc.interp
+      rw [ih, Env.interp_mkNodeR, L.sepConj_assoc]
+
+theorem Env.interp_flattenBalanced (acc e : Env Prop_) :
+    (Env.flattenBalanced acc e).interp = L.sepConj acc.interp e.interp := by
+  simp only [interp_mergeBin, binsInterp_foldBin, binsInterp,
+    Env.interp, L.emp_sepConj, IpmLogic.sepConj_emp]
+
+theorem Env.interp_flattenMode (balanced : Bool) (acc e : Env Prop_) :
+    (Env.flattenMode balanced acc e).interp = L.sepConj acc.interp e.interp := by
+  cases balanced with
+  | false => exact Env.interp_flattenLeft acc e
+  | true => exact Env.interp_flattenBalanced acc e
+
+/-- Single-step reflected extraction of any leaf along `p : EnvPath` (unconditional, zero `brecOn`). -/
+theorem Env.pull_path (e : Env Prop_) (p : EnvPath) :
+    e.interp = L.sepConj (p.get e) (p.remove e).interp := by
+  induction p generalizing e with
+  | here =>
+    cases e with
+    | empty => simp [Env.interp, L.emp_sepConj]
+    | leaf n P => simp [Env.interp, IpmLogic.sepConj_emp]
+    | node l r => simp [Env.interp, L.emp_sepConj]
+  | l p ih =>
+    cases e with
+    | empty => simp [Env.interp, L.emp_sepConj]
+    | leaf n P => simp [Env.interp, L.emp_sepConj]
+    | node l r =>
+      change L.sepConj l.interp r.interp =
+        L.sepConj (p.get l) (Env.mkNodeL (p.remove l) r).interp
+      rw [Env.interp_mkNodeL, ih l, L.sepConj_assoc]
+  | r p ih =>
+    cases e with
+    | empty => simp [Env.interp, L.emp_sepConj]
+    | leaf n P => simp [Env.interp, L.emp_sepConj]
+    | node l r =>
+      change L.sepConj l.interp r.interp =
+        L.sepConj (p.get r) (Env.mkNodeR l (p.remove r)).interp
+      rw [Env.interp_mkNodeR, ih r, IpmLogic.sepConj_left_comm]
+
+/-- Single-step reflected in-place leaf replacement along `p : EnvPath` (unconditional, zero `brecOn`). -/
+theorem Env.interp_replace_path (e : Env Prop_) (p : EnvPath) (name : String) (R : Prop_) :
+    (p.replace name R e).interp = L.sepConj R (p.remove e).interp := by
+  induction p generalizing e with
+  | here =>
+    cases e with
+    | empty => simp [Env.interp, IpmLogic.sepConj_emp]
+    | leaf n P => simp [Env.interp, IpmLogic.sepConj_emp]
+    | node l r => rfl
+  | l p ih =>
+    cases e with
+    | empty => simp [Env.interp, IpmLogic.sepConj_emp]
+    | leaf n P => rfl
+    | node l r =>
+      change L.sepConj (p.replace name R l).interp r.interp =
+        L.sepConj R (Env.mkNodeL (p.remove l) r).interp
+      rw [Env.interp_mkNodeL, ih l, L.sepConj_assoc]
+  | r p ih =>
+    cases e with
+    | empty => simp [Env.interp, IpmLogic.sepConj_emp]
+    | leaf n P => rfl
+    | node l r =>
+      change L.sepConj l.interp (p.replace name R r).interp =
+        L.sepConj R (Env.mkNodeR l (p.remove r)).interp
+      rw [Env.interp_mkNodeR, ih r, IpmLogic.sepConj_left_comm]
+
+/-- Single-step reflected persistent duplication along `p : EnvPath`. -/
+theorem Env.pers_dup_path (e : Env Prop_) (p : EnvPath) :
+    L.Entails (L.pers e.interp) (L.sepConj (L.pers (p.get e)) (L.pers e.interp)) := by
+  refine L.entails_trans (IpmLogic.entails_of_eq (L.pers_dup_box e.interp)) ?_
+  refine IpmLogic.sepConj_mono_left _ ?_
+  rw [Env.pull_path e p, L.pers_sepConj]
+  exact L.sepConj_elim_left _ _
+
+/-- Single-step reflected partition of `e` under `m : EnvMask` (unconditional, zero `brecOn`). -/
+theorem Env.split_mask (e : Env Prop_) (m : EnvMask) :
+    e.interp = L.sepConj (m.filterL e).interp (m.filterR e).interp := by
+  induction m generalizing e with
+  | allL =>
+    simp [Env.interp, IpmLogic.sepConj_emp]
+  | allR =>
+    simp [Env.interp, L.emp_sepConj]
+  | lR m ih =>
+    cases e with
+    | empty => simp [Env.interp, L.emp_sepConj]
+    | leaf n P => simp [Env.interp, IpmLogic.sepConj_emp]
+    | node l r =>
+      change L.sepConj l.interp r.interp =
+        L.sepConj (m.filterL r).interp (Env.mkNodeR l (m.filterR r)).interp
+      rw [Env.interp_mkNodeR, ih r, IpmLogic.sepConj_left_comm]
+  | lL m ih =>
+    cases e with
+    | empty => simp [Env.interp, L.emp_sepConj]
+    | leaf n P => simp [Env.interp, IpmLogic.sepConj_emp]
+    | node l r =>
+      change L.sepConj l.interp r.interp =
+        L.sepConj (Env.mkNodeR l (m.filterL r)).interp (m.filterR r).interp
+      rw [Env.interp_mkNodeR, ih r, L.sepConj_assoc]
+  | rR m ih =>
+    cases e with
+    | empty => simp [Env.interp, L.emp_sepConj]
+    | leaf n P => simp [Env.interp, IpmLogic.sepConj_emp]
+    | node l r =>
+      change L.sepConj l.interp r.interp =
+        L.sepConj (m.filterL l).interp (Env.mkNodeL (m.filterR l) r).interp
+      rw [Env.interp_mkNodeL, ih l, L.sepConj_assoc]
+  | rL m ih =>
+    cases e with
+    | empty => simp [Env.interp, L.emp_sepConj]
+    | leaf n P => simp [Env.interp, IpmLogic.sepConj_emp]
+    | node l r =>
+      change L.sepConj l.interp r.interp =
+        L.sepConj (Env.mkNodeL (m.filterL l) r).interp (m.filterR l).interp
+      rw [Env.interp_mkNodeL, ih l, IpmLogic.sepConj_right_comm]
+  | node ml mr ihl ihr =>
+    cases e with
+    | empty => simp [Env.interp, L.emp_sepConj]
+    | leaf n P => simp [Env.interp, IpmLogic.sepConj_emp]
+    | node l r =>
+      change L.sepConj l.interp r.interp =
+        L.sepConj (Env.mkNodeFast (ml.filterL l) (mr.filterL r)).interp
+          (Env.mkNodeFast (ml.filterR l) (mr.filterR r)).interp
+      rw [Env.interp_mkNodeFast, Env.interp_mkNodeFast, ihl l, ihr r]
+      rw [L.sepConj_assoc,
+          ← L.sepConj_assoc (ml.filterR l).interp (mr.filterL r).interp (mr.filterR r).interp,
+          L.sepConj_comm (ml.filterR l).interp (mr.filterL r).interp,
+          L.sepConj_assoc (mr.filterL r).interp (ml.filterR l).interp (mr.filterR r).interp,
+          ← L.sepConj_assoc]
 
 /-- `O(1)` leaf extraction to front. -/
 theorem Env.pull_leaf (name : String) (P : Prop_) :
@@ -487,6 +832,15 @@ theorem start_entails_emp {Q : Prop_}
 
 theorem stop {Δp Δs : Env Prop_} {Q : Prop_}
     (h : L.Entails (L.sepConj (L.pers Δp.interp) Δs.interp) Q) : EnvsEntails Δp Δs Q := h
+
+/-- Exit IPM exposing a canonical left-associated spatial conjunction `(Env.flattenLeft .empty Δs).interp`,
+    preserving exact left-to-right hypothesis order and shape when `Δs` is balanced internally. -/
+theorem stop_left {Δp Δs : Env Prop_} {Q : Prop_}
+    (h : L.Entails (L.sepConj (L.pers Δp.interp) (Env.flattenLeft .empty Δs).interp) Q) :
+    EnvsEntails Δp Δs Q := by
+  unfold EnvsEntails
+  rw [Env.interp_flattenLeft, Env.interp, L.emp_sepConj] at h
+  exact h
 
 theorem conseq_goal {Δp Δs : Env Prop_} {Q Q' : Prop_}
     (hgoal : L.Entails Q' Q) (h : EnvsEntails Δp Δs Q') : EnvsEntails Δp Δs Q :=
@@ -723,15 +1077,17 @@ theorem elim_spatial_entails (name : String) {Δp Δs Δs' : Env Prop_} {P P' Q 
   rw [Env.interp_mkNode, Env.interp, L.sepConj_comm Δs'.interp P'] at h
   exact h
 
-/-- Single-shot replacement of a pulled spatial hypothesis `P` by a left-associated named
-    environment flattened from `Δnew`, witnessed by `L.Entails P Δnew.interp`. -/
+/-- Single-shot replacement of a pulled spatial hypothesis `P` by a named environment flattened
+    from `Δnew` (left-associated when `balanced = false`, depth-`⌈log₂ N⌉` balanced when `true`),
+    witnessed by `L.Entails P Δnew.interp`. -/
 theorem elim_spatial_env {Δp Δs Δs' Δnew : Env Prop_} {P Q : Prop_}
+    (balanced : Bool := false)
     (hpull : Δs.interp = L.sepConj P Δs'.interp)
     (he : L.Entails P Δnew.interp)
-    (h : EnvsEntails Δp (Env.flattenLeft Δs' Δnew) Q) :
+    (h : EnvsEntails Δp (Env.flattenMode balanced Δs' Δnew) Q) :
     EnvsEntails Δp Δs Q := by
   unfold EnvsEntails at h ⊢
-  rw [Env.interp_flattenLeft] at h
+  rw [Env.interp_flattenMode] at h
   rw [hpull]
   refine L.entails_trans (IpmLogic.sepConj_mono_right _ (IpmLogic.sepConj_mono_left _ he)) ?_
   rw [L.sepConj_comm Δs'.interp Δnew.interp] at h

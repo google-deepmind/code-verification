@@ -464,6 +464,8 @@ private theorem cpaFsE_v2_thm {a b c : FsT} {Γ : List FsT} (P : FCtx (a :: b ::
     SOK P (cpaFsE (.var (.succ (.succ .zero)) : Expr OO (a :: b :: c :: Γ) c)) (fun ρ y => y = envHd (envTl (envTl ρ))) 0 := liftReE_v2 P
 private theorem cpaFsE_v3_thm {a b c d : FsT} {Γ : List FsT} (P : FCtx (a :: b :: c :: d :: Γ) → Prop) :
     SOK P (cpaFsE (.var (.succ (.succ (.succ .zero))) : Expr OO (a :: b :: c :: d :: Γ) d)) (fun ρ y => y = envHd (envTl (envTl (envTl ρ)))) 0 := liftReE_v3 P
+private theorem cpaFsE_v4_thm {a b c d e : FsT} {Γ : List FsT} (P : FCtx (a :: b :: c :: d :: e :: Γ) → Prop) :
+    SOK P (cpaFsE (.var (.succ (.succ (.succ (.succ .zero)))) : Expr OO (a :: b :: c :: d :: e :: Γ) e)) (fun ρ y => y = envHd (envTl (envTl (envTl (envTl ρ))))) 0 := liftReE_v4 P
 private theorem cpaFsE_v5_thm {a b c d e f : FsT} {Γ : List FsT} (P : FCtx (a :: b :: c :: d :: e :: f :: Γ) → Prop) :
     SOK P (cpaFsE (.var (.succ (.succ (.succ (.succ (.succ .zero))))) : Expr OO (a :: b :: c :: d :: e :: f :: Γ) f)) (fun ρ y => y = envHd (envTl (envTl (envTl (envTl (envTl ρ)))))) 0 := liftReE_v5 P
 local syntax:max "cpaFsE_unit " term:arg : term
@@ -476,8 +478,56 @@ local syntax:max "cpaFsE_v2 " term:arg : term
 local macro_rules | `(cpaFsE_v2 $P) => `(cpaFsE_v2_thm (A := A) (Wd := Wd) (idOf := idOf) (B0 := B0) $P)
 local syntax:max "cpaFsE_v3 " term:arg : term
 local macro_rules | `(cpaFsE_v3 $P) => `(cpaFsE_v3_thm (A := A) (Wd := Wd) (idOf := idOf) (B0 := B0) $P)
+local syntax:max "cpaFsE_v4 " term:arg : term
+local macro_rules | `(cpaFsE_v4 $P) => `(cpaFsE_v4_thm (A := A) (Wd := Wd) (idOf := idOf) (B0 := B0) $P)
 local syntax:max "cpaFsE_v5 " term:arg : term
 local macro_rules | `(cpaFsE_v5 $P) => `(cpaFsE_v5_thm (A := A) (Wd := Wd) (idOf := idOf) (B0 := B0) $P)
+private theorem cpaFsE_none_thm {Γ : List FsT} {a : FsT} (P : FCtx Γ → Prop) :
+    SOK P (cpaFsE (.none : Expr OO Γ (.opt a))) (fun _ y => y = none) 0 := liftReE_none P
+private theorem cpaFsE_bool_thm {Γ : List FsT} (P : FCtx Γ → Prop) (b : Bool) :
+    SOK P (cpaFsE (.bool b : Expr OO Γ .bool)) (fun _ y => y = b) 0 := liftReE_bool P b
+private theorem cpaFsE_nat_thm {Γ : List FsT} (P : FCtx Γ → Prop) (n : ℕ) (hn : Fits w n) :
+    SOK P (cpaFsE (.nat n : Expr OO Γ .nat)) (fun _ y => y = n) 0 := liftReE_nat P n hn
+local syntax:max "cpaFsE_none " term:arg : term
+local macro_rules | `(cpaFsE_none $P) => `(cpaFsE_none_thm (A := A) (Wd := Wd) (idOf := idOf) (B0 := B0) $P)
+local syntax:max "cpaFsE_bool " term:arg term:arg : term
+local macro_rules | `(cpaFsE_bool $P $b) => `(cpaFsE_bool_thm (A := A) (Wd := Wd) (idOf := idOf) (B0 := B0) $P $b)
+local syntax:max "cpaFsE_nat " term:arg term:arg term:arg : term
+local macro_rules | `(cpaFsE_nat $P $n $hn) => `(cpaFsE_nat_thm (A := A) (Wd := Wd) (idOf := idOf) (B0 := B0) $P $n $hn)
+private theorem cpaFsE_some_eq {Γ : List FsT} {a : FsT} {P : FCtx Γ → Prop}
+    {e : Expr OO Γ a} {f : FCtx Γ → FMD a} {B : ℕ}
+    (he : SOK P (cpaFsE e) (fun ρ y => y = f ρ) B) :
+    SOK P (cpaFsE (.some e)) (fun ρ y => y = some (f ρ)) B := liftReE_some_eq he
+private theorem cpaFsE_add_eq {Γ : List FsT} {P : FCtx Γ → Prop}
+    {e₁ e₂ : Expr OO Γ .nat} {f₁ f₂ : FCtx Γ → ℕ} {B₁ B₂ : ℕ}
+    (h₁ : SOK P (cpaFsE e₁) (fun ρ y => y = f₁ ρ) B₁)
+    (h₂ : SOK P (cpaFsE e₂) (fun ρ y => y = f₂ ρ) B₂)
+    (hFit : ∀ ρ, P ρ → Fits w (f₁ ρ + f₂ ρ)) :
+    SOK P (cpaFsE (.add e₁ e₂)) (fun ρ y => y = f₁ ρ + f₂ ρ) (B₁ + B₂) :=
+  liftReE_add_eq h₁ h₂ hFit
+private theorem cpaFsE_cons_eq {Γ : List FsT} {a : FsT} {P : FCtx Γ → Prop}
+    {xE : Expr OO Γ a} {xsE : Expr OO Γ (.list a)} {fx : FCtx Γ → FMD a} {fxs : FCtx Γ → List (FMD a)} {Bx Bxs : ℕ}
+    (hx : SOK P (cpaFsE xE) (fun ρ y => y = fx ρ) Bx)
+    (hxs : SOK P (cpaFsE xsE) (fun ρ y => y = fxs ρ) Bxs)
+    (hFit : ∀ ρ, P ρ → Fits w ((fxs ρ).length + 1)) :
+    SOK P (cpaFsE (.cons xE xsE)) (fun ρ y => y = fx ρ :: fxs ρ) (Bx + Bxs) :=
+  liftReE_cons_eq hx hxs hFit
+private theorem cpaFsE_tset_eq {Γ : List FsT} {v : FsT} {P : FCtx Γ → Prop}
+    {tE : Expr OO Γ (.tbl v)} {kE : Expr OO Γ .nat} {vE : Expr OO Γ v}
+    {ft : FCtx Γ → ℕ → FMD v} {fk : FCtx Γ → ℕ} {fv : FCtx Γ → FMD v} {Bt Bk Bv : ℕ}
+    (ht : SOK P (cpaFsE tE) (fun ρ y => y = ft ρ) Bt)
+    (hk : SOK P (cpaFsE kE) (fun ρ y => y = fk ρ) Bk)
+    (hv : SOK P (cpaFsE vE) (fun ρ y => y = fv ρ) Bv) :
+    SOK P (cpaFsE (.tset tE kE vE))
+      (fun ρ y => y = fun k => if k = fk ρ then fv ρ else ft ρ k) (Bt + Bk + Bv) :=
+  sok_post (liftReE_tset ht hk hv)
+    (fun _ _ _ ⟨_, _, _, ht', hk', hv', hEq⟩ => by subst ht'; subst hk'; subst hv'; exact hEq)
+private theorem cpaFsE_tget_eq {Γ : List FsT} {v : FsT} {P : FCtx Γ → Prop}
+    {tE : Expr OO Γ (.tbl v)} {kE : Expr OO Γ .nat} {ft : FCtx Γ → ℕ → FMD v} {fk : FCtx Γ → ℕ} {Bt Bk : ℕ}
+    (ht : SOK P (cpaFsE tE) (fun ρ y => y = ft ρ) Bt)
+    (hk : SOK P (cpaFsE kE) (fun ρ y => y = fk ρ) Bk) :
+    SOK P (cpaFsE (.tget tE kE)) (fun ρ y => y = ft ρ (fk ρ)) (Bt + Bk) :=
+  sok_post (liftReE_tget ht hk) (fun _ _ _ ⟨_, _, hf, hk', hEq⟩ => by subst hf; subst hk'; exact hEq)
 private theorem cpaFsE_fst_eq {Γ : List FsT} {a b : FsT} {P : FCtx Γ → Prop}
     {e : Expr OO Γ (.prod a b)} {f : FCtx Γ → FMD a × FMD b} {B : ℕ}
     (he : SOK P (cpaFsE e) (fun ρ y => y = f ρ) B) :
@@ -494,6 +544,66 @@ private theorem cpaFsE_pair_eq {Γ : List FsT} {a b : FsT} {P : FCtx Γ → Prop
     (h₁ : SOK P (cpaFsE e₁) (fun ρ y => y = f₁ ρ) B₁) (h₂ : SOK P (cpaFsE e₂) (fun ρ y => y = f₂ ρ) B₂) :
     SOK P (cpaFsE (.pair e₁ e₂)) (fun ρ z => z = (f₁ ρ, f₂ ρ)) (B₁ + B₂) :=
   liftReE_pair_eq h₁ h₂
+private theorem cpaFsE_fsHsSetSCorr_eq0 {Γ : List FsT} {P : FCtx Γ → Prop}
+    {hE : Expr OO Γ (FsHsSrcTy ℓ Pt)} {bE : Expr OO Γ .bool}
+    {fh : FCtx Γ → FsHs ℓ Pt} {fb : FCtx Γ → Bool}
+    (hh : SOK P (cpaFsE hE) (fun ρ y => y = fh ρ) 0)
+    (hb : SOK P (cpaFsE bE) (fun ρ y => y = fb ρ) 0) :
+    SOK P (cpaFsE (fsHsSetSCorr hE bE))
+      (fun ρ y => y = ((fh ρ).1, (fh ρ).2.1, (fh ρ).2.2.1, (fh ρ).2.2.2.1, (fh ρ).2.2.2.2.1,
+        fb ρ, (fh ρ).2.2.2.2.2.2)) 0 :=
+  let s1 := cpaFsE_snd_eq hh; let s2 := cpaFsE_snd_eq s1; let s3 := cpaFsE_snd_eq s2
+  let s4 := cpaFsE_snd_eq s3; let s5 := cpaFsE_snd_eq s4
+  cpaFsE_pair_eq (cpaFsE_fst_eq hh)
+    (cpaFsE_pair_eq (cpaFsE_fst_eq s1)
+      (cpaFsE_pair_eq (cpaFsE_fst_eq s2)
+        (cpaFsE_pair_eq (cpaFsE_fst_eq s3)
+          (cpaFsE_pair_eq (cpaFsE_fst_eq s4) (cpaFsE_pair_eq hb (cpaFsE_snd_eq s5))))))
+private theorem cpaFsE_fsHsSetExt_eq0 {Γ : List FsT} {P : FCtx Γ → Prop}
+    {hE : Expr OO Γ (FsHsSrcTy ℓ Pt)} {exE : Expr OO Γ (.opt (.prod (.base CKASort.ss) (.base CKASort.rs)))}
+    {fh : FCtx Γ → FsHs ℓ Pt} {fex : FCtx Γ → Option (FsSS × FsRS)}
+    (hh : SOK P (cpaFsE hE) (fun ρ y => y = fh ρ) 0)
+    (hex : SOK P (cpaFsE exE) (fun ρ y => y = fex ρ) 0) :
+    SOK P (cpaFsE (fsHsSetExt hE exE))
+      (fun ρ y => y = ((fh ρ).1, (fh ρ).2.1, (fh ρ).2.2.1, (fh ρ).2.2.2.1, (fh ρ).2.2.2.2.1,
+        (fh ρ).2.2.2.2.2.1, fex ρ)) 0 :=
+  let s1 := cpaFsE_snd_eq hh; let s2 := cpaFsE_snd_eq s1; let s3 := cpaFsE_snd_eq s2
+  let s4 := cpaFsE_snd_eq s3; let s5 := cpaFsE_snd_eq s4
+  cpaFsE_pair_eq (cpaFsE_fst_eq hh)
+    (cpaFsE_pair_eq (cpaFsE_fst_eq s1)
+      (cpaFsE_pair_eq (cpaFsE_fst_eq s2)
+        (cpaFsE_pair_eq (cpaFsE_fst_eq s3)
+          (cpaFsE_pair_eq (cpaFsE_fst_eq s4) (cpaFsE_pair_eq (cpaFsE_fst_eq s5) hex)))))
+private theorem cpaFsE_fsHsSetCountTrans_eq0 {Γ : List FsT} {P : FCtx Γ → Prop}
+    {hE : Expr OO Γ (FsHsSrcTy ℓ Pt)} {cntE : Expr OO Γ .nat}
+    {trE : Expr OO Γ (.list (.prod .nat (FsHdrCtSrcTy ℓ Pt)))}
+    {fh : FCtx Γ → FsHs ℓ Pt} {fc : FCtx Γ → ℕ} {ftr : FCtx Γ → List (ℕ × FsHdrCt Pt)}
+    (hh : SOK P (cpaFsE hE) (fun ρ y => y = fh ρ) 0)
+    (hc : SOK P (cpaFsE cntE) (fun ρ y => y = fc ρ) 0)
+    (htr : SOK P (cpaFsE trE) (fun ρ y => y = ftr ρ) 0) :
+    SOK P (cpaFsE (fsHsSetCountTrans hE cntE trE))
+      (fun ρ y => y = ((fh ρ).1, (fh ρ).2.1, (fh ρ).2.2.1, ftr ρ, fc ρ,
+        (fh ρ).2.2.2.2.2.1, (fh ρ).2.2.2.2.2.2)) 0 :=
+  let s1 := cpaFsE_snd_eq hh; let s2 := cpaFsE_snd_eq s1; let s3 := cpaFsE_snd_eq s2
+  let s4 := cpaFsE_snd_eq s3; let s5 := cpaFsE_snd_eq s4
+  cpaFsE_pair_eq (cpaFsE_fst_eq hh)
+    (cpaFsE_pair_eq (cpaFsE_fst_eq s1)
+      (cpaFsE_pair_eq (cpaFsE_fst_eq s2)
+        (cpaFsE_pair_eq htr (cpaFsE_pair_eq hc (cpaFsE_pair_eq (cpaFsE_fst_eq s5) (cpaFsE_snd_eq s5))))))
+private theorem cpaFsE_fsHsSetTable_eq0 {Γ : List FsT} {P : FCtx Γ → Prop}
+    {hE : Expr OO Γ (FsHsSrcTy ℓ Pt)} {tblE : Expr OO Γ (.list (FsTableEntrySrcTy ℓ Pt))}
+    {fh : FCtx Γ → FsHs ℓ Pt} {ftbl : FCtx Γ → List (Pt × BitVec 256)}
+    (hh : SOK P (cpaFsE hE) (fun ρ y => y = fh ρ) 0)
+    (htbl : SOK P (cpaFsE tblE) (fun ρ y => y = ftbl ρ) 0) :
+    SOK P (cpaFsE (fsHsSetTable hE tblE))
+      (fun ρ y => y = ((fh ρ).1, ftbl ρ, (fh ρ).2.2)) 0 :=
+  let s1 := cpaFsE_snd_eq hh; let s2 := cpaFsE_snd_eq s1; let s3 := cpaFsE_snd_eq s2
+  let s4 := cpaFsE_snd_eq s3; let s5 := cpaFsE_snd_eq s4
+  cpaFsE_pair_eq (cpaFsE_fst_eq hh)
+    (cpaFsE_pair_eq htbl
+      (cpaFsE_pair_eq (cpaFsE_fst_eq s2)
+        (cpaFsE_pair_eq (cpaFsE_fst_eq s3)
+          (cpaFsE_pair_eq (cpaFsE_fst_eq s4) (cpaFsE_pair_eq (cpaFsE_fst_eq s5) (cpaFsE_snd_eq s5))))))
 private theorem cpaFsE_fst {Γ : List FsT} {a b : FsT} {P : FCtx Γ → Prop} {Q : FCtx Γ → FMD a × FMD b → Prop} {B : ℕ}
     {e : Expr OO Γ (.prod a b)} (he : SOK P (cpaFsE e) Q B) :
     SOK P (cpaFsE (.fst e)) (fun ρ y => ∃ p, Q ρ p ∧ y = p.1) B := liftReE_fst he
@@ -559,6 +669,12 @@ private theorem cpaFsE_noOp {Γ : List FsT} {t : FsT} {P : FCtx Γ → Prop} {Q 
     (hpost : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → Q ρ ((compilePureAuxExpr MB e).eval ρ)) :
     SOK P (cpaFsE e) Q 0 :=
   liftReE_of_hasNoOps (compilePureAuxExpr MB e) (compilePureAuxExpr_hasNoOps MB e hno) hfits hpost
+
+private theorem cpaFsE_tconst_none_thm {Γ : List FsT} {a : FsT} (P : FCtx Γ → Prop) :
+    SOK P (cpaFsE (.tconst .none : Expr OO Γ (.tbl (.opt a)))) (fun _ y => y = fun _ => none) 0 :=
+  cpaFsE_noOp _ rfl (fun _ _ _ => trivial) (fun _ _ _ => rfl)
+local syntax:max "cpaFsE_tconst_none " term:arg : term
+local macro_rules | `(cpaFsE_tconst_none $P) => `(cpaFsE_tconst_none_thm (A := A) (Wd := Wd) (idOf := idOf) (B0 := B0) $P)
 
 private theorem cpaFsE_let_noOp {Γ : List FsT} {a b : FsT} {P : FCtx Γ → Prop} {Qa : FCtx Γ → FMD a → Prop}
     {Q : FCtx Γ → FMD b → Prop} {Ba B : ℕ} {arg : Expr OO Γ a} {body : Expr OO (a :: Γ) b}
@@ -709,10 +825,13 @@ theorem lookupFC_sessOK (L : ℕ) (hL : Fits w L) (hL1 : Fits w (L + 1))
       (cpaFsE (.pair (.var .zero) (fsHsSetTable (.fst (.var (.succ .zero)))
         (.cons (.pair (.snd (.var (.succ .zero))) (.var .zero)) (fsHsTable (.fst (.var (.succ .zero))))))))
       (fun ρ2 (y : BitVec 256 × FsHs ℓ Pt) => ∃ h ik, Qh (envTl (envTl ρ2)) h ∧ Qik (envTl (envTl ρ2)) ik ∧
-        (y.2 = h ∨ y.2 = (h.1, (ik, y.1) :: h.2.1, h.2.2))) 0 :=
-    cpaFsE_noOp _ rfl
-      (fun ρ2 ⟨⟨⟨hP, hh', _⟩, _⟩, _⟩ _ => by rcases ρ2 with _ | ⟨_, _ | ⟨⟨h0, _⟩, _⟩⟩; exact ⟨trivial, trivial, ⟨⟨trivial, trivial⟩, trivial, hLenFit _ h0 hP hh'⟩, trivial, trivial, trivial, trivial, trivial⟩)
-      (fun ρ2 ⟨⟨⟨_, hh', hik'⟩, _⟩, _⟩ _ => by rcases ρ2 with _ | ⟨_, _ | ⟨⟨⟨_, _, _, _, _, _, _⟩, _⟩, _⟩⟩; exact ⟨_, _, hh', hik', Or.inr rfl⟩)
+        (y.2 = h ∨ y.2 = (h.1, (ik, y.1) :: h.2.1, h.2.2))) 0 := by
+    let P2 := fun ρ2 : FCtx (.base CKASort.k :: .prod (FsHsSrcTy ℓ Pt) (.base CKASort.i) :: Γ) => (P1 (envTl ρ2) ∧ True) ∧ True
+    have hH := cpaFsE_fst_eq (cpaFsE_v1 P2)
+    have hTbl := cpaFsE_cons_eq (cpaFsE_pair_eq (cpaFsE_snd_eq (cpaFsE_v1 P2)) (cpaFsE_v0 P2))
+      (cpaFsE_fst_eq (cpaFsE_snd_eq hH)) (fun ρ2 ⟨⟨⟨hP, hh', _⟩, _⟩, _⟩ => hLenFit _ _ hP hh')
+    exact sok_post (cpaFsE_pair_eq (cpaFsE_v0 P2) (cpaFsE_fsHsSetTable_eq0 hH hTbl))
+      (fun _ _ ⟨⟨⟨_, hh', hik'⟩, _⟩, _⟩ hy => hy.symm ▸ ⟨_, _, hh', hik', Or.inr rfl⟩)
   have hNoneBr : SOK (fun ρ1 => P1 ρ1 ∧ True)
       (cpaFsC (.bind (.sample (O := OO) (I := II) CKASamp.k .unit)
         (.ret (.pair (.var .zero) (fsHsSetTable (.fst (.var (.succ .zero)))
@@ -1420,21 +1539,24 @@ private theorem fsFsSendC_csArm_ok (Δcka : ℕ) (hΔ : Fits w (2 + Δcka))
         FsHsInv qep k tStar trRawCap ptCap natCap B0 crBits okH.2)
       (0 + max (0 + Bcs + (0 + max 0 0)) 0) := by
   cpa_ite_u
-  · exact (liftReE_and (liftReE_not (cSafeChE_sessOK (2 + Δcka) hΔ (liftReE_fst_eq (liftReE_snd_eq (liftReE_v0 _)))
-      ((liftReE_fst (liftReE_snd (liftReE_snd (liftReE_v0 _)))) <~T le_rfl)
+  · exact (liftReE_and (liftReE_not (cSafeChE_sessOK (2 + Δcka) hΔ (cpaFsE_fst_eq (cpaFsE_snd_eq (cpaFsE_v0 _)))
+      ((cpaFsE_fst (cpaFsE_snd (cpaFsE_snd (cpaFsE_v0 _)))) <~T le_rfl)
       (fun ρ _ l hP hEq hl => by subst hEq; exact hCtx ρ hP l hl)))
-      (liftReE_not ((liftReE_fst (liftReE_snd (liftReE_snd (liftReE_snd (liftReE_snd (liftReE_snd (liftReE_fst (liftReE_v0 _)))))))) <~T le_rfl))) <~T le_rfl
+      (liftReE_not ((cpaFsE_fst (cpaFsE_snd (cpaFsE_snd (cpaFsE_snd (cpaFsE_snd (cpaFsE_snd (cpaFsE_fst (cpaFsE_v0 _)))))))) <~T le_rfl))) <~T le_rfl
   · cpa_bind_a (fun _ (_ : Option FsSS) => True)
     · exact cpaFsC_query FSHdrTag.cs (.unit : Expr OO _ .unit) (cpaFsE_unit _) hcs (fun _ _ _ _ => trivial) (fun _ _ _ _ _ _ => trivial)
     · cpa_caseOpt_u
-      · exact (liftReE_v0 _) <~T le_rfl
-      · retNoOp2 (fun ρ2 ⟨hP, _⟩ _ => by peel ρ2 2; exact hInv _ hP)
-      · cpa_ret; cpa_noOp
-        · exact fun _ _ _ => ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩
-        · exact fun ρ3 ⟨hP, _⟩ _ => by
-            rcases ρ3 with _ | ⟨_, _ | ⟨_, _ | ⟨⟨⟨_, _, _, _, _, _, _⟩, _⟩, _⟩⟩⟩
-            exact hInv _ hP
-  · retNoOp2 (fun ρ1 hP _ => by peel ρ1 1; exact hInv _ hP)
+      · exact (cpaFsE_v0 _) <~T le_rfl
+      · cpa_ret
+        exact sok_post (cpaFsE_pair_eq (cpaFsE_bool _ false) (cpaFsE_fst_eq (cpaFsE_v1 _)))
+          (fun _ _ ⟨hP, _⟩ hy => hy.symm ▸ hInv _ hP)
+      · cpa_ret
+        exact sok_post (cpaFsE_pair_eq (cpaFsE_bool _ true)
+            (cpaFsE_fsHsSetSCorr_eq0 (cpaFsE_fst_eq (cpaFsE_v2 _)) (cpaFsE_bool _ true)))
+          (fun _ _ ⟨hP, _⟩ hy => by rw [hy]; exact hInv _ hP)
+  · cpa_ret
+    exact sok_post (cpaFsE_pair_eq (cpaFsE_bool _ true) (cpaFsE_fst_eq (cpaFsE_v0 _)))
+      (fun _ _ hP hy => hy.symm ▸ hInv _ hP)
 
 private theorem fsFsSendC_trChArm_ok
     {qep k tStar trRawCap pqCap adCap ptCap natCap crBits Btr Bch : ℕ}
@@ -1488,7 +1610,7 @@ private theorem fsFsSendC_trChArm_ok
   cpa_bind_a (fun _ (y : Option FsLct) => ∀ ct, y = some ct → ct.1 ≤ natCap ∧ ct.2.1.1.length ≤ trRawCap)
   · cpa_caseOpt_a (fun ρ2 o => o = (envHd (envTl ρ2)).2.2.2.2.2.2),
       (fun ρ2 mp => (envHd (envTl ρ2)).2.2.2.2.2.2 = some mp), (fun _ _ _ h => h.symm)
-    · exact liftReE_snd_eq (liftReE_snd_eq (liftReE_snd_eq (liftReE_snd_eq (liftReE_snd_eq (liftReE_snd_eq (liftReE_v1 _))))))
+    · exact cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_v1 _))))))
     · name_P Pcur
       exact cpaFsC_query (P := Pcur) FSHdrTag.tr _
         (cpaFsE_pair_eq (cpaFsE_fst_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_v1 _))))))
@@ -1506,36 +1628,33 @@ private theorem fsFsSendC_trChArm_ok
         (fun _ _ _ _ _ h => h)
   · cpa_caseOpt_a (fun _ o => ∀ ct, o = some ct → ct.1 ≤ natCap ∧ ct.2.1.1.length ≤ trRawCap),
       (fun _ ct => ct.1 ≤ natCap ∧ ct.2.1.1.length ≤ trRawCap), (fun _ ct _ h => h ct rfl)
-    · exact sok_post (liftReE_v0 _) (fun _ _ ⟨_, hct⟩ hEq => hEq ▸ hct)
-    · retNoOp2 (fun ρ3 ⟨⟨hP, _⟩, _⟩ _ => by peel ρ3 2; exact ⟨(hInv _ hP).mono (Nat.le_succ k), fun _ _ h => by cases h⟩)
-    · cpa_ret; cpa_noOp
-      · intro ρ4 ⟨⟨hP, _⟩, _⟩ _
-        have hh1 := hInv _ hP
-        rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, ⟨_, _, _, tr, cnt, _, _⟩⟩, _ | ⟨_, _⟩⟩⟩⟩
-        simp only [envHd_cons, envTl_cons] at hh1
-        have hcnt1 := lt_of_le_of_lt (Nat.add_le_add_right hh1.2.2.2.2.2.2.2.1 1) hk1Fit
-        have htr1 := lt_of_le_of_lt (Nat.add_le_add_right hh1.2.2.2.2.2.1 1) hk1Fit
-        dsimp only [fsHsSetCountTrans, fsHsCache, fsHsTable, fsHsSessions, fsHsTrans, fsHsCount, fsHsSCorr, fsHsExt,
-          compilePureAuxExpr, Expr.eval, exprFitsW, Computational.Proofs.ReductionDsl.MacroLift.mapVarAux]
-        exact ⟨⟨trivial, trivial⟩, trivial, trivial, trivial,
-          ⟨⟨⟨trivial, fits_one hw0, hcnt1⟩, ⟨trivial, trivial⟩⟩, trivial, htr1⟩,
-          ⟨trivial, fits_one hw0, hcnt1⟩, trivial, trivial⟩
-      · intro ρ4 ⟨⟨hP, _⟩, hct1, hct2⟩ _
-        have hh1 := hInv _ hP; have ⟨h5a, h5b⟩ := hHdr _ hP
-        rcases ρ4 with _ | ⟨ct, _ | ⟨_, _ | ⟨⟨_, ⟨c, t, s, tr, cnt, sc, ex⟩⟩, _ | ⟨tup, _⟩⟩⟩⟩
-        simp only [envHd_cons, envTl_cons] at h5a h5b hh1 hct1 hct2
-        have hhm := hh1.mono (Nat.le_succ k)
-        change FsHsInv qep (k + 1) tStar trRawCap ptCap natCap B0 crBits
-          (c, t, s, ((cnt + 1, (tup.2.2.2.2.1, ct)) :: tr), cnt + 1, sc, ex) ∧ _
-        refine ⟨⟨hhm.1, hhm.2.1, hhm.2.2.1, hhm.2.2.2.1, hhm.2.2.2.2.1,
-          (by rw [List.length_cons]; have := hh1.2.2.2.2.2.1; omega),
-          fun x hx => (List.mem_cons.mp hx).elim
-            (fun h => h ▸ ⟨by have := hh1.2.2.2.2.2.2.2.1; omega, h5a, h5b, hct1, hct2⟩)
-            (hhm.2.2.2.2.2.2.1 x),
-          (by have := hh1.2.2.2.2.2.2.2.1; omega), hhm.2.2.2.2.2.2.2.2⟩,
-          fun _ _ hs => by
-            injection hs with hs; rcases Prod.mk.inj hs with ⟨rfl, rfl⟩
-            exact ⟨(fun _ h => by cases h), Nat.le_trans hct1 (by omega), hct2⟩⟩
+    · exact sok_post (cpaFsE_v0 _) (fun _ _ ⟨_, hct⟩ hEq => hEq ▸ hct)
+    · cpa_ret
+      exact sok_post (cpaFsE_pair_eq (cpaFsE_none _) (cpaFsE_snd_eq (cpaFsE_v1 _)))
+        (fun _ _ ⟨⟨hP, _⟩, _⟩ hy => hy.symm ▸ ⟨(hInv _ hP).mono (Nat.le_succ k), fun _ _ h => by cases h⟩)
+    · cpa_ret
+      name_P P4
+      have hH2 := cpaFsE_snd_eq (cpaFsE_v2 P4)
+      have hCnt1 := cpaFsE_add_eq (cpaFsE_fst_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_snd_eq hH2)))))
+        (cpaFsE_nat P4 1 (fits_one hw0))
+        (fun ρ4 ⟨⟨hP, _⟩, _⟩ => lt_of_le_of_lt (Nat.add_le_add_right (hInv _ hP).2.2.2.2.2.2.2.1 1) hk1Fit)
+      have hTr1 := cpaFsE_cons_eq
+        (cpaFsE_pair_eq hCnt1 (cpaFsE_pair_eq (cpaFsE_fst_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_v3 P4)))))) (cpaFsE_v0 P4)))
+        (cpaFsE_fst_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_snd_eq hH2))))
+        (fun ρ4 ⟨⟨hP, _⟩, _⟩ => lt_of_le_of_lt (Nat.add_le_add_right (hInv _ hP).2.2.2.2.2.1 1) hk1Fit)
+      exact sok_post (cpaFsE_pair_eq (cpaFsE_some_eq (cpaFsE_pair_eq (cpaFsE_none P4) (cpaFsE_v0 P4)))
+          (cpaFsE_fsHsSetCountTrans_eq0 hH2 hCnt1 hTr1))
+        (fun ρ4 _ ⟨⟨hP, _⟩, hct1, hct2⟩ hy => by
+          rw [hy]; have hh1 := hInv _ hP; have ⟨h5a, h5b⟩ := hHdr _ hP; have hhm := hh1.mono (Nat.le_succ k)
+          refine ⟨⟨hhm.1, hhm.2.1, hhm.2.2.1, hhm.2.2.2.1, hhm.2.2.2.2.1,
+            (by rw [List.length_cons]; exact Nat.add_le_add_right hh1.2.2.2.2.2.1 1),
+            fun x hx => (List.mem_cons.mp hx).elim
+              (fun h => h ▸ ⟨Nat.add_le_add_right hh1.2.2.2.2.2.2.2.1 1, h5a, h5b, hct1, hct2⟩)
+              (hhm.2.2.2.2.2.2.1 x),
+            Nat.add_le_add_right hh1.2.2.2.2.2.2.2.1 1, hhm.2.2.2.2.2.2.2.2⟩,
+            fun _ _ hs => by
+              injection hs with hs; rcases Prod.mk.inj hs with ⟨rfl, rfl⟩
+              exact ⟨(fun _ h => by cases h), Nat.le_trans hct1 (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_succ _)), hct2⟩⟩)
 
 /-- **`fsFsSendC Δcka`**: handles challenger `.cs`/`.tr`/`.ch` queries (`ssv = none, ext = none`),
 post-`.cr` cached `ext` local `fsSend` (`ssv = none, ext = some (ss, rs)`), and local `ssv = some ss`
@@ -1617,14 +1736,16 @@ theorem fsFsSendC_sessOK (Δcka : ℕ) (hΔ : Fits w (2 + Δcka))
     · cpa_caseOpt_a (fun ρ1 o => o = (envHd ρ1).2.2.2.1), (fun ρ1 ss => (envHd ρ1).2.2.2.1 = some ss), (fun _ _ _ h => h.symm)
       · exact liftReE_fst_eq (liftReE_snd_eq (liftReE_snd_eq (liftReE_snd_eq (liftReE_v0 _))))
       · cpa_caseOpt_a (fun ρ1 o => o = (envHd ρ1).1.2.2.2.2.2.2), (fun ρ1 p => (envHd ρ1).1.2.2.2.2.2.2 = some p), (fun _ _ _ h => h.symm)
-        · exact cpaFsE_noOp _ rfl (fun _ _ _ => trivial) (fun ρ1 _ _ => by rcases ρ1 with _ | ⟨⟨⟨_, _, _, _, _, _, _⟩, _⟩, _⟩; rfl)
+        · exact cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_fst_eq (cpaFsE_v0 _)))))))
         · cpa_bind_a (fun _ (okH : Bool × FsHs ℓ Pt) => FsHsInv qep k tStar trRawCap ptCap natCap B0 crBits okH.2)
           · exact fsFsSendC_csArm_ok Δcka hΔ hcs
               (fun _ ⟨⟨⟨_, hh0, _⟩, _⟩, _⟩ => hh0)
               (fun _ ⟨⟨⟨_, _, hctx', _⟩, _⟩, _⟩ => hctx')
           · cpa_ite_u
             · exact (liftReE_not (liftReE_fst (liftReE_v0 _))) <~T le_rfl
-            · retNoOp2 (fun ρ2 ⟨_, hh1⟩ _ => by peel ρ2 1; exact ⟨hh1.mono (Nat.le_succ k), fun _ _ h => by cases h⟩)
+            · cpa_ret
+              exact sok_post (cpaFsE_pair_eq (cpaFsE_none _) (cpaFsE_snd_eq (cpaFsE_v0 _)))
+                (fun _ _ ⟨_, hh1⟩ hy => hy.symm ▸ ⟨hh1.mono (Nat.le_succ k), fun _ _ h => by cases h⟩)
             · exact fsFsSendC_trChArm_ok (pqCap := pqCap) (adCap := adCap) hk1Fit htr hch
                 (fun _ ⟨_, hh1⟩ => hh1)
                 (fun _ ⟨⟨⟨⟨_, _, _, _, h5a, h5b, _⟩, _⟩, _⟩, _⟩ => ⟨h5a, h5b⟩)
@@ -1642,11 +1763,15 @@ theorem fsFsSendC_sessOK (Δcka : ℕ) (hΔ : Fits w (2 + Δcka))
             (cpaFsE_some (cpaFsE_pair (cpaFsE_fst hFs) (cpaFsE_snd_eq (cpaFsE_v0 Pcur))))
           refine sok_post (liftReE_pair (liftReE_some (liftReE_pair (liftReE_none (t := fsSendStT) Pcur) (liftReE_snd hFs))) hSet) ?_
           rintro ρ2 ⟨_, _⟩ ⟨⟨⟨_, hh0, _⟩, _⟩, hext⟩ ⟨⟨⟨_, _⟩, ⟨hno, ⟨_, hfs1, e1⟩⟩, ho⟩, ⟨_, ⟨⟨_, rs'⟩, ⟨⟨_, hfs2, e2⟩, ers⟩, hexEq⟩, hh1⟩⟩
-          rcases ρ2 with _ | ⟨⟨ssE, rsE⟩, _ | ⟨⟨⟨_, _, _, _, _, _, _⟩, _⟩, _⟩⟩
-          simp only [envHd_cons, envTl_cons] at hh0 hext hfs1 hfs2 e1 e2 ers hh1; dsimp only at hno ers e1 e2; subst hno ho hexEq hh1 ers
-          have ⟨hssLe, hrsLe⟩ := hh0.2.2.2.2.2.2.2.2 ssE rs' hext
-          exact ⟨hh0.upd_ext (fun _ _ hEq => by injection hEq with hEq; rcases Prod.mk.inj hEq with ⟨rfl, rfl⟩; exact ⟨by rw [e2, hfs2.1]; omega, le_trans hrsLe.1 (Nat.add_le_add_left (Nat.mul_le_mul_right _ (Nat.le_succ k)) _), hrsLe.2⟩),
-            fun _ _ hs => by injection hs with hs; rcases Prod.mk.inj hs with ⟨rfl, rfl⟩; exact ⟨(fun _ h => by cases h), by rw [e1, hfs1.2.1]; omega, le_trans (e1 ▸ hfs1.2.2) hRawLe⟩⟩
+          dsimp only at hno ers e1 e2; subst hno ho hexEq hh1 ers
+          have ⟨hssLe, hrsLe⟩ := hh0.2.2.2.2.2.2.2.2 (envHd ρ2).1 (envHd ρ2).2 hext
+          exact ⟨hh0.upd_ext (fun _ _ hEq => by
+              injection hEq with hEq; rcases Prod.mk.inj hEq with ⟨rfl, rfl⟩
+              exact ⟨by rw [e2, hfs2.1]; exact Nat.add_le_add_right hssLe 1,
+                le_trans hrsLe.1 (Nat.add_le_add_left (Nat.mul_le_mul_right _ (Nat.le_succ k)) _), hrsLe.2⟩),
+            fun _ _ hs => by
+              injection hs with hs; rcases Prod.mk.inj hs with ⟨rfl, rfl⟩
+              exact ⟨(fun _ h => by cases h), by rw [e1, hfs1.2.1]; exact Nat.add_le_add_right hssLe 1, le_trans (e1 ▸ hfs1.2.2) hRawLe⟩⟩
       · cpa_ret; name_P Pcur
         have hFs := (cpaFsE_op (P := Pcur) (Q := fun ρ2 (res : FsSS × FsLct) => res.1.2 = (envHd ρ2).2 + 1 ∧ res.2.1 = (envHd ρ2).2 + 1 ∧ res.2.2.1.1.length ≤ localRawCap)
           CKAOp.fsSend _ (cpaFsE_pair_eq (cpaFsE_v0 Pcur)
@@ -2071,7 +2196,7 @@ theorem fsFsRecvC_sessOK (hw64 : 64 ≤ w) (L B : ℕ) (hL : Fits w L)
     · cpa_caseOpt_a (fun ρ1 o => o = (envHd ρ1).2.1), (fun ρ1 rs => (envHd ρ1).2.1 = some rs), (fun _ _ _ h => h.symm)
       · exact liftReE_fst_eq (liftReE_snd_eq (liftReE_v0 _))
       · cpa_caseOpt_a (fun ρ1 o => o = (envHd ρ1).1.2.2.2.2.2.2), (fun ρ1 p => (envHd ρ1).1.2.2.2.2.2.2 = some p), (fun _ _ _ h => h.symm)
-        · exact cpaFsE_noOp _ rfl (fun _ _ _ => trivial) (fun ρ1 _ _ => by rcases ρ1 with _ | ⟨⟨⟨_, _, _, _, _, _, _⟩, _⟩, _⟩; rfl)
+        · exact cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_fst_eq (cpaFsE_v0 _)))))))
         · exact fsFsRecvC_chalArm_ok (B0 := B0) hw64 L hL hsFit hmCapLe hRecMsgOK hPtEq hSer hU64 hBv hij hdl
             (fun _ ⟨⟨⟨_, hh0, _⟩, _⟩, _⟩ => hh0)
             (fun _ ⟨⟨⟨_, _, hrsv0, _⟩, hrsvN⟩, _⟩ => hrsvN ▸ hrsv0)
@@ -2097,20 +2222,33 @@ theorem fsFsRecvC_sessOK (hw64 : 64 ≤ w) (L B : ℕ) (hL : Fits w L)
                     _ = natCap + (k + 1) * (maxForwardJumps + 1) := by ring
                 exact ⟨lt_of_le_of_lt hStep hExtRsFit, hB0Fit, he'.1, hhdr'⟩)
               (fun _ _ _ _ hx h => by subst hx; exact h)
-          · retNoOp2 (fun ρ2 ⟨⟨⟨⟨_, hh0, hrsv0, _⟩, hrsvN⟩, _⟩, _⟩ _ => by peel ρ2 2; exact ⟨none, hrsvN ▸ hrsv0, hh0.mono (Nat.le_succ k), fun _ _ _ hm => by cases hm⟩)
+          · cpa_ret
+            exact sok_post (cpaFsE_pair_eq (cpaFsE_some_eq (cpaFsE_none _)) (cpaFsE_fst_eq (cpaFsE_v1 _)))
+              (fun _ _ ⟨⟨⟨⟨_, hh0, hrsv0, _⟩, hrsvN⟩, _⟩, _⟩ hy =>
+                hy.symm ▸ ⟨none, hrsvN ▸ hrsv0, hh0.mono (Nat.le_succ k), fun _ _ _ hm => by cases hm⟩)
           · cpa_ret; name_P Pcur
-            refine sok_post (liftReE_pair
-              (cpaFsE_noOp (P := Pcur) (.some (.some (.pair (.none : Expr OO _ (.opt (.base CKASort.rs))) (.snd (.var .zero))))) rfl (fun _ _ _ => ⟨trivial, trivial⟩) (fun ρ3 _ _ => by peel ρ3 1; rfl) : SOK Pcur _ (fun ρ3 o => o = some (some (none, (envHd ρ3).2))) 0)
-              (fsHsSetExt_eq_sessOK (A := A) (Wd := Wd) (idOf := idOf) (B0 := B0) (cpaFsE_fst_eq (cpaFsE_v2 Pcur))
-                (liftReE_some (liftReE_pair (liftReE_fst_eq (liftReE_v1 Pcur)) (liftReE_fst_eq (liftReE_v0 Pcur)))))) ?_
-            rintro ρ3 ⟨_, _⟩ ⟨⟨⟨⟨_, hh0, hrsv0, _, he', _⟩, hrsvN⟩, hext⟩, h1r, h2r, h3r, h4r⟩ ⟨ho, ⟨_, ⟨⟨a1, _⟩, ⟨e1, e2⟩, e3⟩, hh1⟩⟩
-            rcases ρ3 with _ | ⟨⟨_, _, _⟩, _ | ⟨⟨_, rsE⟩, _ | ⟨⟨⟨_, _, _, _, _, _, _⟩, _⟩, _⟩⟩⟩
-            simp only [envHd_cons, envTl_cons] at hh0 hrsv0 he' hrsvN hext h1r h2r h3r h4r ho e1 e2 hh1; subst ho e1 e2 e3 hh1
-            have ⟨hssLe, hrsLe, _⟩ := hh0.2.2.2.2.2.2.2.2 a1 rsE hext
+            refine sok_post (cpaFsE_pair_eq
+              (cpaFsE_some_eq (cpaFsE_some_eq (cpaFsE_pair_eq (cpaFsE_none Pcur) (cpaFsE_snd_eq (cpaFsE_v0 Pcur)))))
+              (cpaFsE_fsHsSetExt_eq0 (cpaFsE_fst_eq (cpaFsE_v2 Pcur))
+                (cpaFsE_some_eq (cpaFsE_pair_eq (cpaFsE_fst_eq (cpaFsE_v1 Pcur)) (cpaFsE_fst_eq (cpaFsE_v0 Pcur)))))) ?_
+            intro ρ3 _ ⟨⟨⟨⟨_, hh0, hrsv0, _, he', _⟩, hrsvN⟩, hext⟩, h1r, h2r, h3r, h4r⟩ hy
+            rw [hy]
+            have ⟨hssLe, hrsLe, _⟩ := hh0.2.2.2.2.2.2.2.2 (envHd (envTl ρ3)).1 (envHd (envTl ρ3)).2 hext
+            have hRsStep : (envHd ρ3).1.2.1 ≤ natCap + (k + 1) * (maxForwardJumps + 1) := by
+              calc (envHd ρ3).1.2.1 ≤ (envHd (envTl ρ3)).2.2.1 + maxForwardJumps + 1 := h1r
+                _ ≤ (natCap + k * (maxForwardJumps + 1)) + maxForwardJumps + 1 :=
+                  Nat.add_le_add_right (Nat.add_le_add_right hrsLe _) _
+                _ = natCap + (k + 1) * (maxForwardJumps + 1) := by ring
             exact ⟨none, hrsvN ▸ hrsv0, hh0.upd_ext (fun _ _ hEq => by
                 injection hEq with hEq; rcases Prod.mk.inj hEq with ⟨rfl, rfl⟩
-                exact ⟨by bound_solve, by bound_solve, Or.inr (le_trans h2r (by bound_solve))⟩),
-              fun _ _ _ hm => by injection hm with hm; injection hm with hm; obtain ⟨rfl, rfl, rfl⟩ := hm; exact ⟨le_trans h3r hBLeNat, hRecMsgOK _ (by have := he'.1; omega), fun _ => rfl, fun _ hs => by cases hs⟩⟩
+                exact ⟨Nat.le_trans hssLe (Nat.le_succ _), hRsStep,
+                  Or.inr (Nat.le_trans h2r (Nat.add_le_add_right (Nat.min_le_left _ _) _))⟩),
+              fun _ _ _ hm => by
+                injection hm with hm; injection hm with hm
+                rcases Prod.mk.inj hm with ⟨rfl, hm2⟩
+                have hi' := congrArg Prod.fst hm2; have hm' := congrArg Prod.snd hm2; subst hi'; subst hm'
+                exact ⟨le_trans h3r hBLeNat, hRecMsgOK _ (Nat.le_trans h4r (Nat.add_le_add_right he'.1 8)),
+                  fun _ => rfl, fun _ hs => by cases hs⟩⟩
       · cpa_caseOpt_a
           (fun ρ2 (res : Option (FsRS × ℕ × FsMsg ℓ)) => ∀ rs' i' pub m, res = some (rs', (i', (pub, m))) →
             rs'.2.1 ≤ (envHd ρ2).2.1 + maxForwardJumps + 1 ∧ rs'.2.2.length ≤ min B0 (envHd ρ2).2.2.length + maxForwardJumps ∧
@@ -2121,20 +2259,29 @@ theorem fsFsRecvC_sessOK (hw64 : 64 ≤ w) (L B : ℕ) (hL : Fits w L)
           (fun _ x _ h => h x.1 x.2.1 x.2.2.1 x.2.2.2 rfl)
         · exact cpaFsE_op (.fsReceive B) _ (cpaFsE_pair_eq (cpaFsE_v0 _)
             (cpaFsE_pair_eq (cpaFsE_fst_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_v1 _)))) (cpaFsE_fst_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_v1 _))))))) hfsRecv
-            (fun _ _ ⟨⟨hP, _, hrsv0, hhdr', he', _⟩, hsome⟩ hx => by
+            (fun ρ2 _ ⟨⟨hP, _, hrsv0, hhdr', he', _⟩, hsome⟩ hx => by
               subst hx; have hrsLe := hRsvBound _ _ hP (hsome ▸ hrsv0)
-              exact ⟨lt_of_le_of_lt (by bound_solve) hLocRsFit, hB0Fit, he'.1, hhdr'⟩)
+              have hStep : (envHd ρ2).2.1 + maxForwardJumps + 1 ≤ (k + 1) * (maxForwardJumps + 1) := by
+                calc _ ≤ k * (maxForwardJumps + 1) + maxForwardJumps + 1 := Nat.add_le_add_right (Nat.add_le_add_right hrsLe _) _
+                  _ = (k + 1) * (maxForwardJumps + 1) := by ring
+              exact ⟨lt_of_le_of_lt hStep hLocRsFit, hB0Fit, he'.1, hhdr'⟩)
             (fun _ _ _ _ hx h => by subst hx; exact h)
-        · retNoOp2 (fun ρ2 ⟨⟨⟨_, hh0, hrsv0, _⟩, hsome⟩, _⟩ _ => by peel ρ2 2; exact ⟨some _, hsome ▸ hrsv0, hh0.mono (Nat.le_succ k), fun _ _ _ hm => by cases hm⟩)
-        · cpa_ret; cpa_noOp
-          · exact fun _ _ _ => ⟨⟨trivial, trivial⟩, trivial⟩
-          · intro ρ3 ⟨⟨⟨_, hh0, hrsv0, _, he', _⟩, hsome⟩, h1r, h2r, h3r, h4r⟩ _
-            rcases ρ3 with _ | ⟨⟨rs', idx', msg'⟩, _ | ⟨rs0, _ | ⟨_, _⟩⟩⟩
-            simp only [envHd_cons, envTl_cons] at hh0 hrsv0 he' hsome h1r h2r h3r h4r
-            refine ⟨some rs0, hsome ▸ hrsv0, hh0.mono (Nat.le_succ k), fun _ _ _ hm => ?_⟩
-            change some (some (some rs', idx', msg')) = _ at hm
-            injection hm with hm; injection hm with hm; obtain ⟨rfl, rfl, rfl⟩ := hm
-            exact ⟨le_trans h3r hBLeNat, hRecMsgOK _ (by have := he'.1; omega), (fun h => by cases h), fun _ hrs => by injection hrs with hrs; subst hrs; exact ⟨rs0, rfl, h1r, h2r⟩⟩
+        · cpa_ret
+          exact sok_post (cpaFsE_pair_eq (cpaFsE_some_eq (cpaFsE_none _)) (cpaFsE_fst_eq (cpaFsE_v1 _)))
+            (fun _ _ ⟨⟨⟨_, hh0, hrsv0, _⟩, hsome⟩, _⟩ hy =>
+              hy.symm ▸ ⟨some _, hsome ▸ hrsv0, hh0.mono (Nat.le_succ k), fun _ _ _ hm => by cases hm⟩)
+        · cpa_ret
+          exact sok_post (cpaFsE_pair_eq
+              (cpaFsE_some_eq (cpaFsE_some_eq (cpaFsE_pair_eq (cpaFsE_some_eq (cpaFsE_fst_eq (cpaFsE_v0 _))) (cpaFsE_snd_eq (cpaFsE_v0 _)))))
+              (cpaFsE_fst_eq (cpaFsE_v2 _)))
+            (fun ρ3 _ ⟨⟨⟨_, hh0, hrsv0, _, he', _⟩, hsome⟩, h1r, h2r, h3r, h4r⟩ hy => by
+              rw [hy]
+              refine ⟨some (envHd (envTl ρ3)), hsome ▸ hrsv0, hh0.mono (Nat.le_succ k), fun _ _ _ hm => ?_⟩
+              injection hm with hm; injection hm with hm
+              rcases Prod.mk.inj hm with ⟨rfl, hm2⟩
+              have hi' := congrArg Prod.fst hm2; have hm' := congrArg Prod.snd hm2; subst hi'; subst hm'
+              exact ⟨le_trans h3r hBLeNat, hRecMsgOK _ (Nat.le_trans h4r (Nat.add_le_add_right he'.1 8)),
+                (fun h => by cases h), fun _ hrs => by injection hrs with hrs; subst hrs; exact ⟨envHd (envTl ρ3), rfl, h1r, h2r⟩⟩)
   · omega
 
 /-- **`fsCommitC`**: pure `return (some newE, hE)` (`cost = Bnew + Bh`). -/
@@ -2278,52 +2425,46 @@ private theorem fsRevealC_ssArm_ok
       (0 + max 0 (0 + max (0 + max (0 + Bcs + (0 + max 0 0)) 0) 0)) := by
   cpa_caseOpt_a (fun ρ1 o => o = (envHd ρ1).2.2.2.1),
     (fun ρ1 ssv => (envHd ρ1).2.2.2.1 = some ssv), (fun _ _ _ h => h.symm)
-  · cpa_noOp
-    · exact fun _ _ _ => trivial
-    · exact fun ρ1 _ _ => by rcases ρ1 with _ | ⟨⟨_, _, _, _, _, _, _⟩, _⟩; rfl
-  · retNoOp2 (fun ρ1 ⟨hP, _⟩ _ => by
-      have hh0 := hInv _ hP; peel ρ1 1
-      exact ⟨hh0, fun _ h => by injection h with h; subst h; intro _ hs; cases hs⟩)
+  · exact cpaFsE_fst_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_v0 _))))
+  · cpa_ret
+    exact sok_post (cpaFsE_pair_eq (cpaFsE_some_eq (cpaFsE_none _)) (cpaFsE_fst_eq (cpaFsE_v0 _)))
+      (fun _ _ ⟨hP, _⟩ hy => hy.symm ▸ ⟨hInv _ hP, fun _ h => by injection h with h; subst h; intro _ hs; cases hs⟩)
   · cpa_caseOpt_a (fun ρ2 o => o = envHd ρ2), (fun ρ2 ss => envHd ρ2 = some ss), (fun _ _ _ h => h.symm)
-    · exact liftReE_v0 _
+    · exact cpaFsE_v0 _
     · cpa_caseOpt_a (fun ρ2 o => o = (envHd (envTl ρ2)).1.2.2.2.2.2.2),
         (fun ρ2 p => (envHd (envTl ρ2)).1.2.2.2.2.2.2 = some p), (fun _ _ _ h => h.symm)
-      · exact cpaFsE_noOp _ rfl (fun _ _ _ => trivial)
-          (fun ρ2 _ _ => by rcases ρ2 with _ | ⟨_, _ | ⟨⟨⟨_, _, _, _, _, _, _⟩, _⟩, _⟩⟩; rfl)
+      · exact cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_fst_eq (cpaFsE_v1 _)))))))
       · cpa_bind_a (fun _ (y : Option FsSS) => ∀ ss, y = some ss → ss.2 ≤ natCap)
         · exact cpaFsC_query FSHdrTag.cs (.unit : Expr OO _ .unit) (cpaFsE_unit _) hcs
             (fun _ _ _ _ => trivial) (fun _ _ _ _ _ h => h)
         · cpa_caseOpt_a (fun _ o => ∀ ss, o = some ss → ss.2 ≤ natCap),
             (fun _ ss => ss.2 ≤ natCap), (fun _ ss _ h => h ss rfl)
-          · exact sok_post (liftReE_v0 _) (fun _ _ ⟨_, h⟩ hEq => hEq ▸ h)
-          · retNoOp2 (fun ρ3 ⟨⟨⟨⟨⟨hP, _⟩, _⟩, _⟩, _⟩, _⟩ _ => by
-              have hh0 := hInv _ hP; peel ρ3 3; exact ⟨hh0, fun _ h => by cases h⟩)
-          · cpa_ret; cpa_noOp
-            · exact fun _ _ _ => ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩
-            · intro ρ4 ⟨⟨⟨⟨⟨hP, _⟩, _⟩, _⟩, _⟩, hss⟩ _
-              have hh0 := hInv _ hP
-              rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨⟨⟨_, _, _, _, _, _, _⟩, _⟩, _⟩⟩⟩⟩
-              simp only [envHd_cons] at hss
-              exact ⟨hh0, fun _ h => by
-                injection h with h; subst h; intro _ hs; injection hs with hs; subst hs
-                simp only [compilePureAuxExpr, Expr.eval, env_get_zero,
-                  Computational.Proofs.ReductionDsl.MacroLift.mapVarAux]
-                exact Nat.le_trans hss (Nat.le_add_right _ _)⟩
-      · retNoOp2 (fun ρ3 ⟨⟨⟨hP, _⟩, _⟩, hext⟩ _ => by
-          have hh0 := hInv _ hP
-          rcases ρ3 with _ | ⟨⟨ss0, rs0⟩, _ | ⟨_, _ | ⟨_, _⟩⟩⟩
-          exact ⟨hh0, fun _ h => by
-            injection h with h; subst h; intro _ hs; injection hs with hs; subst hs
-            exact (hh0.2.2.2.2.2.2.2.2 ss0 rs0 hext).1⟩)
-    · retNoOp2 (fun ρ3 ⟨⟨hP, hvs⟩, hss⟩ _ => by
-        have hh0 := hInv _ hP; have hvp0 := hVp _ hP
-        rcases ρ3 with _ | ⟨ss0, _ | ⟨_, _ | ⟨_, _⟩⟩⟩; simp only [envHd_cons] at hvs hss
-        have hle := hvp0.1 _ ss0 hvs hss
-        exact ⟨hh0, fun _ h => by
-          injection h with h; subst h; intro _ hs; injection hs with hs; subst hs
-          simp only [compilePureAuxExpr, Expr.eval, env_get_zero,
-            Computational.Proofs.ReductionDsl.MacroLift.mapVarAux]
-          omega⟩)
+          · exact sok_post (cpaFsE_v0 _) (fun _ _ ⟨_, h⟩ hEq => hEq ▸ h)
+          · cpa_ret
+            exact sok_post (cpaFsE_pair_eq (cpaFsE_none _) (cpaFsE_fst_eq (cpaFsE_v2 _)))
+              (fun _ _ ⟨⟨⟨⟨⟨hP, _⟩, _⟩, _⟩, _⟩, _⟩ hy => hy.symm ▸ ⟨hInv _ hP, fun _ h => by cases h⟩)
+          · cpa_ret
+            exact sok_post (cpaFsE_pair_eq (cpaFsE_some_eq (cpaFsE_some_eq (cpaFsE_v0 _)))
+                (cpaFsE_fsHsSetSCorr_eq0 (cpaFsE_fst_eq (cpaFsE_v3 _)) (cpaFsE_bool _ true)))
+              (fun _ _ ⟨⟨⟨⟨⟨hP, _⟩, _⟩, _⟩, _⟩, hss⟩ hy => by
+                rw [hy]; exact ⟨hInv _ hP, fun _ h => by
+                  injection h with h; subst h; intro _ hs; injection hs with hs; subst hs
+                  exact Nat.le_trans hss (Nat.le_add_right _ _)⟩)
+      · cpa_ret
+        exact sok_post (cpaFsE_pair_eq (cpaFsE_some_eq (cpaFsE_some_eq (cpaFsE_fst_eq (cpaFsE_v0 _))))
+            (cpaFsE_fst_eq (cpaFsE_v2 _)))
+          (fun ρ3 _ ⟨⟨⟨hP, _⟩, _⟩, hext⟩ hy => by
+            rw [hy]; have hh0 := hInv _ hP
+            exact ⟨hh0, fun _ h => by
+              injection h with h; subst h; intro _ hs; injection hs with hs; subst hs
+              exact (hh0.2.2.2.2.2.2.2.2 (envHd ρ3).1 (envHd ρ3).2 hext).1⟩)
+    · cpa_ret
+      exact sok_post (cpaFsE_pair_eq (cpaFsE_some_eq (cpaFsE_some_eq (cpaFsE_v0 _)))
+          (cpaFsE_fst_eq (cpaFsE_v2 _)))
+        (fun ρ3 _ ⟨⟨hP, hvs⟩, hss⟩ hy => by
+          rw [hy]; have hle := (hVp _ hP).1 _ (envHd ρ3) hvs hss
+          exact ⟨hInv _ hP, fun _ h => by
+            injection h with h; subst h; intro _ hs; injection hs with hs; subst hs; omega⟩)
 
 private theorem fsRevealC_rsExtArm_ok (tStar : ℕ) (htStar : Fits w tStar)
     {qep k trRawCap ptCap natCap crBits Bcr : ℕ}
@@ -2358,21 +2499,21 @@ private theorem fsRevealC_rsExtArm_ok (tStar : ℕ) (htStar : Fits w tStar)
       (0 + max 0 (0 + max (0 + max (0 + max 0 (0 + Bcr + (0 + max 0 0))) 0) 0)) := by
   cpa_caseOpt_a (fun ρ3 o => o = (envHd (envTl (envTl ρ3))).2.2.2.2.1 tStar),
     (fun ρ3 rsv => (envHd (envTl (envTl ρ3))).2.2.2.2.1 tStar = some rsv), (fun _ _ _ h => h.symm)
-  · cpa_noOp
-    · exact fun _ _ _ => ⟨trivial, htStar⟩
-    · exact fun ρ3 _ _ => by rcases ρ3 with _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, _, _, _, _, _, _⟩, _⟩⟩⟩; rfl
-  · retNoOp2 (fun ρ3 ⟨hP, hno⟩ _ => by
-      have hh1 := hInv _ hP; peel ρ3 2
-      exact ⟨hh1, fun _ _ hsn => by rw [← hno] at hsn; cases hsn⟩)
+  · exact cpaFsE_tget_eq (cpaFsE_fst_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_v2 _))))))
+      (cpaFsE_nat _ tStar htStar)
+  · cpa_ret
+    exact sok_post (cpaFsE_pair_eq (cpaFsE_some_eq (cpaFsE_none _)) (cpaFsE_snd_eq (cpaFsE_v1 _)))
+      (fun _ _ ⟨hP, hno⟩ hy => hy.symm ▸ ⟨hInv _ hP, fun _ _ hsn => by rw [← hno] at hsn; cases hsn⟩)
   · cpa_caseOpt_a (fun ρ4 o => o = envHd ρ4), (fun ρ4 rs => envHd ρ4 = some rs), (fun _ _ _ h => h.symm)
-    · exact liftReE_v0 _
+    · exact cpaFsE_v0 _
     · cpa_caseOpt_a (fun ρ4 o => o = (envHd (envTl (envTl ρ4))).2.2.2.2.2.2.2),
         (fun ρ4 p => (envHd (envTl (envTl ρ4))).2.2.2.2.2.2.2 = some p), (fun _ _ _ h => h.symm)
-      · exact cpaFsE_noOp _ rfl (fun _ _ _ => trivial)
-          (fun ρ4 _ _ => by rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, ⟨_, _, _, _, _, _, _⟩⟩, _⟩⟩⟩; rfl)
+      · exact cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_snd_eq (cpaFsE_v2 _)))))))
       · cpa_ite_a (fun _ b => b = false)
-        · exact liftReE_bool _ false
-        · retNoOp2 (fun _ h _ => by cases h.2)
+        · exact cpaFsE_bool _ false
+        · cpa_ret
+          exact sok_post (cpaFsE_pair_eq (cpaFsE_none _) (cpaFsE_snd_eq (cpaFsE_v2 _)))
+            (fun _ _ h _ => by cases h.2)
         · cpa_bind_a (fun _ (y : Option (FsSS × FsRS)) =>
             ∀ ss rs, y = some (ss, rs) → ss.2 ≤ natCap ∧ rs.2.1 ≤ natCap ∧
               (BitCodec.encode (fsRecvStOfV (ℓ := ℓ) (Pt := Pt) rs)).length ≤ crBits)
@@ -2384,34 +2525,32 @@ private theorem fsRevealC_rsExtArm_ok (tStar : ℕ) (htStar : Fits w tStar)
               (fun _ p => p.1.2 ≤ natCap ∧ p.2.2.1 ≤ natCap ∧
                 (BitCodec.encode (fsRecvStOfV (ℓ := ℓ) (Pt := Pt) p.2)).length ≤ crBits),
               (fun _ p _ h => h p.1 p.2 rfl)
-            · exact sok_post (liftReE_v0 _) (fun _ _ ⟨_, h⟩ hEq => hEq ▸ h)
-            · retNoOp2 (fun ρ5 ⟨⟨⟨⟨⟨⟨hP, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ _ => by
-                have hh1 := hInv _ hP; peel ρ5 4; exact ⟨hh1, fun _ h => by cases h⟩)
-            · cpa_ret; cpa_noOp
-              · exact fun _ _ _ => by
-                  simp only [fsHsSetExt, compilePureAuxExpr, exprFitsW]
-                  exact ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩
-              · intro ρ6 ⟨⟨⟨⟨⟨⟨hP, _⟩, _⟩, _⟩, _⟩, _⟩, hss, hrs, hcrB⟩ _
-                have hh1 := hInv _ hP
-                rcases ρ6 with _ | ⟨⟨_, _⟩, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, ⟨_, _, _, _, _, _, _⟩⟩, _⟩⟩⟩⟩⟩
-                simp only [envHd_cons] at hss hrs hcrB; obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, _⟩ := hh1
-                simp only [fsHsSetExt, compilePureAuxExpr, Expr.eval, env_get_zero,
-                  Computational.Proofs.ReductionDsl.MacroLift.mapVarAux]
-                exact ⟨⟨h1, h2, h3, h4, h5, h6, h7, h8, fun _ _ hEq => by
-                  injection hEq with hEq; rcases Prod.mk.inj hEq with ⟨rfl, rfl⟩
-                  exact ⟨Nat.le_trans hss (Nat.le_add_right _ _),
-                    Nat.le_trans hrs (Nat.le_add_right _ _), Or.inl hcrB⟩⟩,
-                  fun _ hEq _ _ hrs' => by cases hEq; cases hrs'; exact Or.inl hcrB⟩
-      · retNoOp2 (fun ρ5 ⟨⟨⟨hP, _⟩, _⟩, hext⟩ _ => by
-          have hh1 := hInv _ hP
-          rcases ρ5 with _ | ⟨⟨ss0, rs0⟩, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩
-          simp only [envHd_cons, envTl_cons] at hext
-          simp only [compilePureAuxExpr, Expr.eval, env_get_zero,
-            Computational.Proofs.ReductionDsl.MacroLift.mapVarAux]
-          exact ⟨hh1, fun _ hEq _ _ hrs => by cases hEq; cases hrs; exact (hh1.2.2.2.2.2.2.2.2 ss0 rs0 hext).2.2⟩)
-    · retNoOp2 (fun ρ5 ⟨⟨hP, hsn1⟩, hsome⟩ _ => by
-        have hh1 := hInv _ hP; peel ρ5 5; simp only [envHd_cons, envTl_cons] at hh1 hsn1 hsome
-        exact ⟨hh1, fun _ _ hsn2 => by simp only [envHd_cons, envTl_cons] at hsn2; rw [hsn1] at hsn2; cases hsn2; cases hsome⟩)
+            · exact sok_post (cpaFsE_v0 _) (fun _ _ ⟨_, h⟩ hEq => hEq ▸ h)
+            · cpa_ret
+              exact sok_post (cpaFsE_pair_eq (cpaFsE_none _) (cpaFsE_snd_eq (cpaFsE_v3 _)))
+                (fun _ _ ⟨⟨⟨⟨⟨⟨hP, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ hy => hy.symm ▸ ⟨hInv _ hP, fun _ h => by cases h⟩)
+            · cpa_ret
+              exact sok_post (cpaFsE_pair_eq (cpaFsE_some_eq (cpaFsE_some_eq (cpaFsE_snd_eq (cpaFsE_v0 _))))
+                  (cpaFsE_fsHsSetExt_eq0 (cpaFsE_snd_eq (cpaFsE_v4 _)) (cpaFsE_some_eq (cpaFsE_v0 _))))
+                (fun _ _ ⟨⟨⟨⟨⟨⟨hP, _⟩, _⟩, _⟩, _⟩, _⟩, hss, hrs, hcrB⟩ hy => by
+                  rw [hy]; obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, _⟩ := hInv _ hP
+                  exact ⟨⟨h1, h2, h3, h4, h5, h6, h7, h8, fun _ _ hEq => by
+                    injection hEq with hEq; rcases Prod.mk.inj hEq with ⟨rfl, rfl⟩
+                    exact ⟨Nat.le_trans hss (Nat.le_add_right _ _),
+                      Nat.le_trans hrs (Nat.le_add_right _ _), Or.inl hcrB⟩⟩,
+                    fun _ hEq _ _ hrs' => by cases hEq; cases hrs'; exact Or.inl hcrB⟩)
+      · cpa_ret
+        exact sok_post (cpaFsE_pair_eq (cpaFsE_some_eq (cpaFsE_some_eq (cpaFsE_snd_eq (cpaFsE_v0 _))))
+            (cpaFsE_snd_eq (cpaFsE_v3 _)))
+          (fun ρ5 _ ⟨⟨⟨hP, _⟩, _⟩, hext⟩ hy => by
+            rw [hy]; have hh1 := hInv _ hP
+            exact ⟨hh1, fun _ hEq _ _ hrs => by
+              cases hEq; cases hrs; exact (hh1.2.2.2.2.2.2.2.2 (envHd ρ5).1 (envHd ρ5).2 hext).2.2⟩)
+    · cpa_ret
+      exact sok_post (cpaFsE_pair_eq (cpaFsE_some_eq (cpaFsE_none _)) (cpaFsE_snd_eq (cpaFsE_v3 _)))
+        (fun _ _ ⟨⟨hP, hsn1⟩, hsome⟩ hy => by
+          rw [hy]; exact ⟨hInv _ hP, fun _ _ hsn2 => by
+            rw [hsn1] at hsn2; injection hsn2 with hEq; rw [hsome] at hEq; cases hEq⟩)
 
 private theorem fsRevealC_buildPs_ok (L tStar : ℕ) (hL : Fits w L) (hL1 : Fits w (L + 1))
     {qep k k_vp trRawCap ptCap natCap crBits : ℕ} (hkLtL : k_vp < L)
@@ -2605,6 +2744,67 @@ theorem fsRevealC_priv_sessOK (L : ℕ) (tL : Option ℕ) (tStar : ℕ)
 
 /-- **`initFSEStateC L mo j bE`**: initializes both virtual parties (`FsVpInv 0 mo.tStar ptCap`),
 `FSState` (`FsHsInv qep 0 mo.tStar ...`), and `cGsInitE` at `k = 0` (`esAbort = false`). -/
+private theorem mkPartiesE_init_sessOK {tStar ptCap : ℕ} {Γ : List FsT} {P : FCtx Γ → Prop}
+    {gAE gBE : Expr OO Γ (.base CKASort.γ)} {sigE : Expr OO Γ (.base CKASort.sig)}
+    {ssBE : Expr OO Γ (.opt (.base CKASort.ss))} {rsAE : Expr OO Γ (.opt (.base CKASort.rs))}
+    {BgA BgB Bsig Bss Brs : ℕ}
+    (hgA : SOK P (cpaFsE gAE) (fun _ (g : FsΓ Pt) => match g with | .inl p => (BitCodec.encode p).length ≤ ptCap | .inr _ => True) BgA)
+    (hgB : SOK P (cpaFsE gBE) (fun _ (g : FsΓ Pt) => match g with | .inl p => (BitCodec.encode p).length ≤ ptCap | .inr _ => True) BgB)
+    (hsig : SOK P (cpaFsE sigE) (fun _ _ => True) Bsig)
+    (hssB : SOK P (cpaFsE ssBE) (fun _ (o : Option FsSS) => ∀ ss, o = some ss → ss.2 = 0) Bss)
+    (hrsA : SOK P (cpaFsE rsAE) (fun _ (o : Option FsRS) => (o = none → 0 = tStar) ∧ ∀ rs, o = some rs → rs.2.1 = 0 ∧ rs.2.2 = []) Brs) :
+    SOK P (cpaFsE (mkPartiesE gAE gBE sigE ssBE rsAE))
+      (fun _ (pAB : FsVp ℓ Pt × FsVp ℓ Pt) => FsVpInv 0 tStar ptCap pAB.1 ∧ FsVpInv 0 tStar ptCap pAB.2)
+      (BgA + (BgB + (Bsig + (Bss + Brs)))) := by
+  dsimp only [mkPartiesE, CryptoGames.SM.Engine.vpMk]
+  refine (liftReE_letE (Bb := 0) (cpaFsE_pair hgA (cpaFsE_pair hgB (cpaFsE_pair hsig (cpaFsE_pair hssB hrsA)))) ?_).conseq
+    (fun _ h => h) (fun _ _ _ h => h) (Nat.le_refl _)
+  name_P P'
+  have h0 := cpaFsE_v0 P'
+  have h1 := cpaFsE_snd_eq h0; have h2 := cpaFsE_snd_eq h1; have h3 := cpaFsE_snd_eq h2
+  refine sok_post (cpaFsE_pair_eq
+    (cpaFsE_pair_eq (cpaFsE_bool P' false)
+      (cpaFsE_pair_eq (cpaFsE_fst_eq h2)
+        (cpaFsE_pair_eq (cpaFsE_none P')
+          (cpaFsE_pair_eq (cpaFsE_tset_eq (cpaFsE_tconst_none P') (cpaFsE_nat P' 0 fits_zero) (cpaFsE_some_eq (cpaFsE_snd_eq h3)))
+            (cpaFsE_pair_eq (cpaFsE_fst_eq h0) (cpaFsE_pair_eq (cpaFsE_none P') (cpaFsE_nat P' 0 fits_zero)))))))
+    (cpaFsE_pair_eq (cpaFsE_bool P' true)
+      (cpaFsE_pair_eq (cpaFsE_fst_eq h2)
+        (cpaFsE_pair_eq (cpaFsE_some_eq (cpaFsE_fst_eq h3))
+          (cpaFsE_pair_eq (cpaFsE_tconst_none P')
+            (cpaFsE_pair_eq (cpaFsE_fst_eq h1) (cpaFsE_pair_eq (cpaFsE_none P') (cpaFsE_nat P' 0 fits_zero))))))))
+    fun ρ' _ ⟨_, hgA', hgB', _, hssB', hrsA'⟩ hy => ?_
+  rw [hy]
+  refine ⟨⟨(fun _ _ h => by cases h), (fun _ hep => by simp [Nat.ne_of_gt hep]),
+    (fun ep hep => by by_cases h : ep = 0 <;> [ (subst h; simp at hep; exact hrsA'.1 hep); simp [h] at hep ]),
+    (fun ep rs hep => by by_cases h : ep = 0 <;> [ (subst h; simp at hep; rw [(hrsA'.2 rs hep).1]; exact Nat.zero_le _); simp [h] at hep ]),
+    ?_, (match (envHd ρ').1, hgA' with | .inl _, h => h | .inr _, _ => trivial), trivial, le_rfl⟩,
+    ⟨(fun _ _ ho hs => by injection ho with ho; subst ho; rw [hssB' _ hs]), (fun _ _ => rfl), (fun _ h => by cases h),
+      (fun _ _ h => by cases h), le_rfl, (match (envHd ρ').2.1, hgB' with | .inl _, h => h | .inr _, _ => trivial), trivial, le_rfl⟩⟩
+  cases hr : (envHd ρ').2.2.2.2 with
+  | none => dsimp only [vrSkSum, List.range_succ, List.range_zero, List.nil_append, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, ↓reduceIte]; exact le_rfl
+  | some rs => rcases rs with ⟨rck, ri, sk⟩; have hsk : sk = [] := (hrsA'.2 (rck, (ri, sk)) hr).2
+               simp only [vrSkSum, List.range_succ, List.range_zero, List.nil_append, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, ↓reduceIte, hsk, List.length_nil, Nat.add_zero, Nat.zero_mul, le_rfl]
+
+private theorem cGsInitE_init_sessOK {tStar ptCap : ℕ} {Γ : List FsT} {P : FCtx Γ → Prop}
+    {vAE vBE : Expr OO Γ (FsVpSrcTy ℓ Pt)} {bE : Expr OO Γ .bool} {BvA BvB Bb : ℕ}
+    (hvA : SOK P (cpaFsE vAE) (fun _ vA => FsVpInv 0 tStar ptCap vA) BvA)
+    (hvB : SOK P (cpaFsE vBE) (fun _ vB => FsVpInv 0 tStar ptCap vB) BvB)
+    (hb : SOK P (cpaFsE bE) (fun _ _ => True) Bb) :
+    SOK P (cpaFsE (cGsInitE (vpT := FsVpSrcTy ℓ Pt) vAE vBE bE))
+      (fun _ (g : FsCGs ℓ Pt) => ∃ vA vB b0,
+        g = ((vA, vB), b0, false, (0, 0), (0, 0), none, [], [], ((fun _ _ => false), (fun _ _ => false)), ((fun _ => 0), (fun _ => 0)), [], []) ∧
+        FsVpInv 0 tStar ptCap vA ∧ FsVpInv 0 tStar ptCap vB)
+      (BvA + BvB + Bb) := by
+  dsimp only [cGsInitE, CryptoGames.SM.Engine.cGsMk]
+  refine sok_post_le (cpaFsE_pair (cpaFsE_pair hvA hvB) (cpaFsE_pair hb
+      (cpaFsE_noOp (P := P)
+        (Q := fun _ y => y = (false, (0, 0), (0, 0), none, [], [], ((fun (_ _ : ℕ) => false), (fun (_ _ : ℕ) => false)), ((fun (_ : ℕ) => 0), (fun (_ : ℕ) => 0)), [], []))
+        _ rfl (fun _ _ _ => ⟨trivial, ⟨fits_zero, fits_zero⟩, ⟨fits_zero, fits_zero⟩,
+          trivial, trivial, trivial, ⟨trivial, trivial⟩, ⟨fits_zero, fits_zero⟩, trivial, trivial⟩)
+        (fun _ _ _ => rfl))))
+    (fun _ ⟨⟨_, _⟩, _, _⟩ _ ⟨⟨ha, hb'⟩, _, hrest⟩ => hrest ▸ ⟨_, _, _, rfl, ha, hb'⟩) (by omega)
+
 theorem initFSEStateC_sessOK (hw64 : 64 ≤ w) (L : ℕ) (mo : Mode) (j : ℕ)
     (hL : Fits w L) (hL1 : Fits w (L + 1)) (hj : Fits w j)
     (htStar : Fits w mo.tStar) (htH : Fits w mo.tH)
@@ -2712,57 +2912,15 @@ theorem initFSEStateC_sessOK (hw64 : 64 ≤ w) (L : ℕ) (mo : Mode) (j : ℕ)
             have hkE4 := (cpaFsE_fst_eq (cpaFsE_snd_eq (cpaFsE_fst_eq (cpaFsE_v0 Pcur)))) <~T le_rfl
             have hSsB4 := extInitS_ok hfsInitS (hExtFst4 <~T le_rfl) hkE4
             have hRsA4 := extInitR_ok (P := Pcur) (Rcond := fun _ => 0 = mo.tStar) hfsInitR hExtFst4 hkE4
-            let Γ4 : List FsT := .prod (.prod (.base CKASort.sig) (.prod (.base CKASort.k) (.opt (.base CKASort.i)))) (FsHsSrcTy ℓ Pt) ::
-              .base CKASort.kc :: .base CKASort.kr :: .bool :: Γ
-            let mkP : Expr OO Γ4 (.prod (FsVpSrcTy ℓ Pt) (FsVpSrcTy ℓ Pt)) :=
-              mkPartiesE (.op (O := OO) CKAOp.ckaInitA (.var (.succ .zero)))
-                (.op (O := OO) CKAOp.ckaInitB (.var (.succ .zero))) (.fst (.fst (.var .zero)))
-                (.ite (.fst (extOfE L j (.snd (.var .zero)) (.snd (.snd (.fst (.var .zero))))))
-                  (.none : Expr OO _ (.opt (.base CKASort.ss)))
-                  (.some (.op (O := OO) CKAOp.fsInitSender (.fst (.snd (.fst (.var .zero)))))))
-                (.ite (.fst (extOfE L j (.snd (.var .zero)) (.snd (.snd (.fst (.var .zero))))))
-                  (.none : Expr OO _ (.opt (.base CKASort.rs)))
-                  (.some (.op (O := OO) CKAOp.fsInitReceiver (.fst (.snd (.fst (.var .zero)))))))
-            have hMkParties4 : SOK Pcur (cpaFsE mkP) (fun _ (pAB : FsVp ℓ Pt × FsVp ℓ Pt) => FsVpInv 0 mo.tStar ptCap pAB.1 ∧ FsVpInv 0 mo.tStar ptCap pAB.2)
-                (BcInitA + BcInitB + 4 * (L * bPtEq) + BfsInitS + BfsInitR) := by
-              dsimp only [mkP, mkPartiesE]
-              refine cpaFsE_let_noOp
-                (cpaFsE_pair (cpaFsE_op (P := Pcur) CKAOp.ckaInitA _ (cpaFsE_v1 Pcur) hcInitA (fun _ _ _ _ => trivial) (fun _ _ _ _ _ h => h))
-                  (cpaFsE_pair (cpaFsE_op (P := Pcur) CKAOp.ckaInitB _ (cpaFsE_v1 Pcur) hcInitB (fun _ _ _ _ => trivial) (fun _ _ _ _ _ h => h))
-                    (cpaFsE_pair (cpaFsE_fst_eq (cpaFsE_fst_eq (cpaFsE_v0 Pcur))) (cpaFsE_pair hSsB4 hRsA4)))) rfl
-                (fun _ _ _ => ⟨⟨trivial, trivial, trivial, ⟨trivial, fits_zero, trivial⟩, trivial, trivial, fits_zero⟩,
-                  ⟨trivial, trivial, trivial, trivial, trivial, trivial, fits_zero⟩⟩) ?_ (by omega)
-              intro ρ' ⟨_, hgA, hgB, _, hssB, hrsA⟩ _; rcases ρ' with _ | ⟨⟨γA0, γB0, σ0, ssB0, rsA0⟩, _⟩
-              simp only [envHd_cons] at hgA hgB hssB hrsA
-              change FsVpInv 0 mo.tStar ptCap (false, σ0, none, (fun ep => if ep = 0 then some rsA0 else none), γA0, none, 0) ∧
-                FsVpInv 0 mo.tStar ptCap (true, σ0, some ssB0, (fun _ => none), γB0, none, 0)
-              refine ⟨⟨(fun _ _ h => by cases h), (fun _ hep => by simp [Nat.ne_of_gt hep]),
-                (fun ep hep => by by_cases h : ep = 0 <;> [ (subst h; simp at hep; exact hrsA.1 hep); simp [h] at hep ]),
-                (fun ep rs hep => by by_cases h : ep = 0 <;> [ (subst h; simp at hep; rw [(hrsA.2 rs hep).1]; exact Nat.zero_le _); simp [h] at hep ]),
-                ?_, (match γA0, hgA with | .inl _, h => h | .inr _, _ => trivial), trivial, le_rfl⟩,
-                ⟨(fun _ _ ho hs => by injection ho with ho; subst ho; rw [hssB _ hs]), (fun _ _ => rfl), (fun _ h => by cases h),
-                  (fun _ _ h => by cases h), le_rfl, (match γB0, hgB with | .inl _, h => h | .inr _, _ => trivial), trivial, le_rfl⟩⟩
-              cases hr : rsA0 with
-              | none => dsimp only [vrSkSum, List.range_succ, List.range_zero, List.nil_append, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, ↓reduceIte]; exact le_rfl
-              | some rs => rcases rs with ⟨rck, ri, sk⟩; have hsk : sk = [] := (hrsA.2 (rck, (ri, sk)) hr).2
-                           simp only [vrSkSum, List.range_succ, List.range_zero, List.nil_append, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, ↓reduceIte, hsk, List.length_nil, Nat.add_zero, Nat.zero_mul, le_rfl]
-            have hCgsInit4 : SOK Pcur (cpaFsE (cGsInitE (vpT := FsVpSrcTy ℓ Pt) (.fst mkP) (.snd mkP) (.var (.succ (.succ (.succ .zero))))))
-                (fun _ (g : FsCGs ℓ Pt) => ∃ vA vB b0,
-                g = ((vA, vB), b0, false, (0, 0), (0, 0), none, [], [], ((fun _ _ => false), (fun _ _ => false)), ((fun _ => 0), (fun _ => 0)), [], []) ∧
-                FsVpInv 0 mo.tStar ptCap vA ∧ FsVpInv 0 mo.tStar ptCap vB)
-                (2 * BcInitA + 2 * BcInitB + 8 * (L * bPtEq) + 2 * BfsInitS + 2 * BfsInitR) := by
-              dsimp only [cGsInitE, CryptoGames.SM.Engine.cGsMk]
-              refine sok_post_le (liftReE_pair (liftReE_pair (liftReE_fst hMkParties4) (liftReE_snd hMkParties4))
-                (cpaFsE_noOp (P := Pcur)
-                  (Q := fun ρ4 y => y = (envHd (envTl (envTl (envTl ρ4))), false, (0, 0), (0, 0), none, [], [],
-                    ((fun _ _ => false), (fun _ _ => false)), ((fun _ => 0), (fun _ => 0)), [], []))
-                  _ rfl (fun _ _ _ => ⟨trivial, trivial, ⟨fits_zero, fits_zero⟩, ⟨fits_zero, fits_zero⟩,
-                    trivial, trivial, trivial, ⟨trivial, trivial⟩, ⟨fits_zero, fits_zero⟩, trivial, trivial⟩)
-                  (fun ρ4 _ _ => by peel ρ4 4; rfl)))
-                (by rintro ρ4 ⟨⟨_, _⟩, _⟩ _ ⟨⟨⟨p1, hp1, e1⟩, ⟨p2, hp2, e2⟩⟩, hrest⟩
-                    peel ρ4 4; simp only [envHd_cons, envTl_cons] at hrest; subst e1 e2 hrest; exact ⟨p1.1, p2.2, _, rfl, hp1.1, hp2.2⟩)
-                (by omega)
-            exact sok_post (liftReE_pair hCgsInit4 (liftReE_pair hH2_4 (liftReE_bool _ false))) (fun _ _ _ h => h)
+            have hMkParties4 := mkPartiesE_init_sessOK (A := A) (Wd := Wd) (idOf := idOf) (B0 := B0) (tStar := mo.tStar) (ptCap := ptCap)
+              (cpaFsE_op (P := Pcur) CKAOp.ckaInitA _ (cpaFsE_v1 Pcur) hcInitA (fun _ _ _ _ => trivial) (fun _ _ _ _ _ h => h))
+              (cpaFsE_op (P := Pcur) CKAOp.ckaInitB _ (cpaFsE_v1 Pcur) hcInitB (fun _ _ _ _ => trivial) (fun _ _ _ _ _ h => h))
+              ((cpaFsE_fst_eq (cpaFsE_fst_eq (cpaFsE_v0 Pcur))) <~T le_rfl) hSsB4 hRsA4
+            have hCgsInit4 := cGsInitE_init_sessOK (A := A) (Wd := Wd) (idOf := idOf) (B0 := B0)
+              (sok_post (cpaFsE_fst hMkParties4) (fun _ _ _ ⟨_, hp, e⟩ => e.symm ▸ hp.1))
+              (sok_post (cpaFsE_snd hMkParties4) (fun _ _ _ ⟨_, hp, e⟩ => e.symm ▸ hp.2))
+              ((cpaFsE_v3 Pcur) <~T le_rfl)
+            exact sok_post (cpaFsE_pair hCgsInit4 (cpaFsE_pair hH2_4 (cpaFsE_bool Pcur false))) (fun _ _ _ h => h)
   · omega
 
 /-- **`privValidUniE L Δ t`**: op-free (`cost = Bes`) and state-invariant-free (`cCanonE` only emits

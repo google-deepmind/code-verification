@@ -41,7 +41,14 @@ def SYS_RT_SIGACTION : BitVec 64 := 134#64
 def SYS_RT_SIGPROCMASK : BitVec 64 := 135#64
 
 export AsmCore (
-  LINUX_SIGABRT LINUX_SIGBUS LINUX_SIGKILL LINUX_SIGSEGV LINUX_SIGSTOP
+  LINUX_SIGHUP LINUX_SIGINT LINUX_SIGQUIT LINUX_SIGILL LINUX_SIGTRAP
+  LINUX_SIGABRT LINUX_SIGBUS LINUX_SIGFPE LINUX_SIGKILL LINUX_SIGUSR1
+  LINUX_SIGSEGV LINUX_SIGUSR2 LINUX_SIGPIPE LINUX_SIGALRM LINUX_SIGTERM
+  LINUX_SIGSTKFLT LINUX_SIGCHLD LINUX_SIGCONT LINUX_SIGSTOP LINUX_SIGTSTP
+  LINUX_SIGTTIN LINUX_SIGTTOU LINUX_SIGURG LINUX_SIGXCPU LINUX_SIGXFSZ
+  LINUX_SIGVTALRM LINUX_SIGPROF LINUX_SIGWINCH LINUX_SIGIO LINUX_SIGPWR
+  LINUX_SIGSYS POSIX_STD_SIG_MASK isStdSig sigMaskBit
+  DefaultSigDisposition defaultSigDisposition isSigIgnoredByAction
   SIG_DFL SIG_IGN SIG_UNBLOCKABLE_MASK SIGABRT_MASK
   SS_ONSTACK SS_DISABLE SS_AUTODISARM PID_MAX_LIMIT
 )
@@ -74,16 +81,20 @@ def execTkill (s : State) : State :=
 def execTgkill (s : State) : State :=
   applySyscallResult s (AsmCore.execTgkill arm64Abi (arm64Args s) s.mem s.os)
 
+/-- Linux AArch64 syscall numbers for the `Signals` family. -/
+def arm64SignalsNrs : AsmCore.SignalsNrs where
+  tkill         := SYS_TKILL
+  tgkill        := SYS_TGKILL
+  sigaltstack   := SYS_SIGALTSTACK
+  rtSigaction   := SYS_RT_SIGACTION
+  rtSigprocmask := SYS_RT_SIGPROCMASK
+
 namespace Syscall
 
 /-- Dispatch table for synchronous signal and abort syscalls (`tkill`, `tgkill`, `sigaltstack`,
     `rt_sigaction`, `rt_sigprocmask`). -/
 def signalsTable : List (BitVec 64 × SyscallRel) :=
-  [(SYS_TKILL, SvcRel.ofFn execTkill),
-   (SYS_TGKILL, SvcRel.ofFn execTgkill),
-   (SYS_SIGALTSTACK, SvcRel.ofFn execSigaltstack),
-   (SYS_RT_SIGACTION, SvcRel.ofFn execRtSigaction),
-   (SYS_RT_SIGPROCMASK, SvcRel.ofFn execRtSigprocmask)]
+  liftTable (AsmCore.Syscall.signalsTable arm64SignalsNrs)
 
 /-- Syscall dispatch handler for synchronous signal and abort syscalls. -/
 def signals : SyscallRel := dispatch signalsTable

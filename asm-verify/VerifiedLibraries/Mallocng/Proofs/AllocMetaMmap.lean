@@ -11,15 +11,14 @@ module
 
 public import VerifiedLibraries.Mallocng.Proofs.AllocMetaSlow
 
-import VerifiedLibraries.Mallocng.Proofs.ShallowHelpers
-import ProofLib.Arm64.V4.Arm64ErasedSteps
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
+import VerifiedLibraries.Mallocng.Proofs.V5Helpers
 import ProofLib.Arm64.Sep.Tactics
 
 /-!
-# ProofLib V4 Anonymous `PROT_NONE` `mmap` Fallback & `brk` Merge (`AllocMetaMmap`)
+# ProofLib V5 Anonymous `PROT_NONE` `mmap` Fallback & `brk` Merge (`AllocMetaMmap`)
 
-Verifies three mid-level slow-path V4 blocks of `allocMetaV4L2` (`__malloc_alloc_meta`):
+Verifies three mid-level slow-path V5 blocks of `allocMetaV4L2` (`__malloc_alloc_meta`):
 1. Block 22 (`0x1fc` -> Block 34): stores `avail_meta_areas := 1` and `ctx.brk := newBrkCur`
    after a successful `SYS_brk` growth.
 2. Blocks 18, 19 (`0x144`, `0x178` -> Block 33 -> Block 24): allocates `2 << meta_alloc_shift`
@@ -36,13 +35,10 @@ public section
 
 namespace VerifiedLibraries.Mallocng
 
-open VerifiedLibraries.Mallocng.CcTable VerifiedLibraries.Mallocng.ShallowHelpers
+open VerifiedLibraries.Mallocng.CcTable VerifiedLibraries.Mallocng.V5Helpers
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4
-
-local macro "v4_pures" : tactic =>
-  `(tactic| (wp_erased_pure; try v4_eval))
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Core.V5 ProofLib.Arm64.V5
 
 /-! ## 1. Shift & VA-Granularity Arithmetic Helpers -/
 
@@ -342,7 +338,6 @@ theorem allocMetaV4_blk22
       (st.groups.map Pure.GroupDesc.physBytes).sum + physBudget' ≤ maxHeapPhysInit vg) :
     let ctxAddr := pl.atomAddr malloc_contextAtomId
     let ctxPage := ctxAddr &&& 0xfffffffffffff000#64
-    let post := allocMetaV4Post vg pl st physBudget slotsBudget false ab
     (ptsToUninit p 4096 ∗
       allocMetaSlowFrameSep ctxAddr st ∗
       allocMetaSlowCtxMutSep ctxAddr st.secret 0 st.metaAllocShift
@@ -351,10 +346,9 @@ theorem allocMetaV4_blk22
       sepList (metaAreaSep st.secret) st.metaAreas ∗
       physMem physBudget' ∗
       vaSlotsAt vg slotsBudget' ∗ A) ⊢
-      wpBlockTerm arm64V4Arch .erased (allocMetaEnvCtx vg pl) cfg allocMetaV4L2 ab
-        post post onExit 22
+      (allocMetaBlkCtx vg pl cfg onExit st physBudget slotsBudget false ab).wpBlk 22
         [.int .w64 ctxPage, .int .w64 p, .int .w64 newBrkCur, .int .w64 0x1000#64] := by
-  intro ctxAddr ctxPage post
+  intro ctxAddr ctxPage
   have hpage : ctxPage + (pl.atomAddr malloc_contextAtomId &&& 0x0000000000000fff#64) = ctxAddr :=
     bv64_page_add_lo12 ctxAddr
   have h30' : (0x28#64 : BitVec 64) + 8#64 = 0x30#64 := rfl
@@ -371,16 +365,11 @@ theorem allocMetaV4_blk22
     intro hpos; have := hsh_lb hpos; rw [hav0] at this; simpa using this
   rw [allocMetaSlowCtxMutSep_def]
   rw [ptsTo_pair64_split_off (off := 0x28#64), h30']
-  wp_erased_enter
-  v4_pures; rw [hpage]
-  have hlsr : (0x1000#64 : BitVec 64) >>> ((0x0c#64 : BitVec 64).toNat % 64) = 1#64 := rfl
-  try rw [hlsr]
-  refine Entails.trans (Q := ptsToU64 (ctxAddr + 0x28#64) .full (BitVec.ofNat 64 0) ∗ _) (by sep_perm) ?_
-  refine wpOps_store_u64_erased (addr := ctxAddr + 0x28#64) (newV := 1#64) rfl rfl ?_
-  v4_pures
-  refine Entails.trans (Q := ptsToU64 (ctxAddr + 0x398#64) .full oldCtxBrk ∗ _) (by sep_perm) ?_
-  refine wpOps_store_u64_erased (addr := ctxAddr + 0x398#64) (newV := newBrkCur) rfl rfl ?_
-  wp_erased_term
+  dsimp only [MidBlockCtx.wpBlk, allocMetaBlkCtx]
+  prog_steps_block
+  simp only [progArch_symAddr_allocMeta10]
+  rw [hpage]
+  prog_steps_block
   refine Entails.trans ?_
     (allocMetaV4_blk34 (vg := vg) (onExit := onExit) (pl := pl) (cfg := cfg) (ab := ab)
       (p := p) (oldAvailBrk := st.availMetaAreaBrk) (fromMmap := false)
@@ -396,6 +385,117 @@ theorem allocMetaV4_blk22
   sep_perm
 
 /-! ## 3. V4 Blocks 18, 19 (`0x144`, `0x178` -> Block 33): Anonymous `PROT_NONE` `mmap` -/
+
+private theorem allocMeta_mmap_anon_step
+    {vg : VaGranularity} {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {pl : LinkPlacement} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {st : Pure.MallocngState} {argVars : List VarId} {rest : List Op}
+    {env : List Val} {k : List Val → SepProp} {F : SepProp}
+    (hinv : Pure.MallocngStateInv st) (hav0 : st.availMetaAreas = 0)
+    (hmguard : metaShiftGuardAt vg st 0)
+    (hArgs : envGetList env argVars =
+      [.int .w64 0#64, .int .w64 (0x1000#64 * BitVec.ofNat 64 (2 ^ (st.metaAllocShift + 1))),
+       .int .w64 0#64, .int .w64 0x22#64, .int .w64 0xffffffff#64, .int .w64 0#64])
+    (hCont : ∀ base : BitVec 64,
+      ((⌜MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % PAGE_SIZE = 0 ∧
+          base.toNat + 4096 * 2 ^ (st.metaAllocShift + 1) ≤ USER_VA_LIMIT⌝ ∗
+        protNoneRange base (4096 * 2 ^ (st.metaAllocShift + 1)) ∗
+        anonRange base (4096 * 2 ^ (st.metaAllocShift + 1))) ∗
+        (sepList (metaAreaSep st.secret) st.metaAreas ∗ F)) ⊢
+      wpOps (progArch arm64V4Arch .erased allocMetaProg (allocMetaEnvCtx vg pl) cfg onExit)
+        .erased (allocMetaEnvCtx vg pl) cfg ab onExit rest (.int .w64 base :: env) k) :
+    (sepList (metaAreaSep st.secret) st.metaAreas ∗ vaSlotsAt vg 2 ∗ F) ⊢
+      wpOps (progArch arm64V4Arch .erased allocMetaProg (allocMetaEnvCtx vg pl) cfg onExit)
+        .erased (allocMetaEnvCtx vg pl) cfg ab onExit (.call 1 ccId6_1 argVars :: rest) env k := by
+  have hsh35 : st.metaAllocShift ≤ 35 := hinv.2.2.2.1
+  obtain ⟨hcnt_ge, hcnt_le⟩ := pow2_mono_le35 hsh35
+  obtain ⟨hcnt_bv, _, hmul_nat, _, _⟩ := shift_mmap_bv hsh35
+  let cnt := 2 ^ (st.metaAllocShift + 1)
+  have hlen_nat : (0x1000#64 * BitVec.ofNat 64 cnt).toNat = 4096 * cnt := by
+    rw [← hcnt_bv]; exact hmul_nat
+  have hpg_len : Arm64.pageAlignUp (0x1000#64 * BitVec.ofNat 64 cnt).toNat = 4096 * cnt := by
+    rw [hlen_nat, pageAlignUp_mul_4096]
+  by_cases hvg : vg = .gib64
+  · subst hvg
+    let extraSlots := 2 * Pure.mprotectMetaCount st.metaAreas
+    have hCallMmapFlex : (allocMetaEnvCtx .gib64 pl).calls 1 ccId6_1
+        (ofAbiSpec1 ccId6_1 cc6_1 (mmapAnonProtNoneFlexSpec extraSlots)) :=
+      Or.inr (Or.inl ⟨rfl, rfl, Or.inr (Or.inl ⟨rfl, extraSlots, rfl⟩)⟩)
+    have hSplit :
+        (sepList (metaAreaSep st.secret) st.metaAreas ∗ vaSlotsAt .gib64 2 ∗ F) ⊢
+        (vaSlots (extraSlots + 2) ∗
+          ((vaSlots extraSlots -∗ sepList (metaAreaSep st.secret) st.metaAreas) ∗ F)) := by
+      rw [vaSlotsAt_gib64]
+      refine Entails.trans (Q := (sepList (metaAreaSep st.secret) st.metaAreas ∗ vaSlots 2) ∗ F) (by sep_perm) ?_
+      refine Entails.trans (sepConj_mono_left _ (sepList_metaAreaSep_split_vaSlots_gib64 st.secret st.metaAreas (by decide))) ?_
+      sep_perm
+    refine Entails.trans hSplit ?_
+    refine allocMeta_call_ext_1
+      (F := (vaSlots extraSlots -∗ sepList (metaAreaSep st.secret) st.metaAreas) ∗ F)
+      (QPost := fun base =>
+        ⌜MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % PAGE_SIZE = 0 ∧
+          base.toNat + 4096 * cnt ≤ USER_VA_LIMIT⌝ ∗
+        vaSlots extraSlots ∗ protNoneRange base (4096 * cnt) ∗ anonRange base (4096 * cnt))
+      rfl hCallMmapFlex ?_ ?_ ofAbiSpec1_postOther ?_
+    · rw [hArgs]; unfold ofAbiSpec1; dsimp only
+      rw [writeCallConvLocs_cc6_1]; unfold mmapAnonProtNoneFlexSpec; dsimp only
+      have hva_lim : USER_VA_LIMIT = 4096 * 2 ^ 36 := by decide
+      have hcond_strict : extraSlots + 2 ≤ VaGranularity.gib64.numSlots →
+          Arm64.pageAlignUp (0x1000#64 * BitVec.ofNat 64 cnt).toNat ≤ 2 ^ 36 := by
+        intro hle; rw [hpg_len]
+        exact (metaAllocShift_slotBytes_bound_at (vg := .gib64) hinv hav0 hmguard hle).2
+      have hcond : (0#64 : BitVec 64) = 0#64 ∧
+          0 < (0x1000#64 * BitVec.ofNat 64 cnt).toNat ∧
+          (0x1000#64 * BitVec.ofNat 64 cnt).toNat ≤ USER_VA_LIMIT ∧
+          (extraSlots + 2 ≤ VaGranularity.gib64.numSlots →
+            Arm64.pageAlignUp (0x1000#64 * BitVec.ofNat 64 cnt).toNat ≤ 2 ^ 36) ∧
+          BitVec.truncate 32 0#64 = 0#32 ∧
+          (BitVec.truncate 32 0x22#64 = 0x22#32 ∨ BitVec.truncate 32 0x22#64 = 0x20022#32) ∧
+          BitVec.truncate 32 0xffffffff#64 = 0xffffffff#32 ∧ (0#64 : BitVec 64) = 0#64 :=
+        ⟨rfl, by rw [hlen_nat]; omega, by rw [hlen_nat, hva_lim]; omega, hcond_strict, rfl, Or.inl rfl, rfl, rfl⟩
+      have _ := hcond; sep_frame
+    · intro base; rw [hArgs]; unfold ofAbiSpec1; dsimp only
+      rw [writeCallConvLocs_cc6_1]; unfold mmapAnonProtNoneFlexSpec; dsimp only
+      rw [hpg_len]; sep_frame
+    · intro base
+      have hwand :
+          (vaSlots extraSlots -∗ sepList (metaAreaSep st.secret) st.metaAreas) ∗
+            vaSlots extraSlots ⊢
+          sepList (metaAreaSep st.secret) st.metaAreas :=
+        sepImp_elim Entails.rfl
+      refine Entails.trans
+        (Q := ((vaSlots extraSlots -∗ sepList (metaAreaSep st.secret) st.metaAreas) ∗
+          vaSlots extraSlots) ∗ _) (by sep_perm) ?_
+      refine Entails.trans (sepConj_mono_left _ hwand) ?_
+      exact Entails.trans (by sep_perm) (hCont base)
+  · have hmprot_ent :
+        (sepList (metaAreaSep st.secret) st.metaAreas ∗ vaSlotsAt vg 2 ∗ F) ⊢
+        ⌜2 * Pure.mprotectMetaCount st.metaAreas + 2 ≤ vg.numSlots⌝ :=
+      Entails.trans (by sep_frame) (mprotectMetaCount_slots_le_numSlots vg hvg st.secret st.metaAreas (by decide))
+    refine Entails.trans (assert_pure_left hmprot_ent) (pure_sepConj_elim_left fun hmprot_le => ?_)
+    obtain ⟨_, hslot_bnd⟩ := metaAllocShift_slotBytes_bound_at (vg := vg) hinv hav0 hmguard hmprot_le
+    have hCallMmap : (allocMetaEnvCtx vg pl).calls 1 ccId6_1
+        (ofAbiSpec1 ccId6_1 cc6_1 (mmapAnonProtNoneSpecAt vg)) :=
+      Or.inr (Or.inl ⟨rfl, rfl, Or.inl rfl⟩)
+    refine allocMeta_call_ext_1
+      (F := sepList (metaAreaSep st.secret) st.metaAreas ∗ F)
+      (QPost := fun base =>
+        ⌜MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % PAGE_SIZE = 0 ∧
+          base.toNat + 4096 * cnt ≤ USER_VA_LIMIT⌝ ∗
+        protNoneRange base (4096 * cnt) ∗ anonRange base (4096 * cnt))
+      rfl hCallMmap ?_ ?_ ofAbiSpec1_postOther hCont
+    · rw [hArgs]; unfold ofAbiSpec1; dsimp only
+      rw [writeCallConvLocs_cc6_1]; unfold mmapAnonProtNoneSpecAt; dsimp only
+      have hcond : (0#64 : BitVec 64) = 0#64 ∧ 0 < (0x1000#64 * BitVec.ofNat 64 cnt).toNat ∧
+          Arm64.pageAlignUp (0x1000#64 * BitVec.ofNat 64 cnt).toNat ≤ vg.slotBytes ∧
+          BitVec.truncate 32 0#64 = 0#32 ∧
+          (BitVec.truncate 32 0x22#64 = 0x22#32 ∨ BitVec.truncate 32 0x22#64 = 0x20022#32) ∧
+          BitVec.truncate 32 0xffffffff#64 = 0xffffffff#32 ∧ (0#64 : BitVec 64) = 0#64 :=
+        ⟨rfl, by rw [hlen_nat]; omega, by rw [hpg_len]; exact hslot_bnd, rfl, Or.inl rfl, rfl, rfl⟩
+      have _ := hcond; sep_frame
+    · intro base; rw [hArgs]; unfold ofAbiSpec1; dsimp only
+      rw [writeCallConvLocs_cc6_1]; unfold mmapAnonProtNoneSpecAt; dsimp only
+      rw [hpg_len]; sep_frame
 
 /-- Block 18 (`0x144`) through Block 19 (`0x178`) -> Block 33 -> Block 24: allocates
     `2 << meta_alloc_shift` `PROT_NONE` pages via `__mmap`, drops page 0 as a guard page,
@@ -418,7 +518,6 @@ theorem allocMetaV4_blk18
     (hmguard : metaShiftGuardAt vg st 0) :
     let ctxAddr := pl.atomAddr malloc_contextAtomId
     let ctxPage := ctxAddr &&& 0xfffffffffffff000#64
-    let post := allocMetaV4Post vg pl st physBudget slotsBudget false ab
     (ptsToU64 (pl.symAddr "__libc" + 0x30#64) .discarded 4096#64 ∗
       allocMetaSlowFrameSep ctxAddr st ∗
       allocMetaSlowCtxMutSep ctxAddr st.secret 0 st.metaAllocShift
@@ -427,12 +526,12 @@ theorem allocMetaV4_blk18
       sepList (metaAreaSep st.secret) st.metaAreas ∗
       physMem physBudget ∗
       vaSlotsAt vg slotsBudget ∗ A) ⊢
-      wpBlockTerm arm64V4Arch .erased (allocMetaEnvCtx vg pl) cfg allocMetaV4L2 ab
-        post post onExit 18 [.int .w64 ctxPage, .int .w64 0x1000#64] := by
-  intro ctxAddr ctxPage post
+      (allocMetaBlkCtx vg pl cfg onExit st physBudget slotsBudget false ab).wpBlk 18
+        [.int .w64 ctxPage, .int .w64 0x1000#64] := by
+  intro ctxAddr ctxPage
   have hsh35 : st.metaAllocShift ≤ 35 := hinv.2.2.2.1
   obtain ⟨hcnt_ge, hcnt_le⟩ := pow2_mono_le35 hsh35
-  obtain ⟨hcnt_bv, _, hmul_nat, hsub_bv, hadd_sh⟩ := shift_mmap_bv hsh35
+  obtain ⟨hcnt_bv, _, _, hsub_bv, hadd_sh⟩ := shift_mmap_bv hsh35
   let cnt := 2 ^ (st.metaAllocShift + 1)
   have hcnt_ge' : 2 ≤ cnt := hcnt_ge
   have hcnt_le' : cnt ≤ 2 ^ 36 := hcnt_le
@@ -449,26 +548,17 @@ theorem allocMetaV4_blk18
     have heq : slotsBudget = 2 + (slotsBudget - 2) := by omega
     conv => lhs; rw [heq]
     exact vaSlotsAt_add vg 2 (slotsBudget - 2)
-  have hlen_nat : (0x1000#64 * BitVec.ofNat 64 cnt).toNat = 4096 * cnt := by
-    rw [← hcnt_bv]; exact hmul_nat
-  have hpg_len : Arm64.pageAlignUp (0x1000#64 * BitVec.ofNat 64 cnt).toNat = 4096 * cnt := by
-    rw [hlen_nat, pageAlignUp_mul_4096]
   rw [allocMetaSlowCtxMutSep_def]
   rw [ptsTo_pair64_split_off (off := 0x28#64), h30', hslots_split]
-  wp_erased_enter
-  -- ops 0..13
-  v4_pures; rw [hpage]
-  -- op 14: load ctx.meta_alloc_shift
-  refine Entails.trans (Q := ptsToU64 (ctxAddr + 0x30#64) .full (BitVec.ofNat 64 st.metaAllocShift) ∗ _) (by sep_perm) ?_
-  refine wpOps_load_u64_erased (addr := ctxAddr + 0x30#64) rfl ?_
-  -- ops 15..19
-  v4_pures
+  dsimp only [MidBlockCtx.wpBlk, allocMetaBlkCtx]
+  prog_steps_block
+  simp only [progArch_symAddr_allocMeta10]
+  rw [hpage]
+  prog_steps_block
   rw [hcnt_bv]
-  suffices hAfter : ∀ (base : BitVec 64),
-      ((⌜MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % PAGE_SIZE = 0 ∧
-          base.toNat + 4096 * cnt ≤ USER_VA_LIMIT⌝ ∗
-        protNoneRange base (4096 * cnt) ∗ anonRange base (4096 * cnt)) ∗
-        (ptsToU64 (ctxAddr + 0x30#64) .full (BitVec.ofNat 64 st.metaAllocShift) ∗
+  refine Entails.trans
+    (Q := sepList (metaAreaSep st.secret) st.metaAreas ∗ vaSlotsAt vg 2 ∗
+      (ptsToU64 (ctxAddr + 0x30#64) .full (BitVec.ofNat 64 st.metaAllocShift) ∗
         ptsToU64 (pl.symAddr "__libc" + 0x30#64) .discarded 4096#64 ∗
         allocMetaSlowFrameSep ctxAddr st ∗
         ptsToU64 ctxAddr .full st.secret ∗
@@ -478,177 +568,10 @@ theorem allocMetaV4_blk18
         ptsToU64 (ctxAddr + 0x48#64) .full st.availMetaAreaBrk ∗
         ptsToU64 (ctxAddr + 0x398#64) .full (-1#64) ∗
         brkOwn st.brkStart st.brkCur ∗
-        sepList (metaAreaSep st.secret) st.metaAreas ∗
         physMem physBudget ∗
-        vaSlotsAt vg (slotsBudget - 2) ∗ A)) ⊢
-      wpOps arm64V4Arch LeakModel.erased (allocMetaEnvCtx vg pl) cfg ab onExit
-        [Op.pure (CorePureOp.const W.w64 1#64) [],
-          Op.pure (CorePureOp.bin BinOp.add W.w64) [1, 0],
-          Op.pure (CorePureOp.const W.w64 0#64) [],
-          Op.pure (CorePureOp.cmp CmpPred.eq W.w64) [1, 0]]
-        (Val.int W.w64 base ::
-          [Val.int W.w64 (4096#64 * BitVec.ofNat 64 (2 ^ (st.metaAllocShift + 1))),
-            Val.int W.w64 (4096#64 * BitVec.ofNat 64 (2 ^ (st.metaAllocShift + 1))), Val.int W.w64 0#64,
-            Val.int W.w64 (BitVec.ofNat 64 (2 ^ (st.metaAllocShift + 1))), Val.int W.w64 0#64,
-            Val.int W.w64 (BitVec.ofNat 64 st.metaAllocShift), Val.int W.w64 (ctxAddr + 48#64), Val.int W.w64 48#64,
-            Val.int W.w64 0#64, Val.int W.w32 0#32, Val.int W.w64 34#64, Val.int W.w32 34#32, Val.int W.w64 4294967295#64,
-            Val.int W.w32 4294967295#32, Val.int W.w64 0#64, Val.int W.w64 2#64, Val.int W.w64 ctxAddr,
-            Val.int W.w64 (pl.atomAddr malloc_contextAtomId &&& 4095#64), Val.int W.w64 4095#64,
-            Val.int W.w64 (pl.atomAddr malloc_contextAtomId), Val.int W.w64 4096#64, Val.int W.w64 ctxPage])
-        (fun env' =>
-          wpTerm arm64V4Arch LeakModel.erased (allocMetaEnvCtx vg pl) 18
-            (wpBlockTerm arm64V4Arch LeakModel.erased (allocMetaEnvCtx vg pl) cfg allocMetaV4L2 ab post post onExit)
-            post post (Term.condBr 0 26 [] 19 [4, 26, 8, 21, 25]) env') by
-    by_cases hvg : vg = .gib64
-    · subst hvg
-      let extraSlots := 2 * Pure.mprotectMetaCount st.metaAreas
-      have hCallMmapFlex : (allocMetaEnvCtx .gib64 pl).calls 1 ccId6_1
-          (ofAbiSpec1 ccId6_1 cc6_1 (mmapAnonProtNoneFlexSpec extraSlots)) :=
-        Or.inr (Or.inl ⟨rfl, rfl, Or.inr (Or.inl ⟨rfl, extraSlots, rfl⟩)⟩)
-      have hSplit :
-          (ptsToU64 (ctxAddr + 0x30#64) .full (BitVec.ofNat 64 st.metaAllocShift) ∗
-            ptsToU64 (pl.symAddr "__libc" + 0x30#64) .discarded 4096#64 ∗
-            allocMetaSlowFrameSep ctxAddr st ∗
-            ptsToU64 ctxAddr .full st.secret ∗
-            ptsToU64 (ctxAddr + 0x28#64) .full (BitVec.ofNat 64 0) ∗
-            ptsToU64 (ctxAddr + 0x38#64) .full st.metaAreaHead ∗
-            ptsToU64 (ctxAddr + 0x40#64) .full st.metaAreaTail ∗
-            ptsToU64 (ctxAddr + 0x48#64) .full st.availMetaAreaBrk ∗
-            ptsToU64 (ctxAddr + 0x398#64) .full (-1#64) ∗
-            brkOwn st.brkStart st.brkCur ∗
-            sepList (metaAreaSep st.secret) st.metaAreas ∗
-            physMem physBudget ∗
-            vaSlotsAt .gib64 2 ∗ vaSlotsAt .gib64 (slotsBudget - 2) ∗ A) ⊢
-          (vaSlots (extraSlots + 2) ∗
-            ((vaSlots extraSlots -∗ sepList (metaAreaSep st.secret) st.metaAreas) ∗
-            ptsToU64 (ctxAddr + 0x30#64) .full (BitVec.ofNat 64 st.metaAllocShift) ∗
-            ptsToU64 (pl.symAddr "__libc" + 0x30#64) .discarded 4096#64 ∗
-            allocMetaSlowFrameSep ctxAddr st ∗
-            ptsToU64 ctxAddr .full st.secret ∗
-            ptsToU64 (ctxAddr + 0x28#64) .full (BitVec.ofNat 64 0) ∗
-            ptsToU64 (ctxAddr + 0x38#64) .full st.metaAreaHead ∗
-            ptsToU64 (ctxAddr + 0x40#64) .full st.metaAreaTail ∗
-            ptsToU64 (ctxAddr + 0x48#64) .full st.availMetaAreaBrk ∗
-            ptsToU64 (ctxAddr + 0x398#64) .full (-1#64) ∗
-            brkOwn st.brkStart st.brkCur ∗
-            physMem physBudget ∗
-            vaSlotsAt .gib64 (slotsBudget - 2) ∗ A)) := by
-        rw [vaSlotsAt_gib64]
-        refine Entails.trans (Q := (sepList (metaAreaSep st.secret) st.metaAreas ∗ vaSlots 2) ∗ _) (by sep_perm) ?_
-        refine Entails.trans (sepConj_mono_left _ (sepList_metaAreaSep_split_vaSlots_gib64 st.secret st.metaAreas (by decide))) ?_
-        sep_perm
-      refine Entails.trans hSplit ?_
-      refine Entails.trans ?_
-        (wpOps_cons_call_1_erased
-          (P := (vaSlots extraSlots -∗ sepList (metaAreaSep st.secret) st.metaAreas) ∗
-            ptsToU64 (ctxAddr + 0x30#64) .full (BitVec.ofNat 64 st.metaAllocShift) ∗
-            ptsToU64 (pl.symAddr "__libc" + 0x30#64) .discarded 4096#64 ∗
-            allocMetaSlowFrameSep ctxAddr st ∗
-            ptsToU64 ctxAddr .full st.secret ∗
-            ptsToU64 (ctxAddr + 0x28#64) .full (BitVec.ofNat 64 0) ∗
-            ptsToU64 (ctxAddr + 0x38#64) .full st.metaAreaHead ∗
-            ptsToU64 (ctxAddr + 0x40#64) .full st.metaAreaTail ∗
-            ptsToU64 (ctxAddr + 0x48#64) .full st.availMetaAreaBrk ∗
-            ptsToU64 (ctxAddr + 0x398#64) .full (-1#64) ∗
-            brkOwn st.brkStart st.brkCur ∗
-            physMem physBudget ∗
-            vaSlotsAt .gib64 (slotsBudget - 2) ∗ A)
-          (QPost := fun base =>
-            ⌜MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % PAGE_SIZE = 0 ∧
-              base.toNat + 4096 * cnt ≤ USER_VA_LIMIT⌝ ∗
-            vaSlots extraSlots ∗ protNoneRange base (4096 * cnt) ∗ anonRange base (4096 * cnt))
-          hCallMmapFlex ?_ ofAbiSpec1_postOther ?_)
-      · v4_eval; unfold ofAbiSpec1; dsimp only
-        rw [writeCallConvLocs_cc6_1]
-        unfold mmapAnonProtNoneFlexSpec; dsimp only
-        have hva_lim : USER_VA_LIMIT = 4096 * 2 ^ 36 := by decide
-        have hcond_strict : extraSlots + 2 ≤ VaGranularity.gib64.numSlots →
-            Arm64.pageAlignUp (0x1000#64 * BitVec.ofNat 64 cnt).toNat ≤ 2 ^ 36 := by
-          intro hle
-          rw [hpg_len]
-          exact (metaAllocShift_slotBytes_bound_at (vg := .gib64) hinv hav0 hmguard hle).2
-        have hcond : (0#64 : BitVec 64) = 0#64 ∧
-            0 < (0x1000#64 * BitVec.ofNat 64 cnt).toNat ∧
-            (0x1000#64 * BitVec.ofNat 64 cnt).toNat ≤ USER_VA_LIMIT ∧
-            (extraSlots + 2 ≤ VaGranularity.gib64.numSlots →
-              Arm64.pageAlignUp (0x1000#64 * BitVec.ofNat 64 cnt).toNat ≤ 2 ^ 36) ∧
-            BitVec.truncate 32 0#64 = 0#32 ∧
-            (BitVec.truncate 32 0x22#64 = 0x22#32 ∨ BitVec.truncate 32 0x22#64 = 0x20022#32) ∧
-            BitVec.truncate 32 0xffffffff#64 = 0xffffffff#32 ∧ (0#64 : BitVec 64) = 0#64 :=
-          ⟨rfl, by rw [hlen_nat]; omega, by rw [hlen_nat, hva_lim]; omega, hcond_strict, rfl, Or.inl rfl, rfl, rfl⟩
-        have _ := hcond; sep_frame
-      · intro base; v4_eval; unfold ofAbiSpec1; dsimp only
-        rw [writeCallConvLocs_cc6_1]
-        unfold mmapAnonProtNoneFlexSpec; dsimp only
-        rw [hpg_len]; sep_frame
-      · intro base
-        have hwand :
-            (vaSlots extraSlots -∗ sepList (metaAreaSep st.secret) st.metaAreas) ∗
-              vaSlots extraSlots ⊢
-            sepList (metaAreaSep st.secret) st.metaAreas :=
-          sepImp_elim Entails.rfl
-        refine Entails.trans
-          (Q := ((vaSlots extraSlots -∗ sepList (metaAreaSep st.secret) st.metaAreas) ∗
-            vaSlots extraSlots) ∗ _) (by sep_perm) ?_
-        refine Entails.trans (sepConj_mono_left _ hwand) ?_
-        exact Entails.trans (by sep_perm) (hAfter base)
-    · have hmprot_ent :
-          (ptsToU64 (ctxAddr + 0x30#64) .full (BitVec.ofNat 64 st.metaAllocShift) ∗
-            ptsToU64 (pl.symAddr "__libc" + 0x30#64) .discarded 4096#64 ∗
-            allocMetaSlowFrameSep ctxAddr st ∗
-            ptsToU64 ctxAddr .full st.secret ∗
-            ptsToU64 (ctxAddr + 0x28#64) .full (BitVec.ofNat 64 0) ∗
-            ptsToU64 (ctxAddr + 0x38#64) .full st.metaAreaHead ∗
-            ptsToU64 (ctxAddr + 0x40#64) .full st.metaAreaTail ∗
-            ptsToU64 (ctxAddr + 0x48#64) .full st.availMetaAreaBrk ∗
-            ptsToU64 (ctxAddr + 0x398#64) .full (-1#64) ∗
-            brkOwn st.brkStart st.brkCur ∗
-            sepList (metaAreaSep st.secret) st.metaAreas ∗
-            physMem physBudget ∗
-            vaSlotsAt vg 2 ∗ vaSlotsAt vg (slotsBudget - 2) ∗ A) ⊢
-          ⌜2 * Pure.mprotectMetaCount st.metaAreas + 2 ≤ vg.numSlots⌝ :=
-        Entails.trans (by sep_frame) (mprotectMetaCount_slots_le_numSlots vg hvg st.secret st.metaAreas (by decide))
-      refine Entails.trans (assert_pure_left hmprot_ent) (pure_sepConj_elim_left fun hmprot_le => ?_)
-      obtain ⟨_, hslot_bnd⟩ := metaAllocShift_slotBytes_bound_at (vg := vg) hinv hav0 hmguard hmprot_le
-      have hCallMmap : (allocMetaEnvCtx vg pl).calls 1 ccId6_1
-          (ofAbiSpec1 ccId6_1 cc6_1 (mmapAnonProtNoneSpecAt vg)) :=
-        Or.inr (Or.inl ⟨rfl, rfl, Or.inl rfl⟩)
-      refine Entails.trans ?_
-        (wpOps_cons_call_1_erased
-          (P := ptsToU64 (ctxAddr + 0x30#64) .full (BitVec.ofNat 64 st.metaAllocShift) ∗
-            ptsToU64 (pl.symAddr "__libc" + 0x30#64) .discarded 4096#64 ∗
-            allocMetaSlowFrameSep ctxAddr st ∗
-            ptsToU64 ctxAddr .full st.secret ∗
-            ptsToU64 (ctxAddr + 0x28#64) .full (BitVec.ofNat 64 0) ∗
-            ptsToU64 (ctxAddr + 0x38#64) .full st.metaAreaHead ∗
-            ptsToU64 (ctxAddr + 0x40#64) .full st.metaAreaTail ∗
-            ptsToU64 (ctxAddr + 0x48#64) .full st.availMetaAreaBrk ∗
-            ptsToU64 (ctxAddr + 0x398#64) .full (-1#64) ∗
-            brkOwn st.brkStart st.brkCur ∗
-            sepList (metaAreaSep st.secret) st.metaAreas ∗
-            physMem physBudget ∗
-            vaSlotsAt vg (slotsBudget - 2) ∗ A)
-          (QPost := fun base =>
-            ⌜MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % PAGE_SIZE = 0 ∧
-              base.toNat + 4096 * cnt ≤ USER_VA_LIMIT⌝ ∗
-            protNoneRange base (4096 * cnt) ∗ anonRange base (4096 * cnt))
-          hCallMmap ?_ ofAbiSpec1_postOther ?_)
-      · v4_eval; unfold ofAbiSpec1; dsimp only
-        rw [writeCallConvLocs_cc6_1]
-        unfold mmapAnonProtNoneSpecAt; dsimp only
-        have hcond : (0#64 : BitVec 64) = 0#64 ∧ 0 < (0x1000#64 * BitVec.ofNat 64 cnt).toNat ∧
-            Arm64.pageAlignUp (0x1000#64 * BitVec.ofNat 64 cnt).toNat ≤ vg.slotBytes ∧
-            BitVec.truncate 32 0#64 = 0#32 ∧
-            (BitVec.truncate 32 0x22#64 = 0x22#32 ∨ BitVec.truncate 32 0x22#64 = 0x20022#32) ∧
-            BitVec.truncate 32 0xffffffff#64 = 0xffffffff#32 ∧ (0#64 : BitVec 64) = 0#64 :=
-          ⟨rfl, by rw [hlen_nat]; omega, by rw [hpg_len]; exact hslot_bnd, rfl, Or.inl rfl, rfl, rfl⟩
-        have _ := hcond; sep_frame
-      · intro base; v4_eval; unfold ofAbiSpec1; dsimp only
-        rw [writeCallConvLocs_cc6_1]
-        unfold mmapAnonProtNoneSpecAt; dsimp only
-        rw [hpg_len]; sep_frame
-      · exact hAfter
-  intro base
+        vaSlotsAt vg (slotsBudget - 2) ∗ A))
+    (by sep_perm) ?_
+  refine allocMeta_mmap_anon_step hinv hav0 hmguard rfl fun base => ?_
   refine Entails.trans (assert_pure_left (by sep_frame : _ ⊢
     ⌜MMAP_MIN_ADDR ≤ base.toNat ∧ base.toNat % PAGE_SIZE = 0 ∧
       base.toNat + 4096 * cnt ≤ USER_VA_LIMIT⌝))
@@ -661,9 +584,7 @@ theorem allocMetaV4_blk18
     have hlim_v : USER_VA_LIMIT = 281474976710656 := rfl
     dsimp only [cnt] at hbase_lim
     omega
-  -- ops 21..24: base + 1 == 0
-  v4_pures
-  wp_erased_term
+  prog_steps_block
   have hva_eq : USER_VA_LIMIT = 281474976710656 := rfl
   have hpow_va : (281474976710656 : Nat) + 4096 < 2 ^ 64 := by decide
   have hadd_nz : base + 1#64 ≠ 0#64 := by
@@ -672,16 +593,9 @@ theorem allocMetaV4_blk18
     rw [BitVec.toNat_add] at hzn
     change (base.toNat + 1) % 2 ^ 64 = 0 at hzn
     rw [Nat.mod_eq_of_lt (by omega)] at hzn; omega
-  rw [beq_false_of_ne hadd_nz]; simp only [Bool.false_eq_true, ↓reduceIte]
+  prog_branch_false by exact beq_false_of_ne hadd_nz
   -- Block 19 (`0x178`): update avail_meta_areas, meta_alloc_shift, avail_meta_area_brk
-  wp_erased_enter
-  -- ops 0..5
-  v4_pures
-  -- op 6: load ctx.meta_alloc_shift
-  refine Entails.trans (Q := ptsToU64 (ctxAddr + 0x30#64) .full (BitVec.ofNat 64 st.metaAllocShift) ∗ _) (by sep_perm) ?_
-  refine wpOps_load_u64_erased (addr := ctxAddr + 0x30#64) rfl ?_
-  -- ops 7..21
-  v4_pures
+  prog_steps_block
   let p := base + 0x1000#64
   have hp_nat : p.toNat = base.toNat + 4096 := by
     dsimp only [p]; rw [BitVec.toNat_add]
@@ -692,34 +606,15 @@ theorem allocMetaV4_blk18
     have hm : Pure.PURE_MMAP_MIN_ADDR = MMAP_MIN_ADDR := rfl; rw [hm, hp_nat]; omega
   have hp_lim : p.toNat + 4096 + 4096 * (cnt - 2) ≤ Pure.PURE_USER_VA_LIMIT := by
     have hu : Pure.PURE_USER_VA_LIMIT = USER_VA_LIMIT := rfl; rw [hu, hp_nat]; omega
-  have h4095 : (0x1000#64 : BitVec 64) - 1#64 = 4095#64 := rfl
-  have hlsr : (0x1000#64 : BitVec 64) >>> 12 = 1#64 := rfl
+  have hlsr : (4096#64 : BitVec 64) >>> 12 = 1#64 := rfl
   have hand0 : (base + 0x1000#64) &&& 4095#64 = 0#64 := page_aligned_and_4095 hp_pg
   have h22_val : (BitVec.ofNat 64 cnt - 1#64) * 1#64 = BitVec.ofNat 64 ((cnt - 2) + 1) := by
     have hcnt_eq : cnt - 1 = (cnt - 2) + 1 := by omega
     rw [← hcnt_bv, hsub_bv, BitVec.mul_one, hcnt_eq]
-  try rw [h4095]
   rw [hlsr, hand0, h22_val, hadd_sh]
-  have hne0 : ((0#64 : BitVec 64) != 0#64) = false := rfl
-  try rw [hne0]; simp only [Bool.false_eq_true, ↓reduceIte]; try v4_eval
+  simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
   have hzext1 : BitVec.zeroExtend 64 1#32 = 1#64 := rfl
   try rw [hzext1]
-  -- op 22: store (cnt - 2 + 1) to [ctxAddr + 0x28]
-  refine Entails.trans (Q := ptsToU64 (ctxAddr + 0x28#64) .full (BitVec.ofNat 64 0) ∗ _) (by sep_perm) ?_
-  refine wpOps_store_u64_erased (addr := ctxAddr + 0x28#64) (newV := BitVec.ofNat 64 ((cnt - 2) + 1)) rfl rfl ?_
-  -- ops 23..24: (ctxAddr + 0x28) + 8 = ctxAddr + 0x30
-  v4_pures
-  have h30_add : (ctxAddr + 0x28#64) + 0x08#64 = ctxAddr + 0x30#64 := by rw [BitVec.add_assoc]; rfl
-  rw [h30_add]
-  -- op 25: store (shift + 1) to [ctxAddr + 0x30]
-  refine Entails.trans (Q := ptsToU64 (ctxAddr + 0x30#64) .full (BitVec.ofNat 64 st.metaAllocShift) ∗ _) (by sep_perm) ?_
-  refine wpOps_store_u64_erased (addr := ctxAddr + 0x30#64) (newV := BitVec.ofNat 64 (st.metaAllocShift + 1)) rfl rfl ?_
-  -- ops 26..27: ctxAddr + 0x48
-  v4_pures
-  -- op 28: store p to [ctxAddr + 0x48]
-  refine Entails.trans (Q := ptsToU64 (ctxAddr + 0x48#64) .full st.availMetaAreaBrk ∗ _) (by sep_perm) ?_
-  refine wpOps_store_u64_erased (addr := ctxAddr + 0x48#64) (newV := p) rfl rfl ?_
-  wp_erased_term
   have hcnt_mul_eq : 4096 * cnt = 4096 + (4096 + 4096 * (cnt - 2)) := by omega
   have hprot_guard : protNoneRange base (4096 * cnt) =
       (protNoneRange base 4096 ∗ protNoneRange p (4096 + 4096 * (cnt - 2))) := by
@@ -747,7 +642,7 @@ theorem allocMetaV4_blk18
   simp only [Bool.false_eq_true, ↓reduceIte]
   sep_frame
 
-/-! ## 4. V4 Block 17 (`0x130` -> Block 18): Disable `brk` & Fall Through to `mmap` -/
+/-! ## 4. V5 Block 17 (`0x130` -> Block 18): Disable `brk` & Fall Through to `mmap` -/
 
 /-- Block 17 (`0x130`): sets `ctx.brk := -1` and (since `availMetaAreas = 0`) falls through
     to `allocMetaV4_blk18`. -/
@@ -768,7 +663,6 @@ theorem allocMetaV4_blk17
     (hmguard : metaShiftGuardAt vg st 0) :
     let ctxAddr := pl.atomAddr malloc_contextAtomId
     let ctxPage := ctxAddr &&& 0xfffffffffffff000#64
-    let post := allocMetaV4Post vg pl st physBudget slotsBudget false ab
     (ptsToU64 (pl.symAddr "__libc" + 0x30#64) .discarded 4096#64 ∗
       allocMetaSlowFrameSep ctxAddr st ∗
       allocMetaSlowCtxMutSep ctxAddr st.secret 0 st.metaAllocShift
@@ -777,23 +671,19 @@ theorem allocMetaV4_blk17
       sepList (metaAreaSep st.secret) st.metaAreas ∗
       physMem physBudget ∗
       vaSlotsAt vg slotsBudget ∗ A) ⊢
-      wpBlockTerm arm64V4Arch .erased (allocMetaEnvCtx vg pl) cfg allocMetaV4L2 ab
-        post post onExit 17 [.int .w64 ctxPage, .int .w64 0x1000#64] := by
-  intro ctxAddr ctxPage post
+      (allocMetaBlkCtx vg pl cfg onExit st physBudget slotsBudget false ab).wpBlk 17
+        [.int .w64 ctxPage, .int .w64 0x1000#64] := by
+  intro ctxAddr ctxPage
   have hpage : ctxPage + (pl.atomAddr malloc_contextAtomId &&& 0x0000000000000fff#64) = ctxAddr :=
     bv64_page_add_lo12 ctxAddr
   have h30' : (0x28#64 : BitVec 64) + 8#64 = 0x30#64 := rfl
   rw [allocMetaSlowCtxMutSep_def]
   rw [ptsTo_pair64_split_off (off := 0x28#64), h30']
-  wp_erased_enter
-  v4_pures; rw [hpage]
-  refine Entails.trans (Q := ptsToU64 (ctxAddr + 0x28#64) .full (BitVec.ofNat 64 0) ∗ _) (by sep_perm) ?_
-  refine wpOps_load_u64_erased (addr := ctxAddr + 0x28#64) rfl ?_
-  v4_pures
-  refine Entails.trans (Q := ptsToU64 (ctxAddr + 0x398#64) .full oldCtxBrk ∗ _) (by sep_perm) ?_
-  refine wpOps_store_u64_erased (addr := ctxAddr + 0x398#64) (newV := 0xffffffffffffffff#64) rfl rfl ?_
-  v4_pures
-  wp_erased_term
+  dsimp only [MidBlockCtx.wpBlk, allocMetaBlkCtx]
+  prog_steps_block
+  simp only [progArch_symAddr_allocMeta10]
+  rw [hpage]
+  prog_steps_block
   refine Entails.trans ?_
     (allocMetaV4_blk18 (vg := vg) (onExit := onExit) (pl := pl) (cfg := cfg) (ab := ab)
       hA hinv hinit hring havc0 hav0 hphys_ge hslots_ge hphys_cap hmguard)

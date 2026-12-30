@@ -611,14 +611,18 @@ package «crypto-verification» where
   weakLeanArgs := leanMemoryCapArgs ++ #[
     "-Dweak.linter.unusedTactic=false",
     "-Dweak.linter.concreteInstances=false",
-    "-Dweak.linter.deprecated.syntax=false"
+    "-Dweak.linter.deprecated.syntax=false",
+    "-Dweak.linter.unreachableTactic=false",
+    "-Dweak.linter.unnecessarySeqFocus=false"
   ]
   -- `lake serve` forwards `moreGlobalServerArgs` (not `moreServerArgs`) to `lean --server`, which
   -- passes `-M` and `-j` on to every per-file `lean --worker`.
   moreGlobalServerArgs := leanMemoryCapArgs ++ #[
     "-Dweak.linter.unusedTactic=false",
     "-Dweak.linter.concreteInstances=false",
-    "-Dweak.linter.deprecated.syntax=false"
+    "-Dweak.linter.deprecated.syntax=false",
+    "-Dweak.linter.unreachableTactic=false",
+    "-Dweak.linter.unnecessarySeqFocus=false"
   ]
   -- Enabled by default unless `$LAKE_ROOT_ARTIFACT_CACHE` is `false`/`0` or `$CV_BUG_INJECTION` is set (see `rootArtifactCache`).
   enableArtifactCache := rootArtifactCache ()
@@ -646,6 +650,20 @@ target rustExports pkg : Array FilePath := Job.async do
     let mutantAtomsRel := generatedLeanSrcDir / "GeneratedLean" / "BugInjectionMutantAtoms.lean"
     if ← (pkg.dir / mutantAtomsRel).pathExists then
       bugRelOutputs := bugRelOutputs.push mutantAtomsRel
+    let mutantPlacementBaseRel :=
+      generatedLeanSrcDir / "GeneratedLean" / "BugInjectionMutantPlacementBase.lean"
+    if ← (pkg.dir / mutantPlacementBaseRel).pathExists then
+      bugRelOutputs := bugRelOutputs.push mutantPlacementBaseRel
+    let mutantPlacementShardsDir :=
+      pkg.dir / generatedLeanSrcDir / "GeneratedLean" / "BugInjectionMutantPlacementShards"
+    if ← mutantPlacementShardsDir.pathExists then
+      let mut shardNames : Array String := #[]
+      for entry in (← mutantPlacementShardsDir.readDir) do
+        if !(← entry.path.isDir) && entry.fileName.endsWith ".lean" then
+          shardNames := shardNames.push entry.fileName
+      for fname in shardNames.qsort (· < ·) do
+        bugRelOutputs := bugRelOutputs.push
+          (generatedLeanSrcDir / "GeneratedLean" / "BugInjectionMutantPlacementShards" / fname)
     let mutantPlacementRel := generatedLeanSrcDir / "GeneratedLean" / "BugInjectionMutantPlacement.lean"
     if ← (pkg.dir / mutantPlacementRel).pathExists then
       bugRelOutputs := bugRelOutputs.push mutantPlacementRel
@@ -1126,7 +1144,10 @@ lean_lib GeneratedLean where
   roots := generatedLeanModules
   globs := (generatedLeanModules.map Glob.one).push (.submodules `GeneratedLean.VDec) ++
     (if (bugInjection ()).isSome then
-      #[.one `GeneratedLean.BugInjectionMutantAtoms, .one `GeneratedLean.BugInjectionMutantPlacement]
+      #[.one `GeneratedLean.BugInjectionMutantAtoms,
+        .one `GeneratedLean.BugInjectionMutantPlacementBase,
+        .submodules `GeneratedLean.BugInjectionMutantPlacementShards,
+        .one `GeneratedLean.BugInjectionMutantPlacement]
     else #[])
 
 /-- Computational (game-based) specifications (`Computational/Specifications/`), proofs

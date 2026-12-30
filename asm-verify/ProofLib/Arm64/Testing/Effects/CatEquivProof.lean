@@ -176,13 +176,14 @@ private theorem exec_pure (cs : CodeSection) (off : Nat) (w : BitVec 32) (inst :
     (hdec : Arm64.decode w = some inst := by decide)
     (hzero : isZeroMemNoSvc inst = true := by decide)
     (hdit_pres : ∀ s : State, (execInstPure inst s).dit = s.dit := by
-      exact execInstPure_dit_of_isPureAluBranch (by decide)) :
+      exact execInstPure_dit_of_isPureAluBranch (by decide))
+    (hcpu : instrSupportedBy CpuProfile.baseline inst = true := by decide) :
     (codeAt cs.base cs.bs ∗ syscOnlyCtx ∗ regsOwn rb ∗ F) ⊢
       ExecAtEff onExit (cs.base + BitVec.ofNat 64 off) :=
   ReachesEffAt.to_exec
     (ReachesEffAt.conseq (by sep_perm)
       (ReachesEffAt.frame F
-        (step_pure_sysc_ctx cs.hlen_le (cs.hlen ▸ hoff) rfl halign hslice hdec heval hzero hdit_pres))
+        (step_pure_sysc_ctx cs.hlen_le (cs.hlen ▸ hoff) rfl halign hslice hdec heval hzero hdit_pres (hcpu := hcpu)))
       (by sep_perm))
     hcont
 
@@ -340,7 +341,11 @@ private theorem exec_exit0 (cs : CodeSection) (off : Nat)
       stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries .full entries ∗ F) ⊢
       ExecAtEff onExit (cs.base + BitVec.ofNat 64 off) := by
   refine Entails.trans (by sep_perm : _ ⊢
-    (codeAt cs.base cs.bs ∗ syscallTraceOwn st ∗ regsOwn rb ∗
+    syscallTraceOwn st ∗ (codeAt cs.base cs.bs ∗ regsOwn rb ∗
+      stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries .full entries ∗ (syscOnlyCtx ∗ F))) ?_
+  refine ExecAtEff.intro_singleThread_of_syscallTraceOwn ?_
+  refine Entails.trans (by sep_perm : _ ⊢
+    (singleThreadMode ∗ codeAt cs.base cs.bs ∗ syscallTraceOwn st ∗ regsOwn rb ∗
       stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries .full entries) ∗
     (syscOnlyCtx ∗ F)) ?_
   refine ExecAtEff.frame_drop _ ?_

@@ -43,7 +43,7 @@ open AtomSep.ObjLink (LinkPlacement)
 open ProofLib.Core.FastExec (ResolvedAddr)
 open ProofLib.Arm64.FastExec (
   Arm64PartialFastState FrozenRange GuardedPreserved GuardedStaticMapped NoSvcInMem
-  inFrozenRanges maskMem overlapsGuarded stepReaches_mono
+  inFrozenRanges maskMem monStepReachesTrace_mono overlapsGuarded
 )
 open VerifiedLibraries.Common (edBasepoint edSmul encodeEd leBytesToNat)
 open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsDefs (
@@ -135,6 +135,7 @@ open Symbolic.BugInjection.Proofs.CliExec.Stage2aHookRules (
 
 theorem partial_hook_edwards_mul_compress
     {ρ : Nat → BitVec 64} {ps1 : Arm64PartialFastState} {s : State}
+    {mon : Bool} {tr : List Effect}
     {pl : LinkPlacement} {frozenRanges : List FrozenRange}
     {entryPc tableInnerVa : BitVec 64} {tmpOff outOff : Nat}
     {slice scalarBs expectedOut : List (BitVec 8)}
@@ -155,9 +156,9 @@ theorem partial_hook_edwards_mul_compress
       (∀ a, inFrozenRanges frozenRanges a = true → m.cells a = s.mem.cells a) →
       memPool m (inFrozenRanges frozenRanges) ⊢ |==> (EdwardsLoadedCtx pl ∗ codeAt entryPc slice)) :
     let ps2 := applyEdwardsMulCompressHook ps1 entryPc tmpOff outOff expectedOut
-    StepReaches Program.pureMem (fun sf =>
+    MonStepReachesTrace Program.pureMem (fun _ sf _ =>
       ps2.Agrees ρ sf ∧ GuardedStaticMapped ps2 ∧
-      s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) s := by
+      s.mem.KeepsFrozen sf.mem ∧ GuardedPreserved ps1.guardedStatic s.mem sf.mem) mon s tr := by
   unfold checkHookPre_edwardsMulCompress at hpre
   simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq, decide_eq_true_eq] at hpre
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hrun, hexcl_b⟩, hfpcr_c⟩, hfpcr_val⟩, hpc_sh⟩, hsp16⟩, hsp_ge⟩, htmp_lim⟩, hout_lim⟩,
@@ -190,7 +191,7 @@ theorem partial_hook_edwards_mul_compress
     have hstack_rw := checkShadowPermRw_sound hag hstack_v hstack_rw_b
     have htmp_rw := checkShadowPermRw_sound hag htmp_v htmp_rw_b
     have hout_rw := checkShadowPermRw_sound hag hout_v hout_rw_b
-    have hreach := hook_edwards_mul_base_compress_seq_stepReaches
+    have hreach := hook_edwards_mul_base_compress_seq_stepReaches (mon := mon) (tr := tr)
       (s0 := s) (pl := pl) (frozenDom := inFrozenRanges frozenRanges)
       (pc0 := entryPc) (scalarPtr := scalarRa.realEa ρ)
       (tmpOff := tmpOff) (outOff := outOff) (slice := slice) (sBytes := scalarBs)
@@ -216,8 +217,8 @@ theorem partial_hook_edwards_mul_compress
         · rw [hag.sp] at hout; exact resolvedDisjoint_sound hag hout_v hsc_v hout_map hsc_map hd_out_sc a hout)
       hag.userVa hag.sigInv hfrozen hns_svc hpl hctx
       (hfpcr := (hag.fpcr hfpcr_c).trans hfpcr_val)
-    refine stepReaches_mono ?_ hreach
-    intro sf ⟨hpost, hrb⟩
+    refine monStepReachesTrace_mono ?_ hreach
+    intro _ sf _ ⟨hpost, hrb⟩
     rw [hspec] at hrb
     have hw_rw : ∀ a, edwardsMulCompressWritableDom s.sp (s.sp + BitVec.ofNat 64 tmpOff)
         (s.sp + BitVec.ofNat 64 outOff) a = true → s.mem.perm a = some Perm.rw := by
@@ -273,10 +274,11 @@ theorem partial_hook_edwards_mul_compress
 
 theorem partialExecInv_step_edwardsMulCompress
     {s0 s1 : State} {storageAddr? : Option (BitVec 64)}
-    {ps1 ps2 : Arm64PartialFastState} {pl : LinkPlacement} {frozenRanges : List FrozenRange}
+    {ps1 ps2 : Arm64PartialFastState} {mon : Bool} {tr : List Effect}
+    {pl : LinkPlacement} {frozenRanges : List FrozenRange}
     {entryPc tableInnerVa : BitVec 64} {tmpOff outOff : Nat}
     {slice scalarBs expectedOut : List (BitVec 8)}
-    (hinv : PartialExecInv s0 storageAddr? ps1 s1)
+    (hinv : PartialExecInv s0 storageAddr? ps1 mon s1)
     (hpre : checkHookPre_edwardsMulCompress ps1 entryPc tableInnerVa tmpOff outOff
       frozenRanges scalarBs expectedOut = true)
     (happly : applyEdwardsMulCompressHook ps1 entryPc tmpOff outOff expectedOut = ps2)
@@ -294,10 +296,12 @@ theorem partialExecInv_step_edwardsMulCompress
         (∀ a, inFrozenRanges frozenRanges a = true → m.cells a = s1.mem.cells a) →
         memPool m (inFrozenRanges frozenRanges) ⊢ |==> (EdwardsLoadedCtx pl ∗ codeAt entryPc slice)))
     (hpl : EdwardsPlacement pl) :
-    StepReaches Program.pureMem (PartialExecInv s0 storageAddr? ps2) s1 := by
+    MonStepReachesTrace Program.pureMem (fun mon' sf _ =>
+      PartialExecInv s0 storageAddr? ps2 mon' sf) mon s1 tr := by
   subst happly
   exact partialExecInv_step_of_guardedPreserved hinv
-    (Arm64PartialFastState.applyHookReturn_guardedStatic ..) fun hag hgm hkf =>
+    (Arm64PartialFastState.applyHookReturn_guardedStatic ..)
+    (Arm64PartialFastState.applyHookReturn_exclMon ..) fun hag hgm hkf =>
       let ⟨hfrozen, hns, hctx⟩ := hcarve hkf
       partial_hook_edwards_mul_compress hag hgm hpre hspec htable hseq hfrozen hns hpl hctx
 

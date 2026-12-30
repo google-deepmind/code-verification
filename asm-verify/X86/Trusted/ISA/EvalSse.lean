@@ -243,6 +243,9 @@ def evalSsePackedInt {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (op : SsePacked
 def evalSseFpBin {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (op : SseFpBinOp)
     (w : SseScalarWidth) (dst : XmmReg) (src : XmmRm) (insnLen : Nat)
     (s : CpuState OsExt VmExt) : EvalResult OsExt VmExt :=
+  if !mxcsrModeSupported s.mxcsr then
+    EvalResult.fault s "unmodeled MXCSR mode (FTZ/DAZ/unmasked FP)"
+  else
   let rm := FpRoundMode.ofMxcsr s.mxcsr
   let nextRip := s.rip + BitVec.ofNat 64 insnLen
   let old := s.readXmm dst
@@ -282,6 +285,9 @@ def evalSseFpBin {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (op : SseFpBinOp)
 def evalSseFpSqrt {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (w : SseScalarWidth)
     (dst : XmmReg) (src : XmmRm) (insnLen : Nat) (s : CpuState OsExt VmExt) :
     EvalResult OsExt VmExt :=
+  if !mxcsrModeSupported s.mxcsr then
+    EvalResult.fault s "unmodeled MXCSR mode (FTZ/DAZ/unmasked FP)"
+  else
   let rm := FpRoundMode.ofMxcsr s.mxcsr
   let nextRip := s.rip + BitVec.ofNat 64 insnLen
   let old := s.readXmm dst
@@ -306,6 +312,9 @@ def evalSseFpSqrt {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (w : SseScalarWidt
 def evalSseFpCmp {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (ordered : Bool)
     (w : SseScalarWidth) (lhs : XmmReg) (rhs : XmmRm) (insnLen : Nat)
     (s : CpuState OsExt VmExt) : EvalResult OsExt VmExt :=
+  if !mxcsrModeSupported s.mxcsr then
+    EvalResult.fault s "unmodeled MXCSR mode (FTZ/DAZ/unmasked FP)"
+  else
   let nextRip := s.rip + BitVec.ofNat 64 insnLen
   let cmpRes : Except String FpCmpResult :=
     match w with
@@ -334,6 +343,9 @@ def evalSseFpCmp {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (ordered : Bool)
 def evalCvtSi2S {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (w : SseScalarWidth) (srcSz : OpSize)
     (dst : XmmReg) (src : RmOperand) (insnLen : Nat) (s : CpuState OsExt VmExt) :
     EvalResult OsExt VmExt :=
+  if !mxcsrModeSupported s.mxcsr then
+    EvalResult.fault s "unmodeled MXCSR mode (FTZ/DAZ/unmasked FP)"
+  else
   let rm := FpRoundMode.ofMxcsr s.mxcsr
   let nextRip := s.rip + BitVec.ofNat 64 insnLen
   let old := s.readXmm dst
@@ -356,6 +368,9 @@ def evalCvtSi2S {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (w : SseScalarWidth)
 def evalCvtS2Si {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (trunc : Bool) (w : SseScalarWidth)
     (dstSz : OpSize) (dst : Reg64) (src : XmmRm) (insnLen : Nat) (s : CpuState OsExt VmExt) :
     EvalResult OsExt VmExt :=
+  if !mxcsrModeSupported s.mxcsr then
+    EvalResult.fault s "unmodeled MXCSR mode (FTZ/DAZ/unmasked FP)"
+  else
   let rm := if trunc then FpRoundMode.RTZ else FpRoundMode.ofMxcsr s.mxcsr
   let nextRip := s.rip + BitVec.ofNat 64 insnLen
   match w with

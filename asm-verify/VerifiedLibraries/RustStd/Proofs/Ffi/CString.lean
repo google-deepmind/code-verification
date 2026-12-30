@@ -21,10 +21,9 @@ public import VerifiedLibraries.RustStd.Proofs.Alloc.RawVecOwn
 public import VerifiedLibraries.RustStd.Proofs.Alloc.DoReservePool
 public import VerifiedLibraries.RustStd.Proofs.Alloc.DoReserveAlloc
 
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import VerifiedLibraries.RustStd.Proofs.CcTable
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Alloc.RawVecTemplates
 import VerifiedLibraries.RustStd.Proofs.Ffi.CStringV4
 
@@ -314,22 +313,9 @@ private theorem wpOps_cons_load_erased (envCtx : ProofLib.Arm64.V4.Arm64EnvCtx)
         (ProofLib.V4.Val.decodeLE w bs :: env) k) :
     (ptsTo addr dq bs ∗ F) ⊢
       ProofLib.V4.wpOps ProofLib.Arm64.V4.arm64V4Arch .erased envCtx cfg ab onExit
-        (ProofLib.V4.Op.load w addrVar :: rest) env k := by
-  refine Entails.trans (sepConj_mono_left F (ProofLib.Arm64.V4.Bridges.shallow_ptsTo_noWrap (addr := addr) (dq := dq) (bs := bs))) ?_
-  refine Entails.trans (by sep_perm : (⌜addr.toNat + bs.length ≤ 2 ^ 64⌝ ∗ ptsTo addr dq bs) ∗ F ⊢
-      ⌜addr.toNat + bs.length ≤ 2 ^ 64⌝ ∗ (ptsTo addr dq bs ∗ F)) ?_
-  refine pure_sepConj_elim_left fun hNoWrap => ?_
-  let st := memStateSingleImmut dq addr bs
-  rw [← memStateSingleImmut_interp_eq dq addr bs]
-  refine wpOps_cons_load_shallow_off_erased (st := st) (oid := 0) (off := 0)
-    rfl hNoWrap (memStateSingleImmut_wellSized dq addr bs) (by rw [hAddr]; simp) (by simp [hLen]) ?_
-  rw [memStateSingleImmut_interp_eq]
-  have hVal : st.loadVal w ⟨0, 0, w.bytes⟩ = ProofLib.V4.Val.decodeLE w bs := by
-    simp only [st, ProofLib.V4.Shallow.MemState.loadVal, ProofLib.V4.Shallow.MemState.readSlice,
-      memStateSingleImmut, memStateOfEntries, List.getElem?_cons_zero, List.drop_zero,
-      List.take_of_length_le (Nat.le_of_eq hLen)]
-  rw [hVal]
-  exact Entails.trans (Entails.of_eq (sepConj_comm _ _)) hRest
+        (ProofLib.V4.Op.load w addrVar :: rest) env k :=
+  ProofLib.V4.Tactics.wpOps_load_ptsTo_erased (A := ProofLib.Arm64.V4.arm64V4Arch) hAddr hLen
+    (Entails.trans (Entails.of_eq (sepConj_comm _ _)) hRest)
 
 private theorem wpOps_cons_load_ro_erased (envCtx : ProofLib.Arm64.V4.Arm64EnvCtx)
     (cfg : ProofLib.Arm64.V4.Arm64CallCfg) (ab : ProofLib.V4.AllocaId → BitVec 64)
@@ -347,22 +333,11 @@ private theorem wpOps_cons_load_ro_erased (envCtx : ProofLib.Arm64.V4.Arm64EnvCt
         (ProofLib.V4.Val.decodeLE w slice :: env) k) :
     (ptsTo ptr dq bs ∗ F) ⊢
       ProofLib.V4.wpOps ProofLib.Arm64.V4.arm64V4Arch .erased envCtx cfg ab onExit
-        (ProofLib.V4.Op.load w addrVar :: rest) env k := by
-  refine Entails.trans (sepConj_mono_left F (ProofLib.Arm64.V4.Bridges.shallow_ptsTo_noWrap (addr := ptr) (dq := dq) (bs := bs))) ?_
-  refine Entails.trans (by sep_perm : (⌜ptr.toNat + bs.length ≤ 2 ^ 64⌝ ∗ ptsTo ptr dq bs) ∗ F ⊢
-      ⌜ptr.toNat + bs.length ≤ 2 ^ 64⌝ ∗ (ptsTo ptr dq bs ∗ F)) ?_
-  refine pure_sepConj_elim_left fun hNoWrap => ?_
-  let st := memStateSingleImmut dq ptr bs
-  rw [← memStateSingleImmut_interp_eq dq ptr bs]
-  refine wpOps_cons_load_shallow_off_erased (st := st) (oid := 0) (off := off)
-    rfl hNoWrap (memStateSingleImmut_wellSized dq ptr bs) hAddr hBnd ?_
-  rw [memStateSingleImmut_interp_eq]
-  have hVal : st.loadVal w ⟨0, off, w.bytes⟩ = ProofLib.V4.Val.decodeLE w slice := by
-    simp only [st, ProofLib.V4.Shallow.MemState.loadVal, ProofLib.V4.Shallow.MemState.readSlice,
-      memStateSingleImmut, memStateOfEntries, List.getElem?_cons_zero]
-    rw [← hSlice]; rfl
-  rw [hVal]
-  exact hRest
+        (ProofLib.V4.Op.load w addrVar :: rest) env k :=
+  ProofLib.V4.Tactics.wpOps_load_slice_erased (A := ProofLib.Arm64.V4.arm64V4Arch) hAddr hBnd
+    (by
+      have hEq : (bs.drop off).take w.bytes = slice := hSlice
+      rw [hEq]; exact hRest)
 
 private theorem wpOps_cons_store_full_erased (envCtx : ProofLib.Arm64.V4.Arm64EnvCtx)
     (cfg : ProofLib.Arm64.V4.Arm64CallCfg) (ab : ProofLib.V4.AllocaId → BitVec 64)
@@ -377,25 +352,9 @@ private theorem wpOps_cons_store_full_erased (envCtx : ProofLib.Arm64.V4.Arm64En
       ProofLib.V4.wpOps ProofLib.Arm64.V4.arm64V4Arch .erased envCtx cfg ab onExit rest env k) :
     (ptsTo addr .full oldBs ∗ F) ⊢
       ProofLib.V4.wpOps ProofLib.Arm64.V4.arm64V4Arch .erased envCtx cfg ab onExit
-        (ProofLib.V4.Op.store w addrVar valVar :: rest) env k := by
-  refine Entails.trans (sepConj_mono_left F (ProofLib.Arm64.V4.Bridges.shallow_ptsTo_noWrap (addr := addr) (dq := .full) (bs := oldBs))) ?_
-  refine Entails.trans (by sep_perm : (⌜addr.toNat + oldBs.length ≤ 2 ^ 64⌝ ∗ ptsTo addr .full oldBs) ∗ F ⊢
-      ⌜addr.toNat + oldBs.length ≤ 2 ^ 64⌝ ∗ (ptsTo addr .full oldBs ∗ F)) ?_
-  refine pure_sepConj_elim_left fun hNoWrap => ?_
-  let st := memStateSingleMut addr oldBs
-  rw [← memStateSingleMut_interp_eq addr oldBs]
-  refine wpOps_cons_store_shallow_off_erased (st := st) (oid := 0) (off := 0)
-    rfl rfl hNoWrap (memStateSingleMut_wellSized addr oldBs) (by rw [hAddr]; simp) (by simp [hLen]) ?_
-  have hNew : ProofLib.V4.Shallow.interp (L := ProofLib.Arm64.V4.arm64V4Arch.logic)
-      (st.storeVal w ⟨0, 0, w.bytes⟩ (ProofLib.V4.envGet env valVar)) =
-      ptsTo addr .full (ProofLib.V4.Val.encodeLE w (ProofLib.V4.envGet env valVar)) := by
-    change (ptsTo addr .full (List.take 0 oldBs ++
-      ProofLib.V4.Val.encodeLE w (ProofLib.V4.envGet env valVar) ++
-      List.drop (0 + w.bytes) oldBs) ∗ emp) = _
-    simp only [List.take_zero, List.nil_append, Nat.zero_add,
-      List.drop_eq_nil_of_le (Nat.le_of_eq hLen), List.append_nil, sepConj_emp]
-  rw [hNew]
-  exact Entails.trans (Entails.of_eq (sepConj_comm _ _)) hRest
+        (ProofLib.V4.Op.store w addrVar valVar :: rest) env k :=
+  ProofLib.V4.Tactics.wpOps_store_full_erased (A := ProofLib.Arm64.V4.arm64V4Arch) hAddr hLen
+    (Entails.trans (Entails.of_eq (sepConj_comm _ _)) hRest)
 
 private theorem wpOps_cons_store_uninit_erased (envCtx : ProofLib.Arm64.V4.Arm64EnvCtx)
     (cfg : ProofLib.Arm64.V4.Arm64CallCfg) (ab : ProofLib.V4.AllocaId → BitVec 64)

@@ -47,6 +47,7 @@ import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Serialize.Decode1
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Serialize.EncodeLow
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps
 import ProofLib.Arm64.Sep.Tactics
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # ProofLib V5 Verification of `kyber_decapsulate` Phases 1+2+3 (`b0..b76 → b77`)
@@ -72,6 +73,7 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberDecV5CpaDec
 
 open _root_.Arm64 _root_.Arm64.Process
 open scoped AtomSep
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open AtomSep (Dfrac Entails SepProp emp ptsTo ptsToUninit ptsToUninit_split ptsToUninit_zero ptsTo_append ptsTo_nil)
 open ProofLib.V4 ProofLib.V4.L1 ProofLib.Arm64.V4
 open ProofLib.Core.V5 ProofLib.Arm64.V5
@@ -333,8 +335,549 @@ private theorem arm64WpPromotedBlock_kdec_wpOps_br_full
   simp only [wpTerm]
   exact arm64WpPromotedBlock_kept_elim kdec_allocas_eq (by omega) hAb (Entails.refl _)
 
+private def kdecBlkTree : ProofLib.Arm64.V4.IdxTree V4Block :=
+  MlKemV5SymEngine.idxTreeOfList kdecFn.blocks
+
+private theorem kdecBlk_eq_tree (b : Nat) :
+    kdecFn.blocks[b]? = kdecBlkTree.get? b := by
+  simp only [kdecBlkTree, MlKemV5SymEngine.get?_idxTreeOfList]
+
 private def kdecBlk (b : Nat) : V4Block :=
-  (kdecFn.blocks[b]?).getD ⟨[], [], .unreachable⟩
+  (kdecBlkTree.get? b).getD ⟨[], [], .unreachable⟩
+
+private theorem kdecBlk_lookup {b : Nat} (hSome : (kdecBlkTree.get? b).isSome = true := by rfl) :
+    kdecFn.blocks[b]? = some (kdecBlk b) := by
+  rw [kdecBlk_eq_tree, kdecBlk]
+  cases h : kdecBlkTree.get? b with
+  | none => rw [h] at hSome; cases hSome
+  | some blk => rfl
+
+private inductive KdecChunk (α : Type) where
+  | mk (a0 a1 a2 a3 a4 a5 a6 a7 : α)
+
+private def KdecChunk.getD {α : Type} (c : KdecChunk α) (idx : Nat) (d : α) : α :=
+  match c with
+  | .mk a0 a1 a2 a3 a4 a5 a6 a7 =>
+    match idx with
+    | 0 => a0 | 1 => a1 | 2 => a2 | 3 => a3
+    | 4 => a4 | 5 => a5 | 6 => a6 | 7 => a7
+    | _ => d
+
+private def KdecChunk.toList {α : Type} : KdecChunk α → List α
+  | .mk a0 a1 a2 a3 a4 a5 a6 a7 => [a0, a1, a2, a3, a4, a5, a6, a7]
+
+private theorem KdecChunk.getD_eq {α : Type} (c : KdecChunk α) (idx : Nat) (d : α) :
+    c.getD idx d = c.toList.getD idx d := by
+  cases c
+  match idx with
+  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 => rfl
+  | _ + 8 => rfl
+
+private structure KdecChunkEnv (α : Type) where
+  topLen : Nat
+  top : List α
+  chunks : List (KdecChunk α)
+
+private def KdecChunkEnv.empty {α : Type} : KdecChunkEnv α := ⟨0, [], []⟩
+
+private def KdecChunkEnv.push {α : Type} (e : KdecChunkEnv α) (v : α) : KdecChunkEnv α :=
+  match e.topLen, e.top with
+  | 7, [a6, a5, a4, a3, a2, a1, a0] => ⟨0, [], .mk v a6 a5 a4 a3 a2 a1 a0 :: e.chunks⟩
+  | n, top => ⟨n + 1, v :: top, e.chunks⟩
+
+private def KdecChunkEnv.pushList {α : Type} (e : KdecChunkEnv α) : List α → KdecChunkEnv α
+  | [] => e
+  | v :: vs => (e.push v).pushList vs
+
+private def KdecChunkEnv.ofListRev {α : Type} (xs : List α) : KdecChunkEnv α :=
+  KdecChunkEnv.empty.pushList xs.reverse
+
+private def KdecChunkEnv.getChunks {α : Type} (chunks : List (KdecChunk α)) (cIdx r : Nat) (d : α) : α :=
+  match chunks, cIdx with
+  | [], _ => d
+  | c :: _, 0 => c.getD r d
+  | _ :: rest, k + 1 => getChunks rest k r d
+
+private def KdecChunkEnv.getD {α : Type} (e : KdecChunkEnv α) (i : Nat) (d : α) : α :=
+  if i < e.topLen then e.top.getD i d
+  else
+    let j := i - e.topLen
+    getChunks e.chunks (j / 8) (j % 8) d
+
+private def KdecChunkEnv.toList {α : Type} (e : KdecChunkEnv α) : List α :=
+  e.top ++ (e.chunks.map KdecChunk.toList).flatten
+
+private theorem KdecChunkEnv.toList_push {α : Type} (e : KdecChunkEnv α) (v : α) :
+    (e.push v).toList = v :: e.toList := by
+  cases e with
+  | mk tl top chs =>
+    unfold push toList
+    match tl, top with
+    | 7, [a6, a5, a4, a3, a2, a1, a0] => rfl
+    | 7, [] => rfl
+    | 7, [_] => rfl
+    | 7, [_, _] => rfl
+    | 7, [_, _, _] => rfl
+    | 7, [_, _, _, _] => rfl
+    | 7, [_, _, _, _, _] => rfl
+    | 7, [_, _, _, _, _, _] => rfl
+    | 7, _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ => rfl
+    | 0, _ => rfl | 1, _ => rfl | 2, _ => rfl | 3, _ => rfl
+    | 4, _ => rfl | 5, _ => rfl | 6, _ => rfl | _ + 8, _ => rfl
+
+private theorem KdecChunkEnv.toList_pushList {α : Type} (e : KdecChunkEnv α) (vs : List α) :
+    (e.pushList vs).toList = vs.reverse ++ e.toList := by
+  induction vs generalizing e with
+  | nil => simp [pushList]
+  | cons v vs ih => simp [pushList, ih, toList_push, List.reverse_cons, List.append_assoc]
+
+private theorem KdecChunkEnv.toList_ofListRev {α : Type} (xs : List α) :
+    (KdecChunkEnv.ofListRev xs).toList = xs := by
+  rw [ofListRev, toList_pushList, List.reverse_reverse]; exact List.append_nil _
+
+private theorem KdecChunkEnv.wf_push {α : Type} {e : KdecChunkEnv α} (h : e.top.length = e.topLen) (v : α) :
+    (e.push v).top.length = (e.push v).topLen := by
+  cases e with
+  | mk tl top chs =>
+    dsimp only at h
+    unfold push
+    match tl, top with
+    | 7, [_, _, _, _, _, _, _] => rfl
+    | 7, [] => simp at h
+    | 7, [_] => simp at h
+    | 7, [_, _] => simp at h
+    | 7, [_, _, _] => simp at h
+    | 7, [_, _, _, _] => simp at h
+    | 7, [_, _, _, _, _] => simp at h
+    | 7, [_, _, _, _, _, _] => simp at h
+    | 7, _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ => simp at h
+    | 0, _ => simp [h] | 1, _ => simp [h] | 2, _ => simp [h] | 3, _ => simp [h]
+    | 4, _ => simp [h] | 5, _ => simp [h] | 6, _ => simp [h] | _ + 8, _ => simp [h]
+
+private theorem KdecChunkEnv.wf_pushList {α : Type} {e : KdecChunkEnv α} (h : e.top.length = e.topLen) (vs : List α) :
+    (e.pushList vs).top.length = (e.pushList vs).topLen := by
+  induction vs generalizing e with
+  | nil => exact h
+  | cons v vs ih => exact ih (wf_push h v)
+
+private theorem KdecChunkEnv.wf_ofListRev {α : Type} (xs : List α) :
+    (KdecChunkEnv.ofListRev xs).top.length = (KdecChunkEnv.ofListRev xs).topLen :=
+  wf_pushList rfl xs.reverse
+
+private theorem KdecChunkEnv.getChunks_eq {α : Type} (chunks : List (KdecChunk α)) (j : Nat) (d : α) :
+    getChunks chunks (j / 8) (j % 8) d = (chunks.map KdecChunk.toList).flatten.getD j d := by
+  induction chunks generalizing j with
+  | nil => simp [getChunks]
+  | cons c rest ih =>
+    have hLen : c.toList.length = 8 := by cases c; rfl
+    by_cases hj : j < 8
+    · have hDiv : j / 8 = 0 := Nat.div_eq_of_lt hj
+      have hMod : j % 8 = j := Nat.mod_eq_of_lt hj
+      have hLtC : j < c.toList.length := by omega
+      rw [hDiv, hMod]; simp only [getChunks, KdecChunk.getD_eq, List.map_cons, List.flatten_cons,
+        List.getD_eq_getElem?_getD, List.getElem?_append_left hLtC]
+    · have hGe : 8 ≤ j := Nat.le_of_not_lt hj
+      have hGeC : c.toList.length ≤ j := by omega
+      have hDiv : j / 8 = (j - 8) / 8 + 1 := by omega
+      have hMod : j % 8 = (j - 8) % 8 := by omega
+      rw [hDiv, hMod]; simp only [getChunks, List.map_cons, List.flatten_cons,
+        List.getD_eq_getElem?_getD, List.getElem?_append_right hGeC, hLen]
+      simpa [List.getD_eq_getElem?_getD] using ih (j - 8)
+
+private theorem KdecChunkEnv.getD_eq {α : Type} {e : KdecChunkEnv α} (h : e.top.length = e.topLen) (i : Nat) (d : α) :
+    e.getD i d = e.toList.getD i d := by
+  unfold getD toList
+  split
+  · rename_i hLt
+    have hLtT : i < e.top.length := by omega
+    simp only [List.getD_eq_getElem?_getD, List.getElem?_append_left hLtT]
+  · rename_i hGe
+    have hGeT : e.top.length ≤ i := by omega
+    rw [getChunks_eq]
+    simp only [List.getD_eq_getElem?_getD, List.getElem?_append_right hGeT, h]
+
+private def KdecChunkEnv.replaceHead {α : Type} (e : KdecChunkEnv α) (v : α) : KdecChunkEnv α :=
+  match e with
+  | ⟨tl, _ :: tp, chs⟩ => ⟨tl, v :: tp, chs⟩
+  | ⟨0, [], .mk _ a1 a2 a3 a4 a5 a6 a7 :: chs⟩ => ⟨0, [], .mk v a1 a2 a3 a4 a5 a6 a7 :: chs⟩
+  | e => e
+
+private theorem KdecChunkEnv.replaceHead_spec {α : Type} (e : KdecChunkEnv α) (v d : α)
+    (hWf : e.top.length = e.topLen) (hNe : e.top.isEmpty = false ∨ e.chunks.isEmpty = false) :
+    (e.replaceHead v).top.length = (e.replaceHead v).topLen ∧
+    e.toList = e.getD 0 d :: e.toList.tail ∧
+    (e.replaceHead v).toList = v :: e.toList.tail := by
+  cases e with
+  | mk tl top chs =>
+    dsimp only at hWf hNe
+    cases top with
+    | cons x tp =>
+      have hPos : 0 < tl := by simp at hWf; omega
+      refine ⟨hWf, ?_, rfl⟩
+      simp [toList, getD, hPos]
+    | nil =>
+      have hTl0 : tl = 0 := by simpa using hWf.symm
+      subst hTl0
+      cases chs with
+      | nil => simp at hNe
+      | cons c rest =>
+        cases c with
+        | mk a0 a1 a2 a3 a4 a5 a6 a7 =>
+          refine ⟨rfl, ?_, rfl⟩
+          simp [toList, getD, getChunks, KdecChunk.getD, KdecChunk.toList]
+
+private theorem kdec_envGet_map_chunkEnv {α : Type} (ev : α → Val) (d : α) (hd : ev d = .int .w64 0#64)
+    {e : KdecChunkEnv α} (hWf : e.top.length = e.topLen) (v : VarId) :
+    envGet (e.toList.map ev) v = ev (e.getD v d) := by
+  rw [KdecChunkEnv.getD_eq hWf v d]
+  simp only [envGet, List.getD_eq_getElem?_getD, List.getElem?_map]
+  cases e.toList[v]? <;> simp [hd]
+
+private theorem kdec_envGetList_map_chunkEnv {α : Type} (ev : α → Val) (d : α) (hd : ev d = .int .w64 0#64)
+    {e : KdecChunkEnv α} (hWf : e.top.length = e.topLen) (vs : List VarId) :
+    envGetList (e.toList.map ev) vs = vs.map (fun v => ev (e.getD v d)) := by
+  simp only [envGetList]
+  exact List.map_congr_left fun v _ => kdec_envGet_map_chunkEnv ev d hd hWf v
+
+private structure KdecArr8 (α : Type) where
+  a0 : α
+  a1 : α
+  a2 : α
+  a3 : α
+  a4 : α
+  a5 : α
+  a6 : α
+  a7 : α
+
+private def KdecArr8.get {α : Type} (c : KdecArr8 α) (i : Nat) (d : α) : α :=
+  match i with
+  | 0 => c.a0 | 1 => c.a1 | 2 => c.a2 | 3 => c.a3
+  | 4 => c.a4 | 5 => c.a5 | 6 => c.a6 | 7 => c.a7
+  | _ => d
+
+private def KdecArr8.set {α : Type} (c : KdecArr8 α) (i : Nat) (v : α) : KdecArr8 α :=
+  match i with
+  | 0 => { c with a0 := v } | 1 => { c with a1 := v } | 2 => { c with a2 := v } | 3 => { c with a3 := v }
+  | 4 => { c with a4 := v } | 5 => { c with a5 := v } | 6 => { c with a6 := v } | 7 => { c with a7 := v }
+  | _ => c
+
+private theorem KdecArr8.get_set {α : Type} (c : KdecArr8 α) (i j : Nat) (v d : α) (hi : i < 8) :
+    (c.set i v).get j d = if i = j then v else c.get j d := by
+  by_cases hEq : i = j
+  · subst hEq
+    rcases i with _ | _ | _ | _ | _ | _ | _ | _ | i <;> (try omega) <;> rfl
+  · simp only [hEq, ↓reduceIte]
+    rcases i with _ | _ | _ | _ | _ | _ | _ | _ | i <;> (try omega)
+    all_goals rcases j with _ | _ | _ | _ | _ | _ | _ | _ | j <;> first | rfl | exact absurd rfl hEq
+
+private structure KdecArr16 (α : Type) where
+  c0 : KdecArr8 α
+  c1 : KdecArr8 α
+
+private def KdecArr16.get {α : Type} (a : KdecArr16 α) (i : Nat) (d : α) : α :=
+  if i < 8 then a.c0.get i d else a.c1.get (i - 8) d
+
+private def KdecArr16.set {α : Type} (a : KdecArr16 α) (i : Nat) (v : α) : KdecArr16 α :=
+  if i < 8 then { a with c0 := a.c0.set i v } else { a with c1 := a.c1.set (i - 8) v }
+
+private theorem KdecArr16.get_set {α : Type} (a : KdecArr16 α) (i j : Nat) (v d : α) (hi : i < 16) :
+    (a.set i v).get j d = if i = j then v else a.get j d := by
+  unfold set get
+  by_cases hi8 : i < 8 <;> by_cases hj8 : j < 8
+  · simp only [hi8, hj8, ↓reduceIte, KdecArr8.get_set _ _ _ _ _ hi8]
+  · simp only [hi8, hj8, ↓reduceIte, show i ≠ j by omega]
+  · simp only [hi8, hj8, ↓reduceIte, show i ≠ j by omega]
+  · simp only [hi8, hj8, ↓reduceIte, KdecArr8.get_set _ _ _ _ _ (by omega : i - 8 < 8)]
+    by_cases hEq : i = j
+    · subst hEq; simp
+    · simp [hEq, show i - 8 ≠ j - 8 by omega]
+
+private structure KdecArr32 (α : Type) where
+  c0 : KdecArr8 α
+  c1 : KdecArr8 α
+  c2 : KdecArr8 α
+  c3 : KdecArr8 α
+
+private def KdecArr32.get {α : Type} (a : KdecArr32 α) (i : Nat) (d : α) : α :=
+  match i / 8 with
+  | 0 => a.c0.get (i % 8) d
+  | 1 => a.c1.get (i % 8) d
+  | 2 => a.c2.get (i % 8) d
+  | 3 => a.c3.get (i % 8) d
+  | _ => d
+
+private def KdecArr32.set {α : Type} (a : KdecArr32 α) (i : Nat) (v : α) : KdecArr32 α :=
+  match i / 8 with
+  | 0 => { a with c0 := a.c0.set (i % 8) v }
+  | 1 => { a with c1 := a.c1.set (i % 8) v }
+  | 2 => { a with c2 := a.c2.set (i % 8) v }
+  | 3 => { a with c3 := a.c3.set (i % 8) v }
+  | _ => a
+
+private theorem KdecArr32.get_set {α : Type} (a : KdecArr32 α) (i j : Nat) (v d : α) (hi : i < 32) :
+    (a.set i v).get j d = if i = j then v else a.get j d := by
+  unfold set get
+  have hModI : i % 8 < 8 := Nat.mod_lt i (by omega)
+  have hDivI : i / 8 < 4 := by omega
+  rcases hdi : i / 8 with _ | _ | _ | _ | k
+  · rcases hdj : j / 8 with _ | _ | _ | _ | m <;> simp only [KdecArr8.get_set _ _ _ _ _ hModI]
+    · by_cases hEq : i = j
+      · subst hEq; simp
+      · simp [hEq, show i % 8 ≠ j % 8 by omega]
+    all_goals simp [show i ≠ j by omega]
+  · rcases hdj : j / 8 with _ | _ | _ | _ | m <;> simp only [KdecArr8.get_set _ _ _ _ _ hModI]
+    · simp [show i ≠ j by omega]
+    · by_cases hEq : i = j
+      · subst hEq; simp
+      · simp [hEq, show i % 8 ≠ j % 8 by omega]
+    all_goals simp [show i ≠ j by omega]
+  · rcases hdj : j / 8 with _ | _ | _ | _ | m <;> simp only [KdecArr8.get_set _ _ _ _ _ hModI]
+    · simp [show i ≠ j by omega]
+    · simp [show i ≠ j by omega]
+    · by_cases hEq : i = j
+      · subst hEq; simp
+      · simp [hEq, show i % 8 ≠ j % 8 by omega]
+    all_goals simp [show i ≠ j by omega]
+  · rcases hdj : j / 8 with _ | _ | _ | _ | m <;> simp only [KdecArr8.get_set _ _ _ _ _ hModI]
+    · simp [show i ≠ j by omega]
+    · simp [show i ≠ j by omega]
+    · simp [show i ≠ j by omega]
+    · by_cases hEq : i = j
+      · subst hEq; simp
+      · simp [hEq, show i % 8 ≠ j % 8 by omega]
+    · simp [show i ≠ j by omega]
+  · omega
+
+private def kdecStepOpFE (op : Op) (senv : KdecChunkEnv SymVal) (sbufs : List SymBuf) :
+    Option (KdecChunkEnv SymVal × List SymBuf) :=
+  match op with
+  | .pure p argVars =>
+      (MlKemV5BufSim.stepMlKemPure (fun _ => none) (fun _ => none) p
+        (argVars.map fun v => senv.getD v (.val (.int .w64 0#64)))).map fun sv => (senv.push sv, sbufs)
+  | .assert condVar =>
+      match senv.getD condVar (.val (.int .w64 0#64)) with | .val (.bool true) => some (senv, sbufs) | _ => none
+  | .isaRaw id argVars =>
+      (MlKemV5BufSim.extractVals (argVars.map fun v => senv.getD v (.val (.int .w64 0#64)))).bind fun vals =>
+        (MlKemV5BufSim.evalMlKemRaw id vals).map fun outs => (senv.pushList (outs.map .val), sbufs)
+  | .load w aVar =>
+      match senv.getD aVar (.val (.int .w64 0#64)) with
+      | .ptr bi off =>
+          (sbufs[bi]?).bind fun sb => (MlKemV5BufSim.symBufLoad sb w off).map fun v => (senv.push (.val v), sbufs)
+      | _ => none
+  | .store w aVar vVar =>
+      match senv.getD aVar (.val (.int .w64 0#64)) with
+      | .ptr bi off =>
+          (sbufs[bi]?).bind fun sb =>
+            (MlKemV5BufSim.symBufStore sb w off (senv.getD vVar (.val (.int .w64 0#64)))).map fun sb' => (senv, sbufs.set bi sb')
+      | _ => none
+  | _ => none
+
+private def strictKdecEnv {β : Type} (e : KdecChunkEnv SymVal) (k : KdecChunkEnv SymVal → β) : β :=
+  match e with
+  | ⟨0, [], .mk a0 a1 a2 a3 a4 a5 a6 a7 :: chs⟩ =>
+      match a0 with
+      | .val v => k ⟨0, [], .mk (.val v) a1 a2 a3 a4 a5 a6 a7 :: chs⟩
+      | .ptr i o => k ⟨0, [], .mk (.ptr i o) a1 a2 a3 a4 a5 a6 a7 :: chs⟩
+      | .ptrPage i o => k ⟨0, [], .mk (.ptrPage i o) a1 a2 a3 a4 a5 a6 a7 :: chs⟩
+      | .ptrPageOff i o => k ⟨0, [], .mk (.ptrPageOff i o) a1 a2 a3 a4 a5 a6 a7 :: chs⟩
+  | ⟨0, [], []⟩ => k ⟨0, [], []⟩
+  | ⟨n + 1, a :: r, chs⟩ =>
+      match a with
+      | .val v => k ⟨n + 1, .val v :: r, chs⟩
+      | .ptr i o => k ⟨n + 1, .ptr i o :: r, chs⟩
+      | .ptrPage i o => k ⟨n + 1, .ptrPage i o :: r, chs⟩
+      | .ptrPageOff i o => k ⟨n + 1, .ptrPageOff i o :: r, chs⟩
+  | ⟨tl, top, chs⟩ => k ⟨tl, top, chs⟩
+
+private theorem strictKdecEnv_eq {β : Type} (e : KdecChunkEnv SymVal) (k : KdecChunkEnv SymVal → β) :
+    strictKdecEnv e k = k e := by
+  rcases e with ⟨tl, top, chs⟩
+  cases tl with
+  | zero =>
+    cases top with
+    | nil =>
+      cases chs with
+      | nil => rfl
+      | cons c r => cases c with | mk a0 _ _ _ _ _ _ _ => cases a0 <;> rfl
+    | cons _ _ => rfl
+  | succ _ =>
+    cases top with
+    | nil => rfl
+    | cons a _ => cases a <;> rfl
+
+private theorem kdecStrictSymBufs_eq {β : Type} (l : List SymBuf) (k : List SymBuf → β) :
+    MlKemV5BufSim.strictSymBufs l k = k l := by
+  induction l generalizing k with
+  | nil => rfl
+  | cons sb rs ih =>
+    dsimp only [MlKemV5BufSim.strictSymBufs]
+    have hB : ∀ (b : SymBuf) (k' : SymBuf → β), MlKemV5BufSim.strictSymBuf b k' = k' b := by
+      intro b k'; cases b; dsimp only [MlKemV5BufSim.strictSymBuf]
+      have hL : ∀ {γ : Type} (xs : List γ) (k'' : List γ → β), MlKemV5BufSim.strictList xs k'' = k'' xs := by
+        intro γ xs; induction xs with
+        | nil => intro _; rfl
+        | cons x xs ihx => intro k''; exact ihx (fun xs' => k'' (x :: xs'))
+      rw [hL, hL]
+    rw [hB, ih]
+
+private def kdecStepOpsFE : List Op → KdecChunkEnv SymVal → List SymBuf →
+    Option (KdecChunkEnv SymVal × List SymBuf)
+  | [], senv, sbufs => some (senv, sbufs)
+  | op :: rest, senv, sbufs =>
+      match kdecStepOpFE op senv sbufs with
+      | none => none
+      | some (senv', sbufs') =>
+          match op with
+          | .store _ _ _ => MlKemV5BufSim.strictSymBufs sbufs' fun sbufs'' =>
+              kdecStepOpsFE rest senv' sbufs''
+          | _ => strictKdecEnv senv' fun senv'' =>
+              kdecStepOpsFE rest senv'' sbufs'
+
+private theorem kdecStepOpFE_eq (op : Op) {senv : KdecChunkEnv SymVal} (hWf : senv.top.length = senv.topLen)
+    (sbufs : List SymBuf) :
+    MlKemV5BufSim.stepMlKemOp (fun _ => none) (fun _ => none) op senv.toList sbufs =
+      (kdecStepOpFE op senv sbufs).map (fun p => (p.1.toList, p.2)) := by
+  have hGet : ∀ v, symEnvGet senv.toList v = senv.getD v (.val (.int .w64 0#64)) :=
+    fun v => (KdecChunkEnv.getD_eq hWf v _).symm
+  have hMap : ∀ vs : List VarId, vs.map (symEnvGet senv.toList) =
+      vs.map (fun v => senv.getD v (.val (.int .w64 0#64))) :=
+    fun vs => List.map_congr_left fun v _ => hGet v
+  cases op with
+  | pure p argVars =>
+    simp only [MlKemV5BufSim.stepMlKemOp, kdecStepOpFE, hMap]
+    cases MlKemV5BufSim.stepMlKemPure (fun _ => none) (fun _ => none) p _ with
+    | none => rfl
+    | some sv => simp only [Option.map_some, KdecChunkEnv.toList_push]
+  | assert condVar =>
+    simp only [MlKemV5BufSim.stepMlKemOp, kdecStepOpFE, hGet]
+    cases senv.getD condVar (.val (.int .w64 0#64)) with
+    | val v => cases v with | bool b => cases b <;> rfl | _ => rfl
+    | _ => rfl
+  | isaRaw id argVars =>
+    simp only [MlKemV5BufSim.stepMlKemOp, kdecStepOpFE, hMap]
+    cases MlKemV5BufSim.extractVals _ with
+    | none => rfl
+    | some vals =>
+      dsimp only [Option.bind]
+      cases MlKemV5BufSim.evalMlKemRaw id vals with
+      | none => rfl
+      | some outs => simp only [Option.map_some, KdecChunkEnv.toList_pushList, List.map_reverse]
+  | load w aVar =>
+    simp only [MlKemV5BufSim.stepMlKemOp, kdecStepOpFE, hGet]
+    cases senv.getD aVar (.val (.int .w64 0#64)) with
+    | ptr bi off =>
+      dsimp only
+      cases sbufs[bi]? with
+      | none => rfl
+      | some sb =>
+        dsimp only [Option.bind, Option.map]
+        cases MlKemV5BufSim.symBufLoad sb w off with
+        | none => rfl
+        | some v => simp only [KdecChunkEnv.toList_push]
+    | _ => rfl
+  | store w aVar vVar =>
+    simp only [MlKemV5BufSim.stepMlKemOp, kdecStepOpFE, hGet]
+    cases senv.getD aVar (.val (.int .w64 0#64)) with
+    | ptr bi off =>
+      dsimp only
+      cases sbufs[bi]? with
+      | none => rfl
+      | some sb =>
+        dsimp only [Option.bind, Option.map]
+        cases MlKemV5BufSim.symBufStore sb w off (senv.getD vVar (.val (.int .w64 0#64))) with
+        | none => rfl
+        | some sb' => rfl
+    | _ => rfl
+  | _ => rfl
+
+private theorem kdecStepOpFE_wf {op : Op} {senv senv' : KdecChunkEnv SymVal} {sbufs sbufs' : List SymBuf}
+    (hWf : senv.top.length = senv.topLen)
+    (hStep : kdecStepOpFE op senv sbufs = some (senv', sbufs')) :
+    senv'.top.length = senv'.topLen := by
+  cases op with
+  | pure p argVars =>
+    simp only [kdecStepOpFE] at hStep
+    cases hE : MlKemV5BufSim.stepMlKemPure (fun _ => none) (fun _ => none) p _ <;> rw [hE] at hStep <;> cases hStep
+    exact KdecChunkEnv.wf_push hWf _
+  | assert condVar =>
+    simp only [kdecStepOpFE] at hStep
+    cases hA : senv.getD condVar (.val (.int .w64 0#64)) <;> rw [hA] at hStep <;> try cases hStep
+    rename_i v; cases v <;> try cases hStep
+    rename_i b; cases b <;> cases hStep; exact hWf
+  | isaRaw id argVars =>
+    simp only [kdecStepOpFE] at hStep
+    cases hE : MlKemV5BufSim.extractVals _ <;> rw [hE] at hStep <;> try cases hStep
+    dsimp only [Option.bind] at hStep
+    cases hR : MlKemV5BufSim.evalMlKemRaw id _ <;> rw [hR] at hStep <;> cases hStep
+    exact KdecChunkEnv.wf_pushList hWf _
+  | load w aVar =>
+    simp only [kdecStepOpFE] at hStep
+    cases hA : senv.getD aVar (.val (.int .w64 0#64)) <;> rw [hA] at hStep <;> try cases hStep
+    rename_i bi off; dsimp only at hStep
+    cases hB : sbufs[bi]? <;> rw [hB] at hStep <;> try cases hStep
+    dsimp only [Option.bind] at hStep
+    cases hL : MlKemV5BufSim.symBufLoad _ w off <;> rw [hL] at hStep <;> cases hStep
+    exact KdecChunkEnv.wf_push hWf _
+  | store w aVar vVar =>
+    simp only [kdecStepOpFE] at hStep
+    cases hA : senv.getD aVar (.val (.int .w64 0#64)) <;> rw [hA] at hStep <;> try cases hStep
+    rename_i bi off; dsimp only at hStep
+    cases hB : sbufs[bi]? <;> rw [hB] at hStep <;> try cases hStep
+    dsimp only [Option.bind] at hStep
+    cases hS : MlKemV5BufSim.symBufStore _ w off _ <;> rw [hS] at hStep <;> cases hStep
+    exact hWf
+  | _ => simp [kdecStepOpFE] at hStep
+
+private theorem kdecStepOpsFE_eq (ops : List Op) {senv : KdecChunkEnv SymVal}
+    (hWf : senv.top.length = senv.topLen) (sbufs : List SymBuf) :
+    stepMlKemOpsFast (fun _ => none) (fun _ => none) ops senv.toList sbufs =
+      (kdecStepOpsFE ops senv sbufs).map (fun p => (p.1.toList, p.2)) := by
+  induction ops generalizing senv sbufs with
+  | nil => rfl
+  | cons op rest ih =>
+    rw [MlKemV5BufSim.stepMlKemOpsFast_eq]
+    dsimp only [MlKemV5BufSim.stepMlKemOps, kdecStepOpsFE]
+    rw [kdecStepOpFE_eq op hWf sbufs]
+    cases h1 : kdecStepOpFE op senv sbufs with
+    | none => rfl
+    | some p =>
+      rcases p with ⟨senv1, sbufs1⟩
+      dsimp only [Option.map, Option.bind]
+      rw [← MlKemV5BufSim.stepMlKemOpsFast_eq]
+      cases op with
+      | store _ _ _ => dsimp only; rw [kdecStrictSymBufs_eq]; exact ih (kdecStepOpFE_wf hWf h1) sbufs1
+      | _ => dsimp only; rw [strictKdecEnv_eq]; exact ih (kdecStepOpFE_wf hWf h1) sbufs1
+
+private theorem kdecStepOpsFE_sound {ops : List Op} {senv senv' : KdecChunkEnv SymVal}
+    {sbufs sbufs' : List SymBuf} (hWf : senv.top.length = senv.topLen)
+    (hStep : kdecStepOpsFE ops senv sbufs = some (senv', sbufs')) :
+    stepMlKemOpsFast (fun _ => none) (fun _ => none) ops senv.toList sbufs = some (senv'.toList, sbufs') := by
+  rw [kdecStepOpsFE_eq ops hWf sbufs, hStep]; rfl
+
+private theorem kdecStepOpsFE_ofListRev_sound {ops : List Op} {senv : List SymVal}
+    {senv' : KdecChunkEnv SymVal} {sbufs sbufs' : List SymBuf}
+    (hStep : kdecStepOpsFE ops (KdecChunkEnv.ofListRev senv) sbufs = some (senv', sbufs')) :
+    stepMlKemOpsFast (fun _ => none) (fun _ => none) ops senv sbufs = some (senv'.toList, sbufs') := by
+  have h := kdecStepOpsFE_sound (KdecChunkEnv.wf_ofListRev senv) hStep
+  rwa [KdecChunkEnv.toList_ofListRev] at h
+
+private theorem kdec_dup8x16_eq (c16 : BitVec 16) (c128 : BitVec 128)
+    (h0 : c128.extractLsb' 0 16 = c16) (h1 : c128.extractLsb' 16 16 = c16)
+    (h2 : c128.extractLsb' 32 16 = c16) (h3 : c128.extractLsb' 48 16 = c16)
+    (h4 : c128.extractLsb' 64 16 = c16) (h5 : c128.extractLsb' 80 16 = c16)
+    (h6 : c128.extractLsb' 96 16 = c16) (h7 : c128.extractLsb' 112 16 = c16) :
+    HookDischarge.CryptoMlKem.Poly.Lane16.dup8x16 c16 = c128 := by
+  refine HookDischarge.CryptoMlKem.Poly.Lane16.ext_lane16 fun i => ?_
+  rw [HookDischarge.CryptoMlKem.Poly.Lane16.lane16_dup8x16]
+  fin_cases i
+  · exact h0.symm
+  · exact h1.symm
+  · exact h2.symm
+  · exact h3.symm
+  · exact h4.symm
+  · exact h5.symm
+  · exact h6.symm
+  · exact h7.symm
 
 private theorem ptsTo_split3_slice {base : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)}
     (off len : Nat) (hEnd : off + len ≤ bs.length) (h264 : bs.length ≤ 2 ^ 64) :
@@ -478,6 +1021,25 @@ private theorem kdec_stepExtCondBr_bases {ecfg : ExtCfg}
       rw [MlKemV5SymEngine.strictExtVal_eq, MlKemV5SymEngine.strictExtValList_eq, MlKemV5SymEngine.strictExtValList_eq, MlKemV5SymEngine.strictExtBufs_eq] at hStep
       cases hStep; exact MlKemV5SymEngine.stepExtOpsFast_preserves_bases hOps hBases
 
+private theorem kdec_step_symOps_fe
+    {α : Type} {Q : α → SepProp} {Qtail : List Val → SepProp}
+    {bases : Nat → BitVec 64}
+    {ops : List Op} {rest : List PromotedOp} {senv : List SymVal} {senv' : KdecChunkEnv SymVal}
+    {sbufs sbufs' : List SymBuf} {m : BufMem} {F : SepProp} {regs : RegEnv}
+    {k : List Val → RegEnv → FuncM α}
+    (hBases : ∀ i sb, sbufs[i]? = some sb → sb.base = bases i)
+    (hStep : kdecStepOpsFE ops (KdecChunkEnv.ofListRev senv) sbufs = some (senv', sbufs'))
+    (hMatch : SymBufsMatch sbufs m)
+    (hCont : ∀ m', SymBufsMatch sbufs' m' →
+      (interpBufMem arm64V4Arch.logic m' ∗ F) ⊢
+        arm64WpFuncM envCtx cfg onExit Q Qtail
+          (evalPromotedOps envCtx.symAddr ab cfg.tlsBase rest (senv'.toList.map (SymVal.eval bases)) regs k)) :
+    (interpBufMem arm64V4Arch.logic m ∗ F) ⊢
+      arm64WpFuncM envCtx cfg onExit Q Qtail
+        (evalPromotedOps envCtx.symAddr ab cfg.tlsBase (ops.map .orig ++ rest) (senv.map (SymVal.eval bases)) regs k) :=
+  arm64WpFuncM_of_stepMlKemOpsFast hBases (fun _ _ h => by cases h) (fun _ _ h => by cases h)
+    (kdecStepOpsFE_ofListRev_sound hStep) hMatch hCont
+
 private theorem kdec_step_symOps
     {α : Type} {Q : α → SepProp} {Qtail : List Val → SepProp}
     {bases : Nat → BitVec 64}
@@ -583,7 +1145,7 @@ private theorem kdec_step_b0_to_b2
     (ptsToUninit (ab 0) 34800 ∗ ptsTo ro2110Ptr .discarded cst16_off2110Atom.bytes ∗ F) ⊢
       arm64WpPromotedBlock envCtx cfg ab onExit kdecFn kdecPlan post tailPost 0
         [.int .w64 sretPtr, .int .w64 skPtr, .int .w64 ctPtr] [] := by
-  have hBlk0 : kdecFn.blocks[0]? = some (kdecBlk 0) := rfl
+  have hBlk0 : kdecFn.blocks[0]? = some (kdecBlk 0) := kdecBlk_lookup
   have hTerm0 : (kdecBlk 0).term = .br 1 [22, 20, 18, 51, 38, 53, 65, 58, 89, 31, 35, 26] := rfl
   refine arm64WpPromotedBlock_kdec_wpOps_br_full hAb hBlk0 hTerm0 ?_
   let bases01 : Nat → BitVec 64 := fun i => if i == 0 then ab 0 else ro2110Ptr
@@ -719,7 +1281,7 @@ private theorem kdec_step_b0_to_b2
       have hB1Reach : BufReaches (promoteFn kdecFn Mem2RegPlan.empty) envCtx.symAddr ab cfg.tlsBase
           (fun out m' => out = .jump 2 a2Expected [] ∧ ExtBufsMatch bases01 [eb2_0, eb1] m')
           1 (([22, 20, 18, 51, 38, 53, 65, 58, 89, 31, 35, 26].map (fun i => e121.getD i (.val (.int .w64 0#64)))).map (ExtVal.eval bases01)) [] m1 arm64BufRawSem :=
-        MlKemV5SymEngine.bufReaches_br_of_stepExtOpsFast (rfl : kdecFn.blocks[1]? = some (kdecBlk 1))
+        MlKemV5SymEngine.bufReaches_br_of_stepExtOpsFast (kdecBlk_lookup : kdecFn.blocks[1]? = some (kdecBlk 1))
           (fun h => by cases h) hBases121 hSym01 hAlloca01 hExA1 hExA2 hB1 hM1 fun m2 hM2 => by
             rw [hA2Eq]; exact BufReaches.done _ _ _ _ ⟨rfl, hM2⟩
       refine arm64WpPromotedBlock_kdec_of_bufReaches (F := F) hB1Reach
@@ -2147,7 +2709,7 @@ private theorem kdec_step_b9_b10
       arm64WpPromotedBlock envCtx cfg ab onExit kdecFn kdecPlan post tailPost 9
         [ .int .w64 (ab 0 + 28760#64), .int .w64 ctPtr,
           .int .w64 (ab 0 + 28496#64), .int .w64 (ab 0 + 34864#64) ] [] := by
-  have hBlk9 : kdecFn.blocks[9]? = some (kdecBlk 9) := rfl
+  have hBlk9 : kdecFn.blocks[9]? = some (kdecBlk 9) := kdecBlk_lookup
   refine arm64WpPromotedBlock_kdec_enter hBlk9 ?_
   have hSplit9 : (kdecBlk 9).ops = (kdecBlk 9).ops.take 13 ++
       (.call 2 1 [2, 5, 9] :: (((kdecBlk 9).ops.drop 14).take 9 ++
@@ -2226,7 +2788,7 @@ private theorem kdec_step_b9_b10
     simp only [envGet, List.getD_eq_getElem?_getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
       Option.getD_some, SymVal.eval, symBases, sbHdr, evalCorePureOp, evalBinOp, argAt, Val.asInt,
       dite_true, show (0#64 : BitVec 64) ||| ctPtr = ctPtr by bv_solve]; rfl]
-  have hBlk10 : kdecFn.blocks[10]? = some (kdecBlk 10) := rfl
+  have hBlk10 : kdecFn.blocks[10]? = some (kdecBlk 10) := kdecBlk_lookup
   refine arm64WpPromotedBlock_kdec_enter hBlk10 ?_
   rw [show (kdecBlk 10).ops.map PromotedOp.orig =
       ((kdecBlk 10).ops.take 27).map PromotedOp.orig ++ (((kdecBlk 10).ops.drop 27).map PromotedOp.orig ++ []) by rfl,
@@ -2290,7 +2852,7 @@ private theorem kdec_step_b11
         [ .int .w64 x19Ptr, .int .w64 (ab 0 + 28760#64), .int .w64 (BitVec.ofNat 64 j),
           .int .w64 (ab 0 + 28496#64), .int .w64 (ab 0 + 34864#64),
           .int .w64 x24Ptr, .int .w64 62209#64, .int .w64 (ab 0 + 4288#64), .v128 v8 ] [] := by
-  have hBlk : kdecFn.blocks[11]? = some (kdecBlk 11) := rfl
+  have hBlk : kdecFn.blocks[11]? = some (kdecBlk 11) := kdecBlk_lookup
   refine arm64WpPromotedBlock_kdec_enter hBlk ?_
   have hSplit : (kdecBlk 11).ops = (kdecBlk 11).ops.take 10 ++ (kdecBlk 11).ops.drop 10 := rfl
   have hTerm : (kdecBlk 11).term = .br 12 [36, 34, 49, 48, 47, 46, 38, 45, 44, 43, 42, 32] := rfl
@@ -2387,7 +2949,7 @@ private theorem kdec_step_b12
   · intro c hc ⟨v8c, acc⟩ F' hNext hExit
     refine Entails.trans (by dsimp only [G]; sep_perm : _ ⊢ ⌜acc.length = 32 ∧ v8c.truncate 64 = (HookDischarge.CryptoMlKem.Poly.Lane16.dup4hLow 3329#16).truncate 64⌝ ∗ _)
       (AtomSep.pure_sepConj_elim_left fun ⟨hAcc, hV8c⟩ => ?_)
-    have hBlk : kdecFn.blocks[12]? = some (kdecBlk 12) := rfl
+    have hBlk : kdecFn.blocks[12]? = some (kdecBlk 12) := kdecBlk_lookup
     refine arm64WpPromotedBlock_kdec_enter hBlk ?_
     have hSplit : (kdecBlk 12).ops = (kdecBlk 12).ops.take 7 ++
         (.call 5 2 [18, 4, 0] :: .isaRaw 280 [8] ::
@@ -3013,13 +3575,355 @@ private theorem kdecFwd13to26CheckCore_elim
         exact ⟨senv13, poly14, poly27, rfl, h2, hSlots⟩
       · cases h
 
+private def kdecFwdStepOpFE (op : Op) (fe : KdecChunkEnv KdecFwdVal) (poly : KdecArr32 (Option KdecFwdExpr)) :
+    Option (KdecChunkEnv KdecFwdVal × KdecArr32 (Option KdecFwdExpr)) :=
+  match op with
+  | .pure (.allocaAddr 0 (.ofNat off)) [] => some (fe.push (.abOff off), poly)
+  | .pure (.symAddr 6 (.ofNat 0)) [] => some (fe.push .zetasPtr, poly)
+  | .pure (.const .w32 v) [] => some (fe.push (.u32 v), poly)
+  | .pure (.const .w64 v) [] => some (fe.push (.u64 v), poly)
+  | .pure (.const128 c) [] => some (fe.push (.vec (kdecFwdConst128Expr c)), poly)
+  | .pure (.zext .w32 .w64) [a] => match fe.getD a (.u64 0#64) with | .u32 v => some (fe.push (.u64 (v.zeroExtend 64)), poly) | _ => none
+  | .pure (.bin .or .w32) [a, b] => match fe.getD a (.u64 0#64), fe.getD b (.u64 0#64) with | .u32 va, .u32 vb => some (fe.push (.u32 (va ||| vb)), poly) | _, _ => none
+  | .pure (.bin .or .w64) [a, b] => (kdecFwdStepOr64 (fe.getD a (.u64 0#64)) (fe.getD b (.u64 0#64))).map fun r => (fe.push r, poly)
+  | .pure (.bin .and .w64) [a, b] => match fe.getD a (.u64 0#64), fe.getD b (.u64 0#64) with
+      | .zetasPtr, .u64 k => if k == 0xfffffffffffff000#64 then some (fe.push .zetasPage, poly) else if k == 0x0000000000000fff#64 then some (fe.push .zetasPageOff, poly) else none
+      | _, _ => none
+  | .pure (.bin .add .w64) [a, b] => match fe.getD a (.u64 0#64), fe.getD b (.u64 0#64) with
+      | .abOff off, .u64 k => some (fe.push (.abOff (off + k.toNat)), poly)
+      | .polyOff off, .u64 k => some (fe.push (.polyOff (off + k.toNat)), poly)
+      | .zetasPage, .zetasPageOff | .zetasPageOff, .zetasPage => some (fe.push .zetasPtr, poly)
+      | .u64 va, .u64 vb => some (fe.push (.u64 (va + vb)), poly)
+      | _, _ => none
+  | .load .w128 a => match fe.getD a (.u64 0#64) with
+      | .abOff off => (kdecFwdHdrLoad off).map fun e => (fe.push (.vec e), poly)
+      | .polyOff off => if off < 512 && off % 16 == 0 then (poly.get (off / 16) none).map fun e => (fe.push (.vec e), poly) else none
+      | _ => none
+  | .store .w128 a v => match fe.getD a (.u64 0#64), fe.getD v (.u64 0#64) with
+      | .polyOff off, .vec e => if off < 512 && off % 16 == 0 then some (fe, poly.set (off / 16) (some e)) else none
+      | _, _ => none
+  | .isaRaw id args => match id, args with
+      | 5153, [a] => match fe.getD a (.u64 0#64) with | .u64 x => some (fe.push (.vec (.dup16 (x.truncate 16))), poly) | _ => none
+      | 816, [a, b] => match fe.getD a (.u64 0#64), fe.getD b (.u64 0#64) with | .vec ea, .vec eb => (kdecMkFwdAdd ea eb).map fun r => (fe.push (.vec r), poly) | _, _ => none
+      | 944, [a, b] => match fe.getD a (.u64 0#64), fe.getD b (.u64 0#64) with | .vec ea, .vec eb => (kdecMkFwdSub ea eb).map fun r => (fe.push (.vec r), poly) | _, _ => none
+      | 819, [a, b] => match fe.getD a (.u64 0#64), fe.getD b (.u64 0#64) with | .vec ea, .vec eb => (kdecMkFwdMul ea eb).map fun r => (fe.push (.vec r), poly) | _, _ => none
+      | 822, [a, b] => match fe.getD a (.u64 0#64), fe.getD b (.u64 0#64) with | .vec ea, .vec eb => (kdecMkFwdQdmulh ea eb).map fun r => (fe.push (.vec r), poly) | _, _ => none
+      | 835, [a, b] => match fe.getD a (.u64 0#64), fe.getD b (.u64 0#64) with | .vec ea, .vec eb => if ea == eb then some (fe.push (.vec ea), poly) else none | _, _ => none
+      | 25568, [a] => match fe.getD a (.u64 0#64) with | .vec ea => some (fe.push (.vec (.sshr1 ea)), poly) | _ => none
+      | _, _ => none
+  | _ => none
+
+private def kdecFwdStepOpsFE : List Op → KdecChunkEnv KdecFwdVal → KdecArr32 (Option KdecFwdExpr) →
+    Option (KdecChunkEnv KdecFwdVal × KdecArr32 (Option KdecFwdExpr))
+  | [], fe, poly => some (fe, poly)
+  | op :: rest, fe, poly =>
+      match kdecFwdStepOpFE op fe poly with
+      | none => none
+      | some (fe', poly') => kdecFwdStepOpsFE rest fe' poly'
+
+private def kdecFwdRunChainFE : Nat → BlockId → List KdecFwdVal → KdecArr32 (Option KdecFwdExpr) →
+    Option (BlockId × List KdecFwdVal × KdecArr32 (Option KdecFwdExpr))
+  | 0, b, sargs, poly => some (b, sargs, poly)
+  | n + 1, b, sargs, poly =>
+      match kdecBlkTree.get? b with
+      | none => none
+      | some blk =>
+          match blk.term with
+          | .br nb argVars =>
+              match kdecFwdStepOpsFE blk.ops (KdecChunkEnv.empty.pushList sargs) poly with
+              | none => none
+              | some (fe', poly') =>
+                  kdecFwdRunChainFE n nb (argVars.map fun v => fe'.getD v (.u64 0#64)) poly'
+          | _ => none
+
+private def kdecFwdArrMatch (arr : KdecArr32 (Option KdecFwdExpr)) (poly : List (Nat × KdecFwdExpr)) : Prop :=
+  ∀ k, k < 32 → arr.get k none = lookupNat poly k
+
+private theorem kdecFwdStepOpFE_sound {op : Op} {fe fe' : KdecChunkEnv KdecFwdVal}
+    {arr arr' : KdecArr32 (Option KdecFwdExpr)} {poly : List (Nat × KdecFwdExpr)}
+    (hWf : fe.top.length = fe.topLen) (hM : kdecFwdArrMatch arr poly)
+    (hStep : kdecFwdStepOpFE op fe arr = some (fe', arr')) :
+    ∃ poly', fe'.top.length = fe'.topLen ∧ kdecFwdArrMatch arr' poly' ∧
+      kdecFwdStepOp op fe.toList poly = some (fe'.toList, poly') := by
+  have hGet : ∀ v, fe.getD v (.u64 0#64) = fe.toList.getD v (.u64 0#64) :=
+    fun v => KdecChunkEnv.getD_eq hWf v _
+  cases op with
+  | pure p argVars =>
+    cases p with
+    | allocaAddr slot off =>
+      cases slot <;> cases off <;> cases argVars <;> try (simp [kdecFwdStepOpFE] at hStep; done)
+      simp only [kdecFwdStepOpFE, Option.some.injEq, Prod.mk.injEq] at hStep; rcases hStep with ⟨rfl, rfl⟩
+      exact ⟨poly, KdecChunkEnv.wf_push hWf _, hM, by rw [KdecChunkEnv.toList_push]; rfl⟩
+    | symAddr s off =>
+      by_cases h : s = 6 ∧ off = .ofNat 0 ∧ argVars = []
+      · rcases h with ⟨rfl, rfl, rfl⟩
+        simp only [kdecFwdStepOpFE, Option.some.injEq, Prod.mk.injEq] at hStep; rcases hStep with ⟨rfl, rfl⟩
+        exact ⟨poly, KdecChunkEnv.wf_push hWf _, hM, by rw [KdecChunkEnv.toList_push]; rfl⟩
+      · unfold kdecFwdStepOpFE at hStep
+        split at hStep <;> simp_all
+    | const w v =>
+      cases w <;> cases argVars <;> try (simp [kdecFwdStepOpFE] at hStep; done)
+      all_goals
+        simp only [kdecFwdStepOpFE, Option.some.injEq, Prod.mk.injEq] at hStep; rcases hStep with ⟨rfl, rfl⟩
+        exact ⟨poly, KdecChunkEnv.wf_push hWf _, hM, by rw [KdecChunkEnv.toList_push]; rfl⟩
+    | const128 c =>
+      cases argVars <;> try (simp [kdecFwdStepOpFE] at hStep; done)
+      simp only [kdecFwdStepOpFE, Option.some.injEq, Prod.mk.injEq] at hStep; rcases hStep with ⟨rfl, rfl⟩
+      exact ⟨poly, KdecChunkEnv.wf_push hWf _, hM, by rw [KdecChunkEnv.toList_push]; rfl⟩
+    | zext w1 w2 =>
+      cases w1 <;> cases w2 <;> rcases argVars with _ | ⟨a, _ | _⟩ <;> try (simp [kdecFwdStepOpFE] at hStep; done)
+      simp only [kdecFwdStepOpFE, hGet] at hStep
+      cases hA : fe.toList.getD a (.u64 0#64) <;> rw [hA] at hStep <;> cases hStep
+      exact ⟨poly, KdecChunkEnv.wf_push hWf _, hM, by rw [KdecChunkEnv.toList_push]; dsimp only [kdecFwdStepOp]; rw [hA]⟩
+    | bin bop w =>
+      cases bop <;> cases w <;> rcases argVars with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> try (simp [kdecFwdStepOpFE] at hStep; done)
+      · simp only [kdecFwdStepOpFE, hGet] at hStep
+        cases hA : fe.toList.getD a (.u64 0#64) <;> rw [hA] at hStep <;> try cases hStep
+        all_goals cases hB : fe.toList.getD b (.u64 0#64) <;> rw [hB] at hStep <;> cases hStep
+        all_goals exact ⟨poly, KdecChunkEnv.wf_push hWf _, hM, by rw [KdecChunkEnv.toList_push]; dsimp only [kdecFwdStepOp]; rw [hA, hB]⟩
+      · simp only [kdecFwdStepOpFE, hGet] at hStep
+        cases hA : fe.toList.getD a (.u64 0#64) <;> rw [hA] at hStep <;> try cases hStep
+        cases hB : fe.toList.getD b (.u64 0#64) <;> rw [hB] at hStep <;> try cases hStep
+        dsimp only at hStep
+        split at hStep
+        · rename_i h1; injection hStep with hP; injection hP with h1' h2'; subst h1'; subst h2'
+          exact ⟨poly, KdecChunkEnv.wf_push hWf _, hM, by rw [KdecChunkEnv.toList_push]; dsimp only [kdecFwdStepOp]; rw [hA, hB]; simp only [h1, ↓reduceIte]⟩
+        · split at hStep
+          · rename_i h1 h2; injection hStep with hP; injection hP with h1' h2'; subst h1'; subst h2'
+            exact ⟨poly, KdecChunkEnv.wf_push hWf _, hM, by rw [KdecChunkEnv.toList_push]; dsimp only [kdecFwdStepOp]; rw [hA, hB]; simp only [h1, h2, Bool.false_eq_true, ↓reduceIte]⟩
+          · cases hStep
+      · simp only [kdecFwdStepOpFE, hGet] at hStep
+        cases hA : fe.toList.getD a (.u64 0#64) <;> rw [hA] at hStep <;> try cases hStep
+        cases hB : fe.toList.getD b (.u64 0#64) <;> rw [hB] at hStep <;> cases hStep
+        exact ⟨poly, KdecChunkEnv.wf_push hWf _, hM, by rw [KdecChunkEnv.toList_push]; dsimp only [kdecFwdStepOp]; rw [hA, hB]⟩
+      · simp only [kdecFwdStepOpFE, hGet] at hStep
+        cases hO : kdecFwdStepOr64 (fe.toList.getD a (.u64 0#64)) (fe.toList.getD b (.u64 0#64)) with
+        | none => rw [hO] at hStep; cases hStep
+        | some r =>
+          rw [hO] at hStep; cases hStep
+          exact ⟨poly, KdecChunkEnv.wf_push hWf _, hM, by rw [KdecChunkEnv.toList_push]; dsimp only [kdecFwdStepOp]; rw [hO]; rfl⟩
+    | _ => simp [kdecFwdStepOpFE] at hStep
+  | load w a =>
+    cases w <;> try (simp [kdecFwdStepOpFE] at hStep; done)
+    simp only [kdecFwdStepOpFE, hGet] at hStep
+    cases hA : fe.toList.getD a (.u64 0#64) <;> rw [hA] at hStep <;> try cases hStep
+    · rename_i off
+      dsimp only at hStep
+      cases hL : kdecFwdHdrLoad off with
+      | none => rw [hL] at hStep; cases hStep
+      | some e =>
+        rw [hL] at hStep; cases hStep
+        exact ⟨poly, KdecChunkEnv.wf_push hWf _, hM, by rw [KdecChunkEnv.toList_push]; dsimp only [kdecFwdStepOp]; rw [hA]; dsimp only; rw [hL]; rfl⟩
+    · rename_i off
+      dsimp only at hStep
+      split at hStep
+      · rename_i hCond
+        have hLt32 : off / 16 < 32 := by
+          have ⟨h1, _⟩ : off < 512 ∧ off % 16 = 0 := by simpa [Bool.and_eq_true] using hCond
+          omega
+        rw [hM (off / 16) hLt32] at hStep
+        cases hL : lookupNat poly (off / 16) with
+        | none => rw [hL] at hStep; cases hStep
+        | some e =>
+          rw [hL] at hStep; cases hStep
+          exact ⟨poly, KdecChunkEnv.wf_push hWf _, hM, by rw [KdecChunkEnv.toList_push]; dsimp only [kdecFwdStepOp]; rw [hA]; simp only [hCond, ↓reduceIte, hL]; rfl⟩
+      · cases hStep
+  | store w a v =>
+    cases w <;> try (simp [kdecFwdStepOpFE] at hStep; done)
+    simp only [kdecFwdStepOpFE, hGet] at hStep
+    cases hA : fe.toList.getD a (.u64 0#64) <;> rw [hA] at hStep <;> try cases hStep
+    cases hV : fe.toList.getD v (.u64 0#64) <;> rw [hV] at hStep <;> try cases hStep
+    rename_i off e; dsimp only at hStep
+    split at hStep
+    · rename_i hCond; injection hStep with hP; injection hP with h1' h2'; subst h1'; subst h2'
+      have hLt32 : off / 16 < 32 := by
+        have ⟨h1, _⟩ : off < 512 ∧ off % 16 = 0 := by simpa [Bool.and_eq_true] using hCond
+        omega
+      refine ⟨kdecUpdateNat poly (off / 16) e, hWf, fun k hk => ?_, by dsimp only [kdecFwdStepOp]; rw [hA, hV]; simp only [hCond, ↓reduceIte]⟩
+      rw [KdecArr32.get_set _ _ _ _ _ hLt32, kdec_lookupNat_updateNat]
+      by_cases hEq : off / 16 = k <;> simp [hEq, hM k hk]
+    · cases hStep
+  | isaRaw id args =>
+    by_cases h5153 : id = 5153
+    · subst h5153
+      rcases args with _ | ⟨a, _ | _⟩ <;> try (simp [kdecFwdStepOpFE] at hStep; done)
+      simp only [kdecFwdStepOpFE, hGet] at hStep
+      cases hA : fe.toList.getD a (.u64 0#64) <;> rw [hA] at hStep <;> cases hStep
+      exact ⟨poly, KdecChunkEnv.wf_push hWf _, hM, by rw [KdecChunkEnv.toList_push]; simp only [kdecFwdStepOp]; rw [hA]⟩
+    by_cases h816 : id = 816
+    · subst h816
+      rcases args with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> try (simp [kdecFwdStepOpFE] at hStep; done)
+      simp only [kdecFwdStepOpFE, hGet] at hStep
+      cases hA : fe.toList.getD a (.u64 0#64) <;> rw [hA] at hStep <;> (try cases hStep)
+      cases hB : fe.toList.getD b (.u64 0#64) <;> rw [hB] at hStep <;> (try cases hStep)
+      rename_i ea eb; dsimp only at hStep
+      cases hR : kdecMkFwdAdd ea eb <;> rw [hR] at hStep <;> cases hStep
+      exact ⟨poly, KdecChunkEnv.wf_push hWf _, hM, by rw [KdecChunkEnv.toList_push]; simp only [kdecFwdStepOp]; rw [hA, hB]; dsimp only; rw [hR]; rfl⟩
+    by_cases h944 : id = 944
+    · subst h944
+      rcases args with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> try (simp [kdecFwdStepOpFE] at hStep; done)
+      simp only [kdecFwdStepOpFE, hGet] at hStep
+      cases hA : fe.toList.getD a (.u64 0#64) <;> rw [hA] at hStep <;> (try cases hStep)
+      cases hB : fe.toList.getD b (.u64 0#64) <;> rw [hB] at hStep <;> (try cases hStep)
+      rename_i ea eb; dsimp only at hStep
+      cases hR : kdecMkFwdSub ea eb <;> rw [hR] at hStep <;> cases hStep
+      exact ⟨poly, KdecChunkEnv.wf_push hWf _, hM, by rw [KdecChunkEnv.toList_push]; simp only [kdecFwdStepOp]; rw [hA, hB]; dsimp only; rw [hR]; rfl⟩
+    by_cases h819 : id = 819
+    · subst h819
+      rcases args with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> try (simp [kdecFwdStepOpFE] at hStep; done)
+      simp only [kdecFwdStepOpFE, hGet] at hStep
+      cases hA : fe.toList.getD a (.u64 0#64) <;> rw [hA] at hStep <;> (try cases hStep)
+      cases hB : fe.toList.getD b (.u64 0#64) <;> rw [hB] at hStep <;> (try cases hStep)
+      rename_i ea eb; dsimp only at hStep
+      cases hR : kdecMkFwdMul ea eb <;> rw [hR] at hStep <;> cases hStep
+      exact ⟨poly, KdecChunkEnv.wf_push hWf _, hM, by rw [KdecChunkEnv.toList_push]; simp only [kdecFwdStepOp]; rw [hA, hB]; dsimp only; rw [hR]; rfl⟩
+    by_cases h822 : id = 822
+    · subst h822
+      rcases args with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> try (simp [kdecFwdStepOpFE] at hStep; done)
+      simp only [kdecFwdStepOpFE, hGet] at hStep
+      cases hA : fe.toList.getD a (.u64 0#64) <;> rw [hA] at hStep <;> (try cases hStep)
+      cases hB : fe.toList.getD b (.u64 0#64) <;> rw [hB] at hStep <;> (try cases hStep)
+      rename_i ea eb; dsimp only at hStep
+      cases hR : kdecMkFwdQdmulh ea eb <;> rw [hR] at hStep <;> cases hStep
+      exact ⟨poly, KdecChunkEnv.wf_push hWf _, hM, by rw [KdecChunkEnv.toList_push]; simp only [kdecFwdStepOp]; rw [hA, hB]; dsimp only; rw [hR]; rfl⟩
+    by_cases h835 : id = 835
+    · subst h835
+      rcases args with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> try (simp [kdecFwdStepOpFE] at hStep; done)
+      simp only [kdecFwdStepOpFE, hGet] at hStep
+      cases hA : fe.toList.getD a (.u64 0#64) <;> rw [hA] at hStep <;> (try cases hStep)
+      cases hB : fe.toList.getD b (.u64 0#64) <;> rw [hB] at hStep <;> (try cases hStep)
+      rename_i ea eb; dsimp only at hStep
+      split at hStep <;> [skip; cases hStep]; rename_i hEq; injection hStep with hP; injection hP with h1' h2'; subst h1'; subst h2'
+      exact ⟨poly, KdecChunkEnv.wf_push hWf _, hM, by rw [KdecChunkEnv.toList_push]; simp only [kdecFwdStepOp]; rw [hA, hB]; simp only [hEq, ↓reduceIte]⟩
+    by_cases h25568 : id = 25568
+    · subst h25568
+      rcases args with _ | ⟨a, _ | _⟩ <;> try (simp [kdecFwdStepOpFE] at hStep; done)
+      simp only [kdecFwdStepOpFE, hGet] at hStep
+      cases hA : fe.toList.getD a (.u64 0#64) <;> rw [hA] at hStep <;> cases hStep
+      exact ⟨poly, KdecChunkEnv.wf_push hWf _, hM, by rw [KdecChunkEnv.toList_push]; simp only [kdecFwdStepOp]; rw [hA]⟩
+    simp only [kdecFwdStepOpFE] at hStep
+    split at hStep <;> simp_all
+  | _ => simp [kdecFwdStepOpFE] at hStep
+
+private theorem kdecFwdStepOpsFE_sound {ops : List Op} {fe fe' : KdecChunkEnv KdecFwdVal}
+    {arr arr' : KdecArr32 (Option KdecFwdExpr)} {poly : List (Nat × KdecFwdExpr)}
+    (hWf : fe.top.length = fe.topLen) (hM : kdecFwdArrMatch arr poly)
+    (hStep : kdecFwdStepOpsFE ops fe arr = some (fe', arr')) :
+    ∃ poly', fe'.top.length = fe'.topLen ∧ kdecFwdArrMatch arr' poly' ∧
+      kdecFwdStepOps ops fe.toList poly = some (fe'.toList, poly') := by
+  induction ops generalizing fe arr poly with
+  | nil => cases hStep; exact ⟨poly, hWf, hM, rfl⟩
+  | cons op rest ih =>
+    simp only [kdecFwdStepOpsFE] at hStep
+    cases h1 : kdecFwdStepOpFE op fe arr with
+    | none => rw [h1] at hStep; cases hStep
+    | some p =>
+      rcases p with ⟨fe1, arr1⟩; rw [h1] at hStep
+      obtain ⟨poly1, hWf1, hM1, hOp1⟩ := kdecFwdStepOpFE_sound hWf hM h1
+      obtain ⟨poly', hWf', hM', hRest⟩ := ih hWf1 hM1 hStep
+      exact ⟨poly', hWf', hM', by simp only [kdecFwdStepOps, hOp1, Option.bind_some, hRest]⟩
+
+private theorem kdecFwdRunChainFE_sound {n : Nat} {b bEnd : BlockId}
+    {sargs sargsEnd : List KdecFwdVal} {arr arrEnd : KdecArr32 (Option KdecFwdExpr)}
+    {poly : List (Nat × KdecFwdExpr)}
+    (hM : kdecFwdArrMatch arr poly)
+    (hRun : kdecFwdRunChainFE n b sargs arr = some (bEnd, sargsEnd, arrEnd)) :
+    ∃ polyEnd, kdecFwdArrMatch arrEnd polyEnd ∧
+      kdecFwdRunChain n b sargs poly = some (bEnd, sargsEnd, polyEnd) := by
+  induction n generalizing b sargs arr poly with
+  | zero => cases hRun; exact ⟨poly, hM, rfl⟩
+  | succ k ih =>
+    simp only [kdecFwdRunChainFE] at hRun
+    cases hBlk : kdecBlkTree.get? b with
+    | none => rw [hBlk] at hRun; cases hRun
+    | some blk =>
+      rw [hBlk] at hRun; dsimp only at hRun
+      cases hTerm : blk.term with
+      | br nb argVars =>
+        rw [hTerm] at hRun; dsimp only at hRun
+        cases hSt : kdecFwdStepOpsFE blk.ops (KdecChunkEnv.empty.pushList sargs) arr with
+        | none => rw [hSt] at hRun; cases hRun
+        | some p =>
+          rcases p with ⟨fe1, arr1⟩; rw [hSt] at hRun; dsimp only at hRun
+          have hWf0 : (KdecChunkEnv.empty.pushList sargs).top.length = (KdecChunkEnv.empty.pushList sargs).topLen :=
+            KdecChunkEnv.wf_pushList rfl sargs
+          have hTo0 : (KdecChunkEnv.empty.pushList sargs).toList = sargs.reverse := by
+            rw [KdecChunkEnv.toList_pushList]; exact List.append_nil _
+          obtain ⟨poly1, hWf1, hM1, hOps1⟩ := kdecFwdStepOpsFE_sound hWf0 hM hSt
+          rw [hTo0] at hOps1
+          have hArgsEq : (argVars.map fun v => fe1.getD v (.u64 0#64)) = (argVars.map fun v => fe1.toList.getD v (.u64 0#64)) :=
+            List.map_congr_left fun v _ => KdecChunkEnv.getD_eq hWf1 v _
+          rw [hArgsEq] at hRun
+          obtain ⟨polyEnd, hMEnd, hRest⟩ := ih hM1 hRun
+          refine ⟨polyEnd, hMEnd, ?_⟩
+          simp only [kdecFwdRunChain, kdecBlk_eq_tree, hBlk, hTerm, hOps1, Option.bind_some, hRest]
+      | _ => rw [hTerm] at hRun; cases hRun
+
+private def kdecFwdInitPolyArr : KdecArr32 (Option KdecFwdExpr) :=
+  { c0 := ⟨some (.st 0 0), some (.st 0 1), some (.st 0 2), some (.st 0 3),
+           some (.st 0 4), some (.st 0 5), some (.st 0 6), some (.st 0 7)⟩,
+    c1 := ⟨some (.st 0 8), some (.st 0 9), some (.st 0 10), some (.st 0 11),
+           some (.st 0 12), some (.st 0 13), some (.st 0 14), some (.st 0 15)⟩,
+    c2 := ⟨some (.st 0 16), some (.st 0 17), some (.st 0 18), some (.st 0 19),
+           some (.st 0 20), some (.st 0 21), some (.st 0 22), some (.st 0 23)⟩,
+    c3 := ⟨some (.st 0 24), some (.st 0 25), some (.st 0 26), some (.st 0 27),
+           some (.st 0 28), some (.st 0 29), some (.st 0 30), some (.st 0 31)⟩ }
+
+private theorem kdecFwdInitPolyArr_match : kdecFwdArrMatch kdecFwdInitPolyArr kdecFwdInitPoly := by
+  intro k hk
+  match k with
+  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15
+  | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 => rfl
+  | _ + 32 => omega
+
 private def kdecFwd13to26Check : Bool :=
   kdecFwd13to26CheckCore
     (kdecFwdStepOps ((kdecBlk 13).ops.drop 15) kdecFwdSenv15 kdecFwdInitPoly)
     (kdecFwdRunChain 13 14)
     kdecFwd13to26B13Br
 
-private theorem kdec_fwd13to26_ok : kdecFwd13to26Check = true := by decide +kernel
+private def kdecFwd13to26CheckFE : Bool :=
+  match kdecFwdStepOpsFE ((kdecBlk 13).ops.drop 15) (KdecChunkEnv.ofListRev kdecFwdSenv15) kdecFwdInitPolyArr with
+  | some (fe13, arr14) =>
+      let args14 := kdecFwd13to26B13Br.map fun v => fe13.getD v (.u64 0#64)
+      match kdecFwdRunChainFE 13 14 args14 arr14 with
+      | some (27, args27, arr27) =>
+          args27 == kdecFwdB27TargetArgs &&
+            (List.range 32).all fun i => arr27.get i none == some (.st 5 i)
+      | _ => false
+  | none => false
+
+private theorem kdecFwd13to26Check_of_FE (h : kdecFwd13to26CheckFE = true) :
+    kdecFwd13to26Check = true := by
+  unfold kdecFwd13to26CheckFE at h
+  cases h1 : kdecFwdStepOpsFE ((kdecBlk 13).ops.drop 15) (KdecChunkEnv.ofListRev kdecFwdSenv15) kdecFwdInitPolyArr with
+  | none => rw [h1] at h; cases h
+  | some p1 =>
+    rcases p1 with ⟨fe13, arr14⟩; rw [h1] at h; dsimp only at h
+    obtain ⟨poly14, hWf13, hM14, hOps13⟩ := kdecFwdStepOpsFE_sound (KdecChunkEnv.wf_ofListRev _) kdecFwdInitPolyArr_match h1
+    rw [KdecChunkEnv.toList_ofListRev] at hOps13
+    have hArgs14 : (kdecFwd13to26B13Br.map fun v => fe13.getD v (.u64 0#64)) =
+        (kdecFwd13to26B13Br.map fun v => fe13.toList.getD v (.u64 0#64)) :=
+      List.map_congr_left fun v _ => KdecChunkEnv.getD_eq hWf13 v _
+    rw [hArgs14] at h
+    cases h2 : kdecFwdRunChainFE 13 14 (kdecFwd13to26B13Br.map fun v => fe13.toList.getD v (.u64 0#64)) arr14 with
+    | none => rw [h2] at h; cases h
+    | some r2 =>
+      rcases r2 with ⟨bEnd, args27, arr27⟩; rw [h2] at h
+      split at h
+      · rename_i args27' arr27' hEq
+        simp only [Option.some.injEq, Prod.mk.injEq] at hEq; rcases hEq with ⟨rfl, rfl, rfl⟩
+        obtain ⟨poly27, hM27, hRun⟩ := kdecFwdRunChainFE_sound hM14 h2
+        simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at h
+        rcases h with ⟨hArgs27, hAll⟩
+        unfold kdecFwd13to26Check kdecFwd13to26CheckCore
+        rw [hOps13]; simp only; rw [hRun]; simp only
+        simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true]
+        exact ⟨hArgs27, fun i hi => by rw [← hM27 i (List.mem_range.mp hi)]; exact hAll i hi⟩
+      · cases h
+
+set_option maxRecDepth 2048 in
+private theorem kdec_fwd13to26_ok : kdecFwd13to26Check = true := kdecFwd13to26Check_of_FE rfl
 
 private def kdecFwdPolyMatches (s0 : Poly16) (v8_2 v8_1 : BitVec 128)
     (poly : List (Nat × KdecFwdExpr)) (bs : List (BitVec 8)) : Prop :=
@@ -3335,7 +4239,7 @@ private theorem kdec_step_b13_to_b27
           .int .w64 x24Ptr, .int .w64 62209#64, .int .w64 (ab 0 + 4288#64),
           .v128 v8_1, .int .w64 (BitVec.ofNat 64 (j + 1)) ] [] := by
   set polyPtr := ab 0 + 14560#64 + BitVec.ofNat 64 (512 * j)
-  have hBlk13 : kdecFn.blocks[13]? = some (kdecBlk 13) := rfl
+  have hBlk13 : kdecFn.blocks[13]? = some (kdecBlk 13) := kdecBlk_lookup
   refine arm64WpPromotedBlock_kdec_enter hBlk13 ?_
   have hSplit13 : (kdecBlk 13).ops = (kdecBlk 13).ops.take 13 ++
       (.call 2 1 [0, 5, 9] :: .isaRaw 280 [15] :: (kdecBlk 13).ops.drop 15) := rfl
@@ -3755,7 +4659,7 @@ private theorem kdec_step_b28
           .int .w64 (polyPtr + 16#64), .int .w64 62209#64, .int .w64 (ab 0 + 4288#64),
           .v128 v8_2, .int .w64 (BitVec.ofNat 64 (j + 1)), .int .w64 zetasPtr,
           .v128 (HookDischarge.CryptoMlKem.Poly.Lane16.dup8x16 3329#16) ] [] := by
-  have hBlk : kdecFn.blocks[28]? = some (kdecBlk 28) := rfl
+  have hBlk : kdecFn.blocks[28]? = some (kdecBlk 28) := kdecBlk_lookup
   refine arm64WpPromotedBlock_kdec_enter hBlk ?_
   have hSplit : (kdecBlk 28).ops = .pure (.allocaAddr 0 384) [] :: .load .w128 0 :: (kdecBlk 28).ops.drop 2 := rfl
   have hTerm : (kdecBlk 28).term = .br 29 [2, 0, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 5, 7] := rfl
@@ -3955,12 +4859,12 @@ private theorem kdec_step_b30_to_b32
       (fun out m' => ((j + 1 < 4 ∧ out = .jump 11 tValsExpected []) ∨ (j + 1 = 4 ∧ out = .jump 33 eValsExpected [])) ∧
         ExtBufsMatch bases [pOut] m')
       30 (sargs30.map (ExtVal.eval bases)) [] [.init polyPtr .full (Ntt1024FwdBase.poly32Bytes (PV s7))] arm64BufRawSem :=
-    MlKemV5SymEngine.bufReaches_br_of_stepExtOpsFast (rfl : kdecFn.blocks[30]? = some (kdecBlk 30))
+    MlKemV5SymEngine.bufReaches_br_of_stepExtOpsFast (kdecBlk_lookup : kdecFn.blocks[30]? = some (kdecBlk 30))
       (fun h => by cases h) hB0 (fun _ _ _ h => by cases h) (fun _ _ _ h => by cases h) rfl hEx31 hS30 hM0 fun m31 hM31 =>
-    MlKemV5SymEngine.bufReaches_br_of_stepExtOpsFast (rfl : kdecFn.blocks[31]? = some (kdecBlk 31))
+    MlKemV5SymEngine.bufReaches_br_of_stepExtOpsFast (kdecBlk_lookup : kdecFn.blocks[31]? = some (kdecBlk 31))
       (fun h => by cases h) hB31 (fun _ _ _ h => by cases h) (fun _ _ _ h => by cases h) hEx31 hEx32 hS31 hM31 fun m32 hM32 =>
     MlKemV5SymEngine.bufReaches_condBr_of_stepExtOpsFast (cond := decide (j + 1 < 4))
-      (rfl : kdecFn.blocks[32]? = some (kdecBlk 32))
+      (kdecBlk_lookup : kdecFn.blocks[32]? = some (kdecBlk 32))
       (fun h => by cases h) hB32 (fun _ _ _ h => by cases h) (fun _ _ _ h => by cases h) hEx32 hExT hExE hS32
       rfl (by dsimp only [ExtVal.eval]; exact congrArg Val.bool (kdec_loop4_cond_eq j hj)) hM32 fun mOut hMOut => by
         by_cases hLt : j + 1 < 4
@@ -4132,7 +5036,7 @@ private theorem kdec_stage2_b9_to_b33
           exact kdec_use (hCont hdr1 (Ntt1024FwdBase.poly32Bytes (PV s0)) acc1 hHdr1 (Ntt1024FwdBase.poly32Bytes_length _) hAcc1)
             (by rw [hCtSplit, show rem' = 0 by omega, show 4 = j + 1 by omega, kdecUHatPrefixBytes,
                   ptsTo_append (by rw [kdecUHatPrefixBytes_length, Ntt1024FwdBase.poly32Bytes_length]; omega), kdecUHatPrefixBytes_length]
-                simp only [Nat.mul_zero, List.replicate_zero, ptsTo_nil, AtomSep.emp_sepConj]; dsimp only [ctSlice, polyPtr]; sep_perm)
+                simp only [Nat.mul_zero, List.replicate_zero, ptsTo_nil]; dsimp only [ctSlice, polyPtr]; sep_perm)
   refine Entails.trans ?_ (hLoop 4 _ [])
   refine Entails.trans ?_ (AtomSep.sepExists_intro _ hdr0)
   refine Entails.trans ?_ (AtomSep.sepExists_intro _ u0)
@@ -4169,7 +5073,7 @@ private theorem kdec_step_b33
       arm64WpPromotedBlock envCtx cfg ab onExit kdecFn kdecPlan post tailPost 33
         [ .int .w64 (ab 0 + 28760#64), .int .w64 (ab 0 + 28496#64),
           .int .w64 (ab 0 + 34864#64) ] [] := by
-  have hBlk : kdecFn.blocks[33]? = some (kdecBlk 33) := rfl
+  have hBlk : kdecFn.blocks[33]? = some (kdecBlk 33) := kdecBlk_lookup
   refine arm64WpPromotedBlock_kdec_enter hBlk ?_
   have hSplit : (kdecBlk 33).ops = (kdecBlk 33).ops.take 8 ++
       (.call 2 1 [2, 0, 4] :: (((kdecBlk 33).ops.drop 9).take 3 ++
@@ -4185,9 +5089,9 @@ private theorem kdec_step_b33
     evalCorePureOp, evalBinOp, envGetList, envGet, List.reverse, List.reverseAux,
     List.getD_eq_getElem?_getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
     Option.getD_some, argAt, Val.asInt, dite_true,
-    show ab 0 + BitVec.ofInt 64 4096 + 192#64 = ab 0 + 4288#64 by bv_solve,
-    show ab 0 + BitVec.ofInt 64 12288 + 2272#64 = ab 0 + 14560#64 by bv_solve,
-    show (2048#32 : BitVec 32).zeroExtend 64 = 2048#64 by decide]
+    show ab 0 + BitVec.ofInt 64 4096 + 192#64 = ab 0 + 4288#64 by rw [BitVec.add_assoc]; rfl,
+    show ab 0 + BitVec.ofInt 64 12288 + 2272#64 = ab 0 + 14560#64 by rw [BitVec.add_assoc]; rfl,
+    show (2048#32 : BitVec 32).zeroExtend 64 = 2048#64 from rfl]
   rw [List.nil_append]
   refine kdec_use (kdec_step_memcpy_call (n := 2048) hCalls rfl (by omega) hUBuf hUHat
     (bv64_add_toNat_le (off := 4288) (n := 2048) hAb (by omega))
@@ -4218,9 +5122,9 @@ private theorem kdec_step_b33
         .int .w64 (ab 0 + 28496#64), .int .w64 (ab 0 + 34864#64), .int .w64 1408#64 ] := by
     rw [envGetList_of_drop_eq hDrop (by decide), show ([32, 55, 34, 40, 54, 53, 36].map (· - 32)) = [0, 23, 2, 8, 22, 21, 4] from rfl]
     simp only [envGetList, List.map, envGet, List.getD_eq_getElem?_getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
-      Option.getD_some, show ab 0 + BitVec.ofInt 64 24576 + 1872#64 + 16#64 = ab 0 + 26464#64 by bv_solve,
-      show (1408#32 : BitVec 32).zeroExtend 64 = 1408#64 by decide,
-      show (3329#32 : BitVec 32).zeroExtend 64 = 3329#64 by decide]
+      Option.getD_some, show ab 0 + BitVec.ofInt 64 24576 + 1872#64 + 16#64 = ab 0 + 26464#64 by rw [BitVec.add_assoc, BitVec.add_assoc]; rfl,
+      show (1408#32 : BitVec 32).zeroExtend 64 = 1408#64 from rfl,
+      show (3329#32 : BitVec 32).zeroExtend 64 = 3329#64 from rfl]
   rw [hGet]
   exact kdec_use (hCont vBuf' hVBuf')
 
@@ -4277,7 +5181,7 @@ private theorem kdec_step_b34
   · intro c hc scrC F' hNext hExit
     refine Entails.trans (by dsimp only [G]; sep_perm : _ ⊢ ⌜scrC.length = 32⌝ ∗ _)
       (AtomSep.pure_sepConj_elim_left fun hScrC => ?_)
-    have hBlk : kdecFn.blocks[34]? = some (kdecBlk 34) := rfl
+    have hBlk : kdecFn.blocks[34]? = some (kdecBlk 34) := kdecBlk_lookup
     refine arm64WpPromotedBlock_kdec_enter hBlk ?_
     have hSplit : (kdecBlk 34).ops = (kdecBlk 34).ops.take 6 ++
         (.call 7 2 [4, 2, 0] ::
@@ -4521,9 +5425,9 @@ private theorem kdec_step_b35_b36
   have hReach : BufReaches (promoteFn kdecFn Mem2RegPlan.empty) envCtx.symAddr ab cfg.tlsBase
       (fun out m' => out = .jump 37 (a37Expected.map (ExtVal.eval bases)) [] ∧ ExtBufsMatch bases [spOut, acOut] m')
       35 (sargs35.map (ExtVal.eval bases)) [] [.init (ab 0 + 2352#64) .full spillBs, .init (ab 0 + 28496#64) .full accBs] arm64BufRawSem :=
-    MlKemV5SymEngine.bufReaches_br_of_stepExtOpsFast (rfl : kdecFn.blocks[35]? = some (kdecBlk 35))
+    MlKemV5SymEngine.bufReaches_br_of_stepExtOpsFast (kdecBlk_lookup : kdecFn.blocks[35]? = some (kdecBlk 35))
       (fun h => by cases h) hB0 hSymOk hAllocaOk rfl hEx36 hS35 hM0 fun m36 hM36 =>
-      MlKemV5SymEngine.bufReaches_br_of_stepExtOpsFast (rfl : kdecFn.blocks[36]? = some (kdecBlk 36))
+      MlKemV5SymEngine.bufReaches_br_of_stepExtOpsFast (kdecBlk_lookup : kdecFn.blocks[36]? = some (kdecBlk 36))
         (fun h => by cases h) hB36 hSymOk hAllocaOk hEx36 hEx37 hS36 hM36 fun m37 hM37 =>
         BufReaches.done _ _ _ _ ⟨rfl, hM37⟩
   have hA37Eq : a37Expected.map (ExtVal.eval bases) = kdecDotB37Vals (ab 0) ctPtr zetasPtr 0 Decaps768CpaDecPure.zeroPoly16 := by
@@ -4556,7 +5460,7 @@ private theorem kdec_step_b37
     (ptsTo (ab 0 + 14560#64) .full scr0 ∗ F) ⊢
       arm64WpPromotedBlock envCtx cfg ab onExit kdecFn kdecPlan post tailPost 37
         (kdecDotB37Vals (ab 0) ctPtr zetasPtr j acc) [] := by
-  have hBlk : kdecFn.blocks[37]? = some (kdecBlk 37) := rfl
+  have hBlk : kdecFn.blocks[37]? = some (kdecBlk 37) := kdecBlk_lookup
   refine arm64WpPromotedBlock_kdec_enter hBlk ?_
   have hSplit : (kdecBlk 37).ops = (kdecBlk 37).ops.take 7 ++ (kdecBlk 37).ops.drop 7 := rfl
   have hTerm : (kdecBlk 37).term =
@@ -4621,15 +5525,18 @@ private theorem kdec_zetas_load16_ne_trap (k : Nat) (hk : k < 128) :
 private theorem kdec_b42_zext16_trunc16 (z : BitVec 16) :
     BitVec.truncate 16 (BitVec.zeroExtend 64 z) = z := by bv_solve
 
-private theorem kdec_b42_zeta_vec_eq (zA zB : BitVec 16) :
-    Ntt768SimdBase.simdIns16
+private def kdecRawZetaVec (zA zB : BitVec 16) : BitVec 128 :=
+  Ntt768SimdBase.simdIns16
+    (Ntt768SimdBase.simdIns16
       (Ntt768SimdBase.simdIns16
-        (Ntt768SimdBase.simdIns16
-          (BitVec.zeroExtend 128 (BitVec.truncate 32 (BitVec.zeroExtend 64 zA))) 1
-          (BitVec.truncate 16 (BitVec.zeroExtend 64 zB))) 2
-        (BitVec.truncate 16 (BitVec.zeroExtend 64 (0#32 - BitVec.truncate 32 (BitVec.zeroExtend 64 zA))))) 3
-      (BitVec.truncate 16 (BitVec.zeroExtend 64 (0#32 - BitVec.truncate 32 (BitVec.zeroExtend 64 zB)))) =
-    Decaps768CpaDecPure.hwNttZetaVec zA zB := by
+        (BitVec.zeroExtend 128 (BitVec.truncate 32 (BitVec.zeroExtend 64 zA))) 1
+        (BitVec.truncate 16 (BitVec.zeroExtend 64 zB))) 2
+      (BitVec.truncate 16 (BitVec.zeroExtend 64 (0#32 - BitVec.truncate 32 (BitVec.zeroExtend 64 zA))))) 3
+    (BitVec.truncate 16 (BitVec.zeroExtend 64 (0#32 - BitVec.truncate 32 (BitVec.zeroExtend 64 zB))))
+
+private theorem kdec_b42_zeta_vec_eq (zA zB : BitVec 16) :
+    kdecRawZetaVec zA zB = Decaps768CpaDecPure.hwNttZetaVec zA zB := by
+  dsimp only [kdecRawZetaVec]
   rw [Decaps768CpaDecPure.zext128_trunc32_zext64_16, kdec_b42_zext16_trunc16,
       Decaps768CpaDecPure.neg32_zext64_trunc16, Decaps768CpaDecPure.neg32_zext64_trunc16]
   rfl
@@ -4695,6 +5602,170 @@ private theorem kdec_step_b38_b41_one
   rw [← hCmpEq]
   exact Eq.mp (congrArg (fun a => _ ⊢ arm64WpPromotedBlock envCtx cfg ab onExit kdecFn kdecPlan post tailPost fb a []) hFArgs.symm) hCont
 
+private theorem kdec_b42_take2_rfl (symAddr : SymId → BitVec 64) (ab : AllocaId → BitVec 64) (tls : BitVec 64)
+    (rest : List PromotedOp) (z0 z1 z2 z3 : BitVec 16) (sPtr uPtr ab14560 offC : BitVec 64)
+    (vJ1 vZetaNext w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 : Val)
+    (k : List Val → RegEnv → FuncM StepOutcome) :
+    let vals : List Val :=
+      [.int .w64 (BitVec.zeroExtend 64 z3), .int .w64 (BitVec.zeroExtend 64 z1), vJ1,
+       .int .w64 sPtr, w1, w2, w3, w4, w5, w6, w7, w8,
+       .int .w64 uPtr, w9, w10, w11, w12, w13, w14, w15, w16, w17, w18, w19, w20, w21, w22,
+       .int .w64 62209#64, .int .w64 3329#64, .int .w64 ab14560, w23, w24, w25,
+       .int .w64 offC, vZetaNext, .int .w64 (BitVec.zeroExtend 64 z0), .int .w64 (BitVec.zeroExtend 64 z2)]
+    evalPromotedOps symAddr ab tls
+      ([.pure (.bin .add .w64) [33, 3], .pure (.bin .add .w64) [25, 4]].map .orig ++ rest)
+      vals.reverse [] k =
+    evalPromotedOps symAddr ab tls rest
+      (.int .w64 (uPtr + offC) :: .int .w64 (sPtr + offC) :: vals.reverse) [] k := rfl
+
+private theorem kdec_b42_condBr_rfl
+    {P : SepProp} {e : List Val} {cVar : VarId} {tb fb : BlockId} {tVars fVars : List VarId}
+    {condB : Bool} {tOut fOut : List Val}
+    (hCond : (envGet e cVar).asBool = condB)
+    (hT : envGetList e tVars = tOut)
+    (hF : envGetList e fVars = fOut)
+    (hCont : P ⊢ arm64WpFuncM envCtx cfg onExit
+      (fun out => match out with
+        | StepOutcome.jump nb nvs nrs => arm64WpPromotedBlock envCtx cfg ab onExit kdecFn kdecPlan post tailPost nb nvs nrs
+        | StepOutcome.ret vals _ => |==> (planKeptRes arm64V4Arch.logic kdecFn.allocas kdecPlan ab ∗ post vals))
+      (fun vals => |==> (planKeptRes arm64V4Arch.logic kdecFn.allocas kdecPlan ab ∗ tailPost vals))
+      (if condB then FuncM.ret (StepOutcome.jump tb tOut []) else FuncM.ret (StepOutcome.jump fb fOut []))) :
+    P ⊢ arm64WpFuncM envCtx cfg onExit
+      (fun out => match out with
+        | StepOutcome.jump nb nvs nrs => arm64WpPromotedBlock envCtx cfg ab onExit kdecFn kdecPlan post tailPost nb nvs nrs
+        | StepOutcome.ret vals _ => |==> (planKeptRes arm64V4Arch.logic kdecFn.allocas kdecPlan ab ∗ post vals))
+      (fun vals => |==> (planKeptRes arm64V4Arch.logic kdecFn.allocas kdecPlan ab ∗ tailPost vals))
+      (evalPromotedOps envCtx.symAddr ab cfg.tlsBase [] e []
+        (fun env' regs' => evalPromotedTerm (.condBr cVar tb tVars fb fVars) env' regs')) := by
+  simp only [evalPromotedOps, evalPromotedTerm, hCond, hT, hF]
+  exact hCont
+
+private def kdecB42Chunk1 : List Op := ((kdecBlk 42).ops.drop 2).take 15
+private def kdecB42Chunk2 : List Op := ((kdecBlk 42).ops.drop 17).take 15
+private def kdecB42Chunk3 : List Op := ((kdecBlk 42).ops.drop 32).take 15
+private def kdecB42Chunk4 : List Op := ((kdecBlk 42).ops.drop 47).take 18
+private def kdecB42Chunk5 : List Op := ((kdecBlk 42).ops.drop 65).take 18
+private def kdecB42Chunk6 : List Op := (kdecBlk 42).ops.drop 83
+
+private theorem kdec_b42_body_fe
+    (sPtr uPtr ab14560 offC : BitVec 64) (z0 z1 z2 z3 : BitVec 16) (s0 s1 u0 u1 : BitVec 128)
+    (vJ1 vZetaNext w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 : Val)
+    (old32 : List (BitVec 8)) {F : SepProp} (hOld32 : old32.length = 32)
+    (hCont :
+      let out0 := Decaps768CpaDecPure.hwNttMulOut0 s0 s1 u0 u1
+        (Decaps768CpaDecPure.hwNttZetaVec z0 z2) (Decaps768CpaDecPure.hwNttZetaVec z1 z3)
+      let out1 := Decaps768CpaDecPure.hwNttMulOut1 s0 s1 u0 u1
+        (Decaps768CpaDecPure.hwNttZetaVec z0 z2) (Decaps768CpaDecPure.hwNttZetaVec z1 z3)
+      let baseArgs : List Val :=
+        [vJ1, .int .w64 sPtr, w1, w2, w3, w4, w5, w6, w7, w8,
+         .int .w64 uPtr, w9, w10, w11, w12, w13, w14, w15, w16, w17, w18, w19, w20, w21, w22,
+         .int .w64 62209#64, .int .w64 3329#64, .int .w64 ab14560, w23, w24, w25]
+      (ptsTo (sPtr + offC) .full (Arm64.leBytes128 s0 ++ Arm64.leBytes128 s1) ∗
+       ptsTo (uPtr + offC) .full (Arm64.leBytes128 u0 ++ Arm64.leBytes128 u1) ∗
+       ptsTo (ab14560 + offC) .full (Arm64.leBytes128 out0 ++ Arm64.leBytes128 out1) ∗ F) ⊢
+        arm64WpFuncM envCtx cfg onExit
+          (fun out => match out with
+            | StepOutcome.jump nb nvs nrs => arm64WpPromotedBlock envCtx cfg ab onExit kdecFn kdecPlan post tailPost nb nvs nrs
+            | StepOutcome.ret vals _ => |==> (planKeptRes arm64V4Arch.logic kdecFn.allocas kdecPlan ab ∗ post vals))
+          (fun vals => |==> (planKeptRes arm64V4Arch.logic kdecFn.allocas kdecPlan ab ∗ tailPost vals))
+          (if !((offC + 32#64 - 512#64) == 0#64) then
+            FuncM.ret (StepOutcome.jump 38 (baseArgs ++ [.int .w64 (offC + 32#64), vZetaNext]) [])
+           else
+            FuncM.ret (StepOutcome.jump 43 baseArgs []))) :
+    let vals : List Val :=
+      [.int .w64 (BitVec.zeroExtend 64 z3), .int .w64 (BitVec.zeroExtend 64 z1), vJ1,
+       .int .w64 sPtr, w1, w2, w3, w4, w5, w6, w7, w8,
+       .int .w64 uPtr, w9, w10, w11, w12, w13, w14, w15, w16, w17, w18, w19, w20, w21, w22,
+       .int .w64 62209#64, .int .w64 3329#64, .int .w64 ab14560, w23, w24, w25,
+       .int .w64 offC, vZetaNext, .int .w64 (BitVec.zeroExtend 64 z0), .int .w64 (BitVec.zeroExtend 64 z2)]
+    (ptsTo (sPtr + offC) .full (Arm64.leBytes128 s0 ++ Arm64.leBytes128 s1) ∗
+     ptsTo (uPtr + offC) .full (Arm64.leBytes128 u0 ++ Arm64.leBytes128 u1) ∗
+     ptsTo (ab14560 + offC) .full old32 ∗ F) ⊢
+      arm64WpPromotedBlock envCtx cfg ab onExit kdecFn kdecPlan post tailPost 42 vals [] := by
+  intro vals
+  have hBlk : kdecFn.blocks[42]? = some (kdecBlk 42) := kdecBlk_lookup
+  refine arm64WpPromotedBlock_kdec_enter hBlk ?_
+  have hSplit : (kdecBlk 42).ops =
+      (kdecBlk 42).ops.take 2 ++ (kdecB42Chunk1 ++ (kdecB42Chunk2 ++
+      (kdecB42Chunk3 ++ (kdecB42Chunk4 ++ (kdecB42Chunk5 ++ kdecB42Chunk6))))) := by
+    dsimp only [kdecB42Chunk1, kdecB42Chunk2, kdecB42Chunk3, kdecB42Chunk4, kdecB42Chunk5, kdecB42Chunk6]
+    rw [show (kdecBlk 42).ops.drop 83 = ((kdecBlk 42).ops.drop 65).drop 18 by rw [List.drop_drop],
+        List.take_append_drop,
+        show (kdecBlk 42).ops.drop 65 = ((kdecBlk 42).ops.drop 47).drop 18 by rw [List.drop_drop],
+        List.take_append_drop,
+        show (kdecBlk 42).ops.drop 47 = ((kdecBlk 42).ops.drop 32).drop 15 by rw [List.drop_drop],
+        List.take_append_drop,
+        show (kdecBlk 42).ops.drop 32 = ((kdecBlk 42).ops.drop 17).drop 15 by rw [List.drop_drop],
+        List.take_append_drop,
+        show (kdecBlk 42).ops.drop 17 = ((kdecBlk 42).ops.drop 2).drop 15 by rw [List.drop_drop],
+        List.take_append_drop, List.take_append_drop]
+  have hTerm : (kdecBlk 42).term =
+      .condBr 0 38 [123, 122, 121, 120, 119, 118, 117, 116, 115, 114, 113, 112, 111, 110, 109, 108, 107, 106, 105, 104, 103, 102, 101, 100, 99, 98, 97, 96, 95, 94, 93, 40, 91]
+                43 [123, 122, 121, 120, 119, 118, 117, 116, 115, 114, 113, 112, 111, 110, 109, 108, 107, 106, 105, 104, 103, 102, 101, 100, 99, 98, 97, 96, 95, 94, 93] := rfl
+  rw [hSplit, hTerm]
+  simp only [List.map_append]
+  rw [show (kdecBlk 42).ops.take 2 = [.pure (.bin .add .w64) [33, 3], .pure (.bin .add .w64) [25, 4]] from rfl]
+  rw [kdec_b42_take2_rfl]
+  let sbS32 : SymBuf := { base := sPtr + offC, len := 32, dq := .full, cache16 := [(0, s0), (16, s1)] }
+  let sbU32 : SymBuf := { base := uPtr + offC, len := 32, dq := .full, cache16 := [(0, u0), (16, u1)] }
+  let sbO32 : SymBuf := { base := ab14560 + offC, len := 32, dq := .full }
+  have hM3 : SymBufsMatch [sbS32, sbU32, sbO32]
+      [.init (sPtr + offC) .full (Arm64.leBytes128 s0 ++ Arm64.leBytes128 s1),
+       .init (uPtr + offC) .full (Arm64.leBytes128 u0 ++ Arm64.leBytes128 u1),
+       .init (ab14560 + offC) .full old32] :=
+    symBufsMatch_cons (symBuf_matches_pair32_init (sPtr + offC) _ _)
+      (symBufsMatch_cons (symBuf_matches_pair32_init (uPtr + offC) _ _)
+        (symBufsMatch_cons (symBuf_matches_cache_mem hOld32 (by omega) (fun _ h => by cases h) (fun _ _ h => by cases h) (fun _ _ h => by cases h))
+          symBufsMatch_nil))
+  let senv2 : List SymVal := .ptr 1 0 :: .ptr 0 0 :: vals.reverse.map .val
+  change _ ⊢ arm64WpFuncM _ _ _ _ _ (evalPromotedOps _ _ _ _ (senv2.map (SymVal.eval (symBases [sbS32, sbU32, sbO32]))) _ _)
+  refine kdec_use (kdec_step_symOps (symBases_agree _) rfl hM3 fun m1 hM1 => ?_)
+    (by rw [interpBufMem_triple_init]; sep_perm)
+  refine kdec_step_symOps (symBases_agree _) rfl hM1 fun m2 hM2 => ?_
+  refine kdec_step_symOps (symBases_agree _) rfl hM2 fun m3 hM3' => ?_
+  rw [List.map_cons,
+    show SymVal.eval (symBases [sbS32, sbU32, sbO32])
+        (.val (evalCorePureOp (fun _ => 0#64) (fun _ => 0#64) 0#64 (.bin .add .w64)
+          [.int .w64 ab14560, .int .w64 offC])) =
+        SymVal.eval (symBases [sbS32, sbU32, sbO32]) (.ptr 2 0) from rfl,
+    ← List.map_cons,
+    show kdecB42Chunk6.map PromotedOp.orig = kdecB42Chunk6.map PromotedOp.orig ++ [] by simp]
+  refine kdec_step_symOps (symBases_agree _) rfl hM3' fun m4 hM4 => ?_
+  refine kdec_step_symOps (symBases_agree _) rfl hM4 fun m5 hM5 => ?_
+  refine kdec_step_symOps (symBases_agree _) rfl hM5 fun m6 hM6 => ?_
+  rcases kdec_symBuf_elim3 hM6 with ⟨sOutBs, uOutBs, oOutBs, rfl, _, hMsOut, _, hMuOut, _, hMoOut⟩
+  have hOEq : oOutBs =
+      Arm64.leBytes128 (Decaps768CpaDecPure.hwNttMulOut0 s0 s1 u0 u1
+        (Decaps768CpaDecPure.hwNttZetaVec z0 z2) (Decaps768CpaDecPure.hwNttZetaVec z1 z3)) ++
+      Arm64.leBytes128 (Decaps768CpaDecPure.hwNttMulOut1 s0 s1 u0 u1
+        (Decaps768CpaDecPure.hwNttZetaVec z0 z2) (Decaps768CpaDecPure.hwNttZetaVec z1 z3)) := by
+    refine symBuf_matches_pair32_eq hMoOut rfl ?_ ?_ <;>
+    · refine kdec_lookupNat_eq_of_eq rfl ?_
+      simp only [evalCorePureOp, evalBinOp, argAt, Val.asInt, List.getD_eq_getElem?_getD,
+        List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, dite_true,
+        show BitVec.truncate 16 (62209#64 : BitVec 64) = 62209#16 from rfl,
+        show BitVec.truncate 16 (3329#64 : BitVec 64) = 3329#16 from rfl,
+        show Ntt768SimdBase.simdIns16
+          (Ntt768SimdBase.simdIns16
+            (Ntt768SimdBase.simdIns16
+              (BitVec.zeroExtend 128 (BitVec.truncate 32 (BitVec.zeroExtend 64 z0))) 1
+              (BitVec.truncate 16 (BitVec.zeroExtend 64 z2))) 2
+            (BitVec.truncate 16 (BitVec.zeroExtend 64 (0#32 - BitVec.truncate 32 (BitVec.zeroExtend 64 z0))))) 3
+          (BitVec.truncate 16 (BitVec.zeroExtend 64 (0#32 - BitVec.truncate 32 (BitVec.zeroExtend 64 z2)))) =
+          Decaps768CpaDecPure.hwNttZetaVec z0 z2 from kdec_b42_zeta_vec_eq z0 z2,
+        show Ntt768SimdBase.simdIns16
+          (Ntt768SimdBase.simdIns16
+            (Ntt768SimdBase.simdIns16
+              (BitVec.zeroExtend 128 (BitVec.truncate 32 (BitVec.zeroExtend 64 z1))) 1
+              (BitVec.truncate 16 (BitVec.zeroExtend 64 z3))) 2
+            (BitVec.truncate 16 (BitVec.zeroExtend 64 (0#32 - BitVec.truncate 32 (BitVec.zeroExtend 64 z1))))) 3
+          (BitVec.truncate 16 (BitVec.zeroExtend 64 (0#32 - BitVec.truncate 32 (BitVec.zeroExtend 64 z3)))) =
+          Decaps768CpaDecPure.hwNttZetaVec z1 z3 from kdec_b42_zeta_vec_eq z1 z3]
+      rfl
+  rw [symBuf_matches_pair32_eq hMsOut rfl rfl rfl, symBuf_matches_pair32_eq hMuOut rfl rfl rfl,
+    hOEq, interpBufMem_triple_init]
+  exact kdec_b42_condBr_rfl rfl rfl rfl (kdec_use hCont)
+
 /-- Single iteration of `b42` (91 ops): multiplies 32 B of `sJ` and 32 B of `uJ` with the 4 zetas
     `z0, z1, z2, z3`, stores `(hwNttMulOut0, hwNttMulOut1)` into `scr0[32*c .. 32*c+32)`, and
     branches to `b38` (`c + 1 < 16`) or `b43` (`c = 15`). -/
@@ -4740,99 +5811,38 @@ private theorem kdec_step_b42_iter
          [ .int .w64 (BitVec.ofNat 64 (32 * c)),
            .int .w64 (zetasPtr + BitVec.ofNat 64 (134 + 8 * (c + 1))),
            .int .w64 (BitVec.zeroExtend 64 z0), .int .w64 (BitVec.zeroExtend 64 z2) ]) [] := by
-  dsimp only [PV] at hTrue hFalse ⊢
-  rw [← Decaps768CpaDecPure.hwNttMulOut0_eq_polyVec128 sJ uJ hc,
-      ← Decaps768CpaDecPure.hwNttMulOut1_eq_polyVec128 sJ uJ hc] at hTrue hFalse
-  set sPtr := ab 0 + 30576#64 + BitVec.ofNat 64 (512 * j)
-  set uPtr := ab 0 + 4288#64 + BitVec.ofNat 64 (512 * j)
-  set z0 := HookDischarge.CryptoMlKem.Poly.Arith.zetaTableAt (64 + 4 * c)
-  set z1 := HookDischarge.CryptoMlKem.Poly.Arith.zetaTableAt (64 + 4 * c + 1)
-  set z2 := HookDischarge.CryptoMlKem.Poly.Arith.zetaTableAt (64 + 4 * c + 2)
-  set z3 := HookDischarge.CryptoMlKem.Poly.Arith.zetaTableAt (64 + 4 * c + 3)
-  set s0 := HookDischarge.CryptoMlKem.Poly.Lane16.PolyVec128 sJ ⟨2 * c, by omega⟩
-  set s1 := HookDischarge.CryptoMlKem.Poly.Lane16.PolyVec128 sJ ⟨2 * c + 1, by omega⟩
-  set u0 := HookDischarge.CryptoMlKem.Poly.Lane16.PolyVec128 uJ ⟨2 * c, by omega⟩
-  set u1 := HookDischarge.CryptoMlKem.Poly.Lane16.PolyVec128 uJ ⟨2 * c + 1, by omega⟩
-  clear_value z0 z1 z2 z3 s0 s1 u0 u1
-  set baseS := sPtr + BitVec.ofNat 64 (32 * c)
-  set baseU := uPtr + BitVec.ofNat 64 (32 * c)
-  set baseO := ab 0 + 14560#64 + BitVec.ofNat 64 (32 * c)
-  have hBlk : kdecFn.blocks[42]? = some (kdecBlk 42) := rfl
-  refine arm64WpPromotedBlock_kdec_enter hBlk ?_
-  have hSplit : (kdecBlk 42).ops =
-      (kdecBlk 42).ops.take 2 ++ (((kdecBlk 42).ops.drop 2).take 15 ++
-      (((kdecBlk 42).ops.drop 17).take 15 ++ (((kdecBlk 42).ops.drop 32).take 15 ++
-      (((kdecBlk 42).ops.drop 47).take 18 ++ (((kdecBlk 42).ops.drop 65).take 18 ++ (kdecBlk 42).ops.drop 83))))) := rfl
-  have hTerm : (kdecBlk 42).term =
-      .condBr 0 38 [123, 122, 121, 120, 119, 118, 117, 116, 115, 114, 113, 112, 111, 110, 109, 108, 107, 106, 105, 104, 103, 102, 101, 100, 99, 98, 97, 96, 95, 94, 93, 40, 91]
-                43 [123, 122, 121, 120, 119, 118, 117, 116, 115, 114, 113, 112, 111, 110, 109, 108, 107, 106, 105, 104, 103, 102, 101, 100, 99, 98, 97, 96, 95, 94, 93] := rfl
-  rw [hSplit, hTerm]
-  simp only [List.map_append]
-  rw [show (kdecBlk 42).ops.take 2 = [.pure (.bin .add .w64) [33, 3], .pure (.bin .add .w64) [25, 4]] from rfl]
-  simp only [List.map_cons, List.map_nil, List.cons_append, evalPromotedOps,
-    evalCorePureOp, evalBinOp, envGetList, envGet, List.drop,
-    List.nil_append, List.reverse, List.reverseAux, List.getD_eq_getElem?_getD,
-    List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, argAt, Val.asInt, dite_true]
-  let sbS32 : SymBuf := { base := baseS, len := 32, dq := .full, cache16 := [(0, s0), (16, s1)] }
-  let sbU32 : SymBuf := { base := baseU, len := 32, dq := .full, cache16 := [(0, u0), (16, u1)] }
-  let sbO32 : SymBuf := { base := baseO, len := 32, dq := .full }
-  have hM3 : SymBufsMatch [sbS32, sbU32, sbO32]
-      [.init baseS .full (Arm64.leBytes128 s0 ++ Arm64.leBytes128 s1),
-       .init baseU .full (Arm64.leBytes128 u0 ++ Arm64.leBytes128 u1),
-       .init baseO .full old32] :=
-    symBufsMatch_cons (symBuf_matches_pair32_init baseS _ _)
-      (symBufsMatch_cons (symBuf_matches_pair32_init baseU _ _)
-        (symBufsMatch_cons (symBuf_matches_cache_mem hOld32 (by omega) (fun _ h => by cases h) (fun _ _ h => by cases h) (fun _ _ h => by cases h))
-          symBufsMatch_nil))
-  let vals42 : List Val :=
-    [ .int .w64 (BitVec.zeroExtend 64 z3), .int .w64 (BitVec.zeroExtend 64 z1),
-      .int .w64 (BitVec.ofNat 64 (j + 1)) ] ++
-    (kdecDotB37Vals (ab 0) ctPtr zetasPtr j acc).drop 1 ++
-    [ .int .w64 (BitVec.ofNat 64 (32 * c)),
-      .int .w64 (zetasPtr + BitVec.ofNat 64 (134 + 8 * (c + 1))),
-      .int .w64 (BitVec.zeroExtend 64 z0), .int .w64 (BitVec.zeroExtend 64 z2) ]
-  let senv2 : List SymVal := .ptr 1 0 :: .ptr 0 0 :: vals42.reverse.map .val
-  change _ ⊢ arm64WpFuncM _ _ _ _ _ (evalPromotedOps _ _ _ _ (senv2.map (SymVal.eval (symBases [sbS32, sbU32, sbO32]))) _ _)
-  refine kdec_use (kdec_step_symOps (symBases_agree _) rfl hM3 fun m1 hM1 => ?_)
-    (by rw [interpBufMem_triple_init]; sep_perm)
-  refine kdec_step_symOps (symBases_agree _) rfl hM1 fun m2 hM2 => ?_
-  refine kdec_step_symOps (symBases_agree _) rfl hM2 fun m3 hM3' => ?_
-  rw [List.map_cons, show SymVal.eval (symBases [sbS32, sbU32, sbO32])
-        (.val (evalCorePureOp (fun _ => 0#64) (fun _ => 0#64) 0#64 (.bin .add .w64)
-          [.int .w64 (ab 0 + 14560#64), .int .w64 (BitVec.ofNat 64 (32 * c))])) =
-        SymVal.eval (symBases [sbS32, sbU32, sbO32]) (.ptr 2 0) from rfl, ← List.map_cons,
-    show ((kdecBlk 42).ops.drop 83).map PromotedOp.orig = ((kdecBlk 42).ops.drop 83).map PromotedOp.orig ++ [] by simp]
-  refine kdec_step_symOps (symBases_agree _) rfl hM3' fun m4 hM4 => ?_
-  refine kdec_step_symOps (symBases_agree _) rfl hM4 fun m5 hM5 => ?_
-  refine kdec_step_symOps (symBases_agree _) rfl hM5 fun m6 hM6 => ?_
-  rcases kdec_symBuf_elim3 hM6 with ⟨sOutBs, uOutBs, oOutBs, rfl, _, hMsOut, _, hMuOut, _, hMoOut⟩
-  have hOEq : oOutBs =
-      Arm64.leBytes128 (Decaps768CpaDecPure.hwNttMulOut0 s0 s1 u0 u1
-        (Decaps768CpaDecPure.hwNttZetaVec z0 z2) (Decaps768CpaDecPure.hwNttZetaVec z1 z3)) ++
-      Arm64.leBytes128 (Decaps768CpaDecPure.hwNttMulOut1 s0 s1 u0 u1
-        (Decaps768CpaDecPure.hwNttZetaVec z0 z2) (Decaps768CpaDecPure.hwNttZetaVec z1 z3)) := by
-    refine symBuf_matches_pair32_eq hMoOut rfl ?_ ?_ <;>
-    · refine kdec_lookupNat_eq_of_eq rfl ?_
-      simp only [evalCorePureOp, evalBinOp, argAt, Val.asInt, List.getD_eq_getElem?_getD,
-        List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, dite_true,
-        show BitVec.truncate 16 (62209#64 : BitVec 64) = 62209#16 from rfl,
-        show BitVec.truncate 16 (3329#64 : BitVec 64) = 3329#16 from rfl, kdec_b42_zeta_vec_eq]
-      rfl
-  rw [symBuf_matches_pair32_eq hMsOut rfl rfl rfl, symBuf_matches_pair32_eq hMuOut rfl rfl rfl,
-    hOEq, interpBufMem_triple_init]
-  simp only [evalPromotedOps, evalPromotedTerm]
-  have hCondEq : (!((BitVec.ofNat 64 (32 * c) + 32#64 - 512#64) == 0#64)) = decide (c + 1 < 16) :=
-    kdec_loop16_cond_eq 32 c (by omega) (by omega) hc
-  dsimp only [envGet, envGetList, List.map, List.append]
-  simp only [List.getD_eq_getElem?_getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
-    Option.getD_some, SymVal.eval, evalCorePureOp, evalBinOp, evalCmpPred, argAt, Val.asInt,
-    Val.asBool, dite_true, hCondEq]
+  refine kdec_b42_body_fe
+    (ab 0 + 30576#64 + BitVec.ofNat 64 (512 * j))
+    (ab 0 + 4288#64 + BitVec.ofNat 64 (512 * j))
+    (ab 0 + 14560#64) (BitVec.ofNat 64 (32 * c))
+    (HookDischarge.CryptoMlKem.Poly.Arith.zetaTableAt (64 + 4 * c))
+    (HookDischarge.CryptoMlKem.Poly.Arith.zetaTableAt (64 + 4 * c + 1))
+    (HookDischarge.CryptoMlKem.Poly.Arith.zetaTableAt (64 + 4 * c + 2))
+    (HookDischarge.CryptoMlKem.Poly.Arith.zetaTableAt (64 + 4 * c + 3))
+    (PV sJ ⟨2 * c, by omega⟩) (PV sJ ⟨2 * c + 1, by omega⟩)
+    (PV uJ ⟨2 * c, by omega⟩) (PV uJ ⟨2 * c + 1, by omega⟩)
+    (.int .w64 (BitVec.ofNat 64 (j + 1)))
+    (.int .w64 (zetasPtr + BitVec.ofNat 64 (134 + 8 * (c + 1))))
+    (.int .w64 (zetasPtr + 134#64)) (.int .w64 (ab 0 + 28760#64)) (.int .w64 ctPtr)
+    (.int .w64 (ab 0 + 28496#64)) (.int .w64 (ab 0 + 34864#64)) (.v128 0#128)
+    (.v128 (PV acc ⟨31, by omega⟩)) (.v128 (PV acc ⟨23, by omega⟩))
+    (.v128 (PV acc ⟨25, by omega⟩)) (.v128 (PV acc ⟨26, by omega⟩)) (.v128 (PV acc ⟨27, by omega⟩))
+    (.v128 (PV acc ⟨13, by omega⟩)) (.v128 (PV acc ⟨14, by omega⟩)) (.v128 (PV acc ⟨15, by omega⟩))
+    (.v128 (PV acc ⟨16, by omega⟩)) (.v128 (PV acc ⟨17, by omega⟩)) (.v128 (PV acc ⟨20, by omega⟩))
+    (.v128 (PV acc ⟨24, by omega⟩)) (.v128 (PV acc ⟨18, by omega⟩)) (.v128 (PV acc ⟨19, by omega⟩))
+    (.v128 (PV acc ⟨21, by omega⟩)) (.v128 (PV acc ⟨22, by omega⟩))
+    (.v128 (PV acc ⟨28, by omega⟩)) (.v128 (PV acc ⟨29, by omega⟩)) (.v128 (PV acc ⟨30, by omega⟩))
+    old32 hOld32 ?_
+  dsimp only
+  rw [Decaps768CpaDecPure.hwNttMulOut0_eq_polyVec128 sJ uJ hc,
+      Decaps768CpaDecPure.hwNttMulOut1_eq_polyVec128 sJ uJ hc,
+      kdec_loop16_cond_eq 32 c (by omega) (by omega) hc]
   by_cases hLt : c + 1 < 16
   · simp only [hLt, decide_true, ↓reduceIte, arm64WpFuncM_ret]
     rw [kdec_bv_step_mul 32 c]
-    exact kdec_use (hTrue hLt)
+    exact hTrue hLt
   · simp only [hLt, decide_false, Bool.false_eq_true, ↓reduceIte, arm64WpFuncM_ret]
-    exact kdec_use (hFalse (by omega))
+    exact hFalse (by omega)
 
 /-- Inner 16-iter loop `b38..b42 → b43`: computes `scr0 = neonPolyNttMul16 sJ uJ` in place
     at `ab 0 + 14560#64` (512 B). -/
@@ -5059,10 +6069,10 @@ private theorem kdec_step_b43_b44
       43 (sargs43.map (ExtVal.eval bases)) []
       [.init (ab 0 + 2352#64) .full spillBs, .init (ab 0 + 28496#64) .full accBs,
        .init (ab 0 + 14560#64) .full (Ntt1024FwdBase.poly32Bytes (PV prod))] arm64BufRawSem :=
-    MlKemV5SymEngine.bufReaches_br_of_stepExtOpsFast (rfl : kdecFn.blocks[43]? = some (kdecBlk 43))
+    MlKemV5SymEngine.bufReaches_br_of_stepExtOpsFast (kdecBlk_lookup : kdecFn.blocks[43]? = some (kdecBlk 43))
       (fun h => by cases h) hB0 (fun _ _ _ h => by cases h) hAllocaOk rfl hEx44 hS43 hM0 fun m44 hM44 =>
       MlKemV5SymEngine.bufReaches_condBr_of_stepExtOpsFast (cond := decide (j + 1 < 4))
-        (rfl : kdecFn.blocks[44]? = some (kdecBlk 44))
+        (kdecBlk_lookup : kdecFn.blocks[44]? = some (kdecBlk 44))
         (fun h => by cases h) hB44 (fun _ _ _ h => by cases h) hAllocaOk hEx44 hExT hExE hS44
         rfl (by dsimp only [ExtVal.eval]; exact congrArg Val.bool (kdec_loop4_cond_eq j hj)) hM44 fun mOut hMOut => by
           by_cases hLt : j + 1 < 4
@@ -5269,7 +6279,42 @@ private theorem kdec_evalPromotedOps_nil
     (env : List Val) (rs : RegEnv) (k : List Val → RegEnv → FuncM StepOutcome) :
     evalPromotedOps symAddr ab tls [] env rs k = k env rs := rfl
 
-set_option maxRecDepth 1024 in
+private theorem kdec_b45_pre_rfl (symAddr : SymId → BitVec 64) (ab : AllocaId → BitVec 64) (tls : BitVec 64)
+    (rest : List PromotedOp) (a0 a1 a2 a3 : Val) (k : List Val → RegEnv → FuncM StepOutcome) :
+    let s9 := symAddr 9 + BitVec.ofInt 64 0
+    let p9 := s9 &&& 18446744073709547520#64
+    let o9 := s9 &&& 4095#64
+    evalPromotedOps symAddr ab tls
+      ([.pure (.symAddr 9 0) [], .pure (.const .w64 18446744073709547520#64) [],
+        .pure (.bin .and .w64) [1, 0], .pure (.allocaAddr 0 24576) [],
+        .pure (.const .w64 0#64) [], .pure (.const .w64 0#64) [],
+        .pure (.bin .or .w64) [1, 0], .pure (.symAddr 9 0) [],
+        .pure (.const .w64 4095#64) [], .pure (.bin .and .w64) [1, 0],
+        .pure (.bin .add .w64) [7, 0]].map .orig ++ rest)
+      [a3, a2, a1, a0] [] k =
+    evalPromotedOps symAddr ab tls rest
+      [.int .w64 (p9 + o9), .int .w64 o9, .int .w64 4095#64, .int .w64 s9,
+       .int .w64 (0#64 ||| 0#64), .int .w64 0#64, .int .w64 0#64, .int .w64 (ab 0 + BitVec.ofInt 64 24576),
+       .int .w64 p9, .int .w64 18446744073709547520#64, .int .w64 s9, a3, a2, a1, a0] [] k := rfl
+
+private theorem kdec_b45_post_rfl (symAddr : SymId → BitVec 64) (ab : AllocaId → BitVec 64) (tls : BitVec 64)
+    (vLoad e0 e1 e2 e3 e4 e5 e6 e8 e9 e10 a3 a2 a1 a0 : Val) (a24576 : BitVec 64) :
+    evalPromotedOps symAddr ab tls
+      ([.pure (.symAddr 10 0) [], .pure (.const128 5316993114016037027336470557871834112#128) [],
+        .pure (.const128 323002139300386343124531078118684750591#128) [],
+        .pure (.const .w64 3920#64) [], .pure (.bin .add .w64) [12, 0],
+        .pure (.const .w32 20159#32) [], .pure (.zext .w32 .w64) [0],
+        .pure (.const .w32 62209#32) [], .pure (.zext .w32 .w64) [0],
+        .pure (.const .w32 3329#32) [], .pure (.zext .w32 .w64) [0]].map .orig)
+      [vLoad, e0, e1, e2, e3, e4, e5, e6, .int .w64 a24576, e8, e9, e10, a3, a2, a1, a0] []
+      (fun env' rs' => evalPromotedTerm (.br 46 [16, 10, 6, 26, 25, 24, 23, 9, 8, 4, 11, 2, 0]) env' rs') =
+    .ret (.jump 46
+      [e4, .int .w64 (symAddr 10 + BitVec.ofInt 64 0), .int .w64 (a24576 + 3920#64),
+       a0, a1, a2, a3,
+       .v128 5316993114016037027336470557871834112#128,
+       .v128 323002139300386343124531078118684750591#128,
+       .int .w64 20159#64, vLoad, .int .w64 62209#64, .int .w64 3329#64] []) := rfl
+
 private theorem kdec_step_b45
     {ro2110Ptr ro2120Ptr ro2130Ptr zetasPtr ro2140Ptr ro2150Ptr ro2160Ptr ro2170Ptr ctPtr : BitVec 64}
     {F : SepProp}
@@ -5288,7 +6333,7 @@ private theorem kdec_step_b45
       arm64WpPromotedBlock envCtx cfg ab onExit kdecFn kdecPlan post tailPost 45
         [ .int .w64 (ab 0 + 28760#64), .int .w64 ctPtr,
           .int .w64 (ab 0 + 28496#64), .int .w64 (ab 0 + 34864#64) ] [] := by
-  have hBlk : kdecFn.blocks[45]? = some (kdecBlk 45) := rfl
+  have hBlk : kdecFn.blocks[45]? = some (kdecBlk 45) := kdecBlk_lookup
   refine arm64WpPromotedBlock_kdec_enter hBlk ?_
   have hSplit : (kdecBlk 45).ops =
       [.pure (.symAddr 9 0) [], .pure (.const .w64 18446744073709547520#64) [],
@@ -5296,38 +6341,31 @@ private theorem kdec_step_b45
        .pure (.const .w64 0#64) [], .pure (.const .w64 0#64) [],
        .pure (.bin .or .w64) [1, 0], .pure (.symAddr 9 0) [],
        .pure (.const .w64 4095#64) [], .pure (.bin .and .w64) [1, 0],
-       .pure (.bin .add .w64) [7, 0]] ++ [.load .w128 0] ++
+       .pure (.bin .add .w64) [7, 0]] ++ (.load .w128 0 ::
       [.pure (.symAddr 10 0) [], .pure (.const128 5316993114016037027336470557871834112#128) [],
        .pure (.const128 323002139300386343124531078118684750591#128) [],
        .pure (.const .w64 3920#64) [], .pure (.bin .add .w64) [12, 0],
        .pure (.const .w32 20159#32) [], .pure (.zext .w32 .w64) [0],
        .pure (.const .w32 62209#32) [], .pure (.zext .w32 .w64) [0],
-       .pure (.const .w32 3329#32) [], .pure (.zext .w32 .w64) [0]] := rfl
+       .pure (.const .w32 3329#32) [], .pure (.zext .w32 .w64) [0]]) := rfl
   have hTerm : (kdecBlk 45).term =
       .br 46 [16, 10, 6, 26, 25, 24, 23, 9, 8, 4, 11, 2, 0] := rfl
-  rw [hSplit, hTerm]
-  simp only [List.map_cons, List.map_nil, List.cons_append, List.nil_append]
+  rw [hSplit, hTerm, List.map_append]
   dsimp only [List.reverse, List.reverseAux]
-  simp only [kdec_evalPromotedOps_pure, evalCorePureOp, evalBinOp, envGetList, List.map, envGet,
-    List.getD_eq_getElem?_getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
-    argAt, Val.asInt, dite_true, hSyms.sym9]
+  rw [kdec_b45_pre_rfl, List.map_cons]
   refine kdec_step_load_one (w := .w128)
     (by simp only [envGet, List.getD_eq_getElem?_getD, List.getElem?_cons_zero, Option.getD_some,
-          kdec_page_add_off, show BitVec.ofInt 64 0 = 0#64 from rfl, BitVec.add_zero])
+          hSyms.sym9, show BitVec.ofInt 64 0 = 0#64 from rfl, BitVec.add_zero, kdec_page_add_off])
     (by decide) ?_
-  simp only [Val.decodeLE, kdec_evalPromotedOps_pure, kdec_evalPromotedOps_nil, evalPromotedTerm,
-    evalCorePureOp, evalBinOp, envGetList, List.map, envGet, List.getD_eq_getElem?_getD,
-    List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, argAt, Val.asInt, dite_true,
-    hSyms.sym10, arm64WpFuncM_ret, BitVec.or_self, show BitVec.ofInt 64 0 = 0#64 from rfl,
-    BitVec.add_zero,
-    show BitVec.zeroExtend W.w64.bits (20159#32 : BitVec 32) = 20159#64 from rfl,
-    show BitVec.zeroExtend W.w64.bits (62209#32 : BitVec 32) = 62209#64 from rfl,
-    show BitVec.zeroExtend W.w64.bits (3329#32 : BitVec 32) = 3329#64 from rfl]
-  have h28496 : ab 0 + BitVec.ofInt 64 24576 + 3920#64 = ab 0 + 28496#64 := by bv_solve
+  rw [kdec_b45_post_rfl, arm64WpFuncM_ret, BitVec.or_self, hSyms.sym10, show BitVec.ofInt 64 0 = 0#64 from rfl, BitVec.add_zero]
+  have h28496 : ab 0 + BitVec.ofInt 64 24576 + 3920#64 = ab 0 + 28496#64 := by
+    rw [BitVec.add_assoc]; rfl
   have hC1024 : (5316993114016037027336470557871834112#128 : BitVec 128) =
-      HookDischarge.CryptoMlKem.Poly.Lane16.dup8x16 1024#16 := by decide
+      HookDischarge.CryptoMlKem.Poly.Lane16.dup8x16 1024#16 :=
+    (kdec_dup8x16_eq 1024#16 _ rfl rfl rfl rfl rfl rfl rfl rfl).symm
   have hC62207 : (323002139300386343124531078118684750591#128 : BitVec 128) =
-      HookDischarge.CryptoMlKem.Poly.Lane16.dup8x16 62207#16 := by decide
+      HookDischarge.CryptoMlKem.Poly.Lane16.dup8x16 62207#16 :=
+    (kdec_dup8x16_eq 62207#16 _ rfl rfl rfl rfl rfl rfl rfl rfl).symm
   rw [h28496, hC1024, hC62207]
   exact hCont
 
@@ -5455,7 +6493,7 @@ private theorem kdec_step_b46
   refine kdec_poly16_inplace_loop (sIn := dot16) (sOut := s1)
     (G := ptsTo zetasPtr dqZ Decaps768Defs.zetasAtom.bytes ∗ F) (mkArgs := mkArgs) ?_ hCont
   intro c hc F' hNext hExit
-  have hBlk : kdecFn.blocks[46]? = some (kdecBlk 46) := rfl
+  have hBlk : kdecFn.blocks[46]? = some (kdecBlk 46) := kdecBlk_lookup
   refine arm64WpPromotedBlock_kdec_enter hBlk ?_
   rw [show (kdecBlk 46).term = .condBr 0 46 [29, 39, 52, 51, 50, 49, 48, 47, 46, 45, 44, 43, 42] 47 [51, 50, 49, 48, 44] from rfl]
   have hZSplit := ptsTo_split3_slice (base := zetasPtr) (dq := dqZ) (bs := Decaps768Defs.zetasAtom.bytes)
@@ -5504,7 +6542,7 @@ private theorem kdec_step_b47
         [ .int .w64 (ab 0 + 28760#64), .int .w64 ctPtr, .int .w64 (ab 0 + 28496#64),
           .int .w64 (ab 0 + 34864#64),
           .v128 (Arm64.word128OfBytesLE cst16_off2140Atom.bytes 0) ] [] := by
-  have hBlk : kdecFn.blocks[47]? = some (kdecBlk 47) := rfl
+  have hBlk : kdecFn.blocks[47]? = some (kdecBlk 47) := kdecBlk_lookup
   refine arm64WpPromotedBlock_kdec_enter hBlk ?_
   have hSplit : (kdecBlk 47).ops =
       (kdecBlk 47).ops.take 13 ++ [.load .w128 0] ++
@@ -5667,7 +6705,7 @@ private theorem kdec_step_b48
   refine kdec_poly16_inplace_loop (sIn := s1) (sOut := s2)
     (G := ptsTo zetasPtr dqZ Decaps768Defs.zetasAtom.bytes ∗ F) (mkArgs := mkArgs) ?_ hCont
   intro c hc F' hNext hExit
-  have hBlk : kdecFn.blocks[48]? = some (kdecBlk 48) := rfl
+  have hBlk : kdecFn.blocks[48]? = some (kdecBlk 48) := kdecBlk_lookup
   refine arm64WpPromotedBlock_kdec_enter hBlk ?_
   rw [show (kdecBlk 48).term = .condBr 0 48 [25, 33, 44, 43, 42, 41, 40, 39, 38, 37, 36] 49 [43, 42, 41, 40, 37, 36] from rfl]
   have hZSplit := ptsTo_split3_slice (base := zetasPtr) (dq := dqZ) (bs := Decaps768Defs.zetasAtom.bytes)
@@ -6052,7 +7090,7 @@ private theorem kdecConst128To16_sound {c : BitVec 128} {c16 : BitVec 16}
     (h : kdecConst128To16 c = some c16) :
     HookDischarge.CryptoMlKem.Poly.Lane16.dup8x16 c16 = c := by
   unfold kdecConst128To16 at h
-  repeat (split at h; · (rename_i hEq; injection h with hC; subst hC; rw [beq_iff_eq.mp hEq]; decide))
+  repeat (split at h; · (rename_i hEq; injection h with hC; subst hC; rw [beq_iff_eq.mp hEq]; exact kdec_dup8x16_eq _ _ rfl rfl rfl rfl rfl rfl rfl rfl))
   cases h
 
 private def kdecInvStepOp (op : Op) (senv : List KdecInvVal) (im : KdecInvMem) : Option (List KdecInvVal × KdecInvMem) :=
@@ -6401,12 +7439,382 @@ private theorem kdecInv49to73CheckCore_elim
         simpa [Bool.and_eq_true, List.all_eq_true, beq_iff_eq] using hCond
       exact ⟨sargs73, im73, senv73, imPre, rfl, hPre, hHdr144, hAccAll, hCallArgs, hSp6, hSp11, hKeep⟩
 
+private structure KdecInvMemFE where
+  hdr144 : Option KdecInvExpr
+  spill : KdecArr16 (Option KdecInvExpr)
+  acc : KdecArr32 (Option KdecInvExpr)
+
+private def KdecInvMemFE.MatchesMem (imFE : KdecInvMemFE) (im : KdecInvMem) : Prop :=
+  imFE.hdr144 = im.hdr144 ∧
+  (∀ k, k < 13 → imFE.spill.get k none = lookupNat im.spill k) ∧
+  (∀ k, k < 32 → imFE.acc.get k none = lookupNat im.acc k)
+
+private def kdecInvStepOpFE (op : Op) (fe : KdecChunkEnv KdecInvVal) (im : KdecInvMemFE) :
+    Option (KdecChunkEnv KdecInvVal × KdecInvMemFE) :=
+  match op with
+  | .pure (.allocaAddr 0 (.ofNat off)) [] => some (fe.push (.abOff off), im)
+  | .pure (.const .w32 v) [] => some (fe.push (.u32 v), im)
+  | .pure (.const .w64 v) [] => some (fe.push (.u64 v), im)
+  | .pure (.const128 c) [] => match kdecConst128To16 c with | some c16 => some (fe.push (.vec (.dup16 c16)), im) | none => none
+  | .pure (.zext .w32 .w64) [a] => match fe.getD a (.u64 0#64) with | .u32 v => some (fe.push (.u64 (v.zeroExtend 64)), im) | _ => none
+  | .pure (.bin .add .w64) [a, b] => match fe.getD a (.u64 0#64), fe.getD b (.u64 0#64) with | .abOff off, .u64 k => some (fe.push (.abOff (off + k.toNat)), im) | _, _ => none
+  | .load .w128 a => match fe.getD a (.u64 0#64) with
+    | .abOff off =>
+      if 2352 ≤ off && off < 2560 && (off - 2352) % 16 == 0 then match im.spill.get ((off - 2352) / 16) none with | some e => some (fe.push (.vec e), im) | none => none
+      else if 28496 ≤ off && off < 29008 && (off - 28496) % 16 == 0 then match im.acc.get ((off - 28496) / 16) none with | some e => some (fe.push (.vec e), im) | none => none
+      else none
+    | _ => none
+  | .store .w128 a v => match fe.getD a (.u64 0#64), fe.getD v (.u64 0#64) with
+    | .abOff off, .vec e =>
+      if off == 144 then some (fe, { im with hdr144 := some e })
+      else if 2352 ≤ off && off < 2560 && (off - 2352) % 16 == 0 then some (fe, { im with spill := im.spill.set ((off - 2352) / 16) (some e) })
+      else if 28496 ≤ off && off < 29008 && (off - 28496) % 16 == 0 then some (fe, { im with acc := im.acc.set ((off - 28496) / 16) (some e) })
+      else none
+    | _, _ => none
+  | .isaRaw id args => match id, args with
+    | 5153, [a] => match fe.getD a (.u64 0#64) with | .u64 x => some (fe.push (.vec (.dup16 (x.truncate 16))), im) | _ => none
+    | 816, [a, b] => match fe.getD a (.u64 0#64), fe.getD b (.u64 0#64) with | .vec ea, .vec eb => some (fe.push (.vec (kdecMkInvAdd ea eb)), im) | _, _ => none
+    | 944, [a, b] => match fe.getD a (.u64 0#64), fe.getD b (.u64 0#64) with | .vec ea, .vec eb => some (fe.push (.vec (kdecMkInvSub ea eb)), im) | _, _ => none
+    | 819, [a, b] => match fe.getD a (.u64 0#64), fe.getD b (.u64 0#64) with | .vec ea, .vec eb => some (fe.push (.vec (.mul ea eb)), im) | _, _ => none
+    | 822, [a, b] => match fe.getD a (.u64 0#64), fe.getD b (.u64 0#64) with | .vec ea, .vec eb => some (fe.push (.vec (.sqdmulh ea eb)), im) | _, _ => none
+    | 818, [acc, a, b] => match fe.getD acc (.u64 0#64), fe.getD a (.u64 0#64), fe.getD b (.u64 0#64) with | .vec eAcc, .vec ea, .vec eb => some (fe.push (.vec (kdecMkInvMla eAcc ea eb)), im) | _, _, _ => none
+    | 835, [a, b] => match fe.getD a (.u64 0#64), fe.getD b (.u64 0#64) with | .vec ea, .vec eb => if ea == eb then some (fe.push (.vec ea), im) else none | _, _ => none
+    | 25568, [a] => match fe.getD a (.u64 0#64) with | .vec ea => some (fe.push (.vec (.sshr1 ea)), im) | _ => none
+    | 25248, [a] => match fe.getD a (.u64 0#64) with | .vec ea => some (fe.push (.vec (.sshr11 ea)), im) | _ => none
+    | _, _ => none
+  | _ => none
+
+private def kdecInvStepOpsFE : List Op → KdecChunkEnv KdecInvVal → KdecInvMemFE → Option (KdecChunkEnv KdecInvVal × KdecInvMemFE)
+  | [], fe, im => some (fe, im)
+  | op :: rest, fe, im =>
+    match kdecInvStepOpFE op fe im with
+    | none => none
+    | some (fe', im') => kdecInvStepOpsFE rest fe' im'
+
+private def kdecInvRunChainFE : Nat → BlockId → List KdecInvVal → KdecInvMemFE →
+    Option (BlockId × List KdecInvVal × KdecInvMemFE)
+  | 0, b, sargs, im => some (b, sargs, im)
+  | n + 1, b, sargs, im =>
+    match kdecBlkTree.get? b with
+    | none => none
+    | some blk =>
+      match blk.term with
+      | .br nb argVars =>
+        match kdecInvStepOpsFE blk.ops (KdecChunkEnv.empty.pushList sargs) im with
+        | none => none
+        | some (fe', im') =>
+          kdecInvRunChainFE n nb (argVars.map fun v => fe'.getD v (.u64 0#64)) im'
+      | _ => none
+
+private theorem kdecInvStepOpFE_sound {op : Op} {fe fe' : KdecChunkEnv KdecInvVal}
+    {imFE imFE' : KdecInvMemFE} {im : KdecInvMem}
+    (hWf : fe.top.length = fe.topLen) (hM : imFE.MatchesMem im)
+    (hStep : kdecInvStepOpFE op fe imFE = some (fe', imFE')) :
+    ∃ im', fe'.top.length = fe'.topLen ∧ imFE'.MatchesMem im' ∧
+      kdecInvStepOp op fe.toList im = some (fe'.toList, im') := by
+  have hGet : ∀ v, fe.getD v (.u64 0#64) = fe.toList.getD v (.u64 0#64) :=
+    fun v => KdecChunkEnv.getD_eq hWf v _
+  obtain ⟨hHdr, hSp, hAc⟩ := hM
+  cases op with
+  | pure p argVars =>
+    cases p with
+    | allocaAddr slot off =>
+      cases slot <;> cases off <;> cases argVars <;> try (simp [kdecInvStepOpFE] at hStep; done)
+      simp only [kdecInvStepOpFE, Option.some.injEq, Prod.mk.injEq] at hStep; rcases hStep with ⟨rfl, rfl⟩
+      exact ⟨im, KdecChunkEnv.wf_push hWf _, ⟨hHdr, hSp, hAc⟩, by rw [KdecChunkEnv.toList_push]; rfl⟩
+    | const w v =>
+      cases w <;> cases argVars <;> try (simp [kdecInvStepOpFE] at hStep; done)
+      all_goals
+        simp only [kdecInvStepOpFE, Option.some.injEq, Prod.mk.injEq] at hStep; rcases hStep with ⟨rfl, rfl⟩
+        exact ⟨im, KdecChunkEnv.wf_push hWf _, ⟨hHdr, hSp, hAc⟩, by rw [KdecChunkEnv.toList_push]; rfl⟩
+    | const128 c =>
+      cases argVars <;> try (simp [kdecInvStepOpFE] at hStep; done)
+      simp only [kdecInvStepOpFE] at hStep
+      cases hC : kdecConst128To16 c with
+      | none => rw [hC] at hStep; cases hStep
+      | some c16 =>
+        rw [hC] at hStep; cases hStep
+        exact ⟨im, KdecChunkEnv.wf_push hWf _, ⟨hHdr, hSp, hAc⟩, by rw [KdecChunkEnv.toList_push]; dsimp only [kdecInvStepOp]; rw [hC]⟩
+    | zext w1 w2 =>
+      cases w1 <;> cases w2 <;> rcases argVars with _ | ⟨a, _ | _⟩ <;> try (simp [kdecInvStepOpFE] at hStep; done)
+      simp only [kdecInvStepOpFE, hGet] at hStep
+      cases hA : fe.toList.getD a (.u64 0#64) <;> rw [hA] at hStep <;> cases hStep
+      exact ⟨im, KdecChunkEnv.wf_push hWf _, ⟨hHdr, hSp, hAc⟩, by rw [KdecChunkEnv.toList_push]; dsimp only [kdecInvStepOp]; rw [hA]⟩
+    | bin bop w =>
+      cases bop <;> cases w <;> rcases argVars with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> try (simp [kdecInvStepOpFE] at hStep; done)
+      simp only [kdecInvStepOpFE, hGet] at hStep
+      cases hA : fe.toList.getD a (.u64 0#64) <;> rw [hA] at hStep <;> (try cases hStep)
+      cases hB : fe.toList.getD b (.u64 0#64) <;> rw [hB] at hStep <;> cases hStep
+      exact ⟨im, KdecChunkEnv.wf_push hWf _, ⟨hHdr, hSp, hAc⟩, by rw [KdecChunkEnv.toList_push]; dsimp only [kdecInvStepOp]; rw [hA, hB]⟩
+    | _ => simp [kdecInvStepOpFE] at hStep
+  | load w a =>
+    cases w <;> try (simp [kdecInvStepOpFE] at hStep; done)
+    simp only [kdecInvStepOpFE, hGet] at hStep
+    cases hA : fe.toList.getD a (.u64 0#64) <;> rw [hA] at hStep <;> try cases hStep
+    rename_i off; dsimp only at hStep
+    split at hStep
+    · rename_i hSpCond
+      have hLt : (off - 2352) / 16 < 13 := by
+        have ⟨⟨h1, h2⟩, _⟩ : (2352 ≤ off ∧ off < 2560) ∧ (off - 2352) % 16 = 0 := by simpa [Bool.and_eq_true] using hSpCond
+        omega
+      rw [hSp _ hLt] at hStep
+      cases hLk : lookupNat im.spill ((off - 2352) / 16) with
+      | none => rw [hLk] at hStep; cases hStep
+      | some e =>
+        rw [hLk] at hStep; cases hStep
+        exact ⟨im, KdecChunkEnv.wf_push hWf _, ⟨hHdr, hSp, hAc⟩, by rw [KdecChunkEnv.toList_push]; dsimp only [kdecInvStepOp]; rw [hA]; simp only [hSpCond, ↓reduceIte, hLk]⟩
+    · rename_i hNotSp
+      split at hStep <;> [skip; cases hStep]
+      rename_i hAcCond
+      have hLt : (off - 28496) / 16 < 32 := by
+        have ⟨⟨h1, h2⟩, _⟩ : (28496 ≤ off ∧ off < 29008) ∧ (off - 28496) % 16 = 0 := by simpa [Bool.and_eq_true] using hAcCond
+        omega
+      rw [hAc _ hLt] at hStep
+      cases hLk : lookupNat im.acc ((off - 28496) / 16) with
+      | none => rw [hLk] at hStep; cases hStep
+      | some e =>
+        rw [hLk] at hStep; cases hStep
+        exact ⟨im, KdecChunkEnv.wf_push hWf _, ⟨hHdr, hSp, hAc⟩, by rw [KdecChunkEnv.toList_push]; dsimp only [kdecInvStepOp]; rw [hA]; simp only [hNotSp, hAcCond, Bool.false_eq_true, ↓reduceIte, hLk]⟩
+  | store w a v =>
+    cases w <;> try (simp [kdecInvStepOpFE] at hStep; done)
+    simp only [kdecInvStepOpFE, hGet] at hStep
+    cases hA : fe.toList.getD a (.u64 0#64) <;> rw [hA] at hStep <;> try cases hStep
+    cases hV : fe.toList.getD v (.u64 0#64) <;> rw [hV] at hStep <;> try cases hStep
+    rename_i off e; dsimp only at hStep
+    split at hStep
+    · rename_i h144; injection hStep with hP; injection hP with h1' h2'; subst h1'; subst h2'
+      exact ⟨{ im with hdr144 := some e }, hWf, ⟨rfl, hSp, hAc⟩, by dsimp only [kdecInvStepOp]; rw [hA, hV]; simp only [h144, ↓reduceIte]⟩
+    · rename_i hN144
+      split at hStep
+      · rename_i hSpCond; injection hStep with hP; injection hP with h1' h2'; subst h1'; subst h2'
+        have hLt : (off - 2352) / 16 < 16 := by
+          have ⟨⟨h1, h2⟩, _⟩ : (2352 ≤ off ∧ off < 2560) ∧ (off - 2352) % 16 = 0 := by simpa [Bool.and_eq_true] using hSpCond
+          omega
+        refine ⟨{ im with spill := kdecUpdateNat im.spill ((off - 2352) / 16) e }, hWf,
+          ⟨hHdr, fun k hk => ?_, hAc⟩, by dsimp only [kdecInvStepOp]; rw [hA, hV]; simp only [hN144, hSpCond, Bool.false_eq_true, ↓reduceIte]⟩
+        rw [KdecArr16.get_set _ _ _ _ _ hLt, kdec_lookupNat_updateNat]
+        by_cases hEq : (off - 2352) / 16 = k <;> simp [hEq, hSp k hk]
+      · rename_i hNSp
+        split at hStep <;> [skip; cases hStep]
+        rename_i hAcCond; injection hStep with hP; injection hP with h1' h2'; subst h1'; subst h2'
+        have hLt : (off - 28496) / 16 < 32 := by
+          have ⟨⟨h1, h2⟩, _⟩ : (28496 ≤ off ∧ off < 29008) ∧ (off - 28496) % 16 = 0 := by simpa [Bool.and_eq_true] using hAcCond
+          omega
+        refine ⟨{ im with acc := kdecUpdateNat im.acc ((off - 28496) / 16) e }, hWf,
+          ⟨hHdr, hSp, fun k hk => ?_⟩, by dsimp only [kdecInvStepOp]; rw [hA, hV]; simp only [hN144, hNSp, hAcCond, Bool.false_eq_true, ↓reduceIte]⟩
+        rw [KdecArr32.get_set _ _ _ _ _ hLt, kdec_lookupNat_updateNat]
+        by_cases hEq : (off - 28496) / 16 = k <;> simp [hEq, hAc k hk]
+  | isaRaw id args =>
+    by_cases h5153 : id = 5153
+    · subst h5153
+      rcases args with _ | ⟨a, _ | _⟩ <;> try (simp [kdecInvStepOpFE] at hStep; done)
+      simp only [kdecInvStepOpFE, hGet] at hStep
+      cases hA : fe.toList.getD a (.u64 0#64) <;> rw [hA] at hStep <;> cases hStep
+      exact ⟨im, KdecChunkEnv.wf_push hWf _, ⟨hHdr, hSp, hAc⟩, by rw [KdecChunkEnv.toList_push]; simp only [kdecInvStepOp]; rw [hA]⟩
+    by_cases h816 : id = 816
+    · subst h816
+      rcases args with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> try (simp [kdecInvStepOpFE] at hStep; done)
+      simp only [kdecInvStepOpFE, hGet] at hStep
+      cases hA : fe.toList.getD a (.u64 0#64) <;> rw [hA] at hStep <;> (try cases hStep)
+      cases hB : fe.toList.getD b (.u64 0#64) <;> rw [hB] at hStep <;> cases hStep
+      exact ⟨im, KdecChunkEnv.wf_push hWf _, ⟨hHdr, hSp, hAc⟩, by rw [KdecChunkEnv.toList_push]; simp only [kdecInvStepOp]; rw [hA, hB]⟩
+    by_cases h944 : id = 944
+    · subst h944
+      rcases args with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> try (simp [kdecInvStepOpFE] at hStep; done)
+      simp only [kdecInvStepOpFE, hGet] at hStep
+      cases hA : fe.toList.getD a (.u64 0#64) <;> rw [hA] at hStep <;> (try cases hStep)
+      cases hB : fe.toList.getD b (.u64 0#64) <;> rw [hB] at hStep <;> cases hStep
+      exact ⟨im, KdecChunkEnv.wf_push hWf _, ⟨hHdr, hSp, hAc⟩, by rw [KdecChunkEnv.toList_push]; simp only [kdecInvStepOp]; rw [hA, hB]⟩
+    by_cases h819 : id = 819
+    · subst h819
+      rcases args with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> try (simp [kdecInvStepOpFE] at hStep; done)
+      simp only [kdecInvStepOpFE, hGet] at hStep
+      cases hA : fe.toList.getD a (.u64 0#64) <;> rw [hA] at hStep <;> (try cases hStep)
+      cases hB : fe.toList.getD b (.u64 0#64) <;> rw [hB] at hStep <;> cases hStep
+      exact ⟨im, KdecChunkEnv.wf_push hWf _, ⟨hHdr, hSp, hAc⟩, by rw [KdecChunkEnv.toList_push]; simp only [kdecInvStepOp]; rw [hA, hB]⟩
+    by_cases h822 : id = 822
+    · subst h822
+      rcases args with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> try (simp [kdecInvStepOpFE] at hStep; done)
+      simp only [kdecInvStepOpFE, hGet] at hStep
+      cases hA : fe.toList.getD a (.u64 0#64) <;> rw [hA] at hStep <;> (try cases hStep)
+      cases hB : fe.toList.getD b (.u64 0#64) <;> rw [hB] at hStep <;> cases hStep
+      exact ⟨im, KdecChunkEnv.wf_push hWf _, ⟨hHdr, hSp, hAc⟩, by rw [KdecChunkEnv.toList_push]; simp only [kdecInvStepOp]; rw [hA, hB]⟩
+    by_cases h818 : id = 818
+    · subst h818
+      rcases args with _ | ⟨acc, _ | ⟨a, _ | ⟨b, _ | _⟩⟩⟩ <;> try (simp [kdecInvStepOpFE] at hStep; done)
+      simp only [kdecInvStepOpFE, hGet] at hStep
+      cases hAcc : fe.toList.getD acc (.u64 0#64) <;> rw [hAcc] at hStep <;> (try cases hStep)
+      cases hA : fe.toList.getD a (.u64 0#64) <;> rw [hA] at hStep <;> (try cases hStep)
+      cases hB : fe.toList.getD b (.u64 0#64) <;> rw [hB] at hStep <;> cases hStep
+      exact ⟨im, KdecChunkEnv.wf_push hWf _, ⟨hHdr, hSp, hAc⟩, by rw [KdecChunkEnv.toList_push]; simp only [kdecInvStepOp]; rw [hAcc, hA, hB]⟩
+    by_cases h835 : id = 835
+    · subst h835
+      rcases args with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> try (simp [kdecInvStepOpFE] at hStep; done)
+      simp only [kdecInvStepOpFE, hGet] at hStep
+      cases hA : fe.toList.getD a (.u64 0#64) <;> rw [hA] at hStep <;> (try cases hStep)
+      cases hB : fe.toList.getD b (.u64 0#64) <;> rw [hB] at hStep <;> (try cases hStep)
+      dsimp only at hStep
+      split at hStep <;> [skip; cases hStep]; rename_i hEq; injection hStep with hP; injection hP with h1' h2'; subst h1'; subst h2'
+      exact ⟨im, KdecChunkEnv.wf_push hWf _, ⟨hHdr, hSp, hAc⟩, by rw [KdecChunkEnv.toList_push]; simp only [kdecInvStepOp]; rw [hA, hB]; simp only [hEq, ↓reduceIte]⟩
+    by_cases h25568 : id = 25568
+    · subst h25568
+      rcases args with _ | ⟨a, _ | _⟩ <;> try (simp [kdecInvStepOpFE] at hStep; done)
+      simp only [kdecInvStepOpFE, hGet] at hStep
+      cases hA : fe.toList.getD a (.u64 0#64) <;> rw [hA] at hStep <;> cases hStep
+      exact ⟨im, KdecChunkEnv.wf_push hWf _, ⟨hHdr, hSp, hAc⟩, by rw [KdecChunkEnv.toList_push]; simp only [kdecInvStepOp]; rw [hA]⟩
+    by_cases h25248 : id = 25248
+    · subst h25248
+      rcases args with _ | ⟨a, _ | _⟩ <;> try (simp [kdecInvStepOpFE] at hStep; done)
+      simp only [kdecInvStepOpFE, hGet] at hStep
+      cases hA : fe.toList.getD a (.u64 0#64) <;> rw [hA] at hStep <;> cases hStep
+      exact ⟨im, KdecChunkEnv.wf_push hWf _, ⟨hHdr, hSp, hAc⟩, by rw [KdecChunkEnv.toList_push]; simp only [kdecInvStepOp]; rw [hA]⟩
+    simp only [kdecInvStepOpFE] at hStep
+    split at hStep <;> simp_all
+  | _ => simp [kdecInvStepOpFE] at hStep
+
+private theorem kdecInvStepOpsFE_sound {ops : List Op} {fe fe' : KdecChunkEnv KdecInvVal}
+    {imFE imFE' : KdecInvMemFE} {im : KdecInvMem}
+    (hWf : fe.top.length = fe.topLen) (hM : imFE.MatchesMem im)
+    (hStep : kdecInvStepOpsFE ops fe imFE = some (fe', imFE')) :
+    ∃ im', fe'.top.length = fe'.topLen ∧ imFE'.MatchesMem im' ∧
+      kdecInvStepOps ops fe.toList im = some (fe'.toList, im') := by
+  induction ops generalizing fe imFE im with
+  | nil => cases hStep; exact ⟨im, hWf, hM, rfl⟩
+  | cons op rest ih =>
+    simp only [kdecInvStepOpsFE] at hStep
+    cases h1 : kdecInvStepOpFE op fe imFE with
+    | none => rw [h1] at hStep; cases hStep
+    | some p =>
+      rcases p with ⟨fe1, imFE1⟩; rw [h1] at hStep
+      obtain ⟨im1, hWf1, hM1, hOp1⟩ := kdecInvStepOpFE_sound hWf hM h1
+      obtain ⟨im', hWf', hM', hRest⟩ := ih hWf1 hM1 hStep
+      exact ⟨im', hWf', hM', by simp only [kdecInvStepOps, hOp1, hRest]⟩
+
+private theorem kdecInvRunChainFE_sound {n : Nat} {b bEnd : BlockId}
+    {sargs sargsEnd : List KdecInvVal} {imFE imFEEnd : KdecInvMemFE} {im : KdecInvMem}
+    (hM : imFE.MatchesMem im)
+    (hRun : kdecInvRunChainFE n b sargs imFE = some (bEnd, sargsEnd, imFEEnd)) :
+    ∃ imEnd, imFEEnd.MatchesMem imEnd ∧
+      kdecInvRunChain n b sargs im = some (bEnd, sargsEnd, imEnd) := by
+  induction n generalizing b sargs imFE im with
+  | zero => cases hRun; exact ⟨im, hM, rfl⟩
+  | succ k ih =>
+    simp only [kdecInvRunChainFE] at hRun
+    cases hBlk : kdecBlkTree.get? b with
+    | none => rw [hBlk] at hRun; cases hRun
+    | some blk =>
+      rw [hBlk] at hRun; dsimp only at hRun
+      cases hTerm : blk.term with
+      | br nb argVars =>
+        rw [hTerm] at hRun; dsimp only at hRun
+        cases hSt : kdecInvStepOpsFE blk.ops (KdecChunkEnv.empty.pushList sargs) imFE with
+        | none => rw [hSt] at hRun; cases hRun
+        | some p =>
+          rcases p with ⟨fe1, imFE1⟩; rw [hSt] at hRun; dsimp only at hRun
+          have hWf0 : (KdecChunkEnv.empty.pushList sargs).top.length = (KdecChunkEnv.empty.pushList sargs).topLen :=
+            KdecChunkEnv.wf_pushList rfl sargs
+          have hTo0 : (KdecChunkEnv.empty.pushList sargs).toList = sargs.reverse := by
+            rw [KdecChunkEnv.toList_pushList]; exact List.append_nil _
+          obtain ⟨im1, hWf1, hM1, hOps1⟩ := kdecInvStepOpsFE_sound hWf0 hM hSt
+          rw [hTo0] at hOps1
+          have hArgsEq : (argVars.map fun v => fe1.getD v (.u64 0#64)) = (argVars.map fun v => fe1.toList.getD v (.u64 0#64)) :=
+            List.map_congr_left fun v _ => KdecChunkEnv.getD_eq hWf1 v _
+          rw [hArgsEq] at hRun
+          obtain ⟨imEnd, hMEnd, hRest⟩ := ih hM1 hRun
+          refine ⟨imEnd, hMEnd, ?_⟩
+          simp only [kdecInvRunChain, kdecBlk_eq_tree, hBlk, hTerm, hOps1, hRest]
+      | _ => rw [hTerm] at hRun; cases hRun
+
+private def kdecInvInitMemFE : KdecInvMemFE :=
+  let none8 : KdecArr8 (Option KdecInvExpr) := ⟨none, none, none, none, none, none, none, none⟩
+  { hdr144 := none,
+    spill := ⟨none8, none8⟩,
+    acc := {
+      c0 := ⟨some (.st 0 0), some (.st 0 1), some (.st 0 2), some (.st 0 3),
+             some (.st 0 4), some (.st 0 5), some (.st 0 6), some (.st 0 7)⟩,
+      c1 := ⟨some (.st 0 8), some (.st 0 9), some (.st 0 10), some (.st 0 11),
+             some (.st 0 12), some (.st 0 13), some (.st 0 14), some (.st 0 15)⟩,
+      c2 := ⟨some (.st 0 16), some (.st 0 17), some (.st 0 18), some (.st 0 19),
+             some (.st 0 20), some (.st 0 21), some (.st 0 22), some (.st 0 23)⟩,
+      c3 := ⟨some (.st 0 24), some (.st 0 25), some (.st 0 26), some (.st 0 27),
+             some (.st 0 28), some (.st 0 29), some (.st 0 30), some (.st 0 31)⟩ } }
+
+private theorem kdecInvInitMemFE_match : kdecInvInitMemFE.MatchesMem kdecInvInitMem := by
+  refine ⟨rfl, fun k hk => ?_, fun k hk => ?_⟩
+  · match k with
+    | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 => rfl
+    | _ + 13 => omega
+  · match k with
+    | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15
+    | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 => rfl
+    | _ + 32 => omega
+
 private def kdecInv49to73Check : Option (List KdecInvVal × KdecInvMem) :=
   kdecInv49to73CheckCore
     (kdecInvRunChain 24 49 kdecInvB49Args kdecInvInitMem)
     (fun sargs73 im73 => kdecInvStepOps ((kdecBlk 73).ops.take 35) sargs73.reverse im73)
 
-private theorem kdec_inv49to73_ok : kdecInv49to73Check.isSome = true := by decide +kernel
+private def kdecInv49to73CheckFE : Bool :=
+  match kdecInvRunChainFE 24 49 kdecInvB49Args kdecInvInitMemFE with
+  | some (73, sargs73, im73) =>
+      match kdecInvStepOpsFE ((kdecBlk 73).ops.take 35) (KdecChunkEnv.empty.pushList sargs73) im73 with
+      | some (fe73, imPre) =>
+          imPre.hdr144 == some .ro2150 &&
+          ((List.range 32).all fun i => imPre.acc.get i none == some (.st 6 i)) &&
+          ([52, 51, 50].map fun v => fe73.getD v (.u64 0#64)) == [.abOff 14560, .abOff 28496, .u64 512#64] &&
+          imPre.spill.get 6 none == some (.dup16 20159#16) &&
+          imPre.spill.get 11 none == some (.dup16 3329#16) &&
+          ([49, 48, 47, 46, 45, 41].map fun v => fe73.getD v (.u64 0#64)) ==
+            [.abOff 14560, .abOff 28760, .ctPtr, .abOff 28496, .abOff 34864, .sk384]
+      | none => false
+  | _ => false
+
+private theorem kdecInv49to73Check_of_FE (h : kdecInv49to73CheckFE = true) :
+    kdecInv49to73Check.isSome = true := by
+  unfold kdecInv49to73CheckFE at h
+  cases h1 : kdecInvRunChainFE 24 49 kdecInvB49Args kdecInvInitMemFE with
+  | none => rw [h1] at h; cases h
+  | some t =>
+    rcases t with ⟨bEnd, sargs73, imFE73⟩; rw [h1] at h
+    split at h
+    · rename_i sargs73' imFE73' hEq
+      simp only [Option.some.injEq, Prod.mk.injEq] at hEq; rcases hEq with ⟨rfl, rfl, rfl⟩
+      cases h2 : kdecInvStepOpsFE ((kdecBlk 73).ops.take 35) (KdecChunkEnv.empty.pushList sargs73) imFE73 with
+      | none => rw [h2] at h; cases h
+      | some p =>
+        rcases p with ⟨fe73, imFEPre⟩; rw [h2] at h; dsimp only at h
+        obtain ⟨im73, hM73, hRun⟩ := kdecInvRunChainFE_sound kdecInvInitMemFE_match h1
+        have hWf0 : (KdecChunkEnv.empty.pushList sargs73).top.length = (KdecChunkEnv.empty.pushList sargs73).topLen :=
+          KdecChunkEnv.wf_pushList rfl sargs73
+        have hTo0 : (KdecChunkEnv.empty.pushList sargs73).toList = sargs73.reverse := by
+          rw [KdecChunkEnv.toList_pushList]; exact List.append_nil _
+        obtain ⟨imPre, hWf73, ⟨hHdr, hSp, hAc⟩, hOps73⟩ := kdecInvStepOpsFE_sound hWf0 hM73 h2
+        rw [hTo0] at hOps73
+        have hGet73 : ∀ vs : List VarId, (vs.map fun v => fe73.getD v (.u64 0#64)) = (vs.map fun v => fe73.toList.getD v (.u64 0#64)) :=
+          fun vs => List.map_congr_left fun v _ => KdecChunkEnv.getD_eq hWf73 v _
+        unfold kdecInv49to73Check kdecInv49to73CheckCore
+        rw [hRun]; simp only [bind, Option.bind]; rw [hOps73]; simp only
+        have hCondEq :
+            (imPre.hdr144 == some .ro2150 &&
+             ((List.range 32).all fun i => lookupNat imPre.acc i == some (.st 6 i)) &&
+             ([52, 51, 50].map fun v => fe73.toList.getD v (.u64 0#64)) == [.abOff 14560, .abOff 28496, .u64 512#64] &&
+             lookupNat imPre.spill 6 == some (.dup16 20159#16) &&
+             lookupNat imPre.spill 11 == some (.dup16 3329#16) &&
+             ([49, 48, 47, 46, 45, 41].map fun v => fe73.toList.getD v (.u64 0#64)) ==
+               [.abOff 14560, .abOff 28760, .ctPtr, .abOff 28496, .abOff 34864, .sk384]) = true := by
+          rw [← hHdr, ← hSp 6 (by omega), ← hSp 11 (by omega), ← hGet73 [52, 51, 50], ← hGet73 [49, 48, 47, 46, 45, 41]]
+          have hAccEq : ((List.range 32).all fun i => lookupNat imPre.acc i == some (.st 6 i)) =
+              ((List.range 32).all fun i => imFEPre.acc.get i none == some (.st 6 i)) := by
+            apply Bool.eq_iff_iff.mpr
+            simp only [List.all_eq_true]
+            exact ⟨fun hf i hi => by rw [hAc i (List.mem_range.mp hi)]; exact hf i hi,
+                   fun hf i hi => by rw [← hAc i (List.mem_range.mp hi)]; exact hf i hi⟩
+          rw [hAccEq]; exact h
+        rw [hCondEq]; rfl
+    · cases h
+
+set_option maxRecDepth 2048 in
+private theorem kdec_inv49to73_ok : kdecInv49to73Check.isSome = true := kdecInv49to73Check_of_FE rfl
 
 set_option maxRecDepth 1024 in
 /-- Straight-line InvNTT stages 3..8 (`b49..b73`) plus `b73` `memcpy(scr0, accBuf, 512)`
@@ -6444,7 +7852,7 @@ private theorem kdec_step_b49_to_b74
           .v128 (Arm64.word128OfBytesLE cst16_off2150Atom.bytes 0) ] [] := by
   intro s1 s2
   set ro2150 := Arm64.word128OfBytesLE cst16_off2150Atom.bytes 0
-  have hBlk73 : kdecFn.blocks[73]? = some (kdecBlk 73) := rfl
+  have hBlk73 : kdecFn.blocks[73]? = some (kdecBlk 73) := kdecBlk_lookup
   obtain ⟨sargs73, im73, senv73, imPre, hRun, hPre, hHdr144, hAccAll, hCallArgs, hSp6, hSp11, hKeep⟩ :=
     kdecInv49to73CheckCore_elim kdec_inv49to73_ok
   -- Build initial InvMem match on [hdr144, spill, acc]
@@ -6557,8 +7965,10 @@ private theorem kdec_step_b49_to_b74
   rw [hG 49, hG 48, hG 47, hG 46, hG 45, hG 41, hK49, hK48, hK47, hK46, hK45, hK41]
   dsimp only [KdecInvVal.eval]
   rw [show ab 0 + BitVec.ofInt 64 24576 + 1872#64 = ab 0 + 26448#64 by bv_solve,
-    show (5316993114016037027336470557871834112#128 : BitVec 128) = HookDischarge.CryptoMlKem.Poly.Lane16.dup8x16 1024#16 by decide,
-    show (323002139300386343124531078118684750591#128 : BitVec 128) = HookDischarge.CryptoMlKem.Poly.Lane16.dup8x16 62207#16 by decide]
+    show (5316993114016037027336470557871834112#128 : BitVec 128) = HookDischarge.CryptoMlKem.Poly.Lane16.dup8x16 1024#16 from
+      (kdec_dup8x16_eq 1024#16 _ rfl rfl rfl rfl rfl rfl rfl rfl).symm,
+    show (323002139300386343124531078118684750591#128 : BitVec 128) = HookDischarge.CryptoMlKem.Poly.Lane16.dup8x16 62207#16 from
+      (kdec_dup8x16_eq 62207#16 _ rfl rfl rfl rfl rfl rfl rfl rfl).symm]
   exact kdec_use (hCont bsSpill hLS)
 
 /-! ### Section 9: Stage 3d (`b74..b76 → b77`, `v - su` + Compress-1/Serialize-1) & Top-Level Theorem -/
@@ -6597,7 +8007,7 @@ private theorem kdec_step_b74
   refine kdec_poly16_inplace_loop (sIn := invW) (sOut := diff16)
     (G := ptsTo (ab 0 + 26448#64) .full (Ntt1024FwdBase.poly32Bytes (PV vPoly)) ∗ F) (mkArgs := mkArgs) ?_ hCont
   intro c hc F' hNext hExit
-  have hBlk : kdecFn.blocks[74]? = some (kdecBlk 74) := rfl
+  have hBlk : kdecFn.blocks[74]? = some (kdecBlk 74) := kdecBlk_lookup
   refine arm64WpPromotedBlock_kdec_enter hBlk ?_
   rw [show (kdecBlk 74).term = .condBr 0 74 [36, 58, 57, 56, 55, 54, 53, 52, 51, 50, 49, 48, 47, 46] 75 [55, 54, 53, 52, 51] from rfl]
   have hVLen : (Ntt1024FwdBase.poly32Bytes (PV vPoly)).length = 512 := Ntt1024FwdBase.poly32Bytes_length _
@@ -6691,7 +8101,7 @@ private theorem kdec_step_b75
         [ .int .w64 (ab 0 + 28760#64), .int .w64 ctPtr,
           .int .w64 (ab 0 + 28496#64), .int .w64 (ab 0 + 34864#64),
           .int .w64 (skPtr + 384#64) ] [] := by
-  have hBlk : kdecFn.blocks[75]? = some (kdecBlk 75) := rfl
+  have hBlk : kdecFn.blocks[75]? = some (kdecBlk 75) := kdecBlk_lookup
   refine arm64WpPromotedBlock_kdec_enter hBlk ?_
   have hSplit : (kdecBlk 75).ops =
       (kdecBlk 75).ops.take 14 ++
@@ -6843,7 +8253,7 @@ private theorem kdec_step_b76
       intro _ hLe
       have hc : 16 - (r + 1) < 16 := by omega
       set c := 16 - (r + 1)
-      have hBlk : kdecFn.blocks[76]? = some (kdecBlk 76) := rfl
+      have hBlk : kdecFn.blocks[76]? = some (kdecBlk 76) := kdecBlk_lookup
       refine arm64WpPromotedBlock_kdec_enter hBlk ?_
       have hTerm : (kdecBlk 76).term =
           .condBr 0 76 [40, 38, 59, 58, 57, 56, 55, 54, 53, 52, 51, 50]
@@ -7146,7 +8556,7 @@ private theorem kdec_cpaDec_msg_eq
       HookDischarge.CryptoMlKem.Poly.NttMul.PolyRepresents (uP i) (polyNtt (decodeAndDecompress 11 ((ctBs.drop (352 * i.val)).take 352))) := fun i => by
     have hD := HookDischarge.CryptoMlKem.Poly.Compress.decodeAndDecompress_poly16_spec (d := 11) ((ctBs.drop (352 * i.val)).take 352) (by omega)
       (fun j hj => HookDischarge.CryptoMlKem.Poly.Serialize.Decode1.byteDecodeRaw_lt_two_pow 11 (by omega) _ j hj)
-    have hN := HookDischarge.CryptoMlKem.Poly.Ntt.neonPolyNtt16_spec hD.1 hD.2 (by simp [decodeAndDecompress, byteDecodeRaw])
+    have hN := HookDischarge.CryptoMlKem.Poly.Ntt.neonPolyNtt16_spec hD.1 hD.2 (Decaps768DecodePure.decodeAndDecompress_size 11 _)
     exact ⟨⟨hN.2.1.1, fun j hj => by have hB : -1664 ≤ ((uP i).getD j 0#16).toInt ∧ ((uP i).getD j 0#16).toInt ≤ 1664 := hN.2.1.2 j hj; omega⟩, hN.2.2⟩
   have hV := HookDischarge.CryptoMlKem.Poly.Compress.decodeAndDecompress_poly16_spec (d := 5) ((ctBs.drop 1408).take 160) (by omega)
     (fun j hj => HookDischarge.CryptoMlKem.Poly.Serialize.Decode1.byteDecodeRaw_lt_two_pow 5 (by omega) _ j hj)
@@ -7191,7 +8601,7 @@ private theorem kdec_cpaDec_msg_eq
     have hSlLen : 384 ≤ ((skBs.drop (384 * i.val)).take 384).length := by simp [hSkLen]; omega
     have hPair : ∀ c (hc : c < 16), Ntt1024Deser12Base.deser12RawPairAt ((skBs.drop (384 * i.val)).take 384) c =
         (PV (sP i) ⟨2 * c, by omega⟩, PV (sP i) ⟨2 * c + 1, by omega⟩) := fun c hc => by
-      have hSzS : (byteDecodeRaw 12 ((skBs.drop (384 * i.val)).take 384)).size = 256 := by simp [byteDecodeRaw]
+      have hSzS : (byteDecodeRaw 12 ((skBs.drop (384 * i.val)).take 384)).size = 256 := Decaps768DecodePure.byteDecodeRaw_size 12 _
       refine Prod.ext (HookDischarge.CryptoMlKem.Poly.Lane16.ext_lane16 fun j => ?_) (HookDischarge.CryptoMlKem.Poly.Lane16.ext_lane16 fun j => ?_)
       · rw [Ntt1024Deser12Base.lane16_deser12RawPairAt_fst _ c hc hSlLen j, HookDischarge.CryptoMlKem.Poly.Lane16.lane16_polyVec128, show 8 * (2 * c) + j.val = 16 * c + j.val by omega]
         simp only [sP, Array.getD_eq_getD_getElem?, Array.getElem?_map, Array.getElem?_eq_getElem (by rw [hSzS]; omega : 16 * c + j.val < (byteDecodeRaw 12 ((skBs.drop (384 * i.val)).take 384)).size), Option.map_some, Option.getD_some]

@@ -36,6 +36,7 @@ import LibsignalBinary.Proofs.Cli.RatchetEncrypt2
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt3
 import GeneratedLean.CliAtoms
 import GeneratedLean.VDec.CliV5RatchetDecryptDecompShards.Meta
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `libsignal_cli_ratchet::decrypt_signal` V5 Epilogues, `Vec<SPE>` Drop, & Error Paths (`Cli.RatchetDecrypt3a`)
@@ -56,6 +57,7 @@ public section
 namespace LibsignalBinary.Proofs.Cli.RatchetDecrypt3a
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open AtomSep (AbiCallOk Dfrac SepProp SepPersistent Entails emp emp_sepConj sepConj_emp
   sepConj_comm sepConj_assoc sepConj_mono sepConj_mono_left sepConj_mono_right
@@ -840,7 +842,7 @@ theorem dec_drop_pt_and_record_err_b362_v5 {F : ShaCompress} {K : MlKem} {abortE
   · subst hc0
     refine rd_ipm_ite_true (by decide) ?_
     ipm exit; refine Entails.trans (sepConj_elim_right _ _) ?_
-    simp only [↓reduceIte, sepConj_emp]
+    simp only [↓reduceIte]
     refine Entails.trans ?_ rd_bupd_elim
     refine Entails.trans ?_ (bupd_mono (dec_drop_record_err_b364_v5 E
       (smPtr := smPtr) (remotePtr := remotePtr) (localPtr := localPtr) (sessPtr := sessPtr) (idPtr := idPtr) (curr := curr)
@@ -1304,7 +1306,7 @@ theorem dec_vec_spe_drop_b309_v5 {F : ShaCompress} {K : MlKem} {abortEnv abortPr
   cases hasErr with
   | false =>
     dsimp only [DecSpeVecOwn]
-    ipm enter as [hctxP, [hcap, hbuf, hlen], hhp, hfr]
+    ipm enter as [pers hctxP, [hcap, hbuf, hlen], hhp, hfr]
     v5_ipm_do prog_steps_block
     v5_ipm_do prog_steps_block
     ipm exit
@@ -1316,7 +1318,7 @@ theorem dec_vec_spe_drop_b309_v5 {F : ShaCompress} {K : MlKem} {abortEnv abortPr
           (Entails.trans (by sep_perm) (sepConj_mono_left _ (AtomSep.pers_elim _))))))
   | true =>
     dsimp only [DecSpeVecOwn]
-    ipm enter as [hctxP, ⟨pure cap, pure bufPtr, pure hvp, hcap, hbuf, hlen, hspe, htailU, hblk⟩, hhp, hfr]
+    ipm enter as [pers hctxP, ⟨pure cap, pure bufPtr, pure hvp, hcap, hbuf, hlen, hspe, htailU, hblk⟩, hhp, hfr]
     rcases hvp with ⟨h1, h63, h48_63, hbufNe, hbufAl, hbufBnd⟩
     -- Step `b309` (`len = 1 ≠ 0` -> `b310`) and `b310` (`-> b314`)
     v5_ipm_do prog_steps_block
@@ -1336,7 +1338,7 @@ theorem dec_vec_spe_drop_b309_v5 {F : ShaCompress} {K : MlKem} {abortEnv abortPr
           ptsToUninit bufPtr (48 * cap) := by
         have h := (ptsToUninit_add (addr := bufPtr) (m := 48) (n := 48 * cap - 48) (by omega)).symm
         rwa [show 48 + (48 * cap - 48) = 48 * cap by omega] at h
-      ipm enter as [hctx1, hP48, huTail, hblk', hcap', hbuf', hlen', hhp1, hfr']
+      ipm enter as [pers hctx1, hP48, huTail, hblk', hcap', hbuf', hlen', hhp1, hfr']
       -- `b313`: `1 - 1 = 0` -> `b324`
       v5_ipm_do prog_steps_block
       -- Now at `b324`, which HAS `ElimBupd`: convert `P48` -> `ptsToUninit bufPtr 48`!
@@ -1348,7 +1350,7 @@ theorem dec_vec_spe_drop_b309_v5 {F : ShaCompress} {K : MlKem} {abortEnv abortPr
           ptsToU64 (ab 0 + 1536#64) .full bufPtr ∗ ptsToU64 (ab 0 + 1544#64) .full 1#64 ∗
           m.Heap pa1 sa1 ∗ Frame))
         (Entails.trans (sepConj_mono_left _ hforgP48) (Entails.trans (bupd_frame_r _ _) (bupd_mono ?_)))
-      ipm enter as [hu48, hctx1, huTail, hblk', hcap', hbuf', hlen', hhp1, hfr']
+      ipm enter as [hu48, pers hctx1, huTail, hblk', hcap', hbuf', hlen', hhp1, hfr']
       ipm have hbufU consuming [hu48, huTail] by Entails.of_eq hbufFull
       -- `b324`: `cap ≠ 0` -> `b325`
       v5_ipm_do prog_steps_block
@@ -1443,7 +1445,7 @@ theorem dec_vec_spe_drop_b309_v5 {F : ShaCompress} {K : MlKem} {abortEnv abortPr
         RustVecU8Own m.Block (bufPtr + 8#64) .full strBytes ∗
         ptsTo (bufPtr + 32#64) .full tail16) ?_
       dsimp only [RustVecU8Own]
-      ipm enter as [hctxP, hcap, hbuf, hlen, htailU, hblk, hhp, hfr, hw0', ⟨pure sCap, pure sBuf, pure hsp, hsCap, hsBuf, hsLen, hsData⟩, ht16]
+      ipm enter as [pers hctxP, hcap, hbuf, hlen, htailU, hblk, hhp, hfr, hw0', ⟨pure sCap, pure sBuf, pure hsp, hsCap, hsBuf, hsLen, hsData⟩, ht16]
       rcases hsp with ⟨_, hsLe, hs63, hsBufNe, hsBufBnd⟩
       ipm have hsCap' consuming [hsCap] by Entails.of_eq (by rw [hcur8] : ptsToU64 (bufPtr + 8#64) .full _ = ptsToU64 ((bufPtr + 16#64) + 18446744073709551608#64) .full _)
       ipm have hsBuf' consuming [hsBuf] by Entails.of_eq (by rw [show bufPtr + 8#64 + 8#64 = bufPtr + 16#64 by bv_omega] : ptsToU64 (bufPtr + 8#64 + 8#64) .full sBuf = ptsToU64 (bufPtr + 16#64) .full sBuf)
@@ -1462,10 +1464,10 @@ theorem dec_vec_spe_drop_b309_v5 {F : ShaCompress} {K : MlKem} {abortEnv abortPr
       · subst hs0; refine rd_ipm_ite_true (by decide) ?_
         ipm exit
         refine Entails.trans ?_ (hb313 _ pa sa (Nat.le_refl _) (Nat.le_refl _) hforg48)
-        simp only [↓reduceIte, emp_sepConj]
+        simp only [↓reduceIte]
         refine Entails.trans (by sep_perm) (sepConj_mono_left _ (AtomSep.pers_elim _))
       · refine rd_ipm_ite_false (fun hz => hs0 ((ofNat64_eq_zero_iff (by omega)).mp (beq_iff_eq.mp hz))) ?_
-        ipm have hsData consuming [H4] by Entails.of_eq (by simp only [hs0, ↓reduceIte] : (if sCap = 0 then emp else ptsTo sBuf .full strBytes ∗ (if True then ptsToUninit (sBuf + BitVec.ofNat 64 strBytes.length) (sCap - strBytes.length) ∗ m.Block sBuf sCap else emp)) = (ptsTo sBuf .full strBytes ∗ ptsToUninit (sBuf + BitVec.ofNat 64 strBytes.length) (sCap - strBytes.length) ∗ m.Block sBuf sCap))
+        ipm have hsData consuming [H14] by Entails.of_eq (by simp only [hs0, ↓reduceIte] : (if sCap = 0 then emp else ptsTo sBuf .full strBytes ∗ (if True then ptsToUninit (sBuf + BitVec.ofNat 64 strBytes.length) (sCap - strBytes.length) ∗ m.Block sBuf sCap else emp)) = (ptsTo sBuf .full strBytes ∗ ptsToUninit (sBuf + BitVec.ofNat 64 strBytes.length) (sCap - strBytes.length) ∗ m.Block sBuf sCap))
         ipm have [hsBytes, hsTail, hsBlk] consuming [hsData] by Entails.rfl
         v5_ipm_do prog_steps_block
         ipm exit
@@ -1487,7 +1489,7 @@ theorem dec_vec_spe_drop_b309_v5 {F : ShaCompress} {K : MlKem} {abortEnv abortPr
               ptsToU64 (bufPtr + 8#64 + 16#64) .full (BitVec.ofNat 64 strBytes.length) ∗
               m.Block sBuf sCap ∗ ptsTo (bufPtr + 32#64) .full tail16))
           (Entails.trans (sepConj_mono_left _ hmergeS) (Entails.trans (bupd_frame_r _ _) (bupd_mono ?_)))
-        ipm enter as [hsU, hctxP, hcap, hbuf, hlen, htailU, hblk, hhp, hfr, hw0', hsCap', hsBuf', hsLen, hsBlk, ht16]
+        ipm enter as [hsU, pers hctxP, hcap, hbuf, hlen, htailU, hblk, hhp, hfr, hw0', hsCap', hsBuf', hsLen, hsBlk, ht16]
         v5_ipm_do prog_steps_block
         v5_ipm_do prog_enter
         rd_exec 1, 4, 3, 0, (dealloc_no_refund_in_hrm_ctx m sBuf sCap pa sa E.hpl E.hs.runtimeCtx E.hm),
@@ -1521,7 +1523,7 @@ theorem dec_vec_spe_drop_b309_v5 {F : ShaCompress} {K : MlKem} {abortEnv abortPr
           m.Heap pa sa ∗ Frame ∗
           ptsToU64 ((bufPtr + 16#64) + 18446744073709551600#64) .full vecNoneNicheWord ∗
           ptsTo (bufPtr + 8#64) .full tail) ?_
-        ipm enter as [hctxP, hcap, hbuf, hlen, htailU, hblk, hhp, hfr, hw0', htlPts]
+        ipm enter as [pers hctxP, hcap, hbuf, hlen, htailU, hblk, hhp, hfr, hw0', htlPts]
         v5_ipm_do prog_steps_block
         rd_br_true decide
         ipm exit
@@ -1571,7 +1573,7 @@ theorem dec_vec_spe_drop_b309_v5 {F : ShaCompress} {K : MlKem} {abortEnv abortPr
             ptsToU64 (bufPtr + 16#64) .full (BitVec.ofNat 64 nameBytes.length) ∗
             (if (0 : Nat) = 0 then emp else ptsTo nBuf .full nameBytes ∗
               (if True then ptsToUninit (nBuf + BitVec.ofNat 64 nameBytes.length) (0 - nameBytes.length) ∗ m.Block nBuf 0 else emp))) ?_
-          ipm enter as [hctxP, hcap, hbuf, hlen, htailU, hblk, hhp, hfr, htlPts, hnCap', hnBuf', hnLen, hnData]
+          ipm enter as [pers hctxP, hcap, hbuf, hlen, htailU, hblk, hhp, hfr, htlPts, hnCap', hnBuf', hnLen, hnData]
           v5_ipm_do prog_steps_block
           rd_br_true decide
           ipm exit
@@ -1596,7 +1598,7 @@ theorem dec_vec_spe_drop_b309_v5 {F : ShaCompress} {K : MlKem} {abortEnv abortPr
             ptsToU64 (bufPtr + 16#64) .full (BitVec.ofNat 64 nameBytes.length) ∗
             (if nCap = 0 then emp else ptsTo nBuf .full nameBytes ∗
               (if True then ptsToUninit (nBuf + BitVec.ofNat 64 nameBytes.length) (nCap - nameBytes.length) ∗ m.Block nBuf nCap else emp))) ?_
-          ipm enter as [hctxP, hcap, hbuf, hlen, htailU, hblk, hhp, hfr, htlPts, hnCap', hnBuf', hnLen, hnData]
+          ipm enter as [pers hctxP, hcap, hbuf, hlen, htailU, hblk, hhp, hfr, htlPts, hnCap', hnBuf', hnLen, hnData]
           v5_ipm_do prog_steps_block
           rd_br_false (dsimp only [ProofLib.V4.evalOvfPred, ProofLib.V4.W.bits]; simp only [BitVec.uaddOverflow] at hovf; rw [hovf]; simp)
           ipm have hnData consuming [hnData] by Entails.of_eq (by simp only [hn0, ↓reduceIte] : (if nCap = 0 then emp else ptsTo nBuf .full nameBytes ∗ (if True then ptsToUninit (nBuf + BitVec.ofNat 64 nameBytes.length) (nCap - nameBytes.length) ∗ m.Block nBuf nCap else emp)) = (ptsTo nBuf .full nameBytes ∗ ptsToUninit (nBuf + BitVec.ofNat 64 nameBytes.length) (nCap - nameBytes.length) ∗ m.Block nBuf nCap))
@@ -1620,7 +1622,7 @@ theorem dec_vec_spe_drop_b309_v5 {F : ShaCompress} {K : MlKem} {abortEnv abortPr
                 ptsToU64 (bufPtr + 16#64) .full (BitVec.ofNat 64 nameBytes.length) ∗
                 m.Block nBuf nCap))
             (Entails.trans (sepConj_mono_left _ hmergeN) (Entails.trans (bupd_frame_r _ _) (bupd_mono ?_)))
-          ipm enter as [hnU, hctxP, hcap, hbuf, hlen, htailU, hblk, hhp, hfr, htlPts, hnCap', hnBuf', hnLen, hnBlk]
+          ipm enter as [hnU, pers hctxP, hcap, hbuf, hlen, htailU, hblk, hhp, hfr, htlPts, hnCap', hnBuf', hnLen, hnBlk]
           v5_ipm_do prog_steps_block
           v5_ipm_do prog_enter
           rd_exec 1, 4, 3, 0, (dealloc_no_refund_in_hrm_ctx m nBuf nCap pa sa E.hpl E.hs.runtimeCtx E.hm),
@@ -1875,15 +1877,12 @@ theorem dec_fail_from_b60_v5 {F : ShaCompress} {K : MlKem} {abortEnv abortPre : 
     ipm have [haU16, haU1] consuming [haU] by Entails.of_eq ha_sp
     ipm have [hc0, hc1, hc2, hc3, hc4, hc5, hc6] consuming [hclo] by
       Entails.of_eq (show DecClosureEnv (ab 0) smPtr remotePtr = _ from rfl)
-    have hH : ((ctx ∗ ptsToU64 (rdSymAddr pl 9) .discarded 0#64) ∗
-        ptsToU64 ((rdSymAddr pl 9 &&& 18446744073709547520#64) + (rdSymAddr pl 9 &&& 4095#64)) .discarded 0#64) ⊢ ctx :=
-      Entails.trans (sepConj_elim_left _ _) (sepConj_elim_left _ _)
-    ipm have [H, h43P] consuming [H] by ctx_extract (Entails.trans hH h43)
-    ipm have [H, hb0P] consuming [H] by ctx_extract (Entails.trans hH hb0)
+    ipm have [hctxP, h43P] consuming [hctxP] by ctx_extract h43
+    ipm have [hctxP, hb0P] consuming [hctxP] by ctx_extract hb0
     v5_ipm_do prog_steps_block
     ipm have hclo consuming [hc0, hc1, hc2, hc3, hc4, hc5, hc6] by
       Entails.of_eq (show _ = DecClosureEnv (ab 0) smPtr remotePtr from rfl)
-    ipm exit; refine Entails.trans (sepConj_mono_left _ (Entails.trans (AtomSep.pers_elim _) (by sep_cancel : _ ⊢ ctx))) ?_
+    ipm exit; refine Entails.trans (sepConj_mono_left _ (AtomSep.pers_elim _)) ?_
     -- Materialize `ab 0 + 1265#64` (15 pad bytes) via `rd_materialize_post` (allowed since `b309` has `ElimUninit`!)
     refine Entails.trans ?_ (rd_materialize_post (ab 0 + 1265#64) 15)
     refine Entails.trans (by sep_perm) (sepConj_mono_right _ (AtomSep.sepForall_intro fun pad15 => sepImp_intro ?_))
@@ -1943,7 +1942,7 @@ theorem dec_fail_from_b60_v5 {F : ShaCompress} {K : MlKem} {abortEnv abortPre : 
       (by decide) (by decide) hret (fun pa2 sa2 h2 s2 => ?_)))
     · refine Entails.trans (by sep_perm)
         (Entails.trans (sepConj_mono_left _ hforgAll)
-          (Entails.trans (bupd_frame_r _ _) (bupd_mono (by rw [hm1280, hm1552, ← ha_full, ← sepConj_assoc (ptsToU64 (ab 0 + 1232#64) _ _), ← h1232_bs]; sep_perm))))
+          (Entails.trans (bupd_frame_r _ _) (bupd_mono (by rw [hm1280, hm1552, ← ha_full, ← sepConj_assoc (ptsToU64 (ab 0 + 1232#64) _ _), ← h1232_bs]; sep_cancel))))
     · refine Entails.trans ?_ (hwand pa2 sa2 h2 s2)
       dsimp only [PollReadyVecResultOwn]; rw [← hpack40 sretPtr]
       have hvec17 : (ptsToU64 (sretPtr + 8#64) .full 17#64 ∗ ptsToU64 ((sretPtr + 8#64) + 8#64) .full aPtr ∗
@@ -1971,16 +1970,14 @@ theorem dec_fail_from_b60_v5 {F : ShaCompress} {K : MlKem} {abortEnv abortPre : 
       Entails.of_eq (show _ = DecSpillSlots (ab 0) sretPtr localPtr smPtr msgVer32 from rfl)
     ipm exit
     dsimp only [Val.encodeLE, ptsToU64] at hb299 ⊢
-    refine Entails.trans (sepConj_mono_left _ (Entails.trans (AtomSep.pers_elim _) (Entails.trans (sepConj_elim_left _ _) (sepConj_elim_left _ _))))
-      (Entails.trans (by sep_perm) hb299)
+    exact Entails.trans (by sep_cancel) hb299
   · refine rd_ipm_ite_false hcw ?_
     v5_ipm_do prog_steps_block
     ipm have hsp consuming [hs0, hs58, hs60, hs78, hs80, hs98, hsa0, hsa4, hsa8] by
       Entails.of_eq (show _ = DecSpillSlots (ab 0) sretPtr localPtr smPtr msgVer32 from rfl)
     ipm exit
     dsimp only [Val.encodeLE, ptsToU64] at hb299 ⊢
-    refine Entails.trans (sepConj_mono_left _ (Entails.trans (AtomSep.pers_elim _) (Entails.trans (sepConj_elim_left _ _) (sepConj_elim_left _ _))))
-      (Entails.trans (by sep_perm) hb299)
+    exact Entails.trans (by sep_cancel) hb299
 
 /-- `session_version` mismatch path `b56 -> b57 -> b58 -> b59 -> b60`: logs via `closure0`, pushes
 `InvalidVersion` SPE into `DecSpeVecOwn`, drops cloned `SessionStructure`, and calls `dec_fail_from_b60_v5`. -/
@@ -2065,7 +2062,7 @@ theorem dec_ver_mismatch_b56_v5 {F : ShaCompress} {K : MlKem} {abortEnv abortPre
     have h := ptsToUninit_eq_segments (base := newBufPtr) [16, 16, 16, 48 * newCap - 48] (by dsimp only [listNatSum]; omega)
     dsimp only [UninitSegments, listNatSum] at h; simp only [BitVec.add_assoc, BitVec.reduceAdd] at h
     rwa [show 16 + (16 + (16 + (48 * newCap - 48 + 0))) = 48 * newCap by omega] at h
-  refine Entails.trans (by sep_perm : _ ⊢
+  refine Entails.trans (by ipm enter; ipm frame! : _ ⊢
     ptsTo (ab 0 + 1560#64) .full pl40 ∗ □ ctx ∗ ptsToUninit sretPtr 48 ∗
     DecSpillSlots (ab 0) sretPtr localPtr smPtr msgVer32 ∗
     DecArgSlots (ab 0) pl smPtr remotePtr localPtr sessPtr idPtr ∗
@@ -2215,10 +2212,10 @@ theorem dec_try_err_b262_v5 {F : ShaCompress} {K : MlKem} {abortEnv abortPre : S
       (smPtr := smPtr) (remotePtr := remotePtr) (localPtr := localPtr) (sessPtr := sessPtr) (idPtr := idPtr)
       (pa := pa) (sa := sa) (curr := curr) (hasErr := false) (Frame := Frame)
       hab hbs40 (by decide) (by decide) hret (fun pa2 sa2 h2 s2 => ?_)))
-    · refine Entails.trans (by rw [show ((0x8000000000000017#64 : BitVec 64) == 0x8000000000000017#64) = true by decide]; simp only [↓reduceIte, sepConj_emp]; sep_perm)
+    · refine Entails.trans (by rw [show ((0x8000000000000017#64 : BitVec 64) == 0x8000000000000017#64) = true by decide]; simp only [↓reduceIte]; sep_perm)
         (Entails.trans (sepConj_mono_left _ hforgAll)
           (Entails.trans (bupd_frame_r _ _) (bupd_mono
-            (Entails.trans (by rw [hm1280, hm1552]; sep_perm) (sepConj_mono_left _ (AtomSep.pers_elim _))))))
+            (by rw [hm1280, hm1552]; sep_cancel))))
     · refine Entails.trans ?_ (hwand pa2 sa2 (by omega) (by omega))
       dsimp only [PollReadyVecResultOwn]
       have hspe := spe_copy_tag_own m.Block sretPtr 23 hsret_48 (by decide) hbs40
@@ -2362,7 +2359,7 @@ theorem dec_try_err_b262_v5 {F : ShaCompress} {K : MlKem} {abortEnv abortPre : S
         (Entails.trans (bupd_frame_r _ _) (bupd_mono ?_)))
     refine Entails.trans (by sep_perm) (Entails.trans (sepConj_mono_left _ hbuf_spe) ?_)
     refine Entails.trans (by sep_perm) (Entails.trans (sepConj_mono_left _ hspeVec) ?_)
-    refine Entails.trans (by rw [hm792, hm1552]; sep_perm) (sepConj_mono_left _ (AtomSep.pers_elim _))
+    refine Entails.trans (by rw [hm792, hm1552]; ipm enter; ipm frame!) (sepConj_mono_left _ (AtomSep.pers_elim _))
 
 end ErrorPaths
 

@@ -174,7 +174,7 @@ public theorem symAluFlags_toMap (m : SymLocs) (dst : Reg64) (n : Nat)
   funext l
   cases l with
   | gpr r => simp [setLocsMap, setLocMap, killLocMap]
-  | xmm x => simp [setLocsMap, setLocMap, killLocMap]
+  | xmm x | ymmHi x => simp [setLocsMap, setLocMap, killLocMap]
   | flag f => cases f <;> simp [setLocsMap, setLocMap, killLocMap]
 public theorem condFlagsOkBool_sound {cc : CondCode} {m : SymLocs}
     (h : condFlagsOkBool cc m = true) : condFlagsOk cc m.toMap := by
@@ -637,7 +637,7 @@ private theorem x86LocEnv_ty (rb : X86Regs) (l : X86Loc) :
     (x86LocEnv rb l).ty = x86LocTy l := by
   cases l with
   | gpr _ => rfl
-  | xmm _ => rfl
+  | xmm _ | ymmHi _ => rfl
   | flag f => cases f <;> rfl
 private theorem ty_eq_of_beq {a b : Ty} (h : (a == b) = true) : a = b := by
   cases a with
@@ -898,6 +898,15 @@ private theorem wpOp_append_tail (lm : LeakModel) (envCtx : ProofLib.X86.V4.X86E
                 (X86.sepImp_mono X86.Entails.rfl (pack1 _ rfl)))
             · exact X86.sepConj_mono_right _ (X86.sepConj_mono_right _
                 (X86.sepImp_mono X86.Entails.rfl (pack1 _ rfl)))))
+  | loadExcl w ord addr =>
+      simp only [nonCallOpInBounds, decide_eq_true_eq] at hB; simp only [wpOp, envGet_append_lt hB]
+      cases lm
+      · exact X86.sepConj_mono_right _ (X86.sepExists_mono fun _ => X86.sepExists_mono fun _ =>
+          X86.sepConj_mono_right _ (X86.sepConj_mono_right _
+            (X86.sepImp_mono X86.Entails.rfl (pack1 _ rfl))))
+      · exact x86V4Arch.emitLeakTraced_mono _ _ _ (X86.sepExists_mono fun _ => X86.sepExists_mono fun _ =>
+          X86.sepConj_mono_right _ (X86.sepConj_mono_right _
+            (X86.sepImp_mono X86.Entails.rfl (pack1 _ rfl))))
   | storeExcl w ord addr val =>
       simp only [nonCallOpInBounds, Bool.and_eq_true, decide_eq_true_eq] at hB
       simp only [wpOp, envGet_append_lt hB.1, envGet_append_lt hB.2]
@@ -1414,6 +1423,8 @@ private theorem cert_envAgrees_alu_flags {m : SymLocs} {env xs : List Val}
           exact (x86LocEnv_writeReg64_ne rb hne vRes).symm
       | xmm x =>
           exact (x86LocEnv_eq_of_agreeExcept hAg (l := .xmm x) rfl).symm
+      | ymmHi x =>
+          exact (x86LocEnv_eq_of_agreeExcept hAg (l := .ymmHi x) rfl).symm
       | flag fl =>
           cases fl with
           | df =>
@@ -1447,8 +1458,7 @@ private theorem cert_envAgrees_cmp_flags {m : SymLocs} {env xs : List Val} {rb :
     (fun l v hl hNot => by
       rw [x86EnvAgrees_lookup hSK hl]
       cases l with
-      | gpr _ => rfl
-      | xmm _ => rfl
+      | gpr _ | xmm _ | ymmHi _ => rfl
       | flag fl =>
           cases fl with
           | df => simp [x86LocEnv, X86Regs.setRFlags, hDf]
@@ -1500,6 +1510,8 @@ private theorem cert_envAgrees_test_flags {m : SymLocs} {env xs : List Val}
           simpa [x86LocEnv, X86Regs.setRFlags, X86Regs.readReg64] using hEq.symm
       | xmm x =>
           exact (x86LocEnv_eq_of_agreeExcept hAg (l := .xmm x) rfl).symm
+      | ymmHi x =>
+          exact (x86LocEnv_eq_of_agreeExcept hAg (l := .ymmHi x) rfl).symm
       | flag fl =>
           cases fl with
           | df =>
@@ -1704,7 +1716,9 @@ public theorem cert_l1_sib_load (ctx : X86L1Ctx x86V4Arch)
         (wpOps x86V4Arch ctx.lm ctx.envCtx ctx.v4Cfg ctx.ab ctx.onExit tail
           (Val.decodeLE mw memBs :: .int .w64 eff :: (xs ++ env)) k ⊢ k env') ∧
         x86EnvAgrees mNext.toMap env' rb')
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : X86.isLdmxcsr inst = false := by rfl) :
     X86L1StepSimG ctx (X86.codeAt pc bs) pc
       (fun rb _ => ∀ off, rspAllocaOff? = some off → rb.readReg64 .rsp = ctx.ab 0 + BitVec.ofInt 64 off)
       (fun pc' _ _ => pc' = pc + BitVec.ofNat 64 bs.length) m.toMap mNext.toMap
@@ -1736,7 +1750,7 @@ public theorem cert_l1_sib_load (ctx : X86L1Ctx x86V4Arch)
   refine ⟨pc + BitVec.ofNat 64 bs.length, rb', env', ?_, hk, hag', rfl⟩
   exact cert_reaches_strip_agreeExcept
     (X86.Reaches.step_mem_read (rb' := rb') hext hpos hle15 hdec (fun s h1 h2 h3 h4 h5 =>
-      hev s h1 h2 h3 (by rw [← hlen]; exact h4) h5) hdet)
+      hev s h1 h2 h3 (by rw [← hlen]; exact h4) h5) hdet hnoHi32 hnoLdmxcsr)
 public theorem reaches_peel_wpLoad {cfg : X86.RunCfg} {pc : BitVec 64}
     {lm : LeakModel} {addr : BitVec 64} {mw : MemW}
     {F : X86.SepProp} {kPost : List (BitVec 8) → X86.SepProp} {Q : BitVec 64 → X86.SepProp}
@@ -1814,7 +1828,9 @@ public theorem cert_l1_sib_store (ctx : X86L1Ctx x86V4Arch)
            res.state.mem = s.mem.writeBytes eff (Val.encodeLE mw vStore) ∧
            res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧ res.state.os = s.os ∧
            res.undefGpr = 0#16 ∧ res.undefFlags = X86.RFlagsMask.none)))
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : X86.isLdmxcsr inst = false := by rfl) :
     X86L1StepSimG ctx (X86.codeAt pc bs) pc
       (fun rb _ => ∀ off, rspAllocaOff? = some off → rb.readReg64 .rsp = ctx.ab 0 + BitVec.ofInt 64 off)
       (fun pc' _ _ => pc' = pc + BitVec.ofNat 64 bs.length)
@@ -1841,7 +1857,7 @@ public theorem cert_l1_sib_store (ctx : X86L1Ctx x86V4Arch)
           fun a => am ▸ X86.mem_writeBytes_anon s.mem _ _ a,
           fun i hi => am ▸ X86.mem_writeBytes_in s.mem _ _ hBound i hi,
           fun a ho => am ▸ X86.mem_writeBytes_cells_out s.mem _ _ hBound ho,
-          a4, a5, a6, a7, a8⟩) hdet)
+          a4, a5, a6, a7, a8⟩) hdet hnoHi32 hnoLdmxcsr)
   exact reaches_lift_store hStep
     (by rw [← hYsLen]; exact x86EnvAgrees_push_list hag ys) rfl
 
@@ -1974,7 +1990,9 @@ public theorem cert_l1_mem_load_undef (ctx : X86L1Ctx x86V4Arch)
                 (wpOps x86V4Arch ctx.lm ctx.envCtx ctx.v4Cfg ctx.ab ctx.onExit tail
                   (Val.decodeLE mw memBs :: .int .w64 eff :: (xs ++ env)) k ⊢ k env') ∧
                 x86EnvAgrees mNext.toMap env' rbF)))
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : X86.isLdmxcsr inst = false := by rfl) :
     X86L1StepSimG ctx (X86.codeAt pc bs) pc guard
       (fun pc' _ _ => pc' = pc + BitVec.ofNat 64 bs.length) m.toMap mNext.toMap
       (aOps ++ (.load mw 0 :: tail)) := by
@@ -1994,7 +2012,7 @@ public theorem cert_l1_mem_load_undef (ctx : X86L1Ctx x86V4Arch)
           x86EnvMatch x86V4Arch ctx.lm mNext.toMap env1 rb1 ∗ k env1) := fun dq memBs hlen => by
     obtain ⟨rb', ug, uf, hev, hPost⟩ := hMem memBs hlen
     have hstep := X86.Reaches.step_mem_read (rb' := rb') (q := dq) (ug := ug) (uf := uf)
-      hext hpos hle15 hdec (fun s h1 h2 h3 h4 h5 => hev s h1 h2 h3 (by rw [← hlen]; exact h4) h5) hdet
+      hext hpos hle15 hdec (fun s h1 h2 h3 h4 h5 => hev s h1 h2 h3 (by rw [← hlen]; exact h4) h5) hdet hnoHi32 hnoLdmxcsr
     have hdup : X86.codeAt pc bs ⊢ (X86.codeAt pc bs ∗ X86.codeAt pc bs) :=
       X86.extract_pers (X86.Entails.refl _)
     refine X86.Reaches.conseq
@@ -2097,14 +2115,15 @@ public theorem cert_l1_pure_undef (ctx : X86L1Ctx x86V4Arch)
           ∃ env' : List Val,
             (wpOps x86V4Arch ctx.lm ctx.envCtx ctx.v4Cfg ctx.ab ctx.onExit ops env k ⊢ k env') ∧
             x86EnvAgrees mNext.toMap env' rbF))
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl) :
     X86L1StepSim ctx (X86.codeAt pc bs) pc
       (fun pc' _ _ => pc' = pc + BitVec.ofNat 64 bs.length) m.toMap mNext.toMap ops := by
   intro rb env k _
   refine l1_start fun hag => ?_
   obtain ⟨rb', ug, uf, hev, hPost⟩ := hBody rb env k hag
   refine reaches_lift_undef
-    (X86.Reaches.step_pure (rb' := rb') (ug := ug) (uf := uf) hext hpos hle15 hdec hev hdet)
+    (X86.Reaches.step_pure (rb' := rb') (ug := ug) (uf := uf) hext hpos hle15 hdec hev hdet hnoHi32)
     (fun rbF hAg => by
       obtain ⟨env', hk, hag'⟩ := hPost rbF hAg
       exact ⟨env', hk, hag', rfl⟩)
@@ -2296,6 +2315,10 @@ public theorem cert_ag_gpr {ug : BitVec 16} {uf : X86.RFlagsMask} {rb1 rb2 : X86
 public theorem cert_ag_xmm {ug : BitVec 16} {uf : X86.RFlagsMask} {rb1 rb2 : X86Regs}
     (h : X86Regs.agreeExcept ug uf rb1 rb2) (x : XmmReg) :
     rb2.readXmm x = rb1.readXmm x := congrArg (fun f => f.get x) h.2.1
+public theorem cert_ag_vecHi {ug : BitVec 16} {uf : X86.RFlagsMask} {rb1 rb2 : X86Regs}
+    (h : X86Regs.agreeExcept ug uf rb1 rb2) (x : XmmReg) :
+    rb2.readYmmHi x = rb1.readYmmHi x := by
+  simp only [X86Regs.readYmmHi, h.2.2.2.2]
 public theorem cert_ag_cf {ug : BitVec 16} {uf : X86.RFlagsMask} {rb1 rb2 : X86Regs}
     (h : X86Regs.agreeExcept ug uf rb1 rb2) (hb : uf.cf = false) : rb1.rflags.cf = rb2.rflags.cf := h.2.2.1.1 hb
 public theorem cert_ag_pf {ug : BitVec 16} {uf : X86.RFlagsMask} {rb1 rb2 : X86Regs}
@@ -2693,6 +2716,7 @@ public theorem cert_envAgrees_dst_cf_of {m : SymLocs} {env xs : List Val} {rb rb
         have hNe : r ≠ dst := fun heq => hNotU (by simp [heq])
         simp [x86LocEnv, cert_ag_gpr hAg r (by simp), cert_readReg64_writeReg64_ne hNe]
     | xmm x => simp [x86LocEnv, cert_ag_xmm hAg x]
+    | ymmHi x => simp only [x86LocEnv, cert_ag_vecHi hAg x]; rfl
     | flag f => cases f with
       | df => simp [x86LocEnv, ← cert_ag_df hAg]
       | cf | of => simp at hNotU
@@ -2720,6 +2744,7 @@ public theorem cert_envAgrees_dst_cf_zf {m : SymLocs} {env xs : List Val} {rb rb
         have hNe : r ≠ dst := fun heq => hNotU (by simp [heq])
         simp [x86LocEnv, cert_ag_gpr hAg r (by simp), cert_readReg64_writeReg64_ne hNe]
     | xmm x => simp [x86LocEnv, cert_ag_xmm hAg x]
+    | ymmHi x => simp only [x86LocEnv, cert_ag_vecHi hAg x]; rfl
     | flag f => cases f with
       | df => simp [x86LocEnv, ← cert_ag_df hAg]
       | cf | zf => simp at hNotU
@@ -2749,6 +2774,7 @@ public theorem cert_envAgrees_rax_rdx_cf_of {m : SymLocs} {env xs : List Val} {r
         simp [x86LocEnv, cert_ag_gpr hAg r (by simp),
           cert_readReg64_writeReg64_ne hNeD, cert_readReg64_writeReg64_ne hNeA]
     | xmm x => simp [x86LocEnv, cert_ag_xmm hAg x]
+    | ymmHi x => simp only [x86LocEnv, cert_ag_vecHi hAg x]; rfl
     | flag f => cases f with
       | df => simp [x86LocEnv, ← cert_ag_df hAg]
       | cf | of => simp at hNotU
@@ -2776,6 +2802,7 @@ public theorem cert_envAgrees_rax_rdx_allFlags {m : SymLocs} {env xs : List Val}
         simp [x86LocEnv, cert_ag_gpr hAg r (by simp),
           cert_readReg64_writeReg64_ne hNeD, cert_readReg64_writeReg64_ne hNeA]
     | xmm x => simp [x86LocEnv, cert_ag_xmm hAg x]
+    | ymmHi x => simp only [x86LocEnv, cert_ag_vecHi hAg x]; rfl
     | flag f => cases f with
       | df => simp [x86LocEnv, ← cert_ag_df hAg, X86Regs.writeReg64]
       | cf | pf | af | zf | sf | of => simp at hNotK
@@ -2803,7 +2830,7 @@ public theorem cert_envAgrees_popcnt {m : SymLocs} {env xs : List Val} {rb : X86
     | gpr r =>
         have hNe : r ≠ dst := fun heq => hNotU (by simp [heq])
         simp [x86LocEnv, cert_readReg64_writeReg64_ne hNe]
-    | xmm _ => rfl
+    | xmm _ | ymmHi _ => rfl
     | flag f => cases f with
       | df => simp [x86LocEnv]
       | cf | pf | af | zf | sf | of => simp at hNotU
@@ -2854,7 +2881,8 @@ public theorem cert_l1_gpr_det (ctx : X86L1Ctx x86V4Arch)
       ∃ xs : List Val,
         wpOps x86V4Arch ctx.lm ctx.envCtx ctx.v4Cfg ctx.ab ctx.onExit ops env k = k (xs ++ env) ∧
         xs.length = n ∧ envGet (xs ++ env) 0 = .int .w64 (fVal rb))
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl) :
     X86L1StepSimG ctx (X86.codeAt pc bs) pc G
       (fun pc' _ _ => pc' = pc + BitVec.ofNat 64 bs.length)
       m.toMap ((m.shift n).set (.gpr dst) 0).toMap ops := by
@@ -2866,7 +2894,7 @@ public theorem cert_l1_gpr_det (ctx : X86L1Ctx x86V4Arch)
     (X86.reaches_step_pure_det (rb' := rb.writeReg64 dst (fVal rb)) hext hpos hle15 hdec
       (fun s hRun hRip hRb => by
         rw [hStep rb s hRun hRip hRb]
-        exact ⟨hRun, rfl, by subst hRb; rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩) hdet)
+        exact ⟨hRun, rfl, by subst hRb; rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩) hdet hnoHi32)
     (cert_envAgrees_gpr hag hLen hHead) rfl
 
 /-- Generic ALU (GPR + flags, optional `af := true` undef) step rule. -/
@@ -2896,7 +2924,8 @@ public theorem cert_l1_alu_flags (ctx : X86L1Ctx x86V4Arch)
         envGet (xs ++ env) vZf = .bool (fRes rb).2.zf ∧
         envGet (xs ++ env) vSf = .bool (fRes rb).2.sf ∧
         envGet (xs ++ env) vOf = .bool (fRes rb).2.of)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl) :
     X86L1StepSim ctx (X86.codeAt pc bs) pc
       (fun pc' _ _ => pc' = pc + BitVec.ofNat 64 bs.length)
       m.toMap (symAluFlags m dst n vR vCf vPf vZf vSf vOf).toMap ops := by
@@ -2909,7 +2938,7 @@ public theorem cert_l1_alu_flags (ctx : X86L1Ctx x86V4Arch)
       (ug := 0#16) (uf := { af := afUndef }) hext hpos hle15 hdec
       (fun s hRun hRip hRb => by
         rw [hStep rb s hRun hRip hRb]
-        exact ⟨hRun, rfl, by subst hRb; rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩) hdet)
+        exact ⟨hRun, rfl, by subst hRb; rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩) hdet hnoHi32)
     (fun rbF hAg => ⟨xs ++ env, X86.Entails.rfl,
       cert_envAgrees_alu_flags hag hLen (hDf rb) hAg hR hCf hPf hZf hSf hOf, rfl⟩)
 
@@ -2935,7 +2964,8 @@ public theorem cert_l1_cmp (ctx : X86L1Ctx x86V4Arch)
         envGet (xs ++ env) vSf = .bool (fFlags rb).sf ∧
         envGet (xs ++ env) vOf = .bool (fFlags rb).of ∧
         envGet (xs ++ env) vPf = .bool (fFlags rb).pf)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl) :
     X86L1StepSim ctx (X86.codeAt pc bs) pc
       (fun pc' _ _ => pc' = pc + BitVec.ofNat 64 bs.length) m.toMap
       (((m.shift n).kill (.flag .af)).setMany
@@ -2949,7 +2979,7 @@ public theorem cert_l1_cmp (ctx : X86L1Ctx x86V4Arch)
     (X86.reaches_step_pure_det (rb' := rb.setRFlags (fFlags rb)) hext hpos hle15 hdec
       (fun s hRun hRip hRb => by
         rw [hStep rb s hRun hRip hRb]
-        exact ⟨hRun, rfl, by subst hRb; rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩) hdet)
+        exact ⟨hRun, rfl, by subst hRb; rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩) hdet hnoHi32)
     (cert_envAgrees_cmp_flags hag hLen (hDf rb) hCf hZf hSf hOf hPf) rfl
 
 /-- Generic flags-only `test` step rule (`ops` ending in `.undef .bool`). -/
@@ -2978,7 +3008,8 @@ public theorem cert_l1_test (ctx : X86L1Ctx x86V4Arch)
           envGet (.bool afVal :: (xs ++ env)) vSf = .bool (fFlags rb).sf ∧
           envGet (.bool afVal :: (xs ++ env)) vOf = .bool (fFlags rb).of ∧
           envGet (.bool afVal :: (xs ++ env)) vPf = .bool (fFlags rb).pf))
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl) :
     X86L1StepSim ctx (X86.codeAt pc bs) pc
       (fun pc' _ _ => pc' = pc + BitVec.ofNat 64 bs.length) m.toMap
       ((m.shift (n + 1)).setMany
@@ -2994,7 +3025,7 @@ public theorem cert_l1_test (ctx : X86L1Ctx x86V4Arch)
       (ug := 0#16) (uf := { af := true }) hext hpos hle15 hdec
       (fun s hRun hRip hRb => by
         rw [hStep rb s hRun hRip hRb]
-        exact ⟨hRun, rfl, by subst hRb; rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩) hdet)
+        exact ⟨hRun, rfl, by subst hRb; rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩) hdet hnoHi32)
     (fun rbF hAg => by
       obtain ⟨hCf, hZf, hSf, hOf, hPf⟩ := hFl rbF.rflags.af
       exact ⟨.bool rbF.rflags.af :: (xs ++ env),
@@ -3307,6 +3338,7 @@ public theorem cert_envAgrees_killAf_flags {m : SymLocs} {env xs : List Val} {rb
     cases l with
     | gpr r => simp only [x86LocEnv, cert_ag_gpr hAg r (by simp)]; rfl
     | xmm x => simp only [x86LocEnv, cert_ag_xmm hAg x]; rfl
+    | ymmHi x => simp only [x86LocEnv, cert_ag_vecHi hAg x]; rfl
     | flag f => cases f with
       | df => simp only [x86LocEnv, (cert_ag_df hAg).symm, X86Regs.setRFlags]; exact congrArg Val.bool hmDf
       | _ => simp at hNotU hNotK
@@ -3340,9 +3372,25 @@ public theorem cert_envAgrees_killAf_reg_flags {m : SymLocs} {env xs : List Val}
         have hNe : r ≠ d := fun he => by subst he; simp at hNotU
         simp [x86LocEnv, cert_ag_gpr hAg r (by simp), cert_readReg64_writeReg64_ne hNe]
     | xmm x => simp only [x86LocEnv, cert_ag_xmm hAg x]; rfl
+    | ymmHi x => simp only [x86LocEnv, cert_ag_vecHi hAg x]; rfl
     | flag f => cases f with
       | df => simp only [x86LocEnv, (cert_ag_df hAg).symm, X86Regs.setRFlags]; exact congrArg Val.bool hmDf
       | _ => simp at hNotU hNotK
+public theorem cert_wpOps_align32_peel (ctx : X86L1Ctx x86V4Arch)
+    (eff : BitVec 64) (tail : List Op) (env : List Val) (k : List Val → X86.SepProp) :
+    wpOps x86V4Arch ctx.lm ctx.envCtx ctx.v4Cfg ctx.ab ctx.onExit
+      (.pure (.const .w64 31#64) [] :: .pure (.bin .and .w64) [1, 0] ::
+       .pure (.const .w64 0#64) [] :: .pure (.cmp .eq .w64) [1, 0] :: .assert 0 :: tail)
+      (.int .w64 eff :: env) k =
+    (⌜(eff &&& 31#64 == 0#64) = true⌝ ∗
+      wpOps x86V4Arch ctx.lm ctx.envCtx ctx.v4Cfg ctx.ab ctx.onExit tail
+        (.bool (eff &&& 31#64 == 0#64) :: .int .w64 0#64 :: .int .w64 (eff &&& 31#64) ::
+         .int .w64 31#64 :: .int .w64 eff :: env) k) := by
+  simp only [evalCorePureOp, evalBinOp, evalCmpPred, envGetList, List.map_cons, List.map_nil,
+    cert_envGet_cons_zero, cert_envGet_cons_succ, argAt, List.getD, List.getElem?_cons_zero,
+    List.getElem?_cons_succ, Option.getD_some, Val.asInt, Val.asBool, wpOps, wpOp]
+  rfl
+
 public theorem cert_wpOps_align16_peel (ctx : X86L1Ctx x86V4Arch)
     (eff : BitVec 64) (tail : List Op) (env : List Val) (k : List Val → X86.SepProp) :
     wpOps x86V4Arch ctx.lm ctx.envCtx ctx.v4Cfg ctx.ab ctx.onExit
@@ -3748,7 +3796,7 @@ public theorem envAgrees_rsp_frame {m : SymLocs} {env : List Val}
         have hLocEq : x86LocEnv ((rb.writeReg64 .rsp newRsp).setRFlags rf) l = x86LocEnv rb l := by
           cases l with
           | gpr r => exact x86LocEnv_writeReg64_ne rb hRspL newRsp
-          | xmm _ => rfl
+          | xmm _ | ymmHi _ => rfl
           | flag f =>
               cases f with
               | df => simp [x86LocEnv, X86Regs.setRFlags, hDf]

@@ -24,26 +24,144 @@ for `rt_sigprocmask` (`kernel/signal.c:3247`), `sigaltstack` (`kernel/signal.c:4
 
 namespace AsmCore
 
+/-- POSIX / Linux `SIGHUP` signal number (`1`, `include/uapi/asm-generic/signal.h:15`). -/
+def LINUX_SIGHUP : BitVec 32 := 1#32
+
+/-- POSIX / Linux `SIGINT` signal number (`2`, `include/uapi/asm-generic/signal.h:16`). -/
+def LINUX_SIGINT : BitVec 32 := 2#32
+
+/-- POSIX / Linux `SIGQUIT` signal number (`3`, `include/uapi/asm-generic/signal.h:17`). -/
+def LINUX_SIGQUIT : BitVec 32 := 3#32
+
+/-- POSIX / Linux `SIGILL` signal number (`4`, `include/uapi/asm-generic/signal.h:18`). -/
+def LINUX_SIGILL : BitVec 32 := 4#32
+
+/-- POSIX / Linux `SIGTRAP` signal number (`5`, `include/uapi/asm-generic/signal.h:19`). -/
+def LINUX_SIGTRAP : BitVec 32 := 5#32
+
 /-- POSIX / Linux `SIGABRT` (`SIGIOT`) signal number (`6`, `include/uapi/asm-generic/signal.h:20`). -/
 def LINUX_SIGABRT : BitVec 32 := 6#32
 
 /-- POSIX / Linux `SIGBUS` signal number (`7`, `include/uapi/asm-generic/signal.h:21`). -/
 def LINUX_SIGBUS : BitVec 32 := 7#32
 
+/-- POSIX / Linux `SIGFPE` signal number (`8`, `include/uapi/asm-generic/signal.h:22`). -/
+def LINUX_SIGFPE : BitVec 32 := 8#32
+
 /-- POSIX / Linux `SIGKILL` signal number (`9`, `include/uapi/asm-generic/signal.h:23`). -/
 def LINUX_SIGKILL : BitVec 32 := 9#32
+
+/-- POSIX / Linux `SIGUSR1` signal number (`10`, `include/uapi/asm-generic/signal.h:24`). -/
+def LINUX_SIGUSR1 : BitVec 32 := 10#32
 
 /-- POSIX / Linux `SIGSEGV` signal number (`11`, `include/uapi/asm-generic/signal.h:25`). -/
 def LINUX_SIGSEGV : BitVec 32 := 11#32
 
+/-- POSIX / Linux `SIGUSR2` signal number (`12`, `include/uapi/asm-generic/signal.h:26`). -/
+def LINUX_SIGUSR2 : BitVec 32 := 12#32
+
+/-- POSIX / Linux `SIGPIPE` signal number (`13`, `include/uapi/asm-generic/signal.h:27`). -/
+def LINUX_SIGPIPE : BitVec 32 := 13#32
+
+/-- POSIX / Linux `SIGALRM` signal number (`14`, `include/uapi/asm-generic/signal.h:28`). -/
+def LINUX_SIGALRM : BitVec 32 := 14#32
+
+/-- POSIX / Linux `SIGTERM` signal number (`15`, `include/uapi/asm-generic/signal.h:29`). -/
+def LINUX_SIGTERM : BitVec 32 := 15#32
+
+/-- POSIX / Linux `SIGSTKFLT` signal number (`16`, `include/uapi/asm-generic/signal.h:30`). -/
+def LINUX_SIGSTKFLT : BitVec 32 := 16#32
+
+/-- POSIX / Linux `SIGCHLD` signal number (`17`, `include/uapi/asm-generic/signal.h:31`). -/
+def LINUX_SIGCHLD : BitVec 32 := 17#32
+
+/-- POSIX / Linux `SIGCONT` signal number (`18`, `include/uapi/asm-generic/signal.h:32`). -/
+def LINUX_SIGCONT : BitVec 32 := 18#32
+
 /-- POSIX / Linux `SIGSTOP` signal number (`19`, `include/uapi/asm-generic/signal.h:33`). -/
 def LINUX_SIGSTOP : BitVec 32 := 19#32
+
+/-- POSIX / Linux `SIGTSTP` signal number (`20`, `include/uapi/asm-generic/signal.h:34`). -/
+def LINUX_SIGTSTP : BitVec 32 := 20#32
+
+/-- POSIX / Linux `SIGTTIN` signal number (`21`, `include/uapi/asm-generic/signal.h:35`). -/
+def LINUX_SIGTTIN : BitVec 32 := 21#32
+
+/-- POSIX / Linux `SIGTTOU` signal number (`22`, `include/uapi/asm-generic/signal.h:36`). -/
+def LINUX_SIGTTOU : BitVec 32 := 22#32
+
+/-- POSIX / Linux `SIGURG` signal number (`23`, `include/uapi/asm-generic/signal.h:37`). -/
+def LINUX_SIGURG : BitVec 32 := 23#32
+
+/-- POSIX / Linux `SIGXCPU` signal number (`24`, `include/uapi/asm-generic/signal.h:38`). -/
+def LINUX_SIGXCPU : BitVec 32 := 24#32
+
+/-- POSIX / Linux `SIGXFSZ` signal number (`25`, `include/uapi/asm-generic/signal.h:39`). -/
+def LINUX_SIGXFSZ : BitVec 32 := 25#32
+
+/-- POSIX / Linux `SIGVTALRM` signal number (`26`, `include/uapi/asm-generic/signal.h:40`). -/
+def LINUX_SIGVTALRM : BitVec 32 := 26#32
+
+/-- POSIX / Linux `SIGPROF` signal number (`27`, `include/uapi/asm-generic/signal.h:41`). -/
+def LINUX_SIGPROF : BitVec 32 := 27#32
+
+/-- POSIX / Linux `SIGWINCH` signal number (`28`, `include/uapi/asm-generic/signal.h:42`). -/
+def LINUX_SIGWINCH : BitVec 32 := 28#32
+
+/-- POSIX / Linux `SIGIO` (`SIGPOLL`) signal number (`29`, `include/uapi/asm-generic/signal.h:43`). -/
+def LINUX_SIGIO : BitVec 32 := 29#32
+
+/-- POSIX / Linux `SIGPWR` signal number (`30`, `include/uapi/asm-generic/signal.h:44`). -/
+def LINUX_SIGPWR : BitVec 32 := 30#32
+
+/-- POSIX / Linux `SIGSYS` signal number (`31`, `include/uapi/asm-generic/signal.h:45`). -/
+def LINUX_SIGSYS : BitVec 32 := 31#32
+
+/-- 64-bit signal mask covering all standard POSIX signals `1..31` (`0x7fffffff`). -/
+def POSIX_STD_SIG_MASK : BitVec 64 := 0x7fffffff#64
+
+/-- True iff `sig` is a standard POSIX signal in `1..31`. -/
+def isStdSig (sig : BitVec 32) : Bool :=
+  decide (1 ≤ sig.toNat ∧ sig.toNat ≤ 31)
+
+/-- 64-bit signal mask bit for `sig` (`1 << (sig - 1)` when `1 ≤ sig ≤ 64`, `0` otherwise;
+    `sigmask` in `include/linux/signal.h:340`). -/
+def sigMaskBit (sig : BitVec 32) : BitVec 64 :=
+  if decide (1 ≤ sig.toNat ∧ sig.toNat ≤ 64) then 1#64 <<< (sig.toNat - 1) else 0#64
+
+/-- Default kernel disposition (`SIG_DFL`) for a standard POSIX signal `1..31`
+    (`include/linux/signal.h:392-425`: `SIG_KERNEL_IGNORE_MASK`, `SIG_KERNEL_STOP_MASK`,
+    and fatal termination/coredump). -/
+inductive DefaultSigDisposition where
+  /-- Ignored silently by default (`SIGCHLD`, `SIGCONT` when running, `SIGURG`, `SIGWINCH`). -/
+  | ignore
+  /-- Terminates the whole process with `ExecStatus.Signaled sig`. -/
+  | terminate
+  /-- Job-control stop (`SIGSTOP`, `SIGTSTP`, `SIGTTIN`, `SIGTTOU`); out of scope and fails
+      closed if delivered with `SIG_DFL`. -/
+  | stop
+  deriving DecidableEq, Repr, Inhabited, BEq
+
+/-- Linux default (`SIG_DFL`) disposition for standard POSIX signal `sig` (`1..31`). -/
+def defaultSigDisposition (sig : BitVec 32) : DefaultSigDisposition :=
+  if sig == LINUX_SIGCHLD || sig == LINUX_SIGCONT || sig == LINUX_SIGURG || sig == LINUX_SIGWINCH then
+    .ignore
+  else if sig == LINUX_SIGSTOP || sig == LINUX_SIGTSTP || sig == LINUX_SIGTTIN || sig == LINUX_SIGTTOU then
+    .stop
+  else
+    .terminate
 
 /-- Default signal disposition constant (`SIG_DFL = 0`, `include/uapi/asm-generic/signal-defs.h:22`). -/
 def SIG_DFL : BitVec 64 := 0#64
 
 /-- Ignore signal disposition constant (`SIG_IGN = 1`, `include/uapi/asm-generic/signal-defs.h:23`). -/
 def SIG_IGN : BitVec 64 := 1#64
+
+/-- True iff signal `sig` is ignored under `sa` (`sig_handler_ignored` in `kernel/signal.c:70`:
+    `SIGKILL`/`SIGSTOP` are never ignored; otherwise `SIG_IGN` or `SIG_DFL` with `.ignore`). -/
+def isSigIgnoredByAction (sig : BitVec 32) (sa : SigAction) : Bool :=
+  sig != LINUX_SIGKILL && sig != LINUX_SIGSTOP &&
+    (sa.handler == SIG_IGN || (sa.handler == SIG_DFL && defaultSigDisposition sig == .ignore))
 
 /-- Bitmask of signals stripped from `sa_mask` and `sigMask` (`sigmask(SIGKILL) | sigmask(SIGSTOP)
     = (1 << 8) | (1 << 18) = 0x40100`, `SIG_KERNEL_ONLY_MASK` in `include/linux/signal.h:403`). -/
@@ -101,14 +219,15 @@ def SigAltStack.toBytes (sas : SigAltStack) (sp : BitVec 64) : List (BitVec 8) :
     tracks the per-thread 64-bit blocked signal mask (`LinuxOsState.sigMask`) and delivers
     unblocked pending signals (`LinuxOsState.sigPending &&& ~~~LinuxOsState.sigMask`) synchronously
     on syscall return. -/
-def execRtSigprocmask (_abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : LinuxOsState) : SyscallResult :=
+def execRtSigprocmask (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : LinuxOsState) : SyscallResult :=
   let how        := args.a0.truncate 32
   let set        := args.a1
   let oldset     := args.a2
   let sigsetsize := args.a3
+  let vaLim      := abi.userVaLimit.toNat
   if sigsetsize != 8#64 then
     SyscallResult.retVal mem os (-EINVAL)
-  else if set != 0#64 && !decide (set.toNat + 8 ≤ 2 ^ 64) then
+  else if set != 0#64 && !decide (set.toNat + 8 ≤ vaLim) then
     SyscallResult.retVal mem os EFAULT_RET
   else if set != 0#64 && !mem.allPerm (·.r) set 8 then
     SyscallResult.retVal mem os EFAULT_RET
@@ -127,10 +246,14 @@ def execRtSigprocmask (_abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (o
            else if how == 1#32 then oldMask &&& ~~~m
            else m) &&& ~~~SIG_UNBLOCKABLE_MASK
         os.setSigMask newMask
+    if oldset != 0#64 && decide (oldset.toNat + 8 ≤ vaLim) &&
+        mem.canWrite oldset 1 && !mem.canWrite oldset 8 then
+      SyscallResult.trap mem os "unmodeled rt_sigprocmask partial-fault oldset"
+    else
     let (mem2, ret2) :=
       if oldset == 0#64 then
         (mem, 0#64)
-      else if !decide (oldset.toNat + 8 ≤ 2 ^ 64) || !mem.canWrite oldset 8 then
+      else if !decide (oldset.toNat + 8 ≤ vaLim) || !mem.canWrite oldset 8 then
         (mem, EFAULT_RET)
       else
         (mem.writeBytes oldset (leBytes64 oldMask), 0#64)
@@ -157,11 +280,12 @@ def execRtSigprocmask (_abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (o
 def execSigaltstack (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : LinuxOsState) : SyscallResult :=
   let uss     := args.a0
   let uoss    := args.a1
+  let vaLim   := abi.userVaLimit.toNat
   let ssSp    := mem.read64 uss
   let ssFlags := mem.read32 (uss + 8#64)
   let ssSize  := mem.read64 (uss + 16#64)
   let ssMode  := ssFlags &&& ~~~SS_AUTODISARM
-  if uss != 0#64 && (!decide (uss.toNat + 24 ≤ 2 ^ 64) || !mem.allPerm (·.r) uss 24) then
+  if uss != 0#64 && (!decide (uss.toNat + 24 ≤ vaLim) || !mem.allPerm (·.r) uss 24) then
     SyscallResult.retVal mem os EFAULT_RET
   else if uss != 0#64 && !mem.canRead uss 24 then
     SyscallResult.trap mem os "sigaltstack uss in lazy-free memory"
@@ -182,8 +306,13 @@ def execSigaltstack (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os :
         os.setSigAltStack { sp := ssSp, size := ssSize, ssFlags }
     if uoss == 0#64 then
       SyscallResult.retVal mem os1 0#64
-    else if !decide (uoss.toNat + 24 ≤ 2 ^ 64) || !mem.canWrite uoss 24 then
+    else if !decide (uoss.toNat + 24 ≤ vaLim) then
       SyscallResult.retVal mem os1 EFAULT_RET
+    else if !mem.canWrite uoss 24 then
+      if mem.canWrite uoss 1 then
+        SyscallResult.trap mem os1 "unmodeled sigaltstack partial-fault uoss"
+      else
+        SyscallResult.retVal mem os1 EFAULT_RET
     else
       SyscallResult.retVal (mem.writeBytes uoss oldBytes) os1 0#64
 
@@ -194,9 +323,10 @@ def execRtSigaction (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os :
   let act        := args.a1
   let oldact     := args.a2
   let sigsetsize := args.a3
+  let vaLim      := abi.userVaLimit.toNat
   if sigsetsize != 8#64 then
     SyscallResult.retVal mem os (-EINVAL)
-  else if act != 0#64 && (!decide (act.toNat + 32 ≤ 2 ^ 64) || !mem.allPerm (·.r) act 32) then
+  else if act != 0#64 && (!decide (act.toNat + 32 ≤ vaLim) || !mem.allPerm (·.r) act 32) then
     SyscallResult.retVal mem os EFAULT_RET
   else if act != 0#64 && !mem.canRead act 32 then
     SyscallResult.trap mem os "rt_sigaction act in lazy-free memory"
@@ -204,9 +334,6 @@ def execRtSigaction (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os :
     SyscallResult.retVal mem os (-EINVAL)
   else if act != 0#64 && (signum == LINUX_SIGKILL || signum == LINUX_SIGSTOP) then
     SyscallResult.retVal mem os (-EINVAL)
-  else if act != 0#64 && mem.read64 act != SIG_DFL && mem.read64 act != SIG_IGN &&
-      signum != LINUX_SIGSEGV && signum != LINUX_SIGBUS then
-    SyscallResult.trap mem os "unmodeled rt_sigaction"
   else
     let old := os.getSigAction signum
     let os1 :=
@@ -224,14 +351,15 @@ def execRtSigaction (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os :
           osAct
     if oldact == 0#64 then
       SyscallResult.retVal mem os1 0#64
-    else if !decide (oldact.toNat + 32 ≤ 2 ^ 64) || !mem.canWrite oldact 32 then
+    else if !decide (oldact.toNat + 32 ≤ vaLim) then
       SyscallResult.retVal mem os1 EFAULT_RET
+    else if !mem.canWrite oldact 32 then
+      if mem.canWrite oldact 1 then
+        SyscallResult.trap mem os1 "unmodeled rt_sigaction partial-fault oldact"
+      else
+        SyscallResult.retVal mem os1 EFAULT_RET
     else
       SyscallResult.retVal (mem.writeBytes oldact (SigAction.toBytes old)) os1 0#64
-
-/-- Maximum Linux PID ceiling (`PID_MAX_LIMIT = 4 * 1024 * 1024 = 0x400000`,
-    `include/linux/threads.h:35`), above which `find_task_by_vpid` always returns `NULL` (`-ESRCH`). -/
-def PID_MAX_LIMIT : Nat := 0x400000
 
 /-- `tkill(tid, sig)` (`SYSCALL_DEFINE2(tkill)` -> `do_tkill` -> `do_send_specific` in
     `kernel/signal.c:4194-4265`). -/
@@ -295,5 +423,18 @@ def execTgkill (_abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : Lin
         SyscallResult.trap mem os "unmodeled tgkill"
   else
     SyscallResult.trap mem os "unmodeled tgkill"
+
+namespace Syscall
+
+/-- ISA-neutral dispatch table for the `Signals` family (`tkill`, `tgkill`, `sigaltstack`,
+    `rt_sigaction`, `rt_sigprocmask`). -/
+def signalsTable (nrs : SignalsNrs) : List (BitVec 64 × SyscallHandlerRel) :=
+  [(nrs.tkill,         SyscallHandlerRel.ofFn execTkill),
+   (nrs.tgkill,        SyscallHandlerRel.ofFn execTgkill),
+   (nrs.sigaltstack,   SyscallHandlerRel.ofFn execSigaltstack),
+   (nrs.rtSigaction,   SyscallHandlerRel.ofFn execRtSigaction),
+   (nrs.rtSigprocmask, SyscallHandlerRel.ofFn execRtSigprocmask)]
+
+end Syscall
 
 end AsmCore

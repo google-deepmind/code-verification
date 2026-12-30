@@ -82,7 +82,6 @@ private theorem drop_ptr_arith {k : Nat} (ctrl : BitVec 64) (hk2 : 2 ≤ k) (hk3
 
 public section
 
-set_option maxRecDepth 4000 in
 /-- Whole-atom ProofLib V5 proof of `hashbrown_drop`. -/
 theorem hbDrop_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
     {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx]
@@ -153,10 +152,10 @@ theorem hbDrop_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
       simp only [X86AtomCert.toMidFn, hashbrown_dropCert]
       rw [show hashbrown_dropL2Fn.allocas = [] from rfl, midAllocaRes_nil, x86V4Arch.logic.sepConj_emp]
       unfold rawMapHdrOwn X86.ptsToU64
-      prog_steps
+      prog_steps_block
       rw [hMask]
       simp only [beq_self_eq_true, ↓reduceIte]
-      prog_steps
+      prog_steps_block
       have hHdr : (X86.ptsTo p .full (AsmCore.leBytes64 h.ctrl) ∗
           X86.ptsTo (p + 8#64) .full (AsmCore.leBytes64 0#64) ∗
           X86.ptsTo (p + 16#64) .full (AsmCore.leBytes64 h.growthLeft) ∗
@@ -232,7 +231,7 @@ theorem hbDrop_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
       simp only [X86AtomCert.toMidFn, hashbrown_dropCert]
       rw [show hashbrown_dropL2Fn.allocas = [] from rfl, midAllocaRes_nil, x86V4Arch.logic.sepConj_emp]
       unfold rawMapHdrOwn X86.ptsToU64
-      prog_steps
+      prog_steps_block
       have hMaskNe0 : (h.bucketMask == 0#64) = false := by
         simp only [beq_eq_false_iff_ne]
         intro h0
@@ -241,7 +240,7 @@ theorem hbDrop_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
         simp at hNat; omega
       rw [hMaskNe0]
       simp only [Bool.false_eq_true, ↓reduceIte]
-      prog_steps
+      prog_steps_block
       have hSizeEq : ((h.bucketMask <<< 4) + h.bucketMask) + 0x21#64 = BitVec.ofNat 64 req := by
         dsimp only [req]
         rw [hMask, show buckets = 2 ^ k from hLenK]

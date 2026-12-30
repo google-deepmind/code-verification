@@ -32,6 +32,8 @@ import LibsignalBinary.Proofs.Protocol.SessionRecord3
 import LibsignalBinary.Proofs.Protocol.SessionRecord4a
 import LibsignalBinary.Proofs.Protocol.SessionRecord4
 import LibsignalBinary.Proofs.Protocol.CodecsWireMsg4a
+import LibsignalBinary.Proofs.Common.IpmBalance
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `SessionRecord::promote_matching_session` ProofLib V5 Contract (`P062`, `Protocol.SessionRecord5`)
@@ -47,6 +49,7 @@ set_option autoImplicit false
 namespace LibsignalBinary.Proofs.Protocol.SessionRecord5
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   MachineRegs AbiCallOk Dfrac SepProp SepPersistent Entails
@@ -129,6 +132,7 @@ open GeneratedLean.VDec.ProtoV5SessionRecordPromoteDecomp (
   sessionRecordPromote_ccTable sessionRecordPromote_hints
   sessionRecordPromote_l2 sessionRecordPromote_lowerSoundWith
 )
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 /-! ## 1. Pure Helpers, Separation-Logic Lemmas, & ProofLib V5 Environment -/
 

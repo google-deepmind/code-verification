@@ -28,3 +28,8 @@ Untrusted ARM64 machine-code and pure mathematical proofs for `libsignal` v0.105
 - `arm64-decompile --plan` identifies monomorphized Rust functions whose `.bin` bytes and relocation tables match identically across crates (`libsignal-cli`, `spqr`, `libsignal-protocol`, `curve25519-dalek`).
 - Narrow the canonical proof to accept a minimal single-atom or small-context hypothesis rather than a full crate `LoadedCtx`, then transport `CodeAtomLoaded` across placements via `rebindPlAtoms` / `rebindPlSym` (or `Cli.ParseProstVarint1.codeAtomLoaded_rebindAtoms`).
 - When Rust monomorphizes a cold path differently across crates (shifting branch displacements), raw `CodeAtomLoaded` rebinding does not apply; collapse those duplicates via VDec IR lifting instead.
+
+### Adopting `asm-verify` `VerifiedLibraries.*`
+
+- Prefer `VerifiedLibraries.{Musl,MuslRust,Mallocng,RustStd}.Proofs.*` over local VDec proofs whenever a stdlib/runtime/allocator/formatting/syscall atom matches bytes & relocations (`CodeAtomLoaded.retag0 (hbytes := rfl)` / `RODataAtomLoaded.retag0` + `pullPlacement0` from `ProofLib.Arm64.Object.PlacementTransport` bridge duplicate `RuntimeAtoms` / `PanicHookAtoms` / crate COMDAT-twin IDs without editing `runtime.toml` or `panic_hook.toml`).
+- Leaf proofs should import specific `VerifiedLibraries.*.Proofs.*` modules privately (avoiding the 260-import `VerifiedLibraries.RustStd` umbrella). When retiring a local VDec proof, prune its zero-reference `[[fn]]` entry from `Build/decompile*.toml`.

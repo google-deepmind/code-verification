@@ -25,6 +25,7 @@ import LibsignalBinary.Proofs.Spqr.PolyInterpPrep
 import LibsignalBinary.Proofs.Spqr.PolyInterp
 import LibsignalBinary.Proofs.Spqr.PolyNextChunkPure
 import GeneratedLean.VDec.SpqrV5PolyNextChunkDecomp
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # SPQR v1.6.0 `PolyEncoder::next_chunk` V5 General-`N` Basis Generation (`B80..B82`, `B155..B183 → B104`)
@@ -40,6 +41,7 @@ Proves the general-`N` Lagrange basis path (`n ≥ 2`, `n ∉ {3, 5, 30, 34, 36}
 set_option autoImplicit false
 
 namespace LibsignalBinary.Proofs.Spqr.PolyNextChunkVDecBasisGen
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64
 open Arm64.Process (ProcessOutcome)

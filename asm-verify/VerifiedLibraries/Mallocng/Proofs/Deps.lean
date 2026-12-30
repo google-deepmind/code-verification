@@ -296,6 +296,10 @@ structure MallocngDepsIface (onExit : ProcessOutcome → Prop) (pl : LinkPlaceme
           Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsToUninit addr len ∗ R) post) →
       (inst ≠ .system false 0#16) →
       (∀ rt, inst ≠ .sysReg false 0x5a20#15 rt) →
+      (match (generalizing := false) inst with | .msrDitImm _ => true | .sysReg false sysreg _ => sysreg == 0x5a15#15 | _ => false) = false →
+      isDetPureInst inst = true →
+      isMovprfxInst inst = false →
+      isExclLoadInst inst = false →
       Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsToUninit addr len ∗ R) post
 
 /-- Upgrade any `MuslAllocVmaDepsIface onExit pl` directly into a `MallocngDepsIface onExit pl`
@@ -364,6 +368,10 @@ structure MallocngDepsIfaceAt (vg : VaGranularity) (onExit : ProcessOutcome → 
           Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsToUninit addr len ∗ R) post) →
       (inst ≠ .system false 0#16) →
       (∀ rt, inst ≠ .sysReg false 0x5a20#15 rt) →
+      (match (generalizing := false) inst with | .msrDitImm _ => true | .sysReg false sysreg _ => sysreg == 0x5a15#15 | _ => false) = false →
+      isDetPureInst inst = true →
+      isMovprfxInst inst = false →
+      isExclLoadInst inst = false →
       Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsToUninit addr len ∗ R) post
 
 def MallocngDepsIfaceAt.ofMuslAllocVmaDeps {vg : VaGranularity}
@@ -423,6 +431,10 @@ structure MallocngCoreDepsIfaceAt (vg : VaGranularity) (onExit : ProcessOutcome 
           Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsToUninit addr len ∗ R) post) →
       (inst ≠ .system false 0#16) →
       (∀ rt, inst ≠ .sysReg false 0x5a20#15 rt) →
+      (match (generalizing := false) inst with | .msrDitImm _ => true | .sysReg false sysreg _ => sysreg == 0x5a15#15 | _ => false) = false →
+      isDetPureInst inst = true →
+      isMovprfxInst inst = false →
+      isExclLoadInst inst = false →
       Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsToUninit addr len ∗ R) post
 
 /-- Upgrade any `MuslAllocCoreVmaDepsIfaceAt vg onExit pl` into a `MallocngCoreDepsIfaceAt`. -/

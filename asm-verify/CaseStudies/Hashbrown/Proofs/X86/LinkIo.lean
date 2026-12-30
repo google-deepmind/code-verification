@@ -13,14 +13,14 @@ public import CaseStudies.Hashbrown.Proofs.X86.LinkAlloc
 public import CaseStudies.Hashbrown.Proofs.X86.RustMainDefs
 public import CaseStudies.Hashbrown.Proofs.X86.StderrUnix
 public import VerifiedLibraries.MuslRustX86.Proofs.ReadWrite
-public import VerifiedLibraries.MuslRustX86.Proofs.MemOps
 public import VerifiedLibraries.RustStdX86.Proofs.StdoutPrintChain
 public import VerifiedLibraries.RustStdX86.Proofs.LangStartCleanupBase
-public import VerifiedLibraries.RustStdX86.Proofs.LangStart
-public import VerifiedLibraries.RustStdX86.Proofs.StdinDefaultRead
+public import VerifiedLibraries.RustStdX86.Proofs.LangStartDefs
 public import VerifiedLibraries.RustStdX86.Proofs.StdinReadToEnd
 
+import CaseStudies.Hashbrown.Proofs.X86.MapOps
 import CaseStudies.Hashbrown.Proofs.X86.CliParseLeaf
+import VerifiedLibraries.RustStdX86.Proofs.StdinDefaultRead
 import CaseStudies.Hashbrown.Proofs.X86.CliParseSplitDec
 import CaseStudies.Hashbrown.Proofs.X86.RustMain
 import CaseStudies.Hashbrown.Proofs.X86.StepHelpers
@@ -53,7 +53,6 @@ and all task-local `Hashbrown` CLI/map/stderr/entry proofs into:
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 4000
 
 namespace CaseStudies.Hashbrown.X86
 
@@ -712,8 +711,8 @@ public structure HashbrownIoEnv
   hTooLongVa : (pl.atomAddr cliLineTooLongStrAtom.id).toNat + 21 ≤ X86_USER_VA_LIMIT.toNat
   hCmdStrings : CliCmdStringsCtx pl ctx
   hRRDef : pl.isUndefWeakTarget (.sym reserveRehashSym false) = false
-  hCapOvfDef : pl.isUndefWeakTarget (.sym rrCapOverflowSym false) = false
-  hAllocErrDef : pl.isUndefWeakTarget (.sym rrAllocErrSym false) = false
+  hCapOvfDef : pl.isUndefWeakTarget (.sym hbCapOverflowSym false) = false
+  hAllocErrDef : pl.isUndefWeakTarget (.sym hbAllocErrSym false) = false
   hDeallocDef : pl.isUndefWeakTarget (.sym rustDeallocSym false) = false
   hMemsetDef : pl.isUndefWeakTarget (.sym "memset" false) = false
   hMemsetGot : ctx ⊢ GotSlotFrozen pl (.sym "memset" false)
@@ -2347,6 +2346,10 @@ private theorem hb_stderr_write_fnSpecAt
 
 /-! ## 6. Public Exports: `hashbrownCli_closure_fnSpecAt` & `hashbrownCli_warm_drop_glue_fnSpecAt` -/
 
+private theorem le_sub_of_add3_le {a b c d : Nat} (h : a + b + c ≤ d) : c ≤ d - a := by omega
+
+private theorem le_of_add3_left {a b c d : Nat} (h : a + b + c ≤ d) : a ≤ d := by omega
+
 private theorem hbNewTemplate_ptsTo_io (pl : LinkPlacement) :
     RODataAtomLoaded hbNewTemplateDataAtom pl ⊢
       X86.ptsTo (pl.atomAddr hbNewTemplateDataAtom.id) .discarded
@@ -2638,7 +2641,8 @@ public theorem hashbrownCli_closure_fnSpecAt
     rw [env.hStdinAddr]
     have hAllocStdin := hb_rust_alloc_init_step_fnSpecAt (onExit := onExit) (oom := oom)
       (onFault := onFault) env.allocEnv hPl hLh hRandU td hUnlock γm γh hCtxM
-      0 8192 paInit saInit (by decide) (by decide) (by decide) (by omega) (by omega)
+      0 8192 paInit saInit (by decide) (by decide) (by decide)
+      (le_of_add3_left hPaInit) (le_of_add3_left hSaInit)
     have hCold := VerifiedLibraries.RustStdX86.stdin_cold_end_to_end_fnSpecAt
       (runCfg := cfg) (tls := some tp) (pl := pl) (ctx := ctx)
       (PoolInitHeap γm γh pl tp 0 paInit saInit)
@@ -2668,7 +2672,8 @@ public theorem hashbrownCli_closure_fnSpecAt
     have hFr := FnSpec.frame
       (X86.ptsToU64 (pl.symAddr globalPanicCountSym) (.own Qp.half) 0#64 ∗ X86.stdinOwn stdinBs) hCold
     have hRun := hFr rb retAddr stkCap hAl hDf (by
-      dsimp only [VerifiedLibraries.RustStdX86.stdinColdOrWarmFnSpec, FnSpec.withFrame] at hCap ⊢; omega)
+      dsimp only [VerifiedLibraries.RustStdX86.stdinColdOrWarmFnSpec, FnSpec.withFrame] at hCap ⊢
+      exact Nat.le_trans (by decide) hCap)
     dsimp only [rustMainStdinV4Spec, PStdin, PRead,
       VerifiedLibraries.RustStdX86.stdinColdOrWarmFnSpec, FnSpec.withFrame] at hRun ⊢
     refine X86.Reaches.bupd_left
@@ -2815,9 +2820,8 @@ public theorem hashbrownCli_closure_fnSpecAt
           VerifiedLibraries.MallocngX86.PoolInitHeap_eq_errno_sep]
         refine X86.sepConj_mono_right _ (X86.Entails.trans
           (VerifiedLibraries.MallocngX86.PoolInitHeapCore_step12 γm γh pl pa1 sa1) ?_)
-        have hS8 : VerifiedLibraries.Mallocng.Pure.mallocSlotsCost 8192 = 32 := by decide
         exact VerifiedLibraries.MallocngX86.PoolInitHeapCore_mono
-          (by dsimp only [pa1, netBudget]; omega) (by dsimp only [sa1]; omega)
+          (le_sub_of_add3_le hPaInit) (le_sub_of_add3_le hSaInit)
       refine X86.Entails.trans (X86.sepConj_mono_left _ hStep12) (X86.Entails.trans ?_ (X86.bupd_intro _))
       refine X86.Entails.trans ?_ (X86.sepExists_intro _ rb')
       refine X86.Entails.trans (by
@@ -2879,7 +2883,7 @@ public theorem hashbrownCli_closure_fnSpecAt
           VerifiedLibraries.MallocngX86.PoolInitHeap_eq_errno_sep]
         exact X86.sepConj_mono_right _
           (VerifiedLibraries.MallocngX86.PoolInitHeapCore_mono
-            (by dsimp only [netBudget]; omega) (by omega))
+            (Nat.le_trans (Nat.le_add_left _ _) hPa) (Nat.le_trans (Nat.le_add_left _ _) hSa))
       refine X86.Entails.trans (X86.sepConj_mono_left _ hReb) (X86.Entails.trans ?_ (X86.bupd_intro _))
       refine X86.Entails.trans ?_ (X86.sepExists_intro _ rb')
       refine X86.Entails.trans (by

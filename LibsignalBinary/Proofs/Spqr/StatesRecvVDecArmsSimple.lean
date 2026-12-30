@@ -26,6 +26,7 @@ import LibsignalBinary.Proofs.Spqr.RelocOwn
 import LibsignalBinary.Proofs.Spqr.StatesDefs
 import LibsignalBinary.Proofs.Spqr.StatesRecvVDecBase
 import LibsignalBinary.Proofs.Spqr.StatesRecvVDecHelpers3
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # SPQR v1.6.0 `States::recv` Simple Arms (ProofLib V5) (`StatesRecvVDecArmsSimple`)
@@ -40,6 +41,7 @@ set_option autoImplicit false
 public section
 
 namespace LibsignalBinary.Proofs.Spqr.StatesRecvVDecArmsSimple
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64 (leBytes64 leBytes128 word64OfBytesLE word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)

@@ -234,60 +234,61 @@ theorem initFsState_root_invariant_unconditional (inputs : ProcessInputs) :
     (initFsState inputs).tree.pathOf rootInodeId = some [] ∧
     (initFsState inputs).tree.inodes rootInodeId = some { mode := 0o755#16, content := .dir } ∧
     (initFsState inputs).entries [] = some .dir := by
-  have hfold_prefs : ∀ (prefs : List FsPath) (fs : FsState),
-      (∀ q ∈ prefs, q ≠ []) → RootDirInv fs.tree →
-      RootDirInv (prefs.foldl (fun acc pref => acc.setEntry pref (some .dir)) fs).tree := by
+  have hfold_prefs : ∀ (prefs : List FsPath) (t : FsTree),
+      (∀ q ∈ prefs, q ≠ []) → RootDirInv t →
+      RootDirInv (prefs.foldl (fun acc pref => acc.setEntry pref (some .dir)) t) := by
     intro prefs; induction prefs with
     | nil => intro _ _ h; exact h
     | cons p ps ih =>
-      intro fs hne h
+      intro t hne h
       rw [List.foldl_cons]
       exact ih _ (fun q hq => hne q (List.mem_cons_of_mem _ hq))
         (rootDirInv_setEntry h (hne p (List.mem_cons_self ..)) .dir)
-  have hdirs : ∀ (ds : List String) (fs : FsState), RootDirInv fs.tree →
-      RootDirInv (ds.foldl (fun fs d => (FsPath.nonEmptyPrefixes (normalizePath d)).foldl
-        (fun acc pref => acc.setEntry pref (some .dir)) fs) fs).tree := by
+  have hdirs : ∀ (ds : List String) (t : FsTree), RootDirInv t →
+      RootDirInv (ds.foldl (fun t d => (FsPath.nonEmptyPrefixes (normalizePath d)).foldl
+        (fun acc pref => acc.setEntry pref (some .dir)) t) t) := by
     intro ds; induction ds with
     | nil => intro _ h; exact h
     | cons d rest ih =>
-      intro fs h; rw [List.foldl_cons]
-      exact ih _ (hfold_prefs _ fs (nonEmptyPrefixes_ne_nil _) h)
-  have hfiles : ∀ (fls : List (String × List (BitVec 8))) (fs : FsState), RootDirInv fs.tree →
-      RootDirInv (fls.foldl (fun fs (p, bs) =>
+      intro t h; rw [List.foldl_cons]
+      exact ih _ (hfold_prefs _ t (nonEmptyPrefixes_ne_nil _) h)
+  have hfiles : ∀ (fls : List (String × List (BitVec 8))) (t : FsTree), RootDirInv t →
+      RootDirInv (fls.foldl (fun t (p, bs) =>
         let norm := normalizePath p
-        if norm.isEmpty then fs
+        if norm.isEmpty then t
         else
           let withAnc := ((FsPath.nonEmptyPrefixes norm).dropLast).foldl
-            (fun acc pref => acc.setEntry pref (some .dir)) fs
-          withAnc.setEntry norm (some (.file bs))) fs).tree := by
+            (fun acc pref => acc.setEntry pref (some .dir)) t
+          withAnc.setEntry norm (some (.file bs))) t) := by
     intro fls; induction fls with
     | nil => intro _ h; exact h
     | cons kv rest ih =>
       rcases kv with ⟨p, bs⟩
-      intro fs h; rw [List.foldl_cons]; dsimp only
+      intro t h; rw [List.foldl_cons]; dsimp only
       split
-      · exact ih fs h
+      · exact ih t h
       · next hne =>
         have hp : normalizePath p ≠ [] := by
           cases hn : normalizePath p with
           | nil => simp [hn] at hne
           | cons _ _ => simp
-        have hanc := hfold_prefs ((FsPath.nonEmptyPrefixes (normalizePath p)).dropLast) fs
+        have hanc := hfold_prefs ((FsPath.nonEmptyPrefixes (normalizePath p)).dropLast) t
           (fun q hq => nonEmptyPrefixes_ne_nil _ q
             (List.mem_of_mem_take (by rwa [← List.dropLast_eq_take]))) h
         exact ih _ (rootDirInv_setEntry hanc hp (.file bs))
-  have hempty : RootDirInv ({} : FsState).tree := by
+  have hempty : RootDirInv ({} : FsTree) := by
     refine ⟨rfl, rfl, ?_, rfl, by decide⟩
     intro kv hkv
     simp only [List.mem_singleton] at hkv
     subst hkv
     exact ⟨fun _ => rfl, fun _ => rfl⟩
   have hinv : RootDirInv (initFsState inputs).tree := by
-    unfold initFsState
-    exact hfiles inputs.files _ (hdirs inputs.dirs ({} : FsState) hempty)
+    unfold initFsState FsState.tree
+    exact hfiles inputs.files _ (hdirs inputs.dirs ({} : FsTree) hempty)
   refine ⟨hinv.lookup_root, hinv.path_root, hinv.root_inode, ?_⟩
   unfold FsState.entries FsTree.entries
-  rw [hinv.lookup_root, Option.bind_some, hinv.root_inode]
+  rw [show (initFsState inputs).kernel.tree = (initFsState inputs).tree from rfl,
+      hinv.lookup_root, Option.bind_some, hinv.root_inode]
   rfl
 
 end Arm64.Testing.Regression.InitFsState

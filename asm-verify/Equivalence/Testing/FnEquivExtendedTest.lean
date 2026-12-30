@@ -319,11 +319,14 @@ private theorem addScalar_run_common {img : ElfImage} {r1 r2 : Reg} {s0 : State}
     .exec he.aapcs.2.1
       (fetchState_of_fnEntry_fetchMem he rfl rfl (by rw [he.aapcs.1]; exact hf0))
       (by intro h; cases h)
+      (by unfold execInst; rw [he.wellFormed.2.2.2]; rfl)
   have hStep1 : Step Program.pureMem s1 s2 :=
     .exec hs1_run
       (fetchState_of_fnEntry_fetchMem he (by rw [hs1]; rfl) (by rw [hs1_mem])
         (by rw [hs1_pc, hs1_mem]; exact hf1))
       (by intro h; cases h)
+      (by unfold execInst; have hmp : s1.sve.pendingMovprfx = none := by rw [hs1]; exact he.wellFormed.2.2.2
+          rw [hmp]; rfl)
   have hNot0 : ¬ SubroutineStop s0 s0 :=
     not_subroutineStop_of_exec he.aapcs.2.1 (by rw [he.aapcs.1]; exact canExec_of_fetchMem hf0) he.lrNoExec rfl
   have hNot1 : ¬ SubroutineStop s0 s1 :=
@@ -457,11 +460,14 @@ public theorem fpCopy_fnEquivSyms :
     .exec heA.aapcs.2.1
       (fetchState_of_fnEntry_fetchMem heA rfl rfl (by rw [heA.aapcs.1]; exact hfA0))
       (by intro h; cases h)
+      (by unfold execInst; rw [heA.wellFormed.2.2.2]; rfl)
   have hStA1 : Step Program.pureMem sA1 sA2 :=
     .exec hsA1_run
       (fetchState_of_fnEntry_fetchMem heA (by rw [hsA1]; rfl) (by rw [hsA1_mem])
         (by rw [hsA1_pc, hsA1_mem]; exact hfA1))
       (by intro h; cases h)
+      (by unfold execInst; have hmp : sA1.sve.pendingMovprfx = none := by rw [hsA1]; exact heA.wellFormed.2.2.2
+          rw [hmp]; rfl)
   have hNotA0 : ¬ SubroutineStop sA sA :=
     not_subroutineStop_of_exec heA.aapcs.2.1 (by rw [heA.aapcs.1]; exact canExec_of_fetchMem hfA0) heA.lrNoExec rfl
   have hNotA1 : ¬ SubroutineStop sA sA1 :=
@@ -502,16 +508,21 @@ public theorem fpCopy_fnEquivSyms :
     .exec heB.aapcs.2.1
       (fetchState_of_fnEntry_fetchMem heB rfl rfl (by rw [heB.aapcs.1]; exact hfB0))
       (by intro h; cases h)
+      (by unfold execInst; rw [heB.wellFormed.2.2.2]; rfl)
   have hStB1 : Step Program.pureMem sB1 sB2 :=
     .exec hsB1_run
       (fetchState_of_fnEntry_fetchMem heB (by rw [hsB1]; rfl) (by rw [hsB1_mem])
         (by rw [hsB1_pc, hsB1_mem]; exact hfB1))
       (by intro h; cases h)
+      (by unfold execInst; have hmp : sB1.sve.pendingMovprfx = none := by rw [hsB1]; exact heB.wellFormed.2.2.2
+          rw [hmp]; rfl)
   have hStB2 : Step Program.pureMem sB2 sB3 :=
     .exec hsB2_run
       (fetchState_of_fnEntry_fetchMem heB (by rw [hsB2, hsB1]; rfl) (by rw [hsB2_mem])
         (by rw [hsB2_pc, hsB2_mem]; exact hfB2))
       (by intro h; cases h)
+      (by unfold execInst; have hmp : sB2.sve.pendingMovprfx = none := by rw [hsB2, hsB1]; exact heB.wellFormed.2.2.2
+          rw [hmp]; rfl)
   have hNotB0 : ¬ SubroutineStop sB sB :=
     not_subroutineStop_of_exec heB.aapcs.2.1 (by rw [heB.aapcs.1]; exact canExec_of_fetchMem hfB0) heB.lrNoExec rfl
   have hNotB1 : ¬ SubroutineStop sB sB1 :=
@@ -658,7 +669,7 @@ private theorem xorInOut_run_common {img : ElfImage} {r1 r2 : Reg} {s0 : State}
   have hs2_mem : s2.mem = s0.mem := by rw [hs2, hs1]; rfl
   have hs2_x0 : s2.readReg64 (.gpr 0#5) = s0.readReg64 (.gpr 0#5) := by
     simp [hs2, hs1, CpuState.advancePC, CpuState.readReg64, CpuState.writeReg64, RegFile.read, RegFile.write]
-  have hs3 : s3 = (s2.setMem (s2.mem.write8 (s2.readReg64 (.gpr 0#5) + 0#64)
+  have hs3 : s3 = (s2.storeMem (s2.mem.write8 (s2.readReg64 (.gpr 0#5) + 0#64)
       ((s2.readReg64 (.gpr 2#5)).setWidth 8))).advancePC :=
     exec_strb_imm s2 (.gpr 2#5) (.gpr 0#5) 0#64 (by intro h; cases h) (by rw [hs2_mem, hs2_x0]; exact hcanW)
       (by rw [hs2_x0]; exact pilot_untagDataAddr_eq_of_lt_2_48 s2 hva0)
@@ -685,10 +696,10 @@ private theorem xorInOut_run_common {img : ElfImage} {r1 r2 : Reg} {s0 : State}
   have hs2_pc : s2.pc = symEntry + 8#64 := by
     rw [hs2]; simp only [CpuState.advancePC, CpuState.writeReg64, hs1_pc]; bv_omega
   have hs3_pc : s3.pc = symEntry + 12#64 := by
-    rw [hs3]; simp only [CpuState.advancePC, CpuState.setMem, hs2_pc]; bv_omega
+    rw [hs3]; simp only [CpuState.advancePC, CpuState.storeMem, hs2_pc]; bv_omega
   have hs3_mem : s3.mem = s0.mem.write8 (s0.readReg64 (.gpr 0#5))
       (s0.mem.read8 (s0.readReg64 (.gpr 0#5)) ^^^ (s0.readReg64 (.gpr 1#5)).setWidth 8) := by
-    rw [hs3]; simp [CpuState.advancePC, CpuState.setMem, hs2_mem, hs2_x0, hbyte]
+    rw [hs3]; simp [CpuState.advancePC, CpuState.storeMem, hs2_mem, hs2_x0, hbyte]
   have hperm3 : s3.mem.perm = s0.mem.perm := by
     rw [hs3_mem]; exact write8_perm_eq s0.mem _ _
   have hs1_run : s1.status = .Running := by rw [hs1]; exact he.aapcs.2.1
@@ -698,16 +709,21 @@ private theorem xorInOut_run_common {img : ElfImage} {r1 r2 : Reg} {s0 : State}
     .exec he.aapcs.2.1
       (fetchState_of_fnEntry_fetchMem he rfl rfl (by rw [he.aapcs.1]; exact hf0))
       (by intro h; cases h)
+      (by unfold execInst; rw [he.wellFormed.2.2.2]; rfl)
   have hSt1 : Step Program.pureMem s1 s2 :=
     .exec hs1_run
       (fetchState_of_fnEntry_fetchMem he (by rw [hs1]; rfl) (by rw [hs1]; rfl)
         (by rw [hs1_pc]; simpa [hs1, CpuState.advancePC, CpuState.writeReg64] using hf1))
       (by intro h; cases h)
+      (by unfold execInst; have hmp : s1.sve.pendingMovprfx = none := by rw [hs1]; exact he.wellFormed.2.2.2
+          rw [hmp]; rfl)
   have hSt2 : Step Program.pureMem s2 s3 :=
     .exec hs2_run
       (fetchState_of_fnEntry_fetchMem he (by rw [hs2, hs1]; rfl) (by rw [hs2_mem])
         (by rw [hs2_pc, hs2_mem]; exact hf2))
       (by intro h; cases h)
+      (by unfold execInst; have hmp : s2.sve.pendingMovprfx = none := by rw [hs2, hs1]; exact he.wellFormed.2.2.2
+          rw [hmp]; rfl)
   have hSt3 : Step Program.pureMem s3 s4 := by
     have hcan3 := canExec_of_fetchMem hf3
     have hf3' : Program.pureMem.fetchMem s3.mem s3.pc = some (.ret (.gpr 30#5)) := by
@@ -741,6 +757,8 @@ private theorem xorInOut_run_common {img : ElfImage} {r1 r2 : Reg} {s0 : State}
     exact .exec hs3_run
       (fetchState_of_fnEntry_fetchMem he (by rw [hs3, hs2, hs1]; rfl) hperm3 hf3')
       (by intro h; cases h)
+      (by unfold execInst; have hmp : s3.sve.pendingMovprfx = none := by rw [hs3, hs2, hs1]; exact he.wellFormed.2.2.2
+          rw [hmp]; rfl)
   have hNot0 : ¬ SubroutineStop s0 s0 :=
     not_subroutineStop_of_exec he.aapcs.2.1 (by rw [he.aapcs.1]; exact canExec_of_fetchMem hf0) he.lrNoExec rfl
   have hNot1 : ¬ SubroutineStop s0 s1 :=
@@ -759,39 +777,39 @@ private theorem xorInOut_run_common {img : ElfImage} {r1 r2 : Reg} {s0 : State}
         rw [this]; exact canExec_of_fetchMem hf3) he.lrNoExec hperm3
   refine ⟨s4,
     .step hNot0 hSt0 (.step hNot1 hSt1 (.step hNot2 hSt2 (.step hNot3 hSt3 (.refl s4)))),
-    ⟨by simp [s4, exec_ret_state, hs3, hs2, hs1, CpuState.setPC, CpuState.advancePC, CpuState.setMem,
+    ⟨by simp [s4, exec_ret_state, hs3, hs2, hs1, CpuState.setPC, CpuState.advancePC, CpuState.storeMem,
         CpuState.readReg64, CpuState.writeReg64, RegFile.read, RegFile.write],
-     by simp [s4, exec_ret_state, hs3, hs2, hs1, CpuState.setPC, CpuState.advancePC, CpuState.setMem, CpuState.writeReg64],
+     by simp [s4, exec_ret_state, hs3, hs2, hs1, CpuState.setPC, CpuState.advancePC, CpuState.storeMem, CpuState.writeReg64],
      by simp [s4, exec_ret_state, CpuState.setPC, hs3_run]⟩,
     ?_, ?_, ?_⟩
   · simp [s4, exec_ret_state, CpuState.setPC, hs3_mem, Mem.readBytes, read8_write8_eq]
-  · simp [s4, exec_ret_state, hs3, hs2, hs1, CpuState.trace, CpuState.setPC, CpuState.advancePC, CpuState.setMem, CpuState.writeReg64]
+  · simp [s4, exec_ret_state, hs3, hs2, hs1, CpuState.trace, CpuState.setPC, CpuState.advancePC, CpuState.storeMem, CpuState.writeReg64]
   · refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_⟩
-    · simp [s4, exec_ret_state, hs3, hs2, hs1, CpuState.setPC, CpuState.advancePC, CpuState.setMem,
+    · simp [s4, exec_ret_state, hs3, hs2, hs1, CpuState.setPC, CpuState.advancePC, CpuState.storeMem,
         CpuState.readReg64, CpuState.writeReg64, RegFile.read, RegFile.write]
-    · simp [s4, exec_ret_state, hs3, hs2, hs1, CpuState.setPC, CpuState.advancePC, CpuState.setMem,
+    · simp [s4, exec_ret_state, hs3, hs2, hs1, CpuState.setPC, CpuState.advancePC, CpuState.storeMem,
         CpuState.readReg64, CpuState.writeReg64, RegFile.read, RegFile.write]
-    · simp [s4, exec_ret_state, hs3, hs2, hs1, CpuState.setPC, CpuState.advancePC, CpuState.setMem,
+    · simp [s4, exec_ret_state, hs3, hs2, hs1, CpuState.setPC, CpuState.advancePC, CpuState.storeMem,
         CpuState.readReg64, CpuState.writeReg64, RegFile.read, RegFile.write]
-    · simp [s4, exec_ret_state, hs3, hs2, hs1, CpuState.setPC, CpuState.advancePC, CpuState.setMem,
+    · simp [s4, exec_ret_state, hs3, hs2, hs1, CpuState.setPC, CpuState.advancePC, CpuState.storeMem,
         CpuState.readReg64, CpuState.writeReg64, RegFile.read, RegFile.write]
-    · simp [s4, exec_ret_state, hs3, hs2, hs1, CpuState.setPC, CpuState.advancePC, CpuState.setMem,
+    · simp [s4, exec_ret_state, hs3, hs2, hs1, CpuState.setPC, CpuState.advancePC, CpuState.storeMem,
         CpuState.readReg64, CpuState.writeReg64, RegFile.read, RegFile.write]
-    · simp [s4, exec_ret_state, hs3, hs2, hs1, CpuState.setPC, CpuState.advancePC, CpuState.setMem,
+    · simp [s4, exec_ret_state, hs3, hs2, hs1, CpuState.setPC, CpuState.advancePC, CpuState.storeMem,
         CpuState.readReg64, CpuState.writeReg64, RegFile.read, RegFile.write]
-    · simp [s4, exec_ret_state, hs3, hs2, hs1, CpuState.setPC, CpuState.advancePC, CpuState.setMem,
+    · simp [s4, exec_ret_state, hs3, hs2, hs1, CpuState.setPC, CpuState.advancePC, CpuState.storeMem,
         CpuState.readReg64, CpuState.writeReg64, RegFile.read, RegFile.write]
-    · simp [s4, exec_ret_state, hs3, hs2, hs1, CpuState.setPC, CpuState.advancePC, CpuState.setMem,
+    · simp [s4, exec_ret_state, hs3, hs2, hs1, CpuState.setPC, CpuState.advancePC, CpuState.storeMem,
         CpuState.readReg64, CpuState.writeReg64, RegFile.read, RegFile.write]
-    · simp [s4, exec_ret_state, hs3, hs2, hs1, CpuState.setPC, CpuState.advancePC, CpuState.setMem,
+    · simp [s4, exec_ret_state, hs3, hs2, hs1, CpuState.setPC, CpuState.advancePC, CpuState.storeMem,
         CpuState.readReg64, CpuState.writeReg64, RegFile.read, RegFile.write]
-    · simp [s4, exec_ret_state, hs3, hs2, hs1, CpuState.setPC, CpuState.advancePC, CpuState.setMem,
+    · simp [s4, exec_ret_state, hs3, hs2, hs1, CpuState.setPC, CpuState.advancePC, CpuState.storeMem,
         CpuState.readReg64, CpuState.writeReg64, RegFile.read, RegFile.write]
-    · simp [s4, exec_ret_state, hs3, hs2, hs1, CpuState.setPC, CpuState.advancePC, CpuState.setMem,
+    · simp [s4, exec_ret_state, hs3, hs2, hs1, CpuState.setPC, CpuState.advancePC, CpuState.storeMem,
         CpuState.readReg64, CpuState.writeReg64, RegFile.read, RegFile.write]
-    · simp [s4, exec_ret_state, hs3, hs2, hs1, CpuState.setPC, CpuState.advancePC, CpuState.setMem, CpuState.writeReg64]
-    · simp [s4, exec_ret_state, hs3, hs2, hs1, CpuState.setPC, CpuState.advancePC, CpuState.setMem, CpuState.writeReg64, calleeSavedVRegs]
-    · simp [s4, exec_ret_state, hs3, hs2, hs1, CpuState.setPC, CpuState.advancePC, CpuState.setMem, CpuState.writeReg64]
+    · simp [s4, exec_ret_state, hs3, hs2, hs1, CpuState.setPC, CpuState.advancePC, CpuState.storeMem, CpuState.writeReg64]
+    · simp [s4, exec_ret_state, hs3, hs2, hs1, CpuState.setPC, CpuState.advancePC, CpuState.storeMem, CpuState.writeReg64, calleeSavedVRegs]
+    · simp [s4, exec_ret_state, hs3, hs2, hs1, CpuState.setPC, CpuState.advancePC, CpuState.storeMem, CpuState.writeReg64]
     · exact hperm3
     · intro a hout _
       have hne : a ≠ s0.readReg64 (.gpr 0#5) := by

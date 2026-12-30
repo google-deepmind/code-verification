@@ -114,6 +114,51 @@ abbrev BlockInsnsSlowPropAt (offPred : Nat → Prop)
     BlockInsnsGoal tpidrMode svcNoTpidr atom pl ctx cc hints onExit envCtx tp rb0 cap blkId term
       post tailPost jump cont curOff st freeSlots d64Spills remOps fs env tr s
 
+/-- Any instruction accepted by `checkArm64StxrInsn` emits an `Op.storeExcl` op. -/
+theorem checkArm64StxrInsn_hasStoreExcl {lm : LeakModel} {cc : CallConv Arm64Loc}
+    {insn : Instr} {st st' : Arm64StepState} {ops : List Op}
+    (h : checkArm64StxrInsn lm cc insn st ops = some st') :
+    ∃ o ∈ ops, opHasStoreExcl o = true := by
+  cases insn with
+  | stxr sz rel rs rn rt =>
+      dsimp only [checkArm64StxrInsn] at h
+      rcases hB : lookupRegOps st.locMap rn with _ | ⟨bOps, kb, bVar⟩
+      · rw [hB] at h; cases h
+      · rw [hB] at h; dsimp only at h
+        cases hV : lookupRegOps
+            (LocMap.shift st.locMap (kb + (baseSpOps rn bVar).2.1 + natAlignAssertPushed sz)) rt with
+        | none => rw [hV] at h; cases h
+        | some p =>
+            rcases p with ⟨vOps, kv, vVar⟩
+            rw [hV] at h; dsimp only at h
+            cases hEq : arm64OpsEq ops _
+            · rw [hEq] at h; simp at h
+            · have hOps := (arm64OpsEq_iff _ _).mp hEq
+              rw [hOps]
+              let spInfo := baseSpOps rn bVar
+              let ka := natAlignAssertPushed sz
+              let ti := strTruncInfo sz (spInfo.2.2 + ka) vVar kv
+              exact ⟨.storeExcl (arm64MemWidthToMemW sz) (if rel then .release else .relaxed)
+                ti.2.2.2 ti.2.2.1, by simp [spInfo, ka, ti], rfl⟩
+  | _ => simp [checkArm64StxrInsn] at h
+
+theorem opsHaveStoreExcl_false_mem :
+    ∀ {ops : List Op}, opsHaveStoreExcl ops = false → ∀ o ∈ ops, opHasStoreExcl o = false
+  | [], _, _, ho => by cases ho
+  | op :: rest, hB, o, ho => by
+      simp only [opsHaveStoreExcl, Bool.or_eq_false_iff] at hB
+      rcases List.mem_cons.mp ho with rfl | hMem
+      · exact hB.1
+      · exact opsHaveStoreExcl_false_mem hB.2 o hMem
+
+theorem blkNoStoreExcl_of_fnHasNoStoreExcl {fn : V4Fn} {blk : V4Block}
+    (hFn : fnHasNoStoreExcl fn = true) (hBlk : blk ∈ fn.blocks) :
+    ∀ o ∈ blk.ops, opHasStoreExcl o = false := by
+  have hB : opsHaveStoreExcl blk.ops = false := by
+    have h1 := List.all_eq_true.mp hFn blk hBlk
+    simpa using h1
+  exact opsHaveStoreExcl_false_mem hB
+
 abbrev BlockInsnsSlowProp := BlockInsnsSlowPropAt (fun _ => True)
 
 structure BlockInsnsHyps
@@ -217,7 +262,9 @@ structure BlockInsnsHyps
         indStack ≤ (if desc.isTail then hints.frameSize + maxCalleeStack else maxCalleeStack) ∧
         callConvToCallSig? calleeCc indStack desc.flavor = some sig ∧
         (ctx ⊢ AtomSep.ABI.V2.UnwindFnSpecAt ⟨onExit, v4CallUnwind fn.allocas ab onUnwind⟩
-          targetPc (V4CallSpec.toCallSpec sig spec))
+          targetPc
+          (if desc.isTail then V4CallSpec.toCallSpec sig spec
+           else V4CallSpec.toCallSpecAtSp sig (rb0.sp - BitVec.ofNat 64 hints.frameSize) spec))
   hGoIndCalls : hints.goFpRedZone = true →
       ∀ (desc : Arm64IndCallDesc) (calleeCc : CallConv Arm64Loc)
         (targetPc : BitVec 64) (spec : V4CallSpec SepProp),
@@ -382,6 +429,9 @@ structure BlockInsnsHyps
   hUnwindExit : trackSlots = true → ∀ pc',
       (StackBelow (hints.stackEntryBase rb0.sp) cap ∗ onUnwind pc' ∗ tpidrOpt tpidrMode tp) ⊢ cont pc'
   hUnwindFalse : trackSlots = false → ∀ pc', onUnwind pc' ⊢ ⌜False⌝
+  hCpu : hints.reqCpu ≠ .baseline →
+      ctx ⊢ AtomSep.cpuProp (fun c => AtomSep.cpuProfileSupports hints.reqCpu c = true) :=
+    by exact fun h => absurd rfl h
 
 theorem blockInsns_callUnwind_reclaim
     {tpidrMode : Option Dfrac} {exactPres : Bool} {outerFlavor : AbiFlavor} {trackSlots : Bool}
@@ -475,6 +525,24 @@ theorem blockInsns_noD64Shift {atom : CodeAtom} {exactPres : Bool} {curOff m k n
       | _ => True := fun hEx i hi => by
   have hEq : curOff + k * 4 + i * 4 = curOff + (i + k) * 4 := by omega
   rw [hEq]; exact hNoD64 hEx (i + k) (by omega)
+
+private theorem cacheLineSize_eq_of_beq {a b : AsmCore.CacheLineSize} (h : (a == b) = true) : a = b := by
+  cases a <;> cases b <;> first | rfl | cases h
+
+private theorem sveVl_eq_of_beq {a b : _root_.Arm64.SveVl} (h : (a == b) = true) : a = b := by
+  cases a <;> cases b <;> first | rfl | cases h
+
+theorem cpuProfile_eq_of_beq {a b : _root_.Arm64.CpuProfile} (h : (a == b) = true) : a = b := by
+  change _root_.Arm64.instBEqCpuProfile.beq a b = true at h
+  cases a; cases b
+  simp only [_root_.Arm64.instBEqCpuProfile.beq, Bool.and_eq_true] at h
+  rcases h with ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10,
+    h11, h12, h13, h14, h15, h16, h17, h18, h19, h20, h21, h22, h23, h24, h25⟩
+  have h1' := cacheLineSize_eq_of_beq h1
+  have h2' := cacheLineSize_eq_of_beq h2
+  have h25' := sveVl_eq_of_beq h25
+  simp only [beq_iff_eq] at h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 h20 h21 h22 h23 h24
+  subst_vars; rfl
 
 end -- public section
 

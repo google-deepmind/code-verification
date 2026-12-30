@@ -188,14 +188,14 @@ private theorem ldadd8_rel_llsc_loop (onExit : ProcessOutcome → Prop) (pl : Li
 theorem aarch64_ldadd8_rel_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (dqLse : Dfrac) (lseFlag : BitVec 8) (old0 : BitVec 64) :
     AbiCallOk onExit (pl.atomAddr aarch64_ldadd8_relAtom.id)
-      (CodeAtomLoaded aarch64_ldadd8_relAtom pl)
+      (CodeAtomLoaded aarch64_ldadd8_relAtom pl ∗ lseFlagGuard lseFlag)
       (aarch64Ldadd8Spec (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag old0) := by
   apply AbiCallOk.of_exact_stack
   intro rb _hsp
   dsimp only [aarch64Ldadd8Spec, ptsToU8, ptsToU64]
   apply Reaches.mono_pre (P' :=
     ⌜rb.x1.toNat % 8 = 0⌝ ∗
-    (CodeAtomLoaded aarch64_ldadd8_relAtom pl ∗
+    ((CodeAtomLoaded aarch64_ldadd8_relAtom pl ∗ lseFlagGuard lseFlag) ∗
       regsOwn rb ∗
       StackBelow rb.sp 0 ∗
       ptsTo (pl.symAddr "__aarch64_have_lse_atomics") dqLse [lseFlag] ∗
@@ -217,10 +217,11 @@ theorem aarch64_ldadd8_rel_atom_ok (onExit : ProcessOutcome → Prop) (pl : Link
           ptsTo (pl.symAddr "__aarch64_have_lse_atomics") dqLse [lseFlag] ∗
           ptsTo rb.x1 .full (leBytes64 old0) ∗
           exclFuel k)
-        (by sep_perm)
+        (by sep_cancel)
         (ldadd8_rel_llsc_loop onExit pl dqLse lseFlag old0 rb.x0 k
           { rb with x16 := rb.x0 } halign rfl))
   · -- LSE branch (`lseFlag ≠ 0#8`)
+    rw [lseFlagGuard_eq_cpuLse_of_zext64 hlse]
     sym_steps 1
     sym_ret
     exact OutlineLdaddPreserved.of_fields
@@ -230,7 +231,7 @@ theorem aarch64_ldadd8_rel_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
     (dqLse : Dfrac) (lseFlag : BitVec 8) (old0 : BitVec 64)
     (hsym : pl.symAddr "__aarch64_ldadd8_rel" = pl.atomAddr aarch64_ldadd8_relAtom.id) :
     AbiCallOk onExit (pl.symAddr "__aarch64_ldadd8_rel")
-      (CodeAtomLoaded aarch64_ldadd8_relAtom pl)
+      (CodeAtomLoaded aarch64_ldadd8_relAtom pl ∗ lseFlagGuard lseFlag)
       (aarch64Ldadd8Spec (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag old0) := by
   rw [hsym]
   exact aarch64_ldadd8_rel_atom_ok onExit pl dqLse lseFlag old0
@@ -294,14 +295,14 @@ private theorem ldadd8_relax_llsc_loop (onExit : ProcessOutcome → Prop) (pl : 
 theorem aarch64_ldadd8_relax_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (dqLse : Dfrac) (lseFlag : BitVec 8) (old0 : BitVec 64) :
     AbiCallOk onExit (pl.atomAddr aarch64_ldadd8_relaxAtom.id)
-      (CodeAtomLoaded aarch64_ldadd8_relaxAtom pl)
+      (CodeAtomLoaded aarch64_ldadd8_relaxAtom pl ∗ lseFlagGuard lseFlag)
       (aarch64Ldadd8Spec (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag old0) := by
   apply AbiCallOk.of_exact_stack
   intro rb _hsp
   dsimp only [aarch64Ldadd8Spec, ptsToU8, ptsToU64]
   apply Reaches.mono_pre (P' :=
     ⌜rb.x1.toNat % 8 = 0⌝ ∗
-    (CodeAtomLoaded aarch64_ldadd8_relaxAtom pl ∗
+    ((CodeAtomLoaded aarch64_ldadd8_relaxAtom pl ∗ lseFlagGuard lseFlag) ∗
       regsOwn rb ∗
       StackBelow rb.sp 0 ∗
       ptsTo (pl.symAddr "__aarch64_have_lse_atomics") dqLse [lseFlag] ∗
@@ -323,10 +324,11 @@ theorem aarch64_ldadd8_relax_atom_ok (onExit : ProcessOutcome → Prop) (pl : Li
           ptsTo (pl.symAddr "__aarch64_have_lse_atomics") dqLse [lseFlag] ∗
           ptsTo rb.x1 .full (leBytes64 old0) ∗
           exclFuel k)
-        (by sep_perm)
+        (by sep_cancel)
         (ldadd8_relax_llsc_loop onExit pl dqLse lseFlag old0 rb.x0 k
           { rb with x16 := rb.x0 } halign rfl))
   · -- LSE branch (`lseFlag ≠ 0#8`)
+    rw [lseFlagGuard_eq_cpuLse_of_zext64 hlse]
     sym_steps 1
     sym_ret
     exact OutlineLdaddPreserved.of_fields
@@ -336,7 +338,7 @@ theorem aarch64_ldadd8_relax_sym_ok {onExit : ProcessOutcome → Prop} {pl : Lin
     (dqLse : Dfrac) (lseFlag : BitVec 8) (old0 : BitVec 64)
     (hsym : pl.symAddr "__aarch64_ldadd8_relax" = pl.atomAddr aarch64_ldadd8_relaxAtom.id) :
     AbiCallOk onExit (pl.symAddr "__aarch64_ldadd8_relax")
-      (CodeAtomLoaded aarch64_ldadd8_relaxAtom pl)
+      (CodeAtomLoaded aarch64_ldadd8_relaxAtom pl ∗ lseFlagGuard lseFlag)
       (aarch64Ldadd8Spec (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag old0) := by
   rw [hsym]
   exact aarch64_ldadd8_relax_atom_ok onExit pl dqLse lseFlag old0
@@ -400,14 +402,14 @@ private theorem ldadd4_rel_llsc_loop (onExit : ProcessOutcome → Prop) (pl : Li
 theorem aarch64_ldadd4_rel_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (dqLse : Dfrac) (lseFlag : BitVec 8) (old0 : BitVec 32) :
     AbiCallOk onExit (pl.atomAddr aarch64_ldadd4_relAtom.id)
-      (CodeAtomLoaded aarch64_ldadd4_relAtom pl)
+      (CodeAtomLoaded aarch64_ldadd4_relAtom pl ∗ lseFlagGuard lseFlag)
       (aarch64Ldadd4Spec (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag old0) := by
   apply AbiCallOk.of_exact_stack
   intro rb _hsp
   dsimp only [aarch64Ldadd4Spec, ptsToU8, ptsToU32]
   apply Reaches.mono_pre (P' :=
     ⌜rb.x1.toNat % 4 = 0⌝ ∗
-    (CodeAtomLoaded aarch64_ldadd4_relAtom pl ∗
+    ((CodeAtomLoaded aarch64_ldadd4_relAtom pl ∗ lseFlagGuard lseFlag) ∗
       regsOwn rb ∗
       StackBelow rb.sp 0 ∗
       ptsTo (pl.symAddr "__aarch64_have_lse_atomics") dqLse [lseFlag] ∗
@@ -437,10 +439,11 @@ theorem aarch64_ldadd4_rel_atom_ok (onExit : ProcessOutcome → Prop) (pl : Link
           ptsTo (pl.symAddr "__aarch64_have_lse_atomics") dqLse [lseFlag] ∗
           ptsTo rb.x1 .full (leBytes32 old0) ∗
           exclFuel k)
-        (by sep_perm)
+        (by sep_cancel)
         (ldadd4_rel_llsc_loop onExit pl dqLse lseFlag old0 (rb.x0.truncate 32) k
           { rb with x16 := x16Val } halign hx16))
   · -- LSE branch (`lseFlag ≠ 0#8`)
+    rw [lseFlagGuard_eq_cpuLse_of_zext64 hlse]
     sym_steps 1
     have hsum :
         BitVec.truncate 32 (BitVec.zeroExtend 64 old0 + (rb.x0 &&& 4294967295#64)) =
@@ -455,7 +458,7 @@ theorem aarch64_ldadd4_rel_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
     (dqLse : Dfrac) (lseFlag : BitVec 8) (old0 : BitVec 32)
     (hsym : pl.symAddr "__aarch64_ldadd4_rel" = pl.atomAddr aarch64_ldadd4_relAtom.id) :
     AbiCallOk onExit (pl.symAddr "__aarch64_ldadd4_rel")
-      (CodeAtomLoaded aarch64_ldadd4_relAtom pl)
+      (CodeAtomLoaded aarch64_ldadd4_relAtom pl ∗ lseFlagGuard lseFlag)
       (aarch64Ldadd4Spec (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag old0) := by
   rw [hsym]
   exact aarch64_ldadd4_rel_atom_ok onExit pl dqLse lseFlag old0

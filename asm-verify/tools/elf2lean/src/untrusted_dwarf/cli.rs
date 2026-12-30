@@ -31,7 +31,11 @@ use std::process::{Command, ExitCode};
 use anyhow::{Context, Result, bail};
 use clap::Parser;
 
-use super::{DwarfTypeLayout, read_elf_dwarf};
+use super::go_layout::{
+    check_go_types, insert_canonical_go_abi_layouts, is_go_elf, render_go_layout_lean,
+    select_go_layouts, wrap_lean_module,
+};
+use super::{DwarfObject, DwarfTypeLayout, read_elf_dwarf};
 use crate::untrusted_driver::{
     ExportConfig, NATIVE_CFLAGS, NATIVE_CXX_EXTRA_FLAGS, NativeDriver, NativeObjectConfig,
     Toolchain, c_stem_ident, extract, find_zig_binary, load_configs,
@@ -278,33 +282,74 @@ fn config_layouts(config: &Path) -> Result<BTreeMap<String, DwarfTypeLayout>> {
 #[command(
     name = "elf2lean layout",
     about = "Print DWARF struct/union layouts",
-    after_help = "Examples:\n  tools/target/release/elf2lean layout Implementation/my_lib/translation.toml\n  tools/target/release/elf2lean layout Examples/Generated/MyLibIndex.json Widget --lean"
+    after_help = "Examples:\n  tools/target/release/elf2lean layout Implementation/my_lib/translation.toml\n  tools/target/release/elf2lean layout Examples/Generated/MyLibIndex.json Widget --lean\n  tools/target/release/elf2lean layout my_app.elf --go --go-runtime-core --check-go-types --lean --bitvec"
 )]
 struct LayoutArgs {
-    /// A relocatable `.o` with DWARF, a `*Index.json`, or a `translation.toml`.
+    /// A relocatable `.o` or ELF binary with DWARF, a `*Index.json`, or a `translation.toml`.
     input: PathBuf,
     /// Only types whose name, tag or typedef contains this (exact matches win).
     filter: Option<String>,
-    /// Print only the Lean `abbrev` definitions.
+    /// Print only the Lean definitions.
     #[arg(long)]
     lean: bool,
+    /// Enable Go layout mode (canonical Go ABI headers, Go naming/filtering).
+    #[arg(long)]
+    go: bool,
+    /// Emit `@[expose] def off<Field> : BitVec 64 := 0x...#64` in addition to `Nat` sizes/offsets.
+    #[arg(long)]
+    bitvec: bool,
+    /// Wrap `--lean` output in a Lean 4 `module` with Apache 2.0 header and `namespace <NS>`.
+    #[arg(long)]
+    namespace: Option<String>,
+    /// Write output to a file instead of stdout.
+    #[arg(long)]
+    out: Option<PathBuf>,
+    /// Cross-check DWARF struct sizes and field offsets against `.go.type` descriptors.
+    #[arg(long)]
+    check_go_types: bool,
+    /// Preset filter selecting core Go runtime/ABI structs (`runtime.g`, `runtime.m`, ...).
+    #[arg(long)]
+    go_runtime_core: bool,
 }
 
-fn load_layouts(input: &Path) -> Result<BTreeMap<String, DwarfTypeLayout>> {
+struct LoadedLayouts {
+    layouts: BTreeMap<String, DwarfTypeLayout>,
+    dwarf_obj: Option<DwarfObject>,
+    raw_elf: Option<Vec<u8>>,
+}
+
+fn load_layouts(input: &Path) -> Result<LoadedLayouts> {
     let ext = input.extension().and_then(|e| e.to_str()).unwrap_or("");
     match ext {
         "json" => {
             let text = std::fs::read_to_string(input)?;
             let idx: crate::untrusted_index::TargetSymbolIndex = serde_json::from_str(&text)
                 .with_context(|| format!("{} is not a *Index.json", input.display()))?;
-            Ok(idx
-                .dwarf_types
-                .into_iter()
-                .map(|l| (l.name.clone(), l))
-                .collect())
+            Ok(LoadedLayouts {
+                layouts: idx
+                    .dwarf_types
+                    .into_iter()
+                    .map(|l| (l.name.clone(), l))
+                    .collect(),
+                dwarf_obj: None,
+                raw_elf: None,
+            })
         }
-        "toml" => config_layouts(input),
-        _ => Ok(read_elf_dwarf(&std::fs::read(input)?)?.layouts),
+        "toml" => Ok(LoadedLayouts {
+            layouts: config_layouts(input)?,
+            dwarf_obj: None,
+            raw_elf: None,
+        }),
+        _ => {
+            let bytes = std::fs::read(input)?;
+            let dw = read_elf_dwarf(&bytes)?;
+            let layouts = dw.layouts.clone();
+            Ok(LoadedLayouts {
+                layouts,
+                dwarf_obj: Some(dw),
+                raw_elf: Some(bytes),
+            })
+        }
     }
 }
 
@@ -363,7 +408,7 @@ pub fn render_layout_table(l: &DwarfTypeLayout) -> String {
     s
 }
 
-fn lean_ident(s: &str) -> String {
+pub(crate) fn lean_ident(s: &str) -> String {
     let mut out: String = s
         .chars()
         .map(|c| {
@@ -455,19 +500,78 @@ pub fn run_layout_cli(args: &[String]) -> ExitCode {
         }
     };
     let res = (|| -> Result<()> {
-        let layouts = load_layouts(&a.input)?;
-        let sel = select_layouts(&layouts, a.filter.as_deref());
+        let mut loaded = load_layouts(&a.input)?;
+        let detected_go = loaded.raw_elf.as_deref().is_some_and(is_go_elf);
+        let go_mode = a.go || a.go_runtime_core || a.check_go_types || detected_go;
+        let include_abi_headers = a.go || a.go_runtime_core;
+        if include_abi_headers {
+            insert_canonical_go_abi_layouts(&mut loaded.layouts);
+        }
+
+        let sel: Vec<&DwarfTypeLayout> = if a.go_runtime_core {
+            let filters: Vec<String> = a.filter.iter().cloned().collect();
+            select_go_layouts(&loaded.layouts, true, &filters, include_abi_headers)
+        } else {
+            select_layouts(&loaded.layouts, a.filter.as_deref())
+        };
         if sel.is_empty() {
             bail!(
                 "no DWARF layout matches (input has {} layouts)",
-                layouts.len()
+                loaded.layouts.len()
             );
         }
-        for l in sel {
-            if !a.lean {
-                println!("{}", render_layout_table(l));
+
+        if a.check_go_types {
+            let (Some(raw_elf), Some(dw)) = (loaded.raw_elf.as_deref(), loaded.dwarf_obj.as_ref())
+            else {
+                bail!("--check-go-types requires an ELF binary input");
+            };
+            let report = check_go_types(raw_elf, dw, &sel)?;
+            eprintln!("{}", report.summary_line());
+            report.ensure_ok()?;
+        }
+
+        let mut body = String::new();
+        for (i, l) in sel.iter().enumerate() {
+            if i > 0 {
+                body.push('\n');
             }
-            println!("{}", render_layout_lean(&layouts, l));
+            if !a.lean {
+                body.push_str(&render_layout_table(l));
+                body.push('\n');
+            }
+            if go_mode || a.bitvec {
+                body.push_str(&render_go_layout_lean(&loaded.layouts, l, a.bitvec));
+            } else {
+                body.push_str(&render_layout_lean(&loaded.layouts, l));
+            }
+        }
+
+        let output = match a.namespace.as_deref().filter(|s| !s.trim().is_empty()) {
+            Some(ns) if a.lean => {
+                let title = if go_mode {
+                    "Go Runtime & ABI Layouts (Generated by `elf2lean layout --go`)"
+                } else {
+                    "DWARF Struct & Union Layouts (Generated by `elf2lean layout`)"
+                };
+                wrap_lean_module(&body, ns, title)
+            }
+            Some(_) => {
+                bail!("--namespace requires --lean");
+            }
+            None => body,
+        };
+
+        if let Some(out_path) = &a.out {
+            if let Some(parent) = out_path.parent()
+                && !parent.as_os_str().is_empty()
+            {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::write(out_path, output)
+                .with_context(|| format!("failed to write `{}`", out_path.display()))?;
+        } else {
+            print!("{output}");
         }
         Ok(())
     })();

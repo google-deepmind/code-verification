@@ -13,6 +13,7 @@ import ProofLib.Arm64.V5
 import GeneratedLean.VDec.SpqrV5DecodeVarintDecomp
 public import LibsignalBinary.Proofs.Spqr.ProtoVarintBase
 import LibsignalBinary.Proofs.Spqr.ProtoVarintDecBase
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # SPQR v1.6.0 `prost::encoding::varint::decode_varint` Contract (`ProtoVarintDec`)
@@ -26,6 +27,7 @@ against `GeneratedLean.VDec.SpqrV5DecodeVarintDecomp`, delegating the slow fallb
 set_option autoImplicit false
 
 namespace LibsignalBinary.Proofs.Spqr.ProtoVarintDec
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64 (leBytes64)
 open Arm64.Process (ProcessOutcome)

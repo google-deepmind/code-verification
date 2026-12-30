@@ -19,6 +19,7 @@ import ProofLib.Arm64.V5
 import GeneratedLean.VDec.ProtoV5EncLen01Decomp
 import GeneratedLean.VDec.ProtoV5EncLen02Decomp
 import GeneratedLean.VDec.ProtoV5EncLen03Decomp
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `prost::Message::encoded_len` Pure Models & Leaf Contracts (`Protocol.CodecsEncodedLen1`)
@@ -29,6 +30,7 @@ set_option autoImplicit false
 set_option maxHeartbeats 400000
 public section
 namespace LibsignalBinary.Proofs.Protocol.CodecsEncodedLen1
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep.ObjLink (LinkPlacement)
@@ -440,7 +442,8 @@ private theorem v5_encLen_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
       FlatAt ⊢ BufWitness (promoteFn (deadLastFn fn) Mem2RegPlan.empty)
         (deadEnvCtx pl hints ccTable).symAddr ab 0#64 (deadLastFn fn).entry
         [.int .w64 ptr] (initRegs Mem2RegPlan.empty)
-        (fun rets => matchGprList 1 rets fun rs => ⌜rs = [BitVec.ofNat 64 total]⌝ ∗ FlatAt)) :
+        (fun rets => matchGprList 1 rets fun rs => ⌜rs = [BitVec.ofNat 64 total]⌝ ∗ FlatAt))
+    (hNoStxr : ProofLib.V4.fnHasNoStoreExcl (deadLastFn fn) = true := by decide +kernel) :
     AbiCallOk onExit (pl.atomAddr atom.id) ctx
       { stackNeed := 16
         pre := fun rb => ⌜rb.x0 = ptr ∧ total < 2 ^ 64⌝ ∗ OrigAt
@@ -465,6 +468,7 @@ private theorem v5_encLen_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
     (hNoIndExt := fun _ h => by simp [deadLastHint, h8] at h)
     (hNoTailInd := by simp [deadLastHint, h9])
     (hJumpTablesExt := fun _ h => by simp [deadLastHint, h10] at h)
+    (hNoStxr := hNoStxr)
   rw [hFrame, hCcEq] at hW
   refine abiCallOk_of_funcIR_buf_noTpidr_gpr (plan := Mem2RegPlan.empty) (checkMem2Reg_empty _) rfl
     (Nat.le_refl 16) hW.forget

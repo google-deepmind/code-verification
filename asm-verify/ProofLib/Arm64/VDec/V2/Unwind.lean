@@ -1625,6 +1625,22 @@ def arm64UnwindV2ArchOps : V2ArchOps where
 
 run_meta registerV2ArchOps arm64UnwindV2ArchOps
 
+private def closeByFalseHypUnwind? (g : MVarId) (hypName : Name) : TacticM Bool := do
+  let saved ← saveState
+  let closed ← g.withContext do
+    let some decl := (← getLCtx).findFromUserName? hypName | return false
+    let hTy ← whnf (← instantiateMVars decl.type)
+    if hTy.isConstOf ``False then
+      let tgt ← instantiateMVars (← g.getType)
+      let u ← getLevel tgt
+      g.assign (mkApp2 (mkConst ``False.elim [u]) tgt decl.toExpr)
+      return true
+    return false
+  if closed then
+    return true
+  restoreState saved
+  return false
+
 private def unpackEntryArgsUnwind (v2Ops : V2ArchOps) (g : MVarId) (argsName hmatchName : Name) :
     TacticM MVarId := do
   let mut g := g
@@ -1659,7 +1675,8 @@ private def unpackEntryArgsUnwind (v2Ops : V2ArchOps) (g : MVarId) (argsName hma
           sNil.mvarId.tryClear mDecl.fvarId
         else
           return sNil.mvarId
-      let _ ← evalTacticAt (← `(tactic| contradiction)) sCons.mvarId
+      if !(← closeByFalseHypUnwind? sCons.mvarId curHmName) then
+        let _ ← evalTacticAt (← `(tactic| contradiction)) sCons.mvarId
       g := gNil
       break
     | some false =>
@@ -1670,7 +1687,8 @@ private def unpackEntryArgsUnwind (v2Ops : V2ArchOps) (g : MVarId) (argsName hma
       let subs ← g.cases argsFVar
         #[{ varNames := [] }, { varNames := [`_v_tmp, restName] }]
       let #[sNil, sCons] := subs | break
-      let _ ← evalTacticAt (← `(tactic| contradiction)) sNil.mvarId
+      if !(← closeByFalseHypUnwind? sNil.mvarId curHmName) then
+        let _ ← evalTacticAt (← `(tactic| contradiction)) sNil.mvarId
       let vSubs ← sCons.mvarId.withContext do
         let some vDecl := (← getLCtx).findFromUserName? `_v_tmp
           | throwError "unpackEntryArgsUnwind: missing `_v_tmp`"
@@ -1678,6 +1696,8 @@ private def unpackEntryArgsUnwind (v2Ops : V2ArchOps) (g : MVarId) (argsName hma
           #[{ varNames := [argName] }, { varNames := [argName] },
             { varNames := [argName] }, { varNames := [argName] }]
       let mut nextGoal? : Option MVarId := none
+      let hm0Id := mkIdent hm0Name
+      let hmRestId := mkIdent hmRestName
       for vs in vSubs do
         let hmSubs ← vs.mvarId.withContext do
           let some mDecl := (← getLCtx).findFromUserName? curHmName
@@ -1686,16 +1706,30 @@ private def unpackEntryArgsUnwind (v2Ops : V2ArchOps) (g : MVarId) (argsName hma
         let #[sAnd] := hmSubs
           | throwError "unpackEntryArgsUnwind: unexpected `ArgsMatchLocs` cases result"
         let gsSimp ← evalTacticAt (← `(tactic|
-          try dsimp only [$argsMatchId:ident, $matchesValId:ident] at *)) sAnd.mvarId
+          try dsimp only [$argsMatchId:ident, $matchesValId:ident] at $hm0Id:ident $hmRestId:ident))
+          sAnd.mvarId
         let [gSimp] := gsSimp | continue
-        let saved ← saveState
-        let closed ← try
-          let rem ← evalTacticAt (← `(tactic| contradiction)) gSimp
-          if rem.isEmpty then Pure.pure true
-          else restoreState saved; Pure.pure false
-        catch _ =>
-          restoreState saved; Pure.pure false
-        if closed then continue
+        if ← closeByFalseHypUnwind? gSimp hm0Name then
+          continue
+        let hm0IsTrue ← gSimp.withContext do
+          if let some hm0Decl := (← getLCtx).findFromUserName? hm0Name then
+            return (← whnf (← instantiateMVars hm0Decl.type)).isConstOf ``True
+          return false
+        if !hm0IsTrue then
+          let saved ← saveState
+          let closed ← try
+            let rem ← evalTacticAt (← `(tactic| nomatch $hm0Id:ident)) gSimp
+            if rem.isEmpty then Pure.pure true
+            else restoreState saved; Pure.pure false
+          catch _ =>
+            restoreState saved
+            try
+              let rem ← evalTacticAt (← `(tactic| contradiction)) gSimp
+              if rem.isEmpty then Pure.pure true
+              else restoreState saved; Pure.pure false
+            catch _ =>
+              restoreState saved; Pure.pure false
+          if closed then continue
         let gClean ← gSimp.withContext do
           if let some hm0Decl := (← getLCtx).findFromUserName? hm0Name then
             gSimp.tryClear hm0Decl.fvarId

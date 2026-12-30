@@ -13,16 +13,16 @@ public import LibsignalBinary.Proofs.Wire.BytesDefs
 import LibsignalBinary.Proofs.Wire.BytesStaticPromotable
 import LibsignalBinary.Proofs.Wire.BytesPromotableCow
 import LibsignalBinary.Proofs.Wire.BytesSharedMut
+import ProofLib.Arm64.Object.PlacementTransport
 import ProofLib.Arm64.V5
-import GeneratedLean.VDec.WireV5BytesFinishGrowDecomp
-import GeneratedLean.VDec.WireV5BytesDoReserveDecomp
 import GeneratedLean.VDec.WireV5BytesReserveInnerDecomp
 
 /-!
 # `BytesMut::reserve_inner` & `RawVecInner` Growth Proofs (`Wire.BytesReserve`)
 
-Verifies `RawVecInner::finish_grow`, `RawVecInner::do_reserve_and_handle`, and all 4 operational
-paths of `BytesMut::reserve_inner` via `ProofLib.Arm64.V5`.
+Verifies `BytesMut::reserve_inner` (all 4 operational paths) via `ProofLib.Arm64.V5`,
+delegating `RawVecInner::{finish_grow, do_reserve_and_handle}` to
+`VerifiedLibraries.RustStd.Proofs.Alloc.DoReserveAlloc` via COMDAT-twin reduction.
 -/
 
 set_option autoImplicit false
@@ -36,9 +36,10 @@ open Arm64.Process (ProcessOutcome)
 open AtomSep (
   SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk MachineRegs
   ptsTo ptsToU8 ptsToU64 ptsToUninit CodeAtomLoaded emp
-  ptsToUninit_add sepConj_mono_left pure_sepConj_intro_left sepExists_intro
+  ptsToUninit_add sepConj_mono_left pure_sepConj_elim_left pure_sepConj_intro_left
+  sepExists_intro sepExists_elim
 )
-open AtomSep.ObjLink (CodeAtom LinkPlacement)
+open AtomSep.ObjLink (CodeAtom LinkPlacement RelocSite)
 open AtomSep.ABI.V2 (AtomVeneersLoaded FnSpecAt CallSig atomVeneersLoaded_of_relocs)
 open ProofLib.V4 (AllocaId CallConv CallConvId CallConvTable SymId V4Fn Val V4CallSpec)
 open ProofLib.V4.L2 (raiseFn raiseFn_meta raiseFn_refines_term rodataCtxOk_nil rawTableConsistent_empty)
@@ -58,6 +59,7 @@ open VerifiedLibraries.Mallocng.Pure (
 )
 open VerifiedLibraries.RustStd (
   rustAllocSym rustReallocSym rustNoAllocShimSym rustNoAllocShimSpec rdlAllocSpec rdlReallocGrowSpec
+  rustReallocPoolSpec alloc_do_reserve_grow_pool_atom_ok
 )
 open VerifiedLibraries.RustStd.Pure (
   rawVecGrowCap rawVecGrowCap_ge_req rawVecGrowCap_ge_double rawVecGrowCap_gt_old
@@ -81,12 +83,6 @@ open LibsignalBinary.Proofs.Wire.BytesStaticPromotable (
 )
 open LibsignalBinary.Proofs.Wire.BytesPromotableCow (bv_sub_ofNat_eq)
 open LibsignalBinary.Proofs.Wire.BytesSharedMut (shared_plus32_mod8)
-open GeneratedLean.VDec.WireV5BytesFinishGrowDecomp (
-  bytesFinishGrow_ccTable bytesFinishGrow_hints bytesFinishGrow_l2 bytesFinishGrow_lowerSoundWith
-)
-open GeneratedLean.VDec.WireV5BytesDoReserveDecomp (
-  bytesDoReserve_ccTable bytesDoReserve_hints bytesDoReserve_l1
-)
 open GeneratedLean.VDec.WireV5BytesReserveInnerDecomp (
   bytesReserveInner_ccTable bytesReserveInner_hints bytesReserveInner_l1
 )
@@ -101,26 +97,12 @@ private def markHintsDead (dead : List Nat) (h : Arm64AtomHints) (clearSyms : Bo
 private def markFnDead (dead : List Nat) (fn : V4Fn) : V4Fn :=
   { fn with blocks := fn.blocks.mapIdx fun i b => if dead.contains i then { b with ops := [], term := .unreachable } else b }
 
-private def doReserveDead : List Nat := [3, 4]
-private def doReserve_hintsDead : Arm64AtomHints := markHintsDead doReserveDead bytesDoReserve_hints
-private def doReserve_l1Dead : V4Fn := markFnDead doReserveDead bytesDoReserve_l1
-private def doReserve_l2Dead : V4Fn := raiseFn .erased doReserve_l1Dead {}
-
 private def reserveInnerDead : List Nat :=
   [7, 13, 33, 34, 43, 45, 47, 51, 52, 54, 55, 56, 57, 59, 60, 61, 62, 63, 64]
 private def reserveInner_hintsDead : Arm64AtomHints :=
   markHintsDead reserveInnerDead bytesReserveInner_hints (clearSyms := true)
 private def reserveInner_l1Dead : V4Fn := markFnDead reserveInnerDead bytesReserveInner_l1
 private def reserveInner_l2Dead : V4Fn := raiseFn .erased reserveInner_l1Dead {}
-
-private theorem doReserve_chk :
-    checkArm64Atom
-      rINvNvMs2_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalECs4UbzI4zCyis_5bytesAtom
-      bytesDoReserve_ccTable doReserve_hintsDead doReserve_l1Dead = true := by
-  decide +kernel
-
-private theorem doReserve_noTls : fnUsesTlsBase doReserve_l1Dead = false := by
-  decide +kernel
 
 private theorem reserveInner_chk :
     checkArm64Atom rNvMs_NtCs4UbzI4zCyis_5bytes9bytes_mutNtB4_8BytesMut13reserve_innerAtom
@@ -147,15 +129,6 @@ private theorem liveVeneers_of_allowed {atom : CodeAtom} {hints : Arm64AtomHints
     List.any_eq_true.mpr ⟨b, hb, by simp [hnd, hlo, hhi]⟩
   simp only [hk, hlive, ↓reduceIte, List.contains_iff_mem] at hr'
   exact hnone r.offset hr'
-
-private theorem doReserve_liveVen_chk :
-    rINvNvMs2_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalECs4UbzI4zCyis_5bytesAtom.relocs.all
-      (fun r =>
-        if r.kind == .call26 || r.kind == .jump26 then
-          if doReserve_hintsDead.blocks.any (fun b => !b.dead && decide (b.off ≤ r.offset) && decide (r.offset < b.off + b.insnsLen * 4))
-          then ([0x40] : List Nat).contains r.offset else true
-        else true) = true := by
-  decide +kernel
 
 private theorem reserveInner_liveVen_chk :
     rNvMs_NtCs4UbzI4zCyis_5bytes9bytes_mutNtB4_8BytesMut13reserve_innerAtom.relocs.all
@@ -308,141 +281,60 @@ private theorem forget_u64_triple (p w0 w1 w2 : BitVec 64) :
     (ptsToU64 p .full w0 ∗ ptsToU64 (p + 8#64) .full w1 ∗ ptsToU64 (p + 16#64) .full w2) ⊢ |==> ptsToUninit p 24 :=
   bytesSharedHeader_to_uninit24 p w0 w1 w2
 
-private theorem bv_max_ult {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) :
-    (if (BitVec.ofNat 64 b).ult (BitVec.ofNat 64 a) = true then BitVec.ofNat 64 a else BitVec.ofNat 64 b) =
-      BitVec.ofNat 64 (Nat.max a b) := by
-  have hlt : (BitVec.ofNat 64 b).ult (BitVec.ofNat 64 a) = true ↔ b < a := by
-    simp only [BitVec.ult, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb, decide_eq_true_eq]
-  by_cases h : b < a
-  · rw [hlt.mpr h]; exact congrArg (BitVec.ofNat 64) (by unfold Nat.max; omega)
-  · have hf : (BitVec.ofNat 64 b).ult (BitVec.ofNat 64 a) = false := Bool.eq_false_iff.mpr (mt hlt.mp h)
-    rw [hf]; exact congrArg (BitVec.ofNat 64) (by unfold Nat.max; omega)
+/-! ## 2. `do_reserve_and_handle` (`bytes` COMDAT-Twin Reduction to `VerifiedLibraries.RustStd`) -/
 
-private theorem rawVecGrowCap_ult {oldCap reqCap : Nat} (hmax : rawVecGrowCap oldCap reqCap ≤ MAX_MALLOC_REQ) :
-    let m1 := if (BitVec.ofNat 64 oldCap <<< 1).ult (BitVec.ofNat 64 reqCap) = true
-      then BitVec.ofNat 64 reqCap else BitVec.ofNat 64 oldCap <<< 1
-    (if (8#64 : BitVec 64).ult m1 = true then m1 else 8#64) = BitVec.ofNat 64 (rawVecGrowCap oldCap reqCap) := by
-  have hm_lt := max_malloc_req_lt_pow63
-  have hreq_le := rawVecGrowCap_ge_req oldCap reqCap
-  have hdbl_le := rawVecGrowCap_ge_double oldCap reqCap
-  have hmax1 : Nat.max reqCap (2 * oldCap) ≤ MAX_MALLOC_REQ := Nat.max_le.mpr ⟨by omega, by omega⟩
-  have hshl : (BitVec.ofNat 64 oldCap) <<< 1 = BitVec.ofNat 64 (2 * oldCap) := by
-    apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.shiftLeft_eq]; omega
-  dsimp only; rw [hshl, bv_max_ult (by omega) (by omega)]
-  change (if (BitVec.ofNat 64 8).ult (BitVec.ofNat 64 (Nat.max reqCap (2 * oldCap))) = true
-    then BitVec.ofNat 64 (Nat.max reqCap (2 * oldCap)) else BitVec.ofNat 64 8) = _
-  rw [bv_max_ult (by omega) (by omega)]; rfl
+private abbrev bytesFgAtom :=
+  rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growCs4UbzI4zCyis_5bytesAtom
+private abbrev bytesDrAtom :=
+  rINvNvMs2_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalECs4UbzI4zCyis_5bytesAtom
+private abbrev allocFgAtom :=
+  VerifiedLibraries.RustStd.rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growB7Atom
+private abbrev allocDrAtom :=
+  VerifiedLibraries.RustStd.rINvNvMs2_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalEBaAtom
 
-/-! ## 2. `finish_grow` & `do_reserve_and_handle` (`bytes` Realloc Specialization) -/
+private def bytesTwinIdMap (id : AtomSep.ObjLink.AtomId) : AtomSep.ObjLink.AtomId :=
+  if id == allocFgAtom.id then bytesFgAtom.id
+  else if id == allocDrAtom.id then bytesDrAtom.id
+  else id
 
-private def bytesFinishGrowReallocSpec
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (outPtr origPtr : BitVec 64) (bs : List (BitVec 8))
-    (oldCap newCap physAvail slotsAvail reallocStackNeed : Nat) : AbiSpec where
-  stackNeed := 32 + reallocStackNeed
-  pre := fun rb =>
-    ⌜rb.x0 = outPtr ∧ rb.x1 = BitVec.ofNat 64 oldCap ∧ rb.x2 = origPtr ∧ rb.x3 = BitVec.ofNat 64 newCap ∧
-      outPtr.toNat + 24 ≤ 2 ^ 64 ∧ origPtr ≠ 0#64 ∧ 1 ≤ oldCap ∧ bs.length ≤ oldCap ∧
-      oldCap ≤ newCap ∧ newCap ≤ MAX_MALLOC_REQ ∧ reallocPhysCost newCap ≤ physAvail ∧ reallocSlotsCost newCap ≤ slotsAvail⌝ ∗
-    ptsToUninit outPtr 24 ∗ ptsTo origPtr .full bs ∗
-    ptsToUninit (origPtr + BitVec.ofNat 64 bs.length) (oldCap - bs.length) ∗
-    block origPtr oldCap ∗ heap physAvail slotsAvail
-  post := fun _ _ =>
-    ∃ₛ newPtr : BitVec 64,
-      ⌜newPtr ≠ 0#64 ∧ newPtr.toNat % 16 = 0 ∧ newPtr.toNat + newCap ≤ USER_VA_LIMIT ∧ newPtr.toNat + newCap ≤ 2 ^ 64⌝ ∗
-      ptsToU64 outPtr .full 0#64 ∗ ptsToU64 (outPtr + 8#64) .full newPtr ∗
-      ptsToU64 (outPtr + 16#64) .full (BitVec.ofNat 64 newCap) ∗
-      ptsTo newPtr .full bs ∗ ptsToUninit (newPtr + BitVec.ofNat 64 bs.length) (newCap - bs.length) ∗
-      block newPtr newCap ∗
-      heap (physAvail - reallocPhysCost newCap + freePhysRefund oldCap) (slotsAvail - reallocSlotsCost newCap)
+private abbrev bytesTwinPl (pl : LinkPlacement) : LinkPlacement :=
+  AtomSep.ObjLink.pullPlacement0 pl bytesTwinIdMap id
 
-private theorem finish_grow_realloc_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (outPtr origPtr : BitVec 64) (bs : List (BitVec 8)) (oldCap newCap physAvail slotsAvail reallocStackNeed : Nat)
-    (hpl : WireBytesPlacement pl) (hctx : ctx ⊢ WireBytesLoadedCtx pl)
-    (hrealloc : AbiCallOk onExit (pl.symAddr rustReallocSym) ctx
-      (rdlReallocGrowSpec heap block origPtr bs oldCap physAvail slotsAvail reallocStackNeed)) :
-    AbiCallOk onExit
-      (pl.atomAddr rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growCs4UbzI4zCyis_5bytesAtom.id) ctx
-      (bytesFinishGrowReallocSpec heap block outPtr origPtr bs oldCap newCap physAvail slotsAvail reallocStackNeed) := by
-  have hcode : ctx ⊢ CodeAtomLoaded rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growCs4UbzI4zCyis_5bytesAtom pl :=
-    Entails.trans hctx (by unfold WireBytesLoadedCtx; sep_cancel)
-  have hven : ctx ⊢ AtomVeneersLoaded rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growCs4UbzI4zCyis_5bytesAtom pl := by
-    refine Entails.trans (by sep_cancel) (atomVeneersLoaded_of_relocs fun r hr _ => ?_)
-    simp only [rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growCs4UbzI4zCyis_5bytesAtom,
-      List.mem_cons, List.not_mem_nil, or_false] at hr
-    rcases hr with rfl | rfl | rfl
-    · exact hpl.ven_finish_grow_realloc
-    · exact hpl.ven_finish_grow_shim
-    · exact hpl.ven_finish_grow_alloc
-  let rSpec := rdlReallocGrowSpec heap block origPtr bs oldCap physAvail slotsAvail reallocStackNeed
-  let fSpec := bytesFinishGrowReallocSpec heap block outPtr origPtr bs oldCap newCap physAvail slotsAvail reallocStackNeed
-  let callees : List (Arm64ExtCallee onExit ctx bytesFinishGrow_ccTable .sysv) :=
-    [ Arm64ExtCallee.ofAbiCallOk 0 1 4 1 (pl.symAddr rustReallocSym)
-        (fun xs => match xs with
-          | [a0, a1, a2, a3] => rSpec.pre { x0 := a0, x1 := a1, x2 := a2, x3 := a3 }
-          | _ => ⌜False⌝)
-        (fun xs rs => match xs, rs with
-          | [a0, a1, a2, a3], [r0] => rSpec.post { x0 := a0, x1 := a1, x2 := a2, x3 := a3 } { x0 := r0 }
-          | _, _ => ⌜False⌝)
-        (fun rb => Entails.rfl) (fun rb rb' => Entails.rfl) hrealloc (by decide) ]
-  refine abiCallOk_of_midFn_ext_extra (ccTable := bytesFinishGrow_ccTable) (flavor := .sysv)
-    (abPred := FrameChunksAbLayout bytesFinishGrow_hints.frameSize bytesFinishGrow_hints.chunks)
-    (abiSpec := fSpec) 99 0 4 1 bytesFinishGrow_l2 callees
-    (hintsExtraSymAddr pl bytesFinishGrow_hints) (32 + reallocStackNeed)
-    (fun xs => match xs with
-      | [a0, a1, a2, a3] => fSpec.pre { x0 := a0, x1 := a1, x2 := a2, x3 := a3 }
-      | _ => ⌜False⌝)
-    (fun xs rs => match xs, rs with
-      | [a0, a1, a2, a3], [r0] => fSpec.post { x0 := a0, x1 := a1, x2 := a2, x3 := a3 } { x0 := r0 }
-      | _, _ => ⌜False⌝)
-    (fun rb => Entails.rfl) (fun rb rb' => Entails.rfl) ?_ ?_ (by decide) (Nat.le_refl _)
-    (by simp [callees, Arm64ExtCallee.ofAbiCallOk])
-    (by simp [callees, Arm64ExtCallee.ofAbiCallOk])
-  · intro envCtx _ _ _ hEnvCalls
-    refine bytesFinishGrow_lowerSoundWith onExit pl ctx envCtx reallocStackNeed
-      (fun d => Arm64ExtCallee.stackOf 99 (32 + reallocStackNeed) callees d.sym)
-      hcode hven
-      (fun d hd => by
-        simp only [bytesFinishGrow_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
-        rcases hd with rfl | rfl | rfl <;>
-          dsimp [callees, Arm64ExtCallee.stackOf, Arm64ExtCallee.ofAbiCallOk, rSpec, rdlReallocGrowSpec] <;> omega)
-      (Arm64ExtCallee.lowerCallsBridge hEnvCalls (by
-        intro d hd
-        simp only [bytesFinishGrow_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
-        rcases hd with rfl | rfl | rfl <;>
-          exact ⟨rfl, rfl, by simp [callees, Arm64ExtCallee.symAddrOf, Arm64ExtCallee.ofAbiCallOk, hintsExtraSymAddr, bytesFinishGrow_hints, LinkPlacement.resolveTarget, rustReallocSym]⟩))
-  · intro xs hLen
-    match xs with
-    | [x0, x1, x2, x3] =>
-      dsimp only [fSpec, bytesFinishGrowReallocSpec]
-      refine drop_ctx_pure fun ⟨hx0, hx1, hx2, hx3, hout24, horig_nz, hold1, hlen_le, hold_le, hnewMax, hphys, hslots⟩ => ?_
-      subst x0 x1 x2 x3
-      have hm_lt := max_malloc_req_lt_pow63
-      have hnew_toNat : (BitVec.ofNat 64 newCap).toNat = newCap := by
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-      prog_inline; intro ab _
-      prog_steps_block
-      prog_branch_false
-      prog_steps_block
-      prog_branch_false
-      prog_steps_block
-      prog_ext_call! => newPtr
-      · dsimp only; rw [hnew_toNat]
-        exact ⟨rfl, horig_nz, by decide, by change 1 ≤ newCap; omega, hlen_le, hold_le, by omega, hnewMax, hphys, hslots⟩
-      · dsimp only; rw [hnew_toNat, AtomSep.sepConj_assoc]
-        refine AtomSep.pure_sepConj_elim_left fun ⟨hnew_nz, hnew_al, hnew_va, hnew_64⟩ => ?_
-        prog_steps_block
-        prog_branch_true
-        have hout_sp : ptsToUninit outPtr 24 = (ptsToUninit outPtr 8 ∗ ptsToUninit (outPtr + 8#64) 8 ∗ ptsToUninit (outPtr + 16#64) 8) := by
-          rw [ptsToUninit_add (addr := outPtr) (m := 8) (n := 16) (by decide),
-              ptsToUninit_add (addr := outPtr + 8#64) (m := 8) (n := 8) (by decide),
-              show outPtr + 8#64 + 8#64 = outPtr + 16#64 by bv_solve]
-        rw [hout_sp]
-        prog_steps_block
-        dsimp only [matchGprList, fSpec, bytesFinishGrowReallocSpec]
-        refine Entails.trans ?_ (sepExists_intro _ newPtr)
-        exact pure_sepConj_intro_left ⟨hnew_nz, hnew_al, hnew_va, hnew_64⟩ (by sep_perm)
+private theorem bytesTwinPl_addr_dr (pl : LinkPlacement) :
+    (bytesTwinPl pl).atomAddr allocDrAtom.id = pl.atomAddr bytesDrAtom.id := by
+  have hne : (allocDrAtom.id == allocFgAtom.id) = false := by decide +kernel
+  simp [bytesTwinPl, bytesTwinIdMap, hne]
+
+private theorem bytesTwinPl_ven_fg (pl : LinkPlacement) (off : Nat) :
+    (bytesTwinPl pl).veneerAt allocFgAtom.id off = pl.veneerAt bytesFgAtom.id off := by
+  simp [bytesTwinPl, bytesTwinIdMap]
+
+private theorem bytesTwinPl_ven_dr (pl : LinkPlacement) (off : Nat) :
+    (bytesTwinPl pl).veneerAt allocDrAtom.id off = pl.veneerAt bytesDrAtom.id off := by
+  have hne : (allocDrAtom.id == allocFgAtom.id) = false := by decide +kernel
+  simp [bytesTwinPl, bytesTwinIdMap, hne]
+
+private theorem bytes_fg_twin_loaded (pl : LinkPlacement) :
+    CodeAtomLoaded bytesFgAtom pl ⊢ CodeAtomLoaded allocFgAtom (bytesTwinPl pl) := by
+  rw [AtomSep.ObjLink.CodeAtomLoaded.retag0_eq (canon := allocFgAtom) (idMap := bytesTwinIdMap) (symMap := id)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)]
+  exact Entails.rfl
+
+private theorem bytes_dr_twin_loaded (pl : LinkPlacement) :
+    CodeAtomLoaded bytesDrAtom pl ⊢ CodeAtomLoaded allocDrAtom (bytesTwinPl pl) := by
+  rw [AtomSep.ObjLink.CodeAtomLoaded.retag0_eq (canon := allocDrAtom) (idMap := bytesTwinIdMap) (symMap := id)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)]
+  exact Entails.rfl
+
+private theorem max_malloc_req_le_pow62 : MAX_MALLOC_REQ ≤ 2 ^ 62 := by decide +kernel
+
+private theorem abiConseq {onExit : ProcessOutcome → Prop} {entry : BitVec 64} {ctx : SepProp}
+    {spec spec' : AbiSpec} (hok : AbiCallOk onExit entry ctx spec)
+    (hpre : ∀ rb, spec'.pre rb ⊢ spec.pre rb)
+    (hpost : ∀ rb rb', spec.post rb rb' ⊢ spec'.post rb rb')
+    (hneed : spec.stackNeed ≤ spec'.stackNeed := by exact Nat.le_refl _) :
+    AbiCallOk onExit entry ctx spec' :=
+  AbiCallOk.conseq hneed hpre hpost hok
 
 private def bytesDoReserveReallocSpec
     (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
@@ -470,121 +362,53 @@ private theorem do_reserve_realloc_atom_ok {onExit : ProcessOutcome → Prop} {p
     {ctx : SepProp} [SepPersistent ctx] (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
     (rvPtr origPtr : BitVec 64) (bs : List (BitVec 8)) (cap additional physAvail slotsAvail reallocStackNeed : Nat)
     (hpl : WireBytesPlacement pl) (hctx : ctx ⊢ WireBytesLoadedCtx pl)
-    (hrealloc : AbiCallOk onExit (pl.symAddr rustReallocSym) ctx
-      (rdlReallocGrowSpec heap block origPtr bs cap physAvail slotsAvail reallocStackNeed)) :
+    (hrealloc : ∀ oldReq : Nat, AbiCallOk onExit (pl.symAddr rustReallocSym) ctx
+      (rdlReallocGrowSpec heap block origPtr bs oldReq physAvail slotsAvail reallocStackNeed)) :
     AbiCallOk onExit
-      (pl.atomAddr rINvNvMs2_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalECs4UbzI4zCyis_5bytesAtom.id) ctx
+      (pl.atomAddr bytesDrAtom.id) ctx
       (bytesDoReserveReallocSpec heap block rvPtr origPtr bs cap additional physAvail slotsAvail reallocStackNeed) := by
-  have hcode : ctx ⊢ CodeAtomLoaded rINvNvMs2_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalECs4UbzI4zCyis_5bytesAtom pl :=
-    Entails.trans hctx (by unfold WireBytesLoadedCtx; sep_cancel)
-  have hven : ctx ⊢ AtomLiveVeneersLoaded rINvNvMs2_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalECs4UbzI4zCyis_5bytesAtom doReserve_hintsDead pl := by
-    refine Entails.trans (by sep_cancel) (liveVeneers_of_allowed [0x40] doReserve_liveVen_chk fun off h => ?_)
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at h; subst h; exact hpl.ven_do_reserve_fg
-  let newCap := rawVecGrowCap cap (bs.length + additional)
-  let fgAddr := pl.atomAddr rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growCs4UbzI4zCyis_5bytesAtom.id
-  let dSpec := bytesDoReserveReallocSpec heap block rvPtr origPtr bs cap additional physAvail slotsAvail reallocStackNeed
-  -- Universal over `outPtr` via `∃ₛ` in `preFn` so `ab 0` is instantiated by `prog_ext_call!`:
-  let fgPre : List (BitVec 64) → SepProp := fun xs =>
-    match xs with
-    | [a0, a1, a2, a3] =>
-      (bytesFinishGrowReallocSpec heap block a0 origPtr bs cap newCap physAvail slotsAvail reallocStackNeed).pre
-        { x0 := a0, x1 := a1, x2 := a2, x3 := a3 }
-    | _ => ⌜False⌝
-  let fgPost : List (BitVec 64) → List (BitVec 64) → SepProp := fun xs rs =>
-    match xs, rs with
-    | [a0, a1, a2, a3], [r0] =>
-      (bytesFinishGrowReallocSpec heap block a0 origPtr bs cap newCap physAvail slotsAvail reallocStackNeed).post
-        { x0 := a0, x1 := a1, x2 := a2, x3 := a3 } { x0 := r0 }
-    | _, _ => ⌜False⌝
-  have hfg : AbiCallOk onExit fgAddr ctx
-      { stackNeed := 32 + reallocStackNeed
-        pre := fun rb => (bytesFinishGrowReallocSpec heap block rb.x0 origPtr bs cap newCap physAvail slotsAvail reallocStackNeed).pre rb
-        post := fun rb rb' => (bytesFinishGrowReallocSpec heap block rb.x0 origPtr bs cap newCap physAvail slotsAvail reallocStackNeed).post rb rb' } := by
-    intro rb cap0 hsp hcap
-    exact finish_grow_realloc_atom_ok heap block rb.x0 origPtr bs cap newCap physAvail slotsAvail reallocStackNeed hpl hctx hrealloc rb cap0 hsp hcap
-  let callees : List (Arm64ExtCallee onExit ctx bytesDoReserve_ccTable .sysv) :=
-    [ Arm64ExtCallee.ofAbiCallOk 0 1 4 1 fgAddr fgPre fgPost
-        (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) hfg (by decide) ]
-  refine abiCallOk_of_midFn_ext_extra (ccTable := bytesDoReserve_ccTable) (flavor := .sysv)
-    (abPred := FrameChunksAbLayout doReserve_hintsDead.frameSize doReserve_hintsDead.chunks)
-    (abiSpec := dSpec) 99 0 3 1 doReserve_l2Dead callees
-    (hintsExtraSymAddr pl doReserve_hintsDead) (96 + reallocStackNeed)
-    (fun xs => match xs with
-      | [a0, a1, a2] => dSpec.pre { x0 := a0, x1 := a1, x2 := a2 }
-      | _ => ⌜False⌝)
-    (fun xs rs => match xs, rs with
-      | [a0, a1, a2], [r0] => dSpec.post { x0 := a0, x1 := a1, x2 := a2 } { x0 := r0 }
-      | _, _ => ⌜False⌝)
-    (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_ ?_ (by decide) (Nat.le_refl _)
-    (by simp [callees, Arm64ExtCallee.ofAbiCallOk])
-    (by simp [callees, Arm64ExtCallee.ofAbiCallOk])
-  · intro envCtx _ _ _ hEnvCalls
-    have hL1 := arm64AtomBridge_abiLowerSoundTermNoTpidrWith_liveVeneers onExit
-      rINvNvMs2_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalECs4UbzI4zCyis_5bytesAtom
-      pl ctx bytesDoReserve_ccTable (aapcs64CallConv 3 1 0 0 false) doReserve_hintsDead doReserve_l1Dead envCtx
-      (32 + reallocStackNeed) (fun d => Arm64ExtCallee.stackOf 99 (96 + reallocStackNeed) callees d.sym)
-      (by decide) (fun _ hl => hl) doReserve_noTls hcode hven doReserve_chk
-      (fun d hd => by
-        simp only [doReserve_hintsDead, markHintsDead, bytesDoReserve_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
-        rcases hd with rfl | rfl <;>
-          dsimp [callees, Arm64ExtCallee.stackOf, Arm64ExtCallee.ofAbiCallOk] <;> omega)
-      (Arm64ExtCallee.lowerCallsBridge hEnvCalls (by
-        intro d hd
-        simp only [doReserve_hintsDead, markHintsDead, bytesDoReserve_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
-        rcases hd with rfl | rfl <;>
-          exact ⟨rfl, rfl, by simp [callees, fgAddr, Arm64ExtCallee.symAddrOf, Arm64ExtCallee.ofAbiCallOk, hintsExtraSymAddr, doReserve_hintsDead, markHintsDead, bytesDoReserve_hints, LinkPlacement.resolveTarget]; try rfl⟩))
-    have hL2 := hL1.of_refines (fnHi := doReserve_l2Dead)
-      (raiseFn_meta .erased doReserve_l1Dead {}).2.2 (by sep_cancel)
-      (raiseFn_refines_term arm64V4Arch .erased emp (ProofLib.V4.pers_emp_persistent _) doReserve_l1Dead {} (rodataCtxOk_nil _ _) (rawTableConsistent_empty _))
-    exact arm64NoTpidrWith_mono_stackNeed (by dsimp [doReserve_hintsDead, markHintsDead, bytesDoReserve_hints]; omega) hL2
-  · intro xs hLen
-    match xs with
-    | [x0, x1, x2] =>
-      dsimp only [dSpec, bytesDoReserveReallocSpec]
-      refine drop_ctx_pure fun ⟨hx0, hx1, hx2, hrv16, horig_nz, hcap1, hlen_le, hnewMax, hphys, hslots⟩ => ?_
-      subst x0 x1 x2
-      have hm_lt := max_malloc_req_lt_pow63
-      have hreq_le := rawVecGrowCap_ge_req cap (bs.length + additional)
-      have hgt_old := rawVecGrowCap_gt_old cap (bs.length + additional)
-      prog_inline; intro ab _
-      have halloc_eq : ProofLib.Core.V5.midAllocaRes AtomSep.IPM.instIpmLogicAtomSep doReserve_l2Dead.allocas ab =
-          (⌜(ab 0).toNat + 32 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 8 ∗ ptsToUninit (ab 0 + 8#64) 24) := by
-        rw [show doReserve_l2Dead.allocas = [{ size := 32, align := 16 }] from (raiseFn_meta .erased doReserve_l1Dead {}).2.2]
-        change ProofLib.Core.V5.midAllocaRes arm64V4Arch.logic [{ size := 32, align := 16 }] ab = _
-        rw [ProofLib.Arm64.V5.midAllocaRes_arm64_eq, ProofLib.Arm64.V4.allocaRes_singleton, AtomSep.sepConj_emp,
-            ptsToUninit_add (addr := ab 0) (m := 8) (n := 24) (by decide)]
-      rw [halloc_eq]
-      refine Entails.trans (by sep_perm : _ ⊢ ⌜(ab 0).toNat + 32 ≤ 2 ^ 64⌝ ∗ _)
-        (AtomSep.pure_sepConj_elim_left fun hab32 => ?_)
-      prog_steps_block
-      rw [evalOvfPred_addU_false (by omega)]; simp only [Bool.false_eq_true, ↓reduceIte]
-      prog_steps_block
-      rw [bv_add_ofNat_eq additional bs.length, Nat.add_comm additional bs.length, rawVecGrowCap_ult hnewMax]
-      prog_ext_call! => _rvFg
-      · dsimp only [fgPre, bytesFinishGrowReallocSpec]
-        refine ⟨rfl, rfl, rfl, rfl, ?_, horig_nz, hcap1, hlen_le, by omega, hnewMax, hphys, hslots⟩
-        rw [BitVec.toNat_add, show (8#64 : BitVec 64).toNat = 8 from rfl, Nat.mod_eq_of_lt (by omega)]; omega
-      · refine sepExists_sepConj_elim_left fun newPtr => ?_
-        rw [AtomSep.sepConj_assoc]
-        refine AtomSep.pure_sepConj_elim_left fun ⟨hnew_nz, hnew_al, hnew_va, hnew_64⟩ => ?_
-        prog_steps_block
-        have hadd16 : ab 0 + 8#64 + 8#64 = ab 0 + 16#64 := by bv_solve
-        have hadd24 : ab 0 + 8#64 + 16#64 = ab 0 + 24#64 := by bv_solve
-        rw [hadd16, hadd24]
-        prog_steps_block
-        -- Reclaim ab 0 (8 uninit + 24 u64 triple → 32 uninit):
-        have hfg_uninit : (ptsToU64 (ab 0 + 8#64) .full 0#64 ∗ ptsToU64 (ab 0 + 16#64) .full newPtr ∗
-            ptsToU64 (ab 0 + 24#64) .full (BitVec.ofNat 64 (rawVecGrowCap cap (bs.length + additional)))) ⊢
-            |==> ptsToUninit (ab 0 + 8#64) 24 := by
-          rw [← hadd16, ← hadd24]
-          exact forget_u64_triple (ab 0 + 8#64) 0#64 newPtr (BitVec.ofNat 64 (rawVecGrowCap cap (bs.length + additional)))
-        refine Entails.trans (by sep_perm) (Entails.trans (AtomSep.sepConj_mono_left _ hfg_uninit)
-          (Entails.trans (AtomSep.bupd_frame_r _ _) (AtomSep.bupd_mono ?_)))
-        dsimp only [matchGprList, dSpec, bytesDoReserveReallocSpec]
-        refine Entails.trans ?_ (AtomSep.sepConj_mono_right _ (sepExists_intro _ newPtr))
-        exact Entails.trans (by sep_perm)
-          (AtomSep.sepConj_mono_left _ (pure_sepConj_intro_left hab32 Entails.rfl) |>.trans
-            (AtomSep.sepConj_mono_right _ (pure_sepConj_intro_left ⟨hnew_nz, hnew_al, hnew_va, hnew_64⟩ Entails.rfl)))
+  have hcode_fg : ctx ⊢ CodeAtomLoaded allocFgAtom (bytesTwinPl pl) :=
+    Entails.trans (Entails.trans hctx (by unfold WireBytesLoadedCtx; sep_cancel)) (bytes_fg_twin_loaded pl)
+  have hcode_dr : ctx ⊢ CodeAtomLoaded allocDrAtom (bytesTwinPl pl) :=
+    Entails.trans (Entails.trans hctx (by unfold WireBytesLoadedCtx; sep_cancel)) (bytes_dr_twin_loaded pl)
+  have hbase := alloc_do_reserve_grow_pool_atom_ok
+    (heap physAvail slotsAvail)
+    (fun oldReq newReq => heap (physAvail - reallocPhysCost newReq + freePhysRefund oldReq)
+      (slotsAvail - reallocSlotsCost newReq))
+    block
+    (fun _ newReq _ => newReq ≤ MAX_MALLOC_REQ ∧ reallocPhysCost newReq ≤ physAvail ∧ reallocSlotsCost newReq ≤ slotsAvail)
+    rvPtr origPtr cap bs reallocStackNeed hcode_dr hcode_fg
+    (by rw [bytesTwinPl_ven_dr]; exact hpl.ven_do_reserve_fg)
+    (by rw [bytesTwinPl_ven_fg]; exact hpl.ven_finish_grow_realloc)
+    (fun oldReq => abiConseq (hrealloc oldReq)
+      (fun _ => pure_sepConj_elim_left fun ⟨hx0, _, hnz, ha16, han, hbs, h1old, hole, _, hm, hp, hs⟩ =>
+        pure_sepConj_intro_left ⟨hx0, hnz, ha16, han, hbs, hole, Nat.le_trans h1old hole, hm, hp, hs⟩ Entails.rfl)
+      (fun _ _ => Entails.rfl))
+  rw [← bytesTwinPl_addr_dr pl]
+  intro rb cap0 hsp hcap
+  dsimp only [bytesDoReserveReallocSpec]
+  refine AtomSep.Reaches.mono_pre (by sep_perm : _ ⊢ ⌜rb.x0 = rvPtr ∧ rb.x1 = BitVec.ofNat 64 bs.length ∧ rb.x2 = BitVec.ofNat 64 additional ∧
+    rvPtr.toNat + 16 ≤ 2 ^ 64 ∧ origPtr ≠ 0#64 ∧ 1 ≤ cap ∧ bs.length ≤ cap ∧
+    rawVecGrowCap cap (bs.length + additional) ≤ MAX_MALLOC_REQ ∧
+    reallocPhysCost (rawVecGrowCap cap (bs.length + additional)) ≤ physAvail ∧
+    reallocSlotsCost (rawVecGrowCap cap (bs.length + additional)) ≤ slotsAvail⌝ ∗ _) ?_
+  refine AtomSep.Reaches.pure_left fun ⟨hx0, hx1, hx2, hrv16, hnz, hcap1, hlen_le, hnewMax, hp, hs⟩ => ?_
+  have hm_lt := max_malloc_req_lt_pow63
+  have hreq_le := rawVecGrowCap_ge_req cap (bs.length + additional)
+  have hsum_eq : rb.x1.toNat + rb.x2.toNat = bs.length + additional := by
+    rw [hx1, hx2, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+  refine AtomSep.Reaches.mono_post ?_ (AtomSep.Reaches.mono_pre ?_ (hbase rb cap0 hsp hcap))
+  · intro pc'
+    refine AtomSep.sepConj_mono_right _ (AtomSep.sepExists_mono fun rb' =>
+      AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ ?_)))
+    dsimp only [VerifiedLibraries.RustStd.allocDoReserveGrowPoolSpec]
+    rw [hsum_eq]; exact Entails.rfl
+  · dsimp only [VerifiedLibraries.RustStd.allocDoReserveGrowPoolSpec]
+    rw [hsum_eq]
+    refine Entails.trans (by sep_perm) (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _
+      (AtomSep.sepConj_mono_right _ (pure_sepConj_intro_left
+        ⟨hx0, hrv16, hcap1, hnz, hlen_le, Nat.le_trans hnewMax max_malloc_req_le_pow62, hnewMax, hp, hs⟩ Entails.rfl))))
 
 /-! ## 3. `BytesMut::reserve_inner` (All 4 Operational Paths) -/
 
@@ -764,7 +588,7 @@ theorem reserve_inner_inline_grow_holds {onExit : ProcessOutcome → Prop} {pl :
         pre := fun rb => (bytesDoReserveReallocSpec heap block rb.x0 origPtr bs cap additional physAvail slotsAvail reallocStackNeed).pre rb
         post := fun rb rb' => (bytesDoReserveReallocSpec heap block rb.x0 origPtr bs cap additional physAvail slotsAvail reallocStackNeed).post rb rb' } := by
     intro rb cap0 hsp hcap
-    exact do_reserve_realloc_atom_ok heap block rb.x0 origPtr bs cap additional physAvail slotsAvail reallocStackNeed hpl hctx (hrealloc cap) rb cap0 hsp hcap
+    exact do_reserve_realloc_atom_ok heap block rb.x0 origPtr bs cap additional physAvail slotsAvail reallocStackNeed hpl hctx hrealloc rb cap0 hsp hcap
   let callees : List (Arm64ExtCallee onExit ctx bytesReserveInner_ccTable .sysv) :=
     [ Arm64ExtCallee.ofAbiCallOk 9 1 3 1 drAddr drPre drPost
         (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) hdr (by decide) ]

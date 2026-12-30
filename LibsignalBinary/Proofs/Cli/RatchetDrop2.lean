@@ -21,6 +21,7 @@ import LibsignalBinary.Proofs.Protocol.DefsLayout
 import LibsignalBinary.Proofs.Cli.RatchetDrop1
 import ProofLib.Arm64.V5
 import GeneratedLean.VDec.CliV5RatchetDrop2Decomp
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # CLI Ratchet Drop Glue — Part 2 (`drop_in_place<CiphertextMessage>`)
@@ -34,6 +35,7 @@ set_option autoImplicit false
 namespace LibsignalBinary.Proofs.Cli.RatchetDrop2
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   AbiSpec AbiCallOk Dfrac MachineRegs SepProp SepPersistent Entails

@@ -53,19 +53,21 @@ def isValidUtimeNsec (ns : BitVec 64) : Bool :=
     - `[INTENTIONAL_SCOPE]`: stateless timestamp model (inode timestamps are reported as zero in
       `stat`/`statx`), and fails closed on `.stdio`/`.socket _`/`.custom _` descriptors in
       `do_utimes_fd` or unmodeled `AT_EMPTY_PATH` descriptor kinds. -/
-def execUtimensat (_abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : LinuxOsState) : SyscallResult :=
+def execUtimensat (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : LinuxOsState) : SyscallResult :=
   let dfd      := args.a0.truncate 32
   let pathname := args.a1
   let times    := args.a2
   let flags    := args.a3.truncate 32
+  let vaLim    := abi.userVaLimit.toNat
   let timesCheck : FsResolve (Bool × Bool) :=
     if times == 0#64 then .ok (false, true)
+    else if !decide (times.toNat + 16 ≤ vaLim) then .errno EFAULT
     else
       match readTimespec mem times with
       | .errno e  => .errno e
       | .trap msg => .trap msg
       | .ok t0 =>
-        if !decide (times.toNat + 32 ≤ 2 ^ 64) then .errno EFAULT
+        if !decide (times.toNat + 32 ≤ vaLim) then .errno EFAULT
         else
           match readTimespec mem (times + 16#64) with
           | .errno e  => .errno e
@@ -92,7 +94,7 @@ def execUtimensat (_abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : 
             if !nsecOk then SyscallResult.retVal mem os (-EINVAL)
             else SyscallResult.retVal mem os 0#64
           | .oPath => SyscallResult.retVal mem os (-EBADF)
-          | .stdio | .socket _ | .devUrandom | .custom _ => SyscallResult.trap mem os "unmodeled non-file fd"
+          | .stdio | .socket _ | .devUrandom | .eventfd _ | .epoll _ | .pipeEnd _ _ | .custom _ => SyscallResult.trap mem os "unmodeled non-file fd"
     else
       if (flags &&& ~~~(AT_SYMLINK_NOFOLLOW_W32 ||| AT_EMPTY_PATH_W32)) != 0#32 then
         SyscallResult.retVal mem os (-EINVAL)

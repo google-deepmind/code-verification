@@ -27,6 +27,7 @@ import LibsignalBinary.Proofs.Spqr.RawVec
 import LibsignalBinary.Proofs.Spqr.ProtoMergeLoop
 import LibsignalBinary.Proofs.Spqr.ProtoMergePolyVec
 import GeneratedLean.VDec.SpqrV5MergePolyDecDecomp
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # SPQR v1.6.0 `PolynomialDecoder` `prost::encoding::message::merge` Proof (`ProtoMergePolyDec`)
@@ -40,6 +41,7 @@ set_option autoImplicit false
 namespace LibsignalBinary.Proofs.Spqr.ProtoMergePolyDec
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   SepProp SepPersistent Dfrac AbiCallOk Entails emp
@@ -1459,7 +1461,7 @@ private theorem wp_blk9_loop {rest0 : List (BitVec 8)} {len : BitVec 64}
           PolyDecFlexOwn (mode == .canon) block msgPtr curM)
         (xs := [bufPtrPtr]) rfl (hext.dv cur curPhys curSlots (by omega) (loopBudgetU_decode_varint_ok_or_lin hgt hb))
         rfl rfl ?_ fun ret0 ret1 => ?_
-      · ipm enter as [pers hemp, [[[[[hd, hh], hmsg], ha48], ha8], hcur], ha24_b]; ipm ctx clear [hemp]
+      · ipm enter as [pers hemp, [[[[[[ha8, ha24_b], ha48], hmsg], hd], hh], hcur]]; ipm ctx clear [hemp]
         ipm update ha24 from hyp ha24_b; ipm update intro
         ipm frame [ha8, ha24, ha48, hmsg]; ipm goal split; · exact ⟨rfl, hdv_p, hdv_s⟩
         · ipm frame!

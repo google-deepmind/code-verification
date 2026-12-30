@@ -1180,8 +1180,16 @@ def loadCtx (path : System.FilePath := cliBinPath) : IO ElfCtx := do
         stackSize    := defaultStackSize
         physMemAvail := 2 ^ 30
         auxv         := { hwcap := 0x2319fb#64 } } }
+  let cpu : CpuProfile :=
+    { CpuProfile.armv8_1 with
+      aes := true
+      pmull := true
+      sha1 := true
+      sha256 := true
+      sha512 := true
+      sha3 := true }
   let sRaw ←
-    match elf.loadState inputs with
+    match elf.loadState inputs cpu with
     | .ok st => pure st
     | .error e => throw (IO.userError s!"ElfRunner.loadCtx: loadState failed: {e}")
   let (_, stackRegion) ←

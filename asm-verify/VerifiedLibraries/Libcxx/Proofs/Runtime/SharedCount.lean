@@ -19,10 +19,7 @@ import ProofLib.Arm64.ABI.DeriveFnSpecs
 import ProofLib.Arm64.Sep.Tactics
 import ProofLib.Core.BV.Solve
 import ProofLib.Arm64.ABI.FrameAuto
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
-import VerifiedLibraries.Libcxx.Proofs.CcTable
-import VerifiedLibraries.Libcxx.Proofs.ShallowHelpers
+import ProofLib.Arm64.V5
 import VerifiedLibraries.Libcxx.Generated.SharedCountDtorD2Decomp
 import VerifiedLibraries.Libcxx.Generated.SharedCountDtorD0Decomp
 import VerifiedLibraries.Libcxx.Generated.SharedWeakCountDtorD0Decomp
@@ -41,8 +38,9 @@ set_option autoImplicit false
 /-!
 # LLVM `libc++` Control-Block & Alignment Runtime Proofs (`VerifiedLibraries.Libcxx.Proofs.Runtime.SharedCount`)
 
-Verifies all 12 `memory.cpp` runtime atoms in `VerifiedLibraries.Libcxx.Generated.LibcxxAtoms`
-(compiled single-threaded with `-D_LIBCPP_HAS_NO_THREADS -fno-exceptions -fno-rtti`):
+Placement-generic ProofLib V5 Tier 0 (`MidProg`) proofs for all 12 `memory.cpp` runtime atoms in
+`VerifiedLibraries.Libcxx.Generated.LibcxxAtoms` (compiled single-threaded with
+`-D_LIBCPP_HAS_NO_THREADS -fno-exceptions -fno-rtti`):
 
 1. `~__shared_count()` D2/D1 & `~__shared_weak_count()` D2/D1 (`std_1_shared_count_shared_countAtom`)
    and unreachable deleting destructors D0 (`memory_std_1_shared_count_shared_countAtom`,
@@ -58,12 +56,11 @@ Verifies all 12 `memory.cpp` runtime atoms in `VerifiedLibraries.Libcxx.Generate
 9. `std::__1::align()` (`std_1_alignAtom`)
 -/
 
-public section
-
 namespace VerifiedLibraries.Libcxx
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2 VerifiedLibraries.CxxAbi
-open ProofLib.V4 ProofLib.V4.L2 ProofLib.V4.Tactics ProofLib.Arm64.V4
+open ProofLib.V4 ProofLib.V4.L2 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.Libcxx.Generated.SharedCountDtorD2Decomp
 open VerifiedLibraries.Libcxx.Generated.SharedCountDtorD0Decomp
 open VerifiedLibraries.Libcxx.Generated.SharedWeakCountDtorD0Decomp
@@ -77,16 +74,15 @@ open VerifiedLibraries.Libcxx.Generated.SharedWeakCountReleaseWeakDecomp
 open VerifiedLibraries.Libcxx.Generated.SharedCountReleaseSharedDecomp
 open VerifiedLibraries.Libcxx.Generated.SharedWeakCountReleaseSharedDecomp
 
-private theorem readCallConvArgs_lcxxCc1_0 (rb : MachineRegs) :
-    readCallConvArgs lcxxCc1_0 rb = [.int .w64 rb.x0] := rfl
-private theorem readCallConvRets_lcxxCc1_0 (rb' : MachineRegs) :
-    readCallConvRets lcxxCc1_0 rb' = [] := rfl
+/-! ## Internal Helpers -/
 
 private theorem codeAtomLoaded_veneers_noRelocs {atom : CodeAtom} {pl : LinkPlacement}
     (hNoRel : atom.relocs = []) :
     CodeAtomLoaded atom pl ⊢ AtomVeneersLoaded atom pl :=
   Entails.trans (by sep_perm : CodeAtomLoaded atom pl ⊢ CodeAtomLoaded atom pl ∗ emp)
     (Entails.trans (sepConj_elim_right _ _) (atomVeneersLoaded_of_noRelocs hNoRel))
+
+public section
 
 /-! ## Shared Virtual-Callback Helper -/
 
@@ -100,45 +96,48 @@ private theorem codeAtomLoaded_veneers_noRelocs {atom : CodeAtom} {pl : LinkPlac
 
 #derive_abi_frames cxxVoidThisMethodSpec
 
-private abbrev cxxVoidThisMethodV4Spec (pre post : BitVec 64 → SepProp) : V4CallSpec SepProp where
-  cc := 1
-  pre := fun args =>
-    match args with
-    | [.int .w64 p] => pre p
-    | _ => ⌜False⌝
-  post := fun args rets =>
-    match args, rets with
-    | [.int .w64 p], [] => post p
-    | _, _ => ⌜False⌝
+end
+
+private abbrev cxxVoidThisMethodV4Spec (ccId : CallConvId) (pre post : BitVec 64 → SepProp) :
+    V4CallSpec SepProp :=
+  mkV4GprSpec ccId 1 0
+    (fun xs => match xs with | [p] => pre p | _ => ⌜False⌝)
+    (fun xs _ => match xs with | [p] => post p | _ => ⌜False⌝)
 
 private theorem fnSpecAt_of_cxxVoidThisMethod {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
-    {ctx : SepProp} [SepPersistent ctx] {stackNeed : Nat}
+    {ctx : SepProp} [SepPersistent ctx] {ccId : CallConvId} {stackNeed : Nat}
     {pre post : BitVec 64 → SepProp}
     (hOk : AbiCallOk onExit entry ctx (cxxVoidThisMethodSpec stackNeed pre post)) :
     ctx ⊢ FnSpecAt onExit entry
-      (V4CallSpec.toCallSpec (CallSig.c 1 0 stackNeed .sysv) (cxxVoidThisMethodV4Spec pre post)) := by
-  refine fnSpecAt_of_abiCallOk_v4_sysv (cc := lcxxCc1_0) (stackNeed := stackNeed)
-    (callConvToCallSig?_lcxxCc1_0 stackNeed) (Nat.le_refl _) ?_ ?_ hOk
-  · intro rb
-    dsimp only [cxxVoidThisMethodV4Spec, cxxVoidThisMethodSpec]
-    rw [readCallConvArgs_lcxxCc1_0]
-    exact Entails.refl _
-  · intro rb _
-    dsimp only [cxxVoidThisMethodV4Spec, cxxVoidThisMethodSpec]
-    rw [readCallConvArgs_lcxxCc1_0, readCallConvRets_lcxxCc1_0]
-    exact Entails.refl _
-
-private theorem abiCallOk_dup_pers_ctx {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
-    {outerCtx vctx : SepProp} [SepPersistent vctx] {spec : AbiSpec}
-    (h : AbiCallOk onExit entry (outerCtx ∗ vctx) (AbiSpec.withPersCtx vctx spec)) :
-    AbiCallOk onExit entry (outerCtx ∗ vctx) spec :=
-  AbiCallOk.mono_ctx
-    (Entails.trans
-      (sepConj_mono (Entails.refl outerCtx) (Entails.of_eq (pers_dup vctx)))
-      (by sep_perm))
-    (AbiCallOk.absorb_pers_ctx h)
+      (V4CallSpec.toCallSpec (CallSig.c 1 0 stackNeed .sysv)
+        (cxxVoidThisMethodV4Spec ccId pre post)) :=
+  FnSpecAt.ofAbiCallOk (ccId := ccId) (nArgs := 1) (nRets := 0) (Nat.le_refl stackNeed)
+    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) hOk
 
 /-! ## 1. Base & Deleting Destructors (`~__shared_count`, `~__shared_weak_count`) -/
+
+private theorem sharedCountDtorD2_cc_eq :
+    sharedCountDtorD2_cc = aapcs64CallConv 0 0 0 0 false := by decide
+private theorem sharedCountDtorD2_lk0 :
+    sharedCountDtorD2_ccTable.lookup 0 = some (aapcs64CallConv 0 0 0 0 false) := by decide
+private theorem sharedCountDtorD2_sn_eq :
+    sharedCountDtorD2_hints.frameSize + sharedCountDtorD2_hints.maxCalleeStack = 0 := by decide
+
+private theorem sharedCountDtorD0_cc_eq :
+    sharedCountDtorD0_cc = aapcs64CallConv 0 0 0 0 false := by decide
+private theorem sharedCountDtorD0_lk0 :
+    sharedCountDtorD0_ccTable.lookup 0 = some (aapcs64CallConv 0 0 0 0 false) := by decide
+private theorem sharedCountDtorD0_sn_eq :
+    sharedCountDtorD0_hints.frameSize + sharedCountDtorD0_hints.maxCalleeStack = 0 := by decide
+
+private theorem sharedWeakCountDtorD0_cc_eq :
+    sharedWeakCountDtorD0_cc = aapcs64CallConv 0 0 0 0 false := by decide
+private theorem sharedWeakCountDtorD0_lk0 :
+    sharedWeakCountDtorD0_ccTable.lookup 0 = some (aapcs64CallConv 0 0 0 0 false) := by decide
+private theorem sharedWeakCountDtorD0_sn_eq :
+    sharedWeakCountDtorD0_hints.frameSize + sharedWeakCountDtorD0_hints.maxCalleeStack = 0 := by decide
+
+public section
 
 /-- AAPCS64 contract for base/complete destructors `~__shared_count()` / `~__shared_weak_count()`
     (`stackNeed := 0`): immediate `ret` no-op. -/
@@ -149,28 +148,37 @@ private theorem abiCallOk_dup_pers_ctx {onExit : ProcessOutcome → Prop} {entry
 
 #derive_abi_frames sharedCountDtorD2Spec
 
-private abbrev sharedCountDtorD2V4Spec : V4CallSpec SepProp where
-  cc := 0
-  pre := fun _ => emp
-  post := fun _ _ => emp
-
 /-- `std_1_shared_count_shared_countAtom` satisfies `sharedCountDtorD2Spec`. -/
 theorem shared_count_dtor_d2_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) :
     AbiCallOk onExit (pl.atomAddr std_1_shared_count_shared_countAtom.id)
       (CodeAtomLoaded std_1_shared_count_shared_countAtom pl)
       sharedCountDtorD2Spec := by
-  let envCtx : Arm64EnvCtx := Arm64EnvCtx.empty (fun _ => 0#64) sharedCountDtorD2_ccTable
-  have hLower := sharedCountDtorD2_lowerSound onExit pl
-    (CodeAtomLoaded std_1_shared_count_shared_countAtom pl) envCtx
-    (Entails.refl _) (codeAtomLoaded_veneers_noRelocs rfl)
-  refine abiCallOk_of_v4_noTpidr (v4Spec := sharedCountDtorD2V4Spec) (by decide)
-    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) hLower ?_
-  intro args ab
-  rw [show sharedCountDtorD2_l2.allocas = [] from rfl, allocaRes_nil]
-  wp_erased_steps
-  conv => rhs; arg 8; whnf
-  wp_erased_term
-  exact Entails.trans (by sep_perm) (bupd_intro _)
+  let ext : Arm64EnvCtx :=
+    Arm64EnvCtx.empty (fun _ => pl.atomAddr std_1_shared_count_shared_countAtom.id)
+      sharedCountDtorD2_ccTable
+  have hLinked : Arm64ProgLinked onExit
+      (CodeAtomLoaded std_1_shared_count_shared_countAtom pl)
+      (MidProg.add MidProg.empty 0 { fn := sharedCountDtorD2_l2, cc := 0 })
+      ext (fun _ => 0) .sysv :=
+    arm64ProgLinked_single
+      (arm64ExtSound_empty (onExit := onExit) (flavor := .sysv) _ _ _)
+      sharedCountDtorD2_lk0
+      fun envCtx _ _ _ _ => by
+        simpa [sharedCountDtorD2_cc_eq, sharedCountDtorD2_sn_eq, ext, Arm64EnvCtx.empty] using
+          sharedCountDtorD2_lowerSound onExit pl
+            (CodeAtomLoaded std_1_shared_count_shared_countAtom pl) envCtx
+            (Entails.refl _) (codeAtomLoaded_veneers_noRelocs rfl)
+  change AbiCallOk onExit (ext.symAddr 0) _ _
+  refine abiCallOk_of_wpProgCall_gpr (tp := 0#64) (nArgs := 0) (nRets := 0)
+    hLinked sharedCountDtorD2_lk0 (Nat.le_refl 0)
+    (fun _ => emp) (fun _ _ => emp)
+    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) fun xs hLen => ?_
+  rcases xs with _ | _ <;> try simp at hLen
+  dsimp only [List.map]
+  refine Entails.trans (sepConj_elim_right _ _) ?_
+  prog_inline; intro ab _; prog_steps
+  dsimp only [matchGprList]
+  exact Entails.refl _
 
 #derive_fn_specs sym "_ZNSt3__114__shared_countD2Ev" from shared_count_dtor_d2_atom_ok as shared_count_dtor_d2_sym_ok
 #derive_fn_specs sym "_ZNSt3__114__shared_countD1Ev" from shared_count_dtor_d2_atom_ok as shared_count_dtor_d1_sym_ok
@@ -185,25 +193,33 @@ theorem shared_count_dtor_d2_atom_ok (onExit : ProcessOutcome → Prop) (pl : Li
 
 #derive_abi_frames sharedCountDtorD0Spec
 
-private abbrev sharedCountDtorD0V4Spec : V4CallSpec SepProp where
-  cc := 0
-  pre := fun _ => ⌜False⌝
-  post := fun _ _ => ⌜False⌝
-
 /-- `memory_std_1_shared_count_shared_countAtom` (`__shared_count::~__shared_count()` D0,
     `brk #0x1`) satisfies `sharedCountDtorD0Spec`. -/
 theorem shared_count_dtor_d0_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) :
     AbiCallOk onExit (pl.atomAddr memory_std_1_shared_count_shared_countAtom.id)
       (CodeAtomLoaded memory_std_1_shared_count_shared_countAtom pl)
       sharedCountDtorD0Spec := by
-  let envCtx : Arm64EnvCtx := Arm64EnvCtx.empty (fun _ => 0#64) sharedCountDtorD0_ccTable
-  have hLower := sharedCountDtorD0_lowerSound onExit pl
-    (CodeAtomLoaded memory_std_1_shared_count_shared_countAtom pl) envCtx
-    (Entails.refl _) (codeAtomLoaded_veneers_noRelocs rfl)
-  refine abiCallOk_of_v4_noTpidr (v4Spec := sharedCountDtorD0V4Spec) (by decide)
-    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) hLower ?_
-  intro _ _
-  exact pure_sepConj_elim_left False.elim
+  let ext : Arm64EnvCtx :=
+    Arm64EnvCtx.empty (fun _ => pl.atomAddr memory_std_1_shared_count_shared_countAtom.id)
+      sharedCountDtorD0_ccTable
+  have hLinked : Arm64ProgLinked onExit
+      (CodeAtomLoaded memory_std_1_shared_count_shared_countAtom pl)
+      (MidProg.add MidProg.empty 0 { fn := sharedCountDtorD0_l2, cc := 0 })
+      ext (fun _ => 0) .sysv :=
+    arm64ProgLinked_single
+      (arm64ExtSound_empty (onExit := onExit) (flavor := .sysv) _ _ _)
+      sharedCountDtorD0_lk0
+      fun envCtx _ _ _ _ => by
+        simpa [sharedCountDtorD0_cc_eq, sharedCountDtorD0_sn_eq, ext, Arm64EnvCtx.empty] using
+          sharedCountDtorD0_lowerSound onExit pl
+            (CodeAtomLoaded memory_std_1_shared_count_shared_countAtom pl) envCtx
+            (Entails.refl _) (codeAtomLoaded_veneers_noRelocs rfl)
+  change AbiCallOk onExit (ext.symAddr 0) _ _
+  refine abiCallOk_of_wpProgCall_gpr (tp := 0#64) (nArgs := 0) (nRets := 0)
+    hLinked sharedCountDtorD0_lk0 (Nat.le_refl 0)
+    (fun _ => ⌜False⌝) (fun _ _ => ⌜False⌝)
+    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) fun _ _ => ?_
+  exact Entails.trans (sepConj_elim_right _ _) (pure_elim False.elim)
 
 #derive_fn_specs sym "_ZNSt3__114__shared_countD0Ev" from shared_count_dtor_d0_atom_ok as shared_count_dtor_d0_sym_ok
 
@@ -213,18 +229,90 @@ theorem shared_weak_count_dtor_d0_atom_ok (onExit : ProcessOutcome → Prop) (pl
     AbiCallOk onExit (pl.atomAddr std_1_shared_weak_count_shared_weak_countAtom.id)
       (CodeAtomLoaded std_1_shared_weak_count_shared_weak_countAtom pl)
       sharedCountDtorD0Spec := by
-  let envCtx : Arm64EnvCtx := Arm64EnvCtx.empty (fun _ => 0#64) sharedWeakCountDtorD0_ccTable
-  have hLower := sharedWeakCountDtorD0_lowerSound onExit pl
-    (CodeAtomLoaded std_1_shared_weak_count_shared_weak_countAtom pl) envCtx
-    (Entails.refl _) (codeAtomLoaded_veneers_noRelocs rfl)
-  refine abiCallOk_of_v4_noTpidr (v4Spec := sharedCountDtorD0V4Spec) (by decide)
-    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) hLower ?_
-  intro _ _
-  exact pure_sepConj_elim_left False.elim
+  let ext : Arm64EnvCtx :=
+    Arm64EnvCtx.empty (fun _ => pl.atomAddr std_1_shared_weak_count_shared_weak_countAtom.id)
+      sharedWeakCountDtorD0_ccTable
+  have hLinked : Arm64ProgLinked onExit
+      (CodeAtomLoaded std_1_shared_weak_count_shared_weak_countAtom pl)
+      (MidProg.add MidProg.empty 0 { fn := sharedWeakCountDtorD0_l2, cc := 0 })
+      ext (fun _ => 0) .sysv :=
+    arm64ProgLinked_single
+      (arm64ExtSound_empty (onExit := onExit) (flavor := .sysv) _ _ _)
+      sharedWeakCountDtorD0_lk0
+      fun envCtx _ _ _ _ => by
+        simpa [sharedWeakCountDtorD0_cc_eq, sharedWeakCountDtorD0_sn_eq, ext, Arm64EnvCtx.empty] using
+          sharedWeakCountDtorD0_lowerSound onExit pl
+            (CodeAtomLoaded std_1_shared_weak_count_shared_weak_countAtom pl) envCtx
+            (Entails.refl _) (codeAtomLoaded_veneers_noRelocs rfl)
+  change AbiCallOk onExit (ext.symAddr 0) _ _
+  refine abiCallOk_of_wpProgCall_gpr (tp := 0#64) (nArgs := 0) (nRets := 0)
+    hLinked sharedWeakCountDtorD0_lk0 (Nat.le_refl 0)
+    (fun _ => ⌜False⌝) (fun _ _ => ⌜False⌝)
+    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) fun _ _ => ?_
+  exact Entails.trans (sepConj_elim_right _ _) (pure_elim False.elim)
 
 #derive_fn_specs sym "_ZNSt3__119__shared_weak_countD0Ev" from shared_weak_count_dtor_d0_atom_ok as shared_weak_count_dtor_d0_sym_ok
 
+end
+
 /-! ## 2 & 3. `__shared_count::__add_shared()` & `__shared_weak_count::__add_shared()` -/
+
+private theorem sharedCountAddShared_cc_eq :
+    sharedCountAddShared_cc = aapcs64CallConv 1 0 0 0 false := by decide
+private theorem sharedCountAddShared_lk0 :
+    sharedCountAddShared_ccTable.lookup 0 = some (aapcs64CallConv 1 0 0 0 false) := by decide
+private theorem sharedCountAddShared_sn_eq :
+    sharedCountAddShared_hints.frameSize + sharedCountAddShared_hints.maxCalleeStack = 0 := by decide
+
+private theorem sharedWeakCountAddShared_cc_eq :
+    sharedWeakCountAddShared_cc = aapcs64CallConv 1 0 0 0 false := by decide
+private theorem sharedWeakCountAddShared_lk0 :
+    sharedWeakCountAddShared_ccTable.lookup 0 = some (aapcs64CallConv 1 0 0 0 false) := by decide
+private theorem sharedWeakCountAddShared_sn_eq :
+    sharedWeakCountAddShared_hints.frameSize + sharedWeakCountAddShared_hints.maxCalleeStack = 0 := by decide
+
+private theorem sharedWeakCountAddWeak_cc_eq :
+    sharedWeakCountAddWeak_cc = aapcs64CallConv 1 0 0 0 false := by decide
+private theorem sharedWeakCountAddWeak_lk0 :
+    sharedWeakCountAddWeak_ccTable.lookup 0 = some (aapcs64CallConv 1 0 0 0 false) := by decide
+private theorem sharedWeakCountAddWeak_sn_eq :
+    sharedWeakCountAddWeak_hints.frameSize + sharedWeakCountAddWeak_hints.maxCalleeStack = 0 := by decide
+
+private theorem addField_v5_ok {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
+    {ctx : SepProp} [SepPersistent ctx] {ccTable : CallConvTable Arm64Loc} {fn : V4Fn}
+    (off v : BitVec 64)
+    (hLk0 : ccTable.lookup 0 = some (aapcs64CallConv 1 0 0 0 false))
+    (hLower : ∀ envCtx : Arm64EnvCtx,
+      Arm64AbiLowerSoundTermNoTpidr onExit entry ctx envCtx
+        (aapcs64CallConv 1 0 0 0 false) 0 .sysv fn)
+    (hWp : ∀ p : BitVec 64,
+      ptsToU64 (p + off) .full v ⊢
+        wpProgCall arm64V4Arch .erased
+          (MidProg.add MidProg.empty 0 { fn := fn, cc := 0 })
+          (Arm64EnvCtx.empty (fun _ => entry) ccTable)
+          { tlsBase := 0#64 } (fun o _ => onExit o) 0 0 [.int .w64 p]
+          (fun rets => matchGprList 0 rets fun _ => ptsToU64 (p + off) .full (v + 1#64))) :
+    AbiCallOk onExit entry ctx
+      { stackNeed := 0
+        pre := fun rb => ptsToU64 (rb.x0 + off) .full v
+        post := fun rb _ => ptsToU64 (rb.x0 + off) .full (v + 1#64) } := by
+  let ext : Arm64EnvCtx := Arm64EnvCtx.empty (fun _ => entry) ccTable
+  have hLinked : Arm64ProgLinked onExit ctx
+      (MidProg.add MidProg.empty 0 { fn := fn, cc := 0 }) ext (fun _ => 0) .sysv :=
+    arm64ProgLinked_single
+      (arm64ExtSound_empty (onExit := onExit) (ctx := ctx) (flavor := .sysv) _ _ _)
+      hLk0 fun envCtx _ _ _ _ => by simpa [ext, Arm64EnvCtx.empty] using hLower envCtx
+  change AbiCallOk onExit (ext.symAddr 0) ctx _
+  refine abiCallOk_of_wpProgCall_gpr (tp := 0#64) (nArgs := 1) (nRets := 0)
+    hLinked hLk0 (Nat.le_refl 0)
+    (fun xs => match xs with | [p] => ptsToU64 (p + off) .full v | _ => ⌜False⌝)
+    (fun xs _ => match xs with | [p] => ptsToU64 (p + off) .full (v + 1#64) | _ => ⌜False⌝)
+    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) fun xs hLen => ?_
+  rcases xs with _ | ⟨p, _ | _⟩ <;> try simp at hLen
+  dsimp only [List.map]
+  exact Entails.trans (sepConj_elim_right ctx _) (hWp p)
+
+public section
 
 /-- AAPCS64 contract for single-threaded `__add_shared()` (`stackNeed := 0`):
     increments `__shared_owners_` at `[x0, #8]` by `1#64`. -/
@@ -235,76 +323,23 @@ theorem shared_weak_count_dtor_d0_atom_ok (onExit : ProcessOutcome → Prop) (pl
 
 #derive_abi_frames sharedCountAddSharedSpec
 
-private abbrev addFieldV4Spec (off v : BitVec 64) : V4CallSpec SepProp where
-  cc := 0
-  pre := fun args =>
-    match args with
-    | [.int .w64 p] => ptsToU64 (p + off) .full v
-    | _ => ⌜False⌝
-  post := fun args _ =>
-    match args with
-    | [.int .w64 p] => ptsToU64 (p + off) .full (v + 1#64)
-    | _ => ⌜False⌝
-
-private theorem addField_v4_ok {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
-    {ctx : SepProp} [SepPersistent ctx] {envCtx : Arm64EnvCtx}
-    {cc : CallConv Arm64Loc} {stackNeed : Nat} {fn : V4Fn}
-    (off v : BitVec 64)
-    (hStack : stackNeed ≤ 0)
-    (hArgs : ∀ rb : MachineRegs, readCallConvArgs cc rb = [.int .w64 rb.x0])
-    (hAlloc : fn.allocas = [])
-    (hLower : Arm64AbiLowerSoundTermNoTpidr onExit entry ctx envCtx cc stackNeed .sysv fn)
-    (hWp : ∀ (p : BitVec 64) (ab : AllocaId → BitVec 64),
-      ptsToU64 (p + off) .full v ⊢
-        wpFnTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } fn ab
-          (fun _ => |==> (emp ∗ ptsToU64 (p + off) .full (v + 1#64)))
-          (fun _ => |==> (emp ∗ ptsToU64 (p + off) .full (v + 1#64)))
-          (fun out _ => onExit out) [.int .w64 p]) :
-    AbiCallOk onExit entry ctx
-      { stackNeed := 0
-        pre := fun rb => ptsToU64 (rb.x0 + off) .full v
-        post := fun rb _ => ptsToU64 (rb.x0 + off) .full (v + 1#64) } := by
-  refine abiCallOk_of_v4_noTpidr (v4Spec := addFieldV4Spec off v) hStack ?_ ?_ hLower ?_
-  · intro rb
-    dsimp only [addFieldV4Spec]
-    rw [hArgs]
-    exact Entails.refl _
-  · intro rb _
-    dsimp only [addFieldV4Spec]
-    rw [hArgs]
-    exact Entails.refl _
-  · intro args ab
-    rw [hAlloc, allocaRes_nil]
-    cases args with
-    | nil => exact pure_sepConj_elim_left False.elim
-    | cons a rest =>
-      cases a with
-      | int w p =>
-        cases w with
-        | w64 =>
-          cases rest with
-          | nil =>
-            dsimp only [addFieldV4Spec]
-            refine Entails.trans (by sep_perm) (hWp p ab)
-          | cons _ _ => exact pure_sepConj_elim_left False.elim
-        | _ => exact pure_sepConj_elim_left False.elim
-      | _ => exact pure_sepConj_elim_left False.elim
-
 /-- `std_1_shared_count_add_sharedAtom` satisfies `sharedCountAddSharedSpec`. -/
 theorem shared_count_add_shared_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (sharedOwners : BitVec 64) :
     AbiCallOk onExit (pl.atomAddr std_1_shared_count_add_sharedAtom.id)
       (CodeAtomLoaded std_1_shared_count_add_sharedAtom pl)
       (sharedCountAddSharedSpec sharedOwners) := by
-  let envCtx : Arm64EnvCtx := Arm64EnvCtx.empty (fun _ => 0#64) sharedCountAddShared_ccTable
-  have hLower := sharedCountAddShared_lowerSound onExit pl
-    (CodeAtomLoaded std_1_shared_count_add_sharedAtom pl) envCtx
-    (Entails.refl _) (codeAtomLoaded_veneers_noRelocs rfl)
-  refine addField_v4_ok 8#64 sharedOwners (by decide) (fun _ => rfl) rfl hLower fun p ab => ?_
-  wp_erased_steps
-  conv => rhs; arg 8; whnf
-  wp_erased_term
-  exact Entails.trans (by sep_perm) (bupd_intro _)
+  refine addField_v5_ok 8#64 sharedOwners sharedCountAddShared_lk0
+    (fun envCtx => by
+      simpa [sharedCountAddShared_cc_eq, sharedCountAddShared_sn_eq] using
+        sharedCountAddShared_lowerSound onExit pl
+          (CodeAtomLoaded std_1_shared_count_add_sharedAtom pl) envCtx
+          (Entails.refl _) (codeAtomLoaded_veneers_noRelocs rfl))
+    fun p => ?_
+  prog_inline; intro ab _; prog_steps
+  dsimp only [matchGprList]
+  change ptsToU64 _ .full _ ∗ emp ⊢ _
+  sep_perm
 
 #derive_fn_specs sym "_ZNSt3__114__shared_count12__add_sharedEv" from shared_count_add_shared_atom_ok as shared_count_add_shared_sym_ok
 
@@ -314,15 +349,17 @@ theorem shared_weak_count_add_shared_atom_ok (onExit : ProcessOutcome → Prop) 
     AbiCallOk onExit (pl.atomAddr std_1_shared_weak_count_add_sharedAtom.id)
       (CodeAtomLoaded std_1_shared_weak_count_add_sharedAtom pl)
       (sharedCountAddSharedSpec sharedOwners) := by
-  let envCtx : Arm64EnvCtx := Arm64EnvCtx.empty (fun _ => 0#64) sharedWeakCountAddShared_ccTable
-  have hLower := sharedWeakCountAddShared_lowerSound onExit pl
-    (CodeAtomLoaded std_1_shared_weak_count_add_sharedAtom pl) envCtx
-    (Entails.refl _) (codeAtomLoaded_veneers_noRelocs rfl)
-  refine addField_v4_ok 8#64 sharedOwners (by decide) (fun _ => rfl) rfl hLower fun p ab => ?_
-  wp_erased_steps
-  conv => rhs; arg 8; whnf
-  wp_erased_term
-  exact Entails.trans (by sep_perm) (bupd_intro _)
+  refine addField_v5_ok 8#64 sharedOwners sharedWeakCountAddShared_lk0
+    (fun envCtx => by
+      simpa [sharedWeakCountAddShared_cc_eq, sharedWeakCountAddShared_sn_eq] using
+        sharedWeakCountAddShared_lowerSound onExit pl
+          (CodeAtomLoaded std_1_shared_weak_count_add_sharedAtom pl) envCtx
+          (Entails.refl _) (codeAtomLoaded_veneers_noRelocs rfl))
+    fun p => ?_
+  prog_inline; intro ab _; prog_steps
+  dsimp only [matchGprList]
+  change ptsToU64 _ .full _ ∗ emp ⊢ _
+  sep_perm
 
 #derive_fn_specs sym "_ZNSt3__119__shared_weak_count12__add_sharedEv" from shared_weak_count_add_shared_atom_ok as shared_weak_count_add_shared_sym_ok
 
@@ -343,19 +380,32 @@ theorem shared_weak_count_add_weak_atom_ok (onExit : ProcessOutcome → Prop) (p
     AbiCallOk onExit (pl.atomAddr std_1_shared_weak_count_add_weakAtom.id)
       (CodeAtomLoaded std_1_shared_weak_count_add_weakAtom pl)
       (sharedWeakCountAddWeakSpec weakOwners) := by
-  let envCtx : Arm64EnvCtx := Arm64EnvCtx.empty (fun _ => 0#64) sharedWeakCountAddWeak_ccTable
-  have hLower := sharedWeakCountAddWeak_lowerSound onExit pl
-    (CodeAtomLoaded std_1_shared_weak_count_add_weakAtom pl) envCtx
-    (Entails.refl _) (codeAtomLoaded_veneers_noRelocs rfl)
-  refine addField_v4_ok 16#64 weakOwners (by decide) (fun _ => rfl) rfl hLower fun p ab => ?_
-  wp_erased_steps
-  conv => rhs; arg 8; whnf
-  wp_erased_term
-  exact Entails.trans (by sep_perm) (bupd_intro _)
+  refine addField_v5_ok 16#64 weakOwners sharedWeakCountAddWeak_lk0
+    (fun envCtx => by
+      simpa [sharedWeakCountAddWeak_cc_eq, sharedWeakCountAddWeak_sn_eq] using
+        sharedWeakCountAddWeak_lowerSound onExit pl
+          (CodeAtomLoaded std_1_shared_weak_count_add_weakAtom pl) envCtx
+          (Entails.refl _) (codeAtomLoaded_veneers_noRelocs rfl))
+    fun p => ?_
+  prog_inline; intro ab _; prog_steps
+  dsimp only [matchGprList]
+  change ptsToU64 _ .full _ ∗ emp ⊢ _
+  sep_perm
 
 #derive_fn_specs sym "_ZNSt3__119__shared_weak_count10__add_weakEv" from shared_weak_count_add_weak_atom_ok as shared_weak_count_add_weak_sym_ok
 
+end
+
 /-! ## 5. `__shared_weak_count::__get_deleter()` -/
+
+private theorem sharedWeakCountGetDeleter_cc_eq :
+    sharedWeakCountGetDeleter_cc = aapcs64CallConv 1 1 0 0 false := by decide
+private theorem sharedWeakCountGetDeleter_lk0 :
+    sharedWeakCountGetDeleter_ccTable.lookup 0 = some (aapcs64CallConv 1 1 0 0 false) := by decide
+private theorem sharedWeakCountGetDeleter_sn_eq :
+    sharedWeakCountGetDeleter_hints.frameSize + sharedWeakCountGetDeleter_hints.maxCalleeStack = 0 := by decide
+
+public section
 
 /-- AAPCS64 contract for `__shared_weak_count::__get_deleter(const type_info&)` (`stackNeed := 0`):
     returns `nullptr` (`0#64`) without touching memory. -/
@@ -366,40 +416,55 @@ theorem shared_weak_count_add_weak_atom_ok (onExit : ProcessOutcome → Prop) (p
 
 #derive_abi_frames sharedWeakCountGetDeleterSpec
 
-private abbrev sharedWeakCountGetDeleterV4Spec : V4CallSpec SepProp where
-  cc := 0
-  pre := fun _ => emp
-  post := fun _ rets => ⌜rets = [.int .w64 0#64]⌝
-
 /-- `std_1_shared_weak_count_get_deleterAtom` satisfies `sharedWeakCountGetDeleterSpec`. -/
 theorem shared_weak_count_get_deleter_atom_ok (onExit : ProcessOutcome → Prop)
     (pl : LinkPlacement) :
     AbiCallOk onExit (pl.atomAddr std_1_shared_weak_count_get_deleterAtom.id)
       (CodeAtomLoaded std_1_shared_weak_count_get_deleterAtom pl)
       sharedWeakCountGetDeleterSpec := by
-  let envCtx : Arm64EnvCtx := Arm64EnvCtx.empty (fun _ => 0#64) sharedWeakCountGetDeleter_ccTable
-  have hLower := sharedWeakCountGetDeleter_lowerSound onExit pl
-    (CodeAtomLoaded std_1_shared_weak_count_get_deleterAtom pl) envCtx
-    (Entails.refl _) (codeAtomLoaded_veneers_noRelocs rfl)
-  refine abiCallOk_of_v4_noTpidr (v4Spec := sharedWeakCountGetDeleterV4Spec) (by decide)
-    (fun _ => Entails.refl _) ?_ hLower ?_
-  · intro _ rb'
-    rw [show readCallConvRets sharedWeakCountGetDeleter_cc rb' = [.int .w64 rb'.x0] from rfl]
-    refine pure_elim fun h => ?_
-    have hx0 : rb'.x0 = 0#64 := by injection h with h1; injection h1
-    exact pure_intro hx0
-  · intro args ab
-    rw [show sharedWeakCountGetDeleter_l2.allocas = [] from rfl, allocaRes_nil]
-    wp_erased_steps
-    conv => rhs; arg 8; whnf
-    wp_erased_term
-    refine Entails.trans ?_ (bupd_intro _)
-    refine Entails.trans (by sep_perm : emp ∗ emp ⊢ emp ∗ emp) ?_
-    exact sepConj_mono_right emp (pure_intro rfl)
+  let ext : Arm64EnvCtx :=
+    Arm64EnvCtx.empty (fun _ => pl.atomAddr std_1_shared_weak_count_get_deleterAtom.id)
+      sharedWeakCountGetDeleter_ccTable
+  have hLinked : Arm64ProgLinked onExit
+      (CodeAtomLoaded std_1_shared_weak_count_get_deleterAtom pl)
+      (MidProg.add MidProg.empty 0 { fn := sharedWeakCountGetDeleter_l2, cc := 0 })
+      ext (fun _ => 0) .sysv :=
+    arm64ProgLinked_single
+      (arm64ExtSound_empty (onExit := onExit) (flavor := .sysv) _ _ _)
+      sharedWeakCountGetDeleter_lk0
+      fun envCtx _ _ _ _ => by
+        simpa [sharedWeakCountGetDeleter_cc_eq, sharedWeakCountGetDeleter_sn_eq, ext,
+          Arm64EnvCtx.empty] using
+          sharedWeakCountGetDeleter_lowerSound onExit pl
+            (CodeAtomLoaded std_1_shared_weak_count_get_deleterAtom pl) envCtx
+            (Entails.refl _) (codeAtomLoaded_veneers_noRelocs rfl)
+  change AbiCallOk onExit (ext.symAddr 0) _ _
+  refine abiCallOk_of_wpProgCall_gpr (tp := 0#64) (nArgs := 1) (nRets := 1)
+    hLinked sharedWeakCountGetDeleter_lk0 (Nat.le_refl 0)
+    (fun _ => emp)
+    (fun _ rs => match rs with | [r0] => ⌜r0 = 0#64⌝ | _ => ⌜False⌝)
+    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) fun xs hLen => ?_
+  rcases xs with _ | ⟨_, _ | _⟩ <;> try simp at hLen
+  dsimp only [List.map]
+  refine Entails.trans (sepConj_elim_right _ _) ?_
+  prog_inline; intro ab _; prog_steps
+  dsimp only [matchGprList]
+  exact pure_intro rfl
 
 #derive_fn_specs sym "_ZNKSt3__119__shared_weak_count13__get_deleterERKSt9type_info" from shared_weak_count_get_deleter_atom_ok as shared_weak_count_get_deleter_sym_ok
 
+end
+
 /-! ## 6. `__shared_weak_count::lock()` -/
+
+private theorem sharedWeakCountLock_cc_eq :
+    sharedWeakCountLock_cc = aapcs64CallConv 1 1 0 0 false := by decide
+private theorem sharedWeakCountLock_lk0 :
+    sharedWeakCountLock_ccTable.lookup 0 = some (aapcs64CallConv 1 1 0 0 false) := by decide
+private theorem sharedWeakCountLock_sn_eq :
+    sharedWeakCountLock_hints.frameSize + sharedWeakCountLock_hints.maxCalleeStack = 0 := by decide
+
+public section
 
 /-- AAPCS64 contract for single-threaded `__shared_weak_count::lock()` (`stackNeed := 0`):
     if `__shared_owners_ = -1#64` (expired), leaves `__shared_owners_` unchanged and returns `0#64`;
@@ -414,109 +479,70 @@ theorem shared_weak_count_get_deleter_atom_ok (onExit : ProcessOutcome → Prop)
 
 #derive_abi_frames sharedWeakCountLockSpec
 
-private abbrev sharedWeakCountLockV4Spec (sharedOwners : BitVec 64) : V4CallSpec SepProp where
-  cc := 0
-  pre := fun args =>
-    match args with
-    | [.int .w64 p] => ptsToU64 (p + 8#64) .full sharedOwners
-    | _ => ⌜False⌝
-  post := fun args rets =>
-    match args with
-    | [.int .w64 p] =>
-      ⌜rets = [.int .w64 (if sharedOwners = (-1#64) then 0#64 else p)]⌝ ∗
-      ptsToU64 (p + 8#64) .full
-        (if sharedOwners = (-1#64) then sharedOwners else sharedOwners + 1#64)
-    | _ => ⌜False⌝
-
 /-- `std_1_shared_weak_count_lockAtom` satisfies `sharedWeakCountLockSpec`. -/
 theorem shared_weak_count_lock_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (sharedOwners : BitVec 64) :
     AbiCallOk onExit (pl.atomAddr std_1_shared_weak_count_lockAtom.id)
       (CodeAtomLoaded std_1_shared_weak_count_lockAtom pl)
       (sharedWeakCountLockSpec sharedOwners) := by
-  let envCtx : Arm64EnvCtx := Arm64EnvCtx.empty (fun _ => 0#64) sharedWeakCountLock_ccTable
-  have hLower := sharedWeakCountLock_lowerSound onExit pl
-    (CodeAtomLoaded std_1_shared_weak_count_lockAtom pl) envCtx
-    (Entails.refl _) (codeAtomLoaded_veneers_noRelocs rfl)
-  refine abiCallOk_of_v4_noTpidr (v4Spec := sharedWeakCountLockV4Spec sharedOwners)
-    (Nat.le_refl 0) ?_ ?_ hLower ?_
-  · intro rb
-    dsimp only [sharedWeakCountLockSpec, sharedWeakCountLockV4Spec]
-    rw [show readCallConvArgs sharedWeakCountLock_cc rb = [.int .w64 rb.x0] from rfl]
-    exact Entails.refl _
-  · intro rb rb'
-    dsimp only [sharedWeakCountLockSpec, sharedWeakCountLockV4Spec]
-    rw [show readCallConvArgs sharedWeakCountLock_cc rb = [.int .w64 rb.x0] from rfl,
-        show readCallConvRets sharedWeakCountLock_cc rb' = [.int .w64 rb'.x0] from rfl]
-    refine pure_sepConj_elim_left fun hret => ?_
-    have hx0 : rb'.x0 = (if sharedOwners = (-1#64) then 0#64 else rb.x0) := by
-      injection hret with h1; injection h1
-    exact pure_sepConj_intro_left hx0 (Entails.refl _)
-  · intro args ab
-    rw [show sharedWeakCountLock_l2.allocas = [] from rfl, allocaRes_nil]
-    cases args with
-    | nil => exact pure_sepConj_elim_left False.elim
-    | cons a rest =>
-      cases a with
-      | int w p =>
-        cases w with
-        | w64 =>
-          cases rest with
-          | nil =>
-            refine Entails.trans (by sep_perm :
-              ptsToU64 (p + 8#64) .full sharedOwners ∗ emp ⊢
-              ptsToU64 (p + 8#64) .full sharedOwners) ?_
-            wp_erased_steps
-            conv => rhs; arg 8; whnf
-            wp_erased_term
-            wp_erased_split hBr
-            · wp_erased_steps
-              conv => rhs; arg 8; whnf
-              wp_erased_term
-              have hneg1 : sharedOwners = (-1#64) := by
-                have h0 : sharedOwners + 1#64 = 0#64 := beq_iff_eq.mp hBr
-                bv_omega
-              subst hneg1
-              refine Entails.trans ?_ (bupd_intro _)
-              refine Entails.trans (by sep_perm) (sepConj_mono_right emp ?_)
-              exact pure_sepConj_intro_left rfl (Entails.refl _)
-            · wp_erased_steps
-              conv => rhs; arg 8; whnf
-              wp_erased_term
-              have hne : sharedOwners ≠ (-1#64) := by
-                intro h
-                subst h
-                simp at hBr
-              refine Entails.trans ?_ (bupd_intro _)
-              refine Entails.trans (by sep_perm) (sepConj_mono_right emp ?_)
-              simp only [hne, ↓reduceIte]
-              exact pure_sepConj_intro_left trivial (Entails.refl _)
-          | cons _ _ => exact pure_sepConj_elim_left False.elim
-        | _ => exact pure_sepConj_elim_left False.elim
-      | _ => exact pure_sepConj_elim_left False.elim
+  let ext : Arm64EnvCtx :=
+    Arm64EnvCtx.empty (fun _ => pl.atomAddr std_1_shared_weak_count_lockAtom.id)
+      sharedWeakCountLock_ccTable
+  have hLinked : Arm64ProgLinked onExit
+      (CodeAtomLoaded std_1_shared_weak_count_lockAtom pl)
+      (MidProg.add MidProg.empty 0 { fn := sharedWeakCountLock_l2, cc := 0 })
+      ext (fun _ => 0) .sysv :=
+    arm64ProgLinked_single
+      (arm64ExtSound_empty (onExit := onExit) (flavor := .sysv) _ _ _)
+      sharedWeakCountLock_lk0
+      fun envCtx _ _ _ _ => by
+        simpa [sharedWeakCountLock_cc_eq, sharedWeakCountLock_sn_eq, ext, Arm64EnvCtx.empty] using
+          sharedWeakCountLock_lowerSound onExit pl
+            (CodeAtomLoaded std_1_shared_weak_count_lockAtom pl) envCtx
+            (Entails.refl _) (codeAtomLoaded_veneers_noRelocs rfl)
+  change AbiCallOk onExit (ext.symAddr 0) _ _
+  refine abiCallOk_of_wpProgCall_gpr (tp := 0#64) (nArgs := 1) (nRets := 1)
+    hLinked sharedWeakCountLock_lk0 (Nat.le_refl 0)
+    (fun xs => match xs with | [p] => ptsToU64 (p + 8#64) .full sharedOwners | _ => ⌜False⌝)
+    (fun xs rs => match xs, rs with
+      | [p], [r0] =>
+          ⌜r0 = (if sharedOwners = (-1#64) then 0#64 else p)⌝ ∗
+          ptsToU64 (p + 8#64) .full
+            (if sharedOwners = (-1#64) then sharedOwners else sharedOwners + 1#64)
+      | _, _ => ⌜False⌝)
+    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) fun xs hLen => ?_
+  rcases xs with _ | ⟨p, _ | _⟩ <;> try simp at hLen
+  dsimp only [List.map]
+  refine Entails.trans (sepConj_elim_right _ _) ?_
+  prog_inline; intro ab _; prog_steps
+  prog_branch
+  · rename_i hBr
+    prog_steps
+    have hneg1 : sharedOwners = (-1#64) := by
+      have h0 : sharedOwners + 1#64 = 0#64 := beq_iff_eq.mp hBr
+      bv_omega
+    subst hneg1
+    dsimp only [matchGprList]
+    exact pure_sepConj_intro_left rfl (Entails.refl _)
+  · rename_i hBr
+    prog_steps
+    have hne : sharedOwners ≠ (-1#64) := by
+      intro h; subst h; simp at hBr
+    dsimp only [matchGprList]
+    simp only [hne, ↓reduceIte]
+    change ptsToU64 _ .full _ ∗ emp ⊢ _
+    exact pure_sepConj_intro_left trivial (by sep_perm)
 
 #derive_fn_specs sym "_ZNSt3__119__shared_weak_count4lockEv" from shared_weak_count_lock_atom_ok as shared_weak_count_lock_sym_ok
 
+end
+
 /-! ## 7. `__shared_weak_count::__release_weak()` -/
 
-/-- AAPCS64 contract for single-threaded `__shared_weak_count::__release_weak()`:
-    when `weakOwners ≠ 0#64`, decrements `__shared_weak_owners_` at `[x0, #16]` (`stackNeed := 0`);
-    when `weakOwners = 0#64`, tail-calls virtual `__on_zero_shared_weak()` at vtable slot `4`
-    (`[vtable, #32]`) transferring `[x0]` (`vptr`), `[x0, #16]` (`0#64`), and `extraPre x0`. -/
-@[expose] def sharedWeakCountReleaseWeakSpec
-    (vtablePtr : BitVec 64) (dqVptr : Dfrac) (weakOwners : BitVec 64)
-    (onZeroWeakStack : Nat) (extraPre zeroWeakPost : BitVec 64 → SepProp) : AbiSpec where
-  stackNeed := if weakOwners = 0#64 then onZeroWeakStack else 0
-  pre := fun rb =>
-    ptsToU64 (rb.x0 + 16#64) .full weakOwners ∗
-    (if weakOwners = 0#64 then ptsToU64 rb.x0 dqVptr vtablePtr ∗ extraPre rb.x0 else emp)
-  post := fun rb _ =>
-    if weakOwners = 0#64 then
-      zeroWeakPost rb.x0
-    else
-      ptsToU64 (rb.x0 + 16#64) .full (weakOwners - 1#64)
-
-#derive_abi_frames sharedWeakCountReleaseWeakSpec
+private theorem sharedWeakCountReleaseWeak_cc_eq :
+    sharedWeakCountReleaseWeak_cc = aapcs64CallConv 1 0 0 0 false := by decide
+private theorem sharedWeakCountReleaseWeak_lk0 :
+    sharedWeakCountReleaseWeak_ccTable.lookup 0 = some (aapcs64CallConv 1 0 0 0 false) := by decide
 
 private theorem sharedWeakCountReleaseWeak_lower_l2
     {onExit : ProcessOutcome → Prop}
@@ -563,6 +589,27 @@ private theorem sharedWeakCountReleaseWeak_lower_l2
     (Entails.refl _) hRef hLower1).forget
   simpa [sharedWeakCountReleaseWeak_hints] using hL2
 
+public section
+
+/-- AAPCS64 contract for single-threaded `__shared_weak_count::__release_weak()`:
+    when `weakOwners ≠ 0#64`, decrements `__shared_weak_owners_` at `[x0, #16]` (`stackNeed := 0`);
+    when `weakOwners = 0#64`, tail-calls virtual `__on_zero_shared_weak()` at vtable slot `4`
+    (`[vtable, #32]`) transferring `[x0]` (`vptr`), `[x0, #16]` (`0#64`), and `extraPre x0`. -/
+@[expose] def sharedWeakCountReleaseWeakSpec
+    (vtablePtr : BitVec 64) (dqVptr : Dfrac) (weakOwners : BitVec 64)
+    (onZeroWeakStack : Nat) (extraPre zeroWeakPost : BitVec 64 → SepProp) : AbiSpec where
+  stackNeed := if weakOwners = 0#64 then onZeroWeakStack else 0
+  pre := fun rb =>
+    ptsToU64 (rb.x0 + 16#64) .full weakOwners ∗
+    (if weakOwners = 0#64 then ptsToU64 rb.x0 dqVptr vtablePtr ∗ extraPre rb.x0 else emp)
+  post := fun rb _ =>
+    if weakOwners = 0#64 then
+      zeroWeakPost rb.x0
+    else
+      ptsToU64 (rb.x0 + 16#64) .full (weakOwners - 1#64)
+
+#derive_abi_frames sharedWeakCountReleaseWeakSpec
+
 /-- `std_1_shared_weak_count_release_weakAtom` satisfies `sharedWeakCountReleaseWeakSpec`,
     lifting any virtual-method contract for `__on_zero_shared_weak` at vtable slot `4`. -/
 theorem shared_weak_count_release_weak_atom_ok (onExit : ProcessOutcome → Prop)
@@ -581,172 +628,101 @@ theorem shared_weak_count_release_weak_atom_ok (onExit : ProcessOutcome → Prop
       (CodeAtomLoaded std_1_shared_weak_count_release_weakAtom pl ∗ vctx)
       (sharedWeakCountReleaseWeakSpec vtablePtr dqVptr weakOwners onZeroWeakStack
         extraPre zeroWeakPost) := by
+  let entry := pl.atomAddr std_1_shared_weak_count_release_weakAtom.id
+  let ctx := CodeAtomLoaded std_1_shared_weak_count_release_weakAtom pl ∗ vctx
   by_cases hzero : weakOwners = 0#64
   · subst hzero
-    apply abiCallOk_dup_pers_ctx
     let slot4Pc : BitVec 64 := slots[4]'hslot4
     let onZeroWeakV4 : V4CallSpec SepProp :=
-      cxxVoidThisMethodV4Spec
+      cxxVoidThisMethodV4Spec 0
         (fun p => ptsToU64 p dqVptr vtablePtr ∗ ptsToU64 (p + 16#64) .full 0#64 ∗ extraPre p)
         zeroWeakPost
-    let envCtx : Arm64EnvCtx :=
-      { Arm64EnvCtx.empty (fun _ => 0#64) sharedWeakCountReleaseWeak_ccTable with
-        callsInd := fun pc cc spec => pc = slot4Pc ∧ cc = 0 ∧ spec = onZeroWeakV4 }
-    have hLower := sharedWeakCountReleaseWeak_lower_l2 (onExit := onExit) pl
-      (CodeAtomLoaded std_1_shared_weak_count_release_weakAtom pl ∗ vctx) envCtx onZeroWeakStack
-      (sepConj_elim_left _ _)
-      (Entails.trans (sepConj_elim_left _ _) (codeAtomLoaded_veneers_noRelocs rfl))
-      (by
-        intro targetPc spec hCall
-        rcases hCall with ⟨rfl, _, rfl⟩
-        exact ⟨onZeroWeakStack, Nat.le_refl _,
-          Entails.trans (sepConj_elim_right _ _) (fnSpecAt_of_cxxVoidThisMethod honZeroWeak)⟩)
-    let v4Spec : V4CallSpec SepProp :=
-      { cc := 0
-        pre := fun args =>
-          match args with
-          | [v0] =>
-            match v0 with
-            | .int .w64 p =>
-              ptsToU64 (p + 16#64) .full 0#64 ∗
-              ptsToU64 p dqVptr vtablePtr ∗
-              ptsToU64 (vtablePtr + 32#64) .discarded slot4Pc ∗
-              extraPre p
-            | _ => ⌜False⌝
-          | _ => ⌜False⌝
-        post := fun args _ =>
-          match args with
-          | [v0] =>
-            match v0 with
-            | .int .w64 p => zeroWeakPost p
-            | _ => ⌜False⌝
-          | _ => ⌜False⌝ }
-    refine abiCallOk_of_v4_noTpidr (v4Spec := v4Spec)
-      (by simp [sharedWeakCountReleaseWeakSpec, AbiSpec.withPersCtx]) ?_ ?_ hLower ?_
-    · intro rb
-      dsimp only [AbiSpec.withPersCtx, sharedWeakCountReleaseWeakSpec, v4Spec]
-      simp only [↓reduceIte]
-      rw [show readCallConvArgs sharedWeakCountReleaseWeak_cc rb = [.int .w64 rb.x0] from rfl]
-      dsimp only []
-      have hSlot : vctx ⊢ ptsToU64 (vtablePtr + 32#64) .discarded slot4Pc :=
-        Entails.trans hvtable (cxxVtableAt_slot_extract hslot4)
-      exact Entails.trans (sepConj_mono_left _ hSlot) (by sep_perm)
-    · intro rb _
-      dsimp only [AbiSpec.withPersCtx, sharedWeakCountReleaseWeakSpec, v4Spec]
-      simp only [↓reduceIte]
-      rw [show readCallConvArgs sharedWeakCountReleaseWeak_cc rb = [.int .w64 rb.x0] from rfl]
-      exact Entails.refl _
-    · intro args ab
-      dsimp only [v4Spec]
-      rw [show sharedWeakCountReleaseWeak_l2.allocas = [] from rfl, allocaRes_nil]
-      rcases args with _ | ⟨v0, _ | _⟩
-      · exact pure_sepConj_elim_left False.elim
-      · rcases v0 with ⟨w0, p⟩ | _ | _ | _ <;> try exact pure_sepConj_elim_left False.elim
-        cases w0 <;> try exact pure_sepConj_elim_left False.elim
-        refine Entails.trans (by sep_perm :
-          (ptsToU64 (p + 16#64) .full 0#64 ∗ ptsToU64 p dqVptr vtablePtr ∗
-            ptsToU64 (vtablePtr + 32#64) .discarded slot4Pc ∗ extraPre p) ∗ emp ⊢
-          ptsToU64 (p + 16#64) .full 0#64 ∗ ptsToU64 p dqVptr vtablePtr ∗
-            ptsToU64 (vtablePtr + 32#64) .discarded slot4Pc ∗ extraPre p) ?_
-        wp_erased_steps
-        conv => rhs; arg 8; whnf
-        wp_erased_term
-        wp_erased_split hBr
-        · wp_erased_steps
-          conv => rhs; arg 8; whnf
-          have hCallInd : envCtx.callsInd slot4Pc 0 onZeroWeakV4 := ⟨rfl, rfl, rfl⟩
-          wp_erased_call hCallInd with (ptsToU64 (vtablePtr + 32#64) .discarded slot4Pc)
-          · dsimp only [onZeroWeakV4, cxxVoidThisMethodV4Spec]
-            sep_perm
-          · intro rets
-            dsimp only [onZeroWeakV4, cxxVoidThisMethodV4Spec]
-            cases rets with
-            | nil =>
-              dsimp only []
-              exact Entails.trans (sepConj_elim_left _ _)
-                (Entails.trans (by sep_perm) (bupd_intro _))
-            | cons _ _ => exact pure_sepConj_elim_left False.elim
-        · simp at hBr
-      · exact pure_sepConj_elim_left False.elim
-  · let envCtx : Arm64EnvCtx := Arm64EnvCtx.empty (fun _ => 0#64) sharedWeakCountReleaseWeak_ccTable
-    have hLower := sharedWeakCountReleaseWeak_lower_l2 (onExit := onExit) pl
-      (CodeAtomLoaded std_1_shared_weak_count_release_weakAtom pl ∗ vctx) envCtx 0
-      (sepConj_elim_left _ _)
-      (Entails.trans (sepConj_elim_left _ _) (codeAtomLoaded_veneers_noRelocs rfl))
-      (by intro _ _ h; exact False.elim h)
-    let v4Spec : V4CallSpec SepProp :=
-      { cc := 0
-        pre := fun args =>
-          match args with
-          | [v0] =>
-            match v0 with
-            | .int .w64 p => ptsToU64 (p + 16#64) .full weakOwners
-            | _ => ⌜False⌝
-          | _ => ⌜False⌝
-        post := fun args _ =>
-          match args with
-          | [v0] =>
-            match v0 with
-            | .int .w64 p => ptsToU64 (p + 16#64) .full (weakOwners - 1#64)
-            | _ => ⌜False⌝
-          | _ => ⌜False⌝ }
-    refine abiCallOk_of_v4_noTpidr (v4Spec := v4Spec)
-      (by simp [sharedWeakCountReleaseWeakSpec, hzero]) ?_ ?_ hLower ?_
-    · intro rb
-      dsimp only [sharedWeakCountReleaseWeakSpec, v4Spec]
-      simp only [hzero, ↓reduceIte]
-      rw [show readCallConvArgs sharedWeakCountReleaseWeak_cc rb = [.int .w64 rb.x0] from rfl]
-      dsimp only []
-      sep_perm
-    · intro rb _
-      dsimp only [sharedWeakCountReleaseWeakSpec, v4Spec]
-      simp only [hzero, ↓reduceIte]
-      rw [show readCallConvArgs sharedWeakCountReleaseWeak_cc rb = [.int .w64 rb.x0] from rfl]
-      exact Entails.refl _
-    · intro args ab
-      dsimp only [v4Spec]
-      rw [show sharedWeakCountReleaseWeak_l2.allocas = [] from rfl, allocaRes_nil]
-      rcases args with _ | ⟨v0, _ | _⟩
-      · exact pure_sepConj_elim_left False.elim
-      · rcases v0 with ⟨w0, p⟩ | _ | _ | _ <;> try exact pure_sepConj_elim_left False.elim
-        cases w0 <;> try exact pure_sepConj_elim_left False.elim
-        refine Entails.trans (by sep_perm :
-          ptsToU64 (p + 16#64) .full weakOwners ∗ emp ⊢
-          ptsToU64 (p + 16#64) .full weakOwners) ?_
-        wp_erased_steps
-        conv => rhs; arg 8; whnf
-        wp_erased_term
-        wp_erased_split hBr
-        · exact False.elim (hzero (beq_iff_eq.mp hBr))
-        · wp_erased_steps
-          conv => rhs; arg 8; whnf
-          wp_erased_term
-          exact Entails.trans (by sep_perm) (bupd_intro _)
-      · exact pure_sepConj_elim_left False.elim
+    let ext : Arm64EnvCtx :=
+      (Arm64EnvCtx.empty (fun _ => entry) sharedWeakCountReleaseWeak_ccTable).withCallInd
+        slot4Pc 0 onZeroWeakV4
+    have hLinked : Arm64ProgLinked onExit ctx
+        (MidProg.add MidProg.empty 0 { fn := sharedWeakCountReleaseWeak_l2, cc := 0 })
+        ext (fun _ => onZeroWeakStack) .sysv :=
+      arm64ProgLinked_single
+        (fun _ _ _ _ _ h => False.elim h)
+        sharedWeakCountReleaseWeak_lk0
+        fun envCtx _ hInd _ _ => by
+          simpa [sharedWeakCountReleaseWeak_cc_eq, ext, Arm64EnvCtx.empty] using
+            sharedWeakCountReleaseWeak_lower_l2 (onExit := onExit) pl ctx envCtx onZeroWeakStack
+              (sepConj_elim_left _ _)
+              (Entails.trans (sepConj_elim_left _ _) (codeAtomLoaded_veneers_noRelocs rfl))
+              fun targetPc spec hCall => by
+                rw [hInd] at hCall
+                rcases hCall with ⟨rfl, _, rfl⟩ | hF
+                · exact ⟨onZeroWeakStack, Nat.le_refl _,
+                    Entails.trans (sepConj_elim_right _ _)
+                      (fnSpecAt_of_cxxVoidThisMethod honZeroWeak)⟩
+                · exact False.elim hF
+    change AbiCallOk onExit (ext.symAddr 0) ctx _
+    refine abiCallOk_of_wpProgCall_gpr (tp := 0#64) (nArgs := 1) (nRets := 0)
+      hLinked sharedWeakCountReleaseWeak_lk0
+      (by simp [sharedWeakCountReleaseWeakSpec])
+      (fun xs => match xs with
+        | [p] => ptsToU64 (p + 16#64) .full 0#64 ∗ (ptsToU64 p dqVptr vtablePtr ∗ extraPre p)
+        | _ => ⌜False⌝)
+      (fun xs _ => match xs with | [p] => zeroWeakPost p | _ => ⌜False⌝)
+      (fun _ => by simp [sharedWeakCountReleaseWeakSpec]; exact Entails.refl _)
+      (fun _ _ => by simp [sharedWeakCountReleaseWeakSpec]; exact Entails.refl _)
+      fun xs hLen => ?_
+    rcases xs with _ | ⟨p, _ | _⟩ <;> try simp at hLen
+    dsimp only [List.map]
+    have hSlot : ctx ⊢ ptsToU64 (vtablePtr + 32#64) .discarded slot4Pc :=
+      Entails.trans (sepConj_elim_right _ _) (Entails.trans hvtable (cxxVtableAt_slot_extract hslot4))
+    refine Entails.trans (sepConj_mono_left _ hSlot) ?_
+    prog_inline; intro ab _; prog_steps
+    prog_ind_call! => _
+    dsimp only [matchGprList]
+    exact sepConj_elim_left _ _
+  · let ext : Arm64EnvCtx :=
+      Arm64EnvCtx.empty (fun _ => entry) sharedWeakCountReleaseWeak_ccTable
+    have hLinked : Arm64ProgLinked onExit ctx
+        (MidProg.add MidProg.empty 0 { fn := sharedWeakCountReleaseWeak_l2, cc := 0 })
+        ext (fun _ => 0) .sysv :=
+      arm64ProgLinked_single
+        (arm64ExtSound_empty (onExit := onExit) (ctx := ctx) (flavor := .sysv) _ _ _)
+        sharedWeakCountReleaseWeak_lk0
+        fun envCtx _ hInd _ _ => by
+          simpa [sharedWeakCountReleaseWeak_cc_eq, ext, Arm64EnvCtx.empty] using
+            sharedWeakCountReleaseWeak_lower_l2 (onExit := onExit) pl ctx envCtx 0
+              (sepConj_elim_left _ _)
+              (Entails.trans (sepConj_elim_left _ _) (codeAtomLoaded_veneers_noRelocs rfl))
+              fun _ _ hCall => by rw [hInd] at hCall; exact False.elim hCall
+    change AbiCallOk onExit (ext.symAddr 0) ctx _
+    refine abiCallOk_of_wpProgCall_gpr (tp := 0#64) (nArgs := 1) (nRets := 0)
+      hLinked sharedWeakCountReleaseWeak_lk0
+      (by simp [sharedWeakCountReleaseWeakSpec, hzero])
+      (fun xs => match xs with | [p] => ptsToU64 (p + 16#64) .full weakOwners | _ => ⌜False⌝)
+      (fun xs _ => match xs with
+        | [p] => ptsToU64 (p + 16#64) .full (weakOwners - 1#64)
+        | _ => ⌜False⌝)
+      (fun _ => by simp [sharedWeakCountReleaseWeakSpec, hzero]; exact Entails.refl _)
+      (fun _ _ => by simp [sharedWeakCountReleaseWeakSpec, hzero]; exact Entails.refl _)
+      fun xs hLen => ?_
+    rcases xs with _ | ⟨p, _ | _⟩ <;> try simp at hLen
+    dsimp only [List.map]
+    refine Entails.trans (sepConj_elim_right _ _) ?_
+    prog_inline; intro ab _; prog_steps
+    prog_branch
+    prog_steps
+    dsimp only [matchGprList]
+    change ptsToU64 _ .full _ ∗ emp ⊢ _
+    sep_perm
 
 #derive_fn_specs sym "_ZNSt3__119__shared_weak_count14__release_weakEv" from shared_weak_count_release_weak_atom_ok as shared_weak_count_release_weak_sym_ok
 
+end
+
 /-! ## 8a. `__shared_count::__release_shared()` -/
 
-/-- AAPCS64 contract for single-threaded `__shared_count::__release_shared()`:
-    decrements `__shared_owners_` at `[x0, #8]`; if the prior value was `0#64`, invokes virtual
-    `__on_zero_shared()` at vtable slot `2` (`[vtable, #16]`) and returns `1#64` (`true`), else
-    returns `0#64` (`false`). -/
-@[expose] def sharedCountReleaseSharedSpec
-    (vtablePtr : BitVec 64) (dqVptr : Dfrac) (sharedOwners : BitVec 64)
-    (onZeroSharedStack : Nat) (extraPre zeroSharedPost : BitVec 64 → SepProp) : AbiSpec where
-  stackNeed := if sharedOwners = 0#64 then onZeroSharedStack + 32 else 32
-  pre := fun rb =>
-    ptsToU64 (rb.x0 + 8#64) .full sharedOwners ∗
-    (if sharedOwners = 0#64 then ptsToU64 rb.x0 dqVptr vtablePtr ∗ extraPre rb.x0 else emp)
-  post := fun rb rb' =>
-    ⌜rb'.x0 = (if sharedOwners = 0#64 then 1#64 else 0#64)⌝ ∗
-    (if sharedOwners = 0#64 then
-      zeroSharedPost rb.x0
-    else
-      ptsToU64 (rb.x0 + 8#64) .full (sharedOwners - 1#64))
-
-#derive_abi_frames sharedCountReleaseSharedSpec
+private theorem sharedCountReleaseShared_cc_eq :
+    sharedCountReleaseShared_cc = aapcs64CallConv 1 1 0 0 false := by decide
+private theorem sharedCountReleaseShared_lk0 :
+    sharedCountReleaseShared_ccTable.lookup 0 = some (aapcs64CallConv 1 1 0 0 false) := by decide
 
 private theorem sharedCountReleaseShared_lower_l2
     {onExit : ProcessOutcome → Prop}
@@ -791,6 +767,28 @@ private theorem sharedCountReleaseShared_lower_l2
     (Entails.refl _) hRef hLower1).forget
   simpa [sharedCountReleaseShared_hints] using hL2
 
+public section
+
+/-- AAPCS64 contract for single-threaded `__shared_count::__release_shared()`:
+    decrements `__shared_owners_` at `[x0, #8]`; if the prior value was `0#64`, invokes virtual
+    `__on_zero_shared()` at vtable slot `2` (`[vtable, #16]`) and returns `1#64` (`true`), else
+    returns `0#64` (`false`). -/
+@[expose] def sharedCountReleaseSharedSpec
+    (vtablePtr : BitVec 64) (dqVptr : Dfrac) (sharedOwners : BitVec 64)
+    (onZeroSharedStack : Nat) (extraPre zeroSharedPost : BitVec 64 → SepProp) : AbiSpec where
+  stackNeed := if sharedOwners = 0#64 then onZeroSharedStack + 32 else 32
+  pre := fun rb =>
+    ptsToU64 (rb.x0 + 8#64) .full sharedOwners ∗
+    (if sharedOwners = 0#64 then ptsToU64 rb.x0 dqVptr vtablePtr ∗ extraPre rb.x0 else emp)
+  post := fun rb rb' =>
+    ⌜rb'.x0 = (if sharedOwners = 0#64 then 1#64 else 0#64)⌝ ∗
+    (if sharedOwners = 0#64 then
+      zeroSharedPost rb.x0
+    else
+      ptsToU64 (rb.x0 + 8#64) .full (sharedOwners - 1#64))
+
+#derive_abi_frames sharedCountReleaseSharedSpec
+
 /-- `std_1_shared_count_release_sharedAtom` satisfies `sharedCountReleaseSharedSpec`,
     lifting any virtual-method contract for `__on_zero_shared` at vtable slot `2`. -/
 theorem shared_count_release_shared_atom_ok (onExit : ProcessOutcome → Prop)
@@ -809,198 +807,105 @@ theorem shared_count_release_shared_atom_ok (onExit : ProcessOutcome → Prop)
       (CodeAtomLoaded std_1_shared_count_release_sharedAtom pl ∗ vctx)
       (sharedCountReleaseSharedSpec vtablePtr dqVptr sharedOwners onZeroSharedStack
         extraPre zeroSharedPost) := by
+  let entry := pl.atomAddr std_1_shared_count_release_sharedAtom.id
+  let ctx := CodeAtomLoaded std_1_shared_count_release_sharedAtom pl ∗ vctx
   by_cases hzero : sharedOwners = 0#64
   · subst hzero
-    apply abiCallOk_dup_pers_ctx
     let slot2Pc : BitVec 64 := slots[2]'hslot2
     let onZeroSharedV4 : V4CallSpec SepProp :=
-      cxxVoidThisMethodV4Spec
+      cxxVoidThisMethodV4Spec 1
         (fun p => ptsToU64 p dqVptr vtablePtr ∗ ptsToU64 (p + 8#64) .full (-1#64) ∗ extraPre p)
         zeroSharedPost
-    let envCtx : Arm64EnvCtx :=
-      { Arm64EnvCtx.empty (fun _ => 0#64) sharedCountReleaseShared_ccTable with
-        callsInd := fun pc cc spec => pc = slot2Pc ∧ cc = 1 ∧ spec = onZeroSharedV4 }
-    have hLower := sharedCountReleaseShared_lower_l2 (onExit := onExit) pl
-      (CodeAtomLoaded std_1_shared_count_release_sharedAtom pl ∗ vctx) envCtx onZeroSharedStack
-      (sepConj_elim_left _ _)
-      (Entails.trans (sepConj_elim_left _ _) (codeAtomLoaded_veneers_noRelocs rfl))
-      (by
-        intro targetPc spec hCall
-        rcases hCall with ⟨rfl, _, rfl⟩
-        exact ⟨onZeroSharedStack, Nat.le_refl _,
-          Entails.trans (sepConj_elim_right _ _) (fnSpecAt_of_cxxVoidThisMethod honZeroShared)⟩)
-    let v4Spec : V4CallSpec SepProp :=
-      { cc := 0
-        pre := fun args =>
-          match args with
-          | [v0] =>
-            match v0 with
-            | .int .w64 p =>
-              ptsToU64 (p + 8#64) .full 0#64 ∗
-              ptsToU64 p dqVptr vtablePtr ∗
-              ptsToU64 (vtablePtr + 16#64) .discarded slot2Pc ∗
-              extraPre p
-            | _ => ⌜False⌝
-          | _ => ⌜False⌝
-        post := fun args rets =>
-          match args with
-          | [v0] =>
-            match v0 with
-            | .int .w64 p => ⌜rets = [.int .w64 1#64]⌝ ∗ zeroSharedPost p
-            | _ => ⌜False⌝
-          | _ => ⌜False⌝ }
-    refine abiCallOk_of_v4_noTpidr (v4Spec := v4Spec)
-      (by simp only [AbiSpec.withPersCtx, sharedCountReleaseSharedSpec, ↓reduceIte]; omega)
-      ?_ ?_ hLower ?_
-    · intro rb
-      dsimp only [AbiSpec.withPersCtx, sharedCountReleaseSharedSpec, v4Spec]
-      simp only [↓reduceIte]
-      rw [show readCallConvArgs sharedCountReleaseShared_cc rb = [.int .w64 rb.x0] from rfl]
-      dsimp only []
-      have hSlot : vctx ⊢ ptsToU64 (vtablePtr + 16#64) .discarded slot2Pc :=
-        Entails.trans hvtable (cxxVtableAt_slot_extract hslot2)
-      exact Entails.trans (sepConj_mono_left _ hSlot) (by sep_perm)
-    · intro rb rb'
-      dsimp only [AbiSpec.withPersCtx, sharedCountReleaseSharedSpec, v4Spec]
-      simp only [↓reduceIte]
-      rw [show readCallConvArgs sharedCountReleaseShared_cc rb = [.int .w64 rb.x0] from rfl,
-          show readCallConvRets sharedCountReleaseShared_cc rb' = [.int .w64 rb'.x0] from rfl]
-      refine pure_sepConj_elim_left fun hret => ?_
-      have hx0 : rb'.x0 = 1#64 := by injection hret with h1; injection h1
-      exact pure_sepConj_intro_left hx0 (Entails.refl _)
-    · intro args ab
-      dsimp only [v4Spec]
-      rw [show sharedCountReleaseShared_l2.allocas = [] from rfl, allocaRes_nil]
-      rcases args with _ | ⟨v0, _ | _⟩
-      · exact pure_sepConj_elim_left False.elim
-      · rcases v0 with ⟨w0, p⟩ | _ | _ | _ <;> try exact pure_sepConj_elim_left False.elim
-        cases w0 <;> try exact pure_sepConj_elim_left False.elim
-        refine Entails.trans (by sep_perm :
-          (ptsToU64 (p + 8#64) .full 0#64 ∗ ptsToU64 p dqVptr vtablePtr ∗
-            ptsToU64 (vtablePtr + 16#64) .discarded slot2Pc ∗ extraPre p) ∗ emp ⊢
-          ptsToU64 (p + 8#64) .full 0#64 ∗ ptsToU64 p dqVptr vtablePtr ∗
-            ptsToU64 (vtablePtr + 16#64) .discarded slot2Pc ∗ extraPre p) ?_
-        wp_erased_steps
-        conv => rhs; arg 8; whnf
-        wp_erased_term
-        wp_erased_split hBr
-        · simp at hBr
-        · wp_erased_steps
-          have hCallInd : envCtx.callsInd slot2Pc 1 onZeroSharedV4 := ⟨rfl, rfl, rfl⟩
-          wp_erased_call hCallInd with (ptsToU64 (vtablePtr + 16#64) .discarded slot2Pc)
-          · dsimp only [onZeroSharedV4, cxxVoidThisMethodV4Spec]
-            sep_perm
-          · intro rets
-            dsimp only [onZeroSharedV4, cxxVoidThisMethodV4Spec]
-            cases rets with
-            | nil =>
-              dsimp only []
-              wp_erased_steps
-              conv => rhs; arg 8; whnf
-              wp_erased_term
-              wp_erased_steps
-              conv => rhs; arg 8; whnf
-              wp_erased_term
-              refine Entails.trans (sepConj_elim_left _ _) ?_
-              refine Entails.trans ?_ (bupd_intro _)
-              refine Entails.trans (by sep_perm) (sepConj_mono_right emp ?_)
-              exact pure_sepConj_intro_left rfl (Entails.refl _)
-            | cons _ _ => exact pure_sepConj_elim_left False.elim
-      · exact pure_sepConj_elim_left False.elim
-  · let envCtx : Arm64EnvCtx := Arm64EnvCtx.empty (fun _ => 0#64) sharedCountReleaseShared_ccTable
-    have hLower := sharedCountReleaseShared_lower_l2 (onExit := onExit) pl
-      (CodeAtomLoaded std_1_shared_count_release_sharedAtom pl ∗ vctx) envCtx 0
-      (sepConj_elim_left _ _)
-      (Entails.trans (sepConj_elim_left _ _) (codeAtomLoaded_veneers_noRelocs rfl))
-      (by intro _ _ h; exact False.elim h)
-    let v4Spec : V4CallSpec SepProp :=
-      { cc := 0
-        pre := fun args =>
-          match args with
-          | [v0] =>
-            match v0 with
-            | .int .w64 p => ptsToU64 (p + 8#64) .full sharedOwners
-            | _ => ⌜False⌝
-          | _ => ⌜False⌝
-        post := fun args rets =>
-          match args with
-          | [v0] =>
-            match v0 with
-            | .int .w64 p =>
-              ⌜rets = [.int .w64 0#64]⌝ ∗ ptsToU64 (p + 8#64) .full (sharedOwners - 1#64)
-            | _ => ⌜False⌝
-          | _ => ⌜False⌝ }
-    refine abiCallOk_of_v4_noTpidr (v4Spec := v4Spec)
-      (by simp [sharedCountReleaseSharedSpec, hzero]) ?_ ?_ hLower ?_
-    · intro rb
-      dsimp only [sharedCountReleaseSharedSpec, v4Spec]
-      simp only [hzero, ↓reduceIte]
-      rw [show readCallConvArgs sharedCountReleaseShared_cc rb = [.int .w64 rb.x0] from rfl]
-      dsimp only []
-      sep_perm
-    · intro rb rb'
-      dsimp only [sharedCountReleaseSharedSpec, v4Spec]
-      simp only [hzero, ↓reduceIte]
-      rw [show readCallConvArgs sharedCountReleaseShared_cc rb = [.int .w64 rb.x0] from rfl,
-          show readCallConvRets sharedCountReleaseShared_cc rb' = [.int .w64 rb'.x0] from rfl]
-      refine pure_sepConj_elim_left fun hret => ?_
-      have hx0 : rb'.x0 = 0#64 := by injection hret with h1; injection h1
-      exact pure_sepConj_intro_left hx0 (Entails.refl _)
-    · intro args ab
-      dsimp only [v4Spec]
-      rw [show sharedCountReleaseShared_l2.allocas = [] from rfl, allocaRes_nil]
-      rcases args with _ | ⟨v0, _ | _⟩
-      · exact pure_sepConj_elim_left False.elim
-      · rcases v0 with ⟨w0, p⟩ | _ | _ | _ <;> try exact pure_sepConj_elim_left False.elim
-        cases w0 <;> try exact pure_sepConj_elim_left False.elim
-        refine Entails.trans (by sep_perm :
-          ptsToU64 (p + 8#64) .full sharedOwners ∗ emp ⊢
-          ptsToU64 (p + 8#64) .full sharedOwners) ?_
-        wp_erased_steps
-        conv => rhs; arg 8; whnf
-        wp_erased_term
-        wp_erased_split hBr
-        · wp_erased_steps
-          conv => rhs; arg 8; whnf
-          wp_erased_term
-          refine Entails.trans ?_ (bupd_intro _)
-          refine Entails.trans (by sep_perm) (sepConj_mono_right emp ?_)
-          exact pure_sepConj_intro_left (by simp [hBr]; rfl) (Entails.refl _)
-        · exact False.elim (hzero (bne_eq_false_iff_eq.mp hBr))
-      · exact pure_sepConj_elim_left False.elim
+    let ext : Arm64EnvCtx :=
+      (Arm64EnvCtx.empty (fun _ => entry) sharedCountReleaseShared_ccTable).withCallInd
+        slot2Pc 1 onZeroSharedV4
+    have hLinked : Arm64ProgLinked onExit ctx
+        (MidProg.add MidProg.empty 0 { fn := sharedCountReleaseShared_l2, cc := 0 })
+        ext (fun _ => 32 + onZeroSharedStack) .sysv :=
+      arm64ProgLinked_single
+        (fun _ _ _ _ _ h => False.elim h)
+        sharedCountReleaseShared_lk0
+        fun envCtx _ hInd _ _ => by
+          simpa [sharedCountReleaseShared_cc_eq, ext, Arm64EnvCtx.empty] using
+            sharedCountReleaseShared_lower_l2 (onExit := onExit) pl ctx envCtx onZeroSharedStack
+              (sepConj_elim_left _ _)
+              (Entails.trans (sepConj_elim_left _ _) (codeAtomLoaded_veneers_noRelocs rfl))
+              fun targetPc spec hCall => by
+                rw [hInd] at hCall
+                rcases hCall with ⟨rfl, _, rfl⟩ | hF
+                · exact ⟨onZeroSharedStack, Nat.le_refl _,
+                    Entails.trans (sepConj_elim_right _ _)
+                      (fnSpecAt_of_cxxVoidThisMethod honZeroShared)⟩
+                · exact False.elim hF
+    change AbiCallOk onExit (ext.symAddr 0) ctx _
+    refine abiCallOk_of_wpProgCall_gpr (tp := 0#64) (nArgs := 1) (nRets := 1)
+      hLinked sharedCountReleaseShared_lk0
+      (by simp only [sharedCountReleaseSharedSpec, ↓reduceIte]; omega)
+      (fun xs => match xs with
+        | [p] => ptsToU64 (p + 8#64) .full 0#64 ∗ (ptsToU64 p dqVptr vtablePtr ∗ extraPre p)
+        | _ => ⌜False⌝)
+      (fun xs rs => match xs, rs with
+        | [p], [r0] => ⌜r0 = 1#64⌝ ∗ zeroSharedPost p
+        | _, _ => ⌜False⌝)
+      (fun _ => by simp [sharedCountReleaseSharedSpec]; exact Entails.refl _)
+      (fun _ _ => by simp [sharedCountReleaseSharedSpec]; exact Entails.refl _)
+      fun xs hLen => ?_
+    rcases xs with _ | ⟨p, _ | _⟩ <;> try simp at hLen
+    dsimp only [List.map]
+    have hSlot : ctx ⊢ ptsToU64 (vtablePtr + 16#64) .discarded slot2Pc :=
+      Entails.trans (sepConj_elim_right _ _) (Entails.trans hvtable (cxxVtableAt_slot_extract hslot2))
+    refine Entails.trans (sepConj_mono_left _ hSlot) ?_
+    prog_inline; intro ab _; prog_steps
+    change (ptsToU64 (p + 8#64) .full (-1#64) ∗ _) ⊢ _
+    prog_ind_call! => _
+    prog_steps
+    dsimp only [matchGprList]
+    exact Entails.trans (sepConj_elim_left _ _) (pure_sepConj_intro_left rfl (Entails.refl _))
+  · let ext : Arm64EnvCtx :=
+      Arm64EnvCtx.empty (fun _ => entry) sharedCountReleaseShared_ccTable
+    have hLinked : Arm64ProgLinked onExit ctx
+        (MidProg.add MidProg.empty 0 { fn := sharedCountReleaseShared_l2, cc := 0 })
+        ext (fun _ => 32) .sysv :=
+      arm64ProgLinked_single
+        (arm64ExtSound_empty (onExit := onExit) (ctx := ctx) (flavor := .sysv) _ _ _)
+        sharedCountReleaseShared_lk0
+        fun envCtx _ hInd _ _ => by
+          simpa [sharedCountReleaseShared_cc_eq, ext, Arm64EnvCtx.empty] using
+            sharedCountReleaseShared_lower_l2 (onExit := onExit) pl ctx envCtx 0
+              (sepConj_elim_left _ _)
+              (Entails.trans (sepConj_elim_left _ _) (codeAtomLoaded_veneers_noRelocs rfl))
+              fun _ _ hCall => by rw [hInd] at hCall; exact False.elim hCall
+    change AbiCallOk onExit (ext.symAddr 0) ctx _
+    refine abiCallOk_of_wpProgCall_gpr (tp := 0#64) (nArgs := 1) (nRets := 1)
+      hLinked sharedCountReleaseShared_lk0
+      (by simp [sharedCountReleaseSharedSpec, hzero])
+      (fun xs => match xs with | [p] => ptsToU64 (p + 8#64) .full sharedOwners | _ => ⌜False⌝)
+      (fun xs rs => match xs, rs with
+        | [p], [r0] => ⌜r0 = 0#64⌝ ∗ ptsToU64 (p + 8#64) .full (sharedOwners - 1#64)
+        | _, _ => ⌜False⌝)
+      (fun _ => by simp [sharedCountReleaseSharedSpec, hzero]; exact Entails.refl _)
+      (fun _ _ => by simp [sharedCountReleaseSharedSpec, hzero]; exact Entails.refl _)
+      fun xs hLen => ?_
+    rcases xs with _ | ⟨p, _ | _⟩ <;> try simp at hLen
+    dsimp only [List.map]
+    refine Entails.trans (sepConj_elim_right _ _) ?_
+    prog_inline; intro ab _; prog_steps
+    prog_branch
+    prog_steps
+    dsimp only [matchGprList]
+    change ptsToU64 _ .full _ ∗ emp ⊢ _
+    exact Entails.trans (by sep_perm) (pure_sepConj_intro_left (by simp [hzero]) (Entails.refl _))
 
 #derive_fn_specs sym "_ZNSt3__114__shared_count16__release_sharedEv" from shared_count_release_shared_atom_ok as shared_count_release_shared_sym_ok
 
+end
+
 /-! ## 8b. `__shared_weak_count::__release_shared()` -/
 
-/-- AAPCS64 contract for single-threaded `__shared_weak_count::__release_shared()`:
-    1. Decrements `__shared_owners_` at `[x0, #8]`; if the prior value was non-zero, returns.
-    2. If the prior value was `0#64`, calls virtual `__on_zero_shared()` at vtable slot `2`
-       (`[vtable, #16]`), leaving `[x0]` (`vptr`), `[x0, #16]` (`weakAfter`), and `afterSharedRes x0`.
-    3. Inspects `__shared_weak_owners_` (`weakAfter`): if non-zero, decrements it and returns;
-       if `0#64`, frees the 32-byte frame and tail-calls virtual `__on_zero_shared_weak()` at
-       vtable slot `4` (`[vtable, #32]`). -/
-@[expose] def sharedWeakCountReleaseSharedSpec
-    (vtablePtr : BitVec 64) (dqVptr : Dfrac)
-    (sharedOwners weakAfter : BitVec 64)
-    (onZeroSharedStack onZeroWeakStack : Nat)
-    (extraPre afterSharedRes zeroWeakPost : BitVec 64 → SepProp) : AbiSpec where
-  stackNeed :=
-    if sharedOwners = 0#64 then
-      if weakAfter = 0#64 then Nat.max (onZeroSharedStack + 32) onZeroWeakStack
-      else onZeroSharedStack + 32
-    else 32
-  pre := fun rb =>
-    ptsToU64 (rb.x0 + 8#64) .full sharedOwners ∗
-    (if sharedOwners = 0#64 then ptsToU64 rb.x0 dqVptr vtablePtr ∗ extraPre rb.x0 else emp)
-  post := fun rb _ =>
-    if sharedOwners = 0#64 then
-      if weakAfter = 0#64 then zeroWeakPost rb.x0
-      else ptsToU64 rb.x0 dqVptr vtablePtr ∗
-        ptsToU64 (rb.x0 + 16#64) .full (weakAfter - 1#64) ∗ afterSharedRes rb.x0
-    else ptsToU64 (rb.x0 + 8#64) .full (sharedOwners - 1#64)
-
-#derive_abi_frames sharedWeakCountReleaseSharedSpec
+private theorem sharedWeakCountReleaseShared_cc_eq :
+    sharedWeakCountReleaseShared_cc = aapcs64CallConv 1 0 0 0 false := by decide
+private theorem sharedWeakCountReleaseShared_lk0 :
+    sharedWeakCountReleaseShared_ccTable.lookup 0 = some (aapcs64CallConv 1 0 0 0 false) := by decide
 
 private theorem sharedWeakCountReleaseShared_lower_l2
     {onExit : ProcessOutcome → Prop}
@@ -1059,6 +964,39 @@ private theorem sharedWeakCountReleaseShared_lower_l2
     (Entails.refl _) hRef hLower1).forget
   simpa [sharedWeakCountReleaseShared_hints] using hL2
 
+public section
+
+/-- AAPCS64 contract for single-threaded `__shared_weak_count::__release_shared()`:
+    1. Decrements `__shared_owners_` at `[x0, #8]`; if the prior value was non-zero, returns.
+    2. If the prior value was `0#64`, calls virtual `__on_zero_shared()` at vtable slot `2`
+       (`[vtable, #16]`), leaving `[x0]` (`vptr`), `[x0, #16]` (`weakAfter`), and `afterSharedRes x0`.
+    3. Inspects `__shared_weak_owners_` (`weakAfter`): if non-zero, decrements it and returns;
+       if `0#64`, frees the 32-byte frame and tail-calls virtual `__on_zero_shared_weak()` at
+       vtable slot `4` (`[vtable, #32]`). -/
+@[expose] def sharedWeakCountReleaseSharedSpec
+    (vtablePtr : BitVec 64) (dqVptr : Dfrac)
+    (sharedOwners weakAfter : BitVec 64)
+    (onZeroSharedStack onZeroWeakStack : Nat)
+    (extraPre afterSharedRes zeroWeakPost : BitVec 64 → SepProp) : AbiSpec where
+  stackNeed :=
+    if sharedOwners = 0#64 then
+      if weakAfter = 0#64 then Nat.max (onZeroSharedStack + 32) onZeroWeakStack
+      else onZeroSharedStack + 32
+    else 32
+  pre := fun rb =>
+    ptsToU64 (rb.x0 + 8#64) .full sharedOwners ∗
+    (if sharedOwners = 0#64 then ptsToU64 rb.x0 dqVptr vtablePtr ∗ extraPre rb.x0 else emp)
+  post := fun rb _ =>
+    if sharedOwners = 0#64 then
+      if weakAfter = 0#64 then zeroWeakPost rb.x0
+      else ptsToU64 rb.x0 dqVptr vtablePtr ∗
+        ptsToU64 (rb.x0 + 16#64) .full (weakAfter - 1#64) ∗ afterSharedRes rb.x0
+    else ptsToU64 (rb.x0 + 8#64) .full (sharedOwners - 1#64)
+
+#derive_abi_frames sharedWeakCountReleaseSharedSpec
+
+end
+
 private theorem shared_weak_count_release_shared_zero_zero_ok (onExit : ProcessOutcome → Prop)
     (pl : LinkPlacement)
     (vctx : SepProp) [SepPersistent vctx]
@@ -1082,145 +1020,82 @@ private theorem shared_weak_count_release_shared_zero_zero_ok (onExit : ProcessO
       (CodeAtomLoaded std_1_shared_weak_count_release_sharedAtom pl ∗ vctx)
       (sharedWeakCountReleaseSharedSpec vtablePtr dqVptr 0#64 0#64
         onZeroSharedStack onZeroWeakStack extraPre afterSharedRes zeroWeakPost) := by
-  apply abiCallOk_dup_pers_ctx
+  let entry := pl.atomAddr std_1_shared_weak_count_release_sharedAtom.id
+  let ctx := CodeAtomLoaded std_1_shared_weak_count_release_sharedAtom pl ∗ vctx
   let slot2Pc : BitVec 64 := slots[2]'hslot2
   let slot4Pc : BitVec 64 := slots[4]'hslot4
   let onZeroSharedV4 : V4CallSpec SepProp :=
-    cxxVoidThisMethodV4Spec
+    cxxVoidThisMethodV4Spec 1
       (fun p => ptsToU64 p dqVptr vtablePtr ∗ ptsToU64 (p + 8#64) .full (-1#64) ∗ extraPre p)
       (fun p => ptsToU64 p dqVptr vtablePtr ∗ ptsToU64 (p + 16#64) .full 0#64 ∗
         afterSharedRes p)
   let onZeroWeakV4 : V4CallSpec SepProp :=
-    cxxVoidThisMethodV4Spec
+    cxxVoidThisMethodV4Spec 0
       (fun p => ptsToU64 p dqVptr vtablePtr ∗ ptsToU64 (p + 16#64) .full 0#64 ∗
         afterSharedRes p)
       zeroWeakPost
   let maxCallee : Nat := Nat.max onZeroSharedStack (onZeroWeakStack - 32)
-  let envCtx : Arm64EnvCtx :=
-    { Arm64EnvCtx.empty (fun _ => 0#64) sharedWeakCountReleaseShared_ccTable with
-      callsInd := fun pc cc spec =>
-        (pc = slot2Pc ∧ cc = 1 ∧ spec = onZeroSharedV4) ∨
-        (pc = slot4Pc ∧ cc = 0 ∧ spec = onZeroWeakV4) }
-  have hLower := sharedWeakCountReleaseShared_lower_l2 (onExit := onExit) pl
-    (CodeAtomLoaded std_1_shared_weak_count_release_sharedAtom pl ∗ vctx) envCtx maxCallee
-    (sepConj_elim_left _ _)
-    (Entails.trans (sepConj_elim_left _ _) (codeAtomLoaded_veneers_noRelocs rfl))
+  let ext : Arm64EnvCtx :=
+    ((Arm64EnvCtx.empty (fun _ => entry) sharedWeakCountReleaseShared_ccTable).withCallInd
+      slot2Pc 1 onZeroSharedV4).withCallInd slot4Pc 0 onZeroWeakV4
+  have hLinked : Arm64ProgLinked onExit ctx
+      (MidProg.add MidProg.empty 0 { fn := sharedWeakCountReleaseShared_l2, cc := 0 })
+      ext (fun _ => 32 + maxCallee) .sysv :=
+    arm64ProgLinked_single
+      (fun _ _ _ _ _ h => False.elim h)
+      sharedWeakCountReleaseShared_lk0
+      fun envCtx _ hInd _ _ => by
+        simpa [sharedWeakCountReleaseShared_cc_eq, ext, Arm64EnvCtx.empty] using
+          sharedWeakCountReleaseShared_lower_l2 (onExit := onExit) pl ctx envCtx maxCallee
+            (sepConj_elim_left _ _)
+            (Entails.trans (sepConj_elim_left _ _) (codeAtomLoaded_veneers_noRelocs rfl))
+            (fun targetPc spec hCall => by
+              rw [hInd] at hCall
+              rcases hCall with ⟨_, hNe, _⟩ | ⟨rfl, _, rfl⟩ | hF
+              · cases hNe
+              · exact ⟨onZeroSharedStack, Nat.le_max_left _ _,
+                  Entails.trans (sepConj_elim_right _ _)
+                    (fnSpecAt_of_cxxVoidThisMethod honZeroShared)⟩
+              · exact False.elim hF)
+            (fun targetPc spec hCall => by
+              rw [hInd] at hCall
+              rcases hCall with ⟨rfl, _, rfl⟩ | ⟨_, hNe, _⟩ | hF
+              · exact ⟨onZeroWeakStack,
+                  by simp only [maxCallee, Nat.max_def]; split <;> omega,
+                  Entails.trans (sepConj_elim_right _ _)
+                    (fnSpecAt_of_cxxVoidThisMethod honZeroWeak)⟩
+              · cases hNe
+              · exact False.elim hF)
+  change AbiCallOk onExit (ext.symAddr 0) ctx _
+  refine abiCallOk_of_wpProgCall_gpr (tp := 0#64) (nArgs := 1) (nRets := 0)
+    hLinked sharedWeakCountReleaseShared_lk0
     (by
-      intro targetPc spec hCall
-      rcases hCall with ⟨rfl, _, rfl⟩ | ⟨_, hNe, _⟩
-      · exact ⟨onZeroSharedStack, Nat.le_max_left _ _,
-          Entails.trans (sepConj_elim_right _ _) (fnSpecAt_of_cxxVoidThisMethod honZeroShared)⟩
-      · cases hNe)
-    (by
-      intro targetPc spec hCall
-      rcases hCall with ⟨_, hNe, _⟩ | ⟨rfl, _, rfl⟩
-      · cases hNe
-      · exact ⟨onZeroWeakStack,
-          by simp only [maxCallee, Nat.max_def]; split <;> omega,
-          Entails.trans (sepConj_elim_right _ _) (fnSpecAt_of_cxxVoidThisMethod honZeroWeak)⟩)
-  let v4Spec : V4CallSpec SepProp :=
-    { cc := 0
-      pre := fun args =>
-        match args with
-        | [v0] =>
-          match v0 with
-          | .int .w64 p =>
-            ptsToU64 (p + 8#64) .full 0#64 ∗
-            ptsToU64 p dqVptr vtablePtr ∗
-            ptsToU64 (vtablePtr + 16#64) .discarded slot2Pc ∗
-            ptsToU64 (vtablePtr + 32#64) .discarded slot4Pc ∗
-            extraPre p
-          | _ => ⌜False⌝
-        | _ => ⌜False⌝
-      post := fun args _ =>
-        match args with
-        | [v0] =>
-          match v0 with
-          | .int .w64 p => zeroWeakPost p
-          | _ => ⌜False⌝
-        | _ => ⌜False⌝ }
-  refine abiCallOk_of_v4_noTpidr (v4Spec := v4Spec)
-    (by
-      simp only [AbiSpec.withPersCtx, sharedWeakCountReleaseSharedSpec, ↓reduceIte, maxCallee,
-        Nat.max_def]
+      simp only [sharedWeakCountReleaseSharedSpec, ↓reduceIte, maxCallee, Nat.max_def]
       split <;> split <;> omega)
-    ?_ ?_ hLower ?_
-  · intro rb
-    dsimp only [AbiSpec.withPersCtx, sharedWeakCountReleaseSharedSpec, v4Spec]
-    simp only [↓reduceIte]
-    rw [show readCallConvArgs sharedWeakCountReleaseShared_cc rb = [.int .w64 rb.x0] from rfl]
-    dsimp only []
-    have hSlot2 : vctx ⊢ ptsToU64 (vtablePtr + 16#64) .discarded slot2Pc :=
-      Entails.trans hvtable (cxxVtableAt_slot_extract hslot2)
-    have hSlot4 : vctx ⊢ ptsToU64 (vtablePtr + 32#64) .discarded slot4Pc :=
-      Entails.trans hvtable (cxxVtableAt_slot_extract hslot4)
-    have hSlots : vctx ⊢
-        ptsToU64 (vtablePtr + 16#64) .discarded slot2Pc ∗
-        ptsToU64 (vtablePtr + 32#64) .discarded slot4Pc :=
-      Entails.trans (Entails.of_eq (pers_dup vctx)) (sepConj_mono hSlot2 hSlot4)
-    exact Entails.trans (sepConj_mono_left _ hSlots) (by sep_perm)
-  · intro rb _
-    dsimp only [AbiSpec.withPersCtx, sharedWeakCountReleaseSharedSpec, v4Spec]
-    simp only [↓reduceIte]
-    rw [show readCallConvArgs sharedWeakCountReleaseShared_cc rb = [.int .w64 rb.x0] from rfl]
-    exact Entails.refl _
-  · intro args ab
-    dsimp only [v4Spec]
-    rw [show sharedWeakCountReleaseShared_l2.allocas = [] from rfl, allocaRes_nil]
-    rcases args with _ | ⟨v0, _ | _⟩
-    · exact pure_sepConj_elim_left False.elim
-    · rcases v0 with ⟨w0, p⟩ | _ | _ | _ <;> try exact pure_sepConj_elim_left False.elim
-      cases w0 <;> try exact pure_sepConj_elim_left False.elim
-      refine Entails.trans (by sep_perm :
-        (ptsToU64 (p + 8#64) .full 0#64 ∗ ptsToU64 p dqVptr vtablePtr ∗
-          ptsToU64 (vtablePtr + 16#64) .discarded slot2Pc ∗
-          ptsToU64 (vtablePtr + 32#64) .discarded slot4Pc ∗ extraPre p) ∗ emp ⊢
-        ptsToU64 (p + 8#64) .full 0#64 ∗ ptsToU64 p dqVptr vtablePtr ∗
-          ptsToU64 (vtablePtr + 16#64) .discarded slot2Pc ∗
-          ptsToU64 (vtablePtr + 32#64) .discarded slot4Pc ∗ extraPre p) ?_
-      wp_erased_steps
-      conv => rhs; arg 8; whnf
-      wp_erased_term
-      wp_erased_split hBr
-      · simp at hBr
-      · wp_erased_steps
-        have hCall1 : envCtx.callsInd slot2Pc 1 onZeroSharedV4 := Or.inl ⟨rfl, rfl, rfl⟩
-        wp_erased_call hCall1 with
-          (ptsToU64 (vtablePtr + 16#64) .discarded slot2Pc ∗
-            ptsToU64 (vtablePtr + 32#64) .discarded slot4Pc)
-        · dsimp only [onZeroSharedV4, cxxVoidThisMethodV4Spec]
-          sep_perm
-        · intro rets
-          dsimp only [onZeroSharedV4, cxxVoidThisMethodV4Spec]
-          cases rets with
-          | nil =>
-            dsimp only []
-            simp only [BitVec.zero_or]
-            wp_erased_steps
-            conv => rhs; arg 8; whnf
-            wp_erased_term
-            wp_erased_split hBr2
-            · wp_erased_steps
-              conv => rhs; arg 8; whnf
-              have hCall2 : envCtx.callsInd slot4Pc 0 onZeroWeakV4 := Or.inr ⟨rfl, rfl, rfl⟩
-              wp_erased_call hCall2 with
-                (ptsToU64 (vtablePtr + 16#64) .discarded slot2Pc ∗
-                  ptsToU64 (vtablePtr + 32#64) .discarded slot4Pc)
-              · dsimp only [onZeroWeakV4, cxxVoidThisMethodV4Spec]
-                simp only [BitVec.zero_or]
-                sep_perm
-              · intro rets2
-                dsimp only [onZeroWeakV4, cxxVoidThisMethodV4Spec]
-                cases rets2 with
-                | nil =>
-                  dsimp only []
-                  simp only [BitVec.zero_or]
-                  exact Entails.trans (sepConj_elim_left _ _)
-                    (Entails.trans (by sep_perm) (bupd_intro _))
-                | cons _ _ => exact pure_sepConj_elim_left False.elim
-            · simp at hBr2
-          | cons _ _ => exact pure_sepConj_elim_left False.elim
-    · exact pure_sepConj_elim_left False.elim
+    (fun xs => match xs with
+      | [p] => ptsToU64 (p + 8#64) .full 0#64 ∗ (ptsToU64 p dqVptr vtablePtr ∗ extraPre p)
+      | _ => ⌜False⌝)
+    (fun xs _ => match xs with | [p] => zeroWeakPost p | _ => ⌜False⌝)
+    (fun _ => by simp [sharedWeakCountReleaseSharedSpec]; exact Entails.refl _)
+    (fun _ _ => by simp [sharedWeakCountReleaseSharedSpec]; exact Entails.refl _)
+    fun xs hLen => ?_
+  rcases xs with _ | ⟨p, _ | _⟩ <;> try simp at hLen
+  dsimp only [List.map]
+  have hSlots : ctx ⊢
+      ptsToU64 (vtablePtr + 16#64) .discarded slot2Pc ∗
+      ptsToU64 (vtablePtr + 32#64) .discarded slot4Pc :=
+    Entails.trans (sepConj_elim_right _ _)
+      (Entails.trans (Entails.of_eq (pers_dup vctx))
+        (sepConj_mono (Entails.trans hvtable (cxxVtableAt_slot_extract hslot2))
+          (Entails.trans hvtable (cxxVtableAt_slot_extract hslot4))))
+  refine Entails.trans (sepConj_mono_left _ hSlots) ?_
+  prog_inline; intro ab _; prog_steps
+  change (ptsToU64 (p + 8#64) .full (-1#64) ∗ _) ⊢ _
+  prog_ind_call! => _
+  prog_steps
+  prog_ind_call! => _
+  dsimp only [matchGprList]
+  exact sepConj_elim_left _ _
 
 private theorem shared_weak_count_release_shared_zero_nz_ok (onExit : ProcessOutcome → Prop)
     (pl : LinkPlacement)
@@ -1240,119 +1115,74 @@ private theorem shared_weak_count_release_shared_zero_nz_ok (onExit : ProcessOut
       (CodeAtomLoaded std_1_shared_weak_count_release_sharedAtom pl ∗ vctx)
       (sharedWeakCountReleaseSharedSpec vtablePtr dqVptr 0#64 weakAfter
         onZeroSharedStack onZeroWeakStack extraPre afterSharedRes zeroWeakPost) := by
-  apply abiCallOk_dup_pers_ctx
+  let entry := pl.atomAddr std_1_shared_weak_count_release_sharedAtom.id
+  let ctx := CodeAtomLoaded std_1_shared_weak_count_release_sharedAtom pl ∗ vctx
   let slot2Pc : BitVec 64 := slots[2]'hslot2
   let onZeroSharedV4 : V4CallSpec SepProp :=
-    cxxVoidThisMethodV4Spec
+    cxxVoidThisMethodV4Spec 1
       (fun p => ptsToU64 p dqVptr vtablePtr ∗ ptsToU64 (p + 8#64) .full (-1#64) ∗ extraPre p)
       (fun p => ptsToU64 p dqVptr vtablePtr ∗ ptsToU64 (p + 16#64) .full weakAfter ∗
         afterSharedRes p)
-  let envCtx : Arm64EnvCtx :=
-    { Arm64EnvCtx.empty (fun _ => 0#64) sharedWeakCountReleaseShared_ccTable with
-      callsInd := fun pc cc spec => pc = slot2Pc ∧ cc = 1 ∧ spec = onZeroSharedV4 }
-  have hLower := sharedWeakCountReleaseShared_lower_l2 (onExit := onExit) pl
-    (CodeAtomLoaded std_1_shared_weak_count_release_sharedAtom pl ∗ vctx) envCtx
-    onZeroSharedStack
-    (sepConj_elim_left _ _)
-    (Entails.trans (sepConj_elim_left _ _) (codeAtomLoaded_veneers_noRelocs rfl))
-    (by
-      intro targetPc spec hCall
-      rcases hCall with ⟨rfl, _, rfl⟩
-      exact ⟨onZeroSharedStack, Nat.le_refl _,
-        Entails.trans (sepConj_elim_right _ _) (fnSpecAt_of_cxxVoidThisMethod honZeroShared)⟩)
-    (by intro _ _ h; rcases h with ⟨_, hNe, _⟩; cases hNe)
-  let v4Spec : V4CallSpec SepProp :=
-    { cc := 0
-      pre := fun args =>
-        match args with
-        | [v0] =>
-          match v0 with
-          | .int .w64 p =>
-            ptsToU64 (p + 8#64) .full 0#64 ∗
-            ptsToU64 p dqVptr vtablePtr ∗
-            ptsToU64 (vtablePtr + 16#64) .discarded slot2Pc ∗
-            extraPre p
-          | _ => ⌜False⌝
-        | _ => ⌜False⌝
-      post := fun args _ =>
-        match args with
-        | [v0] =>
-          match v0 with
-          | .int .w64 p =>
-            ptsToU64 p dqVptr vtablePtr ∗
-            ptsToU64 (p + 16#64) .full (weakAfter - 1#64) ∗
-            afterSharedRes p
-          | _ => ⌜False⌝
-        | _ => ⌜False⌝ }
-  refine abiCallOk_of_v4_noTpidr (v4Spec := v4Spec)
-    (by simp only [AbiSpec.withPersCtx, sharedWeakCountReleaseSharedSpec, hweak, ↓reduceIte]; omega)
-    ?_ ?_ hLower ?_
-  · intro rb
-    dsimp only [AbiSpec.withPersCtx, sharedWeakCountReleaseSharedSpec, v4Spec]
-    simp only [↓reduceIte]
-    rw [show readCallConvArgs sharedWeakCountReleaseShared_cc rb = [.int .w64 rb.x0] from rfl]
-    dsimp only []
-    have hSlot2 : vctx ⊢ ptsToU64 (vtablePtr + 16#64) .discarded slot2Pc :=
-      Entails.trans hvtable (cxxVtableAt_slot_extract hslot2)
-    exact Entails.trans (sepConj_mono_left _ hSlot2) (by sep_perm)
-  · intro rb _
-    dsimp only [AbiSpec.withPersCtx, sharedWeakCountReleaseSharedSpec, v4Spec]
-    simp only [hweak, ↓reduceIte]
-    rw [show readCallConvArgs sharedWeakCountReleaseShared_cc rb = [.int .w64 rb.x0] from rfl]
-    exact Entails.refl _
-  · intro args ab
-    dsimp only [v4Spec]
-    rw [show sharedWeakCountReleaseShared_l2.allocas = [] from rfl, allocaRes_nil]
-    rcases args with _ | ⟨v0, _ | _⟩
-    · exact pure_sepConj_elim_left False.elim
-    · rcases v0 with ⟨w0, p⟩ | _ | _ | _ <;> try exact pure_sepConj_elim_left False.elim
-      cases w0 <;> try exact pure_sepConj_elim_left False.elim
-      refine Entails.trans (by sep_perm :
-        (ptsToU64 (p + 8#64) .full 0#64 ∗ ptsToU64 p dqVptr vtablePtr ∗
-          ptsToU64 (vtablePtr + 16#64) .discarded slot2Pc ∗ extraPre p) ∗ emp ⊢
-        ptsToU64 (p + 8#64) .full 0#64 ∗ ptsToU64 p dqVptr vtablePtr ∗
-          ptsToU64 (vtablePtr + 16#64) .discarded slot2Pc ∗ extraPre p) ?_
-      wp_erased_steps
-      conv => rhs; arg 8; whnf
-      wp_erased_term
-      wp_erased_split hBr
-      · simp at hBr
-      · wp_erased_steps
-        have hCall1 : envCtx.callsInd slot2Pc 1 onZeroSharedV4 := ⟨rfl, rfl, rfl⟩
-        wp_erased_call hCall1 with (ptsToU64 (vtablePtr + 16#64) .discarded slot2Pc)
-        · dsimp only [onZeroSharedV4, cxxVoidThisMethodV4Spec]
-          sep_perm
-        · intro rets
-          dsimp only [onZeroSharedV4, cxxVoidThisMethodV4Spec]
-          cases rets with
-          | nil =>
-            dsimp only []
-            simp only [BitVec.zero_or]
-            wp_erased_steps
-            conv => rhs; arg 8; whnf
-            wp_erased_term
-            wp_erased_split hBr2
-            · exact False.elim (hweak (beq_iff_eq.mp hBr2))
-            · wp_erased_steps
-              conv => rhs; arg 8; whnf
-              wp_erased_term
-              wp_erased_steps
-              conv => rhs; arg 8; whnf
-              wp_erased_term
-              change (ptsToU64 (p + 16#64) .full (weakAfter - 1#64) ∗
-                (ptsToU64 p dqVptr vtablePtr ∗ afterSharedRes p) ∗
-                ptsToU64 (vtablePtr + 16#64) .discarded slot2Pc) ⊢ _
-              refine Entails.trans (by sep_perm :
-                ptsToU64 (p + 16#64) .full (weakAfter - 1#64) ∗
-                  (ptsToU64 p dqVptr vtablePtr ∗ afterSharedRes p) ∗
-                  ptsToU64 (vtablePtr + 16#64) .discarded slot2Pc ⊢
-                ptsToU64 (vtablePtr + 16#64) .discarded slot2Pc ∗
-                  (ptsToU64 p dqVptr vtablePtr ∗
-                    ptsToU64 (p + 16#64) .full (weakAfter - 1#64) ∗ afterSharedRes p)) ?_
-              exact Entails.trans (sepConj_elim_right _ _)
-                (Entails.trans (by sep_perm) (bupd_intro _))
-          | cons _ _ => exact pure_sepConj_elim_left False.elim
-    · exact pure_sepConj_elim_left False.elim
+  let ext : Arm64EnvCtx :=
+    (Arm64EnvCtx.empty (fun _ => entry) sharedWeakCountReleaseShared_ccTable).withCallInd
+      slot2Pc 1 onZeroSharedV4
+  have hLinked : Arm64ProgLinked onExit ctx
+      (MidProg.add MidProg.empty 0 { fn := sharedWeakCountReleaseShared_l2, cc := 0 })
+      ext (fun _ => 32 + onZeroSharedStack) .sysv :=
+    arm64ProgLinked_single
+      (fun _ _ _ _ _ h => False.elim h)
+      sharedWeakCountReleaseShared_lk0
+      fun envCtx _ hInd _ _ => by
+        simpa [sharedWeakCountReleaseShared_cc_eq, ext, Arm64EnvCtx.empty] using
+          sharedWeakCountReleaseShared_lower_l2 (onExit := onExit) pl ctx envCtx onZeroSharedStack
+            (sepConj_elim_left _ _)
+            (Entails.trans (sepConj_elim_left _ _) (codeAtomLoaded_veneers_noRelocs rfl))
+            (fun targetPc spec hCall => by
+              rw [hInd] at hCall
+              rcases hCall with ⟨rfl, _, rfl⟩ | hF
+              · exact ⟨onZeroSharedStack, Nat.le_refl _,
+                  Entails.trans (sepConj_elim_right _ _)
+                    (fnSpecAt_of_cxxVoidThisMethod honZeroShared)⟩
+              · exact False.elim hF)
+            (fun _ _ hCall => by
+              rw [hInd] at hCall
+              rcases hCall with ⟨_, hNe, _⟩ | hF
+              · cases hNe
+              · exact False.elim hF)
+  change AbiCallOk onExit (ext.symAddr 0) ctx _
+  refine abiCallOk_of_wpProgCall_gpr (tp := 0#64) (nArgs := 1) (nRets := 0)
+    hLinked sharedWeakCountReleaseShared_lk0
+    (by simp only [sharedWeakCountReleaseSharedSpec, hweak, ↓reduceIte]; omega)
+    (fun xs => match xs with
+      | [p] => ptsToU64 (p + 8#64) .full 0#64 ∗ (ptsToU64 p dqVptr vtablePtr ∗ extraPre p)
+      | _ => ⌜False⌝)
+    (fun xs _ => match xs with
+      | [p] =>
+          ptsToU64 p dqVptr vtablePtr ∗
+          ptsToU64 (p + 16#64) .full (weakAfter - 1#64) ∗
+          afterSharedRes p
+      | _ => ⌜False⌝)
+    (fun _ => by simp [sharedWeakCountReleaseSharedSpec]; exact Entails.refl _)
+    (fun _ _ => by simp [sharedWeakCountReleaseSharedSpec, hweak]; exact Entails.refl _)
+    fun xs hLen => ?_
+  rcases xs with _ | ⟨p, _ | _⟩ <;> try simp at hLen
+  dsimp only [List.map]
+  have hSlot2 : ctx ⊢ ptsToU64 (vtablePtr + 16#64) .discarded slot2Pc :=
+    Entails.trans (sepConj_elim_right _ _) (Entails.trans hvtable (cxxVtableAt_slot_extract hslot2))
+  refine Entails.trans (sepConj_mono_left _ hSlot2) ?_
+  prog_inline; intro ab _; prog_steps
+  change (ptsToU64 (p + 8#64) .full (-1#64) ∗ _) ⊢ _
+  prog_ind_call! => _
+  prog_steps
+  prog_branch
+  prog_steps
+  dsimp only [matchGprList]
+  change (ptsToU64 (p + 16#64) .full (weakAfter - 1#64) ∗ _) ⊢ _
+  refine Entails.trans (by sep_perm :
+    _ ⊢ ptsToU64 (vtablePtr + 16#64) .discarded slot2Pc ∗
+      (ptsToU64 p dqVptr vtablePtr ∗
+        ptsToU64 (p + 16#64) .full (weakAfter - 1#64) ∗ afterSharedRes p))
+    (sepConj_elim_right _ _)
 
 private theorem shared_weak_count_release_shared_nz_ok (onExit : ProcessOutcome → Prop)
     (pl : LinkPlacement)
@@ -1365,62 +1195,45 @@ private theorem shared_weak_count_release_shared_nz_ok (onExit : ProcessOutcome 
       (CodeAtomLoaded std_1_shared_weak_count_release_sharedAtom pl ∗ vctx)
       (sharedWeakCountReleaseSharedSpec vtablePtr dqVptr sharedOwners weakAfter
         onZeroSharedStack onZeroWeakStack extraPre afterSharedRes zeroWeakPost) := by
-  let envCtx : Arm64EnvCtx := Arm64EnvCtx.empty (fun _ => 0#64) sharedWeakCountReleaseShared_ccTable
-  have hLower := sharedWeakCountReleaseShared_lower_l2 (onExit := onExit) pl
-    (CodeAtomLoaded std_1_shared_weak_count_release_sharedAtom pl ∗ vctx) envCtx 0
-    (sepConj_elim_left _ _)
-    (Entails.trans (sepConj_elim_left _ _) (codeAtomLoaded_veneers_noRelocs rfl))
-    (by intro _ _ h; exact False.elim h)
-    (by intro _ _ h; exact False.elim h)
-  let v4Spec : V4CallSpec SepProp :=
-    { cc := 0
-      pre := fun args =>
-        match args with
-        | [v0] =>
-          match v0 with
-          | .int .w64 p => ptsToU64 (p + 8#64) .full sharedOwners
-          | _ => ⌜False⌝
-        | _ => ⌜False⌝
-      post := fun args _ =>
-        match args with
-        | [v0] =>
-          match v0 with
-          | .int .w64 p => ptsToU64 (p + 8#64) .full (sharedOwners - 1#64)
-          | _ => ⌜False⌝
-        | _ => ⌜False⌝ }
-  refine abiCallOk_of_v4_noTpidr (v4Spec := v4Spec)
-    (by simp [sharedWeakCountReleaseSharedSpec, hzero]) ?_ ?_ hLower ?_
-  · intro rb
-    dsimp only [sharedWeakCountReleaseSharedSpec, v4Spec]
-    simp only [hzero, ↓reduceIte]
-    rw [show readCallConvArgs sharedWeakCountReleaseShared_cc rb = [.int .w64 rb.x0] from rfl]
-    dsimp only []
-    sep_perm
-  · intro rb _
-    dsimp only [sharedWeakCountReleaseSharedSpec, v4Spec]
-    simp only [hzero, ↓reduceIte]
-    rw [show readCallConvArgs sharedWeakCountReleaseShared_cc rb = [.int .w64 rb.x0] from rfl]
-    exact Entails.refl _
-  · intro args ab
-    dsimp only [v4Spec]
-    rw [show sharedWeakCountReleaseShared_l2.allocas = [] from rfl, allocaRes_nil]
-    rcases args with _ | ⟨v0, _ | _⟩
-    · exact pure_sepConj_elim_left False.elim
-    · rcases v0 with ⟨w0, p⟩ | _ | _ | _ <;> try exact pure_sepConj_elim_left False.elim
-      cases w0 <;> try exact pure_sepConj_elim_left False.elim
-      refine Entails.trans (by sep_perm :
-        ptsToU64 (p + 8#64) .full sharedOwners ∗ emp ⊢
-        ptsToU64 (p + 8#64) .full sharedOwners) ?_
-      wp_erased_steps
-      conv => rhs; arg 8; whnf
-      wp_erased_term
-      wp_erased_split hBr
-      · wp_erased_steps
-        conv => rhs; arg 8; whnf
-        wp_erased_term
-        exact Entails.trans (by sep_perm) (bupd_intro _)
-      · exact False.elim (hzero (bne_eq_false_iff_eq.mp hBr))
-    · exact pure_sepConj_elim_left False.elim
+  let entry := pl.atomAddr std_1_shared_weak_count_release_sharedAtom.id
+  let ctx := CodeAtomLoaded std_1_shared_weak_count_release_sharedAtom pl ∗ vctx
+  let ext : Arm64EnvCtx :=
+    Arm64EnvCtx.empty (fun _ => entry) sharedWeakCountReleaseShared_ccTable
+  have hLinked : Arm64ProgLinked onExit ctx
+      (MidProg.add MidProg.empty 0 { fn := sharedWeakCountReleaseShared_l2, cc := 0 })
+      ext (fun _ => 32) .sysv :=
+    arm64ProgLinked_single
+      (arm64ExtSound_empty (onExit := onExit) (ctx := ctx) (flavor := .sysv) _ _ _)
+      sharedWeakCountReleaseShared_lk0
+      fun envCtx _ hInd _ _ => by
+        simpa [sharedWeakCountReleaseShared_cc_eq, ext, Arm64EnvCtx.empty] using
+          sharedWeakCountReleaseShared_lower_l2 (onExit := onExit) pl ctx envCtx 0
+            (sepConj_elim_left _ _)
+            (Entails.trans (sepConj_elim_left _ _) (codeAtomLoaded_veneers_noRelocs rfl))
+            (fun _ _ hCall => by rw [hInd] at hCall; exact False.elim hCall)
+            (fun _ _ hCall => by rw [hInd] at hCall; exact False.elim hCall)
+  change AbiCallOk onExit (ext.symAddr 0) ctx _
+  refine abiCallOk_of_wpProgCall_gpr (tp := 0#64) (nArgs := 1) (nRets := 0)
+    hLinked sharedWeakCountReleaseShared_lk0
+    (by simp [sharedWeakCountReleaseSharedSpec, hzero])
+    (fun xs => match xs with | [p] => ptsToU64 (p + 8#64) .full sharedOwners | _ => ⌜False⌝)
+    (fun xs _ => match xs with
+      | [p] => ptsToU64 (p + 8#64) .full (sharedOwners - 1#64)
+      | _ => ⌜False⌝)
+    (fun _ => by simp [sharedWeakCountReleaseSharedSpec, hzero]; exact Entails.refl _)
+    (fun _ _ => by simp [sharedWeakCountReleaseSharedSpec, hzero]; exact Entails.refl _)
+    fun xs hLen => ?_
+  rcases xs with _ | ⟨p, _ | _⟩ <;> try simp at hLen
+  dsimp only [List.map]
+  refine Entails.trans (sepConj_elim_right _ _) ?_
+  prog_inline; intro ab _; prog_steps
+  prog_branch
+  prog_steps
+  dsimp only [matchGprList]
+  change ptsToU64 _ .full _ ∗ emp ⊢ _
+  sep_perm
+
+public section
 
 /-- `std_1_shared_weak_count_release_sharedAtom` satisfies `sharedWeakCountReleaseSharedSpec`,
     lifting virtual-method contracts for `__on_zero_shared` (slot `2`) and
@@ -1464,7 +1277,29 @@ theorem shared_weak_count_release_shared_atom_ok (onExit : ProcessOutcome → Pr
 
 #derive_fn_specs sym "_ZNSt3__119__shared_weak_count16__release_sharedEv" from shared_weak_count_release_shared_atom_ok as shared_weak_count_release_shared_sym_ok
 
+end
+
 /-! ## 9. `std::__1::align(size_t alignment, size_t size, void*& ptr, size_t& space)` -/
+
+private theorem stdAlign_cc_eq :
+    stdAlign_cc = aapcs64CallConv 4 1 0 0 false := by decide
+private theorem stdAlign_lk0 :
+    stdAlign_ccTable.lookup 0 = some (aapcs64CallConv 4 1 0 0 false) := by decide
+private theorem stdAlign_sn_eq :
+    stdAlign_hints.frameSize + stdAlign_hints.maxCalleeStack = 0 := by decide
+
+private theorem bv64_ule_eq_not_ult (x y : BitVec 64) : x.ule y = !(y.ult x) := by
+  by_cases h : x.toNat ≤ y.toNat
+  · have h1 : x.ule y = true := BitVec.ule_iff_le.mpr (BitVec.le_def.mpr h)
+    have h2 : y.ult x = false := Bool.eq_false_iff.mpr (fun hu => by
+      have := BitVec.lt_def.mp (BitVec.ult_iff_lt.mp hu); omega)
+    simp [h1, h2]
+  · have h1 : x.ule y = false := Bool.eq_false_iff.mpr (fun hu => by
+      have := BitVec.le_def.mp (BitVec.ule_iff_le.mp hu); omega)
+    have h2 : y.ult x = true := BitVec.ult_iff_lt.mpr (BitVec.lt_def.mpr (by omega))
+    simp [h1, h2]
+
+public section
 
 /-- Pure success predicate of LLVM `libc++`'s `std::__1::align(alignment, size, ptr, space)`:
     `true` iff `size ≤u space` and the alignment advance `aligned - ptr ≤u space - size`. -/
@@ -1487,142 +1322,86 @@ theorem shared_weak_count_release_shared_atom_ok (onExit : ProcessOutcome → Pr
 
 #derive_abi_frames stdAlignSpec
 
-private abbrev stdAlignV4Spec (ptr space : BitVec 64) : V4CallSpec SepProp where
-  cc := 0
-  pre := fun args =>
-    match args with
-    | [v0, v1, v2, v3] =>
-      match v0, v1, v2, v3 with
-      | .int .w64 _, .int .w64 _, .int .w64 pPtr, .int .w64 sPtr =>
-        ptsToU64 pPtr .full ptr ∗ ptsToU64 sPtr .full space
-      | _, _, _, _ => ⌜False⌝
-    | _ => ⌜False⌝
-  post := fun args rets =>
-    match args with
-    | [v0, v1, v2, v3] =>
-      match v0, v1, v2, v3 with
-      | .int .w64 a, .int .w64 sz, .int .w64 pPtr, .int .w64 sPtr =>
-        let aligned := (ptr + a - 1#64) &&& (0#64 - a)
-        let ok := cxxAlignOk a sz ptr space
-        ⌜rets = [.int .w64 (if ok then aligned else 0#64)]⌝ ∗
-        ptsToU64 pPtr .full (if ok then aligned else ptr) ∗
-        ptsToU64 sPtr .full (if ok then space - (aligned - ptr) else space)
-      | _, _, _, _ => ⌜False⌝
-    | _ => ⌜False⌝
-
-private theorem bv64_ule_eq_not_ult (x y : BitVec 64) : x.ule y = !(y.ult x) := by
-  by_cases h : x.toNat ≤ y.toNat
-  · have h1 : x.ule y = true := BitVec.ule_iff_le.mpr (BitVec.le_def.mpr h)
-    have h2 : y.ult x = false := Bool.eq_false_iff.mpr (fun hu => by
-      have := BitVec.lt_def.mp (BitVec.ult_iff_lt.mp hu); omega)
-    simp [h1, h2]
-  · have h1 : x.ule y = false := Bool.eq_false_iff.mpr (fun hu => by
-      have := BitVec.le_def.mp (BitVec.ule_iff_le.mp hu); omega)
-    have h2 : y.ult x = true := BitVec.ult_iff_lt.mpr (BitVec.lt_def.mpr (by omega))
-    simp [h1, h2]
-
 /-- `std_1_alignAtom` satisfies `stdAlignSpec`. -/
 theorem std_align_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ptr space : BitVec 64) :
     AbiCallOk onExit (pl.atomAddr std_1_alignAtom.id)
       (CodeAtomLoaded std_1_alignAtom pl)
       (stdAlignSpec ptr space) := by
-  let envCtx : Arm64EnvCtx := Arm64EnvCtx.empty (fun _ => 0#64) stdAlign_ccTable
-  have hLower := stdAlign_lowerSound onExit pl
-    (CodeAtomLoaded std_1_alignAtom pl) envCtx
-    (Entails.refl _) (codeAtomLoaded_veneers_noRelocs rfl)
-  refine abiCallOk_of_v4_noTpidr (v4Spec := stdAlignV4Spec ptr space)
-    (Nat.le_refl 0) ?_ ?_ hLower ?_
-  · intro rb
-    dsimp only [stdAlignSpec, stdAlignV4Spec]
-    rw [show readCallConvArgs stdAlign_cc rb =
-      [.int .w64 rb.x0, .int .w64 rb.x1, .int .w64 rb.x2, .int .w64 rb.x3] from rfl]
-    exact Entails.refl _
-  · intro rb rb'
-    dsimp only [stdAlignSpec, stdAlignV4Spec]
-    rw [show readCallConvArgs stdAlign_cc rb =
-          [.int .w64 rb.x0, .int .w64 rb.x1, .int .w64 rb.x2, .int .w64 rb.x3] from rfl,
-        show readCallConvRets stdAlign_cc rb' = [.int .w64 rb'.x0] from rfl]
-    refine pure_sepConj_elim_left fun hret => ?_
-    have hx0 : rb'.x0 = (if cxxAlignOk rb.x0 rb.x1 ptr space
-        then (ptr + rb.x0 - 1#64) &&& (0#64 - rb.x0) else 0#64) := by
-      injection hret with h1; injection h1
-    exact pure_sepConj_intro_left hx0 (Entails.refl _)
-  · intro args ab
-    dsimp only [stdAlignV4Spec]
-    rw [show stdAlign_l2.allocas = [] from rfl, allocaRes_nil]
-    rcases args with _ | ⟨v0, _ | ⟨v1, _ | ⟨v2, _ | ⟨v3, _ | _⟩⟩⟩⟩
-    · exact pure_sepConj_elim_left False.elim
-    · exact pure_sepConj_elim_left False.elim
-    · exact pure_sepConj_elim_left False.elim
-    · exact pure_sepConj_elim_left False.elim
-    · rcases v0 with ⟨w0, a⟩ | _ | _ | _ <;> try exact pure_sepConj_elim_left False.elim
-      cases w0 <;> try exact pure_sepConj_elim_left False.elim
-      rcases v1 with ⟨w1, sz⟩ | _ | _ | _ <;> try exact pure_sepConj_elim_left False.elim
-      cases w1 <;> try exact pure_sepConj_elim_left False.elim
-      rcases v2 with ⟨w2, pPtr⟩ | _ | _ | _ <;> try exact pure_sepConj_elim_left False.elim
-      cases w2 <;> try exact pure_sepConj_elim_left False.elim
-      rcases v3 with ⟨w3, sPtr⟩ | _ | _ | _ <;> try exact pure_sepConj_elim_left False.elim
-      cases w3 <;> try exact pure_sepConj_elim_left False.elim
-      refine Entails.trans (by sep_perm :
-        (ptsToU64 pPtr .full ptr ∗ ptsToU64 sPtr .full space) ∗ emp ⊢
-        ptsToU64 pPtr .full ptr ∗ ptsToU64 sPtr .full space) ?_
-      let aligned : BitVec 64 := (ptr + a - 1#64) &&& (0#64 - a)
-      wp_erased_steps
-      conv => rhs; arg 8; whnf
-      wp_erased_term
-      wp_erased_split hGe
-      · have hGe' : space.ult sz = false := by
-          have h : (!space.ult sz) = true := by
-            simpa [L2.cmpPredInvert, bv64_ule_eq_not_ult] using hGe
-          cases hb : space.ult sz <;> simp_all
-        wp_erased_steps
-        conv => rhs; arg 8; whnf
-        wp_erased_term
-        wp_erased_split hLe
-        · have hLe' : (space - sz).ult (aligned - ptr) = false := by
-            have h : (!(space - sz).ult (aligned - ptr)) = true := by
-              simpa [L2.cmpPredInvert, aligned, bv64_ule_eq_not_ult] using hLe
-            cases hb : (space - sz).ult (aligned - ptr) <;> simp_all
-          have hok : cxxAlignOk a sz ptr space = true := by
-            dsimp only [cxxAlignOk]
-            rw [hGe', hLe']; rfl
-          wp_erased_steps
-          conv => rhs; arg 8; whnf
-          wp_erased_term
-          refine Entails.trans ?_ (bupd_intro _)
-          refine Entails.trans (by sep_perm) (sepConj_mono_right emp ?_)
-          simp only [hok, ↓reduceIte]
-          exact pure_sepConj_intro_left trivial (by sep_perm)
-        · have hGt' : (space - sz).ult (aligned - ptr) = true := by
-            have h : (!(space - sz).ult (aligned - ptr)) = false := by
-              simpa [L2.cmpPredInvert, aligned, bv64_ule_eq_not_ult] using hLe
-            cases hb : (space - sz).ult (aligned - ptr) <;> simp_all
-          have hok : cxxAlignOk a sz ptr space = false := by
-            dsimp only [cxxAlignOk]
-            rw [hGe', hGt']; rfl
-          wp_erased_steps
-          conv => rhs; arg 8; whnf
-          wp_erased_term
-          refine Entails.trans ?_ (bupd_intro _)
-          refine Entails.trans (by sep_perm) (sepConj_mono_right emp ?_)
-          simp only [hok, Bool.false_eq_true, ↓reduceIte]
-          exact pure_sepConj_intro_left rfl (by sep_perm)
-      · have hLt' : space.ult sz = true := by
-          have h : (!space.ult sz) = false := by
-            simpa [L2.cmpPredInvert, bv64_ule_eq_not_ult] using hGe
-          cases hb : space.ult sz <;> simp_all
-        have hok : cxxAlignOk a sz ptr space = false := by
-          dsimp only [cxxAlignOk]
-          rw [hLt']; rfl
-        wp_erased_steps
-        conv => rhs; arg 8; whnf
-        wp_erased_term
-        refine Entails.trans ?_ (bupd_intro _)
-        refine Entails.trans (by sep_perm) (sepConj_mono_right emp ?_)
-        simp only [hok, Bool.false_eq_true, ↓reduceIte]
-        exact pure_sepConj_intro_left rfl (by sep_perm)
-    · exact pure_sepConj_elim_left False.elim
+  let ext : Arm64EnvCtx :=
+    Arm64EnvCtx.empty (fun _ => pl.atomAddr std_1_alignAtom.id) stdAlign_ccTable
+  have hLinked : Arm64ProgLinked onExit
+      (CodeAtomLoaded std_1_alignAtom pl)
+      (MidProg.add MidProg.empty 0 { fn := stdAlign_l2, cc := 0 })
+      ext (fun _ => 0) .sysv :=
+    arm64ProgLinked_single
+      (arm64ExtSound_empty (onExit := onExit) (flavor := .sysv) _ _ _)
+      stdAlign_lk0
+      fun envCtx _ _ _ _ => by
+        simpa [stdAlign_cc_eq, stdAlign_sn_eq, ext, Arm64EnvCtx.empty] using
+          stdAlign_lowerSound onExit pl (CodeAtomLoaded std_1_alignAtom pl) envCtx
+            (Entails.refl _) (codeAtomLoaded_veneers_noRelocs rfl)
+  change AbiCallOk onExit (ext.symAddr 0) _ _
+  refine abiCallOk_of_wpProgCall_gpr (tp := 0#64) (nArgs := 4) (nRets := 1)
+    hLinked stdAlign_lk0 (Nat.le_refl 0)
+    (fun xs => match xs with
+      | [_, _, pPtr, sPtr] => ptsToU64 pPtr .full ptr ∗ ptsToU64 sPtr .full space
+      | _ => ⌜False⌝)
+    (fun xs rs => match xs, rs with
+      | [a, sz, pPtr, sPtr], [r0] =>
+          let aligned := (ptr + a - 1#64) &&& (0#64 - a)
+          let ok := cxxAlignOk a sz ptr space
+          ⌜r0 = (if ok then aligned else 0#64)⌝ ∗
+          ptsToU64 pPtr .full (if ok then aligned else ptr) ∗
+          ptsToU64 sPtr .full (if ok then space - (aligned - ptr) else space)
+      | _, _ => ⌜False⌝)
+    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) fun xs hLen => ?_
+  rcases xs with _ | ⟨a, _ | ⟨sz, _ | ⟨pPtr, _ | ⟨sPtr, _ | _⟩⟩⟩⟩ <;> try simp at hLen
+  dsimp only [List.map]
+  refine Entails.trans (sepConj_elim_right _ _) ?_
+  let aligned : BitVec 64 := (ptr + a - 1#64) &&& (0#64 - a)
+  prog_inline; intro ab _; prog_steps
+  prog_branch
+  · rename_i hGe
+    have hGe' : space.ult sz = false := by
+      have h : (!space.ult sz) = true := by
+        simpa [L2.cmpPredInvert, bv64_ule_eq_not_ult] using hGe
+      cases hb : space.ult sz <;> simp_all
+    prog_steps
+    prog_branch
+    · rename_i hLe
+      have hLe' : (space - sz).ult (aligned - ptr) = false := by
+        have h : (!(space - sz).ult (aligned - ptr)) = true := by
+          simpa [L2.cmpPredInvert, aligned, bv64_ule_eq_not_ult] using hLe
+        cases hb : (space - sz).ult (aligned - ptr) <;> simp_all
+      have hok : cxxAlignOk a sz ptr space = true := by
+        dsimp only [cxxAlignOk]; rw [hGe', hLe']; rfl
+      prog_steps
+      dsimp only [matchGprList]
+      simp only [hok, ↓reduceIte]
+      exact pure_sepConj_intro_left trivial (by sep_perm)
+    · rename_i hLe
+      have hGt' : (space - sz).ult (aligned - ptr) = true := by
+        have h : (!(space - sz).ult (aligned - ptr)) = false := by
+          simpa [L2.cmpPredInvert, aligned, bv64_ule_eq_not_ult] using hLe
+        cases hb : (space - sz).ult (aligned - ptr) <;> simp_all
+      have hok : cxxAlignOk a sz ptr space = false := by
+        dsimp only [cxxAlignOk]; rw [hGe', hGt']; rfl
+      prog_steps
+      dsimp only [matchGprList]
+      simp only [hok, Bool.false_eq_true, ↓reduceIte]
+      exact pure_sepConj_intro_left trivial (by sep_perm)
+  · rename_i hGe
+    have hLt' : space.ult sz = true := by
+      have h : (!space.ult sz) = false := by
+        simpa [L2.cmpPredInvert, bv64_ule_eq_not_ult] using hGe
+      cases hb : space.ult sz <;> simp_all
+    have hok : cxxAlignOk a sz ptr space = false := by
+      dsimp only [cxxAlignOk]; rw [hLt']; rfl
+    prog_steps
+    dsimp only [matchGprList]
+    simp only [hok, Bool.false_eq_true, ↓reduceIte]
+    exact pure_sepConj_intro_left trivial (by sep_perm)
 
 #derive_fn_specs sym "_ZNSt3__15alignEmmRPvRm" from std_align_atom_ok as std_align_sym_ok
 
@@ -1692,6 +1471,6 @@ theorem shared_weak_count_add_weak_ctrl_ok (onExit : ProcessOutcome → Prop) (p
     refine Entails.trans (Entails.of_eq (sepExists_sepConj_left _ _)) (sepExists_mono fun rb' => ?_)
     dsimp only [CxxSharedWeakCountAt, sharedWeakCountAddWeakSpec, F]; sep_perm
 
-end VerifiedLibraries.Libcxx
-
 end
+
+end VerifiedLibraries.Libcxx

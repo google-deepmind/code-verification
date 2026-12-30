@@ -196,6 +196,12 @@ private theorem matchJumpTableAdd?_ne_svc {loadKind : JumpTableLoadKind} {insn :
     insn ≠ .system false 0#16 := by
   intro hEq; subst hEq; cases loadKind <;> simp [matchJumpTableAdd?] at h
 
+private theorem matchJumpTableAdd?_cpu
+    {loadKind : JumpTableLoadKind} {insn : _root_.Arm64.Instr} {res}
+    (h : matchJumpTableAdd? loadKind insn = some res) :
+    AtomSep.instrSupportedBy .baseline insn = true := by
+  cases loadKind <;> cases insn <;> simp [matchJumpTableAdd?] at h <;> rfl
+
 private theorem matchJumpTableAdd?_eval
     {loadKind : JumpTableLoadKind} {insn : _root_.Arm64.Instr}
     {xTgt rnAdd rmAdd : Reg} {shiftAmt : Nat} {entrySigned : Bool}
@@ -977,7 +983,7 @@ theorem checkArm64AtomJumpTable_step
                                                       have hStep4 := arm64_step_pure_erased_wp_opt useTpidr (onExit := fun out _ => onExit out)
                                                         (pc := pc + 16#64) (nextPc := (pc + 16#64) + 4#64)
                                                         (insn := i4) (s := s3) (rb' := rb4) (tr := tr)
-                                                        hEval4 hZero4 hDit4
+                                                        hEval4 hZero4 hDit4 (hcpu := matchJumpTableAdd?_cpu hAddMatch)
                                                       simp only [arm64L0MachineOpt_ditCtx_erased, arm64L0MachineOpt_leakRes_erased] at hStep4
                                                       have hRb4OfS4 : MachineRegs.ofState s4 = rb4 := arm64ApplyRegs_ofState rb4 s3
                                                       have hReadTgt4 : rb4.readReg64 xTgt = tgtVal :=

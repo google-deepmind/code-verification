@@ -290,8 +290,8 @@ scan_spec_strings() {
     [[ "$f" == "Symbolic/Specifications/Concrete/ImageSymbols.lean" ]] && continue
     [[ "$f" == "$str_allow_file" ]] && seen_wire=1
     [[ "$f" == "$boot_str_allow_file" ]] && seen_boot=1
-    awk -v F="$f" -v AF="$str_allow_file" -v AD="$str_allow_def" -v AL="${str_allow_lits[*]}" \
-        -v BF="$boot_str_allow_file" -v BR="$boot_rules_str" '
+    BR="$boot_rules_str" awk -v F="$f" -v AF="$str_allow_file" -v AD="$str_allow_def" -v AL="${str_allow_lits[*]}" \
+        -v BF="$boot_str_allow_file" '
       function strip(lit,   i, n) {
         n = 0
         while ((i = index(line, lit)) > 0) { line = substr(line, 1, i - 1) substr(line, i + length(lit)); n++ }
@@ -308,7 +308,7 @@ scan_spec_strings() {
         nr = 0
         if (F == AF) add_rule(AD, AL)
         if (F == BF) {
-          nb = split(BR, blines, "\n")
+          nb = split(ENVIRON["BR"], blines, "\n")
           for (i = 1; i <= nb; i++) {
             if (blines[i] == "") continue
             sep = index(blines[i], "|")

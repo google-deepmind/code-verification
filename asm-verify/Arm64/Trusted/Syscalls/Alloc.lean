@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+public import AsmCore.Syscalls.Alloc
 public import Arm64.Trusted.Syscalls.Include.Uapi
 public import Arm64.Trusted.Syscalls.Mm.Mmap
 public import Arm64.Trusted.Syscalls.Mm.Mprotect
@@ -30,17 +31,23 @@ Re-exports the Linux `7.3` virtual-memory syscall models and bundles them into
 
 namespace Arm64
 
+/-- Linux AArch64 syscall numbers for the `Alloc` virtual-memory family. -/
+def arm64AllocNrs : AsmCore.AllocNrs where
+  brk      := SYS_BRK
+  munmap   := SYS_MUNMAP
+  mremap   := SYS_MREMAP
+  mmap     := SYS_MMAP
+  mprotect := SYS_MPROTECT
+  madvise  := SYS_MADVISE
+
 namespace Syscall
 
 /-- Dispatch table for the virtual-memory allocator family (`brk`, `munmap`, `mremap`, `mmap`,
-    `mprotect`, `madvise`). -/
+    `mprotect`, `madvise`), substituting AArch64 `execMprotect` so one-way W^X freezes
+    (`Perm.rw → Perm.rx`) mark `CpuState.icache` dirty. -/
 def allocTable : List (BitVec 64 × SyscallRel) :=
-  [(SYS_BRK, SvcRel.ofFn execBrk),
-   (SYS_MUNMAP, SvcRel.ofFn execMunmap),
-   (SYS_MREMAP, execMremapRel),
-   (SYS_MMAP, execMmapRel),
-   (SYS_MPROTECT, SvcRel.ofFn execMprotect),
-   (SYS_MADVISE, SvcRel.ofFn execMadvise)]
+  AsmCore.Syscall.overrideEntry SYS_MPROTECT (SvcRel.ofFn execMprotect)
+    (liftTable (AsmCore.Syscall.allocTable arm64AllocNrs))
 
 /-- Bundle permitting virtual-memory allocator syscalls (`6` syscalls). -/
 def alloc : SyscallRel := dispatch allocTable

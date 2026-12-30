@@ -11,10 +11,9 @@ module
 
 public import ProofLib.Arm64
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import VerifiedLibraries.RustStd.Proofs.CcTable
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Builtins.CpuFeaturesCtorV4
 
 /-!
@@ -28,7 +27,7 @@ Verifies `init_cpu_features_constructor_isra_0Atom`
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace VerifiedLibraries.RustStd
 
@@ -40,7 +39,7 @@ open AtomSep.ObjLink
 /-- Contract for `__init_cpu_features_constructor.isra.0(hwcap_flagged : x0, hwcap2_ptr : x1)`:
     reads `[x1]` (when bit 62 of `x0` is set) and stores a non-zero CPU feature bitmask (bit 63 set)
     into `featAddr` (`__aarch64_cpu_features`). -/
-def initCpuFeaturesConstructorSpec (featAddr : BitVec 64) (dqArg : Dfrac)
+@[expose] def initCpuFeaturesConstructorSpec (featAddr : BitVec 64) (dqArg : Dfrac)
     (hwcap2 prevFeat : BitVec 64) : AbiSpec where
   stackNeed := 64
   pre := fun rb =>
@@ -105,7 +104,7 @@ theorem init_cpu_features_constructor_atom_ok (onExit : ProcessOutcome → Prop)
       (CodeAtomLoaded init_cpu_features_constructor_isra_0Atom pl)
       (initCpuFeaturesConstructorSpec (pl.atomAddr aarch64_cpu_featuresAtom.id)
         dqArg hwcap2 prevFeat) := by
-  open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges AtomSep.ABI.V2 in
+  open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5 AtomSep.ABI.V2 in
   let featAddr := pl.atomAddr aarch64_cpu_featuresAtom.id
   let envCtx : Arm64EnvCtx := {
     symAddr := fun s => if s == 0 then featAddr else 0#64
@@ -147,33 +146,11 @@ theorem init_cpu_features_constructor_atom_ok (onExit : ProcessOutcome → Prop)
   split
   · rename_i x0 ptr
     dsimp only [ptsToU64]
-    refine Entails.trans (sepConj_mono (shallow_ptsTo_noWrap ptr dqArg (leBytes64 hwcap2))
-      (shallow_ptsTo_noWrap featAddr .full (leBytes64 prevFeat))) ?_
-    refine Entails.trans (by sep_perm :
-      _ ⊢ ⌜ptr.toNat + (leBytes64 hwcap2).length ≤ 2 ^ 64⌝ ∗
-          ⌜featAddr.toNat + (leBytes64 prevFeat).length ≤ 2 ^ 64⌝ ∗
-          (ptsTo ptr dqArg (leBytes64 hwcap2) ∗ ptsTo featAddr .full (leBytes64 prevFeat))) ?_
-    refine pure_sepConj_elim_left fun hPtrNw => pure_sepConj_elim_left fun hFeatNw => ?_
-    simp only [length_leBytes64] at hPtrNw hFeatNw
-    let oPtr : Origin := ⟨.immut dqArg, ⟨ptr, 8⟩⟩
-    let oFeat : Origin := ⟨.mut, ⟨featAddr, 8⟩⟩
-    let st0 : MemState := memState2 oPtr (leBytes64 hwcap2) oFeat (leBytes64 prevFeat)
-    have hWs0 : st0.WellSized := memStateOfEntries_wellSized _ fun i o bs hi => by
-      match i with
-      | 0 => simp [oPtr] at hi; rcases hi with ⟨rfl, rfl⟩; exact length_leBytes64 hwcap2
-      | 1 => simp [oFeat] at hi; rcases hi with ⟨rfl, rfl⟩; exact length_leBytes64 prevFeat
-      | _ + 2 => simp at hi
-    have hSt0 : (ptsTo ptr dqArg (leBytes64 hwcap2) ∗ ptsTo featAddr .full (leBytes64 prevFeat)) ⊢
-        (Shallow.interp (L := arm64V4Arch.logic) st0 ∗ emp) := by
-      change (ptsTo ptr dqArg (leBytes64 hwcap2) ∗ ptsTo featAddr .full (leBytes64 prevFeat)) ⊢
-        ((ptsTo ptr dqArg (leBytes64 hwcap2) ∗ ptsTo featAddr .full (leBytes64 prevFeat) ∗ emp) ∗ emp)
-      exact by sep_perm
-    refine Entails.trans hSt0 ?_
     let postFn : List Val → SepProp := fun _ =>
       ptsTo ptr dqArg (leBytes64 hwcap2) ∗
         ∃ₛ featVal : BitVec 64, ⌜featVal ≠ 0#64⌝ ∗ ptsToU64 featAddr .full featVal
     have hBlk4 : ∀ b4args : List Val,
-        (Shallow.interp (L := arm64V4Arch.logic) st0 ∗ emp) ⊢
+        (ptsTo ptr dqArg (leBytes64 hwcap2) ∗ ptsTo featAddr .full (leBytes64 prevFeat)) ⊢
           wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } ctor_l2 ab
             postFn postFn (fun out _ => onExit out) 4 b4args := by
       intro b4args
@@ -260,72 +237,70 @@ theorem init_cpu_features_constructor_atom_ok (onExit : ProcessOutcome → Prop)
               (CorePureOp.const W.w64 0x8000000000000000#64) (envGetList e4 []) :: e4) [1, 0]) ::
            evalCorePureOp (arm64V4Arch.symAddr envCtx) ab (arm64V4Arch.tlsBase { tlsBase := 0#64 })
              (CorePureOp.const W.w64 0x8000000000000000#64) (envGetList e4 []) :: e4) 243).as64 =
-          oFeat.ext.base + BitVec.ofNat 64 0 := by
-        change (envGet e4 241).as64 = featAddr + 0#64
-        rw [he4_241, BitVec.add_zero]
-      refine wpOps_cons_store_shallow_off_erased (oid := 1) (o := oFeat) (off := 0)
-        rfl rfl hFeatNw hWs0 haddr (Nat.le_refl 8) ?_
+          featAddr := by
+        change (envGet e4 241).as64 = featAddr
+        rw [he4_241]
+      refine Entails.trans (by sep_perm :
+        _ ⊢ ptsTo featAddr .full (leBytes64 prevFeat) ∗ ptsTo ptr dqArg (leBytes64 hwcap2)) ?_
+      refine wpOps_store_full_erased (A := arm64V4Arch) (a := featAddr)
+        (oldBs := leBytes64 prevFeat) (F := ptsTo ptr dqArg (leBytes64 hwcap2))
+        haddr (length_leBytes64 prevFeat) ?_
       refine wpOps_nil_erased (A := arm64V4Arch) (wpTerm_ret_erased (A := arm64V4Arch) ?_)
       dsimp only [postFn]
-      let storedVal := envGet
+      have hval : Val.encodeLE .w64 (envGet
           (evalCorePureOp (arm64V4Arch.symAddr envCtx) ab (arm64V4Arch.tlsBase { tlsBase := 0#64 })
               (CorePureOp.bin BinOp.or W.w64)
             (envGetList (evalCorePureOp (arm64V4Arch.symAddr envCtx) ab (arm64V4Arch.tlsBase { tlsBase := 0#64 })
               (CorePureOp.const W.w64 0x8000000000000000#64) (envGetList e4 []) :: e4) [1, 0]) ::
            evalCorePureOp (arm64V4Arch.symAddr envCtx) ab (arm64V4Arch.tlsBase { tlsBase := 0#64 })
-             (CorePureOp.const W.w64 0x8000000000000000#64) (envGetList e4 []) :: e4) 0
-      have hval : Val.encodeLE .w64 storedVal =
+             (CorePureOp.const W.w64 0x8000000000000000#64) (envGetList e4 []) :: e4) 0) =
           leBytes64 ((envGet e4 0).asInt .w64 ||| 0x8000000000000000#64) := by
-        simp only [storedVal, evalCorePureOp, evalBinOp, argAt, envGetList, envGet, Val.asInt, W.bits,
+        simp only [evalCorePureOp, evalBinOp, argAt, envGetList, envGet, Val.asInt, W.bits,
           List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
           List.map, dite_true, Val.encodeLE]
-      have hOut0 : (st0.storeVal .w64 ⟨1, 0, 8⟩ storedVal).bytes 0 = leBytes64 hwcap2 := rfl
-      have hOut1 : (st0.storeVal .w64 ⟨1, 0, 8⟩ storedVal).bytes 1 =
-          leBytes64 ((envGet e4 0).asInt .w64 ||| 0x8000000000000000#64) := by
-        simp [MemState.storeVal, MemState.writeSlice, MemState.writeOrigin, spliceBytes,
-          st0, memState2, memStateOfEntries, hval]
-      change ((ptsTo ptr dqArg ((st0.storeVal .w64 ⟨1, 0, 8⟩ storedVal).bytes 0) ∗
-               ptsTo featAddr .full ((st0.storeVal .w64 ⟨1, 0, 8⟩ storedVal).bytes 1) ∗ emp) ∗ emp) ⊢ _
-      rw [hOut0, hOut1]
-      refine Entails.trans (by sep_perm : _ ⊢
-        ptsTo ptr dqArg (leBytes64 hwcap2) ∗
-        ptsTo featAddr .full (leBytes64 ((envGet e4 0).asInt .w64 ||| 0x8000000000000000#64))) ?_
+      rw [hval]
+      change (ptsTo featAddr .full (leBytes64 ((envGet e4 0).asInt .w64 ||| 0x8000000000000000#64)) ∗
+          ptsTo ptr dqArg (leBytes64 hwcap2)) ⊢ _
+      refine Entails.trans (by sep_perm :
+        _ ⊢ ptsTo ptr dqArg (leBytes64 hwcap2) ∗
+            ptsTo featAddr .full (leBytes64 ((envGet e4 0).asInt .w64 ||| 0x8000000000000000#64))) ?_
       exact sepConj_mono (Entails.refl _)
         (ctor_feat_intro featAddr ((envGet e4 0).asInt .w64 ||| 0x8000000000000000#64)
           (or_bit63_ne_zero _))
     have hBlk2 : ∀ b2args : List Val,
-        (Shallow.interp (L := arm64V4Arch.logic) st0 ∗ emp) ⊢
+        (ptsTo ptr dqArg (leBytes64 hwcap2) ∗ ptsTo featAddr .full (leBytes64 prevFeat)) ⊢
           wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } ctor_l2 ab
             postFn postFn (fun out _ => onExit out) 2 b2args := by
       intro b2args
-      wp_erased_enter
+      prog_enter
       refine wpOps_allPure_erased _ _ _ _ _ _ _ _ (by decide) fun env2 _ => ?_
       refine wpTerm_condBr_erased (A := arm64V4Arch) ?_
       split
       · exact hBlk4 _
-      · wp_erased_enter
+      · prog_enter
         refine wpOps_allPure_erased _ _ _ _ _ _ _ _ (by decide) fun env3 _ => ?_
         refine wpTerm_br_erased (A := arm64V4Arch) ?_
         exact hBlk4 _
-    wp_erased_enter
+    prog_enter
     refine wpOps_allPure_erased _ _ _ _ _ _ _ _ (by decide +kernel) fun env0 henv0 => ?_
     refine wpTerm_condBr_erased (A := arm64V4Arch) ?_
     split
-    · wp_erased_enter
+    · prog_enter
       refine wpOps_allPure_erased _ _ _ _ _ _ _ _ (by decide) fun env5 _ => ?_
       refine wpTerm_br_erased (A := arm64V4Arch) ?_
       exact hBlk2 _
-    · wp_erased_enter
-      have hptr : (envGet (envGetList env0 [5, 4]).reverse 0).as64 = oPtr.ext.base + BitVec.ofNat 64 0 := by
+    · prog_enter
+      have hptr : (envGet (envGetList env0 [5, 4]).reverse 0).as64 = ptr + BitVec.ofNat 64 0 := by
         have hrev : envGetList env0 [5, 4] = [Val.int .w64 x0, Val.int .w64 ptr] := by
           have h5 := henv0 1
           have h4 := henv0 0
           simp only [List.length_cons, List.length_nil] at h5 h4
           simp only [envGetList, List.map, h5, h4]
           rfl
-        rw [hrev]; simp [oPtr]
-      refine wpOps_cons_load_shallow_off_erased (oid := 0) (o := oPtr) (off := 0)
-        rfl hPtrNw hWs0 hptr (Nat.le_refl 8) ?_
+        rw [hrev]; simp
+      refine wpOps_load_slice_erased (A := arm64V4Arch) (base := ptr) (dq := dqArg)
+        (bs := leBytes64 hwcap2) (idx := 0) (F := ptsTo featAddr .full (leBytes64 prevFeat))
+        hptr (by simp [MemW.bytes]) ?_
       refine wpOps_allPure_erased _ _ _ _ _ _ _ _ (by decide +kernel) fun env1 _ => ?_
       refine wpTerm_br_erased (A := arm64V4Arch) ?_
       exact hBlk2 _

@@ -16,11 +16,9 @@ public import VerifiedLibraries.RustStd.Proofs.Pure.CharEscapePure
 public import VerifiedLibraries.RustStd.Proofs.Unicode.SkipSearch
 public import VerifiedLibraries.RustStd.Proofs.Str.CharIsAssigned
 public import VerifiedLibraries.RustStd.Proofs.Fmt.StrDebug
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Arm64.V4.Arm64WpSteps
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Str.CharEscapeV4
 import VerifiedLibraries.RustStd.Proofs.Unicode.CnLookupSlow
 import VerifiedLibraries.RustStd.Proofs.Unicode.GraphemeLookupSlow
@@ -49,7 +47,7 @@ public section
 namespace VerifiedLibraries.RustStd
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.RustStd.Pure VerifiedLibraries.RustStd.StrV4
 
 /-! ## 1. Concrete Pure Models & Compiled `.rodata` Certificates -/
@@ -238,13 +236,27 @@ private def escapeDebugEnvCtx (pl : LinkPlacement) (c : BitVec 32) : Arm64EnvCtx
             | _ => ⌜False⌝ }))
   callsInd := fun _ _ _ => False
 
+private def spliceBytes (bs : List (BitVec 8)) (off len : Nat) (newBs : List (BitVec 8)) :
+    List (BitVec 8) :=
+  bs.take off ++ newBs ++ bs.drop (off + len)
+
+private theorem ptsTo_noWrap_v5 (addr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) :
+    ptsTo addr dq bs ⊢ ⌜addr.toNat + bs.length ≤ 2 ^ 64⌝ ∗ ptsTo addr dq bs := by
+  cases bs with
+  | nil => exact pure_sepConj_intro_left (by simp; omega) (Entails.refl _)
+  | cons b rest =>
+    refine assert_pure_left ?_
+    refine Entails.trans (ptsTo_va_bound (by simp)) (pure_elim fun h => pure_intro ?_)
+    have hlim : USER_VA_LIMIT ≤ 2 ^ 64 := by decide
+    omega
+
 private theorem store_single_off
     {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
     {w : MemW} {addrVar valVar : VarId} {rest : List Op} {env : List Val}
     {k : List Val → SepProp} {base : BitVec 64} {bs v : List (BitVec 8)} {off n : Nat} {F : SepProp}
     (hW : w.bytes = n := by rfl)
-    (hNw : base.toNat + bs.length ≤ 2 ^ 64)
+    (_hNw : base.toNat + bs.length ≤ 2 ^ 64)
     (hAddr : (envGet env addrVar).as64 = base + BitVec.ofNat 64 off)
     (hBnd : off + n ≤ bs.length)
     (hVal : Val.encodeLE w (envGet env valVar) = v)
@@ -254,19 +266,8 @@ private theorem store_single_off
     (ptsTo base .full bs ∗ F) ⊢
       wpOps arm64V4Arch .erased envCtx cfg ab onExit (.store w addrVar valVar :: rest) env k := by
   subst hW
-  rw [← memStateSingleMut_interp_eq base bs]
-  refine wpOps_cons_store_shallow_off_erased
-    (st := memStateSingleMut base bs) (oid := 0) (o := ⟨.mut, ⟨base, bs.length⟩⟩) (off := off)
-    rfl rfl hNw (memStateSingleMut_wellSized base bs) hAddr hBnd ?_
-  have hInterp :
-      Shallow.interp (L := arm64V4Arch.logic)
-        ((memStateSingleMut base bs).storeVal w ⟨0, off, w.bytes⟩ (envGet env valVar)) =
-      ptsTo base .full (spliceBytes bs off w.bytes v) := by
-    rw [← hVal]
-    change (ptsTo base .full (spliceBytes bs off w.bytes (Val.encodeLE w (envGet env valVar))) ∗ emp) = _
-    exact sepConj_emp _
-  rw [hInterp]
-  exact hCont
+  have hVLen : v.length = w.bytes := by rw [← hVal]; exact Val.encodeLE_length w _
+  exact ProofLib.Core.V5.wpOps_store_slice_erased (A := arm64V4Arch) hAddr hVal hVLen hBnd rfl hCont
 
 private theorem load_single_off
     {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
@@ -274,7 +275,7 @@ private theorem load_single_off
     {w : MemW} {addrVar : VarId} {rest : List Op} {env : List Val}
     {k : List Val → SepProp} {dq : Dfrac} {base : BitVec 64} {bs : List (BitVec 8)}
     {off : Nat} {F : SepProp}
-    (hNw : base.toNat + bs.length ≤ 2 ^ 64)
+    (_hNw : base.toNat + bs.length ≤ 2 ^ 64)
     (hAddr : (envGet env addrVar).as64 = base + BitVec.ofNat 64 off)
     (hBnd : off + w.bytes ≤ bs.length)
     (hCont :
@@ -282,13 +283,30 @@ private theorem load_single_off
         wpOps arm64V4Arch .erased envCtx cfg ab onExit rest
           (Val.decodeLE w ((bs.drop off).take w.bytes) :: env) k) :
     (ptsTo base dq bs ∗ F) ⊢
-      wpOps arm64V4Arch .erased envCtx cfg ab onExit (.load w addrVar :: rest) env k := by
-  rw [← memStateSingleImmut_interp_eq dq base bs]
-  refine wpOps_cons_load_shallow_off_erased
-    (st := memStateSingleImmut dq base bs) (oid := 0) (o := ⟨.immut dq, ⟨base, bs.length⟩⟩)
-    (off := off) rfl hNw (memStateSingleImmut_wellSized dq base bs) hAddr hBnd ?_
-  rw [memStateSingleImmut_interp_eq dq base bs]
-  exact hCont
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit (.load w addrVar :: rest) env k :=
+  ProofLib.Core.V5.wpOps_load_slice_erased (A := arm64V4Arch) hAddr hBnd hCont
+
+private theorem arm64_wpTerm_ret_erased {envCtx : Arm64EnvCtx} {bid : BlockId}
+    {jump : BlockId → List Val → SepProp} {post tailPost : List Val → SepProp}
+    {retVars : List VarId} {env : List Val} {P : SepProp}
+    (h : P ⊢ post (envGetList env retVars)) :
+    P ⊢ wpTerm arm64V4Arch .erased envCtx bid jump post tailPost (.ret retVars) env :=
+  wpTerm_ret_erased (A := arm64V4Arch) h
+
+private theorem arm64_wpTerm_br_erased {envCtx : Arm64EnvCtx} {bid : BlockId}
+    {jump : BlockId → List Val → SepProp} {post tailPost : List Val → SepProp}
+    {tId : BlockId} {tArgs : List VarId} {env : List Val} {P : SepProp}
+    (h : P ⊢ jump tId (envGetList env tArgs)) :
+    P ⊢ wpTerm arm64V4Arch .erased envCtx bid jump post tailPost (.br tId tArgs) env :=
+  wpTerm_br_erased (A := arm64V4Arch) h
+
+private theorem arm64_wpTerm_condBr_erased {envCtx : Arm64EnvCtx} {bid : BlockId}
+    {jump : BlockId → List Val → SepProp} {post tailPost : List Val → SepProp}
+    {cVar : VarId} {tId : BlockId} {tArgs : List VarId} {fId : BlockId} {fArgs : List VarId}
+    {env : List Val} {P : SepProp}
+    (h : P ⊢ if (envGet env cVar).asBool then jump tId (envGetList env tArgs) else jump fId (envGetList env fArgs)) :
+    P ⊢ wpTerm arm64V4Arch .erased envCtx bid jump post tailPost (.condBr cVar tId tArgs fId fArgs) env :=
+  wpTerm_condBr_erased (A := arm64V4Arch) h
 
 private theorem spliceBytes_length (bs : List (BitVec 8)) (off len : Nat) (newBs : List (BitVec 8))
     (h1 : off + len ≤ bs.length) (h2 : newBs.length = len) :
@@ -550,13 +568,13 @@ private theorem escapeDebug_blk17_ok {onExit : ProcessOutcome → Prop} {pl : Li
       wpBlockTerm arm64V4Arch .erased (escapeDebugEnvCtx pl c) cfg charEscapeDebugExt_l2 ab
         (escapeDebugPost outPtr c flags ab) (escapeDebugPost outPtr c flags ab)
         (fun out _ => onExit out) 17 [.int .w64 outPtr, .int .w64 w8, .int .w64 w9] := by
-  wp_erased_enter
-  wp_erased_pure
+  prog_enter
+  prog_pure_n 512
   refine store_single_off (off := 12) (n := 2) (v := [w8.truncate 8, w9.truncate 8]) rfl
     (by omega) (by rfl) (by omega)
     (by simp [Val.encodeLE, Val.asInt, leBytes16_bvInsertBits8]) ?_
   dsimp only [wpOps]
-  apply ProofLib.Arm64.V4.wpTerm_ret_erased
+  apply arm64_wpTerm_ret_erased
   rw [splice_out14_tail16 raw hLen]
   exact finish_escapeDebugPost hMatch
 
@@ -572,17 +590,17 @@ private theorem escapeDebug_blk20_ok {onExit : ProcessOutcome → Prop} {pl : Li
       wpBlockTerm arm64V4Arch .erased (escapeDebugEnvCtx pl c) cfg charEscapeDebugExt_l2 ab
         (escapeDebugPost outPtr c flags ab) (escapeDebugPost outPtr c flags ab)
         (fun out _ => onExit out) 20 [.int .w64 outPtr, .int .w64 a1] := by
-  wp_erased_enter
-  wp_erased_pure
+  prog_enter
+  prog_pure_n 512
   refine store_single_off (off := 0) (n := 4) (v := Arm64.leBytes32 c) rfl (by omega)
     (by simp [BitVec.add_zero]) (by omega) (by simp [Val.encodeLE, Val.asInt, ha1]) ?_
-  wp_erased_pure
+  prog_pure_n 512
   have hLen1 : (spliceBytes raw 0 4 (Arm64.leBytes32 c)).length = 14 :=
     (spliceBytes_length raw 0 4 _ (by omega) (by simp [Arm64.leBytes32])).trans hLen
   refine store_single_off (off := 12) (n := 2) (v := [0x80#8, 0x81#8]) rfl (by omega) (by rfl)
     (by omega) (by simp [Val.encodeLE, Val.asInt, Arm64.leBytes16]) ?_
   dsimp only [wpOps]
-  apply ProofLib.Arm64.V4.wpTerm_ret_erased
+  apply arm64_wpTerm_ret_erased
   rw [splice_out14_tail16 _ hLen1]
   exact finish_escapeDebugPost (escapeDebugRaw14_of_printable hLen hPrint)
 
@@ -598,13 +616,13 @@ private theorem escapeDebug_blk27_ok {onExit : ProcessOutcome → Prop} {pl : Li
       wpBlockTerm arm64V4Arch .erased (escapeDebugEnvCtx pl c) cfg charEscapeDebugExt_l2 ab
         (escapeDebugPost outPtr c flags ab) (escapeDebugPost outPtr c flags ab)
         (fun out _ => onExit out) 27 [.int .w64 outPtr, .int .w64 a1] := by
-  wp_erased_enter
-  wp_erased_pure
+  prog_enter
+  prog_pure_n 512
   refine store_single_off (off := 0) (n := 4) (v := Arm64.leBytes32 c) rfl (by omega)
     (by simp [BitVec.add_zero]) (by omega) (by simp [Val.encodeLE, Val.asInt, ha1]) ?_
-  wp_erased_pure
+  prog_pure_n 512
   dsimp only [wpOps]
-  apply ProofLib.Arm64.V4.wpTerm_br_erased
+  apply arm64_wpTerm_br_erased
   exact escapeDebug_blk17_ok hOutNw
     ((spliceBytes_length raw 0 4 _ (by omega) (by simp [Arm64.leBytes32])).trans hLen)
     (escapeDebugRaw14_of_printable hLen hPrint)
@@ -658,9 +676,9 @@ private theorem store_uninit_off
     (ptsToUninit addr n ∗ F) ⊢
       wpOps arm64V4Arch .erased envCtx cfg ab onExit (.store w addrVar valVar :: rest) env k := by
   subst hW
-  refine ProofLib.Arm64.V4.wpOps_cons_store_uninit_erased (addr := addr) hAddr ?_
+  refine wpOps_store_uninit_erased (A := arm64V4Arch) hAddr ?_
   rw [hVal]
-  exact hCont
+  exact Entails.trans (Entails.of_eq (sepConj_comm _ _)) hCont
 
 private theorem bv64_nibble_eq {a1 : BitVec 64} {c : BitVec 32} (ha1 : a1.truncate 32 = c)
     (k : Nat) (hk : k ≤ 28) :
@@ -954,8 +972,8 @@ private theorem escapeDebug_blk16_ok {onExit : ProcessOutcome → Prop} {pl : Li
   have hClzEq : evalUnOp UnOp.clz W.w32 (a1.truncate 32 ||| 1#32) = BitVec.clz (c ||| 1#32) := by
     rw [ha1]; exact evalUnOp_clz32 _
   rw [ptsToUninit16_split_blk16 (ab 0)]
-  wp_erased_enter
-  wp_erased_pure
+  prog_enter
+  prog_pure_n 512
   -- 1. strb 0, [ab 0 + 6]
   refine Entails.trans (Entails.of_eq (by sep_perm :
     (ptsTo outPtr .full raw ∗
@@ -978,19 +996,19 @@ private theorem escapeDebug_blk16_ok {onExit : ProcessOutcome → Prop} {pl : Li
     (by change pl.atomAddr cst16_off80AtomId + _ = _; rw [hZextC, hN5_eq])
     (by simp [MemW.bytes]; omega) ?_
   rw [hexLut_decode_w8 hBnd5]
-  wp_erased_pure
+  prog_pure_n 512
   -- 3. ldrb d4, [cst80 + ((c >>> 16) &&& 15)]
   refine load_single_off (off := (c.toNat >>> 16) &&& 15) (by omega)
     (by change pl.atomAddr cst16_off80AtomId + _ = _; rw [hN4_eq])
     (by simp [MemW.bytes]; omega) ?_
   rw [hexLut_decode_w8 hBnd4]
-  wp_erased_pure
+  prog_pure_n 512
   -- 4. ldrb d3, [cst80 + ((c >>> 12) &&& 15)]
   refine load_single_off (off := (c.toNat >>> 12) &&& 15) (by omega)
     (by change pl.atomAddr cst16_off80AtomId + _ = _; rw [hN3_eq])
     (by simp [MemW.bytes]; omega) ?_
   rw [hexLut_decode_w8 hBnd3]
-  wp_erased_pure
+  prog_pure_n 512
   -- 5. strh 0, [ab 0 + 4]
   refine Entails.trans (Entails.of_eq (by sep_perm :
     _ = (ptsToUninit (ab 0 + 4#64) 2 ∗
@@ -1003,7 +1021,7 @@ private theorem escapeDebug_blk16_ok {onExit : ProcessOutcome → Prop} {pl : Li
   refine store_uninit_off (n := 2) (v := [0#8, 0#8]) rfl rfl
     (by simp [Val.encodeLE, Val.asInt, Arm64.leBytes16]) ?_
   refine Entails.trans (Entails.of_eq (sepConj_assoc _ _ _)) ?_
-  wp_erased_pure
+  prog_pure_n 512
   -- 6. strh [d5, d4], [ab 0 + 7]
   refine store_uninit_off (n := 2)
     (v := [hexLowerLut[c.toNat >>> 20], hexLowerLut[(c.toNat >>> 16) &&& 15]]) rfl rfl
@@ -1020,7 +1038,7 @@ private theorem escapeDebug_blk16_ok {onExit : ProcessOutcome → Prop} {pl : Li
     (by change pl.atomAddr cst16_off80AtomId + _ = _; rw [hN2_eq])
     (by simp [MemW.bytes]; omega) ?_
   rw [hexLut_decode_w8 hBnd2]
-  wp_erased_pure
+  prog_pure_n 512
   -- 8. strb d3, [ab 0 + 9]
   refine Entails.trans (Entails.of_eq (by sep_perm :
     _ = (ptsToUninit (ab 0 + 9#64) 1 ∗
@@ -1037,7 +1055,7 @@ private theorem escapeDebug_blk16_ok {onExit : ProcessOutcome → Prop} {pl : Li
     (by change pl.atomAddr cst16_off80AtomId + _ = _; rw [hN1_eq])
     (by simp [MemW.bytes]; omega) ?_
   rw [hexLut_decode_w8 hBnd1]
-  wp_erased_pure
+  prog_pure_n 512
   -- 10. strb d2, [ab 0 + 10]
   refine Entails.trans (Entails.of_eq (by sep_perm :
     _ = (ptsToUninit (ab 0 + 10#64) 1 ∗
@@ -1054,7 +1072,7 @@ private theorem escapeDebug_blk16_ok {onExit : ProcessOutcome → Prop} {pl : Li
     (by change pl.atomAddr cst16_off80AtomId + _ = _; rw [hZextC, hN0_eq])
     (by simp [MemW.bytes]; omega) ?_
   rw [hexLut_decode_w8 hBnd0]
-  wp_erased_pure
+  prog_pure_n 512
   -- 12. strh [d1, d0], [ab 0 + 11]
   refine Entails.trans (Entails.of_eq (by sep_perm :
     _ = (ptsToUninit (ab 0 + 11#64) 2 ∗
@@ -1084,6 +1102,7 @@ private theorem escapeDebug_blk16_ok {onExit : ProcessOutcome → Prop} {pl : Li
           ptsToUninit (ab 0) 4 ∗ ptsToUninit (ab 0 + 14#64) 2 ∗
           ptsTo (pl.atomAddr cst16_off80AtomId) .discarded hexLowerLut ∗ F)))) ?_
   -- 13. strb '\\', [ab 0 + 4 + startPos]
+  dsimp only [evalUnOp] at hClzEq
   refine store_single_off (off := qBv.toNat - 2) (n := 1) (v := [0x5c#8]) rfl
     (by simp only [List.length_cons, List.length_nil]; omega)
     (by change (ab 0 + 4#64) + (_ - 2#64) = _; rw [hClzEq]; exact congrArg ((ab 0 + 4#64) + ·) hsBvEq)
@@ -1093,7 +1112,7 @@ private theorem escapeDebug_blk16_ok {onExit : ProcessOutcome → Prop} {pl : Li
       hexLowerLut[(c.toNat >>> 12) &&& 15], hexLowerLut[(c.toNat >>> 8) &&& 15],
       hexLowerLut[(c.toNat >>> 4) &&& 15], hexLowerLut[c.toNat &&& 15]] (qBv.toNat - 2) 1 [0x5c#8]).length = 9 :=
     (spliceBytes_length _ _ 1 _ (by simp only [List.length_cons, List.length_nil]; omega) rfl).trans rfl
-  wp_erased_pure
+  prog_pure_n 512
   -- 14 & 15. fused strh ['u', '{'], [ab 0 + 4 + q - 1]
   refine store_single_off (off := qBv.toNat - 2 + 1) (n := 2) (v := [0x75#8, 0x7b#8]) rfl
     (by omega)
@@ -1131,16 +1150,19 @@ private theorem escapeDebug_blk16_ok {onExit : ProcessOutcome → Prop} {pl : Li
   -- 17. ldur x9, [ab 0 + 4]
   refine load_single_off (off := 0) (by omega) (by simp [BitVec.add_zero])
     (by simp [MemW.bytes]; omega) ?_
-  wp_erased_pure
+  prog_pure_n 512
   -- 18. ldrh w10, [ab 0 + 12]
   refine load_single_off (off := 8) (by omega)
     (by change ab 0 + 12#64 = (ab 0 + 4#64) + 8#64; rw [BitVec.add_assoc]; rfl)
     (by simp [MemW.bytes]; omega) ?_
-  wp_erased_pure
+  prog_pure_n 512
   -- Reclaim ab 0 before storing to outPtr
-  refine wpOps_bupd_left_erased
-    (P' := ptsTo outPtr .full raw ∗ allocaRes charEscapeDebugExt_l2.allocas ab ∗
-           ptsTo (pl.atomAddr cst16_off80AtomId) .discarded hexLowerLut ∗ F) ?_ ?_
+  refine Entails.trans
+    (Q := |==> (ptsTo outPtr .full raw ∗ allocaRes charEscapeDebugExt_l2.allocas ab ∗
+           ptsTo (pl.atomAddr cst16_off80AtomId) .discarded hexLowerLut ∗ F)) ?_
+    (Entails.trans (bupd_mono ?_)
+      (@AtomSep.IPM.ElimBupd.elim_bupd SepProp arm64V4Arch.logic _
+        (ProofLib.Core.V5.instElimBupdWpOpsStore arm64V4Arch _ _ _ _ _ _ _ _ _ _)))
   · rw [allocaRes_escapeDebug ab]
     refine Entails.trans (Entails.of_eq (by sep_perm :
       _ = ((ptsToUninit (ab 0) 4 ∗ ptsTo (ab 0 + 4#64) .full (escapeDebugHexBuf c) ∗
@@ -1168,7 +1190,7 @@ private theorem escapeDebug_blk16_ok {onExit : ProcessOutcome → Prop} {pl : Li
           List.take_of_length_le (by simp [hHexLen])
         rw [hd2]; exact Val.encodeLE_decodeLE .w16 (by simp [hHexLen, MemW.bytes])) ?_
   dsimp only [wpOps]
-  apply ProofLib.Arm64.V4.wpTerm_br_erased
+  apply arm64_wpTerm_br_erased
   have hOut2 : (spliceBytes (spliceBytes raw 0 8 ((escapeDebugHexBuf c).take 8)) 8 2
       ((escapeDebugHexBuf c).drop 8)).length = 14 :=
     (spliceBytes_length _ 8 2 _ (by omega) (by simp [hHexLen])).trans hOut1
@@ -1208,7 +1230,8 @@ private theorem call_bool_callee
   refine Entails.trans (sepConj_mono (Entails.of_eq (by
     change (match [Val.int .w64 a] with | [Val.int .w64 x0] => ⌜x0.truncate 32 = c ∧ c.toNat ≤ 0x10FFFF⌝ | _ => ⌜False⌝) = _
     rw [← hList])) (Entails.refl P)) ?_
-  refine ProofLib.Arm64.V4.wpOps_cons_call_erased (envCtx := escapeDebugEnvCtx pl c) hCall ?_
+  refine wpOp_call_intro arm64V4Arch .erased (escapeDebugEnvCtx pl c) cfg ab onExit sym (ccId_gpr 1 1)
+    [argVar] env _ _ hCall (P := P) ?_
   intro rets
   cases rets with
   | nil =>
@@ -1265,24 +1288,22 @@ private theorem escapeDebug_blk26_ok {onExit : ProcessOutcome → Prop} {pl : Li
       wpBlockTerm arm64V4Arch .erased (escapeDebugEnvCtx pl c) cfg charEscapeDebugExt_l2 ab
         (escapeDebugPost outPtr c flags ab) (escapeDebugPost outPtr c flags ab)
         (fun out _ => onExit out) 26 [.int .w64 outPtr, .int .w64 a1] := by
-  wp_erased_enter
-  wp_erased_pure
+  prog_enter
+  prog_pure_n 512
   refine call_bool_callee (res := charIsAssignedModel c.toNat)
     ⟨rfl, Or.inl ⟨rfl, rfl⟩⟩ ⟨c.zeroExtend 64, by rw [← ha1]; rfl, by
       apply BitVec.eq_of_toNat_eq; simp⟩ hc ?_
-  wp_erased_pure
+  prog_pure_n 512
   dsimp only [wpOps]
-  apply ProofLib.Arm64.V4.wpTerm_condBr_erased
+  apply arm64_wpTerm_condBr_erased
   cases hA : charIsAssignedModel c.toNat
   · simp only [hA] at hPrintIff ⊢
     change (ptsTo outPtr .full raw ∗ _) ⊢
-      wpBlockTerm _ _ _ _ _ _ _ _ _ 16 [.int .w64 (0#64 ||| (0#64 ||| outPtr)), .int .w64 (0#64 ||| (0#64 ||| a1))]
-    rw [BitVec.zero_or, BitVec.zero_or, BitVec.zero_or, BitVec.zero_or]
+      wpBlockTerm _ _ _ _ _ _ _ _ _ 16 [.int .w64 outPtr, .int .w64 a1]
     exact escapeDebug_blk16_ok ha1 hc hOutNw hCst80Nw hLen hPrintIff hNotAscii2
   · simp only [hA] at hPrintIff ⊢
     change (ptsTo outPtr .full raw ∗ _) ⊢
-      wpBlockTerm _ _ _ _ _ _ _ _ _ 27 [.int .w64 (0#64 ||| (0#64 ||| outPtr)), .int .w64 (0#64 ||| (0#64 ||| a1))]
-    rw [BitVec.zero_or, BitVec.zero_or, BitVec.zero_or, BitVec.zero_or]
+      wpBlockTerm _ _ _ _ _ _ _ _ _ 27 [.int .w64 outPtr, .int .w64 a1]
     exact escapeDebug_blk27_ok ha1 hOutNw hLen hPrintIff
 
 private theorem escapeDebug_blk34_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -1303,43 +1324,39 @@ private theorem escapeDebug_blk34_ok {onExit : ProcessOutcome → Prop} {pl : Li
         (escapeDebugPost outPtr c flags ab) (escapeDebugPost outPtr c flags ab)
         (fun out _ => onExit out) 34 [.int .w64 a1, .int .w64 outPtr, .int .w64 a1] := by
   have hZc : (c.zeroExtend 64).truncate 32 = c := by apply BitVec.eq_of_toNat_eq; simp
-  wp_erased_enter
-  wp_erased_pure
+  prog_enter
+  prog_pure_n 512
   refine call_bool_callee (res := defIgnLookupModel c.toNat)
     ⟨rfl, Or.inr (Or.inr (Or.inr (Or.inl ⟨rfl, rfl⟩)))⟩ ⟨c.zeroExtend 64, by rw [← ha1]; rfl, hZc⟩ hc ?_
-  wp_erased_pure
+  prog_pure_n 512
   dsimp only [wpOps]
-  apply ProofLib.Arm64.V4.wpTerm_condBr_erased
+  apply arm64_wpTerm_condBr_erased
   cases hD : defIgnLookupModel c.toNat
   · simp only [hD, Bool.not_false, Bool.true_and] at hPrintIff ⊢
     change (ptsTo outPtr .full raw ∗ _) ⊢
-      wpBlockTerm _ _ _ _ _ _ _ _ _ 35 [.int .w64 (0#64 ||| a1), .int .w64 outPtr, .int .w64 a1]
-    rw [BitVec.zero_or]
-    wp_erased_enter
-    wp_erased_pure
+      wpBlockTerm _ _ _ _ _ _ _ _ _ 35 [.int .w64 a1, .int .w64 outPtr, .int .w64 a1]
+    prog_enter
+    prog_pure_n 512
     refine call_bool_callee (res := cfLookupModel c.toNat)
       ⟨rfl, Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, rfl⟩)))⟩ ⟨c.zeroExtend 64, by rw [← ha1]; rfl, hZc⟩ hc ?_
-    wp_erased_pure
+    prog_pure_n 512
     dsimp only [wpOps]
-    apply ProofLib.Arm64.V4.wpTerm_condBr_erased
+    apply arm64_wpTerm_condBr_erased
     cases hCf : cfLookupModel c.toNat
     · simp only [hCf, Bool.not_false, Bool.true_and] at hPrintIff ⊢
       change (ptsTo outPtr .full raw ∗ _) ⊢
-        wpBlockTerm _ _ _ _ _ _ _ _ _ 36 [.int .w64 (0#64 ||| outPtr), .int .w64 (0#64 ||| a1)]
-      rw [BitVec.zero_or, BitVec.zero_or]
-      wp_erased_enter
+        wpBlockTerm _ _ _ _ _ _ _ _ _ 36 [.int .w64 outPtr, .int .w64 a1]
+      prog_enter
       dsimp only [wpOps]
-      apply ProofLib.Arm64.V4.wpTerm_br_erased
+      apply arm64_wpTerm_br_erased
       exact escapeDebug_blk26_ok ha1 hc hOutNw hCst80Nw hLen hNotAscii2 hPrintIff
     · simp only [hCf, Bool.not_true, Bool.false_and] at hPrintIff ⊢
       change (ptsTo outPtr .full raw ∗ _) ⊢
-        wpBlockTerm _ _ _ _ _ _ _ _ _ 16 [.int .w64 (0#64 ||| outPtr), .int .w64 (0#64 ||| a1)]
-      rw [BitVec.zero_or, BitVec.zero_or]
+        wpBlockTerm _ _ _ _ _ _ _ _ _ 16 [.int .w64 outPtr, .int .w64 a1]
       exact escapeDebug_blk16_ok ha1 hc hOutNw hCst80Nw hLen hPrintIff hNotAscii2
   · simp only [hD, Bool.not_true, Bool.false_and] at hPrintIff ⊢
     change (ptsTo outPtr .full raw ∗ _) ⊢
-      wpBlockTerm _ _ _ _ _ _ _ _ _ 16 [.int .w64 (0#64 ||| outPtr), .int .w64 (0#64 ||| a1)]
-    rw [BitVec.zero_or, BitVec.zero_or]
+      wpBlockTerm _ _ _ _ _ _ _ _ _ 16 [.int .w64 outPtr, .int .w64 a1]
     exact escapeDebug_blk16_ok ha1 hc hOutNw hCst80Nw hLen hPrintIff hNotAscii2
 
 private theorem bv64_page_add_lo12 (a : BitVec 64) :
@@ -1371,10 +1388,10 @@ private theorem escapeDebug_blk14_ok {onExit : ProcessOutcome → Prop} {pl : Li
   have hZc : (c.zeroExtend 64).truncate 32 = c := by apply BitVec.eq_of_toNat_eq; simp
   have hCst0Len : escapeDebugCst16Off0Bytes.length = 16 := rfl
   have hCst10Len : escapeDebugCst16Off10Bytes.length = 16 := rfl
-  wp_erased_enter
-  wp_erased_pure
+  prog_enter
+  prog_pure_n 512
   dsimp only [wpOps]
-  apply ProofLib.Arm64.V4.wpTerm_condBr_erased
+  apply arm64_wpTerm_condBr_erased
   have hAsciiIff : (c - 0x20#32).ult 0x5f#32 = true ↔ (0x20 ≤ c.toNat ∧ c.toNat < 0x7f) := by
     simpa using bv32_sub_ult_iff (c := c) (lo := 0x20#32) (len := 0x5f#32) (by decide)
   by_cases hAscii : 0x20 ≤ c.toNat ∧ c.toNat < 0x7f
@@ -1398,12 +1415,12 @@ private theorem escapeDebug_blk14_ok {onExit : ProcessOutcome → Prop} {pl : Li
         wpBlockTerm _ _ _ _ _ _ _ _ _ 15 [.int .w64 outPtr, .int .w64 a1, .int .w64 a2]
     simp only [hCond, Bool.false_eq_true, ↓reduceIte]
     -- Block 15: 4-lane SIMD range check
-    wp_erased_enter
-    wp_erased_pure
+    prog_enter
+    prog_pure_n 512
     -- dup v0.4s, w1 (5185)
     refine step_simd_eval (r := 5185) (outVal := .v128 (dup4s c)) (by decide) rfl
       (by change arm64RawSimdEval 5185 [.int .w64 a1] = _; rw [simdEval_dup4s, ha1]) ?_
-    wp_erased_pure
+    prog_pure_n 512
     -- ldr q1, [cst16_off0]
     refine Entails.trans (Entails.of_eq (by sep_perm :
       _ = (ptsTo (pl.atomAddr cst16_off0AtomId) .discarded escapeDebugCst16Off0Bytes ∗
@@ -1411,22 +1428,20 @@ private theorem escapeDebug_blk14_ok {onExit : ProcessOutcome → Prop} {pl : Li
             ptsTo outPtr .full raw ∗ allocaRes charEscapeDebugExt_l2.allocas ab ∗
             ptsTo (pl.atomAddr cst16_off80AtomId) .discarded hexLowerLut ∗ F)))) ?_
     refine load_single_off (off := 0) (by omega)
-      (by change (pl.atomAddr cst16_off0AtomId &&& 18446744073709547520#64) +
-            (pl.atomAddr cst16_off0AtomId &&& 4095#64) = _; exact bv64_page_add_lo12 _)
+      (by change pl.atomAddr cst16_off0AtomId = pl.atomAddr cst16_off0AtomId + 0#64; exact (BitVec.add_zero _).symm)
       (by simp [MemW.bytes]; omega) ?_
     rw [List.drop_zero, show escapeDebugCst16Off0Bytes.take MemW.w128.bytes = escapeDebugCst16Off0Bytes from rfl,
         decodeLE_w128_cst16_off0]
-    wp_erased_pure
+    prog_pure_n 512
     -- add v0.4s, v0.4s, v1.4s (848)
     refine step_simd_eval (r := 848) (outVal := .v128 (add4s (dup4s c) escapeDebugCst16Off0Vec))
       (by decide) rfl (by exact simdEval_add4s _ _) ?_
-    wp_erased_pure
+    prog_pure_n 512
     -- ldr q1, [cst16_off10]
     refine Entails.trans (Entails.of_eq (sepConj_comm _ _)) ?_
     refine Entails.trans (Entails.of_eq (sepConj_assoc _ _ _)) ?_
     refine load_single_off (off := 0) (by omega)
-      (by change (pl.atomAddr cst16_off10AtomId &&& 18446744073709547520#64) +
-            (pl.atomAddr cst16_off10AtomId &&& 4095#64) = _; exact bv64_page_add_lo12 _)
+      (by change pl.atomAddr cst16_off10AtomId = pl.atomAddr cst16_off10AtomId + 0#64; exact (BitVec.add_zero _).symm)
       (by simp [MemW.bytes]; omega) ?_
     rw [List.drop_zero, show escapeDebugCst16Off10Bytes.take MemW.w128.bytes = escapeDebugCst16Off10Bytes from rfl,
         decodeLE_w128_cst16_off10]
@@ -1443,9 +1458,9 @@ private theorem escapeDebug_blk14_ok {onExit : ProcessOutcome → Prop} {pl : Li
     refine step_simd_eval (r := 272)
       (outVal := .int .w64 (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 128 (if escapeDebugSimdRangeHit c.toNat then 0xffffffff#32 else 0#32)))))
       (by decide) rfl (by exact simdEval_fmovWFromS _) ?_
-    wp_erased_pure
+    prog_pure_n 512
     dsimp only [wpOps]
-    apply ProofLib.Arm64.V4.wpTerm_condBr_erased
+    apply arm64_wpTerm_condBr_erased
     have hSimdHitDef : escapeDebugSimdRangeHit c.toNat =
         (decide (c.toNat < 0x20) || (decide (0x7f ≤ c.toNat) && decide (c.toNat < 0xa0)) ||
          (decide (0xe000 ≤ c.toNat) && decide (c.toNat < 0xf900)) ||
@@ -1473,10 +1488,10 @@ private theorem escapeDebug_blk14_ok {onExit : ProcessOutcome → Prop} {pl : Li
           fun h => hHit.1.2.elim (· h.1) (· h.2), fun h => hHit.2.elim (· h.1) (· h.2)⟩
       have hGeA0 : 0xa0 ≤ c.toNat := by omega
       -- Block 23: c == 0x20 (false since c ≥ 0xa0) → Block 24
-      wp_erased_enter
-      wp_erased_pure
+      prog_enter
+      prog_pure_n 512
       dsimp only [wpOps]
-      apply ProofLib.Arm64.V4.wpTerm_condBr_erased
+      apply arm64_wpTerm_condBr_erased
       have hNe20 : (a1.truncate 32 == 32#32) = false := by
         rw [ha1]; simp only [beq_eq_false_iff_ne]
         intro h; have := congrArg BitVec.toNat h; simp at this; omega
@@ -1485,10 +1500,10 @@ private theorem escapeDebug_blk14_ok {onExit : ProcessOutcome → Prop} {pl : Li
           wpBlockTerm _ _ _ _ _ _ _ _ _ 24 [.int .w64 outPtr, .int .w64 a1, .int .w64 a2]
       simp only [hNe20, Bool.false_eq_true, ↓reduceIte]
       -- Block 24: (c - 0x100000) < 0xfffe → blk16 else blk25
-      wp_erased_enter
-      wp_erased_pure
+      prog_enter
+      prog_pure_n 512
       dsimp only [wpOps]
-      apply ProofLib.Arm64.V4.wpTerm_condBr_erased
+      apply arm64_wpTerm_condBr_erased
       have hPuaIff : (c - 0x100000#32).ult 0xfffe#32 = true ↔ (0x100000 ≤ c.toNat ∧ c.toNat < 0x10fffe) := by
         simpa using bv32_sub_ult_iff (c := c) (lo := 0x100000#32) (len := 0xfffe#32) (by decide)
       by_cases hPua : 0x100000 ≤ c.toNat ∧ c.toNat < 0x10fffe
@@ -1542,10 +1557,10 @@ private theorem escapeDebug_blk14_ok {onExit : ProcessOutcome → Prop} {pl : Li
             cases cfLookupModel c.toNat <;>
             simp [charIsAssignedModel, charIsAssignedPure]
         -- Block 25: c ≥ 0x85 → Block 28
-        wp_erased_enter
-        wp_erased_pure
+        prog_enter
+        prog_pure_n 512
         dsimp only [wpOps]
-        apply ProofLib.Arm64.V4.wpTerm_condBr_erased
+        apply arm64_wpTerm_condBr_erased
         have hUge85 : (133#32).ule (a1.truncate 32) = true := by
           rw [ha1]; simp only [BitVec.ule, decide_eq_true_eq, BitVec.toNat_ofNat]; omega
         change (ptsTo outPtr .full raw ∗ _) ⊢
@@ -1554,21 +1569,20 @@ private theorem escapeDebug_blk14_ok {onExit : ProcessOutcome → Prop} {pl : Li
           else _
         simp only [hUge85, ↓reduceIte]
         -- Block 28: call white_space::lookup (sym 4)
-        wp_erased_enter
-        wp_erased_pure
+        prog_enter
+        prog_pure_n 512
         refine call_bool_callee (res := rustWhiteSpaceNonAscii c.toNat)
           ⟨rfl, Or.inr (Or.inl ⟨rfl, rfl⟩)⟩ ⟨c.zeroExtend 64, by rw [← ha1]; rfl, hZc⟩ hc ?_
-        wp_erased_pure
+        prog_pure_n 512
         dsimp only [wpOps]
-        apply ProofLib.Arm64.V4.wpTerm_condBr_erased
+        apply arm64_wpTerm_condBr_erased
         cases hWs : rustWhiteSpaceNonAscii c.toNat
         · simp only [hWs, Bool.false_eq_true, ↓reduceIte] at hAfter85 ⊢
           change (ptsTo outPtr .full raw ∗ _) ⊢
             wpBlockTerm _ _ _ _ _ _ _ _ _ 29
-              [.int .w64 (0#64 ||| (0#64 ||| outPtr)), .int .w64 (0#64 ||| (0#64 ||| a1)),
-               .int .w64 (0#64 ||| outPtr), .int .w64 (0#64 ||| a1),
+              [.int .w64 outPtr, .int .w64 a1,
+               .int .w64 outPtr, .int .w64 a1,
                .int .w64 ((a2.truncate 32).zeroExtend 64)]
-          simp only [BitVec.zero_or]
           -- Helper for Block 33 (c ≤ 0xac → blk26 else blk34)
           have hBlk33 :
               (escapeDebugIsPrintable (escapeSingleFlag flags) (escapeDoubleFlag flags)
@@ -1583,10 +1597,10 @@ private theorem escapeDebug_blk14_ok {onExit : ProcessOutcome → Prop} {pl : Li
                   (escapeDebugPost outPtr c flags ab) (escapeDebugPost outPtr c flags ab)
                   (fun out _ => onExit out) 33 [.int .w64 outPtr, .int .w64 a1, .int .w64 outPtr, .int .w64 a1] := by
             intro hP33
-            wp_erased_enter
-            wp_erased_pure
+            prog_enter
+            prog_pure_n 512
             dsimp only [wpOps]
-            apply ProofLib.Arm64.V4.wpTerm_condBr_erased
+            apply arm64_wpTerm_condBr_erased
             by_cases hLeAc : c.toNat ≤ 0xac
             · have hC33 : (a1.truncate 32).ule 172#32 = true := by
                 rw [ha1]; simp only [BitVec.ule, decide_eq_true_eq, BitVec.toNat_ofNat]; omega
@@ -1606,10 +1620,10 @@ private theorem escapeDebug_blk14_ok {onExit : ProcessOutcome → Prop} {pl : Li
               simp only [hLeAc, ↓reduceIte] at hP33
               exact escapeDebug_blk34_ok ha1 hc hOutNw hCst80Nw hLen hNotAscii2 hP33
           -- Block 29: c < 0x300 → blk33 else blk30
-          wp_erased_enter
-          wp_erased_pure
+          prog_enter
+          prog_pure_n 512
           dsimp only [wpOps]
-          apply ProofLib.Arm64.V4.wpTerm_condBr_erased
+          apply arm64_wpTerm_condBr_erased
           by_cases hLt300 : c.toNat < 0x300
           · have hC29 : (a1.truncate 32).ult 768#32 = true := by
               rw [ha1]; simp only [BitVec.ult, decide_eq_true_eq, BitVec.toNat_ofNat]; omega
@@ -1632,10 +1646,10 @@ private theorem escapeDebug_blk14_ok {onExit : ProcessOutcome → Prop} {pl : Li
             have hGt2ff : 0x2ff < c.toNat := by omega
             simp only [hGt2ff, ↓reduceIte] at hAfter85
             -- Block 30: (w21 &&& 1) == 0 → blk33 else blk31
-            wp_erased_enter
-            wp_erased_pure
+            prog_enter
+            prog_pure_n 512
             dsimp only [wpOps]
-            apply ProofLib.Arm64.V4.wpTerm_condBr_erased
+            apply arm64_wpTerm_condBr_erased
             have hFlagEq : ((a2.truncate 32).zeroExtend 64 &&& 1#64 == 0#64) = !(escapeGraphemeFlag flags) := by
               rw [ha2]; unfold escapeGraphemeFlag; bv_solve
             cases hGrFlag : escapeGraphemeFlag flags
@@ -1652,31 +1666,28 @@ private theorem escapeDebug_blk14_ok {onExit : ProcessOutcome → Prop} {pl : Li
                   wpBlockTerm _ _ _ _ _ _ _ _ _ 31 [.int .w64 a1, .int .w64 outPtr, .int .w64 a1]
               simp only [hFlagEq, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
               -- Block 31: call grapheme_extend::lookup_slow (sym 5)
-              wp_erased_enter
-              wp_erased_pure
+              prog_enter
+              prog_pure_n 512
               refine call_bool_callee (res := graphemeLookupModel c.toNat)
                 ⟨rfl, Or.inr (Or.inr (Or.inl ⟨rfl, rfl⟩))⟩ ⟨c.zeroExtend 64, by rw [← ha1]; rfl, hZc⟩ hc ?_
-              wp_erased_pure
+              prog_pure_n 512
               dsimp only [wpOps]
-              apply ProofLib.Arm64.V4.wpTerm_condBr_erased
+              apply arm64_wpTerm_condBr_erased
               cases hGr : graphemeLookupModel c.toNat
               · simp only [hGr, Bool.false_eq_true, ↓reduceIte] at hAfter85 ⊢
                 change (ptsTo outPtr .full raw ∗ _) ⊢
-                  wpBlockTerm _ _ _ _ _ _ _ _ _ 32 [.int .w64 (0#64 ||| a1), .int .w64 outPtr, .int .w64 a1]
-                rw [BitVec.zero_or]
-                wp_erased_enter
+                  wpBlockTerm _ _ _ _ _ _ _ _ _ 32 [.int .w64 a1, .int .w64 outPtr, .int .w64 a1]
+                prog_enter
                 dsimp only [wpOps]
-                apply ProofLib.Arm64.V4.wpTerm_br_erased
+                apply arm64_wpTerm_br_erased
                 exact escapeDebug_blk34_ok ha1 hc hOutNw hCst80Nw hLen hNotAscii2 (by rw [hGrFlag]; exact hAfter85)
               · simp only [hGr, ↓reduceIte] at hAfter85 ⊢
                 change (ptsTo outPtr .full raw ∗ _) ⊢
-                  wpBlockTerm _ _ _ _ _ _ _ _ _ 16 [.int .w64 (0#64 ||| outPtr), .int .w64 (0#64 ||| a1)]
-                rw [BitVec.zero_or, BitVec.zero_or]
+                  wpBlockTerm _ _ _ _ _ _ _ _ _ 16 [.int .w64 outPtr, .int .w64 a1]
                 exact escapeDebug_blk16_ok ha1 hc hOutNw hCst80Nw hLen (by rw [hGrFlag]; exact hAfter85) hNotAscii2
         · simp only [hWs, ↓reduceIte] at hAfter85 ⊢
           change (ptsTo outPtr .full raw ∗ _) ⊢
-            wpBlockTerm _ _ _ _ _ _ _ _ _ 16 [.int .w64 (0#64 ||| (0#64 ||| outPtr)), .int .w64 (0#64 ||| (0#64 ||| a1))]
-          simp only [BitVec.zero_or]
+            wpBlockTerm _ _ _ _ _ _ _ _ _ 16 [.int .w64 outPtr, .int .w64 a1]
           exact escapeDebug_blk16_ok ha1 hc hOutNw hCst80Nw hLen hAfter85 hNotAscii2
     · -- SIMD hit → Block 16
       change (ptsTo outPtr .full raw ∗ _) ⊢
@@ -1753,10 +1764,10 @@ private theorem escapeDebug_blk0_ok {onExit : ProcessOutcome → Prop} {pl : Lin
     rw [splice_out14_tail16 _ hL2]
     exact finish_escapeDebugPost (escapeDebugRaw14_of_ascii2 hLen hEsc hStart hBytes)
   -- Block 0: c <=s 12 → blk6 else blk1
-  wp_erased_enter
-  wp_erased_pure
+  prog_enter
+  prog_pure_n 512
   dsimp only [wpOps]
-  apply ProofLib.Arm64.V4.wpTerm_condBr_erased
+  apply arm64_wpTerm_condBr_erased
   by_cases hLe12 : c.toNat ≤ 12
   · have hC0 : (a1.truncate 32).sle 12#32 = true := by
       rw [ha1]; exact (bv32_sle_iff_of_le_max hc 12 (by decide)).mpr hLe12
@@ -1766,10 +1777,10 @@ private theorem escapeDebug_blk0_ok {onExit : ProcessOutcome → Prop} {pl : Lin
       else _
     simp only [hC0, ↓reduceIte]
     -- Block 6: c == 0 → blk13 (\0) else blk7
-    wp_erased_enter
-    wp_erased_pure
+    prog_enter
+    prog_pure_n 512
     dsimp only [wpOps]
-    apply ProofLib.Arm64.V4.wpTerm_condBr_erased
+    apply arm64_wpTerm_condBr_erased
     by_cases hEq0 : c.toNat = 0
     · have hC6 : (a1.truncate 32 == 0#32) = true := by
         rw [ha1]; simp only [beq_iff_eq]; apply BitVec.eq_of_toNat_eq; simp [hEq0]
@@ -1778,7 +1789,7 @@ private theorem escapeDebug_blk0_ok {onExit : ProcessOutcome → Prop} {pl : Lin
           wpBlockTerm _ _ _ _ _ _ _ _ _ 13 [.int .w64 outPtr]
         else _
       simp only [hC6, ↓reduceIte]
-      wp_erased_enter; wp_erased_pure
+      prog_enter; prog_pure_n 512
       refine store_single_off (off := 0) (n := 2) (v := [0x5c#8, 0x30#8]) rfl (by omega)
         (by simp [BitVec.add_zero]) (by omega) (by simp [Val.encodeLE, Val.asInt, Arm64.leBytes16]) ?_
       have hL1 : (spliceBytes raw 0 2 [0x5c#8, 0x30#8]).length = 14 :=
@@ -1787,10 +1798,10 @@ private theorem escapeDebug_blk0_ok {onExit : ProcessOutcome → Prop} {pl : Lin
         (by omega) (by simp [Val.encodeLE]) ?_
       have hL2 : (spliceBytes (spliceBytes raw 0 2 [0x5c#8, 0x30#8]) 2 8 (Arm64.leBytes64 0#64)).length = 14 :=
         (spliceBytes_length _ 2 8 _ (by omega) (by simp [Arm64.leBytes64])).trans hL1
-      wp_erased_pure
+      prog_pure_n 512
       refine store_single_off (off := 12) (n := 2) (v := [0#8, 2#8]) rfl (by omega) rfl
         (by omega) (by simp [Val.encodeLE, Val.asInt, Arm64.leBytes16]) ?_
-      dsimp only [wpOps]; apply ProofLib.Arm64.V4.wpTerm_ret_erased
+      dsimp only [wpOps]; apply arm64_wpTerm_ret_erased
       exact hAscii2Finish (by simp [escapeDebugIsPrintable, escapeDebugIsPrintablePure, hEq0])
         (by simp [escapeDebugStartPos, hEq0]) (by simp [escapeDebugAsciiBytes, hEq0])
     · have hC6 : (a1.truncate 32 == 0#32) = false := by
@@ -1801,8 +1812,8 @@ private theorem escapeDebug_blk0_ok {onExit : ProcessOutcome → Prop} {pl : Lin
           wpBlockTerm _ _ _ _ _ _ _ _ _ 7 [.int .w64 outPtr, .int .w64 a1, .int .w64 a2]
       simp only [hC6, Bool.false_eq_true, ↓reduceIte]
       -- Block 7: c == 9 → blk21 (\t) else blk8
-      wp_erased_enter; wp_erased_pure; dsimp only [wpOps]
-      apply ProofLib.Arm64.V4.wpTerm_condBr_erased
+      prog_enter; prog_pure_n 512; dsimp only [wpOps]
+      apply arm64_wpTerm_condBr_erased
       by_cases hEq9 : c.toNat = 9
       · have hC7 : (a1.truncate 32 == 9#32) = true := by
           rw [ha1]; simp only [beq_iff_eq]; apply BitVec.eq_of_toNat_eq; simp [hEq9]
@@ -1811,7 +1822,7 @@ private theorem escapeDebug_blk0_ok {onExit : ProcessOutcome → Prop} {pl : Lin
             wpBlockTerm _ _ _ _ _ _ _ _ _ 21 [.int .w64 outPtr]
           else _
         simp only [hC7, ↓reduceIte]
-        wp_erased_enter; wp_erased_pure
+        prog_enter; prog_pure_n 512
         refine store_single_off (off := 0) (n := 2) (v := [0x5c#8, 0x74#8]) rfl (by omega)
           (by simp [BitVec.add_zero]) (by omega) (by simp [Val.encodeLE, Val.asInt, Arm64.leBytes16]) ?_
         have hL1 : (spliceBytes raw 0 2 [0x5c#8, 0x74#8]).length = 14 :=
@@ -1820,10 +1831,10 @@ private theorem escapeDebug_blk0_ok {onExit : ProcessOutcome → Prop} {pl : Lin
           (by omega) (by simp [Val.encodeLE]) ?_
         have hL2 : (spliceBytes (spliceBytes raw 0 2 [0x5c#8, 0x74#8]) 2 8 (Arm64.leBytes64 0#64)).length = 14 :=
           (spliceBytes_length _ 2 8 _ (by omega) (by simp [Arm64.leBytes64])).trans hL1
-        wp_erased_pure
+        prog_pure_n 512
         refine store_single_off (off := 12) (n := 2) (v := [0#8, 2#8]) rfl (by omega) rfl
           (by omega) (by simp [Val.encodeLE, Val.asInt, Arm64.leBytes16]) ?_
-        dsimp only [wpOps]; apply ProofLib.Arm64.V4.wpTerm_ret_erased
+        dsimp only [wpOps]; apply arm64_wpTerm_ret_erased
         exact hAscii2Finish (by simp [escapeDebugIsPrintable, escapeDebugIsPrintablePure, hEq9])
           (by simp [escapeDebugStartPos, hEq9]) (by simp [escapeDebugAsciiBytes, hEq9])
       · have hC7 : (a1.truncate 32 == 9#32) = false := by
@@ -1834,8 +1845,8 @@ private theorem escapeDebug_blk0_ok {onExit : ProcessOutcome → Prop} {pl : Lin
             wpBlockTerm _ _ _ _ _ _ _ _ _ 8 [.int .w64 outPtr, .int .w64 a1, .int .w64 a2]
         simp only [hC7, Bool.false_eq_true, ↓reduceIte]
         -- Block 8: c != 10 → blk14 else blk9 (\n)
-        wp_erased_enter; wp_erased_pure; dsimp only [wpOps]
-        apply ProofLib.Arm64.V4.wpTerm_condBr_erased
+        prog_enter; prog_pure_n 512; dsimp only [wpOps]
+        apply arm64_wpTerm_condBr_erased
         by_cases hEq10 : c.toNat = 10
         · have hC8 : (a1.truncate 32 != 10#32) = false := by
             rw [ha1]; simp only [bne_eq_false_iff_eq]; apply BitVec.eq_of_toNat_eq; simp [hEq10]
@@ -1843,7 +1854,7 @@ private theorem escapeDebug_blk0_ok {onExit : ProcessOutcome → Prop} {pl : Lin
             if (a1.truncate 32 != 10#32) = true then _ else
               wpBlockTerm _ _ _ _ _ _ _ _ _ 9 [.int .w64 outPtr]
           simp only [hC8, Bool.false_eq_true, ↓reduceIte]
-          wp_erased_enter; wp_erased_pure
+          prog_enter; prog_pure_n 512
           refine store_single_off (off := 0) (n := 2) (v := [0x5c#8, 0x6e#8]) rfl (by omega)
             (by simp [BitVec.add_zero]) (by omega) (by simp [Val.encodeLE, Val.asInt, Arm64.leBytes16]) ?_
           have hL1 : (spliceBytes raw 0 2 [0x5c#8, 0x6e#8]).length = 14 :=
@@ -1852,10 +1863,10 @@ private theorem escapeDebug_blk0_ok {onExit : ProcessOutcome → Prop} {pl : Lin
             (by omega) (by simp [Val.encodeLE]) ?_
           have hL2 : (spliceBytes (spliceBytes raw 0 2 [0x5c#8, 0x6e#8]) 2 8 (Arm64.leBytes64 0#64)).length = 14 :=
             (spliceBytes_length _ 2 8 _ (by omega) (by simp [Arm64.leBytes64])).trans hL1
-          wp_erased_pure
+          prog_pure_n 512
           refine store_single_off (off := 12) (n := 2) (v := [0#8, 2#8]) rfl (by omega) rfl
             (by omega) (by simp [Val.encodeLE, Val.asInt, Arm64.leBytes16]) ?_
-          dsimp only [wpOps]; apply ProofLib.Arm64.V4.wpTerm_ret_erased
+          dsimp only [wpOps]; apply arm64_wpTerm_ret_erased
           exact hAscii2Finish (by simp [escapeDebugIsPrintable, escapeDebugIsPrintablePure, hEq10])
             (by simp [escapeDebugStartPos, hEq10]) (by simp [escapeDebugAsciiBytes, hEq10])
         · have hC8 : (a1.truncate 32 != 10#32) = true := by
@@ -1877,8 +1888,8 @@ private theorem escapeDebug_blk0_ok {onExit : ProcessOutcome → Prop} {pl : Lin
       if (a1.truncate 32).sle 12#32 = true then _ else
         wpBlockTerm _ _ _ _ _ _ _ _ _ 1 [.int .w64 outPtr, .int .w64 a1, .int .w64 a2]
     simp only [hC0, Bool.false_eq_true, ↓reduceIte]
-    wp_erased_enter; wp_erased_pure; dsimp only [wpOps]
-    apply ProofLib.Arm64.V4.wpTerm_condBr_erased
+    prog_enter; prog_pure_n 512; dsimp only [wpOps]
+    apply arm64_wpTerm_condBr_erased
     by_cases hGt38 : 38 < c.toNat
     · have hC1 : (38#32).slt (a1.truncate 32) = true := by
         rw [ha1]; exact (bv32_slt_iff_of_le_max hc 38 (by decide)).mpr hGt38
@@ -1888,8 +1899,8 @@ private theorem escapeDebug_blk0_ok {onExit : ProcessOutcome → Prop} {pl : Lin
         else _
       simp only [hC1, ↓reduceIte]
       -- Block 10: c == 39 ('\'') → blk19 else blk11
-      wp_erased_enter; wp_erased_pure; dsimp only [wpOps]
-      apply ProofLib.Arm64.V4.wpTerm_condBr_erased
+      prog_enter; prog_pure_n 512; dsimp only [wpOps]
+      apply arm64_wpTerm_condBr_erased
       by_cases hEq39 : c.toNat = 39
       · have hC10 : (a1.truncate 32 == 39#32) = true := by
           rw [ha1]; simp only [beq_iff_eq]; apply BitVec.eq_of_toNat_eq; simp [hEq39]
@@ -1899,8 +1910,8 @@ private theorem escapeDebug_blk0_ok {onExit : ProcessOutcome → Prop} {pl : Lin
           else _
         simp only [hC10, ↓reduceIte]
         -- Block 19: tbnz w2, #8 → blk22 (\') else blk20 (printable)
-        wp_erased_enter; wp_erased_pure; dsimp only [wpOps]
-        apply ProofLib.Arm64.V4.wpTerm_condBr_erased
+        prog_enter; prog_pure_n 512; dsimp only [wpOps]
+        apply arm64_wpTerm_condBr_erased
         have hSglEq : (a2 &&& 256#64 != 0#64) = escapeSingleFlag flags := by
           unfold escapeSingleFlag; rw [← ha2]; bv_solve
         cases hSgl : escapeSingleFlag flags
@@ -1915,7 +1926,7 @@ private theorem escapeDebug_blk0_ok {onExit : ProcessOutcome → Prop} {pl : Lin
               wpBlockTerm _ _ _ _ _ _ _ _ _ 22 [.int .w64 outPtr]
             else _
           rw [hSglEq, hSgl]; simp only [↓reduceIte]
-          wp_erased_enter; wp_erased_pure
+          prog_enter; prog_pure_n 512
           refine store_single_off (off := 0) (n := 2) (v := [0x5c#8, 0x27#8]) rfl (by omega)
             (by simp [BitVec.add_zero]) (by omega) (by simp [Val.encodeLE, Val.asInt, Arm64.leBytes16]) ?_
           have hL1 : (spliceBytes raw 0 2 [0x5c#8, 0x27#8]).length = 14 :=
@@ -1924,10 +1935,10 @@ private theorem escapeDebug_blk0_ok {onExit : ProcessOutcome → Prop} {pl : Lin
             (by omega) (by simp [Val.encodeLE]) ?_
           have hL2 : (spliceBytes (spliceBytes raw 0 2 [0x5c#8, 0x27#8]) 2 8 (Arm64.leBytes64 0#64)).length = 14 :=
             (spliceBytes_length _ 2 8 _ (by omega) (by simp [Arm64.leBytes64])).trans hL1
-          wp_erased_pure
+          prog_pure_n 512
           refine store_single_off (off := 12) (n := 2) (v := [0#8, 2#8]) rfl (by omega) rfl
             (by omega) (by simp [Val.encodeLE, Val.asInt, Arm64.leBytes16]) ?_
-          dsimp only [wpOps]; apply ProofLib.Arm64.V4.wpTerm_ret_erased
+          dsimp only [wpOps]; apply arm64_wpTerm_ret_erased
           exact hAscii2Finish (by simp [escapeDebugIsPrintable, escapeDebugIsPrintablePure, hEq39, hSgl])
             (by simp [escapeDebugStartPos, hEq39]) (by simp [escapeDebugAsciiBytes, hEq39])
       · have hC10 : (a1.truncate 32 == 39#32) = false := by
@@ -1938,8 +1949,8 @@ private theorem escapeDebug_blk0_ok {onExit : ProcessOutcome → Prop} {pl : Lin
             wpBlockTerm _ _ _ _ _ _ _ _ _ 11 [.int .w64 outPtr, .int .w64 a1, .int .w64 a2]
         simp only [hC10, Bool.false_eq_true, ↓reduceIte]
         -- Block 11: c != 92 ('\\') → blk14 else blk12 (\\)
-        wp_erased_enter; wp_erased_pure; dsimp only [wpOps]
-        apply ProofLib.Arm64.V4.wpTerm_condBr_erased
+        prog_enter; prog_pure_n 512; dsimp only [wpOps]
+        apply arm64_wpTerm_condBr_erased
         by_cases hEq92 : c.toNat = 92
         · have hC11 : (a1.truncate 32 != 92#32) = false := by
             rw [ha1]; simp only [bne_eq_false_iff_eq]; apply BitVec.eq_of_toNat_eq; simp [hEq92]
@@ -1947,7 +1958,7 @@ private theorem escapeDebug_blk0_ok {onExit : ProcessOutcome → Prop} {pl : Lin
             if (a1.truncate 32 != 92#32) = true then _ else
               wpBlockTerm _ _ _ _ _ _ _ _ _ 12 [.int .w64 outPtr]
           simp only [hC11, Bool.false_eq_true, ↓reduceIte]
-          wp_erased_enter; wp_erased_pure
+          prog_enter; prog_pure_n 512
           refine store_single_off (off := 0) (n := 2) (v := [0x5c#8, 0x5c#8]) rfl (by omega)
             (by simp [BitVec.add_zero]) (by omega) (by simp [Val.encodeLE, Val.asInt, Arm64.leBytes16]) ?_
           have hL1 : (spliceBytes raw 0 2 [0x5c#8, 0x5c#8]).length = 14 :=
@@ -1956,10 +1967,10 @@ private theorem escapeDebug_blk0_ok {onExit : ProcessOutcome → Prop} {pl : Lin
             (by omega) (by simp [Val.encodeLE]) ?_
           have hL2 : (spliceBytes (spliceBytes raw 0 2 [0x5c#8, 0x5c#8]) 2 8 (Arm64.leBytes64 0#64)).length = 14 :=
             (spliceBytes_length _ 2 8 _ (by omega) (by simp [Arm64.leBytes64])).trans hL1
-          wp_erased_pure
+          prog_pure_n 512
           refine store_single_off (off := 12) (n := 2) (v := [0#8, 2#8]) rfl (by omega) rfl
             (by omega) (by simp [Val.encodeLE, Val.asInt, Arm64.leBytes16]) ?_
-          dsimp only [wpOps]; apply ProofLib.Arm64.V4.wpTerm_ret_erased
+          dsimp only [wpOps]; apply arm64_wpTerm_ret_erased
           exact hAscii2Finish (by simp [escapeDebugIsPrintable, escapeDebugIsPrintablePure, hEq92])
             (by simp [escapeDebugStartPos, hEq92]) (by simp [escapeDebugAsciiBytes, hEq92])
         · have hC11 : (a1.truncate 32 != 92#32) = true := by
@@ -1981,8 +1992,8 @@ private theorem escapeDebug_blk0_ok {onExit : ProcessOutcome → Prop} {pl : Lin
         if (38#32).slt (a1.truncate 32) = true then _ else
           wpBlockTerm _ _ _ _ _ _ _ _ _ 2 [.int .w64 outPtr, .int .w64 a1, .int .w64 a2]
       simp only [hC1, Bool.false_eq_true, ↓reduceIte]
-      wp_erased_enter; wp_erased_pure; dsimp only [wpOps]
-      apply ProofLib.Arm64.V4.wpTerm_condBr_erased
+      prog_enter; prog_pure_n 512; dsimp only [wpOps]
+      apply arm64_wpTerm_condBr_erased
       by_cases hEq13 : c.toNat = 13
       · have hC2 : (a1.truncate 32 == 13#32) = true := by
           rw [ha1]; simp only [beq_iff_eq]; apply BitVec.eq_of_toNat_eq; simp [hEq13]
@@ -1991,7 +2002,7 @@ private theorem escapeDebug_blk0_ok {onExit : ProcessOutcome → Prop} {pl : Lin
             wpBlockTerm _ _ _ _ _ _ _ _ _ 18 [.int .w64 outPtr]
           else _
         simp only [hC2, ↓reduceIte]
-        wp_erased_enter; wp_erased_pure
+        prog_enter; prog_pure_n 512
         refine store_single_off (off := 0) (n := 2) (v := [0x5c#8, 0x72#8]) rfl (by omega)
           (by simp [BitVec.add_zero]) (by omega) (by simp [Val.encodeLE, Val.asInt, Arm64.leBytes16]) ?_
         have hL1 : (spliceBytes raw 0 2 [0x5c#8, 0x72#8]).length = 14 :=
@@ -2000,10 +2011,10 @@ private theorem escapeDebug_blk0_ok {onExit : ProcessOutcome → Prop} {pl : Lin
           (by omega) (by simp [Val.encodeLE]) ?_
         have hL2 : (spliceBytes (spliceBytes raw 0 2 [0x5c#8, 0x72#8]) 2 8 (Arm64.leBytes64 0#64)).length = 14 :=
           (spliceBytes_length _ 2 8 _ (by omega) (by simp [Arm64.leBytes64])).trans hL1
-        wp_erased_pure
+        prog_pure_n 512
         refine store_single_off (off := 12) (n := 2) (v := [0#8, 2#8]) rfl (by omega) rfl
           (by omega) (by simp [Val.encodeLE, Val.asInt, Arm64.leBytes16]) ?_
-        dsimp only [wpOps]; apply ProofLib.Arm64.V4.wpTerm_ret_erased
+        dsimp only [wpOps]; apply arm64_wpTerm_ret_erased
         exact hAscii2Finish (by simp [escapeDebugIsPrintable, escapeDebugIsPrintablePure, hEq13])
           (by simp [escapeDebugStartPos, hEq13]) (by simp [escapeDebugAsciiBytes, hEq13])
       · have hC2 : (a1.truncate 32 == 13#32) = false := by
@@ -2014,8 +2025,8 @@ private theorem escapeDebug_blk0_ok {onExit : ProcessOutcome → Prop} {pl : Lin
             wpBlockTerm _ _ _ _ _ _ _ _ _ 3 [.int .w64 outPtr, .int .w64 a1, .int .w64 a2]
         simp only [hC2, Bool.false_eq_true, ↓reduceIte]
         -- Block 3: c != 34 ('"') → blk14 else blk4
-        wp_erased_enter; wp_erased_pure; dsimp only [wpOps]
-        apply ProofLib.Arm64.V4.wpTerm_condBr_erased
+        prog_enter; prog_pure_n 512; dsimp only [wpOps]
+        apply arm64_wpTerm_condBr_erased
         by_cases hEq34 : c.toNat = 34
         · have hC3 : (a1.truncate 32 != 34#32) = false := by
             rw [ha1]; simp only [bne_eq_false_iff_eq]; apply BitVec.eq_of_toNat_eq; simp [hEq34]
@@ -2024,8 +2035,8 @@ private theorem escapeDebug_blk0_ok {onExit : ProcessOutcome → Prop} {pl : Lin
               wpBlockTerm _ _ _ _ _ _ _ _ _ 4 [.int .w64 outPtr, .int .w64 a1, .int .w64 a2]
           simp only [hC3, Bool.false_eq_true, ↓reduceIte]
           -- Block 4: (w2 &&& 0xffffff) < 0x10000 → blk20 (printable) else blk5 (\")
-          wp_erased_enter; wp_erased_pure; dsimp only [wpOps]
-          apply ProofLib.Arm64.V4.wpTerm_condBr_erased
+          prog_enter; prog_pure_n 512; dsimp only [wpOps]
+          apply arm64_wpTerm_condBr_erased
           have hDblEq : ((a2.truncate 32 &&& 0xffffff#32).ult 0x10000#32) = !(escapeDoubleFlag flags) := by
             rw [ha2, ← escapeDoubleFlag_eq_not_ult, Bool.not_not]
           cases hDbl : escapeDoubleFlag flags
@@ -2040,7 +2051,7 @@ private theorem escapeDebug_blk0_ok {onExit : ProcessOutcome → Prop} {pl : Lin
               if (a2.truncate 32 &&& 16777215#32).ult 65536#32 = true then _ else
                 wpBlockTerm _ _ _ _ _ _ _ _ _ 5 [.int .w64 outPtr]
             rw [hDblEq, hDbl]; simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-            wp_erased_enter; wp_erased_pure
+            prog_enter; prog_pure_n 512
             refine store_single_off (off := 0) (n := 2) (v := [0x5c#8, 0x22#8]) rfl (by omega)
               (by simp [BitVec.add_zero]) (by omega) (by simp [Val.encodeLE, Val.asInt, Arm64.leBytes16]) ?_
             have hL1 : (spliceBytes raw 0 2 [0x5c#8, 0x22#8]).length = 14 :=
@@ -2049,10 +2060,10 @@ private theorem escapeDebug_blk0_ok {onExit : ProcessOutcome → Prop} {pl : Lin
               (by omega) (by simp [Val.encodeLE]) ?_
             have hL2 : (spliceBytes (spliceBytes raw 0 2 [0x5c#8, 0x22#8]) 2 8 (Arm64.leBytes64 0#64)).length = 14 :=
               (spliceBytes_length _ 2 8 _ (by omega) (by simp [Arm64.leBytes64])).trans hL1
-            wp_erased_pure
+            prog_pure_n 512
             refine store_single_off (off := 12) (n := 2) (v := [0#8, 2#8]) rfl (by omega) rfl
               (by omega) (by simp [Val.encodeLE, Val.asInt, Arm64.leBytes16]) ?_
-            dsimp only [wpOps]; apply ProofLib.Arm64.V4.wpTerm_ret_erased
+            dsimp only [wpOps]; apply arm64_wpTerm_ret_erased
             exact hAscii2Finish (by simp [escapeDebugIsPrintable, escapeDebugIsPrintablePure, hEq34, hDbl])
               (by simp [escapeDebugStartPos, hEq34]) (by simp [escapeDebugAsciiBytes, hEq34])
         · have hC3 : (a1.truncate 32 != 34#32) = true := by
@@ -2335,7 +2346,7 @@ private theorem charEscapeDebugExt_init14_ok {onExit : ProcessOutcome → Prop} 
                      ptsTo (pl.atomAddr cst16_off10AtomId) .discarded escapeDebugCst16Off10Bytes ∗
                      ptsTo (pl.atomAddr cst16_off80AtomId) .discarded hexLowerLut ∗
                      ptsTo outPtr .full raw0 ∗ allocaRes charEscapeDebugExt_l2.allocas ab ∗ emp))) ?_
-                  refine Entails.trans (sepConj_mono (shallow_ptsTo_noWrap _ _ _) (Entails.refl _)) ?_
+                  refine Entails.trans (sepConj_mono (ptsTo_noWrap_v5 _ _ _) (Entails.refl _)) ?_
                   refine Entails.trans (Entails.of_eq (sepConj_assoc _ _ _)) ?_
                   refine pure_sepConj_elim_left fun hCst0Nw => ?_
                   refine Entails.trans (Entails.of_eq (by sep_perm :
@@ -2347,7 +2358,7 @@ private theorem charEscapeDebugExt_init14_ok {onExit : ProcessOutcome → Prop} 
                      ptsTo (pl.atomAddr cst16_off80AtomId) .discarded hexLowerLut ∗
                      ptsTo (pl.atomAddr cst16_off0AtomId) .discarded escapeDebugCst16Off0Bytes ∗
                      ptsTo outPtr .full raw0 ∗ allocaRes charEscapeDebugExt_l2.allocas ab ∗ emp))) ?_
-                  refine Entails.trans (sepConj_mono (shallow_ptsTo_noWrap _ _ _) (Entails.refl _)) ?_
+                  refine Entails.trans (sepConj_mono (ptsTo_noWrap_v5 _ _ _) (Entails.refl _)) ?_
                   refine Entails.trans (Entails.of_eq (sepConj_assoc _ _ _)) ?_
                   refine pure_sepConj_elim_left fun hCst10Nw => ?_
                   refine Entails.trans (Entails.of_eq (by sep_perm :
@@ -2359,7 +2370,7 @@ private theorem charEscapeDebugExt_init14_ok {onExit : ProcessOutcome → Prop} 
                      ptsTo (pl.atomAddr cst16_off0AtomId) .discarded escapeDebugCst16Off0Bytes ∗
                      ptsTo (pl.atomAddr cst16_off10AtomId) .discarded escapeDebugCst16Off10Bytes ∗
                      ptsTo outPtr .full raw0 ∗ allocaRes charEscapeDebugExt_l2.allocas ab ∗ emp))) ?_
-                  refine Entails.trans (sepConj_mono (shallow_ptsTo_noWrap _ _ _) (Entails.refl _)) ?_
+                  refine Entails.trans (sepConj_mono (ptsTo_noWrap_v5 _ _ _) (Entails.refl _)) ?_
                   refine Entails.trans (Entails.of_eq (sepConj_assoc _ _ _)) ?_
                   refine pure_sepConj_elim_left fun hCst80Nw => ?_
                   refine Entails.trans (Entails.of_eq (by sep_perm :

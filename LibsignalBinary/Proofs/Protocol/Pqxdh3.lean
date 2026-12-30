@@ -38,6 +38,7 @@ import LibsignalBinary.Proofs.Protocol.CryptoHkdf1
 import LibsignalBinary.Proofs.Protocol.CryptoHkdfExpand
 import LibsignalBinary.Proofs.Protocol.DropGlue
 import LibsignalBinary.Proofs.Protocol.SessionClone0
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `P122` `<Pqxdh as Handshake>::accept` Complete ProofLib V5 Verification (`LibsignalBinary.Proofs.Protocol.Pqxdh3`)
@@ -56,6 +57,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Protocol.Pqxdh3
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (

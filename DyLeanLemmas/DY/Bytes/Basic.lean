@@ -11,6 +11,7 @@ module
 
 public import DY.Bytes.Basic
 public import DyLeanLemmas.DY.ALaCarte.Basic
+import DyLeanLemmas.DY.ALaCarte.Ordering
 import all DY.Bytes.Basic
 
 public section
@@ -89,5 +90,36 @@ theorem DY.BytesView.pack_eq_container_pack
     DY.BytesView.pack (SubF := SubF) x = DY.ALaCarte.Container.pack SubF x := by
   unfold _root_.DY.BytesView.pack
   rfl
+
+unseal DY.Bytes in
+theorem DY.Bytes.le_iff_compare_isLE [DY.BytesFunctor] (x y : DY.Bytes) :
+    x ≤ y ↔ (Ord.compare (x : DY.ALaCarte.ContainerFor DY.BytesF)
+      (y : DY.ALaCarte.ContainerFor DY.BytesF)).isLE = true := by
+  rfl
+
+unseal DY.Bytes in
+theorem DY.Bytes.le_pack_combine_empty
+    {n : Nat} {SubFs : Fin n → Type → Type} [∀ id, DY.SubBytesFunctor (SubFs id)]
+    (idx : Fin n)
+    [instHas : @DY.BytesFunctor.Has ⟨DY.BytesFunctor.combine SubFs⟩ (SubFs idx) _]
+    (hHas : instHas.toSubFunctorTC =
+      (inferInstance : DY.ALaCarte.SubFunctorTC (SubFs idx) (DY.ALaCarte.FunctorUnion SubFs)) := by rfl)
+    (x1 x2 : @DY.BytesView ⟨DY.BytesFunctor.combine SubFs⟩ (SubFs idx))
+    (hid : (DY.ALaCarte.Representable.toRepr (f := SubFs idx) x1).id =
+           (DY.ALaCarte.Representable.toRepr (f := SubFs idx) x2).id)
+    (has1 : (DY.ALaCarte.Representable.toRepr (f := SubFs idx) x1).as.toArray = #[])
+    (has2 : (DY.ALaCarte.Representable.toRepr (f := SubFs idx) x2).as.toArray = #[]) :
+    @LE.le (@DY.Bytes ⟨DY.BytesFunctor.combine SubFs⟩) _
+      (@DY.BytesView.pack ⟨DY.BytesFunctor.combine SubFs⟩ (SubFs idx) _ instHas x1)
+      (@DY.BytesView.pack ⟨DY.BytesFunctor.combine SubFs⟩ (SubFs idx) _ instHas x2) ↔
+      ((DY.ALaCarte.RepresentableOrd.ctorDataOrd (f := SubFs idx)
+        (DY.ALaCarte.Representable.toRepr (f := SubFs idx) x2).id).compare
+        (hid ▸ (DY.ALaCarte.Representable.toRepr (f := SubFs idx) x1).data)
+        (DY.ALaCarte.Representable.toRepr (f := SubFs idx) x2).data).isLE = true := by
+  rw [@DY.Bytes.le_iff_compare_isLE ⟨DY.BytesFunctor.combine SubFs⟩]
+  unfold _root_.DY.BytesView.pack
+  rw [hHas]
+  have hcmp := DY.ALaCarte.ContainerFor.compare_pack_union_empty (fs := SubFs) idx x1 x2 hid has1 has2
+  exact Eq.to_iff (congrArg (fun o => o.isLE = true) hcmp)
 
 end

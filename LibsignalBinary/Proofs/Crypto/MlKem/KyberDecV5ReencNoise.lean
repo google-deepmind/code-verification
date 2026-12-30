@@ -30,9 +30,11 @@ import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768InvNttPure
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase
 import LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5SimdBridges
 import LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5SimdBridgesWave4
+import LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5SymEngine
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.InvNtt
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.MlKemCorrectProofs
 import ProofLib.Arm64.Sep.Tactics
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # ProofLib V5 Phase 6 for `neon::kyber_decapsulate` (`b238..b287` -> `b288`)
@@ -66,6 +68,7 @@ set_option maxRecDepth 4096
 
 namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberDecV5ReencNoise
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64 (leBytes64 leBytes128)
 open Arm64.Process (ProcessOutcome)
 open AsmCore (word32OfBytesLE word64OfBytesLE word128OfBytesLE)
@@ -1525,8 +1528,369 @@ private theorem kyberDecAllocaMap_ok (envCtx : Arm64EnvCtx) (ab : AllocaId → B
   | zero => cases h; rfl
   | succ _ => simp [kyberDecAllocaMap] at h
 
+private def decBlkTree : ProofLib.Arm64.V4.IdxTree V4Block :=
+  MlKemV5SymEngine.idxTreeOfList mlkemV5KyberDec_l1.blocks
+
+private theorem decBlk_eq_tree (b : Nat) :
+    mlkemV5KyberDec_l1.blocks[b]? = decBlkTree.get? b := by
+  simp only [decBlkTree, MlKemV5SymEngine.get?_idxTreeOfList]
+
 private abbrev decBlk (i : Nat) : V4Block :=
-  (mlkemV5KyberDec_l1.blocks[i]?).getD ⟨[], [], .ret []⟩
+  (decBlkTree.get? i).getD ⟨[], [], .ret []⟩
+
+private structure NoiseChunk8 (α : Type) where
+  a0 : α
+  a1 : α
+  a2 : α
+  a3 : α
+  a4 : α
+  a5 : α
+  a6 : α
+  a7 : α
+
+private def NoiseChunk8.get {α : Type} (c : NoiseChunk8 α) (k : Nat) : α :=
+  match k with
+  | 0 => c.a0 | 1 => c.a1 | 2 => c.a2 | 3 => c.a3
+  | 4 => c.a4 | 5 => c.a5 | 6 => c.a6 | _ => c.a7
+
+private def noiseChunksToList {α : Type} : List (NoiseChunk8 α) → List α
+  | [] => []
+  | c :: rest => c.a0 :: c.a1 :: c.a2 :: c.a3 :: c.a4 :: c.a5 :: c.a6 :: c.a7 :: noiseChunksToList rest
+
+private def noiseChunksGetD {α : Type} (dflt : α) : List (NoiseChunk8 α) → Nat → Nat → α
+  | [], _, _ => dflt
+  | c :: _, 0, m => c.get m
+  | _ :: rest, q + 1, m => noiseChunksGetD dflt rest q m
+
+private theorem noiseChunksGetD_eq {α : Type} (dflt : α) :
+    ∀ (cs : List (NoiseChunk8 α)) (j : Nat),
+      noiseChunksGetD dflt cs (Nat.div j 8) (Nat.mod j 8) = (noiseChunksToList cs).getD j dflt
+  | [], j => by simp [noiseChunksGetD, noiseChunksToList]
+  | c :: rest, j => by
+      rcases j with _ | _ | _ | _ | _ | _ | _ | _ | k
+      · rfl
+      · rfl
+      · rfl
+      · rfl
+      · rfl
+      · rfl
+      · rfl
+      · rfl
+      · have hDiv : Nat.div (k + 8) 8 = Nat.div k 8 + 1 := by change (k + 8) / 8 = k / 8 + 1; omega
+        have hMod : Nat.mod (k + 8) 8 = Nat.mod k 8 := by change (k + 8) % 8 = k % 8; omega
+        rw [hDiv, hMod]
+        exact noiseChunksGetD_eq dflt rest k
+
+private inductive NoiseChunkEnv (α : Type) where
+  | c0 (r : List (NoiseChunk8 α))
+  | c1 (a0 : α) (r : List (NoiseChunk8 α))
+  | c2 (a0 a1 : α) (r : List (NoiseChunk8 α))
+  | c3 (a0 a1 a2 : α) (r : List (NoiseChunk8 α))
+  | c4 (a0 a1 a2 a3 : α) (r : List (NoiseChunk8 α))
+  | c5 (a0 a1 a2 a3 a4 : α) (r : List (NoiseChunk8 α))
+  | c6 (a0 a1 a2 a3 a4 a5 : α) (r : List (NoiseChunk8 α))
+  | c7 (a0 a1 a2 a3 a4 a5 a6 : α) (r : List (NoiseChunk8 α))
+
+private def NoiseChunkEnv.push {α : Type} (e : NoiseChunkEnv α) (v : α) : NoiseChunkEnv α :=
+  match e with
+  | .c0 r => .c1 v r
+  | .c1 a0 r => .c2 v a0 r
+  | .c2 a0 a1 r => .c3 v a0 a1 r
+  | .c3 a0 a1 a2 r => .c4 v a0 a1 a2 r
+  | .c4 a0 a1 a2 a3 r => .c5 v a0 a1 a2 a3 r
+  | .c5 a0 a1 a2 a3 a4 r => .c6 v a0 a1 a2 a3 a4 r
+  | .c6 a0 a1 a2 a3 a4 a5 r => .c7 v a0 a1 a2 a3 a4 a5 r
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => .c0 (⟨v, a0, a1, a2, a3, a4, a5, a6⟩ :: r)
+
+private def NoiseChunkEnv.pushList {α : Type} (e : NoiseChunkEnv α) : List α → NoiseChunkEnv α
+  | [] => e
+  | v :: vs => pushList (e.push v) vs
+
+private def NoiseChunkEnv.ofArgs {α : Type} (args : List α) : NoiseChunkEnv α :=
+  (NoiseChunkEnv.c0 []).pushList args
+
+private def NoiseChunkEnv.getD {α : Type} (e : NoiseChunkEnv α) (i : Nat) (dflt : α) : α :=
+  match e with
+  | .c0 r => noiseChunksGetD dflt r (Nat.div i 8) (Nat.mod i 8)
+  | .c1 a0 r => match i with | 0 => a0 | j + 1 => noiseChunksGetD dflt r (Nat.div j 8) (Nat.mod j 8)
+  | .c2 a0 a1 r => match i with | 0 => a0 | 1 => a1 | j + 2 => noiseChunksGetD dflt r (Nat.div j 8) (Nat.mod j 8)
+  | .c3 a0 a1 a2 r => match i with | 0 => a0 | 1 => a1 | 2 => a2 | j + 3 => noiseChunksGetD dflt r (Nat.div j 8) (Nat.mod j 8)
+  | .c4 a0 a1 a2 a3 r => match i with | 0 => a0 | 1 => a1 | 2 => a2 | 3 => a3 | j + 4 => noiseChunksGetD dflt r (Nat.div j 8) (Nat.mod j 8)
+  | .c5 a0 a1 a2 a3 a4 r => match i with | 0 => a0 | 1 => a1 | 2 => a2 | 3 => a3 | 4 => a4 | j + 5 => noiseChunksGetD dflt r (Nat.div j 8) (Nat.mod j 8)
+  | .c6 a0 a1 a2 a3 a4 a5 r => match i with | 0 => a0 | 1 => a1 | 2 => a2 | 3 => a3 | 4 => a4 | 5 => a5 | j + 6 => noiseChunksGetD dflt r (Nat.div j 8) (Nat.mod j 8)
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => match i with | 0 => a0 | 1 => a1 | 2 => a2 | 3 => a3 | 4 => a4 | 5 => a5 | 6 => a6 | j + 7 => noiseChunksGetD dflt r (Nat.div j 8) (Nat.mod j 8)
+
+private def NoiseChunkEnv.toList {α : Type} : NoiseChunkEnv α → List α
+  | .c0 r => noiseChunksToList r
+  | .c1 a0 r => a0 :: noiseChunksToList r
+  | .c2 a0 a1 r => a0 :: a1 :: noiseChunksToList r
+  | .c3 a0 a1 a2 r => a0 :: a1 :: a2 :: noiseChunksToList r
+  | .c4 a0 a1 a2 a3 r => a0 :: a1 :: a2 :: a3 :: noiseChunksToList r
+  | .c5 a0 a1 a2 a3 a4 r => a0 :: a1 :: a2 :: a3 :: a4 :: noiseChunksToList r
+  | .c6 a0 a1 a2 a3 a4 a5 r => a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: noiseChunksToList r
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: noiseChunksToList r
+
+private theorem NoiseChunkEnv.toList_push {α : Type} (e : NoiseChunkEnv α) (v : α) :
+    (e.push v).toList = v :: e.toList := by cases e <;> rfl
+
+private theorem NoiseChunkEnv.toList_pushList {α : Type} :
+    ∀ (e : NoiseChunkEnv α) (vs : List α), (e.pushList vs).toList = vs.reverse ++ e.toList
+  | _, [] => rfl
+  | e, v :: vs => by simp [NoiseChunkEnv.pushList, toList_pushList, toList_push, List.reverse_cons, List.append_assoc]
+
+private theorem NoiseChunkEnv.toList_ofArgs {α : Type} (args : List α) :
+    (NoiseChunkEnv.ofArgs args).toList = args.reverse := by
+  rw [NoiseChunkEnv.ofArgs, toList_pushList]; exact List.append_nil _
+
+private theorem NoiseChunkEnv.getD_eq {α : Type} (e : NoiseChunkEnv α) (i : Nat) (dflt : α) :
+    e.getD i dflt = e.toList.getD i dflt := by
+  cases e with
+  | c0 _ => exact noiseChunksGetD_eq dflt _ i
+  | c1 _ _ => rcases i with _ | j <;> first | rfl | exact noiseChunksGetD_eq dflt _ j
+  | c2 _ _ _ => rcases i with _ | _ | j <;> first | rfl | exact noiseChunksGetD_eq dflt _ j
+  | c3 _ _ _ _ => rcases i with _ | _ | _ | j <;> first | rfl | exact noiseChunksGetD_eq dflt _ j
+  | c4 _ _ _ _ _ => rcases i with _ | _ | _ | _ | j <;> first | rfl | exact noiseChunksGetD_eq dflt _ j
+  | c5 _ _ _ _ _ _ => rcases i with _ | _ | _ | _ | _ | j <;> first | rfl | exact noiseChunksGetD_eq dflt _ j
+  | c6 _ _ _ _ _ _ _ => rcases i with _ | _ | _ | _ | _ | _ | j <;> first | rfl | exact noiseChunksGetD_eq dflt _ j
+  | c7 _ _ _ _ _ _ _ _ => rcases i with _ | _ | _ | _ | _ | _ | _ | j <;> first | rfl | exact noiseChunksGetD_eq dflt _ j
+
+private def noiseEnvGetFE (fe : NoiseChunkEnv SymVal) (v : VarId) : SymVal :=
+  fe.getD v (.val (.int .w64 0#64))
+
+private theorem noiseEnvGetFE_eq {fe : NoiseChunkEnv SymVal} {senv : List SymVal}
+    (hE : fe.toList = senv) (v : VarId) : noiseEnvGetFE fe v = symEnvGet senv v := by
+  rw [← hE]; exact fe.getD_eq v (.val (.int .w64 0#64))
+
+private theorem noiseEnvGet_toList (fe : NoiseChunkEnv SymVal) :
+    symEnvGet fe.toList = noiseEnvGetFE fe :=
+  funext fun v => (noiseEnvGetFE_eq rfl v).symm
+
+private theorem noiseEnvGet_toList_apply (fe : NoiseChunkEnv SymVal) (v : VarId) :
+    symEnvGet fe.toList v = noiseEnvGetFE fe v :=
+  (noiseEnvGetFE_eq rfl v).symm
+
+private theorem opt_bind_map {α β γ : Type} (o : Option α) (f : α → β) (g : β → Option γ) :
+    (o.map f).bind g = o.bind (fun a => g (f a)) := by cases o <;> rfl
+
+private def strictNoiseSymVal {β : Type} (sv : SymVal) (k : SymVal → β) : β :=
+  match sv with
+  | .val v => k (.val v) | .ptr i o => k (.ptr i o)
+  | .ptrPage i o => k (.ptrPage i o) | .ptrPageOff i o => k (.ptrPageOff i o)
+
+private def strictNoiseSymValList {β : Type} : List SymVal → (List SymVal → β) → β
+  | [], k => k []
+  | sv :: rest, k => strictNoiseSymVal sv fun sv' => strictNoiseSymValList rest fun rest' => k (sv' :: rest')
+
+private theorem strictNoiseSymValList_eq {β : Type} (l : List SymVal) (k : List SymVal → β) :
+    strictNoiseSymValList l k = k l := by
+  induction l generalizing k with
+  | nil => rfl
+  | cons sv rest ih => dsimp only [strictNoiseSymValList]; cases sv <;> exact ih _
+
+private def strictNoiseFE {β : Type} (fe : NoiseChunkEnv SymVal) (k : NoiseChunkEnv SymVal → β) : β :=
+  match fe with
+  | .c0 r => k (.c0 r) | .c1 a0 r => k (.c1 a0 r)
+  | .c2 a0 a1 r => k (.c2 a0 a1 r) | .c3 a0 a1 a2 r => k (.c3 a0 a1 a2 r)
+  | .c4 a0 a1 a2 a3 r => k (.c4 a0 a1 a2 a3 r) | .c5 a0 a1 a2 a3 a4 r => k (.c5 a0 a1 a2 a3 a4 r)
+  | .c6 a0 a1 a2 a3 a4 a5 r => k (.c6 a0 a1 a2 a3 a4 a5 r)
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => k (.c7 a0 a1 a2 a3 a4 a5 a6 r)
+
+private theorem strictNoiseFE_eq {β : Type} (fe : NoiseChunkEnv SymVal) (k : NoiseChunkEnv SymVal → β) :
+    strictNoiseFE fe k = k fe := by cases fe <;> rfl
+
+private theorem noiseStrictSymBufs_eq {β : Type} (l : List SymBuf) (k : List SymBuf → β) :
+    MlKemV5BufSim.strictSymBufs l k = k l := by
+  induction l generalizing k with
+  | nil => rfl
+  | cons sb rs ih =>
+      dsimp only [MlKemV5BufSim.strictSymBufs]
+      have hB : ∀ (b : SymBuf) (k' : SymBuf → β), MlKemV5BufSim.strictSymBuf b k' = k' b := by
+        intro b k'; cases b; dsimp only [MlKemV5BufSim.strictSymBuf]
+        have hL : ∀ {γ : Type} (xs : List γ) (k'' : List γ → β), MlKemV5BufSim.strictList xs k'' = k'' xs := by
+          intro γ xs; induction xs with
+          | nil => intro _; rfl
+          | cons x xs ihx => intro k''; exact ihx (fun xs' => k'' (x :: xs'))
+        rw [hL, hL]
+      rw [hB, ih]
+
+private def stepMlKemOpFE
+    (symMap : SymId → Option SymVal) (allocaMap : AllocaId → Option SymVal)
+    (op : Op) (fe : NoiseChunkEnv SymVal) (sbufs : List SymBuf) :
+    Option (NoiseChunkEnv SymVal × List SymBuf) :=
+  match op with
+  | .pure p argVars =>
+      (stepMlKemPure symMap allocaMap p (argVars.map (noiseEnvGetFE fe))).map fun sv => (fe.push sv, sbufs)
+  | .assert condVar =>
+      match noiseEnvGetFE fe condVar with | .val (.bool true) => some (fe, sbufs) | _ => none
+  | .isaRaw id argVars =>
+      (MlKemV5BufSim.extractVals (argVars.map (noiseEnvGetFE fe))).bind fun vals =>
+        (MlKemV5BufSim.evalMlKemRaw id vals).map fun outs => (fe.pushList (outs.map .val), sbufs)
+  | .load w addrVar =>
+      match noiseEnvGetFE fe addrVar with
+      | .ptr i off =>
+          (sbufs[i]?).bind fun sb => (MlKemV5BufSim.symBufLoad sb w off).map fun v => (fe.push (.val v), sbufs)
+      | _ => none
+  | .store w addrVar valVar =>
+      match noiseEnvGetFE fe addrVar with
+      | .ptr i off =>
+          (sbufs[i]?).bind fun sb =>
+            (MlKemV5BufSim.symBufStore sb w off (noiseEnvGetFE fe valVar)).map fun sb' => (fe, sbufs.set i sb')
+      | _ => none
+  | _ => none
+
+private def stepMlKemOpsFE
+    (symMap : SymId → Option SymVal) (allocaMap : AllocaId → Option SymVal) :
+    List Op → NoiseChunkEnv SymVal → List SymBuf → Option (NoiseChunkEnv SymVal × List SymBuf)
+  | [], fe, sbufs => some (fe, sbufs)
+  | op :: rest, fe, sbufs =>
+      match stepMlKemOpFE symMap allocaMap op fe sbufs with
+      | none => none
+      | some (fe', sbufs') =>
+          match op with
+          | .store _ _ _ => MlKemV5BufSim.strictSymBufs sbufs' fun sbufs'' =>
+              stepMlKemOpsFE symMap allocaMap rest fe' sbufs''
+          | _ => strictNoiseFE fe' fun fe'' =>
+              stepMlKemOpsFE symMap allocaMap rest fe'' sbufs'
+
+private def stepBlockBrFE
+    (symMap : SymId → Option SymVal) (allocaMap : AllocaId → Option SymVal)
+    (b : BlockId) (sargs : List SymVal) (sbufs : List SymBuf) :
+    Option (BlockId × List SymVal × List SymBuf) :=
+  match decBlkTree.get? b with
+  | some blk =>
+      match blk.term with
+      | .br nextBlk nextArgs =>
+          match stepMlKemOpsFE symMap allocaMap blk.ops (NoiseChunkEnv.ofArgs sargs) sbufs with
+          | none => none
+          | some (fe', sbufs') =>
+              strictNoiseSymValList (nextArgs.map (noiseEnvGetFE fe')) fun a' =>
+                MlKemV5BufSim.strictSymBufs sbufs' fun b' => some (nextBlk, a', b')
+      | _ => none
+  | none => none
+
+private def runBrChainFE
+    (symMap : SymId → Option SymVal) (allocaMap : AllocaId → Option SymVal) :
+    Nat → BlockId → List SymVal → List SymBuf → Option (BlockId × List SymVal × List SymBuf)
+  | 0, b, sargs, sbufs => some (b, sargs, sbufs)
+  | n + 1, b, sargs, sbufs =>
+      match stepBlockBrFE symMap allocaMap b sargs sbufs with
+      | none => none
+      | some (b', a', s') => runBrChainFE symMap allocaMap n b' a' s'
+
+private theorem stepMlKemOpFE_map_toList
+    (symMap : SymId → Option SymVal) (allocaMap : AllocaId → Option SymVal)
+    (op : Op) (fe : NoiseChunkEnv SymVal) (sbufs : List SymBuf) :
+    MlKemV5BufSim.stepMlKemOp symMap allocaMap op fe.toList sbufs =
+      (stepMlKemOpFE symMap allocaMap op fe sbufs).map fun p => (p.1.toList, p.2) := by
+  have hMap : ∀ vs : List VarId, vs.map (symEnvGet fe.toList) = vs.map (noiseEnvGetFE fe) := fun vs =>
+    List.map_congr_left fun v _ => noiseEnvGet_toList_apply fe v
+  cases op with
+  | pure p argVars =>
+      simp only [MlKemV5BufSim.stepMlKemOp, stepMlKemOpFE, hMap]
+      cases stepMlKemPure symMap allocaMap p (argVars.map (noiseEnvGetFE fe)) with
+      | none => rfl
+      | some sv => simp only [Option.map_some, NoiseChunkEnv.toList_push]
+  | assert condVar =>
+      simp only [MlKemV5BufSim.stepMlKemOp, stepMlKemOpFE, noiseEnvGet_toList_apply]
+      cases noiseEnvGetFE fe condVar with
+      | val v => cases v with
+        | bool b => cases b <;> rfl
+        | _ => rfl
+      | _ => rfl
+  | isaRaw id argVars =>
+      simp only [MlKemV5BufSim.stepMlKemOp, stepMlKemOpFE, hMap]
+      cases MlKemV5BufSim.extractVals (argVars.map (noiseEnvGetFE fe)) with
+      | none => rfl
+      | some vals =>
+          dsimp only [Option.bind]
+          cases MlKemV5BufSim.evalMlKemRaw id vals with
+          | none => rfl
+          | some outs => simp only [Option.map_some, NoiseChunkEnv.toList_pushList, List.map_reverse]
+  | load w addrVar =>
+      simp only [MlKemV5BufSim.stepMlKemOp, stepMlKemOpFE, noiseEnvGet_toList_apply]
+      cases noiseEnvGetFE fe addrVar with
+      | ptr i off =>
+          dsimp only
+          cases sbufs[i]? with
+          | none => rfl
+          | some sb =>
+              dsimp only [Option.bind, Option.map]
+              cases MlKemV5BufSim.symBufLoad sb w off with
+              | none => rfl
+              | some v => simp only [NoiseChunkEnv.toList_push]
+      | _ => rfl
+  | store w addrVar valVar =>
+      simp only [MlKemV5BufSim.stepMlKemOp, stepMlKemOpFE, noiseEnvGet_toList_apply]
+      cases noiseEnvGetFE fe addrVar with
+      | ptr i off =>
+          dsimp only
+          cases sbufs[i]? with
+          | none => rfl
+          | some sb =>
+              dsimp only [Option.bind, Option.map]
+              cases MlKemV5BufSim.symBufStore sb w off (noiseEnvGetFE fe valVar) with
+              | none => rfl
+              | some sb' => rfl
+      | _ => rfl
+  | _ => rfl
+
+private theorem stepMlKemOpsFast_eq_FE
+    (symMap : SymId → Option SymVal) (allocaMap : AllocaId → Option SymVal) :
+    ∀ (ops : List Op) (fe : NoiseChunkEnv SymVal) (sbufs : List SymBuf),
+      stepMlKemOpsFast symMap allocaMap ops fe.toList sbufs =
+        (stepMlKemOpsFE symMap allocaMap ops fe sbufs).map fun p => (p.1.toList, p.2)
+  | [], _, _ => rfl
+  | op :: rest, fe, sbufs => by
+      rw [MlKemV5BufSim.stepMlKemOpsFast_eq]
+      dsimp only [stepMlKemOps, stepMlKemOpsFE]
+      rw [stepMlKemOpFE_map_toList]
+      cases stepMlKemOpFE symMap allocaMap op fe sbufs with
+      | none => rfl
+      | some p =>
+          rcases p with ⟨fe1, sb1⟩
+          dsimp only [Option.map, Option.bind]
+          rw [← MlKemV5BufSim.stepMlKemOpsFast_eq]
+          cases op with
+          | store _ _ _ =>
+              dsimp only; rw [noiseStrictSymBufs_eq]
+              exact stepMlKemOpsFast_eq_FE symMap allocaMap rest fe1 sb1
+          | _ =>
+              dsimp only; rw [strictNoiseFE_eq]
+              exact stepMlKemOpsFast_eq_FE symMap allocaMap rest fe1 sb1
+
+private theorem stepMlKemOpsFast_ofArgs_eq_FE
+    (symMap : SymId → Option SymVal) (allocaMap : AllocaId → Option SymVal)
+    (ops : List Op) (sargs : List SymVal) (sbufs : List SymBuf) :
+    stepMlKemOpsFast symMap allocaMap ops sargs.reverse sbufs =
+      (stepMlKemOpsFE symMap allocaMap ops (NoiseChunkEnv.ofArgs sargs) sbufs).map fun p => (p.1.toList, p.2) := by
+  rw [← NoiseChunkEnv.toList_ofArgs sargs]
+  exact stepMlKemOpsFast_eq_FE symMap allocaMap ops (NoiseChunkEnv.ofArgs sargs) sbufs
+
+private theorem runBrChain_eq_FE
+    (symMap : SymId → Option SymVal) (allocaMap : AllocaId → Option SymVal) :
+    ∀ (n : Nat) (b : BlockId) (sargs : List SymVal) (sbufs : List SymBuf),
+      runBrChain mlkemV5KyberDec_l1 symMap allocaMap n b sargs sbufs =
+        runBrChainFE symMap allocaMap n b sargs sbufs
+  | 0, _, _, _ => rfl
+  | n + 1, b, sargs, sbufs => by
+      dsimp only [runBrChain, runBrChainFE, MlKemV5BufSim.stepBlockBrFast, stepBlockBrFE]
+      rw [decBlk_eq_tree]
+      cases decBlkTree.get? b with
+      | none => rfl
+      | some blk =>
+          dsimp only
+          cases blk.term with
+          | br nb na =>
+              dsimp only
+              rw [stepMlKemOpsFast_ofArgs_eq_FE]
+              cases stepMlKemOpsFE symMap allocaMap blk.ops (NoiseChunkEnv.ofArgs sargs) sbufs with
+              | none => dsimp only [Option.map, Option.bind]
+              | some p =>
+                  rcases p with ⟨fe', sb'⟩
+                  dsimp only [Option.map, Option.bind]
+                  rw [strictNoiseSymValList_eq, noiseStrictSymBufs_eq, noiseEnvGet_toList]
+                  exact runBrChain_eq_FE symMap allocaMap n nb (na.map (noiseEnvGetFE fe')) sb'
+          | _ => dsimp only [Option.map, Option.bind]
 
 private theorem arm64WpPromotedBlock_step_kept
     {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
@@ -3661,6 +4025,8 @@ private theorem b282_iter_wp
         34800, .full, true, true,
         (List.finRange 16).map fun m => some (hwCbd2OutVec_fromEO e0 o0 e1 o1 e2 o2 e3 o3 m)) := by
     intro e0 o0 e1 o1 e2 o2 e3 o3
+    simp only [runBrChain_eq_FE, decBlk_eq_tree, stepMlKemOpsFast_ofArgs_eq_FE, opt_bind_map,
+      noiseEnvGet_toList, noiseEnvGet_toList_apply]
     cases half <;> rfl
   have hHead :
       runBrChain mlkemV5KyberDec_l1 (fun _ => none) (fun s => if s == 0 then some (.ptr 0 0) else none)
@@ -3679,7 +4045,7 @@ private theorem b282_iter_wp
          .val (.v128 o1v), .val (.v128 e2v), .val (.v128 o2v), .val (.v128 e1v),
          .val (.v128 0x00030003000300030003000300030003#128)],
         [sb0]) := by
-    cases half <;> rfl
+    simp only [runBrChain_eq_FE]; cases half <;> rfl
   refine arm64WpPromotedBlock_of_stack_bufReaches (P := fun stack' =>
       stack'.length = 34800 ∧
       (∀ m : Fin 16,
@@ -3817,7 +4183,7 @@ private theorem b281_to_b288_wp
           some (b1, a1, sb1.len, sb1.dq, sb1.chunk16.isSome, wrOk)
       | _ => none) =
       some (282, [.val (.int .w64 0#64), .ptr 0 34592, .ptr 0 14560, .ptr 0 34864],
-        34800, .full, true, true) := rfl
+        34800, .full, true, true) := by simp only [runBrChain_eq_FE]; rfl
   refine arm64WpPromotedBlock_of_stack_bufReaches
     (nb := 282)
     (nextArgs := [.int .w64 0#64, .int .w64 (ab 0 + 34592#64),
@@ -4010,8 +4376,8 @@ private theorem b271_wp
       some (272, [.val (.int .w64 0#64), .ptr 0 30576, .ptr 0 28496, .ptr 0 14560, .ptr 0 34864],
         34800, .full, true, true, some v5_2, some v5_3,
         (List.finRange 8).map fun j => some (f6 j.val),
-        (List.finRange 8).map fun j => some (if j.val == 4 then v7_4 else f7 j.val)) :=
-    fun _ _ _ _ _ => rfl
+        (List.finRange 8).map fun j => some (if j.val == 4 then v7_4 else f7 j.val)) := by
+    intro _ _ _ _ _; simp only [runBrChain_eq_FE]; rfl
   let fChunk := fChunkOf f6Real f7Real
   let sb0 : SymBuf := { base := ab 0, len := 34800, chunk16 := some fChunk }
   let bases : Nat → BitVec 64 := symBases [sb0]
@@ -4135,6 +4501,74 @@ private theorem b271_wp
     of `e1[i]`: reads 64 bytes at `30576 + 128*i + (if half then 64 else 0)`, writes 16 output
     vectors to `14560 + (if half then 256 else 0) + 16*m`, and preserves everything outside
     `[1792..2208) ∪ [outOff..outOff + 256)`. -/
+private def fIn4 (c0 c1 c2 c3 : BitVec 128) : Nat → BitVec 128
+  | 0 => c0
+  | 1 => c1
+  | 2 => c2
+  | _ => c3
+
+private theorem arm64WpPromotedBlock_of_stackSplitIn64_bufReaches
+    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → Prop} {post tailPost : List Val → SepProp}
+    {F : SepProp} {b nb : BlockId} {args nextArgs : List Val} {regs : RegEnv}
+    {stack : List (BitVec 8)} {inOff : Nat} {P : List (BitVec 8) → Prop}
+    (hLen : stack.length = 34800)
+    (hInLo : 30576 ≤ inOff) (hInHi : inOff + 64 ≤ 34800)
+    (hReach : BufReaches (promoteFn mlkemV5KyberDec_l1 Mem2RegPlan.empty)
+      envCtx.symAddr ab cfg.tlsBase
+      (fun out m' => ∃ sLo : List (BitVec 8),
+        out = .jump nb nextArgs regs ∧
+        m' = [.init (ab 0) .full sLo, .init (ab 0 + BitVec.ofNat 64 inOff) .full ((stack.drop inOff).take 64)] ∧
+        sLo.length = 30576 ∧ P (sLo ++ stack.drop 30576))
+      b args regs
+      [.init (ab 0) .full (stack.take 30576),
+       .init (ab 0 + BitVec.ofNat 64 inOff) .full ((stack.drop inOff).take 64)]
+      arm64BufRawSem)
+    (hCont : ∀ stack' : List (BitVec 8), P stack' →
+      (ptsTo (ab 0) .full stack' ∗ F) ⊢
+        arm64WpPromotedBlock envCtx cfg ab onExit mlkemV5KyberDec_l1
+          (keptAllocaPlan 34800) post tailPost nb nextArgs regs) :
+    (ptsTo (ab 0) .full stack ∗ F) ⊢
+      arm64WpPromotedBlock envCtx cfg ab onExit mlkemV5KyberDec_l1
+        (keptAllocaPlan 34800) post tailPost b args regs := by
+  let sHi := stack.drop 30576
+  have hHiL : sHi.length = 4224 := by simp [sHi, hLen]
+  have hSplit0 : ptsTo (ab 0) .full stack =
+      (ptsTo (ab 0) .full (stack.take 30576) ∗ ptsTo (ab 0 + 30576#64) .full sHi) := by
+    conv_lhs => rw [← List.take_append_drop 30576 stack]
+    rw [ptsTo_append (by rw [List.length_take, List.length_drop, hLen]; omega)]
+    rw [show (stack.take 30576).length = 30576 by rw [List.length_take, hLen]; omega]
+  have hSplitHi := ptsTo_split_slice (base := ab 0 + 30576#64) (bs := sHi) (off := inOff - 30576) (len := 64)
+    (by omega) (by omega)
+  have hInSlice : (sHi.drop (inOff - 30576)).take 64 = (stack.drop inOff).take 64 := by
+    simp only [sHi, List.drop_drop, show 30576 + (inOff - 30576) = inOff by omega]
+  have hInAddr : ab 0 + 30576#64 + BitVec.ofNat 64 (inOff - 30576) = ab 0 + BitVec.ofNat 64 inOff := by
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add]; exact congrArg (ab 0 + BitVec.ofNat 64 ·) (by omega)
+  rw [hInSlice, hInAddr] at hSplitHi
+  let Frest : SepProp :=
+    ptsTo (ab 0 + 30576#64) .full (sHi.take (inOff - 30576)) ∗
+    ptsTo (ab 0 + 30576#64 + BitVec.ofNat 64 (inOff - 30576 + 64)) .full (sHi.drop (inOff - 30576 + 64)) ∗ F
+  have hM0 : (ptsTo (ab 0) .full stack ∗ F) =
+      (interpBufMem arm64V4Arch.logic
+        [.init (ab 0) .full (stack.take 30576),
+         .init (ab 0 + BitVec.ofNat 64 inOff) .full ((stack.drop inOff).take 64)] ∗ Frest) := by
+    rw [hSplit0, hSplitHi]; simp [interpBufMem, interpBufCell, Frest]; sep_perm
+  rw [hM0]
+  refine arm64WpPromotedBlock_of_bufReaches kyberDecV5_reencNoise_keptPlan_valid
+    (bufReaches_keptAllocaPlan hReach) ?_ ?_
+  · intro nb' nvs' nrs' m' ⟨sLo, hOut, hM', hLoL, hP⟩
+    cases hOut; subst hM'
+    have hRe : (interpBufMem arm64V4Arch.logic
+          [.init (ab 0) .full sLo,
+           .init (ab 0 + BitVec.ofNat 64 inOff) .full ((stack.drop inOff).take 64)] ∗ Frest) =
+        (ptsTo (ab 0) .full (sLo ++ sHi) ∗ F) := by
+      have hApp : ptsTo (ab 0) .full (sLo ++ sHi) =
+          (ptsTo (ab 0) .full sLo ∗ ptsTo (ab 0 + 30576#64) .full sHi) := by
+        rw [ptsTo_append (by simp [hLoL, hHiL]), hLoL]
+      rw [hApp, hSplitHi]; simp [interpBufMem, interpBufCell, Frest]; sep_perm
+    rw [hRe]; exact hCont (sLo ++ sHi) hP
+  · intro _ _ _ ⟨_, hOut, _⟩; cases hOut
+
 private theorem b273_iter_wp
     {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {onExit : ProcessOutcome → Prop} {post tailPost : List Val → SepProp}
@@ -4184,58 +4618,42 @@ private theorem b273_iter_wp
          .int .w64 (ab 0 + 34864#64),
          .int .w64 (if half then 256#64 else 0#64),
          .int .w64 (ab 0 + BitVec.ofNat 64 (30576 + 128 * i.val + if half then 64 else 0))] regs := by
-  let inK0 : Nat := 1911 + 8 * i.val + if half then 4 else 0
-  let chunkFn4 := fun (c0 c1 c2 c3 : BitVec 128) (k : Nat) =>
+  let inOff : Nat := 30576 + 128 * i.val + if half then 64 else 0
+  let sLo0 := stack.take 30576
+  have hLo0L : sLo0.length = 30576 := by rw [List.length_take, hLen]; omega
+  let fChunk : Nat → BitVec 128 := fun k =>
     match decCbd2CstChunk k with
     | some v => v
-    | none =>
-        if k == inK0 then c0
-        else if k == inK0 + 1 then c1
-        else if k == inK0 + 2 then c2
-        else if k == inK0 + 3 then c3
-        else word128OfBytesLE stack (16 * k)
-  have hOrig0 : ∀ k, 16 * k + 16 ≤ 34800 →
-      (stack.drop (16 * k)).take 16 = Val.encodeLE .w128 (.v128 (chunkFn4
-        (word128OfBytesLE sh64 0) (word128OfBytesLE sh64 16)
-        (word128OfBytesLE sh64 32) (word128OfBytesLE sh64 48) k)) := by
+    | none => word128OfBytesLE sLo0 (16 * k)
+  have hOrig : ∀ k, 16 * k + 16 ≤ 30576 →
+      (sLo0.drop (16 * k)).take 16 = Val.encodeLE .w128 (.v128 (fChunk k)) := by
     intro k hk
-    dsimp only [chunkFn4]
+    have hLoSl : (sLo0.drop (16 * k)).take 16 = (stack.drop (16 * k)).take 16 := by
+      have := slice_of_slice (bs := stack) (o1 := 0) (l1 := 30576) (o2 := 16 * k) (l2 := 16) (by omega)
+      simpa [sLo0] using this
+    dsimp only [fChunk]
     cases hC : decCbd2CstChunk k with
-    | some v => exact hCsts k v hC
-    | none =>
-        have hCh : ∀ j < 4,
-            (stack.drop (16 * (inK0 + j))).take 16 =
-              Val.encodeLE .w128 (.v128 (word128OfBytesLE sh64 (16 * j))) := by
-          intro j hj
-          have hOff : 16 * (inK0 + j) = (30576 + 128 * i.val + if half then 64 else 0) + 16 * j := by
-            cases half <;> simp [inK0] <;> omega
-          rw [hOff, val_encodeLE_w128_chunk (by omega), ← hSh, slice_of_slice (by omega)]
-        by_cases h0 : k = inK0
-        · subst h0; simpa using hCh 0 (by omega)
-        · by_cases h1 : k = inK0 + 1
-          · subst h1; simp [beq_false_of_ne (by omega : inK0 + 1 ≠ inK0)]; exact hCh 1 (by omega)
-          · by_cases h2 : k = inK0 + 2
-            · subst h2; simp [beq_false_of_ne (by omega : inK0 + 2 ≠ inK0),
-                beq_false_of_ne (by omega : inK0 + 2 ≠ inK0 + 1)]; exact hCh 2 (by omega)
-            · by_cases h3 : k = inK0 + 3
-              · subst h3; simp [beq_false_of_ne (by omega : inK0 + 3 ≠ inK0),
-                  beq_false_of_ne (by omega : inK0 + 3 ≠ inK0 + 1),
-                  beq_false_of_ne (by omega : inK0 + 3 ≠ inK0 + 2)]; exact hCh 3 (by omega)
-              · simp [beq_false_of_ne h0, beq_false_of_ne h1, beq_false_of_ne h2, beq_false_of_ne h3]
-                exact (val_encodeLE_w128_chunk (by omega)).symm
+    | some v => rw [hLoSl]; exact hCsts k v hC
+    | none => exact (val_encodeLE_w128_chunk (by rw [hLo0L]; omega)).symm
+  have hOrigIn0 : ∀ k, 16 * k + 16 ≤ 64 →
+      (sh64.drop (16 * k)).take 16 = Val.encodeLE .w128 (.v128
+        (fIn4 (word128OfBytesLE sh64 0) (word128OfBytesLE sh64 16)
+              (word128OfBytesLE sh64 32) (word128OfBytesLE sh64 48) k)) := by
+    intro k hk
+    match k with
+    | 0 | 1 | 2 | 3 => exact (val_encodeLE_w128_chunk (by omega)).symm
+    | _ + 4 => omega
   have hT0 := simdDeinterleave4_16b_eq_bytes sh64 0
   have hT1 := simdDeinterleave4_16b_eq_bytes sh64 1
   have hT2 := simdDeinterleave4_16b_eq_bytes sh64 2
   have hT3 := simdDeinterleave4_16b_eq_bytes sh64 3
-  generalize hC0 : word128OfBytesLE sh64 0 = c0 at hOrig0 hT0 hT1 hT2 hT3
-  generalize hC1 : word128OfBytesLE sh64 16 = c1 at hOrig0 hT0 hT1 hT2 hT3
-  generalize hC2 : word128OfBytesLE sh64 32 = c2 at hOrig0 hT0 hT1 hT2 hT3
-  generalize hC3 : word128OfBytesLE sh64 48 = c3 at hOrig0 hT0 hT1 hT2 hT3
-  let fChunk := chunkFn4 c0 c1 c2 c3
-  have hOrig : ∀ k, 16 * k + 16 ≤ 34800 →
-      (stack.drop (16 * k)).take 16 = Val.encodeLE .w128 (.v128 (fChunk k)) := hOrig0
-  let sb0 : SymBuf := { base := ab 0, len := 34800, chunk16 := some fChunk }
-  let bases : Nat → BitVec 64 := symBases [sb0]
+  generalize hC0 : word128OfBytesLE sh64 0 = c0 at hOrigIn0 hT0 hT1 hT2 hT3
+  generalize hC1 : word128OfBytesLE sh64 16 = c1 at hOrigIn0 hT0 hT1 hT2 hT3
+  generalize hC2 : word128OfBytesLE sh64 32 = c2 at hOrigIn0 hT0 hT1 hT2 hT3
+  generalize hC3 : word128OfBytesLE sh64 48 = c3 at hOrigIn0 hT0 hT1 hT2 hT3
+  let sb0 : SymBuf := { base := ab 0, len := 30576, chunk16 := some fChunk }
+  let sbIn : SymBuf := { base := ab 0 + BitVec.ofNat 64 inOff, len := 64, chunk16 := some (fIn4 c0 c1 c2 c3) }
+  let bases : Nat → BitVec 64 := symBases [sb0, sbIn]
   have hAlloca : ∀ slot sv, (fun s => if s == 0 then some (SymVal.ptr 0 0) else none) slot = some sv →
       sv.eval bases = .int .w64 (ab slot) := by
     intro slot sv h; cases slot <;> simp at h; subst h; rfl
@@ -4284,12 +4702,12 @@ private theorem b273_iter_wp
          .val (.v128 o1), .val (.v128 e2), .val (.v128 o2), .val (.v128 e1),
          .val (.v128 0x00030003000300030003000300030003#128),
          .val (.int .w64 a19), .ptr 0 2096, .ptr 0 2064]
-        [sb0]).bind (fun (bEnd, argsEnd, bufsEnd) =>
+        [sb0, sbIn]).bind (fun (bEnd, argsEnd, bufsEnd) =>
       (mlkemV5KyberDec_l1.blocks[278]?).bind fun blk278 =>
       (stepMlKemOpsFast (fun _ => none) (fun s => if s == 0 then some (.ptr 0 0) else none)
         blk278.ops argsEnd.reverse bufsEnd).bind fun (eEnd, bufsEnd') =>
       match bufsEnd' with
-      | [sbEnd] =>
+      | [sbEnd, sbInEnd] =>
           let cond := symEnvGet eEnd 0
           let nextArgs := match blk278.term with
             | .condBr _ _ ta _ ea => (if half then ea else ta).map (symEnvGet eEnd)
@@ -4298,7 +4716,7 @@ private theorem b273_iter_wp
           let writtenOk := sbEnd.cache16.all fun p =>
             (1792 ≤ p.1 && p.1 < 2208) || (outOff ≤ p.1 && p.1 < outOff + 256)
           let outs := (List.finRange 16).map fun m => lookupNat sbEnd.cache16 (outOff + 16 * m.val)
-          some (bEnd, blk278.term, cond, nextArgs, sbEnd.len, sbEnd.dq, sbEnd.chunk16.isSome, writtenOk, outs)
+          some (bEnd, blk278.term, cond, nextArgs, sbEnd.len, sbEnd.dq, sbEnd.chunk16.isSome, sbInEnd, writtenOk, outs)
       | _ => none) =
       some (278, .condBr 0 273 [54, 53, 52, 51, 50, 49, 45, 31] 279 [54, 53, 52, 51, 50, 49],
         .val (.bool (!half)),
@@ -4309,34 +4727,37 @@ private theorem b273_iter_wp
           [.val (.int .w64 a0), .val (.int .w64 a1), .val (.int .w64 a2),
            .ptr 0 28496, .ptr 0 14560, .ptr 0 34864,
            .val (.int .w64 256#64), .val (.int .w64 a19)]),
-        34800, .full, true, true,
+        30576, .full, true, sbIn, true,
         (List.finRange 16).map fun m => some (hwCbd2OutVec_fromEO e0 o0 e1 o1 e2 o2 e3 o3 m)) := by
     intro a0 a1 a2 a19 e0 o0 e1 o1 e2 o2 e3 o3
+    simp only [runBrChain_eq_FE, decBlk_eq_tree, stepMlKemOpsFast_ofArgs_eq_FE, opt_bind_map,
+      noiseEnvGet_toList, noiseEnvGet_toList_apply]
     cases half <;> rfl
-  -- Cut 1 (`b273`): 1 block (83 ops) for `i : Fin 4, half : Bool`
-  have hHead : ∀ (a0 a1 a2 : BitVec 64),
+  -- Cut 1 (`b273`): 1 block (83 ops) — independent of `i` and `half`! Runs ONCE instead of 8x!
+  have hHead : ∀ (a0 a1 a2 hVal : BitVec 64),
       runBrChain mlkemV5KyberDec_l1 (fun _ => none) (fun s => if s == 0 then some (.ptr 0 0) else none)
         1 273
         [.val (.int .w64 a0), .val (.int .w64 a1), .val (.int .w64 a2),
          .ptr 0 28496, .ptr 0 14560, .ptr 0 34864,
-         .val (.int .w64 (if half then 256#64 else 0#64)),
-         .ptr 0 (30576 + 128 * i.val + if half then 64 else 0)]
-        [sb0] =
+         .val (.int .w64 hVal), .ptr 1 0]
+        [sb0, sbIn] =
       some (274,
         [.val (.int .w64 a0), .val (.int .w64 a1), .val (.int .w64 a2),
          .ptr 0 28496, .ptr 0 14560, .ptr 0 34864,
          .val (.v128 (simdAdd4s e3v o3v)), .val (.v128 (simdAdd4s e1v o1v)),
-         .val (.int .w64 (if half then 256#64 else 0#64)),
+         .val (.int .w64 hVal),
          .val (.v128 (simdAdd4s e2v o2v)),
          .val (.v128 o3v), .val (.v128 e3v), .val (.v128 o0v), .val (.v128 e0v),
          .val (.v128 o1v), .val (.v128 e2v), .val (.v128 o2v), .val (.v128 e1v),
          .val (.v128 0x00030003000300030003000300030003#128),
-         .ptr 0 (30576 + 128 * i.val + (if half then 64 else 0) + 64),
-         .ptr 0 2096, .ptr 0 2064],
-        [sb0]) := by
-    intro a0 a1 a2
-    fin_cases i <;> cases half <;> rfl
-  refine arm64WpPromotedBlock_of_stack_bufReaches (P := fun stack' =>
+         .ptr 1 64, .ptr 0 2096, .ptr 0 2064],
+        [sb0, sbIn]) := by
+    intro a0 a1 a2 hVal
+    simp only [runBrChain_eq_FE]; rfl
+  refine arm64WpPromotedBlock_of_stackSplitIn64_bufReaches (inOff := inOff) hLen
+    (by dsimp only [inOff]; have := i.isLt; cases half <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega)
+    (by dsimp only [inOff]; have := i.isLt; cases half <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega)
+    (P := fun stack' =>
       stack'.length = 34800 ∧
       (∀ m : Fin 16,
         (stack'.drop ((if half then 14816 else 14560) + 16 * m.val)).take 16 =
@@ -4350,9 +4771,20 @@ private theorem b273_iter_wp
   let a1v : BitVec 64 := ab 0 + BitVec.ofNat 64 (30576 + 128 * i.val)
   let a2v : BitVec 64 := BitVec.ofNat 64 (i.val + 1)
   let a19v : BitVec 64 := ab 0 + BitVec.ofNat 64 (30576 + 128 * i.val + (if half then 64 else 0) + 64)
-  have hM0 : SymBufsMatch [sb0] [.init (ab 0) .full stack] :=
-    symBufsMatch_cons (by dsimp only [sb0]; rw [← hLen]; exact init_chunk16_noConst (by omega) (by rw [hLen]; exact hOrig))
-      symBufsMatch_nil
+  have hM0 : SymBufsMatch [sb0, sbIn]
+      [.init (ab 0) .full sLo0, .init (ab 0 + BitVec.ofNat 64 inOff) .full ((stack.drop inOff).take 64)] :=
+    symBufsMatch_cons
+      (by dsimp only [sb0]; rw [← hLo0L]; exact init_chunk16_noConst (by omega) (by rw [hLo0L]; exact hOrig))
+      (symBufsMatch_cons
+        (by dsimp only [sbIn, inOff]; rw [hSh]
+            exact ⟨sh64, rfl, hShL, (by dsimp only; decide), (fun _ h => by cases h), (fun _ _ h => by cases h),
+              (fun _ _ h => by cases h), (fun _ k h _ hLt => by cases h; exact hOrigIn0 k hLt)⟩)
+        symBufsMatch_nil)
+  have hPtrIn0 : (SymVal.ptr 1 0).eval bases = .int .w64 (ab 0 + BitVec.ofNat 64 inOff) := rfl
+  have hPtrIn64 : (SymVal.ptr 1 64).eval bases = .int .w64 a19v := by
+    change Val.int .w64 ((ab 0 + BitVec.ofNat 64 inOff) + 64#64) = Val.int .w64 a19v
+    dsimp only [inOff, a19v]
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add]
   have hArgsInit :
       [Val.int .w64 a0v, .int .w64 a1v, .int .w64 a2v,
        .int .w64 (ab 0 + 28496#64), .int .w64 (ab 0 + 14560#64), .int .w64 (ab 0 + 34864#64),
@@ -4360,13 +4792,12 @@ private theorem b273_iter_wp
        .int .w64 (ab 0 + BitVec.ofNat 64 (30576 + 128 * i.val + if half then 64 else 0))] =
       ([.val (.int .w64 a0v), .val (.int .w64 a1v), .val (.int .w64 a2v),
         .ptr 0 28496, .ptr 0 14560, .ptr 0 34864,
-        .val (.int .w64 (if half then 256#64 else 0#64)),
-        .ptr 0 (30576 + 128 * i.val + if half then 64 else 0)].map (SymVal.eval bases)) := by
-    fin_cases i <;> cases half <;> rfl
+        .val (.int .w64 (if half then 256#64 else 0#64)), .ptr 1 0].map (SymVal.eval bases)) := by
+    simp only [List.map_cons, List.map_nil, hPtrIn0]; rfl
   rw [hArgsInit]
-  refine bufReaches_runBrChain 1 (symBases_agree [sb0]) hSymEmpty hAlloca (hHead a0v a1v a2v) hM0 ?_
+  refine bufReaches_runBrChain 1 (symBases_agree [sb0, sbIn]) hSymEmpty hAlloca
+    (hHead a0v a1v a2v (if half then 256#64 else 0#64)) hM0 ?_
   intro m1 hM1
-  -- Rewrite `.ptr 0 (30576 + ... + 64)` -> `.val (.int .w64 a19v)` for hTail!
   have hBridge274 :
       ([.val (.int .w64 a0v), .val (.int .w64 a1v), .val (.int .w64 a2v),
         .ptr 0 28496, .ptr 0 14560, .ptr 0 34864,
@@ -4376,8 +4807,7 @@ private theorem b273_iter_wp
         .val (.v128 o3v), .val (.v128 e3v), .val (.v128 o0v), .val (.v128 e0v),
         .val (.v128 o1v), .val (.v128 e2v), .val (.v128 o2v), .val (.v128 e1v),
         .val (.v128 0x00030003000300030003000300030003#128),
-        .ptr 0 (30576 + 128 * i.val + (if half then 64 else 0) + 64),
-        .ptr 0 2096, .ptr 0 2064].map (SymVal.eval bases)) =
+        .ptr 1 64, .ptr 0 2096, .ptr 0 2064].map (SymVal.eval bases)) =
       ([.val (.int .w64 a0v), .val (.int .w64 a1v), .val (.int .w64 a2v),
         .ptr 0 28496, .ptr 0 14560, .ptr 0 34864,
         .val (.v128 (simdAdd4s e3v o3v)), .val (.v128 (simdAdd4s e1v o1v)),
@@ -4387,79 +4817,102 @@ private theorem b273_iter_wp
         .val (.v128 o1v), .val (.v128 e2v), .val (.v128 o2v), .val (.v128 e1v),
         .val (.v128 0x00030003000300030003000300030003#128),
         .val (.int .w64 a19v), .ptr 0 2096, .ptr 0 2064].map (SymVal.eval bases)) := by
-    fin_cases i <;> cases half <;> rfl
+    simp only [List.map_cons, List.map_nil, hPtrIn64]; rfl
   rw [hBridge274]
   have hTailInst := hTail a0v a1v a2v a19v e0v o0v e1v o1v e2v o2v e3v o3v
   rcases Option.bind_eq_some_iff.mp hTailInst with ⟨⟨bEnd, argsEnd, bufsEnd⟩, hRun2, hT1⟩
   rcases Option.bind_eq_some_iff.mp hT1 with ⟨blk278, hBlk278, hT2⟩
   rcases Option.bind_eq_some_iff.mp hT2 with ⟨⟨eEnd, bufsEnd'⟩, hStep278, hT3⟩
-  cases bufsEnd' with
-  | nil => cases hT3
-  | cons sbEnd restEnd =>
-    cases restEnd with
-    | cons _ _ => cases hT3
-    | nil =>
-      simp only [Option.some.injEq, Prod.mk.injEq] at hT3
-      rcases hT3 with ⟨rfl, hTerm278, hCond, hNextArgs, hEndLen, hEndDq, hChSome, hWrOk, hOuts⟩
-      have hBases2 := runBrChain_preserves_bases 4 hRun2 (symBases_agree [sb0])
-      have hBasesEnd := MlKemV5BufSim.stepMlKemOpsFast_preserves_bases hStep278 hBases2
-      refine bufReaches_runBrChain 4 (symBases_agree [sb0]) hSymEmpty hAlloca hRun2 hM1 ?_
-      intro m2 hM2
-      refine bufReaches_condBr_of_stepMlKemOpsFast hBlk278 hTerm278 hBases2 hSymEmpty hAlloca
-        hStep278 (by rw [hCond]; rfl) hM2 ?_
-      intro mEnd hMEnd
-      rcases symBufsMatch_cons_elim hMEnd with ⟨cEnd, mRest, rfl, hMEnd0, hMRest⟩
-      rw [symBufsMatch_nil_elim hMRest]
-      rcases hMEnd0 with ⟨stack', rfl, hLen', hBnd', hConst', hC16', hC8', hCh'⟩
-      have hEndBase : sbEnd.base = ab 0 := hBasesEnd 0 sbEnd rfl
-      have hEndLen' : stack'.length = 34800 := by rw [hLen', hEndLen]
-      have hChOr0 : ∀ sb, ([sb0] : List SymBuf)[0]? = some sb → sb.chunk16 = some fChunk ∨ sb.chunk16 = none := by
-        intro sb h; cases h; exact Or.inl rfl
-      have hChOr2 := runBrChain_preserves_chunk16_or_none 4 hRun2 hChOr0
-      have hChOrEnd := stepMlKemOpsFast_preserves_chunk16_or_none blk278.ops hStep278 hChOr2
-      have hEndCh : sbEnd.chunk16 = some fChunk := chunk16_eq_some_of_or_none (hChOrEnd sbEnd rfl) hChSome
-      have hMRec : sbEnd.Matches (.init sbEnd.base sbEnd.dq stack') :=
-        ⟨stack', rfl, hLen', hBnd', hConst', hC16', hC8', hCh'⟩
-      have hOutsOk : ∀ m : Fin 16,
-          (stack'.drop ((if half then 14816 else 14560) + 16 * m.val)).take 16 =
-            Val.encodeLE .w128 (.v128 (Decaps768ReencNoiseCbdPure.hwCbd2OutVec sh64 m)) := by
-        intro m
-        have hAt := congrArg (fun l => l[m.val]?) hOuts
-        have hFr : (List.finRange 16)[m.val]? = some m := by rw [List.getElem?_eq_getElem (by simp)]; simp
-        simp only [List.getElem?_map, hFr, Option.map_some, Option.some.injEq] at hAt
-        have hSl := slice16_eq_of_get_cache16 hMRec hAt
-        rw [hSl, hOutEq m]
-      have hPres : ∀ idx < 34800,
-          ¬ (1792 ≤ idx ∧ idx < 2208) →
-          ¬ ((if half then 14816 else 14560) ≤ idx ∧ idx < (if half then 14816 else 14560) + 256) →
-          stack'[idx]? = stack[idx]? := by
-        intro idx hLt h1 h2
+  rcases bufsEnd' with _ | ⟨sbEnd, _ | ⟨sbInEnd, _ | _⟩⟩ <;> try cases hT3
+  simp only [Option.some.injEq, Prod.mk.injEq] at hT3
+  rcases hT3 with ⟨rfl, hTerm278, hCond, hNextArgs, hEndLen, hEndDq, hChSome, hSbInEq, hWrOk, hOuts⟩
+  subst hSbInEq
+  have hBases2 := runBrChain_preserves_bases 4 hRun2 (symBases_agree [sb0, sbIn])
+  have hBasesEnd := MlKemV5BufSim.stepMlKemOpsFast_preserves_bases hStep278 hBases2
+  refine bufReaches_runBrChain 4 (symBases_agree [sb0, sbIn]) hSymEmpty hAlloca hRun2 hM1 ?_
+  intro m2 hM2
+  refine bufReaches_condBr_of_stepMlKemOpsFast hBlk278 hTerm278 hBases2 hSymEmpty hAlloca
+    hStep278 (by rw [hCond]; rfl) hM2 ?_
+  intro mEnd hMEnd
+  rcases symBufsMatch_cons_elim hMEnd with ⟨cEnd, mR1, rfl, hMEnd0, hMR1⟩
+  rcases symBufsMatch_cons_elim hMR1 with ⟨cIn, mR2, rfl, hMEndIn, hMR2⟩
+  rw [symBufsMatch_nil_elim hMR2]
+  rcases hMEnd0 with ⟨sLo, rfl, hSLoL, hBnd', hConst', hC16', hC8', hCh'⟩
+  rcases hMEndIn with ⟨sIn', rfl, hSInL, _, _, _, _, hChIn'⟩
+  have hEndBase : sbEnd.base = ab 0 := hBasesEnd 0 sbEnd rfl
+  have hLoL : sLo.length = 30576 := by rw [hSLoL, hEndLen]
+  have hSInEq : sIn' = (stack.drop inOff).take 64 := by
+    dsimp only [inOff]; rw [hSh]; apply List.ext_getElem (by rw [hSInL, hShL])
+    intro idx hi1 hi2
+    have h16 := hChIn' (fIn4 c0 c1 c2 c3) (idx / 16) rfl rfl (by dsimp only [sbIn] at hSInL ⊢; omega)
+    have hOrig16 := hOrigIn0 (idx / 16) (by omega)
+    have hEq16 : (sIn'.drop (16 * (idx / 16))).take 16 = (sh64.drop (16 * (idx / 16))).take 16 := by
+      rw [h16, hOrig16]
+    have hAt := congrArg (fun l => l[idx % 16]?) hEq16
+    simp only [List.getElem?_take_of_lt (by omega : idx % 16 < 16), List.getElem?_drop,
+      show 16 * (idx / 16) + idx % 16 = idx by omega, List.getElem?_eq_getElem hi1, List.getElem?_eq_getElem hi2,
+      Option.some.injEq] at hAt
+    exact hAt
+  have hChOr0 : ∀ sb, ([sb0, sbIn] : List SymBuf)[0]? = some sb → sb.chunk16 = some fChunk ∨ sb.chunk16 = none := by
+    intro sb h; cases h; exact Or.inl rfl
+  have hChOr2 := runBrChain_preserves_chunk16_or_none 4 hRun2 hChOr0
+  have hChOrEnd := stepMlKemOpsFast_preserves_chunk16_or_none blk278.ops hStep278 hChOr2
+  have hEndCh : sbEnd.chunk16 = some fChunk := chunk16_eq_some_of_or_none (hChOrEnd sbEnd rfl) hChSome
+  have hMRec : sbEnd.Matches (.init sbEnd.base sbEnd.dq sLo) :=
+    ⟨sLo, rfl, hSLoL, hBnd', hConst', hC16', hC8', hCh'⟩
+  let stack' := sLo ++ stack.drop 30576
+  have hLen' : stack'.length = 34800 := by simp [stack', hLoL, hLen]
+  have hOutsOk : ∀ m : Fin 16,
+      (stack'.drop ((if half then 14816 else 14560) + 16 * m.val)).take 16 =
+        Val.encodeLE .w128 (.v128 (Decaps768ReencNoiseCbdPure.hwCbd2OutVec sh64 m)) := by
+    intro m
+    have hAt := congrArg (fun l => l[m.val]?) hOuts
+    have hFr : (List.finRange 16)[m.val]? = some m := by rw [List.getElem?_eq_getElem (by simp)]; simp
+    simp only [List.getElem?_map, hFr, Option.map_some, Option.some.injEq] at hAt
+    have hSl := slice16_eq_of_get_cache16 hMRec hAt
+    have hSlEq : (stack'.drop ((if half then 14816 else 14560) + 16 * m.val)).take 16 =
+        (sLo.drop ((if half then 14816 else 14560) + 16 * m.val)).take 16 := by
+      dsimp only [stack']
+      rw [List.drop_append, List.take_append_of_le_length (by rw [List.length_drop, hLoL]; cases half <;> simp <;> omega)]
+    rw [hSlEq, hSl, hOutEq m]
+  have hPres : ∀ idx < 34800,
+      ¬ (1792 ≤ idx ∧ idx < 2208) →
+      ¬ ((if half then 14816 else 14560) ≤ idx ∧ idx < (if half then 14816 else 14560) + 256) →
+      stack'[idx]? = stack[idx]? := by
+    intro idx hLt h1 h2
+    by_cases hLoIdx : idx < 30576
+    · dsimp only [stack']
+      rw [List.getElem?_append_left (by rw [hLoL]; exact hLoIdx)]
+      have hLoEq : sLo[idx]? = sLo0[idx]? := by
         refine stack_getElem?_eq_of_chunk16 hMRec hEndCh
-          (by rw [hEndLen]; exact hOrig) (by rw [hEndLen]) (by rw [hEndLen]; exact hLt) ?_
+          (by rw [hEndLen]; exact hOrig) (by rw [hEndLen]) (by rw [hEndLen]; exact hLoIdx) ?_
         refine lookupNat_none_of_all sbEnd.cache16 (16 * (idx / 16)) ?_
-        rw [List.all_eq_true]
-        intro p hp
+        rw [List.all_eq_true]; intro p hp
         have hP := List.all_eq_true.mp hWrOk p hp
         simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hP
         simp only [Bool.not_eq_true']
         show (p.1 == 16 * (idx / 16)) = false
         cases half <;> simp at hP h2 <;> exact beq_false_of_ne (by omega)
-      cases half
-      · simp only [Bool.not_false, ↓reduceIte]
-        have hNext' : ([54, 53, 52, 51, 50, 49, 45, 31].map (symEnvGet eEnd)) =
-            [.val (.int .w64 a0v), .val (.int .w64 a1v), .val (.int .w64 a2v),
-             .ptr 0 28496, .ptr 0 14560, .ptr 0 34864,
-             .val (.int .w64 256#64), .val (.int .w64 a19v)] := by
-          simpa [hTerm278] using hNextArgs
-        rw [hNext']
-        exact BufReaches.done _ _ _ _ ⟨stack', rfl, by rw [hEndBase, hEndDq], hEndLen', hOutsOk, hPres⟩
-      · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-        have hNext' : ([54, 53, 52, 51, 50, 49].map (symEnvGet eEnd)) =
-            [.val (.int .w64 a0v), .val (.int .w64 a1v), .val (.int .w64 a2v),
-             .ptr 0 28496, .ptr 0 14560, .ptr 0 34864] := by
-          simpa [hTerm278] using hNextArgs
-        rw [hNext']
-        exact BufReaches.done _ _ _ _ ⟨stack', rfl, by rw [hEndBase, hEndDq], hEndLen', hOutsOk, hPres⟩
+      rw [hLoEq]; dsimp only [sLo0]; exact List.getElem?_take_of_lt hLoIdx
+    · dsimp only [stack']
+      rw [List.getElem?_append_right (by rw [hLoL]; omega), hLoL, List.getElem?_drop,
+        show 30576 + (idx - 30576) = idx by omega]
+  cases half
+  · simp only [Bool.not_false, ↓reduceIte]
+    have hNext' : ([54, 53, 52, 51, 50, 49, 45, 31].map (symEnvGet eEnd)) =
+        [.val (.int .w64 a0v), .val (.int .w64 a1v), .val (.int .w64 a2v),
+         .ptr 0 28496, .ptr 0 14560, .ptr 0 34864,
+         .val (.int .w64 256#64), .val (.int .w64 a19v)] := by
+      simpa [hTerm278] using hNextArgs
+    rw [hNext']
+    exact BufReaches.done _ _ _ _ ⟨sLo, rfl, by rw [hEndBase, hEndDq, hSInEq], hLoL, hLen', hOutsOk, hPres⟩
+  · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    have hNext' : ([54, 53, 52, 51, 50, 49].map (symEnvGet eEnd)) =
+        [.val (.int .w64 a0v), .val (.int .w64 a1v), .val (.int .w64 a2v),
+         .ptr 0 28496, .ptr 0 14560, .ptr 0 34864] := by
+      simpa [hTerm278] using hNextArgs
+    rw [hNext']
+    exact BufReaches.done _ _ _ _ ⟨sLo, rfl, by rw [hEndBase, hEndDq, hSInEq], hLoL, hLen', hOutsOk, hPres⟩
 
 /-- Single outer polynomial iteration `i : Fin 4` (`b272 → b273..b278 × 2 → b279 → b272 / b280`):
     computes `e1[i] = kyberEncE1 coins i` into `[28496 + 512*i .. +512)`, preserving every byte
@@ -4528,7 +4981,7 @@ private theorem b272_iter_wp
          .ptr 0 28496, .ptr 0 14560, .ptr 0 34864,
          .val (.int .w64 0#64), .val (.int .w64 (0#64 ||| inPtr))],
         34800, .full, true, true) := by
-    intro inPtr; fin_cases i <;> rfl
+    intro inPtr; simp only [runBrChain_eq_FE]; fin_cases i <;> rfl
   let inPtrV : BitVec 64 := ab 0 + BitVec.ofNat 64 (30576 + 128 * i.val)
   refine arm64WpPromotedBlock_of_stack_bufReaches
     (nb := 273)
@@ -4679,7 +5132,10 @@ private theorem b272_iter_wp
            else [.ptr 0 34864]),
           34800, .full, true, true,
           (List.finRange 32).map fun k => some (fP k.val)) := by
-      intro fP; fin_cases i <;> rfl
+      intro fP
+      simp only [decBlk_eq_tree, stepMlKemOpsFast_ofArgs_eq_FE, opt_bind_map,
+        noiseEnvGet_toList, noiseEnvGet_toList_apply]
+      fin_cases i <;> rfl
     let fChunk3 := fCopyOf fPolyReal
     let sb3 : SymBuf := { base := ab 0, len := 34800, chunk16 := some fChunk3 }
     let bases3 : Nat → BitVec 64 := symBases [sb3]
@@ -5175,8 +5631,8 @@ private theorem b240_to_b243_wp
         (List.finRange 8).map fun j => some (f1 j.val),
         (List.finRange 8).map fun j => some (f2 j.val),
         (List.finRange 8).map fun j => some (f3 j.val),
-        (roSymBufs roFn).map fun s => (s.base, s.dq, s.constBytes)) :=
-    fun _ _ _ _ _ _ _ => rfl
+        (roSymBufs roFn).map fun s => (s.base, s.dq, s.constBytes)) := by
+    intro _ _ _ _ _ _ _; simp only [runBrChain_eq_FE]; rfl
   let fChunk := fChunkOf f0Real f1Real f2Real f3Real
   let sb0 : SymBuf := { base := ab 0, len := 34800, chunk16 := some fChunk }
   let sbufs0 := sb0 :: roSymBufs roFnReal
@@ -5436,9 +5892,84 @@ private theorem init_empty_buf {base : BitVec 64} {bs : List (BitVec 8)} {len : 
   ⟨bs, rfl, hLen, hBnd, fun _ h => (by cases h), fun _ _ h => (by cases h),
     fun _ _ h => (by cases h), fun _ _ h _ _ => (by cases h)⟩
 
+private theorem arm64WpPromotedBlock_of_stackSplitIn64_34792_bufReaches
+    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → Prop} {post tailPost : List Val → SepProp}
+    {F : SepProp} {b nb : BlockId} {args nextArgs : List Val} {regs : RegEnv}
+    {stack : List (BitVec 8)} {inOff : Nat} {P : List (BitVec 8) → Prop}
+    (hLen : stack.length = 34800)
+    (hInLo : 30576 ≤ inOff) (hInHi : inOff + 64 ≤ 34792)
+    (hReach : BufReaches (promoteFn mlkemV5KyberDec_l1 Mem2RegPlan.empty)
+      envCtx.symAddr ab cfg.tlsBase
+      (fun out m' => ∃ (sLo sHi : List (BitVec 8)),
+        out = .jump nb nextArgs regs ∧
+        m' = [.init (ab 0) .full sLo,
+              .init (ab 0 + 34792#64) .full sHi,
+              .init (ab 0 + BitVec.ofNat 64 inOff) .full ((stack.drop inOff).take 64)] ∧
+        sLo.length = 30576 ∧ sHi.length = 8 ∧
+        P (sLo ++ (stack.drop 30576).take 4216 ++ sHi))
+      b args regs
+      [.init (ab 0) .full (stack.take 30576),
+       .init (ab 0 + 34792#64) .full (stack.drop 34792),
+       .init (ab 0 + BitVec.ofNat 64 inOff) .full ((stack.drop inOff).take 64)]
+      arm64BufRawSem)
+    (hCont : ∀ stack' : List (BitVec 8), P stack' →
+      (ptsTo (ab 0) .full stack' ∗ F) ⊢
+        arm64WpPromotedBlock envCtx cfg ab onExit mlkemV5KyberDec_l1
+          (keptAllocaPlan 34800) post tailPost nb nextArgs regs) :
+    (ptsTo (ab 0) .full stack ∗ F) ⊢
+      arm64WpPromotedBlock envCtx cfg ab onExit mlkemV5KyberDec_l1
+        (keptAllocaPlan 34800) post tailPost b args regs := by
+  let sMid := (stack.drop 30576).take 4216
+  have hMidL : sMid.length = 4216 := by rw [List.length_take, List.length_drop, hLen]; omega
+  have hSplit0 := ptsTo_split_slice (base := ab 0) (bs := stack) (off := 30576) (len := 4216)
+    (by omega) (by omega)
+  have hSplitMid := ptsTo_split_slice (base := ab 0 + 30576#64) (bs := sMid) (off := inOff - 30576) (len := 64)
+    (by omega) (by omega)
+  have hInSlice : (sMid.drop (inOff - 30576)).take 64 = (stack.drop inOff).take 64 := by
+    have := slice_of_slice (bs := stack) (o1 := 30576) (l1 := 4216) (o2 := inOff - 30576) (l2 := 64) (by omega)
+    simpa only [sMid, show 30576 + (inOff - 30576) = inOff by omega] using this
+  have hInAddr : ab 0 + 30576#64 + BitVec.ofNat 64 (inOff - 30576) = ab 0 + BitVec.ofNat 64 inOff := by
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add]; exact congrArg (ab 0 + BitVec.ofNat 64 ·) (by omega)
+  rw [hInSlice, hInAddr] at hSplitMid
+  let Frest : SepProp :=
+    ptsTo (ab 0 + 30576#64) .full (sMid.take (inOff - 30576)) ∗
+    ptsTo (ab 0 + 30576#64 + BitVec.ofNat 64 (inOff - 30576 + 64)) .full (sMid.drop (inOff - 30576 + 64)) ∗ F
+  have hM0 : (ptsTo (ab 0) .full stack ∗ F) =
+      (interpBufMem arm64V4Arch.logic
+        [.init (ab 0) .full (stack.take 30576),
+         .init (ab 0 + 34792#64) .full (stack.drop 34792),
+         .init (ab 0 + BitVec.ofNat 64 inOff) .full ((stack.drop inOff).take 64)] ∗ Frest) := by
+    have hS0 : ptsTo (ab 0) .full stack =
+        (ptsTo (ab 0) .full (stack.take 30576) ∗ ptsTo (ab 0 + 30576#64) .full sMid ∗
+         ptsTo (ab 0 + 34792#64) .full (stack.drop 34792)) := hSplit0
+    rw [hS0, hSplitMid]; simp [interpBufMem, interpBufCell, Frest]; sep_perm
+  rw [hM0]
+  refine arm64WpPromotedBlock_of_bufReaches kyberDecV5_reencNoise_keptPlan_valid
+    (bufReaches_keptAllocaPlan hReach) ?_ ?_
+  · intro nb' nvs' nrs' m' ⟨sLo, sHi, hOut, hM', hLoL, hHiL, hP⟩
+    cases hOut; subst hM'
+    have hRe : (interpBufMem arm64V4Arch.logic
+          [.init (ab 0) .full sLo,
+           .init (ab 0 + 34792#64) .full sHi,
+           .init (ab 0 + BitVec.ofNat 64 inOff) .full ((stack.drop inOff).take 64)] ∗ Frest) =
+        (ptsTo (ab 0) .full (sLo ++ sMid ++ sHi) ∗ F) := by
+      have hApp : ptsTo (ab 0) .full (sLo ++ sMid ++ sHi) =
+          (ptsTo (ab 0) .full sLo ∗ ptsTo (ab 0 + 30576#64) .full sMid ∗ ptsTo (ab 0 + 34792#64) .full sHi) := by
+        rw [List.append_assoc,
+            ptsTo_append (by simp [hLoL, hMidL, hHiL]),
+            ptsTo_append (by simp [hMidL, hHiL])]
+        have hOff1 : ab 0 + BitVec.ofNat 64 sLo.length = ab 0 + 30576#64 := by rw [hLoL]
+        have hOff2 : ab 0 + 30576#64 + BitVec.ofNat 64 sMid.length = ab 0 + 34792#64 := by
+          rw [hMidL]; rw [BitVec.add_assoc]; rfl
+        rw [hOff1, hOff2]
+      rw [hApp, hSplitMid]; simp [interpBufMem, interpBufCell, Frest]; sep_perm
+    rw [hRe]; exact hCont (sLo ++ sMid ++ sHi) hP
+  · intro _ _ _ ⟨_, _, hOut, _⟩; cases hOut
+
 set_option maxHeartbeats 600000 in
 /-- Single inner `CBD2` iteration (`b244..b249`) for polynomial `i : Fin 4` and half `half : Bool`
-    of `r[i]`, splitting `[0..34784)` (`buf 0`) from `[34792..34800)` (`buf 1`, `.w64` spill of `rHat16`). -/
+    of `r[i]`, splitting `[0..30576)` (`buf 0`), `[34792..34800)` (`buf 1`), and `[inOff..inOff+64)` (`buf 2`). -/
 private theorem b244_iter_wp
     {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {onExit : ProcessOutcome → Prop} {post tailPost : List Val → SepProp}
@@ -5491,68 +6022,43 @@ private theorem b244_iter_wp
          .int .w64 (BitVec.ofNat 64 i.val), .int .w64 (BitVec.ofNat 64 (i.val + 1)),
          .int .w64 64434#64, .int .w64 63934#64, .int .w64 21438#64, .int .w64 39294#64,
          .int .w64 64855#64, .int .w64 63994#64] regs := by
-  let sLo0 := stack.take 34784
-  have hLo0L : sLo0.length = 34784 := by rw [List.length_take, hLen]; omega
-  let inK0 : Nat := 1911 + 8 * i.val + if half then 4 else 0
-  let chunkFn4 := fun (c0 c1 c2 c3 : BitVec 128) (k : Nat) =>
+  let inOff : Nat := 30576 + 128 * i.val + if half then 64 else 0
+  let sLo0 := stack.take 30576
+  have hLo0L : sLo0.length = 30576 := by rw [List.length_take, hLen]; omega
+  let fChunk : Nat → BitVec 128 := fun k =>
     match decCbd2CstChunk k with
     | some v => v
-    | none =>
-        if k == inK0 then c0
-        else if k == inK0 + 1 then c1
-        else if k == inK0 + 2 then c2
-        else if k == inK0 + 3 then c3
-        else word128OfBytesLE sLo0 (16 * k)
-  have hOrig0 : ∀ k, 16 * k + 16 ≤ 34784 →
-      (sLo0.drop (16 * k)).take 16 = Val.encodeLE .w128 (.v128 (chunkFn4
-        (word128OfBytesLE sh64 0) (word128OfBytesLE sh64 16)
-        (word128OfBytesLE sh64 32) (word128OfBytesLE sh64 48) k)) := by
+    | none => word128OfBytesLE sLo0 (16 * k)
+  have hOrig : ∀ k, 16 * k + 16 ≤ 30576 →
+      (sLo0.drop (16 * k)).take 16 = Val.encodeLE .w128 (.v128 (fChunk k)) := by
     intro k hk
     have hLoSl : (sLo0.drop (16 * k)).take 16 = (stack.drop (16 * k)).take 16 := by
-      have := slice_of_slice (bs := stack) (o1 := 0) (l1 := 34784) (o2 := 16 * k) (l2 := 16) (by omega)
+      have := slice_of_slice (bs := stack) (o1 := 0) (l1 := 30576) (o2 := 16 * k) (l2 := 16) (by omega)
       simpa [sLo0] using this
-    dsimp only [chunkFn4]
+    dsimp only [fChunk]
     cases hC : decCbd2CstChunk k with
     | some v => rw [hLoSl]; exact hCsts k v hC
-    | none =>
-        have hCh : ∀ j < 4,
-            (sLo0.drop (16 * (inK0 + j))).take 16 =
-              Val.encodeLE .w128 (.v128 (word128OfBytesLE sh64 (16 * j))) := by
-          intro j hj
-          have hOff : 16 * (inK0 + j) = (30576 + 128 * i.val + if half then 64 else 0) + 16 * j := by
-            cases half <;> simp [inK0] <;> omega
-          have hSL : (sLo0.drop (16 * (inK0 + j))).take 16 = (stack.drop (16 * (inK0 + j))).take 16 := by
-            have := slice_of_slice (bs := stack) (o1 := 0) (l1 := 34784) (o2 := 16 * (inK0 + j)) (l2 := 16)
-              (by cases half <;> simp [inK0] <;> omega)
-            simpa [sLo0] using this
-          rw [hSL, hOff, val_encodeLE_w128_chunk (by omega), ← hSh, slice_of_slice (by omega)]
-        by_cases h0 : k = inK0
-        · subst h0; simpa using hCh 0 (by omega)
-        · by_cases h1 : k = inK0 + 1
-          · subst h1; simp [beq_false_of_ne (by omega : inK0 + 1 ≠ inK0)]; exact hCh 1 (by omega)
-          · by_cases h2 : k = inK0 + 2
-            · subst h2; simp [beq_false_of_ne (by omega : inK0 + 2 ≠ inK0),
-                beq_false_of_ne (by omega : inK0 + 2 ≠ inK0 + 1)]; exact hCh 2 (by omega)
-            · by_cases h3 : k = inK0 + 3
-              · subst h3; simp [beq_false_of_ne (by omega : inK0 + 3 ≠ inK0),
-                  beq_false_of_ne (by omega : inK0 + 3 ≠ inK0 + 1),
-                  beq_false_of_ne (by omega : inK0 + 3 ≠ inK0 + 2)]; exact hCh 3 (by omega)
-              · simp [beq_false_of_ne h0, beq_false_of_ne h1, beq_false_of_ne h2, beq_false_of_ne h3]
-                exact (val_encodeLE_w128_chunk (by rw [hLo0L]; omega)).symm
+    | none => exact (val_encodeLE_w128_chunk (by rw [hLo0L]; omega)).symm
+  have hOrigIn0 : ∀ k, 16 * k + 16 ≤ 64 →
+      (sh64.drop (16 * k)).take 16 = Val.encodeLE .w128 (.v128
+        (fIn4 (word128OfBytesLE sh64 0) (word128OfBytesLE sh64 16)
+              (word128OfBytesLE sh64 32) (word128OfBytesLE sh64 48) k)) := by
+    intro k hk
+    match k with
+    | 0 | 1 | 2 | 3 => exact (val_encodeLE_w128_chunk (by omega)).symm
+    | _ + 4 => omega
   have hT0 := simdDeinterleave4_16b_eq_bytes sh64 0
   have hT1 := simdDeinterleave4_16b_eq_bytes sh64 1
   have hT2 := simdDeinterleave4_16b_eq_bytes sh64 2
   have hT3 := simdDeinterleave4_16b_eq_bytes sh64 3
-  generalize hC0 : word128OfBytesLE sh64 0 = c0 at hOrig0 hT0 hT1 hT2 hT3
-  generalize hC1 : word128OfBytesLE sh64 16 = c1 at hOrig0 hT0 hT1 hT2 hT3
-  generalize hC2 : word128OfBytesLE sh64 32 = c2 at hOrig0 hT0 hT1 hT2 hT3
-  generalize hC3 : word128OfBytesLE sh64 48 = c3 at hOrig0 hT0 hT1 hT2 hT3
-  let fChunk := chunkFn4 c0 c1 c2 c3
-  have hOrig : ∀ k, 16 * k + 16 ≤ 34784 →
-      (sLo0.drop (16 * k)).take 16 = Val.encodeLE .w128 (.v128 (fChunk k)) := hOrig0
-  let sb0 : SymBuf := { base := ab 0, len := 34784, chunk16 := some fChunk }
+  generalize hC0 : word128OfBytesLE sh64 0 = c0 at hOrigIn0 hT0 hT1 hT2 hT3
+  generalize hC1 : word128OfBytesLE sh64 16 = c1 at hOrigIn0 hT0 hT1 hT2 hT3
+  generalize hC2 : word128OfBytesLE sh64 32 = c2 at hOrigIn0 hT0 hT1 hT2 hT3
+  generalize hC3 : word128OfBytesLE sh64 48 = c3 at hOrigIn0 hT0 hT1 hT2 hT3
+  let sb0 : SymBuf := { base := ab 0, len := 30576, chunk16 := some fChunk }
   let sb1 : SymBuf := { base := ab 0 + 34792#64, len := 8 }
-  let bases : Nat → BitVec 64 := symBases [sb0, sb1]
+  let sbIn : SymBuf := { base := ab 0 + BitVec.ofNat 64 inOff, len := 64, chunk16 := some (fIn4 c0 c1 c2 c3) }
+  let bases : Nat → BitVec 64 := symBases [sb0, sb1, sbIn]
   have hAlloca : ∀ slot sv, (fun s => if s == 0 then some (SymVal.ptr 0 0) else none) slot = some sv →
       sv.eval bases = .int .w64 (ab slot) := by
     intro slot sv h; cases slot <;> simp at h; subst h; rfl
@@ -5606,12 +6112,12 @@ private theorem b244_iter_wp
          .val (.int .w64 62209#64), .val (.int .w64 20159#64), .val (.int .w64 iv), .val (.int .w64 i1v),
          .val (.int .w64 64434#64), .val (.int .w64 63934#64), .val (.int .w64 21438#64),
          .val (.int .w64 39294#64), .val (.int .w64 64855#64), .val (.int .w64 63994#64)]
-        [sb0, sb1W]).bind (fun (bEnd, argsEnd, bufsEnd) =>
+        [sb0, sb1W, sbIn]).bind (fun (bEnd, argsEnd, bufsEnd) =>
       (mlkemV5KyberDec_l1.blocks[249]?).bind fun blk249 =>
       (stepMlKemOpsFast (fun _ => none) (fun s => if s == 0 then some (.ptr 0 0) else none)
         blk249.ops argsEnd.reverse bufsEnd).bind fun (eEnd, bufsEnd') =>
       match bufsEnd' with
-      | [sbEnd0, sbEnd1] =>
+      | [sbEnd0, sbEnd1, sbEndIn] =>
           let cond := symEnvGet eEnd 0
           let nextArgs := match blk249.term with
             | .condBr _ _ ta _ ea => (if half then ea else ta).map (symEnvGet eEnd)
@@ -5621,7 +6127,7 @@ private theorem b244_iter_wp
             (1792 ≤ p.1 && p.1 < 2208) || (outOff ≤ p.1 && p.1 < outOff + 256)
           let outs := (List.finRange 16).map fun m => lookupNat sbEnd0.cache16 (outOff + 16 * m.val)
           some (bEnd, blk249.term, cond, nextArgs, sbEnd0.len, sbEnd0.dq, sbEnd0.chunk16.isSome,
-            sbEnd1.len, sbEnd1.dq, wrOk, outs)
+            sbEnd1.len, sbEnd1.dq, sbEndIn, wrOk, outs)
       | _ => none) =
       some (249,
         .condBr 0 244 [77, 76, 17, 74, 73, 72, 71, 70, 69, 68, 67, 63, 62, 61, 60, 59, 58, 45, 44, 43, 42, 41, 40, 39, 38, 37, 36, 35, 34, 33]
@@ -5647,17 +6153,18 @@ private theorem b244_iter_wp
            .val (.int .w64 iv), .val (.int .w64 i1v),
            .val (.int .w64 64434#64), .val (.int .w64 63934#64), .val (.int .w64 21438#64),
            .val (.int .w64 39294#64), .val (.int .w64 64855#64), .val (.int .w64 63994#64)]),
-        34784, .full, true, 8, .full, true,
+        30576, .full, true, 8, .full, sbIn, true,
         (List.finRange 16).map fun m => some (hwCbd2OutVec_fromEO e0 o0 e1 o1 e2 o2 e3 o3 m)) := by
     intro _ _ _ _ _ _ _ _ _ _ _ _ _ _
+    simp only [runBrChain_eq_FE, decBlk_eq_tree, stepMlKemOpsFast_ofArgs_eq_FE, opt_bind_map,
+      noiseEnvGet_toList, noiseEnvGet_toList_apply]
     cases half <;> rfl
-  -- Cut 1 (`b244`): 1 block (85 ops) storing `rHat16` at `[34792..34800)` (`buf 1` off 0)
-  have hHead : ∀ (pSh rHat16 zPtr iv i1v : BitVec 64),
+  -- Cut 1 (`b244`): 1 block (85 ops) — independent of `i` and `half`! Runs ONCE instead of 8x!
+  have hHead : ∀ (hVal pSh rHat16 zPtr iv i1v : BitVec 64),
       runBrChain mlkemV5KyberDec_l1 (fun _ => none) (fun s => if s == 0 then some (.ptr 0 0) else none)
         1 244
-        [.val (.int .w64 (if half then 256#64 else 0#64)),
-         .val (.int .w64 pSh), .val (.int .w64 rHat16),
-         .ptr 0 (30576 + 128 * i.val + if half then 64 else 0),
+        [.val (.int .w64 hVal),
+         .val (.int .w64 pSh), .val (.int .w64 rHat16), .ptr 2 0,
          .val (.int .w64 411#64), .ptr 0 14560, .val (.int .w64 18426#64), .val (.int .w64 1017#64),
          .val (.int .w64 zPtr), .val (.int .w64 55004#64), .ptr 1 72,
          .val (.int .w64 37463#64), .val (.int .w64 24313#64), .val (.int .w64 732#64), .val (.int .w64 608#64),
@@ -5666,11 +6173,10 @@ private theorem b244_iter_wp
          .val (.int .w64 iv), .val (.int .w64 i1v),
          .val (.int .w64 64434#64), .val (.int .w64 63934#64), .val (.int .w64 21438#64),
          .val (.int .w64 39294#64), .val (.int .w64 64855#64), .val (.int .w64 63994#64)]
-        [sb0, sb1] =
+        [sb0, sb1, sbIn] =
       some (245,
-        [.val (.int .w64 (if half then 256#64 else 0#64)),
-         .val (.int .w64 pSh), .ptr 0 2128, .ptr 0 2128,
-         .ptr 0 (30576 + 128 * i.val + (if half then 64 else 0) + 64),
+        [.val (.int .w64 hVal),
+         .val (.int .w64 pSh), .ptr 0 2128, .ptr 0 2128, .ptr 2 64,
          .val (.int .w64 411#64), .ptr 0 14560, .val (.int .w64 18426#64), .val (.int .w64 1017#64),
          .val (.int .w64 zPtr), .val (.int .w64 55004#64), .ptr 1 72,
          .val (.v128 o1v), .val (.int .w64 37463#64), .val (.int .w64 24313#64),
@@ -5681,10 +6187,13 @@ private theorem b244_iter_wp
          .val (.int .w64 62209#64), .val (.int .w64 20159#64), .val (.int .w64 iv), .val (.int .w64 i1v),
          .val (.int .w64 64434#64), .val (.int .w64 63934#64), .val (.int .w64 21438#64),
          .val (.int .w64 39294#64), .val (.int .w64 64855#64), .val (.int .w64 63994#64)],
-        [sb0, { base := ab 0 + 34792#64, len := 8, cache8 := [(0, rHat16)] }]) := by
-    intro _ _ _ _ _
-    fin_cases i <;> cases half <;> rfl
-  refine arm64WpPromotedBlock_of_stackSplit34792_bufReaches hLen (P := fun stack' =>
+        [sb0, { base := ab 0 + 34792#64, len := 8, cache8 := [(0, rHat16)] }, sbIn]) := by
+    intro _ _ _ _ _ _
+    simp only [runBrChain_eq_FE]; rfl
+  refine arm64WpPromotedBlock_of_stackSplitIn64_34792_bufReaches (inOff := inOff) hLen
+    (by dsimp only [inOff]; have := i.isLt; cases half <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega)
+    (by dsimp only [inOff]; have := i.isLt; cases half <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega)
+    (P := fun stack' =>
       stack'.length = 34800 ∧
       (∀ m : Fin 16,
         (stack'.drop ((if half then 14816 else 14560) + 16 * m.val)).take 16 =
@@ -5702,15 +6211,26 @@ private theorem b244_iter_wp
   let ivV : BitVec 64 := BitVec.ofNat 64 i.val
   let i1vV : BitVec 64 := BitVec.ofNat 64 (i.val + 1)
   have hX29 : (SymVal.ptr 1 72).eval bases = .int .w64 (ab 0 + 34864#64) := by
-    show Val.int .w64 ((ab 0 + 34792#64) + 72#64) = Val.int .w64 (ab 0 + 34864#64)
+    change Val.int .w64 ((ab 0 + 34792#64) + 72#64) = Val.int .w64 (ab 0 + 34864#64)
     rw [BitVec.add_assoc]; rfl
-  have hM0 : SymBufsMatch [sb0, sb1]
-      [.init (ab 0) .full sLo0, .init (ab 0 + 34792#64) .full (stack.drop 34792)] :=
+  have hPtrIn0 : (SymVal.ptr 2 0).eval bases = .int .w64 (ab 0 + BitVec.ofNat 64 inOff) := rfl
+  have hPtrIn64 : (SymVal.ptr 2 64).eval bases = .int .w64 pInNextV := by
+    change Val.int .w64 ((ab 0 + BitVec.ofNat 64 inOff) + 64#64) = Val.int .w64 pInNextV
+    dsimp only [inOff, pInNextV]
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+  have hM0 : SymBufsMatch [sb0, sb1, sbIn]
+      [.init (ab 0) .full sLo0,
+       .init (ab 0 + 34792#64) .full (stack.drop 34792),
+       .init (ab 0 + BitVec.ofNat 64 inOff) .full ((stack.drop inOff).take 64)] :=
     symBufsMatch_cons
       (by dsimp only [sb0]; rw [← hLo0L]; exact init_chunk16_noConst (by omega) (by rw [hLo0L]; exact hOrig))
       (symBufsMatch_cons
         (init_empty_buf (by rw [List.length_drop, hLen]) (by decide))
-        symBufsMatch_nil)
+        (symBufsMatch_cons
+          (by dsimp only [sbIn, inOff]; rw [hSh]
+              exact ⟨sh64, rfl, hShL, (by dsimp only; decide), (fun _ h => by cases h), (fun _ _ h => by cases h),
+                (fun _ _ h => by cases h), (fun _ k h _ hLt => by cases h; exact hOrigIn0 k hLt)⟩)
+          symBufsMatch_nil))
   have hArgsInit :
       [Val.int .w64 (if half then 256#64 else 0#64),
        .int .w64 pShV, .int .w64 rHat16V,
@@ -5724,8 +6244,7 @@ private theorem b244_iter_wp
        .int .w64 64434#64, .int .w64 63934#64, .int .w64 21438#64, .int .w64 39294#64,
        .int .w64 64855#64, .int .w64 63994#64] =
       ([.val (.int .w64 (if half then 256#64 else 0#64)),
-        .val (.int .w64 pShV), .val (.int .w64 rHat16V),
-        .ptr 0 (30576 + 128 * i.val + if half then 64 else 0),
+        .val (.int .w64 pShV), .val (.int .w64 rHat16V), .ptr 2 0,
         .val (.int .w64 411#64), .ptr 0 14560, .val (.int .w64 18426#64), .val (.int .w64 1017#64),
         .val (.int .w64 zPtrV), .val (.int .w64 55004#64), .ptr 1 72,
         .val (.int .w64 37463#64), .val (.int .w64 24313#64), .val (.int .w64 732#64), .val (.int .w64 608#64),
@@ -5735,16 +6254,14 @@ private theorem b244_iter_wp
         .val (.int .w64 64434#64), .val (.int .w64 63934#64), .val (.int .w64 21438#64),
         .val (.int .w64 39294#64), .val (.int .w64 64855#64), .val (.int .w64 63994#64)].map
           (SymVal.eval bases)) := by
-    simp only [List.map_cons, List.map_nil, hX29]
-    fin_cases i <;> cases half <;> rfl
+    simp only [List.map_cons, List.map_nil, hX29, hPtrIn0]; rfl
   rw [hArgsInit]
-  refine bufReaches_runBrChain 1 (symBases_agree [sb0, sb1]) hSymEmpty hAlloca
-    (hHead pShV rHat16V zPtrV ivV i1vV) hM0 ?_
+  refine bufReaches_runBrChain 1 (symBases_agree [sb0, sb1, sbIn]) hSymEmpty hAlloca
+    (hHead (if half then 256#64 else 0#64) pShV rHat16V zPtrV ivV i1vV) hM0 ?_
   intro m1 hM1
   have hBridge245 :
       ([.val (.int .w64 (if half then 256#64 else 0#64)),
-        .val (.int .w64 pShV), .ptr 0 2128, .ptr 0 2128,
-        .ptr 0 (30576 + 128 * i.val + (if half then 64 else 0) + 64),
+        .val (.int .w64 pShV), .ptr 0 2128, .ptr 0 2128, .ptr 2 64,
         .val (.int .w64 411#64), .ptr 0 14560, .val (.int .w64 18426#64), .val (.int .w64 1017#64),
         .val (.int .w64 zPtrV), .val (.int .w64 55004#64), .ptr 1 72,
         .val (.v128 o1v), .val (.int .w64 37463#64), .val (.int .w64 24313#64),
@@ -5767,138 +6284,145 @@ private theorem b244_iter_wp
         .val (.int .w64 62209#64), .val (.int .w64 20159#64), .val (.int .w64 ivV), .val (.int .w64 i1vV),
         .val (.int .w64 64434#64), .val (.int .w64 63934#64), .val (.int .w64 21438#64),
         .val (.int .w64 39294#64), .val (.int .w64 64855#64), .val (.int .w64 63994#64)].map (SymVal.eval bases)) := by
-    fin_cases i <;> cases half <;> rfl
+    simp only [List.map_cons, List.map_nil, hPtrIn64]; rfl
   rw [hBridge245]
   have hTailInst := hTail pShV rHat16V pInNextV zPtrV ivV i1vV e0v o0v e1v o1v e2v o2v e3v o3v
   rcases Option.bind_eq_some_iff.mp hTailInst with ⟨⟨bEnd, argsEnd, bufsEnd⟩, hRun2, hT1⟩
   rcases Option.bind_eq_some_iff.mp hT1 with ⟨blk249, hBlk249, hT2⟩
   rcases Option.bind_eq_some_iff.mp hT2 with ⟨⟨eEnd, bufsEnd'⟩, hStep249, hT3⟩
-  cases bufsEnd' with
-  | nil => cases hT3
-  | cons sbEnd0 restEnd =>
-    cases restEnd with
-    | nil => cases hT3
-    | cons sbEnd1 restEnd2 =>
-      cases restEnd2 with
-      | cons _ _ => cases hT3
-      | nil =>
-        simp only [Option.some.injEq, Prod.mk.injEq] at hT3
-        rcases hT3 with ⟨rfl, hTerm249, hCond, hNextArgs, hEndLen0, hEndDq0, hChSome0, hEndLen1, hEndDq1, hWrOk, hOuts⟩
-        have hBases1 : ∀ j sb, ([sb0, { base := ab 0 + 34792#64, len := 8, cache8 := [(0, rHat16V)] }] : List SymBuf)[j]? = some sb → sb.base = bases j := by
-          intro j sb hj; match j with | 0 | 1 => simp at hj; subst hj; rfl | j + 2 => simp at hj
-        have hBases2 := runBrChain_preserves_bases 4 hRun2 hBases1
-        have hBasesEnd := MlKemV5BufSim.stepMlKemOpsFast_preserves_bases hStep249 hBases2
-        refine bufReaches_runBrChain 4 hBases1 hSymEmpty hAlloca hRun2 hM1 ?_
-        intro m2 hM2
-        refine bufReaches_condBr_of_stepMlKemOpsFast hBlk249 hTerm249 hBases2 hSymEmpty hAlloca
-          hStep249 (by rw [hCond]; rfl) hM2 ?_
-        intro mEnd hMEnd
-        rcases symBufsMatch_cons_elim hMEnd with ⟨cEnd0, mR1, rfl, hMEnd0, hMR1⟩
-        rcases symBufsMatch_cons_elim hMR1 with ⟨cEnd1, mR2, rfl, hMEnd1, hMR2⟩
-        rw [symBufsMatch_nil_elim hMR2]
-        rcases hMEnd0 with ⟨sLo, rfl, hSLoL, hSB0, hSCo0, hSC16_0, hSC8_0, hSCh0⟩
-        rcases hMEnd1 with ⟨sHi, rfl, hSHiL, _, _, _, _, _⟩
-        have hEndBase0 : sbEnd0.base = ab 0 := hBasesEnd 0 sbEnd0 rfl
-        have hEndBase1 : sbEnd1.base = ab 0 + 34792#64 := hBasesEnd 1 sbEnd1 rfl
-        have hLoL : sLo.length = 34784 := by rw [hSLoL, hEndLen0]
-        have hHiL : sHi.length = 8 := by rw [hSHiL, hEndLen1]
-        have hChOr0 : ∀ sb, ([sb0, { base := ab 0 + 34792#64, len := 8, cache8 := [(0, rHat16V)] }] : List SymBuf)[0]? = some sb → sb.chunk16 = some fChunk ∨ sb.chunk16 = none := by
-          intro sb h; cases h; exact Or.inl rfl
-        have hChOr2 := runBrChain_preserves_chunk16_or_none 4 hRun2 hChOr0
-        have hChOrEnd := stepMlKemOpsFast_preserves_chunk16_or_none blk249.ops hStep249 hChOr2
-        have hEndCh0 : sbEnd0.chunk16 = some fChunk := chunk16_eq_some_of_or_none (hChOrEnd sbEnd0 rfl) hChSome0
-        have hMRec0 : sbEnd0.Matches (.init sbEnd0.base sbEnd0.dq sLo) :=
-          ⟨sLo, rfl, hSLoL, hSB0, hSCo0, hSC16_0, hSC8_0, hSCh0⟩
-        let sMid := (stack.drop 34784).take 8
-        have hMidL : sMid.length = 8 := by rw [List.length_take, List.length_drop, hLen]; omega
-        let stack' := sLo ++ sMid ++ sHi
-        have hLen' : stack'.length = 34800 := by simp [stack', hLoL, hMidL, hHiL]
-        have hOutsOk : ∀ m : Fin 16,
-            (stack'.drop ((if half then 14816 else 14560) + 16 * m.val)).take 16 =
-              Val.encodeLE .w128 (.v128 (Decaps768ReencNoiseCbdPure.hwCbd2OutVec sh64 m)) := by
-          intro m
-          have hAt := congrArg (fun l => l[m.val]?) hOuts
-          have hFr : (List.finRange 16)[m.val]? = some m := by rw [List.getElem?_eq_getElem (by simp)]; simp
-          simp only [List.getElem?_map, hFr, Option.map_some, Option.some.injEq] at hAt
-          have hSl := slice16_eq_of_get_cache16 hMRec0 hAt
-          have hSlEq : (stack'.drop ((if half then 14816 else 14560) + 16 * m.val)).take 16 =
-              (sLo.drop ((if half then 14816 else 14560) + 16 * m.val)).take 16 := by
-            dsimp only [stack']
-            rw [List.append_assoc, List.drop_append, List.take_append_of_le_length (by rw [List.length_drop, hLoL]; cases half <;> simp <;> omega)]
-          rw [hSlEq, hSl, hOutEq m]
-        have hPres : ∀ idx < 34800,
-            ¬ (1792 ≤ idx ∧ idx < 2208) →
-            ¬ ((if half then 14816 else 14560) ≤ idx ∧ idx < (if half then 14816 else 14560) + 256) →
-            ¬ (34792 ≤ idx ∧ idx < 34800) →
-            stack'[idx]? = stack[idx]? := by
-          intro idx hLt h1 h2 h3
-          by_cases hLo : idx < 34784
-          · have hGet1 : stack'[idx]? = sLo[idx]? := by
-              dsimp only [stack']
-              rw [List.append_assoc, List.getElem?_append_left (by omega)]
-            have hGet2 : sLo0[idx]? = stack[idx]? := by
-              dsimp only [sLo0]; rw [List.getElem?_take_of_lt hLo]
-            rw [hGet1, ← hGet2]
-            refine stack_getElem?_eq_of_chunk16 hMRec0 hEndCh0
-              (by rw [hEndLen0]; exact hOrig) (by rw [hEndLen0]) (by rw [hEndLen0]; exact hLo) ?_
-            refine lookupNat_none_of_all sbEnd0.cache16 (16 * (idx / 16)) ?_
-            rw [List.all_eq_true]
-            intro p hp
-            have hP := List.all_eq_true.mp hWrOk p hp
-            simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hP
-            simp only [Bool.not_eq_true']
-            show (p.1 == 16 * (idx / 16)) = false
-            cases half <;> simp at hP h2 <;> exact beq_false_of_ne (by omega)
-          · have hMid : 34784 ≤ idx ∧ idx < 34792 := by omega
-            dsimp only [stack', sMid]
-            rw [List.append_assoc, List.getElem?_append_right (by omega),
-                List.getElem?_append_left (by rw [hLoL, hMidL]; omega),
-                List.getElem?_take_of_lt (by omega), List.getElem?_drop]
-            congr 1; omega
-        cases half
-        · simp only [Bool.not_false, ↓reduceIte]
-          have hNext' := hNextArgs
-          simp only [hTerm249, Bool.false_eq_true, ↓reduceIte] at hNext'
-          rw [hNext']
-          have hMap : ([.val (.int .w64 256#64), .val (.int .w64 pShV), .val (.int .w64 rHat16V), .val (.int .w64 pInNextV),
-              .val (.int .w64 411#64), .ptr 0 14560, .val (.int .w64 18426#64), .val (.int .w64 1017#64),
-              .val (.int .w64 zPtrV), .val (.int .w64 55004#64), .ptr 1 72,
-              .val (.int .w64 37463#64), .val (.int .w64 24313#64), .val (.int .w64 732#64), .val (.int .w64 608#64),
-              .val (.int .w64 8800#64), .val (.int .w64 8859#64), .val (.int .w64 26675#64), .val (.int .w64 63965#64),
-              .val (.int .w64 49373#64), .val (.int .w64 62209#64), .val (.int .w64 20159#64),
-              .val (.int .w64 ivV), .val (.int .w64 i1vV),
-              .val (.int .w64 64434#64), .val (.int .w64 63934#64), .val (.int .w64 21438#64),
-              .val (.int .w64 39294#64), .val (.int .w64 64855#64), .val (.int .w64 63994#64)].map (SymVal.eval bases)) =
-              [.int .w64 256#64, .int .w64 pShV, .int .w64 rHat16V,
-               .int .w64 (ab 0 + BitVec.ofNat 64 (30576 + 128 * i.val + 64)),
-               .int .w64 411#64, .int .w64 (ab 0 + 14560#64), .int .w64 18426#64, .int .w64 1017#64,
-               .int .w64 zPtrV, .int .w64 55004#64, .int .w64 (ab 0 + 34864#64),
-               .int .w64 37463#64, .int .w64 24313#64, .int .w64 732#64, .int .w64 608#64,
-               .int .w64 8800#64, .int .w64 8859#64, .int .w64 26675#64, .int .w64 63965#64,
-               .int .w64 49373#64, .int .w64 62209#64, .int .w64 20159#64,
-               .int .w64 ivV, .int .w64 i1vV,
-               .int .w64 64434#64, .int .w64 63934#64, .int .w64 21438#64, .int .w64 39294#64,
-               .int .w64 64855#64, .int .w64 63994#64] := by
-            simp only [List.map_cons, List.map_nil, hX29]; rfl
-          exact BufReaches.done _ _ _ _ ⟨sLo, sHi, by rw [hMap]; simp [pShV, rHat16V, zPtrV, ivV, i1vV],
-            by rw [hEndBase0, hEndDq0, hEndBase1, hEndDq1], hLoL, hHiL, ⟨hLen', hOutsOk, hPres⟩⟩
-        · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-          have hNext' := hNextArgs
-          simp only [hTerm249, ↓reduceIte] at hNext'
-          rw [hNext']
-          have hMap : ([.val (.int .w64 pShV), .val (.int .w64 rHat16V),
-              .val (.int .w64 411#64), .ptr 0 14560, .val (.int .w64 18426#64), .val (.int .w64 1017#64),
-              .val (.int .w64 zPtrV), .val (.int .w64 55004#64), .ptr 1 72,
-              .val (.int .w64 37463#64), .val (.int .w64 24313#64), .val (.int .w64 732#64), .val (.int .w64 608#64),
-              .val (.int .w64 8800#64), .val (.int .w64 8859#64), .val (.int .w64 26675#64), .val (.int .w64 63965#64),
-              .val (.int .w64 49373#64), .val (.int .w64 62209#64), .val (.int .w64 20159#64),
-              .val (.int .w64 ivV), .val (.int .w64 i1vV),
-              .val (.int .w64 64434#64), .val (.int .w64 63934#64), .val (.int .w64 21438#64),
-              .val (.int .w64 39294#64), .val (.int .w64 64855#64), .val (.int .w64 63994#64)].map (SymVal.eval bases)) =
-              kyberDecB250Args envCtx ab i := by
-            simp only [List.map_cons, List.map_nil, hX29]; rfl
-          exact BufReaches.done _ _ _ _ ⟨sLo, sHi, by rw [hMap],
-            by rw [hEndBase0, hEndDq0, hEndBase1, hEndDq1], hLoL, hHiL, ⟨hLen', hOutsOk, hPres⟩⟩
+  rcases bufsEnd' with _ | ⟨sbEnd0, _ | ⟨sbEnd1, _ | ⟨sbEndIn, _ | _⟩⟩⟩ <;> try cases hT3
+  simp only [Option.some.injEq, Prod.mk.injEq] at hT3
+  rcases hT3 with ⟨rfl, hTerm249, hCond, hNextArgs, hEndLen0, hEndDq0, hChSome0, hEndLen1, hEndDq1, hSbInEq, hWrOk, hOuts⟩
+  subst hSbInEq
+  have hBases1 : ∀ j sb, ([sb0, { base := ab 0 + 34792#64, len := 8, cache8 := [(0, rHat16V)] }, sbIn] : List SymBuf)[j]? = some sb → sb.base = bases j := by
+    intro j sb hj; match j with | 0 | 1 | 2 => simp at hj; subst hj; rfl | _ + 3 => simp at hj
+  have hBases2 := runBrChain_preserves_bases 4 hRun2 hBases1
+  have hBasesEnd := MlKemV5BufSim.stepMlKemOpsFast_preserves_bases hStep249 hBases2
+  refine bufReaches_runBrChain 4 hBases1 hSymEmpty hAlloca hRun2 hM1 ?_
+  intro m2 hM2
+  refine bufReaches_condBr_of_stepMlKemOpsFast hBlk249 hTerm249 hBases2 hSymEmpty hAlloca
+    hStep249 (by rw [hCond]; rfl) hM2 ?_
+  intro mEnd hMEnd
+  rcases symBufsMatch_cons_elim hMEnd with ⟨cEnd0, mR1, rfl, hMEnd0, hMR1⟩
+  rcases symBufsMatch_cons_elim hMR1 with ⟨cEnd1, mR2, rfl, hMEnd1, hMR2⟩
+  rcases symBufsMatch_cons_elim hMR2 with ⟨cEndIn, mR3, rfl, hMEndIn, hMR3⟩
+  rw [symBufsMatch_nil_elim hMR3]
+  rcases hMEnd0 with ⟨sLo, rfl, hSLoL, hSB0, hSCo0, hSC16_0, hSC8_0, hSCh0⟩
+  rcases hMEnd1 with ⟨sHi, rfl, hSHiL, _, _, _, _, _⟩
+  rcases hMEndIn with ⟨sIn', rfl, hSInL, _, _, _, _, hChIn'⟩
+  have hEndBase0 : sbEnd0.base = ab 0 := hBasesEnd 0 sbEnd0 rfl
+  have hEndBase1 : sbEnd1.base = ab 0 + 34792#64 := hBasesEnd 1 sbEnd1 rfl
+  have hLoL : sLo.length = 30576 := by rw [hSLoL, hEndLen0]
+  have hHiL : sHi.length = 8 := by rw [hSHiL, hEndLen1]
+  have hSInEq : sIn' = (stack.drop inOff).take 64 := by
+    dsimp only [inOff]; rw [hSh]; apply List.ext_getElem (by rw [hSInL, hShL])
+    intro idx hi1 hi2
+    have h16 := hChIn' (fIn4 c0 c1 c2 c3) (idx / 16) rfl rfl (by dsimp only [sbIn] at hSInL ⊢; omega)
+    have hOrig16 := hOrigIn0 (idx / 16) (by omega)
+    have hEq16 : (sIn'.drop (16 * (idx / 16))).take 16 = (sh64.drop (16 * (idx / 16))).take 16 := by
+      rw [h16, hOrig16]
+    have hAt := congrArg (fun l => l[idx % 16]?) hEq16
+    simp only [List.getElem?_take_of_lt (by omega : idx % 16 < 16), List.getElem?_drop,
+      show 16 * (idx / 16) + idx % 16 = idx by omega, List.getElem?_eq_getElem hi1, List.getElem?_eq_getElem hi2,
+      Option.some.injEq] at hAt
+    exact hAt
+  have hChOr0 : ∀ sb, ([sb0, { base := ab 0 + 34792#64, len := 8, cache8 := [(0, rHat16V)] }, sbIn] : List SymBuf)[0]? = some sb → sb.chunk16 = some fChunk ∨ sb.chunk16 = none := by
+    intro sb h; cases h; exact Or.inl rfl
+  have hChOr2 := runBrChain_preserves_chunk16_or_none 4 hRun2 hChOr0
+  have hChOrEnd := stepMlKemOpsFast_preserves_chunk16_or_none blk249.ops hStep249 hChOr2
+  have hEndCh0 : sbEnd0.chunk16 = some fChunk := chunk16_eq_some_of_or_none (hChOrEnd sbEnd0 rfl) hChSome0
+  have hMRec0 : sbEnd0.Matches (.init sbEnd0.base sbEnd0.dq sLo) :=
+    ⟨sLo, rfl, hSLoL, hSB0, hSCo0, hSC16_0, hSC8_0, hSCh0⟩
+  let sMid := (stack.drop 30576).take 4216
+  have hMidL : sMid.length = 4216 := by rw [List.length_take, List.length_drop, hLen]; omega
+  let stack' := sLo ++ sMid ++ sHi
+  have hLen' : stack'.length = 34800 := by simp [stack', hLoL, hMidL, hHiL]
+  have hOutsOk : ∀ m : Fin 16,
+      (stack'.drop ((if half then 14816 else 14560) + 16 * m.val)).take 16 =
+        Val.encodeLE .w128 (.v128 (Decaps768ReencNoiseCbdPure.hwCbd2OutVec sh64 m)) := by
+    intro m
+    have hAt := congrArg (fun l => l[m.val]?) hOuts
+    have hFr : (List.finRange 16)[m.val]? = some m := by rw [List.getElem?_eq_getElem (by simp)]; simp
+    simp only [List.getElem?_map, hFr, Option.map_some, Option.some.injEq] at hAt
+    have hSl := slice16_eq_of_get_cache16 hMRec0 hAt
+    have hSlEq : (stack'.drop ((if half then 14816 else 14560) + 16 * m.val)).take 16 =
+        (sLo.drop ((if half then 14816 else 14560) + 16 * m.val)).take 16 := by
+      dsimp only [stack']
+      rw [List.append_assoc, List.drop_append, List.take_append_of_le_length (by rw [List.length_drop, hLoL]; cases half <;> simp <;> omega)]
+    rw [hSlEq, hSl, hOutEq m]
+  have hPres : ∀ idx < 34800,
+      ¬ (1792 ≤ idx ∧ idx < 2208) →
+      ¬ ((if half then 14816 else 14560) ≤ idx ∧ idx < (if half then 14816 else 14560) + 256) →
+      ¬ (34792 ≤ idx ∧ idx < 34800) →
+      stack'[idx]? = stack[idx]? := by
+    intro idx hLt h1 h2 h3
+    by_cases hLo : idx < 30576
+    · have hGet1 : stack'[idx]? = sLo[idx]? := by
+        dsimp only [stack']
+        rw [List.append_assoc, List.getElem?_append_left (by omega)]
+      have hGet2 : sLo0[idx]? = stack[idx]? := by
+        dsimp only [sLo0]; rw [List.getElem?_take_of_lt hLo]
+      rw [hGet1, ← hGet2]
+      refine stack_getElem?_eq_of_chunk16 hMRec0 hEndCh0
+        (by rw [hEndLen0]; exact hOrig) (by rw [hEndLen0]) (by rw [hEndLen0]; exact hLo) ?_
+      refine lookupNat_none_of_all sbEnd0.cache16 (16 * (idx / 16)) ?_
+      rw [List.all_eq_true]
+      intro p hp
+      have hP := List.all_eq_true.mp hWrOk p hp
+      simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hP
+      simp only [Bool.not_eq_true']
+      show (p.1 == 16 * (idx / 16)) = false
+      cases half <;> simp at hP h2 <;> exact beq_false_of_ne (by omega)
+    · have hMid : 30576 ≤ idx ∧ idx < 34792 := by omega
+      dsimp only [stack', sMid]
+      rw [List.append_assoc, List.getElem?_append_right (by omega),
+          List.getElem?_append_left (by rw [hLoL, hMidL]; omega),
+          List.getElem?_take_of_lt (by omega), List.getElem?_drop]
+      congr 1; omega
+  cases half
+  · simp only [Bool.not_false, ↓reduceIte]
+    have hNext' := hNextArgs
+    simp only [hTerm249, Bool.false_eq_true, ↓reduceIte] at hNext'
+    rw [hNext']
+    have hMap : ([.val (.int .w64 256#64), .val (.int .w64 pShV), .val (.int .w64 rHat16V), .val (.int .w64 pInNextV),
+        .val (.int .w64 411#64), .ptr 0 14560, .val (.int .w64 18426#64), .val (.int .w64 1017#64),
+        .val (.int .w64 zPtrV), .val (.int .w64 55004#64), .ptr 1 72,
+        .val (.int .w64 37463#64), .val (.int .w64 24313#64), .val (.int .w64 732#64), .val (.int .w64 608#64),
+        .val (.int .w64 8800#64), .val (.int .w64 8859#64), .val (.int .w64 26675#64), .val (.int .w64 63965#64),
+        .val (.int .w64 49373#64), .val (.int .w64 62209#64), .val (.int .w64 20159#64),
+        .val (.int .w64 ivV), .val (.int .w64 i1vV),
+        .val (.int .w64 64434#64), .val (.int .w64 63934#64), .val (.int .w64 21438#64),
+        .val (.int .w64 39294#64), .val (.int .w64 64855#64), .val (.int .w64 63994#64)].map (SymVal.eval bases)) =
+        [.int .w64 256#64, .int .w64 pShV, .int .w64 rHat16V,
+         .int .w64 (ab 0 + BitVec.ofNat 64 (30576 + 128 * i.val + 64)),
+         .int .w64 411#64, .int .w64 (ab 0 + 14560#64), .int .w64 18426#64, .int .w64 1017#64,
+         .int .w64 zPtrV, .int .w64 55004#64, .int .w64 (ab 0 + 34864#64),
+         .int .w64 37463#64, .int .w64 24313#64, .int .w64 732#64, .int .w64 608#64,
+         .int .w64 8800#64, .int .w64 8859#64, .int .w64 26675#64, .int .w64 63965#64,
+         .int .w64 49373#64, .int .w64 62209#64, .int .w64 20159#64,
+         .int .w64 ivV, .int .w64 i1vV,
+         .int .w64 64434#64, .int .w64 63934#64, .int .w64 21438#64, .int .w64 39294#64,
+         .int .w64 64855#64, .int .w64 63994#64] := by
+      simp only [List.map_cons, List.map_nil, hX29]; rfl
+    exact BufReaches.done _ _ _ _ ⟨sLo, sHi, by rw [hMap]; simp [pShV, rHat16V, zPtrV, ivV, i1vV],
+      by rw [hEndBase0, hEndDq0, hEndBase1, hEndDq1, hSInEq], hLoL, hHiL, ⟨hLen', hOutsOk, hPres⟩⟩
+  · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    have hNext' := hNextArgs
+    simp only [hTerm249, ↓reduceIte] at hNext'
+    rw [hNext']
+    have hMap : ([.val (.int .w64 pShV), .val (.int .w64 rHat16V),
+        .val (.int .w64 411#64), .ptr 0 14560, .val (.int .w64 18426#64), .val (.int .w64 1017#64),
+        .val (.int .w64 zPtrV), .val (.int .w64 55004#64), .ptr 1 72,
+        .val (.int .w64 37463#64), .val (.int .w64 24313#64), .val (.int .w64 732#64), .val (.int .w64 608#64),
+        .val (.int .w64 8800#64), .val (.int .w64 8859#64), .val (.int .w64 26675#64), .val (.int .w64 63965#64),
+        .val (.int .w64 49373#64), .val (.int .w64 62209#64), .val (.int .w64 20159#64),
+        .val (.int .w64 ivV), .val (.int .w64 i1vV),
+        .val (.int .w64 64434#64), .val (.int .w64 63934#64), .val (.int .w64 21438#64),
+        .val (.int .w64 39294#64), .val (.int .w64 64855#64), .val (.int .w64 63994#64)].map (SymVal.eval bases)) =
+        kyberDecB250Args envCtx ab i := by
+      simp only [List.map_cons, List.map_nil, hX29]; rfl
+    exact BufReaches.done _ _ _ _ ⟨sLo, sHi, by rw [hMap],
+      by rw [hEndBase0, hEndDq0, hEndBase1, hEndDq1, hSInEq], hLoL, hHiL, ⟨hLen', hOutsOk, hPres⟩⟩
 
 /-- Part 6b (`b243 → b244..b249 × 2 → b250`) for polynomial `i : Fin 4`: computes
     `p0 = neonCbd2Poly16 sh_i` into `[14560..15072)`, preserving every byte outside
@@ -5967,7 +6491,7 @@ private theorem b243_to_b250_wp
          .val (.int .w64 64434#64), .val (.int .w64 63934#64), .val (.int .w64 21438#64),
          .val (.int .w64 39294#64), .val (.int .w64 64855#64), .val (.int .w64 63994#64)],
         34800, .full, true, true) := by
-    intro _ _ _; fin_cases i <;> rfl
+    intro _ _ _; simp only [runBrChain_eq_FE]; fin_cases i <;> rfl
   let pShV : BitVec 64 := ab 0 + BitVec.ofNat 64 (30576 + 128 * i.val)
   let rHat16V : BitVec 64 := ab 0 + BitVec.ofNat 64 (26464 + 512 * i.val)
   let zPtrV : BitVec 64 := envCtx.symAddr 6
@@ -6452,7 +6976,7 @@ private theorem b250_cut1a_sim (ab0 : BitVec 64)
       [some s1.v7, some s1.v19, some s1.v20, some s1.v22, some s1.v21,
        some s1.v23, some s1.v18, some s1.v17, some s1.v6, some s1.v16]) := by
   set_option maxRecDepth 8192 in
-  rfl
+  simp only [runBrChain_eq_FE]; rfl
 
 private theorem b252_cut1b_sim (ab0 : BitVec 64)
     (s1 : Vec32) (fRest : Nat → BitVec 128)
@@ -6470,7 +6994,8 @@ private theorem b252_cut1b_sim (ab0 : BitVec 64)
     | _ => none) =
     some (255, kyberDecB255SymArgs s2 pSh rHat16 zPtr iv i1v, 34800, .full, true, true,
       [some s2.v18, some s2.v31, some s2.v9, some s2.v30, some s2.v11,
-       some s2.v10, some s2.v27, some s2.v26, some s2.v24, some s2.v25]) := rfl
+       some s2.v10, some s2.v27, some s2.v26, some s2.v24, some s2.v25]) := by
+  simp only [runBrChain_eq_FE]; rfl
 
 private def kyberDecB258SymArgs (s2 s3 : Vec32) (pSh rHat16 zPtr i1v : BitVec 64) (i : Fin 4) : List SymVal :=
   [ .val (.int .w64 0#64),
@@ -6556,7 +7081,7 @@ private theorem b255_cut2a_sim_0 (ab0 : BitVec 64)
       [some s3.v21, some s3.v20, some s3.v16, some s3.v17] ++
       (List.finRange 12).map fun k => some (s4.get ⟨k.val, by omega⟩)) := by
   set_option maxRecDepth 4096 in
-  rfl
+  simp only [runBrChain_eq_FE]; rfl
 
 private theorem b255_cut2a_sim_1 (ab0 : BitVec 64)
     (s2 : Vec32) (fRest : Nat → BitVec 128) (pSh rHat16 zPtr i1v : BitVec 64) :
@@ -6577,7 +7102,7 @@ private theorem b255_cut2a_sim_1 (ab0 : BitVec 64)
       [some s3.v21, some s3.v20, some s3.v16, some s3.v17] ++
       (List.finRange 12).map fun k => some (s4.get ⟨k.val, by omega⟩)) := by
   set_option maxRecDepth 4096 in
-  rfl
+  simp only [runBrChain_eq_FE]; rfl
 
 private theorem b255_cut2a_sim_2 (ab0 : BitVec 64)
     (s2 : Vec32) (fRest : Nat → BitVec 128) (pSh rHat16 zPtr i1v : BitVec 64) :
@@ -6598,7 +7123,7 @@ private theorem b255_cut2a_sim_2 (ab0 : BitVec 64)
       [some s3.v21, some s3.v20, some s3.v16, some s3.v17] ++
       (List.finRange 12).map fun k => some (s4.get ⟨k.val, by omega⟩)) := by
   set_option maxRecDepth 4096 in
-  rfl
+  simp only [runBrChain_eq_FE]; rfl
 
 private theorem b255_cut2a_sim_3 (ab0 : BitVec 64)
     (s2 : Vec32) (fRest : Nat → BitVec 128) (pSh rHat16 zPtr i1v : BitVec 64) :
@@ -6619,7 +7144,7 @@ private theorem b255_cut2a_sim_3 (ab0 : BitVec 64)
       [some s3.v21, some s3.v20, some s3.v16, some s3.v17] ++
       (List.finRange 12).map fun k => some (s4.get ⟨k.val, by omega⟩)) := by
   set_option maxRecDepth 4096 in
-  rfl
+  simp only [runBrChain_eq_FE]; rfl
 
 private theorem b255_cut2a_sim (ab0 : BitVec 64) (i : Fin 4)
     (s2 : Vec32) (fRest : Nat → BitVec 128) (pSh rHat16 zPtr i1v : BitVec 64) :
@@ -6673,7 +7198,7 @@ private theorem b258_cut2b_sim_0 (ab0 : BitVec 64)
     some (260, kyberDecB260SymArgs s4M pSh rHat16 zPtr i1v ⟨0, by decide⟩, 34800, .full, true, true,
       (List.finRange 20).map fun k => some (s4M.get ⟨12 + k.val, by omega⟩)) := by
   set_option maxRecDepth 4096 in
-  rfl
+  simp only [runBrChain_eq_FE]; rfl
 
 private theorem b258_cut2b_sim_1 (ab0 : BitVec 64)
     (s2 s3 s4Lo : Vec32) (fRest : Nat → BitVec 128) (pSh rHat16 zPtr i1v : BitVec 64) :
@@ -6690,7 +7215,7 @@ private theorem b258_cut2b_sim_1 (ab0 : BitVec 64)
     some (260, kyberDecB260SymArgs s4M pSh rHat16 zPtr i1v ⟨1, by decide⟩, 34800, .full, true, true,
       (List.finRange 20).map fun k => some (s4M.get ⟨12 + k.val, by omega⟩)) := by
   set_option maxRecDepth 4096 in
-  rfl
+  simp only [runBrChain_eq_FE]; rfl
 
 private theorem b258_cut2b_sim_2 (ab0 : BitVec 64)
     (s2 s3 s4Lo : Vec32) (fRest : Nat → BitVec 128) (pSh rHat16 zPtr i1v : BitVec 64) :
@@ -6707,7 +7232,7 @@ private theorem b258_cut2b_sim_2 (ab0 : BitVec 64)
     some (260, kyberDecB260SymArgs s4M pSh rHat16 zPtr i1v ⟨2, by decide⟩, 34800, .full, true, true,
       (List.finRange 20).map fun k => some (s4M.get ⟨12 + k.val, by omega⟩)) := by
   set_option maxRecDepth 4096 in
-  rfl
+  simp only [runBrChain_eq_FE]; rfl
 
 private theorem b258_cut2b_sim_3 (ab0 : BitVec 64)
     (s2 s3 s4Lo : Vec32) (fRest : Nat → BitVec 128) (pSh rHat16 zPtr i1v : BitVec 64) :
@@ -6724,7 +7249,7 @@ private theorem b258_cut2b_sim_3 (ab0 : BitVec 64)
     some (260, kyberDecB260SymArgs s4M pSh rHat16 zPtr i1v ⟨3, by decide⟩, 34800, .full, true, true,
       (List.finRange 20).map fun k => some (s4M.get ⟨12 + k.val, by omega⟩)) := by
   set_option maxRecDepth 4096 in
-  rfl
+  simp only [runBrChain_eq_FE]; rfl
 
 private theorem b258_cut2b_sim (ab0 : BitVec 64) (i : Fin 4)
     (s2 s3 s4Lo : Vec32) (fRest : Nat → BitVec 128) (pSh rHat16 zPtr i1v : BitVec 64) :
@@ -6778,7 +7303,7 @@ private theorem b260_cut3_sim_0 (ab0 : BitVec 64)
     some (263, kyberDecB263OutSymArgs roV pSh rHat16 zPtr i1v ⟨0, by decide⟩, 34800, .full, true, true,
       (List.finRange 32).map fun k => some (s5.get k)) := by
   set_option maxRecDepth 4096 in
-  rfl
+  simp only [runBrChain_eq_FE]; rfl
 
 private theorem b260_cut3_sim_1 (ab0 : BitVec 64)
     (s4 : Vec32) (roV : BitVec 128) (fRest : Nat → BitVec 128)
@@ -6796,7 +7321,7 @@ private theorem b260_cut3_sim_1 (ab0 : BitVec 64)
     some (263, kyberDecB263OutSymArgs roV pSh rHat16 zPtr i1v ⟨1, by decide⟩, 34800, .full, true, true,
       (List.finRange 32).map fun k => some (s5.get k)) := by
   set_option maxRecDepth 4096 in
-  rfl
+  simp only [runBrChain_eq_FE]; rfl
 
 private theorem b260_cut3_sim_2 (ab0 : BitVec 64)
     (s4 : Vec32) (roV : BitVec 128) (fRest : Nat → BitVec 128)
@@ -6814,7 +7339,7 @@ private theorem b260_cut3_sim_2 (ab0 : BitVec 64)
     some (263, kyberDecB263OutSymArgs roV pSh rHat16 zPtr i1v ⟨2, by decide⟩, 34800, .full, true, true,
       (List.finRange 32).map fun k => some (s5.get k)) := by
   set_option maxRecDepth 4096 in
-  rfl
+  simp only [runBrChain_eq_FE]; rfl
 
 private theorem b260_cut3_sim_3 (ab0 : BitVec 64)
     (s4 : Vec32) (roV : BitVec 128) (fRest : Nat → BitVec 128)
@@ -6832,7 +7357,7 @@ private theorem b260_cut3_sim_3 (ab0 : BitVec 64)
     some (263, kyberDecB263OutSymArgs roV pSh rHat16 zPtr i1v ⟨3, by decide⟩, 34800, .full, true, true,
       (List.finRange 32).map fun k => some (s5.get k)) := by
   set_option maxRecDepth 4096 in
-  rfl
+  simp only [runBrChain_eq_FE]; rfl
 
 private theorem b260_cut3_sim (ab0 : BitVec 64) (i : Fin 4)
     (s4 : Vec32) (roV : BitVec 128) (fRest : Nat → BitVec 128)
@@ -7686,6 +8211,8 @@ private theorem b263_step_sim (base0 base1 : BitVec 64) (c : Fin 16)
       some (hwFwdLayer4PairRaw (f (2 * c.val)) (f (2 * c.val + 1))
         (Decaps768ReencNoiseNttPure.hwZetaTblFwd4 c.val)).2,
       (base1, 256, .discarded, some lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes)) := by
+  simp only [decBlk_eq_tree, stepMlKemOpsFast_ofArgs_eq_FE, opt_bind_map,
+    noiseEnvGet_toList, noiseEnvGet_toList_apply]
   fin_cases c <;> rfl
 
 /-- Part 6d (`b263` × 16 → `b264`): in-place FwdNTT Layer 6 (`hwFwdLayer4Pair`) on
@@ -7981,7 +8508,7 @@ private theorem b264_step_wp
          .val (.int .w64 i1v), .val (.int .w64 64434#64), .val (.int .w64 63934#64),
          .val (.int .w64 21438#64), .val (.int .w64 39294#64), .val (.int .w64 64855#64),
          .val (.int .w64 63994#64)],
-        [sb]) := fun _ _ _ _ _ _ => rfl
+        [sb]) := by intro _ _ _ _ _ _; simp only [runBrChain_eq_FE]; rfl
   refine arm64WpPromotedBlock_of_stack_bufReaches
     (nb := 265) (nextArgs := kyberDecB265Args envCtx ab i 0) (P := fun s' => s' = stack) ?_
     (fun s' hEq => by subst hEq; exact hCont)
@@ -8107,6 +8634,8 @@ private theorem b265_step_sim (base0 base1 : BitVec 64) (c : Fin 16)
       some (Decaps768ReencNoiseNttPure.hwFwdLayer2Pair (f (2 * c.val)) (f (2 * c.val + 1))
         (Decaps768ReencNoiseNttPure.hwZetaTblFwd2 c.val)).2,
       (base1, 256, .discarded, some lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes)) := by
+  simp only [decBlk_eq_tree, stepMlKemOpsFast_ofArgs_eq_FE, opt_bind_map,
+    noiseEnvGet_toList, noiseEnvGet_toList_apply]
   fin_cases c <;> rfl
 
 /-- Part 6e.2 (`b265` × 16 → `b266`): in-place FwdNTT Layer 7 (`hwFwdLayer2Pair`) on
@@ -8414,7 +8943,8 @@ private theorem b266_to_b268_sim_0 (base0 : BitVec 64)
       kyberDecB266OutSymArgs ⟨0, by decide⟩ pSh rHat16 p14560 zPtr x29,
       512, .full, (List.finRange 32).map fun k => some (hwBarrettRaw8h (f k.val))) := by
   set_option maxRecDepth 8192 in
-  rfl
+  simp only [runBrChain_eq_FE, decBlk_eq_tree, stepMlKemOpsFast_ofArgs_eq_FE, opt_bind_map,
+    noiseEnvGet_toList, noiseEnvGet_toList_apply]; rfl
 
 private theorem b266_to_b268_sim_1 (base0 : BitVec 64)
     (f : Nat → BitVec 128) (pSh rHat16 p14560 zPtr x29 : BitVec 64) :
@@ -8434,7 +8964,8 @@ private theorem b266_to_b268_sim_1 (base0 : BitVec 64)
       kyberDecB266OutSymArgs ⟨1, by decide⟩ pSh rHat16 p14560 zPtr x29,
       512, .full, (List.finRange 32).map fun k => some (hwBarrettRaw8h (f k.val))) := by
   set_option maxRecDepth 8192 in
-  rfl
+  simp only [runBrChain_eq_FE, decBlk_eq_tree, stepMlKemOpsFast_ofArgs_eq_FE, opt_bind_map,
+    noiseEnvGet_toList, noiseEnvGet_toList_apply]; rfl
 
 private theorem b266_to_b268_sim_2 (base0 : BitVec 64)
     (f : Nat → BitVec 128) (pSh rHat16 p14560 zPtr x29 : BitVec 64) :
@@ -8454,7 +8985,8 @@ private theorem b266_to_b268_sim_2 (base0 : BitVec 64)
       kyberDecB266OutSymArgs ⟨2, by decide⟩ pSh rHat16 p14560 zPtr x29,
       512, .full, (List.finRange 32).map fun k => some (hwBarrettRaw8h (f k.val))) := by
   set_option maxRecDepth 8192 in
-  rfl
+  simp only [runBrChain_eq_FE, decBlk_eq_tree, stepMlKemOpsFast_ofArgs_eq_FE, opt_bind_map,
+    noiseEnvGet_toList, noiseEnvGet_toList_apply]; rfl
 
 private theorem b266_to_b268_sim_3 (base0 : BitVec 64)
     (f : Nat → BitVec 128) (pSh rHat16 p14560 zPtr x29 : BitVec 64) :
@@ -8474,7 +9006,8 @@ private theorem b266_to_b268_sim_3 (base0 : BitVec 64)
       kyberDecB266OutSymArgs ⟨3, by decide⟩ pSh rHat16 p14560 zPtr x29,
       512, .full, (List.finRange 32).map fun k => some (hwBarrettRaw8h (f k.val))) := by
   set_option maxRecDepth 8192 in
-  rfl
+  simp only [runBrChain_eq_FE, decBlk_eq_tree, stepMlKemOpsFast_ofArgs_eq_FE, opt_bind_map,
+    noiseEnvGet_toList, noiseEnvGet_toList_apply]; rfl
 
 private theorem b266_to_b268_sim (base0 : BitVec 64) (i : Fin 4)
     (f : Nat → BitVec 128) (pSh rHat16 p14560 zPtr x29 : BitVec 64) :

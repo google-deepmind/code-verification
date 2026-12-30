@@ -21,9 +21,10 @@ Verifies the three extensions in `Specs.Dsl.Ct` and `ProofLib.Effects.Subroutine
    error (`-EINVAL`) `SYS_getrandom` events; `getrandomMatchesTape` accepts exact tape slices and
    rejects both short tapes and mismatched bytes; `computesCTRand_of_noGetrandom`.
 2. **Opt-in register & stack scrubbing (#3):** `ZeroScrubbed` implies `snapshot = zeroSnapshot`,
-   `withZeroScrub` preserves `TotalOnSecrets` and implies `ComputesCTNoResidue`, and a concrete
-   negative witness proves leaving secret residue in caller-saved `X1` refutes `ZeroScrubbed` and
-   produces distinct `ResidueSnapshot`s.
+   `withZeroScrub` preserves `TotalOnSecrets` and implies `ComputesCTNoResidue`, `ExitEnv.ofState`
+   distinguishes `FPCR`/`FPSR`, and concrete negative witnesses prove leaving secret residue in
+   caller-saved `X1`, `X30`/`LR`, `FPCR`, `FPSR`, or SVE `zHigh`/`pregs`/`ffr` each refutes
+   `ZeroScrubbed` and produces distinct `ResidueSnapshot`s.
 3. **Custom `ElfLib` `entryInv` & streaming CT (#4):** exercises `ElfLib.computesCt` with a custom
    allocator-headroom `entryInv`, and instantiates `StreamingSpec` with a concrete XOR-sponge
    (`init`/`update`/`finalize`) verifying `evalSequence`.
@@ -107,7 +108,163 @@ theorem test_zero_state_satisfies_zeroScrubbed :
     let s0 : State := default
     let sf : State := { (default : State) with pstate := PState.zero }
     pol.snapshot .sysv s0 sf = pol.zeroSnapshot .sysv := by
+  intro pol s0 sf
+  have hzero : pol.ZeroScrubbed .sysv s0 sf := by
+    refine ⟨?_, rfl, ?_, rfl, rfl, ?_, ?_, ?_, fun _ => rfl, fun h => by simp [pol] at h⟩
+    · intro r _ _
+      cases r with
+      | gpr idx =>
+        have h : ∀ k : BitVec 5, CpuState.readReg64 sf (Reg.gpr k) = 0#64 := by decide
+        exact h idx
+      | sp => rfl
+      | xzr => rfl
+    · intro i _ v _
+      have h : ∀ k : BitVec 5, CpuState.readVReg128 sf k = 0#128 := by decide
+      split <;> simp [h]
+    · intro i _ v _
+      rfl
+    · intro i _
+      exact BitVec.zero_and
+    · exact BitVec.zero_and
+  exact pol.snapshot_eq_zeroSnapshot_of_zeroScrubbed hzero
+
+/-- `ExitEnv.ofState` distinguishes states with differing `FPCR`. -/
+theorem test_exitEnv_distinguishes_fpcr :
+    ExitEnv.ofState ((default : State).setFpcr fpcrRModeMask) ≠
+      ExitEnv.ofState (default : State) := by
   decide
+
+/-- `ExitEnv.ofState` distinguishes states with differing `FPSR`. -/
+theorem test_exitEnv_distinguishes_fpsr :
+    ExitEnv.ofState ((default : State).setFpsr fpsrIOC) ≠
+      ExitEnv.ofState (default : State) := by
+  decide
+
+/-- Negative witness: clobbering `FPCR` (non-zero vs clean `0#32`) refutes `ZeroScrubbed`. -/
+theorem test_residue_in_fpcr_refutes_zeroScrubbed :
+    let pol : ScrubPolicy := { retGprs := [Reg.x0] }
+    let s0 : State := default
+    let sf : State := (default : State).setFpcr fpcrRModeMask
+    ¬ pol.ZeroScrubbed .sysv s0 sf := by
+  intro pol s0 sf hzero
+  exact absurd hzero.2.2.2.1 (by decide)
+
+/-- Negative witness: clobbering `FPCR` produces a distinct `ResidueSnapshot` from a clean state. -/
+theorem test_residue_in_fpcr_distinct_snapshots :
+    let pol : ScrubPolicy := { retGprs := [Reg.x0] }
+    let s0 : State := default
+    let sfClean : State := default
+    let sfDirty : State := (default : State).setFpcr fpcrRModeMask
+    pol.snapshot .sysv s0 sfDirty ≠ pol.snapshot .sysv s0 sfClean := by
+  intro pol s0 sfClean sfDirty h
+  exact absurd (congrArg ResidueSnapshot.fpcr h) (by decide)
+
+/-- Negative witness: leaving non-zero cumulative `FPSR` flags refutes `ZeroScrubbed`. -/
+theorem test_residue_in_fpsr_refutes_zeroScrubbed :
+    let pol : ScrubPolicy := { retGprs := [Reg.x0] }
+    let s0 : State := default
+    let sf : State := (default : State).setFpsr fpsrIOC
+    ¬ pol.ZeroScrubbed .sysv s0 sf := by
+  intro pol s0 sf hzero
+  exact absurd hzero.2.2.2.2.1 (by decide)
+
+/-- Negative witness: non-zero `FPSR` produces a distinct `ResidueSnapshot` from a clean state. -/
+theorem test_residue_in_fpsr_distinct_snapshots :
+    let pol : ScrubPolicy := { retGprs := [Reg.x0] }
+    let s0 : State := default
+    let sfClean : State := default
+    let sfDirty : State := (default : State).setFpsr fpsrIOC
+    pol.snapshot .sysv s0 sfDirty ≠ pol.snapshot .sysv s0 sfClean := by
+  intro pol s0 sfClean sfDirty h
+  exact absurd (congrArg ResidueSnapshot.fpsr h) (by decide)
+
+/-- Negative witness: modifying `X30`/`LR` relative to `s0` refutes `ZeroScrubbed`. -/
+theorem test_residue_in_lr_refutes_zeroScrubbed :
+    let pol : ScrubPolicy := { retGprs := [Reg.x0] }
+    let s0 : State := (default : State).writeReg64 Reg.lr 0x1000#64
+    let sf : State := s0.writeReg64 Reg.lr 0x2000#64
+    ¬ pol.ZeroScrubbed .sysv s0 sf := by
+  intro pol s0 sf hzero
+  exact absurd hzero.2.1 (by decide)
+
+/-- Negative witness: modifying `X30`/`LR` produces a distinct `ResidueSnapshot` from a clean
+    state preserving `s0.lr`. -/
+theorem test_residue_in_lr_distinct_snapshots :
+    let pol : ScrubPolicy := { retGprs := [Reg.x0] }
+    let s0 : State := (default : State).writeReg64 Reg.lr 0x1000#64
+    let sfClean : State := s0
+    let sfDirty : State := s0.writeReg64 Reg.lr 0x2000#64
+    pol.snapshot .sysv s0 sfDirty ≠ pol.snapshot .sysv s0 sfClean := by
+  intro pol s0 sfClean sfDirty h
+  exact absurd (congrArg ResidueSnapshot.lr h) (by decide)
+
+/-- Negative witness: leaving non-zero upper SVE lane bits in `zHigh` refutes `ZeroScrubbed`. -/
+theorem test_residue_in_sve_zHigh_refutes_zeroScrubbed :
+    let pol : ScrubPolicy := { retGprs := [Reg.x0] }
+    let s0 : State := default
+    let sf : State :=
+      { (default : State) with
+        sve := { (default : SveState) with zHigh := ZHighFile.empty.write 0#5 1#1920 } }
+    ¬ pol.ZeroScrubbed .sysv s0 sf := by
+  intro pol s0 sf hzero
+  have hz := hzero.2.2.2.2.2.1 0 (by omega) (by simp [pol])
+  have hbit := congrArg (fun v => v.getLsbD 0) hz
+  simp [sf, ZHighFile.read, ZHighFile.write] at hbit
+
+/-- Negative witness: non-zero SVE `zHigh` lane produces a distinct `ResidueSnapshot`. -/
+theorem test_residue_in_sve_zHigh_distinct_snapshots :
+    let pol : ScrubPolicy := { retGprs := [Reg.x0] }
+    let s0 : State := default
+    let sfClean : State := default
+    let sfDirty : State :=
+      { (default : State) with
+        sve := { (default : SveState) with zHigh := ZHighFile.empty.write 0#5 1#1920 } }
+    pol.snapshot .sysv s0 sfDirty ≠ pol.snapshot .sysv s0 sfClean := by
+  intro pol s0 sfClean sfDirty h
+  have hhead :
+      ((pol.snapshot .sysv s0 sfDirty).zHigh.head?.map (fun v => v.getLsbD 0)) =
+      ((pol.snapshot .sysv s0 sfClean).zHigh.head?.map (fun v => v.getLsbD 0)) :=
+    congrArg (fun snap => snap.zHigh.head?.map (fun v => v.getLsbD 0)) h
+  change some ((1#1920).getLsbD 0) = some ((0#1920).getLsbD 0) at hhead
+  simp at hhead
+
+/-- Negative witness: leaving a non-zero SVE predicate register (`P0`) refutes `ZeroScrubbed`. -/
+theorem test_residue_in_sve_pregs_refutes_zeroScrubbed :
+    let pol : ScrubPolicy := { retGprs := [Reg.x0] }
+    let s0 : State := default
+    let sf : State := (default : State).writePReg 0#4 1#256
+    ¬ pol.ZeroScrubbed .sysv s0 sf := by
+  intro pol s0 sf hzero
+  exact absurd (hzero.2.2.2.2.2.2.1 0 (by omega)) (by decide)
+
+/-- Negative witness: a non-zero SVE predicate register produces a distinct `ResidueSnapshot`. -/
+theorem test_residue_in_sve_pregs_distinct_snapshots :
+    let pol : ScrubPolicy := { retGprs := [Reg.x0] }
+    let s0 : State := default
+    let sfClean : State := default
+    let sfDirty : State := (default : State).writePReg 0#4 1#256
+    pol.snapshot .sysv s0 sfDirty ≠ pol.snapshot .sysv s0 sfClean := by
+  intro pol s0 sfClean sfDirty h
+  exact absurd (congrArg (fun snap => snap.pregs.head?) h) (by decide)
+
+/-- Negative witness: leaving a non-zero SVE First-Fault Register (`FFR`) refutes `ZeroScrubbed`. -/
+theorem test_residue_in_sve_ffr_refutes_zeroScrubbed :
+    let pol : ScrubPolicy := { retGprs := [Reg.x0] }
+    let s0 : State := default
+    let sf : State := (default : State).writeFfr 1#256
+    ¬ pol.ZeroScrubbed .sysv s0 sf := by
+  intro pol s0 sf hzero
+  exact absurd hzero.2.2.2.2.2.2.2.1 (by decide)
+
+/-- Negative witness: non-zero SVE `FFR` produces a distinct `ResidueSnapshot`. -/
+theorem test_residue_in_sve_ffr_distinct_snapshots :
+    let pol : ScrubPolicy := { retGprs := [Reg.x0] }
+    let s0 : State := default
+    let sfClean : State := default
+    let sfDirty : State := (default : State).writeFfr 1#256
+    pol.snapshot .sysv s0 sfDirty ≠ pol.snapshot .sysv s0 sfClean := by
+  intro pol s0 sfClean sfDirty h
+  exact absurd (congrArg ResidueSnapshot.ffr h) (by decide)
 
 /-! ## 3. Custom `ElfLib` `entryInv` & Streaming CT (`StreamingSpec`) (#4) -/
 

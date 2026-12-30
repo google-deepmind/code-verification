@@ -12,6 +12,7 @@ module
 public import Arm64
 public import ProofLib.Core.FastExec.FastFs
 public import ProofLib.Arm64.FastExec.Runner
+import ProofLib.Arm64.Process.MtCompat
 public import ProofLib.Arm64.FastExec.Chunked
 public import LibsignalBinary.Specifications.SignalSession.CliProcess
 public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
@@ -34,10 +35,10 @@ public section
 
 set_option autoImplicit false
 
-open Arm64 (Effect ExecStatus FsPath FsState Program State StepReaches StepReachesTrace Steps
-  normalizePath)
-open Arm64.Process (ElfImage ProcessExitsWith ProcessInputs ProcessOutcome ProcessRunsTo
-  ProcessTerminatedOutcome initFsState)
+open Arm64 (Effect ExecStatus FsPath FsState Program State normalizePath)
+open Arm64.Process (ElfImage MonStepReachesTrace MtState MtStep MtStepReachesTrace MtSteps
+  ProcessExitsWith ProcessInputs ProcessOutcome ProcessRunsTo ProcessTerminatedOutcome
+  SingleProcessTerminatedOutcome initFsState)
 open CryptoVerification.SignalSession (
   CliElfAddrs CliRunsTo Inputs Outcome OutcomeMatchesProcess cliAbortStderrBanners cliProcessInputs
   cliProgElf cliRun cliRunElf filesOf fsView rustPanicBanner stdioPaths
@@ -47,8 +48,8 @@ open ProofLib.Arm64.FastExec (
   Arm64PartialFastState FastOutcomeAgrees PartialReachable checkExitedOutcome
   checkExitedOutcome_sound checkPartialAborted checkPartialAborted_sound
   checkPartialExitedExcluding checkPartialExitedExcluding_sound isTerminatedStatus
-  processRunsTo_of_partialReachable_terminated processRunsTo_of_stepReaches_terminated
-  stepReaches_mono
+  monStepReachesTrace_mono processRunsTo_of_monStepReachesTrace_pureMem
+  processRunsTo_of_partialReachable_terminated
 )
 open Symbolic.BugInjection.Proofs.CliExec.FastCliInputs (FastCliInputs)
 
@@ -201,15 +202,20 @@ theorem checkCliPartialAborted_sound {ps : Arm64PartialFastState}
 
 /-! ## 4. `CliRunsTo` Uniqueness, `cliRun` / `cliRunElf`, and `ProcessExitsWith` Lifting -/
 
-private theorem processTerminatedOutcome_unique {sf : State} {out₁ out₂ : ProcessOutcome}
+private theorem processTerminatedOutcome_unique {sf : MtState} {out₁ out₂ : ProcessOutcome}
     (h₁ : ProcessTerminatedOutcome sf out₁) (h₂ : ProcessTerminatedOutcome sf out₂) :
     out₁ = out₂ := by
   rcases h₁ with ⟨code₁, hst₁, rfl⟩ | ⟨sig₁, hst₁, rfl⟩ <;>
     rcases h₂ with ⟨code₂, hst₂, rfl⟩ | ⟨sig₂, hst₂, rfl⟩ <;>
     rw [hst₁] at hst₂ <;> cases hst₂ <;> rfl
 
-theorem processTerminatedOutcome_not_running {sf : State} {out : ProcessOutcome}
-    (h : ProcessTerminatedOutcome sf out) : sf.status ≠ .Running := by
+theorem processTerminatedOutcome_not_running {sf : MtState} {out : ProcessOutcome}
+    (h : ProcessTerminatedOutcome sf out) : sf.procStatus ≠ .Running := by
+  rcases h with ⟨_, hst, _⟩ | ⟨_, hst, _⟩ <;>
+    (intro hr; change sf.procStatus = _ at hst; rw [hr] at hst; cases hst)
+
+theorem singleProcessTerminatedOutcome_not_running {sf : State} {out : ProcessOutcome}
+    (h : SingleProcessTerminatedOutcome sf out) : sf.status ≠ .Running := by
   rcases h with ⟨_, hst, _⟩ | ⟨_, hst, _⟩ <;>
     (intro hr; change sf.status = _ at hst; rw [hr] at hst; cases hst)
 
@@ -221,13 +227,13 @@ private theorem outcomeMatchesProcess_unique {o₁ o₂ : Outcome} {out : Proces
   · rcases h₁ with ⟨hs₁, _⟩; rcases h₂ with ⟨hs₂, _⟩; rw [hs₁] at hs₂; cases hs₂
   · rfl
 
-private theorem stepReachesTrace_outcome_unique {o₁ o₂ : Outcome} {s : State} {tr : List Effect}
-    (h₁ : StepReachesTrace Program.pureMem
+private theorem stepReachesTrace_outcome_unique {o₁ o₂ : Outcome} {s : MtState} {tr : List Effect}
+    (h₁ : MtStepReachesTrace Program.pureMem
       (fun sf _ => (∃ out, ProcessTerminatedOutcome sf out ∧ OutcomeMatchesProcess o₁ out ∧ True) ∨
-        (sf.status = .OutOfMemory ∧ False)) s tr)
-    (h₂ : StepReachesTrace Program.pureMem
+        (sf.procStatus = .OutOfMemory ∧ False)) s tr)
+    (h₂ : MtStepReachesTrace Program.pureMem
       (fun sf _ => (∃ out, ProcessTerminatedOutcome sf out ∧ OutcomeMatchesProcess o₂ out ∧ True) ∨
-        (sf.status = .OutOfMemory ∧ False)) s tr) :
+        (sf.procStatus = .OutOfMemory ∧ False)) s tr) :
     o₁ = o₂ := by
   induction h₁ with
   | here hd1 =>
@@ -247,14 +253,31 @@ private theorem stepReachesTrace_outcome_unique {o₁ o₂ : Outcome} {s : State
       · exact absurd hrun1 (processTerminatedOutcome_not_running hterm2)
       · exact False.elim hfalse
     | step _ _ hnext2 =>
-      obtain ⟨s', hs'⟩ := hprog1
-      exact ih s' hs' (hnext2 s' hs')
+      obtain ⟨tid, s', hs'⟩ := hprog1
+      exact ih tid s' hs' (hnext2 tid s' hs')
+
+/-- Canonical valid AArch64 CPU profile consistent with `cliProcessInputs`'s pinned
+auxiliary vector (`AT_HWCAP = 0x2319fb`, `AT_HWCAP2 = 0`). -/
+@[expose] def cliDefaultCpuProfile : Arm64.CpuProfile :=
+  { Arm64.CpuProfile.armv8_1 with
+    aes := true, pmull := true, sha1 := true, sha256 := true, sha512 := true, sha3 := true }
+
+theorem cliDefaultCpuProfile_valid : cliDefaultCpuProfile.Valid := by
+  decide
+
+theorem cliDefaultCpuProfile_auxvConsistent (inp : Inputs) :
+    cliDefaultCpuProfile.AuxvConsistent (cliProcessInputs inp).init.auxv := by
+  unfold cliProcessInputs CryptoVerification.SignalSession.processInputs
+  dsimp only
+  decide
 
 /-- `CliRunsTo` uniquely determines the CLI `Outcome` for given `elf` and `inp`. -/
 theorem cliRunsTo_unique {elf : ElfImage} {inp : Inputs} {o₁ o₂ : Outcome}
     (h₁ : CliRunsTo elf inp o₁) (h₂ : CliRunsTo elf inp o₂) : o₁ = o₂ := by
-  rcases h₁ with ⟨s0, hLoad₁, hRuns₁⟩
-  rcases h₂ with ⟨_, hLoad₂, hRuns₂⟩
+  rcases h₁ cliDefaultCpuProfile cliDefaultCpuProfile_valid
+    (cliDefaultCpuProfile_auxvConsistent inp) with ⟨s0, hLoad₁, hRuns₁⟩
+  rcases h₂ cliDefaultCpuProfile cliDefaultCpuProfile_valid
+    (cliDefaultCpuProfile_auxvConsistent inp) with ⟨_, hLoad₂, hRuns₂⟩
   rw [hLoad₁] at hLoad₂; cases hLoad₂
   exact stepReachesTrace_outcome_unique hRuns₁ hRuns₂
 
@@ -271,13 +294,13 @@ theorem cliRunElf_eq_some {elf : ElfImage} {addrs : CliElfAddrs} {inp : Inputs} 
 
 /-- Extract a concrete `ProcessExitsWith` witness from any non-OOM `ProcessRunsTo` derivation. -/
 theorem exists_processExitsWith_of_processRunsTo
-    {s0 : State} {post : ProcessOutcome → Prop}
-    (h : ProcessRunsTo Program.pureMem s0 post (fun _ => False)) :
-    ∃ out, ProcessExitsWith Program.pureMem s0 out ∧ post out := by
-  have haux : ∀ {s : State} {tr : List Effect},
-      StepReachesTrace Program.pureMem
+    {ms0 : MtState} {post : ProcessOutcome → Prop}
+    (h : ProcessRunsTo Program.pureMem ms0 post (fun _ => False)) :
+    ∃ out, ProcessExitsWith Program.pureMem ms0 out ∧ post out := by
+  have haux : ∀ {s : MtState} {tr : List Effect},
+      MtStepReachesTrace Program.pureMem
         (fun sf _ => (∃ out, ProcessTerminatedOutcome sf out ∧ post out ∧ True) ∨
-          (sf.status = .OutOfMemory ∧ False)) s tr →
+          (sf.procStatus = .OutOfMemory ∧ False)) s tr →
       ∃ out, ProcessExitsWith Program.pureMem s out ∧ post out := by
     intro s tr hsr
     induction hsr with
@@ -286,18 +309,18 @@ theorem exists_processExitsWith_of_processRunsTo
       · exact ⟨out, ⟨_, .refl _, hterm⟩, hp⟩
       · exact False.elim hfalse
     | step _ hprog _ ih =>
-      obtain ⟨s', hstep⟩ := hprog
-      obtain ⟨out, ⟨sf, hsteps, hterm⟩, hp⟩ := ih s' hstep
-      exact ⟨out, ⟨sf, .step hstep hsteps, hterm⟩, hp⟩
+      obtain ⟨tid, s', hstep⟩ := hprog
+      obtain ⟨out, ⟨sf, hsteps, hterm⟩, hp⟩ := ih tid s' hstep
+      exact ⟨out, ⟨sf, .step ⟨tid, hstep⟩ hsteps, hterm⟩, hp⟩
   exact haux h
 
-/-- Construct a `ProcessTerminatedOutcome` and `FastOutcomeAgrees` witness from `ps.Agrees ρ sf`
+/-- Construct a `SingleProcessTerminatedOutcome` and `FastOutcomeAgrees` witness from `ps.Agrees ρ sf`
 when `ps.fs.status` is `.Exited` or `.Signaled`. -/
 theorem exists_terminatedOutcome_of_agrees {ρ : Nat → BitVec 64}
     {ps : Arm64PartialFastState} {sf : State}
     (hag : ps.Agrees ρ sf) (hterm : isTerminatedStatus ps.fs.status = true) :
     ∃ out : ProcessOutcome,
-      ProcessTerminatedOutcome sf out ∧ FastOutcomeAgrees ps out := by
+      SingleProcessTerminatedOutcome sf out ∧ FastOutcomeAgrees ps out := by
   cases hst : ps.fs.status with
   | Exited code =>
     refine ⟨ProcessOutcome.ofOsState code sf.os, Or.inl ⟨code, hag.status.trans hst, rfl⟩, ?_⟩
@@ -321,91 +344,116 @@ theorem exists_terminatedOutcome_of_agrees {ρ : Nat → BitVec 64}
 
 /-- Concrete terminal state predicate certifying that `sf` terminated with an outcome matching `o`. -/
 @[expose] def CliTerminatesWith (o : Outcome) (sf : State) : Prop :=
-  ∃ out : ProcessOutcome, ProcessTerminatedOutcome sf out ∧ OutcomeMatchesProcess o out
+  ∃ out : ProcessOutcome, SingleProcessTerminatedOutcome sf out ∧ OutcomeMatchesProcess o out
 
-/-- Lift any `StepReaches Program.pureMem (CliTerminatesWith o) s0` derivation (including
-branching/forked executions whose leaves terminate at distinct concrete states with the same
-observable `Outcome`) to `cliRunElf elf addrs inp = some o`. -/
-theorem cliRunElf_of_stepReaches_cliTerminatesWith
-    {elf : ElfImage} {addrs : CliElfAddrs} {inp : Inputs} {s0 : State} {o : Outcome}
-    (hload : elf.loadState (cliProcessInputs inp) = .ok s0)
-    (hreach : StepReaches Program.pureMem (CliTerminatesWith o) s0) :
-    cliRunElf elf addrs inp = some o :=
-  cliRunElf_eq_some ⟨s0, hload,
-    processRunsTo_of_stepReaches_terminated (stepReaches_mono (fun _ h => Or.inl h) hreach)⟩
+/-- Lift any family of `MonStepReachesTrace Program.pureMem (fun _ sf _ => CliTerminatesWith o sf) false s0 []`
+derivations across all valid auxv-consistent CPU profiles (including branching/forked executions
+whose leaves terminate at distinct concrete states with the same observable `Outcome`) to
+`cliRunElf elf addrs inp = some o`. -/
+theorem cliRunElf_of_monStepReachesTrace_cliTerminatesWith
+    {elf : ElfImage} {addrs : CliElfAddrs} {inp : Inputs} {o : Outcome}
+    (hruns : ∀ (cpu : Arm64.CpuProfile), cpu.Valid →
+      cpu.AuxvConsistent (cliProcessInputs inp).init.auxv →
+      ∃ s0 : State, elf.loadState (cliProcessInputs inp) cpu = .ok s0 ∧
+        MonStepReachesTrace Program.pureMem (fun _ sf _ => CliTerminatesWith o sf) false s0 []) :
+    cliRunElf elf addrs inp = some o := by
+  refine cliRunElf_eq_some fun cpu hvalid hauxv => ?_
+  obtain ⟨s0, hload, hreach⟩ := hruns cpu hvalid hauxv
+  exact ⟨s0, hload,
+    processRunsTo_of_monStepReachesTrace_pureMem (oom := fun _ => False) hreach
+      (fun _ _ _ ⟨out, hto, hmatch⟩ => Or.inl ⟨out, hto, hmatch, trivial⟩)
+      (Arm64.Process.loadState_singleSigInv hload)⟩
 
-/-- Lift a `StepReaches` derivation reaching `psFinal` (with terminated status and
-`OutcomeMatchesProcess o`) to `cliRun elf inp = some o`. -/
-theorem cliRun_of_stepReaches_terminated
-    {elf : ElfImage} {inp : Inputs} {s0 : State} {psFinal : Arm64PartialFastState} {o : Outcome}
-    (hload : elf.loadState (cliProcessInputs inp) = .ok s0)
-    (hreach : StepReaches Program.pureMem (fun sf => ∃ ρ, psFinal.Agrees ρ sf) s0)
+/-- Lift a family of `MonStepReachesTrace` derivations reaching `psFinal` (with terminated status
+and `OutcomeMatchesProcess o`) across all valid auxv-consistent CPU profiles to
+`cliRun elf inp = some o`. -/
+theorem cliRun_of_monStepReachesTrace_terminated
+    {elf : ElfImage} {inp : Inputs} {psFinal : Arm64PartialFastState} {o : Outcome}
+    (hruns : ∀ (cpu : Arm64.CpuProfile), cpu.Valid →
+      cpu.AuxvConsistent (cliProcessInputs inp).init.auxv →
+      ∃ s0 : State, elf.loadState (cliProcessInputs inp) cpu = .ok s0 ∧
+        MonStepReachesTrace Program.pureMem (fun _ sf _ => ∃ ρ, psFinal.Agrees ρ sf) false s0 [])
     (hterm : isTerminatedStatus psFinal.fs.status = true)
     (hpost : ∀ out, FastOutcomeAgrees psFinal out → OutcomeMatchesProcess o out) :
     cliRun elf inp = some o := by
-  refine cliRun_eq_some ⟨s0, hload, processRunsTo_of_stepReaches_terminated ?_⟩
-  refine stepReaches_mono ?_ hreach
-  intro sf ⟨ρ, hag⟩
+  refine cliRun_eq_some fun cpu hvalid hauxv => ?_
+  obtain ⟨s0, hload, hreach⟩ := hruns cpu hvalid hauxv
+  refine ⟨s0, hload,
+    processRunsTo_of_monStepReachesTrace_pureMem (oom := fun _ => False) hreach ?_
+      (Arm64.Process.loadState_singleSigInv hload)⟩
+  intro _ sf _ ⟨ρ, hag⟩
   obtain ⟨out, hto, hoag⟩ := exists_terminatedOutcome_of_agrees hag hterm
-  exact Or.inl ⟨out, hto, hpost out hoag⟩
+  exact Or.inl ⟨out, hto, hpost out hoag, trivial⟩
 
-theorem cliRunElf_of_stepReaches_terminated
-    {elf : ElfImage} {addrs : CliElfAddrs} {inp : Inputs} {s0 : State}
+theorem cliRunElf_of_monStepReachesTrace_terminated
+    {elf : ElfImage} {addrs : CliElfAddrs} {inp : Inputs}
     {psFinal : Arm64PartialFastState} {o : Outcome}
-    (hload : elf.loadState (cliProcessInputs inp) = .ok s0)
-    (hreach : StepReaches Program.pureMem (fun sf => ∃ ρ, psFinal.Agrees ρ sf) s0)
+    (hruns : ∀ (cpu : Arm64.CpuProfile), cpu.Valid →
+      cpu.AuxvConsistent (cliProcessInputs inp).init.auxv →
+      ∃ s0 : State, elf.loadState (cliProcessInputs inp) cpu = .ok s0 ∧
+        MonStepReachesTrace Program.pureMem (fun _ sf _ => ∃ ρ, psFinal.Agrees ρ sf) false s0 [])
     (hterm : isTerminatedStatus psFinal.fs.status = true)
     (hpost : ∀ out, FastOutcomeAgrees psFinal out → OutcomeMatchesProcess o out) :
     cliRunElf elf addrs inp = some o :=
-  cliRun_of_stepReaches_terminated hload hreach hterm hpost
+  cliRun_of_monStepReachesTrace_terminated hruns hterm hpost
 
 /-- Lift a composed `PartialReachable ps0 psFinal` chain to `cliRun elf inp = some o`. -/
 theorem cliRun_of_partialReachable_terminated
-    {elf : ElfImage} {inp : Inputs} {ρ0 : Nat → BitVec 64} {s0 : State}
+    {elf : ElfImage} {inp : Inputs} {ρ0 : Nat → BitVec 64}
     {ps0 psFinal : Arm64PartialFastState} {o : Outcome}
-    (hload : elf.loadState (cliProcessInputs inp) = .ok s0)
-    (hag0 : ps0.Agrees ρ0 s0)
+    (hinit : ∀ (cpu : Arm64.CpuProfile), cpu.Valid →
+      cpu.AuxvConsistent (cliProcessInputs inp).init.auxv →
+      ∃ s0 : State, elf.loadState (cliProcessInputs inp) cpu = .ok s0 ∧ ps0.Agrees ρ0 s0)
+    (hmon0 : ps0.exclMon = false)
     (hreach : PartialReachable ps0 psFinal)
     (hterm : isTerminatedStatus psFinal.fs.status = true)
     (hpost : ∀ out, FastOutcomeAgrees psFinal out → OutcomeMatchesProcess o out) :
-    cliRun elf inp = some o :=
-  cliRun_eq_some ⟨s0, hload,
-    processRunsTo_of_partialReachable_terminated (oom := fun _ => False) hag0 hreach hterm hpost⟩
+    cliRun elf inp = some o := by
+  refine cliRun_eq_some fun cpu hvalid hauxv => ?_
+  obtain ⟨s0, hload, hag0⟩ := hinit cpu hvalid hauxv
+  exact ⟨s0, hload,
+    processRunsTo_of_partialReachable_terminated (oom := fun _ => False) hag0 hmon0 hreach hterm hpost⟩
 
 theorem cliRunElf_of_partialReachable_exited
-    {elf : ElfImage} {addrs : CliElfAddrs} {inp : Inputs} {ρ0 : Nat → BitVec 64} {s0 : State}
+    {elf : ElfImage} {addrs : CliElfAddrs} {inp : Inputs} {ρ0 : Nat → BitVec 64}
     {ps0 psFinal : Arm64PartialFastState} {code : BitVec 64}
     {expectedStdout : List (BitVec 8)} {expectedFiles : List (String × List (BitVec 8))}
-    (hload : elf.loadState (cliProcessInputs inp) = .ok s0)
-    (hag0 : ps0.Agrees ρ0 s0)
+    (hinit : ∀ (cpu : Arm64.CpuProfile), cpu.Valid →
+      cpu.AuxvConsistent (cliProcessInputs inp).init.auxv →
+      ∃ s0 : State, elf.loadState (cliProcessInputs inp) cpu = .ok s0 ∧ ps0.Agrees ρ0 s0)
+    (hmon0 : ps0.exclMon = false)
     (hreach : PartialReachable ps0 psFinal)
     (hchk : checkCliPartialExited psFinal code expectedStdout expectedFiles = true) :
     cliRunElf elf addrs inp =
       some (.exited (code.toNat % 256) expectedStdout (filesOf expectedFiles)) := by
   obtain ⟨_, hterm, hpost⟩ := checkCliPartialExited_sound hchk
-  exact cliRun_of_partialReachable_terminated hload hag0 hreach hterm hpost
+  exact cliRun_of_partialReachable_terminated hinit hmon0 hreach hterm hpost
 
 theorem cliRunElf_of_partialReachable_exited0
-    {elf : ElfImage} {addrs : CliElfAddrs} {inp : Inputs} {ρ0 : Nat → BitVec 64} {s0 : State}
+    {elf : ElfImage} {addrs : CliElfAddrs} {inp : Inputs} {ρ0 : Nat → BitVec 64}
     {ps0 psFinal : Arm64PartialFastState}
     {expectedStdout : List (BitVec 8)} {expectedFiles : List (String × List (BitVec 8))}
-    (hload : elf.loadState (cliProcessInputs inp) = .ok s0)
-    (hag0 : ps0.Agrees ρ0 s0)
+    (hinit : ∀ (cpu : Arm64.CpuProfile), cpu.Valid →
+      cpu.AuxvConsistent (cliProcessInputs inp).init.auxv →
+      ∃ s0 : State, elf.loadState (cliProcessInputs inp) cpu = .ok s0 ∧ ps0.Agrees ρ0 s0)
+    (hmon0 : ps0.exclMon = false)
     (hreach : PartialReachable ps0 psFinal)
     (hchk : checkCliPartialExited0 psFinal expectedStdout expectedFiles = true) :
     cliRunElf elf addrs inp = some (.exited 0 expectedStdout (filesOf expectedFiles)) :=
-  cliRunElf_of_partialReachable_exited hload hag0 hreach hchk
+  cliRunElf_of_partialReachable_exited hinit hmon0 hreach hchk
 
 theorem cliRunElf_of_partialReachable_aborted
-    {elf : ElfImage} {addrs : CliElfAddrs} {inp : Inputs} {ρ0 : Nat → BitVec 64} {s0 : State}
+    {elf : ElfImage} {addrs : CliElfAddrs} {inp : Inputs} {ρ0 : Nat → BitVec 64}
     {ps0 psFinal : Arm64PartialFastState}
-    (hload : elf.loadState (cliProcessInputs inp) = .ok s0)
-    (hag0 : ps0.Agrees ρ0 s0)
+    (hinit : ∀ (cpu : Arm64.CpuProfile), cpu.Valid →
+      cpu.AuxvConsistent (cliProcessInputs inp).init.auxv →
+      ∃ s0 : State, elf.loadState (cliProcessInputs inp) cpu = .ok s0 ∧ ps0.Agrees ρ0 s0)
+    (hmon0 : ps0.exclMon = false)
     (hreach : PartialReachable ps0 psFinal)
     (hchk : checkCliPartialAborted psFinal = true) :
     cliRunElf elf addrs inp = some .aborted := by
   obtain ⟨_, hterm, hpost⟩ := checkCliPartialAborted_sound hchk
-  exact cliRun_of_partialReachable_terminated hload hag0 hreach hterm hpost
+  exact cliRun_of_partialReachable_terminated hinit hmon0 hreach hterm hpost
 
 end
 

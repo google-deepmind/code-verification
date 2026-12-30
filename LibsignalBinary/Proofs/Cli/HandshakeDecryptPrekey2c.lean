@@ -15,6 +15,7 @@ import VerifiedLibraries.RustStd
 import LibsignalBinary.Proofs.Cli.SmallClonePool3
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt1
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt3
+import LibsignalBinary.Proofs.Common.IpmBalance
 public import LibsignalBinary.Proofs.Cli.RatchetDefs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a -- proof-setup: allow-public-import
@@ -33,6 +34,7 @@ set_option maxRecDepth 200000
 namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2c
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open AtomSep (SepProp SepPersistent Entails Reaches AbiCallOk regsOwn StackBelow emp ptsTo ptsToU32
   ptsToU64 ptsToU128 ptsToUninit ptsToUninit_zero emp_sepConj sepConj_emp sepConj_comm

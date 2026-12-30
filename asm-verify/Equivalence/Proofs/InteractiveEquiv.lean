@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import Equivalence.Spec.Refinement
+public import ProofLib.Arm64.Process.MtCompat
 import Equivalence.Proofs.UnaryInRel
 
 /-!
@@ -59,43 +60,46 @@ open Arm64 Arm64.Process
 /-- Load an ELF image with interactive `stdin` arrival chunks `stdinChunks`:
     chunk `0` populates `fs.stdin` and remaining chunks populate `fs.stdinQueue`. -/
 @[expose] public def loadStateQueued (img : ElfImage) (inputs : ProcessInputs)
-    (stdinChunks : List (List (BitVec 8))) : Except String State :=
-  match img.loadState { inputs with stdin := stdinChunks.headD [] } with
+    (stdinChunks : List (List (BitVec 8))) (cpu : CpuProfile := .baseline) : Except String State :=
+  match img.loadState { inputs with stdin := stdinChunks.headD [] } cpu with
   | .error e => .error e
   | .ok s0 =>
     .ok { s0 with
-      os := s0.os.setFs { s0.os.fs with stdinQueue := stdinChunks.drop 1 } }
+      os := s0.os.setFs (s0.os.fs.setStdinQueue (stdinChunks.drop 1)) }
 
 /-- Untrusted symmetric channel-observer interactive equivalence helper over `(inputs, stdinChunks)`. -/
 @[expose] public def ElfInteractiveEquiv
     (elfA elfB : List (BitVec 8))
     (pre : ProcessInputs → List (List (BitVec 8)) → Prop)
     (prog : Program := Program.pureMem)
-    (oom : ProcessInputs → List (List (BitVec 8)) → State → Prop := fun _ _ _ => False) : Prop :=
+    (oom : ProcessInputs → List (List (BitVec 8)) → State → Prop := fun _ _ _ => False)
+    (cpuPre : CpuProfile → Prop := CpuProfile.Valid) : Prop :=
   ∃ imgA imgB,
     ElfImage.parse elfA = .ok imgA ∧
     ElfImage.parse elfB = .ok imgB ∧
-    ∀ inputs stdinChunks, pre inputs stdinChunks →
-      ∃ s0A s0B,
-        loadStateQueued imgA inputs stdinChunks = .ok s0A ∧
-        loadStateQueued imgB inputs stdinChunks = .ok s0B ∧
-        ProcessPartialRunsTo prog s0A (fun _ => True) (oom inputs stdinChunks) ∧
-        ProcessPartialRunsTo prog s0B (fun _ => True) (oom inputs stdinChunks) ∧
-        ((∀ sA, Steps prog s0A sA → sA.status ≠ .OutOfMemory) →
-         (∀ sB, Steps prog s0B sB → sB.status ≠ .OutOfMemory) →
-          (ProcessRunsTo prog s0A (fun _ => True) ↔ ProcessRunsTo prog s0B (fun _ => True)) ∧
-          (∀ sA, Steps prog s0A sA →
-            ∃ sB, Steps prog s0B sB ∧ channelTrace sA.trace <+: channelTrace sB.trace) ∧
-          (∀ sB, Steps prog s0B sB →
-            ∃ sA, Steps prog s0A sA ∧ channelTrace sB.trace <+: channelTrace sA.trace) ∧
-          (∀ sfA outA sfB outB,
-            Steps prog s0A sfA → ProcessTerminatedOutcome sfA outA →
-            Steps prog s0B sfB → ProcessTerminatedOutcome sfB outB →
-            outA.exitCode = outB.exitCode ∧
-            outA.signal = outB.signal ∧
-            outA.fs.entries = outB.fs.entries ∧
-            sfA.os.fs.unreadStdin = sfB.os.fs.unreadStdin ∧
-            channelTrace sfA.trace = channelTrace sfB.trace))
+    ∀ cpu, cpuPre cpu →
+      ∀ inputs stdinChunks, pre inputs stdinChunks →
+        cpu.AuxvConsistent inputs.init.auxv →
+          ∃ s0A s0B,
+            loadStateQueued imgA inputs stdinChunks cpu = .ok s0A ∧
+            loadStateQueued imgB inputs stdinChunks cpu = .ok s0B ∧
+            SingleProcessPartialRunsTo prog s0A (fun _ => True) (oom inputs stdinChunks) ∧
+            SingleProcessPartialRunsTo prog s0B (fun _ => True) (oom inputs stdinChunks) ∧
+            ((∀ sA, Steps prog s0A sA → sA.status ≠ .OutOfMemory) →
+             (∀ sB, Steps prog s0B sB → sB.status ≠ .OutOfMemory) →
+              (SingleProcessRunsTo prog s0A (fun _ => True) ↔ SingleProcessRunsTo prog s0B (fun _ => True)) ∧
+              (∀ sA, Steps prog s0A sA →
+                ∃ sB, Steps prog s0B sB ∧ channelTrace sA.trace <+: channelTrace sB.trace) ∧
+              (∀ sB, Steps prog s0B sB →
+                ∃ sA, Steps prog s0A sA ∧ channelTrace sB.trace <+: channelTrace sA.trace) ∧
+              (∀ sfA outA sfB outB,
+                Steps prog s0A sfA → SingleTerminatedOutcome sfA outA →
+                Steps prog s0B sfB → SingleTerminatedOutcome sfB outB →
+                outA.exitCode = outB.exitCode ∧
+                outA.signal = outB.signal ∧
+                outA.fs.entries = outB.fs.entries ∧
+                sfA.os.fs.unreadStdin = sfB.os.fs.unreadStdin ∧
+                channelTrace sfA.trace = channelTrace sfB.trace))
 
 /-- Expected observable outcome and individual-byte visible-channel trace of a deterministic
     terminating CLI run. -/
@@ -146,20 +150,23 @@ public theorem divPrefix_mono (chunks : Nat → List ChannelEvent) {m n : Nat} (
     (elf : List (BitVec 8))
     (pre : ProcessInputs → List (List (BitVec 8)) → Prop)
     (model : ProcessInputs → List (List (BitVec 8)) → InteractiveModel)
-    (prog : Program := Program.pureMem) : Prop :=
+    (prog : Program := Program.pureMem)
+    (cpuPre : CpuProfile → Prop := CpuProfile.Valid) : Prop :=
   ∃ img,
     ElfImage.parse elf = .ok img ∧
-    ∀ inputs stdinChunks, pre inputs stdinChunks →
-      ∃ s0,
-        loadStateQueued img inputs stdinChunks = .ok s0 ∧
-        ProcessRunsTo prog s0 (fun _ => True) ∧
-        ∀ sf out,
-          Steps prog s0 sf → ProcessTerminatedOutcome sf out →
-          out.exitCode = (model inputs stdinChunks).exitCode ∧
-          out.signal = (model inputs stdinChunks).signal ∧
-          out.fs.entries = (model inputs stdinChunks).fsEntries ∧
-          sf.os.fs.unreadStdin = (model inputs stdinChunks).unreadStdin ∧
-          channelTrace sf.trace = (model inputs stdinChunks).channels
+    ∀ cpu, cpuPre cpu →
+      ∀ inputs stdinChunks, pre inputs stdinChunks →
+        cpu.AuxvConsistent inputs.init.auxv →
+          ∃ s0,
+            loadStateQueued img inputs stdinChunks cpu = .ok s0 ∧
+            SingleProcessRunsTo prog s0 (fun _ => True) ∧
+            ∀ sf out,
+              Steps prog s0 sf → SingleTerminatedOutcome sf out →
+              out.exitCode = (model inputs stdinChunks).exitCode ∧
+              out.signal = (model inputs stdinChunks).signal ∧
+              out.fs.entries = (model inputs stdinChunks).fsEntries ∧
+              sf.os.fs.unreadStdin = (model inputs stdinChunks).unreadStdin ∧
+              channelTrace sf.trace = (model inputs stdinChunks).channels
 
 /-- Single-binary whole-process interactive refinement supporting both terminating and diverging
     runs against a shared `InteractiveBehavior` specification, parameterized by allowed `.OutOfMemory`
@@ -169,28 +176,31 @@ public theorem divPrefix_mono (chunks : Nat → List ChannelEvent) {m n : Nat} (
     (pre : ProcessInputs → List (List (BitVec 8)) → Prop)
     (beh : ProcessInputs → List (List (BitVec 8)) → InteractiveBehavior)
     (prog : Program := Program.pureMem)
-    (oom : ProcessInputs → List (List (BitVec 8)) → State → Prop := fun _ _ _ => False) : Prop :=
+    (oom : ProcessInputs → List (List (BitVec 8)) → State → Prop := fun _ _ _ => False)
+    (cpuPre : CpuProfile → Prop := CpuProfile.Valid) : Prop :=
   ∃ img,
     ElfImage.parse elf = .ok img ∧
-    ∀ inputs stdinChunks, pre inputs stdinChunks →
-      ∃ s0,
-        loadStateQueued img inputs stdinChunks = .ok s0 ∧
-        ProcessPartialRunsTo prog s0 (fun _ => True) (oom inputs stdinChunks) ∧
-        ((∀ s, Steps prog s0 s → s.status ≠ .OutOfMemory) →
-          match beh inputs stdinChunks with
-          | .terminates m =>
-            ProcessRunsTo prog s0 (fun _ => True) ∧
-            ∀ sf out,
-              Steps prog s0 sf → ProcessTerminatedOutcome sf out →
-              out.exitCode = m.exitCode ∧
-              out.signal = m.signal ∧
-              out.fs.entries = m.fsEntries ∧
-              sf.os.fs.unreadStdin = m.unreadStdin ∧
-              channelTrace sf.trace = m.channels
-          | .diverges chunks =>
-            (∀ sf, Steps prog s0 sf → sf.status = .Running) ∧
-            (∀ s, Steps prog s0 s → ∃ n, channelTrace s.trace <+: divPrefix chunks n) ∧
-            (∀ n, ∃ s, Steps prog s0 s ∧ divPrefix chunks n <+: channelTrace s.trace))
+    ∀ cpu, cpuPre cpu →
+      ∀ inputs stdinChunks, pre inputs stdinChunks →
+        cpu.AuxvConsistent inputs.init.auxv →
+          ∃ s0,
+            loadStateQueued img inputs stdinChunks cpu = .ok s0 ∧
+            SingleProcessPartialRunsTo prog s0 (fun _ => True) (oom inputs stdinChunks) ∧
+            ((∀ s, Steps prog s0 s → s.status ≠ .OutOfMemory) →
+              match beh inputs stdinChunks with
+              | .terminates m =>
+                SingleProcessRunsTo prog s0 (fun _ => True) ∧
+                ∀ sf out,
+                  Steps prog s0 sf → SingleTerminatedOutcome sf out →
+                  out.exitCode = m.exitCode ∧
+                  out.signal = m.signal ∧
+                  out.fs.entries = m.fsEntries ∧
+                  sf.os.fs.unreadStdin = m.unreadStdin ∧
+                  channelTrace sf.trace = m.channels
+              | .diverges chunks =>
+                (∀ sf, Steps prog s0 sf → sf.status = .Running) ∧
+                (∀ s, Steps prog s0 s → ∃ n, channelTrace s.trace <+: divPrefix chunks n) ∧
+                (∀ n, ∃ s, Steps prog s0 s ∧ divPrefix chunks n <+: channelTrace s.trace))
 
 /-- Extract all `stdin` bytes from a `ChannelEvent` trace. -/
 @[expose] public def channelStdinBytes (cs : List ChannelEvent) : List (BitVec 8) :=
@@ -386,17 +396,17 @@ private theorem stepReachesTrace_exits {prog : Program}
     exact ⟨sf, _, StepsTrace.step hstep hrest, by simpa [List.append_assoc] using hdone⟩
 
 private theorem terminated_not_running {sf : State} {out : ProcessOutcome}
-    (h : ProcessTerminatedOutcome sf out) : sf.status ≠ .Running := by
+    (h : SingleTerminatedOutcome sf out) : sf.status ≠ .Running := by
   rcases h with ⟨_, hst, _⟩ | ⟨_, hst, _⟩ <;>
     (change sf.status = _ at hst; rw [hst]; intro hc; cases hc)
 
 public theorem processRunsTo_to_partial {prog : Program} {s0 : State}
-    (h : ProcessRunsTo prog s0 (fun _ => True)) :
-    ProcessPartialRunsTo prog s0 (fun _ => True) := by
+    (h : SingleProcessRunsTo prog s0 (fun _ => True)) :
+    SingleProcessPartialRunsTo prog s0 (fun _ => True) := by
   intro s' tr hst
   refine ⟨trivial, ?_⟩
   have hr' : StepReachesTrace prog (fun sf _ =>
-      (∃ out, ProcessTerminatedOutcome sf out ∧ True ∧ True) ∨
+      (∃ out, SingleTerminatedOutcome sf out ∧ True ∧ True) ∨
       (sf.status = .OutOfMemory ∧ False)) s' ([] ++ tr) :=
     stepReachesTrace_stepsTrace_inv
       (fun u _ hd => by
@@ -412,12 +422,12 @@ public theorem processRunsTo_to_partial {prog : Program} {s0 : State}
   | step hrun hprog _ =>
     exact Or.inr (Or.inr ⟨hrun, hprog⟩)
 
-/-- Monotonicity of `ProcessPartialRunsTo` in its allowed-OOM predicate `oom`. -/
+/-- Monotonicity of `SingleProcessPartialRunsTo` in its allowed-OOM predicate `oom`. -/
 public theorem processPartialRunsTo_mono_oom {prog : Program} {s0 : State}
     {post : ProcessOutcome → Prop} {oom₁ oom₂ : State → Prop}
     (himp : ∀ s, oom₁ s → oom₂ s)
-    (h : ProcessPartialRunsTo prog s0 post oom₁) :
-    ProcessPartialRunsTo prog s0 post oom₂ := by
+    (h : SingleProcessPartialRunsTo prog s0 post oom₁) :
+    SingleProcessPartialRunsTo prog s0 post oom₂ := by
   intro s' tr hst
   refine ⟨trivial, ?_⟩
   rcases (h s' tr hst).2 with hterm | ⟨hoom, ho1⟩ | hrun
@@ -431,11 +441,12 @@ public theorem elfRefinesInteractiveBehavior_of_refines
     {pre : ProcessInputs → List (List (BitVec 8)) → Prop}
     {model : ProcessInputs → List (List (BitVec 8)) → InteractiveModel}
     {prog : Program}
-    (h : ElfRefinesInteractive elf pre model prog) :
-    ElfRefinesInteractiveBehavior elf pre (fun i c => .terminates (model i c)) prog := by
+    {cpuPre : CpuProfile → Prop}
+    (h : ElfRefinesInteractive elf pre model prog cpuPre) :
+    ElfRefinesInteractiveBehavior elf pre (fun i c => .terminates (model i c)) prog (cpuPre := cpuPre) := by
   rcases h with ⟨img, hparse, hrun⟩
-  refine ⟨img, hparse, fun inputs stdinChunks hpre => ?_⟩
-  obtain ⟨s0, hload, hsafe, hout⟩ := hrun inputs stdinChunks hpre
+  refine ⟨img, hparse, fun cpu hcpu inputs stdinChunks hpre hauxv => ?_⟩
+  obtain ⟨s0, hload, hsafe, hout⟩ := hrun cpu hcpu inputs stdinChunks hpre hauxv
   exact ⟨s0, hload, processRunsTo_to_partial hsafe, fun _ => ⟨hsafe, hout⟩⟩
 
 /-- Weaken the allowed-OOM predicate of `ElfRefinesInteractiveBehavior`. -/
@@ -445,13 +456,14 @@ public theorem elfRefinesInteractiveBehavior_weaken_oom
     {beh : ProcessInputs → List (List (BitVec 8)) → InteractiveBehavior}
     {prog : Program}
     {oom₁ oom₂ : ProcessInputs → List (List (BitVec 8)) → State → Prop}
+    {cpuPre : CpuProfile → Prop}
     (himp : ∀ inputs stdinChunks s, pre inputs stdinChunks →
       oom₁ inputs stdinChunks s → oom₂ inputs stdinChunks s)
-    (h : ElfRefinesInteractiveBehavior elf pre beh prog oom₁) :
-    ElfRefinesInteractiveBehavior elf pre beh prog oom₂ := by
+    (h : ElfRefinesInteractiveBehavior elf pre beh prog oom₁ cpuPre) :
+    ElfRefinesInteractiveBehavior elf pre beh prog oom₂ cpuPre := by
   rcases h with ⟨img, hparse, hrun⟩
-  refine ⟨img, hparse, fun inputs stdinChunks hpre => ?_⟩
-  obtain ⟨s0, hload, hpart, hbeh⟩ := hrun inputs stdinChunks hpre
+  refine ⟨img, hparse, fun cpu hcpu inputs stdinChunks hpre hauxv => ?_⟩
+  obtain ⟨s0, hload, hpart, hbeh⟩ := hrun cpu hcpu inputs stdinChunks hpre hauxv
   exact ⟨s0, hload, processPartialRunsTo_mono_oom (himp inputs stdinChunks · hpre) hpart, hbeh⟩
 
 /-- Weaken the allowed-OOM predicate of `ElfInteractiveEquiv`. -/
@@ -460,21 +472,22 @@ public theorem elfInteractiveEquiv_weaken_oom
     {pre : ProcessInputs → List (List (BitVec 8)) → Prop}
     {prog : Program}
     {oom₁ oom₂ : ProcessInputs → List (List (BitVec 8)) → State → Prop}
+    {cpuPre : CpuProfile → Prop}
     (himp : ∀ inputs stdinChunks s, pre inputs stdinChunks →
       oom₁ inputs stdinChunks s → oom₂ inputs stdinChunks s)
-    (h : ElfInteractiveEquiv elfA elfB pre prog oom₁) :
-    ElfInteractiveEquiv elfA elfB pre prog oom₂ := by
+    (h : ElfInteractiveEquiv elfA elfB pre prog oom₁ cpuPre) :
+    ElfInteractiveEquiv elfA elfB pre prog oom₂ cpuPre := by
   rcases h with ⟨imgA, imgB, hparseA, hparseB, hrun⟩
-  refine ⟨imgA, imgB, hparseA, hparseB, fun inputs stdinChunks hpre => ?_⟩
-  obtain ⟨s0A, s0B, hloadA, hloadB, hpartA, hpartB, heq⟩ := hrun inputs stdinChunks hpre
+  refine ⟨imgA, imgB, hparseA, hparseB, fun cpu hcpu inputs stdinChunks hpre hauxv => ?_⟩
+  obtain ⟨s0A, s0B, hloadA, hloadB, hpartA, hpartB, heq⟩ := hrun cpu hcpu inputs stdinChunks hpre hauxv
   exact ⟨s0A, s0B, hloadA, hloadB,
     processPartialRunsTo_mono_oom (himp inputs stdinChunks · hpre) hpartA,
     processPartialRunsTo_mono_oom (himp inputs stdinChunks · hpre) hpartB,
     heq⟩
 
 private theorem processRunsTo_reaches_terminated_from {prog : Program} {s0 s : State}
-    (h : ProcessRunsTo prog s0 (fun _ => True)) (hs : Steps prog s0 s) :
-    ∃ sf out, Steps prog s sf ∧ ProcessTerminatedOutcome sf out := by
+    (h : SingleProcessRunsTo prog s0 (fun _ => True)) (hs : Steps prog s0 s) :
+    ∃ sf out, Steps prog s sf ∧ SingleTerminatedOutcome sf out := by
   obtain ⟨tr1, hst1⟩ := steps_to_stepsTrace hs
   have hr' := stepReachesTrace_stepsTrace_inv
     (fun u _ hd => by
@@ -489,7 +502,7 @@ private theorem processRunsTo_reaches_terminated_from {prog : Program} {s0 s : S
 
 private theorem not_processRunsTo_of_always_running {prog : Program} {s0 : State}
     (hdiv : ∀ sf, Steps prog s0 sf → sf.status = .Running) :
-    ¬ ProcessRunsTo prog s0 (fun _ => True) := by
+    ¬ SingleProcessRunsTo prog s0 (fun _ => True) := by
   intro hruns
   obtain ⟨sf, out, hsteps, hterm⟩ := processRunsTo_reaches_terminated_from hruns (Steps.refl s0)
   exact terminated_not_running hterm (hdiv sf hsteps)
@@ -504,10 +517,11 @@ public theorem elfInteractiveEquiv_of_refinesBehavior_with_mono
     {beh : ProcessInputs → List (List (BitVec 8)) → InteractiveBehavior}
     {prog : Program}
     {oom : ProcessInputs → List (List (BitVec 8)) → State → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hmono : ∀ s₁ s₂, Step prog s₁ s₂ → channelTrace s₁.trace <+: channelTrace s₂.trace)
-    (hA : ElfRefinesInteractiveBehavior elfA pre beh prog oom)
-    (hB : ElfRefinesInteractiveBehavior elfB pre beh prog oom) :
-    ElfInteractiveEquiv elfA elfB pre prog oom := by
+    (hA : ElfRefinesInteractiveBehavior elfA pre beh prog oom cpuPre)
+    (hB : ElfRefinesInteractiveBehavior elfB pre beh prog oom cpuPre) :
+    ElfInteractiveEquiv elfA elfB pre prog oom cpuPre := by
   have hstepsMono : ∀ {s₁ s₂}, Steps prog s₁ s₂ →
       channelTrace s₁.trace <+: channelTrace s₂.trace := by
     intro s₁ s₂ hs
@@ -516,9 +530,9 @@ public theorem elfInteractiveEquiv_of_refinesBehavior_with_mono
     | step h1 _ ih => exact (hmono _ _ h1).trans ih
   rcases hA with ⟨imgA, hparseA, hrunA⟩
   rcases hB with ⟨imgB, hparseB, hrunB⟩
-  refine ⟨imgA, imgB, hparseA, hparseB, fun inputs stdinChunks hpre => ?_⟩
-  obtain ⟨s0A, hloadA, hpartA, hbehA⟩ := hrunA inputs stdinChunks hpre
-  obtain ⟨s0B, hloadB, hpartB, hbehB⟩ := hrunB inputs stdinChunks hpre
+  refine ⟨imgA, imgB, hparseA, hparseB, fun cpu hcpu inputs stdinChunks hpre hauxv => ?_⟩
+  obtain ⟨s0A, hloadA, hpartA, hbehA⟩ := hrunA cpu hcpu inputs stdinChunks hpre hauxv
+  obtain ⟨s0B, hloadB, hpartB, hbehB⟩ := hrunB cpu hcpu inputs stdinChunks hpre hauxv
   refine ⟨s0A, s0B, hloadA, hloadB, hpartA, hpartB, fun hnoOomA hnoOomB => ?_⟩
   have hbehA' := hbehA hnoOomA
   have hbehB' := hbehB hnoOomB
@@ -578,9 +592,10 @@ public theorem elfInteractiveEquiv_of_refinesBehavior
     {pre : ProcessInputs → List (List (BitVec 8)) → Prop}
     {beh : ProcessInputs → List (List (BitVec 8)) → InteractiveBehavior}
     {oom : ProcessInputs → List (List (BitVec 8)) → State → Prop}
-    (hA : ElfRefinesInteractiveBehavior elfA pre beh Program.pureMem oom)
-    (hB : ElfRefinesInteractiveBehavior elfB pre beh Program.pureMem oom) :
-    ElfInteractiveEquiv elfA elfB pre Program.pureMem oom :=
+    {cpuPre : CpuProfile → Prop}
+    (hA : ElfRefinesInteractiveBehavior elfA pre beh Program.pureMem oom cpuPre)
+    (hB : ElfRefinesInteractiveBehavior elfB pre beh Program.pureMem oom cpuPre) :
+    ElfInteractiveEquiv elfA elfB pre Program.pureMem oom cpuPre :=
   elfInteractiveEquiv_of_refinesBehavior_with_mono
     (fun _ _ h => channelTrace_prefix_of_prefix (step_pureMem_trace_prefix h)) hA hB
 
@@ -591,9 +606,10 @@ public theorem elfInteractiveEquiv_of_refines
     {elfA elfB : List (BitVec 8)}
     {pre : ProcessInputs → List (List (BitVec 8)) → Prop}
     {model : ProcessInputs → List (List (BitVec 8)) → InteractiveModel}
-    (hA : ElfRefinesInteractive elfA pre model Program.pureMem)
-    (hB : ElfRefinesInteractive elfB pre model Program.pureMem) :
-    ElfInteractiveEquiv elfA elfB pre Program.pureMem :=
+    {cpuPre : CpuProfile → Prop}
+    (hA : ElfRefinesInteractive elfA pre model Program.pureMem cpuPre)
+    (hB : ElfRefinesInteractive elfB pre model Program.pureMem cpuPre) :
+    ElfInteractiveEquiv elfA elfB pre Program.pureMem (cpuPre := cpuPre) :=
   elfInteractiveEquiv_of_refinesBehavior
     (elfRefinesInteractiveBehavior_of_refines hA)
     (elfRefinesInteractiveBehavior_of_refines hB)
@@ -604,12 +620,13 @@ public theorem elfInteractiveEquiv_symm
     {pre : ProcessInputs → List (List (BitVec 8)) → Prop}
     {prog : Program}
     {oom : ProcessInputs → List (List (BitVec 8)) → State → Prop}
-    (h : ElfInteractiveEquiv elfA elfB pre prog oom) :
-    ElfInteractiveEquiv elfB elfA pre prog oom := by
+    {cpuPre : CpuProfile → Prop}
+    (h : ElfInteractiveEquiv elfA elfB pre prog oom cpuPre) :
+    ElfInteractiveEquiv elfB elfA pre prog oom cpuPre := by
   rcases h with ⟨imgA, imgB, hparseA, hparseB, hruns⟩
-  refine ⟨imgB, imgA, hparseB, hparseA, fun inputs stdinChunks hpre => ?_⟩
+  refine ⟨imgB, imgA, hparseB, hparseA, fun cpu hcpu inputs stdinChunks hpre hauxv => ?_⟩
   obtain ⟨s0A, s0B, hloadA, hloadB, hpartA, hpartB, hbody⟩ :=
-    hruns inputs stdinChunks hpre
+    hruns cpu hcpu inputs stdinChunks hpre hauxv
   refine ⟨s0B, s0A, hloadB, hloadA, hpartB, hpartA, fun hnoB hnoA => ?_⟩
   obtain ⟨hcoterm, hprefAB, hprefBA, heq⟩ := hbody hnoA hnoB
   refine ⟨hcoterm.symm, hprefBA, hprefAB,

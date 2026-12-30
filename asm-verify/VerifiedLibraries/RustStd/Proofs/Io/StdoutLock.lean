@@ -17,8 +17,8 @@ public import VerifiedLibraries.RustStd.Proofs.Fmt.WritePrefix
 public import VerifiedLibraries.RustStd.Proofs.Io.UnixStdout
 public import VerifiedLibraries.RustStd.Proofs.Io.StdoutLockBase
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
-import ProofLib.Arm64.V4.Upper
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import ProofLib.Arm64.V5
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Io.StdoutLockWriteAllV4
 import VerifiedLibraries.RustStd.Proofs.Io.StdoutLockWriteAllWpV4
 import VerifiedLibraries.RustStd.Proofs.Io.StdoutAdapterV4

@@ -258,7 +258,8 @@ private theorem foldl_dir_entries {fs : FsState} (hwf : FsTreeWf fs.tree) (l : L
   | nil => simp
   | cons x xs ih =>
     simp only [List.foldl_cons, List.mem_cons]
-    rw [ih (FsTreeWf.setEntry hwf x (some .dir)), FsTreeWf.state_entries_setEntry hwf]
+    rw [ih (fs := fs.setEntry x (some .dir)) (FsTreeWf.setEntry hwf x (some .dir)),
+      FsTreeWf.state_entries_setEntry hwf]
     by_cases hqx : q = x
     · subst hqx; simp
     · simp [hqx]
@@ -421,51 +422,6 @@ private theorem foldInv_filesFold (dirs : List String) (files : List (String × 
     simp only [List.foldl_cons, hne_empty, Bool.false_eq_true, ↓reduceIte]
     exact ih hvis' _ hstep
 
-private theorem foldl_dir_eq_with_tree (l : List FsPath) (b : FsState) :
-    l.foldl (fun acc pref => acc.setEntry pref (some .dir)) b =
-      { b with tree := (l.foldl (fun acc pref => acc.setEntry pref (some .dir)) b).tree } := by
-  induction l generalizing b with
-  | nil => cases b; rfl
-  | cons pref xs ih =>
-    have h := ih (b.setEntry pref (some .dir))
-    cases b; exact h
-
-private theorem dirsFold_eq_with_tree (dirs : List String) (a : FsState) :
-    dirsFold dirs a = { a with tree := (dirsFold dirs a).tree } := by
-  induction dirs generalizing a with
-  | nil => cases a; rfl
-  | cons d ds ih =>
-    let step := (FsPath.nonEmptyPrefixes (normalizePath d)).foldl
-      (fun acc pref => acc.setEntry pref (some .dir)) a
-    have hstep : step = { a with tree := step.tree } :=
-      foldl_dir_eq_with_tree (FsPath.nonEmptyPrefixes (normalizePath d)) a
-    have htail := ih step
-    show dirsFold ds step = { a with tree := (dirsFold ds step).tree }
-    rw [htail, hstep]
-
-private theorem filesFold_eq_with_tree (files : List (String × List (BitVec 8))) (a : FsState) :
-    filesFold files a = { a with tree := (filesFold files a).tree } := by
-  induction files generalizing a with
-  | nil => cases a; rfl
-  | cons f fs ih =>
-    cases hempty : (normalizePath f.1).isEmpty
-    · let withAnc := ((FsPath.nonEmptyPrefixes (normalizePath f.1)).dropLast).foldl
-        (fun acc pref => acc.setEntry pref (some .dir)) a
-      let step := withAnc.setEntry (normalizePath f.1) (some (.file f.2))
-      have hstep : step = { a with tree := step.tree } := by
-        have ha : withAnc = { a with tree := withAnc.tree } :=
-          foldl_dir_eq_with_tree ((FsPath.nonEmptyPrefixes (normalizePath f.1)).dropLast) a
-        dsimp only [step, FsState.setEntry]
-        conv_lhs => rw [ha]
-      have htail := ih step
-      unfold filesFold
-      simp only [List.foldl_cons, hempty, Bool.false_eq_true, ↓reduceIte]
-      change filesFold fs step = { a with tree := (filesFold fs step).tree }
-      rw [htail, hstep]
-    · unfold filesFold
-      simp only [List.foldl_cons, hempty, ↓reduceIte]
-      exact ih a
-
 private theorem fileOfEntry_filesFold_eq_filesOf (dirs : List String)
     (files : List (String × List (BitVec 8))) {q : FsPath}
     (hcan : CanonPath q) (hne : q ≠ []) (hnstd : q ∉ stdioPaths.map normalizePath) :
@@ -477,7 +433,7 @@ private theorem fileOfEntry_filesFold_eq_filesOf (dirs : List String)
   have hempty : q.isEmpty = false := by cases q with | nil => exact absurd rfl hne | cons _ _ => rfl
   simp only [FsState.files, FsState.getEntry, FsTree.getEntry, hnorm, hempty,
     Bool.false_eq_true, ↓reduceIte] at hv
-  rw [show (Arm64.Process.initFsState { dirs := dirs, files := files }).tree.entries q =
+  rw [show (Arm64.Process.initFsState { dirs := dirs, files := files }).kernel.tree.entries q =
       (Arm64.Process.initFsState { dirs := dirs, files := files }).entries q from rfl] at hv
   rw [initFsState_entries { dirs := dirs, files := files } q hnstd] at hv
   exact hv
@@ -533,8 +489,10 @@ theorem initFsState_entries_eq_of_inputsEquiv_of_visible {i i' : Inputs}
   have hfold : ∀ inp : ProcessInputs,
       (Arm64.Process.initFsState inp).entries =
         (filesFold inp.files (dirsFold inp.dirs {})).entries := fun inp => by
-    unfold Arm64.Process.initFsState filesFold dirsFold
-    rfl
+    funext q
+    change (Arm64.Process.initFsState inp).tree.entries q =
+      (filesFold inp.files (dirsFold inp.dirs {})).tree.entries q
+    rw [initFsState_tree]
   rw [hfold, hfold]
   dsimp only [cliProcessInputs, processInputs]
   rw [← hdirs]
@@ -546,35 +504,11 @@ theorem initFsState_entries_eq_of_inputsEquiv_of_visible {i i' : Inputs}
 theorem initFsState_fields_eq_of_inputsEquiv {i i' : Inputs}
     (heq : InputsEquivRaw i i') :
     Arm64.Process.initFsState (cliProcessInputs i) =
-      { Arm64.Process.initFsState (cliProcessInputs i') with
-        tree := (Arm64.Process.initFsState (cliProcessInputs i)).tree } := by
+      ((Arm64.Process.initFsState (cliProcessInputs i')).setTree ((Arm64.Process.initFsState (cliProcessInputs i)).tree)) := by
   obtain ⟨_, _, hstdin, _⟩ := heq
-  have h1 : filesFold i.files (dirsFold i.dirs {}) =
-      { ({} : FsState) with tree := (filesFold i.files (dirsFold i.dirs {})).tree } := by
-    rw [filesFold_eq_with_tree, dirsFold_eq_with_tree]
-  have h2 : filesFold i'.files (dirsFold i'.dirs {}) =
-      { ({} : FsState) with tree := (filesFold i'.files (dirsFold i'.dirs {})).tree } := by
-    rw [filesFold_eq_with_tree, dirsFold_eq_with_tree]
-  unfold Arm64.Process.initFsState cliProcessInputs processInputs
-  change (let withFiles := filesFold i.files (dirsFold i.dirs {})
-    let fs1 := withFiles.setFd 0#64 (some { accMode := .rdonly, append := false, offset := 0, kind := .stdio })
-    let fs2 := fs1.setFd 1#64 (some { accMode := .wronly, append := false, offset := 0, kind := .stdio })
-    { (fs2.setFd 2#64 (some { accMode := .wronly, append := false, offset := 0, kind := .stdio })) with
-      stdin := i.stdin, stdinQueue := [], stdinPos := 0,
-      stdinKind := .pipe, stdoutKind := .pipe, stderrKind := .pipe,
-      ttyWinsize := {}, ttyTermios := {},
-      stdinFlags := none, stdoutFlags := none, stderrFlags := none, stdioClosed := 0#3 }) =
-    { (let withFiles := filesFold i'.files (dirsFold i'.dirs {})
-      let fs1 := withFiles.setFd 0#64 (some { accMode := .rdonly, append := false, offset := 0, kind := .stdio })
-      let fs2 := fs1.setFd 1#64 (some { accMode := .wronly, append := false, offset := 0, kind := .stdio })
-      { (fs2.setFd 2#64 (some { accMode := .wronly, append := false, offset := 0, kind := .stdio })) with
-        stdin := i'.stdin, stdinQueue := [], stdinPos := 0,
-        stdinKind := .pipe, stdoutKind := .pipe, stderrKind := .pipe,
-        ttyWinsize := {}, ttyTermios := {},
-        stdinFlags := none, stdoutFlags := none, stderrFlags := none, stdioClosed := 0#3 }) with
-      tree := (filesFold i.files (dirsFold i.dirs {})).tree }
-  rw [h1, h2, hstdin]
-  rfl
+  unfold Arm64.Process.initFsState cliProcessInputs processInputs FsState.setTree FsState.tree
+  dsimp only
+  rw [hstdin]
 
 private theorem setEntry_inodes_ofFsEntry {t : FsTree}
     (ht : ∀ ino inode, t.inodes ino = some inode → inode = FsInode.ofFsEntry inode.content)
@@ -667,6 +601,7 @@ theorem initFsState_inodes_ofFsEntry (inp : ProcessInputs) (ino : InodeId) (inod
     · simp only [hkr, beq_self_eq_true, ↓reduceIte, Option.some.injEq] at hk
       subst hk; rfl
     · simp [beq_false_of_ne hkr] at hk
+  rw [initFsState_tree] at h
   exact hfiles inp.files (dirsFold inp.dirs {}) (hdirs inp.dirs {} hbase) ino inode h
 
 /-! ## `loadState` Parity (Up to `os.fs.tree`) and `cliRun` Extensionality -/
@@ -693,8 +628,7 @@ theorem loadState_map_eq_of_inputsEquiv_of_loadable (elf : ElfImage) {i i' : Inp
     (hload : ∀ f ∈ i.files, LoadableFile f) (hload' : ∀ f ∈ i'.files, LoadableFile f) :
     elf.loadState (cliProcessInputs i') =
       (elf.loadState (cliProcessInputs i)).map fun s =>
-        { s with os := { s.os with fs := { s.os.fs with
-          tree := (Arm64.Process.initFsState (cliProcessInputs i')).tree } } } := by
+        { s with os := { s.os with fs := (s.os.fs.setTree ((Arm64.Process.initFsState (cliProcessInputs i')).tree)) } } := by
   have hfs := initFsState_fields_eq_of_inputsEquiv heq
   obtain ⟨hargv, hdirs, _, _⟩ := heq
   have hany := files_any_bad_false_of_loadable (files := (cliProcessInputs i).files) hload
@@ -711,10 +645,11 @@ theorem loadState_map_eq_of_inputsEquiv_of_loadable (elf : ElfImage) {i i' : Inp
     have henvp : (cliProcessInputs i).envp = (cliProcessInputs i').envp := rfl
     have hexecfn : (cliProcessInputs i).execfn = (cliProcessInputs i').execfn := rfl
     intro s; unfold AsmCore.Process.initialMappedStackBytes; rw [hargv', henvp, hexecfn, hinit]
-  have hfs_upd : { Arm64.Process.initFsState (cliProcessInputs i) with
-      tree := (Arm64.Process.initFsState (cliProcessInputs i')).tree } =
+  have hfs_upd : ((Arm64.Process.initFsState (cliProcessInputs i)).setTree ((Arm64.Process.initFsState (cliProcessInputs i')).tree)) =
       Arm64.Process.initFsState (cliProcessInputs i') := by
     rw [hfs]
+    cases Arm64.Process.initFsState (cliProcessInputs i') with
+    | mk proc kernel => cases kernel; rfl
   have hras : (cliProcessInputs i').init.rlimits.rlimAs = none := rfl
   have hrda : (cliProcessInputs i').init.rlimits.rlimData = none := rfl
   unfold ElfImage.loadState

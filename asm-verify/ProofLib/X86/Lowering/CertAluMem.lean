@@ -1406,7 +1406,9 @@ public theorem stepAluExtInsn?_sound (ctx : X86L1Ctx x86V4Arch)
     (hdec : X86.decode bs = some (inst, bs.length))
     (hEvalEq : ∀ s : X86.State, X86.execInstPure inst bs.length s = X86.evalAlu op sz dst src bs.length s)
     (hStep : stepAluExtInsn? m rspAllocaOff? op sz dst src = some (expOps, nPush, mNext))
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : X86.isLdmxcsr inst = false := by rfl) :
     X86L1StepSimG ctx (X86.codeAt pc bs) pc
       (fun rb _ => ∀ off, rspAllocaOff? = some off → rb.readReg64 .rsp = ctx.ab 0 + BitVec.ofInt 64 off)
       (fun pc' _ _ => pc' = pc + BitVec.ofNat 64 bs.length) m.toMap mNext.toMap expOps := by
@@ -1435,7 +1437,7 @@ public theorem stepAluExtInsn?_sound (ctx : X86L1Ctx x86V4Arch)
                           rw [hC] at hStep; simp only [Option.some.injEq, Prod.mk.injEq] at hStep; rcases hStep with ⟨rfl, _, rfl⟩
                           rw [show aOps ++ bOps ++ [.rmwAtm rop (opSizeMemW sz) .seqCst nB vb] ++ cOps =
                               (aOps ++ bOps) ++ (.rmwAtm rop (opSizeMemW sz) .seqCst nB vb :: cOps) by simp [List.append_assoc]]
-                          refine cert_l1_mem_rmw_undef ctx (mw := opSizeMemW sz) hext hpos hle15 hdec (hdet := hdet) fun rb env k hG hag => ?_
+                          refine cert_l1_mem_rmw_undef ctx (mw := opSizeMemW sz) hext hpos hle15 hdec (hdet := hdet) (hnoHi32 := hnoHi32) (hnoLdmxcsr := hnoLdmxcsr) fun rb env k hG hag => ?_
                           obtain ⟨hSeg, hRip, hA32, xsA, hXsALen, hWpA⟩ :=
                             wpOps_memAddrOps ctx (rest := bOps ++ (.rmwAtm rop (opSizeMemW sz) .seqCst nB vb :: cOps)) (k := k) hag hG hAddr
                           let eff := addrEff rb addr; let pfxA : List Val := .int .w64 eff :: xsA
@@ -1496,7 +1498,7 @@ public theorem stepAluExtInsn?_sound (ctx : X86L1Ctx x86V4Arch)
                     rcases tC with ⟨cOps, nC, _, vCf, vPf, vZf, vSf, vOf⟩
                     rw [hC] at hStep; simp only [Option.some.injEq, Prod.mk.injEq] at hStep; rcases hStep with ⟨rfl, _, rfl⟩
                     rw [show aOps ++ [.load (opSizeMemW sz) 0] ++ bOps ++ cOps = aOps ++ (.load (opSizeMemW sz) 0 :: (bOps ++ cOps)) by simp [List.append_assoc]]
-                    refine cert_l1_mem_load_undef ctx (mw := opSizeMemW sz) hext hpos hle15 hdec (hdet := hdet) fun rb env k hG hag => ?_
+                    refine cert_l1_mem_load_undef ctx (mw := opSizeMemW sz) hext hpos hle15 hdec (hdet := hdet) (hnoHi32 := hnoHi32) (hnoLdmxcsr := hnoLdmxcsr) fun rb env k hG hag => ?_
                     obtain ⟨hSeg, hRip, hA32, xsA, hXsALen, hWpA⟩ := wpOps_memAddrOps ctx (rest := .load (opSizeMemW sz) 0 :: (bOps ++ cOps)) (k := k) hag hG hAddr
                     let eff := addrEff rb addr
                     refine ⟨eff, xsA, by simpa [eff] using hWpA, fun memBs hMemLen => ?_⟩
@@ -1652,7 +1654,7 @@ public theorem stepAluExtInsn?_sound (ctx : X86L1Ctx x86V4Arch)
                                 (fun pc' _ _ => pc' = pc + BitVec.ofNat 64 bs.length) m.toMap mTarget.toMap
                                 ((aOps ++ addrOps) ++ (.load (opSizeMemW sz) 0 :: (cOps ++ wOps))) := by
                             intro wOps nW vRes64 mTarget hBranch
-                            refine cert_l1_mem_load_undef ctx (mw := opSizeMemW sz) hext hpos hle15 hdec (hdet := hdet) fun rb env k hG hag => ?_
+                            refine cert_l1_mem_load_undef ctx (mw := opSizeMemW sz) hext hpos hle15 hdec (hdet := hdet) (hnoHi32 := hnoHi32) (hnoLdmxcsr := hnoLdmxcsr) fun rb env k hG hag => ?_
                             have hT := cert_wpOps_truncGprSizeOps ctx sz vD (rb.readReg64 d)
                               (rest := addrOps ++ (.load (opSizeMemW sz) 0 :: (cOps ++ wOps))) (k := k) (cert_lookup_gpr hag hLkD)
                             rw [hTr] at hT; dsimp only at hT; rcases hT with ⟨xsA, hXsALen, hWpA, hGetA0⟩
@@ -1717,7 +1719,7 @@ public theorem stepAluExtInsn?_sound (ctx : X86L1Ctx x86V4Arch)
                                 (fun pc' _ _ => pc' = pc + BitVec.ofNat 64 bs.length) m.toMap mTarget.toMap
                                 (aOps ++ bOps ++ cOps ++ wOps) := by
                             intro wOps nW vRes64 mTarget hBranch
-                            refine cert_l1_pure_undef ctx hext hpos hle15 hdec (hdet := hdet) fun rb env k hag => ?_
+                            refine cert_l1_pure_undef ctx hext hpos hle15 hdec (hdet := hdet) (hnoHi32 := hnoHi32) fun rb env k hag => ?_
                             have hT := cert_wpOps_truncGprSizeOps ctx sz vD (rb.readReg64 d)
                               (rest := bOps ++ cOps ++ wOps) (k := k) (cert_lookup_gpr hag hLkD)
                             rw [hTr] at hT; dsimp only at hT; rcases hT with ⟨xsA, hXsALen, hWpA, hGetA0⟩
@@ -1845,6 +1847,7 @@ public theorem stepTestMemInsn?_sound (ctx : X86L1Ctx x86V4Arch)
                         cases l with
                         | gpr r => simp [x86LocEnv, cert_ag_gpr hAg r (by simp)]
                         | xmm x => simp [x86LocEnv, cert_ag_xmm hAg x]
+                        | ymmHi x => simp only [x86LocEnv, cert_ag_vecHi hAg x]; rfl
                         | flag f => cases f with
                           | df => simp only [x86LocEnv, ← cert_ag_df hAg, cert_rflags_setRFlags, flags, hmDf]
                           | af => simp at hNotK
@@ -1859,7 +1862,9 @@ public theorem stepUnaryMemIncDec_sound (ctx : X86L1Ctx x86V4Arch)
     (hdec : X86.decode bs = some (inst, bs.length))
     (hEvalEq : ∀ s : X86.State, X86.execInstPure inst bs.length s = X86.evalUnary op sz (.mem addr) bs.length s)
     (hStep : stepUnaryInsn? m rspAllocaOff? op sz (.mem addr) = some (expOps, nPush, mNext))
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : X86.isLdmxcsr inst = false := by rfl) :
     X86L1StepSimG ctx (X86.codeAt pc bs) pc
       (fun rb _ => ∀ off, rspAllocaOff? = some off → rb.readReg64 .rsp = ctx.ab 0 + BitVec.ofInt 64 off)
       (fun pc' _ _ => pc' = pc + BitVec.ofNat 64 bs.length) m.toMap mNext.toMap expOps := by
@@ -1901,7 +1906,7 @@ public theorem stepUnaryMemIncDec_sound (ctx : X86L1Ctx x86V4Arch)
             rw [show aOps ++ [constSizeOp sz 1#64, .rmwAtm rop (opSizeMemW sz) .seqCst 1 0] ++ cOps =
                 (aOps ++ [constSizeOp sz 1#64]) ++ (.rmwAtm rop (opSizeMemW sz) .seqCst 1 0 :: cOps) by
                   simp [List.append_assoc]]
-            refine cert_l1_mem_rmw_undef ctx (mw := opSizeMemW sz) hext hpos hle15 hdec (hdet := hdet) ?_
+            refine cert_l1_mem_rmw_undef ctx (mw := opSizeMemW sz) hext hpos hle15 hdec (hdet := hdet) (hnoHi32 := hnoHi32) (hnoLdmxcsr := hnoLdmxcsr) ?_
             intro rb env k hG hag
             obtain ⟨hSeg, hRip, hA32, xsA, hXsALen, hWpA⟩ :=
               wpOps_memAddrOps ctx
@@ -1995,7 +2000,7 @@ public theorem stepUnaryMemIncDec_sound (ctx : X86L1Ctx x86V4Arch)
                           flags, hPair.2.1, hPair.2.2.1, hPair.2.2.2.1, hPair.2.2.2.2.1, aOp, resW])
                   · intro l hNotU hNotK
                     cases l with
-                    | gpr _ | xmm _ => rfl
+                    | gpr _ | xmm _ | ymmHi _ => rfl
                     | flag f => cases f with
                       | cf => simp [x86LocEnv, flags]
                       | df => simp [x86LocEnv, flags, hPair.2.2.2.2.2]
@@ -2098,7 +2103,7 @@ private theorem stepUnaryInsn?_sound_reg (ctx : X86L1Ctx x86V4Arch)
                       rw [show wOps = wOps ++ [] by simp, hWpW, cert_wpOps_nil]; simpa [List.append_assoc, resW] using X86.Entails.rfl
                     · refine cert_envAgrees_killAll_setMany (xs := xsW ++ (.int (opSizeW sz) resW :: xsT)) (updates := [(.gpr d, vRes64)]) (ks := []) (n := nT + 1 + nW) hag (by simp [hXsWLen, hXsTLen]; omega)
                         (fun l v hm => by simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hm; rcases hm with ⟨rfl, rfl⟩; simpa [List.append_assoc, x86LocEnv, res64] using hGet64)
-                        (fun l hNotU _ => by cases l with | gpr r => simp [x86LocEnv, cert_readReg64_writeReg64_ne (r := r) (d := d) (fun h => by subst h; simp at hNotU)] | xmm _ => rfl | flag f => cases f <;> rfl)
+                        (fun l hNotU _ => by cases l with | gpr r => simp [x86LocEnv, cert_readReg64_writeReg64_ne (r := r) (d := d) (fun h => by subst h; simp at hNotU)] | xmm _ | ymmHi _ => rfl | flag f => cases f <;> rfl)
               | neg =>
                   cases hC : aluCoreOps .sub (opSizeW sz) 0 (va + 1) none with
                   | none => simp [hC] at hG
@@ -2210,7 +2215,7 @@ private theorem stepUnaryInsn?_sound_reg (ctx : X86L1Ctx x86V4Arch)
                                 · rw [hSh, hOfC]; cases isInc <;> simp [x86LocEnv, flags, pf0, hPair.2.2.2.2.1, aOp])
                               (fun l hNotU hNotK => by cases l with
                                 | gpr r => simp [x86LocEnv, cert_readReg64_writeReg64_ne (r := r) (d := d) (fun h => by subst h; simp at hNotU)]
-                                | xmm _ => rfl
+                                | xmm _ | ymmHi _ => rfl
                                 | flag f => cases f with | cf => simp [x86LocEnv, flags] | df => simp [x86LocEnv, flags, pf0, hPair.2.2.2.2.2] | af => simp at hNotK | _ => simp at hNotU)⟩
                   first | exact hIncDec true hG hdec | exact hIncDec false hG hdec
   unfold stepUnaryInsn? at hStep

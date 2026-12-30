@@ -27,7 +27,7 @@ top-level CLI specification in [`CaseStudies/Hashbrown/Spec/Top.lean`](Spec/Top.
    boundary, and whole-run rejection (`exitCode = 1`) on overlong lines.
 -/
 
-@[expose] public section
+public section
 
 namespace CaseStudies.Hashbrown.SpecExamples
 
@@ -187,27 +187,141 @@ example :
          "error: invalid command\n" ++
          "error: invalid command\n")) := by decide
 
+private theorem splitOnByte_replicate_ne (sep b : BitVec 8) (hne : (b == sep) = false) :
+    ∀ n : Nat, splitOnByte sep (List.replicate n b) = [List.replicate n b]
+  | 0 => rfl
+  | n + 1 => by
+    simp only [List.replicate_succ, splitOnByte, hne, Bool.false_eq_true, ↓reduceIte,
+      splitOnByte_replicate_ne sep b hne n]
+
+private theorem foldlM_zero_replicate (n : Nat) :
+    (List.replicate n 0x30#8).foldlM (init := (0 : Nat)) (fun acc b =>
+      if 0x30#8 ≤ b && b ≤ 0x39#8 then some (acc * 10 + (b.toNat - 0x30)) else none) =
+      some 0 := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    rw [List.replicate_succ, List.foldlM_cons]
+    have hstep : (if (decide (0x30#8 ≤ 0x30#8) && decide (0x30#8 ≤ 0x39#8)) = true then
+        some (0 * 10 + ((0x30#8 : BitVec 8).toNat - 0x30)) else none) = some 0 := rfl
+    change (do let init ← _; _) = some 0
+    rw [hstep]
+    exact ih
+
+private theorem parseDecimalU64_replicate_zero (n : Nat) (hn : 0 < n) :
+    AsmCore.parseDecimalU64 (List.replicate n 0x30#8) = some 0#64 := by
+  unfold AsmCore.parseDecimalU64 AsmCore.parseDecimalUInt AsmCore.parseDecimalNat
+  have hne : (List.replicate n 0x30#8).isEmpty = false := by
+    cases n with
+    | zero => omega
+    | succ _ => rfl
+  rw [hne]
+  simp only [Bool.false_eq_true, ↓reduceIte, foldlM_zero_replicate]
+  rfl
+
+private theorem splitLines_get_zeros (n : Nat) :
+    splitLines (bytesOfString "get " ++ List.replicate n 0x30#8 ++ bytesOfString "\n") =
+      [bytesOfString "get " ++ List.replicate n 0x30#8] := by
+  unfold splitLines
+  have hnl : bytesOfString "\n" = [0x0a#8] := rfl
+  have hget : bytesOfString "get " = [0x67#8, 0x65#8, 0x74#8, 0x20#8] := rfl
+  have hne : (bytesOfString "get " ++ List.replicate n 0x30#8 ++ [0x0a#8]).isEmpty = false := by
+    rw [hget]; rfl
+  have hlast : (bytesOfString "get " ++ List.replicate n 0x30#8 ++ [0x0a#8]).getLast? =
+      some 0x0a#8 := List.getLast?_concat
+  have hdrop : (bytesOfString "get " ++ List.replicate n 0x30#8 ++ [0x0a#8]).dropLast =
+      bytesOfString "get " ++ List.replicate n 0x30#8 := List.dropLast_concat
+  rw [hnl, hne]
+  simp only [Bool.false_eq_true, ↓reduceIte, hlast, beq_self_eq_true, hdrop]
+  rw [hget]
+  simp only [List.cons_append, List.nil_append, splitOnByte,
+    splitOnByte_replicate_ne 0x0a#8 0x30#8 rfl n]
+  rfl
+
+private theorem splitLines_overlong_a (n : Nat) (hn : 0 < n) :
+    splitLines (bytesOfString "insert 1 99\nget 1\n" ++ List.replicate n 0x61#8) =
+      [bytesOfString "insert 1 99", bytesOfString "get 1", List.replicate n 0x61#8] := by
+  unfold splitLines
+  have hpfx : bytesOfString "insert 1 99\nget 1\n" =
+      [0x69#8, 0x6e#8, 0x73#8, 0x65#8, 0x72#8, 0x74#8, 0x20#8, 0x31#8,
+       0x20#8, 0x39#8, 0x39#8, 0x0a#8, 0x67#8, 0x65#8, 0x74#8, 0x20#8,
+       0x31#8, 0x0a#8] := rfl
+  have hne : (bytesOfString "insert 1 99\nget 1\n" ++ List.replicate n 0x61#8).isEmpty = false := by
+    rw [hpfx]; rfl
+  have hlast : (bytesOfString "insert 1 99\nget 1\n" ++ List.replicate n 0x61#8).getLast? =
+      some 0x61#8 := by
+    cases n with
+    | zero => omega
+    | succ k =>
+      rw [List.replicate_succ', ← List.append_assoc]
+      exact List.getLast?_concat
+  rw [hne]
+  simp only [Bool.false_eq_true, ↓reduceIte, hlast]
+  have hneq : (some (0x61#8 : BitVec 8) == some 0x0a#8) = false := rfl
+  rw [hneq]
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  rw [hpfx]
+  simp only [List.cons_append, List.nil_append, splitOnByte,
+    splitOnByte_replicate_ne 0x0a#8 0x61#8 rfl n]
+  rfl
+
 -- 4e. Boundary line of exact length `MaxLineLen = 4096` (`"get "` + 4092 `'0'`s = 4096 bytes)
 --     is accepted and executes normally (`exitCode = 0`).
-set_option maxRecDepth 100000 in
 example :
     HashbrownCliPost
       (bytesOfString "get " ++ List.replicate 4092 0x30#8 ++ bytesOfString "\n")
-      (outcome 0#64 "none\n" "") := by decide
+      (outcome 0#64 "none\n" "") := by
+  unfold HashbrownCliPost
+  rw [splitLines_get_zeros 4092]
+  have hany : ([bytesOfString "get " ++ List.replicate 4092 0x30#8].any
+      (fun x => decide (x.length > MaxLineLen))) = false := by
+    simp only [List.any_cons, List.any_nil, List.length_append, List.length_replicate,
+      Bool.or_false, MaxLineLen]
+    decide
+  rw [hany]
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  have hparse : parseCommand (bytesOfString "get " ++ List.replicate 4092 0x30#8) = some (.get 0#64) := by
+    unfold parseCommand
+    have hget : bytesOfString "get " = [0x67#8, 0x65#8, 0x74#8, 0x20#8] := rfl
+    have hins : bytesOfString "insert " = [0x69#8, 0x6e#8, 0x73#8, 0x65#8, 0x72#8, 0x74#8, 0x20#8] := rfl
+    have hrem : bytesOfString "remove " = [0x72#8, 0x65#8, 0x6d#8, 0x6f#8, 0x76#8, 0x65#8, 0x20#8] := rfl
+    rw [hget, hins, hrem]
+    simp only [List.cons_append, List.nil_append, stripBytePrefix]
+    change (do let x ← AsmCore.parseDecimalU64 (List.replicate 4092 0x30#8); pure (CliCmd.get x)) = _
+    rw [parseDecimalU64_replicate_zero 4092 (by decide)]
+    rfl
+  simp only [evalLines, List.foldl_cons, List.foldl_nil, hparse]
+  decide
 
 -- 4f. Any line strictly longer than `MaxLineLen` (here 4097 `'a'` bytes after valid commands)
 --     rejects the entire input BEFORE executing earlier valid commands (`stdout = ""`, exit 1).
-set_option maxRecDepth 100000 in
 example :
     HashbrownCliPost
       (bytesOfString "insert 1 99\nget 1\n" ++ List.replicate 4097 0x61#8)
-      (outcome 1#64 "" "error: line too long\n") := by decide
+      (outcome 1#64 "" "error: line too long\n") := by
+  unfold HashbrownCliPost
+  rw [splitLines_overlong_a 4097 (by decide)]
+  have hany : ([bytesOfString "insert 1 99", bytesOfString "get 1", List.replicate 4097 0x61#8].any
+      (fun x => decide (x.length > MaxLineLen))) = true := by
+    simp only [List.any_cons, List.any_nil, List.length_replicate, Bool.or_false, MaxLineLen]
+    decide
+  rw [hany]
+  simp only [↓reduceIte]
+  decide
 
-set_option maxRecDepth 100000 in
 example :
     ¬ HashbrownCliPost
       (bytesOfString "insert 1 99\nget 1\n" ++ List.replicate 4097 0x61#8)
-      (outcome 1#64 "99\n" "error: line too long\n") := by decide
+      (outcome 1#64 "99\n" "error: line too long\n") := by
+  unfold HashbrownCliPost
+  rw [splitLines_overlong_a 4097 (by decide)]
+  have hany : ([bytesOfString "insert 1 99", bytesOfString "get 1", List.replicate 4097 0x61#8].any
+      (fun x => decide (x.length > MaxLineLen))) = true := by
+    simp only [List.any_cons, List.any_nil, List.length_replicate, Bool.or_false, MaxLineLen]
+    decide
+  rw [hany]
+  simp only [↓reduceIte]
+  decide
 
 -- 4g. Termination via signal (`signal = some 6`) never satisfies `HashbrownCliPost`.
 example :

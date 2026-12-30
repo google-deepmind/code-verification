@@ -12,12 +12,14 @@ module
 public import AsmCore.Pure.Bytes
 public import ProofLib.Core.Dfrac
 public import ProofLib.Core.Sep.Tree
+public import ProofLib.Core.Sep.IdxTree
 public import ProofLib.Core.Sep.SpatialPlanner
 import ProofLib.Core.Pure.Bytes
 public meta import Lean
 public meta import AsmCore.Pure.Bytes
 public meta import ProofLib.Core.Dfrac
 public meta import ProofLib.Core.Sep.Tree
+public meta import ProofLib.Core.Sep.IdxTree
 public meta import ProofLib.Core.Sep.SpatialPlanner
 public meta import ProofLib.Core.BV.SliceSmt
 
@@ -443,6 +445,57 @@ def isPrimArithHead (nm : Name) : Bool :=
 @[inline] def isDefEqReducibleNoZetaDelta (a b : Expr) : MetaM Bool :=
   withNoZetaDelta <| withReducibleAndInstances <| isDefEq a b
 
+def isArithClassProj (nm : Name) : Bool :=
+  nm == ``HAdd.hAdd || nm == ``HSub.hSub || nm == ``HMul.hMul ||
+  nm == ``HDiv.hDiv || nm == ``HMod.hMod || nm == ``HPow.hPow ||
+  nm == ``HAnd.hAnd || nm == ``HOr.hOr || nm == ``HXor.hXor ||
+  nm == ``HShiftLeft.hShiftLeft || nm == ``HShiftRight.hShiftRight ||
+  nm == ``Complement.complement || nm == ``Neg.neg ||
+  nm == ``Add.add || nm == ``Sub.sub || nm == ``Mul.mul ||
+  nm == ``AndOp.and || nm == ``OrOp.or || nm == ``XorOp.xor ||
+  nm == ``ShiftLeft.shiftLeft || nm == ``ShiftRight.shiftRight
+
+def allowSameHeadRedInst (fn : Expr) : MetaM Bool := do
+  match fn.constName? with
+  | some nm =>
+    if nm == ``List.length || nm == ``Array.size then return true
+    if isArithClassProj nm || isPrimArithHead nm then return false
+    isReducible nm
+  | none => return false
+
+/-- Check definitional equality unfolding `@[reducible]` definitions only (no zeta-delta,
+    no `@[instance]` unfolding), avoiding exponential typeclass-projection backtracking on
+    deep nested arithmetic `Expr.app` trees when a closed leaf fails reducible matching. -/
+@[inline] def isDefEqReducibleOnlyNoZetaDelta (a b : Expr) : MetaM Bool :=
+  withNoZetaDelta <| withReducible <| isDefEq a b
+
+/-- Unfold top-level typeclass projection heads (e.g. `HAdd.hAdd` → `Add.add` → `BitVec.add` or
+    `Nat.add`) by reducing ONLY each projection applied to its type parameters and instance (never
+    passing value arguments to `whnf`, which would otherwise unfold `Nat.add`/`Nat.sub` via unary
+    `Nat.rec` on large literals). Loops up to 4 steps so chained class projections collapse in one
+    linear pass without branching. -/
+def unfoldClassProjHead? (e : Expr) : MetaM (Option Expr) := do
+  let env ← getEnv
+  let mut cur := e.cleanupAnnotations
+  let mut changed := false
+  for _ in [:4] do
+    let fn := cur.getAppFn.cleanupAnnotations
+    let some nm := fn.constName? | break
+    let some pInfo := env.getProjectionFnInfo? nm | break
+    if !pInfo.fromClass then break
+    let args := cur.getAppArgs
+    let projArity := pInfo.numParams + 1
+    if args.size < projArity then break
+    let headApp := mkAppN fn (args.extract 0 projArity)
+    let headW := (← withNoZetaDelta <| withReducibleAndInstances <| whnf headApp).cleanupAnnotations
+    if headW == headApp then break
+    let rest := args.extract projArity args.size
+    let next := (mkAppN headW rest).headBeta.cleanupAnnotations
+    if next == cur then break
+    cur := next
+    changed := true
+  if changed then return some cur else return none
+
 def unfoldUserBitVecDefs (e : Expr) : MetaM Expr :=
   Meta.transform e (pre := fun s => do
     let fn := s.cleanupAnnotations.getAppFn
@@ -695,8 +748,8 @@ partial def simpClosedTakeReplicate (e : Expr) (fuel : Nat := 6) : Expr :=
 /-- Run `isDefEq` under a tight per-call heartbeat cap (`maxOptHeartbeats` in `maxHeartbeats` option
     units), catching local `maxHeartbeat` runtime exceptions via `tryCatchRuntimeEx`, rolling back
     `MetaM` state, and returning `false` cleanly. -/
-def isDefEqCapped (a b : Expr) (maxOptHeartbeats : Nat := 1500) (noZetaDelta : Bool := false) :
-    MetaM Bool := do
+def isDefEqCapped (a b : Expr) (maxOptHeartbeats : Nat := 1500) (noZetaDelta : Bool := false)
+    (reducibleAndInstances : Bool := false) : MetaM Bool := do
   let s ← saveState
   let curr ← IO.getNumHeartbeats
   let ctx0 ← readThe Lean.Core.Context
@@ -712,7 +765,12 @@ def isDefEqCapped (a b : Expr) (maxOptHeartbeats : Nat := 1500) (noZetaDelta : B
     return false
   MonadRuntimeException.tryCatchRuntimeEx
     (do
-      let act := if noZetaDelta then withNoZetaDelta (isDefEq a b) else isDefEq a b
+      let act :=
+        if reducibleAndInstances then
+          if noZetaDelta then isDefEqReducibleNoZetaDelta a b
+          else withReducibleAndInstances (isDefEq a b)
+        else
+          if noZetaDelta then withNoZetaDelta (isDefEq a b) else isDefEq a b
       let ok ← withTheReader Lean.Core.Context
         (fun ctx => { ctx with toCold := { ctx.toCold with initHeartbeats := curr, maxHeartbeats := cap } })
         act
@@ -802,7 +860,7 @@ partial def isDefEqOpenSafe (a b : Expr) (fuel : Nat := 64) : MetaM Bool := do
   if !a.hasFVar && !b.hasFVar then
     return (← isDefEqClosedSafe a b)
   let s0 ← saveState
-  if (← isDefEqReducibleNoZetaDelta a b) then return true
+  if (← isDefEqReducibleOnlyNoZetaDelta a b) then return true
   restoreState s0
   if fuel == 0 then return false
   let ar ← normOpenHead a
@@ -851,6 +909,17 @@ partial def isDefEqOpenSafe (a b : Expr) (fuel : Nat := 64) : MetaM Bool := do
           if !(← isDefEqOpenSafe argsA[idx]! argsB[idx]! (fuel - 1)) then
             allOk := false
         if allOk then return true
+  let fnA := ar.getAppFn.cleanupAnnotations
+  let fnB := br.getAppFn.cleanupAnnotations
+  let sameHead := fnA == fnB
+  if !sameHead then
+    let uA? ← unfoldClassProjHead? ar
+    let uB? ← unfoldClassProjHead? br
+    if uA?.isSome || uB?.isSome then
+      return (← isDefEqOpenSafe (uA?.getD ar) (uB?.getD br) (fuel - 1))
+  if !sameHead || (← allowSameHeadRedInst fnA) then
+    if (← isDefEqCapped ar br 300 (noZetaDelta := true) (reducibleAndInstances := true)) then
+      return true
   let rec unfoldLetHead? (e : Expr) : MetaM (Option Expr) := do
     let fn := e.getAppFn.cleanupAnnotations
     match fn with
@@ -1041,9 +1110,11 @@ partial def expandSafeLets (e : Expr) (fuel : Nat := 4) : MetaM Expr := do
     return .continue)
   if e1 == e then return e else expandSafeLets e1 (fuel - 1)
 
-partial def peelSafeUserDefs (env : Environment) (e : Expr) (fuel : Nat := 4) : MetaM Expr := do
+partial def peelSafeUserDefs (env : Environment) (e : Expr) (fuel : Nat := 6) : MetaM Expr := do
   if fuel == 0 then return e
   let c := e.cleanupAnnotations
+  if let .letE _ _ val body _ := c then
+    return (← peelSafeUserDefs env (body.instantiate1 val) (fuel - 1))
   if let .fvar fid := c.getAppFn.cleanupAnnotations then
     if let some val ← fvarNonPropLetValue? fid then
       if val.approxDepth.toNat < 48 &&
@@ -1102,7 +1173,7 @@ partial def isDefEqBucketFallback (x y : Expr) (allowMVar : Bool) (fuel : Nat :=
   if allowMVar && (isBareMVar x || isBareMVar y) then
     return (← isDefEqCapped x y 1500)
   let sRed0 ← saveState
-  if (← isDefEqReducibleNoZetaDelta x y) then return true
+  if (← isDefEqReducibleOnlyNoZetaDelta x y) then return true
   restoreState sRed0
   let trySameHeadCongr (a b : Expr) : MetaM (Option Bool) := do
     if fuel > 1 && a.isApp && b.isApp && !a.isAppOfArity ``List.cons 3 then
@@ -1152,7 +1223,7 @@ partial def isDefEqBucketFallback (x y : Expr) (allowMVar : Bool) (fuel : Nat :=
     return false
   if cx != xc || cy != yc then
     let sRed1 ← saveState
-    if (← isDefEqReducibleNoZetaDelta cx cy) then return true
+    if (← isDefEqReducibleOnlyNoZetaDelta cx cy) then return true
     restoreState sRed1
     if let some res ← trySameHeadCongr cx cy then
       return res
@@ -1222,7 +1293,7 @@ partial def matchOpenListExpr (l1 l2 : Expr) (allowMVar : Bool) (fuel : Nat := 6
     if !l1.hasFVar && !l2.hasFVar then
       return (← isDefEqClosedSafe l1 l2)
   let s ← saveState
-  if (← isDefEqReducibleNoZetaDelta l1 l2) then return true
+  if (← isDefEqReducibleOnlyNoZetaDelta l1 l2) then return true
   restoreState s
   let lctx ← getLCtx
   let n1 := normOpenListHead lctx l1
@@ -1247,7 +1318,7 @@ partial def matchOpenListExpr (l1 l2 : Expr) (allowMVar : Bool) (fuel : Nat := 6
       let hd2 := c2.getArg! 1
       let hdOk ←
         if hd1 == hd2 then Pure.pure true
-        else if (← isDefEqReducibleNoZetaDelta hd1 hd2) then Pure.pure true
+        else if (← isDefEqReducibleOnlyNoZetaDelta hd1 hd2) then Pure.pure true
         else if !hd1.hasExprMVar && !hd2.hasExprMVar then
           if (← isDefEqOpenSafe hd1 hd2) then Pure.pure true
           else if bucketMatched then isDefEqBucketFallback hd1 hd2 false
@@ -1271,7 +1342,7 @@ partial def matchOpenListExpr (l1 l2 : Expr) (allowMVar : Bool) (fuel : Nat := 6
     `List (BitVec 8)`, `Nat`, `BitVec 64`, `MachineRegs`, etc.) that fast-rejects distinct ground
     values and open `BitVec 64` offsets in `O(1)` and never unfolds recursive definitions on open terms
     unless narrowed to an `O(1)` bucket-matched candidate (`bucketMatched := true`). -/
-partial def matchControlledArg (x y : Expr) (allowMVar : Bool) (fuel : Nat := 12)
+partial def matchControlledArg (x y : Expr) (allowMVar : Bool) (fuel : Nat := 64)
     (bucketMatched : Bool := false) : MetaM Bool := do
   if fuel == 0 then return false
   let x ← instIfMVar x
@@ -1289,7 +1360,7 @@ partial def matchControlledArg (x y : Expr) (allowMVar : Bool) (fuel : Nat := 12
     if !x.hasFVar && !y.hasFVar then
       return (← isDefEqClosedSafe x y)
     let sR ← saveState
-    if (← isDefEqReducibleNoZetaDelta x y) then return true
+    if (← isDefEqReducibleOnlyNoZetaDelta x y) then return true
     restoreState sR
     let lctx ← getLCtx
     let nx := normOpenListHead lctx x
@@ -1305,7 +1376,7 @@ partial def matchControlledArg (x y : Expr) (allowMVar : Bool) (fuel : Nat := 12
     return false
   else
     let sM ← saveState
-    if (← isDefEqReducibleNoZetaDelta x y) then return true
+    if (← isDefEqReducibleOnlyNoZetaDelta x y) then return true
     restoreState sM
     if isBareMVar x || isBareMVar y then
       let sB ← saveState
@@ -1349,6 +1420,20 @@ partial def matchControlledArg (x y : Expr) (allowMVar : Bool) (fuel : Nat := 12
               allOk := false
           if allOk then return true
         restoreState sA
+    let fnX := cx.getAppFn.cleanupAnnotations
+    let fnY := cy.getAppFn.cleanupAnnotations
+    let sameHead := fnX == fnY
+    if !sameHead then
+      let uX? ← unfoldClassProjHead? cx
+      let uY? ← unfoldClassProjHead? cy
+      if uX?.isSome || uY?.isSome then
+        let sU ← saveState
+        if (← matchControlledArg (uX?.getD cx) (uY?.getD cy) true (fuel - 1) bucketMatched) then
+          return true
+        restoreState sU
+    if !sameHead || (← allowSameHeadRedInst fnX) then
+      if (← isDefEqCapped cx cy 300 (noZetaDelta := true) (reducibleAndInstances := true)) then
+        return true
     if let some fid := cx.fvarId? then
       if let some val ← fvarNonPropLetValue? fid then
         return (← matchControlledArg val cy true (fuel - 1) bucketMatched)
@@ -2011,26 +2096,28 @@ def matchOrCanonAtom (p q : Expr) (allowMVar : Bool) (allowFallback : Bool := tr
       return false
   return true
 
-def mkMatchedAtomEqProof (p q : Expr) (ops : SepOpsNames) : MetaM Expr := do
+/-- Return `some heq` (`heq : p = q`) only when `p` and `q` require a non-`rfl` address-folding
+    proof; returns `none` when `p` and `q` are definitionally equal (`rfl`). -/
+def mkMatchedAtomEqProof? (p q : Expr) (ops : SepOpsNames) : MetaM (Option Expr) := do
   let p ← instIfMVar p
   let q ← instIfMVar q
   if p == q then
-    return mkApp (ops.mkComb ops.propRfl) q
+    return none
   let pe := expandExposedAtomOps p ops
   let qe := expandExposedAtomOps q ops
   let (some np, some nq) := (pe.getAppFn.constName?, qe.getAppFn.constName?)
-    | return mkApp (ops.mkComb ops.propRfl) q
+    | return none
   if np != nq || !isSpatialAddrPred np ops then
-    return mkApp (ops.mkComb ops.propRfl) q
+    return none
   let argsP := pe.getAppArgs
   let argsQ := qe.getAppArgs
   if argsP.size == 0 || argsP.size != argsQ.size then
-    return mkApp (ops.mkComb ops.propRfl) q
+    return none
   let addrP := argsP[0]!
   let addrQ := argsQ[0]!
   let s0 ← saveState
   if (← matchBv64AddrDefEq addrP addrQ false) then
-    return mkApp (ops.mkComb ops.propRfl) q
+    return none
   restoreState s0
   let (rootP, kP, _, hP) ← proveBv64ConstOffsetEq addrP
   let (rootQ, _, _, hQ) ← proveBv64ConstOffsetEq addrQ
@@ -2041,7 +2128,14 @@ def mkMatchedAtomEqProof (p q : Expr) (ops : SepOpsNames) : MetaM Expr := do
   let body := mkAppN pe.getAppFn (#[Expr.bvar 0] ++ argsP.extract 1 argsP.size)
   let fLam := Expr.lam `_addr bv64Ty body .default
   let rawEq ← mkCongrArg fLam hAddr
-  mkExpectedTypeHint rawEq (← mkEq p q)
+  return some (← mkExpectedTypeHint rawEq (← mkEq p q))
+
+def mkMatchedAtomEqProof (p q : Expr) (ops : SepOpsNames) : MetaM Expr := do
+  match (← mkMatchedAtomEqProof? p q ops) with
+  | some h => return h
+  | none =>
+    let q ← instIfMVar q
+    return mkApp (ops.mkComb ops.propRfl) q
 
 partial def exprRetBody : Expr → Expr
   | .forallE _ _ b _ => exprRetBody b
@@ -2112,6 +2206,39 @@ partial def collectStructPropFields (env : Environment) (e : Expr) (ty : Expr)
         catch _ => Pure.pure ()
   return out
 
+/-- Coarse compatibility class for canonical `Prop` heads to skip obvious `isDefEqOpenSafe`
+    head mismatches (e.g. `Eq` vs `LT.lt`/`LE.le`/`Ne`) without rejecting reducible aliases
+    (e.g. `Nat.lt` vs `Nat.le` or `Not` vs `forallE`). -/
+def propHeadGroup? (e : Expr) : Option UInt8 :=
+  let c := e.cleanupAnnotations
+  match c.getAppFn.constName? with
+  | some ``Eq => some 1
+  | some ``LT.lt | some ``GT.gt | some ``LE.le | some ``GE.ge
+  | some ``Nat.lt | some ``Nat.le | some ``Int.lt | some ``Int.le => some 2
+  | some ``Ne | some ``Not => some 3
+  | some ``And => some 4
+  | some ``Or => some 5
+  | some ``Iff => some 6
+  | some ``Exists => some 7
+  | some ``True => some 8
+  | some ``False => some 9
+  | _ => none
+
+/-- Fast syntactic filter for common non-`Prop` value types in local contexts so
+    `tryClosePureBasicAux` skips value binders without `isProp` or `isDefEqOpenSafe`. -/
+def isFastNonPropType (e : Expr) : Bool :=
+  let c := e.cleanupAnnotations
+  if c.isSort then true
+  else match c.getAppFn.constName? with
+  | some ``Nat | some ``Int | some ``Bool | some ``BitVec | some ``Fin
+  | some ``UInt8 | some ``UInt16 | some ``UInt32 | some ``UInt64 | some ``USize
+  | some ``String | some ``Char | some ``Unit | some ``PUnit
+  | some ``List | some ``Array | some ``Option | some ``Prod | some ``ByteArray
+  | some `Arm64.MachineRegs | some `Arm64.SimdRegs
+  | some `Arm64.Obj.LinkPlacement | some `Arm64.Obj.CodeAtom | some `Arm64.Obj.ObjDataAtom
+  | some `AtomSep.SepProp => true
+  | _ => false
+
 partial def tryClosePureBasicAux (g : MVarId) (depth : Nat) : MetaM Bool := do
   g.withContext do
     let tgt := (← instantiateMVars (← g.getType)).cleanupAnnotations
@@ -2126,6 +2253,8 @@ partial def tryClosePureBasicAux (g : MVarId) (depth : Nat) : MetaM Bool := do
         if dty.isConstOf ``False then
           g.assign (mkApp2 (mkConst ``False.elim [Level.zero]) tgt decl.toExpr)
           return true
+    let tgtIsProp ← isProp tgt
+    let tgtGroup? := propHeadGroup? tgt
     let isOpenListEq :=
       tgt.isAppOfArity ``Eq 3 &&
       (tgt.getArg! 0).cleanupAnnotations.isAppOfArity ``List 1 &&
@@ -2136,8 +2265,15 @@ partial def tryClosePureBasicAux (g : MVarId) (depth : Nat) : MetaM Bool := do
       let dty := (← instantiateMVars decl.type).cleanupAnnotations
       if dty.hasExprMVar then
         return none
+      if tgtIsProp && isFastNonPropType dty then
+        return none
       if dty == tgt then
         return some decl.toExpr
+      if let (some g1, some g2) := (propHeadGroup? dty, tgtGroup?) then
+        if g1 != g2 then
+          return none
+      if tgtIsProp && !(← isProp dty) then
+        return none
       if dty.isAppOfArity ``Eq 3 && tgt.isAppOfArity ``Eq 3 &&
          dty.getArg! 1 == tgt.getArg! 2 && dty.getArg! 2 == tgt.getArg! 1 then
         return some (← mkEqSymm decl.toExpr)
@@ -2194,6 +2330,9 @@ partial def tryClosePureBasicAux (g : MVarId) (depth : Nat) : MetaM Bool := do
       for (projE, projTy) in fields do
         if projTy == tgt then
           return some projE
+        if let (some g1, some g2) := (propHeadGroup? projTy, tgtGroup?) then
+          if g1 != g2 then
+            continue
         if projTy.isAppOfArity ``Eq 3 && tgt.isAppOfArity ``Eq 3 &&
            projTy.getArg! 1 == tgt.getArg! 2 && projTy.getArg! 2 == tgt.getArg! 1 then
           return some (← mkEqSymm projE)
@@ -2841,16 +2980,19 @@ def tryCloseSideObligationFallback (g : MVarId) : MetaM Bool := do
     equalities when `useFallback` or `atomsep.sep.autoCloseResiduals` is enabled.
     Skips `omega` on non-arithmetic goals (before and after `simp`) and reuses the cached
     `Nat.max_eq_max`/`Nat.min_eq_min` simp table. -/
-def tryCloseSideObligation (g : MVarId) (useFallback : Bool := false) : MetaM (Option MVarId) := do
+def tryCloseSideObligation (g : MVarId) (useFallback : Bool := false)
+    (skipInitialBasicOmega : Bool := false) : MetaM (Option MVarId) := do
   let opts ← getOptions
   let allowFallback := useFallback || opts.getBool `atomsep.sep.autoCloseResiduals false
-  if (← tryClosePureBasic g) then
-    return none
+  if !skipInitialBasicOmega then
+    if (← tryClosePureBasic g) then
+      return none
   let tgt ← g.withContext do instantiateMVars (← g.getType)
   let env ← getEnv
-  if isOmegaRelevantProp env tgt then
-    if (← tryOmegaMeta g) then
-      return none
+  if !skipInitialBasicOmega then
+    if isOmegaRelevantProp env tgt then
+      if (← tryOmegaMeta g) then
+        return none
   if tgt.hasExprMVar then
     return some g
   let (ctx, simprocs) ← AtomSep.SpatialPlanner.getCachedSideObligSimp
@@ -2967,10 +3109,30 @@ def unflattenSepBigOps (atoms : Array Expr) (ops : SepOpsNames) : Expr × Expr :
     curConj := nextConj
   return (curConj, curPrf)
 
+/-- Fast-reject heads that are provably strictly linear (never `SepPersistent`) before invoking
+    typeclass synthesis. Never rejects `ptsTo*` with `.discarded` or a symbolic `Dfrac`. -/
+def SepTacImpl.isKnownStrictlyLinearAtom (atom : Expr) (ops : SepOpsNames) : Bool :=
+  let c := atom.cleanupAnnotations
+  if ops.ptsToUninit?.any (fun nm => c.isAppOfArity nm 2) then
+    true
+  else if ops.stackBelow?.any (fun nm => c.isAppOfArity nm 2) then
+    true
+  else if let some (_, dq, _) := SepTacImpl.asPtsToOps? c ops then
+    let dqc := dq.cleanupAnnotations
+    dqc.isConstOf ``Dfrac.full || dqc.isAppOfArity ``Dfrac.own 1
+  else
+    match c.getAppFn.constName? with
+    | some nm =>
+      nm == `AtomSep.regsOwn || nm == `X86.regsOwn ||
+        (match nm with | .str _ "regsOwn" => true | _ => false)
+    | none => false
+
 /-- Synthesize persistence typeclass `ops.persistentClass atom` if `atom` is persistent. -/
 def isSepPersistentOps (atom : Expr) (ops : SepOpsNames) : MetaM (Option Expr) := do
   let atom ← instantiateMVars atom
   if SepTacImpl.isBareMVar atom then
+    return none
+  if SepTacImpl.isKnownStrictlyLinearAtom atom ops then
     return none
   synthInstance? (mkApp (mkConst ops.persistentClass) atom)
 
@@ -3067,15 +3229,35 @@ partial def searchPullTargetsIdx
   return none
 
 /-- Prove `rhsCore = reordTree.eval` for a known `(actOrigIdxs, unmOrigIdxs)` partition of
-    `0 .. rhsAtomsInst.size - 1` in `O(m log m)` size and `O(log m)` depth. -/
+    `0 .. rhsAtomsInst.size - 1`, using compact `SepIdxTree` reflection (`O(m)` term size,
+    zero flatten/pull/comp) with clean fallback to `SepTree` when `m > sepIdxMaxAtoms`. -/
 def buildBalancedRhsPermEq
     (rhsCore : Expr)
     (actOrigIdxs unmOrigIdxs : Array Nat)
     (ops : SepOpsNames) : Expr × MetaSepTree × MetaSepTree := Id.run do
-  let sepTy := sepPropConstOps ops
-  let (rhsBalTree, rhsAtomsInst, rhsPaths, hCoreEqBal) := buildDirectSepTree rhsCore ops
   let K := actOrigIdxs.size
   let U := unmOrigIdxs.size
+  if let some iops := ops.idxOps? then
+    let (rhsTree, rhsAtomsInst) := mirrorSepExpr rhsCore ops
+    if rhsAtomsInst.size ≤ sepIdxMaxAtoms then
+      if K == 0 && U == 0 then
+        let hEq := mkSepIdxEqProof iops rhsAtomsInst #[] rhsTree .emp #[] ops
+        return (hEq, .empty, .empty)
+      let actSlots := actOrigIdxs.map fun orig => (orig, rhsAtomsInst[orig]!)
+      let unmSlots := unmOrigIdxs.map fun orig => (orig, rhsAtomsInst[orig]!)
+      let (qAct, qActIdx, _) := buildBalancedMetaTreeWithIdx actSlots ops
+      let (qUnm, qUnmIdx, _) := buildBalancedMetaTreeWithIdx unmSlots ops
+      if K > 0 && U == 0 then
+        let hEq := mkSepIdxEqProof iops rhsAtomsInst #[] rhsTree qActIdx #[] ops
+        return (hEq, qAct, .empty)
+      else if K == 0 && U > 0 then
+        let hEq := mkSepIdxEqProof iops rhsAtomsInst #[] rhsTree qUnmIdx #[] ops
+        return (hEq, .empty, qUnm)
+      else
+        let hEq := mkSepIdxEqProof iops rhsAtomsInst #[] rhsTree (.node qActIdx qUnmIdx) #[] ops
+        return (hEq, qAct, qUnm)
+  let sepTy := sepPropConstOps ops
+  let (rhsBalTree, rhsAtomsInst, rhsPaths, hCoreEqBal) := buildDirectSepTree rhsCore ops
   if K == 0 && U == 0 then
     let hEmp := proveAllEmptySepTree rhsBalTree ops
     let hEq := mkApp6 (mkConst ``Eq.trans [Level.one]) sepTy
@@ -3124,6 +3306,23 @@ def buildBalancedRhsPermEq
       rhsCore (rhsBalTree.evalExpr ops) (qBoth.evalExpr ops) hCoreEqBal hPerm
     return (hFull, qAct, qUnm)
 
+/-- Return `true` iff `e` is a non-read-only metavariable (allowing tactic named holes such as
+    `?R` which have `MetavarKind.syntheticOpaque`, while rejecting outer-depth read-only mvars). -/
+def isAssignableMVar (e : Expr) : MetaM Bool := do
+  if !e.isMVar then return false
+  return !(← e.mvarId!.isReadOnly)
+
+/-- Try to assign a metavariable expression `mvarExpr` to `val` via Lean's checked unification
+    (`withAssignableSyntheticOpaque <| withReducible <| isDefEq`), enforcing read-only/depth
+    assignability, `LCtx` containment, and occurs-check while permitting named tactic holes (`?R`),
+    and restoring `MetaM` state on failure. -/
+def tryAssignMVarChecked (mvarExpr val : Expr) : MetaM Bool := do
+  let s ← saveState
+  if (← withAssignableSyntheticOpaque <| withReducible <| isDefEq mvarExpr val) then
+    return true
+  restoreState s
+  return false
+
 partial def proveSepPermEntailsOps (lhs rhs : Expr) (ops : SepOpsNames) :
     MetaM (Option Expr) :=
   withSepRecDepth do
@@ -3134,59 +3333,205 @@ partial def proveSepPermEntailsOps (lhs rhs : Expr) (ops : SepOpsNames) :
   let expFn := fun e => expandExposedAtomOps e ops
   let famFn := knownHeadFamily? ops
   let addrFn := fun nm => isSpatialAddrPred nm ops
-  let (t0, lhsAtoms, paths0, hLhsEq) := buildDirectSepTree lhs ops
-  let (rhsBal, rhsAtoms, _, hRhsEq) := buildDirectSepTree rhs ops
-  if !lhs.hasExprMVar && rhsAtoms.size ≥ 1 then
+  let (lhsIdxTree, lhsAtoms) := mirrorSepExpr lhs ops
+  let (rhsIdxTree, rhsAtoms) := mirrorSepExpr rhs ops
+  let dummyPaths := Array.replicate lhsAtoms.size #[]
+  if !lhs.isMVar && rhsAtoms.size ≥ 1 then
     let lastAtom ← instIfMVar rhsAtoms.back!
-    if lastAtom.isMVar then
-      let prefixLen := rhsAtoms.size - 1
-      let mut curTree := t0
-      let mut idx ← buildAtomIndex lhsAtoms paths0 expFn famFn addrFn isObjLinkAtomPred
-      let mut ok := true
-      for j in [0 : prefixLen] do
-        let q := rhsAtoms[j]!
-        let cands ← idx.candidatesFor q false expFn famFn addrFn isObjLinkAtomPred
-        let allowFb := cands.size ≤ 4
-        let mut found? : Option Nat := none
+    if (← isAssignableMVar lastAtom) then
+      let lastNoCycle ←
+        if !lhs.hasExprMVar then Pure.pure true
+        else Pure.pure !(← getMVars lhs).contains lastAtom.mvarId!
+      if lastNoCycle then
+        let prefixLen := rhsAtoms.size - 1
+        let mut idx ← buildAtomIndex lhsAtoms dummyPaths expFn famFn addrFn isObjLinkAtomPred
+        let mut ok := true
+        let sTry ← saveState
+        for j in [0 : prefixLen] do
+          let q ← instIfMVar rhsAtoms[j]!
+          let qc := q.cleanupAnnotations
+          let pureMVar? ←
+            if qc.isAppOfArity ops.pure 1 then
+              let phiArg ← instIfMVar (qc.getArg! 0)
+              if (← isAssignableMVar phiArg) then
+                Pure.pure (some phiArg)
+              else
+                Pure.pure none
+            else
+              Pure.pure none
+          if let some phiArg := pureMVar? then
+            let mut found? : Option Nat := none
+            for sId in [0 : idx.slots.size] do
+              if idx.slots[sId]!.alive then
+                let pc := idx.slots[sId]!.atom.cleanupAnnotations
+                if pc.isAppOfArity ops.pure 1 then
+                  let phiL := pc.getArg! 0
+                  if (← tryAssignMVarChecked phiArg phiL) then
+                    found? := some sId
+                    break
+            match found? with
+            | some sId => idx := idx.consumeSlot sId
+            | none => ok := false; break
+          else
+            let cands ← idx.candidatesFor q false expFn famFn addrFn isObjLinkAtomPred
+            let allowFb := cands.size ≤ 4
+            let mut found? : Option Nat := none
+            for sId in cands do
+              if (← matchOrCanonAtom idx.slots[sId]!.atom q false allowFb ops) then
+                found? := some sId
+                break
+            match found? with
+            | some sId =>
+              let p := idx.slots[sId]!.atom
+              if (← isSepPersistentOps p ops).isNone then
+                idx := idx.consumeSlot sId
+            | none => ok := false; break
+        if ok then
+          let mut remItems : Array (Nat × Expr) := #[]
+          for sId in [0 : lhsAtoms.size] do
+            if idx.slots[sId]!.alive then
+              remItems := remItems.push (sId, lhsAtoms[sId]!)
+          let (remConj, _) := mkRightAssocWithTree remItems ops
+          if (← tryAssignMVarChecked lastAtom remConj) then
+            let rhsInst ← instantiateMVars rhs
+            match (← proveSepPermEntailsOps lhs rhsInst ops) with
+            | some prf => return some prf
+            | none => restoreState sTry
+          else
+            restoreState sTry
+        else
+          restoreState sTry
+  if rhsAtoms.isEmpty then
+    if let some iops := ops.idxOps? then
+      if lhsAtoms.size ≤ sepIdxMaxAtoms then
+        let rawPrf := mkSepIdxEntailsProof iops lhsAtoms #[] lhsIdxTree rhsIdxTree #[] ops
+        let entTy := mkApp2 (mkConst ops.entails) lhs rhs
+        return some (mkApp2 (mkConst ``id [Level.zero]) entTy rawPrf)
+    let (t0, _, _, hLhsEq) := buildDirectSepTree lhs ops
+    let (rhsBal, _, _, hRhsEq) := buildDirectSepTree rhs ops
+    let hRhsEmp := mkApp6 (mkConst ``Eq.trans [Level.one]) (sepPropConstOps ops)
+      rhs (rhsBal.evalExpr ops) (mkConst ops.emp) hRhsEq (proveAllEmptySepTree rhsBal ops)
+    let h0 := mkApp3 (ops.mkComb ops.sepTreeFinish00Plain) (t0.expr ops) rhs hRhsEmp
+    return some (mkApp5 (ops.mkComb ops.entailsLhsEq) lhs (t0.evalExpr ops) rhs hLhsEq h0)
+  let mut idx ← buildAtomIndex lhsAtoms dummyPaths expFn famFn addrFn isObjLinkAtomPred
+  let idxAll := idx
+  let mut slotUses : Array Nat := Array.replicate lhsAtoms.size 0
+  let mut persChecked : Array (Option (Option Expr)) := Array.replicate lhsAtoms.size none
+  let mut matchedSlots : Array Nat := Array.mkEmpty rhsAtoms.size
+  for j in [0 : rhsAtoms.size] do
+    let q := rhsAtoms[j]!
+    let cands ← idx.candidatesFor q false expFn famFn addrFn isObjLinkAtomPred
+    let allowFb := cands.size ≤ 4
+    let mut found? : Option Nat := none
+    -- Pass 1: O(1) exact syntactic match among unconsumed LHS slots (zero `isDefEq`).
+    for sId in cands do
+      if idx.slots[sId]!.atom == q then
+        found? := some sId
+        break
+    if let some sId := found? then
+      idx := idx.consumeSlot sId
+      slotUses := slotUses.set! sId (slotUses[sId]! + 1)
+      matchedSlots := matchedSlots.push sId
+    else
+      -- Pass 2: O(1) exact syntactic match among already-consumed LHS slots with lazy persistence
+      -- check BEFORE invoking `matchOrCanonAtom`/`isDefEq` on unrelated wildcard slots.
+      let allCands ← idxAll.candidatesFor q false expFn famFn addrFn isObjLinkAtomPred
+      let mut dupExact? : Option Nat := none
+      for sId in allCands do
+        if slotUses[sId]! > 0 && idxAll.slots[sId]!.atom == q then
+          let p := idxAll.slots[sId]!.atom
+          let inst? ←
+            match persChecked[sId]! with
+            | some cached => Pure.pure cached
+            | none =>
+              let res ← isSepPersistentOps p ops
+              persChecked := persChecked.set! sId (some res)
+              Pure.pure res
+          if inst?.isSome then
+            dupExact? := some sId
+            break
+      if let some sId := dupExact? then
+        slotUses := slotUses.set! sId (slotUses[sId]! + 1)
+        matchedSlots := matchedSlots.push sId
+      else
+        -- Pass 3: structured/canonical/unfolding match among unconsumed LHS slots.
         for sId in cands do
           if (← matchOrCanonAtom idx.slots[sId]!.atom q false allowFb ops) then
             found? := some sId
             break
         match found? with
         | some sId =>
-          let p := idx.slots[sId]!.atom
-          if (← isSepPersistentOps p ops).isNone then
-            let (_, holeT, _) := pullMetaSepTreeAt curTree idx.slots[sId]!.path ops
-            curTree := holeT
-            idx := idx.consumeSlot sId
-        | none => ok := false; break
-      if ok then
-        let (remConj, _) := unflattenMetaSepTree curTree ops
-        lastAtom.mvarId!.assign remConj
-        let rhsInst ← instantiateMVars rhs
-        return (← proveSepPermEntailsOps lhs rhsInst ops)
-  if rhsAtoms.isEmpty then
-    let hRhsEmp := mkApp6 (mkConst ``Eq.trans [Level.one]) (sepPropConstOps ops)
-      rhs (rhsBal.evalExpr ops) (mkConst ops.emp) hRhsEq (proveAllEmptySepTree rhsBal ops)
-    let h0 := mkApp3 (ops.mkComb ops.sepTreeFinish00Plain) (t0.expr ops) rhs hRhsEmp
-    return some (mkApp5 (ops.mkComb ops.entailsLhsEq) lhs (t0.evalExpr ops) rhs hLhsEq h0)
+          idx := idx.consumeSlot sId
+          slotUses := slotUses.set! sId (slotUses[sId]! + 1)
+          matchedSlots := matchedSlots.push sId
+        | none =>
+          -- Pass 4: structured/canonical/unfolding match among already-consumed LHS slots
+          -- with lazy persistence check.
+          let allowFbAll := allCands.size ≤ 4
+          let mut dupFound? : Option Nat := none
+          for sId in allCands do
+            if slotUses[sId]! > 0 then
+              let p := idxAll.slots[sId]!.atom
+              if (← matchOrCanonAtom p q false allowFbAll ops) then
+                let inst? ←
+                  match persChecked[sId]! with
+                  | some cached => Pure.pure cached
+                  | none =>
+                    let res ← isSepPersistentOps p ops
+                    persChecked := persChecked.set! sId (some res)
+                    Pure.pure res
+                if inst?.isSome then
+                  dupFound? := some sId
+                  break
+          let some sId := dupFound?
+            | return none
+          slotUses := slotUses.set! sId (slotUses[sId]! + 1)
+          matchedSlots := matchedSlots.push sId
+  -- Fast path: compact `SepIdxTree` + `SepEnv` bitmask proof term (O(n) total nodes).
+  if let some iops := ops.idxOps? then
+    if lhsAtoms.size ≤ sepIdxMaxAtoms then
+      let mut overrides : Array (Option (Expr × Expr)) := Array.replicate lhsAtoms.size none
+      let mut canUseIdx := true
+      for j in [0 : rhsAtoms.size] do
+        let sId := matchedSlots[j]!
+        let p := lhsAtoms[sId]!
+        let q := rhsAtoms[j]!
+        if let some heq ← mkMatchedAtomEqProof? p q ops then
+          match overrides[sId]! with
+          | none =>
+            overrides := overrides.set! sId (some (q, heq))
+          | some (qPrev, _) =>
+            if qPrev != q then
+              canUseIdx := false
+      if canUseIdx then
+        for j in [0 : rhsAtoms.size] do
+          let sId := matchedSlots[j]!
+          if let some (qPrev, _) := overrides[sId]! then
+            if rhsAtoms[j]! != qPrev then
+              canUseIdx := false
+      let mut persEntries : Array (Nat × Expr) := #[]
+      if canUseIdx then
+        for sId in [0 : lhsAtoms.size] do
+          if slotUses[sId]! ≥ 2 then
+            match persChecked[sId]! with
+            | some (some inst) => persEntries := persEntries.push (sId, inst)
+            | _ => canUseIdx := false
+      if canUseIdx then
+        let rhsMappedTree := rhsIdxTree.remap matchedSlots
+        let rawPrf := mkSepIdxEntailsProof iops lhsAtoms overrides lhsIdxTree rhsMappedTree persEntries ops
+        let entTy := mkApp2 (mkConst ops.entails) lhs rhs
+        return some (mkApp2 (mkConst ``id [Level.zero]) entTy rawPrf)
+  -- Fallback: legacy balanced `SepTree` proof term.
+  let (t0, _, paths0, hLhsEq) := buildDirectSepTree lhs ops
+  let (_, _, _, hRhsEq) := buildDirectSepTree rhs ops
   let mut curTree := t0
-  let mut idx ← buildAtomIndex lhsAtoms paths0 expFn famFn addrFn isObjLinkAtomPred
-  let mut steps : Array (Expr × Expr × Expr × MetaSepTree) := #[]
+  let mut steps : Array (Expr × Expr × Expr × MetaSepTree) := Array.mkEmpty rhsAtoms.size
   for j in [0 : rhsAtoms.size] do
     let q := rhsAtoms[j]!
-    let cands ← idx.candidatesFor q false expFn famFn addrFn isObjLinkAtomPred
-    let allowFb := cands.size ≤ 4
-    let mut found? : Option Nat := none
-    for sId in cands do
-      if (← matchOrCanonAtom idx.slots[sId]!.atom q false allowFb ops) then
-        found? := some sId
-        break
-    let some sId := found?
-      | return none
-    let (p, holeTree, hpull) := pullMetaSepTreeAt curTree idx.slots[sId]!.path ops
+    let sId := matchedSlots[j]!
+    let (p, holeTree, hpull) := pullMetaSepTreeAt curTree paths0[sId]! ops
     let heq ← mkMatchedAtomEqProof p q ops
-    if let some inst ← isSepPersistentOps p ops then
+    if let some (some inst) := persChecked[sId]! then
       let dupPrf := mkApp5 (ops.mkComb ops.sepTreeDupOfPull)
         (curTree.expr ops) (holeTree.expr ops) p inst hpull
       let st := mkApp6 (ops.mkComb ops.sepTreeStepMatchPlain)
@@ -3197,7 +3542,6 @@ partial def proveSepPermEntailsOps (lhs rhs : Expr) (ops : SepOpsNames) :
         p q (curTree.expr ops) (holeTree.expr ops) hpull heq
       steps := steps.push (curTree.expr ops, holeTree.expr ops, st, mkSepTreeLeaf q ops)
       curTree := holeTree
-      idx := idx.consumeSlot sId
   let (_, tEnd, hAct, qTree) := foldStepRange ops.sepTreeCompPlain steps 0 steps.size ops
   let hFin := mkApp6 (ops.mkComb ops.sepTreeFinishK0Plain)
     (t0.expr ops) (qTree.expr ops) tEnd rhs hRhsEq hAct
@@ -3213,44 +3557,86 @@ partial def proveSepPermEqOps (lhs rhs : Expr) (ops : SepOpsNames) :
   let expFn := fun e => expandExposedAtomOps e ops
   let famFn := knownHeadFamily? ops
   let addrFn := fun nm => isSpatialAddrPred nm ops
-  let (t0, lhsAtoms, paths0, hLhsEq) := buildDirectSepTree lhs ops
-  let (rhsBal, rhsAtoms, _, hRhsEq) := buildDirectSepTree rhs ops
-  if !lhs.hasExprMVar && rhsAtoms.size ≥ 1 then
+  let (lhsIdxTree, lhsAtoms) := mirrorSepExpr lhs ops
+  let (rhsIdxTree, rhsAtoms) := mirrorSepExpr rhs ops
+  let dummyPaths := Array.replicate lhsAtoms.size #[]
+  if !lhs.isMVar && rhsAtoms.size ≥ 1 then
     let lastAtom ← instIfMVar rhsAtoms.back!
-    if lastAtom.isMVar then
-      let prefixLen := rhsAtoms.size - 1
-      let mut curTree := t0
-      let mut idx ← buildAtomIndex lhsAtoms paths0 expFn famFn addrFn isObjLinkAtomPred
-      let mut ok := true
-      for j in [0 : prefixLen] do
-        let q := rhsAtoms[j]!
-        let cands ← idx.candidatesFor q false expFn famFn addrFn isObjLinkAtomPred
-        let allowFb := cands.size ≤ 4
-        let mut found? : Option Nat := none
-        for sId in cands do
-          if (← matchOrCanonAtom idx.slots[sId]!.atom q false allowFb ops) then
-            found? := some sId
-            break
-        match found? with
-        | some sId =>
-          let (_, holeT, _) := pullMetaSepTreeAt curTree idx.slots[sId]!.path ops
-          curTree := holeT
-          idx := idx.consumeSlot sId
-        | none => ok := false; break
-      if ok then
-        let (remConj, _) := unflattenMetaSepTree curTree ops
-        lastAtom.mvarId!.assign remConj
-        let rhsInst ← instantiateMVars rhs
-        return (← proveSepPermEqOps lhs rhsInst ops)
+    if (← isAssignableMVar lastAtom) then
+      let lastNoCycle ←
+        if !lhs.hasExprMVar then Pure.pure true
+        else Pure.pure !(← getMVars lhs).contains lastAtom.mvarId!
+      if lastNoCycle then
+        let prefixLen := rhsAtoms.size - 1
+        let mut idx ← buildAtomIndex lhsAtoms dummyPaths expFn famFn addrFn isObjLinkAtomPred
+        let mut ok := true
+        let sTry ← saveState
+        for j in [0 : prefixLen] do
+          let q ← instIfMVar rhsAtoms[j]!
+          let qc := q.cleanupAnnotations
+          let pureMVar? ←
+            if qc.isAppOfArity ops.pure 1 then
+              let phiArg ← instIfMVar (qc.getArg! 0)
+              if (← isAssignableMVar phiArg) then
+                Pure.pure (some phiArg)
+              else
+                Pure.pure none
+            else
+              Pure.pure none
+          if let some phiArg := pureMVar? then
+            let mut found? : Option Nat := none
+            for sId in [0 : idx.slots.size] do
+              if idx.slots[sId]!.alive then
+                let pc := idx.slots[sId]!.atom.cleanupAnnotations
+                if pc.isAppOfArity ops.pure 1 then
+                  let phiL := pc.getArg! 0
+                  if (← tryAssignMVarChecked phiArg phiL) then
+                    found? := some sId
+                    break
+            match found? with
+            | some sId => idx := idx.consumeSlot sId
+            | none => ok := false; break
+          else
+            let cands ← idx.candidatesFor q false expFn famFn addrFn isObjLinkAtomPred
+            let allowFb := cands.size ≤ 4
+            let mut found? : Option Nat := none
+            for sId in cands do
+              if (← matchOrCanonAtom idx.slots[sId]!.atom q false allowFb ops) then
+                found? := some sId
+                break
+            match found? with
+            | some sId =>
+              idx := idx.consumeSlot sId
+            | none => ok := false; break
+        if ok then
+          let mut remItems : Array (Nat × Expr) := #[]
+          for sId in [0 : lhsAtoms.size] do
+            if idx.slots[sId]!.alive then
+              remItems := remItems.push (sId, lhsAtoms[sId]!)
+          let (remConj, _) := mkRightAssocWithTree remItems ops
+          if (← tryAssignMVarChecked lastAtom remConj) then
+            let rhsInst ← instantiateMVars rhs
+            match (← proveSepPermEqOps lhs rhsInst ops) with
+            | some prf => return some prf
+            | none => restoreState sTry
+          else
+            restoreState sTry
+        else
+          restoreState sTry
   if lhsAtoms.size == rhsAtoms.size then
     if lhsAtoms.isEmpty then
+      if let some iops := ops.idxOps? then
+        let rawPrf := mkSepIdxEqProof iops #[] #[] lhsIdxTree rhsIdxTree #[] ops
+        let eqTy := mkApp3 (mkConst ``Eq [Level.one]) (sepPropConstOps ops) lhs rhs
+        return some (mkApp2 (mkConst ``id [Level.zero]) eqTy rawPrf)
+      let (t0, _, _, hLhsEq) := buildDirectSepTree lhs ops
+      let (rhsBal, _, _, hRhsEq) := buildDirectSepTree rhs ops
       let eqPrf := mkApp7 (ops.mkComb ops.sepTreeFinishPermEq)
         lhs rhs (t0.expr ops) (rhsBal.expr ops) hLhsEq hRhsEq
         (mkApp (ops.mkComb ops.propRfl) (mkConst ops.emp))
       return some eqPrf
-    let mut curTree := t0
-    let mut idx ← buildAtomIndex lhsAtoms paths0 expFn famFn addrFn isObjLinkAtomPred
-    let mut steps : Array (Expr × Expr × Expr × MetaSepTree) := #[]
+    let mut idx ← buildAtomIndex lhsAtoms dummyPaths expFn famFn addrFn isObjLinkAtomPred
+    let mut matchedSlots : Array Nat := Array.mkEmpty rhsAtoms.size
     let mut allMatched := true
     for j in [0 : rhsAtoms.size] do
       let q := rhsAtoms[j]!
@@ -3258,22 +3644,47 @@ partial def proveSepPermEqOps (lhs rhs : Expr) (ops : SepOpsNames) :
       let allowFb := cands.size ≤ 4
       let mut found? : Option Nat := none
       for sId in cands do
-        if (← matchOrCanonAtom idx.slots[sId]!.atom q false allowFb ops) then
+        if idx.slots[sId]!.atom == q then
           found? := some sId
           break
+      if found?.isNone then
+        for sId in cands do
+          if (← matchOrCanonAtom idx.slots[sId]!.atom q false allowFb ops) then
+            found? := some sId
+            break
       match found? with
       | some sId =>
-        let (p, holeTree, hpull) := pullMetaSepTreeAt curTree idx.slots[sId]!.path ops
-        let heq ← mkMatchedAtomEqProof p q ops
-        let st := mkApp6 (ops.mkComb ops.sepTreeStepEq)
-          p q (curTree.expr ops) (holeTree.expr ops) hpull heq
-        steps := steps.push (curTree.expr ops, holeTree.expr ops, st, mkSepTreeLeaf q ops)
-        curTree := holeTree
+        matchedSlots := matchedSlots.push sId
         idx := idx.consumeSlot sId
       | none =>
         allMatched := false
         break
     if allMatched then
+      if let some iops := ops.idxOps? then
+        if lhsAtoms.size ≤ sepIdxMaxAtoms then
+          let mut overrides : Array (Option (Expr × Expr)) := Array.replicate lhsAtoms.size none
+          for j in [0 : rhsAtoms.size] do
+            let sId := matchedSlots[j]!
+            if let some heq ← mkMatchedAtomEqProof? lhsAtoms[sId]! rhsAtoms[j]! ops then
+              overrides := overrides.set! sId (some (rhsAtoms[j]!, heq))
+          let rhsMappedTree := rhsIdxTree.remap matchedSlots
+          let rawPrf := mkSepIdxEqProof iops lhsAtoms overrides lhsIdxTree rhsMappedTree #[] ops
+          let eqTy := mkApp3 (mkConst ``Eq [Level.one]) (sepPropConstOps ops) lhs rhs
+          return some (mkApp2 (mkConst ``id [Level.zero]) eqTy rawPrf)
+      -- Fallback: legacy balanced `SepTree` proof term.
+      let (t0, _, paths0, hLhsEq) := buildDirectSepTree lhs ops
+      let (rhsBal, _, _, hRhsEq) := buildDirectSepTree rhs ops
+      let mut curTree := t0
+      let mut steps : Array (Expr × Expr × Expr × MetaSepTree) := Array.mkEmpty rhsAtoms.size
+      for j in [0 : rhsAtoms.size] do
+        let q := rhsAtoms[j]!
+        let sId := matchedSlots[j]!
+        let (p, holeTree, hpull) := pullMetaSepTreeAt curTree paths0[sId]! ops
+        let heq ← mkMatchedAtomEqProof p q ops
+        let st := mkApp6 (ops.mkComb ops.sepTreeStepEq)
+          p q (curTree.expr ops) (holeTree.expr ops) hpull heq
+        steps := steps.push (curTree.expr ops, holeTree.expr ops, st, mkSepTreeLeaf q ops)
+        curTree := holeTree
       let (_, tEnd, hAct, qTree) := foldStepRange ops.sepTreeCompEq steps 0 steps.size ops
       let hEmpty := proveAllEmptySepTree curTree ops
       let hTreeEq := mkApp5 (ops.mkComb ops.sepTreeClosePermEq)
@@ -4098,7 +4509,9 @@ def tryProveSameHeadCongrEq? (p q : Expr) (expanded : Bool := false)
       return none
     return some (← mkExpectedTypeHint hRaw eqTy)
 
-def sepCancelOrFrameCore (mvarId : MVarId) (allowFrameRules : Bool) :
+/-- Legacy balanced `SepTree` implementation of `sep_cancel` / `sep_frame` (also invoked on the
+    small Pass-C residual subgoal after `sepCancelOrFrameIdxCore` strips all Pass A/B matches). -/
+def sepCancelOrFrameLegacyCore (mvarId : MVarId) (allowFrameRules : Bool) :
     MetaM (List MVarId) :=
   withSepRecDepth do
   mvarId.withContext do
@@ -4995,6 +5408,466 @@ def sepCancelOrFrameCore (mvarId : MVarId) (allowFrameRules : Bool) :
         openSubgoals := openSubgoals.push resMVar
       return openSubgoals.toList
 
+/-- Compact `SepIdxTree` + `SepEnv` fast path for `sep_cancel` and `sep_frame`.
+    Handles Phase 1 pure extraction, Pass A/B spatial matching, RHS pure splitting, and residual
+    framing using `O(n)` bitmask proof terms (zero `SepTree` nodes). When `allowFrameRules` is
+    enabled and Pass C framing/carving rules are needed on remaining unmatched atoms, strips all
+    Pass A/B matches first in one `SepIdxTree` step and delegates ONLY the small Pass C subgoal
+    to `sepCancelOrFrameLegacyCore`. Returns `none` to fall back cleanly on edge cases. -/
+def sepCancelOrFrameIdxCore (mvarId : MVarId) (allowFrameRules : Bool)
+    (ops : SepOpsNames) (iops : SepIdxOpsNames) (lhs0 fullRhs0 : Expr) :
+    MetaM (Option (List MVarId)) := do
+  let (lhsTree0, lhsAtoms0) := mirrorSepExpr lhs0 ops
+  if lhsAtoms0.size > sepIdxMaxAtoms then
+    return none
+  let expFn := fun e => expandExposedAtomOps e ops
+  let famFn := knownHeadFamily? ops
+  let addrFn := fun nm => isSpatialAddrPred nm ops
+  -- Phase 1: Extract pure `⌜φ⌝` atoms from LHS in at most ONE `SepIdxTree` equality step.
+  let mut pureItems : Array (Nat × Expr × Expr) := #[]
+  let mut spatialItems : Array (Nat × Expr) := #[]
+  for i in [0 : lhsAtoms0.size] do
+    let a ← instIfMVar lhsAtoms0[i]!
+    let ac := a.cleanupAnnotations
+    if ac.isAppOfArity ops.pure 1 then
+      let phi := ac.getArg! 0
+      if phi.cleanupAnnotations.isConstOf ``False then
+        let mut restItems : Array (Nat × Expr) := #[]
+        for k in [0 : lhsAtoms0.size] do
+          if k != i then
+            restItems := restItems.push (k, ← instIfMVar lhsAtoms0[k]!)
+        let (restExpr, restTree) := mkRightAssocWithTree restItems ops
+        let lhsAtomsInst ← lhsAtoms0.mapM instIfMVar
+        let hEq := mkSepIdxEqProof iops lhsAtomsInst #[] lhsTree0 (.node (.leaf i) restTree) #[] ops
+        mvarId.assign (mkApp4 (iops.mkComb iops.extractFalse) lhs0 restExpr fullRhs0 hEq)
+        return some []
+      pureItems := pureItems.push (i, a, phi)
+    else
+      spatialItems := spatialItems.push (i, a)
+  let (curMVar, lhsCur, lhsSpatialTree, spatialLhsAtoms0) :
+      MVarId × Expr × SepIdxMetaTree × Array Expr ← do
+    if pureItems.isEmpty then
+      Pure.pure (mvarId, lhs0, lhsTree0, lhsAtoms0)
+    else
+      let (spatialExpr, spatialTreeOrig) := mkRightAssocWithTree spatialItems ops
+      let mut reordExpr := spatialExpr
+      let mut reordTree := spatialTreeOrig
+      let mut pIdx := pureItems.size
+      while pIdx > 0 do
+        pIdx := pIdx - 1
+        let (origI, aExpr, _) := pureItems[pIdx]!
+        reordExpr := mkApp2 (mkConst ops.sepConj) aExpr reordExpr
+        reordTree := .node (.leaf origI) reordTree
+      let lhsAtomsInst ← lhsAtoms0.mapM instIfMVar
+      let hLhsReord :=
+        if lhsTree0 == reordTree then
+          mkApp (ops.mkComb ops.propRfl) reordExpr
+        else
+          mkSepIdxEqProof iops lhsAtomsInst #[] lhsTree0 reordTree #[] ops
+      let m1 ← mkFreshExprSyntheticOpaqueMVar (mkApp2 (mkConst ops.entails) reordExpr fullRhs0)
+      mvarId.assign (mkApp5 (ops.mkComb ops.entailsLhsEq) lhs0 reordExpr fullRhs0 hLhsReord m1)
+      let mut mv := m1.mvarId!
+      let mut tailExprs : Array Expr := Array.replicate (pureItems.size + 1) spatialExpr
+      let mut curTail := spatialExpr
+      let mut k := pureItems.size
+      while k > 0 do
+        k := k - 1
+        let (_, aExpr, _) := pureItems[k]!
+        curTail := mkApp2 (mkConst ops.sepConj) aExpr curTail
+        tailExprs := tailExprs.set! k curTail
+      for j in [0 : pureItems.size] do
+        let (_, _, phi) := pureItems[j]!
+        let nextTail := tailExprs[j + 1]!
+        if phi.cleanupAnnotations.isConstOf ``True then
+          let mNext ← mv.withContext do
+            mkFreshExprSyntheticOpaqueMVar (mkApp2 (mkConst ops.entails) nextTail fullRhs0)
+          mv.assign (mkApp3 (iops.mkComb iops.dropTrueLhs) nextTail fullRhs0 mNext)
+          mv := mNext.mvarId!
+        else
+          let nextGoalTy := mkApp2 (mkConst ops.entails) nextTail fullRhs0
+          let impTy := Lean.mkForall `hpure BinderInfo.default phi nextGoalTy
+          let mImp ← mv.withContext do
+            mkFreshExprSyntheticOpaqueMVar impTy
+          mv.assign (mkApp4 (iops.mkComb iops.extractPureLhs) phi nextTail fullRhs0 mImp)
+          let hName ← mv.withContext do
+            return (← getLCtx).getUnusedName `hpure
+          let (_, mNext) ← mImp.mvarId!.intro hName
+          mv := mNext
+      let spAtoms := spatialItems.map (·.2)
+      let spItemsContig := spAtoms.mapIdx fun i a => (i, a)
+      let (_, spatialTreeContig) := mkRightAssocWithTree spItemsContig ops
+      Pure.pure (mv, spatialExpr, spatialTreeContig, spAtoms)
+  -- Phase 2: Enter the enriched local context (containing all extracted pure facts).
+  curMVar.withContext do
+    let fullRhs := (← instIfMVar fullRhs0).cleanupAnnotations
+    let (isBupd, rhsCore) :=
+      if fullRhs.isAppOfArity ops.bupd 1 then
+        (true, fullRhs.getArg! 0)
+      else
+        (false, fullRhs)
+    let spatialLhsAtoms ← spatialLhsAtoms0.mapM instIfMVar
+    let (rhsTree, rhsAtoms) := mirrorSepExpr rhsCore ops
+    if rhsAtoms.size > sepIdxMaxAtoms then
+      return none
+    let dummyPaths := Array.replicate spatialLhsAtoms.size #[]
+    let mut idx ← buildAtomIndex spatialLhsAtoms dummyPaths expFn famFn addrFn isObjLinkAtomPred
+    let mut trueBucket : Array Nat := #[]
+    let mut pureBucket : Array (Nat × Expr) := #[]
+    let mut spatialCandidates : Array Nat := #[]
+    for j in [0 : rhsAtoms.size] do
+      let q ← instIfMVar rhsAtoms[j]!
+      let qc := q.cleanupAnnotations
+      if qc.isAppOfArity ops.pure 1 then
+        let psi := qc.getArg! 0
+        if psi.cleanupAnnotations.isConstOf ``True then
+          trueBucket := trueBucket.push j
+        else
+          pureBucket := pureBucket.push (j, psi)
+      else
+        spatialCandidates := spatialCandidates.push j
+    -- Spatial Pass A: indexed exact match without assigning metavariables.
+    -- Records `(rhsJ, lhsSId, wasDup, persInst?)`.
+    let mut matchedAB : Array (Nat × Nat × Bool × Option Expr) := #[]
+    let mut afterPassA : Array Nat := #[]
+    for j in spatialCandidates do
+      let q ← instIfMVar rhsAtoms[j]!
+      if isBareMVar q then
+        afterPassA := afterPassA.push j
+      else
+        let cands ← idx.candidatesFor q false expFn famFn addrFn isObjLinkAtomPred
+        let allowFb := cands.size ≤ 4
+        let mut hit? : Option Nat := none
+        for sId in cands do
+          if (← matchOrCanonAtom idx.slots[sId]!.atom q false allowFb ops) then
+            hit? := some sId
+            break
+        match hit? with
+        | none => afterPassA := afterPassA.push j
+        | some sId =>
+          let p := idx.slots[sId]!.atom
+          if let some inst ← isSepPersistentOps p ops then
+            matchedAB := matchedAB.push (j, sId, true, some inst)
+          else
+            matchedAB := matchedAB.push (j, sId, false, none)
+            idx := idx.consumeSlot sId
+    -- Spatial Pass B: structured atoms with metavariables when uniquely matching one LHS atom.
+    let mut pendingB := afterPassA
+    let mut anyMVarAssigned := false
+    let mut roundProgress := true
+    while roundProgress do
+      roundProgress := false
+      let mut nextPending : Array Nat := #[]
+      for j in pendingB do
+        let q ← instIfMVar rhsAtoms[j]!
+        if isBareMVar q then
+          nextPending := nextPending.push j
+        else if !q.hasExprMVar && !idx.hasAnyMVar then
+          if !anyMVarAssigned then
+            nextPending := nextPending.push j
+          else
+            let cands ← idx.candidatesFor q false expFn famFn addrFn isObjLinkAtomPred
+            let allowFb := cands.size ≤ 4
+            let mut hit? : Option Nat := none
+            for sId in cands do
+              if (← matchOrCanonAtom idx.slots[sId]!.atom q false allowFb ops) then
+                hit? := some sId
+                break
+            match hit? with
+            | none => nextPending := nextPending.push j
+            | some sId =>
+              let p := idx.slots[sId]!.atom
+              if let some inst ← isSepPersistentOps p ops then
+                matchedAB := matchedAB.push (j, sId, true, some inst)
+              else
+                matchedAB := matchedAB.push (j, sId, false, none)
+                idx := idx.consumeSlot sId
+        else
+          let cands ← idx.candidatesFor q true expFn famFn addrFn isObjLinkAtomPred
+          let allowFb := cands.size ≤ 4
+          let mut viable : Array Nat := #[]
+          for sId in cands do
+            let s ← saveState
+            let ok ← matchOrCanonAtom idx.slots[sId]!.atom q true allowFb ops
+            restoreState s
+            if ok then
+              viable := viable.push sId
+          if viable.size == 1 then
+            let sId := viable[0]!
+            let ok ← matchOrCanonAtom idx.slots[sId]!.atom q true allowFb ops
+            if ok then
+              anyMVarAssigned := true
+              roundProgress := true
+              idx ← idx.instantiateIfMVar expFn famFn addrFn isObjLinkAtomPred
+              let p ← instIfMVar idx.slots[sId]!.atom
+              if let some inst ← isSepPersistentOps p ops then
+                matchedAB := matchedAB.push (j, sId, true, some inst)
+              else
+                matchedAB := matchedAB.push (j, sId, false, none)
+                idx := idx.consumeSlot sId
+            else
+              nextPending := nextPending.push j
+          else
+            nextPending := nextPending.push j
+      pendingB := nextPending
+    let afterPassB := pendingB
+    -- If Pass C is needed (`allowFrameRules && !afterPassB.isEmpty`), solve ONLY the stripped
+    -- small subgoal `lhsRem ⊢ (|==>?) rhsAfterB` via `sepCancelOrFrameLegacyCore` FIRST so any
+    -- MVar assignments made during Pass C propagate before we emit the `SepIdxTree` wrapper proofs.
+    let mut passCSubgoals : Array MVarId := #[]
+    let mut passCMVarExpr? : Option Expr := none
+    let mut lhsRemItems : Array (Nat × Expr) := #[]
+    let mut rhsUnmItems : Array (Nat × Expr) := #[]
+    if !afterPassB.isEmpty then
+      let autoClose := (← getOptions).getBool `atomsep.sep.autoCloseResiduals false
+      -- Track which persistent slots were already matched in Pass A/B; when `!autoClose` and
+      -- every `afterPassB` atom is a Pass-C-frameable spatial atom (`StackBelow`/`ptsTo`/
+      -- `ptsToUninit`), we can omit non-`ptsTo` persistent slots from `lhsPassC` (e.g. dozens of
+      -- `CodeAtomLoaded` atoms) and only re-include them if Pass C leaves a residual goal.
+      let mut matchedPersNonPts : Array Bool := Array.replicate spatialLhsAtoms.size false
+      if allowFrameRules && !autoClose then
+        for (_, sId, wasDup, _) in matchedAB do
+          if wasDup then
+            let pInst ← instIfMVar spatialLhsAtoms[sId]!
+            if (asPtsToOps? pInst ops).isNone then
+              matchedPersNonPts := matchedPersNonPts.set! sId true
+      let mut allAliveItems : Array (Nat × Expr) := #[]
+      let mut strippedAliveItems : Array (Nat × Expr) := #[]
+      for sId in [0 : spatialLhsAtoms.size] do
+        if idx.slots[sId]!.alive then
+          let a ← instIfMVar spatialLhsAtoms[sId]!
+          allAliveItems := allAliveItems.push (sId, a)
+          if !matchedPersNonPts[sId]! then
+            strippedAliveItems := strippedAliveItems.push (sId, a)
+      for j in afterPassB do
+        rhsUnmItems := rhsUnmItems.push (j, ← instIfMVar rhsAtoms[j]!)
+      if allowFrameRules then
+        let runPassCOn (items : Array (Nat × Expr)) : MetaM (Expr × List MVarId) := do
+          let (lhsSub, _) := mkRightAssocWithTree items ops
+          let (rhsSub, _) := mkRightAssocWithTree rhsUnmItems ops
+          let subGoalTy :=
+            if isBupd then
+              mkApp2 (mkConst ops.entails) lhsSub (mkApp (mkConst ops.bupd) rhsSub)
+            else
+              mkApp2 (mkConst ops.entails) lhsSub rhsSub
+          let mSub ← mkFreshExprSyntheticOpaqueMVar subGoalTy
+          let sgs ← sepCancelOrFrameLegacyCore mSub.mvarId! true
+          return (mSub, sgs)
+        let tryStripped := strippedAliveItems.size < allAliveItems.size
+        let mut chosenItems := allAliveItems
+        let mut chosenRes : Option (Expr × List MVarId) := none
+        if tryStripped then
+          let sBefore ← saveState
+          let (mSub, sgs) ← runPassCOn strippedAliveItems
+          -- Accept stripped Pass C whenever no spatial residual goal remains (`Entails` goal).
+          let mut hasSpatialRes := false
+          for sg in sgs do
+            let sgTy ← sg.withContext do instantiateMVars (← sg.getType)
+            if sgTy.cleanupAnnotations.isAppOfArity ops.entails 2 then
+              hasSpatialRes := true
+          if !hasSpatialRes then
+            chosenItems := strippedAliveItems
+            chosenRes := some (mSub, sgs)
+          else
+            restoreState sBefore
+        let (mSub, sgs) ← match chosenRes with
+          | some r => Pure.pure r
+          | none => runPassCOn allAliveItems
+        lhsRemItems := chosenItems
+        passCMVarExpr? := some (← instantiateMVars mSub)
+        passCSubgoals := sgs.toArray
+      else
+        lhsRemItems := allAliveItems
+        let (lhsSub, _) := mkRightAssocWithTree lhsRemItems ops
+        let (rhsSub, _) := mkRightAssocWithTree rhsUnmItems ops
+        let subGoalTy :=
+          if isBupd then
+            mkApp2 (mkConst ops.entails) lhsSub (mkApp (mkConst ops.bupd) rhsSub)
+          else
+            mkApp2 (mkConst ops.entails) lhsSub rhsSub
+        let mRes ← mkFreshExprSyntheticOpaqueMVar subGoalTy
+        passCMVarExpr? := some mRes
+        passCSubgoals := #[mRes.mvarId!]
+    -- Instantiate all atoms/expressions after Pass B and Pass C MVar assignments.
+    let lhsCurI ← instIfMVar lhsCur
+    let rhsCoreI ← instIfMVar rhsCore
+    let lhsAtomsI ← spatialLhsAtoms.mapM instIfMVar
+    let rhsAtomsI ← rhsAtoms.mapM instIfMVar
+    let lhsRemItemsI ← lhsRemItems.mapM fun (sId, a) => do return (sId, ← instIfMVar a)
+    let rhsUnmItemsI ← rhsUnmItems.mapM fun (j, q) => do return (j, ← instIfMVar q)
+    -- Compute per-LHS-slot usage counts, non-`rfl` overrides, and persistence witnesses.
+    let mut slotUses : Array Nat := Array.replicate lhsAtomsI.size 0
+    let mut persInstForSlot : Array (Option Expr) := Array.replicate lhsAtomsI.size none
+    let mut overrides : Array (Option (Expr × Expr)) := Array.replicate lhsAtomsI.size none
+    let mut inLhsRem : Array Bool := Array.replicate lhsAtomsI.size false
+    for (sId, _) in lhsRemItemsI do
+      slotUses := slotUses.set! sId (slotUses[sId]! + 1)
+      inLhsRem := inLhsRem.set! sId true
+    for (j, sId, wasDup, persInst?) in matchedAB do
+      slotUses := slotUses.set! sId (slotUses[sId]! + 1)
+      if wasDup && persInstForSlot[sId]!.isNone then
+        if let some inst := persInst? then
+          persInstForSlot := persInstForSlot.set! sId (some (← instIfMVar inst))
+      let p := lhsAtomsI[sId]!
+      let q := rhsAtomsI[j]!
+      if let some heq ← mkMatchedAtomEqProof? p q ops then
+        if inLhsRem[sId]! then
+          return none
+        match overrides[sId]! with
+        | none => overrides := overrides.set! sId (some (q, heq))
+        | some (qPrev, _) =>
+          if qPrev != q then
+            return none
+    for (j, sId, _, _) in matchedAB do
+      if let some (qPrev, _) := overrides[sId]! then
+        if rhsAtomsI[j]! != qPrev then
+          return none
+    let mut persEntries : Array (Nat × Expr) := #[]
+    for sId in [0 : lhsAtomsI.size] do
+      if slotUses[sId]! ≥ 2 then
+        let inst? ← match persInstForSlot[sId]! with
+          | some i => Pure.pure (some i)
+          | none => isSepPersistentOps lhsAtomsI[sId]! ops
+        match inst? with
+        | some inst => persEntries := persEntries.push (sId, inst)
+        | none => return none
+    -- Assemble the spatial body proof `hBody : lhsCurI ⊢ (|==>?) rhsBodyExpr` together with
+    -- `(rhsBodyExpr, rhsBodyRhsTree)`.
+    let hasPures := !trueBucket.isEmpty || !pureBucket.isEmpty
+    let (rhsBodyExpr, rhsBodyRhsTree, hBody) : Expr × SepIdxMetaTree × Expr ← do
+      if afterPassB.isEmpty then
+        if !hasPures then
+          -- Pure spatial entailment (zero pures, zero residuals, zero Pass C): 1 `SepIdxTree` term!
+          let mut rhsMap : Array Nat := Array.replicate rhsAtomsI.size 0
+          for (j, sId, _, _) in matchedAB do
+            rhsMap := rhsMap.set! j sId
+          let rhsMappedTree := rhsTree.remap rhsMap
+          let hPlain := mkSepIdxEntailsProof iops lhsAtomsI overrides
+            lhsSpatialTree rhsMappedTree persEntries ops
+          let hFinal :=
+            if isBupd then
+              mkApp3 (ops.mkComb ops.bupdOfPlain) lhsCurI rhsCoreI hPlain
+            else hPlain
+          Pure.pure (rhsCoreI, rhsTree, hFinal)
+        else
+          let mut matchedRhsItems : Array (Nat × Expr) := Array.mkEmpty matchedAB.size
+          let mut matchedLhsItems : Array (Nat × Expr) := Array.mkEmpty matchedAB.size
+          for (j, sId, _, _) in matchedAB do
+            let q := rhsAtomsI[j]!
+            matchedRhsItems := matchedRhsItems.push (j, q)
+            matchedLhsItems := matchedLhsItems.push (sId, q)
+          let (rhsSpExpr, rhsSpRhsTree) := mkRightAssocWithTree matchedRhsItems ops
+          let (_, rhsSpLhsTree) := mkRightAssocWithTree matchedLhsItems ops
+          let hPlain := mkSepIdxEntailsProof iops lhsAtomsI overrides
+            lhsSpatialTree rhsSpLhsTree persEntries ops
+          let hFinal :=
+            if isBupd then
+              mkApp3 (ops.mkComb ops.bupdOfPlain) lhsCurI rhsSpExpr hPlain
+            else hPlain
+          Pure.pure (rhsSpExpr, rhsSpRhsTree, hFinal)
+      else
+        let mSub := passCMVarExpr?.get!
+        let (lhsRemExpr, lhsRemTree) := mkRightAssocWithTree lhsRemItemsI ops
+        let (rhsUnmExpr, rhsUnmRhsTree) := mkRightAssocWithTree rhsUnmItemsI ops
+        if matchedAB.isEmpty then
+          let hSub : Expr :=
+            if lhsSpatialTree == lhsRemTree && overrides.all Option.isNone && persEntries.isEmpty then
+              mSub
+            else
+              let hLhsStep := mkSepIdxEntailsProof iops lhsAtomsI overrides
+                lhsSpatialTree lhsRemTree persEntries ops
+              let rhsFullSub :=
+                if isBupd then mkApp (mkConst ops.bupd) rhsUnmExpr else rhsUnmExpr
+              mkApp5 (ops.mkComb ops.entailsTrans) lhsCurI lhsRemExpr rhsFullSub hLhsStep mSub
+          Pure.pure (rhsUnmExpr, rhsUnmRhsTree, hSub)
+        else
+          let mut matchedRhsItems : Array (Nat × Expr) := Array.mkEmpty matchedAB.size
+          let mut matchedLhsItems : Array (Nat × Expr) := Array.mkEmpty matchedAB.size
+          for (j, sId, _, _) in matchedAB do
+            let q := rhsAtomsI[j]!
+            matchedRhsItems := matchedRhsItems.push (j, q)
+            matchedLhsItems := matchedLhsItems.push (sId, q)
+          let (rhsMatchedExpr, rhsMatchedRhsTree) := mkRightAssocWithTree matchedRhsItems ops
+          let (_, rhsMatchedLhsTree) := mkRightAssocWithTree matchedLhsItems ops
+          let bodyExpr := mkApp2 (mkConst ops.sepConj) rhsMatchedExpr rhsUnmExpr
+          let bodyRhsTree := SepIdxMetaTree.node rhsMatchedRhsTree rhsUnmRhsTree
+          let hAct := mkSepIdxEntailsProof iops lhsAtomsI overrides
+            lhsSpatialTree (.node rhsMatchedLhsTree lhsRemTree) persEntries ops
+          let hRflBody := mkApp (ops.mkComb ops.propRfl) bodyExpr
+          let finNm := if isBupd then iops.finishResBupd else iops.finishResPlain
+          let hComb := mkApp8 (iops.mkComb finNm)
+            lhsCurI bodyExpr rhsMatchedExpr lhsRemExpr rhsUnmExpr hRflBody hAct mSub
+          Pure.pure (bodyExpr, bodyRhsTree, hComb)
+    -- Wrap RHS pure obligations (`pureBucket` + `trueBucket`) and reorder `rhsCoreI`.
+    let mut pureSideGoals : Array (Bool × MVarId) := #[]
+    let mut pureMVars : Array (Expr × Expr) := Array.mkEmpty pureBucket.size
+    for (_, psi) in pureBucket do
+      let psiI ← instIfMVar psi
+      let mPsi ← mkFreshExprSyntheticOpaqueMVar psiI
+      pureMVars := pureMVars.push (psiI, mPsi)
+      pureSideGoals := pureSideGoals.push (allowFrameRules, mPsi.mvarId!)
+    let mut curRhsExpr := rhsBodyExpr
+    let mut curRhsTree := rhsBodyRhsTree
+    let mut curPrf := hBody
+    let introPureNm := if isBupd then iops.introPureRhsBupd else iops.introPureRhs
+    let introTrueNm := if isBupd then iops.introTrueRhsBupd else iops.introTrueRhs
+    let mut pi := pureBucket.size
+    while pi > 0 do
+      pi := pi - 1
+      let (j, _) := pureBucket[pi]!
+      let (psiI, mPsi) := pureMVars[pi]!
+      curPrf := mkApp5 (iops.mkComb introPureNm) psiI lhsCurI curRhsExpr mPsi curPrf
+      curRhsExpr := mkApp2 (mkConst ops.sepConj) rhsAtomsI[j]! curRhsExpr
+      curRhsTree := .node (.leaf j) curRhsTree
+    let mut ti := trueBucket.size
+    while ti > 0 do
+      ti := ti - 1
+      let j := trueBucket[ti]!
+      curPrf := mkApp3 (iops.mkComb introTrueNm) lhsCurI curRhsExpr curPrf
+      curRhsExpr := mkApp2 (mkConst ops.sepConj) rhsAtomsI[j]! curRhsExpr
+      curRhsTree := .node (.leaf j) curRhsTree
+    let finalPrf : Expr :=
+      if rhsTree == curRhsTree then
+        curPrf
+      else
+        let hRhsEq := mkSepIdxEqProof iops rhsAtomsI #[] rhsTree curRhsTree #[] ops
+        let rhsEqNm := if isBupd then iops.entailsBupdRhsEq else iops.entailsRhsEq
+        mkApp5 (iops.mkComb rhsEqNm) lhsCurI rhsCoreI curRhsExpr hRhsEq curPrf
+    curMVar.assign finalPrf
+    let mut openSubgoals : Array MVarId := #[]
+    for (useArith, sg) in pureSideGoals do
+      if useArith then
+        if let some remSg ← tryCloseSideObligation sg then
+          openSubgoals := openSubgoals.push remSg
+      else
+        if !(← tryClosePureBasic sg) then
+          openSubgoals := openSubgoals.push sg
+    for sg in passCSubgoals do
+      openSubgoals := openSubgoals.push sg
+    return some openSubgoals.toList
+
+def sepCancelOrFrameCore (mvarId : MVarId) (allowFrameRules : Bool) :
+    MetaM (List MVarId) :=
+  withSepRecDepth do
+  mvarId.withContext do
+    let tgtRaw := (← instantiateMVars (← mvarId.getType)).cleanupAnnotations
+    let some ops ← detectSepOpsForGoal? tgtRaw
+      | throwError "sep tactic: goal is not a registered separation-logic judgment:\n  {tgtRaw}"
+    let tgt ←
+      if tgtRaw.isAppOfArity ops.entails 2 then
+        Pure.pure tgtRaw
+      else
+        let tw ← withReducible <| whnf tgtRaw
+        Pure.pure tw.cleanupAnnotations
+    if !tgt.isAppOfArity ops.entails 2 then
+      let tacName := if allowFrameRules then "sep_frame" else "sep_cancel"
+      throwError "{tacName}: expected goal of shape 'LHS ⊢ RHS' or 'LHS ⊢ |==> RHS', got:\n  {tgtRaw}"
+    if let some iops := ops.idxOps? then
+      let saved ← saveState
+      if let some res ← sepCancelOrFrameIdxCore mvarId allowFrameRules ops iops (tgt.getArg! 0) (tgt.getArg! 1) then
+        return res
+      restoreState saved
+    sepCancelOrFrameLegacyCore mvarId allowFrameRules
+
 end SepTacImpl
 
 /--
@@ -5011,8 +5884,9 @@ def pullAtomsToFrontOps (lhs : Expr) (target : Expr) (dupPersistent : Bool := tr
   let addrFn := fun nm => SepTacImpl.isSpatialAddrPred nm ops
   let lhs0 ← instantiateMVars lhs
   let target0 ← instantiateMVars target
-  let (_, lhsPreAtoms, dummyPaths, _) := SepTacImpl.buildDirectSepTree lhs0 ops
-  let (_, targetPreAtoms, _, _) := SepTacImpl.buildDirectSepTree target0 ops
+  let (_, lhsPreAtoms) := SepTacImpl.mirrorSepExpr lhs0 ops
+  let (_, targetPreAtoms) := SepTacImpl.mirrorSepExpr target0 ops
+  let dummyPaths := Array.replicate lhsPreAtoms.size #[]
   let initIdx ← SepTacImpl.buildAtomIndex lhsPreAtoms dummyPaths
     expFn famFn addrFn SepTacImpl.isObjLinkAtomPred
   let budget ← IO.mkRef 512
@@ -5021,6 +5895,84 @@ def pullAtomsToFrontOps (lhs : Expr) (target : Expr) (dupPersistent : Bool := tr
     | throwError "pullAtomsToFrontOps: could not match target\n  {target}\nin spatial context\n  {lhs}"
   let lhsInst ← SepTacImpl.instIfMVar lhs0
   let targetInst ← SepTacImpl.instIfMVar target0
+  -- Fast path: compact `SepIdxTree` equality proof `lhsInst = targetInst ∗ frameExpr`.
+  if let some iops := ops.idxOps? then
+    let (lhsIdxTree, lhsAtomsInst) := SepTacImpl.mirrorSepExpr lhsInst ops
+    let (targetIdxTree, targetAtomsInst) := SepTacImpl.mirrorSepExpr targetInst ops
+    if lhsAtomsInst.size ≤ SepTacImpl.sepIdxMaxAtoms && targetAtomsInst.size == steps.size then
+      if steps.isEmpty then
+        let allItems := lhsAtomsInst.mapIdx fun i a => (i, a)
+        let (frameExpr, frameTree) := SepTacImpl.mkRightAssocWithTree allItems ops
+        let rawEq := SepTacImpl.mkSepIdxEqProof iops lhsAtomsInst #[]
+          lhsIdxTree (.node targetIdxTree frameTree) #[] ops
+        let eqTy := mkApp3 (mkConst ``Eq [Level.one]) (SepTacImpl.sepPropConstOps ops)
+          lhsInst (mkApp2 (mkConst ops.sepConj) targetInst frameExpr)
+        let fullEq := mkApp2 (mkConst ``id [Level.zero]) eqTy rawEq
+        return {
+          target := targetInst
+          frameAtoms := lhsAtomsInst
+          frameExpr := frameExpr
+          eqProof := fullEq
+        }
+      let mut alive := Array.replicate lhsAtomsInst.size true
+      let mut matchedSlots : Array Nat := Array.mkEmpty steps.size
+      let mut overrides : Array (Option (Expr × Expr)) := Array.replicate lhsAtomsInst.size none
+      let mut dupPersInsts : Array (Option Expr) := Array.replicate lhsAtomsInst.size none
+      let mut canUseIdx := true
+      for idx in [0 : steps.size] do
+        let (sId, wasDup, persInst?) := steps[idx]!
+        let pAtom := lhsAtomsInst[sId]!
+        let aAtom := targetAtomsInst[idx]!
+        matchedSlots := matchedSlots.push sId
+        if let some heq ← SepTacImpl.mkMatchedAtomEqProof? pAtom aAtom ops then
+          if wasDup then
+            canUseIdx := false
+          else
+            match overrides[sId]! with
+            | none => overrides := overrides.set! sId (some (aAtom, heq))
+            | some (qPrev, _) =>
+              if qPrev != aAtom then canUseIdx := false
+        if wasDup then
+          if dupPersInsts[sId]!.isNone then
+            let inst ← match persInst? with
+              | some i => SepTacImpl.instIfMVar i
+              | none =>
+                match (← isSepPersistentOps pAtom ops) with
+                | some i => Pure.pure i
+                | none => throwError "pullAtomsToFrontOps: internal persistence mismatch on {pAtom}"
+            dupPersInsts := dupPersInsts.set! sId (some inst)
+        else
+          alive := alive.set! sId false
+      if canUseIdx then
+        for idx in [0 : steps.size] do
+          let (sId, _, _) := steps[idx]!
+          if let some (qPrev, _) := overrides[sId]! then
+            if alive[sId]! || targetAtomsInst[idx]! != qPrev then
+              canUseIdx := false
+      if canUseIdx then
+        let mut remItems : Array (Nat × Expr) := #[]
+        let mut remAtoms : Array Expr := #[]
+        for i in [0 : lhsAtomsInst.size] do
+          if alive[i]! then
+            remItems := remItems.push (i, lhsAtomsInst[i]!)
+            remAtoms := remAtoms.push lhsAtomsInst[i]!
+        let (frameExpr, frameTree) := SepTacImpl.mkRightAssocWithTree remItems ops
+        let targetMappedTree := targetIdxTree.remap matchedSlots
+        let mut persEntries : Array (Nat × Expr) := #[]
+        for i in [0 : lhsAtomsInst.size] do
+          if let some inst := dupPersInsts[i]! then
+            persEntries := persEntries.push (i, inst)
+        let rawEq := SepTacImpl.mkSepIdxEqProof iops lhsAtomsInst overrides
+          lhsIdxTree (.node targetMappedTree frameTree) persEntries ops
+        let eqTy := mkApp3 (mkConst ``Eq [Level.one]) (SepTacImpl.sepPropConstOps ops)
+          lhsInst (mkApp2 (mkConst ops.sepConj) targetInst frameExpr)
+        let fullEq := mkApp2 (mkConst ``id [Level.zero]) eqTy rawEq
+        return {
+          target := targetInst
+          frameAtoms := remAtoms
+          frameExpr := frameExpr
+          eqProof := fullEq
+        }
   let (t0, lhsAtomsInst, paths0, hLhsEq) := SepTacImpl.buildDirectSepTree lhsInst ops
   let (tBal, targetAtomsInst, _, hTargetEq) := SepTacImpl.buildDirectSepTree targetInst ops
   if steps.isEmpty then
@@ -5219,10 +6171,26 @@ def sepRwStepCore (mvarId : MVarId) (prf : Expr) (symm : Bool := false) :
       let rulePrf ← instantiateMVars rulePrf0
       let frameExprI ← instantiateMVars pull.frameExpr
       let pullPrfI ← instantiateMVars pull.eqProof
-      let newFlat ← flattenSepConjOps (mkApp2 (mkConst ops.sepConj) bInst frameExprI) ops
+      let srcI ← instantiateMVars srcExpr
+      let combExpr := mkApp2 (mkConst ops.sepConj) bInst frameExprI
+      if let some iops := ops.idxOps? then
+        if !SepTacImpl.hasSepBigOnSpine combExpr ops then
+          let (combTree, combAtoms) := SepTacImpl.mirrorSepExpr combExpr ops
+          if combAtoms.size ≤ SepTacImpl.sepIdxMaxAtoms then
+            let items := combAtoms.mapIdx fun i a => (i, a)
+            let (dstExpr, dstTree) := SepTacImpl.mkRightAssocWithTree items ops
+            let hFlat :=
+              if combTree == dstTree then
+                mkApp (ops.mkComb ops.propRfl) dstExpr
+              else
+                SepTacImpl.mkSepIdxEqProof iops combAtoms #[] combTree dstTree #[] ops
+            let hUn := mkApp (ops.mkComb ops.propRfl) dstExpr
+            let hStep := mkApp10 (ops.mkComb stepConst)
+              srcI aInst bInst frameExprI dstExpr dstExpr pullPrfI rulePrf hFlat hUn
+            return (srcI, dstExpr, hStep, sideGoals)
+      let newFlat ← flattenSepConjOps combExpr ops
       let (dstExpr, hUn) := unflattenSepBigOps newFlat.atoms ops
       let newBig := ops.mkSepBig newFlat.listExpr
-      let srcI ← instantiateMVars srcExpr
       let hStep := mkApp10 (ops.mkComb stepConst)
         srcI aInst bInst frameExprI newBig dstExpr pullPrfI rulePrf newFlat.eqProof hUn
       return (srcI, dstExpr, hStep, sideGoals)

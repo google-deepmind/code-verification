@@ -848,8 +848,7 @@ theorem setFd_eq (tbl : FdTable) (fd : FdId) (st : Option FdStream) :
 theorem setFd_ne (tbl : FdTable) {fd fd' : FdId} (st : Option FdStream) (h : fd' ≠ fd) :
     (tbl.setFd fd st) fd' = tbl fd' := by simp [FdTable.setFd, h]
 
-/-- Setting the same file descriptor twice folds to the later update (used by `Sym.Simp`
-    state folding, design adopted from Kraken's `StateSimp`). -/
+/-- Setting the same file descriptor twice folds to the later update. -/
 theorem setFd_setFd_self (tbl : FdTable) (fd : FdId) (st₁ st₂ : Option FdStream) :
     (tbl.setFd fd st₁).setFd fd st₂ = tbl.setFd fd st₂ := by
   funext fd'
@@ -1469,8 +1468,7 @@ Instead of nesting `regionLiftTerm_seq` / `regionLiftTerm_then_link` / `regionLi
 combinators on multi-loop, diamond-join, switch-dispatcher, or irreducible CFGs, the user supplies
 a single flat invariant table `T : BlockId → List Val → WorldState S → Prop` and a variant `μ`
 (either `Nat` or an arbitrary `WellFounded` relation `R`, such as `Prod.Lex` for nested loops).
-Each block (or cutpoint in `blocks`) is verified independently as a standalone VC; pair with
-`v4_cfg_cases` and `v4_vcgen` in `ProofLib.Core.V4.Tactics.CfgCases`. -/
+Each block (or cutpoint in `blocks`) is verified independently as a standalone VC. -/
 
 /-- Well-founded flat CFG invariant-table induction for `wpBlockTerm` over `WorldState S`
     (design adopted from Kraken's `MachineWP.cfg` flat invariant-table approach).
@@ -1567,9 +1565,9 @@ theorem wpFnTerm_of_cfgTable_wf {S α : Type} {spec : ShallowState S Prop_}
 /-- Cutpoint-restricted flat CFG invariant-table induction for `wpBlockTerm` over an explicit finite
     list `blocks` of invariant-bearing blocks (design adopted from Kraken's `MachineWP.cfg`).
 
-    Carrying `b ∈ blocks` directly in `hStep` allows `v4_cfg_cases` to split `b` into one named
-    VC per cutpoint (`case block_<id>`) automatically with zero extra arguments; non-cutpoint
-    straight-line blocks can be stepped through inline inside their predecessor cutpoint VC. -/
+    Carrying `b ∈ blocks` directly in `hStep` allows splitting `b` into one VC per cutpoint
+    while non-cutpoint straight-line blocks can be stepped through inline inside their
+    predecessor cutpoint VC. -/
 theorem wpBlockTerm_of_cfgTable_blocks {S : Type} {spec : ShallowState S Prop_}
     (blocks : List BlockId)
     (T : BlockId → List Val → WorldState S → Prop)

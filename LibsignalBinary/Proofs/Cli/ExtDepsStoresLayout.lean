@@ -441,10 +441,10 @@ theorem stores_trait_vtables_of_hrm_ctx {pl : LinkPlacement} {ctx : SepProp} [Se
     ValidRelFilePath (cStringOfBytes eff) ∧
     match tree.entries norm with
     | none =>
-      fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+      fsResolveTargetIno? (resolveAtPath (FsState.ofTree tree) AT_FDCWD_W32
         (cStringOfBytes eff) (followLast := true)) = some none
     | some (.file _) =>
-      fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+      fsResolveTargetIno? (resolveAtPath (FsState.ofTree tree) AT_FDCWD_W32
         (cStringOfBytes eff) (followLast := true)) = some (tree.lookupName norm) ∧
       fsTreePathHasMode tree norm S_IRUSR = true
     | some .dir | some (.opaqueFile _) | some (.symlink _) | some (.opaqueSymlink _) => False

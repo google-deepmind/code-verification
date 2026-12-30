@@ -16,13 +16,19 @@ public import VerifiedLibraries.Musl.Proofs.AtomTemplate
 public import VerifiedLibraries.Musl.Proofs.Pure.StrSearch
 public import VerifiedLibraries.Musl.Proofs.StrSearchAtoms
 
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Arm64.V4.Arm64ErasedSteps
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
-import VerifiedLibraries.Musl.Proofs.ShallowHelpers
 import VerifiedLibraries.Musl.Generated.StrrchrV4
 import VerifiedLibraries.Musl.Generated.StrstrV4
+
+/-!
+# ProofLib V5 `strrchr` & `strstr` Proofs (`VerifiedLibraries.Musl.Proofs.StrSearch`)
+
+Layout-generic, arbitrary-`CodeAtom` ProofLib V5 proofs for stock Zig 0.17.1 / musl:
+1. `strrchr` (`strrchrCanonAtom`, `stackNeed = 16`, `0` relocs): Tier 1 `BufReaches` + `Mem2RegPlan.empty`.
+2. `strstr` (`strstrCanonAtom`, `stackNeed = 48 + findStack`, `1` reloc `CALL26 memFind` sret in `x0`,
+   `16`-byte stack alloca): Tier 0 `MidProg` (`abiCallOk_of_midFn_ext` + `prog_ext_call!` + `prog_reclaim`).
+-/
 
 set_option autoImplicit false
 
@@ -30,10 +36,8 @@ namespace VerifiedLibraries.Musl
 
 open _root_.Arm64 _root_.Arm64.Process
 open AtomSep AtomSep.ObjLink AtomSep.ABI.V2
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics
-open ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.Musl.Pure
-open VerifiedLibraries.Musl.Proofs
 open VerifiedLibraries.Musl.Generated.StrrchrV4
 open VerifiedLibraries.Musl.Generated.StrstrV4
 
@@ -272,10 +276,6 @@ private theorem trunc32_and_ff_eq_zext (x : BitVec 64) :
   rw [h255, h]
   omega
 
-private theorem decodeLE_w8_singleton (b : BitVec 8) :
-    Val.decodeLE .w8 [b] = .int .w8 b := by
-  simp [Val.decodeLE]
-
 private theorem bv_ofNat_ne_zero {n : Nat} (hpos : 0 < n) (hlt : n < 2 ^ 64) :
     BitVec.ofNat 64 n ≠ 0#64 := by
   intro heq
@@ -297,35 +297,167 @@ private theorem bv_ofNat_succ_sub1 (k : Nat) :
   rw [h1]
   bv_omega
 
-private theorem resolves_singleImmut {base : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)}
-    {off : Nat} (hnw : base.toNat + bs.length ≤ 2 ^ 64) (hlt : off < bs.length) :
-    Resolves (MemState.ofSingleImmut base dq bs).origins
-      (base + BitVec.ofNat 64 off) 1 ⟨0, off, 1⟩ :=
-  ⟨rfl, ⟨.immut dq, ⟨base, bs.length⟩⟩, rfl, hnw, by dsimp; omega, rfl⟩
-
-private theorem ctx_entails_emp (ctx : SepProp) : ctx ⊢ emp :=
-  Entails.trans (Entails.of_eq (emp_sepConj ctx).symm) (sepConj_elim_left _ _)
-
-private theorem readSlice_singleImmut_w8 {base : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)}
-    {off : Nat} (hlt : off < bs.length) :
-    (MemState.ofSingleImmut base dq bs).readSlice ⟨0, off, 1⟩ = [bs[off]'hlt] := by
-  simp only [MemState.readSlice, MemState.ofSingleImmut]
-  have hdrop : bs.drop off = bs[off]'hlt :: bs.drop (off + 1) :=
-    List.drop_eq_getElem_cons hlt
-  rw [hdrop]
-  rfl
-
-private theorem interpWorld_unit_singleImmut (base : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) :
-    interpWorld (L := AtomSep.IPM.instIpmLogicAtomSep) ShallowState.unit
-      { mem := MemState.ofSingleImmut base dq bs, user := () } = ptsTo base dq bs := by
-  simp only [interpWorld, ShallowState.unit, ipm_atomsep_sepConj, ipm_atomsep_emp, sepConj_emp,
-    interp_ofSingleImmut]
-
 private theorem zext32_64_of_zext8_32 (c : BitVec 8) :
     (c.zeroExtend 32).zeroExtend 64 = c.zeroExtend 64 := by
   bv_omega
 
-/-! ## `strrchr` V4 Shallow proof -/
+private theorem bv8_and1_zext32_ne_zero (b : BitVec 8) :
+    ((b.zeroExtend 32 &&& 1#32) != 0#32) = ((b &&& 1#8) == 1#8) := by
+  have hMod : b.toNat % 2 = 0 ∨ b.toNat % 2 = 1 := by omega
+  have hAnd1 : (b &&& 1#8).toNat = b.toNat % 2 := by simp [BitVec.toNat_and]
+  have hAnd32 : (b.zeroExtend 32 &&& 1#32).toNat = b.toNat % 2 := by
+    have hlt : b.toNat < 2 ^ 32 := Nat.lt_trans b.isLt (by decide)
+    simp [BitVec.toNat_and, BitVec.toNat_setWidth, Nat.mod_eq_of_lt hlt]
+  rcases hMod with h0 | h1
+  · have hb8 : (b &&& 1#8) = 0#8 := BitVec.eq_of_toNat_eq (by rw [hAnd1, h0]; rfl)
+    have hb32 : (b.zeroExtend 32 &&& 1#32) = 0#32 := BitVec.eq_of_toNat_eq (by rw [hAnd32, h0]; rfl)
+    rw [hb8, hb32]; decide
+  · have hb8 : (b &&& 1#8) = 1#8 := BitVec.eq_of_toNat_eq (by rw [hAnd1, h1]; rfl)
+    have hb32 : (b.zeroExtend 32 &&& 1#32) = 1#32 := BitVec.eq_of_toNat_eq (by rw [hAnd32, h1]; rfl)
+    rw [hb8, hb32]; decide
+
+/-! ## `strrchr` ProofLib V5 Tier 1 `BufReaches` proof -/
+
+private theorem strrchr_bufReaches
+    (symAddr : SymId → BitVec 64) (ab : AllocaId → BitVec 64)
+    (ptr ch : BitVec 64) (dq : Dfrac) (s tail : List (BitVec 8))
+    (hNoNul : 0#8 ∉ s) (hLenLt : s.length + 1 < 2 ^ 64)
+    (hBound : ptr.toNat + s.length + 1 + tail.length ≤ 2 ^ 64) :
+    let bs := s ++ 0#8 :: tail
+    BufReaches (promoteFn strrchr_l2 Mem2RegPlan.empty) symAddr ab 0#64
+      (fun out m' =>
+        (∃ nrs, out = .ret [.int .w64 (strrchrPtr ptr (ch.truncate 8) s)] nrs) ∧
+        m' = [.init ptr dq bs])
+      0 [.int .w64 ptr, .int .w64 ch] (initRegs Mem2RegPlan.empty) [.init ptr dq bs] := by
+  intro bs
+  have hbsLen : bs.length = s.length + 1 + tail.length := by simp [bs]; omega
+  have hbsBound : bs.length ≤ 2 ^ 64 := by omega
+  let pfn := promoteFn strrchr_l2 Mem2RegPlan.empty
+  let m : BufMem := [.init ptr dq bs]
+  let Stop : StepOutcome → BufMem → Prop := fun out m' =>
+    (∃ nrs, out = .ret [.int .w64 (strrchrPtr ptr (ch.truncate 8) s)] nrs) ∧ m' = m
+  -- Block 5 (final return): args = [ptr, off, flag]
+  have hBlk5 : ∀ (off flag : BitVec 64),
+      (if flag == 0#64 then 0#64 else ptr + off) = strrchrPtr ptr (ch.truncate 8) s →
+      BufReaches pfn symAddr ab 0#64 Stop 5
+        [.int .w64 ptr, .int .w64 off, .int .w64 flag] [] m := by
+    intro off flag hRetEq
+    buf_enter; buf_pure
+    refine ⟨⟨[], ?_⟩, rfl⟩
+    have hEq : (if (flag == 0#64) = true then 0#64 else ptr + off) = strrchrPtr ptr (ch.truncate 8) s := by
+      simpa using hRetEq
+    rw [hEq]
+  -- Loop 2 (Blocks 3 → 4 → 3 / 5): backward scan from `rem = s.length + 1` down to `0`
+  have hLoop2 : ∀ (rem : Nat), rem ≤ s.length + 1 →
+      (∀ j (hj : j < s.length), rem ≤ j → s[j]'hj ≠ ch.truncate 8) →
+      (rem ≤ s.length → ch.truncate 8 ≠ 0#8) →
+      BufReaches pfn symAddr ab 0#64 Stop 3
+        [.int .w64 ptr, .int .w64 (BitVec.ofNat 64 rem),
+         .int .w64 ((ch.truncate 8).zeroExtend 64), .int .w64 (ptr - 1#64)] [] m := by
+    intro rem
+    induction rem with
+    | zero =>
+      intro _ hPostMiss hZeroNe
+      buf_enter; buf_pure; buf_branch
+      · refine hBlk5 0#64 0#64 ?_
+        have hcne : ch.truncate 8 ≠ 0#8 := hZeroNe (Nat.zero_le _)
+        have hAllMiss : ∀ j (hj : j < s.length), s[j]'hj ≠ ch.truncate 8 :=
+          fun j hj => hPostMiss j hj (Nat.zero_le _)
+        simp [strrchrPtr, strrchrIdx_of_miss hcne hAllMiss]
+      · rename_i hF; exact False.elim (hF rfl)
+    | succ k ih =>
+      intro hRemLe hPostMiss hZeroNe
+      have hRemLt64 : k + 1 < 2 ^ 64 := by omega
+      have hNe0 : BitVec.ofNat 64 (k + 1) ≠ 0#64 := bv_ofNat_ne_zero (by omega) hRemLt64
+      have hFalse : (BitVec.ofNat 64 (k + 1) == 0#64) = false := by simp [hNe0]
+      buf_enter; buf_pure; buf_branch
+      · rename_i hT; rw [hFalse] at hT; cases hT
+      · have hkLtBs : k < bs.length := by omega
+        buf_enter; buf_pure 1
+        buf_load 0
+        · rw [bv_ptr_sub1_add_succ]
+          exact BufCell.read_init_w8 ptr dq bs k hbsBound hkLtBs
+        buf_pure
+        have hTruncC : (((ch.truncate 8).zeroExtend 64).truncate 32) = (ch.truncate 8).zeroExtend 32 := by
+          bv_omega
+        rw [hTruncC, bv8_zext32_eq_iff, bv_ofNat_succ_sub1]
+        buf_branch
+        · -- `bs[k] ≠ ch.truncate 8` → continue backward scan at `k`
+          rename_i hNeCh
+          have hHit : bs[k]'hkLtBs ≠ ch.truncate 8 := of_decide_eq_true hNeCh
+          refine ih (by omega) ?_ ?_
+          · intro j hj hle
+            by_cases hjk : j = k
+            · subst hjk
+              have hByteS : bs[j]'hkLtBs = s[j]'hj := by simp [bs, List.getElem_append_left hj]
+              rw [← hByteS]; exact hHit
+            · exact hPostMiss j hj (by omega)
+          · intro _
+            by_cases hkEq : k = s.length
+            · subst hkEq
+              have hByte0 : bs[s.length]'hkLtBs = 0#8 := by simp [bs]
+              rw [hByte0] at hHit
+              exact Ne.symm hHit
+            · exact hZeroNe (by omega)
+        · -- `bs[k] = ch.truncate 8` → block 5, return `ptr + k`
+          rename_i hEqCh
+          have hHit : bs[k]'hkLtBs = ch.truncate 8 := Classical.byContradiction fun hne => by
+            have : decide (bs[k]'hkLtBs ≠ ch.truncate 8) = true := decide_eq_true hne
+            exact hEqCh this
+          refine hBlk5 (BitVec.ofNat 64 k) (BitVec.ofNat 64 (k + 1)) ?_
+          rw [hFalse]; simp only [Bool.false_eq_true, ↓reduceIte]
+          by_cases hkEq : k = s.length
+          · subst hkEq
+            have hByte0 : bs[s.length]'hkLtBs = 0#8 := by simp [bs]
+            have hc0 : ch.truncate 8 = 0#8 := hHit.symm.trans hByte0
+            rw [hc0, strrchrPtr_zero]
+          · have hkLt : k < s.length := by omega
+            have hByteS : bs[k]'hkLtBs = s[k]'hkLt := by simp [bs, List.getElem_append_left hkLt]
+            have hHitS : s[k]'hkLt = ch.truncate 8 := hByteS.symm.trans hHit
+            have hIdx := strrchrIdx_of_last_hit hNoNul hkLt hHitS
+              (fun j hj hgt => hPostMiss j hj (by omega))
+            simp [strrchrPtr, hIdx]
+  -- Loop 1 (Block 1): forward NUL scan `i = 0 .. s.length`
+  have hLoop1 : ∀ (rem i : Nat), i + rem = s.length + 1 → 0 < rem →
+      BufReaches pfn symAddr ab 0#64 Stop 1
+        [.int .w64 ptr, .int .w64 ch, .int .w64 (BitVec.ofNat 64 i)] [] m := by
+    intro rem
+    induction rem with
+    | zero => intro _ _ hpos; omega
+    | succ rem' ih =>
+      intro i hsum _
+      have hiLtBs : i < bs.length := by omega
+      have hAdd1 : BitVec.ofNat 64 i + 1#64 = BitVec.ofNat 64 (i + 1) := by rw [BitVec.ofNat_add]
+      buf_enter; buf_pure 1
+      buf_load 0
+      · exact BufCell.read_init_w8 ptr dq bs i hbsBound hiLtBs
+      buf_pure
+      rw [bv8_zext32_ne_zero_iff, hAdd1]
+      buf_branch
+      · -- `bs[i] ≠ 0#8` → continue forward scan at `i + 1`
+        rename_i hNeZ
+        have hNe0 : bs[i]'hiLtBs ≠ 0#8 := of_decide_eq_true hNeZ
+        have hiLt : i < s.length := Classical.byContradiction fun hge => by
+          have hiEq : i = s.length := by omega
+          subst hiEq
+          exact hNe0 (by simp [bs])
+        exact ih (i + 1) (by omega) (by omega)
+      · -- `bs[i] = 0#8` → `i = s.length` → block 2 → Loop 2
+        rename_i hEqZ
+        have hZero : bs[i]'hiLtBs = 0#8 := Classical.byContradiction fun hne =>
+          hEqZ (decide_eq_true hne)
+        have hiEq : i = s.length := Classical.byContradiction fun hne => by
+          have hiLt : i < s.length := by omega
+          have hByteS : bs[i]'hiLtBs = s[i]'hiLt := by simp [bs, List.getElem_append_left hiLt]
+          rw [hByteS] at hZero
+          exact hNoNul (hZero ▸ List.getElem_mem hiLt)
+        subst hiEq
+        buf_enter; buf_pure
+        rw [trunc32_and_ff_eq_zext, zext32_64_of_zext8_32]
+        exact hLoop2 (s.length + 1) (Nat.le_refl _) (fun _ _ hge => by omega) (fun hle => by omega)
+  -- Entry Block 0 → Loop 1
+  buf_enter; buf_pure
+  exact hLoop1 (s.length + 1) 0 (by omega) (by omega)
 
 private theorem strrchr_canonical_ok
     (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -334,311 +466,33 @@ private theorem strrchr_canonical_ok
     (ptr : BitVec 64) (dq : Dfrac) (s tail : List (BitVec 8)) :
     AbiCallOk onExit (pl.atomAddr strrchrCanonAtom.id) ctx
       (strrchrPaddedSpec ptr dq s tail) := by
-  let envCtx : Arm64EnvCtx :=
-    { calls := fun _ _ _ => False, callsInd := fun _ _ _ => False, symAddr := fun _ => 0#64 }
-  have hVen : ctx ⊢ AtomVeneersLoaded strrchrCanonAtom pl :=
-    Entails.trans (ctx_entails_emp ctx) (atomVeneersLoaded_of_noRelocs rfl)
-  have hLower := strrchr_lowerSound onExit pl ctx envCtx hCode hVen
+  let envCtx : Arm64EnvCtx := Arm64EnvCtx.empty (fun _ => 0#64) strrchr_ccTable
+  have hLower := strrchr_lowerSound onExit pl ctx envCtx hCode
+    (Entails.trans (by sep_cancel) (atomVeneersLoaded_of_noRelocs rfl))
   let bs : List (BitVec 8) := s ++ 0#8 :: tail
-  have hbsLen : bs.length = s.length + 1 + tail.length := by
-    simp [bs]; omega
-  let st0 : MemState := MemState.ofSingleImmut ptr dq bs
-  have hws0 : st0.WellSized := MemState.wellSized_ofSingleImmut ptr dq bs
-  let callSpec : V4CallSpec SepProp :=
-    { cc := 0
-      pre := fun args =>
-        ⌜∃ ch : BitVec 64, args = [.int .w64 ptr, .int .w64 ch] ∧
-          0#8 ∉ s ∧ s.length + 1 < 2 ^ 64 ∧
-          ptr.toNat + s.length + 1 + tail.length ≤ 2 ^ 64⌝ ∗
-        ptsTo ptr dq bs
-      post := fun args rets =>
-        ⌜∃ ch : BitVec 64, args = [.int .w64 ptr, .int .w64 ch] ∧
-          rets = [.int .w64 (strrchrPtr ptr (ch.truncate 8) s)]⌝ ∗
-        ptsTo ptr dq bs }
-  let rvWhole : RegionView := { entry := 0, bodyBlocks := [0, 1, 2, 3, 4, 5], exits := [] }
-  let pre0 : List Val → List Val → WorldState Unit → Prop :=
-    fun args0 args w =>
-      ∃ ch : BitVec 64,
-        args0 = [.int .w64 ptr, .int .w64 ch] ∧ args = args0 ∧
-        0#8 ∉ s ∧ s.length + 1 < 2 ^ 64 ∧
-        ptr.toNat + s.length + 1 + tail.length ≤ 2 ^ 64 ∧
-        w = { mem := st0, user := () }
-  have hCore : AbiCallOk onExit (pl.atomAddr strrchrCanonAtom.id) ctx
-      (V4CallSpec.toAbiSpec strrchr_cc (strrchr_hints.frameSize + strrchr_hints.maxCalleeStack)
-        callSpec) := by
-    refine abiCallOk_of_regionLiftTerm_noTpidr_noAllocas_args
-      (stSpec := ShallowState.unit) (rv := rvWhole) (pre := pre0) (exitPost := fun _ _ _ _ => False)
-      rfl rfl rfl hLower ?_ ?_
-    · intro args
-      refine pure_sepConj_elim_left fun ⟨ch, hArgs, hNoNul, hLenLt, hBound⟩ => ?_
-      refine Entails.trans (Q := ⌜pre0 args args { mem := st0, user := () }⌝ ∗
-          interpWorld ShallowState.unit { mem := st0, user := () }) ?_
-        (sepExists_intro (Φ := fun w => ⌜pre0 args args w⌝ ∗ interpWorld ShallowState.unit w)
-          { mem := st0, user := () })
-      rw [interpWorld_unit_singleImmut]
-      exact pure_sepConj_intro_left ⟨ch, hArgs, rfl, hNoNul, hLenLt, hBound, rfl⟩ (Entails.refl _)
-    · intro args0 ab
-      -- Block 5 (final return): args = [ptr, off, flag]
-      let post5 : List Val → WorldState Unit → Prop :=
-        fun args w =>
-          ∃ ch : BitVec 64,
-            args0 = [.int .w64 ptr, .int .w64 ch] ∧
-            w = { mem := st0, user := () } ∧
-            ∃ off flag : BitVec 64,
-              args = [.int .w64 ptr, .int .w64 off, .int .w64 flag] ∧
-              (if flag == 0#64 then 0#64 else ptr + off) = strrchrPtr ptr (ch.truncate 8) s
-      let rv5 : RegionView := { entry := 5, bodyBlocks := [5], exits := [] }
-      have hBlk5 : RegionLiftTerm arm64V4Arch .erased envCtx {} strrchr_l2 ab
-          (callSpec.post args0) (callSpec.post args0) (fun out _ => onExit out)
-          ShallowState.unit rv5 post5 (fun _ _ _ => False) := by
-        refine regionLiftTerm_single_erased (by v4_reduce_l2_block) fun bArgs w F hPre _ => ?_
-        rcases hPre with ⟨ch, hArgs0, rfl, off, flag, rfl, hRetEq⟩
-        wp_erased_steps
-        rw [interpWorld_unit_singleImmut]
-        refine Entails.trans (sepConj_elim_left _ _) ?_
-        refine pure_sepConj_intro_left ⟨ch, hArgs0, ?_⟩ (Entails.refl _)
-        cases hEq : (flag == 0#64) <;> simp [hEq] at hRetEq ⊢ <;> exact hRetEq
-      -- Loop 2 (Blocks 3 -> 4 -> 3 / 5): backward scan from `rem = s.length + 1` down to `0`
-      let rvLoop2 : RegionView := { entry := 3, bodyBlocks := [3, 4], exits := [5] }
-      let inv2 : List Val → WorldState Unit → Prop :=
-        fun args w =>
-          ∃ ch : BitVec 64, ∃ rem : Nat,
-            args0 = [.int .w64 ptr, .int .w64 ch] ∧
-            0#8 ∉ s ∧ s.length + 1 < 2 ^ 64 ∧
-            ptr.toNat + s.length + 1 + tail.length ≤ 2 ^ 64 ∧
-            rem ≤ s.length + 1 ∧
-            (∀ j (hj : j < s.length), rem ≤ j → s[j]'hj ≠ ch.truncate 8) ∧
-            (rem ≤ s.length → ch.truncate 8 ≠ 0#8) ∧
-            args = [.int .w64 ptr, .int .w64 (BitVec.ofNat 64 rem),
-              .int .w64 ((ch.truncate 8).zeroExtend 64), .int .w64 (ptr - 1#64)] ∧
-            w = { mem := st0, user := () }
-      let meas2 : List Val → WorldState Unit → Nat := fun args _ =>
-        match args with
-        | [_, .int .w64 remBv, _, _] => remBv.toNat
-        | _ => 0
-      have hLoop2 : RegionLiftTerm arm64V4Arch .erased envCtx {} strrchr_l2 ab
-          (callSpec.post args0) (callSpec.post args0) (fun out _ => onExit out)
-          ShallowState.unit rvLoop2 inv2 (fun b a w => b = 5 ∧ post5 a w) := by
-        refine regionLiftTerm_loop inv2 meas2 (fun b a w => b = 5 ∧ post5 a w) fun m => ?_
-        refine regionLiftTerm_single_erased
-          (rv := { entry := 3, bodyBlocks := [3, 4], exits := [3, 5] })
-          (by v4_reduce_l2_block) fun bArgs w F ⟨hInv, hMeas⟩ hExit => ?_
-        rcases hInv with ⟨ch, rem, hArgs0, hNoNul, hLenLt, hBound, hRemLe, hPostMiss, hZeroNe,
-          rfl, rfl⟩
-        have hRemLt64 : rem < 2 ^ 64 := by omega
-        have hMeasEq : rem = m := by
-          simpa [meas2, Nat.mod_eq_of_lt hRemLt64] using hMeas
-        wp_erased_steps
-        cases rem with
-        | zero =>
-          simp only [show (BitVec.ofNat 64 0 == 0#64) = true from rfl, ↓reduceIte]
-          apply hExit 5 _ { mem := st0, user := () } (by simp)
-          refine Or.inr ⟨by simp [rvLoop2], rfl, ch, hArgs0, rfl, 0#64, 0#64, by simp, ?_⟩
-          have hcne : ch.truncate 8 ≠ 0#8 := hZeroNe (Nat.zero_le _)
-          have hAllMiss : ∀ j (hj : j < s.length), s[j]'hj ≠ ch.truncate 8 :=
-            fun j hj => hPostMiss j hj (Nat.zero_le _)
-          simp [strrchrPtr, strrchrIdx_of_miss hcne hAllMiss]
-        | succ k =>
-          have hNe0 : BitVec.ofNat 64 (k + 1) ≠ 0#64 := bv_ofNat_ne_zero (by omega) hRemLt64
-          have hFalse : (BitVec.ofNat 64 (k + 1) == 0#64) = false := by
-            simp [hNe0]
-          simp only [hFalse, Bool.false_eq_true, ↓reduceIte]
-          wp_erased_enter_l2
-          wp_erased_steps
-          have hkLtBs : k < bs.length := by omega
-          have hNw : ptr.toNat + bs.length ≤ 2 ^ 64 := by omega
-          have hRes : Resolves st0.origins ((ptr - 1#64) + BitVec.ofNat 64 (k + 1)) 1 ⟨0, k, 1⟩ := by
-            rw [bv_ptr_sub1_add_succ]
-            exact resolves_singleImmut hNw hkLtBs
-          refine wpOps_load_world_erased (s := ⟨0, k, 1⟩) (o := ⟨.immut dq, ⟨ptr, bs.length⟩⟩)
-            rfl (by simpa using hRes) hws0 ?_
-          rw [readSlice_singleImmut_w8 hkLtBs, decodeLE_w8_singleton]
-          wp_erased_steps
-          have hTruncC : (((ch.truncate 8).zeroExtend 64).truncate 32) = (ch.truncate 8).zeroExtend 32 := by
-            bv_omega
-          by_cases hHit : bs[k]'hkLtBs = ch.truncate 8
-          · have hCmpFalse : ((bs[k]'hkLtBs).zeroExtend 32 !=
-                (((ch.truncate 8).zeroExtend 64).truncate 32)) = false := by
-              rw [hTruncC, hHit]; simp
-            simp only [hCmpFalse, Bool.false_eq_true, ↓reduceIte]
-            apply hExit 5 _ { mem := st0, user := () } (by simp)
-            refine Or.inr ⟨by simp [rvLoop2], rfl, ch, hArgs0, rfl,
-              BitVec.ofNat 64 k, BitVec.ofNat 64 (k + 1), by simp [bv_ofNat_succ_sub1], ?_⟩
-            rw [hFalse]
-            simp only [Bool.false_eq_true, ↓reduceIte]
-            by_cases hkEq : k = s.length
-            · subst hkEq
-              have hByte0 : bs[s.length]'hkLtBs = 0#8 := by simp [bs]
-              have hc0 : ch.truncate 8 = 0#8 := hHit.symm.trans hByte0
-              rw [hc0, strrchrPtr_zero]
-            · have hkLt : k < s.length := by omega
-              have hByteS : bs[k]'hkLtBs = s[k]'hkLt := by
-                simp [bs, List.getElem_append_left hkLt]
-              have hHitS : s[k]'hkLt = ch.truncate 8 := hByteS.symm.trans hHit
-              have hIdx := strrchrIdx_of_last_hit hNoNul hkLt hHitS
-                (fun j hj hgt => hPostMiss j hj (by omega))
-              simp [strrchrPtr, hIdx]
-          · have hCmpTrue : ((bs[k]'hkLtBs).zeroExtend 32 !=
-                (((ch.truncate 8).zeroExtend 64).truncate 32)) = true := by
-              rw [hTruncC, bv8_zext32_eq_iff]; simp [hHit]
-            simp only [hCmpTrue, ↓reduceIte]
-            apply hExit 3 _ { mem := st0, user := () } (by simp)
-            refine Or.inl ⟨rfl, ?_, ?_⟩
-            · refine ⟨ch, k, hArgs0, hNoNul, hLenLt, hBound, by omega, ?_, ?_,
-                by simp [bv_ofNat_succ_sub1], rfl⟩
-              · intro j hj hle
-                by_cases hjk : j = k
-                · subst hjk
-                  have hByteS : bs[j]'hkLtBs = s[j]'hj := by
-                    simp [bs, List.getElem_append_left hj]
-                  rw [← hByteS]; exact hHit
-                · exact hPostMiss j hj (by omega)
-              · intro hkle
-                by_cases hkEq : k = s.length
-                · subst hkEq
-                  have hByte0 : bs[s.length]'hkLtBs = 0#8 := by simp [bs]
-                  rw [hByte0] at hHit
-                  exact Ne.symm hHit
-                · exact hZeroNe (by omega)
-            · have hkLt64 : k < 2 ^ 64 := by omega
-              simp [meas2, bv_ofNat_succ_sub1, Nat.mod_eq_of_lt hkLt64, ← hMeasEq]
-      -- Block 2 -> Loop 2 -> Block 5
-      let pre2 : List Val → WorldState Unit → Prop :=
-        fun args w =>
-          ∃ ch : BitVec 64,
-            args0 = [.int .w64 ptr, .int .w64 ch] ∧
-            0#8 ∉ s ∧ s.length + 1 < 2 ^ 64 ∧
-            ptr.toNat + s.length + 1 + tail.length ≤ 2 ^ 64 ∧
-            args = [.int .w64 ptr, .int .w64 ch, .int .w64 (BitVec.ofNat 64 (s.length + 1))] ∧
-            w = { mem := st0, user := () }
-      let rv2 : RegionView := { entry := 2, bodyBlocks := [2], exits := [3] }
-      have hBlk2 : RegionLiftTerm arm64V4Arch .erased envCtx {} strrchr_l2 ab
-          (callSpec.post args0) (callSpec.post args0) (fun out _ => onExit out)
-          ShallowState.unit rv2 pre2 (fun b a w => b = 3 ∧ inv2 a w) := by
-        refine regionLiftTerm_single_erased (by v4_reduce_l2_block) fun bArgs w F hPre hExit => ?_
-        rcases hPre with ⟨ch, hArgs0, hNoNul, hLenLt, hBound, rfl, rfl⟩
-        wp_erased_steps
-        apply hExit 3 _ { mem := st0, user := () } (by simp [rv2])
-        refine ⟨rfl, ch, s.length + 1, hArgs0, hNoNul, hLenLt, hBound, Nat.le_refl _,
-          fun j hj hge => by omega, fun hle => by omega, ?_, rfl⟩
-        simp [trunc32_and_ff_eq_zext, zext32_64_of_zext8_32]
-      have hFrom2 : RegionLiftTerm arm64V4Arch .erased envCtx {} strrchr_l2 ab
-          (callSpec.post args0) (callSpec.post args0) (fun out _ => onExit out)
-          ShallowState.unit { entry := 2, bodyBlocks := [2, 3, 4, 5], exits := [] } pre2
-          (fun _ _ _ => False) := by
-        refine regionLiftTerm_seq (rv₁ := rv2)
-          (rvOut := { entry := 2, bodyBlocks := [2, 3, 4, 5], exits := [] })
-          rfl hBlk2 fun b hb => ?_
-        have hb3 : b = 3 := by simpa [rv2] using hb
-        subst hb3
-        refine regionLiftTerm_seq (rv₁ := rvLoop2)
-          (rvOut := { entry := 3, bodyBlocks := [3, 4, 5], exits := [] })
-          rfl (regionLiftTerm_weaken hLoop2 (fun _ _ ⟨_, h⟩ => h) (fun _ _ _ _ h => h))
-          fun b' hb' => ?_
-        have hb5 : b' = 5 := by simpa [rvLoop2] using hb'
-        subst hb5
-        exact regionLiftTerm_weaken hBlk5 (fun _ _ ⟨_, h⟩ => h) (fun _ _ _ _ h => h)
-      -- Loop 1 (Block 1): forward NUL scan `i = 0 .. s.length`
-      let rvLoop1 : RegionView := { entry := 1, bodyBlocks := [1], exits := [2] }
-      let inv1 : List Val → WorldState Unit → Prop :=
-        fun args w =>
-          ∃ ch : BitVec 64, ∃ i : Nat,
-            args0 = [.int .w64 ptr, .int .w64 ch] ∧
-            0#8 ∉ s ∧ s.length + 1 < 2 ^ 64 ∧
-            ptr.toNat + s.length + 1 + tail.length ≤ 2 ^ 64 ∧
-            i ≤ s.length ∧
-            args = [.int .w64 ptr, .int .w64 ch, .int .w64 (BitVec.ofNat 64 i)] ∧
-            w = { mem := st0, user := () }
-      let meas1 : List Val → WorldState Unit → Nat := fun args _ =>
-        match args with
-        | [_, _, .int .w64 iBv] => s.length - iBv.toNat
-        | _ => 0
-      have hLoop1 : RegionLiftTerm arm64V4Arch .erased envCtx {} strrchr_l2 ab
-          (callSpec.post args0) (callSpec.post args0) (fun out _ => onExit out)
-          ShallowState.unit rvLoop1 inv1 (fun b a w => b = 2 ∧ pre2 a w) := by
-        refine regionLiftTerm_loop inv1 meas1 (fun b a w => b = 2 ∧ pre2 a w) fun m => ?_
-        refine regionLiftTerm_single_erased
-          (rv := { entry := 1, bodyBlocks := [1], exits := [1, 2] })
-          (by v4_reduce_l2_block) fun bArgs w F ⟨hInv, hMeas⟩ hExit => ?_
-        rcases hInv with ⟨ch, i, hArgs0, hNoNul, hLenLt, hBound, hiLe, rfl, rfl⟩
-        have hiLt64 : i < 2 ^ 64 := by omega
-        have hMeasEq : s.length - i = m := by
-          simpa [meas1, Nat.mod_eq_of_lt hiLt64] using hMeas
-        wp_erased_steps
-        have hiLtBs : i < bs.length := by omega
-        have hNw : ptr.toNat + bs.length ≤ 2 ^ 64 := by omega
-        refine wpOps_load_world_erased (s := ⟨0, i, 1⟩) (o := ⟨.immut dq, ⟨ptr, bs.length⟩⟩)
-          rfl (by simpa [evalCorePureOp, evalBinOp, Val.as64, Val.asInt] using resolves_singleImmut hNw hiLtBs) hws0 ?_
-        rw [readSlice_singleImmut_w8 hiLtBs, decodeLE_w8_singleton]
-        wp_erased_steps
-        have hAdd1 : BitVec.ofNat 64 i + 1#64 = BitVec.ofNat 64 (i + 1) := by
-          rw [BitVec.ofNat_add]
-        by_cases hiEq : i = s.length
-        · subst hiEq
-          have hByte0 : bs[s.length]'hiLtBs = 0#8 := by simp [bs]
-          have hCmpFalse : ((bs[s.length]'hiLtBs).zeroExtend 32 != 0#32) = false := by
-            rw [hByte0]; decide
-          simp only [hCmpFalse, Bool.false_eq_true, ↓reduceIte]
-          apply hExit 2 _ { mem := st0, user := () } (by simp)
-          exact Or.inr ⟨by simp [rvLoop1], rfl, ch, hArgs0, hNoNul, hLenLt, hBound,
-            by simp [hAdd1], rfl⟩
-        · have hiLt : i < s.length := by omega
-          have hByteS : bs[i]'hiLtBs = s[i]'hiLt := by
-            simp [bs, List.getElem_append_left hiLt]
-          have hNe0 : bs[i]'hiLtBs ≠ 0#8 := by
-            rw [hByteS]
-            intro h0
-            exact hNoNul (h0 ▸ List.getElem_mem hiLt)
-          have hCmpTrue : ((bs[i]'hiLtBs).zeroExtend 32 != 0#32) = true := by
-            rw [bv8_zext32_ne_zero_iff]; simp [hNe0]
-          simp only [hCmpTrue, ↓reduceIte]
-          apply hExit 1 _ { mem := st0, user := () } (by simp)
-          refine Or.inl ⟨rfl, ⟨ch, i + 1, hArgs0, hNoNul, hLenLt, hBound, by omega,
-            by simp [hAdd1], rfl⟩, ?_⟩
-          have hi1Lt64 : i + 1 < 2 ^ 64 := by omega
-          simp [meas1, hAdd1, Nat.mod_eq_of_lt hi1Lt64]
-          omega
-      -- Block 0 -> Loop 1 -> Block 2..5
-      let rv0 : RegionView := { entry := 0, bodyBlocks := [0], exits := [1] }
-      have hBlk0 : RegionLiftTerm arm64V4Arch .erased envCtx {} strrchr_l2 ab
-          (callSpec.post args0) (callSpec.post args0) (fun out _ => onExit out)
-          ShallowState.unit rv0 (pre0 args0) (fun b a w => b = 1 ∧ inv1 a w) := by
-        refine regionLiftTerm_single_erased (by v4_reduce_l2_block) fun bArgs w F hPre hExit => ?_
-        rcases hPre with ⟨ch, hArgs0, rfl, hNoNul, hLenLt, hBound, rfl⟩
-        subst hArgs0
-        wp_erased_steps
-        apply hExit 1 _ { mem := st0, user := () } (by simp [rv0])
-        exact ⟨rfl, ch, 0, rfl, hNoNul, hLenLt, hBound, Nat.zero_le _, by simp, rfl⟩
-      refine regionLiftTerm_seq (rv₁ := rv0) (rvOut := rvWhole) rfl hBlk0 fun b hb => ?_
-      have hb1 : b = 1 := by simpa [rv0] using hb
-      subst hb1
-      refine regionLiftTerm_seq (rv₁ := rvLoop1)
-        (rvOut := { entry := 1, bodyBlocks := [1, 2, 3, 4, 5], exits := [] })
-        rfl (regionLiftTerm_weaken hLoop1 (fun _ _ ⟨_, h⟩ => h) (fun _ _ _ _ h => h))
-        fun b' hb' => ?_
-      have hb2 : b' = 2 := by simpa [rvLoop1] using hb'
-      subst hb2
-      exact regionLiftTerm_weaken hFrom2 (fun _ _ ⟨_, h⟩ => h) (fun _ _ _ _ h => h)
-  -- Convert `V4CallSpec.toAbiSpec` to `strrchrPaddedSpec`
-  refine AbiCallOk.conseq
-    (by simp [V4CallSpec.toAbiSpec, strrchrPaddedSpec, strrchr_hints])
-    (fun rb => ?_) (fun rb rb' => ?_) hCore
-  · simp only [strrchrPaddedSpec, V4CallSpec.toAbiSpec, callSpec, readCallConvArgs, strrchr_cc,
-      Arm64Loc.readMachineRegs, List.map]
+  refine abiCallOk_of_funcIR_buf_noTpidr_gpr (plan := Mem2RegPlan.empty) (nArgs := 2) (nRets := 1)
+    (checkMem2Reg_empty _) rfl (Nat.le_refl _) hLower
+    (fun xs => match xs with
+      | [x0, _] =>
+        ⌜x0 = ptr ∧ 0#8 ∉ s ∧ s.length + 1 < 2 ^ 64 ∧
+          ptr.toNat + s.length + 1 + tail.length ≤ 2 ^ 64⌝ ∗ ptsTo ptr dq bs
+      | _ => ⌜False⌝)
+    (fun xs rs => match xs, rs with
+      | [_, x1], [r0] => ⌜r0 = strrchrPtr ptr (x1.truncate 8) s⌝ ∗ ptsTo ptr dq bs
+      | _, _ => ⌜False⌝)
+    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) ?_
+  intro xs ab hLen
+  match xs, hLen with
+  | [x0, x1], _ =>
     refine pure_sepConj_elim_left fun ⟨hx0, hNoNul, hLenLt, hBound⟩ => ?_
-    refine pure_sepConj_intro_left ⟨rb.x1, ?_, hNoNul, hLenLt, hBound⟩ (Entails.refl _)
-    simp [MachineRegs.readGpr, hx0]
-  · simp only [strrchrPaddedSpec, V4CallSpec.toAbiSpec, callSpec, readCallConvArgs,
-      readCallConvRets, strrchr_cc, Arm64Loc.readMachineRegs, List.map]
-    refine pure_sepConj_elim_left fun ⟨ch, hArgs, hRets⟩ => ?_
-    have hch : ch = rb.x1 := by
-      have := congrArg (fun l => l[1]?) hArgs
-      simpa [MachineRegs.readGpr] using this.symm
-    have hret : rb'.x0 = strrchrPtr ptr (ch.truncate 8) s := by
-      have := congrArg (fun l => l[0]?) hRets
-      simpa [MachineRegs.readGpr] using this
-    subst hch
-    exact pure_sepConj_intro_left hret (Entails.refl _)
+    subst x0
+    let m : BufMem := [.init ptr dq bs]
+    refine bufWitness_intro (m₀ := m) (m₁ := m) (F := emp)
+      (rets := [.int .w64 (strrchrPtr ptr (x1.truncate 8) s)])
+      (strrchr_bufReaches envCtx.symAddr ab ptr x1 dq s tail hNoNul hLenLt hBound)
+      (by simp only [m, interpBufMem_arm64_init, interpBufMem_arm64_nil]; sep_perm)
+      (by simp only [m, interpBufMem_arm64_init, interpBufMem_arm64_nil]
+          exact Entails.trans (by sep_perm) (pure_sepConj_intro_left rfl (Entails.refl _)))
 
 public section
 
@@ -721,489 +575,11 @@ theorem strrchr_sym_ok {onExit : ProcessOutcome → Prop}
 
 end
 
-/-! ## `strstr` V4 Shallow proof -/
+/-! ## `strstr` ProofLib V5 Tier 0 `MidProg` proof -/
 
-private theorem bv8_and1_zext32_ne_zero (b : BitVec 8) :
-    ((b.zeroExtend 32 &&& 1#32) != 0#32) = ((b &&& 1#8) == 1#8) := by
-  have hMod : b.toNat % 2 = 0 ∨ b.toNat % 2 = 1 := by omega
-  have hAnd1 : (b &&& 1#8).toNat = b.toNat % 2 := by
-    simp [BitVec.toNat_and]
-  have hAnd32 : (b.zeroExtend 32 &&& 1#32).toNat = b.toNat % 2 := by
-    have hlt : b.toNat < 2 ^ 32 := Nat.lt_trans b.isLt (by decide)
-    simp [BitVec.toNat_and, BitVec.toNat_setWidth, Nat.mod_eq_of_lt hlt]
-  rcases hMod with h0 | h1
-  · have hb8 : (b &&& 1#8) = 0#8 := BitVec.eq_of_toNat_eq (by rw [hAnd1, h0]; rfl)
-    have hb32 : (b.zeroExtend 32 &&& 1#32) = 0#32 := BitVec.eq_of_toNat_eq (by rw [hAnd32, h0]; rfl)
-    rw [hb8, hb32]; decide
-  · have hb8 : (b &&& 1#8) = 1#8 := BitVec.eq_of_toNat_eq (by rw [hAnd1, h1]; rfl)
-    have hb32 : (b.zeroExtend 32 &&& 1#32) = 1#32 := BitVec.eq_of_toNat_eq (by rw [hAnd32, h1]; rfl)
-    rw [hb8, hb32]; decide
-
-private theorem resolves_origin_w8 {st : MemState} {oid : OriginId} {o : Origin}
-    {baseOff idx : Nat}
-    (hOrig : st.origins[oid]? = some (some o))
-    (hNw : o.ext.NoWrap) (hBnd : baseOff + idx < o.ext.len) :
-    Resolves st.origins ((o.ext.base + BitVec.ofNat 64 baseOff) + BitVec.ofNat 64 idx) 1
-      ⟨oid, baseOff + idx, 1⟩ := by
-  refine ⟨rfl, o, hOrig, hNw, by dsimp; omega, ?_⟩
-  dsimp only
-  rw [BitVec.ofNat_add]
-  bv_omega
-
-private theorem readSlice_origin_w8 {st : MemState} {oid : OriginId} {off : Nat} {b : BitVec 8}
-    (hGet : (st.readOrigin oid)[off]? = some b) :
-    st.readSlice ⟨oid, off, 1⟩ = [b] := by
-  simp only [MemState.readOrigin] at hGet
-  simp only [MemState.readSlice]
-  have hlt : off < (st.bytes oid).length := by
-    cases h : (st.bytes oid)[off]? with
-    | none => rw [h] at hGet; cases hGet
-    | some _ => exact (List.getElem?_eq_some_iff.mp h).1
-  have hval : (st.bytes oid)[off]'hlt = b := (List.getElem?_eq_some_iff.mp hGet).2
-  have hdrop : (st.bytes oid).drop off =
-      (st.bytes oid)[off]'hlt :: (st.bytes oid).drop (off + 1) :=
-    List.drop_eq_getElem_cons hlt
-  rw [hdrop, hval]
-  rfl
-
-private theorem readSlice_sret_found (idxVal : BitVec 64) (foundByte : BitVec 8)
-    (pad7 : List (BitVec 8)) :
-    AtomSep.Pure.readSlice (AsmCore.leBytes64 idxVal ++ foundByte :: pad7) 8 1 = [foundByte] := by
-  simp [AtomSep.Pure.readSlice, AsmCore.leBytes64]
-
-private theorem readSlice_sret_idx (idxVal : BitVec 64) (foundByte : BitVec 8)
-    (pad7 : List (BitVec 8)) :
-    AtomSep.Pure.readSlice (AsmCore.leBytes64 idxVal ++ foundByte :: pad7) 0 8 =
-      AsmCore.leBytes64 idxVal := by
-  simp [AtomSep.Pure.readSlice, AsmCore.leBytes64]
-
-private theorem interpWorld_uninitBuf_eq (st : MemState) (addr : BitVec 64) (len : Nat) :
-    interpWorld (L := AtomSep.IPM.instIpmLogicAtomSep) uninitBufState
-      { mem := st, user := ⟨addr, len⟩ } = (interp st ∗ ptsToUninit addr len) := by
-  simp only [interpWorld, uninitBufState, ipm_atomsep_sepConj]
-
-private abbrev strstrCalleeCc : CallConv Arm64Loc := (strstr_ccEntries[1]'(by decide)).2
-
-private theorem strstr_cc1_sig (findStack : Nat) :
-    ∀ calleeCc, strstr_ccTable.lookup 1 = some calleeCc →
-      callConvToCallSig? calleeCc findStack .sysv = some (CallSig.c 5 0 findStack .sysv) := by
-  intro calleeCc hLookup
-  have hEq : calleeCc = strstrCalleeCc := by
-    simp only [strstr_ccTable, strstr_ccEntries] at hLookup
-    exact Option.some.inj hLookup.symm
-  subst hEq
-  rfl
-
-private theorem readCallConvArgs_strstrCalleeCc (rb : MachineRegs) :
-    readCallConvArgs strstrCalleeCc rb =
-      [.int .w64 rb.x0, .int .w64 rb.x1, .int .w64 rb.x2, .int .w64 rb.x3, .int .w64 rb.x4] := rfl
-
-private theorem readCallConvRets_strstrCalleeCc (rb : MachineRegs) :
-    readCallConvRets strstrCalleeCc rb = [] := rfl
-
-private theorem readCallConvArgs_strstr_cc (rb : MachineRegs) :
-    readCallConvArgs strstr_cc rb = [.int .w64 rb.x0, .int .w64 rb.x1] := rfl
-
-private theorem readCallConvRets_strstr_cc (rb : MachineRegs) :
-    readCallConvRets strstr_cc rb = [.int .w64 rb.x0] := rfl
+private theorem strstr_cc_eq : strstr_cc = aapcs64CallConv 2 1 0 0 false := by decide
 
 private theorem strstr_l2_allocas : strstr_l2.allocas = [{ size := 16, align := 16 }] := rfl
-
-private def mkStrstrFindV4Spec (st0 : MemState) (hayPtr needlePtr : BitVec 64)
-    (hay needle : List (BitVec 8)) : V4CallSpec SepProp where
-  cc := 1
-  pre := fun args =>
-    ⌜∃ sretPtr : BitVec 64,
-      args = [.int .w64 sretPtr, .int .w64 hayPtr, .int .w64 (BitVec.ofNat 64 hay.length),
-              .int .w64 needlePtr, .int .w64 (BitVec.ofNat 64 needle.length)] ∧
-      sretPtr.toNat + 16 ≤ 2 ^ 64⌝ ∗
-    (match args with
-     | .int .w64 sretPtr :: _ => ptsToUninit sretPtr 16
-     | _ => ⌜False⌝) ∗
-    interp st0
-  post := fun args rets =>
-    ⌜rets = []⌝ ∗
-    (match args with
-     | .int .w64 sretPtr :: _ =>
-       ∃ₛ (idxVal : BitVec 64) (foundByte : BitVec 8) (pad7 : List (BitVec 8)),
-         ⌜pad7.length = 7 ∧
-           match findSubsliceIdx? needle hay with
-           | some idx => idxVal = BitVec.ofNat 64 idx ∧ (foundByte &&& 1#8) = 1#8
-           | none => (foundByte &&& 1#8) = 0#8⌝ ∗
-         ptsTo sretPtr .full (AsmCore.leBytes64 idxVal ++ foundByte :: pad7)
-     | _ => ⌜False⌝) ∗
-    interp st0
-
-private theorem strstr_core_ok
-    (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
-    (ctx : SepProp) [SepPersistent ctx]
-    (hCode : ctx ⊢ CodeAtomLoaded strstrCanonAtom pl)
-    (hVen : ctx ⊢ AtomVeneersLoaded strstrCanonAtom pl)
-    (findStack : Nat) (hayPtr needlePtr : BitVec 64) (hay needle : List (BitVec 8))
-    (st0 : MemState) (hws0 : st0.WellSized)
-    (oidHay oidNeedle : OriginId) (oHay oNeedle : Origin)
-    (hayOff needleOff : Nat)
-    (hHayOrig : st0.origins[oidHay]? = some (some oHay))
-    (hNeedleOrig : st0.origins[oidNeedle]? = some (some oNeedle))
-    (hHayNw : oHay.ext.NoWrap) (hNeedleNw : oNeedle.ext.NoWrap)
-    (hHayPtr : hayPtr = oHay.ext.base + BitVec.ofNat 64 hayOff)
-    (hNeedlePtr : needlePtr = oNeedle.ext.base + BitVec.ofNat 64 needleOff)
-    (hHayBnd : hayOff + hay.length + 1 ≤ oHay.ext.len)
-    (hNeedleBnd : needleOff + needle.length + 1 ≤ oNeedle.ext.len)
-    (hHayBytes : ∀ i (hi : i < hay.length),
-      (st0.readOrigin oidHay)[hayOff + i]? = some (hay[i]'hi))
-    (hHayNul : (st0.readOrigin oidHay)[hayOff + hay.length]? = some 0#8)
-    (hNeedleBytes : ∀ j (hj : j < needle.length),
-      (st0.readOrigin oidNeedle)[needleOff + j]? = some (needle[j]'hj))
-    (hNeedleNul : (st0.readOrigin oidNeedle)[needleOff + needle.length]? = some 0#8)
-    (hNoNulHay : 0#8 ∉ hay) (hNoNulNeedle : 0#8 ∉ needle)
-    (hHayLt : hay.length + 1 < 2 ^ 64) (hNeedleLt : needle.length + 1 < 2 ^ 64)
-    (hFindFnSpec : ctx ⊢ FnSpecAt onExit (pl.atomAddr memFindCanonId)
-      (V4CallSpec.toCallSpec (CallSig.c 5 0 findStack .sysv)
-        (mkStrstrFindV4Spec st0 hayPtr needlePtr hay needle))) :
-    AbiCallOk onExit (pl.atomAddr strstrCanonAtom.id) ctx
-      (V4CallSpec.toAbiSpec strstr_cc (48 + findStack)
-        { cc := 0
-          pre := fun args =>
-            ⌜args = [.int .w64 hayPtr, .int .w64 needlePtr]⌝ ∗ interp st0
-          post := fun _ rets =>
-            ⌜rets = [.int .w64 (strstrPtr hayPtr needle hay)]⌝ ∗ interp st0 }) := by
-  let findV4Spec := mkStrstrFindV4Spec st0 hayPtr needlePtr hay needle
-  let envCtx : Arm64EnvCtx :=
-    { symAddr := fun _ => 0#64
-      callsInd := fun _ _ _ => False
-      calls := fun sym ccId s => sym = 0 ∧ ccId = 1 ∧ s = findV4Spec }
-  have hCalls : ∀ (desc : Arm64AtomCalleeDesc) (calleeCc : CallConv Arm64Loc) (sig : CallSig)
-      (spec : V4CallSpec SepProp),
-      desc ∈ strstr_hints.callees →
-      strstr_ccTable.lookup desc.ccId = some calleeCc →
-      callConvToCallSig? calleeCc findStack desc.flavor = some sig →
-      envCtx.calls desc.sym desc.ccId spec →
-      pl.isUndefWeakTarget desc.target = false ∧
-      ctx ⊢ FnSpecAt onExit (pl.resolveTarget desc.target desc.addend)
-        (V4CallSpec.toCallSpec sig spec) := by
-    intro desc calleeCc sig spec hMem hLookup hSig hCall
-    have hDesc : desc =
-        Arm64AtomCalleeDesc.mk 0 (.atom memFindCanonId 0) 0 1 0 .sysv [] := by
-      simpa [strstr_hints] using hMem
-    subst hDesc
-    rcases hCall with ⟨_, _, rfl⟩
-    have hSigEq : sig = CallSig.c 5 0 findStack .sysv := by
-      have h1 := strstr_cc1_sig findStack calleeCc hLookup
-      rw [h1] at hSig
-      exact Option.some.inj hSig.symm
-    subst hSigEq
-    refine ⟨rfl, ?_⟩
-    simpa [LinkPlacement.resolveTarget] using hFindFnSpec
-  have hLower := strstr_lowerSoundWith onExit pl ctx envCtx findStack (fun _ => findStack)
-    hCode hVen (fun _ _ => Nat.le_refl _) hCalls
-  let callSpec : V4CallSpec SepProp :=
-    { cc := 0
-      pre := fun args =>
-        ⌜args = [.int .w64 hayPtr, .int .w64 needlePtr]⌝ ∗ interp st0
-      post := fun _ rets =>
-        ⌜rets = [.int .w64 (strstrPtr hayPtr needle hay)]⌝ ∗ interp st0 }
-  let rvWhole : RegionView := { entry := 0, bodyBlocks := [0, 1, 2, 3, 4], exits := [] }
-  let pre0 : (AllocaId → BitVec 64) → List Val → List Val → WorldState UninitBuf → Prop :=
-    fun ab args0 args w =>
-      args0 = [.int .w64 hayPtr, .int .w64 needlePtr] ∧ args = args0 ∧
-      (ab 0).toNat + 16 ≤ 2 ^ 64 ∧
-      w = { mem := st0, user := ⟨ab 0, 16⟩ }
-  refine abiCallOk_of_regionLiftTerm_noTpidrWith_args
-    (stSpec := uninitBufState) (rv := rvWhole) (pre := pre0) (exitPost := fun _ _ _ _ _ => False)
-    rfl rfl hLower ?_ ?_
-  · intro args ab _
-    rw [strstr_l2_allocas, allocaRes_singleton, sepConj_emp]
-    dsimp only [callSpec]
-    refine Entails.trans (Q := (⌜args = [.int .w64 hayPtr, .int .w64 needlePtr]⌝ ∗
-        ⌜(ab 0).toNat + 16 ≤ 2 ^ 64⌝) ∗ (interp st0 ∗ ptsToUninit (ab 0) 16))
-      (by sep_perm) ?_
-    rw [pure_sepConj_pure]
-    refine pure_sepConj_elim_left fun ⟨hArgs, hAbNw⟩ => ?_
-    refine Entails.trans (Q := ⌜pre0 ab args args { mem := st0, user := ⟨ab 0, 16⟩ }⌝ ∗
-        interpWorld uninitBufState { mem := st0, user := ⟨ab 0, 16⟩ }) ?_
-      (sepExists_intro
-        (Φ := fun w => ⌜pre0 ab args args w⌝ ∗ interpWorld uninitBufState w)
-        { mem := st0, user := ⟨ab 0, 16⟩ })
-    rw [interpWorld_uninitBuf_eq]
-    exact pure_sepConj_intro_left ⟨hArgs, rfl, hAbNw, rfl⟩ (Entails.refl _)
-  · intro args0 ab _
-    let retPost : List Val → SepProp := fun rets =>
-      |==> (allocaRes strstr_l2.allocas ab ∗ callSpec.post args0 rets)
-    -- Block 4: call `mem.find`, read sret `{idx, found}`, return pointer or 0
-    let pre4 : List Val → WorldState UninitBuf → Prop :=
-      fun args w =>
-        (ab 0).toNat + 16 ≤ 2 ^ 64 ∧
-        args = [.int .w64 needlePtr, .int .w64 hayPtr,
-          .int .w64 (BitVec.ofNat 64 hay.length),
-          .int .w64 (BitVec.ofNat 64 (needle.length + 1))] ∧
-        w = { mem := st0, user := ⟨ab 0, 16⟩ }
-    let rv4 : RegionView := { entry := 4, bodyBlocks := [4], exits := [] }
-    have hBlk4 : RegionLiftTerm arm64V4Arch .erased envCtx {} strstr_l2 ab
-        retPost retPost (fun out _ => onExit out) uninitBufState rv4 pre4
-        (fun _ _ _ => False) := by
-      refine regionLiftTerm_single_erased (by v4_reduce_l2_block) fun bArgs w F hPre _ => ?_
-      rcases hPre with ⟨hAbNw, rfl, rfl⟩
-      wp_erased_steps
-      rw [interpWorld_uninitBuf_eq]
-      -- Step `Op.call 0 1 [2, 0, 6, 8, 3]`
-      have hCallEnv : envCtx.calls 0 1 findV4Spec := ⟨rfl, rfl, rfl⟩
-      have hNeedleLenSub : BitVec.ofNat 64 (needle.length + 1) - 1#64 =
-          BitVec.ofNat 64 needle.length := bv_ofNat_succ_sub1 needle.length
-      refine Entails.trans (Q := findV4Spec.pre
-          [.int .w64 (ab 0), .int .w64 hayPtr, .int .w64 (BitVec.ofNat 64 hay.length),
-           .int .w64 needlePtr, .int .w64 (BitVec.ofNat 64 needle.length)] ∗ F) ?_ ?_
-      · dsimp only [findV4Spec, mkStrstrFindV4Spec]
-        refine Entails.trans (Q := (ptsToUninit (ab 0) 16 ∗ interp st0) ∗ F) (by sep_perm) ?_
-        exact sepConj_mono (pure_sepConj_intro_left ⟨ab 0, rfl, hAbNw⟩ (Entails.refl _))
-          (Entails.refl F)
-      · have hArgsEq : envGetList
-            [Val.int W.w64 (0#64 ||| hayPtr), Val.int W.w64 0#64, Val.int W.w64 (ab 0),
-             Val.int W.w64 (BitVec.ofNat 64 (needle.length + 1) - 1#64), Val.int W.w64 1#64,
-             Val.int W.w64 (BitVec.ofNat 64 (needle.length + 1)),
-             Val.int W.w64 (BitVec.ofNat 64 hay.length),
-             Val.int W.w64 hayPtr, Val.int W.w64 needlePtr] [2, 0, 6, 8, 3] =
-            [.int .w64 (ab 0), .int .w64 hayPtr, .int .w64 (BitVec.ofNat 64 hay.length),
-             .int .w64 needlePtr, .int .w64 (BitVec.ofNat 64 needle.length)] := by
-          simp [envGetList, envGet, hNeedleLenSub]
-        rw [← hArgsEq]
-        refine ErasedSteps.wpOps_cons_call_erased envCtx {} ab (fun out _ => onExit out)
-          0 1 [2, 0, 6, 8, 3] _ _ _ findV4Spec F hCallEnv fun retVals => ?_
-        rw [hArgsEq]
-        simp only [findV4Spec, mkStrstrFindV4Spec]
-        refine Entails.trans (Q := ⌜retVals = []⌝ ∗
-          ((∃ₛ (idxVal : BitVec 64) (foundByte : BitVec 8) (pad7 : List (BitVec 8)),
-              ⌜pad7.length = 7 ∧
-                match findSubsliceIdx? needle hay with
-                | some idx => idxVal = BitVec.ofNat 64 idx ∧ (foundByte &&& 1#8) = 1#8
-                | none => (foundByte &&& 1#8) = 0#8⌝ ∗
-              ptsTo (ab 0) .full (AsmCore.leBytes64 idxVal ++ foundByte :: pad7)) ∗
-            (interp st0 ∗ F))) (by sep_perm) ?_
-        refine pure_sepConj_elim_left fun hRetsNil => ?_
-        subst hRetsNil
-        simp only [List.reverse_nil, List.nil_append]
-        rw [sepExists_sepConj_left]
-        refine sepExists_elim fun idxVal => ?_
-        rw [sepExists_sepConj_left]
-        refine sepExists_elim fun foundByte => ?_
-        rw [sepExists_sepConj_left]
-        refine sepExists_elim fun pad7 => ?_
-        refine Entails.trans (Q := ⌜pad7.length = 7 ∧
-            match findSubsliceIdx? needle hay with
-            | some idx => idxVal = BitVec.ofNat 64 idx ∧ (foundByte &&& 1#8) = 1#8
-            | none => (foundByte &&& 1#8) = 0#8⌝ ∗
-          (ptsTo (ab 0) .full (AsmCore.leBytes64 idxVal ++ foundByte :: pad7) ∗
-            (interp st0 ∗ F))) (by sep_perm) ?_
-        refine pure_sepConj_elim_left fun ⟨hPad7, hFindPost⟩ => ?_
-        have hSretLen : (AsmCore.leBytes64 idxVal ++ foundByte :: pad7).length = 16 := by
-          simp [AsmCore.leBytes64, hPad7]
-        -- Step `allocaAddr 0 8` + `load w8` (reads `foundByte`)
-        wp_erased_pure
-        refine ErasedSteps.wpOps_cons_load_ro_erased envCtx {} ab (fun out _ => onExit out)
-          .w8 0 _ _ _ (interp st0 ∗ F) (ab 0) .full
-          (AsmCore.leBytes64 idxVal ++ foundByte :: pad7) 8 [foundByte]
-          (by simp [envGet, Val.as64]) (by rw [hSretLen]; decide)
-          (readSlice_sret_found idxVal foundByte pad7) ?_
-        rw [val_decodeLE_w8]
-        -- Step `allocaAddr 0 0` + `load w64` (reads `idxVal`)
-        wp_erased_pure
-        refine ErasedSteps.wpOps_cons_load_ro_erased envCtx {} ab (fun out _ => onExit out)
-          .w64 0 _ _ _ (interp st0 ∗ F) (ab 0) .full
-          (AsmCore.leBytes64 idxVal ++ foundByte :: pad7) 0 (AsmCore.leBytes64 idxVal)
-          (by simp [envGet, Val.as64]) (by rw [hSretLen]; decide)
-          (readSlice_sret_idx idxVal foundByte pad7) ?_
-        rw [val_decodeLE_w64]
-        -- Step remaining pure ops + `Term.ret [0]`
-        wp_erased_steps
-        -- Show return value equals `strstrPtr hayPtr needle hay`
-        have hRetEq : (if ((foundByte.zeroExtend 32 &&& 1#32) != 0#32) = true
-            then hayPtr + idxVal else 0#64) = strstrPtr hayPtr needle hay := by
-          rw [bv8_and1_zext32_ne_zero]
-          cases hRes : findSubsliceIdx? needle hay with
-          | none =>
-            rw [hRes] at hFindPost
-            simp [strstrPtr, hRes, hFindPost]
-          | some idx =>
-            rw [hRes] at hFindPost
-            rcases hFindPost with ⟨rfl, hFound1⟩
-            simp [strstrPtr, hRes, hFound1]
-        -- Reclaim 16-byte alloca into `|==> (allocaRes strstr_l2.allocas ab ∗ callSpec.post args0 _)`
-        refine Entails.trans (Q := ptsTo (ab 0) .full (AsmCore.leBytes64 idxVal ++ foundByte :: pad7) ∗
-            interp st0)
-          (Entails.trans (by sep_perm) (sepConj_elim_left _ F)) ?_
-        have hReclaim : ptsTo (ab 0) .full (AsmCore.leBytes64 idxVal ++ foundByte :: pad7) ⊢
-            |==> ptsToUninit (ab 0) 16 :=
-          AtomSep.IPM.ptsTo_reclaim_len (L := AtomSep.IPM.instIpmLogicAtomSep) 16 hSretLen
-        refine Entails.trans (sepConj_mono hReclaim (Entails.refl _)) ?_
-        refine Entails.trans (by rw [sepConj_comm]; exact bupd_frame_l _ _) ?_
-        refine bupd_mono ?_
-        dsimp only [retPost, callSpec]
-        rw [strstr_l2_allocas, allocaRes_singleton, sepConj_emp]
-        refine Entails.trans (Q := (⌜(ab 0).toNat + 16 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 16) ∗
-            (⌜_⌝ ∗ interp st0)) ?_ (Entails.refl _)
-        refine Entails.trans (Q := ptsToUninit (ab 0) 16 ∗ interp st0) (by sep_perm) ?_
-        refine sepConj_mono (pure_sepConj_intro_left hAbNw (Entails.refl _)) ?_
-        refine pure_sepConj_intro_left ?_ (Entails.refl _)
-        cases hCond : ((foundByte.zeroExtend 32 &&& 1#32) != 0#32) <;>
-          simp [hCond] at hRetEq ⊢ <;> exact hRetEq
-    -- Loop 2 (Block 3): scan `needle` for NUL
-    let rvLoop2 : RegionView := { entry := 3, bodyBlocks := [3], exits := [4] }
-    let inv2 : List Val → WorldState UninitBuf → Prop :=
-      fun args w =>
-        ∃ j : Nat,
-          (ab 0).toNat + 16 ≤ 2 ^ 64 ∧ j ≤ needle.length ∧
-          args = [.int .w64 needlePtr, .int .w64 hayPtr,
-            .int .w64 (BitVec.ofNat 64 hay.length), .int .w64 (BitVec.ofNat 64 j)] ∧
-          w = { mem := st0, user := ⟨ab 0, 16⟩ }
-    let meas2 : List Val → WorldState UninitBuf → Nat := fun args _ =>
-      match args with
-      | [_, _, _, .int .w64 jBv] => needle.length - jBv.toNat
-      | _ => 0
-    have hLoop2 : RegionLiftTerm arm64V4Arch .erased envCtx {} strstr_l2 ab
-        retPost retPost (fun out _ => onExit out) uninitBufState rvLoop2 inv2
-        (fun b a w => b = 4 ∧ pre4 a w) := by
-      refine regionLiftTerm_loop inv2 meas2 (fun b a w => b = 4 ∧ pre4 a w) fun m => ?_
-      refine regionLiftTerm_single_erased
-        (rv := { entry := 3, bodyBlocks := [3], exits := [3, 4] })
-        (by v4_reduce_l2_block) fun bArgs w F ⟨hInv, hMeas⟩ hExit => ?_
-      rcases hInv with ⟨j, hAbNw, hjLe, rfl, rfl⟩
-      have hjLt64 : j < 2 ^ 64 := by omega
-      have hMeasEq : needle.length - j = m := by
-        simpa [meas2, Nat.mod_eq_of_lt hjLt64] using hMeas
-      wp_erased_steps
-      have hRes : Resolves st0.origins (needlePtr + BitVec.ofNat 64 j) 1
-          ⟨oidNeedle, needleOff + j, 1⟩ := by
-        rw [hNeedlePtr]
-        exact resolves_origin_w8 hNeedleOrig hNeedleNw (by omega)
-      refine wpOps_load_world_erased (s := ⟨oidNeedle, needleOff + j, 1⟩) (o := oNeedle)
-        hNeedleOrig (by simpa [evalCorePureOp, evalBinOp, Val.as64, Val.asInt] using hRes) hws0 ?_
-      have hAdd1 : BitVec.ofNat 64 j + 1#64 = BitVec.ofNat 64 (j + 1) := by
-        rw [BitVec.ofNat_add]
-      by_cases hjEq : j = needle.length
-      · subst hjEq
-        rw [readSlice_origin_w8 hNeedleNul, val_decodeLE_w8]
-        wp_erased_steps
-        simp only [show ((0#8 : BitVec 8).zeroExtend 32 != 0#32) = false from by decide,
-          Bool.false_eq_true, ↓reduceIte]
-        apply hExit 4 _ { mem := st0, user := ⟨ab 0, 16⟩ } (by simp)
-        exact Or.inr ⟨by simp [rvLoop2], rfl, hAbNw, by simp [hAdd1], rfl⟩
-      · have hjLt : j < needle.length := by omega
-        rw [readSlice_origin_w8 (hNeedleBytes j hjLt), val_decodeLE_w8]
-        wp_erased_steps
-        have hNe0 : needle[j]'hjLt ≠ 0#8 := fun h0 =>
-          hNoNulNeedle (h0 ▸ List.getElem_mem hjLt)
-        have hCmpTrue : ((needle[j]'hjLt).zeroExtend 32 != 0#32) = true := by
-          rw [bv8_zext32_ne_zero_iff]; simp [hNe0]
-        simp only [hCmpTrue, ↓reduceIte]
-        apply hExit 3 _ { mem := st0, user := ⟨ab 0, 16⟩ } (by simp)
-        refine Or.inl ⟨rfl, ⟨j + 1, hAbNw, by omega, by simp [hAdd1], rfl⟩, ?_⟩
-        have hj1Lt64 : j + 1 < 2 ^ 64 := by omega
-        simp [meas2, hAdd1, Nat.mod_eq_of_lt hj1Lt64]
-        omega
-    -- Block 2 -> Loop 2 -> Block 4
-    let pre2 : List Val → WorldState UninitBuf → Prop :=
-      fun args w =>
-        (ab 0).toNat + 16 ≤ 2 ^ 64 ∧
-        args = [.int .w64 needlePtr, .int .w64 (BitVec.ofNat 64 (hay.length + 1)),
-          .int .w64 hayPtr] ∧
-        w = { mem := st0, user := ⟨ab 0, 16⟩ }
-    let rv2 : RegionView := { entry := 2, bodyBlocks := [2], exits := [3] }
-    have hBlk2 : RegionLiftTerm arm64V4Arch .erased envCtx {} strstr_l2 ab
-        retPost retPost (fun out _ => onExit out) uninitBufState rv2 pre2
-        (fun b a w => b = 3 ∧ inv2 a w) := by
-      refine regionLiftTerm_single_erased (by v4_reduce_l2_block) fun bArgs w F hPre hExit => ?_
-      rcases hPre with ⟨hAbNw, rfl, rfl⟩
-      wp_erased_steps
-      apply hExit 3 _ { mem := st0, user := ⟨ab 0, 16⟩ } (by simp [rv2])
-      exact ⟨rfl, 0, hAbNw, Nat.zero_le _, by simp [bv_ofNat_succ_sub1], rfl⟩
-    have hFrom2 : RegionLiftTerm arm64V4Arch .erased envCtx {} strstr_l2 ab
-        retPost retPost (fun out _ => onExit out) uninitBufState
-        { entry := 2, bodyBlocks := [2, 3, 4], exits := [] } pre2 (fun _ _ _ => False) := by
-      refine regionLiftTerm_seq (rv₁ := rv2)
-        (rvOut := { entry := 2, bodyBlocks := [2, 3, 4], exits := [] }) rfl hBlk2 fun b hb => ?_
-      have hb3 : b = 3 := by simpa [rv2] using hb
-      subst hb3
-      refine regionLiftTerm_seq (rv₁ := rvLoop2)
-        (rvOut := { entry := 3, bodyBlocks := [3, 4], exits := [] })
-        rfl (regionLiftTerm_weaken hLoop2 (fun _ _ ⟨_, h⟩ => h) (fun _ _ _ _ h => h))
-        fun b' hb' => ?_
-      have hb4 : b' = 4 := by simpa [rvLoop2] using hb'
-      subst hb4
-      exact regionLiftTerm_weaken hBlk4 (fun _ _ ⟨_, h⟩ => h) (fun _ _ _ _ h => h)
-    -- Loop 1 (Block 1): scan `hay` for NUL
-    let rvLoop1 : RegionView := { entry := 1, bodyBlocks := [1], exits := [2] }
-    let inv1 : List Val → WorldState UninitBuf → Prop :=
-      fun args w =>
-        ∃ i : Nat,
-          (ab 0).toNat + 16 ≤ 2 ^ 64 ∧ i ≤ hay.length ∧
-          args = [.int .w64 needlePtr, .int .w64 (BitVec.ofNat 64 i), .int .w64 hayPtr] ∧
-          w = { mem := st0, user := ⟨ab 0, 16⟩ }
-    let meas1 : List Val → WorldState UninitBuf → Nat := fun args _ =>
-      match args with
-      | [_, .int .w64 iBv, _] => hay.length - iBv.toNat
-      | _ => 0
-    have hLoop1 : RegionLiftTerm arm64V4Arch .erased envCtx {} strstr_l2 ab
-        retPost retPost (fun out _ => onExit out) uninitBufState rvLoop1 inv1
-        (fun b a w => b = 2 ∧ pre2 a w) := by
-      refine regionLiftTerm_loop inv1 meas1 (fun b a w => b = 2 ∧ pre2 a w) fun m => ?_
-      refine regionLiftTerm_single_erased
-        (rv := { entry := 1, bodyBlocks := [1], exits := [1, 2] })
-        (by v4_reduce_l2_block) fun bArgs w F ⟨hInv, hMeas⟩ hExit => ?_
-      rcases hInv with ⟨i, hAbNw, hiLe, rfl, rfl⟩
-      have hiLt64 : i < 2 ^ 64 := by omega
-      have hMeasEq : hay.length - i = m := by
-        simpa [meas1, Nat.mod_eq_of_lt hiLt64] using hMeas
-      wp_erased_steps
-      have hRes : Resolves st0.origins (hayPtr + BitVec.ofNat 64 i) 1
-          ⟨oidHay, hayOff + i, 1⟩ := by
-        rw [hHayPtr]
-        exact resolves_origin_w8 hHayOrig hHayNw (by omega)
-      refine wpOps_load_world_erased (s := ⟨oidHay, hayOff + i, 1⟩) (o := oHay)
-        hHayOrig (by simpa [evalCorePureOp, evalBinOp, Val.as64, Val.asInt] using hRes) hws0 ?_
-      have hAdd1 : BitVec.ofNat 64 i + 1#64 = BitVec.ofNat 64 (i + 1) := by
-        rw [BitVec.ofNat_add]
-      by_cases hiEq : i = hay.length
-      · subst hiEq
-        rw [readSlice_origin_w8 hHayNul, val_decodeLE_w8]
-        wp_erased_steps
-        simp only [show ((0#8 : BitVec 8).zeroExtend 32 != 0#32) = false from by decide,
-          Bool.false_eq_true, ↓reduceIte]
-        apply hExit 2 _ { mem := st0, user := ⟨ab 0, 16⟩ } (by simp)
-        exact Or.inr ⟨by simp [rvLoop1], rfl, hAbNw, by simp [hAdd1], rfl⟩
-      · have hiLt : i < hay.length := by omega
-        rw [readSlice_origin_w8 (hHayBytes i hiLt), val_decodeLE_w8]
-        wp_erased_steps
-        have hNe0 : hay[i]'hiLt ≠ 0#8 := fun h0 =>
-          hNoNulHay (h0 ▸ List.getElem_mem hiLt)
-        have hCmpTrue : ((hay[i]'hiLt).zeroExtend 32 != 0#32) = true := by
-          rw [bv8_zext32_ne_zero_iff]; simp [hNe0]
-        simp only [hCmpTrue, ↓reduceIte]
-        apply hExit 1 _ { mem := st0, user := ⟨ab 0, 16⟩ } (by simp)
-        refine Or.inl ⟨rfl, ⟨i + 1, hAbNw, by omega, by simp [hAdd1], rfl⟩, ?_⟩
-        have hi1Lt64 : i + 1 < 2 ^ 64 := by omega
-        simp [meas1, hAdd1, Nat.mod_eq_of_lt hi1Lt64]
-        omega
-    -- Block 0 -> Loop 1 -> Block 2..4
-    let rv0 : RegionView := { entry := 0, bodyBlocks := [0], exits := [1] }
-    have hBlk0 : RegionLiftTerm arm64V4Arch .erased envCtx {} strstr_l2 ab
-        retPost retPost (fun out _ => onExit out) uninitBufState rv0 (pre0 ab args0)
-        (fun b a w => b = 1 ∧ inv1 a w) := by
-      refine regionLiftTerm_single_erased (by v4_reduce_l2_block) fun bArgs w F hPre hExit => ?_
-      rcases hPre with ⟨hArgs0, rfl, hAbNw, rfl⟩
-      subst hArgs0
-      wp_erased_steps
-      apply hExit 1 _ { mem := st0, user := ⟨ab 0, 16⟩ } (by simp [rv0])
-      exact ⟨rfl, 0, hAbNw, Nat.zero_le _, by simp, rfl⟩
-    refine regionLiftTerm_seq (rv₁ := rv0) (rvOut := rvWhole) rfl hBlk0 fun b hb => ?_
-    have hb1 : b = 1 := by simpa [rv0] using hb
-    subst hb1
-    refine regionLiftTerm_seq (rv₁ := rvLoop1)
-      (rvOut := { entry := 1, bodyBlocks := [1, 2, 3, 4], exits := [] })
-      rfl (regionLiftTerm_weaken hLoop1 (fun _ _ ⟨_, h⟩ => h) (fun _ _ _ _ h => h))
-      fun b' hb' => ?_
-    have hb2 : b' = 2 := by simpa [rvLoop1] using hb'
-    subst hb2
-    exact regionLiftTerm_weaken hFrom2 (fun _ _ ⟨_, h⟩ => h) (fun _ _ _ _ h => h)
 
 private theorem strstrIdMap_self (strstrId findId : AtomId) :
     strstrIdMap strstrId findId strstrCanonAtom.id = strstrId := by
@@ -1230,21 +606,18 @@ private theorem atomVeneersLoaded_strstr_of_none {pl : LinkPlacement} {atom : Co
 private theorem strstr_extract_elem_of_nul {buf s : List (BitVec 8)} {off : Nat}
     (_hBnd : off + s.length + 1 ≤ buf.length)
     (hExt : buf.extract off (off + s.length + 1) = s ++ [0#8]) :
-    (∀ i (hi : i < s.length), buf[off + i]? = some (s[i]'hi)) ∧
-    buf[off + s.length]? = some 0#8 := by
+    (∀ i (hi : i < s.length), buf[off + i]'(by omega) = s[i]'hi) ∧
+    buf[off + s.length]'(by omega) = 0#8 := by
   have hAt : ∀ k (hk : k < s.length + 1),
-      buf[off + k]? = some ((s ++ [0#8])[k]'(by simp; omega)) := by
+      buf[off + k]'(by omega) = (s ++ [0#8])[k]'(by simp; omega) := by
     intro k hk
-    have h1 : (buf.extract off (off + s.length + 1))[k]? = some ((s ++ [0#8])[k]'(by simp; omega)) := by
-      rw [hExt, List.getElem?_eq_getElem (by simp; omega)]
-    rw [List.extract_eq_take_drop, List.getElem?_take_of_lt (by omega),
-      List.getElem?_drop] at h1
-    exact h1
+    have h1 : (buf.extract off (off + s.length + 1))[k]'(by rw [hExt]; simp; omega) =
+        (s ++ [0#8])[k]'(by simp; omega) := by simp [hExt]
+    rw [← h1]
+    simp only [List.extract_eq_take_drop, List.getElem_take, List.getElem_drop]
   refine ⟨fun i hi => ?_, ?_⟩
-  · have := hAt i (by omega)
-    simpa [List.getElem_append_left hi] using this
-  · have := hAt s.length (by omega)
-    simpa using this
+  · simpa [List.getElem_append_left hi] using hAt i (by omega)
+  · simpa using hAt s.length (by omega)
 
 private theorem strstr_extract_prefix {buf s : List (BitVec 8)} {off : Nat}
     (hExt : buf.extract off (off + s.length + 1) = s ++ [0#8]) :
@@ -1253,11 +626,276 @@ private theorem strstr_extract_prefix {buf s : List (BitVec 8)} {off : Nat}
   simp only [List.extract_eq_take_drop] at h1 ⊢
   have hTakeL : (buf.drop off).take (off + s.length - off) =
       ((buf.drop off).take (off + s.length + 1 - off)).take s.length := by
-    rw [List.take_take]
-    congr 1
-    omega
-  rw [hTakeL, h1]
-  simp
+    rw [List.take_take]; congr 1; omega
+  rw [hTakeL, h1]; simp
+
+private theorem drop8_sret_eq (idxVal : BitVec 64) (foundByte : BitVec 8) (pad7 : List (BitVec 8))
+    {h : 8 < (AsmCore.leBytes64 idxVal ++ foundByte :: pad7).length} :
+    (AsmCore.leBytes64 idxVal ++ foundByte :: pad7)[8]'h = foundByte := by
+  simp [AsmCore.leBytes64]
+
+private theorem take8_sret_eq (idxVal : BitVec 64) (foundByte : BitVec 8) (pad7 : List (BitVec 8)) :
+    ((AsmCore.leBytes64 idxVal ++ foundByte :: pad7).drop 0).take 8 = AsmCore.leBytes64 idxVal := by
+  simp [AsmCore.leBytes64]
+
+private theorem strstr_core_ok
+    (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (ctx : SepProp) [SepPersistent ctx]
+    (hCode : ctx ⊢ CodeAtomLoaded strstrCanonAtom pl)
+    (hVen : ctx ⊢ AtomVeneersLoaded strstrCanonAtom pl)
+    (findStack : Nat) (hayPtr needlePtr : BitVec 64) (hay needle : List (BitVec 8))
+    (mem : SepProp)
+    (hayBase needleBase : BitVec 64) (hayDq needleDq : Dfrac)
+    (hayBuf needleBuf : List (BitVec 8)) (hayOff needleOff : Nat)
+    (FHay FNeedle : SepProp)
+    (hPullHay : mem = (ptsTo hayBase hayDq hayBuf ∗ FHay))
+    (hPullNeedle : mem = (ptsTo needleBase needleDq needleBuf ∗ FNeedle))
+    (hHayPtr : hayPtr = hayBase + BitVec.ofNat 64 hayOff)
+    (hNeedlePtr : needlePtr = needleBase + BitVec.ofNat 64 needleOff)
+    (hHayBnd : hayOff + hay.length + 1 ≤ hayBuf.length)
+    (hNeedleBnd : needleOff + needle.length + 1 ≤ needleBuf.length)
+    (hHayBytes : ∀ i (hi : i < hay.length), hayBuf[hayOff + i]'(by omega) = hay[i]'hi)
+    (hHayNul : hayBuf[hayOff + hay.length]'(by omega) = 0#8)
+    (hNeedleBytes : ∀ j (hj : j < needle.length), needleBuf[needleOff + j]'(by omega) = needle[j]'hj)
+    (hNeedleNul : needleBuf[needleOff + needle.length]'(by omega) = 0#8)
+    (hNoNulHay : 0#8 ∉ hay) (hNoNulNeedle : 0#8 ∉ needle)
+    (hHayLt : hay.length + 1 < 2 ^ 64) (hNeedleLt : needle.length + 1 < 2 ^ 64)
+    {findAbi : AbiSpec}
+    (hFindStack : findAbi.stackNeed = findStack)
+    (hFindPre : ∀ rb : MachineRegs,
+      (⌜rb.x1 = hayPtr ∧ rb.x2 = BitVec.ofNat 64 hay.length ∧
+        rb.x3 = needlePtr ∧ rb.x4 = BitVec.ofNat 64 needle.length ∧
+        rb.x0.toNat + 16 ≤ 2 ^ 64⌝ ∗ ptsToUninit rb.x0 16 ∗ mem) ⊢ findAbi.pre rb)
+    (hFindPost : ∀ rb rb' : MachineRegs,
+      findAbi.post rb rb' ⊢
+        (∃ₛ (idxVal : BitVec 64) (foundByte : BitVec 8) (pad7 : List (BitVec 8)),
+          ⌜pad7.length = 7 ∧
+            match findSubsliceIdx? needle hay with
+            | some idx => idxVal = BitVec.ofNat 64 idx ∧ (foundByte &&& 1#8) = 1#8
+            | none => (foundByte &&& 1#8) = 0#8⌝ ∗
+          ptsTo rb.x0 .full (AsmCore.leBytes64 idxVal ++ foundByte :: pad7)) ∗ mem)
+    (hFind : AbiCallOk onExit (pl.atomAddr memFindCanonId) ctx findAbi) :
+    AbiCallOk onExit (pl.atomAddr strstrCanonAtom.id) ctx
+      { stackNeed := 48 + findStack
+        pre := fun rb => ⌜rb.x0 = hayPtr ∧ rb.x1 = needlePtr⌝ ∗ mem
+        post := fun _ rb' => ⌜rb'.x0 = strstrPtr hayPtr needle hay⌝ ∗ mem } := by
+  let preFind : List (BitVec 64) → SepProp := fun xs =>
+    match xs with
+    | [sretPtr, x1, x2, x3, x4] =>
+        ⌜x1 = hayPtr ∧ x2 = BitVec.ofNat 64 hay.length ∧
+          x3 = needlePtr ∧ x4 = BitVec.ofNat 64 needle.length ∧
+          sretPtr.toNat + 16 ≤ 2 ^ 64⌝ ∗
+        ptsToUninit sretPtr 16 ∗ mem
+    | _ => ⌜False⌝
+  let postFind : List (BitVec 64) → List (BitVec 64) → SepProp := fun xs rs =>
+    match xs, rs with
+    | [sretPtr, _, _, _, _], [] =>
+        (∃ₛ (idxVal : BitVec 64) (foundByte : BitVec 8) (pad7 : List (BitVec 8)),
+          ⌜pad7.length = 7 ∧
+            match findSubsliceIdx? needle hay with
+            | some idx => idxVal = BitVec.ofNat 64 idx ∧ (foundByte &&& 1#8) = 1#8
+            | none => (foundByte &&& 1#8) = 0#8⌝ ∗
+          ptsTo sretPtr .full (AsmCore.leBytes64 idxVal ++ foundByte :: pad7)) ∗ mem
+    | _, _ => ⌜False⌝
+  let preFn : List (BitVec 64) → SepProp := fun xs =>
+    match xs with
+    | [x0, x1] => ⌜x0 = hayPtr ∧ x1 = needlePtr⌝ ∗ mem
+    | _ => ⌜False⌝
+  let postFn : List (BitVec 64) → List (BitVec 64) → SepProp := fun _ rs =>
+    match rs with
+    | [r0] => ⌜r0 = strstrPtr hayPtr needle hay⌝ ∗ mem
+    | _ => ⌜False⌝
+  let findCallee : Arm64ExtCallee onExit ctx strstr_ccTable .sysv :=
+    Arm64ExtCallee.ofAbiCallOk 0 1 5 0 (pl.atomAddr memFindCanonId) preFind postFind
+      (fun rb => by simpa [preFind, aapcs64GprVals] using hFindPre rb)
+      (fun rb rb' => by simpa [postFind, aapcs64GprVals] using hFindPost rb rb')
+      hFind
+  refine abiCallOk_of_midFn_ext (ccTable := strstr_ccTable) (flavor := .sysv)
+    (abPred := FrameChunksAbLayout strstr_hints.frameSize strstr_hints.chunks)
+    (hNodup := by simp [findCallee, Arm64ExtCallee.ofAbiCallOk])
+    (hSelfNotIn := by simp [findCallee, Arm64ExtCallee.ofAbiCallOk])
+    1 0 2 1 strstr_l2 [findCallee] (48 + findStack) preFn postFn
+    (fun rb => by simp [preFn, aapcs64GprVals]; exact Entails.refl _)
+    (fun rb rb' => by simp [postFn, aapcs64GprVals]; exact Entails.refl _)
+    (fun envCtx _ _ _ hEnvCalls => by
+      have hLower := strstr_lowerSoundWith onExit pl ctx envCtx findStack
+        (fun d => Arm64ExtCallee.stackOf 1 (48 + findStack) [findCallee] d.sym) hCode hVen
+        (fun d hd => by
+          dsimp only [strstr_hints] at hd
+          simp only [List.mem_cons, List.not_mem_nil, or_false] at hd; subst hd
+          change findCallee.stackNeed ≤ findStack
+          simp [findCallee, Arm64ExtCallee.ofAbiCallOk, hFindStack])
+        (Arm64ExtCallee.lowerCallsBridge (pl := pl) (calleesDesc := strstr_hints.callees)
+          hEnvCalls fun d hd => by
+          dsimp only [strstr_hints] at hd
+          simp only [List.mem_cons, List.not_mem_nil, or_false] at hd; subst hd
+          refine ⟨rfl, rfl, ?_⟩
+          simp [LinkPlacement.resolveTarget, Arm64ExtCallee.symAddrOf, findCallee,
+            Arm64ExtCallee.ofAbiCallOk])
+      have hFrame : strstr_hints.frameSize + findStack = 48 + findStack := rfl
+      rw [strstr_cc_eq, hFrame] at hLower
+      exact hLower)
+    (fun xs hLen => by
+      rcases xs with _ | ⟨x0, _ | ⟨x1, _ | _⟩⟩ <;> simp at hLen
+      refine Entails.trans (sepConj_elim_right _ _) ?_
+      dsimp only [preFn, postFn, List.map]
+      refine pure_sepConj_elim_left fun ⟨hx0, hx1⟩ => ?_
+      subst x0; subst x1
+      prog_inline
+      intro ab _
+      rw [strstr_l2_allocas, midAllocaRes_singleton]
+      change (mem ∗ ⌜(ab 0).toNat + 16 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 16 ∗ emp) ⊢ _
+      rw [sepConj_emp]
+      refine Entails.trans (by sep_perm :
+          (mem ∗ ⌜(ab 0).toNat + 16 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 16) ⊢
+          ⌜(ab 0).toNat + 16 ≤ 2 ^ 64⌝ ∗ (ptsToUninit (ab 0) 16 ∗ mem)) ?_
+      refine pure_sepConj_elim_left fun hAbNw => ?_
+      let P := Arm64ExtCallee.progOf 1 0 strstr_l2
+        (FrameChunksAbLayout strstr_hints.frameSize strstr_hints.chunks)
+      let ext : arm64V4Arch.EnvCtx :=
+        Arm64ExtCallee.envCtxOf 1 (pl.atomAddr strstrCanonAtom.id) [findCallee]
+      let retPost : List Val → SepProp := fun rets =>
+        |==> (midAllocaRes arm64V4Arch.logic strstr_l2.allocas ab ∗
+          matchGprList 1 rets (fun rs => match rs with
+            | [r0] => ⌜r0 = strstrPtr hayPtr needle hay⌝ ∗ mem
+            | _ => ⌜False⌝))
+      -- Block 4: call `mem.find`, read sret `{idx, found}`, reclaim 16B alloca, return
+      have hBlk4 :
+          (ptsToUninit (ab 0) 16 ∗ mem) ⊢
+            wpBlockTerm (progArch arm64V4Arch .erased P ext { tlsBase := 0#64 } (fun o _ => onExit o))
+              .erased ext { tlsBase := 0#64 } strstr_l2 ab retPost retPost (fun o _ => onExit o) 4
+              [.int .w64 needlePtr, .int .w64 hayPtr,
+               .int .w64 (BitVec.ofNat 64 hay.length),
+               .int .w64 (BitVec.ofNat 64 (needle.length + 1))] := by
+        prog_steps_block
+        rw [bv_ofNat_succ_sub1]
+        prog_ext_call! => _
+        rw [sepConj_emp, sepExists_sepConj_left]
+        refine sepExists_elim fun idxVal => ?_
+        rw [sepExists_sepConj_left]
+        refine sepExists_elim fun foundByte => ?_
+        rw [sepExists_sepConj_left]
+        refine sepExists_elim fun pad7 => ?_
+        rw [sepConj_assoc]
+        refine pure_sepConj_elim_left fun ⟨hPad7, hFindRes⟩ => ?_
+        have hSretLen : (AsmCore.leBytes64 idxVal ++ foundByte :: pad7).length = 16 := by
+          simp [AsmCore.leBytes64, hPad7]
+        prog_pure
+        refine wpOps_load_slice_u8_pulled_erased (A := progArch arm64V4Arch .erased _ _ _ _)
+          (base := ab 0) (dq := .full) (bs := AsmCore.leBytes64 idxVal ++ foundByte :: pad7)
+          (off := 8) (F := mem) rfl ?_ (by omega) ?_
+        · simp [envGet, Val.as64]
+        · rw [drop8_sret_eq]
+          prog_pure
+          refine wpOps_load_slice_pulled_erased (A := progArch arm64V4Arch .erased _ _ _ _)
+            (base := ab 0) (dq := .full) (bs := AsmCore.leBytes64 idxVal ++ foundByte :: pad7)
+            (off := 0) (w := .w64) (F := mem) rfl ?_ (by dsimp [MemW.bytes]; omega) ?_
+          · simp [envGet, Val.as64]
+          · simp only [MemW.bytes, take8_sret_eq, ProofLib.V4.Tactics.val_decodeLE_w64]
+            have hRetEq : (if ((foundByte.zeroExtend 32 &&& 1#32) != 0#32) = true
+                then hayPtr + idxVal else 0#64) = strstrPtr hayPtr needle hay := by
+              rw [bv8_and1_zext32_ne_zero]
+              cases hRes : findSubsliceIdx? needle hay with
+              | none => rw [hRes] at hFindRes; simp [strstrPtr, hRes, hFindRes]
+              | some idx =>
+                rw [hRes] at hFindRes
+                rcases hFindRes with ⟨rfl, hFound1⟩
+                simp [strstrPtr, hRes, hFound1]
+            prog_steps_block
+            have hReclaim : ptsTo (ab 0) .full (AsmCore.leBytes64 idxVal ++ foundByte :: pad7) ⊢
+                |==> ptsToUninit (ab 0) 16 :=
+              AtomSep.IPM.ptsTo_reclaim_len (L := AtomSep.IPM.instIpmLogicAtomSep) 16 hSretLen
+            refine Entails.trans (sepConj_mono hReclaim (Entails.refl _)) ?_
+            refine Entails.trans (by rw [sepConj_comm]; exact bupd_frame_l _ _) ?_
+            refine bupd_mono ?_
+            dsimp only [retPost, matchGprList]
+            rw [strstr_l2_allocas, midAllocaRes_singleton]
+            change _ ⊢ (⌜(ab 0).toNat + 16 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 16 ∗ emp) ∗ _
+            rw [sepConj_emp]
+            refine Entails.trans (by sep_perm :
+                (mem ∗ ptsToUninit (ab 0) 16) ⊢ ptsToUninit (ab 0) 16 ∗ mem) ?_
+            refine sepConj_mono (pure_sepConj_intro_left hAbNw (Entails.refl _)) ?_
+            refine pure_sepConj_intro_left ?_ (Entails.refl _)
+            cases hCond : ((foundByte.zeroExtend 32 &&& 1#32) != 0#32) <;>
+              simp [hCond] at hRetEq ⊢ <;> exact hRetEq
+      -- Loop 2 (Block 3): scan `needle` for NUL
+      have hLoop2 : ∀ (rem j : Nat), j + rem = needle.length + 1 → 0 < rem →
+          (ptsToUninit (ab 0) 16 ∗ mem) ⊢
+            wpBlockTerm (progArch arm64V4Arch .erased P ext { tlsBase := 0#64 } (fun o _ => onExit o))
+              .erased ext { tlsBase := 0#64 } strstr_l2 ab retPost retPost (fun o _ => onExit o) 3
+              [.int .w64 needlePtr, .int .w64 hayPtr,
+               .int .w64 (BitVec.ofNat 64 hay.length), .int .w64 (BitVec.ofNat 64 j)] := by
+        intro rem
+        induction rem with
+        | zero => intro _ _ hpos; omega
+        | succ rem' ih =>
+          intro j hsum _
+          have hAdd1 : BitVec.ofNat 64 j + 1#64 = BitVec.ofNat 64 (j + 1) := by rw [BitVec.ofNat_add]
+          prog_enter; prog_pure
+          refine wpOps_load_slice_u8_pulled_erased (A := progArch arm64V4Arch .erased _ _ _ _)
+            (base := needleBase) (dq := needleDq) (bs := needleBuf) (off := needleOff + j)
+            (F := ptsToUninit (ab 0) 16 ∗ FNeedle)
+            (by
+              change ptsToUninit (ab 0) 16 ∗ mem =
+                ptsTo needleBase needleDq needleBuf ∗ (ptsToUninit (ab 0) 16 ∗ FNeedle)
+              rw [hPullNeedle, ← sepConj_assoc,
+                sepConj_comm (ptsToUninit (ab 0) 16) (ptsTo needleBase needleDq needleBuf),
+                sepConj_assoc]) ?_ (by omega) ?_
+          · simp only [envGet, Val.as64, List.getD_cons_zero, hNeedlePtr]
+            rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+          · prog_steps_block
+            rw [bv8_zext32_ne_zero_iff, hAdd1]
+            by_cases hjEq : j = needle.length
+            · subst hjEq
+              rw [hNeedleNul]
+              simp only [ne_eq, not_true_eq_false, decide_false, Bool.false_eq_true, ↓reduceIte]
+              exact hBlk4
+            · have hjLt : j < needle.length := by omega
+              rw [hNeedleBytes j hjLt]
+              have hNe0 : needle[j]'hjLt ≠ 0#8 := fun h0 => hNoNulNeedle (h0 ▸ List.getElem_mem hjLt)
+              rw [decide_eq_true hNe0]; simp only [↓reduceIte]
+              exact ih (j + 1) (by omega) (by omega)
+      -- Loop 1 (Block 1): scan `hay` for NUL → Block 2 → Loop 2
+      have hLoop1 : ∀ (rem i : Nat), i + rem = hay.length + 1 → 0 < rem →
+          (ptsToUninit (ab 0) 16 ∗ mem) ⊢
+            wpBlockTerm (progArch arm64V4Arch .erased P ext { tlsBase := 0#64 } (fun o _ => onExit o))
+              .erased ext { tlsBase := 0#64 } strstr_l2 ab retPost retPost (fun o _ => onExit o) 1
+              [.int .w64 needlePtr, .int .w64 (BitVec.ofNat 64 i), .int .w64 hayPtr] := by
+        intro rem
+        induction rem with
+        | zero => intro _ _ hpos; omega
+        | succ rem' ih =>
+          intro i hsum _
+          have hAdd1 : BitVec.ofNat 64 i + 1#64 = BitVec.ofNat 64 (i + 1) := by rw [BitVec.ofNat_add]
+          prog_enter; prog_pure
+          refine wpOps_load_slice_u8_pulled_erased (A := progArch arm64V4Arch .erased _ _ _ _)
+            (base := hayBase) (dq := hayDq) (bs := hayBuf) (off := hayOff + i)
+            (F := ptsToUninit (ab 0) 16 ∗ FHay)
+            (by
+              change ptsToUninit (ab 0) 16 ∗ mem =
+                ptsTo hayBase hayDq hayBuf ∗ (ptsToUninit (ab 0) 16 ∗ FHay)
+              rw [hPullHay, ← sepConj_assoc,
+                sepConj_comm (ptsToUninit (ab 0) 16) (ptsTo hayBase hayDq hayBuf),
+                sepConj_assoc]) ?_ (by omega) ?_
+          · simp only [envGet, Val.as64, List.getD_cons_zero, hHayPtr]
+            rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+          · prog_steps_block
+            rw [bv8_zext32_ne_zero_iff, hAdd1]
+            by_cases hiEq : i = hay.length
+            · subst hiEq
+              rw [hHayNul]
+              simp only [ne_eq, not_true_eq_false, decide_false, Bool.false_eq_true, ↓reduceIte]
+              prog_steps_block
+              rw [bv_ofNat_succ_sub1]
+              exact hLoop2 (needle.length + 1) 0 (by omega) (by omega)
+            · have hiLt : i < hay.length := by omega
+              rw [hHayBytes i hiLt]
+              have hNe0 : hay[i]'hiLt ≠ 0#8 := fun h0 => hNoNulHay (h0 ▸ List.getElem_mem hiLt)
+              rw [decide_eq_true hNe0]; simp only [↓reduceIte]
+              exact ih (i + 1) (by omega) (by omega)
+      -- Entry Block 0 → Loop 1
+      prog_steps_block
+      exact hLoop1 (hay.length + 1) 0 (by omega) (by omega))
 
 public section
 
@@ -1283,78 +921,46 @@ theorem strstr_padded_codeAtom_ok {onExit : ProcessOutcome → Prop}
     have hCode' : ctx ⊢ CodeAtomLoaded strstrCanonAtom pl' :=
       Entails.trans hcode (codeAtomLoaded_of_matchesCodeAtomTemplate hMatch)
     have hVen' : ctx ⊢ AtomVeneersLoaded strstrCanonAtom pl' :=
-      Entails.trans (ctx_entails_emp ctx) (atomVeneersLoaded_strstr_of_none hven)
+      Entails.trans (by sep_cancel) (atomVeneersLoaded_strstr_of_none hven)
     let hayBs := hay ++ 0#8 :: hayTail
     let needleBs := needle ++ 0#8 :: needleTail
-    let st0 := MemState.ofTwoImmut hayPtr dqHay hayBs needlePtr dqNeedle needleBs
-    have hws0 : st0.WellSized := MemState.wellSized_ofTwoImmut hayPtr dqHay hayBs needlePtr dqNeedle needleBs
-    have hHayLen : hayBs.length = hay.length + 1 + hayTail.length := by simp [hayBs]; omega
-    have hNeedleLen : needleBs.length = needle.length + 1 + needleTail.length := by
-      simp [needleBs]; omega
-    have hFindFnSpec : ctx ⊢ FnSpecAt onExit (pl'.atomAddr memFindCanonId)
-        (V4CallSpec.toCallSpec (CallSig.c 5 0 findStack .sysv)
-          (mkStrstrFindV4Spec st0 hayPtr needlePtr hay needle)) := by
-      have hAddr : pl'.atomAddr memFindCanonId = pl.atomAddr findId := by
-        simp [pl', remapAtomPlacement, idMap, strstrIdMap_find]
-      rw [hAddr]
-      refine Bridges.fnSpecAt_of_abiCallOk_v4 (cc := strstrCalleeCc)
-        (by rfl) (Nat.le_refl _) (fun rb => ?_) (fun rb rb' => ?_) hFind
-      · rw [readCallConvArgs_strstrCalleeCc]
-        dsimp only [mkStrstrFindV4Spec, memFindSretSpec]
-        refine pure_sepConj_elim_left fun ⟨sretPtr, hArgs, hSretNw⟩ => ?_
-        have h0 : rb.x0 = sretPtr := by
-          have := congrArg (fun l => l[0]?) hArgs; simpa using this
-        have h1 : rb.x1 = hayPtr := by
-          have := congrArg (fun l => l[1]?) hArgs; simpa using this
-        have h2 : rb.x2 = BitVec.ofNat 64 hay.length := by
-          have := congrArg (fun l => l[2]?) hArgs; simpa using this
-        have h3 : rb.x3 = needlePtr := by
-          have := congrArg (fun l => l[3]?) hArgs; simpa using this
-        have h4 : rb.x4 = BitVec.ofNat 64 needle.length := by
-          have := congrArg (fun l => l[4]?) hArgs; simpa using this
-        rw [interp_ofTwoImmut, h0]
+    have hFind' : AbiCallOk onExit (pl'.atomAddr memFindCanonId) ctx
+        (memFindSretSpec findStack hayPtr needlePtr dqHay dqNeedle hay hayTail needle needleTail) := by
+      simpa [pl', remapAtomPlacement, idMap, strstrIdMap_find] using hFind
+    have hCore := strstr_core_ok onExit pl' ctx hCode' hVen' findStack hayPtr needlePtr hay needle
+      (ptsTo hayPtr dqHay hayBs ∗ ptsTo needlePtr dqNeedle needleBs)
+      hayPtr needlePtr dqHay dqNeedle hayBs needleBs 0 0
+      (ptsTo needlePtr dqNeedle needleBs) (ptsTo hayPtr dqHay hayBs)
+      rfl (sepConj_comm _ _)
+      (by simp) (by simp) (by simp [hayBs]) (by simp [needleBs])
+      (fun i hi => by simp [hayBs, List.getElem_append_left hi])
+      (by simp [hayBs])
+      (fun j hj => by simp [needleBs, List.getElem_append_left hj])
+      (by simp [needleBs])
+      hNoNulHay hNoNulNeedle hHayLt hNeedleLt rfl
+      (fun rb => by
+        dsimp only [memFindSretSpec]
+        refine pure_sepConj_elim_left fun ⟨h1, h2, h3, h4, hSretNw⟩ => ?_
         refine pure_sepConj_intro_left
           ⟨h1, h2, h3, h4, by omega, by omega, hSretNw, hHayBound, hNeedleBound⟩ ?_
-        sep_perm
-      · rw [readCallConvArgs_strstrCalleeCc, readCallConvRets_strstrCalleeCc]
-        dsimp only [mkStrstrFindV4Spec, memFindSretSpec]
-        rw [interp_ofTwoImmut]
-        refine pure_sepConj_intro_left rfl ?_
-        sep_perm
-    have hCore := strstr_core_ok onExit pl' ctx hCode' hVen' findStack hayPtr needlePtr hay needle
-      st0 hws0 0 1 ⟨.immut dqHay, ⟨hayPtr, hayBs.length⟩⟩ ⟨.immut dqNeedle, ⟨needlePtr, needleBs.length⟩⟩
-      0 0 rfl rfl (by show hayPtr.toNat + hayBs.length ≤ 2 ^ 64; omega)
-      (by show needlePtr.toNat + needleBs.length ≤ 2 ^ 64; omega)
-      (by simp) (by simp) (by dsimp; omega) (by dsimp; omega)
-      (fun i hi => by
-        have hlt : i < hayBs.length := by omega
-        simp [st0, MemState.readOrigin, MemState.ofTwoImmut, hayBs,
-          List.getElem?_eq_getElem hlt, List.getElem_append_left hi])
-      (by
-        simp [st0, MemState.readOrigin, MemState.ofTwoImmut, hayBs])
-      (fun j hj => by
-        have hlt : j < needleBs.length := by omega
-        simp [st0, MemState.readOrigin, MemState.ofTwoImmut, needleBs,
-          List.getElem?_eq_getElem hlt, List.getElem_append_left hj])
-      (by
-        simp [st0, MemState.readOrigin, MemState.ofTwoImmut, needleBs])
-      hNoNulHay hNoNulNeedle hHayLt hNeedleLt hFindFnSpec
+        sep_perm)
+      (fun rb rb' => by dsimp only [memFindSretSpec]; sep_perm)
+      hFind'
     have hEntry : pl'.atomAddr strstrCanonAtom.id = pl.atomAddr atom.id := by
       simp [pl', remapAtomPlacement, idMap, strstrIdMap_self]
     rw [hEntry] at hCore
-    refine AbiCallOk.conseq
-      (by simp [V4CallSpec.toAbiSpec, strstrPaddedSpec])
-      (fun rb => ?_) (fun rb rb' => ?_) hCore
-    · dsimp only [strstrPaddedSpec, V4CallSpec.toAbiSpec]
-      rw [readCallConvArgs_strstr_cc, interp_ofTwoImmut]
-      refine pure_sepConj_elim_left fun ⟨hx0, hx1, _⟩ => ?_
-      exact pure_sepConj_intro_left (by simp [hx0, hx1]) (Entails.refl _)
-    · dsimp only [strstrPaddedSpec, V4CallSpec.toAbiSpec]
-      rw [readCallConvRets_strstr_cc, interp_ofTwoImmut]
-      refine pure_sepConj_elim_left fun hRets => ?_
-      have hret : rb'.x0 = strstrPtr hayPtr needle hay := by
-        have := congrArg (fun l => l[0]?) hRets; simpa using this
-      exact pure_sepConj_intro_left hret (Entails.refl _)
+    exact AbiCallOk.conseq
+      (spec := { stackNeed := 48 + findStack
+                 pre := fun rb => ⌜rb.x0 = hayPtr ∧ rb.x1 = needlePtr⌝ ∗
+                   (ptsTo hayPtr dqHay hayBs ∗ ptsTo needlePtr dqNeedle needleBs)
+                 post := fun _ rb' => ⌜rb'.x0 = strstrPtr hayPtr needle hay⌝ ∗
+                   (ptsTo hayPtr dqHay hayBs ∗ ptsTo needlePtr dqNeedle needleBs) })
+      (Nat.le_refl _)
+      (fun rb => by
+        dsimp only [strstrPaddedSpec]
+        refine pure_sepConj_elim_left fun ⟨hx0, hx1, _⟩ => ?_
+        exact pure_sepConj_intro_left ⟨hx0, hx1⟩ (Entails.refl _))
+      (fun _ _ => Entails.refl _) hCore
   · intro rb cap hsp hcap
     refine Reaches.conseq (hpre := ?_)
       (hpost := fun _ => Entails.trans (sepConj_elim_right _ _) (pure_elim False.elim))
@@ -1505,9 +1111,7 @@ theorem strstr_same_buf_codeAtom_ok {onExit : ProcessOutcome → Prop}
     have hCode' : ctx ⊢ CodeAtomLoaded strstrCanonAtom pl' :=
       Entails.trans hcode (codeAtomLoaded_of_matchesCodeAtomTemplate hMatch)
     have hVen' : ctx ⊢ AtomVeneersLoaded strstrCanonAtom pl' :=
-      Entails.trans (ctx_entails_emp ctx) (atomVeneersLoaded_strstr_of_none hven)
-    let st0 := MemState.ofSingleImmut base dq buf
-    have hws0 : st0.WellSized := MemState.wellSized_ofSingleImmut base dq buf
+      Entails.trans (by sep_cancel) (atomVeneersLoaded_strstr_of_none hven)
     have ⟨hHayBytes, hHayNul⟩ := strstr_extract_elem_of_nul hHayBnd hHayExt
     have ⟨hNeedleBytes, hNeedleNul⟩ := strstr_extract_elem_of_nul hNeedleBnd hNeedleExt
     have hHayPre : buf.extract hayOff (hayOff + hay.length) = hay := strstr_extract_prefix hHayExt
@@ -1515,58 +1119,38 @@ theorem strstr_same_buf_codeAtom_ok {onExit : ProcessOutcome → Prop}
       strstr_extract_prefix hNeedleExt
     let hayPtr := base + BitVec.ofNat 64 hayOff
     let needlePtr := base + BitVec.ofNat 64 needleOff
-    have hFindFnSpec : ctx ⊢ FnSpecAt onExit (pl'.atomAddr memFindCanonId)
-        (V4CallSpec.toCallSpec (CallSig.c 5 0 findStack .sysv)
-          (mkStrstrFindV4Spec st0 hayPtr needlePtr hay needle)) := by
-      have hAddr : pl'.atomAddr memFindCanonId = pl.atomAddr findId := by
-        simp [pl', remapAtomPlacement, idMap, strstrIdMap_find]
-      rw [hAddr]
-      refine Bridges.fnSpecAt_of_abiCallOk_v4 (cc := strstrCalleeCc)
-        (by rfl) (Nat.le_refl _) (fun rb => ?_) (fun rb rb' => ?_) hFind
-      · rw [readCallConvArgs_strstrCalleeCc]
-        dsimp only [mkStrstrFindV4Spec, memFindSretSameBufSpec]
-        refine pure_sepConj_elim_left fun ⟨sretPtr, hArgs, hSretNw⟩ => ?_
-        have h0 : rb.x0 = sretPtr := by
-          have := congrArg (fun l => l[0]?) hArgs; simpa using this
-        have h1 : rb.x1 = hayPtr := by
-          have := congrArg (fun l => l[1]?) hArgs; simpa using this
-        have h2 : rb.x2 = BitVec.ofNat 64 hay.length := by
-          have := congrArg (fun l => l[2]?) hArgs; simpa using this
-        have h3 : rb.x3 = needlePtr := by
-          have := congrArg (fun l => l[3]?) hArgs; simpa using this
-        have h4 : rb.x4 = BitVec.ofNat 64 needle.length := by
-          have := congrArg (fun l => l[4]?) hArgs; simpa using this
-        rw [interp_ofSingleImmut, h0]
+    have hFind' : AbiCallOk onExit (pl'.atomAddr memFindCanonId) ctx
+        (memFindSretSameBufSpec findStack base dq buf hayOff needleOff hay needle) := by
+      simpa [pl', remapAtomPlacement, idMap, strstrIdMap_find] using hFind
+    have hCore := strstr_core_ok onExit pl' ctx hCode' hVen' findStack hayPtr needlePtr hay needle
+      (ptsTo base dq buf)
+      base base dq dq buf buf hayOff needleOff emp emp
+      (sepConj_emp _).symm (sepConj_emp _).symm
+      rfl rfl hHayBnd hNeedleBnd
+      hHayBytes hHayNul hNeedleBytes hNeedleNul
+      hNoNulHay hNoNulNeedle hHayLt hNeedleLt rfl
+      (fun rb => by
+        dsimp only [memFindSretSameBufSpec]
+        refine pure_sepConj_elim_left fun ⟨h1, h2, h3, h4, hSretNw⟩ => ?_
         refine pure_sepConj_intro_left
           ⟨h1, h2, h3, h4, by omega, by omega, hHayPre, hNeedlePre,
             by omega, by omega, hSretNw, hBufNw⟩ ?_
-        sep_perm
-      · rw [readCallConvArgs_strstrCalleeCc, readCallConvRets_strstrCalleeCc]
-        dsimp only [mkStrstrFindV4Spec, memFindSretSameBufSpec]
-        rw [interp_ofSingleImmut]
-        refine pure_sepConj_intro_left rfl ?_
-        sep_perm
-    have hCore := strstr_core_ok onExit pl' ctx hCode' hVen' findStack hayPtr needlePtr hay needle
-      st0 hws0 0 0 ⟨.immut dq, ⟨base, buf.length⟩⟩ ⟨.immut dq, ⟨base, buf.length⟩⟩
-      hayOff needleOff rfl rfl hBufNw hBufNw rfl rfl hHayBnd hNeedleBnd
-      hHayBytes hHayNul hNeedleBytes hNeedleNul
-      hNoNulHay hNoNulNeedle hHayLt hNeedleLt hFindFnSpec
+        sep_perm)
+      (fun rb rb' => by dsimp only [memFindSretSameBufSpec]; sep_perm)
+      hFind'
     have hEntry : pl'.atomAddr strstrCanonAtom.id = pl.atomAddr atom.id := by
       simp [pl', remapAtomPlacement, idMap, strstrIdMap_self]
     rw [hEntry] at hCore
-    refine AbiCallOk.conseq
-      (by simp [V4CallSpec.toAbiSpec, strstrSameBufSpec])
-      (fun rb => ?_) (fun rb rb' => ?_) hCore
-    · dsimp only [strstrSameBufSpec, V4CallSpec.toAbiSpec]
-      rw [readCallConvArgs_strstr_cc, interp_ofSingleImmut]
-      refine pure_sepConj_elim_left fun ⟨hx0, hx1, _⟩ => ?_
-      exact pure_sepConj_intro_left (by simp [hx0, hx1, hayPtr, needlePtr]) (Entails.refl _)
-    · dsimp only [strstrSameBufSpec, V4CallSpec.toAbiSpec]
-      rw [readCallConvRets_strstr_cc, interp_ofSingleImmut]
-      refine pure_sepConj_elim_left fun hRets => ?_
-      have hret : rb'.x0 = strstrPtr hayPtr needle hay := by
-        have := congrArg (fun l => l[0]?) hRets; simpa using this
-      exact pure_sepConj_intro_left hret (Entails.refl _)
+    exact AbiCallOk.conseq
+      (spec := { stackNeed := 48 + findStack
+                 pre := fun rb => ⌜rb.x0 = hayPtr ∧ rb.x1 = needlePtr⌝ ∗ ptsTo base dq buf
+                 post := fun _ rb' => ⌜rb'.x0 = strstrPtr hayPtr needle hay⌝ ∗ ptsTo base dq buf })
+      (Nat.le_refl _)
+      (fun rb => by
+        dsimp only [strstrSameBufSpec]
+        refine pure_sepConj_elim_left fun ⟨hx0, hx1, _⟩ => ?_
+        exact pure_sepConj_intro_left ⟨hx0, hx1⟩ (Entails.refl _))
+      (fun _ _ => Entails.refl _) hCore
   · intro rb cap hsp hcap
     refine Reaches.conseq (hpre := ?_)
       (hpost := fun _ => Entails.trans (sepConj_elim_right _ _) (pure_elim False.elim))

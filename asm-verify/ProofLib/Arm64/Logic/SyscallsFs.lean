@@ -346,19 +346,21 @@ theorem step_sys_fcntl_getfl_stdio_pipe_in_ctx {onExit : ProcessOutcome → Prop
     (hfd : rb.x0.truncate 32 = 0#32)
     (hopen : (closed &&& 1#3) = 0#3 := by decide)
     (hcmd : rb.x1.truncate 32 = AsmCore.F_GETFL_W32)
-    (hcont : Reaches onExit (pc + 4#64)
-      (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗
-       stdinInteractive pos avail queue .pipe kOut kErr closed allBytes ∗ R) post) :
+    (hcont : ∀ ret : BitVec 64, ret.toNat < 2 ^ 31 → (ret.truncate 32).msb = false →
+      Reaches onExit (pc + 4#64)
+        (ctx ∗ regsOwn { rb with x0 := ret } ∗
+         stdinInteractive pos avail queue .pipe kOut kErr closed allBytes ∗ R) post) :
     Reaches onExit pc
       (ctx ∗ regsOwn rb ∗ stdinInteractive pos avail queue .pipe kOut kErr closed allBytes ∗ R) post := by
   rw [show (ctx ∗ regsOwn rb ∗ stdinInteractive pos avail queue .pipe kOut kErr closed allBytes ∗ R) =
       (ctx ∗ (regsOwn rb ∗ stdinInteractive pos avail queue .pipe kOut kErr closed allBytes) ∗ R) by ac_rfl]
   refine step_code_in_ctx hcode (step_sys_fcntl_getfl_stdio_pipe halign hnr hfd hopen hcmd (allBytes := allBytes)) ?_
-  rw [show (ctx ∗ (regsOwn { rb with x0 := 0#64 } ∗
+  refine exists_in_ctx fun ret => pure_in_ctx fun ⟨hlt, hmsb⟩ => ?_
+  rw [show (ctx ∗ (regsOwn { rb with x0 := ret } ∗
         stdinInteractive pos avail queue .pipe kOut kErr closed allBytes) ∗ R) =
-      (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗
+      (ctx ∗ regsOwn { rb with x0 := ret } ∗
         stdinInteractive pos avail queue .pipe kOut kErr closed allBytes ∗ R) by ac_rfl]
-  exact hcont
+  exact hcont ret hlt hmsb
 
 theorem step_sys_fcntl_neg_ebadf_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {ctx R : SepProp} [SepPersistent ctx]
@@ -795,7 +797,7 @@ theorem step_sys_openat_rdonly_in_ctx {onExit : ProcessOutcome → Prop} {pc : B
     (hplen : pathBytes.length < PATH_MAX)
     (hpath : ValidRelFilePath (cStringOfBytes pathBytes))
     (hfile : tree.entries (normalizePath (cStringOfBytes pathBytes)) = some (.file content))
-    (hres : fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+    (hres : fsResolveTargetIno? (resolveAtPath (({} : FsState).setTree tree) AT_FDCWD_W32
       (cStringOfBytes pathBytes)
       (followLast := !((rb.x2.truncate 32 &&& Arm64.arm64Abi.oNofollow.truncate 32) != 0#32))) =
       some (tree.lookupName (normalizePath (cStringOfBytes pathBytes))) := by rfl)
@@ -861,7 +863,7 @@ theorem step_sys_openat_enoent_in_ctx {onExit : ProcessOutcome → Prop} {pc : B
     (hplen : pathBytes.length < PATH_MAX)
     (hpath : ValidRelFilePath (cStringOfBytes pathBytes))
     (hmiss : tree.entries (normalizePath (cStringOfBytes pathBytes)) = none)
-    (hres : fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+    (hres : fsResolveTargetIno? (resolveAtPath (({} : FsState).setTree tree) AT_FDCWD_W32
       (cStringOfBytes pathBytes)
       (followLast := !((rb.x2.truncate 32 &&& Arm64.arm64Abi.oNofollow.truncate 32) != 0#32))) =
       some none := by rfl)
@@ -897,7 +899,7 @@ theorem step_sys_openat_wronly_creat_trunc_in_ctx {onExit : ProcessOutcome → P
     (hplen : pathBytes.length < PATH_MAX)
     (hpath : ValidRelFilePath (cStringOfBytes pathBytes))
     (hreg : ∀ e, tree.entries (normalizePath (cStringOfBytes pathBytes)) = some e → e.kind = .regFile)
-    (hres : fsResolveParentTarget? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+    (hres : fsResolveParentTarget? (resolveAtPath (({} : FsState).setTree tree) AT_FDCWD_W32
       (cStringOfBytes pathBytes)
       (followLast := !((rb.x2.truncate 32 &&& Arm64.arm64Abi.oNofollow.truncate 32) != 0#32))) =
       some (some (parentDir (normalizePath (cStringOfBytes pathBytes))),
@@ -985,7 +987,7 @@ theorem step_sys_openat_rdwr_creat_trunc_in_ctx {onExit : ProcessOutcome → Pro
     (hplen : pathBytes.length < PATH_MAX)
     (hpath : ValidRelFilePath (cStringOfBytes pathBytes))
     (hreg : ∀ e, tree.entries (normalizePath (cStringOfBytes pathBytes)) = some e → e.kind = .regFile)
-    (hres : fsResolveParentTarget? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+    (hres : fsResolveParentTarget? (resolveAtPath (({} : FsState).setTree tree) AT_FDCWD_W32
       (cStringOfBytes pathBytes)
       (followLast := !((rb.x2.truncate 32 &&& Arm64.arm64Abi.oNofollow.truncate 32) != 0#32))) =
       some (some (parentDir (normalizePath (cStringOfBytes pathBytes))),

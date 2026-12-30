@@ -10,12 +10,14 @@ limitations under the License.
 module
 
 public import AsmCore.Syscalls.Include.Abi
+public import AsmCore.Syscalls.Include.Numbers
 
 /-!
 # Linux `7.3` x86-64 UAPI Constants & `struct stat` Layout (`X86.Trusted.Syscalls.Include.Uapi`)
 
-Defines x86-64 Linux `7.3` syscall numbers (`arch/x86/entry/syscalls/syscall_64.tbl`), user
-virtual-address ceiling (`X86_USER_VA_LIMIT = 2^47 - 4096`), architecture-specific `open`/`openat` flags
+Defines x86-64 Linux `7.3` syscall numbers (`arch/x86/entry/syscalls/syscall_64.tbl`), per-family
+`AsmCore.*Nrs` bundles (`x86StdioNrs`, ..., `x86StandardNrs`), user virtual-address ceiling
+(`X86_USER_VA_LIMIT = 2^47 - 4096`), architecture-specific `open`/`openat` flags
 (`X86_O_DIRECTORY`, `X86_O_NOFOLLOW`, `X86_O_LARGEFILE`), signal constants (`X86_MINSIGSTKSZ`,
 `X86_UAPI_SA_FLAGS`), `arch_prctl` operation codes (`ARCH_SET_FS`/`ARCH_GET_FS`/`ARCH_SET_GS`/
 `ARCH_GET_GS`), and the 144-byte x86-64 `struct stat` serializer (`encodeX86Stat`,
@@ -45,18 +47,34 @@ def __NR_rt_sigaction      : BitVec 64 := 13#64
 def __NR_rt_sigprocmask    : BitVec 64 := 14#64
 def __NR_ioctl             : BitVec 64 := 16#64
 def __NR_pread64           : BitVec 64 := 17#64
+def __NR_pwrite64          : BitVec 64 := 18#64
 def __NR_readv             : BitVec 64 := 19#64
 def __NR_writev            : BitVec 64 := 20#64
+def __NR_sched_yield       : BitVec 64 := 24#64
 def __NR_mremap            : BitVec 64 := 25#64
 def __NR_madvise           : BitVec 64 := 28#64
 def __NR_dup               : BitVec 64 := 32#64
 def __NR_dup2              : BitVec 64 := 33#64
 def __NR_getpid            : BitVec 64 := 39#64
+def __NR_socket            : BitVec 64 := 41#64
+def __NR_connect           : BitVec 64 := 42#64
+def __NR_sendto            : BitVec 64 := 44#64
+def __NR_recvfrom          : BitVec 64 := 45#64
+def __NR_shutdown          : BitVec 64 := 48#64
+def __NR_setsockopt        : BitVec 64 := 54#64
+def __NR_getsockopt        : BitVec 64 := 55#64
+def __NR_clone             : BitVec 64 := 56#64
 def __NR_exit              : BitVec 64 := 60#64
 def __NR_uname             : BitVec 64 := 63#64
 def __NR_fcntl             : BitVec 64 := 72#64
+def __NR_fsync             : BitVec 64 := 74#64
+def __NR_ftruncate         : BitVec 64 := 77#64
 def __NR_getcwd            : BitVec 64 := 79#64
+def __NR_fchdir            : BitVec 64 := 81#64
+def __NR_fchmod            : BitVec 64 := 91#64
+def __NR_umask             : BitVec 64 := 95#64
 def __NR_sigaltstack       : BitVec 64 := 131#64
+def __NR_prctl             : BitVec 64 := 157#64
 def __NR_arch_prctl        : BitVec 64 := 158#64
 def __NR_gettid            : BitVec 64 := 186#64
 def __NR_tkill             : BitVec 64 := 200#64
@@ -66,14 +84,139 @@ def __NR_getdents64        : BitVec 64 := 217#64
 def __NR_set_tid_address   : BitVec 64 := 218#64
 def __NR_clock_gettime     : BitVec 64 := 228#64
 def __NR_exit_group        : BitVec 64 := 231#64
+def __NR_epoll_ctl         : BitVec 64 := 233#64
 def __NR_tgkill            : BitVec 64 := 234#64
 def __NR_openat            : BitVec 64 := 257#64
+def __NR_mkdirat           : BitVec 64 := 258#64
 def __NR_newfstatat        : BitVec 64 := 262#64
+def __NR_unlinkat          : BitVec 64 := 263#64
+def __NR_renameat          : BitVec 64 := 264#64
+def __NR_symlinkat         : BitVec 64 := 266#64
+def __NR_readlinkat        : BitVec 64 := 267#64
+def __NR_fchmodat          : BitVec 64 := 268#64
 def __NR_ppoll             : BitVec 64 := 271#64
+def __NR_utimensat         : BitVec 64 := 280#64
+def __NR_epoll_pwait       : BitVec 64 := 281#64
+def __NR_fallocate         : BitVec 64 := 285#64
+def __NR_eventfd2          : BitVec 64 := 290#64
+def __NR_epoll_create1     : BitVec 64 := 291#64
 def __NR_dup3              : BitVec 64 := 292#64
 def __NR_prlimit64         : BitVec 64 := 302#64
+def __NR_renameat2         : BitVec 64 := 316#64
 def __NR_getrandom         : BitVec 64 := 318#64
+def __NR_statx             : BitVec 64 := 332#64
 def __NR_rseq              : BitVec 64 := 334#64
+def __NR_openat2           : BitVec 64 := 437#64
+
+/-! ## Per-Family Linux x86-64 Syscall Number Bundles -/
+
+/-- Linux x86-64 syscall numbers for the `Stdio` family. -/
+def x86StdioNrs : AsmCore.StdioNrs where
+  read      := __NR_read
+  write     := __NR_write
+  readv     := __NR_readv
+  writev    := __NR_writev
+  exit      := __NR_exit
+  exitGroup := __NR_exit_group
+
+/-- Linux x86-64 syscall numbers for the `FileIo` family (excluding `Stdio` and x86-only legacy
+    `open`/`stat`/`lstat`). -/
+def x86FileIoNrs : AsmCore.FileIoNrs where
+  fcntl      := __NR_fcntl
+  ioctl      := __NR_ioctl
+  unlinkat   := __NR_unlinkat
+  renameat   := __NR_renameat
+  ftruncate  := __NR_ftruncate
+  fchdir     := __NR_fchdir
+  openat     := __NR_openat
+  close      := __NR_close
+  lseek      := __NR_lseek
+  pread64    := __NR_pread64
+  pwrite64   := __NR_pwrite64
+  newfstatat := __NR_newfstatat
+  fstat      := __NR_fstat
+  fsync      := __NR_fsync
+  renameat2  := __NR_renameat2
+  mkdirat    := __NR_mkdirat
+  symlinkat  := __NR_symlinkat
+  fallocate  := __NR_fallocate
+  fchmod     := __NR_fchmod
+  fchmodat   := __NR_fchmodat
+  getdents64 := __NR_getdents64
+  readlinkat := __NR_readlinkat
+  utimensat  := __NR_utimensat
+  umask      := __NR_umask
+  statx      := __NR_statx
+  openat2    := __NR_openat2
+
+/-- Linux x86-64 syscall numbers for the `Poll` family (`ppoll`). -/
+def x86PollNrs : AsmCore.PollNrs where
+  ppoll := __NR_ppoll
+
+/-- Linux x86-64 syscall numbers for the `Eventpoll` family. -/
+def x86EventpollNrs : AsmCore.EventpollNrs where
+  eventfd2     := __NR_eventfd2
+  epollCreate1 := __NR_epoll_create1
+  epollCtl     := __NR_epoll_ctl
+  epollPwait   := __NR_epoll_pwait
+
+/-- Linux x86-64 syscall numbers for the `Alloc` virtual-memory family. -/
+def x86AllocNrs : AsmCore.AllocNrs where
+  brk      := __NR_brk
+  munmap   := __NR_munmap
+  mremap   := __NR_mremap
+  mmap     := __NR_mmap
+  mprotect := __NR_mprotect
+  madvise  := __NR_madvise
+
+/-- Linux x86-64 syscall numbers for the `Signals` family. -/
+def x86SignalsNrs : AsmCore.SignalsNrs where
+  tkill         := __NR_tkill
+  tgkill        := __NR_tgkill
+  sigaltstack   := __NR_sigaltstack
+  rtSigaction   := __NR_rt_sigaction
+  rtSigprocmask := __NR_rt_sigprocmask
+
+/-- Linux x86-64 syscall numbers for the `Time` family. -/
+def x86TimeNrs : AsmCore.TimeNrs where
+  clockGettime := __NR_clock_gettime
+
+/-- Linux x86-64 syscall numbers for the `Random` family. -/
+def x86RandomNrs : AsmCore.RandomNrs where
+  getrandom := __NR_getrandom
+
+/-- Linux x86-64 syscall numbers for the `Misc` family. -/
+def x86MiscNrs : AsmCore.MiscNrs where
+  setTidAddress    := __NR_set_tid_address
+  futex            := __NR_futex
+  schedGetaffinity := __NR_sched_getaffinity
+  schedYield       := __NR_sched_yield
+  prctl            := __NR_prctl
+  getpid           := __NR_getpid
+  gettid           := __NR_gettid
+
+/-- Linux x86-64 syscall numbers for the `Net` socket family. -/
+def x86NetNrs : AsmCore.NetNrs where
+  socket     := __NR_socket
+  connect    := __NR_connect
+  sendto     := __NR_sendto
+  recvfrom   := __NR_recvfrom
+  setsockopt := __NR_setsockopt
+  getsockopt := __NR_getsockopt
+  shutdown   := __NR_shutdown
+
+/-- Complete Linux x86-64 syscall-number bundle across all 10 shared families. -/
+def x86StandardNrs : AsmCore.StandardSyscallNrs where
+  stdio     := x86StdioNrs
+  fileIo    := x86FileIoNrs
+  poll      := x86PollNrs
+  eventpoll := x86EventpollNrs
+  alloc     := x86AllocNrs
+  signals   := x86SignalsNrs
+  time      := x86TimeNrs
+  random    := x86RandomNrs
+  misc      := x86MiscNrs
+  net       := x86NetNrs
 
 /-! ## Architecture-Specific UAPI Limits & Flags -/
 

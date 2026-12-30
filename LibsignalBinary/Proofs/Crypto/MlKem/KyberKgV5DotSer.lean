@@ -35,6 +35,7 @@ import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.NttMul
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Serialize.Common
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Serialize.EncodeHigh
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.MlKemCorrectProofs
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # ProofLib V5 Verification of `kyber_generate_keypair` Phases 4+5 (`b212..b234 -> ret`)
@@ -56,6 +57,7 @@ set_option autoImplicit false
 set_option maxHeartbeats 400000
 
 namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberKgV5DotSer
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64 Arm64.Process
 open AtomSep (SepProp Dfrac ptsTo ptsToUninit Entails sepConj sepConj_mono_left sepConj_mono_right

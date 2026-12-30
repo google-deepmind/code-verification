@@ -28,10 +28,10 @@ pub use call_conv::{
 pub use decode::{DecodedX86Insn, X86Instr, decode_x86_insn, decode_x86_stream};
 pub use emit_cert::{
     BuiltX86AtomCert, X86AtomInput, X86AtomReloc, X86CalleeSiteCert, X86CertCc, X86CertEmitConfig,
-    X86CertLeakMode, X86DataRefSiteCert, X86FrameState, X86RelocKindLean, X86ShardedCertBundle,
-    X86TargetRef, build_x86_atom_cert, emit_x86_atom_certs_lean, emit_x86_atom_certs_lean_sharded,
-    extract_x86_elf_atoms, extract_x86_elf_atoms_from_bytes, filter_x86_atoms,
-    parse_x86_atoms_lean, parse_x86_atoms_lean_str,
+    X86CertLeakMode, X86CpuReq, X86DataRefSiteCert, X86FrameState, X86RelocKindLean,
+    X86ShardedCertBundle, X86TargetRef, build_x86_atom_cert, emit_x86_atom_certs_lean,
+    emit_x86_atom_certs_lean_sharded, extract_x86_elf_atoms, extract_x86_elf_atoms_from_bytes,
+    filter_x86_atoms, parse_x86_atoms_lean, parse_x86_atoms_lean_str,
 };
 pub use frontend::{X86Frontend, X86IndirectSigs, X86SwitchTable};
 pub use loc::X86Loc;

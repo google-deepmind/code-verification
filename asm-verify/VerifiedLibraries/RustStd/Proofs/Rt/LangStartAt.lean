@@ -542,6 +542,7 @@ private theorem lang_start_internal_enter_main_core (vg : VaGranularity)
     (stdinRes : SepProp) (e1 e2 : FdEntry) (P_main : SepProp)
     (hlk : LangStartLinked pl)
     (hcode : ctx ⊢ langStartCodeCtx pl)
+    (hlse : ctx ⊢ lseFlagGuard lseFlag)
     (hdeps : LangStartMuslDepsGenAt vg onExit pl ctx tp auxvPtr dqThr dqLibc dqAuxv dq1 dq2
       thrByte auxPairs stdinRes e1 e2)
     (hsp_al : rb.sp.toNat % 16 = 0)
@@ -583,7 +584,7 @@ private theorem lang_start_internal_enter_main_core (vg : VaGranularity)
   have hcodeLs : ctx ⊢ CodeAtomLoaded langStartInternalAtom pl :=
     Entails.trans hcode (by dsimp only [langStartCodeCtx, langStartCleanupCodeCtx]; sep_cancel)
   have hcas8_relax := AbiCallOk.mono_ctx (ctx' := ctx)
-    (Entails.trans hcode (by dsimp only [langStartCodeCtx]; sep_cancel))
+    (ctx_with_lseFlagGuard (Entails.trans hcode (by dsimp only [langStartCodeCtx]; sep_cancel)) hlse)
     (aarch64_cas8_relax_sym_ok (onExit := onExit) dqLse lseFlag 0#64 hlk.sym_cas8_relax)
   have hmake_raw := make_handler_main_at_ok_of_deps vg onExit pl ctx (pl.symAddr "__libc") auxvPtr
     .full .full dqLibc dqAuxv auxPairs
@@ -740,7 +741,8 @@ private theorem lang_start_internal_enter_main_core (vg : VaGranularity)
         sigAltStackOwn { sp := base + 4096#64, size := altStackDataSize auxPairs, ssFlags := 0#32 } ∗
         protNoneRange base 4096 ∗
         ptsToUninit (base + 4096#64) (altStackTotalPgLen auxPairs - 4096) ∗
-        anonRange base (altStackTotalPgLen auxPairs)) ∗ _) ?_
+        anonRange base (altStackTotalPgLen auxPairs) ∗
+        mappedPageRange (base.toNat / PAGE_SIZE) (altStackTotalPgLen auxPairs / PAGE_SIZE)) ∗ _) ?_
   rw [sepExists_sepConj_left]
   refine Reaches.exists_left fun base => ?_
   refine Reaches.mono_pre (by sep_perm : _ ⊢
@@ -838,6 +840,7 @@ theorem lang_start_internal_enter_main_gen_at_reaches (vg : VaGranularity)
     (stdinRes : SepProp) (e1 e2 : FdEntry) (P_main : SepProp)
     (hlk : LangStartLinked pl)
     (hcode : appCtx ⊢ langStartCodeCtx pl)
+    (hlse : appCtx ⊢ lseFlagGuard lseFlag)
     (hdeps : LangStartMuslDepsGenAt vg onExit pl appCtx tp auxvPtr dqThr dqLibc dqAuxv dq1 dq2
       thrByte auxPairs stdinRes e1 e2)
     (hsp_al : rb.sp.toNat % 16 = 0)
@@ -861,7 +864,7 @@ theorem lang_start_internal_enter_main_gen_at_reaches (vg : VaGranularity)
   rw [hlk.sym_lang_start]
   refine lang_start_internal_enter_main_core vg tp auxvPtr mainDataPtr vtablePtr mainFnAddr argcVal argvVal
     dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqPanic dqRoot dqPoison dq1 dq2 lseFlag thrByte
-    auxPairs stdinRes e1 e2 P_main hlk hcode hdeps hsp_al hcap ?_
+    auxPairs stdinRes e1 e2 P_main hlk hcode hlse hdeps hsp_al hcap ?_
   intro base rb_main _ _ _ _ _ _ _ _ hx0 hsp hsp_al' _ hx30 _
   refine Reaches.mono_pre ?_
     (hmain rb_main
@@ -880,6 +883,7 @@ theorem lang_start_internal_enter_main_at_reaches (vg : VaGranularity)
     (stdinBytes : List (BitVec 8)) (e1 e2 : FdEntry) (P_main : SepProp)
     (hlk : LangStartLinked pl)
     (hcode : appCtx ⊢ langStartCodeCtx pl)
+    (hlse : appCtx ⊢ lseFlagGuard lseFlag)
     (hdeps : LangStartMuslDepsAt vg onExit pl appCtx tp auxvPtr dqThr dqLibc dqAuxv dq1 dq2
       thrByte auxPairs stdinBytes e1 e2)
     (hsp_al : rb.sp.toNat % 16 = 0)
@@ -902,7 +906,7 @@ theorem lang_start_internal_enter_main_at_reaches (vg : VaGranularity)
       divPost :=
   lang_start_internal_enter_main_gen_at_reaches vg tp auxvPtr mainDataPtr vtablePtr mainFnAddr
     argcVal argvVal dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqPanic dqRoot dqPoison dq1 dq2
-    lseFlag thrByte auxPairs (stdinStream stdinBytes) e1 e2 P_main hlk hcode hdeps.toGen
+    lseFlag thrByte auxPairs (stdinStream stdinBytes) e1 e2 P_main hlk hcode hlse hdeps.toGen
     hsp_al hcap hmain
 
 private theorem lang_start_internal_after_main_394
@@ -914,6 +918,7 @@ private theorem lang_start_internal_after_main_394
     (cleanupPre cleanupPost R_after stdoutPost : SepProp)
     (hlk : LangStartLinked pl)
     (hcode : ctx ⊢ langStartCodeCtx pl)
+    (hlse : ctx ⊢ lseFlagGuard lseFlag)
     (hsp_al : rb.sp.toNat % 16 = 0)
     (hcap_le_sp : cap ≤ rb.sp.toNat)
     (hcap_cl : 256 + (96 + cleanupBodyStack) ≤ cap)
@@ -972,7 +977,8 @@ private theorem lang_start_internal_after_main_394
   have hcodeLs : ctx ⊢ CodeAtomLoaded langStartInternalAtom pl :=
     Entails.trans hcode (by dsimp only [langStartCodeCtx, langStartCleanupCodeCtx]; sep_cancel)
   have hcas8_acq := AbiCallOk.mono_ctx (ctx' := ctx)
-    (Entails.trans hcode (by dsimp only [langStartCodeCtx, langStartCleanupCodeCtx]; sep_cancel))
+    (ctx_with_lseFlagGuard
+      (Entails.trans hcode (by dsimp only [langStartCodeCtx, langStartCleanupCodeCtx]; sep_cancel)) hlse)
     (aarch64_cas8_acq_sym_ok (onExit := onExit) dqLse lseFlag 0#64 hlk.sym_cas8_acq)
   have hven560 := hlk.ven_ls_560
   have hven3a8 := hlk.ven_ls_3a8
@@ -1075,6 +1081,7 @@ private theorem lang_start_internal_returning_core (vg : VaGranularity)
     (cleanupPre cleanupPost R_after : BitVec 64 → SepProp)
     (hlk : LangStartLinked pl)
     (hcode : ctx ⊢ langStartCodeCtx pl)
+    (hlse : ctx ⊢ lseFlagGuard lseFlag)
     (hdeps : LangStartMuslDepsGenAt vg onExit pl ctx tp auxvPtr dqThr dqLibc dqAuxv dq1 dq2
       thrByte auxPairs stdinRes e1 e2)
     (hmain : AbiCallOk onExit mainFnAddr ctx
@@ -1156,7 +1163,7 @@ private theorem lang_start_internal_returning_core (vg : VaGranularity)
         lseFlag thrByte auxPairs stdinRes e1 e2 P_main ∗ emp) ?_
   refine lang_start_internal_enter_main_core vg tp auxvPtr mainDataPtr vtablePtr mainFnAddr argcVal argvVal
     dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqPanic dqRoot dqPoison dq1 dq2 lseFlag thrByte
-    auxPairs stdinRes e1 e2 P_main hlk hcode hdeps hsp_al (by omega) ?_
+    auxPairs stdinRes e1 e2 P_main hlk hcode hlse hdeps hsp_al (by omega) ?_
   intro base rb_main hmin hpg hlim hcap_le_sp htls_al haux_51 haux_nz haux_bnd hx0_m hsp_m hsp_m_al hx29_m hx30_m hsimd_m
   have hmainCall := (AbiCallOk.def_iff.mp hmain) rb_main (cap - 256) hsp_m_al
     (by dsimp only [langStartMainCallbackSpec]; omega)
@@ -1179,7 +1186,7 @@ private theorem lang_start_internal_returning_core (vg : VaGranularity)
     refine Reaches.mono_pre ?_
       (lang_start_internal_after_main_394 tp auxvPtr vtablePtr mainFnAddr argcVal argvVal base retCode
         dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqPanic dqRoot dqPoison lseFlag thrByte auxPairs
-        (cleanupPre base) (cleanupPost base) (R_after base) stdoutPost hlk hcode hsp_al hcap_le_sp (by omega)
+        (cleanupPre base) (cleanupPost base) (R_after base) stdoutPost hlk hcode hlse hsp_al hcap_le_sp (by omega)
         hmin hpg hlim hret0 (by rw [hcs_m.sp_eq, hsp_m]) (by rw [hcs_m.x29_eq, hx29_m])
         (RtSimdCalleeSaved.trans hsimd_m (RtSimdCalleeSaved.of_cs hcs_m))
         (hOnce (rb.sp - 256#64) base hsp1_al8 htls_al hmin hpg hlim haux_51 haux_nz haux_bnd)
@@ -1212,6 +1219,7 @@ theorem lang_start_internal_stdin_at_ok_of_deps (vg : VaGranularity)
     (stdinRes : SepProp) (e1 e2 : FdEntry) (mainStack dropGlueStack : Nat)
     (P_main lineWriterPre lineWriterPost postMainRest : SepProp)
     (hlk : LangStartLinked pl)
+    (hlse : calleeCtx ⊢ lseFlagGuard lseFlag)
     (hdeps : LangStartMuslDepsGenAt vg onExit pl calleeCtx tp auxvPtr dqThr dqLibc dqAuxv dq1 dq2
       thrByte auxPairs stdinRes e1 e2)
     (hmain : AbiCallOk onExit mainFnAddr calleeCtx
@@ -1227,6 +1235,7 @@ theorem lang_start_internal_stdin_at_ok_of_deps (vg : VaGranularity)
   let ctx := langStartCodeCtx pl ∗ calleeCtx
   have hcode : ctx ⊢ langStartCodeCtx pl := by dsimp only [ctx]; sep_cancel
   have hsub : ctx ⊢ calleeCtx := by dsimp only [ctx]; sep_cancel
+  have hlse' : ctx ⊢ lseFlagGuard lseFlag := Entails.trans hsub hlse
   have hclCode : ctx ⊢ langStartCleanupCodeCtx pl :=
     Entails.trans hcode (by dsimp only [langStartCodeCtx]; sep_cancel)
   refine lang_start_internal_returning_core vg tp auxvPtr mainDataPtr vtablePtr mainFnAddr argcVal argvVal retCode
@@ -1255,7 +1264,7 @@ theorem lang_start_internal_stdin_at_ok_of_deps (vg : VaGranularity)
       ptsToU8 (unixGlobalsAddr pl + 4#64) .full 1#8 ∗ ptsToU64 (unixGlobalsAddr pl + 16#64) .full 1#64 ∗
       ptsToU64 (unixGlobalsAddr pl + 24#64) .full argcVal ∗ ptsToU64 (unixGlobalsAddr pl + 32#64) .full argvVal ∗
       ptsToU64 (unixGlobalsAddr pl + 96#64) .full 1#64 ∗ langStartSigActionsPost ∗ sigMaskOwn 0#64 ∗ postMainRest)
-    hlk hcode (hdeps.mono_ctx hsub) (AbiCallOk.mono_ctx hsub hmain)
+    hlk hcode hlse' (hdeps.mono_ctx hsub) (AbiCallOk.mono_ctx hsub hmain)
     (by change 256 + 544 ≤ 256 + max 544 (max mainStack (192 + max dropGlueStack 304)); omega)
     (by change 256 + mainStack ≤ 256 + max 544 (max mainStack (192 + max dropGlueStack 304)); omega)
     (by change 256 + (96 + (96 + max dropGlueStack 304)) ≤ 256 + max 544 (max mainStack (192 + max dropGlueStack 304)); omega)
@@ -1263,7 +1272,7 @@ theorem lang_start_internal_stdin_at_ok_of_deps (vg : VaGranularity)
       lang_start_once_init_ok onExit pl ctx ab0 tp auxvPtr base
         dqTidOut dqLse dqCleanupVtab dqOnce dqPanic dqRoot dqPoison dqLibc dqAuxv
         lseFlag auxPairs dropGlueStack lineWriterPre lineWriterPost
-        hlk.toLangStartCleanupLinked hclCode hab0 htls_al hmin hpg hlim
+        hlk.toLangStartCleanupLinked hclCode hlse' hab0 htls_al hmin hpg hlim
         (Nat.le_trans haux_51 (altStackAuxBound_le_pow35 vg)) haux_nz haux_bnd
         (AbiCallOk.mono_ctx hsub hdrop_glue) (AbiCallOk.mono_ctx hsub hdeps.getauxval_ok)
         (AbiCallOk.mono_ctx hsub (hdeps.sigaltstack_disable_ok base))
@@ -1285,6 +1294,7 @@ theorem lang_start_internal_stdin_gen_at_sym_ok (vg : VaGranularity)
     (lseFlag thrByte : BitVec 8) (auxPairs : List (BitVec 64 × BitVec 64)) (stdinRes : SepProp)
     (e1 e2 : FdEntry) (mainStack dropGlueStack : Nat) (P_main lineWriterPre lineWriterPost postMainRest : SepProp)
     (hlk : LangStartLinked pl) (hcode : appCtx ⊢ langStartCodeCtx pl)
+    (hlse : appCtx ⊢ lseFlagGuard lseFlag)
     (hdeps : LangStartMuslDepsGenAt vg onExit pl appCtx tp auxvPtr dqThr dqLibc dqAuxv dq1 dq2 thrByte auxPairs stdinRes e1 e2)
     (hmain : AbiCallOk onExit mainFnAddr appCtx (langStartMainCallbackSpec mainDataPtr retCode mainStack
       (langStartMainArgsEnvGenPre pl tp argcVal argvVal dqLse dqPanic dqLibc dq1 dq2 lseFlag stdinRes e1 e2 P_main)
@@ -1300,7 +1310,7 @@ theorem lang_start_internal_stdin_gen_at_sym_ok (vg : VaGranularity)
     (lang_start_internal_stdin_at_ok_of_deps vg onExit pl appCtx tp auxvPtr mainDataPtr vtablePtr mainFnAddr
       argcVal argvVal retCode dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqOnce dqPanic dqRoot
       dqPoison dq1 dq2 lseFlag thrByte auxPairs stdinRes e1 e2 mainStack dropGlueStack P_main lineWriterPre
-      lineWriterPost postMainRest hlk hdeps hmain hdrop_glue)
+      lineWriterPost postMainRest hlk hlse hdeps hmain hdrop_glue)
 
 /-- Atom-level proof of `std::rt::lang_start_internal` at granularity `vg` when `main` initializes `STDOUT`. -/
 theorem lang_start_internal_at_ok_of_deps (vg : VaGranularity)
@@ -1311,6 +1321,7 @@ theorem lang_start_internal_at_ok_of_deps (vg : VaGranularity)
     (stdinBytes : List (BitVec 8)) (e1 e2 : FdEntry) (mainStack dropGlueStack : Nat)
     (P_main lineWriterPre lineWriterPost postMainRest : SepProp)
     (hlk : LangStartLinked pl)
+    (hlse : calleeCtx ⊢ lseFlagGuard lseFlag)
     (hdeps : LangStartMuslDepsAt vg onExit pl calleeCtx tp auxvPtr dqThr dqLibc dqAuxv dq1 dq2 thrByte auxPairs stdinBytes e1 e2)
     (hmain : AbiCallOk onExit mainFnAddr calleeCtx
       (langStartMainCallbackSpec mainDataPtr retCode mainStack
@@ -1325,7 +1336,7 @@ theorem lang_start_internal_at_ok_of_deps (vg : VaGranularity)
   lang_start_internal_stdin_at_ok_of_deps vg onExit pl calleeCtx tp auxvPtr mainDataPtr vtablePtr
     mainFnAddr argcVal argvVal retCode dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqOnce
     dqPanic dqRoot dqPoison dq1 dq2 lseFlag thrByte auxPairs (stdinStream stdinBytes) e1 e2 mainStack
-    dropGlueStack P_main lineWriterPre lineWriterPost postMainRest hlk hdeps.toGen hmain hdrop_glue
+    dropGlueStack P_main lineWriterPre lineWriterPost postMainRest hlk hlse hdeps.toGen hmain hdrop_glue
 
 /-- Symbol-level `@[fn_spec]` contract for `_RNvNtCsiKaSbYLw9fL_3std2rt19lang_start_internal` (`STDOUT` initialized). -/
 @[fn_spec "_RNvNtCsiKaSbYLw9fL_3std2rt19lang_start_internal"]
@@ -1336,6 +1347,7 @@ theorem lang_start_internal_at_sym_ok (vg : VaGranularity) {onExit : ProcessOutc
     (lseFlag thrByte : BitVec 8) (auxPairs : List (BitVec 64 × BitVec 64)) (stdinBytes : List (BitVec 8))
     (e1 e2 : FdEntry) (mainStack dropGlueStack : Nat) (P_main lineWriterPre lineWriterPost postMainRest : SepProp)
     (hlk : LangStartLinked pl)
+    (hlse : calleeCtx ⊢ lseFlagGuard lseFlag)
     (hdeps : LangStartMuslDepsAt vg onExit pl calleeCtx tp auxvPtr dqThr dqLibc dqAuxv dq1 dq2 thrByte auxPairs stdinBytes e1 e2)
     (hmain : AbiCallOk onExit mainFnAddr calleeCtx (langStartMainCallbackSpec mainDataPtr retCode mainStack
       (langStartMainArgsEnvPre pl tp argcVal argvVal dqLse dqPanic dqLibc dq1 dq2 lseFlag stdinBytes e1 e2 P_main)
@@ -1349,7 +1361,7 @@ theorem lang_start_internal_at_sym_ok (vg : VaGranularity) {onExit : ProcessOutc
   rw [hlk.sym_lang_start]; exact lang_start_internal_at_ok_of_deps vg onExit pl calleeCtx tp auxvPtr mainDataPtr vtablePtr
     mainFnAddr argcVal argvVal retCode dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqOnce dqPanic dqRoot
     dqPoison dq1 dq2 lseFlag thrByte auxPairs stdinBytes e1 e2 mainStack dropGlueStack P_main lineWriterPre lineWriterPost
-    postMainRest hlk hdeps hmain hdrop_glue
+    postMainRest hlk hlse hdeps hmain hdrop_glue
 
 /-- Context-entailment (`appCtx ⊢ langStartCodeCtx pl`) contract for `lang_start_internal` (`STDOUT` initialized). -/
 theorem lang_start_internal_gen_at_sym_ok (vg : VaGranularity)
@@ -1359,6 +1371,7 @@ theorem lang_start_internal_gen_at_sym_ok (vg : VaGranularity)
     (lseFlag thrByte : BitVec 8) (auxPairs : List (BitVec 64 × BitVec 64)) (stdinBytes : List (BitVec 8))
     (e1 e2 : FdEntry) (mainStack dropGlueStack : Nat) (P_main lineWriterPre lineWriterPost postMainRest : SepProp)
     (hlk : LangStartLinked pl) (hcode : appCtx ⊢ langStartCodeCtx pl)
+    (hlse : appCtx ⊢ lseFlagGuard lseFlag)
     (hdeps : LangStartMuslDepsAt vg onExit pl appCtx tp auxvPtr dqThr dqLibc dqAuxv dq1 dq2 thrByte auxPairs stdinBytes e1 e2)
     (hmain : AbiCallOk onExit mainFnAddr appCtx (langStartMainCallbackSpec mainDataPtr retCode mainStack
       (langStartMainArgsEnvPre pl tp argcVal argvVal dqLse dqPanic dqLibc dq1 dq2 lseFlag stdinBytes e1 e2 P_main)
@@ -1373,7 +1386,7 @@ theorem lang_start_internal_gen_at_sym_ok (vg : VaGranularity)
     (lang_start_internal_at_sym_ok vg appCtx tp auxvPtr mainDataPtr vtablePtr mainFnAddr argcVal argvVal retCode
       dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqOnce dqPanic dqRoot dqPoison dq1 dq2
       lseFlag thrByte auxPairs stdinBytes e1 e2 mainStack dropGlueStack P_main lineWriterPre lineWriterPost
-      postMainRest hlk hdeps hmain hdrop_glue)
+      postMainRest hlk hlse hdeps hmain hdrop_glue)
 
 /-- Atom-level proof of `std::rt::lang_start_internal` at granularity `vg` and arbitrary
     `stdinRes : SepProp` when `main` never initializes `STDOUT`. -/
@@ -1385,6 +1398,7 @@ theorem lang_start_internal_uninit_stdin_at_ok_of_deps (vg : VaGranularity)
     (stdinRes : SepProp) (e1 e2 : FdEntry) (mainStack initStack : Nat)
     (P_main stdoutInitPre stdoutInitPost postMainRest : SepProp)
     (hlk : LangStartLinked pl)
+    (hlse : calleeCtx ⊢ lseFlagGuard lseFlag)
     (hdeps : LangStartMuslDepsGenAt vg onExit pl calleeCtx tp auxvPtr dqThr dqLibc dqAuxv dq1 dq2
       thrByte auxPairs stdinRes e1 e2)
     (hmain : AbiCallOk onExit mainFnAddr calleeCtx
@@ -1400,6 +1414,7 @@ theorem lang_start_internal_uninit_stdin_at_ok_of_deps (vg : VaGranularity)
   let ctx := langStartCodeCtx pl ∗ calleeCtx
   have hcode : ctx ⊢ langStartCodeCtx pl := by dsimp only [ctx]; sep_cancel
   have hsub : ctx ⊢ calleeCtx := by dsimp only [ctx]; sep_cancel
+  have hlse' : ctx ⊢ lseFlagGuard lseFlag := Entails.trans hsub hlse
   have hclCode : ctx ⊢ langStartCleanupCodeCtx pl :=
     Entails.trans hcode (by dsimp only [langStartCodeCtx]; sep_cancel)
   refine lang_start_internal_returning_core vg tp auxvPtr mainDataPtr vtablePtr mainFnAddr argcVal argvVal retCode
@@ -1425,7 +1440,7 @@ theorem lang_start_internal_uninit_stdin_at_ok_of_deps (vg : VaGranularity)
       ptsToU8 (unixGlobalsAddr pl + 4#64) .full 1#8 ∗ ptsToU64 (unixGlobalsAddr pl + 16#64) .full 1#64 ∗
       ptsToU64 (unixGlobalsAddr pl + 24#64) .full argcVal ∗ ptsToU64 (unixGlobalsAddr pl + 32#64) .full argvVal ∗
       ptsToU64 (unixGlobalsAddr pl + 96#64) .full 1#64 ∗ langStartSigActionsPost ∗ sigMaskOwn 0#64 ∗ postMainRest)
-    hlk hcode (hdeps.mono_ctx hsub) (AbiCallOk.mono_ctx hsub hmain)
+    hlk hcode hlse' (hdeps.mono_ctx hsub) (AbiCallOk.mono_ctx hsub hmain)
     (by change 256 + 544 ≤ 256 + max 544 (max mainStack (192 + max initStack 304)); omega)
     (by change 256 + mainStack ≤ 256 + max 544 (max mainStack (192 + max initStack 304)); omega)
     (by change 256 + (96 + (96 + max initStack 304)) ≤ 256 + max 544 (max mainStack (192 + max initStack 304)); omega)
@@ -1433,7 +1448,7 @@ theorem lang_start_internal_uninit_stdin_at_ok_of_deps (vg : VaGranularity)
       lang_start_once_uninit_ok onExit pl ctx ab0 tp auxvPtr base
         dqLse dqCleanupVtab dqPanic dqRoot dqPoison dqLibc dqAuxv
         lseFlag auxPairs initStack stdoutInitPre stdoutInitPost
-        hlk.toLangStartCleanupLinked hclCode hab0 hmin hpg hlim
+        hlk.toLangStartCleanupLinked hclCode hlse' hab0 hmin hpg hlim
         (Nat.le_trans haux_51 (altStackAuxBound_le_pow35 vg)) haux_nz haux_bnd
         (AbiCallOk.mono_ctx hsub hstdout_init) (AbiCallOk.mono_ctx hsub hdeps.getauxval_ok)
         (AbiCallOk.mono_ctx hsub (hdeps.sigaltstack_disable_ok base))
@@ -1455,6 +1470,7 @@ theorem lang_start_internal_uninit_stdin_gen_at_sym_ok (vg : VaGranularity)
     (lseFlag thrByte : BitVec 8) (auxPairs : List (BitVec 64 × BitVec 64)) (stdinRes : SepProp)
     (e1 e2 : FdEntry) (mainStack initStack : Nat) (P_main stdoutInitPre stdoutInitPost postMainRest : SepProp)
     (hlk : LangStartLinked pl) (hcode : appCtx ⊢ langStartCodeCtx pl)
+    (hlse : appCtx ⊢ lseFlagGuard lseFlag)
     (hdeps : LangStartMuslDepsGenAt vg onExit pl appCtx tp auxvPtr dqThr dqLibc dqAuxv dq1 dq2 thrByte auxPairs stdinRes e1 e2)
     (hmain : AbiCallOk onExit mainFnAddr appCtx (langStartMainCallbackSpec mainDataPtr retCode mainStack
       (langStartMainArgsEnvGenPre pl tp argcVal argvVal dqLse dqPanic dqLibc dq1 dq2 lseFlag stdinRes e1 e2 P_main)
@@ -1470,7 +1486,7 @@ theorem lang_start_internal_uninit_stdin_gen_at_sym_ok (vg : VaGranularity)
     (lang_start_internal_uninit_stdin_at_ok_of_deps vg onExit pl appCtx tp auxvPtr mainDataPtr vtablePtr
       mainFnAddr argcVal argvVal retCode dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqPanic
       dqRoot dqPoison dq1 dq2 lseFlag thrByte auxPairs stdinRes e1 e2 mainStack initStack P_main
-      stdoutInitPre stdoutInitPost postMainRest hlk hdeps hmain hstdout_init)
+      stdoutInitPre stdoutInitPost postMainRest hlk hlse hdeps hmain hstdout_init)
 
 /-- Atom-level proof of `std::rt::lang_start_internal` at granularity `vg` when `main` never initializes `STDOUT`. -/
 theorem lang_start_internal_uninit_at_ok_of_deps (vg : VaGranularity)
@@ -1481,6 +1497,7 @@ theorem lang_start_internal_uninit_at_ok_of_deps (vg : VaGranularity)
     (stdinBytes : List (BitVec 8)) (e1 e2 : FdEntry) (mainStack initStack : Nat)
     (P_main stdoutInitPre stdoutInitPost postMainRest : SepProp)
     (hlk : LangStartLinked pl)
+    (hlse : calleeCtx ⊢ lseFlagGuard lseFlag)
     (hdeps : LangStartMuslDepsAt vg onExit pl calleeCtx tp auxvPtr dqThr dqLibc dqAuxv dq1 dq2 thrByte auxPairs stdinBytes e1 e2)
     (hmain : AbiCallOk onExit mainFnAddr calleeCtx
       (langStartMainCallbackSpec mainDataPtr retCode mainStack
@@ -1495,7 +1512,7 @@ theorem lang_start_internal_uninit_at_ok_of_deps (vg : VaGranularity)
   lang_start_internal_uninit_stdin_at_ok_of_deps vg onExit pl calleeCtx tp auxvPtr mainDataPtr vtablePtr
     mainFnAddr argcVal argvVal retCode dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqPanic
     dqRoot dqPoison dq1 dq2 lseFlag thrByte auxPairs (stdinStream stdinBytes) e1 e2 mainStack initStack
-    P_main stdoutInitPre stdoutInitPost postMainRest hlk hdeps.toGen hmain hstdout_init
+    P_main stdoutInitPre stdoutInitPost postMainRest hlk hlse hdeps.toGen hmain hstdout_init
 
 /-- Symbol-level `@[fn_spec]` contract for `_RNvNtCsiKaSbYLw9fL_3std2rt19lang_start_internal` (`STDOUT` uninitialized). -/
 @[fn_spec "_RNvNtCsiKaSbYLw9fL_3std2rt19lang_start_internal"]
@@ -1506,6 +1523,7 @@ theorem lang_start_internal_uninit_at_sym_ok (vg : VaGranularity) {onExit : Proc
     (lseFlag thrByte : BitVec 8) (auxPairs : List (BitVec 64 × BitVec 64)) (stdinBytes : List (BitVec 8))
     (e1 e2 : FdEntry) (mainStack initStack : Nat) (P_main stdoutInitPre stdoutInitPost postMainRest : SepProp)
     (hlk : LangStartLinked pl)
+    (hlse : calleeCtx ⊢ lseFlagGuard lseFlag)
     (hdeps : LangStartMuslDepsAt vg onExit pl calleeCtx tp auxvPtr dqThr dqLibc dqAuxv dq1 dq2 thrByte auxPairs stdinBytes e1 e2)
     (hmain : AbiCallOk onExit mainFnAddr calleeCtx (langStartMainCallbackSpec mainDataPtr retCode mainStack
       (langStartMainArgsEnvPre pl tp argcVal argvVal dqLse dqPanic dqLibc dq1 dq2 lseFlag stdinBytes e1 e2 P_main)
@@ -1519,7 +1537,7 @@ theorem lang_start_internal_uninit_at_sym_ok (vg : VaGranularity) {onExit : Proc
   rw [hlk.sym_lang_start]; exact lang_start_internal_uninit_at_ok_of_deps vg onExit pl calleeCtx tp auxvPtr mainDataPtr
     vtablePtr mainFnAddr argcVal argvVal retCode dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqPanic dqRoot
     dqPoison dq1 dq2 lseFlag thrByte auxPairs stdinBytes e1 e2 mainStack initStack P_main stdoutInitPre stdoutInitPost
-    postMainRest hlk hdeps hmain hstdout_init
+    postMainRest hlk hlse hdeps hmain hstdout_init
 
 /-- Context-entailment (`appCtx ⊢ langStartCodeCtx pl`) contract for `lang_start_internal` (`STDOUT` uninitialized). -/
 theorem lang_start_internal_uninit_gen_at_sym_ok (vg : VaGranularity)
@@ -1529,6 +1547,7 @@ theorem lang_start_internal_uninit_gen_at_sym_ok (vg : VaGranularity)
     (lseFlag thrByte : BitVec 8) (auxPairs : List (BitVec 64 × BitVec 64)) (stdinBytes : List (BitVec 8))
     (e1 e2 : FdEntry) (mainStack initStack : Nat) (P_main stdoutInitPre stdoutInitPost postMainRest : SepProp)
     (hlk : LangStartLinked pl) (hcode : appCtx ⊢ langStartCodeCtx pl)
+    (hlse : appCtx ⊢ lseFlagGuard lseFlag)
     (hdeps : LangStartMuslDepsAt vg onExit pl appCtx tp auxvPtr dqThr dqLibc dqAuxv dq1 dq2 thrByte auxPairs stdinBytes e1 e2)
     (hmain : AbiCallOk onExit mainFnAddr appCtx (langStartMainCallbackSpec mainDataPtr retCode mainStack
       (langStartMainArgsEnvPre pl tp argcVal argvVal dqLse dqPanic dqLibc dq1 dq2 lseFlag stdinBytes e1 e2 P_main)
@@ -1543,7 +1562,7 @@ theorem lang_start_internal_uninit_gen_at_sym_ok (vg : VaGranularity)
     (lang_start_internal_uninit_at_sym_ok vg appCtx tp auxvPtr mainDataPtr vtablePtr mainFnAddr argcVal argvVal retCode
       dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqPanic dqRoot dqPoison dq1 dq2
       lseFlag thrByte auxPairs stdinBytes e1 e2 mainStack initStack P_main stdoutInitPre stdoutInitPost
-      postMainRest hlk hdeps hmain hstdout_init)
+      postMainRest hlk hlse hdeps hmain hstdout_init)
 
 /-! ## 3. Turnkey Uninitialized-`STDOUT` Cleanup Unifying Directly Into `langStartInternalAtSpec` -/
 
@@ -1603,7 +1622,8 @@ private def StdoutCleanupVtabSlotAt (pl : LinkPlacement) : SepProp :=
 theorem stdout_cleanup_initialize_nonnull_atom_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (dqLse : Dfrac) (lseFlag : BitVec 8) (hlk : StdoutCleanupUninitLinked pl)
-    (hcl_code : ctx ⊢ langStartCleanupCodeCtx pl) (hst_code : ctx ⊢ stdoutCleanupUninitCodeCtx pl) :
+    (hcl_code : ctx ⊢ langStartCleanupCodeCtx pl) (hst_code : ctx ⊢ stdoutCleanupUninitCodeCtx pl)
+    (hlse : ctx ⊢ lseFlagGuard lseFlag) :
     AbiCallOk onExit (pl.atomAddr onceLockStdoutCleanupInitAtomId) ctx
       (onceLockStdoutCleanupInitNonnullSpec pl dqLse lseFlag) := by
   have hcode : ctx ⊢ CodeAtomLoaded stdoutCleanupInitializeAtom pl :=
@@ -1649,7 +1669,7 @@ theorem stdout_cleanup_initialize_nonnull_atom_ok {onExit : ProcessOutcome → P
     (pl.atomAddr stdoutCleanupVtableDataAtom.id) (pl.atomAddr stdoutCleanupClosureAtom.id) dqLse .discarded lseFlag 0
     (stdoutCleanupClosurePre pl (rb.sp - 64#64 + 32#64) (rb.sp - 64#64 + 8#64) rb.x0)
     (stdoutCleanupClosurePost pl (rb.sp - 64#64 + 32#64) (rb.sp - 64#64 + 8#64) rb.x0)
-    hlk.sym_once_call hlk.sym_cas4_acq hlk.sym_swp4_rel hcode_once hcode_cas hcode_swp
+    hlk.sym_once_call hlk.sym_cas4_acq hlk.sym_swp4_rel hcode_once hcode_cas hcode_swp hlse
     hlk.ven_once_60 hlk.ven_once_1f4 hlk.ven_once_124 hclos_ok
   dsimp only [StdoutCleanupVtabSlotAt]
   have h8_8 : (rb.sp - 64#64 + 8#64) + 8#64 = rb.sp - 64#64 + 16#64 := by rw [BitVec.add_assoc]; rfl
@@ -1798,6 +1818,7 @@ theorem lang_start_internal_uninit_ready_stdin_gen_at_sym_ok (vg : VaGranularity
     (P_main lineWriterPost postMainRest : SepProp)
     (hlk : StdoutCleanupUninitLinked pl) (hcode : appCtx ⊢ langStartCodeCtx pl)
     (hst_code : appCtx ⊢ stdoutCleanupUninitCodeCtx pl)
+    (hlse : appCtx ⊢ lseFlagGuard lseFlag)
     (hdeps : LangStartMuslDepsGenAt vg onExit pl appCtx tp auxvPtr dqThr dqLibc dqAuxv dq1 dq2
       thrByte auxPairs stdinRes e1 e2)
     (hmain : AbiCallOk onExit mainFnAddr appCtx
@@ -1841,22 +1862,22 @@ theorem lang_start_internal_uninit_ready_stdin_gen_at_sym_ok (vg : VaGranularity
       ptsToU64 (unixGlobalsAddr pl + 24#64) .full argcVal ∗ ptsToU64 (unixGlobalsAddr pl + 32#64) .full argvVal ∗
       ptsToU64 (unixGlobalsAddr pl + 96#64) .full 1#64 ∗ langStartSigActionsPost ∗ sigMaskOwn 0#64 ∗
       lineWriterPost ∗ postMainRest)
-    hlk.toLangStartLinked hcode hdeps hmain
+    hlk.toLangStartLinked hcode hlse hdeps hmain
     (by change 256 + 544 ≤ 256 + max 544 (max mainStack (192 + max dropGlueStack 304)); omega)
     (by change 256 + mainStack ≤ 256 + max 544 (max mainStack (192 + max dropGlueStack 304)); omega)
     (by change 256 + (96 + (96 + max 160 304)) ≤ 256 + max 544 (max mainStack (192 + max dropGlueStack 304)); omega)
     (fun ab0 base hab0 _ hmin hpg hlim haux_51 haux_nz haux_bnd => by
       have haux_35 := Nat.le_trans haux_51 (altStackAuxBound_le_pow35 vg)
       have hbase_ne0 := base_add_4096_ne_zero_at hmin hlim
-      have hinit := stdout_cleanup_initialize_nonnull_atom_ok (onExit := onExit) (dfracHalf dqLse) lseFlag hlk hcl_code hst_code
+      have hinit := stdout_cleanup_initialize_nonnull_atom_ok (onExit := onExit) (dfracHalf dqLse) lseFlag hlk hcl_code hst_code hlse
       have hdrop_raw := drop_handler_active_ok_of_deps onExit pl appCtx tp (pl.symAddr "__libc") auxvPtr base
         (dfracHalf dqLse) dqPanic dqRoot dqPoison .full dqLibc dqAuxv lseFlag auxPairs
         hdeps.getauxval_ok (hdeps.sigaltstack_disable_ok base) (hdeps.munmap_ok base) hdeps.errno_ok
-        (AbiCallOk.mono_ctx (Entails.trans hcl_code (by dsimp only [langStartCleanupCodeCtx]; sep_cancel))
+        (AbiCallOk.mono_ctx (ctx_with_lseFlagGuard (Entails.trans hcl_code (by dsimp only [langStartCleanupCodeCtx]; sep_cancel)) hlse)
           (aarch64_cas4_acq_sym_ok (onExit := onExit) (dfracHalf dqLse) lseFlag 0#32 hlk.sym_cas4_acq))
-        (AbiCallOk.mono_ctx (Entails.trans hcl_code (by dsimp only [langStartCleanupCodeCtx]; sep_cancel))
+        (AbiCallOk.mono_ctx (ctx_with_lseFlagGuard (Entails.trans hcl_code (by dsimp only [langStartCleanupCodeCtx]; sep_cancel)) hlse)
           (aarch64_cas8_acq_sym_ok (onExit := onExit) (dfracHalf dqLse) lseFlag 0#64 hlk.sym_cas8_acq))
-        (AbiCallOk.mono_ctx (Entails.trans hcl_code (by dsimp only [langStartCleanupCodeCtx]; sep_cancel))
+        (AbiCallOk.mono_ctx (ctx_with_lseFlagGuard (Entails.trans hcl_code (by dsimp only [langStartCleanupCodeCtx]; sep_cancel)) hlse)
           (aarch64_swp4_rel_sym_ok (onExit := onExit) (dfracHalf dqLse) lseFlag 1#32 hlk.sym_swp4_rel))
         hlk.ven_drop_28 hlk.ven_drop_58 hlk.ven_drop_64 hlk.ven_drop_68 hlk.ven_drop_84 hlk.ven_drop_c8 hlk.ven_drop_2d4
       have hdropCtx : appCtx ⊢ CodeAtomLoaded dropHandlerAtom pl ∗
@@ -1875,6 +1896,7 @@ theorem lang_start_internal_uninit_ready_stdin_gen_at_sym_ok (vg : VaGranularity
         ptsToU64 (pl.symAddr "__libc" + 8#64) dqLibc auxvPtr ∗ ptsTo auxvPtr dqAuxv (encodeAuxvPairs auxPairs) ∗
         sigAltStackOwn { sp := base + 4096#64, size := altStackDataSize auxPairs, ssFlags := 0#32 } ∗
         protNoneRange base 4096 ∗ ptsToUninit (base + 4096#64) (pgLen - 4096) ∗
+        mappedPageRange (base.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE) ∗
         langStartThreadInfoGlobals pl dqPanic dqRoot dqPoison
       let dropCorePost := tpidrOwn .discarded tp ∗ ErrnoOwn ∗ ptsToU64 (unixGlobalsAddr pl + 88#64) .full 4096#64 ∗
         ptsToU64 (pl.symAddr "__libc" + 8#64) dqLibc auxvPtr ∗ ptsTo auxvPtr dqAuxv (encodeAuxvPairs auxPairs) ∗
@@ -1940,6 +1962,7 @@ theorem lang_start_internal_uninit_ready_stdin_gen_at_sym_ok (vg : VaGranularity
         (Entails.trans hcl_code (by dsimp only [langStartCleanupCodeCtx]; sep_cancel))
         (Entails.trans hcl_code (by dsimp only [langStartCleanupCodeCtx]; sep_cancel))
         (Entails.trans hcl_code (by dsimp only [langStartCleanupCodeCtx]; sep_cancel))
+        hlse
         hlk.ven_once_60 hlk.ven_once_1f4 hlk.ven_once_124 hfn)
     (fun base => by
       dsimp only [langStartMainArgsUninitPost, langStartMainUninitPost, langStartThreadInfoGlobals]
@@ -1961,6 +1984,7 @@ theorem lang_start_internal_uninit_ready_at_sym_ok (vg : VaGranularity)
     (P_main lineWriterPost postMainRest : SepProp)
     (hlk : StdoutCleanupUninitLinked pl) (hcode : appCtx ⊢ langStartCodeCtx pl)
     (hst_code : appCtx ⊢ stdoutCleanupUninitCodeCtx pl)
+    (hlse : appCtx ⊢ lseFlagGuard lseFlag)
     (hdeps : LangStartMuslDepsAt vg onExit pl appCtx tp auxvPtr dqThr dqLibc dqAuxv dq1 dq2 thrByte auxPairs stdinBytes e1 e2)
     (hmain : AbiCallOk onExit mainFnAddr appCtx
       (langStartMainCallbackSpec mainDataPtr retCode mainStack
@@ -1974,7 +1998,7 @@ theorem lang_start_internal_uninit_ready_at_sym_ok (vg : VaGranularity)
   lang_start_internal_uninit_ready_stdin_gen_at_sym_ok vg tp auxvPtr mainDataPtr vtablePtr mainFnAddr
     argcVal argvVal retCode dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqPanic dqRoot
     dqPoison dq1 dq2 lseFlag thrByte auxPairs (stdinStream stdinBytes) e1 e2 mainStack dropGlueStack
-    P_main lineWriterPost postMainRest hlk hcode hst_code hdeps.toGen hmain
+    P_main lineWriterPost postMainRest hlk hcode hst_code hlse hdeps.toGen hmain
 
 end VerifiedLibraries.RustStd
 

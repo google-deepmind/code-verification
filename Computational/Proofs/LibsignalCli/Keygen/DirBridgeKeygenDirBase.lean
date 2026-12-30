@@ -213,7 +213,8 @@ private theorem foldl_setDir_entries (prefs : List Arm64.FsPath) (fs : Arm64.FsS
   induction prefs generalizing fs with
   | nil => simp
   | cons p ps ih =>
-      rw [List.foldl_cons, ih _ (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry hwf p (some .dir))]
+      rw [List.foldl_cons, ih (fs.setEntry p (some .dir))
+        (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry hwf p (some .dir))]
       by_cases hps : k ∈ ps
       · simp [hps]
       · rw [LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.state_entries_setEntry hwf p k (some .dir)]
@@ -265,14 +266,19 @@ private theorem filesFold_entries_of_isKeygenFsKey (files : List (String × List
   | cons f rest ih =>
       unfold filesFold at ih ⊢
       have hf_kg := hfiles f (List.Mem.head _)
-      have hwf_anc := LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.foldl_dir hwf
+      let fsAnc := (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath f.1)).dropLast.foldl
+        (fun acc pref => acc.setEntry pref (some .dir)) fs
+      let fsStep := fsAnc.setEntry (Arm64.normalizePath f.1) (some (.file f.2))
+      have hwf_anc : FsTreeWf fsAnc.tree := LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.foldl_dir hwf
         (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath f.1)).dropLast
-      have hwf_step := LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry hwf_anc
-        (Arm64.normalizePath f.1) (some (.file f.2))
+      have hwf_step : FsTreeWf fsStep.tree :=
+        LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry hwf_anc
+          (Arm64.normalizePath f.1) (some (.file f.2))
       rw [List.foldl_cons]
       dsimp only
       simp only [isKeygenFsKey_nonEmpty hf_kg, Bool.false_eq_true, ↓reduceIte]
-      rw [ih _ hwf_step (fun x hx => hfiles x (List.Mem.tail _ hx)), List.reverse_cons, List.find?_append]
+      change (List.foldl _ fsStep rest).entries k = _
+      rw [ih fsStep hwf_step (fun x hx => hfiles x (List.Mem.tail _ hx)), List.reverse_cons, List.find?_append]
       cases rest.reverse.find? (fun e => Arm64.normalizePath e.1 == k) with
       | some e => rfl
       | none =>
@@ -298,14 +304,19 @@ private theorem filesFold_entries_of_not_isKeygenFsKey (files : List (String × 
   | cons f rest ih =>
       unfold filesFold at ih ⊢
       have hf_kg := hfiles f (List.Mem.head _)
-      have hwf_anc := LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.foldl_dir hwf
+      let fsAnc := (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath f.1)).dropLast.foldl
+        (fun acc pref => acc.setEntry pref (some .dir)) fs
+      let fsStep := fsAnc.setEntry (Arm64.normalizePath f.1) (some (.file f.2))
+      have hwf_anc : FsTreeWf fsAnc.tree := LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.foldl_dir hwf
         (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath f.1)).dropLast
-      have hwf_step := LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry hwf_anc
-        (Arm64.normalizePath f.1) (some (.file f.2))
+      have hwf_step : FsTreeWf fsStep.tree :=
+        LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry hwf_anc
+          (Arm64.normalizePath f.1) (some (.file f.2))
       rw [List.foldl_cons]
       dsimp only
       simp only [isKeygenFsKey_nonEmpty hf_kg, Bool.false_eq_true, ↓reduceIte]
-      rw [ih _ hwf_step (fun x hx => hfiles x (List.Mem.tail _ hx))]
+      change (List.foldl _ fsStep rest).entries k = _
+      rw [ih fsStep hwf_step (fun x hx => hfiles x (List.Mem.tail _ hx))]
       have hne : k ≠ Arm64.normalizePath f.1 := fun h => hnot (h ▸ hf_kg)
       rw [LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.state_entries_setEntry hwf_anc _ k _]
       simp only [hne, ↓reduceIte]
@@ -352,18 +363,18 @@ theorem filesOf_hit_kg (pre suf : List (String × List (BitVec 8)))
   have hwf_pre : FsTreeWf (filesFold pre {}).tree :=
     LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.filesFold
       LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.base pre
-  have hwf_anc := LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.foldl_dir hwf_pre
+  let fsAnc := (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath p)).dropLast.foldl
+    (fun acc pref => acc.setEntry pref (some .dir)) (filesFold pre {})
+  let fsStep := fsAnc.setEntry (Arm64.normalizePath p) (some (.file bs))
+  have hwf_anc : FsTreeWf fsAnc.tree := LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.foldl_dir hwf_pre
     (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath p)).dropLast
-  have hwf_step := LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry hwf_anc
-    (Arm64.normalizePath p) (some (.file bs))
+  have hwf_step : FsTreeWf fsStep.tree :=
+    LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry hwf_anc
+      (Arm64.normalizePath p) (some (.file bs))
   rw [show filesFold ((p, bs) :: suf) (filesFold pre {}) =
-      filesFold suf
-        (if (Arm64.normalizePath p).isEmpty then filesFold pre {}
-         else ((Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath p)).dropLast.foldl
-           (fun acc pref => acc.setEntry pref (some .dir)) (filesFold pre {})).setEntry
-             (Arm64.normalizePath p) (some (.file bs))) from rfl]
+      filesFold suf (if (Arm64.normalizePath p).isEmpty then filesFold pre {} else fsStep) from rfl]
   simp only [isKeygenFsKey_nonEmpty hp, Bool.false_eq_true, ↓reduceIte]
-  rw [filesFold_entries_of_isKeygenFsKey suf _ hwf_step hsuf hp,
+  rw [filesFold_entries_of_isKeygenFsKey suf fsStep hwf_step hsuf hp,
     List.find?_eq_none.mpr fun e he => mt eq_of_beq (hnin e (List.mem_reverse.mp he)).symm,
     LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.state_entries_setEntry hwf_anc _ _ _]
   simp [fileOfEntry]
@@ -1268,7 +1279,9 @@ private theorem filesFold_non_keygen_eq_dirsFold {dirs : List String}
   · rfl
 
 private theorem initFsState_entries_all (i : Arm64.Process.ProcessInputs) (q : Arm64.FsPath) :
-    (Arm64.Process.initFsState i).tree.entries q = (filesFold i.files (dirsFold i.dirs {})).entries q :=
+    (Arm64.Process.initFsState i).kernel.tree.entries q = (filesFold i.files (dirsFold i.dirs {})).entries q := by
+  change (Arm64.Process.initFsState i).tree.entries q = _
+  rw [LibsignalBinary.UntrustedSpecs.SignalSession.initFsState_tree]
   rfl
 
 private theorem initFsState_files_keygen_eq {dirs : List String}

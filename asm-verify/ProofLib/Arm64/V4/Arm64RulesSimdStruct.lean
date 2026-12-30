@@ -890,7 +890,11 @@ private theorem arm64_step_mem_read_mem_wp_opt
         AsmCore.memAccessBytes
           (_root_.Arm64.instEffectsBase s0 (_root_.Arm64.execInstPure insn s0) insn) =
           allBs.length)
-    (hPmem : ∀ m : Memory, Pmem m → AtomSep.ExecAtEffMem.MemReadOk m ea allBs) :
+    (hPmem : ∀ m : Memory, Pmem m → AtomSep.ExecAtEffMem.MemReadOk m ea allBs)
+    (hdet : AtomSep.isDetPureInst insn = true := by rfl)
+    (hnm : AtomSep.isMovprfxInst insn = false := by rfl)
+    (hnot_ldxr : AtomSep.isExclLoadInst insn = false := by rfl)
+    (hcpu : AtomSep.instrSupportedBy .baseline insn = true := by rfl) :
     (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc insn ∗
       modeCredits lm allBs.length ∗
       arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr) ⊢
@@ -900,7 +904,7 @@ private theorem arm64_step_mem_read_mem_wp_opt
             (arm64L0MachineOpt useTpidr).leakRes lm (tr ++ [.pc pc, .memRead ea allBs.length]))) := by
   have hNotSvc : insn ≠ .system false 0#16 := by
     intro h; subst h; simp [AtomSep.evalMemReadAddr?] at hAddr
-  have hEvalCore := AtomSep.evalMemRead_sound hSp hAddr rfl hFin
+  have hEvalCore := AtomSep.evalMemRead_sound hSp hAddr rfl hFin hcpu
   have hDitPres : ∀ s0 : _root_.Arm64.State,
       s0.pc = pc → AtomSep.MachineRegs.ofState s0 = AtomSep.MachineRegs.ofState s →
       AtomSep.UserVaMappedMem s0.mem →
@@ -909,7 +913,8 @@ private theorem arm64_step_mem_read_mem_wp_opt
         s0.mem.read8 (ea + BitVec.ofNat 64 i) = allBs[i]'hi) →
       (_root_.Arm64.execInstPure insn s0).dit = s0.dit := by
     intro s0 hpc0 hrb0 hva0 hcan0 hr80
-    rw [AtomSep.evalMemRead_evalInst_eq hpc0 hrb0 hva0 hSp hAddr rfl hFin hcan0 hr80]; rfl
+    rw [AtomSep.evalMemRead_evalInst_eq hpc0 hrb0 hva0 hSp hAddr rfl hFin hcan0 hr80
+      (AtomSep.instrSupportedBy_of_baseline hcpu s0.cpu)]; rfl
   rw [hErased.eq_erased]
   simp only [arm64ModeCtx, arm64DecodedAt, arm64StateOwnOpt, modeCredits,
     arm64L0MachineOpt_ditCtx_erased, arm64L0MachineOpt_leakRes_erased,
@@ -935,7 +940,7 @@ private theorem arm64_step_mem_read_mem_wp_opt
         instEffects_pc_syscallTrace_memAccessBytes pc s0 _ insn allBs.length hSyBase hMemBase
       exact ⟨hst', hpc', hrb', hPdelta, hmem', htpidr', hbrks', hbrk', hphys', hfs', htrace',
         hsa', hsas', hsm', hsp', hexcl', hDitPres s0 hpc0 hrb0 hva0 hcan0 hr80⟩) hNotSvc
-    (fun rt h => by subst h; simp [AtomSep.evalMemReadAddr?] at hAddr)
+    (fun rt h => by subst h; simp [AtomSep.evalMemReadAddr?] at hAddr) hdet hnm hnot_ldxr
   ipm have hMC consuming hMem by AtomSep.memCreditsUnbounded_mint allBs.length
   have hStepFramed :
       ((AtomSep.codeAt pc (leBytes32 word) ∗
@@ -1032,7 +1037,11 @@ private theorem arm64_step_mem_read_quad_wp_opt
       AtomSep.UserVaMappedMem s0.mem →
       s0.mem.canRead ea (bs0 ++ bs1 ++ bs2 ++ bs3).length = true →
       _root_.Arm64.instEffectsBase s0 (_root_.Arm64.execInstPure insn s0) insn =
-        [.memRead ea (bs0 ++ bs1 ++ bs2 ++ bs3).length]) :
+        [.memRead ea (bs0 ++ bs1 ++ bs2 ++ bs3).length])
+    (hdet : AtomSep.isDetPureInst insn = true := by rfl)
+    (hnm : AtomSep.isMovprfxInst insn = false := by rfl)
+    (hnot_ldxr : AtomSep.isExclLoadInst insn = false := by rfl)
+    (hcpu : AtomSep.instrSupportedBy .baseline insn = true := by rfl) :
     let total := (bs0 ++ bs1 ++ bs2 ++ bs3).length
     let pts := AtomSep.ptsTo ea dq0 bs0 ∗
       AtomSep.ptsTo (ea + BitVec.ofNat 64 bs0.length) dq1 bs1 ∗
@@ -1047,7 +1056,7 @@ private theorem arm64_step_mem_read_quad_wp_opt
   intro total pts
   have hNotSvc : insn ≠ .system false 0#16 := by
     intro h; subst h; simp [AtomSep.evalMemReadAddr?] at hAddr
-  have hEvalCore := AtomSep.evalMemRead_sound hSp hAddr rfl hFin
+  have hEvalCore := AtomSep.evalMemRead_sound hSp hAddr rfl hFin hcpu
   have hDitPres : ∀ s0 : _root_.Arm64.State,
       s0.pc = pc → AtomSep.MachineRegs.ofState s0 = AtomSep.MachineRegs.ofState s →
       AtomSep.UserVaMappedMem s0.mem →
@@ -1056,7 +1065,8 @@ private theorem arm64_step_mem_read_quad_wp_opt
         s0.mem.read8 (ea + BitVec.ofNat 64 i) = (bs0 ++ bs1 ++ bs2 ++ bs3)[i]'hi) →
       (_root_.Arm64.execInstPure insn s0).dit = s0.dit := by
     intro s0 hpc0 hrb0 hva0 hcan0 hr80
-    rw [AtomSep.evalMemRead_evalInst_eq hpc0 hrb0 hva0 hSp hAddr rfl hFin hcan0 hr80]; rfl
+    rw [AtomSep.evalMemRead_evalInst_eq hpc0 hrb0 hva0 hSp hAddr rfl hFin hcan0 hr80
+      (AtomSep.instrSupportedBy_of_baseline hcpu s0.cpu)]; rfl
   cases lm with
   | erased =>
     simp only [arm64ModeCtx, arm64DecodedAt, arm64StateOwnOpt, modeCredits,
@@ -1091,7 +1101,7 @@ private theorem arm64_step_mem_read_quad_wp_opt
             · exact Or.inl rfl
             · exact Or.inr ⟨_, rfl⟩
         exact ⟨hst', hpc', hrb', hPdelta, hmem', htpidr', hbrks', hbrk', hphys', hfs', htrace',
-          hsa', hsas', hsm', hsp', hexcl', hDitPres s0 hpc0 hrb0 hva0 hcan0 hr80, hfpcr'⟩) hNotSvc
+          hsa', hsas', hsm', hsp', hexcl', hDitPres s0 hpc0 hrb0 hva0 hcan0 hr80, hfpcr'⟩) hNotSvc hdet hnm hnot_ldxr
     ipm have hMC consuming hMem by AtomSep.memCreditsUnbounded_mint total
     have hPost :
         (((AtomSep.effectsIgnored ∗ AtomSep.ctTraceIgnored ∗ AtomSep.memSpent total) ∗
@@ -1136,7 +1146,7 @@ private theorem arm64_step_mem_read_quad_wp_opt
           dsimp only [_root_.Arm64.instEffects]
           rw [hBase, hdit0', hDit]; rfl
         exact ⟨hst', hpc', hrb', hPdelta, hmem', htpidr', hbrks', hbrk', hphys', hfs', htrace',
-          hsa', hsas', hsm', hsp', hexcl', hDitPres s0 hpc0 hrb0 hva0 hcan0 hr80, hfpcr'⟩) hNotSvc
+          hsa', hsas', hsm', hsp', hexcl', hDitPres s0 hpc0 hrb0 hva0 hcan0 hr80, hfpcr'⟩) hNotSvc hdet hnm hnot_ldxr
     have hTrPost : AsmCore.ctTrace? (tr ++ effDelta) = some (tr ++ effDelta) :=
       AtomSep.Effects.ctTrace?_append_some hTr (rfl : AsmCore.ctTrace? effDelta = some effDelta)
     have hPost :
@@ -1177,7 +1187,10 @@ private theorem arm64_step_mem_write_erased_wp_opt
           (_root_.Arm64.instEffectsBase s0 (_root_.Arm64.execInstPure insn s0) insn) = [] ∧
         AsmCore.memAccessBytes
           (_root_.Arm64.instEffectsBase s0 (_root_.Arm64.execInstPure insn s0) insn) =
-          newBs.length) :
+          newBs.length)
+    (hdet : AtomSep.isDetPureInst insn = true := by rfl)
+    (hnm : AtomSep.isMovprfxInst insn = false := by rfl)
+    (hcpu : AtomSep.instrSupportedBy .baseline insn = true := by rfl) :
     (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc insn ∗
       modeCredits lm newBs.length ∗
       arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
@@ -1188,14 +1201,15 @@ private theorem arm64_step_mem_write_erased_wp_opt
           AtomSep.ptsTo ea .full newBs) := by
   have hNotSvc : insn ≠ .system false 0#16 := by
     intro h; subst h; simp [AtomSep.evalMemWrite?] at hWrite
-  have hEvalCore := AtomSep.evalMemWrite_sound hSp hWrite
+  have hEvalCore := AtomSep.evalMemWrite_sound hSp hWrite hcpu
   have hDitPres : ∀ s0 : _root_.Arm64.State,
       s0.pc = pc → AtomSep.MachineRegs.ofState s0 = AtomSep.MachineRegs.ofState s →
       AtomSep.UserVaMappedMem s0.mem →
       s0.mem.canWrite ea newBs.length = true →
       (_root_.Arm64.execInstPure insn s0).dit = s0.dit := by
     intro s0 hpc0 hrb0 hva0 hcan0
-    rw [AtomSep.evalMemWrite_evalInst_eq hpc0 hrb0 hva0 hSp hWrite hcan0]; rfl
+    rw [AtomSep.evalMemWrite_evalInst_eq hpc0 hrb0 hva0 hSp hWrite hcan0
+      (AtomSep.instrSupportedBy_of_baseline hcpu s0.cpu)]; rfl
   rw [hErased.eq_erased]
   simp only [arm64ModeCtx, arm64DecodedAt, arm64StateOwnOpt, modeCredits, wpWritable,
     arm64L0MachineOpt_ditCtx_erased, arm64L0MachineOpt_leakRes_erased,
@@ -1231,7 +1245,7 @@ private theorem arm64_step_mem_write_erased_wp_opt
             (_root_.Arm64.execInstPure insn s0) insn) :=
           instEffects_pc_syscallTrace_memAccessBytes pc s0 _ insn newBs.length hSyBase hMemBase
         exact ⟨hst', hpc', hrb', hPdelta, hmem', htpidr', hbrks', hbrk', hphys', hfs', htrace',
-          hsa', hsas', hsm', hsp', hexcl', hDitPres s0 hpc0 hrb0 hva0 hcan0, hfpcr'⟩) hNotSvc
+          hsa', hsas', hsm', hsp', hexcl', hDitPres s0 hpc0 hrb0 hva0 hcan0, hfpcr'⟩) hNotSvc hdet hnm
     ipm have hMC consuming hMem by AtomSep.memCreditsUnbounded_mint newBs.length
     ipm goal apply by arm64_wpAtEffAt_of_reachesEffAt_local (useTpidr := useTpidr)
         (R := arm64TpidrOwnOpt useTpidr s.tpidrEl0) hStep hPost
@@ -1248,7 +1262,7 @@ private theorem arm64_step_mem_write_erased_wp_opt
             (_root_.Arm64.execInstPure insn s0) insn) :=
           instEffects_pc_syscallTrace_memAccessBytes pc s0 _ insn newBs.length hSyBase hMemBase
         exact ⟨hst', hpc', hrb', hPdelta, hmem', htpidr', hbrks', hbrk', hphys', hfs', htrace',
-          hsa', hsas', hsm', hsp', hexcl', hDitPres s0 hpc0 hrb0 hva0 hcan0, hfpcr'⟩) hNotSvc
+          hsa', hsas', hsm', hsp', hexcl', hDitPres s0 hpc0 hrb0 hva0 hcan0, hfpcr'⟩) hNotSvc hdet hnm
     ipm have hMC consuming hMem by AtomSep.memCreditsUnbounded_mint newBs.length
     ipm goal apply by arm64_wpAtEffAt_of_reachesEffAt_local (useTpidr := useTpidr)
         (R := arm64TpidrOwnOpt useTpidr s.tpidrEl0) hStep hPost
@@ -1271,7 +1285,10 @@ private theorem arm64_step_mem_write_gen_wp_opt
       AtomSep.UserVaMappedMem s0.mem →
       s0.mem.canWrite ea newBs.length = true →
       _root_.Arm64.instEffectsBase s0 (_root_.Arm64.execInstPure insn s0) insn =
-        [.memWrite ea newBs.length]) :
+        [.memWrite ea newBs.length])
+    (hdet : AtomSep.isDetPureInst insn = true := by rfl)
+    (hnm : AtomSep.isMovprfxInst insn = false := by rfl)
+    (hcpu : AtomSep.instrSupportedBy .baseline insn = true := by rfl) :
     (arm64ModeCtx lm ∗ (arm64L0MachineOpt useTpidr).ditCtx lm ∗ arm64DecodedAt pc insn ∗
       modeCredits lm newBs.length ∗
       arm64StateOwnOpt useTpidr s ∗ (arm64L0MachineOpt useTpidr).leakRes lm tr ∗
@@ -1282,14 +1299,15 @@ private theorem arm64_step_mem_write_gen_wp_opt
           AtomSep.ptsTo ea .full newBs) := by
   have hNotSvc : insn ≠ .system false 0#16 := by
     intro h; subst h; simp [AtomSep.evalMemWrite?] at hWrite
-  have hEvalCore := AtomSep.evalMemWrite_sound hSp hWrite
+  have hEvalCore := AtomSep.evalMemWrite_sound hSp hWrite hcpu
   have hDitPres : ∀ s0 : _root_.Arm64.State,
       s0.pc = pc → AtomSep.MachineRegs.ofState s0 = AtomSep.MachineRegs.ofState s →
       AtomSep.UserVaMappedMem s0.mem →
       s0.mem.canWrite ea newBs.length = true →
       (_root_.Arm64.execInstPure insn s0).dit = s0.dit := by
     intro s0 hpc0 hrb0 hva0 hcan0
-    rw [AtomSep.evalMemWrite_evalInst_eq hpc0 hrb0 hva0 hSp hWrite hcan0]; rfl
+    rw [AtomSep.evalMemWrite_evalInst_eq hpc0 hrb0 hva0 hSp hWrite hcan0
+      (AtomSep.instrSupportedBy_of_baseline hcpu s0.cpu)]; rfl
   cases lm with
   | erased =>
     simp only [arm64ModeCtx, arm64DecodedAt, arm64StateOwnOpt, modeCredits, wpWritable,
@@ -1322,7 +1340,7 @@ private theorem arm64_step_mem_write_gen_wp_opt
               · exact Or.inl rfl
               · exact Or.inr ⟨_, rfl⟩
           exact ⟨hst', hpc', hrb', hPdelta, hmem', htpidr', hbrks', hbrk', hphys', hfs', htrace',
-            hsa', hsas', hsm', hsp', hexcl', hDitPres s0 hpc0 hrb0 hva0 hcan0, hfpcr'⟩) hNotSvc
+            hsa', hsas', hsm', hsp', hexcl', hDitPres s0 hpc0 hrb0 hva0 hcan0, hfpcr'⟩) hNotSvc hdet hnm
       ipm have hMC consuming hMem by AtomSep.memCreditsUnbounded_mint newBs.length
       have hPost :
           (((AtomSep.effectsIgnored ∗ AtomSep.ctTraceIgnored ∗ AtomSep.memSpent newBs.length) ∗
@@ -1365,7 +1383,7 @@ private theorem arm64_step_mem_write_gen_wp_opt
               · exact Or.inl rfl
               · exact Or.inr ⟨_, rfl⟩
           exact ⟨hst', hpc', hrb', hPdelta, hmem', htpidr', hbrks', hbrk', hphys', hfs', htrace',
-            hsa', hsas', hsm', hsp', hexcl', hDitPres s0 hpc0 hrb0 hva0 hcan0, hfpcr'⟩) hNotSvc
+            hsa', hsas', hsm', hsp', hexcl', hDitPres s0 hpc0 hrb0 hva0 hcan0, hfpcr'⟩) hNotSvc hdet hnm
       ipm have hMC consuming hMem by AtomSep.memCreditsUnbounded_mint newBs.length
       have hPost :
           (((AtomSep.effectsIgnored ∗ AtomSep.ctTraceIgnored ∗ AtomSep.memSpent newBs.length) ∗
@@ -1411,7 +1429,7 @@ private theorem arm64_step_mem_write_gen_wp_opt
             dsimp only [_root_.Arm64.instEffects]
             rw [hBase, hdit0', hDit]; rfl
           exact ⟨hst', hpc', hrb', hPdelta, hmem', htpidr', hbrks', hbrk', hphys', hfs', htrace',
-            hsa', hsas', hsm', hsp', hexcl', hDitPres s0 hpc0 hrb0 hva0 hcan0, hfpcr'⟩) hNotSvc
+            hsa', hsas', hsm', hsp', hexcl', hDitPres s0 hpc0 hrb0 hva0 hcan0, hfpcr'⟩) hNotSvc hdet hnm
       have hTrPost : AsmCore.ctTrace? (tr ++ effDelta) = some (tr ++ effDelta) :=
         AtomSep.Effects.ctTrace?_append_some hTr (rfl : AsmCore.ctTrace? effDelta = some effDelta)
       have hPost :
@@ -1457,7 +1475,7 @@ private theorem arm64_step_mem_write_gen_wp_opt
             dsimp only [_root_.Arm64.instEffects]
             rw [hBase, hdit0', hDit]; rfl
           exact ⟨hst', hpc', hrb', hPdelta, hmem', htpidr', hbrks', hbrk', hphys', hfs', htrace',
-            hsa', hsas', hsm', hsp', hexcl', hDitPres s0 hpc0 hrb0 hva0 hcan0, hfpcr'⟩) hNotSvc
+            hsa', hsas', hsm', hsp', hexcl', hDitPres s0 hpc0 hrb0 hva0 hcan0, hfpcr'⟩) hNotSvc hdet hnm
       have hTrPost : AsmCore.ctTrace? (tr ++ effDelta) = some (tr ++ effDelta) :=
         AtomSep.Effects.ctTrace?_append_some hTr (rfl : AsmCore.ctTrace? effDelta = some effDelta)
       have hPost :

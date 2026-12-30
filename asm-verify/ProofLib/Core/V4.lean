@@ -9,6 +9,9 @@ limitations under the License.
 
 module
 
+public import ProofLib.Core.V4.Core.IdxTree
+public import ProofLib.Core.V4.Core.NatOffsetMap
+public import ProofLib.Core.V4.Core.StrictEval
 public import ProofLib.Core.V4.Core.IR
 public import ProofLib.Core.V4.Core.Eval
 public import ProofLib.Core.V4.Core.WF
@@ -22,7 +25,6 @@ public import ProofLib.Core.V4.Shallow.ShallowState
 public import ProofLib.Core.V4.Shallow.FlatFallback
 public import ProofLib.Core.V4.Shallow.CtCallSite
 public import ProofLib.Core.V4.Shallow.AllocModel
-public import ProofLib.Core.V4.Shallow.OriginsBudget
 public import ProofLib.Core.V4.Tactics
 public import ProofLib.Core.V4.L1.Machine
 public import ProofLib.Core.V4.L1.StateRel
@@ -39,6 +41,16 @@ public import ProofLib.Core.V4.L2
   zero `Arm64` and zero target-ISA imports).
 - **Contract Version**: `4.0.0` (see `ProofLib.V4.v4ContractVersion`).
 - **Exports**:
+  - `ProofLib.Core.V4.Core.IdxTree`: balanced binary index tree (`IdxTree`, `ofList`, `get?`,
+    `size`, `toList`, `get?_ofList`) for `O(log N)` positional lookup inside kernel reduction.
+  - `ProofLib.Core.V4.Core.NatOffsetMap`: zero-`Decidable` leaf-compressed binary radix tree
+    keyed by `Nat` (`empty`, `isEmpty`, `get?`, `set`, `erase`, `setMany`, `ofList`, `all`,
+    `disjoint`, `submap`, `force`) with unconditional lookup and relational soundness lemmas.
+  - `ProofLib.Core.V4.Core.StrictEval`: CPS constructor forcers (`forceBool`, `forceOption`,
+    `forceProd`, `forceProdWith`, `forceNat`, `forceList`) and strict combinators (`strictBind`,
+    `strictBindWith`, `strictBindProd`, `strictMap`, `strictFoldl`, `strictFoldlProd`,
+    `strictFoldlNat`, `strictFoldlOption`, `strictFoldlOptionWith`, `strictAll`, `strictAny`,
+    `strictRepeat`, `strictRepeatOption`) with `@[simp]` prelude equivalences.
   - `ProofLib.Core.V4.Core.IR`: closed widths `W`/`MemW`/`Ty`/`Val`, exploded `bool` flags,
     fixed-polarity `adc`/`sbb`, total `CorePureOp`, `Op.assert`, `storeExcl`, pure-only
     table-driven `isaRaw`, whitelisted `Op.syscall` + `tlsBase`, and flat CFG `V4Fn`.
@@ -72,13 +84,9 @@ public import ProofLib.Core.V4.L2
   - `ProofLib.Core.V4.Shallow.AllocModel`: orthogonal `AllocModel` effect channel
     (`.oomAllowed`, `.monotonic B`, `.reclaiming B`), `AllocState`, `AllocDelta`,
     `AllocCallSummary`, and `AllocShallowBackend` / `AllocParametricWpFnTerm`.
-  - `ProofLib.Core.V4.Shallow.OriginsBudget`: `Origins.liveBytes`/`liveCount`,
-    `MemState.liveBytes`/`liveCount`, `@[origin_budget_simp, bound_simp]` transition equations,
-    and `OriginsAllocSync` synchronization with `AllocState`.
-  - `ProofLib.Core.V4.Tactics`: single-pass `v4_state_simp`, `v4_call_with`, `v4_frame`,
-    `v4_origin_rw`, `v4_ct_call`, `wp_alloca_reclaim`, `wp_erased_*`, `origin_budget_solve`,
-    `v4_cfg_cases`, and `v4_vcgen` tactics (`StateSimp`, `Frame`, `Call`, `Ct`, `Alloca`,
-    `ErasedStep`, `Budget`, `CfgCases`).
+  - `ProofLib.Core.V4.Tactics`: single-pass `v4_call_with`, `v4_frame`,
+    `v4_origin_rw`, `v4_ct_call`, `wp_alloca_reclaim`, and `wp_erased_*` tactics
+    (`Frame`, `Call`, `Ct`, `Alloca`, `ErasedStep`).
   - `ProofLib.Core.V4.L1.{Machine,StateRel,Prologue,IslandCheck,Sim,Cert1}`: generic
     `L0 → L1` state-relation over `ExecAtEff`/`WpAtEff`, `CallConv` and `LeakModel` dispatch,
     block-static PC skeleton + dynamic `LeakEvent` translation (`ditOwn .discarded true` in

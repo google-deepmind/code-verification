@@ -184,7 +184,18 @@ theorem reaches_unpack_ready {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
         ptsTo (pl.atomAddr storageAtom.id + 1#64) .full (List.replicate 7 0#8) ∗ ptsToU64 (pl.atomAddr storageAtom.id + 8#64) .full (pl.atomAddr initAtom.id) ∗
         ptsToU32 (pl.atomAddr storageAtom.id + 16#64) .full VerifiedLibraries.RustStd.Pure.ONCE_COMPLETE ∗ ptsTo (pl.atomAddr storageAtom.id + 20#64) .full (List.replicate 4 0#8) ∗ rest) post) :
     Reaches onExit pc pre post := by
-  refine Reaches.mono_pre hpre ?_; dsimp only [SpqrCpuStorageHwReady, SpqrCpuStorageReadyAt]; rw [sepConj_assoc]
+  refine Reaches.mono_pre hpre ?_
+  rw [show SpqrCpuStorageHwReady pl = SpqrCpuStorageReadyAt pl 1#8 from rfl, CpuCheck.spqrCpuStorageReadyAt_one_eq, sepConj_assoc]
+  exact Reaches.pure_left fun ⟨ha, hb⟩ => Reaches.mono_pre (by sep_cancel) (hk ha hb)
+theorem reaches_unpack_ready_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64} (pl : LinkPlacement) {ctx pre rest : SepProp} {post : BitVec 64 → SepProp}
+    (hpre : pre ⊢ ctx ∗ SpqrCpuStorageHwReady pl ∗ rest)
+    (hk : (pl.atomAddr storageAtom.id).toNat % 8 = 0 → (pl.atomAddr storageAtom.id).toNat + 24 ≤ 2 ^ 48 →
+      Reaches onExit pc ((ctx ∗ AtomSep.cpuPmull) ∗ ptsToU8 (pl.atomAddr storageAtom.id) .full 1#8 ∗
+        ptsTo (pl.atomAddr storageAtom.id + 1#64) .full (List.replicate 7 0#8) ∗ ptsToU64 (pl.atomAddr storageAtom.id + 8#64) .full (pl.atomAddr initAtom.id) ∗
+        ptsToU32 (pl.atomAddr storageAtom.id + 16#64) .full VerifiedLibraries.RustStd.Pure.ONCE_COMPLETE ∗ ptsTo (pl.atomAddr storageAtom.id + 20#64) .full (List.replicate 4 0#8) ∗ rest) post) :
+    Reaches onExit pc pre post := by
+  refine Reaches.mono_pre (Entails.trans hpre (by sep_perm : (ctx ∗ SpqrCpuStorageHwReady pl ∗ rest) ⊢ (SpqrCpuStorageHwReady pl ∗ (ctx ∗ rest)))) ?_
+  rw [show SpqrCpuStorageHwReady pl = SpqrCpuStorageReadyAt pl 1#8 from rfl, CpuCheck.spqrCpuStorageReadyAt_one_eq, sepConj_assoc]
   exact Reaches.pure_left fun ⟨ha, hb⟩ => Reaches.mono_pre (by sep_perm) (hk ha hb)
 theorem reaches_unpack_init {onExit : ProcessOutcome → Prop} {pc : BitVec 64} (pl : LinkPlacement) {pre rest : SepProp} {post : BitVec 64 → SepProp}
     (halign0 : (pl.atomAddr storageAtom.id).toNat % 8 = 0) (hpre : pre ⊢ SpqrWritableInit pl ∗ rest) (hk : (pl.atomAddr storageAtom.id).toNat % 8 = 0 → (pl.atomAddr storageAtom.id).toNat + 24 ≤ 2 ^ 48 →
@@ -232,8 +243,9 @@ theorem resolveTarget_atom_16 {pl : LinkPlacement} {id : AtomSep.ObjLink.AtomId}
   change (pl.atomAddr id + 0#64) + 16#64 = _; rw [BitVec.add_zero]
 theorem pack_storage_hw_ready (pl : LinkPlacement) (halign : (pl.atomAddr storageAtom.id).toNat % 8 = 0) (hbnd : (pl.atomAddr storageAtom.id).toNat + 24 ≤ 2 ^ 48) : (ptsToU8 (pl.atomAddr storageAtom.id) .full 1#8 ∗
       ptsTo (pl.atomAddr storageAtom.id + 1#64) .full (List.replicate 7 0#8) ∗ ptsToU64 (pl.atomAddr storageAtom.id + 8#64) .full (pl.atomAddr initAtom.id) ∗
-      ptsToU32 (pl.atomAddr storageAtom.id + 16#64) .full 0#32 ∗ ptsTo (pl.atomAddr storageAtom.id + 20#64) .full (List.replicate 4 0#8)) ⊢ SpqrCpuStorageHwReady pl := by
-  dsimp only [SpqrCpuStorageHwReady, SpqrCpuStorageReadyAt, VerifiedLibraries.RustStd.Pure.ONCE_COMPLETE]; exact pure_sepConj_intro_left ⟨halign, hbnd⟩ Entails.rfl
+      ptsToU32 (pl.atomAddr storageAtom.id + 16#64) .full 0#32 ∗ ptsTo (pl.atomAddr storageAtom.id + 20#64) .full (List.replicate 4 0#8) ∗ AtomSep.cpuPmull) ⊢ SpqrCpuStorageHwReady pl := by
+  rw [show SpqrCpuStorageHwReady pl = SpqrCpuStorageReadyAt pl 1#8 from rfl, CpuCheck.spqrCpuStorageReadyAt_one_eq]
+  dsimp only [VerifiedLibraries.RustStd.Pure.ONCE_COMPLETE]; exact pure_sepConj_intro_left ⟨halign, hbnd⟩ Entails.rfl
 theorem reaches_contradict_false {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {R : SepProp} {post : BitVec 64 → SepProp} (hf : R ⊢ ⌜False⌝) : Reaches onExit pc R post :=
   Reaches.mono_pre (Entails.trans hf (false_elim (⌜False⌝ ∗ emp))) (Reaches.pure_left False.elim)
 theorem reaches_uninit_va4 {onExit : ProcessOutcome → Prop} {pc ptr : BitVec 64} {len : Nat} {A B C rest : SepProp} {Q : BitVec 64 → SepProp} (hpos : 0 < len)
@@ -497,6 +509,7 @@ private theorem lagrangePrepLoopPure_succ (pts : List Pt) (offset i rem : Nat) (
 
 private theorem prep_inner_loop_ready {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx R : SepProp} [SepPersistent ctx]
     (hcode : ctx ⊢ CodeAtomLoaded polyLagrangePrepAtom pl) (hcode_unred : ctx ⊢ CodeAtomLoaded gf16Mul2UnreducedAtom pl)
+    (hpmull : ctx ⊢ AtomSep.cpuPmull)
     (hroRed : ctx ⊢ RODataAtomLoaded reduceBytesAtom pl) (hven_1b4 : pl.veneerAt polyLagrangePrepAtom.id 0x1b4 = none) (halign4 : (pl.atomAddr storageAtom.id + 16#64).toNat % 4 = 0)
     {rb0 : MachineRegs} {sp' bufPtr : BitVec 64} {pix : GF16} {offset stackRem : Nat} (hoff_lt : offset < 2 ^ 62) (hsp_align : sp'.toNat % 16 = 0) :
     ∀ (rem idx : Nat) (coeffs : List GF16) (rb : MachineRegs) {post : BitVec 64 → SepProp}, 1 ≤ idx → idx + rem = offset → coeffs.length = offset + 1 → SimdCalleeSaved rb0 rb → PrepConstRegs pl sp' offset rb →
@@ -508,7 +521,7 @@ private theorem prep_inner_loop_ready {onExit : ProcessOutcome → Prop} {pl : L
           ptsToU32 (pl.atomAddr storageAtom.id + 16#64) .full VerifiedLibraries.RustStd.Pure.ONCE_COMPLETE ∗ R) post := by
   intro rem; induction rem using Nat.strongRecOn with
   | ind rem ih =>
-    intro idx coeffs rb post h1 hsum hlen hsimd hc hx19 hx25 hx27 hx28 hcont; rcases hc with ⟨hsp, hx20, hx23, hx24, hx26, hx29⟩; have hunred_ok := gf16_mul2_unreduced_atom_ok (onExit := onExit) hcode_unred
+    intro idx coeffs rb post h1 hsum hlen hsimd hc hx19 hx25 hx27 hx28 hcont; rcases hc with ⟨hsp, hx20, hx23, hx24, hx26, hx29⟩; have hunred_ok := gf16_mul2_unreduced_atom_ok (onExit := onExit) hcode_unred hpmull
     have hrb_eq : rb = { rb with
         sp := sp', x19 := bufPtr + BitVec.ofNat 64 (2 * (idx - 1)), x20 := BitVec.ofNat 64 offset, x23 := pl.atomAddr storageAtom.id + 16#64, x24 := Arm64.Obj.pageOf (pl.resolveTarget (.atom storageAtom.id 0) 0),
         x25 := BitVec.zeroExtend 64 pix.value, x26 := pl.atomAddr reduceBytesAtom.id, x27 := bufPtr + BitVec.ofNat 64 (2 * (idx - 1)), x28 := - BitVec.ofNat 64 (rem + 1) } := by cases rb; simp_all
@@ -570,6 +583,7 @@ theorem prep_outer_tail_step {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
       simp_all
 theorem prep_outer_loop_ready {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx R : SepProp} [SepPersistent ctx]
     (hcode : ctx ⊢ CodeAtomLoaded polyLagrangePrepAtom pl) (hcode_unred : ctx ⊢ CodeAtomLoaded gf16Mul2UnreducedAtom pl)
+    (hpmull : ctx ⊢ AtomSep.cpuPmull)
     (hroRed : ctx ⊢ RODataAtomLoaded reduceBytesAtom pl) (hven_1b4 : pl.veneerAt polyLagrangePrepAtom.id 0x1b4 = none) (halign4 : (pl.atomAddr storageAtom.id + 16#64).toNat % 4 = 0)
     {rb0 : MachineRegs} {sp' bufPtr ptsPtr : BitVec 64} {dq : Dfrac} {pts : List Pt} {q20 q30 : BitVec 128} {stackRem : Nat}
     (hbnd_pts : 4 * pts.length ≤ 2 ^ 48) (hoff_lt : pts.length < 2 ^ 62) (hsp_align : sp'.toNat % 16 = 0) : ∀ (rem i : Nat) (coeffs : List GF16) (rb : MachineRegs) {post : BitVec 64 → SepProp},
@@ -592,7 +606,7 @@ theorem prep_outer_loop_ready {onExit : ProcessOutcome → Prop} {pl : LinkPlace
         fun rb1 hsimd1 hc1 hx19_1 hx21_1 hx22_1 hx25_1 hx27_1 hx28_1 => ?_)
     refine Reaches.mono_pre (by sep_perm) (prep_inner_loop_ready (rb0 := rb0) (sp' := sp') (bufPtr := bufPtr) (pix := pix) (offset := pts.length) (stackRem := stackRem)
         (R := PrepLoopSlots sp' ptsPtr q20 q30 ∗ ptsToU64 (sp' + 72#64) .full (BitVec.ofNat 64 (i + 1)) ∗ ptsTo ptsPtr dq (ptListLeBytes pts) ∗ R)
-        hcode hcode_unred hroRed hven_1b4 halign4 hoff_lt hsp_align i (pts.length - i) coeffs rb1 (by omega) (by omega) hlen hsimd1 hc1 (by rw [hidx_sub]; exact hx19_1.trans hx22) hx25_1
+        hcode hcode_unred hpmull hroRed hven_1b4 halign4 hoff_lt hsp_align i (pts.length - i) coeffs rb1 (by omega) (by omega) hlen hsimd1 hc1 (by rw [hidx_sub]; exact hx19_1.trans hx22) hx25_1
         (by rw [hidx_sub]; exact hx27_1.trans hx22) (hx28_1.trans hx21) fun rb2 hsimd2 hc2 hx21_2 hx22_2 => ?_)
     have htail := prep_outer_tail_step (rb0 := rb0) (rb := rb2) (sp' := sp') (bufPtr := bufPtr) (i := i) (offset := pts.length)
       (R := StackBelow sp' stackRem ∗ PrepLoopSlots sp' ptsPtr q20 q30 ∗ ptsTo ptsPtr dq (ptListLeBytes pts) ∗ ptsTo bufPtr .full (gf16ListLeBytes coeffs') ∗ ptsToU8 (pl.atomAddr storageAtom.id) .full 1#8 ∗
@@ -750,17 +764,24 @@ theorem poly_lagrange_prep_raw_ready_unified_atom_ok {onExit : ProcessOutcome �
   apply AbiCallOk.of_exact_stack; intro rb0 hsp0; dsimp only [polyLagrangePrepRawReadyUnifiedSpec]; refine reaches_pure_4th fun ⟨hx0, hx1, hx2, hreqMax, hphys, hslots⟩ => ?_
   refine prep_with_mid_alloc A hshim hmemset hpl hctx sretPtr ptsPtr dq pts physAvail slotsAvail A.allocStackNeed (SpqrCpuStorageHwReady pl) (SpqrCpuStorageHwReady pl) (Nat.le_refl _) Entails.rfl hsp0 hx0 hx1 hx2 hreqMax hphys hslots
     fun pt0 ptsRest bufPtr q20 q30 frameR rb1 _ hbnd_pts hoff_lt hsp_align hsimd hc hx11 hx21 hx22 hcont => ?_
-  dsimp only [PrepMidState]; refine reaches_unpack_ready pl (by sep_cancel; exact Entails.rfl) fun halign hbnd_st => ?_
-  have hloop := prep_outer_loop_ready (rb0 := rb0) (sp' := rb0.sp - 336#64) (bufPtr := bufPtr) (ptsPtr := ptsPtr) (dq := dq) (pts := pt0 :: ptsRest) (q20 := q20) (q30 := q30) (stackRem := A.allocStackNeed)
+  dsimp only [PrepMidState]; refine reaches_unpack_ready_ctx pl (ctx := ctx) (by sep_cancel; exact Entails.rfl) fun halign hbnd_st => ?_
+  let ctx' : SepProp := ctx ∗ AtomSep.cpuPmull
+  have hcode' : ctx' ⊢ CodeAtomLoaded polyLagrangePrepAtom pl := Entails.trans (AtomSep.sepConj_elim_left _ _) hcode
+  have hcode_unred' : ctx' ⊢ CodeAtomLoaded gf16Mul2UnreducedAtom pl := Entails.trans (AtomSep.sepConj_elim_left _ _) hcode_unred
+  have hroRed' : ctx' ⊢ RODataAtomLoaded reduceBytesAtom pl := Entails.trans (AtomSep.sepConj_elim_left _ _) hroRed
+  have hpmull' : ctx' ⊢ AtomSep.cpuPmull := AtomSep.sepConj_elim_right _ _
+  have hloop := prep_outer_loop_ready (ctx := ctx') (rb0 := rb0) (sp' := rb0.sp - 336#64) (bufPtr := bufPtr) (ptsPtr := ptsPtr) (dq := dq) (pts := pt0 :: ptsRest) (q20 := q20) (q30 := q30) (stackRem := A.allocStackNeed)
     (R := ptsToUninit (rb0.sp - 336#64) 8 ∗ ptsToUninit ((rb0.sp - 336#64) + 208#64) 32 ∗ ptsTo (pl.atomAddr storageAtom.id + 1#64) .full (List.replicate 7 0#8) ∗
       ptsToU64 (pl.atomAddr storageAtom.id + 8#64) .full (pl.atomAddr initAtom.id) ∗ ptsTo (pl.atomAddr storageAtom.id + 20#64) .full (List.replicate 4 0#8) ∗ frameR)
-    hcode hcode_unred hroRed hven1b4 (storage_add16_align4 halign hbnd_st) hbnd_pts hoff_lt hsp_align
+    hcode' hcode_unred' hpmull' hroRed' hven1b4 (storage_add16_align4 halign hbnd_st) hbnd_pts hoff_lt hsp_align
     ptsRest.length 0 (List.replicate (pt0 :: ptsRest).length GF16.ZERO ++ [GF16.ONE]) rb1
     (by simp) (by simp) hsimd hc hx11 hx21 hx22
     (fun rb2 hsimd2 hsp2 hx29_2 => by
-      dsimp only [VerifiedLibraries.RustStd.Pure.ONCE_COMPLETE]; sep_rw [pack_storage_hw_ready pl halign hbnd_st]
-      exact Reaches.mono_pre (by dsimp only [PrepMidState]; sep_perm) (hcont rb2 hsimd2 hsp2 hx29_2))
-  exact Reaches.mono_pre (by sep_perm) hloop
+      dsimp only [VerifiedLibraries.RustStd.Pure.ONCE_COMPLETE]
+      sep_rw [Gf16Aux.ctx_dup_pmull hpmull']
+      sep_rw [pack_storage_hw_ready pl halign hbnd_st]
+      exact Reaches.mono_pre (Entails.trans (by sep_perm : _ ⊢ ctx' ∗ _) (Entails.trans (AtomSep.sepConj_mono_left _ (AtomSep.sepConj_elim_left _ _)) (by dsimp only [PrepMidState]; sep_perm))) (hcont rb2 hsimd2 hsp2 hx29_2))
+  exact Reaches.mono_pre (by dsimp only [ctx']; sep_perm) hloop
 theorem poly_lagrange_prep_raw_ready_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl} {allocSN deallocSN reallocSN : Nat}
     (hpl : SpqrPolyInterpPlacement pl) (hctx : ctx ⊢ SpqrPolyInterpCodeCtx pl) (hdeps : SpqrPolyExtDeps onExit pl ctx m allocSN deallocSN reallocSN)
     (sretPtr ptsPtr : BitVec 64) (dq : Dfrac) (pts : List Pt) (physAvail slotsAvail : Nat) : AbiCallOk onExit (pl.atomAddr polyLagrangePrepAtom.id) ctx

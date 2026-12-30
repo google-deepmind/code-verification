@@ -598,7 +598,10 @@ partial def mkRegsSpineEq (cur rbNorm hRegsEq : Expr) : MetaM Expr := do
 /-- Ensure `regsOwn rb` in the spatial precondition of a `Reaches` or `Entails` goal is normalized
     in-place to a flat `MachineRegs.mk f34 (SimdRegs.mk sv32)` constructor term. -/
 def ensureFlatRegsOwnInGoal (mvarId0 : MVarId) : MetaM MVarId := do
-  let g0 ← SymExecImpl.normGoalRegsInPlace mvarId0 (etaBareFVar := true)
+  let isReaches ← mvarId0.withContext do
+    let gTy := (← instantiateMVars (← mvarId0.getType)).cleanupAnnotations
+    return gTy.isAppOfArity ``Reaches 4
+  let g0 ← if isReaches then SymExecImpl.normGoalRegsInPlace mvarId0 (etaBareFVar := true) else Pure.pure mvarId0
   g0.withContext do
     let gTy := (← instantiateMVars (← g0.getType)).cleanupAnnotations
     if gTy.isAppOfArity ``Entails 2 then
@@ -847,6 +850,110 @@ def symLatchRegsCore (mvarId0 : MVarId) (regIds : Array Ident) (varIds? : Option
     g.assign (mkAppN mGen origVals)
     let mut cur := mGen.mvarId!
     for nm in introNames do
+      let (_, next) ← cur.intro nm
+      cur := next
+    return cur
+
+/-- Core implementation of `sym_capture_regs [r1, r2, ...] (as [v1, v2, ...])? (with [h1, h2, ...])?`:
+    Replaces ONLY the specified register fields inside `regsOwn (MachineRegs.mk ...)` with fresh
+    binders `v_1, ..., v_k` AND introduces equality hypotheses `h<v_i> : v_i = <origExpr_i>`
+    (defaulting hypothesis names to `h ++ v_i.toString` when `with [...]` is omitted). -/
+def symCaptureRegsCore (mvarId0 : MVarId) (regIds : Array Ident)
+    (varIds? : Option (Array Ident)) (hypIds? : Option (Array Ident) := none) :
+    MetaM MVarId :=
+  SymExecImpl.withStepperRecDepth do
+  if regIds.isEmpty then
+    throwError "sym_capture_regs: expected at least one register in `[...]`"
+  if let some vids := varIds? then
+    if vids.size != regIds.size then
+      throwError "sym_capture_regs: expected {regIds.size} binder names in `as [...]`, got {vids.size}"
+  if let some hids := hypIds? then
+    if hids.size != regIds.size then
+      throwError "sym_capture_regs: expected {regIds.size} hypothesis names in `with [...]`, got {hids.size}"
+
+  let g ← ensureFlatRegsOwnInGoal mvarId0
+  g.withContext do
+    let slots ← regIds.mapM parseArchRegSlot
+    for i in [0 : slots.size] do
+      for j in [i + 1 : slots.size] do
+        if slots[i]!.isSimd == slots[j]!.isSimd && slots[i]!.idx == slots[j]!.idx then
+          throwErrorAt regIds[j]! "sym_capture_regs: duplicate register `{regIds[j]!.getId}`"
+
+    let goalTy := (← instantiateMVars (← g.getType)).cleanupAnnotations
+    let isReaches := goalTy.isAppOfArity ``Reaches 4
+    let isEntails := goalTy.isAppOfArity ``Entails 2
+    unless isReaches || isEntails do
+      throwError "sym_capture_regs: expected `Reaches` or `Entails` goal, got:\n  {goalTy}"
+    let P := if isReaches then goalTy.getArg! 2 else goalTy.getArg! 0
+    let some (_, oldRb) := replaceFirstRegsOwnInSep? P P
+      | throwError "sym_capture_regs: no `regsOwn <rb>` found in spatial precondition"
+    let (f34, sv32) := SymExecImpl.extractMachineRegsFields oldRb
+
+    let mut origVals : Array Expr := Array.mkEmpty slots.size
+    let mut refls : Array Expr := Array.mkEmpty slots.size
+    let mut varNames : Array Name := Array.mkEmpty slots.size
+    let mut hypNames : Array Name := Array.mkEmpty slots.size
+    let mut varDeclSpecs : Array (Name × (Array Expr → MetaM Expr)) := Array.mkEmpty slots.size
+    for k in [0 : slots.size] do
+      let sl := slots[k]!
+      let origVal := if sl.isSimd then sv32[sl.idx]! else f34[sl.idx]!
+      let ty := sl.slotType
+      origVals := origVals.push origVal
+      refls := refls.push (mkApp2 (mkConst ``Eq.refl [Level.one]) ty origVal)
+      let (vNm, wasExplicitVar) ← match varIds? with
+        | some vids =>
+          let raw := vids[k]!.getId
+          if raw.isAnonymous || raw == `_ then
+            Pure.pure (← freshUserName (Name.mkSimple s!"_v_{sl.canonName}"), false)
+          else
+            Pure.pure (raw, true)
+        | none =>
+          Pure.pure (← freshUserName (Name.mkSimple s!"v_{sl.canonName}"), false)
+      let hNm ← match hypIds? with
+        | some hids =>
+          let raw := hids[k]!.getId
+          if raw.isAnonymous || raw == `_ then
+            freshUserName (Name.mkSimple s!"_h{vNm}")
+          else
+            Pure.pure raw
+        | none =>
+          if wasExplicitVar then
+            Pure.pure (Name.mkSimple s!"h{vNm}")
+          else
+            freshUserName (Name.mkSimple s!"h{vNm}")
+      varNames := varNames.push vNm
+      hypNames := hypNames.push hNm
+      varDeclSpecs := varDeclSpecs.push (vNm, fun _ => Pure.pure ty)
+
+    let genGoalTy ← withLocalDeclsD varDeclSpecs fun xs => do
+      let mut hypDeclSpecs : Array (Name × (Array Expr → MetaM Expr)) := Array.mkEmpty slots.size
+      for k in [0 : slots.size] do
+        let eqTy ← mkEq xs[k]! origVals[k]!
+        hypDeclSpecs := hypDeclSpecs.push (hypNames[k]!, fun _ => Pure.pure eqTy)
+      withLocalDeclsD hypDeclSpecs fun hs => do
+        let mut f34Pat := f34
+        let mut sv32Pat := sv32
+        for k in [0 : slots.size] do
+          let sl := slots[k]!
+          if sl.isSimd then
+            sv32Pat := sv32Pat.set! sl.idx xs[k]!
+          else
+            f34Pat := f34Pat.set! sl.idx xs[k]!
+        let rbPat := SymExecImpl.mkMachineRegsMk f34Pat (SymExecImpl.mkSimdRegsMk sv32Pat)
+        let (PPat, _) := (replaceFirstRegsOwnInSep? P rbPat).getD (P, oldRb)
+        let bodyTy := if isReaches then
+          mkApp4 (mkConst ``Reaches) (goalTy.getArg! 0) (goalTy.getArg! 1) PPat (goalTy.getArg! 3)
+        else
+          mkApp2 (mkConst ``Entails) PPat (goalTy.getArg! 1)
+        mkForallFVars (xs ++ hs) bodyTy
+
+    let mGen ← mkFreshExprSyntheticOpaqueMVar genGoalTy
+    g.assign (mkAppN mGen (origVals ++ refls))
+    let mut cur := mGen.mvarId!
+    for nm in varNames do
+      let (_, next) ← cur.intro nm
+      cur := next
+    for nm in hypNames do
       let (_, next) ← cur.intro nm
       cur := next
     return cur
@@ -1182,6 +1289,30 @@ def evalSymLatchRegs : Tactic := fun stx => withRef stx <| withMainContext do
   let g' ← InvFrameImpl.symLatchRegsCore g regs vars?
   replaceMainGoal [g']
 
+/-- Replace ONLY the listed register slots `[x8, x9, ...]` inside `regsOwn (MachineRegs.mk ...)`
+    with fresh binders (with optional `as [v8, v9, ...]`) AND introduce equality hypotheses
+    `h<v_i> : v_i = <origExpr_i>` (or explicit names `with [h8, h9, ...]`). -/
+syntax (name := symCaptureRegsTac)
+  "sym_capture_regs" ppSpace colGt "[" ident,* "]"
+    (" as " "[" invBinderItem,* "]")?
+    (" with " "[" invBinderItem,* "]")? : tactic
+
+@[tactic symCaptureRegsTac]
+def evalSymCaptureRegs : Tactic := fun stx => withRef stx <| withMainContext do
+  let (regs, vars?, hyps?) ← match stx with
+    | `(tactic| sym_capture_regs [ $[$rs:ident],* ] as [ $[$vs:invBinderItem],* ] with [ $[$hs:invBinderItem],* ]) =>
+      Pure.pure (rs, some (vs.map invBinderItemToIdent), some (hs.map invBinderItemToIdent))
+    | `(tactic| sym_capture_regs [ $[$rs:ident],* ] as [ $[$vs:invBinderItem],* ]) =>
+      Pure.pure (rs, some (vs.map invBinderItemToIdent), none)
+    | `(tactic| sym_capture_regs [ $[$rs:ident],* ] with [ $[$hs:invBinderItem],* ]) =>
+      Pure.pure (rs, none, some (hs.map invBinderItemToIdent))
+    | `(tactic| sym_capture_regs [ $[$rs:ident],* ]) =>
+      Pure.pure (rs, none, none)
+    | _ => throwUnsupportedSyntax
+  let g ← getMainGoal
+  let g' ← InvFrameImpl.symCaptureRegsCore g regs vars? hyps?
+  replaceMainGoal [g']
+
 /-- Generalize `regsOwn (MachineRegs.mk ...)` at a loop header to a fresh `(rbName : MachineRegs)`
     while introducing equality hypotheses (`hsp`, `hx19`, ...) ONLY for `keeping [sp, x19, ...]`. -/
 syntax (name := symGeneralizeRegsTac)
@@ -1434,6 +1565,30 @@ private theorem test_sym_latch_regs_surgical
   -- Generalize `x8` and `x9` inside `regsOwn` WITHOUT clobbering `ptsToU64 slot .full rb0.x8`!
   sym_latch_regs [x8, x9] as [idx, acc]
   exact hloop idx acc
+
+private theorem test_sym_capture_regs_reaches
+    (onExit : ProcessOutcome → Prop) (pc slot : BitVec 64) (rb0 : MachineRegs)
+    (hcont : ∀ (idx acc : BitVec 64) (v0 : BitVec 128),
+      idx = rb0.x8 + 1#64 →
+      acc = rb0.x9 →
+      v0 = rb0.simd.v0 →
+      Reaches onExit pc
+        (regsOwn { rb0 with x8 := idx, x9 := acc, simd := { rb0.simd with v0 := v0 } } ∗
+          ptsToU64 slot .full rb0.x8)
+        (fun _ => emp)) :
+    Reaches onExit pc
+      (regsOwn { rb0 with x8 := rb0.x8 + 1#64 } ∗ ptsToU64 slot .full rb0.x8)
+      (fun _ => emp) := by
+  sym_capture_regs [x8, x9, v0] as [idx, acc, vec0]
+  exact hcont idx acc vec0 hidx hacc hvec0
+
+private theorem test_sym_capture_regs_entails_with_hyps
+    (rb0 : MachineRegs) (Q : SepProp)
+    (hcont : ∀ (s : BitVec 64), s = rb0.sp - 16#64 →
+      regsOwn { rb0 with sp := s } ⊢ Q) :
+    regsOwn { rb0 with sp := rb0.sp - 16#64 } ⊢ Q := by
+  sym_capture_regs [sp] as [sp1] with [hsp_eq]
+  exact hcont sp1 hsp_eq
 
 /-! ### Smoke Test 5: `sym_generalize_regs rbLoop keeping [...]` Bank Generalization -/
 

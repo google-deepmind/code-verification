@@ -132,9 +132,16 @@ def LeakageModel.entryDit : LeakageModel → Bool → Prop
   | .armFeatDitPlusFmov dit => dit.entryBit
   | .classicCt => fun _ => True
 
+/-- Entry obligation on `CpuProfile` for `model`: always requires `cpu.Valid`, and additionally
+    requires `FEAT_DIT` hardware support (`cpu.dit = true`) for `armFeatDit*` models. -/
+def LeakageModel.entryCpu : LeakageModel → CpuProfile → Prop
+  | .armFeatDit _ => fun cpu => cpu.Valid ∧ cpu.dit = true
+  | .armFeatDitPlusFmov _ => fun cpu => cpu.Valid ∧ cpu.dit = true
+  | .classicCt => fun cpu => cpu.Valid
+
 /-- Entry obligation on machine state `s0` for `model`. -/
 def LeakageModel.Entry (model : LeakageModel) (s0 : State) : Prop :=
-  model.entryDit s0.dit
+  model.entryDit s0.dit ∧ model.entryCpu s0.cpu
 
 /-- Normal-return obligation between entry state `s0` and return state `sf` for `model`. -/
 def LeakageModel.Exit : LeakageModel → State → State → Prop
@@ -156,15 +163,19 @@ def LeakageModel.stepEffects (model : LeakageModel) (prog : Program) (s s' : Sta
 
 /-- Public calling-frame values that may legitimately influence a subroutine's effect trace:
     stack pointer (stack-slot addresses), link register (return target), thread pointer
-    (`MRS TPIDR_EL0`), entry `PSTATE.DIT`, and the exclusive-monitor spurious-failure schedule.
-    Unlisted registers (`X19..X29`, `V8..V15`, `NZCV`, `FPSR`) and caller frame memory are NOT
-    fixed, so a subroutine cannot leak them either. -/
+    (`MRS TPIDR_EL0`), entry `PSTATE.DIT`, the exclusive-monitor spurious-failure schedule,
+    `FPCR` (callee-saved FP control), and entry `FPSR` (cumulative FP status). Unlisted registers
+    (`X19..X29`, `V8..V15`, `NZCV`) and caller frame memory are NOT fixed, so a subroutine cannot
+    leak them either. -/
 structure CallEnv where
   sp        : BitVec 64
   lr        : BitVec 64
   tpidrEl0  : BitVec 64
   dit       : Bool
   exclFails : List Bool
+  fpcr      : BitVec 32 := 0#32
+  fpsr      : BitVec 32 := 0#32
+  cpu       : CpuProfile := CpuProfile.baseline
   deriving DecidableEq, Repr, BEq
 
 /-- Extract the public `CallEnv` from a machine state. -/
@@ -174,18 +185,24 @@ def CallEnv.ofState (s : State) : CallEnv where
   tpidrEl0  := s.tpidrEl0
   dit       := s.dit
   exclFails := s.exclFails
+  fpcr      := s.fpcr
+  fpsr      := s.fpsr
+  cpu       := s.cpu
 
-/-- Calling-frame compatibility with AAPCS64 stack alignment and `model`'s entry `DIT` policy. -/
+/-- Calling-frame compatibility with AAPCS64 stack alignment and `model`'s entry `DIT`/`CpuProfile`
+    policy. -/
 def LeakageModel.CallEnvOk (model : LeakageModel) (cenv : CallEnv) : Prop :=
-  (cenv.sp &&& 0b1111#64) = 0#64 ∧ model.entryDit cenv.dit
+  (cenv.sp &&& 0b1111#64) = 0#64 ∧ model.entryDit cenv.dit ∧ model.entryCpu cenv.cpu
 
 /-- Public calling-frame fields pinned at normal return so sequential constant-time calls compose
-    without carrying secret-dependent `PSTATE.DIT`, `TPIDR_EL0`, or `exclFails` state into the
-    caller. (`sp` is already restored to `s0.sp` by `Returned`.) -/
+    without carrying secret-dependent `PSTATE.DIT`, `TPIDR_EL0`, `exclFails`, `FPCR`, or `FPSR`
+    state into the caller. (`sp` is already restored to `s0.sp` by `Returned`.) -/
 structure ExitEnv where
   tpidrEl0  : BitVec 64
   dit       : Bool
   exclFails : List Bool
+  fpcr      : BitVec 32
+  fpsr      : BitVec 32
   deriving DecidableEq, Repr, BEq
 
 /-- Extract the public `ExitEnv` from a machine state. -/
@@ -193,6 +210,8 @@ def ExitEnv.ofState (s : State) : ExitEnv where
   tpidrEl0  := s.tpidrEl0
   dit       := s.dit
   exclFails := s.exclFails
+  fpcr      := s.fpcr
+  fpsr      := s.fpsr
 
 /-- Combined entry conditions for a constant-time subroutine call at `entry_pc` under `cenv`. -/
 def CtEntryOk (model : LeakageModel) (codeLoaded : Memory → Prop) (entry_pc : BitVec 64)
@@ -340,12 +359,13 @@ def AllocOutcome.Matches : AllocOutcome → State → Prop
   | .oom,    s' => s'.status = .OutOfMemory
   | .trap,   s' => ∃ msg, s'.status = .Exception msg
 
-/-- True when `s` is about to execute `SYS_mmap` or `SYS_mremap` via `SVC #0`. -/
+/-- True when `s` is about to execute `SYS_mmap` or `SYS_mremap` via `SVC #0` (with no pending SVE
+    `MOVPRFX`, which traps via `Step.exec_svc_movprfx` rather than entering a syscall). -/
 def isAllocSvc (prog : Program) (s : State) : Bool :=
   match prog.fetchState s with
   | some (.system false 0#16) =>
       let nr := s.readReg64 Reg.x8
-      nr == SYS_MMAP || nr == SYS_MREMAP
+      s.sve.pendingMovprfx.isNone && (nr == SYS_MMAP || nr == SYS_MREMAP)
   | _ => false
 
 /-- History-indexed deterministic allocator oracle for `SYS_mmap` and `SYS_mremap`. -/
@@ -515,11 +535,12 @@ def FnEncoding.TotalOnSecrets {Layout Pub : Type} {Sec Out : Pub → Type}
   (∃ oracle : envM.Oracle, envM.Valid oracle) ∧
   (∀ p : Pub, ∃ sp loc, (sp &&& 0b1111#64) = 0#64 ∧ enc.validLayout sp loc p) ∧
   (∀ sp loc p, (sp &&& 0b1111#64) = 0#64 → enc.validLayout sp loc p →
-    ∃ (tpidrEl0 : BitVec 64) (envPub : envM.PubState),
-      ∀ (lr : BitVec 64) (dit : Bool) (exclFails : List Bool),
+    ∃ (tpidrEl0 : BitVec 64) (fpcr : BitVec 32) (cpu : CpuProfile) (envPub : envM.PubState),
+      ∀ (lr : BitVec 64) (dit : Bool) (exclFails : List Bool) (fpsr : BitVec 32),
         model.entryDit dit →
         ∀ (s : Sec p), ∃ (s0 : State) (R : SepProp),
-          CtEntryOk model codeLoaded entry_pc entryInv ⟨sp, lr, tpidrEl0, dit, exclFails⟩ s0 ∧
+          CtEntryOk model codeLoaded entry_pc entryInv
+            { sp, lr, tpidrEl0, dit, exclFails, fpcr, fpsr, cpu } s0 ∧
           envM.pubState s0 = envPub ∧
           (s0.mem ⊨ enc.pre loc p s s0 ∗ R)) ∧
   (∀ cenv envPub loc p (s₁ : Sec p) R₁ s0₁,
@@ -657,17 +678,21 @@ abbrev CutMap := List (BitVec 64 × CutTarget)
 def CutMap.lookup (sites : CutMap) (pc : BitVec 64) : Option CutTarget :=
   (sites.find? fun entry => entry.1 == pc).map Prod.snd
 
-/-- For a conditional branch instruction (`B.<cond>`, `CBZ`/`CBNZ`, `TBZ`/`TBNZ`), return
-    `(actualTaken, takenOffset)`. Returns `none` for all other instructions. -/
-def condBranchInfo? (s : State) : Instr → Option (Bool × BitVec 64)
-  | .bCond cond offset =>
-      some (ConditionHolds cond s.pstate, offset)
-  | .cbz w isNonZero rt offset =>
-      let val := s.readReg w rt
-      some (if isNonZero then (val == 0#64) != true else val == 0#64, offset)
-  | .tbz _ isNonZero rt bitPos offset =>
-      some ((s.readReg64 rt).getLsbD bitPos == isNonZero, offset)
-  | _ => none
+/-- For a conditional branch instruction (`B.<cond>`, `CBZ`/`CBNZ`, `TBZ`/`TBNZ`) executing with no
+    pending SVE `MOVPRFX` (which traps via `execInst` instead of branching), return
+    `(actualTaken, takenOffset)`. Returns `none` for all other instructions or pending `MOVPRFX`. -/
+def condBranchInfo? (s : State) (inst : Instr) : Option (Bool × BitVec 64) :=
+  if s.sve.pendingMovprfx.isSome then none
+  else
+    match inst with
+    | .bCond cond offset =>
+        some (ConditionHolds cond s.pstate, offset)
+    | .cbz w isNonZero rt offset =>
+        let val := s.readReg w rt
+        some (if isNonZero then (val == 0#64) != true else val == 0#64, offset)
+    | .tbz _ isNonZero rt bitPos offset =>
+        some ((s.readReg64 rt).getLsbD bitPos == isNonZero, offset)
+    | _ => none
 
 /-- Effects emitted by a conditional branch instruction with outcome `taken` under `model`.
     Agrees with `model.stepEffects` whenever `taken` equals the actual branch condition, and still
@@ -944,17 +969,27 @@ def callerSavedGprs (abi : AbiPolicy) : List Reg :=
   | .reserved => base
 
 /-- Concrete 1-run zeroization predicate: on normal return from `s0` to `sf`, every non-return
-    caller-saved GPR is `0`, every non-return caller-saved SIMD register is `0` (and for
-    callee-saved `V8..V15` not in `retVRegs`, the caller-saved upper 64 bits `[127:64]` are `0`),
-    flags are `PState.zero` when `scrubFlags = true`, and `[s0.sp - stackBytes, s0.sp)` is all
-    zero bytes when `stackBytes > 0`. -/
+    caller-saved GPR is `0`, `X30` (`lr`) equals the public entry link register `s0.readReg64 Reg.lr`,
+    every non-return caller-saved SIMD register is `0` (and for callee-saved `V8..V15` not in
+    `retVRegs`, the caller-saved upper 64 bits `[127:64]` are `0`), `FPCR` and `FPSR` are `0`,
+    SVE upper `Z` lanes (`[2047:128]` for non-return `Z0..Z31`), predicates `P0..P15`, and `FFR`
+    are `0`, flags are `PState.zero` when `scrubFlags = true`, and `[s0.sp - stackBytes, s0.sp)`
+    is all zero bytes when `stackBytes > 0`. -/
 def ScrubPolicy.ZeroScrubbed (pol : ScrubPolicy) (abi : AbiPolicy) (s0 sf : State) : Prop :=
   (∀ r ∈ callerSavedGprs abi, r ∉ pol.retGprs → sf.readReg64 r = 0#64) ∧
+  sf.readReg64 Reg.lr = s0.readReg64 Reg.lr ∧
   (∀ i : Nat, i < 32 →
     let v := BitVec.ofNat 5 i
     v ∉ pol.retVRegs →
       if 8 ≤ i ∧ i ≤ 15 then (sf.readVReg128 v >>> 64) = 0#128
       else sf.readVReg128 v = 0#128) ∧
+  sf.fpcr = 0#32 ∧
+  sf.fpsr = 0#32 ∧
+  (∀ i : Nat, i < 32 →
+    let v := BitVec.ofNat 5 i
+    v ∉ pol.retVRegs → sf.sve.zHigh.read v = 0#1920) ∧
+  (∀ i : Nat, i < 16 → sf.sve.readPReg (BitVec.ofNat 4 i) = 0#256) ∧
+  sf.sve.readFfr = 0#256 ∧
   (pol.scrubFlags = true → sf.pstate = PState.zero) ∧
   (pol.stackBytes > 0 →
     sf.mem.readBytes (s0.sp - BitVec.ofNat 64 pol.stackBytes) pol.stackBytes =
@@ -973,10 +1008,16 @@ def FnEncoding.withZeroScrub {Layout Pub : Type} {Sec Out : Pub → Type}
 
 /-- Snapshot of all architectural state covered by `pol` at normal return, used for relational
     secret-independence (`ComputesCTNoResidue`) when a routine leaves public non-zero constants
-    in scratch registers or stack slots. -/
+    in scratch registers, `X30`, `FPCR`/`FPSR`, SVE state, or stack slots. -/
 structure ResidueSnapshot where
   gprs       : List (BitVec 64)
+  lr         : BitVec 64
   vregs      : List (BitVec 128)
+  fpcr       : BitVec 32
+  fpsr       : BitVec 32
+  zHigh      : List (BitVec 1920)
+  pregs      : List (BitVec 256)
+  ffr        : BitVec 256
   flags      : Option PState
   stackBytes : List (BitVec 8)
   deriving DecidableEq, Repr, BEq
@@ -987,11 +1028,19 @@ def ScrubPolicy.snapshot (pol : ScrubPolicy) (abi : AbiPolicy) (s0 sf : State) :
     ResidueSnapshot where
   gprs := (callerSavedGprs abi).map fun r =>
     if pol.retGprs.contains r then 0#64 else sf.readReg64 r
+  lr := sf.readReg64 Reg.lr
   vregs := (List.range 32).map fun i =>
     let v := BitVec.ofNat 5 i
     if pol.retVRegs.contains v then 0#128
     else if 8 ≤ i ∧ i ≤ 15 then sf.readVReg128 v >>> 64
     else sf.readVReg128 v
+  fpcr := sf.fpcr
+  fpsr := sf.fpsr
+  zHigh := (List.range 32).map fun i =>
+    let v := BitVec.ofNat 5 i
+    if pol.retVRegs.contains v then 0#1920 else sf.sve.zHigh.read v
+  pregs := (List.range 16).map fun i => sf.sve.readPReg (BitVec.ofNat 4 i)
+  ffr := sf.sve.readFfr
   flags := if pol.scrubFlags then some sf.pstate else none
   stackBytes := if pol.stackBytes > 0 then
       sf.mem.readBytes (s0.sp - BitVec.ofNat 64 pol.stackBytes) pol.stackBytes

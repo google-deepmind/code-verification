@@ -97,7 +97,8 @@ theorem handlerActBytes_slices (h m : BitVec 64) :
 @[expose] def altStackInstalled (base : BitVec 64) (auxPairs : List (BitVec 64 × BitVec 64)) : SepProp :=
   sigAltStackOwn { sp := base + 4096#64, size := altStackDataSize auxPairs, ssFlags := 0#32 } ∗
   protNoneRange base 4096 ∗ ptsToUninit (base + 4096#64) (altStackTotalPgLen auxPairs - 4096) ∗
-  anonRange base (altStackTotalPgLen auxPairs)
+  anonRange base (altStackTotalPgLen auxPairs) ∗
+  mappedPageRange (base.toNat / PAGE_SIZE) (altStackTotalPgLen auxPairs / PAGE_SIZE)
 
 end VerifiedLibraries.RustStd
 

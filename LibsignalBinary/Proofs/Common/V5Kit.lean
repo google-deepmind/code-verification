@@ -255,9 +255,9 @@ private theorem checkArm64AtomBlockInsnsFastLoop_markDead
         entryLocs blkSpOff blkSaved blkRetState localBaseOff anyBlkD64 forbidTpidr term
         count curOff prevWord remBytes st freeSlots d64Spills remOps := by
   rcases hints with
-    ⟨f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17, f18, f19, f20⟩
+    ⟨f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17, f18, f19, f20, f21⟩
   let H0 : Arm64AtomHints :=
-    ⟨f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17, f18, f19, f20⟩
+    ⟨f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17, f18, f19, f20, f21⟩
   let H1 : Arm64AtomHints := markDeadHints H0 deadIds
   have hTailJump26 : ∀ a b c d e f g h i j,
       ProofLib.Arm64.V4.checkArm64AtomTailJump26Rem a b H1 c d e f g h i j =

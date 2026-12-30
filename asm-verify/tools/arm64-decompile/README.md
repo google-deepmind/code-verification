@@ -166,7 +166,7 @@ With `--v2` (and default `--mode fn`), `arm64-decompile` prints a compact infere
 ### Key CLI Flags
 
 - **Discovery & planning**: `--list` (summary table of atoms/configs), `--inspect` (single-atom or filtered-config diagnostics + ready-to-paste `v2 = true` stanza), `--plan [--roots ...] [--emit-toml <path>]` (whole-crate SCC call-graph planner), `--census`.
-- **V2 & skeleton controls**: `--v2`, `--emit-skeleton`, `--skeleton-out <path>`, `--split-arms <DIR> [--max-arms N]`, `--bv-oracle`, `--synth-invariants`.
+- **V2 & skeleton controls**: `--v2`, `--emit-skeleton`, `--skeleton-out <path>`, `--split-arms <DIR> [--max-arms N]`, `--bv-oracle`.
 - **Modes & DWARF**: `--mode fn` (default), `--dwarf <path>` (repeatable; `.elf`/`.o`/`.a`/`*Index.json`), `--no-dwarf`, `--oracle <path>`.
 - **ABI & CFG overrides**: `--args x0,d0` (`--args ""` for 0 args), `--ret x0` / `--ret d0` / `--ret x0,x1` (`--ret ""` for void), `--call-sig name:a:r[:va:vr][:sret|:nosret]` / `atom:id_expr:a:r...`, `--indirect-sig <off>:a:r[:sret|:nosret]` / `default:a:r` / `tail:<off>:a` / `tail-default:a`, `--unreachable-block <idx,...>`, `--noreturn-sym <sym>`, `--allocas off:sz,...`, `--max-callee-stack <N>`, `--entry-offset <off>`.
 - **Output & V1 extraction controls**: `--fn-name <id>`, `--atom-import <Mod>`, `--namespace <Ns>`, `--extra-import <Mod>`, `--open <Ns>`, `--emit-pure`, `--no-pure`, `--emit-monadic`, `--emit-high`, `--typed-calls`, `--emit-lenses`, `--emit-shared-lenses`, `--shards <N>`, `-q` / `--quiet`.

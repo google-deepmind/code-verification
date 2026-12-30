@@ -930,15 +930,6 @@ out = "F128Addtf3V4.lean"
 
 [[fn]]
 atoms = "Proofs/F128/Atoms.lean"
-atom = "subtf3Canon"
-fn_name = "subtf3"
-args = ["v0", "v1"]
-ret = ["v0"]
-call_sigs = { "atom:addf128CanonId" = [0, 0, 2, 1] }
-out = "F128Subtf3V4.lean"
-
-[[fn]]
-atoms = "Proofs/F128/Atoms.lean"
 atom = "multf3Canon"
 fn_name = "multf3"
 args = ["v0", "v1"]
@@ -1281,7 +1272,8 @@ atom = "pthreadRwlockTimedrdlockCanon"
 fn_name = "pthreadRwlockTimedrdlock"
 args = ["x0", "x1"]
 ret = ["x0"]
-call_sigs = { "pthread_rwlock_tryrdlock" = [1, 1], "__pthread_rwlock_tryrdlock" = [1, 1], "__timedwait" = [5, 1] }
+v4_dead_offsets = [0x24]
+call_sigs = { "pthread_rwlock_tryrdlock" = [1, 1] }
 out = "PthreadRwlockTimedrdlockV4.lean"
 
 [[fn]]
@@ -1299,7 +1291,8 @@ atom = "pthreadRwlockTimedwrlockCanon"
 fn_name = "pthreadRwlockTimedwrlock"
 args = ["x0", "x1"]
 ret = ["x0"]
-call_sigs = { "pthread_rwlock_trywrlock" = [1, 1], "__pthread_rwlock_trywrlock" = [1, 1], "__timedwait" = [5, 1] }
+v4_dead_offsets = [0x20]
+call_sigs = { "pthread_rwlock_trywrlock" = [1, 1] }
 out = "PthreadRwlockTimedwrlockV4.lean"
 
 [[fn]]

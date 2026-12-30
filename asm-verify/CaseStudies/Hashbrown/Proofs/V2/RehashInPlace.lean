@@ -9,9 +9,10 @@ limitations under the License.
 
 module
 
-public import CaseStudies.Hashbrown.Proofs.V2.Drop
-public import CaseStudies.Hashbrown.Proofs.Pure.ControlGroup
-public import CaseStudies.Hashbrown.Proofs.Pure.SwissTable
+public import CaseStudies.Hashbrown.Proofs.MapSpecs
+import CaseStudies.Hashbrown.Proofs.V2.Drop
+import CaseStudies.Hashbrown.Proofs.Pure.ControlGroup
+import CaseStudies.Hashbrown.Proofs.Pure.SwissTable
 import VerifiedLibraries.RustStd.Proofs.Collections.RawTableWithCapacity
 import VerifiedLibraries.RustStd.Proofs.Collections.RawTableReserveRehash16Fx
 

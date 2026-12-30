@@ -1905,7 +1905,7 @@ pub fn prepare_object_bytes(
 
     let has_dropped_alloc = sections.enumerate().any(|(idx, sh)| {
         idx.0 > 0
-            && (sh.sh_flags(endian) & elf::SHF_ALLOC as u64) != 0
+            && (sh.sh_flags(endian).0 & elf::SHF_ALLOC.0) != 0
             && sections
                 .section_name(endian, sh)
                 .map(|n| n != b".eh_frame")
@@ -1948,7 +1948,7 @@ pub fn prepare_object_bytes(
         if clear_write {
             let sh_off = e_shoff + s.elf_index * e_shentsize;
             let flags = u64::from_le_bytes(buf[sh_off + 8..sh_off + 16].try_into().unwrap());
-            let new_flags = flags & !(elf::SHF_WRITE as u64);
+            let new_flags = flags & !elf::SHF_WRITE.0;
             buf[sh_off + 8..sh_off + 16].copy_from_slice(&new_flags.to_le_bytes());
         }
     }
@@ -2010,10 +2010,10 @@ pub fn prepare_object_bytes(
                         anchor.context("no anchor symbol in kept .text section")?;
                     let new_rtype: u32 = match rel.rtype {
                         RelocType::AdrGotPage | RelocType::TlsieAdrGottprelPage21 => {
-                            elf::R_AARCH64_ADR_PREL_PG_HI21
+                            elf::R_AARCH64_ADR_PREL_PG_HI21.0
                         }
                         RelocType::Ld64GotLo12Nc | RelocType::TlsieLd64GottprelLo12Nc => {
-                            elf::R_AARCH64_LDST64_ABS_LO12_NC
+                            elf::R_AARCH64_LDST64_ABS_LO12_NC.0
                         }
                         _ => unreachable!(),
                     };
@@ -2075,7 +2075,7 @@ pub fn prepare_object_bytes(
         let sym_off = symtab_off + sym_idx * symtab_entsize;
         if referenced_syms.contains(&sym_idx) {
             if elf_sec.is_some() {
-                buf[sym_off + 4] = (elf::STB_GLOBAL << 4) | elf::STT_NOTYPE;
+                buf[sym_off + 4] = (elf::STB_GLOBAL.0 << 4) | elf::STT_NOTYPE.0;
                 buf[sym_off + 5] = 0;
                 buf[sym_off + 6..sym_off + 8].fill(0);
                 buf[sym_off + 8..sym_off + 16].fill(0);
@@ -2086,7 +2086,7 @@ pub fn prepare_object_bytes(
             buf[sym_off + 4] = if sym_idx < first_global {
                 0
             } else {
-                (elf::STB_WEAK << 4) | elf::STT_NOTYPE
+                (elf::STB_WEAK.0 << 4) | elf::STT_NOTYPE.0
             };
             buf[sym_off + 5] = 0;
             buf[sym_off + 6..sym_off + 24].fill(0);
@@ -2384,7 +2384,7 @@ pub fn strip_unkept_rlib_sections(data: &[u8], keep: &BTreeSet<usize>) -> Result
         let sym_off = symtab_off + sym_idx * symtab_entsize;
         if referenced_syms.contains(&sym_idx) {
             if elf_sec.is_some() {
-                buf[sym_off + 4] = (elf::STB_GLOBAL << 4) | elf::STT_NOTYPE;
+                buf[sym_off + 4] = (elf::STB_GLOBAL.0 << 4) | elf::STT_NOTYPE.0;
                 buf[sym_off + 5] = 0;
                 buf[sym_off + 6..sym_off + 24].fill(0);
             }
@@ -2393,7 +2393,7 @@ pub fn strip_unkept_rlib_sections(data: &[u8], keep: &BTreeSet<usize>) -> Result
             buf[sym_off + 4] = if sym_idx < first_global {
                 0
             } else {
-                (elf::STB_WEAK << 4) | elf::STT_NOTYPE
+                (elf::STB_WEAK.0 << 4) | elf::STT_NOTYPE.0
             };
             buf[sym_off + 5] = 0;
             buf[sym_off + 6..sym_off + 24].fill(0);

@@ -24,6 +24,8 @@ public import LibsignalBinary.Proofs.Cli.MainRunEpilogue1 -- proof-setup: allow-
 public import LibsignalBinary.Proofs.Cli.MainRun1a -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Cli.MainRunBundleLeaves
 import GeneratedLean.VDec.CliV5MainRunDecompShards.Meta
+import LibsignalBinary.Proofs.Common.FastSep
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # Shared V5 Return, Drop, & `memcpy` Epilogues for `libsignal_cli::run` (`Cli.MainRunEpilogue`)
@@ -40,6 +42,8 @@ set_option autoImplicit false
 public section
 
 namespace LibsignalBinary.Proofs.Cli.MainRunEpilogue
+open scoped LibsignalBinary.Proofs.Common.FastSep
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 
 open Arm64
 open Arm64.Process (ProcessOutcome)

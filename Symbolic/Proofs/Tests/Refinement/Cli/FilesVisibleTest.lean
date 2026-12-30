@@ -72,9 +72,13 @@ private theorem VisibleEntriesEq.filesFold_filter :
           (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.foldl_dir ha _)
           (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.foldl_dir hb _) _ _)
         (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry
-          (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.foldl_dir ha _) _ _)
+          (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.foldl_dir ha
+            (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath p)).dropLast)
+          (Arm64.normalizePath p) (some (.file bs)))
         (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry
-          (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.foldl_dir hb _) _ _)
+          (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.foldl_dir hb
+            (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath p)).dropLast)
+          (Arm64.normalizePath p) (some (.file bs)))
     · simp only [List.filter_cons, decide_eq_false hv, Bool.false_eq_true, ↓reduceIte]
       by_cases hq : Arm64.normalizePath p = []
       · have hemp : (Arm64.normalizePath p).isEmpty = true := by rw [hq]; rfl
@@ -90,7 +94,8 @@ private theorem VisibleEntriesEq.filesFold_filter :
         simp only [filesFold, List.foldl_cons, hemp, Bool.false_eq_true, ↓reduceIte, hdrop,
           List.foldl_nil]
         refine filesFold_filter fs (fun q hne hstdio => ?_) ha
-          (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry hb _ _)
+          (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry hb
+            (Arm64.normalizePath p) (some (.file bs)))
         rw [LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.state_entries_setEntry hb]
         split
         · rename_i heq; exact False.elim (hv (heq ▸ ⟨hne, hstdio⟩))

@@ -204,11 +204,32 @@ theorem pack_storage_hw_ready (pl : LinkPlacement)
       ptsTo (pl.atomAddr storageAtom.id + 1#64) .full (List.replicate 7 0#8) ∗
       ptsToU64 (pl.atomAddr storageAtom.id + 8#64) .full (pl.atomAddr initAtom.id) ∗
       ptsToU32 (pl.atomAddr storageAtom.id + 16#64) .full 0#32 ∗
-      ptsTo (pl.atomAddr storageAtom.id + 20#64) .full (List.replicate 4 0#8)) ⊢
+      ptsTo (pl.atomAddr storageAtom.id + 20#64) .full (List.replicate 4 0#8) ∗
+      AtomSep.cpuPmull) ⊢
       SpqrCpuStorageHwReady pl := by
-  dsimp only [SpqrCpuStorageHwReady, SpqrCpuStorageReadyAt,
-    VerifiedLibraries.RustStd.Pure.ONCE_COMPLETE]
+  rw [show SpqrCpuStorageHwReady pl = SpqrCpuStorageReadyAt pl 1#8 from rfl,
+    CpuCheck.spqrCpuStorageReadyAt_one_eq]
+  dsimp only [VerifiedLibraries.RustStd.Pure.ONCE_COMPLETE]
   exact pure_sepConj_intro_left ⟨halign, hbnd⟩ Entails.rfl
+
+theorem ctx_dup_pmull {ctx : SepProp} [SepPersistent ctx]
+    (hpmull : ctx ⊢ AtomSep.cpuPmull) :
+    ctx ⊢ ctx ∗ AtomSep.cpuPmull := by
+  conv => lhs; rw [AtomSep.pers_dup ctx]
+  exact AtomSep.sepConj_mono_right _ hpmull
+
+theorem unpack_storage_hw_ready_drop_pmull (pl : LinkPlacement) :
+    SpqrCpuStorageHwReady pl ⊢
+      ⌜(pl.atomAddr storageAtom.id).toNat % 8 = 0 ∧
+        (pl.atomAddr storageAtom.id).toNat + 24 ≤ 2 ^ 48⌝ ∗
+      ptsToU8 (pl.atomAddr storageAtom.id) .full 1#8 ∗
+      ptsTo (pl.atomAddr storageAtom.id + 1#64) .full (List.replicate 7 0#8) ∗
+      ptsToU64 (pl.atomAddr storageAtom.id + 8#64) .full (pl.atomAddr initAtom.id) ∗
+      ptsToU32 (pl.atomAddr storageAtom.id + 16#64) .full VerifiedLibraries.RustStd.Pure.ONCE_COMPLETE ∗
+      ptsTo (pl.atomAddr storageAtom.id + 20#64) .full (List.replicate 4 0#8) := by
+  rw [show SpqrCpuStorageHwReady pl = SpqrCpuStorageReadyAt pl 1#8 from rfl,
+    CpuCheck.spqrCpuStorageReadyAt_one_eq]
+  sep_cancel
 
 private theorem perm_init_mul2 {U1 U2 U3 U4 U5 ctx regs stk lse hw : SepProp} :
     (U1 ∗ U2 ∗ U3 ∗ U4 ∗ U5 ∗ ctx ∗ regs ∗ stk ∗ lse ∗ hw) ⊢
@@ -284,20 +305,33 @@ theorem gf16_mul2_u16_ready_atom_ok {onExit : ProcessOutcome → Prop} {pl : Lin
     (hpl : Gf16Placement pl)
     (hctx : ctx ⊢ Gf16CodeCtx pl) :
     AbiCallOk onExit (pl.atomAddr gf16Mul2Atom.id) ctx (gf16Mul2ReadySpec pl) := by
-  have hcode : ctx ⊢ CodeAtomLoaded gf16Mul2Atom pl :=
-    Entails.trans hctx (by unfold Gf16CodeCtx; sep_cancel)
-  have hcode_unred : ctx ⊢ CodeAtomLoaded gf16Mul2UnreducedAtom pl :=
-    Entails.trans hctx (by unfold Gf16CodeCtx; sep_cancel)
-  have hroRed : ctx ⊢ RODataAtomLoaded reduceBytesAtom pl :=
-    Entails.trans hctx (by unfold Gf16CodeCtx; sep_cancel)
-  have hven_accel := hpl.ven_mul2_accel
-  have hunred_ok := gf16_mul2_unreduced_atom_ok (onExit := onExit) hcode_unred
   apply AbiCallOk.of_exact_stack
   intro rb hsp
   dsimp only [gf16Mul2ReadySpec]
-  conv => arg 3; dsimp only [SpqrCpuStorageHwReady, SpqrCpuStorageReadyAt,
-    VerifiedLibraries.RustStd.Pure.ONCE_COMPLETE]
+  conv => arg 3; rw [show SpqrCpuStorageHwReady pl = SpqrCpuStorageReadyAt pl 1#8 from rfl,
+    CpuCheck.spqrCpuStorageReadyAt_one_eq]
+  conv => arg 3; dsimp only [VerifiedLibraries.RustStd.Pure.ONCE_COMPLETE]
   refine reaches_pure_4th fun ⟨halign, hbnd⟩ => ?_
+  let ctx' : SepProp := ctx ∗ AtomSep.cpuPmull
+  have hcode : ctx' ⊢ CodeAtomLoaded gf16Mul2Atom pl :=
+    Entails.trans (AtomSep.sepConj_elim_left _ _)
+      (Entails.trans hctx (by unfold Gf16CodeCtx; sep_cancel))
+  have hcode_unred : ctx' ⊢ CodeAtomLoaded gf16Mul2UnreducedAtom pl :=
+    Entails.trans (AtomSep.sepConj_elim_left _ _)
+      (Entails.trans hctx (by unfold Gf16CodeCtx; sep_cancel))
+  have hroRed : ctx' ⊢ RODataAtomLoaded reduceBytesAtom pl :=
+    Entails.trans (AtomSep.sepConj_elim_left _ _)
+      (Entails.trans hctx (by unfold Gf16CodeCtx; sep_cancel))
+  have hpmull : ctx' ⊢ AtomSep.cpuPmull := AtomSep.sepConj_elim_right _ _
+  have hven_accel := hpl.ven_mul2_accel
+  have hunred_ok := gf16_mul2_unreduced_atom_ok (onExit := onExit) hcode_unred hpmull
+  refine Reaches.mono_pre (P' := ctx' ∗ regsOwn rb ∗ StackBelow rb.sp 64 ∗
+      (ptsToU8 (pl.atomAddr storageAtom.id) .full 1#8 ∗
+        ptsTo (pl.atomAddr storageAtom.id + 1#64) .full (List.replicate 7 0#8) ∗
+        ptsToU64 (pl.atomAddr storageAtom.id + 8#64) .full (pl.atomAddr initAtom.id) ∗
+        ptsToU32 (pl.atomAddr storageAtom.id + 16#64) .full 0#32 ∗
+        ptsTo (pl.atomAddr storageAtom.id + 20#64) .full (List.replicate 4 0#8))) ?_ ?_
+  · dsimp only [ctx']; sep_perm
   have halign4 : (pl.atomAddr storageAtom.id + 16#64).toNat % 4 = 0 :=
     storage_add16_align4 halign hbnd
   conv => arg 3; dsimp only [storageAtom, AtomSep.ObjLink.ObjDataAtom.id]
@@ -331,6 +365,7 @@ theorem gf16_mul2_u16_ready_atom_ok {onExit : ProcessOutcome → Prop} {pl : Lin
     (((p2 ^^^ ((reduceByteEntry ((p2 >>> 24).truncate 8)).zeroExtend 32 <<< 8)) >>> 16).truncate 8)) ?_
   sym_steps
   sym_stack_free
+  sep_rw [ctx_dup_pmull hpmull]
   sep_rw [pack_storage_hw_ready pl halign hbnd]
   refine Reaches.mono_pre perm_front1 ?_
   sym_ret
@@ -356,7 +391,7 @@ theorem gf16_mul2_u16_init_atom_ok {onExit : ProcessOutcome → Prop} {pl : Link
     Entails.trans hctx (by unfold Gf16CodeCtx; sep_cancel)
   have hven_accel := hpl.ven_mul2_accel
   have hven_once := hpl.ven_mul2_once
-  have hunred_ok := gf16_mul2_unreduced_atom_ok (onExit := onExit) hcode_unred
+  have hunred_ok := gf16_mul2_unreduced_atom_ok (onExit := onExit) hcode_unred (hdeps.pmull_ok rfl)
   apply AbiCallOk.of_exact_stack
   intro rb hsp
   dsimp only [gf16Mul2InitSpec]
@@ -400,9 +435,10 @@ theorem gf16_mul2_u16_init_atom_ok {onExit : ProcessOutcome → Prop} {pl : Link
   rw [hx40]
   sym_call honce_call
   rw [spqrCpuStorageReadyAt_hw]
-  conv => arg 3; dsimp only [SpqrCpuStorageHwReady, SpqrCpuStorageReadyAt,
-    VerifiedLibraries.RustStd.Pure.ONCE_COMPLETE]
-  refine reaches_pure_mid6 fun ⟨_halign', _hbnd'⟩ => ?_
+  sep_rw [unpack_storage_hw_ready_drop_pmull pl]
+  conv => arg 3; dsimp only [VerifiedLibraries.RustStd.Pure.ONCE_COMPLETE]
+  refine AtomSep.Reaches.pure_left fun ⟨_halign', _hbnd'⟩ => ?_
+  refine Reaches.mono_pre perm_init_mul2 ?_
   sym_steps to 0x34
   sym_call hunred_ok
   refine reaches_pure_4th fun ⟨hx0_u, _hx1_u⟩ => ?_
@@ -426,6 +462,7 @@ theorem gf16_mul2_u16_init_atom_ok {onExit : ProcessOutcome → Prop} {pl : Link
   sym_steps
   rw [← hx40]
   sym_stack_free
+  sep_rw [ctx_dup_pmull (hdeps.pmull_ok rfl)]
   sep_rw [pack_storage_hw_ready pl halign hbnd]
   refine Reaches.mono_pre perm_front1 ?_
   sym_ret

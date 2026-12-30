@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public meta import Lean
+meta import ProofLib.Core.BV.Addr
 public import ProofLib.Core.V5.MidProg.Rules
 public import ProofLib.Core.V5.CorePureEval
 public import ProofLib.Core.V4.Tactics.ErasedStep
@@ -2094,18 +2095,57 @@ def extractErasedLoad? (onlyW8 : Bool := false) : TacticM (Option ErasedLoadSite
   let hGetAs64 ← mkEqTrans (← mkAppM ``congrArg #[mkConst ``Val.as64, hGet]) (mkApp (mkConst ``val_as64_int) addrExpr)
   return some { goal, target, ops, pre, wa, memW, addrVar, rest, addrExpr, hGetAs64 }
 
-/-- Decompose `base + k1#64 + k2#64 + ...` into `(root, sumOfNatOffsets)`. -/
-private partial def peelBv64ConstOffset (e : Expr) : MetaM (Expr × Nat) := do
+private def bv64Mod : Nat := 1 <<< 64
+
+/-- Decompose `base ± k1#64 ± k2#64 ± ...` into `(root, sumOfOffsets mod 2^64, didWrap)`, where
+    `didWrap = true` iff an addition wrapped modulo `2^64` (e.g. `(ab 0 + 1840#64) + (-32)#64`)
+    or a subtraction reduced a non-zero inner offset (e.g. `(ab 0 + 1840#64) - 32#64`). -/
+private partial def peelBv64ConstOffsetWrapped (e : Expr) : MetaM (Expr × Nat × Bool) := do
   let eC := e.consumeMData
   if let some addA := matchApp? eC ``HAdd.hAdd 6 then
     if let some (_, kOff) ← extractBvLit? addA[5]! then
-      let (root, rest) ← peelBv64ConstOffset addA[4]!
-      return (root, rest + kOff)
+      let (root, rest, w) ← peelBv64ConstOffsetWrapped addA[4]!
+      let sum := rest + kOff
+      return (root, sum % bv64Mod, w || sum ≥ bv64Mod)
     if let some ofn := matchApp? addA[5]!.consumeMData ``BitVec.ofNat 2 then
       if let some kOff ← evalNatLit? ofn[1]! then
-        let (root, rest) ← peelBv64ConstOffset addA[4]!
-        return (root, rest + kOff)
-  return (eC, 0)
+        let (root, rest, w) ← peelBv64ConstOffsetWrapped addA[4]!
+        let sum := rest + kOff
+        return (root, sum % bv64Mod, w || sum ≥ bv64Mod)
+  if let some subA := matchApp? eC ``HSub.hSub 6 then
+    if let some (_, kOff) ← extractBvLit? subA[5]! then
+      let (root, rest, w) ← peelBv64ConstOffsetWrapped subA[4]!
+      if rest > 0 || w then
+        return (root, (rest + (bv64Mod - (kOff % bv64Mod))) % bv64Mod, true)
+    if let some ofn := matchApp? subA[5]!.consumeMData ``BitVec.ofNat 2 then
+      if let some kOff ← evalNatLit? ofn[1]! then
+        let (root, rest, w) ← peelBv64ConstOffsetWrapped subA[4]!
+        if rest > 0 || w then
+          return (root, (rest + (bv64Mod - (kOff % bv64Mod))) % bv64Mod, true)
+  return (eC, 0, false)
+
+/-- Decompose `base ± k1#64 ± k2#64 ± ...` into `(root, sumOfOffsets mod 2^64)`. -/
+private def peelBv64ConstOffset (e : Expr) : MetaM (Expr × Nat) := do
+  let (root, off, _) ← peelBv64ConstOffsetWrapped e
+  return (root, off)
+
+/-- Fast `< 1 ms` `BitVec 64` equality bridge: returns `some none` when `lhs` and `rhs` are
+    reducibly defeq, `some (some pf)` when `AtomSep.BV.Addr.tryCloseBvAffineEq?` closes
+    `lhs = rhs`, and `none` otherwise. -/
+private def proveBv64EqBridgeFast? (lhs rhs : Expr) : MetaM (Option (Option Expr)) := do
+  if ← withTransparency .reducible <| isDefEq lhs rhs then
+    return some none
+  let eqTy ← mkEq lhs rhs
+  let mv ← mkFreshExprMVar (some eqTy)
+  if ← AtomSep.BV.Addr.tryCloseBvAffineEq? mv.mvarId! then
+    return some (some (← instantiateMVars mv))
+  return none
+
+/-- Compose `hBase : lhs0 = mid` with an optional equality bridge `mid = target`. -/
+private def composeEqBridge (hBase : Expr) (bridge? : Option Expr) : MetaM Expr :=
+  match bridge? with
+  | none => pure hBase
+  | some hEq => mkEqTrans hBase hEq
 
 /-- Prove a `BitVec 64` address equality using only bitvector arithmetic and local `List.length`
     hypotheses (never `simp only [*]`, which can diverge on non-terminating local equalities). -/
@@ -2226,9 +2266,10 @@ def runProgLoadUninit (site? : Option ErasedLoadSite := none) : TacticM Bool := 
             some s.rest, some env, some k, some s.pre, some frame, some uAddr, some hPull, some s.hGetAs64, some contGoal])
         let (_, mvarId') ← contGoal.mvarId!.introN 2
         replaceMainGoal [mvarId']; restoreConcreteEntailsGoal; return true
-  -- Pass 2: prefix of larger `ptsToUninit a uLen` (`w.bytes ≤ uLen`)
+  -- Pass 2: prefix of strictly larger `ptsToUninit a uLen` (`w.bytes < uLen`)
   for (atom, uAddr, uLen, uRoot, uOff) in uninitAtoms do
     if uOff != addrOff then continue
+    if ← withTransparency .default <| isDefEq uLen wBytes then continue
     if !(← withTransparency .reducible <| isDefEq uRoot addrRoot) then continue
     if let some hAddrEq ← proveBv64AddrEq? s.addrExpr uAddr then
       if let some hBound ← proveNatProp? (← mkAppM ``LE.le #[wBytes, uLen]) then
@@ -2600,101 +2641,220 @@ def runProgLoadSlice (normalizeWords : Bool := false) (site? : Option ErasedLoad
   let bsListTy := mkApp (mkConst ``List [Level.zero]) bv8Ty
   let getInst := mkApp (mkConst ``List.instGetElemNatLtLength [Level.zero]) bv8Ty
   let wBytes := mkApp (mkConst ``MemW.bytes) s.memW
+  let (addrRoot, addrOff, addrWrapped) ← peelBv64ConstOffsetWrapped s.addrExpr
   let candPeeled ← candidates.mapM fun (candBase, offExpr, hZero?) => do
-    let (cRoot, cOff) ← peelBv64ConstOffset candBase
-    pure (candBase, offExpr, hZero?, cRoot, cOff)
-  for atom in flattenSepConj s.ops s.pre do
-    if let some (pBase, dq, bs) := matchPtsToDirect? s.ops atom then
-      let (pRoot, pOff) ← peelBv64ConstOffset pBase
-      for (candBase, offExpr, hZero?, cRoot, cOff) in candPeeled do
-        if pOff != cOff then continue
-        if ← (withTransparency .reducible <| isDefEq pRoot cRoot) <&&>
-             (withTransparency .reducible <| isDefEq pBase candBase) then
-          if isW8 then
-            let ltMv ← mkFreshExprMVar (some (← mkAppM ``LT.lt #[offExpr, mkApp2 (mkConst ``List.length [Level.zero]) bv8Ty bs]))
-            if ← tryCloseGoalWith ltMv.mvarId! (← `(tactic| first | omega | decide)) then
+    let (cRoot, cOff, cWrapped) ← peelBv64ConstOffsetWrapped candBase
+    pure (candBase, offExpr, hZero?, cRoot, cOff, cWrapped)
+  -- Helper attempting to step a `.load` from `atom = ptsTo pBase dq bs` at `offExpr` given
+  -- a proof builder for `(envGet env addrVar).as64 = pBase + BitVec.ofNat 64 offExpr` (or `= pBase`
+  -- when `isZeroOff` and `bs = [b]` for `.w8`).
+  let trySliceAt (atom pBase dq bs offExpr : Expr) (isZeroOff preferSingletonDirect allowConsLen : Bool)
+      (mkHAddrSlice : MetaM (Option Expr)) (mkHAddrExact : MetaM (Option Expr)) : TacticM Bool := do
+    if isW8 then
+      -- For `.w8` singleton `[b]` at offset 0 bridged via affine peeling, return `b` directly
+      -- without `[b][0]` (matching V4 fallback while keeping exact-base non-bridged `[b]` slices
+      -- returning `[b][0]` for existing proofs).
+      if isZeroOff && preferSingletonDirect then
+        let bsC := bs.consumeMData
+        if let some consA := matchApp? bsC ``List.cons 3 then
+          if (matchApp? (← whnfR consA[2]!) ``List.nil 1).isSome then
+            if let some hAddrExact ← mkHAddrExact then
               if let some (frame, hPull) ← buildSepPullExact? s.ops s.pre atom then
-                let hAddr ← match hZero? with
-                  | some hZ => mkEqTrans s.hGetAs64 (← mkEqSymm hZ)
-                  | none => pure s.hGetAs64
-                let hLt ← instantiateMVars ltMv
-                let byteExpr ← mkAppOptM ``GetElem.getElem
-                  #[some bsListTy, some (mkConst ``Nat), some bv8Ty, none, some getInst, some bs, some offExpr, some hLt]
-                let env' := mkApp3 (mkConst ``List.cons [Level.zero]) (mkConst ``Val) (mkApp2 (mkConst ``Val.int) (mkConst ``W.w8) byteExpr) env
+                let b := consA[1]!
+                let resVal := mkApp2 (mkConst ``Val.int) (mkConst ``W.w8) b
+                let hLen ← mkEqRefl (mkNatLit 1)
+                let hDec := mkApp (mkConst ``val_decodeLE_w8_singleton) b
+                let env' := mkApp3 (mkConst ``List.cons [Level.zero]) (mkConst ``Val) resVal env
                 let rhs' := mkApp10 (mkConst ``wpOps) s.ops.propTy arch (mkConst ``LeakModel.erased) envCtx cfg ab onExit s.rest env' k
                 let contGoal ← mkConcreteEntailsMVar s.ops s.pre rhs' `slice_load
-                let pf ← mkAppOptM ``wpOps_load_slice_u8_pulled_erased
-                  #[none, some arch, some envCtx, some cfg, some ab, some onExit, some s.addrVar,
-                    some s.rest, some env, some k, some s.pre, some frame, some pBase, some dq, some bs,
-                    some offExpr, some hPull, some hAddr, some hLt, some contGoal]
+                let pf ← mkAppOptM ``wpOps_load_ptsTo_val_pulled_erased
+                  #[none, some arch, some envCtx, some cfg, some ab, some onExit, some s.memW,
+                    some s.addrVar, some s.rest, some env, some k, some s.pre, some frame,
+                    some pBase, some dq, some bs, some resVal, some hPull, some hAddrExact,
+                    some hLen, some hDec, some contGoal]
                 let ok ← tryWithBoundedHeartbeats 25000 (isDefEq (← inferType pf) s.target)
                 if ok then
                   s.goal.assign pf; replaceMainGoal [contGoal.mvarId!]; restoreConcreteEntailsGoal; return true
-          else
-            let boundTy ← mkAppM ``LE.le #[← mkAppM ``HAdd.hAdd #[offExpr, wBytes],
-              mkApp2 (mkConst ``List.length [Level.zero]) bv8Ty bs]
-            let boundMv ← mkFreshExprMVar (some boundTy)
-            let boundClosed ←
-              if bs.hasFVar || offExpr.hasFVar then
-                tryCloseGoalWith boundMv.mvarId! (← `(tactic| (simp only [ProofLib.V4.MemW.bytes]; omega)))
-              else
-                tryCloseGoalWith boundMv.mvarId! (← `(tactic| first | (simp only [ProofLib.V4.MemW.bytes]; omega) | decide))
-            if boundClosed then
+      let ltMv ← mkFreshExprMVar (some (← mkAppM ``LT.lt #[offExpr, mkApp2 (mkConst ``List.length [Level.zero]) bv8Ty bs]))
+      let ltClosed ←
+        if allowConsLen then
+          tryCloseGoalWith ltMv.mvarId! (← `(tactic| first | omega | decide | (simp only [List.length_cons, List.length_nil]; omega)))
+        else
+          tryCloseGoalWith ltMv.mvarId! (← `(tactic| first | omega | decide))
+      if ltClosed then
+        if let some hAddr ← mkHAddrSlice then
+          if let some (frame, hPull) ← buildSepPullExact? s.ops s.pre atom then
+            let hLt ← instantiateMVars ltMv
+            let byteExpr ← mkAppOptM ``GetElem.getElem
+              #[some bsListTy, some (mkConst ``Nat), some bv8Ty, none, some getInst, some bs, some offExpr, some hLt]
+            let env' := mkApp3 (mkConst ``List.cons [Level.zero]) (mkConst ``Val) (mkApp2 (mkConst ``Val.int) (mkConst ``W.w8) byteExpr) env
+            let rhs' := mkApp10 (mkConst ``wpOps) s.ops.propTy arch (mkConst ``LeakModel.erased) envCtx cfg ab onExit s.rest env' k
+            let contGoal ← mkConcreteEntailsMVar s.ops s.pre rhs' `slice_load
+            let pf ← mkAppOptM ``wpOps_load_slice_u8_pulled_erased
+              #[none, some arch, some envCtx, some cfg, some ab, some onExit, some s.addrVar,
+                some s.rest, some env, some k, some s.pre, some frame, some pBase, some dq, some bs,
+                some offExpr, some hPull, some hAddr, some hLt, some contGoal]
+            let ok ← tryWithBoundedHeartbeats 25000 (isDefEq (← inferType pf) s.target)
+            if ok then
+              s.goal.assign pf; replaceMainGoal [contGoal.mvarId!]; restoreConcreteEntailsGoal; return true
+    else
+      let boundTy ← mkAppM ``LE.le #[← mkAppM ``HAdd.hAdd #[offExpr, wBytes],
+        mkApp2 (mkConst ``List.length [Level.zero]) bv8Ty bs]
+      let boundMv ← mkFreshExprMVar (some boundTy)
+      let boundClosed ←
+        if bs.hasFVar || offExpr.hasFVar then
+          tryCloseGoalWith boundMv.mvarId! (← `(tactic| (simp only [ProofLib.V4.MemW.bytes]; omega)))
+        else
+          tryCloseGoalWith boundMv.mvarId! (← `(tactic| first | (simp only [ProofLib.V4.MemW.bytes]; omega) | decide))
+      if boundClosed then
+        let memWW ← whnfR s.memW
+        let bsC := bs.consumeMData
+        -- For affine-bridged zero-offset exact scalar `leBytes*` loads, decode directly to the
+        -- scalar `Val` instead of emitting `List.take w.bytes (List.drop 0 (leBytes* v))`.
+        if preferSingletonDirect && isZeroOff then
+          let directScalar? : Option (Expr × Expr × Expr) :=
+            match memWW.constName?, bsC.getAppFn.constName?, bsC.getAppArgs with
+            | some ``MemW.w16, some ``AsmCore.leBytes16, #[v] =>
+                some (mkApp (mkConst ``leBytes16_len_eq) v,
+                  mkApp2 (mkConst ``Val.int) (mkConst ``W.w16) v,
+                  mkApp (mkConst ``val_decodeLE_leBytes16) v)
+            | some ``MemW.w32, some ``AsmCore.leBytes32, #[v] =>
+                some (mkApp (mkConst ``leBytes32_len_eq) v,
+                  mkApp2 (mkConst ``Val.int) (mkConst ``W.w32) v,
+                  mkApp (mkConst ``val_decodeLE_leBytes32) v)
+            | some ``MemW.w64, some ``AsmCore.leBytes64, #[v] =>
+                some (mkApp (mkConst ``leBytes64_len_eq) v,
+                  mkApp2 (mkConst ``Val.int) (mkConst ``W.w64) v,
+                  mkApp (mkConst ``val_decodeLE_leBytes64) v)
+            | some ``MemW.w128, some ``AsmCore.leBytes128, #[v] =>
+                some (mkApp (mkConst ``leBytes128_len_eq) v,
+                  mkApp (mkConst ``Val.v128) v,
+                  mkApp (mkConst ``val_decodeLE_leBytes128) v)
+            | _, _, _ => none
+          if let some (hLen, resVal, hDec) := directScalar? then
+            if let some hAddrExact ← mkHAddrExact then
               if let some (frame, hPull) ← buildSepPullExact? s.ops s.pre atom then
-                let hAddr ← match hZero? with
-                  | some hZ => mkEqTrans s.hGetAs64 (← mkEqSymm hZ)
-                  | none => pure s.hGetAs64
-                let hBound ← instantiateMVars boundMv
-                let memWW ← whnfR s.memW
-                let bsC := bs.consumeMData
-                let isExactScalarZero := normalizeWords && hZero?.isSome &&
-                  (bsC.isAppOfArity ``Val.encodeLE 2 ||
-                   (memWW.isConstOf ``MemW.w16 && bsC.isAppOfArity ``AsmCore.leBytes16 1) ||
-                   (memWW.isConstOf ``MemW.w32 && bsC.isAppOfArity ``AsmCore.leBytes32 1) ||
-                   (memWW.isConstOf ``MemW.w64 && bsC.isAppOfArity ``AsmCore.leBytes64 1) ||
-                   (memWW.isConstOf ``MemW.w128 && bsC.isAppOfArity ``AsmCore.leBytes128 1))
-                if isExactScalarZero then continue
-                let specSlice? : Option (Name × Expr) :=
-                  if !normalizeWords then none
-                  else match memWW.constName? with
-                    | some ``MemW.w16 => some (``wpOps_load_slice_u16_pulled_erased,
-                        mkApp2 (mkConst ``Val.int) (mkConst ``W.w16)
-                          (mkApp2 (mkConst ``AsmCore.word16OfBytesLE) bs offExpr))
-                    | some ``MemW.w32 => some (``wpOps_load_slice_u32_pulled_erased,
-                        mkApp2 (mkConst ``Val.int) (mkConst ``W.w32)
-                          (mkApp2 (mkConst ``AsmCore.word32OfBytesLE) bs offExpr))
-                    | some ``MemW.w64 => some (``wpOps_load_slice_u64_pulled_erased,
-                        mkApp2 (mkConst ``Val.int) (mkConst ``W.w64)
-                          (mkApp2 (mkConst ``AsmCore.word64OfBytesLE) bs offExpr))
-                    | some ``MemW.w128 => some (``wpOps_load_slice_u128_pulled_erased,
-                        mkApp (mkConst ``Val.v128)
-                          (mkApp2 (mkConst ``AsmCore.word128OfBytesLE) bs offExpr))
-                    | _ => none
-                let (pf, contGoal) ← match specSlice? with
-                  | some (ruleName, decVal) =>
-                      let env' := mkApp3 (mkConst ``List.cons [Level.zero]) (mkConst ``Val) decVal env
-                      let rhs' := mkApp10 (mkConst ``wpOps) s.ops.propTy arch (mkConst ``LeakModel.erased) envCtx cfg ab onExit s.rest env' k
-                      let cg ← mkConcreteEntailsMVar s.ops s.pre rhs' `slice_load
-                      let p ← mkAppOptM ruleName
-                        #[none, some arch, some envCtx, some cfg, some ab, some onExit, some s.addrVar,
-                          some s.rest, some env, some k, some s.pre, some frame, some pBase, some dq, some bs,
-                          some offExpr, some hPull, some hAddr, some hBound, some cg]
-                      pure (p, cg)
-                  | none =>
-                      let dropBs := mkApp3 (mkConst ``List.drop [Level.zero]) bv8Ty offExpr bs
-                      let sliceBs := mkApp3 (mkConst ``List.take [Level.zero]) bv8Ty wBytes dropBs
-                      let decoded := mkApp2 (mkConst ``Val.decodeLE) s.memW sliceBs
-                      let env' := mkApp3 (mkConst ``List.cons [Level.zero]) (mkConst ``Val) decoded env
-                      let rhs' := mkApp10 (mkConst ``wpOps) s.ops.propTy arch (mkConst ``LeakModel.erased) envCtx cfg ab onExit s.rest env' k
-                      let cg ← mkConcreteEntailsMVar s.ops s.pre rhs' `slice_load
-                      let p ← mkAppOptM ``wpOps_load_slice_pulled_erased
-                        #[none, some arch, some envCtx, some cfg, some ab, some onExit, some s.memW, some s.addrVar,
-                          some s.rest, some env, some k, some s.pre, some frame, some pBase, some dq, some bs,
-                          some offExpr, some hPull, some hAddr, some hBound, some cg]
-                      pure (p, cg)
+                let env' := mkApp3 (mkConst ``List.cons [Level.zero]) (mkConst ``Val) resVal env
+                let rhs' := mkApp10 (mkConst ``wpOps) s.ops.propTy arch (mkConst ``LeakModel.erased) envCtx cfg ab onExit s.rest env' k
+                let contGoal ← mkConcreteEntailsMVar s.ops s.pre rhs' `slice_load
+                let pf ← mkAppOptM ``wpOps_load_ptsTo_val_pulled_erased
+                  #[none, some arch, some envCtx, some cfg, some ab, some onExit, some s.memW,
+                    some s.addrVar, some s.rest, some env, some k, some s.pre, some frame,
+                    some pBase, some dq, some bs, some resVal, some hPull, some hAddrExact,
+                    some hLen, some hDec, some contGoal]
                 let ok ← tryWithBoundedHeartbeats 25000 (isDefEq (← inferType pf) s.target)
                 if ok then
                   s.goal.assign pf; replaceMainGoal [contGoal.mvarId!]; restoreConcreteEntailsGoal; return true
+        let isExactScalarZero := (normalizeWords || preferSingletonDirect) && isZeroOff &&
+          (bsC.isAppOfArity ``Val.encodeLE 2 ||
+           (memWW.isConstOf ``MemW.w16 && bsC.isAppOfArity ``AsmCore.leBytes16 1) ||
+           (memWW.isConstOf ``MemW.w32 && bsC.isAppOfArity ``AsmCore.leBytes32 1) ||
+           (memWW.isConstOf ``MemW.w64 && bsC.isAppOfArity ``AsmCore.leBytes64 1) ||
+           (memWW.isConstOf ``MemW.w128 && bsC.isAppOfArity ``AsmCore.leBytes128 1))
+        if isExactScalarZero then return false
+        if let some hAddr ← mkHAddrSlice then
+          if let some (frame, hPull) ← buildSepPullExact? s.ops s.pre atom then
+            let hBound ← instantiateMVars boundMv
+            let specSlice? : Option (Name × Expr) :=
+              if !normalizeWords then none
+              else match memWW.constName? with
+                | some ``MemW.w16 => some (``wpOps_load_slice_u16_pulled_erased,
+                    mkApp2 (mkConst ``Val.int) (mkConst ``W.w16)
+                      (mkApp2 (mkConst ``AsmCore.word16OfBytesLE) bs offExpr))
+                | some ``MemW.w32 => some (``wpOps_load_slice_u32_pulled_erased,
+                    mkApp2 (mkConst ``Val.int) (mkConst ``W.w32)
+                      (mkApp2 (mkConst ``AsmCore.word32OfBytesLE) bs offExpr))
+                | some ``MemW.w64 => some (``wpOps_load_slice_u64_pulled_erased,
+                    mkApp2 (mkConst ``Val.int) (mkConst ``W.w64)
+                      (mkApp2 (mkConst ``AsmCore.word64OfBytesLE) bs offExpr))
+                | some ``MemW.w128 => some (``wpOps_load_slice_u128_pulled_erased,
+                    mkApp (mkConst ``Val.v128)
+                      (mkApp2 (mkConst ``AsmCore.word128OfBytesLE) bs offExpr))
+                | _ => none
+            let (pf, contGoal) ← match specSlice? with
+              | some (ruleName, decVal) =>
+                  let env' := mkApp3 (mkConst ``List.cons [Level.zero]) (mkConst ``Val) decVal env
+                  let rhs' := mkApp10 (mkConst ``wpOps) s.ops.propTy arch (mkConst ``LeakModel.erased) envCtx cfg ab onExit s.rest env' k
+                  let cg ← mkConcreteEntailsMVar s.ops s.pre rhs' `slice_load
+                  let p ← mkAppOptM ruleName
+                    #[none, some arch, some envCtx, some cfg, some ab, some onExit, some s.addrVar,
+                      some s.rest, some env, some k, some s.pre, some frame, some pBase, some dq, some bs,
+                      some offExpr, some hPull, some hAddr, some hBound, some cg]
+                  pure (p, cg)
+              | none =>
+                  let dropBs := mkApp3 (mkConst ``List.drop [Level.zero]) bv8Ty offExpr bs
+                  let sliceBs := mkApp3 (mkConst ``List.take [Level.zero]) bv8Ty wBytes dropBs
+                  let decoded := mkApp2 (mkConst ``Val.decodeLE) s.memW sliceBs
+                  let env' := mkApp3 (mkConst ``List.cons [Level.zero]) (mkConst ``Val) decoded env
+                  let rhs' := mkApp10 (mkConst ``wpOps) s.ops.propTy arch (mkConst ``LeakModel.erased) envCtx cfg ab onExit s.rest env' k
+                  let cg ← mkConcreteEntailsMVar s.ops s.pre rhs' `slice_load
+                  let p ← mkAppOptM ``wpOps_load_slice_pulled_erased
+                    #[none, some arch, some envCtx, some cfg, some ab, some onExit, some s.memW, some s.addrVar,
+                      some s.rest, some env, some k, some s.pre, some frame, some pBase, some dq, some bs,
+                      some offExpr, some hPull, some hAddr, some hBound, some cg]
+                  pure (p, cg)
+            let ok ← tryWithBoundedHeartbeats 25000 (isDefEq (← inferType pf) s.target)
+            if ok then
+              s.goal.assign pf; replaceMainGoal [contGoal.mvarId!]; restoreConcreteEntailsGoal; return true
+    return false
+  for atom in flattenSepConj s.ops s.pre do
+    if let some (pBase, dq, bs) := matchPtsToDirect? s.ops atom then
+      let (pRoot, pOff, pWrapped) ← peelBv64ConstOffsetWrapped pBase
+      for (candBase, offExpr, hZero?, cRoot, cOff, cWrapped) in candPeeled do
+        if pOff != cOff then continue
+        if !(← withTransparency .reducible <| isDefEq pRoot cRoot) then continue
+        let hBridgeOpt? : Option (Option Expr) ←
+          if ← withTransparency .reducible <| isDefEq candBase pBase then
+            pure (some none)
+          else if cWrapped || pWrapped then
+            proveBv64EqBridgeFast? candBase pBase
+          else
+            pure none
+        let some hBridge? := hBridgeOpt? | continue
+        let isZeroOff := hZero?.isSome || (← evalNatLit? offExpr) == some 0
+        let mkHAddrExact : MetaM (Option Expr) := do
+          if hZero?.isSome then
+            return some (← composeEqBridge s.hGetAs64 hBridge?)
+          else if let some hEx? ← proveBv64EqBridgeFast? s.addrExpr pBase then
+            return some (← composeEqBridge s.hGetAs64 hEx?)
+          else
+            return none
+        let mkHAddrSlice : MetaM (Option Expr) := do
+          match hZero?, hBridge? with
+          | some hZ, none => return some (← mkEqTrans s.hGetAs64 (← mkEqSymm hZ))
+          | some _, some hEq =>
+              let hAtBase ← mkEqTrans s.hGetAs64 hEq
+              let hZeroBase ← mkEqSymm (← mkAppM ``bv_add_zero #[pBase])
+              return some (← mkEqTrans hAtBase hZeroBase)
+          | none, none => return some s.hGetAs64
+          | none, some _ =>
+              let targetAddr ← mkAppM ``HAdd.hAdd #[pBase, mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) offExpr]
+              let some hFull? ← proveBv64EqBridgeFast? s.addrExpr targetAddr | return none
+              return some (← composeEqBridge s.hGetAs64 hFull?)
+        if ← trySliceAt atom pBase dq bs offExpr isZeroOff hBridge?.isSome hBridge?.isSome mkHAddrSlice mkHAddrExact then
+          return true
+      -- Also handle wrapped affine peeled slice offsets: e.g. `pBase = ab 0 + 1808#64` and
+      -- `addrExpr = (ab 0 + 1840#64) + (-31)#64` (`relOff = 1`). Skip exact scalar payloads
+      -- (`Val.encodeLE` / `leBytes*`) and non-wrapped offsets so callers that explicitly split
+      -- cells or step `wpProgOps_load_slice_val` manually keep stopping at the expected point.
+      let bsC := bs.consumeMData
+      let isScalarEncodedBs :=
+        bsC.isAppOfArity ``Val.encodeLE 2 ||
+        bsC.isAppOfArity ``AsmCore.leBytes16 1 ||
+        bsC.isAppOfArity ``AsmCore.leBytes32 1 ||
+        bsC.isAppOfArity ``AsmCore.leBytes64 1 ||
+        bsC.isAppOfArity ``AsmCore.leBytes128 1
+      if !isScalarEncodedBs && ((isW8 && pOff > 0) || addrWrapped || pWrapped) && pOff != addrOff &&
+          (← withTransparency .reducible <| isDefEq pRoot addrRoot) then
+        let relOff := (addrOff + bv64Mod - pOff) % bv64Mod
+        if 0 < relOff && relOff < (1 <<< 20) then
+          let offExpr := mkNatLit relOff
+          let mkHAddrSlice : MetaM (Option Expr) := do
+            let targetAddr ← mkAppM ``HAdd.hAdd #[pBase, mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) offExpr]
+            let some hFull? ← proveBv64EqBridgeFast? s.addrExpr targetAddr | return none
+            return some (← composeEqBridge s.hGetAs64 hFull?)
+          if ← trySliceAt atom pBase dq bs offExpr false false true mkHAddrSlice (pure none) then
+            return true
   return false
 
 /-- Fast exact `Op.load` stepper for `.w8`/`.w16`/`.w32`/`.w64`/`.w128` against matching scalar
@@ -2708,14 +2868,23 @@ def runProgLoadExact (site? : Option ErasedLoadSite := none) : TacticM Bool := w
   let bv8Ty := mkApp (mkConst ``BitVec) (mkNatLit 8)
   let wBytes := mkApp (mkConst ``MemW.bytes) s.memW
   let memWW ← whnfR s.memW
-  let (addrRoot, addrOff) ← peelBv64ConstOffset s.addrExpr
+  let isW8 := memWW.isConstOf ``MemW.w8
+  let (addrRoot, addrOff, addrWrapped) ← peelBv64ConstOffsetWrapped s.addrExpr
   for atom in flattenSepConj s.ops s.pre do
     if !isScalarPtsToHead atom then continue
     if let some (pBase, dq, bs, true) ← matchPtsTo? s.ops atom then
-      let (pRoot, pOff) ← peelBv64ConstOffset pBase
+      let (pRoot, pOff, pWrapped) ← peelBv64ConstOffsetWrapped pBase
       if pOff != addrOff then continue
-      if ← (withTransparency .reducible <| isDefEq pRoot addrRoot) <&&>
-           (withTransparency .reducible <| isDefEq pBase s.addrExpr) then
+      if !(← withTransparency .reducible <| isDefEq pRoot addrRoot) then continue
+      let hBridgeOpt? : Option (Option Expr) ←
+        if ← withTransparency .reducible <| isDefEq s.addrExpr pBase then
+          pure (some none)
+        else if isW8 && (addrWrapped || pWrapped) then
+          proveBv64EqBridgeFast? s.addrExpr pBase
+        else
+          pure none
+      let some hBridge? := hBridgeOpt? | continue
+      do
         let bsC := bs.consumeMData
         -- Fast structural `(hLen, decoded?, hDec?)` for exact scalar/encodeLE payloads (zero tactics).
         let fastInfo? : Option (Expr × Option (Expr × Expr)) ← do
@@ -2778,6 +2947,7 @@ def runProgLoadExact (site? : Option ErasedLoadSite := none) : TacticM Bool := w
               else pure none
         if let some (hLen, decOpt?) := lenAndDec? then
           if let some (frame, hPull) ← buildSepPullExact? s.ops s.pre atom then
+            let hAddrExact ← composeEqBridge s.hGetAs64 hBridge?
             let decoded := match decOpt? with
               | some (v, _) => v
               | none => mkApp2 (mkConst ``Val.decodeLE) s.memW bs
@@ -2790,13 +2960,13 @@ def runProgLoadExact (site? : Option ErasedLoadSite := none) : TacticM Bool := w
                   mkAppOptM ``wpOps_load_ptsTo_val_pulled_erased
                     #[none, some arch, some envCtx, some cfg, some ab, some onExit, some s.memW,
                       some s.addrVar, some s.rest, some env, some k, some s.pre, some frame,
-                      some pBase, some dq, some bs, some v, some hPull, some s.hGetAs64,
+                      some pBase, some dq, some bs, some v, some hPull, some hAddrExact,
                       some hLen, some hDec, some contGoal]
               | none =>
                   mkAppOptM ``wpOps_load_ptsTo_pulled_erased
                     #[none, some arch, some envCtx, some cfg, some ab, some onExit, some s.memW,
                       some s.addrVar, some s.rest, some env, some k, some s.pre, some frame,
-                      some pBase, some dq, some bs, some hPull, some s.hGetAs64,
+                      some pBase, some dq, some bs, some hPull, some hAddrExact,
                       some hLen, some contGoal]
             let ok ← tryWithBoundedHeartbeats 25000 (isDefEq (← inferType pf) s.target)
             if ok then
@@ -2829,25 +2999,69 @@ def runProgStoreExact : TacticM Bool := withMainContext do
   let mkPtsFull (a bs : Expr) := match ops.ptsToFn? with
     | some fn => mkApp3 fn a (mkConst ``Dfrac.full) bs
     | none => mkApp5 (mkConst ``IpmLogic.ptsTo) ops.propTy ops.logic a (mkConst ``Dfrac.full) bs
+  -- For affine-bridged stores (`hBridge?.isSome`), normalize `Val.encodeLE w v` to `[x]` / `leBytes*`
+  -- matching what V4 `wp_erased_store` produces, while keeping reducible exact stores as `Val.encodeLE`.
+  let normStoreBytes? : MetaM (Option (Expr × Expr)) := do
+    let memWW ← whnfR memW
+    let valW ← whnfR valExpr
+    let bsOut? : Option Expr :=
+      match memWW.constName?, valW.getAppFn.constName?, valW.getAppArgs with
+      | some ``MemW.w8, some ``Val.int, #[wTy, x] =>
+          if wTy.isConstOf ``W.w8 then
+            some (mkApp3 (mkConst ``List.cons [Level.zero]) bv8Ty x (mkApp (mkConst ``List.nil [Level.zero]) bv8Ty))
+          else none
+      | some ``MemW.w16, some ``Val.int, #[wTy, x] =>
+          if wTy.isConstOf ``W.w16 then some (mkApp (mkConst ``AsmCore.leBytes16) x) else none
+      | some ``MemW.w32, some ``Val.int, #[wTy, x] =>
+          if wTy.isConstOf ``W.w32 then some (mkApp (mkConst ``AsmCore.leBytes32) x) else none
+      | some ``MemW.w64, some ``Val.int, #[wTy, x] =>
+          if wTy.isConstOf ``W.w64 then some (mkApp (mkConst ``AsmCore.leBytes64) x) else none
+      | some ``MemW.w128, some ``Val.v128, #[x] =>
+          some (mkApp (mkConst ``AsmCore.leBytes128) x)
+      | _, _, _ => none
+    match bsOut? with
+    | some bsOut => pure (some (bsOut, ← mkEqRefl bsOut))
+    | none => pure none
   let rhs' := mkApp10 (mkConst ``wpOps) ops.propTy arch (mkConst ``LeakModel.erased) envCtx cfg ab onExit rest env k
-  let (addrRoot, addrOff) ← peelBv64ConstOffset addrExpr
+  let memWW ← whnfR memW
+  let isW8 := memWW.isConstOf ``MemW.w8
+  let (addrRoot, addrOff, addrWrapped) ← peelBv64ConstOffsetWrapped addrExpr
   for atom in flattenSepConj ops pre do
     if let some (uAddr, uLen) := matchPtsToUninit? ops atom then
-      let (uRoot, uOff) ← peelBv64ConstOffset uAddr
+      let (uRoot, uOff, uWrapped) ← peelBv64ConstOffsetWrapped uAddr
       if uOff != addrOff then continue
-      if ← (withTransparency .reducible <| isDefEq uRoot addrRoot) <&&>
-           (withTransparency .reducible <| isDefEq uAddr addrExpr) <&&>
-           (withTransparency .default <| isDefEq uLen wBytes) then
-        if let some (frame, hPull) ← buildSepPullExact? ops pre atom then
-          let frameClean ← denormalizeIpmExpr ops frame
-          let contGoal ← mkConcreteEntailsMVar ops (mkSepConjExpr ops (mkPtsFull uAddr encVal) frameClean) rhs' `store_uninit
-          let pf ← mkAppOptM ``wpOps_store_uninit_exact_pulled_erased
-            #[none, some arch, some envCtx, some cfg, some ab, some onExit, some memW, some addrVar,
-              some valVar, some rest, some env, some k, some pre, some frame, some uAddr, some valExpr,
-              some hPull, some hAddr, some hVal, some contGoal]
-          let ok ← tryWithBoundedHeartbeats 25000 (isDefEq (← inferType pf) target)
-          if ok then
-            goal.assign pf; replaceMainGoal [contGoal.mvarId!]; restoreConcreteEntailsGoal; return true
+      if !(← withTransparency .reducible <| isDefEq uRoot addrRoot) then continue
+      if !(← withTransparency .default <| isDefEq uLen wBytes) then continue
+      let hBridgeOpt? : Option (Option Expr) ←
+        if ← withTransparency .reducible <| isDefEq addrExpr uAddr then
+          pure (some none)
+        else if isW8 && (addrWrapped || uWrapped) then
+          proveBv64EqBridgeFast? addrExpr uAddr
+        else
+          pure none
+      let some hBridge? := hBridgeOpt? | continue
+      if let some (frame, hPull) ← buildSepPullExact? ops pre atom then
+        let hAddr' ← composeEqBridge hAddr hBridge?
+        let frameClean ← denormalizeIpmExpr ops frame
+        let normOpt? ← if hBridge?.isSome then normStoreBytes? else pure none
+        let (contGoal, pf) ← match normOpt? with
+          | some (bsOut, hEnc) =>
+              let cg ← mkConcreteEntailsMVar ops (mkSepConjExpr ops (mkPtsFull uAddr bsOut) frameClean) rhs' `store_uninit
+              let p ← mkAppOptM ``wpOps_store_uninit_bytes_pulled_erased
+                #[none, some arch, some envCtx, some cfg, some ab, some onExit, some memW, some addrVar,
+                  some valVar, some rest, some env, some k, some pre, some frame, some uAddr, some bsOut,
+                  some valExpr, some hPull, some hAddr', some hVal, some hEnc, some cg]
+              pure (cg, p)
+          | none =>
+              let cg ← mkConcreteEntailsMVar ops (mkSepConjExpr ops (mkPtsFull uAddr encVal) frameClean) rhs' `store_uninit
+              let p ← mkAppOptM ``wpOps_store_uninit_exact_pulled_erased
+                #[none, some arch, some envCtx, some cfg, some ab, some onExit, some memW, some addrVar,
+                  some valVar, some rest, some env, some k, some pre, some frame, some uAddr, some valExpr,
+                  some hPull, some hAddr', some hVal, some cg]
+              pure (cg, p)
+        let ok ← tryWithBoundedHeartbeats 25000 (isDefEq (← inferType pf) target)
+        if ok then
+          goal.assign pf; replaceMainGoal [contGoal.mvarId!]; restoreConcreteEntailsGoal; return true
     else
       let ptsMatch? : Option (Expr × Expr × Expr) ←
         if let some r := matchPtsToDirect? ops atom then pure (some r)
@@ -2857,11 +3071,19 @@ def runProgStoreExact : TacticM Bool := withMainContext do
           | none => pure none
         else pure none
       if let some (pAddr, dq, oldBs) := ptsMatch? then
-        let (pRoot, pOff) ← peelBv64ConstOffset pAddr
+        let (pRoot, pOff, pWrapped) ← peelBv64ConstOffsetWrapped pAddr
         if pOff != addrOff then continue
-        if ← (withTransparency .reducible <| isDefEq pRoot addrRoot) <&&>
-             (withTransparency .reducible <| isDefEq pAddr addrExpr) <&&>
-             (withTransparency .reducible <| isDefEq dq (mkConst ``Dfrac.full)) then
+        if !(← (withTransparency .reducible <| isDefEq pRoot addrRoot) <&&>
+               (withTransparency .reducible <| isDefEq dq (mkConst ``Dfrac.full))) then continue
+        let hBridgeOpt? : Option (Option Expr) ←
+          if ← withTransparency .reducible <| isDefEq addrExpr pAddr then
+            pure (some none)
+          else if isW8 && (addrWrapped || pWrapped) then
+            proveBv64EqBridgeFast? addrExpr pAddr
+          else
+            pure none
+        let some hBridge? := hBridgeOpt? | continue
+        do
           let memWW ← whnfR memW
           let oldBsC := oldBs.consumeMData
           let fastLen? : Option Expr ← do
@@ -2898,12 +3120,24 @@ def runProgStoreExact : TacticM Bool := withMainContext do
                 else pure none
           if let some hLenPf := hLen? then
             if let some (frame, hPull) ← buildSepPullExact? ops pre atom then
+              let hAddr' ← composeEqBridge hAddr hBridge?
               let frameClean ← denormalizeIpmExpr ops frame
-              let contGoal ← mkConcreteEntailsMVar ops (mkSepConjExpr ops (mkPtsFull pAddr encVal) frameClean) rhs' `store_full
-              let pf ← mkAppOptM ``wpOps_store_full_pulled_erased
-                #[none, some arch, some envCtx, some cfg, some ab, some onExit, some memW, some addrVar,
-                  some valVar, some rest, some env, some k, some pre, some frame, some pAddr, some oldBs, some valExpr,
-                  some hPull, some hAddr, some hVal, some hLenPf, some contGoal]
+              let normOpt? ← if hBridge?.isSome then normStoreBytes? else pure none
+              let (contGoal, pf) ← match normOpt? with
+                | some (bsOut, hEnc) =>
+                    let cg ← mkConcreteEntailsMVar ops (mkSepConjExpr ops (mkPtsFull pAddr bsOut) frameClean) rhs' `store_full
+                    let p ← mkAppOptM ``wpOps_store_full_bytes_pulled_erased
+                      #[none, some arch, some envCtx, some cfg, some ab, some onExit, some memW, some addrVar,
+                        some valVar, some rest, some env, some k, some pre, some frame, some pAddr, some oldBs,
+                        some bsOut, some valExpr, some hPull, some hAddr', some hVal, some hLenPf, some hEnc, some cg]
+                    pure (cg, p)
+                | none =>
+                    let cg ← mkConcreteEntailsMVar ops (mkSepConjExpr ops (mkPtsFull pAddr encVal) frameClean) rhs' `store_full
+                    let p ← mkAppOptM ``wpOps_store_full_pulled_erased
+                      #[none, some arch, some envCtx, some cfg, some ab, some onExit, some memW, some addrVar,
+                        some valVar, some rest, some env, some k, some pre, some frame, some pAddr, some oldBs, some valExpr,
+                        some hPull, some hAddr', some hVal, some hLenPf, some cg]
+                    pure (cg, p)
               let ok ← tryWithBoundedHeartbeats 25000 (isDefEq (← inferType pf) target)
               if ok then
                 goal.assign pf; replaceMainGoal [contGoal.mvarId!]; restoreConcreteEntailsGoal; return true

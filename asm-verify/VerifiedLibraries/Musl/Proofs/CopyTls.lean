@@ -10,18 +10,17 @@ limitations under the License.
 module
 
 public import VerifiedLibraries.Musl.Proofs.Interfaces
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
+import ProofLib.Arm64.Sep.Tactics
 import VerifiedLibraries.Musl.Generated.CopyTlsV4
-import VerifiedLibraries.Musl.Proofs.ShallowHelpers
+import VerifiedLibraries.Musl.Proofs.V5Helpers
 
 /-!
 # Musl `__copy_tls` Zero-`PT_TLS` Proof (`VerifiedLibraries.Musl.Proofs.CopyTls`)
 
-Verifies `copy_tlsAtom` (`__copy_tls(mem)`) via out-of-source generated `NoTpidr` ProofLib V4
-(`Generated.CopyTlsV4.copyTls_lowerSound`) and `ProofLib.V4.Shallow` (`Origins` `MemState.ofMutImmut`
-+ `Shallow.RegionLiftTerm` + `wpOps_{load,store}_origin_erased` + `wp_erased_*`) on the static
-zero-`PT_TLS` state where `__libc` holds:
+Verifies `copy_tlsAtom` (`__copy_tls(mem)`) via ProofLib V5 Tier 1 (`BufReaches` +
+`Mem2RegPlan.empty`) over the out-of-source generated `NoTpidr` certificate
+(`Generated.CopyTlsV4.copyTls_lowerSound`) on the static zero-`PT_TLS` state where `__libc` holds:
 - `tls_head = 0#64` at `__libc + 0x10`,
 - `tls_size = tlsSize` (`0xe0 ≤ tlsSize.toNat ≤ 0x150`) at `__libc + 0x18`,
 - `tls_align = 8#64` at `__libc + 0x20`,
@@ -32,18 +31,10 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Musl
 
-open Arm64
-open Arm64.Process
-open AtomSep
-open AtomSep.ObjLink
-open AtomSep.ABI.V2
-open ProofLib.V4
-open ProofLib.V4.Shallow
-open ProofLib.V4.Tactics
-open ProofLib.Arm64.V4
-open ProofLib.Arm64.V4.Bridges
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.Musl.Generated.CopyTlsV4
-open VerifiedLibraries.Musl.Proofs
+open VerifiedLibraries.Musl.V5Helpers
 
 public section
 
@@ -307,15 +298,22 @@ private theorem copyTls_td_c0_bv (mem : BitVec 64) :
   rw [← htd, BitVec.add_assoc, show (0xc0#64 : BitVec 64) = BitVec.ofNat 64 192 from rfl,
     ← BitVec.ofNat_add]
 
-/-- Two disjoint 8-byte `spliceBytes` updates to `memBs` (at `tlsSize - 8` and `pad + 192`)
+private theorem updateBytes_length {bs patch : List (BitVec 8)} {off : Nat}
+    (hbnd : off + patch.length ≤ bs.length) :
+    (updateBytes bs off patch).length = bs.length := by
+  unfold updateBytes
+  rw [List.length_append, List.length_append, List.length_take_of_le (by omega), List.length_drop]
+  omega
+
+/-- Two disjoint 8-byte `updateBytes` updates to `memBs` (at `tlsSize - 8` and `pad + 192`)
     decompose into `copyTlsPrefixBs ++ copyTlsTdBs ++ copyTlsSuffixBs`. -/
-private theorem copyTls_double_splice_eq (mem tlsSize : BitVec 64) (memBs : List (BitVec 8))
+private theorem copyTls_double_update_eq (mem tlsSize : BitVec 64) (memBs : List (BitVec 8))
     (hmem_len : memBs.length = Pure.builtinTlsBytes)
     (htls_lo : 0xe0 ≤ tlsSize.toNat) (htls_hi : tlsSize.toNat ≤ Pure.builtinTlsBytes) :
     let pad := (Pure.copyTlsPad8 mem).toNat
     let dtv := mem + (tlsSize - 8#64)
-    spliceBytes (spliceBytes memBs (tlsSize.toNat - 8) 8 (leBytes64 0#64))
-        (pad + 192) 8 (leBytes64 dtv) =
+    updateBytes (updateBytes memBs (tlsSize.toNat - 8) (leBytes64 0#64))
+        (pad + 192) (leBytes64 dtv) =
       copyTlsPrefixBs mem memBs ++ copyTlsTdBs mem tlsSize memBs ++ copyTlsSuffixBs mem tlsSize memBs := by
   have h336 : Pure.builtinTlsBytes = 336 := rfl
   have hpad : (Pure.copyTlsPad8 mem).toNat < 8 := Pure.copyTlsPad8_toNat_lt mem
@@ -330,21 +328,19 @@ private theorem copyTls_double_splice_eq (mem tlsSize : BitVec 64) (memBs : List
   have h2 : (memBs.take pad).length = pad := List.length_take_of_le (by omega)
   have h3 : ((memBs.drop pad).take 200).length = 200 :=
     List.length_take_of_le (by rw [List.length_drop]; omega)
-  have h4 : ((memBs.drop pad).take 192).length = 192 :=
-    List.length_take_of_le (by rw [List.length_drop]; omega)
   have hMid : memBs.take (pad + 192) = memBs.take pad ++ (memBs.drop pad).take 192 := by
     rw [← List.take_append_drop pad (memBs.take (pad + 192)),
       List.take_take, Nat.min_eq_left (by omega),
       List.drop_take, show pad + 192 - pad = 192 by omega]
-  have hTake1 : (spliceBytes memBs dtvOff 8 b0).take (pad + 192) =
+  have hTake1 : (updateBytes memBs dtvOff b0).take (pad + 192) =
       memBs.take pad ++ (memBs.drop pad).take 192 := by
-    unfold spliceBytes
+    unfold updateBytes
     rw [List.append_assoc, List.take_append_of_le_length (by omega),
       List.take_take, Nat.min_eq_left (by omega), hMid]
-  have hDrop1 : (spliceBytes memBs dtvOff 8 b0).drop (pad + 200) =
+  have hDrop1 : (updateBytes memBs dtvOff b0).drop (pad + 200) =
       ((memBs.drop pad).drop 200).take gap ++ (b0 ++ (((memBs.drop pad).drop 200).drop gap).drop 8) := by
-    unfold spliceBytes
-    rw [List.append_assoc, List.drop_append, h1,
+    unfold updateBytes
+    rw [hb0, List.append_assoc, List.drop_append, h1,
       show pad + 200 - dtvOff = 0 by omega, List.drop_zero,
       List.drop_take, List.drop_drop, List.drop_drop, List.drop_drop,
       show pad + 200 = 200 + pad by omega,
@@ -352,10 +348,10 @@ private theorem copyTls_double_splice_eq (mem tlsSize : BitVec 64) (memBs : List
       show 200 + pad + (gap + 8) = dtvOff + 8 by omega]
   have hTdTail : (((memBs.drop pad).take 200).drop (192 + 8)) = [] := by
     rw [List.drop_eq_nil_of_le (by rw [h3]; omega)]
-  unfold spliceBytes copyTlsPrefixBs copyTlsTdBs copyTlsSuffixBs AtomSep.Pure.writeSlice
+  unfold updateBytes copyTlsPrefixBs copyTlsTdBs copyTlsSuffixBs AtomSep.Pure.writeSlice
   rw [hbd, hTdTail, List.append_nil, List.take_take, Nat.min_eq_left (by omega : 192 ≤ 200)]
-  change (spliceBytes memBs dtvOff 8 b0).take (pad + 192) ++ bd ++
-      (spliceBytes memBs dtvOff 8 b0).drop (pad + 192 + 8) = _
+  change (updateBytes memBs dtvOff b0).take (pad + 192) ++ bd ++
+      (updateBytes memBs dtvOff b0).drop (pad + 192 + 8) = _
   rw [hTake1, show pad + 192 + 8 = pad + 200 by omega, hDrop1]
   simp only [List.append_assoc, pad, dtvOff, gap, b0, bd]
 
@@ -388,229 +384,115 @@ private theorem ptsTo_split3_copyTls_post (mem tlsSize : BitVec 64) (memBs : Lis
     hPreLen, htd,
     ptsTo_append (by rw [hTdLen, hSufLen]; omega), hTdLen]
 
-/-! ## 3. Shallow `Origins` + `RegionLiftTerm` Proof of `copy_tlsAtom` -/
+/-! ## 3. ProofLib V5 Tier 1 (`BufReaches`) Proof of `copy_tlsAtom` -/
 
-private def copyTlsV4SpecAt (pl : LinkPlacement) (mem tlsSize : BitVec 64)
+private def copyTlsV4Spec (pl : LinkPlacement) (tlsSize : BitVec 64)
     (memBs : List (BitVec 8)) (libcDq : Dfrac) (libcBs : List (BitVec 8)) : V4CallSpec SepProp where
   cc := 0
-  pre := fun args =>
-    ⌜args = [.int .w64 mem] ∧
-      mem.toNat + Pure.builtinTlsBytes ≤ 2 ^ 64 ∧
-      memBs.length = Pure.builtinTlsBytes ∧
-      0xe0 ≤ tlsSize.toNat ∧
-      tlsSize.toNat ≤ Pure.builtinTlsBytes ∧
-      libcBs.length = libcAtom.size ∧
-      AtomSep.Pure.readSlice libcBs 0x10 8 = leBytes64 0#64 ∧
-      AtomSep.Pure.readSlice libcBs 0x18 16 = leBytes64 tlsSize ++ leBytes64 8#64 ∧
-      AtomSep.Pure.readSlice libcBs 0x28 8 = leBytes64 0#64⌝ ∗
-    ptsTo mem .full memBs ∗
-    ptsTo (pl.symAddr "__libc") libcDq libcBs
-  post := fun _ rets =>
-    let pad := (Pure.copyTlsPad8 mem).toNat
-    let td := Pure.copyTlsTd8 mem
-    ⌜rets = [.int .w64 td] ∧
-      td.toNat + Pure.pthreadPrefixBytes ≤ 2 ^ 64 ∧
-      (copyTlsPrefixBs mem memBs).length = pad ∧
-      (copyTlsTdBs mem tlsSize memBs).length = Pure.pthreadPrefixBytes ∧
-      (copyTlsSuffixBs mem tlsSize memBs).length =
-        Pure.builtinTlsBytes - pad - Pure.pthreadPrefixBytes⌝ ∗
-    ptsTo mem .full (copyTlsPrefixBs mem memBs) ∗
-    ptsTo td .full (copyTlsTdBs mem tlsSize memBs) ∗
-    ptsTo (td + 0xc8#64) .full (copyTlsSuffixBs mem tlsSize memBs) ∗
-    ptsTo (pl.symAddr "__libc") libcDq libcBs
+  pre := fun args => match args with
+    | [.int .w64 mem] =>
+      ⌜mem.toNat + Pure.builtinTlsBytes ≤ 2 ^ 64 ∧
+        memBs.length = Pure.builtinTlsBytes ∧
+        0xe0 ≤ tlsSize.toNat ∧
+        tlsSize.toNat ≤ Pure.builtinTlsBytes ∧
+        libcBs.length = libcAtom.size ∧
+        AtomSep.Pure.readSlice libcBs 0x10 8 = leBytes64 0#64 ∧
+        AtomSep.Pure.readSlice libcBs 0x18 16 = leBytes64 tlsSize ++ leBytes64 8#64 ∧
+        AtomSep.Pure.readSlice libcBs 0x28 8 = leBytes64 0#64⌝ ∗
+      ptsTo mem .full memBs ∗
+      ptsTo (pl.symAddr "__libc") libcDq libcBs
+    | _ => ⌜False⌝
+  post := fun args rets => match args, rets with
+    | [.int .w64 mem], [.int .w64 ret0] =>
+      let pad := (Pure.copyTlsPad8 mem).toNat
+      let td := Pure.copyTlsTd8 mem
+      ⌜ret0 = td ∧
+        td.toNat + Pure.pthreadPrefixBytes ≤ 2 ^ 64 ∧
+        (copyTlsPrefixBs mem memBs).length = pad ∧
+        (copyTlsTdBs mem tlsSize memBs).length = Pure.pthreadPrefixBytes ∧
+        (copyTlsSuffixBs mem tlsSize memBs).length =
+          Pure.builtinTlsBytes - pad - Pure.pthreadPrefixBytes⌝ ∗
+      ptsTo mem .full (copyTlsPrefixBs mem memBs) ∗
+      ptsTo td .full (copyTlsTdBs mem tlsSize memBs) ∗
+      ptsTo (td + 0xc8#64) .full (copyTlsSuffixBs mem tlsSize memBs) ∗
+      ptsTo (pl.symAddr "__libc") libcDq libcBs
+    | _, _ => ⌜False⌝
 
-private theorem copyTls_block4_lift {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
-    {tlsSize : BitVec 64} {memBs : List (BitVec 8)} {libcDq : Dfrac} {libcBs : List (BitVec 8)}
-    {mem : BitVec 64}
-    (hmem_bound : mem.toNat + Pure.builtinTlsBytes ≤ 2 ^ 64)
+private theorem copyTls_bufReaches
+    (symAddr : SymId → BitVec 64) (ab : AllocaId → BitVec 64)
+    (mem libc tlsSize : BitVec 64) (memBs : List (BitVec 8))
+    (libcDq : Dfrac) (libcBs : List (BitVec 8))
+    (hSym0 : symAddr 0 = libc + 16#64)
     (hmem_len : memBs.length = Pure.builtinTlsBytes)
-    (htls_lo : 0xe0 ≤ tlsSize.toNat) (htls_hi : tlsSize.toNat ≤ Pure.builtinTlsBytes) :
-    let spec := copyTlsV4SpecAt pl mem tlsSize memBs libcDq libcBs
-    let libc := pl.symAddr "__libc"
-    let st0 := MemState.ofMutImmut mem memBs libc libcDq libcBs
-    RegionLiftTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } copyTls_l2 ab
-      (spec.post [.int .w64 mem]) (spec.post [.int .w64 mem]) (fun out _ => onExit out)
-      (ShallowState.unit (L := AtomSep.IPM.instIpmLogicAtomSep))
-      { entry := 4, bodyBlocks := [4], exits := [] }
-      (fun args w =>
-        args = [.int .w64 0#64, .int .w64 (Pure.copyTlsTd8 mem), .int .w64 (mem + (tlsSize - 8#64))] ∧
-        w.mem = st0)
-      (fun _ _ _ => False) := by
-  intro spec libc st0
-  refine regionLiftTerm_single_erased (blk := copyTls_l2.blocks[4]) rfl ?_
-  intro args w F ⟨hArgs, hMem⟩ _
-  subst hArgs
-  rw [interpWorld_unit_eq (L := AtomSep.IPM.instIpmLogicAtomSep), hMem]
-  have h336 : Pure.builtinTlsBytes = 336 := rfl
-  have hc8 : Pure.pthreadPrefixBytes = 200 := rfl
-  have ⟨hpad_lt, htd_toNat, htd_end_le, _, _⟩ := Pure.copyTls_builtin_bounds hmem_bound
-  have hWs0 : st0.WellSized := MemState.wellSized_ofMutImmut mem memBs libc libcDq libcBs
-  have hMemNw : (⟨mem, memBs.length⟩ : Extent).NoWrap := by
-    dsimp only [Extent.NoWrap]; omega
-  let sDtv : Slice := ⟨0, tlsSize.toNat - 8, 8⟩
-  let sTdDtv : Slice := ⟨0, (Pure.copyTlsPad8 mem).toNat + 192, 8⟩
-  have hWrTd0 : Writable st0.origins sTdDtv :=
-    ⟨⟨.mut, ⟨mem, memBs.length⟩⟩, rfl, rfl, hMemNw, by dsimp only [sTdDtv]; omega⟩
-  have hResTd0 : Resolves st0.origins (Pure.copyTlsTd8 mem + 0xc0#64) 8 sTdDtv :=
-    ⟨rfl, ⟨.mut, ⟨mem, memBs.length⟩⟩, rfl, hMemNw, by dsimp only [sTdDtv]; omega,
-      copyTls_td_c0_bv mem⟩
-  dsimp only [copyTls_l2, List.getElem_cons_succ, List.getElem_cons_zero, V4Block.ops, V4Block.term]
-  simp only [List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append]
-  -- Op 0: store 0#64 at `dtv = mem + (tlsSize - 8)` via `Origins`
-  refine wpOps_store_origin_erased (s := sDtv)
-    ⟨⟨.mut, ⟨mem, memBs.length⟩⟩, rfl, rfl, hMemNw, by dsimp only [sDtv]; omega⟩
-    ⟨rfl, ⟨.mut, ⟨mem, memBs.length⟩⟩, rfl, hMemNw, by dsimp only [sDtv]; omega,
-      copyTls_dtv_bv mem tlsSize htls_lo⟩
-    hWs0 ?_
-  -- Ops 1..4: pure ops (`0 ||| td`, `td + 0xc0`)
-  repeat wp_erased_pure
-  -- Op 5: store `dtv` at `td + 0xc0 = mem + (pad + 192)` via `Origins` (`v4_frame` preserves
-  -- `WellSized`, `Writable`, and `Resolves` across the first store)
-  have hLenB : (Val.encodeLE .w64 (.int .w64 0#64)).length = sDtv.len := rfl
-  have hBnd : ∀ o, st0.origins[sDtv.origin]? = some (some o) → sDtv.off + sDtv.len ≤ o.ext.len := by
-    intro o ho; simp only [st0, MemState.ofMutImmut, sDtv, List.getElem?_cons_zero, Option.some.injEq] at ho
-    subst ho; dsimp only [sDtv]; omega
-  have hWs1 : (st0.writeSlice sDtv (Val.encodeLE .w64 (.int .w64 0#64))).WellSized := by
-    v4_frame [hWs0, hLenB, hBnd]
-  refine wpOps_store_origin_erased (s := sTdDtv)
-    (by v4_frame [hWrTd0])
-    (by v4_frame [hResTd0])
-    hWs1 ?_
-  dsimp only [wpOps]
-  refine wpTerm_ret_erased (A := arm64V4Arch) ?_
-  -- Unfold final `Origins` `MemState` into `ptsTo mem` + `ptsTo libc` and split `mem` into 3 parts
-  let st2 := (st0.writeSlice sDtv (Val.encodeLE .w64 (.int .w64 0#64))).writeSlice sTdDtv
-    (Val.encodeLE .w64 (.int .w64 (mem + (tlsSize - 8#64))))
-  have hLibcPres : st2.readOrigin 1 = libcBs := by
-    dsimp only [st2]; v4_origin_rw; rfl
-  have hFinalInterp :
-      interp (L := AtomSep.IPM.instIpmLogicAtomSep) st2 =
-        (ptsTo mem .full
-            (copyTlsPrefixBs mem memBs ++ copyTlsTdBs mem tlsSize memBs ++
-              copyTlsSuffixBs mem tlsSize memBs) ∗
-          ptsTo libc libcDq libcBs) := by
-    have hOrigEq : st2.origins = st0.origins := by dsimp only [st2]; v4_origin_rw
-    unfold interp
-    rw [hOrigEq]
-    simp only [st0, MemState.ofMutImmut, interpFrom, Kind.dq,
-      ipm_atomsep_sepConj, ipm_atomsep_emp, ipm_atomsep_ptsTo, sepConj_emp]
-    change (ptsTo mem .full (st2.bytes 0) ∗ ptsTo libc libcDq (st2.readOrigin 1)) = _
-    rw [hLibcPres]
-    change (ptsTo mem .full
-        (spliceBytes (spliceBytes memBs (tlsSize.toNat - 8) 8 (leBytes64 0#64))
-          ((Pure.copyTlsPad8 mem).toNat + 192) 8 (leBytes64 (mem + (tlsSize - 8#64)))) ∗
-      ptsTo libc libcDq libcBs) = _
-    rw [copyTls_double_splice_eq mem tlsSize memBs hmem_len htls_lo htls_hi]
-  simp only [arm64_logic_entails, envGet, envGetList,
-    List.getD_cons_zero, List.getD_cons_succ, BitVec.zero_or]
-  change (interp (L := AtomSep.IPM.instIpmLogicAtomSep)
-      ((st0.writeSlice sDtv (Val.encodeLE .w64 (.int .w64 0#64))).writeSlice sTdDtv
-        (Val.encodeLE .w64 (.int .w64 (mem + (tlsSize - 8#64))))) ∗ F) ⊢
-      spec.post [.int .w64 mem] [.int .w64 (Pure.copyTlsTd8 mem)]
-  rw [hFinalInterp, ptsTo_split3_copyTls_post mem tlsSize memBs hmem_len htls_lo htls_hi]
-  dsimp only [spec, copyTlsV4SpecAt]
-  have hTd0Len : ((memBs.drop (Pure.copyTlsPad8 mem).toNat).take 200).length = 200 :=
-    List.length_take_of_le (by rw [List.length_drop]; omega)
-  refine Entails.trans (sepConj_elim_left _ F) ?_
-  refine pure_sepConj_intro_left ⟨rfl, by omega, ?_, ?_, ?_⟩ (by sep_perm)
-  · exact List.length_take_of_le (by omega)
-  · unfold copyTlsTdBs
-    rw [AtomSep.Pure.writeSlice_length (by rw [hTd0Len, length_leBytes64]; decide)]; exact hTd0Len
-  · unfold copyTlsSuffixBs
-    rw [List.length_append, List.length_append, length_leBytes64,
-      List.length_take_of_le (by rw [List.length_drop, List.length_drop]; omega),
-      List.length_drop, List.length_drop, List.length_drop, List.length_drop]; omega
-
-private theorem copyTls_block0_lift {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {envCtx : Arm64EnvCtx} {ab : AllocaId → BitVec 64}
-    {tlsSize : BitVec 64} {memBs : List (BitVec 8)} {libcDq : Dfrac} {libcBs : List (BitVec 8)}
-    {mem : BitVec 64}
-    (hSym0 : envCtx.symAddr 0 = pl.symAddr "__libc" + 16#64)
-    (hLibcNw : (pl.symAddr "__libc").toNat + libcBs.length ≤ 2 ^ 64)
+    (htls_lo : 0xe0 ≤ tlsSize.toNat) (htls_hi : tlsSize.toNat ≤ Pure.builtinTlsBytes)
     (hlibc_len : libcBs.length = libcAtom.size)
     (hlibc16 : AtomSep.Pure.readSlice libcBs 0x10 8 = leBytes64 0#64)
     (hlibc24 : AtomSep.Pure.readSlice libcBs 0x18 16 = leBytes64 tlsSize ++ leBytes64 8#64)
     (hlibc40 : AtomSep.Pure.readSlice libcBs 0x28 8 = leBytes64 0#64) :
-    let spec := copyTlsV4SpecAt pl mem tlsSize memBs libcDq libcBs
-    let libc := pl.symAddr "__libc"
-    let st0 := MemState.ofMutImmut mem memBs libc libcDq libcBs
-    RegionLiftTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } copyTls_l2 ab
-      (spec.post [.int .w64 mem]) (spec.post [.int .w64 mem]) (fun out _ => onExit out)
-      (ShallowState.unit (L := AtomSep.IPM.instIpmLogicAtomSep))
-      { entry := 0, bodyBlocks := [0], exits := [4] }
-      (fun args w => args = [.int .w64 mem] ∧ w.mem = st0)
-      (fun b args w =>
-        b = 4 ∧
-        args = [.int .w64 0#64, .int .w64 (Pure.copyTlsTd8 mem), .int .w64 (mem + (tlsSize - 8#64))] ∧
-        w.mem = st0) := by
-  intro spec libc st0
-  refine regionLiftTerm_single_erased (blk := copyTls_l2.blocks[0]) rfl ?_
-  intro args w F ⟨hArgs, hMem⟩ hExit
-  subst hArgs
-  rw [interpWorld_unit_eq (L := AtomSep.IPM.instIpmLogicAtomSep), hMem]
+    let m₀ : BufMem := [.init mem .full memBs, .init libc libcDq libcBs]
+    let memBs' :=
+      updateBytes (updateBytes memBs (tlsSize.toNat - 8) (leBytes64 0#64))
+        ((Pure.copyTlsPad8 mem).toNat + 192) (leBytes64 (mem + (tlsSize - 8#64)))
+    let m₁ : BufMem := [.init mem .full memBs', .init libc libcDq libcBs]
+    BufReaches (promoteFn copyTls_l2 Mem2RegPlan.empty) symAddr ab 0#64
+      (fun out m' => (∃ nrs, out = .ret [.int .w64 (Pure.copyTlsTd8 mem)] nrs) ∧ m' = m₁)
+      0 [.int .w64 mem] (initRegs Mem2RegPlan.empty) m₀ := by
+  intro m₀ memBs' m₁
+  have h336 : Pure.builtinTlsBytes = 336 := rfl
   have hlibc_len' : libcBs.length = 104 := hlibc_len
+  have hpad : (Pure.copyTlsPad8 mem).toNat < 8 := Pure.copyTlsPad8_toNat_lt mem
   have hlibc24_lo := readSlice_16_lo hlibc24
   have hlibc32_hi := readSlice_16_hi hlibc24
-  have hWs0 : st0.WellSized := MemState.wellSized_ofMutImmut mem memBs libc libcDq libcBs
-  have hLibcExtNw : (⟨libc, libcBs.length⟩ : Extent).NoWrap := hLibcNw
-  let oLibc : Origin := ⟨.immut libcDq, ⟨libc, libcBs.length⟩⟩
-  dsimp only [copyTls_l2, List.getElem_cons_zero, V4Block.ops, V4Block.term]
-  simp only [List.reverse_cons, List.reverse_nil, List.nil_append]
-  have hSym0' : arm64V4Arch.symAddr envCtx 0 = libc + 16#64 := hSym0
-  -- Ops 0..3: symAddr 0 0 (`libc + 16`), const -200, const 8, add (`libc + 24`)
-  repeat wp_erased_pure
-  -- Op 4: load `tls_size` at `libc + 24`
-  refine wpOps_load_origin_erased (o := oLibc) (s := ⟨1, 24, 8⟩) rfl
-    ⟨rfl, oLibc, rfl, hLibcExtNw, by dsimp only [oLibc]; omega, by
-      dsimp only [envGet, List.getD_cons_zero, List.getD_cons_succ, Val.as64, oLibc]
-      rw [hSym0', BitVec.add_assoc]; rfl⟩ hWs0 ?_
-  have hR24 : st0.readSlice ⟨1, 24, 8⟩ = leBytes64 tlsSize := hlibc24_lo
-  rw [hR24, decodeLE_w64_leBytes64]
-  -- Ops 5..6: `libc + 32`
-  repeat wp_erased_pure
-  -- Op 7: load `tls_align = 8#64` at `libc + 32`
-  refine wpOps_load_origin_erased (o := oLibc) (s := ⟨1, 32, 8⟩) rfl
-    ⟨rfl, oLibc, rfl, hLibcExtNw, by dsimp only [oLibc]; omega, by
-      dsimp only [envGet, List.getD_cons_zero, List.getD_cons_succ, Val.as64, oLibc]
-      rw [hSym0', BitVec.add_assoc, BitVec.add_assoc]; rfl⟩ hWs0 ?_
-  have hR32 : st0.readSlice ⟨1, 32, 8⟩ = leBytes64 8#64 := hlibc32_hi
-  rw [hR32, decodeLE_w64_leBytes64]
-  -- Ops 8..9: `libc + 40`
-  repeat wp_erased_pure
-  -- Op 10: load `tls_cnt = 0#64` at `libc + 40`
-  refine wpOps_load_origin_erased (o := oLibc) (s := ⟨1, 40, 8⟩) rfl
-    ⟨rfl, oLibc, rfl, hLibcExtNw, by dsimp only [oLibc]; omega, by
-      dsimp only [envGet, List.getD_cons_zero, List.getD_cons_succ, Val.as64, oLibc]
-      rw [hSym0', BitVec.add_assoc]; rfl⟩ hWs0 ?_
-  have hR40 : st0.readSlice ⟨1, 40, 8⟩ = leBytes64 0#64 := hlibc40
-  rw [hR40, decodeLE_w64_leBytes64]
-  -- Op 11: load `tls_head = 0#64` at `libc + 16`
-  refine wpOps_load_origin_erased (o := oLibc) (s := ⟨1, 16, 8⟩) rfl
-    ⟨rfl, oLibc, rfl, hLibcExtNw, by dsimp only [oLibc]; omega, by
-      dsimp only [envGet, List.getD_cons_zero, List.getD_cons_succ, Val.as64, oLibc]
-      rw [hSym0']; rfl⟩ hWs0 ?_
-  have hR16 : st0.readSlice ⟨1, 16, 8⟩ = leBytes64 0#64 := hlibc16
-  rw [hR16, decodeLE_w64_leBytes64]
-  -- Ops 12..23 + condBr -> Block 4
-  repeat wp_erased_pure
-  dsimp only [wpOps]
-  refine wpTerm_condBr_erased (A := arm64V4Arch) ?_
-  have hdtv_eq :
-      (mem + tlsSize) + (~~~(0#64 : BitVec 64) <<< 3) =
-        mem + (tlsSize - 8#64) := by
-    rw [show (~~~(0#64 : BitVec 64) <<< 3) = -8#64 by decide,
-      BitVec.add_assoc, ← BitVec.sub_eq_add_neg]
-  have htd_eq :
-      mem + ((8#64 - 1#64) &&& (0xffffffffffffff38#64 - mem)) = Pure.copyTlsTd8 mem := by
-    rw [show (8#64 - 1#64 : BitVec 64) = 7#64 from rfl,
-      show (0xffffffffffffff38#64 : BitVec 64) = -0xc8#64 from rfl, BitVec.and_comm]; rfl
-  simp only [arm64_logic_entails, envGet, envGetList, List.getD_cons_zero,
-    Val.asBool, beq_self_eq_true, ↓reduceIte, hdtv_eq, htd_eq]
-  have hOut := hExit 4 [.int .w64 0#64, .int .w64 (Pure.copyTlsTd8 mem),
-    .int .w64 (mem + (tlsSize - 8#64))] w (by simp) ⟨rfl, rfl, hMem⟩
-  rw [interpWorld_unit_eq (L := AtomSep.IPM.instIpmLogicAtomSep), hMem] at hOut
-  exact hOut
+  have hRead : ∀ (off : Nat) (v : BitVec 64),
+      off + 8 ≤ 104 → AtomSep.Pure.readSlice libcBs off 8 = leBytes64 v →
+      (BufCell.init libc libcDq libcBs).read (libc + BitVec.ofNat 64 off) .w64 =
+        some (.int .w64 v) := fun off v hOff hSl => by
+    rw [BufCell.read_init_at libc libcDq libcBs off .w64 (by omega) (by dsimp [MemW.bytes]; omega)]
+    change some (Val.decodeLE .w64 (AtomSep.Pure.readSlice libcBs off 8)) = _
+    rw [hSl, decodeLE_w64_leBytes64]
+  -- Block 0: load `__libc.{tls_size, tls_align, tls_cnt, tls_head}` and branch to Block 4
+  buf_enter
+  buf_pure 4
+  buf_load 1
+  · rw [hSym0, BitVec.add_assoc]
+    exact hRead 24 tlsSize (by omega) hlibc24_lo
+  buf_pure 2
+  buf_load 1
+  · rw [hSym0, BitVec.add_assoc]
+    exact hRead 32 8#64 (by omega) hlibc32_hi
+  buf_pure 2
+  buf_load 1
+  · rw [hSym0, BitVec.add_assoc]
+    exact hRead 40 0#64 (by omega) hlibc40
+  buf_load 1
+  · rw [hSym0]
+    exact hRead 16 0#64 (by omega) hlibc16
+  buf_pure
+  buf_branch
+  · -- Block 4: store `0` at `dtv`, store `dtv` at `td + 0xc0`, return `td`
+    have hdtv_eq :
+        (mem + tlsSize) + (~~~(0#64 : BitVec 64) <<< 3) = mem + (tlsSize - 8#64) := by
+      rw [show (~~~(0#64 : BitVec 64) <<< 3) = -8#64 by decide,
+        BitVec.add_assoc, ← BitVec.sub_eq_add_neg]
+    have htd_eq :
+        mem + (7#64 &&& (0xffffffffffffff38#64 - mem)) = Pure.copyTlsTd8 mem := by
+      rw [show (0xffffffffffffff38#64 : BitVec 64) = -0xc8#64 from rfl, BitVec.and_comm]; rfl
+    rw [hdtv_eq, htd_eq]
+    buf_enter
+    buf_store 0
+    · rw [copyTls_dtv_bv mem tlsSize htls_lo]
+      exact BufCell.write_init_at mem memBs (tlsSize.toNat - 8) .w64 (.int .w64 0#64)
+        (by omega) (by dsimp [MemW.bytes]; omega)
+    buf_pure
+    buf_store 0
+    · rw [copyTls_td_c0_bv mem]
+      have hLen1 : (updateBytes memBs (tlsSize.toNat - 8) (Val.encodeLE .w64 (.int .w64 0#64))).length =
+          memBs.length := updateBytes_length (by change tlsSize.toNat - 8 + (leBytes64 0#64).length ≤ _; rw [length_leBytes64]; omega)
+      exact BufCell.write_init_at mem _ ((Pure.copyTlsPad8 mem).toNat + 192) .w64
+        (.int .w64 (mem + (tlsSize - 8#64))) (by omega) (by dsimp [MemW.bytes]; omega)
+    buf_pure
+    exact ⟨⟨[], rfl⟩, rfl⟩
+  · rename_i hF; simp at hF
 
 public section
 
@@ -635,7 +517,7 @@ theorem copy_tls_zero_ok_of_ctx (onExit : ProcessOutcome → Prop) (pl : LinkPla
       copyTls_cc 64 .sysv copyTls_l2 :=
     copyTls_lowerSound onExit pl' ctx envCtx
       (Entails.trans hcode (codeAtomLoaded_stripCopyTlsVeneer pl))
-      (Entails.trans (affine_elim _) (atomVeneersLoaded_of_noVeneers fun _ => rfl))
+      (Entails.trans (by sep_cancel) (atomVeneersLoaded_of_noVeneers fun _ => rfl))
       (fun _ _ _ _ _ _ _ hFalse => False.elim hFalse)
       (by
         intro desc hMem
@@ -647,83 +529,45 @@ theorem copy_tls_zero_ok_of_ctx (onExit : ProcessOutcome → Prop) (pl : LinkPla
         simp only [copyTls_hints, List.mem_cons, List.not_mem_nil, or_false] at hMem
         subst hMem
         simp [envCtx, pl', stripCopyTlsVeneer, LinkPlacement.resolveTarget, LinkPlacement.targetBase])
-  rw [AbiCallOk.def_iff]
-  intro rb cap hsp hcap
-  let mem := rb.x0
-  let spec := copyTlsV4SpecAt pl mem tlsSize memBs libcDq libcBs
-  let stSpec := ShallowState.unit (L := AtomSep.IPM.instIpmLogicAtomSep)
-  let rv : RegionView := { entry := 0, bodyBlocks := [0, 4], exits := [] }
-  let pre : List Val → WorldState Unit → Prop := fun args w =>
-    args = [.int .w64 mem] ∧
-    mem.toNat + Pure.builtinTlsBytes ≤ 2 ^ 64 ∧
-    memBs.length = Pure.builtinTlsBytes ∧
-    0xe0 ≤ tlsSize.toNat ∧
-    tlsSize.toNat ≤ Pure.builtinTlsBytes ∧
-    libcBs.length = libcAtom.size ∧
-    (pl.symAddr "__libc").toNat + libcBs.length ≤ 2 ^ 64 ∧
-    AtomSep.Pure.readSlice libcBs 0x10 8 = leBytes64 0#64 ∧
-    AtomSep.Pure.readSlice libcBs 0x18 16 = leBytes64 tlsSize ++ leBytes64 8#64 ∧
-    AtomSep.Pure.readSlice libcBs 0x28 8 = leBytes64 0#64 ∧
-    w.mem = MemState.ofMutImmut mem memBs (pl.symAddr "__libc") libcDq libcBs
-  have hAbi : AbiCallOk onExit (pl.atomAddr copy_tlsAtom.id) ctx
-      (V4CallSpec.toAbiSpec copyTls_cc 64 spec) := by
-    refine abiCallOk_of_regionLiftTerm_noTpidr_noAllocas
-      (U := Unit) (stSpec := stSpec) (rv := rv) (pre := pre) (exitPost := fun _ _ _ => False)
-      rfl rfl rfl hLower ?_ ?_
-    · intro args
-      dsimp only [spec, copyTlsV4SpecAt]
-      refine pure_sepConj_elim_left fun ⟨hArgs, hmb, hml, hlo, hhi, hll, h16, h24, h40⟩ => ?_
-      have hLibcNe : libcBs ≠ [] := by intro hNil; rw [hNil] at hll; cases hll
-      have hVa : ptsTo (pl.symAddr "__libc") libcDq libcBs ⊢
-          ⌜(pl.symAddr "__libc").toNat + libcBs.length ≤ USER_VA_LIMIT⌝ ∗
-            ptsTo (pl.symAddr "__libc") libcDq libcBs :=
-        AtomSep.IPM.IpmLogic.assert_pure_left (self := AtomSep.IPM.instIpmLogicAtomSep)
-          (ptsTo_va_bound hLibcNe)
-      refine Entails.trans (sepConj_mono_right _ hVa) ?_
-      refine Entails.trans
-        (Q := ⌜(pl.symAddr "__libc").toNat + libcBs.length ≤ USER_VA_LIMIT⌝ ∗
-          ptsTo mem .full memBs ∗ ptsTo (pl.symAddr "__libc") libcDq libcBs)
-        (by sep_perm) (pure_sepConj_elim_left fun hLibcVa => ?_)
-      have hLibcNw : (pl.symAddr "__libc").toNat + libcBs.length ≤ 2 ^ 64 := by
-        have hLim : USER_VA_LIMIT ≤ 2 ^ 64 := by decide
-        omega
-      let w0 : WorldState Unit :=
-        ⟨MemState.ofMutImmut mem memBs (pl.symAddr "__libc") libcDq libcBs, ()⟩
-      refine Entails.trans ?_ (sepExists_intro _ w0)
-      refine pure_sepConj_intro_left ⟨hArgs, hmb, hml, hlo, hhi, hll, hLibcNw, h16, h24, h40, rfl⟩ ?_
-      rw [interpWorld_unit_eq (L := AtomSep.IPM.instIpmLogicAtomSep), interp_ofMutImmut]
-      exact Entails.refl _
-    · intro args ab args' w F hPre hExit
-      rcases hPre with ⟨hArgs', hmb, hml, hlo, hhi, hll, hLibcNw, h16, h24, h40, hMemEq⟩
-      have hPostEq : spec.post args = spec.post [.int .w64 mem] := rfl
-      rw [hPostEq]
-      have hLink := regionLiftTerm_seq_link
-        (rv₁ := { entry := 0, bodyBlocks := [0], exits := [4] })
-        (rv₂ := { entry := 4, bodyBlocks := [4], exits := [] })
-        (rvOut := rv) rfl (by simp)
-        (fun b hb hne => by simp at hb; exact absurd hb hne)
-        (copyTls_block0_lift (onExit := onExit) (pl := pl) (envCtx := envCtx) (ab := ab)
-          (libcDq := libcDq) (mem := mem) rfl hLibcNw hll h16 h24 h40)
-        (fun _ _ ⟨_, h1, h2⟩ => ⟨h1, h2⟩)
-        (copyTls_block4_lift (onExit := onExit) (pl := pl) (envCtx := envCtx) (ab := ab)
-          (libcDq := libcDq) (mem := mem) hmb hml hlo hhi)
-        (fun _ _ _ _ h => h)
-        (fun b _ _ hb hne => by simp at hb; exact absurd hb hne)
-      exact hLink args' w F ⟨hArgs', hMemEq⟩ hExit
-  rw [AbiCallOk.def_iff] at hAbi
-  refine Reaches.conseq ?_ (fun _ => sepConj_mono_right _ (sepExists_mono fun rb' => ?_))
-    (hAbi rb cap hsp hcap)
-  · dsimp only [copyTlsZeroSpec, V4CallSpec.toAbiSpec, spec, copyTlsV4SpecAt, readCallConvArgs,
-      copyTls_cc, Arm64Loc.readMachineRegs, List.map, MachineRegs.readGpr]
-    refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_))
-    refine pure_sepConj_elim_left fun h => pure_sepConj_intro_left ⟨rfl, h⟩ (Entails.refl _)
-  · dsimp only [copyTlsZeroSpec, V4CallSpec.toAbiSpec, spec, copyTlsV4SpecAt, readCallConvArgs,
-      readCallConvRets, copyTls_cc, Arm64Loc.readMachineRegs, List.map, MachineRegs.readGpr]
-    refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_))
-    refine pure_sepConj_elim_left fun ⟨hRet, h1, h2, h3, h4⟩ => ?_
-    have hx0 : rb'.x0 = Pure.copyTlsTd8 rb.x0 :=
-      eq_of_heq (Val.int.inj (List.cons.inj hRet).1).2
-    exact pure_sepConj_intro_left ⟨hx0, h1, h2, h3, h4⟩ (Entails.refl _)
+  refine abiCallOk_of_funcIR_buf_noTpidr_conseq (plan := Mem2RegPlan.empty)
+    (checkMem2Reg_empty _) rfl (Nat.le_refl 64) hLower
+    (copyTlsV4Spec pl tlsSize memBs libcDq libcBs)
+    (fun _ => Entails.refl _) (fun _ _ => Entails.refl _) fun args ab => ?_
+  dsimp only [copyTlsV4Spec]
+  split
+  · rename_i mem
+    refine pure_sepConj_elim_left fun ⟨hmb, hml, hlo, hhi, hll, h16, h24, h40⟩ => ?_
+    have h336 : Pure.builtinTlsBytes = 336 := rfl
+    have hc8 : Pure.pthreadPrefixBytes = 200 := rfl
+    have ⟨hpad_lt, htd_toNat, htd_end_le, _, _⟩ := Pure.copyTls_builtin_bounds hmb
+    let libc := pl.symAddr "__libc"
+    let m₀ : BufMem := [.init mem .full memBs, .init libc libcDq libcBs]
+    let memBs' :=
+      updateBytes (updateBytes memBs (tlsSize.toNat - 8) (leBytes64 0#64))
+        ((Pure.copyTlsPad8 mem).toNat + 192) (leBytes64 (mem + (tlsSize - 8#64)))
+    let m₁ : BufMem := [.init mem .full memBs', .init libc libcDq libcBs]
+    refine bufWitness_intro (m₀ := m₀) (m₁ := m₁) (F := emp)
+      (rets := [.int .w64 (Pure.copyTlsTd8 mem)])
+      (copyTls_bufReaches envCtx.symAddr ab mem libc tlsSize memBs libcDq libcBs
+        rfl hml hlo hhi hll h16 h24 h40)
+      (by simp only [m₀, interpBufMem_arm64_init, interpBufMem_arm64_nil]; sep_perm)
+      ?_
+    simp only [m₁, interpBufMem_arm64_init, interpBufMem_arm64_nil]
+    have hEqBs : memBs' =
+        copyTlsPrefixBs mem memBs ++ copyTlsTdBs mem tlsSize memBs ++ copyTlsSuffixBs mem tlsSize memBs :=
+      copyTls_double_update_eq mem tlsSize memBs hml hlo hhi
+    rw [hEqBs, ptsTo_split3_copyTls_post mem tlsSize memBs hml hlo hhi]
+    have hTd0Len : ((memBs.drop (Pure.copyTlsPad8 mem).toNat).take 200).length = 200 :=
+      List.length_take_of_le (by rw [List.length_drop]; omega)
+    refine pure_sepConj_intro_left ⟨trivial, by omega, ?_, ?_, ?_⟩ (by sep_perm)
+    · unfold copyTlsPrefixBs; exact List.length_take_of_le (by omega)
+    · unfold copyTlsTdBs
+      rw [AtomSep.Pure.writeSlice_length (by rw [hTd0Len, length_leBytes64]; decide), hc8]; exact hTd0Len
+    · unfold copyTlsSuffixBs
+      rw [List.length_append, List.length_append, length_leBytes64,
+        List.length_take_of_le (by rw [List.length_drop, List.length_drop]; omega),
+        List.length_drop, List.length_drop, List.length_drop, List.length_drop]; omega
+  · exact pure_elim False.elim
 
 /-- Concrete `copy_tlsAtom` zero-`PT_TLS` contract. -/
 theorem copy_tls_zero_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)

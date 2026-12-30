@@ -421,7 +421,7 @@ private theorem cgt_init_cas_loop_ok
             (leBytes64_len _)
             (by simp only [evalStxrBytes, MachineRegs.readReg64, MachineRegs.readGpr, rb1, hx2]; rfl)
             ?_ (fun h => (Nat.not_lt_zero 0 h).elim))
-        · unfold ptsToU64; sep_perm
+        · dsimp only [rb1]; rw [hx8]; unfold ptsToU64; sep_perm
         · rw [show pl.atomAddr cgtInitCanonAtom.id + BitVec.ofNat 64 0x48 + 4#64 =
                 pl.atomAddr cgtInitCanonAtom.id + 0x4c#64 by bv_solve]
           sym_steps
@@ -453,7 +453,7 @@ private theorem cgt_init_cas_loop_ok
             (leBytes64_len _)
             (by simp only [evalStxrBytes, MachineRegs.readReg64, MachineRegs.readGpr, rb1, hx2]; rfl)
             ?_ ?_)
-        · unfold ptsToU64; sep_perm
+        · dsimp only [rb1]; rw [hx8]; unfold ptsToU64; sep_perm
         · rw [show pl.atomAddr cgtInitCanonAtom.id + BitVec.ofNat 64 0x48 + 4#64 =
                 pl.atomAddr cgtInitCanonAtom.id + 0x4c#64 by bv_solve]
           sym_steps

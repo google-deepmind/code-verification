@@ -58,30 +58,36 @@ private theorem core_mono_total {α : Type} [UCMRA α] {x y : α} (h : x ≼ y) 
     exact (Option.some.inj hcy).symm
   subst hcy'
   exact hinc
-/-- Discrete unital camera pairing x86-64 CPU register/segment resources with `AtomSep.LinuxMemFrag`. -/
+/-- Discrete unital camera pairing x86-64 CPU register/segment/profile resources with `AtomSep.LinuxMemFrag`. -/
 @[ext]
 structure X86MachineFrag where
-  regs   : Option (Excl (DiscreteVal X86Regs)) := none
-  fsBase : Option (DFrac × Agree (DiscreteVal (BitVec 64))) := none
-  gsBase : Option (Excl (DiscreteVal (BitVec 64))) := none
-  linux  : AtomSep.LinuxMemFrag := {}
+  regs      : Option (Excl (DiscreteVal X86Regs)) := none
+  fsBase    : Option (DFrac × Agree (DiscreteVal (BitVec 64))) := none
+  gsBase    : Option (Excl (DiscreteVal (BitVec 64))) := none
+  cpu       : Option (Agree (DiscreteVal CpuProfile)) := none
+  mxcsrCtrl : Option (Agree (DiscreteVal (BitVec 32))) := none
+  linux     : AtomSep.LinuxMemFrag := {}
 namespace X86MachineFrag
 instance : Inhabited X86MachineFrag := ⟨{}⟩
 instance : COFE X86MachineFrag := COFE.ofDiscrete X86MachineFrag
 instance : OFE.Discrete X86MachineFrag := ⟨fun h => h⟩
 instance (x : X86MachineFrag) : OFE.DiscreteE x := ⟨fun h => h⟩
 @[expose] def ValidProp (f : X86MachineFrag) : Prop :=
-  ✓ f.regs ∧ ✓ f.fsBase ∧ ✓ f.gsBase ∧ ✓ f.linux
+  ✓ f.regs ∧ ✓ f.fsBase ∧ ✓ f.gsBase ∧ ✓ f.cpu ∧ ✓ f.mxcsrCtrl ∧ ✓ f.linux
 @[expose] def coreVal (f : X86MachineFrag) : X86MachineFrag where
-  regs   := ORA.core f.regs
-  fsBase := ORA.core f.fsBase
-  gsBase := ORA.core f.gsBase
-  linux  := ORA.core f.linux
+  regs      := ORA.core f.regs
+  fsBase    := ORA.core f.fsBase
+  gsBase    := ORA.core f.gsBase
+  cpu       := ORA.core f.cpu
+  mxcsrCtrl := ORA.core f.mxcsrCtrl
+  linux     := ORA.core f.linux
 @[expose] def opVal (a b : X86MachineFrag) : X86MachineFrag where
-  regs   := a.regs • b.regs
-  fsBase := a.fsBase • b.fsBase
-  gsBase := a.gsBase • b.gsBase
-  linux  := a.linux • b.linux
+  regs      := a.regs • b.regs
+  fsBase    := a.fsBase • b.fsBase
+  gsBase    := a.gsBase • b.gsBase
+  cpu       := a.cpu • b.cpu
+  mxcsrCtrl := a.mxcsrCtrl • b.mxcsrCtrl
+  linux     := a.linux • b.linux
 instance : CMRA X86MachineFrag :=
   CMRA.ofDiscreteTotal
     coreVal opVal ValidProp
@@ -90,29 +96,36 @@ instance : CMRA X86MachineFrag :=
     (by intro x; apply X86MachineFrag.ext <;> exact ORA.core_op _)
     (fun x => X86MachineFrag.ext
       (ORA.core_idem x.regs) (ORA.core_idem x.fsBase)
-      (ORA.core_idem x.gsBase) (ORA.core_idem x.linux))
+      (ORA.core_idem x.gsBase) (ORA.core_idem x.cpu)
+      (ORA.core_idem x.mxcsrCtrl) (ORA.core_idem x.linux))
     (fun _ _ hv => by
-      rcases hv with ⟨h1, h2, h3, h4⟩
-      exact ⟨ORA.valid_op_left h1, ORA.valid_op_left h2, ORA.valid_op_left h3, ORA.valid_op_left h4⟩)
+      rcases hv with ⟨h1, h2, h3, h4, h5, h6⟩
+      exact ⟨ORA.valid_op_left h1, ORA.valid_op_left h2, ORA.valid_op_left h3,
+        ORA.valid_op_left h4, ORA.valid_op_left h5, ORA.valid_op_left h6⟩)
     (by
       intro x y
       obtain ⟨z1, hz1⟩ := core_mono_total (x := x.regs) (y := (opVal x y).regs) ⟨y.regs, rfl⟩
       obtain ⟨z2, hz2⟩ := core_mono_total (x := x.fsBase) (y := (opVal x y).fsBase) ⟨y.fsBase, rfl⟩
       obtain ⟨z3, hz3⟩ := core_mono_total (x := x.gsBase) (y := (opVal x y).gsBase) ⟨y.gsBase, rfl⟩
-      obtain ⟨z4, hz4⟩ := core_mono_total (x := x.linux) (y := (opVal x y).linux) ⟨y.linux, rfl⟩
-      exact ⟨⟨z1, z2, z3, z4⟩, X86MachineFrag.ext hz1 hz2 hz3 hz4⟩)
+      obtain ⟨z4, hz4⟩ := core_mono_total (x := x.cpu) (y := (opVal x y).cpu) ⟨y.cpu, rfl⟩
+      obtain ⟨z5, hz5⟩ := core_mono_total (x := x.mxcsrCtrl) (y := (opVal x y).mxcsrCtrl) ⟨y.mxcsrCtrl, rfl⟩
+      obtain ⟨z6, hz6⟩ := core_mono_total (x := x.linux) (y := (opVal x y).linux) ⟨y.linux, rfl⟩
+      exact ⟨⟨z1, z2, z3, z4, z5, z6⟩, X86MachineFrag.ext hz1 hz2 hz3 hz4 hz5 hz6⟩)
 instance : ORA.Discrete X86MachineFrag where
   discrete_valid h := h
 instance : UCMRA X86MachineFrag := UORA.ofUCMRAData {
   unit := {}
-  unit_valid := ⟨trivial, trivial, trivial, UORA.unit_valid⟩
+  unit_valid := ⟨trivial, trivial, trivial, trivial, trivial, UORA.unit_valid⟩
   unit_left_id {x} :=
     X86MachineFrag.ext
       (UORA.unit_left_id (x := x.regs)) (UORA.unit_left_id (x := x.fsBase))
-      (UORA.unit_left_id (x := x.gsBase)) (UORA.unit_left_id (x := x.linux))
+      (UORA.unit_left_id (x := x.gsBase)) (UORA.unit_left_id (x := x.cpu))
+      (UORA.unit_left_id (x := x.mxcsrCtrl)) (UORA.unit_left_id (x := x.linux))
   pcore_unit := by
     apply congrArg some
     apply X86MachineFrag.ext
+    · rfl
+    · rfl
     · rfl
     · rfl
     · rfl
@@ -122,6 +135,8 @@ instance : UCMRA X86MachineFrag := UORA.ofUCMRAData {
 @[simp] theorem op_regs (a b : X86MachineFrag) : (a • b).regs = a.regs • b.regs := rfl
 @[simp] theorem op_fsBase (a b : X86MachineFrag) : (a • b).fsBase = a.fsBase • b.fsBase := rfl
 @[simp] theorem op_gsBase (a b : X86MachineFrag) : (a • b).gsBase = a.gsBase • b.gsBase := rfl
+@[simp] theorem op_cpu (a b : X86MachineFrag) : (a • b).cpu = a.cpu • b.cpu := rfl
+@[simp] theorem op_mxcsrCtrl (a b : X86MachineFrag) : (a • b).mxcsrCtrl = a.mxcsrCtrl • b.mxcsrCtrl := rfl
 @[simp] theorem op_linux (a b : X86MachineFrag) : (a • b).linux = a.linux • b.linux := rfl
 
 end X86MachineFrag
@@ -163,6 +178,8 @@ abbrev X86SigStateInv (s : X86.State) : Prop :=
   statLen := 144
   length_encodeStat _ _ _ := by
     simp [X86.x86Abi, X86.encodeX86Stat, AsmCore.leBytes64, AsmCore.leBytes32]
+  length_encodeDevStat_pos _ _ := by
+    simp [X86.x86Abi, X86.encodeX86DevStat, AsmCore.leBytes64, AsmCore.leBytes32]
 /-- Project the architecture-neutral Linux memory + OS portion of `X86MachineFrag`. -/
 @[expose] def toLinux (f : X86MachineFrag) : AtomSep.LinuxMemFrag := f.linux
 /-- Inject an architecture-neutral `AtomSep.LinuxMemFrag` into `X86MachineFrag`. -/
@@ -173,11 +190,86 @@ abbrev X86SigStateInv (s : X86.State) : Prop :=
 @[simp] theorem ofLinux_op (a b : AtomSep.LinuxMemFrag) :
     ofLinux (a • b) = ofLinux a • ofLinux b := rfl
 @[simp] theorem toLinux_ofLinux (l : AtomSep.LinuxMemFrag) : toLinux (ofLinux l) = l := rfl
+/-- Optional persistent agreement predicate tying `s.cpu` to `f.cpu`. -/
+@[expose] def CpuAgreeOptRel (c : CpuProfile) (f : Option (Agree (DiscreteVal CpuProfile))) : Prop :=
+  match f with
+  | some a => a = toAgree (DiscreteVal.mk c)
+  | none => True
+
+theorem cpuAgreeOptRel_valid {c : CpuProfile} {f : Option (Agree (DiscreteVal CpuProfile))}
+    (h : CpuAgreeOptRel c f) : ✓ f := by
+  cases f with
+  | none => trivial
+  | some a => subst h; exact Agree.toAgree_valid
+
+theorem cpuAgreeOptRel_mono_left {c : CpuProfile} {f1 f2 : Option (Agree (DiscreteVal CpuProfile))}
+    (h : CpuAgreeOptRel c (f1 • f2)) : CpuAgreeOptRel c f1 := by
+  cases f1 with
+  | none => trivial
+  | some a1 =>
+    cases f2 with
+    | none => exact h
+    | some a2 => exact agree_eq_of_op_eq_toAgree h
+
+theorem cpuAgreeOptRel_op {c : CpuProfile} {f1 f2 : Option (Agree (DiscreteVal CpuProfile))}
+    (h1 : CpuAgreeOptRel c f1) (h2 : CpuAgreeOptRel c f2) : CpuAgreeOptRel c (f1 • f2) := by
+  cases f1 with
+  | none => exact h2
+  | some a1 =>
+    cases f2 with
+    | none => exact h1
+    | some a2 =>
+      subst h1; subst h2
+      exact Agree.idemp
+
+/-- Bitmask covering MXCSR control and reserved bits (`[31:6]`), leaving only the 6 sticky
+    floating-point exception status bits (`[5:0]`) free. -/
+@[expose] def mxcsrCtrlMaskAll : BitVec 32 := 0xFFFFFFC0#32
+
+/-- Optional persistent agreement predicate tying `(s.mxcsr &&& mxcsrCtrlMaskAll)` to `f.mxcsrCtrl`. -/
+@[expose] def MxcsrCtrlAgreeOptRel (ctrl : BitVec 32)
+    (f : Option (Agree (DiscreteVal (BitVec 32)))) : Prop :=
+  match f with
+  | some a => a = toAgree (DiscreteVal.mk ctrl)
+  | none => True
+
+theorem mxcsrCtrlAgreeOptRel_valid {ctrl : BitVec 32}
+    {f : Option (Agree (DiscreteVal (BitVec 32)))}
+    (h : MxcsrCtrlAgreeOptRel ctrl f) : ✓ f := by
+  cases f with
+  | none => trivial
+  | some a => subst h; exact Agree.toAgree_valid
+
+theorem mxcsrCtrlAgreeOptRel_mono_left {ctrl : BitVec 32}
+    {f1 f2 : Option (Agree (DiscreteVal (BitVec 32)))}
+    (h : MxcsrCtrlAgreeOptRel ctrl (f1 • f2)) : MxcsrCtrlAgreeOptRel ctrl f1 := by
+  cases f1 with
+  | none => trivial
+  | some a1 =>
+    cases f2 with
+    | none => exact h
+    | some a2 => exact agree_eq_of_op_eq_toAgree h
+
+theorem mxcsrCtrlAgreeOptRel_op {ctrl : BitVec 32}
+    {f1 f2 : Option (Agree (DiscreteVal (BitVec 32)))}
+    (h1 : MxcsrCtrlAgreeOptRel ctrl f1) (h2 : MxcsrCtrlAgreeOptRel ctrl f2) :
+    MxcsrCtrlAgreeOptRel ctrl (f1 • f2) := by
+  cases f1 with
+  | none => exact h2
+  | some a1 =>
+    cases f2 with
+    | none => exact h1
+    | some a2 =>
+      subst h1; subst h2
+      exact Agree.idemp
+
 /-- Authoritative-fragment relation tying concrete `X86.State` to `X86MachineFrag`. -/
 @[expose] def X86MachineRel (s : X86.State) (f : X86MachineFrag) : Prop :=
   ExclOptRel (fun rb => X86Regs.ofState s = rb) f.regs ∧
   DfracAgreeOptRel s.fsBase f.fsBase ∧
   ExclOptRel (fun v => s.gsBase = v) f.gsBase ∧
+  CpuAgreeOptRel s.cpu f.cpu ∧
+  MxcsrCtrlAgreeOptRel (s.mxcsr &&& mxcsrCtrlMaskAll) f.mxcsrCtrl ∧
   AtomSep.LinuxMemRel x86VaSlotConfig s.mem s.os f.linux
 /-- Combined state-fragment relation enforced by `X86WorldViewRel`. -/
 @[expose] def X86WorldRel (s : X86.State) (f : X86MachineFrag) : Prop :=
@@ -190,15 +282,21 @@ theorem x86MachineRel_iff_linux (s : X86.State) (f : X86MachineFrag) :
       ExclOptRel (fun rb => X86Regs.ofState s = rb) f.regs ∧
       DfracAgreeOptRel s.fsBase f.fsBase ∧
       ExclOptRel (fun v => s.gsBase = v) f.gsBase ∧
+      CpuAgreeOptRel s.cpu f.cpu ∧
+      MxcsrCtrlAgreeOptRel (s.mxcsr &&& mxcsrCtrlMaskAll) f.mxcsrCtrl ∧
       AtomSep.LinuxMemRel x86VaSlotConfig s.mem s.os (toLinux f) :=
   Iff.rfl
 theorem x86MachineRel_valid {s : X86.State} {f : X86MachineFrag} (h : X86MachineRel s f) : ✓ f :=
   ⟨AtomSep.exclOptRel_valid h.1, AtomSep.dfracAgreeOptRel_valid h.2.1,
-   AtomSep.exclOptRel_valid h.2.2.1, AtomSep.linuxMemRel_valid h.2.2.2⟩
+   AtomSep.exclOptRel_valid h.2.2.1, cpuAgreeOptRel_valid h.2.2.2.1,
+   mxcsrCtrlAgreeOptRel_valid h.2.2.2.2.1,
+   AtomSep.linuxMemRel_valid h.2.2.2.2.2⟩
 theorem x86MachineRel_mono_left {s : X86.State} {f1 f2 : X86MachineFrag}
     (h : X86MachineRel s (f1 • f2)) : X86MachineRel s f1 :=
   ⟨AtomSep.exclOptRel_mono_left h.1, AtomSep.dfracAgreeOptRel_mono_left h.2.1,
-   AtomSep.exclOptRel_mono_left h.2.2.1, AtomSep.linuxMemRel_mono_left h.2.2.2⟩
+   AtomSep.exclOptRel_mono_left h.2.2.1, cpuAgreeOptRel_mono_left h.2.2.2.1,
+   mxcsrCtrlAgreeOptRel_mono_left h.2.2.2.2.1,
+   AtomSep.linuxMemRel_mono_left h.2.2.2.2.2⟩
 instance instIsViewRelX86 : IsViewRel X86WorldViewRel :=
   IsViewRel.ofMonoInc
     (mono := fun {_ a1 b1 _ a2 b2} hrel ha hb _ => by
@@ -213,7 +311,7 @@ instance instIsViewRelX86 : IsViewRel X86WorldViewRel :=
       refine ⟨⟨{ os := default }⟩, ?_, ?_, ?_⟩
       · intro a hm; cases hm
       · exact ⟨by decide, by decide, rfl⟩
-      · exact ⟨trivial, trivial, trivial, AtomSep.linuxMemRel_unit x86VaSlotConfig _ _⟩)
+      · exact ⟨trivial, trivial, trivial, trivial, trivial, AtomSep.linuxMemRel_unit x86VaSlotConfig _ _⟩)
 instance instIsViewRelDiscreteX86 : IsViewRelDiscrete X86WorldViewRel where
   discrete _ _ _ h := h
 /-- Authoritative-fragment x86-64 machine camera. -/
@@ -488,7 +586,7 @@ private local instance instCoreIdEffFragUnitX86 :
 
 theorem coreId_stopTraceWorld_fragStopTrace (onStop : AtomSep.StopPredCore X86.State) :
     ORA.CoreId (stopTraceWorld (AtomSep.fragStopTraceCore onStop)) := by
-  unfold stopTraceWorld AtomSep.fragStopTraceCore
+  unfold stopTraceWorld AtomSep.fragStopTraceCore AtomSep.fragStopTraceMonCore
   infer_instance
 
 theorem ownStopTrace_persistent (onStop : AtomSep.StopPredCore X86.State) :
@@ -553,11 +651,12 @@ theorem own_stopTrace_agree (onStop onStop' : AtomSep.StopPredCore X86.State)
       (ORA.validN_of_le (Nat.zero_le n) x.property)).2.1
   have hrel := (View.auth_one_op_frag_validN_iff
     (R := AtomSep.StopTraceViewRelCore X86.State X86.X86DivW) (n := 0)).mp hv0
-  have hdist := hrel.1 (toAgree ⟨Sum.inl onStop'⟩) rfl
-  have hinj : (DiscreteVal.mk (Sum.inl onStop' : Sum (AtomSep.StopPredCore X86.State) (X86.State → Prop))) =
-      DiscreteVal.mk (Sum.inl onStop) := Agree.toAgree_injN hdist
+  have hdist := hrel.1 (toAgree ⟨Sum.inl (fun _ => onStop')⟩) rfl
+  have hinj : (DiscreteVal.mk (Sum.inl (fun _ => onStop') :
+      Sum (AtomSep.StopPredMonCore X86.State) (Bool → X86.State → Prop))) =
+      DiscreteVal.mk (Sum.inl (fun _ => onStop)) := Agree.toAgree_injN hdist
   have hsum := congrArg DiscreteVal.val hinj
-  exact Sum.inl.inj hsum
+  exact congrFun (Sum.inl.inj hsum) false
 
 theorem own_eff_interp_frag_agree (onStop : AtomSep.StopPredCore X86.State)
     (tr : List X86.State) (eff : List X86.Effect) (memCap : Option Nat)
@@ -750,6 +849,10 @@ abbrev fragFsBase (v : BitVec 64) : X86MachineFrag :=
   fragFsBaseAt (.own 1) v
 @[expose] def fragGsBase (v : BitVec 64) : X86MachineFrag :=
   { gsBase := some (.excl ⟨v⟩) }
+@[expose] def fragCpu (c : CpuProfile) : X86MachineFrag :=
+  { cpu := some (toAgree ⟨c⟩) }
+@[expose] def fragMxcsrCtrl (ctrl : BitVec 32) : X86MachineFrag :=
+  { mxcsrCtrl := some (toAgree ⟨ctrl⟩) }
 /-- `O(1)` byte-slice data fragment `[addr, addr + bs.length)`. -/
 @[expose] def fragPtsTo (addr : BitVec 64) (dq : DFrac) (bs : List (BitVec 8)) : X86MachineFrag :=
   ofLinux (AtomSep.LinuxMemFrag.fragPtsTo addr dq bs)
@@ -767,10 +870,16 @@ abbrev fragFsBase (v : BitVec 64) : X86MachineFrag :=
   ofLinux (AtomSep.LinuxMemFrag.fragStderr bs)
 @[expose] def fragFsEntries (dq : DFrac) (entries : AsmCore.FsPath → Option AsmCore.FsEntry) : X86MachineFrag :=
   ofLinux (AtomSep.LinuxMemFrag.fragFsEntries dq entries)
+@[expose] def fragMappedPageTok (p : Nat) : X86MachineFrag :=
+  ofLinux (AtomSep.LinuxMemFrag.fragMappedPageTok p)
+@[expose] def fragMappedPageRange (basePage count : Nat) : X86MachineFrag :=
+  ofLinux (AtomSep.LinuxMemFrag.fragMappedPageRange basePage count)
 @[simp] theorem toLinux_fragRegs (rb : X86Regs) : toLinux (fragRegs rb) = {} := rfl
 @[simp] theorem toLinux_fragFsBaseAt (dq : DFrac) (v : BitVec 64) :
     toLinux (fragFsBaseAt dq v) = {} := rfl
 @[simp] theorem toLinux_fragGsBase (v : BitVec 64) : toLinux (fragGsBase v) = {} := rfl
+@[simp] theorem toLinux_fragCpu (c : CpuProfile) : toLinux (fragCpu c) = {} := rfl
+@[simp] theorem toLinux_fragMxcsrCtrl (ctrl : BitVec 32) : toLinux (fragMxcsrCtrl ctrl) = {} := rfl
 @[simp] theorem ofLinux_fragPtsTo (addr : BitVec 64) (dq : DFrac) (bs : List (BitVec 8)) :
     ofLinux (AtomSep.LinuxMemFrag.fragPtsTo addr dq bs) = fragPtsTo addr dq bs := rfl
 @[simp] theorem ofLinux_fragPtsToUninit (addr : BitVec 64) (len : Nat) :
@@ -785,6 +894,10 @@ abbrev fragFsBase (v : BitVec 64) : X86MachineFrag :=
     ofLinux (AtomSep.LinuxMemFrag.fragStderr bs) = fragStderr bs := rfl
 @[simp] theorem ofLinux_fragFsEntries (dq : DFrac) (entries : AsmCore.FsPath → Option AsmCore.FsEntry) :
     ofLinux (AtomSep.LinuxMemFrag.fragFsEntries dq entries) = fragFsEntries dq entries := rfl
+@[simp] theorem ofLinux_fragMappedPageTok (p : Nat) :
+    ofLinux (AtomSep.LinuxMemFrag.fragMappedPageTok p) = fragMappedPageTok p := rfl
+@[simp] theorem ofLinux_fragMappedPageRange (basePage count : Nat) :
+    ofLinux (AtomSep.LinuxMemFrag.fragMappedPageRange basePage count) = fragMappedPageRange basePage count := rfl
 /-- Lift a frame-preserving `AtomSep.LinuxMemRel` transition `(s.mem, s.os, fPre) ~~> (s'.mem, s'.os, fPost)` to `X86WorldRel` when architectural registers update to `rb'` and `fsBase`/`gsBase` are unchanged. -/
 theorem x86WorldRel_upd_linux {s s' : X86.State} {rb rb' : X86Regs}
     {fPre fPost : AtomSep.LinuxMemFrag}
@@ -795,12 +908,14 @@ theorem x86WorldRel_upd_linux {s s' : X86.State} {rb rb' : X86Regs}
     (hfs : s'.fsBase = s.fsBase)
     (hgs : s'.gsBase = s.gsBase)
     (hva' : X86UserVaMapped s'.mem)
-    (hsig' : X86SigStateInv s') :
+    (hsig' : X86SigStateInv s')
+    (hcpu : s'.cpu = s.cpu := by rfl)
+    (hmxcsr : (s'.mxcsr &&& mxcsrCtrlMaskAll) = (s.mxcsr &&& mxcsrCtrlMaskAll) := by rfl) :
     ∀ frame : X86MachineFrag,
       X86WorldRel s ((fragRegs rb • ofLinux fPre) • frame) →
       X86WorldRel s' ((fragRegs rb' • ofLinux fPost) • frame) := by
   intro frame hrel
-  obtain ⟨hregIn, hfsIn, hgsIn, hlinIn⟩ := hrel.2.2
+  obtain ⟨hregIn, hfsIn, hgsIn, hcpuIn, hmxIn, hlinIn⟩ := hrel.2.2
   have hframeRegs : frame.regs = none := by
     cases hfr : frame.regs with
     | none => rfl
@@ -813,7 +928,7 @@ theorem x86WorldRel_upd_linux {s s' : X86.State} {rb rb' : X86Regs}
   have hlinIn' : AtomSep.LinuxMemRel x86VaSlotConfig s.mem s.os (fPre • frame.linux) := by
     simpa only [X86MachineFrag.op_linux, fragRegs, ofLinux, AtomSep.LinuxMemFrag.empty_op] using hlinIn
   have hlinOut := hupd frame.linux hlinIn'
-  refine ⟨hva', hsig', ?_, ?_, ?_, ?_⟩
+  refine ⟨hva', hsig', ?_, ?_, ?_, ?_, ?_, ?_⟩
   · have hregsEq : ((fragRegs rb' • ofLinux fPost) • frame).regs = some (.excl ⟨rb'⟩) := by
       change (some (Excl.excl ⟨rb'⟩) • (none : Option (Excl (DiscreteVal X86Regs)))) • frame.regs = _
       rw [hframeRegs]; rfl
@@ -821,6 +936,8 @@ theorem x86WorldRel_upd_linux {s s' : X86.State} {rb rb' : X86Regs}
     exact hregs
   · rw [hfs]; exact hfsIn
   · rw [hgs]; exact hgsIn
+  · rw [hcpu]; exact hcpuIn
+  · rw [hmxcsr]; exact hmxIn
   · simpa only [X86MachineFrag.op_linux, fragRegs, ofLinux, AtomSep.LinuxMemFrag.empty_op] using hlinOut
 /-- Lift a frame-preserving `AtomSep.LinuxMemRel` transition through a leading `fragCodeAt` instruction prefix (dropping `fragCodeAt` from the post-fragment). -/
 theorem x86WorldRel_upd_linux_code {s s' : X86.State} {pc : BitVec 64} {codeBs : List (BitVec 8)}
@@ -832,12 +949,14 @@ theorem x86WorldRel_upd_linux_code {s s' : X86.State} {pc : BitVec 64} {codeBs :
     (hfs : s'.fsBase = s.fsBase)
     (hgs : s'.gsBase = s.gsBase)
     (hva' : X86UserVaMapped s'.mem)
-    (hsig' : X86SigStateInv s') :
+    (hsig' : X86SigStateInv s')
+    (hcpu : s'.cpu = s.cpu := by rfl)
+    (hmxcsr : (s'.mxcsr &&& mxcsrCtrlMaskAll) = (s.mxcsr &&& mxcsrCtrlMaskAll) := by rfl) :
     ∀ frame : X86MachineFrag,
       X86WorldRel s ((fragCodeAt pc codeBs • (fragRegs rb • ofLinux fPre)) • frame) →
       X86WorldRel s' ((fragRegs rb' • ofLinux fPost) • frame) := by
   intro frame hrel
-  refine x86WorldRel_upd_linux (rb := rb) hupd hregs hfs hgs hva' hsig' frame ⟨hrel.1, hrel.2.1, ?_⟩
+  refine x86WorldRel_upd_linux (rb := rb) hupd hregs hfs hgs hva' hsig' hcpu hmxcsr frame ⟨hrel.1, hrel.2.1, ?_⟩
   have hreassoc :
       (fragCodeAt pc codeBs • (fragRegs rb • ofLinux fPre)) • frame =
         ((fragRegs rb • ofLinux fPre) • frame) • fragCodeAt pc codeBs := by
@@ -1013,6 +1132,30 @@ instance instCoreIdFragFsBaseDiscard (v : BitVec 64) :
     · rfl
     · rfl
     · rfl
+    · rfl
+    · rfl
+    · exact Option.some.inj (UORA.pcore_unit (α := AtomSep.LinuxMemFrag))
+instance instCoreIdFragCpu (c : CpuProfile) :
+    ORA.CoreId (fragCpu c) where
+  core_id := by
+    apply congrArg some
+    apply X86MachineFrag.ext
+    · rfl
+    · rfl
+    · rfl
+    · exact Option.some.inj (ORA.CoreId.core_id (x := (some (toAgree (DiscreteVal.mk c)) : Option (Agree (DiscreteVal CpuProfile)))))
+    · rfl
+    · exact Option.some.inj (UORA.pcore_unit (α := AtomSep.LinuxMemFrag))
+instance instCoreIdFragMxcsrCtrl (ctrl : BitVec 32) :
+    ORA.CoreId (fragMxcsrCtrl ctrl) where
+  core_id := by
+    apply congrArg some
+    apply X86MachineFrag.ext
+    · rfl
+    · rfl
+    · rfl
+    · rfl
+    · exact Option.some.inj (ORA.CoreId.core_id (x := (some (toAgree (DiscreteVal.mk ctrl)) : Option (Agree (DiscreteVal (BitVec 32))))))
     · exact Option.some.inj (UORA.pcore_unit (α := AtomSep.LinuxMemFrag))
 instance instCoreIdFragFsEntriesDiscard (entries : AsmCore.FsPath → Option AsmCore.FsEntry) :
     ORA.CoreId (fragFsEntries .discard entries) where
@@ -1110,18 +1253,46 @@ theorem own_fsBase_agree {dq1 dq2 : DFrac} {v1 v2 : BitVec 64} :
   have h2 : s.fsBase = v2 := x86MachineRel_fsBase_eq
     (x86MachineRel_mono_left (by rw [ORA.comm] at hrel; exact hrel))
   exact h1.symm.trans h2
+theorem x86MachineRel_cpu_eq {s : X86.State} {c : CpuProfile}
+    (h : X86MachineRel s (fragCpu c)) : s.cpu = c :=
+  (congrArg DiscreteVal.val (Agree.toAgree_inj h.2.2.2.1)).symm
+
+theorem own_cpu_agree {c1 c2 : CpuProfile} :
+    iprop(ownFrag (fragCpu c1) ∗ ownFrag (fragCpu c2)) ⊢ ⌜c1 = c2⌝ := by
+  rw [← ownFrag_op]
+  refine (own_frag_valid _).trans (BI.pure_mono ?_)
+  rintro ⟨s, _, _, hrel⟩
+  have h1 : s.cpu = c1 := x86MachineRel_cpu_eq (x86MachineRel_mono_left hrel)
+  have h2 : s.cpu = c2 := x86MachineRel_cpu_eq
+    (x86MachineRel_mono_left (by rw [ORA.comm] at hrel; exact hrel))
+  exact h1.symm.trans h2
+
+theorem x86MachineRel_mxcsrCtrl_eq {s : X86.State} {ctrl : BitVec 32}
+    (h : X86MachineRel s (fragMxcsrCtrl ctrl)) : (s.mxcsr &&& mxcsrCtrlMaskAll) = ctrl :=
+  (congrArg DiscreteVal.val (Agree.toAgree_inj h.2.2.2.2.1)).symm
+
+theorem own_mxcsrCtrl_agree {c1 c2 : BitVec 32} :
+    iprop(ownFrag (fragMxcsrCtrl c1) ∗ ownFrag (fragMxcsrCtrl c2)) ⊢ ⌜c1 = c2⌝ := by
+  rw [← ownFrag_op]
+  refine (own_frag_valid _).trans (BI.pure_mono ?_)
+  rintro ⟨s, _, _, hrel⟩
+  have h1 : (s.mxcsr &&& mxcsrCtrlMaskAll) = c1 := x86MachineRel_mxcsrCtrl_eq (x86MachineRel_mono_left hrel)
+  have h2 : (s.mxcsr &&& mxcsrCtrlMaskAll) = c2 := x86MachineRel_mxcsrCtrl_eq
+    (x86MachineRel_mono_left (by rw [ORA.comm] at hrel; exact hrel))
+  exact h1.symm.trans h2
+
 private theorem ptsTo_len_le_of_rel {s : X86.State} {addr : BitVec 64} {dq : DFrac}
     {bs : List (BitVec 8)} (hrel : X86MachineRel s (fragPtsTo addr dq bs)) :
     bs.length ≤ 2 ^ 64 :=
   Classical.byContradiction fun hgt => by
-    have h0 := hrel.2.2.2.1 0#64 (Csum.inr (DFrac.discard, badAgreeByte)) (by
+    have h0 := hrel.2.2.2.2.2.1 0#64 (Csum.inr (DFrac.discard, badAgreeByte)) (by
       simp only [fragPtsTo, ofLinux, AtomSep.LinuxMemFrag.fragPtsTo, hgt, ↓reduceIte, beq_self_eq_true])
     exact AtomSep.badAgreeByte_not_valid (dataCellRel_valid h0).2
 private theorem ptsToUninit_len_le_of_rel {s : X86.State} {addr : BitVec 64} {n : Nat}
     (hrel : X86MachineRel s (fragPtsToUninit addr n)) :
     n ≤ 2 ^ 64 :=
   Classical.byContradiction fun hgt =>
-    hrel.2.2.2.1 0#64 Csum.invalid (by
+    hrel.2.2.2.2.2.1 0#64 Csum.invalid (by
       simp only [fragPtsToUninit, ofLinux, AtomSep.LinuxMemFrag.fragPtsToUninit, hgt, ↓reduceIte,
         beq_self_eq_true])
 private theorem dataCell_at_ptsTo_some {addr a : BitVec 64} {dq : DFrac} {bs : List (BitVec 8)}
@@ -1146,8 +1317,8 @@ theorem own_ptsTo_to_uninit (addr : BitVec 64) (bs : List (BitVec 8)) :
     ownFrag (fragPtsTo addr (.own 1) bs) ⊢ |==> ownFrag (fragPtsToUninit addr bs.length) := by
   refine own_frag_update fun s frame hrel => ?_
   have hlen : bs.length ≤ 2 ^ 64 := ptsTo_len_le_of_rel (x86MachineRel_mono_left hrel.2.2)
-  refine ⟨hrel.1, hrel.2.1, hrel.2.2.1, hrel.2.2.2.1, hrel.2.2.2.2.1, ?_, hrel.2.2.2.2.2.2⟩
-  have h4 := hrel.2.2.2.2.2.1
+  refine ⟨hrel.1, hrel.2.1, hrel.2.2.1, hrel.2.2.2.1, hrel.2.2.2.2.1, hrel.2.2.2.2.2.1, hrel.2.2.2.2.2.2.1, ?_, hrel.2.2.2.2.2.2.2.2⟩
+  have h4 := hrel.2.2.2.2.2.2.2.1
   intro a c hc
   by_cases hIdx : (a - addr).toNat < bs.length
   · have hda := dataCell_at_ptsTo_some (dq := DFrac.own 1) hlen hIdx
@@ -1188,8 +1359,8 @@ theorem own_ptsTo_persist (addr : BitVec 64) (q : Iris.Qp) (bs : List (BitVec 8)
     ownFrag (fragPtsTo addr (.own q) bs) ⊢ |==> ownFrag (fragPtsTo addr .discard bs) := by
   refine own_frag_update fun s frame hrel => ?_
   have hlen : bs.length ≤ 2 ^ 64 := ptsTo_len_le_of_rel (x86MachineRel_mono_left hrel.2.2)
-  refine ⟨hrel.1, hrel.2.1, hrel.2.2.1, hrel.2.2.2.1, hrel.2.2.2.2.1, ?_, hrel.2.2.2.2.2.2⟩
-  have h4 := hrel.2.2.2.2.2.1
+  refine ⟨hrel.1, hrel.2.1, hrel.2.2.1, hrel.2.2.2.1, hrel.2.2.2.2.1, hrel.2.2.2.2.2.1, hrel.2.2.2.2.2.2.1, ?_, hrel.2.2.2.2.2.2.2.2⟩
+  have h4 := hrel.2.2.2.2.2.2.2.1
   intro a c hc
   by_cases hIdx : (a - addr).toNat < bs.length
   · have hda := dataCell_at_ptsTo_some (dq := DFrac.own q) hlen hIdx
@@ -1272,7 +1443,7 @@ private theorem ptsTo_va_bound_of_rel {s : X86.State} (hva : X86UserVaMapped s.m
     have : (addr + BitVec.ofNat 64 i) - addr = BitVec.ofNat 64 i := by bv_omega
     rw [this, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hi64]
   have hIdx : ((addr + BitVec.ofNat 64 i) - addr).toNat < bs.length := by rw [hdiff]; exact hi
-  have hc := hrel.2.2.2.1 (addr + BitVec.ofNat 64 i) _ (dataCell_at_ptsTo_some hlen hIdx)
+  have hc := hrel.2.2.2.2.2.1 (addr + BitVec.ofNat 64 i) _ (dataCell_at_ptsTo_some hlen hIdx)
   obtain ⟨_, _, _, _, _, hp⟩ := hc
   cases dq with
   | discard =>
@@ -1293,7 +1464,7 @@ private theorem ptsToUninit_va_bound_of_rel {s : X86.State} (hva : X86UserVaMapp
     have : (addr + BitVec.ofNat 64 i) - addr = BitVec.ofNat 64 i := by bv_omega
     rw [this, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hi64]
   have hIdx : ((addr + BitVec.ofNat 64 i) - addr).toNat < n := by rw [hdiff]; exact hi
-  have hc := hrel.2.2.2.1 (addr + BitVec.ofNat 64 i) _ (dataCell_at_uninit_some hlen hIdx)
+  have hc := hrel.2.2.2.2.2.1 (addr + BitVec.ofNat 64 i) _ (dataCell_at_uninit_some hlen hIdx)
   rw [hc.1]; rfl
 theorem own_ptsTo_va_bound {addr : BitVec 64} {dq : DFrac} {bs : List (BitVec 8)}
     (hne : bs ≠ []) :
@@ -1335,7 +1506,7 @@ theorem own_ptsToUninit_disjoint_ptsTo {a1 : BitVec 64} {n : Nat} {a2 : BitVec 6
           (Csum.inr (dq, toAgree (DiscreteVal.mk (bs[(p - a2).toNat]'hd2))) : DataCellUR)) := by
       show (fragPtsToUninit a1 n).linux.dataMem p • (fragPtsTo a2 dq bs).linux.dataMem p = _
       rw [dataCell_at_uninit_some hlen1 hd1, dataCell_at_ptsTo_some hlen2 hd2]; rfl
-    exact hrel.2.2.2.1 p _ heq
+    exact hrel.2.2.2.2.2.1 p _ heq
 theorem own_ptsToUninit_disjoint_uninit {a1 : BitVec 64} {n1 : Nat} {a2 : BitVec 64} {n2 : Nat} :
     iprop(ownFrag (fragPtsToUninit a1 n1) ∗ ownFrag (fragPtsToUninit a2 n2)) ⊢
       ⌜n1 = 0 ∨ n2 = 0 ∨ a1.toNat + n1 ≤ a2.toNat ∨ a2.toNat + n2 ≤ a1.toNat⌝ := by
@@ -1365,13 +1536,13 @@ theorem own_ptsToUninit_disjoint_uninit {a1 : BitVec 64} {n1 : Nat} {a2 : BitVec
           Csum.inl (Excl.excl ⟨DataExclTag.uninit⟩)) := by
       show (fragPtsToUninit a1 n1).linux.dataMem p • (fragPtsToUninit a2 n2).linux.dataMem p = _
       rw [dataCell_at_uninit_some hlen1 hd1, dataCell_at_uninit_some hlen2 hd2]; rfl
-    exact hrel.2.2.2.1 p _ heq
+    exact hrel.2.2.2.2.2.1 p _ heq
 theorem own_codeAt_length_le (addr : BitVec 64) (bs : List (BitVec 8)) :
     ownFrag (fragCodeAt addr bs) ⊢ ⌜bs.length ≤ 2 ^ 64⌝ := by
   refine (own_frag_valid _).trans (BI.pure_mono ?_)
   rintro ⟨s, _, _, hrel⟩
   exact Classical.byContradiction fun hgt => by
-    obtain ⟨b, hag, _⟩ := hrel.2.2.2.2.1 0#64 badAgreeByte (by
+    obtain ⟨b, hag, _⟩ := hrel.2.2.2.2.2.2.1 0#64 badAgreeByte (by
       simp only [fragCodeAt, ofLinux, AtomSep.LinuxMemFrag.fragCodeAt, hgt, ↓reduceIte,
         beq_self_eq_true])
     have hv : ✓ badAgreeByte := by rw [hag]; exact Agree.toAgree_valid
@@ -1394,8 +1565,8 @@ theorem own_ptsTo_agree {addr : BitVec 64} {dq1 dq2 : DFrac} {bs1 bs2 : List (Bi
     rw [this, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hi64]
   have hidx1 : ((addr + BitVec.ofNat 64 i) - addr).toNat < bs1.length := by rw [hdiff]; exact hi1
   have hidx2 : ((addr + BitVec.ofNat 64 i) - addr).toNat < bs2.length := by rw [hdiff]; exact hi2
-  obtain ⟨_, b1, hag1, _, hr1, _⟩ := h1.2.2.2.1 _ _ (dataCell_at_ptsTo_some hle1 hidx1)
-  obtain ⟨_, b2, hag2, _, hr2, _⟩ := h2.2.2.2.1 _ _ (dataCell_at_ptsTo_some hle2 hidx2)
+  obtain ⟨_, b1, hag1, _, hr1, _⟩ := h1.2.2.2.2.2.1 _ _ (dataCell_at_ptsTo_some hle1 hidx1)
+  obtain ⟨_, b2, hag2, _, hr2, _⟩ := h2.2.2.2.2.2.1 _ _ (dataCell_at_ptsTo_some hle2 hidx2)
   have hb1 : bs1[i]'hi1 = b1 := by
     have h' : bs1[(addr + BitVec.ofNat 64 i - addr).toNat]'hidx1 = b1 :=
       congrArg DiscreteVal.val (Agree.toAgree_inj hag1)
@@ -1405,6 +1576,13 @@ theorem own_ptsTo_agree {addr : BitVec 64} {dq1 dq2 : DFrac} {bs1 bs2 : List (Bi
       congrArg DiscreteVal.val (Agree.toAgree_inj hag2)
     simpa only [hdiff] using h'
   rw [hb1, hb2, ← hr1, ← hr2]
+theorem own_mappedPageTok_excl (p : Nat) :
+    iprop(ownFrag (fragMappedPageTok p) ∗ ownFrag (fragMappedPageTok p)) ⊢ ⌜False⌝ := by
+  rw [← ownFrag_op]
+  refine (own_frag_valid _).trans (BI.pure_mono ?_)
+  rintro ⟨s, _, _, hrel⟩
+  exact AtomSep.LinuxMemFrag.fragMappedPageTok_op_self_not_valid p
+    (AtomSep.linuxMemRel_valid hrel.2.2.2.2.2)
 
 /-! ## 7. Initial Memory Pool & Whole-State World Fragments (`fragMemPool`, `initWorldFrag`) -/
 
@@ -1594,9 +1772,10 @@ theorem x86WorldRel_initWorldFrag {s : X86.State}
     (hpos : s.os.fs.stdinPos = 0 := by rfl)
     (hq : s.os.fs.stdinQueue = [] := by rfl)
     (hcwd : s.os.fs.cwd = AsmCore.rootInodeId := by rfl)
-    (humask : s.os.fs.umask = 0o022#16 := by rfl) :
+    (humask : s.os.fs.umask = 0o022#16 := by rfl)
+    (hofd : AtomSep.FsOfdInv s.os.fs := by first | exact AtomSep.fsOfdInv_ofTree _ | exact AtomSep.fsOfdInv_empty) :
     X86WorldRel s (initWorldFrag s) := by
-  refine ⟨hva, hsig, ?_, ?_, ?_, ?_⟩
+  refine ⟨hva, hsig, ?_, ?_, ?_, trivial, trivial, ?_⟩
   · show ExclOptRel (fun rb => X86Regs.ofState s = rb) (some (.excl ⟨X86Regs.ofState s⟩))
     rfl
   · show DfracAgreeOptRel s.fsBase (some (.own 1, toAgree ⟨s.fsBase⟩))
@@ -1604,9 +1783,9 @@ theorem x86WorldRel_initWorldFrag {s : X86.State}
   · show ExclOptRel (fun v => s.gsBase = v) (some (.excl ⟨s.gsBase⟩))
     rfl
   · refine ⟨?_, ?_, (fun _ _ h => by cases h), trivial, Nat.zero_le _,
-      (fun _ _ h => by cases h), Nat.zero_le _, ?_, ?_, ?_, ?_,
+      ⟨fun _ => hofd, fun _ _ h => by cases h⟩, Nat.zero_le _, ?_, ?_, ?_, ?_,
       AtomSep.vaSlotsRelCore_unit x86VaSlotConfig s.mem,
-      trivial, trivial, trivial, trivial, fun _ h => by cases h⟩
+      trivial, trivial, trivial, trivial, (fun _ h => by cases h), fun _ => trivial⟩
     · intro a c hc
       change (fragMemPool s.mem (fun _ => true)).linux.dataMem a = some c at hc
       simp only [fragMemPool, ofLinux, ↓reduceIte] at hc
@@ -1638,8 +1817,12 @@ theorem x86WorldRel_initWorldFrag {s : X86.State}
         exact ⟨s.mem.read8 a, rfl, hrx.1, hrx.2, rfl⟩
       · cases hag
     · exact ⟨(fun _ h => by cases h), hstd, 0, hstdin, hpos, hq, List.drop_zero⟩
-    · exact ⟨by simp [AsmCore.FsState.isStdioClosed, hstd], ⟨AtomSep.stdioOutFd, hfd1, rfl, rfl⟩, rfl⟩
-    · exact ⟨by simp [AsmCore.FsState.isStdioClosed, hstd], ⟨AtomSep.stdioOutFd, hfd2, rfl, rfl⟩, rfl⟩
+    · refine ⟨?_, ⟨AtomSep.stdioOutFd, hfd1, rfl, rfl⟩, rfl⟩
+      simp [AsmCore.FsState.isStdioClosed, AsmCore.ProcFsState.isStdioClosed,
+        show s.os.fs.proc.stdioClosed = 0#3 from hstd]
+    · refine ⟨?_, ⟨AtomSep.stdioOutFd, hfd2, rfl, rfl⟩, rfl⟩
+      simp [AsmCore.FsState.isStdioClosed, AsmCore.ProcFsState.isStdioClosed,
+        show s.os.fs.proc.stdioClosed = 0#3 from hstd]
     · exact ⟨Iris.DFrac.valid_own_one, _, rfl, rfl, hcwd, humask⟩
 /-- Initial machine fragment including VM, FD-credit, VA-slot (`g`), and signal resources. -/
 @[expose] noncomputable def initWorldFragAt (g : VaGranularity) (s : X86.State) : X86MachineFrag :=
@@ -1668,6 +1851,7 @@ private theorem initWorldFrag_op_os (s : X86.State)
       { os := { brk := brk, physBudget := { val := pm }, fdCredit := { val := fd }, vaSlots := va,
                 sigActions := sa, sigAltStack := sas, sigMask := sm, sigPending := sp } } =
       { regs := (initWorldFrag s).regs, fsBase := (initWorldFrag s).fsBase, gsBase := (initWorldFrag s).gsBase,
+        cpu := (initWorldFrag s).cpu, mxcsrCtrl := (initWorldFrag s).mxcsrCtrl,
         linux :=
           { dataMem := (initWorldFrag s).linux.dataMem, codeMem := (initWorldFrag s).linux.codeMem,
             os := { (initWorldFrag s).linux.os with
@@ -1688,6 +1872,7 @@ private theorem initWorldFrag_op_os (s : X86.State)
   · rfl
   · rfl
   · rfl
+  · funext p; exact opt_op_none_x86 _
 /-- `X86WorldRel` holds for `initWorldFragAt g s` under user-VA, signal, and stdin invariants. -/
 theorem x86WorldRel_initWorldFragAt {g : VaGranularity} {s : X86.State}
     (hva : X86UserVaMapped s.mem) (hsig : X86SigStateInv s)
@@ -1698,7 +1883,8 @@ theorem x86WorldRel_initWorldFragAt {g : VaGranularity} {s : X86.State}
     (hpos : s.os.fs.stdinPos = 0 := by rfl)
     (hq : s.os.fs.stdinQueue = [] := by rfl)
     (hcwd : s.os.fs.cwd = AsmCore.rootInodeId := by rfl)
-    (humask : s.os.fs.umask = 0o022#16 := by rfl) :
+    (humask : s.os.fs.umask = 0o022#16 := by rfl)
+    (hofd : AtomSep.FsOfdInv s.os.fs := by first | exact AtomSep.fsOfdInv_ofTree _ | exact AtomSep.fsOfdInv_empty) :
     X86WorldRel s (initWorldFragAt g s) := by
   unfold initWorldFragAt
   have hrel_va := AtomSep.vaSlotsRelCore_freeVaSlots_at x86VaSlotConfig g s.mem
@@ -1728,10 +1914,10 @@ theorem x86WorldRel_initWorldFragAt {g : VaGranularity} {s : X86.State}
         (AtomSep.VaAccount.ofPool g { val := nVa } • (({} : AtomSep.VaAccount) • (({} : AtomSep.VaAccount) •
         (({} : AtomSep.VaAccount) • ({} : AtomSep.VaAccount))))))) = _
       simp only [← AtomSep.VaAccount.unit_eq, UORA.unit_left_id]; exact ORA.comm.trans UORA.unit_left_id
-  obtain ⟨_, _, hreg, hfs, hgs, hd, hc, hanon, _, _, hfds, _, hsi, hso, hse, hfe, _, _, _, _, _, hoom⟩ :=
-    x86WorldRel_initWorldFrag hva hsig hstdin hfd1 hfd2 hstd hpos hq hcwd humask
+  obtain ⟨_, _, hreg, hfs, hgs, hcpu, hmx, hd, hc, hanon, _, _, hfds, _, hsi, hso, hse, hfe, _, _, _, _, _, hoom⟩ :=
+    x86WorldRel_initWorldFrag hva hsig hstdin hfd1 hfd2 hstd hpos hq hcwd humask hofd
   rw [hvm, initWorldFrag_op_os]
-  exact ⟨hva, hsig, hreg, hfs, hgs, hd, hc, hanon, ⟨rfl, rfl⟩, Nat.le_refl _, hfds,
+  exact ⟨hva, hsig, hreg, hfs, hgs, hcpu, hmx, hd, hc, hanon, ⟨rfl, rfl⟩, Nat.le_refl _, ⟨fun _ => hofd, hfds.2⟩,
     (by rw [hnFd] : nFd ≤ AtomSep.freeDynamicFds s.os.fs), hsi, hso, hse, hfe, hrel_va, rfl, rfl, rfl, rfl, hoom⟩
 /-- Initial machine fragment including `brk`, `brkUnmapped [lo, hi)`, and physical-memory budget ownership. -/
 @[expose] def initWorldFragBrk (lo hi : Nat) (s : X86.State) : X86MachineFrag :=
@@ -1750,7 +1936,8 @@ theorem x86WorldRel_initWorldFragBrk {lo hi : Nat} {s : X86.State}
     (hpos : s.os.fs.stdinPos = 0 := by rfl)
     (hq : s.os.fs.stdinQueue = [] := by rfl)
     (hcwd : s.os.fs.cwd = AsmCore.rootInodeId := by rfl)
-    (humask : s.os.fs.umask = 0o022#16 := by rfl) :
+    (humask : s.os.fs.umask = 0o022#16 := by rfl)
+    (hofd : AtomSep.FsOfdInv s.os.fs := by first | exact AtomSep.fsOfdInv_ofTree _ | exact AtomSep.fsOfdInv_empty) :
     X86WorldRel s (initWorldFragBrk lo hi s) := by
   unfold initWorldFragBrk
   have hrel_va := AtomSep.vaSlotsRelCore_brkWindow x86VaSlotConfig hlo hhi fun a h1 h2 => by
@@ -1766,10 +1953,10 @@ theorem x86WorldRel_initWorldFragBrk {lo hi : Nat} {s : X86.State}
     apply AtomSep.LinuxMemFrag.ext <;> try rfl
     apply AtomSep.LinuxUR.ext <;> try rfl
     apply AtomSep.NatAdd.ext; change 0 + (0 + s.os.physMemAvail) = s.os.physMemAvail; omega
-  obtain ⟨_, _, hreg, hfs, hgs, hd, hc, hanon, _, _, hfds, _, hsi, hso, hse, hfe, _, _, _, _, _, hoom⟩ :=
-    x86WorldRel_initWorldFrag hva hsig hstdin hfd1 hfd2 hstd hpos hq hcwd humask
+  obtain ⟨_, _, hreg, hfs, hgs, hcpu, hmx, hd, hc, hanon, _, _, hfds, _, hsi, hso, hse, hfe, _, _, _, _, _, hoom⟩ :=
+    x86WorldRel_initWorldFrag hva hsig hstdin hfd1 hfd2 hstd hpos hq hcwd humask hofd
   rw [hvm, initWorldFrag_op_os]
-  exact ⟨hva, hsig, hreg, hfs, hgs, hd, hc, hanon, ⟨rfl, rfl⟩, Nat.le_refl _, hfds,
+  exact ⟨hva, hsig, hreg, hfs, hgs, hcpu, hmx, hd, hc, hanon, ⟨rfl, rfl⟩, Nat.le_refl _, ⟨fun _ => hofd, hfds.2⟩,
     Nat.zero_le _, hsi, hso, hse, hfe, hrel_va, trivial, trivial, trivial, trivial, hoom⟩
 
 end X86.World

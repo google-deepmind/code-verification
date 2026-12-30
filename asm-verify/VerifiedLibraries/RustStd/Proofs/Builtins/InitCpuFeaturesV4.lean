@@ -9,11 +9,10 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Upper
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.RustStd.Proofs.CcTable
 public import VerifiedLibraries.RustStd.Generated.Builtins.InitCpuFeaturesV4
-import ProofLib.Core.V4.L2.Raise
 
 /-!
 # ProofLib V4 Lowering Certificate for `__init_cpu_features`

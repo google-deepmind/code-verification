@@ -10,7 +10,8 @@
 
 use crate::decode::{
     AluOp, MemAddr, OpSize, Reg64, Reg8, Scale, SegReg, SseBitwiseOp, SseElemSize, SsePackedIntOp,
-    SseShiftOp, SseShuffleOp, XmmReg,
+    SseShiftOp, SseShuffleOp, VexBlendImmOp, VexBroadcastOp, VexMoveKind, VexPermOp, VexWidth,
+    XmmReg,
 };
 
 /// Mirror of `ProofLib.X86.Lowering.Disp32ExtOp`.
@@ -28,7 +29,17 @@ pub(crate) enum Disp32ExtOp {
     SseMovdqaStore,
     SseMovapsStore,
     SseMovupsStore,
+    SseMovqLoad,
     SseBitwiseMem(SseBitwiseOp),
+    SsePackedIntMem(SsePackedIntOp),
+    VexMoveLoad(VexWidth, VexMoveKind),
+    VexMoveStore(VexWidth, VexMoveKind),
+    VexBitwiseMem(VexWidth, SseBitwiseOp),
+    VexPackedIntMem(VexWidth, SsePackedIntOp),
+    VexBlendImmMem(VexWidth, VexBlendImmOp, u8),
+    VexBroadcastMem(VexWidth, VexBroadcastOp),
+    VexPermMem(VexPermOp, u8),
+    VexTestMem(VexWidth),
     AluRegMem(AluOp, OpSize),
     AluMemReg(AluOp, OpSize, bool),
     CmpxchgMem(OpSize, bool),
@@ -42,6 +53,7 @@ pub(crate) struct Disp32ExtInfo {
     pub op: Disp32ExtOp,
     pub reg_gpr: Reg64,
     pub reg_xmm: XmmReg,
+    pub src1_xmm: XmmReg,
     pub base: Option<Reg64>,
     pub index: Option<(Reg64, Scale)>,
     pub rip_rel: bool,
@@ -248,11 +260,168 @@ pub(crate) fn parse_disp32_ext(pfx: &[u8], suf: &[u8], is_rip_rel: bool) -> Opti
         return None;
     }
     let (&op, tail) = rem.split_first()?;
+    if op == 0xC4 || op == 0xC5 {
+        if p.has_lock || p.has_66 || p.rep != RepPfx::None || p.has_rex() {
+            return None;
+        }
+        let (vex_r, vex_x, vex_b, mmmmm, vex_w, vvvv, vex_l, pp, after_vex) = if op == 0xC4 {
+            let (&b1, t1) = tail.split_first()?;
+            let (&b2, t2) = t1.split_first()?;
+            (
+                (b1 & 0x80) == 0,
+                (b1 & 0x40) == 0,
+                (b1 & 0x20) == 0,
+                b1 & 0x1F,
+                (b2 & 0x80) != 0,
+                (!(b2 >> 3)) & 0x0F,
+                (b2 & 0x04) != 0,
+                b2 & 0x03,
+                t2,
+            )
+        } else {
+            let (&b1, t1) = tail.split_first()?;
+            (
+                (b1 & 0x80) == 0,
+                false,
+                false,
+                1u8,
+                false,
+                (!(b1 >> 3)) & 0x0F,
+                (b1 & 0x04) != 0,
+                b1 & 0x03,
+                t1,
+            )
+        };
+        let (&vop, mod_tail) = after_vex.split_first()?;
+        let (reg_bits, base, index) =
+            parse_disp32_modrm_sib_rel(vex_x, vex_b, is_rip_rel, mod_tail)?;
+        let w = if vex_l {
+            VexWidth::W256
+        } else {
+            VexWidth::W128
+        };
+        let dst_xmm = XmmReg::from_rex_bits(vex_r, reg_bits);
+        let src1_xmm = XmmReg(vvvv);
+        let no_vvvv = vvvv == 0;
+        let ext_op = match (mmmmm, pp, vop) {
+            (1, 1, 0x6F) if no_vvvv && suf.is_empty() => {
+                Disp32ExtOp::VexMoveLoad(w, VexMoveKind::Vmovdqa)
+            }
+            (1, 2, 0x6F) if no_vvvv && suf.is_empty() => {
+                Disp32ExtOp::VexMoveLoad(w, VexMoveKind::Vmovdqu)
+            }
+            (1, 1, 0x7F) if no_vvvv && suf.is_empty() => {
+                Disp32ExtOp::VexMoveStore(w, VexMoveKind::Vmovdqa)
+            }
+            (1, 2, 0x7F) if no_vvvv && suf.is_empty() => {
+                Disp32ExtOp::VexMoveStore(w, VexMoveKind::Vmovdqu)
+            }
+            (1, 1, 0xDB) if suf.is_empty() => Disp32ExtOp::VexBitwiseMem(w, SseBitwiseOp::Pand),
+            (1, 1, 0xDF) if suf.is_empty() => Disp32ExtOp::VexBitwiseMem(w, SseBitwiseOp::Pandn),
+            (1, 1, 0xEB) if suf.is_empty() => Disp32ExtOp::VexBitwiseMem(w, SseBitwiseOp::Por),
+            (1, 1, 0xEF) if suf.is_empty() => Disp32ExtOp::VexBitwiseMem(w, SseBitwiseOp::Pxor),
+            (1, 1, _) if suf.is_empty() => {
+                let pop = match vop {
+                    0x60 => SsePackedIntOp::Punpckl(SseElemSize::B8),
+                    0x61 => SsePackedIntOp::Punpckl(SseElemSize::W16),
+                    0x62 => SsePackedIntOp::Punpckl(SseElemSize::D32),
+                    0x64 => SsePackedIntOp::Pcmpgt(SseElemSize::B8),
+                    0x65 => SsePackedIntOp::Pcmpgt(SseElemSize::W16),
+                    0x66 => SsePackedIntOp::Pcmpgt(SseElemSize::D32),
+                    0x68 => SsePackedIntOp::Punpckh(SseElemSize::B8),
+                    0x69 => SsePackedIntOp::Punpckh(SseElemSize::W16),
+                    0x6A => SsePackedIntOp::Punpckh(SseElemSize::D32),
+                    0x6C => SsePackedIntOp::Punpckl(SseElemSize::Q64),
+                    0x6D => SsePackedIntOp::Punpckh(SseElemSize::Q64),
+                    0x74 => SsePackedIntOp::Pcmpeq(SseElemSize::B8),
+                    0x75 => SsePackedIntOp::Pcmpeq(SseElemSize::W16),
+                    0x76 => SsePackedIntOp::Pcmpeq(SseElemSize::D32),
+                    0xD4 => SsePackedIntOp::Padd(SseElemSize::Q64),
+                    0xD5 => SsePackedIntOp::Pmullw,
+                    0xD8 => SsePackedIntOp::Psubusb,
+                    0xDA => SsePackedIntOp::Pminub,
+                    0xDE => SsePackedIntOp::Pmaxub,
+                    0xE0 => SsePackedIntOp::Pavgb,
+                    0xE4 => SsePackedIntOp::Pmulhuw,
+                    0xF5 => SsePackedIntOp::Pmaddwd,
+                    0xF8 => SsePackedIntOp::Psub(SseElemSize::B8),
+                    0xF9 => SsePackedIntOp::Psub(SseElemSize::W16),
+                    0xFA => SsePackedIntOp::Psub(SseElemSize::D32),
+                    0xFB => SsePackedIntOp::Psub(SseElemSize::Q64),
+                    0xFC => SsePackedIntOp::Padd(SseElemSize::B8),
+                    0xFD => SsePackedIntOp::Padd(SseElemSize::W16),
+                    0xFE => SsePackedIntOp::Padd(SseElemSize::D32),
+                    _ => return None,
+                };
+                Disp32ExtOp::VexPackedIntMem(w, pop)
+            }
+            (2, 1, 0x00) if suf.is_empty() => {
+                Disp32ExtOp::VexPackedIntMem(w, SsePackedIntOp::Pshufb)
+            }
+            (2, 1, 0x04) if suf.is_empty() => {
+                Disp32ExtOp::VexPackedIntMem(w, SsePackedIntOp::Pmaddubsw)
+            }
+            (2, 1, 0x17) if no_vvvv && suf.is_empty() => Disp32ExtOp::VexTestMem(w),
+            (2, 1, 0x36) if vex_l && !vex_w && suf.is_empty() => {
+                Disp32ExtOp::VexPermMem(VexPermOp::Vpermd, 0)
+            }
+            (2, 1, 0x58) if no_vvvv && !vex_w && suf.is_empty() => {
+                Disp32ExtOp::VexBroadcastMem(w, VexBroadcastOp::Vpbroadcastd)
+            }
+            (2, 1, 0x78) if no_vvvv && !vex_w && suf.is_empty() => {
+                Disp32ExtOp::VexBroadcastMem(w, VexBroadcastOp::Vpbroadcastb)
+            }
+            (2, 1, 0x79) if no_vvvv && !vex_w && suf.is_empty() => {
+                Disp32ExtOp::VexBroadcastMem(w, VexBroadcastOp::Vpbroadcastw)
+            }
+            (3, 1, 0x00) if vex_l && vex_w && no_vvvv && suf.len() == 1 => {
+                Disp32ExtOp::VexPermMem(VexPermOp::Vpermq, suf[0])
+            }
+            (3, 1, 0x02) if !vex_w && suf.len() == 1 => {
+                Disp32ExtOp::VexBlendImmMem(w, VexBlendImmOp::Vpblendd, suf[0])
+            }
+            (3, 1, 0x0E) if suf.len() == 1 => {
+                Disp32ExtOp::VexBlendImmMem(w, VexBlendImmOp::Vpblendw, suf[0])
+            }
+            _ => return None,
+        };
+        return Some(Disp32ExtInfo {
+            op: ext_op,
+            reg_gpr: Reg64::Rax,
+            reg_xmm: dst_xmm,
+            src1_xmm,
+            base,
+            index,
+            rip_rel: is_rip_rel,
+        });
+    }
     if op == 0x0F {
         if !suf.is_empty() {
             return None;
         }
         let (&op2, mod_tail) = tail.split_first()?;
+        if op2 == 0x38 {
+            if p.has_lock || p.sse_pfx() != SsePfx::P66 {
+                return None;
+            }
+            let (&op3, m_tail) = mod_tail.split_first()?;
+            let (reg_bits, base, index) =
+                parse_disp32_modrm_sib_rel(p.rex_x(), p.rex_b(), is_rip_rel, m_tail)?;
+            let pop = match op3 {
+                0x00 => SsePackedIntOp::Pshufb,
+                0x04 => SsePackedIntOp::Pmaddubsw,
+                _ => return None,
+            };
+            return Some(Disp32ExtInfo {
+                op: Disp32ExtOp::SsePackedIntMem(pop),
+                reg_gpr: Reg64::Rax,
+                reg_xmm: XmmReg::from_rex_bits(p.rex_r(), reg_bits),
+                src1_xmm: XmmReg(0),
+                base,
+                index,
+                rip_rel: is_rip_rel,
+            });
+        }
         let (reg_bits, base, index) =
             parse_disp32_modrm_sib_rel(p.rex_x(), p.rex_b(), is_rip_rel, mod_tail)?;
         if op2 == 0xB0 || op2 == 0xB1 {
@@ -267,6 +436,7 @@ pub(crate) fn parse_disp32_ext(pfx: &[u8], suf: &[u8], is_rip_rel: bool) -> Opti
                 op: Disp32ExtOp::CmpxchgMem(op_sz, p.has_lock),
                 reg_gpr: if is_byte { r8.parent() } else { r64 },
                 reg_xmm: XmmReg(0),
+                src1_xmm: XmmReg(0),
                 base,
                 index,
                 rip_rel: is_rip_rel,
@@ -281,18 +451,49 @@ pub(crate) fn parse_disp32_ext(pfx: &[u8], suf: &[u8], is_rip_rel: bool) -> Opti
             (0x7F, SsePfx::PF3) => Disp32ExtOp::SseMovdquStore,
             (0x6F, SsePfx::P66) => Disp32ExtOp::SseMovdqaLoad,
             (0x7F, SsePfx::P66) => Disp32ExtOp::SseMovdqaStore,
+            (0x7E, SsePfx::PF3) => Disp32ExtOp::SseMovqLoad,
             (0x29, SsePfx::None | SsePfx::P66) => Disp32ExtOp::SseMovapsStore,
             (0x11, SsePfx::None | SsePfx::P66) => Disp32ExtOp::SseMovupsStore,
             (0xDB, SsePfx::P66) => Disp32ExtOp::SseBitwiseMem(SseBitwiseOp::Pand),
             (0xDF, SsePfx::P66) => Disp32ExtOp::SseBitwiseMem(SseBitwiseOp::Pandn),
             (0xEB, SsePfx::P66) => Disp32ExtOp::SseBitwiseMem(SseBitwiseOp::Por),
             (0xEF, SsePfx::P66) => Disp32ExtOp::SseBitwiseMem(SseBitwiseOp::Pxor),
+            (0x60, SsePfx::P66) => Disp32ExtOp::SsePackedIntMem(SsePackedIntOp::Punpckl(SseElemSize::B8)),
+            (0x61, SsePfx::P66) => Disp32ExtOp::SsePackedIntMem(SsePackedIntOp::Punpckl(SseElemSize::W16)),
+            (0x62, SsePfx::P66) => Disp32ExtOp::SsePackedIntMem(SsePackedIntOp::Punpckl(SseElemSize::D32)),
+            (0x64, SsePfx::P66) => Disp32ExtOp::SsePackedIntMem(SsePackedIntOp::Pcmpgt(SseElemSize::B8)),
+            (0x65, SsePfx::P66) => Disp32ExtOp::SsePackedIntMem(SsePackedIntOp::Pcmpgt(SseElemSize::W16)),
+            (0x66, SsePfx::P66) => Disp32ExtOp::SsePackedIntMem(SsePackedIntOp::Pcmpgt(SseElemSize::D32)),
+            (0x68, SsePfx::P66) => Disp32ExtOp::SsePackedIntMem(SsePackedIntOp::Punpckh(SseElemSize::B8)),
+            (0x69, SsePfx::P66) => Disp32ExtOp::SsePackedIntMem(SsePackedIntOp::Punpckh(SseElemSize::W16)),
+            (0x6A, SsePfx::P66) => Disp32ExtOp::SsePackedIntMem(SsePackedIntOp::Punpckh(SseElemSize::D32)),
+            (0x6C, SsePfx::P66) => Disp32ExtOp::SsePackedIntMem(SsePackedIntOp::Punpckl(SseElemSize::Q64)),
+            (0x6D, SsePfx::P66) => Disp32ExtOp::SsePackedIntMem(SsePackedIntOp::Punpckh(SseElemSize::Q64)),
+            (0x74, SsePfx::P66) => Disp32ExtOp::SsePackedIntMem(SsePackedIntOp::Pcmpeq(SseElemSize::B8)),
+            (0x75, SsePfx::P66) => Disp32ExtOp::SsePackedIntMem(SsePackedIntOp::Pcmpeq(SseElemSize::W16)),
+            (0x76, SsePfx::P66) => Disp32ExtOp::SsePackedIntMem(SsePackedIntOp::Pcmpeq(SseElemSize::D32)),
+            (0xD4, SsePfx::P66) => Disp32ExtOp::SsePackedIntMem(SsePackedIntOp::Padd(SseElemSize::Q64)),
+            (0xD5, SsePfx::P66) => Disp32ExtOp::SsePackedIntMem(SsePackedIntOp::Pmullw),
+            (0xD8, SsePfx::P66) => Disp32ExtOp::SsePackedIntMem(SsePackedIntOp::Psubusb),
+            (0xDA, SsePfx::P66) => Disp32ExtOp::SsePackedIntMem(SsePackedIntOp::Pminub),
+            (0xDE, SsePfx::P66) => Disp32ExtOp::SsePackedIntMem(SsePackedIntOp::Pmaxub),
+            (0xE0, SsePfx::P66) => Disp32ExtOp::SsePackedIntMem(SsePackedIntOp::Pavgb),
+            (0xE4, SsePfx::P66) => Disp32ExtOp::SsePackedIntMem(SsePackedIntOp::Pmulhuw),
+            (0xF5, SsePfx::P66) => Disp32ExtOp::SsePackedIntMem(SsePackedIntOp::Pmaddwd),
+            (0xF8, SsePfx::P66) => Disp32ExtOp::SsePackedIntMem(SsePackedIntOp::Psub(SseElemSize::B8)),
+            (0xF9, SsePfx::P66) => Disp32ExtOp::SsePackedIntMem(SsePackedIntOp::Psub(SseElemSize::W16)),
+            (0xFA, SsePfx::P66) => Disp32ExtOp::SsePackedIntMem(SsePackedIntOp::Psub(SseElemSize::D32)),
+            (0xFB, SsePfx::P66) => Disp32ExtOp::SsePackedIntMem(SsePackedIntOp::Psub(SseElemSize::Q64)),
+            (0xFC, SsePfx::P66) => Disp32ExtOp::SsePackedIntMem(SsePackedIntOp::Padd(SseElemSize::B8)),
+            (0xFD, SsePfx::P66) => Disp32ExtOp::SsePackedIntMem(SsePackedIntOp::Padd(SseElemSize::W16)),
+            (0xFE, SsePfx::P66) => Disp32ExtOp::SsePackedIntMem(SsePackedIntOp::Padd(SseElemSize::D32)),
             _ => return None,
         };
         return Some(Disp32ExtInfo {
             op: ext_op,
             reg_gpr: Reg64::Rax,
             reg_xmm: x,
+            src1_xmm: XmmReg(0),
             base,
             index,
             rip_rel: is_rip_rel,
@@ -311,6 +512,7 @@ pub(crate) fn parse_disp32_ext(pfx: &[u8], suf: &[u8], is_rip_rel: bool) -> Opti
         op: ext_op,
         reg_gpr,
         reg_xmm: XmmReg(0),
+        src1_xmm: XmmReg(0),
         base,
         index,
         rip_rel: is_rip_rel,
@@ -598,7 +800,30 @@ pub(crate) fn sse_packed_raw_name(op: SsePackedIntOp) -> Option<&'static str> {
         SsePackedIntOp::Punpckh(SseElemSize::D32) => Some("rawSsePunpckhdq"),
         SsePackedIntOp::Punpckl(SseElemSize::Q64) => Some("rawSsePunpcklqdq"),
         SsePackedIntOp::Punpckh(SseElemSize::Q64) => Some("rawSsePunpckhqdq"),
+        SsePackedIntOp::Pshufb => Some("rawSsePshufb"),
+        SsePackedIntOp::Pmulhuw => Some("rawSsePmulhuw"),
+        SsePackedIntOp::Pmullw => Some("rawSsePmullw"),
+        SsePackedIntOp::Psubusb => Some("rawSsePsubusb"),
+        SsePackedIntOp::Pmaddubsw => Some("rawSsePmaddubsw"),
+        SsePackedIntOp::Pmaddwd => Some("rawSsePmaddwd"),
         _ => None,
+    }
+}
+
+/// Lean `RawId` constant name for `VexBlendImmOp`.
+pub(crate) fn vex_blend_raw_name(op: VexBlendImmOp) -> &'static str {
+    match op {
+        VexBlendImmOp::Vpblendw => "rawSsePblendw",
+        VexBlendImmOp::Vpblendd => "rawSsePblendd",
+    }
+}
+
+/// Lean `RawId` constant name for `VexBroadcastOp`.
+pub(crate) fn vex_broadcast_raw_name(op: VexBroadcastOp) -> &'static str {
+    match op {
+        VexBroadcastOp::Vpbroadcastb => "rawBroadcastB",
+        VexBroadcastOp::Vpbroadcastw => "rawBroadcastW",
+        VexBroadcastOp::Vpbroadcastd => "rawBroadcastD",
     }
 }
 
@@ -632,6 +857,8 @@ pub(crate) fn sse_shift_raw_name(op: SseShiftOp) -> Option<&'static str> {
 pub(crate) fn raw_ret_tys_lean(raw_name: &str) -> &'static str {
     match raw_name {
         "rawTruncV128To64" | "rawSsePmovmskb" => "[.int .w64]",
+        "rawAvxVpermd" | "rawAvxVpermq" => "[.v128, .v128]",
+        "rawAvxVptest256" => "[.bool, .bool]",
         _ => "[.v128]",
     }
 }

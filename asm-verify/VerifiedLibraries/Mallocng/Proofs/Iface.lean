@@ -13,7 +13,6 @@ public import ProofLib.Arm64
 public import VerifiedLibraries.MuslRust.Proofs.Contracts
 public import VerifiedLibraries.Mallocng.Proofs.Pure.Constants
 public import VerifiedLibraries.Mallocng.Proofs.Pure.Model
-import ProofLib.Arm64.IPM.Arm64
 
 /-!
 # Existential Non-OOM `mallocng` Allocator Interface (`VerifiedLibraries.Mallocng.Proofs.Iface`)
@@ -456,9 +455,17 @@ theorem reclaim_vec_prefix {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
       m.Block ptr req) ⊢
       |==> (ptsToUninit ptr req ∗ m.Block ptr req) := by
   rw [← sepConj_assoc]
-  exact Entails.trans
-    (sepConj_mono_left _ (AtomSep.IPM.ptsTo_reclaim_vec_prefix (L := AtomSep.IPM.instIpmLogicAtomSep) hle hbound))
-    (bupd_frame_r _ _)
+  have hreclaim :
+      (ptsTo ptr .full bs ∗ ptsToUninit (ptr + BitVec.ofNat 64 bs.length) (req - bs.length)) ⊢
+        |==> ptsToUninit ptr req := by
+    refine Entails.trans (sepConj_mono_left _ (ptsTo_uninit_of_full ptr bs))
+      (Entails.trans (bupd_frame_r _ _) (bupd_mono ?_))
+    have hadd : bs.length + (req - bs.length) ≤ 2 ^ 64 := by omega
+    have heq : bs.length + (req - bs.length) = req := by omega
+    have h := (ptsToUninit_add (addr := ptr) (m := bs.length) (n := req - bs.length) hadd).symm
+    rw [heq] at h
+    exact Entails.of_eq h
+  exact Entails.trans (sepConj_mono_left _ hreclaim) (bupd_frame_r _ _)
 
 theorem split_errno {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {maxSingleReq : Nat}
     (m : MallocngIface onExit pl maxSingleReq) (physAvail slotsAvail : Nat) :

@@ -210,7 +210,13 @@ impl X86FullState {
     /// Compare two full architectural states (expected `self` vs `actual`), returning human-readable
     /// field diffs across GPRs, RIP, RFLAGS (status + DF), FS_BASE, MXCSR, ZMM0..31, K0..7, and
     /// watched memory.
-    pub fn diff_full(&self, actual: &X86FullState, undef_flags: u64, undef_gpr: u16) -> Vec<String> {
+    pub fn diff_full(
+        &self,
+        actual: &X86FullState,
+        undef_flags: u64,
+        undef_gpr: u16,
+        undef_gpr_hi32: u16,
+    ) -> Vec<String> {
         let mut diffs = Vec::new();
         if self.base.rip != actual.base.rip {
             diffs.push(format!(
@@ -239,7 +245,17 @@ impl X86FullState {
             ));
         }
         for i in 0..16 {
-            if (undef_gpr & (1u16 << i)) == 0 && self.base.gpr[i] != actual.base.gpr[i] {
+            if (undef_gpr & (1u16 << i)) != 0 {
+                continue;
+            }
+            if (undef_gpr_hi32 & (1u16 << i)) != 0 {
+                if (self.base.gpr[i] as u32) != (actual.base.gpr[i] as u32) {
+                    diffs.push(format!(
+                        "{}[31:0]: expected=0x{:08x} actual=0x{:08x}",
+                        X86_GPR_NAMES[i], self.base.gpr[i] as u32, actual.base.gpr[i] as u32
+                    ));
+                }
+            } else if self.base.gpr[i] != actual.base.gpr[i] {
                 diffs.push(format!(
                     "{}: expected=0x{:016x} actual=0x{:016x}",
                     X86_GPR_NAMES[i], self.base.gpr[i], actual.base.gpr[i]
@@ -302,6 +318,7 @@ pub struct X86FullStepOutput {
     pub state: X86FullState,
     pub undef_flags_mask: u64,
     pub undef_gpr_mask: u16,
+    pub undef_gpr_hi32_mask: u16,
 }
 
 /// Full execution outcome returned by `LeanX86Oracle::run_full` / `run_full_batch`.
@@ -673,10 +690,15 @@ pub fn decode_x86_full_outcome(v: &Value) -> X86FullOutcome {
                 .get("undef_gpr_mask")
                 .and_then(|x| parse_u64(x, "undef_gpr_mask").ok())
                 .unwrap_or(0) as u16;
+            let undef_gpr_hi32_mask = v
+                .get("undef_gpr_hi32_mask")
+                .and_then(|x| parse_u64(x, "undef_gpr_hi32_mask").ok())
+                .unwrap_or(0) as u16;
             X86FullOutcome::Ok(X86FullStepOutput {
                 state,
                 undef_flags_mask,
                 undef_gpr_mask,
+                undef_gpr_hi32_mask,
             })
         }
         "unmodeled" => {
@@ -746,10 +768,15 @@ pub fn decode_x86_outcome(v: &Value) -> X86Outcome {
                 .get("undef_gpr_mask")
                 .and_then(|x| parse_u64(x, "undef_gpr_mask").ok())
                 .unwrap_or(0) as u16;
+            let undef_gpr_hi32_mask = v
+                .get("undef_gpr_hi32_mask")
+                .and_then(|x| parse_u64(x, "undef_gpr_hi32_mask").ok())
+                .unwrap_or(0) as u16;
             X86Outcome::Ok(X86StepOutput {
                 state,
                 undef_flags_mask,
                 undef_gpr_mask,
+                undef_gpr_hi32_mask,
             })
         }
         "unmodeled" => {
@@ -1161,5 +1188,59 @@ mod tests {
         assert_eq!(parsed_full.get_zmm_u64(27), z27);
         assert_eq!(parsed_full.get_k(1), 0xa55a);
         assert_eq!(parsed_full.get_k(7), 0xffff_0000_1234_5678);
+    }
+
+    #[test]
+    fn test_decode_undef_gpr_hi32_mask_and_diff_full() {
+        let zeros_gpr = [0u64; 16];
+        let zeros_xmm = [[0u64; 2]; 16];
+        let state_json = json!({
+            "gpr": zeros_gpr,
+            "rip": 0x40_0000u64,
+            "rflags": 0x202u64,
+            "fs_base": 0u64,
+            "xmm": zeros_xmm,
+            "mxcsr": 0x1f80u32,
+            "mem": {}
+        });
+        // Absent undef_gpr_hi32_mask defaults to 0.
+        let resp_absent = json!({
+            "status": "ok",
+            "state": state_json,
+            "undef_flags_mask": 0x8d5u64,
+            "undef_gpr_mask": 0u16
+        });
+        match decode_x86_outcome(&resp_absent) {
+            X86Outcome::Ok(o) => assert_eq!(o.undef_gpr_hi32_mask, 0),
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        // Present undef_gpr_hi32_mask parses accurately.
+        let resp_present = json!({
+            "status": "ok",
+            "state": state_json,
+            "undef_flags_mask": 0u64,
+            "undef_gpr_mask": 0u16,
+            "undef_gpr_hi32_mask": 8u16
+        });
+        match decode_x86_outcome(&resp_present) {
+            X86Outcome::Ok(o) => assert_eq!(o.undef_gpr_hi32_mask, 8),
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+        match decode_x86_full_outcome(&resp_present) {
+            X86FullOutcome::Ok(o) => assert_eq!(o.undef_gpr_hi32_mask, 8),
+            other => panic!("unexpected full outcome: {other:?}"),
+        }
+
+        // diff_full ignores upper 32 bits when undef_gpr_hi32 bit is set, still catches low-32 diff.
+        let mut s1 = X86FullState::from_base(X86State::new(0x40_0000, 0x50_0800));
+        s1.base.gpr[3] = 0xdead_beef_cafe_babe;
+        let mut s2 = s1.clone();
+        s2.base.gpr[3] = 0x0000_0000_cafe_babe;
+        assert!(s1.diff_full(&s2, 0, 0, 1u16 << 3).is_empty());
+        assert_eq!(s1.diff_full(&s2, 0, 0, 0).len(), 1);
+        s2.base.gpr[3] = 0x0000_0000_cafe_babf;
+        let diffs = s1.diff_full(&s2, 0, 0, 1u16 << 3);
+        assert_eq!(diffs.len(), 1);
+        assert!(diffs[0].starts_with("RBX[31:0]:"));
     }
 }

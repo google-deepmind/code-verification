@@ -1,0 +1,63 @@
+# Forbidden defining-module patterns for `Symbolic/scripts/check_symbolic_spec_isolation.py`.
+#
+# Format:
+#   - One exact module (`Foo.Bar.Baz`) or module-prefix wildcard (`Foo.Bar.*`, matching both
+#     `Foo.Bar` and `Foo.Bar.<submodule>`) per line.
+#   - `#` starts a comment. Empty lines are ignored; malformed or stale patterns fail closed.
+#
+# Classification uses `env.getModuleIdxFor? c -> env.header.moduleNames[idx]`,
+# never the constant's name prefix. A constant defined in a forbidden module FAILs the check unless
+# it has an exact entry in `symbolic_spec_allowed_asmcore_consts.txt` (or `--allow-file`); the
+# walk descends into allowed constants too.
+#
+# What this check does not see: numerals that the `asm%` / `asm64%` / `asm8%` elaborators inline
+# from `AsmConstants` at elaboration time leave no constant behind. Layout literals in statements
+# are covered by the SPEC-KEY guards, not by this check.
+
+# 1. The machine itself: the engine, its proof library and generated code.
+Arm64.*
+AsmCore.*
+ProofLib.*
+GeneratedLean.*
+# Engine `mallocng` build-generated object module (gitignored in `asm-verify`).
+VerifiedLibraries.Mallocng.Generated.*
+
+# 2. Specification modules whose constants describe machine state, the loader, ELF images, hooks,
+# heap layout or extern contracts on the machine. Each has at least one constant whose cone
+# reaches section 1, and the trusted symbolic CLI statement uses none of their constants.
+# (Four other modules also contain such constants but are used by the statement for their pure
+# definitions, so they are NOT forbidden by module; the transitive walk catches their machine-level
+# constants through section 1: SignalSession.Run, Concrete.MachineEvents,
+# Refinement.Statement, and Security.AsmSecure. Likewise `Security.Binary` and
+# `Refinement.RefinementPreservation` are not forbidden by module because their machine-level
+# definitions reach section 2 through `Refinement.ElfBinding` (`elfRel`, `HooksMatchInterpretation`).)
+LibsignalBinary.Specifications.LibsignalAesCbc
+LibsignalBinary.Specifications.LibsignalTripleRatchet
+LibsignalBinary.Specifications.LibsignalTripleRatchetRepr
+LibsignalBinary.Specifications.SignalSession.CliBinaryPq
+LibsignalBinary.Specifications.SignalSession.CliProcess
+LibsignalBinary.Specifications.SignalSession.CliRun
+LibsignalBinary.Specifications.SignalSession.Process
+Symbolic.Specifications.Refinement.ElfBinding
+
+# 3. Machine-level data whose cone is core-only (plain bytes and numbers), so the walk through
+# section 1 cannot catch it; forbidden by defining module.
+# The session binary's ELF file, as a byte list (`cliElfBytes`).
+LibsignalBinary.Specifications.SignalSession.CliElf
+# Rust type layouts, hashbrown internals and vtable slots taken from the compiled binary.
+LibsignalBinary.Proofs.AsmConstants
+LibsignalBinary.Proofs.TripleRatchetReprGhostDefs
+LibsignalBinary.UntrustedSpecs.Wire.TripleRatchetDefs
+
+# 4. Not specifications: proofs, theorems, tests and the computational development. A trusted
+# statement must not rest on any of their definitions. Denied as whole trees; the checker has
+# no default deny, so a module outside every pattern here is not forbidden.
+LibsignalBinary.Proofs.*
+LibsignalBinary.UntrustedSpecs.*
+# Engine `mallocng` verified library (Hoare specs and proofs).
+VerifiedLibraries.Mallocng.*
+Symbolic.Proofs.*
+Symbolic.Theorems.*
+Symbolic.Tests.*
+BugInjection.*
+Computational.*

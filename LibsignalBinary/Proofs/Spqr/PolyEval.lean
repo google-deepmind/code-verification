@@ -24,6 +24,7 @@ public import LibsignalBinary.Proofs.Spqr.Gf16 -- proof-setup: allow-public-impo
 public import LibsignalBinary.Proofs.Spqr.RawVec -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.PolyBase -- proof-setup: allow-public-import
 public import GeneratedLean.SpqrAtoms -- proof-setup: allow-public-import
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # SPQR v1.6.0 `Poly::compute_at` Verification (`LibsignalBinary.Proofs.Spqr.PolyEval`)
@@ -38,6 +39,7 @@ set_option autoImplicit false
 public section
 
 namespace LibsignalBinary.Proofs.Spqr.PolyEval
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64
 open Arm64.Obj (pageOf)
@@ -368,11 +370,12 @@ private abbrev stRest (pl : LinkPlacement) : SepProp := ptsTo (stAddr pl + 1#64)
 private abbrev stLayout (pl : LinkPlacement) (fl : BitVec 8) (st : BitVec 32) : SepProp := ptsToU8 (stAddr pl) .full fl ∗ ptsTo (stAddr pl + 1#64) .full (List.replicate 7 0#8) ∗
   ptsToU64 (stAddr pl + 8#64) .full (pl.atomAddr initAtom.id) ∗ ptsToU32 (stAddr pl + 16#64) .full st ∗ ptsTo (stAddr pl + 20#64) .full (List.replicate 4 0#8)
 private theorem pack_ready (pl : LinkPlacement) (hal : (stAddr pl).toNat % 8 = 0) (hbnd : (stAddr pl).toNat + 24 ≤ 2 ^ 48) : (ptsToU8 (stAddr pl) .full 1#8 ∗ ptsToU32 (stAddr pl
-    + 16#64) .full 0#32 ∗ stRest pl) ⊢ SpqrCpuStorageHwReady pl := by
-  refine Entails.trans (Q := stLayout pl 1#8 0#32) (by dsimp only [stRest, stLayout]; sep_perm) ?_; dsimp only [stLayout, stAddr, SpqrCpuStorageHwReady, SpqrCpuStorageReadyAt,
-    ONCE_COMPLETE]; exact pure_sepConj_intro_left ⟨hal, hbnd⟩ Entails.rfl
+    + 16#64) .full 0#32 ∗ stRest pl ∗ AtomSep.cpuPmull) ⊢ SpqrCpuStorageHwReady pl := by
+  rw [show SpqrCpuStorageHwReady pl = SpqrCpuStorageReadyAt pl 1#8 from rfl, CpuCheck.spqrCpuStorageReadyAt_one_eq]
+  dsimp only [stRest, stAddr, ONCE_COMPLETE]; exact pure_sepConj_intro_left ⟨hal, hbnd⟩ (by sep_perm)
 private theorem unpack_ready (pl : LinkPlacement) : SpqrCpuStorageHwReady pl ⊢ stLayout pl 1#8 0#32 := by
-  dsimp only [stLayout, stAddr, SpqrCpuStorageHwReady, SpqrCpuStorageReadyAt, ONCE_COMPLETE]; exact sepConj_elim_right _ _
+  rw [show SpqrCpuStorageHwReady pl = SpqrCpuStorageReadyAt pl 1#8 from rfl, CpuCheck.spqrCpuStorageReadyAt_one_eq]
+  dsimp only [stLayout, stAddr, ONCE_COMPLETE]; sep_cancel
 omit [SepPersistent ctx] in
 private theorem extract_ctx (hctx : ctx ⊢ SpqrPolyEvalCodeCtx pl) : (ctx ⊢ CodeAtomLoaded polyComputeAtAtom pl) ∧ (ctx ⊢ CodeAtomLoaded gf16Mul2UnreducedAtom pl) ∧ (ctx ⊢
     RODataAtomLoaded reduceBytesAtom pl) := by
@@ -399,6 +402,7 @@ private theorem accel_dot_step_eq (c xk acc : GF16) (w20 : BitVec 64) (h20 : w20
 private theorem unfocus_gf16 (base : BitVec 64) (dq : Dfrac) (gs : List GF16) (idx : Nat) (hidx : idx < gs.length) (hbnd : 2 * gs.length ≤ 2 ^ 64) : (gf16Slice base dq (gs.take
     idx) ∗ ptsToU16 (base + (bv64 idx <<< 1)) dq (gs.getD idx GF16.ZERO).value ∗ gf16Slice (base + bv64 (2 * (idx + 1))) dq (gs.drop (idx + 1))) ⊢ gf16Slice base dq gs := by
   rw [gf16Slice, gf16Slice, gf16Slice, shl1_bv64 idx, ← ptsTo_gf16_focus base dq gs idx hidx hbnd]; exact Entails.rfl
+omit [SepPersistent ctx] in
 private theorem rec_once {pc : BitVec 64} {rb : MachineRegs} {spF cap xsPtr lenW a b : BitVec 64} {sC : Nat} {tail rest : SepProp} {Q : BitVec 64 → SepProp} (h : Reaches onExit
     pc (ctx ∗ regsOwn rb ∗ StackBelow spF sC ∗ stackSlots spF cap xsPtr lenW ∗ tail) Q) (hent : (ctx ∗ regsOwn rb ∗ rest) ⊢ (ptsToU64 (spF + 32#64) .full a ∗ ptsToU64 (spF +
     40#64) .full b) ∗ (ctx ∗ regsOwn rb ∗ StackBelow spF sC ∗ ptsToUninit spF 8 ∗ ptsToU64 (spF + 8#64) .full cap ∗ ptsToU64 (spF + 16#64) .full xsPtr ∗ ptsToU64 (spF +
@@ -406,6 +410,7 @@ private theorem rec_once {pc : BitVec 64} {rb : MachineRegs} {spF cap xsPtr lenW
   have hb : (ptsToU64 (spF + 32#64) .full a ∗ ptsToU64 (spF + 40#64) .full b) ⊢ |==> ptsToUninit (spF + 32#64) 16 :=
     (by rw [(show spF + 40#64 = (spF + 32#64) + 8#64 by rw [BitVec.add_assoc]; rfl), u64_pair]; exact ptsTo_uninit_of_full _ _)
   refine Reaches.bupd_left (Entails.trans hent (Entails.trans (sepConj_mono_left _ hb) (bupd_frame_r _ _))) ?_; exact h.mono_pre (by dsimp only [stackSlots]; sep_perm)
+omit [SepPersistent ctx] in
 private theorem rec_sp0 {pc : BitVec 64} {rb : MachineRegs} {spF cap xsPtr lenW a b : BitVec 64} {bs : List (BitVec 8)} {sC : Nat} {tail rest : SepProp} {Q : BitVec 64 → SepProp}
     (hbs : bs.length = 8) (h : Reaches onExit pc (ctx ∗ regsOwn rb ∗ StackBelow spF sC ∗ stackSlots spF cap xsPtr lenW ∗ tail) Q) (hent : (ctx ∗ regsOwn rb ∗ rest) ⊢ ptsTo
     spF .full bs ∗ (ptsToU64 (spF + 32#64) .full a ∗ ptsToU64 (spF + 40#64) .full b ∗ ctx ∗ regsOwn rb ∗ StackBelow spF sC ∗ ptsToU64 (spF + 8#64) .full cap ∗ ptsToU64 (spF +
@@ -414,6 +419,7 @@ private theorem rec_sp0 {pc : BitVec 64} {rb : MachineRegs} {spF cap xsPtr lenW 
   refine Reaches.bupd_left (Entails.trans hent (Entails.trans (sepConj_mono_left _ hb0) (bupd_frame_r _ _))) ?_; refine (rec_once (a := a) (b := b) h ?_).mono_pre (P' := ctx ∗
     regsOwn rb ∗ (ptsToUninit spF 8 ∗ ptsToU64 (spF + 32#64) .full a ∗ ptsToU64 (spF + 40#64) .full b ∗ StackBelow spF sC ∗ ptsToU64 (spF + 8#64) .full cap ∗ ptsToU64 (spF +
     16#64) .full xsPtr ∗ ptsToU64 (spF + 24#64) .full lenW ∗ tail)) (by sep_perm); sep_perm
+omit [SepPersistent ctx] in
 private theorem reclaim_mid_xs (block : BitVec 64 → Nat → SepProp) (rb : MachineRegs) (spF xsPtr lenW : BitVec 64) (sC cap : Nat) (xsEnd : List GF16) (rest : SepProp) (postG : BitVec
     64 → SepProp) (hle : xsEnd.length ≤ cap) (hmax : 2 * cap ≤ MAX_MALLOC_REQ) (hk : Reaches onExit (evalAddr pl + 0x268#64) (ctx ∗ regsOwn rb ∗ StackBelow spF sC ∗ stackSlots
     spF (bv64 cap) xsPtr lenW ∗ ptsToUninit xsPtr (2 * cap) ∗ block xsPtr (2 * cap) ∗ rest) postG) : Reaches onExit (evalAddr pl + 0x268#64) (ctx ∗ regsOwn rb ∗ StackBelow spF
@@ -433,6 +439,7 @@ private theorem reclaim_mid_xs (block : BitVec 64 → Nat → SepProp) (rb : Mac
         (ctx ∗ regsOwn rb ∗ StackBelow spF sC ∗ stackSlots spF (bv64 cap) xsPtr lenW ∗ rest)) :=
     Entails.trans (by sep_perm) (Entails.trans (sepConj_mono_left _ hrec) (bupd_frame_r _ _))
   exact Reaches.bupd_left hupd (Reaches.mono_pre (by sep_perm) hk)
+omit [SepPersistent ctx] in
 private theorem unpack_once_pre {pc : BitVec 64} {rb : MachineRegs} {init : Bool} {fl0 : BitVec 8} {st0 : BitVec 32} {R : SepProp} {postG : BitVec 64 → SepProp} (hunp :
     SpqrOnceStorageAt pl init ⊢ (⌜(stAddr pl).toNat % 8 = 0 ∧ (stAddr pl).toNat + 24 ≤ 2 ^ 48⌝ ∗ stLayout pl fl0 st0)) (hk : (stAddr pl).toNat % 8 = 0 → (stAddr pl).toNat + 24 ≤
     2 ^ 48 → Reaches onExit pc (ctx ∗ regsOwn rb ∗ stLayout pl fl0 st0 ∗ R) postG) : Reaches onExit pc (ctx ∗ regsOwn rb ∗ R ∗ SpqrOnceStorageAt pl init) postG := by
@@ -576,7 +583,7 @@ private theorem poly_compute_at_core (A : AllocIface onExit pl ctx)
       xsPtr ≠ 0#64 := ⟨rfl, hxs_ne⟩; sym_call hdealloc; sym_steps; sym_stack_free; sep_rw [A.Heap_mono hphys_end hslots_end]; dsimp only [gf16Slice] at hpE; sep_rw [hpE];
       dsimp only [postG]; sym_ret
 set_option maxHeartbeats 400000 in
-private theorem powers_loop_from_110 (hpl : SpqrPolyEvalPlacement pl) (hctx : ctx ⊢ SpqrPolyEvalCodeCtx pl) (rb0 : MachineRegs) (spF xsPtr cP : BitVec 64) (sC len : Nat) (fR :
+private theorem powers_loop_from_110 (hpl : SpqrPolyEvalPlacement pl) (hctx : ctx ⊢ SpqrPolyEvalCodeCtx pl) (hpmull : ctx ⊢ AtomSep.cpuPmull) (rb0 : MachineRegs) (spF xsPtr cP : BitVec 64) (sC len : Nat) (fR :
     SepProp) (postG : BitVec 64 → SepProp) (hspF : spF.toNat % 16 = 0) (hal4 : (stAddr pl + 16#64).toNat % 4 = 0) (hlen_max : 2 * len ≤ MAX_MALLOC_REQ) : ∀ (rem i : Nat) (xs :
     List GF16) (a b : GF16) (rb : MachineRegs), 2 ≤ i → xs.length = i → len = i + rem + 1 → ConstRegs pl spF rb0 rb → rb.x0.truncate 16 = a.value → rb.x1.truncate 16 = b.value →
     rb.x19 = cP → rb.x20 = bv64 len → rb.x28 = bv64 i → (∀ rb1a0 : MachineRegs, ConstRegs pl spF rb0 rb1a0 → rb1a0.x1 = bv64 len → rb1a0.x19 = cP → rb1a0.x20 = bv64 len →
@@ -584,7 +591,7 @@ private theorem powers_loop_from_110 (hpl : SpqrPolyEvalPlacement pl) (hctx : ct
     (computeAtPowersPure (i + 1) rem (xs ++ [GF16.mul a b])) ∗ ptsToUninit (xsPtr + bv64 (2 * len)) 0 ∗ ptsToU8 (stAddr pl) .full 1#8 ∗ ptsToU32 (stAddr pl + 16#64) .full 0#32 ∗
     fR) postG) → Reaches onExit (evalAddr pl + 0x110#64) (ctx ∗ regsOwn rb ∗ StackBelow spF sC ∗ vecHdr spF (bv64 len) xsPtr (bv64 i) ∗ gf16Slice xsPtr .full xs ∗ ptsToUninit
     (xsPtr + bv64 (2 * i)) (2 * (rem + 1)) ∗ ptsToU8 (stAddr pl) .full 1#8 ∗ ptsToU32 (stAddr pl + 16#64) .full 0#32 ∗ fR) postG := by
-  rcases extract_ctx hctx with ⟨hcode, hc_u, hroRed⟩; have hv114 := hpl.ven_compute_at 0x114 (by decide); have hunr := gf16_mul2_unreduced_atom_ok (onExit := onExit) hc_u; have
+  rcases extract_ctx hctx with ⟨hcode, hc_u, hroRed⟩; have hv114 := hpl.ven_compute_at 0x114 (by decide); have hunr := gf16_mul2_unreduced_atom_ok (onExit := onExit) hc_u hpmull; have
     hmax63 := max_req63
   intro rem; induction rem using Nat.strongRecOn with | ind rem ih =>
   rintro i xs a b rb hi2 hxl hle_eq ⟨hsimd, hx23, hx24, hx25, hx29, hsp⟩ ha hb hx19 hx20 hx28 hpost
@@ -626,7 +633,7 @@ private theorem powers_loop_from_110 (hpl : SpqrPolyEvalPlacement pl) (hctx : ct
               (by dsimp only [stAddr, vecHdr, gf16Slice, ptsToU8, ptsToU32, ptsToU64]; rw [← st_id_eq]; sep_perm)
   · exact absurd (bv64_inj (by omega) (by omega) (bne_eq_false_iff_eq.mp hne_cap)) (by omega)
 set_option maxHeartbeats 400000 in
-private theorem dot_loop_from_1f4 (hpl : SpqrPolyEvalPlacement pl) (hctx : ctx ⊢ SpqrPolyEvalCodeCtx pl) (rb0 : MachineRegs) (spF : BitVec 64) (dq : Dfrac) (sC : Nat) (postG :
+private theorem dot_loop_from_1f4 (hpl : SpqrPolyEvalPlacement pl) (hctx : ctx ⊢ SpqrPolyEvalCodeCtx pl) (hpmull : ctx ⊢ AtomSep.cpuPmull) (rb0 : MachineRegs) (spF : BitVec 64) (dq : Dfrac) (sC : Nat) (postG :
     BitVec 64 → SepProp) (hspF : spF.toNat % 16 = 0) (hal4 : (stAddr pl + 16#64).toNat % 4 = 0) : ∀ (rem : Nat) (cs' : List GF16), cs'.length = rem → ∀ (c xk : GF16) (xs' : List
     GF16) (nCP nXP : BitVec 64) (acc : GF16) (fR : SepProp) (rb : MachineRegs), rem ≤ xs'.length → 2 * rem + 2 ≤ 2 ^ 64 → 2 * xs'.length ≤ 2 ^ 64 → DotRegs pl spF nCP nXP acc
     (rem + 1) rb0 rb → rb.x0.truncate 16 = c.value → rb.x1.truncate 16 = xk.value → (∀ rb268 : MachineRegs, SimdSaved rb0 rb268 → rb268.x20.truncate 16 = ((cs'.zip xs').foldl
@@ -634,7 +641,7 @@ private theorem dot_loop_from_1f4 (hpl : SpqrPolyEvalPlacement pl) (hctx : ctx �
     StackBelow spF sC ∗ gf16Slice nCP dq cs' ∗ gf16Slice nXP .full xs' ∗ ptsToU8 (stAddr pl) .full 1#8 ∗ ptsToU32 (stAddr pl + 16#64) .full 0#32 ∗ fR) postG) → Reaches onExit
     (evalAddr pl + 0x1f4#64) (ctx ∗ regsOwn rb ∗ StackBelow spF sC ∗ gf16Slice nCP dq cs' ∗ gf16Slice nXP .full xs' ∗ ptsToU8 (stAddr pl) .full 1#8 ∗ ptsToU32 (stAddr pl +
     16#64) .full 0#32 ∗ fR) postG := by
-  rcases extract_ctx hctx with ⟨hcode, hc_u, hroRed⟩; have hv1f8 := hpl.ven_compute_at 0x1f8 (by decide); have hunr := gf16_mul2_unreduced_atom_ok (onExit := onExit) hc_u
+  rcases extract_ctx hctx with ⟨hcode, hc_u, hroRed⟩; have hv1f8 := hpl.ven_compute_at 0x1f8 (by decide); have hunr := gf16_mul2_unreduced_atom_ok (onExit := onExit) hc_u hpmull
   intro rem; induction rem using Nat.strongRecOn with | ind rem ih =>
   rintro cs' hcl c xk xs' nCP nXP acc fR rb hlen_le hcbnd hxbnd ⟨⟨hsimd, hx23, hx24, hx25, hx29, hsp⟩, hx19, hx20, hx27, hx28⟩ hc hxk hpost
   have hrb : rb = { rb with
@@ -672,32 +679,56 @@ private theorem middle_once (init : Bool) (dq : Dfrac) (p : Poly) (x : GF16) (cP
     else SpqrCpuStorageHwReady pl) fR postG) : Reaches onExit (evalAddr pl + 0x74#64) (ctx ∗ regsOwn rb74 ∗ StackBelow spF sC ∗ stackSlots spF (bv64 (xsCap
     p.coefficients.length)) xsPtr 1#64 ∗ gf16Slice xsPtr .full [GF16.ONE, x] ∗ ptsToUninit (xsPtr + 4#64) (2 * (xsCap p.coefficients.length - 2)) ∗ gf16Slice cP dq p.coefficients
     ∗ SpqrOnceStorageAt pl init ∗ fR) postG := by
-  have hcode := (extract_ctx hctx).1; have hv184 := hpl.ven_compute_at 0x184 (by decide); have hv24c := hpl.ven_compute_at 0x24c (by decide); have hmax63 := max_req63
+  have hv184 := hpl.ven_compute_at 0x184 (by decide); have hv24c := hpl.ven_compute_at 0x24c (by decide); have hmax63 := max_req63
   have hrb74 : rb74 = { rb74 with
       x1 := 2#64, x19 := cP, x20 := bv64 p.coefficients.length,
       x23 := stAddr pl + 16#64, x27 := xsPtr, x29 := spF + 48#64, sp := spF } := by
     cases rb74; dsimp only at hr1 hr19 hr20 hr23 hr27 hr29 hrsp; subst hr1 hr19 hr20 hr23 hr27 hr29 hrsp; rfl
   rw [hrb74]; rcases hcs : p.coefficients with _ | ⟨c0, csMore⟩
-  · dsimp only [evalAddr, stAddr, stackSlots, gf16Slice]; simp only [List.length_nil]; sym_steps to 0x268; refine apply_at_pc (hpost _ [GF16.ONE, x] 2#64 (simd_congr hs74)
+  · have hcode := (extract_ctx hctx).1
+    dsimp only [evalAddr, stAddr, stackSlots, gf16Slice]; simp only [List.length_nil]; sym_steps to 0x268; refine apply_at_pc (hpost _ [GF16.ONE, x] 2#64 (simd_congr hs74)
       (by rw [orr_wzr0]; simp [polyComputeAtVal, hcs]; rfl) rfl (by simp [hcs, xsCap])) ?_
     simp only [hcs, List.length_nil, ↓reduceIte]; rw [show [GF16.ONE, x].length = 2 from rfl, show bv64 (2 * 2) = 4#64 from rfl]; dsimp only [stackSlots, gf16Slice, ptsToU64];
       sep_perm
-  · have hpost_r : MidPost onExit pl ctx rb0 p x cP dq spF xsPtr sC (SpqrCpuStorageHwReady pl) fR postG := fun rb268 xsEnd lenW hs268 hr20' hrsp' hle => apply_at_pc (hpost rb268
-      xsEnd lenW hs268 hr20' hrsp' hle) (by simp only [hcs, show ¬((c0 :: csMore).length = 0) by simp, ↓reduceIte]; sep_perm)
-    let fl0 : BitVec 8 := if init then 1#8 else 0xff#8; let st0 : BitVec 32 := if init then 0#32 else 3#32
-    have hunp : SpqrOnceStorageAt pl init ⊢
-        (⌜(stAddr pl).toNat % 8 = 0 ∧ (stAddr pl).toNat + 24 ≤ 2 ^ 48⌝ ∗ stLayout pl fl0 st0) := by
+  · let ctx' : SepProp := match init with | true => ctx ∗ AtomSep.cpuPmull | false => ctx
+    have : SepPersistent ctx' := by cases init <;> dsimp only [ctx'] <;> infer_instance
+    have hctx'_to_ctx : ctx' ⊢ ctx := by cases init <;> dsimp only [ctx'] <;> sep_cancel
+    have hctx' : ctx' ⊢ SpqrPolyEvalCodeCtx pl := Entails.trans hctx'_to_ctx hctx
+    have hcode : ctx' ⊢ CodeAtomLoaded polyComputeAtAtom pl := (extract_ctx hctx').1
+    have hpmull' : ctx' ⊢ AtomSep.cpuPmull := by
       cases init
-      · rcases hinit rfl with ⟨hcpu, _, _⟩; simpa only [SpqrOnceStorageAt, fl0, st0, stLayout, stAddr, ONCE_INCOMPLETE, Bool.false_eq_true, ↓reduceIte]
-          using spqrWritableInit_unpack pl hcpu.storage_align
-      · exact Entails.rfl
-    refine apply_at_pc (unpack_once_pre (R := StackBelow spF sC ∗ stackSlots spF (bv64 (xsCap (c0 :: csMore).length)) xsPtr 1#64 ∗ gf16Slice xsPtr .full [GF16.ONE, x] ∗
-      ptsToUninit (xsPtr + 4#64) (2 * (xsCap (c0 :: csMore).length - 2)) ∗ gf16Slice cP dq (c0 :: csMore) ∗ fR) hunp fun hal hbS => ?_) (by sep_perm); have hal4 :=
+      · exact (hinit rfl).1.pmull_ok rfl
+      · dsimp only [ctx']; exact AtomSep.sepConj_elim_right _ _
+    have hpost_r : MidPost onExit pl ctx' rb0 p x cP dq spF xsPtr sC (SpqrCpuStorageHwReady pl) fR postG := fun rb268 xsEnd lenW hs268 hr20' hrsp' hle =>
+      Reaches.mono_pre (Entails.trans (AtomSep.sepConj_mono_left _ hctx'_to_ctx)
+        (by simp only [hcs, show ¬((c0 :: csMore).length = 0) by simp, ↓reduceIte]; sep_perm))
+        (hpost rb268 xsEnd lenW hs268 hr20' hrsp' hle)
+    let fl0 : BitVec 8 := match init with | true => 1#8 | false => 0xff#8
+    let st0 : BitVec 32 := match init with | true => 0#32 | false => 3#32
+    have hunp : (ctx ∗ SpqrOnceStorageAt pl init) ⊢
+        (⌜(stAddr pl).toNat % 8 = 0 ∧ (stAddr pl).toNat + 24 ≤ 2 ^ 48⌝ ∗ ctx' ∗ stLayout pl fl0 st0) := by
+      cases init
+      · rcases hinit rfl with ⟨hcpu, _, _⟩
+        dsimp only [ctx', SpqrOnceStorageAt, fl0, st0, stLayout, stAddr]
+        have hu := spqrWritableInit_unpack pl hcpu.storage_align
+        dsimp only [ONCE_INCOMPLETE] at hu ⊢
+        exact Entails.trans (AtomSep.sepConj_mono_right _ hu) (by sep_perm)
+      · dsimp only [ctx', SpqrOnceStorageAt, fl0, st0, stLayout, stAddr]
+        rw [show SpqrCpuStorageHwReady pl = SpqrCpuStorageReadyAt pl 1#8 from rfl, CpuCheck.spqrCpuStorageReadyAt_one_eq]
+        dsimp only [ONCE_COMPLETE]; sep_perm
+    refine Reaches.mono_pre (P' := (⌜(stAddr pl).toNat % 8 = 0 ∧ (stAddr pl).toNat + 24 ≤ 2 ^ 48⌝ ∗ ctx' ∗ stLayout pl fl0 st0) ∗ (regsOwn { rb74 with
+        x1 := 2#64, x19 := cP, x20 := bv64 (c0 :: csMore).length, x23 := stAddr pl + 16#64, x27 := xsPtr, x29 := spF + 48#64, sp := spF } ∗ StackBelow spF sC ∗ stackSlots spF
+      (bv64 (xsCap (c0 :: csMore).length)) xsPtr 1#64 ∗ gf16Slice xsPtr .full [GF16.ONE, x] ∗ ptsToUninit (xsPtr + 4#64) (2 * (xsCap (c0 :: csMore).length - 2)) ∗ gf16Slice cP dq
+      (c0 :: csMore) ∗ fR)) (Entails.trans (by sep_perm) (AtomSep.sepConj_mono_left _ hunp)) ?_
+    rw [sepConj_assoc]; refine Reaches.pure_left fun ⟨hal, hbS⟩ => Reaches.mono_pre (P' := ctx' ∗ regsOwn { rb74 with
+        x1 := 2#64, x19 := cP, x20 := bv64 (c0 :: csMore).length, x23 := stAddr pl + 16#64, x27 := xsPtr, x29 := spF + 48#64, sp := spF } ∗ StackBelow spF sC ∗ stackSlots spF
+      (bv64 (xsCap (c0 :: csMore).length)) xsPtr 1#64 ∗ gf16Slice xsPtr .full [GF16.ONE, x] ∗ ptsToUninit (xsPtr + 4#64) (2 * (xsCap (c0 :: csMore).length - 2)) ∗ gf16Slice cP dq
+      (c0 :: csMore) ∗ stLayout pl fl0 st0 ∗ fR) (by sep_perm) ?_; have hal4 :=
       storage_add16_align4 hal hbS; have hal4' := hal4; dsimp only [stAddr] at hal4'; rw [st_id_eq] at hal4'; have hsp32 : (spF + 48#64) - 16#64 = spF + 32#64 :=
       (by rw [BitVec.sub_eq_add_neg, BitVec.add_assoc]; rfl); have hsp40 : (spF + 32#64) + 8#64 = spF + 40#64 := (by rw [BitVec.add_assoc]; rfl); rcases once_pure_conds pl spF
       hal hbS with ⟨hp_o1, hp_o2, _, hp_o4, hp_o5⟩; dsimp only [stAddr] at hp_o1 hp_o4 hp_o5; by_cases hsm : csMore.length ≤ 1
     · suffices h1f4 : ∀ rb1f4 : MachineRegs, DotRegs pl spF (cP + 2#64) (xsPtr + 2#64) GF16.ZERO (csMore.length + 1) rb0 rb1f4 → rb1f4.x0.truncate 16 = c0.value →
-        rb1f4.x1.truncate 16 = GF16.ONE.value → Reaches onExit (evalAddr pl + 0x1f4#64) (ctx ∗ regsOwn rb1f4 ∗ StackBelow spF sC ∗ stackSlots spF (bv64 (xsCap (c0 ::
+        rb1f4.x1.truncate 16 = GF16.ONE.value → Reaches onExit (evalAddr pl + 0x1f4#64) (ctx' ∗ regsOwn rb1f4 ∗ StackBelow spF sC ∗ stackSlots spF (bv64 (xsCap (c0 ::
         csMore).length)) xsPtr 2#64 ∗ ptsToU16 cP dq c0.value ∗ gf16Slice (cP + 2#64) dq csMore ∗ ptsToU16 xsPtr .full 1#16 ∗ gf16Slice (xsPtr + 2#64) .full [x] ∗ ptsToUninit
         (xsPtr + 4#64) (2 * (xsCap (c0 :: csMore).length - 2)) ∗ stLayout pl 1#8 0#32 ∗ fR) postG by
         dsimp only [evalAddr, stAddr, stackSlots, stLayout, gf16Slice]; rw [ptsTo_gf16_cons cP dq c0 csMore (by simp only [List.length_cons]; omega), ptsTo_gf16_cons xsPtr .full
@@ -705,25 +736,25 @@ private theorem middle_once (init : Bool) (dq : Dfrac) (p : Poly) (x : GF16) (cP
         · have hnot_lt : ¬(2#64 < bv64 (csMore.length + 1)) := (by rw [bv64_lt (by decide) (by omega)]; omega); sym_steps to 0x1a8; simp only [hnot_lt, decide_false,
             Bool.false_eq_true, ↓reduceIte]; sym_branch hcbz0; · exact absurd ((bv64_eq0 (by omega)).mp hcbz0) (by omega)
           · cases init
-            · rcases hinit rfl with ⟨hcpu, honce_cap, rfl⟩; dsimp only [fl0, st0]; sym_steps to 0x230; rw [res_atom8]; sym_steps to 0x24c; rw [← st_id_eq, hsp32, ← u64_pair (spF
+            · rcases hinit rfl with ⟨hcpu, honce_cap, rfl⟩; dsimp only [ctx', fl0, st0] at hcode ⊢; sym_steps to 0x230; rw [res_atom8]; sym_steps to 0x24c; rw [← st_id_eq, hsp32, ← u64_pair (spF
                 + 32#64), hsp40]; have honce := spqr_once_call_unpacked_sym_ok (spF + 40#64) (spF + 32#64) lA dL lF 0x2319fb#64 hS hI hI hcpu; sym_call honce; have hsimd1 :=
                 simd_call hs74 ‹CalleeSavedPreserved _ _›; rw [spqrCpuStorageReadyAt_hw]; sep_rw [unpack_ready pl]; dsimp only [stLayout, stAddr]; rw [st_id_eq]; sym_steps to
                 0x1f4; apply rec_sp0 (a := 0#64) (b := spF + 32#64)
                 (bs := leBytes32 (BitVec.zeroExtend 32 GF16.ONE.value) ++
                   leBytes32 (BitVec.zeroExtend 32 c0.value)) rfl
               · exact h1f4 _ ⟨⟨simd_congr hsimd1, rfl, rfl, rfl, rfl, rfl⟩, rfl, orr_wzr0, rfl, rfl⟩ (trunc_zext16 c0.value) (trunc_zext16 GF16.ONE.value)
-              · rw [← st_id_eq]; simp only [List.length_cons]; dsimp only [stLayout, stAddr, gf16Slice, ptsToU8, ptsToU16, ptsToU32, ptsToU64]; sep_perm
+              · rw [← st_id_eq]; simp only [List.length_cons]; dsimp only [ctx', stLayout, stAddr, gf16Slice, ptsToU8, ptsToU16, ptsToU32, ptsToU64]; sep_perm
             · dsimp only [fl0, st0]; sym_steps to 0x1f4; apply apply_at_pc
               · exact h1f4 _ ⟨⟨simd_congr hs74, rfl, rfl, rfl, rfl, rfl⟩, rfl, orr_wzr0, rfl, rfl⟩ (trunc_zext16 c0.value) (trunc_zext16 GF16.ONE.value)
               · rw [← st_id_eq]; simp only [List.length_cons]; dsimp only [stackSlots, stLayout, stAddr, gf16Slice, ptsToU8, ptsToU16, ptsToU32, ptsToU64]; sep_perm
         · exact False.elim (Bool.noConfusion (hgt2.symm.trans (decide_eq_true ((bv64_lt (by omega) (by decide)).mpr (by omega)))))
       intro rb1f4 hd hc0 hx0; have hval : polyComputeAtVal p x = ((csMore.zip [x]).foldl (fun out (a, b) => GF16.add out (GF16.mul a b)) (GF16.add GF16.ZERO (GF16.mul c0
         GF16.ONE))) := (by unfold polyComputeAtVal; simp +zeta only [hcs, show (c0 :: csMore).length ≤ 2 by simp only [List.length_cons]; omega, ↓reduceIte]; rfl); refine
-        apply_at_pc (dot_loop_from_1f4 hpl hctx rb0 spF dq sC postG hspF hal4 csMore.length csMore rfl c0 GF16.ONE [x] (cP + 2#64) (xsPtr + 2#64) GF16.ZERO (stackSlots spF (bv64
+        apply_at_pc (dot_loop_from_1f4 hpl hctx' hpmull' rb0 spF dq sC postG hspF hal4 csMore.length csMore rfl c0 GF16.ONE [x] (cP + 2#64) (xsPtr + 2#64) GF16.ZERO (stackSlots spF (bv64
         (xsCap (c0 :: csMore).length)) xsPtr 2#64 ∗ ptsToU16 cP dq c0.value ∗ ptsToU16 xsPtr .full 1#16 ∗ ptsToUninit (xsPtr + 4#64) (2 * (xsCap (c0 :: csMore).length - 2)) ∗
         stRest pl ∗ fR) rb1f4 (by simp; omega) (by omega) (by simp) hd hc0 hx0 ?_) (by dsimp only [stackSlots, stLayout, stRest]; sep_perm); intro rb268 hs268 hr20' hrsp'; rw [←
         hval] at hr20'; refine apply_at_pc (hpost_r rb268 [GF16.ONE, x] 2#64 hs268 hr20' hrsp' (by rcases csMore with _ | ⟨_, _⟩ <;> simp [hcs, xsCap])) ?_
-      sep_rw [pack_ready pl hal hbS]; dsimp only [stackSlots, gf16Slice]; simp only [hcs]; rw [ptsTo_gf16_cons cP dq c0 csMore (by simp only [List.length_cons]; omega),
+      sep_rw [Gf16Aux.ctx_dup_pmull hpmull']; sep_rw [pack_ready pl hal hbS]; dsimp only [stackSlots, gf16Slice]; simp only [hcs]; rw [ptsTo_gf16_cons cP dq c0 csMore (by simp only [List.length_cons]; omega),
         ptsTo_gf16_cons xsPtr .full GF16.ONE [x] (by simp), show GF16.ONE.value = 1#16 from rfl, show [GF16.ONE, x].length = 2 from rfl, show bv64 (2 * 2) = 4#64 from rfl];
         sep_perm
     · rcases csMore with _ | ⟨c1, _ | ⟨c2, csTail⟩⟩
@@ -732,24 +763,24 @@ private theorem middle_once (init : Bool) (dq : Dfrac) (p : Poly) (x : GF16) (cP
       · let len := (c0 :: c1 :: c2 :: csTail).length; have hlen_def : len = csTail.length + 3 := rfl; have hcap_eq : xsCap (c0 :: c1 :: c2 :: csTail).length = len :=
           (by unfold xsCap; split <;> omega); simp only [hcs] at hrm; change 2 * len ≤ MAX_MALLOC_REQ at hrm; suffices h110 : ∀ rb110 : MachineRegs, ConstRegs pl spF rb0 rb110 →
           rb110.x0.truncate 16 = x.value → rb110.x1.truncate 16 = x.value → rb110.x19 = cP → rb110.x20 = bv64
-          len → rb110.x28 = 2#64 → Reaches onExit (evalAddr pl + 0x110#64) (ctx ∗ regsOwn rb110 ∗ StackBelow spF sC ∗ stackSlots spF (bv64 len) xsPtr 2#64 ∗ gf16Slice xsPtr .full
+          len → rb110.x28 = 2#64 → Reaches onExit (evalAddr pl + 0x110#64) (ctx' ∗ regsOwn rb110 ∗ StackBelow spF sC ∗ stackSlots spF (bv64 len) xsPtr 2#64 ∗ gf16Slice xsPtr .full
           [GF16.ONE, x] ∗ ptsToUninit (xsPtr + 4#64) (2 * (csTail.length + 1)) ∗ gf16Slice cP dq (c0 :: c1 :: c2 :: csTail) ∗ stLayout pl 1#8 0#32 ∗ fR) postG by
-          rw [hcap_eq]; change Reaches _ _ (ctx ∗ regsOwn { rb74 with
+          rw [hcap_eq]; change Reaches _ _ (ctx' ∗ regsOwn { rb74 with
               x1 := 2#64, x19 := cP, x20 := bv64 len,
               x23 := stAddr pl + 16#64, x27 := xsPtr, x29 := spF + 48#64, sp := spF } ∗ _) _
           dsimp only [evalAddr, stAddr, stackSlots, stLayout]; sym_steps to 0x88; sym_branch hblo
           · exact absurd ((bv64_lt (by omega) (by decide)).mp (of_decide_eq_true hblo)) (by omega)
           · rw [← ptsTo_xs0 xsPtr x, st_id_eq]; dsimp only [gf16Slice]; cases init
-            · rcases hinit rfl with ⟨hcpu, honce_cap, rfl⟩; dsimp only [fl0, st0]; sym_steps to 0x160; rw [res_atom8]; sym_steps to 0x184; rw [← st_id_eq, hsp32, ← u64_pair (spF
+            · rcases hinit rfl with ⟨hcpu, honce_cap, rfl⟩; dsimp only [ctx', fl0, st0] at hcode ⊢; sym_steps to 0x160; rw [res_atom8]; sym_steps to 0x184; rw [← st_id_eq, hsp32, ← u64_pair (spF
                 + 32#64), hsp40]; have honce := spqr_once_call_unpacked_sym_ok (spF + 40#64) (spF + 32#64) lA dL lF 0x2319fb#64 hS hI hI hcpu; sym_call honce; have hsimd1 :=
                 simd_call hs74 ‹CalleeSavedPreserved _ _›; rw [spqrCpuStorageReadyAt_hw]; sep_rw [unpack_ready pl]; dsimp only [stLayout, stAddr]; rw [st_id_eq]; sym_steps to
                 0x110; rw [show len - 2 = csTail.length + 1 by simp [len]]; apply rec_once (a := 0#64) (b := spF + 32#64)
               · exact h110 _ ⟨simd_congr hsimd1, rfl, rfl, rfl, rfl, rfl⟩ (orr2_zext16 x.value) (orr2_zext16 x.value) rfl rfl rfl
-              · rw [← st_id_eq, ← ptsTo_xs0 xsPtr x]; dsimp only [stLayout, stAddr, gf16Slice, ptsToU8, ptsToU16, ptsToU32, ptsToU64]; sep_perm
+              · rw [← st_id_eq, ← ptsTo_xs0 xsPtr x]; dsimp only [ctx', stLayout, stAddr, gf16Slice, ptsToU8, ptsToU16, ptsToU32, ptsToU64]; sep_perm
             · dsimp only [fl0, st0]; sym_steps to 0x110; rw [show len - 2 = csTail.length + 1 by simp [len]]; apply apply_at_pc
               · exact h110 _ ⟨simd_congr hs74, rfl, rfl, rfl, rfl, rfl⟩ (trunc_zext16 x.value) (trunc_zext16 x.value) rfl rfl rfl
               · rw [← st_id_eq, ← ptsTo_xs0 xsPtr x]; dsimp only [stackSlots, stLayout, stAddr, gf16Slice, ptsToU8, ptsToU16, ptsToU32, ptsToU64]; sep_perm
-        intro rb110 hc ha hb hx19 hx20 hx28; refine apply_at_pc (powers_loop_from_110 hpl hctx rb0 spF xsPtr cP sC len (ptsToUninit spF 8 ∗ ptsToUninit (spF + 32#64) 16 ∗
+        intro rb110 hc ha hb hx19 hx20 hx28; refine apply_at_pc (powers_loop_from_110 hpl hctx' hpmull' rb0 spF xsPtr cP sC len (ptsToUninit spF 8 ∗ ptsToUninit (spF + 32#64) 16 ∗
           gf16Slice cP dq (c0 :: c1 :: c2 :: csTail) ∗ stRest pl ∗ fR) postG hspF hal4 hrm csTail.length 2 [GF16.ONE, x] x x rb110 (Nat.le_refl 2) rfl (by simp [len]; omega) hc
           ha hb hx19 hx20 hx28 ?_) (by dsimp only [stackSlots, vecHdr, stLayout, stRest]; sep_perm); rintro rb1a0 ⟨hsA, hx23_a, hx24_a, hx25_a, hx29_a, hsp_a⟩ hx1_a hx19_a hx20_a
           hx27_a
@@ -771,13 +802,13 @@ private theorem middle_once (init : Bool) (dq : Dfrac) (p : Poly) (x : GF16) (cP
                   (GF16.add GF16.ZERO (GF16.mul c0 x0_hd))) := by
               unfold polyComputeAtVal; simp only [hcs, show ¬((c0 :: c1 :: c2 :: csTail).length ≤ 2) by simp, ↓reduceIte]; change List.foldl _ GF16.ZERO ((c0 :: c1 :: c2 ::
                 csTail).zip xsEnd) = _; rw [hxs_sp]; rfl
-            refine apply_at_pc (dot_loop_from_1f4 hpl hctx rb0 spF dq sC postG hspF hal4 (c1 :: c2 :: csTail).length (c1 :: c2 :: csTail) rfl c0 x0_hd xsTail (cP + 2#64) (xsPtr +
+            refine apply_at_pc (dot_loop_from_1f4 hpl hctx' hpmull' rb0 spF dq sC postG hspF hal4 (c1 :: c2 :: csTail).length (c1 :: c2 :: csTail) rfl c0 x0_hd xsTail (cP + 2#64) (xsPtr +
               2#64) GF16.ZERO (stackSlots spF (bv64 len) xsPtr (bv64 len) ∗ ptsToU16 cP dq c0.value ∗ ptsToU16 xsPtr .full x0_hd.value ∗ ptsToUninit (xsPtr + bv64 (2 * len)) 0 ∗
               stRest pl ∗ fR) _ (by simp [hxt_len]) (by simp only [List.length_cons]; omega) (by rw [hxt_len]; omega) ⟨⟨simd_congr hsA, rfl, rfl, rfl, rfl, rfl⟩, rfl, orr_wzr0,
               rfl, rfl⟩ (trunc_zext16 c0.value) (trunc_zext16 x0_hd.value) ?_)
               (by dsimp only [stAddr, stackSlots, stRest, gf16Slice, ptsToU8, ptsToU16, ptsToU32, ptsToU64]; rw [← st_id_eq]; sep_perm); intro rb268 hs268 hr20' hrsp'; rw [←
               hval_ge3] at hr20'; refine apply_at_pc (hpost_r rb268 xsEnd (bv64 len) hs268 hr20' hrsp' (by rw [hcs, hcap_eq, hxl])) ?_
-            sep_rw [pack_ready pl hal hbS]; dsimp only [stackSlots, gf16Slice]; simp only [hcs]; rw [hcap_eq, hxl, Nat.sub_self, Nat.mul_zero, hxs_sp, ptsTo_gf16_cons cP dq c0
+            sep_rw [Gf16Aux.ctx_dup_pmull hpmull']; sep_rw [pack_ready pl hal hbS]; dsimp only [stackSlots, gf16Slice]; simp only [hcs]; rw [hcap_eq, hxl, Nat.sub_self, Nat.mul_zero, hxs_sp, ptsTo_gf16_cons cP dq c0
               (c1 :: c2 :: csTail) (by simp only [List.length_cons]; omega), ptsTo_gf16_cons xsPtr .full x0_hd xsTail (by simp only [List.length_cons, hxt_len]; omega)]; sep_perm
 end Proofs
 /-- Allocator-parametric fast-path `AbiCallOk` proof for `Poly::compute_at` on `SpqrCpuStorageHwReady pl`. -/

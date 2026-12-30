@@ -9,17 +9,15 @@ limitations under the License.
 
 module
 
-public import ProofLib.Arm64.V4.Upper
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.Libcxx.Proofs.Containers.RbPtrTreeAt
 public import VerifiedLibraries.Libcxx.Generated.TreeRemoveDecomp
 
-import ProofLib.Core.V4.Tactics
 import ProofLib.Arm64.Sep.Tactics
-import VerifiedLibraries.Libcxx.Proofs.ShallowHelpers
 import VerifiedLibraries.Libcxx.Proofs.V4.RbTreeWpHelpers
 
 /-!
-# ProofLib V4 Terminal Rotation Epilogues for `std::__1::__tree_remove` (`blocks 55..85`)
+# ProofLib V5 Terminal Rotation Epilogues for `std::__1::__tree_remove` (`blocks 55..85`)
 
 Verifies the acyclic Phase 2 Case 3 / Case 4 rotation epilogues (blocks `55..85`) of
 `treeRemove_l2` (`VerifiedLibraries.Libcxx.Generated.TreeRemoveDecomp`) over arbitrary node payload
@@ -37,44 +35,15 @@ set_option autoImplicit false
 namespace VerifiedLibraries.Libcxx
 
 open Arm64 Arm64.Process AtomSep
-open ProofLib.V4 ProofLib.V4.L1 ProofLib.V4.Tactics ProofLib.Arm64.V4
+open ProofLib.V4 ProofLib.V4.L1 ProofLib.Arm64.V4 ProofLib.Core.V5 ProofLib.Arm64.V5
 open VerifiedLibraries.Libcxx.Generated.TreeRemoveDecomp
 open VerifiedLibraries.Libcxx.Pure
 
 /-! ## 1. Local Stepping Macros & Pure Invariant Helpers -/
 
-private theorem opMapVars_store (f : VarId → VarId) (w : MemW) (a v : VarId) :
-    L2.opMapVars f (.store w a v) = .store w (f a) (f v) := rfl
-
-private theorem stepOp_store (st : List L2.Fact) (w : MemW) (a v : VarId) :
-    L2.Fact.stepOp st (.store w a v) = st := rfl
-
-private theorem resolveAlias_nil (v : VarId) :
-    L2.Fact.resolveAlias [] v = v := rfl
-
-local macro "wp_norm_l2" : tactic => `(tactic| (
-  try (
-    repeat first
-      | rw [opMapVars_store]
-      | rw [stepOp_store]
-      | rw [resolveAlias_nil]
-      | rw [List.getD_cons_zero]
-      | rw [List.getD_cons_succ]
-      | rw [List.getD_nil]
-      | rw [ProofLib.V4.Tactics.val_encodeLE_w64]
-      | rw [ProofLib.V4.Tactics.val_encodeLE_w8]
-      | rw [ProofLib.V4.Tactics.val_decodeLE_w64]
-      | rw [ProofLib.V4.Tactics.val_decodeLE_w8]
-      | rw [ProofLib.V4.Tactics.val_as64_int64]
-      | rw [Val.asInt_int]
-      | rw [dite_true])))
-
 local macro "wp_blk_steps" : tactic => `(tactic| (
-  wp_erased_steps
-  wp_norm_l2
-  try wp_erased_steps
-  try ((conv => rhs; arg 8; whnf); wp_erased_term)
-  wp_norm_l2
+  prog_steps_block
+  try (repeat first | rw [rb_val_encodeLE_w64] | rw [rb_val_encodeLE_w8])
 ))
 
 local macro "unfold_rb" : tactic => `(tactic|
@@ -294,7 +263,6 @@ private theorem treeRemove_blk77_wp {p w pL pR pPar wL wR wPar : BitVec 64}
       RbNodeFieldsOwn pay p pL pR pPar pB pD ∗ R) ⊢
       wpBlockTerm arm64V4Arch .erased envCtx cfg treeRemove_l2 ab post tailPost onExit
         77 [.int .w64 w, .int .w64 p] := by
-  refine wpBlockTerm_step_eq (hBlk := rfl) ?_
   dsimp only [RbNodeFieldsOwn]
   wp_blk_steps
   exact Entails.trans (by dsimp only [RbNodeFieldsOwn]; sep_perm) hDone
@@ -321,11 +289,9 @@ private theorem treeRemove_blk74_wp {endNode p w pL pR wL wR wPar : BitVec 64}
   cases rest with
   | nil =>
     dsimp only [rbZipperRootPtr, rbZipperPar, RbPtrZipperOwn] at h77 ⊢
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     dsimp only [RbNodeFieldsOwn]
     wp_blk_steps
     simp only [eval_cmp_eq_self, ↓reduceIte]
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     wp_blk_steps
     refine Entails.trans ?_ h77
     dsimp only [RbNodeFieldsOwn]; sep_perm
@@ -333,11 +299,9 @@ private theorem treeRemove_blk74_wp {endNode p w pL pR wL wR wPar : BitVec 64}
     cases s with
     | left gp gb gd gr =>
       dsimp only [rbZipperRootPtr, rbZipperPar, RbPtrZipperOwn, RbPtrStepOwn, RbPtrStep.nodePtr] at h77 ⊢
-      refine wpBlockTerm_step_eq (hBlk := rfl) ?_
       dsimp only [RbNodeFieldsOwn]
       wp_blk_steps
       simp only [eval_cmp_eq_self, ↓reduceIte]
-      refine wpBlockTerm_step_eq (hBlk := rfl) ?_
       wp_blk_steps
       refine Entails.trans ?_ h77
       dsimp only [RbNodeFieldsOwn]; sep_perm
@@ -346,11 +310,9 @@ private theorem treeRemove_blk74_wp {endNode p w pL pR wL wR wPar : BitVec 64}
       refine Entails.trans (by sep_perm) (entails_ne_tree_root (pay := pay)
         (p := p) (lPtr := pL) (rPtr := pR) (parPtr := gp) (isBlack := pB) (a := pD)
         (t := gl) (tPar := gp) fun hNe => ?_)
-      refine wpBlockTerm_step_eq (hBlk := rfl) ?_
       dsimp only [RbNodeFieldsOwn]
       wp_blk_steps
       simp only [eval_cmp_eq_false_of_ne hNe, Bool.false_eq_true, ↓reduceIte]
-      refine wpBlockTerm_step_eq (hBlk := rfl) ?_
       wp_blk_steps
       refine Entails.trans ?_ h77
       dsimp only [RbNodeFieldsOwn]; sep_perm
@@ -363,7 +325,6 @@ private theorem treeRemove_blk85_wp {p w pL pR pPar wL wR wPar : BitVec 64}
       RbNodeFieldsOwn pay p pL pR pPar pB pD ∗ R) ⊢
       wpBlockTerm arm64V4Arch .erased envCtx cfg treeRemove_l2 ab post tailPost onExit
         85 [.int .w64 w, .int .w64 p] := by
-  refine wpBlockTerm_step_eq (hBlk := rfl) ?_
   dsimp only [RbNodeFieldsOwn]
   wp_blk_steps
   exact Entails.trans (by dsimp only [RbNodeFieldsOwn]; sep_perm) hDone
@@ -390,11 +351,9 @@ private theorem treeRemove_blk82_wp {endNode p w pL pR wL wR wPar : BitVec 64}
   cases rest with
   | nil =>
     dsimp only [rbZipperRootPtr, rbZipperPar, RbPtrZipperOwn] at h85 ⊢
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     dsimp only [RbNodeFieldsOwn]
     wp_blk_steps
     simp only [eval_cmp_eq_self, ↓reduceIte]
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     wp_blk_steps
     refine Entails.trans ?_ h85
     dsimp only [RbNodeFieldsOwn]; sep_perm
@@ -402,11 +361,9 @@ private theorem treeRemove_blk82_wp {endNode p w pL pR wL wR wPar : BitVec 64}
     cases s with
     | left gp gb gd gr =>
       dsimp only [rbZipperRootPtr, rbZipperPar, RbPtrZipperOwn, RbPtrStepOwn, RbPtrStep.nodePtr] at h85 ⊢
-      refine wpBlockTerm_step_eq (hBlk := rfl) ?_
       dsimp only [RbNodeFieldsOwn]
       wp_blk_steps
       simp only [eval_cmp_eq_self, ↓reduceIte]
-      refine wpBlockTerm_step_eq (hBlk := rfl) ?_
       wp_blk_steps
       refine Entails.trans ?_ h85
       dsimp only [RbNodeFieldsOwn]; sep_perm
@@ -415,11 +372,9 @@ private theorem treeRemove_blk82_wp {endNode p w pL pR wL wR wPar : BitVec 64}
       refine Entails.trans (by sep_perm) (entails_ne_tree_root (pay := pay)
         (p := p) (lPtr := pL) (rPtr := pR) (parPtr := gp) (isBlack := pB) (a := pD)
         (t := gl) (tPar := gp) fun hNe => ?_)
-      refine wpBlockTerm_step_eq (hBlk := rfl) ?_
       dsimp only [RbNodeFieldsOwn]
       wp_blk_steps
       simp only [eval_cmp_eq_false_of_ne hNe, Bool.false_eq_true, ↓reduceIte]
-      refine wpBlockTerm_step_eq (hBlk := rfl) ?_
       wp_blk_steps
       refine Entails.trans ?_ h85
       dsimp only [RbNodeFieldsOwn]; sep_perm
@@ -473,7 +428,6 @@ theorem treeRemove_case4L_blk72_wp {endNode p wPtr rPtr : BitVec 64} {pB : Bool}
       hNewEnt hAllNe hNewCwf hNewBh hRestCwf hRestBh hCompat) hRet)
     dsimp only [RbPtrTreeOwn, RbPtrTree.rootPtr]; sep_perm
   unfold_rb
-  refine wpBlockTerm_step_eq (hBlk := rfl) ?_
   dsimp only [RbNodeFieldsOwn]
   wp_blk_steps
   cases wL with
@@ -488,7 +442,6 @@ theorem treeRemove_case4L_blk72_wp {endNode p wPtr rPtr : BitVec 64} {pB : Bool}
       (isBlack := wlB) (a := wlD) fun hwlWf => ?_)
     have hwlNe := hwlWf.1
     simp only [eval_cmp_eq_false_of_ne hwlNe, Bool.false_eq_true, ↓reduceIte]
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     dsimp only [RbNodeFieldsOwn]
     wp_blk_steps
     refine Entails.trans ?_ (treeRemove_blk74_wp (wL := wlPtr) (wPar := p) hFinish)
@@ -532,7 +485,6 @@ theorem treeRemove_case4R_blk80_wp {endNode p wPtr lPtr : BitVec 64} {pB : Bool}
       hNewEnt hAllNe hNewCwf hNewBh hRestCwf hRestBh hCompat) hRet)
     dsimp only [RbPtrTreeOwn, RbPtrTree.rootPtr]; sep_perm
   unfold_rb
-  refine wpBlockTerm_step_eq (hBlk := rfl) ?_
   dsimp only [RbNodeFieldsOwn]
   wp_blk_steps
   cases wR with
@@ -547,7 +499,6 @@ theorem treeRemove_case4R_blk80_wp {endNode p wPtr lPtr : BitVec 64} {pB : Bool}
       (isBlack := wrB) (a := wrD) fun hwrWf => ?_)
     have hwrNe := hwrWf.1
     simp only [eval_cmp_eq_false_of_ne hwrNe, Bool.false_eq_true, ↓reduceIte]
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     dsimp only [RbNodeFieldsOwn]
     wp_blk_steps
     refine Entails.trans ?_ (treeRemove_blk82_wp (wR := wrPtr) (wPar := p) hFinish)
@@ -584,15 +535,11 @@ private theorem treeRemove_blk59_wp {endNode p wPtr lPtr : BitVec 64} {pB : Bool
   refine Entails.trans (by sep_perm) (entails_ne_tree_root (pay := pay)
     (p := wPtr) (lPtr := lr.rootPtr) (rPtr := wR.rootPtr) (parPtr := p) (isBlack := false)
     (a := wD) (t := cur) (tPar := p) fun hNe => ?_)
-  refine wpBlockTerm_step_eq (hBlk := rfl) ?_
   dsimp only [RbNodeFieldsOwn]
   wp_blk_steps
   simp only [eval_cmp_eq_false_of_ne hNe, Bool.false_eq_true, ↓reduceIte]
-  refine wpBlockTerm_step_eq (hBlk := rfl) ?_
   wp_blk_steps
-  refine wpBlockTerm_step_eq (hBlk := rfl) ?_
   wp_blk_steps
-  rw [BitVec.zero_or]
   refine Entails.trans ?_ (treeRemove_case4L_blk72_wp hEnt' hAllNe hCurCwf hCurBh hZCwf' hZBh' hRet)
   unfold_rb; dsimp only [RbNodeFieldsOwn]; sep_perm
 
@@ -611,7 +558,6 @@ private theorem treeRemove_case3L_blk57_wp {endNode p wPtr lPtr : BitVec 64} {pB
       wpBlockTerm arm64V4Arch .erased envCtx cfg treeRemove_l2 ab post tailPost onExit
         57 [.int .w64 wPtr, .int .w64 lPtr] := by
   unfold_rb
-  refine wpBlockTerm_step_eq (hBlk := rfl) ?_
   dsimp only [RbNodeFieldsOwn]
   wp_blk_steps
   cases lr with
@@ -626,7 +572,6 @@ private theorem treeRemove_case3L_blk57_wp {endNode p wPtr lPtr : BitVec 64} {pB
       (isBlack := lrB) (a := lrD) fun hlrWf => ?_)
     have hlrNe := hlrWf.1
     simp only [eval_cmp_eq_false_of_ne hlrNe, Bool.false_eq_true, ↓reduceIte]
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     dsimp only [RbNodeFieldsOwn]
     wp_blk_steps
     refine Entails.trans ?_ (treeRemove_blk59_wp (lr := .node lrPtr lrB lrD lrl lrr) hwRBlack hInv hRet)
@@ -649,15 +594,11 @@ private theorem treeRemove_blk67_wp {endNode p wPtr rPtr : BitVec 64} {pB : Bool
       wpBlockTerm arm64V4Arch .erased envCtx cfg treeRemove_l2 ab post tailPost onExit
         67 [.int .w64 wPtr, .int .w64 rPtr] := by
   obtain ⟨hEnt', hAllNe, hCurCwf, hCurBh, hZCwf', hZBh'⟩ := case3R_zipper_inv hwLBlack hInv
-  refine wpBlockTerm_step_eq (hBlk := rfl) ?_
   dsimp only [RbNodeFieldsOwn]
   wp_blk_steps
   simp only [eval_cmp_eq_self, ↓reduceIte]
-  refine wpBlockTerm_step_eq (hBlk := rfl) ?_
   wp_blk_steps
-  refine wpBlockTerm_step_eq (hBlk := rfl) ?_
   wp_blk_steps
-  rw [BitVec.zero_or]
   refine Entails.trans ?_ (treeRemove_case4R_blk80_wp hEnt' hAllNe hCurCwf hCurBh hZCwf' hZBh' hRet)
   unfold_rb; dsimp only [RbNodeFieldsOwn]; sep_perm
 
@@ -676,7 +617,6 @@ private theorem treeRemove_case3R_blk65_wp {endNode p wPtr rPtr : BitVec 64} {pB
       wpBlockTerm arm64V4Arch .erased envCtx cfg treeRemove_l2 ab post tailPost onExit
         65 [.int .w64 wPtr, .int .w64 rPtr] := by
   unfold_rb
-  refine wpBlockTerm_step_eq (hBlk := rfl) ?_
   dsimp only [RbNodeFieldsOwn]
   wp_blk_steps
   cases rl with
@@ -691,7 +631,6 @@ private theorem treeRemove_case3R_blk65_wp {endNode p wPtr rPtr : BitVec 64} {pB
       (isBlack := rlB) (a := rlD) fun hrlWf => ?_)
     have hrlNe := hrlWf.1
     simp only [eval_cmp_eq_false_of_ne hrlNe, Bool.false_eq_true, ↓reduceIte]
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     dsimp only [RbNodeFieldsOwn]
     wp_blk_steps
     refine Entails.trans ?_ (treeRemove_blk67_wp (rl := .node rlPtr rlB rlD rll rlr) hwLBlack hInv hRet)
@@ -734,15 +673,12 @@ theorem treeRemove_case34L_blk56_wp {endNode p wPtr lPtr rPtr : BitVec 64} {pB r
       wpBlockTerm arm64V4Arch .erased envCtx cfg treeRemove_l2 ab post tailPost onExit
         56 [.int .w64 wPtr, .int .w64 lPtr, .int .w64 rPtr] := by
   unfold_rb
-  refine wpBlockTerm_step_eq (hBlk := rfl) ?_
   dsimp only [RbNodeFieldsOwn]
   wp_blk_steps
   cases rB with
   | false =>
     refine entails_ite_true (by decide) ?_
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     wp_blk_steps
-    rw [BitVec.zero_or]
     refine Entails.trans ?_
       (treeRemove_case4L_blk72_wp hEntries hAllNe hCurCwf hCurBh hZCwf hZBh hRet)
     unfold_rb; dsimp only [RbNodeFieldsOwn]; sep_perm
@@ -777,7 +713,6 @@ theorem treeRemove_case34L_blk55_wp {endNode p wPtr lPtr : BitVec 64} {pB : Bool
       wpBlockTerm arm64V4Arch .erased envCtx cfg treeRemove_l2 ab post tailPost onExit
         55 [.int .w64 wPtr, .int .w64 lPtr] := by
   unfold_rb
-  refine wpBlockTerm_step_eq (hBlk := rfl) ?_
   dsimp only [RbNodeFieldsOwn]
   wp_blk_steps
   cases wR with
@@ -820,9 +755,7 @@ theorem treeRemove_case34R_blk69_wp {endNode p wPtr lPtr : BitVec 64} {pB : Bool
       RbPtrTreeOwn pay p cur ∗ R) ⊢
       wpBlockTerm arm64V4Arch .erased envCtx cfg treeRemove_l2 ab post tailPost onExit
         69 [.int .w64 wPtr, .int .w64 lPtr] := by
-  refine wpBlockTerm_step_eq (hBlk := rfl) ?_
   wp_blk_steps
-  rw [BitVec.zero_or]
   exact treeRemove_case4R_blk80_wp hEntries hAllNe hCurCwf hCurBh hZCwf hZBh hRet
 
 /-- Case 3R/4R dispatch (`block 62`, `+0x2a4`): `cur` is right child of `p`, black sibling `wPtr`
@@ -849,7 +782,6 @@ theorem treeRemove_case34R_blk62_wp {endNode p wPtr rPtr : BitVec 64} {pB : Bool
       RbPtrTreeOwn pay p cur ∗ R) ⊢
       wpBlockTerm arm64V4Arch .erased envCtx cfg treeRemove_l2 ab post tailPost onExit
         62 [.int .w64 wPtr, .int .w64 rPtr, .int .w64 wL.rootPtr] := by
-  refine wpBlockTerm_step_eq (hBlk := rfl) ?_
   wp_blk_steps
   cases wL with
   | empty =>
@@ -862,7 +794,6 @@ theorem treeRemove_case34R_blk62_wp {endNode p wPtr rPtr : BitVec 64} {pB : Bool
       (isBlack := lB) (a := lD) fun hlWf => ?_)
     have hlNe := hlWf.1
     simp only [eval_cmp_eq_false_of_ne hlNe, Bool.false_eq_true, ↓reduceIte]
-    refine wpBlockTerm_step_eq (hBlk := rfl) ?_
     dsimp only [RbNodeFieldsOwn]
     wp_blk_steps
     cases lB with
@@ -873,7 +804,6 @@ theorem treeRemove_case34R_blk62_wp {endNode p wPtr rPtr : BitVec 64} {pB : Bool
       unfold_rb; dsimp only [RbNodeFieldsOwn]; sep_perm
     | true =>
       refine entails_ite_false (by decide) ?_
-      refine wpBlockTerm_step_eq (hBlk := rfl) ?_
       wp_blk_steps
       refine Entails.trans ?_
         (treeRemove_case3R_blk65_wp rfl ⟨hEntries, hAllNe, hCurCwf, hCurBh, hZCwf, hZBh⟩ hRet)

@@ -501,6 +501,19 @@ theorem linuxSvcEffects_wrapSvcState (s sRaw : X86.State) :
           rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq; simp
         rw [haddr, read16_eq_of_agree (hmem_agree hcw)]
       · rfl
+  have hrecvfrom : ∀ (cond : Bool) (w : Nat) (fl : BitVec 32) (tr : Bool) (ret : BitVec 64),
+      (if cond && s.mem.canWrite (s.readReg64 .rsi) w then
+        AsmCore.SyscallEvent.recvfrom (s.readReg32 .rdi)
+          (some ((wrapSvcState s sRaw).mem.readBytes (s.readReg64 .rsi) w)) fl tr ret
+       else AsmCore.SyscallEvent.recvfrom (s.readReg32 .rdi) none fl false ret) =
+      (if cond && s.mem.canWrite (s.readReg64 .rsi) w then
+        AsmCore.SyscallEvent.recvfrom (s.readReg32 .rdi)
+          (some (sRaw.mem.readBytes (s.readReg64 .rsi) w)) fl tr ret
+       else AsmCore.SyscallEvent.recvfrom (s.readReg32 .rdi) none fl false ret) := by
+    intro cond w fl tr ret
+    cases hcw : s.mem.canWrite (s.readReg64 .rsi) w
+    · simp only [Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+    · simp only [readBytes_eq_of_agree (hmem_agree hcw)]
   have hret_eq : (wrapSvcState s sRaw).readReg64 .rax = sRaw.readReg64 .rax := rfl
   have hst_eq : (wrapSvcState s sRaw).status = sRaw.status := rfl
   unfold linuxSvcEffects
@@ -512,6 +525,8 @@ theorem linuxSvcEffects_wrapSvcState (s sRaw : X86.State) :
     split <;> try rfl
     · -- arm 7 (`__NR_poll`)
       exact congrArg (fun ev => Effect.varTime :: _ ++ _ ++ [Effect.syscall (.ppoll ev _ _)]) hppoll_entries
+    · -- arm 45 (`__NR_recvfrom`)
+      exact congrArg (fun ev => Effect.varTime :: _ ++ _ ++ _ ++ [Effect.syscall ev]) (hrecvfrom _ _ _ _ _)
     · -- arm 271 (`__NR_ppoll`)
       exact congrArg (fun ev => Effect.varTime :: _ ++ _ ++ _ ++ _ ++ [Effect.syscall (.ppoll ev _ _)]) hppoll_entries
   | Exited _ | Signaled _ | Halted | Panicked | OutOfMemory | Exception _ => rfl
@@ -544,9 +559,12 @@ theorem linuxSvcEffects_syscallPreState (insnLen : Nat) (s s' : X86.State) :
     simp [CpuState.readReg32, CpuState.readReg64] at hrdx ⊢; rw [hrdx]
   have hw3 : (syscallPreState insnLen s).readReg32 .r10 = s.readReg32 .r10 := by
     simp [CpuState.readReg32, CpuState.readReg64] at hr10 ⊢; rw [hr10]
+  have hw4 : (syscallPreState insnLen s).readReg32 .r8 = s.readReg32 .r8 := by
+    simp [CpuState.readReg32, CpuState.readReg64] at hr8 ⊢; rw [hr8]
   have hmem : (syscallPreState insnLen s).mem = s.mem := rfl
+  have hos : (syscallPreState insnLen s).os = s.os := rfl
   unfold linuxSvcEffects
-  simp only [hrax, hrdi, hrsi, hrdx, hr10, hr8, hr9, hrsp, hw0, hw1, hw2, hw3, hmem]
+  simp only [hrax, hrdi, hrsi, hrdx, hr10, hr8, hr9, hrsp, hw0, hw1, hw2, hw3, hw4, hmem, hos]
 
 /-! ## 3. Logical Reader & Poll Helper Alignment -/
 
@@ -704,7 +722,11 @@ private theorem evalPpollEntries_props (fs : FsState) (m : X86.Memory) (ufds : B
     · split at h
       · cases h
       · cases hfd : fs.fds ((m.read32 (ufds + BitVec.ofNat 64 (idx * 8))).zeroExtend 64) with
-        | none => rw [hfd] at h; exact hstep POLLNVAL 1 (by omega) h
+        | none =>
+          rw [hfd] at h; dsimp only at h
+          split at h
+          · exact hstep POLLNVAL 1 (by omega) h
+          · cases h
         | some desc =>
           rw [hfd] at h; dsimp only at h
           split at h
@@ -795,7 +817,11 @@ private theorem evalPpollEntries_count_eq_of_agree (fs : FsState) (ufds : BitVec
     · split
       · rfl
       · cases fs.fds ((m₁.read32 (ufds + BitVec.ofNat 64 (idx * 8))).zeroExtend 64) with
-        | none => exact ih (idx + 1) (count + 1) (by omega) (hstep_hag POLLNVAL)
+        | none =>
+          dsimp only
+          split
+          · exact ih (idx + 1) (count + 1) (by omega) (hstep_hag POLLNVAL)
+          · rfl
         | some desc =>
           dsimp only
           split
@@ -1154,7 +1180,7 @@ theorem execPpollRel_write_footprint {s s' : X86.State} (hnr : s.readReg64 .rax 
              let events := s.mem.read16 (entry + 4#64)
              if fd.slt 0#32 then true
              else match s.os.fs.fds (fd.zeroExtend 64) with
-               | none => true
+               | none => !decide (fd.toNat < 3) || s.os.fs.isStdioClosed fd.toNat
                | some desc => match desc.kind with
                  | .oPath => true
                  | .socket sock => sock.isPollable &&
@@ -1284,7 +1310,7 @@ theorem execPpollRel_write_footprint {s s' : X86.State} (hnr : s.readReg64 .rax 
           let events := s.mem.read16 (entry + 4#64)
           if fd.slt 0#32 then true
           else match s.os.fs.fds (fd.zeroExtend 64) with
-            | none => true
+            | none => !decide (fd.toNat < 3) || s.os.fs.isStdioClosed fd.toNat
             | some desc => match desc.kind with
               | .oPath => true
               | .socket sock => sock.isPollable &&
@@ -1499,7 +1525,7 @@ theorem execPpollRel_running_read_footprint {s s' : X86.State} {m₂ : X86.Memor
                let events := m.read16 (entry + 4#64)
                if fd.slt 0#32 then true
                else match s.os.fs.fds (fd.zeroExtend 64) with
-                 | none => true
+                 | none => !decide (fd.toNat < 3) || s.os.fs.isStdioClosed fd.toNat
                  | some desc => match desc.kind with
                    | .oPath => true
                    | .socket sock => sock.isPollable &&
@@ -1604,7 +1630,7 @@ theorem execPpollRel_running_read_footprint {s s' : X86.State} {m₂ : X86.Memor
           let events := s.mem.read16 (entry + 4#64)
           if fd.slt 0#32 then true
           else match s.os.fs.fds (fd.zeroExtend 64) with
-            | none => true
+            | none => !decide (fd.toNat < 3) || s.os.fs.isStdioClosed fd.toNat
             | some desc => match desc.kind with
               | .oPath => true
               | .socket sock => sock.isPollable &&
@@ -1616,7 +1642,7 @@ theorem execPpollRel_running_read_footprint {s s' : X86.State} {m₂ : X86.Memor
           let events := m₂.read16 (entry + 4#64)
           if fd.slt 0#32 then true
           else match s.os.fs.fds (fd.zeroExtend 64) with
-            | none => true
+            | none => !decide (fd.toNat < 3) || s.os.fs.isStdioClosed fd.toNat
             | some desc => match desc.kind with
               | .oPath => true
               | .socket sock => sock.isPollable &&
@@ -1687,7 +1713,7 @@ theorem execPpollRel_running_read_footprint {s s' : X86.State} {m₂ : X86.Memor
              let events := m.read16 (entry + 4#64)
              if fd.slt 0#32 then true
              else match s.os.fs.fds (fd.zeroExtend 64) with
-               | none => true
+               | none => !decide (fd.toNat < 3) || s.os.fs.isStdioClosed fd.toNat
                | some desc => match desc.kind with
                  | .oPath => true
                  | .socket sock => sock.isPollable &&
@@ -1834,6 +1860,31 @@ theorem execPpollRel_running_read_footprint {s s' : X86.State} {m₂ : X86.Memor
 
 /-! ## 5. Per-Syscall Non-VM Write-Footprint & Memory-Preservation Lemmas -/
 
+private theorem lookupFdSlot_errno_eq {fs : FsState} {rawFd : BitVec 32} {err : BitVec 64}
+    (h : fs.lookupFdSlot rawFd = .errno err) : err = 9#64 := by
+  unfold AsmCore.FsState.lookupFdSlot at h
+  split at h
+  · injection h with herr; exact herr.symm
+  · dsimp only at h
+    cases hfd : fs.proc.fds (rawFd.zeroExtend 64) with
+    | none =>
+      rw [hfd] at h; dsimp only at h; split at h
+      · cases h
+      · injection h with herr; exact herr.symm
+    | some slot =>
+      rw [hfd] at h; dsimp only at h
+      cases hofd : fs.kernel.ofds slot.ofd with
+      | none => rw [hofd] at h; cases h
+      | some _ => rw [hofd] at h; cases h
+
+private theorem lookupFd_errno_eq {fs : FsState} {rawFd : BitVec 32} {err : BitVec 64}
+    (h : fs.lookupFd rawFd = .errno err) : err = 9#64 := by
+  unfold AsmCore.FsState.lookupFd at h
+  cases hsl : fs.lookupFdSlot rawFd with
+  | errno e => rw [hsl] at h; injection h with he; subst he; exact lookupFdSlot_errno_eq hsl
+  | trap _ => rw [hsl] at h; cases h
+  | ok _ => rw [hsl] at h; cases h
+
 private theorem execRead_props_aux (args : SyscallArgs) (mem : X86.Memory) (os : LinuxOsState)
     (r : SyscallResult) (hr : r = AsmCore.execRead x86Abi args mem os) (hrun : r.status = .Running) :
     (r.ret.slt 0#64 = true → r.mem = mem) ∧
@@ -1858,16 +1909,7 @@ private theorem execRead_props_aux (args : SyscallArgs) (mem : X86.Memory) (os :
   cases hlk : os.fs.lookupFd (args.a0.truncate 32) with
   | errno err =>
     rw [hlk] at hr; dsimp only at hr
-    unfold AsmCore.FsState.lookupFd at hlk
-    split at hlk
-    · injection hlk with herr; subst herr; exact hneg_branch _ (by decide) hr
-    · dsimp only at hlk
-      cases hfd : os.fs.fds ((args.a0.truncate 32).zeroExtend 64) with
-      | some _ => rw [hfd] at hlk; cases hlk
-      | none =>
-        rw [hfd] at hlk; dsimp only at hlk; split at hlk
-        · cases hlk
-        · injection hlk with herr; subst herr; exact hneg_branch _ (by decide) hr
+    have herr := lookupFd_errno_eq hlk; subst herr; exact hneg_branch _ (by decide) hr
   | trap msg => rw [hlk] at hr; exact htrap_branch _ hr
   | ok p =>
     rcases p with ⟨fd, desc⟩
@@ -1888,7 +1930,39 @@ private theorem execRead_props_aux (args : SyscallArgs) (mem : X86.Memory) (os :
             · rw [ite_of_neg hl] at hr; exact hneg_branch _ (by decide) hr
       · rw [ite_of_neg hdir] at hr
         by_cases hk : (!(desc.kind == .localFile || desc.kind == .memfd || desc.kind == .stdio)) = true
-        · rw [ite_of_pos hk] at hr; exact htrap_branch _ hr
+        · rw [ite_of_pos hk] at hr
+          cases hdk : desc.kind with
+          | eventfd efd =>
+            rw [hdk] at hr
+            unfold AsmCore.execEventfdRead at hr; dsimp only at hr
+            by_cases hcr : (!desc.accMode.canRead) = true
+            · rw [ite_of_pos hcr] at hr; exact hneg_branch _ (by decide) hr
+            · rw [ite_of_neg hcr] at hr
+              by_cases hv : decide (args.a1.toNat + args.a2.toNat > x86Abi.userVaLimit.toNat) = true
+              · rw [ite_of_pos hv] at hr; exact hneg_branch _ (by decide) hr
+              · rw [ite_of_neg hv] at hr
+                by_cases hlt8 : decide (args.a2.toNat < 8) = true
+                · rw [ite_of_pos hlt8] at hr; exact hneg_branch _ (by decide) hr
+                · rw [ite_of_neg hlt8] at hr
+                  by_cases hz : (efd.count == 0#64) = true
+                  · rw [ite_of_pos hz] at hr
+                    by_cases hnb : desc.nonblock = true
+                    · rw [ite_of_pos hnb] at hr; exact hneg_branch _ (by decide) hr
+                    · rw [ite_of_neg hnb] at hr; exact htrap_branch _ hr
+                  · rw [ite_of_neg hz] at hr
+                    by_cases hcw8 : mem.canWrite args.a1 8 = true
+                    · rw [ite_of_pos hcw8] at hr; subst hr
+                      have hge8 : 8 ≤ args.a2.toNat := by
+                        simp only [decide_eq_true_eq, Nat.not_lt] at hlt8; exact hlt8
+                      refine ⟨fun h => by simp [SyscallResult.retVal] at h, fun _ => ?_⟩
+                      refine ⟨hge8, by simp [SyscallResult.retVal, MAX_RW_COUNT], fun a hdiff => ?_⟩
+                      have hsp := writeBytes_cells_diff_inSpan hdiff
+                      simp only [SyscallResult.retVal, leBytes64, List.length_cons, List.length_nil] at hsp ⊢
+                      exact ⟨by decide, by simpa using hsp⟩
+                    · rw [ite_of_neg hcw8] at hr; exact htrap_branch _ hr
+          | epoll _ => rw [hdk] at hr; exact hneg_branch _ (by decide) hr
+          | stdio | localFile | localDir | memfd | oPath | socket _ | devUrandom | pipeEnd _ _ | custom _ =>
+            rw [hdk] at hr; exact htrap_branch _ hr
         · rw [ite_of_neg hk] at hr
           by_cases hcr : (!desc.accMode.canRead) = true
           · rw [ite_of_pos hcr] at hr; exact hneg_branch _ (by decide) hr
@@ -1968,7 +2042,14 @@ private theorem execRead_writeRet_of_running (args : SyscallArgs) (mem : X86.Mem
     apply hite; · intro _; rfl
     apply hite
     · repeat (first | (intro _; rfl) | apply hite)
-    · apply hite; · intro h; cases h
+    · apply hite
+      · cases desc.kind with
+        | eventfd efd =>
+          dsimp only; unfold AsmCore.execEventfdRead; dsimp only
+          repeat (first | (intro _; rfl) | (intro h; cases h) | apply hite)
+        | epoll _ => intro _; rfl
+        | stdio | localFile | localDir | memfd | oPath | socket _ | devUrandom | pipeEnd _ _ | custom _ =>
+          intro h; cases h
       apply hite; · intro _; rfl
       apply hite; · intro _; rfl
       apply hite
@@ -2023,12 +2104,27 @@ private theorem execWrite_mem_eq (args : SyscallArgs) (mem : X86.Memory) (os : L
     · simp only [h, ↓reduceIte]; exact hb
   unfold AsmCore.execWrite AsmCore.execWriteCommon
   simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-  cases os.fs.lookupFd (args.a0.truncate 32) with
+  cases os.fs.lookupFdSlot (args.a0.truncate 32) with
   | errno _ | trap _ => rfl
   | ok p =>
-    rcases p with ⟨fd, desc⟩; dsimp only
-    repeat (first | rfl | apply hite)
-    all_goals
+    rcases p with ⟨fd, slot, ofd⟩; dsimp only
+    let desc := AsmCore.FdEntry.ofSlotOfd slot ofd
+    have hefd : ∀ (efd : AsmCore.EventfdDesc),
+        (AsmCore.execEventfdWrite x86Abi args.a1 args.a2 fd desc efd mem os).mem = mem := by
+      intro efd; unfold AsmCore.execEventfdWrite; dsimp only; repeat (first | rfl | apply hite)
+    have hnonfile : (match desc.kind with
+        | .eventfd efd => AsmCore.execEventfdWrite x86Abi args.a1 args.a2 fd desc efd mem os
+        | .epoll _ => SyscallResult.retVal mem os (-EINVAL)
+        | _ => SyscallResult.trap mem os "unmodeled non-file fd").mem = mem := by
+      cases desc.kind with
+      | eventfd efd => exact hefd efd
+      | epoll _ | stdio | localFile | localDir | memfd | oPath | socket _ | devUrandom | pipeEnd _ _ | custom _ => rfl
+    apply hite; · rfl
+    apply hite
+    · apply hite; · rfl
+      cases os.fs.stdioOutputStream? fd slot <;>
+        (dsimp only; repeat (first | rfl | apply hite))
+    · repeat (first | rfl | exact hnonfile | apply hite)
       cases os.rlimits.rlimFsize with
       | none => dsimp only; repeat (first | rfl | apply hite)
       | some lim =>
@@ -2046,9 +2142,9 @@ private theorem execWrite_mem_eq (args : SyscallArgs) (mem : X86.Memory) (os : L
 private theorem execFcntl_mem_eq (args : SyscallArgs) (mem : X86.Memory) (os : LinuxOsState) :
     (AsmCore.execFcntl x86Abi args mem os).mem = mem := by
   unfold AsmCore.execFcntl; dsimp only
-  cases os.fs.lookupFd (args.a0.truncate 32) with
+  cases os.fs.lookupFdSlot (args.a0.truncate 32) with
   | errno _ | trap _ => rfl
-  | ok p => rcases p with ⟨_, _⟩; dsimp only; repeat (first | rfl | split)
+  | ok p => rcases p with ⟨_, _, _⟩; dsimp only; repeat (first | rfl | split)
 
 private theorem execClose_mem_eq (args : SyscallArgs) (mem : X86.Memory) (os : LinuxOsState) :
     (AsmCore.execClose x86Abi args mem os).mem = mem := by
@@ -2139,34 +2235,51 @@ private theorem execIovLoop_write_mem_eq (args : SyscallArgs)
 
 private theorem execWritev_mem_eq (args : SyscallArgs) (mem : X86.Memory) (os : LinuxOsState) :
     (AsmCore.execWritev x86Abi args mem os).mem = mem := by
-  unfold AsmCore.execWritev AsmCore.execRwvCommon; dsimp only
-  split
-  · split; · rfl
+  suffices ∀ r, r = AsmCore.execWritev x86Abi args mem os → r.mem = mem from this _ rfl
+  intro r hr
+  unfold AsmCore.execWritev AsmCore.execRwvCommon at hr; dsimp only at hr
+  rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩
+  · subst hr
     split; · rfl
     split; · rfl
     split; · rfl
     cases hri : readIovecs mem os args.a1 (args.a2.truncate 32).toNat with
     | error r => exact readIovecs_error_mem_eq mem os _ _ r hri
-    | ok iovs =>
+    | ok segs =>
+      dsimp only
+      split; · rfl
+      split; · rfl
+      split <;> rfl
+  · subst hr
+    cases (AsmCore.execWrite x86Abi { args with a1 := 0#64, a2 := 0#64 } mem os).status with
+    | Running =>
       dsimp only
       split; · rfl
       split; · rfl
       split; · rfl
-      cases os.fs.lookupFd (args.a0.truncate 32) with
-      | errno _ | trap _ => rfl
-      | ok p =>
-        rcases p with ⟨_, _⟩; dsimp only
+      split; · rfl
+      cases hri : readIovecs mem os args.a1 (args.a2.truncate 32).toNat with
+      | error r => exact readIovecs_error_mem_eq mem os _ _ r hri
+      | ok iovs =>
+        dsimp only
         split; · rfl
-        split
-        · cases os.rlimits.rlimFsize with
-          | none => exact execIovLoop_write_mem_eq args iovs mem os 0
-          | some lim =>
-            dsimp only
-            split
-            · unfold AsmCore.fsizeExceededResult; dsimp only; repeat (first | rfl | split)
-            · exact execIovLoop_write_mem_eq args _ mem os 0
-        · exact execIovLoop_write_mem_eq args iovs mem os 0
-  · rfl
+        split; · rfl
+        split; · rfl
+        cases os.fs.lookupFd (args.a0.truncate 32) with
+        | errno _ | trap _ => rfl
+        | ok p =>
+          rcases p with ⟨_, _⟩; dsimp only
+          split; · rfl
+          split
+          · cases os.rlimits.rlimFsize with
+            | none => exact execIovLoop_write_mem_eq args iovs mem os 0
+            | some lim =>
+              dsimp only
+              split
+              · unfold AsmCore.fsizeExceededResult; dsimp only; repeat (first | rfl | split)
+              · exact execIovLoop_write_mem_eq args _ mem os 0
+          · exact execIovLoop_write_mem_eq args iovs mem os 0
+    | _ => rfl
 
 private theorem execIovLoop_read_write_footprint (args : SyscallArgs)
     (segs : List (BitVec 64 × BitVec 64)) (mem : X86.Memory) (os : LinuxOsState) (acc : Nat)
@@ -2316,27 +2429,36 @@ private theorem execReadv_write_footprint (s : X86.State) (hnr : s.readReg64 .ra
           (iovs.map fun p => p.2.toNat).sum ≤ MAX_RW_COUNT := by
         have hr0 := hr_eq.symm
         unfold AsmCore.execReadv AsmCore.execRwvCommon at hr0; dsimp only at hr0
-        cases hps : (AsmCore.execRead x86Abi { x86Args s with a1 := 0#64, a2 := 0#64 } s.mem s.os).status with
-        | Running =>
-          rw [hps] at hr0; dsimp only at hr0
-          split at hr0; · rw [hr0] at hdiff; exact absurd rfl hdiff
-          split at hr0; · rw [hr0] at hdiff; exact absurd rfl hdiff
+        rcases eq_ite_cases hr0 with ⟨_, hr0⟩ | ⟨_, hr0⟩
+        · split at hr0; · rw [hr0] at hdiff; exact absurd rfl hdiff
           split at hr0; · rw [hr0] at hdiff; exact absurd rfl hdiff
           split at hr0; · rw [hr0] at hdiff; exact absurd rfl hdiff
           have hri' : readIovecs s.mem s.os (x86Args s).a1 ((x86Args s).a2.truncate 32).toNat = .ok iovs := hri
           rw [hri'] at hr0; dsimp only at hr0
           split at hr0; · rw [hr0] at hrst; cases hrst
-          rename_i hmax
           split at hr0; · rw [hr0] at hdiff; exact absurd rfl hdiff
-          split at hr0; · rw [hr0] at hdiff; exact absurd rfl hdiff
-          cases hlk : s.os.fs.lookupFd ((x86Args s).a0.truncate 32) with
-          | errno _ | trap _ => rw [hlk] at hr0; rw [hr0] at hdiff; exact absurd rfl hdiff
-          | ok p =>
-            rcases p with ⟨_, _⟩; rw [hlk] at hr0; dsimp only at hr0
-            split at hr0
-            · rw [hr0] at hdiff; exact absurd rfl hdiff
-            · exact ⟨hr0, by omega⟩
-        | _ => rw [hps] at hr0; rw [hr0] at hdiff; exact absurd rfl hdiff
+          split at hr0 <;> (rw [hr0] at hdiff; exact absurd rfl hdiff)
+        · cases hps : (AsmCore.execRead x86Abi { x86Args s with a1 := 0#64, a2 := 0#64 } s.mem s.os).status with
+          | Running =>
+            rw [hps] at hr0; dsimp only at hr0
+            split at hr0; · rw [hr0] at hdiff; exact absurd rfl hdiff
+            split at hr0; · rw [hr0] at hdiff; exact absurd rfl hdiff
+            split at hr0; · rw [hr0] at hdiff; exact absurd rfl hdiff
+            split at hr0; · rw [hr0] at hdiff; exact absurd rfl hdiff
+            have hri' : readIovecs s.mem s.os (x86Args s).a1 ((x86Args s).a2.truncate 32).toNat = .ok iovs := hri
+            rw [hri'] at hr0; dsimp only at hr0
+            split at hr0; · rw [hr0] at hrst; cases hrst
+            rename_i hmax
+            split at hr0; · rw [hr0] at hdiff; exact absurd rfl hdiff
+            split at hr0; · rw [hr0] at hdiff; exact absurd rfl hdiff
+            cases hlk : s.os.fs.lookupFd ((x86Args s).a0.truncate 32) with
+            | errno _ | trap _ => rw [hlk] at hr0; rw [hr0] at hdiff; exact absurd rfl hdiff
+            | ok p =>
+              rcases p with ⟨_, _⟩; rw [hlk] at hr0; dsimp only at hr0
+              split at hr0
+              · rw [hr0] at hdiff; exact absurd rfl hdiff
+              · exact ⟨hr0, by omega⟩
+          | _ => rw [hps] at hr0; rw [hr0] at hdiff; exact absurd rfl hdiff
       rcases hloop with ⟨hr_loop, hbound⟩
       have hprops := execIovLoop_read_write_footprint (x86Args s) iovs s.mem s.os 0 (by omega)
       dsimp only at hprops; rw [← hr_loop] at hprops
@@ -2377,6 +2499,20 @@ theorem execIoctl_write_footprint (s : X86.State) (hnr : s.readReg64 .rax = __NR
          ((x86Args s).a1.truncate 32 = TCGETS_W32 ∧ n = 36)) ∧
         InSpan (x86Args s).a2 n a := by
     intro r0 hr0 hd
+    have hwriteOut : ∀ (bs : List (BitVec 8)),
+        r0 = (if !decide ((x86Args s).a2.toNat + bs.length ≤ x86Abi.userVaLimit.toNat) then
+                SyscallResult.retVal s.mem s.os EFAULT_RET
+              else if !s.mem.canWrite (x86Args s).a2 bs.length then
+                if s.mem.canWrite (x86Args s).a2 1 then
+                  SyscallResult.trap s.mem s.os "unmodeled ioctl partial-fault arg"
+                else SyscallResult.retVal s.mem s.os EFAULT_RET
+              else SyscallResult.retVal (s.mem.writeBytes (x86Args s).a2 bs) s.os 0#64) →
+        r0.status = .Running ∧ r0.ret = 0#64 ∧ r0.writeRet = true ∧ InSpan (x86Args s).a2 bs.length a := by
+      intro bs hwo
+      rcases eq_ite_cases hwo with ⟨_, hwo⟩ | ⟨_, hwo⟩; · subst hwo; exact absurd rfl hd
+      rcases eq_ite_cases hwo with ⟨_, hwo⟩ | ⟨_, hwo⟩
+      · rcases eq_ite_cases hwo with ⟨_, hwo⟩ | ⟨_, hwo⟩ <;> (subst hwo; exact absurd rfl hd)
+      · subst hwo; exact ⟨rfl, rfl, rfl, writeBytes_cells_diff_inSpan hd⟩
     unfold AsmCore.execIoctl at hr0; dsimp only at hr0
     cases hlk : s.os.fs.lookupFd ((x86Args s).a0.truncate 32) with
     | errno _ | trap _ => rw [hlk] at hr0; subst hr0; exact absurd rfl hd
@@ -2393,31 +2529,25 @@ theorem execIoctl_write_footprint (s : X86.State) (hnr : s.readReg64 .rax = __NR
             rw [hsk] at hr0; dsimp only at hr0
             by_cases hws : ((x86Args s).a1.truncate 32 == TIOCGWINSZ_W32) = true
             · rw [ite_of_pos hws] at hr0
-              rcases eq_ite_cases hr0 with ⟨_, hr0⟩ | ⟨_, hr0⟩; · subst hr0; exact absurd rfl hd
-              subst hr0
-              have hsp := writeBytes_cells_diff_inSpan hd
-              exact ⟨rfl, rfl, rfl, 8, Or.inr (Or.inl ⟨by simpa using hws, rfl⟩), hsp⟩
+              rcases hwriteOut _ hr0 with ⟨h1, h2, h3, hsp⟩
+              exact ⟨h1, h2, h3, 8, Or.inr (Or.inl ⟨by simpa using hws, rfl⟩), hsp⟩
             · rw [ite_of_neg hws] at hr0
               by_cases htc : ((x86Args s).a1.truncate 32 == TCGETS_W32) = true
               · rw [ite_of_pos htc] at hr0
-                rcases eq_ite_cases hr0 with ⟨_, hr0⟩ | ⟨_, hr0⟩; · subst hr0; exact absurd rfl hd
-                subst hr0
-                have hsp := writeBytes_cells_diff_inSpan hd
+                rcases hwriteOut _ hr0 with ⟨h1, h2, h3, hsp⟩
                 have hlen36 : s.os.fs.ttyTermios.toBytes.length = 36 := by
                   simp only [TtyTermios.toBytes, List.length_append, List.length_cons,
                     List.length_nil, Vector.length_toList]
                 rw [hlen36] at hsp
-                exact ⟨rfl, rfl, rfl, 36, Or.inr (Or.inr ⟨by simpa using htc, rfl⟩), hsp⟩
+                exact ⟨h1, h2, h3, 36, Or.inr (Or.inr ⟨by simpa using htc, rfl⟩), hsp⟩
               · rw [ite_of_neg htc] at hr0; subst hr0; exact absurd rfl hd
         · subst hr0; exact absurd rfl hd
       · rcases eq_ite_cases hr0 with ⟨_, hr0⟩ | ⟨_, hr0⟩; · subst hr0; exact absurd rfl hd
         by_cases hfr : ((x86Args s).a1.truncate 32 == FIONREAD_W32) = true
         · rw [ite_of_pos hfr] at hr0
-          rcases eq_ite_cases hr0 with ⟨_, hr0⟩ | ⟨_, hr0⟩; · subst hr0; exact absurd rfl hd
-          subst hr0
-          have hsp := writeBytes_cells_diff_inSpan hd
+          rcases hwriteOut _ hr0 with ⟨h1, h2, h3, hsp⟩
           rw [leBytes32_length] at hsp
-          exact ⟨rfl, rfl, rfl, 4, Or.inl ⟨by simpa using hfr, rfl⟩, hsp⟩
+          exact ⟨h1, h2, h3, 4, Or.inl ⟨by simpa using hfr, rfl⟩, hsp⟩
         · rw [ite_of_neg hfr] at hr0
           rcases eq_ite_cases hr0 with ⟨_, hr0⟩ | ⟨_, hr0⟩ <;> (subst hr0; exact absurd rfl hd)
   rcases haux r hr_eq.symm hdiff with ⟨hrst, hret, hwr, n, hcmdn, hsp⟩
@@ -2438,6 +2568,22 @@ private theorem execFstat_write_props (args : SyscallArgs) (mem : X86.Memory) (o
     (a : BitVec 64) (r : SyscallResult) (hr : r = AsmCore.execFstat x86Abi args mem os)
     (hdiff : r.mem.cells a ≠ mem.cells a) :
     r.status = .Running ∧ r.ret = 0#64 ∧ r.writeRet = true ∧ InSpan args.a1 144 a := by
+  have hwriteStat : ∀ (bs : List (BitVec 8)), bs.length = 144 →
+      r = (if !decide (args.a1.toNat + bs.length ≤ x86Abi.userVaLimit.toNat) then
+              SyscallResult.retVal mem os EFAULT_RET
+            else if !mem.canWrite args.a1 bs.length then
+              if mem.canWrite args.a1 1 then
+                SyscallResult.trap mem os "unmodeled fstat partial-fault statbuf"
+              else SyscallResult.retVal mem os EFAULT_RET
+            else SyscallResult.retVal (mem.writeBytes args.a1 bs) os 0#64) →
+      r.status = .Running ∧ r.ret = 0#64 ∧ r.writeRet = true ∧ InSpan args.a1 144 a := by
+    intro bs hlen hws
+    rcases eq_ite_cases hws with ⟨_, hws⟩ | ⟨_, hws⟩; · subst hws; exact absurd rfl hdiff
+    rcases eq_ite_cases hws with ⟨_, hws⟩ | ⟨_, hws⟩
+    · rcases eq_ite_cases hws with ⟨_, hws⟩ | ⟨_, hws⟩ <;> (subst hws; exact absurd rfl hdiff)
+    · subst hws
+      have hsp := writeBytes_cells_diff_inSpan hdiff
+      rw [hlen] at hsp; exact ⟨rfl, rfl, rfl, hsp⟩
   unfold AsmCore.execFstat at hr; dsimp only at hr
   cases hlk : os.fs.lookupFd (args.a0.truncate 32) with
   | errno _ | trap _ => rw [hlk] at hr; subst hr; exact absurd rfl hdiff
@@ -2447,50 +2593,47 @@ private theorem execFstat_write_props (args : SyscallArgs) (mem : X86.Memory) (o
     · cases hsk : os.fs.stdioKindOf fd desc with
       | regFile =>
         rw [hsk] at hr; dsimp only at hr
-        rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩; · subst hr; exact absurd rfl hdiff
-        subst hr
-        have hsp := writeBytes_cells_diff_inSpan hdiff
-        rw [show x86Abi.encodeStat = encodeX86Stat from rfl, encodeX86Stat_length] at hsp
-        exact ⟨rfl, rfl, rfl, hsp⟩
+        exact hwriteStat _ (by rw [show x86Abi.encodeStat = encodeX86Stat from rfl]; exact encodeX86Stat_length ..) hr
       | pipe =>
         rw [hsk] at hr; dsimp only at hr
-        rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩; · subst hr; exact absurd rfl hdiff
-        subst hr
-        have hsp := writeBytes_cells_diff_inSpan hdiff
-        have hlen : (encodeGenericStdioStat .pipe).length = 128 := by decide +kernel
-        rw [hlen] at hsp
-        exact ⟨rfl, rfl, rfl, inSpan_mono (by omega) hsp⟩
+        exact hwriteStat _ (by rw [show x86Abi.encodeDevStat = encodeX86DevStat from rfl]; exact encodeX86DevStat_length ..) hr
       | tty =>
         rw [hsk] at hr; dsimp only at hr
-        rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩; · subst hr; exact absurd rfl hdiff
-        subst hr
-        have hsp := writeBytes_cells_diff_inSpan hdiff
-        have hlen : (encodeGenericStdioStat .tty).length = 128 := by decide +kernel
-        rw [hlen] at hsp
-        exact ⟨rfl, rfl, rfl, inSpan_mono (by omega) hsp⟩
+        exact hwriteStat _ (by rw [show x86Abi.encodeDevStat = encodeX86DevStat from rfl]; exact encodeX86DevStat_length ..) hr
     · rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩
+      · exact hwriteStat _ (by rw [show x86Abi.encodeDevStat = encodeX86DevStat from rfl]; exact encodeX86DevStat_length ..) hr
       · rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩; · subst hr; exact absurd rfl hdiff
-        subst hr
-        have hsp := writeBytes_cells_diff_inSpan hdiff
-        rw [show x86Abi.encodeDevStat = encodeX86DevStat from rfl, encodeX86DevStat_length] at hsp
-        exact ⟨rfl, rfl, rfl, hsp⟩
-      · rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩; · subst hr; exact absurd rfl hdiff
-        rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩; · subst hr; exact absurd rfl hdiff
-        subst hr
-        have hsp := writeBytes_cells_diff_inSpan hdiff
-        rw [show x86Abi.encodeStat = encodeX86Stat from rfl, encodeX86Stat_length] at hsp
-        exact ⟨rfl, rfl, rfl, hsp⟩
+        exact hwriteStat _ (by rw [show x86Abi.encodeStat = encodeX86Stat from rfl]; exact encodeX86Stat_length ..) hr
 
 private theorem execNewfstatat_write_props (args : SyscallArgs) (mem : X86.Memory) (os : LinuxOsState)
     (a : BitVec 64) (r : SyscallResult) (hr : r = execNewfstatat x86Abi args mem os)
     (hdiff : r.mem.cells a ≠ mem.cells a) :
     r.status = .Running ∧ r.ret = 0#64 ∧ r.writeRet = true ∧ InSpan args.a2 144 a := by
-  unfold execNewfstatat at hr; dsimp only at hr
-  rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩; · subst hr; exact absurd rfl hdiff
-  cases hcs : readCString mem args.a1 with
-  | trap _ | errno _ => rw [hcs] at hr; subst hr; exact absurd rfl hdiff
-  | ok rawPath =>
-    rw [hcs] at hr; dsimp only at hr
+  have hpath : ∀ (rawPath : String),
+      r = (if rawPath.isEmpty && ((args.a3.truncate 32 &&& AsmCore.AT_EMPTY_PATH_W32) != 0#32) &&
+              !(args.a0.truncate 32).slt 0#32 then
+            AsmCore.execFstat x86Abi { args with a0 := args.a0, a1 := args.a2 } mem os
+          else
+            match resolveAtPath os.fs (args.a0.truncate 32) rawPath
+                (followLast := (args.a3.truncate 32 &&& AsmCore.AT_SYMLINK_NOFOLLOW_W32) == 0#32)
+                (allowEmpty := (args.a3.truncate 32 &&& AsmCore.AT_EMPTY_PATH_W32) != 0#32) with
+            | .trap msg => SyscallResult.trap mem os msg
+            | .errno err => SyscallResult.retVal mem os (-err)
+            | .ok (_, _, none) => SyscallResult.retVal mem os (-ENOENT)
+            | .ok (_, _, some targetIno) =>
+              match os.fs.tree.inodes targetIno with
+              | none => SyscallResult.retVal mem os (-ENOENT)
+              | some inode =>
+                let statBytes := x86Abi.encodeStat targetIno inode (os.fs.tree.linkCount targetIno)
+                if !decide (args.a2.toNat + statBytes.length ≤ x86Abi.userVaLimit.toNat) then
+                  SyscallResult.retVal mem os EFAULT_RET
+                else if !mem.canWrite args.a2 statBytes.length then
+                  if mem.canWrite args.a2 1 then
+                    SyscallResult.trap mem os "unmodeled newfstatat partial-fault statbuf"
+                  else SyscallResult.retVal mem os EFAULT_RET
+                else SyscallResult.retVal (mem.writeBytes args.a2 statBytes) os 0#64) →
+      r.status = .Running ∧ r.ret = 0#64 ∧ r.writeRet = true ∧ InSpan args.a2 144 a := by
+    intro rawPath hr
     rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩
     · exact execFstat_write_props _ mem os a r hr hdiff
     · cases hres : resolveAtPath os.fs (args.a0.truncate 32) rawPath _ false false false false _ with
@@ -2507,10 +2650,20 @@ private theorem execNewfstatat_write_props (args : SyscallArgs) (mem : X86.Memor
           | some inode =>
             rw [hino] at hr; dsimp only at hr
             rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩; · subst hr; exact absurd rfl hdiff
-            subst hr
-            have hsp := writeBytes_cells_diff_inSpan hdiff
-            rw [show x86Abi.encodeStat = encodeX86Stat from rfl, encodeX86Stat_length] at hsp
-            exact ⟨rfl, rfl, rfl, hsp⟩
+            rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩
+            · rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩ <;> (subst hr; exact absurd rfl hdiff)
+            · subst hr
+              have hsp := writeBytes_cells_diff_inSpan hdiff
+              rw [show x86Abi.encodeStat = encodeX86Stat from rfl, encodeX86Stat_length] at hsp
+              exact ⟨rfl, rfl, rfl, hsp⟩
+  unfold execNewfstatat at hr; dsimp only at hr
+  rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩; · subst hr; exact absurd rfl hdiff
+  by_cases hnull : (args.a1 == 0#64 && (args.a3.truncate 32 &&& AsmCore.AT_EMPTY_PATH_W32) != 0#32) = true
+  · rw [ite_of_pos hnull] at hr; dsimp only at hr; exact hpath "" hr
+  · rw [ite_of_neg hnull] at hr
+    cases hcs : readCString mem args.a1 with
+    | trap _ | errno _ => rw [hcs] at hr; subst hr; exact absurd rfl hdiff
+    | ok rawPath => rw [hcs] at hr; dsimp only at hr; exact hpath rawPath hr
 
 private theorem execDevUrandomReadRel_write_footprint {s s' : X86.State} {pos : Nat}
     {acc : FdAccessMode} {a : BitVec 64}
@@ -2667,7 +2820,8 @@ private theorem execArchPrctl_write_footprint (s : X86.State) (hrun : s.status =
           have hcode : (s.readReg32 .rdi).zeroExtend 64 = ARCH_GET_FS := by
             simpa [CpuState.readReg32, CpuState.readReg64] using h3
           refine ⟨s.readReg64 .rsi, 8, ?_, hsp⟩
-          unfold linuxSvcEffects; rw [hst', hnr, hrax']; simp [__NR_arch_prctl, hcode]
+          unfold linuxSvcEffects; rw [hst', hnr, hrax']
+          simp [__NR_arch_prctl, hcode, ARCH_SET_FS, ARCH_SET_GS, ARCH_GET_FS, ARCH_GET_GS]
       · rw [ite_of_neg h3] at hdiff ⊢
         by_cases h4 : (((s.readReg64 .rdi).truncate 32).zeroExtend 64 == ARCH_GET_GS) = true
         · rw [ite_of_pos h4] at hdiff ⊢
@@ -2681,7 +2835,8 @@ private theorem execArchPrctl_write_footprint (s : X86.State) (hrun : s.status =
             have hcode : (s.readReg32 .rdi).zeroExtend 64 = ARCH_GET_GS := by
               simpa [CpuState.readReg32, CpuState.readReg64] using h4
             refine ⟨s.readReg64 .rsi, 8, ?_, hsp⟩
-            unfold linuxSvcEffects; rw [hst', hnr, hrax']; simp [__NR_arch_prctl, hcode]
+            unfold linuxSvcEffects; rw [hst', hnr, hrax']
+            simp [__NR_arch_prctl, hcode, ARCH_SET_FS, ARCH_SET_GS, ARCH_GET_FS, ARCH_GET_GS]
         · rw [ite_of_neg h4] at hdiff; simp [CpuState.setStatus] at hdiff
 
 private theorem execClockGettimeRel_write_footprint {s s' : X86.State}
@@ -2691,6 +2846,8 @@ private theorem execClockGettimeRel_write_footprint {s s' : X86.State}
   unfold execClockGettimeRel liftRel AsmCore.execClockGettimeRel at h; dsimp only [x86Args] at h
   rcases ite_prop_cases h with ⟨_, h⟩ | ⟨_, h⟩; · rw [h, applySyscallResult_mem] at hdiff; exact absurd rfl hdiff
   rcases ite_prop_cases h with ⟨_, h⟩ | ⟨_, h⟩; · rw [h, applySyscallResult_mem] at hdiff; exact absurd rfl hdiff
+  rcases ite_prop_cases h with ⟨_, h⟩ | ⟨_, h⟩
+  · rcases ite_prop_cases h with ⟨_, h⟩ | ⟨_, h⟩ <;> (rw [h, applySyscallResult_mem] at hdiff; exact absurd rfl hdiff)
   rcases h with ⟨ts, hs'⟩
   subst hs'
   rw [applySyscallResult_mem] at hdiff
@@ -2803,6 +2960,8 @@ private theorem execSigaltstack_write_footprint (s : X86.State)
     · rw [ite_of_pos huoss0] at hr0; subst hr0; exact absurd rfl hd
     · rw [ite_of_neg huoss0] at hr0
       rcases eq_ite_cases hr0 with ⟨_, hr0⟩ | ⟨_, hr0⟩; · subst hr0; exact absurd rfl hd
+      rcases eq_ite_cases hr0 with ⟨_, hr0⟩ | ⟨_, hr0⟩
+      · rcases eq_ite_cases hr0 with ⟨_, hr0⟩ | ⟨_, hr0⟩ <;> (subst hr0; exact absurd rfl hd)
       subst hr0
       have hsp := writeBytes_cells_diff_inSpan hd
       rw [sigAltStack_toBytes_length] at hsp
@@ -2842,11 +3001,12 @@ private theorem execRtSigaction_write_footprint (s : X86.State)
     rcases eq_ite_cases hr0 with ⟨_, hr0⟩ | ⟨_, hr0⟩; · subst hr0; exact absurd rfl hd
     rcases eq_ite_cases hr0 with ⟨_, hr0⟩ | ⟨_, hr0⟩; · subst hr0; exact absurd rfl hd
     rcases eq_ite_cases hr0 with ⟨_, hr0⟩ | ⟨_, hr0⟩; · subst hr0; exact absurd rfl hd
-    rcases eq_ite_cases hr0 with ⟨_, hr0⟩ | ⟨_, hr0⟩; · subst hr0; exact absurd rfl hd
     by_cases hold0 : (s.readReg64 .rdx == 0#64) = true
     · rw [ite_of_pos hold0] at hr0; subst hr0; exact absurd rfl hd
     · rw [ite_of_neg hold0] at hr0
       rcases eq_ite_cases hr0 with ⟨_, hr0⟩ | ⟨_, hr0⟩; · subst hr0; exact absurd rfl hd
+      rcases eq_ite_cases hr0 with ⟨_, hr0⟩ | ⟨_, hr0⟩
+      · rcases eq_ite_cases hr0 with ⟨_, hr0⟩ | ⟨_, hr0⟩ <;> (subst hr0; exact absurd rfl hd)
       subst hr0
       have hsp := writeBytes_cells_diff_inSpan hd
       rw [sigAction_toBytes_length] at hsp
@@ -2890,7 +3050,7 @@ private theorem execRtSigprocmask_write_footprint (s : X86.State)
       have hpair :
           let p :=
             if s.readReg64 .rdx == 0#64 then (s.mem, 0#64)
-            else if !decide ((s.readReg64 .rdx).toNat + 8 ≤ 2 ^ 64) || !s.mem.canWrite (s.readReg64 .rdx) 8 then
+            else if !decide ((s.readReg64 .rdx).toNat + 8 ≤ x86Abi.userVaLimit.toNat) || !s.mem.canWrite (s.readReg64 .rdx) 8 then
               (s.mem, EFAULT_RET)
             else (s.mem.writeBytes (s.readReg64 .rdx) (leBytes64 s.os.sigMask), 0#64)
           p.1.cells a ≠ s.mem.cells a →
@@ -2899,12 +3059,13 @@ private theorem execRtSigprocmask_write_footprint (s : X86.State)
         by_cases hold0 : (s.readReg64 .rdx == 0#64) = true
         · rw [ite_of_pos hold0]; intro hne; exact absurd rfl hne
         · rw [ite_of_neg hold0]
-          by_cases hbad : (!decide ((s.readReg64 .rdx).toNat + 8 ≤ 2 ^ 64) || !s.mem.canWrite (s.readReg64 .rdx) 8) = true
+          by_cases hbad : (!decide ((s.readReg64 .rdx).toNat + 8 ≤ x86Abi.userVaLimit.toNat) || !s.mem.canWrite (s.readReg64 .rdx) 8) = true
           · rw [ite_of_pos hbad]; intro hne; exact absurd rfl hne
           · rw [ite_of_neg hbad]; intro hne
             have hsp := writeBytes_cells_diff_inSpan hne
             rw [leBytes64_length] at hsp
             exact ⟨rfl, fun heq => hold0 (by simp [heq]), hsp⟩
+      rcases eq_ite_cases hr0 with ⟨_, hr0⟩ | ⟨_, hr0⟩; · subst hr0; exact absurd rfl hd
       rcases eq_ite_cases hr0 with ⟨_, hr0⟩ | ⟨_, hr0⟩
       · subst hr0; rcases hpair hd with ⟨hret, hne, hsp⟩; exact ⟨hret, rfl, hne, hsp⟩
       · rcases eq_ite_cases hr0 with ⟨_, hr0⟩ | ⟨_, hr0⟩
@@ -2934,7 +3095,9 @@ private theorem execRtSigprocmask_write_footprint (s : X86.State)
 
 /-! ## 6. `Syscall.standard` Case Dispatch & Universal Non-VM Write-Footprint Completeness -/
 
-/-- Inductive view of every entry in `X86.Syscall.standardTable` (38 modeled syscalls + unmodeled). -/
+/-- Inductive view of every entry in `X86.Syscall.standardTable` (69 modeled syscalls + unmodeled).
+    Syscalls hitting the sound wildcard fallback in `linuxSvcEffects` are grouped under
+    `.varTimeOnly`. -/
 private inductive StdCase (s s' : X86.State) : Prop
   | read             (hnr : s.readReg64 .rax = __NR_read)             (h : execReadRel s s')
   | write            (hnr : s.readReg64 .rax = __NR_write)            (h : s' = liftHandler AsmCore.execWrite s)
@@ -2960,7 +3123,7 @@ private inductive StdCase (s s' : X86.State) : Prop
   | munmap           (hnr : s.readReg64 .rax = __NR_munmap)           (h : s' = liftHandler AsmCore.execMunmap s)
   | mprotect         (hnr : s.readReg64 .rax = __NR_mprotect)         (h : s' = liftHandler AsmCore.execMprotect s)
   | mremap           (hnr : s.readReg64 .rax = __NR_mremap)           (h : execMremapRel s s')
-  | madvise          (hnr : s.readReg64 .rax = __NR_madvise)          (h : s' = liftHandler AsmCore.execMadvise s)
+  | madvise          (hnr : s.readReg64 .rax = __NR_madvise)          (h : execMadviseRel s s')
   | rtSigaction      (hnr : s.readReg64 .rax = __NR_rt_sigaction)     (h : s' = liftHandler AsmCore.execRtSigaction s)
   | rtSigprocmask    (hnr : s.readReg64 .rax = __NR_rt_sigprocmask)   (h : s' = liftHandler AsmCore.execRtSigprocmask s)
   | sigaltstack      (hnr : s.readReg64 .rax = __NR_sigaltstack)      (h : s' = liftHandler AsmCore.execSigaltstack s)
@@ -2974,8 +3137,35 @@ private inductive StdCase (s s' : X86.State) : Prop
   | setTidAddress    (hnr : s.readReg64 .rax = __NR_set_tid_address)  (h : s' = liftHandler AsmCore.execSetTidAddress s)
   | futex            (hnr : s.readReg64 .rax = __NR_futex)            (h : s' = liftHandler AsmCore.execFutex s)
   | schedGetaffinity (hnr : s.readReg64 .rax = __NR_sched_getaffinity) (h : execSchedGetaffinityRel s s')
+  | schedYield       (hnr : s.readReg64 .rax = __NR_sched_yield)      (h : s' = liftHandler AsmCore.execSchedYield s)
+  | varTimeOnly      (hvt : X86.Effect.varTime ∈ linuxSvcEffects s s')
   | unmodeled        (hfind : Syscall.standardTable.find? (·.1 == s.readReg64 .rax) = none)
                      (h : s' = s.setStatus (.Exception "unmodeled syscall"))
+
+private theorem varTime_mem_of_wildcard {s s' : X86.State} {nr : BitVec 64}
+    (hnr : s.readReg64 .rax = nr)
+    (hother : nr.toNat ∉ ([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 20, 24,
+      25, 28, 39, 60, 72, 131, 158, 186, 200, 202, 204, 218, 228, 231, 234, 257, 262, 271, 318] : List Nat)) :
+    X86.Effect.varTime ∈ linuxSvcEffects s s' := by
+  unfold linuxSvcEffects
+  rw [hnr]
+  cases s'.status with
+  | Running =>
+    dsimp only
+    split <;> (
+      try dsimp only
+      first
+      | exact List.mem_cons_self
+      | (split <;> (try dsimp only) <;> exact List.mem_cons_self)
+      | (exfalso; apply hother; simp_all))
+  | Exited _ | Signaled _ =>
+    dsimp only
+    split <;> (
+      try dsimp only
+      first
+      | exact List.mem_cons_self
+      | (exfalso; apply hother; simp_all))
+  | _ => simp
 
 private theorem standard_to_case {s s' : X86.State} (hstd : Syscall.standard s s') :
     StdCase s s' := by
@@ -2989,58 +3179,117 @@ private theorem standard_to_case {s s' : X86.State} (hstd : Syscall.standard s s
     have hbeq := List.find?_some hfind
     dsimp only at hbeq
     have hnr : s.readReg64 .rax = nr := (beq_iff_eq.mp hbeq).symm
-    simp only [Syscall.standardTable, Syscall.stdioTable, Syscall.fileIoOnlyTable,
-      Syscall.pollTable, Syscall.allocTable, Syscall.signalsTable, Syscall.timeTable,
-      Syscall.randomTable, Syscall.miscTable, List.mem_append, List.mem_cons,
-      List.not_mem_nil, or_false, Prod.mk.injEq] at hmem
+    simp only [Syscall.standardTable, List.mem_append] at hmem
     rcases hmem with
-      ((((((((⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩) |
-        (⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
-         ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩)) |
-        (⟨rfl, rfl⟩ | ⟨rfl, rfl⟩)) |
-        (⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩)) |
-        (⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩)) |
-        ⟨rfl, rfl⟩) |
-        ⟨rfl, rfl⟩) |
-        (⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩))
-    · exact .read hnr hstd
-    · exact .write hnr hstd
-    · exact .exit hnr hstd
-    · exact .exitGroup hnr hstd
-    · exact .open_ hnr hstd
-    · exact .openat hnr hstd
-    · exact .close hnr hstd
-    · exact .stat hnr hstd
-    · exact .fstat hnr hstd
-    · exact .lstat hnr hstd
-    · exact .newfstatat hnr hstd
-    · exact .lseek hnr hstd
-    · exact .pread64 hnr hstd
-    · exact .readv hnr hstd
-    · exact .writev hnr hstd
-    · exact .fcntl hnr hstd
-    · exact .ioctl hnr hstd
-    · exact .poll hnr hstd
-    · exact .ppoll hnr hstd
-    · exact .brk hnr hstd
-    · exact .mmap hnr hstd
-    · exact .munmap hnr hstd
-    · exact .mprotect hnr hstd
-    · exact .mremap hnr hstd
-    · exact .madvise hnr hstd
-    · exact .rtSigaction hnr hstd
-    · exact .rtSigprocmask hnr hstd
-    · exact .sigaltstack hnr hstd
-    · exact .tkill hnr hstd
-    · exact .tgkill hnr hstd
-    · exact .clockGettime hnr hstd
-    · exact .getrandom hnr hstd
-    · exact .archPrctl hnr hstd
-    · exact .getpid hnr hstd
-    · exact .gettid hnr hstd
-    · exact .setTidAddress hnr hstd
-    · exact .futex hnr hstd
-    · exact .schedGetaffinity hnr hstd
+      ((((((((hmem | hmem) | hmem) | hmem) | hmem) | hmem) | hmem) | hmem) | hmem) | hmem
+    · -- stdioTable
+      simp only [Syscall.stdioTable, liftTable, AsmCore.Syscall.stdioTable, x86StdioNrs,
+        List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hmem
+      rcases hmem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+      · exact .read hnr hstd
+      · exact .write hnr hstd
+      · exact .readv hnr hstd
+      · exact .writev hnr hstd
+      · exact .exit hnr hstd
+      · exact .exitGroup hnr hstd
+    · -- fileIoOnlyTable
+      simp only [Syscall.fileIoOnlyTable, liftTable, AsmCore.Syscall.fileIoOnlyTable, x86FileIoNrs,
+        List.map_append, List.map_cons, List.map_nil, List.mem_append, List.mem_cons,
+        List.not_mem_nil, or_false, Prod.mk.injEq] at hmem
+      rcases hmem with hmem | (⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩)
+      · rcases hmem with
+          ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
+          ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
+          ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
+          ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ |
+          ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+        · exact .fcntl hnr hstd
+        · exact .ioctl hnr hstd
+        · exact .varTimeOnly (varTime_mem_of_wildcard hnr (by decide))
+        · exact .varTimeOnly (varTime_mem_of_wildcard hnr (by decide))
+        · exact .varTimeOnly (varTime_mem_of_wildcard hnr (by decide))
+        · exact .varTimeOnly (varTime_mem_of_wildcard hnr (by decide))
+        · exact .openat hnr hstd
+        · exact .close hnr hstd
+        · exact .lseek hnr hstd
+        · exact .pread64 hnr hstd
+        · exact .varTimeOnly (varTime_mem_of_wildcard hnr (by decide))
+        · exact .newfstatat hnr hstd
+        · exact .fstat hnr hstd
+        · exact .varTimeOnly (varTime_mem_of_wildcard hnr (by decide))
+        · exact .varTimeOnly (varTime_mem_of_wildcard hnr (by decide))
+        · exact .varTimeOnly (varTime_mem_of_wildcard hnr (by decide))
+        · exact .varTimeOnly (varTime_mem_of_wildcard hnr (by decide))
+        · exact .varTimeOnly (varTime_mem_of_wildcard hnr (by decide))
+        · exact .varTimeOnly (varTime_mem_of_wildcard hnr (by decide))
+        · exact .varTimeOnly (varTime_mem_of_wildcard hnr (by decide))
+        · exact .varTimeOnly (varTime_mem_of_wildcard hnr (by decide))
+        · exact .varTimeOnly (varTime_mem_of_wildcard hnr (by decide))
+        · exact .varTimeOnly (varTime_mem_of_wildcard hnr (by decide))
+        · exact .varTimeOnly (varTime_mem_of_wildcard hnr (by decide))
+        · exact .varTimeOnly (varTime_mem_of_wildcard hnr (by decide))
+        · exact .varTimeOnly (varTime_mem_of_wildcard hnr (by decide))
+      · exact .open_ hnr hstd
+      · exact .stat hnr hstd
+      · exact .lstat hnr hstd
+    · -- pollTable
+      simp only [Syscall.pollTable, liftTable, AsmCore.Syscall.pollTable, x86PollNrs,
+        List.map_append, List.map_cons, List.map_nil, List.mem_append, List.mem_cons,
+        List.not_mem_nil, or_false, Prod.mk.injEq] at hmem
+      rcases hmem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+      · exact .ppoll hnr hstd
+      · exact .poll hnr hstd
+    · -- eventpollTable
+      simp only [Syscall.eventpollTable, liftTable, AsmCore.Syscall.eventpollTable, x86EventpollNrs,
+        List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hmem
+      rcases hmem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+        exact .varTimeOnly (varTime_mem_of_wildcard hnr (by decide))
+    · -- allocTable
+      simp only [Syscall.allocTable, liftTable, AsmCore.Syscall.allocTable, x86AllocNrs,
+        List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hmem
+      rcases hmem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+      · exact .brk hnr hstd
+      · exact .munmap hnr hstd
+      · exact .mremap hnr hstd
+      · exact .mmap hnr hstd
+      · exact .mprotect hnr hstd
+      · exact .madvise hnr hstd
+    · -- signalsTable
+      simp only [Syscall.signalsTable, liftTable, AsmCore.Syscall.signalsTable, x86SignalsNrs,
+        List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hmem
+      rcases hmem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+      · exact .tkill hnr hstd
+      · exact .tgkill hnr hstd
+      · exact .sigaltstack hnr hstd
+      · exact .rtSigaction hnr hstd
+      · exact .rtSigprocmask hnr hstd
+    · -- timeTable
+      simp only [Syscall.timeTable, liftTable, AsmCore.Syscall.timeTable, x86TimeNrs,
+        List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hmem
+      rcases hmem with ⟨rfl, rfl⟩
+      exact .clockGettime hnr hstd
+    · -- randomTable
+      simp only [Syscall.randomTable, liftTable, AsmCore.Syscall.randomTable, x86RandomNrs,
+        List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hmem
+      rcases hmem with ⟨rfl, rfl⟩
+      exact .getrandom hnr hstd
+    · -- miscTable
+      simp only [Syscall.miscTable, liftTable, AsmCore.Syscall.miscTable, x86MiscNrs,
+        List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hmem
+      rcases hmem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+      · exact .archPrctl hnr hstd
+      · exact .setTidAddress hnr hstd
+      · exact .futex hnr hstd
+      · exact .schedGetaffinity hnr hstd
+      · exact .schedYield hnr hstd
+      · exact .varTimeOnly (varTime_mem_of_wildcard hnr (by decide))
+      · exact .getpid hnr hstd
+      · exact .gettid hnr hstd
+    · -- netTable
+      simp only [Syscall.netTable, liftTable, AsmCore.Syscall.netTable, x86NetNrs,
+        List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hmem
+      rcases hmem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+        exact .varTimeOnly (varTime_mem_of_wildcard hnr (by decide))
 
 private theorem standard_of_find? {s s' : X86.State} {nr : BitVec 64} {rel : Syscall.SyscallRel}
     (hnr : s.readReg64 .rax = nr)
@@ -3112,9 +3361,12 @@ theorem syscall_standard_nonVm_write_footprint {s s' : X86.State}
     have hrax' : (liftHandler execNewfstatat s).readReg64 .rax = 0#64 := by rw [liftHandler, applySyscallResult_readReg64_rax hwr, hret]
     refine ⟨s.readReg64 .rdx, 144, ?_, hsp⟩
     unfold linuxSvcEffects at hnovt ⊢; rw [hst', hnr, hrax'] at hnovt ⊢
-    cases hcs : readLogicalCStringAux s.mem (s.readReg64 .rsi) 4096 [] with
-    | none => simp [__NR_newfstatat, hcs] at hnovt
-    | some path => simp [__NR_newfstatat, hcs]
+    by_cases hnull : (s.readReg64 .rsi == 0#64 && (s.readReg32 .r10 &&& AsmCore.AT_EMPTY_PATH_W32) != 0#32) = true
+    · simp [__NR_newfstatat, hnull]
+    · have hnullf := Bool.eq_false_iff.mpr hnull
+      cases hcs : readLogicalCStringAux s.mem (s.readReg64 .rsi) 4096 [] with
+      | none => simp [__NR_newfstatat, hnullf, hcs] at hnovt
+      | some path => simp [__NR_newfstatat, hnullf, hcs]
   | lseek _ h => subst h; intro a hd; rw [liftHandler, applySyscallResult_mem] at hd; exact absurd (congrArg (fun m => m.cells a) (execLseek_mem_eq _ _ _)) hd
   | pread64 hnr h => exact execPread64Rel_write_footprint hnr h
   | readv hnr h => subst h; exact execReadv_write_footprint s hnr hnovt
@@ -3142,6 +3394,8 @@ theorem syscall_standard_nonVm_write_footprint {s s' : X86.State}
   | setTidAddress _ h => subst h; intro a hd; rw [liftHandler, applySyscallResult_mem] at hd; exact absurd rfl hd
   | futex _ h => subst h; intro a hd; rw [liftHandler, applySyscallResult_mem] at hd; exact absurd (congrArg (fun m => m.cells a) (execFutex_mem_eq _ _ _)) hd
   | schedGetaffinity hnr h => exact execSchedGetaffinityRel_write_footprint hnr h
+  | schedYield _ h => subst h; intro a hd; rw [liftHandler, applySyscallResult_mem] at hd; exact absurd rfl hd
+  | varTimeOnly hvt => exact absurd hvt hnovt
   | unmodeled _ h => subst h; intro a hd; exact absurd rfl hd
 
 /-- Clobbering `RCX` and `R11` on `SYSCALL` return (`evalSvcRel`) leaves `X86.linuxSvcEffects`
@@ -3200,7 +3454,7 @@ theorem execRtSigprocmask_signaled_write_footprint (s : X86.State)
         (rcases eq_ite_cases hr0 with ⟨_, hr0⟩ | ⟨_, hr0⟩))
     · have h1f := Bool.eq_false_iff.mpr h1
       simp only [h1f, Bool.false_eq_true, ↓reduceIte] at hr0
-      by_cases h2 : (!decide ((x86Args s).a2.toNat + 8 ≤ 2 ^ 64) || !s.mem.canWrite (x86Args s).a2 8) = true
+      by_cases h2 : (!decide ((x86Args s).a2.toNat + 8 ≤ x86Abi.userVaLimit.toNat) || !s.mem.canWrite (x86Args s).a2 8) = true
       · simp only [h2, ↓reduceIte] at hr0
         repeat (first | (subst hr0; exact absurd rfl hcell) |
           (rcases eq_ite_cases hr0 with ⟨_, hr0⟩ | ⟨_, hr0⟩))
@@ -3256,7 +3510,7 @@ theorem execMprotect_preserves_read8 (s : X86.State) (a : BitVec 64) :
   rw [liftHandler, applySyscallResult_mem]
   have haux : ∀ r, r = AsmCore.execMprotect x86Abi (x86Args s) s.mem s.os → r.mem.read8 a = s.mem.read8 a := by
     intro r hr
-    unfold AsmCore.execMprotect at hr; dsimp only at hr
+    unfold AsmCore.execMprotect AsmCore.execMprotectMapped at hr; dsimp only at hr
     repeat (first | (subst hr; rfl) | (subst hr; exact setPermNonFrozen_read8 _ _ _ _ _) |
       (rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩))
   exact haux _ rfl
@@ -3338,7 +3592,34 @@ private theorem execRead_read_indep (args : SyscallArgs) {m₁ m₂ : X86.Memory
               · rw [ite_of_neg hl] at hr₁ hr₂; subst hr₁ hr₂; exact ⟨sameResultNonMem_retVal rfl rfl, hp⟩
         · rw [ite_of_neg hdir] at hr₁ hr₂
           by_cases hk : (!(desc.kind == .localFile || desc.kind == .memfd || desc.kind == .stdio)) = true
-          · rw [ite_of_pos hk] at hr₁ hr₂; subst hr₁ hr₂; exact ⟨sameResultNonMem_trap rfl, hp⟩
+          · rw [ite_of_pos hk] at hr₁ hr₂
+            cases hdk : desc.kind with
+            | eventfd efd =>
+              rw [hdk] at hr₁ hr₂
+              unfold AsmCore.execEventfdRead at hr₁ hr₂; dsimp only at hr₁ hr₂
+              rw [hcw args.a1 8] at hr₁
+              by_cases hcr : (!desc.accMode.canRead) = true
+              · rw [ite_of_pos hcr] at hr₁ hr₂; subst hr₁ hr₂; exact ⟨sameResultNonMem_retVal rfl rfl, hp⟩
+              · rw [ite_of_neg hcr] at hr₁ hr₂
+                by_cases hv : decide (args.a1.toNat + args.a2.toNat > x86Abi.userVaLimit.toNat) = true
+                · rw [ite_of_pos hv] at hr₁ hr₂; subst hr₁ hr₂; exact ⟨sameResultNonMem_retVal rfl rfl, hp⟩
+                · rw [ite_of_neg hv] at hr₁ hr₂
+                  by_cases hlt8 : decide (args.a2.toNat < 8) = true
+                  · rw [ite_of_pos hlt8] at hr₁ hr₂; subst hr₁ hr₂; exact ⟨sameResultNonMem_retVal rfl rfl, hp⟩
+                  · rw [ite_of_neg hlt8] at hr₁ hr₂
+                    by_cases hz : (efd.count == 0#64) = true
+                    · rw [ite_of_pos hz] at hr₁ hr₂
+                      by_cases hnb : desc.nonblock = true
+                      · rw [ite_of_pos hnb] at hr₁ hr₂; subst hr₁ hr₂; exact ⟨sameResultNonMem_retVal rfl rfl, hp⟩
+                      · rw [ite_of_neg hnb] at hr₁ hr₂; subst hr₁ hr₂; exact ⟨sameResultNonMem_trap rfl, hp⟩
+                    · rw [ite_of_neg hz] at hr₁ hr₂
+                      by_cases hcw8 : m₂.canWrite args.a1 8 = true
+                      · rw [ite_of_pos hcw8] at hr₁ hr₂; subst hr₁ hr₂
+                        exact ⟨sameResultNonMem_retVal rfl rfl, writeBytes_samePerms hp _ _⟩
+                      · rw [ite_of_neg hcw8] at hr₁ hr₂; subst hr₁ hr₂; exact ⟨sameResultNonMem_trap rfl, hp⟩
+            | epoll _ => rw [hdk] at hr₁ hr₂; subst hr₁ hr₂; exact ⟨sameResultNonMem_retVal rfl rfl, hp⟩
+            | stdio | localFile | localDir | memfd | oPath | socket _ | devUrandom | pipeEnd _ _ | custom _ =>
+              rw [hdk] at hr₁ hr₂; subst hr₁ hr₂; exact ⟨sameResultNonMem_trap rfl, hp⟩
           · rw [ite_of_neg hk] at hr₁ hr₂
             by_cases hcr : (!desc.accMode.canRead) = true
             · rw [ite_of_pos hcr] at hr₁ hr₂; subst hr₁ hr₂; exact ⟨sameResultNonMem_retVal rfl rfl, hp⟩
@@ -3431,27 +3712,23 @@ private theorem execWrite_props_aux (args : SyscallArgs) (mem : X86.Memory) (os 
     intro msg hreq; subst hreq; simp [SyscallResult.trap] at hrun
   unfold AsmCore.execWrite AsmCore.execWriteCommon at hr
   simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hr
-  cases hlk : os.fs.lookupFd (args.a0.truncate 32) with
+  cases hlk : os.fs.lookupFdSlot (args.a0.truncate 32) with
   | errno err =>
     rw [hlk] at hr; dsimp only at hr
-    unfold AsmCore.FsState.lookupFd at hlk
-    split at hlk
-    · injection hlk with herr; subst herr; exact hneg _ (by decide) hr
-    · dsimp only at hlk
-      cases hfd : os.fs.fds ((args.a0.truncate 32).zeroExtend 64) with
-      | some _ => rw [hfd] at hlk; cases hlk
-      | none =>
-        rw [hfd] at hlk; dsimp only at hlk; split at hlk
-        · cases hlk
-        · injection hlk with herr; subst herr; exact hneg _ (by decide) hr
+    have herr := lookupFdSlot_errno_eq hlk; subst herr; exact hneg _ (by decide) hr
   | trap msg => rw [hlk] at hr; exact htrap _ hr
   | ok p =>
-    rcases p with ⟨fd, desc⟩; rw [hlk] at hr; dsimp only at hr
+    rcases p with ⟨fd, slot, ofd⟩; rw [hlk] at hr; dsimp only at hr
+    let desc := AsmCore.FdEntry.ofSlotOfd slot ofd
     rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩; · exact hneg _ (by decide) hr
     rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩
-    · rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩
-      · rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩; · exact hneg _ (by decide) hr
-        rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩; · exact htrap _ hr
+    · rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩; · exact hneg _ (by decide) hr
+      cases hst : os.fs.stdioOutputStream? fd slot with
+      | none =>
+        rw [hst] at hr; dsimp only at hr
+        rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩ <;> exact htrap _ hr
+      | some outStream =>
+        rw [hst] at hr; dsimp only at hr
         rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩; · exact hneg _ (by decide) hr
         by_cases hnz : (args.a2 == 0#64) = true
         · rw [ite_of_pos hnz] at hr; subst hr; intro _; simp [SyscallResult.retVal]
@@ -3462,14 +3739,49 @@ private theorem execWrite_props_aux (args : SyscallArgs) (mem : X86.Memory) (os 
             simp [SyscallResult.retVal, ofNat_toNat_of_lt (Nat.lt_of_le_of_lt hle max_rw_count_lt_2_64)]
           · rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩; · exact hneg _ (by decide) hr
             rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩ <;> exact htrap _ hr
-      · exact htrap _ hr
-    · rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩; · exact htrap _ hr
+    · rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩
+      · rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩
+        · exact hneg _ (by decide) hr
+        · exact htrap _ hr
       rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩; · exact hneg _ (by decide) hr
       rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩
       · rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩
         · exact hneg _ (by decide) hr
         · exact htrap _ hr
-      rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩; · exact htrap _ hr
+      rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩
+      · cases hdk : desc.kind with
+        | eventfd efd =>
+          rw [hdk] at hr
+          unfold AsmCore.execEventfdWrite at hr; dsimp only at hr
+          by_cases hwr : (!desc.accMode.canWrite) = true
+          · rw [ite_of_pos hwr] at hr; exact hneg _ (by decide) hr
+          · rw [ite_of_neg hwr] at hr
+            by_cases hvalim : decide (args.a1.toNat + args.a2.toNat > x86Abi.userVaLimit.toNat) = true
+            · rw [ite_of_pos hvalim] at hr; exact hneg _ (by decide) hr
+            · rw [ite_of_neg hvalim] at hr
+              by_cases hcnt8 : (args.a2 != 8#64) = true
+              · rw [ite_of_pos hcnt8] at hr; exact hneg _ (by decide) hr
+              · rw [ite_of_neg hcnt8] at hr
+                by_cases hnw : (!decide (args.a1.toNat + 8 ≤ 2 ^ 64) || !mem.allPerm (·.r) args.a1 8) = true
+                · rw [ite_of_pos hnw] at hr; exact hneg _ (by decide) hr
+                · rw [ite_of_neg hnw] at hr
+                  by_cases hcr8 : (!mem.canRead args.a1 8) = true
+                  · rw [ite_of_pos hcr8] at hr; exact htrap _ hr
+                  · rw [ite_of_neg hcr8] at hr
+                    by_cases hmax : (mem.read64 args.a1 == 0xffffffffffffffff#64) = true
+                    · rw [ite_of_pos hmax] at hr; exact hneg _ (by decide) hr
+                    · rw [ite_of_neg hmax] at hr
+                      by_cases hfit : decide (0xffffffffffffffff - efd.count.toNat > (mem.read64 args.a1).toNat) = true
+                      · rw [ite_of_pos hfit] at hr; subst hr
+                        have ha2 : args.a2 = 8#64 := by simpa using hcnt8
+                        intro _; simp [ha2, SyscallResult.retVal, MAX_RW_COUNT]
+                      · rw [ite_of_neg hfit] at hr
+                        by_cases hnb : desc.nonblock = true
+                        · rw [ite_of_pos hnb] at hr; exact hneg _ (by decide) hr
+                        · rw [ite_of_neg hnb] at hr; exact htrap _ hr
+        | epoll _ => rw [hdk] at hr; exact hneg _ (by decide) hr
+        | stdio | localFile | localDir | memfd | oPath | socket _ | devUrandom | pipeEnd _ _ | custom _ =>
+          rw [hdk] at hr; exact htrap _ hr
       rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩; · exact hneg _ (by decide) hr
       rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩; · exact hneg _ (by decide) hr
       rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩; · exact hneg _ (by decide) hr
@@ -3514,8 +3826,132 @@ private theorem execWrite_props_aux (args : SyscallArgs) (mem : X86.Memory) (os 
               rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩; · exact hneg _ (by decide) hr
               rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩ <;> exact htrap _ hr
 
+private theorem lookupFdSlot_eq_ok {fs : FsState} {rawFd : BitVec 32} {fd : BitVec 64}
+    {slot : AsmCore.FdSlot} {ofd : AsmCore.OpenFileDesc}
+    (h : fs.lookupFdSlot rawFd = .ok (fd, slot, ofd)) :
+    rawFd.slt 0#32 = false ∧ fd = rawFd.zeroExtend 64 ∧
+      fs.proc.fds fd = some slot ∧ fs.kernel.ofds slot.ofd = some ofd := by
+  unfold AsmCore.FsState.lookupFdSlot at h
+  cases hneg : rawFd.slt 0#32
+  · simp only [hneg, Bool.false_eq_true, ↓reduceIte] at h
+    cases hfd : fs.proc.fds (rawFd.zeroExtend 64) with
+    | none => rw [hfd] at h; dsimp only at h; split at h <;> cases h
+    | some s =>
+      rw [hfd] at h; dsimp only at h
+      cases hofd : fs.kernel.ofds s.ofd with
+      | none => rw [hofd] at h; cases h
+      | some o =>
+        rw [hofd] at h; dsimp only at h
+        injection h with hp; injection hp with h1 h2; injection h2 with h2 h3
+        subst h1 h2 h3; exact ⟨rfl, rfl, hfd, hofd⟩
+  · simp [hneg] at h
+
+private theorem execWrite_preserves_notEventfdTarget (args : SyscallArgs) (mem : X86.Memory) (os : LinuxOsState)
+    (h : isEventfdTarget os (args.a0.truncate 32) = false) :
+    isEventfdTarget (AsmCore.execWrite x86Abi args mem os).os (args.a0.truncate 32) = false := by
+  have haux : ∀ r, r = AsmCore.execWrite x86Abi args mem os →
+      isEventfdTarget r.os (args.a0.truncate 32) = false := by
+    intro r hr
+    unfold AsmCore.execWrite AsmCore.execWriteCommon at hr
+    simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hr
+    have hfsize : (AsmCore.fsizeExceededResult mem os).os = os := by
+      unfold AsmCore.fsizeExceededResult; dsimp only; split
+      · rfl
+      · split <;> rfl
+    have happ : ∀ (os1 : LinuxOsState) (ev : List TraceEvent),
+        isEventfdTarget (os1.appendTrace ev) (args.a0.truncate 32) =
+          isEventfdTarget os1 (args.a0.truncate 32) := fun _ _ => rfl
+    cases hlk : os.fs.lookupFdSlot (args.a0.truncate 32) with
+    | errno _ => rw [hlk] at hr; subst hr; exact h
+    | trap _ => rw [hlk] at hr; subst hr; exact h
+    | ok p =>
+      rcases p with ⟨fd32, slot, ofd⟩
+      let desc := AsmCore.FdEntry.ofSlotOfd slot ofd
+      have hfd_eq := lookupFdSlot_eq_ok hlk
+      have hlk' : os.fs.lookupFd (args.a0.truncate 32) = .ok (fd32, desc) := by
+        unfold FsState.lookupFd; rw [hlk]
+      have hnotEfd : ∀ efd, desc.kind ≠ .eventfd efd := by
+        intro efd heq
+        unfold isEventfdTarget at h
+        rw [hlk'] at h
+        simp only [desc, FdEntry.ofSlotOfd] at heq h
+        rw [heq] at h; cases h
+      have hupd_same : ∀ (fs1 : FsState) (off' : Nat),
+          isEventfdTarget (os.setFs (fs1.setFd fd32 (some { desc with offset := off' })))
+            (args.a0.truncate 32) = false := by
+        intro fs1 off'
+        unfold isEventfdTarget FsState.lookupFd FsState.lookupFdSlot FsState.setFd
+        rw [LinuxOsState.setFs, hfd_eq.1]
+        simp only [Bool.false_eq_true, ↓reduceIte, ← hfd_eq.2.1]
+        cases fs1.proc.fds fd32 with
+        | some s' =>
+          simp only [ProcFsState.setSlot, KernelFsState.setOfd, beq_self_eq_true, ↓reduceIte,
+            FdEntry.ofSlotOfd, FdEntry.toOfd]
+          cases hdk : desc.kind with
+          | eventfd efd => exact absurd hdk (hnotEfd efd)
+          | stdio | localFile | localDir | memfd | oPath | socket _ | devUrandom | epoll _ | pipeEnd _ _ | custom _ => rfl
+        | none =>
+          simp only [FsState.openNewFd, KernelFsState.allocOfd, ProcFsState.setSlot,
+            beq_self_eq_true, ↓reduceIte, FdEntry.ofSlotOfd, FdEntry.toOfd]
+          cases hdk : desc.kind with
+          | eventfd efd => exact absurd hdk (hnotEfd efd)
+          | stdio | localFile | localDir | memfd | oPath | socket _ | devUrandom | epoll _ | pipeEnd _ _ | custom _ => rfl
+      rw [hlk] at hr; dsimp only at hr
+      rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩; · subst hr; exact h
+      rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩
+      · rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩; · subst hr; exact h
+        cases hst : os.fs.stdioOutputStream? fd32 slot with
+        | none =>
+          rw [hst] at hr; dsimp only at hr
+          rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩ <;> (subst hr; exact h)
+        | some outStream =>
+          rw [hst] at hr; dsimp only at hr
+          repeat (first | (subst hr; exact h) | (subst hr; rw [happ]; exact h) | split at hr)
+      · rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩
+        · rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩ <;> (subst hr; exact h)
+        rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩; · subst hr; exact h
+        rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩
+        · split at hr <;> (subst hr; exact h)
+        rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩
+        · cases hdk : desc.kind with
+          | eventfd efd => exact absurd hdk (hnotEfd efd)
+          | epoll _ | stdio | localFile | localDir | memfd | oPath | socket _ | devUrandom | pipeEnd _ _ | custom _ =>
+            rw [hdk] at hr; subst hr; exact h
+        rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩; · subst hr; exact h
+        rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩; · subst hr; exact h
+        rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩; · subst hr; exact h
+        rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩; · subst hr; exact h
+        cases hrl : os.rlimits.rlimFsize with
+        | none =>
+          rw [hrl] at hr; dsimp only at hr
+          rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩; · subst hr; exact h
+          rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩; · subst hr; exact h
+          rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩
+          · subst hr; dsimp only [SyscallResult.retVal]; rw [happ]; exact hupd_same _ _
+          · rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩; · subst hr; exact h
+            rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩ <;> (subst hr; exact h)
+        | some _ =>
+          rw [hrl] at hr; dsimp only at hr
+          split at hr
+          · next res heq =>
+            rcases eq_ite_cases heq.symm with ⟨_, hfe⟩ | ⟨_, hfe⟩
+            · cases hfe; subst hr; rw [hfsize]; exact h
+            · cases hfe
+          · next count'' heq =>
+            rcases eq_ite_cases heq.symm with ⟨_, hfe⟩ | ⟨_, hfe⟩
+            · cases hfe
+            · cases hfe
+              rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩; · subst hr; exact h
+              rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩; · subst hr; exact h
+              rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩
+              · subst hr; dsimp only [SyscallResult.retVal]; rw [happ]; exact hupd_same _ _
+              · rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩; · subst hr; exact h
+                rcases eq_ite_cases hr with ⟨_, hr⟩ | ⟨_, hr⟩ <;> (subst hr; exact h)
+  exact haux _ rfl
+
 private theorem execWrite_read_indep (args : SyscallArgs) {m₁ m₂ : X86.Memory}
     (hp : SameMemPerms m₁ m₂) (os : LinuxOsState)
+    (hnefd : isEventfdTarget os (args.a0.truncate 32) = false)
     (hag :
       (AsmCore.execWrite x86Abi args m₁ os).status = .Running →
       !(AsmCore.execWrite x86Abi args m₁ os).ret.slt 0#64 = true →
@@ -3547,46 +3983,52 @@ private theorem execWrite_read_indep (args : SyscallArgs) {m₁ m₂ : X86.Memor
         exact hag' (by rw [hreq]; rfl) (by rw [hreq]; simp [SyscallResult.retVal, hslt])
           (by rw [hreq]; simp [SyscallResult.retVal, htn]; omega) a
           (by rw [hreq]; simpa [SyscallResult.retVal, htn] using ha)
-    cases hlk : os.fs.lookupFd (args.a0.truncate 32) with
+    cases hlk : os.fs.lookupFdSlot (args.a0.truncate 32) with
     | errno _ => rw [hlk] at hr₁ hr₂; subst hr₁ hr₂; exact sameResultNonMem_retVal rfl rfl
     | trap _ => rw [hlk] at hr₁ hr₂; subst hr₁ hr₂; exact sameResultNonMem_trap rfl
     | ok p =>
-      rcases p with ⟨fd, desc⟩; rw [hlk] at hr₁ hr₂; dsimp only at hr₁ hr₂
+      rcases p with ⟨fd, slot, ofd⟩; rw [hlk] at hr₁ hr₂; dsimp only at hr₁ hr₂
+      let desc := AsmCore.FdEntry.ofSlotOfd slot ofd
       by_cases hopath : (desc.kind == .oPath) = true
       · rw [ite_of_pos hopath] at hr₁ hr₂; subst hr₁ hr₂; exact sameResultNonMem_retVal rfl rfl
       · rw [ite_of_neg hopath] at hr₁ hr₂
         by_cases hstd : (desc.kind == .stdio) = true
         · rw [ite_of_pos hstd] at hr₁ hr₂
-          rcases eq_ite_cases hr₁ with ⟨h12, hr₁⟩ | ⟨h12, hr₁⟩
-          · rw [ite_of_pos h12] at hr₂
-            rcases eq_ite_cases hr₁ with ⟨hwr, hr₁⟩ | ⟨hwr, hr₁⟩
-            · rw [ite_of_pos hwr] at hr₂; subst hr₁ hr₂; exact sameResultNonMem_retVal rfl rfl
-            · rw [ite_of_neg hwr] at hr₂
+          rcases eq_ite_cases hr₁ with ⟨hwr, hr₁⟩ | ⟨hwr, hr₁⟩
+          · rw [ite_of_pos hwr] at hr₂; subst hr₁ hr₂; exact sameResultNonMem_retVal rfl rfl
+          · rw [ite_of_neg hwr] at hr₂
+            cases hst : os.fs.stdioOutputStream? fd slot with
+            | none =>
+              rw [hst] at hr₁ hr₂; dsimp only at hr₁ hr₂
               rcases eq_ite_cases hr₁ with ⟨hcl, hr₁⟩ | ⟨hcl, hr₁⟩
               · rw [ite_of_pos hcl] at hr₂; subst hr₁ hr₂; exact sameResultNonMem_trap rfl
-              · rw [ite_of_neg hcl] at hr₂
-                rcases eq_ite_cases hr₁ with ⟨hva, hr₁⟩ | ⟨hva, hr₁⟩
-                · rw [ite_of_pos hva] at hr₂; subst hr₁ hr₂; exact sameResultNonMem_retVal rfl rfl
-                · rw [ite_of_neg hva] at hr₂
-                  rcases eq_ite_cases hr₁ with ⟨hnz, hr₁⟩ | ⟨hnz, hr₁⟩
-                  · rw [ite_of_pos hnz] at hr₂; subst hr₁ hr₂; exact sameResultNonMem_retVal rfl rfl
-                  · rw [ite_of_neg hnz] at hr₂
-                    simp only [hcr args.a1 _, hap (·.r) args.a1 1, hap (·.r) args.a1 _] at hr₁
-                    rcases eq_ite_cases hr₁ with ⟨hcanr, hr₁⟩ | ⟨hcanr, hr₁⟩
-                    · rw [ite_of_pos hcanr] at hr₂
-                      have hb := hbytes_of_ret _ _ _ (Nat.le_refl _) hr₁
-                      rw [hr₁, hr₂]; exact sameResultNonMem_retVal (by rw [hb]) rfl
-                    · rw [ite_of_neg hcanr] at hr₂
-                      rcases eq_ite_cases hr₁ with ⟨hp1, hr₁⟩ | ⟨hp1, hr₁⟩
-                      · rw [ite_of_pos hp1] at hr₂; subst hr₁ hr₂; exact sameResultNonMem_retVal rfl rfl
-                      · rw [ite_of_neg hp1] at hr₂
-                        rcases eq_ite_cases hr₁ with ⟨hpc, hr₁⟩ | ⟨hpc, hr₁⟩
-                        · rw [ite_of_pos hpc] at hr₂; subst hr₁ hr₂; exact sameResultNonMem_trap rfl
-                        · rw [ite_of_neg hpc] at hr₂; subst hr₁ hr₂; exact sameResultNonMem_trap rfl
-          · rw [ite_of_neg h12] at hr₂; subst hr₁ hr₂; exact sameResultNonMem_trap rfl
+              · rw [ite_of_neg hcl] at hr₂; subst hr₁ hr₂; exact sameResultNonMem_trap rfl
+            | some outStream =>
+              rw [hst] at hr₁ hr₂; dsimp only at hr₁ hr₂
+              rcases eq_ite_cases hr₁ with ⟨hva, hr₁⟩ | ⟨hva, hr₁⟩
+              · rw [ite_of_pos hva] at hr₂; subst hr₁ hr₂; exact sameResultNonMem_retVal rfl rfl
+              · rw [ite_of_neg hva] at hr₂
+                rcases eq_ite_cases hr₁ with ⟨hnz, hr₁⟩ | ⟨hnz, hr₁⟩
+                · rw [ite_of_pos hnz] at hr₂; subst hr₁ hr₂; exact sameResultNonMem_retVal rfl rfl
+                · rw [ite_of_neg hnz] at hr₂
+                  simp only [hcr args.a1 _, hap (·.r) args.a1 1, hap (·.r) args.a1 _] at hr₁
+                  rcases eq_ite_cases hr₁ with ⟨hcanr, hr₁⟩ | ⟨hcanr, hr₁⟩
+                  · rw [ite_of_pos hcanr] at hr₂
+                    have hb := hbytes_of_ret _ _ _ (Nat.le_refl _) hr₁
+                    rw [hr₁, hr₂]; exact sameResultNonMem_retVal (by rw [hb]) rfl
+                  · rw [ite_of_neg hcanr] at hr₂
+                    rcases eq_ite_cases hr₁ with ⟨hp1, hr₁⟩ | ⟨hp1, hr₁⟩
+                    · rw [ite_of_pos hp1] at hr₂; subst hr₁ hr₂; exact sameResultNonMem_retVal rfl rfl
+                    · rw [ite_of_neg hp1] at hr₂
+                      rcases eq_ite_cases hr₁ with ⟨hpc, hr₁⟩ | ⟨hpc, hr₁⟩
+                      · rw [ite_of_pos hpc] at hr₂; subst hr₁ hr₂; exact sameResultNonMem_trap rfl
+                      · rw [ite_of_neg hpc] at hr₂; subst hr₁ hr₂; exact sameResultNonMem_trap rfl
         · rw [ite_of_neg hstd] at hr₁ hr₂
           rcases eq_ite_cases hr₁ with ⟨h1, hr₁⟩ | ⟨h1, hr₁⟩
-          · rw [ite_of_pos h1] at hr₂; subst hr₁ hr₂; exact sameResultNonMem_trap rfl
+          · rw [ite_of_pos h1] at hr₂
+            rcases eq_ite_cases hr₁ with ⟨hcw, hr₁⟩ | ⟨hcw, hr₁⟩
+            · rw [ite_of_pos hcw] at hr₂; subst hr₁ hr₂; exact sameResultNonMem_retVal rfl rfl
+            · rw [ite_of_neg hcw] at hr₂; subst hr₁ hr₂; exact sameResultNonMem_trap rfl
           · rw [ite_of_neg h1] at hr₂
             rcases eq_ite_cases hr₁ with ⟨h2, hr₁⟩ | ⟨h2, hr₁⟩
             · rw [ite_of_pos h2] at hr₂; subst hr₁ hr₂; exact sameResultNonMem_retVal rfl rfl
@@ -3598,7 +4040,17 @@ private theorem execWrite_read_indep (args : SyscallArgs) {m₁ m₂ : X86.Memor
                 · rw [ite_of_neg hcw] at hr₂; subst hr₁ hr₂; exact sameResultNonMem_trap rfl
               rw [ite_of_neg hdu] at hr₂
               rcases eq_ite_cases hr₁ with ⟨h3, hr₁⟩ | ⟨h3, hr₁⟩
-              · rw [ite_of_pos h3] at hr₂; subst hr₁ hr₂; exact sameResultNonMem_trap rfl
+              · rw [ite_of_pos h3] at hr₂
+                cases hdk : desc.kind with
+                | eventfd efd =>
+                  have hlk' : os.fs.lookupFd (args.a0.truncate 32) = .ok (fd, desc) := by
+                    unfold FsState.lookupFd; rw [hlk]
+                  unfold isEventfdTarget at hnefd; rw [hlk'] at hnefd
+                  simp only [desc, FdEntry.ofSlotOfd] at hdk hnefd
+                  rw [hdk] at hnefd; cases hnefd
+                | epoll _ => rw [hdk] at hr₁ hr₂; subst hr₁ hr₂; exact sameResultNonMem_retVal rfl rfl
+                | stdio | localFile | localDir | memfd | oPath | socket _ | devUrandom | pipeEnd _ _ | custom _ =>
+                  rw [hdk] at hr₁ hr₂; subst hr₁ hr₂; exact sameResultNonMem_trap rfl
               · rw [ite_of_neg h3] at hr₂
                 rcases eq_ite_cases hr₁ with ⟨h4, hr₁⟩ | ⟨h4, hr₁⟩
                 · rw [ite_of_pos h4] at hr₂; subst hr₁ hr₂; exact sameResultNonMem_retVal rfl rfl
@@ -3721,6 +4173,7 @@ private theorem execIovLoop_write_bounds (args : SyscallArgs)
 private theorem execIovLoop_write_read_indep (args : SyscallArgs)
     (segs : List (BitVec 64 × BitVec 64)) {m₁ m₂ : X86.Memory} (hp : SameMemPerms m₁ m₂)
     (os : LinuxOsState) (acc : Nat)
+    (hnefd : isEventfdTarget os (args.a0.truncate 32) = false)
     (hbound : acc + (segs.map fun p => p.2.toNat).sum ≤ MAX_RW_COUNT) :
     let r₁ := execIovLoop AsmCore.execWrite x86Abi args m₁ os acc segs
     let r₂ := execIovLoop AsmCore.execWrite x86Abi args m₂ os acc segs
@@ -3730,7 +4183,7 @@ private theorem execIovLoop_write_read_indep (args : SyscallArgs)
         (if !r₁.ret.slt 0#64 then r₁.ret.toNat - acc else 0)) a →
       m₁.read8 a = m₂.read8 a) →
     SameResultNonMem r₁ r₂ := by
-  induction segs generalizing os acc with
+  induction segs generalizing os acc hnefd with
   | nil => intro _ _ _ _; exact sameResultNonMem_retVal rfl rfl
   | cons seg rest ih =>
     rcases seg with ⟨base, len⟩
@@ -3770,7 +4223,7 @@ private theorem execIovLoop_write_read_indep (args : SyscallArgs)
           have hacc0 : acc = 0 := Classical.byContradiction fun hne => by
             rw [hr1_neg] at hrun; simp [hne, SyscallResult.trap] at hrun
           have hw0 : SameResultNonMem w₁ w₂ := by
-            rw [hw1_eq, hw2_eq]; apply execWrite_read_indep _ hp os
+            rw [hw1_eq, hw2_eq]; apply execWrite_read_indep { args with a1 := base, a2 := len } hp os hnefd
             intro _ hnslt _; rw [← hw1_eq, hneg1] at hnslt; cases hnslt
           rcases hw0 with ⟨hos0, hst0, hret0, _, _⟩
           have hr1_val : r₁ = SyscallResult.retVal w₁.mem w₁.os w₁.ret := by rw [hr1_neg]; simp only [hacc0, ↓reduceIte]
@@ -3788,7 +4241,7 @@ private theorem execIovLoop_write_read_indep (args : SyscallArgs)
             have hslt_r1 := slt_ofNat_false_of_lt (Nat.lt_of_le_of_lt hle_max max_rw_count_lt_2_63)
             have htn_r1 := ofNat_toNat_of_lt (Nat.lt_of_le_of_lt hle_max max_rw_count_lt_2_64)
             have hw0 : SameResultNonMem w₁ w₂ := by
-              rw [hw1_eq, hw2_eq]; apply execWrite_read_indep _ hp os
+              rw [hw1_eq, hw2_eq]; apply execWrite_read_indep { args with a1 := base, a2 := len } hp os hnefd
               intro _ _ hpos1 a hsp1; rw [← hw1_eq] at hpos1 hsp1
               apply hag a; rw [hr1_eq]
               simp only [SyscallResult.retVal, hslt_r1, Bool.not_false, ↓reduceIte, htn_r1, Nat.add_sub_cancel_left]
@@ -3809,7 +4262,7 @@ private theorem execIovLoop_write_read_indep (args : SyscallArgs)
               simp only [List.map_cons, List.sum_cons] at hbound; omega
             have hrf_b := execIovLoop_write_bounds args rest m₁ w₁.os (acc + w₁.ret.toNat) hbound' hrun'
             have hw0 : SameResultNonMem w₁ w₂ := by
-              rw [hw1_eq, hw2_eq]; apply execWrite_read_indep _ hp os
+              rw [hw1_eq, hw2_eq]; apply execWrite_read_indep { args with a1 := base, a2 := len } hp os hnefd
               intro _ _ hpos1 a hsp1; rw [← hw1_eq] at hpos1 hsp1
               by_cases hnegf : (execIovLoop AsmCore.execWrite x86Abi args m₁ w₁.os (acc + w₁.ret.toNat) rest).ret.slt 0#64 = true
               · have := hrf_b.1 hnegf; omega
@@ -3826,7 +4279,9 @@ private theorem execIovLoop_write_read_indep (args : SyscallArgs)
             have hr2_eq : r₂ = execIovLoop AsmCore.execWrite x86Abi args m₂ w₁.os (acc + w₁.ret.toNat) rest := by
               rw [hr2_def, hst0.symm.trans hw1st]; simp only [← hret0, hneg1f, Bool.false_eq_true, ↓reduceIte, hshort, hm2, ← hos0]
             rw [hr1_eq, hr2_eq]
-            apply ih w₁.os (acc + w₁.ret.toNat) hbound' hrun'
+            have hnefd' : isEventfdTarget w₁.os (args.a0.truncate 32) = false :=
+              hw1_eq ▸ execWrite_preserves_notEventfdTarget { args with a1 := base, a2 := len } m₁ os hnefd
+            apply ih w₁.os (acc + w₁.ret.toNat) hnefd' hbound' hrun'
             intro a ha; apply hag a; rw [hr1_eq]
             by_cases hnegf : (execIovLoop AsmCore.execWrite x86Abi args m₁ w₁.os (acc + w₁.ret.toNat) rest).ret.slt 0#64 = true
             · simp only [hnegf, Bool.not_true, Bool.false_eq_true, ↓reduceIte, iovTransferEvents] at ha
@@ -3912,6 +4367,27 @@ private theorem inReadFootprint_iovTransferEvents_truncate
 private theorem execFstat_read_indep (args : SyscallArgs) {m₁ m₂ : X86.Memory}
     (hp : SameMemPerms m₁ m₂) (os : LinuxOsState) :
     SameResultNonMem (AsmCore.execFstat x86Abi args m₁ os) (AsmCore.execFstat x86Abi args m₂ os) := by
+  have hcw := canWrite_eq_of_samePerms hp
+  have hws : ∀ (bs : List (BitVec 8)),
+      SameResultNonMem
+        (if !decide (args.a1.toNat + bs.length ≤ x86Abi.userVaLimit.toNat) then
+           SyscallResult.retVal m₁ os EFAULT_RET
+         else if !m₁.canWrite args.a1 bs.length then
+           if m₁.canWrite args.a1 1 then
+             SyscallResult.trap m₁ os "unmodeled fstat partial-fault statbuf"
+           else SyscallResult.retVal m₁ os EFAULT_RET
+         else SyscallResult.retVal (m₁.writeBytes args.a1 bs) os 0#64)
+        (if !decide (args.a1.toNat + bs.length ≤ x86Abi.userVaLimit.toNat) then
+           SyscallResult.retVal m₂ os EFAULT_RET
+         else if !m₂.canWrite args.a1 bs.length then
+           if m₂.canWrite args.a1 1 then
+             SyscallResult.trap m₂ os "unmodeled fstat partial-fault statbuf"
+           else SyscallResult.retVal m₂ os EFAULT_RET
+         else SyscallResult.retVal (m₂.writeBytes args.a1 bs) os 0#64) := fun bs => by
+    rw [hcw, hcw]
+    exact sameResultNonMem_ite (sameResultNonMem_retVal rfl rfl)
+      (sameResultNonMem_ite (sameResultNonMem_ite (sameResultNonMem_trap rfl) (sameResultNonMem_retVal rfl rfl))
+        (sameResultNonMem_retVal rfl rfl))
   unfold AsmCore.execFstat; dsimp only
   cases os.fs.lookupFd (args.a0.truncate 32) with
   | errno _ => exact sameResultNonMem_retVal rfl rfl
@@ -3919,20 +4395,19 @@ private theorem execFstat_read_indep (args : SyscallArgs) {m₁ m₂ : X86.Memor
   | ok p =>
     rcases p with ⟨fd, desc⟩; dsimp only
     apply sameResultNonMem_ite
-    · rw [canWrite_eq_of_samePerms hp]
-      exact sameResultNonMem_ite (sameResultNonMem_retVal rfl rfl) (sameResultNonMem_retVal rfl rfl)
+    · exact hws _
     · apply sameResultNonMem_ite
-      · rw [canWrite_eq_of_samePerms hp]
-        exact sameResultNonMem_ite (sameResultNonMem_retVal rfl rfl) (sameResultNonMem_retVal rfl rfl)
+      · exact hws _
       · apply sameResultNonMem_ite
         · exact sameResultNonMem_trap rfl
-        · rw [canWrite_eq_of_samePerms hp]
-          exact sameResultNonMem_ite (sameResultNonMem_retVal rfl rfl) (sameResultNonMem_retVal rfl rfl)
+        · exact hws _
 
-private theorem execNewfstatat_read_indep (args : SyscallArgs) {m₁ m₂ : X86.Memory}
+private theorem execNewfstatat_read_indep_gen (args : SyscallArgs) {m₁ m₂ : X86.Memory}
     (hp : SameMemPerms m₁ m₂) (os : LinuxOsState) (path : String)
-    (h1 : readCString m₁ args.a1 = .ok path) (h2 : readCString m₂ args.a1 = .ok path) :
+    (h1 : (if args.a1 == 0#64 && (args.a3.truncate 32 &&& AsmCore.AT_EMPTY_PATH_W32) != 0#32 then .ok "" else readCString m₁ args.a1) = .ok path)
+    (h2 : (if args.a1 == 0#64 && (args.a3.truncate 32 &&& AsmCore.AT_EMPTY_PATH_W32) != 0#32 then .ok "" else readCString m₂ args.a1) = .ok path) :
     SameResultNonMem (execNewfstatat x86Abi args m₁ os) (execNewfstatat x86Abi args m₂ os) := by
+  have hcw := canWrite_eq_of_samePerms hp
   unfold execNewfstatat; dsimp only
   apply sameResultNonMem_ite
   · exact sameResultNonMem_trap rfl
@@ -3952,14 +4427,45 @@ private theorem execNewfstatat_read_indep (args : SyscallArgs) {m₁ m₂ : X86.
           | none => exact sameResultNonMem_retVal rfl rfl
           | some _ =>
             dsimp only
-            rw [canWrite_eq_of_samePerms hp]
-            exact sameResultNonMem_ite (sameResultNonMem_retVal rfl rfl) (sameResultNonMem_retVal rfl rfl)
+            rw [hcw, hcw]
+            exact sameResultNonMem_ite (sameResultNonMem_retVal rfl rfl)
+              (sameResultNonMem_ite (sameResultNonMem_ite (sameResultNonMem_trap rfl) (sameResultNonMem_retVal rfl rfl))
+                (sameResultNonMem_retVal rfl rfl))
+
+private theorem execNewfstatat_read_indep (args : SyscallArgs) {m₁ m₂ : X86.Memory}
+    (hp : SameMemPerms m₁ m₂) (os : LinuxOsState) (path : String)
+    (h1 : readCString m₁ args.a1 = .ok path) (h2 : readCString m₂ args.a1 = .ok path) :
+    SameResultNonMem (execNewfstatat x86Abi args m₁ os) (execNewfstatat x86Abi args m₂ os) := by
+  by_cases hnull : (args.a1 == 0#64 && (args.a3.truncate 32 &&& AsmCore.AT_EMPTY_PATH_W32) != 0#32) = true
+  · exact execNewfstatat_read_indep_gen args hp os "" (by simp [hnull]) (by simp [hnull])
+  · have hnf := Bool.eq_false_iff.mpr hnull
+    exact execNewfstatat_read_indep_gen args hp os path (by simp [hnf, h1]) (by simp [hnf, h2])
 
 private theorem execIoctl_read_indep (args : SyscallArgs) {m₁ m₂ : X86.Memory}
     (hp : SameMemPerms m₁ m₂) (os : LinuxOsState) :
     SameResultNonMem (AsmCore.execIoctl x86Abi args m₁ os) (AsmCore.execIoctl x86Abi args m₂ os) := by
-  unfold AsmCore.execIoctl; dsimp only
   have hcw : ∀ a n, m₁.canWrite a n = m₂.canWrite a n := fun a n => canWrite_eq_of_samePerms hp a n
+  have hwo : ∀ (bs : List (BitVec 8)),
+      SameResultNonMem
+        (if !decide (args.a2.toNat + bs.length ≤ x86Abi.userVaLimit.toNat) then
+           SyscallResult.retVal m₁ os EFAULT_RET
+         else if !m₁.canWrite args.a2 bs.length then
+           if m₁.canWrite args.a2 1 then
+             SyscallResult.trap m₁ os "unmodeled ioctl partial-fault arg"
+           else SyscallResult.retVal m₁ os EFAULT_RET
+         else SyscallResult.retVal (m₁.writeBytes args.a2 bs) os 0#64)
+        (if !decide (args.a2.toNat + bs.length ≤ x86Abi.userVaLimit.toNat) then
+           SyscallResult.retVal m₂ os EFAULT_RET
+         else if !m₂.canWrite args.a2 bs.length then
+           if m₂.canWrite args.a2 1 then
+             SyscallResult.trap m₂ os "unmodeled ioctl partial-fault arg"
+           else SyscallResult.retVal m₂ os EFAULT_RET
+         else SyscallResult.retVal (m₂.writeBytes args.a2 bs) os 0#64) := fun bs => by
+    rw [hcw, hcw]
+    exact sameResultNonMem_ite (sameResultNonMem_retVal rfl rfl)
+      (sameResultNonMem_ite (sameResultNonMem_ite (sameResultNonMem_trap rfl) (sameResultNonMem_retVal rfl rfl))
+        (sameResultNonMem_retVal rfl rfl))
+  unfold AsmCore.execIoctl; dsimp only
   cases os.fs.lookupFd (args.a0.truncate 32) with
   | errno _ => exact sameResultNonMem_retVal rfl rfl
   | trap _ => exact sameResultNonMem_trap rfl
@@ -3974,14 +4480,14 @@ private theorem execIoctl_read_indep (args : SyscallArgs) {m₁ m₂ : X86.Memor
         | pipe | regFile => exact sameResultNonMem_retVal rfl rfl
         | tty =>
           apply sameResultNonMem_ite
-          · rw [hcw]; exact sameResultNonMem_ite (sameResultNonMem_retVal rfl rfl) (sameResultNonMem_retVal rfl rfl)
+          · exact hwo _
           · apply sameResultNonMem_ite
-            · rw [hcw]; exact sameResultNonMem_ite (sameResultNonMem_retVal rfl rfl) (sameResultNonMem_retVal rfl rfl)
+            · exact hwo _
             · exact sameResultNonMem_trap rfl
       · exact sameResultNonMem_trap rfl
     · apply sameResultNonMem_ite; · exact sameResultNonMem_trap rfl
       apply sameResultNonMem_ite
-      · rw [hcw]; exact sameResultNonMem_ite (sameResultNonMem_retVal rfl rfl) (sameResultNonMem_retVal rfl rfl)
+      · exact hwo _
       · exact sameResultNonMem_ite (sameResultNonMem_retVal rfl rfl) (sameResultNonMem_trap rfl)
 
 private theorem execArchPrctl_read_indep {s : X86.State} {m₂ : X86.Memory}
@@ -4164,17 +4670,24 @@ private theorem execClockGettimeRel_read_indep {s s' : X86.State} {m₂ : X86.Me
   have hos2 : (s.setMem m₂).os = s.os := rfl
   unfold execClockGettimeRel liftRel at h ⊢; rw [hargs, hmem2, hos2]
   unfold AsmCore.execClockGettimeRel at h ⊢; dsimp only at h ⊢
-  rw [canWrite_eq_of_samePerms hp] at h
+  have hcw := canWrite_eq_of_samePerms hp
+  rw [hcw, hcw] at h
   rcases ite_prop_cases h with ⟨c, h⟩ | ⟨c, h⟩
   · exact exists_and_ite_pos c ⟨_, rfl, h ▸ applySyscallResult_sameNonMem (sameResultNonMem_trap rfl)⟩
   · apply exists_and_ite_neg c
-    rcases ite_prop_cases h with ⟨c', h⟩ | ⟨c', h⟩
-    · exact exists_and_ite_pos c' ⟨_, rfl, h ▸ applySyscallResult_sameNonMem (sameResultNonMem_retVal rfl rfl)⟩
-    · apply exists_and_ite_neg c'
-      rcases h with ⟨ts, hs'⟩
-      refine ⟨applySyscallResult (s.setMem m₂) (SyscallResult.retVal (m₂.writeBytes (x86Args s).a1 (encodeTimespec ts)) s.os 0#64),
-        ⟨ts, rfl⟩, ?_⟩
-      subst hs'; exact applySyscallResult_sameNonMem (sameResultNonMem_retVal rfl rfl)
+    rcases ite_prop_cases h with ⟨c1, h⟩ | ⟨c1, h⟩
+    · exact exists_and_ite_pos c1 ⟨_, rfl, h ▸ applySyscallResult_sameNonMem (sameResultNonMem_retVal rfl rfl)⟩
+    · apply exists_and_ite_neg c1
+      rcases ite_prop_cases h with ⟨c', h⟩ | ⟨c', h⟩
+      · apply exists_and_ite_pos c'
+        rcases ite_prop_cases h with ⟨c'', h⟩ | ⟨c'', h⟩
+        · exact exists_and_ite_pos c'' ⟨_, rfl, h ▸ applySyscallResult_sameNonMem (sameResultNonMem_trap rfl)⟩
+        · exact exists_and_ite_neg c'' ⟨_, rfl, h ▸ applySyscallResult_sameNonMem (sameResultNonMem_retVal rfl rfl)⟩
+      · apply exists_and_ite_neg c'
+        rcases h with ⟨ts, hs'⟩
+        refine ⟨applySyscallResult (s.setMem m₂) (SyscallResult.retVal (m₂.writeBytes (x86Args s).a1 (encodeTimespec ts)) s.os 0#64),
+          ⟨ts, rfl⟩, ?_⟩
+        subst hs'; exact applySyscallResult_sameNonMem (sameResultNonMem_retVal rfl rfl)
 
 private theorem execSchedGetaffinityRel_read_indep {s s' : X86.State} {m₂ : X86.Memory}
     (hp : SameMemPerms s.mem m₂) (h : execSchedGetaffinityRel s s') :
@@ -4246,6 +4759,423 @@ private theorem execGetrandomRel_read_indep {s s' : X86.State} {m₂ : X86.Memor
   rcases h with ⟨bytes, hlen, hs'⟩
   exact ⟨_, ⟨bytes, hlen, rfl⟩, hs' ▸ applySyscallResult_sameNonMem (sameResultNonMem_retVal rfl rfl)⟩
 
+private theorem execWrite_writeRet_of_running (args : SyscallArgs) (mem : X86.Memory)
+    (os : LinuxOsState) (hrun : (AsmCore.execWrite x86Abi args mem os).status = .Running) :
+    (AsmCore.execWrite x86Abi args mem os).writeRet = true := by
+  have hite : ∀ {P : Prop} [Decidable P] {a b : SyscallResult},
+      (a.status = .Running → a.writeRet = true) → (b.status = .Running → b.writeRet = true) →
+      (if P then a else b).status = .Running → (if P then a else b).writeRet = true := by
+    intro P _ a b ha hb; by_cases h : P
+    · simp only [h, ↓reduceIte]; exact ha
+    · simp only [h, ↓reduceIte]; exact hb
+  revert hrun; unfold AsmCore.execWrite AsmCore.execWriteCommon
+  simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+  cases os.fs.lookupFdSlot (args.a0.truncate 32) with
+  | errno _ => intro _; rfl
+  | trap _ => intro hc; cases hc
+  | ok p =>
+    rcases p with ⟨fd, slot, ofd⟩; dsimp only
+    let desc := AsmCore.FdEntry.ofSlotOfd slot ofd
+    have hnonfile : (match desc.kind with
+        | .eventfd efd => AsmCore.execEventfdWrite x86Abi args.a1 args.a2 fd desc efd mem os
+        | .epoll _ => SyscallResult.retVal mem os (-EINVAL)
+        | _ => SyscallResult.trap mem os "unmodeled non-file fd").status = .Running →
+        (match desc.kind with
+        | .eventfd efd => AsmCore.execEventfdWrite x86Abi args.a1 args.a2 fd desc efd mem os
+        | .epoll _ => SyscallResult.retVal mem os (-EINVAL)
+        | _ => SyscallResult.trap mem os "unmodeled non-file fd").writeRet = true := by
+      cases desc.kind with
+      | eventfd efd =>
+        dsimp only; unfold AsmCore.execEventfdWrite; dsimp only
+        repeat (first | (intro _; rfl) | (intro hc; cases hc) | apply hite)
+      | epoll _ => intro _; rfl
+      | stdio | localFile | localDir | memfd | oPath | socket _ | devUrandom | pipeEnd _ _ | custom _ =>
+        intro hc; cases hc
+    apply hite; · intro _; rfl
+    apply hite
+    · apply hite; · intro _; rfl
+      cases os.fs.stdioOutputStream? fd slot <;>
+        (dsimp only; repeat (first | (intro _; rfl) | (intro hc; cases hc) | apply hite))
+    · repeat (first | (intro _; rfl) | (intro hc; cases hc) | exact hnonfile | apply hite)
+      cases os.rlimits.rlimFsize with
+      | none => dsimp only; repeat (first | (intro _; rfl) | (intro hc; cases hc) | apply hite)
+      | some lim =>
+        dsimp only
+        split
+        · next res heq =>
+          rcases eq_ite_cases heq.symm with ⟨_, h⟩ | ⟨_, h⟩
+          · cases h; unfold fsizeExceededResult; dsimp only; repeat (first | (intro _; rfl) | (intro hc; cases hc) | apply hite)
+          · cases h
+        · next count'' heq =>
+          rcases eq_ite_cases heq.symm with ⟨_, h⟩ | ⟨_, h⟩
+          · cases h
+          · cases h; repeat (first | (intro _; rfl) | (intro hc; cases hc) | apply hite)
+
+private theorem execRtSigaction_read_indep {s : X86.State} {m₂ : X86.Memory}
+    (hnr : s.readReg64 .rax = __NR_rt_sigaction)
+    (hnovt : X86.Effect.varTime ∉ linuxSvcEffects s (liftHandler AsmCore.execRtSigaction s))
+    (hp : SameMemPerms s.mem m₂)
+    (hag : ∀ a, InReadFootprint (linuxSvcEffects s (liftHandler AsmCore.execRtSigaction s)) a → s.mem.read8 a = m₂.read8 a) :
+    SameResultNonMem (AsmCore.execRtSigaction x86Abi (x86Args s) s.mem s.os)
+      (AsmCore.execRtSigaction x86Abi (x86Args (s.setMem m₂)) (s.setMem m₂).mem (s.setMem m₂).os) := by
+  have hst' : (liftHandler AsmCore.execRtSigaction s).status = .Running := by
+    cases hs : (liftHandler AsmCore.execRtSigaction s).status with
+    | Running => rfl
+    | _ => unfold linuxSvcEffects at hnovt; rw [hs, hnr] at hnovt; simp [__NR_rt_sigaction] at hnovt
+  unfold AsmCore.execRtSigaction; dsimp only [x86Args, CpuState.setMem, CpuState.readReg64]
+  have hap := allPerm_eq_of_samePerms hp
+  have hcr := canRead_eq_of_samePerms hp
+  have hcw := canWrite_eq_of_samePerms hp
+  simp only [hap, hcr, hcw]
+  apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
+  apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
+  apply sameResultNonMem_ite; · exact sameResultNonMem_trap rfl
+  apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
+  apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
+  by_cases ha1 : (s.regs.get .rsi == 0#64) = true
+  · simp only [ha1, ↓reduceIte]
+    apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
+    exact sameResultNonMem_ite (sameResultNonMem_retVal rfl rfl)
+      (sameResultNonMem_ite (sameResultNonMem_ite (sameResultNonMem_trap rfl) (sameResultNonMem_retVal rfl rfl))
+        (sameResultNonMem_retVal rfl rfl))
+  · have hcr1 : s.mem.canRead (s.readReg64 .rsi) 32 = true := by
+      unfold linuxSvcEffects at hnovt; rw [hst', hnr] at hnovt
+      simp only [__NR_rt_sigaction, BitVec.toNat_ofNat, CpuState.readReg64, ha1, Bool.false_eq_true, ↓reduceIte] at hnovt
+      cases hc : s.mem.canRead (s.regs.get .rsi) 32 with
+      | true => exact hc
+      | false => simp [hc] at hnovt
+    have hbytes : ∀ a, InSpan (s.regs.get .rsi) 32 a → s.mem.read8 a = m₂.read8 a := fun a hsp =>
+      hag a ⟨s.readReg64 .rsi, 32, by unfold linuxSvcEffects; rw [hst', hnr]; simp [__NR_rt_sigaction, CpuState.readReg64, ha1, show s.mem.canRead (s.regs.get .rsi) 32 = true from hcr1], hsp⟩
+    have hr0 : s.mem.read64 (s.regs.get .rsi) = m₂.read64 (s.regs.get .rsi) :=
+      read64_eq_of_agree (fun a h => hbytes a (inSpan_mono (by omega) h))
+    have hr1 : s.mem.read64 (s.regs.get .rsi + 8#64) = m₂.read64 (s.regs.get .rsi + 8#64) :=
+      read64_eq_of_agree (fun a h => hbytes a (inSpan_shift (off := 8) (by omega) h))
+    have hr2 : s.mem.read64 (s.regs.get .rsi + 16#64) = m₂.read64 (s.regs.get .rsi + 16#64) :=
+      read64_eq_of_agree (fun a h => hbytes a (inSpan_shift (off := 16) (by omega) h))
+    have hr3 : s.mem.read64 (s.regs.get .rsi + 24#64) = m₂.read64 (s.regs.get .rsi + 24#64) :=
+      read64_eq_of_agree (fun a h => hbytes a (inSpan_shift (off := 24) (by omega) h))
+    simp only [hr0, hr1, hr2, hr3]
+    apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
+    exact sameResultNonMem_ite (sameResultNonMem_retVal rfl rfl)
+      (sameResultNonMem_ite (sameResultNonMem_ite (sameResultNonMem_trap rfl) (sameResultNonMem_retVal rfl rfl))
+        (sameResultNonMem_retVal rfl rfl))
+
+private theorem execRtSigprocmask_read_indep {s : X86.State} {m₂ : X86.Memory}
+    (hnr : s.readReg64 .rax = __NR_rt_sigprocmask)
+    (hnovt : X86.Effect.varTime ∉ linuxSvcEffects s (liftHandler AsmCore.execRtSigprocmask s))
+    (hp : SameMemPerms s.mem m₂)
+    (hag : ∀ a, InReadFootprint (linuxSvcEffects s (liftHandler AsmCore.execRtSigprocmask s)) a → s.mem.read8 a = m₂.read8 a) :
+    SameResultNonMem (AsmCore.execRtSigprocmask x86Abi (x86Args s) s.mem s.os)
+      (AsmCore.execRtSigprocmask x86Abi (x86Args (s.setMem m₂)) (s.setMem m₂).mem (s.setMem m₂).os) := by
+  have hst' : (liftHandler AsmCore.execRtSigprocmask s).status = .Running := by
+    cases hs : (liftHandler AsmCore.execRtSigprocmask s).status with
+    | Running => rfl
+    | _ => unfold linuxSvcEffects at hnovt; rw [hs, hnr] at hnovt; simp [__NR_rt_sigprocmask] at hnovt
+  unfold AsmCore.execRtSigprocmask; dsimp only [x86Args, CpuState.setMem, CpuState.readReg64]
+  have hap := allPerm_eq_of_samePerms hp
+  have hcr := canRead_eq_of_samePerms hp
+  have hcw := canWrite_eq_of_samePerms hp
+  simp only [hap, hcr, hcw]
+  apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
+  apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
+  apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
+  apply sameResultNonMem_ite; · exact sameResultNonMem_trap rfl
+  apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
+  have hret_eq :
+      (if s.regs.get .rdx == 0#64 then (s.mem, 0#64)
+       else if !decide ((s.regs.get .rdx).toNat + 8 ≤ x86Abi.userVaLimit.toNat) || !m₂.canWrite (s.regs.get .rdx) 8 then (s.mem, EFAULT_RET)
+       else (s.mem.writeBytes (s.regs.get .rdx) (leBytes64 s.os.sigMask), 0#64)).2 =
+      (if s.regs.get .rdx == 0#64 then (m₂, 0#64)
+       else if !decide ((s.regs.get .rdx).toNat + 8 ≤ x86Abi.userVaLimit.toNat) || !m₂.canWrite (s.regs.get .rdx) 8 then (m₂, EFAULT_RET)
+       else (m₂.writeBytes (s.regs.get .rdx) (leBytes64 s.os.sigMask), 0#64)).2 := by
+    by_cases h1 : (s.regs.get .rdx == 0#64) = true
+    · rw [ite_of_pos h1, ite_of_pos h1]
+    · rw [ite_of_neg h1, ite_of_neg h1]
+      by_cases h2 : (!decide ((s.regs.get .rdx).toNat + 8 ≤ x86Abi.userVaLimit.toNat) || !m₂.canWrite (s.regs.get .rdx) 8) = true
+      · rw [ite_of_pos h2, ite_of_pos h2]
+      · rw [ite_of_neg h2, ite_of_neg h2]
+  by_cases ha1 : (s.regs.get .rsi == 0#64) = true
+  · simp only [ha1, ↓reduceIte]
+    apply sameResultNonMem_ite; · exact sameResultNonMem_trap rfl
+    apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl hret_eq
+    apply sameResultNonMem_ite
+    · apply sameResultNonMem_ite; · exact ⟨rfl, rfl, hret_eq, rfl, rfl⟩
+      apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl hret_eq
+      exact ⟨rfl, rfl, hret_eq, rfl, rfl⟩
+    · exact ⟨rfl, rfl, hret_eq, rfl, rfl⟩
+  · have hcr1 : s.mem.canRead (s.readReg64 .rsi) 8 = true := by
+      unfold linuxSvcEffects at hnovt; rw [hst', hnr] at hnovt
+      simp only [__NR_rt_sigprocmask, BitVec.toNat_ofNat, CpuState.readReg64, ha1, Bool.false_eq_true, ↓reduceIte] at hnovt
+      cases hc : s.mem.canRead (s.regs.get .rsi) 8 with
+      | true => exact hc
+      | false => simp [hc] at hnovt
+    have hr0 : s.mem.read64 (s.regs.get .rsi) = m₂.read64 (s.regs.get .rsi) :=
+      read64_eq_of_agree (fun a hsp => hag a ⟨s.readReg64 .rsi, 8, by
+        unfold linuxSvcEffects; rw [hst', hnr]; simp [__NR_rt_sigprocmask, CpuState.readReg64, ha1, show s.mem.canRead (s.regs.get .rsi) 8 = true from hcr1], hsp⟩)
+    rw [ite_of_neg ha1, ite_of_neg ha1]; simp only [hr0]
+    apply sameResultNonMem_ite; · exact sameResultNonMem_trap rfl
+    apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl hret_eq
+    apply sameResultNonMem_ite
+    · apply sameResultNonMem_ite; · exact ⟨rfl, rfl, hret_eq, rfl, rfl⟩
+      apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl hret_eq
+      exact ⟨rfl, rfl, hret_eq, rfl, rfl⟩
+    · exact ⟨rfl, rfl, hret_eq, rfl, rfl⟩
+
+private theorem execSigaltstack_read_indep {s : X86.State} {m₂ : X86.Memory}
+    (hnr : s.readReg64 .rax = __NR_sigaltstack)
+    (hnovt : X86.Effect.varTime ∉ linuxSvcEffects s (liftHandler AsmCore.execSigaltstack s))
+    (hp : SameMemPerms s.mem m₂)
+    (hag : ∀ a, InReadFootprint (linuxSvcEffects s (liftHandler AsmCore.execSigaltstack s)) a → s.mem.read8 a = m₂.read8 a) :
+    SameResultNonMem (AsmCore.execSigaltstack x86Abi (x86Args s) s.mem s.os)
+      (AsmCore.execSigaltstack x86Abi (x86Args (s.setMem m₂)) (s.setMem m₂).mem (s.setMem m₂).os) := by
+  have hst' : (liftHandler AsmCore.execSigaltstack s).status = .Running := by
+    cases hs : (liftHandler AsmCore.execSigaltstack s).status with
+    | Running => rfl
+    | _ => unfold linuxSvcEffects at hnovt; rw [hs, hnr] at hnovt; simp [__NR_sigaltstack] at hnovt
+  unfold AsmCore.execSigaltstack; dsimp only [x86Args, CpuState.setMem, CpuState.readReg64]
+  have hap := allPerm_eq_of_samePerms hp
+  have hcr := canRead_eq_of_samePerms hp
+  have hcw := canWrite_eq_of_samePerms hp
+  simp only [hap, hcr, hcw]
+  apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
+  apply sameResultNonMem_ite; · exact sameResultNonMem_trap rfl
+  apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
+  by_cases ha0 : (s.regs.get .rdi == 0#64) = true
+  · have ha0' : (s.regs.get .rdi != 0#64) = false := by simpa using ha0
+    simp only [ha0, ha0', Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+    apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
+    exact sameResultNonMem_ite (sameResultNonMem_retVal rfl rfl)
+      (sameResultNonMem_ite (sameResultNonMem_ite (sameResultNonMem_trap rfl) (sameResultNonMem_retVal rfl rfl))
+        (sameResultNonMem_retVal rfl rfl))
+  · have hcr1 : s.mem.canRead (s.readReg64 .rdi) 24 = true := by
+      unfold linuxSvcEffects at hnovt; rw [hst', hnr] at hnovt
+      simp only [__NR_sigaltstack, BitVec.toNat_ofNat, CpuState.readReg64, ha0, Bool.false_eq_true, ↓reduceIte] at hnovt
+      cases hc : s.mem.canRead (s.regs.get .rdi) 24 with
+      | true => exact hc
+      | false => simp [hc] at hnovt
+    have hbytes : ∀ a, InSpan (s.regs.get .rdi) 24 a → s.mem.read8 a = m₂.read8 a := fun a hsp =>
+      hag a ⟨s.readReg64 .rdi, 24, by unfold linuxSvcEffects; rw [hst', hnr]; simp [__NR_sigaltstack, CpuState.readReg64, ha0, show s.mem.canRead (s.regs.get .rdi) 24 = true from hcr1], hsp⟩
+    have hr0 : s.mem.read64 (s.regs.get .rdi) = m₂.read64 (s.regs.get .rdi) :=
+      read64_eq_of_agree (fun a h => hbytes a (inSpan_mono (by omega) h))
+    have hr1 : s.mem.read32 (s.regs.get .rdi + 8#64) = m₂.read32 (s.regs.get .rdi + 8#64) :=
+      read32_eq_of_agree (fun a h => hbytes a (inSpan_shift (off := 8) (by omega) h))
+    have hr2 : s.mem.read64 (s.regs.get .rdi + 16#64) = m₂.read64 (s.regs.get .rdi + 16#64) :=
+      read64_eq_of_agree (fun a h => hbytes a (inSpan_shift (off := 16) (by omega) h))
+    simp only [hr0, hr1, hr2]
+    apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
+    apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
+    apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
+    exact sameResultNonMem_ite (sameResultNonMem_retVal rfl rfl)
+      (sameResultNonMem_ite (sameResultNonMem_ite (sameResultNonMem_trap rfl) (sameResultNonMem_retVal rfl rfl))
+        (sameResultNonMem_retVal rfl rfl))
+
+private theorem execReadv_read_indep {s : X86.State} {m₂ : X86.Memory}
+    (hnr : s.readReg64 .rax = __NR_readv)
+    (hnovt : X86.Effect.varTime ∉ linuxSvcEffects s (liftHandler AsmCore.execReadv s))
+    (hp : SameMemPerms s.mem m₂)
+    (hag : ∀ a, InReadFootprint (linuxSvcEffects s (liftHandler AsmCore.execReadv s)) a → s.mem.read8 a = m₂.read8 a) :
+    SameResultNonMem (AsmCore.execReadv x86Abi (x86Args s) s.mem s.os)
+      (AsmCore.execReadv x86Abi (x86Args (s.setMem m₂)) (s.setMem m₂).mem (s.setMem m₂).os) := by
+  have hst' : (liftHandler AsmCore.execReadv s).status = .Running := by
+    cases hs : (liftHandler AsmCore.execReadv s).status with
+    | Running => rfl
+    | _ => unfold linuxSvcEffects at hnovt; rw [hs, hnr] at hnovt; simp [__NR_readv] at hnovt
+  have hle1024 : ¬ (s.readReg32 .rdx).toNat > 1024 := by
+    intro hgt; unfold linuxSvcEffects at hnovt; rw [hst', hnr] at hnovt; simp [__NR_readv, hgt] at hnovt
+  cases hiov : readLogicalIovecsAux s.mem (s.readReg64 .rsi) (s.readReg32 .rdx).toNat with
+  | none => unfold linuxSvcEffects at hnovt; rw [hst', hnr] at hnovt; simp [__NR_readv, hle1024, hiov] at hnovt
+  | some iovs =>
+    have hiov2 : readLogicalIovecsAux m₂ (s.readReg64 .rsi) (s.readReg32 .rdx).toNat = some iovs := by
+      apply readLogicalIovecsAux_eq_of_agree hp _ _ iovs hiov
+      intro a hsp
+      have hpos : (s.readReg32 .rdx).toNat > 0 := by rcases hsp with ⟨i, hi, _⟩; omega
+      apply hag a
+      refine ⟨s.readReg64 .rsi, 16 * (s.readReg32 .rdx).toNat, ?_, hsp⟩
+      unfold linuxSvcEffects; rw [hst', hnr]; simp [__NR_readv, hle1024, hiov, hpos]
+    have hri1 := readLogicalIovecsAux_to_readIovecs s.mem s.os _ _ iovs hiov
+    have hri2 := readLogicalIovecsAux_to_readIovecs m₂ s.os _ _ iovs hiov2
+    have hargs : x86Args (s.setMem m₂) = x86Args s := rfl
+    have hmem2 : (s.setMem m₂).mem = m₂ := rfl
+    have hos2 : (s.setMem m₂).os = s.os := rfl
+    rw [hargs, hmem2, hos2]
+    unfold AsmCore.execReadv AsmCore.execRwvCommon; dsimp only
+    apply sameResultNonMem_ite
+    · apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
+      apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
+      apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
+      have hri1' : readIovecs s.mem s.os (x86Args s).a1 ((x86Args s).a2.truncate 32).toNat = .ok iovs := hri1
+      have hri2' : readIovecs m₂ s.os (x86Args s).a1 ((x86Args s).a2.truncate 32).toNat = .ok iovs := hri2
+      rw [hri1', hri2']; dsimp only
+      apply sameResultNonMem_ite; · exact sameResultNonMem_trap rfl
+      apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
+      exact sameResultNonMem_ite (sameResultNonMem_retVal rfl rfl) (sameResultNonMem_trap rfl)
+    · rcases (execRead_read_indep { x86Args s with a1 := 0#64, a2 := 0#64 } hp s.os).1 with ⟨hos0, hst0, hret0, hwr0, hap0⟩
+      rw [← hst0]
+      cases (AsmCore.execRead x86Abi { x86Args s with a1 := 0#64, a2 := 0#64 } s.mem s.os).status with
+      | Running =>
+        simp only [← hret0]
+        apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
+        apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
+        apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
+        apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
+        have hri1' : readIovecs s.mem s.os (x86Args s).a1 ((x86Args s).a2.truncate 32).toNat = .ok iovs := hri1
+        have hri2' : readIovecs m₂ s.os (x86Args s).a1 ((x86Args s).a2.truncate 32).toNat = .ok iovs := hri2
+        rw [hri1', hri2']; dsimp only
+        apply sameResultNonMem_ite; · exact sameResultNonMem_trap rfl
+        apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
+        apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
+        cases s.os.fs.lookupFd _ with
+        | errno _ => exact sameResultNonMem_retVal rfl rfl
+        | trap _ => exact sameResultNonMem_trap rfl
+        | ok p =>
+          rcases p with ⟨_, _⟩; dsimp only
+          apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
+          simp only [Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+          exact execIovLoop_read_indep (x86Args s) iovs hp s.os 0
+      | _ => exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+private theorem execWritev_read_indep {s : X86.State} {m₂ : X86.Memory}
+    (hnr : s.readReg64 .rax = __NR_writev)
+    (hnovt : X86.Effect.varTime ∉ linuxSvcEffects s (liftHandler AsmCore.execWritev s))
+    (hp : SameMemPerms s.mem m₂)
+    (hag : ∀ a, InReadFootprint (linuxSvcEffects s (liftHandler AsmCore.execWritev s)) a → s.mem.read8 a = m₂.read8 a) :
+    SameResultNonMem (AsmCore.execWritev x86Abi (x86Args s) s.mem s.os)
+      (AsmCore.execWritev x86Abi (x86Args (s.setMem m₂)) (s.setMem m₂).mem (s.setMem m₂).os) := by
+  have hst' : (liftHandler AsmCore.execWritev s).status = .Running := by
+    cases hs : (liftHandler AsmCore.execWritev s).status with
+    | Running => rfl
+    | _ => unfold linuxSvcEffects at hnovt; rw [hs, hnr] at hnovt; simp [__NR_writev] at hnovt
+  have hnefd : isEventfdTarget s.os (s.readReg32 .rdi) = false := by
+    cases hefd : isEventfdTarget s.os (s.readReg32 .rdi) with
+    | false => rfl
+    | true => unfold linuxSvcEffects at hnovt; rw [hst', hnr] at hnovt; simp [__NR_writev, hefd] at hnovt
+  have hle1024 : ¬ (s.readReg32 .rdx).toNat > 1024 := by
+    intro hgt; unfold linuxSvcEffects at hnovt; rw [hst', hnr] at hnovt; simp [__NR_writev, hnefd, hgt] at hnovt
+  cases hiov : readLogicalIovecsAux s.mem (s.readReg64 .rsi) (s.readReg32 .rdx).toNat with
+  | none => unfold linuxSvcEffects at hnovt; rw [hst', hnr] at hnovt; simp [__NR_writev, hnefd, hle1024, hiov] at hnovt
+  | some iovs =>
+    have hiov2 : readLogicalIovecsAux m₂ (s.readReg64 .rsi) (s.readReg32 .rdx).toNat = some iovs := by
+      apply readLogicalIovecsAux_eq_of_agree hp _ _ iovs hiov
+      intro a hsp
+      have hpos : (s.readReg32 .rdx).toNat > 0 := by rcases hsp with ⟨i, hi, _⟩; omega
+      apply hag a
+      refine ⟨s.readReg64 .rsi, 16 * (s.readReg32 .rdx).toNat, ?_, hsp⟩
+      unfold linuxSvcEffects; rw [hst', hnr]; simp [__NR_writev, hnefd, hle1024, hiov, hpos]
+    have hri1 := readLogicalIovecsAux_to_readIovecs s.mem s.os _ _ iovs hiov
+    have hri2 := readLogicalIovecsAux_to_readIovecs m₂ s.os _ _ iovs hiov2
+    have hrun_r : (AsmCore.execWritev x86Abi (x86Args s) s.mem s.os).status = .Running := by
+      simpa [liftHandler, applySyscallResult_status_eq] using hst'
+    have hprobe : SameResultNonMem
+        (AsmCore.execWrite x86Abi { x86Args s with a1 := 0#64, a2 := 0#64 } s.mem s.os)
+        (AsmCore.execWrite x86Abi { x86Args s with a1 := 0#64, a2 := 0#64 } m₂ s.os) :=
+      execWrite_read_indep _ hp s.os hnefd (fun hrun0 hnslt0 hpos0 => by
+        have hle0 := execWrite_props_aux _ s.mem s.os _ rfl hrun0 (by simpa using hnslt0)
+        have hmin0 : min (0#64).toNat MAX_RW_COUNT = 0 := by decide
+        rw [hmin0] at hle0; omega)
+    rcases hprobe with ⟨hos0, hst0, hret0, hwr0, hap0⟩
+    have hargs : x86Args (s.setMem m₂) = x86Args s := rfl
+    have hmem2 : (s.setMem m₂).mem = m₂ := rfl
+    have hos2 : (s.setMem m₂).os = s.os := rfl
+    rw [hargs, hmem2, hos2]
+    have haux : ∀ r1 r2,
+        r1 = AsmCore.execWritev x86Abi (x86Args s) s.mem s.os →
+        r2 = AsmCore.execWritev x86Abi (x86Args s) m₂ s.os →
+        r1.status = .Running → SameResultNonMem r1 r2 := by
+      intro r1 r2 hr1 hr2 hr1run
+      have hr1_orig := hr1
+      unfold AsmCore.execWritev AsmCore.execRwvCommon at hr1 hr2; dsimp only at hr1 hr2
+      rcases eq_ite_cases hr1 with ⟨hefd, _⟩ | ⟨hefd, hr1⟩
+      · exfalso
+        have h := hnefd
+        unfold isEventfdTarget at h
+        dsimp only [x86Args, CpuState.readReg32, CpuState.readReg64] at hefd h
+        cases hlk : s.os.fs.lookupFd ((s.regs.get .rdi).truncate 32) with
+        | ok p =>
+          rcases p with ⟨_, desc⟩
+          rw [hlk] at hefd h
+          cases desc
+          dsimp only at hefd h
+          split at hefd
+          · simp_all
+          · simp at hefd
+        | errno _ | trap _ => rw [hlk] at hefd; simp at hefd
+      rw [ite_of_neg hefd] at hr2
+      rw [← hst0] at hr2
+      cases hps : (AsmCore.execWrite x86Abi { x86Args s with a1 := 0#64, a2 := 0#64 } s.mem s.os).status with
+      | Running =>
+        rw [hps] at hr1 hr2; simp only [← hret0] at hr2; dsimp only at hr1 hr2
+        rcases eq_ite_cases hr1 with ⟨c, hr1⟩ | ⟨c, hr1⟩
+        · rw [ite_of_pos c] at hr2; subst hr1 hr2; exact sameResultNonMem_retVal rfl rfl
+        rw [ite_of_neg c] at hr2
+        rcases eq_ite_cases hr1 with ⟨c, hr1⟩ | ⟨c, hr1⟩; · rw [ite_of_pos c] at hr2; subst hr1 hr2; exact sameResultNonMem_retVal rfl rfl
+        rw [ite_of_neg c] at hr2
+        rcases eq_ite_cases hr1 with ⟨c, hr1⟩ | ⟨c, hr1⟩; · rw [ite_of_pos c] at hr2; subst hr1 hr2; exact sameResultNonMem_retVal rfl rfl
+        rw [ite_of_neg c] at hr2
+        rcases eq_ite_cases hr1 with ⟨c, hr1⟩ | ⟨c, hr1⟩; · rw [ite_of_pos c] at hr2; subst hr1 hr2; exact sameResultNonMem_retVal rfl rfl
+        rw [ite_of_neg c] at hr2
+        have hri1' : readIovecs s.mem s.os (x86Args s).a1 ((x86Args s).a2.truncate 32).toNat = .ok iovs := hri1
+        have hri2' : readIovecs m₂ s.os (x86Args s).a1 ((x86Args s).a2.truncate 32).toNat = .ok iovs := hri2
+        rw [hri1'] at hr1; rw [hri2'] at hr2; dsimp only at hr1 hr2
+        rcases eq_ite_cases hr1 with ⟨c, hr1⟩ | ⟨hmax, hr1⟩; · rw [ite_of_pos c] at hr2; subst hr1 hr2; exact sameResultNonMem_trap rfl
+        rw [ite_of_neg hmax] at hr2
+        rcases eq_ite_cases hr1 with ⟨c, hr1⟩ | ⟨c, hr1⟩; · rw [ite_of_pos c] at hr2; subst hr1 hr2; exact sameResultNonMem_retVal rfl rfl
+        rw [ite_of_neg c] at hr2
+        rcases eq_ite_cases hr1 with ⟨c, hr1⟩ | ⟨c, hr1⟩; · rw [ite_of_pos c] at hr2; subst hr1 hr2; exact sameResultNonMem_retVal rfl rfl
+        rw [ite_of_neg c] at hr2
+        cases hlk : s.os.fs.lookupFd ((x86Args s).a0.truncate 32) with
+        | errno _ => rw [hlk] at hr1 hr2; subst hr1 hr2; exact sameResultNonMem_retVal rfl rfl
+        | trap _ => rw [hlk] at hr1 hr2; subst hr1 hr2; exact sameResultNonMem_trap rfl
+        | ok p =>
+          rcases p with ⟨_, desc⟩; rw [hlk] at hr1 hr2; dsimp only at hr1 hr2
+          rcases eq_ite_cases hr1 with ⟨c, hr1⟩ | ⟨c, hr1⟩; · rw [ite_of_pos c] at hr2; subst hr1 hr2; exact sameResultNonMem_retVal rfl rfl
+          rw [ite_of_neg c] at hr2
+          have hloop_case : ∀ (segs' : List (BitVec 64 × BitVec 64)),
+              (segs'.map fun q => q.2.toNat).sum ≤ MAX_RW_COUNT →
+              (∀ n a, InReadFootprint (iovTransferEvents (DivW := X86DivW) false segs' n) a →
+                InReadFootprint (iovTransferEvents (DivW := X86DivW) false iovs n) a) →
+              r1 = execIovLoop AsmCore.execWrite x86Abi (x86Args s) s.mem s.os 0 segs' →
+              r2 = execIovLoop AsmCore.execWrite x86Abi (x86Args s) m₂ s.os 0 segs' →
+              SameResultNonMem r1 r2 := by
+            intro segs' hsb hsub hr1' hr2'
+            have hr1_eq_wv : AsmCore.execWritev x86Abi (x86Args s) s.mem s.os =
+                execIovLoop AsmCore.execWrite x86Abi (x86Args s) s.mem s.os 0 segs' :=
+              hr1_orig.symm.trans hr1'
+            subst hr1' hr2'
+            apply execIovLoop_write_read_indep (x86Args s) segs' hp s.os 0 hnefd (by omega) hr1run
+            intro a ha
+            have ha' := hsub _ a ha
+            apply hag a
+            have hwr := execIovLoop_writeRet_of_running AsmCore.execWrite (x86Args s) segs' s.mem s.os 0 hr1run
+            have hrax' : (liftHandler AsmCore.execWritev s).readReg64 .rax =
+                (execIovLoop AsmCore.execWrite x86Abi (x86Args s) s.mem s.os 0 segs').ret := by
+              unfold liftHandler; rw [hr1_eq_wv]; exact applySyscallResult_readReg64_rax hwr
+            rcases ha' with ⟨ea, n, hmem_ev, hsp⟩
+            refine ⟨ea, n, ?_, hsp⟩
+            unfold linuxSvcEffects; rw [hst', hnr, hrax']
+            simp only [__NR_writev, hnefd, Bool.false_eq_true, ↓reduceIte, hle1024, hiov, Nat.sub_zero] at hmem_ev ⊢
+            exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_right _ hmem_ev))
+          rcases eq_ite_cases hr1 with ⟨c, hr1⟩ | ⟨c, hr1⟩
+          · rw [ite_of_pos c] at hr2
+            cases hrl : s.os.rlimits.rlimFsize with
+            | none =>
+              rw [hrl] at hr1 hr2; exact hloop_case iovs (by omega) (fun _ _ h => h) hr1 hr2
+            | some lim =>
+              rw [hrl] at hr1 hr2; dsimp only at hr1 hr2
+              rcases eq_ite_cases hr1 with ⟨hge, hr1⟩ | ⟨hge, hr1⟩
+              · rw [ite_of_pos hge] at hr2; subst hr1 hr2
+                unfold AsmCore.fsizeExceededResult; dsimp only
+                apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
+                apply sameResultNonMem_ite; · exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+                exact sameResultNonMem_trap rfl
+              · rw [ite_of_neg hge] at hr2
+                exact hloop_case (AsmCore.truncateIovecs iovs (lim - s.os.fs.writePos desc))
+                  (Nat.le_trans (truncateIovecs_sum_le _ _) (by omega))
+                  (fun n a h => inReadFootprint_iovTransferEvents_truncate iovs _ n a h) hr1 hr2
+          · rw [ite_of_neg c] at hr2
+            exact hloop_case iovs (by omega) (fun _ _ h => h) hr1 hr2
+      | _ => rw [hps] at hr1 hr2; subst hr1 hr2; exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+    exact haux _ _ rfl rfl hrun_r
+
 /-- **Non-VM Memory Read-Footprint Completeness** for `X86.linuxSvcEffects` vs
     `X86.Syscall.standard`: across ALL 32 non-VM modeled syscalls + unmodeled numbers whose
     `linuxSvcEffects` is `.varTime`-free, if `m₂` shares `SameMemPerms s.mem m₂` and agrees on
@@ -4267,46 +5197,26 @@ theorem syscall_standard_nonVm_read_footprint {s s' : X86.State} {m₂ : X86.Mem
     exact ⟨s₂', standard_of_find? (by rw [hrax_eq, hnr]) rfl hrel, hsnm⟩
   | write hnr h =>
     subst h
+    have hst'_w : (liftHandler AsmCore.execWrite s).status = .Running := by
+      cases hs : (liftHandler AsmCore.execWrite s).status with
+      | Running => rfl
+      | _ => unfold linuxSvcEffects at hnovt; rw [hs, hnr] at hnovt; simp [__NR_write] at hnovt
+    have hnefd : isEventfdTarget s.os (s.readReg32 .rdi) = false := by
+      cases hefd : isEventfdTarget s.os (s.readReg32 .rdi) with
+      | false => rfl
+      | true => unfold linuxSvcEffects at hnovt; rw [hst'_w, hnr] at hnovt; simp [__NR_write, hefd] at hnovt
     refine ⟨liftHandler AsmCore.execWrite (s.setMem m₂),
       standard_of_find? (by rw [hrax_eq, hnr]) rfl rfl,
-      applySyscallResult_sameNonMem (execWrite_read_indep _ hp s.os fun hrun hnslt hpos a hsp => ?_)⟩
+      applySyscallResult_sameNonMem (execWrite_read_indep _ hp s.os hnefd fun hrun hnslt hpos a hsp => ?_)⟩
     apply hag a
-    have hst' : (liftHandler AsmCore.execWrite s).status = .Running := by
-      rw [liftHandler, applySyscallResult_status_eq, hrun]
-    have hwr : (AsmCore.execWrite x86Abi (x86Args s) s.mem s.os).writeRet = true := by
-      have hite : ∀ {P : Prop} [Decidable P] {a b : SyscallResult},
-          (a.status = .Running → a.writeRet = true) → (b.status = .Running → b.writeRet = true) →
-          (if P then a else b).status = .Running → (if P then a else b).writeRet = true := by
-        intro P _ a b ha hb; by_cases h : P
-        · simp only [h, ↓reduceIte]; exact ha
-        · simp only [h, ↓reduceIte]; exact hb
-      revert hrun; unfold AsmCore.execWrite AsmCore.execWriteCommon
-      simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-      cases s.os.fs.lookupFd ((x86Args s).a0.truncate 32) with
-      | errno _ => intro _; rfl
-      | trap _ => intro hc; cases hc
-      | ok p =>
-        rcases p with ⟨_, desc⟩; dsimp only
-        repeat (first | (intro _; rfl) | (intro hc; cases hc) | apply hite)
-        all_goals
-          cases s.os.rlimits.rlimFsize with
-          | none => dsimp only; repeat (first | (intro _; rfl) | (intro hc; cases hc) | apply hite)
-          | some lim =>
-            dsimp only
-            split
-            · next res heq =>
-              rcases eq_ite_cases heq.symm with ⟨_, h⟩ | ⟨_, h⟩
-              · cases h; unfold fsizeExceededResult; dsimp only; repeat (first | (intro _; rfl) | (intro hc; cases hc) | apply hite)
-              · cases h
-            · next count'' heq =>
-              rcases eq_ite_cases heq.symm with ⟨_, h⟩ | ⟨_, h⟩
-              · cases h
-              · cases h; repeat (first | (intro _; rfl) | (intro hc; cases hc) | apply hite)
+    have hst' : (liftHandler AsmCore.execWrite s).status = .Running := hst'_w
+    have hwr : (AsmCore.execWrite x86Abi (x86Args s) s.mem s.os).writeRet = true :=
+      execWrite_writeRet_of_running (x86Args s) s.mem s.os hrun
     have hrax' : (liftHandler AsmCore.execWrite s).readReg64 .rax = (AsmCore.execWrite x86Abi (x86Args s) s.mem s.os).ret :=
       applySyscallResult_readReg64_rax hwr
     refine ⟨s.readReg64 .rsi, (AsmCore.execWrite x86Abi (x86Args s) s.mem s.os).ret.toNat, ?_, hsp⟩
     unfold linuxSvcEffects; rw [hst', hnr, hrax']
-    simp [__NR_write, hpos, show (AsmCore.execWrite x86Abi (x86Args s) s.mem s.os).ret.slt 0#64 = false by simpa using hnslt]
+    simp [__NR_write, hnefd, hpos, show (AsmCore.execWrite x86Abi (x86Args s) s.mem s.os).ret.slt 0#64 = false by simpa using hnslt]
   | exit hnr h =>
     subst h
     exact ⟨liftHandler AsmCore.execExit (s.setMem m₂),
@@ -4448,18 +5358,23 @@ theorem syscall_standard_nonVm_read_footprint {s s' : X86.State} {m₂ : X86.Mem
       cases hs : (liftHandler execNewfstatat s).status with
       | Running => rfl
       | _ => unfold linuxSvcEffects at hnovt; rw [hs, hnr] at hnovt; simp [__NR_newfstatat] at hnovt
-    cases hcs : readLogicalCStringAux s.mem (s.readReg64 .rsi) 4096 [] with
-    | none => unfold linuxSvcEffects at hnovt; rw [hst', hnr] at hnovt; simp [__NR_newfstatat, hcs] at hnovt
-    | some path =>
-      have hcs2 : readLogicalCStringAux m₂ (s.readReg64 .rsi) 4096 [] = some path := by
-        apply readLogicalCStringAux_eq_of_agree hp _ 4096 [] path hcs
-        intro a hsp; apply hag a
-        refine ⟨s.readReg64 .rsi, path.length + 1, ?_, by simpa using hsp⟩
-        unfold linuxSvcEffects; rw [hst', hnr]; simp [__NR_newfstatat, hcs]
+    by_cases hnull : (s.readReg64 .rsi == 0#64 && (s.readReg32 .r10 &&& AsmCore.AT_EMPTY_PATH_W32) != 0#32) = true
+    · have hnull' : ((x86Args s).a1 == 0#64 && ((x86Args s).a3.truncate 32 &&& AsmCore.AT_EMPTY_PATH_W32) != 0#32) = true := hnull
       exact ⟨liftHandler execNewfstatat (s.setMem m₂), standard_of_find? (by rw [hrax_eq, hnr]) rfl rfl,
-        applySyscallResult_sameNonMem (execNewfstatat_read_indep _ hp s.os path
-          (readLogicalCStringAux_to_readCStringAux s.mem _ 4096 [] path hcs)
-          (readLogicalCStringAux_to_readCStringAux m₂ _ 4096 [] path hcs2))⟩
+        applySyscallResult_sameNonMem (execNewfstatat_read_indep_gen _ hp s.os "" (by simp [hnull']) (by simp [hnull']))⟩
+    · have hnullf := Bool.eq_false_iff.mpr hnull
+      cases hcs : readLogicalCStringAux s.mem (s.readReg64 .rsi) 4096 [] with
+      | none => unfold linuxSvcEffects at hnovt; rw [hst', hnr] at hnovt; simp [__NR_newfstatat, hnullf, hcs] at hnovt
+      | some path =>
+        have hcs2 : readLogicalCStringAux m₂ (s.readReg64 .rsi) 4096 [] = some path := by
+          apply readLogicalCStringAux_eq_of_agree hp _ 4096 [] path hcs
+          intro a hsp; apply hag a
+          refine ⟨s.readReg64 .rsi, path.length + 1, ?_, by simpa using hsp⟩
+          unfold linuxSvcEffects; rw [hst', hnr]; simp [__NR_newfstatat, hnullf, hcs]
+        exact ⟨liftHandler execNewfstatat (s.setMem m₂), standard_of_find? (by rw [hrax_eq, hnr]) rfl rfl,
+          applySyscallResult_sameNonMem (execNewfstatat_read_indep _ hp s.os path
+            (readLogicalCStringAux_to_readCStringAux s.mem _ 4096 [] path hcs)
+            (readLogicalCStringAux_to_readCStringAux m₂ _ 4096 [] path hcs2))⟩
   | lseek hnr h =>
     subst h
     refine ⟨liftHandler AsmCore.execLseek (s.setMem m₂), standard_of_find? (by rw [hrax_eq, hnr]) rfl rfl,
@@ -4507,183 +5422,22 @@ theorem syscall_standard_nonVm_read_footprint {s s' : X86.State} {m₂ : X86.Mem
     exact ⟨s₂', standard_of_find? (by rw [hrax_eq, hnr]) rfl hrel, hsame⟩
   | readv hnr h =>
     subst h
-    have hst' : (liftHandler AsmCore.execReadv s).status = .Running := by
-      cases hs : (liftHandler AsmCore.execReadv s).status with
-      | Running => rfl
-      | _ => unfold linuxSvcEffects at hnovt; rw [hs, hnr] at hnovt; simp [__NR_readv] at hnovt
-    have hle1024 : ¬ (s.readReg32 .rdx).toNat > 1024 := by
-      intro hgt; unfold linuxSvcEffects at hnovt; rw [hst', hnr] at hnovt; simp [__NR_readv, hgt] at hnovt
-    cases hiov : readLogicalIovecsAux s.mem (s.readReg64 .rsi) (s.readReg32 .rdx).toNat with
-    | none => unfold linuxSvcEffects at hnovt; rw [hst', hnr] at hnovt; simp [__NR_readv, hle1024, hiov] at hnovt
-    | some iovs =>
-      have hiov2 : readLogicalIovecsAux m₂ (s.readReg64 .rsi) (s.readReg32 .rdx).toNat = some iovs := by
-        apply readLogicalIovecsAux_eq_of_agree hp _ _ iovs hiov
-        intro a hsp
-        have hpos : (s.readReg32 .rdx).toNat > 0 := by rcases hsp with ⟨i, hi, _⟩; omega
-        apply hag a
-        refine ⟨s.readReg64 .rsi, 16 * (s.readReg32 .rdx).toNat, ?_, hsp⟩
-        unfold linuxSvcEffects; rw [hst', hnr]; simp [__NR_readv, hle1024, hiov, hpos]
-      have hri1 := readLogicalIovecsAux_to_readIovecs s.mem s.os _ _ iovs hiov
-      have hri2 := readLogicalIovecsAux_to_readIovecs m₂ s.os _ _ iovs hiov2
-      refine ⟨liftHandler AsmCore.execReadv (s.setMem m₂), standard_of_find? (by rw [hrax_eq, hnr]) rfl rfl,
-        applySyscallResult_sameNonMem ?_⟩
-      have hargs : x86Args (s.setMem m₂) = x86Args s := rfl
-      have hmem2 : (s.setMem m₂).mem = m₂ := rfl
-      have hos2 : (s.setMem m₂).os = s.os := rfl
-      rw [hargs, hmem2, hos2]
-      unfold AsmCore.execReadv AsmCore.execRwvCommon; dsimp only
-      rcases (execRead_read_indep { x86Args s with a1 := 0#64, a2 := 0#64 } hp s.os).1 with ⟨hos0, hst0, hret0, hwr0, hap0⟩
-      rw [← hst0]
-      cases (AsmCore.execRead x86Abi { x86Args s with a1 := 0#64, a2 := 0#64 } s.mem s.os).status with
-      | Running =>
-        simp only [← hret0]
-        apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
-        apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
-        apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
-        apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
-        have hri1' : readIovecs s.mem s.os (x86Args s).a1 ((x86Args s).a2.truncate 32).toNat = .ok iovs := hri1
-        have hri2' : readIovecs m₂ s.os (x86Args s).a1 ((x86Args s).a2.truncate 32).toNat = .ok iovs := hri2
-        rw [hri1', hri2']; dsimp only
-        apply sameResultNonMem_ite; · exact sameResultNonMem_trap rfl
-        apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
-        apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
-        cases s.os.fs.lookupFd _ with
-        | errno _ => exact sameResultNonMem_retVal rfl rfl
-        | trap _ => exact sameResultNonMem_trap rfl
-        | ok p =>
-          rcases p with ⟨_, _⟩; dsimp only
-          apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
-          simp only [Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-          exact execIovLoop_read_indep (x86Args s) iovs hp s.os 0
-      | _ => exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+    exact ⟨liftHandler AsmCore.execReadv (s.setMem m₂), standard_of_find? (by rw [hrax_eq, hnr]) rfl rfl,
+      applySyscallResult_sameNonMem (execReadv_read_indep hnr hnovt hp hag)⟩
   | writev hnr h =>
     subst h
-    have hst' : (liftHandler AsmCore.execWritev s).status = .Running := by
-      cases hs : (liftHandler AsmCore.execWritev s).status with
-      | Running => rfl
-      | _ => unfold linuxSvcEffects at hnovt; rw [hs, hnr] at hnovt; simp [__NR_writev] at hnovt
-    have hle1024 : ¬ (s.readReg32 .rdx).toNat > 1024 := by
-      intro hgt; unfold linuxSvcEffects at hnovt; rw [hst', hnr] at hnovt; simp [__NR_writev, hgt] at hnovt
-    cases hiov : readLogicalIovecsAux s.mem (s.readReg64 .rsi) (s.readReg32 .rdx).toNat with
-    | none => unfold linuxSvcEffects at hnovt; rw [hst', hnr] at hnovt; simp [__NR_writev, hle1024, hiov] at hnovt
-    | some iovs =>
-      have hiov2 : readLogicalIovecsAux m₂ (s.readReg64 .rsi) (s.readReg32 .rdx).toNat = some iovs := by
-        apply readLogicalIovecsAux_eq_of_agree hp _ _ iovs hiov
-        intro a hsp
-        have hpos : (s.readReg32 .rdx).toNat > 0 := by rcases hsp with ⟨i, hi, _⟩; omega
-        apply hag a
-        refine ⟨s.readReg64 .rsi, 16 * (s.readReg32 .rdx).toNat, ?_, hsp⟩
-        unfold linuxSvcEffects; rw [hst', hnr]; simp [__NR_writev, hle1024, hiov, hpos]
-      have hri1 := readLogicalIovecsAux_to_readIovecs s.mem s.os _ _ iovs hiov
-      have hri2 := readLogicalIovecsAux_to_readIovecs m₂ s.os _ _ iovs hiov2
-      have hrun_r : (AsmCore.execWritev x86Abi (x86Args s) s.mem s.os).status = .Running := by
-        simpa [liftHandler, applySyscallResult_status_eq] using hst'
-      refine ⟨liftHandler AsmCore.execWritev (s.setMem m₂), standard_of_find? (by rw [hrax_eq, hnr]) rfl rfl,
-        applySyscallResult_sameNonMem ?_⟩
-      have hprobe : SameResultNonMem
-          (AsmCore.execWrite x86Abi { x86Args s with a1 := 0#64, a2 := 0#64 } s.mem s.os)
-          (AsmCore.execWrite x86Abi { x86Args s with a1 := 0#64, a2 := 0#64 } m₂ s.os) :=
-        execWrite_read_indep _ hp s.os (fun hrun0 hnslt0 hpos0 => by
-          have hle0 := execWrite_props_aux _ s.mem s.os _ rfl hrun0 (by simpa using hnslt0)
-          have hmin0 : min (0#64).toNat MAX_RW_COUNT = 0 := by decide
-          rw [hmin0] at hle0; omega)
-      rcases hprobe with ⟨hos0, hst0, hret0, hwr0, hap0⟩
-      have hargs : x86Args (s.setMem m₂) = x86Args s := rfl
-      have hmem2 : (s.setMem m₂).mem = m₂ := rfl
-      have hos2 : (s.setMem m₂).os = s.os := rfl
-      rw [hargs, hmem2, hos2]
-      have haux : ∀ r1 r2,
-          r1 = AsmCore.execWritev x86Abi (x86Args s) s.mem s.os →
-          r2 = AsmCore.execWritev x86Abi (x86Args s) m₂ s.os →
-          r1.status = .Running → SameResultNonMem r1 r2 := by
-        intro r1 r2 hr1 hr2 hr1run
-        have hr1_orig := hr1
-        unfold AsmCore.execWritev AsmCore.execRwvCommon at hr1 hr2; dsimp only at hr1 hr2
-        rw [← hst0] at hr2
-        cases hps : (AsmCore.execWrite x86Abi { x86Args s with a1 := 0#64, a2 := 0#64 } s.mem s.os).status with
-        | Running =>
-          rw [hps] at hr1 hr2; simp only [← hret0] at hr2; dsimp only at hr1 hr2
-          rcases eq_ite_cases hr1 with ⟨c, hr1⟩ | ⟨c, hr1⟩
-          · rw [ite_of_pos c] at hr2; subst hr1 hr2; exact sameResultNonMem_retVal rfl rfl
-          rw [ite_of_neg c] at hr2
-          rcases eq_ite_cases hr1 with ⟨c, hr1⟩ | ⟨c, hr1⟩; · rw [ite_of_pos c] at hr2; subst hr1 hr2; exact sameResultNonMem_retVal rfl rfl
-          rw [ite_of_neg c] at hr2
-          rcases eq_ite_cases hr1 with ⟨c, hr1⟩ | ⟨c, hr1⟩; · rw [ite_of_pos c] at hr2; subst hr1 hr2; exact sameResultNonMem_retVal rfl rfl
-          rw [ite_of_neg c] at hr2
-          rcases eq_ite_cases hr1 with ⟨c, hr1⟩ | ⟨c, hr1⟩; · rw [ite_of_pos c] at hr2; subst hr1 hr2; exact sameResultNonMem_retVal rfl rfl
-          rw [ite_of_neg c] at hr2
-          have hri1' : readIovecs s.mem s.os (x86Args s).a1 ((x86Args s).a2.truncate 32).toNat = .ok iovs := hri1
-          have hri2' : readIovecs m₂ s.os (x86Args s).a1 ((x86Args s).a2.truncate 32).toNat = .ok iovs := hri2
-          rw [hri1'] at hr1; rw [hri2'] at hr2; dsimp only at hr1 hr2
-          rcases eq_ite_cases hr1 with ⟨c, hr1⟩ | ⟨hmax, hr1⟩; · rw [ite_of_pos c] at hr2; subst hr1 hr2; exact sameResultNonMem_trap rfl
-          rw [ite_of_neg hmax] at hr2
-          rcases eq_ite_cases hr1 with ⟨c, hr1⟩ | ⟨c, hr1⟩; · rw [ite_of_pos c] at hr2; subst hr1 hr2; exact sameResultNonMem_retVal rfl rfl
-          rw [ite_of_neg c] at hr2
-          rcases eq_ite_cases hr1 with ⟨c, hr1⟩ | ⟨c, hr1⟩; · rw [ite_of_pos c] at hr2; subst hr1 hr2; exact sameResultNonMem_retVal rfl rfl
-          rw [ite_of_neg c] at hr2
-          cases hlk : s.os.fs.lookupFd ((x86Args s).a0.truncate 32) with
-          | errno _ => rw [hlk] at hr1 hr2; subst hr1 hr2; exact sameResultNonMem_retVal rfl rfl
-          | trap _ => rw [hlk] at hr1 hr2; subst hr1 hr2; exact sameResultNonMem_trap rfl
-          | ok p =>
-            rcases p with ⟨_, desc⟩; rw [hlk] at hr1 hr2; dsimp only at hr1 hr2
-            rcases eq_ite_cases hr1 with ⟨c, hr1⟩ | ⟨c, hr1⟩; · rw [ite_of_pos c] at hr2; subst hr1 hr2; exact sameResultNonMem_retVal rfl rfl
-            rw [ite_of_neg c] at hr2
-            have hloop_case : ∀ (segs' : List (BitVec 64 × BitVec 64)),
-                (segs'.map fun q => q.2.toNat).sum ≤ MAX_RW_COUNT →
-                (∀ n a, InReadFootprint (iovTransferEvents (DivW := X86DivW) false segs' n) a →
-                  InReadFootprint (iovTransferEvents (DivW := X86DivW) false iovs n) a) →
-                r1 = execIovLoop AsmCore.execWrite x86Abi (x86Args s) s.mem s.os 0 segs' →
-                r2 = execIovLoop AsmCore.execWrite x86Abi (x86Args s) m₂ s.os 0 segs' →
-                SameResultNonMem r1 r2 := by
-              intro segs' hsb hsub hr1' hr2'
-              have hr1_eq_wv : AsmCore.execWritev x86Abi (x86Args s) s.mem s.os =
-                  execIovLoop AsmCore.execWrite x86Abi (x86Args s) s.mem s.os 0 segs' :=
-                hr1_orig.symm.trans hr1'
-              subst hr1' hr2'
-              apply execIovLoop_write_read_indep (x86Args s) segs' hp s.os 0 (by omega) hr1run
-              intro a ha
-              have ha' := hsub _ a ha
-              apply hag a
-              have hwr := execIovLoop_writeRet_of_running AsmCore.execWrite (x86Args s) segs' s.mem s.os 0 hr1run
-              have hrax' : (liftHandler AsmCore.execWritev s).readReg64 .rax =
-                  (execIovLoop AsmCore.execWrite x86Abi (x86Args s) s.mem s.os 0 segs').ret := by
-                unfold liftHandler; rw [hr1_eq_wv]; exact applySyscallResult_readReg64_rax hwr
-              rcases ha' with ⟨ea, n, hmem_ev, hsp⟩
-              refine ⟨ea, n, ?_, hsp⟩
-              unfold linuxSvcEffects; rw [hst', hnr, hrax']
-              simp only [__NR_writev, hle1024, ↓reduceIte, hiov, Nat.sub_zero] at hmem_ev ⊢
-              exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_append_right _ hmem_ev))
-            rcases eq_ite_cases hr1 with ⟨c, hr1⟩ | ⟨c, hr1⟩
-            · rw [ite_of_pos c] at hr2
-              cases hrl : s.os.rlimits.rlimFsize with
-              | none =>
-                rw [hrl] at hr1 hr2; exact hloop_case iovs (by omega) (fun _ _ h => h) hr1 hr2
-              | some lim =>
-                rw [hrl] at hr1 hr2; dsimp only at hr1 hr2
-                rcases eq_ite_cases hr1 with ⟨hge, hr1⟩ | ⟨hge, hr1⟩
-                · rw [ite_of_pos hge] at hr2; subst hr1 hr2
-                  unfold AsmCore.fsizeExceededResult; dsimp only
-                  apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
-                  apply sameResultNonMem_ite; · exact ⟨rfl, rfl, rfl, rfl, rfl⟩
-                  exact sameResultNonMem_trap rfl
-                · rw [ite_of_neg hge] at hr2
-                  exact hloop_case (AsmCore.truncateIovecs iovs (lim - s.os.fs.writePos desc))
-                    (Nat.le_trans (truncateIovecs_sum_le _ _) (by omega))
-                    (fun n a h => inReadFootprint_iovTransferEvents_truncate iovs _ n a h) hr1 hr2
-            · rw [ite_of_neg c] at hr2
-              exact hloop_case iovs (by omega) (fun _ _ h => h) hr1 hr2
-        | _ => rw [hps] at hr1 hr2; subst hr1 hr2; exact ⟨rfl, rfl, rfl, rfl, rfl⟩
-      exact haux _ _ rfl rfl hrun_r
+    exact ⟨liftHandler AsmCore.execWritev (s.setMem m₂), standard_of_find? (by rw [hrax_eq, hnr]) rfl rfl,
+      applySyscallResult_sameNonMem (execWritev_read_indep hnr hnovt hp hag)⟩
   | fcntl hnr h =>
     subst h
     refine ⟨liftHandler AsmCore.execFcntl (s.setMem m₂), standard_of_find? (by rw [hrax_eq, hnr]) rfl rfl,
       applySyscallResult_sameNonMem ?_⟩
     unfold AsmCore.execFcntl; dsimp only [x86Args, CpuState.setMem, CpuState.readReg64]
-    cases s.os.fs.lookupFd _ with
+    cases s.os.fs.lookupFdSlot _ with
     | errno _ => exact sameResultNonMem_retVal rfl rfl
     | trap _ => exact sameResultNonMem_trap rfl
     | ok p =>
-      rcases p with ⟨_, _⟩; dsimp only
+      rcases p with ⟨_, _, _⟩; dsimp only
       repeat (first | exact sameResultNonMem_retVal rfl rfl | exact sameResultNonMem_trap rfl | apply sameResultNonMem_ite)
       · cases s.os.fs.allocFdFrom _ <;> exact sameResultNonMem_retVal rfl rfl
       · exact sameResultNonMem_ite (sameResultNonMem_retVal rfl rfl) (sameResultNonMem_trap rfl)
@@ -4705,142 +5459,16 @@ theorem syscall_standard_nonVm_read_footprint {s s' : X86.State} {m₂ : X86.Mem
   | madvise hnr _ => rw [hnr] at hnonVm; simp [isVmSyscall, __NR_madvise] at hnonVm
   | rtSigaction hnr h =>
     subst h
-    have hst' : (liftHandler AsmCore.execRtSigaction s).status = .Running := by
-      cases hs : (liftHandler AsmCore.execRtSigaction s).status with
-      | Running => rfl
-      | _ => unfold linuxSvcEffects at hnovt; rw [hs, hnr] at hnovt; simp [__NR_rt_sigaction] at hnovt
-    refine ⟨liftHandler AsmCore.execRtSigaction (s.setMem m₂), standard_of_find? (by rw [hrax_eq, hnr]) rfl rfl,
-      applySyscallResult_sameNonMem ?_⟩
-    unfold AsmCore.execRtSigaction; dsimp only [x86Args, CpuState.setMem, CpuState.readReg64]
-    have hap := allPerm_eq_of_samePerms hp
-    have hcr := canRead_eq_of_samePerms hp
-    have hcw := canWrite_eq_of_samePerms hp
-    rw [hap, hcr, hcw]
-    apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
-    apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
-    apply sameResultNonMem_ite; · exact sameResultNonMem_trap rfl
-    apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
-    apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
-    by_cases ha1 : (s.regs.get .rsi == 0#64) = true
-    · have ha1' : (s.regs.get .rsi != 0#64) = false := by simpa using ha1
-      simp only [ha1, ha1', Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-      apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
-      exact sameResultNonMem_ite (sameResultNonMem_retVal rfl rfl) (sameResultNonMem_retVal rfl rfl)
-    · have hcr1 : s.mem.canRead (s.readReg64 .rsi) 32 = true := by
-        unfold linuxSvcEffects at hnovt; rw [hst', hnr] at hnovt
-        simp only [__NR_rt_sigaction, BitVec.toNat_ofNat, CpuState.readReg64, ha1, Bool.false_eq_true, ↓reduceIte] at hnovt
-        cases hc : s.mem.canRead (s.regs.get .rsi) 32 with
-        | true => exact hc
-        | false => simp [hc] at hnovt
-      have hbytes : ∀ a, InSpan (s.regs.get .rsi) 32 a → s.mem.read8 a = m₂.read8 a := fun a hsp =>
-        hag a ⟨s.readReg64 .rsi, 32, by unfold linuxSvcEffects; rw [hst', hnr]; simp [__NR_rt_sigaction, CpuState.readReg64, ha1, show s.mem.canRead (s.regs.get .rsi) 32 = true from hcr1], hsp⟩
-      have hr0 : s.mem.read64 (s.regs.get .rsi) = m₂.read64 (s.regs.get .rsi) :=
-        read64_eq_of_agree (fun a h => hbytes a (inSpan_mono (by omega) h))
-      have hr1 : s.mem.read64 (s.regs.get .rsi + 8#64) = m₂.read64 (s.regs.get .rsi + 8#64) :=
-        read64_eq_of_agree (fun a h => hbytes a (inSpan_shift (off := 8) (by omega) h))
-      have hr2 : s.mem.read64 (s.regs.get .rsi + 16#64) = m₂.read64 (s.regs.get .rsi + 16#64) :=
-        read64_eq_of_agree (fun a h => hbytes a (inSpan_shift (off := 16) (by omega) h))
-      have hr3 : s.mem.read64 (s.regs.get .rsi + 24#64) = m₂.read64 (s.regs.get .rsi + 24#64) :=
-        read64_eq_of_agree (fun a h => hbytes a (inSpan_shift (off := 24) (by omega) h))
-      simp only [hr0, hr1, hr2, hr3]
-      apply sameResultNonMem_ite; · exact sameResultNonMem_trap rfl
-      apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
-      exact sameResultNonMem_ite (sameResultNonMem_retVal rfl rfl) (sameResultNonMem_retVal rfl rfl)
+    exact ⟨liftHandler AsmCore.execRtSigaction (s.setMem m₂), standard_of_find? (by rw [hrax_eq, hnr]) rfl rfl,
+      applySyscallResult_sameNonMem (execRtSigaction_read_indep hnr hnovt hp hag)⟩
   | rtSigprocmask hnr h =>
     subst h
-    have hst' : (liftHandler AsmCore.execRtSigprocmask s).status = .Running := by
-      cases hs : (liftHandler AsmCore.execRtSigprocmask s).status with
-      | Running => rfl
-      | _ => unfold linuxSvcEffects at hnovt; rw [hs, hnr] at hnovt; simp [__NR_rt_sigprocmask] at hnovt
-    refine ⟨liftHandler AsmCore.execRtSigprocmask (s.setMem m₂), standard_of_find? (by rw [hrax_eq, hnr]) rfl rfl,
-      applySyscallResult_sameNonMem ?_⟩
-    unfold AsmCore.execRtSigprocmask; dsimp only [x86Args, CpuState.setMem, CpuState.readReg64]
-    have hap := allPerm_eq_of_samePerms hp
-    have hcr := canRead_eq_of_samePerms hp
-    have hcw := canWrite_eq_of_samePerms hp
-    rw [hap, hcr, hcw]
-    apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
-    apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
-    apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
-    apply sameResultNonMem_ite; · exact sameResultNonMem_trap rfl
-    apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
-    have hret_eq :
-        (if s.regs.get .rdx == 0#64 then (s.mem, 0#64)
-         else if !decide ((s.regs.get .rdx).toNat + 8 ≤ 2 ^ 64) || !m₂.canWrite (s.regs.get .rdx) 8 then (s.mem, EFAULT_RET)
-         else (s.mem.writeBytes (s.regs.get .rdx) (leBytes64 s.os.sigMask), 0#64)).2 =
-        (if s.regs.get .rdx == 0#64 then (m₂, 0#64)
-         else if !decide ((s.regs.get .rdx).toNat + 8 ≤ 2 ^ 64) || !m₂.canWrite (s.regs.get .rdx) 8 then (m₂, EFAULT_RET)
-         else (m₂.writeBytes (s.regs.get .rdx) (leBytes64 s.os.sigMask), 0#64)).2 := by
-      by_cases h1 : (s.regs.get .rdx == 0#64) = true
-      · rw [ite_of_pos h1, ite_of_pos h1]
-      · rw [ite_of_neg h1, ite_of_neg h1]
-        by_cases h2 : (!decide ((s.regs.get .rdx).toNat + 8 ≤ 2 ^ 64) || !m₂.canWrite (s.regs.get .rdx) 8) = true
-        · rw [ite_of_pos h2, ite_of_pos h2]
-        · rw [ite_of_neg h2, ite_of_neg h2]
-    by_cases ha1 : (s.regs.get .rsi == 0#64) = true
-    · simp only [ha1, ↓reduceIte]
-      apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl hret_eq
-      apply sameResultNonMem_ite
-      · apply sameResultNonMem_ite; · exact ⟨rfl, rfl, hret_eq, rfl, rfl⟩
-        apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl hret_eq
-        exact ⟨rfl, rfl, hret_eq, rfl, rfl⟩
-      · exact ⟨rfl, rfl, hret_eq, rfl, rfl⟩
-    · have hcr1 : s.mem.canRead (s.readReg64 .rsi) 8 = true := by
-        unfold linuxSvcEffects at hnovt; rw [hst', hnr] at hnovt
-        simp only [__NR_rt_sigprocmask, BitVec.toNat_ofNat, CpuState.readReg64, ha1, Bool.false_eq_true, ↓reduceIte] at hnovt
-        cases hc : s.mem.canRead (s.regs.get .rsi) 8 with
-        | true => exact hc
-        | false => simp [hc] at hnovt
-      have hr0 : s.mem.read64 (s.regs.get .rsi) = m₂.read64 (s.regs.get .rsi) :=
-        read64_eq_of_agree (fun a hsp => hag a ⟨s.readReg64 .rsi, 8, by
-          unfold linuxSvcEffects; rw [hst', hnr]; simp [__NR_rt_sigprocmask, CpuState.readReg64, ha1, show s.mem.canRead (s.regs.get .rsi) 8 = true from hcr1], hsp⟩)
-      rw [ite_of_neg ha1, ite_of_neg ha1]; simp only [hr0]
-      apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl hret_eq
-      apply sameResultNonMem_ite
-      · apply sameResultNonMem_ite; · exact ⟨rfl, rfl, hret_eq, rfl, rfl⟩
-        apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl hret_eq
-        exact ⟨rfl, rfl, hret_eq, rfl, rfl⟩
-      · exact ⟨rfl, rfl, hret_eq, rfl, rfl⟩
+    exact ⟨liftHandler AsmCore.execRtSigprocmask (s.setMem m₂), standard_of_find? (by rw [hrax_eq, hnr]) rfl rfl,
+      applySyscallResult_sameNonMem (execRtSigprocmask_read_indep hnr hnovt hp hag)⟩
   | sigaltstack hnr h =>
     subst h
-    have hst' : (liftHandler AsmCore.execSigaltstack s).status = .Running := by
-      cases hs : (liftHandler AsmCore.execSigaltstack s).status with
-      | Running => rfl
-      | _ => unfold linuxSvcEffects at hnovt; rw [hs, hnr] at hnovt; simp [__NR_sigaltstack] at hnovt
-    refine ⟨liftHandler AsmCore.execSigaltstack (s.setMem m₂), standard_of_find? (by rw [hrax_eq, hnr]) rfl rfl,
-      applySyscallResult_sameNonMem ?_⟩
-    unfold AsmCore.execSigaltstack; dsimp only [x86Args, CpuState.setMem, CpuState.readReg64]
-    have hap := allPerm_eq_of_samePerms hp
-    have hcr := canRead_eq_of_samePerms hp
-    have hcw := canWrite_eq_of_samePerms hp
-    rw [hap, hcr, hcw]
-    apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
-    apply sameResultNonMem_ite; · exact sameResultNonMem_trap rfl
-    apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
-    by_cases ha0 : (s.regs.get .rdi == 0#64) = true
-    · have ha0' : (s.regs.get .rdi != 0#64) = false := by simpa using ha0
-      simp only [ha0, ha0', Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-      apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
-      exact sameResultNonMem_ite (sameResultNonMem_retVal rfl rfl) (sameResultNonMem_retVal rfl rfl)
-    · have hcr1 : s.mem.canRead (s.readReg64 .rdi) 24 = true := by
-        unfold linuxSvcEffects at hnovt; rw [hst', hnr] at hnovt
-        simp only [__NR_sigaltstack, BitVec.toNat_ofNat, CpuState.readReg64, ha0, Bool.false_eq_true, ↓reduceIte] at hnovt
-        cases hc : s.mem.canRead (s.regs.get .rdi) 24 with
-        | true => exact hc
-        | false => simp [hc] at hnovt
-      have hbytes : ∀ a, InSpan (s.regs.get .rdi) 24 a → s.mem.read8 a = m₂.read8 a := fun a hsp =>
-        hag a ⟨s.readReg64 .rdi, 24, by unfold linuxSvcEffects; rw [hst', hnr]; simp [__NR_sigaltstack, CpuState.readReg64, ha0, show s.mem.canRead (s.regs.get .rdi) 24 = true from hcr1], hsp⟩
-      have hr0 : s.mem.read64 (s.regs.get .rdi) = m₂.read64 (s.regs.get .rdi) :=
-        read64_eq_of_agree (fun a h => hbytes a (inSpan_mono (by omega) h))
-      have hr1 : s.mem.read32 (s.regs.get .rdi + 8#64) = m₂.read32 (s.regs.get .rdi + 8#64) :=
-        read32_eq_of_agree (fun a h => hbytes a (inSpan_shift (off := 8) (by omega) h))
-      have hr2 : s.mem.read64 (s.regs.get .rdi + 16#64) = m₂.read64 (s.regs.get .rdi + 16#64) :=
-        read64_eq_of_agree (fun a h => hbytes a (inSpan_shift (off := 16) (by omega) h))
-      simp only [hr0, hr1, hr2]
-      apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
-      apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
-      apply sameResultNonMem_ite; · exact sameResultNonMem_retVal rfl rfl
-      exact sameResultNonMem_ite (sameResultNonMem_retVal rfl rfl) (sameResultNonMem_retVal rfl rfl)
+    exact ⟨liftHandler AsmCore.execSigaltstack (s.setMem m₂), standard_of_find? (by rw [hrax_eq, hnr]) rfl rfl,
+      applySyscallResult_sameNonMem (execSigaltstack_read_indep hnr hnovt hp hag)⟩
   | tkill hnr h =>
     subst h
     refine ⟨liftHandler AsmCore.execTkill (s.setMem m₂), standard_of_find? (by rw [hrax_eq, hnr]) rfl rfl,
@@ -4881,6 +5509,11 @@ theorem syscall_standard_nonVm_read_footprint {s s' : X86.State} {m₂ : X86.Mem
   | schedGetaffinity hnr h =>
     rcases execSchedGetaffinityRel_read_indep hp h with ⟨s₂', hrel, hsame⟩
     exact ⟨s₂', standard_of_find? (by rw [hrax_eq, hnr]) rfl hrel, hsame⟩
+  | schedYield hnr h =>
+    subst h
+    exact ⟨liftHandler AsmCore.execSchedYield (s.setMem m₂), standard_of_find? (by rw [hrax_eq, hnr]) rfl rfl,
+      applySyscallResult_sameNonMem ⟨rfl, rfl, rfl, rfl, rfl⟩⟩
+  | varTimeOnly hvt => exact absurd hvt hnovt
   | unmodeled hfind h =>
     subst h
     refine ⟨(s.setMem m₂).setStatus (.Exception "unmodeled syscall"), ?_,
@@ -4971,6 +5604,211 @@ theorem poll_no_tmo_vs_ppoll_with_tmo (s s' : X86.State)
   · unfold linuxSvcEffects; rw [hst', hnr]; simp [__NR_ppoll, hnfds, hbne, htmoNw, htmoR, hsec, hnsec]
   · unfold linuxSvcEffects; rw [hst', hnr]
     simp [__NR_ppoll, hnfds, hbne, htmoNw, htmoR, hnz, hsecGe, hnsecGe, hnsecLt, hsig0, htmoW]
+
+/-- Failed (`ret < 0`) and short (`0 ≤ ret < count`) `write` (`1`) and `writev` (`20`) transitions
+    never log unwritten bytes in `syscallTrace`: negative returns log `none`, and short writes log
+    at most the `ret` written bytes (`readLogicalWriteBuf` / `readLogicalIovWriteBytesN`). -/
+theorem write_writev_failed_short_no_unwritten_bytes :
+    let bufAddr : BitVec 64 := 0x20000#64
+    let iovAddr : BitVec 64 := 0x21000#64
+    let payload : List (BitVec 8) := [0x11#8, 0x22#8, 0x33#8, 0x44#8, 0x55#8, 0x66#8, 0x77#8, 0x88#8]
+    let m0 : X86.Memory :=
+      ((Mem.mapZero Mem.empty bufAddr 4096).writeBytes bufAddr payload)
+    let m1 : X86.Memory :=
+      ((Mem.mapZero m0 iovAddr 4096).writeBytes iovAddr (leBytes64 bufAddr ++ leBytes64 8#64))
+    let sW : X86.State :=
+      { mem := m1, os := {}, status := .Running
+        regs := (((RegFile.empty.set .rax __NR_write).set .rdi 1#64).set .rsi bufAddr).set .rdx 8#64 }
+    let sWv : X86.State :=
+      { mem := m1, os := {}, status := .Running
+        regs := (((RegFile.empty.set .rax __NR_writev).set .rdi 1#64).set .rsi iovAddr).set .rdx 1#64 }
+    let sFail (s : X86.State) : X86.State := { s with regs := s.regs.set .rax (-EFAULT) }
+    let sShort (s : X86.State) : X86.State := { s with regs := s.regs.set .rax 2#64 }
+    syscallTrace (linuxSvcEffects sW (sFail sW)) = [.write 1#32 none (-EFAULT)] ∧
+    syscallTrace (linuxSvcEffects sW (sShort sW)) = [.write 1#32 (some [0x11#8, 0x22#8]) 2#64] ∧
+    syscallTrace (linuxSvcEffects sWv (sFail sWv)) = [.write 1#32 none (-EFAULT)] ∧
+    syscallTrace (linuxSvcEffects sWv (sShort sWv)) = [.write 1#32 (some [0x11#8, 0x22#8]) 2#64] := by
+  decide +kernel
+
+/-- Unknown `arch_prctl` (`158`) sub-codes outside `{ARCH_SET_FS, ARCH_SET_GS, ARCH_GET_FS,
+    ARCH_GET_GS}` fail closed with `[.varTime]`, yielding `ctTrace? = none` and failing
+    `ctTraceEquiv` even reflexively. -/
+theorem arch_prctl_unknown_code_fails_closed (s s' : X86.State)
+    (hst' : s'.status = .Running)
+    (hnr : s.readReg64 .rax = __NR_arch_prctl)
+    (hcode : s.readReg32 .rdi = 0x1005#32) :
+    linuxSvcEffects s s' = [.varTime] ∧
+    ctTrace? (linuxSvcEffects s s') = none ∧
+    ¬ ctTraceEquiv (linuxSvcEffects s s') (linuxSvcEffects s s') := by
+  have heq : linuxSvcEffects s s' = [.varTime] := by
+    unfold linuxSvcEffects
+    rw [hst', hnr, hcode]
+    simp [__NR_arch_prctl, ARCH_SET_FS, ARCH_SET_GS, ARCH_GET_FS, ARCH_GET_GS]
+  refine ⟨heq, by rw [heq]; rfl, ?_⟩
+  rw [heq]; intro h; rcases h with ⟨t, ht, _⟩; cases ht
+
+/-- Negative CT soundness regressions (`¬ ctTraceEquiv`) for `newfstatat` (`262`), `writev` (`20`),
+    and `eventfd` (`write` / `writev` on an eventfd descriptor):
+    1. `newfstatat` with `pathname = NULL` and `flags = 0` (without `AT_EMPTY_PATH`) fails closed
+       with `.varTime` (`¬ ctTraceEquiv`), while two distinct readable paths (`"/a"` vs `"/b"`)
+       also break `ctTraceEquiv`;
+    2. `writev` on an unreadable iovec array fails closed with `.varTime` (`¬ ctTraceEquiv`);
+    3. `write` and `writev` targeting an `eventfd` emit `.varTime` (`¬ ctTraceEquiv`), and a failed
+       8-byte `eventfd` `write` on readable memory still records `.memRead buf 8`. -/
+theorem newfstatat_writev_eventfd_negative_ct_soundness :
+    let bufAddr : BitVec 64 := 0x20000#64
+    let mA : X86.Memory :=
+      (Mem.mapZero Mem.empty bufAddr 4096).writeBytes bufAddr [0x2f#8, 0x61#8, 0#8]
+    let mB : X86.Memory :=
+      (Mem.mapZero Mem.empty bufAddr 4096).writeBytes bufAddr [0x2f#8, 0x62#8, 0#8]
+    let sNullNoFlag : X86.State :=
+      { mem := mA, os := {}, status := .Running
+        regs := ((((RegFile.empty.set .rax __NR_newfstatat).set .rdi 3#64).set .rsi 0#64).set .rdx bufAddr).set .r10 0#64 }
+    let sPathA : X86.State :=
+      { mem := mA, os := {}, status := .Running
+        regs := ((((RegFile.empty.set .rax __NR_newfstatat).set .rdi 3#64).set .rsi bufAddr).set .rdx (bufAddr + 64#64)).set .r10 0#64 }
+    let sPathB : X86.State := { sPathA with mem := mB }
+    let sWvUnreadable : X86.State :=
+      { mem := Mem.empty, os := {}, status := .Running
+        regs := (((RegFile.empty.set .rax __NR_writev).set .rdi 1#64).set .rsi bufAddr).set .rdx 1#64 }
+    let osEfd : LinuxOsState :=
+      { fs := ({} : FsState).setFd 3#64 (some { accMode := .rdwr, kind := .eventfd {} }) }
+    let sEfdWrite : X86.State :=
+      { mem := mA, os := osEfd, status := .Running
+        regs := (((RegFile.empty.set .rax __NR_write).set .rdi 3#64).set .rsi bufAddr).set .rdx 8#64 }
+    let sEfdWriteFail : X86.State := { sEfdWrite with regs := sEfdWrite.regs.set .rax (-EINVAL) }
+    let sEfdWritev : X86.State :=
+      { mem := mA, os := osEfd, status := .Running
+        regs := (((RegFile.empty.set .rax __NR_writev).set .rdi 3#64).set .rsi bufAddr).set .rdx 1#64 }
+    ¬ ctTraceEquiv (linuxSvcEffects sNullNoFlag sNullNoFlag) (linuxSvcEffects sNullNoFlag sNullNoFlag) ∧
+    ¬ ctTraceEquiv (linuxSvcEffects sPathA sPathA) (linuxSvcEffects sPathB sPathB) ∧
+    ¬ ctTraceEquiv (linuxSvcEffects sWvUnreadable sWvUnreadable) (linuxSvcEffects sWvUnreadable sWvUnreadable) ∧
+    ¬ ctTraceEquiv (linuxSvcEffects sEfdWrite sEfdWriteFail) (linuxSvcEffects sEfdWrite sEfdWriteFail) ∧
+    Effect.memRead bufAddr 8 ∈ linuxSvcEffects sEfdWrite sEfdWriteFail ∧
+    ¬ ctTraceEquiv (linuxSvcEffects sEfdWritev sEfdWritev) (linuxSvcEffects sEfdWritev sEfdWritev) := by
+  intro bufAddr mA mB sNullNoFlag sPathA sPathB sWvUnreadable osEfd sEfdWrite sEfdWriteFail sEfdWritev
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · have h : ctTrace? (linuxSvcEffects sNullNoFlag sNullNoFlag) = none := by decide +kernel
+    rintro ⟨t, ht, _⟩; rw [h] at ht; cases ht
+  · have hne : ctTrace? (linuxSvcEffects sPathA sPathA) ≠ ctTrace? (linuxSvcEffects sPathB sPathB) := by
+      decide +kernel
+    rintro ⟨t, ht1, ht2⟩; exact hne (ht1.trans ht2.symm)
+  · have h : ctTrace? (linuxSvcEffects sWvUnreadable sWvUnreadable) = none := by decide +kernel
+    rintro ⟨t, ht, _⟩; rw [h] at ht; cases ht
+  · have h : ctTrace? (linuxSvcEffects sEfdWrite sEfdWriteFail) = none := by decide +kernel
+    rintro ⟨t, ht, _⟩; rw [h] at ht; cases ht
+  · have h : (linuxSvcEffects sEfdWrite sEfdWriteFail).any
+        (fun | .memRead a n => a == bufAddr && n == 8 | _ => false) = true := by decide +kernel
+    rcases List.any_eq_true.mp h with ⟨e, he, hp⟩
+    cases e <;> simp at hp
+    rcases hp with ⟨rfl, rfl⟩
+    exact he
+  · have h : ctTrace? (linuxSvcEffects sEfdWritev sEfdWritev) = none := by decide +kernel
+    rintro ⟨t, ht, _⟩; rw [h] at ht; cases ht
+
+/-- Regression witness for `recvfrom` (`45`) `-EFAULT` guard-based `payEv`/`srcWriteEv` handling:
+    1. When `execRecvfromRel` models `move_addr_to_user` updating `*addrlenPtr` (`r9`) from `32`
+       to `klen = 16` before faulting with `-EFAULT` on unmapped `srcAddr` (`r8`), the transition
+       is admitted by `Syscall.standard` (`execRecvfromRel`) and `linuxSvcEffects` records
+       `.memWrite bufAddr 8` and `.memWrite addrlenAddr 4` (plus payload snapshot);
+    2. When `execRecvfromRel` returns `-EFAULT` because `buf` faults before `move_addr_to_user`
+       (with `srcAddr` writable), `linuxSvcEffects` emits neither `payEv` nor `srcWriteEv`;
+    3. Even when `*addrlenPtr` already held `klen = 16` and the payload bytes are unchanged
+       (same-value overwrite), `linuxSvcEffects` still records `.memWrite bufAddr 8` and
+       `.memWrite addrlenAddr 4` purely from the guard conditions (no byte-diff dependency). -/
+theorem recvfrom_efault_addrlen_srcWriteEv_regression :
+    let bufAddr : BitVec 64 := 0x20000#64
+    let addrlenAddr : BitVec 64 := 0x21000#64
+    let srcAddr : BitVec 64 := 0x22000#64
+    let unmappedBuf : BitVec 64 := 0x23000#64
+    let peer : SockaddrIn := { addr := 0x7f000001#32, port := 80#16 }
+    let osSock : LinuxOsState :=
+      { fs := ({} : FsState).setFd 3#64
+          (some { accMode := .rdwr, kind := .socket (.inet .dgram (.connected peer)) }) }
+    let mBase : X86.Memory :=
+      Mem.mapZero (Mem.mapZero Mem.empty bufAddr 4096) addrlenAddr 4096
+    let m32 : X86.Memory := mBase.writeBytes addrlenAddr (leBytes32 32#32)
+    let m16 : X86.Memory := mBase.writeBytes addrlenAddr (leBytes32 16#32)
+    let mBufFault : X86.Memory := Mem.mapZero m32 srcAddr 4096
+    let mkState (m : X86.Memory) (buf : BitVec 64) : X86.State :=
+      { mem := m, os := osSock, status := .Running
+        regs := ((((((RegFile.empty.set .rax __NR_recvfrom).set .rdi 3#64).set .rsi buf).set .rdx 8#64).set .r10 0#64).set .r8 srcAddr).set .r9 addrlenAddr }
+    let sSrcFault : X86.State := mkState m32 bufAddr
+    let sSrcFault' : X86.State :=
+      applySyscallResult sSrcFault
+        (SyscallResult.retVal ((m32.writeBytes addrlenAddr (leBytes32 16#32)).writeBytes bufAddr []) osSock EFAULT_RET)
+    let sBufFault : X86.State := mkState mBufFault unmappedBuf
+    let sBufFault' : X86.State :=
+      applySyscallResult sBufFault (SyscallResult.retVal mBufFault osSock EFAULT_RET)
+    let sSameLen : X86.State := mkState m16 bufAddr
+    let sSameLen' : X86.State :=
+      applySyscallResult sSameLen
+        (SyscallResult.retVal ((m16.writeBytes addrlenAddr (leBytes32 16#32)).writeBytes bufAddr []) osSock EFAULT_RET)
+    Syscall.standard sSrcFault sSrcFault' ∧
+    linuxSvcEffects sSrcFault sSrcFault' =
+      [.varTime, .memRead addrlenAddr 4, .memWrite bufAddr 8, .memWrite addrlenAddr 4,
+       .syscall (.recvfrom 3#32 (some (List.replicate 8 0#8)) 0#32 false (-EFAULT))] ∧
+    Syscall.standard sBufFault sBufFault' ∧
+    linuxSvcEffects sBufFault sBufFault' =
+      [.varTime, .memRead addrlenAddr 4,
+       .syscall (.recvfrom 3#32 none 0#32 false (-EFAULT))] ∧
+    Syscall.standard sSameLen sSameLen' ∧
+    linuxSvcEffects sSameLen sSameLen' =
+      [.varTime, .memRead addrlenAddr 4, .memWrite bufAddr 8, .memWrite addrlenAddr 4,
+       .syscall (.recvfrom 3#32 (some (List.replicate 8 0#8)) 0#32 false (-EFAULT))] := by
+  intro bufAddr addrlenAddr srcAddr unmappedBuf peer osSock mBase m32 m16 mBufFault mkState
+    sSrcFault sSrcFault' sBufFault sBufFault' sSameLen sSameLen'
+  have hfind : Syscall.standardTable.find? (·.1 == __NR_recvfrom) =
+      some (__NR_recvfrom, liftRel AsmCore.execRecvfromRel) := rfl
+  have hargs (m : X86.Memory) (buf : BitVec 64) :
+      x86Args (mkState m buf) =
+        { a0 := 3#64, a1 := buf, a2 := 8#64, a3 := 0#64, a4 := srcAddr, a5 := addrlenAddr, sp := 0#64 } := rfl
+  have hfd : osSock.fs.lookupFd ((3#64).truncate 32) =
+      .ok (3#64, { accMode := .rdwr, kind := .socket (.inet .dgram (.connected peer)) }) := by
+    decide +kernel
+  refine ⟨?_, by decide +kernel, ?_, by decide +kernel, ?_, by decide +kernel⟩
+  · refine standard_of_find? rfl hfind ?_
+    change AsmCore.execRecvfromRel x86Abi (x86Args (mkState m32 bufAddr)) m32 osSock
+      (fun r => sSrcFault' = applySyscallResult sSrcFault r)
+    rw [hargs]
+    unfold AsmCore.execRecvfromRel
+    dsimp only [x86Abi]
+    rw [ite_of_neg (by decide +kernel), hfd]
+    dsimp only
+    rw [ite_of_neg (by decide +kernel), ite_of_neg (by decide +kernel),
+      ite_of_neg (by decide +kernel), ite_of_neg (by decide +kernel),
+      ite_of_neg (by decide +kernel), ite_of_neg (by decide +kernel),
+      ite_of_neg (by decide +kernel), ite_of_pos (by decide +kernel),
+      ite_of_pos (by decide +kernel), ite_of_pos rfl]
+    exact Or.inl ⟨[], by decide, rfl⟩
+  · refine standard_of_find? rfl hfind ?_
+    change AsmCore.execRecvfromRel x86Abi (x86Args (mkState mBufFault unmappedBuf)) mBufFault osSock
+      (fun r => sBufFault' = applySyscallResult sBufFault r)
+    rw [hargs]
+    unfold AsmCore.execRecvfromRel
+    dsimp only [x86Abi]
+    rw [ite_of_neg (by decide +kernel), hfd]
+    dsimp only
+    rw [ite_of_neg (by decide +kernel), ite_of_pos (by decide +kernel),
+      ite_of_pos (by decide +kernel), ite_of_neg (by decide +kernel),
+      ite_of_neg (by decide +kernel), ite_of_neg (by decide +kernel),
+      ite_of_neg (by decide +kernel), ite_of_neg (by decide +kernel),
+      ite_of_neg (by decide +kernel), ite_of_neg (by decide)]
+    exact Or.inl rfl
+  · refine standard_of_find? rfl hfind ?_
+    change AsmCore.execRecvfromRel x86Abi (x86Args (mkState m16 bufAddr)) m16 osSock
+      (fun r => sSameLen' = applySyscallResult sSameLen r)
+    rw [hargs]
+    unfold AsmCore.execRecvfromRel
+    dsimp only [x86Abi]
+    rw [ite_of_neg (by decide +kernel), hfd]
+    dsimp only
+    rw [ite_of_neg (by decide +kernel), ite_of_neg (by decide +kernel),
+      ite_of_neg (by decide +kernel), ite_of_neg (by decide +kernel),
+      ite_of_neg (by decide +kernel), ite_of_neg (by decide +kernel),
+      ite_of_neg (by decide +kernel), ite_of_pos (by decide +kernel),
+      ite_of_pos (by decide +kernel), ite_of_pos rfl]
+    exact Or.inl ⟨[], by decide, rfl⟩
 
 end X86.Testing.Effects.SyscallEffectsSoundness
 

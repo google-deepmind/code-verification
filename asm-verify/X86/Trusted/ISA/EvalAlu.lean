@@ -31,23 +31,28 @@ namespace X86
       architecturally undefined outputs),
     - `undefFlags`: status flags whose post-instruction values are architecturally undefined
       (universally quantified in `Step`),
-    - `undefGpr`: 16-bit bitmask of general-purpose registers (bit `r.toNat`) whose post-instruction
-      values are architecturally undefined (for example `SHLD`/`SHRD` with `count > width`). -/
+    - `undefGpr`: 16-bit bitmask of general-purpose registers (bit `r.toNat`) whose full 64-bit
+      post-instruction values are architecturally undefined (for example `SHLD`/`SHRD` with
+      `count > width`),
+    - `undefGprHi32`: 16-bit bitmask of general-purpose registers whose upper 32 bits `[63:32]` are
+      architecturally undefined while bits `[31:0]` remain defined (for example 32-bit `BSF`/`BSR`
+      with `src = 0` per Intel SDM Footnote 1, and 32-bit `CMPXCHG` mismatch across Intel vs. AMD). -/
 structure EvalResult (OsExt : Type := Unit) (VmExt : Type := Unit) where
-  state      : CpuState OsExt VmExt
-  undefFlags : RFlagsMask := RFlagsMask.none
-  undefGpr   : BitVec 16 := 0#16
+  state        : CpuState OsExt VmExt
+  undefFlags   : RFlagsMask := RFlagsMask.none
+  undefGpr     : BitVec 16 := 0#16
+  undefGprHi32 : BitVec 16 := 0#16
 
 namespace EvalResult
 
 /-- Pure deterministic evaluation result with no undefined flags or registers. -/
 @[inline] def pure {OsExt VmExt : Type} (s : CpuState OsExt VmExt) : EvalResult OsExt VmExt :=
-  { state := s, undefFlags := RFlagsMask.none, undefGpr := 0#16 }
+  { state := s, undefFlags := RFlagsMask.none, undefGpr := 0#16, undefGprHi32 := 0#16 }
 
 /-- Faulting evaluation result setting `status := .Exception msg`. -/
 @[inline] def fault {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (msg : String) :
     EvalResult OsExt VmExt :=
-  { state := s.fault msg, undefFlags := RFlagsMask.none, undefGpr := 0#16 }
+  { state := s.fault msg, undefFlags := RFlagsMask.none, undefGpr := 0#16, undefGprHi32 := 0#16 }
 
 end EvalResult
 
@@ -577,16 +582,23 @@ def evalBitTest {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (op : BitTestOp) (sz
       let flags := { s1.rflags with cf := tested }
       { state := (s1.setRFlags flags).setRip nextRip, undefFlags := bitTestUndefFlags }
   | .mem addr =>
-    let baseVa := evalAddr s addr insnLen
-    let (va, bitIdx) : BitVec 64 × Nat :=
+    let baseOff := evalEffectiveOffset s addr insnLen
+    let (effOff, bitIdx) : BitVec 64 × Nat :=
       match bit with
-      | .imm imm => (baseVa, imm.toNat % w)
+      | .imm imm => (baseOff, imm.toNat % w)
       | .reg rBit =>
         let bitOff := sInt sz (s.readRegSize sz rBit)
         let wordOff := Int.ediv bitOff (Int.ofNat w)
         let idx := (Int.emod bitOff (Int.ofNat w)).toNat
-        (baseVa + BitVec.ofInt 64 (wordOff * Int.ofNat sz.bytes), idx)
-      | _ => (baseVa, 0)
+        let rawOff := baseOff + BitVec.ofInt 64 (wordOff * Int.ofNat sz.bytes)
+        let wrappedOff := if addr.addr32 then (rawOff.truncate 32).zeroExtend 64 else rawOff
+        (wrappedOff, idx)
+      | _ => (baseOff, 0)
+    let va : BitVec 64 :=
+      match addr.seg with
+      | .none => effOff
+      | .fs   => s.fsBase + effOff
+      | .gs   => s.gsBase + effOff
     match readOpSize s.mem sz va with
     | none => EvalResult.fault s "#PF: unreadable memory"
     | some oldVal =>
@@ -626,9 +638,10 @@ def cntUndefFlags : RFlagsMask :=
   { of := true, sf := true, af := true, pf := true }
 
 /-- Execute `BSF` (`isReverse = false`) or `BSR` (`isReverse = true`).
-    When `src == 0`, sets `ZF = true` and preserves `dst` (`undefGpr := 0#16`, matching AMD APM
-    Vol. 3, physical Intel/AMD silicon, and baseline LLVM `-march=x86-64` codegen), while keeping
-    `undefFlags := bsfBsrUndefFlags`. -/
+    When `src == 0`, sets `ZF = true` and preserves `dst[31:0]` (and `dst[63:0]` for 16/64-bit
+    operand sizes), while marking `dst[63:32]` undefined via `undefGprHi32` for 32-bit operand
+    size per Intel SDM Vol. 2A Footnote 1 (older processors may clear upper 32 bits) and `sail-x86`,
+    and keeping `undefFlags := bsfBsrUndefFlags`. -/
 def evalBitScan {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (isReverse : Bool) (sz : OpSize)
     (dst : Reg64) (src : RmOperand) (insnLen : Nat) (s : CpuState OsExt VmExt) :
     EvalResult OsExt VmExt :=
@@ -643,7 +656,8 @@ def evalBitScan {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (isReverse : Bool) (
       let flags := { s.rflags with zf := true }
       { state := (s.setRFlags flags).setRip nextRip
         undefFlags := bsfBsrUndefFlags
-        undefGpr := 0#16 }
+        undefGpr := 0#16
+        undefGprHi32 := if sz == .D32 then gprMaskBit dst else 0#16 }
     | some idx =>
       let flags := { s.rflags with zf := false }
       let s' := ((s.writeRegSize sz dst (BitVec.ofNat 64 idx)).setRFlags flags).setRip nextRip
@@ -706,9 +720,9 @@ def evalCmpxchg {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (sz : OpSize)
     else
       -- On hardware, memory CMPXCHG performs a write cycle even on mismatch.
       -- For 32-bit register destinations (`cmpxchg r32, r32`), Intel executes `DEST := TEMP`
-      -- (zero-extending `dst[63:32]`, matching `sail-x86`), whereas AMD silicon (verified on
-      -- AMD EPYC 7B13) preserves `dst[63:32]`. Mark `dst` in `undefGpr` so `X86.Step` remains
-      -- sound across both Intel and AMD hardware.
+      -- (zero-extending `dst[63:32]`, matching `sail-x86`), whereas AMD silicon preserves
+      -- `dst[63:32]`; both vendors preserve `dst[31:0]`. Mark `dst` in `undefGprHi32` so
+      -- `X86.Step` remains sound across both Intel and AMD hardware without losing `dst[31:0]`.
       let writeOk : Bool :=
         match dst with
         | .mem addr => s.mem.canWrite (evalAddr s addr insnLen) sz.bytes
@@ -719,7 +733,8 @@ def evalCmpxchg {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (sz : OpSize)
         let s' := s.writeRegSize sz .rax dstVal
         { state := (s'.setRFlags flags).setRip nextRip
           undefFlags := RFlagsMask.none
-          undefGpr := match sz, dst with | .D32, .reg r => gprMaskBit r | _, _ => 0#16 }
+          undefGpr := 0#16
+          undefGprHi32 := match sz, dst with | .D32, .reg r => gprMaskBit r | _, _ => 0#16 }
 
 /-- Execute `XADD dst, src` (and `LOCK XADD`).
     When `dst` is a memory operand, write `sum` to `dst` using the original state `s` before

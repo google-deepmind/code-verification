@@ -34,8 +34,14 @@ def SYS_FUTEX : BitVec 64 := 98#64
 /-- Linux AArch64 `__NR_sched_getaffinity` (`123`, `include/uapi/asm-generic/unistd.h`). -/
 def SYS_SCHED_GETAFFINITY : BitVec 64 := 123#64
 
+/-- Linux AArch64 `__NR_sched_yield` (`124`, `include/uapi/asm-generic/unistd.h:345`). -/
+def SYS_SCHED_YIELD : BitVec 64 := 124#64
+
 /-- Linux AArch64 `__NR_umask` (`166`, `include/uapi/asm-generic/unistd.h:445`). -/
 def SYS_UMASK : BitVec 64 := 166#64
+
+/-- Linux AArch64 `__NR_prctl` (`167`, `include/uapi/asm-generic/unistd.h:447`). -/
+def SYS_PRCTL : BitVec 64 := 167#64
 
 /-- Linux AArch64 `__NR_getpid` (`172`, `include/uapi/asm-generic/unistd.h`). -/
 def SYS_GETPID : BitVec 64 := 172#64
@@ -44,40 +50,64 @@ def SYS_GETPID : BitVec 64 := 172#64
 def SYS_GETTID : BitVec 64 := 178#64
 
 export AsmCore (
-  FUTEX_WAKE FUTEX_PRIVATE_FLAG FUTEX_WAKE_PRIVATE
+  FUTEX_WAIT FUTEX_WAKE FUTEX_REQUEUE FUTEX_CMP_REQUEUE FUTEX_WAKE_OP
+  FUTEX_WAIT_BITSET FUTEX_WAKE_BITSET FUTEX_PRIVATE_FLAG FUTEX_CLOCK_REALTIME
+  FUTEX_WAKE_PRIVATE FUTEX_REQUEUE_PRIVATE FUTEX_CMP_REQUEUE_PRIVATE
+  FUTEX_WAKE_OP_PRIVATE FUTEX_WAIT_BITSET_PRIVATE FUTEX_WAKE_BITSET_PRIVATE
+  FUTEX_BITSET_MATCH_ANY
+  FUTEX_OP_SET FUTEX_OP_ADD FUTEX_OP_OR FUTEX_OP_ANDN FUTEX_OP_XOR FUTEX_OP_OPARG_SHIFT
+  FUTEX_OP_CMP_EQ FUTEX_OP_CMP_NE FUTEX_OP_CMP_LT FUTEX_OP_CMP_LE FUTEX_OP_CMP_GT FUTEX_OP_CMP_GE
+  futexKeyCheck futexWakeOpDecode futexWakeOpCompute futexWakeOpCmp
   encodeSchedAffinityMask
+  PR_SET_VMA PR_SET_VMA_ANON_NAME ANON_VMA_NAME_MAX_LEN
+  isValidAnonVmaNameChar readAnonVmaNameAux
 )
 
 /-- `set_tid_address(tidptr)` (`SYS_SET_TID_ADDRESS = 96`). -/
 def execSetTidAddress (s : State) : State :=
-  applySyscallResult s (AsmCore.execSetTidAddress arm64Abi (arm64Args s) s.mem s.os)
+  liftHandler AsmCore.execSetTidAddress s
 
 /-- `getpid()` (`SYS_GETPID = 172`) and `gettid()` (`SYS_GETTID = 178`). -/
 def execGetpid (s : State) : State :=
-  applySyscallResult s (AsmCore.execGetpid arm64Abi (arm64Args s) s.mem s.os)
+  liftHandler AsmCore.execGetpid s
 
 /-- Relational `sched_getaffinity(pid, cpusetsize, mask)` (`SYS_SCHED_GETAFFINITY = 123`). -/
 def execSchedGetaffinityRel (s s' : State) : Prop :=
-  AsmCore.execSchedGetaffinityRel arm64Abi (arm64Args s) s.mem s.os (fun r => s' = applySyscallResult s r)
+  liftRel AsmCore.execSchedGetaffinityRel s s'
+
+/-- `sched_yield()` (`SYS_SCHED_YIELD = 124`). -/
+def execSchedYield (s : State) : State :=
+  liftHandler AsmCore.execSchedYield s
+
+/-- Relational `prctl(option, arg2, arg3, arg4, arg5)` (`SYS_PRCTL = 167`). -/
+def execPrctlRel (s s' : State) : Prop :=
+  liftRel AsmCore.execPrctlRel s s'
 
 /-- `futex(uaddr, futex_op, val, ...)` (`SYS_FUTEX = 98`). -/
 def execFutex (s : State) : State :=
-  applySyscallResult s (AsmCore.execFutex arm64Abi (arm64Args s) s.mem s.os)
+  liftHandler AsmCore.execFutex s
 
 /-- `umask(mask)` (`SYS_UMASK = 166`). -/
 def execUmask (s : State) : State :=
-  applySyscallResult s (AsmCore.execUmask arm64Abi (arm64Args s) s.mem s.os)
+  liftHandler AsmCore.execUmask s
+
+/-- Linux AArch64 syscall numbers for the `Misc` family. -/
+def arm64MiscNrs : AsmCore.MiscNrs where
+  setTidAddress    := SYS_SET_TID_ADDRESS
+  futex            := SYS_FUTEX
+  schedGetaffinity := SYS_SCHED_GETAFFINITY
+  schedYield       := SYS_SCHED_YIELD
+  prctl            := SYS_PRCTL
+  getpid           := SYS_GETPID
+  gettid           := SYS_GETTID
 
 namespace Syscall
 
-/-- Dispatch table for single-thread identity, futex-wake, and CPU-affinity syscalls
-    (`set_tid_address`, `futex`, `sched_getaffinity`, `getpid`, `gettid`). -/
+/-- Dispatch table for single-thread identity, futex-wake, scheduler, `prctl`, and CPU-affinity
+    syscalls (`set_tid_address`, `futex`, `sched_getaffinity`, `sched_yield`, `prctl`, `getpid`,
+    `gettid`). -/
 def miscTable : List (BitVec 64 × SyscallRel) :=
-  [(SYS_SET_TID_ADDRESS, SvcRel.ofFn execSetTidAddress),
-   (SYS_FUTEX, SvcRel.ofFn execFutex),
-   (SYS_SCHED_GETAFFINITY, execSchedGetaffinityRel),
-   (SYS_GETPID, SvcRel.ofFn execGetpid),
-   (SYS_GETTID, SvcRel.ofFn execGetpid)]
+  liftTable (AsmCore.Syscall.miscTable arm64MiscNrs)
 
 /-- Syscall dispatcher for `miscTable`. -/
 def misc : SyscallRel := dispatch miscTable

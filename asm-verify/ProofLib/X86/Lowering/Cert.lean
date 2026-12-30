@@ -121,12 +121,13 @@ inductive InsnAction where
                 | _ => false
   | _, _ => false
 
-/-- Single-instruction step of `checkInsnStream`, factored out so equation reduction stays tiny. -/
+/-- Single-instruction step of `checkInsnStreamAux`, factored out so equation reduction stays tiny. -/
 @[expose] def checkInsnStreamStep (cert : X86AtomCert) (lm : LeakModel) (cc : CallConv X86Loc)
-    (curOff : BitVec 64) (m : SymLocs) (depth : Nat) (fs : X86FrameState)
+    (spans : List (Nat × Nat)) (curOff : BitVec 64) (remBytes : List (BitVec 8))
+    (m : SymLocs) (depth : Nat) (fs : X86FrameState)
     (remOps : List Op) (term : Term) (bs : List (BitVec 8)) (offBv : BitVec 64)
     (rest : List (List (BitVec 8) × BitVec 64))
-    (k : BitVec 64 → SymLocs → Nat → X86FrameState → List Op → Bool) : Bool :=
+    (k : BitVec 64 → List (BitVec 8) → SymLocs → Nat → X86FrameState → List Op → Bool) : Bool :=
   if offBv != curOff then false
   else
     let off := offBv.toNat
@@ -170,7 +171,7 @@ inductive InsnAction where
                   if !okPre then false
                   else
                     let mPost := callPostLocs mPre depthPre fs calleeCc
-                    k nextOffBv mPost (depthPre + nRet) fs restOps
+                    k nextOffBv (remBytes.drop bs.length) mPost (depthPre + nRet) fs restOps
               | _ => false
           | none => false
     | none =>
@@ -190,7 +191,7 @@ inductive InsnAction where
                     if sym != d.symId then false
                     else
                       let mNext := (m.shift 1).set (.gpr dst) 0
-                      k nextOffBv mNext (depth + 1) fs restOps
+                      k nextOffBv (remBytes.drop bs.length) mNext (depth + 1) fs restOps
                 | _, _ => false
           | .abs32MovImm =>
               if d.isGot then false
@@ -199,7 +200,7 @@ inductive InsnAction where
                   if sym != d.symId then false
                   else
                     let mNext := (m.shift 1).set (.gpr dst) 0
-                    k nextOffBv mNext (depth + 1) fs restOps
+                    k nextOffBv (remBytes.drop bs.length) mNext (depth + 1) fs restOps
               | _, _ => false
           | .abs32sDisp | .pc32Load =>
               if d.isGot then false
@@ -219,7 +220,7 @@ inductive InsnAction where
                         match stripPrefixOps expOps remOps, nonCallOpsPushCount depth expOps with
                         | some restOps, some p =>
                             if p != nPush then false
-                            else k nextOffBv mNext (depth + nPush) fs restOps
+                            else k nextOffBv (remBytes.drop bs.length) mNext (depth + nPush) fs restOps
                         | _, _ => false
           | .abs32sDispExt | .pc32DispExt =>
               if d.isGot then false
@@ -234,13 +235,13 @@ inductive InsnAction where
                 match parseDisp32Ext? pfx suf isRip with
                 | none => false
                 | some info =>
-                    match stepRelocDisp32ExtInsn? lm m rspAllocaOff? d.symId info with
+                    match stepRelocDisp32ExtInsn? lm m rspAllocaOff? d.symId info cert.reqCpu with
                     | none => false
                     | some (expOps, nPush, mNext) =>
                         match stripPrefixOps expOps remOps, nonCallOpsPushCount depth expOps with
                         | some restOps, some p =>
                             if p != nPush then false
-                            else k nextOffBv mNext (depth + nPush) fs restOps
+                            else k nextOffBv (remBytes.drop bs.length) mNext (depth + nPush) fs restOps
                         | _, _ => false
           | .abs32sMovMemImm =>
               if d.isGot then false
@@ -259,7 +260,7 @@ inductive InsnAction where
                         match stripPrefixOps expOps remOps, nonCallOpsPushCount depth expOps with
                         | some restOps, some p =>
                             if p != nPush then false
-                            else k nextOffBv mNext (depth + nPush) fs restOps
+                            else k nextOffBv (remBytes.drop bs.length) mNext (depth + nPush) fs restOps
                         | _, _ => false
           | .abs32sCallInd | .pc32CallInd =>
               if !cert.hasCallInd || d.isGot then false
@@ -280,7 +281,8 @@ inductive InsnAction where
                     | none => false
                     | some (aOps, nA) =>
                         checkCallIndMemTail cert m depth fs remOps aOps nA
-                          (fun mPost dPost restOps => k nextOffBv mPost dPost fs restOps)
+                          (fun mPost dPost restOps =>
+                            k nextOffBv (remBytes.drop bs.length) mPost dPost fs restOps)
     | none =>
     -- 2b. Check relocated dense switch jump-table site (`jmp qword [idx*8 + tbl_sym]`)
     match findSwitchSite? cert.switchSites off with
@@ -303,9 +305,10 @@ inductive InsnAction where
               | _ => false
           | _, _, _ => false
     | none =>
-    -- 3. Non-relocated instruction slice from `atom.bytes`
-    if !checkInsnSlice cert.atom off bs then false
-    else
+    -- 3. Non-relocated instruction slice from `atom.bytes` (O(|bs| + |relocs|) via threaded suffix)
+    match checkInsnSliceFast spans off bs remBytes with
+    | none => false
+    | some remNext =>
       match X86.decode bs with
       | none => false
       | some (inst, dlen) =>
@@ -322,13 +325,13 @@ inductive InsnAction where
                     | none => false) then
                   let fs' : X86FrameState := { pushed := r :: fs.pushed, frameBytes := 0 }
                   let m' := ((m.killVar depth).kill (.gpr r)).set (.gpr .rsp) depth
-                  k nextOffBv m' depth fs' remOps
+                  k nextOffBv remNext m' depth fs' remOps
                 else if allocSz == 0 && fs.frameBytes == 0 && (calleeSavedIdx? r).isNone &&
                         decide (fs.totalOff + 8 ≤ cert.frameSize) &&
                         (m.lookup (.gpr .rsp) == some depth) then
                   let fs' : X86FrameState := { fs with frameBytes := 8 }
                   let m' := (m.killVar depth).set (.gpr .rsp) depth
-                  k nextOffBv m' depth fs' remOps
+                  k nextOffBv remNext m' depth fs' remOps
                 else if allocSz > 0 && 8 * fs.pushed.length == savedCap &&
                         decide (fs.frameBytes + 8 ≤ allocSz) &&
                         (m.lookup (.gpr .rsp) == some depth) then
@@ -342,7 +345,7 @@ inductive InsnAction where
                         | some restOps, some 1 =>
                             let fs' : X86FrameState := { fs with frameBytes := fs.frameBytes + 8 }
                             let m' := ((m.killVar depth).shift 1).set (.gpr .rsp) (depth + 1)
-                            k nextOffBv m' (depth + 1) fs' restOps
+                            k nextOffBv remNext m' (depth + 1) fs' restOps
                         | _, _ => false
                       else
                         let expOps : List Op :=
@@ -351,7 +354,7 @@ inductive InsnAction where
                         | some restOps =>
                             let fs' : X86FrameState := { fs with frameBytes := fs.frameBytes + 8 }
                             let m' := ((m.killVar depth).shift 2).set (.gpr .rsp) (depth + 2)
-                            k nextOffBv m' (depth + 2) fs' restOps
+                            k nextOffBv remNext m' (depth + 2) fs' restOps
                         | none => false
                   | none =>
                       let expOps : List Op :=
@@ -360,7 +363,7 @@ inductive InsnAction where
                       | some restOps =>
                           let fs' : X86FrameState := { fs with frameBytes := fs.frameBytes + 8 }
                           let m' := ((m.killVar depth).shift 2).set (.gpr .rsp) (depth + 2)
-                          k nextOffBv m' (depth + 2) fs' restOps
+                          k nextOffBv remNext m' (depth + 2) fs' restOps
                       | none => false
                 else false
             -- Epilogue: `pop r` (callee-saved LIFO, or scratch 8-byte alignment pop)
@@ -372,7 +375,7 @@ inductive InsnAction where
                     else
                       let fs' : X86FrameState := { pushed := restPushed, frameBytes := 0 }
                       let m' := ((m.killVar depth).set (.gpr r) (depth + 2 + slot)).set (.gpr .rsp) depth
-                      k nextOffBv m' depth fs' remOps
+                      k nextOffBv remNext m' depth fs' remOps
                 | _, none =>
                     if !regNotRsp r || (m.lookup (.gpr .rsp) != some depth) then false
                     else if allocSz == 0 then
@@ -380,7 +383,7 @@ inductive InsnAction where
                       else
                         let fs' : X86FrameState := { fs with frameBytes := 0 }
                         let m' := ((m.killVar depth).kill (.gpr r)).set (.gpr .rsp) depth
-                        k nextOffBv m' depth fs' remOps
+                        k nextOffBv remNext m' depth fs' remOps
                     else if decide (8 ≤ fs.frameBytes) && (8 * fs.pushed.length == savedCap) then
                       let slotOff : Int := Int.ofNat (allocSz - fs.frameBytes)
                       let expOps : List Op := [.pure (.allocaAddr 0 slotOff) [], .load .w64 0]
@@ -388,7 +391,7 @@ inductive InsnAction where
                       | some restOps =>
                           let fs' : X86FrameState := { fs with frameBytes := fs.frameBytes - 8 }
                           let m' := (((m.killVar depth).shift 2).set (.gpr r) 0).set (.gpr .rsp) (depth + 2)
-                          k nextOffBv m' (depth + 2) fs' restOps
+                          k nextOffBv remNext m' (depth + 2) fs' restOps
                       | none => false
                     else false
                 | _, _ => false
@@ -405,7 +408,7 @@ inductive InsnAction where
                     ((m.killVar depth).killAll
                       [.flag .cf, .flag .pf, .flag .af, .flag .zf, .flag .sf, .flag .of]).set
                       (.gpr .rsp) depth
-                  k nextOffBv m' depth fs' remOps
+                  k nextOffBv remNext m' depth fs' remOps
             -- Epilogue / stack-arg cleanup: `add rsp, imm` (0 L1 ops)
             | .addRsp imm =>
                 let immNat := imm.toNat
@@ -419,7 +422,7 @@ inductive InsnAction where
                     ((m.killVar depth).killAll
                       [.flag .cf, .flag .pf, .flag .af, .flag .zf, .flag .sf, .flag .of]).set
                       (.gpr .rsp) depth
-                  k nextOffBv m' depth fs' remOps
+                  k nextOffBv remNext m' depth fs' remOps
             -- Indirect call: `call r64` or `call qword [addr]`
             | .callInd target =>
                 if !cert.hasCallInd then false
@@ -450,7 +453,7 @@ inductive InsnAction where
                                   if !okPre then false
                                   else
                                     let mPost := callPostLocs mPre depthPre fs calleeCc
-                                    k nextOffBv mPost (depthPre + nRet) fs restOps
+                                    k nextOffBv remNext mPost (depthPre + nRet) fs restOps
                               | _ => false
                   | .mem addr =>
                       let rspAllocaOff? : Option Int :=
@@ -461,7 +464,7 @@ inductive InsnAction where
                       | none => false
                       | some (aOps, nA) =>
                           checkCallIndMemTail cert m depth fs remOps aOps nA
-                            (fun mPost dPost restOps => k nextOffBv mPost dPost fs restOps)
+                            (fun mPost dPost restOps => k nextOffBv remNext mPost dPost fs restOps)
                   | .reg8 _ => false
             -- Terminator: `ret` (`C3`)
             | .ret0 =>
@@ -514,20 +517,21 @@ inductive InsnAction where
                   if allocSz > 0 && (m.lookup (.gpr .rsp) == some depth) then
                     some (Int.ofNat (cert.frameSize - fs.totalOff))
                   else none
-                match stepNormalInsn? lm m depth other rspAllocaOff? with
+                match stepNormalInsn? lm m depth other rspAllocaOff? cert.reqCpu with
                 | none => false
                 | some (expOps, nPush, mNext) =>
                     match stripPrefixOps expOps remOps, nonCallOpsPushCount depth expOps with
                     | some restOps, some p =>
                         if p != nPush then false
                         else
-                          k nextOffBv mNext (depth + nPush) fs restOps
+                          k nextOffBv remNext mNext (depth + nPush) fs restOps
                     | _, _ => false
 
-/-- Check the symbolic execution of a block's instruction stream `(insns.zip staticPcs)` against
-    remaining L1 ops `remOps` and terminator `term`. -/
-@[expose] def checkInsnStream (cert : X86AtomCert) (lm : LeakModel) (cc : CallConv X86Loc)
-    (curOff : BitVec 64) (m : SymLocs) (depth : Nat) (fs : X86FrameState)
+/-- Fast symbolic execution of a block's instruction stream threading precomputed relocation
+    spans and the remaining `atom.bytes` suffix (`O(|stream|)` byte checks per block). -/
+@[expose] def checkInsnStreamAux (cert : X86AtomCert) (lm : LeakModel) (cc : CallConv X86Loc)
+    (spans : List (Nat × Nat)) (curOff : BitVec 64) (remBytes : List (BitVec 8))
+    (m : SymLocs) (depth : Nat) (fs : X86FrameState)
     (remOps : List Op) (term : Term) : List (List (BitVec 8) × BitVec 64) → Bool
   | [] =>
       -- Fall-through `br` (with optional `.undef` edge materialization) or dead `.unreachable` block
@@ -544,15 +548,24 @@ inductive InsnAction where
       match remOps, term with
       | [], .unreachable => true
       | _, _ =>
-          checkInsnStreamStep cert lm cc curOff m depth fs remOps term bs offBv rest
-            (fun nextOff m' depth' fs' remOps' =>
-              checkInsnStream cert lm cc nextOff m' depth' fs' remOps' term rest)
+          checkInsnStreamStep cert lm cc spans curOff remBytes m depth fs remOps term bs offBv rest
+            (fun nextOff nextRem m' depth' fs' remOps' =>
+              checkInsnStreamAux cert lm cc spans nextOff nextRem m' depth' fs' remOps' term rest)
+
+/-- Check the symbolic execution of a block's instruction stream `(insns.zip staticPcs)` against
+    remaining L1 ops `remOps` and terminator `term`. -/
+@[expose] def checkInsnStream (cert : X86AtomCert) (lm : LeakModel) (cc : CallConv X86Loc)
+    (curOff : BitVec 64) (m : SymLocs) (depth : Nat) (fs : X86FrameState)
+    (remOps : List Op) (term : Term) (stream : List (List (BitVec 8) × BitVec 64)) : Bool :=
+  checkInsnStreamAux cert lm cc (certRelocSpans cert.atom) curOff
+    (cert.atom.bytes.drop curOff.toNat) m depth fs remOps term stream
 
 /-! ## 4. Whole-Certificate & Sharded Checkers (`checkX86AtomCert`, `checkX86AtomCertShard`) -/
 
-/-- Check one `(MachBlock, V4Block)` pair against `cert` under `lm`. -/
-@[expose] def checkX86Block (cert : X86AtomCert) (lm : LeakModel)
-    (blkId : BlockId) (mb : MachBlock (List (BitVec 8))) (blk : V4Block) : Bool :=
+/-- Check one `(MachBlock, V4Block)` pair against `cert` under `lm` using precomputed `spans`. -/
+@[expose] def checkX86BlockWith (cert : X86AtomCert) (lm : LeakModel)
+    (spans : List (Nat × Nat)) (blkId : BlockId)
+    (mb : MachBlock (List (BitVec 8))) (blk : V4Block) : Bool :=
   match x86CertCallConvTable.lookup cert.ccId with
   | none => false
   | some cc =>
@@ -566,8 +579,52 @@ inductive InsnAction where
          (mb.addr == 0#64) && fs.pushed.isEmpty && (fs.frameBytes == 0) &&
          (pLocs.map x86LocIdx == cc.argLocs.map x86LocIdx)
        else true) &&
-      checkInsnStream cert lm cc mb.addr (SymLocs.mkBlockEntry pLocs fs) blk.params.length fs
+      checkInsnStreamAux cert lm cc spans mb.addr (cert.atom.bytes.drop mb.addr.toNat)
+        (SymLocs.mkBlockEntry pLocs fs) blk.params.length fs
         blk.ops blk.term (mb.insns.zip mb.staticPcs)
+
+/-- Check one `(MachBlock, V4Block)` pair against `cert` under `lm`. -/
+@[expose] def checkX86Block (cert : X86AtomCert) (lm : LeakModel)
+    (blkId : BlockId) (mb : MachBlock (List (BitVec 8))) (blk : V4Block) : Bool :=
+  checkX86BlockWith cert lm (certRelocSpans cert.atom) blkId mb blk
+
+theorem checkInsnStreamAux_with_stackNeed (cert : X86AtomCert) (s : Nat) (lm : LeakModel)
+    (cc : CallConv X86Loc) (spans : List (Nat × Nat))
+    (curOff : BitVec 64) (remBytes : List (BitVec 8))
+    (m : SymLocs) (depth : Nat) (fs : X86FrameState)
+    (remOps : List Op) (term : Term) (stream : List (List (BitVec 8) × BitVec 64)) :
+    checkInsnStreamAux { cert with stackNeed := s } lm cc spans curOff remBytes m depth fs remOps term stream =
+      checkInsnStreamAux cert lm cc spans curOff remBytes m depth fs remOps term stream := by
+  induction stream generalizing curOff remBytes m depth fs remOps with
+  | nil => rfl
+  | cons p rest ih =>
+      rcases p with ⟨_, _⟩
+      unfold checkInsnStreamAux
+      have hF :
+          (fun a b c d e f =>
+            checkInsnStreamAux { cert with stackNeed := s } lm cc spans a b c d e f term rest) =
+          (fun a b c d e f =>
+            checkInsnStreamAux cert lm cc spans a b c d e f term rest) := by
+        funext a b c d e f; exact ih a b c d e f
+      rw [hF]; rfl
+
+theorem checkInsnStream_with_stackNeed (cert : X86AtomCert) (s : Nat) (lm : LeakModel)
+    (cc : CallConv X86Loc) (curOff : BitVec 64) (m : SymLocs) (depth : Nat) (fs : X86FrameState)
+    (remOps : List Op) (term : Term) (stream : List (List (BitVec 8) × BitVec 64)) :
+    checkInsnStream { cert with stackNeed := s } lm cc curOff m depth fs remOps term stream =
+      checkInsnStream cert lm cc curOff m depth fs remOps term stream :=
+  checkInsnStreamAux_with_stackNeed cert s lm cc (certRelocSpans cert.atom) curOff
+    (cert.atom.bytes.drop curOff.toNat) m depth fs remOps term stream
+
+theorem checkX86BlockWith_with_stackNeed (cert : X86AtomCert) (s : Nat) (lm : LeakModel)
+    (spans : List (Nat × Nat)) (blkId : BlockId)
+    (mb : MachBlock (List (BitVec 8))) (blk : V4Block) :
+    checkX86BlockWith { cert with stackNeed := s } lm spans blkId mb blk =
+      checkX86BlockWith cert lm spans blkId mb blk := by
+  unfold checkX86BlockWith
+  cases x86CertCallConvTable.lookup cert.ccId with
+  | none => rfl
+  | some _ => simp only [checkInsnStreamAux_with_stackNeed]; rfl
 
 /-- Pure header check verifying metadata, relocation sites, L1→L2 `checkRaise`, and raw-table
     consistency (independent of per-block Cert 1 sharding). -/
@@ -615,9 +672,10 @@ inductive InsnAction where
 
 /-- `L1CheckData` descriptor for `tailAlloca = true` certificates. -/
 @[expose] def x86AtomCheckDataTailAlloca (cert : X86AtomCert) (lm : LeakModel) :
-    L1CheckData (List (BitVec 8)) where
-  checkEntry := fun _ _ => checkX86AtomCertHeaderTailAlloca cert lm
-  checkBlock := fun _ _ blkId mb blk => checkX86Block cert lm blkId mb blk
+    L1CheckData (List (BitVec 8)) :=
+  let spans := certRelocSpans cert.atom
+  { checkEntry := fun _ _ => checkX86AtomCertHeaderTailAlloca cert lm
+    checkBlock := fun _ _ blkId mb blk => checkX86BlockWith cert lm spans blkId mb blk }
 
 /-- Single-file certificate checker for `tailAlloca = true` certificates (`allocSz > 0` + tail call). -/
 @[expose] def checkX86AtomCertTailAlloca (cert : X86AtomCert) (lm : LeakModel) : Bool :=
@@ -626,9 +684,10 @@ inductive InsnAction where
 /-- `L1CheckData` descriptor tying `checkX86AtomCertHeader` and `checkX86Block` directly to
     `ProofLib.V4.L1.{checkL0L1, checkL0L1Slice, L0L1BlocksOk}`. -/
 @[expose] def x86AtomCheckData (cert : X86AtomCert) (lm : LeakModel) :
-    L1CheckData (List (BitVec 8)) where
-  checkEntry := fun _ _ => checkX86AtomCertHeader cert lm
-  checkBlock := fun _ _ blkId mb blk => checkX86Block cert lm blkId mb blk
+    L1CheckData (List (BitVec 8)) :=
+  let spans := certRelocSpans cert.atom
+  { checkEntry := fun _ _ => checkX86AtomCertHeader cert lm
+    checkBlock := fun _ _ blkId mb blk => checkX86BlockWith cert lm spans blkId mb blk }
 
 /-- Sharded certificate checker verifying block slice `[start, start + count)` of `cert` via
     `ProofLib.V4.L1.checkL0L1Slice` (composable via `l0L1Slice_ok` + `ListForall2.append_zipIdx`). -/
@@ -640,6 +699,13 @@ inductive InsnAction where
     L1→L2 `checkRaise` in one `decide +kernel` call. -/
 @[expose] def checkX86AtomCert (cert : X86AtomCert) (lm : LeakModel) : Bool :=
   checkL0L1 (x86AtomCheckData cert lm) cert.machCfg cert.l1Fn
+
+/-- Build a `cpuOk` witness for a baseline certificate (no extra CPU features required). -/
+theorem cpuOk_baseline {ctx : X86.SepProp} :
+    ∃ cpu : Option X86.CpuProfile, X86CpuReq.baseline.holds cpu ∧ ctx ⊢ cpuRes cpu :=
+  ⟨none, trivial,
+    X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_emp ctx).symm)
+      (X86.sepConj_elim_right ctx X86.emp)⟩
 
 /-- Environment and placement agreement obligations connecting `cert` to concrete `ctx`, abstract
     `pl : LinkPlacement`, and V4 `envCtx` / `calleeStack` (standard `x86CallConvTable`, non-GOT calls). -/
@@ -665,6 +731,15 @@ structure X86AtomEnvOk (runCfg : X86.RunCfg) (lm : LeakModel) (tls : Option (Bit
     pl.isUndefWeakTarget d.target = false ∧
     envCtx.symAddr d.symId =
       pl.targetBase d.target + BitVec.ofInt 64 d.effAddend
+  cpuOk : ∃ cpu : Option X86.CpuProfile, cert.reqCpu.holds cpu ∧ ctx ⊢ cpuRes cpu := by
+    exact ProofLib.X86.Lowering.cpuOk_baseline
+
+/-- Build a `cpuOk` witness for a non-baseline certificate (`ssse3`/`avx`/`avx2`) from a concrete
+    `X86.CpuProfile` owned by `ctx`. -/
+theorem cpuOk_of_profile {ctx : X86.SepProp} {req : X86CpuReq} {c : X86.CpuProfile}
+    (hcpu : req.holds (some c)) (hown : ctx ⊢ X86.cpuOwn c) :
+    ∃ cpu : Option X86.CpuProfile, req.holds cpu ∧ ctx ⊢ cpuRes cpu :=
+  ⟨some c, hcpu, hown⟩
 
 /-- Zero-boilerplate `X86AtomEnvOk` constructor for leaf functions with no relocations. -/
 theorem X86AtomEnvOk.leaf {runCfg : X86.RunCfg} {lm : LeakModel} {tls : Option (BitVec 64)}
@@ -673,7 +748,9 @@ theorem X86AtomEnvOk.leaf {runCfg : X86.RunCfg} {lm : LeakModel} {tls : Option (
     (hCode : ctx ⊢ CodeAtomLoaded cert.atom pl)
     (hNoCallees : cert.callees = [] := by rfl)
     (hNoData : cert.dataRefs = [] := by rfl)
-    (hNoExt : ∀ pc, runCfg.prog.externAt? pc = none) :
+    (hNoExt : ∀ pc, runCfg.prog.externAt? pc = none)
+    (hCpu : ∃ cpu : Option X86.CpuProfile, cert.reqCpu.holds cpu ∧ ctx ⊢ cpuRes cpu := by
+      exact ProofLib.X86.Lowering.cpuOk_baseline) :
     X86AtomEnvOk runCfg lm tls ctx pl envCtx calleeStack cert where
   codeLoaded := hCode
   noExtern := hNoExt
@@ -681,6 +758,7 @@ theorem X86AtomEnvOk.leaf {runCfg : X86.RunCfg} {lm : LeakModel} {tls : Option (
   calleeSound := by rw [hNoCallees]; intro _ h; cases h
   calleeStacks := by rw [hNoCallees]; intro _ h; cases h
   dataRefAddrs := by rw [hNoData]; intro _ h; cases h
+  cpuOk := hCpu
 
 /-- Extended environment and placement agreement obligations supporting `x86CertCallConvTable`
     (scalar-float and 2-register-return ABIs) and indirect `GOTPCREL*` call sites. -/
@@ -724,6 +802,8 @@ structure X86AtomEnvExtOk (runCfg : X86.RunCfg) (lm : LeakModel) (tls : Option (
         (pl.targetBase sw.target + BitVec.ofInt 64 sw.addend + BitVec.ofNat 64 (8 * i))
         .discarded
         (AsmCore.leBytes64 (pl.atomAddr cert.atom.id + BitVec.ofNat 64 (sw.armOffs[i]'hi)))
+  cpuOk : ∃ cpu : Option X86.CpuProfile, cert.reqCpu.holds cpu ∧ ctx ⊢ cpuRes cpu := by
+    exact ProofLib.X86.Lowering.cpuOk_baseline
 
 /-- Zero-boilerplate `X86AtomEnvExtOk` constructor for leaf functions with no relocations. -/
 theorem X86AtomEnvExtOk.leaf {runCfg : X86.RunCfg} {lm : LeakModel} {tls : Option (BitVec 64)}
@@ -734,7 +814,9 @@ theorem X86AtomEnvExtOk.leaf {runCfg : X86.RunCfg} {lm : LeakModel} {tls : Optio
     (hNoData : cert.dataRefs = [] := by rfl)
     (hNoExt : ∀ pc, runCfg.prog.externAt? pc = none)
     (hNoCallInd : cert.hasCallInd = false := by rfl)
-    (hNoSwitches : cert.switchSites = [] := by rfl) :
+    (hNoSwitches : cert.switchSites = [] := by rfl)
+    (hCpu : ∃ cpu : Option X86.CpuProfile, cert.reqCpu.holds cpu ∧ ctx ⊢ cpuRes cpu := by
+      exact ProofLib.X86.Lowering.cpuOk_baseline) :
     X86AtomEnvExtOk runCfg lm tls ctx pl envCtx calleeStack cert where
   codeLoaded := hCode
   noExtern := hNoExt
@@ -746,6 +828,7 @@ theorem X86AtomEnvExtOk.leaf {runCfg : X86.RunCfg} {lm : LeakModel} {tls : Optio
   dataRefGotSlots := by rw [hNoData]; intro _ h; cases h
   callIndSound := by rw [hNoCallInd]; intro h; cases h
   switchTables := by rw [hNoSwitches]; intro _ h; cases h
+  cpuOk := hCpu
 
 /-- Lowering soundness judgment for functions that allocate a local stack alloca (`allocSz > 0`)
     and reclaim `midAllocaRes` inside tail-callee preconditions before jumping to a tail callee. -/
@@ -896,6 +979,8 @@ structure X86AtomEnvTailAllocaOk (runCfg : X86.RunCfg) (lm : LeakModel) (tls : O
         (pl.targetBase sw.target + BitVec.ofInt 64 sw.addend + BitVec.ofNat 64 (8 * i))
         .discarded
         (AsmCore.leBytes64 (pl.atomAddr cert.atom.id + BitVec.ofNat 64 (sw.armOffs[i]'hi)))
+  cpuOk : ∃ cpu : Option X86.CpuProfile, cert.reqCpu.holds cpu ∧ ctx ⊢ cpuRes cpu := by
+    exact ProofLib.X86.Lowering.cpuOk_baseline
 
 end
 
@@ -1059,6 +1144,7 @@ private structure X86StreamEnvOk (runCfg : X86.RunCfg) (lm : LeakModel) (tls : O
         (pl.targetBase sw.target + BitVec.ofInt 64 sw.addend + BitVec.ofNat 64 (8 * i))
         .discarded
         (AsmCore.leBytes64 (pl.atomAddr cert.atom.id + BitVec.ofNat 64 (sw.armOffs[i]'hi)))
+  cpuOk : ∃ cpu : Option X86.CpuProfile, cert.reqCpu.holds cpu ∧ ctx ⊢ cpuRes cpu
 private theorem cert_wpWritable8_to_uninit (addr : BitVec 64) :
     wpWritable x86IpmLogic addr 8 ⊢ |==> X86.ptsToUninit addr 8 := by
   change (X86.ptsToUninit addr 8 ∨ₛ ∃ₛ oldBs : List (BitVec 8), ⌜oldBs.length = 8⌝ ∗ X86.ptsTo addr .full oldBs) ⊢ _
@@ -1132,11 +1218,12 @@ private theorem checkInsnStream_sound
     (hCapGe : cert.stackNeed ≤ cap)
     (hCapBound : cap ≤ (rb0.readReg64 .rsp).toNat ∧ cap ≤ 2 ^ 64)
     (stream : List (List (BitVec 8) × BitVec 64))
-    (curOff : BitVec 64) (m : SymLocs) (fs : X86FrameState)
+    (curOff : BitVec 64) (remBytes : List (BitVec 8)) (m : SymLocs) (fs : X86FrameState)
     (remOps : List Op) (term : Term) (rb : X86Regs) (env : List Val)
     (hFsOk : frameStateOk cert fs = true)
     (hag : x86EnvAgrees m.toMap (env ++ blockTail rb0 fs) rb)
-    (hChk : checkInsnStream cert lm cc curOff m env.length fs remOps term stream = true) :
+    (hRem : remBytes = cert.atom.bytes.drop curOff.toNat ∨ remBytes = [])
+    (hChk : checkInsnStreamAux cert lm cc (certRelocSpans cert.atom) curOff remBytes m env.length fs remOps term stream = true) :
     let allocSz := certAllocaSize cert
     let ab : AllocaId → BitVec 64 :=
       if allocSz == 0 then fun _ => 0#64
@@ -1203,9 +1290,9 @@ private theorem checkInsnStream_sound
   let phi := blockEntryPhi runCfg lm tls ctx pl linkedBytes cert cc rb0 retAddr cap post tailPost
   let base := pl.atomAddr cert.atom.id
   let rsp0 := rb0.readReg64 .rsp
-  induction stream generalizing curOff m fs remOps rb env with
+  induction stream generalizing curOff remBytes m fs remOps rb env with
   | nil =>
-      dsimp only [checkInsnStream] at hChk
+      dsimp only [checkInsnStreamAux] at hChk
       cases term with
       | br tgt tgtArgs =>
           dsimp only at hChk
@@ -1242,7 +1329,7 @@ private theorem checkInsnStream_sound
   | cons hd rest ih =>
       have hFsLe : fs.totalOff ≤ cert.frameSize := frameStateOk_totalOff hAllocLe hFsOk
       rcases hd with ⟨bs, offBv⟩
-      dsimp only [checkInsnStream] at hChk
+      dsimp only [checkInsnStreamAux] at hChk
       by_cases hUnr : remOps = [] ∧ term = .unreachable
       · rcases hUnr with ⟨rfl, rfl⟩
         simp only [wpOps, wpTerm]; dsimp only [x86V4Arch, x86V4ArchWith, x86IpmLogic]
@@ -1254,9 +1341,9 @@ private theorem checkInsnStream_sound
             X86.codeAt base linkedBytes ∗ X86.regsOwn rb ∗ X86.retSlot rsp0 retAddr ∗
             frameResFor rb0 cap cert.frameSize allocSz fs))) ?_
         exact X86.Reaches.pure_left False.elim
-      have hChkStep : checkInsnStreamStep cert lm cc curOff m env.length fs remOps term bs offBv rest
-          (fun nextOff m' depth' fs' remOps' =>
-            checkInsnStream cert lm cc nextOff m' depth' fs' remOps' term rest) = true := by
+      have hChkStep : checkInsnStreamStep cert lm cc (certRelocSpans cert.atom) curOff remBytes m env.length fs remOps term bs offBv rest
+          (fun nextOff nextRem m' depth' fs' remOps' =>
+            checkInsnStreamAux cert lm cc (certRelocSpans cert.atom) nextOff nextRem m' depth' fs' remOps' term rest) = true := by
         cases hR : remOps with
         | nil =>
             cases hT : term with
@@ -1275,6 +1362,20 @@ private theorem checkInsnStream_sound
           · exfalso; exact hOff (by simp [bne, hEq])
           · exact beq_iff_eq.mp hEq
         subst hOffEq
+        have hRemDrop :
+            remBytes.drop bs.length = cert.atom.bytes.drop (offBv + BitVec.ofNat 64 bs.length).toNat ∨
+            remBytes.drop bs.length = [] := by
+          rcases hRem with hR | hR
+          · rw [hR, List.drop_drop, Nat.add_comm]
+            by_cases hLt : offBv.toNat + bs.length < 2 ^ 64
+            · left; congr 1
+              simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+              omega
+            · right
+              have hAtomLen : cert.atom.bytes.length ≤ 2 ^ 64 := by
+                rw [← (codeAtomRealizesSlice_bounds hReal).1]; exact hLinkedBound
+              exact List.drop_eq_nil_iff.mpr (by omega)
+          · rw [hR]; exact Or.inr List.drop_nil
         have hOfNatOff : BitVec.ofNat 64 offBv.toNat = offBv := by rw [BitVec.ofNat_toNat]; simp
         let rspOff? : Option Int :=
           if allocSz > 0 && (m.lookup (.gpr .rsp) == some env.length) then
@@ -1299,15 +1400,16 @@ private theorem checkInsnStream_sound
             have hAdd : fs.totalOff + (cert.frameSize - fs.totalOff) = cert.frameSize := by omega
             rw [← hAdd, BitVec.ofNat_add]; bv_omega
           · cases hOffSome
+        rcases hEnv.cpuOk with ⟨cpu, hCpuHolds, hCpuOwn⟩
         have hRunStepSim : ∀ {bsL : List (BitVec 8)} {expOps restOps : List Op} {p : Nat} {mNext : SymLocs},
             remOps = expOps ++ restOps →
             bsL.length = bs.length →
             (X86.codeAt base linkedBytes ⊢ X86.codeAt (base + offBv) bsL) →
             nonCallOpsPushCount env.length expOps = some p →
-            X86L1StepSimG l1Ctx (X86.codeAt (base + offBv) bsL) (base + offBv)
+            X86L1StepSimG l1Ctx (X86.codeAt (base + offBv) bsL ∗ cpuRes cpu) (base + offBv)
               (fun rb _ => ∀ off, rspOff? = some off → rb.readReg64 .rsp = l1Ctx.ab 0 + BitVec.ofInt 64 off)
               (fun pc' _ _ => pc' = base + offBv + BitVec.ofNat 64 bsL.length) m.toMap mNext.toMap expOps →
-            checkInsnStream cert lm cc (offBv + BitVec.ofNat 64 bs.length) mNext (env.length + p) fs restOps term rest = true →
+            checkInsnStreamAux cert lm cc (certRelocSpans cert.atom) (offBv + BitVec.ofNat 64 bs.length) (remBytes.drop bs.length) mNext (env.length + p) fs restOps term rest = true →
             X86.Reaches runCfg (base + offBv)
               (ctx ∗ tlsRes tls ∗ x86V4Arch.ditInv lm ∗ X86.codeAt base linkedBytes ∗
                 X86.regsOwn rb ∗ X86.retSlot rsp0 retAddr ∗ frameResFor rb0 cap cert.frameSize allocSz fs ∗
@@ -1323,13 +1425,15 @@ private theorem checkInsnStream_sound
               (fun env' => wpTerm x86V4Arch lm envCtx blkId phi post tailPost term env')) hPush
           refine X86.Reaches.trans
             (X86.Reaches.mono_pre (by
+              have hDCtx := X86.Entails.of_eq (X86.pers_dup ctx)
               have hDCode := X86.Entails.of_eq (X86.pers_dup (X86.codeAt base linkedBytes))
               have hDDit : x86V4Arch.ditInv lm ⊢ (x86V4Arch.ditInv lm ∗ x86V4Arch.ditInv lm) :=
                 X86.Entails.of_eq (@X86.pers_dup (x86V4Arch.ditInv lm) (x86V4Arch.ditInv_pers lm))
               refine X86.Entails.trans
-                (X86.sepConj_mono_right _ (X86.sepConj_mono_right _
-                  (X86.sepConj_mono hDDit (X86.sepConj_mono (X86.Entails.trans hDCode (X86.sepConj_mono_left _ hCodeL))
-                    (X86.sepConj_mono_right _ (X86.sepConj_mono_right _ (X86.sepConj_mono_right _ hLiftTail))))))) ?_
+                (X86.sepConj_mono (X86.Entails.trans hDCtx (X86.sepConj_mono_left _ hCpuOwn))
+                  (X86.sepConj_mono_right _
+                    (X86.sepConj_mono hDDit (X86.sepConj_mono (X86.Entails.trans hDCode (X86.sepConj_mono_left _ hCodeL))
+                      (X86.sepConj_mono_right _ (X86.sepConj_mono_right _ (X86.sepConj_mono_right _ hLiftTail))))))) ?_
               unfold x86EnvMatch
               refine X86.Entails.trans ?_ (X86.sepConj_mono_left _ (X86.sepConj_mono_right _ (X86.sepConj_mono_left _ (X86.pure_sepConj_intro_left hag X86.Entails.rfl))))
               sep_perm)
@@ -1341,7 +1445,7 @@ private theorem checkInsnStream_sound
                     wpOps x86V4Arch lm envCtx (mkCallCfg tls) ab (fun o _ => runCfg.onExit o) restOps (xs ++ env)
                       (fun env' => wpTerm x86V4Arch lm envCtx blkId phi post tailPost term env')) hRspGuardOf))) fun pc1 => ?_
           refine X86.Reaches.mono_pre (by
-            refine X86.Entails.trans (by sep_perm) (X86.sepConj_elim_right (X86.codeAt (base + offBv) bsL) _) :
+            refine X86.Entails.trans (by sep_perm) (X86.sepConj_elim_right (X86.codeAt (base + offBv) bsL ∗ cpuRes cpu) _) :
             _ ⊢ ((∃ₛ rb' : X86Regs, ∃ₛ env1T : List Val, ⌜pc1 = base + offBv + BitVec.ofNat 64 bsL.length⌝ ∗
               x86EnvMatch x86V4Arch lm mNext.toMap env1T rb' ∗
               (∃ₛ xs : List Val, ⌜xs.length = p ∧ env1T = xs ++ env ++ blockTail rb0 fs⌝ ∗
@@ -1374,8 +1478,8 @@ private theorem checkInsnStream_sound
                   (fun env' => wpTerm x86V4Arch lm envCtx blkId phi post tailPost term env')))) ?_
           refine X86.Reaches.pure_left fun hag' => ?_
           have hLenXs : (xs ++ env).length = env.length + p := by rw [List.length_append, hXsLen, Nat.add_comm]
-          exact ih (offBv + BitVec.ofNat 64 bs.length) mNext fs restOps rb' (xs ++ env) hFsOk
-            (by simpa [List.append_assoc] using hag') (by rw [hLenXs]; exact hNext)
+          exact ih (offBv + BitVec.ofNat 64 bs.length) (remBytes.drop bs.length) mNext fs restOps rb' (xs ++ env) hFsOk
+            (by simpa [List.append_assoc] using hag') hRemDrop (by rw [hLenXs]; exact hNext)
         have hCallIndMem : ∀ {bsL : List (BitVec 8)} {addr : X86.MemAddr} {eff : BitVec 64}
             {aOps : List Op} {nA : Nat},
             bsL.length = bs.length → 1 ≤ bsL.length → bsL.length ≤ 15 →
@@ -1391,7 +1495,7 @@ private theorem checkInsnStream_sound
               X86.evalAddr s addr bsL.length = eff) →
             checkCallIndMemTail cert m env.length fs remOps aOps nA
               (fun mPost dPost restOps =>
-                checkInsnStream cert lm cc (offBv + BitVec.ofNat 64 bs.length) mPost dPost fs restOps term rest) = true →
+                checkInsnStreamAux cert lm cc (certRelocSpans cert.atom) (offBv + BitVec.ofNat 64 bs.length) (remBytes.drop bs.length) mPost dPost fs restOps term rest) = true →
             X86.Reaches runCfg (base + offBv)
               (ctx ∗ tlsRes tls ∗ x86V4Arch.ditInv lm ∗ X86.codeAt base linkedBytes ∗
                 X86.regsOwn rb ∗ X86.retSlot rsp0 retAddr ∗ frameResFor rb0 cap cert.frameSize allocSz fs ∗
@@ -1569,7 +1673,7 @@ private theorem checkInsnStream_sound
                                               have hRejoin := X86.retSlot_pop_join (rsp := rb.readReg64 .rsp) (cap := cap - fs.totalOff)
                                                 (retAddr := base + (offBv + BitVec.ofNat 64 bs.length)) hCap8 (by omega)
                                               refine X86.Reaches.bupd_left (X86.Entails.trans (by sep_perm) (X86.Entails.trans (X86.sepConj_mono_left _ hRejoin) (X86.bupd_frame_r _ _))) ?_
-                                              refine X86.Reaches.mono_pre ?_ (ih (offBv + BitVec.ofNat 64 bs.length) _ fs restOps rb' ((readCallConvRets calleeCc rb').reverse ++ (xsU ++ (xs1 ++ env))) hFsOk hagPost (by rw [hLenPost]; exact hTailChk))
+                                              refine X86.Reaches.mono_pre ?_ (ih (offBv + BitVec.ofNat 64 bs.length) (remBytes.drop bs.length) _ fs restOps rb' ((readCallConvRets calleeCc rb').reverse ++ (xsU ++ (xs1 ++ env))) hFsOk hagPost hRemDrop (by rw [hLenPost]; exact hTailChk))
                                               rw [hFrSplit, ← hRspEq]; exact X86.Entails.trans (by dsimp only [fCIMem]; sep_perm) (sep_mono7_r (cert_sep_forall_mp (P := spec.post (readCallConvArgs calleeCc rb)) (Q := qCIMem) (readCallConvRets calleeCc rb')))
                                             refine X86.Reaches.mono_pre (sep_mono7_r (X86.Entails.trans
                                               (X86.Entails.of_eq (wpOps_append_x86 lm envCtx (mkCallCfg tls) ab
@@ -1831,7 +1935,7 @@ private theorem checkInsnStream_sound
                                       hSavedAll (fun r hCs hNotP => (hSavedAll r hCs).trans (hSavedEq r hCs hNotP))
                                     have hLenPost : ((readCallConvRets calleeCc rb').reverse ++ (xsU ++ env)).length = depthPre + calleeCc.retLocs.length := by
                                       simp [hEnvULen, Nat.add_comm]
-                                    refine X86.Reaches.mono_pre ?_ (ih (offBv + BitVec.ofNat 64 bs.length) _ fs restOps rb' ((readCallConvRets calleeCc rb').reverse ++ (xsU ++ env)) hFsOk hagPost (by rw [hLenPost, ← hEnvULen]; rw [← hEnvULen] at hChk; exact hChk))
+                                    refine X86.Reaches.mono_pre ?_ (ih (offBv + BitVec.ofNat 64 bs.length) (remBytes.drop bs.length) _ fs restOps rb' ((readCallConvRets calleeCc rb').reverse ++ (xsU ++ env)) hFsOk hagPost hRemDrop (by rw [hLenPost, ← hEnvULen]; rw [← hEnvULen] at hChk; exact hChk))
                                     dsimp only [fCall]; rw [hFrSplit]; exact X86.Entails.trans (by sep_perm) (sep_mono7_r (cert_sep_forall_mp (P := spec.post (readCallConvArgs calleeCc rb)) (Q := qCall) (readCallConvRets calleeCc rb')))
                               | _ => simp [hCons] at hChk
         | none =>
@@ -1851,7 +1955,7 @@ private theorem checkInsnStream_sound
               -- Shared helper for `pc32Lea` and `abs32MovImm`: consume `.pure (.symAddr d.symId 0) []` and continue with `ih`.
               have hSymFinish : ∀ (dst : Reg64) (restOps : List Op),
                   remOps = .pure (.symAddr d.symId 0) [] :: restOps →
-                  checkInsnStream cert lm cc (offBv + BitVec.ofNat 64 bs.length)
+                  checkInsnStreamAux cert lm cc (certRelocSpans cert.atom) (offBv + BitVec.ofNat 64 bs.length) (remBytes.drop bs.length)
                     ((m.shift 1).set (.gpr dst) 0) (env.length + 1) fs restOps term rest = true →
                   X86.Reaches runCfg (base + offBv)
                     (ctx ∗ X86.codeAt base linkedBytes ∗ X86.regsOwn rb)
@@ -1875,7 +1979,7 @@ private theorem checkInsnStream_sound
                   rw [SymLocs.toMap_set, SymLocs.toMap_shift]
                   exact x86EnvAgrees_pushBind hag (l := .gpr dst) (x := .int .w64 (envCtx.symAddr d.symId))
                     (by simp [x86LocEnv, cert_readReg64_writeReg64_self]) (fun l' hne _ => x86LocEnv_writeReg64_ne rb hne _)
-                exact X86.Reaches.mono_pre (by dsimp only [fSym]; sep_perm) (ih (offBv + BitVec.ofNat 64 bs.length) _ fs restOps _ _ hFsOk hagNext (by simpa [List.length_cons] using hC))
+                exact X86.Reaches.mono_pre (by dsimp only [fSym]; sep_perm) (ih (offBv + BitVec.ofNat 64 bs.length) (remBytes.drop bs.length) _ fs restOps _ _ hFsOk hagNext hRemDrop (by simpa [List.length_cons] using hC))
               -- Shared helper for pure code-only `Reaches` steps lifted over `ctx ∗ codeAt base linkedBytes`.
               have hLiftCodeStep : ∀ {bsL : List (BitVec 8)} {rb' : X86Regs},
                   bsL.length = bs.length → (X86.codeAt base linkedBytes ⊢ X86.codeAt (base + offBv) bsL) →
@@ -1893,11 +1997,11 @@ private theorem checkInsnStream_sound
               -- Shared helper for `stripPrefixOps` + `nonCallOpsPushCount` + `hRunStepSim`.
               have hStripAndRun : ∀ {bsL : List (BitVec 8)} {expOps : List Op} {nPush : Nat} {mNext : SymLocs},
                   bsL.length = bs.length → (X86.codeAt base linkedBytes ⊢ X86.codeAt (base + offBv) bsL) →
-                  X86L1StepSimG l1Ctx (X86.codeAt (base + offBv) bsL) (base + offBv)
+                  X86L1StepSimG l1Ctx (X86.codeAt (base + offBv) bsL ∗ cpuRes cpu) (base + offBv)
                     (fun rb _ => ∀ off, rspOff? = some off → rb.readReg64 .rsp = l1Ctx.ab 0 + BitVec.ofInt 64 off)
                     (fun pc' _ _ => pc' = base + offBv + BitVec.ofNat 64 bsL.length) m.toMap mNext.toMap expOps →
                   (match stripPrefixOps expOps remOps, nonCallOpsPushCount env.length expOps with
-                   | some restOps, some p => if p != nPush then false else checkInsnStream cert lm cc (offBv + BitVec.ofNat 64 bs.length) mNext (env.length + nPush) fs restOps term rest
+                   | some restOps, some p => if p != nPush then false else checkInsnStreamAux cert lm cc (certRelocSpans cert.atom) (offBv + BitVec.ofNat 64 bs.length) (remBytes.drop bs.length) mNext (env.length + nPush) fs restOps term rest
                    | _, _ => false) = true →
                   X86.Reaches runCfg (base + offBv)
                     (ctx ∗ tlsRes tls ∗ x86V4Arch.ditInv lm ∗ X86.codeAt base linkedBytes ∗ X86.regsOwn rb ∗
@@ -2049,7 +2153,7 @@ private theorem checkInsnStream_sound
                             rw [show info.ripRel = (d.kind == .pc32Load) by simpa [hKind] using parseDisp32MemPfx?_ripRel hParse]
                             rcases hKindOr with hK | hK <;> (simp only [hK, show (X86DataRefKind.abs32sDisp == .pc32Load) = false from rfl, show (X86DataRefKind.pc32Load == .pc32Load) = true from rfl, Bool.false_eq_true, ↓reduceIte] at hDispEq ⊢; exact hDispEq)
                           exact hStripAndRun (hBsLen.trans hBsLenD.symm) hCodeL
-                            (stepRelocDisp32Insn?_sound l1Ctx (pc := base + offBv) (disp := disp) (hEnv.noExtern _) hPosL hLe15L hDecL hDispSim hStep) hChk
+                            (l1Step_frame_codeCtx (stepRelocDisp32Insn?_sound l1Ctx (pc := base + offBv) (disp := disp) (hEnv.noExtern _) hPosL hLe15L hDecL hDispSim hStep)) hChk
               | abs32sDispExt | pc32DispExt =>
                   have hKindOr : d.kind = .abs32sDispExt ∨ d.kind = .pc32DispExt := by first | exact Or.inl hKind | exact Or.inr hKind
                   simp only [hKind] at hChk
@@ -2063,7 +2167,7 @@ private theorem checkInsnStream_sound
                   | none => simp only [hKind] at hParse; rw [hParse] at hChk; cases hChk
                   | some info =>
                       simp only [hKind] at hParse; rw [hParse] at hChk; dsimp only at hChk
-                      cases hStep : stepRelocDisp32ExtInsn? lm m rspOff? d.symId info with
+                      cases hStep : stepRelocDisp32ExtInsn? lm m rspOff? d.symId info cert.reqCpu with
                       | none => dsimp only [rspOff?, allocSz] at hStep; rw [hStep] at hChk; cases hChk
                       | some triple =>
                           rcases triple with ⟨expOps, nPush, mNext⟩
@@ -2074,7 +2178,7 @@ private theorem checkInsnStream_sound
                             rw [show info.ripRel = (d.kind == .pc32DispExt) by simpa [hKind] using parseDisp32Ext?_ripRel hParse]
                             rcases hKindOr with hK | hK <;> (simp only [hK, show (X86DataRefKind.abs32sDispExt == .pc32DispExt) = false from rfl, show (X86DataRefKind.pc32DispExt == .pc32DispExt) = true from rfl, Bool.false_eq_true, ↓reduceIte] at hDispEq ⊢; exact hDispEq)
                           exact hStripAndRun (hBsLen.trans hBsLenD.symm) hCodeL
-                            (stepRelocDisp32ExtInsn?_sound l1Ctx (pc := base + offBv) (disp := disp) (hEnv.noExtern _) hPosL hLe15L hDecL hDispSim hStep) hChk
+                            (stepRelocDisp32ExtInsn?_sound l1Ctx (pc := base + offBv) (disp := disp) (hEnv.noExtern _) hPosL hLe15L hDecL hDispSim hCpuHolds hStep) hChk
               | abs32sMovMemImm =>
                   simp only [hKind] at hChk
                   cases hGot : d.isGot with
@@ -2093,7 +2197,7 @@ private theorem checkInsnStream_sound
                           rcases codeAt_of_abs32sMovMemImm hReal hLinkedBound hdChk hKind hDef hParse with ⟨bsL, imm, hBsLen, hPosL, hLe15L, hDecL, hImmEq, hCodeL⟩
                           rw [hdOff, hOfNatOff] at hCodeL; rw [← hSymAddr] at hImmEq
                           exact hStripAndRun (hBsLen.trans hBsLenD.symm) hCodeL
-                            (stepAbs32sMovMemImm?_sound l1Ctx (pc := base + offBv) (imm := imm) (hEnv.noExtern _) hPosL hLe15L hDecL hImmEq hStep) hChk
+                            (l1Step_frame_codeCtx (stepAbs32sMovMemImm?_sound l1Ctx (pc := base + offBv) (imm := imm) (hEnv.noExtern _) hPosL hLe15L hDecL hImmEq hStep)) hChk
               | abs32sCallInd =>
                   simp only [hKind] at hChk
                   cases hHasCI : cert.hasCallInd with
@@ -2274,12 +2378,14 @@ private theorem checkInsnStream_sound
         | none =>
         rw [hSw] at hChk; dsimp only at hChk
         -- 3. Non-relocated instruction slice
-        cases hSl : checkInsnSlice cert.atom offBv.toNat bs with
-        | false => rw [hSl] at hChk; cases hChk
-        | true =>
-            rw [hSl, Bool.not_true] at hChk
+        cases hSl : checkInsnSliceFast (certRelocSpans cert.atom) offBv.toNat bs remBytes with
+        | none => rw [hSl] at hChk; cases hChk
+        | some remNext =>
+            rw [hSl] at hChk; dsimp only at hChk
+            rcases checkInsnSlice_of_fast hRem hSl with ⟨hSlOrig, hRemNextEq⟩
+            subst hRemNextEq
             change (match X86.decode bs with | none => false | some (inst, dlen) => _) = true at hChk
-            rcases codeAt_of_checkInsnSlice hReal hSl with ⟨hPos, hLe15, hCodeBs⟩
+            rcases codeAt_of_checkInsnSlice hReal hSlOrig with ⟨hPos, hLe15, hCodeBs⟩
             rw [hOfNatOff] at hCodeBs
             cases hDec : X86.decode bs with
             | none => rw [hDec] at hChk; cases hChk
@@ -2340,7 +2446,7 @@ private theorem checkInsnStream_sound
                           rw [hpc1, BitVec.add_assoc]
                           have hFrJoin' : (X86.ptsToU64 (rb.readReg64 .rsp - 8#64) .full (rb.readReg64 r) ∗ R) ⊢ frameResFor rb0 cap cert.frameSize allocSz fs' := by
                             rw [hNewRspEq, hROld]; exact hFrJoin
-                          refine X86.Reaches.mono_pre ?_ (ih (offBv + BitVec.ofNat 64 bs.length) _ fs' remOps (rb.writeReg64 .rsp (rb.readReg64 .rsp - 8#64)) env hFs'Ok (envAgrees_push_saved hag hFb0 hRspOld) hChk)
+                          refine X86.Reaches.mono_pre ?_ (ih (offBv + BitVec.ofNat 64 bs.length) (remBytes.drop bs.length) _ fs' remOps (rb.writeReg64 .rsp (rb.readReg64 .rsp - 8#64)) env hFs'Ok (envAgrees_push_saved hag hFb0 hRspOld) hRemDrop hChk)
                           exact X86.Entails.trans (by sep_perm) (sep_mono7_l hFrJoin')
                     · simp only [hCond1, Bool.false_eq_true, ↓reduceIte] at hChk
                       by_cases hCond2 :
@@ -2396,7 +2502,7 @@ private theorem checkInsnStream_sound
                             simpa [blockTail, x86LocEnv, cert_readReg64_writeReg64_self] using hNewRspEq.symm
                           · simp only [hRsp, ↓reduceIte] at hlk; rcases SymLocs.lookup_killVar_some hlk with ⟨hNe, hOrig⟩
                             rw [envGet_blockTail_change (fs := fs) (fs' := fs') hNe, hag l v hOrig, x86LocEnv_writeReg64_ne rb hRsp _]
-                        refine X86.Reaches.mono_pre ?_ (ih (offBv + BitVec.ofNat 64 bs.length) _ fs' remOps (rb.writeReg64 .rsp (rb.readReg64 .rsp - 8#64)) env hFs'Ok hag' hChk)
+                        refine X86.Reaches.mono_pre ?_ (ih (offBv + BitVec.ofNat 64 bs.length) (remBytes.drop bs.length) _ fs' remOps (rb.writeReg64 .rsp (rb.readReg64 .rsp - 8#64)) env hFs'Ok hag' hRemDrop hChk)
                         exact X86.Entails.trans (by sep_perm) (sep_mono7_l hFrJoin)
                       · simp only [hCond2, Bool.false_eq_true, ↓reduceIte] at hChk
                         by_cases hCond3 :
@@ -2433,7 +2539,7 @@ private theorem checkInsnStream_sound
                                     (X86.ptsToU64 (rb.readReg64 .rsp - 8#64) .full (rb.readReg64 r) -∗
                                       wpOps x86V4Arch lm envCtx (mkCallCfg tls) ab (fun o _ => runCfg.onExit o) restOps (xsPush ++ env)
                                         (fun env' => wpTerm x86V4Arch lm envCtx blkId phi post tailPost term env'))))) →
-                              checkInsnStream cert lm cc (offBv + BitVec.ofNat 64 bs.length)
+                              checkInsnStreamAux cert lm cc (certRelocSpans cert.atom) (offBv + BitVec.ofNat 64 bs.length) (remBytes.drop bs.length)
                                 (((m.killVar env.length).shift k).set (.gpr .rsp) (env.length + k))
                                 (env.length + k) fs' restOps term rest = true →
                               X86.Reaches runCfg (base + offBv)
@@ -2478,11 +2584,11 @@ private theorem checkInsnStream_sound
                                     rcases SymLocs.lookup_killVar_some hOld with ⟨hNe, hOrig⟩
                                     rw [List.append_assoc, ← hXsLen, envGet_append_shift, envGet_blockTail_change (fs := fs) (fs' := fs') hNe,
                                         hag l vOld hOrig, x86LocEnv_writeReg64_ne rb hRsp _]
-                            refine X86.Reaches.mono_pre ?_ (ih (offBv + BitVec.ofNat 64 bs.length) _ fs' restOps (rb.writeReg64 .rsp (rb.readReg64 .rsp - 8#64)) (xsPush ++ env) hFs'Ok hag' (by simpa [List.length_append, hXsLen, Nat.add_comm] using hNextChk))
+                            refine X86.Reaches.mono_pre ?_ (ih (offBv + BitVec.ofNat 64 bs.length) (remBytes.drop bs.length) _ fs' restOps (rb.writeReg64 .rsp (rb.readReg64 .rsp - 8#64)) (xsPush ++ env) hFs'Ok hag' hRemDrop (by simpa [List.length_append, hXsLen, Nat.add_comm] using hNextChk))
                             dsimp only [fPush, kCont]; rw [hFrEq]; exact X86.Entails.trans (by sep_perm) (sep_mono7_r (X86.sepImp_mp_symm (X86.ptsToU64 (rb.readReg64 .rsp - 8#64) .full (rb.readReg64 r)) _))
                           have hPushUndefCore :
                               (match stripPrefixOps [.undef (.int .w64), .pure (.allocaAddr 0 slotOff) [], .store .w64 0 1] remOps with
-                               | some restOps => checkInsnStream cert lm cc (offBv + BitVec.ofNat 64 bs.length)
+                               | some restOps => checkInsnStreamAux cert lm cc (certRelocSpans cert.atom) (offBv + BitVec.ofNat 64 bs.length) (remBytes.drop bs.length)
                                    (((m.killVar env.length).shift 2).set (.gpr .rsp) (env.length + 2)) (env.length + 2) fs' restOps term rest
                                | none => false) = true →
                               X86.Reaches runCfg (base + offBv)
@@ -2541,7 +2647,7 @@ private theorem checkInsnStream_sound
                             (if allocSz == 0 then
                               if fs.frameBytes != 8 then false
                               else
-                                checkInsnStream cert lm cc (offBv + BitVec.ofNat 64 bs.length)
+                                checkInsnStreamAux cert lm cc (certRelocSpans cert.atom) (offBv + BitVec.ofNat 64 bs.length) (remBytes.drop bs.length)
                                   (((m.killVar env.length).kill (.gpr r)).set (.gpr .rsp) env.length)
                                   env.length { fs with frameBytes := 0 } remOps term rest
                              else if decide (8 ≤ fs.frameBytes) && (8 * fs.pushed.length == cert.frameSize - allocSz) then
@@ -2549,7 +2655,7 @@ private theorem checkInsnStream_sound
                               let expOps : List Op := [.pure (.allocaAddr 0 slotOff) [], .load .w64 0]
                               match stripPrefixOps expOps remOps with
                               | some restOps =>
-                                  checkInsnStream cert lm cc (offBv + BitVec.ofNat 64 bs.length)
+                                  checkInsnStreamAux cert lm cc (certRelocSpans cert.atom) (offBv + BitVec.ofNat 64 bs.length) (remBytes.drop bs.length)
                                     ((((m.killVar env.length).shift 2).set (.gpr r) 0).set (.gpr .rsp) (env.length + 2))
                                     (env.length + 2) { fs with frameBytes := fs.frameBytes - 8 } restOps term rest
                               | none => false
@@ -2608,7 +2714,7 @@ private theorem checkInsnStream_sound
                                 · simp [hRL] at hlk
                                 · simp only [hRL, ↓reduceIte] at hlk; rcases SymLocs.lookup_killVar_some hlk with ⟨hNe, hOrig⟩
                                   rw [envGet_blockTail_change (fs := fs) (fs' := fs') hNe, hag l v hOrig, x86LocEnv_writeReg64_ne _ hRL, x86LocEnv_writeReg64_ne _ hRspL]
-                            refine X86.Reaches.mono_pre ?_ (ih (offBv + BitVec.ofNat 64 bs.length) _ fs' remOps ((rb.writeReg64 .rsp (rb.readReg64 .rsp + 8#64)).writeReg64 r vPop) env hFs'Ok hag' hPopBody)
+                            refine X86.Reaches.mono_pre ?_ (ih (offBv + BitVec.ofNat 64 bs.length) (remBytes.drop bs.length) _ fs' remOps ((rb.writeReg64 .rsp (rb.readReg64 .rsp + 8#64)).writeReg64 r vPop) env hFs'Ok hag' hRemDrop hPopBody)
                             exact X86.Entails.trans (by sep_perm) (sep_mono7_l hFrJoin)
                         · -- `allocSz > 0`: pop from alloca slot `[ab 0 + (allocSz - fs.frameBytes)]`
                           have hANe0 : (allocSz == 0) = false := beq_eq_false_iff_ne.mpr hAlloc0
@@ -2698,7 +2804,7 @@ private theorem checkInsnStream_sound
                                           rcases SymLocs.lookup_killVar_some hK with ⟨hNe, hOrig⟩
                                           have hSkip2 : envGet (Val.decodeLE .w64 bs0 :: .int .w64 (rb.readReg64 .rsp) :: (env ++ blockTail rb0 fs')) (v0 + 2) = envGet (env ++ blockTail rb0 fs') v0 := by simp [envGet]
                                           rw [List.cons_append, List.cons_append, hSkip2, envGet_blockTail_change (fs := fs) (fs' := fs') hNe, hag l v0 hOrig, x86LocEnv_writeReg64_ne _ hRL, x86LocEnv_writeReg64_ne _ hRspL]
-                                refine X86.Reaches.mono_pre ?_ (ih (offBv + BitVec.ofNat 64 bs.length) _ fs' restOps rb' (Val.decodeLE .w64 bs0 :: .int .w64 (rb.readReg64 .rsp) :: env) hFs'Ok hag' (by simpa [fs', List.length_cons] using hPopBody))
+                                refine X86.Reaches.mono_pre ?_ (ih (offBv + BitVec.ofNat 64 bs.length) (remBytes.drop bs.length) _ fs' restOps rb' (Val.decodeLE .w64 bs0 :: .int .w64 (rb.readReg64 .rsp) :: env) hFs'Ok hag' hRemDrop (by simpa [fs', List.length_cons] using hPopBody))
                                 dsimp only [fPop, X86.ptsToU64]; rw [← hBytesEq, hFrEq]; exact X86.Entails.trans (by sep_perm) (sep_mono7_r (X86.sepImp_mp_symm (X86.ptsTo (rb.readReg64 .rsp) q bs0) _))
                           · cases hPopBody
                     | some slot =>
@@ -2736,7 +2842,7 @@ private theorem checkInsnStream_sound
                               rw [hpc1, BitVec.add_assoc]; rw [← hRspOld] at hRejoin
                               refine X86.Reaches.bupd_left (X86.Entails.trans (by sep_perm) (X86.Entails.trans (X86.sepConj_mono_left _ hRejoin) (X86.bupd_frame_r _ _))) ?_
                               exact X86.Reaches.mono_pre (by sep_perm)
-                                (ih (offBv + BitVec.ofNat 64 bs.length) _ fs' remOps ((rb.writeReg64 .rsp (rb.readReg64 .rsp + 8#64)).writeReg64 r (rb0.readReg64 r)) env hFs'Ok (envAgrees_pop_saved hag hCs hRspOld) hChk)
+                                (ih (offBv + BitVec.ofNat 64 bs.length) (remBytes.drop bs.length) _ fs' remOps ((rb.writeReg64 .rsp (rb.readReg64 .rsp + 8#64)).writeReg64 r (rb0.readReg64 r)) env hFs'Ok (envAgrees_pop_saved hag hCs hRspOld) hRemDrop hChk)
                   | subRsp imm =>
                     rw [hAct] at hChk hActEq; dsimp only at hChk hActEq; subst hActEq
                     let sizeOk : Bool :=
@@ -2773,9 +2879,9 @@ private theorem checkInsnStream_sound
                       refine X86.Reaches.trans (X86.Reaches.mono_pre (X86.Entails.trans (sep_dup_code4 hCodeBs) (by sep_perm)) (X86.Reaches.frame _ hStepSub))
                         fun pc1 => X86.Reaches.mono_pre (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) (X86.Reaches.pure_left fun hpc1 => ?_)
                       rw [hpc1, BitVec.add_assoc, hFrameEq]
-                      exact X86.Reaches.mono_pre (by sep_perm) (ih (offBv + BitVec.ofNat 64 bs.length) _ fs' remOps
+                      exact X86.Reaches.mono_pre (by sep_perm) (ih (offBv + BitVec.ofNat 64 bs.length) (remBytes.drop bs.length) _ fs' remOps
                         ((rb.writeReg64 .rsp (rb.readReg64 .rsp - imm)).setRFlags (X86.computeSub .Q64 (rb.readReg64 .rsp) imm false rb.rflags.df).snd)
-                        env hFs'Ok (envAgrees_rsp_frame hag hNewRspEq rfl) hChk)
+                        env hFs'Ok (envAgrees_rsp_frame hag hNewRspEq rfl) hRemDrop hChk)
                   | addRsp imm =>
                     rw [hAct] at hChk hActEq; dsimp only at hChk hActEq; subst hActEq
                     let sizeOk : Bool := if allocSz == 0 then fs.frameBytes == imm.toNat else decide (imm.toNat ≤ fs.frameBytes)
@@ -2811,9 +2917,9 @@ private theorem checkInsnStream_sound
                       refine X86.Reaches.trans (X86.Reaches.mono_pre (X86.Entails.trans (sep_dup_code4 hCodeBs) (by sep_perm)) (X86.Reaches.frame _ hStepAdd))
                         fun pc1 => X86.Reaches.mono_pre (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) (X86.Reaches.pure_left fun hpc1 => ?_)
                       rw [hpc1, BitVec.add_assoc, hFrameEq]
-                      exact X86.Reaches.mono_pre (by sep_perm) (ih (offBv + BitVec.ofNat 64 bs.length) _ fs' remOps
+                      exact X86.Reaches.mono_pre (by sep_perm) (ih (offBv + BitVec.ofNat 64 bs.length) (remBytes.drop bs.length) _ fs' remOps
                         ((rb.writeReg64 .rsp (rb.readReg64 .rsp + imm)).setRFlags (X86.computeAdd .Q64 (rb.readReg64 .rsp) imm false rb.rflags.df).snd)
-                        env hFs'Ok (envAgrees_rsp_frame hag hNewRspEq rfl) hChk)
+                        env hFs'Ok (envAgrees_rsp_frame hag hNewRspEq rfl) hRemDrop hChk)
                   | callInd target =>
                     rw [hAct] at hChk hActEq; dsimp only at hChk hActEq; subst hActEq
                     cases hHasCI : cert.hasCallInd with
@@ -2927,7 +3033,7 @@ private theorem checkInsnStream_sound
                                                   have := callPost_agrees hagPre hRetNodup hRetValid hRspBack (by rw [← hDfEq]; exact hPres'.df_eq)
                                                     hSavedAll (fun r0 hCs0 hNotM => (hSavedAll r0 hCs0).trans (hSavedEq r0 hCs0 hNotM))
                                                   rwa [hEnvULen] at this
-                                                refine X86.Reaches.mono_pre ?_ (ih (offBv + BitVec.ofNat 64 bs.length) _ fs restOps rb' ((readCallConvRets calleeCc rb').reverse ++ (xsU ++ env)) hFsOk hagPost (by rw [hLenPost]; exact hChk))
+                                                refine X86.Reaches.mono_pre ?_ (ih (offBv + BitVec.ofNat 64 bs.length) (remBytes.drop bs.length) _ fs restOps rb' ((readCallConvRets calleeCc rb').reverse ++ (xsU ++ env)) hFsOk hagPost hRemDrop (by rw [hLenPost]; exact hChk))
                                                 dsimp only [fCI, rsp0]; rw [hFrSplit]; exact X86.Entails.trans (by sep_perm) (sep_mono7_r (cert_sep_forall_mp (P := spec.post (readCallConvArgs calleeCc rb)) (Q := qCI) (readCallConvRets calleeCc rb')))
                                         | _ => cases hChk
                     | mem addr =>
@@ -3095,8 +3201,8 @@ private theorem checkInsnStream_sound
                         | _ => simp at hChk
                   | normal other =>
                     rw [hAct] at hChk hActEq; dsimp only at hChk hActEq; subst hActEq
-                    change (match stepNormalInsn? lm m env.length inst rspOff? with | none => false | some (expOps, nPush, mNext) => match stripPrefixOps expOps remOps, nonCallOpsPushCount env.length expOps with | some restOps, some p => if p != nPush then false else checkInsnStream cert lm cc (offBv + BitVec.ofNat 64 bs.length) mNext (env.length + nPush) fs restOps term rest | _, _ => false) = true at hChk
-                    cases hStep : stepNormalInsn? lm m env.length inst rspOff? with | none => rw [hStep] at hChk; cases hChk | some triple =>
+                    change (match stepNormalInsn? lm m env.length inst rspOff? cert.reqCpu with | none => false | some (expOps, nPush, mNext) => match stripPrefixOps expOps remOps, nonCallOpsPushCount env.length expOps with | some restOps, some p => if p != nPush then false else checkInsnStreamAux cert lm cc (certRelocSpans cert.atom) (offBv + BitVec.ofNat 64 bs.length) (remBytes.drop bs.length) mNext (env.length + nPush) fs restOps term rest | _, _ => false) = true at hChk
+                    cases hStep : stepNormalInsn? lm m env.length inst rspOff? cert.reqCpu with | none => rw [hStep] at hChk; cases hChk | some triple =>
                     rcases triple with ⟨expOps, nPush, mNext⟩; rw [hStep] at hChk; dsimp only at hChk
                     cases hStrip : stripPrefixOps expOps remOps with | none => simp [hStrip] at hChk | some restOps =>
                     cases hPush : nonCallOpsPushCount env.length expOps with | none => simp [hStrip, hPush] at hChk | some p =>
@@ -3104,7 +3210,7 @@ private theorem checkInsnStream_sound
                     · simp [hpNe] at hChk
                     · simp only [hpNe, Bool.false_eq_true, ↓reduceIte] at hChk
                       have hpEq : p = nPush := by cases hEq : (p == nPush) with | false => exact absurd (by simp [bne, hEq]) hpNe | true => exact beq_iff_eq.mp hEq
-                      subst hpEq; exact hRunStepSim (stripPrefixOps_sound hStrip) rfl hCodeBs hPush (stepNormalInsn?_sound l1Ctx (pc := base + offBv) (hEnv.noExtern _) hPos hLe15 hDec hStep) hChk
+                      subst hpEq; exact hRunStepSim (stripPrefixOps_sound hStrip) rfl hCodeBs hPush (stepNormalInsn?_sound l1Ctx (pc := base + offBv) (hEnv.noExtern _) hPos hLe15 hDec hCpuHolds hStep) hChk
 where
   l1_rule_jcc_rel_branch_aux (l1Ctx : X86L1Ctx x86V4Arch) (cond : CondCode) (disp : BitVec 64)
       {pc : BitVec 64} {bs : List (BitVec 8)} {locMap : X86LocMap}
@@ -3285,20 +3391,21 @@ private theorem x86L1LowerCert_of_shards_core_sp
           refine X86.Entails.trans (show _ ⊢ P from by obtain rfl := hErased.eq_erased; exact X86.sepConj_elim_right _ _) ?_
           refine X86.Entails.trans ?_ (X86.sepExists_intro _ P)
           refine X86.pure_sepConj_intro_left (fun mb rb hMb hArgsLen hArgs hRsp hDf hSaved => ?_) X86.Entails.rfl
-          have hBlkChk : checkX86Block cert lm blkId mb blk = true := by simpa [x86AtomCheckData] using ListForall2.getElem?_zipIdx hBlocks hMb hBlk
-          simp only [checkX86Block, hCc, Bool.and_eq_true, beq_iff_eq] at hBlkChk
+          have hBlkChk : checkX86BlockWith cert lm (certRelocSpans cert.atom) blkId mb blk = true := by simpa [x86AtomCheckData] using ListForall2.getElem?_zipIdx hBlocks hMb hBlk
+          simp only [checkX86BlockWith, hCc, Bool.and_eq_true, beq_iff_eq] at hBlkChk
           rcases hBlkChk with ⟨⟨⟨⟨⟨_, hPLen⟩, _⟩, hFsOk⟩, _⟩, hStreamChk⟩
           exact checkInsnStream_sound hCc hHdr hEnv hReal hLinkedBound hAlign0 hDf0 hCapGe hCapBound
-            (mb.insns.zip mb.staticPcs) mb.addr (SymLocs.mkBlockEntry (certBlkParamLocs cert blkId) (certBlkFrame cert blkId))
+            (mb.insns.zip mb.staticPcs) mb.addr (cert.atom.bytes.drop mb.addr.toNat) (SymLocs.mkBlockEntry (certBlkParamLocs cert blkId) (certBlkFrame cert blkId))
             (certBlkFrame cert blkId) blk.ops blk.term rb args.reverse hFsOk (SymLocs.mkBlockEntry_agrees hArgsLen hArgs hRsp hDf hSaved)
+            (Or.inl rfl)
             (by rw [List.length_reverse, hArgsLen, hPLen]; exact hStreamChk)
     refine X86.Reaches.mono_pre (sep_mono7_r hInd) ?_
     unfold phi blockEntryPhi
     refine reaches_of_sep_exists_pure fun P hEntryJump => ?_
     have hEntryLt : cert.l1Fn.entry < cert.machCfg.blocks.length := by rw [hLenEq]; exact (List.getElem?_eq_some_iff.mp hEntryBlk).1
     obtain ⟨entryMb, hEntryMb⟩ : ∃ mb, cert.machCfg.blocks[cert.l1Fn.entry]? = some mb := ⟨_, List.getElem?_eq_getElem hEntryLt⟩
-    have hEntryChk : checkX86Block cert lm cert.l1Fn.entry entryMb entryBlk = true := by simpa [x86AtomCheckData] using ListForall2.getElem?_zipIdx hBlocks hEntryMb hEntryBlk
-    simp only [checkX86Block, hCc, beq_self_eq_true, ↓reduceIte, Bool.and_eq_true, beq_iff_eq] at hEntryChk
+    have hEntryChk : checkX86BlockWith cert lm (certRelocSpans cert.atom) cert.l1Fn.entry entryMb entryBlk = true := by simpa [x86AtomCheckData] using ListForall2.getElem?_zipIdx hBlocks hEntryMb hEntryBlk
+    simp only [checkX86BlockWith, hCc, beq_self_eq_true, ↓reduceIte, Bool.and_eq_true, beq_iff_eq] at hEntryChk
     rcases hEntryChk with ⟨⟨⟨⟨⟨_, _⟩, _⟩, _⟩, ⟨⟨⟨hMbAddr0, hPushNil⟩, hFb0⟩, hPLocsEq⟩⟩, _⟩
     have hFsEmpty : certBlkFrame cert cert.l1Fn.entry = {} := by cases hF : certBlkFrame cert cert.l1Fn.entry with | mk ps fb => simp only [hF, List.isEmpty_iff] at hPushNil hFb0; simp [hPushNil, hFb0]
     have hPLocs : certBlkParamLocs cert cert.l1Fn.entry = cc.argLocs := x86LocIdx_list_inj hPLocsEq
@@ -3470,6 +3577,7 @@ private theorem X86StreamEnvOk.ofExt {runCfg : X86.RunCfg} {lm : LeakModel} {tls
   calleeGotSlots := hEnv.calleeGotSlots; calleeStacks := hEnv.calleeStacks
   dataRefAddrs := hEnv.dataRefAddrs; dataRefGotSlots := hEnv.dataRefGotSlots
   callIndSound := hEnv.callIndSound; switchTables := hEnv.switchTables
+  cpuOk := hEnv.cpuOk
 
 private theorem X86StreamEnvOk.ofTailAlloca {runCfg : X86.RunCfg} {lm : LeakModel} {tls : Option (BitVec 64)}
     {ctx : X86.SepProp} {pl : LinkPlacement} {envCtx : (AllocaId → BitVec 64) → ProofLib.X86.V4.X86EnvCtx}
@@ -3482,6 +3590,7 @@ private theorem X86StreamEnvOk.ofTailAlloca {runCfg : X86.RunCfg} {lm : LeakMode
   calleeGotSlots := hEnv.calleeGotSlots _ hAb; calleeStacks := hEnv.calleeStacks
   dataRefAddrs := hEnv.dataRefAddrs _ hAb; dataRefGotSlots := hEnv.dataRefGotSlots _ hAb
   callIndSound := fun hCI => hEnv.callIndSound hCI _ hAb; switchTables := hEnv.switchTables
+  cpuOk := hEnv.cpuOk
 
 private theorem x86L1LowerCert_of_shards
     {runCfg : X86.RunCfg} {lm : LeakModel} [IsErasedLeakModel lm] {tls : Option (BitVec 64)}
@@ -3587,6 +3696,7 @@ theorem X86AtomEnvExtOk.ofBase {runCfg : X86.RunCfg} {lm : LeakModel} {tls : Opt
   switchTables := fun sw hsw => by
     simp only [Bool.and_eq_true, List.isEmpty_iff] at hBase
     rw [hBase.2] at hsw; cases hsw
+  cpuOk := hEnv.cpuOk
 
 /-- ONE uniform placement-generic lowering theorem (extended ABI + GOT-call sharded variant):
     given a verified header (`checkX86AtomCertHeader`), sharded L0→L1 blocks (`L0L1BlocksOk`),

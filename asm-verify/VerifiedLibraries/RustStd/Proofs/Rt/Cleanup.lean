@@ -17,10 +17,9 @@ public import VerifiedLibraries.RustStd.Proofs.Sync.Once
 public import VerifiedLibraries.RustStd.Proofs.Builtins.Cas4Acq
 public import VerifiedLibraries.RustStd.Proofs.Builtins.Swp4Rel
 
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import VerifiedLibraries.RustStd.Proofs.CcTable
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Rt.V4StepHelpers
 import VerifiedLibraries.RustStd.Proofs.Rt.CleanupV4
 import VerifiedLibraries.RustStd.Proofs.Rt.CleanupInitV4
@@ -88,6 +87,7 @@ abbrev dropGlueLineWriterStdoutAtomId : AtomId :=
   ptsTo auxvPtr dqAuxv (encodeAuxvPairs auxPairs) ∗ ErrnoOwn ∗
   sigAltStackOwn { sp := base + 4096#64, size := altStackDataSize auxPairs, ssFlags := 0#32 } ∗
   protNoneRange base 4096 ∗ ptsToUninit (base + 4096#64) (pgLen - 4096) ∗
+  mappedPageRange (base.toNat / PAGE_SIZE) (pgLen / PAGE_SIZE) ∗
   dropHandlerMutexSep pl tp dqLse dqPanic dqRoot dqPoison lseFlag
 
 /-- Postcondition for `drop_handler(base + 4096)` via `dropHandlerCallSpec`. -/

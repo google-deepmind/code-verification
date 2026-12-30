@@ -823,7 +823,6 @@ private theorem copy_tls_wt_loop
 
 /-! ## 5. Main Proof of `copy_tls_with_tls_fnSpecAt` -/
 
-set_option maxHeartbeats 1600000 in
 /-- `__copy_tls(builtin_tls)` (`copy_tlsAtom`) with a single static `PT_TLS` module (`main_tls`):
     copies `tdataBytes` via `memcpyAtom` into `[builtin_tls + 0x18, builtin_tls + 0x18 + filesz)`
     and returns `staticTpWithTls pl memsz`. -/

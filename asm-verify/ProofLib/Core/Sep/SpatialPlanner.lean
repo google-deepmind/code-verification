@@ -1376,7 +1376,7 @@ private def tryTacticClose (g : MVarId) (maxHB : Nat) (tac : TacticM Unit) : Met
 
 private def tryAssumptionClose (g : MVarId) : MetaM Bool := do
   let s ← saveState
-  if (← g.assumptionCore) then
+  if (← withReducibleAndInstances g.assumptionCore) then
     return true
   restoreState s
   return false
@@ -1406,6 +1406,8 @@ def proveSpatialBvProp? (prop : Expr) : MetaM (Option Expr) := do
       g0.assign (mkApp2 (mkConst ``Eq.refl [Level.one]) (c0.getArg! 0) lhs)
       return some (← instantiateMVars m)
     restoreState sEq
+  if (← AtomSep.BV.Addr.tryCloseBvAffineEq? g0) then
+    return some (← instantiateMVars m)
   if (← tryAssumptionClose g0) then
     return some (← instantiateMVars m)
   -- Light byte-length normalization first so closed `List.replicate` / `List.append` lengths
@@ -1415,8 +1417,9 @@ def proveSpatialBvProp? (prop : Expr) : MetaM (Option Expr) := do
     | some (some g') => Pure.pure g'
     | none => Pure.pure g0
   let gTy ← g.withContext do instantiateMVars (← g.getType)
-  if (← AtomSep.BV.Addr.tryCloseBvAffineEq? g) then
-    return some (← instantiateMVars m)
+  if g != g0 then
+    if (← AtomSep.BV.Addr.tryCloseBvAffineEq? g) then
+      return some (← instantiateMVars m)
   if !gTy.hasFVar && (gTy.find? fun s =>
       s.isConstOf ``List.replicate || s.isConstOf ``List.range || s.isConstOf ``List.range').isNone then
     if (← tryTacticClose g 5000 (evalTactic (← `(tactic| decide +kernel)))) then
@@ -1461,12 +1464,17 @@ private def proveSpatialBvPropFast? (prop : Expr) : MetaM (Option Expr) := do
       g0.assign (mkApp2 (mkConst ``Eq.refl [Level.one]) (c0.getArg! 0) lhs)
       return some (← instantiateMVars m)
     restoreState sEq
+  if (← AtomSep.BV.Addr.tryCloseBvAffineEq? g0) then
+    return some (← instantiateMVars m)
   if (← tryAssumptionClose g0) then
     return some (← instantiateMVars m)
   let g ← match (← runWithHeartbeats? 4000 do Pure.pure (some (← runLightLenSimp g0))) with
     | some none => return some (← instantiateMVars m)
     | some (some g') => Pure.pure g'
     | none => Pure.pure g0
+  if g != g0 then
+    if (← AtomSep.BV.Addr.tryCloseBvAffineEq? g) then
+      return some (← instantiateMVars m)
   if (← tryTacticClose g 10000 (evalTactic (← `(tactic| omega)))) then
     return some (← instantiateMVars m)
   restoreState s

@@ -22,6 +22,7 @@ import GeneratedLean.VDec.WireV5BytesSharedToVecImplDecomp
 import GeneratedLean.VDec.WireV5BytesPromotableOddToMutDecomp
 import GeneratedLean.VDec.WireV5BytesPromotableEvenToMutDecomp
 import GeneratedLean.VDec.WireV5BytesSharedToMutImplDecomp
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `bytes` Promotable `clone`, `to_vec`, and `to_mut` Proofs (`Wire.BytesPromotableCow`)
@@ -35,6 +36,7 @@ set_option autoImplicit false
 public section
 
 namespace LibsignalBinary.Proofs.Wire.BytesPromotableCow
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64 (USER_VA_LIMIT leBytes64 word64OfBytesLE countLeadingZeros)
 open Arm64.Process (ProcessOutcome)
@@ -454,6 +456,7 @@ private structure DeadAtomCert (atom : CodeAtom) (ccTable : CallConvTable Arm64L
   hIndCalleesExt : hints.indCalleesExt = []
   hTailAllocIndCallees : hints.tailAllocIndCallees = []
   hJumpTablesExt : hints.jumpTablesExt = []
+  hNoStxr : ProofLib.V4.fnHasNoStoreExcl l1 = true
 
 private theorem mkDeadCert {atom : CodeAtom} {ccTable : CallConvTable Arm64Loc}
     {cc : CallConv Arm64Loc} {hints : Arm64AtomHints} {l1 l2 : V4Fn}
@@ -470,10 +473,11 @@ private theorem mkDeadCert {atom : CodeAtom} {ccTable : CallConvTable Arm64Loc}
     (h3 : hints.gotPairs = [] := by rfl) (h4 : hints.tlsDescRefs = [] := by rfl)
     (h5 : hints.indCalls = [] := by rfl) (h6 : hints.gotRefs = [] := by rfl)
     (h7 : hints.tailAllocCallees = [] := by rfl) (h8 : hints.indCalleesExt = [] := by rfl)
-    (h9 : hints.tailAllocIndCallees = [] := by rfl) (h10 : hints.jumpTablesExt = [] := by rfl) :
+    (h9 : hints.tailAllocIndCallees = [] := by rfl) (h10 : hints.jumpTablesExt = [] := by rfl)
+    (hNoStxr : ProofLib.V4.fnHasNoStoreExcl l1 = true := by decide +kernel) :
     DeadAtomCert atom ccTable cc hints l1 l2 :=
   ⟨hL2, hcc, hPres, hNoTls, hChk, hMeta, hSymsMeta, hCalleeNodup, hSymNodup,
-   h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩
+   h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, hNoStxr⟩
 
 private theorem lowerSound_of_cert
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [hPers : SepPersistent ctx]
@@ -592,7 +596,8 @@ private theorem lowerSound_of_cert
       (hNoTailAlloc := fun _ h => by rw [cert.hTailAllocCallees] at h; cases h)
       (hNoIndExt := fun _ h => by rw [cert.hIndCalleesExt] at h; cases h)
       (hNoTailInd := cert.hTailAllocIndCallees)
-      (hJumpTablesExt := fun _ h => by rw [cert.hJumpTablesExt] at h; cases h))
+      (hJumpTablesExt := fun _ h => by rw [cert.hJumpTablesExt] at h; cases h)
+      (hNoStxr := cert.hNoStxr))
 
 private theorem abiCallOk_dead_gpr
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]

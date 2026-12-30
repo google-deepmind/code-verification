@@ -277,11 +277,17 @@ private theorem fetchState_of_fetchMem_synced {prog : Program} {s : State}
 private theorem step_det_of_fetch {prog : Program} {s : State} {inst : Instr}
     (hfetch : prog.fetchState s = some inst)
     (hnsvc : inst ≠ .system false 0#16)
-    {s' : State} (hs : Step prog s s') :
+    {s' : State} (hs : Step prog s s')
+    (hmov : s.sve.pendingMovprfx = none := by first | rfl | assumption)
+    (hdet : execInstCore inst s = .det (execInstPure inst s) := by rfl) :
     s' = execInstPure inst s := by
   cases hs with
-  | exec _ hf _ => rw [hfetch] at hf; cases hf; rfl
-  | exec_svc _ hf _ => rw [hfetch] at hf; cases hf; exact absurd rfl hnsvc
+  | exec _ hf _ hrel =>
+    rw [hfetch] at hf; cases hf
+    simp [execInst, hmov, hdet, ExecResult.Rel] at hrel
+    exact hrel
+  | exec_svc _ hf _ _ => rw [hfetch] at hf; cases hf; exact absurd rfl hnsvc
+  | exec_svc_movprfx _ hf _ => rw [hfetch] at hf; cases hf; exact absurd rfl hnsvc
   | halt_unmapped _ hf => rw [hfetch] at hf; cases hf
 
 /-- Deterministic single-step rule for `ModelStepReaches` under `EnvModel.noSyscalls`. -/
@@ -291,16 +297,21 @@ private theorem modelStep_noSyscalls_exec {model : LeakageModel}
     (hfetch : Program.noSyscalls.fetchState s = some inst)
     (hnsvc : inst ≠ .system false 0#16)
     (hnext : ModelStepReaches model .noSyscalls () done (execInstPure inst s)
-      (tr ++ model.stepEffects Program.noSyscalls s (execInstPure inst s))) :
+      (tr ++ model.stepEffects Program.noSyscalls s (execInstPure inst s)))
+    (hmov : s.sve.pendingMovprfx = none := by first | rfl | assumption)
+    (hdet : execInstCore inst s = .det (execInstPure inst s) := by rfl) :
     ModelStepReaches model .noSyscalls () done s tr := by
-  refine .step hrun ⟨_, .exec hrun hfetch hnsvc⟩ fun s' hs' => ?_
-  have hs'_eq := step_det_of_fetch hfetch hnsvc hs'
+  have hrel : (execInst inst s).Rel (execInstPure inst s) := by
+    simp [execInst, hmov, hdet, ExecResult.Rel]
+  refine .step hrun ⟨_, .exec hrun hfetch hnsvc hrel⟩ fun s' hs' => ?_
+  have hs'_eq := step_det_of_fetch hfetch hnsvc hs' hmov hdet
   subst hs'_eq
   exact hnext
 
 private def mkTripleRegState (m : Memory) (cenv : CallEnv) (x0 x1 x2 : BitVec 64) : State :=
   ({ pc := 0x1000#64, sp := cenv.sp, tpidrEl0 := cenv.tpidrEl0, dit := cenv.dit,
-     exclFails := cenv.exclFails, mem := m, os := {} } : State)
+     exclFails := cenv.exclFails, fpcr := cenv.fpcr, fpsr := cenv.fpsr,
+     cpu := cenv.cpu, mem := m, os := {} } : State)
     |>.writeReg64 .x0 x0 |>.writeReg64 .x1 x1 |>.writeReg64 .x2 x2 |>.writeReg64 Reg.lr cenv.lr
 
 private theorem mkTripleRegState_cenv (m : Memory) (cenv : CallEnv) (x0 x1 x2 : BitVec 64) :
@@ -385,24 +396,30 @@ private theorem tagCheckEnc_totalOnSecrets :
   let m := mkRxMem 0x1000#64 tagCheckBytes
   refine ⟨⟨0#64⟩, fun _ => ⟨(0#64, 0#64)⟩, ⟨(), trivial⟩, fun _ => ⟨0x2000#64, (), by decide, trivial⟩, ?_, ?_⟩
   · intro sp () p hsp _
-    refine ⟨0#64, (), fun lr dit exclFails hdit s =>
-      ⟨mkTripleRegState m ⟨sp, lr, 0#64, dit, exclFails⟩ p s.1 s.2, emp, ?_, rfl, ?_⟩⟩
-    · refine ⟨⟨rfl, rfl, ?_⟩, mkTripleRegState_cenv m _ p s.1 s.2, hdit,
+    let cpu0 : CpuProfile := { CpuProfile.baseline with dit := true }
+    have hcpu0 : (LeakageModel.armFeatDit .callerEnabled).entryCpu cpu0 := ⟨by decide, rfl⟩
+    refine ⟨0#64, 0#32, cpu0, (), fun lr dit exclFails fpsr hdit s =>
+      ⟨mkTripleRegState m { sp, lr, tpidrEl0 := 0#64, dit, exclFails, fpcr := 0#32, fpsr, cpu := cpu0 } p s.1 s.2, emp, ?_, rfl, ?_⟩⟩
+    · refine ⟨⟨rfl, rfl, ?_, rfl⟩, mkTripleRegState_cenv m _ p s.1 s.2, ⟨hdit, hcpu0⟩,
         ⟨mkRxMem_userVa _ _ (by decide), ⟨BitVec.zero_and, BitVec.zero_and⟩, ⟨rfl, rfl, rfl⟩, rfl⟩,
         mkRxMem_loaded _ _ (by decide), fun _ _ => rfl⟩
       simp [CpuState.spAligned, mkTripleRegState, CpuState.writeReg64, hsp]
     · exact sat_pure_sep_emp _
         ⟨mkTripleRegState_x0 .., mkTripleRegState_x1 .., mkTripleRegState_x2 ..⟩
-  · intro cenv () () p _ _ s0₁ _ ⟨⟨_, _, hsp⟩, hcenv, hdit, _, _, _⟩ _ _ s₂
+  · intro cenv () () p _ _ s0₁ _ ⟨⟨_, _, hsp, _⟩, hcenv, ⟨hdit, hcpu⟩, hwf, _, _⟩ _ _ s₂
     have hsp' : (cenv.sp &&& 0b1111#64) = 0#64 := by
       have : s0₁.sp = cenv.sp := congrArg CallEnv.sp hcenv
       simpa [CpuState.spAligned, this] using hsp
     have hdit' : (LeakageModel.armFeatDit .callerEnabled).entryDit cenv.dit := by
       have : s0₁.dit = cenv.dit := congrArg CallEnv.dit hcenv
       rwa [← this]
+    have hcpu' : (LeakageModel.armFeatDit .callerEnabled).entryCpu cenv.cpu := by
+      have : s0₁.cpu = cenv.cpu := congrArg CallEnv.cpu hcenv
+      rwa [← this]
+    have hfpcr' : cenv.fpcr = 0#32 := (congrArg CallEnv.fpcr hcenv).symm.trans hwf.2.2.2
     refine ⟨mkTripleRegState m cenv p s₂.1 s₂.2, emp, ?_, rfl, ?_⟩
-    · refine ⟨⟨rfl, rfl, ?_⟩, mkTripleRegState_cenv m cenv p s₂.1 s₂.2, hdit',
-        ⟨mkRxMem_userVa _ _ (by decide), ⟨BitVec.zero_and, BitVec.zero_and⟩, ⟨rfl, rfl, rfl⟩, rfl⟩,
+    · refine ⟨⟨rfl, rfl, ?_, rfl⟩, mkTripleRegState_cenv m cenv p s₂.1 s₂.2, ⟨hdit', hcpu'⟩,
+        ⟨mkRxMem_userVa _ _ (by decide), ⟨BitVec.zero_and, BitVec.zero_and⟩, ⟨rfl, rfl, rfl⟩, hfpcr'⟩,
         mkRxMem_loaded _ _ (by decide), fun _ _ => rfl⟩
       simp [CpuState.spAligned, mkTripleRegState, CpuState.writeReg64, hsp']
     · exact sat_pure_sep_emp _
@@ -443,7 +460,7 @@ theorem tagCheck_computesCTDeclass_branch :
   · -- Phase 1: entry `0x1000` → cut `0x1004` (`EOR X3, X0, X1`)
     intro s R st hOk _ hPre
     have hOkCopy := hOk
-    rcases hOk with ⟨⟨hpc, hrun, _⟩, hcenv, hdit, _, hcode, hic⟩
+    rcases hOk with ⟨⟨hpc, hrun, _, hmov⟩, hcenv, ⟨hdit, _⟩, _, hcode, hic⟩
     rcases sat_pure_sep_elim hPre (ψ := True) trivial with ⟨⟨hx0, hx1, _hx2⟩, _⟩
     have hf0 : Program.noSyscalls.fetchMem st.mem 0x1000#64 = some iEor :=
       (fetchMem_of_codeBytesLoaded_word (prog := Program.noSyscalls) (off := 0)
@@ -466,7 +483,7 @@ theorem tagCheck_computesCTDeclass_branch :
     refine .here ⟨⟨rfl, hOkCopy, hPre⟩, hrun, ?_, ⟨iCbz, (p ^^^ s.1) == 0#64, 12#64, ?_, ?_, ?_⟩, rfl⟩
     · simp [CpuState.advancePC, CpuState.writeReg64, hpc]
     · exact fetchState_of_fetchMem_synced hic (by simp [CpuState.advancePC, CpuState.writeReg64, hpc]) hf1
-    · simp [condBranchInfo?, iCbz, CpuState.readReg, CpuState.advancePC, CpuState.writeReg64,
+    · simp [condBranchInfo?, hmov, iCbz, CpuState.readReg, CpuState.advancePC, CpuState.writeReg64,
         CpuState.readReg64, RegFile.read, RegFile.write]
     · simp [xor_eq_zero_iff_eq]
   · -- Phase 2 (for realized `b : Bool`): single pass covering both real `s` and forced dummy `s₀`!
@@ -475,10 +492,11 @@ theorem tagCheck_computesCTDeclass_branch :
     | false =>
       -- Mismatch path (`taken = false`, fallthrough to `0x1008`: `MOVZ X0, #0; RET`)
       refine ⟨[.pc 0x1004#64, .branch false], [.pc 0x1008#64, .pc 0x100c#64],
-        ⟨cenv.tpidrEl0, cenv.dit, cenv.exclFails⟩, .Running,
+        ⟨cenv.tpidrEl0, cenv.dit, cenv.exclFails, cenv.fpcr, cenv.fpsr⟩, .Running,
         traceAvoidsSites_of_bool (by decide), ?_⟩
       intro s R st st_cut tr₁ inst actual offset ⟨hcutEq, hOk, hPre⟩ hrun hpc hfetch hbr hact htr₁
-      rcases hOk with ⟨⟨hpc0, hrun0, _⟩, hcenv, hdit, _, hcode, hic0⟩
+      rcases hOk with ⟨⟨hpc0, hrun0, _, hmov0⟩, hcenv, ⟨hdit, _⟩, _, hcode, hic0⟩
+      have hmovCut : st_cut.sve.pendingMovprfx = none := by rw [hcutEq]; exact hmov0
       have hditCut : st_cut.dit = true := by rw [hcutEq]; exact hdit
       have hicCut : CodeIcacheSynced (CodeBytesLoaded 0x1000#64 tagCheckBytes) st_cut.icache := by
         rw [hcutEq]; exact hic0
@@ -560,10 +578,11 @@ theorem tagCheck_computesCTDeclass_branch :
     | true =>
       -- Match path (`taken = true`, branch to `0x1010`: `ORR X0, XZR, X2; RET`)
       refine ⟨[.pc 0x1004#64, .branch true], [.pc 0x1010#64, .pc 0x1014#64],
-        ⟨cenv.tpidrEl0, cenv.dit, cenv.exclFails⟩, .Running,
+        ⟨cenv.tpidrEl0, cenv.dit, cenv.exclFails, cenv.fpcr, cenv.fpsr⟩, .Running,
         traceAvoidsSites_of_bool (by decide), ?_⟩
       intro s R st st_cut tr₁ inst actual offset ⟨hcutEq, hOk, hPre⟩ hrun hpc hfetch hbr hact htr₁
-      rcases hOk with ⟨⟨hpc0, hrun0, _⟩, hcenv, hdit, _, hcode, hic0⟩
+      rcases hOk with ⟨⟨hpc0, hrun0, _, hmov0⟩, hcenv, ⟨hdit, _⟩, _, hcode, hic0⟩
+      have hmovCut : st_cut.sve.pendingMovprfx = none := by rw [hcutEq]; exact hmov0
       have hditCut : st_cut.dit = true := by rw [hcutEq]; exact hdit
       have hmemCut : st_cut.mem = st.mem := by rw [hcutEq]; rfl
       have hicCut : CodeIcacheSynced (CodeBytesLoaded 0x1000#64 tagCheckBytes) st_cut.icache := by
@@ -578,7 +597,7 @@ theorem tagCheck_computesCTDeclass_branch :
         rw [hfs1] at hfetch; exact (Option.some.inj hfetch).symm
       subst hinst
       have hoff : offset = 12#64 := by
-        simp [condBranchInfo?, iCbz] at hbr; exact hbr.2.symm
+        simp [condBranchInfo?, hmovCut, iCbz] at hbr; exact hbr.2.symm
       subst hoff
       have hfe := ctTrace?_forcedBranchEffects_of_dit (.armFeatDit .callerEnabled) st_cut
         (st_cut.setPC (0x1004#64 + 12#64)) iCbz true hditCut
@@ -750,21 +769,27 @@ private theorem seedLookupEnc_totalOnSecrets :
       omega
     have hload := mkRxRwMem_loaded 0x1000#64 seedLookupBytes rwBase 16 (by decide) hdisj
     have huva := mkRxRwMem_userVa 0x1000#64 seedLookupBytes rwBase 16 (by decide) (by omega)
-    refine ⟨0#64, (), fun lr dit exclFails hdit s =>
-      ⟨mkTripleRegState m ⟨sp, lr, 0#64, dit, exclFails⟩ p s.1 s.2, emp, ?_, rfl, ?_⟩⟩
-    · refine ⟨⟨rfl, rfl, ?_⟩, mkTripleRegState_cenv m _ p s.1 s.2, hdit,
+    let cpu0 : CpuProfile := { CpuProfile.baseline with dit := true }
+    have hcpu0 : (LeakageModel.armFeatDit .callerEnabled).entryCpu cpu0 := ⟨by decide, rfl⟩
+    refine ⟨0#64, 0#32, cpu0, (), fun lr dit exclFails fpsr hdit s =>
+      ⟨mkTripleRegState m { sp, lr, tpidrEl0 := 0#64, dit, exclFails, fpcr := 0#32, fpsr, cpu := cpu0 } p s.1 s.2, emp, ?_, rfl, ?_⟩⟩
+    · refine ⟨⟨rfl, rfl, ?_, rfl⟩, mkTripleRegState_cenv m _ p s.1 s.2, ⟨hdit, hcpu0⟩,
         ⟨huva, ⟨BitVec.zero_and, BitVec.zero_and⟩, ⟨rfl, rfl, rfl⟩, rfl⟩, hload, fun _ _ => rfl⟩
       simp [CpuState.spAligned, mkTripleRegState, CpuState.writeReg64, hsp]
     · exact sat_pure_sep_left_intro
         ⟨mkTripleRegState_x0 .., mkTripleRegState_x1 .., mkTripleRegState_x2 ..⟩
         (mkRxRwMem_memRegion 0x1000#64 seedLookupBytes rwBase 16)
-  · intro cenv () () p _ _ s0₁ ⟨hlo, hhi⟩ ⟨⟨_, _, hsp⟩, hcenv, hdit, _, _, _⟩ _ _ s₂
+  · intro cenv () () p _ _ s0₁ ⟨hlo, hhi⟩ ⟨⟨_, _, hsp, _⟩, hcenv, ⟨hdit, hcpu⟩, hwf, _, _⟩ _ _ s₂
     have hsp' : (cenv.sp &&& 0b1111#64) = 0#64 := by
       have : s0₁.sp = cenv.sp := congrArg CallEnv.sp hcenv
       simpa [CpuState.spAligned, this] using hsp
     have hdit' : (LeakageModel.armFeatDit .callerEnabled).entryDit cenv.dit := by
       have : s0₁.dit = cenv.dit := congrArg CallEnv.dit hcenv
       rwa [← this]
+    have hcpu' : (LeakageModel.armFeatDit .callerEnabled).entryCpu cenv.cpu := by
+      have : s0₁.cpu = cenv.cpu := congrArg CallEnv.cpu hcenv
+      rwa [← this]
+    have hfpcr' : cenv.fpcr = 0#32 := (congrArg CallEnv.fpcr hcenv).symm.trans hwf.2.2.2
     let rwBase := cenv.sp - 16#64
     let m := mkRxRwMem 0x1000#64 seedLookupBytes rwBase 16
     have hrwToNat : rwBase.toNat = cenv.sp.toNat - 16 := by
@@ -790,8 +815,8 @@ private theorem seedLookupEnc_totalOnSecrets :
     have hload := mkRxRwMem_loaded 0x1000#64 seedLookupBytes rwBase 16 (by decide) hdisj
     have huva := mkRxRwMem_userVa 0x1000#64 seedLookupBytes rwBase 16 (by decide) (by omega)
     refine ⟨mkTripleRegState m cenv p s₂.1 s₂.2, emp, ?_, rfl, ?_⟩
-    · refine ⟨⟨rfl, rfl, ?_⟩, mkTripleRegState_cenv m cenv p s₂.1 s₂.2, hdit',
-        ⟨huva, ⟨BitVec.zero_and, BitVec.zero_and⟩, ⟨rfl, rfl, rfl⟩, rfl⟩, hload, fun _ _ => rfl⟩
+    · refine ⟨⟨rfl, rfl, ?_, rfl⟩, mkTripleRegState_cenv m cenv p s₂.1 s₂.2, ⟨hdit', hcpu'⟩,
+        ⟨huva, ⟨BitVec.zero_and, BitVec.zero_and⟩, ⟨rfl, rfl, rfl⟩, hfpcr'⟩, hload, fun _ _ => rfl⟩
       simp [CpuState.spAligned, mkTripleRegState, CpuState.writeReg64, hsp']
     · exact sat_pure_sep_left_intro
         ⟨mkTripleRegState_x0 .., mkTripleRegState_x1 .., mkTripleRegState_x2 ..⟩
@@ -869,11 +894,14 @@ theorem seedLookup_computesCTDeclass_value :
       CtEntryOk (.armFeatDit .callerEnabled) (CodeBytesLoaded 0x1000#64 seedLookupBytes)
         0x1000#64 WellFormedEntry cenv st ∧
       st_cut.status = .Running ∧
+      st_cut.sve.pendingMovprfx = none ∧
       st_cut.pc = 0x100c#64 ∧
       st_cut.sp = cenv.sp - 16#64 ∧
       st_cut.dit = true ∧
       st_cut.tpidrEl0 = cenv.tpidrEl0 ∧
       st_cut.exclFails = cenv.exclFails ∧
+      st_cut.fpcr = cenv.fpcr ∧
+      st_cut.fpsr = cenv.fpsr ∧
       CodeIcacheSynced (CodeBytesLoaded 0x1000#64 seedLookupBytes) st_cut.icache ∧
       st_cut.readReg64 Reg.lr = cenv.lr ∧
       st_cut.readReg64 (.gpr 2#5) = s.2 ∧
@@ -890,11 +918,14 @@ theorem seedLookup_computesCTDeclass_value :
         CtEntryOk (.armFeatDit .callerEnabled) (CodeBytesLoaded 0x1000#64 seedLookupBytes)
           0x1000#64 WellFormedEntry cenv st ∧
         sCut.status = .Running ∧
+        sCut.sve.pendingMovprfx = none ∧
         sCut.pc = 0x100c#64 ∧
         sCut.sp = cenv.sp - 16#64 ∧
         sCut.dit = true ∧
         sCut.tpidrEl0 = cenv.tpidrEl0 ∧
         sCut.exclFails = cenv.exclFails ∧
+        sCut.fpcr = cenv.fpcr ∧
+        sCut.fpsr = cenv.fpsr ∧
         CodeIcacheSynced (CodeBytesLoaded 0x1000#64 seedLookupBytes) sCut.icache ∧
         sCut.readReg64 Reg.lr = cenv.lr ∧
         sCut.readReg64 (.gpr 2#5) = s.2 ∧
@@ -912,11 +943,13 @@ theorem seedLookup_computesCTDeclass_value :
   · -- Phase 1: `SUB SP, SP, #16; EOR X3, X0, X1; STR X3, [SP]` (`0x1000..0x1008` → `0x100c`)
     intro s R st hOk _ hPre
     have hOkCopy := hOk
-    rcases hOk with ⟨⟨hpc, hrun, hspAl⟩, hcenv, hdit, hwf, hcode, hic⟩
+    rcases hOk with ⟨⟨hpc, hrun, hspAl, hmov⟩, hcenv, ⟨hdit, _⟩, hwf, hcode, hic⟩
     have hspEq : st.sp = cenv.sp := congrArg CallEnv.sp hcenv
     have hlrEq : st.readReg64 Reg.lr = cenv.lr := congrArg CallEnv.lr hcenv
     have htpEq : st.tpidrEl0 = cenv.tpidrEl0 := congrArg CallEnv.tpidrEl0 hcenv
     have hexEq : st.exclFails = cenv.exclFails := congrArg CallEnv.exclFails hcenv
+    have hfpcrEq : st.fpcr = cenv.fpcr := congrArg CallEnv.fpcr hcenv
+    have hfpsrEq : st.fpsr = cenv.fpsr := congrArg CallEnv.fpsr hcenv
     rcases sat_pure_sep_left_elim hPre with ⟨⟨hx0, hx1, hx2⟩, hreg⟩
     rw [hspEq] at hreg
     have hf0 : Program.noSyscalls.fetchMem st.mem 0x1000#64 = some iSubSp :=
@@ -1003,14 +1036,14 @@ theorem seedLookup_computesCTDeclass_value :
         checkRegSPAligned, AddrMode.baseReg, evalAddrMode, CpuState.readReg64, hs2_sp, hs2_spAl,
         hs2_untag, hs2_mem, hcw8]
     have hs3_eq : execInstPure iStr3 s2 =
-        (s2.setMem (st.mem.write64 spCut (p ^^^ s.1))).advancePC := by
+        (s2.storeMem (st.mem.write64 spCut (p ^^^ s.1))).advancePC := by
       have hs2_r3 : s2.regs.read 3#5 = p ^^^ s.1 := hs2_x3
       simp [iStr3, execInstPure, execStr, checkAddrSPAligned, checkRegSPAligned, AddrMode.baseReg,
         evalAddrMode, hs2_spAl, hs2_untag, hs2_mem, hs2_r3, CpuState.readReg64, hs2_sp, Mem.writeSized, hcw8]
     rw [heff2, hs3_eq]
-    let st_cut := (s2.setMem (st.mem.write64 spCut (p ^^^ s.1))).advancePC
+    let st_cut := (s2.storeMem (st.mem.write64 spCut (p ^^^ s.1))).advancePC
     have hmemEq : st_cut.mem = st.mem.writeBytes spCut (bvToLeBytes (p ^^^ s.1) 8) := by
-      simp [st_cut, CpuState.advancePC, CpuState.setMem, write64_eq_writeBytes_bvToLeBytes]
+      simp [st_cut, CpuState.advancePC, CpuState.storeMem, write64_eq_writeBytes_bvToLeBytes]
     have hcodeCut : CodeBytesLoaded 0x1000#64 seedLookupBytes st_cut.mem := by
       rw [hmemEq]
       exact codeBytesLoaded_of_keepsFrozen
@@ -1023,17 +1056,17 @@ theorem seedLookup_computesCTDeclass_value :
       rw [hmemEq]
       simpa using mem_readBytes_writeBytes st.mem spCut (bvToLeBytes (p ^^^ s.1) 8) (by simp)
     have hpcCut : st_cut.pc = 0x100c#64 := by
-      simp [st_cut, CpuState.advancePC, CpuState.setMem, hs2_pc]
-    refine .here ⟨⟨hOkCopy, hrun, hpcCut, rfl, hdit, htpEq, hexEq, hic, ?_, ?_, ?_, ?_, hcodeCut,
+      simp [st_cut, CpuState.advancePC, CpuState.storeMem, hs2_pc]
+    refine .here ⟨⟨hOkCopy, hrun, hmov, hpcCut, rfl, hdit, htpEq, hexEq, hfpcrEq, hfpsrEq, hic, ?_, ?_, ?_, ?_, hcodeCut,
       hregCut, hreadCut⟩, hrun, hpcCut, rfl⟩
-    · simpa [st_cut, s2, s1, CpuState.advancePC, CpuState.setMem, CpuState.writeReg64,
+    · simpa [st_cut, s2, s1, CpuState.advancePC, CpuState.storeMem, CpuState.writeReg64,
         CpuState.readReg64, RegFile.read, RegFile.write] using hlrEq
-    · simpa [st_cut, s2, s1, CpuState.advancePC, CpuState.setMem, CpuState.writeReg64,
+    · simpa [st_cut, s2, s1, CpuState.advancePC, CpuState.storeMem, CpuState.writeReg64,
         CpuState.readReg64, RegFile.read, RegFile.write] using hx2
-    · simp [s2, s1, CpuState.advancePC, CpuState.setMem, CpuState.writeReg64,
+    · simp [s2, s1, CpuState.advancePC, CpuState.storeMem, CpuState.writeReg64,
         CpuState.readReg64, RegFile.read, RegFile.write]
     · simp [CalleeSavedPreserved, calleeSavedVRegs, s2, s1, CpuState.advancePC,
-        CpuState.setMem, CpuState.writeReg64, CpuState.readReg64, RegFile.read, RegFile.write]
+        CpuState.storeMem, CpuState.writeReg64, CpuState.readReg64, RegFile.read, RegFile.write]
   · -- Cut step + Phase 2 for any realized 8-byte seed `bs = bvToLeBytes seed 8`
     intro bs hbs
     rcases hbs with ⟨sWit, rfl⟩
@@ -1052,11 +1085,11 @@ theorem seedLookup_computesCTDeclass_value :
       dsimp only [t₂]
       cases seed.getLsbD 0 <;>
         exact traceAvoidsSites_of_bool (by simp [traceAvoidsSitesB, effectAvoidsSitesB, CutMap.lookup])
-    refine ⟨[.pc 0x100c#64], t₂, ⟨cenv.tpidrEl0, cenv.dit, cenv.exclFails⟩, .Running, ht₂_av,
+    refine ⟨[.pc 0x100c#64], t₂, ⟨cenv.tpidrEl0, cenv.dit, cenv.exclFails, cenv.fpcr, cenv.fpsr⟩, .Running, ht₂_av,
       ⟨?_, ?_⟩, ?_⟩
     · -- Real run: `checkCopies st_cut seedCopies (bvToLeBytes seed 8) = true` & `PostSpliceInv`
       intro s R st st_cut hveq hCut _hrunCut _hpcCut
-      rcases hCut with ⟨hOk, hrun, hpc, hsp, hdit, htp, hex, hic, hlr, hx2, hx3, hcs, hcode, hreg, hrb⟩
+      rcases hCut with ⟨hOk, hrun, hmov, hpc, hsp, hdit, htp, hex, hfpcr, hfpsr, hic, hlr, hx2, hx3, hcs, hcode, hreg, hrb⟩
       have hseedEq : p ^^^ s.1 = seed := by
         change bvToLeBytes (p ^^^ s.1) 8 = bvToLeBytes seed 8 at hveq
         have h1 := bvWriteLeBytes_bvToLeBytes_64 0#64 (p ^^^ s.1)
@@ -1079,11 +1112,11 @@ theorem seedLookup_computesCTDeclass_value :
       have hrbSeed : st_cut.mem.readBytes (cenv.sp - 16#64) 8 = bvToLeBytes seed 8 := by
         rw [hrb, hseedEq]
       refine ⟨checkCopies_of_pair hchkMem hchkGpr,
-        ⟨seed, rfl, hOk, hrun, hpc, hsp, hdit, htp, hex, hic, hlr, hx2, hx3Seed, hcs, hcode,
+        ⟨seed, rfl, hOk, hrun, hmov, hpc, hsp, hdit, htp, hex, hfpcr, hfpsr, hic, hlr, hx2, hx3Seed, hcs, hcode,
           hreg, hrbSeed⟩⟩
     · -- Dummy run: `spliceCopies? st₀_cut seedCopies (bvToLeBytes seed 8) = some sCut` & `PostSpliceInv`
       intro s₀ R₀ st₀ st₀_cut hCut _hrunCut _hpcCut
-      rcases hCut with ⟨hOk, hrun, hpc, hsp, hdit, htp, hex, hic, hlr, hx2, _hx3, hcs, hcode, hreg, _hrb⟩
+      rcases hCut with ⟨hOk, hrun, hmov, hpc, hsp, hdit, htp, hex, hfpcr, hfpsr, hic, hlr, hx2, _hx3, hcs, hcode, hreg, _hrb⟩
       have hsub8 : ∀ a, InRegion spCut 8 a → InRegion spCut 16 a := by
         intro a ha; simp only [InRegion] at ha ⊢; omega
       rcases memRegion_canRead_canWrite hreg hsub8 with ⟨hcr8, hcw8⟩
@@ -1116,11 +1149,11 @@ theorem seedLookup_computesCTDeclass_value :
         have hcs1 : CalleeSavedPreserved st₀_cut sCut := by
           simp [CalleeSavedPreserved, calleeSavedVRegs, sCut, s1, CpuState.writeReg64,
             CpuState.setMem, CpuState.readReg64, RegFile.read, RegFile.write]
-        rcases hcs with ⟨r19, r20, r21, r22, r23, r24, r25, r26, r27, r28, fp, vr⟩
-        rcases hcs1 with ⟨r19', r20', r21', r22', r23', r24', r25', r26', r27', r28', fp', vr'⟩
+        rcases hcs with ⟨r19, r20, r21, r22, r23, r24, r25, r26, r27, r28, fp, vr, fpc⟩
+        rcases hcs1 with ⟨r19', r20', r21', r22', r23', r24', r25', r26', r27', r28', fp', vr', fpc'⟩
         exact ⟨r19'.trans r19, r20'.trans r20, r21'.trans r21, r22'.trans r22, r23'.trans r23,
           r24'.trans r24, r25'.trans r25, r26'.trans r26, r27'.trans r27, r28'.trans r28,
-          fp'.trans fp, vr'.trans vr⟩
+          fp'.trans fp, vr'.trans vr, fpc'.trans fpc⟩
       have hcode' := hpr.codeBytesLoaded hcode
       have hreg' : sCut.mem ⊨ memRegion spCut 16 ∗ R₀ :=
         spliceCopies?_preserves_memRegion_sepProp hsp_eq hreg fun c hc r off hloc a ha => by
@@ -1134,12 +1167,13 @@ theorem seedLookup_computesCTDeclass_value :
         have hmemCut : sCut.mem = st₀_cut.mem.writeBytes spCut bs := rfl
         rw [hmemCut]
         simpa [bs] using mem_readBytes_writeBytes st₀_cut.mem spCut bs (by simp [bs])
-      exact ⟨sCut, hsp_eq, ⟨seed, rfl, hOk, hpr.status.trans hrun, hpr.pc.trans hpc, hpr.sp.trans hsp,
-        hpr.dit.trans hdit, hpr.tpidrEl0.trans htp, hpr.exclFails.trans hex, hic, hlr', hx2', hx3', hcs',
+      exact ⟨sCut, hsp_eq, ⟨seed, rfl, hOk, hpr.status.trans hrun, hmov, hpr.pc.trans hpc, hpr.sp.trans hsp,
+        hpr.dit.trans hdit, hpr.tpidrEl0.trans htp, hpr.exclFails.trans hex,
+        hpr.fpcr.trans hfpcr, hpr.fpsr.trans hfpsr, hic, hlr', hx2', hx3', hcs',
         hcode', hreg', hrb'⟩⟩
     · -- Unified Cut step (`0x100c`) + Phase 2 (`0x1010..0x1030`) for BOTH real `s` and spliced `s₀`!
       intro s R st sCut tr₁ hPost _hrunCut _hpcCut htr₁
-      rcases hPost with ⟨seed', hseedBytes, hOk, hrun, hpc, hsp, hdit, htp, hex, hic, hlr, hx2, hx3,
+      rcases hPost with ⟨seed', hseedBytes, hOk, hrun, hmov, hpc, hsp, hdit, htp, hex, hfpcr, hfpsr, hic, hlr, hx2, hx3,
         hcs, hcode, hreg, hrb⟩
       have hseedEq : seed' = seed := by
         have h1 := bvWriteLeBytes_bvToLeBytes_64 0#64 seed'
@@ -1180,7 +1214,10 @@ theorem seedLookup_computesCTDeclass_value :
           (w := 0xd65f03c0#32) hcode (by decide) (by decide) (by decide)).trans (by decide)
       have hfs3 : Program.noSyscalls.fetchState sCut = some iAnd4 :=
         fetchState_of_fetchMem_synced hic hpc hf3
-      refine ⟨⟨_, .exec hrun hfs3 (by decide)⟩, fun sAfter hsAfter => ?_⟩
+      have hrel3 : (execInst iAnd4 sCut).Rel (execInstPure iAnd4 sCut) := by
+        simp [execInst, hmov, show execInstCore iAnd4 sCut = .det (execInstPure iAnd4 sCut) from rfl,
+          ExecResult.Rel]
+      refine ⟨⟨_, .exec hrun hfs3 (by decide) hrel3⟩, fun sAfter hsAfter => ?_⟩
       have hsAfter_eq := step_det_of_fetch hfs3 (by decide) hsAfter
       subst hsAfter_eq
       have heffCut : LeakageModel.stepEffects (.armFeatDit .callerEnabled) Program.noSyscalls
@@ -1318,11 +1355,14 @@ theorem seedLookup_computesCTDeclass_value :
       have finishEpilogue :
           ∀ (sEpi : State) (trEpi : List Effect) (resVal : BitVec 64),
             sEpi.status = .Running →
+            sEpi.sve.pendingMovprfx = none →
             sEpi.pc = 0x102c#64 →
             sEpi.sp = spCut →
             sEpi.dit = true →
             sEpi.tpidrEl0 = cenv.tpidrEl0 →
             sEpi.exclFails = cenv.exclFails →
+            sEpi.fpcr = cenv.fpcr →
+            sEpi.fpsr = cenv.fpsr →
             CodeIcacheSynced (CodeBytesLoaded 0x1000#64 seedLookupBytes) sEpi.icache →
             sEpi.mem = sCut.mem →
             sEpi.readReg64 Reg.lr = cenv.lr →
@@ -1339,11 +1379,11 @@ theorem seedLookup_computesCTDeclass_value :
                   (bvToLeBytes (p ^^^ s.1) 8 = bvToLeBytes seed 8 →
                     SubroutineOutcomeWith .sysvPreserveTpidr (seedLookupEnc.toSpec seedLookupFn)
                       ((), ⟨p, s⟩) R st sf))
-                ⟨cenv.tpidrEl0, cenv.dit, cenv.exclFails⟩ .Running
+                ⟨cenv.tpidrEl0, cenv.dit, cenv.exclFails, cenv.fpcr, cenv.fpsr⟩ .Running
                 (([.pc 0x1000#64, .pc 0x1004#64, .pc 0x1008#64, .memWrite spCut 8] ++
                   [.pc 0x100c#64]) ++ t₂))
               sEpi trEpi := by
-        intro sEpi trEpi resVal hrunE hpcE hspE hditE htpE hexE hicE hmemE hlrE hx0E hcsE hres hctE
+        intro sEpi trEpi resVal hrunE hmovE hpcE hspE hditE htpE hexE hfpcrE hfpsrE hicE hmemE hlrE hx0E hcsE hres hctE
         have hfs11 : Program.noSyscalls.fetchState sEpi = some iAddSp :=
           fetchState_of_fetchMem_synced hicE hpcE (by rw [hmemE]; exact hf11)
         refine modelStep_noSyscalls_exec hrunE hfs11 (by decide) ?_
@@ -1400,9 +1440,9 @@ theorem seedLookup_computesCTDeclass_value :
             CpuState.advancePC, CpuState.writeReg64, hditE]
         · have hditCenv : cenv.dit = true := by
             have := congrArg CallEnv.dit hOk.2.1
-            rw [← this]; exact hOk.2.2.1
+            rw [← this]; exact hOk.2.2.1.1
           simp [ExitEnv.ofState, iRet, execInstPure, CpuState.setPC,
-            CpuState.advancePC, CpuState.writeReg64, htpE, hditE, hexE, hditCenv]
+            CpuState.advancePC, CpuState.writeReg64, htpE, hditE, hexE, hfpcrE, hfpsrE, hditCenv]
         · simpa [List.append_assoc] using hctE
       have hs7_dit : s7.dit = true := hdit
       cases hbit : seed.getLsbD 0 with
@@ -1453,11 +1493,11 @@ theorem seedLookup_computesCTDeclass_value :
           simp [s9, s8, s7, s6, s5, s4, CpuState.advancePC, CpuState.writeReg64, iB,
             instEffects, instEffectsBase, isDitCovered, hdit]
         rw [heff9]
-        refine finishEpilogue (execInstPure iB s9) _ (s.2 + selByte) hrun
+        refine finishEpilogue (execInstPure iB s9) _ (s.2 + selByte) hrun hmov
           (by simp [iB, execInstPure, CpuState.setPC, hs9_pc])
           (by simp [iB, execInstPure, CpuState.setPC, s9, s8, s7, s6, s5, s4, CpuState.advancePC,
             CpuState.writeReg64, hsp, spCut])
-          hdit htp hex hic rfl
+          hdit htp hex hfpcr hfpsr hic rfl
           (by simpa [iB, execInstPure, CpuState.setPC, s9, s8, s7, s6, s5, s4, CpuState.advancePC,
             CpuState.writeReg64, CpuState.readReg64, RegFile.read, RegFile.write] using hlr)
           (by simp [iB, execInstPure, CpuState.setPC, s9, CpuState.advancePC, CpuState.writeReg64,
@@ -1506,11 +1546,11 @@ theorem seedLookup_computesCTDeclass_value :
             CpuState.readReg, CpuState.writeReg, hx2_8, hx4_8]
         rw [heff8, hs9_eq]
         refine finishEpilogue ((s8.writeReg64 (.gpr 0#5) (s.2 ^^^ selByte)).advancePC) _
-          (s.2 ^^^ selByte) hrun
+          (s.2 ^^^ selByte) hrun hmov
           (by simp [CpuState.advancePC, CpuState.writeReg64, hs8_pc])
           (by simp [s8, s7, s6, s5, s4, CpuState.setPC, CpuState.advancePC, CpuState.writeReg64,
             hsp, spCut])
-          hdit htp hex hic rfl
+          hdit htp hex hfpcr hfpsr hic rfl
           (by simpa [s8, s7, s6, s5, s4, CpuState.setPC, CpuState.advancePC, CpuState.writeReg64,
             CpuState.readReg64, RegFile.read, RegFile.write] using hlr)
           (by simp [CpuState.advancePC, CpuState.writeReg64, CpuState.readReg64,
@@ -1564,24 +1604,30 @@ private theorem twoCutEnc_totalOnSecrets :
   let m := mkRxMem 0x1000#64 twoCutBytes
   refine ⟨⟨0#64⟩, fun _ => ⟨(0#64, 0#64)⟩, ⟨(), trivial⟩, fun _ => ⟨0x2000#64, (), by decide, trivial⟩, ?_, ?_⟩
   · intro sp () p hsp _
-    refine ⟨0#64, (), fun lr dit exclFails hdit s =>
-      ⟨mkTripleRegState m ⟨sp, lr, 0#64, dit, exclFails⟩ p s.1 s.2, emp, ?_, rfl, ?_⟩⟩
-    · refine ⟨⟨rfl, rfl, ?_⟩, mkTripleRegState_cenv m _ p s.1 s.2, hdit,
+    let cpu0 : CpuProfile := { CpuProfile.baseline with dit := true }
+    have hcpu0 : (LeakageModel.armFeatDit .callerEnabled).entryCpu cpu0 := ⟨by decide, rfl⟩
+    refine ⟨0#64, 0#32, cpu0, (), fun lr dit exclFails fpsr hdit s =>
+      ⟨mkTripleRegState m { sp, lr, tpidrEl0 := 0#64, dit, exclFails, fpcr := 0#32, fpsr, cpu := cpu0 } p s.1 s.2, emp, ?_, rfl, ?_⟩⟩
+    · refine ⟨⟨rfl, rfl, ?_, rfl⟩, mkTripleRegState_cenv m _ p s.1 s.2, ⟨hdit, hcpu0⟩,
         ⟨mkRxMem_userVa _ _ (by decide), ⟨BitVec.zero_and, BitVec.zero_and⟩, ⟨rfl, rfl, rfl⟩, rfl⟩,
         mkRxMem_loaded _ _ (by decide), fun _ _ => rfl⟩
       simp [CpuState.spAligned, mkTripleRegState, CpuState.writeReg64, hsp]
     · exact sat_pure_sep_emp _
         ⟨mkTripleRegState_x0 .., mkTripleRegState_x1 .., mkTripleRegState_x2 ..⟩
-  · intro cenv () () p _ _ s0₁ _ ⟨⟨_, _, hsp⟩, hcenv, hdit, _, _, _⟩ _ _ s₂
+  · intro cenv () () p _ _ s0₁ _ ⟨⟨_, _, hsp, _⟩, hcenv, ⟨hdit, hcpu⟩, hwf, _, _⟩ _ _ s₂
     have hsp' : (cenv.sp &&& 0b1111#64) = 0#64 := by
       have : s0₁.sp = cenv.sp := congrArg CallEnv.sp hcenv
       simpa [CpuState.spAligned, this] using hsp
     have hdit' : (LeakageModel.armFeatDit .callerEnabled).entryDit cenv.dit := by
       have : s0₁.dit = cenv.dit := congrArg CallEnv.dit hcenv
       rwa [← this]
+    have hcpu' : (LeakageModel.armFeatDit .callerEnabled).entryCpu cenv.cpu := by
+      have : s0₁.cpu = cenv.cpu := congrArg CallEnv.cpu hcenv
+      rwa [← this]
+    have hfpcr' : cenv.fpcr = 0#32 := (congrArg CallEnv.fpcr hcenv).symm.trans hwf.2.2.2
     refine ⟨mkTripleRegState m cenv p s₂.1 s₂.2, emp, ?_, rfl, ?_⟩
-    · refine ⟨⟨rfl, rfl, ?_⟩, mkTripleRegState_cenv m cenv p s₂.1 s₂.2, hdit',
-        ⟨mkRxMem_userVa _ _ (by decide), ⟨BitVec.zero_and, BitVec.zero_and⟩, ⟨rfl, rfl, rfl⟩, rfl⟩,
+    · refine ⟨⟨rfl, rfl, ?_, rfl⟩, mkTripleRegState_cenv m cenv p s₂.1 s₂.2, ⟨hdit', hcpu'⟩,
+        ⟨mkRxMem_userVa _ _ (by decide), ⟨BitVec.zero_and, BitVec.zero_and⟩, ⟨rfl, rfl, rfl⟩, hfpcr'⟩,
         mkRxMem_loaded _ _ (by decide), fun _ _ => rfl⟩
       simp [CpuState.spAligned, mkTripleRegState, CpuState.writeReg64, hsp']
     · exact sat_pure_sep_emp _
@@ -1614,7 +1660,7 @@ theorem twoCut_computesCTDeclass :
   · -- Shared preamble (`0x1000` → `0x1004`): `EOR X3, X0, X1`
     intro s R st hOk _ hPre
     have hOkCopy := hOk
-    rcases hOk with ⟨⟨hpc, hrun, _⟩, hcenv, hdit, _, hcode, hic⟩
+    rcases hOk with ⟨⟨hpc, hrun, _, hmov⟩, hcenv, ⟨hdit, _⟩, _, hcode, hic⟩
     rcases sat_pure_sep_elim hPre (ψ := True) trivial with ⟨⟨hx0, hx1, _⟩, _⟩
     have hf0 : Program.noSyscalls.fetchMem st.mem 0x1000#64 = some iEor3 :=
       (fetchMem_of_codeBytesLoaded_word (prog := Program.noSyscalls) (off := 0)
@@ -1650,10 +1696,11 @@ theorem twoCut_computesCTDeclass :
                 (fun sf => SubroutineStop st sf ∧
                   (splice = false →
                     SubroutineOutcomeWith .sysvPreserveTpidr (tagCheckEnc.toSpec twoCutFn) ((), ⟨p, s⟩) R st sf))
-                ⟨cenv.tpidrEl0, cenv.dit, cenv.exclFails⟩ .Running ([.pc 0x1000#64] ++ t_tail))
+                ⟨cenv.tpidrEl0, cenv.dit, cenv.exclFails, cenv.fpcr, cenv.fpsr⟩ .Running ([.pc 0x1000#64] ++ t_tail))
               [.bit true] st_cut tr_pre := by
         intro splice s R st st_cut tr_pre hlk ⟨hcutEq, hOk, hPre⟩ htr₁
-        rcases hOk with ⟨⟨hpc0, hrun0, _⟩, hcenv, hdit, _, hcode, hic0⟩
+        rcases hOk with ⟨⟨hpc0, hrun0, _, hmov0⟩, hcenv, ⟨hdit, _⟩, _, hcode, hic0⟩
+        have hmovCut : st_cut.sve.pendingMovprfx = none := by rw [hcutEq]; exact hmov0
         have hrunCut : st_cut.status = .Running := by rw [hcutEq]; exact hrun0
         have hpcCut : st_cut.pc = 0x1004#64 := by simp [hcutEq, CpuState.advancePC, CpuState.writeReg64, hpc0]
         have hditCut : st_cut.dit = true := by rw [hcutEq]; exact hdit
@@ -1670,7 +1717,7 @@ theorem twoCut_computesCTDeclass :
           (fetchMem_of_codeBytesLoaded_word (prog := Program.noSyscalls) (off := 28)
             (w := 0xd65f03c0#32) hcode (by decide) (by decide) (by decide)).trans (by decide)
         have hbr : condBranchInfo? st_cut iCbz = some ((p ^^^ s.1) == 0#64, 20#64) := by
-          simp [condBranchInfo?, iCbz, hcutEq, CpuState.readReg, CpuState.advancePC,
+          simp [condBranchInfo?, hmov0, iCbz, hcutEq, CpuState.readReg, CpuState.advancePC,
             CpuState.writeReg64, CpuState.readReg64, RegFile.read, RegFile.write]
         have hchk : splice = false → ((p ^^^ s.1) == 0#64) = (true != false) := fun hsp => by
           have hl := hlk hsp
@@ -1747,7 +1794,7 @@ theorem twoCut_computesCTDeclass :
             CpuState.advancePC, CpuState.writeReg64, hcutEq]
         · simp only [t_tail, List.append_assoc]
           exact ctTrace?_append_some htr₁ rfl
-      exact ⟨t_tail, ⟨cenv.tpidrEl0, cenv.dit, cenv.exclFails⟩, .Running,
+      exact ⟨t_tail, ⟨cenv.tpidrEl0, cenv.dit, cenv.exclFails, cenv.fpcr, cenv.fpsr⟩, .Running,
         fun s R st st_cut tr_pre hlk hMid htr₁ =>
           (runMatch false s R st st_cut tr_pre (fun _ => hlk) hMid htr₁).mono
             fun _ _ hd => ⟨hd.1.2 rfl, hd.2.1, hd.2.2.1, hd.2.2.2⟩,
@@ -1778,11 +1825,12 @@ theorem twoCut_computesCTDeclass :
                 (fun sf => SubroutineStop st sf ∧
                   (splice = false →
                     SubroutineOutcomeWith .sysvPreserveTpidr (tagCheckEnc.toSpec twoCutFn) ((), ⟨p, s⟩) R st sf))
-                ⟨cenv.tpidrEl0, cenv.dit, cenv.exclFails⟩ .Running ([.pc 0x1000#64] ++ t_tail))
+                ⟨cenv.tpidrEl0, cenv.dit, cenv.exclFails, cenv.fpcr, cenv.fpsr⟩ .Running ([.pc 0x1000#64] ++ t_tail))
               [.bit false, .bytes (bvToLeBytes sWit.2 8)] st_cut tr_pre := by
         intro splice s R st st_cut tr_pre hlk ⟨hcutEq, hOk, hPre⟩ htr₁
-        rcases hOk with ⟨⟨hpc0, hrun0, _⟩, hcenv, hdit, _, hcode, hic0⟩
+        rcases hOk with ⟨⟨hpc0, hrun0, _, hmov0⟩, hcenv, ⟨hdit, _⟩, _, hcode, hic0⟩
         rcases sat_pure_sep_elim hPre (ψ := True) trivial with ⟨⟨hx0, _hx1, hx2⟩, _⟩
+        have hmovCut : st_cut.sve.pendingMovprfx = none := by rw [hcutEq]; exact hmov0
         have hrunCut : st_cut.status = .Running := by rw [hcutEq]; exact hrun0
         have hpcCut : st_cut.pc = 0x1004#64 := by simp [hcutEq, CpuState.advancePC, CpuState.writeReg64, hpc0]
         have hditCut : st_cut.dit = true := by rw [hcutEq]; exact hdit
@@ -1805,7 +1853,7 @@ theorem twoCut_computesCTDeclass :
           (fetchMem_of_codeBytesLoaded_word (prog := Program.noSyscalls) (off := 20)
             (w := 0xd65f03c0#32) hcode (by decide) (by decide) (by decide)).trans (by decide)
         have hbr : condBranchInfo? st_cut iCbz = some ((p ^^^ s.1) == 0#64, 20#64) := by
-          simp [condBranchInfo?, iCbz, hcutEq, CpuState.readReg, CpuState.advancePC,
+          simp [condBranchInfo?, hmov0, iCbz, hcutEq, CpuState.readReg, CpuState.advancePC,
             CpuState.writeReg64, CpuState.readReg64, RegFile.read, RegFile.write]
         have hrealInfo : splice = false → (s.1 == p) = false ∧ s.2 = sWit.2 := fun hsp => by
           have hl := hlk hsp
@@ -1881,6 +1929,7 @@ theorem twoCut_computesCTDeclass :
               rw [htake] at hsp0
               simpa [sCut, bs, bvWriteLeBytes_bvToLeBytes_64] using hsp0
           have hrunSCut : sCut.status = .Running := by cases splice <;> exact hrunMid
+          have hmovSCut : sCut.sve.pendingMovprfx = none := by cases splice <;> exact hmovCut
           have hpcSCut : sCut.pc = 0x100c#64 := by cases splice <;> exact hpcMid
           have hditSCut : sCut.dit = true := by cases splice <;> exact hditCut
           have hmemSCut : sCut.mem = st.mem := by cases splice <;> exact hmemCut
@@ -1901,9 +1950,12 @@ theorem twoCut_computesCTDeclass :
               simp [sCut, CpuState.writeReg64, CpuState.readReg64, RegFile.read, RegFile.write]
           have hfs3 : Program.noSyscalls.fetchState sCut = some iTbz :=
             fetchState_of_fetchMem_synced hicSCut hpcSCut (by rw [hmemSCut]; exact hf3)
+          have hrel3 : (execInst iTbz sCut).Rel (execInstPure iTbz sCut) := by
+            simp [execInst, hmovSCut, show execInstCore iTbz sCut = .det (execInstPure iTbz sCut) from rfl,
+              ExecResult.Rel]
           refine DeclassReaches.valueCut (sCut := sCut) hrunMid hpcMid
             (by simp [twoCutSites, CutMap.lookup]) hact
-            ⟨_, .exec hrunSCut hfs3 (by decide)⟩
+            ⟨_, .exec hrunSCut hfs3 (by decide) hrel3⟩
             fun sAfter hsAfter => ?_
           have hsAfter_eq := step_det_of_fetch hfs3 (by decide) hsAfter
           subst hsAfter_eq
@@ -2041,7 +2093,7 @@ theorem twoCut_computesCTDeclass :
             · simp only [t_tail, t_after2, hb0, Bool.false_eq_true, ↓reduceIte, List.append_assoc]
               simpa [hb0, List.append_assoc] using ctTrace?_append_some htrCut2
                 (show ctTrace? [.pc 0x1014#64] = some [.pc 0x1014#64] from rfl)
-      exact ⟨t_tail, ⟨cenv.tpidrEl0, cenv.dit, cenv.exclFails⟩, .Running,
+      exact ⟨t_tail, ⟨cenv.tpidrEl0, cenv.dit, cenv.exclFails, cenv.fpcr, cenv.fpsr⟩, .Running,
         fun s R st st_cut tr_pre hlk hMid htr₁ =>
           (runMismatch false s R st st_cut tr_pre (fun _ => hlk) hMid htr₁).mono
             fun _ _ hd => ⟨hd.1.2 rfl, hd.2.1, hd.2.2.1, hd.2.2.2⟩,
@@ -2058,7 +2110,9 @@ private theorem modelStep_linuxAlloc_exec {model : LeakageModel} {oracle : Alloc
     (hfetch : Program.pureMem.fetchState s = some inst)
     (hnsvc : inst ≠ .system false 0#16)
     (hnext : ModelStepReaches model .linuxAlloc oracle done (execInstPure inst s)
-      (tr ++ model.stepEffects Program.pureMem s (execInstPure inst s))) :
+      (tr ++ model.stepEffects Program.pureMem s (execInstPure inst s)))
+    (hmov : s.sve.pendingMovprfx = none := by first | rfl | assumption)
+    (hdet : execInstCore inst s = .det (execInstPure inst s) := by rfl) :
     ModelStepReaches model .linuxAlloc oracle done s tr := by
   have hfetch_a : Program.alloc.fetchState s = some inst := hfetch
   have hnotAlloc : isAllocSvc Program.alloc s = false := by
@@ -2072,11 +2126,13 @@ private theorem modelStep_linuxAlloc_exec {model : LeakageModel} {oracle : Alloc
         · subst himm; exact absurd rfl hnsvc
         · simp [himm]
     | _ => rfl
+  have hrel : (execInst inst s).Rel (execInstPure inst s) := by
+    simp [execInst, hmov, hdet, ExecResult.Rel]
   have hstep0 : EnvModel.linuxAlloc.step oracle tr s (execInstPure inst s) := by
     simp only [EnvModel.linuxAlloc, hnotAlloc, Bool.false_eq_true]
-    exact ⟨.exec hrun hfetch_a hnsvc, False.elim⟩
+    exact ⟨.exec hrun hfetch_a hnsvc hrel, False.elim⟩
   refine .step hrun ⟨_, hstep0⟩ fun s' hs' => ?_
-  have hs'_eq := step_det_of_fetch hfetch_a hnsvc hs'.1
+  have hs'_eq := step_det_of_fetch hfetch_a hnsvc hs'.1 hmov hdet
   subst hs'_eq
   exact hnext
 
@@ -2088,9 +2144,11 @@ private theorem tagCheckEnc_totalOnSecrets_linuxAlloc :
   refine ⟨⟨0#64⟩, fun _ => ⟨(0#64, 0#64)⟩, ProofLib.Testing.Effects.SubroutineCt.linuxAlloc_valid_nonempty,
     fun _ => ⟨0x2000#64, (), by decide, trivial⟩, ?_, ?_⟩
   · intro sp () p hsp _
-    refine ⟨0#64, LinuxVmPub.ofState sBase, fun lr dit exclFails hdit s =>
-      ⟨mkTripleRegState m ⟨sp, lr, 0#64, dit, exclFails⟩ p s.1 s.2, emp, ?_, rfl, ?_⟩⟩
-    · refine ⟨⟨rfl, rfl, ?_⟩, mkTripleRegState_cenv m _ p s.1 s.2, hdit,
+    let cpu0 : CpuProfile := { CpuProfile.baseline with dit := true }
+    have hcpu0 : (LeakageModel.armFeatDit .callerEnabled).entryCpu cpu0 := ⟨by decide, rfl⟩
+    refine ⟨0#64, 0#32, cpu0, LinuxVmPub.ofState sBase, fun lr dit exclFails fpsr hdit s =>
+      ⟨mkTripleRegState m { sp, lr, tpidrEl0 := 0#64, dit, exclFails, fpcr := 0#32, fpsr, cpu := cpu0 } p s.1 s.2, emp, ?_, rfl, ?_⟩⟩
+    · refine ⟨⟨rfl, rfl, ?_, rfl⟩, mkTripleRegState_cenv m _ p s.1 s.2, ⟨hdit, hcpu0⟩,
         ⟨mkRxMem_userVa _ _ (by decide), ⟨BitVec.zero_and, BitVec.zero_and⟩, ⟨rfl, rfl, rfl⟩, rfl⟩,
         mkRxMem_loaded _ _ (by decide), fun _ _ => rfl⟩
       simp [CpuState.spAligned, mkTripleRegState, CpuState.writeReg64, hsp]
@@ -2100,8 +2158,8 @@ private theorem tagCheckEnc_totalOnSecrets_linuxAlloc :
     rcases sat_pure_sep_elim hPre (ψ := True) trivial with ⟨⟨hx0, _, _⟩, _⟩
     let s0₂ := (s0₁.writeReg64 .x1 s₂.1).writeReg64 .x2 s₂.2
     refine ⟨s0₂, R₁, ?_, hpub, ?_⟩
-    · rcases hOk with ⟨⟨hpc, hrun, hsp⟩, hcenv, hdit, hwf, hcode, hic⟩
-      refine ⟨⟨hpc, hrun, hsp⟩, ?_, hdit, hwf, hcode, hic⟩
+    · rcases hOk with ⟨⟨hpc, hrun, hsp, hmov⟩, hcenv, hdit, hwf, hcode, hic⟩
+      refine ⟨⟨hpc, hrun, hsp, hmov⟩, ?_, hdit, hwf, hcode, hic⟩
       simpa [s0₂, CallEnv.ofState, CpuState.writeReg64, CpuState.readReg64, RegFile.read,
         RegFile.write] using hcenv
     · have hregs : s0₂.readReg64 .x0 = p ∧ s0₂.readReg64 .x1 = s₂.1 ∧ s0₂.readReg64 .x2 = s₂.2 := by
@@ -2132,13 +2190,14 @@ private theorem tagCheck_phase2_linuxAlloc
          sf.status = .Running ∧
          (Returned st sf →
            (LeakageModel.armFeatDit .callerEnabled).Exit st sf ∧
-           ExitEnv.ofState sf = ⟨cenv.tpidrEl0, cenv.dit, cenv.exclFails⟩)) ∧
+           ExitEnv.ofState sf = ⟨cenv.tpidrEl0, cenv.dit, cenv.exclFails, cenv.fpcr, cenv.fpsr⟩)) ∧
         ctTrace? tr₂ = some t₂)
       st_after [] := by
   let iMov0 := Instr.moveWide .W64 .MOVZ (.gpr 0#5) 0#16 0
   let iMov2 := Instr.logicalShift .W64 .ORR (.gpr 0#5) .xzr (.gpr 2#5) .LSL 0
   let iRet := Instr.ret (.gpr 30#5)
-  rcases hOk with ⟨⟨hpc0, hrun0, _⟩, hcenv, hdit, _, hcode, hic0⟩
+  rcases hOk with ⟨⟨hpc0, hrun0, _, hmov0⟩, hcenv, ⟨hdit, _⟩, _, hcode, hic0⟩
+  have hmovCut : st_cut.sve.pendingMovprfx = none := by rw [hcutEq]; exact hmov0
   have hditCut : st_cut.dit = true := by rw [hcutEq]; exact hdit
   have hmemCut : st_cut.mem = st.mem := by rw [hcutEq]; rfl
   have hicCut : CodeIcacheSynced (CodeBytesLoaded 0x1000#64 tagCheckBytes) st_cut.icache := by
@@ -2308,7 +2367,7 @@ theorem tagCheck_computesCTDeclass_linuxAlloc :
   refine ⟨[.pc 0x1000#64], traceAvoidsSites_of_bool (by decide), ?_, ?_⟩
   · intro s R st hOk _ hPre
     have hOkCopy := hOk
-    rcases hOk with ⟨⟨hpc, hrun, _⟩, hcenv, hdit, _, hcode, hic⟩
+    rcases hOk with ⟨⟨hpc, hrun, _, hmov⟩, hcenv, ⟨hdit, _⟩, _, hcode, hic⟩
     rcases sat_pure_sep_elim hPre (ψ := True) trivial with ⟨⟨hx0, hx1, _⟩, _⟩
     have hf0 : Program.pureMem.fetchMem st.mem 0x1000#64 = some iEor :=
       (fetchMem_of_codeBytesLoaded_word (prog := Program.pureMem) (off := 0)
@@ -2331,7 +2390,7 @@ theorem tagCheck_computesCTDeclass_linuxAlloc :
     refine .here ⟨⟨rfl, hOkCopy, hPre⟩, hrun, ?_, ⟨iCbz, (p ^^^ s.1) == 0#64, 12#64, ?_, ?_, ?_⟩, rfl⟩
     · simp [CpuState.advancePC, CpuState.writeReg64, hpc]
     · exact fetchState_of_fetchMem_synced hic (by simp [CpuState.advancePC, CpuState.writeReg64, hpc]) hf1
-    · simp [condBranchInfo?, iCbz, CpuState.readReg, CpuState.advancePC, CpuState.writeReg64,
+    · simp [condBranchInfo?, hmov, iCbz, CpuState.readReg, CpuState.advancePC, CpuState.writeReg64,
         CpuState.readReg64, RegFile.read, RegFile.write]
     · simp [xor_eq_zero_iff_eq]
   · intro b _
@@ -2339,9 +2398,10 @@ theorem tagCheck_computesCTDeclass_linuxAlloc :
     let t₂ : List Effect := if b then [.pc 0x1010#64, .pc 0x1014#64] else [.pc 0x1008#64, .pc 0x100c#64]
     have ht₂_av : traceAvoidsSites [(0x1004#64, .branch false)] t₂ := by
       cases b <;> exact traceAvoidsSites_of_bool (by decide)
-    refine ⟨t_cut, t₂, ⟨cenv.tpidrEl0, cenv.dit, cenv.exclFails⟩, .Running, ht₂_av, ?_⟩
+    refine ⟨t_cut, t₂, ⟨cenv.tpidrEl0, cenv.dit, cenv.exclFails, cenv.fpcr, cenv.fpsr⟩, .Running, ht₂_av, ?_⟩
     intro s R st st_cut tr₁ inst actual offset ⟨hcutEq, hOk, hPre⟩ hrun hpc hfetch hbr _hact htr₁
-    have hditCut : st_cut.dit = true := by rw [hcutEq]; exact hOk.2.2.1
+    have hmovCut : st_cut.sve.pendingMovprfx = none := by rw [hcutEq]; exact hOk.1.2.2.2
+    have hditCut : st_cut.dit = true := by rw [hcutEq]; exact hOk.2.2.1.1
     have hmemCut : st_cut.mem = st.mem := by rw [hcutEq]; rfl
     have hicCut : CodeIcacheSynced (CodeBytesLoaded 0x1000#64 tagCheckBytes) st_cut.icache := by
       rw [hcutEq]; exact hOk.2.2.2.2.2
@@ -2355,7 +2415,7 @@ theorem tagCheck_computesCTDeclass_linuxAlloc :
       rw [hfs1] at hfetch; exact (Option.some.inj hfetch).symm
     subst hinst
     have hoff : offset = 12#64 := by
-      simp [condBranchInfo?, iCbz] at hbr; exact hbr.2.symm
+      simp [condBranchInfo?, hmovCut, iCbz] at hbr; exact hbr.2.symm
     subst hoff
     have hfe := ctTrace?_forcedBranchEffects_of_dit (.armFeatDit .callerEnabled) st_cut
       (if (b != false) then st_cut.setPC (0x1004#64 + 12#64) else st_cut.advancePC)

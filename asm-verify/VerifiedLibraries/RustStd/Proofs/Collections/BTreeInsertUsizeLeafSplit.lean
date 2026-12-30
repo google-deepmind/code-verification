@@ -17,8 +17,6 @@ public import ProofLib.Arm64.V5
 public import VerifiedLibraries.RustStd.Generated.Collections.BTreeInsertUsizeDecomp
 public import VerifiedLibraries.RustStd.Proofs.Collections.BTreeInsertUsizeBase
 
-import ProofLib.Arm64.IPM
-
 /-!
 # Full Leaf Split Parameters & Core (`BTreeInsertUsize`)
 -/

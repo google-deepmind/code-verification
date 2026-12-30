@@ -5037,6 +5037,12 @@ private theorem liftSimdSatResult?_ok (rb : AtomSep.MachineRegs) (rd : VReg)
   | none => exact ⟨rb.writeVReg128 rd v, fun _ => rfl⟩
   | some f => exact ⟨(rb.writeVReg128 rd v).orFpsr f, fun _ => rfl⟩
 
+local macro "prove_raw_rel_const" : tactic =>
+  `(tactic| (
+    apply arm64RawSimdRel_of_toRawId (by intro h; cases h)
+    try simp only [List.map, List.nil_append, List.cons_append, readLoc_ofVReg, readLoc_gpr]
+    rfl))
+
 local macro "prove_raw_rel" : tactic =>
   `(tactic| (
     apply arm64RawSimdRel_of_toRawId (by intro h; cases h)
@@ -5234,6 +5240,151 @@ private theorem execInstPure_simdThreeDiff_fpsr (q u : Bool) (size : BitVec 2) (
     (execInstPure (.simdThreeDiff q u size rm opcode rn rd) st).fpsr = st.fpsr := by
   change (if _ then (_ : State) else (_ : State)).fpsr = st.fpsr
   exact fpsr_ite_aux rfl rfl
+
+private theorem execInstPure_cryptoSha2Reg_dit (opcode : BitVec 5) (rn rd : VReg) (st : State) :
+    (execInstPure (.cryptoSha2Reg opcode rn rd) st).dit = st.dit := by
+  change (if _ then (_ : State) else (_ : State)).dit = st.dit
+  exact dit_ite_aux rfl (dit_ite_aux rfl (applySimdResult_dit st rd _))
+
+private theorem execInstPure_cryptoSha3Reg_dit (opcode : BitVec 3) (rm rn rd : VReg) (st : State) :
+    (execInstPure (.cryptoSha3Reg opcode rm rn rd) st).dit = st.dit := by
+  change (if _ then (_ : State) else (_ : State)).dit = st.dit
+  exact dit_ite_aux rfl (dit_ite_aux rfl (applySimdResult_dit st rd _))
+
+private theorem execInstPure_cryptoSha512Reg2_dit (rn rd : VReg) (st : State) :
+    (execInstPure (.cryptoSha512Reg2 rn rd) st).dit = st.dit := by
+  change (if _ then (_ : State) else (_ : State)).dit = st.dit
+  exact dit_ite_aux rfl rfl
+
+private theorem execInstPure_cryptoSha512Reg3_dit (opcode : BitVec 2) (rm rn rd : VReg) (st : State) :
+    (execInstPure (.cryptoSha512Reg3 opcode rm rn rd) st).dit = st.dit := by
+  change (if _ then (_ : State) else (_ : State)).dit = st.dit
+  exact dit_ite_aux rfl (dit_ite_aux rfl rfl)
+
+private theorem execInstPure_cryptoSha2Reg_fpsr (opcode : BitVec 5) (rn rd : VReg) (st : State) :
+    (execInstPure (.cryptoSha2Reg opcode rn rd) st).fpsr = st.fpsr := by
+  change (if _ then (_ : State) else (_ : State)).fpsr = st.fpsr
+  exact fpsr_ite_aux rfl (fpsr_ite_aux rfl (applySimdResult_fpsr st rd _))
+
+private theorem execInstPure_cryptoSha3Reg_fpsr (opcode : BitVec 3) (rm rn rd : VReg) (st : State) :
+    (execInstPure (.cryptoSha3Reg opcode rm rn rd) st).fpsr = st.fpsr := by
+  change (if _ then (_ : State) else (_ : State)).fpsr = st.fpsr
+  exact fpsr_ite_aux rfl (fpsr_ite_aux rfl (applySimdResult_fpsr st rd _))
+
+private theorem execInstPure_cryptoSha512Reg2_fpsr (rn rd : VReg) (st : State) :
+    (execInstPure (.cryptoSha512Reg2 rn rd) st).fpsr = st.fpsr := by
+  change (if _ then (_ : State) else (_ : State)).fpsr = st.fpsr
+  exact fpsr_ite_aux rfl rfl
+
+private theorem execInstPure_cryptoSha512Reg3_fpsr (opcode : BitVec 2) (rm rn rd : VReg) (st : State) :
+    (execInstPure (.cryptoSha512Reg3 opcode rm rn rd) st).fpsr = st.fpsr := by
+  change (if _ then (_ : State) else (_ : State)).fpsr = st.fpsr
+  exact fpsr_ite_aux rfl (fpsr_ite_aux rfl rfl)
+
+private theorem cryptoSha2Reg_guards_false {opcode : BitVec 5} {rn rd : VReg} {cpu : CpuProfile}
+    (hcpu : AtomSep.instrSupportedBy cpu (.cryptoSha2Reg opcode rn rd) = true) :
+    ((opcode == 0#5 || opcode == 1#5) && !cpu.sha1) = false ∧
+    ((opcode == 2#5) && !cpu.sha256) = false := by
+  change (if (opcode == 0#5 || opcode == 1#5) = true then cpu.sha1
+    else if (opcode == 2#5) = true then cpu.sha256 else true) = true at hcpu
+  cases h01 : (opcode == 0#5 || opcode == 1#5)
+  · simp only [h01, Bool.false_eq_true, ↓reduceIte] at hcpu
+    cases h2 : (opcode == 2#5)
+    · simp
+    · simp only [h2, ↓reduceIte] at hcpu
+      simp [hcpu]
+  · simp only [h01, ↓reduceIte] at hcpu
+    have h2 : (opcode == 2#5) = false := by revert h01; revert opcode; decide
+    simp [hcpu, h2]
+
+private theorem cryptoSha3Reg_guards_false {opcode : BitVec 3} {rm rn rd : VReg} {cpu : CpuProfile}
+    (hcpu : AtomSep.instrSupportedBy cpu (.cryptoSha3Reg opcode rm rn rd) = true) :
+    ((opcode == 0#3 || opcode == 1#3 || opcode == 2#3 || opcode == 3#3) && !cpu.sha1) = false ∧
+    ((opcode == 4#3 || opcode == 5#3 || opcode == 6#3) && !cpu.sha256) = false := by
+  change (if (opcode == 0#3 || opcode == 1#3 || opcode == 2#3 || opcode == 3#3) = true then cpu.sha1
+    else if (opcode == 4#3 || opcode == 5#3 || opcode == 6#3) = true then cpu.sha256 else true) = true at hcpu
+  cases h03 : (opcode == 0#3 || opcode == 1#3 || opcode == 2#3 || opcode == 3#3)
+  · simp only [h03, Bool.false_eq_true, ↓reduceIte] at hcpu
+    cases h46 : (opcode == 4#3 || opcode == 5#3 || opcode == 6#3)
+    · simp
+    · simp only [h46, ↓reduceIte] at hcpu
+      simp [hcpu]
+  · simp only [h03, ↓reduceIte] at hcpu
+    have h46 : (opcode == 4#3 || opcode == 5#3 || opcode == 6#3) = false := by
+      revert h03; revert opcode; decide
+    simp [hcpu, h46]
+
+private theorem execInstPure_cryptoSha2Reg (opcode : BitVec 5) (rn rd : VReg) (s : State)
+    (hcpu : AtomSep.instrSupportedBy s.cpu (.cryptoSha2Reg opcode rn rd) = true) :
+    execInstPure (.cryptoSha2Reg opcode rn rd) s =
+      applySimdResult s rd (evalCryptoSha2Reg opcode (s.readVReg128 rd) (s.readVReg128 rn)) := by
+  have ⟨h1, h2⟩ := cryptoSha2Reg_guards_false hcpu
+  change (if _ = true then _ else if _ = true then _ else _) = _
+  rw [ite_false_bool h1, ite_false_bool h2]
+
+private theorem execInstPure_cryptoSha3Reg (opcode : BitVec 3) (rm rn rd : VReg) (s : State)
+    (hcpu : AtomSep.instrSupportedBy s.cpu (.cryptoSha3Reg opcode rm rn rd) = true) :
+    execInstPure (.cryptoSha3Reg opcode rm rn rd) s =
+      applySimdResult s rd
+        (evalCryptoSha3Reg opcode (s.readVReg128 rd) (s.readVReg128 rn) (s.readVReg128 rm)) := by
+  have ⟨h1, h2⟩ := cryptoSha3Reg_guards_false hcpu
+  change (if _ = true then _ else if _ = true then _ else _) = _
+  rw [ite_false_bool h1, ite_false_bool h2]
+
+private theorem execInstPure_cryptoSha512Reg2 (rn rd : VReg) (s : State)
+    (hcpu : AtomSep.instrSupportedBy s.cpu (.cryptoSha512Reg2 rn rd) = true) :
+    execInstPure (.cryptoSha512Reg2 rn rd) s =
+      (s.writeVReg128 rd (evalCryptoSha512Reg2 (s.readVReg128 rd) (s.readVReg128 rn))).advancePC := by
+  change s.cpu.sha512Enabled = true at hcpu
+  change (if !s.cpu.sha512Enabled = true then _ else _) = _
+  rw [hcpu]; rfl
+
+private theorem execInstPure_cryptoSha512Reg3 (opcode : BitVec 2) (rm rn rd : VReg) (s : State)
+    (hcpu : AtomSep.instrSupportedBy s.cpu (.cryptoSha512Reg3 opcode rm rn rd) = true) :
+    execInstPure (.cryptoSha512Reg3 opcode rm rn rd) s =
+      (s.writeVReg128 rd
+        (evalCryptoSha512Reg3 opcode (s.readVReg128 rd) (s.readVReg128 rn) (s.readVReg128 rm))).advancePC := by
+  change (if (opcode == 3#2) = true then s.cpu.sha3 else s.cpu.sha512Enabled) = true at hcpu
+  change (if (opcode == 3#2 && !s.cpu.sha3) = true then _
+    else if (opcode != 3#2 && !s.cpu.sha512Enabled) = true then _ else _) = _
+  cases h3 : (opcode == 3#2)
+  · simp only [h3, Bool.false_eq_true, ↓reduceIte] at hcpu
+    simp [hcpu]
+  · simp only [h3, ↓reduceIte] at hcpu
+    simp [h3, hcpu, bne]
+
+private theorem instEffectsBase_cryptoSha2Reg (opcode : BitVec 5) (rn rd : VReg) (s s' : State)
+    (hcpu : AtomSep.instrSupportedBy s.cpu (.cryptoSha2Reg opcode rn rd) = true) :
+    instEffectsBase s s' (.cryptoSha2Reg opcode rn rd) = [] := by
+  have ⟨h1, h2⟩ := cryptoSha2Reg_guards_false hcpu
+  change (if _ = true then _ else if _ = true then _ else []) = []
+  rw [ite_false_bool h1, ite_false_bool h2]
+
+private theorem instEffectsBase_cryptoSha3Reg (opcode : BitVec 3) (rm rn rd : VReg) (s s' : State)
+    (hcpu : AtomSep.instrSupportedBy s.cpu (.cryptoSha3Reg opcode rm rn rd) = true) :
+    instEffectsBase s s' (.cryptoSha3Reg opcode rm rn rd) = [] := by
+  have ⟨h1, h2⟩ := cryptoSha3Reg_guards_false hcpu
+  change (if _ = true then _ else if _ = true then _ else []) = []
+  rw [ite_false_bool h1, ite_false_bool h2]
+
+private theorem instEffectsBase_cryptoSha512Reg2 (rn rd : VReg) (s s' : State)
+    (hcpu : AtomSep.instrSupportedBy s.cpu (.cryptoSha512Reg2 rn rd) = true) :
+    instEffectsBase s s' (.cryptoSha512Reg2 rn rd) = [] := by
+  change s.cpu.sha512Enabled = true at hcpu
+  change (if s.cpu.sha512Enabled = true then [] else _) = []
+  rw [hcpu]; rfl
+
+private theorem instEffectsBase_cryptoSha512Reg3 (opcode : BitVec 2) (rm rn rd : VReg) (s s' : State)
+    (hcpu : AtomSep.instrSupportedBy s.cpu (.cryptoSha512Reg3 opcode rm rn rd) = true) :
+    instEffectsBase s s' (.cryptoSha512Reg3 opcode rm rn rd) = [] := by
+  change (if (opcode == 3#2) = true then s.cpu.sha3 else s.cpu.sha512Enabled) = true at hcpu
+  change (if (opcode == 3#2) = true then (if s.cpu.sha3 = true then [] else _)
+    else (if s.cpu.sha512Enabled = true then [] else _)) = []
+  cases h3 : (opcode == 3#2)
+  · simp only [h3, Bool.false_eq_true, ↓reduceIte] at hcpu ⊢
+    rw [hcpu]; rfl
+  · simp only [h3, ↓reduceIte] at hcpu ⊢
+    rw [hcpu]; rfl
 
 private inductive FmovGprVecCase (sf : Bool) (ftype rmode : BitVec 2) (opcode : BitVec 3)
     (rn rd : VReg) (r : RawId) (inLocs outLocs : List Arm64Loc) : Prop
@@ -5908,21 +6059,21 @@ private theorem arm64RawSimdClassify_meta {insn : Instr} {r : RawId}
       rcases Prod.mk.inj hEq with ⟨rfl, hio⟩; rcases Prod.mk.inj hio with ⟨rfl, rfl⟩
       refine meta_ditSafe ⟨by cases cryptoSha2RegReadsRd opcode <;> rfl, rfl⟩
         (by rw_opt_key (SimdRawKey.ofRawId?_toRawId _); exact ite_true_of hv) rfl (by intro h; cases h)
-        (fun s => applySimdResult_fpsr s rd _)
+        (execInstPure_cryptoSha2Reg_fpsr opcode rn rd)
   case cryptoSha3Reg opcode rm rn rd =>
       rcases ite_some_none_eq_some h with ⟨hv, hEq⟩
       rcases Prod.mk.inj hEq with ⟨rfl, hio⟩; rcases Prod.mk.inj hio with ⟨rfl, rfl⟩
       refine meta_ditSafe ⟨rfl, rfl⟩ (by rw_opt_key (SimdRawKey.ofRawId?_toRawId _); exact ite_true_of hv) rfl (by intro h; cases h)
-        (fun s => applySimdResult_fpsr s rd _)
+        (execInstPure_cryptoSha3Reg_fpsr opcode rm rn rd)
   case cryptoSha512Reg2 rn rd =>
       rcases Prod.mk.inj (Option.some.inj h) with ⟨rfl, hio⟩; rcases Prod.mk.inj hio with ⟨rfl, rfl⟩
       refine meta_ditSafe ⟨rfl, rfl⟩ (by rw_opt_key (SimdRawKey.ofRawId?_toRawId _); try rfl) rfl
-        (by intro h; cases h) (fun _ => rfl)
+        (by intro h; cases h) (execInstPure_cryptoSha512Reg2_fpsr rn rd)
   case cryptoSha512Reg3 opcode rm rn rd =>
       rcases Prod.mk.inj (Option.some.inj h) with ⟨rfl, hio⟩; rcases Prod.mk.inj hio with ⟨rfl, rfl⟩
       refine meta_ditSafe ⟨by cases cryptoSha512Reg3ReadsRd opcode <;> rfl, rfl⟩
         (by rw_opt_key (SimdRawKey.ofRawId?_toRawId _); try rfl) rfl
-        (by intro h; cases h) (fun _ => rfl)
+        (by intro h; cases h) (execInstPure_cryptoSha512Reg3_fpsr opcode rm rn rd)
   case simdThreeDiff q u size rm opcode rn rd =>
       rcases ite_some_none_eq_some h with ⟨hv, hEq⟩
       rcases Prod.mk.inj hEq with ⟨rfl, hio⟩; rcases Prod.mk.inj hio with ⟨rfl, rfl⟩
@@ -6425,24 +6576,24 @@ private theorem arm64RawSimd_step_sound_fmovGprVec {r : RawId}
   cases classify_fmovGprVec hCls with
   | wFromS hRd h1 h2 h3 h4 h5 h6 h7 | xFromD hRd h1 h2 h3 h4 h5 h6 h7 | xFromVD1 hRd h1 h2 h3 h4 h5 h6 h7 =>
       subst h1 h2 h3 h4 h5 h6 h7
-      exact step_sound_gpr hRun (by prove_raw_rel) rfl
+      exact step_sound_gpr hRun (by prove_raw_rel_const) rfl
   | sFromW hRn h1 h2 h3 h4 h5 h6 h7 | dFromX hRn h1 h2 h3 h4 h5 h6 h7 | vd1FromX hRn h1 h2 h3 h4 h5 h6 h7 =>
       subst h1 h2 h3 h4 h5 h6 h7
-      exact step_sound_vreg hRun (by prove_raw_rel) rfl
+      exact step_sound_vreg hRun (by prove_raw_rel_const) rfl
   | zero32 h0 h1 h2 h3 h4 h5 h6 h7 | zero64 h0 h1 h2 h3 h4 h5 h6 h7 | vd1Zero h0 h1 h2 h3 h4 h5 h6 h7 =>
       subst h0 h1 h2 h3 h4 h5 h6 h7
-      exact step_sound_vreg hRun (by prove_raw_rel) rfl
+      exact step_sound_vreg hRun (by prove_raw_rel_const) rfl
   | ucvtfF32U32 hRn h1 h2 h3 h4 h5 h6 h7 | ucvtfF32U64 hRn h1 h2 h3 h4 h5 h6 h7
   | ucvtfF64U32 hRn h1 h2 h3 h4 h5 h6 h7 | ucvtfF64U64 hRn h1 h2 h3 h4 h5 h6 h7
   | scvtfF32S32 hRn h1 h2 h3 h4 h5 h6 h7 | scvtfF32S64 hRn h1 h2 h3 h4 h5 h6 h7
   | scvtfF64S32 hRn h1 h2 h3 h4 h5 h6 h7 | scvtfF64S64 hRn h1 h2 h3 h4 h5 h6 h7 =>
       subst h1 h2 h3 h4 h5 h6 h7
       extract_tbl_timing hTbl; cases hTbl
-      exact step_sound_vreg_fpcr0 hRun hFpcr (by prove_raw_rel) (by close_fpcr0_exec)
+      exact step_sound_vreg_fpcr0 hRun hFpcr (by prove_raw_rel_const) (by close_fpcr0_exec)
   | fcvtIntF32 hRd hOp h2 h3 h4 h5 | fcvtIntF64 hRd hOp h2 h3 h4 h5 =>
       subst h2 h3 h4 h5
       extract_tbl_timing hTbl; cases hTbl
-      rcases hOp with rfl | rfl <;> cases sf <;> induction rmode using bv2_elim <;>
+      rcases hOp with rfl | rfl <;> cases sf <;>
         exact step_sound_gpr_fpcr0 hRun hFpcr (by prove_raw_rel) (by close_fpcr0_exec)
   | fcvta hRd h1 hOp hFt h4 h5 h6 =>
       subst h1 h4 h5 h6
@@ -6755,7 +6906,8 @@ public theorem arm64RawSimd_step_sound {insn : Instr} {r : RawId}
     {inLocs outLocs : List Arm64Loc} {eff : RawEffect} {timing : RawTiming}
     {retTys : List Ty} (s : State) (hRun : s.status = .Running) (hFpcr : s.fpcr = 0#32)
     (hCls : arm64RawSimdClassify insn = some (r, inLocs, outLocs))
-    (hTbl : arm64RawSimdTable r = some (eff, timing, retTys)) :
+    (hTbl : arm64RawSimdTable r = some (eff, timing, retTys))
+    (hcpu : AtomSep.instrSupportedBy s.cpu insn = true := by rfl) :
     ∃ outs,
       arm64RawSimdRel r (inLocs.map (Arm64Loc.readLoc s)) outs ∧
       { execInstPure insn s with pc := s.pc, fpsr := s.fpsr } =
@@ -6938,7 +7090,7 @@ public theorem arm64RawSimd_step_sound {insn : Instr} {r : RawId}
       rcases Prod.mk.inj hEq with ⟨rfl, hio⟩; rcases Prod.mk.inj hio with ⟨rfl, rfl⟩
       rcases cryptoSha2Reg_step_aux hv (s.readVReg128 rd) (s.readVReg128 rn) with ⟨res, heval, hexec⟩
       have hExec : execInstPure (.cryptoSha2Reg opcode rn rd) s = (s.writeVReg128 rd res).advancePC := by
-        change applySimdResult s rd _ = _; rw [hexec]; rfl
+        rw [execInstPure_cryptoSha2Reg opcode rn rd s hcpu, hexec]; rfl
       cases hr : cryptoSha2RegReadsRd opcode with
       | true =>
           simp only [hr, ↓reduceIte] at heval; simp only [↓reduceIte]
@@ -6957,24 +7109,24 @@ public theorem arm64RawSimd_step_sound {insn : Instr} {r : RawId}
       exact step_sound_vreg (res := res) hRun
         (by prove_raw_rel; rw [ite_true_of hv]
             change (evalCryptoSha3Reg _ _ _ _).toOption.map _ = _; rw [hexec]; rfl)
-        (by change applySimdResult s rd _ = _; rw [hexec]; rfl)
+        (by rw [execInstPure_cryptoSha3Reg opcode rm rn rd s hcpu, hexec]; rfl)
   case cryptoSha512Reg2 rn rd =>
       rcases Prod.mk.inj (Option.some.inj hCls) with ⟨rfl, hio⟩; rcases Prod.mk.inj hio with ⟨rfl, rfl⟩
-      exact step_sound_vreg hRun (by prove_raw_rel) rfl
+      exact step_sound_vreg hRun (by prove_raw_rel) (execInstPure_cryptoSha512Reg2 rn rd s hcpu)
   case cryptoSha512Reg3 opcode rm rn rd =>
       rcases Prod.mk.inj (Option.some.inj hCls) with ⟨rfl, hio⟩; rcases Prod.mk.inj hio with ⟨rfl, rfl⟩
       cases hr : cryptoSha512Reg3ReadsRd opcode with
       | true =>
           simp only [↓reduceIte]
-          exact step_sound_vreg hRun (by prove_raw_rel; exact ite_true_of hr) rfl
+          exact step_sound_vreg hRun (by prove_raw_rel; exact ite_true_of hr)
+            (execInstPure_cryptoSha512Reg3 opcode rm rn rd s hcpu)
       | false =>
           have h3 := cryptoSha512Reg3_eq3 hr
           subst h3
           simp only [Bool.false_eq_true, ↓reduceIte]
           exact step_sound_vreg (res := evalCryptoSha512Reg3 3#2 0#128 (s.readVReg128 rn) (s.readVReg128 rm)) hRun
             (by prove_raw_rel)
-            (by change (s.writeVReg128 rd (evalCryptoSha512Reg3 3#2 (s.readVReg128 rd) (s.readVReg128 rn) (s.readVReg128 rm))).advancePC = _
-                rw [evalCryptoSha512Reg3_3_vd])
+            (by rw [execInstPure_cryptoSha512Reg3 3#2 rm rn rd s hcpu, evalCryptoSha512Reg3_3_vd])
   case simdThreeDiff q u size rm opcode rn rd =>
       rcases ite_some_none_eq_some hCls with ⟨hv, hEq⟩
       rcases Prod.mk.inj hEq with ⟨rfl, hio⟩; rcases Prod.mk.inj hio with ⟨rfl, rfl⟩
@@ -7027,7 +7179,8 @@ private abbrev Arm64RawSimdEvalPurePost (insn : Instr)
   (∃ rb', ∀ pc : BitVec 64, AtomSep.evalPureInstr? pc insn rb = some (pc + 4#64, rb')) ∧
   (∀ st : _root_.Arm64.State, (execInstPure insn st).dit = st.dit) ∧
   AtomSep.Effects.isZeroMemNoSvc insn = true ∧
-  (timing = .ditSafe → AtomSep.Effects.isCtPureNoEff insn = true) ∧
+  (timing = .ditSafe → ∀ (s s' : _root_.Arm64.State),
+    AtomSep.instrSupportedBy s.cpu insn = true → instEffectsBase s s' insn = []) ∧
   isDitCovered insn = (timing == .ditSafe)
 
 private theorem arm64RawSimd_evalPure_props_fmovGprVec
@@ -7252,7 +7405,8 @@ private theorem arm64RawSimd_evalPure_props_pc_indep {insn : Instr}
           rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
           (cases q <;> cases u <;> induction size using bv2_elim <;> first | exact ⟨_, fun _ => rfl⟩ | cases hv)
       refine ⟨hEval, hDitPres, rfl,
-        fun hT => by rw [isCtPureNoEff_simdThreeSame, hDitEq, hT]; rfl, hDitEq⟩
+        fun hT _ _ _ => AtomSep.Effects.instEffectsBase_eq_nil_of_isCtPureNoEff
+          (by rw [isCtPureNoEff_simdThreeSame, hDitEq, hT]; rfl), hDitEq⟩
   case simdTwoRegMisc q u size opcode rn rd =>
       rcases ite_some_none_eq_some hCls with ⟨hv, hEq⟩
       rcases Prod.mk.inj hEq with ⟨rfl, _⟩
@@ -7266,7 +7420,8 @@ private theorem arm64RawSimd_evalPure_props_pc_indep {insn : Instr}
           rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
           (cases q <;> cases u <;> induction size using bv2_elim <;> first | exact ⟨_, fun _ => rfl⟩ | cases hv)
       refine ⟨hEval, fun st => ?_, rfl,
-        fun hT => by rw [isCtPureNoEff_simdTwoRegMisc, hDitEq, hT]; rfl, hDitEq⟩
+        fun hT _ _ _ => AtomSep.Effects.instEffectsBase_eq_nil_of_isCtPureNoEff
+          (by rw [isCtPureNoEff_simdTwoRegMisc, hDitEq, hT]; rfl), hDitEq⟩
       rcases simdTwoRegMisc_step_aux st hv with ⟨_, _, hexec⟩; rw [hexec]; rfl
   case simdAcrossLanes q u size opcode rn rd =>
       rcases ite_some_none_eq_some hCls with ⟨hv, hEq⟩
@@ -7279,9 +7434,9 @@ private theorem arm64RawSimd_evalPure_props_pc_indep {insn : Instr}
       have hDitCov : isDitCovered (.simdAcrossLanes q u size opcode rn rd) = true :=
         simdAcrossLanes_valid_dit q u size opcode hv
       refine ⟨hEval, fun st => ?_, rfl,
-        fun _ => by
+        fun _ _ _ _ => AtomSep.Effects.instEffectsBase_eq_nil_of_isCtPureNoEff (by
           show (isDitCovered (.simdAcrossLanes q u size opcode rn rd) && true) = true
-          rw [hDitCov]; rfl,
+          rw [hDitCov]; rfl),
         hDitCov⟩
       rcases simdAcrossLanes_step_aux st hv with ⟨_, _, hexec⟩; rw [hexec]; rfl
   case simdPermute q size rm opcode rn rd =>
@@ -7295,9 +7450,9 @@ private theorem arm64RawSimd_evalPure_props_pc_indep {insn : Instr}
           rw [evalPureInstr?_simdPermute]
           simp only [AtomSep.evalSimdPermutePure?, hbad, Bool.false_eq_true, ↓reduceIte]; rfl⟩,
         fun st => ?_, rfl,
-        fun _ => by
+        fun _ _ _ _ => AtomSep.Effects.instEffectsBase_eq_nil_of_isCtPureNoEff (by
           show (isDitCovered (.simdPermute q size rm opcode rn rd) && true) = true
-          rw [hDitCov]; rfl,
+          rw [hDitCov]; rfl),
         hDitCov⟩
       have hEvalP : AtomSep.evalSimdPermutePure? st.pc q size rm opcode rn rd
           (AtomSep.MachineRegs.ofState st) =
@@ -7312,7 +7467,8 @@ private theorem arm64RawSimd_evalPure_props_pc_indep {insn : Instr}
       have hbad := simdExt_not_bad hv
       have hDitCov : isDitCovered (.simdExt q rm imm4 rn rd) = true := simdExt_valid_dit q imm4 hv
       refine ⟨?_, execInstPure_simdExt_dit q rm imm4 rn rd, rfl,
-        fun _ => by show (isDitCovered (.simdExt q rm imm4 rn rd) && true) = true; rw [hDitCov]; rfl,
+        fun _ _ _ _ => AtomSep.Effects.instEffectsBase_eq_nil_of_isCtPureNoEff
+          (by show (isDitCovered (.simdExt q rm imm4 rn rd) && true) = true; rw [hDitCov]; rfl),
         hDitCov⟩
       cases q
       · exact ⟨_, fun pc => by rw [evalPureInstr?_simdExt]; simp only [AtomSep.evalSimdExtPure?, hbad]; simp; rfl⟩
@@ -7320,11 +7476,11 @@ private theorem arm64RawSimd_evalPure_props_pc_indep {insn : Instr}
   case simdAddpScalar rn rd =>
       rcases Prod.mk.inj (Option.some.inj hCls) with ⟨rfl, _⟩
       extract_tbl_timing hTbl; cases hTbl
-      exact ⟨⟨_, fun _ => rfl⟩, fun _ => rfl, rfl, fun _ => rfl, rfl⟩
+      exact ⟨⟨_, fun _ => rfl⟩, fun _ => rfl, rfl, fun _ _ _ _ => rfl, rfl⟩
   case simdTbl q rm len isTbx rn rd =>
       rcases Prod.mk.inj (Option.some.inj hCls) with ⟨rfl, _⟩
       extract_tbl_timing hTbl; cases hTbl
-      exact ⟨⟨_, fun _ => rfl⟩, fun _ => rfl, rfl, fun _ => rfl, rfl⟩
+      exact ⟨⟨_, fun _ => rfl⟩, fun _ => rfl, rfl, fun _ _ _ _ => rfl, rfl⟩
   case simdInsDup q op imm5 imm4 rn rd =>
       rw [classify_simdInsDup_eq] at hCls
       cases hkd : simdInsDupKind? q op imm5 imm4 with
@@ -7340,7 +7496,8 @@ private theorem arm64RawSimd_evalPure_props_pc_indep {insn : Instr}
             rintro rfl
             rw [arm64RawSimdTable_insDup hkd] at hTbl
             cases kd <;> (cases hTbl; exact ⟨hEval, hDit, rfl,
-              fun _ => by show (isDitCovered (.simdInsDup q op imm5 imm4 rn rd) && true) = true; rw [hDitCov]; rfl,
+              fun _ _ _ _ => AtomSep.Effects.instEffectsBase_eq_nil_of_isCtPureNoEff
+                (by show (isDitCovered (.simdInsDup q op imm5 imm4 rn rd) && true) = true; rw [hDitCov]; rfl),
               hDitCov⟩)
           cases kd with
           | dupGpr | insGpr | umov | smov =>
@@ -7393,7 +7550,8 @@ private theorem arm64RawSimd_evalPure_props_pc_indep {insn : Instr}
                       exact ⟨_, fun pc => by rw [evalPureInstr?_simdImmShift]; simp only [AtomSep.evalSimdImmShiftPure?, h0f, hb3]; simp; rfl⟩
                   · cases hv
         refine ⟨hEval, fun st => ?_, rfl,
-          fun _ => by rw [isCtPureNoEff_simdImmShift, hDitCov], hDitCov⟩
+          fun _ _ _ _ => AtomSep.Effects.instEffectsBase_eq_nil_of_isCtPureNoEff
+            (by rw [isCtPureNoEff_simdImmShift, hDitCov]), hDitCov⟩
         rcases simdImmShift_step_aux st hv with ⟨_, _, hexec⟩; rw [hexec]; rfl
       · rcases ite_some_none_eq_some hCls with ⟨hrmw, hEq⟩
         rcases (by simpa [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] using hrmw :
@@ -7408,7 +7566,8 @@ private theorem arm64RawSimd_evalPure_props_pc_indep {insn : Instr}
         refine ⟨⟨_, fun pc => by rw [evalPureInstr?_simdImmShift]; exact simdModImmRmw_evalPure rb ho2 hv⟩,
           fun st => by rw [simdModImmRmw_step_aux st ho2 hv]; rfl,
           rfl,
-          fun _ => by rw [isCtPureNoEff_simdImmShift, hDitCov],
+          fun _ _ _ _ => AtomSep.Effects.instEffectsBase_eq_nil_of_isCtPureNoEff
+            (by rw [isCtPureNoEff_simdImmShift, hDitCov]),
           hDitCov⟩
   case simdDupScalar imm5 rn rd =>
       rcases ite_some_none_eq_some hCls with ⟨hv, hEq⟩
@@ -7416,7 +7575,7 @@ private theorem arm64RawSimd_evalPure_props_pc_indep {insn : Instr}
       extract_tbl_ite hTbl hv
       have h0f := simdDupScalar_ne0 hv
       exact ⟨⟨_, fun pc => by rw [evalPureInstr?_simdDupScalar]; change (if _ then none else _) = _; rw [ite_false_bool h0f]⟩,
-        execInstPure_simdDupScalar_dit imm5 rn rd, rfl, fun _ => rfl, rfl⟩
+        execInstPure_simdDupScalar_dit imm5 rn rd, rfl, fun _ _ _ _ => rfl, rfl⟩
   case cryptoSha2Reg opcode rn rd =>
       rcases ite_some_none_eq_some hCls with ⟨hv, hEq⟩
       rcases Prod.mk.inj hEq with ⟨rfl, _⟩
@@ -7424,7 +7583,8 @@ private theorem arm64RawSimd_evalPure_props_pc_indep {insn : Instr}
       have hEv : ∃ rb', ∀ pc : BitVec 64, AtomSep.evalPureInstr? pc (.cryptoSha2Reg opcode rn rd) rb =
           some (pc + 4#64, rb') := by
         rcases cryptoSha2RegValid_cases hv with rfl | rfl | rfl <;> exact ⟨_, fun _ => rfl⟩
-      exact ⟨hEv, fun st => applySimdResult_dit st rd _, rfl, fun _ => rfl, rfl⟩
+      exact ⟨hEv, execInstPure_cryptoSha2Reg_dit opcode rn rd, rfl,
+        fun _ s s' hcpu => instEffectsBase_cryptoSha2Reg opcode rn rd s s' hcpu, rfl⟩
   case cryptoSha3Reg opcode rm rn rd =>
       rcases ite_some_none_eq_some hCls with ⟨hv, hEq⟩
       rcases Prod.mk.inj hEq with ⟨rfl, _⟩
@@ -7433,18 +7593,21 @@ private theorem arm64RawSimd_evalPure_props_pc_indep {insn : Instr}
           some (pc + 4#64, rb') := by
         rcases cryptoSha3RegValid_cases hv with rfl | rfl | rfl | rfl | rfl | rfl <;>
           exact ⟨_, fun _ => rfl⟩
-      exact ⟨hEv, fun st => applySimdResult_dit st rd _, rfl, fun _ => rfl, rfl⟩
+      exact ⟨hEv, execInstPure_cryptoSha3Reg_dit opcode rm rn rd, rfl,
+        fun _ s s' hcpu => instEffectsBase_cryptoSha3Reg opcode rm rn rd s s' hcpu, rfl⟩
   case cryptoSha512Reg2 rn rd =>
       rcases Prod.mk.inj (Option.some.inj hCls) with ⟨rfl, _⟩
       extract_tbl_timing hTbl; cases hTbl
-      exact ⟨⟨_, fun _ => rfl⟩, fun _ => rfl, rfl, fun _ => rfl, rfl⟩
+      exact ⟨⟨_, fun _ => rfl⟩, execInstPure_cryptoSha512Reg2_dit rn rd, rfl,
+        fun _ s s' hcpu => instEffectsBase_cryptoSha512Reg2 rn rd s s' hcpu, rfl⟩
   case cryptoSha512Reg3 opcode rm rn rd =>
       rcases Prod.mk.inj (Option.some.inj hCls) with ⟨rfl, _⟩
       extract_tbl_timing hTbl; cases hTbl
       have hEv : ∃ rb', ∀ pc : BitVec 64, AtomSep.evalPureInstr? pc (.cryptoSha512Reg3 opcode rm rn rd) rb =
           some (pc + 4#64, rb') := by
         rcases bv2_cases opcode with rfl | rfl | rfl | rfl <;> exact ⟨_, fun _ => rfl⟩
-      exact ⟨hEv, fun _ => rfl, rfl, fun _ => rfl, rfl⟩
+      exact ⟨hEv, execInstPure_cryptoSha512Reg3_dit opcode rm rn rd, rfl,
+        fun _ s s' hcpu => instEffectsBase_cryptoSha512Reg3 opcode rm rn rd s s' hcpu, rfl⟩
   case simdThreeDiff q u size rm opcode rn rd =>
       rcases ite_some_none_eq_some hCls with ⟨hv, hEq⟩
       rcases Prod.mk.inj hEq with ⟨rfl, _⟩
@@ -7458,11 +7621,12 @@ private theorem arm64RawSimd_evalPure_props_pc_indep {insn : Instr}
           change (if _ then none else _) = _
           rw [ite_false_bool hNotBad]⟩
       exact ⟨hEv, execInstPure_simdThreeDiff_dit q u size rm opcode rn rd, rfl,
-        fun _ => by rw [isCtPureNoEff_simdThreeDiff, hDitCov], hDitCov⟩
+        fun _ _ _ _ => AtomSep.Effects.instEffectsBase_eq_nil_of_isCtPureNoEff
+          (by rw [isCtPureNoEff_simdThreeDiff, hDitCov]), hDitCov⟩
 
 /-- Every classified `Arm64RawSimd` island succeeds under `AtomSep.evalPureInstr?`, preserves
-    `PSTATE.DIT`, has zero memory/syscall effects, satisfies `isCtPureNoEff` when `.ditSafe`,
-    and matches `Arm64.isDitCovered` with `timing == .ditSafe`. -/
+    `PSTATE.DIT`, has zero memory/syscall effects, emits empty `instEffectsBase` when `.ditSafe`
+    and supported by `s.cpu`, and matches `Arm64.isDitCovered` with `timing == .ditSafe`. -/
 public theorem arm64RawSimd_evalPure_props {pc : BitVec 64} {insn : Instr}
     {r : RawId} {inLocs outLocs : List Arm64Loc} {eff : RawEffect} {timing : RawTiming}
     {retTys : List Ty} (rb : AtomSep.MachineRegs)
@@ -7471,7 +7635,8 @@ public theorem arm64RawSimd_evalPure_props {pc : BitVec 64} {insn : Instr}
     (∃ rb', AtomSep.evalPureInstr? pc insn rb = some (pc + 4#64, rb')) ∧
     (∀ st : _root_.Arm64.State, (execInstPure insn st).dit = st.dit) ∧
     AtomSep.Effects.isZeroMemNoSvc insn = true ∧
-    (timing = .ditSafe → AtomSep.Effects.isCtPureNoEff insn = true) ∧
+    (timing = .ditSafe → ∀ (s s' : _root_.Arm64.State),
+      AtomSep.instrSupportedBy s.cpu insn = true → instEffectsBase s s' insn = []) ∧
     isDitCovered insn = (timing == .ditSafe) := by
   rcases arm64RawSimd_evalPure_props_pc_indep rb hCls hTbl with ⟨⟨rb', hEv⟩, hDit, hZM, hCt, hCov⟩
   exact ⟨⟨rb', hEv pc⟩, hDit, hZM, hCt, hCov⟩
@@ -7482,14 +7647,18 @@ public theorem arm64RawSimd_ditSafe_ctTrace? {insn : Instr} {r : RawId}
     {inLocs outLocs : List Arm64Loc} {eff : RawEffect} {retTys : List Ty}
     (s : State) (hDit : s.dit = true)
     (hCls : arm64RawSimdClassify insn = some (r, inLocs, outLocs))
-    (hTbl : arm64RawSimdTable r = some (eff, .ditSafe, retTys)) :
+    (hTbl : arm64RawSimdTable r = some (eff, .ditSafe, retTys))
+    (hcpu : AtomSep.instrSupportedBy s.cpu insn = true := by rfl) :
     instEffects s (execInstPure insn s) insn = [] ∧
     AsmCore.ctTrace? (.pc s.pc :: instEffects s (execInstPure insn s) insn) =
       some [.pc s.pc] := by
-  have hCt : AtomSep.Effects.isCtPureNoEff insn = true :=
-    (arm64RawSimd_evalPure_props (pc := s.pc) (AtomSep.MachineRegs.ofState s) hCls hTbl).2.2.2.1 rfl
-  have hEff : instEffects s (execInstPure insn s) insn = [] :=
-    AtomSep.Effects.instEffects_dit_eq_nil_of_isCtPureNoEff hDit hCt
+  have hProps := arm64RawSimd_evalPure_props (pc := s.pc) (AtomSep.MachineRegs.ofState s) hCls hTbl
+  have hBase : instEffectsBase s (execInstPure insn s) insn = [] :=
+    hProps.2.2.2.1 rfl s (execInstPure insn s) hcpu
+  have hCov : isDitCovered insn = true := hProps.2.2.2.2
+  have hEff : instEffects s (execInstPure insn s) insn = [] := by
+    change (if s.dit && isDitCovered insn then instEffectsBase s (execInstPure insn s) insn else _) = []
+    rw [hDit, hCov, hBase]; rfl
   exact ⟨hEff, by rw [hEff]; rfl⟩
 
 /-- Scalar-to-`v128` bitcast relation (`0x100..0x103`) for SIMD memory rules. -/
@@ -9372,7 +9541,8 @@ private theorem machineRegs_with_fpsr_self (rb : AtomSep.MachineRegs) :
 public theorem arm64RawSimd_execInstPure_env
     {insn : Instr} {r : RawId} {inLocs outLocs : List Arm64Loc} (s : State)
     (hCls : arm64RawSimdClassify insn = some (r, inLocs, outLocs))
-    (hRun : s.status = .Running) (hFpcr : s.fpcr = 0#32) :
+    (hRun : s.status = .Running) (hFpcr : s.fpcr = 0#32)
+    (hcpu : AtomSep.instrSupportedBy s.cpu insn = true := by rfl) :
     let s' := execInstPure insn s
     s'.status = .Running ∧
     s'.pc = s.pc + 4#64 ∧
@@ -9393,7 +9563,7 @@ public theorem arm64RawSimd_execInstPure_env
   rcases arm64RawSimd_table_ok insn r inLocs outLocs hCls with ⟨eff, timing, retTys, hTbl, _⟩
   rcases arm64RawSimd_evalPure_props (pc := s.pc) (AtomSep.MachineRegs.ofState s) hCls hTbl with
     ⟨⟨rb', hEval⟩, hDit, _, _, _⟩
-  have hS := AtomSep.evalPureInstr?_sound (s := s) rfl hFpcr hEval
+  have hS := AtomSep.evalPureInstr?_sound (s := s) rfl hFpcr hEval hcpu
   rw [hS, hDit s]
   simp [AtomSep.MachineRegs.applyToState, CpuState.setDit, CpuState.setPC,
     CpuState.brkStart, CpuState.brk, CpuState.physMemAvail, CpuState.fs, CpuState.trace,
@@ -9425,15 +9595,17 @@ public theorem arm64RawSimd_machineRegs_eq
     (hCls : arm64RawSimdClassify insn = some (r, inLocs, outLocs))
     (hRun₁ : s₁.status = .Running) (hRun₂ : s₂.status = .Running)
     (hFpcr₁ : s₁.fpcr = 0#32) (hFpcr₂ : s₂.fpcr = 0#32)
-    (hRegs : AtomSep.MachineRegs.ofState s₁ = AtomSep.MachineRegs.ofState s₂) :
+    (hRegs : AtomSep.MachineRegs.ofState s₁ = AtomSep.MachineRegs.ofState s₂)
+    (hcpu₁ : AtomSep.instrSupportedBy s₁.cpu insn = true := by rfl)
+    (hcpu₂ : AtomSep.instrSupportedBy s₂.cpu insn = true := by rfl) :
     AtomSep.MachineRegs.ofState (execInstPure insn s₁) =
       AtomSep.MachineRegs.ofState (execInstPure insn s₂) := by
   let _ := hRun₁; let _ := hRun₂
   rcases arm64RawSimd_table_ok insn r inLocs outLocs hCls with ⟨eff, timing, retTys, hTbl, _⟩
   rcases (arm64RawSimd_evalPure_props_pc_indep (AtomSep.MachineRegs.ofState s₁) hCls hTbl).1 with
     ⟨rb', hEval⟩
-  have hS₁ := AtomSep.evalPureInstr?_sound (s := s₁) rfl hFpcr₁ (hEval s₁.pc)
-  have hS₂ := AtomSep.evalPureInstr?_sound (s := s₂) rfl hFpcr₂ (hRegs ▸ hEval s₂.pc)
+  have hS₁ := AtomSep.evalPureInstr?_sound (s := s₁) rfl hFpcr₁ (hEval s₁.pc) hcpu₁
+  have hS₂ := AtomSep.evalPureInstr?_sound (s := s₂) rfl hFpcr₂ (hRegs ▸ hEval s₂.pc) hcpu₂
   rw [hS₁, hS₂]
   have hOf : ∀ (s : State) (d : Bool) (sv : SveState) (p : BitVec 64),
       AtomSep.MachineRegs.ofState ((((rb'.applyToState s).setDit d).setSve sv).setPC p) = rb' :=
@@ -9459,7 +9631,9 @@ public theorem arm64RawSimd_instEffects_eq
     (hCls : arm64RawSimdClassify insn = some (r, inLocs, outLocs))
     (_hRun₁ : s₁.status = .Running) (_hRun₂ : s₂.status = .Running)
     (hDit : s₁.dit = s₂.dit)
-    (hLoc : ∀ l, Arm64Loc.readLoc s₁ l = Arm64Loc.readLoc s₂ l) :
+    (hLoc : ∀ l, Arm64Loc.readLoc s₁ l = Arm64Loc.readLoc s₂ l)
+    (hcpu₁ : AtomSep.instrSupportedBy s₁.cpu insn = true := by rfl)
+    (hcpu₂ : AtomSep.instrSupportedBy s₂.cpu insn = true := by rfl) :
     instEffects s₁ (execInstPure insn s₁) insn =
       instEffects s₂ (execInstPure insn s₂) insn := by
   have hVW : vregWords s₁ = vregWords s₂ := funext (vregWords_eq_of_readLoc_eq hLoc)
@@ -9520,12 +9694,29 @@ public theorem arm64RawSimd_instEffects_eq
       change (vregWords s₁ rm ++ (if isTbx then vregWords s₁ rd else []) ++
         (List.range (len.toNat + 1)).flatMap fun i => vregWords s₁ (rn + BitVec.ofNat 5 i)) = _
       rw [hVW]; rfl
-  case cryptoSha2Reg _ rn rd | cryptoSha512Reg2 rn rd =>
-      refine instEffects_congr hDit rfl ?_
+  case cryptoSha2Reg opcode rn rd =>
+      refine instEffects_congr hDit
+        ((instEffectsBase_cryptoSha2Reg opcode rn rd s₁ s₁' hcpu₁).trans
+          (instEffectsBase_cryptoSha2Reg opcode rn rd s₂ s₂' hcpu₂).symm) ?_
       change vregWords s₁ rd ++ vregWords s₁ rn = vregWords s₂ rd ++ vregWords s₂ rn
       rw [hVW]
-  case cryptoSha3Reg _ rm rn rd | cryptoSha512Reg3 _ rm rn rd =>
-      refine instEffects_congr hDit rfl ?_
+  case cryptoSha512Reg2 rn rd =>
+      refine instEffects_congr hDit
+        ((instEffectsBase_cryptoSha512Reg2 rn rd s₁ s₁' hcpu₁).trans
+          (instEffectsBase_cryptoSha512Reg2 rn rd s₂ s₂' hcpu₂).symm) ?_
+      change vregWords s₁ rd ++ vregWords s₁ rn = vregWords s₂ rd ++ vregWords s₂ rn
+      rw [hVW]
+  case cryptoSha3Reg opcode rm rn rd =>
+      refine instEffects_congr hDit
+        ((instEffectsBase_cryptoSha3Reg opcode rm rn rd s₁ s₁' hcpu₁).trans
+          (instEffectsBase_cryptoSha3Reg opcode rm rn rd s₂ s₂' hcpu₂).symm) ?_
+      change vregWords s₁ rd ++ vregWords s₁ rn ++ vregWords s₁ rm =
+        vregWords s₂ rd ++ vregWords s₂ rn ++ vregWords s₂ rm
+      rw [hVW]
+  case cryptoSha512Reg3 opcode rm rn rd =>
+      refine instEffects_congr hDit
+        ((instEffectsBase_cryptoSha512Reg3 opcode rm rn rd s₁ s₁' hcpu₁).trans
+          (instEffectsBase_cryptoSha512Reg3 opcode rm rn rd s₂ s₂' hcpu₂).symm) ?_
       change vregWords s₁ rd ++ vregWords s₁ rn ++ vregWords s₁ rm =
         vregWords s₂ rd ++ vregWords s₂ rn ++ vregWords s₂ rm
       rw [hVW]
@@ -9557,7 +9748,8 @@ public theorem arm64RawSimd_execInstPure_setFpsr
     {insn : Instr} {r : RawId} {inLocs outLocs : List Arm64Loc}
     (s : State) (fpsr : BitVec 32)
     (hCls : arm64RawSimdClassify insn = some (r, inLocs, outLocs))
-    (hFpcr : s.fpcr = 0#32) :
+    (hFpcr : s.fpcr = 0#32)
+    (hcpu : AtomSep.instrSupportedBy s.cpu insn = true := by rfl) :
     AtomSep.MachineRegs.ofState (execInstPure insn { s with fpsr := fpsr }) =
       { AtomSep.MachineRegs.ofState (execInstPure insn s) with
         fpsr := (execInstPure insn { s with fpsr := fpsr }).fpsr } := by
@@ -9568,20 +9760,20 @@ public theorem arm64RawSimd_execInstPure_setFpsr
       AtomSep.MachineRegs.ofState (execInstPure insn s0) := by
     rcases (arm64RawSimd_evalPure_props (pc := s.pc) (AtomSep.MachineRegs.ofState s) hCls hTbl).1
       with ⟨rb', hEval⟩
-    have hS := AtomSep.evalPureInstr?_sound (s := s) rfl hFpcr hEval
-    have hS0 := AtomSep.evalPureInstr?_sound (s := s0) rfl hFpcr (by exact hEval)
+    have hS := AtomSep.evalPureInstr?_sound (s := s) rfl hFpcr hEval hcpu
+    have hS0 := AtomSep.evalPureInstr?_sound (s := s0) rfl hFpcr (by exact hEval) hcpu
     rw [hS, hS0]
     simp [AtomSep.MachineRegs.ofState_applyToState]
   have hOf1 : AtomSep.MachineRegs.ofState (execInstPure insn { s with fpsr := fpsr }) =
       AtomSep.MachineRegs.ofState (execInstPure insn s1) := by
     rcases (arm64RawSimd_evalPure_props (pc := s.pc)
       (AtomSep.MachineRegs.ofState { s with fpsr := fpsr }) hCls hTbl).1 with ⟨rb', hEval⟩
-    have hS := AtomSep.evalPureInstr?_sound (s := { s with fpsr := fpsr }) rfl hFpcr hEval
-    have hS1 := AtomSep.evalPureInstr?_sound (s := s1) rfl hFpcr (by exact hEval)
+    have hS := AtomSep.evalPureInstr?_sound (s := { s with fpsr := fpsr }) rfl hFpcr hEval hcpu
+    have hS1 := AtomSep.evalPureInstr?_sound (s := s1) rfl hFpcr (by exact hEval) hcpu
     rw [hS, hS1]
     simp [AtomSep.MachineRegs.ofState_applyToState]
-  rcases arm64RawSimd_step_sound s0 rfl hFpcr hCls hTbl with ⟨outs0, hRel0, hProj0, _, _, _, _, _⟩
-  rcases arm64RawSimd_step_sound s1 rfl hFpcr hCls hTbl with ⟨outs1, hRel1, hProj1, _, _, _, _, _⟩
+  rcases arm64RawSimd_step_sound s0 rfl hFpcr hCls hTbl hcpu with ⟨outs0, hRel0, hProj0, _, _, _, _, _⟩
+  rcases arm64RawSimd_step_sound s1 rfl hFpcr hCls hTbl hcpu with ⟨outs1, hRel1, hProj1, _, _, _, _, _⟩
   have hIns : inLocs.map (Arm64Loc.readLoc s1) = inLocs.map (Arm64Loc.readLoc s0) :=
     List.map_congr_left fun l _ => readLoc_setFpsr s0 fpsr l
   rw [hIns] at hRel1

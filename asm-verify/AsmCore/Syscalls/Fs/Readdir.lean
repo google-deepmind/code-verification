@@ -117,7 +117,8 @@ def execGetdents64Rel (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os
     match desc.kind with
     | .oPath => post (SyscallResult.retVal mem os (-EBADF))
     | .custom _ => post (SyscallResult.trap mem os "unmodeled non-file fd")
-    | .localFile | .memfd | .stdio | .socket _ | .devUrandom => post (SyscallResult.retVal mem os (-ENOTDIR))
+    | .localFile | .memfd | .stdio | .socket _ | .devUrandom | .eventfd _ | .epoll _ | .pipeEnd _ _ =>
+      post (SyscallResult.retVal mem os (-ENOTDIR))
     | .localDir =>
       match os.fs.tree.pathOf desc.ino with
       | none => post (SyscallResult.retVal mem os (-ENOENT))

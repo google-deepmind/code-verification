@@ -253,24 +253,26 @@ def decode04 (w : BitVec 32) : Option SveInstr :=
         | 11 => if sizeBits != 3#2 then some (.shiftWide es .lsl (some pg) rd rn rd) else none
         | _  => none
     | 5 =>
-      -- Predicated unary (integer, extend, FABS/FNEG merging-only)
-      let zeroing := !b20
+      -- Predicated unary (integer, extend, FABS/FNEG merging-only; zeroing `/Z` requires
+      -- Armv9.6-A `FEAT_SVE2p2` and is `Decode_UNDEF` on Armv9.0–v9.5 SVE/SVE2 CPUs)
+      if !b20 then none
+      else
       match op19_16 with
-      | 0  => if sizeBits != 0#2 then some (.intUnaryPred es .sxtb zeroing pg rn rd) else none
-      | 1  => if sizeBits != 0#2 then some (.intUnaryPred es .uxtb zeroing pg rn rd) else none
-      | 2  => if sizeBits.getLsbD 1 then some (.intUnaryPred es .sxth zeroing pg rn rd) else none
-      | 3  => if sizeBits.getLsbD 1 then some (.intUnaryPred es .uxth zeroing pg rn rd) else none
-      | 4  => if sizeBits == 3#2 then some (.intUnaryPred es .sxtw zeroing pg rn rd) else none
-      | 5  => if sizeBits == 3#2 then some (.intUnaryPred es .uxtw zeroing pg rn rd) else none
-      | 6  => some (.intUnaryPred es .abs zeroing pg rn rd)
-      | 7  => some (.intUnaryPred es .neg zeroing pg rn rd)
-      | 8  => some (.intUnaryPred es .cls zeroing pg rn rd)
-      | 9  => some (.intUnaryPred es .clz zeroing pg rn rd)
-      | 10 => some (.intUnaryPred es .cnt zeroing pg rn rd)
-      | 11 => some (.intUnaryPred es .cnot zeroing pg rn rd)
-      | 12 => if sizeBits != 0#2 && !zeroing then some (.fpUnaryPred es .fabs pg rn rd) else none
-      | 13 => if sizeBits != 0#2 && !zeroing then some (.fpUnaryPred es .fneg pg rn rd) else none
-      | 14 => some (.intUnaryPred es .not zeroing pg rn rd)
+      | 0  => if sizeBits != 0#2 then some (.intUnaryPred es .sxtb false pg rn rd) else none
+      | 1  => if sizeBits != 0#2 then some (.intUnaryPred es .uxtb false pg rn rd) else none
+      | 2  => if sizeBits.getLsbD 1 then some (.intUnaryPred es .sxth false pg rn rd) else none
+      | 3  => if sizeBits.getLsbD 1 then some (.intUnaryPred es .uxth false pg rn rd) else none
+      | 4  => if sizeBits == 3#2 then some (.intUnaryPred es .sxtw false pg rn rd) else none
+      | 5  => if sizeBits == 3#2 then some (.intUnaryPred es .uxtw false pg rn rd) else none
+      | 6  => some (.intUnaryPred es .abs false pg rn rd)
+      | 7  => some (.intUnaryPred es .neg false pg rn rd)
+      | 8  => some (.intUnaryPred es .cls false pg rn rd)
+      | 9  => some (.intUnaryPred es .clz false pg rn rd)
+      | 10 => some (.intUnaryPred es .cnt false pg rn rd)
+      | 11 => some (.intUnaryPred es .cnot false pg rn rd)
+      | 12 => if sizeBits != 0#2 then some (.fpUnaryPred es .fabs pg rn rd) else none
+      | 13 => if sizeBits != 0#2 then some (.fpUnaryPred es .fneg pg rn rd) else none
+      | 14 => some (.intUnaryPred es .not false pg rn rd)
       | _  => none
     | 6 => some (.intMlaPred es .mad pg rn (w.extractLsb' 16 5) rd)
     | _ => some (.intMlaPred es .msb pg rn (w.extractLsb' 16 5) rd)
@@ -528,10 +530,8 @@ def decode05 (w : BitVec 32) : Option SveInstr :=
         match op19_16 with
         | 0 => some (.lastGpr es true  pg rn rd)
         | 1 => some (.lastGpr es false pg rn rd)
-        | 4 => if sizeBits != 0#2 then some (.intUnaryPred es .revb true pg rn rd) else none
-        | 5 => if sizeBits.getLsbD 1 then some (.intUnaryPred es .revh true pg rn rd) else none
-        | 6 => if sizeBits == 3#2 then some (.intUnaryPred es .revw true pg rn rd) else none
-        | 7 => some (.intUnaryPred es .rbit true pg rn rd)
+        -- `REVB`/`REVH`/`REVW`/`RBIT` zeroing `/Z` (`op19_16 ∈ {4..7}`) require Armv9.6-A
+        -- `FEAT_SVE2p2` (`Decode_UNDEF` on Armv9.0–v9.5 SVE/SVE2 CPUs).
         | 8 => some (.cpyGpr es pg rn rd)
         | _ => none
       else
@@ -824,8 +824,7 @@ def decode44 (w : BitVec 32) : Option SveInstr :=
           | 5  => if sizeBits != 0#2 then some (.sve2Adalp es true  pg zn zd) else none
           | 8  => some (.intUnaryPred es .sqabs false pg zn zd)
           | 9  => some (.intUnaryPred es .sqneg false pg zn zd)
-          | 10 => some (.intUnaryPred es .sqabs true  pg zn zd)
-          | 11 => some (.intUnaryPred es .sqneg true  pg zn zd)
+          -- `SQABS`/`SQNEG` zeroing `/Z` (`op19_16 ∈ {10, 11}`) require Armv9.6-A `FEAT_SVE2p2`.
           | _  => none
         else
           match op19_16 with

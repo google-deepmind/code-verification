@@ -335,7 +335,7 @@ theorem read_file_bundle_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
         p.length < 4096 ∧ 0#8 ∉ p ∧ pathPtr.toNat + p.length ≤ 2 ^ 64 ∧
         AtomSep.ValidRelFilePath (cStringOfBytes p) ∧
         tree.entries (normalizePath (cStringOfBytes p)) = none ∧
-        AtomSep.fsResolveTargetIno? (resolveAtPath { tree := tree } AT_FDCWD_W32 (cStringOfBytes p) true) =
+        AtomSep.fsResolveTargetIno? (resolveAtPath (FsState.ofTree tree) AT_FDCWD_W32 (cStringOfBytes p) true) =
           some none :=
       ⟨hx8, hx0, hx1, hsret_nz, hsret_al, hsret24, hp4096, hnnul, hp_bnd, hrel, hent, hres⟩
     rw [pure_eq_true hpure_m] at hmiss
@@ -385,7 +385,7 @@ theorem read_file_bundle_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
           p.length < 4096 ∧ 0#8 ∉ p ∧ pathPtr.toNat + p.length ≤ 2 ^ 64 ∧
           AtomSep.ValidRelFilePath (cStringOfBytes p) ∧
           tree.entries (normalizePath (cStringOfBytes p)) = some (.file content) ∧
-          AtomSep.fsResolveTargetIno? (resolveAtPath { tree := tree } AT_FDCWD_W32 (cStringOfBytes p) true) =
+          AtomSep.fsResolveTargetIno? (resolveAtPath (FsState.ofTree tree) AT_FDCWD_W32 (cStringOfBytes p) true) =
             some (tree.lookupName (normalizePath (cStringOfBytes p))) ∧
           AtomSep.fsTreePathHasMode tree (normalizePath (cStringOfBytes p)) S_IRUSR = true ∧
           IO_CALL_PHYS ≤ physAvail ∧ IO_CALL_SLOTS ≤ slotsAvail :=

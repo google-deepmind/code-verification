@@ -12,8 +12,7 @@ module
 public import ProofLib.Arm64.Core.ObjUnit
 public import ProofLib.Arm64.Object.PlacementTransport
 public import ProofLib.Arm64.ABI.V2.FnSpecAt
-public import ProofLib.Arm64.V4.Arm64AtomBridge
-import ProofLib.Arm64.IPM
+public import ProofLib.Arm64.V5.Arm64Bridge
 
 /-!
 # Canonical Byte-Matched `CodeAtom` Templates for Rust 1.98.1 `alloc::collections::BTreeSet`
@@ -1290,12 +1289,9 @@ theorem atomVeneersLoaded_of_btreeAtomMatch {canon real : CodeAtom} {pl : LinkPl
   rcases hmatch with ⟨⟨⟨⟨⟨⟨_, _⟩, hlen⟩, _⟩, hrels⟩, hcons⟩, _⟩
   have hrels' := List.all_eq_true.mp hrels
   have hcons' := List.all_eq_true.mp (by unfold btreeDeadSymsConsistent at hcons; exact hcons)
-  have hget := @AtomVeneersLoaded.get real pl
-  unfold AtomVeneersLoaded at hget ⊢
-  ipm intro pers hV
-  ipm update intro
-  ipm intro pure cr, pure v, pure h
-  rcases h with ⟨hmem, hkind, hven⟩
+  unfold AtomVeneersLoaded
+  refine pers_mono (sepForall_intro fun cr => sepForall_intro fun v => sepImp_intro ?_)
+  refine pure_sepConj_elim_right fun ⟨hmem, hkind, hven⟩ => ?_
   obtain ⟨rr, hzip⟩ := exists_partner_of_mem_left hlen hmem
   have hrc := btreeRelocCompat_of_mem_zip (pl := pl) (hrels' (cr, rr) hzip) (hcons' (cr, rr) hzip)
   have hmem' : rr ∈ real.relocs := (List.of_mem_zip hzip).2
@@ -1303,8 +1299,18 @@ theorem atomVeneersLoaded_of_btreeAtomMatch {canon real : CodeAtom} {pl : LinkPl
   have hven' : pl.veneerAt real.id rr.offset = some v := by
     rw [hrc.1]; simpa [pullPlacementBTree] using hven
   rw [← hrc.2.2.1]
-  ipm goal apply by (hget hmem' hkind' hven')
-  ipm goal exact hV
+  have h1 :
+      (∀ₛ (r0 : RelocSite) (v0 : BitVec 64),
+        ⌜r0 ∈ real.relocs ∧ (r0.kind = .call26 ∨ r0.kind = .jump26) ∧
+         pl.veneerAt real.id r0.offset = some v0⌝ -∗
+        (⌜v0.toNat % 4 = 0⌝ ∗ VeneerLoaded v0 (pl.resolveTarget r0.target r0.addend))) ⊢
+      (⌜rr ∈ real.relocs ∧ (rr.kind = .call26 ∨ rr.kind = .jump26) ∧
+        pl.veneerAt real.id rr.offset = some v⌝ -∗
+       (⌜v.toNat % 4 = 0⌝ ∗ VeneerLoaded v (pl.resolveTarget rr.target rr.addend))) :=
+    Entails.trans (sepForall_elim _ rr) (sepForall_elim _ v)
+  exact Entails.trans h1 (Entails.trans (Entails.of_eq (sepConj_emp _).symm)
+    (Entails.trans (sepConj_mono_right _ (pure_intro ⟨hmem', hkind', hven'⟩))
+      (sepImp_mp _ _)))
 
 /-- Generic live-only `AtomLiveVeneersLoaded` transport for any `hints : Arm64AtomHints`
     (dead panic blocks need no veneer assumptions). -/

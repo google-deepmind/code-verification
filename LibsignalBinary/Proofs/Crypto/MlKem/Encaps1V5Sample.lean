@@ -18,6 +18,11 @@ public import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1V5Prologue -- proof-set
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.NttMul -- proof-setup: allow-public-import
 
 import ProofLib.Arm64.Sep.Tactics
+import ProofLib.Core.FastExec
+import LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5SymEngine
+import LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5RejKeccak
+import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonPermute
+import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Rodata
 import LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5SimdBridgesWave4
 import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonDefs
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase
@@ -53,6 +58,7 @@ open ProofLib.V4
 open ProofLib.Arm64.V4
 open ProofLib.Core.V5
 open ProofLib.Arm64.V5
+open scoped ProofLib.Core.FastExec
 open CryptoGames.SHA3 (KeccakState keccakRoundConstants keccakF1600 keccakF1600Round keccakAbsorb keccakExtractRate keccakPermuteN sha3_512List)
 open CryptoGames.MLKEM (Poly Poly16 zeroPoly bytesToPoly16 sampleNtt sampleMatrixWith Shake128MatrixTerminates)
 open GeneratedLean.VDec.MlKemV5Encaps1Decomp (mlkemV5Encaps1_l1)
@@ -539,93 +545,379 @@ private def KeccakLoop24Stmt (cfg : KeccakLoopCfg) : Prop :=
       ((mkLoopSargs cfg sc 0 (dualLane s0 s1)).map (SymVal.eval fun _ => 0#64))
       rs [.init (ab 0) .full stack, .init (sc.getD 1 0#64) .discarded rcBytes] arm64BufRawSem
 
-local macro "prove_keccak_24_loop" cfg:ident : tactic =>
-  `(tactic| (
-    intro symAddr ab tls Stop rs sc rcBytes stack s0 s1 hRcLen hRcAll hStLen hSp hCont
-    refine step_keccak24_buf
-      (mkLoopArgs := fun r a b => (mkLoopSargs $cfg sc r (dualLane a b)).map (SymVal.eval fun _ => 0#64))
-      (mkExitArgs := fun a b => (mkLoopExitSargs $cfg sc (dualLane a b)).map (SymVal.eval fun _ => 0#64))
-      (Inv := fun r a b st => st.length = 16896 ∧
-        (∀ p ∈ ($cfg).spills, (st.drop p.1).take 16 = leBytes128 (dualLane a b p.2)) ∧
-        (r > 0 → ∀ p ∈ ($cfg).exitSpills, (st.drop p.1).take 16 = leBytes128 (dualLane a b p.2)) ∧
-        (∀ k, 16 * k + 16 ≤ 16896 → 16 * k ∉ ($cfg).clobbers →
-          (st.drop (16 * k)).take 16 = (stack.drop (16 * k)).take 16))
-      ?_ ⟨hStLen, hSp, fun h0 => absurd h0 (by decide), fun _ _ _ => rfl⟩
-      (fun st' ⟨hL, _, hE, hP⟩ => hCont st' hL (hE (by decide)) hP)
-    intro r hr a b st ⟨hL, hS, _, hP⟩ hNext
-    let f : Nat → BitVec 128 := fun k => word128OfBytesLE st (16 * k)
-    let sb0 : SymBuf := { base := ab 0, len := 16896, chunk16 := some f,
-                          cache16 := mkLoopSpills ($cfg).spills (dualLane a b) }
-    let sb1 : SymBuf := { base := sc.getD 1 0#64, len := 192, dq := .discarded, constBytes := some rcBytes }
-    have hM0 : SymBufsMatch [sb0, sb1] [.init (ab 0) .full st, .init (sc.getD 1 0#64) .discarded rcBytes] := by
-      refine symBufsMatch_cons (mkStackSymBuf_matches hL ?_ fun _ _ h => nomatch h)
-        (symBufsMatch_cons (by simpa [sb1, hRcLen] using SymBuf.Matches.init_constBytes (base := sc.getD 1 0#64) (dq := .discarded) (bs := rcBytes) (by omega)) symBufsMatch_nil)
-      intro off v hLk
-      obtain ⟨lane, hMem, hV⟩ := mkLoopSpills_mem hLk
-      subst hV
-      have hBd : ∀ p ∈ ($cfg).spills, p.1 % 16 = 0 ∧ p.1 + 16 ≤ 16896 := by decide
-      exact ⟨(hBd _ hMem).1, (hBd _ hMem).2, hS _ hMem⟩
-    have hEvalEq : (mkLoopSargs $cfg sc r (dualLane a b)).map (SymVal.eval fun _ => 0#64) =
-        (mkLoopSargs $cfg sc r (dualLane a b)).map (SymVal.eval (symBases [sb0, sb1])) := rfl
-    rw [hEvalEq]
-    let rc := keccakRoundConstants.getD r 0#64
-    let blk2 := mlkemV5Encaps1_l1.blocks[($cfg).b2]
-    let blk3 := mlkemV5Encaps1_l1.blocks[($cfg).b3]
-    have hBlk2 : mlkemV5Encaps1_l1.blocks[($cfg).b2]? = some blk2 := rfl
-    have hBlk3 : mlkemV5Encaps1_l1.blocks[($cfg).b3]? = some blk3 := rfl
-    refine bufReaches_keccak4_round (fn := mlkemV5Encaps1_l1)
-      (b0 := ($cfg).b0) (b2 := ($cfg).b2) (b3 := ($cfg).b3) (tb := ($cfg).b0) (eb := ($cfg).eb)
-      (blk2 := blk2) (blk3 := blk3) (rcIdx := ($cfg).rcIdx) (rcAddrVar := ($cfg).rcAddrVar)
-      (condVar := 0) (cond := decide (r < 23))
-      (symMap := emptySymMap) (allocaMap := alloca0Map)
-      hr hRcLen (hRcAll r hr) hBlk2 rfl rfl hBlk3 rfl
-      (symBases_agree [sb0, sb1]) (fun _ _ h => nomatch h)
-      (fun slot sv h => by cases slot <;> simp [alloca0Map] at h; subst h; rfl)
-      rfl rfl (by first | rfl | exact congrArg (Val.int .w64) (BitVec.add_comm _ _)) rfl rfl ?_ hM0
-      (fun m' hM' => by
-        obtain ⟨st', rc', hEq, _, hM1'⟩ := symBufsMatch_extract2 hM'
-        have hRcEq := hM1'.get_constBytes rfl; subst hRcEq; exact ⟨st', hEq⟩)
-      ?_
-    · change Val.bool ((!(BitVec.ofNat 64 (8 * r) + 8#64 - 192#64 == 0#64)) : Bool) =
-        Val.bool (decide (r < 23))
-      congr 1; exact keccak_cond_eval r hr
-    · intro m' hM'
-      obtain ⟨st', rc', hEq, hM0', hM1'⟩ := symBufsMatch_extract2 hM'
-      have hRcEq := hM1'.get_constBytes rfl; subst hRcEq; rw [hEq]
-      have hStLen' : st'.length = 16896 := symBuf_matches_len hM0'
-      have hPres' : ∀ k, 16 * k + 16 ≤ 16896 → 16 * k ∉ ($cfg).clobbers →
-          (st'.drop (16 * k)).take 16 = (st.drop (16 * k)).take 16 := by
-        intro k hk hNot
-        exact buf_matches_chunk16_preserved hL hM0' hk
-          (lookupNat_eq_none_of_keys (keys := ($cfg).clobbers)
-            (by dsimp only [keysOf, mkLoopSpills]; decide) hNot)
-      have hEx' : ∀ p ∈ ($cfg).exitSpills,
-          (st'.drop p.1).take 16 = leBytes128 (dualLane (keccakF1600Round a rc) (keccakF1600Round b rc) p.2) := by
-        dsimp only [$cfg:term]
-        repeat (
-          refine forall_mem_cons_iff.mpr ⟨?_, ?_⟩
-          · refine symBuf_matches_cache16_eq hM0' rfl ?_; close_keccak_lane_v5)
-        intro _ h; cases h
-      have hSp' : ∀ p ∈ ($cfg).spills,
-          (st'.drop p.1).take 16 = leBytes128 (dualLane (keccakF1600Round a rc) (keccakF1600Round b rc) p.2) :=
-        fun p hp => hEx' p (by
-          have hSub : ($cfg).spills ⊆ ($cfg).exitSpills := by decide
-          exact hSub hp)
-      have hC := hNext st' ⟨hStLen', hSp', fun _ => hEx',
-        fun k hk hNot => (hPres' k hk hNot).trans (hP k hk hNot)⟩
-      have hR1 : BitVec.ofNat 64 (8 * r) + 8#64 = BitVec.ofNat 64 (8 * (r + 1)) := by
-        rw [show 8 * (r + 1) = 8 * r + 8 by omega, BitVec.ofNat_add]
-      refine bufReaches_keccak_args_subseq (idxMap := ($cfg).exitIdx) rfl rfl (by decide) ?_
-        (by simp only [decide_eq_true_eq]; exact hC)
-      dsimp only [mkLoopSargs, $cfg:term, sc9, lanesOf, List.append, List.map, symEnvGet, SymVal.eval,
-        List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
-      repeat (
-        refine congrArg₂ List.cons ?_ ?_
-        · first
-          | (apply congrArg Val.v128; close_keccak_lane_v5)
-          | exact congrArg (Val.int .w64) hR1
-          | rfl)
-      rfl))
+private def encaps1BlkTree : ProofLib.Arm64.V4.IdxTree V4Block :=
+  MlKemV5SymEngine.idxTreeOfList mlkemV5Encaps1_l1.blocks
+
+private theorem encaps1BlkTree_get? (bid : BlockId) :
+    encaps1BlkTree.get? bid = mlkemV5Encaps1_l1.blocks[bid]? :=
+  MlKemV5SymEngine.get?_idxTreeOfList mlkemV5Encaps1_l1.blocks bid
+
+private inductive EChunkEnv (α : Type) where
+  | c0 (rest : List (α × α × α × α × α × α × α × α))
+  | c1 (a0 : α) (rest : List (α × α × α × α × α × α × α × α))
+  | c2 (a0 a1 : α) (rest : List (α × α × α × α × α × α × α × α))
+  | c3 (a0 a1 a2 : α) (rest : List (α × α × α × α × α × α × α × α))
+  | c4 (a0 a1 a2 a3 : α) (rest : List (α × α × α × α × α × α × α × α))
+  | c5 (a0 a1 a2 a3 a4 : α) (rest : List (α × α × α × α × α × α × α × α))
+  | c6 (a0 a1 a2 a3 a4 a5 : α) (rest : List (α × α × α × α × α × α × α × α))
+  | c7 (a0 a1 a2 a3 a4 a5 a6 : α) (rest : List (α × α × α × α × α × α × α × α))
+
+private def EChunkEnv.push {α : Type} (v : α) : EChunkEnv α → EChunkEnv α
+  | .c0 rest => .c1 v rest
+  | .c1 a0 rest => .c2 v a0 rest
+  | .c2 a0 a1 rest => .c3 v a0 a1 rest
+  | .c3 a0 a1 a2 rest => .c4 v a0 a1 a2 rest
+  | .c4 a0 a1 a2 a3 rest => .c5 v a0 a1 a2 a3 rest
+  | .c5 a0 a1 a2 a3 a4 rest => .c6 v a0 a1 a2 a3 a4 rest
+  | .c6 a0 a1 a2 a3 a4 a5 rest => .c7 v a0 a1 a2 a3 a4 a5 rest
+  | .c7 a0 a1 a2 a3 a4 a5 a6 rest => .c0 ((v, a0, a1, a2, a3, a4, a5, a6) :: rest)
+
+private def EChunkEnv.ofArgs {α : Type} (args : List α) : EChunkEnv α :=
+  args.foldl (fun ce v => ce.push v) (.c0 [])
+
+private def EChunkEnv.getBlocks {α : Type} (d : α) :
+    List (α × α × α × α × α × α × α × α) → Nat → Nat → α
+  | [], _, _ => d
+  | (b0, b1, b2, b3, b4, b5, b6, b7) :: rest, q, r =>
+      match q with
+      | 0 => match r with
+        | 0 => b0 | 1 => b1 | 2 => b2 | 3 => b3
+        | 4 => b4 | 5 => b5 | 6 => b6 | _ => b7
+      | q' + 1 => EChunkEnv.getBlocks d rest q' r
+
+private def EChunkEnv.getD {α : Type} (d : α) : EChunkEnv α → Nat → α
+  | .c0 rest, i => EChunkEnv.getBlocks d rest (i / 8) (i % 8)
+  | .c1 a0 rest, i =>
+      match i with | 0 => a0 | i' + 1 => EChunkEnv.getBlocks d rest (i' / 8) (i' % 8)
+  | .c2 a0 a1 rest, i =>
+      match i with | 0 => a0 | 1 => a1 | i' + 2 => EChunkEnv.getBlocks d rest (i' / 8) (i' % 8)
+  | .c3 a0 a1 a2 rest, i =>
+      match i with | 0 => a0 | 1 => a1 | 2 => a2 | i' + 3 => EChunkEnv.getBlocks d rest (i' / 8) (i' % 8)
+  | .c4 a0 a1 a2 a3 rest, i =>
+      match i with
+      | 0 => a0 | 1 => a1 | 2 => a2 | 3 => a3
+      | i' + 4 => EChunkEnv.getBlocks d rest (i' / 8) (i' % 8)
+  | .c5 a0 a1 a2 a3 a4 rest, i =>
+      match i with
+      | 0 => a0 | 1 => a1 | 2 => a2 | 3 => a3 | 4 => a4
+      | i' + 5 => EChunkEnv.getBlocks d rest (i' / 8) (i' % 8)
+  | .c6 a0 a1 a2 a3 a4 a5 rest, i =>
+      match i with
+      | 0 => a0 | 1 => a1 | 2 => a2 | 3 => a3 | 4 => a4 | 5 => a5
+      | i' + 6 => EChunkEnv.getBlocks d rest (i' / 8) (i' % 8)
+  | .c7 a0 a1 a2 a3 a4 a5 a6 rest, i =>
+      match i with
+      | 0 => a0 | 1 => a1 | 2 => a2 | 3 => a3 | 4 => a4 | 5 => a5 | 6 => a6
+      | i' + 7 => EChunkEnv.getBlocks d rest (i' / 8) (i' % 8)
+
+private def EChunkEnv.toBlocks {α : Type} : List (α × α × α × α × α × α × α × α) → List α
+  | [] => []
+  | (b0, b1, b2, b3, b4, b5, b6, b7) :: rest =>
+      b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: b7 :: EChunkEnv.toBlocks rest
+
+private def EChunkEnv.toList {α : Type} : EChunkEnv α → List α
+  | .c0 rest => EChunkEnv.toBlocks rest
+  | .c1 a0 rest => a0 :: EChunkEnv.toBlocks rest
+  | .c2 a0 a1 rest => a0 :: a1 :: EChunkEnv.toBlocks rest
+  | .c3 a0 a1 a2 rest => a0 :: a1 :: a2 :: EChunkEnv.toBlocks rest
+  | .c4 a0 a1 a2 a3 rest => a0 :: a1 :: a2 :: a3 :: EChunkEnv.toBlocks rest
+  | .c5 a0 a1 a2 a3 a4 rest => a0 :: a1 :: a2 :: a3 :: a4 :: EChunkEnv.toBlocks rest
+  | .c6 a0 a1 a2 a3 a4 a5 rest => a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: EChunkEnv.toBlocks rest
+  | .c7 a0 a1 a2 a3 a4 a5 a6 rest => a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: EChunkEnv.toBlocks rest
+
+private theorem EChunkEnv.toList_push {α : Type} (v : α) (ce : EChunkEnv α) :
+    (ce.push v).toList = v :: ce.toList := by
+  cases ce <;> rfl
+
+private theorem EChunkEnv.toList_ofArgs {α : Type} (args : List α) :
+    (EChunkEnv.ofArgs args).toList = args.reverse := by
+  suffices ∀ (xs : List α) (ce : EChunkEnv α),
+      (xs.foldl (fun c v => c.push v) ce).toList = xs.reverse ++ ce.toList by
+    simpa [EChunkEnv.ofArgs, EChunkEnv.toList, EChunkEnv.toBlocks] using this args (.c0 [])
+  intro xs
+  induction xs with
+  | nil => intro ce; rfl
+  | cons x xs ih =>
+      intro ce
+      simp only [List.foldl_cons, List.reverse_cons, List.append_assoc, List.singleton_append]
+      rw [ih (ce.push x), EChunkEnv.toList_push]
+
+private theorem EChunkEnv.getBlocks_eq {α : Type} (d : α) :
+    ∀ (rest : List (α × α × α × α × α × α × α × α)) (i : Nat),
+      EChunkEnv.getBlocks d rest (i / 8) (i % 8) = (EChunkEnv.toBlocks rest).getD i d
+  | [], i => by simp [EChunkEnv.getBlocks, EChunkEnv.toBlocks]
+  | (b0, b1, b2, b3, b4, b5, b6, b7) :: rest, i => by
+      by_cases hi : i < 8
+      · have hq : i / 8 = 0 := Nat.div_eq_of_lt hi
+        have hr : i % 8 = i := Nat.mod_eq_of_lt hi
+        rw [hq, hr]
+        match i, hi with
+        | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ => rfl
+      · have hge : 8 ≤ i := Nat.le_of_not_lt hi
+        have hdiv : i / 8 = (i - 8) / 8 + 1 := by omega
+        have hmod : i % 8 = (i - 8) % 8 := by omega
+        rw [hdiv, hmod]
+        simp only [EChunkEnv.getBlocks, EChunkEnv.toBlocks]
+        rw [EChunkEnv.getBlocks_eq d rest (i - 8)]
+        obtain ⟨k, rfl⟩ : ∃ k, i = k + 8 := ⟨i - 8, by omega⟩
+        simp [List.getD]
+
+private theorem EChunkEnv.getD_eq_toList {α : Type} (d : α) (ce : EChunkEnv α) (i : Nat) :
+    ce.getD d i = ce.toList.getD i d := by
+  cases ce with
+  | c0 rest => exact EChunkEnv.getBlocks_eq d rest i
+  | c1 a0 rest =>
+      cases i with
+      | zero => rfl
+      | succ i' => exact EChunkEnv.getBlocks_eq d rest i'
+  | c2 a0 a1 rest =>
+      match i with
+      | 0 | 1 => rfl
+      | i' + 2 => exact EChunkEnv.getBlocks_eq d rest i'
+  | c3 a0 a1 a2 rest =>
+      match i with
+      | 0 | 1 | 2 => rfl
+      | i' + 3 => exact EChunkEnv.getBlocks_eq d rest i'
+  | c4 a0 a1 a2 a3 rest =>
+      match i with
+      | 0 | 1 | 2 | 3 => rfl
+      | i' + 4 => exact EChunkEnv.getBlocks_eq d rest i'
+  | c5 a0 a1 a2 a3 a4 rest =>
+      match i with
+      | 0 | 1 | 2 | 3 | 4 => rfl
+      | i' + 5 => exact EChunkEnv.getBlocks_eq d rest i'
+  | c6 a0 a1 a2 a3 a4 a5 rest =>
+      match i with
+      | 0 | 1 | 2 | 3 | 4 | 5 => rfl
+      | i' + 6 => exact EChunkEnv.getBlocks_eq d rest i'
+  | c7 a0 a1 a2 a3 a4 a5 a6 rest =>
+      match i with
+      | 0 | 1 | 2 | 3 | 4 | 5 | 6 => rfl
+      | i' + 7 => exact EChunkEnv.getBlocks_eq d rest i'
+
+private def LoopSlot.toKParamDesc : LoopSlot → KeccakNeonPermute.KParamDesc
+  | .sc 1 => .rcBase
+  | .sc i => .pass i
+  | .ctr => .rcOff
+  | .lane k => .lane k
+
+private def LoopSlot.toKExitDesc : LoopSlot → KeccakNeonPermute.KExitDesc
+  | .sc 1 => .rcBase
+  | .sc i => .pass i
+  | .ctr => .pass 15
+  | .lane k => .lane k
+
+private def KeccakLoopCfg.exitSlots (cfg : KeccakLoopCfg) : List LoopSlot :=
+  cfg.exitIdx.map fun i => cfg.slots.getD i (.sc 0)
+
+private def KeccakLoopCfg.toFlatCfg (cfg : KeccakLoopCfg) : MlKemV5RejKeccak.KeccakLoopCfg :=
+  MlKemV5RejKeccak.KeccakLoopCfg.ofSpills
+    (cfg.slots.map LoopSlot.toKParamDesc)
+    cfg.spills cfg.exitSpills cfg.clobbers
+    (cfg.exitSlots.map LoopSlot.toKExitDesc)
+
+private def noDupNatE : List Nat → Bool
+  | [] => true
+  | x :: xs => !(xs.contains x) && noDupNatE xs
+
+private def checkEncaps1KeccakLoop (cfg : KeccakLoopCfg) : Bool :=
+  cfg.slots.all (fun | .sc i => i < 16 | _ => true) &&
+  cfg.exitIdx.all (fun i => i < cfg.slots.length) &&
+  cfg.exitSlots.all (fun | .sc i => i < 16 | .ctr => false | _ => true) &&
+  cfg.spills.all (fun p => p.1 + 16 ≤ 16896 && cfg.clobbers.contains p.1) &&
+  cfg.exitSpills.all (fun p => p.1 + 16 ≤ 16896 && cfg.clobbers.contains p.1) &&
+  noDupNatE (cfg.spills.map Prod.fst) &&
+  noDupNatE (cfg.exitSpills.map Prod.fst) &&
+  cfg.clobbers.all (fun o => o % 16 == 0) &&
+  (cfg.toFlatCfg.slots.map Prod.fst == cfg.clobbers) &&
+  MlKemV5RejKeccak.checkKeccak24Flat mlkemV5Encaps1_l1 cfg.b0 cfg.eb 16896 cfg.toFlatCfg
+
+private theorem list_find?_eq_some_of_nodupE {l : List (Nat × Nat)} {a b : Nat}
+    (hNd : noDupNatE (l.map Prod.fst) = true) (hMem : (a, b) ∈ l) :
+    l.find? (fun p => p.1 == a) = some (a, b) := by
+  induction l with
+  | nil => cases hMem
+  | cons hd tl ih =>
+      rcases hd with ⟨x, y⟩
+      simp only [List.map_cons, noDupNatE, Bool.and_eq_true, Bool.not_eq_true'] at hNd
+      simp only [List.find?_cons]
+      rcases List.mem_cons.mp hMem with hEq | hInTl
+      · rcases Prod.mk.inj hEq with ⟨rfl, rfl⟩; simp
+      · have hNe : x ≠ a := by
+          intro h; subst h
+          have hC : (tl.map Prod.fst).contains x = true :=
+            List.contains_iff_mem.mpr (List.mem_map.mpr ⟨(x, b), hInTl, rfl⟩)
+          rw [hNd.1] at hC; cases hC
+        simp only [beq_eq_false_iff_ne.mpr hNe]
+        exact ih hNd.2 hInTl
+
+private theorem rcBytes_eq_keccakRcAtom {rcBytes : List (BitVec 8)}
+    (hLen : rcBytes.length = 192)
+    (hAll : ∀ r < 24, (rcBytes.drop (8 * r)).take 8 = leBytes64 (keccakRoundConstants.getD r 0#64)) :
+    rcBytes = KeccakNeonDefs.keccakRcAtom.bytes := by
+  have hAtomLen : KeccakNeonDefs.keccakRcAtom.bytes.length = 192 :=
+    LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Rodata.keccakRcAtom_bytes_len
+  refine List.ext_getElem (hLen.trans hAtomLen.symm) fun i hi1 hi2 => ?_
+  have hr : i / 8 < 24 := by omega
+  have hEq := (hAll (i / 8) hr).trans
+    (SampleNttLoopDefs.keccakRcAtom_slice_eq_leBytes64 hr).symm
+  have hGet := congrArg (fun l => l[i % 8]?) hEq
+  have hm : i % 8 < 8 := by omega
+  simp only [List.getElem?_take, hm, ↓reduceIte, List.getElem?_drop,
+    show 8 * (i / 8) + i % 8 = i by omega,
+    List.getElem?_eq_getElem hi1, List.getElem?_eq_getElem hi2, Option.some.injEq] at hGet
+  exact hGet
+
+private theorem getD_range16_map (sc : List (BitVec 64)) (i : Nat) (hi : i < 16) :
+    ((List.range 16).map fun j => Val.int .w64 (sc.getD j 0#64)).getD i (.int .w64 0#64) =
+      Val.int .w64 (sc.getD i 0#64) := by
+  rw [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hi]
+  rfl
+
+private theorem evalLoopParams_of_loopSlots (ab0 : BitVec 64) (sc : List (BitVec 64))
+    (s0 s1 : KeccakState) :
+    ∀ (slots : List LoopSlot),
+      slots.all (fun | .sc i => i < 16 | _ => true) = true →
+      KeccakNeonPermute.evalLoopParams ab0 s0 s1 (sc.getD 1 0#64) 0#64
+        ((List.range 16).map fun i => Val.int .w64 (sc.getD i 0#64))
+        (slots.map LoopSlot.toKParamDesc) =
+      (slots.map fun
+        | .sc i => SymVal.val (.int .w64 (sc.getD i 0#64))
+        | .ctr => SymVal.val (.int .w64 (BitVec.ofNat 64 (8 * 0)))
+        | .lane k => SymVal.val (.v128 (dualLane s0 s1 k))).map (SymVal.eval fun _ => 0#64)
+  | [], _ => rfl
+  | sl :: rest, hAll => by
+      simp only [List.all_cons, Bool.and_eq_true] at hAll
+      have hTail := evalLoopParams_of_loopSlots ab0 sc s0 s1 rest hAll.2
+      rw [List.map_cons, List.map_cons, List.map_cons]
+      cases sl with
+      | ctr => simp only [LoopSlot.toKParamDesc, KeccakNeonPermute.evalLoopParams, SymVal.eval, hTail]
+      | lane k => simp only [LoopSlot.toKParamDesc, KeccakNeonPermute.evalLoopParams, SymVal.eval, hTail]
+      | sc i =>
+          have hi : i < 16 := by simpa using hAll.1
+          match i, hi with
+          | 1, _ => simp only [LoopSlot.toKParamDesc, KeccakNeonPermute.evalLoopParams, SymVal.eval, hTail]
+          | 0, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ | 8, _
+          | 9, _ | 10, _ | 11, _ | 12, _ | 13, _ | 14, _ | 15, _ =>
+              simp only [LoopSlot.toKParamDesc, KeccakNeonPermute.evalLoopParams, SymVal.eval, hTail,
+                getD_range16_map sc _ (by omega)]
+
+private theorem evalLoopExitArgs_of_loopSlots (ab0 : BitVec 64) (sc : List (BitVec 64))
+    (s0 s1 : KeccakState) :
+    ∀ (slots : List LoopSlot),
+      slots.all (fun | .sc i => i < 16 | .ctr => false | _ => true) = true →
+      KeccakNeonPermute.evalLoopExitArgs ab0 s0 s1 (sc.getD 1 0#64)
+        ((List.range 16).map fun i => Val.int .w64 (sc.getD i 0#64))
+        (slots.map LoopSlot.toKExitDesc) =
+      (slots.map fun
+        | .sc i => SymVal.val (.int .w64 (sc.getD i 0#64))
+        | .ctr => SymVal.val (.int .w64 (BitVec.ofNat 64 (8 * 0)))
+        | .lane k => SymVal.val (.v128 (dualLane s0 s1 k))).map (SymVal.eval fun _ => 0#64)
+  | [], _ => rfl
+  | sl :: rest, hAll => by
+      simp only [List.all_cons, Bool.and_eq_true] at hAll
+      have hTail := evalLoopExitArgs_of_loopSlots ab0 sc s0 s1 rest hAll.2
+      rw [List.map_cons, List.map_cons, List.map_cons]
+      cases sl with
+      | ctr => simp at hAll
+      | lane k => simp only [LoopSlot.toKExitDesc, KeccakNeonPermute.evalLoopExitArgs, SymVal.eval, hTail]
+      | sc i =>
+          have hi : i < 16 := by simpa using hAll.1
+          match i, hi with
+          | 1, _ => simp only [LoopSlot.toKExitDesc, KeccakNeonPermute.evalLoopExitArgs, SymVal.eval, hTail]
+          | 0, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ | 8, _
+          | 9, _ | 10, _ | 11, _ | 12, _ | 13, _ | 14, _ | 15, _ =>
+              simp only [LoopSlot.toKExitDesc, KeccakNeonPermute.evalLoopExitArgs, SymVal.eval, hTail,
+                getD_range16_map sc _ (by omega)]
+
+private theorem mkLoopExitSargs_eq_exitSlots (cfg : KeccakLoopCfg) (sc : List (BitVec 64))
+    (st : Nat → BitVec 128) (hIdx : cfg.exitIdx.all (fun i => i < cfg.slots.length) = true) :
+    mkLoopExitSargs cfg sc st =
+      cfg.exitSlots.map fun
+        | .sc i => .val (.int .w64 (sc.getD i 0#64))
+        | .ctr => .val (.int .w64 (BitVec.ofNat 64 (8 * 0)))
+        | .lane k => .val (.v128 (st k)) := by
+  unfold mkLoopExitSargs KeccakLoopCfg.exitSlots mkLoopSargs
+  rw [List.map_map]
+  refine List.map_congr_left fun i hi => ?_
+  have hLt : i < cfg.slots.length := by
+    have := List.all_eq_true.mp hIdx i hi
+    simpa using this
+  simp only [Function.comp_def, List.getD, List.getElem?_map, List.getElem?_eq_getElem hLt,
+    Option.map_some, Option.getD_some]
+
+private theorem keccakLoop24Stmt_of_check (cfg : KeccakLoopCfg)
+    (hchk : checkEncaps1KeccakLoop cfg = true) :
+    KeccakLoop24Stmt cfg := by
+  unfold checkEncaps1KeccakLoop at hchk
+  simp only [Bool.and_eq_true, beq_iff_eq] at hchk
+  rcases hchk with ⟨⟨⟨⟨⟨⟨⟨⟨⟨hInSc, hExIdx⟩, hExSc⟩, hSpAll⟩, hExSpAll⟩, hSpNd⟩, hExSpNd⟩, hClob16⟩, hSlotsW⟩, hFlat⟩
+  intro symAddr ab tls Stop rs sc rcBytes stack s0 s1 hRcLen hRcAll hStLen hSp hCont
+  have hRcEq := rcBytes_eq_keccakRcAtom hRcLen hRcAll
+  subst hRcEq
+  have hInEq :
+      KeccakNeonPermute.evalLoopParams (ab 0) s0 s1 (sc.getD 1 0#64) 0#64
+        ((List.range 16).map fun i => Val.int .w64 (sc.getD i 0#64))
+        cfg.toFlatCfg.params =
+      (mkLoopSargs cfg sc 0 (dualLane s0 s1)).map (SymVal.eval fun _ => 0#64) :=
+    evalLoopParams_of_loopSlots (ab 0) sc s0 s1 cfg.slots hInSc
+  rw [← hInEq]
+  refine MlKemV5RejKeccak.bufReaches_keccak24_of_check cfg.toFlatCfg hFlat (stkIdx := 0) (rcIdx := 1)
+    (by decide) (by decide) hStLen ?_ rfl rfl ?_
+  · intro p hp k hk
+    simp only [MlKemV5RejKeccak.KeccakLoopCfg.inSlots, KeccakLoopCfg.toFlatCfg,
+      MlKemV5RejKeccak.KeccakLoopCfg.ofSpills, List.mem_map] at hp
+    rcases hp with ⟨⟨o, inL, outL⟩, ⟨o', ho', hEq⟩, rfl⟩
+    cases hEq
+    dsimp only at hk
+    rw [Option.map_eq_some_iff] at hk
+    rcases hk with ⟨⟨o1, l1⟩, hFind, rfl⟩
+    have hMemIn : (o1, l1) ∈ cfg.spills := List.mem_of_find?_eq_some hFind
+    have hCond := List.find?_some hFind
+    simp only [beq_iff_eq] at hCond; subst hCond
+    have hBnd := List.all_eq_true.mp hSpAll (o1, l1) hMemIn
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hBnd
+    simpa only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : o1 < 2 ^ 64)] using hSp (o1, l1) hMemIn
+  · intro stack' hLen' hOutSlots hOutPres
+    have hExEq :
+        KeccakNeonPermute.evalLoopExitArgs (ab 0) (keccakF1600 s0) (keccakF1600 s1) (sc.getD 1 0#64)
+          ((List.range 16).map fun i => Val.int .w64 (sc.getD i 0#64))
+          cfg.toFlatCfg.exitArgs =
+        (mkLoopExitSargs cfg sc (dualLane (keccakF1600 s0) (keccakF1600 s1))).map (SymVal.eval fun _ => 0#64) := by
+      rw [mkLoopExitSargs_eq_exitSlots cfg sc _ hExIdx]
+      exact evalLoopExitArgs_of_loopSlots (ab 0) sc (keccakF1600 s0) (keccakF1600 s1) cfg.exitSlots hExSc
+    rw [hExEq]
+    refine hCont stack' hLen' ?_ ?_
+    · intro p hp
+      have hBnd := List.all_eq_true.mp hExSpAll p hp
+      simp only [Bool.and_eq_true, decide_eq_true_eq, List.contains_iff_mem] at hBnd
+      have hInAll : p.1 ∈ (cfg.clobbers ++ cfg.spills.map Prod.fst ++ cfg.exitSpills.map Prod.fst).eraseDups := by
+        rw [List.mem_eraseDups]; exact List.mem_append_left _ (List.mem_append_left _ hBnd.2)
+      have hFind : cfg.exitSpills.find? (fun q => q.1 == p.1) = some (p.1, p.2) :=
+        list_find?_eq_some_of_nodupE hExSpNd hp
+      have hInOut : (BitVec.ofNat 64 p.1, some p.2) ∈ cfg.toFlatCfg.outSlots := by
+        simp only [MlKemV5RejKeccak.KeccakLoopCfg.outSlots, KeccakLoopCfg.toFlatCfg,
+          MlKemV5RejKeccak.KeccakLoopCfg.ofSpills, List.mem_map]
+        exact ⟨(p.1, (cfg.spills.find? fun q => q.1 == p.1).map Prod.snd, some p.2),
+          ⟨p.1, hInAll, by simp [hFind]⟩, rfl⟩
+      simpa only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : p.1 < 2 ^ 64)] using
+        hOutSlots _ hInOut p.2 rfl
+    · intro k hk hNotClob
+      refine List.ext_getElem (by simp [hLen', hStLen]) fun j hj1 hj2 => ?_
+      have hj : j < 16 := by simp [hLen'] at hj1; omega
+      have hByte : stack'[16 * k + j]? = stack[16 * k + j]? := by
+        refine hOutPres (16 * k + j) fun o ho => ?_
+        rw [hSlotsW] at ho
+        have hMod : o % 16 = 0 := by
+          have := List.all_eq_true.mp hClob16 o ho
+          simpa using this
+        have hNe : o ≠ 16 * k := fun h => hNotClob (h ▸ ho)
+        omega
+      simp only [List.getElem_take, List.getElem_drop]
+      have h1 : stack'[16 * k + j]? = some stack'[16 * k + j] := List.getElem?_eq_getElem (by omega)
+      have h2 : stack[16 * k + j]? = some stack[16 * k + j] := List.getElem?_eq_getElem (by omega)
+      rw [h1, h2] at hByte
+      exact Option.some.inj hByte
 
 private def cfgL1 : KeccakLoopCfg :=
   { b0 := 9, b2 := 11, b3 := 12, eb := 13, rcIdx := 48, rcAddrVar := 55,
@@ -691,14 +983,23 @@ private def cfgL8 : KeccakLoopCfg :=
     exitSpills := [(2000, 1), (2208, 23)],
     clobbers := [1920, 1984, 2000, 2032, 2048, 2064, 2080, 2176, 2208] }
 
-private theorem keccakLoop1_ok : KeccakLoop24Stmt cfgL1 := by prove_keccak_24_loop cfgL1
-private theorem keccakLoop2_ok : KeccakLoop24Stmt cfgL2 := by prove_keccak_24_loop cfgL2
-private theorem keccakLoop3_ok : KeccakLoop24Stmt cfgL3 := by prove_keccak_24_loop cfgL3
-private theorem keccakLoop4_ok : KeccakLoop24Stmt cfgL4 := by prove_keccak_24_loop cfgL4
-private theorem keccakLoop5_ok : KeccakLoop24Stmt cfgL5 := by prove_keccak_24_loop cfgL5
-private theorem keccakLoop6_ok : KeccakLoop24Stmt cfgL6 := by prove_keccak_24_loop cfgL6
-private theorem keccakLoop7_ok : KeccakLoop24Stmt cfgL7 := by prove_keccak_24_loop cfgL7
-private theorem keccakLoop8_ok : KeccakLoop24Stmt cfgL8 := by prove_keccak_24_loop cfgL8
+private theorem keccakLoop1_chk : checkEncaps1KeccakLoop cfgL1 = true := by rfl_kernel
+private theorem keccakLoop2_chk : checkEncaps1KeccakLoop cfgL2 = true := by rfl_kernel
+private theorem keccakLoop3_chk : checkEncaps1KeccakLoop cfgL3 = true := by rfl_kernel
+private theorem keccakLoop4_chk : checkEncaps1KeccakLoop cfgL4 = true := by rfl_kernel
+private theorem keccakLoop5_chk : checkEncaps1KeccakLoop cfgL5 = true := by rfl_kernel
+private theorem keccakLoop6_chk : checkEncaps1KeccakLoop cfgL6 = true := by rfl_kernel
+private theorem keccakLoop7_chk : checkEncaps1KeccakLoop cfgL7 = true := by rfl_kernel
+private theorem keccakLoop8_chk : checkEncaps1KeccakLoop cfgL8 = true := by rfl_kernel
+
+private theorem keccakLoop1_ok : KeccakLoop24Stmt cfgL1 := keccakLoop24Stmt_of_check cfgL1 keccakLoop1_chk
+private theorem keccakLoop2_ok : KeccakLoop24Stmt cfgL2 := keccakLoop24Stmt_of_check cfgL2 keccakLoop2_chk
+private theorem keccakLoop3_ok : KeccakLoop24Stmt cfgL3 := keccakLoop24Stmt_of_check cfgL3 keccakLoop3_chk
+private theorem keccakLoop4_ok : KeccakLoop24Stmt cfgL4 := keccakLoop24Stmt_of_check cfgL4 keccakLoop4_chk
+private theorem keccakLoop5_ok : KeccakLoop24Stmt cfgL5 := keccakLoop24Stmt_of_check cfgL5 keccakLoop5_chk
+private theorem keccakLoop6_ok : KeccakLoop24Stmt cfgL6 := keccakLoop24Stmt_of_check cfgL6 keccakLoop6_chk
+private theorem keccakLoop7_ok : KeccakLoop24Stmt cfgL7 := keccakLoop24Stmt_of_check cfgL7 keccakLoop7_chk
+private theorem keccakLoop8_ok : KeccakLoop24Stmt cfgL8 := keccakLoop24Stmt_of_check cfgL8 keccakLoop8_chk
 
 /-! ## 4. Byte-Exact Patch-List Symbolic Stepper (`PatchSim`) & Squeeze Helpers -/
 
@@ -1561,7 +1862,7 @@ private def rejEnvGet (env : List RejVal) (v : VarId) : RejVal := env.getD v .ig
 private def hasDeltaVal (vs : List RejVal) : Bool :=
   vs.any fun | .delta _ => true | _ => false
 
-private def stepRejPure (zeroDelta : Bool) (p : CorePureOp) (args : List VarId) (env : List RejVal) :
+private def stepRejPureWith (zeroDelta : Bool) (p : CorePureOp) (args : List VarId) (get : VarId → RejVal) :
     Option RejVal :=
   match p with
   | .const .w64 v => match args with | [] => some (.const64 v) | _ => none
@@ -1569,7 +1870,7 @@ private def stepRejPure (zeroDelta : Bool) (p : CorePureOp) (args : List VarId) 
   | .bin bop w =>
     match bop, w, args with
     | .add, .w64, [a, b] =>
-      match rejEnvGet env a, rejEnvGet env b with
+      match get a, get b with
       | .srcOff off, .const64 k =>
         let off' := (off + k.toNat) % 2 ^ 64
         if off' < 24 then some (.srcOff off') else none
@@ -1578,38 +1879,38 @@ private def stepRejPure (zeroDelta : Bool) (p : CorePureOp) (args : List VarId) 
       | .delta k, .const64 kv => if kv == 1#64 then some (.delta (k + 1)) else none
       | _, _ => none
     | .shl, .w64, [a, b] =>
-      match rejEnvGet env a, rejEnvGet env b with
+      match get a, get b with
       | .sampled, .const64 kv => if kv == 1#64 then some .sampledShl1 else none
       | .delta k, .const64 kv => if kv == 1#64 then some (.deltaShl1 k) else none
       | _, _ => none
     | .or, .w64, [a, b] =>
-      match rejEnvGet env a, rejEnvGet env b with
+      match get a, get b with
       | .const64 v1, .const64 v2 => if v1 == 0#64 && v2 == 0#64 && zeroDelta then some (.delta 0) else none
       | _, _ => none
     | .lshr, .w32, [a, b] =>
-      match rejEnvGet env a, rejEnvGet env b with
+      match get a, get b with
       | .byte32 off, .const32 kv => if kv == 4#32 then some (.byteShr32 off) else none
       | _, _ => none
     | .shl, .w32, [a, b] =>
-      match rejEnvGet env a, rejEnvGet env b with
+      match get a, get b with
       | .byte32 off, .const32 kv => if kv == 4#32 then some (.byteShl32 off) else none
       | _, _ => none
     | .or, .w32, [a, b] =>
-      match rejEnvGet env a, rejEnvGet env b with
+      match get a, get b with
       | .byteShr32 o1, .byteShl32 o2 =>
         if o2 == o1 + 1 && o1 % 3 == 1 && o2 < 24 then some (.cand32 (2 * (o1 / 3) + 1)) else none
       | _, _ => none
     | .sub, .w32, [a, b] =>
-      match rejEnvGet env a, rejEnvGet env b with
+      match get a, get b with
       | .cand32 c, .const32 k => some (.sub32 c k.toNat)
       | _, _ => none
     | _, _, _ => none
   | .zext src dst =>
     match src, dst, args with
     | .w8, .w64, [a] =>
-      match rejEnvGet env a with | .byte8 off => some (.byte64 off) | _ => none
+      match get a with | .byte8 off => some (.byte64 off) | _ => none
     | .w32, .w64, [a] =>
-      match rejEnvGet env a with
+      match get a with
       | .cand32 c => some (.cand64 c)
       | .byteShr32 off => some (.byteShr64 off)
       | .const32 kv => if kv == 1#32 && zeroDelta then some (.delta 1) else none
@@ -1618,18 +1919,18 @@ private def stepRejPure (zeroDelta : Bool) (p : CorePureOp) (args : List VarId) 
   | .trunc src dst =>
     match src, dst, args with
     | .w64, .w32, [a] =>
-      match rejEnvGet env a with
+      match get a with
       | .byte64 off => some (.byte32 off)
       | .cand64 c => some (.cand32 c)
       | .byteShr64 off => some (.byteShr32 off)
       | _ => none
     | .w64, .w16, [a] =>
-      match rejEnvGet env a with | .cand64 c => some (.cand16 c) | _ => none
+      match get a with | .cand64 c => some (.cand16 c) | _ => none
     | _, _, _ => none
   | .insertBits w lo width =>
     match w, lo, width, args with
     | .w32, 8, 4, [a, b] =>
-      match rejEnvGet env a, rejEnvGet env b with
+      match get a, get b with
       | .byte32 o0, .byte32 o1 =>
         if o1 == o0 + 1 && o0 % 3 == 0 && o0 < 24 then some (.cand32 (2 * (o0 / 3))) else none
       | _, _ => none
@@ -1637,12 +1938,12 @@ private def stepRejPure (zeroDelta : Bool) (p : CorePureOp) (args : List VarId) 
   | .cmp pred w =>
     match pred, w, args with
     | .uge, .w32, [a, b] =>
-      match rejEnvGet env a, rejEnvGet env b with
+      match get a, get b with
       | .cand32 c, .const32 k =>
         if k.toNat == 3328 || k.toNat == 3329 then some (.uge32 c k.toNat) else none
       | _, _ => none
     | .eq, .w32, [a, b] =>
-      match rejEnvGet env a, rejEnvGet env b with
+      match get a, get b with
       | .sub32 c imm, .const32 kv => if kv == 0#32 then some (.eq32 c imm) else some .ign
       | _, _ => some .ign
     | .slt, .w32, [_, _] => some .ign
@@ -1651,7 +1952,7 @@ private def stepRejPure (zeroDelta : Bool) (p : CorePureOp) (args : List VarId) 
   | .boolNot =>
     match args with
     | [a] =>
-      match rejEnvGet env a with
+      match get a with
       | .uge32 c imm => if imm == 3329 then some (.lt3329 c true) else none
       | .eq32 c imm => some (.ne32 c imm)
       | .gt3328 c => some (.lt3329 c true)
@@ -1661,12 +1962,22 @@ private def stepRejPure (zeroDelta : Bool) (p : CorePureOp) (args : List VarId) 
   | .boolAnd =>
     match args with
     | [a, b] =>
-      match rejEnvGet env a, rejEnvGet env b with
+      match get a, get b with
       | .uge32 c imm1, .ne32 c' imm2 =>
         if imm1 == 3328 && imm2 == 3328 && c == c' then some (.gt3328 c) else none
       | _, _ => none
     | _ => none
   | _ => none
+
+private def stepRejPure (zeroDelta : Bool) (p : CorePureOp) (args : List VarId) (env : List RejVal) :
+    Option RejVal :=
+  stepRejPureWith zeroDelta p args (rejEnvGet env)
+
+private theorem stepRejPureWith_congr (zeroDelta : Bool) (p : CorePureOp) (args : List VarId)
+    {g1 g2 : VarId → RejVal} (h : ∀ v, g1 v = g2 v) :
+    stepRejPureWith zeroDelta p args g1 = stepRejPureWith zeroDelta p args g2 := by
+  have hEq : g1 = g2 := funext h
+  rw [hEq]
 
 private def stepRejOp (zeroDelta : Bool) (op : Op) (env : List RejVal) (wrote : Option (Nat × Nat)) :
     Option (List RejVal × Option (Nat × Nat)) :=
@@ -1829,13 +2140,271 @@ private def checkRejDag (fn : V4Fn) (bExit : BlockId) (nPre : Nat)
     checkRejNode fn bExit nPre checked sigOf bid st pd &&
     checkRejDag fn bExit nPre sigOf rest ((bid, st, pd) :: checked)
 
+private def stepRejOpFE (zeroDelta : Bool) (op : Op) (cenv : EChunkEnv RejVal) (wrote : Option (Nat × Nat)) :
+    Option (EChunkEnv RejVal × Option (Nat × Nat)) :=
+  match op with
+  | .pure p args => (stepRejPureWith zeroDelta p args (cenv.getD .ign)).map fun r => (cenv.push r, wrote)
+  | .load .w8 a =>
+    match cenv.getD .ign a with
+    | .srcOff off => if off < 24 then some (cenv.push (.byte8 off), wrote) else none
+    | _ => none
+  | .store .w16 a v =>
+    match wrote, cenv.getD .ign a, cenv.getD .ign v with
+    | none, .hwsCur, .cand16 c => if zeroDelta then some (cenv, some (0, c)) else none
+    | none, .hwsAddr k, .cand16 c => some (cenv, some (k, c))
+    | _, _, _ => none
+  | _ => none
+
+private def stepRejOpsFE (zeroDelta : Bool) :
+    List Op → EChunkEnv RejVal → Option (Nat × Nat) → Option (EChunkEnv RejVal × Option (Nat × Nat))
+  | [], cenv, w => some (cenv, w)
+  | op :: rest, cenv, w =>
+    match stepRejOpFE zeroDelta op cenv w with
+    | none => none
+    | some (cenv', w') => stepRejOpsFE zeroDelta rest cenv' w'
+
+private theorem stepRejOpFE_eq (zeroDelta : Bool) (op : Op) (cenv : EChunkEnv RejVal) (w : Option (Nat × Nat)) :
+    match stepRejOpFE zeroDelta op cenv w, stepRejOp zeroDelta op cenv.toList w with
+    | none, none => True
+    | some (ce', w1), some (e', w2) => ce'.toList = e' ∧ w1 = w2
+    | _, _ => False := by
+  have hGet : ∀ v, cenv.getD .ign v = rejEnvGet cenv.toList v := fun v => cenv.getD_eq_toList .ign v
+  cases op with
+  | pure p args =>
+      simp only [stepRejOpFE, stepRejOp, stepRejPure, stepRejPureWith_congr zeroDelta p args hGet]
+      cases stepRejPureWith zeroDelta p args (rejEnvGet cenv.toList) with
+      | none => trivial
+      | some r => exact ⟨EChunkEnv.toList_push r cenv, rfl⟩
+  | load lw a =>
+      cases lw with
+      | w8 =>
+          simp only [stepRejOpFE, stepRejOp, hGet]
+          cases rejEnvGet cenv.toList a with
+          | srcOff off =>
+              dsimp only
+              by_cases hlt : off < 24
+              · rw [ite_eq_left hlt, ite_eq_left hlt]; exact ⟨EChunkEnv.toList_push (.byte8 off) cenv, rfl⟩
+              · rw [ite_eq_right hlt, ite_eq_right hlt]; trivial
+          | _ => trivial
+      | w16 | w32 | w64 | w128 => trivial
+  | store sw a v =>
+      cases sw with
+      | w16 =>
+          simp only [stepRejOpFE, stepRejOp, hGet]
+          cases w with
+          | some _ => trivial
+          | none =>
+              cases rejEnvGet cenv.toList a with
+              | hwsCur =>
+                  cases rejEnvGet cenv.toList v with
+                  | cand16 c =>
+                      dsimp only
+                      by_cases hz : zeroDelta = true
+                      · rw [ite_eq_left hz, ite_eq_left hz]; exact ⟨rfl, rfl⟩
+                      · rw [ite_eq_right hz, ite_eq_right hz]; trivial
+                  | _ => trivial
+              | hwsAddr k =>
+                  cases rejEnvGet cenv.toList v with
+                  | cand16 c => exact ⟨rfl, rfl⟩
+                  | _ => trivial
+              | _ => trivial
+      | w8 | w32 | w64 | w128 => trivial
+  | _ => trivial
+
+private theorem stepRejOpsFE_eq (zeroDelta : Bool) :
+    ∀ (ops : List Op) (cenv : EChunkEnv RejVal) (w : Option (Nat × Nat)),
+      match stepRejOpsFE zeroDelta ops cenv w, stepRejOps zeroDelta ops cenv.toList w with
+      | none, none => True
+      | some (ce', w1), some (e', w2) => ce'.toList = e' ∧ w1 = w2
+      | _, _ => False
+  | [], _, _ => ⟨rfl, rfl⟩
+  | op :: rest, cenv, w => by
+      simp only [stepRejOpsFE, stepRejOps]
+      have h1 := stepRejOpFE_eq zeroDelta op cenv w
+      cases hF : stepRejOpFE zeroDelta op cenv w with
+      | none => cases hS : stepRejOp zeroDelta op cenv.toList w with | none => trivial | some _ => simp only [hF, hS] at h1
+      | some pF =>
+          cases hS : stepRejOp zeroDelta op cenv.toList w with
+          | none => simp only [hF, hS] at h1
+          | some pS =>
+              simp only [hF, hS] at h1; rcases pF with ⟨ce1, w1⟩; rcases pS with ⟨e1, w2⟩
+              rcases h1 with ⟨rfl, rfl⟩
+              exact stepRejOpsFE_eq zeroDelta rest ce1 w1
+
+private def checkRejTargetFE (bExit : BlockId) (nPre shift : Nat) (srcZero : Bool)
+    (checked : MlKemV5SymEngine.NatTrie (Nat × Option Nat)) (sigOf : BlockId → Option (List RejVal))
+    (nb : BlockId) (outVals : List RejVal) (expStage : Nat) (expPend : Option Nat) : Bool :=
+  if nb == bExit then
+    expStage == 16 && expPend.isNone && (outVals == rejExitSig nPre shift)
+  else
+    match checked.get? nb, sigOf nb, normRejOut shift outVals with
+    | some (st, pd), some expIn, some normOut =>
+      st == expStage && pd == expPend && normOut == expIn &&
+      (hasDeltaVal expIn || (srcZero && shift == 0))
+    | _, _, _ => false
+
+private def checkRejNodeFE (bExit : BlockId) (nPre : Nat)
+    (checked : MlKemV5SymEngine.NatTrie (Nat × Option Nat)) (sigOf : BlockId → Option (List RejVal))
+    (bid : BlockId) (stage : Nat) (pend : Option Nat) : Bool :=
+  match sigOf bid, encaps1BlkTree.get? bid with
+  | some inVals, some blk =>
+    let zeroDelta := !hasDeltaVal inVals
+    match stepRejOpsFE zeroDelta blk.ops (EChunkEnv.ofArgs inVals) none with
+    | some (cenv', wrote) =>
+      let wOk : Bool := match pend, wrote with
+        | none, none => true
+        | some c, some (0, c') => c == c'
+        | some _, none => true
+        | _, _ => false
+      let didWrite := wrote.isSome
+      let shift := if didWrite then 1 else 0
+      let remPend := if didWrite then none else pend
+      if !wOk then false
+      else match blk.term with
+      | .br nb na =>
+        checkRejTargetFE bExit nPre shift zeroDelta checked sigOf nb (na.map (cenv'.getD .ign)) stage remPend
+      | .condBr cv tb ta eb ea =>
+        if remPend.isSome || !(stage < 16) then false
+        else match rejCondInfo (cenv'.getD .ign cv) with
+        | some (c, flip) =>
+          if c != stage then false
+          else
+            let tVals := ta.map (cenv'.getD .ign)
+            let eVals := ea.map (cenv'.getD .ign)
+            let (accB, accV, rejB, rejV) := if flip then (eb, eVals, tb, tVals) else (tb, tVals, eb, eVals)
+            checkRejTargetFE bExit nPre shift zeroDelta checked sigOf accB accV (stage + 1) (some stage) &&
+            checkRejTargetFE bExit nPre shift zeroDelta checked sigOf rejB rejV (stage + 1) none
+        | none => false
+      | _ => false
+    | none => false
+  | _, _ => false
+
+private def checkRejDagFE (bExit : BlockId) (nPre : Nat)
+    (sigOf : BlockId → Option (List RejVal)) :
+    List (BlockId × Nat × Option Nat) → MlKemV5SymEngine.NatTrie (Nat × Option Nat) → Bool
+  | [], _ => true
+  | (bid, st, pd) :: rest, checked =>
+    checkRejNodeFE bExit nPre checked sigOf bid st pd &&
+    MlKemV5RejKeccak.forceTrie (checked.set bid (some (st, pd))) fun checked' =>
+      checkRejDagFE bExit nPre sigOf rest checked'
+
+private theorem checkRejTargetFE_eq (bExit : BlockId) (nPre shift : Nat) (srcZero : Bool)
+    {t : MlKemV5SymEngine.NatTrie (Nat × Option Nat)} {checked : List (BlockId × Nat × Option Nat)}
+    (hT : ∀ nb, t.get? nb = lookupNat checked nb)
+    (sigOf : BlockId → Option (List RejVal)) (nb : BlockId) (outVals : List RejVal)
+    (expStage : Nat) (expPend : Option Nat) :
+    checkRejTargetFE bExit nPre shift srcZero t sigOf nb outVals expStage expPend =
+      checkRejTarget bExit nPre shift srcZero checked sigOf nb outVals expStage expPend := by
+  unfold checkRejTargetFE checkRejTarget
+  rw [hT nb]
+
+private theorem checkRejNodeFE_eq (bExit : BlockId) (nPre : Nat)
+    {t : MlKemV5SymEngine.NatTrie (Nat × Option Nat)} {checked : List (BlockId × Nat × Option Nat)}
+    (hT : ∀ nb, t.get? nb = lookupNat checked nb)
+    (sigOf : BlockId → Option (List RejVal)) (bid : BlockId) (stage : Nat) (pend : Option Nat) :
+    checkRejNodeFE bExit nPre t sigOf bid stage pend =
+      checkRejNode mlkemV5Encaps1_l1 bExit nPre checked sigOf bid stage pend := by
+  unfold checkRejNodeFE checkRejNode
+  rw [encaps1BlkTree_get?]
+  cases sigOf bid with
+  | none => rfl
+  | some inVals =>
+      cases mlkemV5Encaps1_l1.blocks[bid]? with
+      | none => rfl
+      | some blk =>
+          dsimp only
+          have hOps := stepRejOpsFE_eq (!hasDeltaVal inVals) blk.ops (EChunkEnv.ofArgs inVals) none
+          rw [EChunkEnv.toList_ofArgs] at hOps
+          cases hF : stepRejOpsFE (!hasDeltaVal inVals) blk.ops (EChunkEnv.ofArgs inVals) none with
+          | none =>
+              cases hS : stepRejOps (!hasDeltaVal inVals) blk.ops inVals.reverse none with
+              | none => rfl
+              | some _ => simp only [hF, hS] at hOps
+          | some pF =>
+              cases hS : stepRejOps (!hasDeltaVal inVals) blk.ops inVals.reverse none with
+              | none => simp only [hF, hS] at hOps
+              | some pS =>
+                  simp only [hF, hS] at hOps; rcases pF with ⟨ce', w1⟩; rcases pS with ⟨e', w2⟩
+                  rcases hOps with ⟨rfl, rfl⟩
+                  have hGet : ∀ v, ce'.getD .ign v = rejEnvGet ce'.toList v := fun v => ce'.getD_eq_toList .ign v
+                  have hMap : ∀ vs : List VarId, vs.map (ce'.getD .ign) = vs.map (rejEnvGet ce'.toList) :=
+                    fun vs => List.map_congr_left fun v _ => hGet v
+                  dsimp only
+                  generalize (match pend, w1 with
+                    | none, none => true
+                    | some c, some (0, c') => c == c'
+                    | some _, none => true
+                    | _, _ => false) = wOk
+                  cases wOk with
+                  | false => rfl
+                  | true =>
+                      simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+                      cases blk.term with
+                      | br nb na =>
+                          dsimp only
+                          rw [hMap, checkRejTargetFE_eq _ _ _ _ hT]
+                      | condBr cv tb ta eb ea =>
+                          dsimp only
+                          rw [hGet cv, hMap ta, hMap ea]
+                          cases ((if w1.isSome then none else pend).isSome || !(stage < 16)) with
+                          | true => rfl
+                          | false =>
+                              simp only [Bool.false_eq_true, ↓reduceIte]
+                              cases rejCondInfo (rejEnvGet ce'.toList cv) with
+                              | none => rfl
+                              | some p =>
+                                  rcases p with ⟨c, flip⟩
+                                  dsimp only
+                                  cases (c != stage) with
+                                  | true => rfl
+                                  | false =>
+                                      simp only [Bool.false_eq_true, ↓reduceIte]
+                                      cases flip <;> simp only [↓reduceIte, Bool.false_eq_true, checkRejTargetFE_eq _ _ _ _ hT]
+                      | _ => rfl
+
+private theorem checkRejDagFE_eq (bExit : BlockId) (nPre : Nat)
+    (sigOf : BlockId → Option (List RejVal)) :
+    ∀ (order : List (BlockId × Nat × Option Nat))
+      (t : MlKemV5SymEngine.NatTrie (Nat × Option Nat))
+      (checked : List (BlockId × Nat × Option Nat)),
+      (∀ nb, t.get? nb = lookupNat checked nb) →
+      checkRejDagFE bExit nPre sigOf order t =
+        checkRejDag mlkemV5Encaps1_l1 bExit nPre sigOf order checked
+  | [], _, _, _ => rfl
+  | (bid, st, pd) :: rest, t, checked, hT => by
+      simp only [checkRejDagFE, checkRejDag]
+      have hForce : ∀ (tr : MlKemV5SymEngine.NatTrie (Nat × Option Nat))
+          (k : MlKemV5SymEngine.NatTrie (Nat × Option Nat) → Bool),
+          MlKemV5RejKeccak.forceTrie tr k = k tr := fun tr k => by cases tr <;> rfl
+      rw [hForce, checkRejNodeFE_eq bExit nPre hT]
+      congr 1
+      refine checkRejDagFE_eq bExit nPre sigOf rest _ ((bid, st, pd) :: checked) fun nb => ?_
+      rw [MlKemV5SymEngine.NatTrie.get?_set, hT nb]
+      simp only [lookupNat]
+      by_cases hEq : bid = nb
+      · subst hEq; simp only [Nat.beq_refl, ↓reduceIte]
+      · have hNe : Nat.beq bid nb = false := by
+          cases hb : Nat.beq bid nb with | false => rfl | true => exact absurd (Nat.eq_of_beq_eq_true hb) hEq
+        have hNe' : nb ≠ bid := Ne.symm hEq
+        simp only [hNe, hNe', Bool.false_eq_true, ↓reduceIte]
+
+private theorem checkRejDagFE_init_chk :
+    checkRejDagFE 46 35 (rejNodeSig 46 35) (rejDagOrder 46) .empty = true := by
+  rfl_kernel
+
+private theorem checkRejDagFE_refill_chk :
+    checkRejDagFE 103 34 (rejNodeSig 103 34) (rejDagOrder 103) .empty = true := by
+  rfl_kernel
+
 private theorem checkRejDag_init_true :
     checkRejDag mlkemV5Encaps1_l1 46 35 (rejNodeSig 46 35) (rejDagOrder 46) [] = true := by
-  decide
+  rw [← checkRejDagFE_eq 46 35 (rejNodeSig 46 35) (rejDagOrder 46) .empty [] (fun _ => rfl)]
+  exact checkRejDagFE_init_chk
 
 private theorem checkRejDag_refill_true :
     checkRejDag mlkemV5Encaps1_l1 103 34 (rejNodeSig 103 34) (rejDagOrder 103) [] = true := by
-  decide
+  rw [← checkRejDagFE_eq 103 34 (rejNodeSig 103 34) (rejDagOrder 103) .empty [] (fun _ => rfl)]
+  exact checkRejDagFE_refill_chk
 
 private def RejEnvMatches (ev : RejVal → Val) (env : List RejVal) (cenv : List Val) : Prop :=
   env.length = cenv.length ∧ ∀ (i : Nat) (rv : RejVal), env[i]? = some rv → rv ≠ .ign → cenv[i]? = some (ev rv)
@@ -2020,10 +2589,10 @@ private theorem stepRejPure_sound
       rejEnvMatches_get hM ha hNeA, rejEnvMatches_get hM hb hNeB, ev]
   cases p with
   | const w v =>
-    cases w <;> cases args <;> simp only [stepRejPure] at hStep
+    cases w <;> cases args <;> simp only [stepRejPure, stepRejPureWith] at hStep
     all_goals first | cases hStep; rfl | cases hStep
   | bin bop w =>
-    simp only [stepRejPure] at hStep; split at hStep
+    simp only [stepRejPure, stepRejPureWith] at hStep; split at hStep
     · next a b =>
       cases ha : rejEnvGet env a with
       | srcOff off =>
@@ -2173,7 +2742,7 @@ private theorem stepRejPure_sound
       | _ => rw [ha] at hStep; cases hStep
     · cases hStep
   | zext src dst =>
-    simp only [stepRejPure] at hStep; split at hStep
+    simp only [stepRejPure, stepRejPureWith] at hStep; split at hStep
     · next a =>
       cases ha : rejEnvGet env a with
       | byte8 off =>
@@ -2201,7 +2770,7 @@ private theorem stepRejPure_sound
       | _ => rw [ha] at hStep; cases hStep
     · cases hStep
   | trunc src dst =>
-    simp only [stepRejPure] at hStep; split at hStep
+    simp only [stepRejPure, stepRejPureWith] at hStep; split at hStep
     · next a =>
       cases ha : rejEnvGet env a with
       | byte64 off =>
@@ -2230,7 +2799,7 @@ private theorem stepRejPure_sound
       | _ => rw [ha] at hStep; cases hStep
     · cases hStep
   | insertBits w lo width =>
-    simp only [stepRejPure] at hStep; split at hStep
+    simp only [stepRejPure, stepRejPureWith] at hStep; split at hStep
     · next a b =>
       cases ha : rejEnvGet env a with
       | byte32 o0 =>
@@ -2252,7 +2821,7 @@ private theorem stepRejPure_sound
       | _ => rw [ha] at hStep; cases hStep
     · cases hStep
   | cmp pred w =>
-    simp only [stepRejPure] at hStep; split at hStep
+    simp only [stepRejPure, stepRejPureWith] at hStep; split at hStep
     · next a b =>
       cases ha : rejEnvGet env a with
       | cand32 c =>
@@ -2292,11 +2861,11 @@ private theorem stepRejPure_sound
     · cases hStep; exact absurd rfl hNe
     · cases hStep
   | ovf _ _ =>
-    simp only [stepRejPure] at hStep; split at hStep
+    simp only [stepRejPure, stepRejPureWith] at hStep; split at hStep
     · cases hStep; exact absurd rfl hNe
     · cases hStep
   | boolNot =>
-    simp only [stepRejPure] at hStep; split at hStep
+    simp only [stepRejPure, stepRejPureWith] at hStep; split at hStep
     · next a =>
       cases ha : rejEnvGet env a with
       | uge32 c imm =>
@@ -2329,7 +2898,7 @@ private theorem stepRejPure_sound
       | _ => rw [ha] at hStep; cases hStep
     · cases hStep
   | boolAnd =>
-    simp only [stepRejPure] at hStep; split at hStep
+    simp only [stepRejPure, stepRejPureWith] at hStep; split at hStep
     · next a b =>
       cases ha : rejEnvGet env a with
       | uge32 c1 imm1 =>
@@ -2366,7 +2935,7 @@ private theorem stepRejPure_sound
         | _ => rw [hb] at hStep; cases hStep
       | _ => rw [ha] at hStep; cases hStep
     · cases hStep
-  | _ => simp only [stepRejPure] at hStep; cases hStep
+  | _ => simp only [stepRejPure, stepRejPureWith] at hStep; cases hStep
 
 private theorem stepRejOp_sound
     {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec 64} {tls : BitVec 64}

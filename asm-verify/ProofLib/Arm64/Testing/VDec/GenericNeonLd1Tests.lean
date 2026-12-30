@@ -278,8 +278,8 @@ private def aluPermTblInsts : List (BitVec 32 × Instr) := [
   (packAddpScalar 0#5 3#5, .simdAddpScalar 0#5 3#5),
   -- shl d3, d3, #5
   (packShlScalar 5#6 3#5 3#5, .simdShlScalar 5#6 3#5 3#5),
-  -- pmull v3.1q, v0.1d, v1.1d (q=F is64=T)
-  (packPmull false true 1#5 0#5 3#5, .simdPmull false true 1#5 0#5 3#5),
+  -- pmull v3.8h, v0.8b, v1.8b (q=F is64=F, baseline AdvSIMD)
+  (packPmull false false 1#5 0#5 3#5, .simdPmull false false 1#5 0#5 3#5),
   -- umov x0, v3.d[0] (q=T op=F imm5=0b01000 imm4=7)
   (packInsDup true false 8#5 7#4 3#5 0#5, .simdInsDup true false 8#5 7#4 3#5 0#5)
 ]
@@ -326,7 +326,7 @@ private theorem aluPermTbl_decompiled :
       some (.simdDupScalar 24#5),
       some .simdAddpScalar,
       some (.simdShlScalar 5#6),
-      some (.simdPmull false true),
+      some (.simdPmull false false),
       some (.simdInsDup true false 8#5 7#4)
     ] := by
   decide +kernel
@@ -951,6 +951,25 @@ private def badSpPostSingleCFG : FnMachCFG := {
 
 private theorem badSpPostSingle_rejected :
     liftFn badSpPostSingleCFG (leafHints 2 0) = none := by
+  decide +kernel
+
+/-- 64-bit polynomial multiply `PMULL` (`is64 = true`, `FEAT_PMULL`) is rejected by baseline `liftFn`. -/
+private def pmull64CFG : FnMachCFG := {
+  entry := 0
+  blocks := [{
+    startOff := 0
+    insts := [
+      { inst := .simdInsDup true false 1#5 1#4 0#5 0#5 },
+      { inst := .simdInsDup true false 1#5 1#4 1#5 1#5 },
+      { inst := .simdPmull false true 1#5 0#5 3#5 },
+      { inst := .simdInsDup true false 8#5 7#4 3#5 0#5 }
+    ]
+    term := some { inst := .ret (.gpr 30#5) }
+  }]
+}
+
+private theorem pmull64_rejected :
+    liftFn pmull64CFG (leafHints 2 1) = none := by
   decide +kernel
 
 end NegativeTests

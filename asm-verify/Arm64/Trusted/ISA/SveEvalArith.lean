@@ -1102,7 +1102,8 @@ def execArith? {OsExt VmExt : Type} (op : SveInstr) (s : CpuState OsExt VmExt) :
     some ((s.writeZReg zd res).advancePC)
 
   | .movprfxUnpred zn zd =>
-    some ((s.writeZReg zd (s.readZReg zn)).advancePC)
+    let s1 := s.writeZReg zd (s.readZReg zn)
+    some ({ s1 with sve := { s1.sve with pendingMovprfx := some ⟨zd, none⟩ } }.advancePC)
 
   | .movprfxPred es zeroing pg zn zd =>
     let w := es.bits
@@ -1112,7 +1113,8 @@ def execArith? {OsExt VmExt : Type} (op : SveInstr) (s : CpuState OsExt VmExt) :
     let initVal := if zeroing then 0#2048 else s.readZReg zd
     let res := foldNat lanes initVal fun e acc =>
       if activePredElem pgVal e es.bytes then setZLane64 acc e w (getZLane64 znVal e w) else acc
-    some ((s.writeZReg zd res).advancePC)
+    let s1 := s.writeZReg zd res
+    some ({ s1 with sve := { s1.sve with pendingMovprfx := some ⟨zd, some (es, pg)⟩ } }.advancePC)
 
   | .selVec es pg zn zm zd =>
     let w := es.bits

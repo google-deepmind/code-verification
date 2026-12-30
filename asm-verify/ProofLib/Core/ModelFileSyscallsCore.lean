@@ -338,26 +338,40 @@ private theorem freeDynamicFds_invalidateDirSnapshots (fs : FsState) (dirIno : I
     freeDynamicFds (fs.invalidateDirSnapshots dirIno) = freeDynamicFds fs := by
   unfold freeDynamicFds
   refine List.countP_congr fun i _ => ?_
-  unfold FsState.invalidateDirSnapshots
+  unfold FsState.fds FsState.invalidateDirSnapshots
   dsimp only []
-  cases fs.fds (BitVec.ofNat 64 (i + 3)) with
+  cases fs.proc.fds (BitVec.ofNat 64 (i + 3)) with
   | none => rfl
-  | some desc =>
-    dsimp only []
-    by_cases hc : (desc.kind == .localDir && desc.ino == dirIno && desc.dirSnapshot.isSome) = true <;>
-      simp [hc]
+  | some slot =>
+    dsimp only [Option.bind_some]
+    cases fs.kernel.ofds slot.ofd with
+    | none => rfl
+    | some ofd =>
+      dsimp only []
+      by_cases hc : (ofd.kind == .localDir && ofd.ino == dirIno && ofd.dirSnapshot.isSome) = true <;>
+        simp [hc]
 
 private theorem invalidateDirSnapshots_fds_of_kind_ne {fs : FsState} {k : BitVec 64} {d : FdEntry}
     (dirIno : InodeId) (hfd : fs.fds k = some d) (hne : d.kind ≠ .localDir) :
     (fs.invalidateDirSnapshots dirIno).fds k = some d := by
+  unfold FsState.fds at hfd ⊢
   unfold FsState.invalidateDirSnapshots
   dsimp only []
-  rw [hfd]
-  have hkd : (d.kind == .localDir) = false := by
-    cases hk : d.kind with
-    | localDir => exact absurd hk hne
-    | stdio | localFile | oPath | memfd | socket _ | devUrandom | custom _ => rfl
-  simp only [hkd, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+  cases hslot : fs.proc.fds k with
+  | none => rw [hslot] at hfd; cases hfd
+  | some slot =>
+    rw [hslot] at hfd
+    dsimp only [Option.bind_some] at hfd ⊢
+    cases hofd : fs.kernel.ofds slot.ofd with
+    | none => rw [hofd] at hfd; cases hfd
+    | some ofd =>
+      rw [hofd] at hfd
+      simp only [Option.map_some, Option.some.injEq] at hfd
+      have hkd : (ofd.kind == .localDir) = false := by
+        have hkeq : ofd.kind = d.kind := by rw [← hfd]; rfl
+        rw [hkeq]
+        cases hk : d.kind <;> first | exact absurd hk hne | rfl
+      simp only [hkd, Bool.false_and, Bool.false_eq_true, ↓reduceIte, Option.map_some, hfd]
 
 private theorem isDevUrandomPath_false_of_resolveAtPath_ok {fs : FsState} {dfd : BitVec 32}
     {rawPath : String} {fl : Bool} {res : Option FsPath × Option FsPath × Option InodeId}
@@ -371,8 +385,17 @@ private theorem isDevUrandomPath_false_of_resolveAtPath_ok {fs : FsState} {dfd :
 private theorem invalidateDirSnapshots_fds_none {fs : FsState} {k : BitVec 64}
     (dirIno : InodeId) (hfd : fs.fds k = none) :
     (fs.invalidateDirSnapshots dirIno).fds k = none := by
+  unfold FsState.fds at hfd ⊢
   unfold FsState.invalidateDirSnapshots
-  simp only [hfd]
+  dsimp only []
+  cases hslot : fs.proc.fds k with
+  | none => rfl
+  | some slot =>
+    rw [hslot] at hfd
+    dsimp only [Option.bind_some] at hfd ⊢
+    cases hofd : fs.kernel.ofds slot.ofd with
+    | none => rfl
+    | some ofd => rw [hofd] at hfd; cases hfd
 
 /-- When all dynamic FDs `3..1023` are closed (`fragFdCredit (maxOpenFds - 3)`) and `stdout`/`stderr`
     are open standard streams (`fragStdout` / `fragStderr`), `FsState.invalidateDirSnapshots` is a
@@ -405,20 +428,47 @@ theorem linuxMemRel_invalidateDirSnapshots {cfg : VaSlotConfig} {m : Memory} {os
     hsa, hsas, hsm, hsp, hoom⟩
   refine ⟨hd, hc, ha, hbrk, hphys, ?_, ?_, ?_, ?_, ?_, hfs, hva,
     hsa, hsas, hsm, hsp, hoom⟩
-  · intro k x hkx
-    obtain ⟨⟨hne0, hlt⟩, hdq, e0, hag, hs0⟩ := hfds k x hkx
+  · refine ⟨fun hres => fsOfdInv_invalidateDirSnapshots (hfds.1 hres) dirIno, fun k x hkx => ?_⟩
+    obtain ⟨⟨hne0, hlt⟩, hdq, e0, hag, hs0⟩ := hfds.2 k x hkx
     refine ⟨⟨hne0, hlt⟩, hdq, e0, hag, ?_⟩
+    change FdsEntryRel (os.fs.invalidateDirSnapshots dirIno) k e0
     by_cases hk1 : k = 1#64
-    · subst hk1; show (os.fs.invalidateDirSnapshots dirIno).fds 1#64 = some e0; rwa [hinv1]
+    · subst hk1
+      unfold FdsEntryRel at hs0 ⊢
+      cases hk : e0.kind with
+      | stdio =>
+        simp only [hk] at hs0 ⊢
+        rcases hs0 with ⟨off', hoff'⟩
+        exact ⟨off', by rwa [hinv1]⟩
+      | _ =>
+        simp only [hk] at hs0 ⊢
+        rwa [hinv1]
     · by_cases hk2 : k = 2#64
-      · subst hk2; show (os.fs.invalidateDirSnapshots dirIno).fds 2#64 = some e0; rwa [hinv2]
+      · subst hk2
+        unfold FdsEntryRel at hs0 ⊢
+        cases hk : e0.kind with
+        | stdio =>
+          simp only [hk] at hs0 ⊢
+          rcases hs0 with ⟨off', hoff'⟩
+          exact ⟨off', by rwa [hinv2]⟩
+        | _ =>
+          simp only [hk] at hs0 ⊢
+          rwa [hinv2]
       · have hk_ge3 : 3 ≤ k.toNat := by
           have h0 : k.toNat ≠ 0 := fun h => hne0 (BitVec.eq_of_toNat_eq h)
           have h1 : k.toNat ≠ 1 := fun h => hk1 (BitVec.eq_of_toNat_eq h)
           have h2 : k.toNat ≠ 2 := fun h => hk2 (BitVec.eq_of_toNat_eq h)
           omega
         have hnone := fds_none_of_fdCredit_full hfull hk_ge3 hlt
-        rw [hnone] at hs0; cases hs0
+        unfold FdsEntryRel at hs0
+        cases hk : e0.kind with
+        | stdio =>
+          simp only [hk] at hs0
+          rcases hs0 with ⟨_, hs0⟩
+          rw [hnone] at hs0; cases hs0
+        | _ =>
+          simp only [hk] at hs0
+          rw [hnone] at hs0; cases hs0
   · show _ ≤ freeDynamicFds (os.fs.invalidateDirSnapshots dirIno)
     rw [freeDynamicFds_invalidateDirSnapshots]; exact hfdc
   · cases hst : (LinuxMemFrag.fragFdCredit (FsState.maxOpenFds - 3) •
@@ -548,8 +598,65 @@ private theorem dynFd_ne_stdio {fd : BitVec 64} (h3 : 3 ≤ fd.toNat) :
   refine ⟨?_, beq_false_of_ne ?_, beq_false_of_ne ?_⟩ <;> (intro h; subst h; simp at h3)
 
 private theorem fsState_setTree_self {fs : FsState} {t : FsTree}
-    (h : fs.tree = t) : { fs with tree := t } = fs := by
-  cases fs; simp only at h; subst h; rfl
+    (h : fs.tree = t) : fs.setTree t = fs := by
+  cases fs with
+  | mk p k =>
+    cases k
+    simp only [FsState.tree] at h
+    subst h
+    rfl
+
+private theorem fs_lookupFd_eq_ok_of_fds {fs : FsState} {rawFd : BitVec 32} {desc : FdEntry}
+    (hslt : rawFd.slt 0#32 = false) (hfds : fs.fds (rawFd.zeroExtend 64) = some desc) :
+    fs.lookupFd rawFd = .ok (rawFd.zeroExtend 64, desc) := by
+  obtain ⟨slot, ofd, hslot, _, _, hof⟩ := fs_lookupFdSlot_eq_ok_of_fds hslt hfds
+  simp [FsState.lookupFd, hslot, hof]
+
+private theorem fs_setFd_eq_self {fs : FsState} {fd : BitVec 64} {desc : FdEntry}
+    (hsfd : fs.fds fd = some desc) : fs.setFd fd (some desc) = fs := by
+  unfold FsState.fds at hsfd
+  cases hslot : fs.proc.fds fd with
+  | none => rw [hslot] at hsfd; cases hsfd
+  | some slot =>
+    rw [hslot] at hsfd
+    dsimp only [Option.bind_some] at hsfd
+    cases hofd : fs.kernel.ofds slot.ofd with
+    | none => rw [hofd] at hsfd; cases hsfd
+    | some ofd =>
+      rw [hofd] at hsfd
+      simp only [Option.map_some, Option.some.injEq] at hsfd
+      subst hsfd
+      have hto : (FdEntry.ofSlotOfd slot ofd).toOfd = ofd := by cases ofd; rfl
+      have hcl : (FdEntry.ofSlotOfd slot ofd).cloexec = slot.cloexec := rfl
+      unfold FsState.setFd
+      dsimp only []
+      rw [hslot]
+      dsimp only []
+      rw [hto, hcl]
+      dsimp only [ProcFsState.setSlot, KernelFsState.setOfd]
+      cases fs with
+      | mk p k =>
+        cases p; cases k
+        dsimp only at hslot hofd
+        congr 1
+        · congr 1; funext j; by_cases hj : j = fd <;> simp [hj, hslot]
+        · congr 1; funext j; by_cases hj : j = slot.ofd <;> simp [hj, hofd]
+
+private theorem fs_setTree_setFd_setTree_setFd {fs : FsState} {fd : BitVec 64}
+    {t1 t2 : FsTree} {d1 d2 : FdEntry} (hs : ∃ slot, fs.proc.fds fd = some slot) :
+    (((fs.setTree t1).setFd fd (some d1)).setTree t2).setFd fd (some d2) =
+      (fs.setTree t2).setFd fd (some d2) := by
+  obtain ⟨slot, hslot⟩ := hs
+  have h1 : (fs.setTree t1).proc.fds fd = some slot := hslot
+  have h2 : (fs.setTree t2).proc.fds fd = some slot := hslot
+  unfold FsState.setFd
+  dsimp only []
+  rw [h1, h2]
+  dsimp only [FsState.setTree, ProcFsState.setSlot, KernelFsState.setOfd]
+  simp only [beq_self_eq_true, ↓reduceIte]
+  congr 1
+  · congr 1; funext j; by_cases hj : j = fd <;> simp [hj]
+  · congr 1; funext j; by_cases hj : j = slot.ofd <;> simp [hj]
 
 private theorem fsTree_setInode_self (t : FsTree) (ino : InodeId) (v : Option FsInode) :
     (t.setInode ino v).inodes ino = v := by
@@ -591,7 +698,7 @@ private theorem linuxStep_openat_alloc_aux {env : LinuxSyscallEnv} {args : Sysca
     (hUpdFs : ∀ {m : Memory} {os : LinuxOsState} {frame : LinuxMemFrag},
       os.fs.tree = tree →
       LinuxMemRel env.cfg m os (LinuxMemFrag.fragFsTree dqFs tree • frame) →
-      LinuxMemRel env.cfg m (os.setFs { os.fs with tree := tree' })
+      LinuxMemRel env.cfg m (os.setFs (os.fs.setTree tree'))
         (LinuxMemFrag.fragFsTree dqFs tree' • frame))
     (hOpen : ∀ (m : Memory) (os : LinuxOsState) (fdBv : BitVec 64),
       os.fs.tree = tree → os.fs.cwd = rootInodeId →
@@ -601,7 +708,7 @@ private theorem linuxStep_openat_alloc_aux {env : LinuxSyscallEnv} {args : Sysca
         (openatPure env.abi os.fs AT_FDCWD_W32 (cStringOfBytes pathBytes)
           (args.a2.truncate 32) (args.a3.truncate 32) 0#64) =
         SyscallResult.retVal m
-          ((os.setFs (({ os.fs with tree := tree' }).setFd fdBv (some desc))).appendTrace evs)
+          ((os.setFs ((os.fs.setTree tree').setFd fdBv (some desc))).appendTrace evs)
           fdBv)
     (hch : stdioChannelTrace evs = [] := by rfl) :
     let pathFrag := LinuxMemFrag.fragPtsTo args.a1 dqPath (pathBytes ++ [0#8])
@@ -631,7 +738,7 @@ private theorem linuxStep_openat_alloc_aux {env : LinuxSyscallEnv} {args : Sysca
   let fdBv := BitVec.ofNat 64 fdNat
   have heval : AsmCore.execOpenat env.abi args m os =
       SyscallResult.retVal m
-        ((os.setFs (({ os.fs with tree := tree' }).setFd fdBv (some desc))).appendTrace evs)
+        ((os.setFs ((os.fs.setTree tree').setFd fdBv (some desc))).appendTrace evs)
         fdBv := by
     unfold AsmCore.execOpenat
     dsimp only []
@@ -645,12 +752,12 @@ private theorem linuxStep_openat_alloc_aux {env : LinuxSyscallEnv} {args : Sysca
   have h1 := hUpdFs (frame := LinuxMemFrag.fragStdin rem • (LinuxMemFrag.fragFdCredit 1 • (pathFrag • frame))) htree
     (rel_perm (by dsimp only [pathFrag]; ac_rfl) hfr)
   have h2 := linuxMemRel_alloc_fd
-    (os := os.setFs { os.fs with tree := tree' }) (desc := desc)
+    (os := os.setFs (os.fs.setTree tree')) (desc := desc)
     (frame := LinuxMemFrag.fragStdin rem • (LinuxMemFrag.fragFsTree dqFs tree' • (pathFrag • frame)))
     hrange hfd_none (rel_perm (by ac_rfl) h1)
   have hsetFs (a b : FsState) : (os.setFs a).setFs b = os.setFs b := by cases os; rfl
-  rw [show (os.setFs { os.fs with tree := tree' }).fs =
-        { os.fs with tree := tree' } from rfl,
+  rw [show (os.setFs (os.fs.setTree tree')).fs =
+        os.fs.setTree tree' from rfl,
     hsetFs] at h2
   exact rel_perm (by dsimp only [pathFrag]; ac_rfl) (linuxMemRel_upd_nonStdio_trace hso hse hch h2)
 
@@ -666,7 +773,7 @@ theorem linuxStep_openat_rdonly {env : LinuxSyscallEnv} {args : SyscallArgs}
     (hplen : pathBytes.length < PATH_MAX)
     (hpath : ValidRelFilePath (cStringOfBytes pathBytes))
     (hfile : tree.entries (normalizePath (cStringOfBytes pathBytes)) = some (.file content))
-    (hres : fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+    (hres : fsResolveTargetIno? (resolveAtPath (FsState.ofTree tree) AT_FDCWD_W32
       (cStringOfBytes pathBytes)
       (followLast := !((args.a2.truncate 32 &&& env.abi.oNofollow.truncate 32) != 0#32))) =
       some (tree.lookupName (normalizePath (cStringOfBytes pathBytes))) := by rfl)
@@ -725,10 +832,10 @@ theorem linuxStep_openat_rdonly {env : LinuxSyscallEnv} {args : SyscallArgs}
     (fun {m os _} htree hm => by
       rw [fsState_setTree_self htree, show os.setFs os.fs = os by cases os; rfl]; exact hm)
     fun m os fdBv htree hcwd _ halloc hnoClosed => ?_
-  have hfs_id : { os.fs with tree := tree } = os.fs := fsState_setTree_self htree
+  have hfs_id : os.fs.setTree tree = os.fs := fsState_setTree_self htree
   have halloc0 : os.fs.allocFdFrom 0 = some fdBv :=
     (allocFdFrom_zero_eq_allocFd_of_noClosed hnoClosed).trans halloc
-  cases hresEq : resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+  cases hresEq : resolveAtPath (FsState.ofTree tree) AT_FDCWD_W32
       (cStringOfBytes pathBytes)
       (followLast := !((args.a2.truncate 32 &&& env.abi.oNofollow.truncate 32) != 0#32)) with
   | errno e => rw [hresEq] at hres; cases hres
@@ -741,7 +848,7 @@ theorem linuxStep_openat_rdonly {env : LinuxSyscallEnv} {args : SyscallArgs}
     have hresOs : resolveAtPath os.fs AT_FDCWD_W32 (cStringOfBytes pathBytes)
         (followLast := !((args.a2.truncate 32 &&& env.abi.oNofollow.truncate 32) != 0#32)) =
         .ok (p?, t?, some targetIno) := by
-      rw [resolveAtPath_atFdcwd_congr (fs2 := { tree := tree }) htree hcwd _ _]
+      rw [resolveAtPath_atFdcwd_congr (fs2 := FsState.ofTree tree) htree hcwd _ _]
       exact hresEq
     have hpermOs : checkOwnerPerm inode (S_IRUSR ||| 0#16) = .ok () := by
       simpa only [BitVec.or_zero] using checkOwnerPerm_of_hasMode hmodeR
@@ -777,7 +884,7 @@ theorem linuxStep_openat_enoent {env : LinuxSyscallEnv} {args : SyscallArgs}
     (hplen : pathBytes.length < PATH_MAX)
     (hpath : ValidRelFilePath (cStringOfBytes pathBytes))
     (hmiss : tree.entries (normalizePath (cStringOfBytes pathBytes)) = none)
-    (hres : fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+    (hres : fsResolveTargetIno? (resolveAtPath (FsState.ofTree tree) AT_FDCWD_W32
       (cStringOfBytes pathBytes)
       (followLast := !((args.a2.truncate 32 &&& env.abi.oNofollow.truncate 32) != 0#32))) =
       some none := by rfl) :
@@ -803,7 +910,7 @@ theorem linuxStep_openat_enoent {env : LinuxSyscallEnv} {args : SyscallArgs}
   obtain ⟨_, _, halloc, _⟩ := linuxMemRel_allocFd_of_fdCredit (linuxMemRel_mono_left hrelR)
   have halloc0 : os.fs.allocFdFrom 0 = os.fs.allocFd :=
     allocFdFrom_zero_eq_allocFd_of_noClosed hnoClosed
-  cases hresEq : resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+  cases hresEq : resolveAtPath (FsState.ofTree tree) AT_FDCWD_W32
       (cStringOfBytes pathBytes)
       (followLast := !((args.a2.truncate 32 &&& env.abi.oNofollow.truncate 32) != 0#32)) with
   | errno e => rw [hresEq] at hres; cases hres
@@ -816,7 +923,7 @@ theorem linuxStep_openat_enoent {env : LinuxSyscallEnv} {args : SyscallArgs}
     have hresOs : resolveAtPath os.fs AT_FDCWD_W32 (cStringOfBytes pathBytes)
         (followLast := !((args.a2.truncate 32 &&& env.abi.oNofollow.truncate 32) != 0#32)) =
         .ok (p?, t?, none) := by
-      rw [resolveAtPath_atFdcwd_congr (fs2 := { tree := tree }) htree hcwd _ _]
+      rw [resolveAtPath_atFdcwd_congr (fs2 := FsState.ofTree tree) htree hcwd _ _]
       exact hresEq
     have heval : AsmCore.execOpenat env.abi args m os = SyscallResult.retVal m os (-ENOENT) := by
       have hnu := isDevUrandomPath_false_of_resolveAtPath_ok hresOs
@@ -850,7 +957,7 @@ private theorem linuxStep_openat_write_creat_trunc_aux (isRdwr : Bool)
     (hplen : pathBytes.length < PATH_MAX)
     (hpath : ValidRelFilePath (cStringOfBytes pathBytes))
     (hreg : ∀ e, tree.entries (normalizePath (cStringOfBytes pathBytes)) = some e → e.kind = .regFile)
-    (hres : fsResolveParentTarget? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+    (hres : fsResolveParentTarget? (resolveAtPath (FsState.ofTree tree) AT_FDCWD_W32
       (cStringOfBytes pathBytes)
       (followLast := !((args.a2.truncate 32 &&& env.abi.oNofollow.truncate 32) != 0#32))) =
       some (some (parentDir (normalizePath (cStringOfBytes pathBytes))),
@@ -960,7 +1067,7 @@ private theorem linuxStep_openat_write_creat_trunc_aux (isRdwr : Bool)
   let fdBv := BitVec.ofNat 64 fdNat
   have halloc0 : os.fs.allocFdFrom 0 = some fdBv :=
     (allocFdFrom_zero_eq_allocFd_of_noClosed hnoClosed).trans halloc
-  cases hresEq : resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+  cases hresEq : resolveAtPath (FsState.ofTree tree) AT_FDCWD_W32
       rawPath
       (followLast := !((args.a2.truncate 32 &&& env.abi.oNofollow.truncate 32) != 0#32)) with
   | errno e => rw [hresEq] at hres; cases hres
@@ -972,7 +1079,7 @@ private theorem linuxStep_openat_write_creat_trunc_aux (isRdwr : Bool)
     have hresOs : resolveAtPath os.fs AT_FDCWD_W32 rawPath
         (followLast := !((args.a2.truncate 32 &&& env.abi.oNofollow.truncate 32) != 0#32)) =
         .ok (some (parentDir normPath), some normPath, tree.lookupName normPath) := by
-      rw [resolveAtPath_atFdcwd_congr (fs2 := { tree := tree }) htree hcwd _ _]
+      rw [resolveAtPath_atFdcwd_congr (fs2 := FsState.ofTree tree) htree hcwd _ _]
       exact hresEq
     have hsetFs (a b : FsState) : (os.setFs a).setFs b = os.setFs b := by cases os; rfl
     have hso : ProcessOutcome.traceStreamBytes .stdout [.fileChanged normPath.toPathString] = [] := rfl
@@ -997,7 +1104,7 @@ private theorem linuxStep_openat_write_creat_trunc_aux (isRdwr : Bool)
           have hpermOs : checkOwnerPerm parentInode S_IWUSR = .ok () :=
             checkOwnerPerm_of_hasMode hperm'
           let treeNew := (tree.allocInode { mode := newMode, content := .file [] }).1.setName normPath (some tree.nextIno)
-          let fsC : FsState := { os.fs with tree := treeNew }
+          let fsC : FsState := os.fs.setTree treeNew
           let fsInv := fsC.invalidateDirSnapshots parentIno
           let desc : FdEntry :=
             { ino := tree.nextIno, accMode := accMode, append := false,
@@ -1029,7 +1136,7 @@ private theorem linuxStep_openat_write_creat_trunc_aux (isRdwr : Bool)
             rw [hpermOs, humask, htr16]
             dsimp only []
             simp only [AsmCore.applyOpenVerdict, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-              fsInv, fsC, treeNew, newMode, desc, rawPath, normPath, FsTree.allocInode, humask]
+              fsInv, fsC, treeNew, newMode, desc, rawPath, normPath, FsTree.allocInode]
           rw [heval]
           refine ⟨keepsFrozen_refl m, rfl, rfl, rfl, hva, hsig,
             LinuxMemFrag.fragStdin rem •
@@ -1086,7 +1193,7 @@ private theorem linuxStep_openat_write_creat_trunc_aux (isRdwr : Bool)
           unfold FsTree.entries; rw [hlu]; simp [hin]
         have hk := hreg inode.content hEntry
         let treeNew := tree.updateInode targetIno (fun inode => { inode with content := .file [] })
-        let fsT : FsState := { os.fs with tree := treeNew }
+        let fsT : FsState := os.fs.setTree treeNew
         let desc : FdEntry :=
           { ino := targetIno, accMode := accMode, append := false,
             cloexec := (args.a2.truncate 32 &&& O_CLOEXEC_W32) != 0#32,
@@ -1156,7 +1263,7 @@ theorem linuxStep_openat_wronly_creat_trunc {env : LinuxSyscallEnv} {args : Sysc
     (hplen : pathBytes.length < PATH_MAX)
     (hpath : ValidRelFilePath (cStringOfBytes pathBytes))
     (hreg : ∀ e, tree.entries (normalizePath (cStringOfBytes pathBytes)) = some e → e.kind = .regFile)
-    (hres : fsResolveParentTarget? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+    (hres : fsResolveParentTarget? (resolveAtPath (FsState.ofTree tree) AT_FDCWD_W32
       (cStringOfBytes pathBytes)
       (followLast := !((args.a2.truncate 32 &&& env.abi.oNofollow.truncate 32) != 0#32))) =
       some (some (parentDir (normalizePath (cStringOfBytes pathBytes))),
@@ -1215,7 +1322,7 @@ theorem linuxStep_openat_rdwr_creat_trunc {env : LinuxSyscallEnv} {args : Syscal
     (hplen : pathBytes.length < PATH_MAX)
     (hpath : ValidRelFilePath (cStringOfBytes pathBytes))
     (hreg : ∀ e, tree.entries (normalizePath (cStringOfBytes pathBytes)) = some e → e.kind = .regFile)
-    (hres : fsResolveParentTarget? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+    (hres : fsResolveParentTarget? (resolveAtPath (FsState.ofTree tree) AT_FDCWD_W32
       (cStringOfBytes pathBytes)
       (followLast := !((args.a2.truncate 32 &&& env.abi.oNofollow.truncate 32) != 0#32))) =
       some (some (parentDir (normalizePath (cStringOfBytes pathBytes))),
@@ -1305,7 +1412,8 @@ theorem linuxStep_read_file_uninit {env : LinuxSyscallEnv} {args : SyscallArgs}
     rw [← linuxFragPtsToUninit_add (by omega), Nat.add_sub_of_le hch_le]
   refine LinuxSyscallStep.ofDetRunning fun m os hva hsig hrel => ?_
   have hslt := slt_zero32_false_of_zeroExtend64 hfd (by have : FsState.maxOpenFds = 1024 := rfl; omega)
-  have hsfd : os.fs.fds fd = some desc := (linuxMemRel_fd_eq (linuxMemRel_mono_left hrel)).2.2
+  have hsfd : os.fs.fds fd = some desc :=
+    (linuxMemRel_fd_eq_of_ne_stdio (by rw [hkind]; decide) (linuxMemRel_mono_left hrel)).2.2
   have hrelFs := linuxMemRel_mono_left (linuxMemRel_mono_right hrel)
   have htree : os.fs.tree = tree := (linuxMemRel_fsTree_eq hrelFs).2
   have hrel_uninit := linuxMemRel_mono_right (linuxMemRel_mono_right hrel)
@@ -1322,15 +1430,17 @@ theorem linuxStep_read_file_uninit {env : LinuxSyscallEnv} {args : SyscallArgs}
   have heval : AsmCore.execRead env.abi args m os =
       SyscallResult.retVal (m.writeBytes args.a1 chunk) (os.setFs (os.fs.setFd fd (some desc')))
         (BitVec.ofNat 64 chunk.length) := by
-    unfold AsmCore.execRead FsState.lookupFd
+    unfold AsmCore.execRead
+    have hlookup : os.fs.lookupFd (args.a0.truncate 32) = .ok (fd, desc) := by
+      rw [← hfd]; exact fs_lookupFd_eq_ok_of_fds hslt (by rwa [hfd])
     have hva_f : decide (args.a1.toNat + args.a2.toNat > env.abi.userVaLimit.toNat) = false := by
       rw [env.vaLimit_eq]; exact decide_eq_false (Nat.not_lt.mpr hva_buf)
     have hlfs_f : decide (desc.offset + args.a2.toNat > MAX_LFS_FILESIZE) = false :=
       decide_eq_false (Nat.not_lt.mpr hlfs)
     have hfdBytes : os.fs.fdBytes desc = content := by
-      simp [FsState.fdBytes, hkind, htree, hino, hcontent]
+      simp [FsState.fdBytes, hkind, show os.fs.kernel.tree = tree from htree, hino, hcontent]
     cases inode; dsimp only at hcontent; subst hcontent
-    simp only [Bool.false_eq_true, ↓reduceIte, hslt, hfd, hsfd, hkind,
+    simp only [Bool.false_eq_true, ↓reduceIte, hlookup, hkind,
       show (FdKind.localFile == .oPath) = false from rfl,
       show (FdKind.localFile == .localDir) = false from rfl,
       show (FdKind.localFile == .localFile) = true from rfl,
@@ -1354,7 +1464,7 @@ theorem linuxStep_read_file_uninit {env : LinuxSyscallEnv} {args : SyscallArgs}
   have hm2 := linuxMemRel_upd_fd (m := m.writeBytes args.a1 chunk) (desc' := desc')
     (frame := LinuxMemFrag.fragFsTree dqFs tree •
       (LinuxMemFrag.fragPtsTo args.a1 (.own 1) chunk • (remUninit • frame)))
-    (rel_perm (by ac_rfl) hm1)
+    (rel_perm (by ac_rfl) hm1) (hns := by simp [hkind])
   exact rel_perm (by ac_rfl) hm2
 
 /-- `read` (`AsmCore.execRead`) on `.localFile` overwriting initialized
@@ -1401,7 +1511,7 @@ private def fileLoopBaseOs (os : LinuxOsState) (tree : FsTree)
     (fd : BitVec 64) (desc : FdEntry) (inode : FsInode) (newC : List (BitVec 8)) (newOff : Nat)
     (evs : List TraceEvent) : LinuxOsState :=
   let fs' : FsState :=
-    { os.fs with tree := tree.setInode desc.ino (some { inode with content := .file newC }) }
+    os.fs.setTree (tree.setInode desc.ino (some { inode with content := .file newC }))
   (os.setFs (fs'.setFd fd (some { desc with offset := newOff }))).appendTrace evs
 
 private theorem fileLoopBaseOs_init {os : LinuxOsState} {tree : FsTree}
@@ -1413,14 +1523,10 @@ private theorem fileLoopBaseOs_init {os : LinuxOsState} {tree : FsTree}
   dsimp only []
   have hinode_eq : ({ inode with content := .file content } : FsInode) = inode := by
     cases inode; simp only at hcontent; subst hcontent; rfl
-  rw [hinode_eq, fsTree_setInode_eq_self hino,
-    show ({ os.fs with tree := tree } : FsState) = os.fs by rw [← htree],
-    show { desc with offset := desc.offset } = desc by cases desc; rfl]
-  have hfs : os.fs.setFd fd (some desc) = os.fs := by
-    cases hfs_c : os.fs
-    simp only [hfs_c] at hsfd
-    unfold FsState.setFd; congr 1; funext k; by_cases hk : k = fd <;> simp [hk, hsfd]
-  rw [hfs]; cases os; simp [LinuxOsState.setFs, LinuxOsState.appendTrace]
+  rw [hinode_eq, fsTree_setInode_eq_self hino, fsState_setTree_self htree,
+    show { desc with offset := desc.offset } = desc by cases desc; rfl,
+    fs_setFd_eq_self hsfd]
+  cases os; simp [LinuxOsState.setFs, LinuxOsState.appendTrace]
 
 private theorem eval_execWrite_file_sr {abi : SyscallAbi} {args : SyscallArgs} {mem : Memory}
     {os : LinuxOsState} {fd buf count : BitVec 64} {desc : FdEntry}
@@ -1442,16 +1548,17 @@ private theorem eval_execWrite_file_sr {abi : SyscallAbi} {args : SyscallArgs} {
         (fileLoopBaseOs os tree fd desc inode (spliceFileWrite content desc.offset writeBytes)
           (desc.offset + writeBytes.length) (TraceEvent.ofBytes (.fd fd) writeBytes))
         count := by
+  obtain ⟨slot, ofd, hlookup, _, _, hof⟩ := fs_lookupFdSlot_eq_ok_of_fds hslt (by rwa [hfd])
   by_cases hzero : count = 0#64
   · have hw_nil : writeBytes = [] := List.eq_nil_of_length_eq_zero (by simp [hlen, hzero])
     subst hzero; subst hw_nil
-    unfold AsmCore.execWrite AsmCore.execWriteCommon FsState.lookupFd; rw [hx1, hx2]
+    unfold AsmCore.execWrite AsmCore.execWriteCommon; dsimp only []; rw [hx1, hx2, hlookup]
     have hva_f : decide (buf.toNat + (0#64).toNat > abi.userVaLimit.toNat) = false := by
       have hva' : buf.toNat ≤ abi.userVaLimit.toNat := by simpa using hva_buf
       exact decide_eq_false (by simp; omega)
     have hlfs_f : decide (desc.offset + (0#64).toNat > MAX_LFS_FILESIZE) = false :=
       decide_eq_false (by simp; omega)
-    simp only [Bool.false_and, hslt, Bool.false_eq_true, ↓reduceIte, hfd, hsfd, hkind,
+    simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, hof, hkind,
       show (FdKind.localFile == .oPath) = false from rfl,
       show (FdKind.localFile == .stdio) = false from rfl,
       show (FdKind.localFile == .localDir) = false from rfl,
@@ -1470,10 +1577,10 @@ private theorem eval_execWrite_file_sr {abi : SyscallAbi} {args : SyscallArgs} {
     have hsafe_f : decide (desc.offset + count.toNat > FS_SAFE_MAX_FILESIZE) = false := by
       rw [← hlen]; exact decide_eq_false (Nat.not_lt.mpr (hsafe hw_ne))
     have hcnt_w : BitVec.ofNat 64 writeBytes.length = count := by rw [hlen]; simp
-    unfold AsmCore.execWrite AsmCore.execWriteCommon FsState.lookupFd; rw [hx1, hx2]
+    unfold AsmCore.execWrite AsmCore.execWriteCommon; dsimp only []; rw [hx1, hx2, hlookup]
     cases inode; dsimp only at hcontent; subst hcontent
-    simp only [Bool.false_and, hslt, Bool.false_eq_true, ↓reduceIte,
-      hfd, hsfd, hkind,
+    simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte,
+      hfd, hof, hkind,
       show (FdKind.localFile == .oPath) = false from rfl,
       show (FdKind.localFile == .stdio) = false from rfl,
       show (FdKind.localFile == .localDir) = false from rfl,
@@ -1494,6 +1601,7 @@ private theorem linuxStep_file_splice {env : LinuxSyscallEnv} {h : SyscallHandle
     {tree : FsTree} {inode : FsInode} {content written : List (BitVec 8)}
     {fMem : LinuxMemFrag}
     {onExit : ProcessOutcome → Prop} {onOom : Memory → LinuxOsState → Prop}
+    (hne_stdio : desc.kind ≠ .stdio)
     (hEval : ∀ m os, UserVaMappedCore env.cfg.vaLimit m →
       SigStateInvCore os →
       os.fs.fds fd = some desc → os.fs.tree = tree →
@@ -1518,7 +1626,8 @@ private theorem linuxStep_file_splice {env : LinuxSyscallEnv} {h : SyscallHandle
   let tree' := tree.setInode desc.ino (some { inode with content := .file (spliceFileWrite content desc.offset written) })
   let desc' := { desc with offset := desc.offset + written.length }
   refine LinuxSyscallStep.ofDetRunning fun m os hva hsig hrel => ?_
-  have hsfd : os.fs.fds fd = some desc := (linuxMemRel_fd_eq (linuxMemRel_mono_left hrel)).2.2
+  have hsfd : os.fs.fds fd = some desc :=
+    (linuxMemRel_fd_eq_of_ne_stdio hne_stdio (linuxMemRel_mono_left hrel)).2.2
   have hrelFs := linuxMemRel_mono_left (linuxMemRel_mono_right hrel)
   have htree : os.fs.tree = tree := (linuxMemRel_fsTree_eq hrelFs).2
   have hrel_m : LinuxMemRel env.cfg m os fMem :=
@@ -1531,11 +1640,12 @@ private theorem linuxStep_file_splice {env : LinuxSyscallEnv} {h : SyscallHandle
   have h1 := linuxMemRel_upd_fsTree (tree' := tree')
     (frame := LinuxMemFrag.fragFdOwn fd (.own 1) desc • (fMem • frame)) (rel_perm (by ac_rfl) hfr)
   have h2 := linuxMemRel_upd_fd
-    (os := os.setFs { os.fs with tree := tree' }) (desc' := desc')
-    (frame := LinuxMemFrag.fragFsTree (.own 1) tree' • (fMem • frame)) (rel_perm (by ac_rfl) h1)
+    (os := os.setFs (os.fs.setTree tree')) (desc' := desc')
+    (frame := LinuxMemFrag.fragFsTree (.own 1) tree' • (fMem • frame))
+    (rel_perm (by ac_rfl) h1) (hns := fun h => hne_stdio h.1)
   have hsetFs (a b : FsState) : (os.setFs a).setFs b = os.setFs b := by cases os; rfl
-  rw [show (os.setFs { os.fs with tree := tree' }).fs =
-        { os.fs with tree := tree' } from rfl,
+  rw [show (os.setFs (os.fs.setTree tree')).fs =
+        os.fs.setTree tree' from rfl,
     hsetFs] at h2
   have h3 := linuxMemRel_upd_nonStdio_trace (evs := TraceEvent.ofBytes (.fd fd) written)
     (traceStreamBytes_ofBytes_ne_core (fun h => OutputStream.noConfusion h) written)
@@ -1574,7 +1684,7 @@ theorem linuxStep_write_file {env : LinuxSyscallEnv} {args : SyscallArgs}
           LinuxMemFrag.fragFdOwn fd (.own 1) { desc with offset := desc.offset + writeBytes.length } •
           (LinuxMemFrag.fragFsTree (.own 1) tree' •
            LinuxMemFrag.fragPtsTo args.a1 dqBuf writeBytes)) := by
-  refine linuxStep_file_splice fun m os hva hsig hsfd htree hrel_m => ?_
+  refine linuxStep_file_splice (by rw [hkind]; decide) fun m os hva hsig hsfd htree hrel_m => ?_
   have hcr := linuxMemRel_ptsTo_canRead hrel_m
   have hrd := linuxMemRel_ptsTo_readBytes hrel_m
   have hslt := slt_zero32_false_of_zeroExtend64 hfd (by have : FsState.maxOpenFds = 1024 := rfl; omega)
@@ -1703,6 +1813,36 @@ private theorem execWritev_of_mkOs {env : LinuxSyscallEnv} {args : SyscallArgs}
       SyscallResult.retVal m (mkOs (concatIovecBytes segs))
         (BitVec.ofNat 64 (concatIovecBytes segs).length) := by
   unfold AsmCore.execWritev AsmCore.execRwvCommon; dsimp only
+  rw [ite_eq_right_iff.mpr fun hefd => False.elim (by
+    cases hlu : os.fs.lookupFdSlot (args.a0.truncate 32) with
+    | errno _ => unfold FsState.lookupFd at hefd; rw [hlu] at hefd; cases hefd
+    | trap _ => unfold FsState.lookupFd at hefd; rw [hlu] at hefd; cases hefd
+    | ok triple =>
+      rcases triple with ⟨fd32, slot, ofd⟩
+      unfold FsState.lookupFd at hefd; rw [hlu] at hefd; dsimp only [FdEntry.ofSlotOfd] at hefd
+      cases hk : ofd.kind with
+      | eventfd efd =>
+        have hp := hprobe.2
+        unfold AsmCore.execWrite AsmCore.execWriteCommon at hp
+        dsimp only at hp
+        rw [hlu] at hp
+        simp only [FdEntry.ofSlotOfd, hk,
+          show (false && args.a3.slt 0#64) = false from rfl,
+          show (FdKind.eventfd efd == .oPath) = false from rfl,
+          show (FdKind.eventfd efd == .stdio) = false from rfl,
+          show (FdKind.eventfd efd == .localDir) = false from rfl,
+          show (FdKind.eventfd efd == .devUrandom) = false from rfl,
+          show (FdKind.eventfd efd == .localFile) = false from rfl,
+          show (FdKind.eventfd efd == .memfd) = false from rfl,
+          Bool.or_self, Bool.not_false, Bool.false_eq_true, ↓reduceIte] at hp
+        unfold AsmCore.execEventfdWrite at hp
+        split at hp
+        · dsimp only [SyscallResult.retVal] at hp; exact absurd hp (by decide)
+        · split at hp
+          · dsimp only [SyscallResult.retVal] at hp; exact absurd hp (by decide)
+          · simp only [show ((0#64 : BitVec 64) != 8#64) = true from rfl, ↓reduceIte, SyscallResult.retVal] at hp
+            exact absurd hp (by decide)
+      | _ => rw [hk] at hefd; cases hefd)]
   rw [hprobe.1]; dsimp only; rw [hprobe.2, hiovcnt]
   simp only [show (0#64 : BitVec 64).slt 0#64 = false from rfl, Bool.false_and,
     Bool.false_eq_true, ↓reduceIte, Nat.not_lt.mpr hmax_iov]
@@ -1780,6 +1920,7 @@ private theorem execWritev_of_mkOs {env : LinuxSyscallEnv} {args : SyscallArgs}
 private theorem execWrite_stdio_step_sr {abi : SyscallAbi} {args : SyscallArgs} {mem : Memory}
     {os : LinuxOsState} {st : OutputStream} {base count : BitVec 64} {bs : List (BitVec 8)}
     {desc : FdEntry}
+    (hinv : FsOfdInv os.fs)
     (hfd : (args.a0.truncate 32 = 1#32 ∧ st = .stdout) ∨ (args.a0.truncate 32 = 2#32 ∧ st = .stderr))
     (hsfd : os.fs.fds ((args.a0.truncate 32).zeroExtend 64) = some desc)
     (hkind : desc.kind = .stdio)
@@ -1790,7 +1931,16 @@ private theorem execWrite_stdio_step_sr {abi : SyscallAbi} {args : SyscallArgs} 
     (hcr : mem.canRead base bs.length = true) (hrd : mem.readBytes base bs.length = bs) :
     AsmCore.execWrite abi args mem os =
       AsmCore.SyscallResult.retVal mem (os.appendTrace (TraceEvent.ofBytes st bs)) count := by
-  unfold AsmCore.execWrite AsmCore.execWriteCommon FsState.lookupFd; rw [hx1, hx2]
+  have hslt : (args.a0.truncate 32).slt 0#32 = false := by
+    rcases hfd with ⟨hx0, _⟩ | ⟨hx0, _⟩ <;> (rw [hx0]; decide)
+  obtain ⟨slot, ofd, hlookup, hproc, _, hof⟩ := fs_lookupFdSlot_eq_ok_of_fds hslt hsfd
+  have hstream : os.fs.stdioOutputStream? ((args.a0.truncate 32).zeroExtend 64) slot = some st := by
+    rcases hfd with ⟨hx0, rfl⟩ | ⟨hx0, rfl⟩
+    · rw [hx0] at hproc hopen ⊢
+      exact fs_stdioOutputStream_one hinv hopen hproc
+    · rw [hx0] at hproc hopen ⊢
+      exact fs_stdioOutputStream_two hinv hopen hproc
+  unfold AsmCore.execWrite AsmCore.execWriteCommon; dsimp only []; rw [hx1, hx2, hlookup]
   have hst : (FdKind.stdio == FdKind.stdio) = true := rfl
   by_cases h0 : count = 0#64
   · have hbs : bs = [] := List.eq_nil_of_length_eq_zero (by simpa [h0] using hlen.symm)
@@ -1798,32 +1948,20 @@ private theorem execWrite_stdio_step_sr {abi : SyscallAbi} {args : SyscallArgs} 
     have hva_f : decide (base.toNat + (0#64).toNat > abi.userVaLimit.toNat) = false := by
       have hva' : base.toNat ≤ abi.userVaLimit.toNat := by simpa using hva_buf
       exact decide_eq_false (by simp; omega)
-    rcases hfd with ⟨hx0, rfl⟩ | ⟨hx0, rfl⟩ <;>
-      (rw [hx0] at hsfd hopen ⊢; simp only [hsfd, hkind, hst, hwr, hopen,
-        show (FdKind.stdio == .oPath) = false from rfl,
-        show (1#32 : BitVec 32).slt 0#32 = false from rfl,
-        show (2#32 : BitVec 32).slt 0#32 = false from rfl,
-        show ((1#32 : BitVec 32).zeroExtend 64 == 1#64) = true from rfl,
-        show ((2#32 : BitVec 32).zeroExtend 64 == 1#64) = false from rfl,
-        show ((2#32 : BitVec 32).zeroExtend 64 == 2#64) = true from rfl,
-        Bool.true_or, Bool.false_or, Bool.false_and, Bool.not_true, Bool.false_eq_true,
-        ↓reduceIte, beq_self_eq_true, hva_f,
-        LinuxOsState.appendTrace, TraceEvent.ofBytes, List.map_nil, List.append_nil])
+    simp only [hof, hkind, hst, hwr, hstream,
+      show (FdKind.stdio == .oPath) = false from rfl,
+      Bool.false_and, Bool.not_true, Bool.false_eq_true,
+      ↓reduceIte, beq_self_eq_true, hva_f,
+      LinuxOsState.appendTrace, TraceEvent.ofBytes, List.map_nil, List.append_nil]
   · have hva_f : decide (base.toNat + count.toNat > abi.userVaLimit.toNat) = false := by
       rw [hlen]; exact decide_eq_false (Nat.not_lt.mpr hva_buf)
     have hmin : min count.toNat MAX_RW_COUNT = bs.length := by rw [hlen]; exact Nat.min_eq_left hmax
     have hcnt : BitVec.ofNat 64 bs.length = count := by
       rw [← hlen, BitVec.ofNat_toNat, BitVec.setWidth_eq]
-    rcases hfd with ⟨hx0, rfl⟩ | ⟨hx0, rfl⟩ <;>
-      (rw [hx0] at hsfd hopen ⊢; simp only [hsfd, hkind, hst, hwr, hopen,
-        show (FdKind.stdio == .oPath) = false from rfl,
-        show (1#32 : BitVec 32).slt 0#32 = false from rfl,
-        show (2#32 : BitVec 32).slt 0#32 = false from rfl,
-        show ((1#32 : BitVec 32).zeroExtend 64 == 1#64) = true from rfl,
-        show ((2#32 : BitVec 32).zeroExtend 64 == 1#64) = false from rfl,
-        show ((2#32 : BitVec 32).zeroExtend 64 == 2#64) = true from rfl,
-        Bool.true_or, Bool.false_or, Bool.false_and, Bool.not_true, ↓reduceIte, hva_f,
-        Bool.false_eq_true, beq_false_of_ne h0, hmin, hcr, hrd, hcnt]; rfl)
+    simp only [hof, hkind, hst, hwr, hstream,
+      show (FdKind.stdio == .oPath) = false from rfl,
+      Bool.false_and, Bool.not_true, ↓reduceIte, hva_f,
+      Bool.false_eq_true, beq_false_of_ne h0, hmin, hcr, hrd, hcnt]
 
 private theorem linuxStep_writev_stdio_aux {env : LinuxSyscallEnv} {args : SyscallArgs}
     {fd32 : BitVec 32} {fd64 : BitVec 64} {st : OutputStream}
@@ -1846,7 +1984,7 @@ private theorem linuxStep_writev_stdio_aux {env : LinuxSyscallEnv} {args : Sysca
     (hvec_va : segs ≠ [] → args.a1.toNat + 16 * segs.length ≤ env.cfg.vaLimit)
     (htotal : (concatIovecBytes segs).length ≤ MAX_RW_COUNT)
     (hbufs : LinuxIovecReadable env.cfg.vaLimit fBufs segs)
-    (hdesc : desc.kind ≠ .localFile ∨
+    (_hdesc : desc.kind ≠ .localFile ∨
       desc.offset + (concatIovecBytes segs).length ≤ MAX_LFS_FILESIZE) :
     let written := concatIovecBytes segs
     LinuxSyscallStep env (SyscallHandlerRel.ofFn AsmCore.execWritev) args
@@ -1864,23 +2002,21 @@ private theorem linuxStep_writev_stdio_aux {env : LinuxSyscallEnv} {args : Sysca
   let written := concatIovecBytes segs
   let iovFrag := LinuxMemFrag.fragPtsTo args.a1 dqIov (encodeIovecs segs)
   refine LinuxSyscallStep.ofDetRunning fun m os hva hsig hrel => ?_
-  have hsfd : os.fs.fds fd64 = some desc := (linuxMemRel_fd_eq (linuxMemRel_mono_left hrel)).2.2
+  have hinv : FsOfdInv os.fs := linuxMemRel_fsOfdInv_of_fdOwn (linuxMemRel_mono_left hrel)
   have ha0_st : (args.a0.truncate 32 = 1#32 ∧ st = .stdout) ∨
       (args.a0.truncate 32 = 2#32 ∧ st = .stderr) :=
     hfd_st.imp (fun ⟨h1, _, h3⟩ => ⟨hfd.trans h1, h3⟩) (fun ⟨h1, _, h3⟩ => ⟨hfd.trans h1, h3⟩)
   have ha0_ze : (args.a0.truncate 32).zeroExtend 64 = fd64 := by
     rcases hfd_st with ⟨rfl, rfl, _⟩ | ⟨rfl, rfl, _⟩ <;> simp [hfd]
   obtain ⟨hopen0, d0, hsfd0, hkd0, hwr0⟩ := hOpen (linuxMemRel_mono_left (linuxMemRel_mono_right hrel))
-  have hdeq : d0 = desc := by rw [hsfd] at hsfd0; injection hsfd0 with h; exact h.symm
-  subst hdeq
   have hopen : os.fs.isStdioClosed ((args.a0.truncate 32).zeroExtend 64) = false := by
     rw [ha0_ze]; exact hopen0
   have hsfd_ze : os.fs.fds ((args.a0.truncate 32).zeroExtend 64) = some d0 := by
-    rw [ha0_ze]; exact hsfd
+    rw [ha0_ze]; exact hsfd0
   have hprobe : (AsmCore.execWrite env.abi { args with a1 := 0#64, a2 := 0#64 } m os).status = .Running ∧
       (AsmCore.execWrite env.abi { args with a1 := 0#64, a2 := 0#64 } m os).ret = 0#64 := by
     rw [execWrite_stdio_step_sr (abi := env.abi) (args := { args with a1 := 0#64, a2 := 0#64 })
-      (base := 0#64) (count := 0#64) (bs := []) ha0_st hsfd_ze hkd0 hwr0 hopen rfl rfl rfl (by decide)
+      (base := 0#64) (count := 0#64) (bs := []) hinv ha0_st hsfd_ze hkd0 hwr0 hopen rfl rfl rfl (by decide)
       (by simp) rfl rfl]
     exact ⟨rfl, rfl⟩
   have hpos_ok : (match os.fs.lookupFd (args.a0.truncate 32) with
@@ -1888,8 +2024,8 @@ private theorem linuxStep_writev_stdio_aux {env : LinuxSyscallEnv} {args : Sysca
       | _ => true) = false := by
     have hslt : (args.a0.truncate 32).slt 0#32 = false := by
       rcases ha0_st with ⟨h1, _⟩ | ⟨h1, _⟩ <;> (rw [h1]; decide)
-    unfold FsState.lookupFd
-    rw [hslt]; simp only [Bool.false_eq_true, ↓reduceIte, hsfd_ze, hkd0]
+    rw [fs_lookupFd_eq_ok_of_fds hslt hsfd_ze]
+    simp only [hkd0]
     rfl
   let mkOs := fun d => os.appendTrace (TraceEvent.ofBytes st d)
   have heval : AsmCore.execWritev env.abi args m os =
@@ -1901,16 +2037,16 @@ private theorem linuxStep_writev_stdio_aux {env : LinuxSyscallEnv} {args : Sysca
       hprobe fun d base bs hm _ hcr hrd hto => ?_
     rw [execWrite_stdio_step_sr (abi := env.abi)
       (args := { args with a1 := base, a2 := BitVec.ofNat 64 bs.length })
-      (os := mkOs d) (bs := bs) ha0_st hsfd_ze hkd0 hwr0 hopen rfl rfl hto
+      (os := mkOs d) (bs := bs) hinv ha0_st hsfd_ze hkd0 hwr0 hopen rfl rfl hto
       (Nat.le_trans (seg_length_le_concatIovecBytes hm) htotal)
       (by rw [env.vaLimit_eq]; exact (hbufs (base, bs) hm).1) hcr hrd]
     simp [mkOs, LinuxOsState.appendTrace, TraceEvent.ofBytes, List.map_append, List.append_assoc]
   rw [heval]
   refine ⟨keepsFrozen_refl m, rfl, rfl, rfl, hva, hsig,
-    LinuxMemFrag.fragFdOwn fd64 dqFd d0 • (fStream (streamBytes ++ written) • (iovFrag • fBufs)),
+    LinuxMemFrag.fragFdOwn fd64 dqFd desc • (fStream (streamBytes ++ written) • (iovFrag • fBufs)),
     fun frame hfr => ?_, rfl, rfl⟩
   have h1 := hUpd (bs := written)
-    (frame := LinuxMemFrag.fragFdOwn fd64 dqFd d0 • (iovFrag • (fBufs • frame)))
+    (frame := LinuxMemFrag.fragFdOwn fd64 dqFd desc • (iovFrag • (fBufs • frame)))
     (rel_perm (by dsimp only [iovFrag]; ac_rfl) hfr)
   exact rel_perm (by ac_rfl) h1
 
@@ -2022,7 +2158,9 @@ theorem linuxStep_writev_stdout_channel {env : LinuxSyscallEnv} {args : SyscallA
       have hsi := linuxMemRel_mono_left hrel
       have hcl := (linuxMemRel_stdinInteractive_full hsi).2.2.2.1
       have ho1 : os.fs.isStdioClosed 1#64 = false := by
-        simp only [FsState.isStdioClosed, hcl]; exact hbit1 closed hopen
+        simp only [FsState.isStdioClosed, ProcFsState.isStdioClosed,
+          show os.fs.proc.stdioClosed = closed from hcl]
+        exact hbit1 closed hopen
       exact ⟨ho1, (linuxMemRel_stdinInteractive_stdio12 hsi).1 ho1⟩)
     (fun {m os frame bs} hrel => by
       simp only [List.map_nil, List.append_nil, List.nil_append] at hrel ⊢
@@ -2083,7 +2221,9 @@ theorem linuxStep_writev_stderr_channel {env : LinuxSyscallEnv} {args : SyscallA
       have hsi := linuxMemRel_mono_left hrel
       have hcl := (linuxMemRel_stdinInteractive_full hsi).2.2.2.1
       have ho2 : os.fs.isStdioClosed 2#64 = false := by
-        simp only [FsState.isStdioClosed, hcl]; exact hbit2 closed hopen
+        simp only [FsState.isStdioClosed, ProcFsState.isStdioClosed,
+          show os.fs.proc.stdioClosed = closed from hcl]
+        exact hbit2 closed hopen
       exact ⟨ho2, (linuxMemRel_stdinInteractive_stdio12 hsi).2.2.1 ho2⟩)
     (fun {m os frame bs} hrel => by
       simp only [List.map_nil, List.append_nil, List.nil_append] at hrel ⊢
@@ -2136,8 +2276,13 @@ theorem linuxStep_writev_file {env : LinuxSyscallEnv} {args : SyscallArgs}
   dsimp only
   let written := concatIovecBytes segs
   let iovFrag := LinuxMemFrag.fragPtsTo args.a1 dqIov (encodeIovecs segs)
-  refine linuxStep_file_splice (inode := inode) (fMem := iovFrag • fBufs) fun m os _ hsig hsfd htree hrel_m => ?_
+  refine linuxStep_file_splice (inode := inode) (fMem := iovFrag • fBufs) (by rw [hkind]; decide)
+    fun m os _ hsig hsfd htree hrel_m => ?_
   have hslt := slt_zero32_false_of_zeroExtend64 hfd (by have : FsState.maxOpenFds = 1024 := rfl; omega)
+  have hproc : ∃ slot, os.fs.proc.fds fd = some slot := by
+    cases hslot : os.fs.proc.fds fd with
+    | none => simp [FsState.fds, hslot] at hsfd
+    | some slot => exact ⟨slot, rfl⟩
   have hlfs : desc.offset + (concatIovecBytes segs).length ≤ MAX_LFS_FILESIZE :=
     Nat.le_trans hsafe (by decide)
   have hfsize : os.rlimits.rlimFsize = none := by rw [hsig.2.2]
@@ -2149,8 +2294,8 @@ theorem linuxStep_writev_file {env : LinuxSyscallEnv} {args : SyscallArgs}
   have hpos_ok : (match os.fs.lookupFd (args.a0.truncate 32) with
       | .ok (_, d) => (d.kind == .localFile || d.kind == .memfd) && decide (d.offset + written.length > MAX_LFS_FILESIZE)
       | _ => true) = false := by
-    unfold FsState.lookupFd
-    rw [hslt]; simp only [Bool.false_eq_true, ↓reduceIte, hfd, hsfd, hkind]
+    rw [fs_lookupFd_eq_ok_of_fds hslt (by rwa [hfd])]
+    simp only [hkind]
     dsimp only [written]; rw [decide_eq_false (Nat.not_lt.mpr hlfs), Bool.and_false]
   let mkOs := fun d =>
     fileLoopBaseOs os tree fd desc inode
@@ -2169,8 +2314,8 @@ theorem linuxStep_writev_file {env : LinuxSyscallEnv} {args : SyscallArgs}
     (inode := curInode)
     (content := spliceFileWrite content desc.offset d) (writeBytes := bs)
     hslt hfd hfd_3 rfl rfl
-    (by simp [mkOs, fileLoopBaseOs, LinuxOsState.appendTrace, LinuxOsState.setFs, FsState.setFd])
-    (by rfl)
+    (by dsimp only [mkOs, fileLoopBaseOs, LinuxOsState.appendTrace, LinuxOsState.setFs]; exact fs_fds_setFd_self _ _ _)
+    (by dsimp only [mkOs, fileLoopBaseOs, LinuxOsState.appendTrace, LinuxOsState.setFs]; rw [fs_setFd_tree]; rfl)
     hkind hwritable happend (fsTree_setInode_self _ _ _) rfl hpath hto.symm
     (by dsimp only at *; omega) (fun _ => by dsimp only at *; omega)
     (Nat.le_trans (seg_length_le_concatIovecBytes hm) htotal)
@@ -2178,10 +2323,9 @@ theorem linuxStep_writev_file {env : LinuxSyscallEnv} {args : SyscallArgs}
     (by simpa [mkOs, fileLoopBaseOs, LinuxOsState.appendTrace, LinuxOsState.setFs] using hfsize)
     (fun _ => ⟨hto ▸ hcr, hto ▸ hrd⟩)]
   congr 1
-  dsimp only [mkOs, fileLoopBaseOs, curInode, LinuxOsState.appendTrace, LinuxOsState.setFs, FsState.setFd]
+  dsimp only [mkOs, fileLoopBaseOs, curInode, LinuxOsState.appendTrace, LinuxOsState.setFs]
+  rw [fs_setTree_setFd_setTree_setFd hproc]
   simp only [fsTree_setInode_idem, spliceFileWrite_append, List.length_append, Nat.add_assoc,
     TraceEvent.ofBytes, List.map_append, List.append_assoc]
-  congr 2
-  funext k; by_cases hk : k = fd <;> simp [hk]
 
 end AtomSep

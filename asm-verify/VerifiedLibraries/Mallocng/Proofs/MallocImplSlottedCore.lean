@@ -11,10 +11,8 @@ module
 
 public import VerifiedLibraries.Mallocng.Proofs.MallocImplMmap
 public import VerifiedLibraries.Mallocng.Proofs.ReallocBase
-import VerifiedLibraries.Mallocng.Proofs.ShallowHelpers
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Arm64.V4.Arm64ErasedSteps
-import ProofLib.Core.V4.Tactics
+import VerifiedLibraries.Mallocng.Proofs.V5Helpers
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
 
 /-! # Slotted Join, Slow `alloc_slot`, & Fast Pop (`MallocImplSlottedCore`) -/
@@ -25,8 +23,8 @@ public section
 namespace VerifiedLibraries.Mallocng
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
-open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4
-open VerifiedLibraries.Mallocng.ShallowHelpers
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
+open VerifiedLibraries.Mallocng.V5Helpers
 
 /-! ## 1. Pure & Spatial Helpers for Slotted Dispatch & Commit -/
 
@@ -1057,8 +1055,8 @@ theorem slottedOpenIdZeroRetPostAt_to_id (vg : VaGranularity) (γ : GName) (pl :
     (sepConj_mono_right _ (sepConj_mono_right _
       (mallocImplSlottedOpenIdZeroSpecAt_post_to_id vg γ pl st retiredIds physBudget slotsBudget
         stackNeed fastSmall rb0 rb'))) ?_
-  refine Entails.trans (sepConj_mono_right _ (bupd_frame_l _ _)) ?_
-  refine Entails.trans (bupd_frame_l _ _) (bupd_mono ?_)
+  refine Entails.trans (sepConj_mono_right _ (AtomSep.bupd_frame_l _ _)) ?_
+  refine Entails.trans (AtomSep.bupd_frame_l _ _) (bupd_mono ?_)
   refine pure_sepConj_intro_left hret (Entails.trans ?_ (sepExists_intro _ rb'))
   exact pure_sepConj_intro_left hcs Entails.rfl
 
@@ -1083,17 +1081,26 @@ theorem slottedOpenIdZeroRetPostAt_to_id (vg : VaGranularity) (γ : GName) (pl :
 /-- V4 `Arm64EnvCtx` for the slotted path (`__unlock` + `alloc_slot` at a fixed `fastSmall`). -/
 @[expose] def slottedEnvCtx (vg : VaGranularity) (pl : LinkPlacement) (fastSmall : Bool) : Arm64EnvCtx where
   symAddr := fun s =>
-    if s == miSymDebruijn4681 then pl.atomAddr debruijn32_4681AtomId
+    if s == miSymSelf then pl.atomAddr mallocng_malloc_libc_malloc_implAtom.id
+    else if s == miSymDebruijn4681 then pl.atomAddr debruijn32_4681AtomId
     else if s == miSymSizeClasses then pl.atomAddr malloc_size_classesAtomId
     else if s == miSymLibc then pl.symAddr "__libc"
     else if s == miSymMallocLock then pl.symAddr "__malloc_lock"
     else if s == miSymMallocContext then pl.atomAddr malloc_contextAtomId
+    else if s == miSymUnlock then pl.symAddr "__unlock"
+    else if s == miSymErrnoLoc then pl.symAddr "___errno_location"
+    else if s == miSymMmap then pl.symAddr "__mmap"
+    else if s == miSymAllocMeta then pl.symAddr "__malloc_alloc_meta"
+    else if s == miSymLock then pl.symAddr "__lock"
+    else if s == miSymMunmap then pl.symAddr "munmap"
+    else if s == miSymAllocSlot then pl.atomAddr alloc_slotAtomId
     else 0#64
   calls := fun sym cc spec =>
     (sym = miSymUnlock ∧ cc = miCcUnlock ∧ spec = mallocLockNoopV4Spec (pl.atomAddr malloc_lockAtom.id)) ∨
     (sym = miSymAllocSlot ∧ cc = miCcAllocSlot ∧
       ∃ sc req st pb sb, spec = allocSlotV4Spec vg pl sc req st pb sb fastSmall)
   callsInd := fun _ _ _ => False
+  callConvs := Generated.MallocImplDecomp.mallocImpl_ccTable
 
 theorem slottedEnvCtx_ok (vg : VaGranularity) (pl : LinkPlacement) (fastSmall : Bool) :
     MallocImplEnvOk pl (slottedEnvCtx vg pl fastSmall) :=
@@ -1579,7 +1586,7 @@ private theorem step_slotted_slow_blk38 {vg : VaGranularity} {ctx : SepProp} [Se
   have hact_addr := slotted_ctx_active_addr (ctxAddr := pl.atomAddr malloc_contextAtom.id) hsc48
   have hidx_lt32 : idx < 32 := Pure.ctz32Pure_lt_32 _
   have hsh_idx := slotted_idx_shl32_ashr32 hidx_lt32
-  wp_erased_enter_l2
+  prog_enter
   mi_v4_pures
   let ctxA := pl.atomAddr malloc_contextAtom.id
   let F_as : SepProp := ctx ∗ slottedGhostGlobalsSep γ pl st retiredIds
@@ -1596,7 +1603,7 @@ private theorem step_slotted_slow_blk38 {vg : VaGranularity} {ctx : SepProp} [Se
       rw [allocMetaStateSep_eq_slotFields (vg := vg) pl st' physBudget' slotsBudget',
         mallocCtxActiveSep_extract ctxA st' hsc48]
       unfold r38mc F_as; sep_perm) ?_
-  refine wpOps_load_u32_erased (P := r38mc) (addr := ctxA + 0x0c#64)
+  refine mi_wpOps_load_u32 (F := r38mc) (addr := ctxA + 0x0c#64)
     (by simp only [mi_envGet_zero, hctx_sym, hctx_add]; rfl) ?_
   mi_v4_pures
   let r38act : SepProp :=
@@ -1609,9 +1616,9 @@ private theorem step_slotted_slow_blk38 {vg : VaGranularity} {ctx : SepProp} [Se
     allocSlotGroupsPostSepAt vg st' gPos ∗ F_as
   refine Entails.trans (Q := ptsToU64 (ctxA + BitVec.ofNat 64 (0x50 + 8 * sc)) .full (activeHeadMetaAddr st' sc) ∗ r38act)
     (by unfold r38mc r38act; sep_perm) ?_
-  refine wpOps_load_u64_erased (P := r38act) (addr := ctxA + BitVec.ofNat 64 (0x50 + 8 * sc))
+  refine mi_wpOps_load_u64 (F := r38act) (addr := ctxA + BitVec.ofNat 64 (0x50 + 8 * sc))
     (by simp only [mi_envGet_zero, hctx_sym, hctx_add]; exact hact_addr) ?_
-  apply ErasedSteps.wpOps_nil_erased
+  apply mi_wpOps_nil
   refine mi_wpTerm_br_eq (by
     simp only [envGetList, List.map, mi_envGet_succ, mi_envGet_zero, hsh_idx, hhead_m]; rfl) ?_
   refine Entails.trans ?_
@@ -1624,6 +1631,47 @@ private theorem step_slotted_slow_blk38 {vg : VaGranularity} {ctx : SepProp} [Se
   rw [allocMetaStateSep_eq_slotFields (vg := vg) pl st' physBudget' slotsBudget',
     mallocCtxActiveSep_extract ctxA st' hsc48]
   unfold r38act F_as; sep_perm
+
+private theorem mi_wpOps_call_1_w64 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
+    {ab : AllocaId → BitVec 64} {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {sym : SymId} {cc : CallConvId} {argVars : List VarId}
+    {rest : List Op} {env : List Val} {k : List Val → SepProp}
+    {spec : V4CallSpec SepProp} {P : SepProp} {QPost : BitVec 64 → SepProp}
+    (hNone : mallocImplProg.fns sym = none)
+    (hCall : envCtx.calls sym cc spec)
+    (hPost : ∀ r : BitVec 64, spec.post (envGetList env argVars) [.int .w64 r] ⊢ QPost r)
+    (hNotW64 : ∀ rets, (∀ r : BitVec 64, rets ≠ [.int .w64 r]) →
+      spec.post (envGetList env argVars) rets ⊢ ⌜False⌝)
+    (hCont : ∀ r : BitVec 64, (QPost r ∗ P) ⊢
+      wpOps (mallocImplArch envCtx cfg onExit) .erased envCtx cfg ab onExit rest (.int .w64 r :: env) k) :
+    (spec.pre (envGetList env argVars) ∗ P) ⊢
+      wpOps (mallocImplArch envCtx cfg onExit) .erased envCtx cfg ab onExit (.call sym cc argVars :: rest) env k :=
+  wpProgOps_call_ext (A := arm64V4Arch) (lm := .erased) (P := mallocImplProg)
+    hNone hCall Entails.rfl fun rets => by
+      match rets with
+      | [.int .w64 r] =>
+        exact Entails.trans (sepConj_mono_left P (hPost r)) (hCont r)
+      | [] =>
+        exact Entails.trans (sepConj_mono_left P (hNotW64 [] (fun _ h => by cases h)))
+          (pure_sepConj_elim_left False.elim)
+      | [.int .w8 _] =>
+        exact Entails.trans (sepConj_mono_left P (hNotW64 _ (fun _ h => by cases h)))
+          (pure_sepConj_elim_left False.elim)
+      | [.int .w16 _] =>
+        exact Entails.trans (sepConj_mono_left P (hNotW64 _ (fun _ h => by cases h)))
+          (pure_sepConj_elim_left False.elim)
+      | [.int .w32 _] =>
+        exact Entails.trans (sepConj_mono_left P (hNotW64 _ (fun _ h => by cases h)))
+          (pure_sepConj_elim_left False.elim)
+      | [.bool _] =>
+        exact Entails.trans (sepConj_mono_left P (hNotW64 _ (fun _ h => by cases h)))
+          (pure_sepConj_elim_left False.elim)
+      | [.v128 _] =>
+        exact Entails.trans (sepConj_mono_left P (hNotW64 _ (fun _ h => by cases h)))
+          (pure_sepConj_elim_left False.elim)
+      | r1 :: r2 :: rs =>
+        exact Entails.trans (sepConj_mono_left P (hNotW64 (r1 :: r2 :: rs) (fun _ h => by cases h)))
+          (pure_sepConj_elim_left False.elim)
 
 /-- V4 slow slotted path (`BLK 37 -> 38 -> 20`): calls `alloc_slot(sc, req)`, reloads
     `ctx.mmap_counter` and `ctx.active[sc]`, and joins `step_slotted_join_blk20`. -/
@@ -1660,19 +1708,19 @@ theorem step_slotted_slow_blk37 {vg : VaGranularity} {ctx : SepProp} [SepPersist
   have has_mode := slotted_allocSlot_mode_pre (vg := vg) hreq_lo hreq_hi hsc48 hsc_choice hmode_pre
   have htr_sc := slotted_call_sc_trunc32 hsc48
   have hor_req := slotted_zero_or64 (BitVec.ofNat 64 req)
-  wp_erased_enter_l2
+  prog_enter
   mi_v4_pures
   let F_as : SepProp := ctx ∗ slottedGhostGlobalsSep γ pl st retiredIds
   have hcall_as : (slottedEnvCtx vg pl fastSmall).calls miSymAllocSlot miCcAllocSlot
       (allocSlotV4Spec vg pl sc req st physBudget slotsBudget fastSmall) :=
     Or.inr ⟨rfl, rfl, sc, req, st, physBudget, slotsBudget, rfl⟩
   refine Entails.trans ?_
-    (wpOps_cons_call_1_erased
+    (mi_wpOps_call_1_w64
       (spec := allocSlotV4Spec vg pl sc req st physBudget slotsBudget fastSmall)
       (P := F_as)
       (QPost := fun rv =>
         (allocSlotSpecAt vg pl sc req st physBudget slotsBudget fastSmall).post {} { x0 := rv })
-      hcall_as
+      rfl hcall_as
       (fun _ => by
         dsimp only [envGetList, List.map, mi_envGet_succ, mi_envGet_zero]
         exact allocSlotV4Spec_post_ok)
@@ -1689,7 +1737,7 @@ theorem step_slotted_slow_blk37 {vg : VaGranularity} {ctx : SepProp} [SepPersist
   have hsb_false := slotted_idx_and_signbit_false hidx_lt32
   have hze_idx := slotted_idx_zext32_trunc32 hidx_lt32
   mi_v4_pures
-  apply ErasedSteps.wpOps_nil_erased
+  apply mi_wpOps_nil
   refine wpTerm_condBr_eq (c := false)
     (by simp only [mi_envGet_zero, Val.asBool, hrv_eq, hsb_false])
     rfl
@@ -1741,9 +1789,9 @@ theorem step_slotted_at_blk17 {vg : VaGranularity} {ctx : SepProp} [SepPersisten
   have hctx_add : (pl.atomAddr malloc_contextAtom.id &&& 0xfffffffffffff000#64) +
       (pl.atomAddr malloc_contextAtom.id &&& 0xfff#64) = pl.atomAddr malloc_contextAtom.id :=
     bv64_add_page_lo12 _
-  wp_erased_enter_l2
+  prog_enter
   mi_v4_pures
-  apply ErasedSteps.wpOps_nil_erased
+  apply mi_wpOps_nil
   rcases activeHead_of_inv hinv hsc48 with hzero | ⟨gPos, hgPos, hhead, hg_sc, hmnz, _, _⟩
   · -- active[sc] == 0 -> BLK 37
     refine wpTerm_condBr_eq (c := true)
@@ -1760,7 +1808,7 @@ theorem step_slotted_at_blk17 {vg : VaGranularity} {ctx : SepProp} [SepPersisten
       rfl
       (by simp only [envGetList, List.map, mi_envGet_succ, mi_envGet_zero, hhead]; rfl) ?_
     simp only [Bool.false_eq_true, ↓reduceIte]
-    wp_erased_enter_l2
+    prog_enter
     mi_v4_pures
     let r18 : SepProp :=
       ctx ∗ slottedGhostGlobalsSep γ pl st retiredIds ∗
@@ -1771,9 +1819,9 @@ theorem step_slotted_at_blk17 {vg : VaGranularity} {ctx : SepProp} [SepPersisten
       (by
         rw [sepList_extract (groupSepAt vg) st.groups gPos hgPos, groupSepAt_eq_avail (vg := vg) g]
         unfold r18; sep_perm) ?_
-    refine wpOps_load_u32_erased (P := r18) (addr := g.metaAddr + 0x18#64) rfl ?_
+    refine mi_wpOps_load_u32 (F := r18) (addr := g.metaAddr + 0x18#64) rfl ?_
     mi_v4_pures
-    apply ErasedSteps.wpOps_nil_erased
+    apply mi_wpOps_nil
     have hlsb_iff := slotted_lsb_eq_zero_iff g.availMask
     by_cases hmask_z : g.availMask = 0#32
     · -- avail_mask == 0 -> BLK 37
@@ -1800,10 +1848,10 @@ theorem step_slotted_at_blk17 {vg : VaGranularity} {ctx : SepProp} [SepPersisten
       have hdeb_u8 : ctx ⊢ ptsToU8 (pl.atomAddr debruijn32_4681Atom.id + BitVec.ofNat 64 dIdx)
           .discarded (Pure.debruijn32Bytes.getD dIdx 0#8) :=
         Entails.trans hdeb_ro (roData_debruijn4681_u8 hd32)
-      wp_erased_enter_l2
+      prog_enter
       mi_v4_pures
       -- Op 19: store `popLowestBit32 g.availMask` to `g.metaAddr + 0x18#64`
-      refine wpOps_store_u32_erased (P := r18) (addr := g.metaAddr + 0x18#64) rfl rfl ?_
+      refine mi_wpOps_store_u32 (F := r18) (addr := g.metaAddr + 0x18#64) rfl rfl ?_
       mi_v4_pures
       -- Op 22: load `ctx.mmap_counter` from `ctxA + 0x0c#64`
       let ctxA := pl.atomAddr malloc_contextAtom.id
@@ -1822,7 +1870,7 @@ theorem step_slotted_at_blk17 {vg : VaGranularity} {ctx : SepProp} [SepPersisten
           unfold r18 r19mc
           rw [hpop_eq, allocMetaStateSep_eq_slotFields (vg := vg) pl st physBudget slotsBudget]
           sep_perm) ?_
-      refine wpOps_load_u32_erased (P := r19mc) (addr := ctxA + 0x0c#64)
+      refine mi_wpOps_load_u32 (F := r19mc) (addr := ctxA + 0x0c#64)
         (by simp only [mi_envGet_zero, hctx_sym, hctx_add]; rfl) ?_
       mi_v4_pures
       -- Op 28: load De Bruijn byte from `debruijn32_4681Atom + dIdx`
@@ -1833,11 +1881,11 @@ theorem step_slotted_at_blk17 {vg : VaGranularity} {ctx : SepProp} [SepPersisten
         (by
           refine Entails.trans (Q := ctx ∗ r19deb) (by unfold r19deb r19mc; sep_frame) ?_
           exact sepConj_mono_left r19deb hdeb_u8) ?_
-      refine wpOps_load_u8_erased (P := r19deb)
+      refine mi_wpOps_load_u8 (F := r19deb)
         (addr := pl.atomAddr debruijn32_4681Atom.id + BitVec.ofNat 64 dIdx)
         (by simp only [mi_envGet_zero, hdeb_sym]; exact congrArg (pl.atomAddr debruijn32_4681Atom.id + ·) hdIdx_eq) ?_
       mi_v4_pures
-      apply ErasedSteps.wpOps_nil_erased
+      apply mi_wpOps_nil
       refine mi_wpTerm_br_eq (by
         simp only [envGetList, List.map, mi_envGet_succ, mi_envGet_zero, dIdx, hbOut_eq]; rfl) ?_
       have hok_st : Pure.AllocSlotPostOk sc req st gPos :=

@@ -32,8 +32,8 @@ public import Arm64.Trusted.Spec.AsciiNum
   `libc.a` `mallocng`) into a single `R E` `.text` segment (`0x224e00`). There are **zero hooks and
   zero instruction overrides** (`Program.pureMem`, `oom := fun _ _ => False`).
 - **Observable Contract (`HashbrownCliUniversalStmt`):** Instantiates
-  [`HashbrownCliUniversalStmtFor`](Core.lean) with `Arm64.Process.arm64Machine` and
-  `hashbrownCliBytes`.
+  [`HashbrownCliUniversalStmtFor`](Core.lean) universally over every valid AArch64 `CpuProfile`
+  (`Arm64.Process.arm64MachineFor cpu`) and `hashbrownCliBytes`.
 -/
 
 @[expose] public section
@@ -49,10 +49,11 @@ noncomputable def hashbrownCliBytes : List (BitVec 8) :=
   file_bytes% "../Implementation/hashbrown_cli.elf" sha256 "9c0415743bb4bfd56f8166494597606ec6682f063f31acb02f27749c10089d92"
 
 /-- Headline end-to-end theorem statement for `hashbrown_cli.elf`: instantiates
-    [`HashbrownCliUniversalStmtFor`](Core.lean) with `Arm64.Process.arm64Machine` and
-    `hashbrownCliBytes`. -/
+    [`HashbrownCliUniversalStmtFor`](Core.lean) universally over every valid AArch64 `CpuProfile`
+    (`Arm64.Process.arm64MachineFor cpu`) and `hashbrownCliBytes`. -/
 noncomputable def HashbrownCliUniversalStmt : Prop :=
-  HashbrownCliUniversalStmtFor Arm64.Process.arm64Machine hashbrownCliBytes
+  ∀ cpu : CpuProfile, cpu.Valid →
+    HashbrownCliUniversalStmtFor (Arm64.Process.arm64MachineFor cpu) hashbrownCliBytes
 
 -- Witness for `HashbrownCliUniversalStmt`.
 example : ∃ (inputs : ProcessInputs), inputs.Valid ∧ HashbrownStdinBudget inputs :=

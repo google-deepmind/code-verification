@@ -260,11 +260,12 @@ private theorem bv_sub_toNat_of_lt_local {a b : BitVec 64} (hlt : a.toNat < b.to
   rw [heq, Nat.mod_eq_of_lt (by omega)]
 
 /-- Every virtual address in `[img.brkStart.toNat, STACK_BASE_MIN)` is unmapped (`s0.mem.perm a = none`)
-    in a freshly loaded ELF state `img.loadState inputs = .ok s0`. -/
-theorem loadState_unmapped_brk_gap {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
+    in a freshly loaded ELF state `img.loadState inputs cpu = .ok s0`. -/
+theorem loadState_unmapped_brk_gap {img : ElfImage} {inputs : ProcessInputs}
+    {cpu : CpuProfile} {s0 : State}
     (hvalid : inputs.Valid)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
-    (hload : img.loadState inputs = .ok s0) :
+    (hload : img.loadState inputs cpu = .ok s0) :
     ∀ a : BitVec 64, img.brkStart.toNat ≤ a.toNat → a.toNat < STACK_BASE_MIN →
       s0.mem.perm a = none := by
   have hb := execve_nat_bounds hvalid
@@ -328,35 +329,64 @@ theorem loadState_unmapped_brk_gap {img : ElfImage} {inputs : ProcessInputs} {s0
   dsimp only [execveStackBase, execveStackBaseNat, frame] at hs0_cell
   simp [Mem.perm, hs0_cell]
 
+private theorem loadState_with_cpu_brk {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
+    (hload : img.loadState inputs = .ok s0) (cpu : CpuProfile) :
+    let s0' : State := { s0 with cpu := cpu, sve := SveState.ofVlLen cpu.sveVl.toVlLen }
+    img.loadState inputs cpu = .ok s0' ∧
+    ∀ lo hi, fullStateWorldBrk lo hi s0' = fullStateWorldBrk lo hi s0 := by
+  have hload_cp := hload
+  unfold ElfImage.loadState at hload_cp ⊢
+  dsimp only at hload_cp ⊢
+  obtain ⟨hnwf, hload_cp⟩ := except_ite_err_ok_local hload_cp
+  obtain ⟨hndir, hload_cp⟩ := except_ite_err_ok_local hload_cp
+  obtain ⟨hnfil, hload_cp⟩ := except_ite_err_ok_local hload_cp
+  obtain ⟨⟨sp, stackRegion⟩, hbld, hok⟩ := except_bind_ok_local hload_cp
+  obtain ⟨hras, hok⟩ := except_ite_err_ok_local hok
+  obtain ⟨hrdata, hok⟩ := except_ite_err_ok_local hok
+  injection hok with hs0
+  subst hs0
+  refine ⟨?_, fun lo hi => ?_⟩
+  · simp only [hnwf, hndir, hnfil, Bool.false_eq_true, ↓reduceIte, hbld, Bind.bind, Except.bind,
+      hras, hrdata]
+    rfl
+  · rw [fullStateWorldBrk_eq, fullStateWorldBrk_eq, stateBaseWorldBrk_eq, stateBaseWorldBrk_eq]
+    rfl
+
 /-- Whole-binary `ElfRunsTo` adequacy from `ExecAt` on `fullStateWorldBrk img.brkStart.toNat STACK_BASE_MIN s0`. -/
 theorem elfRunsTo_of_loadState_execAt_brk {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hexec : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       fullStateWorldBrk img.brkStart.toNat STACK_BASE_MIN s0 ⊢ ExecAt (post inputs) img.entry) :
-    ElfRunsTo elfBytes pre post oom Program.pureMem := by
-  refine ⟨img, hparse, fun inputs hpre => ?_⟩
+    ElfRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) := by
+  refine ⟨img, hparse, fun cpu _ inputs hpre _ => ?_⟩
   have hv := hvalid inputs hpre
-  obtain ⟨s0, hs0⟩ := loadState_ok_of_valid (elfImage_parse_props hparse).1 hbrk hv
+  obtain ⟨s0_base, hs0_base⟩ := loadState_ok_of_valid (elfImage_parse_props hparse).1 hbrk hv
+  obtain ⟨hs0, hw_eq⟩ := loadState_with_cpu_brk hs0_base cpu
   have hlim : STACK_BASE_MIN ≤ USER_VA_LIMIT := by decide
-  exact ⟨s0, hs0, elf_loadState_adequacy_brk hv.2.1.2.1.top_aligned.2
-    (rlimits_eq_default_of_valid hv) hs0 hbrk hlim
-    (loadState_unmapped_brk_gap hv hbrk hs0) (hexec inputs s0 hpre hs0)⟩
+  refine ⟨_, hs0,
+    elf_loadState_adequacy_brk hv.2.1.2.1.top_aligned.2
+      (rlimits_eq_default_of_valid hv) hs0 hbrk hlim
+      (loadState_unmapped_brk_gap hv hbrk hs0) ?_⟩
+  rw [hw_eq]
+  exact hexec inputs s0_base hpre hs0_base
 
 /-- Whole-binary `ElfRunsTo` adequacy from `Reaches ... (fullStateWorldBrk img.brkStart.toNat STACK_BASE_MIN s0) (fun _ => ⌜False⌝)`. -/
 theorem elfRunsTo_of_loadState_reaches_brk {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop}
+    {oom : ProcessInputs → MtState → Prop}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
     (hrun : ∀ inputs s0, pre inputs → img.loadState inputs = .ok s0 →
       Reaches (post inputs) img.entry
         (fullStateWorldBrk img.brkStart.toNat STACK_BASE_MIN s0) (fun _ => ⌜False⌝)) :
-    ElfRunsTo elfBytes pre post oom Program.pureMem :=
+    ElfRunsTo elfBytes pre post oom Program.pureMem (cpuPre := cpuPre) :=
   elfRunsTo_of_loadState_execAt_brk hparse hbrk hvalid fun inputs s0 hpre hs0 =>
     (hrun inputs s0 hpre hs0).to_execAt fun _ => false_elim _
 
@@ -364,6 +394,7 @@ theorem elfRunsTo_of_loadState_reaches_brk {elfBytes : List (BitVec 8)} {img : E
 theorem elfCorrect_of_loadState_reaches_brk {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
     {minPhysMem : ProcessInputs → Nat}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, inputs.init.physMemAvail ≥ minPhysMem inputs ∧ pre inputs → inputs.Valid)
@@ -372,12 +403,13 @@ theorem elfCorrect_of_loadState_reaches_brk {elfBytes : List (BitVec 8)} {img : 
       img.loadState inputs = .ok s0 →
       Reaches (fun out => out.exitCode = 0#64 ∧ out.signal = none ∧ post inputs out)
         img.entry (fullStateWorldBrk img.brkStart.toNat STACK_BASE_MIN s0) (fun _ => ⌜False⌝)) :
-    ElfCorrect elfBytes pre post Program.pureMem minPhysMem :=
+    ElfCorrect elfBytes pre post Program.pureMem minPhysMem (cpuPre := cpuPre) :=
   elfRunsTo_of_loadState_reaches_brk hparse hbrk hvalid hreaches
 
 /-- Whole-binary `ElfSafe` bridge seeded with `brkUnmapped img.brkStart.toNat STACK_BASE_MIN`. -/
 theorem elfSafe_of_loadState_reaches_brk {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {minPhysMem : ProcessInputs → Nat}
+    {cpuPre : CpuProfile → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, inputs.init.physMemAvail ≥ minPhysMem inputs ∧ pre inputs → inputs.Valid)
@@ -386,7 +418,7 @@ theorem elfSafe_of_loadState_reaches_brk {elfBytes : List (BitVec 8)} {img : Elf
       img.loadState inputs = .ok s0 →
       Reaches (fun out => out.exitCode = 0#64 ∧ out.signal = none ∧ True)
         img.entry (fullStateWorldBrk img.brkStart.toNat STACK_BASE_MIN s0) (fun _ => ⌜False⌝)) :
-    ElfSafe elfBytes pre Program.pureMem minPhysMem :=
+    ElfSafe elfBytes pre Program.pureMem minPhysMem (cpuPre := cpuPre) :=
   elfCorrect_of_loadState_reaches_brk hparse hbrk hvalid hreaches
 
 /-- One-shot initial separation-logic world extraction from `fullStateWorldBrk lo hi s0`,
@@ -420,7 +452,7 @@ theorem loadState_world_init_with_sigs_brk {lo hi : Nat}
     loadState_state_props hvalid hbrk hload
   obtain ⟨_, hsas⟩ := loadState_vaSlots_and_sigAltStack hvalid hbrk hload
   have hsa := loadState_sigActions hload
-  obtain ⟨hsm, hsp⟩ := loadState_sigMask_and_sigPending hload
+  obtain ⟨hsm, hsp⟩ := loadState_sigMask_and_sigPending hload hvalid.2.1.2.2.2
   have hstdin : s0.fs.stdin = inputs.stdin := by rw [hfs]; rfl
   have hfdc : countFreeDynamicFds s0.fs = FsState.maxOpenFds - 3 := by
     rw [hfs]; exact countFreeDynamicFds_initFsState inputs

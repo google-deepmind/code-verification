@@ -11,6 +11,7 @@ module
 
 public import ProofLib.Arm64.Core.World
 public import ProofLib.Core.GenericModelCore
+public import ProofLib.Arm64.Process.MtCompat
 import ProofLib.Arm64.Core.Model
 
 /-!
@@ -367,7 +368,8 @@ private theorem step_pure_hyp {M : MachineModel} {prefixOk : List M.Event → Pr
     {word : BitVec 32} {inst : Instr} {rb rb' : MachineRegs}
     (halign : pc.toNat % 4 = 0)
     (hdec : Arm64.decode word = some inst)
-    (heval : evalPureInstr? pc inst rb = some (nextPc, rb')) :
+    (heval : evalPureInstr? pc inst rb = some (nextPc, rb'))
+    (hbase : instrSupportedBy .baseline inst = true := by rfl) :
     ∀ (tr : List M.Event) (s : M.world.State),
       M.sem.isRunning s → (M.world.cpuOf s).pc = pc → prefixOk tr →
       iprop(StateInterpFor M.world s ∗
@@ -397,7 +399,7 @@ private theorem step_pure_hyp {M : MachineModel} {prefixOk : List M.Event → Pr
   have hread' : (M.world.cpuOf s).mem.read32 (M.world.cpuOf s).pc = word := by rw [hpc]; exact hread
   have heval' : evalPureInstr? (M.world.cpuOf s).pc inst (M.world.cpuOf s).regs = some (nextPc, rb') := by
     rw [hpc, hrb]; exact heval
-  obtain ⟨⟨s1, hs1⟩, hall⟩ := M.sem.step_pure s word inst nextPc rb' hinv hrun hpc_align hcan' hread' hdec heval'
+  obtain ⟨⟨s1, hs1⟩, hall⟩ := M.sem.step_pure s word inst nextPc rb' hinv hrun hpc_align hcan' hread' hdec hbase heval'
   refine Iris.BI.Entails.trans ?_ Iris.BIUpdate.intro
   refine pure_sep_intro_l_for ⟨⟨none, s1, hs1⟩, fun ev s' hs' => ?_⟩ ?_
   · obtain ⟨rfl, hrun', _, hcpu', _⟩ := hall ev s' hs'
@@ -423,7 +425,8 @@ theorem ExecAtRawFor.step_pure {M : MachineModel} {prefixOk : List M.Event → P
     {pc nextPc : BitVec 64} {word : BitVec 32} {inst : Instr} {rb rb' : MachineRegs}
     (halign : pc.toNat % 4 = 0)
     (hdec : Arm64.decode word = some inst)
-    (heval : evalPureInstr? pc inst rb = some (nextPc, rb')) :
+    (heval : evalPureInstr? pc inst rb = some (nextPc, rb'))
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     iprop(ownCpuFragFor M.world (cpuFragCodeAt pc (leBytes32 word)) ∗
       ownCpuFragFor M.world (cpuFragRegs rb) ∗
       (ownCpuFragFor M.world (cpuFragRegs rb') -∗ ExecAtRawFor M prefixOk onExit onStop nextPc)) ⊢
@@ -432,7 +435,7 @@ theorem ExecAtRawFor.step_pure {M : MachineModel} {prefixOk : List M.Event → P
     (onStop := onStop)
     (P := iprop(ownCpuFragFor M.world (cpuFragCodeAt pc (leBytes32 word)) ∗ ownCpuFragFor M.world (cpuFragRegs rb)))
     (Q := fun npc => iprop(⌜npc = nextPc⌝ ∗ ownCpuFragFor M.world (cpuFragRegs rb')))
-    (step_pure_hyp halign hdec heval)
+    (step_pure_hyp halign hdec heval hcpu)
   refine (Iris.BI.sep_assoc.mpr.trans ?_).trans h
   refine Iris.BI.sep_mono .rfl (Iris.BI.forall_intro fun npc => Iris.BI.wand_intro ?_)
   refine Iris.BI.sep_symm.trans (Iris.BI.sep_assoc.mp.trans (pure_sep_elim_l_for fun heq => ?_))
@@ -446,7 +449,8 @@ theorem ExecAtInfRawFor.step_pure_succ {M : MachineModel} {prefixOk : List M.Eve
     {pc nextPc : BitVec 64} {word : BitVec 32} {inst : Instr} {rb rb' : MachineRegs}
     (halign : pc.toNat % 4 = 0)
     (hdec : Arm64.decode word = some inst)
-    (heval : evalPureInstr? pc inst rb = some (nextPc, rb')) :
+    (heval : evalPureInstr? pc inst rb = some (nextPc, rb'))
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     iprop(ownCpuFragFor M.world (cpuFragCodeAt pc (leBytes32 word)) ∗
       ownCpuFragFor M.world (cpuFragRegs rb) ∗
       (ownCpuFragFor M.world (cpuFragRegs rb') -∗ ExecAtInfRawFor M prefixOk onExit k nextPc)) ⊢
@@ -455,7 +459,7 @@ theorem ExecAtInfRawFor.step_pure_succ {M : MachineModel} {prefixOk : List M.Eve
     (k := k)
     (P := iprop(ownCpuFragFor M.world (cpuFragCodeAt pc (leBytes32 word)) ∗ ownCpuFragFor M.world (cpuFragRegs rb)))
     (Q := fun npc => iprop(⌜npc = nextPc⌝ ∗ ownCpuFragFor M.world (cpuFragRegs rb')))
-    (step_pure_hyp halign hdec heval)
+    (step_pure_hyp halign hdec heval hcpu)
   refine (Iris.BI.sep_assoc.mpr.trans ?_).trans h
   refine Iris.BI.sep_mono .rfl (Iris.BI.forall_intro fun npc => Iris.BI.wand_intro ?_)
   refine Iris.BI.sep_symm.trans (Iris.BI.sep_assoc.mp.trans (pure_sep_elim_l_for fun heq => ?_))
@@ -472,7 +476,8 @@ theorem ReachesRawFor.step_pure {M : MachineModel} {prefixOk : List M.Event → 
     (heval : evalPureInstr? pc inst rb = some (nextPc, rb'))
     (hcont : ReachesRawFor M prefixOk onExit nextPc
       iprop(ownCpuFragFor M.world (cpuFragCodeAt pc (leBytes32 word)) ∗
-            ownCpuFragFor M.world (cpuFragRegs rb') ∗ P) Q) :
+            ownCpuFragFor M.world (cpuFragRegs rb') ∗ P) Q)
+    (hcpu : instrSupportedBy .baseline inst = true := by rfl) :
     ReachesRawFor M prefixOk onExit pc
       iprop(ownCpuFragFor M.world (cpuFragCodeAt pc (leBytes32 word)) ∗
             ownCpuFragFor M.world (cpuFragRegs rb) ∗ P) Q := by
@@ -511,19 +516,22 @@ theorem ReachesRawFor.step_pure {M : MachineModel} {prefixOk : List M.Event → 
       refine Iris.BI.sep_assoc.mp.trans ?_
       exact Iris.BI.sep_mono .rfl Iris.BI.sep_symm
     exact hpack.trans (hcont onStop)
-  exact h1.trans (ExecAtRawFor.step_pure halign hdec heval)
+  exact h1.trans (ExecAtRawFor.step_pure halign hdec heval hcpu)
 
 /-! ## 5. Adequacy Theorems (`ReachesRawFor.adequate` & `SafeForeverRaw.adequate`) -/
 
 private theorem init_world_holds {W : WorldModel} {s0 : W.State}
     {f0 : MachineFragFor (DiscreteUCMRA.Wrap W.OsUR)}
-    (hinv : W.stateInv s0) (hcpu : CpuRelProp (W.cpuOf s0) f0.cpu) (hos : W.osRel s0 f0.os.val) :
+    (hinv : W.stateInv s0) (hcpu : CpuRelProp (W.cpuOf s0) f0.cpu) (hos : W.osRel s0 f0.os.val)
+    (hmon : ✓ f0.exclMon := by first | assumption | trivial)
+    (hhw : ✓ f0.hwMon := by first | assumption | exact ⟨trivial, trivial, trivial, trivial⟩) :
     ∃ (w0 : WorldURFor W) (hv : ✓{0} w0),
       iprop(StateInterpFor W s0 ∗ ownFragFor W f0) 0 ⟨w0, hv⟩ := by
   let m0 : MachineURFor W := Iris.ORA.op (●V (DiscreteVal.mk s0) : MachineURFor W) (◯V f0)
   let w0 : WorldURFor W := (m0, Iris.UORA.unit)
   have hm0 : ✓{0} m0 :=
-    (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelFor W) (n := 0)).mpr ⟨hinv, hcpu, hos⟩
+    (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelFor W) (n := 0)).mpr
+      ⟨hinv, hcpu, hos, hmon, hhw⟩
   have hv : ✓{0} w0 := ⟨hm0, Iris.UORA.unit_valid.validN⟩
   refine ⟨w0, hv, ?_⟩
   have hcomb : iprop(StateInterpFor W s0 ∗ ownFragFor W f0) = UPred.ownM w0 := by
@@ -542,9 +550,11 @@ theorem ReachesRawFor.adequate {M : MachineModel} {prefixOk : List M.Event → P
     (hinv : M.world.stateInv s0) (hcpu : CpuRelProp (M.world.cpuOf s0) f0.cpu)
     (hos : M.world.osRel s0 f0.os.val)
     (hpre : ownFragFor M.world f0 ⊢ P)
-    (hreach : ReachesRawFor M prefixOk onExit pc0 P (fun _ => iprop(⌜False⌝))) :
+    (hreach : ReachesRawFor M prefixOk onExit pc0 P (fun _ => iprop(⌜False⌝)))
+    (hmon : ✓ f0.exclMon := by first | assumption | trivial)
+    (hhw : ✓ f0.hwMon := by first | assumption | exact ⟨trivial, trivial, trivial, trivial⟩) :
     SafeRunUntil M prefixOk onExit (fun _ _ => False) tr0 s0 :=
-  GenericReachesRawCore.adequate hrun hpc hpref (init_world_holds hinv hcpu hos) hpre hreach
+  GenericReachesRawCore.adequate hrun hpc hpref (init_world_holds hinv hcpu hos hmon hhw) hpre hreach
 
 /-- End-to-end adequacy of `SafeForeverRaw` to `SafeForeverState`. -/
 theorem SafeForeverRaw.adequate {M : MachineModel} {prefixOk : List M.Event → Prop}
@@ -555,9 +565,11 @@ theorem SafeForeverRaw.adequate {M : MachineModel} {prefixOk : List M.Event → 
     (hinv : M.world.stateInv s0) (hcpu : CpuRelProp (M.world.cpuOf s0) f0.cpu)
     (hos : M.world.osRel s0 f0.os.val)
     (hpre : ownFragFor M.world f0 ⊢ P)
-    (hsafe : SafeForeverRaw M prefixOk onExit pc0 P) :
+    (hsafe : SafeForeverRaw M prefixOk onExit pc0 P)
+    (hmon : ✓ f0.exclMon := by first | assumption | trivial)
+    (hhw : ✓ f0.hwMon := by first | assumption | exact ⟨trivial, trivial, trivial, trivial⟩) :
     SafeForeverState M prefixOk onExit tr0 s0 :=
-  GenericSafeForeverRawCore.adequate hrun hpc hpref (init_world_holds hinv hcpu hos) hpre hsafe
+  GenericSafeForeverRawCore.adequate hrun hpc hpref (init_world_holds hinv hcpu hos hmon hhw) hpre hsafe
 
 /-- Reachability adequacy of `SafeForeverRaw`: every state reachable from `(tr0, s0)` preserves
     `prefixOk` and never gets stuck or faults. -/
@@ -570,11 +582,13 @@ theorem SafeForeverRaw.adequate_reachable {M : MachineModel} {prefixOk : List M.
     (hos : M.world.osRel s0 f0.os.val)
     (hpre : ownFragFor M.world f0 ⊢ P)
     (hsafe : SafeForeverRaw M prefixOk onExit pc0 P)
-    (hreach : Reachable M tr0 s0 tr' s') :
+    (hreach : Reachable M tr0 s0 tr' s')
+    (hmon : ✓ f0.exclMon := by first | assumption | trivial)
+    (hhw : ✓ f0.hwMon := by first | assumption | exact ⟨trivial, trivial, trivial, trivial⟩) :
     prefixOk tr' ∧
       ((∃ out, M.sem.isTerminated s' out ∧ onExit out) ∨
        (M.sem.isRunning s' ∧ ∃ ev s'', M.sem.step s' ev s'')) :=
-  GenericSafeForeverRawCore.adequate_reachable hrun hpc hpref (init_world_holds hinv hcpu hos) hpre hsafe hreach
+  GenericSafeForeverRawCore.adequate_reachable hrun hpc hpref (init_world_holds hinv hcpu hos hmon hhw) hpre hsafe hreach
 
 /-! ## 6. Linux Instantiation (`linuxMachine`) & Bridges to `ProcessRunsTo` / `ProcessPartialRunsTo` -/
 
@@ -596,7 +610,8 @@ private theorem linux_eval_os_frame {s s' : State}
     (hphys : s'.physMemAvail = s.physMemAvail) (hfs : s'.fs = s.fs)
     (htr : s'.trace = s.trace) (hsa : s'.sigActions = s.sigActions)
     (hsas : s'.sigAltStack = s.sigAltStack) (hsm : s'.sigMask = s.sigMask)
-    (hsp : s'.sigPending = s.sigPending) :
+    (hsp : s'.sigPending = s.sigPending)
+    (hstk : s'.os.isStackByte = s.os.isStackByte := by rfl) :
     ∀ os : LinuxUR, LinuxRelProp s os → LinuxRelProp s' os := by
   intro os hos
   rcases hos with ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15⟩
@@ -609,10 +624,10 @@ private theorem linux_eval_os_frame {s s' : State}
   have hsas' : s'.os.sigAltStack = s.os.sigAltStack := hsas
   have hsm' : s'.os.sigMask = s.os.sigMask := hsm
   have hsp' : s'.os.sigPending = s.os.sigPending := hsp
-  refine ⟨by rw [hmem]; exact h1, by rw [hbrks', hbrk']; exact h2, by rw [hphys']; exact h3,
+  refine ⟨by rw [hmem, hstk]; exact h1, by rw [hbrks', hbrk']; exact h2, by rw [hphys']; exact h3,
           by rw [hfs']; exact h4, by rw [hfs']; exact h5, ?_, ?_, ?_, ?_,
           by rw [hmem]; exact h10, by rw [hsa']; exact h11, by rw [hsas']; exact h12,
-          by rw [hsm']; exact h13, by rw [hsp']; exact h14, h15⟩
+          by rw [hsm']; exact h13, by rw [hsp']; exact h14, by rw [hmem]; exact h15⟩
   · show ExclOptRel (StdinViewRel s'.os os.stdout) os.stdin
     change ExclOptRel (StdinViewRel s.os os.stdout) os.stdin at h6
     cases h : os.stdin with
@@ -646,32 +661,44 @@ private theorem linux_eval_os_frame {s s' : State}
       refine ⟨hdq, v, hag, ?_⟩
       cases v <;> simpa [FsViewRel, hfs'] using hrel_v
 
+private theorem evalPureInstr?_det_and_nonMovprfx {pc : BitVec 64} {inst : Instr}
+    {rb : MachineRegs} {res : BitVec 64 × MachineRegs}
+    (h : evalPureInstr? pc inst rb = some res) :
+    inst.isDetPure = true ∧ inst.isMovprfx = false := by
+  cases inst with
+  | sve _ => simp [evalPureInstr?] at h
+  | sysReg _ _ _ => simp [evalPureInstr?] at h
+  | _ => exact ⟨rfl, rfl⟩
+
 /-- `MachineSemantics` instance for Linux user-space `Step Program.pureMem` over `linuxWorld`. -/
 instance linuxMachineSem : MachineSemantics linuxWorld Empty ProcessOutcome where
   step s ev s' := ev = none ∧ Step Program.pureMem s s'
   isRunning s := s.status = .Running
-  isTerminated s out := ProcessTerminatedOutcome s out
+  isTerminated s out := SingleProcessTerminatedOutcome s out
   step_running _ _ _ h := by
     cases h.2 with
-    | exec hrun _ _ | exec_svc hrun _ _ | halt_unmapped hrun _ =>
+    | exec hrun _ _ _ | exec_svc hrun _ _ _ | exec_svc_movprfx hrun _ _ | halt_unmapped hrun _ =>
       exact hrun
   running_not_terminated s out hrun hterm := by
-    rcases hterm with ⟨_, hst, _⟩ | ⟨_, hst, _⟩ <;> (dsimp only [arm64Machine] at hst; rw [hrun] at hst; cases hst)
-  step_pure (s : State) word inst nextPc rb' hinv hrun halign hcan hread hdec heval := by
+    rcases hterm with ⟨_, hst, _⟩ | ⟨_, hst, _⟩ <;> (dsimp only [singleArm64Machine] at hst; rw [hrun] at hst; cases hst)
+  step_pure (s : State) word inst nextPc rb' hinv hrun halign hcan hread hdec hcpu heval := by
     have h_not_svc : inst ≠ .system false 0#16 := by
       rintro rfl
       have hnone : evalPureInstr? (linuxWorld.cpuOf s).pc (.system false 0#16)
           (linuxWorld.cpuOf s).regs = none := rfl
       rw [hnone] at heval
       cases heval
+    obtain ⟨hdet, hnm⟩ := evalPureInstr?_det_and_nonMovprfx heval
     have hfetch := linux_fetch_state halign hcan hread hdec hinv.2.2.1
-    have hstep0 : Step Program.pureMem s (execInstPure inst s) := .exec hrun hfetch h_not_svc
+    have hstep0 : Step Program.pureMem s (execInstPure inst s) :=
+      .exec hrun hfetch h_not_svc (by rw [execInst_eq_det hinv.2.2.2.2 hdet]; rfl)
     refine ⟨⟨_, rfl, hstep0⟩, fun ev s' ⟨hev, hst⟩ => ?_⟩
-    have hs'_eq : s' = execInstPure inst s := step_pureMem_non_svc_eq hfetch h_not_svc hst
+    have hs'_eq : s' = execInstPure inst s :=
+      step_pureMem_non_svc_eq hfetch h_not_svc hinv.2.2.2.2 hst hdet
     subst hev; subst hs'_eq
     have heval_st : execInstPure inst s =
         (((rb'.applyToState s).setDit (execInstPure inst s).dit).setSve (execInstPure inst s).sve).setPC nextPc :=
-      evalPureInstr?_sound rfl hinv.2.2.2 heval
+      evalPureInstr?_sound rfl hinv.2.2.2.1 heval (instrSupportedBy_of_baseline hcpu s.cpu)
     have hst' : (execInstPure inst s).status = .Running := by
       rw [heval_st]; exact hrun
     have hpc' : (execInstPure inst s).pc = nextPc := by rw [heval_st]; rfl
@@ -693,19 +720,22 @@ instance linuxMachineSem : MachineSemantics linuxWorld Empty ProcessOutcome wher
     have hic' : ∀ a, (execInstPure inst s).icache a = .synced := fun a => by
       rw [heval_st]; exact hinv.2.2.1 a
     have hfpcr' : (execInstPure inst s).fpcr = 0#32 := by
-      rw [heval_st]; exact hinv.2.2.2
+      rw [heval_st]; exact hinv.2.2.2.1
+    have hmov' : (execInstPure inst s).sve.pendingMovprfx = none :=
+      execInstPure_pendingMovprfx_none inst hinv.2.2.2.2 hnm
     refine ⟨rfl, hst',
-      ⟨step_pureMem_userVaMapped hstep0 hinv.1, execInstPure_sigStateInv _ hst' hinv.2.1, hic', hfpcr'⟩,
+      ⟨step_pureMem_userVaMapped hstep0 hinv.1, execInstPure_sigStateInv _ hst' hinv.2.1, hic', hfpcr', hmov'⟩,
       CpuView.ext hpc' hrb' htp' hmem' hexcl',
-      linux_eval_os_frame hmem' hbrks' hbrk' hphys' hfs' htr' hsa' hsas' hsm' hsp'⟩
+      linux_eval_os_frame hmem' hbrks' hbrk' hphys' hfs' htr' hsa' hsas' hsm' hsp'
+        (hstk := by rw [heval_st]; rfl)⟩
   step_mrs_tpidr (s : State) word rt hinv hrun halign hcan hread hdec := by
     have hfetch := linux_fetch_state halign hcan hread hdec hinv.2.2.1
     have h_not_svc : Instr.sysReg true 0x5e82#15 rt ≠ .system false 0#16 := by intro h; cases h
     have hstep0 : Step Program.pureMem s (execInstPure (.sysReg true 0x5e82#15 rt) s) :=
-      .exec hrun hfetch h_not_svc
+      .exec hrun hfetch h_not_svc (by rw [execInst_eq_det hinv.2.2.2.2 rfl]; rfl)
     refine ⟨⟨_, rfl, hstep0⟩, fun ev s' ⟨hev, hst⟩ => ?_⟩
     have hs'_eq : s' = execInstPure (.sysReg true 0x5e82#15 rt) s :=
-      step_pureMem_non_svc_eq hfetch h_not_svc hst
+      step_pureMem_non_svc_eq hfetch h_not_svc hinv.2.2.2.2 hst rfl
     subst hev; subst hs'_eq
     have heval_eq : execInstPure (.sysReg true 0x5e82#15 rt) s =
         (s.writeReg64 rt s.tpidrEl0).advancePC := rfl
@@ -714,7 +744,8 @@ instance linuxMachineSem : MachineSemantics linuxWorld Empty ProcessOutcome wher
     refine ⟨rfl, hst',
       ⟨step_pureMem_userVaMapped hstep0 hinv.1, execInstPure_sigStateInv _ hst' hinv.2.1,
         (fun a => by rw [heval_eq]; cases rt <;> exact hinv.2.2.1 a),
-        by rw [heval_eq]; cases rt <;> exact hinv.2.2.2⟩,
+        (by rw [heval_eq]; cases rt <;> exact hinv.2.2.2.1),
+        by rw [heval_eq]; cases rt <;> exact hinv.2.2.2.2⟩,
       CpuView.ext
         (by rw [heval_eq]; cases rt <;> rfl)
         (by
@@ -734,10 +765,10 @@ instance linuxMachineSem : MachineSemantics linuxWorld Empty ProcessOutcome wher
     have hfetch := linux_fetch_state halign hcan hread hdec hinv.2.2.1
     have h_not_svc : Instr.sysReg false 0x5e82#15 rt ≠ .system false 0#16 := by intro h; cases h
     have hstep0 : Step Program.pureMem s (execInstPure (.sysReg false 0x5e82#15 rt) s) :=
-      .exec hrun hfetch h_not_svc
+      .exec hrun hfetch h_not_svc (by rw [execInst_eq_det hinv.2.2.2.2 rfl]; rfl)
     refine ⟨⟨_, rfl, hstep0⟩, fun ev s' ⟨hev, hst⟩ => ?_⟩
     have hs'_eq : s' = execInstPure (.sysReg false 0x5e82#15 rt) s :=
-      step_pureMem_non_svc_eq hfetch h_not_svc hst
+      step_pureMem_non_svc_eq hfetch h_not_svc hinv.2.2.2.2 hst rfl
     subst hev; subst hs'_eq
     have heval_eq : execInstPure (.sysReg false 0x5e82#15 rt) s =
         ({ s with tpidrEl0 := s.readReg64 rt }).advancePC := rfl
@@ -746,7 +777,8 @@ instance linuxMachineSem : MachineSemantics linuxWorld Empty ProcessOutcome wher
     refine ⟨rfl, hst',
       ⟨step_pureMem_userVaMapped hstep0 hinv.1, execInstPure_sigStateInv _ hst' hinv.2.1,
         (fun a => by rw [heval_eq]; exact hinv.2.2.1 a),
-        by rw [heval_eq]; exact hinv.2.2.2⟩,
+        (by rw [heval_eq]; exact hinv.2.2.2.1),
+        by rw [heval_eq]; exact hinv.2.2.2.2⟩,
       CpuView.ext
         (by rw [heval_eq]; rfl)
         (by rw [heval_eq]; rfl)
@@ -781,7 +813,7 @@ private theorem stepsTrace_to_linux_reachable {s0 s' : State} {tr : List Effect}
     trusted Linux total correctness `ProcessRunsTo Program.pureMem`. -/
 theorem linuxMachine_safeRunUntil_to_processRunsTo {onExit : ProcessOutcome → Prop} {s0 : State}
     (h : SafeRunUntil linuxMachine (fun _ => True) onExit (fun _ _ => False) [] s0) :
-    ProcessRunsTo Program.pureMem s0 onExit := by
+    SingleProcessRunsTo Program.pureMem s0 onExit := by
   have hgen : ∀ tr s, SafeRunUntil linuxMachine (fun _ => True) onExit (fun _ _ => False) tr s →
       SafeRun onExit s := by
     intro tr s hsr
@@ -798,10 +830,10 @@ theorem linuxMachine_safeRunUntil_to_processRunsTo {onExit : ProcessOutcome → 
   exact (hgen [] s0 h).to_processRunsTo
 
 /-- Bridge from `linuxMachine` reactive safety (`SafeForeverState`) to trusted Linux
-    partial correctness `ProcessPartialRunsTo Program.pureMem`. -/
+    partial correctness `SingleProcessPartialRunsTo Program.pureMem`. -/
 theorem linuxMachine_safeForever_to_processPartialRunsTo {onExit : ProcessOutcome → Prop} {s0 : State}
     (h : SafeForeverState linuxMachine (fun _ => True) onExit [] s0) :
-    ProcessPartialRunsTo Program.pureMem s0 onExit := by
+    SingleProcessPartialRunsTo Program.pureMem s0 onExit := by
   intro s' tr hsteps
   refine ⟨trivial, ?_⟩
   obtain ⟨_, hcase⟩ := h.to_all_reachable (stepsTrace_to_linux_reachable hsteps)

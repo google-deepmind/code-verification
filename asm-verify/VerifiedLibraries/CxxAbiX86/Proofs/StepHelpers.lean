@@ -463,7 +463,7 @@ theorem agreeExcept_af_preserves {rb rb' : X86Regs}
     (h : X86Regs.agreeExcept 0#16 { af := true } rb rb') :
     rb'.regs = rb.regs ∧ rb'.xmms = rb.xmms ∧ rb'.mxcsr = rb.mxcsr ∧
     rb'.rflags.df = rb.rflags.df ∧ rb'.rflags.zf = rb.rflags.zf ∧ rb'.rflags.cf = rb.rflags.cf := by
-  rcases h with ⟨hregs, hxmms, ⟨hcf, _, _, hzf, _, _, hdf⟩, hmx⟩
+  rcases h with ⟨hregs, hxmms, ⟨hcf, _, _, hzf, _, _, hdf⟩, hmx, _⟩
   refine ⟨?_, hxmms, hmx, hdf.symm, (hzf rfl).symm, (hcf rfl).symm⟩
   apply RegFile.ext
   all_goals first

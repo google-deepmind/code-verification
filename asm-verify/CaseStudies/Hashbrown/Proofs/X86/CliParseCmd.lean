@@ -201,6 +201,9 @@ private theorem bv64_add_ne_zero {a : BitVec 64} {n : Nat}
   simp only [show (0#64).toNat = 0 by decide] at h1
   omega
 
+private theorem toNat_ofNat64_eq {n : Nat} (h : n < 2 ^ 64) : (BitVec.ofNat 64 n).toNat = n := by
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
+
 private theorem bv64_and_self_ne_zero {x : BitVec 64} (hx : x ≠ 0#64) :
     (x &&& x == 0#64) = false := by
   rw [BitVec.and_self]; exact beq_eq_false_iff_ne.mpr hx
@@ -293,7 +296,1085 @@ structure CliCmdStringsCtx (pl : LinkPlacement) (ctx : X86.SepProp) : Prop where
   tls := tls
   spec := cliParseCommandV4Spec outPtr linePtr dq line
 
-set_option maxRecDepth 8000 in
+end
+
+/-! ## 3. Private Block-Level Proof Helpers -/
+
+private def cliParseCmdPost (ab0 pout pline : BitVec 64) (dq : Dfrac) (line : List (BitVec 8)) :
+    List Val → X86.SepProp := fun rets =>
+  |==> ((⌜ab0.toNat + 40 ≤ 2 ^ 64⌝ ∗ (X86.ptsToUninit ab0 40 ∗ X86.emp)) ∗
+    (⌜rets = [.int .w64 pout]⌝ ∗ cliCmdSretOwn pout (parseCliCommand line) ∗ X86.ptsTo pline dq line))
+
+private theorem ptsToUninit24_split_8_16 (pout : BitVec 64) :
+    X86.ptsToUninit pout 24 = (X86.ptsToUninit pout 8 ∗ X86.ptsToUninit (pout + 8#64) 16) := by
+  have h := X86.ptsToUninit_add (addr := pout) (n := 8) (m := 16) (by omega)
+  simpa using h
+
+private theorem ptsToUninit24_split_8_8_8 (pout : BitVec 64) :
+    X86.ptsToUninit pout 24 =
+      (X86.ptsToUninit pout 8 ∗ X86.ptsToUninit (pout + 8#64) 8 ∗ X86.ptsToUninit (pout + 16#64) 8) := by
+  have h1 := X86.ptsToUninit_add (addr := pout) (n := 8) (m := 16) (by omega)
+  have h2 := X86.ptsToUninit_add (addr := pout + 8#64) (n := 8) (m := 8) (by omega)
+  have ha16 : pout + 8#64 + 8#64 = pout + 16#64 := by rw [BitVec.add_assoc]; rfl
+  rw [ha16] at h2
+  rw [show (24 : Nat) = 8 + 16 from rfl, h1, show (16 : Nat) = 8 + 8 from rfl, h2]
+
+private theorem ptsToUninit40_split_8_32 (ab0 : BitVec 64) :
+    X86.ptsToUninit ab0 40 = (X86.ptsToUninit ab0 8 ∗ X86.ptsToUninit (ab0 + 8#64) 32) := by
+  have h := X86.ptsToUninit_add (addr := ab0) (n := 8) (m := 32) (by omega)
+  simpa using h
+
+/-- Block 25: `mov %rbx, %rax; ret`. -/
+private theorem cliParseCmd_blk25
+    (Prog : MidProg) (ext : x86V4Arch.EnvCtx) (cfg : x86V4Arch.CallCfg)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect x86V4Arch.DivW) → Prop)
+    (ab : AllocaId → BitVec 64)
+    (pout pline : BitVec 64) (dq : Dfrac) (line : List (BitVec 8))
+    (ctx : X86.SepProp)
+    (hAbBd : (ab 0).toNat + 40 ≤ 2 ^ 64)
+    (R : X86.SepProp) (hRec : R ⊢ |==> X86.ptsToUninit (ab 0) 40) :
+    (cliCmdSretOwn pout (parseCliCommand line) ∗ X86.ptsTo pline dq line ∗ R ∗ ctx) ⊢
+    wpBlockTerm (progArch x86V4Arch .erased Prog ext cfg onExit) .erased ext cfg
+      rNvCsbrTBXTtLVdp_13hashbrown_cli13parse_commandCert.toMidFn.fn ab
+      (cliParseCmdPost (ab 0) pout pline dq line)
+      (cliParseCmdPost (ab 0) pout pline dq line) onExit 25
+      [.int .w64 pout] := by
+  prog_steps_block
+  dsimp only [cliParseCmdPost]
+  norm_l2_alias
+  refine X86.Entails.trans (X86.sepConj_mono X86.Entails.rfl (X86.sepConj_mono X86.Entails.rfl
+    (X86.sepConj_elim_left _ _))) ?_
+  exact bupd_finish_post hAbBd trivial hRec
+
+/-- Block 24: `movq $-1, (%rbx); br 25`. -/
+private theorem cliParseCmd_blk24
+    (Prog : MidProg) (ext : x86V4Arch.EnvCtx) (cfg : x86V4Arch.CallCfg)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect x86V4Arch.DivW) → Prop)
+    (ab : AllocaId → BitVec 64)
+    (pout pline : BitVec 64) (dq : Dfrac) (line : List (BitVec 8))
+    (ctx : X86.SepProp)
+    (hAbBd : (ab 0).toNat + 40 ≤ 2 ^ 64)
+    (R : X86.SepProp) (hRec : R ⊢ |==> X86.ptsToUninit (ab 0) 40)
+    (hNone : parseCliCommand line = none) :
+    (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ R ∗ ctx) ⊢
+    wpBlockTerm (progArch x86V4Arch .erased Prog ext cfg onExit) .erased ext cfg
+      rNvCsbrTBXTtLVdp_13hashbrown_cli13parse_commandCert.toMidFn.fn ab
+      (cliParseCmdPost (ab 0) pout pline dq line)
+      (cliParseCmdPost (ab 0) pout pline dq line) onExit 24
+      [.int .w64 pout] := by
+  rw [ptsToUninit24_split_8_16 pout]
+  prog_steps_block
+  refine X86.Entails.trans ?_ (cliParseCmd_blk25 Prog ext cfg onExit ab pout pline dq line ctx hAbBd R hRec)
+  rw [hNone]; dsimp only [cliCmdSretOwn, X86.ptsToU64]; sep_perm
+
+/-- Block 22: `bytes_eq "clear"` -> tag 7 or Block 24. -/
+private theorem cliParseCmd_blk22
+    (Prog : MidProg) (ext : x86V4Arch.EnvCtx) (cfg : x86V4Arch.CallCfg)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect x86V4Arch.DivW) → Prop)
+    (ab : AllocaId → BitVec 64)
+    (pout pline len : BitVec 64) (dq : Dfrac) (line : List (BitVec 8))
+    (ctx : X86.SepProp) [X86.SepPersistent ctx]
+    (hAbBd : (ab 0).toNat + 40 ≤ 2 ^ 64)
+    (hlen : len.toNat = line.length) (hLineLt : line.length < 2 ^ 64)
+    (hNo10 : Prog.fns 10 = none)
+    (hCallBytesEq : ext.calls 10 ccSysv6
+      (cliBytesEqV4Spec pline dq line (ext.symAddr 12) .discarded (AsmCore.Process.bytesOfString "clear")))
+    (hClearPts : ctx ⊢ X86.ptsTo (ext.symAddr 12) .discarded (AsmCore.Process.bytesOfString "clear"))
+    (h1 : stripBytePrefix (AsmCore.Process.bytesOfString "insert ") line = none)
+    (h2 : stripBytePrefix (AsmCore.Process.bytesOfString "remove ") line = none)
+    (h3 : stripBytePrefix (AsmCore.Process.bytesOfString "get ") line = none)
+    (h4 : stripBytePrefix (AsmCore.Process.bytesOfString "contains ") line = none)
+    (h5 : stripBytePrefix (AsmCore.Process.bytesOfString "with_capacity ") line = none)
+    (h6 : (line == AsmCore.Process.bytesOfString "len") = false)
+    (h7 : (line == AsmCore.Process.bytesOfString "is_empty") = false) :
+    (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) ⊢
+    wpBlockTerm (progArch x86V4Arch .erased Prog ext cfg onExit) .erased ext cfg
+      rNvCsbrTBXTtLVdp_13hashbrown_cli13parse_commandCert.toMidFn.fn ab
+      (cliParseCmdPost (ab 0) pout pline dq line)
+      (cliParseCmdPost (ab 0) pout pline dq line) onExit 22
+      [.int .w64 pout, .int .w64 len, .int .w64 pline] := by
+  have hCmdEq : parseCliCommand line =
+      if (line == AsmCore.Process.bytesOfString "clear") = true then some .clear else none := by
+    unfold parseCliCommand
+    simp only [stripBytePrefix_eq_pure,
+      h1, h2, h3, h4, h5, h6, h7, Bool.false_eq_true, ↓reduceIte]
+    by_cases hc : (line == AsmCore.Process.bytesOfString "clear") = true
+    · simp [hc]
+    · simp [hc]
+  prog_steps_block
+  refine X86.Entails.trans (dup_str_from_ctx hClearPts) ?_
+  refine wpProgOps_call_ext (A := x86V4Arch) (sym := 10)
+    (spec := cliBytesEqV4Spec pline dq line (ext.symAddr 12) .discarded
+      (AsmCore.Process.bytesOfString "clear"))
+    (F := X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)
+    hNo10 hCallBytesEq ?_ ?_
+  · dsimp only [cliBytesEqV4Spec, envGetList, envGet, List.map, List.reverse, List.reverseAux]
+    norm_l2_alias
+    refine X86.sepConj_mono ?_ X86.Entails.rfl
+    exact X86.pure_sepConj_intro_left ⟨trivial, hlen, rfl, by decide, hLineLt, by decide⟩ X86.Entails.rfl
+  · intro rets
+    dsimp only [cliBytesEqV4Spec]
+    refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
+    refine X86.sepExists_elim fun r => ?_
+    refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
+    refine X86.pure_sepConj_elim_left fun ⟨hRets, hTrunc⟩ => ?_
+    subst hRets
+    refine X86.Entails.trans drop_str_after_call ?_
+    prog_steps_block
+    try norm_l2_alias
+    by_cases hClear : (line == AsmCore.Process.bytesOfString "clear") = true
+    · have hT1 : BitVec.truncate W.w8.bits r = 1#8 := by simp only [hClear, ↓reduceIte] at hTrunc; exact hTrunc
+      simp only [hT1, show (1#8 &&& 1#8 == 0#8) = false by decide, Bool.false_eq_true, ↓reduceIte]
+      rw [ptsToUninit24_split_8_16 pout]
+      prog_steps_block
+      refine X86.Entails.trans ?_
+        (cliParseCmd_blk25 Prog ext cfg onExit ab pout pline dq line ctx hAbBd _ (X86.bupd_intro _))
+      rw [hCmdEq]; simp only [hClear, ↓reduceIte]; dsimp only [cliCmdSretOwn, X86.ptsToU64]; sep_perm
+    · have hT0 : BitVec.truncate W.w8.bits r = 0#8 := by simp only [hClear] at hTrunc; exact hTrunc
+      simp only [hT0, show (0#8 &&& 0#8 == 0#8) = true by decide, ↓reduceIte]
+      exact cliParseCmd_blk24 Prog ext cfg onExit ab pout pline dq line ctx hAbBd _ (X86.bupd_intro _)
+        (by rw [hCmdEq]; simp [hClear])
+
+/-- Block 20: `bytes_eq "is_empty"` -> tag 6 or Block 22. -/
+private theorem cliParseCmd_blk20
+    (Prog : MidProg) (ext : x86V4Arch.EnvCtx) (cfg : x86V4Arch.CallCfg)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect x86V4Arch.DivW) → Prop)
+    (ab : AllocaId → BitVec 64)
+    (pout pline len : BitVec 64) (dq : Dfrac) (line : List (BitVec 8))
+    (ctx : X86.SepProp) [X86.SepPersistent ctx]
+    (hAbBd : (ab 0).toNat + 40 ≤ 2 ^ 64)
+    (hlen : len.toNat = line.length) (hLineLt : line.length < 2 ^ 64)
+    (hNo10 : Prog.fns 10 = none)
+    (hCallBytesEq : ext.calls 10 ccSysv6
+      (cliBytesEqV4Spec pline dq line (ext.symAddr 11) .discarded (AsmCore.Process.bytesOfString "is_empty")))
+    (hIsEmptyPts : ctx ⊢ X86.ptsTo (ext.symAddr 11) .discarded (AsmCore.Process.bytesOfString "is_empty"))
+    (h1 : stripBytePrefix (AsmCore.Process.bytesOfString "insert ") line = none)
+    (h2 : stripBytePrefix (AsmCore.Process.bytesOfString "remove ") line = none)
+    (h3 : stripBytePrefix (AsmCore.Process.bytesOfString "get ") line = none)
+    (h4 : stripBytePrefix (AsmCore.Process.bytesOfString "contains ") line = none)
+    (h5 : stripBytePrefix (AsmCore.Process.bytesOfString "with_capacity ") line = none)
+    (h6 : (line == AsmCore.Process.bytesOfString "len") = false)
+    (hNext : (line == AsmCore.Process.bytesOfString "is_empty") = false →
+      (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) ⊢
+      wpBlockTerm (progArch x86V4Arch .erased Prog ext cfg onExit) .erased ext cfg
+        rNvCsbrTBXTtLVdp_13hashbrown_cli13parse_commandCert.toMidFn.fn ab
+        (cliParseCmdPost (ab 0) pout pline dq line)
+        (cliParseCmdPost (ab 0) pout pline dq line) onExit 22
+        [.int .w64 pout, .int .w64 len, .int .w64 pline]) :
+    (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) ⊢
+    wpBlockTerm (progArch x86V4Arch .erased Prog ext cfg onExit) .erased ext cfg
+      rNvCsbrTBXTtLVdp_13hashbrown_cli13parse_commandCert.toMidFn.fn ab
+      (cliParseCmdPost (ab 0) pout pline dq line)
+      (cliParseCmdPost (ab 0) pout pline dq line) onExit 20
+      [.int .w64 pout, .int .w64 len, .int .w64 pline] := by
+  prog_steps_block
+  refine X86.Entails.trans (dup_str_from_ctx hIsEmptyPts) ?_
+  refine wpProgOps_call_ext (A := x86V4Arch) (sym := 10)
+    (spec := cliBytesEqV4Spec pline dq line (ext.symAddr 11) .discarded
+      (AsmCore.Process.bytesOfString "is_empty"))
+    (F := X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)
+    hNo10 hCallBytesEq ?_ ?_
+  · dsimp only [cliBytesEqV4Spec, envGetList, envGet, List.map, List.reverse, List.reverseAux]
+    norm_l2_alias
+    refine X86.sepConj_mono ?_ X86.Entails.rfl
+    exact X86.pure_sepConj_intro_left ⟨trivial, hlen, rfl, by decide, hLineLt, by decide⟩ X86.Entails.rfl
+  · intro rets
+    dsimp only [cliBytesEqV4Spec]
+    refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
+    refine X86.sepExists_elim fun r => ?_
+    refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
+    refine X86.pure_sepConj_elim_left fun ⟨hRets, hTrunc⟩ => ?_
+    subst hRets
+    refine X86.Entails.trans drop_str_after_call ?_
+    prog_steps_block
+    try norm_l2_alias
+    by_cases hIsEmp : (line == AsmCore.Process.bytesOfString "is_empty") = true
+    · have hT1 : BitVec.truncate W.w8.bits r = 1#8 := by simp only [hIsEmp, ↓reduceIte] at hTrunc; exact hTrunc
+      have hCmd : parseCliCommand line = some .isEmpty := by
+        unfold parseCliCommand; simp [stripBytePrefix_eq_pure, h1, h2, h3, h4, h5, h6, hIsEmp]
+      simp only [hT1, show (1#8 &&& 1#8 == 0#8) = false by decide, Bool.false_eq_true, ↓reduceIte]
+      rw [ptsToUninit24_split_8_16 pout]
+      prog_steps_block
+      refine X86.Entails.trans ?_
+        (cliParseCmd_blk25 Prog ext cfg onExit ab pout pline dq line ctx hAbBd _ (X86.bupd_intro _))
+      rw [hCmd]; dsimp only [cliCmdSretOwn, X86.ptsToU64]; sep_perm
+    · have hIsEmpF : (line == AsmCore.Process.bytesOfString "is_empty") = false := by
+        cases h : (line == AsmCore.Process.bytesOfString "is_empty") <;> simp_all
+      have hT0 : BitVec.truncate W.w8.bits r = 0#8 := by
+        simp only [hIsEmpF, Bool.false_eq_true, ↓reduceIte] at hTrunc; exact hTrunc
+      simp only [hT0, show (0#8 &&& 0#8 == 0#8) = true by decide, ↓reduceIte]
+      exact hNext hIsEmpF
+
+/-- Block 18: `bytes_eq "len"` -> tag 5 or Block 20. -/
+private theorem cliParseCmd_blk18
+    (Prog : MidProg) (ext : x86V4Arch.EnvCtx) (cfg : x86V4Arch.CallCfg)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect x86V4Arch.DivW) → Prop)
+    (ab : AllocaId → BitVec 64)
+    (pout pline len : BitVec 64) (dq : Dfrac) (line : List (BitVec 8))
+    (ctx : X86.SepProp) [X86.SepPersistent ctx]
+    (hAbBd : (ab 0).toNat + 40 ≤ 2 ^ 64)
+    (hlen : len.toNat = line.length) (hLineLt : line.length < 2 ^ 64)
+    (hNo10 : Prog.fns 10 = none)
+    (hCallBytesEq : ext.calls 10 ccSysv6
+      (cliBytesEqV4Spec pline dq line (ext.symAddr 9) .discarded (AsmCore.Process.bytesOfString "len")))
+    (hLenPts : ctx ⊢ X86.ptsTo (ext.symAddr 9) .discarded (AsmCore.Process.bytesOfString "len"))
+    (h1 : stripBytePrefix (AsmCore.Process.bytesOfString "insert ") line = none)
+    (h2 : stripBytePrefix (AsmCore.Process.bytesOfString "remove ") line = none)
+    (h3 : stripBytePrefix (AsmCore.Process.bytesOfString "get ") line = none)
+    (h4 : stripBytePrefix (AsmCore.Process.bytesOfString "contains ") line = none)
+    (h5 : stripBytePrefix (AsmCore.Process.bytesOfString "with_capacity ") line = none)
+    (hNext : (line == AsmCore.Process.bytesOfString "len") = false →
+      (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) ⊢
+      wpBlockTerm (progArch x86V4Arch .erased Prog ext cfg onExit) .erased ext cfg
+        rNvCsbrTBXTtLVdp_13hashbrown_cli13parse_commandCert.toMidFn.fn ab
+        (cliParseCmdPost (ab 0) pout pline dq line)
+        (cliParseCmdPost (ab 0) pout pline dq line) onExit 20
+        [.int .w64 pout, .int .w64 len, .int .w64 pline]) :
+    (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) ⊢
+    wpBlockTerm (progArch x86V4Arch .erased Prog ext cfg onExit) .erased ext cfg
+      rNvCsbrTBXTtLVdp_13hashbrown_cli13parse_commandCert.toMidFn.fn ab
+      (cliParseCmdPost (ab 0) pout pline dq line)
+      (cliParseCmdPost (ab 0) pout pline dq line) onExit 18
+      [.int .w64 pout, .int .w64 len, .int .w64 pline] := by
+  prog_steps_block
+  refine X86.Entails.trans (dup_str_from_ctx hLenPts) ?_
+  refine wpProgOps_call_ext (A := x86V4Arch) (sym := 10)
+    (spec := cliBytesEqV4Spec pline dq line (ext.symAddr 9) .discarded
+      (AsmCore.Process.bytesOfString "len"))
+    (F := X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)
+    hNo10 hCallBytesEq ?_ ?_
+  · dsimp only [cliBytesEqV4Spec, envGetList, envGet, List.map, List.reverse, List.reverseAux]
+    norm_l2_alias
+    refine X86.sepConj_mono ?_ X86.Entails.rfl
+    exact X86.pure_sepConj_intro_left ⟨trivial, hlen, rfl, by decide, hLineLt, by decide⟩ X86.Entails.rfl
+  · intro rets
+    dsimp only [cliBytesEqV4Spec]
+    refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
+    refine X86.sepExists_elim fun r => ?_
+    refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
+    refine X86.pure_sepConj_elim_left fun ⟨hRets, hTrunc⟩ => ?_
+    subst hRets
+    refine X86.Entails.trans drop_str_after_call ?_
+    prog_steps_block
+    try norm_l2_alias
+    by_cases hLenCmd : (line == AsmCore.Process.bytesOfString "len") = true
+    · have hT1 : BitVec.truncate W.w8.bits r = 1#8 := by simp only [hLenCmd, ↓reduceIte] at hTrunc; exact hTrunc
+      have hCmd : parseCliCommand line = some .len := by
+        unfold parseCliCommand; simp [stripBytePrefix_eq_pure, h1, h2, h3, h4, h5, hLenCmd]
+      simp only [hT1, show (1#8 &&& 1#8 == 0#8) = false by decide, Bool.false_eq_true, ↓reduceIte]
+      rw [ptsToUninit24_split_8_16 pout]
+      prog_steps_block
+      refine X86.Entails.trans ?_
+        (cliParseCmd_blk25 Prog ext cfg onExit ab pout pline dq line ctx hAbBd _ (X86.bupd_intro _))
+      rw [hCmd]; dsimp only [cliCmdSretOwn, X86.ptsToU64]; sep_perm
+    · have hLenF : (line == AsmCore.Process.bytesOfString "len") = false := by
+        cases h : (line == AsmCore.Process.bytesOfString "len") <;> simp_all
+      have hT0 : BitVec.truncate W.w8.bits r = 0#8 := by
+        simp only [hLenF, Bool.false_eq_true, ↓reduceIte] at hTrunc; exact hTrunc
+      simp only [hT0, show (0#8 &&& 0#8 == 0#8) = true by decide, ↓reduceIte]
+      exact hNext hLenF
+
+/-- Block 14: `strip_prefix "with_capacity "` -> `parse_dec` + `cap ≤ 4096` -> tag 4 or Block 18. -/
+private theorem cliParseCmd_blk14
+    (Prog : MidProg) (ext : x86V4Arch.EnvCtx) (cfg : x86V4Arch.CallCfg)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect x86V4Arch.DivW) → Prop)
+    (ab : AllocaId → BitVec 64)
+    (pout pline len : BitVec 64) (dq : Dfrac) (line : List (BitVec 8))
+    (ctx : X86.SepProp) [X86.SepPersistent ctx]
+    (hAbBd : (ab 0).toNat + 40 ≤ 2 ^ 64)
+    (hlen : len.toNat = line.length) (hLineNz : pline ≠ 0#64)
+    (hLineBd : pline.toNat + line.length < 2 ^ 64) (hLineLt : line.length < 2 ^ 64)
+    (hNo2 : Prog.fns 2 = none) (hNo4 : Prog.fns 4 = none)
+    (hCallStrip : ext.calls 2 ccSysv6Ret2
+      (cliStripPrefixV4Spec pline dq line (ext.symAddr 8) .discarded (AsmCore.Process.bytesOfString "with_capacity ")))
+    (hCallDec : ∀ (bsPtr : BitVec 64) (bs : List (BitVec 8)),
+      ext.calls 4 ccSysv6Ret2 (cliParseDecimalU64V4Spec bsPtr dq bs))
+    (hWithCapPts : ctx ⊢ X86.ptsTo (ext.symAddr 8) .discarded (AsmCore.Process.bytesOfString "with_capacity "))
+    (h1 : stripBytePrefix (AsmCore.Process.bytesOfString "insert ") line = none)
+    (h2 : stripBytePrefix (AsmCore.Process.bytesOfString "remove ") line = none)
+    (h3 : stripBytePrefix (AsmCore.Process.bytesOfString "get ") line = none)
+    (h4 : stripBytePrefix (AsmCore.Process.bytesOfString "contains ") line = none)
+    (hNext : stripBytePrefix (AsmCore.Process.bytesOfString "with_capacity ") line = none →
+      (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) ⊢
+      wpBlockTerm (progArch x86V4Arch .erased Prog ext cfg onExit) .erased ext cfg
+        rNvCsbrTBXTtLVdp_13hashbrown_cli13parse_commandCert.toMidFn.fn ab
+        (cliParseCmdPost (ab 0) pout pline dq line)
+        (cliParseCmdPost (ab 0) pout pline dq line) onExit 18
+        [.int .w64 pout, .int .w64 len, .int .w64 pline]) :
+    (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) ⊢
+    wpBlockTerm (progArch x86V4Arch .erased Prog ext cfg onExit) .erased ext cfg
+      rNvCsbrTBXTtLVdp_13hashbrown_cli13parse_commandCert.toMidFn.fn ab
+      (cliParseCmdPost (ab 0) pout pline dq line)
+      (cliParseCmdPost (ab 0) pout pline dq line) onExit 14
+      [.int .w64 pout, .int .w64 len, .int .w64 pline] := by
+  prog_steps_block
+  refine X86.Entails.trans (dup_str_from_ctx hWithCapPts) ?_
+  refine wpProgOps_call_ext (A := x86V4Arch) (sym := 2)
+    (spec := cliStripPrefixV4Spec pline dq line (ext.symAddr 8) .discarded
+      (AsmCore.Process.bytesOfString "with_capacity "))
+    (F := X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)
+    hNo2 hCallStrip ?_ ?_
+  · dsimp only [cliStripPrefixV4Spec, envGetList, envGet, List.map, List.reverse, List.reverseAux]
+    norm_l2_alias
+    refine X86.sepConj_mono ?_ X86.Entails.rfl
+    exact X86.pure_sepConj_intro_left ⟨trivial, hlen, rfl, by decide, hLineNz, hLineBd, hLineLt, by decide⟩ X86.Entails.rfl
+  · intro rets
+    dsimp only [cliStripPrefixV4Spec]
+    refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
+    refine X86.sepExists_elim fun r0 => ?_
+    refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
+    refine X86.sepExists_elim fun r1 => ?_
+    refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
+    refine X86.pure_sepConj_elim_left fun ⟨hRets, hMatch⟩ => ?_
+    subst hRets
+    refine X86.Entails.trans drop_str_after_call ?_
+    prog_steps_block
+    try norm_l2_alias
+    cases hStrip : stripBytePrefix (AsmCore.Process.bytesOfString "with_capacity ") line with
+    | none =>
+      rw [hStrip] at hMatch; subst hMatch
+      simp only [show (0#64 &&& 0#64 == 0#64) = true by decide, ↓reduceIte]
+      exact hNext hStrip
+    | some rest =>
+      rw [hStrip] at hMatch; rcases hMatch with ⟨rfl, rfl⟩
+      have hRestLen : rest.length + 14 = line.length := by
+        have := congrArg List.length (stripBytePrefix_eq_append hStrip)
+        rw [List.length_append] at this; simp only [show (AsmCore.Process.bytesOfString "with_capacity ").length = 14 by decide] at this; omega
+      have hNz : pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "with_capacity ").length ≠ 0#64 :=
+        bv64_add_ne_zero hLineNz (by simp only [show (AsmCore.Process.bytesOfString "with_capacity ").length = 14 by decide]; omega)
+      simp only [bv64_and_self_ne_zero hNz, Bool.false_eq_true, ↓reduceIte]
+      have hSplit := ptsTo_split_prefix (base := pline) (dq := dq) hLineLt hStrip
+      have hIn : (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) ⊢
+          (X86.ptsTo (pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "with_capacity ").length) dq rest ∗
+            (X86.ptsTo pline dq (AsmCore.Process.bytesOfString "with_capacity ") ∗
+              X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)) := by
+        rw [hSplit]; sep_perm
+      prog_steps_block
+      refine X86.Entails.trans hIn ?_
+      refine wpProgOps_call_ext (A := x86V4Arch) (sym := 4)
+        (spec := cliParseDecimalU64V4Spec (pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "with_capacity ").length) dq rest)
+        (F := X86.ptsTo pline dq (AsmCore.Process.bytesOfString "with_capacity ") ∗
+          X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)
+        hNo4 (hCallDec _ rest) ?_ ?_
+      · dsimp only [cliParseDecimalU64V4Spec, envGetList, envGet, List.map, List.reverse, List.reverseAux]
+        norm_l2_alias
+        refine X86.sepConj_mono ?_ X86.Entails.rfl
+        exact X86.pure_sepConj_intro_left ⟨trivial, toNat_ofNat64_eq (by omega), by omega⟩ X86.Entails.rfl
+      · intro rets'
+        dsimp only [cliParseDecimalU64V4Spec]
+        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
+        refine X86.sepExists_elim fun d0 => ?_
+        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
+        refine X86.sepExists_elim fun d1 => ?_
+        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
+        refine X86.pure_sepConj_elim_left fun ⟨hRets', hDecMatch⟩ => ?_
+        subst hRets'
+        have hOut : (X86.ptsTo (pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "with_capacity ").length) dq rest ∗
+            (X86.ptsTo pline dq (AsmCore.Process.bytesOfString "with_capacity ") ∗
+              X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)) ⊢
+            (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) := by
+          rw [hSplit]; sep_perm
+        refine X86.Entails.trans hOut ?_
+        prog_steps_block
+        norm_l2_alias
+        cases hDec : AsmCore.parseDecimalU64 rest with
+        | none =>
+          rw [hDec] at hDecMatch; subst hDecMatch
+          have hNone : parseCliCommand line = none := by
+            unfold parseCliCommand; simp [stripBytePrefix_eq_pure, h1, h2, h3, h4, hStrip, hDec]
+          simp only [show (BitVec.truncate W.w8.bits 0#64 &&& 1#8 == 0#8) = true by decide, ↓reduceIte]
+          exact cliParseCmd_blk24 Prog ext cfg onExit ab pout pline dq line ctx hAbBd _ (X86.bupd_intro _) hNone
+        | some cap =>
+          rw [hDec] at hDecMatch; rcases hDecMatch with ⟨rfl, rfl⟩
+          simp only [show (BitVec.truncate W.w8.bits 1#64 &&& 1#8 == 0#8) = false by decide,
+            Bool.false_eq_true, ↓reduceIte]
+          prog_steps_block
+          by_cases hCapOk : cap.toNat ≤ PureMaxWithCapacity
+          · have hUgeF : (0x1001#64).ule cap = false := by
+              simp only [BitVec.ule, decide_eq_false_iff_not, show (0x1001#64).toNat = 4097 by decide]
+              unfold PureMaxWithCapacity at hCapOk; omega
+            have hCmd : parseCliCommand line = some (.withCapacity cap) := by
+              unfold parseCliCommand; simp [stripBytePrefix_eq_pure, h1, h2, h3, h4, hStrip, hDec, hCapOk, guard]
+            simp only [evalCmpPred, L2.cmpPredInvert, hUgeF, Bool.false_eq_true, ↓reduceIte]
+            rw [ptsToUninit24_split_8_8_8 pout]
+            prog_steps_block
+            refine X86.Entails.trans ?_
+              (cliParseCmd_blk25 Prog ext cfg onExit ab pout pline dq line ctx hAbBd _ (X86.bupd_intro _))
+            rw [hCmd]; dsimp only [cliCmdSretOwn, X86.ptsToU64]; sep_perm
+          · have hUgeT : (0x1001#64).ule cap = true := by
+              simp only [BitVec.ule, decide_eq_true_eq, show (0x1001#64).toNat = 4097 by decide]
+              unfold PureMaxWithCapacity at hCapOk; omega
+            have hNone : parseCliCommand line = none := by
+              unfold parseCliCommand; simp [stripBytePrefix_eq_pure, h1, h2, h3, h4, hStrip, hDec, hCapOk, guard]
+            simp only [evalCmpPred, L2.cmpPredInvert, hUgeT, ↓reduceIte]
+            exact cliParseCmd_blk24 Prog ext cfg onExit ab pout pline dq line ctx hAbBd _ (X86.bupd_intro _) hNone
+
+/-- Block 11: `strip_prefix "contains "` -> `parse_dec` -> tag 3 or Block 14. -/
+private theorem cliParseCmd_blk11
+    (Prog : MidProg) (ext : x86V4Arch.EnvCtx) (cfg : x86V4Arch.CallCfg)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect x86V4Arch.DivW) → Prop)
+    (ab : AllocaId → BitVec 64)
+    (pout pline len : BitVec 64) (dq : Dfrac) (line : List (BitVec 8))
+    (ctx : X86.SepProp) [X86.SepPersistent ctx]
+    (hAbBd : (ab 0).toNat + 40 ≤ 2 ^ 64)
+    (hlen : len.toNat = line.length) (hLineNz : pline ≠ 0#64)
+    (hLineBd : pline.toNat + line.length < 2 ^ 64) (hLineLt : line.length < 2 ^ 64)
+    (hNo2 : Prog.fns 2 = none) (hNo4 : Prog.fns 4 = none)
+    (hCallStrip : ext.calls 2 ccSysv6Ret2
+      (cliStripPrefixV4Spec pline dq line (ext.symAddr 7) .discarded (AsmCore.Process.bytesOfString "contains ")))
+    (hCallDec : ∀ (bsPtr : BitVec 64) (bs : List (BitVec 8)),
+      ext.calls 4 ccSysv6Ret2 (cliParseDecimalU64V4Spec bsPtr dq bs))
+    (hContainsPts : ctx ⊢ X86.ptsTo (ext.symAddr 7) .discarded (AsmCore.Process.bytesOfString "contains "))
+    (h1 : stripBytePrefix (AsmCore.Process.bytesOfString "insert ") line = none)
+    (h2 : stripBytePrefix (AsmCore.Process.bytesOfString "remove ") line = none)
+    (h3 : stripBytePrefix (AsmCore.Process.bytesOfString "get ") line = none)
+    (hNext : stripBytePrefix (AsmCore.Process.bytesOfString "contains ") line = none →
+      (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) ⊢
+      wpBlockTerm (progArch x86V4Arch .erased Prog ext cfg onExit) .erased ext cfg
+        rNvCsbrTBXTtLVdp_13hashbrown_cli13parse_commandCert.toMidFn.fn ab
+        (cliParseCmdPost (ab 0) pout pline dq line)
+        (cliParseCmdPost (ab 0) pout pline dq line) onExit 14
+        [.int .w64 pout, .int .w64 len, .int .w64 pline]) :
+    (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) ⊢
+    wpBlockTerm (progArch x86V4Arch .erased Prog ext cfg onExit) .erased ext cfg
+      rNvCsbrTBXTtLVdp_13hashbrown_cli13parse_commandCert.toMidFn.fn ab
+      (cliParseCmdPost (ab 0) pout pline dq line)
+      (cliParseCmdPost (ab 0) pout pline dq line) onExit 11
+      [.int .w64 pout, .int .w64 len, .int .w64 pline] := by
+  prog_steps_block
+  refine X86.Entails.trans (dup_str_from_ctx hContainsPts) ?_
+  refine wpProgOps_call_ext (A := x86V4Arch) (sym := 2)
+    (spec := cliStripPrefixV4Spec pline dq line (ext.symAddr 7) .discarded
+      (AsmCore.Process.bytesOfString "contains "))
+    (F := X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)
+    hNo2 hCallStrip ?_ ?_
+  · dsimp only [cliStripPrefixV4Spec, envGetList, envGet, List.map, List.reverse, List.reverseAux]
+    norm_l2_alias
+    refine X86.sepConj_mono ?_ X86.Entails.rfl
+    exact X86.pure_sepConj_intro_left ⟨trivial, hlen, rfl, by decide, hLineNz, hLineBd, hLineLt, by decide⟩ X86.Entails.rfl
+  · intro rets
+    dsimp only [cliStripPrefixV4Spec]
+    refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
+    refine X86.sepExists_elim fun r0 => ?_
+    refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
+    refine X86.sepExists_elim fun r1 => ?_
+    refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
+    refine X86.pure_sepConj_elim_left fun ⟨hRets, hMatch⟩ => ?_
+    subst hRets
+    refine X86.Entails.trans drop_str_after_call ?_
+    prog_steps_block
+    try norm_l2_alias
+    cases hStrip : stripBytePrefix (AsmCore.Process.bytesOfString "contains ") line with
+    | none =>
+      rw [hStrip] at hMatch; subst hMatch
+      simp only [show (0#64 &&& 0#64 == 0#64) = true by decide, ↓reduceIte]
+      exact hNext hStrip
+    | some rest =>
+      rw [hStrip] at hMatch; rcases hMatch with ⟨rfl, rfl⟩
+      have hRestLen : rest.length + 9 = line.length := by
+        have := congrArg List.length (stripBytePrefix_eq_append hStrip)
+        rw [List.length_append] at this; simp only [show (AsmCore.Process.bytesOfString "contains ").length = 9 by decide] at this; omega
+      have hNz : pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "contains ").length ≠ 0#64 :=
+        bv64_add_ne_zero hLineNz (by simp only [show (AsmCore.Process.bytesOfString "contains ").length = 9 by decide]; omega)
+      simp only [bv64_and_self_ne_zero hNz, Bool.false_eq_true, ↓reduceIte]
+      have hSplit := ptsTo_split_prefix (base := pline) (dq := dq) hLineLt hStrip
+      have hIn : (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) ⊢
+          (X86.ptsTo (pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "contains ").length) dq rest ∗
+            (X86.ptsTo pline dq (AsmCore.Process.bytesOfString "contains ") ∗
+              X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)) := by
+        rw [hSplit]; sep_perm
+      prog_steps_block
+      refine X86.Entails.trans hIn ?_
+      refine wpProgOps_call_ext (A := x86V4Arch) (sym := 4)
+        (spec := cliParseDecimalU64V4Spec (pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "contains ").length) dq rest)
+        (F := X86.ptsTo pline dq (AsmCore.Process.bytesOfString "contains ") ∗
+          X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)
+        hNo4 (hCallDec _ rest) ?_ ?_
+      · dsimp only [cliParseDecimalU64V4Spec, envGetList, envGet, List.map, List.reverse, List.reverseAux]
+        norm_l2_alias
+        refine X86.sepConj_mono ?_ X86.Entails.rfl
+        exact X86.pure_sepConj_intro_left ⟨trivial, toNat_ofNat64_eq (by omega), by omega⟩ X86.Entails.rfl
+      · intro rets'
+        dsimp only [cliParseDecimalU64V4Spec]
+        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
+        refine X86.sepExists_elim fun d0 => ?_
+        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
+        refine X86.sepExists_elim fun d1 => ?_
+        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
+        refine X86.pure_sepConj_elim_left fun ⟨hRets', hDecMatch⟩ => ?_
+        subst hRets'
+        have hOut : (X86.ptsTo (pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "contains ").length) dq rest ∗
+            (X86.ptsTo pline dq (AsmCore.Process.bytesOfString "contains ") ∗
+              X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)) ⊢
+            (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) := by
+          rw [hSplit]; sep_perm
+        refine X86.Entails.trans hOut ?_
+        prog_steps_block
+        norm_l2_alias
+        cases hDec : AsmCore.parseDecimalU64 rest with
+        | none =>
+          rw [hDec] at hDecMatch; subst hDecMatch
+          have hNone : parseCliCommand line = none := by
+            unfold parseCliCommand; simp [stripBytePrefix_eq_pure, h1, h2, h3, hStrip, hDec]
+          simp only [show (BitVec.truncate W.w8.bits 0#64 &&& 1#8 == 0#8) = true by decide, ↓reduceIte]
+          exact cliParseCmd_blk24 Prog ext cfg onExit ab pout pline dq line ctx hAbBd _ (X86.bupd_intro _) hNone
+        | some k =>
+          rw [hDec] at hDecMatch; rcases hDecMatch with ⟨rfl, rfl⟩
+          have hCmd : parseCliCommand line = some (.contains k) := by
+            unfold parseCliCommand; simp [stripBytePrefix_eq_pure, h1, h2, h3, hStrip, hDec]
+          simp only [show (BitVec.truncate W.w8.bits 1#64 &&& 1#8 == 0#8) = false by decide,
+            Bool.false_eq_true, ↓reduceIte]
+          rw [ptsToUninit24_split_8_8_8 pout]
+          prog_steps_block
+          refine X86.Entails.trans ?_
+            (cliParseCmd_blk25 Prog ext cfg onExit ab pout pline dq line ctx hAbBd _ (X86.bupd_intro _))
+          rw [hCmd]; dsimp only [cliCmdSretOwn, X86.ptsToU64]; sep_perm
+
+/-- Block 8: `strip_prefix "get "` -> `parse_dec` -> tag 1 or Block 11. -/
+private theorem cliParseCmd_blk8
+    (Prog : MidProg) (ext : x86V4Arch.EnvCtx) (cfg : x86V4Arch.CallCfg)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect x86V4Arch.DivW) → Prop)
+    (ab : AllocaId → BitVec 64)
+    (pout pline len : BitVec 64) (dq : Dfrac) (line : List (BitVec 8))
+    (ctx : X86.SepProp) [X86.SepPersistent ctx]
+    (hAbBd : (ab 0).toNat + 40 ≤ 2 ^ 64)
+    (hlen : len.toNat = line.length) (hLineNz : pline ≠ 0#64)
+    (hLineBd : pline.toNat + line.length < 2 ^ 64) (hLineLt : line.length < 2 ^ 64)
+    (hNo2 : Prog.fns 2 = none) (hNo4 : Prog.fns 4 = none)
+    (hCallStrip : ext.calls 2 ccSysv6Ret2
+      (cliStripPrefixV4Spec pline dq line (ext.symAddr 6) .discarded (AsmCore.Process.bytesOfString "get ")))
+    (hCallDec : ∀ (bsPtr : BitVec 64) (bs : List (BitVec 8)),
+      ext.calls 4 ccSysv6Ret2 (cliParseDecimalU64V4Spec bsPtr dq bs))
+    (hGetPts : ctx ⊢ X86.ptsTo (ext.symAddr 6) .discarded (AsmCore.Process.bytesOfString "get "))
+    (h1 : stripBytePrefix (AsmCore.Process.bytesOfString "insert ") line = none)
+    (h2 : stripBytePrefix (AsmCore.Process.bytesOfString "remove ") line = none)
+    (hNext : stripBytePrefix (AsmCore.Process.bytesOfString "get ") line = none →
+      (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) ⊢
+      wpBlockTerm (progArch x86V4Arch .erased Prog ext cfg onExit) .erased ext cfg
+        rNvCsbrTBXTtLVdp_13hashbrown_cli13parse_commandCert.toMidFn.fn ab
+        (cliParseCmdPost (ab 0) pout pline dq line)
+        (cliParseCmdPost (ab 0) pout pline dq line) onExit 11
+        [.int .w64 pout, .int .w64 len, .int .w64 pline]) :
+    (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) ⊢
+    wpBlockTerm (progArch x86V4Arch .erased Prog ext cfg onExit) .erased ext cfg
+      rNvCsbrTBXTtLVdp_13hashbrown_cli13parse_commandCert.toMidFn.fn ab
+      (cliParseCmdPost (ab 0) pout pline dq line)
+      (cliParseCmdPost (ab 0) pout pline dq line) onExit 8
+      [.int .w64 pout, .int .w64 len, .int .w64 pline] := by
+  prog_steps_block
+  refine X86.Entails.trans (dup_str_from_ctx hGetPts) ?_
+  refine wpProgOps_call_ext (A := x86V4Arch) (sym := 2)
+    (spec := cliStripPrefixV4Spec pline dq line (ext.symAddr 6) .discarded
+      (AsmCore.Process.bytesOfString "get "))
+    (F := X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)
+    hNo2 hCallStrip ?_ ?_
+  · dsimp only [cliStripPrefixV4Spec, envGetList, envGet, List.map, List.reverse, List.reverseAux]
+    norm_l2_alias
+    refine X86.sepConj_mono ?_ X86.Entails.rfl
+    exact X86.pure_sepConj_intro_left ⟨trivial, hlen, rfl, by decide, hLineNz, hLineBd, hLineLt, by decide⟩ X86.Entails.rfl
+  · intro rets
+    dsimp only [cliStripPrefixV4Spec]
+    refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
+    refine X86.sepExists_elim fun r0 => ?_
+    refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
+    refine X86.sepExists_elim fun r1 => ?_
+    refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
+    refine X86.pure_sepConj_elim_left fun ⟨hRets, hMatch⟩ => ?_
+    subst hRets
+    refine X86.Entails.trans drop_str_after_call ?_
+    prog_steps_block
+    try norm_l2_alias
+    cases hStrip : stripBytePrefix (AsmCore.Process.bytesOfString "get ") line with
+    | none =>
+      rw [hStrip] at hMatch; subst hMatch
+      simp only [show (0#64 &&& 0#64 == 0#64) = true by decide, ↓reduceIte]
+      exact hNext hStrip
+    | some rest =>
+      rw [hStrip] at hMatch; rcases hMatch with ⟨rfl, rfl⟩
+      have hRestLen : rest.length + 4 = line.length := by
+        have := congrArg List.length (stripBytePrefix_eq_append hStrip)
+        rw [List.length_append] at this; simp only [show (AsmCore.Process.bytesOfString "get ").length = 4 by decide] at this; omega
+      have hNz : pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "get ").length ≠ 0#64 :=
+        bv64_add_ne_zero hLineNz (by simp only [show (AsmCore.Process.bytesOfString "get ").length = 4 by decide]; omega)
+      simp only [bv64_and_self_ne_zero hNz, Bool.false_eq_true, ↓reduceIte]
+      have hSplit := ptsTo_split_prefix (base := pline) (dq := dq) hLineLt hStrip
+      have hIn : (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) ⊢
+          (X86.ptsTo (pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "get ").length) dq rest ∗
+            (X86.ptsTo pline dq (AsmCore.Process.bytesOfString "get ") ∗
+              X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)) := by
+        rw [hSplit]; sep_perm
+      prog_steps_block
+      refine X86.Entails.trans hIn ?_
+      refine wpProgOps_call_ext (A := x86V4Arch) (sym := 4)
+        (spec := cliParseDecimalU64V4Spec (pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "get ").length) dq rest)
+        (F := X86.ptsTo pline dq (AsmCore.Process.bytesOfString "get ") ∗
+          X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)
+        hNo4 (hCallDec _ rest) ?_ ?_
+      · dsimp only [cliParseDecimalU64V4Spec, envGetList, envGet, List.map, List.reverse, List.reverseAux]
+        norm_l2_alias
+        refine X86.sepConj_mono ?_ X86.Entails.rfl
+        exact X86.pure_sepConj_intro_left ⟨trivial, toNat_ofNat64_eq (by omega), by omega⟩ X86.Entails.rfl
+      · intro rets'
+        dsimp only [cliParseDecimalU64V4Spec]
+        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
+        refine X86.sepExists_elim fun d0 => ?_
+        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
+        refine X86.sepExists_elim fun d1 => ?_
+        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
+        refine X86.pure_sepConj_elim_left fun ⟨hRets', hDecMatch⟩ => ?_
+        subst hRets'
+        have hOut : (X86.ptsTo (pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "get ").length) dq rest ∗
+            (X86.ptsTo pline dq (AsmCore.Process.bytesOfString "get ") ∗
+              X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)) ⊢
+            (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) := by
+          rw [hSplit]; sep_perm
+        refine X86.Entails.trans hOut ?_
+        prog_steps_block
+        norm_l2_alias
+        cases hDec : AsmCore.parseDecimalU64 rest with
+        | none =>
+          rw [hDec] at hDecMatch; subst hDecMatch
+          have hNone : parseCliCommand line = none := by
+            unfold parseCliCommand; simp [stripBytePrefix_eq_pure, h1, h2, hStrip, hDec]
+          simp only [show (BitVec.truncate W.w8.bits 0#64 &&& 1#8 == 0#8) = true by decide, ↓reduceIte]
+          exact cliParseCmd_blk24 Prog ext cfg onExit ab pout pline dq line ctx hAbBd _ (X86.bupd_intro _) hNone
+        | some k =>
+          rw [hDec] at hDecMatch; rcases hDecMatch with ⟨rfl, rfl⟩
+          have hCmd : parseCliCommand line = some (.get k) := by
+            unfold parseCliCommand; simp [stripBytePrefix_eq_pure, h1, h2, hStrip, hDec]
+          simp only [show (BitVec.truncate W.w8.bits 1#64 &&& 1#8 == 0#8) = false by decide,
+            Bool.false_eq_true, ↓reduceIte]
+          rw [ptsToUninit24_split_8_8_8 pout]
+          prog_steps_block
+          refine X86.Entails.trans ?_
+            (cliParseCmd_blk25 Prog ext cfg onExit ab pout pline dq line ctx hAbBd _ (X86.bupd_intro _))
+          rw [hCmd]; dsimp only [cliCmdSretOwn, X86.ptsToU64]; sep_perm
+
+/-- Block 5: `strip_prefix "remove "` -> `parse_dec` -> tag 2 or Block 8. -/
+private theorem cliParseCmd_blk5
+    (Prog : MidProg) (ext : x86V4Arch.EnvCtx) (cfg : x86V4Arch.CallCfg)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect x86V4Arch.DivW) → Prop)
+    (ab : AllocaId → BitVec 64)
+    (pout pline len : BitVec 64) (dq : Dfrac) (line : List (BitVec 8))
+    (ctx : X86.SepProp) [X86.SepPersistent ctx]
+    (hAbBd : (ab 0).toNat + 40 ≤ 2 ^ 64)
+    (hlen : len.toNat = line.length) (hLineNz : pline ≠ 0#64)
+    (hLineBd : pline.toNat + line.length < 2 ^ 64) (hLineLt : line.length < 2 ^ 64)
+    (hNo2 : Prog.fns 2 = none) (hNo4 : Prog.fns 4 = none)
+    (hCallStrip : ext.calls 2 ccSysv6Ret2
+      (cliStripPrefixV4Spec pline dq line (ext.symAddr 5) .discarded (AsmCore.Process.bytesOfString "remove ")))
+    (hCallDec : ∀ (bsPtr : BitVec 64) (bs : List (BitVec 8)),
+      ext.calls 4 ccSysv6Ret2 (cliParseDecimalU64V4Spec bsPtr dq bs))
+    (hRemovePts : ctx ⊢ X86.ptsTo (ext.symAddr 5) .discarded (AsmCore.Process.bytesOfString "remove "))
+    (h1 : stripBytePrefix (AsmCore.Process.bytesOfString "insert ") line = none)
+    (hNext : stripBytePrefix (AsmCore.Process.bytesOfString "remove ") line = none →
+      (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) ⊢
+      wpBlockTerm (progArch x86V4Arch .erased Prog ext cfg onExit) .erased ext cfg
+        rNvCsbrTBXTtLVdp_13hashbrown_cli13parse_commandCert.toMidFn.fn ab
+        (cliParseCmdPost (ab 0) pout pline dq line)
+        (cliParseCmdPost (ab 0) pout pline dq line) onExit 8
+        [.int .w64 pout, .int .w64 len, .int .w64 pline]) :
+    (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) ⊢
+    wpBlockTerm (progArch x86V4Arch .erased Prog ext cfg onExit) .erased ext cfg
+      rNvCsbrTBXTtLVdp_13hashbrown_cli13parse_commandCert.toMidFn.fn ab
+      (cliParseCmdPost (ab 0) pout pline dq line)
+      (cliParseCmdPost (ab 0) pout pline dq line) onExit 5
+      [.int .w64 pout, .int .w64 len, .int .w64 pline] := by
+  prog_steps_block
+  refine X86.Entails.trans (dup_str_from_ctx hRemovePts) ?_
+  refine wpProgOps_call_ext (A := x86V4Arch) (sym := 2)
+    (spec := cliStripPrefixV4Spec pline dq line (ext.symAddr 5) .discarded
+      (AsmCore.Process.bytesOfString "remove "))
+    (F := X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)
+    hNo2 hCallStrip ?_ ?_
+  · dsimp only [cliStripPrefixV4Spec, envGetList, envGet, List.map, List.reverse, List.reverseAux]
+    norm_l2_alias
+    refine X86.sepConj_mono ?_ X86.Entails.rfl
+    exact X86.pure_sepConj_intro_left ⟨trivial, hlen, rfl, by decide, hLineNz, hLineBd, hLineLt, by decide⟩ X86.Entails.rfl
+  · intro rets
+    dsimp only [cliStripPrefixV4Spec]
+    refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
+    refine X86.sepExists_elim fun r0 => ?_
+    refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
+    refine X86.sepExists_elim fun r1 => ?_
+    refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
+    refine X86.pure_sepConj_elim_left fun ⟨hRets, hMatch⟩ => ?_
+    subst hRets
+    refine X86.Entails.trans drop_str_after_call ?_
+    prog_steps_block
+    try norm_l2_alias
+    cases hStrip : stripBytePrefix (AsmCore.Process.bytesOfString "remove ") line with
+    | none =>
+      rw [hStrip] at hMatch; subst hMatch
+      simp only [show (0#64 &&& 0#64 == 0#64) = true by decide, ↓reduceIte]
+      exact hNext hStrip
+    | some rest =>
+      rw [hStrip] at hMatch; rcases hMatch with ⟨rfl, rfl⟩
+      have hRestLen : rest.length + 7 = line.length := by
+        have := congrArg List.length (stripBytePrefix_eq_append hStrip)
+        rw [List.length_append] at this; simp only [show (AsmCore.Process.bytesOfString "remove ").length = 7 by decide] at this; omega
+      have hNz : pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "remove ").length ≠ 0#64 :=
+        bv64_add_ne_zero hLineNz (by simp only [show (AsmCore.Process.bytesOfString "remove ").length = 7 by decide]; omega)
+      simp only [bv64_and_self_ne_zero hNz, Bool.false_eq_true, ↓reduceIte]
+      have hSplit := ptsTo_split_prefix (base := pline) (dq := dq) hLineLt hStrip
+      have hIn : (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) ⊢
+          (X86.ptsTo (pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "remove ").length) dq rest ∗
+            (X86.ptsTo pline dq (AsmCore.Process.bytesOfString "remove ") ∗
+              X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)) := by
+        rw [hSplit]; sep_perm
+      prog_steps_block
+      refine X86.Entails.trans hIn ?_
+      refine wpProgOps_call_ext (A := x86V4Arch) (sym := 4)
+        (spec := cliParseDecimalU64V4Spec (pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "remove ").length) dq rest)
+        (F := X86.ptsTo pline dq (AsmCore.Process.bytesOfString "remove ") ∗
+          X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)
+        hNo4 (hCallDec _ rest) ?_ ?_
+      · dsimp only [cliParseDecimalU64V4Spec, envGetList, envGet, List.map, List.reverse, List.reverseAux]
+        norm_l2_alias
+        refine X86.sepConj_mono ?_ X86.Entails.rfl
+        exact X86.pure_sepConj_intro_left ⟨trivial, toNat_ofNat64_eq (by omega), by omega⟩ X86.Entails.rfl
+      · intro rets'
+        dsimp only [cliParseDecimalU64V4Spec]
+        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
+        refine X86.sepExists_elim fun d0 => ?_
+        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
+        refine X86.sepExists_elim fun d1 => ?_
+        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
+        refine X86.pure_sepConj_elim_left fun ⟨hRets', hDecMatch⟩ => ?_
+        subst hRets'
+        have hOut : (X86.ptsTo (pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "remove ").length) dq rest ∗
+            (X86.ptsTo pline dq (AsmCore.Process.bytesOfString "remove ") ∗
+              X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)) ⊢
+            (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) := by
+          rw [hSplit]; sep_perm
+        refine X86.Entails.trans hOut ?_
+        prog_steps_block
+        norm_l2_alias
+        cases hDec : AsmCore.parseDecimalU64 rest with
+        | none =>
+          rw [hDec] at hDecMatch; subst hDecMatch
+          have hNone : parseCliCommand line = none := by
+            unfold parseCliCommand; simp [stripBytePrefix_eq_pure, h1, hStrip, hDec]
+          simp only [show (BitVec.truncate W.w8.bits 0#64 &&& 1#8 == 0#8) = true by decide, ↓reduceIte]
+          exact cliParseCmd_blk24 Prog ext cfg onExit ab pout pline dq line ctx hAbBd _ (X86.bupd_intro _) hNone
+        | some k =>
+          rw [hDec] at hDecMatch; rcases hDecMatch with ⟨rfl, rfl⟩
+          have hCmd : parseCliCommand line = some (.remove k) := by
+            unfold parseCliCommand; simp [stripBytePrefix_eq_pure, h1, hStrip, hDec]
+          simp only [show (BitVec.truncate W.w8.bits 1#64 &&& 1#8 == 0#8) = false by decide,
+            Bool.false_eq_true, ↓reduceIte]
+          rw [ptsToUninit24_split_8_8_8 pout]
+          prog_steps_block
+          refine X86.Entails.trans ?_
+            (cliParseCmd_blk25 Prog ext cfg onExit ab pout pline dq line ctx hAbBd _ (X86.bupd_intro _))
+          rw [hCmd]; dsimp only [cliCmdSretOwn, X86.ptsToU64]; sep_perm
+
+/-- Entry Block 0: `strip_prefix "insert "` -> `split_once_space` -> `parse_dec k` -> `parse_dec v` -> tag 0. -/
+private theorem cliParseCmd_blk0
+    (Prog : MidProg) (ext : x86V4Arch.EnvCtx) (cfg : x86V4Arch.CallCfg)
+    (onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect x86V4Arch.DivW) → Prop)
+    (ab : AllocaId → BitVec 64)
+    (pout pline len : BitVec 64) (a3 a4 a5 : Val) (dq : Dfrac) (line : List (BitVec 8))
+    (ctx : X86.SepProp) [X86.SepPersistent ctx]
+    (hAbBd : (ab 0).toNat + 40 ≤ 2 ^ 64)
+    (hlen : len.toNat = line.length) (hLineNz : pline ≠ 0#64)
+    (hLineBd : pline.toNat + line.length < 2 ^ 64) (hLineLt : line.length < 2 ^ 64)
+    (hNo2 : Prog.fns 2 = none) (hNo3 : Prog.fns 3 = none) (hNo4 : Prog.fns 4 = none)
+    (hCallStrip : ext.calls 2 ccSysv6Ret2
+      (cliStripPrefixV4Spec pline dq line (ext.symAddr 1) .discarded (AsmCore.Process.bytesOfString "insert ")))
+    (hCallSplit : ∀ (sretPtr bsPtr : BitVec 64) (bs : List (BitVec 8)),
+      ext.calls 3 ccSysv6 (cliSplitOnceSpaceV4Spec sretPtr bsPtr dq bs))
+    (hCallDec : ∀ (bsPtr : BitVec 64) (bs : List (BitVec 8)),
+      ext.calls 4 ccSysv6Ret2 (cliParseDecimalU64V4Spec bsPtr dq bs))
+    (hInsertPts : ctx ⊢ X86.ptsTo (ext.symAddr 1) .discarded (AsmCore.Process.bytesOfString "insert "))
+    (hNext : stripBytePrefix (AsmCore.Process.bytesOfString "insert ") line = none →
+      (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) ⊢
+      wpBlockTerm (progArch x86V4Arch .erased Prog ext cfg onExit) .erased ext cfg
+        rNvCsbrTBXTtLVdp_13hashbrown_cli13parse_commandCert.toMidFn.fn ab
+        (cliParseCmdPost (ab 0) pout pline dq line)
+        (cliParseCmdPost (ab 0) pout pline dq line) onExit 5
+        [.int .w64 pout, .int .w64 len, .int .w64 pline]) :
+    (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) ⊢
+    wpFnTerm (progArch x86V4Arch .erased Prog ext cfg onExit) .erased ext cfg
+      rNvCsbrTBXTtLVdp_13hashbrown_cli13parse_commandCert.toMidFn.fn ab
+      (cliParseCmdPost (ab 0) pout pline dq line)
+      (cliParseCmdPost (ab 0) pout pline dq line) onExit
+      [.int .w64 pout, .int .w64 pline, .int .w64 len, a3, a4, a5] := by
+  prog_steps
+  refine X86.Entails.trans (dup_str_from_ctx hInsertPts) ?_
+  refine wpProgOps_call_ext (A := x86V4Arch) (sym := 2)
+    (spec := cliStripPrefixV4Spec pline dq line (ext.symAddr 1) .discarded
+      (AsmCore.Process.bytesOfString "insert "))
+    (F := X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)
+    hNo2 hCallStrip ?_ ?_
+  · dsimp only [cliStripPrefixV4Spec, envGetList, envGet, List.map, List.reverse, List.reverseAux]
+    norm_l2_alias
+    refine X86.sepConj_mono ?_ X86.Entails.rfl
+    exact X86.pure_sepConj_intro_left ⟨trivial, hlen, rfl, by decide, hLineNz, hLineBd, hLineLt, by decide⟩ X86.Entails.rfl
+  · intro rets
+    dsimp only [cliStripPrefixV4Spec]
+    refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
+    refine X86.sepExists_elim fun r0 => ?_
+    refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
+    refine X86.sepExists_elim fun r1 => ?_
+    refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
+    refine X86.pure_sepConj_elim_left fun ⟨hRets, hMatch⟩ => ?_
+    subst hRets
+    refine X86.Entails.trans drop_str_after_call ?_
+    prog_steps_block
+    try norm_l2_alias
+    cases hStrip : stripBytePrefix (AsmCore.Process.bytesOfString "insert ") line with
+    | none =>
+      rw [hStrip] at hMatch; subst hMatch
+      simp only [show (0#64 &&& 0#64 == 0#64) = true by decide, ↓reduceIte]
+      exact hNext hStrip
+    | some rest =>
+      rw [hStrip] at hMatch; rcases hMatch with ⟨rfl, rfl⟩
+      have hRestLen : rest.length + 7 = line.length := by
+        have := congrArg List.length (stripBytePrefix_eq_append hStrip)
+        rw [List.length_append] at this; simp only [show (AsmCore.Process.bytesOfString "insert ").length = 7 by decide] at this; omega
+      let restPtr := pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "insert ").length
+      have hRestNz : restPtr ≠ 0#64 :=
+        bv64_add_ne_zero hLineNz (by simp only [show (AsmCore.Process.bytesOfString "insert ").length = 7 by decide]; omega)
+      have hRestBd : restPtr.toNat + rest.length < 2 ^ 64 := by
+        dsimp only [restPtr]
+        rw [BitVec.toNat_add, BitVec.toNat_ofNat,
+            show (AsmCore.Process.bytesOfString "insert ").length = 7 by decide,
+            Nat.mod_eq_of_lt (by decide : 7 < 2 ^ 64),
+            Nat.mod_eq_of_lt (by change pline.toNat + 7 < 2 ^ 64; omega)]
+        omega
+      have hRestNz' : (pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "insert ").length &&&
+          pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "insert ").length == 0#64) = false :=
+        bv64_and_self_ne_zero hRestNz
+      simp only [hRestNz', Bool.false_eq_true, ↓reduceIte]
+      have hSplit : X86.ptsTo pline dq line =
+          (X86.ptsTo pline dq (AsmCore.Process.bytesOfString "insert ") ∗ X86.ptsTo restPtr dq rest) :=
+        ptsTo_split_prefix (base := pline) (dq := dq) hLineLt hStrip
+      have hInSp : (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) ⊢
+          ((X86.ptsToUninit (ab 0 + 8#64) 32 ∗ X86.ptsTo restPtr dq rest) ∗
+            (X86.ptsTo pline dq (AsmCore.Process.bytesOfString "insert ") ∗
+              X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 8 ∗ ctx)) := by
+        rw [hSplit, ptsToUninit40_split_8_32 (ab 0)]; sep_perm
+      prog_steps_block
+      refine X86.Entails.trans hInSp ?_
+      refine wpProgOps_call_ext (A := x86V4Arch) (sym := 3)
+        (spec := cliSplitOnceSpaceV4Spec (ab 0 + 8#64) restPtr dq rest)
+        (F := X86.ptsTo pline dq (AsmCore.Process.bytesOfString "insert ") ∗
+          X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 8 ∗ ctx)
+        hNo3 (hCallSplit (ab 0 + 8#64) restPtr rest) ?_ ?_
+      · dsimp only [cliSplitOnceSpaceV4Spec, envGetList, envGet, List.map, List.reverse, List.reverseAux]
+        norm_l2_alias
+        have hAb8Bd : (ab 0 + 8#64).toNat + 32 ≤ 2 ^ 64 := by
+          rw [BitVec.toNat_add, show (8#64).toNat = 8 by decide, Nat.mod_eq_of_lt (by omega)]; omega
+        refine X86.sepConj_mono ?_ X86.Entails.rfl
+        exact X86.pure_sepConj_intro_left
+          ⟨trivial, rfl, toNat_ofNat64_eq (by omega),
+            hRestNz, hAb8Bd, hRestBd, by omega⟩ X86.Entails.rfl
+      · intro retsSp
+        dsimp only [cliSplitOnceSpaceV4Spec]
+        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
+        refine X86.pure_sepConj_elim_left fun hRetsSp => ?_
+        subst hRetsSp
+        cases hSp : splitFirstByte 0x20#8 rest with
+        | none =>
+          have hNone : parseCliCommand line = none := by
+            unfold parseCliCommand; simp [stripBytePrefix_eq_pure, splitFirstByte_eq_pure, hStrip, hSp]
+          have hPermN : ((splitOnceSretOwn (ab 0 + 8#64) restPtr none ∗
+                X86.ptsTo restPtr dq rest) ∗
+              (X86.ptsTo pline dq (AsmCore.Process.bytesOfString "insert ") ∗
+                X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 8 ∗ ctx)) ⊢
+              (X86.ptsTo (ab 0 + 8#64) .full (AsmCore.leBytes64 0#64) ∗
+                X86.ptsToUninit (ab 0 + 8#64 + 8#64) 24 ∗
+                X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 8 ∗ ctx) := by
+            rw [hSplit]; dsimp only [splitOnceSretOwn, X86.ptsToU64]; sep_perm
+          refine X86.Entails.trans hPermN ?_
+          prog_steps_block
+          refine X86.Entails.trans ?_
+            (cliParseCmd_blk24 Prog ext cfg onExit ab pout pline dq line ctx hAbBd
+              (X86.ptsToUninit (ab 0) 8 ∗ splitOnceSretOwn (ab 0 + 8#64) restPtr none)
+              (bupd_reclaim_ab40 (ab 0) restPtr none) hNone)
+          dsimp only [splitOnceSretOwn, X86.ptsToU64]; sep_perm
+        | some p =>
+          rcases p with ⟨ks, vs⟩
+          have hRestApp := splitFirstByte_eq_append hSp
+          have hLenSp : ks.length + 1 + vs.length = rest.length := by
+            have := congrArg List.length hRestApp
+            simp only [List.length_append, List.length_singleton] at this; omega
+          have hSplitRest : X86.ptsTo restPtr dq rest =
+              (X86.ptsTo restPtr dq ks ∗
+                X86.ptsTo (restPtr + BitVec.ofNat 64 ks.length) dq [0x20#8] ∗
+                X86.ptsTo (restPtr + BitVec.ofNat 64 (ks.length + 1)) dq vs) := by
+            have h1 : X86.ptsTo restPtr dq (ks ++ ([0x20#8] ++ vs)) =
+                (X86.ptsTo restPtr dq ks ∗ X86.ptsTo (restPtr + BitVec.ofNat 64 ks.length) dq ([0x20#8] ++ vs)) :=
+              X86.ptsTo_append (by simp only [List.length_append, List.length_singleton]; omega)
+            have h2 : X86.ptsTo (restPtr + BitVec.ofNat 64 ks.length) dq ([0x20#8] ++ vs) =
+                (X86.ptsTo (restPtr + BitVec.ofNat 64 ks.length) dq [0x20#8] ∗
+                  X86.ptsTo (restPtr + BitVec.ofNat 64 ks.length + BitVec.ofNat 64 1) dq vs) :=
+              X86.ptsTo_append (by simp only [List.length_singleton]; omega)
+            have hA : restPtr + BitVec.ofNat 64 ks.length + BitVec.ofNat 64 1 =
+                restPtr + BitVec.ofNat 64 (ks.length + 1) := by
+              rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+            rw [hA] at h2
+            calc X86.ptsTo restPtr dq rest
+                = X86.ptsTo restPtr dq (ks ++ ([0x20#8] ++ vs)) := by
+                  rw [List.append_assoc] at hRestApp; rw [← hRestApp]
+              _ = X86.ptsTo restPtr dq ks ∗ X86.ptsTo (restPtr + BitVec.ofNat 64 ks.length) dq ([0x20#8] ++ vs) := h1
+              _ = _ := by rw [h2]
+          have hPermS : ((splitOnceSretOwn (ab 0 + 8#64) restPtr (some (ks, vs)) ∗
+                X86.ptsTo restPtr dq rest) ∗
+              (X86.ptsTo pline dq (AsmCore.Process.bytesOfString "insert ") ∗
+                X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 8 ∗ ctx)) ⊢
+              (X86.ptsTo (ab 0 + 8#64) .full (AsmCore.leBytes64 restPtr) ∗
+                X86.ptsTo (ab 0 + 16#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 ks.length)) ∗
+                X86.ptsTo (ab 0 + 24#64) .full (AsmCore.leBytes64 (restPtr + BitVec.ofNat 64 (ks.length + 1))) ∗
+                X86.ptsTo (ab 0 + 32#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 vs.length)) ∗
+                X86.ptsTo restPtr dq ks ∗
+                X86.ptsTo (restPtr + BitVec.ofNat 64 ks.length) dq [0x20#8] ∗
+                X86.ptsTo (restPtr + BitVec.ofNat 64 (ks.length + 1)) dq vs ∗
+                X86.ptsTo pline dq (AsmCore.Process.bytesOfString "insert ") ∗
+                X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 8 ∗ ctx) := by
+            rw [hSplitRest]; dsimp only [splitOnceSretOwn, X86.ptsToU64]
+            have h16 : ab 0 + 8#64 + 8#64 = ab 0 + 16#64 := by rw [BitVec.add_assoc]; rfl
+            have h24 : ab 0 + 8#64 + 16#64 = ab 0 + 24#64 := by rw [BitVec.add_assoc]; rfl
+            have h32 : ab 0 + 8#64 + 24#64 = ab 0 + 32#64 := by rw [BitVec.add_assoc]; rfl
+            rw [h16, h24, h32]; sep_perm
+          refine X86.Entails.trans hPermS ?_
+          prog_steps_block
+          simp only [beq_eq_false_iff_ne.mpr hRestNz, Bool.false_eq_true, ↓reduceIte]
+          prog_steps_block
+          refine X86.Entails.trans (by sep_perm : _ ⊢
+            (X86.ptsTo restPtr dq ks ∗
+              (X86.ptsTo (ab 0 + 8#64) .full (AsmCore.leBytes64 restPtr) ∗
+                X86.ptsTo (ab 0 + 16#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 ks.length)) ∗
+                X86.ptsTo (ab 0 + 24#64) .full (AsmCore.leBytes64 (restPtr + BitVec.ofNat 64 (ks.length + 1))) ∗
+                X86.ptsTo (ab 0 + 32#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 vs.length)) ∗
+                X86.ptsTo (restPtr + BitVec.ofNat 64 ks.length) dq [0x20#8] ∗
+                X86.ptsTo (restPtr + BitVec.ofNat 64 (ks.length + 1)) dq vs ∗
+                X86.ptsTo pline dq (AsmCore.Process.bytesOfString "insert ") ∗
+                X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 8 ∗ ctx))) ?_
+          refine wpProgOps_call_ext (A := x86V4Arch) (sym := 4)
+            (spec := cliParseDecimalU64V4Spec restPtr dq ks)
+            (F := X86.ptsTo (ab 0 + 8#64) .full (AsmCore.leBytes64 restPtr) ∗
+              X86.ptsTo (ab 0 + 16#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 ks.length)) ∗
+              X86.ptsTo (ab 0 + 24#64) .full (AsmCore.leBytes64 (restPtr + BitVec.ofNat 64 (ks.length + 1))) ∗
+              X86.ptsTo (ab 0 + 32#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 vs.length)) ∗
+              X86.ptsTo (restPtr + BitVec.ofNat 64 ks.length) dq [0x20#8] ∗
+              X86.ptsTo (restPtr + BitVec.ofNat 64 (ks.length + 1)) dq vs ∗
+              X86.ptsTo pline dq (AsmCore.Process.bytesOfString "insert ") ∗
+              X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 8 ∗ ctx)
+            hNo4 (hCallDec restPtr ks) ?_ ?_
+          · dsimp only [cliParseDecimalU64V4Spec, envGetList, envGet, List.map, List.reverse, List.reverseAux]
+            norm_l2_alias
+            refine X86.sepConj_mono ?_ X86.Entails.rfl
+            exact X86.pure_sepConj_intro_left
+              ⟨trivial, toNat_ofNat64_eq (by omega), by omega⟩ X86.Entails.rfl
+          · intro retsK
+            dsimp only [cliParseDecimalU64V4Spec]
+            refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
+            refine X86.sepExists_elim fun k0 => ?_
+            refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
+            refine X86.sepExists_elim fun k1 => ?_
+            refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
+            refine X86.pure_sepConj_elim_left fun ⟨hRetsK, hKMatch⟩ => ?_
+            subst hRetsK
+            prog_steps_block
+            cases hDecK : AsmCore.parseDecimalU64 ks with
+            | none =>
+              rw [hDecK] at hKMatch; subst hKMatch
+              have hNone : parseCliCommand line = none := by
+                unfold parseCliCommand; simp [stripBytePrefix_eq_pure, splitFirstByte_eq_pure, hStrip, hSp, hDecK]
+              simp only [show (BitVec.truncate W.w8.bits 0#64 &&& 1#8 == 0#8) = true by decide, ↓reduceIte]
+              refine X86.Entails.trans ?_
+                (cliParseCmd_blk24 Prog ext cfg onExit ab pout pline dq line ctx hAbBd
+                  (X86.ptsToUninit (ab 0) 8 ∗ splitOnceSretOwn (ab 0 + 8#64) restPtr (some (ks, vs)))
+                  (bupd_reclaim_ab40 (ab 0) restPtr (some (ks, vs))) hNone)
+              rw [hSplit, hSplitRest]; dsimp only [splitOnceSretOwn, X86.ptsToU64]
+              have h16 : ab 0 + 8#64 + 8#64 = ab 0 + 16#64 := by rw [BitVec.add_assoc]; rfl
+              have h24 : ab 0 + 8#64 + 16#64 = ab 0 + 24#64 := by rw [BitVec.add_assoc]; rfl
+              have h32 : ab 0 + 8#64 + 24#64 = ab 0 + 32#64 := by rw [BitVec.add_assoc]; rfl
+              rw [h16, h24, h32]; sep_perm
+            | some k =>
+              rw [hDecK] at hKMatch; rcases hKMatch with ⟨rfl, rfl⟩
+              simp only [show (BitVec.truncate W.w8.bits 1#64 &&& 1#8 == 0#8) = false by decide,
+                Bool.false_eq_true, ↓reduceIte]
+              prog_steps_block
+              refine X86.Entails.trans (by sep_perm : _ ⊢
+                (X86.ptsTo (restPtr + BitVec.ofNat 64 (ks.length + 1)) dq vs ∗
+                  (X86.ptsTo restPtr dq ks ∗
+                    X86.ptsTo (ab 0 + 8#64) .full (AsmCore.leBytes64 restPtr) ∗
+                    X86.ptsTo (ab 0 + 16#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 ks.length)) ∗
+                    X86.ptsTo (ab 0 + 24#64) .full (AsmCore.leBytes64 (restPtr + BitVec.ofNat 64 (ks.length + 1))) ∗
+                    X86.ptsTo (ab 0 + 32#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 vs.length)) ∗
+                    X86.ptsTo (restPtr + BitVec.ofNat 64 ks.length) dq [0x20#8] ∗
+                    X86.ptsTo pline dq (AsmCore.Process.bytesOfString "insert ") ∗
+                    X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 8 ∗ ctx))) ?_
+              refine wpProgOps_call_ext (A := x86V4Arch) (sym := 4)
+                (spec := cliParseDecimalU64V4Spec (restPtr + BitVec.ofNat 64 (ks.length + 1)) dq vs)
+                (F := X86.ptsTo restPtr dq ks ∗
+                  X86.ptsTo (ab 0 + 8#64) .full (AsmCore.leBytes64 restPtr) ∗
+                  X86.ptsTo (ab 0 + 16#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 ks.length)) ∗
+                  X86.ptsTo (ab 0 + 24#64) .full (AsmCore.leBytes64 (restPtr + BitVec.ofNat 64 (ks.length + 1))) ∗
+                  X86.ptsTo (ab 0 + 32#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 vs.length)) ∗
+                  X86.ptsTo (restPtr + BitVec.ofNat 64 ks.length) dq [0x20#8] ∗
+                  X86.ptsTo pline dq (AsmCore.Process.bytesOfString "insert ") ∗
+                  X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 8 ∗ ctx)
+                hNo4 (hCallDec (restPtr + BitVec.ofNat 64 (ks.length + 1)) vs) ?_ ?_
+              · dsimp only [cliParseDecimalU64V4Spec, envGetList, envGet, List.map, List.reverse, List.reverseAux]
+                norm_l2_alias
+                refine X86.sepConj_mono ?_ X86.Entails.rfl
+                exact X86.pure_sepConj_intro_left
+                  ⟨trivial, toNat_ofNat64_eq (by omega), by omega⟩ X86.Entails.rfl
+              · intro retsV
+                dsimp only [cliParseDecimalU64V4Spec]
+                refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
+                refine X86.sepExists_elim fun v0 => ?_
+                refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
+                refine X86.sepExists_elim fun v1 => ?_
+                refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
+                refine X86.pure_sepConj_elim_left fun ⟨hRetsV, hVMatch⟩ => ?_
+                subst hRetsV
+                have hRecomb : (X86.ptsTo (restPtr + BitVec.ofNat 64 (ks.length + 1)) dq vs ∗
+                    (X86.ptsTo restPtr dq ks ∗
+                      X86.ptsTo (ab 0 + 8#64) .full (AsmCore.leBytes64 restPtr) ∗
+                      X86.ptsTo (ab 0 + 16#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 ks.length)) ∗
+                      X86.ptsTo (ab 0 + 24#64) .full (AsmCore.leBytes64 (restPtr + BitVec.ofNat 64 (ks.length + 1))) ∗
+                      X86.ptsTo (ab 0 + 32#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 vs.length)) ∗
+                      X86.ptsTo (restPtr + BitVec.ofNat 64 ks.length) dq [0x20#8] ∗
+                      X86.ptsTo pline dq (AsmCore.Process.bytesOfString "insert ") ∗
+                      X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 8 ∗ ctx)) ⊢
+                    (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗
+                      (X86.ptsToUninit (ab 0) 8 ∗ splitOnceSretOwn (ab 0 + 8#64) restPtr (some (ks, vs))) ∗ ctx) := by
+                  rw [hSplit, hSplitRest]; dsimp only [splitOnceSretOwn, X86.ptsToU64]
+                  have h16 : ab 0 + 8#64 + 8#64 = ab 0 + 16#64 := by rw [BitVec.add_assoc]; rfl
+                  have h24 : ab 0 + 8#64 + 16#64 = ab 0 + 24#64 := by rw [BitVec.add_assoc]; rfl
+                  have h32 : ab 0 + 8#64 + 24#64 = ab 0 + 32#64 := by rw [BitVec.add_assoc]; rfl
+                  rw [h16, h24, h32]; sep_perm
+                refine X86.Entails.trans hRecomb ?_
+                prog_steps_block
+                norm_l2_alias
+                cases hDecV : AsmCore.parseDecimalU64 vs with
+                | none =>
+                  rw [hDecV] at hVMatch; subst hVMatch
+                  have hNone : parseCliCommand line = none := by
+                    unfold parseCliCommand; simp [stripBytePrefix_eq_pure, splitFirstByte_eq_pure, hStrip, hSp, hDecK, hDecV]
+                  simp only [show (BitVec.truncate W.w8.bits 0#64 &&& 1#8 == 0#8) = true by decide, ↓reduceIte]
+                  exact cliParseCmd_blk24 Prog ext cfg onExit ab pout pline dq line ctx hAbBd _
+                    (bupd_reclaim_ab40 (ab 0) restPtr (some (ks, vs))) hNone
+                | some v =>
+                  rw [hDecV] at hVMatch; rcases hVMatch with ⟨rfl, rfl⟩
+                  have hCmd : parseCliCommand line = some (.insert k v) := by
+                    unfold parseCliCommand; simp [stripBytePrefix_eq_pure, splitFirstByte_eq_pure, hStrip, hSp, hDecK, hDecV]
+                  simp only [show (BitVec.truncate W.w8.bits 1#64 &&& 1#8 == 0#8) = false by decide,
+                    Bool.false_eq_true, ↓reduceIte]
+                  rw [ptsToUninit24_split_8_8_8 pout]
+                  prog_steps_block
+                  refine X86.Entails.trans ?_
+                    (cliParseCmd_blk25 Prog ext cfg onExit ab pout pline dq line ctx hAbBd _
+                      (bupd_reclaim_ab40 (ab 0) restPtr (some (ks, vs))))
+                  rw [hCmd]; dsimp only [cliCmdSretOwn, X86.ptsToU64]; sep_perm
+
+public section
+
 /-- Whole-atom ProofLib V5 proof of `hashbrown_cli::parse_command`. -/
 theorem cliParseCommand_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
     {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx]
@@ -406,7 +1487,7 @@ theorem cliParseCommand_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)
   · rename_i pout pline len a3 a4 a5
     refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_comm _ _)) ?_
     refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
-    refine X86.pure_sepConj_elim_left fun ⟨hpout, hpline, hlen, hLineNz, hOutBd, hLineBd, hLineLt⟩ => ?_
+    refine X86.pure_sepConj_elim_left fun ⟨hpout, hpline, hlen, hLineNz, _hOutBd, hLineBd, hLineLt⟩ => ?_
     subst hpout; subst hpline
     refine wpProgCall_enter (A := x86V4Arch) (MidProg.lookup_add_eq _ _ _) rfl fun ab _ => ?_
     have hAllocas : rNvCsbrTBXTtLVdp_13hashbrown_cli13parse_commandCert.toMidFn.fn.allocas =
@@ -420,860 +1501,56 @@ theorem cliParseCommand_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)
       (⌜(ab 0).toNat + 40 ≤ 2 ^ 64⌝ ∗
         (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx))) ?_
     refine X86.pure_sepConj_elim_left fun hAbBd => ?_
-    let A := progArch x86V4Arch .erased Prog env.toV4 env.callCfg (fun o _ => runCfg.onExit o)
-    let fn := rNvCsbrTBXTtLVdp_13hashbrown_cli13parse_commandCert.toMidFn.fn
-    let Post : List Val → X86.SepProp := fun rets =>
-      |==> ((⌜(ab 0).toNat + 40 ≤ 2 ^ 64⌝ ∗ (X86.ptsToUninit (ab 0) 40 ∗ X86.emp)) ∗
-        (⌜rets = [.int .w64 pout]⌝ ∗ cliCmdSretOwn pout (parseCliCommand line) ∗ X86.ptsTo pline dq line))
-    have hOut8_16 : X86.ptsToUninit pout 24 = (X86.ptsToUninit pout 8 ∗ X86.ptsToUninit (pout + 8#64) 16) := by
-      have h := X86.ptsToUninit_add (addr := pout) (n := 8) (m := 16) (by omega)
-      simpa using h
-    have hOut8_8_8 : X86.ptsToUninit pout 24 =
-        (X86.ptsToUninit pout 8 ∗ X86.ptsToUninit (pout + 8#64) 8 ∗ X86.ptsToUninit (pout + 16#64) 8) := by
-      have h1 := X86.ptsToUninit_add (addr := pout) (n := 8) (m := 16) (by omega)
-      have h2 := X86.ptsToUninit_add (addr := pout + 8#64) (n := 8) (m := 8) (by omega)
-      have ha16 : pout + 8#64 + 8#64 = pout + 16#64 := by rw [BitVec.add_assoc]; rfl
-      rw [ha16] at h2
-      rw [show (24 : Nat) = 8 + 16 from rfl, h1, show (16 : Nat) = 8 + 8 from rfl, h2]
-    have hAbSplit : X86.ptsToUninit (ab 0) 40 =
-        (X86.ptsToUninit (ab 0) 8 ∗ X86.ptsToUninit (ab 0 + 8#64) 32) := by
-      have h := X86.ptsToUninit_add (addr := ab 0) (n := 8) (m := 32) (by omega)
-      simpa using h
-    -- Block 25: `mov %rbx, %rax; ret`
-    have hBlk25 : ∀ (R : X86.SepProp), (R ⊢ |==> X86.ptsToUninit (ab 0) 40) →
-        (cliCmdSretOwn pout (parseCliCommand line) ∗ X86.ptsTo pline dq line ∗ R ∗ ctx) ⊢
-        wpBlockTerm A .erased env.toV4 env.callCfg fn ab Post Post (fun o _ => runCfg.onExit o) 25
-          [.int .w64 pout] := by
-      intro R hRec
-      prog_steps_block
-      dsimp only [Post]
-      norm_l2_alias
-      refine X86.Entails.trans (X86.sepConj_mono X86.Entails.rfl (X86.sepConj_mono X86.Entails.rfl
-        (X86.sepConj_elim_left _ _))) ?_
-      exact bupd_finish_post hAbBd trivial hRec
-    -- Block 24: `movq $-1, (%rbx); br 25`
-    have hBlk24 : ∀ (R : X86.SepProp), (R ⊢ |==> X86.ptsToUninit (ab 0) 40) →
-        parseCliCommand line = none →
-        (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ R ∗ ctx) ⊢
-        wpBlockTerm A .erased env.toV4 env.callCfg fn ab Post Post (fun o _ => runCfg.onExit o) 24
-          [.int .w64 pout] := by
-      intro R hRec hNone
-      rw [hOut8_16]
-      prog_steps_block
-      refine X86.Entails.trans ?_ (hBlk25 R hRec)
-      rw [hNone]; dsimp only [cliCmdSretOwn, X86.ptsToU64]; sep_perm
-    -- Block 22: `bytes_eq "clear"` -> tag 7 or Block 24
-    have hBlk22 :
-        stripBytePrefix (AsmCore.Process.bytesOfString "insert ") line = none →
-        stripBytePrefix (AsmCore.Process.bytesOfString "remove ") line = none →
-        stripBytePrefix (AsmCore.Process.bytesOfString "get ") line = none →
-        stripBytePrefix (AsmCore.Process.bytesOfString "contains ") line = none →
-        stripBytePrefix (AsmCore.Process.bytesOfString "with_capacity ") line = none →
-        (line == AsmCore.Process.bytesOfString "len") = false →
-        (line == AsmCore.Process.bytesOfString "is_empty") = false →
-        (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) ⊢
-        wpBlockTerm A .erased env.toV4 env.callCfg fn ab Post Post (fun o _ => runCfg.onExit o) 22
-          [.int .w64 pout, .int .w64 len, .int .w64 pline] := by
-      intro h1 h2 h3 h4 h5 h6 h7
-      have hCmdEq : parseCliCommand line =
-          if (line == AsmCore.Process.bytesOfString "clear") = true then some .clear else none := by
-        unfold parseCliCommand
-        simp only [stripBytePrefix_eq_pure,
-          h1, h2, h3, h4, h5, h6, h7, Bool.false_eq_true, ↓reduceIte]
-        by_cases hc : (line == AsmCore.Process.bytesOfString "clear") = true
-        · simp [hc]
-        · simp [hc]
-      prog_steps_block
-      refine X86.Entails.trans (dup_str_from_ctx hStrs.clearPts) ?_
-      refine wpProgOps_call_ext (A := x86V4Arch) (sym := 10)
-        (spec := cliBytesEqV4Spec pline dq line (pl.atomAddr cliClearStrAtom.id) .discarded
-          (AsmCore.Process.bytesOfString "clear"))
-        (F := X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)
-        rfl (Or.inr (Or.inr (Or.inr ⟨rfl, rfl, pl.atomAddr cliClearStrAtom.id, AsmCore.Process.bytesOfString "clear", rfl⟩))) ?_ ?_
-      · dsimp only [cliBytesEqV4Spec, envGetList, envGet, List.map, List.reverse, List.reverseAux]
-        norm_l2_alias
-        refine X86.sepConj_mono ?_ X86.Entails.rfl
-        exact X86.pure_sepConj_intro_left ⟨trivial, hlen, rfl, by decide, hLineLt, by decide⟩ X86.Entails.rfl
-      · intro rets
-        dsimp only [cliBytesEqV4Spec]
-        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
-        refine X86.sepExists_elim fun r => ?_
-        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
-        refine X86.pure_sepConj_elim_left fun ⟨hRets, hTrunc⟩ => ?_
-        subst hRets
-        refine X86.Entails.trans drop_str_after_call ?_
-        prog_steps_block
-        try norm_l2_alias
-        by_cases hClear : (line == AsmCore.Process.bytesOfString "clear") = true
-        · have hT1 : BitVec.truncate W.w8.bits r = 1#8 := by simp only [hClear, ↓reduceIte] at hTrunc; exact hTrunc
-          simp only [hT1, show (1#8 &&& 1#8 == 0#8) = false by decide, Bool.false_eq_true, ↓reduceIte]
-          rw [hOut8_16]
-          prog_steps_block
-          refine X86.Entails.trans ?_ (hBlk25 _ (X86.bupd_intro _))
-          rw [hCmdEq]; simp only [hClear, ↓reduceIte]; dsimp only [cliCmdSretOwn, X86.ptsToU64]; sep_perm
-        · have hT0 : BitVec.truncate W.w8.bits r = 0#8 := by simp only [hClear] at hTrunc; exact hTrunc
-          simp only [hT0, show (0#8 &&& 0#8 == 0#8) = true by decide, ↓reduceIte]
-          exact hBlk24 _ (X86.bupd_intro _) (by rw [hCmdEq]; simp [hClear])
-    -- Block 20: `bytes_eq "is_empty"` -> tag 6 or Block 22
-    have hBlk20 :
-        stripBytePrefix (AsmCore.Process.bytesOfString "insert ") line = none →
-        stripBytePrefix (AsmCore.Process.bytesOfString "remove ") line = none →
-        stripBytePrefix (AsmCore.Process.bytesOfString "get ") line = none →
-        stripBytePrefix (AsmCore.Process.bytesOfString "contains ") line = none →
-        stripBytePrefix (AsmCore.Process.bytesOfString "with_capacity ") line = none →
-        (line == AsmCore.Process.bytesOfString "len") = false →
-        (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) ⊢
-        wpBlockTerm A .erased env.toV4 env.callCfg fn ab Post Post (fun o _ => runCfg.onExit o) 20
-          [.int .w64 pout, .int .w64 len, .int .w64 pline] := by
-      intro h1 h2 h3 h4 h5 h6
-      prog_steps_block
-      refine X86.Entails.trans (dup_str_from_ctx hStrs.isEmptyPts) ?_
-      refine wpProgOps_call_ext (A := x86V4Arch) (sym := 10)
-        (spec := cliBytesEqV4Spec pline dq line (pl.atomAddr cliIsEmptyStrAtom.id) .discarded
-          (AsmCore.Process.bytesOfString "is_empty"))
-        (F := X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)
-        rfl (Or.inr (Or.inr (Or.inr ⟨rfl, rfl, pl.atomAddr cliIsEmptyStrAtom.id, AsmCore.Process.bytesOfString "is_empty", rfl⟩))) ?_ ?_
-      · dsimp only [cliBytesEqV4Spec, envGetList, envGet, List.map, List.reverse, List.reverseAux]
-        norm_l2_alias
-        refine X86.sepConj_mono ?_ X86.Entails.rfl
-        exact X86.pure_sepConj_intro_left ⟨trivial, hlen, rfl, by decide, hLineLt, by decide⟩ X86.Entails.rfl
-      · intro rets
-        dsimp only [cliBytesEqV4Spec]
-        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
-        refine X86.sepExists_elim fun r => ?_
-        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
-        refine X86.pure_sepConj_elim_left fun ⟨hRets, hTrunc⟩ => ?_
-        subst hRets
-        refine X86.Entails.trans drop_str_after_call ?_
-        prog_steps_block
-        try norm_l2_alias
-        by_cases hIsEmp : (line == AsmCore.Process.bytesOfString "is_empty") = true
-        · have hT1 : BitVec.truncate W.w8.bits r = 1#8 := by simp only [hIsEmp, ↓reduceIte] at hTrunc; exact hTrunc
-          have hCmd : parseCliCommand line = some .isEmpty := by
-            unfold parseCliCommand; simp [stripBytePrefix_eq_pure, h1, h2, h3, h4, h5, h6, hIsEmp]
-          simp only [hT1, show (1#8 &&& 1#8 == 0#8) = false by decide, Bool.false_eq_true, ↓reduceIte]
-          rw [hOut8_16]
-          prog_steps_block
-          refine X86.Entails.trans ?_ (hBlk25 _ (X86.bupd_intro _))
-          rw [hCmd]; dsimp only [cliCmdSretOwn, X86.ptsToU64]; sep_perm
-        · have hIsEmpF : (line == AsmCore.Process.bytesOfString "is_empty") = false := by
-            cases h : (line == AsmCore.Process.bytesOfString "is_empty") <;> simp_all
-          have hT0 : BitVec.truncate W.w8.bits r = 0#8 := by
-            simp only [hIsEmpF, Bool.false_eq_true, ↓reduceIte] at hTrunc; exact hTrunc
-          simp only [hT0, show (0#8 &&& 0#8 == 0#8) = true by decide, ↓reduceIte]
-          exact hBlk22 h1 h2 h3 h4 h5 h6 hIsEmpF
-    -- Block 18: `bytes_eq "len"` -> tag 5 or Block 20
-    have hBlk18 :
-        stripBytePrefix (AsmCore.Process.bytesOfString "insert ") line = none →
-        stripBytePrefix (AsmCore.Process.bytesOfString "remove ") line = none →
-        stripBytePrefix (AsmCore.Process.bytesOfString "get ") line = none →
-        stripBytePrefix (AsmCore.Process.bytesOfString "contains ") line = none →
-        stripBytePrefix (AsmCore.Process.bytesOfString "with_capacity ") line = none →
-        (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) ⊢
-        wpBlockTerm A .erased env.toV4 env.callCfg fn ab Post Post (fun o _ => runCfg.onExit o) 18
-          [.int .w64 pout, .int .w64 len, .int .w64 pline] := by
-      intro h1 h2 h3 h4 h5
-      prog_steps_block
-      refine X86.Entails.trans (dup_str_from_ctx hStrs.lenPts) ?_
-      refine wpProgOps_call_ext (A := x86V4Arch) (sym := 10)
-        (spec := cliBytesEqV4Spec pline dq line (pl.atomAddr cliLenStrAtom.id) .discarded
-          (AsmCore.Process.bytesOfString "len"))
-        (F := X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)
-        rfl (Or.inr (Or.inr (Or.inr ⟨rfl, rfl, pl.atomAddr cliLenStrAtom.id, AsmCore.Process.bytesOfString "len", rfl⟩))) ?_ ?_
-      · dsimp only [cliBytesEqV4Spec, envGetList, envGet, List.map, List.reverse, List.reverseAux]
-        norm_l2_alias
-        refine X86.sepConj_mono ?_ X86.Entails.rfl
-        exact X86.pure_sepConj_intro_left ⟨trivial, hlen, rfl, by decide, hLineLt, by decide⟩ X86.Entails.rfl
-      · intro rets
-        dsimp only [cliBytesEqV4Spec]
-        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
-        refine X86.sepExists_elim fun r => ?_
-        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
-        refine X86.pure_sepConj_elim_left fun ⟨hRets, hTrunc⟩ => ?_
-        subst hRets
-        refine X86.Entails.trans drop_str_after_call ?_
-        prog_steps_block
-        try norm_l2_alias
-        by_cases hLenCmd : (line == AsmCore.Process.bytesOfString "len") = true
-        · have hT1 : BitVec.truncate W.w8.bits r = 1#8 := by simp only [hLenCmd, ↓reduceIte] at hTrunc; exact hTrunc
-          have hCmd : parseCliCommand line = some .len := by
-            unfold parseCliCommand; simp [stripBytePrefix_eq_pure, h1, h2, h3, h4, h5, hLenCmd]
-          simp only [hT1, show (1#8 &&& 1#8 == 0#8) = false by decide, Bool.false_eq_true, ↓reduceIte]
-          rw [hOut8_16]
-          prog_steps_block
-          refine X86.Entails.trans ?_ (hBlk25 _ (X86.bupd_intro _))
-          rw [hCmd]; dsimp only [cliCmdSretOwn, X86.ptsToU64]; sep_perm
-        · have hLenF : (line == AsmCore.Process.bytesOfString "len") = false := by
-            cases h : (line == AsmCore.Process.bytesOfString "len") <;> simp_all
-          have hT0 : BitVec.truncate W.w8.bits r = 0#8 := by
-            simp only [hLenF, Bool.false_eq_true, ↓reduceIte] at hTrunc; exact hTrunc
-          simp only [hT0, show (0#8 &&& 0#8 == 0#8) = true by decide, ↓reduceIte]
-          exact hBlk20 h1 h2 h3 h4 h5 hLenF
-    -- Block 14: `strip_prefix "with_capacity "` -> parse_dec + cap ≤ 4096 -> tag 4 or Block 18
-    have hBlk14 :
-        stripBytePrefix (AsmCore.Process.bytesOfString "insert ") line = none →
-        stripBytePrefix (AsmCore.Process.bytesOfString "remove ") line = none →
-        stripBytePrefix (AsmCore.Process.bytesOfString "get ") line = none →
-        stripBytePrefix (AsmCore.Process.bytesOfString "contains ") line = none →
-        (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) ⊢
-        wpBlockTerm A .erased env.toV4 env.callCfg fn ab Post Post (fun o _ => runCfg.onExit o) 14
-          [.int .w64 pout, .int .w64 len, .int .w64 pline] := by
-      intro h1 h2 h3 h4
-      prog_steps_block
-      refine X86.Entails.trans (dup_str_from_ctx hStrs.withCapPts) ?_
-      refine wpProgOps_call_ext (A := x86V4Arch) (sym := 2)
-        (spec := cliStripPrefixV4Spec pline dq line (pl.atomAddr cliWithCapStrAtom.id) .discarded
-          (AsmCore.Process.bytesOfString "with_capacity "))
-        (F := X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)
-        rfl (Or.inl ⟨rfl, rfl, pl.atomAddr cliWithCapStrAtom.id, AsmCore.Process.bytesOfString "with_capacity ", rfl⟩) ?_ ?_
-      · dsimp only [cliStripPrefixV4Spec, envGetList, envGet, List.map, List.reverse, List.reverseAux]
-        norm_l2_alias
-        refine X86.sepConj_mono ?_ X86.Entails.rfl
-        exact X86.pure_sepConj_intro_left ⟨trivial, hlen, rfl, by decide, hLineNz, hLineBd, hLineLt, by decide⟩ X86.Entails.rfl
-      · intro rets
-        dsimp only [cliStripPrefixV4Spec]
-        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
-        refine X86.sepExists_elim fun r0 => ?_
-        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
-        refine X86.sepExists_elim fun r1 => ?_
-        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
-        refine X86.pure_sepConj_elim_left fun ⟨hRets, hMatch⟩ => ?_
-        subst hRets
-        refine X86.Entails.trans drop_str_after_call ?_
-        prog_steps_block
-        try norm_l2_alias
-        cases hStrip : stripBytePrefix (AsmCore.Process.bytesOfString "with_capacity ") line with
-        | none =>
-          rw [hStrip] at hMatch; subst hMatch
-          simp only [show (0#64 &&& 0#64 == 0#64) = true by decide, ↓reduceIte]
-          exact hBlk18 h1 h2 h3 h4 hStrip
-        | some rest =>
-          rw [hStrip] at hMatch; rcases hMatch with ⟨rfl, rfl⟩
-          have hRestLen : rest.length + 14 = line.length := by
-            have := congrArg List.length (stripBytePrefix_eq_append hStrip)
-            rw [List.length_append] at this; simp only [show (AsmCore.Process.bytesOfString "with_capacity ").length = 14 by decide] at this; omega
-          have hNz : pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "with_capacity ").length ≠ 0#64 :=
-            bv64_add_ne_zero hLineNz (by simp only [show (AsmCore.Process.bytesOfString "with_capacity ").length = 14 by decide]; omega)
-          simp only [bv64_and_self_ne_zero hNz, Bool.false_eq_true, ↓reduceIte]
-          have hSplit := ptsTo_split_prefix (base := pline) (dq := dq) hLineLt hStrip
-          have hIn : (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) ⊢
-              (X86.ptsTo (pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "with_capacity ").length) dq rest ∗
-                (X86.ptsTo pline dq (AsmCore.Process.bytesOfString "with_capacity ") ∗
-                  X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)) := by
-            rw [hSplit]; sep_perm
-          prog_steps_block
-          refine X86.Entails.trans hIn ?_
-          refine wpProgOps_call_ext (A := x86V4Arch) (sym := 4)
-            (spec := cliParseDecimalU64V4Spec (pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "with_capacity ").length) dq rest)
-            (F := X86.ptsTo pline dq (AsmCore.Process.bytesOfString "with_capacity ") ∗
-              X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)
-            rfl (Or.inr (Or.inr (Or.inl ⟨rfl, rfl, _, rest, rfl⟩))) ?_ ?_
-          · dsimp only [cliParseDecimalU64V4Spec, envGetList, envGet, List.map, List.reverse, List.reverseAux]
-            norm_l2_alias
-            refine X86.sepConj_mono ?_ X86.Entails.rfl
-            exact X86.pure_sepConj_intro_left ⟨trivial, by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)], by omega⟩ X86.Entails.rfl
-          · intro rets'
-            dsimp only [cliParseDecimalU64V4Spec]
-            refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
-            refine X86.sepExists_elim fun d0 => ?_
-            refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
-            refine X86.sepExists_elim fun d1 => ?_
-            refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
-            refine X86.pure_sepConj_elim_left fun ⟨hRets', hDecMatch⟩ => ?_
-            subst hRets'
-            have hOut : (X86.ptsTo (pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "with_capacity ").length) dq rest ∗
-                (X86.ptsTo pline dq (AsmCore.Process.bytesOfString "with_capacity ") ∗
-                  X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)) ⊢
-                (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) := by
-              rw [hSplit]; sep_perm
-            refine X86.Entails.trans hOut ?_
-            prog_steps_block
-            norm_l2_alias
-            cases hDec : AsmCore.parseDecimalU64 rest with
-            | none =>
-              rw [hDec] at hDecMatch; subst hDecMatch
-              have hNone : parseCliCommand line = none := by
-                unfold parseCliCommand; simp [stripBytePrefix_eq_pure, h1, h2, h3, h4, hStrip, hDec]
-              simp only [show (BitVec.truncate W.w8.bits 0#64 &&& 1#8 == 0#8) = true by decide, ↓reduceIte]
-              exact hBlk24 _ (X86.bupd_intro _) hNone
-            | some cap =>
-              rw [hDec] at hDecMatch; rcases hDecMatch with ⟨rfl, rfl⟩
-              simp only [show (BitVec.truncate W.w8.bits 1#64 &&& 1#8 == 0#8) = false by decide,
-                Bool.false_eq_true, ↓reduceIte]
-              prog_steps_block
-              by_cases hCapOk : cap.toNat ≤ PureMaxWithCapacity
-              · have hUgeF : (0x1001#64).ule cap = false := by
-                  simp only [BitVec.ule, decide_eq_false_iff_not, show (0x1001#64).toNat = 4097 by decide]
-                  unfold PureMaxWithCapacity at hCapOk; omega
-                have hCmd : parseCliCommand line = some (.withCapacity cap) := by
-                  unfold parseCliCommand; simp [stripBytePrefix_eq_pure, h1, h2, h3, h4, hStrip, hDec, hCapOk, guard]
-                simp only [evalCmpPred, L2.cmpPredInvert, hUgeF, Bool.false_eq_true, ↓reduceIte]
-                rw [hOut8_8_8]
-                prog_steps_block
-                refine X86.Entails.trans ?_ (hBlk25 _ (X86.bupd_intro _))
-                rw [hCmd]; dsimp only [cliCmdSretOwn, X86.ptsToU64]; sep_perm
-              · have hUgeT : (0x1001#64).ule cap = true := by
-                  simp only [BitVec.ule, decide_eq_true_eq, show (0x1001#64).toNat = 4097 by decide]
-                  unfold PureMaxWithCapacity at hCapOk; omega
-                have hNone : parseCliCommand line = none := by
-                  unfold parseCliCommand; simp [stripBytePrefix_eq_pure, h1, h2, h3, h4, hStrip, hDec, hCapOk, guard]
-                simp only [evalCmpPred, L2.cmpPredInvert, hUgeT, ↓reduceIte]
-                exact hBlk24 _ (X86.bupd_intro _) hNone
-    -- Block 11: `strip_prefix "contains "` -> parse_dec -> tag 3 or Block 14
-    have hBlk11 :
-        stripBytePrefix (AsmCore.Process.bytesOfString "insert ") line = none →
-        stripBytePrefix (AsmCore.Process.bytesOfString "remove ") line = none →
-        stripBytePrefix (AsmCore.Process.bytesOfString "get ") line = none →
-        (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) ⊢
-        wpBlockTerm A .erased env.toV4 env.callCfg fn ab Post Post (fun o _ => runCfg.onExit o) 11
-          [.int .w64 pout, .int .w64 len, .int .w64 pline] := by
-      intro h1 h2 h3
-      prog_steps_block
-      refine X86.Entails.trans (dup_str_from_ctx hStrs.containsPts) ?_
-      refine wpProgOps_call_ext (A := x86V4Arch) (sym := 2)
-        (spec := cliStripPrefixV4Spec pline dq line (pl.atomAddr cliContainsStrAtom.id) .discarded
-          (AsmCore.Process.bytesOfString "contains "))
-        (F := X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)
-        rfl (Or.inl ⟨rfl, rfl, pl.atomAddr cliContainsStrAtom.id, AsmCore.Process.bytesOfString "contains ", rfl⟩) ?_ ?_
-      · dsimp only [cliStripPrefixV4Spec, envGetList, envGet, List.map, List.reverse, List.reverseAux]
-        norm_l2_alias
-        refine X86.sepConj_mono ?_ X86.Entails.rfl
-        exact X86.pure_sepConj_intro_left ⟨trivial, hlen, rfl, by decide, hLineNz, hLineBd, hLineLt, by decide⟩ X86.Entails.rfl
-      · intro rets
-        dsimp only [cliStripPrefixV4Spec]
-        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
-        refine X86.sepExists_elim fun r0 => ?_
-        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
-        refine X86.sepExists_elim fun r1 => ?_
-        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
-        refine X86.pure_sepConj_elim_left fun ⟨hRets, hMatch⟩ => ?_
-        subst hRets
-        refine X86.Entails.trans drop_str_after_call ?_
-        prog_steps_block
-        try norm_l2_alias
-        cases hStrip : stripBytePrefix (AsmCore.Process.bytesOfString "contains ") line with
-        | none =>
-          rw [hStrip] at hMatch; subst hMatch
-          simp only [show (0#64 &&& 0#64 == 0#64) = true by decide, ↓reduceIte]
-          exact hBlk14 h1 h2 h3 hStrip
-        | some rest =>
-          rw [hStrip] at hMatch; rcases hMatch with ⟨rfl, rfl⟩
-          have hRestLen : rest.length + 9 = line.length := by
-            have := congrArg List.length (stripBytePrefix_eq_append hStrip)
-            rw [List.length_append] at this; simp only [show (AsmCore.Process.bytesOfString "contains ").length = 9 by decide] at this; omega
-          have hNz : pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "contains ").length ≠ 0#64 :=
-            bv64_add_ne_zero hLineNz (by simp only [show (AsmCore.Process.bytesOfString "contains ").length = 9 by decide]; omega)
-          simp only [bv64_and_self_ne_zero hNz, Bool.false_eq_true, ↓reduceIte]
-          have hSplit := ptsTo_split_prefix (base := pline) (dq := dq) hLineLt hStrip
-          have hIn : (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) ⊢
-              (X86.ptsTo (pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "contains ").length) dq rest ∗
-                (X86.ptsTo pline dq (AsmCore.Process.bytesOfString "contains ") ∗
-                  X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)) := by
-            rw [hSplit]; sep_perm
-          prog_steps_block
-          refine X86.Entails.trans hIn ?_
-          refine wpProgOps_call_ext (A := x86V4Arch) (sym := 4)
-            (spec := cliParseDecimalU64V4Spec (pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "contains ").length) dq rest)
-            (F := X86.ptsTo pline dq (AsmCore.Process.bytesOfString "contains ") ∗
-              X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)
-            rfl (Or.inr (Or.inr (Or.inl ⟨rfl, rfl, _, rest, rfl⟩))) ?_ ?_
-          · dsimp only [cliParseDecimalU64V4Spec, envGetList, envGet, List.map, List.reverse, List.reverseAux]
-            norm_l2_alias
-            refine X86.sepConj_mono ?_ X86.Entails.rfl
-            exact X86.pure_sepConj_intro_left ⟨trivial, by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)], by omega⟩ X86.Entails.rfl
-          · intro rets'
-            dsimp only [cliParseDecimalU64V4Spec]
-            refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
-            refine X86.sepExists_elim fun d0 => ?_
-            refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
-            refine X86.sepExists_elim fun d1 => ?_
-            refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
-            refine X86.pure_sepConj_elim_left fun ⟨hRets', hDecMatch⟩ => ?_
-            subst hRets'
-            have hOut : (X86.ptsTo (pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "contains ").length) dq rest ∗
-                (X86.ptsTo pline dq (AsmCore.Process.bytesOfString "contains ") ∗
-                  X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)) ⊢
-                (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) := by
-              rw [hSplit]; sep_perm
-            refine X86.Entails.trans hOut ?_
-            prog_steps_block
-            norm_l2_alias
-            cases hDec : AsmCore.parseDecimalU64 rest with
-            | none =>
-              rw [hDec] at hDecMatch; subst hDecMatch
-              have hNone : parseCliCommand line = none := by
-                unfold parseCliCommand; simp [stripBytePrefix_eq_pure, h1, h2, h3, hStrip, hDec]
-              simp only [show (BitVec.truncate W.w8.bits 0#64 &&& 1#8 == 0#8) = true by decide, ↓reduceIte]
-              exact hBlk24 _ (X86.bupd_intro _) hNone
-            | some k =>
-              rw [hDec] at hDecMatch; rcases hDecMatch with ⟨rfl, rfl⟩
-              have hCmd : parseCliCommand line = some (.contains k) := by
-                unfold parseCliCommand; simp [stripBytePrefix_eq_pure, h1, h2, h3, hStrip, hDec]
-              simp only [show (BitVec.truncate W.w8.bits 1#64 &&& 1#8 == 0#8) = false by decide,
-                Bool.false_eq_true, ↓reduceIte]
-              rw [hOut8_8_8]
-              prog_steps_block
-              refine X86.Entails.trans ?_ (hBlk25 _ (X86.bupd_intro _))
-              rw [hCmd]; dsimp only [cliCmdSretOwn, X86.ptsToU64]; sep_perm
-    -- Block 8: `strip_prefix "get "` -> parse_dec -> tag 1 or Block 11
-    have hBlk8 :
-        stripBytePrefix (AsmCore.Process.bytesOfString "insert ") line = none →
-        stripBytePrefix (AsmCore.Process.bytesOfString "remove ") line = none →
-        (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) ⊢
-        wpBlockTerm A .erased env.toV4 env.callCfg fn ab Post Post (fun o _ => runCfg.onExit o) 8
-          [.int .w64 pout, .int .w64 len, .int .w64 pline] := by
-      intro h1 h2
-      prog_steps_block
-      refine X86.Entails.trans (dup_str_from_ctx hStrs.getPts) ?_
-      refine wpProgOps_call_ext (A := x86V4Arch) (sym := 2)
-        (spec := cliStripPrefixV4Spec pline dq line (pl.atomAddr cliGetStrAtom.id) .discarded
-          (AsmCore.Process.bytesOfString "get "))
-        (F := X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)
-        rfl (Or.inl ⟨rfl, rfl, pl.atomAddr cliGetStrAtom.id, AsmCore.Process.bytesOfString "get ", rfl⟩) ?_ ?_
-      · dsimp only [cliStripPrefixV4Spec, envGetList, envGet, List.map, List.reverse, List.reverseAux]
-        norm_l2_alias
-        refine X86.sepConj_mono ?_ X86.Entails.rfl
-        exact X86.pure_sepConj_intro_left ⟨trivial, hlen, rfl, by decide, hLineNz, hLineBd, hLineLt, by decide⟩ X86.Entails.rfl
-      · intro rets
-        dsimp only [cliStripPrefixV4Spec]
-        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
-        refine X86.sepExists_elim fun r0 => ?_
-        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
-        refine X86.sepExists_elim fun r1 => ?_
-        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
-        refine X86.pure_sepConj_elim_left fun ⟨hRets, hMatch⟩ => ?_
-        subst hRets
-        refine X86.Entails.trans drop_str_after_call ?_
-        prog_steps_block
-        try norm_l2_alias
-        cases hStrip : stripBytePrefix (AsmCore.Process.bytesOfString "get ") line with
-        | none =>
-          rw [hStrip] at hMatch; subst hMatch
-          simp only [show (0#64 &&& 0#64 == 0#64) = true by decide, ↓reduceIte]
-          exact hBlk11 h1 h2 hStrip
-        | some rest =>
-          rw [hStrip] at hMatch; rcases hMatch with ⟨rfl, rfl⟩
-          have hRestLen : rest.length + 4 = line.length := by
-            have := congrArg List.length (stripBytePrefix_eq_append hStrip)
-            rw [List.length_append] at this; simp only [show (AsmCore.Process.bytesOfString "get ").length = 4 by decide] at this; omega
-          have hNz : pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "get ").length ≠ 0#64 :=
-            bv64_add_ne_zero hLineNz (by simp only [show (AsmCore.Process.bytesOfString "get ").length = 4 by decide]; omega)
-          simp only [bv64_and_self_ne_zero hNz, Bool.false_eq_true, ↓reduceIte]
-          have hSplit := ptsTo_split_prefix (base := pline) (dq := dq) hLineLt hStrip
-          have hIn : (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) ⊢
-              (X86.ptsTo (pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "get ").length) dq rest ∗
-                (X86.ptsTo pline dq (AsmCore.Process.bytesOfString "get ") ∗
-                  X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)) := by
-            rw [hSplit]; sep_perm
-          prog_steps_block
-          refine X86.Entails.trans hIn ?_
-          refine wpProgOps_call_ext (A := x86V4Arch) (sym := 4)
-            (spec := cliParseDecimalU64V4Spec (pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "get ").length) dq rest)
-            (F := X86.ptsTo pline dq (AsmCore.Process.bytesOfString "get ") ∗
-              X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)
-            rfl (Or.inr (Or.inr (Or.inl ⟨rfl, rfl, _, rest, rfl⟩))) ?_ ?_
-          · dsimp only [cliParseDecimalU64V4Spec, envGetList, envGet, List.map, List.reverse, List.reverseAux]
-            norm_l2_alias
-            refine X86.sepConj_mono ?_ X86.Entails.rfl
-            exact X86.pure_sepConj_intro_left ⟨trivial, by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)], by omega⟩ X86.Entails.rfl
-          · intro rets'
-            dsimp only [cliParseDecimalU64V4Spec]
-            refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
-            refine X86.sepExists_elim fun d0 => ?_
-            refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
-            refine X86.sepExists_elim fun d1 => ?_
-            refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
-            refine X86.pure_sepConj_elim_left fun ⟨hRets', hDecMatch⟩ => ?_
-            subst hRets'
-            have hOut : (X86.ptsTo (pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "get ").length) dq rest ∗
-                (X86.ptsTo pline dq (AsmCore.Process.bytesOfString "get ") ∗
-                  X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)) ⊢
-                (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) := by
-              rw [hSplit]; sep_perm
-            refine X86.Entails.trans hOut ?_
-            prog_steps_block
-            norm_l2_alias
-            cases hDec : AsmCore.parseDecimalU64 rest with
-            | none =>
-              rw [hDec] at hDecMatch; subst hDecMatch
-              have hNone : parseCliCommand line = none := by
-                unfold parseCliCommand; simp [stripBytePrefix_eq_pure, h1, h2, hStrip, hDec]
-              simp only [show (BitVec.truncate W.w8.bits 0#64 &&& 1#8 == 0#8) = true by decide, ↓reduceIte]
-              exact hBlk24 _ (X86.bupd_intro _) hNone
-            | some k =>
-              rw [hDec] at hDecMatch; rcases hDecMatch with ⟨rfl, rfl⟩
-              have hCmd : parseCliCommand line = some (.get k) := by
-                unfold parseCliCommand; simp [stripBytePrefix_eq_pure, h1, h2, hStrip, hDec]
-              simp only [show (BitVec.truncate W.w8.bits 1#64 &&& 1#8 == 0#8) = false by decide,
-                Bool.false_eq_true, ↓reduceIte]
-              rw [hOut8_8_8]
-              prog_steps_block
-              refine X86.Entails.trans ?_ (hBlk25 _ (X86.bupd_intro _))
-              rw [hCmd]; dsimp only [cliCmdSretOwn, X86.ptsToU64]; sep_perm
-    -- Block 5: `strip_prefix "remove "` -> parse_dec -> tag 2 or Block 8
-    have hBlk5 :
-        stripBytePrefix (AsmCore.Process.bytesOfString "insert ") line = none →
-        (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) ⊢
-        wpBlockTerm A .erased env.toV4 env.callCfg fn ab Post Post (fun o _ => runCfg.onExit o) 5
-          [.int .w64 pout, .int .w64 len, .int .w64 pline] := by
-      intro h1
-      prog_steps_block
-      refine X86.Entails.trans (dup_str_from_ctx hStrs.removePts) ?_
-      refine wpProgOps_call_ext (A := x86V4Arch) (sym := 2)
-        (spec := cliStripPrefixV4Spec pline dq line (pl.atomAddr cliRemoveStrAtom.id) .discarded
-          (AsmCore.Process.bytesOfString "remove "))
-        (F := X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)
-        rfl (Or.inl ⟨rfl, rfl, pl.atomAddr cliRemoveStrAtom.id, AsmCore.Process.bytesOfString "remove ", rfl⟩) ?_ ?_
-      · dsimp only [cliStripPrefixV4Spec, envGetList, envGet, List.map, List.reverse, List.reverseAux]
-        norm_l2_alias
-        refine X86.sepConj_mono ?_ X86.Entails.rfl
-        exact X86.pure_sepConj_intro_left ⟨trivial, hlen, rfl, by decide, hLineNz, hLineBd, hLineLt, by decide⟩ X86.Entails.rfl
-      · intro rets
-        dsimp only [cliStripPrefixV4Spec]
-        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
-        refine X86.sepExists_elim fun r0 => ?_
-        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
-        refine X86.sepExists_elim fun r1 => ?_
-        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
-        refine X86.pure_sepConj_elim_left fun ⟨hRets, hMatch⟩ => ?_
-        subst hRets
-        refine X86.Entails.trans drop_str_after_call ?_
-        prog_steps_block
-        try norm_l2_alias
-        cases hStrip : stripBytePrefix (AsmCore.Process.bytesOfString "remove ") line with
-        | none =>
-          rw [hStrip] at hMatch; subst hMatch
-          simp only [show (0#64 &&& 0#64 == 0#64) = true by decide, ↓reduceIte]
-          exact hBlk8 h1 hStrip
-        | some rest =>
-          rw [hStrip] at hMatch; rcases hMatch with ⟨rfl, rfl⟩
-          have hRestLen : rest.length + 7 = line.length := by
-            have := congrArg List.length (stripBytePrefix_eq_append hStrip)
-            rw [List.length_append] at this; simp only [show (AsmCore.Process.bytesOfString "remove ").length = 7 by decide] at this; omega
-          have hNz : pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "remove ").length ≠ 0#64 :=
-            bv64_add_ne_zero hLineNz (by simp only [show (AsmCore.Process.bytesOfString "remove ").length = 7 by decide]; omega)
-          simp only [bv64_and_self_ne_zero hNz, Bool.false_eq_true, ↓reduceIte]
-          have hSplit := ptsTo_split_prefix (base := pline) (dq := dq) hLineLt hStrip
-          have hIn : (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) ⊢
-              (X86.ptsTo (pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "remove ").length) dq rest ∗
-                (X86.ptsTo pline dq (AsmCore.Process.bytesOfString "remove ") ∗
-                  X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)) := by
-            rw [hSplit]; sep_perm
-          prog_steps_block
-          refine X86.Entails.trans hIn ?_
-          refine wpProgOps_call_ext (A := x86V4Arch) (sym := 4)
-            (spec := cliParseDecimalU64V4Spec (pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "remove ").length) dq rest)
-            (F := X86.ptsTo pline dq (AsmCore.Process.bytesOfString "remove ") ∗
-              X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)
-            rfl (Or.inr (Or.inr (Or.inl ⟨rfl, rfl, _, rest, rfl⟩))) ?_ ?_
-          · dsimp only [cliParseDecimalU64V4Spec, envGetList, envGet, List.map, List.reverse, List.reverseAux]
-            norm_l2_alias
-            refine X86.sepConj_mono ?_ X86.Entails.rfl
-            exact X86.pure_sepConj_intro_left ⟨trivial, by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)], by omega⟩ X86.Entails.rfl
-          · intro rets'
-            dsimp only [cliParseDecimalU64V4Spec]
-            refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
-            refine X86.sepExists_elim fun d0 => ?_
-            refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
-            refine X86.sepExists_elim fun d1 => ?_
-            refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
-            refine X86.pure_sepConj_elim_left fun ⟨hRets', hDecMatch⟩ => ?_
-            subst hRets'
-            have hOut : (X86.ptsTo (pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "remove ").length) dq rest ∗
-                (X86.ptsTo pline dq (AsmCore.Process.bytesOfString "remove ") ∗
-                  X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)) ⊢
-                (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) := by
-              rw [hSplit]; sep_perm
-            refine X86.Entails.trans hOut ?_
-            prog_steps_block
-            norm_l2_alias
-            cases hDec : AsmCore.parseDecimalU64 rest with
-            | none =>
-              rw [hDec] at hDecMatch; subst hDecMatch
-              have hNone : parseCliCommand line = none := by
-                unfold parseCliCommand; simp [stripBytePrefix_eq_pure, h1, hStrip, hDec]
-              simp only [show (BitVec.truncate W.w8.bits 0#64 &&& 1#8 == 0#8) = true by decide, ↓reduceIte]
-              exact hBlk24 _ (X86.bupd_intro _) hNone
-            | some k =>
-              rw [hDec] at hDecMatch; rcases hDecMatch with ⟨rfl, rfl⟩
-              have hCmd : parseCliCommand line = some (.remove k) := by
-                unfold parseCliCommand; simp [stripBytePrefix_eq_pure, h1, hStrip, hDec]
-              simp only [show (BitVec.truncate W.w8.bits 1#64 &&& 1#8 == 0#8) = false by decide,
-                Bool.false_eq_true, ↓reduceIte]
-              rw [hOut8_8_8]
-              prog_steps_block
-              refine X86.Entails.trans ?_ (hBlk25 _ (X86.bupd_intro _))
-              rw [hCmd]; dsimp only [cliCmdSretOwn, X86.ptsToU64]; sep_perm
-    -- Entry Block 0: `strip_prefix "insert "` -> `split_once_space` -> `parse_dec k` -> `parse_dec v` -> tag 0
-    prog_steps
-    refine X86.Entails.trans (dup_str_from_ctx hStrs.insertPts) ?_
-    refine wpProgOps_call_ext (A := x86V4Arch) (sym := 2)
-      (spec := cliStripPrefixV4Spec pline dq line (pl.atomAddr cliInsertStrAtom.id) .discarded
-        (AsmCore.Process.bytesOfString "insert "))
-      (F := X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx)
-      rfl (Or.inl ⟨rfl, rfl, pl.atomAddr cliInsertStrAtom.id, AsmCore.Process.bytesOfString "insert ", rfl⟩) ?_ ?_
-    · dsimp only [cliStripPrefixV4Spec, envGetList, envGet, List.map, List.reverse, List.reverseAux]
-      norm_l2_alias
-      refine X86.sepConj_mono ?_ X86.Entails.rfl
-      exact X86.pure_sepConj_intro_left ⟨trivial, hlen, rfl, by decide, hLineNz, hLineBd, hLineLt, by decide⟩ X86.Entails.rfl
-    · intro rets
-      dsimp only [cliStripPrefixV4Spec]
-      refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
-      refine X86.sepExists_elim fun r0 => ?_
-      refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
-      refine X86.sepExists_elim fun r1 => ?_
-      refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
-      refine X86.pure_sepConj_elim_left fun ⟨hRets, hMatch⟩ => ?_
-      subst hRets
-      refine X86.Entails.trans drop_str_after_call ?_
-      prog_steps_block
-      try norm_l2_alias
-      cases hStrip : stripBytePrefix (AsmCore.Process.bytesOfString "insert ") line with
-      | none =>
-        rw [hStrip] at hMatch; subst hMatch
-        simp only [show (0#64 &&& 0#64 == 0#64) = true by decide, ↓reduceIte]
-        exact hBlk5 hStrip
-      | some rest =>
-        rw [hStrip] at hMatch; rcases hMatch with ⟨rfl, rfl⟩
-        have hRestLen : rest.length + 7 = line.length := by
-          have := congrArg List.length (stripBytePrefix_eq_append hStrip)
-          rw [List.length_append] at this; simp only [show (AsmCore.Process.bytesOfString "insert ").length = 7 by decide] at this; omega
-        let restPtr := pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "insert ").length
-        have hRestNz : restPtr ≠ 0#64 :=
-          bv64_add_ne_zero hLineNz (by simp only [show (AsmCore.Process.bytesOfString "insert ").length = 7 by decide]; omega)
-        have hRestBd : restPtr.toNat + rest.length < 2 ^ 64 := by
-          dsimp only [restPtr]
-          rw [BitVec.toNat_add, BitVec.toNat_ofNat,
-              show (AsmCore.Process.bytesOfString "insert ").length = 7 by decide,
-              Nat.mod_eq_of_lt (by decide : 7 < 2 ^ 64),
-              Nat.mod_eq_of_lt (by change pline.toNat + 7 < 2 ^ 64; omega)]
-          omega
-        have hRestNz' : (pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "insert ").length &&&
-            pline + BitVec.ofNat 64 (AsmCore.Process.bytesOfString "insert ").length == 0#64) = false :=
-          bv64_and_self_ne_zero hRestNz
-        simp only [hRestNz', Bool.false_eq_true, ↓reduceIte]
-        have hSplit : X86.ptsTo pline dq line =
-            (X86.ptsTo pline dq (AsmCore.Process.bytesOfString "insert ") ∗ X86.ptsTo restPtr dq rest) :=
-          ptsTo_split_prefix (base := pline) (dq := dq) hLineLt hStrip
-        have hInSp : (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 40 ∗ ctx) ⊢
-            ((X86.ptsToUninit (ab 0 + 8#64) 32 ∗ X86.ptsTo restPtr dq rest) ∗
-              (X86.ptsTo pline dq (AsmCore.Process.bytesOfString "insert ") ∗
-                X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 8 ∗ ctx)) := by
-          rw [hSplit, hAbSplit]; sep_perm
-        prog_steps_block
-        refine X86.Entails.trans hInSp ?_
-        refine wpProgOps_call_ext (A := x86V4Arch) (sym := 3)
-          (spec := cliSplitOnceSpaceV4Spec (ab 0 + 8#64) restPtr dq rest)
-          (F := X86.ptsTo pline dq (AsmCore.Process.bytesOfString "insert ") ∗
-            X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 8 ∗ ctx)
-          rfl (Or.inr (Or.inl ⟨rfl, rfl, ab 0 + 8#64, restPtr, rest, rfl⟩)) ?_ ?_
-        · dsimp only [cliSplitOnceSpaceV4Spec, envGetList, envGet, List.map, List.reverse, List.reverseAux]
-          norm_l2_alias
-          have hAb8Bd : (ab 0 + 8#64).toNat + 32 ≤ 2 ^ 64 := by
-            rw [BitVec.toNat_add, show (8#64).toNat = 8 by decide, Nat.mod_eq_of_lt (by omega)]; omega
-          refine X86.sepConj_mono ?_ X86.Entails.rfl
-          exact X86.pure_sepConj_intro_left
-            ⟨trivial, rfl, by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)],
-              hRestNz, hAb8Bd, hRestBd, by omega⟩ X86.Entails.rfl
-        · intro retsSp
-          dsimp only [cliSplitOnceSpaceV4Spec]
-          refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
-          refine X86.pure_sepConj_elim_left fun hRetsSp => ?_
-          subst hRetsSp
-          cases hSp : splitFirstByte 0x20#8 rest with
-          | none =>
-            have hNone : parseCliCommand line = none := by
-              unfold parseCliCommand; simp [stripBytePrefix_eq_pure, splitFirstByte_eq_pure, hStrip, hSp]
-            have hPermN : ((splitOnceSretOwn (ab 0 + 8#64) restPtr none ∗
-                  X86.ptsTo restPtr dq rest) ∗
-                (X86.ptsTo pline dq (AsmCore.Process.bytesOfString "insert ") ∗
-                  X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 8 ∗ ctx)) ⊢
-                (X86.ptsTo (ab 0 + 8#64) .full (AsmCore.leBytes64 0#64) ∗
-                  X86.ptsToUninit (ab 0 + 8#64 + 8#64) 24 ∗
-                  X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗ X86.ptsToUninit (ab 0) 8 ∗ ctx) := by
-              rw [hSplit]; dsimp only [splitOnceSretOwn, X86.ptsToU64]; sep_perm
-            refine X86.Entails.trans hPermN ?_
-            prog_steps_block
-            refine X86.Entails.trans ?_ (hBlk24
-              (X86.ptsToUninit (ab 0) 8 ∗ splitOnceSretOwn (ab 0 + 8#64) restPtr none)
-              (bupd_reclaim_ab40 (ab 0) restPtr none) hNone)
-            dsimp only [splitOnceSretOwn, X86.ptsToU64]; sep_perm
-          | some p =>
-            rcases p with ⟨ks, vs⟩
-            have hRestApp := splitFirstByte_eq_append hSp
-            have hLenSp : ks.length + 1 + vs.length = rest.length := by
-              have := congrArg List.length hRestApp
-              simp only [List.length_append, List.length_singleton] at this; omega
-            have hSplitRest : X86.ptsTo restPtr dq rest =
-                (X86.ptsTo restPtr dq ks ∗
-                  X86.ptsTo (restPtr + BitVec.ofNat 64 ks.length) dq [0x20#8] ∗
-                  X86.ptsTo (restPtr + BitVec.ofNat 64 (ks.length + 1)) dq vs) := by
-              have h1 : X86.ptsTo restPtr dq (ks ++ ([0x20#8] ++ vs)) =
-                  (X86.ptsTo restPtr dq ks ∗ X86.ptsTo (restPtr + BitVec.ofNat 64 ks.length) dq ([0x20#8] ++ vs)) :=
-                X86.ptsTo_append (by simp only [List.length_append, List.length_singleton]; omega)
-              have h2 : X86.ptsTo (restPtr + BitVec.ofNat 64 ks.length) dq ([0x20#8] ++ vs) =
-                  (X86.ptsTo (restPtr + BitVec.ofNat 64 ks.length) dq [0x20#8] ∗
-                    X86.ptsTo (restPtr + BitVec.ofNat 64 ks.length + BitVec.ofNat 64 1) dq vs) :=
-                X86.ptsTo_append (by simp only [List.length_singleton]; omega)
-              have hA : restPtr + BitVec.ofNat 64 ks.length + BitVec.ofNat 64 1 =
-                  restPtr + BitVec.ofNat 64 (ks.length + 1) := by
-                rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-              rw [hA] at h2
-              calc X86.ptsTo restPtr dq rest
-                  = X86.ptsTo restPtr dq (ks ++ ([0x20#8] ++ vs)) := by
-                    rw [List.append_assoc] at hRestApp; rw [← hRestApp]
-                _ = X86.ptsTo restPtr dq ks ∗ X86.ptsTo (restPtr + BitVec.ofNat 64 ks.length) dq ([0x20#8] ++ vs) := h1
-                _ = _ := by rw [h2]
-            have hPermS : ((splitOnceSretOwn (ab 0 + 8#64) restPtr (some (ks, vs)) ∗
-                  X86.ptsTo restPtr dq rest) ∗
-                (X86.ptsTo pline dq (AsmCore.Process.bytesOfString "insert ") ∗
-                  X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 8 ∗ ctx)) ⊢
-                (X86.ptsTo (ab 0 + 8#64) .full (AsmCore.leBytes64 restPtr) ∗
-                  X86.ptsTo (ab 0 + 16#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 ks.length)) ∗
-                  X86.ptsTo (ab 0 + 24#64) .full (AsmCore.leBytes64 (restPtr + BitVec.ofNat 64 (ks.length + 1))) ∗
-                  X86.ptsTo (ab 0 + 32#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 vs.length)) ∗
-                  X86.ptsTo restPtr dq ks ∗
-                  X86.ptsTo (restPtr + BitVec.ofNat 64 ks.length) dq [0x20#8] ∗
-                  X86.ptsTo (restPtr + BitVec.ofNat 64 (ks.length + 1)) dq vs ∗
-                  X86.ptsTo pline dq (AsmCore.Process.bytesOfString "insert ") ∗
-                  X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 8 ∗ ctx) := by
-              rw [hSplitRest]; dsimp only [splitOnceSretOwn, X86.ptsToU64]
-              have h16 : ab 0 + 8#64 + 8#64 = ab 0 + 16#64 := by rw [BitVec.add_assoc]; rfl
-              have h24 : ab 0 + 8#64 + 16#64 = ab 0 + 24#64 := by rw [BitVec.add_assoc]; rfl
-              have h32 : ab 0 + 8#64 + 24#64 = ab 0 + 32#64 := by rw [BitVec.add_assoc]; rfl
-              rw [h16, h24, h32]; sep_perm
-            refine X86.Entails.trans hPermS ?_
-            prog_steps_block
-            simp only [beq_eq_false_iff_ne.mpr hRestNz, Bool.false_eq_true, ↓reduceIte]
-            prog_steps_block
-            -- Call `parse_decimal_u64` on `ks`
-            refine X86.Entails.trans (by sep_perm : _ ⊢
-              (X86.ptsTo restPtr dq ks ∗
-                (X86.ptsTo (ab 0 + 8#64) .full (AsmCore.leBytes64 restPtr) ∗
-                  X86.ptsTo (ab 0 + 16#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 ks.length)) ∗
-                  X86.ptsTo (ab 0 + 24#64) .full (AsmCore.leBytes64 (restPtr + BitVec.ofNat 64 (ks.length + 1))) ∗
-                  X86.ptsTo (ab 0 + 32#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 vs.length)) ∗
-                  X86.ptsTo (restPtr + BitVec.ofNat 64 ks.length) dq [0x20#8] ∗
-                  X86.ptsTo (restPtr + BitVec.ofNat 64 (ks.length + 1)) dq vs ∗
-                  X86.ptsTo pline dq (AsmCore.Process.bytesOfString "insert ") ∗
-                  X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 8 ∗ ctx))) ?_
-            refine wpProgOps_call_ext (A := x86V4Arch) (sym := 4)
-              (spec := cliParseDecimalU64V4Spec restPtr dq ks)
-              (F := X86.ptsTo (ab 0 + 8#64) .full (AsmCore.leBytes64 restPtr) ∗
-                X86.ptsTo (ab 0 + 16#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 ks.length)) ∗
-                X86.ptsTo (ab 0 + 24#64) .full (AsmCore.leBytes64 (restPtr + BitVec.ofNat 64 (ks.length + 1))) ∗
-                X86.ptsTo (ab 0 + 32#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 vs.length)) ∗
-                X86.ptsTo (restPtr + BitVec.ofNat 64 ks.length) dq [0x20#8] ∗
-                X86.ptsTo (restPtr + BitVec.ofNat 64 (ks.length + 1)) dq vs ∗
-                X86.ptsTo pline dq (AsmCore.Process.bytesOfString "insert ") ∗
-                X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 8 ∗ ctx)
-              rfl (Or.inr (Or.inr (Or.inl ⟨rfl, rfl, restPtr, ks, rfl⟩))) ?_ ?_
-            · dsimp only [cliParseDecimalU64V4Spec, envGetList, envGet, List.map, List.reverse, List.reverseAux]
-              norm_l2_alias
-              refine X86.sepConj_mono ?_ X86.Entails.rfl
-              exact X86.pure_sepConj_intro_left
-                ⟨trivial, by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)], by omega⟩ X86.Entails.rfl
-            · intro retsK
-              dsimp only [cliParseDecimalU64V4Spec]
-              refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
-              refine X86.sepExists_elim fun k0 => ?_
-              refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
-              refine X86.sepExists_elim fun k1 => ?_
-              refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
-              refine X86.pure_sepConj_elim_left fun ⟨hRetsK, hKMatch⟩ => ?_
-              subst hRetsK
-              prog_steps_block
-              cases hDecK : AsmCore.parseDecimalU64 ks with
-              | none =>
-                rw [hDecK] at hKMatch; subst hKMatch
-                have hNone : parseCliCommand line = none := by
-                  unfold parseCliCommand; simp [stripBytePrefix_eq_pure, splitFirstByte_eq_pure, hStrip, hSp, hDecK]
-                simp only [show (BitVec.truncate W.w8.bits 0#64 &&& 1#8 == 0#8) = true by decide, ↓reduceIte]
-                refine X86.Entails.trans ?_ (hBlk24
-                  (X86.ptsToUninit (ab 0) 8 ∗ splitOnceSretOwn (ab 0 + 8#64) restPtr (some (ks, vs)))
-                  (bupd_reclaim_ab40 (ab 0) restPtr (some (ks, vs))) hNone)
-                rw [hSplit, hSplitRest]; dsimp only [splitOnceSretOwn, X86.ptsToU64]
-                have h16 : ab 0 + 8#64 + 8#64 = ab 0 + 16#64 := by rw [BitVec.add_assoc]; rfl
-                have h24 : ab 0 + 8#64 + 16#64 = ab 0 + 24#64 := by rw [BitVec.add_assoc]; rfl
-                have h32 : ab 0 + 8#64 + 24#64 = ab 0 + 32#64 := by rw [BitVec.add_assoc]; rfl
-                rw [h16, h24, h32]; sep_perm
-              | some k =>
-                rw [hDecK] at hKMatch; rcases hKMatch with ⟨rfl, rfl⟩
-                simp only [show (BitVec.truncate W.w8.bits 1#64 &&& 1#8 == 0#8) = false by decide,
-                  Bool.false_eq_true, ↓reduceIte]
-                prog_steps_block
-                -- Call `parse_decimal_u64` on `vs`
-                refine X86.Entails.trans (by sep_perm : _ ⊢
-                  (X86.ptsTo (restPtr + BitVec.ofNat 64 (ks.length + 1)) dq vs ∗
-                    (X86.ptsTo restPtr dq ks ∗
-                      X86.ptsTo (ab 0 + 8#64) .full (AsmCore.leBytes64 restPtr) ∗
-                      X86.ptsTo (ab 0 + 16#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 ks.length)) ∗
-                      X86.ptsTo (ab 0 + 24#64) .full (AsmCore.leBytes64 (restPtr + BitVec.ofNat 64 (ks.length + 1))) ∗
-                      X86.ptsTo (ab 0 + 32#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 vs.length)) ∗
-                      X86.ptsTo (restPtr + BitVec.ofNat 64 ks.length) dq [0x20#8] ∗
-                      X86.ptsTo pline dq (AsmCore.Process.bytesOfString "insert ") ∗
-                      X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 8 ∗ ctx))) ?_
-                refine wpProgOps_call_ext (A := x86V4Arch) (sym := 4)
-                  (spec := cliParseDecimalU64V4Spec (restPtr + BitVec.ofNat 64 (ks.length + 1)) dq vs)
-                  (F := X86.ptsTo restPtr dq ks ∗
-                    X86.ptsTo (ab 0 + 8#64) .full (AsmCore.leBytes64 restPtr) ∗
-                    X86.ptsTo (ab 0 + 16#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 ks.length)) ∗
-                    X86.ptsTo (ab 0 + 24#64) .full (AsmCore.leBytes64 (restPtr + BitVec.ofNat 64 (ks.length + 1))) ∗
-                    X86.ptsTo (ab 0 + 32#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 vs.length)) ∗
-                    X86.ptsTo (restPtr + BitVec.ofNat 64 ks.length) dq [0x20#8] ∗
-                    X86.ptsTo pline dq (AsmCore.Process.bytesOfString "insert ") ∗
-                    X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 8 ∗ ctx)
-                  rfl (Or.inr (Or.inr (Or.inl ⟨rfl, rfl, restPtr + BitVec.ofNat 64 (ks.length + 1), vs, rfl⟩))) ?_ ?_
-                · dsimp only [cliParseDecimalU64V4Spec, envGetList, envGet, List.map, List.reverse, List.reverseAux]
-                  norm_l2_alias
-                  refine X86.sepConj_mono ?_ X86.Entails.rfl
-                  exact X86.pure_sepConj_intro_left
-                    ⟨trivial, by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)], by omega⟩ X86.Entails.rfl
-                · intro retsV
-                  dsimp only [cliParseDecimalU64V4Spec]
-                  refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
-                  refine X86.sepExists_elim fun v0 => ?_
-                  refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
-                  refine X86.sepExists_elim fun v1 => ?_
-                  refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
-                  refine X86.pure_sepConj_elim_left fun ⟨hRetsV, hVMatch⟩ => ?_
-                  subst hRetsV
-                  have hRecomb : (X86.ptsTo (restPtr + BitVec.ofNat 64 (ks.length + 1)) dq vs ∗
-                      (X86.ptsTo restPtr dq ks ∗
-                        X86.ptsTo (ab 0 + 8#64) .full (AsmCore.leBytes64 restPtr) ∗
-                        X86.ptsTo (ab 0 + 16#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 ks.length)) ∗
-                        X86.ptsTo (ab 0 + 24#64) .full (AsmCore.leBytes64 (restPtr + BitVec.ofNat 64 (ks.length + 1))) ∗
-                        X86.ptsTo (ab 0 + 32#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 vs.length)) ∗
-                        X86.ptsTo (restPtr + BitVec.ofNat 64 ks.length) dq [0x20#8] ∗
-                        X86.ptsTo pline dq (AsmCore.Process.bytesOfString "insert ") ∗
-                        X86.ptsToUninit pout 24 ∗ X86.ptsToUninit (ab 0) 8 ∗ ctx)) ⊢
-                      (X86.ptsToUninit pout 24 ∗ X86.ptsTo pline dq line ∗
-                        (X86.ptsToUninit (ab 0) 8 ∗ splitOnceSretOwn (ab 0 + 8#64) restPtr (some (ks, vs))) ∗ ctx) := by
-                    rw [hSplit, hSplitRest]; dsimp only [splitOnceSretOwn, X86.ptsToU64]
-                    have h16 : ab 0 + 8#64 + 8#64 = ab 0 + 16#64 := by rw [BitVec.add_assoc]; rfl
-                    have h24 : ab 0 + 8#64 + 16#64 = ab 0 + 24#64 := by rw [BitVec.add_assoc]; rfl
-                    have h32 : ab 0 + 8#64 + 24#64 = ab 0 + 32#64 := by rw [BitVec.add_assoc]; rfl
-                    rw [h16, h24, h32]; sep_perm
-                  refine X86.Entails.trans hRecomb ?_
-                  prog_steps_block
-                  norm_l2_alias
-                  cases hDecV : AsmCore.parseDecimalU64 vs with
-                  | none =>
-                    rw [hDecV] at hVMatch; subst hVMatch
-                    have hNone : parseCliCommand line = none := by
-                      unfold parseCliCommand; simp [stripBytePrefix_eq_pure, splitFirstByte_eq_pure, hStrip, hSp, hDecK, hDecV]
-                    simp only [show (BitVec.truncate W.w8.bits 0#64 &&& 1#8 == 0#8) = true by decide, ↓reduceIte]
-                    exact hBlk24 _ (bupd_reclaim_ab40 (ab 0) restPtr (some (ks, vs))) hNone
-                  | some v =>
-                    rw [hDecV] at hVMatch; rcases hVMatch with ⟨rfl, rfl⟩
-                    have hCmd : parseCliCommand line = some (.insert k v) := by
-                      unfold parseCliCommand; simp [stripBytePrefix_eq_pure, splitFirstByte_eq_pure, hStrip, hSp, hDecK, hDecV]
-                    simp only [show (BitVec.truncate W.w8.bits 1#64 &&& 1#8 == 0#8) = false by decide,
-                      Bool.false_eq_true, ↓reduceIte]
-                    rw [hOut8_8_8]
-                    prog_steps_block
-                    refine X86.Entails.trans ?_ (hBlk25 _ (bupd_reclaim_ab40 (ab 0) restPtr (some (ks, vs))))
-                    rw [hCmd]; dsimp only [cliCmdSretOwn, X86.ptsToU64]; sep_perm
+    exact cliParseCmd_blk0 Prog env.toV4 env.callCfg (fun o _ => runCfg.onExit o) ab
+      pout pline len a3 a4 a5 dq line ctx hAbBd hlen hLineNz hLineBd hLineLt
+      rfl rfl rfl
+      (Or.inl ⟨rfl, rfl, pl.atomAddr cliInsertStrAtom.id, AsmCore.Process.bytesOfString "insert ", rfl⟩)
+      (fun sretPtr bsPtr bs => Or.inr (Or.inl ⟨rfl, rfl, sretPtr, bsPtr, bs, rfl⟩))
+      (fun bsPtr bs => Or.inr (Or.inr (Or.inl ⟨rfl, rfl, bsPtr, bs, rfl⟩)))
+      hStrs.insertPts
+      (fun h1 =>
+        cliParseCmd_blk5 Prog env.toV4 env.callCfg (fun o _ => runCfg.onExit o) ab
+          pout pline len dq line ctx hAbBd hlen hLineNz hLineBd hLineLt
+          rfl rfl
+          (Or.inl ⟨rfl, rfl, pl.atomAddr cliRemoveStrAtom.id, AsmCore.Process.bytesOfString "remove ", rfl⟩)
+          (fun bsPtr bs => Or.inr (Or.inr (Or.inl ⟨rfl, rfl, bsPtr, bs, rfl⟩)))
+          hStrs.removePts h1
+          (fun h2 =>
+            cliParseCmd_blk8 Prog env.toV4 env.callCfg (fun o _ => runCfg.onExit o) ab
+              pout pline len dq line ctx hAbBd hlen hLineNz hLineBd hLineLt
+              rfl rfl
+              (Or.inl ⟨rfl, rfl, pl.atomAddr cliGetStrAtom.id, AsmCore.Process.bytesOfString "get ", rfl⟩)
+              (fun bsPtr bs => Or.inr (Or.inr (Or.inl ⟨rfl, rfl, bsPtr, bs, rfl⟩)))
+              hStrs.getPts h1 h2
+              (fun h3 =>
+                cliParseCmd_blk11 Prog env.toV4 env.callCfg (fun o _ => runCfg.onExit o) ab
+                  pout pline len dq line ctx hAbBd hlen hLineNz hLineBd hLineLt
+                  rfl rfl
+                  (Or.inl ⟨rfl, rfl, pl.atomAddr cliContainsStrAtom.id, AsmCore.Process.bytesOfString "contains ", rfl⟩)
+                  (fun bsPtr bs => Or.inr (Or.inr (Or.inl ⟨rfl, rfl, bsPtr, bs, rfl⟩)))
+                  hStrs.containsPts h1 h2 h3
+                  (fun h4 =>
+                    cliParseCmd_blk14 Prog env.toV4 env.callCfg (fun o _ => runCfg.onExit o) ab
+                      pout pline len dq line ctx hAbBd hlen hLineNz hLineBd hLineLt
+                      rfl rfl
+                      (Or.inl ⟨rfl, rfl, pl.atomAddr cliWithCapStrAtom.id, AsmCore.Process.bytesOfString "with_capacity ", rfl⟩)
+                      (fun bsPtr bs => Or.inr (Or.inr (Or.inl ⟨rfl, rfl, bsPtr, bs, rfl⟩)))
+                      hStrs.withCapPts h1 h2 h3 h4
+                      (fun h5 =>
+                        cliParseCmd_blk18 Prog env.toV4 env.callCfg (fun o _ => runCfg.onExit o) ab
+                          pout pline len dq line ctx hAbBd hlen hLineLt rfl
+                          (Or.inr (Or.inr (Or.inr ⟨rfl, rfl, pl.atomAddr cliLenStrAtom.id, AsmCore.Process.bytesOfString "len", rfl⟩)))
+                          hStrs.lenPts h1 h2 h3 h4 h5
+                          (fun h6 =>
+                            cliParseCmd_blk20 Prog env.toV4 env.callCfg (fun o _ => runCfg.onExit o) ab
+                              pout pline len dq line ctx hAbBd hlen hLineLt rfl
+                              (Or.inr (Or.inr (Or.inr ⟨rfl, rfl, pl.atomAddr cliIsEmptyStrAtom.id, AsmCore.Process.bytesOfString "is_empty", rfl⟩)))
+                              hStrs.isEmptyPts h1 h2 h3 h4 h5 h6
+                              (fun h7 =>
+                                cliParseCmd_blk22 Prog env.toV4 env.callCfg (fun o _ => runCfg.onExit o) ab
+                                  pout pline len dq line ctx hAbBd hlen hLineLt rfl
+                                  (Or.inr (Or.inr (Or.inr ⟨rfl, rfl, pl.atomAddr cliClearStrAtom.id, AsmCore.Process.bytesOfString "clear", rfl⟩)))
+                                  hStrs.clearPts h1 h2 h3 h4 h5 h6 h7)))))))
   · exact X86.Entails.trans (X86.sepConj_elim_right _ _) (X86.pure_elim False.elim)
 
 end

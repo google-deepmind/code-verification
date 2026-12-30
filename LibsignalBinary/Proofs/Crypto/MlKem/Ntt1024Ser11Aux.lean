@@ -372,88 +372,354 @@ private theorem permute_uzp1_8b (vn vm : BitVec 128) :
         v0 := v0, v1 := v1, v2 := v2, v3 := v3, v4 := v4, v5 := v5, v6 := v6, v7 := v7,
         v16 := v16, v17 := v17, v18 := v18, v19 := v19 } }
 
-private theorem mask128_getLsbD (m : BitVec 128) (P : Nat → Prop) [DecidablePred P]
-    (hf : ∀ j : Fin 128, m.getLsbD j.val = decide (P j.val))
-    (hge : ∀ k, 128 ≤ k → ¬ P k) (k : Nat) : m.getLsbD k = decide (P k) :=
-  if hk : k < 128 then hf ⟨k, hk⟩
-  else by rw [BitVec.getLsbD_of_ge _ _ (by omega)]; simp [hge k (by omega)]
+private inductive BitSrc where
+  | zero
+  | one
+  | in0 (i : Nat)
+  | in1 (i : Nat)
+  | ambig
+  deriving DecidableEq
 
-private theorem mask64_getLsbD (m : BitVec 64) (P : Nat → Prop) [DecidablePred P]
-    (hf : ∀ j : Fin 64, m.getLsbD j.val = decide (P j.val))
-    (hge : ∀ k, 64 ≤ k → ¬ P k) (k : Nat) : m.getLsbD k = decide (P k) :=
-  if hk : k < 64 then hf ⟨k, hk⟩
-  else by rw [BitVec.getLsbD_of_ge _ _ (by omega)]; simp [hge k (by omega)]
+private def BitSrc.eval (c0 c1 : BitVec 128) : BitSrc → Bool
+  | .zero => false
+  | .one => true
+  | .in0 i => c0.getLsbD i
+  | .in1 i => c1.getLsbD i
+  | .ambig => false
 
-private theorem hm07ff_128 : ∀ k, (0x07ff07ff07ff07ff07ff07ff07ff07ff#128).getLsbD k = decide (k < 128 ∧ k % 16 < 11) := mask128_getLsbD _ _ (by decide +kernel) (by omega)
-private theorem hmff_128 : ∀ k, (255#128).getLsbD k = decide (k < 8) := mask128_getLsbD _ _ (by decide +kernel) (by omega)
-private theorem hmv9_128 : ∀ k, (281470681808895#128).getLsbD k = decide (k < 16 ∨ (32 ≤ k ∧ k < 48)) := mask128_getLsbD _ _ (by decide +kernel) (by omega)
-private theorem hmnh0_128 : ∀ k, (0xffffffffffffffffffffffffffff0000#128).getLsbD k = decide (16 ≤ k ∧ k < 128) := mask128_getLsbD _ _ (by decide +kernel) (by omega)
-private theorem hmnh2_128 : ∀ k, (0xffffffffffffffffffff0000ffffffff#128).getLsbD k = decide (k < 32 ∨ (48 ≤ k ∧ k < 128)) := mask128_getLsbD _ _ (by decide +kernel) (by omega)
-private theorem hmnb1_128 : ∀ k, (0xffffffffffffffffffffffffffff00ff#128).getLsbD k = decide (k < 8 ∨ (16 ≤ k ∧ k < 128)) := mask128_getLsbD _ _ (by decide +kernel) (by omega)
-private theorem hmnb2_128 : ∀ k, (0xffffffffffffffffffffffffff00ffff#128).getLsbD k = decide (k < 16 ∨ (24 ≤ k ∧ k < 128)) := mask128_getLsbD _ _ (by decide +kernel) (by omega)
-private theorem hmnb6_128 : ∀ k, (0xffffffffffffffffff00ffffffffffff#128).getLsbD k = decide (k < 48 ∨ (56 ≤ k ∧ k < 128)) := mask128_getLsbD _ _ (by decide +kernel) (by omega)
-private theorem hm63_64 : ∀ k, (63#64).getLsbD k = decide (k < 6) := mask64_getLsbD _ _ (by decide +kernel) (by omega)
-private theorem hm3_64 : ∀ k, (3#64).getLsbD k = decide (k < 2) := mask64_getLsbD _ _ (by decide +kernel) (by omega)
-private theorem hmn3_64 : ∀ k, (0xfffffffffffffffc#64).getLsbD k = decide (2 ≤ k ∧ k < 64) := mask64_getLsbD _ _ (by decide +kernel) (by omega)
-private theorem hm2047_16 (k : Nat) : (2047#16).getLsbD k = decide (k < 11) :=
-  if hk : k < 16 then (by decide : ∀ j : Fin 16, (2047#16).getLsbD j.val = decide (j.val < 11)) ⟨k, hk⟩
-  else by rw [BitVec.getLsbD_of_ge _ _ (by omega)]; simp [show ¬ (k < 11) by omega]
+private def BitSrc.ok (s : BitSrc) (c0 c1 : BitVec 128) (b : Bool) : Prop :=
+  s = .ambig ∨ b = s.eval c0 c1
 
-local macro "prove_getLsbD_64 " k:ident : tactic => `(tactic| {
-  by_cases hk : $k < 64
-  · simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft,
-      BitVec.getLsbD_ushiftRight, hmff_128, Ntt1024Base.mask16_getLsbD]
-    obtain ⟨q, _, r, _, hkr⟩ : ∃ q < 8, ∃ r < 8, $k = 8 * q + r :=
-      ⟨$k / 8, by omega, $k % 8, by omega, (Nat.div_add_mod $k 8).symm⟩
-    subst hkr
-    rcases q with _ | _ | _ | _ | _ | _ | _ | _ | q <;> try omega
-    all_goals rcases r with _ | _ | _ | _ | _ | _ | _ | _ | r <;> try omega
-    all_goals simp only [Nat.reduceMul, Nat.reduceAdd, Nat.reduceSub, Nat.reduceLT,
-      Nat.reduceLeDiff, ↓reduceIte, decide_true, decide_false, Bool.not_true, Bool.not_false,
-      Bool.true_and, Bool.false_and, Bool.and_true, Bool.and_false, Bool.true_or, Bool.false_or,
-      Bool.or_true, Bool.or_false]
-  · repeat rw [ite_eq_right (by omega)]
-    by_cases h128 : $k < 128
-    · simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft,
-        hmff_128, Ntt1024Base.mask16_getLsbD, decide_false,
-        show ¬ $k < 8 by omega, show ¬ $k < 16 by omega,
-        show ¬ $k - 8 < 8 by omega, show ¬ $k - 16 < 8 by omega,
-        show ¬ $k - 16 < 16 by omega, show ¬ $k - 24 < 8 by omega,
-        show ¬ $k - 32 < 8 by omega, show ¬ $k - 32 < 16 by omega,
-        show ¬ $k - 40 < 8 by omega, show ¬ $k - 48 < 8 by omega,
-        show ¬ $k - 48 < 16 by omega, show ¬ $k - 56 < 8 by omega,
-        Bool.and_false, Bool.false_and, Bool.or_false, Bool.false_or]
-    · exact BitVec.getLsbD_of_ge _ _ (by omega)
-})
+private def BitSrc.not : BitSrc → BitSrc
+  | .zero => .one
+  | .one => .zero
+  | _ => .ambig
 
-private theorem getLsbD_ushl4h_v8 (src : BitVec 128) (k : Nat) :
-    (zipSimdLanes false 16 src 0x0000000000000000ffff000000000000#128
-      (fun a b => if 0 ≤ (BitVec.setWidth 8 b).toInt then
-          if 16 ≤ (BitVec.setWidth 8 b).toInt.toNat then 0#128 else a <<< (BitVec.setWidth 8 b).toInt.toNat &&& 65535#128
-        else if 16 ≤ (-(BitVec.setWidth 8 b).toInt).toNat then 0#128 else a >>> (-(BitVec.setWidth 8 b).toInt).toNat)).getLsbD k =
-      if k < 48 then src.getLsbD k else if k < 63 then src.getLsbD (k + 1) else false := by
-  rw [zipSimdLanes_ushl4h_v8]; prove_getLsbD_64 k
+private def BitSrc.and : BitSrc → BitSrc → BitSrc
+  | .zero, _ => .zero
+  | _, .zero => .zero
+  | .one, b => b
+  | a, .one => a
+  | a, b => if a == b then a else .ambig
 
-set_option maxHeartbeats 300000 in
-private theorem getLsbD_ushl8b_v12 (src : BitVec 128) (k : Nat) :
-    (zipSimdLanes false 8 src 0x00000000000000000007040100060300#128
-      (fun a b => if 0 ≤ (BitVec.setWidth 8 b).toInt then
-          if 8 ≤ (BitVec.setWidth 8 b).toInt.toNat then 0#128 else a <<< (BitVec.setWidth 8 b).toInt.toNat &&& 255#128
-        else if 8 ≤ (-(BitVec.setWidth 8 b).toInt).toNat then 0#128 else a >>> (-(BitVec.setWidth 8 b).toInt).toNat)).getLsbD k =
-      if k < 8 then src.getLsbD k else if k < 11 then false else if k < 16 then src.getLsbD (k - 3)
-      else if k < 22 then false else if k < 24 then src.getLsbD (k - 6) else if k < 32 then src.getLsbD k
-      else if k < 33 then false else if k < 40 then src.getLsbD (k - 1) else if k < 44 then false
-      else if k < 48 then src.getLsbD (k - 4) else if k < 55 then false else if k < 56 then src.getLsbD (k - 7)
-      else if k < 64 then src.getLsbD k else false := by
-  rw [zipSimdLanes_ushl8b_v12]; prove_getLsbD_64 k
+private def BitSrc.or : BitSrc → BitSrc → BitSrc
+  | .zero, b => b
+  | a, .zero => a
+  | .one, _ => .one
+  | _, .one => .one
+  | a, b => if a == b then a else .ambig
 
-private theorem getLsbD_uzp1_8b (vn vm : BitVec 128) (k : Nat) :
-    (AtomSep.evalSimdPermuteVal false 0#2 1#3 vn vm).getLsbD k =
-      if k < 8 then vn.getLsbD k else if k < 16 then vn.getLsbD (k + 8)
-      else if k < 24 then vn.getLsbD (k + 16) else if k < 32 then vn.getLsbD (k + 24)
-      else if k < 40 then vm.getLsbD (k - 32) else if k < 48 then vm.getLsbD (k - 24)
-      else if k < 56 then vm.getLsbD (k - 16) else if k < 64 then vm.getLsbD (k - 8) else false := by
-  rw [permute_uzp1_8b]; prove_getLsbD_64 k
+private theorem BitSrc.not_ok {s : BitSrc} {c0 c1 : BitVec 128} {b : Bool}
+    (h : s.ok c0 c1 b) : s.not.ok c0 c1 (!b) := by
+  rcases h with rfl | h
+  · left; rfl
+  · cases s with
+    | zero => right; simp [BitSrc.not, BitSrc.eval] at h ⊢; simp [h]
+    | one => right; simp [BitSrc.not, BitSrc.eval] at h ⊢; simp [h]
+    | in0 _ => left; rfl
+    | in1 _ => left; rfl
+    | ambig => left; rfl
+
+private theorem BitSrc.and_ok {s1 s2 : BitSrc} {c0 c1 : BitVec 128} {b1 b2 : Bool}
+    (h1 : s1.ok c0 c1 b1) (h2 : s2.ok c0 c1 b2) : (s1.and s2).ok c0 c1 (b1 && b2) := by
+  rcases h1 with rfl | h1
+  · cases s2 with
+    | zero =>
+      rcases h2 with h2 | h2
+      · cases h2
+      · exact Or.inr (by simp [BitSrc.and, BitSrc.eval] at h2 ⊢; simp [h2])
+    | one | in0 _ | in1 _ | ambig => exact Or.inl rfl
+  · rcases h2 with rfl | h2
+    · cases s1 with
+      | zero => exact Or.inr (by simp [BitSrc.and, BitSrc.eval] at h1 ⊢; simp [h1])
+      | one | in0 _ | in1 _ | ambig => exact Or.inl rfl
+    · subst h1; subst h2
+      cases s1 <;> cases s2 <;> simp only [BitSrc.and, BitSrc.ok]
+      all_goals
+        first
+        | exact Or.inl rfl
+        | (split
+           · rename_i heq; simp only [beq_iff_eq] at heq; cases heq
+             exact Or.inr (by simp [BitSrc.eval])
+           · exact Or.inl rfl)
+        | exact Or.inr (by simp [BitSrc.eval])
+
+private theorem BitSrc.or_ok {s1 s2 : BitSrc} {c0 c1 : BitVec 128} {b1 b2 : Bool}
+    (h1 : s1.ok c0 c1 b1) (h2 : s2.ok c0 c1 b2) : (s1.or s2).ok c0 c1 (b1 || b2) := by
+  rcases h1 with rfl | h1
+  · cases s2 with
+    | one =>
+      rcases h2 with h2 | h2
+      · cases h2
+      · exact Or.inr (by simp [BitSrc.or, BitSrc.eval] at h2 ⊢; simp [h2])
+    | zero | in0 _ | in1 _ | ambig => exact Or.inl rfl
+  · rcases h2 with rfl | h2
+    · cases s1 with
+      | one => exact Or.inr (by simp [BitSrc.or, BitSrc.eval] at h1 ⊢; simp [h1])
+      | zero | in0 _ | in1 _ | ambig => exact Or.inl rfl
+    · subst h1; subst h2
+      cases s1 <;> cases s2 <;> simp only [BitSrc.or, BitSrc.ok]
+      all_goals
+        first
+        | exact Or.inl rfl
+        | (split
+           · rename_i heq; simp only [beq_iff_eq] at heq; cases heq
+             exact Or.inr (by simp [BitSrc.eval])
+           · exact Or.inl rfl)
+        | exact Or.inr (by simp [BitSrc.eval])
+
+private inductive BvE : Nat → Type where
+  | var0 : BvE 128
+  | var1 : BvE 128
+  | const (w n : Nat) : BvE w
+  | not {w} : BvE w → BvE w
+  | and {w} : BvE w → BvE w → BvE w
+  | or {w} : BvE w → BvE w → BvE w
+  | shl {w} : BvE w → Nat → BvE w
+  | shr {w} : BvE w → Nat → BvE w
+  | setW {w} (w' : Nat) : BvE w → BvE w'
+  | ext {w} (s w' : Nat) : BvE w → BvE w'
+
+private def BvE.eval (c0 c1 : BitVec 128) : {w : Nat} → BvE w → BitVec w
+  | _, .var0 => c0
+  | _, .var1 => c1
+  | _, .const w n => BitVec.ofNat w n
+  | _, .not a => ~~~(a.eval c0 c1)
+  | _, .and a b => a.eval c0 c1 &&& b.eval c0 c1
+  | _, .or a b => a.eval c0 c1 ||| b.eval c0 c1
+  | _, .shl a n => a.eval c0 c1 <<< n
+  | _, .shr a n => a.eval c0 c1 >>> n
+  | _, .setW w' a => BitVec.setWidth w' (a.eval c0 c1)
+  | _, .ext s w' a => BitVec.extractLsb' s w' (a.eval c0 c1)
+
+private def BvE.evalBit : {w : Nat} → BvE w → Nat → BitSrc
+  | _, .var0, k => if k < 128 then .in0 k else .zero
+  | _, .var1, k => if k < 128 then .in1 k else .zero
+  | _, .const w n, k => if k < w then if (n / 2 ^ k) % 2 == 1 then .one else .zero else .zero
+  | w, .not a, k => if k < w then (a.evalBit k).not else .zero
+  | _, .and a b, k =>
+      match b.evalBit k with
+      | .zero => .zero
+      | sb =>
+        match a.evalBit k with
+        | .zero => .zero
+        | sa => sa.and sb
+  | _, .or a b, k => (a.evalBit k).or (b.evalBit k)
+  | w, .shl a n, k => if k < w && n ≤ k then a.evalBit (k - n) else .zero
+  | w, .shr a n, k => if k + n < w then a.evalBit (n + k) else .zero
+  | _, .setW w' a, k => if k < w' then a.evalBit k else .zero
+  | _, .ext s w' a, k => if k < w' then a.evalBit (s + k) else .zero
+
+private theorem BvE.evalBit_ok (c0 c1 : BitVec 128) :
+    ∀ {w : Nat} (e : BvE w) (k : Nat), (e.evalBit k).ok c0 c1 ((e.eval c0 c1).getLsbD k)
+  | _, .var0, k => by
+    dsimp only [BvE.evalBit, BvE.eval]
+    by_cases hk : k < 128
+    · right; simp [hk, BitSrc.eval]
+    · right; simp [hk, BitSrc.eval, BitVec.getLsbD_of_ge c0 k (by omega)]
+  | _, .var1, k => by
+    dsimp only [BvE.evalBit, BvE.eval]
+    by_cases hk : k < 128
+    · right; simp [hk, BitSrc.eval]
+    · right; simp [hk, BitSrc.eval, BitVec.getLsbD_of_ge c1 k (by omega)]
+  | _, .const w n, k => by
+    dsimp only [BvE.evalBit, BvE.eval]
+    rw [BitVec.getLsbD_ofNat, Nat.testBit_eq_decide_div_mod_eq]
+    by_cases hk : k < w
+    · by_cases hb : (n / 2 ^ k) % 2 = 1
+      · right; simp [hk, hb, BitSrc.eval]
+      · right; simp [hk, hb, BitSrc.eval]
+    · right; simp [hk, BitSrc.eval]
+  | w, .not a, k => by
+    dsimp only [BvE.evalBit, BvE.eval]
+    rw [BitVec.getLsbD_not]
+    by_cases hk : k < w
+    · simp only [hk, ↓reduceIte, decide_true, Bool.true_and]
+      exact BitSrc.not_ok (BvE.evalBit_ok c0 c1 a k)
+    · right; simp [hk, BitSrc.eval]
+  | _, .and a b, k => by
+    dsimp only [BvE.evalBit, BvE.eval]
+    rw [BitVec.getLsbD_and]
+    have ha := BvE.evalBit_ok c0 c1 a k
+    have hb := BvE.evalBit_ok c0 c1 b k
+    have hcomb := BitSrc.and_ok ha hb
+    cases hsb : b.evalBit k <;> cases hsa : a.evalBit k <;>
+      rw [hsb, hsa] at hcomb <;> exact hcomb
+  | _, .or a b, k => by
+    dsimp only [BvE.evalBit, BvE.eval]
+    rw [BitVec.getLsbD_or]
+    exact BitSrc.or_ok (BvE.evalBit_ok c0 c1 a k) (BvE.evalBit_ok c0 c1 b k)
+  | w, .shl a n, k => by
+    dsimp only [BvE.evalBit, BvE.eval]
+    rw [BitVec.getLsbD_shiftLeft]
+    by_cases h1 : k < w
+    · by_cases h2 : n ≤ k
+      · simp only [h1, h2, decide_true, Bool.and_self, ↓reduceIte, Bool.true_and,
+          show ¬(k < n) by omega, decide_false, Bool.not_false]
+        exact BvE.evalBit_ok c0 c1 a (k - n)
+      · right; simp [h1, h2, show k < n by omega, BitSrc.eval]
+    · right; simp [h1, BitSrc.eval]
+  | w, .shr a n, k => by
+    dsimp only [BvE.evalBit, BvE.eval]
+    rw [BitVec.getLsbD_ushiftRight]
+    by_cases h1 : k + n < w
+    · simp only [h1, ↓reduceIte]
+      exact BvE.evalBit_ok c0 c1 a (n + k)
+    · right
+      simp only [h1, ↓reduceIte, BitSrc.eval]
+      exact BitVec.getLsbD_of_ge (a.eval c0 c1) (n + k) (by omega)
+  | _, .setW w' a, k => by
+    dsimp only [BvE.evalBit, BvE.eval]
+    rw [BitVec.getLsbD_setWidth]
+    by_cases hk : k < w'
+    · simp only [hk, ↓reduceIte, decide_true, Bool.true_and]
+      exact BvE.evalBit_ok c0 c1 a k
+    · right; simp [hk, BitSrc.eval]
+  | _, .ext s w' a, k => by
+    dsimp only [BvE.evalBit, BvE.eval]
+    rw [BitVec.getLsbD_extractLsb']
+    by_cases hk : k < w'
+    · simp only [hk, ↓reduceIte, decide_true, Bool.true_and]
+      exact BvE.evalBit_ok c0 c1 a (s + k)
+    · right; simp [hk, BitSrc.eval]
+
+private def BvE.byteEqCheck (e1 e2 : BvE 8) : Bool :=
+  (List.range 8).all fun k =>
+    let s1 := e1.evalBit k
+    let s2 := e2.evalBit k
+    s1 != .ambig && s1 == s2
+
+private def BvE.bytesEqCheck : List (BvE 8) → List (BvE 8) → Bool
+  | [], [] => true
+  | x :: xs, y :: ys => BvE.byteEqCheck x y && BvE.bytesEqCheck xs ys
+  | _, _ => false
+
+private theorem BvE.eq_of_byteEqCheck (e1 e2 : BvE 8) (h : BvE.byteEqCheck e1 e2 = true)
+    (c0 c1 : BitVec 128) : e1.eval c0 c1 = e2.eval c0 c1 := by
+  apply BitVec.eq_of_getLsbD_eq; intro k hk
+  simp only [BvE.byteEqCheck, List.all_eq_true, List.mem_range, Bool.and_eq_true,
+    bne_iff_ne, beq_iff_eq] at h
+  obtain ⟨hne, heq⟩ := h k hk
+  have h1 := BvE.evalBit_ok c0 c1 e1 k
+  have h2 := BvE.evalBit_ok c0 c1 e2 k
+  rcases h1 with h1 | h1
+  · exact (hne h1).elim
+  · rcases h2 with h2 | h2
+    · exact (hne (heq.trans h2)).elim
+    · rw [h1, h2, heq]
+
+private theorem BvE.list_eq_of_bytesEqCheck (xs ys : List (BvE 8))
+    (h : BvE.bytesEqCheck xs ys = true) (c0 c1 : BitVec 128) :
+    xs.map (·.eval c0 c1) = ys.map (·.eval c0 c1) := by
+  induction xs generalizing ys with
+  | nil => cases ys with | nil => rfl | cons _ _ => cases h
+  | cons x xs ih =>
+    cases ys with
+    | nil => cases h
+    | cons y ys =>
+      simp only [BvE.bytesEqCheck, Bool.and_eq_true] at h
+      simp only [List.map_cons, BvE.eq_of_byteEqCheck x y h.1 c0 c1, ih ys h.2]
+
+section ReifyBvE
+open Lean Meta Elab Tactic
+
+private meta partial def getNatLit? (e : Expr) : Option Nat :=
+  match e.cleanupAnnotations with
+  | .lit (.natVal n) => some n
+  | e =>
+    if e.isConstOf ``Nat.zero then some 0
+    else if e.isAppOfArity ``Nat.succ 1 then (getNatLit? e.appArg!).map (· + 1)
+    else if e.isAppOfArity ``OfNat.ofNat 3 then getNatLit? (e.getArg! 1)
+    else none
+
+private meta partial def reifyBvE (c0 c1 : Expr) (e : Expr) :
+    StateT (Std.HashMap Expr (Nat × Expr)) MetaM (Nat × Expr) := do
+  let e := e.cleanupAnnotations
+  if let some hit := (← get).get? e then return hit
+  let save (w : Nat) (ast : Expr) : StateT (Std.HashMap Expr (Nat × Expr)) MetaM (Nat × Expr) := do
+    modify (·.insert e (w, ast))
+    return (w, ast)
+  if e == c0 then return ← save 128 (mkConst ``BvE.var0)
+  if e == c1 then return ← save 128 (mkConst ``BvE.var1)
+  if e.isAppOfArity ``BitVec.ofNat 2 then
+    if let (some w, some n) := (getNatLit? (e.getArg! 0), getNatLit? (e.getArg! 1)) then
+      return ← save w (mkApp2 (mkConst ``BvE.const) (mkNatLit w) (mkNatLit n))
+  if e.isAppOfArity ``OfNat.ofNat 3 then
+    let ty := (e.getArg! 0).cleanupAnnotations
+    if ty.isAppOfArity ``BitVec 1 then
+      if let (some w, some n) := (getNatLit? (ty.getArg! 0), getNatLit? (e.getArg! 1)) then
+        return ← save w (mkApp2 (mkConst ``BvE.const) (mkNatLit w) (mkNatLit n))
+  if e.isAppOfArity ``Complement.complement 3 then
+    let (w, a) ← reifyBvE c0 c1 (e.getArg! 2)
+    return ← save w (mkApp2 (mkConst ``BvE.not) (mkNatLit w) a)
+  if e.isAppOfArity ``HAnd.hAnd 6 then
+    let (w, a) ← reifyBvE c0 c1 (e.getArg! 4)
+    let (_, b) ← reifyBvE c0 c1 (e.getArg! 5)
+    return ← save w (mkApp3 (mkConst ``BvE.and) (mkNatLit w) a b)
+  if e.isAppOfArity ``HOr.hOr 6 then
+    let (w, a) ← reifyBvE c0 c1 (e.getArg! 4)
+    let (_, b) ← reifyBvE c0 c1 (e.getArg! 5)
+    return ← save w (mkApp3 (mkConst ``BvE.or) (mkNatLit w) a b)
+  if e.isAppOfArity ``HShiftLeft.hShiftLeft 6 then
+    let (w, a) ← reifyBvE c0 c1 (e.getArg! 4)
+    let some n := getNatLit? (e.getArg! 5) | throwError "reifyBvE: non-nat shl {e.getArg! 5}"
+    return ← save w (mkApp3 (mkConst ``BvE.shl) (mkNatLit w) a (mkNatLit n))
+  if e.isAppOfArity ``HShiftRight.hShiftRight 6 then
+    let (w, a) ← reifyBvE c0 c1 (e.getArg! 4)
+    let some n := getNatLit? (e.getArg! 5) | throwError "reifyBvE: non-nat shr {e.getArg! 5}"
+    return ← save w (mkApp3 (mkConst ``BvE.shr) (mkNatLit w) a (mkNatLit n))
+  if e.isAppOfArity ``BitVec.setWidth 3 || e.isAppOfArity ``BitVec.truncate 3 ||
+     e.isAppOfArity ``BitVec.zeroExtend 3 then
+    let some w' := getNatLit? (e.getArg! 1) | throwError "reifyBvE: non-nat setW {e.getArg! 1}"
+    let (w, a) ← reifyBvE c0 c1 (e.getArg! 2)
+    return ← save w' (mkApp3 (mkConst ``BvE.setW) (mkNatLit w) (mkNatLit w') a)
+  if e.isAppOfArity ``BitVec.extractLsb' 4 then
+    let some s := getNatLit? (e.getArg! 1) | throwError "reifyBvE: non-nat ext s {e.getArg! 1}"
+    let some w' := getNatLit? (e.getArg! 2) | throwError "reifyBvE: non-nat ext w' {e.getArg! 2}"
+    let (w, a) ← reifyBvE c0 c1 (e.getArg! 3)
+    return ← save w' (mkApp4 (mkConst ``BvE.ext) (mkNatLit w) (mkNatLit s) (mkNatLit w') a)
+  throwError "reifyBvE: unsupported expr {e}"
+
+private meta partial def unpackListElems (e : Expr) : MetaM (List Expr) := do
+  let e := e.cleanupAnnotations
+  if e.isAppOfArity ``List.nil 1 then return []
+  if e.isAppOfArity ``List.cons 3 then
+    return (e.getArg! 1) :: (← unpackListElems (e.getArg! 2))
+  throwError "reifyBvE: expected concrete list, got {e}"
+
+private meta def mkBve8List (xs : List Expr) : Expr :=
+  let ty := mkApp (mkConst ``BvE) (mkNatLit 8)
+  xs.foldr (fun x acc => mkApp3 (mkConst ``List.cons [0]) ty x acc)
+    (mkApp (mkConst ``List.nil [0]) ty)
+
+end ReifyBvE
+
+local syntax (name := ser11BvReflectTac) "ser11_bv_reflect " ident ident : tactic
+
+open Lean Meta Elab Tactic in
+@[local tactic ser11BvReflectTac]
+private meta def evalSer11BvReflect : Tactic
+  | `(tactic| ser11_bv_reflect $c0Id:ident $c1Id:ident) => withMainContext do
+    let c0 ← getFVarFromUserName c0Id.getId
+    let c1 ← getFVarFromUserName c1Id.getId
+    let g ← getMainGoal
+    let gTy ← instantiateMVars (← g.getType)
+    let some (_, lhs, rhs) := gTy.eq? | throwError "ser11_bv_reflect: expected equality"
+    let lhsElems ← unpackListElems lhs
+    let rhsElems ← unpackListElems rhs
+    let ((lhsAsts, rhsAsts), _) ← (do
+      let l ← lhsElems.mapM fun x => do return (← reifyBvE c0 c1 x).2
+      let r ← rhsElems.mapM fun x => do return (← reifyBvE c0 c1 x).2
+      return (l, r)).run {}
+    let xsE := mkBve8List lhsAsts
+    let ysE := mkBve8List rhsAsts
+    let checkE := mkApp2 (mkConst ``BvE.bytesEqCheck) xsE ysE
+    let hCheck ← mkFreshExprSyntheticOpaqueMVar
+      (mkApp3 (mkConst ``Eq [1]) (mkConst ``Bool) checkE (mkConst ``Bool.true))
+    let pf := mkApp5 (mkConst ``BvE.list_eq_of_bytesEqCheck) xsE ysE hCheck c0 c1
+    g.assign pf
+    setGoals [hCheck.mvarId!]
+  | _ => throwUnsupportedSyntax
 
 set_option linter.unusedSimpArgs false in
 set_option maxHeartbeats 400000 in
@@ -527,7 +793,8 @@ theorem ser11Pack_obj {onExit : ProcessOutcome → Prop} {plSub : LinkPlacement}
       show Nat.shiftLeft 1 6 - 1 = 63 from rfl,
       Bool.false_eq_true, ↓reduceIte, ext16b_self_8_eq, mapSimdLanes_dup2s,
       zipSimdLanes_ushl2s_v11, zipSimdLanes_ushl2s_v10,
-      permute_zip1_4h, permute_zip1_2s,
+      zipSimdLanes_ushl4h_v8, zipSimdLanes_ushl8b_v12,
+      permute_zip1_4h, permute_zip1_2s, permute_uzp1_8b,
       getSimdLane16_eq_zext _ 0 (by decide), getSimdLane16_eq_zext _ 1 (by decide),
       getSimdLane16_eq_zext _ 2 (by decide), getSimdLane16_eq_zext _ 3 (by decide),
       getSimdLane16_eq_zext _ 4 (by decide), getSimdLane16_eq_zext _ 5 (by decide),
@@ -545,28 +812,9 @@ theorem ser11Pack_obj {onExit : ProcessOutcome → Prop} {plSub : LinkPlacement}
       show (4 : Fin 8).val = 4 from rfl, show (5 : Fin 8).val = 5 from rfl,
       show (6 : Fin 8).val = 6 from rfl, show (7 : Fin 8).val = 7 from rfl, Nat.reduceMul,
       BitVec.truncate_eq_setWidth, BitVec.zeroExtend, BitVec.and_self,
-      List.cons_append, List.nil_append, List.cons.injEq, and_true]
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-            ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-    all_goals
-      apply BitVec.eq_of_getLsbD_eq; intro bit hbit
-      rcases bit with _ | _ | _ | _ | _ | _ | _ | _ | bit <;>
-        first | omega | simp only [
-          ↓reduceIte, getLsbD_ushl4h_v8, getLsbD_ushl8b_v12, getLsbD_uzp1_8b,
-          BitVec.getLsbD_extractLsb', BitVec.getLsbD_setWidth, BitVec.getLsbD_or,
-          BitVec.getLsbD_and, BitVec.getLsbD_not, BitVec.getLsbD_shiftLeft,
-          BitVec.getLsbD_ushiftRight, BitVec.getLsbD_zero,
-          Ntt1024Base.mask16_getLsbD, Ntt1024Base.mask32_getLsbD,
-          LibsignalBinary.Proofs.Crypto.MlKem.SimdEval.getLsbD_0xffffffffffffffff_128,
-          LibsignalBinary.Proofs.Crypto.MlKem.SimdEval.getLsbD_0xffffffff_64,
-          LibsignalBinary.Proofs.Crypto.MlKem.SimdEval.getLsbD_0xffff_64,
-          hm07ff_128, hmff_128, hmv9_128, hmnh0_128, hmnh2_128, hmnb1_128, hmnb2_128, hmnb6_128,
-          hm63_64, hm3_64, hmn3_64, hm2047_16,
-          Nat.reduceAdd, Nat.reduceSub, Nat.reduceMul, Nat.reduceMod, Nat.reduceLT, Nat.reduceLeDiff,
-          and_self, true_and, and_true, false_and, and_false, or_self, true_or, or_true, false_or, or_false,
-          decide_true, decide_false, Bool.not_true, Bool.not_false, Bool.true_and, Bool.false_and,
-          Bool.and_true, Bool.and_false, Bool.true_or, Bool.false_or, Bool.or_true, Bool.or_false,
-          Bool.or_self, Bool.and_self]
+      List.cons_append, List.nil_append]
+    ser11_bv_reflect c0 c1
+    decide +kernel
   conv in ptsTo (dstPtr + _) .full _ => change ptsTo _ .full bsActual; rw [hbytes_eq]
   clear hbytes_eq bsActual
   let_goal_rb rbNext

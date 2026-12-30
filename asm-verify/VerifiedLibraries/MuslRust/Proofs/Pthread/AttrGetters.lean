@@ -20,7 +20,6 @@ Placement-generic `AtomSep` specifications for all 14 straight-line musl
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 600000
 
 namespace VerifiedLibraries.MuslRust
 

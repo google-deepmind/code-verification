@@ -22,7 +22,6 @@ public import VerifiedLibraries.MuslRust.Proofs.F128.F128TruncS
 public import VerifiedLibraries.MuslRust.Generated.MuslRustAtoms
 
 set_option autoImplicit false
-set_option maxHeartbeats 400000
 
 /-!
 # Concrete Musl `strtold` / `strtod` / `strtof` Machine Proofs
@@ -219,6 +218,22 @@ private theorem bv64_add_ofNat (f a : BitVec 64) (n : Nat) (c : BitVec 64)
 private theorem bv64_add_add_eq (f a b c : BitVec 64) (h : a + b = c) :
     f + c = f + a + b := by
   rw [BitVec.add_assoc, h]
+
+private theorem bv64_add_add_eq_fwd (f a b c : BitVec 64) (h : a + b = c) :
+    f + a + b = f + c := by
+  rw [BitVec.add_assoc, h]
+
+private theorem bv64_sub_self_st (s : BitVec 64) : s - s = 0#64 := BitVec.sub_self s
+
+private theorem bv64_end0_st (s d : BitVec 64) : s + (s + d - s + (s - (s + d))) = s := by
+  bv_omega
+
+private theorem bv64_add_ofNat_symm (f a : BitVec 64) (n : Nat) (c : BitVec 64)
+    (h : a + BitVec.ofNat 64 n = c) : f + c = f + a + BitVec.ofNat 64 n :=
+  (bv64_add_ofNat f a n c h).symm
+
+private theorem bv64_end_st (s d : BitVec 64) : s + (s + d - s + 0#64) = s + d := by
+  bv_omega
 
 private theorem slice4_eq_leBytes32 (xs : List (BitVec 8)) (off : Nat) (h : off + 4 ≤ xs.length) :
     (xs.drop off).take 4 = leBytes32 (word32OfBytesLE xs off) := by
@@ -543,16 +558,16 @@ private theorem muslFilePtsTo_to_strtox_out (f : BitVec 64) (st : MuslFileState)
   rw [ptsTo_append (addr := f + 0x08#64) (by simp [leBytes64]), leBytes64_len_st]
   rw [ptsTo_append (addr := f + 0x58#64) (by simp [leBytes64]), leBytes64_len_st]
   rw [ptsTo_append (addr := f + 0xc0#64) (by simp [leBytes64]), leBytes64_len_st]
-  have h10 : f + 0x08#64 + 8#64 = f + 0x10#64 := by bv_omega
-  have h60 : f + 0x58#64 + 8#64 = f + 0x60#64 := by bv_omega
-  have hc8 : f + 0xc0#64 + 8#64 = f + 0xc8#64 := by bv_omega
+  have h10 : f + 0x08#64 + 8#64 = f + 0x10#64 := bv64_add_add_eq_fwd f 0x08#64 8#64 0x10#64 rfl
+  have h60 : f + 0x58#64 + 8#64 = f + 0x60#64 := bv64_add_add_eq_fwd f 0x58#64 8#64 0x60#64 rfl
+  have hc8 : f + 0xc0#64 + 8#64 = f + 0xc8#64 := bv64_add_add_eq_fwd f 0xc0#64 8#64 0xc8#64 rfl
   rw [h10, h60, hc8]
   -- Segment 0: f .. f + 8 (8 bytes)
   have hSeg0 :
       ptsTo f .full (leBytes32 st.flags) ∗ ptsTo (f + 0x04#64) .full (leBytes32 st.pad0) ⊢
         |==> ptsToUninit f 8 :=
     bupd_merge_uninit (bupd_ptsTo_u32 f st.flags) (bupd_ptsTo_u32 (f + 0x04#64) st.pad0)
-      (by bv_omega) (by omega)
+      rfl (by omega)
   -- Segment 1: f + 16 .. f + 88 (72 bytes)
   have hSeg1a :
       ptsTo (f + 0x10#64) .full (leBytes64 st.rend) ∗
@@ -560,11 +575,11 @@ private theorem muslFilePtsTo_to_strtox_out (f : BitVec 64) (st : MuslFileState)
       ptsTo (f + 0x20#64) .full (leBytes64 st.wend ++ leBytes64 st.wpos) ∗
       ptsTo (f + 0x30#64) .full (leBytes64 st.mustbezero1) ⊢ |==> ptsToUninit (f + 16#64) 40 := by
     have h1 := bupd_merge_uninit (bupd_ptsTo_u64 (f + 0x10#64) st.rend)
-      (bupd_ptsTo_u64 (f + 0x18#64) st.closeFn) (by bv_omega) (by omega)
+      (bupd_ptsTo_u64 (f + 0x18#64) st.closeFn) (bv64_add_ofNat_symm f 0x10#64 8 0x18#64 rfl) (by omega)
     have h2 := bupd_merge_uninit h1 (bupd_ptsTo_u128_pair (f + 0x20#64) st.wend st.wpos)
-      (by bv_omega) (by omega)
+      (bv64_add_ofNat_symm f 0x10#64 16 0x20#64 rfl) (by omega)
     have h3 := bupd_merge_uninit h2 (bupd_ptsTo_u64 (f + 0x30#64) st.mustbezero1)
-      (by bv_omega) (by omega)
+      (bv64_add_ofNat_symm f 0x10#64 32 0x30#64 rfl) (by omega)
     exact Entails.trans (by sep_perm) h3
   have hSeg1b :
       ptsTo (f + 0x38#64) .full (leBytes64 st.wbase) ∗
@@ -572,13 +587,13 @@ private theorem muslFilePtsTo_to_strtox_out (f : BitVec 64) (st : MuslFileState)
       ptsTo (f + 0x48#64) .full (leBytes64 st.writeFn) ∗
       ptsTo (f + 0x50#64) .full (leBytes64 st.seekFn) ⊢ |==> ptsToUninit (f + 56#64) 32 := by
     have h1 := bupd_merge_uninit (bupd_ptsTo_u64 (f + 0x38#64) st.wbase)
-      (bupd_ptsTo_u64 (f + 0x40#64) st.readFn) (by bv_omega) (by omega)
+      (bupd_ptsTo_u64 (f + 0x40#64) st.readFn) (bv64_add_ofNat_symm f 0x38#64 8 0x40#64 rfl) (by omega)
     have h2 := bupd_merge_uninit h1 (bupd_ptsTo_u64 (f + 0x48#64) st.writeFn)
-      (by bv_omega) (by omega)
+      (bv64_add_ofNat_symm f 0x38#64 16 0x48#64 rfl) (by omega)
     have h3 := bupd_merge_uninit h2 (bupd_ptsTo_u64 (f + 0x50#64) st.seekFn)
-      (by bv_omega) (by omega)
+      (bv64_add_ofNat_symm f 0x38#64 24 0x50#64 rfl) (by omega)
     exact Entails.trans (by sep_perm) h3
-  have hSeg1 := bupd_merge_uninit hSeg1a hSeg1b (by bv_omega) (by omega)
+  have hSeg1 := bupd_merge_uninit hSeg1a hSeg1b (bv64_add_ofNat_symm f 16#64 40 56#64 rfl) (by omega)
   -- Segment 2: f + 96 .. f + 200 (104 bytes)
   have hSeg2a :
       ptsTo (f + 0x60#64) .full (leBytes64 st.bufSize) ∗
@@ -587,13 +602,13 @@ private theorem muslFilePtsTo_to_strtox_out (f : BitVec 64) (st : MuslFileState)
       ptsTo (f + 0x78#64) .full (leBytes32 st.fd) ∗
       ptsTo (f + 0x7c#64) .full (leBytes32 st.pipePid) ⊢ |==> ptsToUninit (f + 96#64) 32 := by
     have h1 := bupd_merge_uninit (bupd_ptsTo_u64 (f + 0x60#64) st.bufSize)
-      (bupd_ptsTo_u64 (f + 0x68#64) st.prev) (by bv_omega) (by omega)
+      (bupd_ptsTo_u64 (f + 0x68#64) st.prev) (bv64_add_ofNat_symm f 0x60#64 8 0x68#64 rfl) (by omega)
     have h2 := bupd_merge_uninit h1 (bupd_ptsTo_u64 (f + 0x70#64) st.next)
-      (by bv_omega) (by omega)
+      (bv64_add_ofNat_symm f 0x60#64 16 0x70#64 rfl) (by omega)
     have h3 := bupd_merge_uninit h2 (bupd_ptsTo_u32 (f + 0x78#64) st.fd)
-      (by bv_omega) (by omega)
+      (bv64_add_ofNat_symm f 0x60#64 24 0x78#64 rfl) (by omega)
     have h4 := bupd_merge_uninit h3 (bupd_ptsTo_u32 (f + 0x7c#64) st.pipePid)
-      (by bv_omega) (by omega)
+      (bv64_add_ofNat_symm f 0x60#64 28 0x7c#64 rfl) (by omega)
     exact Entails.trans (by sep_perm) h4
   have hSeg2b :
       ptsTo (f + 0x80#64) .full (leBytes64 st.lockcount) ∗
@@ -602,13 +617,13 @@ private theorem muslFilePtsTo_to_strtox_out (f : BitVec 64) (st : MuslFileState)
       ptsTo (f + 0x90#64) .full (leBytes32 st.lbf) ∗
       ptsTo (f + 0x94#64) .full (leBytes32 st.pad1) ⊢ |==> ptsToUninit (f + 128#64) 24 := by
     have h1 := bupd_merge_uninit (bupd_ptsTo_u64 (f + 0x80#64) st.lockcount)
-      (bupd_ptsTo_u32 (f + 0x88#64) st.mode) (by bv_omega) (by omega)
+      (bupd_ptsTo_u32 (f + 0x88#64) st.mode) (bv64_add_ofNat_symm f 0x80#64 8 0x88#64 rfl) (by omega)
     have h2 := bupd_merge_uninit h1 (bupd_ptsTo_u32 (f + 0x8c#64) st.lock)
-      (by bv_omega) (by omega)
+      (bv64_add_ofNat_symm f 0x80#64 12 0x8c#64 rfl) (by omega)
     have h3 := bupd_merge_uninit h2 (bupd_ptsTo_u32 (f + 0x90#64) st.lbf)
-      (by bv_omega) (by omega)
+      (bv64_add_ofNat_symm f 0x80#64 16 0x90#64 rfl) (by omega)
     have h4 := bupd_merge_uninit h3 (bupd_ptsTo_u32 (f + 0x94#64) st.pad1)
-      (by bv_omega) (by omega)
+      (bv64_add_ofNat_symm f 0x80#64 20 0x94#64 rfl) (by omega)
     exact Entails.trans (by sep_perm) h4
   have hSeg2c :
       ptsTo (f + 0x98#64) .full (leBytes64 st.cookie) ∗
@@ -618,27 +633,27 @@ private theorem muslFilePtsTo_to_strtox_out (f : BitVec 64) (st : MuslFileState)
       ptsTo (f + 0xb8#64) .full (leBytes64 st.shend) ∗
       ptsTo (f + 0xc0#64) .full (leBytes64 st.shlim) ⊢ |==> ptsToUninit (f + 152#64) 48 := by
     have h1 := bupd_merge_uninit (bupd_ptsTo_u64 (f + 0x98#64) st.cookie)
-      (bupd_ptsTo_u64 (f + 0xa0#64) st.off) (by bv_omega) (by omega)
+      (bupd_ptsTo_u64 (f + 0xa0#64) st.off) (bv64_add_ofNat_symm f 0x98#64 8 0xa0#64 rfl) (by omega)
     have h2 := bupd_merge_uninit h1 (bupd_ptsTo_u64 (f + 0xa8#64) st.getlnBuf)
-      (by bv_omega) (by omega)
+      (bv64_add_ofNat_symm f 0x98#64 16 0xa8#64 rfl) (by omega)
     have h3 := bupd_merge_uninit h2 (bupd_ptsTo_u64 (f + 0xb0#64) st.mustbezero2)
-      (by bv_omega) (by omega)
+      (bv64_add_ofNat_symm f 0x98#64 24 0xb0#64 rfl) (by omega)
     have h4 := bupd_merge_uninit h3 (bupd_ptsTo_u64 (f + 0xb8#64) st.shend)
-      (by bv_omega) (by omega)
+      (bv64_add_ofNat_symm f 0x98#64 32 0xb8#64 rfl) (by omega)
     have h5 := bupd_merge_uninit h4 (bupd_ptsTo_u64 (f + 0xc0#64) st.shlim)
-      (by bv_omega) (by omega)
+      (bv64_add_ofNat_symm f 0x98#64 40 0xc0#64 rfl) (by omega)
     exact Entails.trans (by sep_perm) h5
-  have hSeg2ab := bupd_merge_uninit hSeg2a hSeg2b (by bv_omega) (by omega)
-  have hSeg2 := bupd_merge_uninit hSeg2ab hSeg2c (by bv_omega) (by omega)
+  have hSeg2ab := bupd_merge_uninit hSeg2a hSeg2b (bv64_add_ofNat_symm f 96#64 32 128#64 rfl) (by omega)
+  have hSeg2 := bupd_merge_uninit hSeg2ab hSeg2c (bv64_add_ofNat_symm f 96#64 56 152#64 rfl) (by omega)
   -- Segment 3: f + 208 .. f + 232 (24 bytes)
   have hSeg3 :
       ptsTo (f + 0xd0#64) .full (leBytes64 st.prevLocked) ∗
       ptsTo (f + 0xd8#64) .full (leBytes64 st.nextLocked) ∗
       ptsTo (f + 0xe0#64) .full (leBytes64 st.locale) ⊢ |==> ptsToUninit (f + 208#64) 24 := by
     have h1 := bupd_merge_uninit (bupd_ptsTo_u64 (f + 0xd0#64) st.prevLocked)
-      (bupd_ptsTo_u64 (f + 0xd8#64) st.nextLocked) (by bv_omega) (by omega)
+      (bupd_ptsTo_u64 (f + 0xd8#64) st.nextLocked) (bv64_add_ofNat_symm f 0xd0#64 8 0xd8#64 rfl) (by omega)
     have h2 := bupd_merge_uninit h1 (bupd_ptsTo_u64 (f + 0xe0#64) st.locale)
-      (by bv_omega) (by omega)
+      (bv64_add_ofNat_symm f 0xd0#64 16 0xe0#64 rfl) (by omega)
     exact Entails.trans (by sep_perm) h2
   have hSeq :=
     bupd_sep_pair hSeg0
@@ -647,10 +662,6 @@ private theorem muslFilePtsTo_to_strtox_out (f : BitVec 64) (st : MuslFileState)
           (bupd_sep_pair (bupd_intro (ptsTo (f + 0x58#64) .full (leBytes64 st.buf)))
             (bupd_sep_pair hSeg2
               (bupd_sep_pair (bupd_intro (ptsTo (f + 0xc8#64) .full (leBytes64 st.shcnt))) hSeg3)))))
-  have h8 : f + 0x08#64 = f + 8#64 := by bv_omega
-  have h88 : f + 0x58#64 = f + 88#64 := by bv_omega
-  have h200 : f + 0xc8#64 = f + 200#64 := by bv_omega
-  rw [h8, h88, h200] at hSeq ⊢
   simp only [sepConj_assoc] at hSeq ⊢
   exact hSeq
 
@@ -737,11 +748,11 @@ private theorem strtox_pure_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlac
     (Entails.trans (by sep_perm) (sepConj_mono (split_ptsToUninit_288_st (rb0.sp - 288#64)) Entails.rfl)) ?_
   sym_steps
   let f : BitVec 64 := rb0.sp - 288#64 + 56#64
-  have ha8 : f + 8#64 = rb0.sp - 288#64 + 64#64 := by dsimp only [f]; bv_omega
-  have ha24 : f + 24#64 = rb0.sp - 288#64 + 80#64 := by dsimp only [f]; bv_omega
-  have ha88 : f + 88#64 = rb0.sp - 288#64 + 144#64 := by dsimp only [f]; bv_omega
-  have ha96 : f + 96#64 = rb0.sp - 288#64 + 152#64 := by dsimp only [f]; bv_omega
-  have hneg1 : (0xffffffffffffffff#64 : BitVec 64) = BitVec.ofInt 64 (-1) := by decide
+  have ha8 : f + 8#64 = rb0.sp - 288#64 + 64#64 := bv64_add_add_eq_fwd (rb0.sp - 288#64) 56#64 8#64 64#64 rfl
+  have ha24 : f + 24#64 = rb0.sp - 288#64 + 80#64 := bv64_add_add_eq_fwd (rb0.sp - 288#64) 56#64 24#64 80#64 rfl
+  have ha88 : f + 88#64 = rb0.sp - 288#64 + 144#64 := bv64_add_add_eq_fwd (rb0.sp - 288#64) 56#64 88#64 144#64 rfl
+  have ha96 : f + 96#64 = rb0.sp - 288#64 + 152#64 := bv64_add_add_eq_fwd (rb0.sp - 288#64) 56#64 96#64 152#64 rfl
+  have hneg1 : (0xffffffffffffffff#64 : BitVec 64) = BitVec.ofInt 64 (-1) := rfl
   rw [hneg1, hx0]
   -- Materialize the 3 uninitialized FILE regions into a full `MuslFileState`
   refine Reaches.mono_pre (P' := ptsToUninit f 8 ∗ _) (by sep_perm) ?_
@@ -766,8 +777,7 @@ private theorem strtox_pure_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlac
   have hSt1Buf : st1.buf = s := rfl
   have hSt1Shend : st1.shend = BitVec.ofInt 64 (-1) := rfl
   have hSt1Shlim : st1.shlim = 0#64 := rfl
-  have hSt1Shcnt : st1.shcnt = 0#64 := by
-    change s - s = 0#64; bv_omega
+  have hSt1Shcnt : st1.shcnt = 0#64 := bv64_sub_self_st s
   -- Split `muslFilePtsTo f .full st1` into `rpos`, `shend`, `shlim`, and `PSh = muslFileRest f st1`
   let QSh : SepProp :=
     sepExists fun st2 : MuslFileState =>
@@ -795,9 +805,7 @@ private theorem strtox_pure_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlac
     · dsimp only [shlimSpec, QSh]
       refine sepConj_mono Entails.rfl (sepExists_mono fun rb' => ?_)
       have hEnd0 : s + ((shlimState stIn 0#64).rpos - (shlimState stIn 0#64).buf +
-          (shlimState stIn 0#64).shcnt) = s := by
-        change s + ((s + BitVec.ofNat 64 idx) - s + (s - (s + BitVec.ofNat 64 idx))) = s
-        bv_omega
+          (shlimState stIn 0#64).shcnt) = s := bv64_end0_st s (BitVec.ofNat 64 idx)
       refine Entails.trans (by sep_perm : _ ⊢ muslFilePtsTo f .full (shlimState stIn 0#64) ∗ _) ?_
       refine Entails.trans (sepConj_mono
         (Entails.trans (pure_sepConj_intro_left hEnd0 Entails.rfl)
@@ -849,7 +857,7 @@ private theorem strtox_pure_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlac
         rw [muslFilePtsTo_split_sh f stOut, muslFileRest_with_rpos]
         dsimp only [stOut]; rw [hSt1Shend, hSt1Shlim]
       have hEnd : s + (stOut.rpos - stOut.buf + stOut.shcnt) = s + BitVec.ofNat 64 res.consumed := by
-        dsimp only [stOut]; rw [hSt1Buf, hSt1Shcnt]; bv_omega
+        dsimp only [stOut]; rw [hSt1Buf, hSt1Shcnt]; exact bv64_end_st s (BitVec.ofNat 64 res.consumed)
       rw [← hSplitOut]
       exact Entails.trans (pure_sepConj_intro_left hEnd Entails.rfl)
         (sepExists_intro (fun st : MuslFileState =>
@@ -858,17 +866,17 @@ private theorem strtox_pure_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlac
     · simp only [↓reduceIte, strtoxEndOffset, hRst, QSh]
       refine sepExists_mono fun st2 => ?_
       refine pure_sepConj_elim_left fun hEq => ?_
-      exact pure_sepConj_intro_left (by rw [hEq]; bv_omega) Entails.rfl
+      exact pure_sepConj_intro_left (by rw [hEq]; exact (BitVec.add_zero s).symm) Entails.rfl
   sep_apply hUnify
   sym_open_inv as ⟨stOut, hEndOut⟩
   -- Convert unused `FILE` bytes to `ptsToUninit`, keeping `rpos`, `buf`, `shcnt` live for `+004c..+0054`
   sym_bupd (muslFilePtsTo_to_strtox_out f stOut)
-  have hf8 : f + 8#64 = rb0.sp - 288#64 + 64#64 := by dsimp only [f]; bv_omega
-  have hf16 : f + 16#64 = rb0.sp - 288#64 + 72#64 := by dsimp only [f]; bv_omega
-  have hf88 : f + 88#64 = rb0.sp - 288#64 + 144#64 := by dsimp only [f]; bv_omega
-  have hf96 : f + 96#64 = rb0.sp - 288#64 + 152#64 := by dsimp only [f]; bv_omega
-  have hf200 : f + 200#64 = rb0.sp - 288#64 + 256#64 := by dsimp only [f]; bv_omega
-  have hf208 : f + 208#64 = rb0.sp - 288#64 + 264#64 := by dsimp only [f]; bv_omega
+  have hf8 : f + 8#64 = rb0.sp - 288#64 + 64#64 := ha8
+  have hf16 : f + 16#64 = rb0.sp - 288#64 + 72#64 := bv64_add_add_eq_fwd (rb0.sp - 288#64) 56#64 16#64 72#64 rfl
+  have hf88 : f + 88#64 = rb0.sp - 288#64 + 144#64 := ha88
+  have hf96 : f + 96#64 = rb0.sp - 288#64 + 152#64 := ha96
+  have hf200 : f + 200#64 = rb0.sp - 288#64 + 256#64 := bv64_add_add_eq_fwd (rb0.sp - 288#64) 56#64 200#64 256#64 rfl
+  have hf208 : f + 208#64 = rb0.sp - 288#64 + 264#64 := bv64_add_add_eq_fwd (rb0.sp - 288#64) 56#64 208#64 264#64 rfl
   rw [hf8, hf16, hf88, hf96, hf200, hf208]
   have hlr : (leBytes64 stOut.rpos).length = 8 := leBytes64_len_st _
   have hlb : (leBytes64 stOut.buf).length = 8 := leBytes64_len_st _

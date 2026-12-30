@@ -47,12 +47,13 @@ private local instance : Std.Commutative (α := MachineFrag) Iris.ORA.op :=
     from `[addr, addr + size)`. -/
 theorem machineRelProp_setMem_mapZero_inplace {s : State} {addr : BitVec 64} {size : Nat}
     {bf : MachineFrag}
-    (hsize64 : size ≤ 2 ^ 64)
+    (hnowrap : addr.toNat + size ≤ 2 ^ 64)
     (hall_mp : s.mem.allPerm (·.mapped) addr size = true)
     (hcanMap1 : (s.mem.unmapNonFrozen addr size).canMap addr size = true)
     (hvas0 : VaSlotsRel s.mem bf.vaSlots)
     (hrel1 : MachineRelProp (s.setMem (s.mem.unmapNonFrozen addr size)) bf) :
-    MachineRelProp (s.setMem ((s.mem.unmapNonFrozen addr size).mapZero addr size))
+    MachineRelProp { s with mem := (s.mem.unmapNonFrozen addr size).mapZero addr size,
+                            os := s.os.clearStackRange addr size }
       (fragPtsToUninit addr size ⊙ fragAnonRange addr size ⊙ bf) := by
   rw [machineRelProp_iff_linux] at hrel1 ⊢
   refine ⟨hrel1.1, hrel1.2.1, hrel1.2.2.1, ?_, ?_⟩
@@ -77,10 +78,10 @@ theorem machineRelProp_setMem_mapZero_inplace {s : State} {addr : BitVec 64} {si
           change ((s.mem.unmapNonFrozen addr size).perm a).mapped = true
           rw [hperm]; rfl)
       refine ⟨b, hag, ?_, ?_, ?_, hrank⟩
-      · dsimp only [arm64LinuxCpuView, CpuState.setMem]; unfold Mem.perm; rw [hcell]; exact hperm
-      · dsimp only [arm64LinuxCpuView, CpuState.setMem]; unfold Mem.isLazyFree; rw [hcell]; exact hlf
-      · dsimp only [arm64LinuxCpuView, CpuState.setMem]; unfold Mem.read8; rw [hcell]; exact hrd
-  · have hlin := linuxMemRel_mapZero_inplace false hsize64 hall_mp hcanMap1 hvas0 hrel1.2.2.2.2
+      · dsimp only [arm64LinuxCpuView]; unfold Mem.perm; rw [hcell]; exact hperm
+      · dsimp only [arm64LinuxCpuView]; unfold Mem.isLazyFree; rw [hcell]; exact hlf
+      · dsimp only [arm64LinuxCpuView]; unfold Mem.read8; rw [hcell]; exact hrd
+  · have hlin := linuxMemRel_mapZero_inplace false hnowrap hall_mp hcanMap1 hvas0 hrel1.2.2.2.2
     rw [toLinux_op, toLinux_op, ← ofLinux_fragPtsToUninit, ← ofLinux_fragAnonRange,
       toLinux_ofLinux, toLinux_ofLinux]
     simpa only [CpuState.setMem, Bool.false_eq_true, ↓reduceIte] using hlin
@@ -197,6 +198,7 @@ theorem step_sys_mremap_maymove_raw_at (g : VaGranularity) {pc : BitVec 64} {rb 
             ownFrag (fragPtsTo rb.x0 (.own 1) bs) ∗
             ownFrag (fragPtsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length)) ∗
             ownFrag (fragAnonRange rb.x0 oldAligned) ∗
+            ownFrag (fragMappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE)) ∗
             ownFrag (fragPhysMem (newAligned - oldAligned)) ∗
             ownFrag (fragVaSlotsAt g 2))
       iprop((∃ newBase : BitVec 64,
@@ -205,13 +207,15 @@ theorem step_sys_mremap_maymove_raw_at (g : VaGranularity) {pc : BitVec 64} {rb 
               ownFrag (fragRegs { rb with x0 := newBase }) ∗
               ownFrag (fragPtsTo newBase (.own 1) bs) ∗
               ownFrag (fragPtsToUninit (newBase + BitVec.ofNat 64 bs.length) (newAligned - bs.length)) ∗
-              ownFrag (fragAnonRange newBase newAligned)) ∨
+              ownFrag (fragAnonRange newBase newAligned) ∗
+              ownFrag (fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE))) ∨
             (∃ errRet : BitVec 64,
               ⌜errRet = -ENOMEM ∨ errRet = EFAULT_RET⌝ ∗
               ownFrag (fragRegs { rb with x0 := errRet }) ∗
               ownFrag (fragPtsTo rb.x0 (.own 1) bs) ∗
               ownFrag (fragPtsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length)) ∗
               ownFrag (fragAnonRange rb.x0 oldAligned) ∗
+              ownFrag (fragMappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE)) ∗
               ownFrag (fragPhysMem (newAligned - oldAligned)) ∗
               ownFrag (fragVaSlotsAt g 2))) := by
   intro oldAligned newAligned
@@ -221,7 +225,7 @@ theorem step_sys_mremap_maymove_raw_at (g : VaGranularity) {pc : BitVec 64} {rb 
   refine rawStepAt4Oom_of_linuxSyscallStepOom_eq halign
     (by
       simp only [ofLinux_op, ofLinux_fragPtsTo, ofLinux_fragPtsToUninit, ofLinux_fragAnonRange,
-        ofLinux_fragVaSlotsAt, ofLinux_fragPhysMem, ← ownFrag_op]
+        ofLinux_fragMappedPageRange, ofLinux_fragVaSlotsAt, ofLinux_fragPhysMem, ← ownFrag_op]
       exact .of_eq (congrArg ownFrag (by ac_rfl)))
     hnr syscall_standard_mremap_dispatch
     (fun _ => linuxStep_mremap_maymove_at_oom arm64SyscallEnv g hflags hpg hold_pos hnew_pos hnew hold_lim hbs_le)
@@ -232,18 +236,18 @@ theorem step_sys_mremap_maymove_raw_at (g : VaGranularity) {pc : BitVec 64} {rb 
         dsimp only [oldAligned, newAligned] at htake hmin_eq href0
         rw [htake, hmin_eq, href0, LinuxMemFrag.fragPhysMem_zero, LinuxMemFrag.op_empty]
         simp only [ofLinux_op, ofLinux_fragPtsTo, ofLinux_fragPtsToUninit, ofLinux_fragAnonRange,
-          ownFrag_op]
+          ofLinux_fragMappedPageRange, ownFrag_op]
         exact (Iris.BI.exists_intro_trans ret (pure_sep_intro_l ⟨hmin, hpg_r, hlim_r⟩ .rfl)).trans
           Iris.BI.or_intro_l
       · subst hf
         refine (Iris.BI.exists_intro_trans ret (pure_sep_intro_l herr ?_)).trans Iris.BI.or_intro_r
         simp only [ofLinux_op, ofLinux_fragPtsTo, ofLinux_fragPtsToUninit, ofLinux_fragAnonRange,
-          ofLinux_fragVaSlotsAt, ofLinux_fragPhysMem, ← ownFrag_op]
+          ofLinux_fragMappedPageRange, ofLinux_fragVaSlotsAt, ofLinux_fragPhysMem, ← ownFrag_op]
         exact .of_eq (congrArg ownFrag (by ac_rfl)))
     (hcodePost := fun _ fPost h a ag hc => by
       rcases h with ⟨_, _, _, hf⟩ | ⟨_, hf⟩ <;> (subst hf; simp only [LinuxMemFrag.op_codeMem,
         LinuxMemFrag.fragPtsTo, LinuxMemFrag.fragPtsToUninit, LinuxMemFrag.fragAnonRange,
-        LinuxMemFrag.fragVaSlotsAt, LinuxMemFrag.fragPhysMem] at hc; cases hc))
+        LinuxMemFrag.fragMappedPageRange, LinuxMemFrag.fragVaSlotsAt, LinuxMemFrag.fragPhysMem] at hc; cases hc))
 
 theorem step_sys_mremap_maymove_raw {pc : BitVec 64} {rb : MachineRegs} {bs : List (BitVec 8)}
     (halign : pc.toNat % 4 = 0)
@@ -263,6 +267,7 @@ theorem step_sys_mremap_maymove_raw {pc : BitVec 64} {rb : MachineRegs} {bs : Li
             ownFrag (fragPtsTo rb.x0 (.own 1) bs) ∗
             ownFrag (fragPtsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length)) ∗
             ownFrag (fragAnonRange rb.x0 oldAligned) ∗
+            ownFrag (fragMappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE)) ∗
             ownFrag (fragPhysMem (newAligned - oldAligned)) ∗
             ownFrag (fragVaSlots 2))
       iprop((∃ newBase : BitVec 64,
@@ -271,13 +276,15 @@ theorem step_sys_mremap_maymove_raw {pc : BitVec 64} {rb : MachineRegs} {bs : Li
               ownFrag (fragRegs { rb with x0 := newBase }) ∗
               ownFrag (fragPtsTo newBase (.own 1) bs) ∗
               ownFrag (fragPtsToUninit (newBase + BitVec.ofNat 64 bs.length) (newAligned - bs.length)) ∗
-              ownFrag (fragAnonRange newBase newAligned)) ∨
+              ownFrag (fragAnonRange newBase newAligned) ∗
+              ownFrag (fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE))) ∨
             (∃ errRet : BitVec 64,
               ⌜errRet = -ENOMEM ∨ errRet = EFAULT_RET⌝ ∗
               ownFrag (fragRegs { rb with x0 := errRet }) ∗
               ownFrag (fragPtsTo rb.x0 (.own 1) bs) ∗
               ownFrag (fragPtsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length)) ∗
               ownFrag (fragAnonRange rb.x0 oldAligned) ∗
+              ownFrag (fragMappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE)) ∗
               ownFrag (fragPhysMem (newAligned - oldAligned)) ∗
               ownFrag (fragVaSlots 2))) :=
   step_sys_mremap_maymove_raw_at .gib64 halign hnr hflags hpg hold_pos hnew_pos hgrow hnew36
@@ -306,6 +313,7 @@ theorem step_sys_mremap_maymove_vma_raw_at (g : VaGranularity) {pc : BitVec 64} 
             ownFrag (fragPtsTo rb.x0 (.own 1) bs) ∗
             ownFrag (fragPtsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length)) ∗
             ownFrag (fragAnonRange rb.x0 oldAligned) ∗
+            ownFrag (fragMappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE)) ∗
             ownFrag (fragVmaTokenAt g rb.x0 oldAligned) ∗
             ownFrag (fragPhysMem (newAligned - oldAligned)) ∗
             ownFrag (fragVaSlotsAt g 2))
@@ -316,6 +324,7 @@ theorem step_sys_mremap_maymove_vma_raw_at (g : VaGranularity) {pc : BitVec 64} 
               ownFrag (fragPtsTo newBase (.own 1) bs) ∗
               ownFrag (fragPtsToUninit (newBase + BitVec.ofNat 64 bs.length) (newAligned - bs.length)) ∗
               ownFrag (fragAnonRange newBase newAligned) ∗
+              ownFrag (fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE)) ∗
               ownFrag (fragVmaTokenAt g newBase newAligned) ∗
               ownFrag (fragVaSlotsAt g 2)) ∨
             (∃ errRet : BitVec 64,
@@ -324,6 +333,7 @@ theorem step_sys_mremap_maymove_vma_raw_at (g : VaGranularity) {pc : BitVec 64} 
               ownFrag (fragPtsTo rb.x0 (.own 1) bs) ∗
               ownFrag (fragPtsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length)) ∗
               ownFrag (fragAnonRange rb.x0 oldAligned) ∗
+              ownFrag (fragMappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE)) ∗
               ownFrag (fragVmaTokenAt g rb.x0 oldAligned) ∗
               ownFrag (fragPhysMem (newAligned - oldAligned)) ∗
               ownFrag (fragVaSlotsAt g 2))) := by
@@ -334,7 +344,8 @@ theorem step_sys_mremap_maymove_vma_raw_at (g : VaGranularity) {pc : BitVec 64} 
   refine rawStepAt4Oom_of_linuxSyscallStepOom_eq halign
     (by
       simp only [ofLinux_op, ofLinux_fragPtsTo, ofLinux_fragPtsToUninit, ofLinux_fragAnonRange,
-        ofLinux_fragVmaTokenAt, ofLinux_fragVaSlotsAt, ofLinux_fragPhysMem, ← ownFrag_op]
+        ofLinux_fragMappedPageRange, ofLinux_fragVmaTokenAt, ofLinux_fragVaSlotsAt,
+        ofLinux_fragPhysMem, ← ownFrag_op]
       exact .of_eq (congrArg ownFrag (by ac_rfl)))
     hnr syscall_standard_mremap_dispatch
     (fun _ => linuxStep_mremap_maymove_vma_at_oom arm64SyscallEnv g hflags hpg hold_pos hnew_pos hnew hold_lim
@@ -346,18 +357,23 @@ theorem step_sys_mremap_maymove_vma_raw_at (g : VaGranularity) {pc : BitVec 64} 
         dsimp only [oldAligned, newAligned] at htake hmin_eq href0
         rw [htake, hmin_eq, href0, LinuxMemFrag.fragPhysMem_zero, LinuxMemFrag.op_empty]
         simp only [ofLinux_op, ofLinux_fragPtsTo, ofLinux_fragPtsToUninit, ofLinux_fragAnonRange,
-          ofLinux_fragVmaTokenAt, ofLinux_fragVaSlotsAt, ownFrag_op]
+          ofLinux_fragMappedPageRange, ofLinux_fragVmaTokenAt, ofLinux_fragVaSlotsAt, ownFrag_op]
         exact (Iris.BI.exists_intro_trans ret (pure_sep_intro_l ⟨hmin, hpg_r, hlim_r⟩ .rfl)).trans
           Iris.BI.or_intro_l
       · subst hf
         refine (Iris.BI.exists_intro_trans ret (pure_sep_intro_l herr ?_)).trans Iris.BI.or_intro_r
         simp only [ofLinux_op, ofLinux_fragPtsTo, ofLinux_fragPtsToUninit, ofLinux_fragAnonRange,
-          ofLinux_fragVmaTokenAt, ofLinux_fragVaSlotsAt, ofLinux_fragPhysMem, ← ownFrag_op]
+          ofLinux_fragMappedPageRange, ofLinux_fragVmaTokenAt, ofLinux_fragVaSlotsAt,
+          ofLinux_fragPhysMem, ← ownFrag_op]
         exact .of_eq (congrArg ownFrag (by ac_rfl)))
     (hcodePost := fun _ fPost h a ag hc => by
-      rcases h with ⟨_, _, _, hf⟩ | ⟨_, hf⟩ <;> (subst hf; simp only [LinuxMemFrag.op_codeMem,
-        LinuxMemFrag.fragPtsTo, LinuxMemFrag.fragPtsToUninit, LinuxMemFrag.fragAnonRange,
-        LinuxMemFrag.fragVmaTokenAt, LinuxMemFrag.fragVaSlotsAt, LinuxMemFrag.fragPhysMem] at hc; cases hc))
+      rcases h with ⟨_, _, _, hf⟩ | ⟨_, hf⟩ <;> (
+        subst hf
+        simp only [LinuxMemFrag.op_codeMem,
+          LinuxMemFrag.fragPtsTo, LinuxMemFrag.fragPtsToUninit, LinuxMemFrag.fragAnonRange,
+          LinuxMemFrag.fragMappedPageRange, LinuxMemFrag.fragVmaTokenAt, LinuxMemFrag.fragVaSlotsAt,
+          LinuxMemFrag.fragPhysMem] at hc
+        cases hc))
 
 /-- `vmaToken`-accounting `SYS_mremap` (`216`, `MREMAP_MAYMOVE`) up to `g.maxLargeVmaBytes`:
     consumes `delta := vmaTokenSlotCost g newAligned - vmaTokenSlotCost g oldAligned` slots out of
@@ -388,6 +404,7 @@ theorem step_sys_mremap_maymove_vma_large_raw_at (g : VaGranularity) {pc : BitVe
             ownFrag (fragPtsTo rb.x0 (.own 1) bs) ∗
             ownFrag (fragPtsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length)) ∗
             ownFrag (fragAnonRange rb.x0 oldAligned) ∗
+            ownFrag (fragMappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE)) ∗
             ownFrag (fragVmaTokenAt g rb.x0 oldAligned) ∗
             ownFrag (fragPhysMem (newAligned - oldAligned)) ∗
             ownFrag (fragVaSlotsAt g (k + delta)))
@@ -398,6 +415,7 @@ theorem step_sys_mremap_maymove_vma_large_raw_at (g : VaGranularity) {pc : BitVe
               ownFrag (fragPtsTo newBase (.own 1) bs) ∗
               ownFrag (fragPtsToUninit (newBase + BitVec.ofNat 64 bs.length) (newAligned - bs.length)) ∗
               ownFrag (fragAnonRange newBase newAligned) ∗
+              ownFrag (fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE)) ∗
               ownFrag (fragVmaTokenAt g newBase newAligned) ∗
               ownFrag (fragVaSlotsAt g k)) ∨
             (∃ errRet : BitVec 64,
@@ -406,6 +424,7 @@ theorem step_sys_mremap_maymove_vma_large_raw_at (g : VaGranularity) {pc : BitVe
               ownFrag (fragPtsTo rb.x0 (.own 1) bs) ∗
               ownFrag (fragPtsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length)) ∗
               ownFrag (fragAnonRange rb.x0 oldAligned) ∗
+              ownFrag (fragMappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE)) ∗
               ownFrag (fragVmaTokenAt g rb.x0 oldAligned) ∗
               ownFrag (fragPhysMem (newAligned - oldAligned)) ∗
               ownFrag (fragVaSlotsAt g (k + delta)))) := by
@@ -413,7 +432,8 @@ theorem step_sys_mremap_maymove_vma_large_raw_at (g : VaGranularity) {pc : BitVe
   refine rawStepAt4Oom_of_linuxSyscallStepOom_eq halign
     (by
       simp only [ofLinux_op, ofLinux_fragPtsTo, ofLinux_fragPtsToUninit, ofLinux_fragAnonRange,
-        ofLinux_fragVmaTokenAt, ofLinux_fragPhysMem, ofLinux_fragVaSlotsAt, ownFrag_op]
+        ofLinux_fragMappedPageRange, ofLinux_fragVmaTokenAt, ofLinux_fragPhysMem,
+        ofLinux_fragVaSlotsAt, ownFrag_op]
       exact .rfl)
     hnr syscall_standard_mremap_dispatch
     (fun _ => linuxStep_mremap_maymove_vma_large_at_oom arm64SyscallEnv g (fun _ => ⟨by decide, by decide⟩)
@@ -422,18 +442,23 @@ theorem step_sys_mremap_maymove_vma_large_raw_at (g : VaGranularity) {pc : BitVe
       rcases h with ⟨hmin, hpg_r, hlim_r, hf⟩ | ⟨herr, hf⟩
       · subst hf
         simp only [ofLinux_op, ofLinux_fragPtsTo, ofLinux_fragPtsToUninit, ofLinux_fragAnonRange,
-          ofLinux_fragVmaTokenAt, ofLinux_fragVaSlotsAt, ownFrag_op]
+          ofLinux_fragMappedPageRange, ofLinux_fragVmaTokenAt, ofLinux_fragVaSlotsAt, ownFrag_op]
         exact (Iris.BI.exists_intro_trans ret (pure_sep_intro_l ⟨hmin, hpg_r, hlim_r⟩ .rfl)).trans
           Iris.BI.or_intro_l
       · subst hf
         simp only [ofLinux_op, ofLinux_fragPtsTo, ofLinux_fragPtsToUninit, ofLinux_fragAnonRange,
-          ofLinux_fragVmaTokenAt, ofLinux_fragPhysMem, ofLinux_fragVaSlotsAt, ownFrag_op]
+          ofLinux_fragMappedPageRange, ofLinux_fragVmaTokenAt, ofLinux_fragPhysMem,
+          ofLinux_fragVaSlotsAt, ownFrag_op]
         exact (Iris.BI.exists_intro_trans ret (pure_sep_intro_l herr .rfl)).trans
           Iris.BI.or_intro_r)
     (hcodePost := fun _ fPost h a ag hc => by
-      rcases h with ⟨_, _, _, hf⟩ | ⟨_, hf⟩ <;> (subst hf; simp only [LinuxMemFrag.op_codeMem,
-        LinuxMemFrag.fragPtsTo, LinuxMemFrag.fragPtsToUninit, LinuxMemFrag.fragAnonRange,
-        LinuxMemFrag.fragVmaTokenAt, LinuxMemFrag.fragVaSlotsAt, LinuxMemFrag.fragPhysMem] at hc; cases hc))
+      rcases h with ⟨_, _, _, hf⟩ | ⟨_, hf⟩ <;> (
+        subst hf
+        simp only [LinuxMemFrag.op_codeMem,
+          LinuxMemFrag.fragPtsTo, LinuxMemFrag.fragPtsToUninit, LinuxMemFrag.fragAnonRange,
+          LinuxMemFrag.fragMappedPageRange, LinuxMemFrag.fragVmaTokenAt, LinuxMemFrag.fragVaSlotsAt,
+          LinuxMemFrag.fragPhysMem] at hc
+        cases hc))
 
 theorem step_sys_mremap_maymove_vma_raw {pc : BitVec 64} {rb : MachineRegs} {bs : List (BitVec 8)}
     (halign : pc.toNat % 4 = 0)
@@ -453,6 +478,7 @@ theorem step_sys_mremap_maymove_vma_raw {pc : BitVec 64} {rb : MachineRegs} {bs 
             ownFrag (fragPtsTo rb.x0 (.own 1) bs) ∗
             ownFrag (fragPtsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length)) ∗
             ownFrag (fragAnonRange rb.x0 oldAligned) ∗
+            ownFrag (fragMappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE)) ∗
             ownFrag (fragVmaToken rb.x0 oldAligned) ∗
             ownFrag (fragPhysMem (newAligned - oldAligned)) ∗
             ownFrag (fragVaSlots 2))
@@ -463,6 +489,7 @@ theorem step_sys_mremap_maymove_vma_raw {pc : BitVec 64} {rb : MachineRegs} {bs 
               ownFrag (fragPtsTo newBase (.own 1) bs) ∗
               ownFrag (fragPtsToUninit (newBase + BitVec.ofNat 64 bs.length) (newAligned - bs.length)) ∗
               ownFrag (fragAnonRange newBase newAligned) ∗
+              ownFrag (fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE)) ∗
               ownFrag (fragVmaToken newBase newAligned) ∗
               ownFrag (fragVaSlots 2)) ∨
             (∃ errRet : BitVec 64,
@@ -471,6 +498,7 @@ theorem step_sys_mremap_maymove_vma_raw {pc : BitVec 64} {rb : MachineRegs} {bs 
               ownFrag (fragPtsTo rb.x0 (.own 1) bs) ∗
               ownFrag (fragPtsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length)) ∗
               ownFrag (fragAnonRange rb.x0 oldAligned) ∗
+              ownFrag (fragMappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE)) ∗
               ownFrag (fragVmaToken rb.x0 oldAligned) ∗
               ownFrag (fragPhysMem (newAligned - oldAligned)) ∗
               ownFrag (fragVaSlots 2))) :=
@@ -501,7 +529,8 @@ theorem step_sys_mremap_maymove_oom_raw {pc : BitVec 64} {rb : MachineRegs} {bs 
             ownFrag (fragVaSlotsAt .gib64 1) ∗
             ownFrag (fragPtsTo rb.x0 (.own 1) bs) ∗
             ownFrag (fragPtsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length)) ∗
-            ownFrag (fragAnonRange rb.x0 oldAligned))
+            ownFrag (fragAnonRange rb.x0 oldAligned) ∗
+            ownFrag (fragMappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE)))
       iprop((∃ newBase : BitVec 64,
               ⌜MMAP_MIN_ADDR ≤ newBase.toNat ∧ newBase.toNat % PAGE_SIZE = 0 ∧
                newBase.toNat + newAligned ≤ USER_VA_LIMIT⌝ ∗
@@ -510,7 +539,8 @@ theorem step_sys_mremap_maymove_oom_raw {pc : BitVec 64} {rb : MachineRegs} {bs 
               ownFrag (fragVaSlotsAt .gib64 1) ∗
               ownFrag (fragPtsTo newBase (.own 1) bs) ∗
               ownFrag (fragPtsToUninit (newBase + BitVec.ofNat 64 bs.length) (newAligned - bs.length)) ∗
-              ownFrag (fragAnonRange newBase newAligned)) ∨
+              ownFrag (fragAnonRange newBase newAligned) ∗
+              ownFrag (fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE))) ∨
             (∃ errRet : BitVec 64,
               ⌜errRet = -ENOMEM ∨ errRet = EFAULT_RET ∨ errRet = -EINVAL⌝ ∗
               ownFrag (fragRegs { rb with x0 := errRet }) ∗
@@ -518,14 +548,15 @@ theorem step_sys_mremap_maymove_oom_raw {pc : BitVec 64} {rb : MachineRegs} {bs 
               ownFrag (fragVaSlotsAt .gib64 1) ∗
               ownFrag (fragPtsTo rb.x0 (.own 1) bs) ∗
               ownFrag (fragPtsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length)) ∗
-              ownFrag (fragAnonRange rb.x0 oldAligned))) := by
+              ownFrag (fragAnonRange rb.x0 oldAligned) ∗
+              ownFrag (fragMappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE)))) := by
   intro oldAligned newAligned
   have htake : bs.take newAligned = bs := List.take_of_length_le (by omega)
   have hmin_eq : min bs.length newAligned = bs.length := Nat.min_eq_left (by omega)
   refine rawStepAt4Oom_of_linuxSyscallStepOom_eq halign
     (by
       simp only [ofLinux_op, ofLinux_fragOomAllowed, ofLinux_fragVaSlotsAt, ofLinux_fragPtsTo,
-        ofLinux_fragPtsToUninit, ofLinux_fragAnonRange, ownFrag_op]; exact .rfl)
+        ofLinux_fragPtsToUninit, ofLinux_fragAnonRange, ofLinux_fragMappedPageRange, ownFrag_op]; exact .rfl)
     hnr syscall_standard_mremap_dispatch
     (fun _ => linuxStep_mremap_maymove_oom arm64SyscallEnv hflags hpg hold_pos hnew_pos hold_lim hbs_le)
     (fun ret fPost h => by
@@ -535,17 +566,17 @@ theorem step_sys_mremap_maymove_oom_raw {pc : BitVec 64} {rb : MachineRegs} {bs 
         dsimp only [oldAligned, newAligned] at htake hmin_eq
         rw [htake, hmin_eq]
         simp only [ofLinux_op, ofLinux_fragOomAllowed, ofLinux_fragVaSlotsAt, ofLinux_fragPtsTo,
-          ofLinux_fragPtsToUninit, ofLinux_fragAnonRange, ownFrag_op]
+          ofLinux_fragPtsToUninit, ofLinux_fragAnonRange, ofLinux_fragMappedPageRange, ownFrag_op]
         exact (Iris.BI.exists_intro_trans ret (pure_sep_intro_l ⟨hmin, hpg_r, hlim_r⟩ .rfl)).trans
           Iris.BI.or_intro_l
       · subst hf
         refine (Iris.BI.exists_intro_trans ret (pure_sep_intro_l herr ?_)).trans Iris.BI.or_intro_r
         simp only [ofLinux_op, ofLinux_fragOomAllowed, ofLinux_fragVaSlotsAt, ofLinux_fragPtsTo,
-          ofLinux_fragPtsToUninit, ofLinux_fragAnonRange, ownFrag_op]; exact .rfl)
+          ofLinux_fragPtsToUninit, ofLinux_fragAnonRange, ofLinux_fragMappedPageRange, ownFrag_op]; exact .rfl)
     (hcodePost := fun _ fPost h a ag hc => by
       rcases h with ⟨_, _, _, hf⟩ | ⟨_, hf⟩ <;> (subst hf; simp only [LinuxMemFrag.op_codeMem,
         LinuxMemFrag.fragOomAllowed, LinuxMemFrag.fragVaSlotsAt, LinuxMemFrag.fragPtsTo,
-        LinuxMemFrag.fragPtsToUninit, LinuxMemFrag.fragAnonRange] at hc; cases hc))
+        LinuxMemFrag.fragPtsToUninit, LinuxMemFrag.fragAnonRange, LinuxMemFrag.fragMappedPageRange] at hc; cases hc))
 
 /-- Unlimited-size OOM-mode `vmaToken`-accounting `SYS_mremap` (`216`, `MREMAP_MAYMOVE`). -/
 theorem step_sys_mremap_maymove_vma_oom_raw {pc : BitVec 64} {rb : MachineRegs} {bs : List (BitVec 8)}
@@ -567,6 +598,7 @@ theorem step_sys_mremap_maymove_vma_oom_raw {pc : BitVec 64} {rb : MachineRegs} 
             ownFrag (fragPtsTo rb.x0 (.own 1) bs) ∗
             ownFrag (fragPtsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length)) ∗
             ownFrag (fragAnonRange rb.x0 oldAligned) ∗
+            ownFrag (fragMappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE)) ∗
             ownFrag (fragVmaTokenAt .gib64 rb.x0 oldAligned))
       iprop((∃ newBase : BitVec 64,
               ⌜MMAP_MIN_ADDR ≤ newBase.toNat ∧ newBase.toNat % PAGE_SIZE = 0 ∧
@@ -577,6 +609,7 @@ theorem step_sys_mremap_maymove_vma_oom_raw {pc : BitVec 64} {rb : MachineRegs} 
               ownFrag (fragPtsTo newBase (.own 1) bs) ∗
               ownFrag (fragPtsToUninit (newBase + BitVec.ofNat 64 bs.length) (newAligned - bs.length)) ∗
               ownFrag (fragAnonRange newBase newAligned) ∗
+              ownFrag (fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE)) ∗
               ownFrag (fragVmaTokenAt .gib64 newBase newAligned)) ∨
             (∃ errRet : BitVec 64,
               ⌜errRet = -ENOMEM ∨ errRet = EFAULT_RET ∨ errRet = -EINVAL⌝ ∗
@@ -586,6 +619,7 @@ theorem step_sys_mremap_maymove_vma_oom_raw {pc : BitVec 64} {rb : MachineRegs} 
               ownFrag (fragPtsTo rb.x0 (.own 1) bs) ∗
               ownFrag (fragPtsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length)) ∗
               ownFrag (fragAnonRange rb.x0 oldAligned) ∗
+              ownFrag (fragMappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE)) ∗
               ownFrag (fragVmaTokenAt .gib64 rb.x0 oldAligned))) := by
   intro oldAligned newAligned
   have htake : bs.take newAligned = bs := List.take_of_length_le (by omega)
@@ -593,7 +627,8 @@ theorem step_sys_mremap_maymove_vma_oom_raw {pc : BitVec 64} {rb : MachineRegs} 
   refine rawStepAt4Oom_of_linuxSyscallStepOom_eq halign
     (by
       simp only [ofLinux_op, ofLinux_fragOomAllowed, ofLinux_fragVaSlotsAt, ofLinux_fragPtsTo,
-        ofLinux_fragPtsToUninit, ofLinux_fragAnonRange, ofLinux_fragVmaTokenAt, ownFrag_op]; exact .rfl)
+        ofLinux_fragPtsToUninit, ofLinux_fragAnonRange, ofLinux_fragMappedPageRange,
+        ofLinux_fragVmaTokenAt, ownFrag_op]; exact .rfl)
     hnr syscall_standard_mremap_dispatch
     (fun _ => linuxStep_mremap_maymove_vma_oom arm64SyscallEnv hflags hpg hold_pos hnew_pos hold_lim hbs_le)
     (fun ret fPost h => by
@@ -603,17 +638,23 @@ theorem step_sys_mremap_maymove_vma_oom_raw {pc : BitVec 64} {rb : MachineRegs} 
         dsimp only [oldAligned, newAligned] at htake hmin_eq
         rw [htake, hmin_eq]
         simp only [ofLinux_op, ofLinux_fragOomAllowed, ofLinux_fragVaSlotsAt, ofLinux_fragPtsTo,
-          ofLinux_fragPtsToUninit, ofLinux_fragAnonRange, ofLinux_fragVmaTokenAt, ownFrag_op]
+          ofLinux_fragPtsToUninit, ofLinux_fragAnonRange, ofLinux_fragMappedPageRange,
+          ofLinux_fragVmaTokenAt, ownFrag_op]
         exact (Iris.BI.exists_intro_trans ret (pure_sep_intro_l ⟨hmin, hpg_r, hlim_r⟩ .rfl)).trans
           Iris.BI.or_intro_l
       · subst hf
         refine (Iris.BI.exists_intro_trans ret (pure_sep_intro_l herr ?_)).trans Iris.BI.or_intro_r
         simp only [ofLinux_op, ofLinux_fragOomAllowed, ofLinux_fragVaSlotsAt, ofLinux_fragPtsTo,
-          ofLinux_fragPtsToUninit, ofLinux_fragAnonRange, ofLinux_fragVmaTokenAt, ownFrag_op]; exact .rfl)
+          ofLinux_fragPtsToUninit, ofLinux_fragAnonRange, ofLinux_fragMappedPageRange,
+          ofLinux_fragVmaTokenAt, ownFrag_op]; exact .rfl)
     (hcodePost := fun _ fPost h a ag hc => by
-      rcases h with ⟨_, _, _, hf⟩ | ⟨_, hf⟩ <;> (subst hf; simp only [LinuxMemFrag.op_codeMem,
-        LinuxMemFrag.fragOomAllowed, LinuxMemFrag.fragVaSlotsAt, LinuxMemFrag.fragPtsTo,
-        LinuxMemFrag.fragPtsToUninit, LinuxMemFrag.fragAnonRange, LinuxMemFrag.fragVmaTokenAt] at hc; cases hc))
+      rcases h with ⟨_, _, _, hf⟩ | ⟨_, hf⟩ <;> (
+        subst hf
+        simp only [LinuxMemFrag.op_codeMem,
+          LinuxMemFrag.fragOomAllowed, LinuxMemFrag.fragVaSlotsAt, LinuxMemFrag.fragPtsTo,
+          LinuxMemFrag.fragPtsToUninit, LinuxMemFrag.fragAnonRange, LinuxMemFrag.fragMappedPageRange,
+          LinuxMemFrag.fragVmaTokenAt] at hc
+        cases hc))
 
 /-- General-size (growing or shrinking) unlimited-size OOM-mode `vmaToken`-accounting `SYS_mremap`
     (`216`, `MREMAP_MAYMOVE`): preserves `bs.take newAligned` (`keepLen := min bs.length newAligned`)
@@ -639,6 +680,7 @@ theorem step_sys_mremap_maymove_any_vma_oom_raw {pc : BitVec 64} {rb : MachineRe
             ownFrag (fragPtsTo rb.x0 (.own 1) bs) ∗
             ownFrag (fragPtsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length)) ∗
             ownFrag (fragAnonRange rb.x0 oldAligned) ∗
+            ownFrag (fragMappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE)) ∗
             ownFrag (fragVmaTokenAt .gib64 rb.x0 oldAligned))
       iprop((∃ newBase : BitVec 64,
               ⌜MMAP_MIN_ADDR ≤ newBase.toNat ∧ newBase.toNat % PAGE_SIZE = 0 ∧
@@ -649,6 +691,7 @@ theorem step_sys_mremap_maymove_any_vma_oom_raw {pc : BitVec 64} {rb : MachineRe
               ownFrag (fragPtsTo newBase (.own 1) (bs.take newAligned)) ∗
               ownFrag (fragPtsToUninit (newBase + BitVec.ofNat 64 keepLen) (newAligned - keepLen)) ∗
               ownFrag (fragAnonRange newBase newAligned) ∗
+              ownFrag (fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE)) ∗
               ownFrag (fragVmaTokenAt .gib64 newBase newAligned)) ∨
             (∃ errRet : BitVec 64,
               ⌜errRet = -ENOMEM ∨ errRet = EFAULT_RET ∨ errRet = -EINVAL⌝ ∗
@@ -658,12 +701,14 @@ theorem step_sys_mremap_maymove_any_vma_oom_raw {pc : BitVec 64} {rb : MachineRe
               ownFrag (fragPtsTo rb.x0 (.own 1) bs) ∗
               ownFrag (fragPtsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length)) ∗
               ownFrag (fragAnonRange rb.x0 oldAligned) ∗
+              ownFrag (fragMappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE)) ∗
               ownFrag (fragVmaTokenAt .gib64 rb.x0 oldAligned))) := by
   intro oldAligned newAligned keepLen
   refine rawStepAt4Oom_of_linuxSyscallStepOom_eq halign
     (by
       simp only [ofLinux_op, ofLinux_fragOomAllowed, ofLinux_fragVaSlotsAt, ofLinux_fragPtsTo,
-        ofLinux_fragPtsToUninit, ofLinux_fragAnonRange, ofLinux_fragVmaTokenAt, ownFrag_op]; exact .rfl)
+        ofLinux_fragPtsToUninit, ofLinux_fragAnonRange, ofLinux_fragMappedPageRange,
+        ofLinux_fragVmaTokenAt, ownFrag_op]; exact .rfl)
     hnr syscall_standard_mremap_dispatch
     (fun _ => linuxStep_mremap_maymove_vma_oom arm64SyscallEnv hflags hpg hold_pos hnew_pos hold_lim hbs_le)
     (fun ret fPost h => by
@@ -671,17 +716,23 @@ theorem step_sys_mremap_maymove_any_vma_oom_raw {pc : BitVec 64} {rb : MachineRe
       · subst hf
         dsimp only [arm64ArgsOfRegs]
         simp only [ofLinux_op, ofLinux_fragOomAllowed, ofLinux_fragVaSlotsAt, ofLinux_fragPtsTo,
-          ofLinux_fragPtsToUninit, ofLinux_fragAnonRange, ofLinux_fragVmaTokenAt, ownFrag_op]
+          ofLinux_fragPtsToUninit, ofLinux_fragAnonRange, ofLinux_fragMappedPageRange,
+          ofLinux_fragVmaTokenAt, ownFrag_op]
         exact (Iris.BI.exists_intro_trans ret (pure_sep_intro_l ⟨hmin, hpg_r, hlim_r⟩ .rfl)).trans
           Iris.BI.or_intro_l
       · subst hf
         refine (Iris.BI.exists_intro_trans ret (pure_sep_intro_l herr ?_)).trans Iris.BI.or_intro_r
         simp only [ofLinux_op, ofLinux_fragOomAllowed, ofLinux_fragVaSlotsAt, ofLinux_fragPtsTo,
-          ofLinux_fragPtsToUninit, ofLinux_fragAnonRange, ofLinux_fragVmaTokenAt, ownFrag_op]; exact .rfl)
+          ofLinux_fragPtsToUninit, ofLinux_fragAnonRange, ofLinux_fragMappedPageRange,
+          ofLinux_fragVmaTokenAt, ownFrag_op]; exact .rfl)
     (hcodePost := fun _ fPost h a ag hc => by
-      rcases h with ⟨_, _, _, hf⟩ | ⟨_, hf⟩ <;> (subst hf; simp only [LinuxMemFrag.op_codeMem,
-        LinuxMemFrag.fragOomAllowed, LinuxMemFrag.fragVaSlotsAt, LinuxMemFrag.fragPtsTo,
-        LinuxMemFrag.fragPtsToUninit, LinuxMemFrag.fragAnonRange, LinuxMemFrag.fragVmaTokenAt] at hc; cases hc))
+      rcases h with ⟨_, _, _, hf⟩ | ⟨_, hf⟩ <;> (
+        subst hf
+        simp only [LinuxMemFrag.op_codeMem,
+          LinuxMemFrag.fragOomAllowed, LinuxMemFrag.fragVaSlotsAt, LinuxMemFrag.fragPtsTo,
+          LinuxMemFrag.fragPtsToUninit, LinuxMemFrag.fragAnonRange, LinuxMemFrag.fragMappedPageRange,
+          LinuxMemFrag.fragVmaTokenAt] at hc
+        cases hc))
 
 /-- Shrinking specialization of `step_sys_mremap_maymove_any_vma_oom_raw`
     (`pageAlignUp rb.x2.toNat ≤ pageAlignUp rb.x1.toNat`). -/
@@ -706,6 +757,7 @@ theorem step_sys_mremap_maymove_shrink_vma_oom_raw {pc : BitVec 64} {rb : Machin
             ownFrag (fragPtsTo rb.x0 (.own 1) bs) ∗
             ownFrag (fragPtsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length)) ∗
             ownFrag (fragAnonRange rb.x0 oldAligned) ∗
+            ownFrag (fragMappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE)) ∗
             ownFrag (fragVmaTokenAt .gib64 rb.x0 oldAligned))
       iprop((∃ newBase : BitVec 64,
               ⌜MMAP_MIN_ADDR ≤ newBase.toNat ∧ newBase.toNat % PAGE_SIZE = 0 ∧
@@ -716,6 +768,7 @@ theorem step_sys_mremap_maymove_shrink_vma_oom_raw {pc : BitVec 64} {rb : Machin
               ownFrag (fragPtsTo newBase (.own 1) (bs.take newAligned)) ∗
               ownFrag (fragPtsToUninit (newBase + BitVec.ofNat 64 keepLen) (newAligned - keepLen)) ∗
               ownFrag (fragAnonRange newBase newAligned) ∗
+              ownFrag (fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE)) ∗
               ownFrag (fragVmaTokenAt .gib64 newBase newAligned)) ∨
             (∃ errRet : BitVec 64,
               ⌜errRet = -ENOMEM ∨ errRet = EFAULT_RET ∨ errRet = -EINVAL⌝ ∗
@@ -725,6 +778,7 @@ theorem step_sys_mremap_maymove_shrink_vma_oom_raw {pc : BitVec 64} {rb : Machin
               ownFrag (fragPtsTo rb.x0 (.own 1) bs) ∗
               ownFrag (fragPtsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length)) ∗
               ownFrag (fragAnonRange rb.x0 oldAligned) ∗
+              ownFrag (fragMappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE)) ∗
               ownFrag (fragVmaTokenAt .gib64 rb.x0 oldAligned))) :=
   step_sys_mremap_maymove_any_vma_oom_raw halign hnr hflags hpg hold_pos hnew_pos hold_lim hbs_le
 
@@ -752,6 +806,7 @@ theorem step_sys_mremap_maymove_shrink_vma_raw_at (g : VaGranularity) {pc : BitV
             ownFrag (fragPtsTo rb.x0 (.own 1) bs) ∗
             ownFrag (fragPtsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length)) ∗
             ownFrag (fragAnonRange rb.x0 oldAligned) ∗
+            ownFrag (fragMappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE)) ∗
             ownFrag (fragVmaTokenAt g rb.x0 oldAligned) ∗
             ownFrag (fragVaSlotsAt g 2))
       iprop((∃ newBase : BitVec 64,
@@ -762,6 +817,7 @@ theorem step_sys_mremap_maymove_shrink_vma_raw_at (g : VaGranularity) {pc : BitV
               ownFrag (fragPtsToUninit (newBase + BitVec.ofNat 64 (bs.take newAligned).length)
                 (newAligned - (bs.take newAligned).length)) ∗
               ownFrag (fragAnonRange newBase newAligned) ∗
+              ownFrag (fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE)) ∗
               ownFrag (fragVmaTokenAt g newBase newAligned) ∗
               ownFrag (fragPhysMem (oldAligned - newAligned)) ∗
               ownFrag (fragVaSlotsAt g 2)) ∨
@@ -771,13 +827,14 @@ theorem step_sys_mremap_maymove_shrink_vma_raw_at (g : VaGranularity) {pc : BitV
               ownFrag (fragPtsTo rb.x0 (.own 1) bs) ∗
               ownFrag (fragPtsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length)) ∗
               ownFrag (fragAnonRange rb.x0 oldAligned) ∗
+              ownFrag (fragMappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE)) ∗
               ownFrag (fragVmaTokenAt g rb.x0 oldAligned) ∗
               ownFrag (fragVaSlotsAt g 2))) := by
   intro oldAligned newAligned
   refine rawStepAt4Oom_of_linuxSyscallStepOom_eq halign
     (by
       simp only [ofLinux_op, ofLinux_fragPtsTo, ofLinux_fragPtsToUninit, ofLinux_fragAnonRange,
-        ofLinux_fragVmaTokenAt, ofLinux_fragVaSlotsAt, ownFrag_op]
+        ofLinux_fragMappedPageRange, ofLinux_fragVmaTokenAt, ofLinux_fragVaSlotsAt, ownFrag_op]
       exact .rfl)
     hnr syscall_standard_mremap_dispatch
     (fun _ => linuxStep_mremap_maymove_shrink_vma_at_oom arm64SyscallEnv g hflags hpg hold_pos hnew_pos hshrink
@@ -786,18 +843,23 @@ theorem step_sys_mremap_maymove_shrink_vma_raw_at (g : VaGranularity) {pc : BitV
       rcases h with ⟨hmin, hpg_r, hlim_r, hf⟩ | ⟨herr, hf⟩
       · subst hf
         simp only [ofLinux_op, ofLinux_fragPtsTo, ofLinux_fragPtsToUninit, ofLinux_fragAnonRange,
-          ofLinux_fragVmaTokenAt, ofLinux_fragPhysMem, ofLinux_fragVaSlotsAt, ownFrag_op]
+          ofLinux_fragMappedPageRange, ofLinux_fragVmaTokenAt, ofLinux_fragPhysMem,
+          ofLinux_fragVaSlotsAt, ownFrag_op]
         exact (Iris.BI.exists_intro_trans ret (pure_sep_intro_l ⟨hmin, hpg_r, hlim_r⟩ .rfl)).trans
           Iris.BI.or_intro_l
       · subst hf
         simp only [ofLinux_op, ofLinux_fragPtsTo, ofLinux_fragPtsToUninit, ofLinux_fragAnonRange,
-          ofLinux_fragVmaTokenAt, ofLinux_fragVaSlotsAt, ownFrag_op]
+          ofLinux_fragMappedPageRange, ofLinux_fragVmaTokenAt, ofLinux_fragVaSlotsAt, ownFrag_op]
         exact (Iris.BI.exists_intro_trans ret (pure_sep_intro_l herr .rfl)).trans
           Iris.BI.or_intro_r)
     (hcodePost := fun _ fPost h a ag hc => by
-      rcases h with ⟨_, _, _, hf⟩ | ⟨_, hf⟩ <;> (subst hf; simp only [LinuxMemFrag.op_codeMem,
-        LinuxMemFrag.fragPtsTo, LinuxMemFrag.fragPtsToUninit, LinuxMemFrag.fragAnonRange,
-        LinuxMemFrag.fragVmaTokenAt, LinuxMemFrag.fragVaSlotsAt, LinuxMemFrag.fragPhysMem] at hc; cases hc))
+      rcases h with ⟨_, _, _, hf⟩ | ⟨_, hf⟩ <;> (
+        subst hf
+        simp only [LinuxMemFrag.op_codeMem,
+          LinuxMemFrag.fragPtsTo, LinuxMemFrag.fragPtsToUninit, LinuxMemFrag.fragAnonRange,
+          LinuxMemFrag.fragMappedPageRange, LinuxMemFrag.fragVmaTokenAt, LinuxMemFrag.fragVaSlotsAt,
+          LinuxMemFrag.fragPhysMem] at hc
+        cases hc))
 
 theorem step_sys_mremap_maymove_shrink_vma_raw {pc : BitVec 64} {rb : MachineRegs}
     {bs : List (BitVec 8)}
@@ -818,6 +880,7 @@ theorem step_sys_mremap_maymove_shrink_vma_raw {pc : BitVec 64} {rb : MachineReg
             ownFrag (fragPtsTo rb.x0 (.own 1) bs) ∗
             ownFrag (fragPtsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length)) ∗
             ownFrag (fragAnonRange rb.x0 oldAligned) ∗
+            ownFrag (fragMappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE)) ∗
             ownFrag (fragVmaToken rb.x0 oldAligned) ∗
             ownFrag (fragVaSlots 2))
       iprop((∃ newBase : BitVec 64,
@@ -828,6 +891,7 @@ theorem step_sys_mremap_maymove_shrink_vma_raw {pc : BitVec 64} {rb : MachineReg
               ownFrag (fragPtsToUninit (newBase + BitVec.ofNat 64 (bs.take newAligned).length)
                 (newAligned - (bs.take newAligned).length)) ∗
               ownFrag (fragAnonRange newBase newAligned) ∗
+              ownFrag (fragMappedPageRange (newBase.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE)) ∗
               ownFrag (fragVmaToken newBase newAligned) ∗
               ownFrag (fragPhysMem (oldAligned - newAligned)) ∗
               ownFrag (fragVaSlots 2)) ∨
@@ -837,6 +901,7 @@ theorem step_sys_mremap_maymove_shrink_vma_raw {pc : BitVec 64} {rb : MachineReg
               ownFrag (fragPtsTo rb.x0 (.own 1) bs) ∗
               ownFrag (fragPtsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length)) ∗
               ownFrag (fragAnonRange rb.x0 oldAligned) ∗
+              ownFrag (fragMappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE)) ∗
               ownFrag (fragVmaToken rb.x0 oldAligned) ∗
               ownFrag (fragVaSlots 2))) :=
   step_sys_mremap_maymove_shrink_vma_raw_at .gib64 halign hnr hflags hpg hold_pos hnew_pos hshrink
@@ -864,24 +929,27 @@ theorem step_sys_mremap_shrink_zero_raw {pc : BitVec 64} {rb : MachineRegs}
       iprop(ownFrag (fragRegs rb) ∗
             ownFrag (fragPtsTo rb.x0 (.own 1) bs) ∗
             ownFrag (fragPtsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length)) ∗
-            ownFrag (fragAnonRange rb.x0 oldAligned))
+            ownFrag (fragAnonRange rb.x0 oldAligned) ∗
+            ownFrag (fragMappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE)))
       iprop((ownFrag (fragRegs { rb with x0 := rb.x0 }) ∗
              ownFrag (fragPtsTo rb.x0 (.own 1) (bs.take newAligned)) ∗
              ownFrag (fragPtsToUninit (rb.x0 + BitVec.ofNat 64 (bs.take newAligned).length)
                (newAligned - (bs.take newAligned).length)) ∗
              ownFrag (fragAnonRange rb.x0 newAligned) ∗
+             ownFrag (fragMappedPageRange (rb.x0.toNat / PAGE_SIZE) (newAligned / PAGE_SIZE)) ∗
              ownFrag (fragPhysMem (oldAligned - newAligned))) ∨
             (∃ errRet : BitVec 64,
               ⌜errRet = -ENOMEM ∨ errRet = EFAULT_RET⌝ ∗
               ownFrag (fragRegs { rb with x0 := errRet }) ∗
               ownFrag (fragPtsTo rb.x0 (.own 1) bs) ∗
               ownFrag (fragPtsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldAligned - bs.length)) ∗
-              ownFrag (fragAnonRange rb.x0 oldAligned))) := by
+              ownFrag (fragAnonRange rb.x0 oldAligned) ∗
+              ownFrag (fragMappedPageRange (rb.x0.toNat / PAGE_SIZE) (oldAligned / PAGE_SIZE)))) := by
   intro oldAligned newAligned
   refine rawStepAt4Oom_of_linuxSyscallStepOom_eq halign
     (by
       simp only [ofLinux_op, ofLinux_fragPtsTo, ofLinux_fragPtsToUninit, ofLinux_fragAnonRange,
-        ownFrag_op]
+        ofLinux_fragMappedPageRange, ownFrag_op]
       exact .rfl)
     hnr syscall_standard_mremap_dispatch
     (fun _ => linuxStep_mremap_shrink_zero_oom arm64SyscallEnv hflags hpg hold_pos hnew_pos hshrink hold_lim
@@ -890,20 +958,22 @@ theorem step_sys_mremap_shrink_zero_raw {pc : BitVec 64} {rb : MachineRegs}
       rcases h with ⟨hret, hf⟩ | ⟨herr, hf⟩
       · subst hret; subst hf
         simp only [ofLinux_op, ofLinux_fragPtsTo, ofLinux_fragPtsToUninit, ofLinux_fragAnonRange,
-          ofLinux_fragPhysMem, ownFrag_op]
+          ofLinux_fragMappedPageRange, ofLinux_fragPhysMem, ownFrag_op]
         exact Iris.BI.or_intro_l
       · subst hf
         simp only [ofLinux_op, ofLinux_fragPtsTo, ofLinux_fragPtsToUninit, ofLinux_fragAnonRange,
-          ownFrag_op]
+          ofLinux_fragMappedPageRange, ownFrag_op]
         exact (Iris.BI.exists_intro_trans ret (pure_sep_intro_l herr .rfl)).trans
           Iris.BI.or_intro_r)
     (hcodePost := fun _ fPost h a ag hc => by
       rcases h with ⟨_, hf⟩ | ⟨_, hf⟩
       · subst hf; simp only [LinuxMemFrag.op_codeMem, LinuxMemFrag.fragPtsTo,
-          LinuxMemFrag.fragPtsToUninit, LinuxMemFrag.fragAnonRange, LinuxMemFrag.fragPhysMem] at hc
+          LinuxMemFrag.fragPtsToUninit, LinuxMemFrag.fragAnonRange,
+          LinuxMemFrag.fragMappedPageRange, LinuxMemFrag.fragPhysMem] at hc
         cases hc
       · subst hf; simp only [LinuxMemFrag.op_codeMem, LinuxMemFrag.fragPtsTo,
-          LinuxMemFrag.fragPtsToUninit, LinuxMemFrag.fragAnonRange] at hc
+          LinuxMemFrag.fragPtsToUninit, LinuxMemFrag.fragAnonRange,
+          LinuxMemFrag.fragMappedPageRange] at hc
         cases hc)
 
 end AtomSep

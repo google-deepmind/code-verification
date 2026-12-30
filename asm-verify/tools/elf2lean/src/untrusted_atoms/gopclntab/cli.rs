@@ -27,7 +27,8 @@ use clap::{Parser, ValueEnum};
 use regex::Regex;
 use walkdir::WalkDir;
 
-use super::emit::{EmitLeanOptions, emit_lean_module_resolved, render_summary};
+use super::abi::{GoFuncAbiMeta, analyze_go_abi_metadata};
+use super::emit::{EmitLeanOptions, emit_lean_module_with_abi, render_summary};
 use super::{
     HintMap, ParseOptions, parse_gopclntab, parse_verify_hints_json, resolve_report_hints,
 };
@@ -65,6 +66,12 @@ struct GopclntabArgs {
     /// Directory containing compiler `-verifyhints` JSON files.
     #[arg(long)]
     hints_dir: Option<PathBuf>,
+    /// Emit Go `ABIInternal` / `ABI0`, `morestack`, and `gcWriteBarrier` metadata per function.
+    #[arg(long)]
+    emit_abi: bool,
+    /// Optional companion unstripped Go ELF supplying DWARF parameter signatures for `--emit-abi`.
+    #[arg(long = "sym-elf")]
+    sym_elf: Option<PathBuf>,
     /// Print aggregate counts and warnings.
     #[arg(long)]
     summary: bool,
@@ -139,6 +146,23 @@ fn run_inner(args: &GopclntabArgs) -> Result<()> {
     }
     report.warnings.extend(hint_warnings);
 
+    let abi_entries: Option<Vec<GoFuncAbiMeta>> = if args.emit_abi {
+        let sym_bytes = match &args.sym_elf {
+            Some(p) => Some(
+                fs::read(p)
+                    .with_context(|| format!("failed to read `--sym-elf` `{}`", p.display()))?,
+            ),
+            None => None,
+        };
+        Some(analyze_go_abi_metadata(
+            &report,
+            &elf_bytes,
+            sym_bytes.as_deref(),
+        ))
+    } else {
+        None
+    };
+
     let emit_format = match args.format {
         Some(fmt) => Some(fmt),
         None if args.summary && args.out.is_none() => None,
@@ -148,7 +172,15 @@ fn run_inner(args: &GopclntabArgs) -> Result<()> {
     if let Some(fmt) = emit_format {
         let rendered = match fmt {
             OutputFormat::Json => {
-                let mut s = serde_json::to_string_pretty(&report)?;
+                let mut s = if let Some(ref abi) = abi_entries {
+                    let combined = serde_json::json!({
+                        "report": &report,
+                        "abi": abi,
+                    });
+                    serde_json::to_string_pretty(&combined)?
+                } else {
+                    serde_json::to_string_pretty(&report)?
+                };
                 s.push('\n');
                 s
             }
@@ -157,9 +189,10 @@ fn run_inner(args: &GopclntabArgs) -> Result<()> {
                     .elf
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned());
-                emit_lean_module_resolved(
+                emit_lean_module_with_abi(
                     &report,
                     &resolved_hints,
+                    abi_entries.as_deref(),
                     &EmitLeanOptions {
                         namespace: args.namespace.clone(),
                         emit_raw: args.emit_raw,

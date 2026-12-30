@@ -34,9 +34,10 @@ X86/Trusted/                 ProofLib/Core/
              ├── Effects/    SpecsX86.Ct adequacy bridges (SubroutineCt, SubroutineCtAlloc, SubroutineCtDeclass)
              ├── Lowering/   Placement-generic decode/relocs, SSE2/FP, & extended L0→L1 rules
              ├── Program/    Direct V5 MidProg linking (X86ProgLinked) & Tiers 0/1/2 exports
-             ├── Process/    Static x86-64 ELF64 init, memPool carving, & ElfRunsTo adequacy
+             ├── Process/    Static x86-64 ELF64 init, memPool carving, single-thread MT bridge, & ElfRunsTo adequacy
              ├── V4/         x86V4Arch, L0Machine, Cert 1/2 checkers, & core ALU/mem/ctrl rules
-             └── Testing/    Adversarial shapes, emitter alignment, & V5 three-tier smoke tests
+             ├── Concurrent/ Unified x86-64 SC concurrency semantics, Iris cameras/ghosts/invariants, IPM, SeqLift, & adequacy
+             └── Testing/    Adversarial shapes, emitter alignment, V5 three-tier, & SC concurrency smoke tests
                   ▲
          tools/vdec/vdec-x86/  (x86-64 V4/V5 lifter, Cert 1/2 emitter, & x86-decompile --v4-census)
 ```
@@ -72,31 +73,33 @@ X86/Trusted/                 ProofLib/Core/
 | Extended integer/bit/atomic & SSE2/scalar-FP lowering rules | [`Lowering/RulesExt.lean`](Lowering/RulesExt.lean), [`Lowering/RulesSimd.lean`](Lowering/RulesSimd.lean) | `cmovcc`/`setcc`/`bsr`/`bsf`/`bswap`/`bt*`, SSE2 packed-int (`.ditSafe`) & scalar FP (fail-closed `.varTime`) |
 | Direct V5 `MidProg` linking (`X86EnvCtx`, `X86ProgLinked`, `progLink_sound`) | [`Program/Link.lean`](Program/Link.lean) | `X86EnvCtx`, `X86EnvCtx.withCall`, `machCallWp`, `X86LowerCert`, `X86ProgLinked`, `progLink_sound`, `fnSpec_of_wpProgCall` |
 | V5 Tiers 0/1/2 composition (`MidProg`, `Mem2Reg`/`BufReaches`, `AbsMem`) | [`Program/Tiers.lean`](Program/Tiers.lean) | `x86_fnSpec_of_midProg`, `x86_fnSpec_of_mem2reg[_noKept]`, `x86_fnSpec_of_bufReaches`, `x86_fnSpec_of_pureReaches`, `x86_fnSpec_of_absProg[_from]`, `memRel_alloc_*_in` |
-| Static x86-64 ELF64 init, `execve(2)` stack layout, & `memPool` carving | [`Process/ElfInit.lean`](Process/ElfInit.lean), [`Process/StaticCarve.lean`](Process/StaticCarve.lean) | `checkElfHeaderSummary`, `loadState_world_init`, `elab_x86_static_carve`, `extract_x86_loaded_ctx`, `extract_x86_writable_init`, `elfRunsTo_of_carve_static` |
+| Static x86-64 ELF64 init, `execve(2)` stack layout, `memPool` carving, & single-thread MT bridge | [`Process/ElfInit.lean`](Process/ElfInit.lean), [`Process/StaticCarve.lean`](Process/StaticCarve.lean), [`Process/MtSingleBridge.lean`](Process/MtSingleBridge.lean) | `checkElfHeaderSummary`, `loadState_world_init`, `elab_x86_static_carve`, `extract_x86_loaded_ctx`, `extract_x86_writable_init`, `elfRunsTo_of_carve_static` |
 | `x86V4Arch`, `L0Machine`, Cert 1/2 checkers, & core ALU/flags/mem rules | [`V4/README.md`](V4/README.md) | `x86V4Arch`, `x86CallConvTable`, `x86IslandSpec`, `x86SyscallContract`, `x86L0Machine`, `x86CheckData`, `Rules{Alu,FlagsCtrl,Mem}` |
-| Conformance stubs, emitter alignment, V5 smoke tests, W^X JIT, & `.classicCt` crypto acid tests | [`Testing/AdversarialShapes.lean`](Testing/AdversarialShapes.lean), [`Testing/V4EmitterAlignmentTests.lean`](Testing/V4EmitterAlignmentTests.lean), [`Testing/V5ProgramTests.lean`](Testing/V5ProgramTests.lean), [`Testing/WxJitTests.lean`](Testing/WxJitTests.lean), [`Testing/Effects/SubroutineCtTests.lean`](Testing/Effects/SubroutineCtTests.lean), [`Testing/Effects/SubroutineCtAllocTests.lean`](Testing/Effects/SubroutineCtAllocTests.lean), [`Testing/Effects/SubroutineCtExtTests.lean`](Testing/Effects/SubroutineCtExtTests.lean), [`Testing/Effects/CryptoAcidTestCt.lean`](Testing/Effects/CryptoAcidTestCt.lean) | 8 CISC architectural shapes, verbatim `vdec-x86` Cert 1/2 checks, Tiers 0/1/2 tests, one-way W^X JIT tests, `.classicCt` adequacy + 7 negative witnesses, `EnvModel.linuxAlloc` + randomness-tape/`NoResidue`/streaming CT tests, and GCC `-O2` crypto acid tests (`chacha20_quarter_round`, `chacha20_xor_stream`, `ct_shl_public_count`, `ct_zeroize`, `aead_open`) |
+| Unified x86-64 SC concurrency semantics, Iris cameras/ghosts/invariants, IPM, `SeqLift`, & adequacy | [`Concurrent.lean`](Concurrent.lean), `Concurrent/{Adequacy,Cameras,ElfBridge,Ghost,Invariants,Ipm,SeqLift,Steps,SyscallSteps,World,Wp}.lean` | Multi-threaded x86-64 SC `Wp`, ghost state/invariants, IPM, sequential-to-concurrent `SeqLift`, syscall steps, ELF bridge, & adequacy |
+| Conformance stubs, emitter alignment, V5 smoke tests, W^X JIT, `.classicCt` crypto acid tests, & SC concurrency smoke tests | [`Testing/AdversarialShapes.lean`](Testing/AdversarialShapes.lean), [`Testing/V4EmitterAlignmentTests.lean`](Testing/V4EmitterAlignmentTests.lean), [`Testing/V5ProgramTests.lean`](Testing/V5ProgramTests.lean), [`Testing/WxJitTests.lean`](Testing/WxJitTests.lean), [`Testing/Effects/SubroutineCtTests.lean`](Testing/Effects/SubroutineCtTests.lean), [`Testing/Effects/SubroutineCtAllocTests.lean`](Testing/Effects/SubroutineCtAllocTests.lean), [`Testing/Effects/SubroutineCtExtTests.lean`](Testing/Effects/SubroutineCtExtTests.lean), [`Testing/Effects/CryptoAcidTestCt.lean`](Testing/Effects/CryptoAcidTestCt.lean), [`Testing/Concurrency/SmokeTests.lean`](Testing/Concurrency/SmokeTests.lean) | 8 CISC architectural shapes, verbatim `vdec-x86` Cert 1/2 checks, Tiers 0/1/2 tests, one-way W^X JIT tests, `.classicCt` adequacy + 7 negative witnesses, `EnvModel.linuxAlloc` + randomness-tape/`NoResidue`/streaming CT tests, GCC `-O2` crypto acid tests (`chacha20_quarter_round`, `chacha20_xor_stream`, `ct_shl_public_count`, `ct_zeroize`, `aead_open`), and SC concurrency smoke tests |
 
 ---
 
 ## Size & Complexity Summary
 
-`ProofLib/X86` keeps its core verification library compact (`48` library modules, plus `14` test suites) by sharing all ISA-agnostic separation-logic tactics, object-linking cores, ELF carving, and three-tier V5 IR semantics/tactics directly from [`ProofLib/Core/`](../Core/lakefile.toml):
+`ProofLib/X86` keeps its core verification library compact (`61` library modules, plus `15` test suites) by sharing all ISA-agnostic separation-logic tactics, object-linking cores, ELF carving, and three-tier V5 IR semantics/tactics directly from [`ProofLib/Core/`](../Core/lakefile.toml):
 
 | Directory | Lean Files | Lines of Code | Scope |
 | :--- | :---: | :---: | :--- |
-| `ProofLib/X86.lean` + `Testing.lean` | 2 | 83 | Top-level library & test suite barrels |
-| `Core/` | 7 | 10,372 | Register bank, decode invariance, camera world, raw operational, effect & syscall rules |
-| `Logic/` + `Sep/` | 5 | 7,213 | Sealed `X86.SepProp`, Hoare & effect rules, SysV stack frames, `SepAlgebra` tactics |
+| `ProofLib/X86.lean` + `Testing.lean` | 2 | 84 | Top-level library & test suite barrels |
+| `Core/` | 7 | 10,373 | Register bank, decode invariance, camera world, raw operational, effect & syscall rules |
+| `Logic/` + `Sep/` | 5 | 7,214 | Sealed `X86.SepProp`, Hoare & effect rules, SysV stack frames, `SepAlgebra` tactics |
 | `SymExec/` | 1 | 927 | Minimal retained single-step rules for `_start`, CRT, and non-whitelisted syscalls |
 | `Object/` | 2 | 1,615 | `x86RelocArch`, byte-level ELF64 relocations, and per-atom SL predicates |
 | `ABI/` | 3 | 919 | System V AMD64 ABI, canonical `FnSpec`/`FnSpecAt`, and `.traced` `CtTrace`/`CtFnSpec` |
-| `Effects/` | 4 | 10,210 | `SpecsX86.Ct` adequacy (`SubroutineCt`), `EnvModel.linuxAlloc` (`SubroutineCtAlloc`), single-branch `ComputesCTDeclass` (`SubroutineCtDeclass`), and randomness-tape/`NoResidue`/streaming CT (`SubroutineCtExt`) |
-| `Lowering/` | 13 | 29,142 | Placement-generic relocation/decode soundness, extended integer/bit/atomic & SSE2/FP rules |
+| `Effects/` | 4 | 10,999 | `SpecsX86.Ct` adequacy (`SubroutineCt`), `EnvModel.linuxAlloc` (`SubroutineCtAlloc`), single-branch `ComputesCTDeclass` (`SubroutineCtDeclass`), and randomness-tape/`NoResidue`/streaming CT (`SubroutineCtExt`) |
+| `Lowering/` | 13 | 29,287 | Placement-generic relocation/decode soundness, extended integer/bit/atomic & SSE2/FP rules |
 | `Program/` | 2 | 843 | Direct V5 `X86ProgLinked` (`MidProg`) and Tiers 0/1/2 exports (`Mem2Reg`/`BufReaches`/`AbsMem`) |
-| `Process/` | 3 | 2,731 | Static ELF64 initialization, `FastElf`, `elab_x86_static_carve`, and `elfRunsTo_of_carve_static` |
+| `Process/` | 4 | 3,311 | Static ELF64 initialization, `FastElf`, `elab_x86_static_carve`, `MtSingleBridge`, and `elfRunsTo_of_carve_static` |
 | `V4/` | 7 | 4,632 | `x86V4Arch`, `L0Machine`, Cert 1/2 checkers, & core architecture/lowering infrastructure |
-| `Testing/` | 14 | 24,007 | Adversarial shapes, emitter alignment, V5 smoke tests, W^X JIT, `.classicCt` / `linuxAlloc` / `SubroutineCtExt` adequacy, & crypto acid tests |
-| **Total (`ProofLib/X86`)** | **63** | **92,694** | **Zero `Arm64` imports, zero `sorry`, standard kernel axioms only** |
+| `Concurrent/` (+ `Concurrent.lean`) | 12 | 18,073 | Unified x86-64 SC concurrency semantics, Iris cameras/ghosts/invariants, IPM, `SeqLift`, syscall steps, ELF bridge, & adequacy |
+| `Testing/` | 15 | 25,913 | Adversarial shapes, emitter alignment, V5 smoke tests, W^X JIT, `.classicCt` / `linuxAlloc` / `SubroutineCtExt` adequacy, crypto acid tests, & SC concurrency smoke tests |
+| **Total (`ProofLib/X86`)** | **77** | **114,190** | **Zero `Arm64` imports, zero `sorry`, standard kernel axioms only** |
 
 ---
 
@@ -109,6 +112,10 @@ timeout 600 lake -d ProofLib/X86 build --no-ansi --wfail
 # 2. Run the x86-64 liftability census on a static EM_X86_64 ELF or .o file
 cargo run --release --locked --manifest-path tools/Cargo.toml -p vdec-x86 --bin x86-decompile -- \
   --v4-census path/to/my_bin
+
+# 3. Run trust guards and Rust oracle/lifter tests
+./scripts/tcb-map --check
+cargo test --locked --manifest-path tools/vdec/vdec-x86/Cargo.toml
 ```
 
 > **Module hygiene:** Every `.lean` file under `ProofLib/X86/` starts with `module` and uses private `import` by default, restricting `public import` strictly to signature types and never using `import all` or nested `lean-toolchain` files.

@@ -392,13 +392,13 @@ private def tryRunTacticClose (g : MVarId) (tac : TSyntax `tactic) : TacticM Boo
   catch _ => restoreState saved; return false
 
 private def tryCloseNeGoal (g : MVarId) : TacticM Bool := do
-  if ← g.assumptionCore then return true
+  if ← withReducibleAndInstances g.assumptionCore then return true
   if ← tryRunTacticClose g (← `(tactic| omega)) then return true
   tryRunTacticClose g (← `(tactic| decide))
 
 /-- Deterministic, zero-backtracking closer for trivial side-condition subgoals. -/
 private def tryCloseTrivial (g : MVarId) (rwFVars : Array FVarId := #[]) : TacticM Bool := do
-  if ← g.assumptionCore then return true
+  if ← withReducibleAndInstances g.assumptionCore then return true
   let ty ← g.withContext do whnfR (← g.getType)
   if (matchApp? ty ``Eq 3).isSome then
     let saved ← saveState

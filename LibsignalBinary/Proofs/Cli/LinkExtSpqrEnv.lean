@@ -125,7 +125,7 @@ open LibsignalBinary.Proofs.Cli.MainExecStartup (
   cliShaHwStorageInv cliMkMallocngGib2RawOnExit cliMkMallocngGib2OnExit
   cliMkMallocngGib2Raw cliMkMallocngGib2
 )
-open LibsignalBinary.Proofs.Cli.MainExecStartup1 (CliStartupPlacement cliInputs0 cliMuslAllocDepsGib2)
+open LibsignalBinary.Proofs.Cli.MainExecStartup1 (CliCpuCryptoCtx CliStartupPlacement cliInputs0 cliMuslAllocDepsGib2)
 open LibsignalBinary.Proofs.Cli.MainExecStartup2 (CliMainStartupCtx CliAbortEnv CliAbortTidEnv CliAbortPre)
 open LibsignalBinary.Proofs.Cli.LinkSpqrPanicsAux (CliSpqrPanicPlacement CliSpqrPanicRoCtx)
 open LibsignalBinary.Proofs.Cli.SpqrSendCutPoints (sckaKeyInfoAtom)
@@ -824,6 +824,22 @@ theorem mainCtx_to_lse {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   rw [hfull.extra.sym_lse]
   dsimp only [CliMainStartupCtx]; sep_frame
 
+theorem mainCtx_to_cpuCrypto {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {m : MallocngIface onExit pl} {ExtraLoaded : SepProp} {sp0 : BitVec 64} {i : Inputs}
+    {phdrAddr entryAddr tp : BitVec 64} {phnum : Nat} {lseFlag : BitVec 8} {featWord : BitVec 64} :
+    CliMainStartupCtx m ExtraLoaded sp0 i phdrAddr entryAddr tp phnum lseFlag featWord ⊢
+      CliCpuCryptoCtx := by
+  dsimp only [CliMainStartupCtx]; sep_frame
+
+theorem mainCtx_to_lseFlagGuard {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {m : MallocngIface onExit pl} {ExtraLoaded : SepProp} {sp0 : BitVec 64} {i : Inputs}
+    {phdrAddr entryAddr tp : BitVec 64} {phnum : Nat} {lseFlag : BitVec 8} {featWord : BitVec 64} :
+    CliMainStartupCtx m ExtraLoaded sp0 i phdrAddr entryAddr tp phnum lseFlag featWord ⊢
+      VerifiedLibraries.RustStd.lseFlagGuard lseFlag :=
+  Entails.trans mainCtx_to_cpuCrypto
+    (Entails.trans (by unfold CliCpuCryptoCtx; sep_frame : CliCpuCryptoCtx ⊢ AtomSep.cpuLse)
+      (VerifiedLibraries.RustStd.lseFlagGuard_of_cpuLse lseFlag))
+
 private theorem execveEnvpPtr_align8 {sp0 : BitVec 64} (hsp : sp0.toNat % 16 = 0)
     (inputs : Arm64.Process.ProcessInputs) :
     (execveEnvpPtr sp0 inputs).toNat % 8 = 0 := by
@@ -989,7 +1005,9 @@ theorem cliPanicLocContracts_of_nonProtocolNoMlKem {onExit : ProcessOutcome → 
     mainCtx_to_mCtx
     (by dsimp only [mainCtx, CliMainStartupCtx]; sep_frame)
     (by dsimp only [mainCtx, CliMainStartupCtx]; sep_frame)
+    (by dsimp only [mainCtx, CliMainStartupCtx]; sep_frame)
     (mainCtx_to_lse hfull)
+    mainCtx_to_lseFlagGuard
     (mainCtx_to_emptyEnviron hfull)
     habort
 

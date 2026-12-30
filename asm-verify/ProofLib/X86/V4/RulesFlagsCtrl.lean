@@ -128,7 +128,7 @@ private theorem x86EnvAgrees_update_gpr {locMap : X86LocMap} {env xs : List Val}
     (fun l hNot _ => by cases l with
       | gpr r => have hne : r ≠ dst := fun h => by subst h; exact hNot 0 (by simp)
                  simp [x86LocEnv, reg64_read_write_ne rb hne]
-      | xmm _ => rfl | flag f => cases f <;> rfl)
+      | xmm _ | ymmHi _ => rfl | flag f => cases f <;> rfl)
 
 private theorem x86EnvAgrees_update_cmp_flags {locMap : X86LocMap} {env xs : List Val} {rb : X86Regs} {rf : RFlags} {n : Nat}
     (hag : x86EnvAgrees locMap env rb) (hLen : xs.length = n) (hDf : rf.df = rb.rflags.df)
@@ -138,7 +138,7 @@ private theorem x86EnvAgrees_update_cmp_flags {locMap : X86LocMap} {env xs : Lis
       [(.flag .cf, 5), (.flag .zf, 4), (.flag .sf, 3), (.flag .of, 2), (.flag .pf, 0)]) (xs ++ env) (rb.setRFlags rf) := by
   have hSK : x86EnvAgrees (killLocMap (shiftLocMap n locMap) (.flag .af)) (xs ++ env) rb := by rw [← hLen]; exact x86EnvAgrees_kill (x86EnvAgrees_push_list hag xs) (.flag .af)
   refine x86EnvAgrees_setLocs _ (fun l v hm => by simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hm; rcases hm with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> simpa [x86LocEnv, X86Regs.setRFlags] using ‹_›) (fun l v hl hNot => by
-    rw [x86EnvAgrees_lookup hSK hl]; cases l with | gpr _ => rfl | xmm _ => rfl | flag fl => cases fl with
+    rw [x86EnvAgrees_lookup hSK hl]; cases l with | gpr _ | xmm _ | ymmHi _ => rfl | flag fl => cases fl with
       | df => simp [x86LocEnv, X86Regs.setRFlags, hDf] | af => simp [killLocMap] at hl
       | cf => exact absurd (by simp) (hNot 5) | zf => exact absurd (by simp) (hNot 4) | sf => exact absurd (by simp) (hNot 3) | of => exact absurd (by simp) (hNot 2) | pf => exact absurd (by simp) (hNot 0))
 
@@ -149,7 +149,8 @@ private theorem x86EnvAgrees_update_flags6 {locMap : X86LocMap} {env xs : List V
     (hDst : ∀ l v, (l, v) ∈ dstUpd → envGet (xs ++ env) v = x86LocEnv rbF l)
     (hGpr : ∀ g, (∀ v', (.gpr g, v') ∉ dstUpd) → rbMid.readReg64 g = rb.readReg64 g) (hXmm : ∀ x, rbMid.readXmm x = rb.readXmm x)
     (hCf : envGet (xs ++ env) 6 = .bool rf.cf) (hZf : envGet (xs ++ env) 5 = .bool rf.zf) (hSf : envGet (xs ++ env) 4 = .bool rf.sf)
-    (hOf : envGet (xs ++ env) 3 = .bool rbF.rflags.of) (hPf : envGet (xs ++ env) 1 = .bool rf.pf) (hAf : envGet (xs ++ env) 0 = .bool rbF.rflags.af) :
+    (hOf : envGet (xs ++ env) 3 = .bool rbF.rflags.of) (hPf : envGet (xs ++ env) 1 = .bool rf.pf) (hAf : envGet (xs ++ env) 0 = .bool rbF.rflags.af)
+    (hVecHi : ∀ x, rbMid.readYmmHi x = rb.readYmmHi x := by intro _; rfl) :
     x86EnvAgrees (setLocsMap (shiftLocMap n locMap) (dstUpd ++ [(.flag .cf, 6), (.flag .zf, 5), (.flag .sf, 4), (.flag .of, 3), (.flag .pf, 1), (.flag .af, 0)])) (xs ++ env) rbF := by
   have hSh : x86EnvAgrees (shiftLocMap n locMap) (xs ++ env) rb := by rw [← hLen]; exact x86EnvAgrees_push_list hag xs
   refine x86EnvAgrees_setLocs _ (fun l v hm => by
@@ -165,6 +166,7 @@ private theorem x86EnvAgrees_update_flags6 {locMap : X86LocMap} {env xs : List V
     rw [x86EnvAgrees_lookup hSh hl]; cases l with
     | gpr g => simpa [x86LocEnv, hGpr g (fun v' hm => hNot v' (List.mem_append_left _ hm))] using (x86LocEnv_eq_of_agreeExcept hAg (l := .gpr g) (by simp [agreeExceptPreservesLoc])).symm
     | xmm x => simpa [x86LocEnv, hXmm x] using (x86LocEnv_eq_of_agreeExcept hAg (l := .xmm x) rfl).symm
+    | ymmHi x => simpa [x86LocEnv, hVecHi x] using (x86LocEnv_eq_of_agreeExcept hAg (l := .ymmHi x) rfl).symm
     | flag fl => cases fl with
       | df => simpa [x86LocEnv, hMid, hDf] using (x86LocEnv_eq_of_agreeExcept hAg (l := .flag .df) rfl).symm
       | cf => exact absurd (by simp) (hNot 6) | zf => exact absurd (by simp) (hNot 5) | sf => exact absurd (by simp) (hNot 4)

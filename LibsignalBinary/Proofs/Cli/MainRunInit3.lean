@@ -40,6 +40,8 @@ import LibsignalBinary.Proofs.Cli.MainRunBundleLeaves2
 import LibsignalBinary.Proofs.Cli.MainRun1b
 import LibsignalBinary.Proofs.Cli.MainRunEpilogue
 import LibsignalBinary.Proofs.Cli.MainRun1
+import LibsignalBinary.Proofs.Common.FastSep
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `libsignal_cli::run` — `Call::Init` Stage 2b (`B97 → B228`)
@@ -59,6 +61,8 @@ public section
 
 namespace LibsignalBinary.Proofs.Cli.MainRunInit3
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open ProofLib.V4 (AllocaId Val W Op Term wpOps)
@@ -120,6 +124,53 @@ open LibsignalBinary.Generated.Cli (
 )
 
 /-! ## 1. `OpkHold`, `InitFrame3Gap`, `finish_b289/288/287_ok`, & Symbol Helpers -/
+
+private theorem mri3_a_le_add3 {a b c x : Nat} (h : a + b + c ≤ x) : a ≤ x :=
+  Nat.le_trans (Nat.le_add_right a b) (Nat.le_trans (Nat.le_add_right (a + b) c) h)
+private theorem mri3_b_le_sub_add3 {a b c x : Nat} (h : a + b + c ≤ x) : b ≤ x - a :=
+  Nat.add_sub_cancel_left a b ▸ Nat.sub_le_sub_right (Nat.le_trans (Nat.le_add_right (a + b) c) h) a
+private theorem mri3_c_le_of_add3_sub2 {a b c x y : Nat} (h1 : a + b + c ≤ x) (h2 : x - a - b ≤ y) : c ≤ y :=
+  Nat.le_trans (Nat.add_sub_cancel_left (a + b) c ▸ Nat.sub_le_sub_right h1 (a + b)) (Nat.sub_add_eq x a b ▸ h2)
+private theorem mri3_sub_add3_le_sub {a b c x y : Nat} (h : x - a - b ≤ y) : x - (a + b + c) ≤ y - c :=
+  Nat.sub_add_eq x (a + b) c ▸ Nat.sub_le_sub_right (Nat.sub_add_eq x a b ▸ h) c
+private theorem mri3_fl_of_sub2 {fl a b c x y : Nat} (h1 : fl ≤ x - (a + b + c)) (h2 : x - a - b ≤ y) : fl ≤ y - c :=
+  Nat.le_trans h1 (mri3_sub_add3_le_sub h2)
+private theorem mri3_a_le_of_add4 {a b c d x : Nat} (h : a + b + c + d ≤ x) : a ≤ x :=
+  Nat.le_trans (Nat.le_add_right a b) (Nat.le_trans (Nat.le_add_right _ c) (Nat.le_trans (Nat.le_add_right _ d) h))
+private theorem mri3_fl_of_sub_add4 {fl a b c d x : Nat} (h : fl ≤ x - (a + b + c + d)) : fl ≤ x - a :=
+  Nat.le_trans h (Nat.sub_le_sub_left (Nat.le_trans (Nat.le_add_right a b) (Nat.le_trans (Nat.le_add_right _ c) (Nat.le_add_right _ d))) x)
+private theorem mri3_bcd_le_sub_of_add4 {a b c d x : Nat} (h : a + b + c + d ≤ x) : b + c + d ≤ x - a := by
+  rw [Nat.add_assoc a b c, Nat.add_assoc a (b + c) d] at h
+  exact Nat.add_sub_cancel_left a (b + c + d) ▸ Nat.sub_le_sub_right h a
+private theorem mri3_sub_add4_of_step {a b c d x y : Nat} (h : (x - a) - (b + c + d) ≤ y) : x - (a + b + c + d) ≤ y := by
+  rw [Nat.add_assoc a b c, Nat.add_assoc a (b + c) d, Nat.sub_add_eq]; exact h
+private theorem mri3_fl_of_sub4_step {fl a b c d x y : Nat} (h1 : fl ≤ x - (a + b + c + d)) (h2 : (x - a) - (b + c + d) ≤ y) : fl ≤ y :=
+  Nat.le_trans h1 (mri3_sub_add4_of_step h2)
+private theorem mri3_s1_in {c1 c2 c3 c4 x : Nat} (h : c1 + c2 + c3 + c4 ≤ x) : c1 ≤ x := mri3_a_le_of_add4 h
+private theorem mri3_s1_fl {fl c1 c2 c3 c4 x : Nat} (h : fl ≤ x - (c1 + c2 + c3 + c4)) : fl ≤ x - c1 := mri3_fl_of_sub_add4 h
+private theorem mri3_s2_in {c1 c1' c2 c3 c4 x y : Nat} (hle : c1' ≤ c1) (h1 : c1 + c2 + c3 + c4 ≤ x) (h2 : x - c1' ≤ y) : c2 ≤ y :=
+  Nat.le_trans (Nat.add_sub_cancel_left c1 c2 ▸ Nat.sub_le_sub_right (Nat.le_trans (Nat.le_add_right _ c3) (Nat.le_trans (Nat.le_add_right _ c4) h1)) c1)
+    (Nat.le_trans (Nat.sub_le_sub_left hle x) h2)
+private theorem mri3_s2_sub {c1 c1' c2 x y : Nat} (hle : c1' ≤ c1) (h2 : x - c1' ≤ y) : x - (c1 + c2) ≤ y - c2 :=
+  Nat.sub_add_eq x c1 c2 ▸ Nat.sub_le_sub_right (Nat.le_trans (Nat.sub_le_sub_left hle x) h2) c2
+private theorem mri3_s2_fl {fl c1 c1' c2 c3 c4 x y : Nat} (hle : c1' ≤ c1) (h1 : fl ≤ x - (c1 + c2 + c3 + c4)) (h2 : x - c1' ≤ y) : fl ≤ y - c2 :=
+  Nat.le_trans h1 (Nat.le_trans (Nat.sub_le_sub_left (Nat.le_trans (Nat.le_add_right _ c3) (Nat.le_add_right _ c4)) x) (mri3_s2_sub hle h2))
+private theorem mri3_s3_sub {c1 c1' c2 c3 x y z : Nat} (hle : c1' ≤ c1) (h2 : x - c1' ≤ y) (h3 : y - c2 ≤ z) : x - (c1 + c2 + c3) ≤ z - c3 :=
+  Nat.sub_add_eq x (c1 + c2) c3 ▸ Nat.sub_le_sub_right (Nat.le_trans (mri3_s2_sub hle h2) h3) c3
+private theorem mri3_s3_in {c1 c1' c2 c3 c4 x y z : Nat} (hle : c1' ≤ c1) (h1 : c1 + c2 + c3 + c4 ≤ x) (h2 : x - c1' ≤ y) (h3 : y - c2 ≤ z) : c3 ≤ z :=
+  Nat.le_trans (Nat.add_sub_cancel_left (c1 + c2) c3 ▸ Nat.sub_le_sub_right (Nat.le_trans (Nat.le_add_right _ c4) h1) (c1 + c2))
+    (Nat.le_trans (mri3_s2_sub hle h2) h3)
+private theorem mri3_s3_fl {fl c1 c1' c2 c3 c4 x y z : Nat} (hle : c1' ≤ c1) (h1 : fl ≤ x - (c1 + c2 + c3 + c4)) (h2 : x - c1' ≤ y) (h3 : y - c2 ≤ z) : fl ≤ z - c3 :=
+  Nat.le_trans h1 (Nat.le_trans (Nat.sub_le_sub_left (Nat.le_add_right _ c4) x) (mri3_s3_sub hle h2 h3))
+private theorem mri3_s4_in {c1 c1' c2 c3 c4 x y z w : Nat} (hle : c1' ≤ c1) (h1 : c1 + c2 + c3 + c4 ≤ x) (h2 : x - c1' ≤ y) (h3 : y - c2 ≤ z) (h4 : z - c3 ≤ w) : c4 ≤ w :=
+  Nat.le_trans (Nat.add_sub_cancel_left (c1 + c2 + c3) c4 ▸ Nat.sub_le_sub_right h1 (c1 + c2 + c3))
+    (Nat.le_trans (mri3_s3_sub hle h2 h3) h4)
+private theorem mri3_s4_sub {c1 c1' c2 c3 c4 x y z w : Nat} (hle : c1' ≤ c1) (h2 : x - c1' ≤ y) (h3 : y - c2 ≤ z) (h4 : z - c3 ≤ w) : x - (c1 + c2 + c3 + c4) ≤ w - c4 :=
+  Nat.sub_add_eq x (c1 + c2 + c3) c4 ▸ Nat.sub_le_sub_right (Nat.le_trans (mri3_s3_sub hle h2 h3) h4) c4
+private theorem mri3_s4_fl {fl c1 c1' c2 c3 c4 x y z w : Nat} (hle : c1' ≤ c1) (h1 : fl ≤ x - (c1 + c2 + c3 + c4)) (h2 : x - c1' ≤ y) (h3 : y - c2 ≤ z) (h4 : z - c3 ≤ w) : fl ≤ w - c4 :=
+  Nat.le_trans h1 (mri3_s4_sub hle h2 h3 h4)
+private theorem mri3_s5_end {c1 c1' c2 c3 c4 x y z w u : Nat} (hle : c1' ≤ c1) (h2 : x - c1' ≤ y) (h3 : y - c2 ≤ z) (h4 : z - c3 ≤ w) (h5 : w - c4 ≤ u) : x - (c1 + c2 + c3 + c4) ≤ u :=
+  Nat.le_trans (mri3_s4_sub hle h2 h3 h4) h5
 
 private theorem bupd_elim_mid {A B R Q : SepProp} [AtomSep.IPM.ElimBupd Q]
     (h : (A ∗ B ∗ R) ⊢ Q) : (A ∗ (|==> B) ∗ R) ⊢ Q :=
@@ -1369,7 +1420,7 @@ theorem run_b97_to_b149_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
         ptsTo (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_61Atom.id) .discarded spkFileBytes ∗
         m.Heap pa2 sa2) ∗ _) ?_
   refine sepConj_mono (pure_sepConj_intro_left
-    ⟨rfl, rfl, rfl, rfl, by decide, by omega, by omega, h61Bnd, hDirLen, by omega, by omega⟩ Entails.rfl)
+    ⟨rfl, rfl, rfl, rfl, by decide, by omega, by omega, h61Bnd, hDirLen, mri3_a_le_add3 hPa22, mri3_a_le_add3 hSa22⟩ Entails.rfl)
     (AtomSep.sepImp_intro ?_)
   dsimp only [runWpOps]
   refine Entails.trans (by sep_perm :
@@ -1406,7 +1457,7 @@ theorem run_b97_to_b149_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     _ ⊢ (ptsToUninit (ab 0 + 5968#64) 24 ∗ openatCap ∗ fsTreeOwn dqFs tree ∗
         ptsTo pathPtr .full (pathBytes bundleDir spkFileBytes) ∗ m.Heap paP saP) ∗ _) ?_
   refine sepConj_mono (pure_sepConj_intro_left
-    ⟨rfl, rfl, rfl, h5968Nz, h5968Al, h5968Bnd, hpathSlBnd, hbv.2.2.1, by omega, by omega⟩ Entails.rfl)
+    ⟨rfl, rfl, rfl, h5968Nz, h5968Al, h5968Bnd, hpathSlBnd, hbv.2.2.1, mri3_b_le_sub_add3 hPa22, mri3_b_le_sub_add3 hSa22⟩ Entails.rfl)
     (AtomSep.sepImp_intro ?_)
   dsimp only [runWpOps]
   refine pull_fourth_r ?_
@@ -1443,10 +1494,10 @@ theorem run_b97_to_b149_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
         rCap lCap bCap pathCap pa3 sa3 qTail rName bundleDir lName regBs rDev regId ik st
         (openatCap ∗ fsTreeOwn dqFs tree ∗ F)
         hpl hctx hrt hm hAbBnd hsret hStack hrLe hr63 hrNe hlLe hl63 hlNe hbLe hb63 hbNe hpath63
-        (by omega) (by omega)
+        (mri3_c_le_of_add3_sub2 hPa22 hpa3) (mri3_c_le_of_add3_sub2 hSa22 hsa3)
         (Entails.trans (by sep_perm)
           (hErr (Or.inl hspkRead) (pa3 - mallocPhysCost 22) (sa3 - mallocSlotsCost 22)
-            (by omega) (by omega))))
+            (mri3_fl_of_sub2 hPaFl22 hpa3) (mri3_fl_of_sub2 hSaFl22 hsa3))))
   | some spkFile =>
     refine sepExists_l fun sCap => sepExists_l fun sPtr =>
       sepExists_l fun pa3 => sepExists_l fun sa3 =>
@@ -1552,7 +1603,7 @@ theorem run_b97_to_b149_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
       refine Entails.trans (by sep_perm :
         _ ⊢ (ptsToUninit (ab 0 + 1232#64) 48 ∗ ptsTo sPtr .full spkFile ∗ m.Heap pa3 sa3) ∗ _) ?_
       refine sepConj_mono (pure_sepConj_intro_left
-        ⟨rfl, rfl, rfl, Nat.lt_of_le_of_lt hsLe hs63, h1232Bnd, by omega, by omega, by omega⟩ Entails.rfl)
+        ⟨rfl, rfl, rfl, Nat.lt_of_le_of_lt hsLe hs63, h1232Bnd, by omega, mri3_c_le_of_add3_sub2 hPa14 hpa3, mri3_c_le_of_add3_sub2 hSa14 hsa3⟩ Entails.rfl)
         (AtomSep.sepForall_intro fun _ => AtomSep.sepImp_intro ?_)
       dsimp only [runWpOps, SplitSignedResultOwn]
       cases hss : LibsignalBinary.Proofs.Cli.ParseDefs.splitSigned spkFile with
@@ -1664,7 +1715,7 @@ theorem run_b97_to_b149_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
             (sroa_split_signed_err w0 w1 w2 w3 w4 w5)
             (Entails.trans (by sep_perm)
               (hErr (Or.inr ⟨spkFile, hspkRead, hss⟩)
-                (pa3 - 2 * mallocPhysCost 14) (sa3 - 2 * mallocSlotsCost 14) (by omega) (by omega))))
+                (pa3 - 2 * mallocPhysCost 14) (sa3 - 2 * mallocSlotsCost 14) (mri3_fl_of_sub2 hPaFl14 hpa3) (mri3_fl_of_sub2 hSaFl14 hsa3))))
       | some res =>
         rcases res with ⟨spkId, spkKeyRaw, spkSig⟩
         dsimp only
@@ -1694,7 +1745,7 @@ theorem run_b97_to_b149_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
         exact Entails.trans (by dsimp only [Val.encodeLE]; rw [← BitVec.add_assoc sPtr]; sep_perm)
           (hB149 spkFile spkKeyRaw spkSig spkId sCap sPtr
             (pa3 - 2 * mallocPhysCost 14) (sa3 - 2 * mallocSlotsCost 14)
-            hspkRead hss hsLe hs63 hsNe hsBnd (by omega) (by omega))
+            hspkRead hss hsLe hs63 hsNe hsBnd (mri3_sub_add3_le_sub hpa3) (mri3_sub_add3_le_sub hsa3))
     -- Enter `B145` for `some spkFile`: free `pathPtr` if `pathCap ≠ 0`, jump to `hB147Ok`.
     prog_enter; v5_ipm_do (repeat (first | prog_pure | prog_load)); dsimp only [wpOps]; prog_term
     have hpath64 : pathCap < 2 ^ 64 := Nat.lt_trans hpath63 (by decide)
@@ -2134,7 +2185,7 @@ theorem run_b149_to_b150_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
         (openatCap ∗ fsTreeOwn dqFs tree ∗ F)
         hpl_d hctx_d hrt hm hAbBnd hsret (by omega) hs63 hr63 hlLe hl63 hlNe hb63
         (sroa_read_closure_err w0 w1 w2 w3 w4 w5)
-        (Entails.trans (by sep_perm) (hErr hkpkRead pa4 sa4 (by omega) (by omega))))
+        (Entails.trans (by sep_perm) (hErr hkpkRead pa4 sa4 (Nat.le_trans hPaFl hpa4) (Nat.le_trans hSaFl hsa4))))
   | some kpkFile =>
     dsimp only
     refine Entails.trans (by sep_perm :
@@ -2331,7 +2382,7 @@ theorem run_b150_to_b152_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
   refine Entails.trans (by sep_perm :
     _ ⊢ (ptsToUninit (ab 0 + 1232#64) 48 ∗ ptsTo kPtr .full kpkFile ∗ m.Heap pa4 sa4) ∗ _) ?_
   refine sepConj_mono (pure_sepConj_intro_left
-    ⟨rfl, rfl, rfl, Nat.lt_of_le_of_lt hkLe hk63, h1232Bnd, by omega, by omega, by omega⟩ Entails.rfl)
+    ⟨rfl, rfl, rfl, Nat.lt_of_le_of_lt hkLe hk63, h1232Bnd, by omega, mri3_a_le_of_add4 hPaIn, mri3_a_le_of_add4 hSaIn⟩ Entails.rfl)
     (AtomSep.sepForall_intro fun _ => AtomSep.sepImp_intro ?_)
   dsimp only [runWpOps, SplitSignedResultOwn]
   cases hkss : LibsignalBinary.Proofs.Cli.ParseDefs.splitSigned kpkFile with
@@ -2464,7 +2515,7 @@ theorem run_b150_to_b152_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
         (sroa_b189_err w0 w1 w2 w3 w4 w5)
         (Entails.trans (by sep_perm)
           (hErr (Or.inl hkss) (pa4 - 2 * mallocPhysCost 14) (sa4 - 2 * mallocSlotsCost 14)
-            (by omega) (by omega))))
+            (mri3_fl_of_sub_add4 hPaFl) (mri3_fl_of_sub_add4 hSaFl))))
   | some res =>
     rcases res with ⟨kpkId, kpkKeyRaw, kpkSig⟩
     dsimp only
@@ -2535,7 +2586,7 @@ theorem run_b150_to_b152_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
           ptsTo (pl.atomAddr cst16_offa0Atom.id) .discarded opkFileBytes ∗
           openatCap ∗ fsTreeOwn dqFs tree ∗ m.Heap pa4' sa4') ∗ _) ?_
     refine sepConj_mono (pure_sepConj_intro_left
-      ⟨rfl, rfl, rfl, rfl, by decide, h1232Bnd, by omega, ha0Bnd, hbv.2.2.2.2, by omega, by omega⟩ Entails.rfl)
+      ⟨rfl, rfl, rfl, rfl, by decide, h1232Bnd, by omega, ha0Bnd, hbv.2.2.2.2, mri3_bcd_le_sub_of_add4 hPaIn, mri3_bcd_le_sub_of_add4 hSaIn⟩ Entails.rfl)
       (AtomSep.sepImp_intro ?_)
     dsimp only [runWpOps]
     refine Entails.trans (Entails.of_eq (AtomSep.sepConj_comm _ _)) ?_
@@ -2653,7 +2704,7 @@ theorem run_b150_to_b152_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
           hpl_d hctx_d hrt hm hAbBnd hsret (by omega) hk63 hs63 hr63 hlLe hl63 hlNe hb63
           (sroa_read_closure_err w0 w1 w2 w3 w4 w5)
           (Entails.trans (by sep_perm)
-            (hErr (Or.inr ⟨⟨kpkId, kpkKeyRaw, kpkSig, hkss⟩, hopkRead⟩) pa5 sa5 (by omega) (by omega))))
+            (hErr (Or.inr ⟨⟨kpkId, kpkKeyRaw, kpkSig, hkss⟩, hopkRead⟩) pa5 sa5 (mri3_fl_of_sub4_step hPaFl hpa5) (mri3_fl_of_sub4_step hSaFl hsa5))))
     | some opkFile =>
       dsimp only
       refine Entails.trans (by sep_perm :
@@ -2692,7 +2743,7 @@ theorem run_b150_to_b152_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
         (Entails.trans (AtomSep.sepConj_elim_right _ _) ?_)
       exact Entails.trans (by dsimp only [Val.encodeLE]; simp only [BitVec.add_assoc]; rw [← BitVec.add_assoc kPtr, ← BitVec.add_assoc sPtr]; sep_perm)
         (hB152 kpkKeyRaw kpkSig opkFile kpkId oCap oPtr pa5 sa5 hkss hopkRead
-          hoLe ho63 hoNe hoBnd (by omega) (by omega))
+          hoLe ho63 hoNe hoBnd (mri3_sub_add4_of_step hpa5) (mri3_sub_add4_of_step hsa5))
 
 /-! ## 4. Stage 2b-3: Optional One-Time Pre-Key (`B152 → B228`) -/
 
@@ -3505,7 +3556,7 @@ theorem run_b152_to_b228_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
           ptsToUninit (ab 0 + 984#64) 6) ∗ _) ?_
     refine Entails.trans (sepConj_mono_left _ hOpkNone) ?_
     exact Entails.trans (by dsimp only [Val.encodeLE]; simp only [BitVec.add_assoc]; rw [← BitVec.add_assoc kPtr, ← BitVec.add_assoc sPtr]; sep_perm)
-      (hFinishB226 none none pa5 sa5 (Or.inl ⟨rfl, rfl, rfl⟩) (by omega) (by omega))
+      (hFinishB226 none none pa5 sa5 (Or.inl ⟨rfl, rfl, rfl⟩) (Nat.sub_le _ _) (Nat.sub_le _ _))
   · have hLenPos : 0 < opkFile.length := List.length_pos_of_ne_nil hEmpty
     have hLenLt64 : opkFile.length < 2 ^ 64 := Nat.lt_trans (Nat.lt_of_le_of_lt hoLe ho63) (by decide)
     have hLenNe0 : (BitVec.ofNat 64 opkFile.length == 0#64) = false := by
@@ -3655,9 +3706,9 @@ theorem run_b152_to_b228_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
           (sroa_b223_err w0 w1 w2 w3 w4 w5)
           (Entails.trans (by sep_perm)
             (hErr ⟨hEmpty, Or.inl hsid⟩ (pa5 - mallocPhysCost 14) (sa5 - mallocSlotsCost 14)
-              (by omega) (by omega))))
+              hPaFl hSaFl)))
       dsimp only [Val.as64]; simp only [hAsInt32]
-      refine Entails.trans (by sep_perm : _ ⊢ ctx ∗ _) (Entails.trans (AtomSep.sepConj_elim_right _ _) (by sep_perm))
+      sep_perm
     | some res =>
       rcases res with ⟨opkId, opkKeyRaw⟩
       dsimp only
@@ -3757,7 +3808,7 @@ theorem run_b152_to_b228_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
             (word64OfBytesLE ik.publicKey.bytes.toList 16) opkPk pad7 _ hAbBnd hpad7
             (Entails.trans (by rw [← BitVec.add_assoc kPtr, ← BitVec.add_assoc sPtr]; sep_perm)
               (hFinishB226 (some opkId) (some opkPk) (pa5 - mallocPhysCost 14) (sa5 - mallocSlotsCost 14)
-                (Or.inr ⟨opkId, opkKeyRaw, opkPk, hEmpty, hsid, hpk, rfl, rfl⟩) (by omega) (by omega))))
+                (Or.inr ⟨opkId, opkKeyRaw, opkPk, hEmpty, hsid, hpk, rfl, rfl⟩) (Nat.le_refl _) (Nat.le_refl _))))
       | error err =>
         have hErrPeek : CurvePubKeyResultOwn (ab 0 + 1232#64) .full (.error err) ⊢
             ptsToU8 (ab 0 + 1232#64) .full 1#8 ∗
@@ -3889,7 +3940,7 @@ theorem run_b152_to_b228_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
             hpl_d hctx_d hrt hm hAbBnd hsret (by omega) ho63 hk63 hs63 hr63 hlLe hl63 hlNe hb63
             (Entails.trans (by sep_perm)
               (hErr ⟨hEmpty, Or.inr ⟨opkId, opkKeyRaw, err, hsid, hpk⟩⟩
-                (pa5 - mallocPhysCost 14) (sa5 - mallocSlotsCost 14) (by omega) (by omega))))
+                (pa5 - mallocPhysCost 14) (sa5 - mallocSlotsCost 14) hPaFl hSaFl)))
 
 /-! ## 5. Stage 2b Top Composition (`B97 → B228`) -/
 
@@ -4031,12 +4082,16 @@ theorem run_b97_to_b228_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
          Val.int .w64 bPtr, Val.int .w64 (BitVec.ofNat 64 bundleDir.length),
          Val.int .w64 (word64OfBytesLE ik.publicKey.bytes.toList 16)] := by
   dsimp only [INIT_STAGE2B_PHYS, INIT_STAGE2B_SLOTS] at hPaIn hSaIn hPaFl hSaFl hB228
-  have hMP : 2 * mallocPhysCost 14 ≤ Nat.max (mallocPhysCost 22) (2 * mallocPhysCost 14) := Nat.le_max_right _ _
-  have hMS : 2 * mallocSlotsCost 14 ≤ Nat.max (mallocSlotsCost 22) (2 * mallocSlotsCost 14) := Nat.le_max_right _ _
+  have hMP : PATH_PHYS + IO_CALL_PHYS + 2 * mallocPhysCost 14 ≤
+      PATH_PHYS + IO_CALL_PHYS + Nat.max (mallocPhysCost 22) (2 * mallocPhysCost 14) :=
+    Nat.add_le_add_left (Nat.le_max_right _ _) _
+  have hMS : PATH_SLOTS + IO_CALL_SLOTS + 2 * mallocSlotsCost 14 ≤
+      PATH_SLOTS + IO_CALL_SLOTS + Nat.max (mallocSlotsCost 22) (2 * mallocSlotsCost 14) :=
+    Nat.add_le_add_left (Nat.le_max_right _ _) _
   refine run_b97_to_b149_ok m deps sretPtr storesPtr rPtr lPtr bPtr rCap lCap bCap pa2 sa2
     physFloor slotsFloor qTail dqFs tree rName bundleDir lName regBs rDev regId ik st F
     hpl hctx hrt hm hAb hsret hStack hru hreg4 hrLe hr63 hrNe hlLe hl63 hlNe hbLe hb63 hbNe hbBnd hbv
-    (by omega) (by omega) (by omega) (by omega)
+    (mri3_s1_in hPaIn) (mri3_s1_in hSaIn) (mri3_s1_fl hPaFl) (mri3_s1_fl hSaFl)
     (fun hE => hErr (match hE with
       | Or.inl h => Or.inl h
       | Or.inr ⟨sf, hsf, hss⟩ => Or.inr ⟨sf, hsf, Or.inl hss⟩))
@@ -4046,7 +4101,7 @@ theorem run_b97_to_b228_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     pa3 sa3 physFloor slotsFloor qTail dqFs tree rName bundleDir lName regBs spkFile spkKeyRaw
     rDev regId spkId ik st F hpl hctx hrt hm hAb hsret hStack hsLe hs63 hsNe hrLe hr63 hrNe
     hlLe hl63 hlNe hbLe hb63 hbNe hbBnd hbv
-    (by omega) (by omega) (by omega) (by omega)
+    (mri3_s2_in hMP hPaIn hpa3) (mri3_s2_in hMS hSaIn hsa3) (mri3_s2_fl hMP hPaFl hpa3) (mri3_s2_fl hMS hSaFl hsa3)
     (fun hkE => hErr (Or.inr ⟨spkFile, hspkRead, Or.inr ⟨⟨spkId, spkKeyRaw, spkSig, hss⟩, Or.inl hkE⟩⟩))
     ?_
   intro kpkFile kCap kPtr pa4 sa4 hkpkRead hkLe hk63 hkNe hkBnd hpa4 hsa4
@@ -4054,7 +4109,8 @@ theorem run_b97_to_b228_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     pa4 sa4 physFloor slotsFloor qTail dqFs tree rName bundleDir lName regBs spkFile spkKeyRaw kpkFile
     rDev regId spkId ik st F hpl hctx hrt hm hAb hsret hStack hkLe hk63 hkNe hkBnd hsLe hs63 hsNe
     hrLe hr63 hrNe hlLe hl63 hlNe hbLe hb63 hbNe hbBnd hbv
-    (by omega) (by omega) (by omega) (by omega)
+    (mri3_s3_in hMP hPaIn hpa3 hpa4) (mri3_s3_in hMS hSaIn hsa3 hsa4)
+    (mri3_s3_fl hMP hPaFl hpa3 hpa4) (mri3_s3_fl hMS hSaFl hsa3 hsa4)
     (fun hE => hErr (Or.inr ⟨spkFile, hspkRead, Or.inr ⟨⟨spkId, spkKeyRaw, spkSig, hss⟩,
       Or.inr ⟨kpkFile, hkpkRead, match hE with
         | Or.inl h => Or.inl h
@@ -4065,7 +4121,8 @@ theorem run_b97_to_b228_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     pa5 sa5 physFloor slotsFloor qTail dqFs tree rName bundleDir lName regBs spkFile spkKeyRaw kpkFile kpkKeyRaw opkFile
     rDev regId spkId kpkId ik st F hpl hctx hrt hm hAb hsret hStack hoLe ho63 hoNe hoBnd hkLe hk63 hkNe
     hsLe hs63 hsNe hrLe hr63 hrNe hlLe hl63 hlNe hbLe hb63 hbNe
-    (by omega) (by omega) (by omega) (by omega)
+    (mri3_s4_in hMP hPaIn hpa3 hpa4 hpa5) (mri3_s4_in hMS hSaIn hsa3 hsa4 hsa5)
+    (mri3_s4_fl hMP hPaFl hpa3 hpa4 hpa5) (mri3_s4_fl hMS hSaFl hsa3 hsa4 hsa5)
     (fun ⟨hNe, hE⟩ => hErr (Or.inr ⟨spkFile, hspkRead, Or.inr ⟨⟨spkId, spkKeyRaw, spkSig, hss⟩,
       Or.inr ⟨kpkFile, hkpkRead, Or.inr ⟨⟨kpkId, kpkKeyRaw, kpkSig, hkss⟩,
         Or.inr ⟨opkFile, hopkRead, hNe, hE⟩⟩⟩⟩⟩))
@@ -4073,6 +4130,7 @@ theorem run_b97_to_b228_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
   intro optId optPk pa6 sa6 hOpt hpa6 hsa6
   exact hB228 spkFile spkKeyRaw spkSig kpkFile kpkKeyRaw kpkSig opkFile spkId kpkId optId optPk
     kCap sCap kPtr sPtr pa6 sa6 hspkRead hss hkpkRead hkss hopkRead hOpt
-    hkLe hk63 hkNe hkBnd hsLe hs63 hsNe hsBnd (by omega) (by omega)
+    hkLe hk63 hkNe hkBnd hsLe hs63 hsNe hsBnd
+    (mri3_s5_end hMP hpa3 hpa4 hpa5 hpa6) (mri3_s5_end hMS hsa3 hsa4 hsa5 hsa6)
 
 end LibsignalBinary.Proofs.Cli.MainRunInit3

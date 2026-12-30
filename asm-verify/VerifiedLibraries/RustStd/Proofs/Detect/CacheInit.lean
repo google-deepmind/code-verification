@@ -13,10 +13,9 @@ public import ProofLib.Arm64
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
 public import VerifiedLibraries.MuslRust.Proofs.Contracts
 public import VerifiedLibraries.RustStd.Proofs.Detect.AtHwcap
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import VerifiedLibraries.RustStd.Proofs.CcTable
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Detect.CacheInitV4
 
 /-!
@@ -207,15 +206,12 @@ private theorem wpOps_pureOrAlloca8Loads_erased
     (ab : ProofLib.V4.AllocaId → BitVec 64)
     (onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop)
     (bs78 : List (BitVec 8)) (hbs78 : bs78.length = 78)
-    (hNw : (ab 0 + 8#64).toNat + 78 ≤ 2 ^ 64)
     (ops : List ProofLib.V4.Op) (env : List ProofLib.V4.Val)
     (k : List ProofLib.V4.Val → SepProp) (P : SepProp)
     (hChk : isPureOrAlloca8Load 8 86 ops = true)
     (hCont : ∀ env' : List ProofLib.V4.Val,
-      (ProofLib.V4.Shallow.interp (L := ProofLib.Arm64.V4.arm64V4Arch.logic)
-        (memStateSingleMut (ab 0 + 8#64) bs78) ∗ P) ⊢ k env') :
-    (ProofLib.V4.Shallow.interp (L := ProofLib.Arm64.V4.arm64V4Arch.logic)
-      (memStateSingleMut (ab 0 + 8#64) bs78) ∗ P) ⊢
+      (ptsTo (ab 0 + 8#64) .full bs78 ∗ P) ⊢ k env') :
+    (ptsTo (ab 0 + 8#64) .full bs78 ∗ P) ⊢
       ProofLib.V4.wpOps ProofLib.Arm64.V4.arm64V4Arch .erased envCtx cfg ab onExit ops env k := by
   unfold isPureOrAlloca8Load at hChk
   split at hChk
@@ -240,14 +236,13 @@ private theorem wpOps_pureOrAlloca8Loads_erased
       apply BitVec.eq_of_toNat_eq
       simp
       omega
-    refine wpOps_cons_load_shallow_off_erased (oid := 0)
-      (o := ⟨.mut, ⟨ab 0 + 8#64, bs78.length⟩⟩) (off := d)
-      rfl (show (ab 0 + 8#64).toNat + bs78.length ≤ 2 ^ 64 by omega) (memStateSingleMut_wellSized _ _)
+    refine ProofLib.V4.Tactics.wpOps_load_slice_erased (A := ProofLib.Arm64.V4.arm64V4Arch)
+      (base := ab 0 + 8#64) (dq := .full) (bs := bs78) (idx := d) (F := P)
       hAddr (by simp [hbs78, ProofLib.V4.MemW.bytes]; omega) ?_
-    exact wpOps_pureOrAlloca8Loads_erased envCtx cfg ab onExit bs78 hbs78 hNw rest _ k P hrest hCont
+    exact wpOps_pureOrAlloca8Loads_erased envCtx cfg ab onExit bs78 hbs78 rest _ k P hrest hCont
   · rename_i pop args rest _
     refine ProofLib.V4.Tactics.wpOps_pure_erased_step_val (A := ProofLib.Arm64.V4.arm64V4Arch) rfl ?_
-    exact wpOps_pureOrAlloca8Loads_erased envCtx cfg ab onExit bs78 hbs78 hNw rest _ k P hChk hCont
+    exact wpOps_pureOrAlloca8Loads_erased envCtx cfg ab onExit bs78 hbs78 rest _ k P hChk hCont
   · cases hChk
 
 private theorem or_bit63_getLsbD (v : BitVec 64) :
@@ -294,7 +289,7 @@ theorem detect_and_init_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPla
       (pl.atomAddr rNvNtNtCs8QWq7jKUpUa_10std_detect6detect5cache21detect_and_initializeAtom.id)
       ctx
       (detectAndInitSpec pl libcAddr auxvPtr dqLibc dqAuxv auxPairs) := by
-  open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges AtomSep.ABI.V2 in
+  open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5 AtomSep.ABI.V2 in
   let gotAddr := pl.gotSlot (.sym stdDetectCacheSym false)
   let cacheAddr := pl.symAddr stdDetectCacheSym
   let getauxvalV4 : V4CallSpec SepProp := {
@@ -450,8 +445,8 @@ theorem detect_and_init_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPla
          R_aux ∗ StdDetectCacheOwn pl ∗ ptsToUninit (ab 0) 192)) ?_
     refine pure_sepConj_elim_left fun hab_bnd => ?_
     -- Block 0: call `getauxval(16)`, call `getauxval(26)`, rule out dead block 3
-    wp_erased_enter
-    wp_erased_pure
+    prog_enter
+    prog_pure_n 128
     refine wpOps_call_erased_rule arm64V4Arch envCtx { tlsBase := 0#64 } ab (fun out _ => onExit out)
       (spec := getauxvalV4)
       (F := GotSlotFrozen pl (.sym stdDetectCacheSym false) ∗
@@ -481,7 +476,7 @@ theorem detect_and_init_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPla
              StdDetectCacheOwn pl ∗ ptsToUninit (ab 0) 192)) ?_
         refine pure_sepConj_elim_left fun hhw1 => ?_
         subst hhw1
-        wp_erased_pure
+        prog_pure_n 128
         refine wpOps_call_erased_rule arm64V4Arch envCtx { tlsBase := 0#64 } ab (fun out _ => onExit out)
           (spec := getauxvalV4)
           (F := GotSlotFrozen pl (.sym stdDetectCacheSym false) ∗
@@ -505,12 +500,11 @@ theorem detect_and_init_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPla
                  R_aux ∗ StdDetectCacheOwn pl ∗ ptsToUninit (ab 0) 192)) ?_
             refine pure_sepConj_elim_left fun hhw2 => ?_
             subst hhw2
-            wp_erased_pure
-            wp_erased_term
-            simp only [BitVec.zero_or, or_ne_zero_of_disj hhwcap_nz, Bool.false_eq_true, ↓reduceIte]
+            prog_steps_block
+            simp only [or_ne_zero_of_disj hhwcap_nz, Bool.false_eq_true, ↓reduceIte]
             -- Block 1: call `AtHwcap::from` into `ab 0 + 8#64`, then step blocks 1..14
-            wp_erased_enter
-            wp_erased_pure
+            prog_enter
+            prog_pure_n 128
             have hsplit192 : ptsToUninit (ab 0) 192 ⊢
                 ptsToUninit (ab 0 + 8#64) 78 ∗
                 ptsToUninit (ab 0) 8 ∗
@@ -562,17 +556,15 @@ theorem detect_and_init_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPla
                 ptsToUninit (ab 0) 8 ∗ ptsToUninit (ab 0 + 86#64) 106 ∗
                 GotSlotFrozen pl (.sym stdDetectCacheSym false) ∗ R_aux ∗ StdDetectCacheOwn pl
               have hLift78 : (ptsTo (ab 0 + 8#64) .full bs78 ∗ Frame) ⊢
-                  (Shallow.interp (L := arm64V4Arch.logic) (memStateSingleMut (ab 0 + 8#64) bs78) ∗ Frame) := by
-                rw [memStateSingleMut_interp_eq]; exact Entails.refl _
+                  (ptsTo (ab 0 + 8#64) .full bs78 ∗ Frame) := Entails.refl _
               refine Entails.trans hLift78 ?_
               -- Bottom-up block proofs: 14 → 13 → 11/12 → 10 → 8/9 → 7 → 6 → 5 → 2/4 → 1 tail
               have hBlk14 : ∀ b14args : List Val,
-                  (Shallow.interp (L := arm64V4Arch.logic) (memStateSingleMut (ab 0 + 8#64) bs78) ∗ Frame) ⊢
+                  (ptsTo (ab 0 + 8#64) .full bs78 ∗ Frame) ⊢
                     wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } cacheInit_l2 ab
                       postFn postFn (fun out _ => onExit out) 14 b14args := by
                 intro b14args
-                rw [memStateSingleMut_interp_eq]
-                wp_erased_enter
+                prog_enter
                 dsimp only [Frame, StdDetectCacheOwn, StdDetectCacheWords]
                 refine Entails.trans (by sep_perm :
                   _ ⊢ (∃ₛ v0 v1 v2 : BitVec 64,
@@ -588,10 +580,7 @@ theorem detect_and_init_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPla
                 refine sepExists_elim fun v1 => ?_
                 rw [sepExists_sepConj_left]
                 refine sepExists_elim fun v2 => ?_
-                wp_erased_pure
-                have hpageGot : (gotAddr &&& 0xfffffffffffff000#64) + (gotAddr &&& 0x0000000000000fff#64) =
-                    gotAddr := by
-                  simpa [Obj.pageOf, Obj.lo12Of] using AtomSep.Pure.pageOf_add_lo12Of gotAddr
+                prog_pure_n 128
                 refine Entails.trans (by dsimp only [GotSlotFrozen]; rw [bytesLE8_eq_leBytes64]; sep_perm :
                   _ ⊢ ptsTo gotAddr .discarded (leBytes64 cacheAddr) ∗
                     (ptsTo cacheAddr .full (leBytes64 v0) ∗
@@ -600,15 +589,15 @@ theorem detect_and_init_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPla
                      ptsTo (ab 0 + 8#64) .full bs78 ∗
                      ptsToUninit (ab 0) 8 ∗ ptsToUninit (ab 0 + 86#64) 106 ∗ R_aux)) ?_
                 refine wpOps_load_ptsTo_erased (A := arm64V4Arch) (a := gotAddr)
-                  (by simp [envGet, envCtx, arm64V4Arch, hpageGot]) (by simp) ?_
+                  (by simp [envGet, envCtx, arm64V4Arch]) (by simp) ?_
                 rw [val_decodeLE_w64]
-                wp_erased_pure
-                wp_erased_store
-                wp_erased_pure
-                wp_erased_store
-                wp_erased_pure
-                wp_erased_store
-                wp_erased_term
+                prog_pure_n 128
+                prog_store
+                prog_pure_n 128
+                prog_store
+                prog_pure_n 128
+                prog_store
+                prog_term
                 dsimp only [postFn]
                 have hCacheInit : ∀ a b : BitVec 64,
                     (ptsTo cacheAddr .full (leBytes64 (a ||| 0x8000000000000000#64)) ∗
@@ -655,74 +644,74 @@ theorem detect_and_init_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPla
                   exact by sep_perm
                 exact hPost14 _ _
               have hBlk13 : ∀ b13args : List Val,
-                  (Shallow.interp (L := arm64V4Arch.logic) (memStateSingleMut (ab 0 + 8#64) bs78) ∗ Frame) ⊢
+                  (ptsTo (ab 0 + 8#64) .full bs78 ∗ Frame) ⊢
                     wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } cacheInit_l2 ab
                       postFn postFn (fun out _ => onExit out) 13 b13args := by
                 intro b13args
-                wp_erased_enter
-                refine wpOps_pureOrAlloca8Loads_erased _ _ _ _ bs78 hbs78 hout_bnd _ _ _ _ (by decide +kernel) fun _ => ?_
+                prog_enter
+                refine wpOps_pureOrAlloca8Loads_erased _ _ _ _ bs78 hbs78 _ _ _ _ (by decide +kernel) fun _ => ?_
                 refine wpTerm_br_erased (A := arm64V4Arch) ?_
                 exact hBlk14 _
               have hBlk10 : ∀ b10args : List Val,
-                  (Shallow.interp (L := arm64V4Arch.logic) (memStateSingleMut (ab 0 + 8#64) bs78) ∗ Frame) ⊢
+                  (ptsTo (ab 0 + 8#64) .full bs78 ∗ Frame) ⊢
                     wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } cacheInit_l2 ab
                       postFn postFn (fun out _ => onExit out) 10 b10args := by
                 intro b10args
-                wp_erased_enter
-                refine wpOps_pureOrAlloca8Loads_erased _ _ _ _ bs78 hbs78 hout_bnd _ _ _ _ (by decide +kernel) fun _ => ?_
+                prog_enter
+                refine wpOps_pureOrAlloca8Loads_erased _ _ _ _ bs78 hbs78 _ _ _ _ (by decide +kernel) fun _ => ?_
                 refine wpTerm_condBr_erased (A := arm64V4Arch) ?_
                 split
-                · wp_erased_enter
-                  refine wpOps_pureOrAlloca8Loads_erased _ _ _ _ bs78 hbs78 hout_bnd _ _ _ _ (by decide +kernel) fun _ => ?_
+                · prog_enter
+                  refine wpOps_pureOrAlloca8Loads_erased _ _ _ _ bs78 hbs78 _ _ _ _ (by decide +kernel) fun _ => ?_
                   refine wpTerm_br_erased (A := arm64V4Arch) ?_
                   exact hBlk13 _
-                · wp_erased_enter
-                  refine wpOps_pureOrAlloca8Loads_erased _ _ _ _ bs78 hbs78 hout_bnd _ _ _ _ (by decide +kernel) fun _ => ?_
+                · prog_enter
+                  refine wpOps_pureOrAlloca8Loads_erased _ _ _ _ bs78 hbs78 _ _ _ _ (by decide +kernel) fun _ => ?_
                   refine wpTerm_br_erased (A := arm64V4Arch) ?_
                   exact hBlk13 _
               have hBlk9 : ∀ b9args : List Val,
-                  (Shallow.interp (L := arm64V4Arch.logic) (memStateSingleMut (ab 0 + 8#64) bs78) ∗ Frame) ⊢
+                  (ptsTo (ab 0 + 8#64) .full bs78 ∗ Frame) ⊢
                     wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } cacheInit_l2 ab
                       postFn postFn (fun out _ => onExit out) 9 b9args := by
                 intro b9args
-                wp_erased_enter
-                refine wpOps_pureOrAlloca8Loads_erased _ _ _ _ bs78 hbs78 hout_bnd _ _ _ _ (by decide +kernel) fun _ => ?_
+                prog_enter
+                refine wpOps_pureOrAlloca8Loads_erased _ _ _ _ bs78 hbs78 _ _ _ _ (by decide +kernel) fun _ => ?_
                 refine wpTerm_br_erased (A := arm64V4Arch) ?_
                 exact hBlk10 _
               have hBlk5 : ∀ b5args : List Val,
-                  (Shallow.interp (L := arm64V4Arch.logic) (memStateSingleMut (ab 0 + 8#64) bs78) ∗ Frame) ⊢
+                  (ptsTo (ab 0 + 8#64) .full bs78 ∗ Frame) ⊢
                     wpBlockTerm arm64V4Arch .erased envCtx { tlsBase := 0#64 } cacheInit_l2 ab
                       postFn postFn (fun out _ => onExit out) 5 b5args := by
                 intro b5args
-                wp_erased_enter
-                refine wpOps_pureOrAlloca8Loads_erased _ _ _ _ bs78 hbs78 hout_bnd _ _ _ _ (by decide +kernel) fun _ => ?_
+                prog_enter
+                refine wpOps_pureOrAlloca8Loads_erased _ _ _ _ bs78 hbs78 _ _ _ _ (by decide +kernel) fun _ => ?_
                 refine wpTerm_condBr_erased (A := arm64V4Arch) ?_
                 split
                 · exact hBlk9 _
-                · wp_erased_enter
-                  refine wpOps_pureOrAlloca8Loads_erased _ _ _ _ bs78 hbs78 hout_bnd _ _ _ _ (by decide +kernel) fun _ => ?_
+                · prog_enter
+                  refine wpOps_pureOrAlloca8Loads_erased _ _ _ _ bs78 hbs78 _ _ _ _ (by decide +kernel) fun _ => ?_
                   refine wpTerm_condBr_erased (A := arm64V4Arch) ?_
                   split
                   · exact hBlk9 _
-                  · wp_erased_enter
-                    refine wpOps_pureOrAlloca8Loads_erased _ _ _ _ bs78 hbs78 hout_bnd _ _ _ _ (by decide +kernel) fun _ => ?_
+                  · prog_enter
+                    refine wpOps_pureOrAlloca8Loads_erased _ _ _ _ bs78 hbs78 _ _ _ _ (by decide +kernel) fun _ => ?_
                     refine wpTerm_condBr_erased (A := arm64V4Arch) ?_
                     split
                     · exact hBlk9 _
-                    · wp_erased_enter
-                      refine wpOps_pureOrAlloca8Loads_erased _ _ _ _ bs78 hbs78 hout_bnd _ _ _ _ (by decide +kernel) fun _ => ?_
+                    · prog_enter
+                      refine wpOps_pureOrAlloca8Loads_erased _ _ _ _ bs78 hbs78 _ _ _ _ (by decide +kernel) fun _ => ?_
                       refine wpTerm_br_erased (A := arm64V4Arch) ?_
                       exact hBlk10 _
               -- Finish Block 1 tail (48 ops) → branch to Block 4 or Block 2 → Block 5
-              refine wpOps_pureOrAlloca8Loads_erased _ _ _ _ bs78 hbs78 hout_bnd _ _ _ Frame (by decide +kernel) fun _ => ?_
+              refine wpOps_pureOrAlloca8Loads_erased _ _ _ _ bs78 hbs78 _ _ _ Frame (by decide +kernel) fun _ => ?_
               refine wpTerm_condBr_erased (A := arm64V4Arch) ?_
               split
-              · wp_erased_enter
-                refine wpOps_pureOrAlloca8Loads_erased _ _ _ _ bs78 hbs78 hout_bnd _ _ _ _ (by decide +kernel) fun _ => ?_
+              · prog_enter
+                refine wpOps_pureOrAlloca8Loads_erased _ _ _ _ bs78 hbs78 _ _ _ _ (by decide +kernel) fun _ => ?_
                 refine wpTerm_br_erased (A := arm64V4Arch) ?_
                 exact hBlk5 _
-              · wp_erased_enter
-                refine wpOps_pureOrAlloca8Loads_erased _ _ _ _ bs78 hbs78 hout_bnd _ _ _ _ (by decide +kernel) fun _ => ?_
+              · prog_enter
+                refine wpOps_pureOrAlloca8Loads_erased _ _ _ _ bs78 hbs78 _ _ _ _ (by decide +kernel) fun _ => ?_
                 refine wpTerm_br_erased (A := arm64V4Arch) ?_
                 exact hBlk5 _
           · refine Entails.trans (by sep_perm : _ ⊢ ⌜False⌝ ∗ _) ?_

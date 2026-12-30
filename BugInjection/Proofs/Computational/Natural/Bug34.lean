@@ -510,7 +510,7 @@ private theorem nat34_init_run_ok :
       cliRunEval nat34Hops fs0.entries (.init rName rDev (bytesOfString bundleDir)) {} [] nat34Tape.toList =
         .ok (st', []) ∧
       LibsignalBinary.Proofs.Cli.MainExec.CommitStoresValid fs0.tree st' ∧
-      fsView { fs0 with tree := commitStoresTree fs0.tree st' } (sessionFile (partyAddress .B)) =
+      fsView (fs0.setTree (commitStoresTree fs0.tree st')) (sessionFile (partyAddress .B)) =
         some (encodeRecordUnderExtras
           (fun _ => { x with aliceBaseKey := (keyPairOf realPEParams.C nat34SrkRaw).publicKey.serialize })
           g) := by
@@ -837,7 +837,7 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
   let rName := bytesOfString (partyAddress .B).name
   let rDev := BitVec.ofNat 8 (partyAddress .B).device
   obtain ⟨x_out, g_out, st', hinit_ok, hx_ek, hrun_dom, hrun_ev, hcom_valid, hfs_bug⟩ := nat34_init_run_ok
-  let oBug : Outcome := .exited 0 [] (fsView { fs0 with tree := commitStoresTree fs0.tree st' })
+  let oBug : Outcome := .exited 0 [] (fsView (fs0.setTree (commitStoresTree fs0.tree st')))
   have hpair := validAddressPair_partyAddress
   have hvB := validCliAddress_of_pair hpair .B
   obtain ⟨hascii, hfit, hparse_addr⟩ := pqCmd_argv_valid_for hvB cmd (Or.inl rfl)
@@ -1229,6 +1229,6 @@ theorem disproof_proof : BugInjection.Computational.BinaryRefinementRefuted muta
         dsimp only [Q0, oBug]
         exact congrArg (Outcome.exited 0 [])
           (LibsignalBinary.Proofs.Cli.MainExecStartup1.fsView_eq_fsViewOfEntries
-            { fs0 with tree := commitStoresTree fs0.tree st' }).symm
+            (fs0.setTree (commitStoresTree fs0.tree st'))).symm
 
 end BugInjection.Proofs.Computational.Natural.Bug34

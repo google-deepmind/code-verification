@@ -66,6 +66,7 @@ structure RustStdIface (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
           dq1 dq2 : Dfrac) (lseFlag thrByte : BitVec 8) (auxPairs : List (BitVec 64 × BitVec 64))
         (stdinBytes bufBytes outBytes : List (BitVec 8)) (e1 e2 : FdEntry)
         (mainStack physAvail slotsAvail : Nat) (P_main postMainRest : SepProp),
+        (appCtx ⊢ lseFlagGuard lseFlag) →
         LangStartMuslDeps onExit pl appCtx tp auxvPtr dqThr dqLibc dqAuxv dq1 dq2
           thrByte auxPairs stdinBytes e1 e2 →
         AbiCallOk onExit mainFnAddr appCtx
@@ -87,6 +88,7 @@ structure RustStdIface (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
           dq1 dq2 : Dfrac) (lseFlag thrByte : BitVec 8) (auxPairs : List (BitVec 64 × BitVec 64))
         (stdinBytes : List (BitVec 8)) (e1 e2 : FdEntry) (mainStack dropGlueStack : Nat)
         (P_main lineWriterPre lineWriterPost postMainRest : SepProp),
+        (appCtx ⊢ lseFlagGuard lseFlag) →
         LangStartMuslDeps onExit pl appCtx tp auxvPtr dqThr dqLibc dqAuxv dq1 dq2
           thrByte auxPairs stdinBytes e1 e2 →
         AbiCallOk onExit mainFnAddr appCtx
@@ -109,6 +111,7 @@ structure RustStdIface (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
           dq1 dq2 : Dfrac) (lseFlag thrByte : BitVec 8) (auxPairs : List (BitVec 64 × BitVec 64))
         (stdinBytes : List (BitVec 8)) (e1 e2 : FdEntry) (mainStack initStack : Nat)
         (P_main stdoutInitPre stdoutInitPost postMainRest : SepProp),
+        (appCtx ⊢ lseFlagGuard lseFlag) →
         LangStartMuslDeps onExit pl appCtx tp auxvPtr dqThr dqLibc dqAuxv dq1 dq2
           thrByte auxPairs stdinBytes e1 e2 →
         AbiCallOk onExit mainFnAddr appCtx
@@ -191,7 +194,7 @@ structure RustStdIface (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
 
   -- 5. `std::io::stdio::stdin` & `Read::read_to_end` (`BufReader<StdinRaw>` + `Stdin`)
   stdin_first_ok : ∀ (dqLse : Dfrac) (lseFlag : BitVec 8) (physAvail slotsAvail : Nat),
-    AbiCallOk onExit (pl.symAddr stdinSym) Ctx
+    AbiCallOk onExit (pl.symAddr stdinSym) (Ctx ∗ lseFlagGuard lseFlag)
       (stdinFirstInitSpec pl m dqLse lseFlag physAvail slotsAvail allocStackNeed)
   stdin_ready_ok : AbiCallOk onExit (pl.symAddr stdinSym) Ctx (stdinReadySpec pl m)
   bufreader_stdin_read_to_end_ok :
@@ -203,13 +206,13 @@ structure RustStdIface (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
   stdin_read_to_end_ok :
     ∀ (selfPtr vecPtr oldPtr : BitVec 64) (dqSelf dqLse dqPanic : Dfrac) (lseFlag : BitVec 8)
       (origStdin : List (BitVec 8)) (physAvail slotsAvail : Nat),
-      AbiCallOk onExit (pl.symAddr stdinReadToEndSym) Ctx
+      AbiCallOk onExit (pl.symAddr stdinReadToEndSym) (Ctx ∗ lseFlagGuard lseFlag)
         (stdinReadToEndSpec pl m selfPtr vecPtr oldPtr dqSelf dqLse dqPanic lseFlag origStdin
           physAvail slotsAvail allocStackNeed reallocStackNeed)
 
   -- 6. `OnceLock<Stdout>::initialize`, `<&Stdout as Write>::write_fmt`, & `stdio::__print`
   stdout_initialize_incomplete_ok : ∀ (dqLse : Dfrac) (lseFlag : BitVec 8) (physAvail slotsAvail : Nat),
-    AbiCallOk onExit (pl.atomAddr stdoutInitializeAtom.id) Ctx
+    AbiCallOk onExit (pl.atomAddr stdoutInitializeAtom.id) (Ctx ∗ lseFlagGuard lseFlag)
       (stdoutInitializeIncompleteSpec pl m dqLse lseFlag physAvail slotsAvail allocStackNeed)
   stdout_initialize_complete_ok : ∀ (bufBytes : List (BitVec 8)),
     AbiCallOk onExit (pl.atomAddr stdoutInitializeAtom.id) Ctx (stdoutInitializeCompleteSpec pl m bufBytes)
@@ -218,7 +221,7 @@ structure RustStdIface (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
       (argsPtr valPtr fmtFn : BitVec 64) (argsDq valDq : Dfrac) (v tp tid : BitVec 64)
       (dqRef dqStd dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8) (bufBytes outBytes : List (BitVec 8)),
       fmtFn = pl.symAddr displayU64Sym →
-      AbiCallOk onExit (pl.symAddr stdoutWriteFmtSym) Ctx
+      AbiCallOk onExit (pl.symAddr stdoutWriteFmtSym) (Ctx ∗ lseFlagGuard lseFlag)
         (stdoutWriteFmtU64Spec pl m selfRefPtr stdoutStructPtr templatePtr tdq
           argsPtr valPtr fmtFn argsDq valDq v tp tid dqRef dqStd dqTp dqTid dqLse lseFlag bufBytes outBytes)
   stdout_write_fmt_ok :
@@ -226,6 +229,7 @@ structure RustStdIface (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
       ∀ (selfRefPtr stdoutStructPtr templatePtr argsPtr tp tid : BitVec 64)
         (dqRef dqStd dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
         (fmtNeed : Nat) (fmtPre fmtPost : SepProp),
+        (appCtx ⊢ lseFlagGuard lseFlag) →
         (∀ (adapterPtr lockPtr : BitVec 64),
           adapterPtr = lockPtr + 8#64 → adapterPtr.toNat % 8 = 0 → lockPtr.toNat % 8 = 0 →
           AbiCallOk onExit (pl.symAddr "_RNvNtCs2kXltWtc1W_4core3fmt5write") appCtx
@@ -241,7 +245,7 @@ structure RustStdIface (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
       (argsDq valDq : Dfrac) (v tp tid : BitVec 64) (dqCap dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
       (physAvail slotsAvail : Nat) (outBytes : List (BitVec 8)),
       fmtFn = pl.symAddr displayU64Sym →
-      AbiCallOk onExit (pl.symAddr stdioPrintSym) Ctx
+      AbiCallOk onExit (pl.symAddr stdioPrintSym) (Ctx ∗ lseFlagGuard lseFlag)
         (stdioPrintU64FirstSpec pl m templatePtr tdq argsPtr valPtr fmtFn argsDq valDq v
           tp tid dqCap dqTp dqTid dqLse lseFlag physAvail slotsAvail allocStackNeed outBytes)
   stdio_print_u64_ready_ok :
@@ -249,13 +253,14 @@ structure RustStdIface (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
       (argsDq valDq : Dfrac) (v tp tid : BitVec 64) (dqCap dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
       (outBytes : List (BitVec 8)),
       fmtFn = pl.symAddr displayU64Sym →
-      AbiCallOk onExit (pl.symAddr stdioPrintSym) Ctx
+      AbiCallOk onExit (pl.symAddr stdioPrintSym) (Ctx ∗ lseFlagGuard lseFlag)
         (stdioPrintU64ReadySpec pl m templatePtr tdq argsPtr valPtr fmtFn argsDq valDq v
           tp tid dqCap dqTp dqTid dqLse lseFlag outBytes)
   stdio_print_first_ok :
     ∀ {appCtx : SepProp} [SepPersistent appCtx], (appCtx ⊢ Ctx) →
       ∀ (templatePtr argsPtr tp tid : BitVec 64) (dqCap dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
         (physAvail slotsAvail fmtNeed : Nat) (outBuf : List (BitVec 8)) (fmtPre fmtPost : SepProp),
+        (appCtx ⊢ lseFlagGuard lseFlag) →
         (∀ (adapterPtr lockPtr bufPtr : BitVec 64),
           adapterPtr = lockPtr + 8#64 → adapterPtr.toNat % 8 = 0 → lockPtr.toNat % 8 = 0 →
           bufPtr ≠ 0#64 → bufPtr.toNat % 16 = 0 → bufPtr.toNat + Pure.STDOUT_BUF_CAP ≤ 2 ^ 64 →
@@ -273,6 +278,7 @@ structure RustStdIface (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     ∀ {appCtx : SepProp} [SepPersistent appCtx], (appCtx ⊢ Ctx) →
       ∀ (templatePtr argsPtr tp tid : BitVec 64) (dqCap dqOnce dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
         (fmtNeed : Nat) (fmtPre fmtPost : SepProp),
+        (appCtx ⊢ lseFlagGuard lseFlag) →
         (∀ (adapterPtr lockPtr : BitVec 64),
           adapterPtr = lockPtr + 8#64 → adapterPtr.toNat % 8 = 0 → lockPtr.toNat % 8 = 0 →
           AbiCallOk onExit (pl.symAddr "_RNvNtCs2kXltWtc1W_4core3fmt5write") appCtx
@@ -330,39 +336,44 @@ theorem do_reserve_grow_ok_in_ctx (selfPtr oldPtr : BitVec 64)
         physAvail slotsAvail rs.reallocStackNeed) :=
   AbiCallOk.mono_ctx hctx (rs.do_reserve_grow_ok selfPtr oldPtr elemAlign elemSize oldCap bs physAvail slotsAvail)
 
-theorem stdin_first_ok_in_ctx (dqLse : Dfrac) (lseFlag : BitVec 8) (physAvail slotsAvail : Nat) :
+theorem stdin_first_ok_in_ctx (dqLse : Dfrac) (lseFlag : BitVec 8) (physAvail slotsAvail : Nat)
+    (hlse : ctx ⊢ lseFlagGuard lseFlag) :
     AbiCallOk onExit (pl.symAddr stdinSym) ctx
       (stdinFirstInitSpec pl m dqLse lseFlag physAvail slotsAvail rs.allocStackNeed) :=
-  AbiCallOk.mono_ctx hctx (rs.stdin_first_ok dqLse lseFlag physAvail slotsAvail)
+  AbiCallOk.mono_ctx (ctx_with_lseFlagGuard hctx hlse) (rs.stdin_first_ok dqLse lseFlag physAvail slotsAvail)
 
 theorem stdin_read_to_end_ok_in_ctx (selfPtr vecPtr oldPtr : BitVec 64)
     (dqSelf dqLse dqPanic : Dfrac) (lseFlag : BitVec 8) (origStdin : List (BitVec 8))
-    (physAvail slotsAvail : Nat) :
+    (physAvail slotsAvail : Nat) (hlse : ctx ⊢ lseFlagGuard lseFlag) :
     AbiCallOk onExit (pl.symAddr stdinReadToEndSym) ctx
       (stdinReadToEndSpec pl m selfPtr vecPtr oldPtr dqSelf dqLse dqPanic lseFlag origStdin
         physAvail slotsAvail rs.allocStackNeed rs.reallocStackNeed) :=
-  AbiCallOk.mono_ctx hctx
+  AbiCallOk.mono_ctx (ctx_with_lseFlagGuard hctx hlse)
     (rs.stdin_read_to_end_ok selfPtr vecPtr oldPtr dqSelf dqLse dqPanic lseFlag origStdin physAvail slotsAvail)
 
 theorem stdio_print_u64_first_ok_in_ctx (templatePtr : BitVec 64) (tdq : Dfrac)
     (argsPtr valPtr fmtFn : BitVec 64) (argsDq valDq : Dfrac) (v tp tid : BitVec 64)
     (dqCap dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8) (physAvail slotsAvail : Nat)
-    (outBytes : List (BitVec 8)) (hfmt_fn : fmtFn = pl.symAddr displayU64Sym) :
+    (outBytes : List (BitVec 8)) (hfmt_fn : fmtFn = pl.symAddr displayU64Sym)
+    (hlse : ctx ⊢ lseFlagGuard lseFlag) :
     AbiCallOk onExit (pl.symAddr stdioPrintSym) ctx
       (stdioPrintU64FirstSpec pl m templatePtr tdq argsPtr valPtr fmtFn argsDq valDq v
         tp tid dqCap dqTp dqTid dqLse lseFlag physAvail slotsAvail rs.allocStackNeed outBytes) :=
-  AbiCallOk.mono_ctx hctx (rs.stdio_print_u64_first_ok templatePtr tdq argsPtr valPtr fmtFn
-    argsDq valDq v tp tid dqCap dqTp dqTid dqLse lseFlag physAvail slotsAvail outBytes hfmt_fn)
+  AbiCallOk.mono_ctx (ctx_with_lseFlagGuard hctx hlse)
+    (rs.stdio_print_u64_first_ok templatePtr tdq argsPtr valPtr fmtFn
+      argsDq valDq v tp tid dqCap dqTp dqTid dqLse lseFlag physAvail slotsAvail outBytes hfmt_fn)
 
 theorem stdio_print_u64_ready_ok_in_ctx (templatePtr : BitVec 64) (tdq : Dfrac)
     (argsPtr valPtr fmtFn : BitVec 64) (argsDq valDq : Dfrac) (v tp tid : BitVec 64)
     (dqCap dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8) (outBytes : List (BitVec 8))
-    (hfmt_fn : fmtFn = pl.symAddr displayU64Sym) :
+    (hfmt_fn : fmtFn = pl.symAddr displayU64Sym)
+    (hlse : ctx ⊢ lseFlagGuard lseFlag) :
     AbiCallOk onExit (pl.symAddr stdioPrintSym) ctx
       (stdioPrintU64ReadySpec pl m templatePtr tdq argsPtr valPtr fmtFn argsDq valDq v
         tp tid dqCap dqTp dqTid dqLse lseFlag outBytes) :=
-  AbiCallOk.mono_ctx hctx (rs.stdio_print_u64_ready_ok templatePtr tdq argsPtr valPtr fmtFn
-    argsDq valDq v tp tid dqCap dqTp dqTid dqLse lseFlag outBytes hfmt_fn)
+  AbiCallOk.mono_ctx (ctx_with_lseFlagGuard hctx hlse)
+    (rs.stdio_print_u64_ready_ok templatePtr tdq argsPtr valPtr fmtFn
+      argsDq valDq v tp tid dqCap dqTp dqTid dqLse lseFlag outBytes hfmt_fn)
 
 end InCtx
 end RustStdIface
@@ -374,17 +385,19 @@ local macro "rs_ctx" : tactic =>
     rdlAllocCtx, rdlDeallocCtx, rdlReallocCtx, stdinGlobalPanicCountSym, globalPanicCountSym] <;>
     sep_cancel)
 
-theorem buildDefaultReadToEndDeps {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {extraCtx : SepProp} [SepPersistent extraCtx] (m : MallocngIface onExit pl)
-    (hpl : RustStdPlacement pl) (hshims : RustStdAllocShimDeps onExit pl extraCtx m)
+private theorem buildDefaultReadToEndDepsInCtx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {extraCtx ctx : SepProp} [SepPersistent extraCtx] [SepPersistent ctx]
+    (m : MallocngIface onExit pl) (hpl : RustStdPlacement pl)
+    (hshims : RustStdAllocShimDeps onExit pl extraCtx m)
     (hmusl : RustStdIoMuslDeps onExit pl extraCtx) (origStdin : List (BitVec 8))
-    (physAvail slotsAvail : Nat) :
-    DefaultReadToEndDeps pl (RustStdCtx pl m extraCtx) m origStdin
+    (physAvail slotsAvail : Nat) (hctx : ctx ⊢ RustStdCtx pl m extraCtx) :
+    DefaultReadToEndDeps pl ctx m origStdin
       physAvail slotsAvail hshims.allocStackNeed hshims.reallocStackNeed := by
-  have hext : RustStdCtx pl m extraCtx ⊢ extraCtx := by rs_ctx
+  have hext : ctx ⊢ extraCtx := Entails.trans hctx (by rs_ctx)
   exact
-  { hcode_dr := by rs_ctx, hcode_probe := by rs_ctx, hcode_res := by rs_ctx,
-    hcode_fg := by rs_ctx, hven_dr_probe := hpl.ven_dr_probe, hven_dr_read := hpl.ven_dr_read,
+  { hcode_dr := Entails.trans hctx (by rs_ctx), hcode_probe := Entails.trans hctx (by rs_ctx),
+    hcode_res := Entails.trans hctx (by rs_ctx), hcode_fg := Entails.trans hctx (by rs_ctx),
+    hven_dr_probe := hpl.ven_dr_probe, hven_dr_read := hpl.ven_dr_read,
     hven_dr_fg := hpl.ven_dr_fg, hven_probe_read := hpl.ven_probe_read,
     hven_probe_mc := hpl.ven_probe_mc, hven_probe_res := hpl.ven_probe_res,
     hven_res_fg := hpl.ven_do_reserve_fg, hven_fg_realloc := hpl.ven_fg_realloc,
@@ -395,15 +408,27 @@ theorem buildDefaultReadToEndDeps {onExit : ProcessOutcome → Prop} {pl : LinkP
     halloc := AbiCallOk.mono_ctx hext (hshims.rust_alloc_ok physAvail slotsAvail),
     hrealloc := fun p bs r pa sa => AbiCallOk.mono_ctx hext (hshims.rust_realloc_ok p bs r pa sa) }
 
-theorem buildStdoutFmtWriteDeps {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+theorem buildDefaultReadToEndDeps {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {extraCtx : SepProp} [SepPersistent extraCtx] (m : MallocngIface onExit pl)
-    (hpl : RustStdPlacement pl) (hmusl : RustStdIoMuslDeps onExit pl extraCtx)
-    (outBytes : List (BitVec 8)) :
-    StdoutFmtWriteDeps onExit pl (RustStdCtx pl m extraCtx) outBytes := by
-  have hext : RustStdCtx pl m extraCtx ⊢ extraCtx := by rs_ctx
+    (hpl : RustStdPlacement pl) (hshims : RustStdAllocShimDeps onExit pl extraCtx m)
+    (hmusl : RustStdIoMuslDeps onExit pl extraCtx) (origStdin : List (BitVec 8))
+    (physAvail slotsAvail : Nat) :
+    DefaultReadToEndDeps pl (RustStdCtx pl m extraCtx) m origStdin
+      physAvail slotsAvail hshims.allocStackNeed hshims.reallocStackNeed :=
+  buildDefaultReadToEndDepsInCtx m hpl hshims hmusl origStdin physAvail slotsAvail Entails.rfl
+
+private theorem buildStdoutFmtWriteDepsInCtx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {extraCtx ctx : SepProp} [SepPersistent extraCtx] [SepPersistent ctx]
+    (m : MallocngIface onExit pl) (hpl : RustStdPlacement pl)
+    (hmusl : RustStdIoMuslDeps onExit pl extraCtx) (outBytes : List (BitVec 8))
+    (hctx : ctx ⊢ RustStdCtx pl m extraCtx) :
+    StdoutFmtWriteDeps onExit pl ctx outBytes := by
+  have hext : ctx ⊢ extraCtx := Entails.trans hctx (by rs_ctx)
   exact
-  { hvtab_adapt := by rs_ctx, hcode_astr := by rs_ctx, hcode_lwa := by rs_ctx,
-    hcode_mr := by rs_ctx, hcode_fl := by rs_ctx, hcode_uw := by rs_ctx, hgot_os := by rs_ctx,
+  { hvtab_adapt := Entails.trans hctx (by rs_ctx), hcode_astr := Entails.trans hctx (by rs_ctx),
+    hcode_lwa := Entails.trans hctx (by rs_ctx), hcode_mr := Entails.trans hctx (by rs_ctx),
+    hcode_fl := Entails.trans hctx (by rs_ctx), hcode_uw := Entails.trans hctx (by rs_ctx),
+    hgot_os := Entails.trans hctx (by rs_ctx),
     hsym_lwa := hpl.sym_stdout_lock_write_all, hsym_mr := hpl.sym_memrchr,
     hven_astr := hpl.ven_astr_lwa, hven_mr := hpl.ven_lwa_mr, hven_mc1 := hpl.ven_lwa_mc1,
     hven_fl := hpl.ven_lwa_fl, hven_mc2 := hpl.ven_lwa_mc2, hven_uw := hpl.ven_lwa_uw,
@@ -411,19 +436,29 @@ theorem buildStdoutFmtWriteDeps {onExit : ProcessOutcome → Prop} {pl : LinkPla
     hven_uw_wr := hpl.ven_uw_wr, hwrite := fun dq bs ob => AbiCallOk.mono_ctx hext (hmusl.write_ok dq bs ob),
     hmemcpy := fun dq s => AbiCallOk.mono_ctx hext (hmusl.memcpy_ok dq s),
     hmemmove := AbiCallOk.mono_ctx hext hmusl.memmove_ok, hsym_fw := hpl.sym_core_fmt_write,
-    hcode_fw := by rs_ctx, hcode_disp := by rs_ctx, hcode_inner := by rs_ctx, hlut := by rs_ctx,
-    hsym_pad := hpl.sym_pad_integral, hcode_pad := by rs_ctx, hcode_wp := by rs_ctx,
+    hcode_fw := Entails.trans hctx (by rs_ctx), hcode_disp := Entails.trans hctx (by rs_ctx),
+    hcode_inner := Entails.trans hctx (by rs_ctx), hlut := Entails.trans hctx (by rs_ctx),
+    hsym_pad := hpl.sym_pad_integral, hcode_pad := Entails.trans hctx (by rs_ctx),
+    hcode_wp := Entails.trans hctx (by rs_ctx),
     hven_inner := hpl.ven_disp_inner, hven_pad := hpl.ven_disp_pad, hven_wp := hpl.ven_pad_wp }
+
+theorem buildStdoutFmtWriteDeps {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {extraCtx : SepProp} [SepPersistent extraCtx] (m : MallocngIface onExit pl)
+    (hpl : RustStdPlacement pl) (hmusl : RustStdIoMuslDeps onExit pl extraCtx)
+    (outBytes : List (BitVec 8)) :
+    StdoutFmtWriteDeps onExit pl (RustStdCtx pl m extraCtx) outBytes :=
+  buildStdoutFmtWriteDepsInCtx m hpl hmusl outBytes Entails.rfl
 
 theorem buildStdoutInitIncomplete {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {extraCtx : SepProp} [SepPersistent extraCtx] (m : MallocngIface onExit pl)
     (hpl : RustStdPlacement pl) (hshims : RustStdAllocShimDeps onExit pl extraCtx m)
     (dqLse : Dfrac) (lseFlag : BitVec 8) (physAvail slotsAvail : Nat) :
-    AbiCallOk onExit (pl.atomAddr stdoutInitializeAtom.id) (RustStdCtx pl m extraCtx)
+    AbiCallOk onExit (pl.atomAddr stdoutInitializeAtom.id) (RustStdCtx pl m extraCtx ∗ lseFlagGuard lseFlag)
       (stdoutInitializeIncompleteSpec pl m dqLse lseFlag physAvail slotsAvail hshims.allocStackNeed) := by
-  have hext : RustStdCtx pl m extraCtx ⊢ extraCtx := by rs_ctx
+  have hext : RustStdCtx pl m extraCtx ∗ lseFlagGuard lseFlag ⊢ extraCtx := by rs_ctx
   exact stdout_initialize_incomplete_atom_ok m dqLse lseFlag physAvail slotsAvail hshims.allocStackNeed
-    (by rs_ctx) (by rs_ctx) (by rs_ctx) (by rs_ctx) (by rs_ctx) (by rs_ctx) (by rs_ctx) (by rs_ctx)
+    (by rs_ctx) (by rs_ctx) (by rs_ctx) (by rs_ctx) (by rs_ctx) (by rs_ctx) (by rs_ctx)
+    (by sep_cancel) (by rs_ctx)
     hpl.sym_once_call hpl.sym_cas4_acq hpl.sym_swp4_rel
     hpl.ven_stdout_init_out72 hpl.ven_stdout_init_out31 hpl.ven_out31_10
     hpl.ven_once_60 hpl.ven_once_1f4 hpl.ven_once_124 hpl.ven_stdout_clos_shim hpl.ven_stdout_clos_alloc
@@ -437,14 +472,14 @@ private theorem rsCtx_ext {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
 private theorem rsCtx_cas4 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {extraCtx : SepProp} [SepPersistent extraCtx] (m : MallocngIface onExit pl)
     (hpl : RustStdPlacement pl) (dqLse : Dfrac) (lseFlag : BitVec 8) (old0 : BitVec 32) :
-    AbiCallOk onExit (pl.symAddr "__aarch64_cas4_acq") (RustStdCtx pl m extraCtx)
+    AbiCallOk onExit (pl.symAddr "__aarch64_cas4_acq") (RustStdCtx pl m extraCtx ∗ lseFlagGuard lseFlag)
       (aarch64Cas4AcqSpec (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag old0) :=
   AbiCallOk.mono_ctx (by rs_ctx) (aarch64_cas4_acq_sym_ok dqLse lseFlag old0 hpl.sym_cas4_acq)
 
 private theorem rsCtx_swp4 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {extraCtx : SepProp} [SepPersistent extraCtx] (m : MallocngIface onExit pl)
     (hpl : RustStdPlacement pl) (dqLse : Dfrac) (lseFlag : BitVec 8) (old0 : BitVec 32) :
-    AbiCallOk onExit (pl.symAddr "__aarch64_swp4_rel") (RustStdCtx pl m extraCtx)
+    AbiCallOk onExit (pl.symAddr "__aarch64_swp4_rel") (RustStdCtx pl m extraCtx ∗ lseFlagGuard lseFlag)
       (aarch64Swp4RelSpec (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag old0) :=
   AbiCallOk.mono_ctx (by rs_ctx) (aarch64_swp4_rel_sym_ok dqLse lseFlag old0 hpl.sym_swp4_rel)
 
@@ -476,7 +511,7 @@ def mkRustStdIface {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       intro appCtx _ hctx tp auxvPtr mainDataPtr vtablePtr mainFnAddr retCode
         dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqOnce dqPanic dqRoot dqPoison
         dq1 dq2 lseFlag thrByte auxPairs stdinBytes bufBytes outBytes e1 e2
-        mainStack physAvail slotsAvail P_main postMainRest hdeps hmain
+        mainStack physAvail slotsAvail P_main postMainRest hlse hdeps hmain
       have happ_ext : appCtx ⊢ extraCtx := Entails.trans hctx (rsCtx_ext m)
       have hdrop0 := drop_glue_line_writer_stdout_shim_ok m physAvail slotsAvail
         hshims.deallocStackNeed bufBytes outBytes hpl.stdout_align
@@ -506,29 +541,29 @@ def mkRustStdIface {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
           (48 + Nat.max 144 hshims.deallocStackNeed) P_main
           (StdoutLineWriterReady pl m bufBytes ∗ m.HeapCore physAvail slotsAvail ∗ stdoutStream outBytes)
           (m.HeapCore physAvail slotsAvail ∗ stdoutStream (outBytes ++ bufBytes))
-          postMainRest hpl.toLangStartLinked hdeps hmain hdrop)
+          postMainRest hpl.toLangStartLinked hlse hdeps hmain hdrop)
     lang_start_internal_gen_ok := by
       exact fun hctx tp auxvPtr mainDataPtr vtablePtr mainFnAddr retCode
         dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqOnce dqPanic dqRoot dqPoison
         dq1 dq2 lseFlag thrByte auxPairs stdinBytes e1 e2 mainStack dropGlueStack
-        P_main lineWriterPre lineWriterPost postMainRest hdeps hmain hdrop =>
+        P_main lineWriterPre lineWriterPost postMainRest hlse hdeps hmain hdrop =>
       AbiCallOk.mono_ctx (rsCtx_dup_ls m hctx)
         (lang_start_internal_sym_ok _ tp auxvPtr mainDataPtr vtablePtr mainFnAddr retCode
           dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqOnce dqPanic dqRoot dqPoison
           dq1 dq2 lseFlag thrByte auxPairs stdinBytes e1 e2 mainStack dropGlueStack
           P_main lineWriterPre lineWriterPost postMainRest
-          hpl.toLangStartLinked hdeps hmain hdrop)
+          hpl.toLangStartLinked hlse hdeps hmain hdrop)
     lang_start_internal_uninit_gen_ok := by
       exact fun hctx tp auxvPtr mainDataPtr vtablePtr mainFnAddr
         retCode dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqPanic dqRoot dqPoison
         dq1 dq2 lseFlag thrByte auxPairs stdinBytes e1 e2 mainStack initStack
-        P_main stdoutInitPre stdoutInitPost postMainRest hdeps hmain hstdout_init =>
+        P_main stdoutInitPre stdoutInitPost postMainRest hlse hdeps hmain hstdout_init =>
       AbiCallOk.mono_ctx (rsCtx_dup_ls m hctx)
         (lang_start_internal_uninit_sym_ok _ tp auxvPtr mainDataPtr vtablePtr mainFnAddr retCode
           dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqPanic dqRoot dqPoison
           dq1 dq2 lseFlag thrByte auxPairs stdinBytes e1 e2 mainStack initStack
           P_main stdoutInitPre stdoutInitPost postMainRest
-          hpl.toLangStartLinked hdeps hmain hstdout_init)
+          hpl.toLangStartLinked hlse hdeps hmain hstdout_init)
     rdl_alloc_ok := by
       exact fun pa sa =>
         AbiCallOk.mono_ctx (by rs_ctx) (rdl_alloc_sym_ok m pa sa hpl.sym_rdl_alloc hpl.ven_rdl_alloc)
@@ -594,12 +629,13 @@ def mkRustStdIface {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         stdin_first_init_sym_ok m dqLse lseFlag physAvail slotsAvail hshims.allocStackNeed
           hpl.sym_stdin (by rs_ctx) hpl.ven_stdin_init
           (stdin_initialize_incomplete_atom_ok m dqLse lseFlag physAvail slotsAvail hshims.allocStackNeed
-            (by rs_ctx) (by rs_ctx) (by rs_ctx) (by rs_ctx) (by rs_ctx) (by rs_ctx) (by rs_ctx) (by rs_ctx)
+            (by rs_ctx) (by rs_ctx) (by rs_ctx) (by rs_ctx) (by rs_ctx) (by rs_ctx) (by rs_ctx)
+            (by sep_cancel) (by rs_ctx)
             hpl.sym_once_call hpl.sym_cas4_acq hpl.sym_swp4_rel
             hpl.ven_stdin_init_out72 hpl.ven_stdin_init_out31 hpl.ven_out31_10
             hpl.ven_once_60 hpl.ven_once_1f4 hpl.ven_once_124 hpl.ven_stdin_clos_shim hpl.ven_stdin_clos_alloc
-            (AbiCallOk.mono_ctx (rsCtx_ext m) hshims.no_alloc_shim_ok)
-            (AbiCallOk.mono_ctx (rsCtx_ext m) (hshims.rust_alloc_ok physAvail slotsAvail)))
+            (AbiCallOk.mono_ctx (by rs_ctx) hshims.no_alloc_shim_ok)
+            (AbiCallOk.mono_ctx (by rs_ctx) (hshims.rust_alloc_ok physAvail slotsAvail)))
     stdin_ready_ok := by exact stdin_ready_sym_ok m hpl.sym_stdin (by rs_ctx)
     bufreader_stdin_read_to_end_ok := by
       exact fun brPtr bufPtr vecPtr oldPtr dqBr origStdin pa sa =>
@@ -614,7 +650,7 @@ def mkRustStdIface {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
             hven_cas4 := hpl.ven_sr_cas4, hven_br := hpl.ven_sr_br, hven_swp4 := hpl.ven_sr_swp4,
             hven_br_dr := hpl.ven_br_dr, hcas4 := rsCtx_cas4 m hpl dqLse lseFlag 0#32,
             hswp4 := rsCtx_swp4 m hpl dqLse lseFlag 1#32,
-            drDeps := buildDefaultReadToEndDeps m hpl hshims hmusl origStdin pa sa }
+            drDeps := buildDefaultReadToEndDepsInCtx m hpl hshims hmusl origStdin pa sa (by sep_cancel) }
     stdout_initialize_incomplete_ok := by
       exact fun dqLse lseFlag pa sa =>
         buildStdoutInitIncomplete m hpl hshims dqLse lseFlag pa sa
@@ -625,12 +661,14 @@ def mkRustStdIface {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         stdout_write_fmt_u64_sym_ok m sr ss tp0 tdq ap vp fn adq vdq v tp tid dr ds dtp dtid dl lf bb ob
           hpl.sym_stdout_write_fmt (by rs_ctx) (rsCtx_cas4 m hpl dl lf 0#32) (rsCtx_swp4 m hpl dl lf 1#32)
           hpl.ven_wf_cas hpl.ven_wf_fw hpl.ven_wf_swp (hfn.trans hpl.sym_display_u64)
-          (buildStdoutFmtWriteDeps m hpl hmusl ob)
+          (buildStdoutFmtWriteDepsInCtx m hpl hmusl ob (by sep_cancel))
     stdout_write_fmt_ok := by
-      exact fun hctx sr ss tp0 ap tp tid dr ds dtp dtid dl lf fn0 fp fq hfmt =>
+      exact fun hctx sr ss tp0 ap tp tid dr ds dtp dtid dl lf fn0 fp fq hlse hfmt =>
         stdout_write_fmt_sym_ok sr ss tp0 ap tp tid dr ds dtp dtid dl lf fn0 fp fq hpl.sym_stdout_write_fmt
-          (Entails.trans hctx (by rs_ctx)) (AbiCallOk.mono_ctx hctx (rsCtx_cas4 m hpl dl lf 0#32))
-          (AbiCallOk.mono_ctx hctx (rsCtx_swp4 m hpl dl lf 1#32)) hpl.ven_wf_cas hpl.ven_wf_fw hpl.ven_wf_swp hfmt
+          (Entails.trans hctx (by rs_ctx))
+          (AbiCallOk.mono_ctx (ctx_with_lseFlagGuard hctx hlse) (rsCtx_cas4 m hpl dl lf 0#32))
+          (AbiCallOk.mono_ctx (ctx_with_lseFlagGuard hctx hlse) (rsCtx_swp4 m hpl dl lf 1#32))
+          hpl.ven_wf_cas hpl.ven_wf_fw hpl.ven_wf_swp hfmt
     stdio_print_u64_first_ok := by
       exact fun templatePtr tdq argsPtr valPtr fmtFn argsDq valDq v
         tp tid dqCap dqTp dqTid dqLse lseFlag physAvail slotsAvail outBytes hfmt_fn =>
@@ -641,7 +679,7 @@ def mkRustStdIface {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         (rsCtx_cas4 m hpl dqLse lseFlag 0#32) (rsCtx_swp4 m hpl dqLse lseFlag 1#32)
         hpl.ven_print_cap hpl.ven_print_wf hpl.ven_print_init
         hpl.ven_wf_cas hpl.ven_wf_fw hpl.ven_wf_swp (hfmt_fn.trans hpl.sym_display_u64)
-        (buildStdoutFmtWriteDeps m hpl hmusl outBytes)
+        (buildStdoutFmtWriteDepsInCtx m hpl hmusl outBytes (by sep_cancel))
     stdio_print_u64_ready_ok := by
       exact fun templatePtr tdq argsPtr valPtr fmtFn argsDq valDq v
         tp tid dqCap dqTp dqTid dqLse lseFlag outBytes hfmt_fn =>
@@ -650,29 +688,30 @@ def mkRustStdIface {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         hpl.sym_stdio_print (by rs_ctx) (by rs_ctx) (by rs_ctx) hpl.sym_stdout_write_fmt
         (rsCtx_cas4 m hpl dqLse lseFlag 0#32) (rsCtx_swp4 m hpl dqLse lseFlag 1#32)
         hpl.ven_print_cap hpl.ven_print_wf hpl.ven_wf_cas hpl.ven_wf_fw hpl.ven_wf_swp
-        (hfmt_fn.trans hpl.sym_display_u64) (buildStdoutFmtWriteDeps m hpl hmusl outBytes)
+        (hfmt_fn.trans hpl.sym_display_u64)
+        (buildStdoutFmtWriteDepsInCtx m hpl hmusl outBytes (by sep_cancel))
     stdio_print_first_ok := by
       exact fun hctx templatePtr argsPtr tp tid dqCap dqTp dqTid dqLse lseFlag
-        physAvail slotsAvail fmtNeed outBuf fmtPre fmtPost hfmt =>
+        physAvail slotsAvail fmtNeed outBuf fmtPre fmtPost hlse hfmt =>
       stdio_print_first_sym_ok m templatePtr argsPtr tp tid dqCap dqTp dqTid dqLse lseFlag
         physAvail slotsAvail hshims.allocStackNeed fmtNeed outBuf fmtPre fmtPost
         hpl.sym_stdio_print (Entails.trans hctx (by rs_ctx)) (Entails.trans hctx (by rs_ctx))
         (Entails.trans hctx (by rs_ctx)) hpl.sym_stdout_write_fmt
-        (AbiCallOk.mono_ctx hctx
+        (AbiCallOk.mono_ctx (ctx_with_lseFlagGuard hctx hlse)
           (buildStdoutInitIncomplete m hpl hshims dqLse lseFlag physAvail slotsAvail))
-        (AbiCallOk.mono_ctx hctx (rsCtx_cas4 m hpl dqLse lseFlag 0#32))
-        (AbiCallOk.mono_ctx hctx (rsCtx_swp4 m hpl dqLse lseFlag 1#32))
+        (AbiCallOk.mono_ctx (ctx_with_lseFlagGuard hctx hlse) (rsCtx_cas4 m hpl dqLse lseFlag 0#32))
+        (AbiCallOk.mono_ctx (ctx_with_lseFlagGuard hctx hlse) (rsCtx_swp4 m hpl dqLse lseFlag 1#32))
         hpl.ven_print_cap hpl.ven_print_wf hpl.ven_print_init
         hpl.ven_wf_cas hpl.ven_wf_fw hpl.ven_wf_swp hfmt
     stdio_print_ready_ok := by
       exact fun hctx templatePtr argsPtr tp tid dqCap dqOnce dqTp dqTid dqLse
-        lseFlag fmtNeed fmtPre fmtPost hfmt =>
+        lseFlag fmtNeed fmtPre fmtPost hlse hfmt =>
       stdio_print_ready_sym_ok templatePtr argsPtr tp tid dqCap dqOnce dqTp dqTid dqLse
         lseFlag fmtNeed fmtPre fmtPost hpl.sym_stdio_print
         (Entails.trans hctx (by rs_ctx)) (Entails.trans hctx (by rs_ctx))
         (Entails.trans hctx (by rs_ctx)) hpl.sym_stdout_write_fmt
-        (AbiCallOk.mono_ctx hctx (rsCtx_cas4 m hpl dqLse lseFlag 0#32))
-        (AbiCallOk.mono_ctx hctx (rsCtx_swp4 m hpl dqLse lseFlag 1#32))
+        (AbiCallOk.mono_ctx (ctx_with_lseFlagGuard hctx hlse) (rsCtx_cas4 m hpl dqLse lseFlag 0#32))
+        (AbiCallOk.mono_ctx (ctx_with_lseFlagGuard hctx hlse) (rsCtx_swp4 m hpl dqLse lseFlag 1#32))
         hpl.ven_print_cap hpl.ven_print_wf hpl.ven_wf_cas hpl.ven_wf_fw hpl.ven_wf_swp hfmt
     init_have_lse_atomics_ok := by
       intro auxvPtr dqLibc dqAuxv pairs prevLse

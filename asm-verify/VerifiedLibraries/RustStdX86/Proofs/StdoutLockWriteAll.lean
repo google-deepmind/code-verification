@@ -18,7 +18,6 @@ public import VerifiedLibraries.RustStdX86.Proofs.RuntimeLeaves
 public import VerifiedLibraries.RustStdX86.Proofs.StdoutWriteChain
 public import VerifiedLibraries.RustStdX86.Proofs.StdoutWriteChain2
 
-meta import Lean
 import ProofLib.Core.V4.Tactics.Call
 import ProofLib.Core.V4.Tactics.ErasedStep
 import ProofLib.Core.V4.WP.Algebra
@@ -27,6 +26,7 @@ import ProofLib.X86.Program.Tiers
 import VerifiedLibraries.RustStdX86.Generated.RustStdX86StdoutCerts
 import VerifiedLibraries.RustStdX86.Proofs.MemchrLeaves
 import VerifiedLibraries.RustStdX86.Proofs.OnceLeaves
+import VerifiedLibraries.RustStdX86.Proofs.StepCommon
 
 /-!
 # Verified `<StdoutLock as Write>::write_all` (`VerifiedLibraries.RustStdX86.Proofs.StdoutLockWriteAll`)
@@ -276,82 +276,40 @@ private theorem val_eq_int_w64_slwa {v : Val} (h : v.ty = .int .w64) :
   | int w bv => cases h; exact ⟨bv, rfl⟩
   | bool _ | v128 _ => simp [Val.ty] at h
 
-private theorem slwa_l2_block_eq (blkId : BlockId) (b0 bOut : V4Block)
-    (hGet : rNvXsi_NtNtCsiaXzZB6mOEP_3std2io5stdioNtB5_10StdoutLockNtB7_5Write9write_allL1Fn.blocks[blkId]? = some b0)
-    (hRaise : L2.raiseBlock .erased {} b0 = bOut) :
-    rNvXsi_NtNtCsiaXzZB6mOEP_3std2io5stdioNtB5_10StdoutLockNtB7_5Write9write_allCert.toMidFn.fn.blocks[blkId]? = some bOut :=
-  L2.raiseFn_blocks_getElem?_eq_of_raiseBlock .erased
-    rNvXsi_NtNtCsiaXzZB6mOEP_3std2io5stdioNtB5_10StdoutLockNtB7_5Write9write_allL1Fn
-    {} blkId (Or.inl rfl) hGet hRaise
+private abbrev slwaFn : V4Fn :=
+  L2.raiseFn .erased rNvXsi_NtNtCsiaXzZB6mOEP_3std2io5stdioNtB5_10StdoutLockNtB7_5Write9write_allL1Fn {}
+
+private def slwaPostFn (ab : AllocaId → BitVec 64)
+    (holderPtr lockPtr cap bufPtr dataPtr : BitVec 64) (dqData : Dfrac)
+    (Out : List (BitVec 8) → X86.SepProp) (bs : List (BitVec 8))
+    (step : List (BitVec 8) × List (BitVec 8)) : List Val → X86.SepProp :=
+  fun rets =>
+    |==> ((⌜(ab 0).toNat + 8 ≤ 2 ^ 64⌝ ∗ (X86.ptsToUninit (ab 0) 8 ∗ X86.emp)) ∗
+      (⌜rets = [.int .w64 0#64]⌝ ∗
+       X86.ptsToU64 holderPtr .full lockPtr ∗
+       stdoutLockBufState lockPtr cap bufPtr Out step.1 step.2 ∗
+       X86.ptsTo dataPtr dqData bs))
 
 private theorem slwa_l2_cc :
-    rNvXsi_NtNtCsiaXzZB6mOEP_3std2io5stdioNtB5_10StdoutLockNtB7_5Write9write_allCert.toMidFn.fn.cc =
-      ccSysv6 :=
+    slwaFn.cc = ccSysv6 :=
   (L2.raiseFn_meta .erased
     rNvXsi_NtNtCsiaXzZB6mOEP_3std2io5stdioNtB5_10StdoutLockNtB7_5Write9write_allL1Fn {}).1
 
 private theorem slwa_l2_entry :
-    rNvXsi_NtNtCsiaXzZB6mOEP_3std2io5stdioNtB5_10StdoutLockNtB7_5Write9write_allCert.toMidFn.fn.entry =
-      0 :=
+    slwaFn.entry = 0 :=
   (L2.raiseFn_meta .erased
     rNvXsi_NtNtCsiaXzZB6mOEP_3std2io5stdioNtB5_10StdoutLockNtB7_5Write9write_allL1Fn {}).2.1
 
 private theorem slwa_l2_allocas :
-    rNvXsi_NtNtCsiaXzZB6mOEP_3std2io5stdioNtB5_10StdoutLockNtB7_5Write9write_allCert.toMidFn.fn.allocas =
-      [{ size := 8, align := 8 }] :=
+    slwaFn.allocas = [{ size := 8, align := 8 }] :=
   (L2.raiseFn_meta .erased
     rNvXsi_NtNtCsiaXzZB6mOEP_3std2io5stdioNtB5_10StdoutLockNtB7_5Write9write_allL1Fn {}).2.2
 
-meta section
-open Lean Meta Elab Tactic
-
-private def runSlwaEnter : TacticM Unit := withMainContext do
-  let goal ← getMainGoal
-  let some (ops, pre, rhs0) ← extractProgEntails? (← instantiateMVars (← goal.getType))
-    | throwError "slwa_enter: goal is not an entailment"
-  let rhs ← whnfR rhs0
-  if !rhs.isAppOfArity ``wpBlockTerm 12 then
-    throwError "slwa_enter: RHS is not `wpBlockTerm`"
-  let ba := rhs.getAppArgs
-  let (fn, blkId, args) := (ba[5]!, ba[10]!, ba[11]!)
-  let some blkIdx ← evalNatLit? blkId | throwError "slwa_enter: non-literal block id"
-  let l1Fn := mkConst ``rNvXsi_NtNtCsiaXzZB6mOEP_3std2io5stdioNtB5_10StdoutLockNtB7_5Write9write_allL1Fn
-  let l1Lookup ← whnfDefault (← mkAppM ``GetElem?.getElem? #[mkApp (mkConst ``V4Fn.blocks) l1Fn, mkNatLit blkIdx])
-  if !l1Lookup.isAppOfArity ``Option.some 2 then
-    throwError "slwa_enter: L1 block lookup failed"
-  let someL1 := l1Lookup.getAppArgs
-  let b0 := someL1[1]!
-  let emptyHints ← elabTerm (← `(({} : ProofLib.V4.L2.L2Hints))) (some (mkConst ``L2.L2Hints))
-  let blkW ← whnfDefault (mkApp3 (mkConst ``L2.raiseBlock) (mkConst ``LeakModel.erased) emptyHints b0)
-  let paramsRed ← Meta.reduce (mkApp (mkConst ``V4Block.params) blkW)
-  let opsRed ← Meta.reduce (mkApp (mkConst ``V4Block.ops) blkW)
-  let termRed ← Meta.reduce (mkApp (mkConst ``V4Block.term) blkW)
-  let bOut := mkApp3 (mkConst ``V4Block.mk) paramsRed opsRed termRed
-  let hGet ← mkEqRefl l1Lookup
-  let hRaise ← mkEqRefl bOut
-  let hBlk := mkApp5 (mkConst ``slwa_l2_block_eq) (mkNatLit blkIdx) b0 bOut hGet hRaise
-  let (argElems, _) ← unpackListPrefix args
-  let revArgs := packListPrefix (mkConst ``Val) argElems.reverse none
-  let hRev ← mkEqRefl revArgs
-  let jumpFn := mkAppN (mkConst ``wpBlockTerm)
-    #[ops.propTy, ba[1]!, ba[2]!, ba[3]!, ba[4]!, fn, ba[6]!, ba[7]!, ba[8]!, ba[9]!]
-  let valListTy := mkApp (mkConst ``List [0]) (mkConst ``Val)
-  let kLam ← withLocalDeclD `env' valListTy fun env' =>
-    mkLambdaFVars #[env'] (mkAppN (mkConst ``wpTerm)
-      #[ops.propTy, ba[1]!, ba[2]!, ba[3]!, blkId, jumpFn, ba[7]!, ba[8]!, termRed, env'])
-  let nextWp := mkAppN (mkConst ``wpOps)
-    #[ops.propTy, ba[1]!, ba[2]!, ba[3]!, ba[4]!, ba[6]!, ba[9]!, opsRed, revArgs, kLam]
-  let mv ← mkFreshExprMVar (mkApp4 (mkConst ``AtomSep.IPM.IpmLogic.Entails) ops.propTy ops.logic pre nextWp)
-  goal.assign (mkAppN (mkConst ``wpBlockTerm_enter_erased_eq)
-    #[ops.propTy, ba[1]!, ba[3]!, ba[4]!, fn, ba[6]!, ba[7]!, ba[8]!, ba[9]!,
-      blkId, args, revArgs, bOut, pre, hBlk, hRev, mv])
-  replaceMainGoal [mv.mvarId!]
-  restoreConcreteEntailsGoal
-
-end
-
-local syntax "slwa_enter" : tactic
-local elab_rules : tactic | `(tactic| slwa_enter) => runSlwaEnter
+local macro "norm_l2" : tactic =>
+  `(tactic| simp only [L2.Fact.resolveAlias, L2.Fact.resolveAliasAux, List.length_nil,
+    List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append,
+    List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
+    Bool.false_eq_true, ↓reduceDIte, ↓reduceIte, evalBinOp, evalCmpPred, L2.cmpPredInvert])
 
 /-- Local helper: split `stdoutBufMem` to update bytes `[off .. off + chunk.length]` via `memcpy`. -/
 private theorem stdoutBufMem_write_slice {bufPtr : BitVec 64} {cap : Nat}
@@ -485,10 +443,571 @@ private theorem memrchrFnSpec_relax {runCfg : X86.RunCfg} {addr : BitVec 64} {ct
   intro rb retAddr cap hAlign hDf hCap
   exact h rb retAddr cap hAlign hDf hCap
 
+private theorem slwa_blk22 {runCfg : X86.RunCfg} {prog : MidProg}
+    {env : ProofLib.X86.Program.X86EnvCtx} {ab : AllocaId → BitVec 64}
+    {holderPtr lockPtr cap bufPtr dataPtr : BitVec 64} {dqData : Dfrac}
+    {Out : List (BitVec 8) → X86.SepProp} {bs : List (BitVec 8)}
+    {step : List (BitVec 8) × List (BitVec 8)}
+    (hAbBd : (ab 0).toNat + 8 ≤ 2 ^ 64)
+    (slotBs : List (BitVec 8)) (hSlotLen : slotBs.length = 8) :
+    (X86.ptsToU64 holderPtr .full lockPtr ∗
+     X86.ptsToU64 (lockPtr + 0x10#64) .full 0xffffffffffffffff#64 ∗
+     X86.ptsToU64 (lockPtr + 0x18#64) .full cap ∗
+     X86.ptsToU64 (lockPtr + 0x20#64) .full bufPtr ∗
+     X86.ptsToU64 (lockPtr + 0x28#64) .full (BitVec.ofNat 64 step.2.length) ∗
+     X86.ptsTo (lockPtr + 0x30#64) .full [0#8] ∗
+     stdoutBufMem bufPtr cap.toNat step.2 ∗ Out step.1 ∗
+     X86.ptsTo dataPtr dqData bs ∗ X86.ptsTo (ab 0) .full slotBs) ⊢
+      wpBlockTerm (progArch x86V4Arch .erased prog env.toV4 env.callCfg (fun o _ => runCfg.onExit o))
+        .erased env.toV4 env.callCfg slwaFn ab
+        (slwaPostFn ab holderPtr lockPtr cap bufPtr dataPtr dqData Out bs step)
+        (slwaPostFn ab holderPtr lockPtr cap bufPtr dataPtr dqData Out bs step)
+        (fun o _ => runCfg.onExit o) 22 [.int .w64 0#64, .int .w64 lockPtr] := by
+  prog_steps
+  unfold X86.ptsToU64
+  refine X86.Entails.trans (by sep_perm :
+    _ ⊢ (X86.ptsTo (lockPtr + 0x10#64) .full (AsmCore.leBytes64 0xffffffffffffffff#64) ∗ _)) ?_
+  refine wpOps_rmwAtm_add_w64_slwa (addr := lockPtr + 0x10#64) (oldVal := 0xffffffffffffffff#64)
+    (delta := 1#64) rfl rfl ?_ rfl
+  rw [show (0xffffffffffffffff#64 : BitVec 64) + 1#64 = 0#64 by decide]
+  prog_steps
+  dsimp only [slwaPostFn, stdoutLockBufState]
+  unfold X86.ptsToU64
+  have hU : X86.ptsTo (ab 0) .full slotBs ⊢ |==> X86.ptsToUninit (ab 0) 8 := by
+    simpa [hSlotLen] using X86.ptsTo_to_uninit (addr := ab 0) (bs := slotBs)
+  refine X86.Entails.trans (by sep_perm : _ ⊢ (X86.ptsTo (ab 0) .full slotBs ∗ _)) ?_
+  refine X86.Entails.trans (X86.sepConj_mono_left _ hU) ?_
+  refine X86.Entails.trans (X86.bupd_frame_r _ _) (X86.bupd_mono ?_)
+  rw [X86.sepConj_emp]
+  refine X86.Entails.trans (by sep_perm :
+    _ ⊢ (X86.ptsToUninit (ab 0) 8 ∗
+         (X86.ptsTo holderPtr .full (AsmCore.leBytes64 lockPtr) ∗
+          X86.ptsTo (lockPtr + 0x10#64) .full (AsmCore.leBytes64 0#64) ∗
+          X86.ptsTo (lockPtr + 0x18#64) .full (AsmCore.leBytes64 cap) ∗
+          X86.ptsTo (lockPtr + 0x20#64) .full (AsmCore.leBytes64 bufPtr) ∗
+          X86.ptsTo (lockPtr + 0x28#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 step.2.length)) ∗
+          X86.ptsTo (lockPtr + 0x30#64) .full [0#8] ∗
+          stdoutBufMem bufPtr cap.toNat step.2 ∗ Out step.1 ∗
+          X86.ptsTo dataPtr dqData bs))) ?_
+  refine X86.sepConj_mono (X86.pure_sepConj_intro_left hAbBd X86.Entails.rfl) ?_
+  exact X86.pure_sepConj_intro_left rfl (by sep_perm)
+
+private theorem slwa_blk21 {runCfg : X86.RunCfg} {prog : MidProg}
+    {env : ProofLib.X86.Program.X86EnvCtx} {ab : AllocaId → BitVec 64}
+    {holderPtr lockPtr cap bufPtr dataPtr : BitVec 64} {dqData : Dfrac}
+    {Out : List (BitVec 8) → X86.SepProp} {bs : List (BitVec 8)}
+    {step : List (BitVec 8) × List (BitVec 8)}
+    (hAbBd : (ab 0).toNat + 8 ≤ 2 ^ 64)
+    (slotBs : List (BitVec 8)) (hSlotLen : slotBs.length = 8) :
+    (X86.ptsToU64 holderPtr .full lockPtr ∗
+     X86.ptsToU64 (lockPtr + 0x10#64) .full 0xffffffffffffffff#64 ∗
+     X86.ptsToU64 (lockPtr + 0x18#64) .full cap ∗
+     X86.ptsToU64 (lockPtr + 0x20#64) .full bufPtr ∗
+     X86.ptsToU64 (lockPtr + 0x28#64) .full (BitVec.ofNat 64 step.2.length) ∗
+     X86.ptsTo (lockPtr + 0x30#64) .full [0#8] ∗
+     stdoutBufMem bufPtr cap.toNat step.2 ∗ Out step.1 ∗
+     X86.ptsTo dataPtr dqData bs ∗ X86.ptsTo (ab 0) .full slotBs) ⊢
+      wpBlockTerm (progArch x86V4Arch .erased prog env.toV4 env.callCfg (fun o _ => runCfg.onExit o))
+        .erased env.toV4 env.callCfg slwaFn ab
+        (slwaPostFn ab holderPtr lockPtr cap bufPtr dataPtr dqData Out bs step)
+        (slwaPostFn ab holderPtr lockPtr cap bufPtr dataPtr dqData Out bs step)
+        (fun o _ => runCfg.onExit o) 21 [.int .w64 lockPtr] := by
+  prog_steps_block
+  exact slwa_blk22 hAbBd slotBs hSlotLen
+
+private theorem slwa_blk28 {runCfg : X86.RunCfg} {tls : Option (BitVec 64)} {prog : MidProg}
+    {env : ProofLib.X86.Program.X86EnvCtx} {ab : AllocaId → BitVec 64}
+    {holderPtr lockPtr cap bufPtr dataPtr : BitVec 64} {dqData : Dfrac}
+    {Out : List (BitVec 8) → X86.SepProp} {bs : List (BitVec 8)}
+    {step : List (BitVec 8) × List (BitVec 8)} {coldStackNeed : Nat}
+    (hAbBd : (ab 0).toNat + 8 ≤ 2 ^ 64)
+    (hNoCold : prog.fns 7 = none)
+    (hCallCold : ∀ (chunkPtr : BitVec 64) (outCur bufCur chunk : List (BitVec 8)),
+      bufCur.length ≤ cap.toNat → chunk.length < 2 ^ 64 →
+      let res := bufWriterStep cap.toNat outCur bufCur chunk
+      env.calls 7 ccSysv6
+        (bufWriterWriteAllColdOkFnSpec (lockPtr + 0x18#64) cap bufPtr
+          (BitVec.ofNat 64 bufCur.length) (BitVec.ofNat 64 res.2.length)
+          chunkPtr (BitVec.ofNat 64 chunk.length) 0#8
+          (stdoutBufMem bufPtr cap.toNat bufCur ∗ Out outCur ∗ X86.ptsTo chunkPtr dqData chunk)
+          (stdoutBufMem bufPtr cap.toNat res.2 ∗ Out res.1 ∗ X86.ptsTo chunkPtr dqData chunk)
+          coldStackNeed tls).spec)
+    (slotBs : List (BitVec 8)) (chunkPtr : BitVec 64)
+    (outCur bufCur chunk : List (BitVec 8)) (RData : X86.SepProp) (p0 : Val)
+    (hp0 : p0.ty = .int .w64) (hSlotLen : slotBs.length = 8)
+    (hCurLe : bufCur.length ≤ cap.toNat) (hChLt : chunk.length < 2 ^ 64)
+    (hStepEq : bufWriterStep cap.toNat outCur bufCur chunk = step)
+    (hReData : (X86.ptsTo chunkPtr dqData chunk ∗ RData) ⊢ X86.ptsTo dataPtr dqData bs) :
+    (X86.ptsToU64 holderPtr .full lockPtr ∗
+     X86.ptsToU64 (lockPtr + 0x10#64) .full 0xffffffffffffffff#64 ∗
+     X86.ptsToU64 (lockPtr + 0x18#64) .full cap ∗
+     X86.ptsToU64 (lockPtr + 0x20#64) .full bufPtr ∗
+     X86.ptsToU64 (lockPtr + 0x28#64) .full (BitVec.ofNat 64 bufCur.length) ∗
+     X86.ptsTo (lockPtr + 0x30#64) .full [0#8] ∗
+     stdoutBufMem bufPtr cap.toNat bufCur ∗ Out outCur ∗
+     X86.ptsTo chunkPtr dqData chunk ∗ RData ∗ X86.ptsTo (ab 0) .full slotBs) ⊢
+      wpBlockTerm (progArch x86V4Arch .erased prog env.toV4 env.callCfg (fun o _ => runCfg.onExit o))
+        .erased env.toV4 env.callCfg slwaFn ab
+        (slwaPostFn ab holderPtr lockPtr cap bufPtr dataPtr dqData Out bs step)
+        (slwaPostFn ab holderPtr lockPtr cap bufPtr dataPtr dqData Out bs step)
+        (fun o _ => runCfg.onExit o) 28
+        [p0, .int .w64 (BitVec.ofNat 64 chunk.length), .int .w64 lockPtr,
+         .int .w64 chunkPtr, .int .w64 (lockPtr + 0x18#64)] := by
+  obtain ⟨p0bv, rfl⟩ := val_eq_int_w64_slwa hp0
+  prog_steps
+  rename_i uA huA uB huB
+  obtain ⟨uAbv, rfl⟩ := val_eq_int_w64_slwa huA
+  obtain ⟨uBbv, rfl⟩ := val_eq_int_w64_slwa huB
+  let res := bufWriterStep cap.toNat outCur bufCur chunk
+  refine wpProgOps_call_ext (A := x86V4Arch) (P := prog) (ext := env.toV4)
+    (sym := 7) (cc := ccSysv6)
+    (spec := (bufWriterWriteAllColdOkFnSpec (lockPtr + 0x18#64) cap bufPtr
+      (BitVec.ofNat 64 bufCur.length) (BitVec.ofNat 64 res.2.length)
+      chunkPtr (BitVec.ofNat 64 chunk.length) 0#8
+      (stdoutBufMem bufPtr cap.toNat bufCur ∗ Out outCur ∗ X86.ptsTo chunkPtr dqData chunk)
+      (stdoutBufMem bufPtr cap.toNat res.2 ∗ Out res.1 ∗ X86.ptsTo chunkPtr dqData chunk)
+      coldStackNeed tls).spec)
+    (F := X86.ptsToU64 holderPtr .full lockPtr ∗
+          X86.ptsToU64 (lockPtr + 0x10#64) .full 0xffffffffffffffff#64 ∗
+          RData ∗ X86.ptsTo (ab 0) .full slotBs)
+    hNoCold (hCallCold chunkPtr outCur bufCur chunk hCurLe hChLt) ?_ ?_
+  · change _ ⊢ (_ ∗ _)
+    dsimp only [bufWriterWriteAllColdOkFnSpec, envGetList, envGet]
+    simp only [
+      List.map, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+    have hCurOf : (BitVec.ofNat 64 bufCur.length).toNat ≤ cap.toNat := by
+      have hlt : bufCur.length < 2 ^ 64 := Nat.lt_of_le_of_lt hCurLe cap.isLt
+      simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt, hCurLe]
+    rw [bv64_add_add_const lockPtr 0x18#64 8#64 0x20#64,
+      bv64_add_add_const lockPtr 0x18#64 0x10#64 0x28#64,
+      bv64_add_add_const lockPtr 0x18#64 0x18#64 0x30#64]
+    refine X86.Entails.trans (by sep_perm :
+      _ ⊢ ((X86.ptsToU64 (lockPtr + 0x18#64) .full cap ∗
+            X86.ptsToU64 (lockPtr + 0x20#64) .full bufPtr ∗
+            X86.ptsToU64 (lockPtr + 0x28#64) .full (BitVec.ofNat 64 bufCur.length) ∗
+            X86.ptsTo (lockPtr + 0x30#64) .full [0#8] ∗
+            stdoutBufMem bufPtr cap.toNat bufCur ∗ Out outCur ∗ X86.ptsTo chunkPtr dqData chunk) ∗
+           (X86.ptsToU64 holderPtr .full lockPtr ∗
+            X86.ptsToU64 (lockPtr + 0x10#64) .full 0xffffffffffffffff#64 ∗
+            RData ∗ X86.ptsTo (ab 0) .full slotBs))) ?_
+    refine X86.sepConj_mono_left _ ?_
+    exact X86.pure_sepConj_intro_left ⟨trivial, trivial, trivial, hCurOf⟩ X86.Entails.rfl
+  · intro rets
+    change (_ ∗ _) ⊢ _
+    dsimp only [bufWriterWriteAllColdOkFnSpec]
+    rw [bv64_add_add_const lockPtr 0x18#64 8#64 0x20#64,
+      bv64_add_add_const lockPtr 0x18#64 0x10#64 0x28#64,
+      bv64_add_add_const lockPtr 0x18#64 0x18#64 0x30#64,
+      show (if (BitVec.ofNat 64 chunk.length).toNat < cap.toNat then (0#8 : BitVec 8) else 0#8) = 0#8 by
+        by_cases h : (BitVec.ofNat 64 chunk.length).toNat < cap.toNat <;> simp]
+    refine X86.Entails.trans (by sep_perm : _ ⊢ (⌜rets = [.int .w64 0#64]⌝ ∗ _)) ?_
+    refine X86.pure_sepConj_elim_left fun hRets => ?_; subst hRets
+    prog_steps 1
+    have hRes1 : res.1 = step.1 := congrArg Prod.fst hStepEq
+    have hRes2 : res.2 = step.2 := congrArg Prod.snd hStepEq
+    rw [hRes1, hRes2]
+    refine X86.Entails.trans (by sep_perm :
+      _ ⊢ ((X86.ptsTo chunkPtr dqData chunk ∗ RData) ∗ _)) ?_
+    refine X86.Entails.trans (X86.sepConj_mono_left _ hReData) ?_
+    refine X86.Entails.trans (by sep_perm) (slwa_blk22 hAbBd slotBs hSlotLen)
+
+private theorem slwa_blk19 {runCfg : X86.RunCfg} {tls : Option (BitVec 64)} {prog : MidProg}
+    {env : ProofLib.X86.Program.X86EnvCtx} {ab : AllocaId → BitVec 64}
+    {holderPtr lockPtr cap bufPtr dataPtr : BitVec 64} {dqData : Dfrac}
+    {Out : List (BitVec 8) → X86.SepProp} {outBytes bufBytes bs : List (BitVec 8)}
+    {memcpyStackNeed coldStackNeed : Nat}
+    (hBsLt : bs.length < 2 ^ 64)
+    (hAbBd : (ab 0).toNat + 8 ≤ 2 ^ 64)
+    (hNoMemcpy : prog.fns 2 = none)
+    (hNoCold : prog.fns 7 = none)
+    (hCallMemcpy : ∀ (dst src : BitVec 64) (dstOld srcBs : List (BitVec 8)),
+      dstOld.length = srcBs.length → srcBs.length < 2 ^ 64 →
+      env.calls 2 ccSysv6
+        (memcpyGenericFnSpec dst src (BitVec.ofNat 64 srcBs.length)
+          (X86.ptsTo dst .full dstOld ∗ X86.ptsTo src dqData srcBs)
+          (X86.ptsTo dst .full srcBs ∗ X86.ptsTo src dqData srcBs)
+          memcpyStackNeed tls).spec)
+    (hCallCold : ∀ (chunkPtr : BitVec 64) (outCur bufCur chunk : List (BitVec 8)),
+      bufCur.length ≤ cap.toNat → chunk.length < 2 ^ 64 →
+      let res := bufWriterStep cap.toNat outCur bufCur chunk
+      env.calls 7 ccSysv6
+        (bufWriterWriteAllColdOkFnSpec (lockPtr + 0x18#64) cap bufPtr
+          (BitVec.ofNat 64 bufCur.length) (BitVec.ofNat 64 res.2.length)
+          chunkPtr (BitVec.ofNat 64 chunk.length) 0#8
+          (stdoutBufMem bufPtr cap.toNat bufCur ∗ Out outCur ∗ X86.ptsTo chunkPtr dqData chunk)
+          (stdoutBufMem bufPtr cap.toNat res.2 ∗ Out res.1 ∗ X86.ptsTo chunkPtr dqData chunk)
+          coldStackNeed tls).spec)
+    (slotBs : List (BitVec 8)) (idx : Nat) (p0 : Val)
+    (hp0 : p0.ty = .int .w64) (hSlotLen : slotBs.length = 8)
+    (hFind : findLastByte bs NEWLINE_BYTE = some idx) :
+    (X86.ptsToU64 holderPtr .full lockPtr ∗
+     X86.ptsToU64 (lockPtr + 0x10#64) .full 0xffffffffffffffff#64 ∗
+     X86.ptsToU64 (lockPtr + 0x18#64) .full cap ∗
+     X86.ptsToU64 (lockPtr + 0x20#64) .full bufPtr ∗
+     X86.ptsToU64 (lockPtr + 0x28#64) .full 0#64 ∗
+     X86.ptsTo (lockPtr + 0x30#64) .full [0#8] ∗
+     stdoutBufMem bufPtr cap.toNat [] ∗
+     Out (outBytes ++ bufBytes ++ bs.take (idx + 1)) ∗
+     X86.ptsTo dataPtr dqData bs ∗ X86.ptsTo (ab 0) .full slotBs) ⊢
+      wpBlockTerm (progArch x86V4Arch .erased prog env.toV4 env.callCfg (fun o _ => runCfg.onExit o))
+        .erased env.toV4 env.callCfg slwaFn ab
+        (slwaPostFn ab holderPtr lockPtr cap bufPtr dataPtr dqData Out bs
+          (lineWriterStepCap cap.toNat outBytes bufBytes bs))
+        (slwaPostFn ab holderPtr lockPtr cap bufPtr dataPtr dqData Out bs
+          (lineWriterStepCap cap.toNat outBytes bufBytes bs))
+        (fun o _ => runCfg.onExit o) 19
+        [p0, .int .w64 (BitVec.ofNat 64 (bs.length - (idx + 1))),
+         .int .w64 (BitVec.ofNat 64 (idx + 1)),
+         .int .w64 lockPtr, .int .w64 dataPtr] := by
+  let step := lineWriterStepCap cap.toNat outBytes bufBytes bs
+  obtain ⟨hIdxLt, _, _⟩ := findLastByte_some_props hFind
+  let outMid := outBytes ++ bufBytes ++ bs.take (idx + 1)
+  let remBs := bs.drop (idx + 1)
+  have hRemLen : remBs.length = bs.length - (idx + 1) := List.length_drop
+  have hRemLt64 : remBs.length < 2 ^ 64 := by omega
+  have hStepEq : bufWriterStep cap.toNat outMid [] remBs = step := by
+    simp [step, lineWriterStepCap, hFind, outMid, remBs]
+  unfold X86.ptsToU64
+  prog_steps; try norm_l2
+  rw [show Val.decodeLE .w64 (List.take 8 (List.drop 0 (AsmCore.leBytes64 0#64))) = .int .w64 0#64 from rfl]
+  simp only [↓reduceDIte, BitVec.sub_zero]
+  by_cases hLt : remBs.length < cap.toNat
+  · have hUleF : BitVec.ule cap (BitVec.ofNat 64 (bs.length - (idx + 1))) = false := by
+      have hOf : (BitVec.ofNat 64 (bs.length - (idx + 1))).toNat = remBs.length := by
+        simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : bs.length - (idx + 1) < 2 ^ 64), hRemLen]
+      simp only [BitVec.ule, hOf, decide_eq_false_iff_not]; omega
+    refine sep_ite_false_slwa hUleF ?_
+    prog_steps
+    refine X86.Entails.trans (by sep_perm :
+      _ ⊢ (stdoutBufMem bufPtr cap.toNat [] ∗ X86.ptsTo dataPtr dqData bs ∗ _)) ?_
+    refine X86.Entails.trans (X86.sepConj_mono_left _
+      (stdoutBufMem_write_slice (bufBytes := []) (chunk := remBs) (by simp; omega) (Nat.le_of_lt cap.isLt))) ?_
+    refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
+    refine X86.sepExists_elim fun pre => ?_
+    refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
+    refine X86.sepExists_elim fun dstOld => ?_
+    refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
+    refine X86.sepExists_elim fun suf => ?_
+    refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
+    refine X86.pure_sepConj_elim_left fun ⟨_, hPreNil, hDstLen, hSufLen⟩ => ?_
+    subst hPreNil
+    rw [ptsTo_split_prefix_slwa (addr := dataPtr) (bs := bs) (k := idx + 1) (by omega) (Nat.le_of_lt hBsLt)]
+    rw [show bufPtr + BitVec.ofNat 64 ([] : List (BitVec 8)).length = bufPtr by simp]
+    refine wpProgOps_call_ext (A := x86V4Arch) (P := prog) (ext := env.toV4)
+      (sym := 2) (cc := ccSysv6)
+      (spec := (memcpyGenericFnSpec bufPtr (dataPtr + BitVec.ofNat 64 (idx + 1))
+        (BitVec.ofNat 64 remBs.length)
+        (X86.ptsTo bufPtr .full dstOld ∗ X86.ptsTo (dataPtr + BitVec.ofNat 64 (idx + 1)) dqData remBs)
+        (X86.ptsTo bufPtr .full remBs ∗ X86.ptsTo (dataPtr + BitVec.ofNat 64 (idx + 1)) dqData remBs)
+        memcpyStackNeed tls).spec)
+      (F := X86.ptsTo bufPtr .full [] ∗
+            X86.ptsTo (bufPtr + BitVec.ofNat 64 (0 + remBs.length)) .full suf ∗
+            X86.ptsTo dataPtr dqData (bs.take (idx + 1)) ∗
+            X86.ptsTo holderPtr .full (AsmCore.leBytes64 lockPtr) ∗
+            X86.ptsTo (lockPtr + 0x10#64) .full (AsmCore.leBytes64 0xffffffffffffffff#64) ∗
+            X86.ptsTo (lockPtr + 0x18#64) .full (AsmCore.leBytes64 cap) ∗
+            X86.ptsTo (lockPtr + 0x20#64) .full (AsmCore.leBytes64 bufPtr) ∗
+            X86.ptsTo (lockPtr + 0x28#64) .full (AsmCore.leBytes64 0#64) ∗
+            X86.ptsTo (lockPtr + 0x30#64) .full [0#8] ∗
+            Out outMid ∗ X86.ptsTo (ab 0) .full slotBs)
+      hNoMemcpy (hCallMemcpy bufPtr (dataPtr + BitVec.ofNat 64 (idx + 1)) dstOld remBs hDstLen hRemLt64) ?_ ?_
+    · change _ ⊢ (_ ∗ _)
+      dsimp only [memcpyGenericFnSpec, envGetList, envGet]
+      simp only [List.map, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+      refine X86.Entails.trans (by sep_perm :
+        _ ⊢ ((X86.ptsTo bufPtr .full dstOld ∗
+              X86.ptsTo (dataPtr + BitVec.ofNat 64 (idx + 1)) dqData remBs) ∗ _)) ?_
+      refine X86.sepConj_mono_left _ ?_
+      exact X86.pure_sepConj_intro_left ⟨trivial, trivial, by rw [hRemLen]⟩ X86.Entails.rfl
+    · intro rets
+      change (_ ∗ _) ⊢ _
+      dsimp only [memcpyGenericFnSpec]
+      refine X86.Entails.trans (by sep_perm : _ ⊢ (⌜rets = [.int .w64 bufPtr]⌝ ∗ _)) ?_
+      refine X86.pure_sepConj_elim_left fun hRets => ?_; subst hRets
+      refine X86.pure_sepConj_elim_left fun _ => ?_
+      prog_steps_block
+      have hStepVal : step = (outMid, remBs) := by
+        rw [← hStepEq]; unfold bufWriterStep
+        simp [hLt, show remBs.length ≤ cap.toNat by omega]
+      have hStep1 : step.1 = outMid := congrArg Prod.fst hStepVal
+      have hStep2 : step.2 = remBs := congrArg Prod.snd hStepVal
+      dsimp only [step] at hStep1 hStep2
+      rw [← hRemLen]
+      have hReBuf := stdoutBufMem_recombine_slice (bufPtr := bufPtr) (cap := cap.toNat)
+        (bufBytes := []) (chunk := remBs) (suf := suf) (by simp; omega) (Nat.le_of_lt cap.isLt) (by simpa using hSufLen)
+      simp only [List.length_nil, BitVec.add_zero, List.nil_append] at hReBuf
+      have hReData : (X86.ptsTo dataPtr dqData (bs.take (idx + 1)) ∗
+          X86.ptsTo (dataPtr + BitVec.ofNat 64 (idx + 1)) dqData remBs) ⊢
+          X86.ptsTo dataPtr dqData bs := by
+        rw [← ptsTo_split_prefix_slwa (addr := dataPtr) (bs := bs) (k := idx + 1) (by omega) (Nat.le_of_lt hBsLt)]
+        exact X86.Entails.rfl
+      refine X86.Entails.trans (by sep_perm :
+        _ ⊢ ((X86.ptsTo bufPtr .full [] ∗ X86.ptsTo bufPtr .full remBs ∗
+              X86.ptsTo (bufPtr + BitVec.ofNat 64 (0 + remBs.length)) .full suf) ∗
+             (X86.ptsTo dataPtr dqData (bs.take (idx + 1)) ∗
+              X86.ptsTo (dataPtr + BitVec.ofNat 64 (idx + 1)) dqData remBs) ∗ _)) ?_
+      refine X86.Entails.trans (X86.sepConj_mono hReBuf (X86.sepConj_mono_left _ hReData)) ?_
+      refine X86.Entails.trans (by
+        rw [hStep1, hStep2]
+        unfold X86.ptsToU64; dsimp only [Val.encodeLE, Val.asInt, Val.as64]; sep_perm) (slwa_blk21 hAbBd slotBs hSlotLen)
+  · have hGe : cap.toNat ≤ remBs.length := Nat.le_of_not_lt hLt
+    have hUleT : BitVec.ule cap (BitVec.ofNat 64 (bs.length - (idx + 1))) = true := by
+      have hOf : (BitVec.ofNat 64 (bs.length - (idx + 1))).toNat = remBs.length := by
+        simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : bs.length - (idx + 1) < 2 ^ 64), hRemLen]
+      simp only [BitVec.ule, hOf, decide_eq_true_eq]; exact hGe
+    refine sep_ite_true_slwa hUleT ?_
+    prog_steps_block
+    rw [← hRemLen]
+    rw [ptsTo_split_prefix_slwa (addr := dataPtr) (bs := bs) (k := idx + 1) (by omega) (Nat.le_of_lt hBsLt)]
+    refine X86.Entails.trans (by unfold X86.ptsToU64; sep_perm)
+      (slwa_blk28 hAbBd hNoCold hCallCold slotBs (dataPtr + BitVec.ofNat 64 (idx + 1)) outMid [] remBs
+        (X86.ptsTo dataPtr dqData (bs.take (idx + 1))) _ ‹_›
+        hSlotLen (Nat.zero_le _) hRemLt64 hStepEq
+        (by
+          rw [ptsTo_split_prefix_slwa (addr := dataPtr) (bs := bs) (k := idx + 1) (by omega) (Nat.le_of_lt hBsLt)]
+          sep_perm))
+
+private theorem slwa_blk13 {runCfg : X86.RunCfg} {tls : Option (BitVec 64)} {prog : MidProg}
+    {env : ProofLib.X86.Program.X86EnvCtx} {ab : AllocaId → BitVec 64}
+    {holderPtr lockPtr cap bufPtr dataPtr : BitVec 64} {dqData : Dfrac}
+    {Out : List (BitVec 8) → X86.SepProp} {outBytes bufBytes bs : List (BitVec 8)}
+    {memcpyStackNeed coldStackNeed : Nat}
+    (hBufLe : bufBytes.length ≤ cap.toNat)
+    (hBufOfNat : (BitVec.ofNat 64 bufBytes.length).toNat = bufBytes.length)
+    (hBsLt : bs.length < 2 ^ 64)
+    (hBsOfNat : (BitVec.ofNat 64 bs.length).toNat = bs.length)
+    (hAbBd : (ab 0).toNat + 8 ≤ 2 ^ 64)
+    (hNoMemcpy : prog.fns 2 = none)
+    (hNoCold : prog.fns 7 = none)
+    (hCallMemcpy : ∀ (dst src : BitVec 64) (dstOld srcBs : List (BitVec 8)),
+      dstOld.length = srcBs.length → srcBs.length < 2 ^ 64 →
+      env.calls 2 ccSysv6
+        (memcpyGenericFnSpec dst src (BitVec.ofNat 64 srcBs.length)
+          (X86.ptsTo dst .full dstOld ∗ X86.ptsTo src dqData srcBs)
+          (X86.ptsTo dst .full srcBs ∗ X86.ptsTo src dqData srcBs)
+          memcpyStackNeed tls).spec)
+    (hCallCold : ∀ (chunkPtr : BitVec 64) (outCur bufCur chunk : List (BitVec 8)),
+      bufCur.length ≤ cap.toNat → chunk.length < 2 ^ 64 →
+      let res := bufWriterStep cap.toNat outCur bufCur chunk
+      env.calls 7 ccSysv6
+        (bufWriterWriteAllColdOkFnSpec (lockPtr + 0x18#64) cap bufPtr
+          (BitVec.ofNat 64 bufCur.length) (BitVec.ofNat 64 res.2.length)
+          chunkPtr (BitVec.ofNat 64 chunk.length) 0#8
+          (stdoutBufMem bufPtr cap.toNat bufCur ∗ Out outCur ∗ X86.ptsTo chunkPtr dqData chunk)
+          (stdoutBufMem bufPtr cap.toNat res.2 ∗ Out res.1 ∗ X86.ptsTo chunkPtr dqData chunk)
+          coldStackNeed tls).spec)
+    (slotBs : List (BitVec 8)) (hSlotLen : slotBs.length = 8)
+    (hFind : findLastByte bs NEWLINE_BYTE = none) :
+    (X86.ptsToU64 holderPtr .full lockPtr ∗
+     X86.ptsToU64 (lockPtr + 0x10#64) .full 0xffffffffffffffff#64 ∗
+     X86.ptsToU64 (lockPtr + 0x18#64) .full cap ∗
+     X86.ptsToU64 (lockPtr + 0x20#64) .full bufPtr ∗
+     X86.ptsToU64 (lockPtr + 0x28#64) .full (BitVec.ofNat 64 bufBytes.length) ∗
+     X86.ptsTo (lockPtr + 0x30#64) .full [0#8] ∗
+     stdoutBufMem bufPtr cap.toNat bufBytes ∗ Out outBytes ∗
+     X86.ptsTo dataPtr dqData bs ∗ X86.ptsTo (ab 0) .full slotBs) ⊢
+      wpBlockTerm (progArch x86V4Arch .erased prog env.toV4 env.callCfg (fun o _ => runCfg.onExit o))
+        .erased env.toV4 env.callCfg slwaFn ab
+        (slwaPostFn ab holderPtr lockPtr cap bufPtr dataPtr dqData Out bs
+          (lineWriterStepCap cap.toNat outBytes bufBytes bs))
+        (slwaPostFn ab holderPtr lockPtr cap bufPtr dataPtr dqData Out bs
+          (lineWriterStepCap cap.toNat outBytes bufBytes bs))
+        (fun o _ => runCfg.onExit o) 13
+        [.int .w64 (BitVec.ofNat 64 bs.length),
+         .int .w64 (BitVec.ofNat 64 bufBytes.length), .int .w64 lockPtr,
+         .int .w64 dataPtr, .int .w64 (lockPtr + 0x18#64)] := by
+  let step := lineWriterStepCap cap.toNat outBytes bufBytes bs
+  have hStepEq : bufWriterStep cap.toNat outBytes bufBytes bs = step := by
+    simp [step, lineWriterStepCap, hFind]
+  have hSubNat : (cap - BitVec.ofNat 64 bufBytes.length).toNat = cap.toNat - bufBytes.length := by
+    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hBufOfNat]; exact hBufLe)), hBufOfNat]
+  unfold X86.ptsToU64
+  prog_steps; try norm_l2
+  by_cases hLt : bs.length < cap.toNat - bufBytes.length
+  · have hUleF : BitVec.ule (cap - BitVec.ofNat 64 bufBytes.length) (BitVec.ofNat 64 bs.length) = false := by
+      simp only [BitVec.ule, hSubNat, hBsOfNat, decide_eq_false_iff_not]; omega
+    refine sep_ite_false_slwa hUleF ?_
+    prog_steps
+    refine X86.Entails.trans (by sep_perm :
+      _ ⊢ (stdoutBufMem bufPtr cap.toNat bufBytes ∗ _)) ?_
+    refine X86.Entails.trans (X86.sepConj_mono_left _
+      (stdoutBufMem_write_slice (bufBytes := bufBytes) (chunk := bs) (by omega) (Nat.le_of_lt cap.isLt))) ?_
+    refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
+    refine X86.sepExists_elim fun pre => ?_
+    refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
+    refine X86.sepExists_elim fun dstOld => ?_
+    refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
+    refine X86.sepExists_elim fun suf => ?_
+    refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
+    refine X86.pure_sepConj_elim_left fun ⟨_, hPreEq, hDstLen, hSufLen⟩ => ?_
+    rcases hPreEq.symm with rfl
+    refine wpProgOps_call_ext (A := x86V4Arch) (P := prog) (ext := env.toV4)
+      (sym := 2) (cc := ccSysv6)
+      (spec := (memcpyGenericFnSpec (bufPtr + BitVec.ofNat 64 bufBytes.length) dataPtr
+        (BitVec.ofNat 64 bs.length)
+        (X86.ptsTo (bufPtr + BitVec.ofNat 64 bufBytes.length) .full dstOld ∗ X86.ptsTo dataPtr dqData bs)
+        (X86.ptsTo (bufPtr + BitVec.ofNat 64 bufBytes.length) .full bs ∗ X86.ptsTo dataPtr dqData bs)
+        memcpyStackNeed tls).spec)
+      (F := X86.ptsTo bufPtr .full bufBytes ∗
+            X86.ptsTo (bufPtr + BitVec.ofNat 64 (bufBytes.length + bs.length)) .full suf ∗
+            X86.ptsTo holderPtr .full (AsmCore.leBytes64 lockPtr) ∗
+            X86.ptsTo (lockPtr + 0x10#64) .full (AsmCore.leBytes64 0xffffffffffffffff#64) ∗
+            X86.ptsTo (lockPtr + 0x18#64) .full (AsmCore.leBytes64 cap) ∗
+            X86.ptsTo (lockPtr + 0x20#64) .full (AsmCore.leBytes64 bufPtr) ∗
+            X86.ptsTo (lockPtr + 0x28#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 bufBytes.length)) ∗
+            X86.ptsTo (lockPtr + 0x30#64) .full [0#8] ∗
+            Out outBytes ∗ X86.ptsTo (ab 0) .full slotBs)
+      hNoMemcpy (hCallMemcpy (bufPtr + BitVec.ofNat 64 bufBytes.length) dataPtr dstOld bs hDstLen hBsLt) ?_ ?_
+    · change _ ⊢ (_ ∗ _)
+      dsimp only [memcpyGenericFnSpec, envGetList, envGet]
+      simp only [List.map, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+      refine X86.Entails.trans (by sep_perm :
+        _ ⊢ ((X86.ptsTo (bufPtr + BitVec.ofNat 64 bufBytes.length) .full dstOld ∗
+              X86.ptsTo dataPtr dqData bs) ∗ _)) ?_
+      refine X86.sepConj_mono_left _ ?_
+      exact X86.pure_sepConj_intro_left ⟨trivial, trivial, trivial⟩ X86.Entails.rfl
+    · intro rets
+      change (_ ∗ _) ⊢ _
+      dsimp only [memcpyGenericFnSpec]
+      refine X86.Entails.trans (by sep_perm :
+        _ ⊢ (⌜rets = [.int .w64 (bufPtr + BitVec.ofNat 64 bufBytes.length)]⌝ ∗ _)) ?_
+      refine X86.pure_sepConj_elim_left fun hRets => ?_; subst hRets
+      refine X86.pure_sepConj_elim_left fun _ => ?_
+      prog_steps_block
+      have hStepVal : step = (outBytes, bufBytes ++ bs) := by
+        rw [← hStepEq]; unfold bufWriterStep
+        simp [show bs.length ≤ cap.toNat - bufBytes.length by omega,
+          show bs.length < cap.toNat by omega]
+      have hStep1 : step.1 = outBytes := congrArg Prod.fst hStepVal
+      have hStep2 : step.2 = bufBytes ++ bs := congrArg Prod.snd hStepVal
+      dsimp only [step] at hStep1 hStep2
+      have hLenAdd : BitVec.ofNat 64 bufBytes.length + BitVec.ofNat 64 bs.length =
+          BitVec.ofNat 64 (lineWriterStepCap cap.toNat outBytes bufBytes bs).2.length := by
+        rw [hStep2, List.length_append, BitVec.ofNat_add]
+      rw [hLenAdd]
+      have hReBuf := stdoutBufMem_recombine_slice (bufPtr := bufPtr) (cap := cap.toNat)
+        (bufBytes := bufBytes) (chunk := bs) (suf := suf) (by omega) (Nat.le_of_lt cap.isLt) hSufLen
+      refine X86.Entails.trans (by sep_perm :
+        _ ⊢ ((X86.ptsTo bufPtr .full bufBytes ∗
+              X86.ptsTo (bufPtr + BitVec.ofNat 64 bufBytes.length) .full bs ∗
+              X86.ptsTo (bufPtr + BitVec.ofNat 64 (bufBytes.length + bs.length)) .full suf) ∗ _)) ?_
+      refine X86.Entails.trans (X86.sepConj_mono_left _ hReBuf) ?_
+      refine X86.Entails.trans (by
+        rw [hStep1, hStep2]
+        unfold X86.ptsToU64; dsimp only [Val.encodeLE, Val.asInt, Val.as64]; sep_perm) (slwa_blk21 hAbBd slotBs hSlotLen)
+  · have hGe : cap.toNat - bufBytes.length ≤ bs.length := Nat.le_of_not_lt hLt
+    have hUleT : BitVec.ule (cap - BitVec.ofNat 64 bufBytes.length) (BitVec.ofNat 64 bs.length) = true := by
+      simp only [BitVec.ule, hSubNat, hBsOfNat, decide_eq_true_eq]; exact hGe
+    refine sep_ite_true_slwa hUleT ?_
+    refine X86.Entails.trans (by unfold X86.ptsToU64; sep_perm)
+      (slwa_blk28 hAbBd hNoCold hCallCold slotBs dataPtr outBytes bufBytes bs X86.emp _ ‹_›
+        hSlotLen hBufLe hBsLt hStepEq (by rw [X86.sepConj_emp]; exact X86.Entails.rfl))
+
+private theorem slwa_blk6 {runCfg : X86.RunCfg} {tls : Option (BitVec 64)} {prog : MidProg}
+    {env : ProofLib.X86.Program.X86EnvCtx} {ab : AllocaId → BitVec 64}
+    {holderPtr lockPtr cap bufPtr dataPtr : BitVec 64} {dqData : Dfrac}
+    {Out : List (BitVec 8) → X86.SepProp} {outBytes bufBytes bs : List (BitVec 8)}
+    {memcpyStackNeed flushStackNeed coldStackNeed : Nat}
+    (hBsLt : bs.length < 2 ^ 64)
+    (hAbBd : (ab 0).toNat + 8 ≤ 2 ^ 64)
+    (hNoMemcpy : prog.fns 2 = none)
+    (hNoFlush : prog.fns 3 = none)
+    (hNoCold : prog.fns 7 = none)
+    (hCallMemcpy : ∀ (dst src : BitVec 64) (dstOld srcBs : List (BitVec 8)),
+      dstOld.length = srcBs.length → srcBs.length < 2 ^ 64 →
+      env.calls 2 ccSysv6
+        (memcpyGenericFnSpec dst src (BitVec.ofNat 64 srcBs.length)
+          (X86.ptsTo dst .full dstOld ∗ X86.ptsTo src dqData srcBs)
+          (X86.ptsTo dst .full srcBs ∗ X86.ptsTo src dqData srcBs)
+          memcpyStackNeed tls).spec)
+    (hCallFlush : ∀ (outCur bufCur : List (BitVec 8)),
+      bufCur.length ≤ cap.toNat →
+      env.calls 3 ccSysv6
+        (flushBufOkFnSpec (lockPtr + 0x18#64)
+          (X86.ptsToU64 (lockPtr + 0x20#64) .full bufPtr ∗
+           X86.ptsToU64 (lockPtr + 0x28#64) .full (BitVec.ofNat 64 bufCur.length) ∗
+           X86.ptsTo (lockPtr + 0x30#64) .full [0#8] ∗
+           stdoutBufMem bufPtr cap.toNat bufCur ∗ Out outCur)
+          (X86.ptsToU64 (lockPtr + 0x20#64) .full bufPtr ∗
+           X86.ptsToU64 (lockPtr + 0x28#64) .full 0#64 ∗
+           X86.ptsTo (lockPtr + 0x30#64) .full [0#8] ∗
+           stdoutBufMem bufPtr cap.toNat [] ∗ Out (outCur ++ bufCur))
+          flushStackNeed tls).spec)
+    (hCallCold : ∀ (chunkPtr : BitVec 64) (outCur bufCur chunk : List (BitVec 8)),
+      bufCur.length ≤ cap.toNat → chunk.length < 2 ^ 64 →
+      let res := bufWriterStep cap.toNat outCur bufCur chunk
+      env.calls 7 ccSysv6
+        (bufWriterWriteAllColdOkFnSpec (lockPtr + 0x18#64) cap bufPtr
+          (BitVec.ofNat 64 bufCur.length) (BitVec.ofNat 64 res.2.length)
+          chunkPtr (BitVec.ofNat 64 chunk.length) 0#8
+          (stdoutBufMem bufPtr cap.toNat bufCur ∗ Out outCur ∗ X86.ptsTo chunkPtr dqData chunk)
+          (stdoutBufMem bufPtr cap.toNat res.2 ∗ Out res.1 ∗ X86.ptsTo chunkPtr dqData chunk)
+          coldStackNeed tls).spec)
+    (slotBs : List (BitVec 8)) (idx : Nat) (outCur bufCur : List (BitVec 8))
+    (hSlotLen : slotBs.length = 8) (hFind : findLastByte bs NEWLINE_BYTE = some idx)
+    (hCurLe : bufCur.length ≤ cap.toNat)
+    (hCatEq : outCur ++ bufCur = outBytes ++ bufBytes ++ bs.take (idx + 1)) :
+    (X86.ptsToU64 holderPtr .full lockPtr ∗
+     X86.ptsToU64 (lockPtr + 0x10#64) .full 0xffffffffffffffff#64 ∗
+     X86.ptsToU64 (lockPtr + 0x18#64) .full cap ∗
+     X86.ptsToU64 (lockPtr + 0x20#64) .full bufPtr ∗
+     X86.ptsToU64 (lockPtr + 0x28#64) .full (BitVec.ofNat 64 bufCur.length) ∗
+     X86.ptsTo (lockPtr + 0x30#64) .full [0#8] ∗
+     stdoutBufMem bufPtr cap.toNat bufCur ∗ Out outCur ∗
+     X86.ptsTo dataPtr dqData bs ∗ X86.ptsTo (ab 0) .full slotBs) ⊢
+      wpBlockTerm (progArch x86V4Arch .erased prog env.toV4 env.callCfg (fun o _ => runCfg.onExit o))
+        .erased env.toV4 env.callCfg slwaFn ab
+        (slwaPostFn ab holderPtr lockPtr cap bufPtr dataPtr dqData Out bs
+          (lineWriterStepCap cap.toNat outBytes bufBytes bs))
+        (slwaPostFn ab holderPtr lockPtr cap bufPtr dataPtr dqData Out bs
+          (lineWriterStepCap cap.toNat outBytes bufBytes bs))
+        (fun o _ => runCfg.onExit o) 6
+        [.int .w64 (BitVec.ofNat 64 (bs.length - (idx + 1))),
+         .int .w64 (lockPtr + 0x18#64),
+         .int .w64 (BitVec.ofNat 64 (idx + 1)),
+         .int .w64 lockPtr, .int .w64 dataPtr] := by
+  prog_steps
+  refine wpProgOps_call_ext (A := x86V4Arch) (P := prog) (ext := env.toV4)
+    (sym := 3) (cc := ccSysv6)
+    (spec := (flushBufOkFnSpec (lockPtr + 0x18#64)
+      (X86.ptsToU64 (lockPtr + 0x20#64) .full bufPtr ∗
+       X86.ptsToU64 (lockPtr + 0x28#64) .full (BitVec.ofNat 64 bufCur.length) ∗
+       X86.ptsTo (lockPtr + 0x30#64) .full [0#8] ∗
+       stdoutBufMem bufPtr cap.toNat bufCur ∗ Out outCur)
+      (X86.ptsToU64 (lockPtr + 0x20#64) .full bufPtr ∗
+       X86.ptsToU64 (lockPtr + 0x28#64) .full 0#64 ∗
+       X86.ptsTo (lockPtr + 0x30#64) .full [0#8] ∗
+       stdoutBufMem bufPtr cap.toNat [] ∗ Out (outCur ++ bufCur))
+      flushStackNeed tls).spec)
+    (F := X86.ptsToU64 holderPtr .full lockPtr ∗
+          X86.ptsToU64 (lockPtr + 0x10#64) .full 0xffffffffffffffff#64 ∗
+          X86.ptsToU64 (lockPtr + 0x18#64) .full cap ∗
+          X86.ptsTo dataPtr dqData bs ∗ X86.ptsTo (ab 0) .full slotBs)
+    hNoFlush (hCallFlush outCur bufCur hCurLe) ?_ ?_
+  · change _ ⊢ (_ ∗ _)
+    dsimp only [flushBufOkFnSpec, envGetList, envGet]
+    simp only [
+      List.map, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+    refine X86.Entails.trans (by sep_perm :
+      _ ⊢ ((X86.ptsToU64 (lockPtr + 0x20#64) .full bufPtr ∗
+            X86.ptsToU64 (lockPtr + 0x28#64) .full (BitVec.ofNat 64 bufCur.length) ∗
+            X86.ptsTo (lockPtr + 0x30#64) .full [0#8] ∗
+            stdoutBufMem bufPtr cap.toNat bufCur ∗ Out outCur) ∗ _)) ?_
+    refine X86.sepConj_mono_left _ ?_
+    exact X86.pure_sepConj_intro_left trivial X86.Entails.rfl
+  · intro rets
+    change (_ ∗ _) ⊢ _
+    dsimp only [flushBufOkFnSpec]
+    refine X86.Entails.trans (by sep_perm : _ ⊢ (⌜rets = [.int .w64 0#64]⌝ ∗ _)) ?_
+    refine X86.pure_sepConj_elim_left fun hRets => ?_; subst hRets
+    prog_steps_block
+    prog_steps_block
+    rw [hCatEq]
+    refine X86.Entails.trans (by sep_perm)
+      (slwa_blk19 hBsLt hAbBd hNoMemcpy hNoCold hCallMemcpy hCallCold slotBs idx _ ‹_› hSlotLen hFind)
+
 public section
 
-set_option maxRecDepth 8000 in
-set_option maxHeartbeats 250000 in
 /-- Placement-generic tight-stack ProofLib V5 proof of
     `<std::io::stdio::StdoutLock as Write>::write_all(holderPtr, dataPtr, bs.length)`. -/
 theorem stdoutLockWriteAll_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
@@ -709,8 +1228,7 @@ theorem stdoutLockWriteAll_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 
   · refine X86.pure_sepConj_elim_left fun ⟨h0, h1, h2⟩ => ?_
     rcases h0.symm with rfl; rcases h1.symm with rfl; rcases h2.symm with rfl
     refine wpProgCall_enter (A := x86V4Arch) (MidProg.lookup_add_eq _ _ _) slwa_l2_cc fun ab _ => ?_
-    have hFnEq : cert.toMidFn.fn =
-        rNvXsi_NtNtCsiaXzZB6mOEP_3std2io5stdioNtB5_10StdoutLockNtB7_5Write9write_allCert.toMidFn.fn := rfl
+    have hFnEq : cert.toMidFn.fn = slwaFn := rfl
     rw [hFnEq, slwa_l2_allocas]
     dsimp only [midAllocaRes, midAllocaResAux, wpFnTerm]
     change ((X86.ptsToU64 holderPtr .full lockPtr ∗
@@ -725,449 +1243,59 @@ theorem stdoutLockWriteAll_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 
             X86.ptsTo dataPtr dqData bs ∗
             X86.ptsToUninit (ab 0) 8))) ?_
     refine X86.pure_sepConj_elim_left fun hAbBd => ?_
-    let arch := progArch x86V4Arch .erased prog env.toV4 env.callCfg (fun o _ => runCfg.onExit o)
-    let fn := rNvXsi_NtNtCsiaXzZB6mOEP_3std2io5stdioNtB5_10StdoutLockNtB7_5Write9write_allCert.toMidFn.fn
-    let postFn : List Val → X86.SepProp := fun rets =>
-      |==> ((⌜(ab 0).toNat + 8 ≤ 2 ^ 64⌝ ∗ (X86.ptsToUninit (ab 0) 8 ∗ X86.emp)) ∗
-        (⌜rets = [.int .w64 0#64]⌝ ∗
-         X86.ptsToU64 holderPtr .full lockPtr ∗
-         stdoutLockBufState lockPtr cap bufPtr Out step.1 step.2 ∗
-         X86.ptsTo dataPtr dqData bs))
+    change _ ⊢ wpBlockTerm
+      (progArch x86V4Arch .erased prog env.toV4 env.callCfg (fun o _ => runCfg.onExit o))
+      .erased env.toV4 env.callCfg slwaFn ab
+      (slwaPostFn ab holderPtr lockPtr cap bufPtr dataPtr dqData Out bs step)
+      (slwaPostFn ab holderPtr lockPtr cap bufPtr dataPtr dqData Out bs step)
+      (fun o _ => runCfg.onExit o) 0 _
     have hBufLe : bufBytes.length ≤ cap.toNat := hInv.1
     have hBufLt64 : bufBytes.length < 2 ^ 64 := Nat.lt_of_le_of_lt hBufLe cap.isLt
     have hBufOfNat : (BitVec.ofNat 64 bufBytes.length).toNat = bufBytes.length := by
       simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hBufLt64]
     have hBsOfNat : (BitVec.ofNat 64 bs.length).toNat = bs.length := by
       simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hBsLt]
-    -- Reclaim 8-byte stack slot (ab 0) and finish at block 22 (`inc [lockPtr + 0x10]`, `ret 0`)
-    have hBlk22 : ∀ (slotBs : List (BitVec 8)), slotBs.length = 8 →
-        (X86.ptsToU64 holderPtr .full lockPtr ∗
-         X86.ptsToU64 (lockPtr + 0x10#64) .full 0xffffffffffffffff#64 ∗
-         X86.ptsToU64 (lockPtr + 0x18#64) .full cap ∗
-         X86.ptsToU64 (lockPtr + 0x20#64) .full bufPtr ∗
-         X86.ptsToU64 (lockPtr + 0x28#64) .full (BitVec.ofNat 64 step.2.length) ∗
-         X86.ptsTo (lockPtr + 0x30#64) .full [0#8] ∗
-         stdoutBufMem bufPtr cap.toNat step.2 ∗ Out step.1 ∗
-         X86.ptsTo dataPtr dqData bs ∗ X86.ptsTo (ab 0) .full slotBs) ⊢
-          wpBlockTerm arch .erased env.toV4 env.callCfg fn ab postFn postFn
-            (fun o _ => runCfg.onExit o) 22 [.int .w64 0#64, .int .w64 lockPtr] := by
-      intro slotBs hSlotLen
-      slwa_enter; prog_steps 3
-      unfold X86.ptsToU64
-      refine X86.Entails.trans (by sep_perm :
-        _ ⊢ (X86.ptsTo (lockPtr + 0x10#64) .full (AsmCore.leBytes64 0xffffffffffffffff#64) ∗ _)) ?_
-      refine wpOps_rmwAtm_add_w64_slwa (addr := lockPtr + 0x10#64) (oldVal := 0xffffffffffffffff#64)
-        (delta := 1#64) rfl rfl ?_ rfl
-      rw [show (0xffffffffffffffff#64 : BitVec 64) + 1#64 = 0#64 by decide]
-      prog_steps
-      dsimp only [postFn, stdoutLockBufState]
-      unfold X86.ptsToU64
-      have hU : X86.ptsTo (ab 0) .full slotBs ⊢ |==> X86.ptsToUninit (ab 0) 8 := by
-        simpa [hSlotLen] using X86.ptsTo_to_uninit (addr := ab 0) (bs := slotBs)
-      refine X86.Entails.trans (by sep_perm : _ ⊢ (X86.ptsTo (ab 0) .full slotBs ∗ _)) ?_
-      refine X86.Entails.trans (X86.sepConj_mono_left _ hU) ?_
-      refine X86.Entails.trans (X86.bupd_frame_r _ _) (X86.bupd_mono ?_)
-      rw [X86.sepConj_emp]
-      refine X86.Entails.trans (by sep_perm :
-        _ ⊢ (X86.ptsToUninit (ab 0) 8 ∗
-             (X86.ptsTo holderPtr .full (AsmCore.leBytes64 lockPtr) ∗
-              X86.ptsTo (lockPtr + 0x10#64) .full (AsmCore.leBytes64 0#64) ∗
-              X86.ptsTo (lockPtr + 0x18#64) .full (AsmCore.leBytes64 cap) ∗
-              X86.ptsTo (lockPtr + 0x20#64) .full (AsmCore.leBytes64 bufPtr) ∗
-              X86.ptsTo (lockPtr + 0x28#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 step.2.length)) ∗
-              X86.ptsTo (lockPtr + 0x30#64) .full [0#8] ∗
-              stdoutBufMem bufPtr cap.toNat step.2 ∗ Out step.1 ∗
-              X86.ptsTo dataPtr dqData bs))) ?_
-      refine X86.sepConj_mono (X86.pure_sepConj_intro_left hAbBd X86.Entails.rfl) ?_
-      exact X86.pure_sepConj_intro_left rfl (by sep_perm)
-    -- Block 21: `xor eax, eax` -> Block 22
-    have hBlk21 : ∀ (slotBs : List (BitVec 8)), slotBs.length = 8 →
-        (X86.ptsToU64 holderPtr .full lockPtr ∗
-         X86.ptsToU64 (lockPtr + 0x10#64) .full 0xffffffffffffffff#64 ∗
-         X86.ptsToU64 (lockPtr + 0x18#64) .full cap ∗
-         X86.ptsToU64 (lockPtr + 0x20#64) .full bufPtr ∗
-         X86.ptsToU64 (lockPtr + 0x28#64) .full (BitVec.ofNat 64 step.2.length) ∗
-         X86.ptsTo (lockPtr + 0x30#64) .full [0#8] ∗
-         stdoutBufMem bufPtr cap.toNat step.2 ∗ Out step.1 ∗
-         X86.ptsTo dataPtr dqData bs ∗ X86.ptsTo (ab 0) .full slotBs) ⊢
-          wpBlockTerm arch .erased env.toV4 env.callCfg fn ab postFn postFn
-            (fun o _ => runCfg.onExit o) 21 [.int .w64 lockPtr] := by
-      intro slotBs hSlotLen
-      slwa_enter; repeat prog_pure; prog_steps 1
-      exact hBlk22 slotBs hSlotLen
-    -- Block 28: tail `write_all_cold(lockPtr + 0x18, chunkPtr, chunk.length)` -> Block 22
-    have hBlk28 : ∀ (slotBs : List (BitVec 8)) (chunkPtr : BitVec 64)
-        (outCur bufCur chunk : List (BitVec 8)) (RData : X86.SepProp) (p0 : Val),
-        p0.ty = .int .w64 →
-        slotBs.length = 8 → bufCur.length ≤ cap.toNat → chunk.length < 2 ^ 64 →
-        bufWriterStep cap.toNat outCur bufCur chunk = step →
-        ((X86.ptsTo chunkPtr dqData chunk ∗ RData) ⊢ X86.ptsTo dataPtr dqData bs) →
-        (X86.ptsToU64 holderPtr .full lockPtr ∗
-         X86.ptsToU64 (lockPtr + 0x10#64) .full 0xffffffffffffffff#64 ∗
-         X86.ptsToU64 (lockPtr + 0x18#64) .full cap ∗
-         X86.ptsToU64 (lockPtr + 0x20#64) .full bufPtr ∗
-         X86.ptsToU64 (lockPtr + 0x28#64) .full (BitVec.ofNat 64 bufCur.length) ∗
-         X86.ptsTo (lockPtr + 0x30#64) .full [0#8] ∗
-         stdoutBufMem bufPtr cap.toNat bufCur ∗ Out outCur ∗
-         X86.ptsTo chunkPtr dqData chunk ∗ RData ∗ X86.ptsTo (ab 0) .full slotBs) ⊢
-          wpBlockTerm arch .erased env.toV4 env.callCfg fn ab postFn postFn
-            (fun o _ => runCfg.onExit o) 28
-            [p0, .int .w64 (BitVec.ofNat 64 chunk.length), .int .w64 lockPtr,
-             .int .w64 chunkPtr, .int .w64 (lockPtr + 0x18#64)] := by
-      intro slotBs chunkPtr outCur bufCur chunk RData p0 hp0 hSlotLen hCurLe hChLt hStepEq hReData
-      obtain ⟨p0bv, rfl⟩ := val_eq_int_w64_slwa hp0
-      slwa_enter; prog_steps
-      rename_i uA huA uB huB
-      obtain ⟨uAbv, rfl⟩ := val_eq_int_w64_slwa huA
-      obtain ⟨uBbv, rfl⟩ := val_eq_int_w64_slwa huB
-      let res := bufWriterStep cap.toNat outCur bufCur chunk
-      refine wpProgOps_call_ext (A := x86V4Arch) (P := prog) (ext := env.toV4)
-        (sym := 7) (cc := ccSysv6)
-        (spec := (bufWriterWriteAllColdOkFnSpec (lockPtr + 0x18#64) cap bufPtr
-          (BitVec.ofNat 64 bufCur.length) (BitVec.ofNat 64 res.2.length)
-          chunkPtr (BitVec.ofNat 64 chunk.length) 0#8
-          (stdoutBufMem bufPtr cap.toNat bufCur ∗ Out outCur ∗ X86.ptsTo chunkPtr dqData chunk)
-          (stdoutBufMem bufPtr cap.toNat res.2 ∗ Out res.1 ∗ X86.ptsTo chunkPtr dqData chunk)
-          coldStackNeed tls).spec)
-        (F := X86.ptsToU64 holderPtr .full lockPtr ∗
-              X86.ptsToU64 (lockPtr + 0x10#64) .full 0xffffffffffffffff#64 ∗
-              RData ∗ X86.ptsTo (ab 0) .full slotBs)
-        (by simp [prog, MidProg.lookup_add_ne, MidProg.lookup_empty])
-        (Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, rfl, chunkPtr, outCur, bufCur, chunk, hCurLe, hChLt, rfl⟩)))) ?_ ?_
-      · change _ ⊢ (_ ∗ _)
-        dsimp only [bufWriterWriteAllColdOkFnSpec, envGetList, envGet]
-        simp only [
-          List.map, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
-        have hCurOf : (BitVec.ofNat 64 bufCur.length).toNat ≤ cap.toNat := by
-          have hlt : bufCur.length < 2 ^ 64 := Nat.lt_of_le_of_lt hCurLe cap.isLt
-          simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt, hCurLe]
-        rw [show lockPtr + 0x18#64 + 8#64 = lockPtr + 0x20#64 by bv_omega,
-          show lockPtr + 0x18#64 + 0x10#64 = lockPtr + 0x28#64 by bv_omega,
-          show lockPtr + 0x18#64 + 0x18#64 = lockPtr + 0x30#64 by bv_omega]
-        refine X86.Entails.trans (by sep_perm :
-          _ ⊢ ((X86.ptsToU64 (lockPtr + 0x18#64) .full cap ∗
-                X86.ptsToU64 (lockPtr + 0x20#64) .full bufPtr ∗
-                X86.ptsToU64 (lockPtr + 0x28#64) .full (BitVec.ofNat 64 bufCur.length) ∗
-                X86.ptsTo (lockPtr + 0x30#64) .full [0#8] ∗
-                stdoutBufMem bufPtr cap.toNat bufCur ∗ Out outCur ∗ X86.ptsTo chunkPtr dqData chunk) ∗
-               (X86.ptsToU64 holderPtr .full lockPtr ∗
-                X86.ptsToU64 (lockPtr + 0x10#64) .full 0xffffffffffffffff#64 ∗
-                RData ∗ X86.ptsTo (ab 0) .full slotBs))) ?_
-        refine X86.sepConj_mono_left _ ?_
-        exact X86.pure_sepConj_intro_left ⟨trivial, trivial, trivial, hCurOf⟩ X86.Entails.rfl
-      · intro rets
-        change (_ ∗ _) ⊢ _
-        dsimp only [bufWriterWriteAllColdOkFnSpec]
-        rw [show lockPtr + 0x18#64 + 8#64 = lockPtr + 0x20#64 by bv_omega,
-          show lockPtr + 0x18#64 + 0x10#64 = lockPtr + 0x28#64 by bv_omega,
-          show lockPtr + 0x18#64 + 0x18#64 = lockPtr + 0x30#64 by bv_omega,
-          show (if (BitVec.ofNat 64 chunk.length).toNat < cap.toNat then (0#8 : BitVec 8) else 0#8) = 0#8 by
-            by_cases h : (BitVec.ofNat 64 chunk.length).toNat < cap.toNat <;> simp]
-        refine X86.Entails.trans (by sep_perm : _ ⊢ (⌜rets = [.int .w64 0#64]⌝ ∗ _)) ?_
-        refine X86.pure_sepConj_elim_left fun hRets => ?_; subst hRets
-        prog_steps 1
-        have hRes1 : res.1 = step.1 := congrArg Prod.fst hStepEq
-        have hRes2 : res.2 = step.2 := congrArg Prod.snd hStepEq
-        rw [hRes1, hRes2]
-        refine X86.Entails.trans (by sep_perm :
-          _ ⊢ ((X86.ptsTo chunkPtr dqData chunk ∗ RData) ∗ _)) ?_
-        refine X86.Entails.trans (X86.sepConj_mono_left _ hReData) ?_
-        refine X86.Entails.trans (by sep_perm) (hBlk22 slotBs hSlotLen)
-    -- Block 19: after flushing through last newline (`bufCur = []`), write remaining tail `remBs`
-    have hBlk19 : ∀ (slotBs : List (BitVec 8)) (idx : Nat) (p0 : Val),
-        p0.ty = .int .w64 →
-        slotBs.length = 8 → findLastByte bs NEWLINE_BYTE = some idx →
-        (X86.ptsToU64 holderPtr .full lockPtr ∗
-         X86.ptsToU64 (lockPtr + 0x10#64) .full 0xffffffffffffffff#64 ∗
-         X86.ptsToU64 (lockPtr + 0x18#64) .full cap ∗
-         X86.ptsToU64 (lockPtr + 0x20#64) .full bufPtr ∗
-         X86.ptsToU64 (lockPtr + 0x28#64) .full 0#64 ∗
-         X86.ptsTo (lockPtr + 0x30#64) .full [0#8] ∗
-         stdoutBufMem bufPtr cap.toNat [] ∗
-         Out (outBytes ++ bufBytes ++ bs.take (idx + 1)) ∗
-         X86.ptsTo dataPtr dqData bs ∗ X86.ptsTo (ab 0) .full slotBs) ⊢
-          wpBlockTerm arch .erased env.toV4 env.callCfg fn ab postFn postFn
-            (fun o _ => runCfg.onExit o) 19
-            [p0, .int .w64 (BitVec.ofNat 64 (bs.length - (idx + 1))),
-             .int .w64 (BitVec.ofNat 64 (idx + 1)),
-             .int .w64 lockPtr, .int .w64 dataPtr] := by
-      intro slotBs idx p0 hp0 hSlotLen hFind
-      obtain ⟨hIdxLt, _, _⟩ := findLastByte_some_props hFind
-      let outMid := outBytes ++ bufBytes ++ bs.take (idx + 1)
-      let remBs := bs.drop (idx + 1)
-      have hRemLen : remBs.length = bs.length - (idx + 1) := List.length_drop
-      have hRemLt64 : remBs.length < 2 ^ 64 := by omega
-      have hStepEq : bufWriterStep cap.toNat outMid [] remBs = step := by
-        simp [step, lineWriterStepCap, hFind, outMid, remBs]
-      slwa_enter
-      unfold X86.ptsToU64
-      prog_steps
-      by_cases hLt : remBs.length < cap.toNat
-      · have hUleF : BitVec.ule cap (BitVec.ofNat 64 (bs.length - (idx + 1))) = false := by
-          have hOf : (BitVec.ofNat 64 (bs.length - (idx + 1))).toNat = remBs.length := by
-            simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : bs.length - (idx + 1) < 2 ^ 64), hRemLen]
-          simp only [BitVec.ule, hOf, decide_eq_false_iff_not]; omega
-        refine sep_ite_false_slwa hUleF ?_
-        slwa_enter; prog_steps
-        refine X86.Entails.trans (by sep_perm :
-          _ ⊢ (stdoutBufMem bufPtr cap.toNat [] ∗ X86.ptsTo dataPtr dqData bs ∗ _)) ?_
-        refine X86.Entails.trans (X86.sepConj_mono_left _
-          (stdoutBufMem_write_slice (bufBytes := []) (chunk := remBs) (by simp; omega) (Nat.le_of_lt cap.isLt))) ?_
-        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
-        refine X86.sepExists_elim fun pre => ?_
-        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
-        refine X86.sepExists_elim fun dstOld => ?_
-        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
-        refine X86.sepExists_elim fun suf => ?_
-        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
-        refine X86.pure_sepConj_elim_left fun ⟨_, hPreNil, hDstLen, hSufLen⟩ => ?_
-        subst hPreNil
-        rw [ptsTo_split_prefix_slwa (addr := dataPtr) (bs := bs) (k := idx + 1) (by omega) (Nat.le_of_lt hBsLt)]
-        rw [show bufPtr + BitVec.ofNat 64 ([] : List (BitVec 8)).length = bufPtr by simp]
-        refine wpProgOps_call_ext (A := x86V4Arch) (P := prog) (ext := env.toV4)
-          (sym := 2) (cc := ccSysv6)
-          (spec := (memcpyGenericFnSpec bufPtr (dataPtr + BitVec.ofNat 64 (idx + 1))
-            (BitVec.ofNat 64 remBs.length)
-            (X86.ptsTo bufPtr .full dstOld ∗ X86.ptsTo (dataPtr + BitVec.ofNat 64 (idx + 1)) dqData remBs)
-            (X86.ptsTo bufPtr .full remBs ∗ X86.ptsTo (dataPtr + BitVec.ofNat 64 (idx + 1)) dqData remBs)
-            memcpyStackNeed tls).spec)
-          (F := X86.ptsTo bufPtr .full [] ∗
-                X86.ptsTo (bufPtr + BitVec.ofNat 64 (0 + remBs.length)) .full suf ∗
-                X86.ptsTo dataPtr dqData (bs.take (idx + 1)) ∗
-                X86.ptsTo holderPtr .full (AsmCore.leBytes64 lockPtr) ∗
-                X86.ptsTo (lockPtr + 0x10#64) .full (AsmCore.leBytes64 0xffffffffffffffff#64) ∗
-                X86.ptsTo (lockPtr + 0x18#64) .full (AsmCore.leBytes64 cap) ∗
-                X86.ptsTo (lockPtr + 0x20#64) .full (AsmCore.leBytes64 bufPtr) ∗
-                X86.ptsTo (lockPtr + 0x28#64) .full (AsmCore.leBytes64 0#64) ∗
-                X86.ptsTo (lockPtr + 0x30#64) .full [0#8] ∗
-                Out outMid ∗ X86.ptsTo (ab 0) .full slotBs)
-          (by simp [prog, MidProg.lookup_add_ne, MidProg.lookup_empty])
-          (Or.inr (Or.inl ⟨rfl, rfl, bufPtr, dataPtr + BitVec.ofNat 64 (idx + 1), dstOld, remBs, hDstLen, hRemLt64, rfl⟩)) ?_ ?_
-        · change _ ⊢ (_ ∗ _)
-          dsimp only [memcpyGenericFnSpec, envGetList, envGet]
-          simp only [List.map, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
-          refine X86.Entails.trans (by sep_perm :
-            _ ⊢ ((X86.ptsTo bufPtr .full dstOld ∗
-                  X86.ptsTo (dataPtr + BitVec.ofNat 64 (idx + 1)) dqData remBs) ∗ _)) ?_
-          refine X86.sepConj_mono_left _ ?_
-          exact X86.pure_sepConj_intro_left ⟨trivial, trivial, by rw [hRemLen]⟩ X86.Entails.rfl
-        · intro rets
-          change (_ ∗ _) ⊢ _
-          dsimp only [memcpyGenericFnSpec]
-          refine X86.Entails.trans (by sep_perm : _ ⊢ (⌜rets = [.int .w64 bufPtr]⌝ ∗ _)) ?_
-          refine X86.pure_sepConj_elim_left fun hRets => ?_; subst hRets
-          refine X86.pure_sepConj_elim_left fun _ => ?_
-          repeat prog_pure
-          prog_store
-          prog_steps 2
-          have hStepVal : step = (outMid, remBs) := by
-            rw [← hStepEq]; unfold bufWriterStep
-            simp [hLt, show remBs.length ≤ cap.toNat by omega]
-          have hStep1 : step.1 = outMid := congrArg Prod.fst hStepVal
-          have hStep2 : step.2 = remBs := congrArg Prod.snd hStepVal
-          rw [← hRemLen]
-          have hReBuf := stdoutBufMem_recombine_slice (bufPtr := bufPtr) (cap := cap.toNat)
-            (bufBytes := []) (chunk := remBs) (suf := suf) (by simp; omega) (Nat.le_of_lt cap.isLt) (by simpa using hSufLen)
-          simp only [List.length_nil, BitVec.add_zero, List.nil_append] at hReBuf
-          have hReData : (X86.ptsTo dataPtr dqData (bs.take (idx + 1)) ∗
-              X86.ptsTo (dataPtr + BitVec.ofNat 64 (idx + 1)) dqData remBs) ⊢
-              X86.ptsTo dataPtr dqData bs := by
-            rw [← ptsTo_split_prefix_slwa (addr := dataPtr) (bs := bs) (k := idx + 1) (by omega) (Nat.le_of_lt hBsLt)]
-            exact X86.Entails.rfl
-          refine X86.Entails.trans (by sep_perm :
-            _ ⊢ ((X86.ptsTo bufPtr .full [] ∗ X86.ptsTo bufPtr .full remBs ∗
-                  X86.ptsTo (bufPtr + BitVec.ofNat 64 (0 + remBs.length)) .full suf) ∗
-                 (X86.ptsTo dataPtr dqData (bs.take (idx + 1)) ∗
-                  X86.ptsTo (dataPtr + BitVec.ofNat 64 (idx + 1)) dqData remBs) ∗ _)) ?_
-          refine X86.Entails.trans (X86.sepConj_mono hReBuf (X86.sepConj_mono_left _ hReData)) ?_
-          rw [← hStep1, ← hStep2]
-          refine X86.Entails.trans (by unfold X86.ptsToU64; sep_perm) (hBlk21 slotBs hSlotLen)
-      · have hGe : cap.toNat ≤ remBs.length := Nat.le_of_not_lt hLt
-        have hUleT : BitVec.ule cap (BitVec.ofNat 64 (bs.length - (idx + 1))) = true := by
-          have hOf : (BitVec.ofNat 64 (bs.length - (idx + 1))).toNat = remBs.length := by
-            simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : bs.length - (idx + 1) < 2 ^ 64), hRemLen]
-          simp only [BitVec.ule, hOf, decide_eq_true_eq]; exact hGe
-        refine sep_ite_true_slwa hUleT ?_
-        slwa_enter; repeat prog_pure; prog_steps 1
-        rw [← hRemLen]
-        rw [ptsTo_split_prefix_slwa (addr := dataPtr) (bs := bs) (k := idx + 1) (by omega) (Nat.le_of_lt hBsLt)]
-        refine X86.Entails.trans (by sep_perm)
-          (hBlk28 slotBs (dataPtr + BitVec.ofNat 64 (idx + 1)) outMid [] remBs
-            (X86.ptsTo dataPtr dqData (bs.take (idx + 1))) _ ‹_›
-            hSlotLen (Nat.zero_le _) hRemLt64 hStepEq
-            (by
-              rw [ptsTo_split_prefix_slwa (addr := dataPtr) (bs := bs) (k := idx + 1) (by omega) (Nat.le_of_lt hBsLt)]
-              sep_perm))
-    -- Block 13: no-newline write of `bs` onto `bufBytes`
-    have hBlk13 : ∀ (slotBs : List (BitVec 8)),
-        slotBs.length = 8 → findLastByte bs NEWLINE_BYTE = none →
-        (X86.ptsToU64 holderPtr .full lockPtr ∗
-         X86.ptsToU64 (lockPtr + 0x10#64) .full 0xffffffffffffffff#64 ∗
-         X86.ptsToU64 (lockPtr + 0x18#64) .full cap ∗
-         X86.ptsToU64 (lockPtr + 0x20#64) .full bufPtr ∗
-         X86.ptsToU64 (lockPtr + 0x28#64) .full (BitVec.ofNat 64 bufBytes.length) ∗
-         X86.ptsTo (lockPtr + 0x30#64) .full [0#8] ∗
-         stdoutBufMem bufPtr cap.toNat bufBytes ∗ Out outBytes ∗
-         X86.ptsTo dataPtr dqData bs ∗ X86.ptsTo (ab 0) .full slotBs) ⊢
-          wpBlockTerm arch .erased env.toV4 env.callCfg fn ab postFn postFn
-            (fun o _ => runCfg.onExit o) 13
-            [.int .w64 (BitVec.ofNat 64 bs.length),
-             .int .w64 (BitVec.ofNat 64 bufBytes.length), .int .w64 lockPtr,
-             .int .w64 dataPtr, .int .w64 (lockPtr + 0x18#64)] := by
-      intro slotBs hSlotLen hFind
-      have hStepEq : bufWriterStep cap.toNat outBytes bufBytes bs = step := by
-        simp [step, lineWriterStepCap, hFind]
-      have hSubNat : (cap - BitVec.ofNat 64 bufBytes.length).toNat = cap.toNat - bufBytes.length := by
-        rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hBufOfNat]; exact hBufLe)), hBufOfNat]
-      slwa_enter
-      unfold X86.ptsToU64
-      prog_steps
-      by_cases hLt : bs.length < cap.toNat - bufBytes.length
-      · have hUleF : BitVec.ule (cap - BitVec.ofNat 64 bufBytes.length) (BitVec.ofNat 64 bs.length) = false := by
-          simp only [BitVec.ule, hSubNat, hBsOfNat, decide_eq_false_iff_not]; omega
-        refine sep_ite_false_slwa hUleF ?_
-        slwa_enter; prog_steps
-        refine X86.Entails.trans (by sep_perm :
-          _ ⊢ (stdoutBufMem bufPtr cap.toNat bufBytes ∗ _)) ?_
-        refine X86.Entails.trans (X86.sepConj_mono_left _
-          (stdoutBufMem_write_slice (bufBytes := bufBytes) (chunk := bs) (by omega) (Nat.le_of_lt cap.isLt))) ?_
-        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
-        refine X86.sepExists_elim fun pre => ?_
-        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
-        refine X86.sepExists_elim fun dstOld => ?_
-        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepExists_sepConj_left _ _)) ?_
-        refine X86.sepExists_elim fun suf => ?_
-        refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
-        refine X86.pure_sepConj_elim_left fun ⟨_, hPreEq, hDstLen, hSufLen⟩ => ?_
-        rcases hPreEq.symm with rfl
-        refine wpProgOps_call_ext (A := x86V4Arch) (P := prog) (ext := env.toV4)
-          (sym := 2) (cc := ccSysv6)
-          (spec := (memcpyGenericFnSpec (bufPtr + BitVec.ofNat 64 bufBytes.length) dataPtr
-            (BitVec.ofNat 64 bs.length)
-            (X86.ptsTo (bufPtr + BitVec.ofNat 64 bufBytes.length) .full dstOld ∗ X86.ptsTo dataPtr dqData bs)
-            (X86.ptsTo (bufPtr + BitVec.ofNat 64 bufBytes.length) .full bs ∗ X86.ptsTo dataPtr dqData bs)
-            memcpyStackNeed tls).spec)
-          (F := X86.ptsTo bufPtr .full bufBytes ∗
-                X86.ptsTo (bufPtr + BitVec.ofNat 64 (bufBytes.length + bs.length)) .full suf ∗
-                X86.ptsTo holderPtr .full (AsmCore.leBytes64 lockPtr) ∗
-                X86.ptsTo (lockPtr + 0x10#64) .full (AsmCore.leBytes64 0xffffffffffffffff#64) ∗
-                X86.ptsTo (lockPtr + 0x18#64) .full (AsmCore.leBytes64 cap) ∗
-                X86.ptsTo (lockPtr + 0x20#64) .full (AsmCore.leBytes64 bufPtr) ∗
-                X86.ptsTo (lockPtr + 0x28#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 bufBytes.length)) ∗
-                X86.ptsTo (lockPtr + 0x30#64) .full [0#8] ∗
-                Out outBytes ∗ X86.ptsTo (ab 0) .full slotBs)
-          (by simp [prog, MidProg.lookup_add_ne, MidProg.lookup_empty])
-          (Or.inr (Or.inl ⟨rfl, rfl, bufPtr + BitVec.ofNat 64 bufBytes.length, dataPtr, dstOld, bs, hDstLen, hBsLt, rfl⟩)) ?_ ?_
-        · change _ ⊢ (_ ∗ _)
-          dsimp only [memcpyGenericFnSpec, envGetList, envGet]
-          simp only [List.map, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
-          refine X86.Entails.trans (by sep_perm :
-            _ ⊢ ((X86.ptsTo (bufPtr + BitVec.ofNat 64 bufBytes.length) .full dstOld ∗
-                  X86.ptsTo dataPtr dqData bs) ∗ _)) ?_
-          refine X86.sepConj_mono_left _ ?_
-          exact X86.pure_sepConj_intro_left ⟨trivial, trivial, trivial⟩ X86.Entails.rfl
-        · intro rets
-          change (_ ∗ _) ⊢ _
-          dsimp only [memcpyGenericFnSpec]
-          refine X86.Entails.trans (by sep_perm :
-            _ ⊢ (⌜rets = [.int .w64 (bufPtr + BitVec.ofNat 64 bufBytes.length)]⌝ ∗ _)) ?_
-          refine X86.pure_sepConj_elim_left fun hRets => ?_; subst hRets
-          refine X86.pure_sepConj_elim_left fun _ => ?_
-          repeat prog_pure
-          prog_store
-          prog_steps 2
-          have hStepVal : step = (outBytes, bufBytes ++ bs) := by
-            rw [← hStepEq]; unfold bufWriterStep
-            simp [show bs.length ≤ cap.toNat - bufBytes.length by omega,
-              show bs.length < cap.toNat by omega]
-          have hStep1 : step.1 = outBytes := congrArg Prod.fst hStepVal
-          have hStep2 : step.2 = bufBytes ++ bs := congrArg Prod.snd hStepVal
-          have hLenAdd : BitVec.ofNat 64 bufBytes.length + BitVec.ofNat 64 bs.length =
-              BitVec.ofNat 64 step.2.length := by
-            rw [hStep2, List.length_append, BitVec.ofNat_add]
-          rw [hLenAdd]
-          have hReBuf := stdoutBufMem_recombine_slice (bufPtr := bufPtr) (cap := cap.toNat)
-            (bufBytes := bufBytes) (chunk := bs) (suf := suf) (by omega) (Nat.le_of_lt cap.isLt) hSufLen
-          refine X86.Entails.trans (by sep_perm :
-            _ ⊢ ((X86.ptsTo bufPtr .full bufBytes ∗
-                  X86.ptsTo (bufPtr + BitVec.ofNat 64 bufBytes.length) .full bs ∗
-                  X86.ptsTo (bufPtr + BitVec.ofNat 64 (bufBytes.length + bs.length)) .full suf) ∗ _)) ?_
-          refine X86.Entails.trans (X86.sepConj_mono_left _ hReBuf) ?_
-          rw [← hStep1, ← hStep2]
-          refine X86.Entails.trans (by unfold X86.ptsToU64; sep_perm) (hBlk21 slotBs hSlotLen)
-      · have hGe : cap.toNat - bufBytes.length ≤ bs.length := Nat.le_of_not_lt hLt
-        have hUleT : BitVec.ule (cap - BitVec.ofNat 64 bufBytes.length) (BitVec.ofNat 64 bs.length) = true := by
-          simp only [BitVec.ule, hSubNat, hBsOfNat, decide_eq_true_eq]; exact hGe
-        refine sep_ite_true_slwa hUleT ?_
-        refine X86.Entails.trans (by sep_perm)
-          (hBlk28 slotBs dataPtr outBytes bufBytes bs X86.emp _ ‹_›
-            hSlotLen hBufLe hBsLt hStepEq (by rw [X86.sepConj_emp]; exact X86.Entails.rfl))
-    -- Block 6: flush buffered prefix (`flush_buf(lockPtr + 0x18)`), then Block 7 -> Block 19
-    have hBlk6 : ∀ (slotBs : List (BitVec 8)) (idx : Nat) (outCur bufCur : List (BitVec 8)),
-        slotBs.length = 8 → findLastByte bs NEWLINE_BYTE = some idx →
+    have hNoMemcpy : prog.fns 2 = none := by simp [prog, MidProg.lookup_add_ne, MidProg.lookup_empty]
+    have hNoFlush : prog.fns 3 = none := by simp [prog, MidProg.lookup_add_ne, MidProg.lookup_empty]
+    have hNoCold : prog.fns 7 = none := by simp [prog, MidProg.lookup_add_ne, MidProg.lookup_empty]
+    have hCallMemcpy : ∀ (dst src : BitVec 64) (dstOld srcBs : List (BitVec 8)),
+        dstOld.length = srcBs.length → srcBs.length < 2 ^ 64 →
+        env.calls 2 ccSysv6
+          (memcpyGenericFnSpec dst src (BitVec.ofNat 64 srcBs.length)
+            (X86.ptsTo dst .full dstOld ∗ X86.ptsTo src dqData srcBs)
+            (X86.ptsTo dst .full srcBs ∗ X86.ptsTo src dqData srcBs)
+            memcpyStackNeed tls).spec :=
+      fun dst src dstOld srcBs hEq hLt => Or.inr (Or.inl ⟨rfl, rfl, dst, src, dstOld, srcBs, hEq, hLt, rfl⟩)
+    have hCallFlush : ∀ (outCur bufCur : List (BitVec 8)),
         bufCur.length ≤ cap.toNat →
-        outCur ++ bufCur = outBytes ++ bufBytes ++ bs.take (idx + 1) →
-        (X86.ptsToU64 holderPtr .full lockPtr ∗
-         X86.ptsToU64 (lockPtr + 0x10#64) .full 0xffffffffffffffff#64 ∗
-         X86.ptsToU64 (lockPtr + 0x18#64) .full cap ∗
-         X86.ptsToU64 (lockPtr + 0x20#64) .full bufPtr ∗
-         X86.ptsToU64 (lockPtr + 0x28#64) .full (BitVec.ofNat 64 bufCur.length) ∗
-         X86.ptsTo (lockPtr + 0x30#64) .full [0#8] ∗
-         stdoutBufMem bufPtr cap.toNat bufCur ∗ Out outCur ∗
-         X86.ptsTo dataPtr dqData bs ∗ X86.ptsTo (ab 0) .full slotBs) ⊢
-          wpBlockTerm arch .erased env.toV4 env.callCfg fn ab postFn postFn
-            (fun o _ => runCfg.onExit o) 6
-            [.int .w64 (BitVec.ofNat 64 (bs.length - (idx + 1))),
-             .int .w64 (lockPtr + 0x18#64),
-             .int .w64 (BitVec.ofNat 64 (idx + 1)),
-             .int .w64 lockPtr, .int .w64 dataPtr] := by
-      intro slotBs idx outCur bufCur hSlotLen hFind hCurLe hCatEq
-      slwa_enter; prog_steps
-      refine wpProgOps_call_ext (A := x86V4Arch) (P := prog) (ext := env.toV4)
-        (sym := 3) (cc := ccSysv6)
-        (spec := (flushBufOkFnSpec (lockPtr + 0x18#64)
-          (X86.ptsToU64 (lockPtr + 0x20#64) .full bufPtr ∗
-           X86.ptsToU64 (lockPtr + 0x28#64) .full (BitVec.ofNat 64 bufCur.length) ∗
-           X86.ptsTo (lockPtr + 0x30#64) .full [0#8] ∗
-           stdoutBufMem bufPtr cap.toNat bufCur ∗ Out outCur)
-          (X86.ptsToU64 (lockPtr + 0x20#64) .full bufPtr ∗
-           X86.ptsToU64 (lockPtr + 0x28#64) .full 0#64 ∗
-           X86.ptsTo (lockPtr + 0x30#64) .full [0#8] ∗
-           stdoutBufMem bufPtr cap.toNat [] ∗ Out (outCur ++ bufCur))
-          flushStackNeed tls).spec)
-        (F := X86.ptsToU64 holderPtr .full lockPtr ∗
-              X86.ptsToU64 (lockPtr + 0x10#64) .full 0xffffffffffffffff#64 ∗
-              X86.ptsToU64 (lockPtr + 0x18#64) .full cap ∗
-              X86.ptsTo dataPtr dqData bs ∗ X86.ptsTo (ab 0) .full slotBs)
-        (by simp [prog, MidProg.lookup_add_ne, MidProg.lookup_empty])
-        (Or.inr (Or.inr (Or.inl ⟨rfl, rfl, outCur, bufCur, hCurLe, rfl⟩))) ?_ ?_
-      · change _ ⊢ (_ ∗ _)
-        dsimp only [flushBufOkFnSpec, envGetList, envGet]
-        simp only [
-          List.map, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
-        refine X86.Entails.trans (by sep_perm :
-          _ ⊢ ((X86.ptsToU64 (lockPtr + 0x20#64) .full bufPtr ∗
-                X86.ptsToU64 (lockPtr + 0x28#64) .full (BitVec.ofNat 64 bufCur.length) ∗
-                X86.ptsTo (lockPtr + 0x30#64) .full [0#8] ∗
-                stdoutBufMem bufPtr cap.toNat bufCur ∗ Out outCur) ∗ _)) ?_
-        refine X86.sepConj_mono_left _ ?_
-        exact X86.pure_sepConj_intro_left trivial X86.Entails.rfl
-      · intro rets
-        change (_ ∗ _) ⊢ _
-        dsimp only [flushBufOkFnSpec]
-        refine X86.Entails.trans (by sep_perm : _ ⊢ (⌜rets = [.int .w64 0#64]⌝ ∗ _)) ?_
-        refine X86.pure_sepConj_elim_left fun hRets => ?_; subst hRets
-        prog_steps
-        refine sep_ite_false_slwa (by decide) ?_
-        slwa_enter; prog_steps 2
-        rw [hCatEq]
-        refine X86.Entails.trans (by sep_perm) (hBlk19 slotBs idx _ ‹_› hSlotLen hFind)
+        env.calls 3 ccSysv6
+          (flushBufOkFnSpec (lockPtr + 0x18#64)
+            (X86.ptsToU64 (lockPtr + 0x20#64) .full bufPtr ∗
+             X86.ptsToU64 (lockPtr + 0x28#64) .full (BitVec.ofNat 64 bufCur.length) ∗
+             X86.ptsTo (lockPtr + 0x30#64) .full [0#8] ∗
+             stdoutBufMem bufPtr cap.toNat bufCur ∗ Out outCur)
+            (X86.ptsToU64 (lockPtr + 0x20#64) .full bufPtr ∗
+             X86.ptsToU64 (lockPtr + 0x28#64) .full 0#64 ∗
+             X86.ptsTo (lockPtr + 0x30#64) .full [0#8] ∗
+             stdoutBufMem bufPtr cap.toNat [] ∗ Out (outCur ++ bufCur))
+            flushStackNeed tls).spec :=
+      fun outCur bufCur hLe => Or.inr (Or.inr (Or.inl ⟨rfl, rfl, outCur, bufCur, hLe, rfl⟩))
+    have hCallCold : ∀ (chunkPtr : BitVec 64) (outCur bufCur chunk : List (BitVec 8)),
+        bufCur.length ≤ cap.toNat → chunk.length < 2 ^ 64 →
+        let res := bufWriterStep cap.toNat outCur bufCur chunk
+        env.calls 7 ccSysv6
+          (bufWriterWriteAllColdOkFnSpec (lockPtr + 0x18#64) cap bufPtr
+            (BitVec.ofNat 64 bufCur.length) (BitVec.ofNat 64 res.2.length)
+            chunkPtr (BitVec.ofNat 64 chunk.length) 0#8
+            (stdoutBufMem bufPtr cap.toNat bufCur ∗ Out outCur ∗ X86.ptsTo chunkPtr dqData chunk)
+            (stdoutBufMem bufPtr cap.toNat res.2 ∗ Out res.1 ∗ X86.ptsTo chunkPtr dqData chunk)
+            coldStackNeed tls).spec :=
+      fun chunkPtr outCur bufCur chunk hLe hLt =>
+        Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, rfl, chunkPtr, outCur, bufCur, chunk, hLe, hLt, rfl⟩)))
     -- Block 0 -> Block 1: borrow RefCell (`0 -> -1`) and call `memrchr(0x0a, dataPtr, bs.length)`
     dsimp only [stdoutLockBufState]
     unfold X86.ptsToU64
-    slwa_enter; prog_steps
-    refine sep_ite_false_slwa (by decide) ?_
-    slwa_enter; prog_steps
+    prog_steps
     rename_i slotVal hSlotTy
     have hSlotLen : (Val.encodeLE .w64 slotVal).length = 8 := encodeLE_w64_len_slwa _ hSlotTy
     refine wpProgOps_call_ext (A := x86V4Arch) (P := prog) (ext := env.toV4)
@@ -1188,7 +1316,7 @@ theorem stdoutLockWriteAll_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 
       simp only [List.map, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
       refine X86.Entails.trans (by sep_perm : _ ⊢ (X86.ptsTo dataPtr dqData bs ∗ _)) ?_
       refine X86.sepConj_mono ?_ (by sep_perm)
-      exact X86.pure_sepConj_intro_left ⟨rfl, trivial, trivial, hBsLt⟩ X86.Entails.rfl
+      exact X86.pure_sepConj_intro_left ⟨trivial, trivial, trivial, hBsLt⟩ X86.Entails.rfl
     · intro rets
       change (_ ∗ _) ⊢ _
       dsimp only [memrchrFnSpecRelaxed, memrchrFnSpec]
@@ -1202,15 +1330,15 @@ theorem stdoutLockWriteAll_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 
           have hFind' : findLastByte bs 0x0a#8 = none := hFind
           have hR0 : r0 = .int .w64 0#64 := by simpa [hFind'] using hMemPost
           subst hR0
-          prog_steps
-          refine sep_ite_true_slwa (by decide) ?_
           -- Block 8: no newline in `bs`
-          slwa_enter; prog_steps
+          prog_steps; try norm_l2
           by_cases hBufZ : bufBytes.length = 0
           · have hCondT : (BitVec.ofNat 64 bufBytes.length == 0#64) = true := by simp [hBufZ]
             refine sep_ite_true_slwa hCondT ?_
-            slwa_enter; repeat prog_pure; prog_steps 1
-            have h13 := hBlk13 (Val.encodeLE .w64 slotVal) hSlotLen hFind
+            prog_steps_block
+            have h13 := slwa_blk13 (runCfg := runCfg) (holderPtr := holderPtr) (dataPtr := dataPtr)
+              (outBytes := outBytes) hBufLe hBufOfNat hBsLt hBsOfNat hAbBd
+              hNoMemcpy hNoCold hCallMemcpy hCallCold (Val.encodeLE .w64 slotVal) hSlotLen hFind
             unfold X86.ptsToU64 at h13
             rw [show BitVec.ofNat 64 bufBytes.length = 0#64 by simp [hBufZ]] at h13
             rw [show BitVec.ofNat 64 bufBytes.length = 0#64 by simp [hBufZ]]
@@ -1221,7 +1349,7 @@ theorem stdoutLockWriteAll_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 
               have hN := congrArg BitVec.toNat hEq
               rw [hBufOfNat] at hN; exact hBufZ hN
             refine sep_ite_false_slwa hCondF ?_
-            slwa_enter; prog_steps 3
+            prog_steps 1; prog_pure_n 10; prog_steps 1; prog_pure_n 10
             -- Read last byte `[bufPtr + bufBytes.length - 1]` and verify `≠ 0x0a`
             refine X86.Entails.trans (by sep_perm :
               _ ⊢ (stdoutBufMem bufPtr cap.toNat bufBytes ∗ _)) ?_
@@ -1233,10 +1361,13 @@ theorem stdoutLockWriteAll_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 
             refine X86.sepExists_elim fun suf => ?_
             refine X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_assoc _ _ _)) ?_
             refine X86.pure_sepConj_elim_left fun ⟨_, hWinEq, hRawLen', hRawTake'⟩ => ?_
-            have hAddrLast : bufPtr + BitVec.ofNat 64 bufBytes.length + BitVec.ofFin ⟨18446744073709551615, by decide⟩ =
+            have hAddrLast : bufPtr + BitVec.ofNat 64 bufBytes.length + 0xffffffffffffffff#64 =
                 bufPtr + BitVec.ofNat 64 (bufBytes.length - 1) := by
-              rw [BitVec.add_assoc, show bufBytes.length = (bufBytes.length - 1) + 1 by omega,
-                BitVec.ofNat_add]; bv_omega
+              have hk : BitVec.ofNat 64 bufBytes.length =
+                  BitVec.ofNat 64 (bufBytes.length - 1) + 1#64 := by
+                rw [← BitVec.ofNat_add, show bufBytes.length - 1 + 1 = bufBytes.length by omega]
+              rw [BitVec.add_assoc, hk, BitVec.add_assoc,
+                show (1#64 : BitVec 64) + 0xffffffffffffffff#64 = 0#64 from rfl, BitVec.add_zero]
             rw [hAddrLast]
             prog_steps
             have hLastNe : bufBytes[bufBytes.length - 1]'(by omega) ≠ NEWLINE_BYTE :=
@@ -1261,7 +1392,9 @@ theorem stdoutLockWriteAll_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 
                       [bufBytes[bufBytes.length - 1]'(by omega)] ∗
                     X86.ptsTo (bufPtr + BitVec.ofNat 64 bufBytes.length) .full suf) ∗ _)) ?_
             refine X86.Entails.trans (X86.sepConj_mono_left _ hReBuf) ?_
-            have h13 := hBlk13 (Val.encodeLE .w64 slotVal) hSlotLen hFind
+            have h13 := slwa_blk13 (runCfg := runCfg) (holderPtr := holderPtr) (dataPtr := dataPtr)
+              (outBytes := outBytes) hBufLe hBufOfNat hBsLt hBsOfNat hAbBd
+              hNoMemcpy hNoCold hCallMemcpy hCallCold (Val.encodeLE .w64 slotVal) hSlotLen hFind
             unfold X86.ptsToU64 at h13
             exact X86.Entails.trans (by sep_perm) h13
         | some idx =>
@@ -1283,22 +1416,20 @@ theorem stdoutLockWriteAll_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 
               Nat.mod_eq_of_lt (by omega : bs.length - (idx + 1) < 2 ^ 64)]
           have hUltF : BitVec.ult (BitVec.ofNat 64 bs.length) (BitVec.ofNat 64 (idx + 1)) = false := by
             simp only [BitVec.ult, hBsOfNat, hPrefOfNat, decide_eq_false_iff_not]; omega
-          prog_steps
-          refine sep_ite_false_slwa (by decide) ?_
           -- Block 2: `r12 = idx + 1`, `rbx = bs.length - (idx + 1)`
-          slwa_enter; prog_steps
-          rw [show BitVec.ofNat 64 idx + BitVec.ofFin ⟨1, by decide⟩ = BitVec.ofNat 64 (idx + 1) from hIncIdx]
+          prog_steps; try norm_l2
+          rw [hIncIdx]
           refine sep_ite_false_slwa hUltF ?_
           rw [hSubRem]
           -- Block 3: check `bufLen == 0`
-          slwa_enter; prog_steps
+          prog_steps; try norm_l2
           by_cases hBufZ : bufBytes.length = 0
           · have hBufNil : bufBytes = [] := List.eq_nil_of_length_eq_zero hBufZ
             subst hBufNil
             have hCondT : (BitVec.ofNat 64 0 == 0#64) = true := rfl
             refine sep_ite_true_slwa hCondT ?_
             -- Block 15: direct `unixStdoutWriteAll(dataPtr, idx + 1)` -> Block 19
-            slwa_enter; prog_steps
+            prog_steps
             refine X86.Entails.trans (by sep_perm : _ ⊢ (X86.ptsTo dataPtr dqData bs ∗ _)) ?_
             refine X86.Entails.trans (X86.sepConj_mono_left _
               (X86.Entails.of_eq (ptsTo_split_prefix_slwa (addr := dataPtr) (bs := bs) (k := idx + 1) (by omega) (Nat.le_of_lt hBsLt)))) ?_
@@ -1333,8 +1464,7 @@ theorem stdoutLockWriteAll_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 
               dsimp only [stdoutRawWriteAllOkFnSpec]
               refine X86.Entails.trans (by sep_perm : _ ⊢ (⌜rets = [.int .w64 0#64]⌝ ∗ _)) ?_
               refine X86.pure_sepConj_elim_left fun hRets => ?_; subst hRets
-              prog_steps
-              refine sep_ite_true_slwa (by decide) ?_
+              prog_steps_block
               have hReData : (X86.ptsTo dataPtr dqData (bs.take (idx + 1)) ∗
                   X86.ptsTo (dataPtr + BitVec.ofNat 64 (idx + 1)) dqData (bs.drop (idx + 1))) ⊢
                   X86.ptsTo dataPtr dqData bs := by
@@ -1344,7 +1474,9 @@ theorem stdoutLockWriteAll_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 
                 _ ⊢ ((X86.ptsTo dataPtr dqData (bs.take (idx + 1)) ∗
                       X86.ptsTo (dataPtr + BitVec.ofNat 64 (idx + 1)) dqData (bs.drop (idx + 1))) ∗ _)) ?_
               refine X86.Entails.trans (X86.sepConj_mono_left _ hReData) ?_
-              have h19 := hBlk19 (Val.encodeLE .w64 slotVal) idx _ ‹_› hSlotLen hFind
+              have h19 := slwa_blk19 (runCfg := runCfg) (holderPtr := holderPtr) (dataPtr := dataPtr)
+                (outBytes := outBytes) (bufBytes := []) hBsLt hAbBd hNoMemcpy hNoCold hCallMemcpy hCallCold
+                (Val.encodeLE .w64 slotVal) idx _ ‹_› hSlotLen hFind
               unfold X86.ptsToU64 at h19
               rw [List.append_nil] at h19
               exact X86.Entails.trans (by sep_perm) h19
@@ -1354,7 +1486,7 @@ theorem stdoutLockWriteAll_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 
               rw [hBufOfNat] at hN; exact hBufZ hN
             refine sep_ite_false_slwa hCondF ?_
             -- Block 4: `bufBytes ≠ []`, check `(idx + 1) < cap - bufBytes.length`
-            slwa_enter; prog_steps
+            prog_steps; try norm_l2
             have hSubNat : (cap - BitVec.ofNat 64 bufBytes.length).toNat = cap.toNat - bufBytes.length := by
               rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hBufOfNat]; exact hBufLe)), hBufOfNat]
             have hTakeLen : (bs.take (idx + 1)).length = idx + 1 := by
@@ -1364,7 +1496,7 @@ theorem stdoutLockWriteAll_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 
                 simp only [BitVec.ule, hSubNat, hPrefOfNat, decide_eq_false_iff_not]; omega
               refine sep_ite_false_slwa hUleF ?_
               -- Block 5: `memcpy(bufPtr + bufLen, dataPtr, idx + 1)` -> Block 6 (`flush_buf`)
-              slwa_enter; prog_steps
+              prog_steps
               refine X86.Entails.trans (by sep_perm :
                 _ ⊢ (stdoutBufMem bufPtr cap.toNat bufBytes ∗ _)) ?_
               refine X86.Entails.trans (X86.sepConj_mono_left _
@@ -1418,10 +1550,7 @@ theorem stdoutLockWriteAll_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 
                   _ ⊢ (⌜rets = [.int .w64 (bufPtr + BitVec.ofNat 64 bufBytes.length)]⌝ ∗ _)) ?_
                 refine X86.pure_sepConj_elim_left fun hRets => ?_; subst hRets
                 refine X86.pure_sepConj_elim_left fun _ => ?_
-                repeat prog_pure
-                prog_store
-                repeat prog_pure
-                prog_steps 1
+                prog_steps_block
                 have hLenAdd : BitVec.ofNat 64 bufBytes.length + BitVec.ofNat 64 (idx + 1) =
                     BitVec.ofNat 64 (bufBytes ++ bs.take (idx + 1)).length := by
                   rw [List.length_append, hTakeLen]; simp [BitVec.ofNat_add]
@@ -1440,7 +1569,11 @@ theorem stdoutLockWriteAll_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 
                        (X86.ptsTo dataPtr dqData (bs.take (idx + 1)) ∗
                         X86.ptsTo (dataPtr + BitVec.ofNat 64 (idx + 1)) dqData (bs.drop (idx + 1))) ∗ _)) ?_
                 refine X86.Entails.trans (X86.sepConj_mono hReBuf (X86.sepConj_mono_left _ hReData)) ?_
-                have h6 := hBlk6 (Val.encodeLE .w64 slotVal) idx outBytes (bufBytes ++ bs.take (idx + 1))
+                have h6 := slwa_blk6 (runCfg := runCfg) (holderPtr := holderPtr) (dataPtr := dataPtr)
+                  (outBytes := outBytes) (bufBytes := bufBytes)
+                  hBsLt hAbBd hNoMemcpy hNoFlush hNoCold
+                  hCallMemcpy hCallFlush hCallCold
+                  (Val.encodeLE .w64 slotVal) idx outBytes (bufBytes ++ bs.take (idx + 1))
                   hSlotLen hFind (by simp; omega) (by simp [List.append_assoc])
                 unfold X86.ptsToU64 at h6
                 exact X86.Entails.trans (by dsimp only [Val.encodeLE, Val.asInt]; sep_perm) h6
@@ -1449,7 +1582,7 @@ theorem stdoutLockWriteAll_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 
                 simp only [BitVec.ule, hSubNat, hPrefOfNat, decide_eq_true_eq]; exact hPrefGe
               refine sep_ite_true_slwa hUleT ?_
               -- Block 25: `write_all_cold(lockPtr + 0x18, dataPtr, idx + 1)` -> Block 26 -> Block 6
-              slwa_enter; prog_steps
+              prog_steps
               rename_i uA hUA uB hUB uC hUC
               obtain ⟨_, rfl⟩ := val_eq_int_w64_slwa hUA
               obtain ⟨_, rfl⟩ := val_eq_int_w64_slwa hUB
@@ -1478,9 +1611,9 @@ theorem stdoutLockWriteAll_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 
               · change _ ⊢ (_ ∗ _)
                 dsimp only [bufWriterWriteAllColdOkFnSpec, envGetList, envGet]
                 simp only [List.map, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
-                rw [show lockPtr + 0x18#64 + 8#64 = lockPtr + 0x20#64 by bv_omega,
-                  show lockPtr + 0x18#64 + 0x10#64 = lockPtr + 0x28#64 by bv_omega,
-                  show lockPtr + 0x18#64 + 0x18#64 = lockPtr + 0x30#64 by bv_omega]
+                rw [bv64_add_add_const lockPtr 0x18#64 8#64 0x20#64,
+                  bv64_add_add_const lockPtr 0x18#64 0x10#64 0x28#64,
+                  bv64_add_add_const lockPtr 0x18#64 0x18#64 0x30#64]
                 unfold X86.ptsToU64
                 refine X86.Entails.trans (by sep_perm :
                   _ ⊢ ((X86.ptsTo (lockPtr + 0x18#64) .full (AsmCore.leBytes64 cap) ∗
@@ -1490,21 +1623,20 @@ theorem stdoutLockWriteAll_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 
                         stdoutBufMem bufPtr cap.toNat bufBytes ∗ Out outBytes ∗
                         X86.ptsTo dataPtr dqData (bs.take (idx + 1))) ∗ _)) ?_
                 refine X86.sepConj_mono ?_ (by sep_perm)
-                exact X86.pure_sepConj_intro_left ⟨rfl, trivial, by rw [hTakeLen], by rw [hBufOfNat]; exact hBufLe⟩
+                exact X86.pure_sepConj_intro_left ⟨trivial, trivial, by rw [hTakeLen], by rw [hBufOfNat]; exact hBufLe⟩
                   X86.Entails.rfl
               · intro rets
                 change (_ ∗ _) ⊢ _
                 dsimp only [bufWriterWriteAllColdOkFnSpec]
-                rw [show lockPtr + 0x18#64 + 8#64 = lockPtr + 0x20#64 by bv_omega,
-                  show lockPtr + 0x18#64 + 0x10#64 = lockPtr + 0x28#64 by bv_omega,
-                  show lockPtr + 0x18#64 + 0x18#64 = lockPtr + 0x30#64 by bv_omega,
+                rw [bv64_add_add_const lockPtr 0x18#64 8#64 0x20#64,
+                  bv64_add_add_const lockPtr 0x18#64 0x10#64 0x28#64,
+                  bv64_add_add_const lockPtr 0x18#64 0x18#64 0x30#64,
                   show (if (BitVec.ofNat 64 (bs.take (idx + 1)).length).toNat < cap.toNat then (0#8 : BitVec 8) else 0#8) = 0#8 by
                     by_cases h : (BitVec.ofNat 64 (bs.take (idx + 1)).length).toNat < cap.toNat <;> simp []]
                 refine X86.Entails.trans (by sep_perm : _ ⊢ (⌜rets = [.int .w64 0#64]⌝ ∗ _)) ?_
                 refine X86.pure_sepConj_elim_left fun hRets => ?_; subst hRets
-                prog_steps
-                refine sep_ite_false_slwa (by decide) ?_
-                slwa_enter; repeat prog_pure; prog_steps 1
+                prog_steps_block
+                prog_steps_block
                 have hResPLen : resP.2.length ≤ cap.toNat := by
                   dsimp only [resP, bufWriterStep]
                   split
@@ -1521,7 +1653,11 @@ theorem stdoutLockWriteAll_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 
                   _ ⊢ ((X86.ptsTo dataPtr dqData (bs.take (idx + 1)) ∗
                         X86.ptsTo (dataPtr + BitVec.ofNat 64 (idx + 1)) dqData (bs.drop (idx + 1))) ∗ _)) ?_
                 refine X86.Entails.trans (X86.sepConj_mono_left _ hReData) ?_
-                have h6 := hBlk6 (Val.encodeLE .w64 slotVal) idx resP.1 resP.2
+                have h6 := slwa_blk6 (runCfg := runCfg) (holderPtr := holderPtr) (dataPtr := dataPtr)
+                  (outBytes := outBytes) (bufBytes := bufBytes)
+                  hBsLt hAbBd hNoMemcpy hNoFlush hNoCold
+                  hCallMemcpy hCallFlush hCallCold
+                  (Val.encodeLE .w64 slotVal) idx resP.1 resP.2
                   hSlotLen hFind hResPLen hResPCat
                 unfold X86.ptsToU64 at h6 ⊢
                 exact X86.Entails.trans (by sep_perm) h6

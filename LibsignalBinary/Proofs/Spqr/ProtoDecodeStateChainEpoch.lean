@@ -30,6 +30,8 @@ import LibsignalBinary.Proofs.Spqr.ProtoMergeReloc
 import LibsignalBinary.Proofs.Spqr.AutoArm64W1S3StepDefs
 import LibsignalBinary.Proofs.Protocol.PoolAlloc5a
 import LibsignalBinary.Proofs.Protocol.PoolAlloc5b
+import LibsignalBinary.Proofs.Common.IpmBalance
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # SPQR v1.6.0 Tag 2 Error Funnels & Inlined `ChainEpochPB::merge` (`ProtoDecodeStateChainEpoch`)
@@ -46,6 +48,8 @@ set_option autoImplicit false
 namespace LibsignalBinary.Proofs.Spqr.ProtoDecodeStateChainEpoch
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   SepProp SepPersistent Dfrac Entails emp
@@ -1116,13 +1120,10 @@ private theorem wp_ds_157 (stErr : PqRatchetState) (recvOpt : Option EpochDirect
               ptsTo (ab 0 + 0x320#64) .full (leBytes64 (BitVec.ofNat 64 rpb.prev.length)) ∗
               ptsToUninit (ab 0 + 0x328#64) 8 ∗ ptsToUninit (ab 0 + 0x330#64) 0xf8 ∗
               ptsToUninit (ab 0 + 0x428#64) 0x30 ∗ ptsToUninit (ab 0 + 0x458#64) 0xb8)
-          · ipm enter as [_, [[[[[[[[[[[[[[[[[[[hbl2, hbu2], hu458], hu428], hu330], hu30], h28], h20], h18], h10], h8], h0], hu2c0], herr], hh], hvec], hsret], ha1], hu160], hpq]]
-            ipm goal split left [hbu2, hbl2, hh]
-            · dsimp only [mkV4GprSpec, matchGprList]
-              ipm goal split
-              · exact ⟨rfl, hnz2⟩
-              · ipm frame!
-            · ipm frame!
+          · dsimp only [mkV4GprSpec, matchGprList]
+            refine Entails.trans ?_ (AtomSep.sepConj_mono_left _ (AtomSep.pure_sepConj_intro_left ?_ Entails.rfl))
+            · ipm enter; ipm frame!
+            · exact ⟨rfl, hnz2⟩
           · intro rets; rcases rets with _ | ⟨_, _⟩
             · dsimp only [mkV4GprSpec, matchGprList, List.reverse, List.nil_append]
               ipm enter as [hh', [hpq, hu160, ha1, hsret, hvec, herr, hu2c0, h0, h8, h10, h18, h20, h28, hu30, hu330, hu428, hu458]]
@@ -1166,13 +1167,10 @@ private theorem wp_ds_157 (stErr : PqRatchetState) (recvOpt : Option EpochDirect
             (if cap2 = 0 then emp else ptsToUninit buf2 cap2 ∗ block buf2 cap2) ∗
             ptsToUninit (ab 0 + 0x328#64) 8 ∗ ptsToUninit (ab 0 + 0x330#64) 0xf8 ∗
             ptsToUninit (ab 0 + 0x428#64) 0x30 ∗ ptsToUninit (ab 0 + 0x458#64) 0xb8)
-        · ipm enter as [_, [[[[[[[[[[[[[[[[[[[[hbl1, hbu1], hu30], h28], h20], h18], h10], h8], h0], hb2], hu458], hu428], hu330], hu2c0], herr], hh], hvec], hsret], ha1], hu160], hpq]]
-          ipm goal split left [hbu1, hbl1, hh]
-          · dsimp only [mkV4GprSpec, matchGprList]
-            ipm goal split
-            · exact ⟨rfl, hnz1⟩
-            · ipm frame!
-          · ipm frame!
+        · dsimp only [mkV4GprSpec, matchGprList]
+          refine Entails.trans ?_ (AtomSep.sepConj_mono_left _ (AtomSep.pure_sepConj_intro_left ?_ Entails.rfl))
+          · ipm enter; ipm frame!
+          · exact ⟨rfl, hnz1⟩
         · intro rets; rcases rets with _ | ⟨_, _⟩
           · dsimp only [mkV4GprSpec, matchGprList, List.reverse, List.nil_append]
             ipm enter as [hh', [hpq, hu160, ha1, hsret, hvec, herr, hu2c0, h0, h8, h10, h18, h20, h28, hb2, hu30, hu330, hu428, hu458]]
@@ -1264,13 +1262,10 @@ private theorem wp_ds_153 (stErr : PqRatchetState) (spb : EpochDirectionPB)
           OptEpochDirectionPBOwn block (ab 0 + 0x2f8#64) .full recvOpt ∗
           ptsToUninit (ab 0 + 0x330#64) 0xf8 ∗ ptsToUninit (ab 0 + 0x428#64) 0x30 ∗
           ptsToUninit (ab 0 + 0x458#64) 0xb8)
-      · ipm enter as [_, [[[[[[[[[[[[[[[[[[[hbl2, hbu2], hu458], hu428], hu330], hrecv], hu30], h28], h20], h18], h10], h8], h0], herr], hh], hvec], hsret], ha1], hu160], hpq]]
-        ipm goal split left [hbu2, hbl2, hh]
-        · dsimp only [mkV4GprSpec, matchGprList]
-          ipm goal split
-          · exact ⟨rfl, hnz2⟩
-          · ipm frame!
-        · ipm frame!
+      · dsimp only [mkV4GprSpec, matchGprList]
+        refine Entails.trans ?_ (AtomSep.sepConj_mono_left _ (AtomSep.pure_sepConj_intro_left ?_ Entails.rfl))
+        · ipm enter; ipm frame!
+        · exact ⟨rfl, hnz2⟩
       · intro rets; rcases rets with _ | ⟨_, _⟩
         · dsimp only [mkV4GprSpec, matchGprList, List.reverse, List.nil_append]
           ipm enter as [hh', [hpq, hu160, ha1, hsret, hvec, herr, h0, h8, h10, h18, h20, h28, hu30, hrecv, hu330, hu428, hu458]]
@@ -1317,13 +1312,10 @@ private theorem wp_ds_153 (stErr : PqRatchetState) (spb : EpochDirectionPB)
         OptEpochDirectionPBOwn block (ab 0 + 0x2f8#64) .full recvOpt ∗
         ptsToUninit (ab 0 + 0x330#64) 0xf8 ∗ ptsToUninit (ab 0 + 0x428#64) 0x30 ∗
         ptsToUninit (ab 0 + 0x458#64) 0xb8)
-    · ipm enter as [_, [[[[[[[[[[[[[[[[[[[[hbl1, hbu1], hu458], hu428], hu330], hrecv], hu30], hb2], h28], h20], h18], h10], h8], h0], herr], hh], hvec], hsret], ha1], hu160], hpq]]
-      ipm goal split left [hbu1, hbl1, hh]
-      · dsimp only [mkV4GprSpec, matchGprList]
-        ipm goal split
-        · exact ⟨rfl, hnz1⟩
-        · ipm frame!
-      · ipm frame!
+    · dsimp only [mkV4GprSpec, matchGprList]
+      refine Entails.trans ?_ (AtomSep.sepConj_mono_left _ (AtomSep.pure_sepConj_intro_left ?_ Entails.rfl))
+      · ipm enter; ipm frame!
+      · exact ⟨rfl, hnz1⟩
     · intro rets; rcases rets with _ | ⟨_, _⟩
       · dsimp only [mkV4GprSpec, matchGprList, List.reverse, List.nil_append]
         ipm enter as [hh', [hpq, hu160, ha1, hsret, hvec, herr, h0, h8, h10, h18, h20, h28, hb2, hu30, hrecv, hu330, hu428, hu458]]
@@ -1827,13 +1819,11 @@ private theorem wp_ds_42 (curM : PqRatchetState) (epBaseP epBaseS : Nat) (fr : B
         ptsToU32 (ab 0 + 0x1dc#64) .full curCh.direction ∗
         OptPqRatchetInnerPBOwn block (ab 0 + 0x1e0#64) .full curM.inner ∗
         EpScratch (block := block) ab ep ∗ ptsToUninit sretPtr 0x160)
-    · ipm enter as [_, [[[[[[[[[[[[[[[[[hbody, hdir], hcp], hse], hce], hnr], hlen], hbuf], hcap], hsc], hh], hsret], hin], hvn], hvs], hdata], hcur], hu150]]
-      ipm goal split left [hcap, hbuf, hbody, hh]
-      · dsimp only [mkV4GprSpec, matchGprList, ptsToU64]
-        ipm goal split
-        · exact ⟨by bv_omega, add_bnd_v5 (p := ab 0) (off := 0x190) (sz := 24) (by omega), hbnz, hbbnd, hgp, hgs⟩
-        · rw [show (ab 0 + 0x190#64) + 8#64 = ab 0 + 0x198#64 by bv_omega]; ipm frame!
-      · ipm frame!
+    · dsimp only [mkV4GprSpec, matchGprList, ptsToU64]
+      refine Entails.trans ?_ (AtomSep.sepConj_mono_left _ (AtomSep.pure_sepConj_intro_left ?_ Entails.rfl))
+      · rw [show (ab 0 + 0x190#64) + 8#64 = ab 0 + 0x198#64 by bv_omega]
+        ipm enter; ipm frame!
+      · exact ⟨by bv_omega, add_bnd_v5 (p := ab 0) (off := 0x190) (sz := 24) (by omega), hbnz, hbbnd, hgp, hgs⟩
     · intro rets; rcases rets with _ | ⟨_, _⟩
       · dsimp only [mkV4GprSpec, matchGprList, List.reverse, List.nil_append]
         ipm enter as [[exists newCap, exists newPtr, exists pa', exists sa',
@@ -2564,12 +2554,10 @@ private theorem wp_ds_71 (hreclose_vec : (ptsTo dataPtr dq bs ∗ VecShell) ⊢ 
           ChainFlexOwn (mode == .canon) fr block (ab 0 + 0x190#64) curCh ∗
           OptPqRatchetInnerPBOwn block (ab 0 + 0x1e0#64) .full curM.inner ∗
           ptsToUninit sretPtr 0x160 ∗ EpScratch (block := block) ab curEp)
-      · ipm enter as [_, [[[[[[[[[hcur', hsc], hh], hsret], hin], hch], hvn], hvs], hdata], hu150]]
-        ipm goal split left [hcur', hdata, hh]
-        · dsimp only [mkV4GprSpec, matchGprList]
-          ipm goal split; · exact ⟨by bv_omega, hdv_p, hdv_s⟩
-          · ipm frame!
-        · ipm frame!
+      · dsimp only [mkV4GprSpec, matchGprList]
+        refine Entails.trans ?_ (AtomSep.sepConj_mono_left _ (AtomSep.pure_sepConj_intro_left ?_ Entails.rfl))
+        · ipm enter; ipm frame!
+        · exact ⟨by bv_omega, hdv_p, hdv_s⟩
       · intro rets; rcases rets with _ | ⟨v0, rest0⟩
         · dsimp only [mkV4GprSpec, matchGprList]; exact pure_sepConj_elim_left False.elim
         · cases v0 with
@@ -2752,8 +2740,7 @@ public theorem wp_ds_39 (hreclose_vec : (ptsTo dataPtr dq bs ∗ VecShell) ⊢ S
          ptsToUninit (ab 0 + 0x330#64) 0xf8 ∗ ptsToUninit (ab 0 + 0x428#64) 0x30 ∗
          ptsToUninit (ab 0 + 0x458#64) 0xb8)
         fun t2 ht2 => ?_))
-    · ipm enter as [_, [[[[[[[[[[[[[[[h0, h1], h2], h3], h4], h5], h6], h7], h8], h9], h10], h11], h12], h13], h14], h15]]
-      ipm frame!
+    · ipm enter; ipm frame!
     · sep_perm
     · have hmk_ep0 :
           (ptsTo (ab 0 + 0x2c0#64) .full (leBytes64 vecNoneNicheWord) ∗

@@ -12,7 +12,6 @@ module
 public import VerifiedLibraries.RustStd.Proofs.Collections.BTreeSetDefs
 public import VerifiedLibraries.RustStd.Proofs.Collections.BTreeSetAtoms
 import ProofLib.Arm64.V5
-import ProofLib.Arm64.IPM
 import VerifiedLibraries.RustStd.Generated.Collections.BTreeCloneSubtreeU16Decomp
 
 /-!

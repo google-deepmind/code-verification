@@ -1680,6 +1680,41 @@ theorem wpOps_store_uninit_exact_pulled_erased {Prop_ : Type} {A : V4Arch Prop_}
   refine ProofLib.V4.Tactics.wpOps_store_uninit_erased hAddr ?_
   rwa [hVal]
 
+/-- Pulled exact-width store into `L.ptsTo a .full oldBs`, rewriting `Val.encodeLE w v` to `bsOut`. -/
+theorem wpOps_store_full_bytes_pulled_erased {Prop_ : Type} {A : V4Arch Prop_}
+    {envCtx : A.EnvCtx} {cfg : A.CallCfg} {ab : AllocaId → BitVec 64}
+    {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop}
+    {w : MemW} {addrVar valVar : VarId} {rest : List Op} {env : List Val} {k : List Val → Prop_}
+    {P F : Prop_} {a : BitVec 64} {oldBs bsOut : List (BitVec 8)} {v : Val}
+    (hPull : P = A.logic.sepConj (A.logic.ptsTo a .full oldBs) F)
+    (hAddr : (envGet env addrVar).as64 = a)
+    (hVal : envGet env valVar = v)
+    (hLen : oldBs.length = w.bytes)
+    (hEnc : Val.encodeLE w v = bsOut)
+    (hCont : A.logic.Entails (A.logic.sepConj (A.logic.ptsTo a .full bsOut) F)
+      (wpOps A .erased envCtx cfg ab onExit rest env k)) :
+    A.logic.Entails P
+      (wpOps A .erased envCtx cfg ab onExit (.store w addrVar valVar :: rest) env k) := by
+  refine wpOps_store_full_pulled_erased hPull hAddr hVal hLen ?_
+  rwa [hEnc]
+
+/-- Pulled exact-width store into `L.ptsToUninit a w.bytes`, rewriting `Val.encodeLE w v` to `bsOut`. -/
+theorem wpOps_store_uninit_bytes_pulled_erased {Prop_ : Type} {A : V4Arch Prop_}
+    {envCtx : A.EnvCtx} {cfg : A.CallCfg} {ab : AllocaId → BitVec 64}
+    {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect A.DivW) → Prop}
+    {w : MemW} {addrVar valVar : VarId} {rest : List Op} {env : List Val} {k : List Val → Prop_}
+    {P F : Prop_} {a : BitVec 64} {bsOut : List (BitVec 8)} {v : Val}
+    (hPull : P = A.logic.sepConj (A.logic.ptsToUninit a w.bytes) F)
+    (hAddr : (envGet env addrVar).as64 = a)
+    (hVal : envGet env valVar = v)
+    (hEnc : Val.encodeLE w v = bsOut)
+    (hCont : A.logic.Entails (A.logic.sepConj (A.logic.ptsTo a .full bsOut) F)
+      (wpOps A .erased envCtx cfg ab onExit rest env k)) :
+    A.logic.Entails P
+      (wpOps A .erased envCtx cfg ab onExit (.store w addrVar valVar :: rest) env k) := by
+  refine wpOps_store_uninit_exact_pulled_erased hPull hAddr hVal ?_
+  rwa [hEnc]
+
 /-! ### Normalized Multi-Width Slice Loads, Normalized `ptsToUninit` Auto-Split Stores, & Multi-Width Slice Stores -/
 
 private theorem list_getD_take_drop_lt (bs : List (BitVec 8)) (off len i : Nat) (d : BitVec 8)

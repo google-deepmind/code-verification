@@ -11,15 +11,14 @@ module
 
 public import VerifiedLibraries.Mallocng.Proofs.AllocMetaMmap
 
-import VerifiedLibraries.Mallocng.Proofs.ShallowHelpers
-import ProofLib.Arm64.V4.Arm64ErasedSteps
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
+import VerifiedLibraries.Mallocng.Proofs.V5Helpers
 import ProofLib.Arm64.Sep.Tactics
 
 /-!
-# ProofLib V4 Slow-Path `SYS_brk` Growth & Dispatcher (`AllocMetaGrow`)
+# ProofLib V5 Slow-Path `SYS_brk` Growth & Dispatcher (`AllocMetaGrow`)
 
-Verifies the upper slow-path V4 blocks of `allocMetaV4L2` (`__malloc_alloc_meta`):
+Verifies the upper slow-path V5 blocks of `allocMetaV4L2` (`__malloc_alloc_meta`):
 1. Blocks 20, 21 (`0x1a8`, `0x1dc`): queries `SYS_brk(0)`, aligns up to `4096`, grows `brk`
    by `8192`, converts the lower `4096`B page into a `PROT_NONE` guard page via `MAP_FIXED`
    `__mmap`, and chains into Block 22 (or Block 17 on `SYS_brk` collision).
@@ -36,16 +35,10 @@ public section
 
 namespace VerifiedLibraries.Mallocng
 
-open VerifiedLibraries.Mallocng.CcTable VerifiedLibraries.Mallocng.ShallowHelpers
+open VerifiedLibraries.Mallocng.CcTable VerifiedLibraries.Mallocng.V5Helpers
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4
-
-local macro "v4_pures" : tactic =>
-  `(tactic| (wp_erased_pure; try v4_eval))
-
-local macro "v4_condBr" : tactic =>
-  `(tactic| (apply Tactics.wpOps_nil_erased (A := arm64V4Arch); apply wpTerm_condBr_erased (A := arm64V4Arch); v4_eval))
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Core.V5 ProofLib.Arm64.V5
 
 /-! ## 1. Alignment Helpers -/
 
@@ -84,7 +77,6 @@ theorem allocMetaV4_blk20
     (hmguard : metaShiftGuardAt vg st 0) :
     let ctxAddr := pl.atomAddr malloc_contextAtomId
     let ctxPage := ctxAddr &&& 0xfffffffffffff000#64
-    let post := allocMetaV4Post vg pl st physBudget slotsBudget false ab
     (effErased ∗
       ptsToU64 (pl.symAddr "__libc" + 0x30#64) .discarded 4096#64 ∗
       allocMetaSlowFrameSep ctxAddr st ∗
@@ -94,10 +86,9 @@ theorem allocMetaV4_blk20
       sepList (metaAreaSep st.secret) st.metaAreas ∗
       physMem physBudget ∗
       vaSlotsAt vg slotsBudget ∗ A) ⊢
-      wpBlockTerm arm64V4Arch .erased (allocMetaEnvCtx vg pl) cfg allocMetaV4L2 ab
-        post post onExit 20
+      (allocMetaBlkCtx vg pl cfg onExit st physBudget slotsBudget false ab).wpBlk 20
         [.int .w64 ctxAddr, .int .w64 0#64, .int .w64 0x1000#64, .int .w64 ctxPage, .int .w64 0x1000#64] := by
-  intro ctxAddr ctxPage post
+  intro ctxAddr ctxPage
   have hbrk_min : Pure.PURE_MMAP_MIN_ADDR ≤ st.brkStart.toNat := hinv.2.2.2.2.2.2.2.2.2.2.2.1
   have hbrk_lim40 : st.brkStart.toNat + 2 ^ 40 ≤ Pure.PURE_USER_VA_LIMIT :=
     hinv.2.2.2.2.2.2.2.2.2.2.2.2.1
@@ -133,27 +124,18 @@ theorem allocMetaV4_blk20
     conv => lhs; rw [heq]
     exact vaSlotsAt_add vg 2 (slotsBudget - 2)
   rw [hcur_eq_start, allocMetaSlowCtxMutSep_def, hphys_split, hslots_split]
-  wp_erased_enter
-  -- ops 0..1: nr=0xd6, x0=0
-  v4_pures
+  dsimp only [MidBlockCtx.wpBlk, allocMetaBlkCtx]
+  prog_steps_block
   -- op 2: SYS_BRK(0) query
   refine Entails.trans (Q := effErased ∗ brkOwn st.brkStart st.brkStart ∗ _) (by sep_perm) ?_
-  refine wpOps_syscall_brk_query (reqBrk := 0#64) (brkStart := st.brkStart) (curBrk := st.brkStart)
+  refine wpMidOps_syscall_brk_query (reqBrk := 0#64) (brkStart := st.brkStart) (curBrk := st.brkStart)
     rfl rfl (Or.inl rfl) ?_
-  -- ops 3..10: align brkStart up to 4096 -> alBv, ctxAddr + 0x398
-  v4_pures
-  have h4095 : (0x1000#64 : BitVec 64) - 1#64 = 4095#64 := rfl
+  -- ops 3..14: align brkStart up to 4096 -> alBv, store [ctxAddr + 0x398], compute newBrk
+  prog_steps_block
   have hal_rw : ((0#64 - st.brkStart &&& 4095#64) + st.brkStart) = alBv := by
     rw [BitVec.zero_sub]; exact hal_bv
-  try rw [h4095]
-  rw [hal_rw]
-  -- op 11: store alBv to [ctxAddr + 0x398]
-  refine Entails.trans (Q := ptsToU64 (ctxAddr + 0x398#64) .full 0#64 ∗ _) (by sep_perm) ?_
-  refine wpOps_store_u64_erased (addr := ctxAddr + 0x398#64) (newV := alBv) rfl rfl ?_
-  -- ops 12..14: alBv + (0x1000 <<< 1) = newBrk
-  v4_pures
   have hshl1 : (0x1000#64 : BitVec 64) <<< 1 = 8192#64 := rfl
-  try rw [hshl1]
+  rw [hal_rw, hshl1]
   have hnew_ne0 : newBrk ≠ 0#64 := by
     intro hz
     have hzn : newBrk.toNat = 0 := by rw [hz]; rfl
@@ -168,54 +150,51 @@ theorem allocMetaV4_blk20
     (Q := effErased ∗ brkOwn st.brkStart st.brkStart ∗
       physMem (Arm64.pageAlignUp newBrk.toNat - Arm64.pageAlignUp st.brkStart.toNat) ∗
       vaSlotsAt vg 2 ∗ _) (by sep_perm) ?_
-  refine wpOps_syscall_brk_at vg (reqBrk := newBrk) (brkStart := st.brkStart) (curBrk := st.brkStart)
+  refine wpMidOps_syscall_brk_at vg (reqBrk := newBrk) (brkStart := st.brkStart) (curBrk := st.brkStart)
     rfl rfl hnew_ne0 hnew_ult hnosh hgrow_slot ?_ ?_
   · -- `SYS_brk` SUCCEEDED (`ret = newBrk`) -> Block 21 -> Block 22
     dsimp only; rw [hgrow_eq]
-    v4_pures; v4_condBr
-    change _ ⊢ if (newBrk != newBrk) = true then _ else _
-    simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
+    prog_steps_block
+    prog_branch_false by simp [newBrk]
     -- Block 21 (`0x1dc`)
-    wp_erased_enter
-    v4_pures
-    refine Entails.trans (Q := ptsToU64 (ctxAddr + 0x398#64) .full alBv ∗ _) (by sep_perm) ?_
-    refine wpOps_load_u64_erased (addr := ctxAddr + 0x398#64) rfl ?_
-    v4_pures; try rw [BitVec.zero_or]
+    prog_steps_block
     let p := alBv + 0x1000#64
-    have hp_sub : newBrk - 0x1000#64 = p := by
+    have hp_sub : (alBv + 8192#64) - 0x1000#64 = p := by
       have hge4096 : 4096 ≤ newBrk.toNat := by omega
       apply BitVec.eq_of_toNat_eq
+      change (newBrk - 0x1000#64).toNat = p.toNat
       rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by change 4096 ≤ newBrk.toNat; exact hge4096)), hnew_nat]
       dsimp only [p]; rw [BitVec.toNat_add, hal_nat]
       change aligned + 8192 - 4096 = (aligned + 4096) % 2 ^ 64
       rw [Nat.mod_eq_of_lt (by omega)]; omega
-    rw [hp_sub]
+    try rw [hp_sub]
     have huninit_split : ptsToUninit alBv 8192 = (ptsToUninit alBv 4096 ∗ ptsToUninit p 4096) := by
       have h8192 : (8192 : Nat) = 4096 + 4096 := rfl
       rw [h8192, ptsToUninit_add (by decide)]
-    change (_ ∗ _ ∗ _ ∗ ptsToUninit alBv 8192 ∗ anonRange alBv 8192 ∗ _) ⊢ _
+    change (_ ∗ _ ∗ ptsToUninit alBv 8192 ∗ anonRange alBv 8192 ∗ _) ⊢ _
     rw [huninit_split]
     have hCallMmap2 : (allocMetaEnvCtx vg pl).calls 1 ccId6_1
         (ofAbiSpec1 ccId6_1 cc6_1 (mmapFixedProtNoneSpec (ptsToUninit alBv 4096) 4096)) :=
       Or.inr (Or.inl ⟨rfl, rfl, Or.inr (Or.inr ⟨ptsToUninit alBv 4096, 4096, rfl⟩)⟩)
     have hpg4096 : Arm64.pageAlignUp (0x1000#64 : BitVec 64).toNat = 4096 := rfl
-    refine Entails.trans ?_
-      (wpOps_cons_call_1_erased
-        (P := ptsToU64 (ctxAddr + 0x398#64) .full alBv ∗
-          effErased ∗ brkOwn st.brkStart newBrk ∗ ptsToUninit p 4096 ∗ anonRange alBv 8192 ∗
-          ptsToU64 (pl.symAddr "__libc" + 0x30#64) .discarded 4096#64 ∗
-          allocMetaSlowFrameSep ctxAddr st ∗
-          ptsToU64 ctxAddr .full st.secret ∗
-          ptsTo (ctxAddr + 0x28#64) .full
-            (leBytes64 (BitVec.ofNat 64 0) ++ leBytes64 (BitVec.ofNat 64 st.metaAllocShift)) ∗
-          ptsToU64 (ctxAddr + 0x38#64) .full st.metaAreaHead ∗
-          ptsToU64 (ctxAddr + 0x40#64) .full st.metaAreaTail ∗
-          ptsToU64 (ctxAddr + 0x48#64) .full st.availMetaAreaBrk ∗
-          sepList (metaAreaSep st.secret) st.metaAreas ∗
-          physMem (physBudget - 8192) ∗ vaSlotsAt vg (slotsBudget - 2) ∗ A)
-        (QPost := fun _ => protNoneRange alBv 4096 ∗ anonRange alBv 4096 ∗ physMem 4096)
-        hCallMmap2 ?_ ofAbiSpec1_postOther ?_)
-    · v4_eval; unfold ofAbiSpec1; dsimp only
+    refine allocMeta_call_ext_1
+      (F := ptsToU64 (ctxAddr + 0x398#64) .full alBv ∗
+        effErased ∗ brkOwn st.brkStart newBrk ∗ ptsToUninit p 4096 ∗ anonRange alBv 8192 ∗
+        ptsToU64 (pl.symAddr "__libc" + 0x30#64) .discarded 4096#64 ∗
+        allocMetaSlowFrameSep ctxAddr st ∗
+        ptsToU64 ctxAddr .full st.secret ∗
+        ptsTo (ctxAddr + 0x28#64) .full
+          (leBytes64 (BitVec.ofNat 64 0) ++ leBytes64 (BitVec.ofNat 64 st.metaAllocShift)) ∗
+        ptsToU64 (ctxAddr + 0x38#64) .full st.metaAreaHead ∗
+        ptsToU64 (ctxAddr + 0x40#64) .full st.metaAreaTail ∗
+        ptsToU64 (ctxAddr + 0x48#64) .full st.availMetaAreaBrk ∗
+        sepList (metaAreaSep st.secret) st.metaAreas ∗
+        physMem (physBudget - 8192) ∗ vaSlotsAt vg (slotsBudget - 2) ∗ A)
+      (QPost := fun _ => protNoneRange alBv 4096 ∗ anonRange alBv 4096 ∗ physMem 4096)
+      rfl hCallMmap2 ?_ ?_ ofAbiSpec1_postOther ?_
+    · dsimp only [envGetList, envGet, List.map, List.getD, List.getElem?_cons_zero,
+        List.getElem?_cons_succ, Option.getD_some]
+      unfold ofAbiSpec1; dsimp only
       rw [writeCallConvLocs_cc6_1]; unfold mmapFixedProtNoneSpec; dsimp only
       rw [hpg4096]
       have hm : Pure.PURE_MMAP_MIN_ADDR = MMAP_MIN_ADDR := rfl
@@ -228,11 +207,15 @@ theorem allocMetaV4_blk20
         ⟨by rw [hal_nat]; exact hal_pg, by rw [← hm, hal_nat]; omega, by decide,
           by rw [← hu, hal_nat]; omega, rfl, rfl, rfl, rfl, MunmapRegion.uninit alBv 4096 (by decide)⟩
       have _ := hcond; sep_frame
-    · intro rv; v4_eval; unfold ofAbiSpec1; dsimp only
+    · intro rv
+      dsimp only [envGetList, envGet, List.map, List.getD, List.getElem?_cons_zero,
+        List.getElem?_cons_succ, Option.getD_some]
+      unfold ofAbiSpec1; dsimp only
       rw [writeCallConvLocs_cc6_1]; unfold mmapFixedProtNoneSpec; dsimp only
       rw [hpg4096]; sep_frame
     · intro _rv
-      wp_erased_term
+      prog_term; prog_term
+      try rw [hp_sub]
       have hp_nat : p.toNat = aligned + 4096 := by
         dsimp only [p]; rw [BitVec.toNat_add, hal_nat]
         change (aligned + 4096) % 2 ^ 64 = aligned + 4096; exact Nat.mod_eq_of_lt (by omega)
@@ -254,14 +237,13 @@ theorem allocMetaV4_blk20
       sep_frame
   · -- `SYS_brk` FAILED (`ret = st.brkStart ≠ newBrk`) -> Block 17 (`brk_disable`)
     dsimp only; rw [hgrow_eq]
-    v4_pures; v4_condBr
+    prog_steps_block
     have hne_start : newBrk ≠ st.brkStart := by
       intro heq
       have hn : newBrk.toNat = st.brkStart.toNat := by rw [heq]
       omega
     have hbne : (newBrk != st.brkStart) = true := by rw [bne, beq_false_of_ne hne_start]; rfl
-    change _ ⊢ if (newBrk != st.brkStart) = true then _ else _
-    rw [hbne]; simp only [↓reduceIte]
+    prog_branch_true by exact hbne
     have hphys_recomb : (physMem 8192 ∗ physMem (physBudget - 8192)) = physMem physBudget := by
       have heq : physBudget = 8192 + (physBudget - 8192) := by omega
       rw [← physMem_add 8192 (physBudget - 8192), ← heq]
@@ -271,7 +253,7 @@ theorem allocMetaV4_blk20
     rw [hcur_eq_start, allocMetaSlowCtxMutSep_def, ← hphys_recomb, hslots_split]
     sep_frame
 
-/-! ## 3. V4 Block 16 (`0x118`): `SYS_brk` 1-Page Extension -/
+/-! ## 3. V5 Block 16 (`0x118`): `SYS_brk` 1-Page Extension -/
 
 /-- Block 16 (`0x118`): extends `brk` by `4096` bytes via `SYS_brk(ctx.brk + 4096)` and
     branches to Block 22 on success or Block 17 (`brk_disable`) on VMA collision. -/
@@ -294,7 +276,6 @@ theorem allocMetaV4_blk16
     (hmguard : metaShiftGuardAt vg st 0) :
     let ctxAddr := pl.atomAddr malloc_contextAtomId
     let ctxPage := ctxAddr &&& 0xfffffffffffff000#64
-    let post := allocMetaV4Post vg pl st physBudget slotsBudget false ab
     (effErased ∗
       ptsToU64 (pl.symAddr "__libc" + 0x30#64) .discarded 4096#64 ∗
       allocMetaSlowFrameSep ctxAddr st ∗
@@ -304,11 +285,10 @@ theorem allocMetaV4_blk16
       sepList (metaAreaSep st.secret) st.metaAreas ∗
       physMem physBudget ∗
       vaSlotsAt vg slotsBudget ∗ A) ⊢
-      wpBlockTerm arm64V4Arch .erased (allocMetaEnvCtx vg pl) cfg allocMetaV4L2 ab
-        post post onExit 16
+      (allocMetaBlkCtx vg pl cfg onExit st physBudget slotsBudget false ab).wpBlk 16
         [.int .w64 ctxAddr, .int .w64 0#64, .int .w64 0x1000#64, .int .w64 ctxPage,
          .int .w64 st.ctxBrk, .int .w64 0x1000#64] := by
-  intro ctxAddr ctxPage post
+  intro ctxAddr ctxPage
   have hbrk_min : Pure.PURE_MMAP_MIN_ADDR ≤ st.brkStart.toNat := hinv.2.2.2.2.2.2.2.2.2.2.2.1
   have hbrk_lim40 : st.brkStart.toNat + 2 ^ 40 ≤ Pure.PURE_USER_VA_LIMIT :=
     hinv.2.2.2.2.2.2.2.2.2.2.2.2.1
@@ -348,8 +328,8 @@ theorem allocMetaV4_blk16
     conv => lhs; rw [heq]
     exact vaSlotsAt_add vg 2 (slotsBudget - 2)
   rw [hphys_split, hslots_split]
-  wp_erased_enter
-  v4_pures
+  dsimp only [MidBlockCtx.wpBlk, allocMetaBlkCtx]
+  prog_steps_block
   rw [hctx_eq_cur]
   have hnew_ne0 : newBrk ≠ 0#64 := by
     intro hz
@@ -364,7 +344,7 @@ theorem allocMetaV4_blk16
     (Q := effErased ∗ brkOwn st.brkStart st.brkCur ∗
       physMem (Arm64.pageAlignUp newBrk.toNat - Arm64.pageAlignUp st.brkCur.toNat) ∗
       vaSlotsAt vg 2 ∗ _) (by sep_perm) ?_
-  refine wpOps_syscall_brk_at vg (reqBrk := newBrk) (brkStart := st.brkStart) (curBrk := st.brkCur)
+  refine wpMidOps_syscall_brk_at vg (reqBrk := newBrk) (brkStart := st.brkStart) (curBrk := st.brkCur)
     rfl rfl hnew_ne0 hnew_ult hnosh hgrow_slot ?_ ?_
   · -- `SYS_brk` SUCCEEDED (`ret = newBrk`) -> Block 22
     dsimp only; rw [hcur_ofNat, hgrow_eq]
@@ -374,9 +354,8 @@ theorem allocMetaV4_blk16
         (sepConj_mono_left _ (assert_pure_left (ptsToUninit_va_bound (by decide : 0 < 4096))))) ?_
     rw [sepConj_assoc]
     refine pure_sepConj_elim_left fun hcur_lim => ?_
-    v4_pures; v4_condBr
-    change _ ⊢ if (newBrk == newBrk) = true then _ else _
-    simp only [beq_self_eq_true, ↓reduceIte]
+    prog_steps_block
+    prog_branch_true by simp [newBrk]
     have hcur_min : Pure.PURE_MMAP_MIN_ADDR ≤ st.brkCur.toNat := Nat.le_trans hbrk_min hbrk_ge
     refine Entails.trans ?_
       (allocMetaV4_blk22 (vg := vg) (onExit := onExit) (pl := pl) (cfg := cfg) (ab := ab)
@@ -388,13 +367,12 @@ theorem allocMetaV4_blk16
     sep_frame
   · -- `SYS_brk` FAILED (`ret = st.brkCur ≠ newBrk`) -> Block 17
     dsimp only; rw [hgrow_eq]
-    v4_pures; v4_condBr
+    prog_steps_block
     have hne_cur : newBrk ≠ st.brkCur := by
       intro heq
       have hn : newBrk.toNat = st.brkCur.toNat := by rw [heq]
       omega
-    change _ ⊢ if (newBrk == st.brkCur) = true then _ else _
-    rw [beq_false_of_ne hne_cur]; simp only [Bool.false_eq_true, ↓reduceIte]
+    prog_branch_false by exact beq_false_of_ne hne_cur
     have hphys_recomb : (physMem 4096 ∗ physMem (physBudget - 4096)) = physMem physBudget := by
       have heq : physBudget = 4096 + (physBudget - 4096) := by omega
       rw [← physMem_add 4096 (physBudget - 4096), ← heq]
@@ -404,7 +382,7 @@ theorem allocMetaV4_blk16
     rw [← hphys_recomb, hslots_split]
     sep_frame
 
-/-! ## 4. V4 Blocks 13, 14, 15 (`0xe4`, `0x108`, `0x114`): Slow-Path Dispatcher -/
+/-! ## 4. V5 Blocks 13, 14, 15 (`0xe4`, `0x108`, `0x114`): Slow-Path Dispatcher -/
 
 /-- Block 13 (`0xe4`) through Blocks 14, 15: reads `__libc.page_size = 4096` and dispatches
     across `avail_meta_areas != 0` (Block 32), `ctx.brk == -1` (Block 18), `ctx.brk == 0`
@@ -425,34 +403,16 @@ theorem allocMetaV4_blk13
     (hmguard : metaShiftGuardAt vg st 0) :
     let ctxAddr := pl.atomAddr malloc_contextAtomId
     let ctxPage := ctxAddr &&& 0xfffffffffffff000#64
-    let post := allocMetaV4Post vg pl st physBudget slotsBudget false ab
     (effErased ∗
       ptsToU64 (pl.symAddr "__libc" + 0x30#64) .discarded 4096#64 ∗
       allocMetaStateSepAt vg pl st physBudget slotsBudget ∗ A) ⊢
-      wpBlockTerm arm64V4Arch .erased (allocMetaEnvCtx vg pl) cfg allocMetaV4L2 ab
-        post post onExit 13 [.int .w64 ctxAddr, .int .w64 ctxPage] := by
-  intro ctxAddr ctxPage post
+      (allocMetaBlkCtx vg pl cfg onExit st physBudget slotsBudget false ab).wpBlk 13
+        [.int .w64 ctxAddr, .int .w64 ctxPage] := by
+  intro ctxAddr ctxPage
   have h30' : (0x28#64 : BitVec 64) + 8#64 = 0x30#64 := rfl
-  have hlibc_pg : ((pl.symAddr "__libc" + 48#64) &&& 0xfffffffffffff000#64) +
-      ((pl.symAddr "__libc" + 48#64) &&& 0x0000000000000fff#64) = pl.symAddr "__libc" + 0x30#64 :=
-    bv64_page_add_lo12 (pl.symAddr "__libc" + 48#64)
   rw [allocMetaStateSep_eq_slowFrame, allocMetaSlowCtxMutSep_def, ptsTo_pair64_split_off (off := 0x28#64), h30']
-  wp_erased_enter
-  -- ops 0..7: libc + 48
-  v4_pures; rw [hlibc_pg]
-  -- op 8: load __libc.page_size (= 4096)
-  refine Entails.trans (Q := ptsToU64 (pl.symAddr "__libc" + 0x30#64) .discarded 4096#64 ∗ _) (by sep_perm) ?_
-  refine wpOps_load_u64_erased (addr := pl.symAddr "__libc" + 0x30#64) rfl ?_
-  -- ops 9..10: ctxAddr + 0x28
-  v4_pures
-  -- op 11: load ctx.avail_meta_areas
-  refine Entails.trans (Q := ptsToU64 (ctxAddr + 0x28#64) .full (BitVec.ofNat 64 st.availMetaAreas) ∗ _) (by sep_perm) ?_
-  refine wpOps_load_u64_erased (addr := ctxAddr + 0x28#64) rfl ?_
-  -- ops 12..15: csel(4096 >= 4096, 4096, 4096) = 4096, availMetaAreas != 0
-  v4_pures
-  have huge : (0x1000#64 : BitVec 64).ule 0x1000#64 = true := rfl
-  try rw [huge]; try simp only [↓reduceIte]
-  v4_condBr
+  dsimp only [MidBlockCtx.wpBlk, allocMetaBlkCtx]
+  prog_steps_block
   by_cases hav_pos : 0 < st.availMetaAreas
   · -- Branch `0 < st.availMetaAreas` -> Block 32 (`allocMetaV4_blk32`)
     have hnz : BitVec.ofNat 64 st.availMetaAreas ≠ 0#64 := by
@@ -463,7 +423,7 @@ theorem allocMetaV4_blk13
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hzn; omega
     have hbne : (BitVec.ofNat 64 st.availMetaAreas != 0#64) = true := by
       rw [bne, beq_false_of_ne hnz]; rfl
-    rw [hbne]; simp only [↓reduceIte]
+    prog_branch_true by exact hbne
     refine Entails.trans ?_
       (allocMetaV4_blk32 (vg := vg) (onExit := onExit) (pl := pl) (cfg := cfg) (ab := ab)
         hA hinv hinit hring havc0 hav_pos (by omega) (by omega) hphys_cap)
@@ -473,24 +433,17 @@ theorem allocMetaV4_blk13
   · -- Fallthrough `st.availMetaAreas = 0` -> Block 14 (`0x108`)
     have hav0 : st.availMetaAreas = 0 := by omega
     rw [hav0]
-    have hbne0 : (BitVec.ofNat 64 0 != 0#64) = false := rfl
-    rw [hbne0]; simp only [Bool.false_eq_true, ↓reduceIte]
+    prog_branch_false by rfl
     have hbv0 : (BitVec.ofNat 64 0 : BitVec 64) = 0#64 := rfl
     -- Block 14 (`0x108`): load ctx.brk, test ctx.brk + 1 == 0
-    wp_erased_enter
-    v4_pures
-    refine Entails.trans (Q := ptsToU64 (ctxAddr + 0x398#64) .full st.ctxBrk ∗ _) (by sep_perm) ?_
-    refine wpOps_load_u64_erased (addr := ctxAddr + 0x398#64) rfl ?_
-    v4_pures; v4_condBr
+    prog_steps_block
     by_cases hctx_m1 : st.ctxBrk = -1#64
     · -- `st.ctxBrk = -1#64` -> Block 18 (`allocMetaV4_blk18`)
-      rw [hctx_m1]
-      have hm1p1 : ((-1#64 : BitVec 64) + 1#64 == 0#64) = true := rfl
-      rw [hm1p1]; simp only [↓reduceIte]
+      prog_branch_true by rw [hctx_m1]; rfl
       refine Entails.trans ?_
         (allocMetaV4_blk18 (vg := vg) (onExit := onExit) (pl := pl) (cfg := cfg) (ab := ab)
           hA hinv hinit hring havc0 hav0 (by omega) (by omega) hphys_cap hmguard)
-      rw [allocMetaSlowCtxMutSep_def, ptsTo_pair64_split_off (off := 0x28#64), h30', hbv0]
+      rw [hctx_m1, allocMetaSlowCtxMutSep_def, ptsTo_pair64_split_off (off := 0x28#64), h30', hbv0]
       sep_frame
     · -- `st.ctxBrk ≠ -1#64` -> Block 15 (`0x114`)
       have hadd_nz : st.ctxBrk + 1#64 ≠ 0#64 := by
@@ -501,20 +454,19 @@ theorem allocMetaV4_blk13
         change (st.ctxBrk.toNat + 1) % 2 ^ 64 = 0 at hzn
         have hm1 : (-1#64 : BitVec 64).toNat = 2 ^ 64 - 1 := by decide
         omega
-      rw [beq_false_of_ne hadd_nz]; simp only [Bool.false_eq_true, ↓reduceIte]
-      wp_erased_enter
-      v4_pures; v4_condBr
+      prog_branch_false by exact beq_false_of_ne hadd_nz
+      prog_steps_block
       by_cases hctx0 : st.ctxBrk = 0#64
       · -- `st.ctxBrk = 0#64` -> Block 20 (`allocMetaV4_blk20`)
-        rw [hctx0]; simp only [beq_self_eq_true, ↓reduceIte]
-        rw [hbv0]
+        prog_branch_true by rw [hctx0]; rfl
+        rw [hctx0, hbv0]
         refine Entails.trans ?_
           (allocMetaV4_blk20 (vg := vg) (onExit := onExit) (pl := pl) (cfg := cfg) (ab := ab)
             hA hinv hinit hring havc0 hctx0 hphys_ge hslots_ge hphys_cap hmguard)
         rw [allocMetaSlowCtxMutSep_def, ptsTo_pair64_split_off (off := 0x28#64), h30', hbv0]
         sep_frame
       · -- `st.ctxBrk ≠ 0#64` & `≠ -1#64` -> Block 16 (`allocMetaV4_blk16`)
-        rw [beq_false_of_ne hctx0]; simp only [Bool.false_eq_true, ↓reduceIte]
+        prog_branch_false by exact beq_false_of_ne hctx0
         rw [hbv0]
         refine Entails.trans ?_
           (allocMetaV4_blk16 (vg := vg) (onExit := onExit) (pl := pl) (cfg := cfg) (ab := ab)

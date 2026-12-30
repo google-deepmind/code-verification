@@ -1896,7 +1896,7 @@ private theorem opRemapVarsM_noCall (f : VarId → Option VarId) (sym : SymId) (
   | undef _ =>
       simp only [ProofLib.V4.L2.opRemapVarsM, Option.some.injEq] at hm
       subst hm; intro _ _ heq; cases heq
-  | pure _ _ | assert _ | load _ _ | loadAtm _ _ _ | isaRaw _ _ =>
+  | pure _ _ | assert _ | load _ _ | loadAtm _ _ _ | loadExcl _ _ _ | isaRaw _ _ =>
       simp only [ProofLib.V4.L2.opRemapVarsM, Option.map_eq_some_iff] at hm
       rcases hm with ⟨_, _, rfl⟩; intro _ _ heq; cases heq
   | store _ _ _ | storeAtm _ _ _ _ | rmwAtm _ _ _ _ _ | storeExcl _ _ _ _ | callInd _ _ _ | syscall _ _ =>
@@ -2080,7 +2080,7 @@ private theorem hoistPurePastStoresAux_noCall (sym : SymId) :
           · intro _ _ heq; cases heq
           · exact hoistPurePastStoresAux_noCall sym rest _ hRest o ho'
       | undef _ | assert _ | load _ _ | loadAtm _ _ _ | storeAtm _ _ _ _ | rmwAtm _ _ _ _ _
-      | casAtm _ _ _ _ _ _ | storeExcl _ _ _ _ | call _ _ _ | callInd _ _ _ | syscall _ _ | isaRaw _ _ =>
+      | casAtm _ _ _ _ _ _ | loadExcl _ _ _ | storeExcl _ _ _ _ | call _ _ _ | callInd _ _ _ | syscall _ _ | isaRaw _ _ =>
           intro o ho
           simp only [ProofLib.V4.L2.hoistPurePastStoresAux, List.mem_append, List.mem_map,
             List.mem_cons] at ho
@@ -2162,7 +2162,7 @@ private theorem storeCoalesceOpsAux_pres (sym : SymId) :
                       · exact shiftOps_noCall sym k _ 0
                           (ihO (fun x hx => hNo x (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hx)))) o h2
           | pure _ _ | undef _ | assert _ | load _ _ | loadAtm _ _ _ | storeAtm _ _ _ _
-          | rmwAtm _ _ _ _ _ | casAtm _ _ _ _ _ _ | storeExcl _ _ _ _ | call _ _ _
+          | rmwAtm _ _ _ _ _ | casAtm _ _ _ _ _ _ | loadExcl _ _ _ | storeExcl _ _ _ _ | call _ _ _
           | callInd _ _ _ | syscall _ _ | isaRaw _ _ =>
               dsimp only [ProofLib.V4.L2.storeCoalesceOpsAux]
               refine ⟨fun hNo o ho => ?_,
@@ -2174,7 +2174,7 @@ private theorem storeCoalesceOpsAux_pres (sym : SymId) :
                   (ProofLib.V4.L2.Fact.stepOp st (.store w a1 v1)) _ term).1
                   (fun x hx => hNo x (List.mem_cons_of_mem _ hx)) o ho'
       | pure _ _ | undef _ | assert _ | load _ _ | loadAtm _ _ _ | storeAtm _ _ _ _
-      | rmwAtm _ _ _ _ _ | casAtm _ _ _ _ _ _ | storeExcl _ _ _ _ | call _ _ _
+      | rmwAtm _ _ _ _ _ | casAtm _ _ _ _ _ _ | loadExcl _ _ _ | storeExcl _ _ _ _ | call _ _ _
       | callInd _ _ _ | syscall _ _ | isaRaw _ _ =>
           dsimp only [ProofLib.V4.L2.storeCoalesceOpsAux]
           refine ⟨fun hNo o ho => ?_,
@@ -2883,7 +2883,8 @@ theorem smNew_v5_lift_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
              IdentityKeyAt remoteIkPtr dqRik remoteIk ∗
              ptsTo pqMsgPtr dqPq pqMsg)))
         (fun _ => ⌜False⌝)
-        (fun o _ => onExit o) args) :
+        (fun o _ => onExit o) args)
+    (hNoStxr : ProofLib.V4.fnHasNoStoreExcl (splitTailSymFn deallocSym smNewTailDeallocSym l1) = true := by decide +kernel) :
     AbiCallOk onExit (pl.atomAddr atom.id) ctx
       (signalMessageNewCallSpecOf smNew m.Heap m.Block macKeyPtr localAddrOptPtr
         remoteAddrPtr srkPtr ctPtr localIkPtr remoteIkPtr pqMsgPtr sretPtr
@@ -2950,6 +2951,7 @@ theorem smNew_v5_lift_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       (hNoIndExt := by intro d hd; rw [show hints'.indCalleesExt = [] from hNoIndExt] at hd; cases hd)
       (hNoTailInd := by intro d hd; rw [show hints'.tailAllocIndCallees = [] from hNoTailInd] at hd; cases hd)
       (hJumpTablesExt := by intro _ d _ hd; rw [show hints'.jumpTablesExt = [] from hNoJmpTbl] at hd; cases hd)
+      (hNoStxr := hNoStxr)
     · -- hStackLe
       intro d hd
       simp only [hints', splitTailSymHints, List.mem_append, List.mem_map, List.mem_filter] at hd

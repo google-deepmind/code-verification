@@ -95,8 +95,45 @@ def broadcastChunk512 (chunkBytes : Nat) (v : BitVec 512) (totalBytes : Nat) : B
   let chunk := v.extractLsb' 0 cb
   packLanes512 cb (fun _ => chunk) (totalBytes / chunkBytes) 0#512
 
+/-- Read the `chunkBytes` broadcast source operand for EVEX `VPBROADCAST{B,W,D,Q}` (mem) and
+    `VBROADCASTI{32x2,32x4,64x2,32x8,64x4}` (SDM Type E6: memory fault suppression). Each source
+    element `i` (`0 ≤ i < chunkBytes / elem.bytes`) is read iff at least one replicated destination
+    lane `r * nChunkElems + i` is active under `mask`. -/
+def evexReadBroadcastMem {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (totalBytes chunkBytes : Nat)
+    (elem : SseElemSize) (mask : EvexMask) (src : ZmmRm) (insnLen : Nat)
+    (s : CpuState OsExt VmExt) : Except String (BitVec 512) :=
+  match src with
+  | .reg r => .ok (s.readZmm r)
+  | .mem addr =>
+    let va := evalAddr s addr insnLen
+    if mask.mask == .k0 then
+      readMemContig512 s.mem va chunkBytes
+    else
+      let nChunkElems := chunkBytes / elem.bytes
+      let nCopies := totalBytes / chunkBytes
+      let eb := elem.bits
+      let kVal := s.readKMask mask.mask
+      let rec anyCopyActive (i r : Nat) : Bool :=
+        if _h : r < nCopies then
+          if kVal.getLsbD (r * nChunkElems + i) then true
+          else anyCopyActive i (r + 1)
+        else false
+      termination_by nCopies - r
+      let rec go (i : Nat) (acc : BitVec 512) : Except String (BitVec 512) :=
+        if _h : i < nChunkElems then
+          if anyCopyActive i 0 then
+            match readOpSize s.mem elem.toOpSize (va + BitVec.ofNat 64 (i * elem.bytes)) with
+            | some v =>
+              let lane : BitVec 512 := (v &&& opSizeMask elem.toOpSize).zeroExtend 512 <<< (i * eb)
+              go (i + 1) (acc ||| lane)
+            | none => .error "#PF: unreadable memory (evex broadcast masked load)"
+          else go (i + 1) acc
+        else .ok acc
+      termination_by nChunkElems - i
+      go 0 0#512
+
 /-- Execute EVEX `VPBROADCAST{B,W,D,Q}` (xmm/mem) and `VBROADCASTI{32x2,32x4,64x2,32x8,64x4}`
-    (Type E6NF: no memory fault suppression). -/
+    (Type E6: per-element memory fault suppression across all replicated destination lanes). -/
 def evalEvexBroadcast {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (op : EvexBroadcastOp)
     (w : VecWidth) (dst : ZmmReg) (src : ZmmRm) (mask : EvexMask) (insnLen : Nat)
     (s : CpuState OsExt VmExt) : EvalResult OsExt VmExt :=
@@ -104,7 +141,7 @@ def evalEvexBroadcast {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (op : EvexBroa
     EvalResult.fault s "#UD: EVEX broadcast requires AVX-512F/BW/DQ/VL"
   else
     let chunkBytes := op.memBytes
-    match evexReadPartialMem chunkBytes op.maskElem mask false src insnLen s with
+    match evexReadBroadcastMem w.bytes chunkBytes op.maskElem mask src insnLen s with
     | .error msg => EvalResult.fault s msg
     | .ok v =>
       let bcast := broadcastChunk512 chunkBytes v w.bytes
@@ -144,9 +181,15 @@ def evalEvexLaneXfer {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (isExtract : Bo
         let res := applyEvexMask dstW op.maskElem mask (s.readZmm dr) extracted s
         EvalResult.pure ((writeZmmWidth dstW dr res s).setRip nextRip)
       | .mem addr =>
-        match evexWriteMaskedMem subBytes op.maskElem mask false 0#64 addr extracted insnLen s with
-        | .error msg => EvalResult.fault s msg
-        | .ok m'     => EvalResult.pure ((s.setMem m').setRip nextRip)
+        -- Intel SDM Vol. 2A Table 2-45 / Vol. 2C `VEXTRACTI*`: Type E6NF (no fault suppression).
+        -- Check full store-range writability unconditionally before writing active lanes.
+        let va := evalAddr s addr insnLen
+        if !s.mem.canWrite va subBytes then
+          EvalResult.fault s "#PF: unwritable memory (evex extract store)"
+        else
+          match evexWriteMaskedMem subBytes op.maskElem mask false 0#64 addr extracted insnLen s with
+          | .error msg => EvalResult.fault s msg
+          | .ok m'     => EvalResult.pure ((s.setMem m').setRip nextRip)
     else
       match dst with
       | .mem _ => EvalResult.fault s "#UD: VINSERTI* destination must be a register"

@@ -261,7 +261,6 @@ private theorem multi3_lo_hi_eq (x0 x1 x2 x3 : BitVec 64) :
       omega
     exact hMulMod
 
-set_option maxRecDepth 4000 in
 public theorem multi3_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
     {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx]
     (aLo aHi bLo bHi : BitVec 64)
@@ -543,7 +542,6 @@ private theorem muloti4_sign_fixup (x0 x1 x2 x3 r9 r11 : BitVec 64)
           decide_eq_false (by omega)
         rw [h1, h2]; rfl
 
-set_option maxRecDepth 4000 in
 public theorem muloti4_fnSpecAt {runCfg : X86.RunCfg} {tls : Option (BitVec 64)}
     {pl : LinkPlacement} {ctx : X86.SepProp} [X86.SepPersistent ctx]
     (aLo aHi bLo bHi overflowPtr : BitVec 64)

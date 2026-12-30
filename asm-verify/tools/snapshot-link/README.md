@@ -251,8 +251,6 @@ The command writes three files:
   keeps the `elf2lean` trusted-linker layout: one address delta for all text sections, and no
   differences in non-relocated bytes.
 
-`scripts/dev/stock-link-fixture [--check]` regenerates or drift-checks committed stock-link fixtures across `CaseStudies/<Campaign>/`.
-
 ## Tests
 
 ```bash

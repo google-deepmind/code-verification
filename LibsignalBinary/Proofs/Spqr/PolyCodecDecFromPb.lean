@@ -28,6 +28,7 @@ import LibsignalBinary.Proofs.Spqr.PolyDropBase
 import LibsignalBinary.Proofs.Spqr.PolyDrop16
 import LibsignalBinary.Proofs.Spqr.PolySortedSet
 import GeneratedLean.VDec.SpqrV5PolyDecFromPbDecomp
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # SPQR v1.6.0 `PolyDecoder::from_pb` (`LibsignalBinary.Proofs.Spqr.PolyCodecDecFromPb`)
@@ -41,6 +42,7 @@ set_option autoImplicit false
 
 namespace LibsignalBinary.Proofs.Spqr.PolyCodecDecFromPb
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
@@ -60,9 +62,8 @@ open ProofLib.V4 (
 open ProofLib.Arm64.V4 (
   Arm64AtomCalleeDesc Arm64AtomHints Arm64EnvCtx Arm64Loc
   Arm64AbiLowerSoundTermNoTpidrWithTailAlloca AtomLiveVeneersLoaded FrameChunksAbLayout
-  allocaRes arm64V4Arch callConvToCallSig? checkArm64Atom checkArm64AtomHeader
-  checkArm64AtomBlocksSliceNoTpidr checkArm64AtomBlocksSliceNoTpidr_append
-  checkArm64Atom_of_header_and_blocksNoTpidr fnUsesTlsBase
+  allocaRes arm64V4Arch callConvToCallSig? checkArm64Atom checkArm64AtomNoTpidrFast
+  checkArm64Atom_of_noTpidrFast fnUsesTlsBase
   atomLiveVeneersLoaded_of_relocs
   arm64AtomBridge_abiLowerSoundTermNoTpidrWithTailAlloca_liveVeneers
   abiCallOk_of_abiLowerSoundTermNoTpidrWithTailAlloca
@@ -180,84 +181,33 @@ private def decFromPbHints : Arm64AtomHints := {
   syms := []
 }
 
+private def decPatchBlocks : Nat → List V4Block → List V4Block
+  | _, [] => []
+  | idx, b :: rest =>
+    let b' := if idx == 43 then
+        { b with term := .tailCall 10 5 [4, 0, 2] }
+      else if idx == 78 || idx == 79 then
+        { b with ops := [], term := .unreachable }
+      else
+        b
+    b' :: decPatchBlocks (idx + 1) rest
+
 private def decFromPbL1 : V4Fn := {
   spqrPolyDecFromPb_l1 with
-  blocks := spqrPolyDecFromPb_l1.blocks.mapIdx fun idx b =>
-    if idx == 43 then
-      { b with term := .tailCall 10 5 [4, 0, 2] }
-    else if idx == 78 || idx == 79 then
-      { b with ops := [], term := .unreachable }
-    else
-      b
+  blocks := decPatchBlocks 0 spqrPolyDecFromPb_l1.blocks
 }
 
-private theorem decFromPb_cc_eq :
-    spqrPolyDecFromPb_ccTable.lookup decFromPbL1.cc = some spqrPolyDecFromPb_cc := by
-  decide
-
-private theorem decFromPb_hdr_ok :
-    checkArm64AtomHeader polyDecoderFromPbAtom spqrPolyDecFromPb_ccTable decFromPbHints decFromPbL1 = true := by
-  decide +kernel
-
-private theorem decFromPb_blk_s0 :
-    checkArm64AtomBlocksSliceNoTpidr polyDecoderFromPbAtom spqrPolyDecFromPb_ccTable spqrPolyDecFromPb_cc decFromPbHints decFromPbL1 0 8 = true := by
-  decide +kernel
-
-private theorem decFromPb_blk_s1 :
-    checkArm64AtomBlocksSliceNoTpidr polyDecoderFromPbAtom spqrPolyDecFromPb_ccTable spqrPolyDecFromPb_cc decFromPbHints decFromPbL1 8 8 = true := by
-  decide +kernel
-
-private theorem decFromPb_blk_s2 :
-    checkArm64AtomBlocksSliceNoTpidr polyDecoderFromPbAtom spqrPolyDecFromPb_ccTable spqrPolyDecFromPb_cc decFromPbHints decFromPbL1 16 8 = true := by
-  decide +kernel
-
-private theorem decFromPb_blk_s3 :
-    checkArm64AtomBlocksSliceNoTpidr polyDecoderFromPbAtom spqrPolyDecFromPb_ccTable spqrPolyDecFromPb_cc decFromPbHints decFromPbL1 24 8 = true := by
-  decide +kernel
-
-private theorem decFromPb_blk_s4 :
-    checkArm64AtomBlocksSliceNoTpidr polyDecoderFromPbAtom spqrPolyDecFromPb_ccTable spqrPolyDecFromPb_cc decFromPbHints decFromPbL1 32 8 = true := by
-  decide +kernel
-
-private theorem decFromPb_blk_s5 :
-    checkArm64AtomBlocksSliceNoTpidr polyDecoderFromPbAtom spqrPolyDecFromPb_ccTable spqrPolyDecFromPb_cc decFromPbHints decFromPbL1 40 8 = true := by
-  decide +kernel
-
-private theorem decFromPb_blk_s6 :
-    checkArm64AtomBlocksSliceNoTpidr polyDecoderFromPbAtom spqrPolyDecFromPb_ccTable spqrPolyDecFromPb_cc decFromPbHints decFromPbL1 48 8 = true := by
-  decide +kernel
-
-private theorem decFromPb_blk_s7 :
-    checkArm64AtomBlocksSliceNoTpidr polyDecoderFromPbAtom spqrPolyDecFromPb_ccTable spqrPolyDecFromPb_cc decFromPbHints decFromPbL1 56 8 = true := by
-  decide +kernel
-
-private theorem decFromPb_blk_s8 :
-    checkArm64AtomBlocksSliceNoTpidr polyDecoderFromPbAtom spqrPolyDecFromPb_ccTable spqrPolyDecFromPb_cc decFromPbHints decFromPbL1 64 8 = true := by
-  decide +kernel
-
-private theorem decFromPb_blk_s9 :
-    checkArm64AtomBlocksSliceNoTpidr polyDecoderFromPbAtom spqrPolyDecFromPb_ccTable spqrPolyDecFromPb_cc decFromPbHints decFromPbL1 72 10 = true := by
+private theorem decFromPb_atom_noTpidr_fast_ok :
+    checkArm64AtomNoTpidrFast polyDecoderFromPbAtom spqrPolyDecFromPb_ccTable decFromPbHints decFromPbL1 = true := by
   decide +kernel
 
 private theorem decFromPb_atom_ok :
-    checkArm64Atom polyDecoderFromPbAtom spqrPolyDecFromPb_ccTable decFromPbHints decFromPbL1 = true := by
-  have hlen : decFromPbHints.blocks.length = 82 := by decide
-  have h01 := checkArm64AtomBlocksSliceNoTpidr_append polyDecoderFromPbAtom spqrPolyDecFromPb_ccTable spqrPolyDecFromPb_cc decFromPbHints decFromPbL1 0 8 8 decFromPb_blk_s0 decFromPb_blk_s1
-  have h02 := checkArm64AtomBlocksSliceNoTpidr_append polyDecoderFromPbAtom spqrPolyDecFromPb_ccTable spqrPolyDecFromPb_cc decFromPbHints decFromPbL1 0 16 8 h01 decFromPb_blk_s2
-  have h03 := checkArm64AtomBlocksSliceNoTpidr_append polyDecoderFromPbAtom spqrPolyDecFromPb_ccTable spqrPolyDecFromPb_cc decFromPbHints decFromPbL1 0 24 8 h02 decFromPb_blk_s3
-  have h04 := checkArm64AtomBlocksSliceNoTpidr_append polyDecoderFromPbAtom spqrPolyDecFromPb_ccTable spqrPolyDecFromPb_cc decFromPbHints decFromPbL1 0 32 8 h03 decFromPb_blk_s4
-  have h05 := checkArm64AtomBlocksSliceNoTpidr_append polyDecoderFromPbAtom spqrPolyDecFromPb_ccTable spqrPolyDecFromPb_cc decFromPbHints decFromPbL1 0 40 8 h04 decFromPb_blk_s5
-  have h06 := checkArm64AtomBlocksSliceNoTpidr_append polyDecoderFromPbAtom spqrPolyDecFromPb_ccTable spqrPolyDecFromPb_cc decFromPbHints decFromPbL1 0 48 8 h05 decFromPb_blk_s6
-  have h07 := checkArm64AtomBlocksSliceNoTpidr_append polyDecoderFromPbAtom spqrPolyDecFromPb_ccTable spqrPolyDecFromPb_cc decFromPbHints decFromPbL1 0 56 8 h06 decFromPb_blk_s7
-  have h08 := checkArm64AtomBlocksSliceNoTpidr_append polyDecoderFromPbAtom spqrPolyDecFromPb_ccTable spqrPolyDecFromPb_cc decFromPbHints decFromPbL1 0 64 8 h07 decFromPb_blk_s8
-  have h09 := checkArm64AtomBlocksSliceNoTpidr_append polyDecoderFromPbAtom spqrPolyDecFromPb_ccTable spqrPolyDecFromPb_cc decFromPbHints decFromPbL1 0 72 10 h08 decFromPb_blk_s9
-  exact checkArm64Atom_of_header_and_blocksNoTpidr polyDecoderFromPbAtom spqrPolyDecFromPb_ccTable spqrPolyDecFromPb_cc decFromPbHints decFromPbL1 decFromPb_cc_eq decFromPb_hdr_ok (hlen.symm ▸ h09)
+    checkArm64Atom polyDecoderFromPbAtom spqrPolyDecFromPb_ccTable decFromPbHints decFromPbL1 = true :=
+  checkArm64Atom_of_noTpidrFast polyDecoderFromPbAtom spqrPolyDecFromPb_ccTable decFromPbHints decFromPbL1
+    decFromPb_atom_noTpidr_fast_ok
 
 private theorem decFromPb_no_tls : fnUsesTlsBase decFromPbL1 = false := by
   decide +kernel
-
-private def decFromPbL2 : V4Fn :=
-  ProofLib.V4.L2.raiseFn .erased decFromPbL1 ProofLib.V4.L2.L2Hints.default
 
 private theorem decFromPb_live_relocs_in_offsets :
     polyDecoderFromPbAtom.relocs.all (fun r =>
@@ -408,7 +358,7 @@ private theorem decFromPb_lowerSound {onExit : ProcessOutcome → Prop} {pl : Li
     Arm64AbiLowerSoundTermNoTpidrWithTailAlloca onExit (pl.atomAddr polyDecoderFromPbAtom.id) ctx
       (decFromPbEnvCtx D.A.Heap D.A.Block D.A.maxReq D.A.allocPhys D.A.allocSlots)
       spqrPolyDecFromPb_cc (polyDecoderFromPbStackNeed D.A.allocStackNeed D.A.freeStackNeed) .sysv
-      (FrameChunksAbLayout decFromPbHints.frameSize decFromPbHints.chunks) decFromPbL2 := by
+      (FrameChunksAbLayout decFromPbHints.frameSize decFromPbHints.chunks) decFromPbL1 := by
   have hcode : ctx ⊢ CodeAtomLoaded polyDecoderFromPbAtom pl :=
     Entails.trans hctx (by unfold SpqrPolyFromPbCodeCtx; sep_cancel)
   have hcode_s16 : ctx ⊢ CodeAtomLoaded dropGlueSortedSet16Atom pl :=
@@ -424,12 +374,6 @@ private theorem decFromPb_lowerSound {onExit : ProcessOutcome → Prop} {pl : Li
     intro basePtr sets p s'
     exact drop_glue_sorted_set16_unified_atom_ok D.A.Heap D.A.Block basePtr sets p s'
       D.A.freeStackNeed hpl.drop_pl hcode_s16 D.A.dealloc_noRefund_ok
-  refine Arm64AbiLowerSoundTermNoTpidrWithTailAlloca.of_refines (fnHi := decFromPbL2)
-    (fnLo := decFromPbL1) (hPers := hPers) rfl (Entails.refl ctx)
-    (ProofLib.V4.L2.raiseFn_refines_term arm64V4Arch .erased ctx hPers decFromPbL1
-      ProofLib.V4.L2.L2Hints.default
-      (ProofLib.V4.L2.rodataCtxOk_nil arm64V4Arch ctx)
-      (ProofLib.V4.L2.rawTableConsistent_empty arm64V4Arch)) ?_
   refine arm64AtomBridge_abiLowerSoundTermNoTpidrWithTailAlloca_liveVeneers
     onExit polyDecoderFromPbAtom pl ctx spqrPolyDecFromPb_ccTable spqrPolyDecFromPb_cc
     decFromPbHints decFromPbL1
@@ -773,6 +717,80 @@ private theorem and_neg4_of_mul4 {n : Nat} (_hn : n * 4 < 2 ^ 64) :
       rcases (show j = 0 ∨ j = 1 by omega) with rfl | rfl <;> simp <;> omega
     simp [h0]
 
+private theorem bv_sub_eq_zero_iff {n : Nat} (a b : BitVec n) :
+    (a - b == 0#n) = (a == b) := by
+  by_cases h : a = b
+  · subst h; simp
+  · rw [beq_false_of_ne h, beq_eq_false_iff_ne]
+    intro hs
+    have h' := congrArg (· + b) hs
+    rw [BitVec.sub_add_cancel, BitVec.zero_add] at h'
+    exact h h'
+
+private theorem bv_ule_and_sub_ne_eq_ult {n : Nat} (a b : BitVec n) :
+    (a.ule b && !(b - a == 0#n)) = a.ult b := by
+  rw [bv_sub_eq_zero_iff]
+  simp only [BitVec.ule, BitVec.ult]
+  by_cases h1 : a.toNat ≤ b.toNat <;> by_cases h2 : b = a
+  · subst h2; simp
+  · have hne : a.toNat ≠ b.toNat := fun h => h2 (BitVec.eq_of_toNat_eq h.symm)
+    simp [h1, h2, show a.toNat < b.toNat by omega]
+  · subst h2; simp at h1
+  · simp [h1, show ¬ (a.toNat < b.toNat) by omega]
+
+private theorem bv_not_ult_eq_ule {n : Nat} (a b : BitVec n) :
+    (!(a.ule b && !(b - a == 0#n))) = b.ule a := by
+  rw [bv_ule_and_sub_ne_eq_ult]
+  simp only [BitVec.ult, BitVec.ule]
+  by_cases h : a.toNat < b.toNat
+  · simp [h, show ¬ (b.toNat ≤ a.toNat) by omega]
+  · simp [h, show b.toNat ≤ a.toNat by omega]
+
+private theorem bv64_sub_eq_zero_iff (a b : BitVec 64) :
+    (a - b == 0#64) = (a == b) := bv_sub_eq_zero_iff a b
+
+private theorem bv64_not_sub_eq_zero_iff (a b : BitVec 64) :
+    (!(a - b == 0#64)) = (a != b) := by rw [bv_sub_eq_zero_iff]; rfl
+
+private theorem bv32_not_sub_eq_zero_iff (a b : BitVec 32) :
+    (!(a - b == 0#32)) = (a != b) := by rw [bv_sub_eq_zero_iff]; rfl
+
+private theorem bv64_not_beq_eq_bne (a b : BitVec 64) :
+    (!(a == b)) = (a != b) := rfl
+
+private theorem bv64_ule_and_sub_ne_eq_ult (a b : BitVec 64) :
+    (a.ule b && !(b - a == 0#64)) = a.ult b := bv_ule_and_sub_ne_eq_ult a b
+
+private theorem bv32_ule_and_sub_ne_eq_ult (a b : BitVec 32) :
+    (a.ule b && !(b - a == 0#32)) = a.ult b := bv_ule_and_sub_ne_eq_ult a b
+
+private theorem bv32_not_ult_eq_ule (a b : BitVec 32) :
+    (!(a.ule b && !(b - a == 0#32))) = b.ule a := bv_not_ult_eq_ule a b
+
+private theorem bv64_not_ult_eq_ule (a b : BitVec 64) :
+    (!(a.ule b && !(b - a == 0#64))) = b.ule a := bv_not_ult_eq_ule a b
+
+private theorem ptsTo_split_4_u16 (p : BitVec 64) (bs : List (BitVec 8)) (h : bs.length = 4) :
+    ∃ x y : BitVec 16, ptsTo p .full bs = (ptsToU16 p .full x ∗ ptsToU16 (p + 2#64) .full y) := by
+  rcases bs with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, _ | _⟩⟩⟩⟩ <;> simp at h
+  refine ⟨b1 ++ b0, b3 ++ b2, ?_⟩
+  unfold ptsToU16
+  have h1 : leBytes16 (b1 ++ b0) = [b0, b1] := by
+    unfold leBytes16; congr 1; · bv_solve
+    congr 1; bv_solve
+  have h2 : leBytes16 (b3 ++ b2) = [b2, b3] := by
+    unfold leBytes16; congr 1; · bv_solve
+    congr 1; bv_solve
+  rw [h1, h2]
+  exact ptsTo_append (addr := p) (dq := .full) (bs1 := [b0, b1]) (bs2 := [b2, b3]) (by simp)
+
+private theorem tr32_ze64_u16 (x : BitVec 16) :
+    BitVec.truncate 32 (BitVec.zeroExtend 64 x) = BitVec.zeroExtend 32 x := by
+  apply BitVec.eq_of_toNat_eq
+  have hx := x.isLt
+  simp only [BitVec.truncate_eq_setWidth, BitVec.toNat_setWidth,
+    Nat.mod_eq_of_lt (by omega : x.toNat < 2 ^ 64), Nat.mod_eq_of_lt (by omega : x.toNat < 2 ^ 32)]
+
 private theorem focus_pt_at (bufPtr : BitVec 64) (vec : List Pt) (k : Nat) (hk : k < vec.length)
     (hbnd : bufPtr.toNat + vec.length * 4 ≤ 2 ^ 64) :
     ptsTo bufPtr .full (ptListLeBytes vec) =
@@ -902,7 +920,7 @@ private abbrev DecWpBlk (Heap : Nat → Nat → SepProp) (Block : BitVec 64 → 
     (post tailPost : List Val → SepProp) (bid : BlockId) (args : List Val) : SepProp :=
   wpBlockTerm arm64V4Arch .erased
     (decFromPbEnvCtx Heap Block maxReq allocPhys allocSlots ab)
-    { tlsBase := 0#64 } decFromPbL2 ab post tailPost (fun out _ => onExit out) bid args
+    { tlsBase := 0#64 } decFromPbL1 ab post tailPost (fun out _ => onExit out) bid args
 
 private theorem decEnv_shim (Heap : Nat → Nat → SepProp) (Block : BitVec 64 → Nat → SepProp)
     (maxReq : Nat) (allocPhys allocSlots : Nat → Nat) (ab : AllocaId → BitVec 64) :
@@ -1121,7 +1139,7 @@ private theorem dec_b42_v5
       (if outerCap = 0 then emp else ptsToUninit outerBuf (outerCap * 24) ∗ Block outerBuf (outerCap * 24)) ∗
       R ∗ Heap remP remS) ⊢
       DecWpBlk Heap Block maxReq allocPhys allocSlots onExit ab
-        (fun rv => |==> (allocaRes decFromPbL2.allocas ab ∗ match rv with
+        (fun rv => |==> (allocaRes decFromPbL1.allocas ab ∗ match rv with
           | [] => R ∗ ptsToUninit pbPtr 0x28 ∗
               Heap (physAvail - decFromPbExactCost allocPhys pb)
                 (slotsAvail - decFromPbExactCost allocSlots pb)
@@ -1145,7 +1163,7 @@ private theorem dec_b42_v5
         _ ⊢ ProtoDecFieldsOwn pbPtr outerBuf 0 pb pad7 ∗ _) ?_
     refine bupd_sep_elim hreclaim_pb ?_
     refine Entails.trans ?_ (bupd_intro _)
-    dsimp only [decFromPbL2, decFromPbL1, spqrPolyDecFromPb_l1, allocaRes,
+    dsimp only [decFromPbL1, spqrPolyDecFromPb_l1, allocaRes,
       ProofLib.Arm64.V4.allocaResAux]
     exact Entails.trans (by sep_rw [hHeapMono hp_ge hs_ge]; sep_perm :
         _ ⊢ (ptsToUninit (ab 0) 448 ∗ emp) ∗
@@ -1177,7 +1195,7 @@ private theorem dec_b76_v5
       ptsToUninit outerBuf (outerCap * 24) ∗ Block outerBuf (outerCap * 24) ∗
       R ∗ Heap remP remS) ⊢
       DecWpBlk Heap Block maxReq allocPhys allocSlots onExit ab
-        (fun rv => |==> (allocaRes decFromPbL2.allocas ab ∗ match rv with
+        (fun rv => |==> (allocaRes decFromPbL1.allocas ab ∗ match rv with
           | [] => R ∗ ptsToUninit pbPtr 0x28 ∗
               Heap (physAvail - decFromPbExactCost allocPhys pb)
                 (slotsAvail - decFromPbExactCost allocSlots pb)
@@ -1251,7 +1269,7 @@ private theorem elimBupd_wpOps_of_opsAbsorbsBupd
     | _ => simp [opsAbsorbsBupd] at h
 
 private def decBlkAbsorbsBupd (bid : BlockId) : Bool :=
-  match decFromPbL2.blocks[bid]? with
+  match decFromPbL1.blocks[bid]? with
   | some blk => opsAbsorbsBupd blk.ops
   | none => false
 
@@ -1264,13 +1282,13 @@ private theorem decWpBlk_bupd_elim
     (|==> DecWpBlk Heap Block maxReq allocPhys allocSlots onExit ab post tailPost bid args) ⊢
       DecWpBlk Heap Block maxReq allocPhys allocSlots onExit ab post tailPost bid args := by
   unfold decBlkAbsorbsBupd at hOk
-  cases hblk : decFromPbL2.blocks[bid]? with
+  cases hblk : decFromPbL1.blocks[bid]? with
   | none => simp [hblk] at hOk
   | some blk =>
     simp [hblk] at hOk
     unfold DecWpBlk
     have hEq := ProofLib.V4.wpBlockTerm_eq_step arm64V4Arch .erased
-      (decFromPbEnvCtx Heap Block maxReq allocPhys allocSlots ab) {} decFromPbL2 ab post tailPost
+      (decFromPbEnvCtx Heap Block maxReq allocPhys allocSlots ab) {} decFromPbL1 ab post tailPost
       (fun out _ => onExit out) bid args
     rw [hEq]
     simp only [ProofLib.V4.wpBlockStep, hblk, arm64V4Arch.emitLeak_erased]
@@ -1308,7 +1326,7 @@ private theorem elimUninit_wpOps_of_opsAbsorbsUninit
     | _ => simp [opsAbsorbsUninit] at h
 
 private def decBlkAbsorbsUninit (bid : BlockId) : Bool :=
-  match decFromPbL2.blocks[bid]? with
+  match decFromPbL1.blocks[bid]? with
   | some blk => opsAbsorbsUninit blk.ops
   | none => false
 
@@ -1325,12 +1343,12 @@ private theorem decWpBlk_materialize_uninit
     (ptsToUninit addr len ∗ R) ⊢
       DecWpBlk Heap Block maxReq allocPhys allocSlots onExit ab post tailPost bid args := by
   unfold decBlkAbsorbsUninit at hOk
-  cases hblk : decFromPbL2.blocks[bid]? with
+  cases hblk : decFromPbL1.blocks[bid]? with
   | none => simp [hblk] at hOk
   | some blk =>
     simp [hblk] at hOk
     have hEq := ProofLib.V4.wpBlockTerm_eq_step arm64V4Arch .erased
-      (decFromPbEnvCtx Heap Block maxReq allocPhys allocSlots ab) {} decFromPbL2 ab post tailPost
+      (decFromPbEnvCtx Heap Block maxReq allocPhys allocSlots ab) {} decFromPbL1 ab post tailPost
       (fun out _ => onExit out) bid args
     have hElim : @AtomSep.IPM.ElimUninit SepProp arm64V4Arch.logic
         (wpOps arm64V4Arch .erased (decFromPbEnvCtx Heap Block maxReq allocPhys allocSlots ab) {} ab
@@ -1339,7 +1357,7 @@ private theorem decWpBlk_materialize_uninit
             (DecWpBlk Heap Block maxReq allocPhys allocSlots onExit ab post tailPost) post tailPost blk.term env') :=
       elimUninit_wpOps_of_opsAbsorbsUninit _ _ _ _ blk.ops args.reverse _ hOk
     exact @ProofLib.Core.V5.wpBlockTerm_elim_uninit SepProp arm64V4Arch
-      (decFromPbEnvCtx Heap Block maxReq allocPhys allocSlots ab) {} decFromPbL2 ab post tailPost
+      (decFromPbEnvCtx Heap Block maxReq allocPhys allocSlots ab) {} decFromPbL1 ab post tailPost
       (fun out _ => onExit out) bid args blk addr len R hblk hElim fun bs hlen => by
         have hstep := h bs hlen
         unfold DecWpBlk at hstep
@@ -1408,6 +1426,7 @@ private theorem dec_free_pb_pts_loop_v5
       have hsub : BitVec.ofNat 64 (rem + 1) - 1#64 = BitVec.ofNat 64 rem := by
         rw [show BitVec.ofNat 64 (rem + 1) = BitVec.ofNat 64 rem + 1#64 by rw [BitVec.ofNat_add],
           BitVec.add_sub_cancel]
+      rw [bv64_sub_eq_zero_iff]
       by_cases heq1 : (BitVec.ofNat 64 (rem + 1) == 1#64) = true
       · simp only [heq1, ↓reduceIte]
         cases rem with
@@ -1495,7 +1514,7 @@ private theorem dec_b37_err_v5
       ptsToUninit (outerBuf + BitVec.ofNat 64 384) ((outerCap - 16) * 24) ∗
       Block outerBuf (outerCap * 24) ∗ Heap remP remS) ⊢
       DecWpBlk Heap Block maxReq allocPhys allocSlots onExit ab
-        (fun rv => |==> (allocaRes decFromPbL2.allocas ab ∗ match rv with
+        (fun rv => |==> (allocaRes decFromPbL1.allocas ab ∗ match rv with
           | [] => PolyDecoderResOwn Block outPtr (.error .serializationInvalid) ∗
               ptsToUninit pbPtr 0x28 ∗
               Heap (physAvail - decFromPbExactCost allocPhys pb)
@@ -1668,6 +1687,7 @@ local macro "chain_dec_free_slot_v5" Heap:ident "," Block:ident "," maxReq:ident
       dsimp only [Nat.reduceAdd]
       exact Entails.trans (by sep_perm) $hnext))
 
+set_option maxRecDepth 2000 in
 private theorem dec_b46_unrolled_v5
     (Heap : Nat → Nat → SepProp) (Block : BitVec 64 → Nat → SepProp)
     (maxReq : Nat) (allocPhys allocSlots : Nat → Nat)
@@ -1810,7 +1830,7 @@ private theorem dec_b44_ok_v5
       ptsToUninit (outerBuf + BitVec.ofNat 64 384) ((outerCap - 16) * 24) ∗
       Block outerBuf (outerCap * 24) ∗ Heap remP remS) ⊢
       DecWpBlk Heap Block maxReq allocPhys allocSlots onExit ab
-        (fun rv => |==> (allocaRes decFromPbL2.allocas ab ∗ match rv with
+        (fun rv => |==> (allocaRes decFromPbL1.allocas ab ∗ match rv with
           | [] => PolyDecoderResOwn Block outPtr
                 (.ok { pts := sets16, ptsNeeded := pb.ptsNeeded.toNat, isComplete := pb.isComplete }) ∗
               ptsToUninit pbPtr 0x28 ∗
@@ -1928,7 +1948,7 @@ private theorem dec_b44_ok_v5
       rw [show (384 : Nat) = 16 * 24 from rfl, ← Nat.add_mul, Nat.add_sub_of_le hle16]
     rw [← ptsToUninit_add (by omega : 384 + (outerCap - 16) * 24 ≤ 2 ^ 64), hsum]
   let okPost : List Val → SepProp := fun rv =>
-    |==> (allocaRes decFromPbL2.allocas ab ∗ match rv with
+    |==> (allocaRes decFromPbL1.allocas ab ∗ match rv with
       | [] => PolyDecoderResOwn Block outPtr
             (.ok { pts := sets16, ptsNeeded := pb.ptsNeeded.toNat, isComplete := pb.isComplete }) ∗
           ptsToUninit pbPtr 0x28 ∗
@@ -2123,7 +2143,7 @@ private theorem dec_bisect_b21_v5
     have hsz_ult : (1#64).ult (BitVec.ofNat 64 size') = decide (1 < size') := by
       simp only [BitVec.ult, BitVec.toNat_ofNat, show (1#64 : BitVec 64).toNat = 1 from rfl,
         Nat.mod_eq_of_lt (by omega : size' < 2 ^ 64)]
-    rw [hsel, hsz_ult]
+    rw [bv64_ule_and_sub_ne_eq_ult, tr32_ze64_u16, bv32_ule_and_sub_ne_eq_ult, hsel, hsz_ult]
     by_cases hgt1 : 1 < size'
     · simp only [hgt1, decide_true, ↓reduceIte]
       refine Entails.trans (by rw [hsplit_pts]; sep_perm)
@@ -2169,6 +2189,7 @@ private theorem dec_replace_b22_v5
   have hsplit_pts := focus_pt_at bufPtr curSet.vec b hb_lt (by omega)
   rw [hsplit_pts]
   prog_enter; prog_steps_block
+  rw [tr32_ze64_u16, bv32_not_sub_eq_zero_iff]
   by_cases hne_x : (BitVec.zeroExtend 32 (curSet.vec[b]'hb_lt).x.value !=
       BitVec.zeroExtend 32 (BitVec.truncate 16 targetW)) = true
   · -- Not equal -> B24 -> B25 -> (B26 memmove ->) B27 -> B9
@@ -2215,7 +2236,7 @@ private theorem dec_replace_b22_v5
       by_cases hlt : (curSet.vec[b]'hb_lt).x.value.toNat < pt.x.value.toNat
       · simp [hlt, show ¬ (pt.x.value.toNat ≤ (curSet.vec[b]'hb_lt).x.value.toNat) by omega, BitVec.ofNat_add]
       · simp [hlt, show pt.x.value.toNat ≤ (curSet.vec[b]'hb_lt).x.value.toNat by omega]
-    rw [hcsinc_eq]
+    rw [hcsinc_eq, bv64_sub_eq_zero_iff]
     by_cases hcap_eq : (BitVec.ofNat 64 curSet.vec.length == BitVec.ofNat 64 cap) = true
     · exfalso
       have ht := congrArg BitVec.toNat (beq_iff_eq.mp hcap_eq)
@@ -2227,6 +2248,7 @@ private theorem dec_replace_b22_v5
           BitVec.ofNat 64 (curSet.vec.length - ins) := by
         conv_lhs => rw [show curSet.vec.length = (curSet.vec.length - ins) + ins by omega, BitVec.ofNat_add]
         exact BitVec.add_sub_cancel _ _
+      rw [bv64_not_ult_eq_ule]
       by_cases hge_ins : (BitVec.ule (BitVec.ofNat 64 curSet.vec.length) (BitVec.ofNat 64 ins)) = true
       · -- ins = curSet.vec.length (append at end, no memmove) -> B27 -> B9
         simp only [hge_ins, ↓reduceIte]
@@ -2235,11 +2257,18 @@ private theorem dec_replace_b22_v5
             Nat.mod_eq_of_lt (by omega : curSet.vec.length < 2 ^ 64),
             Nat.mod_eq_of_lt (by omega : ins < 2 ^ 64), decide_eq_true_eq] at hge_ins
           omega
-        rw [hins_eq, lsl2_eq_mul4 (by omega : curSet.vec.length * 4 < 2 ^ 64)]
+        obtain ⟨ex0, ey0, hex_sp⟩ := ptsTo_split_4_u16 (bufPtr + BitVec.ofNat 64 (curSet.vec.length * 4)) extra4 hex4
+        rw [hins_eq, lsl2_eq_mul4 (by omega : curSet.vec.length * 4 < 2 ^ 64), hex_sp]
         prog_enter; prog_steps_block
-        rw [ptsTo_encodeLE_w64, encodeLE_w32_insert16, hx_eq, hy_eq,
+        dsimp only [Val.encodeLE]
+        rw [hx_eq, hy_eq,
           show BitVec.ofNat 64 curSet.vec.length + 1#64 = BitVec.ofNat 64 (curSet.vec.length + 1) by
             rw [BitVec.ofNat_add]]
+        have hjoin_ins0 : (ptsTo (bufPtr + BitVec.ofNat 64 (curSet.vec.length * 4)) .full (leBytes16 pt.x.value) ∗
+            ptsTo (bufPtr + BitVec.ofNat 64 (curSet.vec.length * 4) + 2#64) .full (leBytes16 pt.y.value)) =
+            ptsTo (bufPtr + BitVec.ofNat 64 (curSet.vec.length * 4)) .full
+              (leBytes16 pt.x.value ++ leBytes16 pt.y.value) :=
+          (ptsTo_append (by simp [AtomSep.Pure.leBytes16_length])).symm
         have hk' := hk (.int .w64 (bufPtr + BitVec.ofNat 64 (curSet.vec.length * 4)))
         rw [hrep_ins, hlen_ins] at hk'
         refine Entails.trans ?_ hk'
@@ -2251,7 +2280,7 @@ private theorem dec_replace_b22_v5
         conv_rhs =>
           rw [hins_eq, hins_app, ptListLeBytes_snoc, ptsTo_append (by simp [ptListLeBytes_length]; omega),
             ptListLeBytes_length, hsplit_pts]
-        sep_perm
+        sep_rw [Entails.of_eq hjoin_ins0]; sep_perm
       · -- ins < curSet.vec.length -> B26 memmove -> B27 -> B9
         simp only [hge_ins, Bool.false_eq_true, ↓reduceIte]
         have hins_lt : ins < curSet.vec.length := by
@@ -2339,13 +2368,19 @@ private theorem dec_replace_b22_v5
                 (ptListLeBytes (curSet.vec.drop ins))) := by
           rw [ptsTo_append (by rw [htake4_len, hdrop_len]; omega), htake4_len,
             bv_add_ofNat_add bufPtr (ins * 4) 4, show ins * 4 + 4 = (ins + 1) * 4 by omega]
-        rw [hsplit_post]
+        obtain ⟨ex1, ey1, htk_sp⟩ := ptsTo_split_4_u16 (bufPtr + BitVec.ofNat 64 (ins * 4)) _ htake4_len
+        rw [hsplit_post, htk_sp]
         dsimp only [ProofLib.V4.wpOps, ProofLib.V4.wpTerm]
         prog_enter; prog_steps_block
-        dsimp only [ProofLib.V4.W.bits]
-        rw [ptsTo_leBytes64, leBytes32_insert16, hx_eq, hy_eq,
+        dsimp only [Val.encodeLE]
+        rw [hx_eq, hy_eq,
           show BitVec.ofNat 64 curSet.vec.length + 1#64 = BitVec.ofNat 64 (curSet.vec.length + 1) by
             rw [BitVec.ofNat_add]]
+        have hjoin_ins1 : (ptsTo (bufPtr + BitVec.ofNat 64 (ins * 4)) .full (leBytes16 pt.x.value) ∗
+            ptsTo (bufPtr + BitVec.ofNat 64 (ins * 4) + 2#64) .full (leBytes16 pt.y.value)) =
+            ptsTo (bufPtr + BitVec.ofNat 64 (ins * 4)) .full
+              (leBytes16 pt.x.value ++ leBytes16 pt.y.value) :=
+          (ptsTo_append (by simp [AtomSep.Pure.leBytes16_length])).symm
         have hk' := hk (.int .w64 (bufPtr + BitVec.ofNat 64 (ins * 4)))
         rw [hrep_ins, hlen_ins] at hk'
         refine Entails.trans ?_ hk'
@@ -2371,7 +2406,7 @@ private theorem dec_replace_b22_v5
               ptsTo_append (by simp [ptListLeBytes_length]; omega)]
           simp only [List.length_append, AtomSep.Pure.leBytes16_length, bv_add_ofNat_add,
             show ins * 4 + 4 = (ins + 1) * 4 by omega]
-        rw [← hrejoin_ins]; sep_perm
+        rw [← hrejoin_ins]; sep_rw [Entails.of_eq hjoin_ins1]; sep_perm
   · -- Equal -> B23 overwrite y at b -> B9!
     simp only [hne_x, Bool.false_eq_true, ↓reduceIte]
     have heq_val : (curSet.vec[b]'hb_lt).x.value = pt.x.value := by
@@ -2463,6 +2498,7 @@ private theorem dec_inner_loop_v5
         rw [show BitVec.ofNat 64 ((remChunks + 1) * 4) = BitVec.ofNat 64 (remChunks * 4) + 4#64 by
               rw [show (remChunks + 1) * 4 = remChunks * 4 + 4 by omega, BitVec.ofNat_add],
           BitVec.add_sub_cancel]
+      rw [bv64_sub_eq_zero_iff]
       by_cases hrem0 : (BitVec.ofNat 64 ((remChunks + 1) * 4) == 4#64) = true
       · simp only [hrem0, ↓reduceIte]
         cases remChunks with
@@ -2517,7 +2553,12 @@ private theorem dec_inner_loop_v5
           rw [hs, ptsToUninit_add (by omega)]
         rw [huninit_split]
         prog_enter; prog_steps_block
-        rw [ptsTo_encodeLE_w64, encodeLE_w32_insert16, hlo, hhi]
+        dsimp only [Val.encodeLE]
+        rw [hlo, hhi]
+        have hjoin4 : (ptsTo bufPtr .full (leBytes16 (u16FromBeBytes b0 b1)) ∗
+            ptsTo (bufPtr + 2#64) .full (leBytes16 (u16FromBeBytes b2 b3))) =
+            ptsTo bufPtr .full (leBytes16 (u16FromBeBytes b0 b1) ++ leBytes16 (u16FromBeBytes b2 b3)) :=
+          (ptsTo_append (by simp [AtomSep.Pure.leBytes16_length])).symm
         have hb9 := hstep_b9 scratch
         rw [hnext_eq] at hb9
         refine Entails.trans ?_ hb9
@@ -2525,7 +2566,7 @@ private theorem dec_inner_loop_v5
         simp only [List.length_singleton, Nat.one_mul, hvec_nil, ptListLeBytes_nil,
           AtomSep.ptsTo_nil, emp_sepConj]
         have hpt1 : ptListLeBytes [pt] = leBytes16 (u16FromBeBytes b0 b1) ++ leBytes16 (u16FromBeBytes b2 b3) := rfl
-        rw [hpt1]; sep_perm
+        rw [hpt1]; sep_rw [Entails.of_eq hjoin4]; sep_perm
     · -- curSet.vec.length != 0 -> B11!
       simp only [hlen0, Bool.false_eq_true, ↓reduceIte]
       have hlen_pos : 1 ≤ curSet.vec.length := by
@@ -2561,7 +2602,7 @@ private theorem dec_inner_loop_v5
         simp only [lx32, x32, BitVec.ule, BitVec.zeroExtend_eq_setWidth, BitVec.toNat_setWidth,
           Nat.mod_eq_of_lt (by omega : (curSet.vec[curSet.vec.length - 1]'hlast_lt).x.value.toNat < 2 ^ 32),
           Nat.mod_eq_of_lt (by omega : pt.x.value.toNat < 2 ^ 32)]
-      rw [hule_lx_x, hule_x_lx]
+      rw [tr32_ze64_u16, bv32_not_ult_eq_ule, hule_lx_x, hule_x_lx]
       rcases Nat.lt_trichotomy pt.x.value.toNat (curSet.vec[curSet.vec.length - 1]'hlast_lt).x.value.toNat with
           hlt_last | heq_last | hgt_last
       · -- pt.x < last.x -> B12 -> B18 -> (B19 | B20 -> B21) -> B22 -> B9!
@@ -2571,6 +2612,7 @@ private theorem dec_inner_loop_v5
         have hne0 : ((4294967295#32 &&& 255#32) == 0#32) = false := by decide
         simp only [hne0, Bool.false_eq_true, ↓reduceIte]
         prog_enter; prog_steps_block
+        rw [bv32_not_sub_eq_zero_iff]
         have hlt_b12 : (4294967295#32 &&& 255#32 != 1#32) = true := by decide
         simp only [hlt_b12, ↓reduceIte]
         obtain ⟨hb_lt, hbs_eq⟩ := hwBinarySearch_eq_spec hwf_cur hlen_pos pt
@@ -2627,6 +2669,7 @@ private theorem dec_inner_loop_v5
             curSet pt cap b (ptsToU32 srcPtr .full (b3 ++ b2 ++ b1 ++ b0) ∗ ptsTo (srcPtr + 4#64) .full restBs ∗ R)
             hwf_cur (by omega) hc63 hbuf_bnd hb_lt hrep_eq hlo hhi hstep_b9
         prog_enter; prog_steps_block
+        rw [bv64_not_sub_eq_zero_iff]
         by_cases hne1 : (BitVec.ofNat 64 curSet.vec.length != 1#64) = true
         · simp only [hne1, ↓reduceIte]
           have hgt1 : 1 < curSet.vec.length := by
@@ -2681,30 +2724,18 @@ private theorem dec_inner_loop_v5
                 rw [List.getElem_append_right (by simp)]
                 simp
           rw [hdrop]
-        have hjoin_last : (ptsToU16 (bufPtr + BitVec.ofNat 64 ((curSet.vec.length - 1) * 4)) .full
-              (curSet.vec[curSet.vec.length - 1]'hlast_lt).x.value ∗
-            ptsToU16 (bufPtr + BitVec.ofNat 64 ((curSet.vec.length - 1) * 4) + 2#64) .full
-              (curSet.vec[curSet.vec.length - 1]'hlast_lt).y.value) =
-            ptsTo (bufPtr + BitVec.ofNat 64 ((curSet.vec.length - 1) * 4)) .full
-              (leBytes16 (curSet.vec[curSet.vec.length - 1]'hlast_lt).x.value ++
-                leBytes16 (curSet.vec[curSet.vec.length - 1]'hlast_lt).y.value) := by
-          unfold ptsToU16
-          rw [ptsTo_append (by simp [AtomSep.Pure.leBytes16_length]), AtomSep.Pure.leBytes16_length]
-        refine Entails.trans (by sep_rw [Entails.of_eq hjoin_last]; sep_perm :
-            _ ⊢ ptsTo (bufPtr + BitVec.ofNat 64 ((curSet.vec.length - 1) * 4)) .full
-                  (leBytes16 (curSet.vec[curSet.vec.length - 1]'hlast_lt).x.value ++
-                    leBytes16 (curSet.vec[curSet.vec.length - 1]'hlast_lt).y.value) ∗
-                (ptsToU64 (ab 0 + 416#64) .full (BitVec.ofNat 64 cap) ∗
-                  ptsToU64 (ab 0 + 424#64) .full bufPtr ∗
-                  ptsToU64 (ab 0 + 432#64) .full (BitVec.ofNat 64 curSet.vec.length) ∗
-                  ptsTo bufPtr .full (ptListLeBytes (curSet.vec.take (curSet.vec.length - 1))) ∗
-                  ptsTo (bufPtr + BitVec.ofNat 64 ((curSet.vec.length - 1 + 1) * 4)) .full
-                    (ptListLeBytes (curSet.vec.drop (curSet.vec.length - 1 + 1))) ∗
-                  ptsToUninit (bufPtr + BitVec.ofNat 64 (curSet.vec.length * 4)) ((cap - curSet.vec.length) * 4) ∗
-                  ptsToU32 srcPtr .full (b3 ++ b2 ++ b1 ++ b0) ∗ ptsTo (srcPtr + 4#64) .full restBs ∗ R)) ?_
-        rw [← hlast_addr]
+        have hlast_addr2 : bufPtr + BitVec.ofNat 64 curSet.vec.length <<< 2 + 18446744073709551614#64 =
+            bufPtr + BitVec.ofNat 64 ((curSet.vec.length - 1) * 4) + 2#64 := by
+          rw [← hlast_addr]; bv_solve
+        rw [← hlast_addr2, ← hlast_addr]
         prog_enter; prog_steps_block
-        rw [encodeLE_w32_insert16, hlo, hhi, hlast_addr]
+        dsimp only [Val.encodeLE]
+        rw [hlo, hhi, hlast_addr, hlast_addr2]
+        have hjoin_w : (ptsTo (bufPtr + BitVec.ofNat 64 ((curSet.vec.length - 1) * 4)) .full (leBytes16 (u16FromBeBytes b0 b1)) ∗
+            ptsTo (bufPtr + BitVec.ofNat 64 ((curSet.vec.length - 1) * 4) + 2#64) .full (leBytes16 (u16FromBeBytes b2 b3))) =
+            ptsTo (bufPtr + BitVec.ofNat 64 ((curSet.vec.length - 1) * 4)) .full
+              (leBytes16 (u16FromBeBytes b0 b1) ++ leBytes16 (u16FromBeBytes b2 b3)) :=
+          (ptsTo_append (by simp [AtomSep.Pure.leBytes16_length])).symm
         have hb9 := hstep_b9 scratch
         rw [hnext_eq, List.length_set] at hb9
         refine Entails.trans ?_ hb9
@@ -2726,7 +2757,7 @@ private theorem dec_inner_loop_v5
         rw [← hrejoin_set]
         simp only [List.length_set]
         dsimp only [pt, GF16.new]
-        sep_perm
+        sep_rw [Entails.of_eq hjoin_w]; sep_perm
       · -- pt.x > last.x -> B12 -> B13 -> B14 (fast append!) -> B9!
         have h1t : decide ((curSet.vec[curSet.vec.length - 1]'hlast_lt).x.value.toNat ≤ pt.x.value.toNat) = true :=
           decide_eq_true (by omega)
@@ -2736,6 +2767,7 @@ private theorem dec_inner_loop_v5
         have hne0 : ((1#32 &&& 255#32) == 0#32) = false := by decide
         simp only [hne0, Bool.false_eq_true, ↓reduceIte]
         prog_enter; prog_steps_block
+        rw [bv32_not_sub_eq_zero_iff]
         have hgt_b12 : (1#32 &&& 255#32 != 1#32) = false := by decide
         simp only [hgt_b12, Bool.false_eq_true, ↓reduceIte]
         have hnext_eq : nextSet = { vec := curSet.vec ++ [pt] } := by
@@ -2747,6 +2779,7 @@ private theorem dec_inner_loop_v5
               show pt.x.value.toNat ≠ (curSet.vec[curSet.vec.length - 1]'hlast_lt).x.value.toNat by omega]
           rw [hcmp]
         prog_enter; prog_steps_block
+        rw [bv64_sub_eq_zero_iff]
         by_cases hcap_eq : (BitVec.ofNat 64 curSet.vec.length == BitVec.ofNat 64 cap) = true
         · exfalso
           have ht := congrArg BitVec.toNat (beq_iff_eq.mp hcap_eq)
@@ -2769,10 +2802,16 @@ private theorem dec_inner_loop_v5
               show (1#64 : BitVec 64).toNat = 1 from rfl,
               Nat.mod_eq_of_lt (by omega : curSet.vec.length < 2 ^ 64), decide_eq_false_iff_not]
             omega
-          simp only [hovf, Bool.false_eq_true, ↓reduceIte]
-          rw [ptsTo_encodeLE_w64, encodeLE_w32_insert16, hlo, hhi,
+          simp only [hovf, Bool.not_false, ↓reduceIte]
+          dsimp only [Val.encodeLE]
+          rw [hlo, hhi,
             show BitVec.ofNat 64 curSet.vec.length + 1#64 = BitVec.ofNat 64 (curSet.vec.length + 1) by
               rw [BitVec.ofNat_add]]
+          have hjoin_snoc : (ptsTo (bufPtr + BitVec.ofNat 64 (curSet.vec.length * 4)) .full (leBytes16 (u16FromBeBytes b0 b1)) ∗
+              ptsTo (bufPtr + BitVec.ofNat 64 (curSet.vec.length * 4) + 2#64) .full (leBytes16 (u16FromBeBytes b2 b3))) =
+              ptsTo (bufPtr + BitVec.ofNat 64 (curSet.vec.length * 4)) .full
+                (leBytes16 (u16FromBeBytes b0 b1) ++ leBytes16 (u16FromBeBytes b2 b3)) :=
+            (ptsTo_append (by simp [AtomSep.Pure.leBytes16_length])).symm
           have hb9 := hstep_b9 scratch
           rw [hnext_eq, List.length_append, List.length_singleton] at hb9
           refine Entails.trans ?_ hb9
@@ -2781,7 +2820,7 @@ private theorem dec_inner_loop_v5
           conv_rhs =>
             rw [ptListLeBytes_snoc, ptsTo_append (by simp [ptListLeBytes_length]; omega),
               ptListLeBytes_length, hlast_pt]
-          sep_perm
+          sep_rw [Entails.of_eq hjoin_snoc]; sep_perm
 
 /-! ## 6. Outer 16-Bucket Loop (`B1`, `B33`/`B2`, `B3..B7`/`B32`) & Top-Level Entry (`B0`) -/
 
@@ -2845,8 +2884,7 @@ private theorem dec_b1_init_v5
   dsimp only [UninitSizes]
   simp only [bv_add_ofNat_add, Nat.reduceAdd]
   prog_enter; prog_steps_block
-  simp only [ptsTo_encodeLE_w64, ptsTo_encodeLE_w128_eq, ptsTo_w128_zero, ptsTo_w128_hi2, ptsTo_w128_lo2,
-    bv_add_ofNat_add, Nat.reduceAdd]
+  simp only [ptsTo_encodeLE_w64, bv_add_ofNat_add, Nat.reduceAdd]
   have hab32_bnd : (ab 0 + 32#64).toNat + 384 ≤ 2 ^ 64 := add_ofNat_bound (n1 := 32) (n2 := 384) (by omega)
   have hstep := fold_zslice16 (ab 0 + 32#64) hab32_bnd
   have hfold_all :
@@ -2987,7 +3025,8 @@ private theorem dec_b33_b2_v5
     rw [show ab 0 + 432#64 = ab 0 + 416#64 + 16#64 by rw [BitVec.add_assoc]; rfl,
       ← ptsToUninit_add (by decide : 16 + 8 ≤ 2 ^ 64)]
     exact Entails.rfl
-  rw [show BitVec.ofNat 64 i + 1#64 = BitVec.ofNat 64 (i + 1) by rw [BitVec.ofNat_add]]
+  rw [show BitVec.ofNat 64 i + 1#64 = BitVec.ofNat 64 (i + 1) by rw [BitVec.ofNat_add],
+    bv64_sub_eq_zero_iff]
   by_cases hdone_cmp : (BitVec.ofNat 64 (i + 1) == 16#64) = true
   · simp only [hdone_cmp, ↓reduceIte]
     have hr0 : rem = 0 := by
@@ -3051,7 +3090,7 @@ private theorem dec_outer_loop_b3_v5
         ptsToUninit (outerBuf + BitVec.ofNat 64 384) ((outerCap - 16) * 24) ∗
         Block outerBuf (outerCap * 24) ∗ Heap remP remS) ⊢
         DecWpBlk Heap Block maxReq allocPhys allocSlots onExit ab
-          (fun rv => |==> (allocaRes decFromPbL2.allocas ab ∗ match rv with
+          (fun rv => |==> (allocaRes decFromPbL1.allocas ab ∗ match rv with
             | [] => PolyDecoderResOwn Block outPtr (polyDecoderFromPbVal pb) ∗
                 ptsToUninit pbPtr 0x28 ∗
                 Heap (physAvail - decFromPbExactCost allocPhys pb)
@@ -3104,7 +3143,7 @@ private theorem dec_outer_loop_b3_v5
       conv_rhs => rw [hpb_split]
       rw [byteVecSliceOwn_append, List.length_take_of_le (by omega), spqrByteVecSliceOwn_cons]
     prog_enter; prog_steps_block
-    rw [and3_eq_mod4 (by omega : pts_i.length < 2 ^ 64)]
+    rw [and3_eq_mod4 (by omega : pts_i.length < 2 ^ 64), bv64_not_beq_eq_bne]
     by_cases hmod4_ne : (BitVec.ofNat 64 (pts_i.length % 4) != 0#64) = true
     · -- pts_i.length % 4 ≠ 0 -> B37 error!
       simp only [hmod4_ne, ↓reduceIte]
@@ -3185,7 +3224,7 @@ private theorem dec_outer_loop_b3_v5
             ptsToUninit (outerBuf + BitVec.ofNat 64 384) ((outerCap - 16) * 24) ∗
             Block outerBuf (outerCap * 24) ∗ Heap remP' remS') ⊢
             DecWpBlk Heap Block maxReq allocPhys allocSlots onExit ab
-              (fun rv => |==> (allocaRes decFromPbL2.allocas ab ∗ match rv with
+              (fun rv => |==> (allocaRes decFromPbL1.allocas ab ∗ match rv with
                 | [] => PolyDecoderResOwn Block outPtr (polyDecoderFromPbVal pb) ∗
                     ptsToUninit pbPtr 0x28 ∗
                     Heap (physAvail - decFromPbExactCost allocPhys pb)
@@ -3291,8 +3330,7 @@ private theorem dec_outer_loop_b3_v5
             show ab 0 + 432#64 + 8#64 = ab 0 + 440#64 by rw [BitVec.add_assoc]; rfl]
         rw [hsplit32_b32]
         prog_enter; prog_steps_block
-        simp only [ptsTo_encodeLE_w64, ptsTo_encodeLE_w128_eq, ptsTo_w128_hi2,
-          show ab 0 + 416#64 + 8#64 = ab 0 + 424#64 by rw [BitVec.add_assoc]; rfl]
+        rw [show ab 0 + 416#64 + 8#64 = ab 0 + 424#64 by rw [BitVec.add_assoc]; rfl]
         have hss0 : (ptsToU64 (ab 0 + 416#64) .full 0#64 ∗
             ptsToU64 (ab 0 + 424#64) .full 2#64 ∗
             ptsToU64 (ab 0 + 432#64) .full 0#64) ⊢
@@ -3512,7 +3550,7 @@ theorem poly_decoder_from_pb_unified_atom_ok {onExit : ProcessOutcome → Prop} 
             cases w1 with
             | w64 =>
               dsimp only [ProofLib.Arm64.V4.Bridges.matchGprList]
-              have har : allocaRes decFromPbL2.allocas ab =
+              have har : allocaRes decFromPbL1.allocas ab =
                   (⌜(ab 0).toNat + 448 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 448 ∗ emp) := rfl
               conv_lhs => rw [har, sepConj_emp]
               refine Entails.trans (by sep_perm :
@@ -3547,9 +3585,9 @@ theorem poly_decoder_from_pb_unified_atom_ok {onExit : ProcessOutcome → Prop} 
                   ProofLib.Arm64.V4.Bridges.matchGprList 0 rets (fun _ => P) =
                     match rets with | [] => P | _ => ⌜False⌝ := by
                 cases rets <;> rfl
-              simp only [hmg0, show decFromPbL2.entry = 0 from rfl]
+              simp only [hmg0, show decFromPbL1.entry = 0 from rfl]
               change _ ⊢ DecWpBlk D.A.Heap D.A.Block D.A.maxReq D.A.allocPhys D.A.allocSlots onExit ab
-                (fun rv => |==> (allocaRes decFromPbL2.allocas ab ∗ match rv with
+                (fun rv => |==> (allocaRes decFromPbL1.allocas ab ∗ match rv with
                   | [] => PolyDecoderResOwn D.A.Block outPtr (polyDecoderFromPbVal pb) ∗
                       ptsToUninit pbPtr 0x28 ∗
                       D.A.Heap (physAvail - decFromPbExactCost D.A.allocPhys pb)
@@ -3563,6 +3601,7 @@ theorem poly_decoder_from_pb_unified_atom_ok {onExit : ProcessOutcome → Prop} 
                   | _ => ⌜False⌝)
                 0 [.int .w64 outPtr, .int .w64 pbPtr]
               prog_enter; prog_steps_block
+              rw [bv64_not_sub_eq_zero_iff]
               by_cases hne16 : (BitVec.ofNat 64 pb.pts.length != 16#64) = true
               · -- pb.pts.length ≠ 16 -> B35 -> (B36 -> B42 | B38 -> B40 -> B42)!
                 simp only [hne16, ↓reduceIte]
@@ -3646,7 +3685,7 @@ theorem poly_decoder_from_pb_unified_atom_ok {onExit : ProcessOutcome → Prop} 
                             D.A.Heap physAvail slotsAvail)) ?_
                     refine bupd_sep_elim hreclaim_pb ?_
                     refine Entails.trans ?_ (bupd_intro _)
-                    have har' : allocaRes decFromPbL2.allocas ab =
+                    have har' : allocaRes decFromPbL1.allocas ab =
                         (⌜(ab 0).toNat + 448 ≤ 2 ^ 64⌝ ∗ ptsToUninit (ab 0) 448 ∗ emp) := rfl
                     rw [har', hcost0.1, hcost0.2, Nat.sub_zero, Nat.sub_zero]
                     exact Entails.trans (by sep_perm :

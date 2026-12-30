@@ -215,9 +215,9 @@ def decodeEvex0F38 (pfx : Prefixes) (e : EvexPrefix) (op : BitVec 8) (c : Cursor
       else
         let sz : SseElemSize := if op.toNat == 0x28 then elemBW else elemDQ
         pure (.evexVecMaskCvt false sz e.width (KMaskReg.ofBits3 m.rmBits) (e.regZmm m), c1.pos)
-  -- VPMOVB2M/W2M (29), VPMOVD2M/Q2M (39): reg-only `k, zmm` (no mask, vvvv = 0, R' = 0)
+  -- VPMOVB2M/W2M (29), VPMOVD2M/Q2M (39): reg-only `k, zmm` (no mask, vvvv = 0, R = 1, R' = 1 on wire)
   | 2, 0x29 | 2, 0x39 =>
-    if !e.vvvvIsZero || !evexNoMaskValid e || e.bcst || e.r' then none
+    if !e.vvvvIsZero || !evexNoMaskValid e || e.bcst || e.r || e.r' then none
     else do
       let (m, c1) ← decodeEvexModRM (e.toModRmPrefixes pfx) 1 c
       match e.rmZmm m with

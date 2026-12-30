@@ -13,21 +13,20 @@ module
 public import ProofLib.X86.ABI.Contract
 public import ProofLib.X86.Object.ObjUnit
 public import ProofLib.X86.Lowering.Placement
-public import ProofLib.X86.Lowering.CertReloc
 public import ProofLib.X86.SymExec.StepShapes
 public import VerifiedLibraries.RustStdX86.Generated.RustStdX86Atoms
 public import VerifiedLibraries.RustStdX86.Proofs.Spec
-public import VerifiedLibraries.RustStdX86.Proofs.StepHelpers
-public import VerifiedLibraries.RustStdX86.Proofs.StepExtras
 public import VerifiedLibraries.RustStdX86.Proofs.LangStartDefs
+
+import ProofLib.X86.Lowering.CertReloc
+import VerifiedLibraries.RustStdX86.Proofs.StepHelpers
+import VerifiedLibraries.RustStdX86.Proofs.StepExtras
 
 /-!
 # Shared Step, Relocation, & Stack Helpers for `std::rt::lang_start_internal`
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 400000
-set_option maxRecDepth 2000
 
 public section
 
@@ -1681,9 +1680,9 @@ theorem ls_noReloc_before_got_call {pl : LinkPlacement} {slice : List (BitVec 8)
       r1.kind ≠ .tlsld ∧
       (r1.kind = .tlsgd → r1.offset + 12 + 3 ≤ r.offset) ∧
       (r1.kind ≠ .tlsgd → r1.offset + relocWidth r1.kind + 3 ≤ r.offset) := by exact gotClear_of_bool (by decide))
-    (hOrigGot : (langStartInternalAtom.bytes.drop (r.offset - 2)).take 2 = [0xFF#8, 0x15#8] := by decide)
+    (hOrigGot : (langStartInternalAtom.bytes.drop (r.offset - 2)).take 2 = [0xFF#8, 0x15#8] := by decide +kernel)
     (hnoPre : sliceHasNoReloc langStartInternalAtom.relocs off (len - 1) = true := by decide)
-    (hTake : (langStartInternalAtom.bytes.drop off).take len = bs := by decide)
+    (hTake : (langStartInternalAtom.bytes.drop off).take len = bs := by decide +kernel)
     (hoff : off + len ≤ 1449 := by omega) :
     X86.codeAt (pl.atomAddr langStartInternalAtom.id) slice ⊢
       X86.codeAt (pl.atomAddr langStartInternalAtom.id + BitVec.ofNat 64 off) bs := by
@@ -1754,8 +1753,8 @@ theorem ls_pc32_step_prep {pl : LinkPlacement} {slice : List (BitVec 8)}
     (hnoSuf : off + len = r.offset + 4 ∨
       sliceHasNoReloc langStartInternalAtom.relocs (r.offset + 4) (off + len - (r.offset + 4)) = true :=
       by left; decide)
-    (hPreEq : (langStartInternalAtom.bytes.drop off).take (r.offset - off) = preBytes := by decide)
-    (hSufEq : (langStartInternalAtom.bytes.drop (r.offset + 4)).take (off + len - (r.offset + 4)) = sufBytes := by decide)
+    (hPreEq : (langStartInternalAtom.bytes.drop off).take (r.offset - off) = preBytes := by decide +kernel)
+    (hSufEq : (langStartInternalAtom.bytes.drop (r.offset + 4)).take (off + len - (r.offset + 4)) = sufBytes := by decide +kernel)
     (hAddMatch : r.addend + (((off : Int) + (len : Int)) - (r.offset : Int)) = 0 := by decide)
     (hTarget : pl.codeTargetBase r.target = targetAddr := by
       simp [LinkPlacement.codeTargetBase, LinkPlacement.targetBase, LinkPlacement.isUndefWeakTarget, BitVec.add_zero]) :

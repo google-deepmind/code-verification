@@ -156,56 +156,11 @@ inductive StackInfoLayout where
   | qemu
   deriving DecidableEq, Repr, Inhabited
 
-/-- Initial architectural SVE vector length (`ZCR_EL1.LEN[3:0]`, power-of-two values from 128 to
-    2048 bits) chosen by the kernel at `execve(2)` time (`sve_default_vector_length`, capped by
-    hardware support). Whole-binary specifications quantify universally over `inputs.init.sveVl`,
-    so verified SVE programs must be vector-length agnostic across all architectural power-of-two
-    vector lengths. -/
-inductive SveVl where
-  /-- 128-bit vector length (`16` bytes, `ZCR_EL1.LEN = 0`). -/
-  | vl128
-  /-- 256-bit vector length (`32` bytes, `ZCR_EL1.LEN = 1`). -/
-  | vl256
-  /-- 512-bit vector length (`64` bytes, `ZCR_EL1.LEN = 3`). -/
-  | vl512
-  /-- 1024-bit vector length (`128` bytes, `ZCR_EL1.LEN = 7`). -/
-  | vl1024
-  /-- 2048-bit vector length (`256` bytes, `ZCR_EL1.LEN = 15`). -/
-  | vl2048
-  deriving DecidableEq, Repr, Inhabited
-
-namespace SveVl
-
-/-- Architectural `ZCR_EL1.LEN[3:0]` selector (`VL = 128 * (vlLen.toNat + 1)` bits). -/
-def toVlLen : SveVl → BitVec 4
-  | .vl128  => 0#4
-  | .vl256  => 1#4
-  | .vl512  => 3#4
-  | .vl1024 => 7#4
-  | .vl2048 => 15#4
-
-/-- Vector length `VL` in bits (`128`, `256`, `512`, `1024`, or `2048`). -/
-def bits : SveVl → Nat
-  | .vl128  => 128
-  | .vl256  => 256
-  | .vl512  => 512
-  | .vl1024 => 1024
-  | .vl2048 => 2048
-
-/-- Vector length `VL` in bytes (`16`, `32`, `64`, `128`, or `256`). -/
-def bytes : SveVl → Nat
-  | .vl128  => 16
-  | .vl256  => 32
-  | .vl512  => 64
-  | .vl1024 => 128
-  | .vl2048 => 256
-
-end SveVl
-
-/-- Nondeterministic kernel, hardware, and environment choices made at Linux `execve(2)`
+/-- Nondeterministic kernel and environment choices made at Linux `execve(2)`
     process-initialization time (`fs/exec.c` `bprm_mm_init` + `setup_arg_pages`,
     `fs/binfmt_elf.c` `load_elf_binary` + `create_elf_tables`, `mm/vma.c` `acct_stack_growth`,
-    `include/asm-generic/resource.h` `INIT_RLIMITS`). -/
+    `include/asm-generic/resource.h` `INIT_RLIMITS`). Fixed-before-execution CPU hardware
+    properties live in the ISA-specific `CpuProfile` record rather than `ProcessInit`. -/
 structure ProcessInit where
   /-- Auxiliary vector configuration (`AT_RANDOM`, `AT_HWCAP`, credentials, extra tags). -/
   auxv         : AuxvConfig := {}
@@ -233,11 +188,11 @@ structure ProcessInit where
       `[]` (no spurious failures); whole-binary specifications quantify universally over
       `inputs.init` (leaving `inputs.init.exclFails` unconstrained). -/
   exclFails    : List Bool := []
-  /-- Initial SVE vector length (`ZCR_EL1.LEN[3:0]`, power-of-two `128..2048` bits) copied into
-      `CpuState.sve.vlLen` at process load time on AArch64. Defaults to `.vl128` (`128` bits);
-      whole-binary specifications quantify universally over `inputs.init` (leaving
-      `inputs.init.sveVl` unconstrained). -/
-  sveVl        : SveVl := .vl128
+  /-- Initial per-thread blocked signal mask inherited across `execve(2)` (stripped of
+      unblockable `SIGKILL`/`SIGSTOP` by the loader). Defaults to `0#64` (empty mask, enforced by
+      `ProcessInit.ValidFor`); specifications modeling race-free startup with signals pre-blocked
+      can use `ProcessInit.ValidWithSigMaskFor` and constrain `inputs.init.initSigMask` directly. -/
+  initSigMask  : BitVec 64 := 0#64
   deriving Inhabited
 
 /-- Complete system inputs to a Linux ELF64 process, separating caller-supplied / filesystem inputs
@@ -304,8 +259,8 @@ abbrev rlimits (i : ProcessInputs) : ResourceLimits := i.init.rlimits
 /-- Reducible forwarding accessor for `i.init.exclFails`. -/
 abbrev exclFails (i : ProcessInputs) : List Bool := i.init.exclFails
 
-/-- Reducible forwarding accessor for `i.init.sveVl`. -/
-abbrev sveVl (i : ProcessInputs) : SveVl := i.init.sveVl
+/-- Reducible forwarding accessor for `i.init.initSigMask`. -/
+abbrev initSigMask (i : ProcessInputs) : BitVec 64 := i.init.initSigMask
 
 /-- Construct `ProcessInputs` from `String` arguments/environment and `stdin` bytes. -/
 def ofStrings (argv : List String := ["prog"]) (envp : List String := [])
@@ -398,5 +353,33 @@ def fileBytes? (out : ProcessOutcome) (path : String) : Option (List (BitVec 8))
   | _ => none
 
 end ProcessOutcome
+
+/-- Observable I/O and filesystem prefix of a process that terminated due to out-of-memory
+    (`ExecStatus.OutOfMemory`). -/
+structure ProcessOomOutcome where
+  stdout : List (BitVec 8)
+  stderr : List (BitVec 8)
+  fs     : FsState
+  deriving Inhabited
+
+namespace ProcessOomOutcome
+
+/-- Project the observable `ProcessOomOutcome` from an `.OutOfMemory` `LinuxOsState`. -/
+def ofOsState (os : LinuxOsState) : ProcessOomOutcome :=
+  { stdout := ProcessOutcome.traceStreamBytes .stdout os.trace
+    stderr := ProcessOutcome.traceStreamBytes .stderr os.trace
+    fs     := os.fs }
+
+end ProcessOomOutcome
+
+/-- Unified first-class terminal outcome of a Linux process:
+    - `.exited out`: normal exit (`SYS_exit` / `SYS_exit_group`) or fatal signal (`ExecStatus.Signaled`),
+    - `.oom io`: out-of-memory termination (`ExecStatus.OutOfMemory`) with the observable I/O prefix.
+    OOM policies (strict `False`, OOM-tolerant `True`, or prefix-safe predicates on `io`) are
+    expressed uniformly as normal postconditions on `TermOutcome`. -/
+inductive TermOutcome where
+  | exited (out : ProcessOutcome)
+  | oom    (io : ProcessOomOutcome)
+  deriving Inhabited
 
 end AsmCore.Process

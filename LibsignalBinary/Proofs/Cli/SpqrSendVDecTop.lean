@@ -31,6 +31,7 @@ public import LibsignalBinary.Proofs.SpqrV1Sync.SendTotal.Defs -- proof-setup: a
 import GeneratedLean.CliAtoms
 import GeneratedLean.VDec.CliV5SpqrSendCoinsDecomp
 import ProofLib.Arm64.V5
+import ProofLib.Arm64.V4.Arm64ShallowBridges
 import ProofLib.Arm64.V4.Arm64WpSteps
 import ProofLib.Arm64.V4.Arm64ErasedSteps
 import VerifiedLibraries.MuslRust
@@ -50,6 +51,7 @@ import LibsignalBinary.Proofs.Cli.SpqrSendVDecArmsSimple
 import LibsignalBinary.Proofs.Cli.SpqrSendVDecArmKU
 import LibsignalBinary.Proofs.Cli.SpqrSendVDecArmHR
 import LibsignalBinary.Proofs.Cli.SpqrSendVDecChain
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # Top-Level V5 VDec Prologue, 11-Arm Dispatch, & ABI Lifting for `spqr::send::<Coins>` (`Cli.SpqrSendVDecTop`)
@@ -67,6 +69,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Cli.SpqrSendVDecTop
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs StackBelow
@@ -888,8 +891,46 @@ private theorem b6_jt_chain_step
     · apply ProofLib.Arm64.V4.wpOps_nil_erased
       exact k_take46 rfl rfl hk
 
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 400000 in
+private theorem b6_switch_arms_nat_le_of_add3_le_l {a b c x : Nat} (h : a + b + c ≤ x) : a ≤ x :=
+  Nat.le_trans (Nat.le_add_right a b) (Nat.le_trans (Nat.le_add_right (a + b) c) h)
+private theorem b6_switch_arms_nat_sub_add2_le_of_sub1 {x a b y : Nat} (h : x - a ≤ y) : x - (a + b) ≤ y :=
+  Nat.le_trans (Nat.sub_le_sub_left (Nat.le_add_right a b) x) h
+private theorem b6_switch_arms_nat_le_of_add3_sub1 {x a b c y : Nat} (h1 : a + b + c ≤ x) (h2 : x - a ≤ y) : b ≤ y :=
+  Nat.le_trans (Nat.add_sub_cancel_left a b ▸ Nat.sub_le_sub_right (Nat.le_trans (Nat.le_add_right (a + b) c) h1) a) h2
+private theorem b6_switch_arms_nat_sub_add2_le_of_sub_sub {x a b y z : Nat} (h1 : x - a ≤ y) (h2 : y - b ≤ z) : x - (a + b) ≤ z :=
+  Nat.sub_add_eq x a b ▸ Nat.le_trans (Nat.sub_le_sub_right h1 b) h2
+private theorem b6_switch_arms_nat_le_of_add3_sub2 {x a b c y z : Nat} (h1 : a + b + c ≤ x) (h2 : x - a ≤ y) (h3 : y - b ≤ z) : c ≤ z :=
+  Nat.le_trans (Nat.add_sub_cancel_left (a + b) c ▸ Nat.sub_le_sub_right h1 (a + b)) (b6_switch_arms_nat_sub_add2_le_of_sub_sub h2 h3)
+private theorem b6_switch_arms_nat_sub_add3_le_of_chain {x a b c y z w : Nat} (h1 : x - a ≤ y) (h2 : y - b ≤ z) (h3 : z - c ≤ w) :
+    x - (a + b + c) ≤ w :=
+  Nat.sub_add_eq x (a + b) c ▸ Nat.le_trans (Nat.sub_le_sub_right (b6_switch_arms_nat_sub_add2_le_of_sub_sub h1 h2) c) h3
+private theorem b6_switch_arms_nat_le_of_add4_le_prefix {a a' b c d x : Nat} (h1 : a ≤ a') (h2 : a' + b + c + d ≤ x) :
+    a + b + c ≤ x :=
+  Nat.le_trans (Nat.add_le_add_right (Nat.add_le_add_right h1 b) c) (Nat.le_trans (Nat.le_add_right _ d) h2)
+private theorem b6_switch_arms_nat_sub_add4_le_of_sub_add2 {a a' b c d x y : Nat} (h1 : a ≤ a') (h2 : x - (a + b) ≤ y) :
+    x - (a' + b + c + d) ≤ y :=
+  Nat.le_trans (Nat.sub_le_sub_left (Nat.le_trans (Nat.add_le_add_right h1 b) (Nat.le_trans (Nat.le_add_right _ c) (Nat.le_add_right _ d))) x) h2
+private theorem b6_switch_arms_nat_le_of_add4_sub3 {a a' b c d d' x y : Nat} (h1 : a ≤ a') (h2 : d' ≤ d)
+    (h3 : a' + b + c + d ≤ x) (h4 : x - (a + b + c) ≤ y) : d' ≤ y :=
+  Nat.le_trans (Nat.add_sub_cancel_left (a + b + c) d' ▸ Nat.sub_le_sub_right
+    (Nat.le_trans (Nat.add_le_add (Nat.add_le_add_right (Nat.add_le_add_right h1 b) c) h2) h3) (a + b + c)) h4
+private theorem b6_switch_arms_nat_sub_add4_le_of_sub3_sub {a a' b c d d' x y z : Nat} (h1 : a ≤ a') (h2 : d' ≤ d)
+    (h3 : x - (a + b + c) ≤ y) (h4 : y - d' ≤ z) : x - (a' + b + c + d) ≤ z :=
+  Nat.le_trans (Nat.sub_le_sub_left (Nat.add_le_add (Nat.add_le_add_right (Nat.add_le_add_right h1 b) c) h2) x)
+    (Nat.sub_add_eq x (a + b + c) d' ▸ Nat.le_trans (Nat.sub_le_sub_right h3 d') h4)
+private theorem b6_switch_arms_nat_le_chain_panic {a a' b c e1 e2 e2' e3 r1 r2 r3 r4 x y : Nat}
+    (h1 : a ≤ a') (h2 : e2' ≤ e2)
+    (h3 : a' + b + c + (e1 + e2 + e3 + r1 + r2 + r3 + r4) ≤ x) (h4 : x - (a + b + c) ≤ y) :
+    e1 + e2' + e3 ≤ y :=
+  b6_switch_arms_nat_le_of_add4_sub3 h1
+    (Nat.le_trans (Nat.add_le_add_right (Nat.add_le_add_left h2 e1) e3)
+      (Nat.le_trans (Nat.le_add_right _ r1) (Nat.le_trans (Nat.le_add_right _ r2)
+        (Nat.le_trans (Nat.le_add_right _ r3) (Nat.le_add_right _ r4))))) h3 h4
+private theorem keysUnsampledArmPhys_ge_nextChunk (B : CliSpqrSendBudgets) :
+    B.nextChunkPhys ≤ keysUnsampledArmPhys B := Nat.le_add_left _ _
+private theorem keysUnsampledArmSlots_ge_nextChunk (B : CliSpqrSendBudgets) :
+    B.nextChunkSlots ≤ keysUnsampledArmSlots B := Nat.le_add_left _ _
+
 /-- Shared 11-arm `Term.switch` dispatch (`B6 -> B51`) over an opaque post-chain `env'`,
 so the 39-element `env` and `B6` setup steps are never duplicated across the 11 arms. -/
 private theorem b6_switch_arms {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
@@ -971,12 +1012,16 @@ private theorem b6_switch_arms {onExit : ProcessOutcome → Prop} (pl : LinkPlac
        ptsTo (pl.atomAddr cst32_off0Atom.id) .discarded cst32_off0Atom.bytes ∗
        ptsToU64 (pl.symAddr maxLogLevelFilterSym) .discarded 0#64) ⊢ spqrSendPersExtra pl :=
     pure_sepConj_intro_left ⟨hscka_bd, hz32_bd, hjt_bd⟩ Entails.rfl
-  have hpa_nc : B.nextChunkPhys ≤ pa2 := by unfold keysUnsampledArmPhys at hpa2; simp only [Nat.max_eq_max] at hpa2; omega
-  have hsa_nc : B.nextChunkSlots ≤ sa2 := by unfold keysUnsampledArmSlots at hsa2; simp only [Nat.max_eq_max] at hsa2; omega
-  have hpa_nc_sub : ∀ pa', pa2 - B.nextChunkPhys ≤ pa' → pa2 - Nat.max (keysUnsampledArmPhys B) (headerReceivedArmPhys B) ≤ pa' := by
-    intro pa' _; unfold keysUnsampledArmPhys; simp only [Nat.max_eq_max]; omega
-  have hsa_nc_sub : ∀ sa', sa2 - B.nextChunkSlots ≤ sa' → sa2 - Nat.max (keysUnsampledArmSlots B) (headerReceivedArmSlots B) ≤ sa' := by
-    intro sa' _; unfold keysUnsampledArmSlots; simp only [Nat.max_eq_max]; omega
+  have hnc_le_max_p : B.nextChunkPhys ≤ Nat.max (keysUnsampledArmPhys B) (headerReceivedArmPhys B) :=
+    Nat.le_trans (keysUnsampledArmPhys_ge_nextChunk B) (Nat.le_max_left _ _)
+  have hnc_le_max_s : B.nextChunkSlots ≤ Nat.max (keysUnsampledArmSlots B) (headerReceivedArmSlots B) :=
+    Nat.le_trans (keysUnsampledArmSlots_ge_nextChunk B) (Nat.le_max_left _ _)
+  have hpa_nc : B.nextChunkPhys ≤ pa2 := Nat.le_trans hnc_le_max_p hpa2
+  have hsa_nc : B.nextChunkSlots ≤ sa2 := Nat.le_trans hnc_le_max_s hsa2
+  have hpa_nc_sub : ∀ pa', pa2 - B.nextChunkPhys ≤ pa' → pa2 - Nat.max (keysUnsampledArmPhys B) (headerReceivedArmPhys B) ≤ pa' :=
+    fun _ h => Nat.le_trans (Nat.sub_le_sub_left hnc_le_max_p pa2) h
+  have hsa_nc_sub : ∀ sa', sa2 - B.nextChunkSlots ≤ sa' → sa2 - Nat.max (keysUnsampledArmSlots B) (headerReceivedArmSlots B) ≤ sa' :=
+    fun _ h => Nat.le_trans (Nat.sub_le_sub_left hnc_le_max_s sa2) h
   have hsimple := states_send_simple_unpack st0 (coinsTapePad tape) sOut tape' hst
   cases st0 with
   | keysUnsampled s =>
@@ -987,15 +1032,18 @@ private theorem b6_switch_arms {onExit : ProcessOutcome → Prop} (pl : LinkPlac
     have hterm_ku := sampleNttTerminates_keysUnsampled hterm hdec hinner hfpb
     obtain ⟨mac, enc0, enc1, chunk, hmac, hmac_len, henc, hnc, hsOut_eq, htape'_eq⟩ := states_send_keysUnsampled_unpack_gen hst
     subst hsOut_eq
-    have hpa_ku : keysUnsampledArmPhys B ≤ pa2 := by simp only [Nat.max_eq_max] at hpa2; omega
-    have hsa_ku : keysUnsampledArmSlots B ≤ sa2 := by simp only [Nat.max_eq_max] at hsa2; omega
+    have hpa_ku : keysUnsampledArmPhys B ≤ pa2 := Nat.le_trans (Nat.le_max_left _ _) hpa2
+    have hsa_ku : keysUnsampledArmSlots B ≤ sa2 := Nat.le_trans (Nat.le_max_left _ _) hsa2
     refine Entails.trans (by sep_perm)
       (b7_arm_keysUnsampled_ok pl m F K B abortPre callocStack cfg ab retQ tailQ
         dqTape .discarded .discarded nextPtr tape s ⟨(coinsDraw tape 64).1, coinsDraw_fst_length tape 64⟩ rfl
         hterm_ku mac enc0 enc1 chunk hmac hmac_len henc hnc pa2 sa2 hpa_ku hsa_ku sretPtr hab _
         fun pa3 sa3 x27 hpa3 hsa3 => ?_)
     refine Entails.trans (bupd_mono ?_)
-      (hk_b51 pa3 sa3 1#64 vecNoneNicheWord x27 64 (by simp only [Nat.max_eq_max]; omega) (by simp only [Nat.max_eq_max]; omega) (by decide) htape'_eq)
+      (hk_b51 pa3 sa3 1#64 vecNoneNicheWord x27 64
+        (Nat.le_trans (Nat.sub_le_sub_left (Nat.le_max_left _ _) pa2) hpa3)
+        (Nat.le_trans (Nat.sub_le_sub_left (Nat.le_max_left _ _) sa2) hsa3)
+        (Nat.le_refl _) htape'_eq)
     have hj := ptsToUninit_join2 (ab 0 + 0x928#64) (ab 0 + 0x950#64) 0x28 (0x1f20 - 0x950) (by rw [BitVec.add_assoc]; rfl) (by decide)
     sep_rw [hj, hpers_repack]; sep_cancel
   | headerReceived s =>
@@ -1008,8 +1056,8 @@ private theorem b6_switch_arms {onExit : ProcessOutcome → Prop} (pl : LinkPlac
     have hauth_rk : s.uc.auth.rootKey.length = 32 := bokTight_auth_rootKey_len_headerReceived hbok0
     obtain ⟨ct1Vec, esVec, ssVec, enc0, enc1, chunk, henc1, henc, hnc, hsOut_eq, htape'_eq⟩ := states_send_headerReceived_unpack_gen hst
     subst hsOut_eq
-    have hpa_hr : headerReceivedArmPhys B ≤ pa2 := by simp only [Nat.max_eq_max] at hpa2; omega
-    have hsa_hr : headerReceivedArmSlots B ≤ sa2 := by simp only [Nat.max_eq_max] at hsa2; omega
+    have hpa_hr : headerReceivedArmPhys B ≤ pa2 := Nat.le_trans (Nat.le_max_right _ _) hpa2
+    have hsa_hr : headerReceivedArmSlots B ≤ sa2 := Nat.le_trans (Nat.le_max_right _ _) hsa2
     sep_rw [ptsToUninit_split_at (ab 0) (ab 0 + 0x20#64) 0x20 16 rfl (by decide),
       ptsToUninit_split_at (ab 0 + 0xb0#64) (ab 0 + 0x190#64) 0xe0 (0x550 - 0x190) (by rw [BitVec.add_assoc]; rfl) (by decide),
       ptsToUninit_split_at (ab 0 + 0x190#64) (ab 0 + 0x528#64) 0x398 0x28 (by rw [BitVec.add_assoc]; rfl) (by decide)]
@@ -1020,7 +1068,10 @@ private theorem b6_switch_arms {onExit : ProcessOutcome → Prop} (pl : LinkPlac
         ct1Vec esVec ssVec henc1 enc0 enc1 chunk henc hnc hscka_bd hz32_bd pa2 sa2 hpa_hr hsa_hr sretPtr w0 hab _
         fun pa3 sa3 esCap esPtr' hpa3 hsa3 => ?_)
     refine Entails.trans (bupd_mono ?_)
-      (hk_b51 pa3 sa3 5#64 esCap esPtr' 32 (by simp only [Nat.max_eq_max]; omega) (by simp only [Nat.max_eq_max]; omega) (by decide) htape'_eq)
+      (hk_b51 pa3 sa3 5#64 esCap esPtr' 32
+        (Nat.le_trans (Nat.sub_le_sub_left (Nat.le_max_right _ _) pa2) hpa3)
+        (Nat.le_trans (Nat.sub_le_sub_left (Nat.le_max_right _ _) sa2) hsa3)
+        (by decide) htape'_eq)
     have j0 := ptsToUninit_join2 (ab 0) (ab 0 + 0x20#64) 0x20 16 rfl (by decide)
     have j1 := ptsToUninit_join2 (ab 0 + 0x190#64) (ab 0 + 0x528#64) 0x398 0x28 (by rw [BitVec.add_assoc]; rfl) (by decide)
     have j2 := ptsToUninit_join2 (ab 0 + 0xb0#64) (ab 0 + 0x190#64) 0xe0 (0x398 + 0x28) (by rw [BitVec.add_assoc]; rfl) (by decide)
@@ -1247,13 +1298,8 @@ private theorem b6_dispatch_to_b51 {onExit : ProcessOutcome → Prop} (pl : Link
         hbok0 hterm hst hpa2 hsa2 hmlkem hscka_bd hz32_bd hjt_bd _
         ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ R hk_b51)
     · refine Entails.trans (by sep_perm : _ ⊢
-        (ptsTo (pl.atomAddr spqrSendCoinsJtAtom.id) .discarded spqrSendCoinsJtAtom.bytes ∗
-         ptsToU16 (pl.atomAddr spqrSendCoinsJtAtom.id + BitVec.ofNat 64 (2 * statesJtIdx st0)) .discarded
-           (word16OfBytesLE spqrSendCoinsJtAtom.bytes (2 * statesJtIdx st0)) ∗
-         ⌜r0 = ab 0 + 0x970#64⌝ ∗
-         ⌜(pl.atomAddr sckaKeyInfoAtom.id).toNat + sckaKeyInfoAtom.bytes.length ≤ 2 ^ 64 ∧
-          (pl.atomAddr cst32_off0Atom.id).toNat + 32 ≤ 2 ^ 64 ∧
-          (pl.atomAddr spqrSendCoinsJtAtom.id).toNat + spqrSendCoinsJtAtom.size ≤ 2 ^ 64⌝) ∗ _)
+        ptsToU16 (pl.atomAddr spqrSendCoinsJtAtom.id + BitVec.ofNat 64 (2 * statesJtIdx st0)) .discarded
+          (word16OfBytesLE spqrSendCoinsJtAtom.bytes (2 * statesJtIdx st0)) ∗ _)
         (AtomSep.sepConj_elim_right _ _)
     · rw [hge 55 (by decide)]; rfl
     · rw [hge 68 (by decide)]; rfl
@@ -1357,7 +1403,8 @@ private theorem b0_prologue_core {onExit : ProcessOutcome → Prop} (pl : LinkPl
     (abi := spqrDecodeStateSpec m.Heap m.Block stateHdrPtr (ab 0 + 0x1260#64)
       dqState stateBs physAvail slotsAvail (B.decodeStatePhys stateBs.length) (B.decodeStateSlots stateBs.length) B.decodeStateStack)
   · dsimp only [spqrDecodeStateSpec, regsOfGpr, listAt]
-    exact frame_pure_pre ⟨rfl, rfl, hhdr_bnd, hhdr_al, hab_1260_160, hab_1260_al, by omega, by omega, by omega⟩ (by sep_perm)
+    exact frame_pure_pre ⟨rfl, rfl, hhdr_bnd, hhdr_al, hab_1260_160, hab_1260_al,
+      Nat.lt_of_le_of_lt hlen (by decide), b6_switch_arms_nat_le_of_add3_le_l hpa_dec, b6_switch_arms_nat_le_of_add3_le_l hsa_dec⟩ (by sep_perm)
   · dsimp only [cliSpqrSendEnvCtx]
     exact ⟨stateHdrPtr, ab 0 + 0x1260#64, dqState, stateBs, physAvail, slotsAvail, hlen, htight, rfl⟩
   · simp only [ProofLib.V4.envGetList, ProofLib.V4.envGet, List.map]; rfl
@@ -1447,7 +1494,7 @@ private theorem b0_prologue_core {onExit : ProcessOutcome → Prop} (pl : LinkPl
         refine apply_lhs (by sep_perm) hre_all ?_
         obtain ⟨hsend_res, htape_eq, hnext_eq⟩ := send_of_decodeState_error F K (tape := tape) hdec
         refine Entails.trans (Entails.trans (by sep_perm : _ ⊢ (|==> ptsToUninit (ab 0) 0x1f20) ∗ _) (bupd_elim_l ?_)) hElim
-        have hret' := h_early_ret pa1 sa1 (by omega) (by omega)
+        have hret' := h_early_ret pa1 sa1 (b6_switch_arms_nat_sub_add2_le_of_sub1 hpa1) (b6_switch_arms_nat_sub_add2_le_of_sub1 hsa1)
         rw [hsend_res, htape_eq, hnext_eq nextPtr] at hret'
         exact Entails.trans (by unfold SpqrByteVecOwn; sep_perm) hret'
     | ok stPb =>
@@ -1575,7 +1622,7 @@ private theorem b0_prologue_core {onExit : ProcessOutcome → Prop} (pl : LinkPl
               refine apply_lhs (by sep_perm) (pack_empty_sendResultOwn m.Block sretPtr q4b hsret_bnd hq4b) ?_
               refine apply_lhs (by sep_perm) hpers_back ?_
               obtain ⟨hsend_res, htape_eq, hnext_eq⟩ := send_of_inner_none F K (tape := tape) hdec hinner
-              have hret' := h_early_ret pa1 sa1 (by omega) (by omega)
+              have hret' := h_early_ret pa1 sa1 (b6_switch_arms_nat_sub_add2_le_of_sub1 hpa1) (b6_switch_arms_nat_sub_add2_le_of_sub1 hsa1)
               rw [hsend_res, htape_eq, hnext_eq nextPtr] at hret'
               refine wp_if_split (fun hge => ?_) (fun hlt => ?_)
               · have hslt_f : w0.slt 1#64 = false := by simp [BitVec.sle, BitVec.slt] at hge ⊢; omega
@@ -1631,7 +1678,9 @@ private theorem b0_prologue_core {onExit : ProcessOutcome → Prop} (pl : LinkPl
                   (abi := statesFromPbSpec F m.Heap m.Block (ab 0 + 0xb0#64) (ab 0 + 0x1260#64)
                     v1Pb pa1 sa1 B.statesFromPbPhys B.statesFromPbSlots B.statesFromPbStack)
                 · dsimp only [statesFromPbSpec, regsOfGpr, listAt]
-                  exact frame_pure_pre ⟨rfl, rfl, hab_b0_e0, hab_b0_al, hab_1260_3a0, hab_1260_al, by omega, by omega⟩ (by sep_perm)
+                  exact frame_pure_pre ⟨rfl, rfl, hab_b0_e0, hab_b0_al, hab_1260_3a0, hab_1260_al,
+                    b6_switch_arms_nat_le_of_add3_sub1 hpa_dec hpa1,
+                    b6_switch_arms_nat_le_of_add3_sub1 hsa_dec hsa1⟩ (by sep_perm)
                 · dsimp only [cliSpqrSendEnvCtx]
                   exact ⟨ab 0 + 0xb0#64, ab 0 + 0x1260#64, v1Pb, pa1, sa1,
                     topStateTight_v1Pb_exists_tight htight hdec hinner, rfl⟩
@@ -1704,7 +1753,9 @@ private theorem b0_prologue_core {onExit : ProcessOutcome → Prop} (pl : LinkPl
                         simp only [ptsToU64, vecNoneNicheWord] at hpack
                         refine apply_lhs (by sep_perm) hpack ?_
                         obtain ⟨hsend_res, htape_eq, hnext_eq⟩ := send_of_statesFromPb_err F K (tape := tape) hdec hinner hfpb
-                        have hret' := h_early_ret pa2 sa2 (by omega) (by omega)
+                        have hret' := h_early_ret pa2 sa2
+                          (b6_switch_arms_nat_sub_add2_le_of_sub_sub hpa1 hpa2)
+                          (b6_switch_arms_nat_sub_add2_le_of_sub_sub hsa1 hsa2)
                         rw [hsend_res, htape_eq, hnext_eq nextPtr] at hret'
                         refine wp_if_split (fun hslt_t => ?_) (fun hslt_f => ?_)
                         · refine Entails.trans (by sep_perm)
@@ -1772,11 +1823,15 @@ private theorem b0_prologue_core {onExit : ProcessOutcome → Prop} (pl : LinkPl
                       refine Entails.trans (by sep_perm)
                         (b6_dispatch_to_b51 pl m F K B abortPre callocStack useMlKem cfg ab retQ tailQ
                           dqTape sretPtr nextPtr w0 stateBs tape stPb v1Pb st0 sOut tape' bs920 H920 pa2 sa2
-                          hab hbs920 hrec920 hdec hinner hfpb hbok0 hterm hst (by omega) (by omega) hml0 _
+                          hab hbs920 hrec920 hdec hinner hfpb hbok0 hterm hst
+                          (b6_switch_arms_nat_le_of_add3_sub2 hpa_dec hpa1 hpa2)
+                          (b6_switch_arms_nat_le_of_add3_sub2 hsa_dec hsa1 hsa2) hml0 _
                           fun pa3 sa3 msgTag esCap x27 consumed hpa3 hsa3 hcons htape'_eq => ?_)
                       exact Entails.trans (bupd_mono (by sep_perm))
                         (hk_b51 stPb v1Pb st0 sOut tape' pa3 sa3 msgTag esCap x27 consumed
-                          hdec hinner hfpb hst hsend_eq hbok_out (by omega) (by omega) hcons htape'_eq)
+                          hdec hinner hfpb hst hsend_eq hbok_out
+                          (b6_switch_arms_nat_sub_add3_le_of_chain hpa1 hpa2 hpa3)
+                          (b6_switch_arms_nat_sub_add3_le_of_chain hsa1 hsa2 hsa3) hcons htape'_eq)
               · exfalso
                 have hsum : wInner + 3#64 ≠ 0#64 := by intro h; apply hwInner_ne; unfold nicheMinus3Word; bv_omega
                 exact hsum (bne_eq_false_iff_eq.mp hbr3)
@@ -1962,7 +2017,7 @@ private theorem spqr_send_coins_vdec_ok_for {onExit : ProcessOutcome → Prop} {
     (b0_prologue_core pl m F K B abortPre callocStack useMlKem { tlsBase := 0#64 } ab _ _
       dqState dqTape sretPtr stateHdrPtr nextPtr stateBs tape physAvail slotsAvail
       hab hsret_al hsret_bnd hhdr_al hhdr_bnd hlen htight hterm
-      (by dsimp [physNeed] at hpa; omega) (by dsimp [slotsNeed] at hsa; omega)
+      (b6_switch_arms_nat_le_of_add4_le_prefix hdp hpa) (b6_switch_arms_nat_le_of_add4_le_prefix hds hsa)
       hmlkem emp
       (fun pa' sa' hpa' hsa' => ?_) hElim
       (fun stPb v1Pb p hdec hinner hfpb => not_statesFromPb_panic_of_no_panic hdec hinner hnp_b hfpb)
@@ -1974,7 +2029,8 @@ private theorem spqr_send_coins_vdec_ok_for {onExit : ProcessOutcome → Prop} {
     refine sepConj_mono_right _ (sepConj_mono_right _ ?_)
     refine Entails.trans ?_ (sepExists_intro _ pa')
     refine Entails.trans ?_ (sepExists_intro _ sa')
-    exact pure_sepConj_intro_left ⟨by dsimp only [physNeed, chainMaxP] at hpa ⊢; omega, by dsimp only [slotsNeed, chainMaxS] at hsa ⊢; omega⟩ (by sep_perm)
+    exact pure_sepConj_intro_left ⟨b6_switch_arms_nat_sub_add4_le_of_sub_add2 hdp hpa',
+      b6_switch_arms_nat_sub_add4_le_of_sub_add2 hds hsa'⟩ (by sep_perm)
   · have hnp_after := sendAfterStates_no_panic hsend_eq hnp_b
     have hch_p := sendChainPhysNeed_le_uniform B (encodePhysNeed := spqrEncodeMaxPhysNeed) (addEpochMaxPhys := addEpochMaxPhys) sOut hlen hdec hadd_p
     have hch_s := sendChainSlotsNeed_le_uniform B (encodeSlotsNeed := spqrEncodeMaxSlotsNeed) (addEpochMaxSlots := addEpochMaxSlots) sOut hlen hdec hadd_s
@@ -1996,8 +2052,8 @@ private theorem spqr_send_coins_vdec_ok_for {onExit : ProcessOutcome → Prop} {
       (b51_chain_ok pl m F K B abortPre callocStack useMlKem { tlsBase := 0#64 } ab _ _ .discarded
         hab.1 hab.2 sretPtr hsret_al hsret_bnd stPb sOut hbok_out sOut.msg.epoch msgTag esCap x27
         pa3 sa3 spqrEncodeMaxPhysNeed spqrEncodeMaxSlotsNeed
-        (by dsimp [physNeed, chainMaxP] at hpa hpa3 hch_p ⊢; omega)
-        (by dsimp [slotsNeed, chainMaxS] at hsa hsa3 hch_s ⊢; omega)
+        (b6_switch_arms_nat_le_of_add4_sub3 hdp hch_p hpa hpa3)
+        (b6_switch_arms_nat_le_of_add4_sub3 hds hch_s hsa hsa3)
         hnp_after
         (fun cPb ch0 hch hfp => by have := (spqrDecodeState_chain_max_malloc hlen hdec cPb ch0 hch hfp).2; omega)
         (fun s hs => spqrSend_fst_ok_state_le_1360000 hlen (by rw [hsend_eq]; exact hs))
@@ -2017,8 +2073,8 @@ private theorem spqr_send_coins_vdec_ok_for {onExit : ProcessOutcome → Prop} {
       refine Entails.trans ?_ (sepExists_intro _ pa4)
       refine Entails.trans ?_ (sepExists_intro _ sa4)
       exact pure_sepConj_intro_left
-        ⟨by dsimp [physNeed, chainMaxP] at hpa3 hpa4 hch_p ⊢; omega,
-         by dsimp [slotsNeed, chainMaxS] at hsa3 hsa4 hch_s ⊢; omega⟩ (by sep_perm)
+        ⟨b6_switch_arms_nat_sub_add4_le_of_sub3_sub hdp hch_p hpa3 hpa4,
+         b6_switch_arms_nat_sub_add4_le_of_sub3_sub hds hch_s hsa3 hsa4⟩ (by sep_perm)
 
 /-- Headline V5 VDec-verified `AbiCallOk` contract for `spqr::send::<Coins>` (`spqrSendCoinsAtom`). -/
 theorem spqr_send_coins_vdec_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -2185,7 +2241,7 @@ theorem spqr_send_coins_vdec_panic {onExit : ProcessOutcome → Prop} {pl : Link
       (b0_prologue_core pl m F K B abortPre callocStack useMlKem { tlsBase := 0#64 } ab _ _
         dqState dqTape sretPtr stateHdrPtr nextPtr stateBs tape pa0 sa0
         hab hsret_al' hsret_bnd' hhdr_al' hhdr_bnd'
-        hlen' htight' hterm' (by dsimp [physNeed] at hpa'; omega) (by dsimp [slotsNeed] at hsa'; omega)
+        hlen' htight' hterm' (b6_switch_arms_nat_le_of_add4_le_prefix hdp hpa') (b6_switch_arms_nat_le_of_add4_le_prefix hds hsa')
         hmlkem_use abortPre
         (fun pa' sa' _ _ => ?_) (Entails.of_eq (bupd_trans _))
         (fun stPb v1Pb p hdec hinner hfpb => by
@@ -2229,8 +2285,12 @@ theorem spqr_send_coins_vdec_panic {onExit : ProcessOutcome → Prop} {pl : Link
           ch0 ch1 sOut0.msg.epoch msgTag esCap x27 pa3 sa3 hc0
           (by cases hs : sOut0.key <;> rw [hs] at hadd_ok <;> exact hadd_ok) hep_ne hsk_err
           (fun cPb ch hch hfp => by have := (spqrDecodeState_chain_max_malloc hlen' hdec0 cPb ch hch hfp).2; omega)
-          (by cases sOut0.key <;> dsimp [physNeed, chainMaxP] at hpa' hpa3 ⊢ <;> omega)
-          (by cases sOut0.key <;> dsimp [slotsNeed, chainMaxS] at hsa' hsa3 ⊢ <;> omega) _)
+          (by cases sOut0.key with
+              | none => exact b6_switch_arms_nat_le_chain_panic hdp (Nat.zero_le _) hpa' hpa3
+              | some _ => exact b6_switch_arms_nat_le_chain_panic hdp hpa_add hpa' hpa3)
+          (by cases sOut0.key with
+              | none => exact b6_switch_arms_nat_le_chain_panic hds (Nat.zero_le _) hsa' hsa3
+              | some _ => exact b6_switch_arms_nat_le_chain_panic hds hsa_add hsa' hsa3) _)
   have hcall := habi rb cap hsp hcap
   dsimp only [spqrSendCoinsPanicAbiSpec] at hcall
   refine Reaches.mono_post (fun _ => ?_) (Reaches.mono_pre ?_ hcall)

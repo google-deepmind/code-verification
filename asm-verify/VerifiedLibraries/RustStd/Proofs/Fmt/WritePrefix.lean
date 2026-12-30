@@ -11,9 +11,8 @@ module
 
 public import ProofLib.Arm64
 public import VerifiedLibraries.RustStd.Generated.RustStdAtoms
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
-import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+import ProofLib.Arm64.V5
+import VerifiedLibraries.RustStd.Proofs.V5Helpers
 import VerifiedLibraries.RustStd.Proofs.Fmt.WritePrefixV4
 
 /-!
@@ -27,7 +26,7 @@ of `core::fmt::Formatter::pad_integral::write_prefix`, together with the reusabl
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace VerifiedLibraries.RustStd
 
@@ -42,7 +41,7 @@ open AtomSep.ObjLink
     reads `bs` at `(x1 = strPtr, x2 = bs.length)` under arbitrary fraction `dq`, updates receiver
     state `recv dataPtr s false` to `recv dataPtr s' failed` satisfying `onWrite s bs s' failed`,
     and returns `w0 = 0#32` (`Ok`) or `w0 = 1#32` (`Err`). -/
-def fmtWriteStrSpec {σ : Type} (stackNeed : Nat)
+@[expose] def fmtWriteStrSpec {σ : Type} (stackNeed : Nat)
     (recv : BitVec 64 → σ → Bool → SepProp)
     (onWrite : σ → List (BitVec 8) → σ → Bool → Prop)
     (dataPtr strPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) (s : σ) : AbiSpec where
@@ -78,6 +77,34 @@ structure FmtWriteVtable (onExit : ProcessOutcome → Prop) (ctx : SepProp) (σ 
     AbiCallOk onExit writeStrFn ctx
       (fmtWriteStrSpec stackNeed recv onWrite dataPtr strPtr dq bs s)
 
+/-- Budget- or precondition-guarded `core::fmt::Write` vtable callback bundle: `hwrite_str` is only
+    required when `canWrite s bs` holds, enabling finite-budget writers such as `String` over
+    `RawVecPoolOps`. -/
+structure FmtWriteGuardedVtable (onExit : ProcessOutcome → Prop) (ctx : SepProp) (σ : Type) where
+  vtablePtr    : BitVec 64
+  writeStrFn   : BitVec 64
+  stackNeed    : Nat
+  recv         : BitVec 64 → σ → Bool → SepProp
+  onWrite      : σ → List (BitVec 8) → σ → Bool → Prop
+  canWrite     : σ → List (BitVec 8) → Prop
+  hvtable_slot : ctx ⊢ ptsTo (vtablePtr + 0x18#64) .discarded (leBytes64 writeStrFn)
+  hwrite_str   : ∀ (dataPtr strPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) (s : σ),
+    canWrite s bs →
+    AbiCallOk onExit writeStrFn ctx
+      (fmtWriteStrSpec stackNeed recv onWrite dataPtr strPtr dq bs s)
+
+/-- Lift any unguarded `FmtWriteVtable` to a `FmtWriteGuardedVtable` with trivial `canWrite`. -/
+@[expose] def FmtWriteVtable.toGuarded {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
+    (vt : FmtWriteVtable onExit ctx σ) : FmtWriteGuardedVtable onExit ctx σ where
+  vtablePtr := vt.vtablePtr
+  writeStrFn := vt.writeStrFn
+  stackNeed := vt.stackNeed
+  recv := vt.recv
+  onWrite := vt.onWrite
+  canWrite := fun _ _ => True
+  hvtable_slot := vt.hvtable_slot
+  hwrite_str := fun dataPtr strPtr dq bs s _ => vt.hwrite_str dataPtr strPtr dq bs s
+
 theorem FmtWriteVtable.slot_align {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
     (vt : FmtWriteVtable onExit ctx σ) :
     (vt.vtablePtr + 0x18#64).toNat % 8 = 0 := by
@@ -91,7 +118,7 @@ theorem FmtWriteVtable.slot_align {onExit : ProcessOutcome → Prop} {ctx : SepP
 /-- 24-byte `core::fmt::Formatter` memory image (right-associated for `simplifyReadSlice`):
     `[+0x00] = dataPtr`, `[+0x08] = vtablePtr`, `[+0x10] = flags`,
     `[+0x14] = width`, `[+0x16] = prec`. -/
-def formatterBytes (dataPtr vtablePtr : BitVec 64)
+@[expose] def formatterBytes (dataPtr vtablePtr : BitVec 64)
     (flags : BitVec 32) (width prec : BitVec 16) : List (BitVec 8) :=
   leBytes64 dataPtr ++ (leBytes64 vtablePtr ++
     (leBytes32 flags ++ (leBytes16 width ++ leBytes16 prec)))
@@ -175,7 +202,7 @@ theorem step_atom_tail_call_br {onExit : ProcessOutcome → Prop}
 /-- AAPCS64 contract for `core::fmt::Formatter::pad_integral::write_prefix` on the unprefixed
     non-negative fast path (`w2 = 0xffffffff#32` meaning `None` sign char, `x3 = 0#64` meaning
     empty radix prefix): returns `x0 = 0#64` (`Ok(())`) using 48 stack bytes. -/
-def writePrefixSpec : AbiSpec where
+@[expose] def writePrefixSpec : AbiSpec where
   stackNeed := 48
   pre := fun rb =>
     ⌜rb.x2.truncate 32 = 0xffffffff#32 ∧ rb.x3 = 0#64⌝
@@ -192,7 +219,7 @@ theorem write_prefix_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacem
     AbiCallOk onExit
       (pl.atomAddr rNvNvMsa_NtCs2kXltWtc1W_4core3fmtNtB7_9Formatter12pad_integral12write_prefixAtom.id)
       ctx writePrefixSpec := by
-  open ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges in
+  open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5 in
   let envCtx : Arm64EnvCtx :=
     { symAddr := fun _ => 0#64
       calls := fun _ _ _ => False
@@ -228,14 +255,15 @@ theorem write_prefix_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacem
   · rename_i a0 a1 x2 x3 a4
     refine pure_sepConj_elim_left fun ⟨hw2, hx3⟩ => ?_
     -- Block 0: checks (x2.truncate 32 + 1 == 0) → true since x2.truncate 32 = 0xffffffff#32
-    wp_erased_steps
-    rw [hw2]; simp only [show (0xffffffff#32 + 1#32 == 0#32) = true by decide, ↓reduceIte, BitVec.zero_or]
+    prog_steps
+    rw [hw2]; simp only [show (0xffffffff#32 + 1#32 == 0#32) = true by decide, ↓reduceIte]
     -- Block 2: checks (x3 == 0) → true since x3 = 0#64
-    wp_erased_steps
+    prog_steps
     rw [hx3]; simp only [show (0#64 == 0#64) = true by decide, ↓reduceIte]
     -- Block 4: returns 0#64
-    wp_erased_steps
-    exact Entails.trans (pure_sepConj_intro_right trivial (Entails.refl _)) (bupd_intro _)
+    prog_steps
+    dsimp only
+    exact Entails.trans (pure_sepConj_intro_right rfl (Entails.refl _)) (bupd_intro _)
   · exact pure_sepConj_elim_left False.elim
 
 /-- Symbol-level `AbiCallOk` for `_RNvNvMsa_NtCs2kXltWtc1W_4core3fmtNtB7_9Formatter12pad_integral12write_prefix`. -/

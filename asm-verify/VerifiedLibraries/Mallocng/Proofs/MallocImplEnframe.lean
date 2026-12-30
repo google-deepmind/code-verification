@@ -10,10 +10,8 @@ limitations under the License.
 module
 
 public import VerifiedLibraries.Mallocng.Proofs.MallocImplEnframeBase
-import VerifiedLibraries.Mallocng.Proofs.ShallowHelpers
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Arm64.V4.Arm64ErasedSteps
-import ProofLib.Core.V4.Tactics
+import VerifiedLibraries.Mallocng.Proofs.V5Helpers
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
 
 /-!
@@ -36,10 +34,10 @@ public section
 
 namespace VerifiedLibraries.Mallocng
 
-open VerifiedLibraries.Mallocng.ShallowHelpers
+open VerifiedLibraries.Mallocng.V5Helpers
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
-open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.ErasedSteps
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Core.V5 ProofLib.Arm64.V5
 
 /-! ## 1. Payload Splitting Helpers -/
 
@@ -67,7 +65,7 @@ private theorem ptsTo_zero_to_uninit_enf (addr : BitVec 64) (n : Nat) :
 
 private theorem enf_bupd_sep_right {P Q Q' : SepProp} (h : Q ⊢ |==> Q') :
     (P ∗ Q) ⊢ |==> (P ∗ Q') :=
-  Entails.trans (sepConj_mono_right P h) (bupd_frame_l P Q')
+  Entails.trans (sepConj_mono_right P h) (AtomSep.bupd_frame_l P Q')
 
 private theorem enf_bupd_sep_both {P P' Q Q' : SepProp}
     (h1 : P ⊢ |==> P') (h2 : Q ⊢ |==> Q') :
@@ -327,7 +325,7 @@ private theorem step_ib_blk49 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     unfold activeSlotSuffixSep ptsToU8
     have hne0 : (remSlack == 0) = false := beq_false_of_ne (by omega)
     simp only [hne0, h4, Bool.false_eq_true, ↓reduceIte]
-  wp_erased_enter_l2
+  prog_enter
   mi_v4_pures
   let r0 : SepProp :=
     ptsTo (p - 4#64) .full [0#8] ∗
@@ -344,11 +342,11 @@ private theorem step_ib_blk49 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     ptsToUninit pEnd remSlack ∗ R
   refine Entails.trans (Q := ptsToUninit (p - 2#64) 2 ∗ r1)
     (by dsimp only [r0, r1]; sep_perm)
-    (wpOps_store_uninit_u16_erased (newV := BitVec.ofNat 16 offset16)
+    (mi_wpOps_store_uninit_u16 (newV := BitVec.ofNat 16 offset16)
       (by dsimp only [mi_envGet_zero, mi_envGet_succ, Val.as64]; exact hneg2)
       (by dsimp only [mi_envGet_zero]; rw [htr16_off]) ?_)
   mi_v4_pures
-  apply wpOps_nil_erased
+  apply mi_wpOps_nil
   refine wpTerm_condBr_eq
     (c := decide (remSlack = 0))
     (tVals := [.int .w64 p, .int .w64 (BitVec.ofNat 64 idx), .int .w64 0#64])
@@ -372,7 +370,7 @@ private theorem step_ib_blk49 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
   · simp only [show decide (remSlack = 0) = false from decide_eq_false hrem0,
       Bool.false_eq_true, ↓reduceIte]
     have hrem1 : 1 ≤ remSlack := Nat.pos_of_ne_zero hrem0
-    wp_erased_enter_l2
+    prog_enter
     mi_v4_pures
     let r2 : SepProp :=
       ptsToU16 (p - 2#64) .full (BitVec.ofNat 16 offset16) ∗
@@ -381,10 +379,10 @@ private theorem step_ib_blk49 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
       ptsToUninit (pEnd + 1#64) (remSlack - 1) ∗ R
     refine Entails.trans (Q := ptsToUninit pEnd 1 ∗ r2)
       (by dsimp only [r1, r2]; rw [hrem_split hrem1]; sep_perm)
-      (wpOps_store_uninit_u8_erased (newV := 0#8)
+      (mi_wpOps_store_uninit_u8 (newV := 0#8)
         (by dsimp only [mi_envGet_zero, mi_envGet_succ, Val.as64]; exact hrem_pEnd hrem1) rfl ?_)
     mi_v4_pures
-    apply wpOps_nil_erased
+    apply mi_wpOps_nil
     refine wpTerm_condBr_eq
       (c := decide (remSlack ≤ 4))
       (tVals := [.int .w64 p, .int .w64 (BitVec.ofNat 64 remSlack)])
@@ -505,9 +503,9 @@ private theorem step_ib_blk47 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     dsimp only [remSlack]; omega
   have hsum_pos : 1 ≤ off → 16 * off + req + remSlack = g.stride - 4 := fun _ => by
     dsimp only [remSlack]; omega
-  wp_erased_enter_l2
+  prog_enter
   mi_v4_pures
-  apply wpOps_nil_erased
+  apply mi_wpOps_nil
   refine wpTerm_condBr_eq
     (c := decide (off = 0))
     (tVals := [.int .w64 slot,
@@ -579,7 +577,7 @@ private theorem step_ib_blk47 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
       have hdr_eq : [0#8, 0xe0#8] ++ leBytes16 (BitVec.ofNat 16 off) =
           [0#8] ++ ([0xe0#8] ++ leBytes16 (BitVec.ofNat 16 off)) := rfl
       rw [hdr_eq, hm1, (bv_sub_steps slot).1, hm2, (bv_sub_steps slot).2.1]; sep_perm
-    wp_erased_enter_l2
+    prog_enter
     mi_v4_pures
     let r48_0 : SepProp :=
       ptsToU64 (g.metaAddr + 16#64) .full g.groupAddr ∗
@@ -613,7 +611,7 @@ private theorem step_ib_blk47 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
       ptsToUninit pEnd remSlack ∗ R
     refine Entails.trans (Q := ptsToUninit (slot - 2#64) 2 ∗ r48_1)
       (by dsimp only [r48_0, r48_1]; sep_perm)
-      (wpOps_store_uninit_u16_erased (newV := BitVec.ofNat 16 off)
+      (mi_wpOps_store_uninit_u16 (newV := BitVec.ofNat 16 off)
         (by dsimp only [mi_envGet_zero, mi_envGet_succ, Val.as64]; exact hneg2_sl)
         (by dsimp only [mi_envGet_zero]; rw [htr16_off]) ?_)
     mi_v4_pures
@@ -626,7 +624,7 @@ private theorem step_ib_blk47 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
       ptsToUninit pEnd remSlack ∗ R
     refine Entails.trans (Q := ptsToUninit (p - 4#64) 1 ∗ r48_2)
       (by dsimp only [r48_1, r48_2]; rw [← houter_merge]; sep_perm)
-      (wpOps_store_uninit_u8_erased (newV := 0#8)
+      (mi_wpOps_store_uninit_u8 (newV := 0#8)
         (by dsimp only [mi_envGet_zero, mi_envGet_succ, Val.as64]; rw [hp_sx, hneg4_p]) rfl ?_)
     mi_v4_pures
     let r48_3 : SepProp :=
@@ -638,9 +636,9 @@ private theorem step_ib_blk47 {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
       ptsToUninit pEnd remSlack ∗ R
     refine Entails.trans (Q := ptsToU64 (g.metaAddr + 16#64) .full g.groupAddr ∗ r48_3)
       (by dsimp only [r48_2, r48_3, ptsToU8]; sep_perm)
-      (wpOps_load_u64_erased rfl ?_)
+      (mi_wpOps_load_u64 rfl ?_)
     mi_v4_pures
-    apply wpOps_nil_erased
+    apply mi_wpOps_nil
     refine mi_wpTerm_br_eq
       (argVals := [.int .w64 p,
                    .int .w64 (BitVec.ofNat 64 req),

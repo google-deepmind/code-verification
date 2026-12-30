@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import AsmCore.Pure.BitVecOps
+public import Arm64.Trusted.ISA.SveSyntax
 
 /-!
 # ARMv9 SVE / SVE2 Architectural State (`Arm64.Trusted.ISA.SveState`)
@@ -81,6 +82,16 @@ def write (pf : PRegFile) (idx : BitVec 4) (val : BitVec 256) : PRegFile :=
 
 end PRegFile
 
+/-- Pending SVE `MOVPRFX` prefix state waiting for the immediately following instruction at
+    `PC + 4` to satisfy ARM A64 `MOVPRFX` pairing rules (`movprfx_z_z`, `movprfx_z_p_z`). -/
+structure PendingMovprfx where
+  /-- Destination scalable vector register `Zd` written by `MOVPRFX`. -/
+  zd   : BitVec 5
+  /-- For predicated `MOVPRFX <Zd>.<T>, <Pg>/<ZM>, <Zn>.<T>`, records the required element size
+      and governing predicate `P0..P7`; `none` for unpredicated `MOVPRFX <Zd>, <Zn>`. -/
+  pred : Option (SveElemSize × BitVec 3) := none
+  deriving DecidableEq, Repr, Inhabited, BEq
+
 /-- Architectural ARMv9 SVE / SVE2 state extension bundled inside `CpuState`.
     - `vlLen : BitVec 4` encodes the active vector length (`ZCR_EL1.LEN[3:0]`):
       `VL = 128 * (vlLen.toNat + 1)` bits (`128..2048` bits in 128-bit increments),
@@ -88,13 +99,16 @@ end PRegFile
       Defaults to `0#4` (`VL = 128` bits = 16 bytes, matching Armv9 Neoverse N2/N3).
     - `zHigh` holds bits `[2047:128]` of `Z0..Z31` (low 128 bits live in `CpuState.vregs`).
     - `pregs` holds `P0..P15` (`BitVec 256`, active bits `[PL-1:0]`).
-    - `ffr` holds the First-Fault Register `FFR` (`BitVec 256`, active bits `[PL-1:0]`). -/
+    - `ffr` holds the First-Fault Register `FFR` (`BitVec 256`, active bits `[PL-1:0]`).
+    - `pendingMovprfx` tracks an active `MOVPRFX` waiting for its paired destructive/merging
+      instruction at `PC + 4` (`none` during normal execution). -/
 @[ext]
 structure SveState where
-  vlLen : BitVec 4 := 0#4
-  zHigh : ZHighFile := ZHighFile.empty
-  pregs : PRegFile := PRegFile.empty
-  ffr   : BitVec 256 := 0#256
+  vlLen          : BitVec 4 := 0#4
+  zHigh          : ZHighFile := ZHighFile.empty
+  pregs          : PRegFile := PRegFile.empty
+  ffr            : BitVec 256 := 0#256
+  pendingMovprfx : Option PendingMovprfx := none
 
 namespace SveState
 

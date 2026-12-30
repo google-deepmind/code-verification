@@ -235,8 +235,8 @@ theorem f32PosCert_spec {e2 : Nat} (he2 : e2 ≤ 102) :
   let w18 := BitVec.truncate 32 (BitVec.ofNat 64 (4294967296 - me2))
   let e := BitVec.ofInt 32 ((q : Int) - (me2 : Int))
   decide (me2 = 0 ∨ (
-    0#32 + w18 * 4294234373#32 = BitVec.ofNat 32 (me2 * 732923) ∧
-    BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.ofNat 32 (me2 * 732923)) >>> 20) =
+    0#32 + w18 * 4294234373#32 = BitVec.ofNat 32 (732923 * me2) ∧
+    BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.ofNat 32 (732923 * me2)) >>> 20) =
       BitVec.ofNat 32 q ∧
     BitVec.ofNat 32 q + w18 = e ∧
     BitVec.zeroExtend 64 (0#32 - e) <<< 4 = BitVec.ofNat 64 (16 * i) ∧
@@ -258,8 +258,8 @@ theorem f32NegCert_spec {me2 : Nat} (h1 : 1 ≤ me2) (h2 : me2 ≤ 151) :
     let i := me2 - q
     let w18 := BitVec.truncate 32 (BitVec.ofNat 64 (4294967296 - me2))
     let e := BitVec.ofInt 32 ((q : Int) - (me2 : Int))
-    0#32 + w18 * 4294234373#32 = BitVec.ofNat 32 (me2 * 732923) ∧
-    BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.ofNat 32 (me2 * 732923)) >>> 20) =
+    0#32 + w18 * 4294234373#32 = BitVec.ofNat 32 (732923 * me2) ∧
+    BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.ofNat 32 (732923 * me2)) >>> 20) =
       BitVec.ofNat 32 q ∧
     BitVec.ofNat 32 q + w18 = e ∧
     BitVec.zeroExtend 64 (0#32 - e) <<< 4 = BitVec.ofNat 64 (16 * i) ∧

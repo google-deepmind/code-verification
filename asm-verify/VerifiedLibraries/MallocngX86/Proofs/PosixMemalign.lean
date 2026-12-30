@@ -36,20 +36,6 @@ open ProofLib.X86.Lowering VerifiedLibraries.MallocngX86.Generated.X86.PosixMema
 open VerifiedLibraries.Mallocng
 open scoped X86.SepNotation
 
-private theorem checkInsnStream_with_stackNeed (cert : X86AtomCert) (s : Nat) (lm : LeakModel)
-    (cc : CallConv X86Loc) (curOff : BitVec 64) (m : SymLocs) (depth : Nat) (fs : X86FrameState)
-    (remOps : List Op) (term : Term) (stream : List (List (BitVec 8) × BitVec 64)) :
-    checkInsnStream { cert with stackNeed := s } lm cc curOff m depth fs remOps term stream =
-      checkInsnStream cert lm cc curOff m depth fs remOps term stream := by
-  induction stream generalizing curOff m depth fs remOps with
-  | nil => rfl
-  | cons p rest ih =>
-      rcases p with ⟨_, _⟩; unfold checkInsnStream
-      have hF : (fun a b c d e => checkInsnStream { cert with stackNeed := s } lm cc a b c d e term rest) =
-          (fun a b c d e => checkInsnStream cert lm cc a b c d e term rest) := by
-        funext a b c d e; exact ih a b c d e
-      rw [hF]; rfl
-
 private theorem checkZipIdx_congr {α β : Type} {f g : α → Nat → β → Bool}
     (h : ∀ a idx b, f a idx b = g a idx b) :
     ∀ idx xs ys, ProofLib.V4.L1.ListForall2.checkZipIdx f idx xs ys =
@@ -75,8 +61,7 @@ theorem checkX86AtomCert_mono_stackNeed {cert : X86AtomCert} {lm : LeakModel} {s
         rcases hHdr with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩
         exact ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, Nat.le_trans h4 hle⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩
   · rw [checkZipIdx_congr (g := fun mb idx blk => (x86AtomCheckData cert lm).checkBlock cert.machCfg cert.l1Fn idx mb blk)
-      (fun _ _ _ => by dsimp only [x86AtomCheckData, checkX86Block]; cases x86CertCallConvTable.lookup cert.ccId with
-        | none => rfl | some _ => simp only [checkInsnStream_with_stackNeed]; rfl)]
+      (fun _ _ _ => by dsimp only [x86AtomCheckData]; exact checkX86BlockWith_with_stackNeed cert s lm (certRelocSpans cert.atom) _ _ _)]
     exact hChk.2
 
 private theorem posix_memalignCert_stackNeed_eq : posix_memalignCert.stackNeed = 16 := rfl

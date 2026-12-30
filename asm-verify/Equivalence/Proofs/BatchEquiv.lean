@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import Equivalence.Spec.Refinement
+public import ProofLib.Arm64.Process.MtCompat
 
 import Equivalence.Proofs.AtomSepInteractive
 import Equivalence.Proofs.OomRefinesBridge
@@ -143,7 +144,7 @@ public theorem stdio_projectTrace_of_singleStream {tr : List TraceEvent}
   · rw [stdio_projectTrace_of_stdout_nil hout, hout, List.map_nil, List.nil_append]
 
 private theorem terminated_stdout_stderr {sf : State} {out : ProcessOutcome}
-    (hterm : ProcessTerminatedOutcome sf out) :
+    (hterm : SingleProcessTerminatedOutcome sf out) :
     out.stdout = ProcessOutcome.traceStreamBytes .stdout sf.trace ∧
     out.stderr = ProcessOutcome.traceStreamBytes .stderr sf.trace := by
   rcases hterm with ⟨_, _, hout⟩ | ⟨_, _, hout⟩ <;> subst hout <;> exact ⟨rfl, rfl⟩
@@ -151,7 +152,7 @@ private theorem terminated_stdout_stderr {sf : State} {out : ProcessOutcome}
 /-- On any terminated state with `out.stderr = [] ∨ out.stdout = []`,
     `Observer.stdio.projectTrace sf.trace` equals `out.stdout.map .stdout ++ out.stderr.map .stderr`. -/
 public theorem stdio_projectTrace_of_terminated_singleStream {sf : State} {out : ProcessOutcome}
-    (hterm : ProcessTerminatedOutcome sf out)
+    (hterm : SingleProcessTerminatedOutcome sf out)
     (h : out.stderr = [] ∨ out.stdout = []) :
     Observer.stdio.projectTrace sf.trace =
       out.stdout.map StdioEvent.stdout ++ out.stderr.map StdioEvent.stderr := by
@@ -162,32 +163,32 @@ public theorem stdio_projectTrace_of_terminated_singleStream {sf : State} {out :
 /-- On any terminated stdout-only run (`out.stderr = []`),
     `Observer.stdio.projectTrace sf.trace = out.stdout.map StdioEvent.stdout`. -/
 public theorem stdio_projectTrace_of_terminated_stdoutOnly {sf : State} {out : ProcessOutcome}
-    (hterm : ProcessTerminatedOutcome sf out)
+    (hterm : SingleProcessTerminatedOutcome sf out)
     (herr : out.stderr = []) :
     Observer.stdio.projectTrace sf.trace = out.stdout.map StdioEvent.stdout := by
   rw [stdio_projectTrace_of_terminated_singleStream hterm (Or.inl herr), herr,
     List.map_nil, List.append_nil]
 
-/-! ## 2. `ProcessRunsTo` → `HasBehavior` Core Lemmas -/
+/-! ## 2. `SingleProcessRunsTo` → `HasBehavior` Core Lemmas -/
 
 private theorem step_running_local {prog : Program} {s s' : State}
     (h : Step prog s s') : s.status = .Running := by
   cases h <;> assumption
 
 private theorem terminated_not_running_local {sf : State} {out : ProcessOutcome}
-    (hterm : ProcessTerminatedOutcome sf out) : sf.status ≠ .Running := by
+    (hterm : SingleProcessTerminatedOutcome sf out) : sf.status ≠ .Running := by
   rcases hterm with ⟨_, hst, _⟩ | ⟨_, hst, _⟩
   · change sf.status = _ at hst; rw [hst]; intro h; cases h
   · change sf.status = _ at hst; rw [hst]; intro h; cases h
 
 private theorem terminated_not_oom_local {sf : State} {out : ProcessOutcome}
-    (hterm : ProcessTerminatedOutcome sf out) : sf.status ≠ .OutOfMemory := by
+    (hterm : SingleProcessTerminatedOutcome sf out) : sf.status ≠ .OutOfMemory := by
   rcases hterm with ⟨_, hst, _⟩ | ⟨_, hst, _⟩
   · change sf.status = _ at hst; rw [hst]; intro h; cases h
   · change sf.status = _ at hst; rw [hst]; intro h; cases h
 
 private theorem terminated_outcome_unique_local {sf : State} {out1 out2 : ProcessOutcome}
-    (h1 : ProcessTerminatedOutcome sf out1) (h2 : ProcessTerminatedOutcome sf out2) :
+    (h1 : SingleProcessTerminatedOutcome sf out1) (h2 : SingleProcessTerminatedOutcome sf out2) :
     out1 = out2 := by
   rcases h1 with ⟨c1, hs1, ho1⟩ | ⟨g1, hs1, ho1⟩ <;>
   rcases h2 with ⟨c2, hs2, ho2⟩ | ⟨g2, hs2, ho2⟩
@@ -207,11 +208,11 @@ private theorem steps_to_stepsTrace_local {prog : Program} {s1 s2 : State}
 private theorem noWrong_of_processRunsTo {s0 : State}
     {post : ProcessOutcome → Prop} {oom : State → Prop}
     {tracePost : ProcessOutcome → List Effect → Prop}
-    (hruns : ProcessRunsTo Program.linux s0 post oom tracePost) :
+    (hruns : SingleProcessRunsTo Program.linux s0 post oom tracePost) :
     ∀ sf, Steps Program.linux s0 sf → ¬ IsWrongState sf := by
   have aux : ∀ {s : State} {tr0 : List Effect}
       (hr : StepReachesTrace Program.linux (fun sf eff =>
-        (∃ out, ProcessTerminatedOutcome sf out ∧ post out ∧ tracePost out eff) ∨
+        (∃ out, SingleProcessTerminatedOutcome sf out ∧ post out ∧ tracePost out eff) ∨
         (sf.status = .OutOfMemory ∧ oom sf)) s tr0),
       ∀ sf, Steps Program.linux s sf → ¬ IsWrongState sf := by
     intro s tr0 hr
@@ -249,11 +250,11 @@ private theorem noWrong_of_processRunsTo {s0 : State}
 private theorem noOom_of_processRunsTo_false {s0 : State}
     {post : ProcessOutcome → Prop}
     {tracePost : ProcessOutcome → List Effect → Prop}
-    (hruns : ProcessRunsTo Program.linux s0 post (fun _ => False) tracePost) :
+    (hruns : SingleProcessRunsTo Program.linux s0 post (fun _ => False) tracePost) :
     ∀ sf, Steps Program.linux s0 sf → sf.status ≠ .OutOfMemory := by
   have aux : ∀ {s : State} {tr0 : List Effect}
       (hr : StepReachesTrace Program.linux (fun sf eff =>
-        (∃ out, ProcessTerminatedOutcome sf out ∧ post out ∧ tracePost out eff) ∨
+        (∃ out, SingleProcessTerminatedOutcome sf out ∧ post out ∧ tracePost out eff) ∨
         (sf.status = .OutOfMemory ∧ False)) s tr0),
       ∀ sf, Steps Program.linux s sf → sf.status ≠ .OutOfMemory := by
     intro s tr0 hr
@@ -280,11 +281,11 @@ private theorem noOom_of_processRunsTo_false {s0 : State}
 private theorem not_infinite_of_processRunsTo {s0 : State}
     {post : ProcessOutcome → Prop} {oom : State → Prop}
     {tracePost : ProcessOutcome → List Effect → Prop}
-    (hruns : ProcessRunsTo Program.linux s0 post oom tracePost) :
+    (hruns : SingleProcessRunsTo Program.linux s0 post oom tracePost) :
     ∀ run : Nat → State, run 0 = s0 → (∀ k, Step Program.linux (run k) (run (k + 1))) → False := by
   have aux : ∀ {s : State} {tr0 : List Effect}
       (hr : StepReachesTrace Program.linux (fun sf eff =>
-        (∃ out, ProcessTerminatedOutcome sf out ∧ post out ∧ tracePost out eff) ∨
+        (∃ out, SingleProcessTerminatedOutcome sf out ∧ post out ∧ tracePost out eff) ∨
         (sf.status = .OutOfMemory ∧ oom sf)) s tr0),
       ∀ run : Nat → State, run 0 = s → (∀ k, Step Program.linux (run k) (run (k + 1))) → False := by
     intro s tr0 hr
@@ -304,14 +305,14 @@ private theorem not_infinite_of_processRunsTo {s0 : State}
 private theorem terminates_spec_of_processRunsTo {s0 sf : State} {rawOut : ProcessOutcome}
     {post : ProcessOutcome → Prop} {oom : State → Prop}
     {tracePost : ProcessOutcome → List Effect → Prop}
-    (hruns : ProcessRunsTo Program.linux s0 post oom tracePost)
+    (hruns : SingleProcessRunsTo Program.linux s0 post oom tracePost)
     (hsteps : Steps Program.linux s0 sf)
-    (hterm : ProcessTerminatedOutcome sf rawOut) :
+    (hterm : SingleProcessTerminatedOutcome sf rawOut) :
     ∃ eff, StepsTrace Program.linux s0 sf eff ∧ post rawOut ∧ tracePost rawOut eff := by
   obtain ⟨eff, hst⟩ := steps_to_stepsTrace_local hsteps
   have aux : ∀ {s : State} {tr0 : List Effect}
       (hr : StepReachesTrace Program.linux (fun sf eff =>
-        (∃ out, ProcessTerminatedOutcome sf out ∧ post out ∧ tracePost out eff) ∨
+        (∃ out, SingleProcessTerminatedOutcome sf out ∧ post out ∧ tracePost out eff) ∨
         (sf.status = .OutOfMemory ∧ oom sf)) s tr0)
       {eff : List Effect},
       StepsTrace Program.linux s sf eff →
@@ -346,23 +347,23 @@ private theorem terminates_spec_of_processRunsTo {s0 sf : State} {rawOut : Proce
 private theorem exists_terminates_of_processRunsTo {s0 : State}
     {post : ProcessOutcome → Prop} {oom : State → Prop}
     {tracePost : ProcessOutcome → List Effect → Prop}
-    (hruns : ProcessRunsTo Program.linux s0 post oom tracePost)
+    (hruns : SingleProcessRunsTo Program.linux s0 post oom tracePost)
     (hNoOom : ∀ s, Steps Program.linux s0 s → s.status ≠ .OutOfMemory) :
     ∃ sf rawOut eff,
       StepsTrace Program.linux s0 sf eff ∧
       Steps Program.linux s0 sf ∧
-      ProcessTerminatedOutcome sf rawOut ∧
+      SingleProcessTerminatedOutcome sf rawOut ∧
       post rawOut ∧
       tracePost rawOut eff := by
   have aux : ∀ {s : State} {tr0 : List Effect}
       (hr : StepReachesTrace Program.linux (fun sf eff =>
-        (∃ out, ProcessTerminatedOutcome sf out ∧ post out ∧ tracePost out eff) ∨
+        (∃ out, SingleProcessTerminatedOutcome sf out ∧ post out ∧ tracePost out eff) ∨
         (sf.status = .OutOfMemory ∧ oom sf)) s tr0),
       (∀ u, Steps Program.linux s u → u.status ≠ .OutOfMemory) →
       ∃ sf rawOut eff,
         StepsTrace Program.linux s sf eff ∧
         Steps Program.linux s sf ∧
-        ProcessTerminatedOutcome sf rawOut ∧
+        SingleProcessTerminatedOutcome sf rawOut ∧
         post rawOut ∧
         tracePost rawOut (tr0 ++ eff) := by
     intro s tr0 hr
@@ -389,11 +390,11 @@ public theorem hasBehavior_iff_of_processRunsTo_det {Ev Out : Type}
     {post : ProcessOutcome → Prop} {oom : State → Prop}
     {tracePost : ProcessOutcome → List Effect → Prop}
     {tr : List Ev} {out : Out}
-    (hruns : ProcessRunsTo Program.linux s0 post oom tracePost)
+    (hruns : SingleProcessRunsTo Program.linux s0 post oom tracePost)
     (hNoOom : ∀ s, Steps Program.linux s0 s → s.status ≠ .OutOfMemory)
     (hDet : ∀ sf rawOut eff,
       StepsTrace Program.linux s0 sf eff →
-      ProcessTerminatedOutcome sf rawOut →
+      SingleProcessTerminatedOutcome sf rawOut →
       post rawOut →
       tracePost rawOut eff →
       obs.projectTrace sf.trace = tr ∧ obs.outcome rawOut = out) :
@@ -444,42 +445,43 @@ public theorem elfInteractiveRefines_of_elfRunsTo_oomTrue_and_budgeted_limit_rel
     {tracePostA tracePostB : ProcessInputs → ProcessOutcome → List Effect → Prop}
     {obs : Observer Ev Out}
     {memLim : Nat → MemLimit}
+    {cpuPre : CpuProfile → Prop}
     (budgetB : ProcessInputs → Nat)
     (hPreB : ∀ i0, pre i0 → preB (withPhysMem (budgetB i0) i0))
     (hLim : ∀ i0, pre i0 → MemLimit.finite (budgetB i0) ≤ memLim i0.init.physMemAvail)
-    (hA : ElfRunsTo elfA pre postA (fun _ _ => True) Program.pureMem tracePostA)
-    (hB : ElfRunsTo elfB preB postB (fun _ _ => False) Program.pureMem tracePostB)
+    (hA : SingleElfRunsTo elfA pre postA (fun _ _ => True) Program.pureMem tracePostA cpuPre)
+    (hB : SingleElfRunsTo elfB preB postB (fun _ _ => False) Program.pureMem tracePostB cpuPre)
     (hRel : ∀ i0 s0A sfA rawOutA effA s0B sfB rawOutB effB,
       pre i0 →
       StepsTrace Program.pureMem s0A sfA effA →
-      ProcessTerminatedOutcome sfA rawOutA →
+      SingleProcessTerminatedOutcome sfA rawOutA →
       postA i0 rawOutA →
       tracePostA i0 rawOutA effA →
       StepsTrace Program.pureMem s0B sfB effB →
-      ProcessTerminatedOutcome sfB rawOutB →
+      SingleProcessTerminatedOutcome sfB rawOutB →
       postB (withPhysMem (budgetB i0) i0) rawOutB →
       tracePostB (withPhysMem (budgetB i0) i0) rawOutB effB →
       obs.projectTrace sfB.trace = obs.projectTrace sfA.trace ∧
       obs.outcome rawOutB = obs.outcome rawOutA) :
-    ElfInteractiveRefines elfB elfA pre obs memLim := by
+    ElfInteractiveRefines elfB elfA pre obs memLim cpuPre := by
   rcases hA with ⟨imgA, hparseA, hrunA⟩
   rcases hB with ⟨imgB, hparseB, hrunB⟩
-  refine ⟨imgA, imgB, hparseA, hparseB, fun inputs hpre => ?_⟩
-  obtain ⟨s0A, hloadA, hRunsA⟩ := hrunA inputs hpre
+  refine ⟨imgA, imgB, hparseA, hparseB, fun cpu hcpu inputs hpre hauxv => ?_⟩
+  obtain ⟨s0A, hloadA, hRunsA⟩ := hrunA cpu hcpu inputs hpre hauxv
   let inpB := withPhysMem (budgetB inputs) inputs
-  obtain ⟨s0B_min, hloadB_min, hRunsB_min⟩ := hrunB inpB (hPreB inputs hpre)
-  change imgB.loadState inpB = .ok s0B_min at hloadB_min
+  obtain ⟨s0B_min, hloadB_min, hRunsB_min⟩ := hrunB cpu hcpu inpB (hPreB inputs hpre) hauxv
+  change imgB.loadState inpB cpu = .ok s0B_min at hloadB_min
   have hNoWrongB_min := noWrong_of_processRunsTo hRunsB_min
   have hNoOomB_min := noOom_of_processRunsTo_false hRunsB_min
   refine ⟨s0A, hloadA, budgetB inputs, hLim inputs hpre, fun mB hmB => ?_⟩
-  have hmapB := AtomSep.Process.loadState_with_physMemAvail imgB inpB mB
+  have hmapB := AtomSep.Process.loadState_with_physMemAvail imgB inpB mB cpu
   have hwpEq : { inpB with init := { inpB.init with physMemAvail := mB } } =
       withPhysMem mB inputs := rfl
   rw [hwpEq, hloadB_min] at hmapB
   let s0B := s0B_min.setPhysMemAvail mB
-  have hloadB : imgB.loadState (withPhysMem mB inputs) = .ok s0B := hmapB
+  have hloadB : imgB.loadState (withPhysMem mB inputs) cpu = .ok s0B := hmapB
   have hs0B_min_eq : s0B_min = s0B.setPhysMemAvail (budgetB inputs) := by
-    have hmapSelf := AtomSep.Process.loadState_with_physMemAvail imgB inpB (budgetB inputs)
+    have hmapSelf := AtomSep.Process.loadState_with_physMemAvail imgB inpB (budgetB inputs) cpu
     have hwpSelf : { inpB with init := { inpB.init with physMemAvail := budgetB inputs } } =
         inpB := rfl
     rw [hwpSelf, hloadB_min] at hmapSelf
@@ -537,36 +539,37 @@ public theorem elfInteractiveRefines_of_elfRunsTo_budgeted_limit_rel
     {tracePostA tracePostB : ProcessInputs → ProcessOutcome → List Effect → Prop}
     {obs : Observer Ev Out}
     {memLim : Nat → MemLimit}
+    {cpuPre : CpuProfile → Prop}
     (budgetA budgetB : ProcessInputs → Nat)
     (hPreA : ∀ i0, pre i0 → preA (withPhysMem (budgetA i0) i0))
     (hPreB : ∀ i0, pre i0 → preB (withPhysMem (budgetB i0) i0))
     (hLim : ∀ i0, pre i0 → MemLimit.finite (budgetB i0) ≤ memLim i0.init.physMemAvail)
-    (hA : ElfRunsTo elfA preA postA (fun _ _ => False) Program.pureMem tracePostA)
-    (hB : ElfRunsTo elfB preB postB (fun _ _ => False) Program.pureMem tracePostB)
+    (hA : SingleElfRunsTo elfA preA postA (fun _ _ => False) Program.pureMem tracePostA cpuPre)
+    (hB : SingleElfRunsTo elfB preB postB (fun _ _ => False) Program.pureMem tracePostB cpuPre)
     (hRel : ∀ i0 s0A sfA rawOutA effA s0B sfB rawOutB effB,
       pre i0 →
       StepsTrace Program.pureMem s0A sfA effA →
-      ProcessTerminatedOutcome sfA rawOutA →
+      SingleProcessTerminatedOutcome sfA rawOutA →
       postA (withPhysMem (budgetA i0) i0) rawOutA →
       tracePostA (withPhysMem (budgetA i0) i0) rawOutA effA →
       StepsTrace Program.pureMem s0B sfB effB →
-      ProcessTerminatedOutcome sfB rawOutB →
+      SingleProcessTerminatedOutcome sfB rawOutB →
       postB (withPhysMem (budgetB i0) i0) rawOutB →
       tracePostB (withPhysMem (budgetB i0) i0) rawOutB effB →
       obs.projectTrace sfB.trace = obs.projectTrace sfA.trace ∧
       obs.outcome rawOutB = obs.outcome rawOutA) :
-    ElfInteractiveRefines elfB elfA pre obs memLim := by
+    ElfInteractiveRefines elfB elfA pre obs memLim cpuPre := by
   rcases hA with ⟨imgA, hparseA, hrunA⟩
   rcases hB with ⟨imgB, hparseB, hrunB⟩
-  refine ⟨imgA, imgB, hparseA, hparseB, fun inputs hpre => ?_⟩
+  refine ⟨imgA, imgB, hparseA, hparseB, fun cpu hcpu inputs hpre hauxv => ?_⟩
   let inpA := withPhysMem (budgetA inputs) inputs
-  obtain ⟨s0A_bud, hloadA_bud, hRunsA_bud⟩ := hrunA inpA (hPreA inputs hpre)
-  change imgA.loadState inpA = .ok s0A_bud at hloadA_bud
-  have hmapA := AtomSep.Process.loadState_with_physMemAvail imgA inputs (budgetA inputs)
-  change imgA.loadState inpA =
-      (imgA.loadState inputs).map (fun s0 => s0.setPhysMemAvail (budgetA inputs)) at hmapA
+  obtain ⟨s0A_bud, hloadA_bud, hRunsA_bud⟩ := hrunA cpu hcpu inpA (hPreA inputs hpre) hauxv
+  change imgA.loadState inpA cpu = .ok s0A_bud at hloadA_bud
+  have hmapA := AtomSep.Process.loadState_with_physMemAvail imgA inputs (budgetA inputs) cpu
+  change imgA.loadState inpA cpu =
+      (imgA.loadState inputs cpu).map (fun s0 => s0.setPhysMemAvail (budgetA inputs)) at hmapA
   rw [hloadA_bud] at hmapA
-  cases hloadA : imgA.loadState inputs with
+  cases hloadA : imgA.loadState inputs cpu with
   | error e =>
     rw [hloadA] at hmapA
     cases hmapA
@@ -576,19 +579,19 @@ public theorem elfInteractiveRefines_of_elfRunsTo_budgeted_limit_rel
       simpa [Except.map] using hmapA
     have hNoOomA_bud := noOom_of_processRunsTo_false hRunsA_bud
     let inpB := withPhysMem (budgetB inputs) inputs
-    obtain ⟨s0B_min, hloadB_min, hRunsB_min⟩ := hrunB inpB (hPreB inputs hpre)
-    change imgB.loadState inpB = .ok s0B_min at hloadB_min
+    obtain ⟨s0B_min, hloadB_min, hRunsB_min⟩ := hrunB cpu hcpu inpB (hPreB inputs hpre) hauxv
+    change imgB.loadState inpB cpu = .ok s0B_min at hloadB_min
     have hNoWrongB_min := noWrong_of_processRunsTo hRunsB_min
     have hNoOomB_min := noOom_of_processRunsTo_false hRunsB_min
     refine ⟨s0A, rfl, budgetB inputs, hLim inputs hpre, fun mB hmB => ?_⟩
-    have hmapB := AtomSep.Process.loadState_with_physMemAvail imgB inpB mB
+    have hmapB := AtomSep.Process.loadState_with_physMemAvail imgB inpB mB cpu
     have hwpEq : { inpB with init := { inpB.init with physMemAvail := mB } } =
         withPhysMem mB inputs := rfl
     rw [hwpEq, hloadB_min] at hmapB
     let s0B := s0B_min.setPhysMemAvail mB
-    have hloadB : imgB.loadState (withPhysMem mB inputs) = .ok s0B := hmapB
+    have hloadB : imgB.loadState (withPhysMem mB inputs) cpu = .ok s0B := hmapB
     have hs0B_min_eq : s0B_min = s0B.setPhysMemAvail (budgetB inputs) := by
-      have hmapSelf := AtomSep.Process.loadState_with_physMemAvail imgB inpB (budgetB inputs)
+      have hmapSelf := AtomSep.Process.loadState_with_physMemAvail imgB inpB (budgetB inputs) cpu
       have hwpSelf : { inpB with init := { inpB.init with physMemAvail := budgetB inputs } } =
           inpB := rfl
       rw [hwpSelf, hloadB_min] at hmapSelf
@@ -654,27 +657,28 @@ public theorem elfInteractiveRefines_of_elfRunsTo_oomTrue_and_budgeted
     {postA postB : ProcessInputs → ProcessOutcome → Prop}
     {tracePostA tracePostB : ProcessInputs → ProcessOutcome → List Effect → Prop}
     {obs : Observer Ev Out}
+    {cpuPre : CpuProfile → Prop}
     (budgetB : ProcessInputs → Nat)
     (traceOf : ProcessInputs → List Ev)
     (outOf : ProcessInputs → Out)
     (hPreB : ∀ i0, pre i0 → preB (withPhysMem (budgetB i0) i0))
-    (hA : ElfRunsTo elfA pre postA (fun _ _ => True) Program.pureMem tracePostA)
-    (hB : ElfRunsTo elfB preB postB (fun _ _ => False) Program.pureMem tracePostB)
+    (hA : SingleElfRunsTo elfA pre postA (fun _ _ => True) Program.pureMem tracePostA cpuPre)
+    (hB : SingleElfRunsTo elfB preB postB (fun _ _ => False) Program.pureMem tracePostB cpuPre)
     (hObsA : ∀ i0 s0 sf rawOut eff,
       pre i0 →
       StepsTrace Program.pureMem s0 sf eff →
-      ProcessTerminatedOutcome sf rawOut →
+      SingleProcessTerminatedOutcome sf rawOut →
       postA i0 rawOut →
       tracePostA i0 rawOut eff →
       obs.projectTrace sf.trace = traceOf i0 ∧ obs.outcome rawOut = outOf i0)
     (hObsB : ∀ i0 s0 sf rawOut eff,
       pre i0 →
       StepsTrace Program.pureMem s0 sf eff →
-      ProcessTerminatedOutcome sf rawOut →
+      SingleProcessTerminatedOutcome sf rawOut →
       postB (withPhysMem (budgetB i0) i0) rawOut →
       tracePostB (withPhysMem (budgetB i0) i0) rawOut eff →
       obs.projectTrace sf.trace = traceOf i0 ∧ obs.outcome rawOut = outOf i0) :
-    ElfInteractiveRefines elfB elfA pre obs MemLimit.noLimit :=
+    ElfInteractiveRefines elfB elfA pre obs MemLimit.noLimit cpuPre :=
   elfInteractiveRefines_of_elfRunsTo_oomTrue_and_budgeted_limit_rel
     budgetB hPreB (fun _ _ => trivial) hA hB
     fun i0 s0A sfA rawOutA effA s0B sfB rawOutB effB hpre hstA htA hpA htpA hstB htB hpB htpB => by
@@ -693,6 +697,7 @@ public theorem elfInteractiveRefines_of_elfRunsTo_budgeted_scaled
     {postA postB : ProcessInputs → ProcessOutcome → Prop}
     {tracePostA tracePostB : ProcessInputs → ProcessOutcome → List Effect → Prop}
     {obs : Observer Ev Out}
+    {cpuPre : CpuProfile → Prop}
     (mult add : Nat)
     (budgetA budgetB : ProcessInputs → Nat)
     (traceOf : ProcessInputs → List Ev)
@@ -701,23 +706,23 @@ public theorem elfInteractiveRefines_of_elfRunsTo_budgeted_scaled
     (hPreB : ∀ i0, pre i0 → preB (withPhysMem (budgetB i0) i0))
     (hMemA : ∀ i0, pre i0 → budgetA i0 ≤ i0.init.physMemAvail)
     (hScale : ∀ i0, pre i0 → budgetB i0 ≤ mult * budgetA i0 + add)
-    (hA : ElfRunsTo elfA preA postA (fun _ _ => False) Program.pureMem tracePostA)
-    (hB : ElfRunsTo elfB preB postB (fun _ _ => False) Program.pureMem tracePostB)
+    (hA : SingleElfRunsTo elfA preA postA (fun _ _ => False) Program.pureMem tracePostA cpuPre)
+    (hB : SingleElfRunsTo elfB preB postB (fun _ _ => False) Program.pureMem tracePostB cpuPre)
     (hObsA : ∀ i0 s0 sf rawOut eff,
       pre i0 →
       StepsTrace Program.pureMem s0 sf eff →
-      ProcessTerminatedOutcome sf rawOut →
+      SingleProcessTerminatedOutcome sf rawOut →
       postA (withPhysMem (budgetA i0) i0) rawOut →
       tracePostA (withPhysMem (budgetA i0) i0) rawOut eff →
       obs.projectTrace sf.trace = traceOf i0 ∧ obs.outcome rawOut = outOf i0)
     (hObsB : ∀ i0 s0 sf rawOut eff,
       pre i0 →
       StepsTrace Program.pureMem s0 sf eff →
-      ProcessTerminatedOutcome sf rawOut →
+      SingleProcessTerminatedOutcome sf rawOut →
       postB (withPhysMem (budgetB i0) i0) rawOut →
       tracePostB (withPhysMem (budgetB i0) i0) rawOut eff →
       obs.projectTrace sf.trace = traceOf i0 ∧ obs.outcome rawOut = outOf i0) :
-    ElfInteractiveRefines elfB elfA pre obs (MemLimit.scaled mult add) :=
+    ElfInteractiveRefines elfB elfA pre obs (MemLimit.scaled mult add) cpuPre :=
   elfInteractiveRefines_of_elfRunsTo_budgeted_limit_rel
     budgetA budgetB hPreA hPreB
     (fun i0 hpre => by
@@ -740,10 +745,11 @@ public theorem elfInteractiveRefines_stdio_singleStream_of_elfRunsTo_oomTrue_and
     {elfA elfB : List (BitVec 8)}
     {pre preB : ProcessInputs → Prop}
     {postA postB : ProcessInputs → ProcessOutcome → Prop}
+    {cpuPre : CpuProfile → Prop}
     (budgetB : ProcessInputs → Nat)
     (hPreB : ∀ i0, pre i0 → preB (withPhysMem (budgetB i0) i0))
-    (hA : ElfRunsTo elfA pre postA (fun _ _ => True) Program.pureMem)
-    (hB : ElfRunsTo elfB preB postB (fun _ _ => False) Program.pureMem)
+    (hA : SingleElfRunsTo elfA pre postA (fun _ _ => True) Program.pureMem (cpuPre := cpuPre))
+    (hB : SingleElfRunsTo elfB preB postB (fun _ _ => False) Program.pureMem (cpuPre := cpuPre))
     (hAgree : ∀ i0 outA outB,
       pre i0 →
       postA i0 outA →
@@ -752,7 +758,7 @@ public theorem elfInteractiveRefines_stdio_singleStream_of_elfRunsTo_oomTrue_and
       outB.stdout = outA.stdout ∧
       outB.stderr = outA.stderr ∧
       Observer.stdio.outcome outB = Observer.stdio.outcome outA) :
-    ElfInteractiveRefines elfB elfA pre Observer.stdio MemLimit.noLimit :=
+    ElfInteractiveRefines elfB elfA pre Observer.stdio MemLimit.noLimit cpuPre :=
   elfInteractiveRefines_of_elfRunsTo_oomTrue_and_budgeted_limit_rel
     (obs := Observer.stdio) budgetB hPreB (fun _ _ => trivial) hA hB
     fun i0 _ sfA rawOutA _ _ sfB rawOutB _ hpre _ htA hpA _ _ htB hpB _ => by
@@ -770,10 +776,11 @@ public theorem elfInteractiveRefines_stdio_stdoutOnly_of_elfRunsTo_oomTrue_and_b
     {elfA elfB : List (BitVec 8)}
     {pre preB : ProcessInputs → Prop}
     {postA postB : ProcessInputs → ProcessOutcome → Prop}
+    {cpuPre : CpuProfile → Prop}
     (budgetB : ProcessInputs → Nat)
     (hPreB : ∀ i0, pre i0 → preB (withPhysMem (budgetB i0) i0))
-    (hA : ElfRunsTo elfA pre postA (fun _ _ => True) Program.pureMem)
-    (hB : ElfRunsTo elfB preB postB (fun _ _ => False) Program.pureMem)
+    (hA : SingleElfRunsTo elfA pre postA (fun _ _ => True) Program.pureMem (cpuPre := cpuPre))
+    (hB : SingleElfRunsTo elfB preB postB (fun _ _ => False) Program.pureMem (cpuPre := cpuPre))
     (hAgree : ∀ i0 outA outB,
       pre i0 →
       postA i0 outA →
@@ -782,7 +789,7 @@ public theorem elfInteractiveRefines_stdio_stdoutOnly_of_elfRunsTo_oomTrue_and_b
       outB.stderr = [] ∧
       outB.stdout = outA.stdout ∧
       Observer.stdio.outcome outB = Observer.stdio.outcome outA) :
-    ElfInteractiveRefines elfB elfA pre Observer.stdio MemLimit.noLimit :=
+    ElfInteractiveRefines elfB elfA pre Observer.stdio MemLimit.noLimit cpuPre :=
   elfInteractiveRefines_stdio_singleStream_of_elfRunsTo_oomTrue_and_budgeted
     budgetB hPreB hA hB fun i0 outA outB hpre hpA hpB => by
       obtain ⟨herrA, herrB, houtEq, hobsEq⟩ := hAgree i0 outA outB hpre hpA hpB
@@ -794,14 +801,15 @@ public theorem elfInteractiveRefines_stdio_singleStream_of_elfRunsTo_budgeted_sc
     {elfA elfB : List (BitVec 8)}
     {pre preA preB : ProcessInputs → Prop}
     {postA postB : ProcessInputs → ProcessOutcome → Prop}
+    {cpuPre : CpuProfile → Prop}
     (mult add : Nat)
     (budgetA budgetB : ProcessInputs → Nat)
     (hPreA : ∀ i0, pre i0 → preA (withPhysMem (budgetA i0) i0))
     (hPreB : ∀ i0, pre i0 → preB (withPhysMem (budgetB i0) i0))
     (hMemA : ∀ i0, pre i0 → budgetA i0 ≤ i0.init.physMemAvail)
     (hScale : ∀ i0, pre i0 → budgetB i0 ≤ mult * budgetA i0 + add)
-    (hA : ElfRunsTo elfA preA postA (fun _ _ => False) Program.pureMem)
-    (hB : ElfRunsTo elfB preB postB (fun _ _ => False) Program.pureMem)
+    (hA : SingleElfRunsTo elfA preA postA (fun _ _ => False) Program.pureMem (cpuPre := cpuPre))
+    (hB : SingleElfRunsTo elfB preB postB (fun _ _ => False) Program.pureMem (cpuPre := cpuPre))
     (hAgree : ∀ i0 outA outB,
       pre i0 →
       postA (withPhysMem (budgetA i0) i0) outA →
@@ -810,7 +818,7 @@ public theorem elfInteractiveRefines_stdio_singleStream_of_elfRunsTo_budgeted_sc
       outB.stdout = outA.stdout ∧
       outB.stderr = outA.stderr ∧
       Observer.stdio.outcome outB = Observer.stdio.outcome outA) :
-    ElfInteractiveRefines elfB elfA pre Observer.stdio (MemLimit.scaled mult add) :=
+    ElfInteractiveRefines elfB elfA pre Observer.stdio (MemLimit.scaled mult add) cpuPre :=
   elfInteractiveRefines_of_elfRunsTo_budgeted_limit_rel
     (obs := Observer.stdio) budgetA budgetB hPreA hPreB
     (fun i0 hpre => by
@@ -834,14 +842,15 @@ public theorem elfInteractiveRefines_stdio_stdoutOnly_of_elfRunsTo_budgeted_scal
     {elfA elfB : List (BitVec 8)}
     {pre preA preB : ProcessInputs → Prop}
     {postA postB : ProcessInputs → ProcessOutcome → Prop}
+    {cpuPre : CpuProfile → Prop}
     (mult add : Nat)
     (budgetA budgetB : ProcessInputs → Nat)
     (hPreA : ∀ i0, pre i0 → preA (withPhysMem (budgetA i0) i0))
     (hPreB : ∀ i0, pre i0 → preB (withPhysMem (budgetB i0) i0))
     (hMemA : ∀ i0, pre i0 → budgetA i0 ≤ i0.init.physMemAvail)
     (hScale : ∀ i0, pre i0 → budgetB i0 ≤ mult * budgetA i0 + add)
-    (hA : ElfRunsTo elfA preA postA (fun _ _ => False) Program.pureMem)
-    (hB : ElfRunsTo elfB preB postB (fun _ _ => False) Program.pureMem)
+    (hA : SingleElfRunsTo elfA preA postA (fun _ _ => False) Program.pureMem (cpuPre := cpuPre))
+    (hB : SingleElfRunsTo elfB preB postB (fun _ _ => False) Program.pureMem (cpuPre := cpuPre))
     (hAgree : ∀ i0 outA outB,
       pre i0 →
       postA (withPhysMem (budgetA i0) i0) outA →
@@ -850,7 +859,7 @@ public theorem elfInteractiveRefines_stdio_stdoutOnly_of_elfRunsTo_budgeted_scal
       outB.stderr = [] ∧
       outB.stdout = outA.stdout ∧
       Observer.stdio.outcome outB = Observer.stdio.outcome outA) :
-    ElfInteractiveRefines elfB elfA pre Observer.stdio (MemLimit.scaled mult add) :=
+    ElfInteractiveRefines elfB elfA pre Observer.stdio (MemLimit.scaled mult add) cpuPre :=
   elfInteractiveRefines_stdio_singleStream_of_elfRunsTo_budgeted_scaled
     mult add budgetA budgetB hPreA hPreB hMemA hScale hA hB
     fun i0 outA outB hpre hpA hpB => by

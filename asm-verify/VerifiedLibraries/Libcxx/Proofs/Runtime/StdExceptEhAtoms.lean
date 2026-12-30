@@ -13,7 +13,6 @@ public import ProofLib.Arm64.Logic
 public import ProofLib.Arm64.ABI.V2
 public import ProofLib.Arm64.Core.ObjUnit
 public import ProofLib.Arm64.Object.PlacementTransport
-import ProofLib.Arm64.IPM
 
 /-!
 # Canonical Byte-Matched `CodeAtom` Templates for LLVM 22 `libc++` `-fexceptions` `stdexcept.cpp`
@@ -167,12 +166,13 @@ private theorem atomVeneersLoaded_of_retag0 {real canon : CodeAtom} {pl : LinkPl
     (hid : real.id = idMap canon.id)
     (hrels : real.relocs = canon.relocs.map (remapReloc0 idMap symMap)) :
     AtomVeneersLoaded real pl ⊢ AtomVeneersLoaded canon (pullPlacement0 pl idMap symMap) := by
-  have hget := @AtomVeneersLoaded.get real pl
-  unfold AtomVeneersLoaded at hget ⊢
-  ipm intro pers hV
-  ipm update intro
-  ipm intro pure r, pure v, pure h
-  rcases h with ⟨hmem, hkind, hven⟩
+  unfold AtomVeneersLoaded
+  apply pers_mono
+  apply sepForall_intro; intro r
+  apply sepForall_intro; intro v
+  apply sepImp_intro
+  rw [sepConj_comm]
+  refine pure_sepConj_elim_left fun ⟨hmem, hkind, hven⟩ => ?_
   have hmem' : remapReloc0 idMap symMap r ∈ real.relocs := by
     rw [hrels]; exact List.mem_map_of_mem hmem
   have hkind' : (remapReloc0 idMap symMap r).kind = .call26 ∨
@@ -183,9 +183,12 @@ private theorem atomVeneersLoaded_of_retag0 {real canon : CodeAtom} {pl : LinkPl
   have hres : (pullPlacement0 pl idMap symMap).resolveTarget r.target r.addend =
       pl.resolveTarget (remapReloc0 idMap symMap r).target (remapReloc0 idMap symMap r).addend := by
     simp [pullPlacement0_resolveTarget, remapReloc0, remapReloc0For]
+  refine Entails.trans (sepForall_elim _ (remapReloc0 idMap symMap r)) ?_
+  refine Entails.trans (sepForall_elim _ v) ?_
   rw [hres]
-  ipm goal apply by (hget hmem' hkind' hven')
-  ipm goal exact hV
+  exact Entails.trans
+    (pure_sepConj_intro_left ⟨hmem', hkind', hven'⟩ Entails.rfl)
+    (sepImp_mp_symm _ _)
 
 /-- Transport `CodeAtomLoaded real pl` onto `runtimeErrorCtorEhCanonAtom` under `pullPlacement0`. -/
 public theorem codeAtomLoaded_of_runtimeErrorCtorEh_match {real : CodeAtom} {pl : LinkPlacement}

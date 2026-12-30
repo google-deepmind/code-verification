@@ -48,6 +48,18 @@ theorem mutantCliElfDesc_ok :
     FastElfCore.fastCheckElfDescFor Arm64.Process.arm64ElfCfg mutantCliElfBytes mutantCliElfDesc = true :=
   __mutantCert_desc_ok
 
+/-- Pre-built lazy 4 KiB `FastRegion` segments for `mutantCliElfBytes`, bypassing
+`FileBytes.unpack4096` list allocation during symbolic execution. -/
+noncomputable def mutantCliElfBaseSegs : List ProofLib.Core.FastExec.FastRegion :=
+  __mutantCert_baseSegs
+
+/-- Pointwise equivalence between `mutantCliElfBaseSegs` and `mutantCliElfImage.segments`. -/
+theorem mutantCliElfBaseSegs_lookup :
+    ∀ a : BitVec 64,
+      ProofLib.Core.FastExec.FastRegion.lookup mutantCliElfBaseSegs a =
+        AsmCore.Snapshot.loadCellAt mutantCliElfImage.segments a :=
+  __mutantCert_baseSegs_lookup
+
 /-- Parsing the pinned mutant ELF bytes yields `mutantCliElfImage`. -/
 theorem mutantCliElf_parse : ElfImage.parse mutantCliElfBytes = .ok mutantCliElfImage :=
   __mutantCert_parse

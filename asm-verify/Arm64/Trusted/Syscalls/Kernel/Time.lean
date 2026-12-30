@@ -32,11 +32,15 @@ export AsmCore (encodeTimespec)
 def execClockGettimeRel (s s' : State) : Prop :=
   AsmCore.execClockGettimeRel arm64Abi (arm64Args s) s.mem s.os (fun r => s' = applySyscallResult s r)
 
+/-- Linux AArch64 syscall numbers for the `Time` family. -/
+def arm64TimeNrs : AsmCore.TimeNrs where
+  clockGettime := SYS_CLOCK_GETTIME
+
 namespace Syscall
 
 /-- Dispatch table for POSIX clock queries (`clock_gettime`). -/
 def timeTable : List (BitVec 64 × SyscallRel) :=
-  [(SYS_CLOCK_GETTIME, execClockGettimeRel)]
+  liftTable (AsmCore.Syscall.timeTable arm64TimeNrs)
 
 /-- Syscall dispatch handler for `clock_gettime`. -/
 def time : SyscallRel := dispatch timeTable

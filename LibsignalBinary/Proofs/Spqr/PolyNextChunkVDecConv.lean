@@ -30,6 +30,7 @@ import LibsignalBinary.Proofs.Spqr.PolyNextChunkVDecEnum
 import LibsignalBinary.Proofs.Spqr.PolyNextChunkVDecTables
 import LibsignalBinary.Proofs.Spqr.PolyNextChunkVDecBasisGen
 import LibsignalBinary.Proofs.Spqr.PolyNextChunkVDecSum
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # V5 Conversion, Scan, & Entry Proofs for `<PolyEncoder as Encoder>::next_chunk` (`PolyNextChunkVDecConv`)
@@ -45,6 +46,7 @@ set_option autoImplicit false
 public section
 
 namespace LibsignalBinary.Proofs.Spqr.PolyNextChunkVDecConv
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64
 open Arm64.Process (ProcessOutcome)

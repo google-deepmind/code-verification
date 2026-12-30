@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Proofs.Runtime.Spec
-import LibsignalBinary.Proofs.Runtime.Utf8Step
+import VerifiedLibraries.RustStd.Proofs.Str.FromUtf8
 import GeneratedLean.VDec.RuntimeV5SystemTimeAddDecomp
 import GeneratedLean.VDec.RuntimeV5DurationSinceDecomp
 import ProofLib.Arm64.V5
@@ -34,11 +34,12 @@ open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   SepProp SepPersistent Entails Dfrac MachineRegs AbiSpec AbiCallOk Reaches ReachesAt
-  CalleeSavedPreserved CodeAtomLoaded StackBelow regsOwn ptsTo ptsToUninit ptsToU32 ptsToU64
-  ptsTo_append ptsToUninit_add pers_dup sepConj_mono sepConj_mono_left sepConj_mono_right
-  sepExists_sepConj_left pure_sepConj_elim_left pure_sepConj_intro_left
+  CalleeSavedPreserved CodeAtomLoaded RODataAtomLoaded StackBelow regsOwn ptsTo ptsToUninit
+  ptsToU32 ptsToU64 ptsTo_append ptsToUninit_add pers_dup sepConj_mono sepConj_mono_left
+  sepConj_mono_right sepExists_sepConj_left sepExists_elim sepExists_intro sepOr_elim
+  pure_sepConj_elim_left pure_sepConj_intro_left
 )
-open AtomSep.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (AtomId LinkPlacement pullPlacement0)
 open GeneratedLean.VDec.RuntimeV5SystemTimeAddDecomp (
   rtSystemTimeAdd_ccTable rtSystemTimeAdd_hints rtSystemTimeAdd_l2
   rtSystemTimeAdd_lowerSoundWith_liveVeneers
@@ -48,18 +49,20 @@ open GeneratedLean.VDec.RuntimeV5DurationSinceDecomp (
   rtDurationSince_lowerSoundWith
 )
 open LibsignalBinary.Generated.Runtime (
+  rNvNtNtCs2kXltWtc1W_4core3str8converts9from_utf8Atom
+  lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_208Atom
   rNvMNtNtNtNtCsiKaSbYLw9fL_3std3sys3pal4unix4timeNtB2_8Timespec12sub_timespecAtom
   rNvMs5_NtCsiKaSbYLw9fL_3std4timeNtB5_10SystemTime14duration_sinceAtom
   rNvXs6_NtCsiKaSbYLw9fL_3std4timeNtB5_10SystemTimeINtNtNtCs2kXltWtc1W_4core3ops5arith3AddNtNtBS_4time8DurationE3addAtom
   cst16_off30Atom
 )
 open LibsignalBinary.Proofs.Runtime.Defs (
-  fromUtf8Sym durationSinceSym systemTimeAddSym fromUtf8Spec TimespecVal subTimespecDiff
+  fromUtf8Sym durationSinceSym systemTimeAddSym isUtf8Cont utf8StepChar utf8ValidateAux
+  utf8Validate FromUtf8ResultOwn fromUtf8Spec TimespecVal subTimespecDiff
   subTimespecPure TimespecMemOwn DurationResultOwn subTimespecOkSpec subTimespecSpec
   durationSinceOkSpec durationSinceSpec systemTimeAddPure systemTimeAddSpec
 )
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimePlacement RuntimeLoadedCtx)
-open LibsignalBinary.Proofs.Runtime.Utf8Step (from_utf8_sym_ok)
 open ProofLib.V4
 open ProofLib.Arm64.V4
 open ProofLib.Core.V5
@@ -626,6 +629,286 @@ theorem duration_since_full_in_runtime_ctx {onExit : ProcessOutcome → Prop} {p
   · exact Entails.rfl
 
 /-! ## 5. `core::str::converts::from_utf8` (`fromUtf8Spec`) -/
+
+private theorem isUtf8Cont_eq_isCont (b : BitVec 8) :
+    isUtf8Cont b = VerifiedLibraries.RustStd.Pure.isCont b := by
+  unfold isUtf8Cont VerifiedLibraries.RustStd.Pure.isCont
+  simp only [BitVec.le_def, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
+  by_cases h1 : 128 ≤ b.toNat <;> by_cases h2 : b.toNat ≤ 191 <;> simp [h1, h2]
+
+private theorem utf8ValidateAux_eq_none_iff_isUtf8 :
+    ∀ (n : Nat) (bs : List (BitVec 8)) (idx : Nat),
+      bs.length ≤ n →
+      (utf8ValidateAux idx bs = none ↔ VerifiedLibraries.RustStd.Pure.isUtf8 bs = true)
+  | 0, [], _, _ => by unfold utf8ValidateAux VerifiedLibraries.RustStd.Pure.isUtf8; simp
+  | 0, _ :: _, _, h => by simp at h
+  | n + 1, [], _, _ => by unfold utf8ValidateAux VerifiedLibraries.RustStd.Pure.isUtf8; simp
+  | n + 1, b0 :: r1, idx, hlen => by
+    have hlt : r1.length ≤ n := by simp at hlen; omega
+    conv => lhs; unfold utf8ValidateAux
+    conv => rhs; unfold VerifiedLibraries.RustStd.Pure.isUtf8
+    by_cases h7f : b0.toNat < 0x80
+    · have hle7f : b0 ≤ 0x7f#8 := by
+        rw [BitVec.le_def]; change b0.toNat ≤ 127; omega
+      simp only [utf8StepChar, h7f, hle7f, ↓reduceIte]
+      exact utf8ValidateAux_eq_none_iff_isUtf8 n r1 (idx + 1) hlt
+    · have hle7f : ¬(b0 ≤ 0x7f#8) := by
+        rw [BitVec.le_def]; change ¬(b0.toNat ≤ 127); omega
+      simp only [hle7f, ↓reduceIte]
+      rcases r1 with _ | ⟨b1, r2⟩
+      · have hstep : ∃ e, utf8StepChar [b0] = .inr e := by
+          unfold utf8StepChar; simp only [h7f, ↓reduceIte]
+          repeat (first | exact ⟨_, rfl⟩ | split)
+        rcases hstep with ⟨e, he⟩; rw [he]; simp
+      · have hlt2 : r2.length ≤ n := by simp at hlt; omega
+        by_cases hc2 : 0xC2 ≤ b0.toNat ∧ b0.toNat ≤ 0xDF
+        · have hcond : (0xc2#8 ≤ b0 && b0 ≤ 0xdf#8) = true := by
+            simp only [Bool.and_eq_true, decide_eq_true_eq, BitVec.le_def]
+            change 194 ≤ b0.toNat ∧ b0.toNat ≤ 223; omega
+          simp only [utf8StepChar, h7f, hc2, and_self, ↓reduceIte, hcond, isUtf8Cont_eq_isCont]
+          cases VerifiedLibraries.RustStd.Pure.isCont b1
+          · simp
+          · simp only [List.drop_succ_cons, List.drop_zero, Bool.true_and]
+            exact utf8ValidateAux_eq_none_iff_isUtf8 n r2 (idx + 2) hlt2
+        · have hcond : (0xc2#8 ≤ b0 && b0 ≤ 0xdf#8) = false := by
+            simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not, BitVec.le_def]
+            change ¬(194 ≤ b0.toNat) ∨ ¬(b0.toNat ≤ 223); omega
+          simp only [hcond, Bool.false_eq_true, ↓reduceIte]
+          rcases r2 with _ | ⟨b2, r3⟩
+          · have hstep : ∃ e, utf8StepChar [b0, b1] = .inr e := by
+              unfold utf8StepChar; simp only [h7f, hc2, ↓reduceIte]
+              repeat (first | exact ⟨_, rfl⟩ | split)
+            rcases hstep with ⟨e, he⟩; rw [he]; simp
+          · have hlt3 : r3.length ≤ n := by simp at hlt2; omega
+            by_cases he0 : b0.toNat = 0xE0
+            · have hbe0 : (b0 == 0xe0#8) = true := by
+                rw [beq_iff_eq]; exact BitVec.eq_of_toNat_eq (by simpa using he0)
+              have hb1_iff : (0xa0#8 ≤ b1 && VerifiedLibraries.RustStd.Pure.isCont b1) =
+                  decide (0xA0 ≤ b1.toNat ∧ b1.toNat ≤ 0xBF) := by
+                rw [← isUtf8Cont_eq_isCont]; unfold isUtf8Cont
+                simp only [BitVec.le_def, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
+                by_cases h1 : 160 ≤ b1.toNat <;> by_cases h2 : b1.toNat ≤ 191 <;>
+                  simp [h1, h2, show 160 ≤ b1.toNat → 128 ≤ b1.toNat by omega]
+              simp only [utf8StepChar, he0, ↓reduceIte, hbe0, hb1_iff, isUtf8Cont_eq_isCont]
+              by_cases hb1 : 0xA0 ≤ b1.toNat ∧ b1.toNat ≤ 0xBF
+              · simp only [hb1, and_self, decide_true, Bool.true_and, ↓reduceIte]
+                cases VerifiedLibraries.RustStd.Pure.isCont b2
+                · simp
+                · simp only [List.drop_succ_cons, List.drop_zero, Bool.true_and]
+                  exact utf8ValidateAux_eq_none_iff_isUtf8 n r3 (idx + 3) hlt3
+              · simp [hb1]
+            · have hbe0 : (b0 == 0xe0#8) = false := by
+                rw [beq_eq_false_iff_ne]; intro h; exact he0 (by simpa using congrArg BitVec.toNat h)
+              simp only [hbe0, Bool.false_eq_true, ↓reduceIte]
+              by_cases hed : b0.toNat = 0xED
+              · have hbed : (b0 == 0xed#8) = true := by
+                  rw [beq_iff_eq]; exact BitVec.eq_of_toNat_eq (by simpa using hed)
+                have hb1_iff : (VerifiedLibraries.RustStd.Pure.isCont b1 && b1 ≤ 0x9f#8) =
+                    decide (0x80 ≤ b1.toNat ∧ b1.toNat ≤ 0x9F) := by
+                  rw [← isUtf8Cont_eq_isCont]; unfold isUtf8Cont
+                  simp only [BitVec.le_def, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
+                  by_cases h1 : 128 ≤ b1.toNat <;> by_cases h2 : b1.toNat ≤ 159 <;>
+                    simp [h1, h2, show b1.toNat ≤ 159 → b1.toNat ≤ 191 by omega]
+                simp only [utf8StepChar, hed, ↓reduceIte, hbed,
+                  hb1_iff, isUtf8Cont_eq_isCont]
+                by_cases hb1 : 0x80 ≤ b1.toNat ∧ b1.toNat ≤ 0x9F
+                · simp only [hb1, and_self, decide_true, Bool.true_and, ↓reduceIte]
+                  cases VerifiedLibraries.RustStd.Pure.isCont b2
+                  · simp
+                  · simp only [List.drop_succ_cons, List.drop_zero, Bool.true_and]
+                    exact utf8ValidateAux_eq_none_iff_isUtf8 n r3 (idx + 3) hlt3
+                · simp [hb1]
+              · have hbed : (b0 == 0xed#8) = false := by
+                  rw [beq_eq_false_iff_ne]; intro h; exact hed (by simpa using congrArg BitVec.toNat h)
+                simp only [hbed, Bool.false_eq_true, ↓reduceIte]
+                by_cases hmid : (0xE1 ≤ b0.toNat ∧ b0.toNat ≤ 0xEC) ∨
+                    (0xEE ≤ b0.toNat ∧ b0.toNat ≤ 0xEF)
+                · have hbmid : (0xe1#8 ≤ b0 && b0 ≤ 0xef#8) = true := by
+                    simp only [Bool.and_eq_true, decide_eq_true_eq, BitVec.le_def]
+                    change 225 ≤ b0.toNat ∧ b0.toNat ≤ 239; omega
+                  simp only [utf8StepChar, h7f, hc2, he0, hmid, ↓reduceIte, hbmid,
+                    isUtf8Cont_eq_isCont]
+                  cases VerifiedLibraries.RustStd.Pure.isCont b1
+                  · simp
+                  · cases VerifiedLibraries.RustStd.Pure.isCont b2
+                    · simp
+                    · simp only [List.drop_succ_cons, List.drop_zero, Bool.true_and]
+                      exact utf8ValidateAux_eq_none_iff_isUtf8 n r3 (idx + 3) hlt3
+                · have hbmid : (0xe1#8 ≤ b0 && b0 ≤ 0xef#8) = false := by
+                    simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not, BitVec.le_def]
+                    change ¬(225 ≤ b0.toNat) ∨ ¬(b0.toNat ≤ 239); omega
+                  simp only [hbmid, Bool.false_eq_true, ↓reduceIte]
+                  rcases r3 with _ | ⟨b3, r4⟩
+                  · have hstep : ∃ e, utf8StepChar [b0, b1, b2] = .inr e := by
+                      unfold utf8StepChar; simp only [h7f, hc2, he0, hmid, hed, ↓reduceIte]
+                      repeat (first | exact ⟨_, rfl⟩ | split)
+                    rcases hstep with ⟨e, he⟩; rw [he]; simp
+                  · have hlt4 : r4.length ≤ n := by simp at hlt3; omega
+                    by_cases hf0 : b0.toNat = 0xF0
+                    · have hbf0 : (b0 == 0xf0#8) = true := by
+                        rw [beq_iff_eq]; exact BitVec.eq_of_toNat_eq (by simpa using hf0)
+                      have hb1_iff : (0x90#8 ≤ b1 && VerifiedLibraries.RustStd.Pure.isCont b1) =
+                          decide (0x90 ≤ b1.toNat ∧ b1.toNat ≤ 0xBF) := by
+                        rw [← isUtf8Cont_eq_isCont]; unfold isUtf8Cont
+                        simp only [BitVec.le_def, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
+                        by_cases h1 : 144 ≤ b1.toNat <;> by_cases h2 : b1.toNat ≤ 191 <;>
+                          simp [h1, h2, show 144 ≤ b1.toNat → 128 ≤ b1.toNat by omega]
+                      simp only [utf8StepChar, hf0, ↓reduceIte, hbf0, hb1_iff, isUtf8Cont_eq_isCont]
+                      by_cases hb1 : 0x90 ≤ b1.toNat ∧ b1.toNat ≤ 0xBF
+                      · simp only [hb1, and_self, decide_true, Bool.true_and, ↓reduceIte]
+                        cases VerifiedLibraries.RustStd.Pure.isCont b2
+                        · simp
+                        · cases VerifiedLibraries.RustStd.Pure.isCont b3
+                          · simp
+                          · simp only [List.drop_succ_cons, List.drop_zero, Bool.true_and]
+                            exact utf8ValidateAux_eq_none_iff_isUtf8 n r4 (idx + 4) hlt4
+                      · simp [hb1]
+                    · have hbf0 : (b0 == 0xf0#8) = false := by
+                        rw [beq_eq_false_iff_ne]; intro h; exact hf0 (by simpa using congrArg BitVec.toNat h)
+                      simp only [hbf0, Bool.false_eq_true, ↓reduceIte]
+                      by_cases hf4 : b0.toNat = 0xF4
+                      · have hbf4 : (b0 == 0xf4#8) = true := by
+                          rw [beq_iff_eq]; exact BitVec.eq_of_toNat_eq (by simpa using hf4)
+                        have hb1_iff : (VerifiedLibraries.RustStd.Pure.isCont b1 && b1 ≤ 0x8f#8) =
+                            decide (0x80 ≤ b1.toNat ∧ b1.toNat ≤ 0x8F) := by
+                          rw [← isUtf8Cont_eq_isCont]; unfold isUtf8Cont
+                          simp only [BitVec.le_def, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
+                          by_cases h1 : 128 ≤ b1.toNat <;> by_cases h2 : b1.toNat ≤ 143 <;>
+                            simp [h1, h2, show b1.toNat ≤ 143 → b1.toNat ≤ 191 by omega]
+                        simp only [utf8StepChar, hf4, ↓reduceIte, hbf4, hb1_iff, isUtf8Cont_eq_isCont]
+                        by_cases hb1 : 0x80 ≤ b1.toNat ∧ b1.toNat ≤ 0x8F
+                        · simp only [hb1, and_self, decide_true, Bool.true_and, ↓reduceIte]
+                          cases VerifiedLibraries.RustStd.Pure.isCont b2
+                          · simp
+                          · cases VerifiedLibraries.RustStd.Pure.isCont b3
+                            · simp
+                            · simp only [List.drop_succ_cons, List.drop_zero, Bool.true_and]
+                              exact utf8ValidateAux_eq_none_iff_isUtf8 n r4 (idx + 4) hlt4
+                        · simp [hb1]
+                      · have hbf4 : (b0 == 0xf4#8) = false := by
+                          rw [beq_eq_false_iff_ne]; intro h; exact hf4 (by simpa using congrArg BitVec.toNat h)
+                        simp only [hbf4, Bool.false_eq_true, ↓reduceIte]
+                        by_cases hf13 : 0xF1 ≤ b0.toNat ∧ b0.toNat ≤ 0xF3
+                        · have hbf13 : (0xf1#8 ≤ b0 && b0 ≤ 0xf3#8) = true := by
+                            simp only [Bool.and_eq_true, decide_eq_true_eq, BitVec.le_def]
+                            change 241 ≤ b0.toNat ∧ b0.toNat ≤ 243; omega
+                          simp only [utf8StepChar, h7f, hc2, he0, hmid, hed, hf0, hf13,
+                            ↓reduceIte, hbf13, isUtf8Cont_eq_isCont]
+                          cases VerifiedLibraries.RustStd.Pure.isCont b1
+                          · simp
+                          · cases VerifiedLibraries.RustStd.Pure.isCont b2
+                            · simp
+                            · cases VerifiedLibraries.RustStd.Pure.isCont b3
+                              · simp
+                              · simp only [List.drop_succ_cons, List.drop_zero, Bool.true_and]
+                                exact utf8ValidateAux_eq_none_iff_isUtf8 n r4 (idx + 4) hlt4
+                        · have hbf13 : (0xf1#8 ≤ b0 && b0 ≤ 0xf3#8) = false := by
+                            simp only [Bool.and_eq_false_iff, decide_eq_false_iff_not, BitVec.le_def]
+                            change ¬(241 ≤ b0.toNat) ∨ ¬(b0.toNat ≤ 243); omega
+                          simp [utf8StepChar, h7f, hc2, he0, hmid, hed, hf0, hf13, hf4, hbf13]
+
+private theorem utf8Validate_eq_none_iff_isUtf8 (bs : List (BitVec 8)) :
+    utf8Validate bs = none ↔ VerifiedLibraries.RustStd.Pure.isUtf8 bs = true :=
+  utf8ValidateAux_eq_none_iff_isUtf8 bs.length bs 0 (Nat.le_refl _)
+
+private theorem utf8RetAt_to_fromUtf8ResultOwn (sretPtr slicePtr : BitVec 64) (bs : List (BitVec 8)) :
+    VerifiedLibraries.RustStd.Utf8RetAt sretPtr slicePtr bs ⊢
+      FromUtf8ResultOwn sretPtr slicePtr bs.length (utf8Validate bs) := by
+  unfold VerifiedLibraries.RustStd.Utf8RetAt
+  refine sepOr_elim ?_ ?_
+  · refine pure_sepConj_elim_left fun hok => ?_
+    rw [(utf8Validate_eq_none_iff_isUtf8 bs).mpr hok]
+    dsimp only [FromUtf8ResultOwn]
+    have hpair : ptsTo (sretPtr + 8#64) .full
+        (AsmCore.leBytes64 slicePtr ++ AsmCore.leBytes64 (BitVec.ofNat 64 bs.length)) =
+        (ptsToU64 (sretPtr + 8#64) .full slicePtr ∗
+         ptsToU64 (sretPtr + 16#64) .full (BitVec.ofNat 64 bs.length)) := by
+      dsimp only [ptsToU64]
+      have hlen : (AsmCore.leBytes64 slicePtr).length = 8 := by simp [AsmCore.leBytes64]
+      have h16 : (AsmCore.leBytes64 slicePtr).length +
+          (AsmCore.leBytes64 (BitVec.ofNat 64 bs.length)).length ≤ 2 ^ 64 := by
+        simp [AsmCore.leBytes64]
+      rw [ptsTo_append h16, hlen, BitVec.add_assoc, show (8#64 : BitVec 64) + 8#64 = 16#64 by decide]
+    rw [hpair]
+    exact Entails.rfl
+  · refine sepExists_elim fun idx => pure_sepConj_elim_left fun herr => ?_
+    have hfalse : VerifiedLibraries.RustStd.Pure.isUtf8 bs = false := herr.isUtf8_false
+    cases hval : utf8Validate bs with
+    | none =>
+      have htrue := (utf8Validate_eq_none_iff_isUtf8 bs).mp hval
+      rw [hfalse] at htrue; cases htrue
+    | some _ =>
+      dsimp only [FromUtf8ResultOwn]
+      exact sepExists_intro
+        (fun v => ptsToU64 sretPtr .full 1#64 ∗
+          ptsToU64 (sretPtr + 8#64) .full (BitVec.ofNat 64 v) ∗
+          ptsToUninit (sretPtr + 16#64) 8) idx
+
+private def fromUtf8IdMap (id : AtomId) : AtomId :=
+  if id = VerifiedLibraries.RustStd.rNvNtNtCs2kXltWtc1W_4core3str8converts9from_utf8Atom.id then
+    rNvNtNtCs2kXltWtc1W_4core3str8converts9from_utf8Atom.id
+  else if id = VerifiedLibraries.RustStd.lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_208Atom.id then
+    lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_208Atom.id
+  else
+    id
+
+theorem from_utf8_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    (slicePtr sretPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
+    (hpl : RuntimePlacement pl) (hctx : ctx ⊢ RuntimeLoadedCtx pl) :
+    AbiCallOk onExit (pl.symAddr fromUtf8Sym) ctx (fromUtf8Spec slicePtr sretPtr dq bs) := by
+  let pl' := pullPlacement0 pl fromUtf8IdMap id
+  have hcode : CodeAtomLoaded rNvNtNtCs2kXltWtc1W_4core3str8converts9from_utf8Atom pl ⊢
+      CodeAtomLoaded VerifiedLibraries.RustStd.rNvNtNtCs2kXltWtc1W_4core3str8converts9from_utf8Atom pl' :=
+    CodeAtomLoaded.retag0 (hbytes := rfl)
+  have hro : RODataAtomLoaded lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_208Atom pl ⊢
+      RODataAtomLoaded VerifiedLibraries.RustStd.lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_208Atom pl' :=
+    RODataAtomLoaded.retag0 (hbytes := rfl)
+  have hctxPair : ctx ⊢
+      CodeAtomLoaded VerifiedLibraries.RustStd.rNvNtNtCs2kXltWtc1W_4core3str8converts9from_utf8Atom pl' ∗
+      RODataAtomLoaded VerifiedLibraries.RustStd.lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_208Atom pl' := by
+    refine Entails.trans (Entails.of_eq (pers_dup ctx)) ?_
+    refine sepConj_mono ?_ ?_
+    · exact Entails.trans hctx (Entails.trans (by unfold RuntimeLoadedCtx; sep_cancel) hcode)
+    · exact Entails.trans hctx (Entails.trans (by unfold RuntimeLoadedCtx; sep_cancel) hro)
+  have hbase := AbiCallOk.mono_ctx hctxPair
+    (VerifiedLibraries.RustStd.fromUtf8_atom_ok onExit pl' slicePtr dq bs)
+  have haddr : pl'.atomAddr VerifiedLibraries.RustStd.rNvNtNtCs2kXltWtc1W_4core3str8converts9from_utf8Atom.id =
+      pl.symAddr fromUtf8Sym := by
+    simpa [pl', pullPlacement0, fromUtf8IdMap] using hpl.sym_from_utf8.symm
+  rw [haddr] at hbase
+  rw [AbiCallOk.def_iff] at hbase ⊢
+  intro rb cap hsp hcap
+  dsimp only [fromUtf8Spec]
+  refine Reaches.conseq (by sep_perm :
+    ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗
+      (⌜rb.x0 = slicePtr ∧ rb.x1 = BitVec.ofNat 64 bs.length ∧ rb.x8 = sretPtr ∧
+        slicePtr ≠ 0#64 ∧ slicePtr.toNat + bs.length ≤ 2 ^ 64 ∧
+        sretPtr ≠ 0#64 ∧ sretPtr.toNat % 8 = 0 ∧ sretPtr.toNat + 24 ≤ 2 ^ 64 ∧
+        bs.length < 2 ^ 63⌝ ∗ ptsTo slicePtr dq bs ∗ ptsToUninit sretPtr 24) ⊢
+    ⌜rb.x0 = slicePtr ∧ rb.x1 = BitVec.ofNat 64 bs.length ∧ rb.x8 = sretPtr ∧
+      slicePtr ≠ 0#64 ∧ slicePtr.toNat + bs.length ≤ 2 ^ 64 ∧
+      sretPtr ≠ 0#64 ∧ sretPtr.toNat % 8 = 0 ∧ sretPtr.toNat + 24 ≤ 2 ^ 64 ∧
+      bs.length < 2 ^ 63⌝ ∗
+      (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ ptsTo slicePtr dq bs ∗ ptsToUninit sretPtr 24))
+    (fun _ => Entails.rfl) ?_
+  refine Reaches.pure_left fun ⟨hx0, hx1, hx8, _hsnz, hsbnd, _hrnz, _hral, hrbnd, hlen63⟩ => ?_
+  refine Reaches.conseq ?_ (fun _ => ?_) (hbase rb cap hsp (Nat.zero_le cap))
+  · dsimp only [VerifiedLibraries.RustStd.fromUtf8Spec]
+    rw [hx8]
+    refine Entails.trans ?_ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
+      (pure_sepConj_intro_left ⟨hlen63, hx0, hx1, hsbnd, hrbnd⟩ Entails.rfl))))
+    sep_perm
+  · dsimp only [VerifiedLibraries.RustStd.fromUtf8Spec]
+    rw [hx8]
+    exact sepConj_mono_right _ (sepExists_elim fun rb' =>
+      Entails.trans
+        (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
+          (utf8RetAt_to_fromUtf8ResultOwn sretPtr slicePtr bs)))))
+        (sepExists_intro
+          (fun rb' => ⌜AtomSep.CalleeSavedPreservedFor AtomSep.AbiFlavor.sysv rb rb'⌝ ∗
+            regsOwn rb' ∗ StackBelow rb.sp cap ∗ ptsTo slicePtr dq bs ∗
+            FromUtf8ResultOwn sretPtr slicePtr bs.length (utf8Validate bs)) rb'))
 
 theorem from_utf8_in_runtime_ctx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]

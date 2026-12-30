@@ -14,7 +14,6 @@ public import VerifiedLibraries.Libcxx.Proofs.Pure.Introsort
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.StableSortAtoms
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.StableSortDefs
 import ProofLib.Arm64.Logic
-import ProofLib.Arm64.IPM
 import ProofLib.Arm64.V5
 import VerifiedLibraries.Libcxx.Generated.StdInplaceMergeMov64Sp3Decomp
 import VerifiedLibraries.Libcxx.Proofs.Pure.StableSort

@@ -19,6 +19,7 @@ public import LibsignalBinary.Proofs.Cli.HrmSpecs -- proof-setup: allow-public-i
 public import LibsignalBinary.Proofs.Cli.MainRun1a -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.KeygenPoolDefs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.MainRunKeygenBase -- proof-setup: allow-public-import
+import ProofLib.Arm64.V4.Arm64ShallowBridges
 import VerifiedLibraries.MuslRust
 import VerifiedLibraries.RustStd
 import LibsignalBinary.Proofs.Runtime.AllocShims
@@ -39,6 +40,7 @@ import LibsignalBinary.Proofs.Cli.KeygenPublicKyber
 import LibsignalBinary.Proofs.Cli.HandshakeBase
 import LibsignalBinary.Proofs.Cli.AutoCliEngine
 import GeneratedLean.CliAtoms
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `libsignal_cli::run` `Call::Keygen` Prelude Stages 1b–4 (`Cli.MainRunKeygenPreludeSpk`, V5)
@@ -155,6 +157,7 @@ open LibsignalBinary.Generated.Cli (
   lanon_003f00a79e91920624d59726495b7b90_50Atom
   lanon_003f00a79e91920624d59726495b7b90_53Atom
 )
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 /-! ## 1. Public `DeserHeap0` Budget Constants (`spkStagePhys`, `spkStageSlots`) -/
 
@@ -1837,7 +1840,7 @@ private theorem run_b27C_ok
   dsimp only [List.map, List.reverse, List.reverseAux, List.nil_append, List.cons_append,
     List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD]
   -- Merge `CoinsState` 68 → 132 & rewrite `tapeSliceVec (tape.drop 68) 0 64 = tapeSliceVec tape 68 64`
-  rw [tapeSliceVec_drop, Nat.add_zero, List.drop_drop,
+  rw [tapeSliceVec_drop, List.drop_drop,
     show (ab 0 + 1232#64 + 8#64) = ab 0 + 1240#64 by bv_omega]
   have hPtr132 : nextPtr + BitVec.ofNat 64 (Nat.min 68 tape.length) +
       BitVec.ofNat 64 (Nat.min (tape.drop 68).length 64) =
@@ -3933,7 +3936,6 @@ theorem run_prelude_spk_stores_b26_ok
   refine Entails.trans ?_ (hCont spkSigCopy1)
   unfold StoresOwn
   dsimp only
-  refine Entails.trans (by sep_perm : _ ⊢ ctx ∗ _) (Entails.trans (AtomSep.sepConj_elim_right _ _) ?_)
   set spkRec : SignedPreKeyRecordStructure :=
     { id := 1#32, publicKey := (keygenCurveKeyPair tape 36).publicKey.serialize,
       privateKey := (keygenCurveKeyPair tape 36).privateKey.bytes.toList,
@@ -3955,6 +3957,7 @@ theorem run_prelude_spk_stores_b26_ok
              (pathBytes keygenSignedPreKeysSubdirBytes (decimalBytes 1),
               le32 1#32 ++ (keygenCurveKeyPair tape 36).publicKey.serialize ++ spkRec.signature)]) ∗ _) ?_
   refine Entails.trans (sepConj_mono_left _ (pure_sepConj_intro_left hst_bnd Entails.rfl)) ?_
+  dsimp only [spkRec]
   sep_perm
 
 end LibsignalBinary.Proofs.Cli.MainRunKeygenPreludeSpk

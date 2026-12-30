@@ -17,12 +17,14 @@ import GeneratedLean.ProtocolAtoms
 import ProofLib.Arm64.V5
 import GeneratedLean.VDec.ProtoV5ChainEncodedLenDecomp
 import GeneratedLean.VDec.ProtoV5SessionStructEncodedLenDecomp
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-! # `prost::Message::encoded_len` Composite Contracts (`Protocol.CodecsEncodedLen`) -/
 set_option autoImplicit false
 set_option maxHeartbeats 400000
 public section
 namespace LibsignalBinary.Proofs.Protocol.CodecsEncodedLen
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep.ObjLink (LinkPlacement)

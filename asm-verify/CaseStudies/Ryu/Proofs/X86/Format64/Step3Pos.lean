@@ -12,9 +12,7 @@ module
 public import CaseStudies.Ryu.Proofs.X86.Format64.Common
 public import CaseStudies.Ryu.Proofs.Math.D2DModel
 
-import CaseStudies.Ryu.Proofs.X86.Format64.Step3
 import CaseStudies.Ryu.Proofs.Shared.Format64.Step3Cert
-import CaseStudies.Ryu.Proofs.Shared.Format64.Step3NegCert
 
 /-!
 # Step 3 Positive Exponent (`e2 ≥ 0`) of `format64` (`CaseStudies.Ryu.Proofs.X86.Format64.Step3Pos`)
@@ -40,33 +38,74 @@ local macro "norm_l2" : tactic =>
 
 /-! ## 1. Positive-Exponent & `pow5_factor` Arithmetic -/
 
-private def x86PosQ32 (e2 : Nat) : BitVec 32 :=
-  evalAdc W.w32 ((BitVec.truncate 32 (BitVec.ofNat 64 e2) * 78913#32) >>> 18) 4294967295#32
-    ((BitVec.truncate 32 (BitVec.ofNat 64 e2)).ult (BitVec.truncate 32 4#64))
+private theorem u8_and127_xor64 (j : Nat) (h1 : 64 ≤ j) (h2 : j < 128) :
+    BitVec.ofNat 8 j &&& 127#8 ^^^ 64#8 = BitVec.ofNat 8 (j - 64) := by
+  have hAll : ∀ k : Fin 64, BitVec.ofNat 8 (k.val + 64) &&& 127#8 ^^^ 64#8 = BitVec.ofNat 8 k.val := by
+    decide
+  have h := hAll ⟨j - 64, by omega⟩
+  simpa [show j - 64 + 64 = j by omega] using h
 
-private def x86PosOk (e2 : Nat) : Bool :=
-  (x86PosQ32 e2 == BitVec.ofNat 32 (f64PosQ e2)) &&
-  ((BitVec.truncate 8 (BitVec.ofNat 32 (f64PosQ e2) - BitVec.truncate 32 (BitVec.ofNat 64 e2) +
-    (BitVec.ofNat 32 (f64PosQ e2) * 1217359#32) >>> 19) + 125#8 &&& 127#8 ^^^ 64#8) ==
-    BitVec.ofNat 8 (f64PosJ e2 - 64))
+private theorem trunc32_zext64_shr18 (y : BitVec 32) :
+    y >>> 18 = BitVec.truncate 32 (BitVec.zeroExtend 64 (0#32 + y) >>> 18) := by
+  rw [BitVec.zero_add]
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.truncate_eq_setWidth,
+    BitVec.toNat_ushiftRight, BitVec.toNat_setWidth, Nat.shiftRight_eq_div_pow]
+  have hy := y.isLt
+  rw [Nat.mod_eq_of_lt (by omega : y.toNat < 2 ^ 64),
+    Nat.mod_eq_of_lt (by omega : y.toNat / 2 ^ 18 < 2 ^ 32)]
 
-private theorem x86PosOk_all : ∀ e2 < 970, x86PosOk e2 = true := by decide +kernel
+private theorem adc_neg1_ult4_eq_sub (a x : BitVec 32) :
+    evalAdc W.w32 a 4294967295#32 (x.ult (BitVec.truncate 32 4#64)) =
+      a - if x.ule 3#32 = true then 0#32 else 1#32 := by
+  unfold evalAdc
+  have hCmp : x.ult (BitVec.truncate 32 4#64) = x.ule 3#32 := by
+    simp only [BitVec.ult, BitVec.ule, show (BitVec.truncate 32 4#64).toNat = 4 from rfl,
+      show (3#32).toNat = 3 from rfl]
+    exact decide_eq_decide.mpr (by omega)
+  have hM1 : (4294967295#32 : BitVec 32) = -1#32 := by
+    apply BitVec.eq_of_toNat_eq; simp
+  rw [hCmp, hM1]
+  cases x.ule 3#32
+  · simp only [W.bits, Bool.false_eq_true, ↓reduceIte]
+    rw [show BitVec.ofNat 32 0 = 0#32 from rfl, BitVec.add_zero, ← BitVec.sub_eq_add_neg]
+  · simp only [W.bits, ↓reduceIte]
+    rw [show BitVec.ofNat 32 1 = 1#32 from rfl, BitVec.add_assoc,
+      show (-1#32 : BitVec 32) + 1#32 = 0#32 from by decide,
+      BitVec.add_zero, BitVec.sub_zero]
 
 private theorem x86_pos_q (e2 : Nat) (he2 : e2 < 970) :
     evalAdc W.w32 ((BitVec.truncate 32 (BitVec.ofNat 64 e2) * 78913#32) >>> 18) 4294967295#32
       ((BitVec.truncate 32 (BitVec.ofNat 64 e2)).ult (BitVec.truncate 32 4#64)) =
     BitVec.ofNat 32 (f64PosQ e2) := by
-  have h := x86PosOk_all e2 he2
-  simp only [x86PosOk, x86PosQ32, Bool.and_eq_true, beq_iff_eq] at h
-  exact h.1
+  rw [adc_neg1_ult4_eq_sub, trunc32_zext64_shr18]
+  exact pos_q_bv e2 he2
+
+private theorem x86_pos_j_aux (a : BitVec 32) (j : Nat) (hJ : a + 125#32 = BitVec.ofNat 32 j)
+    (h1 : 64 ≤ j) (h2 : j < 128) :
+    (BitVec.truncate 8 a + 125#8 &&& 127#8 ^^^ 64#8) = BitVec.ofNat 8 (j - 64) := by
+  have hBase : BitVec.truncate 8 a + 125#8 = BitVec.ofNat 8 j := by
+    have hT := congrArg (BitVec.truncate 8) hJ
+    have hJ8 : BitVec.truncate 8 (BitVec.ofNat 32 j) = BitVec.ofNat 8 j := by
+      apply BitVec.eq_of_toNat_eq
+      simp only [BitVec.truncate_eq_setWidth, BitVec.toNat_setWidth, BitVec.toNat_ofNat]
+      omega
+    rw [← hJ8, ← hT]
+    apply BitVec.eq_of_toNat_eq
+    simp only [BitVec.toNat_add, BitVec.truncate_eq_setWidth, BitVec.toNat_setWidth,
+      show (125#8).toNat = 125 from rfl, show (125#32).toNat = 125 from rfl]
+    omega
+  rw [hBase]
+  exact u8_and127_xor64 j h1 h2
 
 private theorem x86_pos_j (e2 : Nat) (he2 : e2 < 970) :
     (BitVec.truncate 8 (BitVec.ofNat 32 (f64PosQ e2) - BitVec.truncate 32 (BitVec.ofNat 64 e2) +
       (BitVec.ofNat 32 (f64PosQ e2) * 1217359#32) >>> 19) + 125#8 &&& 127#8 ^^^ 64#8) =
     BitVec.ofNat 8 (f64PosJ e2 - 64) := by
-  have h := x86PosOk_all e2 he2
-  simp only [x86PosOk, Bool.and_eq_true, beq_iff_eq] at h
-  exact h.2
+  have ⟨_, hj1, hj2⟩ := pos_bounds e2 he2
+  have hJ := pos_j_bv e2 he2
+  rw [BitVec.zero_add] at hJ
+  exact x86_pos_j_aux _ _ hJ hj1 hj2
 
 private def pow5Factor (v : Nat) : Nat :=
   if h : 0 < v ∧ v % 5 = 0 then 1 + pow5Factor (v / 5) else 0
@@ -208,7 +247,10 @@ private theorem adc_neg1_ult_eq (vp k q : Nat) (hvp : vp < 2 ^ 64) (hk : k < 2 ^
   · have hlt : ¬(k < q) := by omega
     simp only [hqk, hlt, decide_true, decide_false, Bool.false_eq_true, ↓reduceIte, BitVec.add_zero]
     rw [← BitVec.sub_eq_add_neg]
-    exact neg_ofNat_sub_wsub vp 1 hvp (by decide)
+    apply BitVec.eq_of_toNat_eq
+    simp only [BitVec.toNat_sub, BitVec.toNat_ofNat, wsub64, show (1#64).toNat = 1 from rfl,
+      Nat.mod_eq_of_lt hvp]
+    omega
   · have hlt : k < q := by omega
     simp only [hqk, hlt, decide_true, decide_false, Bool.false_eq_true, ↓reduceIte,
       BitVec.add_assoc, show (-1#64 : BitVec 64) + 1#64 = 0#64 from rfl,
@@ -228,9 +270,203 @@ private theorem add1_add_succ32 (c : BitVec 32) (k : Nat) :
   simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
   omega
 
+private theorem blk26_loop {runCfg : X86.RunCfg} {pl : LinkPlacement} {ctx : X86.SepProp}
+    [X86.SepPersistent ctx] {tls : Option (BitVec 64)} {x p : BitVec 64}
+    {ab : AllocaId → BitVec 64} {P : X86.SepProp}
+    (q k0 vp : Nat) (vrBv vmBv : BitVec 64)
+    (hq : q < 2 ^ 32) (hk0 : k0 < 2 ^ 32) (hvp : vp < 2 ^ 64)
+    (hExit : P ⊢ f64Wp runCfg pl ctx tls x p ab 30
+      [.int .w64 (BitVec.zeroExtend 64 (BitVec.ofNat 32 q)),
+       .int .w64 0xcccccccccccccccd#64,
+       .int .w64 vrBv,
+       .int .w64 vmBv,
+       .int .w64 (BitVec.ofNat 64 (wsub64 vp (if decide (q ≤ k0) = true then 1 else 0)))])
+    (k v : Nat) (c : BitVec 32)
+    (hk : pow5Factor v = k) (hv1 : 1 ≤ v) (hv : v < 2 ^ 64)
+    (hc : c + BitVec.ofNat 32 (k + 1) = BitVec.ofNat 32 k0) :
+    P ⊢ f64Wp runCfg pl ctx tls x p ab 26
+      [.int .w64 0x3333333333333333#64, .int .w64 (BitVec.zeroExtend 64 c),
+       .int .w64 (BitVec.zeroExtend 64 (BitVec.ofNat 32 q)),
+       .int .w64 0xcccccccccccccccd#64,
+       .int .w64 vrBv,
+       .int .w64 (BitVec.ofNat 64 v),
+       .int .w64 vmBv,
+       .int .w64 (BitVec.ofNat 64 vp)] := by
+  unfold f64Wp; prog_steps_block; norm_l2
+  have ⟨hUle, hDiv⟩ := mul_inv5_props v hv
+  cases k with
+  | zero =>
+    have h5ne : v % 5 ≠ 0 := by
+      intro h5; unfold pow5Factor at hk
+      rw [dite_eq_left_of_eq_true (eq_true ⟨by omega, h5⟩)] at hk; omega
+    simp only [h5ne, decide_false] at hUle
+    simp only [hUle, Bool.false_eq_true, ↓reduceIte]
+    rw [show c + 1#32 = BitVec.ofNat 32 k0 from hc]
+    prog_steps_block; norm_l2
+    prog_steps_block
+    prog_steps_block
+    have hT32 : BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.ofNat 32 k0)) = BitVec.ofNat 32 k0 := by
+      apply BitVec.eq_of_toNat_eq; simp
+    rw [hT32, adc_neg1_ult_eq vp k0 q hvp hk0 hq _ (by decide)]
+    exact hExit
+  | succ k =>
+    have h5eq : v % 5 = 0 := Classical.byContradiction fun h5 => by
+      unfold pow5Factor at hk
+      rw [dite_eq_right_of_eq_false (eq_false (fun h => h5 h.2))] at hk; omega
+    have hk' : pow5Factor (v / 5) = k := by
+      unfold pow5Factor at hk
+      rw [dite_eq_left_of_eq_true (eq_true ⟨by omega, h5eq⟩)] at hk; omega
+    simp only [h5eq, decide_true] at hUle
+    rw [hUle, hDiv h5eq]
+    simp only [↓reduceIte]
+    exact blk26_loop q k0 vp vrBv vmBv hq hk0 hvp hExit k (v / 5) (c + 1#32) hk'
+      (by omega) (by omega) (by rw [add1_add_succ32]; exact hc)
+termination_by k
+
+private theorem blk20_loop {runCfg : X86.RunCfg} {pl : LinkPlacement} {ctx : X86.SepProp}
+    [X86.SepPersistent ctx] {tls : Option (BitVec 64)} {x p : BitVec 64}
+    {ab : AllocaId → BitVec 64} {P : X86.SepProp}
+    (q k0 : Nat) (vrBv mpBv vmBv vpBv : BitVec 64)
+    (hq : q < 2 ^ 32) (hk0 : k0 < 2 ^ 32)
+    (hExitTrue : decide (q ≤ k0) = true →
+      P ⊢ f64Wp runCfg pl ctx tls x p ab 32
+        [.int .w64 (BitVec.zeroExtend 64 (BitVec.ofNat 32 q)),
+         .int .w64 0xcccccccccccccccd#64,
+         .int .w64 vrBv,
+         .int .w64 (bvInsertBits 0 8 mpBv 1#64),
+         .int .w64 vmBv,
+         .int .w64 vpBv,
+         .int .w64 0#64])
+    (hExitFalse : decide (q ≤ k0) = false →
+      P ⊢ f64Wp runCfg pl ctx tls x p ab 30
+        [.int .w64 (BitVec.zeroExtend 64 (BitVec.ofNat 32 q)),
+         .int .w64 0xcccccccccccccccd#64,
+         .int .w64 vrBv,
+         .int .w64 vmBv,
+         .int .w64 vpBv])
+    (k v : Nat) (c : BitVec 32)
+    (hk : pow5Factor v = k) (hv1 : 1 ≤ v) (hv : v < 2 ^ 64)
+    (hc : c + BitVec.ofNat 32 (k + 1) = BitVec.ofNat 32 k0) :
+    P ⊢ f64Wp runCfg pl ctx tls x p ab 20
+      [.int .w64 0x3333333333333333#64, .int .w64 (BitVec.ofNat 64 v),
+       .int .w64 (BitVec.zeroExtend 64 c),
+       .int .w64 (BitVec.zeroExtend 64 (BitVec.ofNat 32 q)),
+       .int .w64 0xcccccccccccccccd#64,
+       .int .w64 vrBv,
+       .int .w64 mpBv,
+       .int .w64 vmBv,
+       .int .w64 vpBv] := by
+  unfold f64Wp; prog_steps_block; norm_l2
+  have ⟨hUle, hDiv⟩ := mul_inv5_props v hv
+  cases k with
+  | zero =>
+    have h5ne : v % 5 ≠ 0 := by
+      intro h5; unfold pow5Factor at hk
+      rw [dite_eq_left_of_eq_true (eq_true ⟨by omega, h5⟩)] at hk; omega
+    simp only [h5ne, decide_false] at hUle
+    simp only [hUle, Bool.false_eq_true, ↓reduceIte]
+    rw [show c + 1#32 = BitVec.ofNat 32 k0 from hc]
+    prog_steps_block; norm_l2
+    prog_steps_block; norm_l2
+    have hT32 : BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.ofNat 32 k0)) = BitVec.ofNat 32 k0 := by
+      apply BitVec.eq_of_toNat_eq; simp
+    simp only [hT32, L2.cmpPredInvert, evalCmpPred, ule_ofNat32 q k0 hq hk0]
+    by_cases hVm : decide (q ≤ k0) = true
+    · simp only [hVm, ↓reduceIte, bvInsertBits_0_8_truncate8_pub,
+        show (BitVec.truncate 8 1#64 &&& BitVec.truncate 8 1#64 != 0#8) = true from rfl]
+      exact hExitTrue hVm
+    · have hVmF : decide (q ≤ k0) = false := Bool.eq_false_iff.mpr hVm
+      simp only [hVmF, Bool.false_eq_true, ↓reduceIte, bvInsertBits_0_8_truncate8_pub,
+        show (BitVec.truncate 8 0#64 &&& BitVec.truncate 8 0#64 != 0#8) = false from rfl]
+      prog_steps_block
+      exact hExitFalse hVmF
+  | succ k =>
+    have h5eq : v % 5 = 0 := Classical.byContradiction fun h5 => by
+      unfold pow5Factor at hk
+      rw [dite_eq_right_of_eq_false (eq_false (fun h => h5 h.2))] at hk; omega
+    have hk' : pow5Factor (v / 5) = k := by
+      unfold pow5Factor at hk
+      rw [dite_eq_left_of_eq_true (eq_true ⟨by omega, h5eq⟩)] at hk; omega
+    simp only [h5eq, decide_true] at hUle
+    rw [hUle, hDiv h5eq]
+    simp only [↓reduceIte]
+    exact blk20_loop q k0 vrBv mpBv vmBv vpBv hq hk0 hExitTrue hExitFalse k (v / 5) (c + 1#32) hk'
+      (by omega) (by omega) (by rw [add1_add_succ32]; exact hc)
+termination_by k
+
+private theorem blk9_loop {runCfg : X86.RunCfg} {pl : LinkPlacement} {ctx : X86.SepProp}
+    [X86.SepPersistent ctx] {tls : Option (BitVec 64)} {x p : BitVec 64}
+    {ab : AllocaId → BitVec 64} {P : X86.SepProp}
+    (q k0 : Nat) (vrBv vmBv vpBv : BitVec 64)
+    (hq : q < 2 ^ 32) (hk0 : k0 < 2 ^ 32)
+    (hExitTrue : decide (q ≤ k0) = true → ∀ vrTzReg : BitVec 64, vrTzReg.truncate 8 = 1#8 →
+      P ⊢ f64Wp runCfg pl ctx tls x p ab 32
+        [.int .w64 (BitVec.zeroExtend 64 (BitVec.ofNat 32 q)),
+         .int .w64 0xcccccccccccccccd#64,
+         .int .w64 vrBv,
+         .int .w64 0#64,
+         .int .w64 vmBv,
+         .int .w64 vpBv,
+         .int .w64 vrTzReg])
+    (hExitFalse : decide (q ≤ k0) = false →
+      P ⊢ f64Wp runCfg pl ctx tls x p ab 30
+        [.int .w64 (BitVec.zeroExtend 64 (BitVec.ofNat 32 q)),
+         .int .w64 0xcccccccccccccccd#64,
+         .int .w64 vrBv,
+         .int .w64 vmBv,
+         .int .w64 vpBv])
+    (k v : Nat) (c : BitVec 32)
+    (hk : pow5Factor v = k) (hv1 : 1 ≤ v) (hv : v < 2 ^ 64)
+    (hc : c + BitVec.ofNat 32 (k + 1) = BitVec.ofNat 32 k0) :
+    P ⊢ f64Wp runCfg pl ctx tls x p ab 9
+      [.int .w64 0x3333333333333333#64, .int .w64 (BitVec.zeroExtend 64 c),
+       .int .w64 (BitVec.zeroExtend 64 (BitVec.ofNat 32 q)),
+       .int .w64 0xcccccccccccccccd#64,
+       .int .w64 vrBv,
+       .int .w64 vmBv,
+       .int .w64 vpBv,
+       .int .w64 (BitVec.ofNat 64 v)] := by
+  unfold f64Wp; prog_steps_block; norm_l2
+  have ⟨hUle, hDiv⟩ := mul_inv5_props v hv
+  cases k with
+  | zero =>
+    have h5ne : v % 5 ≠ 0 := by
+      intro h5; unfold pow5Factor at hk
+      rw [dite_eq_left_of_eq_true (eq_true ⟨by omega, h5⟩)] at hk; omega
+    simp only [h5ne, decide_false] at hUle
+    simp only [hUle, Bool.false_eq_true, ↓reduceIte]
+    rw [show c + 1#32 = BitVec.ofNat 32 k0 from hc]
+    prog_steps_block; norm_l2
+    simp only [show (BitVec.truncate 8 0#64 &&& BitVec.truncate 8 0#64 == 0#8) = true from rfl,
+      ↓reduceIte]
+    prog_steps_block; norm_l2
+    have hT32 : BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.ofNat 32 k0)) = BitVec.ofNat 32 k0 := by
+      apply BitVec.eq_of_toNat_eq; simp
+    simp only [hT32, L2.cmpPredInvert, evalCmpPred, ule_ofNat32 q k0 hq hk0]
+    by_cases hVr : decide (q ≤ k0) = true
+    · simp only [hVr, ↓reduceIte, bvInsertBits_0_8_truncate8_pub,
+        show (BitVec.truncate 8 1#64 &&& BitVec.truncate 8 1#64 != 0#8) = true from rfl]
+      exact hExitTrue hVr _ (by rw [bvInsertBits_0_8_truncate8_pub]; rfl)
+    · have hVrF : decide (q ≤ k0) = false := Bool.eq_false_iff.mpr hVr
+      simp only [hVrF, Bool.false_eq_true, ↓reduceIte, bvInsertBits_0_8_truncate8_pub,
+        show (BitVec.truncate 8 0#64 &&& BitVec.truncate 8 0#64 != 0#8) = false from rfl]
+      exact hExitFalse hVrF
+  | succ k =>
+    have h5eq : v % 5 = 0 := Classical.byContradiction fun h5 => by
+      unfold pow5Factor at hk
+      rw [dite_eq_right_of_eq_false (eq_false (fun h => h5 h.2))] at hk; omega
+    have hk' : pow5Factor (v / 5) = k := by
+      unfold pow5Factor at hk
+      rw [dite_eq_left_of_eq_true (eq_true ⟨by omega, h5eq⟩)] at hk; omega
+    simp only [h5eq, decide_true] at hUle
+    rw [hUle, hDiv h5eq]
+    simp only [↓reduceIte]
+    exact blk9_loop q k0 vrBv vmBv vpBv hq hk0 hExitTrue hExitFalse k (v / 5) (c + 1#32) hk'
+      (by omega) (by omega) (by rw [add1_add_succ32]; exact hc)
+termination_by k
+
 public section
 
-set_option maxRecDepth 32768 in
 /-- Step 3 non-negative exponent (`e2 ≥ 0`, `blk 6..11, 18..21, 25..29`): dispatches into `blk 30`
     (common) or `blk 32` (general) with the exact `d2dStep3Pos e2 m2 mms (m2 % 2 == 0)` state. -/
 theorem step3_pos_correct {runCfg : X86.RunCfg} {pl : LinkPlacement} {ctx : X86.SepProp}
@@ -287,8 +523,7 @@ theorem step3_pos_correct {runCfg : X86.RunCfg} {pl : LinkPlacement} {ctx : X86.
       (f64Arch runCfg pl ctx tls).symAddr (f64Env pl ctx tls).toV4 2 =
       pl.atomAddr invPow5SplitAtomId + BitVec.ofNat 64 (16 * q + 8) := by
     rw [f64_symAddr_2, shl4_ofNat q (by omega), BitVec.add_comm, BitVec.add_assoc, BitVec.add_comm 8#64,
-      ← BitVec.add_assoc]
-    exact add_ofNat_add8 _ _
+      ← BitVec.add_assoc, BitVec.ofNat_add, BitVec.add_assoc]
   refine X86.Entails.trans (by sep_perm :
     _ ⊢ (X86.ptsTo (pl.atomAddr invPow5SplitAtomId) .discarded invPow5SplitBytes ∗
       (X86.ptsTo (pl.atomAddr pow5SplitAtomId) .discarded pow5SplitBytes ∗
@@ -393,259 +628,98 @@ theorem step3_pos_correct {runCfg : X86.RunCfg} {pl : LinkPlacement} {ctx : X86.
         have hMpBv : BitVec.ofNat 64 (4 * m2) ||| 2#64 = BitVec.ofNat 64 (4 * m2 + 2) :=
           BitVec.eq_of_toNat_eq (by rw [hMp, BitVec.toNat_ofNat]; omega)
         rw [hMpBv]
-        let P := X86.ptsTo (ab 0) .full (AsmCore.leBytes64 (BitVec.ofNat 64 m2)) ∗
-          X86.ptsTo (pl.atomAddr invPow5SplitAtomId) .discarded invPow5SplitBytes ∗
-          X86.ptsTo (pl.atomAddr pow5SplitAtomId) .discarded pow5SplitBytes ∗
-          X86.ptsTo (pl.atomAddr digitTableAtomId) .discarded digitTableBytes ∗
-          X86.ptsTo (ab 0 + 8#64) .full (AsmCore.leBytes64 p) ∗
-          X86.ptsTo (ab 0 + 16#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 sign.toNat)) ∗
-          X86.ptsTo p .full bufS
         let k0 := pow5Factor (4 * m2 + 2)
         have hk0Lt : k0 < 28 := pow5Factor_lt64 (by omega) (by omega)
-        have hLoop26 : ∀ k v (c : BitVec 32), pow5Factor v = k → 1 ≤ v → v < 2 ^ 64 →
-            c + BitVec.ofNat 32 (k + 1) = BitVec.ofNat 32 k0 →
-            P ⊢ wpBlockTerm (f64Arch runCfg pl ctx tls) .erased (f64Env pl ctx tls).toV4
-              (f64Env pl ctx tls).callCfg f64Fn ab (f64Post x p ab) (f64Post x p ab)
-              (fun o _ => runCfg.onExit o) 26
-              [.int .w64 0x3333333333333333#64, .int .w64 (BitVec.zeroExtend 64 c),
-               .int .w64 (BitVec.zeroExtend 64 (BitVec.ofNat 32 q)),
-               .int .w64 0xcccccccccccccccd#64,
-               .int .w64 (BitVec.ofNat 64 (mulShift64 (4 * m2) (pow5InvSplit q) j)),
-               .int .w64 (BitVec.ofNat 64 v),
-               .int .w64 (BitVec.ofNat 64 (mulShift64 (4 * m2 - 1 - mms) (pow5InvSplit q) j)),
-               .int .w64 (BitVec.ofNat 64 (mulShift64 (4 * m2 + 2) (pow5InvSplit q) j))] := by
-          intro k
-          induction k with
-          | zero =>
-            intro v c hk hv1 hv hc
-            have h5ne : v % 5 ≠ 0 := by
-              intro h5; unfold pow5Factor at hk
-              rw [dite_eq_left_of_eq_true (eq_true ⟨by omega, h5⟩)] at hk; omega
-            prog_steps_block; norm_l2
-            have hUle := (mul_inv5_props v hv).1
-            simp only [h5ne, decide_false] at hUle
-            simp only [hUle, Bool.false_eq_true, ↓reduceIte]
-            rw [show c + 1#32 = BitVec.ofNat 32 k0 from hc]
-            prog_steps_block; norm_l2
-            prog_steps_block
-            prog_steps_block
-            have hModel : d2dStep3Pos e2 m2 mms (m2 % 2 == 0) =
-                ⟨mulShift64 (4 * m2) (pow5InvSplit q) j,
-                 wsub64 (mulShift64 (4 * m2 + 2) (pow5InvSplit q) j)
-                   (if multipleOfPowerOf5 (4 * m2 + 2) q = true then 1 else 0),
-                 mulShift64 (4 * m2 - 1 - mms) (pow5InvSplit q) j,
-                 (q : Int), false, false⟩ := by
-              simp only [d2dStep3Pos, show f64PosQ e2 ≤ 21 by omega, show ¬(4 * m2 % 5 = 0) by omega,
-                show (m2 % 2 == 0) = false by simp [hOdd'], Bool.false_eq_true, ↓reduceIte, q, j, f64PosQ, f64PosJ]
-            have hT32 : BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.ofNat 32 k0)) = BitVec.ofNat 32 k0 := by
-              apply BitVec.eq_of_toNat_eq; simp
-            refine X86.Entails.trans hPermBack2 ?_
-            have hC := hCommon (by rw [hModel]) (by rw [hModel])
-            rw [hModel] at hC
-            rw [hT32, adc_neg1_ult_eq (mulShift64 (4 * m2 + 2) (pow5InvSplit q) j) k0 q
-              (Nat.mod_lt _ (by decide)) (by omega) (by omega) _ (by decide),
-              pow5Factor_ge_iff (by omega : 1 ≤ 4 * m2 + 2) q]
-            simpa only [f64Wp, show BitVec.ofInt 32 (q : Int) = BitVec.ofNat 32 q from rfl] using hC
-          | succ k ih =>
-            intro v c hk hv1 hv hc
-            have h5eq : v % 5 = 0 := Classical.byContradiction fun h5 => by
-              unfold pow5Factor at hk
-              rw [dite_eq_right_of_eq_false (eq_false (fun h => h5 h.2))] at hk; omega
-            have hk' : pow5Factor (v / 5) = k := by
-              unfold pow5Factor at hk
-              rw [dite_eq_left_of_eq_true (eq_true ⟨by omega, h5eq⟩)] at hk; omega
-            prog_steps_block; norm_l2
-            have ⟨hUle, hDiv⟩ := mul_inv5_props v hv
-            simp only [h5eq, decide_true] at hUle
-            rw [hUle, hDiv h5eq]
-            simp only [↓reduceIte]
-            exact ih (v / 5) (c + 1#32) hk' (by omega) (by omega) (by rw [add1_add_succ32]; exact hc)
-        exact hLoop26 k0 (4 * m2 + 2) 4294967295#32 rfl (by omega) (by omega) (neg1_add_succ32 k0)
+        have hModel : d2dStep3Pos e2 m2 mms (m2 % 2 == 0) =
+            ⟨mulShift64 (4 * m2) (pow5InvSplit q) j,
+             wsub64 (mulShift64 (4 * m2 + 2) (pow5InvSplit q) j)
+               (if multipleOfPowerOf5 (4 * m2 + 2) q = true then 1 else 0),
+             mulShift64 (4 * m2 - 1 - mms) (pow5InvSplit q) j,
+             (q : Int), false, false⟩ := by
+          simp only [d2dStep3Pos, show f64PosQ e2 ≤ 21 by omega, show ¬(4 * m2 % 5 = 0) by omega,
+            show (m2 % 2 == 0) = false by simp [hOdd'], Bool.false_eq_true, ↓reduceIte, q, j, f64PosQ, f64PosJ]
+        refine blk26_loop q k0 (mulShift64 (4 * m2 + 2) (pow5InvSplit q) j) _ _
+          (by omega) (by omega) (Nat.mod_lt _ (Nat.two_pow_pos 64)) ?_ k0 (4 * m2 + 2) 4294967295#32
+          rfl (by omega) (by omega) (neg1_add_succ32 k0)
+        refine X86.Entails.trans hPermBack2 ?_
+        have hC := hCommon (by rw [hModel]) (by rw [hModel])
+        rw [hModel] at hC
+        rw [pow5Factor_ge_iff (by omega : 1 ≤ 4 * m2 + 2) q]
+        simpa only [show BitVec.ofInt 32 (q : Int) = BitVec.ofNat 32 q from rfl] using hC
       · -- `m2 % 2 = 0` (`acceptBounds = true`): `blk 19` -> `blk 20` -> `blk 21` -> `blk 28` -> `blk 32` / `blk 30`
         rename_i hEven
         have hEven' : m2 % 2 = 0 := Classical.byContradiction fun h => hEven (decide_eq_true h)
         prog_steps_block; norm_l2
         rw [not_zext_add_eq m2 mms hm1 hm2 hmms]
-        let P := X86.ptsTo (ab 0) .full (AsmCore.leBytes64 (BitVec.ofNat 64 m2)) ∗
-          X86.ptsTo (pl.atomAddr invPow5SplitAtomId) .discarded invPow5SplitBytes ∗
-          X86.ptsTo (pl.atomAddr pow5SplitAtomId) .discarded pow5SplitBytes ∗
-          X86.ptsTo (pl.atomAddr digitTableAtomId) .discarded digitTableBytes ∗
-          X86.ptsTo (ab 0 + 8#64) .full (AsmCore.leBytes64 p) ∗
-          X86.ptsTo (ab 0 + 16#64) .full (AsmCore.leBytes64 (BitVec.ofNat 64 sign.toNat)) ∗
-          X86.ptsTo p .full bufS
         let k0 := pow5Factor (4 * m2 - 1 - mms)
         have hk0Lt : k0 < 28 := pow5Factor_lt64 (by omega) (by omega)
-        have hLoop20 : ∀ k v (c : BitVec 32), pow5Factor v = k → 1 ≤ v → v < 2 ^ 64 →
-            c + BitVec.ofNat 32 (k + 1) = BitVec.ofNat 32 k0 →
-            P ⊢ wpBlockTerm (f64Arch runCfg pl ctx tls) .erased (f64Env pl ctx tls).toV4
-              (f64Env pl ctx tls).callCfg f64Fn ab (f64Post x p ab) (f64Post x p ab)
-              (fun o _ => runCfg.onExit o) 20
-              [.int .w64 0x3333333333333333#64, .int .w64 (BitVec.ofNat 64 v),
-               .int .w64 (BitVec.zeroExtend 64 c),
-               .int .w64 (BitVec.zeroExtend 64 (BitVec.ofNat 32 q)),
-               .int .w64 0xcccccccccccccccd#64,
-               .int .w64 (BitVec.ofNat 64 (mulShift64 (4 * m2) (pow5InvSplit q) j)),
-               .int .w64 (BitVec.ofNat 64 (4 * m2) ||| 2#64),
-               .int .w64 (BitVec.ofNat 64 (mulShift64 (4 * m2 - 1 - mms) (pow5InvSplit q) j)),
-               .int .w64 (BitVec.ofNat 64 (mulShift64 (4 * m2 + 2) (pow5InvSplit q) j))] := by
-          intro k
-          induction k with
-          | zero =>
-            intro v c hk hv1 hv hc
-            have h5ne : v % 5 ≠ 0 := by
-              intro h5; unfold pow5Factor at hk
-              rw [dite_eq_left_of_eq_true (eq_true ⟨by omega, h5⟩)] at hk; omega
-            prog_steps_block; norm_l2
-            have hUle := (mul_inv5_props v hv).1
-            simp only [h5ne, decide_false] at hUle
-            simp only [hUle, Bool.false_eq_true, ↓reduceIte]
-            rw [show c + 1#32 = BitVec.ofNat 32 k0 from hc]
-            prog_steps_block; norm_l2
-            prog_steps_block; norm_l2
-            have hT32 : BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.ofNat 32 k0)) = BitVec.ofNat 32 k0 := by
-              apply BitVec.eq_of_toNat_eq; simp
-            have hGe : (BitVec.ofNat 32 q).ule (BitVec.ofNat 32 k0) =
-                multipleOfPowerOf5 (4 * m2 - 1 - mms) q := by
-              rw [ule_ofNat32 q k0 (by omega) (by omega)]
-              exact pow5Factor_ge_iff (by omega : 1 ≤ 4 * m2 - 1 - mms) q
-            simp only [hT32, L2.cmpPredInvert, evalCmpPred, hGe]
-            by_cases hVm : multipleOfPowerOf5 (4 * m2 - 1 - mms) q = true
-            · simp only [hVm, ↓reduceIte, bvInsertBits_0_8_truncate8_pub,
-                show (BitVec.truncate 8 1#64 &&& BitVec.truncate 8 1#64 != 0#8) = true from rfl]
-              have hModel : d2dStep3Pos e2 m2 mms (m2 % 2 == 0) =
-                  ⟨mulShift64 (4 * m2) (pow5InvSplit q) j,
-                   mulShift64 (4 * m2 + 2) (pow5InvSplit q) j,
-                   mulShift64 (4 * m2 - 1 - mms) (pow5InvSplit q) j,
-                   (q : Int), true, false⟩ := by
-                simp only [d2dStep3Pos, show f64PosQ e2 ≤ 21 by omega, show ¬(4 * m2 % 5 = 0) by omega,
-                  show (m2 % 2 == 0) = true by simp [hEven'], hVm, ↓reduceIte, q, j, f64PosQ, f64PosJ]
-              refine X86.Entails.trans hPermBack2 ?_
-              have hG := hGeneral (by rw [hModel]; exact Or.inl rfl)
-                (bvInsertBits 0 8 (BitVec.ofNat 64 (4 * m2) ||| 2#64) 1#64) 0#64
-                (by rw [hModel, bvInsertBits_0_8_truncate8_pub]; rfl) (by rw [hModel]; rfl)
-              rw [hModel] at hG
-              simpa only [f64Wp, show BitVec.ofInt 32 (q : Int) = BitVec.ofNat 32 q from rfl] using hG
-            · have hVmF : multipleOfPowerOf5 (4 * m2 - 1 - mms) q = false := Bool.eq_false_iff.mpr hVm
-              simp only [hVmF, Bool.false_eq_true, ↓reduceIte, bvInsertBits_0_8_truncate8_pub,
-                show (BitVec.truncate 8 0#64 &&& BitVec.truncate 8 0#64 != 0#8) = false from rfl]
-              prog_steps_block
-              have hModel : d2dStep3Pos e2 m2 mms (m2 % 2 == 0) =
-                  ⟨mulShift64 (4 * m2) (pow5InvSplit q) j,
-                   mulShift64 (4 * m2 + 2) (pow5InvSplit q) j,
-                   mulShift64 (4 * m2 - 1 - mms) (pow5InvSplit q) j,
-                   (q : Int), false, false⟩ := by
-                simp only [d2dStep3Pos, show f64PosQ e2 ≤ 21 by omega, show ¬(4 * m2 % 5 = 0) by omega,
-                  show (m2 % 2 == 0) = true by simp [hEven'], hVmF, ↓reduceIte, q, j, f64PosQ, f64PosJ]
-              refine X86.Entails.trans hPermBack2 ?_
-              have hC := hCommon (by rw [hModel]) (by rw [hModel])
-              rw [hModel] at hC
-              simpa only [f64Wp, show BitVec.ofInt 32 (q : Int) = BitVec.ofNat 32 q from rfl] using hC
-          | succ k ih =>
-            intro v c hk hv1 hv hc
-            have h5eq : v % 5 = 0 := Classical.byContradiction fun h5 => by
-              unfold pow5Factor at hk
-              rw [dite_eq_right_of_eq_false (eq_false (fun h => h5 h.2))] at hk; omega
-            have hk' : pow5Factor (v / 5) = k := by
-              unfold pow5Factor at hk
-              rw [dite_eq_left_of_eq_true (eq_true ⟨by omega, h5eq⟩)] at hk; omega
-            prog_steps_block; norm_l2
-            have ⟨hUle, hDiv⟩ := mul_inv5_props v hv
-            simp only [h5eq, decide_true] at hUle
-            rw [hUle, hDiv h5eq]
-            simp only [↓reduceIte]
-            exact ih (v / 5) (c + 1#32) hk' (by omega) (by omega) (by rw [add1_add_succ32]; exact hc)
-        exact hLoop20 k0 (4 * m2 - 1 - mms) 4294967295#32 rfl (by omega) (by omega) (neg1_add_succ32 k0)
+        have hP5 := pow5Factor_ge_iff (by omega : 1 ≤ 4 * m2 - 1 - mms) q
+        refine blk20_loop q k0 _ _ _ _ (by omega) (by omega) ?_ ?_ k0 (4 * m2 - 1 - mms) 4294967295#32
+          rfl (by omega) (by omega) (neg1_add_succ32 k0)
+        · intro hGe
+          have hVm : multipleOfPowerOf5 (4 * m2 - 1 - mms) q = true := by rw [← hP5]; exact hGe
+          have hModel : d2dStep3Pos e2 m2 mms (m2 % 2 == 0) =
+              ⟨mulShift64 (4 * m2) (pow5InvSplit q) j,
+               mulShift64 (4 * m2 + 2) (pow5InvSplit q) j,
+               mulShift64 (4 * m2 - 1 - mms) (pow5InvSplit q) j,
+               (q : Int), true, false⟩ := by
+            simp only [d2dStep3Pos, show f64PosQ e2 ≤ 21 by omega, show ¬(4 * m2 % 5 = 0) by omega,
+              show (m2 % 2 == 0) = true by simp [hEven'], hVm, ↓reduceIte, q, j, f64PosQ, f64PosJ]
+          refine X86.Entails.trans hPermBack2 ?_
+          have hG := hGeneral (by rw [hModel]; exact Or.inl rfl)
+            (bvInsertBits 0 8 (BitVec.ofNat 64 (4 * m2) ||| 2#64) 1#64) 0#64
+            (by rw [hModel, bvInsertBits_0_8_truncate8_pub]; rfl) (by rw [hModel]; rfl)
+          rw [hModel] at hG
+          simpa only [show BitVec.ofInt 32 (q : Int) = BitVec.ofNat 32 q from rfl] using hG
+        · intro hGe
+          have hVmF : multipleOfPowerOf5 (4 * m2 - 1 - mms) q = false := by rw [← hP5]; exact hGe
+          have hModel : d2dStep3Pos e2 m2 mms (m2 % 2 == 0) =
+              ⟨mulShift64 (4 * m2) (pow5InvSplit q) j,
+               mulShift64 (4 * m2 + 2) (pow5InvSplit q) j,
+               mulShift64 (4 * m2 - 1 - mms) (pow5InvSplit q) j,
+               (q : Int), false, false⟩ := by
+            simp only [d2dStep3Pos, show f64PosQ e2 ≤ 21 by omega, show ¬(4 * m2 % 5 = 0) by omega,
+              show (m2 % 2 == 0) = true by simp [hEven'], hVmF, ↓reduceIte, q, j, f64PosQ, f64PosJ]
+          refine X86.Entails.trans hPermBack2 ?_
+          have hC := hCommon (by rw [hModel]) (by rw [hModel])
+          rw [hModel] at hC
+          simpa only [show BitVec.ofInt 32 (q : Int) = BitVec.ofNat 32 q from rfl] using hC
     · -- `4 * m2 % 5 = 0` (`blk 8` -> `blk 9` -> `blk 10` -> `blk 29` -> `blk 32` / `blk 30`)
       rename_i hEq5
       have hEq5' : 4 * m2 % 5 = 0 := Classical.byContradiction fun h => hEq5 (decide_eq_true h)
       prog_steps_block
-      let P := X86.ptsTo (pl.atomAddr invPow5SplitAtomId) .discarded invPow5SplitBytes ∗
-        X86.ptsTo (pl.atomAddr pow5SplitAtomId) .discarded pow5SplitBytes ∗
-        X86.ptsTo (pl.atomAddr digitTableAtomId) .discarded digitTableBytes ∗
-        f64Stack3 ab (BitVec.ofNat 64 m2) p (BitVec.ofNat 64 sign.toNat) ∗
-        X86.ptsTo p .full bufS
       let k0 := pow5Factor (4 * m2)
       have hk0Lt : k0 < 28 := pow5Factor_lt64 (by omega) (by omega)
-      have hLoop9 : ∀ k v (c : BitVec 32), pow5Factor v = k → 1 ≤ v → v < 2 ^ 64 →
-          c + BitVec.ofNat 32 (k + 1) = BitVec.ofNat 32 k0 →
-          P ⊢ wpBlockTerm (f64Arch runCfg pl ctx tls) .erased (f64Env pl ctx tls).toV4
-            (f64Env pl ctx tls).callCfg f64Fn ab (f64Post x p ab) (f64Post x p ab)
-            (fun o _ => runCfg.onExit o) 9
-            [.int .w64 0x3333333333333333#64, .int .w64 (BitVec.zeroExtend 64 c),
-             .int .w64 (BitVec.zeroExtend 64 (BitVec.ofNat 32 q)),
-             .int .w64 0xcccccccccccccccd#64,
-             .int .w64 (BitVec.ofNat 64 (mulShift64 (4 * m2) (pow5InvSplit q) j)),
-             .int .w64 (BitVec.ofNat 64 (mulShift64 (4 * m2 - 1 - mms) (pow5InvSplit q) j)),
-             .int .w64 (BitVec.ofNat 64 (mulShift64 (4 * m2 + 2) (pow5InvSplit q) j)),
-             .int .w64 (BitVec.ofNat 64 v)] := by
-        intro k
-        induction k with
-        | zero =>
-          intro v c hk hv1 hv hc
-          have h5ne : v % 5 ≠ 0 := by
-            intro h5; unfold pow5Factor at hk
-            rw [dite_eq_left_of_eq_true (eq_true ⟨by omega, h5⟩)] at hk; omega
-          prog_steps_block; norm_l2
-          have hUle := (mul_inv5_props v hv).1
-          simp only [h5ne, decide_false] at hUle
-          simp only [hUle, Bool.false_eq_true, ↓reduceIte]
-          rw [show c + 1#32 = BitVec.ofNat 32 k0 from hc]
-          prog_steps_block; norm_l2
-          simp only [show (BitVec.truncate 8 0#64 &&& BitVec.truncate 8 0#64 == 0#8) = true from rfl,
-            ↓reduceIte]
-          prog_steps_block; norm_l2
-          have hT32 : BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.ofNat 32 k0)) = BitVec.ofNat 32 k0 := by
-            apply BitVec.eq_of_toNat_eq; simp
-          have hGe : (BitVec.ofNat 32 q).ule (BitVec.ofNat 32 k0) =
-              multipleOfPowerOf5 (4 * m2) q := by
-            rw [ule_ofNat32 q k0 (by omega) (by omega)]
-            exact pow5Factor_ge_iff (by omega : 1 ≤ 4 * m2) q
-          simp only [hT32, L2.cmpPredInvert, evalCmpPred, hGe]
-          by_cases hVr : multipleOfPowerOf5 (4 * m2) q = true
-          · simp only [hVr, ↓reduceIte, bvInsertBits_0_8_truncate8_pub,
-              show (BitVec.truncate 8 1#64 &&& BitVec.truncate 8 1#64 != 0#8) = true from rfl]
-            have hModel : d2dStep3Pos e2 m2 mms (m2 % 2 == 0) =
-                ⟨mulShift64 (4 * m2) (pow5InvSplit q) j,
-                 mulShift64 (4 * m2 + 2) (pow5InvSplit q) j,
-                 mulShift64 (4 * m2 - 1 - mms) (pow5InvSplit q) j,
-                 (q : Int), false, true⟩ := by
-              simp only [d2dStep3Pos, show f64PosQ e2 ≤ 21 by omega, hEq5', hVr, ↓reduceIte,
-                q, j, f64PosQ, f64PosJ]
-            refine X86.Entails.trans hPermBack ?_
-            have hG := hGeneral (by rw [hModel]; exact Or.inr rfl)
-              0#64 (bvInsertBits 0 8 (BitVec.ofNat 64 v * 0xcccccccccccccccd#64) 1#64)
-              (by rw [hModel]; rfl) (by rw [hModel, bvInsertBits_0_8_truncate8_pub]; rfl)
-            rw [hModel] at hG
-            simpa only [f64Wp, show BitVec.ofInt 32 (q : Int) = BitVec.ofNat 32 q from rfl] using hG
-          · have hVrF : multipleOfPowerOf5 (4 * m2) q = false := Bool.eq_false_iff.mpr hVr
-            simp only [hVrF, Bool.false_eq_true, ↓reduceIte, bvInsertBits_0_8_truncate8_pub,
-              show (BitVec.truncate 8 0#64 &&& BitVec.truncate 8 0#64 != 0#8) = false from rfl]
-            have hModel : d2dStep3Pos e2 m2 mms (m2 % 2 == 0) =
-                ⟨mulShift64 (4 * m2) (pow5InvSplit q) j,
-                 mulShift64 (4 * m2 + 2) (pow5InvSplit q) j,
-                 mulShift64 (4 * m2 - 1 - mms) (pow5InvSplit q) j,
-                 (q : Int), false, false⟩ := by
-              simp only [d2dStep3Pos, show f64PosQ e2 ≤ 21 by omega, hEq5', hVrF, ↓reduceIte,
-                q, j, f64PosQ, f64PosJ]
-            refine X86.Entails.trans hPermBack ?_
-            have hC := hCommon (by rw [hModel]) (by rw [hModel])
-            rw [hModel] at hC
-            simpa only [f64Wp, show BitVec.ofInt 32 (q : Int) = BitVec.ofNat 32 q from rfl] using hC
-        | succ k ih =>
-          intro v c hk hv1 hv hc
-          have h5eq : v % 5 = 0 := Classical.byContradiction fun h5 => by
-            unfold pow5Factor at hk
-            rw [dite_eq_right_of_eq_false (eq_false (fun h => h5 h.2))] at hk; omega
-          have hk' : pow5Factor (v / 5) = k := by
-            unfold pow5Factor at hk
-            rw [dite_eq_left_of_eq_true (eq_true ⟨by omega, h5eq⟩)] at hk; omega
-          prog_steps_block; norm_l2
-          have ⟨hUle, hDiv⟩ := mul_inv5_props v hv
-          simp only [h5eq, decide_true] at hUle
-          rw [hUle, hDiv h5eq]
-          simp only [↓reduceIte]
-          exact ih (v / 5) (c + 1#32) hk' (by omega) (by omega) (by rw [add1_add_succ32]; exact hc)
-      exact hLoop9 k0 (4 * m2) 4294967295#32 rfl (by omega) (by omega) (neg1_add_succ32 k0)
+      have hP5 := pow5Factor_ge_iff (by omega : 1 ≤ 4 * m2) q
+      refine blk9_loop q k0 _ _ _ (by omega) (by omega) ?_ ?_ k0 (4 * m2) 4294967295#32
+        rfl (by omega) (by omega) (neg1_add_succ32 k0)
+      · intro hGe vrTzReg hVrReg
+        have hVr : multipleOfPowerOf5 (4 * m2) q = true := by rw [← hP5]; exact hGe
+        have hModel : d2dStep3Pos e2 m2 mms (m2 % 2 == 0) =
+            ⟨mulShift64 (4 * m2) (pow5InvSplit q) j,
+             mulShift64 (4 * m2 + 2) (pow5InvSplit q) j,
+             mulShift64 (4 * m2 - 1 - mms) (pow5InvSplit q) j,
+             (q : Int), false, true⟩ := by
+          simp only [d2dStep3Pos, show f64PosQ e2 ≤ 21 by omega, hEq5', hVr, ↓reduceIte,
+            q, j, f64PosQ, f64PosJ]
+        refine X86.Entails.trans hPermBack ?_
+        have hG := hGeneral (by rw [hModel]; exact Or.inr rfl) 0#64 vrTzReg
+          (by rw [hModel]; rfl) (by rw [hModel, hVrReg]; rfl)
+        rw [hModel] at hG
+        simpa only [show BitVec.ofInt 32 (q : Int) = BitVec.ofNat 32 q from rfl] using hG
+      · intro hGe
+        have hVrF : multipleOfPowerOf5 (4 * m2) q = false := by rw [← hP5]; exact hGe
+        have hModel : d2dStep3Pos e2 m2 mms (m2 % 2 == 0) =
+            ⟨mulShift64 (4 * m2) (pow5InvSplit q) j,
+             mulShift64 (4 * m2 + 2) (pow5InvSplit q) j,
+             mulShift64 (4 * m2 - 1 - mms) (pow5InvSplit q) j,
+             (q : Int), false, false⟩ := by
+          simp only [d2dStep3Pos, show f64PosQ e2 ≤ 21 by omega, hEq5', hVrF, ↓reduceIte,
+            q, j, f64PosQ, f64PosJ]
+        refine X86.Entails.trans hPermBack ?_
+        have hC := hCommon (by rw [hModel]) (by rw [hModel])
+        rw [hModel] at hC
+        simpa only [show BitVec.ofInt 32 (q : Int) = BitVec.ofNat 32 q from rfl] using hC
 
 end
 

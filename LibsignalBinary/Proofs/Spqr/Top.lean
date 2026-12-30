@@ -369,11 +369,11 @@ theorem spqr_full_satisfies {pl : LinkPlacement} (hpl : SpqrFullPlacement pl) :
   vec_deque_chain_epoch_grow_ok m hdrP oc links pa sa aSN rSN hctx hsh hal hre hmc hmm :=
     vec_deque_chain_epoch_grow_sym_ok m hdrP oc links pa sa aSN rSN hpl.chain
       (to_chainCode hctx) hsh hal hre hmc hmm
-  mk_cpu_init_deps _ _ _ _ _ _ _ hctx honce hcas hswp hhw :=
+  mk_cpu_init_deps _ _ _ _ _ _ _ hctx honce hcas hswp hhw hpmull :=
     { storage_align := hpl.gf16.storage_align, sym_once := hpl.sym_once_call, code_once := honce
       code_cpu := to_cpu hctx, ven_cas1 := hpl.ven_once_cas1, ven_cas2 := hpl.ven_once_cas2
       ven_swp := hpl.ven_once_swp, ven_init := hpl.ven_cpu_init
-      cas_ok := hcas, swp_ok := hswp, hwcap_ok := hhw }
+      cas_ok := hcas, swp_ok := hswp, hwcap_ok := hhw, pmull_ok := hpmull }
   use_accelerated_once_call_ok clP optP lse dqL fl hwV hwSN hwPr hwPo hdeps :=
     use_accelerated_once_call_sym_ok clP optP lse dqL fl hwV hwSN hwPr hwPo hdeps
   once_call_unpacked_ok clP optP lse dqL fl hwV hwSN hwPr hwPo hdeps :=

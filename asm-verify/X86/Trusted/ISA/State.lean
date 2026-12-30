@@ -83,6 +83,17 @@ def empty : RegFile := {}
 def agreeExcept (mask : BitVec 16) (r1 r2 : RegFile) : Prop :=
   ∀ r : Reg64, mask.getLsbD r.toNat = false → r1.get r = r2.get r
 
+/-- Two register files agree on every register outside `fullMask ∪ hi32Mask`, and agree on the low
+    32 bits (`[31:0]`) of every register in `hi32Mask \ fullMask` while leaving bits `[63:32]`
+    arbitrary (used for 32-bit `BSF`/`BSR` with `src = 0` per SDM Footnote 1 and 32-bit
+    `CMPXCHG` mismatch across Intel vs. AMD silicon). -/
+def agreeExceptMask (fullMask hi32Mask : BitVec 16) (r1 r2 : RegFile) : Prop :=
+  ∀ r : Reg64, fullMask.getLsbD r.toNat = false →
+    if hi32Mask.getLsbD r.toNat then
+      (r1.get r).truncate 32 = (r2.get r).truncate 32
+    else
+      r1.get r = r2.get r
+
 end RegFile
 
 /-! ## SSE/SSE2 XMM Register File (`XmmRegFile`) -/

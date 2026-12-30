@@ -14,8 +14,6 @@ public import Computational.Proofs.SpecLemmas.Game.StatementBinaryHarnessCore --
 public import Computational.Proofs.LibsignalCli.Entry.CliPqEntryBridges -- proof-setup: allow-public-import
 public import Computational.Proofs.LibsignalCli.Entry.CliPqReachSize -- proof-setup: allow-public-import
 import Computational.Proofs.LibsignalCli.Entry.CliPqSessionCap
-import all Init.Data.String.Defs
-import all Init.Data.Repr
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Correctness.Crypto
 import LibsignalBinary.UntrustedSpecs.Wire.ProtoCodec
 import LibsignalBinary.UntrustedSpecs.SignalSession.PqSession
@@ -77,9 +75,33 @@ theorem bhReadProstVarint_varint_append (n : ℕ) :
 
 /-! ## Directory invariants and step preservation -/
 
+private theorem byteArray_loop_len (bs : ByteArray) (i : Nat) (r : List UInt8) (hi : i ≤ bs.size) :
+    (ByteArray.toList.loop bs i r).length = bs.size - i + r.length := by
+  unfold ByteArray.toList.loop
+  split
+  · next hlt =>
+    have ih := byteArray_loop_len bs (i + 1) (bs.get! i :: r) (by omega)
+    simp only [List.length_cons] at ih
+    omega
+  · next hge =>
+    simp only [List.length_reverse]
+    omega
+termination_by bs.size - i
+
 private theorem textBytes_addrE_length_lt (P : Party) :
     (textBytes (partyAddress P).text).length < 2 ^ 31 := by
-  cases P <;> decide +kernel
+  have h1 : ∀ s : String, (textBytes s).length = s.utf8ByteSize := fun s => by
+    unfold textBytes CryptoVerification.LibsignalTripleRatchetRepr.utf8 ByteArray.toList
+    rw [List.length_map, byteArray_loop_len _ 0 [] (Nat.zero_le _), String.toUTF8_eq_toByteArray]
+    simp [String.size_toByteArray]
+  have hn : (partyAddressName P).utf8ByteSize ≤ 64 := by cases P <;> decide
+  have hd : ".".utf8ByteSize = 1 := by decide
+  have ht1 : toString (1 : Nat) = String.singleton (Nat.digitChar 1) := Nat.repr_of_lt (by omega)
+  have hc := Char.utf8Size_le_four (Nat.digitChar 1)
+  rw [h1]
+  simp only [Address.text, partyAddress, ht1, String.utf8ByteSize_append,
+    String.utf8ByteSize_singleton]
+  omega
 
 private theorem le32_length_lt (v : BitVec 32) : (le32 v).length < 2 ^ 31 := by
   simp [le32]

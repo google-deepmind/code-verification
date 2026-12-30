@@ -14,7 +14,6 @@ public import ProofLib.Arm64.ABI.V2
 public import ProofLib.Arm64.V5
 public import VerifiedLibraries.Libcxx.Proofs.Pure.Introsort
 public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.Pod16Defs
-import ProofLib.Arm64.IPM
 
 /-!
 # `CallSpec` Contracts for LLVM 22 `libc++` 16-Byte Struct Sort (Indirect Function-Pointer Comparator)

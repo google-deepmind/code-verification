@@ -27,6 +27,7 @@ import LibsignalBinary.Specifications.LibsignalSpqrV1.Proto
 import GeneratedLean.VDec.ProtoV5SessionEncodeRawDecomp
 import LibsignalBinary.Proofs.Protocol.SessionEncode3
 import LibsignalBinary.Proofs.Protocol.SessionClone0
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `SessionStructure::encode_raw` (`Protocol.SessionEncode4`, `P030`)
@@ -40,6 +41,7 @@ on both `SessionStructureU32Own` and `SessionStructureOwn` for [LibsignalBinary]
 set_option autoImplicit false
 
 namespace LibsignalBinary.Proofs.Protocol.SessionEncode4
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64
 open Arm64.Process (ProcessOutcome)

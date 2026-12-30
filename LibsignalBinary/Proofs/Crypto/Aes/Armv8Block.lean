@@ -62,9 +62,9 @@ open ProofLib.Arm64.V5 (
   arm64BufRawSem bufWitness_intro abiCallOk_of_funcIR_buf_noTpidr_gpr aapcs64GprVals
   interpBufMem_arm64_init interpBufMem_arm64_nil
 )
-open GeneratedLean.VDec.AesV5Armv8EncryptDecomp (aesArmv8Encrypt_l2 aesArmv8Encrypt_lowerSound)
-open GeneratedLean.VDec.AesV5Armv8DecryptDecomp (aesArmv8Decrypt_l2 aesArmv8Decrypt_lowerSound)
-open GeneratedLean.VDec.AesV5Armv8DecryptParDecomp (aesArmv8DecryptPar_l2 aesArmv8DecryptPar_lowerSound)
+open GeneratedLean.VDec.AesV5Armv8EncryptDecomp (aesArmv8Encrypt_hints aesArmv8Encrypt_l2 aesArmv8Encrypt_lowerSound)
+open GeneratedLean.VDec.AesV5Armv8DecryptDecomp (aesArmv8Decrypt_hints aesArmv8Decrypt_l2 aesArmv8Decrypt_lowerSound)
+open GeneratedLean.VDec.AesV5Armv8DecryptParDecomp (aesArmv8DecryptPar_hints aesArmv8DecryptPar_l2 aesArmv8DecryptPar_lowerSound)
 
 attribute [local irreducible] evalAesOp
 
@@ -263,10 +263,10 @@ local macro_rules
       | ((with_reducible apply bufCell_write_u128List_0) <;> ((repeat rw [List.length_set]); rw [Vector.length_toList]; decide +kernel))
       | ((with_reducible apply bufCell_write_u128List_off) <;> first | decide +kernel | ((repeat rw [List.length_set]); rw [Vector.length_toList]; decide +kernel))))
 
-private theorem codeAtom_entails_veneers_noRelocs (atom : AtomSep.ObjLink.CodeAtom)
+private theorem codeAtom_cpuAes_entails_veneers_noRelocs (atom : AtomSep.ObjLink.CodeAtom)
     (pl : LinkPlacement) (hrel : atom.relocs = []) :
-    CodeAtomLoaded atom pl ⊢ AtomSep.ABI.V2.AtomVeneersLoaded atom pl := by
-  rw [← AtomSep.sepConj_emp (CodeAtomLoaded atom pl)]
+    (CodeAtomLoaded atom pl ∗ AtomSep.cpuAes) ⊢ AtomSep.ABI.V2.AtomVeneersLoaded atom pl := by
+  rw [← AtomSep.sepConj_emp (CodeAtomLoaded atom pl ∗ AtomSep.cpuAes)]
   exact Entails.trans (AtomSep.sepConj_elim_right _ _) (AtomSep.ABI.V2.atomVeneersLoaded_of_noRelocs hrel)
 
 private theorem abiCallOk_of_aes3_buf {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -274,14 +274,14 @@ private theorem abiCallOk_of_aes3_buf {onExit : ProcessOutcome → Prop} {pl : L
     {fn : ProofLib.V4.V4Fn} {p0 p1 p2 : BitVec 64} {preRes postRes : SepProp}
     {m₀ m₁ : BufMem}
     (hLower : ProofLib.Arm64.V4.Arm64AbiLowerSoundTermNoTpidr onExit (pl.atomAddr atom.id)
-      (CodeAtomLoaded atom pl) (ProofLib.Arm64.V4.Arm64EnvCtx.empty (fun _ => 0#64)) cc 0 .sysv fn)
+      (CodeAtomLoaded atom pl ∗ AtomSep.cpuAes) (ProofLib.Arm64.V4.Arm64EnvCtx.empty (fun _ => 0#64)) cc 0 .sysv fn)
     (hReach : ∀ ab, BufReaches (promoteFn fn Mem2RegPlan.empty) (fun _ => 0#64) ab 0#64
       (fun out m' => (∃ nrs, out = .ret [] nrs) ∧ m' = m₁)
       fn.entry [.int .w64 p0, .int .w64 p1, .int .w64 p2] (initRegs Mem2RegPlan.empty) m₀ arm64BufRawSem)
     (hPre : preRes ⊢ ProofLib.Core.V5.interpBufMem ProofLib.Arm64.V4.arm64V4Arch.logic m₀ ∗ emp)
     (hPost : (ProofLib.Core.V5.interpBufMem ProofLib.Arm64.V4.arm64V4Arch.logic m₁ ∗ emp) ⊢ postRes)
     (hCc : cc = ProofLib.Arm64.V4.aapcs64CallConv 3 0 0 0 false := by rfl) :
-    AbiCallOk onExit (pl.atomAddr atom.id) (CodeAtomLoaded atom pl)
+    AbiCallOk onExit (pl.atomAddr atom.id) (CodeAtomLoaded atom pl ∗ AtomSep.cpuAes)
       { stackNeed := 0
         pre := fun rb => ⌜rb.x0 = p0 ∧ rb.x1 = p1 ∧ rb.x2 = p2⌝ ∗ preRes
         post := fun _ _ => postRes } := by
@@ -398,17 +398,27 @@ private theorem aesArmv8Decrypt_buf_reaches
     BitVec.toNat_ofNat]
   rfl
 
+private theorem cpuAes_entails_reqCpu {req : Arm64.CpuProfile}
+    (h : ∀ c : Arm64.CpuProfile, c.aes = true → AtomSep.cpuProfileSupports req c = true) :
+    AtomSep.cpuAes ⊢ AtomSep.cpuProp (fun c => AtomSep.cpuProfileSupports req c = true) := by
+  rw [AtomSep.cpuAes_eq]
+  exact AtomSep.cpuProp_mono h
+
 /-- `armv8Encrypt15Atom` satisfies `armv8Encrypt15DisjointSpec` (`0-sorry`). -/
 theorem armv8_encrypt15_disjoint_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ekPtr inPtr outPtr : BitVec 64) (dqEk dqIn : Dfrac)
     (ek : Vector (BitVec 128) 15) (blk oldOut : BitVec 128) :
     AbiCallOk onExit (pl.atomAddr armv8Encrypt15Atom.id)
-      (CodeAtomLoaded armv8Encrypt15Atom pl)
+      (CodeAtomLoaded armv8Encrypt15Atom pl ∗ AtomSep.cpuAes)
       (armv8Encrypt15DisjointSpec ekPtr inPtr outPtr dqEk dqIn ek blk oldOut) :=
   abiCallOk_of_aes3_buf
-    (aesArmv8Encrypt_lowerSound onExit pl (CodeAtomLoaded armv8Encrypt15Atom pl)
-      (ProofLib.Arm64.V4.Arm64EnvCtx.empty (fun _ => 0#64)) (Entails.refl _)
-      (codeAtom_entails_veneers_noRelocs armv8Encrypt15Atom pl rfl))
+    (aesArmv8Encrypt_lowerSound onExit pl (CodeAtomLoaded armv8Encrypt15Atom pl ∗ AtomSep.cpuAes)
+      (ProofLib.Arm64.V4.Arm64EnvCtx.empty (fun _ => 0#64)) (AtomSep.sepConj_elim_left _ _)
+      (codeAtom_cpuAes_entails_veneers_noRelocs armv8Encrypt15Atom pl rfl)
+      (Entails.trans (AtomSep.sepConj_elim_right _ _)
+        (cpuAes_entails_reqCpu fun c hc => by
+          simp [AtomSep.cpuProfileSupports, aesArmv8Encrypt_hints,
+            Arm64.CpuProfile.pmullEnabled, Arm64.CpuProfile.sha512Enabled, Arm64.CpuProfile.lrcpc2Enabled, hc])))
     (fun ab => aesArmv8Encrypt_buf_reaches _ ab ekPtr inPtr outPtr dqEk dqIn ek blk oldOut 2
       [.init inPtr dqIn (AsmCore.leBytes128 blk)] rfl)
     (by simp only [roundKeys15At_eq_ptsTo, ptsToU128, interpBufMem_arm64_init, interpBufMem_arm64_nil]; sep_perm)
@@ -419,12 +429,16 @@ theorem armv8_encrypt15_inplace_atom_ok (onExit : ProcessOutcome → Prop) (pl :
     (ekPtr blkPtr : BitVec 64) (dqEk : Dfrac)
     (ek : Vector (BitVec 128) 15) (blk : BitVec 128) :
     AbiCallOk onExit (pl.atomAddr armv8Encrypt15Atom.id)
-      (CodeAtomLoaded armv8Encrypt15Atom pl)
+      (CodeAtomLoaded armv8Encrypt15Atom pl ∗ AtomSep.cpuAes)
       (armv8Encrypt15InPlaceSpec ekPtr blkPtr dqEk ek blk) :=
   abiCallOk_of_aes3_buf
-    (aesArmv8Encrypt_lowerSound onExit pl (CodeAtomLoaded armv8Encrypt15Atom pl)
-      (ProofLib.Arm64.V4.Arm64EnvCtx.empty (fun _ => 0#64)) (Entails.refl _)
-      (codeAtom_entails_veneers_noRelocs armv8Encrypt15Atom pl rfl))
+    (aesArmv8Encrypt_lowerSound onExit pl (CodeAtomLoaded armv8Encrypt15Atom pl ∗ AtomSep.cpuAes)
+      (ProofLib.Arm64.V4.Arm64EnvCtx.empty (fun _ => 0#64)) (AtomSep.sepConj_elim_left _ _)
+      (codeAtom_cpuAes_entails_veneers_noRelocs armv8Encrypt15Atom pl rfl)
+      (Entails.trans (AtomSep.sepConj_elim_right _ _)
+        (cpuAes_entails_reqCpu fun c hc => by
+          simp [AtomSep.cpuProfileSupports, aesArmv8Encrypt_hints,
+            Arm64.CpuProfile.pmullEnabled, Arm64.CpuProfile.sha512Enabled, Arm64.CpuProfile.lrcpc2Enabled, hc])))
     (fun ab => aesArmv8Encrypt_buf_reaches _ ab ekPtr blkPtr blkPtr dqEk .full ek blk blk 0 [] rfl)
     (by simp only [roundKeys15At_eq_ptsTo, ptsToU128, interpBufMem_arm64_init, interpBufMem_arm64_nil]; sep_perm)
     (by simp only [roundKeys15At_eq_ptsTo, ptsToU128, interpBufMem_arm64_init, interpBufMem_arm64_nil]; sep_perm)
@@ -434,12 +448,16 @@ theorem armv8_decrypt15_disjoint_atom_ok (onExit : ProcessOutcome → Prop) (pl 
     (dkPtr inPtr outPtr : BitVec 64) (dqDk dqIn : Dfrac)
     (dk : Vector (BitVec 128) 15) (blk oldOut : BitVec 128) :
     AbiCallOk onExit (pl.atomAddr armv8Decrypt15Atom.id)
-      (CodeAtomLoaded armv8Decrypt15Atom pl)
+      (CodeAtomLoaded armv8Decrypt15Atom pl ∗ AtomSep.cpuAes)
       (armv8Decrypt15DisjointSpec dkPtr inPtr outPtr dqDk dqIn dk blk oldOut) :=
   abiCallOk_of_aes3_buf
-    (aesArmv8Decrypt_lowerSound onExit pl (CodeAtomLoaded armv8Decrypt15Atom pl)
-      (ProofLib.Arm64.V4.Arm64EnvCtx.empty (fun _ => 0#64)) (Entails.refl _)
-      (codeAtom_entails_veneers_noRelocs armv8Decrypt15Atom pl rfl))
+    (aesArmv8Decrypt_lowerSound onExit pl (CodeAtomLoaded armv8Decrypt15Atom pl ∗ AtomSep.cpuAes)
+      (ProofLib.Arm64.V4.Arm64EnvCtx.empty (fun _ => 0#64)) (AtomSep.sepConj_elim_left _ _)
+      (codeAtom_cpuAes_entails_veneers_noRelocs armv8Decrypt15Atom pl rfl)
+      (Entails.trans (AtomSep.sepConj_elim_right _ _)
+        (cpuAes_entails_reqCpu fun c hc => by
+          simp [AtomSep.cpuProfileSupports, aesArmv8Decrypt_hints,
+            Arm64.CpuProfile.pmullEnabled, Arm64.CpuProfile.sha512Enabled, Arm64.CpuProfile.lrcpc2Enabled, hc])))
     (fun ab => aesArmv8Decrypt_buf_reaches _ ab dkPtr inPtr outPtr dqDk dqIn dk blk oldOut 2
       [.init inPtr dqIn (AsmCore.leBytes128 blk)] rfl)
     (by simp only [roundKeys15At_eq_ptsTo, ptsToU128, interpBufMem_arm64_init, interpBufMem_arm64_nil]; sep_perm)
@@ -450,12 +468,16 @@ theorem armv8_decrypt15_inplace_atom_ok (onExit : ProcessOutcome → Prop) (pl :
     (dkPtr blkPtr : BitVec 64) (dqDk : Dfrac)
     (dk : Vector (BitVec 128) 15) (blk : BitVec 128) :
     AbiCallOk onExit (pl.atomAddr armv8Decrypt15Atom.id)
-      (CodeAtomLoaded armv8Decrypt15Atom pl)
+      (CodeAtomLoaded armv8Decrypt15Atom pl ∗ AtomSep.cpuAes)
       (armv8Decrypt15InPlaceSpec dkPtr blkPtr dqDk dk blk) :=
   abiCallOk_of_aes3_buf
-    (aesArmv8Decrypt_lowerSound onExit pl (CodeAtomLoaded armv8Decrypt15Atom pl)
-      (ProofLib.Arm64.V4.Arm64EnvCtx.empty (fun _ => 0#64)) (Entails.refl _)
-      (codeAtom_entails_veneers_noRelocs armv8Decrypt15Atom pl rfl))
+    (aesArmv8Decrypt_lowerSound onExit pl (CodeAtomLoaded armv8Decrypt15Atom pl ∗ AtomSep.cpuAes)
+      (ProofLib.Arm64.V4.Arm64EnvCtx.empty (fun _ => 0#64)) (AtomSep.sepConj_elim_left _ _)
+      (codeAtom_cpuAes_entails_veneers_noRelocs armv8Decrypt15Atom pl rfl)
+      (Entails.trans (AtomSep.sepConj_elim_right _ _)
+        (cpuAes_entails_reqCpu fun c hc => by
+          simp [AtomSep.cpuProfileSupports, aesArmv8Decrypt_hints,
+            Arm64.CpuProfile.pmullEnabled, Arm64.CpuProfile.sha512Enabled, Arm64.CpuProfile.lrcpc2Enabled, hc])))
     (fun ab => aesArmv8Decrypt_buf_reaches _ ab dkPtr blkPtr blkPtr dqDk .full dk blk blk 0 [] rfl)
     (by simp only [roundKeys15At_eq_ptsTo, ptsToU128, interpBufMem_arm64_init, interpBufMem_arm64_nil]; sep_perm)
     (by simp only [roundKeys15At_eq_ptsTo, ptsToU128, interpBufMem_arm64_init, interpBufMem_arm64_nil]; sep_perm)
@@ -548,12 +570,16 @@ theorem armv8_decrypt_par17_disjoint_atom_ok (onExit : ProcessOutcome → Prop) 
     (dkPtr inPtr outPtr : BitVec 64) (dqDk dqIn : Dfrac)
     (dk : Vector (BitVec 128) 15) (blks oldOut : Vector (BitVec 128) 17) :
     AbiCallOk onExit (pl.atomAddr armv8DecryptPar17Atom.id)
-      (CodeAtomLoaded armv8DecryptPar17Atom pl)
+      (CodeAtomLoaded armv8DecryptPar17Atom pl ∗ AtomSep.cpuAes)
       (armv8DecryptPar17DisjointSpec dkPtr inPtr outPtr dqDk dqIn dk blks oldOut) :=
   abiCallOk_of_aes3_buf
-    (aesArmv8DecryptPar_lowerSound onExit pl (CodeAtomLoaded armv8DecryptPar17Atom pl)
-      (ProofLib.Arm64.V4.Arm64EnvCtx.empty (fun _ => 0#64)) (Entails.refl _)
-      (codeAtom_entails_veneers_noRelocs armv8DecryptPar17Atom pl rfl))
+    (aesArmv8DecryptPar_lowerSound onExit pl (CodeAtomLoaded armv8DecryptPar17Atom pl ∗ AtomSep.cpuAes)
+      (ProofLib.Arm64.V4.Arm64EnvCtx.empty (fun _ => 0#64)) (AtomSep.sepConj_elim_left _ _)
+      (codeAtom_cpuAes_entails_veneers_noRelocs armv8DecryptPar17Atom pl rfl)
+      (Entails.trans (AtomSep.sepConj_elim_right _ _)
+        (cpuAes_entails_reqCpu fun c hc => by
+          simp [AtomSep.cpuProfileSupports, aesArmv8DecryptPar_hints,
+            Arm64.CpuProfile.pmullEnabled, Arm64.CpuProfile.sha512Enabled, Arm64.CpuProfile.lrcpc2Enabled, hc])))
     (fun ab => aesArmv8DecryptPar_buf_reaches _ ab dkPtr inPtr outPtr dqDk dqIn dk blks oldOut 2
       [.init inPtr dqIn (u128ListBytes blks.toList)] rfl)
     (by simp only [roundKeys15At_eq_ptsTo, blocks17At_eq_ptsTo, interpBufMem_arm64_init, interpBufMem_arm64_nil]; sep_perm)
@@ -564,12 +590,16 @@ theorem armv8_decrypt_par17_inplace_atom_ok (onExit : ProcessOutcome → Prop) (
     (dkPtr bufPtr : BitVec 64) (dqDk : Dfrac)
     (dk : Vector (BitVec 128) 15) (blks : Vector (BitVec 128) 17) :
     AbiCallOk onExit (pl.atomAddr armv8DecryptPar17Atom.id)
-      (CodeAtomLoaded armv8DecryptPar17Atom pl)
+      (CodeAtomLoaded armv8DecryptPar17Atom pl ∗ AtomSep.cpuAes)
       (armv8DecryptPar17InPlaceSpec dkPtr bufPtr dqDk dk blks) :=
   abiCallOk_of_aes3_buf
-    (aesArmv8DecryptPar_lowerSound onExit pl (CodeAtomLoaded armv8DecryptPar17Atom pl)
-      (ProofLib.Arm64.V4.Arm64EnvCtx.empty (fun _ => 0#64)) (Entails.refl _)
-      (codeAtom_entails_veneers_noRelocs armv8DecryptPar17Atom pl rfl))
+    (aesArmv8DecryptPar_lowerSound onExit pl (CodeAtomLoaded armv8DecryptPar17Atom pl ∗ AtomSep.cpuAes)
+      (ProofLib.Arm64.V4.Arm64EnvCtx.empty (fun _ => 0#64)) (AtomSep.sepConj_elim_left _ _)
+      (codeAtom_cpuAes_entails_veneers_noRelocs armv8DecryptPar17Atom pl rfl)
+      (Entails.trans (AtomSep.sepConj_elim_right _ _)
+        (cpuAes_entails_reqCpu fun c hc => by
+          simp [AtomSep.cpuProfileSupports, aesArmv8DecryptPar_hints,
+            Arm64.CpuProfile.pmullEnabled, Arm64.CpuProfile.sha512Enabled, Arm64.CpuProfile.lrcpc2Enabled, hc])))
     (fun ab => aesArmv8DecryptPar_buf_reaches _ ab dkPtr bufPtr bufPtr dqDk .full dk blks blks 0 [] rfl)
     (by simp only [roundKeys15At_eq_ptsTo, blocks17At_eq_ptsTo, interpBufMem_arm64_init, interpBufMem_arm64_nil]; sep_perm)
     (by simp only [roundKeys15At_eq_ptsTo, blocks17At_eq_ptsTo, interpBufMem_arm64_init, interpBufMem_arm64_nil]; sep_perm)
@@ -580,7 +610,8 @@ theorem armv8_decrypt_par17_inplace_atom_ok (onExit : ProcessOutcome → Prop) (
 theorem armv8_encrypt15_aes256Enc_inplace_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ekPtr blkPtr : BitVec 64) (dqEk : Dfrac)
     (keyBytes : List (BitVec 8)) (hkey : keyBytes.length = 32) (blk : BitVec 128) :
-    AbiCallOk onExit (pl.atomAddr armv8Encrypt15Atom.id) (CodeAtomLoaded armv8Encrypt15Atom pl)
+    AbiCallOk onExit (pl.atomAddr armv8Encrypt15Atom.id)
+      (CodeAtomLoaded armv8Encrypt15Atom pl ∗ AtomSep.cpuAes)
       { stackNeed := 0
         pre := fun rb => ⌜rb.x0 = ekPtr ∧ rb.x1 = blkPtr ∧ rb.x2 = blkPtr⌝ ∗
           (roundKeys15At ekPtr dqEk (armv8ExpandKey keyBytes) ∗ ptsToU128 blkPtr .full blk)
@@ -594,7 +625,8 @@ theorem armv8_encrypt15_aes256Enc_inplace_ok (onExit : ProcessOutcome → Prop) 
 theorem armv8_decrypt15_aes256Dec_inplace_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (dkPtr blkPtr : BitVec 64) (dqDk : Dfrac)
     (keyBytes : List (BitVec 8)) (hkey : keyBytes.length = 32) (blk : BitVec 128) :
-    AbiCallOk onExit (pl.atomAddr armv8Decrypt15Atom.id) (CodeAtomLoaded armv8Decrypt15Atom pl)
+    AbiCallOk onExit (pl.atomAddr armv8Decrypt15Atom.id)
+      (CodeAtomLoaded armv8Decrypt15Atom pl ∗ AtomSep.cpuAes)
       { stackNeed := 0
         pre := fun rb => ⌜rb.x0 = dkPtr ∧ rb.x1 = blkPtr ∧ rb.x2 = blkPtr⌝ ∗
           (roundKeys15At dkPtr dqDk (armv8InvExpandedKeys (armv8ExpandKey keyBytes)) ∗
@@ -610,7 +642,8 @@ theorem armv8_decrypt15_aes256Dec_inplace_ok (onExit : ProcessOutcome → Prop) 
 theorem armv8_decrypt_par17_aes256Dec_inplace_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (dkPtr bufPtr : BitVec 64) (dqDk : Dfrac)
     (keyBytes : List (BitVec 8)) (hkey : keyBytes.length = 32) (blks : Vector (BitVec 128) 17) :
-    AbiCallOk onExit (pl.atomAddr armv8DecryptPar17Atom.id) (CodeAtomLoaded armv8DecryptPar17Atom pl)
+    AbiCallOk onExit (pl.atomAddr armv8DecryptPar17Atom.id)
+      (CodeAtomLoaded armv8DecryptPar17Atom pl ∗ AtomSep.cpuAes)
       { stackNeed := 0
         pre := fun rb => ⌜rb.x0 = dkPtr ∧ rb.x1 = bufPtr ∧ rb.x2 = bufPtr⌝ ∗
           (roundKeys15At dkPtr dqDk (armv8InvExpandedKeys (armv8ExpandKey keyBytes)) ∗

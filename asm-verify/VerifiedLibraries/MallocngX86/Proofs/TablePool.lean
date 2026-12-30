@@ -15,7 +15,6 @@ import ProofLib.X86.Sep.Tactics
 import VerifiedLibraries.Mallocng.Proofs.Pure.SlabPool
 import VerifiedLibraries.MallocngX86.Proofs.Leaves
 import VerifiedLibraries.MallocngX86.Proofs.MallocImpl
-import VerifiedLibraries.MallocngX86.Proofs.FreeImpl
 import VerifiedLibraries.MallocngX86.Proofs.ReallocImpl
 
 /-!

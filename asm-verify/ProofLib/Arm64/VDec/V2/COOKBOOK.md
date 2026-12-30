@@ -13,7 +13,7 @@ Copy-pasteable recipes for proving compiled AArch64 functions with the canonical
 | Existing V1 (`AbiSpec` / `sym_*` / `IRFnOk` / `MProgOk`) proofs to simplify | [Recipe 5: Migrating V1 Boilerplate Patterns to V2](#recipe-5-migrating-v1-boilerplate-patterns-to-v2) |
 
 > [!TIP]
-> **Preflight (`< 100 ms`):** Run `.agents/skills/lean-ide/lean-ide doctor --build` once per worktree to verify `arm64-decompile`, `lean-ide`, `arm64-dev`, `repo-lints`, `bv-smt`, and `.olean`s are built and fresh. Pair V2 stepping with `bv_solve`/`bv_smt`, `slice_smt`, `limb_smt` ([`ProofLib/Arm64/BV/README.md`](../../BV/README.md)) and `ProofLib/Solvers/` (`list_solve`, `nat_ring`, `nat_divmod`, `cond_solve`, `enc_cursor_solve`).
+> **Preflight:** Build `arm64-decompile` and `bv-smt` via `cargo build --release --locked --manifest-path tools/Cargo.toml --bin arm64-decompile --bin bv-smt`. Pair V2 stepping with `bv_solve`/`bv_smt`, `slice_smt`, `limb_smt` ([`ProofLib/Arm64/BV/README.md`](../../BV/README.md)) and `ProofLib/Solvers/` (`list_solve`, `nat_ring`, `nat_divmod`, `cond_solve`, `enc_cursor_solve`).
 
 ---
 

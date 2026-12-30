@@ -29,9 +29,9 @@ public import ProofLib.Arm64.Process.ElfInit
      `execAtProg_of_pure_stepReaches` (including dynamic codegen → `mprotect(RW → RX)` →
      executing the newly-frozen `codeAt` buffer → clean `SYS_exit`).
   5. `execAtProg_pureMem_to_execAt`, `ReachesProg.to_reaches_pureMem`, and
-     `Reaches.of_pure_stepReaches` lifting a multi-step `StepReaches Program.pureMem` SVE trace
+     `Reaches.of_pure_stepReaches` lifting a multi-step `MonStepReachesTrace Program.pureMem` SVE trace
      (`PTRUE p0.b, VL16`; `CNTP x0, p0, p0.b`; `RET`, carrying `s.sve` across arbitrary `vlLen`)
-     into `Reaches` and `AbiCallOk`.
+     into `Reaches` and `AbiCallOk` under `singleThreadMode`.
   6. `stateBaseWorld_adequacy_prog`, `elf_loadState_adequacy_prog`,
      `elf_loadState_adequacy_prog_fsTree` (+ `loadState_world_init_fsTree` +
      `step_sys_openat_rdonly` + `ExecAt.step_sys_exit_tree`), and
@@ -133,13 +133,27 @@ theorem dynloadTestProg_total :
   | some inst =>
     by_cases hsvc : inst = .system false 0#16
     · subst hsvc
-      by_cases hm : isMprotectRwToRx s
-      · refine ⟨{ wrapSvcState s (execMprotectRwToRxState s) with sve := s.sve },
-          Step.exec_svc hrun hfetch ⟨execMprotectRwToRxState s, s.sve, Or.inl ⟨hm, rfl⟩, rfl, rfl⟩⟩
-      · obtain ⟨sRaw, hstd⟩ := syscall_standard_exists s
-        exact ⟨{ wrapSvcState s sRaw with sve := s.sve },
-          Step.exec_svc hrun hfetch ⟨sRaw, s.sve, Or.inr ⟨hm, hstd⟩, rfl, rfl⟩⟩
-    · exact ⟨execInstPure inst s, Step.exec hrun hfetch hsvc⟩
+      cases hmp : s.sve.pendingMovprfx with
+      | some _ =>
+        exact ⟨_, Step.exec_svc_movprfx hrun hfetch (by simp [hmp])⟩
+      | none =>
+        by_cases hm : isMprotectRwToRx s
+        · refine ⟨{ wrapSvcState s (execMprotectRwToRxState s) with sve := s.sve },
+            Step.exec_svc hrun hfetch hmp
+              ⟨execMprotectRwToRxState s, s.sve, Or.inl ⟨hm, rfl⟩, rfl, hmp, rfl⟩⟩
+        · obtain ⟨sRaw, hstd⟩ := syscall_standard_exists s
+          exact ⟨{ wrapSvcState s sRaw with sve := s.sve },
+            Step.exec_svc hrun hfetch hmp
+              ⟨sRaw, s.sve, Or.inr ⟨hm, hstd⟩, rfl, hmp, rfl⟩⟩
+    · have hpm : Program.pureMem.fetchState s = some inst := hfetch
+      obtain ⟨s', hstep⟩ := step_pureMem_total hrun
+      cases hstep with
+      | exec _ hf _ hrel =>
+        rw [hpm] at hf; cases hf
+        exact ⟨s', Step.exec hrun hfetch hsvc hrel⟩
+      | exec_svc _ hf _ _ => rw [hpm] at hf; cases hf; exact absurd rfl hsvc
+      | exec_svc_movprfx _ hf _ => rw [hpm] at hf; cases hf; exact absurd rfl hsvc
+      | halt_unmapped _ hf => rw [hpm] at hf; cases hf
 
 /-- `Step dynloadTestProg` agrees with `Step Program.pureMem` on all states whose
     `Program.pureMem`-successors are non-`.Exception`. -/
@@ -149,18 +163,19 @@ theorem dynloadTestProg_agree_nonExc :
       ∀ s', Step dynloadTestProg s s' → Step Program.pureMem s s' := by
   intro s hnoexc s' hs'
   cases hs' with
-  | exec hrun hfetch hnot => exact Step.exec hrun hfetch hnot
+  | exec hrun hfetch hnot hrel => exact Step.exec hrun hfetch hnot hrel
   | halt_unmapped hrun hfetch => exact Step.halt_unmapped hrun hfetch
-  | exec_svc hrun hfetch hsvc =>
-    rcases hsvc with ⟨sRaw, sve, hrel, heq1, heq2⟩
+  | exec_svc_movprfx hrun hfetch hmp => exact Step.exec_svc_movprfx hrun hfetch hmp
+  | exec_svc hrun hfetch hnoMp hsvc =>
+    rcases hsvc with ⟨sRaw, sve, hrel, heq1, heq2, heq3⟩
     rcases hrel with ⟨hm, _⟩ | ⟨_, hstd⟩
     · obtain ⟨sStd, hstd⟩ := syscall_standard_exists s
       obtain ⟨msg, hmsg⟩ := hm.1 sStd hstd
       have hstep_std : Step Program.pureMem s { wrapSvcState s sStd with sve := s.sve } :=
-        Step.exec_svc hrun hfetch ⟨sStd, s.sve, hstd, rfl, rfl⟩
+        Step.exec_svc hrun hfetch hnoMp ⟨sStd, s.sve, hstd, rfl, hnoMp, rfl⟩
       have hne := hnoexc _ hstep_std msg
       exact False.elim (hne (by simpa [wrapSvcState] using hmsg))
-    · exact Step.exec_svc hrun hfetch ⟨sRaw, sve, hstd, heq1, heq2⟩
+    · exact Step.exec_svc hrun hfetch hnoMp ⟨sRaw, sve, hstd, heq1, heq2, heq3⟩
 
 /-! ## 3. Core Combinators & `Reaches`/`AbiCallOk` Lifting Tests -/
 
@@ -281,8 +296,8 @@ theorem reachesProg_of_stepReaches_bupd_ghost_test (prog : Program)
     (codes := []) (ros := []) (rws := []) (freezeRws := [])
     (done := fun s' => s'.pc = pc ∧ MachineRegs.ofState s' = rb)
     (post := fun pc' => ⌜pc' = pc⌝ ∗ regsOwn rb ∗ ∃ₛ γ, ghostExclNat γ 42)
-    (fun s hrun hpc hrb _ _ _ _ _ _ _ =>
-      StepReaches.here ⟨⟨hpc, hrb⟩, hrun, rfl, rfl, rfl, rfl,
+    (fun _ s hrun hpc hrb _ _ _ _ _ _ _ _ =>
+      MonStepReachesTrace.here ⟨⟨hpc, hrb⟩, hrun, rfl, rfl, rfl, rfl, rfl,
         (fun _ h => by rcases h with ⟨_, hm, _⟩; exact nomatch hm),
         (fun _ h => by rcases h with ⟨_, hm, _⟩; exact nomatch hm),
         (fun _ _ _ => ⟨rfl, rfl, rfl, rfl⟩),
@@ -319,17 +334,18 @@ theorem dynload_codegen_mprotect_exec_exit_test
     (hcg_sp : rbAfterMprot.sp.toNat % 16 = 0)
     (outBytes errBytes : List (BitVec 8))
     (entries : FsPath → Option FsEntry)
-    (hcodegen : ∀ s : State,
+    (hcodegen : ∀ (mon : Bool) (s : State),
       s.status = .Running →
       s.pc = codegenPc →
       MachineRegs.ofState s = rb0 →
       UserVaMappedMem s.mem →
       SigStateInvState s →
+      s.sve.pendingMovprfx = none →
       memMatchesCodeRanges s.mem [] →
       icacheMatchesCodeRanges s.icache [] →
       memMatchesRoRanges s.mem [] →
       memMatchesRwRanges s.mem [(jitBase, oldJitBuf)] →
-      StepReaches dynloadTestProg (fun s' =>
+      MonStepReachesTrace dynloadTestProg (fun _ s' _ =>
         (s'.pc = mprotPc ∧ MachineRegs.ofState s' = rbAfterCodegen ∧
          s'.mem.readBytes jitBase 8 = leBytes32 add1Word ++ leBytes32 retWord) ∧
         s'.status = .Running ∧
@@ -337,18 +353,20 @@ theorem dynload_codegen_mprotect_exec_exit_test
         s'.os = s.os ∧
         s'.exclFails = s.exclFails ∧
         s'.fpcr = s.fpcr ∧
+        s'.sve.pendingMovprfx = s.sve.pendingMovprfx ∧
         (∀ a, inByteRanges [(jitBase, oldJitBuf)] a →
           s'.mem.perm a = some Perm.rw ∧ s'.mem.isLazyFree a = false ∧ s'.mem.isAnon a = s.mem.isAnon a) ∧
         (∀ a, ¬ inByteRanges [(jitBase, oldJitBuf)] a →
           s'.mem.perm a = s.mem.perm a ∧ s'.mem.isLazyFree a = s.mem.isLazyFree a ∧
           s'.mem.read8 a = s.mem.read8 a ∧ s'.mem.isAnon a = s.mem.isAnon a) ∧
-        (∀ a, (s.icache a).rank ≤ (s'.icache a).rank)) s)
+        (∀ a, (s.icache a).rank ≤ (s'.icache a).rank)) mon s [])
     (hmprot : ∀ s s' : State,
       s.status = .Running →
       s.pc = mprotPc →
       MachineRegs.ofState s = rbAfterCodegen →
       UserVaMappedMem s.mem →
       SigStateInvState s →
+      s.sve.pendingMovprfx = none →
       (∀ i (hi : i < 4),
         let a := mprotPc + BitVec.ofNat 64 i
         s.mem.perm a = some Perm.rx ∧ s.mem.isLazyFree a = false ∧
@@ -365,6 +383,7 @@ theorem dynload_codegen_mprotect_exec_exit_test
       s'.os = s.os ∧
       s'.exclFails = s.exclFails ∧
       s'.fpcr = s.fpcr ∧
+      s'.sve.pendingMovprfx = s.sve.pendingMovprfx ∧
       (∀ a, (a - jitBase).toNat < (leBytes32 add1Word ++ leBytes32 retWord).length →
         s'.mem.perm a = some Perm.rx ∧ s'.mem.isLazyFree a = false ∧
         s'.mem.read8 a = s.mem.read8 a ∧ s'.mem.isAnon a = s.mem.isAnon a ∧
@@ -374,7 +393,8 @@ theorem dynload_codegen_mprotect_exec_exit_test
         s'.mem.read8 a = s.mem.read8 a ∧ s'.mem.isAnon a = s.mem.isAnon a) ∧
       (∀ a, (s.icache a).rank ≤ (s'.icache a).rank))
     (Rframe : SepProp) :
-    (codeAt mprotPc (leBytes32 svc0InstrWord) ∗
+    (singleThreadMode ∗
+     codeAt mprotPc (leBytes32 svc0InstrWord) ∗
      codeAt exitPc (leBytes32 svc0InstrWord) ∗
      regsOwn rb0 ∗
      ptsTo jitBase .full oldJitBuf ∗
@@ -384,11 +404,11 @@ theorem dynload_codegen_mprotect_exec_exit_test
      Rframe) ⊢
       ExecAtProg dynloadTestProg dynloadTestProg_total (fun out => out.exitCode = 42#64) codegenPc := by
   let jitBytes : List (BitVec 8) := leBytes32 add1Word ++ leBytes32 retWord
-  let R1 := codeAt mprotPc (leBytes32 svc0InstrWord) ∗ codeAt exitPc (leBytes32 svc0InstrWord) ∗
+  let R1 := singleThreadMode ∗ codeAt mprotPc (leBytes32 svc0InstrWord) ∗ codeAt exitPc (leBytes32 svc0InstrWord) ∗
     stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries .discarded entries ∗ Rframe
   -- Step 1: Pure `StepReaches` codegen writing `jitBytes` into `jitBase`
   have hpre1 :
-      (codeAt mprotPc (leBytes32 svc0InstrWord) ∗ codeAt exitPc (leBytes32 svc0InstrWord) ∗
+      (singleThreadMode ∗ codeAt mprotPc (leBytes32 svc0InstrWord) ∗ codeAt exitPc (leBytes32 svc0InstrWord) ∗
        regsOwn rb0 ∗ ptsTo jitBase .full oldJitBuf ∗
        stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries .discarded entries ∗ Rframe) =
       (codeRangesSep [] ∗ roRangesSep [] ∗ regsOwn rb0 ∗ rwRangesSep [(jitBase, oldJitBuf)] ∗ R1) := by
@@ -402,7 +422,7 @@ theorem dynload_codegen_mprotect_exec_exit_test
   simp only [codeRangesSep_nil, roRangesSep_nil, rwRangesSep_cons, rwRangesSep_nil, List.map]
   rw [hold_len, hbytes1]
   -- Step 2: `mprotect(RW → RX)` freezing `ptsTo jitBase .full jitBytes`
-  let R2 := codeAt exitPc (leBytes32 svc0InstrWord) ∗ stdoutStream outBytes ∗
+  let R2 := singleThreadMode ∗ codeAt exitPc (leBytes32 svc0InstrWord) ∗ stdoutStream outBytes ∗
     stderrStream errBytes ∗ fsEntries .discarded entries ∗ Rframe
   have hpre2 :
       (emp ∗ emp ∗ regsOwn rbAfterCodegen ∗ (ptsTo jitBase .full jitBytes ∗ emp) ∗ R1) =
@@ -453,7 +473,7 @@ theorem dynload_codegen_mprotect_exec_exit_test
   let Rdrop := codeAt mprotPc (leBytes32 svc0InstrWord) ∗ ptsTo jitBase .discarded jitBytes ∗ Rframe
   have hpre4 :
       (regsOwn rbFin ∗ R3) =
-      ((codeAt exitPc (leBytes32 svc0InstrWord) ∗ regsOwn rbFin ∗
+      ((singleThreadMode ∗ codeAt exitPc (leBytes32 svc0InstrWord) ∗ regsOwn rbFin ∗
         stdoutStream outBytes ∗ stderrStream errBytes ∗ fsEntries .discarded entries) ∗ Rdrop) := by
     dsimp only [R3, R2, Rdrop]; ac_rfl
   rw [hpre4]
@@ -467,7 +487,7 @@ theorem dynload_codegen_mprotect_exec_exit_test
     `elfRunsTo_of_loadState_reaches_prog` connect `ExecAtProg` / `ReachesProg` to trusted
     `ProcessRunsTo` and `ElfRunsTo`. -/
 theorem stateBaseWorld_adequacy_prog_test
-    {onExit : ProcessOutcome → Prop} {oom : State → Prop} {s0 : State} {entryPc : BitVec 64}
+    {onExit : ProcessOutcome → Prop} {oom : MtState → Prop} {s0 : State} {entryPc : BitVec 64}
     (hrun : s0.status = .Running) (hpc : s0.pc = entryPc) (hva : UserVaMappedMem s0.mem)
     (hexec : stateBaseWorld s0 ⊢ ExecAtProg dynloadTestProg dynloadTestProg_total onExit entryPc)
     (hsig : SigStateInvState s0)
@@ -477,25 +497,27 @@ theorem stateBaseWorld_adequacy_prog_test
     (hcwd : s0.fs.cwd = rootInodeId := by rfl)
     (humask : s0.fs.umask = 0o022#16 := by rfl)
     (hicache : ∀ a, s0.icache a = .synced := by intro _; rfl)
-    (hfpcr : s0.fpcr = 0#32 := by rfl) :
-    ProcessRunsTo dynloadTestProg s0 onExit oom :=
+    (hfpcr : s0.fpcr = 0#32 := by rfl)
+    (hmov : s0.sve.pendingMovprfx = none := by rfl)
+    (hofd : FsOfdValid s0.fs := by exact fsOfdValid_empty) :
+    ProcessRunsTo dynloadTestProg (MtState.ofSingle s0) onExit oom :=
   stateBaseWorld_adequacy_prog dynloadTestProg dynloadTestProg_total hrun hpc hva hexec hsig hstd hfd1 hfd2
-    hcwd humask hicache hfpcr
+    hcwd humask (hicache := hicache) (hfpcr := hfpcr) (hmov := hmov) (hofd := hofd)
 
 theorem elf_loadState_adequacy_prog_test
     {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
-    {onExit : ProcessOutcome → Prop} {oom : State → Prop}
+    {onExit : ProcessOutcome → Prop} {oom : MtState → Prop}
     (htop : inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
     (hrlim : inputs.init.rlimits = {})
     (hload : img.loadState inputs = .ok s0)
     (hexec : fullStateWorld s0 ⊢ ExecAtProg dynloadTestProg dynloadTestProg_total onExit img.entry) :
-    ProcessRunsTo dynloadTestProg s0 onExit oom :=
+    ProcessRunsTo dynloadTestProg (MtState.ofSingle s0) onExit oom :=
   elf_loadState_adequacy_prog dynloadTestProg dynloadTestProg_total htop hrlim hload hexec
 
 theorem elfRunsTo_of_loadState_reaches_prog_test
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop}
+    {oom : ProcessInputs → MtState → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
@@ -514,7 +536,7 @@ theorem elf_loadState_adequacy_prog_fsTree_openat_test
     {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
     {openPc exitPc : BitVec 64} {rbOpen rbExit : MachineRegs}
     {pathBytes content : List (BitVec 8)}
-    {onExit : ProcessOutcome → Prop} {oom : State → Prop}
+    {onExit : ProcessOutcome → Prop} {oom : MtState → Prop}
     (hvalid : inputs.Valid)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hload : img.loadState inputs = .ok s0)
@@ -528,7 +550,7 @@ theorem elf_loadState_adequacy_prog_fsTree_openat_test
     (hpath : ValidRelFilePath (cStringOfBytes pathBytes))
     (hfile : (initFsState inputs).tree.entries (normalizePath (cStringOfBytes pathBytes)) =
       some (.file content))
-    (hres : fsResolveTargetIno? (resolveAtPath ({ tree := (initFsState inputs).tree } : FsState)
+    (hres : fsResolveTargetIno? (resolveAtPath (({} : FsState).setTree (initFsState inputs).tree)
       AT_FDCWD_W32 (cStringOfBytes pathBytes)
       (followLast := !((rbOpen.x2.truncate 32 &&& Arm64.arm64Abi.oNofollow.truncate 32) != 0#32))) =
       some ((initFsState inputs).tree.lookupName (normalizePath (cStringOfBytes pathBytes))))
@@ -550,7 +572,7 @@ theorem elf_loadState_adequacy_prog_fsTree_openat_test
     (hexit : ∀ fs : FsState, fs.tree = (initFsState inputs).tree →
       onExit { exitCode := rbExit.x0 &&& 0xff#64, signal := none,
                stdout := [], stderr := [], fs := fs }) :
-    ProcessRunsTo dynloadTestProg s0 onExit oom := by
+    ProcessRunsTo dynloadTestProg (MtState.ofSingle s0) onExit oom := by
   refine elf_loadState_adequacy_prog_fsTree dynloadTestProg dynloadTestProg_total
     hvalid.2.1.2.1.top_aligned.2 (AtomSep.Process.rlimits_eq_default_of_valid hvalid) hload ?_
   refine ExecAtProg.bupd_left (AtomSep.Process.loadState_world_init_fsTree hvalid hbrk hload) ?_
@@ -694,6 +716,7 @@ theorem elf_loadState_adequacy_prog_fsTree_openat_test
     ac_rfl
   rw [hre3]
   refine ExecAtProg.frame_drop RafterOpen ?_
+  refine ExecAtProg.intro_singleThreadMode ?_
   refine Entails.trans ?_
     (execAt_lift_prog dynloadTestProg dynloadTestProg_total dynloadTestProg_agree_nonExc _ _)
   exact ExecAt.step_sys_exit_tree hexit_align hnr_exit hexit
@@ -701,7 +724,7 @@ theorem elf_loadState_adequacy_prog_fsTree_openat_test
 theorem elfRunsTo_of_loadState_reaches_prog_fsTree_test
     {elfBytes : List (BitVec 8)} {img : ElfImage}
     {pre : ProcessInputs → Prop} {post : ProcessInputs → ProcessOutcome → Prop}
-    {oom : ProcessInputs → State → Prop}
+    {oom : ProcessInputs → MtState → Prop}
     (hparse : ElfImage.parse elfBytes = .ok img)
     (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
     (hvalid : ∀ inputs, pre inputs → inputs.Valid)
@@ -714,17 +737,19 @@ theorem elfRunsTo_of_loadState_reaches_prog_fsTree_test
 
 /-! ## `Program.pureMem` Round-Trip & SVE `Reaches.of_pure_stepReaches` Tests -/
 
-/-- Direct conversion from `ExecAtProg Program.pureMem` back to `ExecAt`. -/
+/-- Direct conversion from `ExecAtProg Program.pureMem` back to `ExecAt` under `singleThreadMode`. -/
 theorem execAtProg_pureMem_roundtrip_test (onExit : ProcessOutcome → Prop) (pc : BitVec 64) :
-    ExecAtProg Program.pureMem (fun _ h => step_pureMem_total h) onExit pc ⊢ ExecAt onExit pc :=
+    (singleThreadMode ∗ ExecAtProg Program.pureMem (fun _ h => step_pureMem_total h) onExit pc) ⊢
+      ExecAt onExit pc :=
   execAtProg_pureMem_to_execAt
 
-/-- Direct conversion from `ReachesProg Program.pureMem` back to `Reaches` without `[SepNoStop]`. -/
+/-- Direct conversion from `ReachesProg Program.pureMem` back to `Reaches` under `singleThreadMode`
+    without `[SepNoStop]`. -/
 theorem reachesProg_to_reaches_pureMem_test
     (onExit : ProcessOutcome → Prop) (pc : BitVec 64)
     (P : SepProp) (post : BitVec 64 → SepProp)
     (h : ReachesProg Program.pureMem (fun _ h => step_pureMem_total h) onExit pc P post) :
-    Reaches onExit pc P post :=
+    Reaches onExit pc (singleThreadMode ∗ P) post :=
   h.to_reaches_pureMem
 
 /-- `PTRUE p0.b, VL16` (`0x2518e120`) and `CNTP x0, p0, p0.b` (`0x25208000`). -/
@@ -784,20 +809,41 @@ private theorem sve_ptrue_cntp_count (vlLen : BitVec 4) :
     Arm64.Sve.countActivePredBoth p0' p0' lanes Arm64.SveElemSize.B8.bytes = 16 := by
   revert vlLen; decide +kernel
 
-private theorem stepReaches_of_pure_inst {P : State → Prop} {s : State} {inst : Instr}
+private theorem monStepReachesTrace_of_pure_inst {P : Bool → State → List Effect → Prop}
+    {mon : Bool} {s : State} {tr : List Effect} {inst : Instr}
     (hrun : s.status = .Running)
     (hfetch : Program.pureMem.fetchState s = some inst)
     (hnotSvc : inst ≠ .system false 0#16)
-    (hnext : StepReaches Program.pureMem P (execInstPure inst s)) :
-    StepReaches Program.pureMem P s := by
-  refine StepReaches.step hrun ⟨_, Step.exec hrun hfetch hnotSvc⟩ ?_
+    (hmov : s.sve.pendingMovprfx = none)
+    (hdet : execInstCore inst s = .det (execInstPure inst s))
+    (hstxr : ∀ sz rel rs rn rt, inst ≠ .stxr sz rel rs rn rt)
+    (hstxp : ∀ sz rel rs rn rt rt2, inst ≠ .stxp sz rel rs rn rt rt2)
+    (hnext : ∀ mon' tr', MonStepReachesTrace Program.pureMem P mon' (execInstPure inst s) tr') :
+    MonStepReachesTrace Program.pureMem P mon s tr := by
+  have hfetchMem : Program.pureMem.fetchMem s.mem s.pc = some inst := by
+    unfold CpuProgram.fetchState at hfetch
+    split at hfetch
+    · cases hfetch
+    · exact hfetch
+  have hexec : execInst inst s = .det (execInstPure inst s) := by
+    unfold execInst
+    rw [hmov]
+    exact hdet
+  refine MonStepReachesTrace.step hrun (arm64ExclMonReady_of_not_stx hfetchMem hstxr hstxp)
+    ⟨execInstPure inst s, Step.exec hrun hfetch hnotSvc (by rw [hexec]; rfl)⟩ ?_
   intro s' hstep
   cases hstep with
-  | exec _ hf _ =>
+  | exec _ hf _ hrel =>
     rw [hfetch] at hf
     cases hf
-    exact hnext
-  | exec_svc _ hf _ =>
+    rw [hexec] at hrel
+    cases hrel
+    exact hnext _ _
+  | exec_svc _ hf _ _ =>
+    rw [hfetch] at hf
+    cases hf
+    exact absurd rfl hnotSvc
+  | exec_svc_movprfx _ hf _ =>
     rw [hfetch] at hf
     cases hf
     exact absurd rfl hnotSvc
@@ -813,12 +859,14 @@ private theorem stepReaches_of_pure_inst {P : State → Prop} {s : State} {inst 
   pre := fun _ => emp
   post := fun _ rb' => ⌜rb'.x0 = 16#64⌝
 
-/-- Lift a multi-step `StepReaches Program.pureMem` SVE trace (carrying `s.sve` from `PTRUE` into
-    `CNTP` across arbitrary `s.sve.vlLen`) directly into `Reaches` via
-    `Reaches.of_pure_stepReaches`, and discharge `AbiCallOk`. -/
+/-- Lift a multi-step `MonStepReachesTrace Program.pureMem` SVE trace (carrying `s.sve` from `PTRUE`
+    into `CNTP` across arbitrary `s.sve.vlLen`) directly into `Reaches` via
+    `Reaches.of_pure_stepReaches_cpu`, and discharge `AbiCallOk` under `singleThreadMode` +
+    `cpuProp (fun c => c.sve = true)`. -/
 theorem sve_ptrue_cntp_ret_abiCallOk (entry : BitVec 64) (halign : entry.toNat % 4 = 0) :
     AbiCallOk (fun _ => False) entry
-      (codeAt entry (leBytes32 ptrueP0BVl16Word) ∗
+      (singleThreadMode ∗ cpuProp (fun c => c.sve = true) ∗
+       codeAt entry (leBytes32 ptrueP0BVl16Word) ∗
        codeAt (entry + 4#64) (leBytes32 cntpX0P0BWord) ∗
        codeAt (entry + 8#64) (leBytes32 retWord))
       sveCount16Spec .sysv := by
@@ -830,24 +878,26 @@ theorem sve_ptrue_cntp_ret_abiCallOk (entry : BitVec 64) (halign : entry.toNat %
      (entry + 4#64, leBytes32 cntpX0P0BWord),
      (entry + 8#64, leBytes32 retWord)]
   have hpre :
-      ((codeAt entry (leBytes32 ptrueP0BVl16Word) ∗
+      ((singleThreadMode ∗ cpuProp (fun c => c.sve = true) ∗
+        codeAt entry (leBytes32 ptrueP0BVl16Word) ∗
         codeAt (entry + 4#64) (leBytes32 cntpX0P0BWord) ∗
         codeAt (entry + 8#64) (leBytes32 retWord)) ∗ regsOwn rb) =
-      (codeRangesSep codes ∗ roRangesSep [] ∗ regsOwn rb ∗ rwRangesSep []) := by
+      (singleThreadMode ∗ cpuProp (fun c => c.sve = true) ∗
+        (codeRangesSep codes ∗ roRangesSep [] ∗ regsOwn rb ∗ rwRangesSep [])) := by
     dsimp only [codes]
     simp only [codeRangesSep_cons, codeRangesSep_nil, roRangesSep_nil, rwRangesSep_nil,
-      sepConj_emp, emp_sepConj]
+      sepConj_emp, emp_sepConj, sepConj_assoc]
   rw [hpre]
   have halign4 : (entry + 4#64).toNat % 4 = 0 := by
     rw [BitVec.toNat_add]; change (entry.toNat + 4) % 2 ^ 64 % 4 = 0; omega
   have halign8 : (entry + 8#64).toNat % 4 = 0 := by
     rw [BitVec.toNat_add]; change (entry.toNat + 8) % 2 ^ 64 % 4 = 0; omega
-  refine Reaches.of_pure_stepReaches
+  refine Reaches.of_pure_stepReaches_cpu (Pcpu := fun c => c.sve = true)
     (done := fun s' => s'.pc = rb.x30 ∧
       (MachineRegs.ofState s').x0 = 16#64 ∧
       CalleeSavedPreservedFor .sysv rb (MachineRegs.ofState s'))
     ?_ ?_
-  · intro s hrun hpc hrb _ _ hcodes hicCodes _ _
+  · intro _ s hrun hpc hrb _ _ hmov0 hsve hcodes hicCodes _ _
     have hc0 := hcodes (entry, leBytes32 ptrueP0BVl16Word) (by simp [codes])
     have hc1 := hcodes (entry + 4#64, leBytes32 cntpX0P0BWord) (by simp [codes])
     have hc2 := hcodes (entry + 8#64, leBytes32 retWord) (by simp [codes])
@@ -871,26 +921,31 @@ theorem sve_ptrue_cntp_ret_abiCallOk (entry : BitVec 64) (halign : entry.toNat %
       unfold CpuProgram.fetchState
       rw [hpc, hsync_of s entry ptrueP0BVl16Word hic0]
       exact fetchMem_of_codeWord halign decode_ptrueP0BVl16Word hc0
-    refine stepReaches_of_pure_inst hrun hf0 (by decide) ?_
+    refine monStepReachesTrace_of_pure_inst hrun hf0 (by decide) hmov0 rfl
+      (fun _ _ _ _ _ h => nomatch h) (fun _ _ _ _ _ _ h => nomatch h) fun _ _ => ?_
     have hs1_eq : execInstPure (.sve (.ptrue .B8 false 9#5 0#4)) s =
         (s.writePReg 0#4
           (Arm64.Sve.evalPtrue .B8 (Arm64.SveElemSize.B8.lanes s.sve.vlBytes)
-            (Arm64.Sve.decodePredCount 9#5 (Arm64.SveElemSize.B8.lanes s.sve.vlBytes)))).advancePC :=
-      rfl
+            (Arm64.Sve.decodePredCount 9#5 (Arm64.SveElemSize.B8.lanes s.sve.vlBytes)))).advancePC := by
+      simp only [execInstPure, hsve, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+        Arm64.execSveInst, Arm64.SveInstr.isSve2, Bool.false_and, Arm64.Sve.execMemOrCtrl?]
     rw [hs1_eq]
     generalize hs1_def :
       (s.writePReg 0#4
         (Arm64.Sve.evalPtrue .B8 (Arm64.SveElemSize.B8.lanes s.sve.vlBytes)
           (Arm64.Sve.decodePredCount 9#5 (Arm64.SveElemSize.B8.lanes s.sve.vlBytes)))).advancePC = s1
+    have hs1_sve : s1.cpu.sve = true := by rw [← hs1_def]; exact hsve
     have hs1_run : s1.status = .Running := by rw [← hs1_def]; exact hrun
     have hs1_mem : s1.mem = s.mem := by rw [← hs1_def]; rfl
     have hs1_ic : s1.icache = s.icache := by rw [← hs1_def]; rfl
+    have hs1_mov : s1.sve.pendingMovprfx = none := by rw [← hs1_def]; exact hmov0
     have hs1_pc : s1.pc = entry + 4#64 := by rw [← hs1_def, CpuState.advancePC]; exact congrArg (· + 4#64) hpc
     have hf1 : Program.pureMem.fetchState s1 = some (.sve (.cntp .B8 0#4 0#4 0#5)) := by
       unfold CpuProgram.fetchState
       rw [hs1_pc, hsync_of s1 (entry + 4#64) cntpX0P0BWord (by rw [hs1_ic]; exact hic1), hs1_mem]
       exact fetchMem_of_codeWord halign4 decode_cntpX0P0BWord hc1
-    refine stepReaches_of_pure_inst hs1_run hf1 (by decide) ?_
+    refine monStepReachesTrace_of_pure_inst hs1_run hf1 (by decide) hs1_mov rfl
+      (fun _ _ _ _ _ h => nomatch h) (fun _ _ _ _ _ _ h => nomatch h) fun _ _ => ?_
     have hcnt :
         Arm64.Sve.countActivePredBoth (s1.readPReg 0#4) (s1.readPReg 0#4)
           (Arm64.SveElemSize.B8.lanes s1.sve.vlBytes) Arm64.SveElemSize.B8.bytes = 16 := by
@@ -909,15 +964,14 @@ theorem sve_ptrue_cntp_ret_abiCallOk (entry : BitVec 64) (halign : entry.toNat %
       exact sve_ptrue_cntp_count s.sve.vlLen
     have hs2_eq : execInstPure (.sve (.cntp .B8 0#4 0#4 0#5)) s1 =
         (s1.writeReg64 (Reg.fromZRBits 0#5) 16#64).advancePC := by
-      change (s1.writeReg64 (Reg.fromZRBits 0#5)
-        (BitVec.ofNat 64 (Arm64.Sve.countActivePredBoth (s1.readPReg 0#4) (s1.readPReg 0#4)
-          (Arm64.SveElemSize.B8.lanes s1.sve.vlBytes) Arm64.SveElemSize.B8.bytes))).advancePC = _
-      rw [hcnt]
+      simp only [execInstPure, hs1_sve, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+        Arm64.execSveInst, Arm64.SveInstr.isSve2, Bool.false_and, Arm64.Sve.execMemOrCtrl?, hcnt]
     rw [hs2_eq]
     generalize hs2_def : (s1.writeReg64 (Reg.fromZRBits 0#5) 16#64).advancePC = s2
     have hs2_run : s2.status = .Running := by rw [← hs2_def]; exact hs1_run
     have hs2_mem : s2.mem = s.mem := by rw [← hs2_def]; exact hs1_mem
     have hs2_ic : s2.icache = s.icache := by rw [← hs2_def]; exact hs1_ic
+    have hs2_mov : s2.sve.pendingMovprfx = none := by rw [← hs2_def]; exact hs1_mov
     have hs2_pc : s2.pc = entry + 8#64 := by
       rw [← hs2_def, CpuState.advancePC]
       change s1.pc + 4#64 = entry + 8#64
@@ -930,11 +984,12 @@ theorem sve_ptrue_cntp_ret_abiCallOk (entry : BitVec 64) (halign : entry.toNat %
       unfold CpuProgram.fetchState
       rw [hs2_pc, hsync_of s2 (entry + 8#64) retWord (by rw [hs2_ic]; exact hic2), hs2_mem]
       exact fetchMem_of_codeWord halign8 decode_retWord hc2
-    refine stepReaches_of_pure_inst hs2_run hf2 (by decide) ?_
+    refine monStepReachesTrace_of_pure_inst hs2_run hf2 (by decide) hs2_mov rfl
+      (fun _ _ _ _ _ h => nomatch h) (fun _ _ _ _ _ _ h => nomatch h) fun _ _ => ?_
     have hs3_eq : execInstPure (.ret (.gpr 30#5)) s2 = s2.setPC (s2.readReg64 (.gpr 30#5)) := rfl
     rw [hs3_eq]
-    refine StepReaches.here ?_
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    refine MonStepReachesTrace.here ?_
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · refine ⟨?_, ?_, ?_⟩
       · rw [← hs2_def, ← hs1_def, ← hrb]; rfl
       · rw [← hs2_def, ← hs1_def]; rfl
@@ -944,6 +999,7 @@ theorem sve_ptrue_cntp_ret_abiCallOk (entry : BitVec 64) (halign : entry.toNat %
           Reg.fromZRBits]
         constructor <;> rfl
     · exact hs2_run
+    · rw [← hs2_def, ← hs1_def]; rfl
     · rw [← hs2_def, ← hs1_def]; rfl
     · rw [← hs2_def, ← hs1_def]; rfl
     · rw [← hs2_def, ← hs1_def]; rfl

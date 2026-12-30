@@ -879,15 +879,15 @@ private theorem mut_cliMainPost_align {onExit : ProcessOutcome → Prop} {pl : L
     rbOut.x0 = code
   have hmk : ∀ {Rest : SepProp} (code : Nat) (out : List (BitVec 8)) (tr : FsTree),
       code < 256 → rbOut.x0 = BitVec.ofNat 64 code →
-      Q (.exited code out (fsView { fs0 with tree := tr })) →
+      Q (.exited code out (fsView (fs0.setTree tr))) →
       (Rest ⊢ stdoutStream out ∗ stderrStream [] ∗ fsTreeOwn .full tr) →
       Rest ⊢ ∃ₛ c : Nat,
         ⌜c < 256 ∧ rbOut.x0 = BitVec.ofNat 64 c ∧
           Q (.exited c out (fsViewOfEntries tr.entries))⌝ ∗
         stdoutStream out ∗ stderrStream [] ∗ fsTreeOwn .full tr :=
     fun code out tr hc hr hq hsp =>
-      have hfv : fsView { fs0 with tree := tr } = fsViewOfEntries tr.entries :=
-        fsView_eq_fsViewOfEntries { fs0 with tree := tr }
+      have hfv : fsView (fs0.setTree tr) = fsViewOfEntries tr.entries :=
+        fsView_eq_fsViewOfEntries (fs0.setTree tr)
       Entails.trans hsp (Entails.trans
         (pure_sepConj_intro_left (And.intro hc (And.intro hr (hfv ▸ hq))) Entails.rfl)
         (sepExists_intro (fun c =>
@@ -1881,7 +1881,7 @@ theorem mutantCliElf_tier1a : BinaryRefinementRefuted mutantCliElfBytes := by
           injection hok with h'; rcases Prod.mk.inj h' with ⟨rfl, _⟩
           exact commitStoresValid_replace_session_bytes hcom_base hsd_len)
     have hev_mut1 : ∃ tr', cliExecEval (cliRunEval mutHopsTier1a) cmd fs1 (keyToBytes32 rc) (wireWhisper :: body) =
-        .exited 0 pt (fsView { fs1 with tree := tr' }) := by
+        .exited 0 pt (fsView (fs1.setTree tr')) := by
       rw [hev1]
       dsimp only [cmdToCallVal, cmdEffInput, wireWhisper]
       rw [hev2]
@@ -1907,7 +1907,7 @@ theorem mutantCliElf_tier1a : BinaryRefinementRefuted mutantCliElfBytes := by
     change cliRun mutantCliElfImage i₁ =
       some (cliExecEval (cliRunEval mutHopsTier1a) cmd fs1 (keyToBytes32 rc) (wireWhisper :: body)) at hrun
     rw [hev_mut1_eq] at hrun
-    exact ⟨pt, fsView { fs1 with tree := tr' }, hrun⟩
+    exact ⟨pt, fsView (fs1.setTree tr'), hrun⟩
   -- (B) Prove honest model `pqRecvWhisperModel` rejects `body` (`= some none`, exit `1`).
   have hModRej : pqRecvWhisperModel realPEParams st1 body rc = some none := by
     unfold pqRecvWhisperModel

@@ -24,6 +24,8 @@ public import LibsignalBinary.Proofs.Cli.MainRunEpilogue1 -- proof-setup: allow-
 public import LibsignalBinary.Proofs.Cli.MainRun1a -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Cli.MainRun1b
 import LibsignalBinary.Proofs.Cli.MainRunEpilogue
+import LibsignalBinary.Proofs.Common.FastSep
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-! # `libsignal_cli::run` `Recv` Cleanup & Post-Decrypt Paths (ProofLib V5)
 
@@ -40,6 +42,8 @@ Proves the `Call::Recv` cleanup and post-decrypt blocks of `libsignal_cli::run` 
 set_option autoImplicit false
 
 namespace LibsignalBinary.Proofs.Cli.MainRunRecv1
+open scoped LibsignalBinary.Proofs.Common.FastSep
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 
 open Arm64
 open Arm64.Process (ProcessOutcome)

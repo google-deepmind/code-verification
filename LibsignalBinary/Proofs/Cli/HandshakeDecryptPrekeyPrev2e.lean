@@ -24,6 +24,7 @@ import LibsignalBinary.Proofs.Cli.RatchetEncrypt1
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt2
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt3
 import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2c
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `message_decrypt_prekey` `b317 -> b505` SPE Push & Loop Exit (`Cli.HandshakeDecryptPrekeyPrev2e`)
@@ -41,6 +42,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev2e
 
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64 (leBytes32 leBytes64 leBytes128 word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
 open ProofLib.V4 (AllocaId Val wpOps)
@@ -520,7 +522,7 @@ theorem mdp_prev_b317_to_b505 {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     simp only [hne_bv, Bool.not_false, ↓reduceIte]
     ipm goal apply by mdp_prev_b319_to_b505 E hab retPost tailPost a old_sd msgVer32
       prevBuf errBuf errCap pa sa v8_1 v9_1 hecap2 hebuf_bd
-    ipm goal split left []; · ipm goal exact hctx
+    ipm goal split left [hctx]; · ipm goal exact hctx
     ipm goal split left [hc8]; · ipm goal exact hc8
     ipm goal split left [h3d8]; · ipm goal exact h3d8
     ipm goal split left [h3e0]; · ipm goal exact h3e0
@@ -577,7 +579,7 @@ theorem mdp_prev_b317_to_b505 {onExit : ProcessOutcome → Prop} {pl : LinkPlace
         ptsToU64 ((ab 0 + 0x3d8#64) + 8#64) .full errBuf' = ptsToU64 (ab 0 + 0x3e0#64) .full errBuf')
     ipm goal apply by mdp_prev_b319_to_b505 E hab retPost tailPost a old_sd msgVer32
       prevBuf errBuf' errCap' pa' sa' v8_2 v9_2 (by omega) hebuf_bd'
-    ipm goal split left []; · ipm goal exact hctx
+    ipm goal split left [hctx]; · ipm goal exact hctx
     ipm goal split left [hc8]; · ipm goal exact hc8
     ipm goal split left [h3d8G]; · ipm goal exact h3d8G
     ipm goal split left [h3e0G]; · ipm goal exact h3e0G

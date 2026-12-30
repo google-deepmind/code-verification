@@ -19,6 +19,8 @@ import ProofLib.Arm64.Sep.Tactics
 /-!
 # AArch64 Erased-Mode V4 WP Stepping Lemmas & Pure-Step Tactics (`ProofLib.Arm64.V4.Arm64WpSteps`)
 
+- **Status**: **Deprecated legacy Shallow V4 stepper** — prefer `ProofLib.Arm64.V5` for all new
+  IR proofs.
 - **Layer / Role**: Untrusted AArch64 ProofLib V4 proof-ergonomics layer (`Role::Proof`, `0` TCB).
 - **Purpose**: Provides O(N) erased-mode (`LeakModel.erased`) stepping rules for `arm64V4Arch`
   over `wpBlockTerm`, `wpOps`, and `wpTerm`, plus syntactically guarded pure-op stepping tactics
@@ -308,6 +310,16 @@ theorem wpOps_cons_loadAtm_erased {w : MemW} {ord : AtomOrd} {addrVar : VarId} {
   refine Entails.trans ?_ (sepExists_intro _ dq)
   refine Entails.trans ?_ (sepExists_intro _ bs)
   exact pure_sepConj_intro_left hLen (sepConj_mono (Entails.refl _) (sepImp_intro hRest))
+
+/-- Step a single load-exclusive `Op.loadExcl` from a `ptsTo` slice in `.erased` mode. -/
+theorem wpOps_cons_loadExcl_erased {w : MemW} {ord : AtomOrd} {addrVar : VarId} {addr : BitVec 64}
+    {dq : Dfrac} {bs : List (BitVec 8)}
+    (hAddr : (envGet env addrVar).as64 = addr) (hLen : bs.length = w.bytes)
+    (hRest : (P ∗ ptsTo addr dq bs) ⊢
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit rest (Val.decodeLE w bs :: env) k) :
+    (ptsTo addr dq bs ∗ P) ⊢
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit (Op.loadExcl w ord addrVar :: rest) env k :=
+  wpOps_cons_loadAtm_erased (ord := ord) hAddr hLen hRest
 
 /-- Step `Op.store` into an initialized `ptsTo addr .full oldBs` in `.erased` mode. -/
 theorem wpOps_cons_store_full_erased {w : MemW} {addrVar valVar : VarId} {addr : BitVec 64}

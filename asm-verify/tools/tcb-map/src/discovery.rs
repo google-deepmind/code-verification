@@ -14,7 +14,7 @@
 //! - **Purpose:** Self-contained repository file discovery and Lean module classification with
 //!   zero internal crate dependencies, re-exported by `repo-common` for downstream tools.
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use std::collections::HashSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -113,19 +113,37 @@ pub fn is_vendored_lean_proof_lib_dir(dir_name: &str) -> bool {
         .any(|p| dir_name.starts_with(p) && dir_name.len() > p.len())
 }
 
-/// If `rel_path` lies inside a vendored Lean proof library (`third_party/<pkg>/<inner>`), returns
+/// Expected top-level Lean module root for an allowlisted vendored Lean proof library directory
+/// under `third_party/`.
+fn expected_vendored_lean_root(pkg: &str) -> Option<&'static str> {
+    if pkg.starts_with("batteries-") && pkg.len() > "batteries-".len() {
+        Some("Batteries")
+    } else if pkg.starts_with("iris-lean-") && pkg.len() > "iris-lean-".len() {
+        Some("Iris")
+    } else {
+        None
+    }
+}
+
+/// If `rel_path` lies inside an allowlisted vendored Lean proof library
+/// (`third_party/<pkg>/<inner>`) AND `<inner>` belongs to that library's own module root
+/// (`Batteries[.lean | /...]` for `batteries-*`, `Iris[.lean | /...]` for `iris-lean-*`), returns
 /// `<inner>` (the path relative to that library's Lake `srcDir`).
+///
+/// Inner paths outside the library's declared root (e.g. `third_party/iris-lean-<rev>/Arm64/...`
+/// or `third_party/iris-lean-<rev>/CaseStudies/...`) return `None` so they cannot alias or
+/// overwrite first-party modules.
 pub fn strip_vendored_lean_lib_src_dir(rel_path: &str) -> Option<&str> {
     let trimmed = rel_path.trim_matches('/');
     let rest = trimmed
         .strip_prefix("third_party/")
         .or_else(|| trimmed.strip_prefix("../third_party/"))?;
     let (pkg, inner) = rest.split_once('/')?;
-    if is_vendored_lean_proof_lib_dir(pkg) && !inner.is_empty() {
-        Some(inner)
-    } else {
-        None
-    }
+    let root = expected_vendored_lean_root(pkg)?;
+    let matches_root = inner
+        .strip_prefix(root)
+        .is_some_and(|tail| tail == ".lean" || tail.starts_with('/'));
+    if matches_root { Some(inner) } else { None }
 }
 
 /// `path` relative to `root`, with `/` separators (`None` if `path` is not under `root`).
@@ -167,19 +185,35 @@ fn should_skip_lean_dir(root: &Path, dir_path: &Path, name: &str) -> bool {
 
 /// Repo-relative paths (sorted, `/`-separated) of every package `.lean` module under `root`,
 /// skipping hidden directories, `_template`, [`SKIP_DIRS`], non-Lean `third_party/` packages, and
-/// [`SKIP_FILES`].
+/// [`SKIP_FILES`]. Fails closed if a symlinked `.lean` file or symlinked directory appears in a
+/// scanned Lean source tree.
 pub fn walk_lean_files(root: &Path) -> Result<Vec<String>> {
     let walker = WalkDir::new(root)
         .sort_by_file_name()
         .into_iter()
         .filter_entry(|e| {
             let name = e.file_name().to_string_lossy();
-            e.depth() == 0 || !(e.file_type().is_dir() && should_skip_lean_dir(root, e.path(), &name))
+            e.depth() == 0
+                || !((e.file_type().is_dir() || e.file_type().is_symlink())
+                    && should_skip_lean_dir(root, e.path(), &name))
         });
     let mut out = Vec::new();
     for entry in walker {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy();
+        if entry.file_type().is_symlink() {
+            if name.ends_with(".lean") && !name.starts_with('.') && !SKIP_FILES.contains(&&*name) {
+                let rel = rel_path(root, entry.path())
+                    .unwrap_or_else(|| entry.path().display().to_string());
+                bail!("symlinked Lean file is not allowed: `{rel}`");
+            }
+            if std::fs::metadata(entry.path()).is_ok_and(|m| m.is_dir()) {
+                let rel = rel_path(root, entry.path())
+                    .unwrap_or_else(|| entry.path().display().to_string());
+                bail!("symlinked directory in Lean source tree is not allowed: `{rel}`");
+            }
+            continue;
+        }
         if entry.file_type().is_file()
             && name.ends_with(".lean")
             && !name.starts_with('.')
@@ -462,9 +496,14 @@ pub fn discover_campaign_package_dirs(root: &Path) -> Vec<String> {
 // Module classification
 // ---------------------------------------------------------------------------------------------
 
-/// Module roots provided by the Lean toolchain (trusted, never scanned). The package has no
-/// external Lake dependencies, so any other unknown root is rejected as an unknown library.
+/// Module roots provided by the Lean toolchain (trusted, never scanned).
 pub const STDLIB_ROOTS: &[&str] = &["Init", "Std", "Lean", "Lake"];
+
+/// Module roots provided by pinned external Lake proof-library dependencies (upstream
+/// `leanprover-community/iris-lean` required by `ProofLib/Core/lakefile.toml`). Classified as
+/// `Lib::ProofLib` / `Role::Proof`, so trusted specs and core ISA libraries cannot import them,
+/// while untrusted proof modules may import them without vendoring under `third_party/`.
+pub const EXTERNAL_PROOF_LIB_ROOTS: &[&str] = &["Iris"];
 
 /// The `lean_lib`s across the repository's Lake packages, forming a layering DAG:
 /// - `AsmCore` is the zero-dependency ISA-agnostic trusted core leaf (`AsmCore.*`).
@@ -714,11 +753,9 @@ pub fn is_testing_module(module: &str) -> bool {
 ///   `Equivalence.Testing[.*]`, `VerifiedLibraries.Testing[.*]`, `VerifiedLibraries.<Pkg>.Testing[.*]`, and
 ///   `CaseStudies.<Pkg>.Testing[.*]` form the `Testing` library: `<Root>.Testing.*.Fixtures`
 ///   (last component `Fixtures`, at depth >= 4) is `Fixture`, the rest is `Test`.
-/// - `Arm64.Legacy[.*]` is `Proof` (`[OUTSIDE TCB]` deprecated `LinkedImage` compatibility
-///   modules); all other non-testing `Arm64` modules (`Arm64`, `Arm64.Trusted[.*]`) are `Spec`;
+/// - All non-testing `Arm64` modules (`Arm64`, `Arm64.Trusted[.*]`) are `Spec`;
 ///   all non-testing `ProofLib` modules and vendored `Iris[.*]` / `Batteries[.*]` proof-library
-///   modules are `Proof` (so a trusted spec can never import `Arm64.Legacy`, `ProofLib`, `Iris`,
-///   or `Batteries`).
+///   modules are `Proof` (so a trusted spec can never import `ProofLib`, `Iris`, or `Batteries`).
 /// - `Equivalence.Spec[.*]` is `Spec` and `Equivalence.Proofs[.*]` is `Proof`; any other
 ///   `Equivalence[.*]` module (including a repository-root `Equivalence` umbrella) returns `None`.
 /// - `VerifiedLibraries.Theorems[.*]`, `VerifiedLibraries.<Pkg>.Theorems[.*]`, and
@@ -771,14 +808,9 @@ pub fn classify(module: &str) -> Option<ModuleClass> {
             });
         }
         "Arm64" => {
-            let role = if parts.get(1) == Some(&"Legacy") {
-                Role::Proof
-            } else {
-                Role::Spec
-            };
             return Some(ModuleClass {
                 lib: Lib::Arm64,
-                role,
+                role: Role::Spec,
             });
         }
         "X86" => {

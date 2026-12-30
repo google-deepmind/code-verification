@@ -253,6 +253,7 @@ fn host_kernel_version() -> (u32, u32) {
 #[test]
 #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
 fn fs_ext_syscall_trace_matches_linux_kernel() {
+    crate::host_assumptions::assert_host_linux_assumptions_once();
     // `openat2(2)` was introduced in Linux 5.6.
     let kver = host_kernel_version();
     if kver < (5, 6) {
@@ -1069,6 +1070,7 @@ fn parse_dirents64_order_independent(buf: &[u8], total_len: usize) -> Vec<(u64, 
 #[test]
 #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
 fn getdents64_relational_order_independent_matches_linux_kernel() {
+    crate::host_assumptions::assert_host_linux_assumptions_once();
     #[cfg(target_arch = "x86_64")]
     const NR_CLOSE: i64 = 3;
     #[cfg(target_arch = "x86_64")]
@@ -1463,6 +1465,7 @@ fn getdents64_relational_order_independent_matches_linux_kernel() {
 #[test]
 #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
 fn openat_mode_0000_create_and_reopen_eacces_matches_linux_kernel() {
+    crate::host_assumptions::assert_host_linux_assumptions_once();
     #[cfg(target_arch = "x86_64")]
     const NR_CLOSE: i64 = 3;
     #[cfg(target_arch = "x86_64")]
@@ -1696,6 +1699,7 @@ fn openat_mode_0000_create_and_reopen_eacces_matches_linux_kernel() {
 #[test]
 #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
 fn fchdir_unlinked_directory_matches_linux_kernel() {
+    crate::host_assumptions::assert_host_linux_assumptions_once();
     #[cfg(target_arch = "x86_64")]
     const NR_CLOSE: i64 = 3;
     #[cfg(target_arch = "x86_64")]
@@ -1896,6 +1900,7 @@ fn fchdir_unlinked_directory_matches_linux_kernel() {
 #[test]
 #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
 fn umask_creation_mask_matches_linux_kernel() {
+    crate::host_assumptions::assert_host_linux_assumptions_once();
     #[cfg(target_arch = "x86_64")]
     const NR_CLOSE: i64 = 3;
     #[cfg(target_arch = "x86_64")]
@@ -2197,6 +2202,7 @@ fn umask_creation_mask_matches_linux_kernel() {
 #[test]
 #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
 fn ppoll_nfds_zero_timeout_1ms_matches_linux_kernel() {
+    crate::host_assumptions::assert_host_linux_assumptions_once();
     #[cfg(target_arch = "x86_64")]
     const NR_PPOLL: i64 = 271;
     #[cfg(target_arch = "aarch64")]
@@ -2271,6 +2277,7 @@ fn ppoll_nfds_zero_timeout_1ms_matches_linux_kernel() {
 #[test]
 #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
 fn openat2_tail_precedence_and_statx_null_at_fdcwd_matches_linux_kernel() {
+    crate::host_assumptions::assert_host_linux_assumptions_once();
     #[cfg(target_arch = "x86_64")]
     const NR_STATX: i64 = 332;
     #[cfg(target_arch = "aarch64")]

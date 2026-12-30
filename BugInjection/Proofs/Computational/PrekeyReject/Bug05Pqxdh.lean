@@ -261,6 +261,95 @@ private theorem b05_extract_sub :
       (pqxdhExtractExpandAtom bug05HkdfExtractId bug05HkdfExpandId bug05PqxdhInfoId)
       0x0458 = true := by rfl_kernel
 
+private theorem b05_accept_stage2_extract_ret {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {F : ShaCompress} {Rep : EdPointRep}
+    {kyberDecaps : List (BitVec 8) → List (BitVec 8) → List (BitVec 8)}
+    {m : MallocngIface onExit pl} (E : B05Env onExit pl ctx F Rep kyberDecaps m) (I : B05In)
+    (rExt : MachineRegs) (secBuf : BitVec 64) (sec160 : List (BitVec 8))
+    (pa' sa' rem : Nat) (F1 F2 Frame : SepProp)
+    (hrem : pqxdhAcceptSubStack m ≤ rem) (hsecNe : secBuf ≠ 0#64)
+    (hsecBnd : secBuf.toNat + 192 ≤ 2 ^ 64) (hsec160_len : sec160.length = 160)
+    (hrSp : rExt.sp = I.rb0.sp - 4944#64) (hrV0 : rExt.simd.v0 = 0#128)
+    (hrX0 : rExt.x0 = (I.rb0.sp - 4944#64) + 0x20#64) (hrX1 : rExt.x1 = 0#64)
+    (hrX3 : rExt.x3 = secBuf) (hrX4 : rExt.x4 = 160#64)
+    (hrX19 : rExt.x19 = I.sretPtr) (hrX20 : rExt.x20 = 192#64) (hrX21 : rExt.x21 = secBuf)
+    (hrX23 : rExt.x23 = (I.rb0.sp - 4944#64) + 0x20#64)
+    (hrX25 : rExt.x25 = I.rb0.x25) (hrX26 : rExt.x26 = I.rb0.x26) (hrX27 : rExt.x27 = I.rb0.x27)
+    (hrX29 : rExt.x29 = (I.rb0.sp - 4944#64) + 4864#64) (hs6 : SimdCsEq I.rb0 rExt) :
+    let sp := I.rb0.sp - 4944#64
+    Reaches onExit (pl.atomAddr bug05PqxdhAcceptAtom.id + 0x0458#64)
+      (ctx ∗ regsOwn rExt ∗ StackBelow sp rem ∗
+        ptsToUninit (sp + 0x20#64) 176 ∗ ptsToUninit (sp + 0xc80#64) 144 ∗
+        ptsToUninit (sp + 0x12a0#64) 96 ∗ ptsToUninit I.sretPtr 104 ∗
+        ptsTo secBuf .full sec160 ∗ m.Heap pa' sa' ∗
+        ptsToUninit sp 8 ∗ ptsToU64 (sp + 8#64) .full 192#64 ∗ ptsToU64 (sp + 16#64) .full secBuf ∗
+        ptsToU64 (sp + 24#64) .full 128#64 ∗ ptsToUninit (sp + 0xd0#64) 2992 ∗
+        ptsToUninit (sp + 0xd10#64) 1424 ∗ PqSaved80Pairs sp I.rb0 ∗
+        ptsToUninit (secBuf + 160#64) 32 ∗ m.Block secBuf 192 ∗ F1 ∗ F2 ∗ Frame)
+      (fun pc' => ⌜pc' = I.rb0.x30⌝ ∗ ∃ₛ rb',
+        ⌜AtomSep.CalleeSavedPreserved I.rb0 rb'⌝ ∗
+        regsOwn rb' ∗ StackBelow I.rb0.sp (4944 + rem) ∗
+        PqxdhAcceptResultOwn m.Block I.sretPtr .full (.ok (pqxdhDeriveKeys F sec160)) ∗
+        F1 ∗ F2 ∗ m.Heap pa' sa' ∗ Frame) := by
+  intro sp
+  have hsp_lt := I.rb0.sp.isLt
+  have hsp_al : sp.toNat % 16 = 0 := I.sp_al
+  have hsp_bnd : sp.toNat + 4944 ≤ 2 ^ 64 := I.sp_bnd
+  have hsub_free : m.freeStackNeed ≤ rem := by dsimp only [pqxdhAcceptSubStack] at hrem; omega
+  have hinfoRo : ctx ⊢ RODataAtomLoaded lanon_c518ed943afc4d1f65a73b0e5cb56628_362Atom pl :=
+    Entails.trans E.hder (by unfold ProtocolHandshakeKeysDeriveCtx; sep_cancel)
+  have hsub_ext : 5120 ≤ rem := by dsimp only [pqxdhAcceptSubStack] at hrem; omega
+  refine Reaches.mono_pre (by rw [hrSp]; sep_perm)
+    (pqxdh_extract_expand_sret_ok (block := m.Block) bug05PqxdhAcceptAtom 0x0458
+      bug05HkdfExtractId bug05HkdfExpandId bug05PqxdhInfoId rExt I.sretPtr secBuf sec160
+      rem (m.Heap pa' sa')
+      (ptsToUninit sp 8 ∗ ptsToU64 (sp + 8#64) .full 192#64 ∗ ptsToU64 (sp + 16#64) .full secBuf ∗
+        ptsToU64 (sp + 24#64) .full 128#64 ∗ ptsToUninit (sp + 0xd0#64) 2992 ∗
+        ptsToUninit (sp + 0xd10#64) 1424 ∗ PqSaved80Pairs sp I.rb0 ∗
+        ptsToUninit (secBuf + 160#64) 32 ∗ m.Block secBuf 192 ∗ F1 ∗ F2 ∗ Frame)
+      E.hcode E.hpl.no_veneers b05_extract_sub E.hcrypto hinfoRo
+      E.haddr_extract E.haddr_expand E.haddr_info
+      (E.hextCrypto.sha256_compress_ok pa' sa') E.hmemcpy E.hmemset
+      (by rw [hrSp]; exact hsp_al) (by rw [hrSp]; exact hsp_bnd) I.hsret104
+      (by omega) (by omega) hsub_ext
+      hrV0 (by rw [hrSp]; exact hrX0) hrX1 hrX3 (by rw [hsec160_len]; exact hrX4) hrX19
+      (by rw [hrSp]; exact hrX23) (by rw [hrSp]; exact hrX29)
+      (hcont := fun rbE hspE hx19E hx20E hx21E _ hx25E hx26E hx27E _ hx29E hsimdE => ?_))
+  have hs7 := simdCsEq_trans hs6 hsimdE
+  rw [hrSp] at hspE hx29E ⊢
+  refine reaches_forget_ptsTo secBuf 160 (by sep_frame; exact Entails.rfl) hsec160_len ?_
+  refine reaches_merge_uninit secBuf 160 32 (by decide) (by sep_frame; exact Entails.rfl) ?_
+  refine reaches_bupd_sub (pq_forget_frame4864 sp secBuf 128#64)
+    (by sep_frame; exact Entails.rfl) ?_
+  refine reaches_with_sub bug05PqxdhAcceptAtom b05Win0474Atom 0x0474 0x0110 E.hcode E.hpl.no_veneers
+    b05Win0474_sub (by decide) (by sep_frame; exact Entails.rfl) fun _ _ => ?_
+  rw [pq_regs_eq rbE
+    { rbE with sp := sp, x19 := I.sretPtr, x20 := 192#64, x21 := secBuf,
+               x25 := I.rb0.x25, x26 := I.rb0.x26, x27 := I.rb0.x27,
+               x29 := I.rb0.sp - 80#64 }
+    (h19 := hx19E) (h20 := hx20E.trans hrX20) (h21 := hx21E.trans hrX21)
+    (h25 := hx25E.trans hrX25) (h26 := hx26E.trans hrX26) (h27 := hx27E.trans hrX27)
+    (h29 := by rw [hx29E]; dsimp only [sp]; bv_omega) (hsp := hspE)]
+  sym_steps
+  refine exit_sub (pl := pl) bug05PqxdhAcceptAtom.id ctx 0x05dc#64
+    (by rw [shiftAtomPl_atomAddr_self]; bv_omega) ?_
+  refine reaches_with_sub bug05PqxdhAcceptAtom b05Win05dcAtom 0x05dc 0 E.hcode E.hpl.no_veneers
+    b05Win05dc_sub (by decide) (by sep_frame; exact Entails.rfl) fun _ hven => ?_
+  have _ := hven b05Win05dcAtom.id 0x4
+  have hdealloc := liftSubSymOk bug05PqxdhAcceptAtom.id b05Win05dcAtom 0x05dc
+    (dealloc_no_refund_ok m secBuf 192 pa' sa' E.hpl E.hrt E.hm)
+  sym_steps
+  sym_call hdealloc
+  have hs8 := simdCsEq_trans_csp hs7 ‹_›
+  sym_steps
+  have hs9 := simdCsEq_v8_15 hs8
+  refine reaches_bupd_sub (pq_forget_saved80_merge4944 sp I.rb0)
+    (by dsimp only [PqSaved80Pairs]; sep_frame; exact Entails.rfl) ?_
+  sym_stack_free
+  rw [show sp + 4944#64 = I.rb0.sp by dsimp only [sp]; bv_omega]
+  obtain ⟨hd8, hd9, hd10, hd11, hd12, hd13, hd14, hd15⟩ := hs9
+  sym_ret
+
 private theorem b05_accept_stage2_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {F : ShaCompress} {Rep : EdPointRep}
     {kyberDecaps : List (BitVec 8) → List (BitVec 8) → List (BitVec 8)}
@@ -402,57 +491,13 @@ private theorem b05_accept_stage2_ok {onExit : ProcessOutcome → Prop} {pl : Li
   refine Reaches.mono_pre (by sep_rw [← hk_split, hrepack_kpkSec, hrepack_kem]; sep_perm) ?_
   sym_bind_regs rExt
   have hsec160_len : (sec128 ++ ss).length = 160 := by rw [List.length_append, hsec128, hss32]
-  have hinfoRo : ctx ⊢ RODataAtomLoaded lanon_c518ed943afc4d1f65a73b0e5cb56628_362Atom pl :=
-    Entails.trans E.hder (by unfold ProtocolHandshakeKeysDeriveCtx; sep_cancel)
-  have hsub_ext : 5120 ≤ rem := by dsimp only [pqxdhAcceptSubStack] at hrem; omega
-  refine Reaches.mono_pre (by dsimp only [B05CtBytes, PqSaved80Pairs]; sep_cancel)
-    (pqxdh_extract_expand_sret_ok (block := m.Block) bug05PqxdhAcceptAtom 0x0458
-      bug05HkdfExtractId bug05HkdfExpandId bug05PqxdhInfoId rExt I.sretPtr secBuf (sec128 ++ ss)
-      rem (m.Heap pa' sa')
-      (ptsToUninit sp 8 ∗ ptsToU64 (sp + 8#64) .full 192#64 ∗ ptsToU64 (sp + 16#64) .full secBuf ∗
-        ptsToU64 (sp + 24#64) .full 128#64 ∗ ptsToUninit (sp + 0xd0#64) 2992 ∗
-        ptsToUninit (sp + 0xd10#64) 1424 ∗ PqSaved80Pairs sp I.rb0 ∗
-        ptsToUninit (secBuf + 160#64) 32 ∗ m.Block secBuf 192 ∗
-        KemKeyPairOwn m.Block (I.paramsPtr + 0xc0#64) I.dqP I.kpkPub I.kpkSec ∗
-        B05CtBytes I ∗ Frame)
-      E.hcode E.hpl.no_veneers b05_extract_sub E.hcrypto hinfoRo
-      E.haddr_extract E.haddr_expand E.haddr_info
-      (E.hextCrypto.sha256_compress_ok pa' sa') E.hmemcpy E.hmemset
-      hsp_al hsp_bnd I.hsret104 (by omega) (by omega) hsub_ext
-      rfl rfl rfl rfl (by rw [hsec160_len]) rfl rfl (by dsimp only [rExt, sp]; bv_omega)
-      (hcont := fun rbE hspE hx19E hx20E hx21E _ hx25E hx26E hx27E _ hx29E hsimdE => ?_))
-  have hs7 := simdCsEq_trans hs6 hsimdE
-  refine reaches_forget_ptsTo secBuf 160 (by sep_frame; exact Entails.rfl) hsec160_len ?_
-  refine reaches_merge_uninit secBuf 160 32 (by decide) (by sep_frame; exact Entails.rfl) ?_
-  refine reaches_bupd_sub (pq_forget_frame4864 sp secBuf 128#64)
-    (by sep_frame; exact Entails.rfl) ?_
-  refine reaches_with_sub bug05PqxdhAcceptAtom b05Win0474Atom 0x0474 0x0110 E.hcode E.hpl.no_veneers
-    b05Win0474_sub (by decide) (by sep_frame; exact Entails.rfl) fun _ _ => ?_
-  rw [pq_regs_eq rbE
-    { rbE with sp := sp, x19 := I.sretPtr, x20 := 192#64, x21 := secBuf,
-               x25 := I.rb0.x25, x26 := I.rb0.x26, x27 := I.rb0.x27,
-               x29 := I.rb0.sp - 80#64 }
-    (h19 := hx19E) (h20 := hx20E) (h21 := hx21E) (h25 := hx25E) (h26 := hx26E) (h27 := hx27E)
-    (h29 := by rw [hx29E]; dsimp only [rExt, sp]; bv_omega) (hsp := hspE)]
-  sym_steps
-  refine exit_sub (pl := pl) bug05PqxdhAcceptAtom.id ctx 0x05dc#64
-    (by rw [shiftAtomPl_atomAddr_self]; bv_omega) ?_
-  refine reaches_with_sub bug05PqxdhAcceptAtom b05Win05dcAtom 0x05dc 0 E.hcode E.hpl.no_veneers
-    b05Win05dc_sub (by decide) (by sep_frame; exact Entails.rfl) fun _ hven => ?_
-  have _ := hven b05Win05dcAtom.id 0x4
-  have hdealloc := liftSubSymOk bug05PqxdhAcceptAtom.id b05Win05dcAtom 0x05dc
-    (dealloc_no_refund_ok m secBuf 192 pa' sa' E.hpl E.hrt E.hm)
-  sym_steps
-  sym_call hdealloc
-  have hs8 := simdCsEq_trans_csp hs7 ‹_›
-  sym_steps
-  have hs9 := simdCsEq_v8_15 hs8
-  refine reaches_bupd_sub (pq_forget_saved80_merge4944 sp I.rb0)
-    (by dsimp only [PqSaved80Pairs]; sep_frame; exact Entails.rfl) ?_
-  sym_stack_free
-  rw [show sp + 4944#64 = I.rb0.sp by dsimp only [sp]; bv_omega]
-  obtain ⟨hd8, hd9, hd10, hd11, hd12, hd13, hd14, hd15⟩ := hs9
-  sym_ret
+  refine Reaches.mono_pre ?_
+    (b05_accept_stage2_extract_ret E I rExt secBuf (sec128 ++ ss) pa' sa' rem
+      (KemKeyPairOwn m.Block (I.paramsPtr + 0xc0#64) I.dqP I.kpkPub I.kpkSec) (B05CtBytes I)
+      Frame
+      hrem hsecNe hsecBnd hsec160_len
+      rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (by dsimp only [rExt, sp]; bv_omega) hs6)
+  dsimp only [B05CtBytes, PqSaved80Pairs]; sep_cancel
 
 /-! ## 4. Stage 1b (`+0x011c`): DH2 + DH3 + `ct` Prefix Check -> Stage 2 -/
 

@@ -7,11 +7,12 @@
 
 | Need | File |
 |---|---|
-| Process inputs (`ProcessInputs`: user inputs `argv`, `envp`, `execfn`, `stdin` bytes, initial `files`/`dirs`, plus kernel/environment initialization record `init : ProcessInit` holding `AuxvConfig` incl. `AT_SECURE` and baseline `AT_HWCAP = 0x3`, `stackTop`, `8 MiB` `defaultStackSize`, `stackLayout : StackInfoLayout`, `physMemAvail`, `rlimits : ResourceLimits`, `exclFails`, and `sveVl : SveVl`), parsed `ElfImage`, and observable outcome (`ProcessOutcome`) | [`Types.lean`](Types.lean) |
-| Shared Linux `execve(2)` input validity (`ProcessInit.Valid := AuxvValid ∧ StackValid ∧ RlimitsValid`, `ProcessInputs.Valid := ArgsValid ∧ ProcessInit.Valid ∧ FsValid`), kernel-cited limit constants (`MAX_ARG_STRLEN`, `ARG_MAX`, `NAME_MAX`, `STK_LIM`, `STACK_SIZE_MAX`, `TASK_SIZE`, `STACK_BASE_MIN`, `MAX_LFS_FILESIZE`, `argLimit`, `argBytes`), boolean mirrors (`*.check`), and `Decidable` instances | [`Assumptions.lean`](Assumptions.lean) |
+| Process inputs (`ProcessInputs`: user inputs `argv`, `envp`, `execfn`, `stdin` bytes, initial `files`/`dirs`, plus kernel/environment initialization record `init : ProcessInit` holding `AuxvConfig` incl. `AT_SECURE` and baseline `AT_HWCAP = 0x3`, `stackTop`, `8 MiB` `defaultStackSize`, `stackLayout : StackInfoLayout`, `physMemAvail`, `rlimits : ResourceLimits`, `exclFails`, and inherited `initSigMask`), re-exported `CpuProfile` / `SveVl`, parsed `ElfImage`, and observable outcome (`ProcessOutcome`) | [`Types.lean`](Types.lean) |
+| Shared Linux `execve(2)` input validity (`ProcessInit.Valid := AuxvValid ∧ StackValid ∧ RlimitsValid ∧ initSigMask = 0`, `ProcessInit.ValidWithSigMask`, `ProcessInputs.Valid`, `ProcessInputs.ValidWithSigMask`), kernel-cited limit constants (`MAX_ARG_STRLEN`, `ARG_MAX`, `NAME_MAX`, `STK_LIM`, `STACK_SIZE_MAX`, `TASK_SIZE`, `STACK_BASE_MIN`, `MAX_LFS_FILESIZE`, `argLimit`, `argBytes`), boolean mirrors (`*.check`), and `Decidable` instances | [`Assumptions.lean`](Assumptions.lean) |
 | Fail-closed static ELF64 `ET_EXEC` parser (`ElfImage.parse`), deterministic Linux AArch64 initial stack/auxv construction (`buildInitialStack`), initial `FsState` (`initFsState` with `fd 0/1/2`), and initial `State` construction (`ElfImage.loadState`, `loadElf`); SHA-256-pinned file-byte literal (`file_bytes%`) in [`../Surface/FileBytes.lean`](../Surface/FileBytes.lean) (re-exported by [`../Process.lean`](../Process.lean)) | [`Loader.lean`](Loader.lean) |
-| Whole-binary run/exit relations (`ProcessTerminatedOutcome`, `ProcessExitsWith`, `ProcessPartialRunsTo`, demonic `ProcessRunsTo`), the top-level total-correctness contract `ElfRunsTo elfBytes pre post` (with the wrappers `ElfCorrect` and `ElfSafe`), and the partial-correctness contract `ElfPartialRunsTo elfBytes pre post` | [`Semantics.lean`](Semantics.lean) |
-| Untrusted Hoare execution judgments (`SafeRun`, `ExecAt`, `Reaches`, `ReachesAt`) and per-atom relocatable code/data ownership (`CodeAtomLoaded`, `RODataAtomLoaded`) outside the TCB | [`../../../ProofLib/Logic/Hoare.lean`](../../../ProofLib/Arm64/Logic/Hoare.lean), [`../../../ProofLib/Core/ObjUnit.lean`](../../../ProofLib/Arm64/Core/ObjUnit.lean) |
+| Whole-binary run/exit relations (`ProcessTerminated`, `ProcessTerminatedOutcome`, `ProcessExitsWith`, `ProcessPartialRunsTo`, demonic `ProcessRunsTo`, first-class OOM `*Outcome` variants, `ElfRunsTo`, `ElfPartialRunsTo`, `ElfRefines`, plus reactive `EnvModel` variants `ProcessRunsToWithEnv`, `ProcessPartialRunsToWithEnv`, `ElfRunsToWithEnv`, `ElfPartialRunsToWithEnv`) parameterized by `cpuPre : CpuProfile → Prop := CpuProfile.Valid` over unified multi-threaded `arm64MachineFor cpu` (`MtState` / `MtStep` / `MtOpenStep`) | [`Semantics.lean`](Semantics.lean), [`MtState.lean`](MtState.lean), [`MtSignal.lean`](MtSignal.lean), [`MtSemantics.lean`](MtSemantics.lean) |
+| Multi-process whole-binary semantics (`Arm64ProcState`, `Arm64SysState`, `ForkStateSupported`, `SysCloneStep`, `SysExecveStep`, `SysWait4Step`, `SysPipe2Step`/`SysPipeReadStep`/`SysPipeWriteStep`/`SysPipePpollStep`, `SysStepCore`, `SysStep`, `arm64SysMachineFor`, `SysElfRunsTo`, `SysElfPartialRunsTo`) sharing the unified POSIX 3-layer OFD `FsState` (`ProcFsState` + `KernelFsState`) with fail-closed `fork(2)` preconditions | [`SysSemantics.lean`](SysSemantics.lean) |
+| Untrusted Hoare execution judgments (`SafeRun`, `ExecAt`, `Reaches`, `ReachesAt`) and per-atom relocatable code/data ownership (`CodeAtomLoaded`, `RODataAtomLoaded`) outside the TCB | [`../../../ProofLib/Arm64/Logic/Hoare.lean`](../../../ProofLib/Arm64/Logic/Hoare.lean), [`../../../ProofLib/Arm64/Core/ObjUnit.lean`](../../../ProofLib/Arm64/Core/ObjUnit.lean) |
 
 ---
 
@@ -40,11 +41,21 @@
 ```lean
 ElfRunsTo elfBytes (pre : ProcessInputs → Prop) (post : ProcessInputs → ProcessOutcome → Prop)
   (oom := fun _ _ => False) (prog := Program.pureMem)
+  (tracePost := fun _ _ _ => True) (cpuPre := CpuProfile.Valid)
 ```
 
-- `elfBytes` must parse (`ElfImage.parse elfBytes = .ok img`) **outside** `∀ inputs`, so the binary
+- **Always quantify top-level specs over `cpu : CpuProfile` (`cpu.Valid`):** Use `ElfRunsTo` /
+  `ElfPartialRunsTo` / `ElfCorrect` / `ElfSafe` / `ElfRefines` / `ElfSyscallEquiv` (whose default
+  `cpuPre` is `CpuProfile.Valid`), or `∀ cpu : CpuProfile, cpu.Valid → <Stmt>For (arm64MachineFor cpu) elf`
+  for ISA-agnostic `AsmCore.Process.Machine`-parameterized statements. Add `cpu.<feat> = true`
+  premises only where the binary genuinely executes instructions from an optional ISA extension.
+  **Do not instantiate top-level `Spec/Top.lean` contracts with baseline `arm64Machine`** (which
+  pins `CpuProfile.baseline` only, fixing `sveVl`, `zvaGranule`, `cacheLine`, and disabling all
+  optional extensions).
+- `elfBytes` must parse (`ElfImage.parse elfBytes = .ok img`) **outside** `∀ cpu, cpuPre cpu → ∀ inputs`, so the binary
   is validated as a `WellFormed` static `ET_EXEC` image even when `pre` is unsatisfiable.
-- For every `inputs` with `pre inputs`, loading succeeds and `ProcessRunsTo prog s0 (post inputs)
+- For every `cpu` with `cpuPre cpu` and every `inputs` with `pre inputs` and
+  `cpu.AuxvConsistent inputs.init.auxv`, loading succeeds and `ProcessRunsTo prog (MtState.ofSingle s0) (post inputs)
   (oom inputs)` holds. `ProcessRunsTo` is defined via inductive demonic reachability (`StepReaches`):
   every possible execution branch terminates in finitely many `Step prog` transitions at a state
   that either has terminated with an outcome satisfying `post` or stopped with `.OutOfMemory`
@@ -65,6 +76,64 @@ ElfRunsTo elfBytes (pre : ProcessInputs → Prop) (post : ProcessInputs → Proc
 - Untrusted `execve` stack adequacy (`ExecveStackLayout`, `elfRunsTo_of_safeRun`) and O(N) static ELF
   carving (`elab_static_carve`) live in [`../../../ProofLib/Process/ElfInit.lean`](../../../ProofLib/Arm64/Process/ElfInit.lean)
   and [`../../../ProofLib/Process/StaticCarve.lean`](../../../ProofLib/Arm64/Process/StaticCarve.lean).
+
+### Concurrency Model & Explicit Scope (`MtState.lean`, `MtSemantics.lean`)
+
+- **Unified semantics:** `arm64Machine` executes directly over `MtState` and `MtStep`; single-threaded
+  programs simply run on `mainTid = 1` (matching `SIM_TID = 1`) without invoking `SYS_clone`.
+- **Existential child TID allocation:** The initial thread uses `mainTid = 1` (matching `SIM_TID = 1`),
+  and `MtCloneStep` chooses each child thread ID existentially from any `childTid ≠ 0, mainTid` below
+  `PID_MAX_LIMIT` not currently occupied by a live thread (including reuse of exited non-leader TIDs).
+- **Sequentially consistent (SC) interleaving:** `MtStep` models fine-grained sequentially consistent
+  instruction/syscall interleaving across threads (`DMB`, `DSB`, and `ISB` are architectural no-ops;
+  relaxed / weak-memory reordering and hardware store buffers are out of scope).
+- **Nondeterministic LL/SC reservations:** `LDXR*`/`LDXP*` set per-thread `exclMon`, `CLREX` clears it,
+  overlapping cross-thread writes invalidate it (`invalidateOtherMonitors`), and `STXR*`/`STXP*`
+  additionally consult the per-thread `exclFails : List Bool` oracle to model spurious and same-ERG
+  failures (`Ws := 1`). Whole-binary proofs quantify universally over `exclFails`.
+- **Asynchronous POSIX signals (`1..31`), `rt_sigframe` / `rt_sigreturn`, & reactive `EnvModel` (`MtSignal.lean`, `AsmCore/Linux/Env.lean`):**
+  `MtSignal.lean` models Linux `7.3` AArch64 `rt_sigframe` delivery (`4,704` bytes, `FPSIMD_MAGIC`,
+  `SA_ONSTACK`/`sigaltstack`, `SA_SIGINFO`, `SA_NODEFER`, `SA_RESETHAND`, `SA_RESTORER` vs. vDSO
+  `KERNEL_RT_SIGRETURN_PC` trampoline), `SYS_rt_sigreturn` (`139`), multi-threaded `SYS_tgkill`,
+  `SYS_rt_sigprocmask`, `SYS_rt_sigaction` pending flush, and `FUTEX_WAIT` `-EINTR`/`SA_RESTART`
+  wakeup across both per-thread `ts.sigPending` and process-wide `sharedSigPending`. Open-world
+  specifications (`ElfRunsToWithEnv` / `ElfPartialRunsToWithEnv`) couple `MtStep` with an
+  observable-`ioTrace` reactive automaton `env : EnvModel` (`ExtEvent.extSignal`, `ExtEvent.extTick`
+  driving `monoNs` / `clock_gettime`), defaulting to `EnvModel.quiet` so existing closed-world
+  `ElfRunsTo` proofs remain completely signal-free and unchanged.
+
+### Multi-Process & `fork(2)` Scope (`SysSemantics.lean`)
+
+`SysSemantics.lean` layers multi-process execution (`SysElfRunsTo`, `SysElfPartialRunsTo`,
+`arm64SysMachineFor cpu`) additively over `AsmCore.Process.SysState` and the unified 3-layer OFD
+`FsState` (`ProcFsState` + `KernelFsState`). It intentionally models a small, auditable
+`fork`/`execve`/`wait4`/pipe subset and **fails closed** (`SysState.setFault (.Exception ...)`)
+whenever a program exercises unmodeled `fork(2)` or multi-process state:
+
+- **Modeled**: single-threaded `fork()` (`clone(SIGCHLD | 0, child_stack = 0)`) satisfying
+  `ForkStateSupported` (including `-EAGAIN`/`-ENOMEM` errors and private COW address-space
+  duplication), Layer-2 OFD sharing for `.stdio`, `.pipeEnd`, `.localFile`, `.localDir`, `.oPath`,
+  and `.devUrandom`, `execve` on regular static AArch64 `ET_EXEC` files (`FD_CLOEXEC` close +
+  caught handler flush), `wait4` (`-1` or `pid > 0`, `options ∈ {0, WNOHANG}`, `rusage = 0`),
+  reparenting to `initPid`, anonymous `pipe2`/blocking `read`/`write`/`SIGPIPE`/zero-timeout
+  `ppoll`, `dup`/`dup3`, `getpid`/`getppid`/`gettid`/`set_tid_address`.
+- **Fail-closed unmodeled boundaries**:
+  - `fork()` from a multi-threaded parent (`∃ t ≠ tid, proc.threads t ≠ none`);
+  - `clone(2)` flags outside `CLONE_THREAD_REQUIRED` or `fork()` (`CLONE_VFORK`, `CLONE_VM`,
+    `CLONE_FILES`, `CLONE_FS`, `CLONE_SIGHAND`, `CLONE_PIDFD`, `CLONE_NEW*`, non-zero stack);
+  - `fork()` with open `.memfd`, `.socket`, `.eventfd`, `.epoll`, `.custom`, or dangling OFDs
+    (`ForkFdsSupported`);
+  - `fork()` with pending signals (`sigPending`/`sharedSigPending`), custom caught signal handlers
+    (anything other than `SIG_DFL`/`SIG_IGN`), non-empty `sigaltstack`, active signal trampoline
+    (`sigTrampolineDepth > 0`), reactive `EnvModel` (`monoNs`/`ioTrace`), exiting parent
+    (`groupExit ≠ none`), or pending SVE `MOVPRFX`;
+  - `madvise` fork-inheritance advice (`MADV_DONTFORK`, `MADV_DOFORK`, `MADV_WIPEONFORK`,
+    `MADV_KEEPONFORK`), `tgkill`/`tkill`, and non-private `futex` (`FUTEX_PRIVATE_FLAG = 0`) in
+    `SysSvcStep` (plus `MAP_SHARED`, `flock`/`F_SETLK`, `rseq` which already fail closed in
+    `AsmCore`/`Arm64` syscall handlers).
+- **Residual scope notes**: `physMemAvail` is accounted per process rather than globally pooled
+  across parent and child; `SysStepCore` does not deliver asynchronous signals (`deliver_sig` /
+  `rt_sigframe`).
 
 ---
 

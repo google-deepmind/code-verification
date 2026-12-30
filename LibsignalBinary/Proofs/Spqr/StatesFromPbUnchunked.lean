@@ -13,6 +13,7 @@ public import LibsignalBinary.Proofs.Spqr.StatesFromPbBase
 import LibsignalBinary.Proofs.Spqr.StatesFromPbUtil
 import ProofLib.Arm64.V5
 import GeneratedLean.VDec.SpqrV5StatesUnchunkedDecomp
+import LibsignalBinary.Proofs.Common.FastSep
 
 set_option autoImplicit false
 
@@ -53,6 +54,7 @@ open ProofLib.Arm64.V4.Bridges (mkV4GprSpec callConvToCallSig?_aapcs64C)
 open ProofLib.Arm64.V5
 open GeneratedLean.VDec.SpqrV5StatesUnchunkedDecomp (spqrStatesUnchunked_cc
   spqrStatesUnchunked_ccTable spqrStatesUnchunked_hints spqrStatesUnchunked_l1)
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 public section
 
@@ -420,12 +422,12 @@ private theorem reaches_of_tpidrWithEnv_dupTpidr
               (AtomSep.Entails.trans (hWp tp ab hab) (uninitBupd_intro arm64V4Arch.logic _))))))
       AtomSep.Entails.rfl
   · intro pc'
-    refine AtomSep.Entails.trans (by sep_perm) ?_
+    refine AtomSep.Entails.trans (by rw [AtomSep.sepConj_assoc]; exact AtomSep.Entails.rfl) ?_
     refine AtomSep.sepConj_mono AtomSep.Entails.rfl ?_
     rw [AtomSep.sepExists_sepConj_left]
     refine AtomSep.sepExists_elim fun rb' =>
       AtomSep.Entails.trans ?_ (AtomSep.sepExists_intro _ rb')
-    refine AtomSep.Entails.trans (by sep_perm) ?_
+    refine AtomSep.Entails.trans (by rw [AtomSep.sepConj_assoc, AtomSep.sepConj_assoc, AtomSep.sepConj_assoc]; exact AtomSep.Entails.rfl) ?_
     refine AtomSep.sepConj_mono AtomSep.Entails.rfl
       (AtomSep.sepConj_mono AtomSep.Entails.rfl
         (AtomSep.sepConj_mono AtomSep.Entails.rfl ?_))

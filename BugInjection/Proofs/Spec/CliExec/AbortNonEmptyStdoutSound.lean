@@ -11,6 +11,7 @@ module
 
 public import Arm64
 public import ProofLib.Arm64.FastExec.Chunked
+import ProofLib.Arm64.Process.MtCompat
 public import LibsignalBinary.Specifications.SignalSession.CliProcess
 public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
 public import LibsignalBinary.Specifications.CryptoGames.KEM.MlKem
@@ -36,31 +37,36 @@ public section
 set_option autoImplicit false
 
 open Arm64 (Program State)
-open Arm64.Process (ElfImage ProcessExitsWith ProcessInputs ProcessOutcome ProcessTerminatedOutcome)
+open Arm64.Process (ElfImage MtState ProcessExitsWith ProcessInputs ProcessOutcome
+  ProcessTerminatedOutcome SingleProcessTerminatedOutcome)
 open CryptoVerification.SignalSession (
   CliElfAddrs CliReachesSampleNttStuckElf Inputs MlKemSampleNttStuckAtElf
   cliProcessInputs cliProgElf
 )
 open ProofLib.Arm64.FastExec (
-  Arm64PartialFastState PartialReachableSafe StepReachesSafe
+  Arm64PartialFastState MonStepReachesSafe PartialReachableSafe StepReachesSafe
   all_running_steps_safe_of_stepReachesSafe checkPartialAbortedNonEmptyStdout
   checkPartialAbortedNonEmptyStdout_sound fastRunChunkPartialAvoidPcs fastRunExactPartialAvoidPcs
-  processRunsTo_and_safe_of_partialReachableSafe_terminated processRunsTo_of_stepReaches_terminated
-  stepReachesSafe_bind stepReachesSafe_implies_stepReaches stepReachesSafe_mono_post
-  stepReaches_mono
+  monStepReachesSafe_bind monStepReachesSafe_implies_monStepReachesTrace
+  monStepReachesSafe_implies_stepReachesSafe monStepReachesSafe_mono_post
+  processRunsTo_and_safe_of_partialReachableSafe_terminated
+  processRunsTo_of_monStepReachesTrace_pureMem stepReachesSafe_mono_post
 )
 open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (
+  cliDefaultCpuProfile cliDefaultCpuProfile_auxvConsistent cliDefaultCpuProfile_valid
   exists_processExitsWith_of_processRunsTo exists_terminatedOutcome_of_agrees
-  processTerminatedOutcome_not_running
+  singleProcessTerminatedOutcome_not_running
 )
 open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (
   ElfFullSpecPlaced ElfFullValidElf MkPartialCkpt initPartialStateForElf
-  initPartialStateForElf_sound partialCkptInit runPartialChunkRHS runPartialForkRHS
+  initPartialStateForElf_exclMon initPartialStateForElf_sound partialCkptInit
+  runPartialChunkRHS runPartialForkRHS
 )
 open Symbolic.BugInjection.Proofs.CliExec.AbortNonEmptyStdoutCore (
   SampleNttAddrs SampleNttSafe checkMlkemSeed checkMlkemSeed_sound
   checkPartialChunkAbortedNonEmptyStdoutAvoidSampleNtt
   checkPartialExactAbortedNonEmptyStdoutAvoidSampleNtt guardMlkemSeed guardMlkemSeed_sound
+  monStepReachesSafe_of_forkAvoidSampleNtt
   partialReachableSafe_of_avoidChunk partialReachableSafe_of_avoidExact
   partialReachableSafe_of_guardChunk partialReachableSafe_of_guardExact
   runPartialChunkAvoidSampleNtt runPartialChunkGuardMlkemSeed runPartialExactAvoidSampleNtt
@@ -248,23 +254,32 @@ theorem abort_stdout_ne_nil_and_no_stuck_of_partialReachableSafe
     (hinit : initPartialStateForElf fs (cliProcessInputs realInp) = some ps0)
     (hreach : PartialReachableSafe (SampleNttSafe s allowedSeed) ps0 psFinal)
     (hok : checkPartialAbortedNonEmptyStdout psFinal = true) :
-    (∃ s0 out,
-      elf.loadState (cliProcessInputs realInp) = .ok s0 ∧
-      ProcessExitsWith (cliProgElf addrs) s0 out ∧
-      out.signal = some 6 ∧
-      out.stdout ≠ []) ∧
+    (∃ (cpu : Arm64.CpuProfile),
+      cpu.Valid ∧
+      cpu.AuxvConsistent (cliProcessInputs realInp).init.auxv ∧
+      ∃ s0 out,
+        elf.loadState (cliProcessInputs realInp) cpu = .ok s0 ∧
+        ProcessExitsWith (cliProgElf addrs) (MtState.ofSingle s0) out ∧
+        out.signal = some 6 ∧
+        out.stdout ≠ []) ∧
     ¬ CliReachesSampleNttStuckElf elf addrs realInp := by
-  obtain ⟨s0, hload, hag0, _, _⟩ := initPartialStateForElf_sound hv hinit
   obtain ⟨_, hterm, hpost⟩ := checkPartialAbortedNonEmptyStdout_sound hok
-  obtain ⟨hruns, hsafe⟩ :=
+  have hdefAuxv := cliDefaultCpuProfile_auxvConsistent realInp
+  obtain ⟨s0, hload, hag0, _, _⟩ := initPartialStateForElf_sound hv hinit hdefAuxv
+  obtain ⟨hruns, _⟩ :=
     processRunsTo_and_safe_of_partialReachableSafe_terminated
-      (oom := fun _ => False) hag0 hreach hterm hpost
+      (oom := fun _ => False) hag0 (initPartialStateForElf_exclMon hinit) hreach hterm hpost
   obtain ⟨out, hexit, _, hsig, hstdout⟩ := exists_processExitsWith_of_processRunsTo hruns
-  refine ⟨⟨s0, out, hload, hexit, hsig, hstdout⟩, ?_⟩
-  rintro ⟨s0', u, hload', hsteps, huRun, hstuck⟩
-  rw [hload] at hload'
+  refine ⟨⟨cliDefaultCpuProfile, cliDefaultCpuProfile_valid, hdefAuxv,
+    s0, out, hload, hexit, hsig, hstdout⟩, ?_⟩
+  rintro ⟨cpu, _hvalid, hauxv, s0', u, hload', hsteps, huRun, hstuck⟩
+  obtain ⟨s0c, hloadc, hag0c, _, _⟩ := initPartialStateForElf_sound hv hinit hauxv
+  rw [hloadc] at hload'
   injection hload' with hs0
   subst hs0
+  obtain ⟨_, hsafe⟩ :=
+    processRunsTo_and_safe_of_partialReachableSafe_terminated
+      (oom := fun _ => False) hag0c (initPartialStateForElf_exclMon hinit) hreach hterm hpost
   exact not_stuck_of_sampleNttSafe hsntt hSeedLen hTerm (hsafe u hsteps huRun) hstuck
 
 /-- Final `2 ^ k`-step chunk wrapper for `PreAbortStdoutExfil/ImplPlaced.lean`. -/
@@ -280,11 +295,14 @@ theorem abort_stdout_ne_nil_and_no_stuck_of_elfFinalChunk
     (hTerm : CryptoGames.MLKEM.Mlkem768FromSeedTerminates ⟨allowedSeed, hSeedLen⟩)
     (hreach : ElfCkptSafeReachablePlaced s allowedSeed fs fastInp src)
     (hok : checkElfFinalChunkAbortedNonEmptyStdoutNoSampleNtt s fs fastInp k src = true) :
-    (∃ s0 out,
-      elf.loadState (cliProcessInputs realInp) = .ok s0 ∧
-      ProcessExitsWith (cliProgElf addrs) s0 out ∧
-      out.signal = some 6 ∧
-      out.stdout ≠ []) ∧
+    (∃ (cpu : Arm64.CpuProfile),
+      cpu.Valid ∧
+      cpu.AuxvConsistent (cliProcessInputs realInp).init.auxv ∧
+      ∃ s0 out,
+        elf.loadState (cliProcessInputs realInp) cpu = .ok s0 ∧
+        ProcessExitsWith (cliProgElf addrs) (MtState.ofSingle s0) out ∧
+        out.signal = some 6 ∧
+        out.stdout ≠ []) ∧
     ¬ CliReachesSampleNttStuckElf elf addrs realInp := by
   subst hinp
   unfold checkElfFinalChunkAbortedNonEmptyStdoutNoSampleNtt
@@ -316,11 +334,14 @@ theorem abort_stdout_ne_nil_and_no_stuck_of_elfFinalExact
     (hTerm : CryptoGames.MLKEM.Mlkem768FromSeedTerminates ⟨allowedSeed, hSeedLen⟩)
     (hreach : ElfCkptSafeReachablePlaced s allowedSeed fs fastInp src)
     (hok : checkElfFinalExactAbortedNonEmptyStdoutNoSampleNtt s fs fastInp n src = true) :
-    (∃ s0 out,
-      elf.loadState (cliProcessInputs realInp) = .ok s0 ∧
-      ProcessExitsWith (cliProgElf addrs) s0 out ∧
-      out.signal = some 6 ∧
-      out.stdout ≠ []) ∧
+    (∃ (cpu : Arm64.CpuProfile),
+      cpu.Valid ∧
+      cpu.AuxvConsistent (cliProcessInputs realInp).init.auxv ∧
+      ∃ s0 out,
+        elf.loadState (cliProcessInputs realInp) cpu = .ok s0 ∧
+        ProcessExitsWith (cliProgElf addrs) (MtState.ofSingle s0) out ∧
+        out.signal = some 6 ∧
+        out.stdout ≠ []) ∧
     ¬ CliReachesSampleNttStuckElf elf addrs realInp := by
   subst hinp
   unfold checkElfFinalExactAbortedNonEmptyStdoutNoSampleNtt
@@ -344,7 +365,7 @@ theorem abort_stdout_ne_nil_and_no_stuck_of_elfFinalExact
 /-- Concrete terminal predicate certifying `SIGABRT` with non-empty `stdout`. -/
 @[expose] def AbortedNonEmptyStdoutState (sf : State) : Prop :=
   ∃ out : ProcessOutcome,
-    ProcessTerminatedOutcome sf out ∧
+    SingleProcessTerminatedOutcome sf out ∧
     out.exitCode = 134#64 ∧
     out.signal = some 6 ∧
     out.stdout ≠ []
@@ -356,9 +377,11 @@ every leaf (supporting chunks, exact steps, guarded chunks, and explicit `cbz`/`
     (fs : ElfFullSpecPlaced) (pinputs : ProcessInputs) (src : MkPartialCkpt) : Prop :=
   ∃ ps0 : Arm64PartialFastState,
     initPartialStateForElf fs pinputs = some ps0 ∧
-    ∀ (ρ : Nat → BitVec 64) (u : State),
+    ∀ (ρ : Nat → BitVec 64) (u : State) (mon : Bool),
       (src ps0).Agrees ρ u →
-      StepReachesSafe Program.pureMem (SampleNttSafe s allowedSeed) AbortedNonEmptyStdoutState u
+      ((src ps0).exclMon = true → mon = true) →
+      MonStepReachesSafe Program.pureMem (SampleNttSafe s allowedSeed)
+        (fun _ sf => AbortedNonEmptyStdoutState sf) mon u
 
 private theorem elfCkptSafeEndsWithPlaced_of_final
     {s : SampleNttAddrs} {allowedSeed : List (BitVec 8)}
@@ -382,8 +405,8 @@ private theorem elfCkptSafeEndsWithPlaced_of_final
     | some psf =>
       rw [hrun] at hok; dsimp only at hok
       obtain ⟨_, hterm, hpost⟩ := checkPartialAbortedNonEmptyStdout_sound hok
-      refine ⟨ps0, hinit, fun ρ u hag => ?_⟩
-      refine stepReachesSafe_bind (hstep_safe hrun ρ u hag) fun sf ⟨ρ', hag', _⟩ => ?_
+      refine ⟨ps0, hinit, fun ρ u mon hag hle => ?_⟩
+      refine monStepReachesSafe_bind (hstep_safe hrun ρ u mon hag hle) fun _ sf ⟨_, ρ', hag', _⟩ => ?_
       obtain ⟨out, hto, hoag⟩ := exists_terminatedOutcome_of_agrees hag' hterm
       obtain ⟨hcode, hsig, hstdout⟩ := hpost out hoag
       exact .done ⟨out, hto, hcode, hsig, hstdout⟩
@@ -411,9 +434,9 @@ theorem ElfCkptSafeEndsWithPlaced.stepAvoidChunk
   obtain ⟨ps0, hinit, hcont⟩ := hrest
   unfold runElfChunkAvoidSampleNttLHS runPartialChunkRHS at hchunk
   rw [hinit] at hchunk
-  refine ⟨ps0, hinit, fun ρ u hag => ?_⟩
-  exact stepReachesSafe_bind (partialReachableSafe_of_avoidChunk hchunk ρ u hag)
-    fun u1 ⟨ρ1, hag1, _⟩ => hcont ρ1 u1 hag1
+  refine ⟨ps0, hinit, fun ρ u mon hag hle => ?_⟩
+  exact monStepReachesSafe_bind (partialReachableSafe_of_avoidChunk hchunk ρ u mon hag hle)
+    fun mon1 u1 ⟨hle1, ρ1, hag1, _⟩ => hcont ρ1 u1 mon1 hag1 hle1
 
 theorem ElfCkptSafeEndsWithPlaced.stepAvoidExact
     {s : SampleNttAddrs} {allowedSeed : List (BitVec 8)}
@@ -424,9 +447,9 @@ theorem ElfCkptSafeEndsWithPlaced.stepAvoidExact
   obtain ⟨ps0, hinit, hcont⟩ := hrest
   unfold runElfExactAvoidSampleNttLHS runPartialChunkRHS at hchunk
   rw [hinit] at hchunk
-  refine ⟨ps0, hinit, fun ρ u hag => ?_⟩
-  exact stepReachesSafe_bind (partialReachableSafe_of_avoidExact hchunk ρ u hag)
-    fun u1 ⟨ρ1, hag1, _⟩ => hcont ρ1 u1 hag1
+  refine ⟨ps0, hinit, fun ρ u mon hag hle => ?_⟩
+  exact monStepReachesSafe_bind (partialReachableSafe_of_avoidExact hchunk ρ u mon hag hle)
+    fun mon1 u1 ⟨hle1, ρ1, hag1, _⟩ => hcont ρ1 u1 mon1 hag1 hle1
 
 theorem ElfCkptSafeEndsWithPlaced.stepGuardChunk
     {s : SampleNttAddrs} {allowedSeed : List (BitVec 8)}
@@ -437,9 +460,9 @@ theorem ElfCkptSafeEndsWithPlaced.stepGuardChunk
   obtain ⟨ps0, hinit, hcont⟩ := hrest
   unfold runElfChunkGuardSeedLHS runPartialChunkRHS at hchunk
   rw [hinit] at hchunk
-  refine ⟨ps0, hinit, fun ρ u hag => ?_⟩
-  exact stepReachesSafe_bind (partialReachableSafe_of_guardChunk hchunk ρ u hag)
-    fun u1 ⟨ρ1, hag1, _⟩ => hcont ρ1 u1 hag1
+  refine ⟨ps0, hinit, fun ρ u mon hag hle => ?_⟩
+  exact monStepReachesSafe_bind (partialReachableSafe_of_guardChunk hchunk ρ u mon hag hle)
+    fun mon1 u1 ⟨hle1, ρ1, hag1, _⟩ => hcont ρ1 u1 mon1 hag1 hle1
 
 theorem ElfCkptSafeEndsWithPlaced.stepGuardExact
     {s : SampleNttAddrs} {allowedSeed : List (BitVec 8)}
@@ -450,9 +473,9 @@ theorem ElfCkptSafeEndsWithPlaced.stepGuardExact
   obtain ⟨ps0, hinit, hcont⟩ := hrest
   unfold runElfExactGuardSeedLHS runPartialChunkRHS at hchunk
   rw [hinit] at hchunk
-  refine ⟨ps0, hinit, fun ρ u hag => ?_⟩
-  exact stepReachesSafe_bind (partialReachableSafe_of_guardExact hchunk ρ u hag)
-    fun u1 ⟨ρ1, hag1, _⟩ => hcont ρ1 u1 hag1
+  refine ⟨ps0, hinit, fun ρ u mon hag hle => ?_⟩
+  exact monStepReachesSafe_bind (partialReachableSafe_of_guardExact hchunk ρ u mon hag hle)
+    fun mon1 u1 ⟨hle1, ρ1, hag1, _⟩ => hcont ρ1 u1 mon1 hag1 hle1
 
 theorem ElfCkptSafeEndsWithPlaced.forkAvoid
     {s : SampleNttAddrs} {allowedSeed : List (BitVec 8)}
@@ -468,10 +491,10 @@ theorem ElfCkptSafeEndsWithPlaced.forkAvoid
   subst hps
   unfold runElfForkAvoidSampleNttLHS runPartialForkRHS at hfork
   rw [hinit0] at hfork
-  refine ⟨ps0, hinit0, fun ρ u hag => ?_⟩
-  exact stepReachesSafe_of_forkAvoidSampleNtt hag hfork
-    (fun u' hag0 => hcont0 ρ u' hag0)
-    (fun u' hag1 => hcont1 ρ u' hag1)
+  refine ⟨ps0, hinit0, fun ρ u mon hag hle => ?_⟩
+  exact monStepReachesSafe_of_forkAvoidSampleNtt hag hle hfork
+    (fun u' hag0 hle0 => hcont0 ρ u' mon hag0 hle0)
+    (fun u' hag1 hle1 => hcont1 ρ u' mon hag1 hle1)
 
 /-- Turnkey branching `PreAbortStdoutExfil` soundness theorem from `ElfCkptSafeEndsWithPlaced`. -/
 theorem abort_stdout_ne_nil_and_no_stuck_of_elfSafeEndsWith
@@ -484,31 +507,42 @@ theorem abort_stdout_ne_nil_and_no_stuck_of_elfSafeEndsWith
     (hSeedLen : allowedSeed.length = 64)
     (hTerm : CryptoGames.MLKEM.Mlkem768FromSeedTerminates ⟨allowedSeed, hSeedLen⟩)
     (hends : ElfCkptSafeEndsWithPlaced s allowedSeed fs fastInp partialCkptInit) :
-    (∃ s0 out,
-      elf.loadState (cliProcessInputs realInp) = .ok s0 ∧
-      ProcessExitsWith (cliProgElf addrs) s0 out ∧
-      out.signal = some 6 ∧
-      out.stdout ≠ []) ∧
+    (∃ (cpu : Arm64.CpuProfile),
+      cpu.Valid ∧
+      cpu.AuxvConsistent (cliProcessInputs realInp).init.auxv ∧
+      ∃ s0 out,
+        elf.loadState (cliProcessInputs realInp) cpu = .ok s0 ∧
+        ProcessExitsWith (cliProgElf addrs) (MtState.ofSingle s0) out ∧
+        out.signal = some 6 ∧
+        out.stdout ≠ []) ∧
     ¬ CliReachesSampleNttStuckElf elf addrs realInp := by
   subst hinp
   obtain ⟨ps0, hinit, hcont⟩ := hends
-  obtain ⟨s0, hload, hag0, _, _⟩ := initPartialStateForElf_sound hv hinit
-  have hsrs := hcont (fun _ => 0#64) s0 hag0
-  have hruns : Arm64.Process.ProcessRunsTo Program.pureMem s0
+  have hle0 : ps0.exclMon = true → false = true := by
+    rw [initPartialStateForElf_exclMon hinit]; intro h; cases h
+  have hdefAuxv := cliDefaultCpuProfile_auxvConsistent realInp
+  obtain ⟨s0, hload, hag0, _, _⟩ := initPartialStateForElf_sound hv hinit hdefAuxv
+  have hsrs := hcont (fun _ => 0#64) s0 false hag0 hle0
+  have hruns : Arm64.Process.ProcessRunsTo Program.pureMem (MtState.ofSingle s0)
       (fun out => out.exitCode = 134#64 ∧ out.signal = some 6 ∧ out.stdout ≠ [])
       (fun _ => False) :=
-    processRunsTo_of_stepReaches_terminated
-      (stepReaches_mono
-        (fun _ ⟨out, hto, hcode, hsig, hstdout⟩ => Or.inl ⟨out, hto, ⟨hcode, hsig, hstdout⟩⟩)
-        (stepReachesSafe_implies_stepReaches hsrs))
-  have hsafe := all_running_steps_safe_of_stepReachesSafe
-    (stepReachesSafe_mono_post (fun _ ⟨_, hto, _⟩ => processTerminatedOutcome_not_running hto) hsrs)
+    processRunsTo_of_monStepReachesTrace_pureMem
+      (monStepReachesSafe_implies_monStepReachesTrace (tr := []) hsrs)
+      (fun _ _ _ ⟨out, hto, hcode, hsig, hstdout⟩ =>
+        Or.inl ⟨out, hto, ⟨hcode, hsig, hstdout⟩, trivial⟩)
+      (Arm64.Process.loadState_singleSigInv hload)
   obtain ⟨out, hexit, _, hsig, hstdout⟩ := exists_processExitsWith_of_processRunsTo hruns
-  refine ⟨⟨s0, out, hload, hexit, hsig, hstdout⟩, ?_⟩
-  rintro ⟨s0', u, hload', hsteps, huRun, hstuck⟩
-  rw [hload] at hload'
+  refine ⟨⟨cliDefaultCpuProfile, cliDefaultCpuProfile_valid, hdefAuxv,
+    s0, out, hload, hexit, hsig, hstdout⟩, ?_⟩
+  rintro ⟨cpu, _hvalid, hauxv, s0', u, hload', hsteps, huRun, hstuck⟩
+  obtain ⟨s0c, hloadc, hag0c, _, _⟩ := initPartialStateForElf_sound hv hinit hauxv
+  rw [hloadc] at hload'
   injection hload' with hs0
   subst hs0
+  have hsrsc := hcont (fun _ => 0#64) s0c false hag0c hle0
+  have hsafe := all_running_steps_safe_of_stepReachesSafe
+    (stepReachesSafe_mono_post (fun _ ⟨_, _, hto, _⟩ => singleProcessTerminatedOutcome_not_running hto)
+      (monStepReachesSafe_implies_stepReachesSafe hsrsc))
   exact not_stuck_of_sampleNttSafe hsntt hSeedLen hTerm (hsafe u hsteps huRun) hstuck
 
 end

@@ -29,18 +29,19 @@ namespace BugInjection.Proofs.Computational.NatTail.RxToRoTrap
 
 open Arm64
 open Arm64.Process (
-  ElfImage ProcessInputs ProcessOutcome ProcessRunsTo
+  ElfImage ProcessInputs ProcessOutcome SingleProcessRunsTo
   regionAlignedValid regionsDisjointAndAligned
 )
 open AtomSep (addrRangeDom memPool)
 open AtomSep.Process (staticRangeDom)
 open BugInjection.Proofs.Computational.Tier1b.StripExecAvoid (
-  RxWordAt except_ite_err_ok inRange loadCellAt_append regionAlignedValid_of_mem
+  RxWordAt except_ite_err_ok inRange loadCellAt_append
+  regionAlignedValid_of_mem
   rxWordAt_of_steps step_of_b_word step_of_mov_word step_preserves_rx_cell
-  steps_preserves_rx_icache steps_trans
+  steps_preserves_pendingMovprfx_none steps_preserves_rx_icache steps_trans
   stripExecCell stripExecElfImage stripExecElfImage_loadState_of_wf
   stripExecElfImage_wellFormed stripExecMem stripExecPerm stripExecState
-  stripExec_runsTo_inv
+  stripExec_avoid_inv
 )
 
 /-! ## 1. `MemRxToRo`, `StateRxToRo`, `Aligned4Pred`, and `rangeMask` -/
@@ -78,17 +79,16 @@ theorem aligned4Pred_rangeMask {lo hi : Nat} (hlo : lo % 4 = 0) (hhi : hi % 4 = 
   unfold rangeMask; rw [hadd]
   apply Bool.eq_iff_iff.mpr; simp only [decide_eq_true_eq]; omega
 
-/-! ## 2. `ProcessRunsTo` Transfer & Non-Execution Theorem -/
+/-! ## 2. Non-Execution Theorem -/
 
-/-- Transfer `ProcessRunsTo Program.pureMem s0_ro onExit (fun _ => False)` from the
-`.ro`-masked state `s0_ro` back to the unmasked state `s0`, simultaneously proving
-that `s0` never reaches any running state with `S u.pc = true`. -/
-theorem processRunsTo_ro_transfer {S : BitVec 64 → Bool} {onExit : ProcessOutcome → Prop}
+/-- From `SingleProcessRunsTo Program.pureMem s0_ro onExit (fun _ => False)` on the `.ro`-masked
+state `s0_ro`, prove that the unmasked state `s0` never reaches any single-threaded running state
+with `S u.pc = true`. -/
+theorem steps_avoid_of_ro_singleRunsTo {S : BitVec 64 → Bool} {onExit : ProcessOutcome → Prop}
     (_hS4 : Aligned4Pred S) {s0_ro s0 : State}
     (hrel : StateRxToRo S s0_ro s0)
-    (hpr : ProcessRunsTo Program.pureMem s0_ro onExit (fun _ => False)) :
-    ProcessRunsTo Program.pureMem s0 onExit (fun _ => False) ∧
-      (∀ u, Steps Program.pureMem s0 u → u.status = .Running → S u.pc = false) := by
+    (hpr_s : SingleProcessRunsTo Program.pureMem s0_ro onExit (fun _ => False)) :
+    ∀ u, Steps Program.pureMem s0 u → u.status = .Running → S u.pc = false := by
   rcases hrel with ⟨m, rfl, hm⟩
   have hst : s0_ro = stripExecState S { s0_ro with mem := m } := by
     have hmem : s0_ro.mem = stripExecMem S m := by
@@ -100,17 +100,17 @@ theorem processRunsTo_ro_transfer {S : BitVec 64 → Bool} {onExit : ProcessOutc
       · obtain ⟨vm, b, h1, h2⟩ := (hm a).2 hs
         rw [hm0] at h1; dsimp only at h1 h2; rw [h1, h2]; rfl
     unfold stripExecState; dsimp only; rw [← hmem]
-  rw [hst] at hpr
+  rw [hst] at hpr_s
   have hall0 : ∀ a, S a = true → m.perm a = some Perm.rx := fun a hs => by
     obtain ⟨_, _, _, h2⟩ := (hm a).2 hs; simp [Mem.perm, h2]
-  obtain ⟨hruns, havoid⟩ := stripExec_runsTo_inv
+  have havoid := stripExec_avoid_inv
     (Inv := fun mem => ∀ a, S a = true → mem.perm a = some Perm.rx)
     (fun _ h a hs _ => h a hs)
     (fun s s' hstep h a hs => by
       have hc := step_preserves_rx_cell hstep (h a hs)
       unfold Mem.perm; rw [hc]; exact h a hs)
-    hall0 hpr (fun a hs => by dsimp only; rw [hall0 a hs]; rfl)
-  exact ⟨hruns, fun u hu hru => by simpa using (havoid u hu hru).2 0 (by decide)⟩
+    hall0 hpr_s (fun a hs => by dsimp only; rw [hall0 a hs]; rfl)
+  exact fun u hu hru => by simpa using (havoid u hu hru).2 0 (by decide)
 
 /-! ## 3. Frozen Thunk Stepping (`mov` and `b`) -/
 
@@ -164,11 +164,20 @@ theorem steps_of_frozen_mov {s0 u : State} {pc : BitVec 64} {w : BitVec 32} {rd 
       | (intro _; rfl)
       | (with_reducible assumption)
       | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
-      | (intro a; exact congrFun (by with_reducible assumption) a)) :
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hmp : u.sve.pendingMovprfx = none ∨ (s0.sve.pendingMovprfx = none ∧ s0.cpu.sve = false) := by
+      first
+      | exact Or.inl rfl
+      | exact Or.inl (by with_reducible assumption)
+      | exact Or.inr ⟨by apply _root_.AtomSep.loadState_pendingMovprfx; (with_reducible assumption),
+          by rw [_root_.AtomSep.loadState_cpu (by with_reducible assumption)]; rfl⟩
+      | exact Or.inr ⟨by with_reducible assumption, by with_reducible assumption⟩) :
     ∃ u', Steps Program.pureMem s0 u' ∧ u'.status = .Running ∧ u'.pc = pc + 4#64 := by
   have hrx := hpc ▸ rxWordAt_of_steps hsteps (rxWordAt_of_leBytes32 hal hbytes)
   have hic := hpc ▸ allIcacheSynced4_of_steps_rx hsteps (fun k hk => (hbytes k hk).1) hicache
-  obtain ⟨u', hst, hru', hpc', _⟩ := step_of_mov_word hrun hrx hdec hic
+  have hmp_u : u.sve.pendingMovprfx = none :=
+    hmp.elim id (fun ⟨h0, hns⟩ => steps_preserves_pendingMovprfx_none hsteps h0 hns)
+  obtain ⟨u', hst, hru', hpc', _⟩ := step_of_mov_word hrun hrx hdec hic hmp_u
   exact ⟨u', steps_trans hsteps (Steps.step hst (Steps.refl _)), hru', hpc ▸ hpc'⟩
 
 /-- Step reachability across a frozen unconditional branch `b off` word, jumping to
@@ -185,11 +194,20 @@ theorem steps_of_frozen_branch {s0 u : State} {pc off : BitVec 64} {w : BitVec 3
       | (intro _; rfl)
       | (with_reducible assumption)
       | (apply _root_.AtomSep.loadState_icache_of_eq; (with_reducible assumption); rfl)
-      | (intro a; exact congrFun (by with_reducible assumption) a)) :
+      | (intro a; exact congrFun (by with_reducible assumption) a))
+    (hmp : u.sve.pendingMovprfx = none ∨ (s0.sve.pendingMovprfx = none ∧ s0.cpu.sve = false) := by
+      first
+      | exact Or.inl rfl
+      | exact Or.inl (by with_reducible assumption)
+      | exact Or.inr ⟨by apply _root_.AtomSep.loadState_pendingMovprfx; (with_reducible assumption),
+          by rw [_root_.AtomSep.loadState_cpu (by with_reducible assumption)]; rfl⟩
+      | exact Or.inr ⟨by with_reducible assumption, by with_reducible assumption⟩) :
     ∃ u', Steps Program.pureMem s0 u' ∧ u'.status = .Running ∧ u'.pc = pc + off := by
   have hrx := hpc ▸ rxWordAt_of_steps hsteps (rxWordAt_of_leBytes32 hal hbytes)
   have hic := hpc ▸ allIcacheSynced4_of_steps_rx hsteps (fun k hk => (hbytes k hk).1) hicache
-  obtain ⟨u', hst, hru', hpc'⟩ := step_of_b_word hrun hrx hdec hic
+  have hmp_u : u.sve.pendingMovprfx = none :=
+    hmp.elim id (fun ⟨h0, hns⟩ => steps_preserves_pendingMovprfx_none hsteps h0 hns)
+  obtain ⟨u', hst, hru', hpc'⟩ := step_of_b_word hrun hrx hdec hic hmp_u
   exact ⟨u', steps_trans hsteps (Steps.step hst (Steps.refl _)), hru', hpc ▸ hpc'⟩
 
 /-! ## 4. `ElfImage` Segment Masking `maskElfRo` & Segment-Range `memPool` Equality -/

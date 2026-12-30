@@ -1,11 +1,12 @@
 # ProofLib V5 AArch64 Verification Cookbook (`ProofLib/Arm64/V5/`)
 
-Practical API and tactic reference for proving compiled AArch64 functions with **ProofLib V5**'s two-tier IR (`ProofLib.Arm64.V5` over `ProofLib.Core.V5` and `arm64-decompile --v4-atom-bridge` `Arm64AbiLowerSoundTerm*` certificates; `Role::Proof`, `0 TCB`). Import [`ProofLib.Arm64.V5`](../V5.lean) or [`Arm64Bridge.lean`](Arm64Bridge.lean) privately in proof files (`import ProofLib.Arm64.V5`); it transitively imports `ProofLib.Core.V5` (including [`CorePureEval.lean`](../../Core/V5/CorePureEval.lean) for fast pure-op and two's-complement negative-offset normalization) and the shared AArch64 ABI/atom/erased bridges (`Arm64Abi`, `Arm64AtomBridge`, `Arm64ErasedBridges`, without deprecated `Arm64ShallowBridges`/`Arm64AllocBridge`).
+Practical API and tactic reference for proving compiled AArch64 functions with **ProofLib V5**'s two-tier IR (`ProofLib.Arm64.V5` over `ProofLib.Core.V5` and `arm64-decompile --v4-atom-bridge` `Arm64AbiLowerSoundTerm*` certificates; `Role::Proof`, `0 TCB`). Import [`ProofLib.Arm64.V5`](../V5.lean) or [`Arm64Bridge.lean`](Arm64Bridge.lean) privately in proof files (`import ProofLib.Arm64.V5`); it transitively imports `ProofLib.Core.V5` (including [`CorePureEval.lean`](../../Core/V5/CorePureEval.lean) for fast pure-op and two's-complement negative-offset normalization) and the shared AArch64 ABI/atom/erased bridges (`Arm64Abi`, `Arm64AtomBridge`, `Arm64ErasedBridges`, without deprecated `Arm64ShallowBridges`).
 
 > [!NOTE]
 > **Status & Active Tiers:**
 > - **ProofLib V5** is the **sole forward-looking IR** (active for `.erased` AArch64 scalar FP raw islands, scalar loops, and NEON SIMD, with `.traced` CT bridge [`Arm64CtBridge.lean`](Arm64CtBridge.lean) / [`Core/V5/MidProg/TracedRules.lean`](../../Core/V5/MidProg/TracedRules.lean) [`wpTracedFn`, `Arm64ProgLinkedTraced`, `fnSpecEffAt_of_wpTracedFn`, `ctFnSpecAt_of_wpTracedFn`] and experimental x86-64 [`ProofLib/X86/COOKBOOK.md`](../../X86/COOKBOOK.md)), while **ProofLib V2** ([`ProofLib/Arm64/VDec/V2/COOKBOOK.md`](../VDec/V2/COOKBOOK.md)) remains the **ARM64 production default** through V5 Iter-3 and **Shallow V4** ([`ProofLib/Arm64/V4/COOKBOOK.md`](../V4/COOKBOOK.md)) is deprecated (legacy maintenance only). For `.traced` CT proofs, use [`Arm64CtBridge.lean`](Arm64CtBridge.lean), [`ProofLib/Arm64/Effects/README.md`](../Effects/README.md) (`CtFnSpecAt` / `WpAtEff` / `SubroutineCt`), or legacy [`ProofLib/Arm64/V4/Arm64CtBridge.lean`](../V4/Arm64CtBridge.lean) (`CtCallSummary` / `v4_ct_call`).
 > - **V5 Tiers:** Use **Tier 0 (`MidProg`)** and **Tier 1 (`Mem2Reg` + `BufReaches`)**.
+> - **Opt-In V5 & SL Automation (`ProofLib.Arm64.Auto`):** For Diaframe-style bi-abduction (`sl_unpack`/`sl_frame`/`sl_auto`/`sl_auto!`/`sl_apply`/`sl_have`/`sl_pack`, `@[local sl_unfold]`), native-IPM V5 stepping (`v5_steps`/`v5_steps_block`/`v5_auto`/`v5_call!`/`v5_tailcall!`/`v5_branch*`/`v5_jump!`), and tiered pure solvers (`bv_nat`/`v5_bv_solve`/`byte_slice_solve`/`auto_pure`), privately `import ProofLib.Arm64.Auto` ([`ProofLib/Core/Auto/README.md`](../../Core/Auto/README.md)).
 
 ---
 
@@ -205,7 +206,47 @@ theorem my_go_fn_ok ... : GoAbiCallOk onExit entry ctx (V4CallSpec.toAbiSpec my_
 
 ---
 
-## 6. Common Pitfalls & Performance Tips
+## 6. Certified Block & Counted-Loop Functionalization (`ProofLib.Arm64.V5.Functionalize`)
+
+Re-exported automatically by [`ProofLib.Arm64.V5`](../V5.lean) (`Role::Proof`, `0 TCB`). Collapses straight-line pure/SIMD/crypto blocks, static-offset memory blocks (including uninitialized output buffers and out-of-order byte stores), multi-block DAGs, and symbolic-`n` affine counted loops into pure executable Lean functions checked by `decide +kernel` + `rfl`, replacing per-instruction `wpOps` separation-logic proof terms with one-time ISA-level soundness metatheorems:
+
+- **Pure + SIMD/Crypto Straight-Line Blocks ([`FunctionalizeBlock.lean`](FunctionalizeBlock.lean)):**
+  - `checkPureTypedOps` + total `evalPureTypedOps` (`wpOps_of_pureTypedOps`, `wpBlockTerm_of_pureTypedBlock`, and `.traced` zero-leakage `wpTracedOps_of_ditSafePureTypedOps` / `wpTracedBlock_of_ditSafePureTypedBlock`).
+  - General `FuncMem` blocks with deterministic AArch64 NEON/crypto/FP `Op.isaRaw` (`checkFuncOps`, `evalFuncOps`, `wpOps_of_evalFuncOps`, `wpBlockTerm_of_evalFuncBlock`, and `.traced` `wpTracedBlock_of_evalCtFuncBlock`).
+- **Static-Offset Memory Blocks & Read-Only Oracles ([`FunctionalizeStatic.lean`](FunctionalizeStatic.lean)):**
+  - `checkStaticOps` statically tracks pointer-offset provenance (`AbsStaticVal.ptr slot off`) and per-byte initialization masks (`StaticSlotSpec.rwUninit` / `.ro`), discharging out-of-order loads/stores into uninitialized buffers without runtime `(addr - base).toNat` subtraction (`wpOps_of_evalStaticOps`, `wpTracedOps_of_evalStaticOps`, with secret-independent `staticOpsTrace`).
+  - Use `evalStaticOpsWithRo` (`wp{,Traced}Ops_of_evalStaticOpsWithRo`, `roReadU64s` + `roReadU64s_sound_two_uninit_ro`, `interpFuncMem_two_{uninit_ro,init_ro,uninit_ro_out}`, `interpFuncMem_one_{uninit,init}`) so reads from symbolic `List (BitVec 8)` read-only buffers reduce by `rfl`.
+  - Split large blocks at DAG checkpoints with `evalStaticOpsWithRo_append` or `evalPureTypedOps_append` when needed.
+- **Symbolic-`n` Counted Loops & Multi-Block CFGs ([`FunctionalizeLoop.lean`](FunctionalizeLoop.lean)):**
+  - `checkPureCountedLoop fn blkId = some info` certifies pure + crypto/`UMULH` self-looping blocks (`wpBlockTerm_of_pureCountedLoop` for `.erased`, `wpTracedBlock_of_ditSafePureCountedLoop` for `.traced` CT with exact trip-count-only trace `PureLoopInfo.ditSafeLoopTrace`), paired with `affineCountdown{32,64}_{step,done}`.
+  - Memory-mutating & early-exit counted loops: `wpBlockTerm_of_funcCountedLoop`, `wpTracedBlock_of_ctFuncCountedLoop`.
+  - Multi-block DAGs & concrete-count loops: `checkFuncFn` / `evalFuncCfg` (`wp{Block,Fn}Term_of_evalFuncCfg`, `wpTraced{Block,Fn}_of_evalCtFuncCfg`).
+
+```lean
+-- Pure counted loop (e.g. `.traced` CT symbolic-n squaring loop):
+private def myLoop := (checkPureCountedLoop myFn 1).get (by decide +kernel)
+private theorem myLoop_chk : checkPureCountedLoop myFn 1 = some myLoop :=
+  (Option.some_get (h := (by decide +kernel : (checkPureCountedLoop myFn 1).isSome))).symm
+-- Discharge all `n + 1` iterations in 1 step using a pure `Inv : Nat → List Val → Prop`:
+refine wpTracedBlock_of_ditSafePureCountedLoop hCallMono myLoop_chk (by decide +kernel) Inv
+  hStep hDone n initArgs tr (by simp [valsHaveTys, myFn, Val.ty]) hInit hExit
+```
+
+---
+
+## 7. Certified V5 Constant-Time & Write-Origin Lifting (`CtLift` & `OriginLift`)
+
+Re-exported automatically by [`ProofLib.Arm64.V5`](../V5.lean) (`Role::Proof`, `0 TCB`):
+
+- **Certified Functional-to-Constant-Time Lifting ([`CtLift.lean`](CtLift.lean)):** Lifts an existing `.erased` Tier-0 (`wpFnTerm`) or Tier-1 (`BufReaches`) functional proof into a `.traced` constant-time judgment with zero manual trace re-stepping once `checkV4FnCt fn entryPub allowLoad = true := by decide` passes:
+  - Tier 0: `wpFnTerm_to_wpTracedFn_ct` and `ctFnSpecAt_of_wpFnTerm_ct`.
+  - Tier 1: `bufReaches_to_wpTracedFn_ct` and `ctFnSpecAt_of_bufReaches_ct`.
+  - *(For ISA-level byte-slice lifting directly from `subroutine_ok_with` / `AbiCallOk` to `Specs.Dsl.ComputesCT`, see [`ProofLib/Arm64/CT.lean`](../CT.lean).)*
+- **SSA-Level Certified Read-Only & Write-Origin Lifting ([`OriginLift.lean`](OriginLift.lean)):** Certifies by `decide` which base origins (`V4Origin`: `.alloca`, `.param`, `.paramDyn`, `.sym`, `.constInt`) a `V4Fn` may write under a `V4WritePolicy` (`checkV4FnWriteOrigins fn policy = true`, `checkV4FnReadOnly fn = true`, backed by `checkV4FnWriteOrigins_sound` and `v4Origin_evalCorePureOp_sound`). *(For ISA-level byte-slice read-only base-origin lifting into `Specs.Dsl`, see [`ProofLib/Arm64/Origin.lean`](../Origin.lean).)*
+
+---
+
+## 8. Common Pitfalls & Performance Tips
 
 - **Module hygiene & `.olean` cones:** Start every proof file with `module`, keep `Arm64Bridge`, `Sep.Tactics`, and generated `*V4`/`*Decomp` files as **private** `import`s, and use `public import` only for types appearing in exported theorem signatures.
 - **RSS budgeting via semantic 2-file splits:** Never pack a 4–6 function cluster's helpers and top-level caller into one monolith. Put leaf helpers + shared `MidProg` definitions in `*Helpers.lean` and the top-level caller + machine linking in the main file so each module builds fast with low peak RSS.

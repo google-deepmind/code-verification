@@ -47,7 +47,23 @@ open scoped X86.SepNotation
 /-! ## 1. Local Arithmetic, Decode, & Single-Step Helpers -/
 
 private theorem bv64_add_ofNat_sa (a b : BitVec 64) (n : Nat) :
-    a + b + BitVec.ofNat 64 n = a + (b + BitVec.ofNat 64 n) := by bv_omega
+    a + b + BitVec.ofNat 64 n = a + (b + BitVec.ofNat 64 n) :=
+  BitVec.add_assoc a b (BitVec.ofNat 64 n)
+
+private theorem bv64_add2_sa (a b c d : BitVec 64) (h : b + c = d) : a + b + c = a + d := by
+  rw [BitVec.add_assoc, h]
+
+private theorem bv64_add3_sa (a b c d e : BitVec 64) (h : b + c + d = e) :
+    a + b + c + d = a + e := by
+  rw [BitVec.add_assoc, BitVec.add_assoc, ← BitVec.add_assoc b c d, h]
+
+private theorem bv64_sub_sub_sa (r a b c : BitVec 64) (h : a + b = c) :
+    (r - a) - b = r - c := by
+  rw [BitVec.sub_sub, h]
+
+private theorem bv64_sub_add_sub_sa (r a b c : BitVec 64) (h : c + b = a) :
+    (r - a) + b = r - c := by
+  rw [← h, ← BitVec.sub_sub, BitVec.sub_add_cancel]
 
 private theorem computeSub_Q64_fst (a b : BitVec 64) (df : Bool) :
     (computeSub .Q64 a b false df).1 = a - b := by
@@ -65,22 +81,42 @@ private theorem computeAdd_Q64_fst (a b : BitVec 64) (df : Bool) :
   simp only [Bool.false_eq_true, ↓reduceIte, Nat.add_zero, BitVec.toNat_ofNat, BitVec.toNat_add]
 
 private theorem bv64_sub58_add (r a b : BitVec 64) (h : a + b = 0x58#64) :
-    (r - 0x58#64) + a + b = r := by bv_omega
+    (r - 0x58#64) + a + b = r := by rw [BitVec.add_assoc, h, BitVec.sub_add_cancel]
 
-private theorem bv64_sub58_add40 (r : BitVec 64) : (r - 0x58#64) + 0x40#64 = r - 0x18#64 := by bv_omega
-private theorem bv64_sub18_add8 (r : BitVec 64) : (r - 0x18#64) + 8#64 = r - 0x10#64 := by bv_omega
-private theorem bv64_sub10_add8 (r : BitVec 64) : (r - 0x10#64) + 8#64 = r - 8#64 := by bv_omega
-private theorem bv64_sub8_add8_sa (r : BitVec 64) : (r - 8#64) + 8#64 = r := by bv_omega
-private theorem bv64_sub58_sub8 (r : BitVec 64) : (r - 0x58#64) - 8#64 = r - 0x60#64 := by bv_omega
-private theorem bv64_sub60_add8 (r : BitVec 64) : (r - 0x60#64) + 8#64 = r - 0x58#64 := by bv_omega
-private theorem bv64_sub28_add20 (r : BitVec 64) : (r - 0x28#64) + 0x20#64 = r - 8#64 := by bv_omega
-private theorem bv64_sub28_sub8 (r : BitVec 64) : (r - 0x28#64) - 8#64 = r - 0x30#64 := by bv_omega
-private theorem bv64_sub30_add8 (r : BitVec 64) : (r - 0x30#64) + 8#64 = r - 0x28#64 := by bv_omega
-private theorem bv64_sub148_sub8 (r : BitVec 64) : (r - 0x148#64) - 8#64 = r - 0x150#64 := by bv_omega
-private theorem bv64_sub150_add8 (r : BitVec 64) : (r - 0x150#64) + 8#64 = r - 0x148#64 := by bv_omega
-private theorem bv64_sub148_add148 (r : BitVec 64) : (r - 0x148#64) + 0x148#64 = r := by bv_omega
+private theorem bv64_sub58_add40 (r : BitVec 64) : (r - 0x58#64) + 0x40#64 = r - 0x18#64 :=
+  bv64_sub_add_sub_sa r 0x58#64 0x40#64 0x18#64 rfl
+private theorem bv64_sub18_add8 (r : BitVec 64) : (r - 0x18#64) + 8#64 = r - 0x10#64 :=
+  bv64_sub_add_sub_sa r 0x18#64 8#64 0x10#64 rfl
+private theorem bv64_sub10_add8 (r : BitVec 64) : (r - 0x10#64) + 8#64 = r - 8#64 :=
+  bv64_sub_add_sub_sa r 0x10#64 8#64 8#64 rfl
+private theorem bv64_sub8_add8_sa (r : BitVec 64) : (r - 8#64) + 8#64 = r :=
+  BitVec.sub_add_cancel r 8#64
+private theorem bv64_sub58_sub8 (r : BitVec 64) : (r - 0x58#64) - 8#64 = r - 0x60#64 :=
+  bv64_sub_sub_sa r 0x58#64 8#64 0x60#64 rfl
+private theorem bv64_sub60_add8 (r : BitVec 64) : (r - 0x60#64) + 8#64 = r - 0x58#64 :=
+  bv64_sub_add_sub_sa r 0x60#64 8#64 0x58#64 rfl
+private theorem bv64_sub28_add20 (r : BitVec 64) : (r - 0x28#64) + 0x20#64 = r - 8#64 :=
+  bv64_sub_add_sub_sa r 0x28#64 0x20#64 8#64 rfl
+private theorem bv64_sub28_sub8 (r : BitVec 64) : (r - 0x28#64) - 8#64 = r - 0x30#64 :=
+  bv64_sub_sub_sa r 0x28#64 8#64 0x30#64 rfl
+private theorem bv64_sub30_add8 (r : BitVec 64) : (r - 0x30#64) + 8#64 = r - 0x28#64 :=
+  bv64_sub_add_sub_sa r 0x30#64 8#64 0x28#64 rfl
+private theorem bv64_sub148_sub8 (r : BitVec 64) : (r - 0x148#64) - 8#64 = r - 0x150#64 :=
+  bv64_sub_sub_sa r 0x148#64 8#64 0x150#64 rfl
+private theorem bv64_sub150_add8 (r : BitVec 64) : (r - 0x150#64) + 8#64 = r - 0x148#64 :=
+  bv64_sub_add_sub_sa r 0x150#64 8#64 0x148#64 rfl
+
+private theorem reaches_abstract_regs_sa {cfg : X86.RunCfg} {pc : BitVec 64}
+    {C Frame : X86.SepProp} {Q : BitVec 64 → X86.SepProp} {PropRb : X86Regs → Prop}
+    (rb : X86Regs) (hProp : PropRb rb)
+    (h : ∀ rb' : X86Regs, PropRb rb' → X86.Reaches cfg pc (C ∗ X86.regsOwn rb' ∗ Frame) Q) :
+    X86.Reaches cfg pc (C ∗ X86.regsOwn rb ∗ Frame) Q :=
+  h rb hProp
+private theorem bv64_sub148_add148 (r : BitVec 64) : (r - 0x148#64) + 0x148#64 = r :=
+  BitVec.sub_add_cancel r 0x148#64
 private theorem bv64_sub148_add_a0_88 (r : BitVec 64) :
-    (r - 0x148#64) + 0xa0#64 + 0x88#64 = (r - 0x148#64) + 0x128#64 := by bv_omega
+    (r - 0x148#64) + 0xa0#64 + 0x88#64 = (r - 0x148#64) + 0x128#64 :=
+  bv64_add2_sa _ _ _ _ rfl
 
 private theorem bv64_sub_ne_zero {rsp : BitVec 64} {k : Nat}
     (_hk : 0 < k) (hle : k ≤ rsp.toNat) (_hk64 : k < 2 ^ 64) :
@@ -122,12 +158,28 @@ private theorem readReg64_afterSyscallRegs_ne_sa (rb : X86Regs) (rcx' r11' retVa
     (X86.Reaches.afterSyscallRegs rb rcx' r11' retVal).readReg64 r = rb.readReg64 r := by
   cases r <;> first | exact absurd rfl hne1 | exact absurd rfl hne2 | exact absurd rfl hne3 | rfl
 
+private theorem readReg64_writeReg64_self_sa (rb : X86Regs) (r : Reg64) (v : BitVec 64) :
+    (rb.writeReg64 r v).readReg64 r = v := by
+  cases r <;> rfl
+
 private theorem readReg64_writeReg64_ne_sa {r1 r2 : Reg64} (rb : X86Regs) (hne : r2 ≠ r1) (v : BitVec 64) :
     (rb.writeReg64 r1 v).readReg64 r2 = rb.readReg64 r2 := by
   cases r1 <;> cases r2 <;> first | exact absurd rfl hne | rfl
 
 private theorem readReg64_setRFlags_sa (rb : X86Regs) (f : RFlags) (r : Reg64) :
     (rb.setRFlags f).readReg64 r = rb.readReg64 r := rfl
+
+private theorem rflags_writeReg64_sa (rb : X86Regs) (r : Reg64) (v : BitVec 64) :
+    (rb.writeReg64 r v).rflags = rb.rflags := rfl
+
+private theorem rflags_setRFlags_sa (rb : X86Regs) (f : RFlags) :
+    (rb.setRFlags f).rflags = f := rfl
+
+private theorem df_computeSub_Q64_sa (a b : BitVec 64) (df : Bool) :
+    (computeSub .Q64 a b false df).2.df = df := rfl
+
+private theorem df_computeAdd_Q64_sa (a b : BitVec 64) (df : Bool) :
+    (computeAdd .Q64 a b false df).2.df = df := rfl
 
 private theorem reaches_pure_mid_sa {cfg : RunCfg} {pc : BitVec 64} {φ : Prop}
     {A B : X86.SepProp} {post : BitVec 64 → X86.SepProp}
@@ -148,6 +200,111 @@ private theorem reclaim_ptsTo_sa {cfg : RunCfg} {pc addr : BitVec 64}
   X86.Reaches.bupd_left
     (X86.Entails.trans (X86.sepConj_mono_left P (X86.ptsTo_to_uninit addr bs))
       (X86.bupd_frame_r _ _)) h
+
+private theorem reclaim_ptsToU64_sa {cfg : RunCfg} {pc addr v : BitVec 64}
+    {P : X86.SepProp} {post : BitVec 64 → X86.SepProp}
+    (h : X86.Reaches cfg pc (X86.ptsToUninit addr 8 ∗ P) post) :
+    X86.Reaches cfg pc (X86.ptsToU64 addr .full v ∗ P) post :=
+  reclaim_ptsTo_sa (bs := AsmCore.leBytes64 v) h
+
+private theorem reclaim_retSlot_sa {cfg : RunCfg} {pc addr v : BitVec 64}
+    {P : X86.SepProp} {post : BitVec 64 → X86.SepProp}
+    (h : X86.Reaches cfg pc (X86.ptsToUninit addr 8 ∗ P) post) :
+    X86.Reaches cfg pc (X86.retSlot addr v ∗ P) post :=
+  reclaim_ptsTo_sa (bs := AsmCore.leBytes64 v) h
+
+private theorem step_add_reg64_imm_eq {cfg : RunCfg} {pc nextPc imm res : BitVec 64}
+    {bs : List (BitVec 8)} {r : Reg64} {rb : X86Regs}
+    (hext : cfg.prog.externAt? pc = none)
+    (hpos : 1 ≤ bs.length) (hle15 : bs.length ≤ 15)
+    (hdec : X86.decode bs = some (.alu .add .Q64 (.reg r) (.imm imm), bs.length))
+    (hpc : pc + BitVec.ofNat 64 bs.length = nextPc)
+    (hres : rb.readReg64 r + imm = res) :
+    X86.Reaches cfg pc (X86.codeAt pc bs ∗ X86.regsOwn rb)
+      (fun pc' => ⌜pc' = nextPc⌝ ∗
+        X86.regsOwn ((rb.writeReg64 r res).setRFlags (computeAdd .Q64 (rb.readReg64 r) imm false rb.rflags.df).2)) := by
+  have h := step_add_reg64_imm (cfg := cfg) (pc := pc) (imm := imm) (bs := bs) (r := r) (rb := rb)
+    hext hpos hle15 hdec
+  dsimp only at h
+  rw [hres, hpc] at h
+  exact h
+
+private theorem step_push_reg64_eq {cfg : RunCfg} {pc nextPc newRsp v : BitVec 64}
+    {bs : List (BitVec 8)} {src : Reg64} {rb rb' : X86Regs}
+    (hext : cfg.prog.externAt? pc = none)
+    (hpos : 1 ≤ bs.length) (hle15 : bs.length ≤ 15)
+    (hdec : X86.decode bs = some (.push .Q64 (.reg src), bs.length))
+    (hpc : pc + BitVec.ofNat 64 bs.length = nextPc)
+    (hsp : rb.readReg64 .rsp - 8#64 = newRsp)
+    (hval : rb.readReg64 src = v)
+    (hrb' : rb.writeReg64 .rsp newRsp = rb') :
+    X86.Reaches cfg pc (X86.codeAt pc bs ∗ X86.regsOwn rb ∗ X86.ptsToUninit newRsp 8)
+      (fun pc' => ⌜pc' = nextPc⌝ ∗ X86.regsOwn rb' ∗ X86.ptsToU64 newRsp .full v) := by
+  have h := step_push_reg64 (cfg := cfg) (pc := pc) (bs := bs) (src := src) (rb := rb)
+    hext hpos hle15 hdec
+  dsimp only at h
+  rw [hsp, hval, hpc, hrb'] at h
+  exact h
+
+private theorem step_pop_reg64_eq {cfg : RunCfg} {pc nextPc curRsp newRsp v : BitVec 64}
+    {bs : List (BitVec 8)} {dst : Reg64} {rb rb' : X86Regs} {q : Dfrac}
+    (hext : cfg.prog.externAt? pc = none)
+    (hpos : 1 ≤ bs.length) (hle15 : bs.length ≤ 15)
+    (hdec : X86.decode bs = some (.pop .Q64 (.reg dst), bs.length))
+    (hpc : pc + BitVec.ofNat 64 bs.length = nextPc)
+    (hsp : rb.readReg64 .rsp = curRsp)
+    (hsp' : curRsp + 8#64 = newRsp)
+    (hrb' : (rb.writeReg64 .rsp newRsp).writeReg64 dst v = rb') :
+    X86.Reaches cfg pc (X86.codeAt pc bs ∗ X86.regsOwn rb ∗ X86.ptsToU64 curRsp q v)
+      (fun pc' => ⌜pc' = nextPc⌝ ∗ X86.regsOwn rb' ∗ X86.ptsToU64 curRsp q v) := by
+  have h := step_pop_reg64 (cfg := cfg) (pc := pc) (bs := bs) (dst := dst) (rb := rb) (q := q) (v := v)
+    hext hpos hle15 hdec
+  dsimp only at h
+  rw [hsp, hsp', hpc, hrb'] at h
+  exact h
+
+private theorem step_mov_reg32_reg32_eq {cfg : RunCfg} {pc nextPc : BitVec 64}
+    {bs : List (BitVec 8)} {dst src : Reg64} {rb rb' : X86Regs}
+    (hext : cfg.prog.externAt? pc = none)
+    (hpos : 1 ≤ bs.length) (hle15 : bs.length ≤ 15)
+    (hdec : X86.decode bs = some (.mov .D32 (.reg dst) (.reg src), bs.length))
+    (hpc : pc + BitVec.ofNat 64 bs.length = nextPc)
+    (hrb' : rb.writeReg64 dst (((rb.readReg64 src).truncate 32).zeroExtend 64) = rb') :
+    X86.Reaches cfg pc (X86.codeAt pc bs ∗ X86.regsOwn rb)
+      (fun pc' => ⌜pc' = nextPc⌝ ∗ X86.regsOwn rb') := by
+  have h := step_mov_reg32_reg32 (cfg := cfg) (pc := pc) (bs := bs) (dst := dst) (src := src) (rb := rb)
+    hext hpos hle15 hdec
+  rw [hpc, hrb'] at h
+  exact h
+
+private theorem step_sub_reg64_imm_eq {cfg : RunCfg} {pc nextPc imm res : BitVec 64}
+    {bs : List (BitVec 8)} {r : Reg64} {rb : X86Regs}
+    (hext : cfg.prog.externAt? pc = none)
+    (hpos : 1 ≤ bs.length) (hle15 : bs.length ≤ 15)
+    (hdec : X86.decode bs = some (.alu .sub .Q64 (.reg r) (.imm imm), bs.length))
+    (hpc : pc + BitVec.ofNat 64 bs.length = nextPc)
+    (hres : rb.readReg64 r - imm = res) :
+    X86.Reaches cfg pc (X86.codeAt pc bs ∗ X86.regsOwn rb)
+      (fun pc' => ⌜pc' = nextPc⌝ ∗
+        X86.regsOwn ((rb.writeReg64 r res).setRFlags (computeSub .Q64 (rb.readReg64 r) imm false rb.rflags.df).2)) := by
+  have h := step_sub_reg64_imm (cfg := cfg) (pc := pc) (imm := imm) (bs := bs) (r := r) (rb := rb)
+    hext hpos hle15 hdec
+  dsimp only at h
+  rw [hres, hpc] at h
+  exact h
+
+private theorem codeAt_from_chunk {base : BitVec 64} {slice chunk sub : List (BitVec 8)}
+    {baseOff relOff len : Nat} {off64 : BitVec 64}
+    (hchunk : X86.codeAt base slice ⊢ X86.codeAt (base + BitVec.ofNat 64 baseOff) chunk)
+    (hle : relOff + len ≤ chunk.length) (h264 : chunk.length ≤ 2 ^ 64)
+    (heq : (chunk.drop relOff).take len = sub)
+    (hoff : BitVec.ofNat 64 baseOff + BitVec.ofNat 64 relOff = off64) :
+    X86.codeAt base slice ⊢ X86.codeAt (base + off64) sub := by
+  refine X86.Entails.trans hchunk ?_
+  have h := codeAt_subslice_eq (base := base + BitVec.ofNat 64 baseOff) (bs := chunk)
+    (off := relOff) (len := len) hle h264 heq
+  rw [BitVec.add_assoc, hoff] at h
+  exact h
 
 private theorem decode_cmp_rip_mem8_imm0 (b0 b1 b2 b3 : BitVec 8) :
     X86.decode [0x80#8, 0x3d#8, b0, b1, b2, b3, 0x00#8] =
@@ -252,7 +409,7 @@ private theorem step_cdqe {cfg : RunCfg} {pc : BitVec 64} {rb : X86Regs}
     X86.Reaches cfg pc (X86.codeAt pc [0x48#8, 0x98#8] ∗ X86.regsOwn rb)
       (fun pc' => ⌜pc' = pc + 2#64⌝ ∗
         X86.regsOwn (rb.writeReg64 .rax (((rb.readReg64 .rax).truncate 32).signExtend 64))) := by
-  refine X86.Reaches.step_pure_det (inst := .signExt .cdqe) hext (by decide) (by decide) (by decide)
+  refine X86.Reaches.step_pure_det (inst := .signExt .cdqe) hext (by decide) (by decide) rfl
     fun s hrun hrip hrb => ?_
   subst hrb; subst hrip
   dsimp only [execInstPure, execInstWithSvc, CpuState.readReg32]
@@ -622,7 +779,7 @@ private theorem step_rep_stosq_zero_step {cfg : RunCfg} {pc : BitVec 64} {rb : X
     (X86.Reaches.step_mem_write_ptsTo (inst := .stos .Q64 .rep) (nextPc := nextPc) (rb' := rb')
       (addr := rdi) (bsOld := oldBs) (bsNew := AsmCore.leBytes64 0#64)
       (ug := 0#16) (uf := RFlagsMask.none)
-      hext (by decide) (by decide) (by decide) (by rw [hlen8]; rfl)
+      hext (by decide) (by decide) rfl (by rw [hlen8]; rfl)
       fun s hrun hrip hrb hcw _ _ => ?_)
   subst hrb; subst hrip
   have hne0 : (s.readReg64 .rcx == 0#64) = false := beq_false_of_ne hrcx
@@ -680,7 +837,7 @@ private theorem rep_stosq_zero_loop {cfg : RunCfg} {pc : BitVec 64}
       exact h
     have hsub1 : rb.readReg64 .rcx - 1#64 = BitVec.ofNat 64 k := by
       have hadd : BitVec.ofNat 64 (k + 1) = BitVec.ofNat 64 k + 1#64 := by rw [BitVec.ofNat_add]
-      rw [hrcx, hadd]; bv_omega
+      rw [hrcx, hadd, BitVec.add_sub_cancel]
     have hstep := step_rep_stosq_zero_step (cfg := cfg) (pc := pc) (rb := rb)
       (oldBs := oldBs.take 8) (by rw [List.length_take]; omega) hext hdf hrax hne
     dsimp only at hstep
@@ -1135,7 +1292,7 @@ private theorem split_musl_old_ptsTo (oldPtr : BitVec 64) (oldBs : List (BitVec 
         omega)
   rw [List.take_append_drop, List.drop_drop,
       show ((oldBs.drop 16).take 120).length = 120 by rw [List.length_take, List.length_drop]; omega,
-      show oldPtr + 16#64 + BitVec.ofNat 64 120 = oldPtr + 0x88#64 by bv_omega,
+      show oldPtr + 16#64 + BitVec.ofNat 64 120 = oldPtr + 0x88#64 from bv64_add2_sa _ _ _ _ rfl,
       show 120 + 16 = 136 by decide] at h2
   have h3 := X86.ptsTo_append (addr := oldPtr + 0x88#64) (q := .full)
     (bs1 := (oldBs.drop 136).take 4) (bs2 := (oldBs.drop 136).drop 4)
@@ -1146,7 +1303,7 @@ private theorem split_musl_old_ptsTo (oldPtr : BitVec 64) (oldBs : List (BitVec 
         omega)
   rw [List.take_append_drop, List.drop_drop,
       show ((oldBs.drop 136).take 4).length = 4 by rw [List.length_take, List.length_drop]; omega,
-      show oldPtr + 0x88#64 + BitVec.ofNat 64 4 = oldPtr + 0x8c#64 by bv_omega,
+      show oldPtr + 0x88#64 + BitVec.ofNat 64 4 = oldPtr + 0x8c#64 from bv64_add2_sa _ _ _ _ rfl,
       show 4 + 136 = 140 by decide] at h3
   rw [h1, h2, h3]
 
@@ -1194,7 +1351,7 @@ private theorem join_musl_old_ptsTo (oldPtr : BitVec 64) (oldBs : List (BitVec 8
           rw [BitVec.toNat_add]; change (oldPtr.toNat + 16) % 2 ^ 64 = oldPtr.toNat + 16
           exact Nat.mod_eq_of_lt (by omega)
         omega)
-  rw [h120, show oldPtr + 16#64 + BitVec.ofNat 64 120 = oldPtr + 0x88#64 by bv_omega] at h2
+  rw [h120, show oldPtr + 16#64 + BitVec.ofNat 64 120 = oldPtr + 0x88#64 from bv64_add2_sa _ _ _ _ rfl] at h2
   have h3 := X86.ptsTo_append (addr := oldPtr + 0x88#64) (q := .full)
     (bs1 := AsmCore.leBytes32 (oldSa.flags.truncate 32))
     (bs2 := oldBs.drop 140)
@@ -1203,7 +1360,7 @@ private theorem join_musl_old_ptsTo (oldPtr : BitVec 64) (oldBs : List (BitVec 8
           rw [BitVec.toNat_add]; change (oldPtr.toNat + 136) % 2 ^ 64 = oldPtr.toNat + 136
           exact Nat.mod_eq_of_lt (by omega)
         omega)
-  rw [h4, show oldPtr + 0x88#64 + BitVec.ofNat 64 4 = oldPtr + 0x8c#64 by bv_omega] at h3
+  rw [h4, show oldPtr + 0x88#64 + BitVec.ofNat 64 4 = oldPtr + 0x8c#64 from bv64_add2_sa _ _ _ _ rfl] at h3
   rw [h1, h2, h3]
 
 private theorem sigAction_toBytes_split (addr : BitVec 64) (sa : AsmCore.SigAction)
@@ -1236,8 +1393,8 @@ private theorem sigAction_toBytes_split (addr : BitVec 64) (sa : AsmCore.SigActi
           exact Nat.mod_eq_of_lt (by omega)
         omega)
   rw [h8] at h1 h2 h3
-  rw [show addr + 8#64 + 8#64 = addr + 0x10#64 by bv_omega] at h2
-  rw [show addr + 0x10#64 + 8#64 = addr + 0x18#64 by bv_omega] at h3
+  rw [show addr + 8#64 + 8#64 = addr + 0x10#64 from bv64_add2_sa _ _ _ _ rfl] at h2
+  rw [show addr + 0x10#64 + 8#64 = addr + 0x18#64 from bv64_add2_sa _ _ _ _ rfl] at h3
   rw [h1, h2, h3]
 
 private theorem split_musl_act_ptsTo (actPtr : BitVec 64) (qAct : Dfrac) (actBs : List (BitVec 8))
@@ -1266,7 +1423,7 @@ private theorem split_musl_act_ptsTo (actPtr : BitVec 64) (qAct : Dfrac) (actBs 
         omega)
   rw [List.take_append_drop, List.drop_drop,
       show ((actBs.drop 8).take 8).length = 8 by rw [List.length_take, List.length_drop]; omega,
-      show actPtr + 8#64 + 8#64 = actPtr + 16#64 by bv_omega] at h2
+      show actPtr + 8#64 + 8#64 = actPtr + 16#64 from bv64_add2_sa _ _ _ _ rfl] at h2
   have h3 := X86.ptsTo_append (addr := actPtr + 16#64) (q := qAct)
     (bs1 := (actBs.drop 16).take 120) (bs2 := (actBs.drop 16).drop 120)
     (by simp only [List.length_take, List.length_drop, hlen]
@@ -1276,7 +1433,7 @@ private theorem split_musl_act_ptsTo (actPtr : BitVec 64) (qAct : Dfrac) (actBs 
         omega)
   rw [List.take_append_drop, List.drop_drop,
       show ((actBs.drop 16).take 120).length = 120 by rw [List.length_take, List.length_drop]; omega,
-      show actPtr + 16#64 + BitVec.ofNat 64 120 = actPtr + 0x88#64 by bv_omega,
+      show actPtr + 16#64 + BitVec.ofNat 64 120 = actPtr + 0x88#64 from bv64_add2_sa _ _ _ _ rfl,
       show 120 + 16 = 136 by decide] at h3
   have h4 := X86.ptsTo_append (addr := actPtr + 0x88#64) (q := qAct)
     (bs1 := (actBs.drop 136).take 4) (bs2 := (actBs.drop 136).drop 4)
@@ -1287,11 +1444,251 @@ private theorem split_musl_act_ptsTo (actPtr : BitVec 64) (qAct : Dfrac) (actBs 
         omega)
   rw [List.take_append_drop, List.drop_drop,
       show ((actBs.drop 136).take 4).length = 4 by rw [List.length_take, List.length_drop]; omega,
-      show actPtr + 0x88#64 + 4#64 = actPtr + 0x8c#64 by bv_omega,
+      show actPtr + 0x88#64 + 4#64 = actPtr + 0x8c#64 from bv64_add2_sa _ _ _ _ rfl,
       show 4 + 136 = 140 by decide] at h4
   rw [h1, h2, h3, h4]
 
-set_option maxHeartbeats 1200000 in
+private theorem codeAt_libc_chunk {pl : LinkPlacement} {slice chunk : List (BitVec 8)}
+    {off len : Nat} (hreal : codeAtomRealizesSlice libc_sigactionAtom pl slice = true)
+    (hchunk : sliceHasNoReloc libc_sigactionAtom.relocs off len = true ∧
+      (libc_sigactionAtom.bytes.drop off).take len = chunk)
+    (hle : off + len ≤ 357) :
+    X86.codeAt (pl.atomAddr libc_sigactionAtomId) slice ⊢
+      X86.codeAt (pl.atomAddr libc_sigactionAtomId + BitVec.ofNat 64 off) chunk :=
+  codeAt_atom_noReloc_eq hreal hchunk.1 (by rw [libc_sigaction_len]; exact hle) hchunk.2
+
+private theorem libc_sigaction_chunk_00 :
+    sliceHasNoReloc libc_sigactionAtom.relocs 0 0x0e = true ∧
+    (libc_sigactionAtom.bytes.drop 0).take 0x0e =
+      [0x41#8, 0x54#8, 0x41#8, 0x89#8, 0xfc#8, 0x55#8, 0x48#8, 0x89#8, 0xd5#8, 0x53#8,
+       0x48#8, 0x83#8, 0xec#8, 0x40#8] := ⟨by decide +kernel, by decide +kernel⟩
+
+private theorem libc_sigaction_chunk_0e :
+    sliceHasNoReloc libc_sigactionAtom.relocs 0x0e 0x19 = true ∧
+    (libc_sigactionAtom.bytes.drop 0x0e).take 0x19 =
+      [0x48#8, 0x85#8, 0xf6#8,
+       0x0f#8, 0x84#8, 0x40#8, 0x01#8, 0x00#8, 0x00#8,
+       0x48#8, 0x8b#8, 0x16#8,
+       0x49#8, 0x89#8, 0xf0#8,
+       0x48#8, 0x83#8, 0xfa#8, 0x01#8,
+       0x0f#8, 0x86#8, 0x8a#8, 0x00#8, 0x00#8, 0x00#8] := ⟨by decide +kernel, by decide +kernel⟩
+
+private theorem libc_sigaction_chunk_5a :
+    sliceHasNoReloc libc_sigactionAtom.relocs 0x5a 0x27 = true ∧
+    (libc_sigactionAtom.bytes.drop 0x5a).take 0x27 =
+      [0x85#8, 0xc0#8,
+       0x75#8, 0x2d#8,
+       0x48#8, 0x8d#8, 0x74#8, 0x24#8, 0x20#8,
+       0x41#8, 0xba#8, 0x08#8, 0x00#8, 0x00#8, 0x00#8,
+       0x31#8, 0xd2#8,
+       0x48#8, 0xb8#8, 0x00#8, 0x00#8, 0x00#8, 0x00#8, 0x03#8, 0x00#8, 0x00#8, 0x00#8,
+       0x48#8, 0x89#8, 0x44#8, 0x24#8, 0x20#8,
+       0xb8#8, 0x0e#8, 0x00#8, 0x00#8, 0x00#8,
+       0x0f#8, 0x05#8] := ⟨by decide +kernel, by decide +kernel⟩
+
+private theorem libc_sigaction_chunk_8b :
+    sliceHasNoReloc libc_sigactionAtom.relocs 0x8b 0x18 = true ∧
+    (libc_sigactionAtom.bytes.drop 0x8b).take 0x18 =
+      [0x41#8, 0x8b#8, 0x80#8, 0x88#8, 0x00#8, 0x00#8, 0x00#8,
+       0xa9#8, 0x00#8, 0x00#8, 0x00#8, 0x10#8,
+       0x74#8, 0x05#8,
+       0x49#8, 0x8b#8, 0x10#8,
+       0xeb#8, 0x1a#8,
+       0xb8#8, 0x01#8, 0x00#8, 0x00#8, 0x00#8] := ⟨by decide +kernel, by decide +kernel⟩
+
+private theorem libc_sigaction_chunk_a9 :
+    sliceHasNoReloc libc_sigactionAtom.relocs 0xa9 0x32 = true ∧
+    (libc_sigactionAtom.bytes.drop 0xa9).take 0x32 =
+      [0xf0#8, 0x83#8, 0x0c#8, 0x24#8, 0x00#8,
+       0x49#8, 0x8b#8, 0x10#8,
+       0x41#8, 0x8b#8, 0x80#8, 0x88#8, 0x00#8, 0x00#8, 0x00#8,
+       0x0d#8, 0x00#8, 0x00#8, 0x00#8, 0x04#8,
+       0x48#8, 0x89#8, 0x14#8, 0x24#8,
+       0x49#8, 0x8d#8, 0x70#8, 0x08#8,
+       0xba#8, 0x08#8, 0x00#8, 0x00#8, 0x00#8,
+       0x48#8, 0x98#8,
+       0x48#8, 0x8d#8, 0x7c#8, 0x24#8, 0x18#8,
+       0xbb#8, 0x00#8, 0x00#8, 0x00#8, 0x00#8,
+       0x48#8, 0x89#8, 0x44#8, 0x24#8, 0x08#8] := ⟨by decide +kernel, by decide +kernel⟩
+
+private theorem libc_sigaction_chunk_ec :
+    sliceHasNoReloc libc_sigactionAtom.relocs 0xec 0x1d = true ∧
+    (libc_sigactionAtom.bytes.drop 0xec).take 0x1d =
+      [0x48#8, 0x8d#8, 0x54#8, 0x24#8, 0x20#8,
+       0x48#8, 0x85#8, 0xed#8,
+       0x48#8, 0x89#8, 0xe6#8,
+       0x48#8, 0x0f#8, 0x44#8, 0xd3#8,
+       0x49#8, 0x63#8, 0xfc#8,
+       0x41#8, 0xba#8, 0x08#8, 0x00#8, 0x00#8, 0x00#8,
+       0xb8#8, 0x0d#8, 0x00#8, 0x00#8, 0x00#8] := ⟨by decide +kernel, by decide +kernel⟩
+
+private theorem libc_sigaction_chunk_10b :
+    sliceHasNoReloc libc_sigactionAtom.relocs 0x10b 0x0c = true ∧
+    (libc_sigactionAtom.bytes.drop 0x10b).take 0x0c =
+      [0x48#8, 0x89#8, 0xc3#8,
+       0x48#8, 0x85#8, 0xed#8,
+       0x74#8, 0x04#8,
+       0x85#8, 0xc0#8,
+       0x74#8, 0x17#8] := ⟨by decide +kernel, by decide +kernel⟩
+
+private theorem libc_sigaction_chunk_128 :
+    sliceHasNoReloc libc_sigactionAtom.relocs 0x128 0x28 = true ∧
+    (libc_sigactionAtom.bytes.drop 0x128).take 0x28 =
+      [0x31#8, 0xd2#8,
+       0x31#8, 0xf6#8,
+       0xeb#8, 0xcd#8,
+       0x48#8, 0x8b#8, 0x44#8, 0x24#8, 0x20#8,
+       0x48#8, 0x8d#8, 0x74#8, 0x24#8, 0x38#8,
+       0x48#8, 0x8d#8, 0x7d#8, 0x08#8,
+       0xba#8, 0x08#8, 0x00#8, 0x00#8, 0x00#8,
+       0x48#8, 0x89#8, 0x45#8, 0x00#8,
+       0x48#8, 0x8b#8, 0x44#8, 0x24#8, 0x28#8,
+       0x89#8, 0x85#8, 0x88#8, 0x00#8, 0x00#8, 0x00#8] := ⟨by decide +kernel, by decide +kernel⟩
+
+private theorem libc_sigaction_chunk_155 :
+    sliceHasNoReloc libc_sigactionAtom.relocs 0x155 0x10 = true ∧
+    (libc_sigactionAtom.bytes.drop 0x155).take 0x10 =
+      [0xeb#8, 0xc0#8,
+       0x48#8, 0x85#8, 0xd2#8,
+       0x74#8, 0xcc#8,
+       0x48#8, 0x8d#8, 0x54#8, 0x24#8, 0x20#8,
+       0x31#8, 0xf6#8,
+       0xeb#8, 0x96#8] := ⟨by decide +kernel, by decide +kernel⟩
+
+private theorem decode_push_r12 : X86.decode [0x41#8, 0x54#8] = some (.push .Q64 (.reg .r12), 2) := rfl
+private theorem decode_mov_r12d_edi : X86.decode [0x41#8, 0x89#8, 0xfc#8] = some (.mov .D32 (.reg .r12) (.reg .rdi), 3) := rfl
+private theorem decode_push_rbp : X86.decode [0x55#8] = some (.push .Q64 (.reg .rbp), 1) := rfl
+private theorem decode_mov_rbp_rdx : X86.decode [0x48#8, 0x89#8, 0xd5#8] = some (.mov .Q64 (.reg .rbp) (.reg .rdx), 3) := rfl
+private theorem decode_push_rbx : X86.decode [0x53#8] = some (.push .Q64 (.reg .rbx), 1) := rfl
+private theorem decode_sub_rsp_40 : X86.decode [0x48#8, 0x83#8, 0xec#8, 0x40#8] = some (.alu .sub .Q64 (.reg .rsp) (.imm 0x40#64), 4) := rfl
+private theorem decode_pop_rbx : X86.decode [0x5b#8] = some (.pop .Q64 (.reg .rbx), 1) := rfl
+private theorem decode_pop_rbp : X86.decode [0x5d#8] = some (.pop .Q64 (.reg .rbp), 1) := rfl
+private theorem decode_pop_r12 : X86.decode [0x41#8, 0x5c#8] = some (.pop .Q64 (.reg .r12), 2) := rfl
+
+private theorem libc_sigaction_prologue_core {cfg : RunCfg} {base : BitVec 64}
+    {slice : List (BitVec 8)} {rb : X86Regs} {F : X86.SepProp} {post : BitVec 64 → X86.SepProp}
+    (hext : ∀ pc, cfg.prog.externAt? pc = none)
+    (hc00 : X86.codeAt base slice ⊢ X86.codeAt base [0x41#8, 0x54#8])
+    (hc02 : X86.codeAt base slice ⊢ X86.codeAt (base + 2#64) [0x41#8, 0x89#8, 0xfc#8])
+    (hc05 : X86.codeAt base slice ⊢ X86.codeAt (base + 5#64) [0x55#8])
+    (hc06 : X86.codeAt base slice ⊢ X86.codeAt (base + 6#64) [0x48#8, 0x89#8, 0xd5#8])
+    (hc09 : X86.codeAt base slice ⊢ X86.codeAt (base + 9#64) [0x53#8])
+    (hc0a : X86.codeAt base slice ⊢ X86.codeAt (base + 0x0a#64) [0x48#8, 0x83#8, 0xec#8, 0x40#8])
+    (hcont : ∀ (rb0e : X86Regs),
+      let rsp := rb.readReg64 .rsp
+      rb0e.readReg64 .rdi = rb.readReg64 .rdi →
+      rb0e.readReg64 .rsi = rb.readReg64 .rsi →
+      rb0e.readReg64 .rdx = rb.readReg64 .rdx →
+      rb0e.readReg64 .rbp = rb.readReg64 .rdx →
+      rb0e.readReg64 .r12 = ((rb.readReg64 .rdi).truncate 32).zeroExtend 64 →
+      rb0e.readReg64 .rsp = rsp - 0x58#64 →
+      rb0e.rflags.df = rb.rflags.df →
+      rb0e.readReg64 .r13 = rb.readReg64 .r13 →
+      rb0e.readReg64 .r14 = rb.readReg64 .r14 →
+      rb0e.readReg64 .r15 = rb.readReg64 .r15 →
+      X86.Reaches cfg (base + 0x0e#64)
+        (X86.codeAt base slice ∗ X86.regsOwn rb0e ∗
+          X86.ptsToU64 (rsp - 0x18#64) .full (rb.readReg64 .rbx) ∗
+          X86.ptsToU64 (rsp - 0x10#64) .full (rb.readReg64 .rbp) ∗
+          X86.ptsToU64 (rsp - 8#64) .full (rb.readReg64 .r12) ∗ F) post) :
+    let rsp := rb.readReg64 .rsp
+    X86.Reaches cfg base
+      (X86.codeAt base slice ∗ X86.regsOwn rb ∗
+        X86.ptsToUninit (rsp - 0x18#64) 8 ∗
+        X86.ptsToUninit (rsp - 0x10#64) 8 ∗
+        X86.ptsToUninit (rsp - 8#64) 8 ∗ F) post := by
+  intro rsp
+  let rsp1 := rsp - 0x58#64
+  -- 00: push %r12
+  let rb1 := rb.writeReg64 .rsp (rsp - 8#64)
+  refine step_bind hc00 (step_push_reg64_eq (rb := rb) (rb' := rb1) (src := .r12)
+    (newRsp := rsp - 8#64) (v := rb.readReg64 .r12)
+    (hext _) (by decide) (by decide) decode_push_r12 rfl rfl rfl rfl) (by sep_perm) ?_
+  -- 02: mov %edi, %r12d
+  let rb2 := rb1.writeReg64 .r12 (((rb.readReg64 .rdi).truncate 32).zeroExtend 64)
+  have hrb2_eq : rb1.writeReg64 .r12 (((rb1.readReg64 .rdi).truncate 32).zeroExtend 64) = rb2 := by
+    dsimp only [rb2, rb1]; rw [readReg64_writeReg64_ne_sa _ (by decide)]
+  refine step_bind hc02 (step_mov_reg32_reg32_eq (rb := rb1) (rb' := rb2) (dst := .r12) (src := .rdi)
+    (hext _) (by decide) (by decide) decode_mov_r12d_edi (bv64_add2_sa _ _ _ _ rfl) hrb2_eq) (by sep_perm) ?_
+  -- 05: push %rbp
+  let rb3 := rb2.writeReg64 .rsp (rsp - 0x10#64)
+  have hsp2 : rb2.readReg64 .rsp - 8#64 = rsp - 0x10#64 := by
+    dsimp only [rb2, rb1]
+    rw [readReg64_writeReg64_ne_sa _ (by decide), readReg64_writeReg64_self_sa]
+    exact bv64_sub_sub_sa rsp 8#64 8#64 0x10#64 rfl
+  have hbp2 : rb2.readReg64 .rbp = rb.readReg64 .rbp := by
+    dsimp only [rb2, rb1]
+    rw [readReg64_writeReg64_ne_sa _ (by decide), readReg64_writeReg64_ne_sa _ (by decide)]
+  refine step_bind hc05 (step_push_reg64_eq (rb := rb2) (rb' := rb3) (src := .rbp)
+    (newRsp := rsp - 0x10#64) (v := rb.readReg64 .rbp)
+    (hext _) (by decide) (by decide) decode_push_rbp (bv64_add2_sa _ _ _ _ rfl) hsp2 hbp2 rfl) (by sep_perm) ?_
+  -- 06: mov %rdx, %rbp
+  let rb4 := rb3.writeReg64 .rbp (rb.readReg64 .rdx)
+  have hdx3 : rb3.readReg64 .rdx = rb.readReg64 .rdx := by
+    dsimp only [rb3, rb2, rb1]
+    rw [readReg64_writeReg64_ne_sa _ (by decide), readReg64_writeReg64_ne_sa _ (by decide),
+      readReg64_writeReg64_ne_sa _ (by decide)]
+  refine step_bind hc06 (step_mov64_eq (rb := rb3) (rb' := rb4) (dst := .rbp) (src := .rdx)
+    (hext _) (by decide) (by decide) decode_mov_rbp_rdx (bv64_add2_sa _ _ _ _ rfl) hdx3 rfl) (by sep_perm) ?_
+  -- 09: push %rbx
+  let rb5 := rb4.writeReg64 .rsp (rsp - 0x18#64)
+  have hsp4 : rb4.readReg64 .rsp - 8#64 = rsp - 0x18#64 := by
+    dsimp only [rb4, rb3]
+    rw [readReg64_writeReg64_ne_sa _ (by decide), readReg64_writeReg64_self_sa]
+    exact bv64_sub_sub_sa rsp 0x10#64 8#64 0x18#64 rfl
+  have hbx4 : rb4.readReg64 .rbx = rb.readReg64 .rbx := by
+    dsimp only [rb4, rb3, rb2, rb1]
+    rw [readReg64_writeReg64_ne_sa _ (by decide), readReg64_writeReg64_ne_sa _ (by decide),
+      readReg64_writeReg64_ne_sa _ (by decide), readReg64_writeReg64_ne_sa _ (by decide)]
+  refine step_bind hc09 (step_push_reg64_eq (rb := rb4) (rb' := rb5) (src := .rbx)
+    (newRsp := rsp - 0x18#64) (v := rb.readReg64 .rbx)
+    (hext _) (by decide) (by decide) decode_push_rbx (bv64_add2_sa _ _ _ _ rfl) hsp4 hbx4 rfl) (by sep_perm) ?_
+  -- 0a: sub $0x40, %rsp
+  let rb0e := (rb5.writeReg64 .rsp rsp1).setRFlags
+    (computeSub .Q64 (rb5.readReg64 .rsp) 0x40#64 false rb5.rflags.df).2
+  have hsp5 : rb5.readReg64 .rsp - 0x40#64 = rsp1 := by
+    dsimp only [rb5, rsp1]
+    rw [readReg64_writeReg64_self_sa]
+    exact bv64_sub_sub_sa rsp 0x18#64 0x40#64 0x58#64 rfl
+  refine step_bind hc0a (step_sub_reg64_imm_eq (rb := rb5) (r := .rsp) (imm := 0x40#64) (res := rsp1)
+    (hext _) (by decide) (by decide) decode_sub_rsp_40 (bv64_add2_sa _ _ _ _ rfl) hsp5) (by sep_perm) ?_
+  have hreg_other : ∀ r : Reg64, r ≠ .rsp → r ≠ .rbp → r ≠ .r12 → rb0e.readReg64 r = rb.readReg64 r := by
+    intro r h1 h2 h3
+    dsimp only [rb0e, rb5, rb4, rb3, rb2, rb1]
+    rw [readReg64_setRFlags_sa,
+      readReg64_writeReg64_ne_sa _ h1, readReg64_writeReg64_ne_sa _ h1,
+      readReg64_writeReg64_ne_sa _ h2, readReg64_writeReg64_ne_sa _ h1,
+      readReg64_writeReg64_ne_sa _ h3, readReg64_writeReg64_ne_sa _ h1]
+  have hbp0e : rb0e.readReg64 .rbp = rb.readReg64 .rdx := by
+    dsimp only [rb0e, rb5, rb4]
+    rw [readReg64_setRFlags_sa, readReg64_writeReg64_ne_sa _ (by decide),
+      readReg64_writeReg64_ne_sa _ (by decide), readReg64_writeReg64_self_sa]
+  have hr120e : rb0e.readReg64 .r12 = ((rb.readReg64 .rdi).truncate 32).zeroExtend 64 := by
+    dsimp only [rb0e, rb5, rb4, rb3, rb2]
+    rw [readReg64_setRFlags_sa, readReg64_writeReg64_ne_sa _ (by decide),
+      readReg64_writeReg64_ne_sa _ (by decide), readReg64_writeReg64_ne_sa _ (by decide),
+      readReg64_writeReg64_ne_sa _ (by decide), readReg64_writeReg64_self_sa]
+  have hsp0e : rb0e.readReg64 .rsp = rsp1 := by
+    dsimp only [rb0e]; rw [readReg64_setRFlags_sa, readReg64_writeReg64_self_sa]
+  have hdf0e : rb0e.rflags.df = rb.rflags.df := by
+    dsimp only [rb0e, rb5, rb4, rb3, rb2, rb1]
+    rw [rflags_setRFlags_sa, df_computeSub_Q64_sa,
+      rflags_writeReg64_sa, rflags_writeReg64_sa, rflags_writeReg64_sa,
+      rflags_writeReg64_sa, rflags_writeReg64_sa]
+  refine X86.Reaches.mono_pre (by sep_perm : _ ⊢
+      (X86.codeAt base slice ∗ X86.regsOwn rb0e ∗
+        X86.ptsToU64 (rsp - 0x18#64) .full (rb.readReg64 .rbx) ∗
+        X86.ptsToU64 (rsp - 0x10#64) .full (rb.readReg64 .rbp) ∗
+        X86.ptsToU64 (rsp - 8#64) .full (rb.readReg64 .r12) ∗ F)) ?_
+  exact hcont rb0e
+    (hreg_other .rdi (by decide) (by decide) (by decide))
+    (hreg_other .rsi (by decide) (by decide) (by decide))
+    (hreg_other .rdx (by decide) (by decide) (by decide))
+    hbp0e hr120e hsp0e hdf0e
+    (hreg_other .r13 (by decide) (by decide) (by decide))
+    (hreg_other .r14 (by decide) (by decide) (by decide))
+    (hreg_other .r15 (by decide) (by decide) (by decide))
+
 /-- `__libc_sigaction` prologue (`0x00..0x0e`): saves `r12`, `rbp`, `rbx`, sets `r12 := edi`,
     `rbp := rdx`, allocates 64 bytes of local stack (`rsp1 := rsp - 0x58`). -/
 private theorem libc_sigaction_prologue {onExit : AsmCore.Process.ProcessOutcome → Prop}
@@ -1335,20 +1732,16 @@ private theorem libc_sigaction_prologue {onExit : AsmCore.Process.ProcessOutcome
   let rsp := rb.readReg64 .rsp
   let rsp1 := rsp - 0x58#64
   have hext : ∀ pc, cfg.prog.externAt? pc = none := fun _ => rfl
-  have hno : ∀ off len sub, off + len ≤ 357 → sliceHasNoReloc libc_sigactionAtom.relocs off len = true →
-      (libc_sigactionAtom.bytes.drop off).take len = sub →
-      X86.codeAt base slice ⊢ X86.codeAt (base + BitVec.ofNat 64 off) sub :=
-    fun off len sub hle hdisj hsub =>
-      codeAt_atom_noReloc_eq hreal hdisj (by rw [libc_sigaction_len]; exact hle) hsub
+  have hch := codeAt_atom_noReloc_eq hreal libc_sigaction_chunk_00.1 (by rw [libc_sigaction_len]; decide)
+    libc_sigaction_chunk_00.2
   have hc00 : X86.codeAt base slice ⊢ X86.codeAt base [0x41#8, 0x54#8] := by
-    have h := hno 0 2 [0x41#8, 0x54#8] (by decide) (by decide +kernel) (by decide +kernel)
+    have h := codeAt_from_chunk hch (relOff := 0) (len := 2) (off64 := 0#64) (by decide) (by decide) rfl rfl
     rw [BitVec.add_zero] at h; exact h
-  have hc02 := hno 2 3 [0x41#8, 0x89#8, 0xfc#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc05 := hno 5 1 [0x55#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc06 := hno 6 3 [0x48#8, 0x89#8, 0xd5#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc09 := hno 9 1 [0x53#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc0a := hno 0x0a 4 [0x48#8, 0x83#8, 0xec#8, 0x40#8] (by decide) (by decide +kernel) (by decide +kernel)
-  -- Split `stackBytes rsp cap` into `0x60` bytes of stack slots + `stackBytes (rsp - 0x60) (cap - 0x60)`
+  have hc02 := codeAt_from_chunk hch (relOff := 2) (len := 3) (off64 := 2#64) (by decide) (by decide) rfl rfl
+  have hc05 := codeAt_from_chunk hch (relOff := 5) (len := 1) (off64 := 5#64) (by decide) (by decide) rfl rfl
+  have hc06 := codeAt_from_chunk hch (relOff := 6) (len := 3) (off64 := 6#64) (by decide) (by decide) rfl rfl
+  have hc09 := codeAt_from_chunk hch (relOff := 9) (len := 1) (off64 := 9#64) (by decide) (by decide) rfl rfl
+  have hc0a := codeAt_from_chunk hch (relOff := 0x0a) (len := 4) (off64 := 0x0a#64) (by decide) (by decide) rfl rfl
   have hstk : X86.stackBytes rsp cap ⊢
       (X86.stackBytes (rsp - 0x60#64) (cap - 0x60) ∗
         X86.ptsToUninit (rsp - 0x60#64) 8 ∗
@@ -1364,68 +1757,27 @@ private theorem libc_sigaction_prologue {onExit : AsmCore.Process.ProcessOutcome
     have ha3 := X86.ptsToUninit_add (addr := rsp1 + 0x20#64) (n := 0x20) (m := 0x18) (by decide)
     have ha4 := X86.ptsToUninit_add (addr := rsp - 0x18#64) (n := 8) (m := 0x10) (by decide)
     have ha5 := X86.ptsToUninit_add (addr := rsp - 0x10#64) (n := 8) (m := 8) (by decide)
-    rw [show (rsp - 0x60#64) + 8#64 = rsp1 by dsimp only [rsp1]; bv_omega] at ha1
-    rw [show rsp1 + 0x20#64 + 0x20#64 = rsp - 0x18#64 by dsimp only [rsp1]; bv_omega] at ha3
-    rw [show (rsp - 0x18#64) + 8#64 = rsp - 0x10#64 by bv_omega] at ha4
-    rw [show (rsp - 0x10#64) + 8#64 = rsp - 8#64 by bv_omega] at ha5
+    rw [bv64_sub_add_sub_sa rsp 0x60#64 8#64 0x58#64 rfl] at ha1
+    rw [show rsp1 + 0x20#64 + 0x20#64 = rsp - 0x18#64 by
+        dsimp only [rsp1]; rw [BitVec.add_assoc]; exact bv64_sub_add_sub_sa rsp 0x58#64 0x40#64 0x18#64 rfl] at ha3
+    rw [bv64_sub_add_sub_sa rsp 0x18#64 8#64 0x10#64 rfl] at ha4
+    rw [bv64_sub_add_sub_sa rsp 0x10#64 8#64 8#64 rfl] at ha5
     rw [show (0x60 : Nat) = 8 + 0x58 from rfl, ha1, show (0x58 : Nat) = 0x20 + 0x38 from rfl, ha2,
         show (0x38 : Nat) = 0x20 + 0x18 from rfl, ha3, show (0x18 : Nat) = 8 + 0x10 from rfl, ha4,
         show (0x10 : Nat) = 8 + 8 from rfl, ha5]
     sep_perm
-  refine X86.Reaches.mono_pre (X86.sepConj_mono_right _ (X86.sepConj_mono_right _
-    (X86.sepConj_mono_right _ (X86.sepConj_mono_left P hstk)))) ?_
-  -- 00: push %r12
-  let rb1 := rb.writeReg64 .rsp (rsp - 8#64)
-  refine step_bind hc00 (by
-      have h := step_push_reg64 (cfg := cfg) (pc := base) (bs := [0x41#8, 0x54#8])
-        (src := .r12) (rb := rb) (hext _) (by decide) (by decide) (by decide)
-      simpa [rb1, rsp] using h) (by sep_perm) ?_
-  -- 02: mov %edi, %r12d
-  let rb2 := rb1.writeReg64 .r12 (((rb.readReg64 .rdi).truncate 32).zeroExtend 64)
-  refine step_bind hc02 (by
-      have h := step_mov_reg32_reg32 (cfg := cfg) (pc := base + 2#64) (bs := [0x41#8, 0x89#8, 0xfc#8])
-        (dst := .r12) (src := .rdi) (rb := rb1) (hext _) (by decide) (by decide) (by decide)
-      simpa [rb2, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
-  -- 05: push %rbp
-  let rb3 := rb2.writeReg64 .rsp (rsp - 0x10#64)
-  refine step_bind hc05 (by
-      have h := step_push_reg64 (cfg := cfg) (pc := base + 5#64) (bs := [0x55#8])
-        (src := .rbp) (rb := rb2) (hext _) (by decide) (by decide) (by decide)
-      have hsp : rb2.readReg64 .rsp - 8#64 = rsp - 0x10#64 := by change (rsp - 8#64) - 8#64 = _; bv_omega
-      have hbp : rb2.readReg64 .rbp = rb.readReg64 .rbp := rfl
-      simpa [rb3, hsp, hbp, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
-  -- 06: mov %rdx, %rbp
-  let rb4 := rb3.writeReg64 .rbp (rb.readReg64 .rdx)
-  refine step_bind hc06 (step_mov64_eq (rb := rb3) (rb' := rb4) (dst := .rbp) (src := .rdx)
-    (hext _) (by decide) (by decide) (by decide) (bv64_add_ofNat_sa _ _ _) rfl rfl) (by sep_perm) ?_
-  -- 09: push %rbx
-  let rb5 := rb4.writeReg64 .rsp (rsp - 0x18#64)
-  refine step_bind hc09 (by
-      have h := step_push_reg64 (cfg := cfg) (pc := base + 9#64) (bs := [0x53#8])
-        (src := .rbx) (rb := rb4) (hext _) (by decide) (by decide) (by decide)
-      have hsp : rb4.readReg64 .rsp - 8#64 = rsp - 0x18#64 := by change (rsp - 0x10#64) - 8#64 = _; bv_omega
-      have hbx : rb4.readReg64 .rbx = rb.readReg64 .rbx := rfl
-      simpa [rb5, hsp, hbx, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
-  -- 0a: sub $0x40, %rsp
-  have hs0a := step_sub_reg64_imm (cfg := cfg) (pc := base + 0x0a#64) (imm := 0x40#64)
-    (bs := [0x48#8, 0x83#8, 0xec#8, 0x40#8]) (r := .rsp) (rb := rb5)
-    (hext _) (by decide) (by decide) (by decide)
-  have hsub : rb5.readReg64 .rsp - 0x40#64 = rsp1 := by
-    change (rsp - 0x18#64) - 0x40#64 = rsp - 0x58#64; bv_omega
-  refine step_bind hc0a (by simpa [hsub, bv64_add_ofNat_sa] using hs0a) (by sep_perm) ?_
-  -- Prune duplicate `codeAt base slice` conjuncts before continuation
-  let rb0e := (rb5.writeReg64 .rsp rsp1).setRFlags
-    (computeSub .Q64 (rb5.readReg64 .rsp) 0x40#64 false rb5.rflags.df).2
-  refine X86.Reaches.mono_pre (by
-      refine X86.Entails.trans (by dsimp only [rsp, base]; sep_perm : _ ⊢
-        ((X86.codeAt base slice ∗ X86.regsOwn rb0e ∗ X86.retSlot rsp retAddr ∗
-          X86.stackBytes (rsp - 0x60#64) (cap - 0x60) ∗ X86.ptsToUninit (rsp - 0x60#64) 8 ∗
-          X86.ptsToUninit rsp1 0x20 ∗ X86.ptsToUninit (rsp1 + 0x20#64) 0x20 ∗
-          X86.ptsToU64 (rsp - 0x18#64) .full (rb.readReg64 .rbx) ∗
-          X86.ptsToU64 (rsp - 0x10#64) .full (rb.readReg64 .rbp) ∗
-          X86.ptsToU64 (rsp - 8#64) .full (rb.readReg64 .r12) ∗ P) ∗ _))
-        (X86.sepConj_elim_left _ _)) ?_
-  exact hcont rb0e rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+  let F : X86.SepProp :=
+    X86.retSlot rsp retAddr ∗ X86.stackBytes (rsp - 0x60#64) (cap - 0x60) ∗
+    X86.ptsToUninit (rsp - 0x60#64) 8 ∗ X86.ptsToUninit rsp1 0x20 ∗
+    X86.ptsToUninit (rsp1 + 0x20#64) 0x20 ∗ P
+  refine X86.Reaches.mono_pre ?_
+    (libc_sigaction_prologue_core (cfg := cfg) (base := base) (rb := rb) (F := F) hext hc00 hc02 hc05 hc06 hc09 hc0a
+      fun rb0e hdi hsi hdx hbp hr12 hsp hdf hr13 hr14 hr15 => ?_)
+  · exact X86.Entails.trans
+      (X86.sepConj_mono_right _ (X86.sepConj_mono_right _ (X86.sepConj_mono_right _ (X86.sepConj_mono_left P hstk))))
+      (by dsimp only [F, rsp, base]; sep_perm)
+  · refine X86.Reaches.mono_pre ?_ (hcont rb0e hdi hsi hdx hbp hr12 hsp hdf hr13 hr14 hr15)
+    dsimp only [F, rsp, rsp1, base]; sep_perm
 
 private theorem libc_sigaction_slice_117 :
     sliceHasNoReloc libc_sigactionAtom.relocs 0x117 3 = true ∧
@@ -1455,7 +1807,101 @@ private theorem libc_sigaction_slice_11a_op :
     sliceHasNoReloc libc_sigactionAtom.relocs 0x11a 1 = true ∧
     (libc_sigactionAtom.bytes.drop 0x11a).take 1 = [0xe8#8] := ⟨by decide +kernel, by decide +kernel⟩
 
-set_option maxHeartbeats 600000 in
+private theorem libc_sigaction_epilogue_pops_core {cfg : RunCfg} {base : BitVec 64}
+    {slice : List (BitVec 8)} {rb rb3 : X86Regs} {F : X86.SepProp} {post : BitVec 64 → X86.SepProp}
+    (hext : ∀ pc, cfg.prog.externAt? pc = none)
+    (hc123 : X86.codeAt base slice ⊢ X86.codeAt (base + 0x123#64) [0x5b#8])
+    (hc124 : X86.codeAt base slice ⊢ X86.codeAt (base + 0x124#64) [0x5d#8])
+    (hc125 : X86.codeAt base slice ⊢ X86.codeAt (base + 0x125#64) [0x41#8, 0x5c#8])
+    (hsp3 : rb3.readReg64 .rsp = rb.readReg64 .rsp - 0x18#64)
+    (hcont : ∀ (rb6 : X86Regs),
+      let rsp := rb.readReg64 .rsp
+      rb6.readReg64 .rax = rb3.readReg64 .rax →
+      rb6.readReg64 .rsp = rsp →
+      rb6.readReg64 .rbx = rb.readReg64 .rbx →
+      rb6.readReg64 .rbp = rb.readReg64 .rbp →
+      rb6.readReg64 .r12 = rb.readReg64 .r12 →
+      rb6.readReg64 .r13 = rb3.readReg64 .r13 →
+      rb6.readReg64 .r14 = rb3.readReg64 .r14 →
+      rb6.readReg64 .r15 = rb3.readReg64 .r15 →
+      rb6.rflags.df = rb3.rflags.df →
+      X86.Reaches cfg (base + 0x127#64)
+        (X86.codeAt base slice ∗ X86.regsOwn rb6 ∗
+          X86.ptsToUninit (rsp - 0x18#64) 8 ∗
+          X86.ptsToUninit (rsp - 0x10#64) 8 ∗
+          X86.ptsToUninit (rsp - 8#64) 8 ∗ F) post) :
+    let rsp := rb.readReg64 .rsp
+    X86.Reaches cfg (base + 0x123#64)
+      (X86.codeAt base slice ∗ X86.regsOwn rb3 ∗
+        X86.ptsToU64 (rsp - 0x18#64) .full (rb.readReg64 .rbx) ∗
+        X86.ptsToU64 (rsp - 0x10#64) .full (rb.readReg64 .rbp) ∗
+        X86.ptsToU64 (rsp - 8#64) .full (rb.readReg64 .r12) ∗ F) post := by
+  intro rsp
+  -- 123: pop %rbx
+  let rb4 := (rb3.writeReg64 .rsp (rsp - 0x10#64)).writeReg64 .rbx (rb.readReg64 .rbx)
+  refine step_bind hc123 (step_pop_reg64_eq (rb := rb3) (rb' := rb4) (dst := .rbx) (q := .full)
+    (curRsp := rsp - 0x18#64) (newRsp := rsp - 0x10#64) (v := rb.readReg64 .rbx)
+    (hext _) (by decide) (by decide) decode_pop_rbx
+    (bv64_add2_sa _ _ _ _ rfl) hsp3 (bv64_sub_add_sub_sa rsp 0x18#64 8#64 0x10#64 rfl) rfl) (by sep_perm) ?_
+  -- 124: pop %rbp
+  let rb5 := (rb4.writeReg64 .rsp (rsp - 8#64)).writeReg64 .rbp (rb.readReg64 .rbp)
+  have hsp4 : rb4.readReg64 .rsp = rsp - 0x10#64 := by
+    dsimp only [rb4]; rw [readReg64_writeReg64_ne_sa _ (by decide), readReg64_writeReg64_self_sa]
+  refine step_bind hc124 (step_pop_reg64_eq (rb := rb4) (rb' := rb5) (dst := .rbp) (q := .full)
+    (curRsp := rsp - 0x10#64) (newRsp := rsp - 8#64) (v := rb.readReg64 .rbp)
+    (hext _) (by decide) (by decide) decode_pop_rbp
+    (bv64_add2_sa _ _ _ _ rfl) hsp4 (bv64_sub_add_sub_sa rsp 0x10#64 8#64 8#64 rfl) rfl) (by sep_perm) ?_
+  -- 125: pop %r12
+  let rb6 := (rb5.writeReg64 .rsp rsp).writeReg64 .r12 (rb.readReg64 .r12)
+  have hsp5 : rb5.readReg64 .rsp = rsp - 8#64 := by
+    dsimp only [rb5]; rw [readReg64_writeReg64_ne_sa _ (by decide), readReg64_writeReg64_self_sa]
+  refine step_bind hc125 (step_pop_reg64_eq (rb := rb5) (rb' := rb6) (dst := .r12) (q := .full)
+    (curRsp := rsp - 8#64) (newRsp := rsp) (v := rb.readReg64 .r12)
+    (hext _) (by decide) (by decide) decode_pop_r12
+    (bv64_add2_sa _ _ _ _ rfl) hsp5 (BitVec.sub_add_cancel rsp 8#64) rfl) (by sep_perm) ?_
+  -- Reclaim the 3 popped slots back to `ptsToUninit` (only 5 atoms in goal!)
+  refine X86.Reaches.mono_pre (by sep_perm : _ ⊢ (X86.ptsToU64 (rsp - 0x18#64) .full (rb.readReg64 .rbx) ∗ _)) ?_
+  refine reclaim_ptsToU64_sa ?_
+  refine X86.Reaches.mono_pre (by sep_perm : _ ⊢ (X86.ptsToU64 (rsp - 0x10#64) .full (rb.readReg64 .rbp) ∗ _)) ?_
+  refine reclaim_ptsToU64_sa ?_
+  refine X86.Reaches.mono_pre (by sep_perm : _ ⊢ (X86.ptsToU64 (rsp - 8#64) .full (rb.readReg64 .r12) ∗ _)) ?_
+  refine reclaim_ptsToU64_sa ?_
+  have hreg_other : ∀ r : Reg64, r ≠ .rsp → r ≠ .rbx → r ≠ .rbp → r ≠ .r12 → rb6.readReg64 r = rb3.readReg64 r := by
+    intro r h1 h2 h3 h4
+    dsimp only [rb6, rb5, rb4]
+    rw [readReg64_writeReg64_ne_sa _ h4, readReg64_writeReg64_ne_sa _ h1,
+      readReg64_writeReg64_ne_sa _ h3, readReg64_writeReg64_ne_sa _ h1,
+      readReg64_writeReg64_ne_sa _ h2, readReg64_writeReg64_ne_sa _ h1]
+  have hsp6 : rb6.readReg64 .rsp = rsp := by
+    dsimp only [rb6]; rw [readReg64_writeReg64_ne_sa _ (by decide), readReg64_writeReg64_self_sa]
+  have hbx6 : rb6.readReg64 .rbx = rb.readReg64 .rbx := by
+    dsimp only [rb6, rb5, rb4]
+    rw [readReg64_writeReg64_ne_sa _ (by decide), readReg64_writeReg64_ne_sa _ (by decide),
+      readReg64_writeReg64_ne_sa _ (by decide), readReg64_writeReg64_ne_sa _ (by decide),
+      readReg64_writeReg64_self_sa]
+  have hbp6 : rb6.readReg64 .rbp = rb.readReg64 .rbp := by
+    dsimp only [rb6, rb5]
+    rw [readReg64_writeReg64_ne_sa _ (by decide), readReg64_writeReg64_ne_sa _ (by decide),
+      readReg64_writeReg64_self_sa]
+  have hr12_6 : rb6.readReg64 .r12 = rb.readReg64 .r12 := by
+    dsimp only [rb6]; rw [readReg64_writeReg64_self_sa]
+  have hdf6 : rb6.rflags.df = rb3.rflags.df := by
+    dsimp only [rb6, rb5, rb4]
+    rw [rflags_writeReg64_sa, rflags_writeReg64_sa, rflags_writeReg64_sa,
+      rflags_writeReg64_sa, rflags_writeReg64_sa, rflags_writeReg64_sa]
+  refine X86.Reaches.mono_pre (by sep_perm : _ ⊢
+      (X86.codeAt base slice ∗ X86.regsOwn rb6 ∗
+        X86.ptsToUninit (rsp - 0x18#64) 8 ∗
+        X86.ptsToUninit (rsp - 0x10#64) 8 ∗
+        X86.ptsToUninit (rsp - 8#64) 8 ∗ F)) ?_
+  exact hcont rb6
+    (hreg_other .rax (by decide) (by decide) (by decide) (by decide))
+    hsp6 hbx6 hbp6 hr12_6
+    (hreg_other .r13 (by decide) (by decide) (by decide) (by decide))
+    (hreg_other .r14 (by decide) (by decide) (by decide) (by decide))
+    (hreg_other .r15 (by decide) (by decide) (by decide) (by decide))
+    hdf6
+
 private theorem libc_sigaction_epilogue_pops {onExit : AsmCore.Process.ProcessOutcome → Prop}
     {oom : X86.State → Prop} {onFault : String → Prop} {pl : LinkPlacement}
     {slice : List (BitVec 8)} {rb rb3 : X86Regs} {retAddr : BitVec 64} {cap : Nat}
@@ -1501,45 +1947,14 @@ private theorem libc_sigaction_epilogue_pops {onExit : AsmCore.Process.ProcessOu
   have hc124 := hno 0x124 1 [0x5d#8] (by decide) libc_sigaction_slice_124.1 libc_sigaction_slice_124.2
   have hc125 := hno 0x125 2 [0x41#8, 0x5c#8] (by decide) libc_sigaction_slice_125.1 libc_sigaction_slice_125.2
   have hc127 := hno 0x127 1 [0xc3#8] (by decide) libc_sigaction_slice_127.1 libc_sigaction_slice_127.2
-  -- 123: pop %rbx
-  let rb4 := (rb3.writeReg64 .rsp (rsp - 0x10#64)).writeReg64 .rbx (rb.readReg64 .rbx)
-  refine step_bind hc123 (by
-      have h := step_pop_reg64 (cfg := cfg) (pc := base + 0x123#64)
-        (bs := [0x5b#8]) (dst := .rbx) (rb := rb3) (v := rb.readReg64 .rbx) (q := .full)
-        (hext _) (by decide) (by decide) (by decide)
-      dsimp only at h
-      rw [hsp3, bv64_sub18_add8] at h; simpa [rb4, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
-  -- 124: pop %rbp
-  let rb5 := (rb4.writeReg64 .rsp (rsp - 8#64)).writeReg64 .rbp (rb.readReg64 .rbp)
-  refine step_bind hc124 (by
-      have h := step_pop_reg64 (cfg := cfg) (pc := base + 0x124#64)
-        (bs := [0x5d#8]) (dst := .rbp) (rb := rb4) (v := rb.readReg64 .rbp) (q := .full)
-        (hext _) (by decide) (by decide) (by decide)
-      dsimp only at h
-      have hsp' : rb4.readReg64 .rsp = rsp - 0x10#64 := rfl
-      rw [hsp', bv64_sub10_add8] at h; simpa [rb5, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
-  -- 125: pop %r12
-  let rb6 := (rb5.writeReg64 .rsp rsp).writeReg64 .r12 (rb.readReg64 .r12)
-  refine step_bind hc125 (by
-      have h := step_pop_reg64 (cfg := cfg) (pc := base + 0x125#64)
-        (bs := [0x41#8, 0x5c#8]) (dst := .r12) (rb := rb5) (v := rb.readReg64 .r12) (q := .full)
-        (hext _) (by decide) (by decide) (by decide)
-      dsimp only at h
-      have hsp' : rb5.readReg64 .rsp = rsp - 8#64 := rfl
-      rw [hsp', bv64_sub8_add8_sa] at h; simpa [rb6, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
-  -- Reclaim the 3 popped slots back to `ptsToUninit` and join into `stackBytes rsp cap`
-  refine X86.Reaches.mono_pre (by dsimp only [X86.ptsToU64]; sep_perm :
-      _ ⊢ (X86.ptsTo (rsp - 0x18#64) .full (AsmCore.leBytes64 (rb.readReg64 .rbx)) ∗ _)) ?_
-  refine reclaim_ptsTo_sa ?_
-  rw [AtomSep.Pure.leBytes64_length (rb.readReg64 .rbx)]
-  refine X86.Reaches.mono_pre (by sep_perm :
-      _ ⊢ (X86.ptsTo (rsp - 0x10#64) .full (AsmCore.leBytes64 (rb.readReg64 .rbp)) ∗ _)) ?_
-  refine reclaim_ptsTo_sa ?_
-  rw [AtomSep.Pure.leBytes64_length (rb.readReg64 .rbp)]
-  refine X86.Reaches.mono_pre (by sep_perm :
-      _ ⊢ (X86.ptsTo (rsp - 8#64) .full (AsmCore.leBytes64 (rb.readReg64 .r12)) ∗ _)) ?_
-  refine reclaim_ptsTo_sa ?_
-  rw [AtomSep.Pure.leBytes64_length (rb.readReg64 .r12)]
+  let F : X86.SepProp :=
+    X86.retSlot rsp retAddr ∗ X86.stackBytes rspCall (cap - 0x60) ∗
+    X86.ptsToUninit rspCall 8 ∗ X86.ptsToUninit rsp1 0x20 ∗
+    X86.ptsToUninit (rsp1 + 0x20#64) 0x20 ∗ Q
+  refine X86.Reaches.mono_pre ?_
+    (libc_sigaction_epilogue_pops_core (cfg := cfg) (base := base) (rb := rb) (rb3 := rb3) (F := F) hext hc123 hc124 hc125 hsp3
+      fun rb6 hax6 hsp6 hbx6 hbp6 hr12_6 hr13_6 hr14_6 hr15_6 hdf6 => ?_)
+  · dsimp only [F, rspCall]; sep_perm
   -- 127: ret
   let rbOut := rb6.writeReg64 .rsp (rsp + 8#64)
   have hs127 : X86.Reaches cfg (base + 0x127#64)
@@ -1548,22 +1963,7 @@ private theorem libc_sigaction_epilogue_pops {onExit : AsmCore.Process.ProcessOu
     have h := step_ret (cfg := cfg) (pc := base + 0x127#64) (retAddr := retAddr) (rb := rb6)
       (q := .full) (hext _)
     dsimp only [X86.retSlot]
-    have hsp' : rb6.readReg64 .rsp = rsp := rfl
-    rw [hsp'] at h; exact h
-  refine X86.Reaches.conseq (by
-      refine X86.Entails.trans (by dsimp only [X86.retSlot, X86.ptsToU64]; sep_perm : _ ⊢
-        (((X86.codeAt base slice ∗ X86.regsOwn rb6 ∗ X86.retSlot rsp retAddr) ∗
-          (X86.stackBytes rspCall (cap - 0x60) ∗ X86.ptsToUninit rspCall 8 ∗
-           X86.ptsToUninit rsp1 0x20 ∗ X86.ptsToUninit (rsp1 + 0x20#64) 0x20 ∗
-           X86.ptsToUninit (rsp - 0x18#64) 8 ∗ X86.ptsToUninit (rsp - 0x10#64) 8 ∗
-           X86.ptsToUninit (rsp - 8#64) 8 ∗ Q)) ∗ _))
-        (X86.sepConj_elim_left _ _)) (fun pc' => ?_)
-    (X86.Reaches.frame
-      (X86.stackBytes rspCall (cap - 0x60) ∗ X86.ptsToUninit rspCall 8 ∗
-        X86.ptsToUninit rsp1 0x20 ∗ X86.ptsToUninit (rsp1 + 0x20#64) 0x20 ∗
-        X86.ptsToUninit (rsp - 0x18#64) 8 ∗ X86.ptsToUninit (rsp - 0x10#64) 8 ∗
-        X86.ptsToUninit (rsp - 8#64) 8 ∗ Q)
-      (step_with_code hc127 hs127))
+    rw [hsp6] at h; exact h
   have hstkJoin :
       (X86.stackBytes rspCall (cap - 0x60) ∗ X86.ptsToUninit rspCall 8 ∗
         X86.ptsToUninit rsp1 0x20 ∗ X86.ptsToUninit (rsp1 + 0x20#64) 0x20 ∗
@@ -1574,10 +1974,11 @@ private theorem libc_sigaction_epilogue_pops {onExit : AsmCore.Process.ProcessOu
     have ha3 := X86.ptsToUninit_add (addr := rsp1 + 0x20#64) (n := 0x20) (m := 0x18) (by decide)
     have ha4 := X86.ptsToUninit_add (addr := rsp - 0x18#64) (n := 8) (m := 0x10) (by decide)
     have ha5 := X86.ptsToUninit_add (addr := rsp - 0x10#64) (n := 8) (m := 8) (by decide)
-    rw [show rspCall + 8#64 = rsp1 by dsimp only [rspCall, rsp1]; bv_omega] at ha1
-    rw [show rsp1 + 0x20#64 + 0x20#64 = rsp - 0x18#64 by dsimp only [rsp1]; bv_omega] at ha3
-    rw [show (rsp - 0x18#64) + 8#64 = rsp - 0x10#64 by bv_omega] at ha4
-    rw [show (rsp - 0x10#64) + 8#64 = rsp - 8#64 by bv_omega] at ha5
+    rw [bv64_sub_add_sub_sa rsp 0x60#64 8#64 0x58#64 rfl] at ha1
+    rw [show rsp1 + 0x20#64 + 0x20#64 = rsp - 0x18#64 by
+        dsimp only [rsp1]; rw [BitVec.add_assoc]; exact bv64_sub_add_sub_sa rsp 0x58#64 0x40#64 0x18#64 rfl] at ha3
+    rw [bv64_sub_add_sub_sa rsp 0x18#64 8#64 0x10#64 rfl] at ha4
+    rw [bv64_sub_add_sub_sa rsp 0x10#64 8#64 8#64 rfl] at ha5
     have hjoin := X86.stackBytes_join_entails (rsp := rsp) (frame := 0x60) (cap := cap) (by omega)
       (Nat.le_trans hcapRsp (Nat.le_of_lt rsp.isLt))
     refine X86.Entails.trans ?_ hjoin
@@ -1585,27 +1986,35 @@ private theorem libc_sigaction_epilogue_pops {onExit : AsmCore.Process.ProcessOu
         show (0x38 : Nat) = 0x20 + 0x18 from rfl, ha3, show (0x18 : Nat) = 8 + 0x10 from rfl, ha4,
         show (0x10 : Nat) = 8 + 8 from rfl, ha5]
     sep_perm
+  -- Join stack BEFORE framing `step_ret`, so `ret` frame is just `stackBytes rsp cap ∗ Q`!
+  refine X86.Reaches.mono_pre (X86.Entails.trans (by dsimp only [F]; sep_perm : _ ⊢
+      ((X86.stackBytes rspCall (cap - 0x60) ∗ X86.ptsToUninit rspCall 8 ∗
+        X86.ptsToUninit rsp1 0x20 ∗ X86.ptsToUninit (rsp1 + 0x20#64) 0x20 ∗
+        X86.ptsToUninit (rsp - 0x18#64) 8 ∗ X86.ptsToUninit (rsp - 0x10#64) 8 ∗
+        X86.ptsToUninit (rsp - 8#64) 8) ∗
+       (X86.codeAt base slice ∗ X86.regsOwn rb6 ∗ X86.retSlot rsp retAddr ∗ Q)))
+      (X86.sepConj_mono_left _ hstkJoin)) ?_
+  refine X86.Reaches.conseq (by sep_perm : _ ⊢
+      ((X86.codeAt base slice ∗ X86.regsOwn rb6 ∗ X86.retSlot rsp retAddr) ∗
+        (X86.stackBytes rsp cap ∗ Q))) (fun pc' => ?_)
+    (X86.Reaches.frame (X86.stackBytes rsp cap ∗ Q) (step_with_code hc127 hs127))
   have hpresOut : SysvPreserved sysv6Cc rb rbOut :=
-    sysvPreserved_of_same_calleeSaved rfl (hdf3.trans hdfRb.symm)
-      rfl rfl rfl hr13 hr14 hr15
+    sysvPreserved_of_same_calleeSaved rfl ((hdf6.trans hdf3).trans hdfRb.symm)
+      hbx6 hbp6 hr12_6 (hr13_6.trans hr13) (hr14_6.trans hr14) (hr15_6.trans hr15)
   have hretsOut : readCallConvRets sysv6Cc rbOut = [.int .w64 0#64] := by
-    rw [readCallConvRets_sysv6]; change [Val.int .w64 (rb3.readReg64 .rax)] = [Val.int .w64 0#64]; rw [hax3]
+    rw [readCallConvRets_sysv6]; change [Val.int .w64 (rb6.readReg64 .rax)] = [Val.int .w64 0#64]
+    rw [hax6, hax3]
   refine X86.Entails.trans (X86.pure_sepConj_intro_left hretsOut X86.Entails.rfl) ?_
   refine X86.Entails.trans (X86.pure_sepConj_intro_left hpresOut X86.Entails.rfl) ?_
   refine X86.Entails.trans (by sep_perm : _ ⊢
       ((⌜pc' = retAddr⌝ ∗
         (⌜SysvPreserved sysv6Cc rb rbOut⌝ ∗ X86.regsOwn rbOut ∗ X86.retSlot rsp retAddr ∗
-          (X86.stackBytes rspCall (cap - 0x60) ∗ X86.ptsToUninit rspCall 8 ∗
-           X86.ptsToUninit rsp1 0x20 ∗ X86.ptsToUninit (rsp1 + 0x20#64) 0x20 ∗
-           X86.ptsToUninit (rsp - 0x18#64) 8 ∗ X86.ptsToUninit (rsp - 0x10#64) 8 ∗
-           X86.ptsToUninit (rsp - 8#64) 8) ∗
-          ⌜readCallConvRets sysv6Cc rbOut = [.int .w64 0#64]⌝ ∗ Q)) ∗ _)) ?_
+          X86.stackBytes rsp cap ∗ ⌜readCallConvRets sysv6Cc rbOut = [.int .w64 0#64]⌝ ∗ Q)) ∗
+        X86.codeAt base slice)) ?_
   refine X86.Entails.trans (X86.sepConj_elim_left _ _) ?_
   refine X86.sepConj_mono_right _ (X86.Entails.trans ?_ (X86.sepExists_intro _ rbOut))
-  refine X86.sepConj_mono_right _ (X86.sepConj_mono_right _ (X86.sepConj_mono_right _
-    (X86.sepConj_mono_left _ hstkJoin)))
+  exact X86.Entails.rfl
 
-set_option maxHeartbeats 600000 in
 /-- `__libc_sigaction` return epilogue from `0x117`: `movslq %ebx, %rdi; call __syscall_ret;
     add $0x40, %rsp; pop %rbx; pop %rbp; pop %r12; ret`. -/
 private theorem libc_sigaction_ret_from_117 {onExit : AsmCore.Process.ProcessOutcome → Prop}
@@ -1655,10 +2064,6 @@ private theorem libc_sigaction_ret_from_117 {onExit : AsmCore.Process.ProcessOut
       codeAt_atom_noReloc_eq hreal hdisj (by rw [libc_sigaction_len]; exact hle) hsub
   have hc117 := hno 0x117 3 [0x48#8, 0x63#8, 0xfb#8] (by decide) libc_sigaction_slice_117.1 libc_sigaction_slice_117.2
   have hc11f := hno 0x11f 4 [0x48#8, 0x83#8, 0xc4#8, 0x40#8] (by decide) libc_sigaction_slice_11f.1 libc_sigaction_slice_11f.2
-  have hc123 := hno 0x123 1 [0x5b#8] (by decide) libc_sigaction_slice_123.1 libc_sigaction_slice_123.2
-  have hc124 := hno 0x124 1 [0x5d#8] (by decide) libc_sigaction_slice_124.1 libc_sigaction_slice_124.2
-  have hc125 := hno 0x125 2 [0x41#8, 0x5c#8] (by decide) libc_sigaction_slice_125.1 libc_sigaction_slice_125.2
-  have hc127 := hno 0x127 1 [0xc3#8] (by decide) libc_sigaction_slice_127.1 libc_sigaction_slice_127.2
   have hTgtRet : (base + 0x11f#64) + (X86.Obj.word32OfBytesLE slice 0x11b).signExtend 64 =
       pl.atomAddr syscall_retAtomId := by
     have h := codeAtomRealizesSlice_pc32_plt32_targetBase hreal
@@ -1679,7 +2084,7 @@ private theorem libc_sigaction_ret_from_117 {onExit : AsmCore.Process.ProcessOut
   refine step_bind hc117 (by
       have h := step_movsxd_reg64_reg32 (cfg := cfg) (pc := base + 0x117#64)
         (bs := [0x48#8, 0x63#8, 0xfb#8]) (dst := .rdi) (src := .rbx) (rb := rb117)
-        (hext _) (by decide) (by decide) (by decide)
+        (hext _) (by decide) (by decide) rfl
       have h0 : ((rb117.readReg64 .rbx).truncate 32).signExtend 64 = 0#64 := by rw [hbx]; decide
       rw [h0] at h; simpa [rb1, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
   -- 11a: call __syscall_ret
@@ -1695,7 +2100,7 @@ private theorem libc_sigaction_ret_from_117 {onExit : AsmCore.Process.ProcessOut
     dsimp only [List.length_cons, List.length_nil] at h
     have hsp' : rb1.readReg64 .rsp - 8#64 = rspCall := by
       change rb117.readReg64 .rsp - 8#64 = _; rw [hsp]; exact bv64_sub58_sub8 rsp
-    rw [hsp', hRW, show base + 0x11a#64 + BitVec.ofNat 64 5 = base + 0x11f#64 by bv_omega, hTgtRet] at h
+    rw [hsp', hRW, show base + 0x11a#64 + BitVec.ofNat 64 5 = base + 0x11f#64 from bv64_add2_sa _ _ _ _ rfl, hTgtRet] at h
     exact (show X86.Reaches cfg (base + 0x11a#64) _
       (fun pc' => ⌜pc' = pl.atomAddr syscall_retAtomId⌝ ∗ X86.regsOwn rbCall ∗
         X86.retSlot rspCall (base + 0x11f#64)) from h)
@@ -1768,23 +2173,18 @@ private theorem libc_sigaction_ret_from_117 {onExit : AsmCore.Process.ProcessOut
     · exact heq.trans hr14
     · exact heq.trans hr15
   -- Reclaim call return slot at `rspCall` back to `ptsToUninit rspCall 8`
-  refine X86.Reaches.mono_pre (by dsimp only [X86.retSlot]; sep_perm :
-      _ ⊢ (X86.ptsTo rspCall .full (AsmCore.leBytes64 (base + 0x11f#64)) ∗ _)) ?_
-  refine reclaim_ptsTo_sa ?_
-  rw [AtomSep.Pure.leBytes64_length (base + 0x11f#64)]
+  refine X86.Reaches.mono_pre (by sep_perm :
+      _ ⊢ (X86.retSlot rspCall (base + 0x11f#64) ∗ _)) ?_
+  refine reclaim_retSlot_sa ?_
   -- 11f: add $0x40, %rsp
-  have hs11f := step_add_reg64_imm (cfg := cfg) (pc := base + 0x11f#64) (imm := 0x40#64)
-    (bs := [0x48#8, 0x83#8, 0xc4#8, 0x40#8]) (r := .rsp) (rb := rb2)
-    (hext _) (by decide) (by decide) (by decide)
   have hadd : rb2.readReg64 .rsp + 0x40#64 = rsp - 0x18#64 := by
-    rw [hsp2]; exact bv64_sub58_add40 rsp
-  obtain ⟨rf3, hrf3, hdf3⟩ : ∃ rf3 : X86.RFlags,
-      (computeAdd .Q64 (rb2.readReg64 .rsp) 0x40#64 false rb2.rflags.df).2 = rf3 ∧
-      rf3.df = rb2.rflags.df := ⟨_, rfl, rfl⟩
-  let rb3 := (rb2.writeReg64 .rsp (rsp - 0x18#64)).setRFlags rf3
-  refine step_bind hc11f (by simpa [rb3, hadd, hrf3, bv64_add_ofNat_sa] using hs11f) (by sep_perm) ?_
+    rw [hsp2]; exact bv64_sub_add_sub_sa rsp 0x58#64 0x40#64 0x18#64 rfl
+  let rb3 := (rb2.writeReg64 .rsp (rsp - 0x18#64)).setRFlags
+    (computeAdd .Q64 (rb2.readReg64 .rsp) 0x40#64 false rb2.rflags.df).2
+  refine step_bind hc11f (step_add_reg64_imm_eq (rb := rb2) (r := .rsp) (imm := 0x40#64) (res := rsp - 0x18#64)
+    (hext _) (by decide) (by decide) rfl (bv64_add2_sa _ _ _ _ rfl) hadd) (by sep_perm) ?_
   exact X86.Reaches.mono_pre (by
-      refine X86.Entails.trans (by dsimp only [X86.retSlot]; sep_perm : _ ⊢
+      refine X86.Entails.trans (by sep_perm : _ ⊢
         ((X86.codeAt base slice ∗ X86.regsOwn rb3 ∗ X86.retSlot rsp retAddr ∗
           X86.stackBytes rspCall (cap - 0x60) ∗ X86.ptsToUninit rspCall 8 ∗
           X86.ptsToUninit rsp1 0x20 ∗ X86.ptsToUninit (rsp1 + 0x20#64) 0x20 ∗
@@ -1793,8 +2193,13 @@ private theorem libc_sigaction_ret_from_117 {onExit : AsmCore.Process.ProcessOut
           X86.ptsToU64 (rsp - 8#64) .full (rb.readReg64 .r12) ∗ Q) ∗ _))
         (X86.sepConj_elim_left _ _))
     (libc_sigaction_epilogue_pops (rb := rb) (rb3 := rb3) (retAddr := retAddr) (Q := Q)
-      hreal hdfRb hcap hcapRsp hax2 rfl (hdf3.trans hdf2)
-      (hcal2 .r13 (by simp)) (hcal2 .r14 (by simp)) (hcal2 .r15 (by simp)))
+      hreal hdfRb hcap hcapRsp
+      (by dsimp only [rb3]; rw [readReg64_setRFlags_sa, readReg64_writeReg64_ne_sa _ (by decide)]; exact hax2)
+      (by dsimp only [rb3]; rw [readReg64_setRFlags_sa, readReg64_writeReg64_self_sa])
+      (by dsimp only [rb3]; rw [rflags_setRFlags_sa, df_computeAdd_Q64_sa]; exact hdf2)
+      (by dsimp only [rb3]; rw [readReg64_setRFlags_sa, readReg64_writeReg64_ne_sa _ (by decide)]; exact hcal2 .r13 (by simp))
+      (by dsimp only [rb3]; rw [readReg64_setRFlags_sa, readReg64_writeReg64_ne_sa _ (by decide)]; exact hcal2 .r14 (by simp))
+      (by dsimp only [rb3]; rw [readReg64_setRFlags_sa, readReg64_writeReg64_ne_sa _ (by decide)]; exact hcal2 .r15 (by simp)))
 
 /-- `__libc_sigaction` post-syscall tail (`0x10b..ret`) when `oldPtr = 0`. -/
 private theorem libc_sigaction_post_null {onExit : AsmCore.Process.ProcessOutcome → Prop}
@@ -1836,21 +2241,17 @@ private theorem libc_sigaction_post_null {onExit : AsmCore.Process.ProcessOutcom
   let cfg := pureMemCfg onExit oom onFault
   let base := pl.atomAddr libc_sigactionAtomId
   have hext : ∀ pc, cfg.prog.externAt? pc = none := fun _ => rfl
-  have hno : ∀ off len sub, off + len ≤ 357 → sliceHasNoReloc libc_sigactionAtom.relocs off len = true →
-      (libc_sigactionAtom.bytes.drop off).take len = sub →
-      X86.codeAt base slice ⊢ X86.codeAt (base + BitVec.ofNat 64 off) sub :=
-    fun off len sub hle hdisj hsub =>
-      codeAt_atom_noReloc_eq hreal hdisj (by rw [libc_sigaction_len]; exact hle) hsub
-  have hc10b := hno 0x10b 3 [0x48#8, 0x89#8, 0xc3#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc10e := hno 0x10e 3 [0x48#8, 0x85#8, 0xed#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc111 := hno 0x111 2 [0x74#8, 0x04#8] (by decide) (by decide +kernel) (by decide +kernel)
+  have hch10b := codeAt_libc_chunk hreal libc_sigaction_chunk_10b (by decide)
+  have hc10b := codeAt_from_chunk hch10b (relOff := 0) (len := 3) (sub := [0x48#8, 0x89#8, 0xc3#8]) (off64 := 0x10b#64) (by decide) (by decide) rfl rfl
+  have hc10e := codeAt_from_chunk hch10b (relOff := 3) (len := 3) (sub := [0x48#8, 0x85#8, 0xed#8]) (off64 := 0x10e#64) (by decide) (by decide) rfl rfl
+  have hc111 := codeAt_from_chunk hch10b (relOff := 6) (len := 2) (sub := [0x74#8, 0x04#8]) (off64 := 0x111#64) (by decide) (by decide) rfl rfl
   -- 10b: mov %rax, %rbx
   let rb1 := rb10b.writeReg64 .rbx 0#64
   refine step_bind hc10b (step_mov64_eq (rb := rb10b) (rb' := rb1) (dst := .rbx) (src := .rax)
-    (hext _) (by decide) (by decide) (by decide) (bv64_add_ofNat_sa _ _ _) hax rfl) (by sep_perm) ?_
+    (hext _) (by decide) (by decide) rfl (bv64_add_ofNat_sa _ _ _) hax rfl) (by sep_perm) ?_
   -- 10e: test %rbp, %rbp
   have hs10e := step_test_reg64_self (cfg := cfg) (pc := base + 0x10e#64)
-    (bs := [0x48#8, 0x85#8, 0xed#8]) (r := .rbp) (rb := rb1) (hext _) (by decide) (by decide) (by decide)
+    (bs := [0x48#8, 0x85#8, 0xed#8]) (r := .rbp) (rb := rb1) (hext _) (by decide) (by decide) rfl
   refine step_bind_exists_pure hc10e (by simpa [bv64_add_ofNat_sa] using hs10e) (by sep_perm)
     fun rb2 hag2 => ?_
   have hreg2 : ∀ r, rb2.readReg64 r = rb1.readReg64 r := fun r => agreeExcept_af_regs hag2 r
@@ -1864,8 +2265,8 @@ private theorem libc_sigaction_post_null {onExit : AsmCore.Process.ProcessOutcom
   -- 111: je 117
   refine step_bind hc111 (by
       have h := step_jcc_rel (cfg := cfg) (pc := base + 0x111#64) (disp := 4#64)
-        (bs := [0x74#8, 0x04#8]) (cc := .e) (rb := rb2) (hext _) (by decide) (by decide) (by decide)
-      have ha : base + 0x111#64 + BitVec.ofNat 64 2 + 4#64 = base + 0x117#64 := by bv_omega
+        (bs := [0x74#8, 0x04#8]) (cc := .e) (rb := rb2) (hext _) (by decide) (by decide) rfl
+      have ha : base + 0x111#64 + BitVec.ofNat 64 2 + 4#64 = base + 0x117#64 := bv64_add3_sa _ _ _ _ _ rfl
       dsimp only [List.length_cons, List.length_nil] at h; simp only [hje, ↓reduceIte, ha] at h; exact h)
     (by sep_perm) ?_
   exact X86.Reaches.mono_pre (by
@@ -1931,24 +2332,22 @@ private theorem libc_sigaction_post_old_uninit {onExit : AsmCore.Process.Process
   have hext : ∀ pc, cfg.prog.externAt? pc = none := fun _ => rfl
   have hlen : slice.length = 357 := by
     rw [(codeAtomRealizesSlice_bounds hreal).1, libc_sigaction_len]
-  have hno : ∀ off len sub, off + len ≤ 357 → sliceHasNoReloc libc_sigactionAtom.relocs off len = true →
-      (libc_sigactionAtom.bytes.drop off).take len = sub →
-      X86.codeAt base slice ⊢ X86.codeAt (base + BitVec.ofNat 64 off) sub :=
-    fun off len sub hle hdisj hsub =>
-      codeAt_atom_noReloc_eq hreal hdisj (by rw [libc_sigaction_len]; exact hle) hsub
-  have hc10b := hno 0x10b 3 [0x48#8, 0x89#8, 0xc3#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc10e := hno 0x10e 3 [0x48#8, 0x85#8, 0xed#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc111 := hno 0x111 2 [0x74#8, 0x04#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc113 := hno 0x113 2 [0x85#8, 0xc0#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc115 := hno 0x115 2 [0x74#8, 0x17#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc12e := hno 0x12e 5 [0x48#8, 0x8b#8, 0x44#8, 0x24#8, 0x20#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc133 := hno 0x133 5 [0x48#8, 0x8d#8, 0x74#8, 0x24#8, 0x38#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc138 := hno 0x138 4 [0x48#8, 0x8d#8, 0x7d#8, 0x08#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc13c := hno 0x13c 5 [0xba#8, 0x08#8, 0x00#8, 0x00#8, 0x00#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc141 := hno 0x141 4 [0x48#8, 0x89#8, 0x45#8, 0x00#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc145 := hno 0x145 5 [0x48#8, 0x8b#8, 0x44#8, 0x24#8, 0x28#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc14a := hno 0x14a 6 [0x89#8, 0x85#8, 0x88#8, 0x00#8, 0x00#8, 0x00#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc155 := hno 0x155 2 [0xeb#8, 0xc0#8] (by decide) (by decide +kernel) (by decide +kernel)
+  have hch10b := codeAt_libc_chunk hreal libc_sigaction_chunk_10b (by decide)
+  have hch128 := codeAt_libc_chunk hreal libc_sigaction_chunk_128 (by decide)
+  have hch155 := codeAt_libc_chunk hreal libc_sigaction_chunk_155 (by decide)
+  have hc10b := codeAt_from_chunk hch10b (relOff := 0) (len := 3) (sub := [0x48#8, 0x89#8, 0xc3#8]) (off64 := 0x10b#64) (by decide) (by decide) rfl rfl
+  have hc10e := codeAt_from_chunk hch10b (relOff := 3) (len := 3) (sub := [0x48#8, 0x85#8, 0xed#8]) (off64 := 0x10e#64) (by decide) (by decide) rfl rfl
+  have hc111 := codeAt_from_chunk hch10b (relOff := 6) (len := 2) (sub := [0x74#8, 0x04#8]) (off64 := 0x111#64) (by decide) (by decide) rfl rfl
+  have hc113 := codeAt_from_chunk hch10b (relOff := 8) (len := 2) (sub := [0x85#8, 0xc0#8]) (off64 := 0x113#64) (by decide) (by decide) rfl rfl
+  have hc115 := codeAt_from_chunk hch10b (relOff := 10) (len := 2) (sub := [0x74#8, 0x17#8]) (off64 := 0x115#64) (by decide) (by decide) rfl rfl
+  have hc12e := codeAt_from_chunk hch128 (relOff := 6) (len := 5) (sub := [0x48#8, 0x8b#8, 0x44#8, 0x24#8, 0x20#8]) (off64 := 0x12e#64) (by decide) (by decide) rfl rfl
+  have hc133 := codeAt_from_chunk hch128 (relOff := 11) (len := 5) (sub := [0x48#8, 0x8d#8, 0x74#8, 0x24#8, 0x38#8]) (off64 := 0x133#64) (by decide) (by decide) rfl rfl
+  have hc138 := codeAt_from_chunk hch128 (relOff := 16) (len := 4) (sub := [0x48#8, 0x8d#8, 0x7d#8, 0x08#8]) (off64 := 0x138#64) (by decide) (by decide) rfl rfl
+  have hc13c := codeAt_from_chunk hch128 (relOff := 20) (len := 5) (sub := [0xba#8, 0x08#8, 0x00#8, 0x00#8, 0x00#8]) (off64 := 0x13c#64) (by decide) (by decide) rfl rfl
+  have hc141 := codeAt_from_chunk hch128 (relOff := 25) (len := 4) (sub := [0x48#8, 0x89#8, 0x45#8, 0x00#8]) (off64 := 0x141#64) (by decide) (by decide) rfl rfl
+  have hc145 := codeAt_from_chunk hch128 (relOff := 29) (len := 5) (sub := [0x48#8, 0x8b#8, 0x44#8, 0x24#8, 0x28#8]) (off64 := 0x145#64) (by decide) (by decide) rfl rfl
+  have hc14a := codeAt_from_chunk hch128 (relOff := 34) (len := 6) (sub := [0x89#8, 0x85#8, 0x88#8, 0x00#8, 0x00#8, 0x00#8]) (off64 := 0x14a#64) (by decide) (by decide) rfl rfl
+  have hc155 := codeAt_from_chunk hch155 (relOff := 0) (len := 2) (sub := [0xeb#8, 0xc0#8]) (off64 := 0x155#64) (by decide) (by decide) rfl rfl
   have hTgtMc : (base + 0x155#64) + (X86.Obj.word32OfBytesLE slice 0x151).signExtend 64 =
       pl.atomAddr memcpyAtomId := by
     have h := codeAtomRealizesSlice_pc32_plt32_targetBase hreal
@@ -1968,18 +2367,18 @@ private theorem libc_sigaction_post_old_uninit {onExit : AsmCore.Process.Process
   have hlim20 : (rsp1 + 0x20#64).toNat + 32 ≤ 2 ^ 64 :=
     rsp_sub_add_bound (d := 0x58) (a := 0x20) (m := 32) (by dsimp only [rsp]; omega) (by decide) (by decide)
   have hspOldSa := sigAction_toBytes_split (rsp1 + 0x20#64) oldSa hlim20
-  rw [show rsp1 + 0x20#64 + 8#64 = rsp1 + 0x28#64 by bv_omega,
-      show rsp1 + 0x20#64 + 0x10#64 = rsp1 + 0x30#64 by bv_omega,
-      show rsp1 + 0x20#64 + 0x18#64 = rsp1 + 0x38#64 by bv_omega] at hspOldSa
+  rw [show rsp1 + 0x20#64 + 8#64 = rsp1 + 0x28#64 from bv64_add2_sa _ _ _ _ rfl,
+      show rsp1 + 0x20#64 + 0x10#64 = rsp1 + 0x30#64 from bv64_add2_sa _ _ _ _ rfl,
+      show rsp1 + 0x20#64 + 0x18#64 = rsp1 + 0x38#64 from bv64_add2_sa _ _ _ _ rfl] at hspOldSa
   have hspU16 : X86.ptsToUninit oldPtr 16 = X86.ptsToUninit oldPtr 8 ∗ X86.ptsToUninit (oldPtr + 8#64) 8 :=
     X86.ptsToUninit_add (addr := oldPtr) (n := 8) (m := 8) (by decide)
   rw [hspOldSa, hspU16]
   -- 10b: mov %rax, %rbx; 10e: test %rbp, %rbp; 111: je 117 (not taken); 113: test %eax, %eax; 115: je 12e (taken)
   let rb1 := rb10b.writeReg64 .rbx 0#64
   refine step_bind hc10b (step_mov64_eq (rb := rb10b) (rb' := rb1) (dst := .rbx) (src := .rax)
-    (hext _) (by decide) (by decide) (by decide) (bv64_add_ofNat_sa _ _ _) hax rfl) (by sep_perm) ?_
+    (hext _) (by decide) (by decide) rfl (bv64_add_ofNat_sa _ _ _) hax rfl) (by sep_perm) ?_
   have hs10e := step_test_reg64_self (cfg := cfg) (pc := base + 0x10e#64)
-    (bs := [0x48#8, 0x85#8, 0xed#8]) (r := .rbp) (rb := rb1) (hext _) (by decide) (by decide) (by decide)
+    (bs := [0x48#8, 0x85#8, 0xed#8]) (r := .rbp) (rb := rb1) (hext _) (by decide) (by decide) rfl
   refine step_bind_exists_pure hc10e (by simpa [bv64_add_ofNat_sa] using hs10e) (by sep_perm)
     fun rb2 hag2 => ?_
   have hreg2 : ∀ r, rb2.readReg64 r = rb1.readReg64 r := fun r => agreeExcept_af_regs hag2 r
@@ -1994,12 +2393,12 @@ private theorem libc_sigaction_post_old_uninit {onExit : AsmCore.Process.Process
     simp [evalCond, hzf]
   refine step_bind hc111 (by
       have h := step_jcc_rel (cfg := cfg) (pc := base + 0x111#64) (disp := 4#64)
-        (bs := [0x74#8, 0x04#8]) (cc := .e) (rb := rb2) (hext _) (by decide) (by decide) (by decide)
+        (bs := [0x74#8, 0x04#8]) (cc := .e) (rb := rb2) (hext _) (by decide) (by decide) rfl
       dsimp only [List.length_cons, List.length_nil] at h
       simp only [hje111, Bool.false_eq_true, ↓reduceIte, bv64_add_ofNat_sa] at h; exact h)
     (by sep_perm) ?_
   have hs113 := step_test_reg32_self (cfg := cfg) (pc := base + 0x113#64)
-    (bs := [0x85#8, 0xc0#8]) (r := .rax) (rb := rb2) (hext _) (by decide) (by decide) (by decide)
+    (bs := [0x85#8, 0xc0#8]) (r := .rax) (rb := rb2) (hext _) (by decide) (by decide) rfl
   refine step_bind_exists_pure hc113 (by simpa [bv64_add_ofNat_sa] using hs113) (by sep_perm)
     fun rb3 hag3 => ?_
   have hreg3 : ∀ r, rb3.readReg64 r = rb2.readReg64 r := fun r => agreeExcept_af_regs hag3 r
@@ -2012,8 +2411,8 @@ private theorem libc_sigaction_post_old_uninit {onExit : AsmCore.Process.Process
     simp [evalCond, hzf]
   refine step_bind hc115 (by
       have h := step_jcc_rel (cfg := cfg) (pc := base + 0x115#64) (disp := 0x17#64)
-        (bs := [0x74#8, 0x17#8]) (cc := .e) (rb := rb3) (hext _) (by decide) (by decide) (by decide)
-      have ha : base + 0x115#64 + BitVec.ofNat 64 2 + 0x17#64 = base + 0x12e#64 := by bv_omega
+        (bs := [0x74#8, 0x17#8]) (cc := .e) (rb := rb3) (hext _) (by decide) (by decide) rfl
+      have ha : base + 0x115#64 + BitVec.ofNat 64 2 + 0x17#64 = base + 0x12e#64 := bv64_add3_sa _ _ _ _ _ rfl
       dsimp only [List.length_cons, List.length_nil] at h; simp only [hje115, ↓reduceIte, ha] at h; exact h)
     (by sep_perm) ?_
   -- 12e..14a: load handler, lea rsi/rdi, mov $8, %edx, store handler, load flags, store flags
@@ -2023,32 +2422,32 @@ private theorem libc_sigaction_post_old_uninit {onExit : AsmCore.Process.Process
   refine step_bind hc12e (by
       have h := step_mov_reg64_mem64 (cfg := cfg) (pc := base + 0x12e#64) (disp := 0x20#64)
         (bs := [0x48#8, 0x8b#8, 0x44#8, 0x24#8, 0x20#8]) (dst := .rax) (base := .rsp)
-        (rb := rb3) (q := .full) (v := oldSa.handler) (hext _) (by decide) (by decide) (by decide)
+        (rb := rb3) (q := .full) (v := oldSa.handler) (hext _) (by decide) (by decide) rfl
       simpa [rb4, hsp3, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
   let rb5 := rb4.writeReg64 .rsi (rsp1 + 0x38#64)
   refine step_bind hc133 (by
       have h := step_lea_baseDisp (cfg := cfg) (pc := base + 0x133#64) (disp := 0x38#64)
         (bs := [0x48#8, 0x8d#8, 0x74#8, 0x24#8, 0x38#8]) (dst := .rsi) (base := .rsp) (rb := rb4)
-        (hext _) (by decide) (by decide) (by decide)
+        (hext _) (by decide) (by decide) rfl
       have hsp4 : rb4.readReg64 .rsp = rsp1 := hsp3
       simpa [rb5, hsp4, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
   let rb6 := rb5.writeReg64 .rdi (oldPtr + 8#64)
   refine step_bind hc138 (by
       have h := step_lea_baseDisp (cfg := cfg) (pc := base + 0x138#64) (disp := 8#64)
         (bs := [0x48#8, 0x8d#8, 0x7d#8, 0x08#8]) (dst := .rdi) (base := .rbp) (rb := rb5)
-        (hext _) (by decide) (by decide) (by decide)
+        (hext _) (by decide) (by decide) rfl
       have hbp5 : rb5.readReg64 .rbp = oldPtr := hbp3
       simpa [rb6, hbp5, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
   let rb7 := rb6.writeReg64 .rdx 8#64
   refine step_bind hc13c (by
       have h := step_mov_reg32_imm (cfg := cfg) (pc := base + 0x13c#64) (imm := 8#64)
         (bs := [0xba#8, 0x08#8, 0x00#8, 0x00#8, 0x00#8]) (dst := .rdx) (rb := rb6)
-        (hext _) (by decide) (by decide) (by decide)
+        (hext _) (by decide) (by decide) rfl
       simpa [rb7, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
   refine step_bind hc141 (by
       have h := step_mov_mem64_reg64_uninit (cfg := cfg) (pc := base + 0x141#64) (disp := 0#64)
         (bs := [0x48#8, 0x89#8, 0x45#8, 0x00#8]) (base := .rbp) (src := .rax) (rb := rb7)
-        (hext _) (by decide) (by decide) (by decide)
+        (hext _) (by decide) (by decide) rfl
       have hbp' : rb7.readReg64 .rbp + 0#64 = oldPtr := by change rb3.readReg64 .rbp + 0#64 = _; rw [hbp3, BitVec.add_zero]
       have hax' : rb7.readReg64 .rax = oldSa.handler := rfl
       simpa [hbp', hax', bv64_add_ofNat_sa] using h) (by sep_perm) ?_
@@ -2056,13 +2455,13 @@ private theorem libc_sigaction_post_old_uninit {onExit : AsmCore.Process.Process
   refine step_bind hc145 (by
       have h := step_mov_reg64_mem64 (cfg := cfg) (pc := base + 0x145#64) (disp := 0x28#64)
         (bs := [0x48#8, 0x8b#8, 0x44#8, 0x24#8, 0x28#8]) (dst := .rax) (base := .rsp)
-        (rb := rb7) (q := .full) (v := oldSa.flags) (hext _) (by decide) (by decide) (by decide)
+        (rb := rb7) (q := .full) (v := oldSa.flags) (hext _) (by decide) (by decide) rfl
       have hsp' : rb7.readReg64 .rsp = rsp1 := hsp3
       simpa [rb8, hsp', bv64_add_ofNat_sa] using h) (by sep_perm) ?_
   refine step_bind hc14a (by
       have h := step_mov_mem32_reg32_uninit (cfg := cfg) (pc := base + 0x14a#64) (disp := 0x88#64)
         (bs := [0x89#8, 0x85#8, 0x88#8, 0x00#8, 0x00#8, 0x00#8]) (base := .rbp) (src := .rax) (rb := rb8)
-        (hext _) (by decide) (by decide) (by decide)
+        (hext _) (by decide) (by decide) rfl
       have hbp' : rb8.readReg64 .rbp = oldPtr := hbp3
       have hax' : (rb8.readReg64 .rax).truncate 32 = oldSa.flags.truncate 32 := rfl
       simpa [hbp', hax', bv64_add_ofNat_sa] using h) (by sep_perm) ?_
@@ -2079,7 +2478,7 @@ private theorem libc_sigaction_post_old_uninit {onExit : AsmCore.Process.Process
     dsimp only [List.length_cons, List.length_nil] at h
     have hsp' : rb8.readReg64 .rsp - 8#64 = rspCall := by
       change rb3.readReg64 .rsp - 8#64 = _; rw [hsp3]; exact bv64_sub58_sub8 rsp
-    rw [hsp', hMW, show base + 0x150#64 + BitVec.ofNat 64 5 = base + 0x155#64 by bv_omega, hTgtMc] at h
+    rw [hsp', hMW, show base + 0x150#64 + BitVec.ofNat 64 5 = base + 0x155#64 from bv64_add2_sa _ _ _ _ rfl, hTgtMc] at h
     exact (show X86.Reaches cfg (base + 0x150#64) _
       (fun pc' => ⌜pc' = pl.atomAddr memcpyAtomId⌝ ∗ X86.regsOwn rbCall ∗
         X86.retSlot rspCall (base + 0x155#64)) from h)
@@ -2190,8 +2589,8 @@ private theorem libc_sigaction_post_old_uninit {onExit : AsmCore.Process.Process
   -- 155: jmp 117
   refine step_bind hc155 (by
       have h := step_jmp_rel (cfg := cfg) (pc := base + 0x155#64) (disp := 0xffffffffffffffc0#64)
-        (bs := [0xeb#8, 0xc0#8]) (rb := rb9) (hext _) (by decide) (by decide) (by decide)
-      have ha : base + 0x155#64 + BitVec.ofNat 64 2 + 0xffffffffffffffc0#64 = base + 0x117#64 := by bv_omega
+        (bs := [0xeb#8, 0xc0#8]) (rb := rb9) (hext _) (by decide) (by decide) rfl
+      have ha : base + 0x155#64 + BitVec.ofNat 64 2 + 0xffffffffffffffc0#64 = base + 0x117#64 := bv64_add3_sa _ _ _ _ _ rfl
       dsimp only [List.length_cons, List.length_nil] at h; rw [ha] at h; exact h) (by sep_perm) ?_
   exact X86.Reaches.mono_pre (by
       refine X86.Entails.trans (by dsimp only [X86.ptsToU32, X86.retSlot]; rw [← hjoinOld]; sep_perm : _ ⊢
@@ -2249,20 +2648,24 @@ private theorem evalCond_be_sub_one_gt1 {v : BitVec 64} (h : ¬ v.toNat ≤ 1) :
     show (0xffffffffffffffff#64 : BitVec 64) = BitVec.allOnes 64 from rfl, BitVec.and_allOnes]
   have hzf : (v - 1#64 == 0#64) = false := by
     refine beq_false_of_ne fun h0 => ?_
-    have hv1 : v = 1#64 := by bv_omega
+    have hv1 : v = 1#64 := by rw [← BitVec.sub_add_cancel v 1#64, h0, BitVec.zero_add]
     have hvn : v.toNat = 1 := by rw [hv1]; rfl
     omega
   simp [hzf]; omega
 
-private theorem bv64_add_zero_shl3 (a : BitVec 64) : a + (0#64 <<< 3) + 0#64 = a := by bv_omega
+private theorem bv64_add_zero_shl3 (a : BitVec 64) : a + (0#64 <<< 3) + 0#64 = a := by
+  rw [show (0#64 <<< 3 : BitVec 64) = 0#64 from rfl, BitVec.add_zero, BitVec.add_zero]
 
 private theorem trunc32_add_neg1 (x : BitVec 64) :
-    (x + 0xffffffffffffffff#64).truncate 32 = x.truncate 32 - 1#32 := by bv_omega
+    (x + 0xffffffffffffffff#64).truncate 32 = x.truncate 32 - 1#32 := by
+  change (x + 0xffffffffffffffff#64).setWidth 32 = x.setWidth 32 - 1#32
+  rw [BitVec.setWidth_add x 0xffffffffffffffff#64 (by decide),
+    show (0xffffffffffffffff#64).setWidth 32 = -1#32 from rfl, ← BitVec.sub_eq_add_neg]
 
 private theorem shr6_signExtend_sub1_eq_zero {sig32 : BitVec 32} (hlo : 1 ≤ sig32.toNat) (hhi : sig32.toNat ≤ 64) :
     ((sig32 - 1#32).signExtend 64) >>> 6 = 0#64 := by
   have hdec : ∀ n : Fin 65, 1 ≤ n.val → (((BitVec.ofNat 32 n.val) - 1#32).signExtend 64) >>> 6 = 0#64 := by
-    decide
+    decide +kernel
   have hsig : BitVec.ofNat 32 sig32.toNat = sig32 :=
     BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt sig32.isLt])
   rw [← hsig]
@@ -2364,7 +2767,144 @@ private theorem pack_muslSigactionGlobals (pl : LinkPlacement)
       X86.ptsToU32 (pl.atomAddr eintr_valid_flagAtomId) .full e) eintr)
   exact X86.pure_sepConj_intro_left hinv (by sep_perm)
 
-set_option maxHeartbeats 600000 in
+/-- Pure-register tail `0xec..0x109` of `__libc_sigaction` set path over opaque frame `F`. -/
+private theorem libc_sigaction_set_fromEC_core {cfg : RunCfg} {base rsp1 oldPtr : BitVec 64}
+    {slice : List (BitVec 8)} {rb rb8 : X86Regs} {F : X86.SepProp} {post : BitVec 64 → X86.SepProp}
+    (hext : ∀ pc, cfg.prog.externAt? pc = none)
+    (hcec : X86.codeAt base slice ⊢ X86.codeAt (base + 0xec#64) [0x48#8, 0x8d#8, 0x54#8, 0x24#8, 0x20#8])
+    (hcf1 : X86.codeAt base slice ⊢ X86.codeAt (base + 0xf1#64) [0x48#8, 0x85#8, 0xed#8])
+    (hcf4 : X86.codeAt base slice ⊢ X86.codeAt (base + 0xf4#64) [0x48#8, 0x89#8, 0xe6#8])
+    (hcf7 : X86.codeAt base slice ⊢ X86.codeAt (base + 0xf7#64) [0x48#8, 0x0f#8, 0x44#8, 0xd3#8])
+    (hcfb : X86.codeAt base slice ⊢ X86.codeAt (base + 0xfb#64) [0x49#8, 0x63#8, 0xfc#8])
+    (hcfe : X86.codeAt base slice ⊢ X86.codeAt (base + 0xfe#64) [0x41#8, 0xba#8, 0x08#8, 0x00#8, 0x00#8, 0x00#8])
+    (hc104 : X86.codeAt base slice ⊢ X86.codeAt (base + 0x104#64) [0xb8#8, 0x0d#8, 0x00#8, 0x00#8, 0x00#8])
+    (hbx8 : rb8.readReg64 .rbx = 0#64)
+    (hbp8 : rb8.readReg64 .rbp = oldPtr)
+    (hr128 : rb8.readReg64 .r12 = ((rb.readReg64 .rdi).truncate 32).zeroExtend 64)
+    (hsp8 : rb8.readReg64 .rsp = rsp1)
+    (hdf8 : rb8.rflags.df = false)
+    (hr138 : rb8.readReg64 .r13 = rb.readReg64 .r13)
+    (hr148 : rb8.readReg64 .r14 = rb.readReg64 .r14)
+    (hr158 : rb8.readReg64 .r15 = rb.readReg64 .r15)
+    (hcont : ∀ (rbSys : X86Regs),
+      rbSys.readReg64 .rax = X86.__NR_rt_sigaction →
+      (rbSys.readReg64 .rdi).truncate 32 = (rb.readReg64 .rdi).truncate 32 →
+      rbSys.readReg64 .rsi = rsp1 →
+      rbSys.readReg64 .rdx = (if oldPtr = 0#64 then 0#64 else rsp1 + 0x20#64) →
+      rbSys.readReg64 .r10 = 8#64 →
+      rbSys.readReg64 .rbp = oldPtr →
+      rbSys.readReg64 .rsp = rsp1 →
+      rbSys.rflags.df = false →
+      rbSys.readReg64 .r13 = rb.readReg64 .r13 →
+      rbSys.readReg64 .r14 = rb.readReg64 .r14 →
+      rbSys.readReg64 .r15 = rb.readReg64 .r15 →
+      X86.Reaches cfg (base + 0x109#64) (X86.codeAt base slice ∗ X86.regsOwn rbSys ∗ F) post) :
+    X86.Reaches cfg (base + 0xec#64) (X86.codeAt base slice ∗ X86.regsOwn rb8 ∗ F) post := by
+  let rb9 := rb8.writeReg64 .rdx (rsp1 + 0x20#64)
+  refine step_bind hcec (by
+      have h := step_lea_baseDisp (cfg := cfg) (pc := base + 0xec#64) (disp := 0x20#64)
+        (bs := [0x48#8, 0x8d#8, 0x54#8, 0x24#8, 0x20#8]) (dst := .rdx) (base := .rsp) (rb := rb8)
+        (hext _) (by decide) (by decide) rfl
+      dsimp only [List.length_cons, List.length_nil] at h
+      rw [hsp8, bv64_add2_sa _ _ _ _ rfl] at h; exact h) (by sep_perm) ?_
+  have hsf1 := step_test_reg64_self (cfg := cfg) (pc := base + 0xf1#64)
+    (bs := [0x48#8, 0x85#8, 0xed#8]) (r := .rbp) (rb := rb9) (hext _) (by decide) (by decide) rfl
+  refine step_bind_exists_pure hcf1 (by
+      dsimp only [List.length_cons, List.length_nil] at hsf1
+      rw [bv64_add2_sa _ _ _ _ rfl] at hsf1; exact hsf1) (by sep_perm)
+    fun rb10 hag10 => ?_
+  have hreg10 : ∀ r, rb10.readReg64 r = rb9.readReg64 r := fun r => agreeExcept_af_regs hag10 r
+  have hdf10 : rb10.rflags.df = false := hag10.2.2.1.2.2.2.2.2.2.symm.trans hdf8
+  have hzf10 : rb10.rflags.zf = decide (oldPtr = 0#64) := by
+    rw [← hag10.2.2.1.2.2.2.1 (by decide)]
+    have hbp9 : rb9.readReg64 .rbp = oldPtr := (readReg64_writeReg64_ne_sa _ (by decide) _).trans hbp8
+    rw [hbp9]
+    exact computeLogicFlags_zf_q64 oldPtr _
+  let rb11 := rb10.writeReg64 .rsi rsp1
+  refine step_bind hcf4 (step_mov64_eq (rb := rb10) (rb' := rb11) (dst := .rsi) (src := .rsp)
+    (hext _) (by decide) (by decide) rfl (bv64_add2_sa _ _ _ _ rfl)
+    ((hreg10 .rsp).trans ((readReg64_writeReg64_ne_sa _ (by decide) _).trans hsp8)) rfl) (by sep_perm) ?_
+  let rb12 := if evalCond .e rb11.rflags then rb11.writeReg64 .rdx (rb11.readReg64 .rbx) else rb11
+  refine step_bind hcf7 (by
+      have h := step_cmovcc_reg64_reg64 (cfg := cfg) (pc := base + 0xf7#64)
+        (bs := [0x48#8, 0x0f#8, 0x44#8, 0xd3#8]) (cc := .e) (dst := .rdx) (src := .rbx) (rb := rb11)
+        (hext _) (by decide) (by decide) rfl
+      dsimp only [List.length_cons, List.length_nil] at h
+      rw [bv64_add2_sa _ _ _ _ rfl] at h; exact h) (by sep_perm) ?_
+  have hdx12 : rb12.readReg64 .rdx = (if oldPtr = 0#64 then 0#64 else rsp1 + 0x20#64) := by
+    have hev : evalCond .e rb11.rflags = decide (oldPtr = 0#64) := by
+      change rb10.rflags.zf = decide (oldPtr = 0#64); exact hzf10
+    dsimp only [rb12]; rw [hev]
+    by_cases h0 : oldPtr = 0#64
+    · simp only [h0, decide_true, ↓reduceIte]
+      exact (readReg64_writeReg64_self_sa _ _ _).trans
+        ((readReg64_writeReg64_ne_sa _ (by decide) _).trans
+          ((hreg10 .rbx).trans ((readReg64_writeReg64_ne_sa _ (by decide) _).trans hbx8)))
+    · simp only [h0, decide_false, Bool.false_eq_true, ↓reduceIte]
+      exact (readReg64_writeReg64_ne_sa _ (by decide) _).trans
+        ((hreg10 .rdx).trans (readReg64_writeReg64_self_sa _ _ _))
+  have hreg12_ne : ∀ r, r ≠ .rdx → rb12.readReg64 r = rb11.readReg64 r := by
+    intro r hne; dsimp only [rb12]; split
+    · exact readReg64_writeReg64_ne_sa _ hne _
+    · rfl
+  have hdf12 : rb12.rflags.df = false := by dsimp only [rb12]; split <;> exact hdf10
+  refine reaches_abstract_regs_sa
+    (PropRb := fun r =>
+      r.readReg64 .rdx = (if oldPtr = 0#64 then 0#64 else rsp1 + 0x20#64) ∧
+      (∀ reg, reg ≠ .rdx → r.readReg64 reg = rb11.readReg64 reg) ∧
+      r.rflags.df = false)
+    rb12 ⟨hdx12, hreg12_ne, hdf12⟩ fun rb12 ⟨hdx12, hreg12_ne, hdf12⟩ => ?_
+  let rb13 := rb12.writeReg64 .rdi (((rb12.readReg64 .r12).truncate 32).signExtend 64)
+  refine step_bind hcfb (by
+      have h := step_movsxd_reg64_reg32 (cfg := cfg) (pc := base + 0xfb#64)
+        (bs := [0x49#8, 0x63#8, 0xfc#8]) (dst := .rdi) (src := .r12) (rb := rb12)
+        (hext _) (by decide) (by decide) rfl
+      dsimp only [List.length_cons, List.length_nil] at h
+      rw [bv64_add2_sa _ _ _ _ rfl] at h; exact h) (by sep_perm) ?_
+  let rb14 := rb13.writeReg64 .r10 8#64
+  refine step_bind hcfe (by
+      have h := step_mov_reg32_imm (cfg := cfg) (pc := base + 0xfe#64) (imm := 8#64)
+        (bs := [0x41#8, 0xba#8, 0x08#8, 0x00#8, 0x00#8, 0x00#8]) (dst := .r10) (rb := rb13)
+        (hext _) (by decide) (by decide) rfl
+      dsimp only [List.length_cons, List.length_nil] at h
+      rw [show ((8#64 : BitVec 64).truncate 32).zeroExtend 64 = 8#64 from rfl,
+          bv64_add2_sa _ _ _ _ rfl] at h; exact h) (by sep_perm) ?_
+  let rb15 := rb14.writeReg64 .rax X86.__NR_rt_sigaction
+  refine step_bind hc104 (by
+      have h := step_mov_reg32_imm (cfg := cfg) (pc := base + 0x104#64) (imm := X86.__NR_rt_sigaction)
+        (bs := [0xb8#8, 0x0d#8, 0x00#8, 0x00#8, 0x00#8]) (dst := .rax) (rb := rb14)
+        (hext _) (by decide) (by decide) rfl
+      dsimp only [List.length_cons, List.length_nil] at h
+      rw [show (X86.__NR_rt_sigaction.truncate 32).zeroExtend 64 = X86.__NR_rt_sigaction from rfl,
+          bv64_add2_sa _ _ _ _ rfl] at h; exact h) (by sep_perm) ?_
+  have h15_12 : ∀ r : Reg64, r ≠ .rax → r ≠ .r10 → r ≠ .rdi → rb15.readReg64 r = rb12.readReg64 r := by
+    intro r h1 h2 h3
+    dsimp only [rb15, rb14, rb13]
+    rw [readReg64_writeReg64_ne_sa _ h1, readReg64_writeReg64_ne_sa _ h2, readReg64_writeReg64_ne_sa _ h3]
+  have h11_8 : ∀ r : Reg64, r ≠ .rsi → r ≠ .rdx → rb11.readReg64 r = rb8.readReg64 r := by
+    intro r h1 h2
+    dsimp only [rb11]
+    rw [readReg64_writeReg64_ne_sa _ h1, hreg10 r, readReg64_writeReg64_ne_sa _ h2]
+  have hdi15 : (rb15.readReg64 .rdi).truncate 32 = (rb.readReg64 .rdi).truncate 32 := by
+    rw [show rb15.readReg64 .rdi = (((rb12.readReg64 .r12).truncate 32).signExtend 64) by
+      dsimp only [rb15, rb14, rb13]
+      rw [readReg64_writeReg64_ne_sa _ (by decide), readReg64_writeReg64_ne_sa _ (by decide),
+        readReg64_writeReg64_self_sa]]
+    rw [truncate32_signExtend64, hreg12_ne .r12 (by decide),
+      h11_8 .r12 (by decide) (by decide), hr128, truncate32_zeroExtend64]
+  refine X86.Reaches.mono_pre (by sep_perm)
+    (hcont rb15
+      (readReg64_writeReg64_self_sa _ _ _) hdi15
+      ((h15_12 .rsi (by decide) (by decide) (by decide)).trans ((hreg12_ne .rsi (by decide)).trans (readReg64_writeReg64_self_sa _ _ _)))
+      ((h15_12 .rdx (by decide) (by decide) (by decide)).trans hdx12)
+      (by dsimp only [rb15, rb14]; rw [readReg64_writeReg64_ne_sa _ (by decide), readReg64_writeReg64_self_sa])
+      ((h15_12 .rbp (by decide) (by decide) (by decide)).trans ((hreg12_ne .rbp (by decide)).trans ((h11_8 .rbp (by decide) (by decide)).trans hbp8)))
+      ((h15_12 .rsp (by decide) (by decide) (by decide)).trans ((hreg12_ne .rsp (by decide)).trans ((h11_8 .rsp (by decide) (by decide)).trans hsp8)))
+      hdf12
+      ((h15_12 .r13 (by decide) (by decide) (by decide)).trans ((hreg12_ne .r13 (by decide)).trans ((h11_8 .r13 (by decide) (by decide)).trans hr138)))
+      ((h15_12 .r14 (by decide) (by decide) (by decide)).trans ((hreg12_ne .r14 (by decide)).trans ((h11_8 .r14 (by decide) (by decide)).trans hr148)))
+      ((h15_12 .r15 (by decide) (by decide) (by decide)).trans ((hreg12_ne .r15 (by decide)).trans ((h11_8 .r15 (by decide) (by decide)).trans hr158))))
+
 /-- `__libc_sigaction` shared join point `0xb8..0x109`: packs 32-byte `k_sigaction` at `0(%rsp)`
     via `memcpy` and sets up `rt_sigaction` syscall arguments at `0x109`. -/
 private theorem libc_sigaction_set_fromB8 {onExit : AsmCore.Process.ProcessOutcome → Prop}
@@ -2438,27 +2978,25 @@ private theorem libc_sigaction_set_fromB8 {onExit : AsmCore.Process.ProcessOutco
     rw [(codeAtomRealizesSlice_bounds hreal).1, libc_sigaction_len]
   have hactLen : actBs.length = 152 := hvalid.1
   have hMaskLen : saMaskBs.length = 8 := by dsimp only [saMaskBs]; rw [List.length_take, List.length_drop]; omega
-  have hno : ∀ off len sub, off + len ≤ 357 → sliceHasNoReloc libc_sigactionAtom.relocs off len = true →
-      (libc_sigactionAtom.bytes.drop off).take len = sub →
-      X86.codeAt base slice ⊢ X86.codeAt (base + BitVec.ofNat 64 off) sub :=
-    fun off len sub hle hdisj hsub =>
-      codeAt_atom_noReloc_eq hreal hdisj (by rw [libc_sigaction_len]; exact hle) hsub
-  have hcb8 := hno 0xb8 5 [0x0d#8, 0x00#8, 0x00#8, 0x00#8, 0x04#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hcbd := hno 0xbd 4 [0x48#8, 0x89#8, 0x14#8, 0x24#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hcc1 := hno 0xc1 4 [0x49#8, 0x8d#8, 0x70#8, 0x08#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hcc5 := hno 0xc5 5 [0xba#8, 0x08#8, 0x00#8, 0x00#8, 0x00#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hcca := hno 0xca 2 [0x48#8, 0x98#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hccc := hno 0xcc 5 [0x48#8, 0x8d#8, 0x7c#8, 0x24#8, 0x18#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hcd1 := hno 0xd1 5 [0xbb#8, 0x00#8, 0x00#8, 0x00#8, 0x00#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hcd6 := hno 0xd6 5 [0x48#8, 0x89#8, 0x44#8, 0x24#8, 0x08#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hce2 := hno 0xe2 5 [0x48#8, 0x89#8, 0x44#8, 0x24#8, 0x10#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hcec := hno 0xec 5 [0x48#8, 0x8d#8, 0x54#8, 0x24#8, 0x20#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hcf1 := hno 0xf1 3 [0x48#8, 0x85#8, 0xed#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hcf4 := hno 0xf4 3 [0x48#8, 0x89#8, 0xe6#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hcf7 := hno 0xf7 4 [0x48#8, 0x0f#8, 0x44#8, 0xd3#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hcfb := hno 0xfb 3 [0x49#8, 0x63#8, 0xfc#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hcfe := hno 0xfe 6 [0x41#8, 0xba#8, 0x08#8, 0x00#8, 0x00#8, 0x00#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc104 := hno 0x104 5 [0xb8#8, 0x0d#8, 0x00#8, 0x00#8, 0x00#8] (by decide) (by decide +kernel) (by decide +kernel)
+  have hcha9 := codeAt_libc_chunk hreal libc_sigaction_chunk_a9 (by decide)
+  have hchec := codeAt_libc_chunk hreal libc_sigaction_chunk_ec (by decide)
+  have hcb8 := codeAt_from_chunk hcha9 (relOff := 15) (len := 5) (sub := [0x0d#8, 0x00#8, 0x00#8, 0x00#8, 0x04#8]) (off64 := 0xb8#64) (by decide) (by decide) rfl rfl
+  have hcbd := codeAt_from_chunk hcha9 (relOff := 20) (len := 4) (sub := [0x48#8, 0x89#8, 0x14#8, 0x24#8]) (off64 := 0xbd#64) (by decide) (by decide) rfl rfl
+  have hcc1 := codeAt_from_chunk hcha9 (relOff := 24) (len := 4) (sub := [0x49#8, 0x8d#8, 0x70#8, 0x08#8]) (off64 := 0xc1#64) (by decide) (by decide) rfl rfl
+  have hcc5 := codeAt_from_chunk hcha9 (relOff := 28) (len := 5) (sub := [0xba#8, 0x08#8, 0x00#8, 0x00#8, 0x00#8]) (off64 := 0xc5#64) (by decide) (by decide) rfl rfl
+  have hcca := codeAt_from_chunk hcha9 (relOff := 33) (len := 2) (sub := [0x48#8, 0x98#8]) (off64 := 0xca#64) (by decide) (by decide) rfl rfl
+  have hccc := codeAt_from_chunk hcha9 (relOff := 35) (len := 5) (sub := [0x48#8, 0x8d#8, 0x7c#8, 0x24#8, 0x18#8]) (off64 := 0xcc#64) (by decide) (by decide) rfl rfl
+  have hcd1 := codeAt_from_chunk hcha9 (relOff := 40) (len := 5) (sub := [0xbb#8, 0x00#8, 0x00#8, 0x00#8, 0x00#8]) (off64 := 0xd1#64) (by decide) (by decide) rfl rfl
+  have hcd6 := codeAt_from_chunk hcha9 (relOff := 45) (len := 5) (sub := [0x48#8, 0x89#8, 0x44#8, 0x24#8, 0x08#8]) (off64 := 0xd6#64) (by decide) (by decide) rfl rfl
+  have hce2 : X86.codeAt base slice ⊢ X86.codeAt (base + 0xe2#64) [0x48#8, 0x89#8, 0x44#8, 0x24#8, 0x10#8] :=
+    codeAt_atom_noReloc_eq hreal (off := 0xe2) (len := 5) (by decide +kernel) (by rw [libc_sigaction_len]; decide) (by decide +kernel)
+  have hcec := codeAt_from_chunk hchec (relOff := 0) (len := 5) (sub := [0x48#8, 0x8d#8, 0x54#8, 0x24#8, 0x20#8]) (off64 := 0xec#64) (by decide) (by decide) rfl rfl
+  have hcf1 := codeAt_from_chunk hchec (relOff := 5) (len := 3) (sub := [0x48#8, 0x85#8, 0xed#8]) (off64 := 0xf1#64) (by decide) (by decide) rfl rfl
+  have hcf4 := codeAt_from_chunk hchec (relOff := 8) (len := 3) (sub := [0x48#8, 0x89#8, 0xe6#8]) (off64 := 0xf4#64) (by decide) (by decide) rfl rfl
+  have hcf7 := codeAt_from_chunk hchec (relOff := 11) (len := 4) (sub := [0x48#8, 0x0f#8, 0x44#8, 0xd3#8]) (off64 := 0xf7#64) (by decide) (by decide) rfl rfl
+  have hcfb := codeAt_from_chunk hchec (relOff := 15) (len := 3) (sub := [0x49#8, 0x63#8, 0xfc#8]) (off64 := 0xfb#64) (by decide) (by decide) rfl rfl
+  have hcfe := codeAt_from_chunk hchec (relOff := 18) (len := 6) (sub := [0x41#8, 0xba#8, 0x08#8, 0x00#8, 0x00#8, 0x00#8]) (off64 := 0xfe#64) (by decide) (by decide) rfl rfl
+  have hc104 := codeAt_from_chunk hchec (relOff := 24) (len := 5) (sub := [0xb8#8, 0x0d#8, 0x00#8, 0x00#8, 0x00#8]) (off64 := 0x104#64) (by decide) (by decide) rfl rfl
   have hTgtRrt : (base + 0xe2#64) + (X86.Obj.word32OfBytesLE slice 0xde).signExtend 64 =
       pl.symAddr "__restore_rt" := by
     have h := codeAtomRealizesSlice_pc32_plt32_targetBase hreal
@@ -2491,8 +3029,8 @@ private theorem libc_sigaction_set_fromB8 {onExit : AsmCore.Process.ProcessOutco
     have ha1 := X86.ptsToUninit_add (addr := rsp1) (n := 8) (m := 0x18) (by decide)
     have ha2 := X86.ptsToUninit_add (addr := rsp1 + 8#64) (n := 8) (m := 0x10) (by decide)
     have ha3 := X86.ptsToUninit_add (addr := rsp1 + 0x10#64) (n := 8) (m := 8) (by decide)
-    rw [show rsp1 + 8#64 + 8#64 = rsp1 + 0x10#64 by bv_omega] at ha2
-    rw [show rsp1 + 0x10#64 + 8#64 = rsp1 + 0x18#64 by bv_omega] at ha3
+    rw [show rsp1 + 8#64 + 8#64 = rsp1 + 0x10#64 from bv64_add2_sa _ _ _ _ rfl] at ha2
+    rw [show rsp1 + 0x10#64 + 8#64 = rsp1 + 0x18#64 from bv64_add2_sa _ _ _ _ rfl] at ha3
     rw [show (0x20 : Nat) = 8 + 0x18 from rfl, ha1, show (0x18 : Nat) = 8 + 0x10 from rfl, ha2,
         show (0x10 : Nat) = 8 + 8 from rfl, ha3]
   have hspAct := split_musl_act_ptsTo actPtr dqAct actBs hactLen hactLim
@@ -2500,7 +3038,7 @@ private theorem libc_sigaction_set_fromB8 {onExit : AsmCore.Process.ProcessOutco
   -- b8: or $0x4000000, %eax
   have hsb8 := step_or_reg32_imm (cfg := cfg) (pc := base + 0xb8#64) (imm := 0x04000000#64)
     (bs := [0x0d#8, 0x00#8, 0x00#8, 0x00#8, 0x04#8]) (r := .rax) (rb := rbb8)
-    (hext _) (by decide) (by decide) (by decide)
+    (hext _) (by decide) (by decide) rfl
   refine step_bind_exists_pure hcb8 (by simpa [bv64_add_ofNat_sa] using hsb8) (by sep_perm)
     fun rb1 hag1 => ?_
   have hreg1 : ∀ r, rb1.readReg64 r = (rbb8.writeReg64 .rax
@@ -2517,7 +3055,7 @@ private theorem libc_sigaction_set_fromB8 {onExit : AsmCore.Process.ProcessOutco
   refine step_bind hcbd (by
       have h := step_mov_mem64_reg64_uninit (cfg := cfg) (pc := base + 0xbd#64) (disp := 0#64)
         (bs := [0x48#8, 0x89#8, 0x14#8, 0x24#8]) (base := .rsp) (src := .rdx) (rb := rb1)
-        (hext _) (by decide) (by decide) (by decide)
+        (hext _) (by decide) (by decide) rfl
       have hsp' : rb1.readReg64 .rsp + 0#64 = rsp1 := by rw [hreg1 .rsp]; change rbb8.readReg64 .rsp + 0#64 = _; rw [hspB8, BitVec.add_zero]
       have hdx' : rb1.readReg64 .rdx = saHandler := (hreg1 .rdx).trans hdxB8
       simpa [hsp', hdx', bv64_add_ofNat_sa] using h) (by sep_perm) ?_
@@ -2526,14 +3064,14 @@ private theorem libc_sigaction_set_fromB8 {onExit : AsmCore.Process.ProcessOutco
   refine step_bind hcc1 (by
       have h := step_lea_baseDisp (cfg := cfg) (pc := base + 0xc1#64) (disp := 8#64)
         (bs := [0x49#8, 0x8d#8, 0x70#8, 0x08#8]) (dst := .rsi) (base := .r8) (rb := rb1)
-        (hext _) (by decide) (by decide) (by decide)
+        (hext _) (by decide) (by decide) rfl
       have hr8' : rb1.readReg64 .r8 = actPtr := (hreg1 .r8).trans hr8B8
       simpa [rb2, hr8', bv64_add_ofNat_sa] using h) (by sep_perm) ?_
   let rb3 := rb2.writeReg64 .rdx 8#64
   refine step_bind hcc5 (by
       have h := step_mov_reg32_imm (cfg := cfg) (pc := base + 0xc5#64) (imm := 8#64)
         (bs := [0xba#8, 0x08#8, 0x00#8, 0x00#8, 0x00#8]) (dst := .rdx) (rb := rb2)
-        (hext _) (by decide) (by decide) (by decide)
+        (hext _) (by decide) (by decide) rfl
       simpa [rb3, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
   let rb4 := rb3.writeReg64 .rax flags64
   refine step_bind hcca (by
@@ -2545,20 +3083,20 @@ private theorem libc_sigaction_set_fromB8 {onExit : AsmCore.Process.ProcessOutco
   refine step_bind hccc (by
       have h := step_lea_baseDisp (cfg := cfg) (pc := base + 0xcc#64) (disp := 0x18#64)
         (bs := [0x48#8, 0x8d#8, 0x7c#8, 0x24#8, 0x18#8]) (dst := .rdi) (base := .rsp) (rb := rb4)
-        (hext _) (by decide) (by decide) (by decide)
+        (hext _) (by decide) (by decide) rfl
       have hsp' : rb4.readReg64 .rsp = rsp1 := (hreg1 .rsp).trans hspB8
       simpa [rb5, hsp', bv64_add_ofNat_sa] using h) (by sep_perm) ?_
   let rb6 := rb5.writeReg64 .rbx 0#64
   refine step_bind hcd1 (by
       have h := step_mov_reg32_imm (cfg := cfg) (pc := base + 0xd1#64) (imm := 0#64)
         (bs := [0xbb#8, 0x00#8, 0x00#8, 0x00#8, 0x00#8]) (dst := .rbx) (rb := rb5)
-        (hext _) (by decide) (by decide) (by decide)
+        (hext _) (by decide) (by decide) rfl
       simpa [rb6, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
   -- d6: mov %rax, 8(%rsp); db: lea __restore_rt(%rip), %rax; e2: mov %rax, 0x10(%rsp)
   refine step_bind hcd6 (by
       have h := step_mov_mem64_reg64_uninit (cfg := cfg) (pc := base + 0xd6#64) (disp := 8#64)
         (bs := [0x48#8, 0x89#8, 0x44#8, 0x24#8, 0x08#8]) (base := .rsp) (src := .rax) (rb := rb6)
-        (hext _) (by decide) (by decide) (by decide)
+        (hext _) (by decide) (by decide) rfl
       have hsp' : rb6.readReg64 .rsp = rsp1 := (hreg1 .rsp).trans hspB8
       have hax' : rb6.readReg64 .rax = flags64 := rfl
       simpa [hsp', hax', bv64_add_ofNat_sa] using h) (by sep_perm) ?_
@@ -2569,11 +3107,11 @@ private theorem libc_sigaction_set_fromB8 {onExit : AsmCore.Process.ProcessOutco
         (bs := [0x48#8, 0x8d#8, 0x05#8, rr0, rr1, rr2, rr3]) (dst := .rax) (rb := rb6)
         (hext _) (by simp) (by simp) (decode_lea_rax_rip rr0 rr1 rr2 rr3)
       dsimp only [List.length_cons, List.length_nil] at h
-      rw [hRrW, show base + 0xdb#64 + BitVec.ofNat 64 7 = base + 0xe2#64 by bv_omega, hTgtRrt] at h; exact h) (by sep_perm) ?_
+      rw [hRrW, show base + 0xdb#64 + BitVec.ofNat 64 7 = base + 0xe2#64 from bv64_add2_sa _ _ _ _ rfl, hTgtRrt] at h; exact h) (by sep_perm) ?_
   refine step_bind hce2 (by
       have h := step_mov_mem64_reg64_uninit (cfg := cfg) (pc := base + 0xe2#64) (disp := 0x10#64)
         (bs := [0x48#8, 0x89#8, 0x44#8, 0x24#8, 0x10#8]) (base := .rsp) (src := .rax) (rb := rb7)
-        (hext _) (by decide) (by decide) (by decide)
+        (hext _) (by decide) (by decide) rfl
       have hsp' : rb7.readReg64 .rsp = rsp1 := (hreg1 .rsp).trans hspB8
       have hax' : rb7.readReg64 .rax = pl.symAddr "__restore_rt" := rfl
       simpa [hsp', hax', bv64_add_ofNat_sa] using h) (by sep_perm) ?_
@@ -2711,92 +3249,30 @@ private theorem libc_sigaction_set_fromB8 {onExit : AsmCore.Process.ProcessOutco
     have hkb : kActBs = AsmCore.SigAction.toBytes ⟨saHandler, flags64, pl.symAddr "__restore_rt", mask64⟩ := by
       unfold AsmCore.SigAction.toBytes; simp only [kActBs, List.append_assoc]
     rw [hkb, hsa]
-  -- ec: lea 0x20(%rsp), %rdx; f1: test %rbp, %rbp; f4: mov %rsp, %rsi; f7: cmove %rbx, %rdx
-  let rb9 := rb8.writeReg64 .rdx (rsp1 + 0x20#64)
-  refine step_bind hcec (by
-      have h := step_lea_baseDisp (cfg := cfg) (pc := base + 0xec#64) (disp := 0x20#64)
-        (bs := [0x48#8, 0x8d#8, 0x54#8, 0x24#8, 0x20#8]) (dst := .rdx) (base := .rsp) (rb := rb8)
-        (hext _) (by decide) (by decide) (by decide)
-      simpa [rb9, hsp8, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
-  have hsf1 := step_test_reg64_self (cfg := cfg) (pc := base + 0xf1#64)
-    (bs := [0x48#8, 0x85#8, 0xed#8]) (r := .rbp) (rb := rb9) (hext _) (by decide) (by decide) (by decide)
-  refine step_bind_exists_pure hcf1 (by simpa [bv64_add_ofNat_sa] using hsf1) (by sep_perm)
-    fun rb10 hag10 => ?_
-  have hreg10 : ∀ r, rb10.readReg64 r = rb9.readReg64 r := fun r => agreeExcept_af_regs hag10 r
-  have hdf10 : rb10.rflags.df = false := hag10.2.2.1.2.2.2.2.2.2.symm.trans hdf8
-  have hzf10 : rb10.rflags.zf = decide (oldPtr = 0#64) := by
-    rw [← hag10.2.2.1.2.2.2.1 (by decide)]
-    have hbp9 : rb9.readReg64 .rbp = oldPtr := hbp8
-    rw [hbp9]
-    exact computeLogicFlags_zf_q64 oldPtr _
-  let rb11 := rb10.writeReg64 .rsi rsp1
-  refine step_bind hcf4 (step_mov64_eq (rb := rb10) (rb' := rb11) (dst := .rsi) (src := .rsp)
-    (hext _) (by decide) (by decide) (by decide) (bv64_add_ofNat_sa _ _ _)
-    ((hreg10 .rsp).trans hsp8) rfl) (by sep_perm) ?_
-  let rb12 := if evalCond .e rb11.rflags then rb11.writeReg64 .rdx (rb11.readReg64 .rbx) else rb11
-  refine step_bind hcf7 (by
-      have h := step_cmovcc_reg64_reg64 (cfg := cfg) (pc := base + 0xf7#64)
-        (bs := [0x48#8, 0x0f#8, 0x44#8, 0xd3#8]) (cc := .e) (dst := .rdx) (src := .rbx) (rb := rb11)
-        (hext _) (by decide) (by decide) (by decide)
-      simpa [rb12, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
-  have hdx12 : rb12.readReg64 .rdx = (if oldPtr = 0#64 then 0#64 else rsp1 + 0x20#64) := by
-    have hev : evalCond .e rb11.rflags = decide (oldPtr = 0#64) := by
-      change rb10.rflags.zf = decide (oldPtr = 0#64); exact hzf10
-    dsimp only [rb12]; rw [hev]
-    by_cases h0 : oldPtr = 0#64
-    · simp only [h0, decide_true, ↓reduceIte]; exact (hreg10 .rbx).trans hbx8
-    · simp only [h0, decide_false, Bool.false_eq_true, ↓reduceIte]; exact hreg10 .rdx
-  have hreg12_ne : ∀ r, r ≠ .rdx → rb12.readReg64 r = rb11.readReg64 r := by
-    intro r hne; dsimp only [rb12]; split
-    · exact readReg64_writeReg64_ne_sa _ hne _
-    · rfl
-  have hdf12 : rb12.rflags.df = false := by dsimp only [rb12]; split <;> exact hdf10
-  -- fb: movslq %r12d, %rdi; fe: mov $8, %r10d; 104: mov $0xd, %eax
-  let rb13 := rb12.writeReg64 .rdi (((rb12.readReg64 .r12).truncate 32).signExtend 64)
-  refine step_bind hcfb (by
-      have h := step_movsxd_reg64_reg32 (cfg := cfg) (pc := base + 0xfb#64)
-        (bs := [0x49#8, 0x63#8, 0xfc#8]) (dst := .rdi) (src := .r12) (rb := rb12)
-        (hext _) (by decide) (by decide) (by decide)
-      simpa [rb13, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
-  let rb14 := rb13.writeReg64 .r10 8#64
-  refine step_bind hcfe (by
-      have h := step_mov_reg32_imm (cfg := cfg) (pc := base + 0xfe#64) (imm := 8#64)
-        (bs := [0x41#8, 0xba#8, 0x08#8, 0x00#8, 0x00#8, 0x00#8]) (dst := .r10) (rb := rb13)
-        (hext _) (by decide) (by decide) (by decide)
-      simpa [rb14, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
-  let rb15 := rb14.writeReg64 .rax X86.__NR_rt_sigaction
-  refine step_bind hc104 (by
-      have h := step_mov_reg32_imm (cfg := cfg) (pc := base + 0x104#64) (imm := X86.__NR_rt_sigaction)
-        (bs := [0xb8#8, 0x0d#8, 0x00#8, 0x00#8, 0x00#8]) (dst := .rax) (rb := rb14)
-        (hext _) (by decide) (by decide) (by decide)
-      have hnr : (X86.__NR_rt_sigaction.truncate 32).zeroExtend 64 = X86.__NR_rt_sigaction := by decide
-      simpa [rb15, hnr, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
-  have hdi15 : (rb15.readReg64 .rdi).truncate 32 = (rb.readReg64 .rdi).truncate 32 := by
-    change (((rb12.readReg64 .r12).truncate 32).signExtend 64).truncate 32 = _
-    rw [truncate32_signExtend64, hreg12_ne .r12 (by decide)]
-    change (rb10.readReg64 .r12).truncate 32 = _
-    rw [(hreg10 .r12).trans hr128, truncate32_zeroExtend64]
-  exact X86.Reaches.mono_pre (by
+  -- ec: lea 0x20(%rsp), %rdx; f1: test %rbp, %rbp; f4: mov %rsp, %rsi; f7: cmove %rbx, %rdx; fb..109
+  let Fec : X86.SepProp :=
+    CodeAtomLoaded memcpyAtom pl ∗
+    X86.retSlot rsp retAddr ∗ X86.stackBytes rspCall (cap - 0x60) ∗
+    X86.ptsToUninit rspCall 8 ∗ X86.ptsTo rsp1 .full kActBs ∗
+    X86.ptsToUninit (rsp1 + 0x20#64) 0x20 ∗ X86.sigMaskOwn 0#64 ∗
+    MuslSigactionGlobals pl ∗ X86.ptsTo (pl.symAddr "__libc" + 1#64) dqThr [thrByte] ∗
+    X86.ptsTo actPtr dqAct actBs ∗ P
+  refine X86.Reaches.mono_pre (by
       refine X86.Entails.trans (by
-          dsimp only [X86.retSlot]; rw [← hjoinKAct, hspAct]; sep_perm : _ ⊢
-          ((X86.codeAt base slice ∗ CodeAtomLoaded memcpyAtom pl ∗ X86.regsOwn rb15 ∗
-            X86.retSlot rsp retAddr ∗ X86.stackBytes rspCall (cap - 0x60) ∗
-            X86.ptsToUninit rspCall 8 ∗ X86.ptsTo rsp1 .full kActBs ∗
-            X86.ptsToUninit (rsp1 + 0x20#64) 0x20 ∗ X86.sigMaskOwn 0#64 ∗
-            MuslSigactionGlobals pl ∗ X86.ptsTo (pl.symAddr "__libc" + 1#64) dqThr [thrByte] ∗
-            X86.ptsTo actPtr dqAct actBs ∗ P) ∗ _))
-        (X86.sepConj_elim_left _ _))
-    (hcont rb15 kActBs rfl hdi15
-      (hreg12_ne .rsi (by decide)) hdx12 rfl
-      ((hreg12_ne .rbp (by decide)).trans ((hreg10 .rbp).trans hbp8))
-      ((hreg12_ne .rsp (by decide)).trans ((hreg10 .rsp).trans hsp8))
-      hdf12
-      ((hreg12_ne .r13 (by decide)).trans ((hreg10 .r13).trans ((hcal8 .r13 (by simp)).trans ((hreg1 .r13).trans hr13B8))))
-      ((hreg12_ne .r14 (by decide)).trans ((hreg10 .r14).trans ((hcal8 .r14 (by simp)).trans ((hreg1 .r14).trans hr14B8))))
-      ((hreg12_ne .r15 (by decide)).trans ((hreg10 .r15).trans ((hcal8 .r15 (by simp)).trans ((hreg1 .r15).trans hr15B8))))
+          dsimp only [Fec, X86.retSlot]; rw [← hjoinKAct, hspAct]; sep_perm : _ ⊢
+          ((X86.codeAt base slice ∗ X86.regsOwn rb8 ∗ Fec) ∗ _))
+        (X86.sepConj_elim_left _ _)) ?_
+  refine libc_sigaction_set_fromEC_core (F := Fec) hext hcec hcf1 hcf4 hcf7 hcfb hcfe hc104
+    hbx8 hbp8 hr128 hsp8 hdf8
+    ((hcal8 .r13 (by simp)).trans ((hreg1 .r13).trans hr13B8))
+    ((hcal8 .r14 (by simp)).trans ((hreg1 .r14).trans hr14B8))
+    ((hcal8 .r15 (by simp)).trans ((hreg1 .r15).trans hr15B8))
+    fun rbSys haxS hdiS hsiS hdxS hr10S hbpS hspS hdfS hr13S hr14S hr15S => ?_
+  refine X86.Reaches.mono_pre ?_
+    (hcont rbSys kActBs haxS hdiS hsiS hdxS hr10S hbpS hspS hdfS hr13S hr14S hr15S
       rfl (hvalid.toKernel flags64 (pl.symAddr "__restore_rt") mask64))
+  dsimp only [Fec, rspCall, rsp, rsp1, base]; sep_perm
 
-set_option maxHeartbeats 600000 in
 /-- `__libc_sigaction` shared join point `0x8b..0xb8`: checks `SA_RESTART`, optionally sets
     `__eintr_valid_flag := 1` + `a_barrier()`, repacks `MuslSigactionGlobals`, and continues via
     `libc_sigaction_set_fromB8`. -/
@@ -2879,20 +3355,17 @@ private theorem libc_sigaction_set_from8B {onExit : AsmCore.Process.ProcessOutco
     rw [(codeAtomRealizesSlice_bounds hreal).1, libc_sigaction_len]
   have hactLen : actBs.length = 152 := hvalid.1
   have hspAct := split_musl_act_ptsTo actPtr dqAct actBs hactLen hactLim
-  have hno : ∀ off len sub, off + len ≤ 357 → sliceHasNoReloc libc_sigactionAtom.relocs off len = true →
-      (libc_sigactionAtom.bytes.drop off).take len = sub →
-      X86.codeAt base slice ⊢ X86.codeAt (base + BitVec.ofNat 64 off) sub :=
-    fun off len sub hle hdisj hsub =>
-      codeAt_atom_noReloc_eq hreal hdisj (by rw [libc_sigaction_len]; exact hle) hsub
-  have hc8b := hno 0x8b 7 [0x41#8, 0x8b#8, 0x80#8, 0x88#8, 0x00#8, 0x00#8, 0x00#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc92 := hno 0x92 5 [0xa9#8, 0x00#8, 0x00#8, 0x00#8, 0x10#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc97 := hno 0x97 2 [0x74#8, 0x05#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc99 := hno 0x99 3 [0x49#8, 0x8b#8, 0x10#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc9c := hno 0x9c 2 [0xeb#8, 0x1a#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc9e := hno 0x9e 5 [0xb8#8, 0x01#8, 0x00#8, 0x00#8, 0x00#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hca9 := hno 0xa9 5 [0xf0#8, 0x83#8, 0x0c#8, 0x24#8, 0x00#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hcae := hno 0xae 3 [0x49#8, 0x8b#8, 0x10#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hcb1 := hno 0xb1 7 [0x41#8, 0x8b#8, 0x80#8, 0x88#8, 0x00#8, 0x00#8, 0x00#8] (by decide) (by decide +kernel) (by decide +kernel)
+  have hch8b := codeAt_libc_chunk hreal libc_sigaction_chunk_8b (by decide)
+  have hcha9 := codeAt_libc_chunk hreal libc_sigaction_chunk_a9 (by decide)
+  have hc8b := codeAt_from_chunk hch8b (relOff := 0) (len := 7) (sub := [0x41#8, 0x8b#8, 0x80#8, 0x88#8, 0x00#8, 0x00#8, 0x00#8]) (off64 := 0x8b#64) (by decide) (by decide) rfl rfl
+  have hc92 := codeAt_from_chunk hch8b (relOff := 7) (len := 5) (sub := [0xa9#8, 0x00#8, 0x00#8, 0x00#8, 0x10#8]) (off64 := 0x92#64) (by decide) (by decide) rfl rfl
+  have hc97 := codeAt_from_chunk hch8b (relOff := 12) (len := 2) (sub := [0x74#8, 0x05#8]) (off64 := 0x97#64) (by decide) (by decide) rfl rfl
+  have hc99 := codeAt_from_chunk hch8b (relOff := 14) (len := 3) (sub := [0x49#8, 0x8b#8, 0x10#8]) (off64 := 0x99#64) (by decide) (by decide) rfl rfl
+  have hc9c := codeAt_from_chunk hch8b (relOff := 17) (len := 2) (sub := [0xeb#8, 0x1a#8]) (off64 := 0x9c#64) (by decide) (by decide) rfl rfl
+  have hc9e := codeAt_from_chunk hch8b (relOff := 19) (len := 5) (sub := [0xb8#8, 0x01#8, 0x00#8, 0x00#8, 0x00#8]) (off64 := 0x9e#64) (by decide) (by decide) rfl rfl
+  have hca9 := codeAt_from_chunk hcha9 (relOff := 0) (len := 5) (sub := [0xf0#8, 0x83#8, 0x0c#8, 0x24#8, 0x00#8]) (off64 := 0xa9#64) (by decide) (by decide) rfl rfl
+  have hcae := codeAt_from_chunk hcha9 (relOff := 5) (len := 3) (sub := [0x49#8, 0x8b#8, 0x10#8]) (off64 := 0xae#64) (by decide) (by decide) rfl rfl
+  have hcb1 := codeAt_from_chunk hcha9 (relOff := 8) (len := 7) (sub := [0x41#8, 0x8b#8, 0x80#8, 0x88#8, 0x00#8, 0x00#8, 0x00#8]) (off64 := 0xb1#64) (by decide) (by decide) rfl rfl
   have hTgtEi : (base + 0xa9#64) + (X86.Obj.word32OfBytesLE slice 0xa5).signExtend 64 =
       pl.atomAddr eintr_valid_flagAtomId := by
     have h := codeAtomRealizesSlice_pc32_plt32_targetBase hreal
@@ -2911,11 +3384,11 @@ private theorem libc_sigaction_set_from8B {onExit : AsmCore.Process.ProcessOutco
   refine step_bind hc8b (by
       have h := step_mov_reg32_mem32 (cfg := cfg) (pc := base + 0x8b#64) (disp := 0x88#64)
         (bs := [0x41#8, 0x8b#8, 0x80#8, 0x88#8, 0x00#8, 0x00#8, 0x00#8]) (dst := .rax) (base := .r8)
-        (rb := rb8b) (q := dqAct) (v := saFlags) (hext _) (by decide) (by decide) (by decide)
+        (rb := rb8b) (q := dqAct) (v := saFlags) (hext _) (by decide) (by decide) rfl
       simpa [rbA, hr8_8b, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
   have hs92 := step_test_reg32_imm (cfg := cfg) (pc := base + 0x92#64) (imm := 0x10000000#64)
     (bs := [0xa9#8, 0x00#8, 0x00#8, 0x00#8, 0x10#8]) (r := .rax) (rb := rbA)
-    (hext _) (by decide) (by decide) (by decide)
+    (hext _) (by decide) (by decide) rfl
   refine step_bind_exists_pure hc92 (by simpa [bv64_add_ofNat_sa] using hs92) (by sep_perm)
     fun rbB hagB => ?_
   have hregB : ∀ r, rbB.readReg64 r = rbA.readReg64 r := fun r => agreeExcept_af_regs hagB r
@@ -2936,7 +3409,7 @@ private theorem libc_sigaction_set_from8B {onExit : AsmCore.Process.ProcessOutco
       simp [evalCond, hzf]
     refine step_bind hc97 (by
         have h := step_jcc_rel (cfg := cfg) (pc := base + 0x97#64) (disp := 5#64)
-          (bs := [0x74#8, 0x05#8]) (cc := .e) (rb := rbB) (hext _) (by decide) (by decide) (by decide)
+          (bs := [0x74#8, 0x05#8]) (cc := .e) (rb := rbB) (hext _) (by decide) (by decide) rfl
         have ha : base + 0x97#64 + BitVec.ofNat 64 2 + 5#64 = base + 0x9e#64 := bv64_add3_eq _ _ _ _ _ (by decide)
         dsimp only [List.length_cons, List.length_nil] at h; simp only [hje97, ↓reduceIte, ha] at h; exact h)
       (by sep_perm) ?_
@@ -2945,7 +3418,7 @@ private theorem libc_sigaction_set_from8B {onExit : AsmCore.Process.ProcessOutco
     refine step_bind hc9e (by
         have h := step_mov_reg32_imm (cfg := cfg) (pc := base + 0x9e#64) (imm := 1#64)
           (bs := [0xb8#8, 0x01#8, 0x00#8, 0x00#8, 0x00#8]) (dst := .rax) (rb := rbB)
-          (hext _) (by decide) (by decide) (by decide)
+          (hext _) (by decide) (by decide) rfl
         simpa [rbC, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
     refine step_bind hca3 (by
         have h := step_mov_rip_mem32_reg32_ptsTo (cfg := cfg) (pc := base + 0xa3#64)
@@ -2969,7 +3442,7 @@ private theorem libc_sigaction_set_from8B {onExit : AsmCore.Process.ProcessOutco
     rw [hbarEq]
     have hsa9 := step_lock_or_mem32_imm0 (cfg := cfg) (pc := base + 0xa9#64) (vOld := barV)
       (bs := [0xf0#8, 0x83#8, 0x0c#8, 0x24#8, 0x00#8]) (base := .rsp) (rb := rbC)
-      (hext _) (by decide) (by decide) (by decide)
+      (hext _) (by decide) (by decide) rfl
     have hspC : rbC.readReg64 .rsp = rsp1 := (hregB .rsp).trans hsp_8b
     dsimp only at hsa9; rw [hspC] at hsa9
     refine step_bind hca9 (by simpa [X86.ptsToU32, bv64_add_ofNat_sa] using hsa9) (by sep_perm) ?_
@@ -2992,14 +3465,14 @@ private theorem libc_sigaction_set_from8B {onExit : AsmCore.Process.ProcessOutco
     refine step_bind hcae (by
         have h := step_mov_reg64_mem64 (cfg := cfg) (pc := base + 0xae#64) (disp := 0#64)
           (bs := [0x49#8, 0x8b#8, 0x10#8]) (dst := .rdx) (base := .r8) (rb := rbD)
-          (q := dqAct) (v := saHandler) (hext _) (by decide) (by decide) (by decide)
+          (q := dqAct) (v := saHandler) (hext _) (by decide) (by decide) rfl
         have hr8' : rbD.readReg64 .r8 + 0#64 = actPtr := by rw [(hregD .r8).trans ((hregB .r8).trans hr8_8b), BitVec.add_zero]
         simpa [rbE, hr8', bv64_add_ofNat_sa] using h) (by sep_perm) ?_
     let rbF := rbE.writeReg64 .rax (saFlags.zeroExtend 64)
     refine step_bind hcb1 (by
         have h := step_mov_reg32_mem32 (cfg := cfg) (pc := base + 0xb1#64) (disp := 0x88#64)
           (bs := [0x41#8, 0x8b#8, 0x80#8, 0x88#8, 0x00#8, 0x00#8, 0x00#8]) (dst := .rax) (base := .r8)
-          (rb := rbE) (q := dqAct) (v := saFlags) (hext _) (by decide) (by decide) (by decide)
+          (rb := rbE) (q := dqAct) (v := saFlags) (hext _) (by decide) (by decide) rfl
         have hr8' : rbE.readReg64 .r8 = actPtr := (hregD .r8).trans ((hregB .r8).trans hr8_8b)
         simpa [rbF, hr8', bv64_add_ofNat_sa] using h) (by sep_perm) ?_
     -- Repack `MuslSigactionGlobals pl` with `hs'`, `unmask'`, `eintr := 1#32`
@@ -3042,7 +3515,7 @@ private theorem libc_sigaction_set_from8B {onExit : AsmCore.Process.ProcessOutco
       simp [evalCond, hzf]
     refine step_bind hc97 (by
         have h := step_jcc_rel (cfg := cfg) (pc := base + 0x97#64) (disp := 5#64)
-          (bs := [0x74#8, 0x05#8]) (cc := .e) (rb := rbB) (hext _) (by decide) (by decide) (by decide)
+          (bs := [0x74#8, 0x05#8]) (cc := .e) (rb := rbB) (hext _) (by decide) (by decide) rfl
         dsimp only [List.length_cons, List.length_nil] at h
         simp only [hje97, Bool.false_eq_true, ↓reduceIte, bv64_add_ofNat_sa] at h; exact h)
       (by sep_perm) ?_
@@ -3050,12 +3523,12 @@ private theorem libc_sigaction_set_from8B {onExit : AsmCore.Process.ProcessOutco
     refine step_bind hc99 (by
         have h := step_mov_reg64_mem64 (cfg := cfg) (pc := base + 0x99#64) (disp := 0#64)
           (bs := [0x49#8, 0x8b#8, 0x10#8]) (dst := .rdx) (base := .r8) (rb := rbB)
-          (q := dqAct) (v := saHandler) (hext _) (by decide) (by decide) (by decide)
+          (q := dqAct) (v := saHandler) (hext _) (by decide) (by decide) rfl
         have hr8' : rbB.readReg64 .r8 + 0#64 = actPtr := by rw [(hregB .r8).trans hr8_8b, BitVec.add_zero]
         simpa [rbC, hr8', bv64_add_ofNat_sa] using h) (by sep_perm) ?_
     refine step_bind hc9c (by
         have h := step_jmp_rel (cfg := cfg) (pc := base + 0x9c#64) (disp := 0x1a#64)
-          (bs := [0xeb#8, 0x1a#8]) (rb := rbC) (hext _) (by decide) (by decide) (by decide)
+          (bs := [0xeb#8, 0x1a#8]) (rb := rbC) (hext _) (by decide) (by decide) rfl
         have ha : base + 0x9c#64 + BitVec.ofNat 64 2 + 0x1a#64 = base + 0xb8#64 := bv64_add3_eq _ _ _ _ _ (by decide)
         dsimp only [List.length_cons, List.length_nil] at h; rw [ha] at h; exact h) (by sep_perm) ?_
     have hPackGlob := pack_muslSigactionGlobals pl hs' unmask' eintr ⟨hun', heintr⟩
@@ -3078,7 +3551,320 @@ private theorem libc_sigaction_set_from8B {onExit : AsmCore.Process.ProcessOutco
         ((hregB .r12).trans hr12_8b) ((hregB .rsp).trans hsp_8b) hdfB
         ((hregB .r13).trans hr13_8b) ((hregB .r14).trans hr14_8b) ((hregB .r15).trans hr15_8b) hcont)
 
-set_option maxHeartbeats 600000 in
+/-- Opaque-frame core for custom-handler unmask check (`0x4b..0x8b`): only 6 spatial atoms + `F`. -/
+private theorem libc_sigaction_set_from4B_core {onExit : AsmCore.Process.ProcessOutcome → Prop}
+    {oom : X86.State → Prop} {onFault : String → Prop} {pl : LinkPlacement}
+    {slice : List (BitVec 8)} {rb rb4b : X86Regs} {cap : Nat}
+    {dqThr : Dfrac} {thrByte : BitVec 8} {unmask : BitVec 32}
+    {F : X86.SepProp} {post : BitVec 64 → X86.SepProp}
+    (hreal : codeAtomRealizesSlice libc_sigactionAtom pl slice = true)
+    (hpl : MuslRustX86SigactionPlacement pl)
+    (hcap : 144 ≤ cap) (hcapRsp : cap ≤ (rb.readReg64 .rsp).toNat)
+    (hun : unmask = 0#32 ∨ unmask = 1#32)
+    (hdi_4b : rb4b.readReg64 .rdi = 1#64)
+    (hsp_4b : rb4b.readReg64 .rsp = rb.readReg64 .rsp - 0x58#64)
+    (hdf_4b : rb4b.rflags.df = false)
+    (hcont : ∀ (rb8b : X86Regs) (unmask' : BitVec 32),
+      let rsp1 := rb.readReg64 .rsp - 0x58#64
+      (unmask' = 0#32 ∨ unmask' = 1#32) →
+      rb8b.readReg64 .r8 = rb4b.readReg64 .r8 →
+      rb8b.readReg64 .rbp = rb4b.readReg64 .rbp →
+      rb8b.readReg64 .r12 = rb4b.readReg64 .r12 →
+      rb8b.readReg64 .rsp = rsp1 →
+      rb8b.rflags.df = false →
+      rb8b.readReg64 .r13 = rb4b.readReg64 .r13 →
+      rb8b.readReg64 .r14 = rb4b.readReg64 .r14 →
+      rb8b.readReg64 .r15 = rb4b.readReg64 .r15 →
+      X86.Reaches (pureMemCfg onExit oom onFault) (pl.atomAddr libc_sigactionAtomId + 0x8b#64)
+        (X86.codeAt (pl.atomAddr libc_sigactionAtomId) slice ∗
+          X86.regsOwn rb8b ∗
+          X86.ptsToUninit (rsp1 + 0x20#64) 0x20 ∗
+          X86.sigMaskOwn 0#64 ∗
+          X86.ptsToU32 (pl.atomAddr unmask_doneAtomId) .full unmask' ∗
+          X86.ptsTo (pl.symAddr "__libc" + 1#64) dqThr [thrByte] ∗ F) post) :
+    let rsp1 := rb.readReg64 .rsp - 0x58#64
+    X86.Reaches (pureMemCfg onExit oom onFault) (pl.atomAddr libc_sigactionAtomId + 0x4b#64)
+      (X86.codeAt (pl.atomAddr libc_sigactionAtomId) slice ∗
+        X86.regsOwn rb4b ∗
+        X86.ptsToUninit (rsp1 + 0x20#64) 0x20 ∗
+        X86.sigMaskOwn 0#64 ∗
+        X86.ptsToU32 (pl.atomAddr unmask_doneAtomId) .full unmask ∗
+        X86.ptsTo (pl.symAddr "__libc" + 1#64) dqThr [thrByte] ∗ F) post := by
+  intro rsp1
+  let cfg := pureMemCfg onExit oom onFault
+  let base := pl.atomAddr libc_sigactionAtomId
+  let rsp := rb.readReg64 .rsp
+  have hext : ∀ pc, cfg.prog.externAt? pc = none := fun _ => rfl
+  have hlen : slice.length = 357 := by
+    rw [(codeAtomRealizesSlice_bounds hreal).1, libc_sigaction_len]
+  have hch5a := codeAt_libc_chunk hreal libc_sigaction_chunk_5a (by decide)
+  have hc52 : X86.codeAt base slice ⊢ X86.codeAt (base + 0x52#64) [0x75#8, 0x37#8] :=
+    codeAt_atom_noReloc_eq hreal (off := 0x52) (len := 2) (by decide +kernel) (by rw [libc_sigaction_len]; decide) (by decide +kernel)
+  have hc5a := codeAt_from_chunk hch5a (relOff := 0) (len := 2) (sub := [0x85#8, 0xc0#8]) (off64 := 0x5a#64) (by decide) (by decide) rfl rfl
+  have hc5c := codeAt_from_chunk hch5a (relOff := 2) (len := 2) (sub := [0x75#8, 0x2d#8]) (off64 := 0x5c#64) (by decide) (by decide) rfl rfl
+  have hc5e := codeAt_from_chunk hch5a (relOff := 4) (len := 5) (sub := [0x48#8, 0x8d#8, 0x74#8, 0x24#8, 0x20#8]) (off64 := 0x5e#64) (by decide) (by decide) rfl rfl
+  have hc63 := codeAt_from_chunk hch5a (relOff := 9) (len := 6) (sub := [0x41#8, 0xba#8, 0x08#8, 0x00#8, 0x00#8, 0x00#8]) (off64 := 0x63#64) (by decide) (by decide) rfl rfl
+  have hc69 := codeAt_from_chunk hch5a (relOff := 15) (len := 2) (sub := [0x31#8, 0xd2#8]) (off64 := 0x69#64) (by decide) (by decide) rfl rfl
+  have hc6b := codeAt_from_chunk hch5a (relOff := 17) (len := 10) (sub := [0x48#8, 0xb8#8, 0x00#8, 0x00#8, 0x00#8, 0x00#8, 0x03#8, 0x00#8, 0x00#8, 0x00#8]) (off64 := 0x6b#64) (by decide) (by decide) rfl rfl
+  have hc75 := codeAt_from_chunk hch5a (relOff := 27) (len := 5) (sub := [0x48#8, 0x89#8, 0x44#8, 0x24#8, 0x20#8]) (off64 := 0x75#64) (by decide) (by decide) rfl rfl
+  have hc7a := codeAt_from_chunk hch5a (relOff := 32) (len := 5) (sub := [0xb8#8, 0x0e#8, 0x00#8, 0x00#8, 0x00#8]) (off64 := 0x7a#64) (by decide) (by decide) rfl rfl
+  have hc7f := codeAt_from_chunk hch5a (relOff := 37) (len := 2) (sub := X86.Reaches.syscallBytes) (off64 := 0x7f#64) (by decide) (by decide) rfl rfl
+  have hTgtThr : (base + 0x52#64) + (X86.Obj.word32OfBytesLE slice 0x4d).signExtend 64 =
+      pl.symAddr "__libc" + 1#64 := by
+    have h := codeAtomRealizesSlice_pc32_plt32_targetBase hreal
+      (r := { offset := 0x4d, kind := .pc32, target := .sym "__libc" false, addend := (-4) })
+      (by rw [libc_sigaction_relocs_eq]; decide) (Or.inl rfl) (libc_sigaction_notTls _) hpl.hLibcDef 0x52
+    dsimp only at h; exact h
+  have hTgtUn1 : (base + 0x5a#64) + (X86.Obj.word32OfBytesLE slice 0x56).signExtend 64 =
+      pl.atomAddr unmask_doneAtomId := by
+    have h := codeAtomRealizesSlice_pc32_plt32_targetBase hreal
+      (r := { offset := 0x56, kind := .pc32, target := .atom unmask_doneAtomId 0, addend := (-4) })
+      (by rw [libc_sigaction_relocs_eq]; decide) (Or.inl rfl) (libc_sigaction_notTls _) rfl 0x5a
+    dsimp only at h; refine h.trans ?_; change (pl.atomAddr unmask_doneAtomId + 0#64) + 0#64 = _
+    rw [BitVec.add_zero, BitVec.add_zero]
+  have hTgtUn2 : (base + 0x8b#64) + (X86.Obj.word32OfBytesLE slice 0x83).signExtend 64 =
+      pl.atomAddr unmask_doneAtomId := by
+    have h := codeAtomRealizesSlice_pc32_plt32_targetBase hreal
+      (r := { offset := 0x83, kind := .pc32, target := .atom unmask_doneAtomId 0, addend := (-8) })
+      (by rw [libc_sigaction_relocs_eq]; decide) (Or.inl rfl) (libc_sigaction_notTls _) rfl 0x8b
+    dsimp only at h; refine h.trans ?_; change (pl.atomAddr unmask_doneAtomId + 0#64) + 0#64 = _
+    rw [BitVec.add_zero, BitVec.add_zero]
+  obtain ⟨th0, th1, th2, th3, hThBs, hThW⟩ := slice_word32_take4 (slice := slice) (off := 0x4d) (by omega)
+  obtain ⟨u0, u1, u2, u3, hUBs, hUW⟩ := slice_word32_take4 (slice := slice) (off := 0x56) (by omega)
+  obtain ⟨v0, v1, v2, v3, hVBs, hVW⟩ := slice_word32_take4 (slice := slice) (off := 0x83) (by omega)
+  have hc4b : X86.codeAt base slice ⊢ X86.codeAt (base + 0x4b#64) [0x80#8, 0x3d#8, th0, th1, th2, th3, 0x00#8] := by
+    have h := codeAt_atom_subslice hreal (off := 0x4b) (len := 7) (by rw [libc_sigaction_len]; decide)
+    have hop : (slice.drop 0x4b).take 2 = [0x80#8, 0x3d#8] := by
+      rw [codeAtomRealizesSlice_slice_eq_of_bool hreal (off := 0x4b) (len := 2) (by decide +kernel)]; decide +kernel
+    have htl : (slice.drop 0x51).take 1 = [0x00#8] := by
+      rw [codeAtomRealizesSlice_slice_eq_of_bool hreal (off := 0x51) (len := 1) (by decide +kernel)]; decide +kernel
+    rw [list_take_split slice 0x4b 6 1, show 0x4b + 6 = 0x51 from rfl, list_take_split slice 0x4b 2 4, show 0x4b + 2 = 0x4d from rfl, hop, hThBs, htl] at h
+    change X86.codeAt base slice ⊢ X86.codeAt (base + 0x4b#64) _ at h; simpa [List.append_assoc] using h
+  have hc54 : X86.codeAt base slice ⊢ X86.codeAt (base + 0x54#64) [0x8b#8, 0x05#8, u0, u1, u2, u3] := by
+    have h := codeAt_atom_subslice hreal (off := 0x54) (len := 6) (by rw [libc_sigaction_len]; decide)
+    have hop : (slice.drop 0x54).take 2 = [0x8b#8, 0x05#8] := by
+      rw [codeAtomRealizesSlice_slice_eq_of_bool hreal (off := 0x54) (len := 2) (by decide +kernel)]; decide +kernel
+    rw [list_take_split slice 0x54 2 4, hop, hUBs] at h; exact h
+  have hc81 : X86.codeAt base slice ⊢ X86.codeAt (base + 0x81#64) [0xc7#8, 0x05#8, v0, v1, v2, v3, 0x01#8, 0x00#8, 0x00#8, 0x00#8] := by
+    have h := codeAt_atom_subslice hreal (off := 0x81) (len := 10) (by rw [libc_sigaction_len]; decide)
+    have hop : (slice.drop 0x81).take 2 = [0xc7#8, 0x05#8] := by
+      rw [codeAtomRealizesSlice_slice_eq_of_bool hreal (off := 0x81) (len := 2) (by decide +kernel)]; decide +kernel
+    have htl : (slice.drop 0x87).take 4 = [0x01#8, 0x00#8, 0x00#8, 0x00#8] := by
+      rw [codeAtomRealizesSlice_slice_eq_of_bool hreal (off := 0x87) (len := 4) (by decide +kernel)]; decide +kernel
+    rw [list_take_split slice 0x81 6 4, show 0x81 + 6 = 0x87 from rfl, list_take_split slice 0x81 2 4, show 0x81 + 2 = 0x83 from rfl, hop, hVBs, htl] at h
+    change X86.codeAt base slice ⊢ X86.codeAt (base + 0x81#64) _ at h; simpa [List.append_assoc] using h
+  let rf4b := (computeSub .B8 (thrByte.zeroExtend 64) (0#64 &&& opSizeMask .B8) false false).2
+  let rb14 := rb4b.setRFlags rf4b
+  refine step_bind hc4b (by
+      have h := step_cmp_rip_mem8_imm (cfg := cfg) (pc := base + 0x4b#64)
+        (disp := (X86.Obj.word32OfBytesLE [th0, th1, th2, th3] 0).signExtend 64) (imm := 0#64)
+        (bs := [0x80#8, 0x3d#8, th0, th1, th2, th3, 0x00#8]) (rb := rb4b) (q := dqThr) (b := thrByte)
+        (hext _) (by simp) (by simp) (decode_cmp_rip_mem8_imm0 th0 th1 th2 th3)
+      dsimp only [List.length_cons, List.length_nil] at h
+      have hpc : base + 0x4b#64 + BitVec.ofNat 64 7 = base + 0x52#64 := bv64_add2_sa _ _ _ _ rfl
+      rw [hThW, hpc, hTgtThr, hdf_4b] at h; exact h) (by sep_perm) ?_
+  by_cases hthr0 : thrByte = 0#8
+  · have hjne52 : evalCond .ne rb14.rflags = false := evalCond_ne_sub8_zero_eq0 hthr0
+    refine step_bind hc52 (by
+        have h := step_jcc_rel (cfg := cfg) (pc := base + 0x52#64) (disp := 0x37#64)
+          (bs := [0x75#8, 0x37#8]) (cc := .ne) (rb := rb14) (hext _) (by decide) (by decide) rfl
+        dsimp only [List.length_cons, List.length_nil] at h
+        simp only [hjne52, Bool.false_eq_true, ↓reduceIte] at h
+        have hpc : base + 0x52#64 + BitVec.ofNat 64 2 = base + 0x54#64 := bv64_add2_sa _ _ _ _ rfl
+        rw [hpc] at h; exact h)
+      (by sep_perm) ?_
+    let rb15 := rb14.writeReg64 .rax (unmask.zeroExtend 64)
+    refine step_bind hc54 (by
+        have h := step_mov_reg32_rip_mem32 (cfg := cfg) (pc := base + 0x54#64)
+          (disp := (X86.Obj.word32OfBytesLE [u0, u1, u2, u3] 0).signExtend 64)
+          (bs := [0x8b#8, 0x05#8, u0, u1, u2, u3]) (dst := .rax) (rb := rb14) (q := .full) (v := unmask)
+          (hext _) (by simp) (by simp) (decode_mov_eax_rip u0 u1 u2 u3)
+        dsimp only [List.length_cons, List.length_nil] at h
+        have hpc : base + 0x54#64 + BitVec.ofNat 64 6 = base + 0x5a#64 := bv64_add2_sa _ _ _ _ rfl
+        rw [hUW, hpc, hTgtUn1] at h; exact h) (by sep_perm) ?_
+    have hs5a := step_test_reg32_self (cfg := cfg) (pc := base + 0x5a#64)
+      (bs := [0x85#8, 0xc0#8]) (r := .rax) (rb := rb15) (hext _) (by decide) (by decide) rfl
+    refine step_bind_exists_pure hc5a (by
+        dsimp only [List.length_cons, List.length_nil] at hs5a
+        rw [bv64_add2_sa _ _ _ _ rfl] at hs5a; exact hs5a) (by sep_perm)
+      fun rb16 hag16 => ?_
+    have hreg16 : ∀ r, rb16.readReg64 r = rb15.readReg64 r := fun r => agreeExcept_af_regs hag16 r
+    have hdf16 : rb16.rflags.df = false := hag16.2.2.1.2.2.2.2.2.2.symm
+    rcases hun with hun0 | hun1
+    · have hjne5c : evalCond .ne rb16.rflags = false := by
+        have hzf : rb16.rflags.zf = true := by
+          rw [← hag16.2.2.1.2.2.2.1 (by decide)]
+          have hax15 : rb15.readReg64 .rax = 0#64 := by change unmask.zeroExtend 64 = 0#64; rw [hun0]; rfl
+          rw [hax15]; exact computeLogicFlags_zf_d32_zero_of_df _
+        simp [evalCond, hzf]
+      refine step_bind hc5c (by
+          have h := step_jcc_rel (cfg := cfg) (pc := base + 0x5c#64) (disp := 0x2d#64)
+            (bs := [0x75#8, 0x2d#8]) (cc := .ne) (rb := rb16) (hext _) (by decide) (by decide) rfl
+          dsimp only [List.length_cons, List.length_nil] at h
+          simp only [hjne5c, Bool.false_eq_true, ↓reduceIte] at h
+          rw [bv64_add2_sa _ _ _ _ rfl] at h; exact h)
+        (by sep_perm) ?_
+      have hsp20_8 : X86.ptsToUninit (rsp1 + 0x20#64) 0x20 =
+          X86.ptsToUninit (rsp1 + 0x20#64) 8 ∗ X86.ptsToUninit (rsp1 + 0x28#64) 24 := by
+        have h := X86.ptsToUninit_add (addr := rsp1 + 0x20#64) (n := 8) (m := 24) (by decide)
+        rw [bv64_add2_sa rsp1 0x20#64 8#64 0x28#64 rfl] at h; exact h
+      rw [hsp20_8]
+      let rb17 := rb16.writeReg64 .rsi (rsp1 + 0x20#64)
+      refine step_bind hc5e (by
+          have h := step_lea_baseDisp (cfg := cfg) (pc := base + 0x5e#64) (disp := 0x20#64)
+            (bs := [0x48#8, 0x8d#8, 0x74#8, 0x24#8, 0x20#8]) (dst := .rsi) (base := .rsp) (rb := rb16)
+            (hext _) (by decide) (by decide) rfl
+          have hsp' : rb16.readReg64 .rsp = rsp1 := (hreg16 .rsp).trans ((readReg64_writeReg64_ne_sa _ (by decide) _).trans hsp_4b)
+          dsimp only [List.length_cons, List.length_nil] at h
+          rw [hsp', bv64_add2_sa _ _ _ _ rfl] at h; exact h) (by sep_perm) ?_
+      let rb18 := rb17.writeReg64 .r10 8#64
+      refine step_bind hc63 (by
+          have h := step_mov_reg32_imm (cfg := cfg) (pc := base + 0x63#64) (imm := 8#64)
+            (bs := [0x41#8, 0xba#8, 0x08#8, 0x00#8, 0x00#8, 0x00#8]) (dst := .r10) (rb := rb17)
+            (hext _) (by decide) (by decide) rfl
+          dsimp only [List.length_cons, List.length_nil] at h
+          rw [show ((8#64 : BitVec 64).truncate 32).zeroExtend 64 = 8#64 from rfl,
+              bv64_add2_sa _ _ _ _ rfl] at h; exact h) (by sep_perm) ?_
+      have hs69 := step_xor_reg32_self (cfg := cfg) (pc := base + 0x69#64)
+        (bs := [0x31#8, 0xd2#8]) (r := .rdx) (rb := rb18) (hext _) (by decide) (by decide) rfl
+      refine step_bind_exists_pure hc69 (by
+          dsimp only [List.length_cons, List.length_nil] at hs69
+          rw [bv64_add2_sa _ _ _ _ rfl] at hs69; exact hs69) (by sep_perm)
+        fun rb19 hag19 => ?_
+      have hreg19 : ∀ r, rb19.readReg64 r = (rb18.writeReg64 .rdx 0#64).readReg64 r := fun r => agreeExcept_af_regs hag19 r
+      have hdf19 : rb19.rflags.df = false := hag19.2.2.1.2.2.2.2.2.2.symm.trans hdf16
+      let rb20 := rb19.writeReg64 .rax 0x300000000#64
+      refine step_bind hc6b (by
+          have h := step_movabs_reg64_imm_sa (cfg := cfg) (pc := base + 0x6b#64) (imm := 0x300000000#64)
+            (bs := [0x48#8, 0xb8#8, 0x00#8, 0x00#8, 0x00#8, 0x00#8, 0x03#8, 0x00#8, 0x00#8, 0x00#8])
+            (dst := .rax) (rb := rb19) (hext _) (by decide) (by decide) rfl
+          dsimp only [List.length_cons, List.length_nil] at h
+          rw [bv64_add2_sa _ _ _ _ rfl] at h; exact h) (by sep_perm) ?_
+      have h19_4b : ∀ r : Reg64, r ≠ .rax → r ≠ .rsi → r ≠ .r10 → r ≠ .rdx → rb19.readReg64 r = rb4b.readReg64 r := by
+        intro r h1 h2 h3 h4
+        rw [hreg19 r, readReg64_writeReg64_ne_sa _ h4,
+          show rb18.readReg64 r = rb17.readReg64 r from readReg64_writeReg64_ne_sa _ h3 _,
+          show rb17.readReg64 r = rb16.readReg64 r from readReg64_writeReg64_ne_sa _ h2 _,
+          hreg16 r, show rb15.readReg64 r = rb14.readReg64 r from readReg64_writeReg64_ne_sa _ h1 _]
+        rfl
+      refine step_bind hc75 (by
+          have h := step_mov_mem64_reg64_uninit (cfg := cfg) (pc := base + 0x75#64) (disp := 0x20#64)
+            (bs := [0x48#8, 0x89#8, 0x44#8, 0x24#8, 0x20#8]) (base := .rsp) (src := .rax) (rb := rb20)
+            (hext _) (by decide) (by decide) rfl
+          have hsp' : rb20.readReg64 .rsp = rsp1 :=
+            (readReg64_writeReg64_ne_sa _ (by decide) _).trans ((h19_4b .rsp (by decide) (by decide) (by decide) (by decide)).trans hsp_4b)
+          have hax' : rb20.readReg64 .rax = 0x300000000#64 := readReg64_writeReg64_self_sa _ _ _
+          dsimp only [List.length_cons, List.length_nil] at h
+          rw [hsp', hax', bv64_add2_sa _ _ _ _ rfl] at h; exact h) (by sep_perm) ?_
+      let rb21 := rb20.writeReg64 .rax X86.__NR_rt_sigprocmask
+      refine step_bind hc7a (by
+          have h := step_mov_reg32_imm (cfg := cfg) (pc := base + 0x7a#64) (imm := X86.__NR_rt_sigprocmask)
+            (bs := [0xb8#8, 0x0e#8, 0x00#8, 0x00#8, 0x00#8]) (dst := .rax) (rb := rb20)
+            (hext _) (by decide) (by decide) rfl
+          dsimp only [List.length_cons, List.length_nil] at h
+          rw [show (X86.__NR_rt_sigprocmask.truncate 32).zeroExtend 64 = X86.__NR_rt_sigprocmask from rfl,
+              bv64_add2_sa _ _ _ _ rfl] at h; exact h) (by sep_perm) ?_
+      have hdi21 : (rb21.regs.get .rdi).truncate 32 = 1#32 := by
+        change (rb21.readReg64 .rdi).truncate 32 = 1#32
+        have h : rb21.readReg64 .rdi = 1#64 :=
+          (readReg64_writeReg64_ne_sa _ (by decide) _).trans
+            ((readReg64_writeReg64_ne_sa _ (by decide) _).trans
+              ((h19_4b .rdi (by decide) (by decide) (by decide) (by decide)).trans hdi_4b))
+        rw [h]; rfl
+      have hsi21 : rb21.regs.get .rsi = rsp1 + 0x20#64 :=
+        (readReg64_writeReg64_ne_sa _ (by decide) _).trans
+          ((readReg64_writeReg64_ne_sa _ (by decide) _).trans
+            ((hreg19 .rsi).trans ((readReg64_writeReg64_ne_sa _ (by decide) _).trans
+              ((readReg64_writeReg64_ne_sa _ (by decide) _).trans (readReg64_writeReg64_self_sa _ _ _)))))
+      have hdx21 : rb21.regs.get .rdx = 0#64 :=
+        (readReg64_writeReg64_ne_sa _ (by decide) _).trans
+          ((readReg64_writeReg64_ne_sa _ (by decide) _).trans
+            ((hreg19 .rdx).trans (readReg64_writeReg64_self_sa _ _ _)))
+      have hr10_21 : rb21.regs.get .r10 = 8#64 :=
+        (readReg64_writeReg64_ne_sa _ (by decide) _).trans
+          ((readReg64_writeReg64_ne_sa _ (by decide) _).trans
+            ((hreg19 .r10).trans ((readReg64_writeReg64_ne_sa _ (by decide) _).trans (readReg64_writeReg64_self_sa _ _ _))))
+      have hrsp20Ne : rsp1 + 0x20#64 ≠ 0#64 :=
+        rsp_sub_add_ne_zero (rsp := rsp) (d := 0x58) (a := 0x20)
+          (by change 0x58 ≤ (rb.readReg64 .rsp).toNat; omega) (by decide) (by decide) (by decide)
+      have hs7f := X86.Reaches.step_syscall_rt_sigprocmask_unblock_nonabrt
+        (onExit := onExit) (oom := oom) (onFault := onFault)
+        (pc := base + 0x7f#64) (rb := rb21) (mask := 0#64) (qSet := .full)
+        (setBs := AsmCore.leBytes64 0x300000000#64)
+        (readReg64_writeReg64_self_sa _ _ _) hdi21 (by rw [hsi21]; exact hrsp20Ne) rfl hdx21 hr10_21 (by decide)
+      rw [hsi21] at hs7f
+      have hmaskZero : ((0#64 &&& ~~~AsmCore.word64OfBytesLE (AsmCore.leBytes64 0x300000000#64) 0) &&&
+          ~~~AsmCore.SIG_UNBLOCKABLE_MASK) = 0#64 := by decide
+      rw [hmaskZero, bv64_add2_sa _ _ _ _ rfl] at hs7f
+      refine step_bind hc7f (by exact hs7f) (by dsimp only [X86.ptsToU64]; sep_perm) ?_
+      rw [X86.sepConj_assoc]
+      refine X86.Reaches.exists_in_ctx fun rcx' => X86.Reaches.exists_in_ctx fun r11' => ?_
+      let rb22 := X86.Reaches.afterSyscallRegs rb21 rcx' r11' 0#64
+      refine X86.Reaches.mono_pre (by sep_perm :
+          _ ⊢ (X86.ptsTo (rsp1 + 0x20#64) .full (AsmCore.leBytes64 0x300000000#64) ∗ _)) ?_
+      refine reclaim_ptsTo_sa ?_
+      rw [AtomSep.Pure.leBytes64_length 0x300000000#64]
+      refine step_bind hc81 (by
+          have h := step_mov_rip_mem32_imm_ptsTo (cfg := cfg) (pc := base + 0x81#64)
+            (disp := (X86.Obj.word32OfBytesLE [v0, v1, v2, v3] 0).signExtend 64) (imm := 1#64)
+            (bs := [0xc7#8, 0x05#8, v0, v1, v2, v3, 0x01#8, 0x00#8, 0x00#8, 0x00#8])
+            (rb := rb22) (vOld := unmask) (hext _) (by simp) (by simp)
+            (decode_mov_rip_mem32_imm1 v0 v1 v2 v3)
+          dsimp only [List.length_cons, List.length_nil] at h
+          have hpc : base + 0x81#64 + BitVec.ofNat 64 10 = base + 0x8b#64 := bv64_add2_sa _ _ _ _ rfl
+          rw [hVW, hpc, hTgtUn2] at h; exact h) (by sep_perm) ?_
+      have h22_4b : ∀ r : Reg64, r ≠ .rax → r ≠ .rcx → r ≠ .r11 → r ≠ .rsi → r ≠ .r10 → r ≠ .rdx →
+          rb22.readReg64 r = rb4b.readReg64 r := by
+        intro r h1 h2 h3 h4 h5 h6
+        rw [readReg64_afterSyscallRegs_ne_sa _ _ _ _ r h1 h2 h3,
+          show rb21.readReg64 r = rb20.readReg64 r from readReg64_writeReg64_ne_sa _ h1 _,
+          show rb20.readReg64 r = rb19.readReg64 r from readReg64_writeReg64_ne_sa _ h1 _,
+          h19_4b r h1 h4 h5 h6]
+      refine X86.Reaches.mono_pre ?_
+        (hcont rb22 1#32 (Or.inr rfl)
+          (h22_4b .r8 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide))
+          (h22_4b .rbp (by decide) (by decide) (by decide) (by decide) (by decide) (by decide))
+          (h22_4b .r12 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide))
+          ((h22_4b .rsp (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)).trans hsp_4b)
+          hdf19
+          (h22_4b .r13 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide))
+          (h22_4b .r14 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide))
+          (h22_4b .r15 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)))
+      rw [hsp20_8]; sep_perm
+    · have hjne5c : evalCond .ne rb16.rflags = true := by
+        have hzf : rb16.rflags.zf = false := by
+          rw [← hag16.2.2.1.2.2.2.1 (by decide)]
+          have hax15 : rb15.readReg64 .rax = 1#64 := by change unmask.zeroExtend 64 = 1#64; rw [hun1]; rfl
+          rw [hax15]; exact computeLogicFlags_zf_d32_one_of_df _
+        simp [evalCond, hzf]
+      refine step_bind hc5c (by
+          have h := step_jcc_rel (cfg := cfg) (pc := base + 0x5c#64) (disp := 0x2d#64)
+            (bs := [0x75#8, 0x2d#8]) (cc := .ne) (rb := rb16) (hext _) (by decide) (by decide) rfl
+          dsimp only [List.length_cons, List.length_nil] at h
+          simp only [hjne5c, ↓reduceIte] at h
+          have hpc : base + 0x5c#64 + BitVec.ofNat 64 2 + 0x2d#64 = base + 0x8b#64 := bv64_add3_sa _ _ _ _ _ rfl
+          rw [hpc] at h; exact h)
+        (by sep_perm) ?_
+      have h16_4b : ∀ r : Reg64, r ≠ .rax → rb16.readReg64 r = rb4b.readReg64 r := fun r hne =>
+        (hreg16 r).trans (readReg64_writeReg64_ne_sa _ hne _)
+      refine X86.Reaches.mono_pre ?_
+        (hcont rb16 unmask (Or.inr hun1)
+          (h16_4b .r8 (by decide)) (h16_4b .rbp (by decide)) (h16_4b .r12 (by decide))
+          ((h16_4b .rsp (by decide)).trans hsp_4b) hdf16
+          (h16_4b .r13 (by decide)) (h16_4b .r14 (by decide)) (h16_4b .r15 (by decide)))
+      sep_perm
+  · have hjne52 : evalCond .ne rb14.rflags = true := evalCond_ne_sub8_zero_ne0 hthr0
+    refine step_bind hc52 (by
+        have h := step_jcc_rel (cfg := cfg) (pc := base + 0x52#64) (disp := 0x37#64)
+          (bs := [0x75#8, 0x37#8]) (cc := .ne) (rb := rb14) (hext _) (by decide) (by decide) rfl
+        dsimp only [List.length_cons, List.length_nil] at h
+        simp only [hjne52, ↓reduceIte] at h
+        have hpc : base + 0x52#64 + BitVec.ofNat 64 2 + 0x37#64 = base + 0x8b#64 := bv64_add3_sa _ _ _ _ _ rfl
+        rw [hpc] at h; exact h)
+      (by sep_perm) ?_
+    refine X86.Reaches.mono_pre ?_ (hcont rb14 unmask hun rfl rfl rfl hsp_4b rfl rfl rfl rfl)
+    sep_perm
+
 /-- Custom-handler unmask check (`0x4b..0x8b`): checks `__libc.threaded` and `unmask_done`,
     executes one-time `rt_sigprocmask(SIG_UNBLOCK, 0x300000000, NULL, 8)` + `unmask_done := 1`
     when single-threaded and not yet unmasked, then enters `libc_sigaction_set_from8B`. -/
@@ -3150,307 +3936,27 @@ private theorem libc_sigaction_set_from4B {onExit : AsmCore.Process.ProcessOutco
         X86.ptsTo (actPtr + 16#64) dqAct ((actBs.drop 16).take 120) ∗
         X86.ptsToU32 (actPtr + 0x88#64) dqAct (AsmCore.word32OfBytesLE actBs 0x88) ∗
         X86.ptsTo (actPtr + 0x8c#64) dqAct (actBs.drop 140) ∗ P) post := by
-  let cfg := pureMemCfg onExit oom onFault
-  let base := pl.atomAddr libc_sigactionAtomId
-  let rsp := rb.readReg64 .rsp
-  let rsp1 := rsp - 0x58#64
-  let saHandler := AsmCore.word64OfBytesLE actBs 0
-  let saFlags := AsmCore.word32OfBytesLE actBs 0x88
-  let saMaskBs := (actBs.drop 8).take 8
-  have hext : ∀ pc, cfg.prog.externAt? pc = none := fun _ => rfl
-  have hlen : slice.length = 357 := by
-    rw [(codeAtomRealizesSlice_bounds hreal).1, libc_sigaction_len]
-  have hno : ∀ off len sub, off + len ≤ 357 → sliceHasNoReloc libc_sigactionAtom.relocs off len = true →
-      (libc_sigactionAtom.bytes.drop off).take len = sub →
-      X86.codeAt base slice ⊢ X86.codeAt (base + BitVec.ofNat 64 off) sub :=
-    fun off len sub hle hdisj hsub =>
-      codeAt_atom_noReloc_eq hreal hdisj (by rw [libc_sigaction_len]; exact hle) hsub
-  have hc52 := hno 0x52 2 [0x75#8, 0x37#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc5a := hno 0x5a 2 [0x85#8, 0xc0#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc5c := hno 0x5c 2 [0x75#8, 0x2d#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc5e := hno 0x5e 5 [0x48#8, 0x8d#8, 0x74#8, 0x24#8, 0x20#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc63 := hno 0x63 6 [0x41#8, 0xba#8, 0x08#8, 0x00#8, 0x00#8, 0x00#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc69 := hno 0x69 2 [0x31#8, 0xd2#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc6b := hno 0x6b 10 [0x48#8, 0xb8#8, 0x00#8, 0x00#8, 0x00#8, 0x00#8, 0x03#8, 0x00#8, 0x00#8, 0x00#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc75 := hno 0x75 5 [0x48#8, 0x89#8, 0x44#8, 0x24#8, 0x20#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc7a := hno 0x7a 5 [0xb8#8, 0x0e#8, 0x00#8, 0x00#8, 0x00#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc7f := hno 0x7f 2 X86.Reaches.syscallBytes (by decide) (by decide +kernel) (by decide +kernel)
-  have hTgtThr : (base + 0x52#64) + (X86.Obj.word32OfBytesLE slice 0x4d).signExtend 64 =
-      pl.symAddr "__libc" + 1#64 := by
-    have h := codeAtomRealizesSlice_pc32_plt32_targetBase hreal
-      (r := { offset := 0x4d, kind := .pc32, target := .sym "__libc" false, addend := (-4) })
-      (by rw [libc_sigaction_relocs_eq]; decide) (Or.inl rfl) (libc_sigaction_notTls _) hpl.hLibcDef 0x52
-    dsimp only at h; exact h
-  have hTgtUn1 : (base + 0x5a#64) + (X86.Obj.word32OfBytesLE slice 0x56).signExtend 64 =
-      pl.atomAddr unmask_doneAtomId := by
-    have h := codeAtomRealizesSlice_pc32_plt32_targetBase hreal
-      (r := { offset := 0x56, kind := .pc32, target := .atom unmask_doneAtomId 0, addend := (-4) })
-      (by rw [libc_sigaction_relocs_eq]; decide) (Or.inl rfl) (libc_sigaction_notTls _) rfl 0x5a
-    dsimp only at h; refine h.trans ?_; change (pl.atomAddr unmask_doneAtomId + 0#64) + 0#64 = _
-    rw [BitVec.add_zero, BitVec.add_zero]
-  have hTgtUn2 : (base + 0x8b#64) + (X86.Obj.word32OfBytesLE slice 0x83).signExtend 64 =
-      pl.atomAddr unmask_doneAtomId := by
-    have h := codeAtomRealizesSlice_pc32_plt32_targetBase hreal
-      (r := { offset := 0x83, kind := .pc32, target := .atom unmask_doneAtomId 0, addend := (-8) })
-      (by rw [libc_sigaction_relocs_eq]; decide) (Or.inl rfl) (libc_sigaction_notTls _) rfl 0x8b
-    dsimp only at h; refine h.trans ?_; change (pl.atomAddr unmask_doneAtomId + 0#64) + 0#64 = _
-    rw [BitVec.add_zero, BitVec.add_zero]
-  obtain ⟨th0, th1, th2, th3, hThBs, hThW⟩ := slice_word32_take4 (slice := slice) (off := 0x4d) (by omega)
-  obtain ⟨u0, u1, u2, u3, hUBs, hUW⟩ := slice_word32_take4 (slice := slice) (off := 0x56) (by omega)
-  obtain ⟨v0, v1, v2, v3, hVBs, hVW⟩ := slice_word32_take4 (slice := slice) (off := 0x83) (by omega)
-  have hc4b : X86.codeAt base slice ⊢ X86.codeAt (base + 0x4b#64) [0x80#8, 0x3d#8, th0, th1, th2, th3, 0x00#8] := by
-    have h := codeAt_atom_subslice hreal (off := 0x4b) (len := 7) (by rw [libc_sigaction_len]; decide)
-    have hop : (slice.drop 0x4b).take 2 = [0x80#8, 0x3d#8] := by
-      rw [codeAtomRealizesSlice_slice_eq_of_bool hreal (off := 0x4b) (len := 2) (by decide +kernel)]; decide +kernel
-    have htl : (slice.drop 0x51).take 1 = [0x00#8] := by
-      rw [codeAtomRealizesSlice_slice_eq_of_bool hreal (off := 0x51) (len := 1) (by decide +kernel)]; decide +kernel
-    rw [list_take_split slice 0x4b 6 1, show 0x4b + 6 = 0x51 from rfl, list_take_split slice 0x4b 2 4, show 0x4b + 2 = 0x4d from rfl, hop, hThBs, htl] at h
-    change X86.codeAt base slice ⊢ X86.codeAt (base + 0x4b#64) _ at h; simpa [List.append_assoc] using h
-  have hc54 : X86.codeAt base slice ⊢ X86.codeAt (base + 0x54#64) [0x8b#8, 0x05#8, u0, u1, u2, u3] := by
-    have h := codeAt_atom_subslice hreal (off := 0x54) (len := 6) (by rw [libc_sigaction_len]; decide)
-    have hop : (slice.drop 0x54).take 2 = [0x8b#8, 0x05#8] := by
-      rw [codeAtomRealizesSlice_slice_eq_of_bool hreal (off := 0x54) (len := 2) (by decide +kernel)]; decide +kernel
-    rw [list_take_split slice 0x54 2 4, hop, hUBs] at h; exact h
-  have hc81 : X86.codeAt base slice ⊢ X86.codeAt (base + 0x81#64) [0xc7#8, 0x05#8, v0, v1, v2, v3, 0x01#8, 0x00#8, 0x00#8, 0x00#8] := by
-    have h := codeAt_atom_subslice hreal (off := 0x81) (len := 10) (by rw [libc_sigaction_len]; decide)
-    have hop : (slice.drop 0x81).take 2 = [0xc7#8, 0x05#8] := by
-      rw [codeAtomRealizesSlice_slice_eq_of_bool hreal (off := 0x81) (len := 2) (by decide +kernel)]; decide +kernel
-    have htl : (slice.drop 0x87).take 4 = [0x01#8, 0x00#8, 0x00#8, 0x00#8] := by
-      rw [codeAtomRealizesSlice_slice_eq_of_bool hreal (off := 0x87) (len := 4) (by decide +kernel)]; decide +kernel
-    rw [list_take_split slice 0x81 6 4, show 0x81 + 6 = 0x87 from rfl, list_take_split slice 0x81 2 4, show 0x81 + 2 = 0x83 from rfl, hop, hVBs, htl] at h
-    change X86.codeAt base slice ⊢ X86.codeAt (base + 0x81#64) _ at h; simpa [List.append_assoc] using h
-  -- 4b: cmpb $0, __libc+1(%rip); 52: jne 8b
-  let rf4b := (computeSub .B8 (thrByte.zeroExtend 64) (0#64 &&& opSizeMask .B8) false false).2
-  let rb14 := rb4b.setRFlags rf4b
-  refine step_bind hc4b (by
-      have h := step_cmp_rip_mem8_imm (cfg := cfg) (pc := base + 0x4b#64)
-        (disp := (X86.Obj.word32OfBytesLE [th0, th1, th2, th3] 0).signExtend 64) (imm := 0#64)
-        (bs := [0x80#8, 0x3d#8, th0, th1, th2, th3, 0x00#8]) (rb := rb4b) (q := dqThr) (b := thrByte)
-        (hext _) (by simp) (by simp) (decode_cmp_rip_mem8_imm0 th0 th1 th2 th3)
-      dsimp only [List.length_cons, List.length_nil] at h
-      have hpc : base + 0x4b#64 + BitVec.ofNat 64 7 = base + 0x52#64 := bv64_add2_eq _ _ _ _ (by decide)
-      rw [hThW, hpc, hTgtThr, hdf_4b] at h; exact h) (by sep_perm) ?_
-  by_cases hthr0 : thrByte = 0#8
-  · -- thrByte = 0: jne 8b not taken; 54: mov unmask_done(%rip), %eax; 5a: test %eax, %eax; 5c: jne 8b
-    have hjne52 : evalCond .ne rb14.rflags = false := evalCond_ne_sub8_zero_eq0 hthr0
-    refine step_bind hc52 (by
-        have h := step_jcc_rel (cfg := cfg) (pc := base + 0x52#64) (disp := 0x37#64)
-          (bs := [0x75#8, 0x37#8]) (cc := .ne) (rb := rb14) (hext _) (by decide) (by decide) (by decide)
-        dsimp only [List.length_cons, List.length_nil] at h
-        simp only [hjne52, Bool.false_eq_true, ↓reduceIte, bv64_add_ofNat_sa] at h; exact h)
-      (by sep_perm) ?_
-    let rb15 := rb14.writeReg64 .rax (unmask.zeroExtend 64)
-    refine step_bind hc54 (by
-        have h := step_mov_reg32_rip_mem32 (cfg := cfg) (pc := base + 0x54#64)
-          (disp := (X86.Obj.word32OfBytesLE [u0, u1, u2, u3] 0).signExtend 64)
-          (bs := [0x8b#8, 0x05#8, u0, u1, u2, u3]) (dst := .rax) (rb := rb14) (q := .full) (v := unmask)
-          (hext _) (by simp) (by simp) (decode_mov_eax_rip u0 u1 u2 u3)
-        dsimp only [List.length_cons, List.length_nil] at h
-        have hpc : base + 0x54#64 + BitVec.ofNat 64 6 = base + 0x5a#64 := bv64_add2_eq _ _ _ _ (by decide)
-        rw [hUW, hpc, hTgtUn1] at h; exact h) (by sep_perm) ?_
-    have hs5a := step_test_reg32_self (cfg := cfg) (pc := base + 0x5a#64)
-      (bs := [0x85#8, 0xc0#8]) (r := .rax) (rb := rb15) (hext _) (by decide) (by decide) (by decide)
-    refine step_bind_exists_pure hc5a (by simpa [bv64_add_ofNat_sa] using hs5a) (by sep_perm)
-      fun rb16 hag16 => ?_
-    have hreg16 : ∀ r, rb16.readReg64 r = rb15.readReg64 r := fun r => agreeExcept_af_regs hag16 r
-    have hdf16 : rb16.rflags.df = false := hag16.2.2.1.2.2.2.2.2.2.symm
-    rcases hun with hun0 | hun1
-    · -- unmask = 0: jne 8b not taken; execute one-time `rt_sigprocmask(SIG_UNBLOCK, 0x300000000, NULL, 8)` + `unmask_done := 1`
-      have hjne5c : evalCond .ne rb16.rflags = false := by
-        have hzf : rb16.rflags.zf = true := by
-          rw [← hag16.2.2.1.2.2.2.1 (by decide)]
-          have hax15 : rb15.readReg64 .rax = 0#64 := by change unmask.zeroExtend 64 = 0#64; rw [hun0]; rfl
-          rw [hax15]; exact computeLogicFlags_zf_d32_zero_of_df _
-        simp [evalCond, hzf]
-      refine step_bind hc5c (by
-          have h := step_jcc_rel (cfg := cfg) (pc := base + 0x5c#64) (disp := 0x2d#64)
-            (bs := [0x75#8, 0x2d#8]) (cc := .ne) (rb := rb16) (hext _) (by decide) (by decide) (by decide)
-          dsimp only [List.length_cons, List.length_nil] at h
-          simp only [hjne5c, Bool.false_eq_true, ↓reduceIte, bv64_add_ofNat_sa] at h; exact h)
-        (by sep_perm) ?_
-      have hsp20_8 : X86.ptsToUninit (rsp1 + 0x20#64) 0x20 =
-          X86.ptsToUninit (rsp1 + 0x20#64) 8 ∗ X86.ptsToUninit (rsp1 + 0x28#64) 24 := by
-        have h := X86.ptsToUninit_add (addr := rsp1 + 0x20#64) (n := 8) (m := 24) (by decide)
-        rw [bv64_add2_eq rsp1 0x20#64 8#64 0x28#64 (by decide)] at h; exact h
-      rw [hsp20_8]
-      -- 5e: lea 0x20(%rsp), %rsi; 63: mov $8, %r10d; 69: xor %edx, %edx; 6b: movabs $0x300000000, %rax; 75: mov %rax, 0x20(%rsp); 7a: mov $0xe, %eax
-      let rb17 := rb16.writeReg64 .rsi (rsp1 + 0x20#64)
-      refine step_bind hc5e (by
-          have h := step_lea_baseDisp (cfg := cfg) (pc := base + 0x5e#64) (disp := 0x20#64)
-            (bs := [0x48#8, 0x8d#8, 0x74#8, 0x24#8, 0x20#8]) (dst := .rsi) (base := .rsp) (rb := rb16)
-            (hext _) (by decide) (by decide) (by decide)
-          have hsp' : rb16.readReg64 .rsp = rsp1 := (hreg16 .rsp).trans hsp_4b
-          simpa [rb17, hsp', bv64_add_ofNat_sa] using h) (by sep_perm) ?_
-      let rb18 := rb17.writeReg64 .r10 8#64
-      refine step_bind hc63 (by
-          have h := step_mov_reg32_imm (cfg := cfg) (pc := base + 0x63#64) (imm := 8#64)
-            (bs := [0x41#8, 0xba#8, 0x08#8, 0x00#8, 0x00#8, 0x00#8]) (dst := .r10) (rb := rb17)
-            (hext _) (by decide) (by decide) (by decide)
-          simpa [rb18, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
-      have hs69 := step_xor_reg32_self (cfg := cfg) (pc := base + 0x69#64)
-        (bs := [0x31#8, 0xd2#8]) (r := .rdx) (rb := rb18) (hext _) (by decide) (by decide) (by decide)
-      refine step_bind_exists_pure hc69 (by simpa [bv64_add_ofNat_sa] using hs69) (by sep_perm)
-        fun rb19 hag19 => ?_
-      have hreg19 : ∀ r, rb19.readReg64 r = (rb18.writeReg64 .rdx 0#64).readReg64 r := fun r => agreeExcept_af_regs hag19 r
-      have hdf19 : rb19.rflags.df = false := hag19.2.2.1.2.2.2.2.2.2.symm.trans hdf16
-      let rb20 := rb19.writeReg64 .rax 0x300000000#64
-      refine step_bind hc6b (by
-          have h := step_movabs_reg64_imm_sa (cfg := cfg) (pc := base + 0x6b#64) (imm := 0x300000000#64)
-            (bs := [0x48#8, 0xb8#8, 0x00#8, 0x00#8, 0x00#8, 0x00#8, 0x03#8, 0x00#8, 0x00#8, 0x00#8])
-            (dst := .rax) (rb := rb19) (hext _) (by decide) (by decide) (by decide)
-          simpa [rb20, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
-      refine step_bind hc75 (by
-          have h := step_mov_mem64_reg64_uninit (cfg := cfg) (pc := base + 0x75#64) (disp := 0x20#64)
-            (bs := [0x48#8, 0x89#8, 0x44#8, 0x24#8, 0x20#8]) (base := .rsp) (src := .rax) (rb := rb20)
-            (hext _) (by decide) (by decide) (by decide)
-          have hsp' : rb20.readReg64 .rsp = rsp1 := (hreg19 .rsp).trans ((hreg16 .rsp).trans hsp_4b)
-          have hax' : rb20.readReg64 .rax = 0x300000000#64 := rfl
-          simpa [hsp', hax', bv64_add_ofNat_sa] using h) (by sep_perm) ?_
-      let rb21 := rb20.writeReg64 .rax X86.__NR_rt_sigprocmask
-      refine step_bind hc7a (by
-          have h := step_mov_reg32_imm (cfg := cfg) (pc := base + 0x7a#64) (imm := X86.__NR_rt_sigprocmask)
-            (bs := [0xb8#8, 0x0e#8, 0x00#8, 0x00#8, 0x00#8]) (dst := .rax) (rb := rb20)
-            (hext _) (by decide) (by decide) (by decide)
-          simpa [rb21, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
-      -- 7f: syscall rt_sigprocmask(SIG_UNBLOCK = 1, rsp1+0x20, NULL, 8)
-      have hdi21 : (rb21.regs.get .rdi).truncate 32 = 1#32 := by
-        change (rb21.readReg64 .rdi).truncate 32 = 1#32
-        have h : rb21.readReg64 .rdi = 1#64 := by
-          rw [show rb21.readReg64 .rdi = rb20.readReg64 .rdi from readReg64_writeReg64_ne_sa _ (by decide) _,
-            show rb20.readReg64 .rdi = rb19.readReg64 .rdi from readReg64_writeReg64_ne_sa _ (by decide) _,
-            hreg19 .rdi, readReg64_writeReg64_ne_sa _ (by decide) _,
-            show rb18.readReg64 .rdi = rb17.readReg64 .rdi from readReg64_writeReg64_ne_sa _ (by decide) _,
-            show rb17.readReg64 .rdi = rb16.readReg64 .rdi from readReg64_writeReg64_ne_sa _ (by decide) _,
-            hreg16 .rdi, show rb15.readReg64 .rdi = rb14.readReg64 .rdi from readReg64_writeReg64_ne_sa _ (by decide) _]
-          exact hdi_4b
-        rw [h]; rfl
-      have hsi21 : rb21.regs.get .rsi = rsp1 + 0x20#64 := hreg19 .rsi
-      have hdx21 : rb21.regs.get .rdx = 0#64 := hreg19 .rdx
-      have hr10_21 : rb21.regs.get .r10 = 8#64 := hreg19 .r10
-      have hrsp20Ne : rsp1 + 0x20#64 ≠ 0#64 :=
-        rsp_sub_add_ne_zero (rsp := rsp) (d := 0x58) (a := 0x20)
-          (by change 0x58 ≤ (rb.readReg64 .rsp).toNat; omega) (by decide) (by decide) (by decide)
-      have hs7f := X86.Reaches.step_syscall_rt_sigprocmask_unblock_nonabrt
-        (onExit := onExit) (oom := oom) (onFault := onFault)
-        (pc := base + 0x7f#64) (rb := rb21) (mask := 0#64) (qSet := .full)
-        (setBs := AsmCore.leBytes64 0x300000000#64)
-        rfl hdi21 (by rw [hsi21]; exact hrsp20Ne) rfl hdx21 hr10_21 (by decide)
-      rw [hsi21] at hs7f
-      have hmaskZero : ((0#64 &&& ~~~AsmCore.word64OfBytesLE (AsmCore.leBytes64 0x300000000#64) 0) &&&
-          ~~~AsmCore.SIG_UNBLOCKABLE_MASK) = 0#64 := by decide
-      have hpc81 : base + 0x7f#64 + 2#64 = base + 0x81#64 := bv64_add2_eq _ _ _ _ (by decide)
-      rw [hmaskZero, hpc81] at hs7f
-      refine step_bind hc7f (by exact hs7f) (by dsimp only [X86.ptsToU64]; sep_perm) ?_
-      rw [X86.sepConj_assoc]
-      refine X86.Reaches.exists_in_ctx fun rcx' => X86.Reaches.exists_in_ctx fun r11' => ?_
-      let rb22 := X86.Reaches.afterSyscallRegs rb21 rcx' r11' 0#64
-      -- Reclaim the 8 sigset bytes at `rsp1 + 0x20` back to `ptsToUninit (rsp1 + 0x20) 0x20`
-      refine X86.Reaches.mono_pre (by sep_perm :
-          _ ⊢ (X86.ptsTo (rsp1 + 0x20#64) .full (AsmCore.leBytes64 0x300000000#64) ∗ _)) ?_
-      refine reclaim_ptsTo_sa ?_
-      rw [AtomSep.Pure.leBytes64_length 0x300000000#64]
-      -- 81: movl $1, unmask_done(%rip)
-      refine step_bind hc81 (by
-          have h := step_mov_rip_mem32_imm_ptsTo (cfg := cfg) (pc := base + 0x81#64)
-            (disp := (X86.Obj.word32OfBytesLE [v0, v1, v2, v3] 0).signExtend 64) (imm := 1#64)
-            (bs := [0xc7#8, 0x05#8, v0, v1, v2, v3, 0x01#8, 0x00#8, 0x00#8, 0x00#8])
-            (rb := rb22) (vOld := unmask) (hext _) (by simp) (by simp)
-            (decode_mov_rip_mem32_imm1 v0 v1 v2 v3)
-          dsimp only [List.length_cons, List.length_nil] at h
-          have hpc : base + 0x81#64 + BitVec.ofNat 64 10 = base + 0x8b#64 := bv64_add2_eq _ _ _ _ (by decide)
-          rw [hVW, hpc, hTgtUn2] at h; exact h) (by sep_perm) ?_
-      refine X86.Reaches.mono_pre (by
-          refine X86.Entails.trans (by
-              rw [hsp20_8]; sep_perm : _ ⊢
-              ((X86.codeAt base slice ∗ CodeAtomLoaded memcpyAtom pl ∗ X86.regsOwn rb22 ∗
-                X86.retSlot rsp retAddr ∗ X86.stackBytes (rsp - 0x60#64) (cap - 0x60) ∗
-                X86.ptsToUninit (rsp - 0x60#64) 8 ∗ X86.ptsToUninit rsp1 0x20 ∗
-                X86.ptsToUninit (rsp1 + 0x20#64) 0x20 ∗ X86.sigMaskOwn 0#64 ∗
-                X86.ptsToU64 (pl.atomAddr handler_setAtomId) .full hs' ∗
-                X86.ptsToU32 (pl.atomAddr unmask_doneAtomId) .full 1#32 ∗
-                X86.ptsToU32 (pl.atomAddr eintr_valid_flagAtomId) .full eintr ∗
-                X86.ptsTo (pl.symAddr "__libc" + 1#64) dqThr [thrByte] ∗
-                X86.ptsToU64 actPtr dqAct saHandler ∗
-                X86.ptsTo (actPtr + 8#64) dqAct saMaskBs ∗
-                X86.ptsTo (actPtr + 16#64) dqAct ((actBs.drop 16).take 120) ∗
-                X86.ptsToU32 (actPtr + 0x88#64) dqAct saFlags ∗
-                X86.ptsTo (actPtr + 0x8c#64) dqAct (actBs.drop 140) ∗ P) ∗ _))
-            (X86.sepConj_elim_left _ _))
-        (libc_sigaction_set_from8B (rb8b := rb22) hreal hpl halign hcap hcapRsp hactLim hvalid (Or.inr rfl) heintr
-          ((readReg64_afterSyscallRegs_ne_sa _ _ _ _ .r8 (by decide) (by decide) (by decide)).trans
-            ((hreg19 .r8).trans ((hreg16 .r8).trans hr8_4b)))
-          ((readReg64_afterSyscallRegs_ne_sa _ _ _ _ .rbp (by decide) (by decide) (by decide)).trans
-            ((hreg19 .rbp).trans ((hreg16 .rbp).trans hbp_4b)))
-          ((readReg64_afterSyscallRegs_ne_sa _ _ _ _ .r12 (by decide) (by decide) (by decide)).trans
-            ((hreg19 .r12).trans ((hreg16 .r12).trans hr12_4b)))
-          ((readReg64_afterSyscallRegs_ne_sa _ _ _ _ .rsp (by decide) (by decide) (by decide)).trans
-            ((hreg19 .rsp).trans ((hreg16 .rsp).trans hsp_4b)))
-          hdf19
-          ((readReg64_afterSyscallRegs_ne_sa _ _ _ _ .r13 (by decide) (by decide) (by decide)).trans
-            ((hreg19 .r13).trans ((hreg16 .r13).trans hr13_4b)))
-          ((readReg64_afterSyscallRegs_ne_sa _ _ _ _ .r14 (by decide) (by decide) (by decide)).trans
-            ((hreg19 .r14).trans ((hreg16 .r14).trans hr14_4b)))
-          ((readReg64_afterSyscallRegs_ne_sa _ _ _ _ .r15 (by decide) (by decide) (by decide)).trans
-            ((hreg19 .r15).trans ((hreg16 .r15).trans hr15_4b))) hcont)
-    · -- unmask = 1: jne 8b taken!
-      have hjne5c : evalCond .ne rb16.rflags = true := by
-        have hzf : rb16.rflags.zf = false := by
-          rw [← hag16.2.2.1.2.2.2.1 (by decide)]
-          have hax15 : rb15.readReg64 .rax = 1#64 := by change unmask.zeroExtend 64 = 1#64; rw [hun1]; rfl
-          rw [hax15]; exact computeLogicFlags_zf_d32_one_of_df _
-        simp [evalCond, hzf]
-      refine step_bind hc5c (by
-          have h := step_jcc_rel (cfg := cfg) (pc := base + 0x5c#64) (disp := 0x2d#64)
-            (bs := [0x75#8, 0x2d#8]) (cc := .ne) (rb := rb16) (hext _) (by decide) (by decide) (by decide)
-          have ha : base + 0x5c#64 + BitVec.ofNat 64 2 + 0x2d#64 = base + 0x8b#64 := bv64_add3_eq _ _ _ _ _ (by decide)
-          dsimp only [List.length_cons, List.length_nil] at h; simp only [hjne5c, ↓reduceIte, ha] at h; exact h)
-        (by sep_perm) ?_
-      refine X86.Reaches.mono_pre (by
-          refine X86.Entails.trans (by sep_perm : _ ⊢
-            ((X86.codeAt base slice ∗ CodeAtomLoaded memcpyAtom pl ∗ X86.regsOwn rb16 ∗
-              X86.retSlot rsp retAddr ∗ X86.stackBytes (rsp - 0x60#64) (cap - 0x60) ∗
-              X86.ptsToUninit (rsp - 0x60#64) 8 ∗ X86.ptsToUninit rsp1 0x20 ∗
-              X86.ptsToUninit (rsp1 + 0x20#64) 0x20 ∗ X86.sigMaskOwn 0#64 ∗
-              X86.ptsToU64 (pl.atomAddr handler_setAtomId) .full hs' ∗
-              X86.ptsToU32 (pl.atomAddr unmask_doneAtomId) .full unmask ∗
-              X86.ptsToU32 (pl.atomAddr eintr_valid_flagAtomId) .full eintr ∗
-              X86.ptsTo (pl.symAddr "__libc" + 1#64) dqThr [thrByte] ∗
-              X86.ptsToU64 actPtr dqAct saHandler ∗
-              X86.ptsTo (actPtr + 8#64) dqAct saMaskBs ∗
-              X86.ptsTo (actPtr + 16#64) dqAct ((actBs.drop 16).take 120) ∗
-              X86.ptsToU32 (actPtr + 0x88#64) dqAct saFlags ∗
-              X86.ptsTo (actPtr + 0x8c#64) dqAct (actBs.drop 140) ∗ P) ∗ _))
-            (X86.sepConj_elim_left _ _))
-        (libc_sigaction_set_from8B (rb8b := rb16) hreal hpl halign hcap hcapRsp hactLim hvalid (Or.inr hun1) heintr
-          ((hreg16 .r8).trans hr8_4b) ((hreg16 .rbp).trans hbp_4b)
-          ((hreg16 .r12).trans hr12_4b) ((hreg16 .rsp).trans hsp_4b) hdf16
-          ((hreg16 .r13).trans hr13_4b) ((hreg16 .r14).trans hr14_4b) ((hreg16 .r15).trans hr15_4b) hcont)
-  · -- thrByte ≠ 0: jne 8b taken!
-    have hjne52 : evalCond .ne rb14.rflags = true := evalCond_ne_sub8_zero_ne0 hthr0
-    refine step_bind hc52 (by
-        have h := step_jcc_rel (cfg := cfg) (pc := base + 0x52#64) (disp := 0x37#64)
-          (bs := [0x75#8, 0x37#8]) (cc := .ne) (rb := rb14) (hext _) (by decide) (by decide) (by decide)
-        have ha : base + 0x52#64 + BitVec.ofNat 64 2 + 0x37#64 = base + 0x8b#64 := bv64_add3_eq _ _ _ _ _ (by decide)
-        dsimp only [List.length_cons, List.length_nil] at h; simp only [hjne52, ↓reduceIte, ha] at h; exact h)
-      (by sep_perm) ?_
-    refine X86.Reaches.mono_pre (by
-        refine X86.Entails.trans (by sep_perm : _ ⊢
-          ((X86.codeAt base slice ∗ CodeAtomLoaded memcpyAtom pl ∗ X86.regsOwn rb14 ∗
-            X86.retSlot rsp retAddr ∗ X86.stackBytes (rsp - 0x60#64) (cap - 0x60) ∗
-            X86.ptsToUninit (rsp - 0x60#64) 8 ∗ X86.ptsToUninit rsp1 0x20 ∗
-            X86.ptsToUninit (rsp1 + 0x20#64) 0x20 ∗ X86.sigMaskOwn 0#64 ∗
-            X86.ptsToU64 (pl.atomAddr handler_setAtomId) .full hs' ∗
-            X86.ptsToU32 (pl.atomAddr unmask_doneAtomId) .full unmask ∗
-            X86.ptsToU32 (pl.atomAddr eintr_valid_flagAtomId) .full eintr ∗
-            X86.ptsTo (pl.symAddr "__libc" + 1#64) dqThr [thrByte] ∗
-            X86.ptsToU64 actPtr dqAct saHandler ∗
-            X86.ptsTo (actPtr + 8#64) dqAct saMaskBs ∗
-            X86.ptsTo (actPtr + 16#64) dqAct ((actBs.drop 16).take 120) ∗
-            X86.ptsToU32 (actPtr + 0x88#64) dqAct saFlags ∗
-            X86.ptsTo (actPtr + 0x8c#64) dqAct (actBs.drop 140) ∗ P) ∗ _))
-          (X86.sepConj_elim_left _ _))
-      (libc_sigaction_set_from8B (rb8b := rb14) hreal hpl halign hcap hcapRsp hactLim hvalid hun heintr
-        hr8_4b hbp_4b hr12_4b hsp_4b rfl hr13_4b hr14_4b hr15_4b hcont)
+  let F : X86.SepProp :=
+    CodeAtomLoaded memcpyAtom pl ∗ X86.retSlot (rb.readReg64 .rsp) retAddr ∗
+    X86.stackBytes (rb.readReg64 .rsp - 0x60#64) (cap - 0x60) ∗ X86.ptsToUninit (rb.readReg64 .rsp - 0x60#64) 8 ∗
+    X86.ptsToUninit (rb.readReg64 .rsp - 0x58#64) 0x20 ∗
+    X86.ptsToU64 (pl.atomAddr handler_setAtomId) .full hs' ∗
+    X86.ptsToU32 (pl.atomAddr eintr_valid_flagAtomId) .full eintr ∗
+    X86.ptsToU64 actPtr dqAct (AsmCore.word64OfBytesLE actBs 0) ∗
+    X86.ptsTo (actPtr + 8#64) dqAct ((actBs.drop 8).take 8) ∗
+    X86.ptsTo (actPtr + 16#64) dqAct ((actBs.drop 16).take 120) ∗
+    X86.ptsToU32 (actPtr + 0x88#64) dqAct (AsmCore.word32OfBytesLE actBs 0x88) ∗
+    X86.ptsTo (actPtr + 0x8c#64) dqAct (actBs.drop 140) ∗ P
+  refine X86.Reaches.mono_pre ?_
+    (libc_sigaction_set_from4B_core (rb := rb) (rb4b := rb4b) (dqThr := dqThr) (thrByte := thrByte)
+      (F := F) hreal hpl hcap hcapRsp hun hdi_4b hsp_4b hdf_4b
+      fun rb8b unmask' hun' hr8 hbp hr12 hsp hdf hr13 hr14 hr15 => ?_)
+  · dsimp only [F]; sep_perm
+  · refine X86.Reaches.mono_pre ?_
+      (libc_sigaction_set_from8B (rb8b := rb8b) (hs' := hs') hreal hpl halign hcap hcapRsp hactLim hvalid
+        hun' heintr (hr8.trans hr8_4b) (hbp.trans hbp_4b) (hr12.trans hr12_4b) hsp hdf
+        (hr13.trans hr13_4b) (hr14.trans hr14_4b) (hr15.trans hr15_4b) hcont)
+    dsimp only [F]; sep_perm
 
 private theorem libc_sigaction_slice_27 :
     sliceHasNoReloc libc_sigactionAtom.relocs 0x27 3 = true ∧
@@ -3481,25 +3987,24 @@ private theorem libc_sigaction_slice_47 :
     (libc_sigactionAtom.bytes.drop 0x47).take 4 = [0xf0#8, 0x48#8, 0x09#8, 0x10#8] := by decide +kernel
 
 private theorem decode_lea32_rcx_rdi_m1 :
-    X86.decode [0x8d#8, 0x4f#8, 0xff#8] = some (.lea .D32 .rcx (baseDispAddr .rdi 0xffffffffffffffff#64), 3) := by decide
+    X86.decode [0x8d#8, 0x4f#8, 0xff#8] = some (.lea .D32 .rcx (baseDispAddr .rdi 0xffffffffffffffff#64), 3) := rfl
 private theorem decode_mov_edi_1 :
-    X86.decode [0xbf#8, 0x01#8, 0x00#8, 0x00#8, 0x00#8] = some (.mov .D32 (.reg .rdi) (.imm 1#64), 5) := by decide
+    X86.decode [0xbf#8, 0x01#8, 0x00#8, 0x00#8, 0x00#8] = some (.mov .D32 (.reg .rdi) (.imm 1#64), 5) := rfl
 private theorem decode_mov_rdx_rdi :
-    X86.decode [0x48#8, 0x89#8, 0xfa#8] = some (.mov .Q64 (.reg .rdx) (.reg .rdi), 3) := by decide
+    X86.decode [0x48#8, 0x89#8, 0xfa#8] = some (.mov .Q64 (.reg .rdx) (.reg .rdi), 3) := rfl
 private theorem decode_shl_rdx_cl :
-    X86.decode [0x48#8, 0xd3#8, 0xe2#8] = some (.shift .shl .Q64 (.reg .rdx) .cl, 3) := by decide
+    X86.decode [0x48#8, 0xd3#8, 0xe2#8] = some (.shift .shl .Q64 (.reg .rdx) .cl, 3) := rfl
 private theorem decode_movsxd_rcx_ecx :
-    X86.decode [0x48#8, 0x63#8, 0xc9#8] = some (.movsxd .Q64 .rcx (.reg .rcx), 3) := by decide
+    X86.decode [0x48#8, 0x63#8, 0xc9#8] = some (.movsxd .Q64 .rcx (.reg .rcx), 3) := rfl
 private theorem decode_shr_rcx_6 :
-    X86.decode [0x48#8, 0xc1#8, 0xe9#8, 0x06#8] = some (.shift .shr .Q64 (.reg .rcx) (.imm 6#8), 4) := by decide
+    X86.decode [0x48#8, 0xc1#8, 0xe9#8, 0x06#8] = some (.shift .shr .Q64 (.reg .rcx) (.imm 6#8), 4) := rfl
 private theorem decode_lea_sib8_rax_rcx :
     X86.decode [0x48#8, 0x8d#8, 0x04#8, 0xc8#8] =
-      some (.lea .Q64 .rax { base := some .rax, index := some (.rcx, .s8), disp := 0#64 }, 4) := by decide
+      some (.lea .Q64 .rax { base := some .rax, index := some (.rcx, .s8), disp := 0#64 }, 4) := rfl
 private theorem decode_lock_or_q64_rax_rdx :
     X86.decode [0xf0#8, 0x48#8, 0x09#8, 0x10#8] =
-      some (.lockAlu .or .Q64 (baseDispAddr .rax 0#64) (.reg .rdx), 4) := by decide
+      some (.lockAlu .or .Q64 (baseDispAddr .rax 0#64) (.reg .rdx), 4) := rfl
 
-set_option maxHeartbeats 600000 in
 /-- Second half of custom-handler `handler_set` update (`0x3c..0x4b`): sign-extends `ecx`,
     shifts right by 6 (`0`), computes `handler_set` address, executes `lock or %rdx, (%rax)`,
     and enters `libc_sigaction_set_from4B`. -/
@@ -3687,7 +4192,6 @@ private theorem libc_sigaction_set_from3C {onExit : AsmCore.Process.ProcessOutco
       ((hreg13_3c .r14 (by decide) (by decide)).trans hr14_3c)
       ((hreg13_3c .r15 (by decide) (by decide)).trans hr15_3c) hcont)
 
-set_option maxHeartbeats 600000 in
 /-- Custom-handler `handler_set` update (`0x27..0x4b`): sets bit `sig - 1` in `handler_set` via
     `lock or %rdx, (%rax)`, then enters `libc_sigaction_set_from4B`. -/
 private theorem libc_sigaction_set_from27 {onExit : AsmCore.Process.ProcessOutcome → Prop}
@@ -3885,7 +4389,6 @@ private theorem libc_sigaction_set_from27 {onExit : AsmCore.Process.ProcessOutco
       ((hreg9_27 .r14 (by decide) (by decide) (by decide) (by decide)).trans hr14_27)
       ((hreg9_27 .r15 (by decide) (by decide) (by decide) (by decide)).trans hr15_27) hcont)
 
-set_option maxHeartbeats 600000 in
 /-- Shared `__libc_sigaction` non-null `act` path (`0x0e..0x109`): handles `sa_handler ≤ 1` and
     custom `sa_handler > 1` (updating `handler_set`, one-time `rt_sigprocmask` unblock,
     `__eintr_valid_flag` + `a_barrier()`), packs 32-byte `k_sigaction` at `0(%rsp)` via `memcpy`,
@@ -3965,21 +4468,18 @@ private theorem libc_sigaction_set_to_109 {onExit : AsmCore.Process.ProcessOutco
   have hlen : slice.length = 357 := by
     rw [(codeAtomRealizesSlice_bounds hreal).1, libc_sigaction_len]
   have hactLen : actBs.length = 152 := hvalid.1
-  have hno : ∀ off len sub, off + len ≤ 357 → sliceHasNoReloc libc_sigactionAtom.relocs off len = true →
-      (libc_sigactionAtom.bytes.drop off).take len = sub →
-      X86.codeAt base slice ⊢ X86.codeAt (base + BitVec.ofNat 64 off) sub :=
-    fun off len sub hle hdisj hsub =>
-      codeAt_atom_noReloc_eq hreal hdisj (by rw [libc_sigaction_len]; exact hle) hsub
-  have hc0e := hno 0x0e 3 [0x48#8, 0x85#8, 0xf6#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc11 := hno 0x11 6 [0x0f#8, 0x84#8, 0x40#8, 0x01#8, 0x00#8, 0x00#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc17 := hno 0x17 3 [0x48#8, 0x8b#8, 0x16#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc1a := hno 0x1a 3 [0x49#8, 0x89#8, 0xf0#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc1d := hno 0x1d 4 [0x48#8, 0x83#8, 0xfa#8, 0x01#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc21 := hno 0x21 6 [0x0f#8, 0x86#8, 0x8a#8, 0x00#8, 0x00#8, 0x00#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hcb1 := hno 0xb1 7 [0x41#8, 0x8b#8, 0x80#8, 0x88#8, 0x00#8, 0x00#8, 0x00#8] (by decide) (by decide +kernel) (by decide +kernel)
+  have hch0e := codeAt_libc_chunk hreal libc_sigaction_chunk_0e (by decide)
+  have hcha9 := codeAt_libc_chunk hreal libc_sigaction_chunk_a9 (by decide)
+  have hc0e := codeAt_from_chunk hch0e (relOff := 0) (len := 3) (sub := [0x48#8, 0x85#8, 0xf6#8]) (off64 := 0x0e#64) (by decide) (by decide) rfl rfl
+  have hc11 := codeAt_from_chunk hch0e (relOff := 3) (len := 6) (sub := [0x0f#8, 0x84#8, 0x40#8, 0x01#8, 0x00#8, 0x00#8]) (off64 := 0x11#64) (by decide) (by decide) rfl rfl
+  have hc17 := codeAt_from_chunk hch0e (relOff := 9) (len := 3) (sub := [0x48#8, 0x8b#8, 0x16#8]) (off64 := 0x17#64) (by decide) (by decide) rfl rfl
+  have hc1a := codeAt_from_chunk hch0e (relOff := 12) (len := 3) (sub := [0x49#8, 0x89#8, 0xf0#8]) (off64 := 0x1a#64) (by decide) (by decide) rfl rfl
+  have hc1d := codeAt_from_chunk hch0e (relOff := 15) (len := 4) (sub := [0x48#8, 0x83#8, 0xfa#8, 0x01#8]) (off64 := 0x1d#64) (by decide) (by decide) rfl rfl
+  have hc21 := codeAt_from_chunk hch0e (relOff := 19) (len := 6) (sub := [0x0f#8, 0x86#8, 0x8a#8, 0x00#8, 0x00#8, 0x00#8]) (off64 := 0x21#64) (by decide) (by decide) rfl rfl
+  have hcb1 := codeAt_from_chunk hcha9 (relOff := 8) (len := 7) (sub := [0x41#8, 0x8b#8, 0x80#8, 0x88#8, 0x00#8, 0x00#8, 0x00#8]) (off64 := 0xb1#64) (by decide) (by decide) rfl rfl
   -- Start at 0x0e: test %rsi, %rsi; 11: je 157 (not taken); 17: mov (%rsi), %rdx; 1a: mov %rsi, %r8; 1d: cmp $1, %rdx; 21: jbe b1
   have hs0e := step_test_reg64_self (cfg := cfg) (pc := base + 0x0e#64)
-    (bs := [0x48#8, 0x85#8, 0xf6#8]) (r := .rsi) (rb := rb0e) (hext _) (by decide) (by decide) (by decide)
+    (bs := [0x48#8, 0x85#8, 0xf6#8]) (r := .rsi) (rb := rb0e) (hext _) (by decide) (by decide) rfl
   refine step_bind_exists_pure hc0e (by simpa [bv64_add_ofNat_sa] using hs0e) (by sep_perm)
     fun rb1 hag1 => ?_
   have hreg1 : ∀ r, rb1.readReg64 r = rb0e.readReg64 r := fun r => agreeExcept_af_regs hag1 r
@@ -3993,7 +4493,7 @@ private theorem libc_sigaction_set_to_109 {onExit : AsmCore.Process.ProcessOutco
   refine step_bind hc11 (by
       have h := step_jcc_rel (cfg := cfg) (pc := base + 0x11#64) (disp := 0x140#64)
         (bs := [0x0f#8, 0x84#8, 0x40#8, 0x01#8, 0x00#8, 0x00#8]) (cc := .e) (rb := rb1)
-        (hext _) (by decide) (by decide) (by decide)
+        (hext _) (by decide) (by decide) rfl
       dsimp only [List.length_cons, List.length_nil] at h
       simp only [hje11, Bool.false_eq_true, ↓reduceIte, bv64_add_ofNat_sa] at h; exact h)
     (by sep_perm) ?_
@@ -4003,19 +4503,19 @@ private theorem libc_sigaction_set_to_109 {onExit : AsmCore.Process.ProcessOutco
   refine step_bind hc17 (by
       have h := step_mov_reg64_mem64 (cfg := cfg) (pc := base + 0x17#64) (disp := 0#64)
         (bs := [0x48#8, 0x8b#8, 0x16#8]) (dst := .rdx) (base := .rsi)
-        (rb := rb1) (q := dqAct) (v := saHandler) (hext _) (by decide) (by decide) (by decide)
+        (rb := rb1) (q := dqAct) (v := saHandler) (hext _) (by decide) (by decide) rfl
       have hsi' : rb1.readReg64 .rsi + 0#64 = actPtr := by rw [(hreg1 .rsi).trans hsi0e, BitVec.add_zero]
       simpa [rb2, hsi', bv64_add_ofNat_sa] using h) (by sep_perm) ?_
   let rb3 := rb2.writeReg64 .r8 actPtr
   refine step_bind hc1a (step_mov64_eq (rb := rb2) (rb' := rb3) (dst := .r8) (src := .rsi)
-    (hext _) (by decide) (by decide) (by decide) (bv64_add_ofNat_sa _ _ _)
+    (hext _) (by decide) (by decide) rfl (bv64_add_ofNat_sa _ _ _)
     ((hreg1 .rsi).trans hsi0e) rfl) (by sep_perm) ?_
   let rf1d := (computeSub .Q64 saHandler 1#64 false false).2
   let rb4 := rb3.setRFlags rf1d
   refine step_bind hc1d (by
       have h := step_cmp_reg64_imm (cfg := cfg) (pc := base + 0x1d#64) (imm := 1#64)
         (bs := [0x48#8, 0x83#8, 0xfa#8, 0x01#8]) (r := .rdx) (rb := rb3)
-        (hext _) (by decide) (by decide) (by decide)
+        (hext _) (by decide) (by decide) rfl
       have hdx' : rb3.readReg64 .rdx = saHandler := rfl
       have hdf' : rb3.rflags.df = false := hdf1
       simpa [rb4, rf1d, hdx', hdf', bv64_add_ofNat_sa] using h) (by sep_perm) ?_
@@ -4026,7 +4526,7 @@ private theorem libc_sigaction_set_to_109 {onExit : AsmCore.Process.ProcessOutco
     refine step_bind hc21 (by
         have h := step_jcc_rel (cfg := cfg) (pc := base + 0x21#64) (disp := 0x8a#64)
           (bs := [0x0f#8, 0x86#8, 0x8a#8, 0x00#8, 0x00#8, 0x00#8]) (cc := .be) (rb := rb4)
-          (hext _) (by decide) (by decide) (by decide)
+          (hext _) (by decide) (by decide) rfl
         have ha : base + 0x21#64 + BitVec.ofNat 64 6 + 0x8a#64 = base + 0xb1#64 := bv64_add3_eq _ _ _ _ _ (by decide)
         dsimp only [List.length_cons, List.length_nil] at h; simp only [hjbe, ↓reduceIte, ha] at h; exact h)
       (by sep_perm) ?_
@@ -4034,7 +4534,7 @@ private theorem libc_sigaction_set_to_109 {onExit : AsmCore.Process.ProcessOutco
     refine step_bind hcb1 (by
         have h := step_mov_reg32_mem32 (cfg := cfg) (pc := base + 0xb1#64) (disp := 0x88#64)
           (bs := [0x41#8, 0x8b#8, 0x80#8, 0x88#8, 0x00#8, 0x00#8, 0x00#8]) (dst := .rax) (base := .r8)
-          (rb := rb4) (q := dqAct) (v := saFlags) (hext _) (by decide) (by decide) (by decide)
+          (rb := rb4) (q := dqAct) (v := saFlags) (hext _) (by decide) (by decide) rfl
         have hr8' : rb4.readReg64 .r8 = actPtr := rfl
         simpa [rb5, hr8', bv64_add_ofNat_sa] using h) (by sep_perm) ?_
     exact X86.Reaches.mono_pre (by
@@ -4056,7 +4556,7 @@ private theorem libc_sigaction_set_to_109 {onExit : AsmCore.Process.ProcessOutco
     refine step_bind hc21 (by
         have h := step_jcc_rel (cfg := cfg) (pc := base + 0x21#64) (disp := 0x8a#64)
           (bs := [0x0f#8, 0x86#8, 0x8a#8, 0x00#8, 0x00#8, 0x00#8]) (cc := .be) (rb := rb4)
-          (hext _) (by decide) (by decide) (by decide)
+          (hext _) (by decide) (by decide) rfl
         dsimp only [List.length_cons, List.length_nil] at h
         simp only [hjbe, Bool.false_eq_true, ↓reduceIte, bv64_add_ofNat_sa] at h; exact h)
       (by sep_perm) ?_
@@ -4116,24 +4616,23 @@ private theorem libc_sigaction_query_to_109 {onExit : AsmCore.Process.ProcessOut
   let base := pl.atomAddr libc_sigactionAtomId
   let rsp1 := rb.readReg64 .rsp - 0x58#64
   have hext : ∀ pc, cfg.prog.externAt? pc = none := fun _ => rfl
-  have hno : ∀ off len sub, off + len ≤ 357 → sliceHasNoReloc libc_sigactionAtom.relocs off len = true →
-      (libc_sigactionAtom.bytes.drop off).take len = sub →
-      X86.codeAt base slice ⊢ X86.codeAt (base + BitVec.ofNat 64 off) sub :=
-    fun off len sub hle hdisj hsub =>
-      codeAt_atom_noReloc_eq hreal hdisj (by rw [libc_sigaction_len]; exact hle) hsub
-  have hc0e := hno 0x0e 3 [0x48#8, 0x85#8, 0xf6#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc11 := hno 0x11 6 [0x0f#8, 0x84#8, 0x40#8, 0x01#8, 0x00#8, 0x00#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc157 := hno 0x157 3 [0x48#8, 0x85#8, 0xd2#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc15a := hno 0x15a 2 [0x74#8, 0xcc#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc15c := hno 0x15c 5 [0x48#8, 0x8d#8, 0x54#8, 0x24#8, 0x20#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc161 := hno 0x161 2 [0x31#8, 0xf6#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc163 := hno 0x163 2 [0xeb#8, 0x96#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc128 := hno 0x128 2 [0x31#8, 0xd2#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc12a := hno 0x12a 2 [0x31#8, 0xf6#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc12c := hno 0x12c 2 [0xeb#8, 0xcd#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hcfb := hno 0xfb 3 [0x49#8, 0x63#8, 0xfc#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hcfe := hno 0xfe 6 [0x41#8, 0xba#8, 0x08#8, 0x00#8, 0x00#8, 0x00#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc104 := hno 0x104 5 [0xb8#8, 0x0d#8, 0x00#8, 0x00#8, 0x00#8] (by decide) (by decide +kernel) (by decide +kernel)
+  have hch0e := codeAt_libc_chunk hreal libc_sigaction_chunk_0e (by decide)
+  have hch155 := codeAt_libc_chunk hreal libc_sigaction_chunk_155 (by decide)
+  have hch128 := codeAt_libc_chunk hreal libc_sigaction_chunk_128 (by decide)
+  have hchec := codeAt_libc_chunk hreal libc_sigaction_chunk_ec (by decide)
+  have hc0e := codeAt_from_chunk hch0e (relOff := 0) (len := 3) (sub := [0x48#8, 0x85#8, 0xf6#8]) (off64 := 0x0e#64) (by decide) (by decide) rfl rfl
+  have hc11 := codeAt_from_chunk hch0e (relOff := 3) (len := 6) (sub := [0x0f#8, 0x84#8, 0x40#8, 0x01#8, 0x00#8, 0x00#8]) (off64 := 0x11#64) (by decide) (by decide) rfl rfl
+  have hc157 := codeAt_from_chunk hch155 (relOff := 2) (len := 3) (sub := [0x48#8, 0x85#8, 0xd2#8]) (off64 := 0x157#64) (by decide) (by decide) rfl rfl
+  have hc15a := codeAt_from_chunk hch155 (relOff := 5) (len := 2) (sub := [0x74#8, 0xcc#8]) (off64 := 0x15a#64) (by decide) (by decide) rfl rfl
+  have hc15c := codeAt_from_chunk hch155 (relOff := 7) (len := 5) (sub := [0x48#8, 0x8d#8, 0x54#8, 0x24#8, 0x20#8]) (off64 := 0x15c#64) (by decide) (by decide) rfl rfl
+  have hc161 := codeAt_from_chunk hch155 (relOff := 12) (len := 2) (sub := [0x31#8, 0xf6#8]) (off64 := 0x161#64) (by decide) (by decide) rfl rfl
+  have hc163 := codeAt_from_chunk hch155 (relOff := 14) (len := 2) (sub := [0xeb#8, 0x96#8]) (off64 := 0x163#64) (by decide) (by decide) rfl rfl
+  have hc128 := codeAt_from_chunk hch128 (relOff := 0) (len := 2) (sub := [0x31#8, 0xd2#8]) (off64 := 0x128#64) (by decide) (by decide) rfl rfl
+  have hc12a := codeAt_from_chunk hch128 (relOff := 2) (len := 2) (sub := [0x31#8, 0xf6#8]) (off64 := 0x12a#64) (by decide) (by decide) rfl rfl
+  have hc12c := codeAt_from_chunk hch128 (relOff := 4) (len := 2) (sub := [0xeb#8, 0xcd#8]) (off64 := 0x12c#64) (by decide) (by decide) rfl rfl
+  have hcfb := codeAt_from_chunk hchec (relOff := 15) (len := 3) (sub := [0x49#8, 0x63#8, 0xfc#8]) (off64 := 0xfb#64) (by decide) (by decide) rfl rfl
+  have hcfe := codeAt_from_chunk hchec (relOff := 18) (len := 6) (sub := [0x41#8, 0xba#8, 0x08#8, 0x00#8, 0x00#8, 0x00#8]) (off64 := 0xfe#64) (by decide) (by decide) rfl rfl
+  have hc104 := codeAt_from_chunk hchec (relOff := 24) (len := 5) (sub := [0xb8#8, 0x0d#8, 0x00#8, 0x00#8, 0x00#8]) (off64 := 0x104#64) (by decide) (by decide) rfl rfl
   -- Shared suffix from `0xfb` to `0x109`
   have fromFB : ∀ (rbfb : X86Regs),
       rbfb.readReg64 .rsi = 0#64 →
@@ -4151,19 +4650,19 @@ private theorem libc_sigaction_query_to_109 {onExit : AsmCore.Process.ProcessOut
     refine step_bind hcfb (by
         have h := step_movsxd_reg64_reg32 (cfg := cfg) (pc := base + 0xfb#64)
           (bs := [0x49#8, 0x63#8, 0xfc#8]) (dst := .rdi) (src := .r12) (rb := rbfb)
-          (hext _) (by decide) (by decide) (by decide)
+          (hext _) (by decide) (by decide) rfl
         simpa [rbA, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
     let rbB := rbA.writeReg64 .r10 8#64
     refine step_bind hcfe (by
         have h := step_mov_reg32_imm (cfg := cfg) (pc := base + 0xfe#64) (imm := 8#64)
           (bs := [0x41#8, 0xba#8, 0x08#8, 0x00#8, 0x00#8, 0x00#8]) (dst := .r10) (rb := rbA)
-          (hext _) (by decide) (by decide) (by decide)
+          (hext _) (by decide) (by decide) rfl
         simpa [rbB, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
     let rbC := rbB.writeReg64 .rax X86.__NR_rt_sigaction
     refine step_bind hc104 (by
         have h := step_mov_reg32_imm (cfg := cfg) (pc := base + 0x104#64) (imm := X86.__NR_rt_sigaction)
           (bs := [0xb8#8, 0x0d#8, 0x00#8, 0x00#8, 0x00#8]) (dst := .rax) (rb := rbB)
-          (hext _) (by decide) (by decide) (by decide)
+          (hext _) (by decide) (by decide) rfl
         simpa [rbC, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
     have hdiC : (rbC.readReg64 .rdi).truncate 32 = (rb.readReg64 .rdi).truncate 32 := by
       change (((rbfb.readReg64 .r12).truncate 32).signExtend 64).truncate 32 = _
@@ -4174,7 +4673,7 @@ private theorem libc_sigaction_query_to_109 {onExit : AsmCore.Process.ProcessOut
       (hcont rbC rfl hdiC hsiF hdxF rfl hbpF hspF hdfF hr13F hr14F hr15F)
   -- 0e: test %rsi, %rsi; 11: je 157 (taken)
   have hs0e := step_test_reg64_self (cfg := cfg) (pc := base + 0x0e#64)
-    (bs := [0x48#8, 0x85#8, 0xf6#8]) (r := .rsi) (rb := rb0e) (hext _) (by decide) (by decide) (by decide)
+    (bs := [0x48#8, 0x85#8, 0xf6#8]) (r := .rsi) (rb := rb0e) (hext _) (by decide) (by decide) rfl
   refine step_bind_exists_pure hc0e (by simpa [bv64_add_ofNat_sa] using hs0e) (by sep_perm)
     fun rb1 hag1 => ?_
   have hreg1 : ∀ r, rb1.readReg64 r = rb0e.readReg64 r := fun r => agreeExcept_af_regs hag1 r
@@ -4186,13 +4685,13 @@ private theorem libc_sigaction_query_to_109 {onExit : AsmCore.Process.ProcessOut
   refine step_bind hc11 (by
       have h := step_jcc_rel (cfg := cfg) (pc := base + 0x11#64) (disp := 0x140#64)
         (bs := [0x0f#8, 0x84#8, 0x40#8, 0x01#8, 0x00#8, 0x00#8]) (cc := .e) (rb := rb1)
-        (hext _) (by decide) (by decide) (by decide)
-      have ha : base + 0x11#64 + BitVec.ofNat 64 6 + 0x140#64 = base + 0x157#64 := by bv_omega
+        (hext _) (by decide) (by decide) rfl
+      have ha : base + 0x11#64 + BitVec.ofNat 64 6 + 0x140#64 = base + 0x157#64 := bv64_add3_sa _ _ _ _ _ rfl
       dsimp only [List.length_cons, List.length_nil] at h; simp only [hje11, ↓reduceIte, ha] at h; exact h)
     (by sep_perm) ?_
   -- 157: test %rdx, %rdx; 15a: je 128
   have hs157 := step_test_reg64_self (cfg := cfg) (pc := base + 0x157#64)
-    (bs := [0x48#8, 0x85#8, 0xd2#8]) (r := .rdx) (rb := rb1) (hext _) (by decide) (by decide) (by decide)
+    (bs := [0x48#8, 0x85#8, 0xd2#8]) (r := .rdx) (rb := rb1) (hext _) (by decide) (by decide) rfl
   refine step_bind_exists_pure hc157 (by simpa [bv64_add_ofNat_sa] using hs157) (by sep_perm)
     fun rb2 hag2 => ?_
   have hreg2 : ∀ r, rb2.readReg64 r = rb1.readReg64 r := fun r => agreeExcept_af_regs hag2 r
@@ -4205,26 +4704,26 @@ private theorem libc_sigaction_query_to_109 {onExit : AsmCore.Process.ProcessOut
       simp [evalCond, hzf]
     refine step_bind hc15a (by
         have h := step_jcc_rel (cfg := cfg) (pc := base + 0x15a#64) (disp := 0xffffffffffffffcc#64)
-          (bs := [0x74#8, 0xcc#8]) (cc := .e) (rb := rb2) (hext _) (by decide) (by decide) (by decide)
-        have ha : base + 0x15a#64 + BitVec.ofNat 64 2 + 0xffffffffffffffcc#64 = base + 0x128#64 := by bv_omega
+          (bs := [0x74#8, 0xcc#8]) (cc := .e) (rb := rb2) (hext _) (by decide) (by decide) rfl
+        have ha : base + 0x15a#64 + BitVec.ofNat 64 2 + 0xffffffffffffffcc#64 = base + 0x128#64 := bv64_add3_sa _ _ _ _ _ rfl
         dsimp only [List.length_cons, List.length_nil] at h; simp only [hje15a, ↓reduceIte, ha] at h; exact h)
       (by sep_perm) ?_
     have hs128 := step_xor_reg32_self (cfg := cfg) (pc := base + 0x128#64)
-      (bs := [0x31#8, 0xd2#8]) (r := .rdx) (rb := rb2) (hext _) (by decide) (by decide) (by decide)
+      (bs := [0x31#8, 0xd2#8]) (r := .rdx) (rb := rb2) (hext _) (by decide) (by decide) rfl
     refine step_bind_exists_pure hc128 (by simpa [bv64_add_ofNat_sa] using hs128) (by sep_perm)
       fun rb3 hag3 => ?_
     have hreg3 : ∀ r, rb3.readReg64 r = (rb2.writeReg64 .rdx 0#64).readReg64 r := fun r => agreeExcept_af_regs hag3 r
     have hdf3 : rb3.rflags.df = false := hag3.2.2.1.2.2.2.2.2.2.symm.trans hdf2
     have hs12a := step_xor_reg32_self (cfg := cfg) (pc := base + 0x12a#64)
-      (bs := [0x31#8, 0xf6#8]) (r := .rsi) (rb := rb3) (hext _) (by decide) (by decide) (by decide)
+      (bs := [0x31#8, 0xf6#8]) (r := .rsi) (rb := rb3) (hext _) (by decide) (by decide) rfl
     refine step_bind_exists_pure hc12a (by simpa [bv64_add_ofNat_sa] using hs12a) (by sep_perm)
       fun rb4 hag4 => ?_
     have hreg4 : ∀ r, rb4.readReg64 r = (rb3.writeReg64 .rsi 0#64).readReg64 r := fun r => agreeExcept_af_regs hag4 r
     have hdf4 : rb4.rflags.df = false := hag4.2.2.1.2.2.2.2.2.2.symm.trans hdf3
     refine step_bind hc12c (by
         have h := step_jmp_rel (cfg := cfg) (pc := base + 0x12c#64) (disp := 0xffffffffffffffcd#64)
-          (bs := [0xeb#8, 0xcd#8]) (rb := rb4) (hext _) (by decide) (by decide) (by decide)
-        have ha : base + 0x12c#64 + BitVec.ofNat 64 2 + 0xffffffffffffffcd#64 = base + 0xfb#64 := by bv_omega
+          (bs := [0xeb#8, 0xcd#8]) (rb := rb4) (hext _) (by decide) (by decide) rfl
+        have ha : base + 0x12c#64 + BitVec.ofNat 64 2 + 0xffffffffffffffcd#64 = base + 0xfb#64 := bv64_add3_sa _ _ _ _ _ rfl
         dsimp only [List.length_cons, List.length_nil] at h; rw [ha] at h; exact h) (by sep_perm) ?_
     exact X86.Reaches.mono_pre (by
         refine X86.Entails.trans (by sep_perm : _ ⊢ ((X86.codeAt base slice ∗ X86.regsOwn rb4 ∗ P) ∗ _))
@@ -4247,7 +4746,7 @@ private theorem libc_sigaction_query_to_109 {onExit : AsmCore.Process.ProcessOut
       simp [evalCond, hzf]
     refine step_bind hc15a (by
         have h := step_jcc_rel (cfg := cfg) (pc := base + 0x15a#64) (disp := 0xffffffffffffffcc#64)
-          (bs := [0x74#8, 0xcc#8]) (cc := .e) (rb := rb2) (hext _) (by decide) (by decide) (by decide)
+          (bs := [0x74#8, 0xcc#8]) (cc := .e) (rb := rb2) (hext _) (by decide) (by decide) rfl
         dsimp only [List.length_cons, List.length_nil] at h
         simp only [hje15a, Bool.false_eq_true, ↓reduceIte, bv64_add_ofNat_sa] at h; exact h)
       (by sep_perm) ?_
@@ -4255,19 +4754,19 @@ private theorem libc_sigaction_query_to_109 {onExit : AsmCore.Process.ProcessOut
     refine step_bind hc15c (by
         have h := step_lea_baseDisp (cfg := cfg) (pc := base + 0x15c#64) (disp := 0x20#64)
           (bs := [0x48#8, 0x8d#8, 0x54#8, 0x24#8, 0x20#8]) (dst := .rdx) (base := .rsp) (rb := rb2)
-          (hext _) (by decide) (by decide) (by decide)
+          (hext _) (by decide) (by decide) rfl
         have hsp' : rb2.readReg64 .rsp = rsp1 := (hreg2 .rsp).trans ((hreg1 .rsp).trans hsp0e)
         simpa [rb3, hsp', bv64_add_ofNat_sa] using h) (by sep_perm) ?_
     have hs161 := step_xor_reg32_self (cfg := cfg) (pc := base + 0x161#64)
-      (bs := [0x31#8, 0xf6#8]) (r := .rsi) (rb := rb3) (hext _) (by decide) (by decide) (by decide)
+      (bs := [0x31#8, 0xf6#8]) (r := .rsi) (rb := rb3) (hext _) (by decide) (by decide) rfl
     refine step_bind_exists_pure hc161 (by simpa [bv64_add_ofNat_sa] using hs161) (by sep_perm)
       fun rb4 hag4 => ?_
     have hreg4 : ∀ r, rb4.readReg64 r = (rb3.writeReg64 .rsi 0#64).readReg64 r := fun r => agreeExcept_af_regs hag4 r
     have hdf4 : rb4.rflags.df = false := hag4.2.2.1.2.2.2.2.2.2.symm.trans hdf2
     refine step_bind hc163 (by
         have h := step_jmp_rel (cfg := cfg) (pc := base + 0x163#64) (disp := 0xffffffffffffff96#64)
-          (bs := [0xeb#8, 0x96#8]) (rb := rb4) (hext _) (by decide) (by decide) (by decide)
-        have ha : base + 0x163#64 + BitVec.ofNat 64 2 + 0xffffffffffffff96#64 = base + 0xfb#64 := by bv_omega
+          (bs := [0xeb#8, 0x96#8]) (rb := rb4) (hext _) (by decide) (by decide) rfl
+        have ha : base + 0x163#64 + BitVec.ofNat 64 2 + 0xffffffffffffff96#64 = base + 0xfb#64 := bv64_add3_sa _ _ _ _ _ rfl
         dsimp only [List.length_cons, List.length_nil] at h; rw [ha] at h; exact h) (by sep_perm) ?_
     exact X86.Reaches.mono_pre (by
         refine X86.Entails.trans (by sep_perm : _ ⊢ ((X86.codeAt base slice ∗ X86.regsOwn rb4 ∗ P) ∗ _))
@@ -4321,7 +4820,7 @@ theorem libc_sigaction_query_null_fnSpecAt
     (onExit := onExit) (oom := oom) (onFault := onFault)
     (pc := base + 0x109#64) (rb := rbSys)
     haxS (by rw [hdiS]; exact hsig.sle_zero_false) (by rw [hdiS]; exact hsig.2.1) hsiS hdx0 hr10S
-  have hpc10b : base + 0x109#64 + 2#64 = base + 0x10b#64 := by bv_omega
+  have hpc10b : base + 0x109#64 + 2#64 = base + 0x10b#64 := bv64_add2_sa _ _ _ _ rfl
   rw [hpc10b] at hs109
   refine step_bind hc109 hs109 (by sep_perm) ?_
   refine X86.Reaches.mono_pre (by sep_perm : _ ⊢ (X86.Reaches.afterSyscallRegsOwn rbSys 0#64 ∗ _)) ?_
@@ -4384,7 +4883,7 @@ theorem libc_sigaction_query_old_uninit_fnSpecAt
     haxS (by rw [hdiS]; exact hsig.sle_zero_false) (by rw [hdiS]; exact hsig.2.1) hsiS
     (by rw [hdx20]; exact hrsp20Ne) hr10S
   rw [hdx20] at hs109
-  have hpc10b : base + 0x109#64 + 2#64 = base + 0x10b#64 := by bv_omega
+  have hpc10b : base + 0x109#64 + 2#64 = base + 0x10b#64 := bv64_add2_sa _ _ _ _ rfl
   rw [hpc10b] at hs109
   refine X86.Reaches.bind_at (X86.Reaches.conseq (by sep_perm) (fun _ => X86.Entails.of_eq (X86.sepConj_assoc _ _ _))
     (X86.Reaches.frame _ (step_with_code hc109 hs109))) ?_
@@ -4460,7 +4959,7 @@ theorem libc_sigaction_query_old_own_uninit_fnSpecAt
     haxS (by rw [hdiS]; exact hsig.sle_zero_false) (by rw [hdiS]; exact hsig.2.1) hsiS
     (by rw [hdx20]; exact hrsp20Ne) hr10S
   rw [hdx20, hdiS] at hs109
-  have hpc10b : base + 0x109#64 + 2#64 = base + 0x10b#64 := by bv_omega
+  have hpc10b : base + 0x109#64 + 2#64 = base + 0x10b#64 := bv64_add2_sa _ _ _ _ rfl
   rw [hpc10b] at hs109
   refine step_bind hc109 hs109 (by sep_perm) ?_
   refine X86.Reaches.mono_pre (by sep_perm : _ ⊢ (X86.Reaches.afterSyscallRegsOwn rbSys 0#64 ∗ _)) ?_
@@ -4586,7 +5085,7 @@ theorem libc_sigaction_set_null_fnSpecAt
     (pc := base + 0x109#64) (rb := rbSys) (acts := acts) (qAct := .full) (actBs := kActBs)
     haxS (by rw [hsiS']; exact hrsp1Ne) (by rw [hdiS]; exact hkValid) hdx0 hr10S hnoflush
   rw [hsiS', hdiS] at hs109
-  have hpc10b : base + 0x109#64 + 2#64 = base + 0x10b#64 := by bv_omega
+  have hpc10b : base + 0x109#64 + 2#64 = base + 0x10b#64 := bv64_add2_sa _ _ _ _ rfl
   rw [hpc10b] at hs109
   let newSa := AtomSep.evalRtSigactionUpdateAbi X86.X86_UAPI_SA_FLAGS kActBs
   refine step_bind hc109 hs109 (by sep_perm) ?_
@@ -4675,7 +5174,7 @@ theorem libc_sigaction_set_old_uninit_fnSpecAt
     haxS (by rw [hsiS']; exact hrsp1Ne) (by rw [hdiS]; exact hkValid)
     (by rw [hdx20]; exact hrsp20Ne) hr10S hnoflush
   rw [hsiS', hdx20, hdiS] at hs109
-  have hpc10b : base + 0x109#64 + 2#64 = base + 0x10b#64 := by bv_omega
+  have hpc10b : base + 0x109#64 + 2#64 = base + 0x10b#64 := bv64_add2_sa _ _ _ _ rfl
   rw [hpc10b] at hs109
   let newSa := AtomSep.evalRtSigactionUpdateAbi X86.X86_UAPI_SA_FLAGS kActBs
   refine step_bind hc109 hs109 (by sep_perm) ?_
@@ -4802,11 +5301,33 @@ private theorem sigaction_notTls (r : RelocSite) : notTlsPaired sigactionAtom.re
 
 private theorem sigaction_len : sigactionAtom.bytes.length = 136 := by decide +kernel
 
+private theorem sigaction_chunk_00 :
+    sliceHasNoReloc sigactionAtom.relocs 0 0x1a = true ∧
+    (sigactionAtom.bytes.drop 0).take 0x1a =
+      [0x55#8,
+       0x8d#8, 0x47#8, 0xe0#8,
+       0x48#8, 0x83#8, 0xec#8, 0x20#8,
+       0x83#8, 0xf8#8, 0x02#8,
+       0x76#8, 0x18#8,
+       0x8d#8, 0x47#8, 0xff#8,
+       0x83#8, 0xf8#8, 0x3f#8,
+       0x77#8, 0x10#8,
+       0x83#8, 0xff#8, 0x06#8,
+       0x74#8, 0x1d#8] := ⟨by decide +kernel, by decide +kernel⟩
+
+private theorem sigaction_chunk_1f :
+    sliceHasNoReloc sigactionAtom.relocs 0x1f 6 = true ∧
+    (sigactionAtom.bytes.drop 0x1f).take 6 =
+      [0x48#8, 0x83#8, 0xc4#8, 0x20#8, 0x5d#8, 0xc3#8] := ⟨by decide +kernel, by decide +kernel⟩
+
 private theorem bv32_ofNat_toNat_eq (sig : BitVec 32) : BitVec.ofNat 32 sig.toNat = sig :=
   BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt sig.isLt])
 
 private theorem trunc32_add_neg20 (x : BitVec 64) :
-    (x + 0xffffffffffffffe0#64).truncate 32 = x.truncate 32 - 0x20#32 := by bv_omega
+    (x + 0xffffffffffffffe0#64).truncate 32 = x.truncate 32 - 0x20#32 := by
+  change (x + 0xffffffffffffffe0#64).setWidth 32 = x.setWidth 32 - 0x20#32
+  rw [BitVec.setWidth_add x 0xffffffffffffffe0#64 (by decide),
+    show (0xffffffffffffffe0#64).setWidth 32 = -0x20#32 from rfl, ← BitVec.sub_eq_add_neg]
 
 private theorem pure_false_entails (P : X86.SepProp) : (⌜False⌝ : X86.SepProp) ⊢ P :=
   X86.Entails.trans (X86.Entails.of_eq (X86.sepConj_emp ⌜False⌝).symm)
@@ -4816,7 +5337,7 @@ private theorem evalCond_be_sub32_gt2 {sig : BitVec 32} (h : ValidMuslSignum sig
     evalCond .be (computeSub .D32 ((sig - 0x20#32).zeroExtend 64) (2#64 &&& opSizeMask .D32) false false).2 = false := by
   have hdec : ∀ n : Fin 65, 1 ≤ n.val → (n.val < 32 ∨ 35 ≤ n.val) →
       evalCond .be (computeSub .D32 (((BitVec.ofNat 32 n.val) - 0x20#32).zeroExtend 64) (2#64 &&& opSizeMask .D32) false false).2 = false := by
-    decide
+    decide +kernel
   rw [← bv32_ofNat_toNat_eq sig]
   exact hdec ⟨sig.toNat, by have := h.2.1; omega⟩ h.1 h.2.2.2.2.2
 
@@ -4824,7 +5345,7 @@ private theorem evalCond_a_sub32_le63 {sig : BitVec 32} (h : ValidMuslSignum sig
     evalCond .a (computeSub .D32 ((sig - 1#32).zeroExtend 64) (0x3f#64 &&& opSizeMask .D32) false false).2 = false := by
   have hdec : ∀ n : Fin 65, 1 ≤ n.val →
       evalCond .a (computeSub .D32 (((BitVec.ofNat 32 n.val) - 1#32).zeroExtend 64) (0x3f#64 &&& opSizeMask .D32) false false).2 = false := by
-    decide
+    decide +kernel
   rw [← bv32_ofNat_toNat_eq sig]
   exact hdec ⟨sig.toNat, by have := h.2.1; omega⟩ h.1
 
@@ -4832,7 +5353,7 @@ private theorem evalCond_e_sub32_ne6 {sig : BitVec 32} (h : ValidMuslSignum sig)
     evalCond .e (computeSub .D32 (sig.zeroExtend 64) (6#64 &&& opSizeMask .D32) false false).2 = false := by
   have hdec : ∀ n : Fin 65, n.val ≠ 6 →
       evalCond .e (computeSub .D32 ((BitVec.ofNat 32 n.val).zeroExtend 64) (6#64 &&& opSizeMask .D32) false false).2 = false := by
-    decide
+    decide +kernel
   have hne : sig.toNat ≠ 6 := fun heq => h.2.2.1 (BitVec.eq_of_toNat_eq heq)
   rw [← bv32_ofNat_toNat_eq sig]
   exact hdec ⟨sig.toNat, by have := h.2.1; omega⟩ hne
@@ -4877,25 +5398,25 @@ theorem sigaction_valid_of_libc
   have hidEq : X86.codeAt (pl.atomAddr sigactionAtom.id) slice = X86.codeAt base slice := rfl
   rw [hidEq]
   have hlen : slice.length = 136 := by rw [(codeAtomRealizesSlice_bounds hreal).1, sigaction_len]
-  have hno : ∀ off len sub, off + len ≤ 136 → sliceHasNoReloc sigactionAtom.relocs off len = true →
-      (sigactionAtom.bytes.drop off).take len = sub →
-      X86.codeAt base slice ⊢ X86.codeAt (base + BitVec.ofNat 64 off) sub :=
-    fun off len sub hle hdisj hsub =>
-      codeAt_atom_noReloc_eq hreal hdisj (by rw [sigaction_len]; exact hle) hsub
+  have hch00 : X86.codeAt base slice ⊢ X86.codeAt (base + BitVec.ofNat 64 0) _ :=
+    codeAt_atom_noReloc_eq hreal sigaction_chunk_00.1 (by rw [sigaction_len]; decide) sigaction_chunk_00.2
+  have hch1f : X86.codeAt base slice ⊢ X86.codeAt (base + BitVec.ofNat 64 0x1f) _ :=
+    codeAt_atom_noReloc_eq hreal sigaction_chunk_1f.1 (by rw [sigaction_len]; decide) sigaction_chunk_1f.2
   have hc00 : X86.codeAt base slice ⊢ X86.codeAt base [0x55#8] := by
-    have h := hno 0 1 [0x55#8] (by decide) (by decide +kernel) (by decide +kernel); rw [BitVec.add_zero] at h; exact h
-  have hc01 := hno 1 3 [0x8d#8, 0x47#8, 0xe0#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc04 := hno 4 4 [0x48#8, 0x83#8, 0xec#8, 0x20#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc08 := hno 8 3 [0x83#8, 0xf8#8, 0x02#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc0b := hno 0x0b 2 [0x76#8, 0x18#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc0d := hno 0x0d 3 [0x8d#8, 0x47#8, 0xff#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc10 := hno 0x10 3 [0x83#8, 0xf8#8, 0x3f#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc13 := hno 0x13 2 [0x77#8, 0x10#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc15 := hno 0x15 3 [0x83#8, 0xff#8, 0x06#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc18 := hno 0x18 2 [0x74#8, 0x1d#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc1f := hno 0x1f 4 [0x48#8, 0x83#8, 0xc4#8, 0x20#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc23 := hno 0x23 1 [0x5d#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc24 := hno 0x24 1 [0xc3#8] (by decide) (by decide +kernel) (by decide +kernel)
+    have h := codeAt_from_chunk hch00 (relOff := 0) (len := 1) (sub := [0x55#8]) (off64 := 0#64) (by decide) (by decide) rfl rfl
+    rw [BitVec.add_zero] at h; exact h
+  have hc01 := codeAt_from_chunk hch00 (relOff := 1) (len := 3) (sub := [0x8d#8, 0x47#8, 0xe0#8]) (off64 := 1#64) (by decide) (by decide) rfl rfl
+  have hc04 := codeAt_from_chunk hch00 (relOff := 4) (len := 4) (sub := [0x48#8, 0x83#8, 0xec#8, 0x20#8]) (off64 := 4#64) (by decide) (by decide) rfl rfl
+  have hc08 := codeAt_from_chunk hch00 (relOff := 8) (len := 3) (sub := [0x83#8, 0xf8#8, 0x02#8]) (off64 := 8#64) (by decide) (by decide) rfl rfl
+  have hc0b := codeAt_from_chunk hch00 (relOff := 11) (len := 2) (sub := [0x76#8, 0x18#8]) (off64 := 0x0b#64) (by decide) (by decide) rfl rfl
+  have hc0d := codeAt_from_chunk hch00 (relOff := 13) (len := 3) (sub := [0x8d#8, 0x47#8, 0xff#8]) (off64 := 0x0d#64) (by decide) (by decide) rfl rfl
+  have hc10 := codeAt_from_chunk hch00 (relOff := 16) (len := 3) (sub := [0x83#8, 0xf8#8, 0x3f#8]) (off64 := 0x10#64) (by decide) (by decide) rfl rfl
+  have hc13 := codeAt_from_chunk hch00 (relOff := 19) (len := 2) (sub := [0x77#8, 0x10#8]) (off64 := 0x13#64) (by decide) (by decide) rfl rfl
+  have hc15 := codeAt_from_chunk hch00 (relOff := 21) (len := 3) (sub := [0x83#8, 0xff#8, 0x06#8]) (off64 := 0x15#64) (by decide) (by decide) rfl rfl
+  have hc18 := codeAt_from_chunk hch00 (relOff := 24) (len := 2) (sub := [0x74#8, 0x1d#8]) (off64 := 0x18#64) (by decide) (by decide) rfl rfl
+  have hc1f := codeAt_from_chunk hch1f (relOff := 0) (len := 4) (sub := [0x48#8, 0x83#8, 0xc4#8, 0x20#8]) (off64 := 0x1f#64) (by decide) (by decide) rfl rfl
+  have hc23 := codeAt_from_chunk hch1f (relOff := 4) (len := 1) (sub := [0x5d#8]) (off64 := 0x23#64) (by decide) (by decide) rfl rfl
+  have hc24 := codeAt_from_chunk hch1f (relOff := 5) (len := 1) (sub := [0xc3#8]) (off64 := 0x24#64) (by decide) (by decide) rfl rfl
   have hTgtLibc : (base + 0x1f#64) + (X86.Obj.word32OfBytesLE slice 0x1b).signExtend 64 =
       pl.atomAddr libc_sigactionAtomId := by
     have h := codeAtomRealizesSlice_pc32_plt32_targetBase hreal
@@ -4917,8 +5438,8 @@ theorem sigaction_valid_of_libc
     refine X86.Entails.trans h1 (X86.sepConj_mono_right _ ?_)
     have ha1 := X86.ptsToUninit_add (addr := rspCall) (n := 8) (m := 0x28) (by decide)
     have ha2 := X86.ptsToUninit_add (addr := rsp1) (n := 0x20) (m := 8) (by decide)
-    rw [show rspCall + 8#64 = rsp1 by dsimp only [rspCall, rsp1]; bv_omega] at ha1
-    rw [show rsp1 + 0x20#64 = rsp - 8#64 by dsimp only [rsp1]; bv_omega] at ha2
+    rw [show rspCall + 8#64 = rsp1 from bv64_sub30_add8 rsp] at ha1
+    rw [show rsp1 + 0x20#64 = rsp - 8#64 from bv64_sub28_add20 rsp] at ha2
     rw [show (0x30 : Nat) = 8 + 0x28 from rfl, ha1, show (0x28 : Nat) = 0x20 + 8 from rfl, ha2]
     sep_perm
   refine X86.Reaches.mono_pre (by
@@ -4926,84 +5447,113 @@ theorem sigaction_valid_of_libc
         (X86.Entails.trans (X86.sepConj_mono_left _ hstkSp) (by sep_perm))) ?_
   -- 00: push %rbp; 01: lea -0x20(%rdi), %eax; 04: sub $0x20, %rsp
   let rb1 := rb.writeReg64 .rsp (rsp - 8#64)
-  refine step_bind hc00 (by
-      have h := step_push_reg64 (cfg := cfg) (pc := base) (bs := [0x55#8])
-        (src := .rbp) (rb := rb) (hext _) (by decide) (by decide) (by decide)
-      simpa [rb1, rsp] using h) (by sep_perm) ?_
+  refine step_bind hc00 (step_push_reg64_eq (rb := rb) (rb' := rb1) (src := .rbp)
+    (newRsp := rsp - 8#64) (v := rb.readReg64 .rbp)
+    (hext _) (by decide) (by decide) decode_push_rbp rfl rfl rfl rfl) (by sep_perm) ?_
   let sig32 := (rb.readReg64 .rdi).truncate 32
   let rb2 := rb1.writeReg64 .rax ((sig32 - 0x20#32).zeroExtend 64)
   refine step_bind hc01 (by
       have h := step_lea32_baseDisp (cfg := cfg) (pc := base + 1#64) (disp := 0xffffffffffffffe0#64)
         (bs := [0x8d#8, 0x47#8, 0xe0#8]) (dst := .rax) (base := .rdi) (rb := rb1)
-        (hext _) (by decide) (by decide) (by decide)
+        (hext _) (by decide) (by decide) rfl
+      have hdi1 : rb1.readReg64 .rdi = rb.readReg64 .rdi :=
+        readReg64_writeReg64_ne_sa _ (by decide) _
       have heq : ((rb1.readReg64 .rdi + 0xffffffffffffffe0#64).truncate 32).zeroExtend 64 =
           (sig32 - 0x20#32).zeroExtend 64 := by
-        change ((rb.readReg64 .rdi + 0xffffffffffffffe0#64).truncate 32).zeroExtend 64 =
-          ((rb.readReg64 .rdi).truncate 32 - 0x20#32).zeroExtend 64
-        exact congrArg (BitVec.zeroExtend 64) (trunc32_add_neg20 _)
-      rw [heq] at h; simpa [rb2, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
-  have hs04 := step_sub_reg64_imm (cfg := cfg) (pc := base + 4#64) (imm := 0x20#64)
-    (bs := [0x48#8, 0x83#8, 0xec#8, 0x20#8]) (r := .rsp) (rb := rb2)
-    (hext _) (by decide) (by decide) (by decide)
-  have hsub : rb2.readReg64 .rsp - 0x20#64 = rsp1 := by
-    change (rsp - 8#64) - 0x20#64 = rsp - 0x28#64; bv_omega
-  refine step_bind hc04 (by simpa [hsub, bv64_add_ofNat_sa] using hs04) (by sep_perm) ?_
+        rw [hdi1]; exact congrArg (BitVec.zeroExtend 64) (trunc32_add_neg20 _)
+      dsimp only [List.length_cons, List.length_nil] at h
+      rw [heq, show base + 1#64 + BitVec.ofNat 64 3 = base + 4#64 from bv64_add2_sa _ _ _ _ rfl] at h
+      exact h) (by sep_perm) ?_
+  have hsp2 : rb2.readReg64 .rsp - 0x20#64 = rsp1 := by
+    dsimp only [rb2, rb1, rsp1]
+    rw [readReg64_writeReg64_ne_sa _ (by decide), readReg64_writeReg64_self_sa]
+    exact bv64_sub_sub_sa rsp 8#64 0x20#64 0x28#64 rfl
+  refine step_bind hc04 (step_sub_reg64_imm_eq (rb := rb2) (r := .rsp) (imm := 0x20#64) (res := rsp1)
+    (hext _) (by decide) (by decide) rfl (bv64_add2_sa _ _ _ _ rfl) hsp2) (by sep_perm) ?_
   let rb3 := (rb2.writeReg64 .rsp rsp1).setRFlags (computeSub .Q64 (rb2.readReg64 .rsp) 0x20#64 false rb2.rflags.df).2
   -- 08: cmp $2, %eax; 0b: jbe 25 (not taken)
   let rb4 := rb3.setRFlags (computeSub .D32 ((sig32 - 0x20#32).zeroExtend 64) (2#64 &&& opSizeMask .D32) false false).2
   refine step_bind hc08 (by
       have h := step_cmp_reg32_imm (cfg := cfg) (pc := base + 8#64) (imm := 2#64)
-        (bs := [0x83#8, 0xf8#8, 0x02#8]) (r := .rax) (rb := rb3) (hext _) (by decide) (by decide) (by decide)
+        (bs := [0x83#8, 0xf8#8, 0x02#8]) (r := .rax) (rb := rb3) (hext _) (by decide) (by decide) rfl
+      have hax3 : rb3.readReg64 .rax = (sig32 - 0x20#32).zeroExtend 64 := by
+        dsimp only [rb3, rb2]
+        rw [readReg64_setRFlags_sa, readReg64_writeReg64_ne_sa _ (by decide), readReg64_writeReg64_self_sa]
       have hax : ((rb3.readReg64 .rax).truncate 32).zeroExtend 64 = (sig32 - 0x20#32).zeroExtend 64 := by
-        change (((sig32 - 0x20#32).zeroExtend 64).truncate 32).zeroExtend 64 = _; rw [truncate32_zeroExtend64]
-      have hdf3 : rb3.rflags.df = false := hdf
-      simpa [rb4, hax, hdf3, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
+        rw [hax3, truncate32_zeroExtend64]
+      have hdf3 : rb3.rflags.df = false := by
+        dsimp only [rb3, rb2, rb1]
+        rw [rflags_setRFlags_sa, df_computeSub_Q64_sa, rflags_writeReg64_sa, rflags_writeReg64_sa]; exact hdf
+      dsimp only [List.length_cons, List.length_nil] at h
+      rw [hax, hdf3, show base + 8#64 + BitVec.ofNat 64 3 = base + 0x0b#64 from bv64_add2_sa _ _ _ _ rfl] at h
+      exact h) (by sep_perm) ?_
   refine step_bind hc0b (by
       have h := step_jcc_rel (cfg := cfg) (pc := base + 0x0b#64) (disp := 0x18#64)
-        (bs := [0x76#8, 0x18#8]) (cc := .be) (rb := rb4) (hext _) (by decide) (by decide) (by decide)
+        (bs := [0x76#8, 0x18#8]) (cc := .be) (rb := rb4) (hext _) (by decide) (by decide) rfl
       have hev : evalCond .be rb4.rflags = false := evalCond_be_sub32_gt2 hsig
       dsimp only [List.length_cons, List.length_nil] at h
-      simp only [hev, Bool.false_eq_true, ↓reduceIte, bv64_add_ofNat_sa] at h; exact h)
+      rw [hev, show base + 0x0b#64 + BitVec.ofNat 64 2 = base + 0x0d#64 from bv64_add2_sa _ _ _ _ rfl] at h
+      exact h)
     (by sep_perm) ?_
   -- 0d: lea -1(%rdi), %eax; 10: cmp $0x3f, %eax; 13: ja 25 (not taken)
   let rb5 := rb4.writeReg64 .rax ((sig32 - 1#32).zeroExtend 64)
+  have hreg4 : ∀ r : Reg64, r ≠ .rsp → r ≠ .rax → rb4.readReg64 r = rb.readReg64 r := by
+    intro r h1 h2
+    dsimp only [rb4, rb3, rb2, rb1]
+    rw [readReg64_setRFlags_sa, readReg64_setRFlags_sa,
+      readReg64_writeReg64_ne_sa _ h1, readReg64_writeReg64_ne_sa _ h2,
+      readReg64_writeReg64_ne_sa _ h1]
   refine step_bind hc0d (by
       have h := step_lea32_baseDisp (cfg := cfg) (pc := base + 0x0d#64) (disp := 0xffffffffffffffff#64)
         (bs := [0x8d#8, 0x47#8, 0xff#8]) (dst := .rax) (base := .rdi) (rb := rb4)
-        (hext _) (by decide) (by decide) (by decide)
+        (hext _) (by decide) (by decide) rfl
       have heq : ((rb4.readReg64 .rdi + 0xffffffffffffffff#64).truncate 32).zeroExtend 64 =
           (sig32 - 1#32).zeroExtend 64 := by
-        change ((rb.readReg64 .rdi + 0xffffffffffffffff#64).truncate 32).zeroExtend 64 =
-          ((rb.readReg64 .rdi).truncate 32 - 1#32).zeroExtend 64
+        rw [hreg4 .rdi (by decide) (by decide)]
         exact congrArg (BitVec.zeroExtend 64) (trunc32_add_neg1 _)
-      rw [heq] at h; simpa [rb5, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
+      dsimp only [List.length_cons, List.length_nil] at h
+      rw [heq, show base + 0x0d#64 + BitVec.ofNat 64 3 = base + 0x10#64 from bv64_add2_sa _ _ _ _ rfl] at h
+      exact h) (by sep_perm) ?_
   let rb6 := rb5.setRFlags (computeSub .D32 ((sig32 - 1#32).zeroExtend 64) (0x3f#64 &&& opSizeMask .D32) false false).2
   refine step_bind hc10 (by
       have h := step_cmp_reg32_imm (cfg := cfg) (pc := base + 0x10#64) (imm := 0x3f#64)
-        (bs := [0x83#8, 0xf8#8, 0x3f#8]) (r := .rax) (rb := rb5) (hext _) (by decide) (by decide) (by decide)
+        (bs := [0x83#8, 0xf8#8, 0x3f#8]) (r := .rax) (rb := rb5) (hext _) (by decide) (by decide) rfl
       have hax : ((rb5.readReg64 .rax).truncate 32).zeroExtend 64 = (sig32 - 1#32).zeroExtend 64 := by
-        change (((sig32 - 1#32).zeroExtend 64).truncate 32).zeroExtend 64 = _; rw [truncate32_zeroExtend64]
-      simpa [rb6, hax, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
+        dsimp only [rb5]; rw [readReg64_writeReg64_self_sa, truncate32_zeroExtend64]
+      have hdf5 : rb5.rflags.df = false := rfl
+      dsimp only [List.length_cons, List.length_nil] at h
+      rw [hax, hdf5, show base + 0x10#64 + BitVec.ofNat 64 3 = base + 0x13#64 from bv64_add2_sa _ _ _ _ rfl] at h
+      exact h) (by sep_perm) ?_
   refine step_bind hc13 (by
       have h := step_jcc_rel (cfg := cfg) (pc := base + 0x13#64) (disp := 0x10#64)
-        (bs := [0x77#8, 0x10#8]) (cc := .a) (rb := rb6) (hext _) (by decide) (by decide) (by decide)
+        (bs := [0x77#8, 0x10#8]) (cc := .a) (rb := rb6) (hext _) (by decide) (by decide) rfl
       have hev : evalCond .a rb6.rflags = false := evalCond_a_sub32_le63 hsig
       dsimp only [List.length_cons, List.length_nil] at h
-      simp only [hev, Bool.false_eq_true, ↓reduceIte, bv64_add_ofNat_sa] at h; exact h)
+      rw [hev, show base + 0x13#64 + BitVec.ofNat 64 2 = base + 0x15#64 from bv64_add2_sa _ _ _ _ rfl] at h
+      exact h)
     (by sep_perm) ?_
   -- 15: cmp $6, %edi; 18: je 37 (not taken)
   let rb7 := rb6.setRFlags (computeSub .D32 (sig32.zeroExtend 64) (6#64 &&& opSizeMask .D32) false false).2
   refine step_bind hc15 (by
       have h := step_cmp_reg32_imm (cfg := cfg) (pc := base + 0x15#64) (imm := 6#64)
-        (bs := [0x83#8, 0xff#8, 0x06#8]) (r := .rdi) (rb := rb6) (hext _) (by decide) (by decide) (by decide)
-      have hdi : ((rb6.readReg64 .rdi).truncate 32).zeroExtend 64 = sig32.zeroExtend 64 := rfl
-      simpa [rb7, hdi, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
+        (bs := [0x83#8, 0xff#8, 0x06#8]) (r := .rdi) (rb := rb6) (hext _) (by decide) (by decide) rfl
+      have hdi6 : rb6.readReg64 .rdi = rb.readReg64 .rdi := by
+        dsimp only [rb6, rb5]
+        rw [readReg64_setRFlags_sa, readReg64_writeReg64_ne_sa _ (by decide)]
+        exact hreg4 .rdi (by decide) (by decide)
+      have hdi : ((rb6.readReg64 .rdi).truncate 32).zeroExtend 64 = sig32.zeroExtend 64 := by
+        rw [hdi6]
+      have hdf6 : rb6.rflags.df = false := rfl
+      dsimp only [List.length_cons, List.length_nil] at h
+      rw [hdi, hdf6, show base + 0x15#64 + BitVec.ofNat 64 3 = base + 0x18#64 from bv64_add2_sa _ _ _ _ rfl] at h
+      exact h) (by sep_perm) ?_
   refine step_bind hc18 (by
       have h := step_jcc_rel (cfg := cfg) (pc := base + 0x18#64) (disp := 0x1d#64)
-        (bs := [0x74#8, 0x1d#8]) (cc := .e) (rb := rb7) (hext _) (by decide) (by decide) (by decide)
+        (bs := [0x74#8, 0x1d#8]) (cc := .e) (rb := rb7) (hext _) (by decide) (by decide) rfl
       have hev : evalCond .e rb7.rflags = false := evalCond_e_sub32_ne6 hsig
       dsimp only [List.length_cons, List.length_nil] at h
-      simp only [hev, Bool.false_eq_true, ↓reduceIte, bv64_add_ofNat_sa] at h; exact h)
+      rw [hev, show base + 0x18#64 + BitVec.ofNat 64 2 = base + 0x1a#64 from bv64_add2_sa _ _ _ _ rfl] at h
+      exact h)
     (by sep_perm) ?_
   -- 1a: call __libc_sigaction
   let rbCall := rb7.writeReg64 .rsp rspCall
@@ -5015,21 +5565,32 @@ theorem sigaction_valid_of_libc
       (disp := (X86.Obj.word32OfBytesLE [c0, c1, c2, c3] 0).signExtend 64)
       (bs := [0xe8#8, c0, c1, c2, c3]) (rb := rb7) (hext _) (by simp) (by simp) (decode_callRel_5 c0 c1 c2 c3)
     dsimp only [List.length_cons, List.length_nil] at h
-    have hsp' : rb7.readReg64 .rsp - 8#64 = rspCall := bv64_sub28_sub8 rsp
-    rw [hsp', hCW, show base + 0x1a#64 + BitVec.ofNat 64 5 = base + 0x1f#64 by bv_omega, hTgtLibc] at h
-    exact (show X86.Reaches cfg (base + 0x1a#64) _
-      (fun pc' => ⌜pc' = pl.atomAddr libc_sigactionAtomId⌝ ∗ X86.regsOwn rbCall ∗
-        X86.retSlot rspCall (base + 0x1f#64)) from h)
+    have hsp7 : rb7.readReg64 .rsp = rsp1 := by
+      dsimp only [rb7, rb6, rb5, rb4, rb3]
+      rw [readReg64_setRFlags_sa, readReg64_setRFlags_sa, readReg64_writeReg64_ne_sa _ (by decide),
+        readReg64_setRFlags_sa, readReg64_setRFlags_sa, readReg64_writeReg64_self_sa]
+    have hsp' : rb7.readReg64 .rsp - 8#64 = rspCall := by rw [hsp7]; exact bv64_sub28_sub8 rsp
+    rw [hsp', hCW, show base + 0x1a#64 + BitVec.ofNat 64 5 = base + 0x1f#64 from bv64_add2_sa _ _ _ _ rfl, hTgtLibc] at h
+    exact h
   refine step_bind hc1a hs1a (by sep_perm) ?_
   have hAlignCall : X86.rspAlignedEntry rspCall := by
     unfold X86.rspAlignedEntry at halign ⊢; change rsp.toNat % 16 = 8 at halign
     have h48 : 0x30 ≤ rsp.toNat := by omega
     have hsub : rspCall.toNat = rsp.toNat - 0x30 := bv64_toNat_sub_of_le h48
     rw [hsub]; omega
+  have hregCall : ∀ r : Reg64, r ≠ .rsp → r ≠ .rax → rbCall.readReg64 r = rb.readReg64 r := by
+    intro r h1 h2
+    dsimp only [rbCall, rb7, rb6, rb5]
+    rw [readReg64_writeReg64_ne_sa _ h1, readReg64_setRFlags_sa, readReg64_setRFlags_sa,
+      readReg64_writeReg64_ne_sa _ h2]
+    exact hreg4 r h1 h2
   have hArgsEq : readCallConvArgs spec.cc rbCall = readCallConvArgs spec.cc rb := by
-    rw [hcc, readCallConvArgs_sysv6, readCallConvArgs_sysv6]; rfl
+    rw [hcc, readCallConvArgs_sysv6, readCallConvArgs_sysv6,
+      hregCall .rdi (by decide) (by decide), hregCall .rsi (by decide) (by decide),
+      hregCall .rdx (by decide) (by decide), hregCall .rcx (by decide) (by decide),
+      hregCall .r8 (by decide) (by decide), hregCall .r9 (by decide) (by decide)]
   have hCallee := hlibc rbCall (base + 0x1f#64) (cap - 0x30) hAlignCall rfl (by omega)
-  have hspCall : rbCall.readReg64 .rsp = rspCall := rfl
+  have hspCall : rbCall.readReg64 .rsp = rspCall := readReg64_writeReg64_self_sa _ _ _
   rw [hspCall, hArgsEq, hcc, readCallConvArgs_sysv6] at hCallee
   refine X86.Reaches.bind_at (X86.Reaches.conseq (by
       refine X86.Entails.trans (by sep_perm : _ ⊢
@@ -5051,101 +5612,117 @@ theorem sigaction_valid_of_libc
     have h := hpres8.1; rw [hspCall] at h; rw [h]; exact bv64_sub30_add8 rsp
   have hdf8 : rb8.rflags.df = false := hpres8.2.1
   -- Reclaim call slot `rspCall` back to `ptsToUninit`
-  refine X86.Reaches.mono_pre (by dsimp only [X86.retSlot]; sep_perm :
-      _ ⊢ (X86.ptsTo rspCall .full (AsmCore.leBytes64 (base + 0x1f#64)) ∗ _)) ?_
-  refine reclaim_ptsTo_sa ?_
-  rw [AtomSep.Pure.leBytes64_length (base + 0x1f#64)]
+  refine X86.Reaches.mono_pre (by sep_perm : _ ⊢ (X86.retSlot rspCall (base + 0x1f#64) ∗ _)) ?_
+  refine reclaim_retSlot_sa ?_
   -- 1f: add $0x20, %rsp; 23: pop %rbp; 24: ret
-  have hs1f := step_add_reg64_imm (cfg := cfg) (pc := base + 0x1f#64) (imm := 0x20#64)
-    (bs := [0x48#8, 0x83#8, 0xc4#8, 0x20#8]) (r := .rsp) (rb := rb8)
-    (hext _) (by decide) (by decide) (by decide)
   have hadd : rb8.readReg64 .rsp + 0x20#64 = rsp - 8#64 := by
     rw [hsp8]; exact bv64_sub28_add20 rsp
-  refine step_bind hc1f (by simpa [hadd, bv64_add_ofNat_sa] using hs1f) (by sep_perm) ?_
+  refine step_bind hc1f (step_add_reg64_imm_eq (rb := rb8) (r := .rsp) (imm := 0x20#64) (res := rsp - 8#64)
+    (hext _) (by decide) (by decide) rfl (bv64_add2_sa _ _ _ _ rfl) hadd) (by sep_perm) ?_
   let rb9 := (rb8.writeReg64 .rsp (rsp - 8#64)).setRFlags
     (computeAdd .Q64 (rb8.readReg64 .rsp) 0x20#64 false rb8.rflags.df).2
   let rb10 := (rb9.writeReg64 .rsp rsp).writeReg64 .rbp (rb.readReg64 .rbp)
-  refine step_bind hc23 (by
-      have h := step_pop_reg64 (cfg := cfg) (pc := base + 0x23#64)
-        (bs := [0x5d#8]) (dst := .rbp) (rb := rb9) (v := rb.readReg64 .rbp) (q := .full)
-        (hext _) (by decide) (by decide) (by decide)
-      dsimp only at h
-      have hsp' : rb9.readReg64 .rsp = rsp - 8#64 := rfl
-      rw [hsp', bv64_sub8_add8_sa] at h; simpa [rb10, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
-  refine X86.Reaches.mono_pre (by dsimp only [X86.ptsToU64]; sep_perm :
-      _ ⊢ (X86.ptsTo (rsp - 8#64) .full (AsmCore.leBytes64 (rb.readReg64 .rbp)) ∗ _)) ?_
-  refine reclaim_ptsTo_sa ?_
-  rw [AtomSep.Pure.leBytes64_length (rb.readReg64 .rbp)]
+  have hsp9 : rb9.readReg64 .rsp = rsp - 8#64 := by
+    dsimp only [rb9]; rw [readReg64_setRFlags_sa, readReg64_writeReg64_self_sa]
+  refine step_bind hc23 (step_pop_reg64_eq (rb := rb9) (rb' := rb10) (dst := .rbp) (q := .full)
+    (v := rb.readReg64 .rbp) (curRsp := rsp - 8#64) (newRsp := rsp)
+    (hext _) (by decide) (by decide) decode_pop_rbp (bv64_add2_sa _ _ _ _ rfl)
+    hsp9 (bv64_sub8_add8_sa rsp) rfl) (by sep_perm) ?_
+  refine X86.Reaches.mono_pre (by sep_perm : _ ⊢ (X86.ptsToU64 (rsp - 8#64) .full (rb.readReg64 .rbp) ∗ _)) ?_
+  refine reclaim_ptsToU64_sa ?_
+  -- Join stack before `ret`
+  have hstkJoin :
+      (X86.stackBytes rspCall (cap - 0x30) ∗ X86.ptsToUninit rspCall 8 ∗
+        X86.ptsToUninit rsp1 0x20 ∗ X86.ptsToUninit (rsp - 8#64) 8) ⊢ X86.stackBytes rsp cap := by
+    have ha1 := X86.ptsToUninit_add (addr := rspCall) (n := 8) (m := 0x28) (by decide)
+    have ha2 := X86.ptsToUninit_add (addr := rsp1) (n := 0x20) (m := 8) (by decide)
+    rw [show rspCall + 8#64 = rsp1 from bv64_sub30_add8 rsp] at ha1
+    rw [show rsp1 + 0x20#64 = rsp - 8#64 from bv64_sub28_add20 rsp] at ha2
+    have hjoin := X86.stackBytes_join_entails (rsp := rsp) (frame := 0x30) (cap := cap) (by omega)
+      (Nat.le_trans hcapRsp (Nat.le_of_lt rsp.isLt))
+    refine X86.Entails.trans ?_ hjoin
+    rw [show (0x30 : Nat) = 8 + 0x28 from rfl, ha1, show (0x28 : Nat) = 0x20 + 8 from rfl, ha2]
+    sep_perm
   let rbOut := rb10.writeReg64 .rsp (rsp + 8#64)
+  have hregOut : ∀ r : Reg64, r ≠ .rsp → r ≠ .rbp → rbOut.readReg64 r = rb8.readReg64 r := by
+    intro r h1 h2
+    dsimp only [rbOut, rb10, rb9]
+    rw [readReg64_writeReg64_ne_sa _ h1, readReg64_writeReg64_ne_sa _ h2,
+      readReg64_writeReg64_ne_sa _ h1, readReg64_setRFlags_sa, readReg64_writeReg64_ne_sa _ h1]
+  have hcal8 : ∀ r : Reg64, r ≠ .rsp → r ≠ .rax → r ≠ .rbp → X86Loc.gpr r ∈ sysv6Cc.preservedLocs →
+      rbOut.readReg64 r = rb.readReg64 r := by
+    intro r h1 h2 h3 hmem
+    rw [hregOut r h1 h3]
+    have h := hpres8.2.2 (X86Loc.gpr r) hmem
+    change Val.int .w64 (rb8.readReg64 r) = Val.int .w64 (rbCall.readReg64 r) at h
+    exact (eq_of_heq (Val.int.inj h).2).trans (hregCall r h1 h2)
+  have hspOut : rbOut.readReg64 .rsp = rsp + 8#64 := readReg64_writeReg64_self_sa _ _ _
+  have hbpOut : rbOut.readReg64 .rbp = rb.readReg64 .rbp := by
+    dsimp only [rbOut, rb10]
+    rw [readReg64_writeReg64_ne_sa _ (by decide), readReg64_writeReg64_self_sa]
+  have hdfOut : rbOut.rflags.df = rb.rflags.df := by
+    dsimp only [rbOut, rb10, rb9]
+    rw [rflags_writeReg64_sa, rflags_writeReg64_sa, rflags_writeReg64_sa,
+      rflags_setRFlags_sa, df_computeAdd_Q64_sa]
+    exact hdf8.trans hdf.symm
+  have hpresOut : SysvPreserved sysv6Cc rb rbOut :=
+    sysvPreserved_of_same_calleeSaved hspOut hdfOut
+      (hcal8 .rbx (by decide) (by decide) (by decide) (by simp [sysv6Cc, mkX86Cc, x86PreservedLocs]))
+      hbpOut
+      (hcal8 .r12 (by decide) (by decide) (by decide) (by simp [sysv6Cc, mkX86Cc, x86PreservedLocs]))
+      (hcal8 .r13 (by decide) (by decide) (by decide) (by simp [sysv6Cc, mkX86Cc, x86PreservedLocs]))
+      (hcal8 .r14 (by decide) (by decide) (by decide) (by simp [sysv6Cc, mkX86Cc, x86PreservedLocs]))
+      (hcal8 .r15 (by decide) (by decide) (by decide) (by simp [sysv6Cc, mkX86Cc, x86PreservedLocs]))
+  have hretsEq : readCallConvRets sysv6Cc rbOut = readCallConvRets sysv6Cc rb8 := by
+    rw [readCallConvRets_sysv6, readCallConvRets_sysv6, hregOut .rax (by decide) (by decide)]
+  rw [← hretsEq]
   have hs24 : X86.Reaches cfg (base + 0x24#64)
       (X86.codeAt (base + 0x24#64) [0xc3#8] ∗ X86.regsOwn rb10 ∗ X86.retSlot rsp retAddr)
       (fun pc' => ⌜pc' = retAddr⌝ ∗ X86.regsOwn rbOut ∗ X86.retSlot rsp retAddr) := by
     have h := step_ret (cfg := cfg) (pc := base + 0x24#64) (retAddr := retAddr) (rb := rb10)
       (q := .full) (hext _)
     dsimp only [X86.retSlot]
-    have hsp' : rb10.readReg64 .rsp = rsp := rfl
-    rw [hsp'] at h; exact h
-  refine X86.Reaches.conseq (by
-      refine X86.Entails.trans (by dsimp only [X86.retSlot]; sep_perm : _ ⊢
-        (((X86.codeAt base slice ∗ X86.regsOwn rb10 ∗ X86.retSlot rsp retAddr) ∗
-          (X86.stackBytes rspCall (cap - 0x30) ∗ X86.ptsToUninit rspCall 8 ∗
-           X86.ptsToUninit rsp1 0x20 ∗ X86.ptsToUninit (rsp - 8#64) 8 ∗
-           spec.spec.post [.int .w64 (rb.readReg64 .rdi), .int .w64 (rb.readReg64 .rsi),
-             .int .w64 (rb.readReg64 .rdx), .int .w64 (rb.readReg64 .rcx),
-             .int .w64 (rb.readReg64 .r8), .int .w64 (rb.readReg64 .r9)]
-             (readCallConvRets sysv6Cc rb8))) ∗ _))
-        (X86.sepConj_elim_left _ _)) (fun pc' => ?_)
+    have hsp10 : rb10.readReg64 .rsp = rsp := by
+      dsimp only [rb10]; rw [readReg64_writeReg64_ne_sa _ (by decide), readReg64_writeReg64_self_sa]
+    rw [hsp10] at h; exact h
+  refine X86.Reaches.mono_pre (by
+      refine X86.Entails.trans (by sep_perm : _ ⊢
+        ((X86.stackBytes rspCall (cap - 0x30) ∗ X86.ptsToUninit rspCall 8 ∗
+          X86.ptsToUninit rsp1 0x20 ∗ X86.ptsToUninit (rsp - 8#64) 8) ∗
+         (X86.codeAt base slice ∗ X86.regsOwn rb10 ∗ X86.retSlot rsp retAddr ∗
+          spec.spec.post [.int .w64 (rb.readReg64 .rdi), .int .w64 (rb.readReg64 .rsi),
+            .int .w64 (rb.readReg64 .rdx), .int .w64 (rb.readReg64 .rcx),
+            .int .w64 (rb.readReg64 .r8), .int .w64 (rb.readReg64 .r9)]
+            (readCallConvRets sysv6Cc rbOut)) ∗ _))
+        (X86.Entails.trans (X86.sepConj_mono_left _ hstkJoin)
+          (X86.Entails.trans (by sep_perm : _ ⊢
+            (((X86.codeAt base slice ∗ X86.regsOwn rb10 ∗ X86.retSlot rsp retAddr) ∗
+              (X86.stackBytes rsp cap ∗
+               spec.spec.post [.int .w64 (rb.readReg64 .rdi), .int .w64 (rb.readReg64 .rsi),
+                 .int .w64 (rb.readReg64 .rdx), .int .w64 (rb.readReg64 .rcx),
+                 .int .w64 (rb.readReg64 .r8), .int .w64 (rb.readReg64 .r9)]
+                 (readCallConvRets sysv6Cc rbOut))) ∗ _))
+            (X86.sepConj_elim_left _ _)))) ?_
+  refine X86.Reaches.mono_post (fun pc' => ?_)
     (X86.Reaches.frame
-      (X86.stackBytes rspCall (cap - 0x30) ∗ X86.ptsToUninit rspCall 8 ∗
-        X86.ptsToUninit rsp1 0x20 ∗ X86.ptsToUninit (rsp - 8#64) 8 ∗
+      (X86.stackBytes rsp cap ∗
         spec.spec.post [.int .w64 (rb.readReg64 .rdi), .int .w64 (rb.readReg64 .rsi),
           .int .w64 (rb.readReg64 .rdx), .int .w64 (rb.readReg64 .rcx),
           .int .w64 (rb.readReg64 .r8), .int .w64 (rb.readReg64 .r9)]
-          (readCallConvRets sysv6Cc rb8))
+          (readCallConvRets sysv6Cc rbOut))
       (step_with_code hc24 hs24))
-  have hstkJoin :
-      (X86.stackBytes rspCall (cap - 0x30) ∗ X86.ptsToUninit rspCall 8 ∗
-        X86.ptsToUninit rsp1 0x20 ∗ X86.ptsToUninit (rsp - 8#64) 8) ⊢ X86.stackBytes rsp cap := by
-    have ha1 := X86.ptsToUninit_add (addr := rspCall) (n := 8) (m := 0x28) (by decide)
-    have ha2 := X86.ptsToUninit_add (addr := rsp1) (n := 0x20) (m := 8) (by decide)
-    rw [show rspCall + 8#64 = rsp1 by dsimp only [rspCall, rsp1]; bv_omega] at ha1
-    rw [show rsp1 + 0x20#64 = rsp - 8#64 by dsimp only [rsp1]; bv_omega] at ha2
-    have hjoin := X86.stackBytes_join_entails (rsp := rsp) (frame := 0x30) (cap := cap) (by omega)
-      (Nat.le_trans hcapRsp (Nat.le_of_lt rsp.isLt))
-    refine X86.Entails.trans ?_ hjoin
-    rw [show (0x30 : Nat) = 8 + 0x28 from rfl, ha1, show (0x28 : Nat) = 0x20 + 8 from rfl, ha2]
-    sep_perm
-  have hcal8 : ∀ r ∈ ([.rbx, .r12, .r13, .r14, .r15] : List Reg64), rb8.readReg64 r = rb.readReg64 r := by
-    intro r hr
-    have hmem : X86Loc.gpr r ∈ sysv6Cc.preservedLocs := by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-      rcases hr with rfl | rfl | rfl | rfl | rfl <;> simp [sysv6Cc, mkX86Cc, x86PreservedLocs]
-    have h := hpres8.2.2 (X86Loc.gpr r) hmem
-    change Val.int .w64 (rb8.readReg64 r) = Val.int .w64 (rbCall.readReg64 r) at h
-    have heq : rb8.readReg64 r = rbCall.readReg64 r := eq_of_heq (Val.int.inj h).2
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-    rcases hr with rfl | rfl | rfl | rfl | rfl <;> exact heq
-  have hpresOut : SysvPreserved sysv6Cc rb rbOut :=
-    sysvPreserved_of_same_calleeSaved rfl (hdf8.trans hdf.symm)
-      (hcal8 .rbx (by simp)) rfl (hcal8 .r12 (by simp))
-      (hcal8 .r13 (by simp)) (hcal8 .r14 (by simp)) (hcal8 .r15 (by simp))
-  have hretsEq : readCallConvRets sysv6Cc rbOut = readCallConvRets sysv6Cc rb8 := by
-    rw [readCallConvRets_sysv6, readCallConvRets_sysv6]; rfl
-  rw [← hretsEq]
   refine X86.Entails.trans (X86.pure_sepConj_intro_left hpresOut X86.Entails.rfl) ?_
   refine X86.Entails.trans (by sep_perm : _ ⊢
       ((⌜pc' = retAddr⌝ ∗
         (⌜SysvPreserved sysv6Cc rb rbOut⌝ ∗ X86.regsOwn rbOut ∗ X86.retSlot rsp retAddr ∗
-          (X86.stackBytes rspCall (cap - 0x30) ∗ X86.ptsToUninit rspCall 8 ∗
-           X86.ptsToUninit rsp1 0x20 ∗ X86.ptsToUninit (rsp - 8#64) 8) ∗
+          X86.stackBytes rsp cap ∗
           spec.spec.post [.int .w64 (rb.readReg64 .rdi), .int .w64 (rb.readReg64 .rsi),
             .int .w64 (rb.readReg64 .rdx), .int .w64 (rb.readReg64 .rcx),
             .int .w64 (rb.readReg64 .r8), .int .w64 (rb.readReg64 .r9)]
             (readCallConvRets sysv6Cc rbOut))) ∗ _)) ?_
   refine X86.Entails.trans (X86.sepConj_elim_left _ _) ?_
   refine X86.sepConj_mono_right _ (X86.Entails.trans ?_ (X86.sepExists_intro _ rbOut))
-  refine X86.sepConj_mono_right _ (X86.sepConj_mono_right _ (X86.sepConj_mono_right _
-    (X86.sepConj_mono_left _ hstkJoin)))
+  exact X86.Entails.rfl
 
 /-- Verified `__sigaction`/`sigaction(sig, NULL, NULL)`. -/
 theorem sigaction_query_null_fnSpecAt
@@ -5320,6 +5897,31 @@ private theorem sysv_signal_notTls (r : RelocSite) : notTlsPaired sysv_signalAto
 
 private theorem sysv_signal_len : sysv_signalAtom.bytes.length = 88 := by decide +kernel
 
+private theorem sysv_signal_chunk_00 :
+    sliceHasNoReloc sysv_signalAtom.relocs 0 0x3d = true ∧
+    (sysv_signalAtom.bytes.drop 0).take 0x3d =
+      [0x48#8, 0x81#8, 0xec#8, 0x48#8, 0x01#8, 0x00#8, 0x00#8,
+       0x41#8, 0x89#8, 0xf8#8,
+       0x31#8, 0xc0#8,
+       0xb9#8, 0x12#8, 0x00#8, 0x00#8, 0x00#8,
+       0x48#8, 0x8d#8, 0xbc#8, 0x24#8, 0xa8#8, 0x00#8, 0x00#8, 0x00#8,
+       0x48#8, 0x89#8, 0xb4#8, 0x24#8, 0xa0#8, 0x00#8, 0x00#8, 0x00#8,
+       0x48#8, 0x89#8, 0xe2#8,
+       0x48#8, 0x8d#8, 0xb4#8, 0x24#8, 0xa0#8, 0x00#8, 0x00#8, 0x00#8,
+       0xf3#8, 0x48#8, 0xab#8,
+       0x44#8, 0x89#8, 0xc7#8,
+       0xc7#8, 0x84#8, 0x24#8, 0x28#8, 0x01#8, 0x00#8, 0x00#8, 0x00#8, 0x00#8, 0x00#8, 0x10#8] :=
+  ⟨by decide +kernel, by decide +kernel⟩
+
+private theorem sysv_signal_chunk_42 :
+    sliceHasNoReloc sysv_signalAtom.relocs 0x42 0x15 = true ∧
+    (sysv_signalAtom.bytes.drop 0x42).take 0x15 =
+      [0x85#8, 0xc0#8,
+       0x48#8, 0xc7#8, 0xc0#8, 0xff#8, 0xff#8, 0xff#8, 0xff#8,
+       0x48#8, 0x0f#8, 0x49#8, 0x04#8, 0x24#8,
+       0x48#8, 0x81#8, 0xc4#8, 0x48#8, 0x01#8, 0x00#8, 0x00#8] :=
+  ⟨by decide +kernel, by decide +kernel⟩
+
 private def signalActBytesX86 (handler : BitVec 64) : List (BitVec 8) :=
   AsmCore.leBytes64 handler ++ List.replicate 128 0#8 ++
     AsmCore.leBytes32 0x10000000#32 ++ List.replicate 12 0#8
@@ -5341,6 +5943,408 @@ private theorem ValidMuslSigactionSet.of_signalX86 {signum : BitVec 32} {handler
     unfold signalActBytesX86
     simp only [List.append_assoc, word64OfBytesLE_append_leBytes64_zero_sa]
   rw [hw0]; exact hdisp
+
+/-- Opaque-frame setup core for `signal` (`0x00..0x3d` call to `__sigaction`): only 6 atoms in goal. -/
+private theorem signal_setup_core {cfg : RunCfg} {base : BitVec 64} {pl : LinkPlacement}
+    {slice : List (BitVec 8)} {rb : X86Regs} {F : X86.SepProp} {post : BitVec 64 → X86.SepProp}
+    (hext : ∀ pc, cfg.prog.externAt? pc = none)
+    (hreal : codeAtomRealizesSlice sysv_signalAtom pl slice = true)
+    (hpl : MuslRustX86SigactionPlacement pl)
+    (hdf : rb.rflags.df = false)
+    (h148 : 0x148 ≤ (rb.readReg64 .rsp).toNat)
+    (hcont : ∀ (rbCall : X86Regs),
+      let sig := rb.readReg64 .rdi
+      let handler := rb.readReg64 .rsi
+      let rsp := rb.readReg64 .rsp
+      let rsp1 := rsp - 0x148#64
+      let rspCall := rsp - 0x150#64
+      rbCall.readReg64 .rdi = (sig.truncate 32).zeroExtend 64 →
+      rbCall.readReg64 .rsi = rsp1 + 0xa0#64 →
+      rbCall.readReg64 .rdx = rsp1 →
+      rbCall.readReg64 .rsp = rspCall →
+      rbCall.rflags.df = false →
+      (∀ r ∈ ([.rbx, .rbp, .r12, .r13, .r14, .r15] : List Reg64), rbCall.readReg64 r = rb.readReg64 r) →
+      X86.Reaches cfg (pl.atomAddr sigactionAtomId)
+        (X86.codeAt base slice ∗ X86.regsOwn rbCall ∗
+          X86.retSlot rspCall (base + 0x42#64) ∗
+          X86.ptsTo (rsp1 + 0xa0#64) .full (signalActBytesX86 handler) ∗ F) post) :
+    let rsp := rb.readReg64 .rsp
+    let rsp1 := rsp - 0x148#64
+    let rspCall := rsp - 0x150#64
+    base = pl.atomAddr sysv_signalAtomId →
+    X86.Reaches cfg base
+      (X86.codeAt base slice ∗ X86.regsOwn rb ∗
+        X86.ptsToUninit (rsp1 + 0xa0#64) 8 ∗
+        X86.ptsToUninit (rsp1 + 0xa8#64) 144 ∗
+        X86.ptsToUninit rspCall 8 ∗ F) post := by
+  intro rsp rsp1 rspCall hbase
+  subst hbase
+  let sig := rb.readReg64 .rdi
+  let handler := rb.readReg64 .rsi
+  have hlen : slice.length = 88 := by rw [(codeAtomRealizesSlice_bounds hreal).1, sysv_signal_len]
+  have hch00 : X86.codeAt (pl.atomAddr sysv_signalAtomId) slice ⊢
+      X86.codeAt (pl.atomAddr sysv_signalAtomId + BitVec.ofNat 64 0) _ :=
+    codeAt_atom_noReloc_eq hreal sysv_signal_chunk_00.1 (by rw [sysv_signal_len]; decide) sysv_signal_chunk_00.2
+  have hc00 : X86.codeAt (pl.atomAddr sysv_signalAtomId) slice ⊢
+      X86.codeAt (pl.atomAddr sysv_signalAtomId) [0x48#8, 0x81#8, 0xec#8, 0x48#8, 0x01#8, 0x00#8, 0x00#8] := by
+    have h := codeAt_from_chunk hch00 (relOff := 0) (len := 7) (sub := [0x48#8, 0x81#8, 0xec#8, 0x48#8, 0x01#8, 0x00#8, 0x00#8]) (off64 := 0#64) (by decide) (by decide) rfl rfl
+    rw [BitVec.add_zero] at h; exact h
+  have hc07 := codeAt_from_chunk hch00 (relOff := 7) (len := 3) (sub := [0x41#8, 0x89#8, 0xf8#8]) (off64 := 7#64) (by decide) (by decide) rfl rfl
+  have hc0a := codeAt_from_chunk hch00 (relOff := 10) (len := 2) (sub := [0x31#8, 0xc0#8]) (off64 := 0x0a#64) (by decide) (by decide) rfl rfl
+  have hc0c := codeAt_from_chunk hch00 (relOff := 12) (len := 5) (sub := [0xb9#8, 0x12#8, 0x00#8, 0x00#8, 0x00#8]) (off64 := 0x0c#64) (by decide) (by decide) rfl rfl
+  have hc11 := codeAt_from_chunk hch00 (relOff := 17) (len := 8) (sub := [0x48#8, 0x8d#8, 0xbc#8, 0x24#8, 0xa8#8, 0x00#8, 0x00#8, 0x00#8]) (off64 := 0x11#64) (by decide) (by decide) rfl rfl
+  have hc19 := codeAt_from_chunk hch00 (relOff := 25) (len := 8) (sub := [0x48#8, 0x89#8, 0xb4#8, 0x24#8, 0xa0#8, 0x00#8, 0x00#8, 0x00#8]) (off64 := 0x19#64) (by decide) (by decide) rfl rfl
+  have hc21 := codeAt_from_chunk hch00 (relOff := 33) (len := 3) (sub := [0x48#8, 0x89#8, 0xe2#8]) (off64 := 0x21#64) (by decide) (by decide) rfl rfl
+  have hc24 := codeAt_from_chunk hch00 (relOff := 36) (len := 8) (sub := [0x48#8, 0x8d#8, 0xb4#8, 0x24#8, 0xa0#8, 0x00#8, 0x00#8, 0x00#8]) (off64 := 0x24#64) (by decide) (by decide) rfl rfl
+  have hc2c := codeAt_from_chunk hch00 (relOff := 44) (len := 3) (sub := [0xf3#8, 0x48#8, 0xab#8]) (off64 := 0x2c#64) (by decide) (by decide) rfl rfl
+  have hc2f := codeAt_from_chunk hch00 (relOff := 47) (len := 3) (sub := [0x44#8, 0x89#8, 0xc7#8]) (off64 := 0x2f#64) (by decide) (by decide) rfl rfl
+  have hc32 := codeAt_from_chunk hch00 (relOff := 50) (len := 11) (sub := [0xc7#8, 0x84#8, 0x24#8, 0x28#8, 0x01#8, 0x00#8, 0x00#8, 0x00#8, 0x00#8, 0x00#8, 0x10#8]) (off64 := 0x32#64) (by decide) (by decide) rfl rfl
+  have hTgtSig : (pl.atomAddr sysv_signalAtomId + 0x42#64) + (X86.Obj.word32OfBytesLE slice 0x3e).signExtend 64 =
+      pl.atomAddr sigactionAtomId := by
+    have h := codeAtomRealizesSlice_pc32_plt32_targetBase hreal
+      (r := { offset := 0x3e, kind := .plt32, target := .sym "__sigaction" false, addend := (-4) })
+      (by rw [sysv_signal_relocs_eq]; decide) (Or.inr rfl) (sysv_signal_notTls _) hpl.hSigactionDef 0x42
+    dsimp only at h; refine h.trans ?_; change pl.symAddr "__sigaction" + 0#64 = _
+    rw [BitVec.add_zero, hpl.hSigactionAddr]
+  obtain ⟨c0, c1, c2, c3, hCBs, hCW⟩ := slice_word32_take4 (slice := slice) (off := 0x3e) (by omega)
+  have hc3d : X86.codeAt (pl.atomAddr sysv_signalAtomId) slice ⊢
+      X86.codeAt (pl.atomAddr sysv_signalAtomId + 0x3d#64) [0xe8#8, c0, c1, c2, c3] := by
+    have h := codeAt_atom_subslice hreal (off := 0x3d) (len := 5) (by rw [sysv_signal_len]; decide)
+    have hop : (slice.drop 0x3d).take 1 = [0xe8#8] := by
+      rw [codeAtomRealizesSlice_slice_eq_of_bool hreal (off := 0x3d) (len := 1) (by decide)]; decide
+    rw [list_take_split slice 0x3d 1 4, hop, hCBs] at h; exact h
+  -- Materialize the 144-byte `rep stosq` target at `rsp1 + 0xa8`
+  refine X86.Reaches.mono_pre (by sep_perm : _ ⊢ (X86.ptsToUninit (rsp1 + 0xa8#64) 144 ∗ _)) ?_
+  refine X86.Reaches.materialize_uninit (rsp1 + 0xa8#64) 144 fun stosOld hstosLen => ?_
+  -- 00: sub $0x148, %rsp; 07: mov %edi, %r8d; 0a: xor %eax, %eax; 0c: mov $0x12, %ecx
+  let rb1 := (rb.writeReg64 .rsp rsp1).setRFlags (computeSub .Q64 (rb.readReg64 .rsp) 0x148#64 false rb.rflags.df).2
+  refine step_bind hc00 (step_sub_reg64_imm_eq (rb := rb) (r := .rsp) (imm := 0x148#64) (res := rsp1)
+    (hext _) (by decide) (by decide) rfl rfl rfl) (by sep_perm) ?_
+  let rb2 := rb1.writeReg64 .r8 ((sig.truncate 32).zeroExtend 64)
+  have hrb2_eq : rb1.writeReg64 .r8 (((rb1.readReg64 .rdi).truncate 32).zeroExtend 64) = rb2 := by
+    dsimp only [rb2, rb1, sig]; rw [readReg64_setRFlags_sa, readReg64_writeReg64_ne_sa _ (by decide)]
+  refine step_bind hc07 (step_mov_reg32_reg32_eq (rb := rb1) (rb' := rb2) (dst := .r8) (src := .rdi)
+    (hext _) (by decide) (by decide) rfl (bv64_add2_sa _ _ _ _ rfl) hrb2_eq) (by sep_perm) ?_
+  have hs0a := step_xor_reg32_self (cfg := cfg) (pc := pl.atomAddr sysv_signalAtomId + 0x0a#64)
+    (bs := [0x31#8, 0xc0#8]) (r := .rax) (rb := rb2) (hext _) (by decide) (by decide) rfl
+  refine step_bind_exists_pure hc0a (by
+      dsimp only [List.length_cons, List.length_nil] at hs0a
+      rw [bv64_add2_sa _ _ _ _ rfl] at hs0a; exact hs0a) (by sep_perm)
+    fun rb3 hag3 => ?_
+  have hreg3 : ∀ r, rb3.readReg64 r = (rb2.writeReg64 .rax 0#64).readReg64 r := fun r => agreeExcept_af_regs hag3 r
+  have hdf3 : rb3.rflags.df = false := hag3.2.2.1.2.2.2.2.2.2.symm.trans hdf
+  have hsp3 : rb3.readReg64 .rsp = rsp1 := by
+    rw [hreg3 .rsp, readReg64_writeReg64_ne_sa _ (by decide)]
+    dsimp only [rb2, rb1]; rw [readReg64_writeReg64_ne_sa _ (by decide), readReg64_setRFlags_sa, readReg64_writeReg64_self_sa]
+  have hsi3 : rb3.readReg64 .rsi = handler := by
+    rw [hreg3 .rsi, readReg64_writeReg64_ne_sa _ (by decide)]
+    dsimp only [rb2, rb1, handler]; rw [readReg64_writeReg64_ne_sa _ (by decide), readReg64_setRFlags_sa, readReg64_writeReg64_ne_sa _ (by decide)]
+  have hr8_3 : rb3.readReg64 .r8 = (sig.truncate 32).zeroExtend 64 := by
+    rw [hreg3 .r8, readReg64_writeReg64_ne_sa _ (by decide)]
+    dsimp only [rb2]; rw [readReg64_writeReg64_self_sa]
+  have hax3 : rb3.readReg64 .rax = 0#64 := (hreg3 .rax).trans (readReg64_writeReg64_self_sa _ _ _)
+  let rb4 := rb3.writeReg64 .rcx 18#64
+  refine step_bind hc0c (by
+      have h := step_mov_reg32_imm (cfg := cfg) (pc := pl.atomAddr sysv_signalAtomId + 0x0c#64) (imm := 0x12#64)
+        (bs := [0xb9#8, 0x12#8, 0x00#8, 0x00#8, 0x00#8]) (dst := .rcx) (rb := rb3)
+        (hext _) (by decide) (by decide) rfl
+      dsimp only [List.length_cons, List.length_nil] at h
+      rw [bv64_add2_sa _ _ _ _ rfl] at h; exact h) (by sep_perm) ?_
+  -- 11: lea 0xa8(%rsp), %rdi; 19: mov %rsi, 0xa0(%rsp); 21: mov %rsp, %rdx; 24: lea 0xa0(%rsp), %rsi
+  let rb5 := rb4.writeReg64 .rdi (rsp1 + 0xa8#64)
+  refine step_bind hc11 (by
+      have h := step_lea_baseDisp (cfg := cfg) (pc := pl.atomAddr sysv_signalAtomId + 0x11#64) (disp := 0xa8#64)
+        (bs := [0x48#8, 0x8d#8, 0xbc#8, 0x24#8, 0xa8#8, 0x00#8, 0x00#8, 0x00#8])
+        (dst := .rdi) (base := .rsp) (rb := rb4) (hext _) (by decide) (by decide) rfl
+      dsimp only [List.length_cons, List.length_nil] at h
+      have hsp' : rb4.readReg64 .rsp = rsp1 := (readReg64_writeReg64_ne_sa _ (by decide) _).trans hsp3
+      rw [hsp', bv64_add2_sa _ _ _ _ rfl] at h; exact h) (by sep_perm) ?_
+  have hsp5 : rb5.readReg64 .rsp = rsp1 :=
+    (readReg64_writeReg64_ne_sa _ (by decide) _).trans ((readReg64_writeReg64_ne_sa _ (by decide) _).trans hsp3)
+  refine step_bind hc19 (by
+      have h := step_mov_mem64_reg64_uninit (cfg := cfg) (pc := pl.atomAddr sysv_signalAtomId + 0x19#64) (disp := 0xa0#64)
+        (bs := [0x48#8, 0x89#8, 0xb4#8, 0x24#8, 0xa0#8, 0x00#8, 0x00#8, 0x00#8])
+        (base := .rsp) (src := .rsi) (rb := rb5) (hext _) (by decide) (by decide) rfl
+      have hsi' : rb5.readReg64 .rsi = handler :=
+        (readReg64_writeReg64_ne_sa _ (by decide) _).trans ((readReg64_writeReg64_ne_sa _ (by decide) _).trans hsi3)
+      dsimp only [List.length_cons, List.length_nil] at h
+      rw [hsp5, hsi', bv64_add2_sa _ _ _ _ rfl] at h; exact h) (by sep_perm) ?_
+  let rb6 := rb5.writeReg64 .rdx rsp1
+  refine step_bind hc21 (step_mov64_eq (rb := rb5) (rb' := rb6) (dst := .rdx) (src := .rsp)
+    (hext _) (by decide) (by decide) rfl (bv64_add2_sa _ _ _ _ rfl) hsp5 rfl) (by sep_perm) ?_
+  let rb7 := rb6.writeReg64 .rsi (rsp1 + 0xa0#64)
+  refine step_bind hc24 (by
+      have h := step_lea_baseDisp (cfg := cfg) (pc := pl.atomAddr sysv_signalAtomId + 0x24#64) (disp := 0xa0#64)
+        (bs := [0x48#8, 0x8d#8, 0xb4#8, 0x24#8, 0xa0#8, 0x00#8, 0x00#8, 0x00#8])
+        (dst := .rsi) (base := .rsp) (rb := rb6) (hext _) (by decide) (by decide) rfl
+      have hsp' : rb6.readReg64 .rsp = rsp1 := (readReg64_writeReg64_ne_sa _ (by decide) _).trans hsp5
+      dsimp only [List.length_cons, List.length_nil] at h
+      rw [hsp', bv64_add2_sa _ _ _ _ rfl] at h; exact h) (by sep_perm) ?_
+  -- 2c: rep stosq (18 qwords = 144 bytes zeroed at `rsp1 + 0xa8`)
+  have hlimA8 : (rsp1 + 0xa8#64).toNat + 18 * 8 ≤ 2 ^ 64 :=
+    rsp_sub_add_bound (d := 0x148) (a := 0xa8) (m := 144) h148 (by decide) (by decide)
+  have h7_3 : ∀ r : Reg64, r ≠ .rsi → r ≠ .rdx → r ≠ .rdi → r ≠ .rcx → rb7.readReg64 r = rb3.readReg64 r := by
+    intro r h1 h2 h3 h4
+    dsimp only [rb7, rb6, rb5, rb4]
+    rw [readReg64_writeReg64_ne_sa _ h1, readReg64_writeReg64_ne_sa _ h2,
+      readReg64_writeReg64_ne_sa _ h3, readReg64_writeReg64_ne_sa _ h4]
+  have hrcx7 : rb7.readReg64 .rcx = BitVec.ofNat 64 18 := by
+    dsimp only [rb7, rb6, rb5, rb4]
+    rw [readReg64_writeReg64_ne_sa _ (by decide), readReg64_writeReg64_ne_sa _ (by decide),
+      readReg64_writeReg64_ne_sa _ (by decide), readReg64_writeReg64_self_sa]
+  have hrdi7 : rb7.readReg64 .rdi = rsp1 + 0xa8#64 := by
+    dsimp only [rb7, rb6, rb5]
+    rw [readReg64_writeReg64_ne_sa _ (by decide), readReg64_writeReg64_ne_sa _ (by decide),
+      readReg64_writeReg64_self_sa]
+  have hs2c := rep_stosq_zero_loop (cfg := cfg) (pc := pl.atomAddr sysv_signalAtomId + 0x2c#64) (hext _) 18 rb7 stosOld
+    (by decide) (by decide) hstosLen
+    ((h7_3 .rax (by decide) (by decide) (by decide) (by decide)).trans hax3) hrcx7 hdf3 (by rw [hrdi7]; exact hlimA8)
+  rw [hrdi7, bv64_add2_sa _ _ _ _ rfl] at hs2c
+  let rb8 := (rb7.writeReg64 .rdi (rsp1 + 0xa8#64 + BitVec.ofNat 64 144)).writeReg64 .rcx 0#64
+  refine step_bind hc2c hs2c (by sep_perm) ?_
+  -- 2f: mov %r8d, %edi
+  let rb9 := rb8.writeReg64 .rdi ((sig.truncate 32).zeroExtend 64)
+  have hrb9_eq : rb8.writeReg64 .rdi (((rb8.readReg64 .r8).truncate 32).zeroExtend 64) = rb9 := by
+    have hr8_8 : rb8.readReg64 .r8 = (sig.truncate 32).zeroExtend 64 := by
+      dsimp only [rb8]
+      rw [readReg64_writeReg64_ne_sa _ (by decide), readReg64_writeReg64_ne_sa _ (by decide),
+        h7_3 .r8 (by decide) (by decide) (by decide) (by decide), hr8_3]
+    dsimp only [rb9]; rw [hr8_8, truncate32_zeroExtend64]
+  refine step_bind hc2f (step_mov_reg32_reg32_eq (rb := rb8) (rb' := rb9) (dst := .rdi) (src := .r8)
+    (hext _) (by decide) (by decide) rfl (bv64_add2_sa _ _ _ _ rfl) hrb9_eq) (by sep_perm) ?_
+  -- Split `List.replicate 144 0#8` at `rsp1 + 0xa8` into `128 + 4 + 12` to store `0x10000000` at `rsp1 + 0x128`
+  have hspRep : X86.ptsTo (rsp1 + 0xa8#64) .full (List.replicate 144 0#8) =
+      X86.ptsTo (rsp1 + 0xa8#64) .full (List.replicate 128 0#8) ∗
+      X86.ptsToU32 (rsp1 + 0x128#64) .full 0#32 ∗
+      X86.ptsTo (rsp1 + 0x12c#64) .full (List.replicate 12 0#8) := by
+    have h1 := X86.ptsTo_append (addr := rsp1 + 0xa8#64) (q := .full)
+      (bs1 := List.replicate 128 (0#8 : BitVec 8)) (bs2 := List.replicate 16 (0#8 : BitVec 8))
+      (by simp only [List.length_replicate]; omega)
+    have h2 := X86.ptsTo_append (addr := rsp1 + 0x128#64) (q := .full)
+      (bs1 := List.replicate 4 (0#8 : BitVec 8)) (bs2 := List.replicate 12 (0#8 : BitVec 8))
+      (by simp only [List.length_replicate]; decide)
+    have hrep144 : List.replicate 128 (0#8 : BitVec 8) ++ List.replicate 16 0#8 = List.replicate 144 0#8 := by
+      rw [List.eq_replicate_iff]
+      refine ⟨by simp, fun x hx => ?_⟩
+      rcases List.mem_append.mp hx with h | h <;> exact List.eq_of_mem_replicate h
+    have hrep16 : List.replicate 4 (0#8 : BitVec 8) ++ List.replicate 12 0#8 = List.replicate 16 0#8 := by
+      rw [List.eq_replicate_iff]
+      refine ⟨by simp, fun x hx => ?_⟩
+      rcases List.mem_append.mp hx with h | h <;> exact List.eq_of_mem_replicate h
+    rw [hrep144, List.length_replicate, bv64_add2_sa rsp1 0xa8#64 (BitVec.ofNat 64 128) 0x128#64 rfl] at h1
+    rw [hrep16, List.length_replicate, bv64_add2_sa rsp1 0x128#64 4#64 0x12c#64 rfl] at h2
+    dsimp only [X86.ptsToU32]; rw [show AsmCore.leBytes32 0#32 = List.replicate 4 0#8 from rfl, h1, h2]
+  rw [hspRep]
+  -- 32: movl $0x10000000, 0x128(%rsp)
+  have hsp9 : rb9.readReg64 .rsp = rsp1 := by
+    dsimp only [rb9, rb8]
+    rw [readReg64_writeReg64_ne_sa _ (by decide), readReg64_writeReg64_ne_sa _ (by decide),
+      readReg64_writeReg64_ne_sa _ (by decide), h7_3 .rsp (by decide) (by decide) (by decide) (by decide), hsp3]
+  refine step_bind hc32 (by
+      have h := step_mov_mem32_imm_ptsTo (cfg := cfg) (pc := pl.atomAddr sysv_signalAtomId + 0x32#64) (disp := 0x128#64)
+        (imm := 0x10000000#64)
+        (bs := [0xc7#8, 0x84#8, 0x24#8, 0x28#8, 0x01#8, 0x00#8, 0x00#8, 0x00#8, 0x00#8, 0x00#8, 0x10#8])
+        (base := .rsp) (rb := rb9) (vOld := 0#32) (hext _) (by decide) (by decide) rfl
+      dsimp only [List.length_cons, List.length_nil] at h
+      rw [hsp9, bv64_add2_sa _ _ _ _ rfl] at h; exact h) (by sep_perm) ?_
+  -- Join `signalActBytesX86 handler` at `rsp1 + 0xa0`
+  have hjoinAct :
+      (X86.ptsToU64 (rsp1 + 0xa0#64) .full handler ∗
+        X86.ptsTo (rsp1 + 0xa8#64) .full (List.replicate 128 0#8) ∗
+        X86.ptsToU32 (rsp1 + 0x128#64) .full 0x10000000#32 ∗
+        X86.ptsTo (rsp1 + 0x12c#64) .full (List.replicate 12 0#8)) =
+      X86.ptsTo (rsp1 + 0xa0#64) .full (signalActBytesX86 handler) := by
+    symm; unfold signalActBytesX86; dsimp only [X86.ptsToU64, X86.ptsToU32]
+    simp only [List.append_assoc]
+    have h8 : (AsmCore.leBytes64 handler).length = 8 := rfl
+    have h4 : (AsmCore.leBytes32 0x10000000#32).length = 4 := rfl
+    have h1 := X86.ptsTo_append (addr := rsp1 + 0xa0#64) (q := .full)
+      (bs1 := AsmCore.leBytes64 handler)
+      (bs2 := List.replicate 128 0#8 ++ (AsmCore.leBytes32 0x10000000#32 ++ List.replicate 12 0#8))
+      (by simp only [List.length_append, List.length_replicate, h8, h4]; decide)
+    have h2 := X86.ptsTo_append (addr := rsp1 + 0xa8#64) (q := .full)
+      (bs1 := List.replicate 128 0#8)
+      (bs2 := AsmCore.leBytes32 0x10000000#32 ++ List.replicate 12 0#8)
+      (by simp only [List.length_append, List.length_replicate, h4]; decide)
+    have h3 := X86.ptsTo_append (addr := rsp1 + 0x128#64) (q := .full)
+      (bs1 := AsmCore.leBytes32 0x10000000#32) (bs2 := List.replicate 12 0#8)
+      (by simp only [List.length_replicate, h4]; decide)
+    rw [h8, bv64_add2_sa rsp1 0xa0#64 8#64 0xa8#64 rfl] at h1
+    rw [List.length_replicate, bv64_add2_sa rsp1 0xa8#64 (BitVec.ofNat 64 128) 0x128#64 rfl] at h2
+    rw [h4, bv64_add2_sa rsp1 0x128#64 4#64 0x12c#64 rfl] at h3
+    rw [h1, h2, h3]
+  -- 3d: call __sigaction(sig, rsp1+0xa0, rsp1)
+  let rbCall := rb9.writeReg64 .rsp rspCall
+  have hs3d : X86.Reaches cfg (pl.atomAddr sysv_signalAtomId + 0x3d#64)
+      (X86.codeAt (pl.atomAddr sysv_signalAtomId + 0x3d#64) [0xe8#8, c0, c1, c2, c3] ∗
+        X86.regsOwn rb9 ∗ X86.ptsToUninit rspCall 8)
+      (fun pc' => ⌜pc' = pl.atomAddr sigactionAtomId⌝ ∗ X86.regsOwn rbCall ∗
+        X86.retSlot rspCall (pl.atomAddr sysv_signalAtomId + 0x42#64)) := by
+    have h := step_call_rel (cfg := cfg) (pc := pl.atomAddr sysv_signalAtomId + 0x3d#64)
+      (disp := (X86.Obj.word32OfBytesLE [c0, c1, c2, c3] 0).signExtend 64)
+      (bs := [0xe8#8, c0, c1, c2, c3]) (rb := rb9) (hext _) (by simp) (by simp) (decode_callRel_5 c0 c1 c2 c3)
+    dsimp only [List.length_cons, List.length_nil] at h
+    have hsp' : rb9.readReg64 .rsp - 8#64 = rspCall := by
+      rw [hsp9]; exact bv64_sub_sub_sa rsp 0x148#64 8#64 0x150#64 rfl
+    have hpc42 : pl.atomAddr sysv_signalAtomId + 0x3d#64 + BitVec.ofNat 64 5 =
+        pl.atomAddr sysv_signalAtomId + 0x42#64 := bv64_add2_sa _ _ _ _ rfl
+    rw [hsp', hCW, hpc42, hTgtSig] at h
+    exact (show X86.Reaches cfg (pl.atomAddr sysv_signalAtomId + 0x3d#64) _
+      (fun pc' => ⌜pc' = pl.atomAddr sigactionAtomId⌝ ∗ X86.regsOwn rbCall ∗
+        X86.retSlot rspCall (pl.atomAddr sysv_signalAtomId + 0x42#64)) from h)
+  refine step_bind hc3d hs3d (by sep_perm) ?_
+  have hcalCall : ∀ r ∈ ([.rbx, .rbp, .r12, .r13, .r14, .r15] : List Reg64),
+      rbCall.readReg64 r = rb.readReg64 r := by
+    intro r hr
+    have hne : r ≠ .rsp ∧ r ≠ .rdi ∧ r ≠ .rcx ∧ r ≠ .rsi ∧ r ≠ .rdx ∧ r ≠ .rax ∧ r ≠ .r8 := by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
+      rcases hr with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+    dsimp only [rbCall, rb9, rb8]
+    rw [readReg64_writeReg64_ne_sa _ hne.1, readReg64_writeReg64_ne_sa _ hne.2.1,
+      readReg64_writeReg64_ne_sa _ hne.2.2.1, readReg64_writeReg64_ne_sa _ hne.2.1,
+      h7_3 r hne.2.2.2.1 hne.2.2.2.2.1 hne.2.1 hne.2.2.1, hreg3 r,
+      readReg64_writeReg64_ne_sa _ hne.2.2.2.2.2.1]
+    dsimp only [rb2, rb1]
+    rw [readReg64_writeReg64_ne_sa _ hne.2.2.2.2.2.2, readReg64_setRFlags_sa,
+      readReg64_writeReg64_ne_sa _ hne.1]
+  refine X86.Reaches.mono_pre ?_
+    (hcont rbCall
+      (by dsimp only [rbCall, rb9]; rw [readReg64_writeReg64_ne_sa _ (by decide), readReg64_writeReg64_self_sa])
+      (by dsimp only [rbCall, rb9, rb8, rb7]; rw [readReg64_writeReg64_ne_sa _ (by decide),
+        readReg64_writeReg64_ne_sa _ (by decide), readReg64_writeReg64_ne_sa _ (by decide),
+        readReg64_writeReg64_ne_sa _ (by decide), readReg64_writeReg64_self_sa])
+      (by dsimp only [rbCall, rb9, rb8, rb7, rb6]; rw [readReg64_writeReg64_ne_sa _ (by decide),
+        readReg64_writeReg64_ne_sa _ (by decide), readReg64_writeReg64_ne_sa _ (by decide),
+        readReg64_writeReg64_ne_sa _ (by decide), readReg64_writeReg64_ne_sa _ (by decide),
+        readReg64_writeReg64_self_sa])
+      (readReg64_writeReg64_self_sa _ _ _) hdf3 hcalCall)
+  rw [← hjoinAct]; sep_perm
+
+/-- Opaque-frame epilogue core for `signal` (`0x42..0x57`): only 7 spatial atoms + `F`. -/
+private theorem signal_epilogue_core {cfg : RunCfg} {base rsp handler : BitVec 64} {pl : LinkPlacement}
+    {slice : List (BitVec 8)} {rb10 : X86Regs} {oldSa : AsmCore.SigAction}
+    {F : X86.SepProp} {post : BitVec 64 → X86.SepProp}
+    (hext : ∀ pc, cfg.prog.externAt? pc = none)
+    (hreal : codeAtomRealizesSlice sysv_signalAtom pl slice = true)
+    (hbase : base = pl.atomAddr sysv_signalAtomId)
+    (hax10 : rb10.readReg64 .rax = 0#64)
+    (hsp10 : rb10.readReg64 .rsp = rsp - 0x148#64)
+    (hdf10 : rb10.rflags.df = false)
+    (hcont : ∀ (rb14 : X86Regs),
+      let rsp1 := rsp - 0x148#64
+      let rspCall := rsp - 0x150#64
+      rb14.readReg64 .rax = oldSa.handler →
+      rb14.readReg64 .rsp = rsp →
+      rb14.rflags.df = false →
+      (∀ r ∈ ([.rbx, .rbp, .r12, .r13, .r14, .r15] : List Reg64), rb14.readReg64 r = rb10.readReg64 r) →
+      X86.Reaches cfg (base + 0x57#64)
+        (X86.codeAt base slice ∗ X86.regsOwn rb14 ∗
+          X86.ptsToUninit rspCall 8 ∗
+          X86.ptsToUninit rsp1 16 ∗
+          X86.ptsToUninit (rsp1 + 0x88#64) 4 ∗
+          X86.ptsToUninit (rsp1 + 0xa0#64) 152 ∗ F) post) :
+    let rsp1 := rsp - 0x148#64
+    let rspCall := rsp - 0x150#64
+    X86.Reaches cfg (base + 0x42#64)
+      (X86.codeAt base slice ∗ X86.regsOwn rb10 ∗
+        X86.retSlot rspCall (base + 0x42#64) ∗
+        X86.ptsTo rsp1 .full (AsmCore.leBytes64 oldSa.handler ++ AsmCore.leBytes64 oldSa.mask) ∗
+        X86.ptsTo (rsp1 + 0x88#64) .full (AsmCore.leBytes32 (oldSa.flags.truncate 32)) ∗
+        X86.ptsTo (rsp1 + 0xa0#64) .full (signalActBytesX86 handler) ∗ F) post := by
+  intro rsp1 rspCall
+  subst hbase
+  have hch42 : X86.codeAt (pl.atomAddr sysv_signalAtomId) slice ⊢
+      X86.codeAt (pl.atomAddr sysv_signalAtomId + BitVec.ofNat 64 0x42) _ :=
+    codeAt_atom_noReloc_eq hreal sysv_signal_chunk_42.1 (by rw [sysv_signal_len]; decide) sysv_signal_chunk_42.2
+  have hc42 := codeAt_from_chunk hch42 (relOff := 0) (len := 2) (sub := [0x85#8, 0xc0#8]) (off64 := 0x42#64) (by decide) (by decide) rfl rfl
+  have hc44 := codeAt_from_chunk hch42 (relOff := 2) (len := 7) (sub := [0x48#8, 0xc7#8, 0xc0#8, 0xff#8, 0xff#8, 0xff#8, 0xff#8]) (off64 := 0x44#64) (by decide) (by decide) rfl rfl
+  have hc4b := codeAt_from_chunk hch42 (relOff := 9) (len := 5) (sub := [0x48#8, 0x0f#8, 0x49#8, 0x04#8, 0x24#8]) (off64 := 0x4b#64) (by decide) (by decide) rfl rfl
+  have hc50 := codeAt_from_chunk hch42 (relOff := 14) (len := 7) (sub := [0x48#8, 0x81#8, 0xc4#8, 0x48#8, 0x01#8, 0x00#8, 0x00#8]) (off64 := 0x50#64) (by decide) (by decide) rfl rfl
+  have hspOld16 : X86.ptsTo rsp1 .full (AsmCore.leBytes64 oldSa.handler ++ AsmCore.leBytes64 oldSa.mask) =
+      X86.ptsToU64 rsp1 .full oldSa.handler ∗ X86.ptsTo (rsp1 + 8#64) .full (AsmCore.leBytes64 oldSa.mask) := by
+    dsimp only [X86.ptsToU64]
+    have h := X86.ptsTo_append (addr := rsp1) (q := .full)
+      (bs1 := AsmCore.leBytes64 oldSa.handler) (bs2 := AsmCore.leBytes64 oldSa.mask)
+      (by simp only [AtomSep.Pure.leBytes64_length]; decide)
+    rw [AtomSep.Pure.leBytes64_length] at h; exact h
+  rw [hspOld16]
+  have hs42 := step_test_reg32_self (cfg := cfg) (pc := pl.atomAddr sysv_signalAtomId + 0x42#64)
+    (bs := [0x85#8, 0xc0#8]) (r := .rax) (rb := rb10) (hext _) (by decide) (by decide) rfl
+  refine step_bind_exists_pure hc42 (by
+      dsimp only [List.length_cons, List.length_nil] at hs42
+      rw [bv64_add2_sa _ _ _ _ rfl] at hs42; exact hs42) (by sep_perm)
+    fun rb11 hag11 => ?_
+  have hreg11 : ∀ r, rb11.readReg64 r = rb10.readReg64 r := fun r => agreeExcept_af_regs hag11 r
+  have hdf11 : rb11.rflags.df = false := hag11.2.2.1.2.2.2.2.2.2.symm.trans hdf10
+  have hns11 : evalCond .ns rb11.rflags = true := by
+    have hsf : rb11.rflags.sf = false := by
+      rw [← hag11.2.2.1.2.2.2.2.1 (by decide), hax10, hdf10]
+      exact computeLogicFlags_sf_d32_zero
+    simp [evalCond, hsf]
+  let rb12 := rb11.writeReg64 .rax 0xffffffffffffffff#64
+  refine step_bind hc44 (by
+      have h := step_mov_reg64_imm (cfg := cfg) (pc := pl.atomAddr sysv_signalAtomId + 0x44#64)
+        (imm := 0xffffffffffffffff#64)
+        (bs := [0x48#8, 0xc7#8, 0xc0#8, 0xff#8, 0xff#8, 0xff#8, 0xff#8]) (dst := .rax) (rb := rb11)
+        (hext _) (by decide) (by decide) rfl
+      dsimp only [List.length_cons, List.length_nil] at h
+      rw [bv64_add2_sa _ _ _ _ rfl] at h; exact h) (by sep_perm) ?_
+  let rb13 := rb12.writeReg64 .rax oldSa.handler
+  refine step_bind hc4b (by
+      have h := step_cmovcc_reg64_mem64 (cfg := cfg) (pc := pl.atomAddr sysv_signalAtomId + 0x4b#64) (disp := 0#64)
+        (v := oldSa.handler) (bs := [0x48#8, 0x0f#8, 0x49#8, 0x04#8, 0x24#8]) (cc := .ns)
+        (dst := .rax) (base := .rsp) (rb := rb12) (q := .full)
+        (hext _) (by decide) (by decide) rfl
+      have hsp' : rb12.readReg64 .rsp + 0#64 = rsp1 := by
+        rw [readReg64_writeReg64_ne_sa _ (by decide), hreg11 .rsp, hsp10, BitVec.add_zero]
+      have hns' : evalCond .ns rb12.rflags = true := hns11
+      dsimp only [List.length_cons, List.length_nil] at h
+      rw [hsp', hns', bv64_add2_sa _ _ _ _ rfl] at h
+      simpa [rb13] using h) (by sep_perm) ?_
+  -- Reclaim all 4 local stack slots (only 7 atoms in goal!)
+  refine X86.Reaches.mono_pre (by sep_perm :
+      _ ⊢ (X86.retSlot rspCall (pl.atomAddr sysv_signalAtomId + 0x42#64) ∗ _)) ?_
+  refine reclaim_retSlot_sa ?_
+  refine X86.Reaches.mono_pre (by sep_perm :
+      _ ⊢ ((X86.ptsToU64 rsp1 .full oldSa.handler ∗ X86.ptsTo (rsp1 + 8#64) .full (AsmCore.leBytes64 oldSa.mask)) ∗ _)) ?_
+  rw [← hspOld16]
+  refine reclaim_ptsTo_sa ?_
+  rw [show (AsmCore.leBytes64 oldSa.handler ++ AsmCore.leBytes64 oldSa.mask).length = 16 from rfl]
+  refine X86.Reaches.mono_pre (by sep_perm :
+      _ ⊢ (X86.ptsTo (rsp1 + 0x88#64) .full (AsmCore.leBytes32 (oldSa.flags.truncate 32)) ∗ _)) ?_
+  refine reclaim_ptsTo_sa ?_
+  rw [show (AsmCore.leBytes32 (oldSa.flags.truncate 32)).length = 4 from rfl]
+  refine X86.Reaches.mono_pre (by sep_perm :
+      _ ⊢ (X86.ptsTo (rsp1 + 0xa0#64) .full (signalActBytesX86 handler) ∗ _)) ?_
+  refine reclaim_ptsTo_sa ?_
+  rw [length_signalActBytesX86 handler]
+  -- 50: add $0x148, %rsp
+  have hsp13 : rb13.readReg64 .rsp = rsp1 := by
+    dsimp only [rb13, rb12]
+    rw [readReg64_writeReg64_ne_sa _ (by decide), readReg64_writeReg64_ne_sa _ (by decide), hreg11 .rsp, hsp10]
+  have hadd : rb13.readReg64 .rsp + 0x148#64 = rsp := by
+    rw [hsp13]; exact BitVec.sub_add_cancel rsp 0x148#64
+  let rb14 := (rb13.writeReg64 .rsp rsp).setRFlags
+    (computeAdd .Q64 (rb13.readReg64 .rsp) 0x148#64 false rb13.rflags.df).2
+  refine step_bind hc50 (step_add_reg64_imm_eq (rb := rb13) (r := .rsp) (imm := 0x148#64) (res := rsp)
+    (hext _) (by decide) (by decide) rfl (bv64_add2_sa _ _ _ _ rfl) hadd) (by sep_perm) ?_
+  have hcal14 : ∀ r ∈ ([.rbx, .rbp, .r12, .r13, .r14, .r15] : List Reg64),
+      rb14.readReg64 r = rb10.readReg64 r := by
+    intro r hr
+    have hne : r ≠ .rsp ∧ r ≠ .rax := by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
+      rcases hr with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+    dsimp only [rb14, rb13, rb12]
+    rw [readReg64_setRFlags_sa, readReg64_writeReg64_ne_sa _ hne.1,
+      readReg64_writeReg64_ne_sa _ hne.2, readReg64_writeReg64_ne_sa _ hne.2, hreg11 r]
+  refine X86.Reaches.mono_pre ?_
+    (hcont rb14
+      (by dsimp only [rb14, rb13]; rw [readReg64_setRFlags_sa, readReg64_writeReg64_ne_sa _ (by decide), readReg64_writeReg64_self_sa])
+      (by dsimp only [rb14]; rw [readReg64_setRFlags_sa, readReg64_writeReg64_self_sa])
+      (by dsimp only [rb14, rb13, rb12]; rw [rflags_setRFlags_sa, df_computeAdd_Q64_sa,
+        rflags_writeReg64_sa, rflags_writeReg64_sa]; exact hdf11)
+      hcal14)
+  sep_perm
 
 public section
 
@@ -5369,50 +6373,14 @@ theorem signal_fnSpecAt
   refine X86.reaches_pure_elim fun ⟨hsig, hdisp⟩ => ?_
   refine X86.Reaches.mono_pre (by sep_perm : _ ⊢ (X86.stackBytes rsp cap ∗ _)) ?_
   refine reaches_stackBytes_bounds fun hcapRsp _ => ?_
-  have hcapRsp' : cap ≤ rsp.toNat := hcapRsp
   have h148 : 0x148 ≤ rsp.toNat := by omega
   refine X86.Reaches.mono_pre (by sep_perm : _ ⊢ (CodeAtomLoaded sysv_signalAtom pl ∗ _)) ?_
   refine reaches_of_codeAtomLoaded fun slice hreal => ?_
   let base := pl.atomAddr sysv_signalAtomId
   have hidEq : X86.codeAt (pl.atomAddr sysv_signalAtom.id) slice = X86.codeAt base slice := rfl
   rw [hidEq]
-  have hlen : slice.length = 88 := by rw [(codeAtomRealizesSlice_bounds hreal).1, sysv_signal_len]
-  have hno : ∀ off len sub, off + len ≤ 88 → sliceHasNoReloc sysv_signalAtom.relocs off len = true →
-      (sysv_signalAtom.bytes.drop off).take len = sub →
-      X86.codeAt base slice ⊢ X86.codeAt (base + BitVec.ofNat 64 off) sub :=
-    fun off len sub hle hdisj hsub =>
-      codeAt_atom_noReloc_eq hreal hdisj (by rw [sysv_signal_len]; exact hle) hsub
-  have hc00 : X86.codeAt base slice ⊢ X86.codeAt base [0x48#8, 0x81#8, 0xec#8, 0x48#8, 0x01#8, 0x00#8, 0x00#8] := by
-    have h := hno 0 7 [0x48#8, 0x81#8, 0xec#8, 0x48#8, 0x01#8, 0x00#8, 0x00#8] (by decide) (by decide +kernel) (by decide +kernel)
-    rw [BitVec.add_zero] at h; exact h
-  have hc07 := hno 7 3 [0x41#8, 0x89#8, 0xf8#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc0a := hno 0x0a 2 [0x31#8, 0xc0#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc0c := hno 0x0c 5 [0xb9#8, 0x12#8, 0x00#8, 0x00#8, 0x00#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc11 := hno 0x11 8 [0x48#8, 0x8d#8, 0xbc#8, 0x24#8, 0xa8#8, 0x00#8, 0x00#8, 0x00#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc19 := hno 0x19 8 [0x48#8, 0x89#8, 0xb4#8, 0x24#8, 0xa0#8, 0x00#8, 0x00#8, 0x00#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc21 := hno 0x21 3 [0x48#8, 0x89#8, 0xe2#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc24 := hno 0x24 8 [0x48#8, 0x8d#8, 0xb4#8, 0x24#8, 0xa0#8, 0x00#8, 0x00#8, 0x00#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc2c := hno 0x2c 3 [0xf3#8, 0x48#8, 0xab#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc2f := hno 0x2f 3 [0x44#8, 0x89#8, 0xc7#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc32 := hno 0x32 11 [0xc7#8, 0x84#8, 0x24#8, 0x28#8, 0x01#8, 0x00#8, 0x00#8, 0x00#8, 0x00#8, 0x00#8, 0x10#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc42 := hno 0x42 2 [0x85#8, 0xc0#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc44 := hno 0x44 7 [0x48#8, 0xc7#8, 0xc0#8, 0xff#8, 0xff#8, 0xff#8, 0xff#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc4b := hno 0x4b 5 [0x48#8, 0x0f#8, 0x49#8, 0x04#8, 0x24#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc50 := hno 0x50 7 [0x48#8, 0x81#8, 0xc4#8, 0x48#8, 0x01#8, 0x00#8, 0x00#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hc57 := hno 0x57 1 [0xc3#8] (by decide) (by decide +kernel) (by decide +kernel)
-  have hTgtSig : (base + 0x42#64) + (X86.Obj.word32OfBytesLE slice 0x3e).signExtend 64 =
-      pl.atomAddr sigactionAtomId := by
-    have h := codeAtomRealizesSlice_pc32_plt32_targetBase hreal
-      (r := { offset := 0x3e, kind := .plt32, target := .sym "__sigaction" false, addend := (-4) })
-      (by rw [sysv_signal_relocs_eq]; decide) (Or.inr rfl) (sysv_signal_notTls _) hpl.hSigactionDef 0x42
-    dsimp only at h; refine h.trans ?_; change pl.symAddr "__sigaction" + 0#64 = _
-    rw [BitVec.add_zero, hpl.hSigactionAddr]
-  obtain ⟨c0, c1, c2, c3, hCBs, hCW⟩ := slice_word32_take4 (slice := slice) (off := 0x3e) (by omega)
-  have hc3d : X86.codeAt base slice ⊢ X86.codeAt (base + 0x3d#64) [0xe8#8, c0, c1, c2, c3] := by
-    have h := codeAt_atom_subslice hreal (off := 0x3d) (len := 5) (by rw [sysv_signal_len]; decide)
-    have hop : (slice.drop 0x3d).take 1 = [0xe8#8] := by
-      rw [codeAtomRealizesSlice_slice_eq_of_bool hreal (off := 0x3d) (len := 1) (by decide)]; decide
-    rw [list_take_split slice 0x3d 1 4, hop, hCBs] at h; exact h
+  have hc57 : X86.codeAt base slice ⊢ X86.codeAt (base + 0x57#64) [0xc3#8] :=
+    codeAt_atom_noReloc_eq hreal (off := 0x57) (len := 1) (by decide +kernel) (by rw [sysv_signal_len]; decide) (by decide +kernel)
   -- Split `stackBytes rsp cap` (`0x150 = 8 + 16 + 120 + 4 + 20 + 8 + 144 + 16`)
   have hstkSp : X86.stackBytes rsp cap ⊢
       (X86.stackBytes rspCall (cap - 0x150) ∗ X86.ptsToUninit rspCall 8 ∗
@@ -5429,183 +6397,46 @@ theorem signal_fnSpecAt
     have ha5 := X86.ptsToUninit_add (addr := rsp1 + 0x8c#64) (n := 20) (m := 0xa8) (by decide)
     have ha6 := X86.ptsToUninit_add (addr := rsp1 + 0xa0#64) (n := 8) (m := 0xa0) (by decide)
     have ha7 := X86.ptsToUninit_add (addr := rsp1 + 0xa8#64) (n := 144) (m := 16) (by decide)
-    rw [show rspCall + 8#64 = rsp1 by dsimp only [rspCall, rsp1]; bv_omega] at ha1
-    rw [show rsp1 + 16#64 + BitVec.ofNat 64 120 = rsp1 + 0x88#64 by bv_omega] at ha3
-    rw [show rsp1 + 0x88#64 + 4#64 = rsp1 + 0x8c#64 by bv_omega] at ha4
-    rw [show rsp1 + 0x8c#64 + BitVec.ofNat 64 20 = rsp1 + 0xa0#64 by bv_omega] at ha5
-    rw [show rsp1 + 0xa0#64 + 8#64 = rsp1 + 0xa8#64 by bv_omega] at ha6
-    rw [show rsp1 + 0xa8#64 + BitVec.ofNat 64 144 = rsp1 + 0x138#64 by bv_omega] at ha7
+    rw [bv64_sub_add_sub_sa rsp 0x150#64 8#64 0x148#64 rfl] at ha1
+    rw [bv64_add2_sa rsp1 16#64 (BitVec.ofNat 64 120) 0x88#64 rfl] at ha3
+    rw [bv64_add2_sa rsp1 0x88#64 4#64 0x8c#64 rfl] at ha4
+    rw [bv64_add2_sa rsp1 0x8c#64 (BitVec.ofNat 64 20) 0xa0#64 rfl] at ha5
+    rw [bv64_add2_sa rsp1 0xa0#64 8#64 0xa8#64 rfl] at ha6
+    rw [bv64_add2_sa rsp1 0xa8#64 (BitVec.ofNat 64 144) 0x138#64 rfl] at ha7
     rw [show (0x150 : Nat) = 8 + 0x148 from rfl, ha1, show (0x148 : Nat) = 16 + 0x138 from rfl, ha2,
         show (0x138 : Nat) = 120 + 0xc0 from rfl, ha3, show (0xc0 : Nat) = 4 + 0xbc from rfl, ha4,
         show (0xbc : Nat) = 20 + 0xa8 from rfl, ha5, show (0xa8 : Nat) = 8 + 0xa0 from rfl, ha6,
         show (0xa0 : Nat) = 144 + 16 from rfl, ha7]
     sep_perm
-  refine X86.Reaches.mono_pre (by
-      refine X86.Entails.trans (by sep_perm : _ ⊢ (X86.stackBytes rsp cap ∗ _))
-        (X86.Entails.trans (X86.sepConj_mono_left _ hstkSp) (by sep_perm))) ?_
-  -- Materialize the 144-byte `rep stosq` target at `rsp1 + 0xa8`
-  refine X86.Reaches.mono_pre (by sep_perm : _ ⊢ (X86.ptsToUninit (rsp1 + 0xa8#64) 144 ∗ _)) ?_
-  refine X86.Reaches.materialize_uninit (rsp1 + 0xa8#64) 144 fun stosOld hstosLen => ?_
-  -- 00: sub $0x148, %rsp; 07: mov %edi, %r8d; 0a: xor %eax, %eax; 0c: mov $0x12, %ecx
-  have hs00 := step_sub_reg64_imm (cfg := cfg) (pc := base) (imm := 0x148#64)
-    (bs := [0x48#8, 0x81#8, 0xec#8, 0x48#8, 0x01#8, 0x00#8, 0x00#8]) (r := .rsp) (rb := rb)
-    (hext _) (by decide) (by decide) (by decide)
-  have hsub0 : rb.readReg64 .rsp - 0x148#64 = rsp1 := rfl
-  refine step_bind hc00 (by simpa [hsub0] using hs00) (by sep_perm) ?_
-  let rb1 := (rb.writeReg64 .rsp rsp1).setRFlags (computeSub .Q64 (rb.readReg64 .rsp) 0x148#64 false rb.rflags.df).2
-  let rb2 := rb1.writeReg64 .r8 ((sig.truncate 32).zeroExtend 64)
-  refine step_bind hc07 (by
-      have h := step_mov_reg32_reg32 (cfg := cfg) (pc := base + 7#64) (bs := [0x41#8, 0x89#8, 0xf8#8])
-        (dst := .r8) (src := .rdi) (rb := rb1) (hext _) (by decide) (by decide) (by decide)
-      simpa [rb2, sig, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
-  have hs0a := step_xor_reg32_self (cfg := cfg) (pc := base + 0x0a#64)
-    (bs := [0x31#8, 0xc0#8]) (r := .rax) (rb := rb2) (hext _) (by decide) (by decide) (by decide)
-  refine step_bind_exists_pure hc0a (by simpa [bv64_add_ofNat_sa] using hs0a) (by sep_perm)
-    fun rb3 hag3 => ?_
-  have hreg3 : ∀ r, rb3.readReg64 r = (rb2.writeReg64 .rax 0#64).readReg64 r := fun r => agreeExcept_af_regs hag3 r
-  have hdf3 : rb3.rflags.df = false := hag3.2.2.1.2.2.2.2.2.2.symm.trans hdf
-  let rb4 := rb3.writeReg64 .rcx 18#64
-  refine step_bind hc0c (by
-      have h := step_mov_reg32_imm (cfg := cfg) (pc := base + 0x0c#64) (imm := 0x12#64)
-        (bs := [0xb9#8, 0x12#8, 0x00#8, 0x00#8, 0x00#8]) (dst := .rcx) (rb := rb3)
-        (hext _) (by decide) (by decide) (by decide)
-      simpa [rb4, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
-  -- 11: lea 0xa8(%rsp), %rdi; 19: mov %rsi, 0xa0(%rsp); 21: mov %rsp, %rdx; 24: lea 0xa0(%rsp), %rsi
-  let rb5 := rb4.writeReg64 .rdi (rsp1 + 0xa8#64)
-  refine step_bind hc11 (by
-      have h := step_lea_baseDisp (cfg := cfg) (pc := base + 0x11#64) (disp := 0xa8#64)
-        (bs := [0x48#8, 0x8d#8, 0xbc#8, 0x24#8, 0xa8#8, 0x00#8, 0x00#8, 0x00#8])
-        (dst := .rdi) (base := .rsp) (rb := rb4) (hext _) (by decide) (by decide) (by decide)
-      have hsp' : rb4.readReg64 .rsp = rsp1 := hreg3 .rsp
-      simpa [rb5, hsp', bv64_add_ofNat_sa] using h) (by sep_perm) ?_
-  refine step_bind hc19 (by
-      have h := step_mov_mem64_reg64_uninit (cfg := cfg) (pc := base + 0x19#64) (disp := 0xa0#64)
-        (bs := [0x48#8, 0x89#8, 0xb4#8, 0x24#8, 0xa0#8, 0x00#8, 0x00#8, 0x00#8])
-        (base := .rsp) (src := .rsi) (rb := rb5) (hext _) (by decide) (by decide) (by decide)
-      have hsp' : rb5.readReg64 .rsp = rsp1 := hreg3 .rsp
-      have hsi' : rb5.readReg64 .rsi = handler := hreg3 .rsi
-      simpa [hsp', hsi', bv64_add_ofNat_sa] using h) (by sep_perm) ?_
-  let rb6 := rb5.writeReg64 .rdx rsp1
-  refine step_bind hc21 (step_mov64_eq (rb := rb5) (rb' := rb6) (dst := .rdx) (src := .rsp)
-    (hext _) (by decide) (by decide) (by decide) (bv64_add_ofNat_sa _ _ _) (hreg3 .rsp) rfl) (by sep_perm) ?_
-  let rb7 := rb6.writeReg64 .rsi (rsp1 + 0xa0#64)
-  refine step_bind hc24 (by
-      have h := step_lea_baseDisp (cfg := cfg) (pc := base + 0x24#64) (disp := 0xa0#64)
-        (bs := [0x48#8, 0x8d#8, 0xb4#8, 0x24#8, 0xa0#8, 0x00#8, 0x00#8, 0x00#8])
-        (dst := .rsi) (base := .rsp) (rb := rb6) (hext _) (by decide) (by decide) (by decide)
-      have hsp' : rb6.readReg64 .rsp = rsp1 := hreg3 .rsp
-      simpa [rb7, hsp', bv64_add_ofNat_sa] using h) (by sep_perm) ?_
-  -- 2c: rep stosq (18 qwords = 144 bytes zeroed at `rsp1 + 0xa8`)
-  have hcap544 : 544 ≤ cap := hcap
-  have hlimA8 : (rsp1 + 0xa8#64).toNat + 18 * 8 ≤ 2 ^ 64 :=
-    rsp_sub_add_bound (d := 0x148) (a := 0xa8) (m := 144) (by omega) (by decide) (by decide)
-  have hs2c := rep_stosq_zero_loop (cfg := cfg) (pc := base + 0x2c#64) (hext _) 18 rb7 stosOld
-    (by decide) (by decide) hstosLen (hreg3 .rax) rfl hdf3 hlimA8
-  have hrdi7 : rb7.readReg64 .rdi = rsp1 + 0xa8#64 := rfl
-  rw [hrdi7] at hs2c
-  let rb8 := (rb7.writeReg64 .rdi (rsp1 + 0xa8#64 + BitVec.ofNat 64 144)).writeReg64 .rcx 0#64
-  have hpc2f : base + 0x2c#64 + 3#64 = base + 0x2f#64 := by bv_omega
-  rw [hpc2f] at hs2c
-  refine step_bind hc2c hs2c (by sep_perm) ?_
-  -- 2f: mov %r8d, %edi
-  let rb9 := rb8.writeReg64 .rdi ((sig.truncate 32).zeroExtend 64)
-  refine step_bind hc2f (by
-      have h := step_mov_reg32_reg32 (cfg := cfg) (pc := base + 0x2f#64) (bs := [0x44#8, 0x89#8, 0xc7#8])
-        (dst := .rdi) (src := .r8) (rb := rb8) (hext _) (by decide) (by decide) (by decide)
-      have hr8' : ((rb8.readReg64 .r8).truncate 32).zeroExtend 64 = (sig.truncate 32).zeroExtend 64 := by
-        change (((rb3.readReg64 .r8).truncate 32).zeroExtend 64) = _
-        rw [hreg3 .r8]; change (((sig.truncate 32).zeroExtend 64).truncate 32).zeroExtend 64 = _
-        rw [truncate32_zeroExtend64]
-      have hpc32 : base + 0x2f#64 + BitVec.ofNat 64 ([0x44#8, 0x89#8, 0xc7#8].length) = base + 0x32#64 := by
-        dsimp only [List.length_cons, List.length_nil]; bv_omega
-      rw [hr8', hpc32] at h; exact h) (by sep_perm) ?_
-  -- Split `List.replicate 144 0#8` at `rsp1 + 0xa8` into `128 + 4 + 12` to store `0x10000000` at `rsp1 + 0x128`
-  have hspRep : X86.ptsTo (rsp1 + 0xa8#64) .full (List.replicate 144 0#8) =
-      X86.ptsTo (rsp1 + 0xa8#64) .full (List.replicate 128 0#8) ∗
-      X86.ptsToU32 (rsp1 + 0x128#64) .full 0#32 ∗
-      X86.ptsTo (rsp1 + 0x12c#64) .full (List.replicate 12 0#8) := by
-    have h1 := X86.ptsTo_append (addr := rsp1 + 0xa8#64) (q := .full)
-      (bs1 := List.replicate 128 (0#8 : BitVec 8)) (bs2 := List.replicate 16 (0#8 : BitVec 8))
-      (by simp only [List.length_replicate]; omega)
-    have h2 := X86.ptsTo_append (addr := rsp1 + 0x128#64) (q := .full)
-      (bs1 := List.replicate 4 (0#8 : BitVec 8)) (bs2 := List.replicate 12 (0#8 : BitVec 8))
-      (by simp only [List.length_replicate]; decide)
-    have hrep144 : List.replicate 128 (0#8 : BitVec 8) ++ List.replicate 16 0#8 = List.replicate 144 0#8 := by
-      rw [List.eq_replicate_iff]
-      refine ⟨by simp, fun x hx => ?_⟩
-      rcases List.mem_append.mp hx with h | h <;> exact List.eq_of_mem_replicate h
-    have hrep16 : List.replicate 4 (0#8 : BitVec 8) ++ List.replicate 12 0#8 = List.replicate 16 0#8 := by
-      rw [List.eq_replicate_iff]
-      refine ⟨by simp, fun x hx => ?_⟩
-      rcases List.mem_append.mp hx with h | h <;> exact List.eq_of_mem_replicate h
-    rw [hrep144, List.length_replicate, show rsp1 + 0xa8#64 + BitVec.ofNat 64 128 = rsp1 + 0x128#64 by bv_omega] at h1
-    rw [hrep16, List.length_replicate, show rsp1 + 0x128#64 + 4#64 = rsp1 + 0x12c#64 by bv_omega] at h2
-    dsimp only [X86.ptsToU32]; rw [show AsmCore.leBytes32 0#32 = List.replicate 4 0#8 from rfl, h1, h2]
-  rw [hspRep]
-  -- 32: movl $0x10000000, 0x128(%rsp)
-  refine step_bind hc32 (by
-      have h := step_mov_mem32_imm_ptsTo (cfg := cfg) (pc := base + 0x32#64) (disp := 0x128#64)
-        (imm := 0x10000000#64)
-        (bs := [0xc7#8, 0x84#8, 0x24#8, 0x28#8, 0x01#8, 0x00#8, 0x00#8, 0x00#8, 0x00#8, 0x00#8, 0x10#8])
-        (base := .rsp) (rb := rb9) (vOld := 0#32) (hext _) (by decide) (by decide) (by decide)
-      have hsp' : rb9.readReg64 .rsp = rsp1 := hreg3 .rsp
-      simpa [hsp', bv64_add_ofNat_sa] using h) (by sep_perm) ?_
-  -- Join `signalActBytesX86 handler` at `rsp1 + 0xa0`
-  have hjoinAct :
-      (X86.ptsToU64 (rsp1 + 0xa0#64) .full handler ∗
-        X86.ptsTo (rsp1 + 0xa8#64) .full (List.replicate 128 0#8) ∗
-        X86.ptsToU32 (rsp1 + 0x128#64) .full 0x10000000#32 ∗
-        X86.ptsTo (rsp1 + 0x12c#64) .full (List.replicate 12 0#8)) =
-      X86.ptsTo (rsp1 + 0xa0#64) .full (signalActBytesX86 handler) := by
-    symm; unfold signalActBytesX86; dsimp only [X86.ptsToU64, X86.ptsToU32]
-    simp only [List.append_assoc]
-    have h8 : (AsmCore.leBytes64 handler).length = 8 := rfl
-    have h4 : (AsmCore.leBytes32 0x10000000#32).length = 4 := rfl
-    have h1 := X86.ptsTo_append (addr := rsp1 + 0xa0#64) (q := .full)
-      (bs1 := AsmCore.leBytes64 handler)
-      (bs2 := List.replicate 128 0#8 ++ (AsmCore.leBytes32 0x10000000#32 ++ List.replicate 12 0#8))
-      (by simp only [List.length_append, List.length_replicate, h8, h4]; decide)
-    have h2 := X86.ptsTo_append (addr := rsp1 + 0xa8#64) (q := .full)
-      (bs1 := List.replicate 128 0#8)
-      (bs2 := AsmCore.leBytes32 0x10000000#32 ++ List.replicate 12 0#8)
-      (by simp only [List.length_append, List.length_replicate, h4]; decide)
-    have h3 := X86.ptsTo_append (addr := rsp1 + 0x128#64) (q := .full)
-      (bs1 := AsmCore.leBytes32 0x10000000#32) (bs2 := List.replicate 12 0#8)
-      (by simp only [List.length_replicate, h4]; decide)
-    rw [h8, show rsp1 + 0xa0#64 + 8#64 = rsp1 + 0xa8#64 by bv_omega] at h1
-    rw [List.length_replicate, show rsp1 + 0xa8#64 + BitVec.ofNat 64 128 = rsp1 + 0x128#64 by bv_omega] at h2
-    rw [h4, show rsp1 + 0x128#64 + 4#64 = rsp1 + 0x12c#64 by bv_omega] at h3
-    rw [h1, h2, h3]
-  -- 3d: call __sigaction(sig, rsp1+0xa0, rsp1)
-  let rbCall := rb9.writeReg64 .rsp rspCall
-  have hs3d : X86.Reaches cfg (base + 0x3d#64)
-      (X86.codeAt (base + 0x3d#64) [0xe8#8, c0, c1, c2, c3] ∗ X86.regsOwn rb9 ∗ X86.ptsToUninit rspCall 8)
-      (fun pc' => ⌜pc' = pl.atomAddr sigactionAtomId⌝ ∗ X86.regsOwn rbCall ∗
-        X86.retSlot rspCall (base + 0x42#64)) := by
-    have h := step_call_rel (cfg := cfg) (pc := base + 0x3d#64)
-      (disp := (X86.Obj.word32OfBytesLE [c0, c1, c2, c3] 0).signExtend 64)
-      (bs := [0xe8#8, c0, c1, c2, c3]) (rb := rb9) (hext _) (by simp) (by simp) (decode_callRel_5 c0 c1 c2 c3)
-    dsimp only [List.length_cons, List.length_nil] at h
-    have hsp' : rb9.readReg64 .rsp - 8#64 = rspCall := by
-      change rb3.readReg64 .rsp - 8#64 = _; rw [hreg3 .rsp]; exact bv64_sub148_sub8 rsp
-    rw [hsp', hCW, show base + 0x3d#64 + BitVec.ofNat 64 5 = base + 0x42#64 by bv_omega, hTgtSig] at h
-    exact (show X86.Reaches cfg (base + 0x3d#64) _
-      (fun pc' => ⌜pc' = pl.atomAddr sigactionAtomId⌝ ∗ X86.regsOwn rbCall ∗
-        X86.retSlot rspCall (base + 0x42#64)) from h)
-  refine step_bind hc3d hs3d (by sep_perm) ?_
+  -- Package untouched resources into two bundles (`Fcall` passed to `__sigaction`, `Fkeep` framed across call)
+  let Fcall : X86.SepProp :=
+    sigactionCodeBundle pl ∗ tlsRes none ∗ x86V4Arch.ditInv .erased ∗
+    X86.stackBytes rspCall (cap - 0x150) ∗
+    X86.sigActionsOwn acts ∗ X86.sigMaskOwn 0#64 ∗ MuslSigactionGlobals pl ∗
+    X86.ptsTo (pl.symAddr "__libc" + 1#64) dqThr [thrByte] ∗
+    X86.ptsToUninit rsp1 16 ∗ X86.ptsToUninit (rsp1 + 0x88#64) 4
+  let Fkeep : X86.SepProp :=
+    X86.retSlot rsp retAddr ∗
+    X86.ptsToUninit (rsp1 + 16#64) 120 ∗ X86.ptsToUninit (rsp1 + 0x8c#64) 20 ∗
+    X86.ptsToUninit (rsp1 + 0x138#64) 16
+  refine X86.Reaches.mono_pre ?_
+    (signal_setup_core (rb := rb) (F := Fcall ∗ Fkeep) hext hreal hpl hdf h148
+      (fun rbCall hdiC hsiC hdxC hspC hdfC hcalC => ?_) rfl)
+  · exact X86.Entails.trans (by sep_perm : _ ⊢ (X86.stackBytes rsp cap ∗ _))
+      (X86.Entails.trans (X86.sepConj_mono_left _ hstkSp) (by dsimp only [Fcall, Fkeep]; sep_perm))
+  -- Call `__sigaction(sig, rsp1+0xa0, rsp1)` with small 4-atom `sep_perm`!
   have hAlignCall : X86.rspAlignedEntry rspCall := by
     unfold X86.rspAlignedEntry at halign ⊢; change rsp.toNat % 16 = 8 at halign
     have hsub : rspCall.toNat = rsp.toNat - 0x150 := bv64_toNat_sub_of_le (by omega)
     rw [hsub]; omega
   have hSigCall := sigaction_set_old_uninit_fnSpecAt (onExit := onExit) (oom := oom) (onFault := onFault)
     hpl dqThr .full thrByte acts (rsp1 + 0xa0#64) rsp1 (signalActBytesX86 handler)
-    rbCall (base + 0x42#64) (cap - 0x150) hAlignCall hdf3 (show 192 ≤ cap - 0x150 by omega)
+    rbCall (base + 0x42#64) (cap - 0x150) (by rw [hspC]; exact hAlignCall) hdfC (show 192 ≤ cap - 0x150 by omega)
   dsimp only [libcSigactionSetOldUninitFnSpec] at hSigCall
   rw [readCallConvArgs_sysv6] at hSigCall; dsimp only [] at hSigCall
-  have hspCall : rbCall.readReg64 .rsp = rspCall := rfl
   have hdiCall : (rbCall.readReg64 .rdi).truncate 32 = sig.truncate 32 := by
-    change ((sig.truncate 32).zeroExtend 64).truncate 32 = _; exact truncate32_zeroExtend64 _
-  rw [hspCall, hdiCall] at hSigCall
+    rw [hdiC]; exact truncate32_zeroExtend64 _
+  rw [hspC, hdiCall] at hSigCall
   have hActPtrNe : rsp1 + 0xa0#64 ≠ 0#64 :=
     rsp_sub_add_ne_zero (rsp := rsp) (d := 0x148) (a := 0xa0) h148 (by decide) (by decide) (by decide)
   have hRsp1Ne : rsp1 ≠ 0#64 := by
@@ -5616,34 +6447,16 @@ theorem signal_fnSpecAt
       (rsp1 + 0xa0#64).toNat + 152 ≤ 2 ^ 64 ∧ rbCall.readReg64 .rdx = rsp1 ∧
       rsp1 ≠ 0#64 ∧ rsp1.toNat + 152 ≤ 2 ^ 64 ∧
       ValidMuslSigactionSet (sig.truncate 32) (signalActBytesX86 handler) :=
-    ⟨rfl, hActPtrNe,
+    ⟨hsiC, hActPtrNe,
       rsp_sub_add_bound (rsp := rsp) (d := 0x148) (a := 0xa0) (m := 152) h148 (by decide) (by decide),
-      rfl, hRsp1Ne,
+      hdxC, hRsp1Ne,
       by simpa [rsp1, BitVec.add_zero] using
         rsp_sub_add_bound (rsp := rsp) (d := 0x148) (a := 0) (m := 152) h148 (by decide) (by decide),
       ValidMuslSigactionSet.of_signalX86 hsig hdisp⟩
   refine X86.Reaches.bind_at (X86.Reaches.conseq (by
       refine X86.Entails.trans (X86.pure_sepConj_intro_left hpureCall X86.Entails.rfl) ?_
-      refine X86.Entails.trans (by
-          rw [← hjoinAct]; sep_perm : _ ⊢
-          (((sigactionCodeBundle pl ∗ tlsRes none ∗ x86V4Arch.ditInv .erased ∗ X86.regsOwn rbCall ∗
-            X86.retSlot rspCall (base + 0x42#64) ∗ X86.stackBytes rspCall (cap - 0x150) ∗
-            ⌜rbCall.readReg64 .rsi = rsp1 + 0xa0#64 ∧ rsp1 + 0xa0#64 ≠ 0#64 ∧
-             (rsp1 + 0xa0#64).toNat + 152 ≤ 2 ^ 64 ∧ rbCall.readReg64 .rdx = rsp1 ∧
-             rsp1 ≠ 0#64 ∧ rsp1.toNat + 152 ≤ 2 ^ 64 ∧
-             ValidMuslSigactionSet (sig.truncate 32) (signalActBytesX86 handler)⌝ ∗
-            X86.sigActionsOwn acts ∗ X86.sigMaskOwn 0#64 ∗ MuslSigactionGlobals pl ∗
-            X86.ptsTo (pl.symAddr "__libc" + 1#64) dqThr [thrByte] ∗
-            X86.ptsTo (rsp1 + 0xa0#64) .full (signalActBytesX86 handler) ∗
-            X86.ptsToUninit rsp1 16 ∗ X86.ptsToUninit (rsp1 + 0x88#64) 4) ∗
-            (X86.codeAt base slice ∗ X86.retSlot rsp retAddr ∗
-             X86.ptsToUninit (rsp1 + 16#64) 120 ∗ X86.ptsToUninit (rsp1 + 0x8c#64) 20 ∗
-             X86.ptsToUninit (rsp1 + 0x138#64) 16)) ∗ _))
-        (X86.sepConj_elim_left _ _)) (fun _ => X86.Entails.of_eq (X86.sepConj_assoc _ _ _))
-    (X86.Reaches.frame
-      (X86.codeAt base slice ∗ X86.retSlot rsp retAddr ∗
-        X86.ptsToUninit (rsp1 + 16#64) 120 ∗ X86.ptsToUninit (rsp1 + 0x8c#64) 20 ∗
-        X86.ptsToUninit (rsp1 + 0x138#64) 16) hSigCall)) ?_
+      dsimp only [Fcall]; sep_perm) (fun _ => X86.Entails.of_eq (X86.sepConj_assoc _ _ _))
+    (X86.Reaches.frame (X86.codeAt base slice ∗ Fkeep) hSigCall)) ?_
   rw [X86.sepExists_sepConj_left]; refine X86.reaches_exists_elim fun rb10 => ?_
   refine X86.Reaches.mono_pre (by sep_perm : _ ⊢
       ((∃ₛ newSa : AsmCore.SigAction,
@@ -5660,8 +6473,8 @@ theorem signal_fnSpecAt
       (⌜SysvPreserved sysv6Cc rbCall rb10⌝ ∗ ⌜readCallConvRets sysv6Cc rb10 = [.int .w64 0#64]⌝ ∗ _)) ?_
   refine X86.reaches_pure_elim fun hpres10 => X86.reaches_pure_elim fun hrets10 => ?_
   have hsp10 : rb10.readReg64 .rsp = rsp1 := by
-    have h := hpres10.1; rw [hspCall] at h; rw [h]; exact bv64_sub150_add8 rsp
-  have hdf10 : rb10.rflags.df = false := hpres10.2.1.trans hdf3
+    have h := hpres10.1; rw [hspC] at h; rw [h]; exact bv64_sub_add_sub_sa rsp 0x150#64 8#64 0x148#64 rfl
+  have hdf10 : rb10.rflags.df = false := hpres10.2.1.trans hdfC
   have hax10 : rb10.readReg64 .rax = 0#64 := by
     rw [readCallConvRets_sysv6] at hrets10
     exact eq_of_heq (Val.int.inj (List.cons.inj hrets10).1).2
@@ -5672,112 +6485,24 @@ theorem signal_fnSpecAt
       rcases hr with rfl | rfl | rfl | rfl | rfl | rfl <;> simp [sysv6Cc, mkX86Cc, x86PreservedLocs]
     have h := hpres10.2.2 (X86Loc.gpr r) hmem
     change Val.int .w64 (rb10.readReg64 r) = Val.int .w64 (rbCall.readReg64 r) at h
-    have heq : rb10.readReg64 r = rbCall.readReg64 r := eq_of_heq (Val.int.inj h).2
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
-    rcases hr with rfl | rfl | rfl | rfl | rfl | rfl
-    · exact heq.trans (hreg3 .rbx)
-    · exact heq.trans (hreg3 .rbp)
-    · exact heq.trans (hreg3 .r12)
-    · exact heq.trans (hreg3 .r13)
-    · exact heq.trans (hreg3 .r14)
-    · exact heq.trans (hreg3 .r15)
-  -- Split `oldact` (`+0..16`) at `rsp1` so `cmovns (%rsp), %rax` reads `oldSa.handler`
+    exact (eq_of_heq (Val.int.inj h).2).trans (hcalC r hr)
   let oldSa := acts (sig.truncate 32)
-  have hspOld16 : X86.ptsTo rsp1 .full (AsmCore.leBytes64 oldSa.handler ++ AsmCore.leBytes64 oldSa.mask) =
-      X86.ptsToU64 rsp1 .full oldSa.handler ∗ X86.ptsTo (rsp1 + 8#64) .full (AsmCore.leBytes64 oldSa.mask) := by
-    dsimp only [X86.ptsToU64]
-    have h := X86.ptsTo_append (addr := rsp1) (q := .full)
-      (bs1 := AsmCore.leBytes64 oldSa.handler) (bs2 := AsmCore.leBytes64 oldSa.mask)
-      (by simp only [AtomSep.Pure.leBytes64_length]; decide)
-    rw [AtomSep.Pure.leBytes64_length] at h; exact h
-  rw [hspOld16]
-  -- 42: test %eax, %eax; 44: mov $-1, %rax; 4b: cmovns (%rsp), %rax
-  have hs42 := step_test_reg32_self (cfg := cfg) (pc := base + 0x42#64)
-    (bs := [0x85#8, 0xc0#8]) (r := .rax) (rb := rb10) (hext _) (by decide) (by decide) (by decide)
-  refine step_bind_exists_pure hc42 (by simpa [bv64_add_ofNat_sa] using hs42) (by sep_perm)
-    fun rb11 hag11 => ?_
-  have hreg11 : ∀ r, rb11.readReg64 r = rb10.readReg64 r := fun r => agreeExcept_af_regs hag11 r
-  have hdf11 : rb11.rflags.df = false := hag11.2.2.1.2.2.2.2.2.2.symm.trans hdf10
-  have hns11 : evalCond .ns rb11.rflags = true := by
-    have hsf : rb11.rflags.sf = false := by
-      rw [← hag11.2.2.1.2.2.2.2.1 (by decide), hax10, hdf10]
-      exact computeLogicFlags_sf_d32_zero
-    simp [evalCond, hsf]
-  let rb12 := rb11.writeReg64 .rax 0xffffffffffffffff#64
-  refine step_bind hc44 (by
-      have h := step_mov_reg64_imm (cfg := cfg) (pc := base + 0x44#64) (imm := 0xffffffffffffffff#64)
-        (bs := [0x48#8, 0xc7#8, 0xc0#8, 0xff#8, 0xff#8, 0xff#8, 0xff#8]) (dst := .rax) (rb := rb11)
-        (hext _) (by decide) (by decide) (by decide)
-      simpa [rb12, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
-  let rb13 := rb12.writeReg64 .rax oldSa.handler
-  refine step_bind hc4b (by
-      have h := step_cmovcc_reg64_mem64 (cfg := cfg) (pc := base + 0x4b#64) (disp := 0#64)
-        (v := oldSa.handler) (bs := [0x48#8, 0x0f#8, 0x49#8, 0x04#8, 0x24#8]) (cc := .ns)
-        (dst := .rax) (base := .rsp) (rb := rb12) (q := .full)
-        (hext _) (by decide) (by decide) (by decide)
-      have hsp' : rb12.readReg64 .rsp + 0#64 = rsp1 := by
-        change rb11.readReg64 .rsp + 0#64 = rsp1
-        rw [(hreg11 .rsp).trans hsp10, BitVec.add_zero]
-      have hns' : evalCond .ns rb12.rflags = true := hns11
-      dsimp only at h; rw [hsp', hns'] at h
-      simpa [rb13, bv64_add_ofNat_sa] using h) (by sep_perm) ?_
-  -- Reclaim all local stack slots (`rspCall`, `rsp1`, `rsp1+0x88`, `rsp1+0xa0`) back to `ptsToUninit`
-  refine X86.Reaches.mono_pre (by dsimp only [X86.retSlot]; sep_perm :
-      _ ⊢ (X86.ptsTo rspCall .full (AsmCore.leBytes64 (base + 0x42#64)) ∗ _)) ?_
-  refine reclaim_ptsTo_sa ?_
-  rw [AtomSep.Pure.leBytes64_length (base + 0x42#64)]
-  refine X86.Reaches.mono_pre (by sep_perm :
-      _ ⊢ ((X86.ptsToU64 rsp1 .full oldSa.handler ∗ X86.ptsTo (rsp1 + 8#64) .full (AsmCore.leBytes64 oldSa.mask)) ∗ _)) ?_
-  rw [← hspOld16]
-  refine reclaim_ptsTo_sa ?_
-  rw [show (AsmCore.leBytes64 oldSa.handler ++ AsmCore.leBytes64 oldSa.mask).length = 16 from rfl]
-  refine X86.Reaches.mono_pre (by sep_perm :
-      _ ⊢ (X86.ptsTo (rsp1 + 0x88#64) .full (AsmCore.leBytes32 (oldSa.flags.truncate 32)) ∗ _)) ?_
-  refine reclaim_ptsTo_sa ?_
-  rw [show (AsmCore.leBytes32 (oldSa.flags.truncate 32)).length = 4 from rfl]
-  refine X86.Reaches.mono_pre (by sep_perm :
-      _ ⊢ (X86.ptsTo (rsp1 + 0xa0#64) .full (signalActBytesX86 handler) ∗ _)) ?_
-  refine reclaim_ptsTo_sa ?_
-  rw [length_signalActBytesX86 handler]
-  -- 50: add $0x148, %rsp; 57: ret
-  have hs50 := step_add_reg64_imm (cfg := cfg) (pc := base + 0x50#64) (imm := 0x148#64)
-    (bs := [0x48#8, 0x81#8, 0xc4#8, 0x48#8, 0x01#8, 0x00#8, 0x00#8]) (r := .rsp) (rb := rb13)
-    (hext _) (by decide) (by decide) (by decide)
-  have hadd : rb13.readReg64 .rsp + 0x148#64 = rsp := by
-    have hsp' : rb13.readReg64 .rsp = rsp1 := (hreg11 .rsp).trans hsp10
-    rw [hsp']; exact bv64_sub148_add148 rsp
-  refine step_bind hc50 (by simpa [hadd, bv64_add_ofNat_sa] using hs50) (by sep_perm) ?_
-  let rb14 := (rb13.writeReg64 .rsp rsp).setRFlags
-    (computeAdd .Q64 (rb13.readReg64 .rsp) 0x148#64 false rb13.rflags.df).2
-  let rbOut := rb14.writeReg64 .rsp (rsp + 8#64)
-  have hs57 : X86.Reaches cfg (base + 0x57#64)
-      (X86.codeAt (base + 0x57#64) [0xc3#8] ∗ X86.regsOwn rb14 ∗ X86.retSlot rsp retAddr)
-      (fun pc' => ⌜pc' = retAddr⌝ ∗ X86.regsOwn rbOut ∗ X86.retSlot rsp retAddr) := by
-    have h := step_ret (cfg := cfg) (pc := base + 0x57#64) (retAddr := retAddr) (rb := rb14)
-      (q := .full) (hext _)
-    dsimp only [X86.retSlot]
-    have hsp' : rb14.readReg64 .rsp = rsp := rfl
-    rw [hsp'] at h; exact h
-  refine X86.Reaches.conseq (by
-      refine X86.Entails.trans (by dsimp only [X86.retSlot, X86.ptsToU64]; sep_perm : _ ⊢
-        (((X86.codeAt base slice ∗ X86.regsOwn rb14 ∗ X86.retSlot rsp retAddr) ∗
-          (X86.stackBytes rspCall (cap - 0x150) ∗ X86.ptsToUninit rspCall 8 ∗
-           X86.ptsToUninit rsp1 16 ∗ X86.ptsToUninit (rsp1 + 16#64) 120 ∗
-           X86.ptsToUninit (rsp1 + 0x88#64) 4 ∗ X86.ptsToUninit (rsp1 + 0x8c#64) 20 ∗
-           X86.ptsToUninit (rsp1 + 0xa0#64) 152 ∗ X86.ptsToUninit (rsp1 + 0x138#64) 16 ∗
-           X86.sigActionsOwn (AtomSep.updateSigActions acts (sig.truncate 32) newSa) ∗
-           X86.sigMaskOwn 0#64 ∗ MuslSigactionGlobals pl ∗
-           X86.ptsTo (pl.symAddr "__libc" + 1#64) dqThr [thrByte])) ∗ _))
-        (X86.sepConj_elim_left _ _)) (fun pc' => ?_)
-    (X86.Reaches.frame
-      (X86.stackBytes rspCall (cap - 0x150) ∗ X86.ptsToUninit rspCall 8 ∗
-        X86.ptsToUninit rsp1 16 ∗ X86.ptsToUninit (rsp1 + 16#64) 120 ∗
-        X86.ptsToUninit (rsp1 + 0x88#64) 4 ∗ X86.ptsToUninit (rsp1 + 0x8c#64) 20 ∗
-        X86.ptsToUninit (rsp1 + 0xa0#64) 152 ∗ X86.ptsToUninit (rsp1 + 0x138#64) 16 ∗
-        X86.sigActionsOwn (AtomSep.updateSigActions acts (sig.truncate 32) newSa) ∗
-        X86.sigMaskOwn 0#64 ∗ MuslSigactionGlobals pl ∗
-        X86.ptsTo (pl.symAddr "__libc" + 1#64) dqThr [thrByte])
-      (step_with_code hc57 hs57))
+  let Fout : X86.SepProp :=
+    X86.sigActionsOwn (AtomSep.updateSigActions acts (sig.truncate 32) newSa) ∗
+    X86.sigMaskOwn 0#64 ∗ MuslSigactionGlobals pl ∗
+    X86.ptsTo (pl.symAddr "__libc" + 1#64) dqThr [thrByte]
+  refine X86.Reaches.mono_pre (by
+      refine X86.Entails.trans (by
+          dsimp only [Fout]; sep_perm : _ ⊢
+          ((X86.codeAt base slice ∗ X86.regsOwn rb10 ∗
+            X86.retSlot rspCall (base + 0x42#64) ∗
+            X86.ptsTo rsp1 .full (AsmCore.leBytes64 oldSa.handler ++ AsmCore.leBytes64 oldSa.mask) ∗
+            X86.ptsTo (rsp1 + 0x88#64) .full (AsmCore.leBytes32 (oldSa.flags.truncate 32)) ∗
+            X86.ptsTo (rsp1 + 0xa0#64) .full (signalActBytesX86 handler) ∗
+            (X86.stackBytes rspCall (cap - 0x150) ∗ Fkeep ∗ Fout)) ∗ _))
+        (X86.sepConj_elim_left _ _)) ?_
+  refine signal_epilogue_core (F := X86.stackBytes rspCall (cap - 0x150) ∗ Fkeep ∗ Fout)
+    hext hreal rfl hax10 hsp10 hdf10 fun rb14 hax14 hsp14 hdf14 hcal14 => ?_
   have hstkJoin :
       (X86.stackBytes rspCall (cap - 0x150) ∗ X86.ptsToUninit rspCall 8 ∗
         X86.ptsToUninit rsp1 16 ∗ X86.ptsToUninit (rsp1 + 16#64) 120 ∗
@@ -5790,11 +6515,11 @@ theorem signal_fnSpecAt
     have ha4 := X86.ptsToUninit_add (addr := rsp1 + 0x88#64) (n := 4) (m := 0xbc) (by decide)
     have ha5 := X86.ptsToUninit_add (addr := rsp1 + 0x8c#64) (n := 20) (m := 0xa8) (by decide)
     have ha6 := X86.ptsToUninit_add (addr := rsp1 + 0xa0#64) (n := 152) (m := 16) (by decide)
-    rw [show rspCall + 8#64 = rsp1 by dsimp only [rspCall, rsp1]; bv_omega] at ha1
-    rw [show rsp1 + 16#64 + BitVec.ofNat 64 120 = rsp1 + 0x88#64 by bv_omega] at ha3
-    rw [show rsp1 + 0x88#64 + 4#64 = rsp1 + 0x8c#64 by bv_omega] at ha4
-    rw [show rsp1 + 0x8c#64 + BitVec.ofNat 64 20 = rsp1 + 0xa0#64 by bv_omega] at ha5
-    rw [show rsp1 + 0xa0#64 + BitVec.ofNat 64 152 = rsp1 + 0x138#64 by bv_omega] at ha6
+    rw [bv64_sub_add_sub_sa rsp 0x150#64 8#64 0x148#64 rfl] at ha1
+    rw [bv64_add2_sa rsp1 16#64 (BitVec.ofNat 64 120) 0x88#64 rfl] at ha3
+    rw [bv64_add2_sa rsp1 0x88#64 4#64 0x8c#64 rfl] at ha4
+    rw [bv64_add2_sa rsp1 0x8c#64 (BitVec.ofNat 64 20) 0xa0#64 rfl] at ha5
+    rw [bv64_add2_sa rsp1 0xa0#64 (BitVec.ofNat 64 152) 0x138#64 rfl] at ha6
     have hjoin := X86.stackBytes_join_entails (rsp := rsp) (frame := 0x150) (cap := cap) (by omega)
       (Nat.le_trans hcapRsp (Nat.le_of_lt rsp.isLt))
     refine X86.Entails.trans ?_ hjoin
@@ -5802,36 +6527,52 @@ theorem signal_fnSpecAt
         show (0x138 : Nat) = 120 + 0xc0 from rfl, ha3, show (0xc0 : Nat) = 4 + 0xbc from rfl, ha4,
         show (0xbc : Nat) = 20 + 0xa8 from rfl, ha5, show (0xa8 : Nat) = 152 + 16 from rfl, ha6]
     sep_perm
+  -- Join stack BEFORE `step_ret`, leaving only 5 atoms for `ret` + postcondition!
+  refine X86.Reaches.mono_pre (X86.Entails.trans (by dsimp only [Fkeep]; sep_perm : _ ⊢
+      ((X86.stackBytes rspCall (cap - 0x150) ∗ X86.ptsToUninit rspCall 8 ∗
+        X86.ptsToUninit rsp1 16 ∗ X86.ptsToUninit (rsp1 + 16#64) 120 ∗
+        X86.ptsToUninit (rsp1 + 0x88#64) 4 ∗ X86.ptsToUninit (rsp1 + 0x8c#64) 20 ∗
+        X86.ptsToUninit (rsp1 + 0xa0#64) 152 ∗ X86.ptsToUninit (rsp1 + 0x138#64) 16) ∗
+       (X86.codeAt base slice ∗ X86.regsOwn rb14 ∗ X86.retSlot rsp retAddr ∗ Fout)))
+      (X86.sepConj_mono_left _ hstkJoin)) ?_
+  let rbOut := rb14.writeReg64 .rsp (rsp + 8#64)
+  have hs57 : X86.Reaches cfg (base + 0x57#64)
+      (X86.codeAt (base + 0x57#64) [0xc3#8] ∗ X86.regsOwn rb14 ∗ X86.retSlot rsp retAddr)
+      (fun pc' => ⌜pc' = retAddr⌝ ∗ X86.regsOwn rbOut ∗ X86.retSlot rsp retAddr) := by
+    have h := step_ret (cfg := cfg) (pc := base + 0x57#64) (retAddr := retAddr) (rb := rb14)
+      (q := .full) (hext _)
+    dsimp only [X86.retSlot]; rw [hsp14] at h; exact h
+  refine X86.Reaches.conseq (by sep_perm : _ ⊢
+      ((X86.codeAt base slice ∗ X86.regsOwn rb14 ∗ X86.retSlot rsp retAddr) ∗
+        (X86.stackBytes rsp cap ∗ Fout))) (fun pc' => ?_)
+    (X86.Reaches.frame (X86.stackBytes rsp cap ∗ Fout) (step_with_code hc57 hs57))
   have hpresOut : SysvPreserved sysv6Cc rb rbOut :=
-    sysvPreserved_of_same_calleeSaved rfl (hdf11.trans hdf.symm)
-      ((hreg11 .rbx).trans (hcal10 .rbx (by simp)))
-      ((hreg11 .rbp).trans (hcal10 .rbp (by simp)))
-      ((hreg11 .r12).trans (hcal10 .r12 (by simp)))
-      ((hreg11 .r13).trans (hcal10 .r13 (by simp)))
-      ((hreg11 .r14).trans (hcal10 .r14 (by simp)))
-      ((hreg11 .r15).trans (hcal10 .r15 (by simp)))
+    sysvPreserved_of_same_calleeSaved (readReg64_writeReg64_self_sa _ _ _) (hdf14.trans hdf.symm)
+      ((readReg64_writeReg64_ne_sa _ (by decide) _).trans ((hcal14 .rbx (by simp)).trans (hcal10 .rbx (by simp))))
+      ((readReg64_writeReg64_ne_sa _ (by decide) _).trans ((hcal14 .rbp (by simp)).trans (hcal10 .rbp (by simp))))
+      ((readReg64_writeReg64_ne_sa _ (by decide) _).trans ((hcal14 .r12 (by simp)).trans (hcal10 .r12 (by simp))))
+      ((readReg64_writeReg64_ne_sa _ (by decide) _).trans ((hcal14 .r13 (by simp)).trans (hcal10 .r13 (by simp))))
+      ((readReg64_writeReg64_ne_sa _ (by decide) _).trans ((hcal14 .r14 (by simp)).trans (hcal10 .r14 (by simp))))
+      ((readReg64_writeReg64_ne_sa _ (by decide) _).trans ((hcal14 .r15 (by simp)).trans (hcal10 .r15 (by simp))))
   have hretsOut : readCallConvRets sysv6Cc rbOut = [.int .w64 oldSa.handler] := by
-    rw [readCallConvRets_sysv6]; rfl
+    rw [readCallConvRets_sysv6]
+    change [Val.int .w64 (rbOut.readReg64 .rax)] = [Val.int .w64 oldSa.handler]
+    rw [readReg64_writeReg64_ne_sa _ (by decide), hax14]
   refine X86.Entails.trans (X86.pure_sepConj_intro_left hretsOut X86.Entails.rfl) ?_
   refine X86.Entails.trans (X86.pure_sepConj_intro_left hpresOut X86.Entails.rfl) ?_
-  refine X86.Entails.trans (by sep_perm : _ ⊢
+  refine X86.Entails.trans (by dsimp only [Fout]; sep_perm : _ ⊢
       ((⌜pc' = retAddr⌝ ∗
         (⌜SysvPreserved sysv6Cc rb rbOut⌝ ∗ X86.regsOwn rbOut ∗ X86.retSlot rsp retAddr ∗
-          (X86.stackBytes rspCall (cap - 0x150) ∗ X86.ptsToUninit rspCall 8 ∗
-           X86.ptsToUninit rsp1 16 ∗ X86.ptsToUninit (rsp1 + 16#64) 120 ∗
-           X86.ptsToUninit (rsp1 + 0x88#64) 4 ∗ X86.ptsToUninit (rsp1 + 0x8c#64) 20 ∗
-           X86.ptsToUninit (rsp1 + 0xa0#64) 152 ∗ X86.ptsToUninit (rsp1 + 0x138#64) 16) ∗
-          ⌜readCallConvRets sysv6Cc rbOut = [.int .w64 oldSa.handler]⌝ ∗
+          X86.stackBytes rsp cap ∗ ⌜readCallConvRets sysv6Cc rbOut = [.int .w64 oldSa.handler]⌝ ∗
           X86.sigActionsOwn (AtomSep.updateSigActions acts (sig.truncate 32) newSa) ∗
           X86.sigMaskOwn 0#64 ∗ MuslSigactionGlobals pl ∗
-          X86.ptsTo (pl.symAddr "__libc" + 1#64) dqThr [thrByte])) ∗ _)) ?_
+          X86.ptsTo (pl.symAddr "__libc" + 1#64) dqThr [thrByte])) ∗ X86.codeAt base slice)) ?_
   refine X86.Entails.trans (X86.sepConj_elim_left _ _) ?_
   refine X86.sepConj_mono_right _ (X86.Entails.trans ?_ (X86.sepExists_intro _ rbOut))
   refine X86.sepConj_mono_right _ (X86.sepConj_mono_right _ (X86.sepConj_mono_right _
-    (X86.Entails.trans (X86.sepConj_mono_left _ hstkJoin)
-      (X86.sepConj_mono_right _ (X86.sepConj_mono_right _
-        (X86.sepConj_mono_left _ (X86.sepExists_intro
-          (fun s => X86.sigActionsOwn (AtomSep.updateSigActions acts (sig.truncate 32) s)) newSa)))))))
+    (X86.sepConj_mono_right _ (X86.sepConj_mono_right _
+      (X86.sepConj_mono_left _ (X86.sepExists_intro
+        (fun s => X86.sigActionsOwn (AtomSep.updateSigActions acts (sig.truncate 32) s)) newSa))))))
 
 end -- public section
 

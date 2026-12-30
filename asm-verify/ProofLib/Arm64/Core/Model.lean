@@ -12,7 +12,9 @@ module
 public import ProofLib.Arm64.Core.World
 public import ProofLib.Arm64.Core.VaSlots
 public import ProofLib.Core.ModelCore
+public import ProofLib.Arm64.Process.MtCompat
 public import Iris.BI.DerivedLaws
+import ProofLib.Core.LinuxMemHelpers
 
 /-!
 # Operational Execution Anchor, Step Soundness, & Adequacy (`ProofLib.Core.Model`)
@@ -20,7 +22,7 @@ public import Iris.BI.DerivedLaws
 - **Layer / Role**: Internal engine model (`ProofLib:Proof`, imported **privately** by
   `ProofLib.Logic.Core` and forbidden everywhere else by `tcb-map`).
 - **Purpose**: Specializes the ISA-neutral execution model (`ProofLib.Core.ModelCore`) to
-  AArch64 (`arm64Machine`, `arm64LinuxCpuView`, `arm64ModelArch`) and proves the AArch64-specific
+  AArch64 (`singleArm64Machine`, `arm64LinuxCpuView`, `arm64ModelArch`) and proves the AArch64-specific
   operational step rules:
   1. `Program.pureMem` stepping laws (`step_pureMem_non_svc_eq`, `step_pureMem_svc_iff`,
      `step_pureMem_exists_of_running`) and `arm64MachineOpLaws` / `arm64ModelArch`.
@@ -70,20 +72,75 @@ theorem step_status_running {prog : Program} {s s' : State} (h : Step prog s s')
     s.status = .Running := by
   cases h <;> assumption
 
-/-- Every non-`SVC #0` instruction step under `Program.pureMem` is deterministic and equals
-    `execInstPure inst s`. -/
+theorem execInstCore_eq_det {inst : Instr} {s : State} (hdet : inst.isDetPure = true) :
+    execInstCore inst s = .det (execInstPure inst s) := by
+  cases inst with
+  | sve op =>
+    cases op <;> first | rfl | (simp [Arm64.Instr.isDetPure] at hdet)
+  | sysReg isRead sysreg rt =>
+    cases isRead
+    · by_cases hsr : sysreg = 0x5a20#15
+      · subst hsr; simp [Arm64.Instr.isDetPure] at hdet
+      · simp [execInstCore]
+    · rfl
+  | _ => rfl
+
+theorem execInst_eq_det {inst : Instr} {s : State}
+    (hmov : s.sve.pendingMovprfx = none) (hdet : inst.isDetPure = true) :
+    execInst inst s = .det (execInstPure inst s) := by
+  unfold execInst
+  rw [hmov]
+  exact execInstCore_eq_det hdet
+
+theorem execInstCore_total (inst : Instr) (s : State) :
+    ∃ s', (execInstCore inst s).Rel s' := by
+  cases inst with
+  | sve op =>
+    cases op with
+    | wrffr pn =>
+      dsimp only [execInstCore]
+      by_cases hsve : (!s.cpu.sve) = true
+      · simp only [hsve, ↓reduceIte, ExecResult.Rel]; exact ⟨_, rfl⟩
+      · simp only [hsve, Bool.false_eq_true, ↓reduceIte]
+        by_cases hm : Sve.isMonotonicPred (s.readPReg pn) = true
+        · simp only [hm, ↓reduceIte, ExecResult.Rel]; exact ⟨_, rfl⟩
+        · simp only [hm, Bool.false_eq_true, ↓reduceIte, ExecResult.Rel]; exact ⟨_, s.sve.ffr, rfl⟩
+    | _ => exact ⟨_, rfl⟩
+  | sysReg _ _ _ => exact ⟨_, rfl⟩
+  | _ => exact ⟨_, rfl⟩
+
+theorem execInst_total (inst : Instr) (s : State) :
+    ∃ s', (execInst inst s).Rel s' := by
+  unfold execInst
+  cases s.sve.pendingMovprfx with
+  | none => exact execInstCore_total inst s
+  | some mp =>
+    dsimp only []
+    by_cases hv : Sve.isValidMovprfxTarget mp inst = true
+    · simp only [hv, ↓reduceIte]; exact execInstCore_total inst _
+    · simp only [hv, Bool.false_eq_true, ↓reduceIte, ExecResult.Rel]; exact ⟨_, rfl⟩
+
+/-- Every deterministic non-`SVC #0` instruction step under `Program.pureMem` (when no
+    `MOVPRFX` prefix is pending) equals `execInstPure inst s`. -/
 theorem step_pureMem_non_svc_eq {s s' : State} {inst : Instr}
     (hfetch : Program.pureMem.fetchState s = some inst)
     (h_not_svc : inst ≠ .system false 0#16)
-    (hstep : Step Program.pureMem s s') :
+    (hmov : s.sve.pendingMovprfx = none)
+    (hstep : Step Program.pureMem s s')
+    (hdet : inst.isDetPure = true := by rfl) :
     s' = execInstPure inst s := by
   cases hstep with
-  | exec _ hf _ =>
+  | exec _ hf _ hrel =>
     rw [hfetch] at hf
     injection hf with heq
     subst heq
-    rfl
-  | exec_svc _ hf _ =>
+    rw [execInst_eq_det hmov hdet] at hrel
+    exact hrel
+  | exec_svc _ hf _ _ =>
+    rw [hfetch] at hf
+    injection hf with heq
+    exact absurd heq h_not_svc
+  | exec_svc_movprfx _ hf _ =>
     rw [hfetch] at hf
     injection hf with heq
     exact absurd heq h_not_svc
@@ -91,25 +148,28 @@ theorem step_pureMem_non_svc_eq {s s' : State} {inst : Instr}
     rw [hfetch] at hf
     cases hf
 
-/-- At a running state fetching `SVC #0`, `Step Program.pureMem s s'` holds iff
-    `evalSvcRel Syscall.standard s s'`. -/
+/-- At a running state fetching `SVC #0` with no pending `MOVPRFX`, `Step Program.pureMem s s'`
+    holds iff `evalSvcRel Syscall.standard s s'`. -/
 theorem step_pureMem_svc_iff {s s' : State}
     (hrun : s.status = .Running)
-    (hfetch : Program.pureMem.fetchState s = some (.system false 0#16)) :
+    (hfetch : Program.pureMem.fetchState s = some (.system false 0#16))
+    (hmov : s.sve.pendingMovprfx = none) :
     Step Program.pureMem s s' ↔ evalSvcRel Syscall.standard s s' := by
   constructor
   · intro hstep
     cases hstep with
-    | exec _ hf h_not_svc =>
+    | exec _ hf h_not_svc _ =>
       rw [hfetch] at hf
       injection hf with heq
       exact absurd heq.symm h_not_svc
-    | exec_svc _ _ hsvc => exact hsvc
+    | exec_svc _ _ _ hsvc => exact hsvc
+    | exec_svc_movprfx _ _ hsome =>
+      rw [hmov] at hsome; cases hsome
     | halt_unmapped _ hf =>
       rw [hfetch] at hf
       cases hf
   · intro hsvc
-    exact Step.exec_svc hrun hfetch hsvc
+    exact Step.exec_svc hrun hfetch hmov hsvc
 
 private theorem syscallRel_ofFn_total (f : State → State) (s : State) :
     ∃ sRaw, SvcRel.ofFn f s sRaw :=
@@ -127,12 +187,15 @@ private theorem execMmapRel_total (s : State) : ∃ sRaw, execMmapRel s sRaw := 
   rw [show (BitVec.ofNat 64 USER_VA_LIMIT).toNat = USER_VA_LIMIT from rfl]
   apply ite_exists; · exact ⟨_, rfl⟩
   apply ite_exists; · exact ⟨_, rfl⟩
+  apply ite_exists; · exact ⟨_, rfl⟩
   apply ite_exists
-  · repeat (first | apply ite_exists | exact ⟨_, rfl⟩)
-  · by_cases h : ∃ base, ValidMmapAddr s.mem base (Arm64.pageAlignUp (s.readReg64 Reg.x1).toNat)
-    · obtain ⟨base, hbase⟩ := h
-      exact ⟨_, Or.inl ⟨base, hbase, rfl⟩⟩
-    · exact ⟨_, Or.inr ⟨h, rfl⟩⟩
+  · repeat (first | apply ite_exists | exact ⟨_, rfl⟩ | exact ⟨_, Or.inl rfl⟩)
+  · apply ite_exists
+    · repeat (first | apply ite_exists | exact ⟨_, rfl⟩)
+    · by_cases h : ∃ base, ValidMmapAddr s.mem base (Arm64.pageAlignUp (s.readReg64 Reg.x1).toNat)
+      · obtain ⟨base, hbase⟩ := h
+        exact ⟨_, Or.inl ⟨base, hbase, rfl⟩⟩
+      · exact ⟨_, Or.inr ⟨h, rfl⟩⟩
 
 private theorem execMremapRel_total (s : State) : ∃ sRaw, execMremapRel s sRaw := by
   unfold execMremapRel AsmCore.execMremapRel
@@ -158,6 +221,7 @@ private theorem execClockGettimeRel_total (s : State) : ∃ sRaw, execClockGetti
   dsimp only [arm64Abi, arm64Args]
   apply ite_exists; · exact ⟨_, rfl⟩
   apply ite_exists; · exact ⟨_, rfl⟩
+  apply ite_exists; · exact ite_exists ⟨_, rfl⟩ ⟨_, rfl⟩
   exact ⟨_, ⟨0, 0⟩, rfl⟩
 
 private theorem execSchedGetaffinityRel_total (s : State) :
@@ -251,7 +315,7 @@ private theorem validPollRevents_exists_of_allRelOk (fs : FsState) (mem : Memory
         if fd.slt 0#32 then true
         else
           match fs.fds (fd.zeroExtend 64) with
-          | none => true
+          | none => !decide (fd.toNat < 3) || fs.isStdioClosed fd.toNat
           | some desc =>
             match desc.kind with
             | .oPath => true
@@ -273,7 +337,7 @@ private theorem validPollRevents_exists_of_allRelOk (fs : FsState) (mem : Memory
         if fd.slt 0#32 then true
         else
           match fs.fds (fd.zeroExtend 64) with
-          | none => true
+          | none => !decide (fd.toNat < 3) || fs.isStdioClosed fd.toNat
           | some desc =>
             match desc.kind with
             | .oPath => true
@@ -300,7 +364,15 @@ private theorem validPollRevents_exists_of_allRelOk (fs : FsState) (mem : Memory
     · simp only [hneg, Bool.false_eq_true, ↓reduceIte] at h0
       cases hfd : fs.fds ((mem.read32 ufds).zeroExtend 64) with
       | none =>
-        exact ⟨POLLNVAL :: revs, by simp [hlen], by simp [ValidPollRevents, hneg, hfd, hval]⟩
+        rw [hfd] at h0
+        have hok : (!decide ((mem.read32 ufds).toNat < 3) || fs.isStdioClosed (mem.read32 ufds).toNat) = true := h0
+        have hcl : ((mem.read32 ufds).toNat < 3 → fs.isStdioClosed (mem.read32 ufds).toNat = true) := by
+          intro hlt
+          rw [decide_eq_true hlt] at hok
+          simpa using hok
+        refine ⟨POLLNVAL :: revs, by simp [hlen], ?_, hval⟩
+        simp only [hneg, Bool.false_eq_true, ↓reduceIte, hfd]
+        exact ⟨hcl, trivial⟩
       | some desc =>
         rw [hfd] at h0
         dsimp only [] at h0
@@ -398,7 +470,7 @@ private theorem execPpollRel_total (s : State) : ∃ sRaw, execPpollRel s sRaw :
               if fd.slt 0#32 then true
               else
                 match s.os.fs.fds (fd.zeroExtend 64) with
-                | none => true
+                | none => !decide (fd.toNat < 3) || s.os.fs.isStdioClosed fd.toNat
                 | some desc =>
                   match desc.kind with
                   | .oPath => true
@@ -503,7 +575,7 @@ private theorem execPpollRel_total (s : State) : ∃ sRaw, execPpollRel s sRaw :
           if fd.slt 0#32 then true
           else
             match s.os.fs.fds (fd.zeroExtend 64) with
-            | none => true
+            | none => !decide (fd.toNat < 3) || s.os.fs.isStdioClosed fd.toNat
             | some desc =>
               match desc.kind with
               | .oPath => true
@@ -700,9 +772,9 @@ private theorem execSendtoRel_total (s : State) : ∃ sRaw, execSendtoRel s sRaw
             | none => exact ⟨_, rfl⟩
             | some _ =>
               apply ite_exists; · exact ⟨_, rfl⟩
-              apply ite_exists; · exact ⟨_, rfl⟩
+              apply ite_exists; · exact ⟨_, ENOTCONN, Or.inr rfl, rfl⟩
               exact hdoSend .dgram
-          · first | exact ite_exists ⟨_, rfl⟩ (hdoSend .dgram) | exact ⟨_, rfl⟩)
+          · first | exact ite_exists ⟨_, ENOTCONN, Or.inr rfl, rfl⟩ (hdoSend .dgram) | exact ⟨_, rfl⟩)
     | _ => exact ⟨_, rfl⟩
 
 private theorem execRecvfromRel_total (s : State) : ∃ sRaw, execRecvfromRel s sRaw := by
@@ -739,53 +811,57 @@ private theorem execRecvfromRel_total (s : State) : ∃ sRaw, execRecvfromRel s 
           | none =>
             sRaw = applySyscallResult s (_root_.AsmCore.SyscallResult.trap s.mem s.os "unmodeled recvfrom srcAddr on AF_UNIX socket")
           | some peer =>
-            let failSrc (errRet : BitVec 64) : Prop :=
+            let failSrc (mBase : Memory) (errRet : BitVec 64) : Prop :=
               if bufWritable then
                 (∃ outBytes : List (BitVec 8), outBytes.length ≤ len' ∧
-                  sRaw = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal (s.mem.writeBytes buf outBytes) s.os errRet)) ∨
+                  sRaw = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal (mBase.writeBytes buf outBytes) s.os errRet)) ∨
                 recvErr
               else
-                sRaw = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal s.mem s.os EFAULT_RET) ∨
-                sRaw = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal s.mem s.os errRet) ∨
+                sRaw = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal mBase s.os EFAULT_RET) ∨
+                sRaw = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal mBase s.os errRet) ∨
                 recvErr
             if !decide (addrlenPtr.toNat + 4 ≤ vaLim) || !s.mem.allPerm (·.r) addrlenPtr 4 then
-              failSrc EFAULT_RET
+              failSrc s.mem EFAULT_RET
             else if !s.mem.canRead addrlenPtr 4 then
               sRaw = applySyscallResult s (_root_.AsmCore.SyscallResult.trap s.mem s.os "recvfrom addrlen in lazy-free memory")
             else
               let userLen := s.mem.read32 addrlenPtr
               if userLen.slt 0#32 then
-                failSrc (-EINVAL)
+                failSrc s.mem (-EINVAL)
               else
                 let klen : Nat := if st == .dgram then 16 else 0
                 let copyLen := min userLen.toNat klen
-                if !s.mem.canWrite addrlenPtr 4 ||
-                    (copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ vaLim) ||
-                      !s.mem.canWrite srcAddr copyLen)) then
-                  if !s.mem.canWrite addrlenPtr 1 ||
-                      (copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ vaLim) ||
-                        !s.mem.canWrite srcAddr 1)) then
-                    failSrc EFAULT_RET
+                if !s.mem.canWrite addrlenPtr 4 then
+                  if !s.mem.canWrite addrlenPtr 1 then
+                    failSrc s.mem EFAULT_RET
                   else
-                    sRaw = applySyscallResult s (_root_.AsmCore.SyscallResult.trap s.mem s.os "unmodeled recvfrom partial-fault srcAddr")
+                    sRaw = applySyscallResult s (_root_.AsmCore.SyscallResult.trap s.mem s.os "unmodeled recvfrom partial-fault addrlen")
                 else
-                  let sinBytes := encodeSockaddrIn peer
-                  let applySrc (m : Memory) : Memory :=
-                    let m1 := m.writeBytes addrlenPtr (leBytes32 (BitVec.ofNat 32 klen))
-                    if copyLen > 0 then m1.writeBytes srcAddr (sinBytes.take copyLen) else m1
-                  if bufWritable then
-                    (∃ origLen : Nat, ∃ outBytes : List (BitVec 8),
-                      (if hasTrunc && (st == .dgram || st == .seqpacket) then
-                        origLen ≤ INT_MAX ∧ outBytes.length = min len' origLen
-                       else
-                        origLen ≤ len' ∧ outBytes.length = origLen) ∧
-                      sRaw = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal
-                        (applySrc (s.mem.writeBytes buf outBytes)) s.os (BitVec.ofNat 64 origLen))) ∨
-                    recvErr
+                  let mLen := s.mem.writeBytes addrlenPtr (leBytes32 (BitVec.ofNat 32 klen))
+                  if copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ vaLim) ||
+                      !s.mem.canWrite srcAddr copyLen) then
+                    if !decide (srcAddr.toNat + copyLen ≤ vaLim) || !s.mem.canWrite srcAddr 1 then
+                      failSrc mLen EFAULT_RET
+                    else
+                      sRaw = applySyscallResult s (_root_.AsmCore.SyscallResult.trap s.mem s.os "unmodeled recvfrom partial-fault srcAddr")
                   else
-                    sRaw = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal s.mem s.os EFAULT_RET) ∨
-                    recvErr ∨
-                    sRaw = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal (applySrc s.mem) s.os 0#64)
+                    let sinBytes := encodeSockaddrIn peer
+                    let applySrc (m : Memory) : Memory :=
+                      let m1 := m.writeBytes addrlenPtr (leBytes32 (BitVec.ofNat 32 klen))
+                      if copyLen > 0 then m1.writeBytes srcAddr (sinBytes.take copyLen) else m1
+                    if bufWritable then
+                      (∃ origLen : Nat, ∃ outBytes : List (BitVec 8),
+                        (if hasTrunc && (st == .dgram || st == .seqpacket) then
+                          origLen ≤ INT_MAX ∧ outBytes.length = min len' origLen
+                         else
+                          origLen ≤ len' ∧ outBytes.length = origLen) ∧
+                        sRaw = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal
+                          (applySrc (s.mem.writeBytes buf outBytes)) s.os (BitVec.ofNat 64 origLen))) ∨
+                      recvErr
+                    else
+                      sRaw = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal s.mem s.os EFAULT_RET) ∨
+                      recvErr ∨
+                      sRaw = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal (applySrc s.mem) s.os 0#64)
       if len' > 0 && !s.mem.canWrite buf len' then
         if !s.mem.canWrite buf 1 then
           checkSrcAddr false
@@ -825,53 +901,57 @@ private theorem execRecvfromRel_total (s : State) : ∃ sRaw, execRecvfromRel s 
           | none =>
             sRaw = applySyscallResult s (_root_.AsmCore.SyscallResult.trap s.mem s.os "unmodeled recvfrom srcAddr on AF_UNIX socket")
           | some peer =>
-            let failSrc (errRet : BitVec 64) : Prop :=
+            let failSrc (mBase : Memory) (errRet : BitVec 64) : Prop :=
               if bufWritable then
                 (∃ outBytes : List (BitVec 8), outBytes.length ≤ len' ∧
-                  sRaw = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal (s.mem.writeBytes buf outBytes) s.os errRet)) ∨
+                  sRaw = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal (mBase.writeBytes buf outBytes) s.os errRet)) ∨
                 recvErr
               else
-                sRaw = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal s.mem s.os EFAULT_RET) ∨
-                sRaw = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal s.mem s.os errRet) ∨
+                sRaw = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal mBase s.os EFAULT_RET) ∨
+                sRaw = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal mBase s.os errRet) ∨
                 recvErr
             if !decide (addrlenPtr.toNat + 4 ≤ vaLim) || !s.mem.allPerm (·.r) addrlenPtr 4 then
-              failSrc EFAULT_RET
+              failSrc s.mem EFAULT_RET
             else if !s.mem.canRead addrlenPtr 4 then
               sRaw = applySyscallResult s (_root_.AsmCore.SyscallResult.trap s.mem s.os "recvfrom addrlen in lazy-free memory")
             else
               let userLen := s.mem.read32 addrlenPtr
               if userLen.slt 0#32 then
-                failSrc (-EINVAL)
+                failSrc s.mem (-EINVAL)
               else
                 let klen : Nat := if st == .dgram then 16 else 0
                 let copyLen := min userLen.toNat klen
-                if !s.mem.canWrite addrlenPtr 4 ||
-                    (copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ vaLim) ||
-                      !s.mem.canWrite srcAddr copyLen)) then
-                  if !s.mem.canWrite addrlenPtr 1 ||
-                      (copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ vaLim) ||
-                        !s.mem.canWrite srcAddr 1)) then
-                    failSrc EFAULT_RET
+                if !s.mem.canWrite addrlenPtr 4 then
+                  if !s.mem.canWrite addrlenPtr 1 then
+                    failSrc s.mem EFAULT_RET
                   else
-                    sRaw = applySyscallResult s (_root_.AsmCore.SyscallResult.trap s.mem s.os "unmodeled recvfrom partial-fault srcAddr")
+                    sRaw = applySyscallResult s (_root_.AsmCore.SyscallResult.trap s.mem s.os "unmodeled recvfrom partial-fault addrlen")
                 else
-                  let sinBytes := encodeSockaddrIn peer
-                  let applySrc (m : Memory) : Memory :=
-                    let m1 := m.writeBytes addrlenPtr (leBytes32 (BitVec.ofNat 32 klen))
-                    if copyLen > 0 then m1.writeBytes srcAddr (sinBytes.take copyLen) else m1
-                  if bufWritable then
-                    (∃ origLen : Nat, ∃ outBytes : List (BitVec 8),
-                      (if hasTrunc && (st == .dgram || st == .seqpacket) then
-                        origLen ≤ INT_MAX ∧ outBytes.length = min len' origLen
-                       else
-                        origLen ≤ len' ∧ outBytes.length = origLen) ∧
-                      sRaw = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal
-                        (applySrc (s.mem.writeBytes buf outBytes)) s.os (BitVec.ofNat 64 origLen))) ∨
-                    recvErr
+                  let mLen := s.mem.writeBytes addrlenPtr (leBytes32 (BitVec.ofNat 32 klen))
+                  if copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ vaLim) ||
+                      !s.mem.canWrite srcAddr copyLen) then
+                    if !decide (srcAddr.toNat + copyLen ≤ vaLim) || !s.mem.canWrite srcAddr 1 then
+                      failSrc mLen EFAULT_RET
+                    else
+                      sRaw = applySyscallResult s (_root_.AsmCore.SyscallResult.trap s.mem s.os "unmodeled recvfrom partial-fault srcAddr")
                   else
-                    sRaw = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal s.mem s.os EFAULT_RET) ∨
-                    recvErr ∨
-                    sRaw = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal (applySrc s.mem) s.os 0#64) := by
+                    let sinBytes := encodeSockaddrIn peer
+                    let applySrc (m : Memory) : Memory :=
+                      let m1 := m.writeBytes addrlenPtr (leBytes32 (BitVec.ofNat 32 klen))
+                      if copyLen > 0 then m1.writeBytes srcAddr (sinBytes.take copyLen) else m1
+                    if bufWritable then
+                      (∃ origLen : Nat, ∃ outBytes : List (BitVec 8),
+                        (if hasTrunc && (st == .dgram || st == .seqpacket) then
+                          origLen ≤ INT_MAX ∧ outBytes.length = min len' origLen
+                         else
+                          origLen ≤ len' ∧ outBytes.length = origLen) ∧
+                        sRaw = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal
+                          (applySrc (s.mem.writeBytes buf outBytes)) s.os (BitVec.ofNat 64 origLen))) ∨
+                      recvErr
+                    else
+                      sRaw = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal s.mem s.os EFAULT_RET) ∨
+                      recvErr ∨
+                      sRaw = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal (applySrc s.mem) s.os 0#64) := by
       intro bufWritable
       dsimp only []
       apply ite_exists
@@ -884,7 +964,9 @@ private theorem execRecvfromRel_total (s : State) : ∃ sRaw, execRecvfromRel s 
           apply ite_exists; · exact ite_exists ⟨_, Or.inl ⟨[], Nat.zero_le _, rfl⟩⟩ ⟨_, Or.inl rfl⟩
           apply ite_exists
           · exact ite_exists (ite_exists ⟨_, Or.inl ⟨[], Nat.zero_le _, rfl⟩⟩ ⟨_, Or.inl rfl⟩) ⟨_, rfl⟩
-          · exact ite_exists ⟨_, Or.inl ⟨0, [], by split <;> simp, rfl⟩⟩ ⟨_, Or.inl rfl⟩
+          · apply ite_exists
+            · exact ite_exists (ite_exists ⟨_, Or.inl ⟨[], Nat.zero_le _, rfl⟩⟩ ⟨_, Or.inl rfl⟩) ⟨_, rfl⟩
+            · exact ite_exists ⟨_, Or.inl ⟨0, [], by split <;> simp, rfl⟩⟩ ⟨_, Or.inl rfl⟩
     exact ite_exists (ite_exists (hcheckSrc false) ⟨_, rfl⟩) (hcheckSrc true)
   apply ite_exists; · exact ⟨_, rfl⟩
   cases s.os.fs.lookupFd ((s.readReg64 Reg.x0).truncate 32) with
@@ -901,9 +983,9 @@ private theorem execRecvfromRel_total (s : State) : ∃ sRaw, execRecvfromRel s 
       | unix st => exact ite_exists ⟨_, rfl⟩ (hdoRecv st none)
       | inet st sockState =>
         cases st <;> cases sockState <;> try exact ⟨_, rfl⟩
-        · exact ite_exists ⟨_, rfl⟩ ⟨_, rfl⟩
+        · exact ite_exists ⟨_, rfl⟩ (ite_exists ⟨_, rfl⟩ ⟨_, rfl⟩)
         · exact ite_exists ⟨_, rfl⟩ (hdoRecv .stream (some _))
-        · exact ite_exists ⟨_, rfl⟩ ⟨_, rfl⟩
+        · exact ite_exists ⟨_, rfl⟩ (ite_exists ⟨_, Or.inr rfl⟩ (ite_exists ⟨_, rfl⟩ ⟨_, rfl⟩))
         · exact hdoRecv .dgram (some _)
     | _ => exact ⟨_, rfl⟩
 
@@ -955,8 +1037,8 @@ private theorem execShutdownRel_total (s : State) : ∃ sRaw, execShutdownRel s 
       apply ite_exists; · exact ⟨_, rfl⟩
       cases sock with
       | unix _ => exact ⟨_, rfl⟩
-      | inet _ sockState =>
-        cases sockState with
+      | inet st sockState =>
+        cases st <;> cases sockState with
         | connected _ => exact ⟨_, Or.inl rfl⟩
         | _ => exact ⟨_, rfl⟩
     | _ => exact ⟨_, rfl⟩
@@ -1026,25 +1108,102 @@ private theorem syscall_dispatch_total (table : List (BitVec 64 × Syscall.Sysca
     ∃ sRaw, Syscall.dispatch table s sRaw :=
   syscall_dispatch_table_total table hall s
 
+private theorem execEpollPwaitRel_total (s : State) : ∃ sRaw, execEpollPwaitRel s sRaw := by
+  unfold execEpollPwaitRel AsmCore.execEpollPwaitRel AsmCore.ValidEpollDelivery
+  dsimp only [arm64Abi, arm64Args]
+  apply ite_exists; · exact ⟨_, rfl⟩
+  apply ite_exists; · exact ite_exists ⟨_, rfl⟩ ⟨_, rfl⟩
+  cases s.os.fs.lookupFd ((s.readReg64 Reg.x0).truncate 32) with
+  | errno _ | trap _ => exact ⟨_, rfl⟩
+  | ok p =>
+    rcases p with ⟨_, epDesc⟩
+    dsimp only []
+    cases epDesc.kind with
+    | oPath => exact ⟨_, rfl⟩
+    | custom _ =>
+      apply ite_exists; · exact ⟨_, rfl⟩
+      apply ite_exists; · exact ⟨_, rfl⟩
+      exact ⟨_, rfl⟩
+    | epoll ep =>
+      dsimp only []
+      apply ite_exists; · exact ⟨_, rfl⟩
+      apply ite_exists; · exact ⟨_, rfl⟩
+      apply ite_exists; · exact ⟨_, rfl⟩
+      apply ite_exists
+      · apply ite_exists
+        · have hdel : ∀ (evs : List EpollEvent), ∃ sRaw,
+              ValidEpollDelivery arm64Abi s.mem s.os (s.readReg64 Reg.x1) evs
+                (fun r => sRaw = applySyscallResult s r) := by
+            intro evs; unfold ValidEpollDelivery
+            apply ite_exists; · exact ⟨_, rfl⟩
+            apply ite_exists; · exact ⟨_, rfl⟩
+            exact ite_exists ⟨_, rfl⟩ ⟨_, rfl⟩
+          obtain ⟨sRaw, hraw⟩ := hdel ((epollReadyEventfdEvents s.os.fs ep).take ((s.readReg64 Reg.x2).truncate 32).toNat)
+          exact ⟨sRaw, epollReadyEventfdEvents s.os.fs ep, List.Perm.refl _, hraw⟩
+        · exact ⟨_, [], Nat.zero_le _, ⟨[], List.nodup_nil, (fun _ h => by cases h), trivial⟩, rfl⟩
+      · apply ite_exists
+        · exact ⟨_, Or.inl rfl⟩
+        · exact ⟨_, Or.inl rfl⟩
+    | _ =>
+      apply ite_exists; · exact ⟨_, rfl⟩
+      apply ite_exists; · exact ⟨_, rfl⟩
+      exact ⟨_, rfl⟩
+
+private theorem execMadviseRel_total (s : State) : ∃ sRaw, liftRel AsmCore.execMadviseRel s sRaw := by
+  unfold liftRel AsmCore.execMadviseRel
+  dsimp only [arm64Abi, arm64Args]
+  repeat (first | apply ite_exists | exact ⟨_, rfl⟩ | exact ⟨_, Or.inl rfl⟩)
+
+private theorem execPrctlRel_total (s : State) : ∃ sRaw, liftRel AsmCore.execPrctlRel s sRaw := by
+  unfold liftRel AsmCore.execPrctlRel
+  dsimp only [arm64Abi, arm64Args]
+  repeat (first | apply ite_exists | split | exact ⟨_, rfl⟩ | exact ⟨_, Or.inl rfl⟩ | exact ⟨_, Or.inr rfl⟩)
+
+private theorem mem_liftTable_total {t : List (BitVec 64 × AsmCore.SyscallHandlerRel)}
+    (ht : ∀ p ∈ t, ∀ s, ∃ sRaw, liftRel p.2 s sRaw) :
+    ∀ p ∈ liftTable t, ∀ s, ∃ sRaw, p.2 s sRaw := by
+  intro p hp
+  simp only [liftTable, List.mem_map] at hp
+  rcases hp with ⟨q, hq, rfl⟩
+  exact ht q hq
+
+private theorem mem_overrideEntry_total {nr : BitVec 64} {h : Syscall.SyscallRel}
+    {t : List (BitVec 64 × Syscall.SyscallRel)}
+    (hh : ∀ s, ∃ sRaw, h s sRaw) (ht : ∀ p ∈ t, ∀ s, ∃ sRaw, p.2 s sRaw) :
+    ∀ p ∈ AsmCore.Syscall.overrideEntry nr h t, ∀ s, ∃ sRaw, p.2 s sRaw := by
+  induction t with
+  | nil => exact fun _ hp => nomatch hp
+  | cons hd tl ih =>
+    intro p hp
+    cases hp with
+    | head =>
+      dsimp only []
+      split
+      · exact hh
+      · exact ht hd (List.Mem.head tl)
+    | tail _ hmem =>
+      exact ih (fun q hq => ht q (List.Mem.tail hd hq)) p hmem
+
 /-- Every state has at least one `Syscall.standard` post-state. -/
 theorem syscall_standard_total (s : State) : ∃ sRaw, Syscall.standard s sRaw := by
   refine syscall_dispatch_total Syscall.standardTable (fun p hp => ?_) s
-  simp only [Syscall.standardTable, Syscall.stdioTable, Syscall.fileIoOnlyTable,
-    Syscall.pollTable, Syscall.allocTable, Syscall.signalsTable, Syscall.timeTable,
-    Syscall.randomTable, Syscall.miscTable, Syscall.netTable,
-    List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hp
-  rcases hp with ((((((((hp | hp) | hp) | hp) | hp) | hp) | hp) | hp) | hp)
-  · rcases hp with rfl | rfl | rfl | rfl | rfl | rfl
+  simp only [Syscall.standardTable, List.mem_append] at hp
+  rcases hp with (((((((((hp | hp) | hp) | hp) | hp) | hp) | hp) | hp) | hp) | hp)
+  · refine mem_liftTable_total (fun q hq => ?_) p hp
+    simp only [AsmCore.Syscall.stdioTable, List.mem_cons, List.not_mem_nil, or_false] at hq
+    rcases hq with rfl | rfl | rfl | rfl | rfl | rfl
     · exact execReadRel_total
     · exact syscallRel_ofFn_total _
     · exact syscallRel_ofFn_total _
     · exact syscallRel_ofFn_total _
     · exact syscallRel_ofFn_total _
     · exact syscallRel_ofFn_total _
-  · rcases hp with
+  · refine mem_liftTable_total (fun q hq => ?_) p hp
+    simp only [AsmCore.Syscall.fileIoOnlyTable, List.mem_cons, List.not_mem_nil, or_false] at hq
+    rcases hq with
       rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
       rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     · exact syscallRel_ofFn_total _
     · exact syscallRel_ofFn_total _
     · exact syscallRel_ofFn_total _
@@ -1064,30 +1223,55 @@ theorem syscall_standard_total (s : State) : ∃ sRaw, Syscall.standard s sRaw :
     · exact syscallRel_ofFn_total _
     · exact syscallRel_ofFn_total _
     · exact syscallRel_ofFn_total _
+    · exact syscallRel_ofFn_total _
     · exact execGetdents64Rel_total
     · exact execReadlinkatRel_total
     · exact syscallRel_ofFn_total _
     · exact syscallRel_ofFn_total _
     · exact syscallRel_ofFn_total _
     · exact syscallRel_ofFn_total _
-  · rcases hp with rfl; exact execPpollRel_total
-  · rcases hp with rfl | rfl | rfl | rfl | rfl | rfl
+  · refine mem_liftTable_total (fun q hq => ?_) p hp
+    simp only [AsmCore.Syscall.pollTable, List.mem_cons, List.not_mem_nil, or_false] at hq
+    rcases hq with rfl; exact execPpollRel_total
+  · refine mem_liftTable_total (fun q hq => ?_) p hp
+    simp only [AsmCore.Syscall.eventpollTable, List.mem_cons, List.not_mem_nil, or_false] at hq
+    rcases hq with rfl | rfl | rfl | rfl
+    · exact syscallRel_ofFn_total _
+    · exact syscallRel_ofFn_total _
+    · exact syscallRel_ofFn_total _
+    · exact execEpollPwaitRel_total
+  · refine mem_overrideEntry_total (syscallRel_ofFn_total _)
+      (mem_liftTable_total (fun q hq => ?_)) p hp
+    simp only [AsmCore.Syscall.allocTable, List.mem_cons, List.not_mem_nil, or_false] at hq
+    rcases hq with rfl | rfl | rfl | rfl | rfl | rfl
     · exact syscallRel_ofFn_total _
     · exact syscallRel_ofFn_total _
     · exact execMremapRel_total
     · exact execMmapRel_total
     · exact syscallRel_ofFn_total _
-    · exact syscallRel_ofFn_total _
-  · rcases hp with rfl | rfl | rfl | rfl | rfl <;> exact syscallRel_ofFn_total _
-  · rcases hp with rfl; exact execClockGettimeRel_total
-  · rcases hp with rfl; exact execGetrandomRel_total
-  · rcases hp with rfl | rfl | rfl | rfl | rfl
+    · exact execMadviseRel_total
+  · refine mem_liftTable_total (fun q hq => ?_) p hp
+    simp only [AsmCore.Syscall.signalsTable, List.mem_cons, List.not_mem_nil, or_false] at hq
+    rcases hq with rfl | rfl | rfl | rfl | rfl <;> exact syscallRel_ofFn_total _
+  · refine mem_liftTable_total (fun q hq => ?_) p hp
+    simp only [AsmCore.Syscall.timeTable, List.mem_cons, List.not_mem_nil, or_false] at hq
+    rcases hq with rfl; exact execClockGettimeRel_total
+  · refine mem_liftTable_total (fun q hq => ?_) p hp
+    simp only [AsmCore.Syscall.randomTable, List.mem_cons, List.not_mem_nil, or_false] at hq
+    rcases hq with rfl; exact execGetrandomRel_total
+  · refine mem_liftTable_total (fun q hq => ?_) p hp
+    simp only [AsmCore.Syscall.miscTable, List.mem_cons, List.not_mem_nil, or_false] at hq
+    rcases hq with rfl | rfl | rfl | rfl | rfl | rfl | rfl
     · exact syscallRel_ofFn_total _
     · exact syscallRel_ofFn_total _
     · exact execSchedGetaffinityRel_total
     · exact syscallRel_ofFn_total _
+    · exact execPrctlRel_total
     · exact syscallRel_ofFn_total _
-  · rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    · exact syscallRel_ofFn_total _
+  · refine mem_liftTable_total (fun q hq => ?_) p hp
+    simp only [AsmCore.Syscall.netTable, List.mem_cons, List.not_mem_nil, or_false] at hq
+    rcases hq with rfl | rfl | rfl | rfl | rfl | rfl | rfl
     · exact syscallRel_ofFn_total _
     · exact execConnectRel_total
     · exact execSendtoRel_total
@@ -1105,22 +1289,27 @@ theorem step_pureMem_exists_of_running {s : State} (hrun : s.status = .Running) 
   | some inst =>
     by_cases hsvc : inst = .system false 0#16
     · subst hsvc
-      obtain ⟨sRaw, hsRaw⟩ := syscall_standard_total s
-      exact ⟨{ wrapSvcState s sRaw with sve := s.sve },
-        Step.exec_svc hrun hfetch ⟨sRaw, s.sve, hsRaw, rfl, rfl⟩⟩
-    · exact ⟨execInstPure inst s, Step.exec hrun hfetch hsvc⟩
+      cases hmov : s.sve.pendingMovprfx with
+      | none =>
+        obtain ⟨sRaw, hsRaw⟩ := syscall_standard_total s
+        exact ⟨{ wrapSvcState s sRaw with sve := s.sve },
+          Step.exec_svc hrun hfetch hmov ⟨sRaw, s.sve, hsRaw, rfl, hmov, rfl⟩⟩
+      | some mp =>
+        exact ⟨_, Step.exec_svc_movprfx hrun hfetch (by simp [hmov])⟩
+    · obtain ⟨s', hrel⟩ := execInst_total inst s
+      exact ⟨s', Step.exec hrun hfetch hsvc hrel⟩
 
 
-/-- `k`-step transition relation for `prog` (`StepsNCore arm64Machine`). -/
+/-- `k`-step transition relation for `prog` (`StepsNCore singleArm64Machine`). -/
 abbrev StepsN (prog : Program) : Nat → State → State → Prop :=
-  StepsNCore arm64Machine prog
+  StepsNCore singleArm64Machine prog
 
 namespace StepsN
 abbrev zero {prog : Program} (s : State) : StepsN prog 0 s s :=
-  @StepsNCore.zero arm64Machine prog s
+  @StepsNCore.zero singleArm64Machine prog s
 abbrev succ {prog : Program} {k : Nat} {s1 s2 s3 : State}
     (h1 : Step prog s1 s2) (h2 : StepsN prog k s2 s3) : StepsN prog (k + 1) s1 s3 :=
-  @StepsNCore.succ arm64Machine prog k s1 s2 s3 h1 h2
+  @StepsNCore.succ singleArm64Machine prog k s1 s2 s3 h1 h2
 end StepsN
 
 /-- Extract a concrete step count `k` from `Steps prog s1 s2`. -/
@@ -1132,8 +1321,8 @@ theorem steps_to_stepsN {prog : Program} {s1 s2 : State} (h : Steps prog s1 s2) 
     obtain ⟨k, hk⟩ := ih
     exact ⟨k + 1, StepsN.succ h1 hk⟩
 
-/-- AArch64 small-step / multi-step operational laws instantiating `MachineOpLaws arm64Machine`. -/
-def arm64MachineOpLaws : MachineOpLaws arm64Machine where
+/-- AArch64 small-step / multi-step operational laws instantiating `MachineOpLaws singleArm64Machine`. -/
+def arm64MachineOpLaws : MachineOpLaws singleArm64Machine where
   stepEffects := Arm64.stepEffects
   step_status_running := step_status_running
   steps_refl := fun s => .refl s
@@ -1150,11 +1339,13 @@ def arm64MachineOpLaws : MachineOpLaws arm64Machine where
     Arm64.StepReachesTrace.rec (motive := fun s tr _ => P s tr)
       (fun hd => hhere _ _ hd) (fun hr hp hn ih => hstep _ _ hr hp hn ih) h
 
-/-- AArch64 instantiation of `LinuxModelArch` connecting `arm64Machine` and `arm64LinuxCpuView`. -/
-def arm64ModelArch : LinuxModelArch arm64Machine MachineRegs RegWidth where
+/-- AArch64 instantiation of `LinuxModelArch` connecting `singleArm64Machine` and `arm64LinuxCpuView`. -/
+def arm64ModelArch : LinuxModelArch singleArm64Machine MachineRegs RegWidth where
   view := arm64LinuxCpuView
   statePc := fun s => s.pc
   stateDit := fun s => s.dit
+  exclMonReady := arm64ExclMonReady Program.pureMem
+  exclMonNext := arm64ExclMonNext Program.pureMem
   opLaws := arm64MachineOpLaws
   step_exists_of_running := step_pureMem_exists_of_running
 
@@ -1189,12 +1380,12 @@ theorem steps_inv {onExit : ProcessOutcome → Prop} {s0 s' : State} {tr : List 
 
 theorem to_processPartialRunsTo {onExit : ProcessOutcome → Prop} {s0 : State}
     (h : SafeRun onExit s0) :
-    ProcessPartialRunsTo Program.pureMem s0 onExit (fun _ => False) :=
+    SingleProcessPartialRunsTo Program.pureMem s0 onExit (fun _ => False) :=
   SafeRunCore.to_processPartialRunsTo arm64MachineOpLaws h
 
 theorem to_processRunsTo {onExit : ProcessOutcome → Prop} {s0 : State}
     (h : SafeRun onExit s0) :
-    ProcessRunsTo Program.pureMem s0 onExit (fun _ => False) :=
+    SingleProcessRunsTo Program.pureMem s0 onExit (fun _ => False) :=
   SafeRunCore.to_processRunsTo arm64MachineOpLaws h
 
 end SafeRun
@@ -1253,7 +1444,7 @@ theorem iff_safeRun {onExit : ProcessOutcome → Prop} {s : State} :
 
 theorem to_processRunsTo_or_stop {onExit : ProcessOutcome → Prop} {onStop : State → Prop}
     {s0 : State} (h : SafeRunOr onExit onStop s0) :
-    ProcessRunsTo Program.pureMem s0 onExit (fun _ => False) ∨
+    SingleProcessRunsTo Program.pureMem s0 onExit (fun _ => False) ∨
       (∃ u, Steps Program.pureMem s0 u ∧ u.status = .Running ∧ onStop u) :=
   SafeRunOrCore.to_processRunsTo_or_stop arm64MachineOpLaws h
 
@@ -1261,8 +1452,8 @@ theorem to_processPartialRunsTo {onExit : ProcessOutcome → Prop} {onStop : Sta
     {oom : State → Prop} {s0 : State}
     (h : SafeRunOr onExit onStop s0)
     (hstop_part : ∀ u, u.status = .Running → onStop u →
-      ProcessPartialRunsTo Program.pureMem u onExit oom) :
-    ProcessPartialRunsTo Program.pureMem s0 onExit oom :=
+      SingleProcessPartialRunsTo Program.pureMem u onExit oom) :
+    SingleProcessPartialRunsTo Program.pureMem s0 onExit oom :=
   SafeRunOrCore.to_processPartialRunsTo arm64MachineOpLaws h hstop_part
 
 end SafeRunOr
@@ -1276,13 +1467,638 @@ theorem not_processRunsTo_of_steps_diverges {s0 u : State}
     {tracePost : ProcessOutcome → List Effect → Prop}
     (hsteps : Steps Program.pureMem s0 u)
     (hdiv : ∀ sf, Steps Program.pureMem u sf → sf.status = .Running) :
-    ¬ ProcessRunsTo Program.pureMem s0 onExit oom tracePost :=
+    ¬ SingleProcessRunsTo Program.pureMem s0 onExit oom tracePost :=
   not_processRunsTo_of_steps_diverges_core arm64MachineOpLaws hsteps hdiv
 
 /-- Trace-indexed demonic safety witness for `ExecAtRaw`. -/
 abbrev SafeRunTrace (onExit : ProcessOutcome → Prop) (onStop : StopPred) :
     List State → State → Prop :=
   SafeRunTraceCore (fun s : State => s.status) (fun s : State => s.os) (Step Program.pureMem) onExit onStop
+
+/-- Exclusive-monitor-tracked demonic total-correctness witness over `Step Program.pureMem`. -/
+abbrev SafeRunMon (onExit : ProcessOutcome → Prop) : Bool → State → Prop :=
+  SafeRunMonCore (fun s : State => s.status) (fun s : State => s.os)
+    (Step Program.pureMem) (arm64ExclMonReady Program.pureMem) (arm64ExclMonNext Program.pureMem)
+    onExit
+
+/-- Exclusive-monitor-tracked OOM-or-stop demonic safety witness over `Step Program.pureMem`. -/
+abbrev SafeRunOomOrMon (onExit : ProcessOutcome → Prop) (onOomStop : State → Prop) :
+    Bool → State → Prop :=
+  SafeRunOomOrMonCore (fun s : State => s.status) (fun s : State => s.os)
+    (Step Program.pureMem) (arm64ExclMonReady Program.pureMem) (arm64ExclMonNext Program.pureMem)
+    onExit (fun _ => onOomStop)
+
+/-- Exclusive-monitor-tracked trace-indexed demonic safety witness for `ExecAtRaw`. -/
+abbrev SafeRunTraceMon (onExit : ProcessOutcome → Prop) (onStop : StopPred) :
+    Bool → List State → State → Prop :=
+  SafeRunTraceMonCore (fun s : State => s.status) (fun s : State => s.os)
+    (Step Program.pureMem) (arm64ExclMonReady Program.pureMem) (arm64ExclMonNext Program.pureMem)
+    onExit (fun _ => onStop)
+
+/-- Exclusive-monitor-tracked trace-indexed OOM-tolerant demonic safety witness for
+    `ExecAtOomPartialRawCore`. -/
+abbrev SafeRunTraceOomMon (onExit : ProcessOutcome → Prop) (onStop : StopPredMonCore State) :
+    Bool → List State → State → Prop :=
+  SafeRunTraceOomMonCore (fun s : State => s.status) (fun s : State => s.os)
+    (Step Program.pureMem) (arm64ExclMonReady Program.pureMem) (arm64ExclMonNext Program.pureMem)
+    onExit onStop
+
+private theorem single_status_running_of_mtStep_pureMem {ms ms' : MtState} {s : State} {tid : Tid}
+    (his : IsSingleThreadOf ms s) (hstep : MtStep Program.pureMem ms tid ms') :
+    s.status = .Running := by
+  rcases his with ⟨ts, hmain, honly, _, hproj, _, _⟩
+  cases hstep with
+  | exec _ htid hrun _ _ _ | exec_svc _ htid hrun _ _ _ | exec_svc_movprfx _ htid hrun _ _ _
+  | halt_unmapped _ htid hrun _ _ _
+  | deliver_sig _ _ htid hrun _ _ _ _
+  | exec_rt_sigreturn_trampoline _ _ htid hrun _ _ _ _
+  | futex_signal_wake _ _ htid hrun _ _ _
+  | futex_spurious_wake _ htid hrun _ _ | futex_deadlock_stutter _ htid hrun _ _ _ =>
+    have heq : tid = mainTid :=
+      Classical.byContradiction fun hne => by rw [honly tid hne] at htid; cases htid
+    subst heq
+    rw [hmain] at htid; cases htid; rw [← hproj]; exact hrun
+
+theorem singleSigInv_of_sigStateInv {s : State} (hsig : SigStateInv s) : SingleSigInv s :=
+  ⟨hsig.1, hsig.2.1⟩
+
+theorem SafeRunTraceMon.to_safeRunMon_or_stop
+    {onExit : ProcessOutcome → Prop} {onStop : State → Prop} {mon : Bool}
+    {tr0 : List State} {s0 : State}
+    (h : SafeRunTraceMon onExit (fun _ st => onStop st) mon tr0 s0) :
+    SafeRunMon onExit mon s0 ∨
+      (∃ u, Steps Program.pureMem s0 u ∧ u.status = .Running ∧ onStop u) := by
+  induction h with
+  | exited hst hout => exact .inl (.exited hst hout)
+  | signaled hst hout => exact .inl (.signaled hst hout)
+  | stop hrun hstop => exact .inr ⟨_, .refl _, hrun, hstop⟩
+  | @step monCur trCur s hrun hready hprog _ ih =>
+    by_cases hreach : ∃ s', Step Program.pureMem s s' ∧
+        ∃ u, Steps Program.pureMem s' u ∧ u.status = .Running ∧ onStop u
+    · obtain ⟨s', hstep, u, hsteps, hurun, hustop⟩ := hreach
+      exact .inr ⟨u, .step hstep hsteps, hurun, hustop⟩
+    · refine .inl (.step hrun hready hprog fun s' hstep => ?_)
+      rcases ih s' hstep with hsafe | hstop
+      · exact hsafe
+      · exact False.elim (hreach ⟨s', hstep, hstop⟩)
+
+/-- Unconditional multi-threaded lifting of monitored strict safety (`SafeRunTraceMon`) to
+    `ProcessRunsTo Program.pureMem (MtState.ofSingle s0) onExit oom` with zero `ExclMonReady`
+    side-condition. -/
+theorem SafeRunTraceMon.to_mt_processRunsTo_pureMem
+    {onExit : ProcessOutcome → Prop} {oom : MtState → Prop} {tr0 : List State} {s0 : State}
+    (h : SafeRunTraceMon onExit (fun _ _ => False) false tr0 s0)
+    (hsig0 : SingleSigInv s0 := by exact ⟨by decide, by decide⟩) :
+    ProcessRunsTo Program.pureMem (MtState.ofSingle s0) onExit oom := by
+  have hmon : ∀ (mon : Bool) (trS : List State) (s : State) (effTr : List Effect),
+      SafeRunTraceMon onExit (fun _ _ => False) mon trS s →
+      MonStepReachesTrace Program.pureMem
+        (fun _ sf _ => ∃ out, SingleProcessTerminatedOutcome sf out ∧ onExit out)
+        mon s effTr := by
+    intro mon trS s effTr hs
+    induction hs generalizing effTr with
+    | exited hst hout => exact .here ⟨_, Or.inl ⟨_, hst, rfl⟩, hout⟩
+    | signaled hst hout => exact .here ⟨_, Or.inr ⟨_, hst, rfl⟩, hout⟩
+    | stop _ hstop => exact False.elim hstop
+    | step hrun hready hprog _ ih =>
+      exact .step hrun hready hprog fun s' hs' => ih s' hs' _
+  exact mon_to_mt_stepReachesTrace_pureMem (hmon false tr0 s0 [] h)
+    (fun _ s _ msg hex ⟨_, hterm, _⟩ => by
+      rcases hterm with ⟨_, hst, _⟩ | ⟨_, hst, _⟩ <;> (change s.status = _ at hst; rw [hex] at hst; nomatch hst))
+    (fun _ s ms _ his ⟨out, hterm, hout⟩ =>
+      Or.inl ⟨out, (terminatedOutcome_of_isSingle his.1).mpr hterm, hout, trivial⟩)
+    hsig0
+
+/-- Unconditional multi-threaded lifting of monitored OOM-tolerant safety (`SafeRunOomOrMon`) to
+    `ProcessRunsTo Program.pureMem (MtState.ofSingle s0) onExit (fun _ => True)` with zero
+    `ExclMonReady` side-condition. -/
+theorem SafeRunOomOrMon.to_mt_processRunsTo_oom_pureMem
+    {onExit : ProcessOutcome → Prop} {s0 : State}
+    (h : SafeRunOomOrMon onExit (fun _ => False) false s0)
+    (hsig0 : SingleSigInv s0 := by exact ⟨by decide, by decide⟩) :
+    ProcessRunsTo Program.pureMem (MtState.ofSingle s0) onExit (fun _ => True) := by
+  have hmon : ∀ (mon : Bool) (s : State) (effTr : List Effect),
+      SafeRunOomOrMon onExit (fun _ => False) mon s →
+      MonStepReachesTrace Program.pureMem
+        (fun _ sf _ => (∃ out, SingleProcessTerminatedOutcome sf out ∧ onExit out) ∨
+          sf.status = .OutOfMemory)
+        mon s effTr := by
+    intro mon s effTr hs
+    induction hs generalizing effTr with
+    | exited hst hout => exact .here (Or.inl ⟨_, Or.inl ⟨_, hst, rfl⟩, hout⟩)
+    | signaled hst hout => exact .here (Or.inl ⟨_, Or.inr ⟨_, hst, rfl⟩, hout⟩)
+    | oom hst => exact .here (Or.inr hst)
+    | stop _ hstop => exact False.elim hstop
+    | step hrun hready hprog _ ih =>
+      exact .step hrun hready hprog fun s' hs' => ih s' hs' _
+  exact mon_to_mt_stepReachesTrace_pureMem (hmon false s0 [] h)
+    (fun _ s _ msg hex hd => by
+      rcases hd with ⟨_, hterm, _⟩ | hoom
+      · rcases hterm with ⟨_, hst, _⟩ | ⟨_, hst, _⟩ <;> (change s.status = _ at hst; rw [hex] at hst; nomatch hst)
+      · rw [hex] at hoom; nomatch hoom)
+    (fun _ s ms _ his hd => by
+      rcases hd with ⟨out, hterm, hout⟩ | hoom
+      · exact Or.inl ⟨out, (terminatedOutcome_of_isSingle his.1).mpr hterm, hout, trivial⟩
+      · exact Or.inr ⟨(procStatus_of_isSingle his.1).trans hoom, trivial⟩)
+    hsig0
+
+/-- Unconditional multi-threaded lifting of monitored safety with excused stop (`SafeRunTraceMon`)
+    to either `ProcessRunsTo Program.pureMem (MtState.ofSingle s0) onExit oom` or a reachable
+    running `onStop` state. -/
+theorem SafeRunTraceMon.to_mt_processRunsTo_or_stop_pureMem
+    {onExit : ProcessOutcome → Prop} {onStop : State → Prop} {oom : MtState → Prop}
+    {tr0 : List State} {s0 : State}
+    (h : SafeRunTraceMon onExit (fun _ st => onStop st) false tr0 s0)
+    (hsig0 : SingleSigInv s0 := by exact ⟨by decide, by decide⟩) :
+    ProcessRunsTo Program.pureMem (MtState.ofSingle s0) onExit oom ∨
+      (∃ u, Steps Program.pureMem s0 u ∧ u.status = .Running ∧ onStop u) := by
+  rcases h.to_safeRunMon_or_stop with hsafe | hstop
+  · exact .inl (SafeRunTraceMon.to_mt_processRunsTo_pureMem
+      (SafeRunMonCore.to_safeRunTraceMon (onStop := fun _ _ _ => False) (tr := [s0]) hsafe) hsig0)
+  · exact .inr hstop
+
+private theorem SafeRunTraceMon.to_safeRunMon_or_stop_mt
+    {onExit : ProcessOutcome → Prop} {onStop : State → Prop} {mon0 : Bool}
+    {tr0 : List State} {s0 : State} {ms0 : MtState}
+    (his0 : IsSingleThreadMonOf ms0 s0 mon0)
+    (hsig0 : SingleSigInv s0)
+    (h : SafeRunTraceMon onExit (fun _ st => onStop st) mon0 tr0 s0) :
+    SafeRunMon onExit mon0 s0 ∨
+      (∃ u mu mon, MtSteps Program.pureMem ms0 mu ∧ IsSingleThreadMonOf mu u mon ∧
+        u.status = .Running ∧ onStop u) := by
+  induction h generalizing ms0 with
+  | exited hst hout => exact .inl (.exited hst hout)
+  | signaled hst hout => exact .inl (.signaled hst hout)
+  | stop hrun hstop => exact .inr ⟨_, ms0, _, .refl ms0, his0, hrun, hstop⟩
+  | @step monCur trCur s hrun hready hprog hnext ih =>
+    have hno_trap : ∀ s' msg, s'.status = .Exception msg → ¬ Step Program.pureMem s s' := by
+      intro s' msg hst' htrap
+      cases hnext s' htrap with
+      | exited hst _ | signaled hst _ | stop hst _ | step hst _ _ _ => rw [hst'] at hst; cases hst
+    by_cases hreach : ∃ s', Step Program.pureMem s s' ∧
+        ∃ ms', MtStep Program.pureMem ms0 mainTid ms' ∧
+          IsSingleThreadMonOf ms' s' (arm64ExclMonNext Program.pureMem s s' monCur) ∧
+          ∃ u mu mon, MtSteps Program.pureMem ms' mu ∧ IsSingleThreadMonOf mu u mon ∧
+            u.status = .Running ∧ onStop u
+    · obtain ⟨_, _, ms', hmt, _, u, mu, mon, hsteps, hisu, hurun, hustop⟩ := hreach
+      exact .inr ⟨u, mu, mon, .step ⟨mainTid, hmt⟩ hsteps, hisu, hurun, hustop⟩
+    · refine .inl (.step hrun hready hprog fun s' hstep => ?_)
+      obtain ⟨ms', hmt, his'⟩ := single_to_mt_step_mon_pureMem his0 hready hno_trap hstep hsig0
+      rcases ih s' hstep his' (step_pureMem_singleSigInv hstep hsig0) with hsafe | hstop
+      · exact hsafe
+      · exact False.elim (hreach ⟨s', hstep, ms', hmt, his', hstop⟩)
+
+/-- Unconditional multi-threaded lifting of monitored safety with excused stop (`SafeRunTraceMon`)
+    to either `ProcessRunsTo Program.pureMem (MtState.ofSingle s0) onExit oom` or a reachable
+    multi-threaded running `onStop` state retaining `MtSteps` and `IsSingleThreadMonOf`. -/
+theorem SafeRunTraceMon.to_mt_processRunsTo_or_stop_mt_pureMem
+    {onExit : ProcessOutcome → Prop} {onStop : State → Prop} {oom : MtState → Prop}
+    {tr0 : List State} {s0 : State}
+    (h : SafeRunTraceMon onExit (fun _ st => onStop st) false tr0 s0)
+    (hsig0 : SingleSigInv s0 := by exact ⟨by decide, by decide⟩) :
+    ProcessRunsTo Program.pureMem (MtState.ofSingle s0) onExit oom ∨
+      (∃ u mu mon, MtSteps Program.pureMem (MtState.ofSingle s0) mu ∧
+        IsSingleThreadMonOf mu u mon ∧ u.status = .Running ∧ onStop u) := by
+  rcases h.to_safeRunMon_or_stop_mt (isSingleThreadMonOf_ofSingle s0) hsig0 with hsafe | hstop
+  · exact .inl (SafeRunTraceMon.to_mt_processRunsTo_pureMem
+      (SafeRunMonCore.to_safeRunTraceMon (onStop := fun _ _ _ => False) (tr := [s0]) hsafe) hsig0)
+  · exact .inr hstop
+
+/-- Exclusive-monitor-tracked partial correctness for `Program.pureMem` from `(mon, s)`. -/
+abbrev SafeRunMonPartial (onExit : ProcessOutcome → Prop) (mon : Bool) (s : State) : Prop :=
+  SafeRunMonPartialCore arm64ModelArch onExit mon s
+
+/-- Unconditional multi-threaded partial-correctness lifting of `SafeRunMonPartial` for
+    `Program.pureMem` with zero `ExclMonReady` side-condition. -/
+theorem SafeRunMonPartial.to_mt_processPartialRunsTo_pureMem
+    {onExit : ProcessOutcome → Prop} {oom : MtState → Prop}
+    {mon : Bool} {u : State} {mu : MtState}
+    (his : IsSingleThreadMonOf mu u mon)
+    (h : SafeRunMonPartial onExit mon u)
+    (hsigu : SingleSigInv u := by exact ⟨by decide, by decide⟩) :
+    ProcessPartialRunsTo Program.pureMem mu onExit oom := by
+  have hlen : ∀ {ms0 msf : MtState} {tr : List Effect},
+      MtStepsTrace Program.pureMem ms0 msf tr →
+      ∃ K : Nat, ∀ {mon0 : Bool} {trS : List State} {s : State} {H : Nat},
+        IsSingleThreadMonOf ms0 s mon0 →
+        SingleSigInv s →
+        SafeRunTraceMon onExit (fun tr' _ => H ≤ tr'.length) mon0 trS s →
+        trS.length + K < H →
+        True ∧
+          ((∃ out, ProcessTerminatedOutcome msf out ∧ onExit out ∧ True) ∨
+           (msf.procStatus = .OutOfMemory ∧ oom msf) ∨
+           (msf.procStatus = .Running ∧ ∃ ms', MtStepU Program.pureMem msf ms')) := by
+    intro ms0 msf tr hsteps
+    induction hsteps with
+    | refl ms0 =>
+      refine ⟨0, fun {mon0 trS s H} his0 hsig0 hsafe hlt => ?_⟩
+      cases hsafe with
+      | exited hst hout =>
+        exact ⟨trivial, Or.inl ⟨_, (terminatedOutcome_of_isSingle his0.1).mpr (Or.inl ⟨_, hst, rfl⟩), hout, trivial⟩⟩
+      | signaled hst hout =>
+        exact ⟨trivial, Or.inl ⟨_, (terminatedOutcome_of_isSingle his0.1).mpr (Or.inr ⟨_, hst, rfl⟩), hout, trivial⟩⟩
+      | stop _ hle => omega
+      | step hrun hready hprog hnext =>
+        have hno_trap : ∀ s' msg, s'.status = .Exception msg → ¬ Step Program.pureMem s s' := by
+          intro s' msg hst' htrap
+          cases hnext s' htrap with
+          | exited hst _ | signaled hst _ | stop hst _ | step hst _ _ _ => rw [hst'] at hst; cases hst
+        obtain ⟨s', hs'⟩ := hprog
+        obtain ⟨ms', hmt, _⟩ := single_to_mt_step_mon_pureMem his0 hready hno_trap hs' hsig0
+        exact ⟨trivial, Or.inr (Or.inr ⟨(procStatus_of_isSingle his0.1).trans hrun, ⟨ms', mainTid, hmt⟩⟩)⟩
+    | step h1 _ ih =>
+      obtain ⟨K, ihK⟩ := ih
+      refine ⟨K + 1, fun {mon0 trS s H} his0 hsig0 hsafe hlt => ?_⟩
+      cases hsafe with
+      | exited hst _ =>
+        have hr := single_status_running_of_mtStep_pureMem his0.1 h1
+        rw [hst] at hr; cases hr
+      | signaled hst _ =>
+        have hr := single_status_running_of_mtStep_pureMem his0.1 h1
+        rw [hst] at hr; cases hr
+      | stop _ hle => omega
+      | step _ hready _ hnext =>
+        have hno_trap : ∀ s' msg, s'.status = .Exception msg → ¬ Step Program.pureMem s s' := by
+          intro s' msg hst' htrap
+          cases hnext s' htrap with
+          | exited hst _ | signaled hst _ | stop hst _ | step hst _ _ _ => rw [hst'] at hst; cases hst
+        obtain ⟨_, s1, hs1, his1⟩ := mt_to_single_step_mon_pureMem his0 hready hno_trap h1 hsig0
+        exact ihK his1 (step_pureMem_singleSigInv hs1 hsig0) (hnext s1 hs1)
+          (by simp only [List.length_append, List.length_singleton]; omega)
+  intro msf tr hsteps
+  obtain ⟨K, hK⟩ := hlen hsteps
+  exact hK his hsigu (h (K + 2)) (by show 1 + K < K + 2; omega)
+
+/-- Unconditional multi-threaded divergence lifting of `SafeRunMonPartial (fun _ => False)` via
+    `mon_to_mt_stepsTrace_inv_pureMem` with zero `ExclMonReady` side-condition. -/
+theorem SafeRunMonPartial.to_mt_diverges_pureMem
+    {mon : Bool} {u : State} {mu : MtState}
+    (his : IsSingleThreadMonOf mu u mon)
+    (h : SafeRunMonPartial (fun _ => False) mon u)
+    (hsigu : SingleSigInv u := by exact ⟨by decide, by decide⟩) :
+    ∀ msf, MtSteps Program.pureMem mu msf → msf.procStatus = .Running := by
+  intro msf hsteps
+  have htr_gen : ∀ {a b : MtState}, MtSteps Program.pureMem a b →
+      ∃ tr, MtStepsTrace Program.pureMem a b tr := by
+    intro a b hs
+    induction hs with
+    | refl _ => exact ⟨[], .refl _⟩
+    | step h1 _ ih =>
+      rcases h1 with ⟨_, hmt⟩
+      obtain ⟨tr, htr⟩ := ih
+      exact ⟨_, .step hmt htr⟩
+  obtain ⟨tr, htr⟩ := htr_gen hsteps
+  let Inv : Bool → State → List Effect → Prop := fun m s _ =>
+    ∀ K : Nat, ∃ trS : List State,
+      SafeRunTraceMon (fun _ => False) (fun tr' _ => trS.length + K ≤ tr'.length) m trS s
+  have hinv_props : ∀ {m s},
+      (∀ K : Nat, ∃ trS : List State,
+        SafeRunTraceMon (fun _ => False) (fun tr' _ => trS.length + K ≤ tr'.length) m trS s) →
+      s.status = .Running ∧ arm64ExclMonReady Program.pureMem s m ∧
+      (∀ s' msg, s'.status = .Exception msg → ¬ Step Program.pureMem s s') := by
+    intro m s hinv
+    obtain ⟨trS, hs⟩ := hinv 1
+    cases hs with
+    | exited _ hf | signaled _ hf => exact False.elim hf
+    | stop _ hle => omega
+    | step hrun hready _ hnext =>
+      refine ⟨hrun, hready, fun s' msg hst' htrap => ?_⟩
+      cases hnext s' htrap with
+      | exited hst _ | signaled hst _ | stop hst _ | step hst _ _ _ => rw [hst'] at hst; cases hst
+  have hinv0 : Inv mon u [] := fun K => ⟨[u], h (1 + K)⟩
+  obtain ⟨sf, _, hisf, _, hinvf⟩ := mon_to_mt_stepsTrace_inv_pureMem his hinv0
+    (fun _ _ _ _ hinv => (hinv_props hinv).2.1)
+    (fun _ _ s' _ msg hinv hst' => (hinv_props hinv).2.2 s' msg hst')
+    (fun _ s s' _ hinv hstep K => by
+      obtain ⟨trS, hs⟩ := hinv (K + 1)
+      cases hs with
+      | exited _ hf | signaled _ hf => exact False.elim hf
+      | stop _ hle => omega
+      | step _ _ _ hnext =>
+        exact ⟨trS ++ [s'], (hnext s' hstep).mono_stop fun _ _ _ hle => by
+          simp only [List.length_append, List.length_singleton]; omega⟩)
+    htr hsigu
+  exact (procStatus_of_isSingle hisf.1).trans (hinv_props hinvf).1
+
+/-- Unconditional multi-threaded step-productive divergence lifting of
+    `SafeRunMonPartial (fun _ => False)` with zero `ExclMonReady` side-condition. -/
+theorem SafeRunMonPartial.to_mt_diverges_step_pureMem
+    {mon : Bool} {u : State} {mu : MtState}
+    (his : IsSingleThreadMonOf mu u mon)
+    (h : SafeRunMonPartial (fun _ => False) mon u)
+    (hsigu : SingleSigInv u := by exact ⟨by decide, by decide⟩) :
+    ∀ msf, MtSteps Program.pureMem mu msf →
+      msf.procStatus = .Running ∧ ∃ ms', MtStepU Program.pureMem msf ms' := by
+  intro msf hsteps
+  have htr_gen : ∀ {a b : MtState}, MtSteps Program.pureMem a b →
+      ∃ tr, MtStepsTrace Program.pureMem a b tr := by
+    intro a b hs
+    induction hs with
+    | refl _ => exact ⟨[], .refl _⟩
+    | step h1 _ ih =>
+      rcases h1 with ⟨_, hmt⟩
+      obtain ⟨tr, htr⟩ := ih
+      exact ⟨_, .step hmt htr⟩
+  obtain ⟨tr, htr⟩ := htr_gen hsteps
+  rcases (h.to_mt_processPartialRunsTo_pureMem (oom := fun _ => False) his hsigu msf tr htr).2 with
+    ⟨_, _, hf, _⟩ | ⟨_, hf⟩ | hrun
+  · exact False.elim hf
+  · exact False.elim hf
+  · exact hrun
+
+theorem SafeRunMonPartial.to_singleProcessPartialRunsTo
+    {onExit : ProcessOutcome → Prop} {mon : Bool} {u : State}
+    (h : SafeRunMonPartial onExit mon u) :
+    SingleProcessPartialRunsTo Program.pureMem u onExit (fun _ => False) :=
+  h.to_processPartialRunsTo arm64ModelArch
+
+/-- Exclusive-monitor-tracked OOM-tolerant partial correctness for `Program.pureMem` from
+    `(mon, tr, s)` relative to `onStop`. -/
+abbrev SafeRunOomMonPartial (onExit : ProcessOutcome → Prop) (onStop : StopPredMonCore State)
+    (mon : Bool) (tr : List State) (s : State) : Prop :=
+  PartialOomRunMonCore (fun u : State => u.status) (fun u : State => u.os)
+    (Step Program.pureMem) (arm64ExclMonReady Program.pureMem) (arm64ExclMonNext Program.pureMem)
+    onExit onStop mon tr s
+
+/-- Signal-invariant-aware multi-threaded partial-correctness lifting of monitor-aware safety
+    (`SafeRunTraceMonCore ... (fun m _ st => onStop m st)`), exposing `SingleSigInv u` to
+    `hstop_part`. -/
+theorem SafeRunTraceMon.to_mt_processPartialRunsTo_mon_pureMem_sig
+    {onExit : ProcessOutcome → Prop} {onStop : Bool → State → Prop} {oom : MtState → Prop}
+    {tr0 : List State} {s0 : State}
+    (h : SafeRunTraceMonCore (fun s : State => s.status) (fun s : State => s.os)
+      (Step Program.pureMem) (arm64ExclMonReady Program.pureMem) (arm64ExclMonNext Program.pureMem)
+      onExit (fun m _ st => onStop m st) false tr0 s0)
+    (hstop_part : ∀ (u : State) (mu : MtState) (mon : Bool),
+      IsSingleThreadMonOf mu u mon → SingleSigInv u → u.status = .Running → onStop mon u →
+      ProcessPartialRunsTo Program.pureMem mu onExit oom)
+    (hsig0 : SingleSigInv s0 := by exact ⟨by decide, by decide⟩) :
+    ProcessPartialRunsTo Program.pureMem (MtState.ofSingle s0) onExit oom := by
+  have hgen : ∀ {ms0 msf : MtState} {tr : List Effect},
+      MtStepsTrace Program.pureMem ms0 msf tr →
+      ∀ {mon0 : Bool} {trS : List State} {s : State},
+        IsSingleThreadMonOf ms0 s mon0 →
+        SingleSigInv s →
+        SafeRunTraceMonCore (fun s : State => s.status) (fun s : State => s.os)
+          (Step Program.pureMem) (arm64ExclMonReady Program.pureMem) (arm64ExclMonNext Program.pureMem)
+          onExit (fun m _ st => onStop m st) mon0 trS s →
+        True ∧
+          ((∃ out, ProcessTerminatedOutcome msf out ∧ onExit out ∧ True) ∨
+           (msf.procStatus = .OutOfMemory ∧ oom msf) ∨
+           (msf.procStatus = .Running ∧ ∃ ms', MtStepU Program.pureMem msf ms')) := by
+    intro ms0 msf tr hsteps
+    induction hsteps with
+    | refl ms0 =>
+      intro mon0 trS s his0 hsig_s hsafe
+      cases hsafe with
+      | exited hst hout =>
+        exact ⟨trivial, Or.inl ⟨_, (terminatedOutcome_of_isSingle his0.1).mpr (Or.inl ⟨_, hst, rfl⟩), hout, trivial⟩⟩
+      | signaled hst hout =>
+        exact ⟨trivial, Or.inl ⟨_, (terminatedOutcome_of_isSingle his0.1).mpr (Or.inr ⟨_, hst, rfl⟩), hout, trivial⟩⟩
+      | stop hrun hstop =>
+        exact hstop_part s ms0 mon0 his0 hsig_s hrun hstop ms0 [] (.refl ms0)
+      | step hrun hready hprog hnext =>
+        have hno_trap : ∀ s' msg, s'.status = .Exception msg → ¬ Step Program.pureMem s s' := by
+          intro s' msg hex htrap
+          cases hnext s' htrap with
+          | exited hst _ | signaled hst _ | stop hst _ | step hst _ _ _ => rw [hex] at hst; cases hst
+        obtain ⟨s', hs'⟩ := hprog
+        obtain ⟨ms', hmt, _⟩ := single_to_mt_step_mon_pureMem his0 hready hno_trap hs' hsig_s
+        exact ⟨trivial, Or.inr (Or.inr ⟨(procStatus_of_isSingle his0.1).trans hrun, ⟨ms', mainTid, hmt⟩⟩)⟩
+    | step h1 h2 ih =>
+      intro mon0 trS s his0 hsig_s hsafe
+      cases hsafe with
+      | exited hst _ =>
+        have hr := single_status_running_of_mtStep_pureMem his0.1 h1
+        rw [hst] at hr; cases hr
+      | signaled hst _ =>
+        have hr := single_status_running_of_mtStep_pureMem his0.1 h1
+        rw [hst] at hr; cases hr
+      | stop hrun hstop =>
+        exact hstop_part s _ mon0 his0 hsig_s hrun hstop _ _ (.step h1 h2)
+      | step _ hready _ hnext =>
+        have hno_trap : ∀ s' msg, s'.status = .Exception msg → ¬ Step Program.pureMem s s' := by
+          intro s' msg hex htrap
+          cases hnext s' htrap with
+          | exited hst _ | signaled hst _ | stop hst _ | step hst _ _ _ => rw [hex] at hst; cases hst
+        obtain ⟨_, s1, hs1, his1⟩ := mt_to_single_step_mon_pureMem his0 hready hno_trap h1 hsig_s
+        exact ih his1 (step_pureMem_singleSigInv hs1 hsig_s) (hnext s1 hs1)
+  intro msf tr hsteps
+  exact hgen hsteps (isSingleThreadMonOf_ofSingle s0) hsig0 h
+
+/-- Unconditional multi-threaded partial-correctness lifting of monitor-aware safety
+    (`SafeRunTraceMonCore ... (fun m _ st => onStop m st)`) to
+    `ProcessPartialRunsTo Program.pureMem (MtState.ofSingle s0) onExit oom` with zero
+    `ExclMonReady` side-condition. -/
+theorem SafeRunTraceMon.to_mt_processPartialRunsTo_mon_pureMem
+    {onExit : ProcessOutcome → Prop} {onStop : Bool → State → Prop} {oom : MtState → Prop}
+    {tr0 : List State} {s0 : State}
+    (h : SafeRunTraceMonCore (fun s : State => s.status) (fun s : State => s.os)
+      (Step Program.pureMem) (arm64ExclMonReady Program.pureMem) (arm64ExclMonNext Program.pureMem)
+      onExit (fun m _ st => onStop m st) false tr0 s0)
+    (hstop_part : ∀ (u : State) (mu : MtState) (mon : Bool),
+      IsSingleThreadMonOf mu u mon → u.status = .Running → onStop mon u →
+      ProcessPartialRunsTo Program.pureMem mu onExit oom)
+    (hsig0 : SingleSigInv s0 := by exact ⟨by decide, by decide⟩) :
+    ProcessPartialRunsTo Program.pureMem (MtState.ofSingle s0) onExit oom :=
+  SafeRunTraceMon.to_mt_processPartialRunsTo_mon_pureMem_sig h
+    (fun u mu mon his _ hrun hstop => hstop_part u mu mon his hrun hstop) hsig0
+
+/-- Signal-invariant-aware multi-threaded partial-correctness lifting of monitored safety
+    (`SafeRunTraceMon`), exposing `SingleSigInv u` to `hstop_part`. -/
+theorem SafeRunTraceMon.to_mt_processPartialRunsTo_pureMem_sig
+    {onExit : ProcessOutcome → Prop} {onStop : State → Prop} {oom : MtState → Prop}
+    {tr0 : List State} {s0 : State}
+    (h : SafeRunTraceMon onExit (fun _ st => onStop st) false tr0 s0)
+    (hstop_part : ∀ (u : State) (mu : MtState) (mon : Bool),
+      IsSingleThreadMonOf mu u mon → SingleSigInv u → u.status = .Running → onStop u →
+      ProcessPartialRunsTo Program.pureMem mu onExit oom)
+    (hsig0 : SingleSigInv s0 := by exact ⟨by decide, by decide⟩) :
+    ProcessPartialRunsTo Program.pureMem (MtState.ofSingle s0) onExit oom :=
+  SafeRunTraceMon.to_mt_processPartialRunsTo_mon_pureMem_sig (onStop := fun _ st => onStop st)
+    h hstop_part hsig0
+
+/-- Unconditional multi-threaded partial-correctness lifting of monitored safety (`SafeRunTraceMon`)
+    to `ProcessPartialRunsTo Program.pureMem (MtState.ofSingle s0) onExit oom` with zero
+    `ExclMonReady` side-condition. -/
+theorem SafeRunTraceMon.to_mt_processPartialRunsTo_pureMem
+    {onExit : ProcessOutcome → Prop} {onStop : State → Prop} {oom : MtState → Prop}
+    {tr0 : List State} {s0 : State}
+    (h : SafeRunTraceMon onExit (fun _ st => onStop st) false tr0 s0)
+    (hstop_part : ∀ (u : State) (mu : MtState) (mon : Bool),
+      IsSingleThreadMonOf mu u mon → u.status = .Running → onStop u →
+      ProcessPartialRunsTo Program.pureMem mu onExit oom)
+    (hsig0 : SingleSigInv s0 := by exact ⟨by decide, by decide⟩) :
+    ProcessPartialRunsTo Program.pureMem (MtState.ofSingle s0) onExit oom :=
+  SafeRunTraceMon.to_mt_processPartialRunsTo_mon_pureMem (onStop := fun _ st => onStop st)
+    h hstop_part hsig0
+
+/-- Lift a single-threaded `PartialOomRunCore` witness to unified multi-threaded
+    `ProcessPartialRunsTo Program.pureMem mu onExit (fun _ => True)` across `ExclMonReady`. -/
+theorem partialOomRunCore_to_mt_processPartialRunsTo
+    {onExit : ProcessOutcome → Prop} {u : State} {mu : MtState} {mon : Bool}
+    (his : IsSingleThreadMonOf mu u mon)
+    (hpart : PartialOomRunCore (fun v : State => v.status) (fun v : State => v.os)
+      (Step Program.pureMem) onExit u)
+    (hmon : ∀ s ms, Steps Program.pureMem u s → IsSingleThreadOf ms s → ExclMonReady ms s)
+    (hsigu : SingleSigInv u := by exact ⟨by decide, by decide⟩) :
+    ProcessPartialRunsTo Program.pureMem mu onExit (fun _ => True) := by
+  have hsingle : SingleProcessPartialRunsTo Program.pureMem u onExit (fun _ => True) :=
+    hpart.to_processPartialRunsTo arm64MachineOpLaws
+  intro ms' tr hmt_steps
+  obtain ⟨s', his', hs'_steps⟩ :=
+    mt_to_single_stepsTrace_of_isSingle his.1 hmt_steps hmon
+      (no_trap_of_singleProcessPartialRunsTo hsingle) hsigu
+  refine ⟨trivial, ?_⟩
+  rcases (hsingle s' tr hs'_steps).2 with ⟨out, hterm, hpost, htr⟩ | ⟨hoom, _⟩ | ⟨hrun, hprog⟩
+  · exact Or.inl ⟨out, (terminatedOutcome_of_isSingle his').mpr hterm, hpost, htr⟩
+  · exact Or.inr (Or.inl ⟨(procStatus_of_isSingle his').trans hoom, trivial⟩)
+  · exact Or.inr (Or.inr ⟨(procStatus_of_isSingle his').trans hrun,
+      mtStepU_progress_of_single his' hprog⟩)
+
+/-- Signal-invariant-aware multi-threaded OOM-tolerant partial-correctness lifting of monitored
+    `SafeRunTraceOomMon` under `oomRelaxStopMonCore`, exposing `SingleSigInv u` to `hstop_part`. -/
+theorem SafeRunTraceOomMon.to_mt_processPartialRunsTo_oom_mon_pureMem_sig
+    {onExit : ProcessOutcome → Prop} {onStop : Bool → State → Prop}
+    {tr0 : List State} {s0 : State}
+    (h : SafeRunTraceOomMon onExit
+      (oomRelaxStopMonCore (fun u : State => u.status) (fun u : State => u.os)
+        (Step Program.pureMem) (arm64ExclMonReady Program.pureMem) (arm64ExclMonNext Program.pureMem)
+        onExit (fun m _ st => onStop m st))
+      false tr0 s0)
+    (hstop_part : ∀ (u : State) (mu : MtState) (mon : Bool),
+      IsSingleThreadMonOf mu u mon → SingleSigInv u → u.status = .Running → onStop mon u →
+      ProcessPartialRunsTo Program.pureMem mu onExit (fun _ => True))
+    (hsig0 : SingleSigInv s0 := by exact ⟨by decide, by decide⟩) :
+    ProcessPartialRunsTo Program.pureMem (MtState.ofSingle s0) onExit (fun _ => True) := by
+  have hlen : ∀ {ms0 msf : MtState} {tr : List Effect},
+      MtStepsTrace Program.pureMem ms0 msf tr →
+      ∃ K : Nat, ∀ {mon0 : Bool} {trS : List State} {s : State} {H : Nat},
+        IsSingleThreadMonOf ms0 s mon0 →
+        SingleSigInv s →
+        SafeRunTraceOomMon onExit
+          (addHorizonMonCore (fun m _ st => onStop m st) (some H)) mon0 trS s →
+        trS.length + K < H →
+        True ∧
+          ((∃ out, ProcessTerminatedOutcome msf out ∧ onExit out ∧ True) ∨
+           (msf.procStatus = .OutOfMemory ∧ True) ∨
+           (msf.procStatus = .Running ∧ ∃ ms', MtStepU Program.pureMem msf ms')) := by
+    intro ms0 msf tr hsteps
+    induction hsteps with
+    | refl ms0 =>
+      refine ⟨0, fun {mon0 trS s H} his0 hsig_s hsafe hlt => ?_⟩
+      cases hsafe with
+      | exited hst hout =>
+        exact ⟨trivial, Or.inl ⟨_, (terminatedOutcome_of_isSingle his0.1).mpr (Or.inl ⟨_, hst, rfl⟩), hout, trivial⟩⟩
+      | signaled hst hout =>
+        exact ⟨trivial, Or.inl ⟨_, (terminatedOutcome_of_isSingle his0.1).mpr (Or.inr ⟨_, hst, rfl⟩), hout, trivial⟩⟩
+      | oom hst =>
+        exact ⟨trivial, Or.inr (Or.inl ⟨(procStatus_of_isSingle his0.1).trans hst, trivial⟩)⟩
+      | stop hrun hstop =>
+        rcases hstop with hon | ⟨H', hHeq, hHle⟩
+        · exact hstop_part s ms0 mon0 his0 hsig_s hrun hon ms0 [] (.refl ms0)
+        · injection hHeq with hH'; subst hH'; omega
+      | step hrun hready hprog hnext =>
+        have hno_trap : ∀ s' msg, s'.status = .Exception msg → ¬ Step Program.pureMem s s' := by
+          intro s' msg hex htrap
+          cases hnext s' htrap with
+          | exited hst _ | signaled hst _ | oom hst | stop hst _ | step hst _ _ _ => rw [hex] at hst; cases hst
+        obtain ⟨s', hs'⟩ := hprog
+        obtain ⟨ms', hmt, _⟩ := single_to_mt_step_mon_pureMem his0 hready hno_trap hs' hsig_s
+        exact ⟨trivial, Or.inr (Or.inr ⟨(procStatus_of_isSingle his0.1).trans hrun, ⟨ms', mainTid, hmt⟩⟩)⟩
+    | step h1 h2 ih =>
+      obtain ⟨K, ihK⟩ := ih
+      refine ⟨K + 1, fun {mon0 trS s H} his0 hsig_s hsafe hlt => ?_⟩
+      cases hsafe with
+      | exited hst _ =>
+        have hr := single_status_running_of_mtStep_pureMem his0.1 h1
+        rw [hst] at hr; cases hr
+      | signaled hst _ =>
+        have hr := single_status_running_of_mtStep_pureMem his0.1 h1
+        rw [hst] at hr; cases hr
+      | oom hst =>
+        have hr := single_status_running_of_mtStep_pureMem his0.1 h1
+        rw [hst] at hr; cases hr
+      | stop hrun hstop =>
+        rcases hstop with hon | ⟨H', hHeq, hHle⟩
+        · exact hstop_part s _ mon0 his0 hsig_s hrun hon _ _ (.step h1 h2)
+        · injection hHeq with hH'; subst hH'; omega
+      | step _ hready _ hnext =>
+        have hno_trap : ∀ s' msg, s'.status = .Exception msg → ¬ Step Program.pureMem s s' := by
+          intro s' msg hex htrap
+          cases hnext s' htrap with
+          | exited hst _ | signaled hst _ | oom hst | stop hst _ | step hst _ _ _ => rw [hex] at hst; cases hst
+        obtain ⟨_, s1, hs1, his1⟩ := mt_to_single_step_mon_pureMem his0 hready hno_trap h1 hsig_s
+        exact ihK his1 (step_pureMem_singleSigInv hs1 hsig_s) (hnext s1 hs1)
+          (by simp only [List.length_append, List.length_singleton]; omega)
+  intro msf tr hsteps
+  obtain ⟨K, hK⟩ := hlen hsteps
+  let H := tr0.length + K + 1
+  have hsafeH : SafeRunTraceOomMon onExit
+      (addHorizonMonCore (fun m _ st => onStop m st) (some H)) false tr0 s0 :=
+    (h.mono_stop (onStop2 := addHorizonMonCore
+      (oomRelaxStopMonCore (fun u : State => u.status) (fun u : State => u.os)
+        (Step Program.pureMem) (arm64ExclMonReady Program.pureMem) (arm64ExclMonNext Program.pureMem)
+        onExit (fun m _ st => onStop m st)) (some H)) fun _ _ _ hs => Or.inl hs).elim_oomRelax
+  exact hK (isSingleThreadMonOf_ofSingle s0) hsig0 hsafeH (by dsimp only [H]; omega)
+
+/-- Unconditional multi-threaded OOM-tolerant partial-correctness lifting of monitored
+    `SafeRunTraceOomMon` under `oomRelaxStopMonCore` (with monitor-aware `onStop : Bool → State → Prop`)
+    to `ProcessPartialRunsTo Program.pureMem (MtState.ofSingle s0) onExit (fun _ => True)` with zero
+    `ExclMonReady` side-condition. -/
+theorem SafeRunTraceOomMon.to_mt_processPartialRunsTo_oom_mon_pureMem
+    {onExit : ProcessOutcome → Prop} {onStop : Bool → State → Prop}
+    {tr0 : List State} {s0 : State}
+    (h : SafeRunTraceOomMon onExit
+      (oomRelaxStopMonCore (fun u : State => u.status) (fun u : State => u.os)
+        (Step Program.pureMem) (arm64ExclMonReady Program.pureMem) (arm64ExclMonNext Program.pureMem)
+        onExit (fun m _ st => onStop m st))
+      false tr0 s0)
+    (hstop_part : ∀ (u : State) (mu : MtState) (mon : Bool),
+      IsSingleThreadMonOf mu u mon → u.status = .Running → onStop mon u →
+      ProcessPartialRunsTo Program.pureMem mu onExit (fun _ => True))
+    (hsig0 : SingleSigInv s0 := by exact ⟨by decide, by decide⟩) :
+    ProcessPartialRunsTo Program.pureMem (MtState.ofSingle s0) onExit (fun _ => True) :=
+  SafeRunTraceOomMon.to_mt_processPartialRunsTo_oom_mon_pureMem_sig h
+    (fun u mu mon his _ hrun hstop => hstop_part u mu mon his hrun hstop) hsig0
+
+/-- Signal-invariant-aware multi-threaded OOM-tolerant partial-correctness lifting of monitored
+    `SafeRunTraceOomMon` under `oomRelaxStopMonCore`, exposing `SingleSigInv u` to `hstop_part`. -/
+theorem SafeRunTraceOomMon.to_mt_processPartialRunsTo_oom_pureMem_sig
+    {onExit : ProcessOutcome → Prop} {onStop : State → Prop}
+    {tr0 : List State} {s0 : State}
+    (h : SafeRunTraceOomMon onExit
+      (oomRelaxStopMonCore (fun u : State => u.status) (fun u : State => u.os)
+        (Step Program.pureMem) (arm64ExclMonReady Program.pureMem) (arm64ExclMonNext Program.pureMem)
+        onExit (fun _ _ st => onStop st))
+      false tr0 s0)
+    (hstop_part : ∀ (u : State) (mu : MtState) (mon : Bool),
+      IsSingleThreadMonOf mu u mon → SingleSigInv u → u.status = .Running → onStop u →
+      ProcessPartialRunsTo Program.pureMem mu onExit (fun _ => True))
+    (hsig0 : SingleSigInv s0 := by exact ⟨by decide, by decide⟩) :
+    ProcessPartialRunsTo Program.pureMem (MtState.ofSingle s0) onExit (fun _ => True) :=
+  SafeRunTraceOomMon.to_mt_processPartialRunsTo_oom_mon_pureMem_sig (onStop := fun _ st => onStop st)
+    h hstop_part hsig0
+
+/-- Unconditional multi-threaded OOM-tolerant partial-correctness lifting of monitored
+    `SafeRunTraceOomMon` under `oomRelaxStopMonCore` to
+    `ProcessPartialRunsTo Program.pureMem (MtState.ofSingle s0) onExit (fun _ => True)` with zero
+    `ExclMonReady` side-condition. -/
+theorem SafeRunTraceOomMon.to_mt_processPartialRunsTo_oom_pureMem
+    {onExit : ProcessOutcome → Prop} {onStop : State → Prop}
+    {tr0 : List State} {s0 : State}
+    (h : SafeRunTraceOomMon onExit
+      (oomRelaxStopMonCore (fun u : State => u.status) (fun u : State => u.os)
+        (Step Program.pureMem) (arm64ExclMonReady Program.pureMem) (arm64ExclMonNext Program.pureMem)
+        onExit (fun _ _ st => onStop st))
+      false tr0 s0)
+    (hstop_part : ∀ (u : State) (mu : MtState) (mon : Bool),
+      IsSingleThreadMonOf mu u mon → u.status = .Running → onStop u →
+      ProcessPartialRunsTo Program.pureMem mu onExit (fun _ => True))
+    (hsig0 : SingleSigInv s0 := by exact ⟨by decide, by decide⟩) :
+    ProcessPartialRunsTo Program.pureMem (MtState.ofSingle s0) onExit (fun _ => True) :=
+  SafeRunTraceOomMon.to_mt_processPartialRunsTo_oom_mon_pureMem (onStop := fun _ st => onStop st)
+    h hstop_part hsig0
 
 theorem SafeRun.to_safeRunTrace {onExit : ProcessOutcome → Prop} {onStop : StopPred}
     {tr : List State} {s : State} (h : SafeRun onExit s) :
@@ -1337,10 +2153,10 @@ theorem safeRunTrace_stepsN_partial {onExit : ProcessOutcome → Prop} {onStop :
     {tr : List State} {u sf : State} {M k : Nat}
     (hsafe : SafeRunTrace onExit (addHorizon (fun _ st => onStop st) (some M)) tr u)
     (hstop_elim : ∀ st, st.status = .Running → onStop st →
-      ProcessPartialRunsTo Program.pureMem st onExit (fun _ => False))
+      SingleProcessPartialRunsTo Program.pureMem st onExit (fun _ => False))
     (hsteps : StepsN Program.pureMem k u sf)
     (hlen : tr.length + k < M) :
-    (∃ out, ProcessTerminatedOutcome sf out ∧ onExit out ∧ True) ∨
+    (∃ out, SingleProcessTerminatedOutcome sf out ∧ onExit out ∧ True) ∨
     (sf.status = .OutOfMemory ∧ False) ∨
     (sf.status = .Running ∧ ∃ sf', Step Program.pureMem sf sf') :=
   safeRunTraceCore_stepsN_partial arm64MachineOpLaws hsafe hstop_elim hsteps hlen
@@ -1463,6 +2279,15 @@ theorem fetchState_of_fragCodeAt_word {s : State} {pc : BitVec 64} {word : BitVe
     simp only [CpuState.allIcacheSynced, h0, h1, h2, h3]; rfl
   simp only [CpuProgram.fetchState, hpc, hall, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hfmem]
 
+/-- Extract `Program.fetchMem` from an I-cache-coherent `Program.fetchState`. -/
+theorem fetchMem_of_fetchState {prog : Program} {s : State} {inst : Instr}
+    (h : prog.fetchState s = some inst) :
+    prog.fetchMem s.mem s.pc = some inst := by
+  unfold CpuProgram.fetchState at h
+  split at h
+  · cases h
+  · exact h
+
 theorem allPerm_of_pointwise {m : Memory} {p : Option Perm → Bool} {addr : BitVec 64} {n : Nat}
     (h : ∀ i, i < n → p (m.perm (addr + BitVec.ofNat 64 i)) = true) :
     m.allPerm p addr n = true :=
@@ -1576,14 +2401,15 @@ theorem machineRelProp_setMem_writeBytes_uninit {s : State} {ea : BitVec 64}
 
 /-! ### `wrapSvcState` Frozen-Cell Preservation -/
 
-/-- `wrapSvcState s sRaw = sRaw` whenever `sRaw` preserves frozen memory cells, `tpidrEl0`, and
-    already-synced frozen `icache` entries. -/
+/-- `wrapSvcState s sRaw = { sRaw with exclMon := none }` whenever `sRaw` preserves frozen
+    memory cells, `tpidrEl0`, `cpu`, and already-synced frozen `icache` entries. -/
 theorem wrapSvcState_eq_of_preserves_frozen {s sRaw : State}
     (hmem : ∀ a, (s.mem.perm a).frozen = true → sRaw.mem.cells a = s.mem.cells a)
     (htpidr : sRaw.tpidrEl0 = s.tpidrEl0)
     (hic : ∀ a, (s.mem.perm a).frozen = true → s.icache a = .synced →
-      sRaw.icache a = .synced := by intro _ _ h; exact h) :
-    wrapSvcState s sRaw = sRaw := by
+      sRaw.icache a = .synced := by intro _ _ h; exact h)
+    (hcpu : sRaw.cpu = s.cpu := by rfl) :
+    wrapSvcState s sRaw = { sRaw with exclMon := none } := by
   unfold wrapSvcState
   have hm : (⟨fun a => if (s.mem.perm a).frozen then s.mem.cells a else sRaw.mem.cells a⟩ : Memory) =
       sRaw.mem := by
@@ -1604,7 +2430,7 @@ theorem wrapSvcState_eq_of_preserves_frozen {s sRaw : State}
       · simp [hf]
       · simp [hf, hic a hf hs]
     · simp [hf]
-  rw [hm, ← htpidr, hic_eq]
+  rw [hm, ← htpidr, hic_eq, ← hcpu]
 
 theorem writeBytes_preserves_frozen {m : Memory} {ea : BitVec 64} {bs : List (BitVec 8)}
     (hcw : m.canWrite ea bs.length = true) :
@@ -1692,11 +2518,170 @@ instance instNoOomUPredCore_emp_arm64 :
     (Iris.BI.true_emp (PROP := Iris.UPred WorldUR)).mp n
       ⟨stripOomWorldCore arm64LinuxCpuView RegWidth w, stripOomWorldCore_validN _ _ hv⟩ trivial
 
-theorem execAtRaw_of_safeRun {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+theorem execAtRaw_of_safeRunMon {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {P : Iris.UPred WorldUR} [hP : NoOomUPredCore arm64LinuxCpuView RegWidth P]
-    (h : P ⊢ iprop(∀ s : State, ⌜s.status = .Running ∧ s.pc = pc⌝ -∗ StateInterp s -∗ |==> ⌜SafeRun onExit s⌝)) :
+    (h : P ⊢ iprop(∀ (mon : Bool) (s : State), ⌜s.status = .Running ∧ s.pc = pc⌝ -∗
+      StateInterpMon mon s -∗ |==> ⌜SafeRunMon onExit mon s⌝)) :
     P ⊢ ExecAtRaw onExit pc :=
-  @execAtRawCore_of_safeRun _ _ _ arm64ModelArch onExit pc P hP h
+  @execAtRawCore_of_safeRunMon _ _ _ arm64ModelArch onExit pc P hP h
+
+/-- Update `StateInterpMon mon s ∗ ownFrag b` to any target monitor bit `mon'` whenever both
+    `b` and `b'` own the wildcard exclusive-monitor token `some (.excl ⟨none⟩)` (e.g. `fragRegs`). -/
+theorem stateInterpMon_ownFrag_bupd_update_anyMon {mon mon' : Bool} {s s' : State}
+    {b b' : MachineFrag}
+    (hupd : ∀ bf, MachineRelProp s (b • bf) → MachineRelProp s' (b' • bf))
+    (hva : UserVaMapped s.mem → UserVaMapped s'.mem := by intro h; exact h)
+    (hsig : SigStateInv s → SigStateInv s' := by
+      intro h; exact ⟨by simpa using h.1, by simpa using h.2⟩)
+    (hinv : s.fpcr = 0#32 → s'.fpcr = 0#32 := by intro h; exact h)
+    (hb : b.exclMon = some (.excl ⟨none⟩) := by rfl)
+    (hb' : b'.exclMon = some (.excl ⟨none⟩) := by rfl)
+    (hmov : s.sve.pendingMovprfx = none → s'.sve.pendingMovprfx = none := by intro h; exact h)
+    (hzva : s'.zvaGranule = s.zvaGranule := by rfl)
+    (hcl : s'.cacheLine = s.cacheLine := by rfl)
+    (hhw_b : b.hwMon.exclMonAddr = some (.excl ⟨none⟩) := by rfl)
+    (hhw_b' : b'.hwMon.exclMonAddr = some (.excl ⟨none⟩) := by rfl)
+    (hhw_zva : b'.hwMon.zvaGranule = b.hwMon.zvaGranule := by rfl)
+    (hhw_cl : b'.hwMon.cacheLine = b.hwMon.cacheLine := by rfl)
+    (hcpu : s'.cpu = s.cpu := by rfl)
+    (hhw_cpu : b'.hwMon.cpuBits = b.hwMon.cpuBits := by rfl) :
+    iprop(StateInterpMon mon s ∗ ownFrag b) ⊢ |==> iprop(StateInterpMon mon' s' ∗ ownFrag b') :=
+  stateInterpOomMon_ownFrag_bupd_update_mon (allowOom := false) (mon := mon) (mon' := mon') hupd
+    (fun bf h => by
+      rw [hb] at h
+      obtain ⟨hbf, _⟩ := exclMonOptRel_op_some_frame_none h
+      rw [hb', hbf]
+      trivial)
+    hva hsig hinv hmov
+    (fun bf ⟨haddr, hz, hc, hcb⟩ => by
+      refine ⟨?_, ?_, ?_, ?_⟩
+      · change ExclMonAddrRel _ (b.hwMon.exclMonAddr • bf.hwMon.exclMonAddr) at haddr
+        rw [hhw_b] at haddr
+        have hbf : bf.hwMon.exclMonAddr = none := by
+          cases h : bf.hwMon.exclMonAddr with
+          | none => rfl
+          | some e => rw [h] at haddr; exact False.elim haddr
+        change ExclMonAddrRel _ (b'.hwMon.exclMonAddr • bf.hwMon.exclMonAddr)
+        rw [hhw_b', hbf]; trivial
+      · intro ag hag
+        change b'.hwMon.zvaGranule • bf.hwMon.zvaGranule = some ag at hag
+        rw [hhw_zva] at hag
+        dsimp only [arm64LinuxCpuView]; rw [hzva]; exact hz ag hag
+      · intro ag hag
+        change b'.hwMon.cacheLine • bf.hwMon.cacheLine = some ag at hag
+        rw [hhw_cl] at hag
+        dsimp only [arm64LinuxCpuView]; rw [hcl]; exact hc ag hag
+      · intro ag hag
+        change b'.hwMon.cpuBits • bf.hwMon.cpuBits = some ag at hag
+        rw [hhw_cpu] at hag
+        dsimp only [arm64LinuxCpuView]; rw [hcpu]; exact hcb ag hag)
+
+/-- Update `StateInterpMon mon s ∗ ownFrag b` to a target monitor bit `mon'` and exclusive-monitor
+    token `some (.excl ⟨x'⟩)` whenever `b` exclusively owns `some (.excl ⟨x⟩)`. -/
+theorem stateInterpMon_ownFrag_bupd_update_setMon {mon mon' : Bool} {s s' : State}
+    {b b' : MachineFrag} {x x' : Option Bool}
+    (hupd : ∀ bf, MachineRelProp s (b • bf) → MachineRelProp s' (b' • bf))
+    (hva : UserVaMapped s.mem → UserVaMapped s'.mem := by intro h; exact h)
+    (hsig : SigStateInv s → SigStateInv s' := by
+      intro h; exact ⟨by simpa using h.1, by simpa using h.2⟩)
+    (hb : b.exclMon = some (.excl ⟨x⟩) := by rfl)
+    (hb' : b'.exclMon = some (.excl ⟨x'⟩) := by rfl)
+    (hrel' : ExclMonOptRel mon' (some (.excl ⟨x'⟩)) := by trivial)
+    (hinv : s.fpcr = 0#32 → s'.fpcr = 0#32 := by intro h; exact h)
+    (hmov : s.sve.pendingMovprfx = none → s'.sve.pendingMovprfx = none := by intro h; exact h)
+    (hzva : s'.zvaGranule = s.zvaGranule := by rfl)
+    (hcl : s'.cacheLine = s.cacheLine := by rfl)
+    (hhw_b : ∃ a, b.hwMon.exclMonAddr = some (.excl ⟨a⟩) := by exact ⟨none, rfl⟩)
+    (hhw_b' : b'.hwMon.exclMonAddr = some (.excl ⟨none⟩) := by rfl)
+    (hhw_zva : b'.hwMon.zvaGranule = b.hwMon.zvaGranule := by rfl)
+    (hhw_cl : b'.hwMon.cacheLine = b.hwMon.cacheLine := by rfl)
+    (hcpu : s'.cpu = s.cpu := by rfl)
+    (hhw_cpu : b'.hwMon.cpuBits = b.hwMon.cpuBits := by rfl) :
+    iprop(StateInterpMon mon s ∗ ownFrag b) ⊢ |==> iprop(StateInterpMon mon' s' ∗ ownFrag b') :=
+  stateInterpOomMon_ownFrag_bupd_update_mon (allowOom := false) (mon := mon) (mon' := mon') hupd
+    (fun bf h => by
+      rw [hb] at h
+      obtain ⟨hbf, _⟩ := exclMonOptRel_op_some_frame_none h
+      rw [hb', hbf]
+      exact hrel')
+    hva hsig hinv hmov
+    (fun bf ⟨haddr, hz, hc, hcb⟩ => by
+      rcases hhw_b with ⟨a0, ha0⟩
+      refine ⟨?_, ?_, ?_, ?_⟩
+      · change ExclMonAddrRel _ (b.hwMon.exclMonAddr • bf.hwMon.exclMonAddr) at haddr
+        rw [ha0] at haddr
+        have hbf : bf.hwMon.exclMonAddr = none := by
+          cases h : bf.hwMon.exclMonAddr with
+          | none => rfl
+          | some e => rw [h] at haddr; exact False.elim haddr
+        change ExclMonAddrRel _ (b'.hwMon.exclMonAddr • bf.hwMon.exclMonAddr)
+        rw [hhw_b', hbf]; trivial
+      · intro ag hag
+        change b'.hwMon.zvaGranule • bf.hwMon.zvaGranule = some ag at hag
+        rw [hhw_zva] at hag
+        dsimp only [arm64LinuxCpuView]; rw [hzva]; exact hz ag hag
+      · intro ag hag
+        change b'.hwMon.cacheLine • bf.hwMon.cacheLine = some ag at hag
+        rw [hhw_cl] at hag
+        dsimp only [arm64LinuxCpuView]; rw [hcl]; exact hc ag hag
+      · intro ag hag
+        change b'.hwMon.cpuBits • bf.hwMon.cpuBits = some ag at hag
+        rw [hhw_cpu] at hag
+        dsimp only [arm64LinuxCpuView]; rw [hcpu]; exact hcb ag hag)
+
+/-- Update `StateInterpMon mon s ∗ ownFrag b` to set an exact architectural exclusive monitor
+    reservation `s'.exclMon = some ⟨ea, sz⟩` (`mon' = true`, `b'.hwMon.exclMonAddr = some (.excl ⟨some (ea, sz)⟩)`). -/
+theorem stateInterpMon_ownFrag_bupd_update_setMonAt {mon : Bool} {s s' : State}
+    {b b' : MachineFrag} {x : Option Bool} {ea : BitVec 64} {sz : Nat}
+    (hupd : ∀ bf, MachineRelProp s (b • bf) → MachineRelProp s' (b' • bf))
+    (hexcl' : s'.exclMon = some ⟨ea, sz⟩)
+    (hva : UserVaMapped s.mem → UserVaMapped s'.mem := by intro h; exact h)
+    (hsig : SigStateInv s → SigStateInv s' := by
+      intro h; exact ⟨by simpa using h.1, by simpa using h.2⟩)
+    (hb : b.exclMon = some (.excl ⟨x⟩) := by rfl)
+    (hb' : b'.exclMon = some (.excl ⟨some true⟩) := by rfl)
+    (hinv : s.fpcr = 0#32 → s'.fpcr = 0#32 := by intro h; exact h)
+    (hmov : s.sve.pendingMovprfx = none → s'.sve.pendingMovprfx = none := by intro h; exact h)
+    (hzva : s'.zvaGranule = s.zvaGranule := by rfl)
+    (hcl : s'.cacheLine = s.cacheLine := by rfl)
+    (hhw_b : ∃ a, b.hwMon.exclMonAddr = some (.excl ⟨a⟩) := by exact ⟨none, rfl⟩)
+    (hhw_b' : b'.hwMon.exclMonAddr = some (.excl ⟨some (ea, sz)⟩) := by rfl)
+    (hhw_zva : b'.hwMon.zvaGranule = b.hwMon.zvaGranule := by rfl)
+    (hhw_cl : b'.hwMon.cacheLine = b.hwMon.cacheLine := by rfl)
+    (hcpu : s'.cpu = s.cpu := by rfl)
+    (hhw_cpu : b'.hwMon.cpuBits = b.hwMon.cpuBits := by rfl) :
+    iprop(StateInterpMon mon s ∗ ownFrag b) ⊢ |==> iprop(StateInterpMon true s' ∗ ownFrag b') :=
+  stateInterpOomMon_ownFrag_bupd_update_mon (allowOom := false) (mon := mon) (mon' := true) hupd
+    (fun bf h => by
+      rw [hb] at h
+      obtain ⟨hbf, _⟩ := exclMonOptRel_op_some_frame_none h
+      rw [hb', hbf]
+      rfl)
+    hva hsig hinv hmov
+    (fun bf ⟨haddr, hz, hc, hcb⟩ => by
+      rcases hhw_b with ⟨a0, ha0⟩
+      refine ⟨?_, ?_, ?_, ?_⟩
+      · change ExclMonAddrRel _ (b.hwMon.exclMonAddr • bf.hwMon.exclMonAddr) at haddr
+        rw [ha0] at haddr
+        have hbf : bf.hwMon.exclMonAddr = none := by
+          cases h : bf.hwMon.exclMonAddr with
+          | none => rfl
+          | some e => rw [h] at haddr; exact False.elim haddr
+        change ExclMonAddrRel (s'.exclMon.map fun m => (m.addr, m.size))
+          (b'.hwMon.exclMonAddr • bf.hwMon.exclMonAddr)
+        rw [hhw_b', hbf, hexcl']; rfl
+      · intro ag hag
+        change b'.hwMon.zvaGranule • bf.hwMon.zvaGranule = some ag at hag
+        rw [hhw_zva] at hag
+        dsimp only [arm64LinuxCpuView]; rw [hzva]; exact hz ag hag
+      · intro ag hag
+        change b'.hwMon.cacheLine • bf.hwMon.cacheLine = some ag at hag
+        rw [hhw_cl] at hag
+        dsimp only [arm64LinuxCpuView]; rw [hcl]; exact hc ag hag
+      · intro ag hag
+        change b'.hwMon.cpuBits • bf.hwMon.cpuBits = some ag at hag
+        rw [hhw_cpu] at hag
+        dsimp only [arm64LinuxCpuView]; rw [hcpu]; exact hcb ag hag)
 
 theorem execAtRaw_intro_exclFuel {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {P : Iris.UPred WorldUR}
@@ -1722,31 +2707,35 @@ theorem execAtRaw_vaSlots_le_or_oom {onExit : ProcessOutcome → Prop} {pc : Bit
     iprop(ownFrag (fragVaSlots k) ∗ P) ⊢ ExecAtRaw onExit pc :=
   execAtRawCore_vaSlots_le_or_oom arm64ModelArch hStrict hOom
 
-/-- OOM-aware generic relational single-step transition rule for any instruction `word` decoding
-    to `inst` at 4-byte aligned `pc`, parameterized by `allowOom : Bool`. -/
-theorem step_exec_rel_oom_raw {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {word : BitVec 32}
+/-- OOM- and exclusive-monitor-aware generic relational single-step transition rule for any
+    instruction `word` decoding to `inst` at 4-byte aligned `pc`. -/
+theorem step_exec_rel_oom_mon_raw {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {word : BitVec 32}
     {inst : Instr} {P : Iris.UPred WorldUR} {Q : BitVec 64 → Iris.UPred WorldUR}
     (halign : pc.toNat % 4 = 0)
     (hdec : Arm64.decode word = some inst)
-    (hstep : ∀ (allowOom : Bool) (s : State), s.status = .Running → s.pc = pc →
+    (hready : ∀ (allowOom mon : Bool) (s : State), s.status = .Running → s.pc = pc →
+      Program.pureMem.fetchState s = some inst →
+      iprop(StateInterpOomMon allowOom mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P) ⊢
+        |==> ⌜arm64ExclMonReady Program.pureMem s mon⌝)
+    (hstep : ∀ (allowOom mon : Bool) (s : State), s.status = .Running → s.pc = pc →
       Program.pureMem.fetchState s = some inst →
       ∀ s' : State, Step Program.pureMem s s' →
-        iprop(StateInterpOom allowOom s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P) ⊢
+        iprop(StateInterpOomMon allowOom mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P) ⊢
           |==> (iprop(⌜allowOom = true ∧ s'.status = .OutOfMemory ∧ s'.mem = s.mem⌝) ∨
             ∃ nextPc : BitVec 64,
               iprop(⌜s'.status = .Running ∧ s'.pc = nextPc⌝ ∗
-                    StateInterpOom allowOom s' ∗ Q nextPc))) :
+                    StateInterpOomMon allowOom (arm64ExclMonNext Program.pureMem s s' mon) s' ∗ Q nextPc))) :
     iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P ∗
       (∀ nextPc : BitVec 64, Q nextPc -∗ ExecAtRaw onExit nextPc)) ⊢
       ExecAtRaw onExit pc :=
-  step_exec_rel_oom_raw_core arm64ModelArch fun allowOom s hrun hpc s' hmstep => by
-    have hfetch_pre :
-        iprop(StateInterpOom allowOom s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P) ⊢
-        iprop(⌜Program.pureMem.fetchState s = some inst⌝ ∗
-          (StateInterpOom allowOom s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P)) := by
+  have hfetch_pre : ∀ (allowOom mon : Bool) (s : State), s.pc = pc →
+      iprop(StateInterpOomMon allowOom mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P) ⊢
+      iprop(⌜Program.pureMem.fetchState s = some inst⌝ ∗
+        (StateInterpOomMon allowOom mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P)) :=
+    fun allowOom mon s hpc => by
       refine assert_pure_l ?_
       refine Iris.BI.sep_assoc.mpr.trans ?_
-      refine (Iris.BI.sep_mono (stateInterpOom_ownFrag_rel_va_sig s (fragCodeAt pc (leBytes32 word))) .rfl).trans ?_
+      refine (Iris.BI.sep_mono (stateInterpOomMon_ownFrag_rel_va_sig allowOom mon s (fragCodeAt pc (leBytes32 word))) .rfl).trans ?_
       refine pure_sep_elim_l fun ⟨_, _, hrel_code⟩ => ?_
       apply Iris.BI.pure_intro
       have hrel_strict : MachineRelProp s (fragCodeAt pc (leBytes32 word)) := by
@@ -1755,102 +2744,200 @@ theorem step_exec_rel_oom_raw {onExit : ProcessOutcome → Prop} {pc : BitVec 64
       exact fetchState_of_fragCodeAt_word (bf := Iris.UORA.unit) hpc halign hdec (by
         rw [Iris.ORA.comm, Iris.UORA.unit_left_id]
         exact hrel_strict)
-    exact hfetch_pre.trans (pure_sep_elim_l fun hfetch => hstep allowOom s hrun hpc hfetch s' hmstep)
+  step_exec_rel_oom_mon_raw_core arm64ModelArch
+    (fun allowOom mon s hrun hpc =>
+      (hfetch_pre allowOom mon s hpc).trans (pure_sep_elim_l fun hfetch => hready allowOom mon s hrun hpc hfetch))
+    (fun allowOom mon s hrun hpc s' hmstep =>
+      (hfetch_pre allowOom mon s hpc).trans (pure_sep_elim_l fun hfetch => hstep allowOom mon s hrun hpc hfetch s' hmstep))
 
-/-- Generic relational single-step transition rule for any instruction `word` decoding to `inst`
-    at 4-byte aligned `pc`. -/
+/-- Exclusive-monitor-aware generic relational single-step transition rule for any instruction
+    `word` decoding to `inst` at 4-byte aligned `pc` (OOM-neutral strict specialization). -/
+theorem step_exec_rel_mon_raw {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {word : BitVec 32}
+    {inst : Instr} {P : Iris.UPred WorldUR} {Q : BitVec 64 → Iris.UPred WorldUR}
+    [hP : NoOomUPredCore arm64LinuxCpuView RegWidth P]
+    [hQ : ∀ nextPc, NoOomUPredCore arm64LinuxCpuView RegWidth (Q nextPc)]
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some inst)
+    (hready : ∀ (mon : Bool) (s : State), s.status = .Running → s.pc = pc →
+      Program.pureMem.fetchState s = some inst →
+      iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P) ⊢
+        |==> ⌜arm64ExclMonReady Program.pureMem s mon⌝)
+    (hstep : ∀ (mon : Bool) (s : State), s.status = .Running → s.pc = pc →
+      Program.pureMem.fetchState s = some inst →
+      ∀ s' : State, Step Program.pureMem s s' →
+        iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P) ⊢
+          |==> ∃ nextPc : BitVec 64,
+            iprop(⌜s'.status = .Running ∧ s'.pc = nextPc⌝ ∗
+                  StateInterpMon (arm64ExclMonNext Program.pureMem s s' mon) s' ∗ Q nextPc)) :
+    iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P ∗
+      (∀ nextPc : BitVec 64, Q nextPc -∗ ExecAtRaw onExit nextPc)) ⊢
+      ExecAtRaw onExit pc :=
+  have hfetch_pre : ∀ (mon : Bool) (s : State), s.pc = pc →
+      iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P) ⊢
+      iprop(⌜Program.pureMem.fetchState s = some inst⌝ ∗
+        (StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P)) :=
+    fun mon s hpc => by
+      refine assert_pure_l ?_
+      refine Iris.BI.sep_assoc.mpr.trans ?_
+      refine (Iris.BI.sep_mono (stateInterpMon_ownFrag_rel mon s (fragCodeAt pc (leBytes32 word))) .rfl).trans ?_
+      refine pure_sep_elim_l fun hrel_code => ?_
+      apply Iris.BI.pure_intro
+      exact fetchState_of_fragCodeAt_word (bf := Iris.UORA.unit) hpc halign hdec (by
+        rw [Iris.ORA.comm, Iris.UORA.unit_left_id]
+        exact hrel_code)
+  @step_exec_rel_mon_raw_core _ _ _ arm64ModelArch onExit pc
+    (ownFrag (fragCodeAt pc (leBytes32 word))) P Q
+    (instNoOomUPredCore_ownFrag_arm64 _) hP hQ
+    (fun mon s hrun hpc =>
+      (hfetch_pre mon s hpc).trans (pure_sep_elim_l fun hfetch => hready mon s hrun hpc hfetch))
+    (fun mon s hrun hpc s' hmstep =>
+      (hfetch_pre mon s hpc).trans (pure_sep_elim_l fun hfetch => hstep mon s hrun hpc hfetch s' hmstep))
+
+/-- OOM-aware generic relational single-step transition rule for any non-`STXR`/non-`STXP`
+    instruction `word` decoding to `inst` at 4-byte aligned `pc`, parameterized by
+    `allowOom : Bool` and `mon : Bool`. -/
+theorem step_exec_rel_oom_raw {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {word : BitVec 32}
+    {inst : Instr} {P : Iris.UPred WorldUR} {Q : BitVec 64 → Iris.UPred WorldUR}
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some inst)
+    (hstep : ∀ (allowOom mon : Bool) (s : State), s.status = .Running → s.pc = pc →
+      Program.pureMem.fetchState s = some inst →
+      ∀ s' : State, Step Program.pureMem s s' →
+        iprop(StateInterpOomMon allowOom mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P) ⊢
+          |==> (iprop(⌜allowOom = true ∧ s'.status = .OutOfMemory ∧ s'.mem = s.mem⌝) ∨
+            ∃ nextPc : BitVec 64,
+              iprop(⌜s'.status = .Running ∧ s'.pc = nextPc⌝ ∗
+                    StateInterpOomMon allowOom (arm64ExclMonNext Program.pureMem s s' mon) s' ∗ Q nextPc)))
+    (h_not_stx : (∀ sz rel rs rn rt, inst ≠ .stxr sz rel rs rn rt) ∧
+      (∀ sz rel rs rn rt rt2, inst ≠ .stxp sz rel rs rn rt rt2) := by
+      exact ⟨(fun _ _ _ _ _ h => by cases h), (fun _ _ _ _ _ _ h => by cases h)⟩) :
+    iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P ∗
+      (∀ nextPc : BitVec 64, Q nextPc -∗ ExecAtRaw onExit nextPc)) ⊢
+      ExecAtRaw onExit pc :=
+  step_exec_rel_oom_mon_raw halign hdec
+    (fun _ _ _ _ _ hfetch =>
+      (Iris.BI.pure_intro (arm64ExclMonReady_of_not_stx (fetchMem_of_fetchState hfetch) h_not_stx.1 h_not_stx.2)).trans
+        Iris.BIUpdate.intro)
+    hstep
+
+/-- Generic relational single-step transition rule for any non-`STXR`/non-`STXP` instruction
+    `word` decoding to `inst` at 4-byte aligned `pc`. -/
 theorem step_exec_rel_raw {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {word : BitVec 32}
     {inst : Instr} {P : Iris.UPred WorldUR} {Q : BitVec 64 → Iris.UPred WorldUR}
     [hP : NoOomUPredCore arm64LinuxCpuView RegWidth P]
     [hQ : ∀ nextPc, NoOomUPredCore arm64LinuxCpuView RegWidth (Q nextPc)]
     (halign : pc.toNat % 4 = 0)
     (hdec : Arm64.decode word = some inst)
-    (hstep : ∀ s : State, s.status = .Running → s.pc = pc →
+    (hstep : ∀ (mon : Bool) (s : State), s.status = .Running → s.pc = pc →
       Program.pureMem.fetchState s = some inst →
       ∀ s' : State, Step Program.pureMem s s' →
-        iprop(StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P) ⊢
+        iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P) ⊢
           |==> ∃ nextPc : BitVec 64,
             iprop(⌜s'.status = .Running ∧ s'.pc = nextPc⌝ ∗
-                  StateInterp s' ∗ Q nextPc)) :
+                  StateInterpMon (arm64ExclMonNext Program.pureMem s s' mon) s' ∗ Q nextPc))
+    (h_not_stx : (∀ sz rel rs rn rt, inst ≠ .stxr sz rel rs rn rt) ∧
+      (∀ sz rel rs rn rt rt2, inst ≠ .stxp sz rel rs rn rt rt2) := by
+      exact ⟨(fun _ _ _ _ _ h => by cases h), (fun _ _ _ _ _ _ h => by cases h)⟩) :
     iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P ∗
       (∀ nextPc : BitVec 64, Q nextPc -∗ ExecAtRaw onExit nextPc)) ⊢
       ExecAtRaw onExit pc :=
-  @step_exec_rel_raw_core _ _ _ arm64ModelArch onExit pc
-    (ownFrag (fragCodeAt pc (leBytes32 word))) P Q
-    (instNoOomUPredCore_ownFrag_arm64 _) hP hQ fun s hrun hpc s' hmstep => by
-    have hfetch_pre :
-        iprop(StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P) ⊢
-        iprop(⌜Program.pureMem.fetchState s = some inst⌝ ∗
-          (StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P)) := by
-      refine assert_pure_l ?_
-      refine Iris.BI.sep_assoc.mpr.trans ?_
-      refine (Iris.BI.sep_mono (stateInterp_ownFrag_rel s (fragCodeAt pc (leBytes32 word))) .rfl).trans ?_
-      refine pure_sep_elim_l fun hrel_code => ?_
-      apply Iris.BI.pure_intro
-      exact fetchState_of_fragCodeAt_word (bf := Iris.UORA.unit) hpc halign hdec (by
-        rw [Iris.ORA.comm, Iris.UORA.unit_left_id]
-        exact hrel_code)
-    exact hfetch_pre.trans (pure_sep_elim_l fun hfetch => hstep s hrun hpc hfetch s' hmstep)
+  step_exec_rel_mon_raw halign hdec
+    (fun _ _ _ _ hfetch =>
+      (Iris.BI.pure_intro (arm64ExclMonReady_of_not_stx (fetchMem_of_fetchState hfetch) h_not_stx.1 h_not_stx.2)).trans
+        Iris.BIUpdate.intro)
+    hstep
 
-/-- Deterministic single-step transition rule for any non-`SVC #0` instruction `word` decoding to
-    `inst` at 4-byte aligned `pc`. -/
+/-- Deterministic single-step transition rule for any non-`SVC #0`, non-`STXR`/non-`STXP`
+    instruction `word` decoding to `inst` at 4-byte aligned `pc`. -/
 theorem step_exec_raw {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {word : BitVec 32}
     {inst : Instr} {P : Iris.UPred WorldUR} {Q : BitVec 64 → Iris.UPred WorldUR}
     [NoOomUPredCore arm64LinuxCpuView RegWidth P]
     [∀ nextPc, NoOomUPredCore arm64LinuxCpuView RegWidth (Q nextPc)]
     (halign : pc.toNat % 4 = 0)
     (hdec : Arm64.decode word = some inst)
-    (hstep : ∀ s : State, s.status = .Running → s.pc = pc →
-      iprop(StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P) ⊢
+    (hstep : ∀ (mon : Bool) (s : State), s.status = .Running → s.pc = pc →
+      Program.pureMem.fetchState s = some inst →
+      iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P) ⊢
         |==> ∃ nextPc : BitVec 64,
           iprop(⌜(execInstPure inst s).status = .Running ∧
                  (execInstPure inst s).pc = nextPc⌝ ∗
-                StateInterp (execInstPure inst s) ∗ Q nextPc))
-    (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h) :
+                StateInterpMon (arm64ExclMonNext Program.pureMem s (execInstPure inst s) mon)
+                  (execInstPure inst s) ∗ Q nextPc))
+    (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h)
+    (h_not_stx : (∀ sz rel rs rn rt, inst ≠ .stxr sz rel rs rn rt) ∧
+      (∀ sz rel rs rn rt rt2, inst ≠ .stxp sz rel rs rn rt rt2) := by
+      exact ⟨(fun _ _ _ _ _ h => by cases h), (fun _ _ _ _ _ _ h => by cases h)⟩)
+    (hdet : inst.isDetPure = true := by rfl) :
     iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P ∗
       (∀ nextPc : BitVec 64, Q nextPc -∗ ExecAtRaw onExit nextPc)) ⊢
       ExecAtRaw onExit pc :=
-  step_exec_rel_raw halign hdec fun s hrun hpc hfetch s' hmstep => by
-    rw [step_pureMem_non_svc_eq hfetch h_not_svc hmstep]
-    exact hstep s hrun hpc
+  step_exec_rel_raw halign hdec (fun mon s hrun hpc hfetch s' hmstep => by
+    have hmov_pre :
+        iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P) ⊢
+        iprop(⌜s.sve.pendingMovprfx = none⌝ ∗
+          (StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P)) := by
+      refine assert_pure_l ?_
+      refine Iris.BI.sep_assoc.mpr.trans ?_
+      exact (Iris.BI.sep_mono (stateInterpMon_ownFrag_pendingMovprfx mon s _) .rfl).trans Iris.BI.sep_elim_left
+    refine hmov_pre.trans (pure_sep_elim_l fun hmov => ?_)
+    rw [step_pureMem_non_svc_eq hfetch h_not_svc hmov hmstep hdet]
+    exact hstep mon s hrun hpc hfetch) h_not_stx
 
 /-- Canonical 32-bit machine encoding of `SVC #0` (`0xd4000001`). -/
 def svc0Word : BitVec 32 := 0xd4000001#32
 
 theorem decode_svc0Word : Arm64.decode svc0Word = some (.system false 0#16) := rfl
 
-/-- Update the authoritative `StateInterp` SVE state (untracked by `MachineRelProp`). -/
-theorem stateInterp_setSve (s : State) (sve' : SveState) :
-    StateInterp s ⊢ |==> StateInterp { s with sve := sve' } := by
-  have h0 : StateInterp s ⊢ iprop(StateInterp s ∗ ownFrag ({} : MachineFrag)) := by
+/-- Update the authoritative `StateInterpMon` SVE state (preserving `pendingMovprfx = none`). -/
+theorem stateInterpMon_setSve (mon : Bool) (s : State) (sve' : SveState)
+    (hmov : sve'.pendingMovprfx = none := by rfl) :
+    StateInterpMon mon s ⊢ |==> StateInterpMon mon { s with sve := sve' } := by
+  have h0 : StateInterpMon mon s ⊢ iprop(StateInterpMon mon s ∗ ownFrag ({} : MachineFrag)) := by
     rw [ownFrag_unit]; exact Iris.BI.sep_emp.mpr
-  have h1 : iprop(StateInterp s ∗ ownFrag ({} : MachineFrag)) ⊢
-      iprop(|==> (StateInterp { s with sve := sve' } ∗ ownFrag ({} : MachineFrag))) :=
-    stateInterp_ownFrag_bupd_update (fun _ hrel => hrel) (fun h => h) (fun h => h)
+  have h1 : iprop(StateInterpMon mon s ∗ ownFrag ({} : MachineFrag)) ⊢
+      iprop(|==> (StateInterpMon mon { s with sve := sve' } ∗ ownFrag ({} : MachineFrag))) :=
+    stateInterpMon_ownFrag_bupd_update (fun _ hrel => hrel) (fun h => h) (fun h => h)
+      (hmov := fun _ => hmov)
   exact h0.trans (h1.trans (Iris.BIUpdate.mono Iris.BI.sep_elim_left))
 
+/-- Update the authoritative `StateInterp` SVE state (preserving `pendingMovprfx = none`). -/
+theorem stateInterp_setSve (s : State) (sve' : SveState)
+    (hmov : sve'.pendingMovprfx = none := by rfl) :
+    StateInterp s ⊢ |==> StateInterp { s with sve := sve' } :=
+  stateInterpMon_setSve false s sve' hmov
+
 /-- Relational `SVC #0` single-step transition rule at 4-byte aligned `pc`, quantifying over every
-    post-state `sRaw` satisfying `Syscall.standard s sRaw` (wrapped by `wrapSvcState s sRaw`). -/
+    post-state `sRaw` satisfying `Syscall.standard s sRaw` (wrapped by `wrapSvcState s sRaw`).
+    Executing `SVC #0` clears the local exclusive monitor (`mon' = false`, i.e. `StateInterp s'`). -/
 theorem step_exec_svc_raw {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {P : Iris.UPred WorldUR} {Q : BitVec 64 → Iris.UPred WorldUR}
     [NoOomUPredCore arm64LinuxCpuView RegWidth P]
     [∀ nextPc, NoOomUPredCore arm64LinuxCpuView RegWidth (Q nextPc)]
     (halign : pc.toNat % 4 = 0)
-    (hstep : ∀ s : State, s.status = .Running → s.pc = pc →
+    (hstep : ∀ (mon : Bool) (s : State), s.status = .Running → s.pc = pc →
       ∀ sRaw : State, Syscall.standard s sRaw →
         let s' := wrapSvcState s sRaw
-        iprop(StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 svc0Word)) ∗ P) ⊢
+        iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 svc0Word)) ∗ P) ⊢
           |==> ∃ nextPc : BitVec 64,
             iprop(⌜s'.status = .Running ∧ s'.pc = nextPc⌝ ∗
                   StateInterp s' ∗ Q nextPc)) :
     iprop(ownFrag (fragCodeAt pc (leBytes32 svc0Word)) ∗ P ∗
       (∀ nextPc : BitVec 64, Q nextPc -∗ ExecAtRaw onExit nextPc)) ⊢
       ExecAtRaw onExit pc :=
-  step_exec_rel_raw halign decode_svc0Word fun s hrun hpc hfetch s' hmstep => by
-    obtain ⟨sRaw, sve', hsRaw, _, rfl⟩ := (step_pureMem_svc_iff hrun hfetch).mp hmstep
-    refine (hstep s hrun hpc sRaw hsRaw).trans ?_
+  step_exec_rel_raw halign decode_svc0Word fun mon s hrun hpc hfetch s' hmstep => by
+    rw [arm64ExclMonNext_svc hfetch]
+    have hmov_pre :
+        iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 svc0Word)) ∗ P) ⊢
+        iprop(⌜s.sve.pendingMovprfx = none⌝ ∗
+          (StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 svc0Word)) ∗ P)) := by
+      refine assert_pure_l ?_
+      refine Iris.BI.sep_assoc.mpr.trans ?_
+      exact (Iris.BI.sep_mono (stateInterpMon_ownFrag_pendingMovprfx mon s _) .rfl).trans Iris.BI.sep_elim_left
+    refine hmov_pre.trans (pure_sep_elim_l fun hmov => ?_)
+    obtain ⟨sRaw, sve', hsRaw, _, hmov', rfl⟩ := (step_pureMem_svc_iff hrun hfetch hmov).mp hmstep
+    refine (hstep mon s hrun hpc sRaw hsRaw).trans ?_
     refine (Iris.BIUpdate.mono (Iris.BI.exists_elim fun nextPc => ?_)).trans Iris.BIUpdate.trans
-    refine (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono (stateInterp_setSve _ sve') .rfl)).trans ?_
+    refine (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono (stateInterp_setSve _ sve' hmov') .rfl)).trans ?_
     refine (Iris.BI.sep_mono .rfl Iris.BIUpdate.frame_right).trans ?_
     refine (Iris.BI.sep_symm.trans (Iris.BIUpdate.frame_right.trans (Iris.BIUpdate.mono Iris.BI.sep_symm))).trans ?_
     exact Iris.BIUpdate.mono (Iris.BI.exists_intro_trans nextPc .rfl)
@@ -1859,10 +2946,11 @@ theorem step_exec_svc_raw {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     `Syscall.standard` successors of `s`. -/
 theorem evalSvcRel_standard_of_det {s s' : State}
     (hdet : ∀ sRaw, Syscall.standard s sRaw → wrapSvcState s sRaw = s')
-    (hvl : s'.sve.vlLen = s.sve.vlLen := by rfl) :
+    (hvl : s'.sve.vlLen = s.sve.vlLen := by rfl)
+    (hmov : s'.sve.pendingMovprfx = none := by rfl) :
     evalSvcRel Syscall.standard s s' := by
   obtain ⟨sRaw, hsRaw⟩ := syscall_standard_total s
-  refine ⟨sRaw, s'.sve, hsRaw, hvl, ?_⟩
+  refine ⟨sRaw, s'.sve, hsRaw, hvl, hmov, ?_⟩
   rw [hdet sRaw hsRaw]
 
 /-- Deterministic `SVC #0` single-step transition rule at 4-byte aligned `pc`: collapses
@@ -1873,8 +2961,8 @@ theorem step_exec_det_svc_raw {onExit : ProcessOutcome → Prop} {pc : BitVec 64
     [NoOomUPredCore arm64LinuxCpuView RegWidth P]
     [∀ nextPc, NoOomUPredCore arm64LinuxCpuView RegWidth (Q nextPc)]
     (halign : pc.toNat % 4 = 0)
-    (hstep : ∀ s : State, s.status = .Running → s.pc = pc →
-      iprop(StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 svc0Word)) ∗ P) ⊢
+    (hstep : ∀ (mon : Bool) (s : State), s.status = .Running → s.pc = pc →
+      iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 svc0Word)) ∗ P) ⊢
         ∃ s' : State,
           iprop(⌜∀ sRaw, Syscall.standard s sRaw → wrapSvcState s sRaw = s'⌝ ∗
             |==> ∃ nextPc : BitVec 64,
@@ -1883,8 +2971,8 @@ theorem step_exec_det_svc_raw {onExit : ProcessOutcome → Prop} {pc : BitVec 64
     iprop(ownFrag (fragCodeAt pc (leBytes32 svc0Word)) ∗ P ∗
       (∀ nextPc : BitVec 64, Q nextPc -∗ ExecAtRaw onExit nextPc)) ⊢
       ExecAtRaw onExit pc :=
-  step_exec_svc_raw halign fun s hrun hpc sRaw hsRaw => by
-    refine (hstep s hrun hpc).trans ?_
+  step_exec_svc_raw halign fun mon s hrun hpc sRaw hsRaw => by
+    refine (hstep mon s hrun hpc).trans ?_
     refine Iris.BI.exists_elim fun s' => ?_
     refine pure_sep_elim_l fun hdet => ?_
     rw [hdet sRaw hsRaw]
@@ -2069,7 +3157,8 @@ private theorem vaOk_remapRw {m : Memory} {oldBase : BitVec 64} {oldSize : Nat}
 
 private structure PureStepOk (s s' : State) : Prop where
   va : VaOk s.mem → VaOk s'.mem
-  sigMask : (s'.sigMask, s'.os.rlimits) = (s.sigMask, s.os.rlimits)
+  sigMask : (s'.sigMask, s'.os, s'.cpu, s'.sve.pendingMovprfx) =
+    (s.sigMask, s.os, s.cpu, s.sve.pendingMovprfx)
   sigPending : (s'.sigPending, s'.fpcr) = (s.sigPending, s.fpcr)
   icacheMono : ∀ a, (s.icache a).rank ≤ (s'.icache a).rank
 
@@ -2224,8 +3313,12 @@ private theorem PureStepOk.of_refl (s s' : State)
     (hva : VaOk s.mem → VaOk s'.mem)
     (hsm : s'.sigMask = s.sigMask) (hsp : s'.sigPending = s.sigPending)
     (hfpcr : s'.fpcr = s.fpcr)
-    (hrl : s'.os.rlimits = s.os.rlimits) (hic : s'.icache = s.icache) :
-    PureStepOk s s' := ⟨hva, Prod.ext hsm hrl, Prod.ext hsp hfpcr, fun a => by rw [hic]⟩
+    (hos : s'.os = s.os)
+    (hcpu : s'.cpu = s.cpu)
+    (hmp : s'.sve.pendingMovprfx = s.sve.pendingMovprfx)
+    (hic : s'.icache = s.icache) :
+    PureStepOk s s' :=
+  ⟨hva, Prod.ext hsm (Prod.ext hos (Prod.ext hcpu hmp)), Prod.ext hsp hfpcr, fun a => by rw [hic]⟩
 
 private meta partial def mkPureStepProof (s e : Lean.Expr) : Lean.MetaM Lean.Expr := do
   let mut cur := e.consumeMData.headBeta.consumeMData
@@ -2256,19 +3349,26 @@ private meta partial def mkPureStepProof (s e : Lean.Expr) : Lean.MetaM Lean.Exp
     let sp := Lean.mkApp (Lean.mkConst ``CpuState.sigPending) s
     let osExpr := Lean.mkApp3 (Lean.mkConst ``Arm64.CpuState.os)
       (Lean.mkConst ``AsmCore.LinuxOsState) (Lean.mkConst ``AsmCore.LinuxVmMeta) s
-    let rl := Lean.mkApp (Lean.mkConst ``AsmCore.LinuxOsState.rlimits) osExpr
     let rfl1 := Lean.mkApp2 (Lean.mkConst ``Eq.refl [1]) bv64 sm
     let rfl2 := Lean.mkApp2 (Lean.mkConst ``Eq.refl [1]) bv64 sp
     let bv32 := Lean.mkApp (Lean.mkConst ``BitVec) (Lean.mkNatLit 32)
     let fpcr := Lean.mkApp3 (Lean.mkConst ``Arm64.CpuState.fpcr)
       (Lean.mkConst ``AsmCore.LinuxOsState) (Lean.mkConst ``AsmCore.LinuxVmMeta) s
     let rflFpcr := Lean.mkApp2 (Lean.mkConst ``Eq.refl [1]) bv32 fpcr
-    let rfl3 := Lean.mkApp2 (Lean.mkConst ``Eq.refl [1]) (Lean.mkConst ``AsmCore.ResourceLimits) rl
+    let rfl3 := Lean.mkApp2 (Lean.mkConst ``Eq.refl [1]) (Lean.mkConst ``AsmCore.LinuxOsState) osExpr
+    let cpu := Lean.mkApp3 (Lean.mkConst ``Arm64.CpuState.cpu)
+      (Lean.mkConst ``AsmCore.LinuxOsState) (Lean.mkConst ``AsmCore.LinuxVmMeta) s
+    let rflCpu := Lean.mkApp2 (Lean.mkConst ``Eq.refl [1]) (Lean.mkConst ``Arm64.CpuProfile) cpu
+    let sve := Lean.mkApp3 (Lean.mkConst ``Arm64.CpuState.sve)
+      (Lean.mkConst ``AsmCore.LinuxOsState) (Lean.mkConst ``AsmCore.LinuxVmMeta) s
+    let mp := Lean.mkApp (Lean.mkConst ``Arm64.SveState.pendingMovprfx) sve
+    let optMpTy := Lean.mkApp (Lean.mkConst ``Option [0]) (Lean.mkConst ``Arm64.PendingMovprfx)
+    let rflMp := Lean.mkApp2 (Lean.mkConst ``Eq.refl [1]) optMpTy mp
     let icTy := Lean.mkForall `_ .default bv64 (Lean.mkConst ``Arm64.ICacheState)
     let ic := Lean.mkApp3 (Lean.mkConst ``Arm64.CpuState.icache)
       (Lean.mkConst ``AsmCore.LinuxOsState) (Lean.mkConst ``AsmCore.LinuxVmMeta) s
     let rfl4 := Lean.mkApp2 (Lean.mkConst ``Eq.refl [1]) icTy ic
-    return Lean.mkAppN (Lean.mkConst ``PureStepOk.of_refl) #[s, cur, idVa, rfl1, rfl2, rflFpcr, rfl3, rfl4]
+    return Lean.mkAppN (Lean.mkConst ``PureStepOk.of_refl) #[s, cur, idVa, rfl1, rfl2, rflFpcr, rfl3, rflCpu, rflMp, rfl4]
 
 private meta def solvePureStepTac : Lean.Elab.Tactic.TacticM Unit := do
   let g ← Lean.Elab.Tactic.getMainGoal
@@ -2546,15 +3646,18 @@ private theorem pureStepOk_execMemOrCtrl? (op : SveInstr) (s s' : State)
       | split at h)
 
 private theorem pureStepOk_execArith? (op : SveInstr) (s s' : State)
+    (hnm : (Instr.sve op).isMovprfx = false)
     (h : Sve.execArith? op s = some s') : PureStepOk s s' := by
   cases op <;> (
-    dsimp only [Sve.execArith?] at h
-    repeat (first
-      | (cases h; first
-          | exact ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
-          | exact PureStepOk.writeReg64_advancePC ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
-          | done)
-      | split at h))
+    first
+    | (simp [Arm64.Instr.isMovprfx] at hnm; done)
+    | (dsimp only [Sve.execArith?] at h
+       repeat (first
+         | (cases h; first
+             | exact ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
+             | exact PureStepOk.writeReg64_advancePC ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
+             | done)
+         | split at h)))
 
 private theorem pureStepOk_execFp? (op : SveInstr) (s s' : State)
     (h : Sve.execFp? op s = some s') : PureStepOk s s' := by
@@ -2562,21 +3665,25 @@ private theorem pureStepOk_execFp? (op : SveInstr) (s s' : State)
     dsimp only [Sve.execFp?] at h
     repeat (first | (cases h; first | exact ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩ | done) | split at h))
 
-private theorem pureStepOk_execSveInst (op : SveInstr) (s : State) :
+private theorem pureStepOk_execSveInst (op : SveInstr) (s : State)
+    (hnm : (Instr.sve op).isMovprfx = false) :
     PureStepOk s (execSveInst op s) := by
   unfold execSveInst
+  with_reducible apply PureStepOk.ite_bool; · exact ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
+  with_reducible apply PureStepOk.ite_bool; · exact ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
   cases h1 : Sve.execMemOrCtrl? op s with
   | some s' => exact pureStepOk_execMemOrCtrl? op s s' h1
   | none =>
     cases h2 : Sve.execArith? op s with
-    | some s' => exact pureStepOk_execArith? op s s' h2
+    | some s' => exact pureStepOk_execArith? op s s' hnm h2
     | none =>
       cases h3 : Sve.execFp? op s with
       | some s' => exact pureStepOk_execFp? op s s' h3
       | none => exact ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
 
 private theorem pureStepOk_execInst (inst : Instr) (s : State)
-    (hnot : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt) :
+    (hnot : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt)
+    (hnm : inst.isMovprfx = false) :
     PureStepOk s (execInstPure inst s) := by
   cases inst with
   | sysReg isRead sysreg rt =>
@@ -2671,7 +3778,11 @@ private theorem pureStepOk_execInst (inst : Instr) (s : State)
     with_reducible apply PureStepOk.ite_bool; · exact ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
     with_reducible apply PureStepOk.ite_bool; · exact ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
     with_reducible apply PureStepOk.ite_bool; · exact ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
-    exact PureStepOk.ite_bool ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩ ⟨vaOk_writeSized, rfl, rfl, fun _ => Nat.le_refl _⟩
+    cases s.exclMon with
+    | none => exact ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
+    | some mon =>
+      with_reducible apply PureStepOk.ite_bool; · exact ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
+      exact PureStepOk.ite_bool ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩ ⟨vaOk_writeSized, rfl, rfl, fun _ => Nat.le_refl _⟩
   | st1SinglePost q rm opcode sBit size rn vt =>
     dsimp only [execInstPure]
     with_reducible apply PureStepOk.ite_bool; · exact ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
@@ -2685,15 +3796,21 @@ private theorem pureStepOk_execInst (inst : Instr) (s : State)
     with_reducible apply PureStepOk.ite_bool; · exact ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
     with_reducible apply PureStepOk.ite_bool; · exact ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
     with_reducible apply PureStepOk.ite_bool; · exact ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
-    exact PureStepOk.ite_bool ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩ ⟨fun hva => vaOk_writeSized (vaOk_writeSized hva), rfl, rfl, fun _ => Nat.le_refl _⟩
+    cases s.exclMon with
+    | none => exact ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
+    | some mon =>
+      with_reducible apply PureStepOk.ite_bool; · exact ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
+      exact PureStepOk.ite_bool ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩ ⟨fun hva => vaOk_writeSized (vaOk_writeSized hva), rfl, rfl, fun _ => Nat.le_refl _⟩
   | cas sz _ _ rs rn rt =>
     dsimp only [execInstPure]
+    with_reducible apply PureStepOk.ite_bool; · exact ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
     with_reducible apply PureStepOk.ite_bool; · exact ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
     with_reducible apply PureStepOk.ite_bool; · exact ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
     with_reducible apply PureStepOk.ite_bool; · exact ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
     exact PureStepOk.writeReg_advancePC (PureStepOk.ite_bool ⟨vaOk_writeSized, rfl, rfl, fun _ => Nat.le_refl _⟩ ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩)
   | casp sz _ _ rs rs2 rn rt rt2 =>
     dsimp only [execInstPure]
+    with_reducible apply PureStepOk.ite_bool; · exact ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
     with_reducible apply PureStepOk.ite_bool; · exact ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
     with_reducible apply PureStepOk.ite_bool; · exact ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
     with_reducible apply PureStepOk.ite_bool; · exact ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
@@ -2704,9 +3821,11 @@ private theorem pureStepOk_execInst (inst : Instr) (s : State)
     with_reducible apply PureStepOk.ite_bool; · exact ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
     with_reducible apply PureStepOk.ite_bool; · exact ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
     with_reducible apply PureStepOk.ite_bool; · exact ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
+    with_reducible apply PureStepOk.ite_bool; · exact ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
     exact ⟨vaOk_writeSized, rfl, rfl, fun _ => Nat.le_refl _⟩
   | ldapurStlur sz opc rn rt offset =>
     dsimp only [execInstPure]
+    with_reducible apply PureStepOk.ite_bool; · exact ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
     with_reducible apply PureStepOk.ite_bool; · exact ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
     with_reducible apply PureStepOk.ite_bool; · exact ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
     with_reducible apply PureStepOk.ite_bool
@@ -2731,7 +3850,8 @@ private theorem pureStepOk_execInst (inst : Instr) (s : State)
     exact ⟨vaOk_simdStoreRegs, rfl, rfl, fun _ => Nat.le_refl _⟩
   | barrier crm op2 =>
     dsimp only [execInstPure]
-    refine PureStepOk.ite_bool ?_ (PureStepOk.ite_bool ?_ ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩)
+    refine PureStepOk.ite_bool ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
+      (PureStepOk.ite_bool ?_ (PureStepOk.ite_bool ?_ ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩))
     · exact ⟨id, rfl, rfl, fun a => by dsimp only [CpuState.advancePC, CpuState.dsbIcache]; cases s.icache a <;> decide⟩
     · exact ⟨id, rfl, rfl, fun a => by dsimp only [CpuState.advancePC, CpuState.isbIcache]; cases s.icache a <;> decide⟩
   | dcCvau rt =>
@@ -2808,9 +3928,11 @@ private theorem pureStepOk_execInst (inst : Instr) (s : State)
     · run_tac solvePureStepBodyTac
   | simdElem op =>
     dsimp only [execInstPure]
-    with_reducible apply PureStepOk.ite_bool
+    split
     · exact ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
-    · exact PureStepOk.applySimdSatResult s _ _ _
+    · with_reducible apply PureStepOk.ite_bool
+      · exact ⟨id, rfl, rfl, fun _ => Nat.le_refl _⟩
+      · exact PureStepOk.applySimdSatResult s _ _ _
   | simdScalar op =>
     dsimp only [execInstPure]
     with_reducible apply PureStepOk.ite_bool
@@ -2818,7 +3940,7 @@ private theorem pureStepOk_execInst (inst : Instr) (s : State)
     · exact PureStepOk.applySimdSatResult s _ _ _
   | sve op =>
     dsimp only [execInstPure]
-    exact pureStepOk_execSveInst op s
+    exact pureStepOk_execSveInst op s hnm
   | _ => run_tac solvePureStepTac
 
 private theorem ite_elim_prop {c : Prop} [inst : Decidable c] {P Q R : Prop}
@@ -2941,8 +4063,10 @@ private theorem evalPpollEntries_vaOk (fs : FsState) (ufds : BitVec 64) :
       · cases h
       · cases hfd : fs.fds ((m.read32 (ufds + BitVec.ofNat 64 (idx * 8))).zeroExtend 64) with
         | none =>
-          rw [hfd] at h
-          exact evalPpollEntries_vaOk fs ufds rem (idx + 1) (count + 1) _ m' c' (vaOk_write16 hva) h
+          rw [hfd] at h; dsimp only [] at h
+          split at h
+          · exact evalPpollEntries_vaOk fs ufds rem (idx + 1) (count + 1) _ m' c' (vaOk_write16 hva) h
+          · cases h
         | some desc =>
           rw [hfd] at h; dsimp only [] at h
           split at h
@@ -2950,7 +4074,7 @@ private theorem evalPpollEntries_vaOk (fs : FsState) (ufds : BitVec 64) :
           · cases h
 
 private theorem pureOkSr_execRead : PureOkSr AsmCore.execRead := by
-  intro abi args mem os; dsimp only [AsmCore.execRead]
+  intro abi args mem os; dsimp only [AsmCore.execRead, AsmCore.execEventfdRead]
   cases os.fs.lookupFd (args.a0.truncate 32) with
   | errno _ => exact ⟨id, rfl, rfl⟩
   | trap _ => exact ⟨id, rfl, rfl⟩
@@ -2977,25 +4101,33 @@ private theorem pureOkSr_execWriteCommon (useExplicitPos : Bool) :
     PureOkSr (fun abi args mem os => AsmCore.execWriteCommon abi args mem os useExplicitPos) := by
   intro abi args mem os; dsimp only [AsmCore.execWriteCommon]
   with_reducible apply SrPureOk.ite_bool; · exact ⟨id, rfl, rfl⟩
-  cases os.fs.lookupFd (args.a0.truncate 32) with
+  cases os.fs.lookupFdSlot (args.a0.truncate 32) with
   | errno _ => exact ⟨id, rfl, rfl⟩
   | trap _ => exact ⟨id, rfl, rfl⟩
   | ok p =>
-    rcases p with ⟨fd32, desc⟩
+    rcases p with ⟨fd32, slot, ofd⟩
     dsimp only []
     with_reducible apply SrPureOk.ite_bool; · exact ⟨id, rfl, rfl⟩
     with_reducible apply SrPureOk.ite_bool
     · cases useExplicitPos
       · simp only [Bool.false_eq_true, ↓reduceIte]
-        repeat (first | with_reducible apply SrPureOk.ite_bool | with_reducible apply SrPureOk.ite | exact ⟨id, rfl, rfl⟩)
+        repeat (first | with_reducible apply SrPureOk.ite_bool | with_reducible apply SrPureOk.ite | split | exact ⟨id, rfl, rfl⟩)
       · simp only [↓reduceIte]
-        cases os.fs.stdioKindOf fd32 desc <;>
+        cases os.fs.stdioKindOfSlot fd32 slot ofd <;>
           repeat (first | with_reducible apply SrPureOk.ite_bool | with_reducible apply SrPureOk.ite | exact ⟨id, rfl, rfl⟩)
     · with_reducible apply SrPureOk.ite_bool
-      · exact SrPureOk.ite_bool ⟨id, rfl, rfl⟩ ⟨id, rfl, rfl⟩
+      · repeat (first | with_reducible apply SrPureOk.ite_bool | exact ⟨id, rfl, rfl⟩)
       with_reducible apply SrPureOk.ite_bool; · exact ⟨id, rfl, rfl⟩
       with_reducible apply SrPureOk.ite_bool; · exact SrPureOk.ite_bool ⟨id, rfl, rfl⟩ ⟨id, rfl, rfl⟩
-      with_reducible apply SrPureOk.ite_bool; · exact ⟨id, rfl, rfl⟩
+      with_reducible apply SrPureOk.ite_bool
+      · dsimp only [AsmCore.FdEntry.ofSlotOfd]
+        cases ofd.kind with
+        | eventfd efd =>
+          with_reducible apply SrPureOk.ite_bool; · exact ⟨id, rfl, rfl⟩
+          dsimp only [AsmCore.execEventfdWrite]
+          repeat (first | with_reducible apply SrPureOk.ite_bool | with_reducible apply SrPureOk.ite | exact ⟨id, rfl, rfl⟩)
+        | epoll _ => exact SrPureOk.ite_bool ⟨id, rfl, rfl⟩ ⟨id, rfl, rfl⟩
+        | _ => exact ⟨id, rfl, rfl⟩
       with_reducible apply SrPureOk.ite_bool; · exact ⟨id, rfl, rfl⟩
       with_reducible apply SrPureOk.ite_bool; · exact ⟨id, rfl, rfl⟩
       with_reducible apply SrPureOk.ite_bool; · exact ⟨id, rfl, rfl⟩
@@ -3030,31 +4162,38 @@ private theorem pureStepOk_execPwrite64 (s : State) : PureSvcOk s (execPwrite64 
 private theorem pureOkSr_execRwvCommon {step : SyscallHandler} (hstep : PureOkSr step)
     (isRead : Bool) : PureOkSr (execRwvCommon step isRead) := by
   intro abi args mem os; unfold execRwvCommon; dsimp only []
-  generalize step abi { args with a1 := 0#64, a2 := 0#64 } mem os = probe
-  cases probe.status
-  · dsimp only []
-    repeat (first | with_reducible apply SrPureOk.ite_bool | with_reducible apply SrPureOk.ite | exact ⟨id, rfl, rfl⟩)
+  with_reducible apply SrPureOk.ite_bool
+  · repeat (first | with_reducible apply SrPureOk.ite_bool | with_reducible apply SrPureOk.ite | exact ⟨id, rfl, rfl⟩)
     cases hr : readIovecs mem os args.a1 (args.a2.truncate 32).toNat with
     | error e => exact readIovecs_error_srPureOk mem os _ _ e hr
     | ok segs =>
       dsimp only []
       repeat (first | with_reducible apply SrPureOk.ite_bool | with_reducible apply SrPureOk.ite | exact ⟨id, rfl, rfl⟩)
-      cases os.fs.lookupFd (args.a0.truncate 32) with
-      | errno _ => exact ⟨id, rfl, rfl⟩
-      | trap _ => exact ⟨id, rfl, rfl⟩
-      | ok p =>
-        rcases p with ⟨_, desc⟩
+  · generalize step abi { args with a1 := 0#64, a2 := 0#64 } mem os = probe
+    cases probe.status
+    · dsimp only []
+      repeat (first | with_reducible apply SrPureOk.ite_bool | with_reducible apply SrPureOk.ite | exact ⟨id, rfl, rfl⟩)
+      cases hr : readIovecs mem os args.a1 (args.a2.truncate 32).toNat with
+      | error e => exact readIovecs_error_srPureOk mem os _ _ e hr
+      | ok segs =>
         dsimp only []
-        with_reducible apply SrPureOk.ite_bool; · exact ⟨id, rfl, rfl⟩
-        with_reducible apply SrPureOk.ite_bool
-        · cases os.rlimits.rlimFsize with
-          | none => exact execIovLoop_srPureOk hstep abi args segs mem os 0
-          | some lim =>
-            with_reducible apply SrPureOk.ite_bool
-            · exact pureOkSr_fsizeExceededResult mem os
-            · exact execIovLoop_srPureOk hstep abi args (AsmCore.truncateIovecs segs (lim - os.fs.writePos desc)) mem os 0
-        · exact execIovLoop_srPureOk hstep abi args segs mem os 0
-  all_goals exact ⟨id, rfl, rfl⟩
+        repeat (first | with_reducible apply SrPureOk.ite_bool | with_reducible apply SrPureOk.ite | exact ⟨id, rfl, rfl⟩)
+        cases os.fs.lookupFd (args.a0.truncate 32) with
+        | errno _ => exact ⟨id, rfl, rfl⟩
+        | trap _ => exact ⟨id, rfl, rfl⟩
+        | ok p =>
+          rcases p with ⟨_, desc⟩
+          dsimp only []
+          with_reducible apply SrPureOk.ite_bool; · exact ⟨id, rfl, rfl⟩
+          with_reducible apply SrPureOk.ite_bool
+          · cases os.rlimits.rlimFsize with
+            | none => exact execIovLoop_srPureOk hstep abi args segs mem os 0
+            | some lim =>
+              with_reducible apply SrPureOk.ite_bool
+              · exact pureOkSr_fsizeExceededResult mem os
+              · exact execIovLoop_srPureOk hstep abi args (AsmCore.truncateIovecs segs (lim - os.fs.writePos desc)) mem os 0
+          · exact execIovLoop_srPureOk hstep abi args segs mem os 0
+    all_goals exact ⟨id, rfl, rfl⟩
 
 private theorem pureStepOk_execRwvCommon {step : SyscallHandler} (hstep : PureOkSr step)
     (isRead : Bool) (s : State) :
@@ -3074,7 +4213,7 @@ private theorem pureStepOk_execLseek (s : State) : PureSvcOk s (execLseek s) := 
 
 private theorem pureStepOk_execFcntl (s : State) : PureSvcOk s (execFcntl s) := by
   unfold execFcntl AsmCore.execFcntl; apply SrPureOk.toPureSvcOk; dsimp only []
-  cases s.os.fs.lookupFd ((s.readReg64 Reg.x0).truncate 32) with
+  cases s.os.fs.lookupFdSlot ((s.readReg64 Reg.x0).truncate 32) with
   | errno _ => exact ⟨id, rfl, rfl⟩
   | trap _ => exact ⟨id, rfl, rfl⟩
   | ok _ =>
@@ -3174,7 +4313,7 @@ private theorem pureStepOk_execFsync (s : State) : PureSvcOk s (execFsync s) := 
     rcases p with ⟨fd, desc⟩
     dsimp only []
     cases desc.kind with
-    | oPath | socket _ | devUrandom | memfd | localDir | localFile | custom _ => exact ⟨id, rfl, rfl⟩
+    | oPath | socket _ | devUrandom | eventfd _ | epoll _ | memfd | localDir | localFile | pipeEnd _ _ | custom _ => exact ⟨id, rfl, rfl⟩
     | stdio => cases s.os.fs.stdioKindOf fd desc <;> exact ⟨id, rfl, rfl⟩
 
 private theorem pureStepOk_execClose (s : State) : PureSvcOk s (execClose s) := by
@@ -3187,6 +4326,51 @@ private theorem pureStepOk_execClose (s : State) : PureSvcOk s (execClose s) := 
     dsimp only []
     cases desc.kind <;> exact ⟨id, rfl, rfl⟩
 
+private theorem srPureOk_writeStat (mem : Memory) (os : LinuxOsState) (statbuf : BitVec 64)
+    (vaLim : Nat) (msg : String) (statBytes : List (BitVec 8)) :
+    SrPureOk mem os
+      (if !decide (statbuf.toNat + statBytes.length ≤ vaLim) then
+        AsmCore.SyscallResult.retVal mem os EFAULT_RET
+       else if !mem.canWrite statbuf statBytes.length then
+        if mem.canWrite statbuf 1 then
+          AsmCore.SyscallResult.trap mem os msg
+        else
+          AsmCore.SyscallResult.retVal mem os EFAULT_RET
+       else
+        AsmCore.SyscallResult.retVal (mem.writeBytes statbuf statBytes) os 0#64) := by
+  repeat (first | with_reducible apply SrPureOk.ite_bool | exact ⟨id, rfl, rfl⟩ | exact ⟨vaOk_writeBytes, rfl, rfl⟩)
+
+private theorem pureStepOk_execNewfstatat (s : State) :
+    PureSvcOk s (liftHandler AsmCore.execNewfstatat s) := by
+  unfold liftHandler AsmCore.execNewfstatat; apply SrPureOk.toPureSvcOk; dsimp only []
+  with_reducible apply SrPureOk.ite_bool; · exact ⟨id, rfl, rfl⟩
+  cases (if (s.readReg64 Reg.x1 == 0#64 && (((s.readReg64 Reg.x3).truncate 32 &&& AT_EMPTY_PATH_W32) != 0#32)) = true
+      then .ok "" else readCString s.mem (s.readReg64 Reg.x1)) with
+  | trap _ | errno _ => exact ⟨id, rfl, rfl⟩
+  | ok rawPath =>
+    dsimp only []
+    with_reducible apply SrPureOk.ite_bool
+    · unfold AsmCore.execFstat; dsimp only []
+      cases s.os.fs.lookupFd ((s.readReg64 Reg.x0).truncate 32) with
+      | errno _ | trap _ => exact ⟨id, rfl, rfl⟩
+      | ok p =>
+        rcases p with ⟨fd, desc⟩
+        dsimp only []
+        with_reducible apply SrPureOk.ite_bool
+        · with_reducible apply srPureOk_writeStat
+        · with_reducible apply SrPureOk.ite_bool
+          · with_reducible apply srPureOk_writeStat
+          · with_reducible apply SrPureOk.ite_bool
+            · exact ⟨id, rfl, rfl⟩
+            · with_reducible apply srPureOk_writeStat
+    · split
+      · exact ⟨id, rfl, rfl⟩
+      · exact ⟨id, rfl, rfl⟩
+      · exact ⟨id, rfl, rfl⟩
+      · split
+        · exact ⟨id, rfl, rfl⟩
+        · with_reducible apply srPureOk_writeStat
+
 private theorem pureStepOk_execFstat (s : State) : PureSvcOk s (execFstat s) := by
   unfold execFstat AsmCore.execFstat; apply SrPureOk.toPureSvcOk; dsimp only []
   cases s.os.fs.lookupFd ((s.readReg64 Reg.x0).truncate 32) with
@@ -3196,17 +4380,12 @@ private theorem pureStepOk_execFstat (s : State) : PureSvcOk s (execFstat s) := 
     rcases p with ⟨fd, desc⟩
     dsimp only []
     with_reducible apply SrPureOk.ite_bool
-    · generalize (match s.os.fs.stdioKindOf fd desc with
-        | .regFile => arm64Abi.encodeStat rootInodeId (FsInode.ofFsEntry (.file s.os.fs.allStdin)) 1
-        | k => AsmCore.encodeGenericStdioStat k) = bs
-      exact SrPureOk.ite_bool ⟨id, rfl, rfl⟩ ⟨vaOk_writeBytes, rfl, rfl⟩
+    · with_reducible apply srPureOk_writeStat
     · with_reducible apply SrPureOk.ite_bool
-      · generalize arm64Abi.encodeDevStat DEV_URANDOM_MODE DEV_URANDOM_RDEV = bs
-        exact SrPureOk.ite_bool ⟨id, rfl, rfl⟩ ⟨vaOk_writeBytes, rfl, rfl⟩
+      · with_reducible apply srPureOk_writeStat
       · with_reducible apply SrPureOk.ite_bool
         · exact ⟨id, rfl, rfl⟩
-        · generalize arm64Abi.encodeStat _ _ _ = bs
-          exact SrPureOk.ite_bool ⟨id, rfl, rfl⟩ ⟨vaOk_writeBytes, rfl, rfl⟩
+        · with_reducible apply srPureOk_writeStat
 
 private theorem vaOk_writePollRevents {m : Memory} {ufds : BitVec 64} :
     ∀ (revs : List (BitVec 16)), VaOk m → VaOk (writePollRevents m ufds revs)
@@ -3236,6 +4415,7 @@ private theorem pureStepOk_execFallocate (s : State) : PureSvcOk s (execFallocat
     with_reducible apply SrPureOk.ite_bool; · exact ⟨id, rfl, rfl⟩
     with_reducible apply SrPureOk.ite_bool
     · cases s.os.fs.stdioKindOf fd desc <;> exact ⟨id, rfl, rfl⟩
+    with_reducible apply SrPureOk.ite_bool; · exact ⟨id, rfl, rfl⟩
     with_reducible apply SrPureOk.ite_bool; · exact ⟨id, rfl, rfl⟩
     with_reducible apply SrPureOk.ite_bool; · exact ⟨id, rfl, rfl⟩
     with_reducible apply SrPureOk.ite_bool; · exact ⟨id, rfl, rfl⟩
@@ -3355,6 +4535,18 @@ private theorem pureStepOk_execSocket (s : State) : PureSvcOk s (execSocket s) :
   unfold execSocket AsmCore.execSocket; apply SrPureOk.toPureSvcOk; dsimp only []
   repeat (first | with_reducible apply SrPureOk.ite_bool | with_reducible apply SrPureOk.ite | split | exact ⟨id, rfl, rfl⟩)
 
+private theorem pureStepOk_execEventfd2 (s : State) : PureSvcOk s (execEventfd2 s) := by
+  unfold execEventfd2 AsmCore.execEventfd2; apply SrPureOk.toPureSvcOk; dsimp only []
+  repeat (first | with_reducible apply SrPureOk.ite_bool | with_reducible apply SrPureOk.ite | split | exact ⟨id, rfl, rfl⟩)
+
+private theorem pureStepOk_execEpollCreate1 (s : State) : PureSvcOk s (execEpollCreate1 s) := by
+  unfold execEpollCreate1 AsmCore.execEpollCreate1; apply SrPureOk.toPureSvcOk; dsimp only []
+  repeat (first | with_reducible apply SrPureOk.ite_bool | with_reducible apply SrPureOk.ite | split | exact ⟨id, rfl, rfl⟩)
+
+private theorem pureStepOk_execEpollCtl (s : State) : PureSvcOk s (execEpollCtl s) := by
+  unfold execEpollCtl AsmCore.execEpollCtl; apply SrPureOk.toPureSvcOk; dsimp only []
+  repeat (first | with_reducible apply SrPureOk.ite_bool | with_reducible apply SrPureOk.ite | split | exact ⟨id, rfl, rfl⟩)
+
 private theorem pureStepOk_execSetsockopt (s : State) : PureSvcOk s (execSetsockopt s) := by
   unfold execSetsockopt AsmCore.execSetsockopt; apply SrPureOk.toPureSvcOk; dsimp only []
   repeat (first | with_reducible apply SrPureOk.ite_bool | with_reducible apply SrPureOk.ite | split | exact ⟨id, rfl, rfl⟩)
@@ -3395,8 +4587,8 @@ private theorem pureStepOk_execMunmap (s : State) : PureSvcOk s (execMunmap s) :
 
 private theorem pureStepOk_execMprotect (s : State) : PureSvcOk s (execMprotect s) := by
   have hsr : SrPureOk s.mem s.os (AsmCore.execMprotect arm64Abi (arm64Args s) s.mem s.os) := by
-    unfold AsmCore.execMprotect; dsimp only
-    repeat (first | with_reducible apply SrPureOk.ite_bool | exact ⟨id, rfl, rfl⟩ | exact ⟨vaOk_setPermNonFrozen, rfl, rfl⟩)
+    unfold AsmCore.execMprotect AsmCore.execMprotectMapped; dsimp only
+    repeat (first | with_reducible apply SrPureOk.ite_bool | split | exact ⟨id, rfl, rfl⟩ | exact ⟨vaOk_setPermNonFrozen, rfl, rfl⟩)
   unfold execMprotect
   dsimp only
   split
@@ -3439,7 +4631,11 @@ private theorem pureStepOk_execSigaltstack (s : State) : PureSvcOk s (execSigalt
   generalize _ = os1 at hos1 ⊢
   with_reducible apply SrPureOk.ite_bool
   · exact ⟨id, hos1.1, hos1.2⟩
-  · exact SrPureOk.ite_bool ⟨id, hos1.1, hos1.2⟩ ⟨vaOk_writeBytes, hos1.1, hos1.2⟩
+  · with_reducible apply SrPureOk.ite_bool
+    · exact ⟨id, hos1.1, hos1.2⟩
+    · with_reducible apply SrPureOk.ite_bool
+      · exact SrPureOk.ite_bool ⟨id, hos1.1, hos1.2⟩ ⟨id, hos1.1, hos1.2⟩
+      · exact ⟨vaOk_writeBytes, hos1.1, hos1.2⟩
 
 private theorem pureStepOk_execFutex (s : State) : PureSvcOk s (execFutex s) := by
   unfold execFutex AsmCore.execFutex; apply SrPureOk.toPureSvcOk; dsimp only
@@ -3458,10 +4654,17 @@ private theorem pureStepOk_execMmapAt {s : State} {base : BitVec 64} {size : Nat
       cases reclaimed == 0 <;> exact vaOk_setPermNonFrozen (vaOk_mapZero hlim (hbase hva))
     · cases reclaimed == 0 <;> rfl
     · cases reclaimed == 0 <;> rfl
-  · with_reducible apply SrPureOk.ite_bool; · exact ⟨id, rfl, rfl⟩
-    with_reducible apply SrPureOk.ite_bool
-    · exact ⟨id, rfl, rfl⟩
-    · exact ⟨fun hva => vaOk_mapZero hlim (hbase hva), rfl, rfl⟩
+  · with_reducible apply SrPureOk.ite_bool
+    · with_reducible apply SrPureOk.ite_bool; · exact ⟨id, rfl, rfl⟩
+      refine ⟨?_, ?_, ?_⟩
+      · intro hva
+        cases reclaimed == 0 <;> exact vaOk_setPermNonFrozen (vaOk_mapZero hlim (hbase hva))
+      · cases reclaimed == 0 <;> rfl
+      · cases reclaimed == 0 <;> rfl
+    · with_reducible apply SrPureOk.ite_bool; · exact ⟨id, rfl, rfl⟩
+      with_reducible apply SrPureOk.ite_bool
+      · exact ⟨id, rfl, rfl⟩
+      · exact ⟨fun hva => vaOk_mapZero hlim (hbase hva), rfl, rfl⟩
 
 private theorem pureStepOkRel_execMmapRel (s s' : State) (hrel : execMmapRel s s') :
     PureSvcOk s s' := by
@@ -3470,18 +4673,54 @@ private theorem pureStepOkRel_execMmapRel (s s' : State) (hrel : execMmapRel s s
   rw [show (BitVec.ofNat 64 USER_VA_LIMIT).toNat = USER_VA_LIMIT from rfl] at hrel
   refine ite_elim_prop (fun h => PureSvcOk.of_eq h) (fun hrel => ?_) hrel
   refine ite_elim_prop (fun h => PureSvcOk.of_eq h) (fun hrel => ?_) hrel
+  refine ite_elim_prop (fun h => PureSvcOk.of_eq h) (fun hrel => ?_) hrel
   refine ite_elim_prop (fun hrel => ?_) (fun hrel => ?_) hrel
   · refine ite_elim_prop_ctx (fun _ h => PureSvcOk.of_eq h) (fun hnot hrel => ?_) hrel
     have hlim : (s.readReg64 Reg.x0).toNat + Arm64.pageAlignUp (s.readReg64 Reg.x1).toNat ≤ USER_VA_LIMIT := by
       apply Classical.byContradiction
       intro hlt
       exact hnot (by simp [hlt])
-    refine ite_elim_prop (fun h => PureSvcOk.of_eq h) (fun h => ?_) hrel
-    rw [h]
-    exact pureStepOk_execMmapAt hlim vaOk_unmapNonFrozen
-  · rcases hrel with ⟨base, hval, rfl⟩ | ⟨_, rfl⟩
-    · exact pureStepOk_execMmapAt hval.2.2.2.2.1 id
-    · exact ⟨id, rfl, rfl⟩
+    refine ite_elim_prop (fun h => PureSvcOk.of_eq h) (fun hrel => ?_) hrel
+    refine ite_elim_prop (fun h => ?_) (fun hrel => ?_) hrel
+    · refine ite_elim_prop (fun h => ?_) (fun h => PureSvcOk.of_eq h) h
+      rcases h with h | h | h <;> exact PureSvcOk.of_eq h
+    · refine ite_elim_prop (fun h => PureSvcOk.of_eq h) (fun h => ?_) hrel
+      rw [h]
+      exact pureStepOk_execMmapAt hlim id
+  · refine ite_elim_prop (fun hrel => ?_) (fun hrel => ?_) hrel
+    · refine ite_elim_prop_ctx (fun _ h => PureSvcOk.of_eq h) (fun hnot hrel => ?_) hrel
+      have hlim : (s.readReg64 Reg.x0).toNat + Arm64.pageAlignUp (s.readReg64 Reg.x1).toNat ≤ USER_VA_LIMIT := by
+        apply Classical.byContradiction
+        intro hlt
+        exact hnot (by simp [hlt])
+      refine ite_elim_prop (fun h => PureSvcOk.of_eq h) (fun h => ?_) hrel
+      rw [h]
+      exact pureStepOk_execMmapAt hlim vaOk_unmapNonFrozen
+    · rcases hrel with ⟨base, hval, rfl⟩ | ⟨_, rfl⟩
+      · exact pureStepOk_execMmapAt hval.2.2.2.2.1 id
+      · exact ⟨id, rfl, rfl⟩
+
+private theorem pureStepOkRel_execMadviseRel (s s' : State) (hrel : liftRel AsmCore.execMadviseRel s s') :
+    PureSvcOk s s' := by
+  unfold liftRel AsmCore.execMadviseRel at hrel
+  dsimp only [arm64Abi, arm64Args] at hrel
+  refine ite_elim_prop (fun hrel => ?_) (fun hrel => PureSvcOk.of_eq hrel (pureStepOk_execMadvise s)) hrel
+  revert hrel
+  repeat (first
+    | refine ite_elim_prop ?_ ?_
+    | exact fun h => PureSvcOk.of_eq h
+    | refine fun h => h.elim ?_ ?_)
+
+private theorem pureStepOkRel_execPrctlRel (s s' : State) (hrel : liftRel AsmCore.execPrctlRel s s') :
+    PureSvcOk s s' := by
+  unfold liftRel AsmCore.execPrctlRel at hrel
+  dsimp only [arm64Abi, arm64Args] at hrel
+  revert hrel
+  repeat (first
+    | refine ite_elim_prop ?_ ?_
+    | (split; try dsimp only)
+    | exact fun h => PureSvcOk.of_eq h
+    | refine fun h => h.elim ?_ ?_)
 
 private theorem pureStepOkRel_execMremapRel (s s' : State) (hrel : execMremapRel s s') :
     PureSvcOk s s' := by
@@ -3530,6 +4769,7 @@ private theorem pureStepOkRel_execClockGettimeRel (s s' : State) (hrel : execClo
   dsimp only [arm64Abi, arm64Args] at hrel
   refine ite_elim_prop (fun h => PureSvcOk.of_eq h) (fun hrel => ?_) hrel
   refine ite_elim_prop (fun h => PureSvcOk.of_eq h) (fun hrel => ?_) hrel
+  refine ite_elim_prop (ite_elim_prop (fun h => PureSvcOk.of_eq h) (fun h => PureSvcOk.of_eq h)) (fun hrel => ?_) hrel
   rcases hrel with ⟨_, rfl⟩
   exact ⟨vaOk_writeBytes, rfl, rfl⟩
 
@@ -3607,6 +4847,57 @@ private theorem pureStepOkRel_execGetdents64Rel (s s' : State) (hrel : execGetde
           | exact fun h => PureSvcOk.of_eq h ⟨vaOk_writeBytes, rfl, rfl⟩
           | refine ite_elim_prop ?_ ?_)
     | (split; try dsimp only []))
+
+private theorem vaOk_writeEpollEvents {abi : SyscallAbi} {m : Memory} {ptr : BitVec 64} :
+    ∀ {evs : List EpollEvent}, VaOk m → VaOk (writeEpollEvents abi m ptr evs)
+  | [], h => h
+  | ev :: rest, h => by
+    unfold writeEpollEvents writeEpollEvent
+    exact vaOk_writeEpollEvents (vaOk_write64 (vaOk_write32 h))
+
+private theorem pureSvcOk_validEpollDelivery {s s' : State} {evs : List EpollEvent}
+    (h : ValidEpollDelivery arm64Abi s.mem s.os (s.readReg64 Reg.x1) evs
+      (fun r => s' = applySyscallResult s r)) : PureSvcOk s s' := by
+  unfold ValidEpollDelivery at h
+  revert h
+  refine ite_elim_prop (fun h => PureSvcOk.of_eq h) ?_
+  refine ite_elim_prop (fun h => PureSvcOk.of_eq h ⟨vaOk_writeEpollEvents, rfl, rfl⟩) ?_
+  exact ite_elim_prop (fun h => PureSvcOk.of_eq h) (fun h => PureSvcOk.of_eq h)
+
+private theorem pureStepOkRel_execEpollPwaitRel (s s' : State) (hrel : execEpollPwaitRel s s') :
+    PureSvcOk s s' := by
+  unfold execEpollPwaitRel AsmCore.execEpollPwaitRel at hrel
+  dsimp only [arm64Abi, arm64Args] at hrel
+  revert hrel
+  refine ite_elim_prop (fun h => PureSvcOk.of_eq h) ?_
+  refine ite_elim_prop (ite_elim_prop (fun h => PureSvcOk.of_eq h) (fun h => PureSvcOk.of_eq h)) ?_
+  cases s.os.fs.lookupFd ((s.readReg64 Reg.x0).truncate 32) with
+  | errno _ | trap _ => exact fun h => PureSvcOk.of_eq h
+  | ok p =>
+    rcases p with ⟨_, epDesc⟩
+    dsimp only []
+    cases epDesc.kind with
+    | oPath => exact fun h => PureSvcOk.of_eq h
+    | custom _ =>
+      refine ite_elim_prop (fun h => PureSvcOk.of_eq h) ?_
+      refine ite_elim_prop (fun h => PureSvcOk.of_eq h) ?_
+      exact fun h => PureSvcOk.of_eq h
+    | epoll ep =>
+      dsimp only []
+      refine ite_elim_prop (fun h => PureSvcOk.of_eq h) ?_
+      refine ite_elim_prop (fun h => PureSvcOk.of_eq h) ?_
+      refine ite_elim_prop (fun h => PureSvcOk.of_eq h) ?_
+      refine ite_elim_prop ?_ ?_
+      · refine ite_elim_prop ?_ ?_
+        · exact fun ⟨_, _, hd⟩ => pureSvcOk_validEpollDelivery hd
+        · exact fun ⟨_, _, _, hd⟩ => pureSvcOk_validEpollDelivery hd
+      · refine ite_elim_prop ?_ ?_
+        · exact fun h => h.elim (fun h => PureSvcOk.of_eq h) (fun ⟨_, _, _, hd⟩ => pureSvcOk_validEpollDelivery hd)
+        · exact fun h => h.elim (fun h => PureSvcOk.of_eq h) (fun ⟨_, _, _, _, hd⟩ => pureSvcOk_validEpollDelivery hd)
+    | _ =>
+      refine ite_elim_prop (fun h => PureSvcOk.of_eq h) ?_
+      refine ite_elim_prop (fun h => PureSvcOk.of_eq h) ?_
+      exact fun h => PureSvcOk.of_eq h
 
 private theorem pureStepOkRel_execPpollRel (s s' : State) (hrel : execPpollRel s s') :
     PureSvcOk s s' := by
@@ -3690,7 +4981,7 @@ private theorem pureStepOkRel_execPpollRel (s s' : State) (hrel : execPpollRel s
              if fd.slt 0#32 then true
              else
                match s.os.fs.fds (fd.zeroExtend 64) with
-               | none => true
+               | none => !decide (fd.toNat < 3) || s.os.fs.isStdioClosed fd.toNat
                | some desc =>
                  match desc.kind with
                  | .oPath => true
@@ -3888,53 +5179,57 @@ private theorem pureStepOkRel_execRecvfromRel (s s' : State) (hrel : execRecvfro
            | none =>
              s' = applySyscallResult s (_root_.AsmCore.SyscallResult.trap s.mem s.os "unmodeled recvfrom srcAddr on AF_UNIX socket")
            | some peer =>
-             let failSrc (errRet : BitVec 64) : Prop :=
+             let failSrc (mBase : Memory) (errRet : BitVec 64) : Prop :=
                if bufWritable then
                  (∃ outBytes : List (BitVec 8), outBytes.length ≤ len' ∧
-                   s' = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal (s.mem.writeBytes buf outBytes) s.os errRet)) ∨
+                   s' = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal (mBase.writeBytes buf outBytes) s.os errRet)) ∨
                  recvErr
                else
-                 s' = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal s.mem s.os EFAULT_RET) ∨
-                 s' = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal s.mem s.os errRet) ∨
+                 s' = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal mBase s.os EFAULT_RET) ∨
+                 s' = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal mBase s.os errRet) ∨
                  recvErr
              if !decide (addrlenPtr.toNat + 4 ≤ vaLim) || !s.mem.allPerm (·.r) addrlenPtr 4 then
-               failSrc EFAULT_RET
+               failSrc s.mem EFAULT_RET
              else if !s.mem.canRead addrlenPtr 4 then
                s' = applySyscallResult s (_root_.AsmCore.SyscallResult.trap s.mem s.os "recvfrom addrlen in lazy-free memory")
              else
                let userLen := s.mem.read32 addrlenPtr
                if userLen.slt 0#32 then
-                 failSrc (-EINVAL)
+                 failSrc s.mem (-EINVAL)
                else
                  let klen : Nat := if st == .dgram then 16 else 0
                  let copyLen := min userLen.toNat klen
-                 if !s.mem.canWrite addrlenPtr 4 ||
-                     (copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ vaLim) ||
-                       !s.mem.canWrite srcAddr copyLen)) then
-                   if !s.mem.canWrite addrlenPtr 1 ||
-                       (copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ vaLim) ||
-                         !s.mem.canWrite srcAddr 1)) then
-                     failSrc EFAULT_RET
+                 if !s.mem.canWrite addrlenPtr 4 then
+                   if !s.mem.canWrite addrlenPtr 1 then
+                     failSrc s.mem EFAULT_RET
                    else
-                     s' = applySyscallResult s (_root_.AsmCore.SyscallResult.trap s.mem s.os "unmodeled recvfrom partial-fault srcAddr")
+                     s' = applySyscallResult s (_root_.AsmCore.SyscallResult.trap s.mem s.os "unmodeled recvfrom partial-fault addrlen")
                  else
-                   let sinBytes := encodeSockaddrIn peer
-                   let applySrc (m : Memory) : Memory :=
-                     let m1 := m.writeBytes addrlenPtr (leBytes32 (BitVec.ofNat 32 klen))
-                     if copyLen > 0 then m1.writeBytes srcAddr (sinBytes.take copyLen) else m1
-                   if bufWritable then
-                     (∃ origLen : Nat, ∃ outBytes : List (BitVec 8),
-                       (if hasTrunc && (st == .dgram || st == .seqpacket) then
-                         origLen ≤ INT_MAX ∧ outBytes.length = min len' origLen
-                        else
-                         origLen ≤ len' ∧ outBytes.length = origLen) ∧
-                       s' = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal
-                         (applySrc (s.mem.writeBytes buf outBytes)) s.os (BitVec.ofNat 64 origLen))) ∨
-                     recvErr
+                   let mLen := s.mem.writeBytes addrlenPtr (leBytes32 (BitVec.ofNat 32 klen))
+                   if copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ vaLim) ||
+                       !s.mem.canWrite srcAddr copyLen) then
+                     if !decide (srcAddr.toNat + copyLen ≤ vaLim) || !s.mem.canWrite srcAddr 1 then
+                       failSrc mLen EFAULT_RET
+                     else
+                       s' = applySyscallResult s (_root_.AsmCore.SyscallResult.trap s.mem s.os "unmodeled recvfrom partial-fault srcAddr")
                    else
-                     s' = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal s.mem s.os EFAULT_RET) ∨
-                     recvErr ∨
-                     s' = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal (applySrc s.mem) s.os 0#64)
+                     let sinBytes := encodeSockaddrIn peer
+                     let applySrc (m : Memory) : Memory :=
+                       let m1 := m.writeBytes addrlenPtr (leBytes32 (BitVec.ofNat 32 klen))
+                       if copyLen > 0 then m1.writeBytes srcAddr (sinBytes.take copyLen) else m1
+                     if bufWritable then
+                       (∃ origLen : Nat, ∃ outBytes : List (BitVec 8),
+                         (if hasTrunc && (st == .dgram || st == .seqpacket) then
+                           origLen ≤ INT_MAX ∧ outBytes.length = min len' origLen
+                          else
+                           origLen ≤ len' ∧ outBytes.length = origLen) ∧
+                         s' = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal
+                           (applySrc (s.mem.writeBytes buf outBytes)) s.os (BitVec.ofNat 64 origLen))) ∨
+                       recvErr
+                     else
+                       s' = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal s.mem s.os EFAULT_RET) ∨
+                       recvErr ∨
+                       s' = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal (applySrc s.mem) s.os 0#64)
        if len' > 0 && !s.mem.canWrite buf len' then
          if !s.mem.canWrite buf 1 then
            checkSrcAddr false
@@ -3975,76 +5270,83 @@ private theorem pureStepOkRel_execRecvfromRel (s s' : State) (hrel : execRecvfro
            | none =>
              s' = applySyscallResult s (_root_.AsmCore.SyscallResult.trap s.mem s.os "unmodeled recvfrom srcAddr on AF_UNIX socket")
            | some peer =>
-             let failSrc (errRet : BitVec 64) : Prop :=
+             let failSrc (mBase : Memory) (errRet : BitVec 64) : Prop :=
                if bufWritable then
                  (∃ outBytes : List (BitVec 8), outBytes.length ≤ len' ∧
-                   s' = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal (s.mem.writeBytes buf outBytes) s.os errRet)) ∨
+                   s' = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal (mBase.writeBytes buf outBytes) s.os errRet)) ∨
                  recvErr
                else
-                 s' = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal s.mem s.os EFAULT_RET) ∨
-                 s' = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal s.mem s.os errRet) ∨
+                 s' = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal mBase s.os EFAULT_RET) ∨
+                 s' = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal mBase s.os errRet) ∨
                  recvErr
              if !decide (addrlenPtr.toNat + 4 ≤ vaLim) || !s.mem.allPerm (·.r) addrlenPtr 4 then
-               failSrc EFAULT_RET
+               failSrc s.mem EFAULT_RET
              else if !s.mem.canRead addrlenPtr 4 then
                s' = applySyscallResult s (_root_.AsmCore.SyscallResult.trap s.mem s.os "recvfrom addrlen in lazy-free memory")
              else
                let userLen := s.mem.read32 addrlenPtr
                if userLen.slt 0#32 then
-                 failSrc (-EINVAL)
+                 failSrc s.mem (-EINVAL)
                else
                  let klen : Nat := if st == .dgram then 16 else 0
                  let copyLen := min userLen.toNat klen
-                 if !s.mem.canWrite addrlenPtr 4 ||
-                     (copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ vaLim) ||
-                       !s.mem.canWrite srcAddr copyLen)) then
-                   if !s.mem.canWrite addrlenPtr 1 ||
-                       (copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ vaLim) ||
-                         !s.mem.canWrite srcAddr 1)) then
-                     failSrc EFAULT_RET
+                 if !s.mem.canWrite addrlenPtr 4 then
+                   if !s.mem.canWrite addrlenPtr 1 then
+                     failSrc s.mem EFAULT_RET
                    else
-                     s' = applySyscallResult s (_root_.AsmCore.SyscallResult.trap s.mem s.os "unmodeled recvfrom partial-fault srcAddr")
+                     s' = applySyscallResult s (_root_.AsmCore.SyscallResult.trap s.mem s.os "unmodeled recvfrom partial-fault addrlen")
                  else
-                   let sinBytes := encodeSockaddrIn peer
-                   let applySrc (m : Memory) : Memory :=
-                     let m1 := m.writeBytes addrlenPtr (leBytes32 (BitVec.ofNat 32 klen))
-                     if copyLen > 0 then m1.writeBytes srcAddr (sinBytes.take copyLen) else m1
-                   if bufWritable then
-                     (∃ origLen : Nat, ∃ outBytes : List (BitVec 8),
-                       (if hasTrunc && (st == .dgram || st == .seqpacket) then
-                         origLen ≤ INT_MAX ∧ outBytes.length = min len' origLen
-                        else
-                         origLen ≤ len' ∧ outBytes.length = origLen) ∧
-                       s' = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal
-                         (applySrc (s.mem.writeBytes buf outBytes)) s.os (BitVec.ofNat 64 origLen))) ∨
-                     recvErr
+                   let mLen := s.mem.writeBytes addrlenPtr (leBytes32 (BitVec.ofNat 32 klen))
+                   if copyLen > 0 && (!decide (srcAddr.toNat + copyLen ≤ vaLim) ||
+                       !s.mem.canWrite srcAddr copyLen) then
+                     if !decide (srcAddr.toNat + copyLen ≤ vaLim) || !s.mem.canWrite srcAddr 1 then
+                       failSrc mLen EFAULT_RET
+                     else
+                       s' = applySyscallResult s (_root_.AsmCore.SyscallResult.trap s.mem s.os "unmodeled recvfrom partial-fault srcAddr")
                    else
-                     s' = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal s.mem s.os EFAULT_RET) ∨
-                     recvErr ∨
-                     s' = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal (applySrc s.mem) s.os 0#64)) →
+                     let sinBytes := encodeSockaddrIn peer
+                     let applySrc (m : Memory) : Memory :=
+                       let m1 := m.writeBytes addrlenPtr (leBytes32 (BitVec.ofNat 32 klen))
+                       if copyLen > 0 then m1.writeBytes srcAddr (sinBytes.take copyLen) else m1
+                     if bufWritable then
+                       (∃ origLen : Nat, ∃ outBytes : List (BitVec 8),
+                         (if hasTrunc && (st == .dgram || st == .seqpacket) then
+                           origLen ≤ INT_MAX ∧ outBytes.length = min len' origLen
+                          else
+                           origLen ≤ len' ∧ outBytes.length = origLen) ∧
+                         s' = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal
+                           (applySrc (s.mem.writeBytes buf outBytes)) s.os (BitVec.ofNat 64 origLen))) ∨
+                       recvErr
+                     else
+                       s' = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal s.mem s.os EFAULT_RET) ∨
+                       recvErr ∨
+                       s' = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal (applySrc s.mem) s.os 0#64)) →
         PureSvcOk s s' := by
       intro bufWritable
       dsimp only []
-      have hfail : ∀ errRet : BitVec 64,
+      have hfail : ∀ (mBase : Memory) (hm : VaOk s.mem → VaOk mBase) (errRet : BitVec 64),
           (if bufWritable then
             (∃ outBytes : List (BitVec 8), outBytes.length ≤ min (s.readReg64 Reg.x2).toNat MAX_RW_COUNT ∧
-              s' = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal (s.mem.writeBytes (s.readReg64 Reg.x1) outBytes) s.os errRet)) ∨
+              s' = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal (mBase.writeBytes (s.readReg64 Reg.x1) outBytes) s.os errRet)) ∨
             (∃ e : BitVec 64,
               (IsSocketErrno e ∨ e = ENOTCONN ∨ (peer?.isNone ∧ st = .stream ∧ e = EINVAL)) ∧
               s' = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal s.mem s.os (-e)))
            else
-            s' = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal s.mem s.os EFAULT_RET) ∨
-            s' = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal s.mem s.os errRet) ∨
+            s' = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal mBase s.os EFAULT_RET) ∨
+            s' = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal mBase s.os errRet) ∨
             (∃ e : BitVec 64,
               (IsSocketErrno e ∨ e = ENOTCONN ∨ (peer?.isNone ∧ st = .stream ∧ e = EINVAL)) ∧
               s' = applySyscallResult s (_root_.AsmCore.SyscallResult.retVal s.mem s.os (-e)))) →
           PureSvcOk s s' := by
-        intro errRet
+        intro mBase hm errRet
         refine ite_elim_prop ?_ ?_
         · rintro (⟨_, _, h⟩ | ⟨_, _, h⟩)
-          · exact PureSvcOk.of_eq h ⟨vaOk_writeBytes, rfl, rfl⟩
+          · exact PureSvcOk.of_eq h ⟨fun hva => vaOk_writeBytes (hm hva), rfl, rfl⟩
           · exact PureSvcOk.of_eq h
-        · rintro (h | h | ⟨_, _, h⟩) <;> exact PureSvcOk.of_eq h
+        · rintro (h | h | ⟨_, _, h⟩)
+          · exact PureSvcOk.of_eq h ⟨hm, rfl, rfl⟩
+          · exact PureSvcOk.of_eq h ⟨hm, rfl, rfl⟩
+          · exact PureSvcOk.of_eq h
       refine ite_elim_prop ?_ ?_
       · refine ite_elim_prop ?_ ?_
         · rintro (⟨_, _, _, h⟩ | ⟨_, _, h⟩)
@@ -4054,10 +5356,11 @@ private theorem pureStepOkRel_execRecvfromRel (s s' : State) (hrel : execRecvfro
       · cases peer? with
         | none => exact fun h => PureSvcOk.of_eq h
         | some _ =>
-          refine ite_elim_prop (hfail EFAULT_RET) ?_
+          refine ite_elim_prop (hfail s.mem id EFAULT_RET) ?_
           refine ite_elim_prop (fun h => PureSvcOk.of_eq h) ?_
-          refine ite_elim_prop (hfail (-EINVAL)) ?_
-          refine ite_elim_prop (ite_elim_prop (hfail EFAULT_RET) (fun h => PureSvcOk.of_eq h)) ?_
+          refine ite_elim_prop (hfail s.mem id (-EINVAL)) ?_
+          refine ite_elim_prop (ite_elim_prop (hfail s.mem id EFAULT_RET) (fun h => PureSvcOk.of_eq h)) ?_
+          refine ite_elim_prop (ite_elim_prop (hfail _ vaOk_writeBytes EFAULT_RET) (fun h => PureSvcOk.of_eq h)) ?_
           refine ite_elim_prop ?_ ?_
           · rintro (⟨_, _, _, h⟩ | ⟨_, _, h⟩)
             · rw [h]
@@ -4095,9 +5398,9 @@ private theorem pureStepOkRel_execRecvfromRel (s s' : State) (hrel : execRecvfro
       | unix st => exact ite_elim_prop (fun h => PureSvcOk.of_eq h) (hdoRecv st none)
       | inet st sockState =>
         cases st <;> cases sockState <;> try exact fun h => PureSvcOk.of_eq h
-        · exact ite_elim_prop (fun h => PureSvcOk.of_eq h) (fun h => PureSvcOk.of_eq h)
+        · exact ite_elim_prop (fun h => PureSvcOk.of_eq h) (ite_elim_prop (fun h => PureSvcOk.of_eq h) (fun h => PureSvcOk.of_eq h))
         · exact ite_elim_prop (fun h => PureSvcOk.of_eq h) (hdoRecv .stream (some _))
-        · exact ite_elim_prop (fun h => PureSvcOk.of_eq h) (fun h => PureSvcOk.of_eq h)
+        · exact ite_elim_prop (fun h => PureSvcOk.of_eq h) (ite_elim_prop (fun h => by rcases h with ⟨_, _, h⟩ | h <;> exact PureSvcOk.of_eq h) (ite_elim_prop (fun h => PureSvcOk.of_eq h) (fun h => PureSvcOk.of_eq h)))
         · exact hdoRecv .dgram (some _)
     | _ => exact fun h => PureSvcOk.of_eq h
 
@@ -4189,7 +5492,7 @@ private theorem PureStepOk.toSigStateInv {s s' : State} (h : PureStepOk s s')
     (hsig : SigStateInv s) : SigStateInv s' :=
   ⟨(Prod.mk.inj h.sigMask).1 ▸ (Prod.mk.inj h.sigPending).1 ▸ hsig.1,
    (Prod.mk.inj h.sigPending).1 ▸ hsig.2.1,
-   (Prod.mk.inj h.sigMask).2 ▸ hsig.2.2⟩
+   congrArg AsmCore.LinuxOsState.rlimits (Prod.mk.inj (Prod.mk.inj h.sigMask).2).1 ▸ hsig.2.2⟩
 
 private theorem PureSvcOk.toSvcStepOk {s s' : State} (h : PureSvcOk s s') : SvcStepOk s s' :=
   ⟨h.va, fun _ hsig =>
@@ -4270,7 +5573,6 @@ private theorem svcStepOk_execRtSigaction (s : State) : SvcStepOk s (execRtSigac
   with_reducible apply SrSvcOk.ite; · exact SrSvcOk.same
   with_reducible apply SrSvcOk.ite; · exact SrSvcOk.same
   with_reducible apply SrSvcOk.ite; · exact SrSvcOk.same
-  with_reducible apply SrSvcOk.ite; · exact SrSvcOk.same
   have hos1 :
       let t := if s.readReg64 Reg.x1 == 0#64 then s.os else
         let handler := s.mem.read64 (s.readReg64 Reg.x1)
@@ -4297,8 +5599,11 @@ private theorem svcStepOk_execRtSigaction (s : State) : SvcStepOk s (execRtSigac
   generalize _ = os1 at hos1 ⊢
   with_reducible apply SrSvcOk.ite
   · exact ⟨id, fun _ hsig => hos1 hsig⟩
-  · exact SrSvcOk.ite ⟨id, fun _ hsig => hos1 hsig⟩
-      ⟨vaOk_writeBytes, fun _ hsig => hos1 hsig⟩
+  · with_reducible apply SrSvcOk.ite
+    · exact ⟨id, fun _ hsig => hos1 hsig⟩
+    · with_reducible apply SrSvcOk.ite
+      · exact SrSvcOk.ite ⟨id, fun _ hsig => hos1 hsig⟩ ⟨id, fun _ hsig => hos1 hsig⟩
+      · exact ⟨vaOk_writeBytes, fun _ hsig => hos1 hsig⟩
 
 private theorem srSvcOk_rtSigprocmask_deliver (mem mem2 : Memory) (os os1 : LinuxOsState)
     (ret2 : BitVec 64) (hmem2_va : VaOk mem → VaOk mem2)
@@ -4344,10 +5649,12 @@ private theorem svcStepOk_execRtSigprocmask (s : State) : SvcStepOk s (execRtSig
   with_reducible apply SrSvcOk.ite
   · exact ⟨id, fun hrun' _ => nomatch (show ExecStatus.Exception _ = .Running from hrun')⟩
   with_reducible apply SrSvcOk.ite; · exact SrSvcOk.same
+  with_reducible apply SrSvcOk.ite
+  · exact ⟨id, fun hrun' _ => nomatch (show ExecStatus.Exception _ = .Running from hrun')⟩
   refine srSvcOk_rtSigprocmask_deliver s.mem _ s.os _ _ ?_ ?_ ?_
   · intro hva
     cases s.readReg64 Reg.x2 == 0#64
-    · cases (!decide ((s.readReg64 Reg.x2).toNat + 8 ≤ 2 ^ 64) || !s.mem.canWrite (s.readReg64 Reg.x2) 8)
+    · cases (!decide ((s.readReg64 Reg.x2).toNat + 8 ≤ (BitVec.ofNat 64 USER_VA_LIMIT).toNat) || !s.mem.canWrite (s.readReg64 Reg.x2) 8)
       · exact vaOk_writeBytes hva
       · exact hva
     · exact hva
@@ -4430,6 +5737,7 @@ private theorem svcStepOkRel_fileIoOnlyTable : ∀ p ∈ Syscall.fileIoOnlyTable
   svcStepOkRel_cons (svcStepOkRel_ofPureFn pureStepOk_execLseek) <|
   svcStepOkRel_cons (svcStepOkRel_ofPureRel pureStepOkRel_execPread64Rel) <|
   svcStepOkRel_cons (svcStepOkRel_ofPureFn pureStepOk_execPwrite64) <|
+  svcStepOkRel_cons (svcStepOkRel_ofPureFn pureStepOk_execNewfstatat) <|
   svcStepOkRel_cons (svcStepOkRel_ofPureFn pureStepOk_execFstat) <|
   svcStepOkRel_cons (svcStepOkRel_ofPureFn pureStepOk_execFsync) <|
   svcStepOkRel_cons (svcStepOkRel_ofPureFn pureStepOk_execRenameat2) <|
@@ -4448,13 +5756,39 @@ private theorem svcStepOkRel_fileIoOnlyTable : ∀ p ∈ Syscall.fileIoOnlyTable
 private theorem svcStepOkRel_pollTable : ∀ p ∈ Syscall.pollTable, SvcStepOkRel p.2 :=
   svcStepOkRel_cons (svcStepOkRel_ofPureRel pureStepOkRel_execPpollRel) svcStepOkRel_nil
 
+private theorem svcStepOkRel_eventpollTable : ∀ p ∈ Syscall.eventpollTable, SvcStepOkRel p.2 :=
+  svcStepOkRel_cons (svcStepOkRel_ofPureFn pureStepOk_execEventfd2) <|
+  svcStepOkRel_cons (svcStepOkRel_ofPureFn pureStepOk_execEpollCreate1) <|
+  svcStepOkRel_cons (svcStepOkRel_ofPureFn pureStepOk_execEpollCtl) <|
+  svcStepOkRel_cons (svcStepOkRel_ofPureRel pureStepOkRel_execEpollPwaitRel) svcStepOkRel_nil
+
+private theorem svcStepOkRel_overrideEntry {nr : BitVec 64} {h : Syscall.SyscallRel}
+    {t : List (BitVec 64 × Syscall.SyscallRel)}
+    (hh : SvcStepOkRel h) (ht : ∀ p ∈ t, SvcStepOkRel p.2) :
+    ∀ p ∈ AsmCore.Syscall.overrideEntry nr h t, SvcStepOkRel p.2 := by
+  induction t with
+  | nil => exact fun _ hp => nomatch hp
+  | cons hd tl ih =>
+    intro p hp
+    cases hp with
+    | head =>
+      dsimp only []
+      split
+      · exact hh
+      · exact ht hd (List.Mem.head tl)
+    | tail _ hmem =>
+      exact ih (fun q hq => ht q (List.Mem.tail hd hq)) p hmem
+
 private theorem svcStepOkRel_allocTable : ∀ p ∈ Syscall.allocTable, SvcStepOkRel p.2 :=
+  svcStepOkRel_overrideEntry (svcStepOkRel_ofPureFn pureStepOk_execMprotect) <|
   svcStepOkRel_cons (svcStepOkRel_ofPureFn pureStepOk_execBrk) <|
   svcStepOkRel_cons (svcStepOkRel_ofPureFn pureStepOk_execMunmap) <|
   svcStepOkRel_cons (svcStepOkRel_ofPureRel pureStepOkRel_execMremapRel) <|
   svcStepOkRel_cons (svcStepOkRel_ofPureRel pureStepOkRel_execMmapRel) <|
-  svcStepOkRel_cons (svcStepOkRel_ofPureFn pureStepOk_execMprotect) <|
-  svcStepOkRel_cons (svcStepOkRel_ofPureFn pureStepOk_execMadvise) svcStepOkRel_nil
+  svcStepOkRel_cons (svcStepOkRel_ofPureFn fun s => by
+    unfold AsmCore.execMprotect AsmCore.execMprotectMapped; apply SrPureOk.toPureSvcOk; dsimp only
+    repeat (first | with_reducible apply SrPureOk.ite_bool | split | exact ⟨id, rfl, rfl⟩ | exact ⟨vaOk_setPermNonFrozen, rfl, rfl⟩)) <|
+  svcStepOkRel_cons (svcStepOkRel_ofPureRel pureStepOkRel_execMadviseRel) svcStepOkRel_nil
 
 private theorem svcStepOkRel_signalsTable : ∀ p ∈ Syscall.signalsTable, SvcStepOkRel p.2 :=
   svcStepOkRel_cons (svcStepOkRel_ofFn svcStepOk_execTkill) <|
@@ -4473,6 +5807,8 @@ private theorem svcStepOkRel_miscTable : ∀ p ∈ Syscall.miscTable, SvcStepOkR
   svcStepOkRel_cons (svcStepOkRel_ofPureFn fun _ => ⟨id, rfl, rfl⟩) <|
   svcStepOkRel_cons (svcStepOkRel_ofPureFn pureStepOk_execFutex) <|
   svcStepOkRel_cons (svcStepOkRel_ofPureRel pureStepOkRel_execSchedGetaffinityRel) <|
+  svcStepOkRel_cons (svcStepOkRel_ofPureFn fun _ => ⟨id, rfl, rfl⟩) <|
+  svcStepOkRel_cons (svcStepOkRel_ofPureRel pureStepOkRel_execPrctlRel) <|
   svcStepOkRel_cons (svcStepOkRel_ofPureFn fun _ => ⟨id, rfl, rfl⟩) <|
   svcStepOkRel_cons (svcStepOkRel_ofPureFn fun _ => ⟨id, rfl, rfl⟩) svcStepOkRel_nil
 
@@ -4494,8 +5830,10 @@ private theorem svcStepOkRel_standard : SvcStepOkRel Syscall.standard :=
             (svcStepOkRel_append
               (svcStepOkRel_append
                 (svcStepOkRel_append
-                  (svcStepOkRel_append svcStepOkRel_stdioTable svcStepOkRel_fileIoOnlyTable)
-                  svcStepOkRel_pollTable)
+                  (svcStepOkRel_append
+                    (svcStepOkRel_append svcStepOkRel_stdioTable svcStepOkRel_fileIoOnlyTable)
+                    svcStepOkRel_pollTable)
+                  svcStepOkRel_eventpollTable)
                 svcStepOkRel_allocTable)
               svcStepOkRel_signalsTable)
             svcStepOkRel_timeTable)
@@ -4506,7 +5844,7 @@ private theorem svcStepOkRel_standard : SvcStepOkRel Syscall.standard :=
 private theorem vaMonoRel_evalSvcRel {svc : Syscall.SyscallRel}
     (hsvc : ∀ s s', svc s s' → VaOk s.mem → VaOk s'.mem)
     (s s' : State) (h : evalSvcRel svc s s') (hva : VaOk s.mem) : VaOk s'.mem := by
-  rcases h with ⟨sRaw, sve', hsRaw, _, hs'⟩
+  rcases h with ⟨sRaw, sve', hsRaw, _, _, hs'⟩
   subst hs'
   refine ⟨fun a hm => ?_⟩
   by_cases hf : (s.mem.perm a).frozen = true
@@ -4519,13 +5857,101 @@ private theorem vaMonoRel_evalSvcRel {svc : Syscall.SyscallRel}
       unfold wrapSvcState; simp only [hf, Bool.false_eq_true, ↓reduceIte]
     exact (hsvc s sRaw hsRaw hva).ok a (by simpa [Mem.perm, hcells] using hm)
 
+private theorem movprfx_basic_eq {inst : Instr} (s : State) (hmp : inst.isMovprfx = true) :
+    (execInstPure inst s).mem = s.mem ∧
+    (execInstPure inst s).cpu = s.cpu ∧
+    (execInstPure inst s).sigMask = s.sigMask ∧
+    (execInstPure inst s).sigPending = s.sigPending ∧
+    (execInstPure inst s).os = s.os ∧
+    (execInstPure inst s).fpcr = s.fpcr ∧
+    (execInstPure inst s).icache = s.icache := by
+  cases inst with
+  | sve op =>
+    cases op with
+    | movprfxUnpred _ _ =>
+      cases h1 : s.cpu.sve <;>
+        simp [execInstPure, execSveInst, SveInstr.isSve2, Sve.execMemOrCtrl?, Sve.execArith?,
+          CpuState.setStatus, CpuState.advancePC, CpuState.writeZReg, CpuState.sigMask,
+          CpuState.sigPending, h1]
+    | movprfxPred _ _ _ _ _ =>
+      cases h1 : s.cpu.sve <;>
+        simp [execInstPure, execSveInst, SveInstr.isSve2, Sve.execMemOrCtrl?, Sve.execArith?,
+          CpuState.setStatus, CpuState.advancePC, CpuState.writeZReg, CpuState.sigMask,
+          CpuState.sigPending, h1]
+    | _ => cases hmp
+  | _ => cases hmp
+
 /-- Every non-`SVC #0` `execInstPure` step preserves `UserVaMapped`. -/
 theorem execInstPure_userVaMapped (inst : Instr) {s : State}
     (hva : UserVaMapped s.mem) :
     UserVaMapped (execInstPure inst s).mem := by
+  by_cases hmp : inst.isMovprfx = true
+  · rw [(movprfx_basic_eq s hmp).1]; exact hva
+  · have hnm : inst.isMovprfx = false := Bool.eq_false_iff.mpr hmp
+    by_cases h : ∃ rt, inst = .sysReg false 0x5a20#15 rt
+    · rcases h with ⟨rt, rfl⟩
+      dsimp only [execInstPure]
+      repeat (first | exact hva | split)
+    · exact ((pureStepOk_execInst inst s (fun rt hEq => h ⟨rt, hEq⟩) hnm).va ⟨hva⟩).ok
+
+/-- Every non-`SVC #0` `execInstPure` step preserves `cpu`. -/
+theorem execInstPure_cpu (inst : Instr) (s : State) :
+    (execInstPure inst s).cpu = s.cpu := by
+  by_cases hmp : inst.isMovprfx = true
+  · exact (movprfx_basic_eq s hmp).2.1
+  · have hnm : inst.isMovprfx = false := Bool.eq_false_iff.mpr hmp
+    by_cases h : ∃ rt, inst = .sysReg false 0x5a20#15 rt
+    · rcases h with ⟨rt, rfl⟩; dsimp only [execInstPure]; repeat (first | rfl | split)
+    · exact (Prod.mk.inj (Prod.mk.inj (Prod.mk.inj (pureStepOk_execInst inst s (fun rt hEq => h ⟨rt, hEq⟩) hnm).sigMask).2).2).1
+
+/-- Every non-`SVC #0` `execInstPure` step preserves `zvaGranule`. -/
+theorem execInstPure_zvaGranule (inst : Instr) (s : State) :
+    (execInstPure inst s).zvaGranule = s.zvaGranule :=
+  congrArg CpuProfile.zvaGranule (execInstPure_cpu inst s)
+
+/-- Every non-`SVC #0` `execInstPure` step preserves `cacheLine`. -/
+theorem execInstPure_cacheLine (inst : Instr) (s : State) :
+    (execInstPure inst s).cacheLine = s.cacheLine :=
+  congrArg CpuProfile.cacheLine (execInstPure_cpu inst s)
+
+/-- Every non-`MOVPRFX` `execInstPure` step preserves `pendingMovprfx = none`. -/
+theorem execInstPure_pendingMovprfx_none (inst : Instr) {s : State}
+    (hmov : s.sve.pendingMovprfx = none)
+    (hnm : inst.isMovprfx = false := by rfl) :
+    (execInstPure inst s).sve.pendingMovprfx = none := by
   by_cases h : ∃ rt, inst = .sysReg false 0x5a20#15 rt
-  · rcases h with ⟨rt, rfl⟩; exact hva
-  · exact ((pureStepOk_execInst inst s (fun rt hEq => h ⟨rt, hEq⟩)).va ⟨hva⟩).ok
+  · rcases h with ⟨rt, rfl⟩
+    dsimp only [execInstPure]
+    repeat (first | exact hmov | split)
+  · exact (Prod.mk.inj (Prod.mk.inj (Prod.mk.inj (pureStepOk_execInst inst s (fun rt hEq => h ⟨rt, hEq⟩) hnm).sigMask).2).2).2.trans hmov
+
+/-- Every `(execInstCore inst s).Rel s'` preserves `UserVaMapped`. -/
+theorem execInstCore_userVaMapped {inst : Instr} {s s' : State}
+    (hrel : (execInstCore inst s).Rel s') (hva : UserVaMapped s.mem) :
+    UserVaMapped s'.mem := by
+  unfold execInstCore at hrel
+  split at hrel
+  · dsimp only [] at hrel
+    split at hrel
+    · dsimp only [ExecResult.Rel] at hrel; rw [hrel]; exact hva
+    · split at hrel
+      · dsimp only [ExecResult.Rel] at hrel; rw [hrel]; exact hva
+      · dsimp only [ExecResult.Rel] at hrel; rcases hrel with ⟨_, rfl⟩; exact hva
+  · dsimp only [ExecResult.Rel] at hrel
+    rw [hrel]; exact execInstPure_userVaMapped _ hva
+
+/-- Every `(execInst inst s).Rel s'` preserves `UserVaMapped`. -/
+theorem execInst_userVaMapped {inst : Instr} {s s' : State}
+    (hrel : (execInst inst s).Rel s') (hva : UserVaMapped s.mem) :
+    UserVaMapped s'.mem := by
+  unfold execInst at hrel
+  cases hmp : s.sve.pendingMovprfx with
+  | none => rw [hmp] at hrel; exact execInstCore_userVaMapped hrel hva
+  | some mp =>
+    rw [hmp] at hrel; dsimp only [] at hrel
+    split at hrel
+    · exact execInstCore_userVaMapped hrel hva
+    · dsimp only [ExecResult.Rel] at hrel; rw [hrel]; exact hva
 
 /-- Every relational `Syscall.standard` supervisor-call step preserves `UserVaMapped`. -/
 theorem evalSvcRel_standard_userVaMapped {s s' : State}
@@ -4540,8 +5966,9 @@ theorem step_pureMem_userVaMapped {s s' : State}
     (hva : UserVaMapped s.mem) :
     UserVaMapped s'.mem := by
   cases hstep with
-  | exec _ _ _ => exact execInstPure_userVaMapped _ hva
-  | exec_svc _ _ hsvc => exact evalSvcRel_standard_userVaMapped hsvc hva
+  | exec _ _ _ hrel => exact execInst_userVaMapped hrel hva
+  | exec_svc _ _ _ hsvc => exact evalSvcRel_standard_userVaMapped hsvc hva
+  | exec_svc_movprfx _ _ _ => exact hva
   | halt_unmapped _ _ => exact hva
 
 /-- Every `.Running`-preserving non-`SVC #0` `execInstPure` step preserves `SigStateInv`. -/
@@ -4549,28 +5976,82 @@ theorem execInstPure_sigStateInv (inst : Instr) {s : State}
     (_hrun' : (execInstPure inst s).status = .Running)
     (hsig : SigStateInv s) :
     SigStateInv (execInstPure inst s) := by
-  by_cases h : ∃ rt, inst = .sysReg false 0x5a20#15 rt
-  · rcases h with ⟨rt, rfl⟩; exact hsig
-  · exact (pureStepOk_execInst inst s (fun rt hEq => h ⟨rt, hEq⟩)).toSigStateInv hsig
+  by_cases hmp : inst.isMovprfx = true
+  · have hb := movprfx_basic_eq s hmp
+    exact ⟨hb.2.2.1 ▸ hb.2.2.2.1 ▸ hsig.1, hb.2.2.2.1 ▸ hsig.2.1,
+      congrArg AsmCore.LinuxOsState.rlimits hb.2.2.2.2.1 ▸ hsig.2.2⟩
+  · have hnm : inst.isMovprfx = false := Bool.eq_false_iff.mpr hmp
+    by_cases h : ∃ rt, inst = .sysReg false 0x5a20#15 rt
+    · rcases h with ⟨rt, rfl⟩
+      dsimp only [execInstPure]
+      repeat (first | exact hsig | split)
+    · exact (pureStepOk_execInst inst s (fun rt hEq => h ⟨rt, hEq⟩) hnm).toSigStateInv hsig
+
+/-- Every `.Running`-preserving `(execInstCore inst s).Rel s'` preserves `SigStateInv`. -/
+theorem execInstCore_sigStateInv {inst : Instr} {s s' : State}
+    (hrel : (execInstCore inst s).Rel s') (hrun' : s'.status = .Running) (hsig : SigStateInv s) :
+    SigStateInv s' := by
+  unfold execInstCore at hrel
+  split at hrel
+  · dsimp only [] at hrel
+    split at hrel
+    · dsimp only [ExecResult.Rel] at hrel; rw [hrel]; exact hsig
+    · split at hrel
+      · dsimp only [ExecResult.Rel] at hrel; rw [hrel]; exact hsig
+      · dsimp only [ExecResult.Rel] at hrel; rcases hrel with ⟨_, rfl⟩; exact hsig
+  · dsimp only [ExecResult.Rel] at hrel
+    rw [hrel] at hrun' ⊢; exact execInstPure_sigStateInv _ hrun' hsig
+
+/-- Every `.Running`-preserving `(execInst inst s).Rel s'` preserves `SigStateInv`. -/
+theorem execInst_sigStateInv {inst : Instr} {s s' : State}
+    (hrel : (execInst inst s).Rel s') (hrun' : s'.status = .Running) (hsig : SigStateInv s) :
+    SigStateInv s' := by
+  unfold execInst at hrel
+  cases hmp : s.sve.pendingMovprfx with
+  | none => rw [hmp] at hrel; exact execInstCore_sigStateInv hrel hrun' hsig
+  | some mp =>
+    rw [hmp] at hrel; dsimp only [] at hrel
+    split at hrel
+    · exact execInstCore_sigStateInv hrel hrun' hsig
+    · dsimp only [ExecResult.Rel] at hrel; rw [hrel]; exact hsig
 
 /-- Every non-`SVC #0` `execInstPure` step is monotone on per-byte I-cache coherency rank. -/
 theorem execInstPure_icache_rank_mono (inst : Instr) (s : State) (a : BitVec 64) :
     (s.icache a).rank ≤ ((execInstPure inst s).icache a).rank := by
-  by_cases h : ∃ rt, inst = .sysReg false 0x5a20#15 rt
-  · rcases h with ⟨rt, rfl⟩; exact Nat.le_refl _
-  · exact (pureStepOk_execInst inst s (fun rt hEq => h ⟨rt, hEq⟩)).icacheMono a
+  by_cases hmp : inst.isMovprfx = true
+  · rw [(movprfx_basic_eq s hmp).2.2.2.2.2.2]
+  · have hnm : inst.isMovprfx = false := Bool.eq_false_iff.mpr hmp
+    by_cases h : ∃ rt, inst = .sysReg false 0x5a20#15 rt
+    · rcases h with ⟨rt, rfl⟩
+      dsimp only [execInstPure]
+      repeat (first | exact Nat.le_refl _ | split)
+    · exact (pureStepOk_execInst inst s (fun rt hEq => h ⟨rt, hEq⟩) hnm).icacheMono a
+
+/-- Every non-`SVC #0` `execInstPure` step preserves `s.os`. -/
+theorem execInstPure_os_eq (inst : Instr) (s : State) :
+    (execInstPure inst s).os = s.os := by
+  by_cases hmp : inst.isMovprfx = true
+  · exact (movprfx_basic_eq s hmp).2.2.2.2.1
+  · have hnm : inst.isMovprfx = false := Bool.eq_false_iff.mpr hmp
+    by_cases h : ∃ rt, inst = .sysReg false 0x5a20#15 rt
+    · rcases h with ⟨rt, rfl⟩
+      dsimp only [execInstPure]
+      repeat (first | rfl | split)
+    · exact (Prod.mk.inj (Prod.mk.inj (pureStepOk_execInst inst s (fun rt hEq => h ⟨rt, hEq⟩) hnm).sigMask).2).1
 
 /-- Every non-`MSR FPCR` `execInstPure` step preserves `s.fpcr`. -/
 theorem execInstPure_fpcr_eq (inst : Instr) {s : State}
     (hnot : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt) :
-    (execInstPure inst s).fpcr = s.fpcr :=
-  (Prod.mk.inj (pureStepOk_execInst inst s hnot).sigPending).2
+    (execInstPure inst s).fpcr = s.fpcr := by
+  by_cases hmp : inst.isMovprfx = true
+  · exact (movprfx_basic_eq s hmp).2.2.2.2.2.1
+  · exact (Prod.mk.inj (pureStepOk_execInst inst s hnot (Bool.eq_false_iff.mpr hmp)).sigPending).2
 
 /-- Every relational `Syscall.standard` supervisor-call step preserves `s.fpcr`. -/
 theorem evalSvcRel_standard_fpcr_eq {s s' : State}
     (hsvc : evalSvcRel Syscall.standard s s') :
     s'.fpcr = s.fpcr := by
-  rcases hsvc with ⟨sRaw, sve', hsRaw, _, rfl⟩
+  rcases hsvc with ⟨sRaw, sve', hsRaw, _, _, rfl⟩
   exact (svcStepOkRel_standard s sRaw hsRaw).fpcr
 
 /-- Every `.Running`-preserving relational `Syscall.standard` step preserves `SigStateInv`. -/
@@ -4579,7 +6060,7 @@ theorem evalSvcRel_standard_sigStateInv {s s' : State}
     (hrun' : s'.status = .Running)
     (hsig : SigStateInv s) :
     SigStateInv s' := by
-  rcases hsvc with ⟨sRaw, sve', hsRaw, _, rfl⟩
+  rcases hsvc with ⟨sRaw, sve', hsRaw, _, _, rfl⟩
   have hrun_raw : sRaw.status = .Running := hrun'
   exact (svcStepOkRel_standard s sRaw hsRaw).sigInv hrun_raw hsig
 
@@ -4590,8 +6071,9 @@ theorem step_pureMem_sigStateInv {s s' : State}
     (hsig : SigStateInv s) :
     SigStateInv s' := by
   cases hstep with
-  | exec _ _ _ => exact execInstPure_sigStateInv _ hrun' hsig
-  | exec_svc _ _ hsvc => exact evalSvcRel_standard_sigStateInv hsvc hrun' hsig
+  | exec _ _ _ hrel => exact execInst_sigStateInv hrel hrun' hsig
+  | exec_svc _ _ _ hsvc => exact evalSvcRel_standard_sigStateInv hsvc hrun' hsig
+  | exec_svc_movprfx _ _ _ => nomatch hrun'
   | halt_unmapped _ _ => nomatch hrun'
 
 
@@ -4614,10 +6096,40 @@ theorem machineRelProp_update_regs {s s' : State} {rb rb' : MachineRegs} {bf : M
     (hrel : MachineRelProp s (fragRegs rb • bf))
     (hsm : s'.sigMask = s.sigMask := by rfl)
     (hsp : s'.sigPending = s.sigPending := by rfl)
-    (hic : ∀ a, (s.icache a).rank ≤ (s'.icache a).rank := by intro _; exact Nat.le_refl _) :
+    (hic : ∀ a, (s.icache a).rank ≤ (s'.icache a).rank := by intro _; exact Nat.le_refl _)
+    (hstk : s'.os.isStackByte = s.os.isStackByte := by rfl) :
     MachineRelProp s' (fragRegs rb' • bf) :=
   machineRelPropCore_update_regs arm64LinuxCpuView
-    hrb' hmem htpidr hbrk hphys hfs htrace hsa hsas hexcl hrel hsm hsp hic
+    hrb' hmem htpidr hbrk hphys hfs htrace hsa hsas hexcl hrel hsm hsp hic hstk
+
+theorem machineRelProp_update_regsRaw {s s' : State} {rb rb' : MachineRegs} {bf : MachineFrag}
+    (hrb' : MachineRegs.ofState s' = rb')
+    (hmem : s'.mem = s.mem)
+    (htpidr : s'.tpidrEl0 = s.tpidrEl0)
+    (hbrk : s'.brkStart = s.brkStart ∧ s'.brk = s.brk)
+    (hphys : s'.physMemAvail = s.physMemAvail)
+    (hfs : s'.fs = s.fs)
+    (htrace : s'.trace = s.trace)
+    (hsa : s'.sigActions = s.sigActions)
+    (hsas : s'.sigAltStack = s.sigAltStack)
+    (hexcl : s'.exclFails = s.exclFails)
+    (hrel : MachineRelProp s (fragRegsRaw rb • bf))
+    (hsm : s'.sigMask = s.sigMask := by rfl)
+    (hsp : s'.sigPending = s.sigPending := by rfl)
+    (hic : ∀ a, (s.icache a).rank ≤ (s'.icache a).rank := by intro _; exact Nat.le_refl _)
+    (hstk : s'.os.isStackByte = s.os.isStackByte := by rfl) :
+    MachineRelProp s' (fragRegsRaw rb' • bf) :=
+  machineRelProp_update_regs hrb' hmem htpidr hbrk hphys hfs htrace hsa hsas hexcl hrel hsm hsp hic hstk
+
+/-- Predicate that `inst` neither requires an active local exclusive reservation (`STXR`/`STXP`)
+    nor modifies the local exclusive monitor occupancy bit (`LDXR`/`LDXP`/`CLREX`/`SVC #0`). -/
+def InstrPreservesExclMon (inst : Instr) : Prop :=
+  (∀ sz acq rn rt, inst ≠ .ldxr sz acq rn rt) ∧
+  (∀ sz acq rn rt rt2, inst ≠ .ldxp sz acq rn rt rt2) ∧
+  (∀ sz rel rs rn rt, inst ≠ .stxr sz rel rs rn rt) ∧
+  (∀ sz rel rs rn rt rt2, inst ≠ .stxp sz rel rs rn rt rt2) ∧
+  (∀ crm, inst ≠ .barrier crm 2#3) ∧
+  inst ≠ .system false 0#16
 
 theorem cont_eq_elim {onExit : ProcessOutcome → Prop} {nextPc : BitVec 64}
     {R : Iris.UPred WorldUR} :
@@ -4625,24 +6137,31 @@ theorem cont_eq_elim {onExit : ProcessOutcome → Prop} {nextPc : BitVec 64}
       iprop(∀ pc' : BitVec 64, (⌜pc' = nextPc⌝ ∗ R) -∗ ExecAtRaw onExit pc') :=
   cont_eq_elim_core arm64ModelArch
 
-/-- Lift a fixed-`nextPc` non-`SVC #0` `StateInterp` basic-update step to `ExecAtRaw`. -/
+/-- Lift a fixed-`nextPc` non-`SVC #0`, non-`STXR`/non-`STXP` `StateInterpMon` basic-update step
+    to `ExecAtRaw`. -/
 theorem execAtRaw_of_bupd_nextPc {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64}
     {word : BitVec 32} {inst : Instr} {P Q : Iris.UPred WorldUR}
     [NoOomUPredCore arm64LinuxCpuView RegWidth P]
     [NoOomUPredCore arm64LinuxCpuView RegWidth Q]
     (halign : pc.toNat % 4 = 0)
     (hdec : Arm64.decode word = some inst)
-    (hstep : ∀ s : State, s.status = .Running → s.pc = pc →
-      iprop(StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P) ⊢
+    (hstep : ∀ (mon : Bool) (s : State), s.status = .Running → s.pc = pc →
+      iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P) ⊢
         |==> ∃ nextPc' : BitVec 64,
           iprop(⌜(execInstPure inst s).status = .Running ∧
                  (execInstPure inst s).pc = nextPc'⌝ ∗
-                StateInterp (execInstPure inst s) ∗ (⌜nextPc' = nextPc⌝ ∗ Q)))
-    (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h) :
+                StateInterpMon (arm64ExclMonNext Program.pureMem s (execInstPure inst s) mon)
+                  (execInstPure inst s) ∗ (⌜nextPc' = nextPc⌝ ∗ Q)))
+    (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h)
+    (h_not_stx : (∀ sz rel rs rn rt, inst ≠ .stxr sz rel rs rn rt) ∧
+      (∀ sz rel rs rn rt rt2, inst ≠ .stxp sz rel rs rn rt rt2) := by
+      exact ⟨(fun _ _ _ _ _ h => by cases h), (fun _ _ _ _ _ _ h => by cases h)⟩)
+    (hdet : inst.isDetPure = true := by rfl) :
     iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P ∗ (Q -∗ ExecAtRaw onExit nextPc)) ⊢
       ExecAtRaw onExit pc := by
   have h := step_exec_raw (onExit := onExit) (pc := pc) (word := word) (inst := inst)
-    (P := P) (Q := fun pc' => iprop(⌜pc' = nextPc⌝ ∗ Q)) halign hdec hstep h_not_svc
+    (P := P) (Q := fun pc' => iprop(⌜pc' = nextPc⌝ ∗ Q)) halign hdec
+    (fun mon s hrun hpc _ => hstep mon s hrun hpc) h_not_svc h_not_stx hdet
   exact (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl cont_eq_elim)).trans h
 
 /-- Pure/branching register-only instruction step with access to `s.fpcr = 0#32` and explicit
@@ -4671,7 +6190,12 @@ theorem step_pure_instr_inv {onExit : ProcessOutcome → Prop} {pc nextPc : BitV
       s'.sigPending = s.sigPending ∧
       s'.exclFails = s.exclFails ∧
       s'.fpcr = s.fpcr)
-    (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h) :
+    (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h)
+    (h_not_stx : (∀ sz rel rs rn rt, inst ≠ .stxr sz rel rs rn rt) ∧
+      (∀ sz rel rs rn rt rt2, inst ≠ .stxp sz rel rs rn rt rt2) := by
+      exact ⟨(fun _ _ _ _ _ h => by cases h), (fun _ _ _ _ _ _ h => by cases h)⟩)
+    (hdet : inst.isDetPure = true := by rfl)
+    (hnm : inst.isMovprfx = false := by rfl) :
     iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗
       ownFrag (fragRegs rb) ∗
       (ownFrag (fragRegs rb') -∗ ExecAtRaw onExit nextPc)) ⊢
@@ -4679,31 +6203,38 @@ theorem step_pure_instr_inv {onExit : ProcessOutcome → Prop} {pc nextPc : BitV
   have h := step_exec_raw (onExit := onExit) (pc := pc) (word := word) (inst := inst)
     (P := ownFrag (fragRegs rb))
     (Q := fun pc' => iprop(⌜pc' = nextPc⌝ ∗ ownFrag (fragRegs rb')))
-    halign hdec ?_ h_not_svc
+    halign hdec ?_ h_not_svc h_not_stx hdet
   · exact (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl cont_eq_elim)).trans h
-  · intro s hrun hpc
+  · intro mon s hrun hpc _
     have hdrop :
-        iprop(StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ ownFrag (fragRegs rb)) ⊢
-        iprop(StateInterp s ∗ ownFrag (fragRegs rb)) :=
+        iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ ownFrag (fragRegs rb)) ⊢
+        iprop(StateInterpMon mon s ∗ ownFrag (fragRegs rb)) :=
       Iris.BI.sep_mono .rfl Iris.BI.sep_elim_right
     refine hdrop.trans ?_
     have hrel_pre :
-        iprop(StateInterp s ∗ ownFrag (fragRegs rb)) ⊢
-        iprop(⌜MachineRegs.ofState s = rb ∧ s.fpcr = 0#32⌝ ∗ (StateInterp s ∗ ownFrag (fragRegs rb))) := by
+        iprop(StateInterpMon mon s ∗ ownFrag (fragRegs rb)) ⊢
+        iprop(⌜MachineRegs.ofState s = rb ∧ s.fpcr = 0#32⌝ ∗ (StateInterpMon mon s ∗ ownFrag (fragRegs rb))) := by
       refine assert_pure_l ?_
-      refine (Iris.BI.and_intro (stateInterp_ownFrag_rel s (fragRegs rb))
-        (stateInterp_ownFrag_inv s (fragRegs rb))).trans ?_
+      refine (Iris.BI.and_intro (stateInterpMon_ownFrag_rel mon s (fragRegs rb))
+        (stateInterpMon_ownFrag_inv mon s (fragRegs rb))).trans ?_
       exact (Iris.BI.pure_and.mp).trans (Iris.BI.pure_mono fun ⟨hr, hinv⟩ => ⟨hr.1, hinv⟩)
     refine hrel_pre.trans ?_
     refine pure_sep_elim_l fun ⟨hrb, hfpcr⟩ => ?_
     obtain ⟨hst', hpc', hrb', hmem', htpidr', hbrks', hbrk', hphys', hfs', htrace', hsa', hsas', hsm', hsp', hexcl', hfpcr'⟩ :=
       heval s hrun hpc hrb hfpcr
-    refine (stateInterp_ownFrag_bupd_update (fun bf hrel =>
-      machineRelProp_update_regs hrb' hmem' htpidr' ⟨hbrks', hbrk'⟩ hphys' hfs' htrace' hsa' hsas' hexcl' hrel hsm' hsp'
-        (execInstPure_icache_rank_mono inst s))
+    refine (stateInterpMon_ownFrag_bupd_update_anyMon
+      (mon' := arm64ExclMonNext Program.pureMem s (execInstPure inst s) mon)
+      (fun bf hrel =>
+        machineRelProp_update_regs hrb' hmem' htpidr' ⟨hbrks', hbrk'⟩ hphys' hfs' htrace' hsa' hsas' hexcl' hrel hsm' hsp'
+          (execInstPure_icache_rank_mono inst s)
+          (congrArg AsmCore.LinuxOsState.isStackByte (execInstPure_os_eq inst s)))
       (fun h => execInstPure_userVaMapped _ h)
       (execInstPure_sigStateInv _ hst')
-      (fun h => hfpcr'.trans h)).trans ?_
+      (fun h => hfpcr'.trans h)
+      (hmov := fun h => execInstPure_pendingMovprfx_none inst h hnm)
+      (hzva := execInstPure_zvaGranule inst s)
+      (hcl := execInstPure_cacheLine inst s)
+      (hcpu := execInstPure_cpu inst s)).trans ?_
     apply Iris.BIUpdate.mono
     refine Iris.BI.exists_intro_trans nextPc ?_
     refine pure_sep_intro_l ⟨hst', hpc'⟩ ?_
@@ -4733,7 +6264,12 @@ theorem step_pure_instr {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 6
       s'.sigPending = s.sigPending ∧
       s'.exclFails = s.exclFails)
     (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h)
-    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro rt h; cases h) :
+    (h_not_stx : (∀ sz rel rs rn rt, inst ≠ .stxr sz rel rs rn rt) ∧
+      (∀ sz rel rs rn rt rt2, inst ≠ .stxp sz rel rs rn rt rt2) := by
+      exact ⟨(fun _ _ _ _ _ h => by cases h), (fun _ _ _ _ _ _ h => by cases h)⟩)
+    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro rt h; cases h)
+    (hdet : inst.isDetPure = true := by rfl)
+    (hnm : inst.isMovprfx = false := by rfl) :
     iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗
       ownFrag (fragRegs rb) ∗
       (ownFrag (fragRegs rb') -∗ ExecAtRaw onExit nextPc)) ⊢
@@ -4742,7 +6278,7 @@ theorem step_pure_instr {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 6
     obtain ⟨hst', hpc', hrb', hmem', htpidr', hbrks', hbrk', hphys', hfs', htrace', hsa', hsas', hsm', hsp', hexcl'⟩ :=
       heval s hrun hpc hrb
     exact ⟨hst', hpc', hrb', hmem', htpidr', hbrks', hbrk', hphys', hfs', htrace', hsa', hsas', hsm', hsp', hexcl',
-      execInstPure_fpcr_eq inst h_not_msr_fpcr⟩) h_not_svc
+      execInstPure_fpcr_eq inst h_not_msr_fpcr⟩) h_not_svc h_not_stx hdet hnm
 
 /-- Memory load instruction step with `UserVaMapped s.mem` and `s'.fpcr = s.fpcr` (`LDR`, `LDRB`,
     `LDRH`, `LDRSW`, `LDRSB`, `LDRSH`, `LDP`, `LDAR`, `LDXR`, SIMD `LDR`, `LD1`, etc.) over
@@ -4774,7 +6310,12 @@ theorem step_mem_read_va {onExit : ProcessOutcome → Prop} {pc nextPc ea : BitV
       s'.sigPending = s.sigPending ∧
       s'.exclFails = s.exclFails ∧
       s'.fpcr = s.fpcr)
-    (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h) :
+    (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h)
+    (h_not_stx : (∀ sz rel rs rn rt, inst ≠ .stxr sz rel rs rn rt) ∧
+      (∀ sz rel rs rn rt rt2, inst ≠ .stxp sz rel rs rn rt rt2) := by
+      exact ⟨(fun _ _ _ _ _ h => by cases h), (fun _ _ _ _ _ _ h => by cases h)⟩)
+    (hdet : inst.isDetPure = true := by rfl)
+    (hnm : inst.isMovprfx = false := by rfl) :
     iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗
       (ownFrag (fragRegs rb) ∗ ownFrag (fragPtsTo ea dq bs)) ∗
       ((ownFrag (fragRegs rb') ∗ ownFrag (fragPtsTo ea dq bs)) -∗ ExecAtRaw onExit nextPc)) ⊢
@@ -4782,21 +6323,21 @@ theorem step_mem_read_va {onExit : ProcessOutcome → Prop} {pc nextPc ea : BitV
   have h := step_exec_raw (onExit := onExit) (pc := pc) (word := word) (inst := inst)
     (P := iprop(ownFrag (fragRegs rb) ∗ ownFrag (fragPtsTo ea dq bs)))
     (Q := fun pc' => iprop(⌜pc' = nextPc⌝ ∗ (ownFrag (fragRegs rb') ∗ ownFrag (fragPtsTo ea dq bs))))
-    halign hdec ?_ h_not_svc
+    halign hdec ?_ h_not_svc h_not_stx hdet
   · exact (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl cont_eq_elim)).trans h
-  · intro s hrun hpc
+  · intro mon s hrun hpc _
     have hdrop :
-        iprop(StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+        iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗
           (ownFrag (fragRegs rb) ∗ ownFrag (fragPtsTo ea dq bs))) ⊢
-        iprop(StateInterp s ∗ ownFrag (fragRegs rb • fragPtsTo ea dq bs)) := by
+        iprop(StateInterpMon mon s ∗ ownFrag (fragRegs rb • fragPtsTo ea dq bs)) := by
       rw [ownFrag_op]
       exact Iris.BI.sep_mono .rfl Iris.BI.sep_elim_right
     refine hdrop.trans ?_
     have hrel_pre :
-        iprop(StateInterp s ∗ ownFrag (fragRegs rb • fragPtsTo ea dq bs)) ⊢
+        iprop(StateInterpMon mon s ∗ ownFrag (fragRegs rb • fragPtsTo ea dq bs)) ⊢
         iprop(⌜UserVaMapped s.mem ∧ SigStateInv s ∧ MachineRelProp s (fragRegs rb • fragPtsTo ea dq bs)⌝ ∗
-          (StateInterp s ∗ ownFrag (fragRegs rb • fragPtsTo ea dq bs))) :=
-      assert_pure_l (stateInterp_ownFrag_rel_va_sig s _)
+          (StateInterpMon mon s ∗ ownFrag (fragRegs rb • fragPtsTo ea dq bs))) :=
+      assert_pure_l (stateInterpMon_ownFrag_rel_va_sig mon s _)
     refine hrel_pre.trans ?_
     refine pure_sep_elim_l fun ⟨hva, _, hrel0⟩ => ?_
     have hrb : MachineRegs.ofState s = rb := (exclOptRel_op_some_frame_none hrel0.1).2
@@ -4805,14 +6346,21 @@ theorem step_mem_read_va {onExit : ProcessOutcome → Prop} {pc nextPc ea : BitV
     obtain ⟨_, hcan, hrbytes, hr8⟩ := canRead_and_readBytes_of_fragPtsTo hrel_pts
     obtain ⟨hst', hpc', hrb', hmem', htpidr', hbrks', hbrk', hphys', hfs', htrace', hsa', hsas', hsm', hsp', hexcl', hfpcr'⟩ :=
       heval s hrun hpc hrb hva hcan hrbytes hr8
-    refine (stateInterp_ownFrag_bupd_update (b := fragRegs rb • fragPtsTo ea dq bs)
+    refine (stateInterpMon_ownFrag_bupd_update_anyMon
+      (mon' := arm64ExclMonNext Program.pureMem s (execInstPure inst s) mon)
+      (b := fragRegs rb • fragPtsTo ea dq bs)
       (b' := fragRegs rb' • fragPtsTo ea dq bs) (fun bf hrel => by
         rw [← Iris.ORA.assoc] at hrel ⊢
         exact machineRelProp_update_regs hrb' hmem' htpidr' ⟨hbrks', hbrk'⟩ hphys' hfs' htrace' hsa' hsas' hexcl' hrel hsm' hsp'
-          (execInstPure_icache_rank_mono inst s))
+          (execInstPure_icache_rank_mono inst s)
+          (congrArg AsmCore.LinuxOsState.isStackByte (execInstPure_os_eq inst s)))
       (fun h => execInstPure_userVaMapped _ h)
       (execInstPure_sigStateInv _ hst')
-      (fun h => hfpcr'.trans h)).trans ?_
+      (fun h => hfpcr'.trans h)
+      (hmov := fun h => execInstPure_pendingMovprfx_none inst h hnm)
+      (hzva := execInstPure_zvaGranule inst s)
+      (hcl := execInstPure_cacheLine inst s)
+      (hcpu := execInstPure_cpu inst s)).trans ?_
     rw [ownFrag_op]
     apply Iris.BIUpdate.mono
     refine Iris.BI.exists_intro_trans nextPc ?_
@@ -4848,7 +6396,12 @@ theorem step_mem_read {onExit : ProcessOutcome → Prop} {pc nextPc ea : BitVec 
       s'.sigPending = s.sigPending ∧
       s'.exclFails = s.exclFails)
     (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h)
-    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro rt h; cases h) :
+    (h_not_stx : (∀ sz rel rs rn rt, inst ≠ .stxr sz rel rs rn rt) ∧
+      (∀ sz rel rs rn rt rt2, inst ≠ .stxp sz rel rs rn rt rt2) := by
+      exact ⟨(fun _ _ _ _ _ h => by cases h), (fun _ _ _ _ _ _ h => by cases h)⟩)
+    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro rt h; cases h)
+    (hdet : inst.isDetPure = true := by rfl)
+    (hnm : inst.isMovprfx = false := by rfl) :
     iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗
       (ownFrag (fragRegs rb) ∗ ownFrag (fragPtsTo ea dq bs)) ∗
       ((ownFrag (fragRegs rb') ∗ ownFrag (fragPtsTo ea dq bs)) -∗ ExecAtRaw onExit nextPc)) ⊢
@@ -4857,7 +6410,7 @@ theorem step_mem_read {onExit : ProcessOutcome → Prop} {pc nextPc ea : BitVec 
     obtain ⟨hst', hpc', hrb', hmem', htpidr', hbrks', hbrk', hphys', hfs', htrace', hsa', hsas', hsm', hsp', hexcl'⟩ :=
       heval s hrun hpc hrb hcan hrbytes hr8
     exact ⟨hst', hpc', hrb', hmem', htpidr', hbrks', hbrk', hphys', hfs', htrace', hsa', hsas', hsm', hsp', hexcl',
-      execInstPure_fpcr_eq inst h_not_msr_fpcr⟩) h_not_svc
+      execInstPure_fpcr_eq inst h_not_msr_fpcr⟩) h_not_svc h_not_stx hdet hnm
 
 /-- Memory store instruction step onto uninitialized writable bytes `fragPtsToUninit ea newBs.length`
     with `UserVaMapped s.mem` and `s'.fpcr = s.fpcr`, initializing them to `fragPtsTo ea (.own 1) newBs`. -/
@@ -4886,7 +6439,12 @@ theorem step_mem_write_uninit_va {onExit : ProcessOutcome → Prop} {pc nextPc e
       s'.sigPending = s.sigPending ∧
       s'.exclFails = s.exclFails ∧
       s'.fpcr = s.fpcr)
-    (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h) :
+    (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h)
+    (h_not_stx : (∀ sz rel rs rn rt, inst ≠ .stxr sz rel rs rn rt) ∧
+      (∀ sz rel rs rn rt rt2, inst ≠ .stxp sz rel rs rn rt rt2) := by
+      exact ⟨(fun _ _ _ _ _ h => by cases h), (fun _ _ _ _ _ _ h => by cases h)⟩)
+    (hdet : inst.isDetPure = true := by rfl)
+    (hnm : inst.isMovprfx = false := by rfl) :
     iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗
       (ownFrag (fragRegs rb) ∗ ownFrag (fragPtsToUninit ea newBs.length)) ∗
       ((ownFrag (fragRegs rb') ∗ ownFrag (fragPtsTo ea (.own 1) newBs)) -∗ ExecAtRaw onExit nextPc)) ⊢
@@ -4894,21 +6452,21 @@ theorem step_mem_write_uninit_va {onExit : ProcessOutcome → Prop} {pc nextPc e
   have h := step_exec_raw (onExit := onExit) (pc := pc) (word := word) (inst := inst)
     (P := iprop(ownFrag (fragRegs rb) ∗ ownFrag (fragPtsToUninit ea newBs.length)))
     (Q := fun pc' => iprop(⌜pc' = nextPc⌝ ∗ (ownFrag (fragRegs rb') ∗ ownFrag (fragPtsTo ea (.own 1) newBs))))
-    halign hdec ?_ h_not_svc
+    halign hdec ?_ h_not_svc h_not_stx hdet
   · exact (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl cont_eq_elim)).trans h
-  · intro s hrun hpc
+  · intro mon s hrun hpc _
     have hdrop :
-        iprop(StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+        iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗
           (ownFrag (fragRegs rb) ∗ ownFrag (fragPtsToUninit ea newBs.length))) ⊢
-        iprop(StateInterp s ∗ ownFrag (fragRegs rb • fragPtsToUninit ea newBs.length)) := by
+        iprop(StateInterpMon mon s ∗ ownFrag (fragRegs rb • fragPtsToUninit ea newBs.length)) := by
       rw [ownFrag_op]
       exact Iris.BI.sep_mono .rfl Iris.BI.sep_elim_right
     refine hdrop.trans ?_
     have hrel_pre :
-        iprop(StateInterp s ∗ ownFrag (fragRegs rb • fragPtsToUninit ea newBs.length)) ⊢
+        iprop(StateInterpMon mon s ∗ ownFrag (fragRegs rb • fragPtsToUninit ea newBs.length)) ⊢
         iprop(⌜UserVaMapped s.mem ∧ SigStateInv s ∧ MachineRelProp s (fragRegs rb • fragPtsToUninit ea newBs.length)⌝ ∗
-          (StateInterp s ∗ ownFrag (fragRegs rb • fragPtsToUninit ea newBs.length))) :=
-      assert_pure_l (stateInterp_ownFrag_rel_va_sig s _)
+          (StateInterpMon mon s ∗ ownFrag (fragRegs rb • fragPtsToUninit ea newBs.length))) :=
+      assert_pure_l (stateInterpMon_ownFrag_rel_va_sig mon s _)
     refine hrel_pre.trans ?_
     refine pure_sep_elim_l fun ⟨hva, _, hrel0⟩ => ?_
     have hrb : MachineRegs.ofState s = rb := (exclOptRel_op_some_frame_none hrel0.1).2
@@ -4917,7 +6475,9 @@ theorem step_mem_write_uninit_va {onExit : ProcessOutcome → Prop} {pc nextPc e
     obtain ⟨_, hcw⟩ := canWrite_of_fragPtsToUninit hrel_uninit
     obtain ⟨hst', hpc', hrb', hmem', htpidr', hbrks', hbrk', hphys', hfs', htrace', hsa', hsas', hsm', hsp', hexcl', hfpcr'⟩ :=
       heval s hrun hpc hrb hva hcw
-    refine (stateInterp_ownFrag_bupd_update (b := fragRegs rb • fragPtsToUninit ea newBs.length)
+    refine (stateInterpMon_ownFrag_bupd_update_anyMon
+      (mon' := arm64ExclMonNext Program.pureMem s (execInstPure inst s) mon)
+      (b := fragRegs rb • fragPtsToUninit ea newBs.length)
       (b' := fragRegs rb' • fragPtsTo ea (.own 1) newBs) (fun bf hrel => by
         have hrel_comm : MachineRelProp s (fragPtsToUninit ea newBs.length • (fragRegs rb • bf)) := by
           have heq : (fragRegs rb • fragPtsToUninit ea newBs.length) • bf =
@@ -4940,11 +6500,16 @@ theorem step_mem_write_uninit_va {onExit : ProcessOutcome → Prop} {pc nextPc e
           (s' := execInstPure inst s) (rb := rb) (rb' := rb')
           hrb' hmem' htpidr' ⟨hbrks', hbrk'⟩ hphys' hfs' htrace' hsa' hsas' hexcl' hstep1' hsm' hsp'
           (execInstPure_icache_rank_mono inst s)
+          (congrArg AsmCore.LinuxOsState.isStackByte (execInstPure_os_eq inst s))
         rw [← Iris.ORA.assoc]
         exact hstep2)
       (fun h => execInstPure_userVaMapped _ h)
       (execInstPure_sigStateInv _ hst')
-      (fun h => hfpcr'.trans h)).trans ?_
+      (fun h => hfpcr'.trans h)
+      (hmov := fun h => execInstPure_pendingMovprfx_none inst h hnm)
+      (hzva := execInstPure_zvaGranule inst s)
+      (hcl := execInstPure_cacheLine inst s)
+      (hcpu := execInstPure_cpu inst s)).trans ?_
     rw [ownFrag_op]
     apply Iris.BIUpdate.mono
     refine Iris.BI.exists_intro_trans nextPc ?_
@@ -4977,7 +6542,12 @@ theorem step_mem_write_uninit {onExit : ProcessOutcome → Prop} {pc nextPc ea :
       s'.sigPending = s.sigPending ∧
       s'.exclFails = s.exclFails)
     (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h)
-    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro rt h; cases h) :
+    (h_not_stx : (∀ sz rel rs rn rt, inst ≠ .stxr sz rel rs rn rt) ∧
+      (∀ sz rel rs rn rt rt2, inst ≠ .stxp sz rel rs rn rt rt2) := by
+      exact ⟨(fun _ _ _ _ _ h => by cases h), (fun _ _ _ _ _ _ h => by cases h)⟩)
+    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro rt h; cases h)
+    (hdet : inst.isDetPure = true := by rfl)
+    (hnm : inst.isMovprfx = false := by rfl) :
     iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗
       (ownFrag (fragRegs rb) ∗ ownFrag (fragPtsToUninit ea newBs.length)) ∗
       ((ownFrag (fragRegs rb') ∗ ownFrag (fragPtsTo ea (.own 1) newBs)) -∗ ExecAtRaw onExit nextPc)) ⊢
@@ -4986,7 +6556,7 @@ theorem step_mem_write_uninit {onExit : ProcessOutcome → Prop} {pc nextPc ea :
     obtain ⟨hst', hpc', hrb', hmem', htpidr', hbrks', hbrk', hphys', hfs', htrace', hsa', hsas', hsm', hsp', hexcl'⟩ :=
       heval s hrun hpc hrb hcw
     exact ⟨hst', hpc', hrb', hmem', htpidr', hbrks', hbrk', hphys', hfs', htrace', hsa', hsas', hsm', hsp', hexcl',
-      execInstPure_fpcr_eq inst h_not_msr_fpcr⟩) h_not_svc
+      execInstPure_fpcr_eq inst h_not_msr_fpcr⟩) h_not_svc h_not_stx hdet hnm
 
 /-- Memory store instruction step overwriting initialized writable bytes `fragPtsTo ea (.own 1) oldBs`
     (`oldBs.length = newBs.length`) with `UserVaMapped s.mem` and `s'.fpcr = s.fpcr`. -/
@@ -5016,7 +6586,12 @@ theorem step_mem_write_ptsTo_va {onExit : ProcessOutcome → Prop} {pc nextPc ea
       s'.sigPending = s.sigPending ∧
       s'.exclFails = s.exclFails ∧
       s'.fpcr = s.fpcr)
-    (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h) :
+    (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h)
+    (h_not_stx : (∀ sz rel rs rn rt, inst ≠ .stxr sz rel rs rn rt) ∧
+      (∀ sz rel rs rn rt rt2, inst ≠ .stxp sz rel rs rn rt rt2) := by
+      exact ⟨(fun _ _ _ _ _ h => by cases h), (fun _ _ _ _ _ _ h => by cases h)⟩)
+    (hdet : inst.isDetPure = true := by rfl)
+    (hnm : inst.isMovprfx = false := by rfl) :
     iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗
       (ownFrag (fragRegs rb) ∗ ownFrag (fragPtsTo ea (.own 1) oldBs)) ∗
       ((ownFrag (fragRegs rb') ∗ ownFrag (fragPtsTo ea (.own 1) newBs)) -∗ ExecAtRaw onExit nextPc)) ⊢
@@ -5045,7 +6620,7 @@ theorem step_mem_write_ptsTo_va {onExit : ProcessOutcome → Prop} {pc nextPc ea
       (Iris.BI.sep_mono hinner .rfl).trans Iris.BIUpdate.frame_right
     exact (Iris.BI.sep_mono .rfl hmid).trans
       (Iris.BI.sep_symm.trans (Iris.BIUpdate.frame_right.trans (Iris.BIUpdate.mono Iris.BI.sep_symm)))
-  exact h1.trans ((Iris.BIUpdate.mono (step_mem_write_uninit_va halign hdec heval h_not_svc)).trans bupd_execAtRaw)
+  exact h1.trans ((Iris.BIUpdate.mono (step_mem_write_uninit_va halign hdec heval h_not_svc h_not_stx hdet hnm)).trans bupd_execAtRaw)
 
 /-- Memory store instruction step overwriting initialized writable bytes
     `fragPtsTo ea (.own 1) oldBs` (`oldBs.length = newBs.length`). -/
@@ -5074,7 +6649,12 @@ theorem step_mem_write_ptsTo {onExit : ProcessOutcome → Prop} {pc nextPc ea : 
       s'.sigPending = s.sigPending ∧
       s'.exclFails = s.exclFails)
     (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h)
-    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro rt h; cases h) :
+    (h_not_stx : (∀ sz rel rs rn rt, inst ≠ .stxr sz rel rs rn rt) ∧
+      (∀ sz rel rs rn rt rt2, inst ≠ .stxp sz rel rs rn rt rt2) := by
+      exact ⟨(fun _ _ _ _ _ h => by cases h), (fun _ _ _ _ _ _ h => by cases h)⟩)
+    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro rt h; cases h)
+    (hdet : inst.isDetPure = true := by rfl)
+    (hnm : inst.isMovprfx = false := by rfl) :
     iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗
       (ownFrag (fragRegs rb) ∗ ownFrag (fragPtsTo ea (.own 1) oldBs)) ∗
       ((ownFrag (fragRegs rb') ∗ ownFrag (fragPtsTo ea (.own 1) newBs)) -∗ ExecAtRaw onExit nextPc)) ⊢
@@ -5083,7 +6663,7 @@ theorem step_mem_write_ptsTo {onExit : ProcessOutcome → Prop} {pc nextPc ea : 
     obtain ⟨hst', hpc', hrb', hmem', htpidr', hbrks', hbrk', hphys', hfs', htrace', hsa', hsas', hsm', hsp', hexcl'⟩ :=
       heval s hrun hpc hrb hcw
     exact ⟨hst', hpc', hrb', hmem', htpidr', hbrks', hbrk', hphys', hfs', htrace', hsa', hsas', hsm', hsp', hexcl',
-      execInstPure_fpcr_eq inst h_not_msr_fpcr⟩) h_not_svc
+      execInstPure_fpcr_eq inst h_not_msr_fpcr⟩) h_not_svc h_not_stx hdet hnm
 
 /-- `MRS Xt, TPIDR_EL0` (`Instr.sysReg true 0x5e82#15 rt`) step for ANY `dq : Iris.DFrac`
     (including `.discard`). -/
@@ -5103,19 +6683,19 @@ theorem step_mrs_tpidr {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {word
       (ownFrag (fragRegs (rb.writeReg64 rt tp)) ∗ ownFrag (fragTpidr dq tp))))
     halign hdec ?_
   · exact (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl cont_eq_elim)).trans h
-  · intro s hrun hpc
+  · intro mon s hrun hpc _
     have hdrop :
-        iprop(StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+        iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗
           (ownFrag (fragRegs rb) ∗ ownFrag (fragTpidr dq tp))) ⊢
-        iprop(StateInterp s ∗ ownFrag (fragRegs rb • fragTpidr dq tp)) := by
+        iprop(StateInterpMon mon s ∗ ownFrag (fragRegs rb • fragTpidr dq tp)) := by
       rw [ownFrag_op]
       exact Iris.BI.sep_mono .rfl Iris.BI.sep_elim_right
     refine hdrop.trans ?_
     have hrel_pre :
-        iprop(StateInterp s ∗ ownFrag (fragRegs rb • fragTpidr dq tp)) ⊢
+        iprop(StateInterpMon mon s ∗ ownFrag (fragRegs rb • fragTpidr dq tp)) ⊢
         iprop(⌜MachineRelProp s (fragRegs rb • fragTpidr dq tp)⌝ ∗
-          (StateInterp s ∗ ownFrag (fragRegs rb • fragTpidr dq tp))) :=
-      assert_pure_l (stateInterp_ownFrag_rel s _)
+          (StateInterpMon mon s ∗ ownFrag (fragRegs rb • fragTpidr dq tp))) :=
+      assert_pure_l (stateInterpMon_ownFrag_rel mon s _)
     refine hrel_pre.trans ?_
     refine pure_sep_elim_l fun hrel0 => ?_
     have hrb : MachineRegs.ofState s = rb := (exclOptRel_op_some_frame_none hrel0.1).2
@@ -5129,7 +6709,8 @@ theorem step_mrs_tpidr {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {word
         (s.writeReg64 rt tp).advancePC := by
       rw [← htp]
       rfl
-    refine (stateInterp_ownFrag_bupd_update
+    refine (stateInterpMon_ownFrag_bupd_update_anyMon
+      (mon' := arm64ExclMonNext Program.pureMem s (execInstPure (.sysReg true 0x5e82#15 rt) s) mon)
       (s' := execInstPure (.sysReg true 0x5e82#15 rt) s)
       (b := fragRegs rb • fragTpidr dq tp)
       (b' := fragRegs (rb.writeReg64 rt tp) • fragTpidr dq tp) (fun bf hrel => by
@@ -5178,19 +6759,19 @@ theorem step_msr_tpidr {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {word
       (ownFrag (fragRegs rb) ∗ ownFrag (fragTpidr (.own 1) (rb.readReg64 rt)))))
     halign hdec ?_
   · exact (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl cont_eq_elim)).trans h
-  · intro s hrun hpc
+  · intro mon s hrun hpc _
     have hdrop :
-        iprop(StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+        iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗
           (ownFrag (fragRegs rb) ∗ ownFrag (fragTpidr (.own 1) oldTp))) ⊢
-        iprop(StateInterp s ∗ ownFrag (fragRegs rb • fragTpidr (.own 1) oldTp)) := by
+        iprop(StateInterpMon mon s ∗ ownFrag (fragRegs rb • fragTpidr (.own 1) oldTp)) := by
       rw [ownFrag_op]
       exact Iris.BI.sep_mono .rfl Iris.BI.sep_elim_right
     refine hdrop.trans ?_
     have hrel_pre :
-        iprop(StateInterp s ∗ ownFrag (fragRegs rb • fragTpidr (.own 1) oldTp)) ⊢
+        iprop(StateInterpMon mon s ∗ ownFrag (fragRegs rb • fragTpidr (.own 1) oldTp)) ⊢
         iprop(⌜MachineRelProp s (fragRegs rb • fragTpidr (.own 1) oldTp)⌝ ∗
-          (StateInterp s ∗ ownFrag (fragRegs rb • fragTpidr (.own 1) oldTp))) :=
-      assert_pure_l (stateInterp_ownFrag_rel s _)
+          (StateInterpMon mon s ∗ ownFrag (fragRegs rb • fragTpidr (.own 1) oldTp))) :=
+      assert_pure_l (stateInterpMon_ownFrag_rel mon s _)
     refine hrel_pre.trans ?_
     refine pure_sep_elim_l fun hrel0 => ?_
     have hrb : MachineRegs.ofState s = rb := (exclOptRel_op_some_frame_none hrel0.1).2
@@ -5199,7 +6780,8 @@ theorem step_msr_tpidr {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {word
     have heval_eq : execInstPure (.sysReg false 0x5e82#15 rt) s =
         ({ s with tpidrEl0 := rb.readReg64 rt }).advancePC := by
       rw [← hval]; rfl
-    refine (stateInterp_ownFrag_bupd_update
+    refine (stateInterpMon_ownFrag_bupd_update_anyMon
+      (mon' := arm64ExclMonNext Program.pureMem s (execInstPure (.sysReg false 0x5e82#15 rt) s) mon)
       (s' := execInstPure (.sysReg false 0x5e82#15 rt) s)
       (b := fragRegs rb • fragTpidr (.own 1) oldTp)
       (b' := fragRegs rb • fragTpidr (.own 1) (rb.readReg64 rt)) (fun bf hrel => by
@@ -5234,6 +6816,1555 @@ theorem step_msr_tpidr {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {word
       rw [heval_eq, CpuState.advancePC, hpc]
     refine pure_sep_intro_l ⟨hst', hpc'⟩ ?_
     exact Iris.BI.sep_mono .rfl (pure_sep_intro_l rfl .rfl)
+
+/-! ### `fragRegsRaw`, `fragRegsExcl`, `LDXR`, & `CLREX` Exclusive-Monitor Step Rules -/
+
+private theorem frame_excl_helper {A B C D E F : Iris.UPred WorldUR}
+    (h : iprop(A ∗ B ∗ (C -∗ D)) ⊢ E) :
+    iprop(A ∗ (B ∗ F) ∗ ((C ∗ F) -∗ D)) ⊢ E := by
+  refine (Iris.BI.sep_mono .rfl ?_).trans h
+  refine Iris.BI.sep_assoc.mp.trans (Iris.BI.sep_mono .rfl ?_)
+  apply Iris.BI.wand_intro
+  have hre : iprop((F ∗ ((C ∗ F) -∗ D)) ∗ C) ⊢ iprop((C ∗ F) ∗ ((C ∗ F) -∗ D)) :=
+    (Iris.BI.sep_mono Iris.BI.sep_symm .rfl).trans
+      (Iris.BI.sep_assoc.mp.trans (Iris.BI.sep_symm.trans (Iris.BI.sep_mono Iris.BI.sep_symm .rfl)))
+  exact hre.trans (Iris.BI.sep_symm.trans (Iris.BI.wand_elim .rfl))
+
+private theorem frame_excl_pair_helper {A B C M M' D E F : Iris.UPred WorldUR}
+    (h : iprop(A ∗ (B ∗ M) ∗ ((C ∗ M') -∗ D)) ⊢ E) :
+    iprop(A ∗ ((B ∗ F) ∗ M) ∗ (((C ∗ F) ∗ M') -∗ D)) ⊢ E := by
+  refine (Iris.BI.sep_mono .rfl ?_).trans h
+  have h1 : iprop((B ∗ F) ∗ M) ⊢ iprop((B ∗ M) ∗ F) :=
+    Iris.BI.sep_assoc.mp.trans ((Iris.BI.sep_mono .rfl Iris.BI.sep_symm).trans Iris.BI.sep_assoc.mpr)
+  refine (Iris.BI.sep_mono h1 .rfl).trans (Iris.BI.sep_assoc.mp.trans (Iris.BI.sep_mono .rfl ?_))
+  apply Iris.BI.wand_intro
+  have h2 : iprop((F ∗ (((C ∗ F) ∗ M') -∗ D)) ∗ (C ∗ M')) ⊢
+      iprop(((C ∗ F) ∗ M') ∗ (((C ∗ F) ∗ M') -∗ D)) := by
+    have ha : iprop((C ∗ M') ∗ F) ⊢ iprop((C ∗ F) ∗ M') :=
+      Iris.BI.sep_assoc.mp.trans ((Iris.BI.sep_mono .rfl Iris.BI.sep_symm).trans Iris.BI.sep_assoc.mpr)
+    exact (Iris.BI.sep_mono Iris.BI.sep_symm .rfl).trans
+      (Iris.BI.sep_assoc.mp.trans (Iris.BI.sep_symm.trans (Iris.BI.sep_mono (Iris.BI.sep_symm.trans ha) .rfl)))
+  exact h2.trans (Iris.BI.sep_symm.trans (Iris.BI.wand_elim .rfl))
+
+/-- Pure/branching register-only instruction step over `fragRegsRaw` (framing out `fragExclMon`)
+    for any instruction preserving the local exclusive monitor (`InstrPreservesExclMon inst`). -/
+theorem step_pure_instr_raw {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64}
+    {word : BitVec 32} {inst : Instr} {rb rb' : MachineRegs}
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some inst)
+    (heval : ∀ s : State, s.status = .Running → s.pc = pc → MachineRegs.ofState s = rb →
+      let s' := execInstPure inst s
+      s'.status = .Running ∧
+      s'.pc = nextPc ∧
+      MachineRegs.ofState s' = rb' ∧
+      s'.mem = s.mem ∧
+      s'.tpidrEl0 = s.tpidrEl0 ∧
+      s'.brkStart = s.brkStart ∧
+      s'.brk = s.brk ∧
+      s'.physMemAvail = s.physMemAvail ∧
+      s'.fs = s.fs ∧
+      s'.trace = s.trace ∧
+      s'.sigActions = s.sigActions ∧
+      s'.sigAltStack = s.sigAltStack ∧
+      s'.sigMask = s.sigMask ∧
+      s'.sigPending = s.sigPending ∧
+      s'.exclFails = s.exclFails)
+    (hpres : InstrPreservesExclMon inst := by
+      exact ⟨(fun _ _ _ _ h => by cases h), (fun _ _ _ _ _ h => by cases h),
+        (fun _ _ _ _ _ h => by cases h), (fun _ _ _ _ _ _ h => by cases h),
+        (fun _ h => by cases h), (fun h => by cases h)⟩)
+    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro _ h; cases h)
+    (hdet : inst.isDetPure = true := by rfl)
+    (hnm : inst.isMovprfx = false := by rfl)
+    (hexclMon : ∀ s : State, s.status = .Running → s.pc = pc → MachineRegs.ofState s = rb →
+      (execInstPure inst s).exclMon = s.exclMon := by intro _ _ _ _; rfl) :
+    iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+      ownFrag (fragRegsRaw rb) ∗
+      (ownFrag (fragRegsRaw rb') -∗ ExecAtRaw onExit nextPc)) ⊢
+      ExecAtRaw onExit pc := by
+  have h := step_exec_raw (onExit := onExit) (pc := pc) (word := word) (inst := inst)
+    (P := ownFrag (fragRegsRaw rb))
+    (Q := fun pc' => iprop(⌜pc' = nextPc⌝ ∗ ownFrag (fragRegsRaw rb')))
+    halign hdec ?_ hpres.2.2.2.2.2 ⟨hpres.2.2.1, hpres.2.2.2.1⟩ hdet
+  · exact (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl cont_eq_elim)).trans h
+  · intro mon s hrun hpc hfetch
+    rw [arm64ExclMonNext_of_preserve hfetch hpres.1 hpres.2.1 hpres.2.2.1 hpres.2.2.2.1
+      hpres.2.2.2.2.1 hpres.2.2.2.2.2]
+    have hdrop :
+        iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ ownFrag (fragRegsRaw rb)) ⊢
+        iprop(StateInterpMon mon s ∗ ownFrag (fragRegsRaw rb)) :=
+      Iris.BI.sep_mono .rfl Iris.BI.sep_elim_right
+    refine hdrop.trans ?_
+    have hrel_pre :
+        iprop(StateInterpMon mon s ∗ ownFrag (fragRegsRaw rb)) ⊢
+        iprop(⌜MachineRegs.ofState s = rb⌝ ∗ (StateInterpMon mon s ∗ ownFrag (fragRegsRaw rb))) := by
+      refine assert_pure_l ?_
+      refine (stateInterpMon_ownFrag_rel mon s (fragRegsRaw rb)).trans ?_
+      exact Iris.BI.pure_mono fun hr => hr.1
+    refine hrel_pre.trans (pure_sep_elim_l fun hrb => ?_)
+    obtain ⟨hst', hpc', hrb', hmem', htpidr', hbrks', hbrk', hphys', hfs', htrace', hsa', hsas', hsm', hsp', hexcl'⟩ :=
+      heval s hrun hpc hrb
+    refine (stateInterpMon_ownFrag_bupd_update (mon := mon)
+      (b := fragRegsRaw rb) (b' := fragRegsRaw rb') (fun bf hrel =>
+        machineRelProp_update_regsRaw hrb' hmem' htpidr' ⟨hbrks', hbrk'⟩ hphys' hfs' htrace' hsa' hsas' hexcl' hrel hsm' hsp'
+          (execInstPure_icache_rank_mono inst s)
+          (congrArg AsmCore.LinuxOsState.isStackByte (execInstPure_os_eq inst s)))
+      (fun h => execInstPure_userVaMapped _ h)
+      (execInstPure_sigStateInv _ hst')
+      (fun h => (execInstPure_fpcr_eq (s := s) inst h_not_msr_fpcr).trans h)
+      (hmov := fun h => execInstPure_pendingMovprfx_none inst h hnm)
+      (hhw := fun bf ⟨haddr, hz, hc, hcb⟩ =>
+        ⟨by dsimp only [arm64LinuxCpuView]; rw [hexclMon s hrun hpc hrb]; exact haddr,
+         by intro ag hag; dsimp only [arm64LinuxCpuView]; rw [execInstPure_zvaGranule inst s]; exact hz ag hag,
+         by intro ag hag; dsimp only [arm64LinuxCpuView]; rw [execInstPure_cacheLine inst s]; exact hc ag hag,
+         by intro ag hag; dsimp only [arm64LinuxCpuView]; rw [execInstPure_cpu inst s]; exact hcb ag hag⟩)).trans ?_
+    apply Iris.BIUpdate.mono
+    refine Iris.BI.exists_intro_trans nextPc ?_
+    refine pure_sep_intro_l ⟨hst', hpc'⟩ ?_
+    exact Iris.BI.sep_mono .rfl (pure_sep_intro_l rfl .rfl)
+
+/-- Pure/branching register-only instruction step preserving an active exclusive reservation
+    (`fragRegsExcl rb → fragRegsExcl rb'`). -/
+theorem step_pure_instr_excl {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64}
+    {word : BitVec 32} {inst : Instr} {rb rb' : MachineRegs}
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some inst)
+    (heval : ∀ s : State, s.status = .Running → s.pc = pc → MachineRegs.ofState s = rb →
+      let s' := execInstPure inst s
+      s'.status = .Running ∧
+      s'.pc = nextPc ∧
+      MachineRegs.ofState s' = rb' ∧
+      s'.mem = s.mem ∧
+      s'.tpidrEl0 = s.tpidrEl0 ∧
+      s'.brkStart = s.brkStart ∧
+      s'.brk = s.brk ∧
+      s'.physMemAvail = s.physMemAvail ∧
+      s'.fs = s.fs ∧
+      s'.trace = s.trace ∧
+      s'.sigActions = s.sigActions ∧
+      s'.sigAltStack = s.sigAltStack ∧
+      s'.sigMask = s.sigMask ∧
+      s'.sigPending = s.sigPending ∧
+      s'.exclFails = s.exclFails)
+    (hpres : InstrPreservesExclMon inst := by
+      exact ⟨(fun _ _ _ _ h => by cases h), (fun _ _ _ _ _ h => by cases h),
+        (fun _ _ _ _ _ h => by cases h), (fun _ _ _ _ _ _ h => by cases h),
+        (fun _ h => by cases h), (fun h => by cases h)⟩)
+    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro _ h; cases h)
+    (hdet : inst.isDetPure = true := by rfl)
+    (hnm : inst.isMovprfx = false := by rfl) :
+    iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+      ownFrag (fragRegsExcl rb) ∗
+      (ownFrag (fragRegsExcl rb') -∗ ExecAtRaw onExit nextPc)) ⊢
+      ExecAtRaw onExit pc := by
+  have h := step_exec_raw (onExit := onExit) (pc := pc) (word := word) (inst := inst)
+    (P := ownFrag (fragRegsExcl rb))
+    (Q := fun pc' => iprop(⌜pc' = nextPc⌝ ∗ ownFrag (fragRegsExcl rb')))
+    halign hdec ?_ hpres.2.2.2.2.2 ⟨hpres.2.2.1, hpres.2.2.2.1⟩ hdet
+  · exact (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl cont_eq_elim)).trans h
+  · intro mon s hrun hpc hfetch
+    rw [arm64ExclMonNext_of_preserve hfetch hpres.1 hpres.2.1 hpres.2.2.1 hpres.2.2.2.1
+      hpres.2.2.2.2.1 hpres.2.2.2.2.2]
+    have hdrop :
+        iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ ownFrag (fragRegsExcl rb)) ⊢
+        iprop(StateInterpMon mon s ∗ ownFrag (fragRegsExcl rb)) :=
+      Iris.BI.sep_mono .rfl Iris.BI.sep_elim_right
+    refine hdrop.trans ?_
+    refine (assert_pure_l (stateInterpOomMon_ownFrag_rel_va_sig_mon false mon s (fragRegsExcl rb))).trans ?_
+    refine pure_sep_elim_l fun ⟨_, _, hrel0, hmon0⟩ => ?_
+    have hmon_true : mon = true := hmon0
+    subst hmon_true
+    have hrb : MachineRegs.ofState s = rb := hrel0.1
+    obtain ⟨hst', hpc', hrb', hmem', htpidr', hbrks', hbrk', hphys', hfs', htrace', hsa', hsas', hsm', hsp', hexcl'⟩ :=
+      heval s hrun hpc hrb
+    refine (stateInterpMon_ownFrag_bupd_update_setMon (mon := true) (mon' := true)
+      (x := some true) (x' := some true)
+      (b := fragRegsExcl rb) (b' := fragRegsExcl rb')
+      (fun bf hrel =>
+        machineRelProp_update_regs hrb' hmem' htpidr' ⟨hbrks', hbrk'⟩ hphys' hfs' htrace' hsa' hsas' hexcl' hrel hsm' hsp'
+          (execInstPure_icache_rank_mono inst s)
+          (congrArg AsmCore.LinuxOsState.isStackByte (execInstPure_os_eq inst s)))
+      (fun h => execInstPure_userVaMapped _ h)
+      (execInstPure_sigStateInv _ hst') rfl rfl rfl
+      (fun h => (execInstPure_fpcr_eq (s := s) inst h_not_msr_fpcr).trans h)
+      (hmov := fun h => execInstPure_pendingMovprfx_none inst h hnm)
+      (hzva := execInstPure_zvaGranule inst s)
+      (hcl := execInstPure_cacheLine inst s)
+      (hcpu := execInstPure_cpu inst s)).trans ?_
+    apply Iris.BIUpdate.mono
+    refine Iris.BI.exists_intro_trans nextPc ?_
+    refine pure_sep_intro_l ⟨hst', hpc'⟩ ?_
+    exact Iris.BI.sep_mono .rfl (pure_sep_intro_l rfl .rfl)
+
+/-- Pure/branching register-only instruction step preserving an exact exclusive reservation
+    (`fragRegsExclAt rb ea sz → fragRegsExclAt rb' ea sz`). -/
+theorem step_pure_instr_exclAt {onExit : ProcessOutcome → Prop} {pc nextPc ea : BitVec 64} {sz : Nat}
+    {word : BitVec 32} {inst : Instr} {rb rb' : MachineRegs}
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some inst)
+    (heval : ∀ s : State, s.status = .Running → s.pc = pc → MachineRegs.ofState s = rb →
+      let s' := execInstPure inst s
+      s'.status = .Running ∧
+      s'.pc = nextPc ∧
+      MachineRegs.ofState s' = rb' ∧
+      s'.mem = s.mem ∧
+      s'.tpidrEl0 = s.tpidrEl0 ∧
+      s'.brkStart = s.brkStart ∧
+      s'.brk = s.brk ∧
+      s'.physMemAvail = s.physMemAvail ∧
+      s'.fs = s.fs ∧
+      s'.trace = s.trace ∧
+      s'.sigActions = s.sigActions ∧
+      s'.sigAltStack = s.sigAltStack ∧
+      s'.sigMask = s.sigMask ∧
+      s'.sigPending = s.sigPending ∧
+      s'.exclFails = s.exclFails)
+    (hpres : InstrPreservesExclMon inst := by
+      exact ⟨(fun _ _ _ _ h => by cases h), (fun _ _ _ _ _ h => by cases h),
+        (fun _ _ _ _ _ h => by cases h), (fun _ _ _ _ _ _ h => by cases h),
+        (fun _ h => by cases h), (fun h => by cases h)⟩)
+    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro _ h; cases h)
+    (hdet : inst.isDetPure = true := by rfl)
+    (hnm : inst.isMovprfx = false := by rfl)
+    (hexclMon : ∀ s : State, s.status = .Running → s.pc = pc → MachineRegs.ofState s = rb →
+      (execInstPure inst s).exclMon = s.exclMon := by intro _ _ _ _; rfl) :
+    iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+      ownFrag (fragRegsExclAt rb ea sz) ∗
+      (ownFrag (fragRegsExclAt rb' ea sz) -∗ ExecAtRaw onExit nextPc)) ⊢
+      ExecAtRaw onExit pc := by
+  rw [fragRegsExclAt_eq_raw_op_exclMonAt rb ea sz, fragRegsExclAt_eq_raw_op_exclMonAt rb' ea sz,
+      ownFrag_op, ownFrag_op]
+  exact frame_excl_helper (step_pure_instr_raw halign hdec heval hpres h_not_msr_fpcr hdet hnm hexclMon)
+
+/-- Memory load instruction step over `fragRegsRaw` (framing out `fragExclMon`) for any
+    monitor-preserving instruction (`InstrPreservesExclMon inst`). -/
+theorem step_mem_read_raw {onExit : ProcessOutcome → Prop} {pc nextPc ea : BitVec 64}
+    {word : BitVec 32} {inst : Instr} {rb rb' : MachineRegs}
+    {dq : Iris.DFrac} {bs : List (BitVec 8)}
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some inst)
+    (heval : ∀ s : State, s.status = .Running → s.pc = pc → MachineRegs.ofState s = rb →
+      s.mem.canRead ea bs.length = true →
+      s.mem.readBytes ea bs.length = bs →
+      (∀ (i : Nat) (hi : i < bs.length), s.mem.read8 (ea + BitVec.ofNat 64 i) = bs[i]'hi) →
+      let s' := execInstPure inst s
+      s'.status = .Running ∧
+      s'.pc = nextPc ∧
+      MachineRegs.ofState s' = rb' ∧
+      s'.mem = s.mem ∧
+      s'.tpidrEl0 = s.tpidrEl0 ∧
+      s'.brkStart = s.brkStart ∧
+      s'.brk = s.brk ∧
+      s'.physMemAvail = s.physMemAvail ∧
+      s'.fs = s.fs ∧
+      s'.trace = s.trace ∧
+      s'.sigActions = s.sigActions ∧
+      s'.sigAltStack = s.sigAltStack ∧
+      s'.sigMask = s.sigMask ∧
+      s'.sigPending = s.sigPending ∧
+      s'.exclFails = s.exclFails)
+    (hpres : InstrPreservesExclMon inst := by
+      exact ⟨(fun _ _ _ _ h => by cases h), (fun _ _ _ _ _ h => by cases h),
+        (fun _ _ _ _ _ h => by cases h), (fun _ _ _ _ _ _ h => by cases h),
+        (fun _ h => by cases h), (fun h => by cases h)⟩)
+    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro _ h; cases h)
+    (hdet : inst.isDetPure = true := by rfl)
+    (hnm : inst.isMovprfx = false := by rfl)
+    (hexclMon : ∀ s : State, s.status = .Running → s.pc = pc → MachineRegs.ofState s = rb →
+      s.mem.canRead ea bs.length = true →
+      (execInstPure inst s).exclMon = s.exclMon := by intro _ _ _ _ _; rfl) :
+    iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+      (ownFrag (fragRegsRaw rb) ∗ ownFrag (fragPtsTo ea dq bs)) ∗
+      ((ownFrag (fragRegsRaw rb') ∗ ownFrag (fragPtsTo ea dq bs)) -∗ ExecAtRaw onExit nextPc)) ⊢
+      ExecAtRaw onExit pc := by
+  have h := step_exec_raw (onExit := onExit) (pc := pc) (word := word) (inst := inst)
+    (P := iprop(ownFrag (fragRegsRaw rb) ∗ ownFrag (fragPtsTo ea dq bs)))
+    (Q := fun pc' => iprop(⌜pc' = nextPc⌝ ∗ (ownFrag (fragRegsRaw rb') ∗ ownFrag (fragPtsTo ea dq bs))))
+    halign hdec ?_ hpres.2.2.2.2.2 ⟨hpres.2.2.1, hpres.2.2.2.1⟩ hdet
+  · exact (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl cont_eq_elim)).trans h
+  · intro mon s hrun hpc hfetch
+    rw [arm64ExclMonNext_of_preserve hfetch hpres.1 hpres.2.1 hpres.2.2.1 hpres.2.2.2.1
+      hpres.2.2.2.2.1 hpres.2.2.2.2.2]
+    have hdrop :
+        iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+          (ownFrag (fragRegsRaw rb) ∗ ownFrag (fragPtsTo ea dq bs))) ⊢
+        iprop(StateInterpMon mon s ∗ ownFrag (fragRegsRaw rb • fragPtsTo ea dq bs)) := by
+      rw [ownFrag_op]
+      exact Iris.BI.sep_mono .rfl Iris.BI.sep_elim_right
+    refine hdrop.trans ?_
+    refine (assert_pure_l (stateInterpMon_ownFrag_rel mon s _)).trans (pure_sep_elim_l fun hrel0 => ?_)
+    have hrb : MachineRegs.ofState s = rb := (exclOptRel_op_some_frame_none hrel0.1).2
+    have hrel_pts : MachineRelProp s (fragPtsTo ea dq bs • fragRegsRaw rb) := by
+      rw [Iris.ORA.comm]; exact hrel0
+    obtain ⟨_, hcan, hrbytes, hr8⟩ := canRead_and_readBytes_of_fragPtsTo hrel_pts
+    obtain ⟨hst', hpc', hrb', hmem', htpidr', hbrks', hbrk', hphys', hfs', htrace', hsa', hsas', hsm', hsp', hexcl'⟩ :=
+      heval s hrun hpc hrb hcan hrbytes hr8
+    refine (stateInterpMon_ownFrag_bupd_update (mon := mon)
+      (b := fragRegsRaw rb • fragPtsTo ea dq bs)
+      (b' := fragRegsRaw rb' • fragPtsTo ea dq bs) (fun bf hrel => by
+        rw [← Iris.ORA.assoc] at hrel ⊢
+        exact machineRelProp_update_regsRaw hrb' hmem' htpidr' ⟨hbrks', hbrk'⟩ hphys' hfs' htrace' hsa' hsas' hexcl' hrel hsm' hsp'
+          (execInstPure_icache_rank_mono inst s)
+          (congrArg AsmCore.LinuxOsState.isStackByte (execInstPure_os_eq inst s)))
+      (fun h => execInstPure_userVaMapped _ h)
+      (execInstPure_sigStateInv _ hst')
+      (fun h => (execInstPure_fpcr_eq (s := s) inst h_not_msr_fpcr).trans h)
+      (hmov := fun h => execInstPure_pendingMovprfx_none inst h hnm)
+      (hhw := fun bf ⟨haddr, hz, hc, hcb⟩ =>
+        ⟨by dsimp only [arm64LinuxCpuView]; rw [hexclMon s hrun hpc hrb hcan]; exact haddr,
+         by intro ag hag; dsimp only [arm64LinuxCpuView]; rw [execInstPure_zvaGranule inst s]; exact hz ag hag,
+         by intro ag hag; dsimp only [arm64LinuxCpuView]; rw [execInstPure_cacheLine inst s]; exact hc ag hag,
+         by intro ag hag; dsimp only [arm64LinuxCpuView]; rw [execInstPure_cpu inst s]; exact hcb ag hag⟩)).trans ?_
+    rw [ownFrag_op]
+    apply Iris.BIUpdate.mono
+    refine Iris.BI.exists_intro_trans nextPc ?_
+    refine pure_sep_intro_l ⟨hst', hpc'⟩ ?_
+    exact Iris.BI.sep_mono .rfl (pure_sep_intro_l rfl .rfl)
+
+/-- Memory load instruction step preserving an active exclusive reservation
+    (`fragRegsExcl rb → fragRegsExcl rb'`). -/
+theorem step_mem_read_excl {onExit : ProcessOutcome → Prop} {pc nextPc ea : BitVec 64}
+    {word : BitVec 32} {inst : Instr} {rb rb' : MachineRegs}
+    {dq : Iris.DFrac} {bs : List (BitVec 8)}
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some inst)
+    (heval : ∀ s : State, s.status = .Running → s.pc = pc → MachineRegs.ofState s = rb →
+      s.mem.canRead ea bs.length = true →
+      s.mem.readBytes ea bs.length = bs →
+      (∀ (i : Nat) (hi : i < bs.length), s.mem.read8 (ea + BitVec.ofNat 64 i) = bs[i]'hi) →
+      let s' := execInstPure inst s
+      s'.status = .Running ∧
+      s'.pc = nextPc ∧
+      MachineRegs.ofState s' = rb' ∧
+      s'.mem = s.mem ∧
+      s'.tpidrEl0 = s.tpidrEl0 ∧
+      s'.brkStart = s.brkStart ∧
+      s'.brk = s.brk ∧
+      s'.physMemAvail = s.physMemAvail ∧
+      s'.fs = s.fs ∧
+      s'.trace = s.trace ∧
+      s'.sigActions = s.sigActions ∧
+      s'.sigAltStack = s.sigAltStack ∧
+      s'.sigMask = s.sigMask ∧
+      s'.sigPending = s.sigPending ∧
+      s'.exclFails = s.exclFails)
+    (hpres : InstrPreservesExclMon inst := by
+      exact ⟨(fun _ _ _ _ h => by cases h), (fun _ _ _ _ _ h => by cases h),
+        (fun _ _ _ _ _ h => by cases h), (fun _ _ _ _ _ _ h => by cases h),
+        (fun _ h => by cases h), (fun h => by cases h)⟩)
+    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro _ h; cases h)
+    (hdet : inst.isDetPure = true := by rfl)
+    (hnm : inst.isMovprfx = false := by rfl) :
+    iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+      (ownFrag (fragRegsExcl rb) ∗ ownFrag (fragPtsTo ea dq bs)) ∗
+      ((ownFrag (fragRegsExcl rb') ∗ ownFrag (fragPtsTo ea dq bs)) -∗ ExecAtRaw onExit nextPc)) ⊢
+      ExecAtRaw onExit pc := by
+  have h := step_exec_raw (onExit := onExit) (pc := pc) (word := word) (inst := inst)
+    (P := iprop(ownFrag (fragRegsExcl rb) ∗ ownFrag (fragPtsTo ea dq bs)))
+    (Q := fun pc' => iprop(⌜pc' = nextPc⌝ ∗ (ownFrag (fragRegsExcl rb') ∗ ownFrag (fragPtsTo ea dq bs))))
+    halign hdec ?_ hpres.2.2.2.2.2 ⟨hpres.2.2.1, hpres.2.2.2.1⟩ hdet
+  · exact (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl cont_eq_elim)).trans h
+  · intro mon s hrun hpc hfetch
+    rw [arm64ExclMonNext_of_preserve hfetch hpres.1 hpres.2.1 hpres.2.2.1 hpres.2.2.2.1
+      hpres.2.2.2.2.1 hpres.2.2.2.2.2]
+    have hdrop :
+        iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+          (ownFrag (fragRegsExcl rb) ∗ ownFrag (fragPtsTo ea dq bs))) ⊢
+        iprop(StateInterpMon mon s ∗ ownFrag (fragRegsExcl rb • fragPtsTo ea dq bs)) := by
+      rw [ownFrag_op]
+      exact Iris.BI.sep_mono .rfl Iris.BI.sep_elim_right
+    refine hdrop.trans ?_
+    refine (assert_pure_l (stateInterpOomMon_ownFrag_rel_va_sig_mon false mon s _)).trans
+      (pure_sep_elim_l fun ⟨_, _, hrel0, hmon0⟩ => ?_)
+    have hmon_true : mon = true := hmon0
+    subst hmon_true
+    have hrb : MachineRegs.ofState s = rb := (exclOptRel_op_some_frame_none hrel0.1).2
+    have hrel_pts : MachineRelProp s (fragPtsTo ea dq bs • fragRegsExcl rb) := by
+      rw [Iris.ORA.comm]; exact hrel0
+    obtain ⟨_, hcan, hrbytes, hr8⟩ := canRead_and_readBytes_of_fragPtsTo hrel_pts
+    obtain ⟨hst', hpc', hrb', hmem', htpidr', hbrks', hbrk', hphys', hfs', htrace', hsa', hsas', hsm', hsp', hexcl'⟩ :=
+      heval s hrun hpc hrb hcan hrbytes hr8
+    refine (stateInterpMon_ownFrag_bupd_update_setMon (mon := true) (mon' := true)
+      (x := some true) (x' := some true)
+      (b := fragRegsExcl rb • fragPtsTo ea dq bs)
+      (b' := fragRegsExcl rb' • fragPtsTo ea dq bs) (fun bf hrel => by
+        rw [← Iris.ORA.assoc] at hrel ⊢
+        exact machineRelProp_update_regs hrb' hmem' htpidr' ⟨hbrks', hbrk'⟩ hphys' hfs' htrace' hsa' hsas' hexcl' hrel hsm' hsp'
+          (execInstPure_icache_rank_mono inst s)
+          (congrArg AsmCore.LinuxOsState.isStackByte (execInstPure_os_eq inst s)))
+      (fun h => execInstPure_userVaMapped _ h)
+      (execInstPure_sigStateInv _ hst') rfl rfl rfl
+      (fun h => (execInstPure_fpcr_eq (s := s) inst h_not_msr_fpcr).trans h)
+      (hmov := fun h => execInstPure_pendingMovprfx_none inst h hnm)
+      (hzva := execInstPure_zvaGranule inst s)
+      (hcl := execInstPure_cacheLine inst s)
+      (hcpu := execInstPure_cpu inst s)).trans ?_
+    rw [ownFrag_op]
+    apply Iris.BIUpdate.mono
+    refine Iris.BI.exists_intro_trans nextPc ?_
+    refine pure_sep_intro_l ⟨hst', hpc'⟩ ?_
+    exact Iris.BI.sep_mono .rfl (pure_sep_intro_l rfl .rfl)
+
+/-- Memory load instruction step preserving an exact exclusive reservation
+    (`fragRegsExclAt rb eaMon szMon → fragRegsExclAt rb' eaMon szMon`). -/
+theorem step_mem_read_exclAt {onExit : ProcessOutcome → Prop} {pc nextPc ea eaMon : BitVec 64}
+    {szMon : Nat} {word : BitVec 32} {inst : Instr} {rb rb' : MachineRegs}
+    {dq : Iris.DFrac} {bs : List (BitVec 8)}
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some inst)
+    (heval : ∀ s : State, s.status = .Running → s.pc = pc → MachineRegs.ofState s = rb →
+      s.mem.canRead ea bs.length = true →
+      s.mem.readBytes ea bs.length = bs →
+      (∀ (i : Nat) (hi : i < bs.length), s.mem.read8 (ea + BitVec.ofNat 64 i) = bs[i]'hi) →
+      let s' := execInstPure inst s
+      s'.status = .Running ∧
+      s'.pc = nextPc ∧
+      MachineRegs.ofState s' = rb' ∧
+      s'.mem = s.mem ∧
+      s'.tpidrEl0 = s.tpidrEl0 ∧
+      s'.brkStart = s.brkStart ∧
+      s'.brk = s.brk ∧
+      s'.physMemAvail = s.physMemAvail ∧
+      s'.fs = s.fs ∧
+      s'.trace = s.trace ∧
+      s'.sigActions = s.sigActions ∧
+      s'.sigAltStack = s.sigAltStack ∧
+      s'.sigMask = s.sigMask ∧
+      s'.sigPending = s.sigPending ∧
+      s'.exclFails = s.exclFails)
+    (hpres : InstrPreservesExclMon inst := by
+      exact ⟨(fun _ _ _ _ h => by cases h), (fun _ _ _ _ _ h => by cases h),
+        (fun _ _ _ _ _ h => by cases h), (fun _ _ _ _ _ _ h => by cases h),
+        (fun _ h => by cases h), (fun h => by cases h)⟩)
+    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro _ h; cases h)
+    (hdet : inst.isDetPure = true := by rfl)
+    (hnm : inst.isMovprfx = false := by rfl)
+    (hexclMon : ∀ s : State, s.status = .Running → s.pc = pc → MachineRegs.ofState s = rb →
+      s.mem.canRead ea bs.length = true →
+      (execInstPure inst s).exclMon = s.exclMon := by intro _ _ _ _ _; rfl) :
+    iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+      (ownFrag (fragRegsExclAt rb eaMon szMon) ∗ ownFrag (fragPtsTo ea dq bs)) ∗
+      ((ownFrag (fragRegsExclAt rb' eaMon szMon) ∗ ownFrag (fragPtsTo ea dq bs)) -∗ ExecAtRaw onExit nextPc)) ⊢
+      ExecAtRaw onExit pc := by
+  rw [fragRegsExclAt_eq_raw_op_exclMonAt rb eaMon szMon,
+      fragRegsExclAt_eq_raw_op_exclMonAt rb' eaMon szMon, ownFrag_op, ownFrag_op]
+  exact frame_excl_pair_helper (step_mem_read_raw halign hdec heval hpres h_not_msr_fpcr hdet hnm hexclMon)
+
+/-- Memory store instruction step onto uninitialized writable bytes over `fragRegsRaw`
+    (framing out `fragExclMon`) for any monitor-preserving instruction. -/
+theorem step_mem_write_uninit_raw {onExit : ProcessOutcome → Prop} {pc nextPc ea : BitVec 64}
+    {word : BitVec 32} {inst : Instr} {rb rb' : MachineRegs}
+    {newBs : List (BitVec 8)}
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some inst)
+    (heval : ∀ s : State, s.status = .Running → s.pc = pc → MachineRegs.ofState s = rb →
+      s.mem.canWrite ea newBs.length = true →
+      let s' := execInstPure inst s
+      s'.status = .Running ∧
+      s'.pc = nextPc ∧
+      MachineRegs.ofState s' = rb' ∧
+      s'.mem = s.mem.writeBytes ea newBs ∧
+      s'.tpidrEl0 = s.tpidrEl0 ∧
+      s'.brkStart = s.brkStart ∧
+      s'.brk = s.brk ∧
+      s'.physMemAvail = s.physMemAvail ∧
+      s'.fs = s.fs ∧
+      s'.trace = s.trace ∧
+      s'.sigActions = s.sigActions ∧
+      s'.sigAltStack = s.sigAltStack ∧
+      s'.sigMask = s.sigMask ∧
+      s'.sigPending = s.sigPending ∧
+      s'.exclFails = s.exclFails)
+    (hpres : InstrPreservesExclMon inst := by
+      exact ⟨(fun _ _ _ _ h => by cases h), (fun _ _ _ _ _ h => by cases h),
+        (fun _ _ _ _ _ h => by cases h), (fun _ _ _ _ _ _ h => by cases h),
+        (fun _ h => by cases h), (fun h => by cases h)⟩)
+    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro _ h; cases h)
+    (hdet : inst.isDetPure = true := by rfl)
+    (hnm : inst.isMovprfx = false := by rfl)
+    (hexclMon : ∀ s : State, s.status = .Running → s.pc = pc → MachineRegs.ofState s = rb →
+      s.mem.canWrite ea newBs.length = true →
+      (execInstPure inst s).exclMon = s.exclMon := by intro _ _ _ _ _; rfl) :
+    iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+      (ownFrag (fragRegsRaw rb) ∗ ownFrag (fragPtsToUninit ea newBs.length)) ∗
+      ((ownFrag (fragRegsRaw rb') ∗ ownFrag (fragPtsTo ea (.own 1) newBs)) -∗ ExecAtRaw onExit nextPc)) ⊢
+      ExecAtRaw onExit pc := by
+  have h := step_exec_raw (onExit := onExit) (pc := pc) (word := word) (inst := inst)
+    (P := iprop(ownFrag (fragRegsRaw rb) ∗ ownFrag (fragPtsToUninit ea newBs.length)))
+    (Q := fun pc' => iprop(⌜pc' = nextPc⌝ ∗ (ownFrag (fragRegsRaw rb') ∗ ownFrag (fragPtsTo ea (.own 1) newBs))))
+    halign hdec ?_ hpres.2.2.2.2.2 ⟨hpres.2.2.1, hpres.2.2.2.1⟩ hdet
+  · exact (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl cont_eq_elim)).trans h
+  · intro mon s hrun hpc hfetch
+    rw [arm64ExclMonNext_of_preserve hfetch hpres.1 hpres.2.1 hpres.2.2.1 hpres.2.2.2.1
+      hpres.2.2.2.2.1 hpres.2.2.2.2.2]
+    have hdrop :
+        iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+          (ownFrag (fragRegsRaw rb) ∗ ownFrag (fragPtsToUninit ea newBs.length))) ⊢
+        iprop(StateInterpMon mon s ∗ ownFrag (fragRegsRaw rb • fragPtsToUninit ea newBs.length)) := by
+      rw [ownFrag_op]
+      exact Iris.BI.sep_mono .rfl Iris.BI.sep_elim_right
+    refine hdrop.trans ?_
+    refine (assert_pure_l (stateInterpMon_ownFrag_rel mon s _)).trans (pure_sep_elim_l fun hrel0 => ?_)
+    have hrb : MachineRegs.ofState s = rb := (exclOptRel_op_some_frame_none hrel0.1).2
+    have hrel_uninit : MachineRelProp s (fragPtsToUninit ea newBs.length • fragRegsRaw rb) := by
+      rw [Iris.ORA.comm]; exact hrel0
+    obtain ⟨_, hcw⟩ := canWrite_of_fragPtsToUninit hrel_uninit
+    obtain ⟨hst', hpc', hrb', hmem', htpidr', hbrks', hbrk', hphys', hfs', htrace', hsa', hsas', hsm', hsp', hexcl'⟩ :=
+      heval s hrun hpc hrb hcw
+    refine (stateInterpMon_ownFrag_bupd_update (mon := mon)
+      (b := fragRegsRaw rb • fragPtsToUninit ea newBs.length)
+      (b' := fragRegsRaw rb' • fragPtsTo ea (.own 1) newBs) (fun bf hrel => by
+        have hrel_comm : MachineRelProp s (fragPtsToUninit ea newBs.length • (fragRegsRaw rb • bf)) := by
+          have heq : (fragRegsRaw rb • fragPtsToUninit ea newBs.length) • bf =
+              fragPtsToUninit ea newBs.length • (fragRegsRaw rb • bf) := by
+            rw [Iris.ORA.comm (x := fragRegsRaw rb) (y := fragPtsToUninit ea newBs.length),
+                ← Iris.ORA.assoc]
+          rw [← heq]; exact hrel
+        have hstep1 := machineRelProp_setMem_writeBytes_uninit hrel_comm
+        have hstep1' : MachineRelProp (s.setMem (s.mem.writeBytes ea newBs))
+            (fragRegsRaw rb • (fragPtsTo ea (.own 1) newBs • bf)) := by
+          have heq : fragPtsTo ea (.own 1) newBs • (fragRegsRaw rb • bf) =
+              fragRegsRaw rb • (fragPtsTo ea (.own 1) newBs • bf) := by
+            rw [Iris.ORA.assoc,
+                Iris.ORA.comm (x := fragPtsTo ea (.own 1) newBs) (y := fragRegsRaw rb),
+                ← Iris.ORA.assoc]
+          rw [← heq]; exact hstep1
+        have hstep2 := machineRelProp_update_regsRaw (s := s.setMem (s.mem.writeBytes ea newBs))
+          (s' := execInstPure inst s) (rb := rb) (rb' := rb')
+          hrb' hmem' htpidr' ⟨hbrks', hbrk'⟩ hphys' hfs' htrace' hsa' hsas' hexcl' hstep1' hsm' hsp'
+          (execInstPure_icache_rank_mono inst s)
+          (congrArg AsmCore.LinuxOsState.isStackByte (execInstPure_os_eq inst s))
+        rw [← Iris.ORA.assoc]; exact hstep2)
+      (fun h => execInstPure_userVaMapped _ h)
+      (execInstPure_sigStateInv _ hst')
+      (fun h => (execInstPure_fpcr_eq (s := s) inst h_not_msr_fpcr).trans h)
+      (hmov := fun h => execInstPure_pendingMovprfx_none inst h hnm)
+      (hhw := fun bf ⟨haddr, hz, hc, hcb⟩ =>
+        ⟨by dsimp only [arm64LinuxCpuView]; rw [hexclMon s hrun hpc hrb hcw]; exact haddr,
+         by intro ag hag; dsimp only [arm64LinuxCpuView]; rw [execInstPure_zvaGranule inst s]; exact hz ag hag,
+         by intro ag hag; dsimp only [arm64LinuxCpuView]; rw [execInstPure_cacheLine inst s]; exact hc ag hag,
+         by intro ag hag; dsimp only [arm64LinuxCpuView]; rw [execInstPure_cpu inst s]; exact hcb ag hag⟩)).trans ?_
+    rw [ownFrag_op]
+    apply Iris.BIUpdate.mono
+    refine Iris.BI.exists_intro_trans nextPc ?_
+    refine pure_sep_intro_l ⟨hst', hpc'⟩ ?_
+    exact Iris.BI.sep_mono .rfl (pure_sep_intro_l rfl .rfl)
+
+/-- Memory store onto uninitialized writable bytes over `fragRegsExcl` (wildcard hardware
+    exclusive monitor; stores clear `s.exclMon := none` while keeping `mon = true`). -/
+theorem step_mem_write_uninit_excl {onExit : ProcessOutcome → Prop} {pc nextPc ea : BitVec 64}
+    {word : BitVec 32} {inst : Instr} {rb rb' : MachineRegs}
+    {newBs : List (BitVec 8)}
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some inst)
+    (heval : ∀ s : State, s.status = .Running → s.pc = pc → MachineRegs.ofState s = rb →
+      s.mem.canWrite ea newBs.length = true →
+      let s' := execInstPure inst s
+      s'.status = .Running ∧
+      s'.pc = nextPc ∧
+      MachineRegs.ofState s' = rb' ∧
+      s'.mem = s.mem.writeBytes ea newBs ∧
+      s'.tpidrEl0 = s.tpidrEl0 ∧
+      s'.brkStart = s.brkStart ∧
+      s'.brk = s.brk ∧
+      s'.physMemAvail = s.physMemAvail ∧
+      s'.fs = s.fs ∧
+      s'.trace = s.trace ∧
+      s'.sigActions = s.sigActions ∧
+      s'.sigAltStack = s.sigAltStack ∧
+      s'.sigMask = s.sigMask ∧
+      s'.sigPending = s.sigPending ∧
+      s'.exclFails = s.exclFails)
+    (hpres : InstrPreservesExclMon inst := by
+      exact ⟨(fun _ _ _ _ h => by cases h), (fun _ _ _ _ _ h => by cases h),
+        (fun _ _ _ _ _ h => by cases h), (fun _ _ _ _ _ _ h => by cases h),
+        (fun _ h => by cases h), (fun h => by cases h)⟩)
+    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro _ h; cases h)
+    (hdet : inst.isDetPure = true := by rfl)
+    (hnm : inst.isMovprfx = false := by rfl) :
+    iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+      (ownFrag (fragRegsExcl rb) ∗ ownFrag (fragPtsToUninit ea newBs.length)) ∗
+      ((ownFrag (fragRegsExcl rb') ∗ ownFrag (fragPtsTo ea (.own 1) newBs)) -∗ ExecAtRaw onExit nextPc)) ⊢
+      ExecAtRaw onExit pc := by
+  have h := step_exec_raw (onExit := onExit) (pc := pc) (word := word) (inst := inst)
+    (P := iprop(ownFrag (fragRegsExcl rb) ∗ ownFrag (fragPtsToUninit ea newBs.length)))
+    (Q := fun pc' => iprop(⌜pc' = nextPc⌝ ∗ (ownFrag (fragRegsExcl rb') ∗ ownFrag (fragPtsTo ea (.own 1) newBs))))
+    halign hdec ?_ hpres.2.2.2.2.2 ⟨hpres.2.2.1, hpres.2.2.2.1⟩ hdet
+  · exact (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl cont_eq_elim)).trans h
+  · intro mon s hrun hpc hfetch
+    rw [arm64ExclMonNext_of_preserve hfetch hpres.1 hpres.2.1 hpres.2.2.1 hpres.2.2.2.1
+      hpres.2.2.2.2.1 hpres.2.2.2.2.2]
+    have hdrop :
+        iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+          (ownFrag (fragRegsExcl rb) ∗ ownFrag (fragPtsToUninit ea newBs.length))) ⊢
+        iprop(StateInterpMon mon s ∗ ownFrag (fragRegsExcl rb • fragPtsToUninit ea newBs.length)) := by
+      rw [ownFrag_op]
+      exact Iris.BI.sep_mono .rfl Iris.BI.sep_elim_right
+    refine hdrop.trans ?_
+    refine (assert_pure_l (stateInterpOomMon_ownFrag_rel_va_sig_mon false mon s _)).trans
+      (pure_sep_elim_l fun ⟨_, _, hrel0, hmon0⟩ => ?_)
+    have hmon_true : mon = true := hmon0
+    subst hmon_true
+    have hrb : MachineRegs.ofState s = rb := (exclOptRel_op_some_frame_none hrel0.1).2
+    have hrel_uninit : MachineRelProp s (fragPtsToUninit ea newBs.length • fragRegsExcl rb) := by
+      rw [Iris.ORA.comm]; exact hrel0
+    obtain ⟨_, hcw⟩ := canWrite_of_fragPtsToUninit hrel_uninit
+    obtain ⟨hst', hpc', hrb', hmem', htpidr', hbrks', hbrk', hphys', hfs', htrace', hsa', hsas', hsm', hsp', hexcl'⟩ :=
+      heval s hrun hpc hrb hcw
+    refine (stateInterpMon_ownFrag_bupd_update_setMon (mon := true) (mon' := true)
+      (x := some true) (x' := some true)
+      (b := fragRegsExcl rb • fragPtsToUninit ea newBs.length)
+      (b' := fragRegsExcl rb' • fragPtsTo ea (.own 1) newBs) (fun bf hrel => by
+        have hrel_comm : MachineRelProp s (fragPtsToUninit ea newBs.length • (fragRegsExcl rb • bf)) := by
+          have heq : (fragRegsExcl rb • fragPtsToUninit ea newBs.length) • bf =
+              fragPtsToUninit ea newBs.length • (fragRegsExcl rb • bf) := by
+            rw [Iris.ORA.comm (x := fragRegsExcl rb) (y := fragPtsToUninit ea newBs.length),
+                ← Iris.ORA.assoc]
+          rw [← heq]; exact hrel
+        have hstep1 := machineRelProp_setMem_writeBytes_uninit hrel_comm
+        have hstep1' : MachineRelProp (s.setMem (s.mem.writeBytes ea newBs))
+            (fragRegsExcl rb • (fragPtsTo ea (.own 1) newBs • bf)) := by
+          have heq : fragPtsTo ea (.own 1) newBs • (fragRegsExcl rb • bf) =
+              fragRegsExcl rb • (fragPtsTo ea (.own 1) newBs • bf) := by
+            rw [Iris.ORA.assoc,
+                Iris.ORA.comm (x := fragPtsTo ea (.own 1) newBs) (y := fragRegsExcl rb),
+                ← Iris.ORA.assoc]
+          rw [← heq]; exact hstep1
+        have hstep2 := machineRelProp_update_regs (s := s.setMem (s.mem.writeBytes ea newBs))
+          (s' := execInstPure inst s) (rb := rb) (rb' := rb')
+          hrb' hmem' htpidr' ⟨hbrks', hbrk'⟩ hphys' hfs' htrace' hsa' hsas' hexcl' hstep1' hsm' hsp'
+          (execInstPure_icache_rank_mono inst s)
+          (congrArg AsmCore.LinuxOsState.isStackByte (execInstPure_os_eq inst s))
+        rw [← Iris.ORA.assoc]; exact hstep2)
+      (fun h => execInstPure_userVaMapped _ h)
+      (execInstPure_sigStateInv _ hst') rfl rfl rfl
+      (fun h => (execInstPure_fpcr_eq (s := s) inst h_not_msr_fpcr).trans h)
+      (hmov := fun h => execInstPure_pendingMovprfx_none inst h hnm)
+      (hzva := execInstPure_zvaGranule inst s)
+      (hcl := execInstPure_cacheLine inst s)
+      (hcpu := execInstPure_cpu inst s)).trans ?_
+    rw [ownFrag_op]
+    apply Iris.BIUpdate.mono
+    refine Iris.BI.exists_intro_trans nextPc ?_
+    refine pure_sep_intro_l ⟨hst', hpc'⟩ ?_
+    exact Iris.BI.sep_mono .rfl (pure_sep_intro_l rfl .rfl)
+
+/-- Memory store instruction step overwriting initialized writable bytes over `fragRegsRaw`
+    (framing out `fragExclMon`) for any monitor-preserving instruction. -/
+theorem step_mem_write_raw {onExit : ProcessOutcome → Prop} {pc nextPc ea : BitVec 64}
+    {word : BitVec 32} {inst : Instr} {rb rb' : MachineRegs}
+    {oldBs newBs : List (BitVec 8)}
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some inst)
+    (hlen : oldBs.length = newBs.length)
+    (heval : ∀ s : State, s.status = .Running → s.pc = pc → MachineRegs.ofState s = rb →
+      s.mem.canWrite ea newBs.length = true →
+      let s' := execInstPure inst s
+      s'.status = .Running ∧
+      s'.pc = nextPc ∧
+      MachineRegs.ofState s' = rb' ∧
+      s'.mem = s.mem.writeBytes ea newBs ∧
+      s'.tpidrEl0 = s.tpidrEl0 ∧
+      s'.brkStart = s.brkStart ∧
+      s'.brk = s.brk ∧
+      s'.physMemAvail = s.physMemAvail ∧
+      s'.fs = s.fs ∧
+      s'.trace = s.trace ∧
+      s'.sigActions = s.sigActions ∧
+      s'.sigAltStack = s.sigAltStack ∧
+      s'.sigMask = s.sigMask ∧
+      s'.sigPending = s.sigPending ∧
+      s'.exclFails = s.exclFails)
+    (hpres : InstrPreservesExclMon inst := by
+      exact ⟨(fun _ _ _ _ h => by cases h), (fun _ _ _ _ _ h => by cases h),
+        (fun _ _ _ _ _ h => by cases h), (fun _ _ _ _ _ _ h => by cases h),
+        (fun _ h => by cases h), (fun h => by cases h)⟩)
+    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro _ h; cases h)
+    (hdet : inst.isDetPure = true := by rfl)
+    (hnm : inst.isMovprfx = false := by rfl)
+    (hexclMon : ∀ s : State, s.status = .Running → s.pc = pc → MachineRegs.ofState s = rb →
+      s.mem.canWrite ea newBs.length = true →
+      (execInstPure inst s).exclMon = s.exclMon := by intro _ _ _ _ _; rfl) :
+    iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+      (ownFrag (fragRegsRaw rb) ∗ ownFrag (fragPtsTo ea (.own 1) oldBs)) ∗
+      ((ownFrag (fragRegsRaw rb') ∗ ownFrag (fragPtsTo ea (.own 1) newBs)) -∗ ExecAtRaw onExit nextPc)) ⊢
+      ExecAtRaw onExit pc := by
+  have huninit :
+      ownFrag (fragPtsTo ea (.own 1) oldBs) ⊢ |==> ownFrag (fragPtsToUninit ea newBs.length) := by
+    rw [← hlen]
+    exact ownFrag_fragPtsTo_uninit_of_full ea oldBs
+  have hinner :
+      iprop(ownFrag (fragRegsRaw rb) ∗ ownFrag (fragPtsTo ea (.own 1) oldBs)) ⊢
+      iprop(|==> (ownFrag (fragRegsRaw rb) ∗ ownFrag (fragPtsToUninit ea newBs.length))) :=
+    (Iris.BI.sep_mono .rfl huninit).trans
+      (Iris.BI.sep_symm.trans (Iris.BIUpdate.frame_right.trans (Iris.BIUpdate.mono Iris.BI.sep_symm)))
+  have hmid :
+      iprop((ownFrag (fragRegsRaw rb) ∗ ownFrag (fragPtsTo ea (.own 1) oldBs)) ∗
+        ((ownFrag (fragRegsRaw rb') ∗ ownFrag (fragPtsTo ea (.own 1) newBs)) -∗ ExecAtRaw onExit nextPc)) ⊢
+      iprop(|==> ((ownFrag (fragRegsRaw rb) ∗ ownFrag (fragPtsToUninit ea newBs.length)) ∗
+        ((ownFrag (fragRegsRaw rb') ∗ ownFrag (fragPtsTo ea (.own 1) newBs)) -∗ ExecAtRaw onExit nextPc))) :=
+    (Iris.BI.sep_mono hinner .rfl).trans Iris.BIUpdate.frame_right
+  refine ((Iris.BI.sep_mono .rfl hmid).trans
+    (Iris.BI.sep_symm.trans (Iris.BIUpdate.frame_right.trans (Iris.BIUpdate.mono Iris.BI.sep_symm)))).trans
+    ((Iris.BIUpdate.mono (step_mem_write_uninit_raw halign hdec heval hpres h_not_msr_fpcr hdet hnm hexclMon)).trans bupd_execAtRaw)
+
+/-- Memory store overwriting initialized writable bytes over `fragRegsExcl` (wildcard hardware
+    exclusive monitor; stores clear `s.exclMon := none` while keeping `mon = true`). -/
+theorem step_mem_write_excl {onExit : ProcessOutcome → Prop} {pc nextPc ea : BitVec 64}
+    {word : BitVec 32} {inst : Instr} {rb rb' : MachineRegs}
+    {oldBs newBs : List (BitVec 8)}
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some inst)
+    (hlen : oldBs.length = newBs.length)
+    (heval : ∀ s : State, s.status = .Running → s.pc = pc → MachineRegs.ofState s = rb →
+      s.mem.canWrite ea newBs.length = true →
+      let s' := execInstPure inst s
+      s'.status = .Running ∧
+      s'.pc = nextPc ∧
+      MachineRegs.ofState s' = rb' ∧
+      s'.mem = s.mem.writeBytes ea newBs ∧
+      s'.tpidrEl0 = s.tpidrEl0 ∧
+      s'.brkStart = s.brkStart ∧
+      s'.brk = s.brk ∧
+      s'.physMemAvail = s.physMemAvail ∧
+      s'.fs = s.fs ∧
+      s'.trace = s.trace ∧
+      s'.sigActions = s.sigActions ∧
+      s'.sigAltStack = s.sigAltStack ∧
+      s'.sigMask = s.sigMask ∧
+      s'.sigPending = s.sigPending ∧
+      s'.exclFails = s.exclFails)
+    (hpres : InstrPreservesExclMon inst := by
+      exact ⟨(fun _ _ _ _ h => by cases h), (fun _ _ _ _ _ h => by cases h),
+        (fun _ _ _ _ _ h => by cases h), (fun _ _ _ _ _ _ h => by cases h),
+        (fun _ h => by cases h), (fun h => by cases h)⟩)
+    (h_not_msr_fpcr : ∀ rt, inst ≠ .sysReg false 0x5a20#15 rt := by intro _ h; cases h)
+    (hdet : inst.isDetPure = true := by rfl)
+    (hnm : inst.isMovprfx = false := by rfl) :
+    iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+      (ownFrag (fragRegsExcl rb) ∗ ownFrag (fragPtsTo ea (.own 1) oldBs)) ∗
+      ((ownFrag (fragRegsExcl rb') ∗ ownFrag (fragPtsTo ea (.own 1) newBs)) -∗ ExecAtRaw onExit nextPc)) ⊢
+      ExecAtRaw onExit pc := by
+  have huninit :
+      ownFrag (fragPtsTo ea (.own 1) oldBs) ⊢ |==> ownFrag (fragPtsToUninit ea newBs.length) := by
+    rw [← hlen]
+    exact ownFrag_fragPtsTo_uninit_of_full ea oldBs
+  have hinner :
+      iprop(ownFrag (fragRegsExcl rb) ∗ ownFrag (fragPtsTo ea (.own 1) oldBs)) ⊢
+      iprop(|==> (ownFrag (fragRegsExcl rb) ∗ ownFrag (fragPtsToUninit ea newBs.length))) :=
+    (Iris.BI.sep_mono .rfl huninit).trans
+      (Iris.BI.sep_symm.trans (Iris.BIUpdate.frame_right.trans (Iris.BIUpdate.mono Iris.BI.sep_symm)))
+  have hmid :
+      iprop((ownFrag (fragRegsExcl rb) ∗ ownFrag (fragPtsTo ea (.own 1) oldBs)) ∗
+        ((ownFrag (fragRegsExcl rb') ∗ ownFrag (fragPtsTo ea (.own 1) newBs)) -∗ ExecAtRaw onExit nextPc)) ⊢
+      iprop(|==> ((ownFrag (fragRegsExcl rb) ∗ ownFrag (fragPtsToUninit ea newBs.length)) ∗
+        ((ownFrag (fragRegsExcl rb') ∗ ownFrag (fragPtsTo ea (.own 1) newBs)) -∗ ExecAtRaw onExit nextPc))) :=
+    (Iris.BI.sep_mono hinner .rfl).trans Iris.BIUpdate.frame_right
+  refine ((Iris.BI.sep_mono .rfl hmid).trans
+    (Iris.BI.sep_symm.trans (Iris.BIUpdate.frame_right.trans (Iris.BIUpdate.mono Iris.BI.sep_symm)))).trans
+    ((Iris.BIUpdate.mono (step_mem_write_uninit_excl halign hdec heval hpres h_not_msr_fpcr hdet hnm)).trans bupd_execAtRaw)
+
+/-- `MRS Xt, TPIDR_EL0` (`Instr.sysReg true 0x5e82#15 rt`) step over `fragRegsRaw`
+    (framing out `fragExclMon`) for ANY `dq : Iris.DFrac` (including `.discard`). -/
+theorem step_tpidr_read_raw {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {word : BitVec 32}
+    {rt : Reg} {rb : MachineRegs} {dq : Iris.DFrac} {tp : BitVec 64}
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some (.sysReg true 0x5e82#15 rt)) :
+    iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+      (ownFrag (fragRegsRaw rb) ∗ ownFrag (fragTpidr dq tp)) ∗
+      ((ownFrag (fragRegsRaw (rb.writeReg64 rt tp)) ∗ ownFrag (fragTpidr dq tp)) -∗
+        ExecAtRaw onExit (pc + 4#64))) ⊢
+      ExecAtRaw onExit pc := by
+  have h := step_exec_raw (onExit := onExit) (pc := pc) (word := word)
+    (inst := .sysReg true 0x5e82#15 rt)
+    (P := iprop(ownFrag (fragRegsRaw rb) ∗ ownFrag (fragTpidr dq tp)))
+    (Q := fun pc' => iprop(⌜pc' = pc + 4#64⌝ ∗
+      (ownFrag (fragRegsRaw (rb.writeReg64 rt tp)) ∗ ownFrag (fragTpidr dq tp))))
+    halign hdec ?_
+  · exact (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl cont_eq_elim)).trans h
+  · intro mon s hrun hpc hfetch
+    rw [arm64ExclMonNext_of_preserve hfetch
+      (fun _ _ _ _ h => nomatch h) (fun _ _ _ _ _ h => nomatch h)
+      (fun _ _ _ _ _ h => nomatch h) (fun _ _ _ _ _ _ h => nomatch h)
+      (fun _ h => nomatch h) (fun h => nomatch h)]
+    have hdrop :
+        iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+          (ownFrag (fragRegsRaw rb) ∗ ownFrag (fragTpidr dq tp))) ⊢
+        iprop(StateInterpMon mon s ∗ ownFrag (fragRegsRaw rb • fragTpidr dq tp)) := by
+      rw [ownFrag_op]
+      exact Iris.BI.sep_mono .rfl Iris.BI.sep_elim_right
+    refine hdrop.trans ?_
+    refine (assert_pure_l (stateInterpMon_ownFrag_rel mon s _)).trans (pure_sep_elim_l fun hrel0 => ?_)
+    have hrb : MachineRegs.ofState s = rb := (exclOptRel_op_some_frame_none hrel0.1).2
+    have htp : s.tpidrEl0 = tp := by
+      have hr2 : MachineRelProp s (fragTpidr dq tp) :=
+        machineRelProp_mono hrel0 ⟨_, Iris.ORA.comm⟩
+      have heq : (⟨tp⟩ : DiscreteVal (BitVec 64)) = ⟨s.tpidrEl0⟩ :=
+        Iris.toAgree.inj (Iris.OFE.Dist.of_eq (n := 0) hr2.2.1.2)
+      cases heq; rfl
+    have heval_eq : execInstPure (.sysReg true 0x5e82#15 rt) s =
+        (s.writeReg64 rt tp).advancePC := by
+      rw [← htp]; rfl
+    refine (stateInterpMon_ownFrag_bupd_update (mon := mon)
+      (s' := execInstPure (.sysReg true 0x5e82#15 rt) s)
+      (b := fragRegsRaw rb • fragTpidr dq tp)
+      (b' := fragRegsRaw (rb.writeReg64 rt tp) • fragTpidr dq tp) (fun bf hrel => by
+        rw [← Iris.ORA.assoc] at hrel ⊢
+        refine machineRelProp_update_regsRaw ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ hrel
+          (by rw [heval_eq]; cases rt <;> rfl) (by rw [heval_eq]; cases rt <;> rfl)
+          (fun _ => by rw [heval_eq]; cases rt <;> exact Nat.le_refl _)
+        · rw [heval_eq, MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64, hrb]
+        · rw [heval_eq]; rfl
+        · rw [heval_eq]; rfl
+        · rw [heval_eq]; exact ⟨rfl, rfl⟩
+        · rw [heval_eq]; rfl
+        · rw [heval_eq]; rfl
+        · rw [heval_eq]; rfl
+        · rw [heval_eq]; cases rt <;> rfl
+        · rw [heval_eq]; cases rt <;> rfl
+        · rw [heval_eq]; cases rt <;> rfl)
+      (fun h => execInstPure_userVaMapped _ h)
+      (fun h => by rw [heval_eq]; cases rt <;> exact h)
+      (hinv := fun h => by rw [heval_eq]; cases rt <;> exact h)
+      (hmov := fun h => by rw [heval_eq]; cases rt <;> exact h)
+      (hhw := fun bf ⟨haddr, hz, hc, hcb⟩ =>
+        ⟨by dsimp only [arm64LinuxCpuView]; rw [heval_eq]; cases rt <;> exact haddr,
+         by intro ag hag; dsimp only [arm64LinuxCpuView]; rw [heval_eq]; cases rt <;> exact hz ag hag,
+         by intro ag hag; dsimp only [arm64LinuxCpuView]; rw [heval_eq]; cases rt <;> exact hc ag hag,
+         by intro ag hag; dsimp only [arm64LinuxCpuView]; rw [heval_eq]; cases rt <;> exact hcb ag hag⟩)).trans ?_
+    rw [ownFrag_op]
+    apply Iris.BIUpdate.mono
+    refine Iris.BI.exists_intro_trans (pc + 4#64) ?_
+    have hst' : (execInstPure (.sysReg true 0x5e82#15 rt) s).status = s.status := by
+      rw [heval_eq]; cases rt <;> rfl
+    have hpc' : (execInstPure (.sysReg true 0x5e82#15 rt) s).pc = pc + 4#64 := by
+      rw [heval_eq]; cases rt <;> simp [CpuState.advancePC, CpuState.writeReg64, hpc]
+    refine pure_sep_intro_l ⟨hst'.trans hrun, hpc'⟩ ?_
+    exact Iris.BI.sep_mono .rfl (pure_sep_intro_l rfl .rfl)
+
+/-- `MRS Xt, TPIDR_EL0` step preserving an active exclusive reservation (`fragRegsExcl`). -/
+theorem step_tpidr_read_excl {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {word : BitVec 32}
+    {rt : Reg} {rb : MachineRegs} {dq : Iris.DFrac} {tp : BitVec 64}
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some (.sysReg true 0x5e82#15 rt)) :
+    iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+      (ownFrag (fragRegsExcl rb) ∗ ownFrag (fragTpidr dq tp)) ∗
+      ((ownFrag (fragRegsExcl (rb.writeReg64 rt tp)) ∗ ownFrag (fragTpidr dq tp)) -∗
+        ExecAtRaw onExit (pc + 4#64))) ⊢
+      ExecAtRaw onExit pc := by
+  rw [fragRegsExcl_eq_raw_op_exclMon rb, fragRegsExcl_eq_raw_op_exclMon (rb.writeReg64 rt tp),
+      ownFrag_op, ownFrag_op]
+  exact frame_excl_pair_helper (step_tpidr_read_raw halign hdec)
+
+/-- `MRS Xt, TPIDR_EL0` step preserving an exact exclusive reservation (`fragRegsExclAt`). -/
+theorem step_tpidr_read_exclAt {onExit : ProcessOutcome → Prop} {pc eaMon : BitVec 64} {szMon : Nat}
+    {word : BitVec 32} {rt : Reg} {rb : MachineRegs} {dq : Iris.DFrac} {tp : BitVec 64}
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some (.sysReg true 0x5e82#15 rt)) :
+    iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+      (ownFrag (fragRegsExclAt rb eaMon szMon) ∗ ownFrag (fragTpidr dq tp)) ∗
+      ((ownFrag (fragRegsExclAt (rb.writeReg64 rt tp) eaMon szMon) ∗ ownFrag (fragTpidr dq tp)) -∗
+        ExecAtRaw onExit (pc + 4#64))) ⊢
+      ExecAtRaw onExit pc := by
+  rw [fragRegsExclAt_eq_raw_op_exclMonAt rb eaMon szMon,
+      fragRegsExclAt_eq_raw_op_exclMonAt (rb.writeReg64 rt tp) eaMon szMon,
+      ownFrag_op, ownFrag_op]
+  exact frame_excl_pair_helper (step_tpidr_read_raw halign hdec)
+
+/-- Load-Exclusive (`LDXR*` / `LDAXR*`) step setting the local exclusive monitor (`mon' = true`)
+    and upgrading `fragRegs rb` to `fragRegsExcl rb'`. -/
+theorem step_ldxr_mem_read_raw {onExit : ProcessOutcome → Prop} {pc nextPc ea : BitVec 64}
+    {word : BitVec 32} {sz : MemWidth} {acq : Bool} {rn rt : Reg}
+    {rb rb' : MachineRegs} {dq : Iris.DFrac} {bs : List (BitVec 8)}
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some (.ldxr sz acq rn rt))
+    (heval : ∀ s : State, s.status = .Running → s.pc = pc → MachineRegs.ofState s = rb →
+      s.mem.canRead ea bs.length = true →
+      s.mem.readBytes ea bs.length = bs →
+      (∀ (i : Nat) (hi : i < bs.length), s.mem.read8 (ea + BitVec.ofNat 64 i) = bs[i]'hi) →
+      let s' := execInstPure (.ldxr sz acq rn rt) s
+      s'.status = .Running ∧
+      s'.pc = nextPc ∧
+      MachineRegs.ofState s' = rb' ∧
+      s'.mem = s.mem ∧
+      s'.tpidrEl0 = s.tpidrEl0 ∧
+      s'.brkStart = s.brkStart ∧
+      s'.brk = s.brk ∧
+      s'.physMemAvail = s.physMemAvail ∧
+      s'.fs = s.fs ∧
+      s'.trace = s.trace ∧
+      s'.sigActions = s.sigActions ∧
+      s'.sigAltStack = s.sigAltStack ∧
+      s'.sigMask = s.sigMask ∧
+      s'.sigPending = s.sigPending ∧
+      s'.exclFails = s.exclFails) :
+    iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+      (ownFrag (fragRegs rb) ∗ ownFrag (fragPtsTo ea dq bs)) ∗
+      ((ownFrag (fragRegsExcl rb') ∗ ownFrag (fragPtsTo ea dq bs)) -∗ ExecAtRaw onExit nextPc)) ⊢
+      ExecAtRaw onExit pc := by
+  have h := step_exec_raw (onExit := onExit) (pc := pc) (word := word)
+    (inst := .ldxr sz acq rn rt)
+    (P := iprop(ownFrag (fragRegs rb) ∗ ownFrag (fragPtsTo ea dq bs)))
+    (Q := fun pc' => iprop(⌜pc' = nextPc⌝ ∗ (ownFrag (fragRegsExcl rb') ∗ ownFrag (fragPtsTo ea dq bs))))
+    halign hdec ?_
+  · exact (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl cont_eq_elim)).trans h
+  · intro mon s hrun hpc hfetch
+    rw [arm64ExclMonNext_ldxr hfetch]
+    have hdrop :
+        iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+          (ownFrag (fragRegs rb) ∗ ownFrag (fragPtsTo ea dq bs))) ⊢
+        iprop(StateInterpMon mon s ∗ ownFrag (fragRegs rb • fragPtsTo ea dq bs)) := by
+      rw [ownFrag_op]
+      exact Iris.BI.sep_mono .rfl Iris.BI.sep_elim_right
+    refine hdrop.trans ?_
+    refine (assert_pure_l (stateInterpMon_ownFrag_rel mon s _)).trans (pure_sep_elim_l fun hrel0 => ?_)
+    have hrb : MachineRegs.ofState s = rb := (exclOptRel_op_some_frame_none hrel0.1).2
+    have hrel_pts : MachineRelProp s (fragPtsTo ea dq bs • fragRegs rb) := by
+      rw [Iris.ORA.comm]; exact hrel0
+    obtain ⟨_, hcan, hrbytes, hr8⟩ := canRead_and_readBytes_of_fragPtsTo hrel_pts
+    obtain ⟨hst', hpc', hrb', hmem', htpidr', hbrks', hbrk', hphys', hfs', htrace', hsa', hsas', hsm', hsp', hexcl'⟩ :=
+      heval s hrun hpc hrb hcan hrbytes hr8
+    have hmon_true : ((execInstPure (.ldxr sz acq rn rt) s).status == .Running) = true := by
+      rw [hst']; rfl
+    rw [hmon_true]
+    refine (stateInterpMon_ownFrag_bupd_update_setMon (mon := mon) (mon' := true)
+      (x := none) (x' := some true)
+      (b := fragRegs rb • fragPtsTo ea dq bs)
+      (b' := fragRegsExcl rb' • fragPtsTo ea dq bs) (fun bf hrel => by
+        rw [← Iris.ORA.assoc] at hrel ⊢
+        exact machineRelProp_update_regs hrb' hmem' htpidr' ⟨hbrks', hbrk'⟩ hphys' hfs' htrace' hsa' hsas' hexcl' hrel hsm' hsp'
+          (execInstPure_icache_rank_mono (.ldxr sz acq rn rt) s)
+          (congrArg AsmCore.LinuxOsState.isStackByte (execInstPure_os_eq (.ldxr sz acq rn rt) s)))
+      (fun h => execInstPure_userVaMapped _ h)
+      (execInstPure_sigStateInv _ hst') rfl rfl rfl
+      (fun h => (execInstPure_fpcr_eq _ (fun _ hc => by cases hc)).trans h)
+      (hmov := fun h => execInstPure_pendingMovprfx_none _ h)
+      (hzva := execInstPure_zvaGranule _ s)
+      (hcl := execInstPure_cacheLine _ s)
+      (hcpu := execInstPure_cpu _ s)).trans ?_
+    rw [ownFrag_op]
+    apply Iris.BIUpdate.mono
+    refine Iris.BI.exists_intro_trans nextPc ?_
+    refine pure_sep_intro_l ⟨hst', hpc'⟩ ?_
+    exact Iris.BI.sep_mono .rfl (pure_sep_intro_l rfl .rfl)
+
+/-- Load-Exclusive (`LDXR*` / `LDAXR*`) step refreshing an already-active local exclusive
+    reservation (`fragRegsExcl rb → fragRegsExcl rb'`). -/
+theorem step_ldxr_mem_read_excl_raw {onExit : ProcessOutcome → Prop} {pc nextPc ea : BitVec 64}
+    {word : BitVec 32} {sz : MemWidth} {acq : Bool} {rn rt : Reg}
+    {rb rb' : MachineRegs} {dq : Iris.DFrac} {bs : List (BitVec 8)}
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some (.ldxr sz acq rn rt))
+    (heval : ∀ s : State, s.status = .Running → s.pc = pc → MachineRegs.ofState s = rb →
+      s.mem.canRead ea bs.length = true →
+      s.mem.readBytes ea bs.length = bs →
+      (∀ (i : Nat) (hi : i < bs.length), s.mem.read8 (ea + BitVec.ofNat 64 i) = bs[i]'hi) →
+      let s' := execInstPure (.ldxr sz acq rn rt) s
+      s'.status = .Running ∧
+      s'.pc = nextPc ∧
+      MachineRegs.ofState s' = rb' ∧
+      s'.mem = s.mem ∧
+      s'.tpidrEl0 = s.tpidrEl0 ∧
+      s'.brkStart = s.brkStart ∧
+      s'.brk = s.brk ∧
+      s'.physMemAvail = s.physMemAvail ∧
+      s'.fs = s.fs ∧
+      s'.trace = s.trace ∧
+      s'.sigActions = s.sigActions ∧
+      s'.sigAltStack = s.sigAltStack ∧
+      s'.sigMask = s.sigMask ∧
+      s'.sigPending = s.sigPending ∧
+      s'.exclFails = s.exclFails) :
+    iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+      (ownFrag (fragRegsExcl rb) ∗ ownFrag (fragPtsTo ea dq bs)) ∗
+      ((ownFrag (fragRegsExcl rb') ∗ ownFrag (fragPtsTo ea dq bs)) -∗ ExecAtRaw onExit nextPc)) ⊢
+      ExecAtRaw onExit pc := by
+  have hinner :
+      iprop(ownFrag (fragRegsExcl rb) ∗ ownFrag (fragPtsTo ea dq bs)) ⊢
+      iprop(|==> (ownFrag (fragRegs rb) ∗ ownFrag (fragPtsTo ea dq bs))) :=
+    (Iris.BI.sep_mono (ownFrag_regsExcl_to_regs rb) .rfl).trans Iris.BIUpdate.frame_right
+  have hmid :
+      iprop((ownFrag (fragRegsExcl rb) ∗ ownFrag (fragPtsTo ea dq bs)) ∗
+        ((ownFrag (fragRegsExcl rb') ∗ ownFrag (fragPtsTo ea dq bs)) -∗ ExecAtRaw onExit nextPc)) ⊢
+      iprop(|==> ((ownFrag (fragRegs rb) ∗ ownFrag (fragPtsTo ea dq bs)) ∗
+        ((ownFrag (fragRegsExcl rb') ∗ ownFrag (fragPtsTo ea dq bs)) -∗ ExecAtRaw onExit nextPc))) :=
+    (Iris.BI.sep_mono hinner .rfl).trans Iris.BIUpdate.frame_right
+  refine ((Iris.BI.sep_mono .rfl hmid).trans
+    (Iris.BI.sep_symm.trans (Iris.BIUpdate.frame_right.trans (Iris.BIUpdate.mono Iris.BI.sep_symm)))).trans
+    ((Iris.BIUpdate.mono (step_ldxr_mem_read_raw halign hdec heval)).trans bupd_execAtRaw)
+
+/-- `CLREX` (`Instr.barrier crm 2#3`) step clearing the local exclusive monitor (`mon' = false`)
+    over `fragRegs rb → fragRegs rb`. -/
+theorem step_clrex_raw {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {word : BitVec 32}
+    {crm : BitVec 4} {rb : MachineRegs}
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some (.barrier crm 2#3)) :
+    iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+      ownFrag (fragRegs rb) ∗
+      (ownFrag (fragRegs rb) -∗ ExecAtRaw onExit (pc + 4#64))) ⊢
+      ExecAtRaw onExit pc := by
+  have h := step_exec_raw (onExit := onExit) (pc := pc) (word := word)
+    (inst := .barrier crm 2#3)
+    (P := ownFrag (fragRegs rb))
+    (Q := fun pc' => iprop(⌜pc' = pc + 4#64⌝ ∗ ownFrag (fragRegs rb)))
+    halign hdec ?_
+  · exact (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl cont_eq_elim)).trans h
+  · intro mon s hrun hpc hfetch
+    simp only [arm64ExclMonNext_barrier hfetch, beq_self_eq_true, ↓reduceIte]
+    have hdrop :
+        iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ ownFrag (fragRegs rb)) ⊢
+        iprop(StateInterpMon mon s ∗ ownFrag (fragRegs rb)) :=
+      Iris.BI.sep_mono .rfl Iris.BI.sep_elim_right
+    refine hdrop.trans ?_
+    refine (assert_pure_l (stateInterpMon_ownFrag_rel mon s (fragRegs rb))).trans
+      (pure_sep_elim_l fun hrel0 => ?_)
+    have hrb : MachineRegs.ofState s = rb := hrel0.1
+    refine (stateInterpMon_ownFrag_bupd_update_anyMon (mon := mon) (mon' := false)
+      (s := s) (s' := execInstPure (.barrier crm 2#3) s) (b := fragRegs rb) (b' := fragRegs rb)
+      (fun bf hrel =>
+        machineRelProp_update_regs (s := s) (s' := execInstPure (.barrier crm 2#3) s)
+          hrb rfl rfl ⟨rfl, rfl⟩ rfl rfl rfl rfl rfl rfl hrel rfl rfl)
+      (fun h => h) (fun h => h)).trans ?_
+    apply Iris.BIUpdate.mono
+    refine Iris.BI.exists_intro_trans (pc + 4#64) ?_
+    refine pure_sep_intro_l ⟨hrun, by simp [execInstPure, CpuState.advancePC, CpuState.clearExclMon, hpc]⟩ ?_
+    exact Iris.BI.sep_mono .rfl (pure_sep_intro_l rfl .rfl)
+
+/-- `CLREX` (`Instr.barrier crm 2#3`) step clearing an active exclusive reservation
+    (`fragRegsExcl rb → fragRegs rb`). -/
+theorem step_clrex_excl_raw {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {word : BitVec 32}
+    {crm : BitVec 4} {rb : MachineRegs}
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some (.barrier crm 2#3)) :
+    iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+      ownFrag (fragRegsExcl rb) ∗
+      (ownFrag (fragRegs rb) -∗ ExecAtRaw onExit (pc + 4#64))) ⊢
+      ExecAtRaw onExit pc := by
+  have hmid :
+      iprop(ownFrag (fragRegsExcl rb) ∗ (ownFrag (fragRegs rb) -∗ ExecAtRaw onExit (pc + 4#64))) ⊢
+      iprop(|==> (ownFrag (fragRegs rb) ∗ (ownFrag (fragRegs rb) -∗ ExecAtRaw onExit (pc + 4#64)))) :=
+    (Iris.BI.sep_mono (ownFrag_regsExcl_to_regs rb) .rfl).trans Iris.BIUpdate.frame_right
+  refine ((Iris.BI.sep_mono .rfl hmid).trans
+    (Iris.BI.sep_symm.trans (Iris.BIUpdate.frame_right.trans (Iris.BIUpdate.mono Iris.BI.sep_symm)))).trans
+    ((Iris.BIUpdate.mono (step_clrex_raw halign hdec)).trans bupd_execAtRaw)
+
+/-- `CLREX` (`Instr.barrier crm 2#3`) step clearing an exact active exclusive reservation
+    (`fragRegsExclAt rb ea sz → fragRegs rb`). -/
+theorem step_clrex_exclAt_raw {onExit : ProcessOutcome → Prop} {pc ea : BitVec 64} {sz : Nat}
+    {word : BitVec 32} {crm : BitVec 4} {rb : MachineRegs}
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some (.barrier crm 2#3)) :
+    iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+      ownFrag (fragRegsExclAt rb ea sz) ∗
+      (ownFrag (fragRegs rb) -∗ ExecAtRaw onExit (pc + 4#64))) ⊢
+      ExecAtRaw onExit pc := by
+  have hmid :
+      iprop(ownFrag (fragRegsExclAt rb ea sz) ∗ (ownFrag (fragRegs rb) -∗ ExecAtRaw onExit (pc + 4#64))) ⊢
+      iprop(|==> (ownFrag (fragRegs rb) ∗ (ownFrag (fragRegs rb) -∗ ExecAtRaw onExit (pc + 4#64)))) :=
+    (Iris.BI.sep_mono (ownFrag_regsExclAt_to_regs rb ea sz) .rfl).trans Iris.BIUpdate.frame_right
+  refine ((Iris.BI.sep_mono .rfl hmid).trans
+    (Iris.BI.sep_symm.trans (Iris.BIUpdate.frame_right.trans (Iris.BIUpdate.mono Iris.BI.sep_symm)))).trans
+    ((Iris.BIUpdate.mono (step_clrex_raw halign hdec)).trans bupd_execAtRaw)
+
+/-- Load-Exclusive (`LDXR*` / `LDAXR*`) step setting the exact architectural exclusive monitor
+    reservation `s'.exclMon = some ⟨ea, sz.bytes⟩` and upgrading `fragRegs rb` to
+    `fragRegsExclAt rb' ea sz.bytes`. -/
+theorem step_ldxr_mem_read_at_raw {onExit : ProcessOutcome → Prop} {pc nextPc ea : BitVec 64}
+    {word : BitVec 32} {sz : MemWidth} {acq : Bool} {rn rt : Reg}
+    {rb rb' : MachineRegs} {dq : Iris.DFrac} {bs : List (BitVec 8)}
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some (.ldxr sz acq rn rt))
+    (heval : ∀ s : State, s.status = .Running → s.pc = pc → MachineRegs.ofState s = rb →
+      UserVaMapped s.mem →
+      s.mem.canRead ea bs.length = true →
+      s.mem.readBytes ea bs.length = bs →
+      (∀ (i : Nat) (hi : i < bs.length), s.mem.read8 (ea + BitVec.ofNat 64 i) = bs[i]'hi) →
+      let s' := execInstPure (.ldxr sz acq rn rt) s
+      s'.status = .Running ∧
+      s'.pc = nextPc ∧
+      MachineRegs.ofState s' = rb' ∧
+      s'.mem = s.mem ∧
+      s'.tpidrEl0 = s.tpidrEl0 ∧
+      s'.brkStart = s.brkStart ∧
+      s'.brk = s.brk ∧
+      s'.physMemAvail = s.physMemAvail ∧
+      s'.fs = s.fs ∧
+      s'.trace = s.trace ∧
+      s'.sigActions = s.sigActions ∧
+      s'.sigAltStack = s.sigAltStack ∧
+      s'.sigMask = s.sigMask ∧
+      s'.sigPending = s.sigPending ∧
+      s'.exclFails = s.exclFails ∧
+      s'.exclMon = some ⟨ea, sz.bytes⟩) :
+    iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+      (ownFrag (fragRegs rb) ∗ ownFrag (fragPtsTo ea dq bs)) ∗
+      ((ownFrag (fragRegsExclAt rb' ea sz.bytes) ∗ ownFrag (fragPtsTo ea dq bs)) -∗
+        ExecAtRaw onExit nextPc)) ⊢
+      ExecAtRaw onExit pc := by
+  have h := step_exec_raw (onExit := onExit) (pc := pc) (word := word)
+    (inst := .ldxr sz acq rn rt)
+    (P := iprop(ownFrag (fragRegs rb) ∗ ownFrag (fragPtsTo ea dq bs)))
+    (Q := fun pc' => iprop(⌜pc' = nextPc⌝ ∗
+      (ownFrag (fragRegsExclAt rb' ea sz.bytes) ∗ ownFrag (fragPtsTo ea dq bs))))
+    halign hdec ?_
+  · exact (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl cont_eq_elim)).trans h
+  · intro mon s hrun hpc hfetch
+    rw [arm64ExclMonNext_ldxr hfetch]
+    have hdrop :
+        iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+          (ownFrag (fragRegs rb) ∗ ownFrag (fragPtsTo ea dq bs))) ⊢
+        iprop(StateInterpMon mon s ∗ ownFrag (fragRegs rb • fragPtsTo ea dq bs)) := by
+      rw [ownFrag_op]
+      exact Iris.BI.sep_mono .rfl Iris.BI.sep_elim_right
+    refine hdrop.trans ?_
+    refine (assert_pure_l (stateInterpMon_ownFrag_rel_va_sig mon s _)).trans
+      (pure_sep_elim_l fun ⟨hva, _, hrel0⟩ => ?_)
+    have hrb : MachineRegs.ofState s = rb := (exclOptRel_op_some_frame_none hrel0.1).2
+    have hrel_pts : MachineRelProp s (fragPtsTo ea dq bs • fragRegs rb) := by
+      rw [Iris.ORA.comm]; exact hrel0
+    obtain ⟨_, hcan, hrbytes, hr8⟩ := canRead_and_readBytes_of_fragPtsTo hrel_pts
+    obtain ⟨hst', hpc', hrb', hmem', htpidr', hbrks', hbrk', hphys', hfs', htrace',
+        hsa', hsas', hsm', hsp', hexcl', hmon'⟩ :=
+      heval s hrun hpc hrb hva hcan hrbytes hr8
+    have hmon_true : ((execInstPure (.ldxr sz acq rn rt) s).status == .Running) = true := by
+      rw [hst']; rfl
+    rw [hmon_true]
+    refine (stateInterpMon_ownFrag_bupd_update_setMonAt (mon := mon)
+      (x := none) (ea := ea) (sz := sz.bytes)
+      (b := fragRegs rb • fragPtsTo ea dq bs)
+      (b' := fragRegsExclAt rb' ea sz.bytes • fragPtsTo ea dq bs) (fun bf hrel => by
+        rw [← Iris.ORA.assoc] at hrel ⊢
+        exact machineRelProp_update_regs hrb' hmem' htpidr' ⟨hbrks', hbrk'⟩ hphys' hfs' htrace' hsa' hsas' hexcl' hrel hsm' hsp'
+          (execInstPure_icache_rank_mono (.ldxr sz acq rn rt) s)
+          (congrArg AsmCore.LinuxOsState.isStackByte (execInstPure_os_eq (.ldxr sz acq rn rt) s)))
+      hmon'
+      (fun h => execInstPure_userVaMapped _ h)
+      (execInstPure_sigStateInv _ hst') rfl rfl
+      (fun h => (execInstPure_fpcr_eq _ (fun _ hc => by cases hc)).trans h)
+      (hmov := fun h => execInstPure_pendingMovprfx_none _ h)
+      (hzva := execInstPure_zvaGranule _ s)
+      (hcl := execInstPure_cacheLine _ s)
+      (hcpu := execInstPure_cpu _ s)).trans ?_
+    rw [ownFrag_op]
+    apply Iris.BIUpdate.mono
+    refine Iris.BI.exists_intro_trans nextPc ?_
+    refine pure_sep_intro_l ⟨hst', hpc'⟩ ?_
+    exact Iris.BI.sep_mono .rfl (pure_sep_intro_l rfl .rfl)
+
+/-- `MRS Xt, DCZID_EL0` (`Instr.sysReg true 0x5807#15 rt`) step minting the persistent
+    `fragZvaGranule g` token for the runtime `s.zvaGranule` (`CacheLineSize.b64` or `.b128`). -/
+theorem step_mrs_dczid_raw {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {word : BitVec 32}
+    {rt : Reg} {rb : MachineRegs}
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some (.sysReg true 0x5807#15 rt)) :
+    iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+      ownFrag (fragRegs rb) ∗
+      (∀ g : AsmCore.CacheLineSize,
+        (ownFrag (fragZvaGranule g) ∗ ownFrag (fragRegs (rb.writeReg64 rt (dczidVal g)))) -∗
+          ExecAtRaw onExit (pc + 4#64))) ⊢
+      ExecAtRaw onExit pc := by
+  have h := step_exec_raw (onExit := onExit) (pc := pc) (word := word)
+    (inst := .sysReg true 0x5807#15 rt)
+    (P := ownFrag (fragRegs rb))
+    (Q := fun pc' => iprop(⌜pc' = pc + 4#64⌝ ∗
+      ∃ g : AsmCore.CacheLineSize,
+        ownFrag (fragZvaGranule g) ∗ ownFrag (fragRegs (rb.writeReg64 rt (dczidVal g)))))
+    halign hdec ?_
+  · refine (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl ?_)).trans h
+    refine Iris.BI.forall_intro fun pc' => Iris.BI.wand_intro ?_
+    refine Iris.BI.sep_symm.trans (Iris.BI.sep_assoc.mp.trans (pure_sep_elim_l fun hpc' => ?_))
+    subst hpc'
+    refine Iris.BI.sep_exists_right.mp.trans (Iris.BI.exists_elim fun g => ?_)
+    exact (Iris.BI.sep_mono .rfl (Iris.BI.forall_elim g)).trans (Iris.BI.sep_symm.trans (Iris.BI.wand_elim .rfl))
+  · intro mon s hrun hpc _
+    have hdrop :
+        iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ ownFrag (fragRegs rb)) ⊢
+        iprop(StateInterpMon mon s ∗ ownFrag (fragRegs rb)) :=
+      Iris.BI.sep_mono .rfl Iris.BI.sep_elim_right
+    refine hdrop.trans ?_
+    refine (assert_pure_l (stateInterpMon_ownFrag_rel mon s (fragRegs rb))).trans
+      (pure_sep_elim_l fun hrel0 => ?_)
+    have hrb : MachineRegs.ofState s = rb := hrel0.1
+    have heval_eq : execInstPure (.sysReg true 0x5807#15 rt) s =
+        (s.writeReg64 rt (dczidVal s.zvaGranule)).advancePC := rfl
+    have hupd :
+        iprop(StateInterpMon mon s ∗ ownFrag (fragRegs rb)) ⊢
+        iprop(|==> (StateInterpMon (arm64ExclMonNext Program.pureMem s (execInstPure (.sysReg true 0x5807#15 rt) s) mon)
+          (execInstPure (.sysReg true 0x5807#15 rt) s) ∗
+          ownFrag (fragRegs (rb.writeReg64 rt (dczidVal s.zvaGranule))))) :=
+      stateInterpMon_ownFrag_bupd_update_anyMon
+        (mon' := arm64ExclMonNext Program.pureMem s (execInstPure (.sysReg true 0x5807#15 rt) s) mon)
+        (s' := execInstPure (.sysReg true 0x5807#15 rt) s)
+        (fun bf hrel => by
+          refine machineRelProp_update_regs ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ hrel
+            (by rw [heval_eq]; cases rt <;> rfl) (by rw [heval_eq]; cases rt <;> rfl)
+            (fun _ => by rw [heval_eq]; cases rt <;> exact Nat.le_refl _)
+          · rw [heval_eq, MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64, hrb]
+          · rw [heval_eq]; rfl
+          · rw [heval_eq]; rfl
+          · rw [heval_eq]; exact ⟨rfl, rfl⟩
+          · rw [heval_eq]; rfl
+          · rw [heval_eq]; rfl
+          · rw [heval_eq]; rfl
+          · rw [heval_eq]; cases rt <;> rfl
+          · rw [heval_eq]; cases rt <;> rfl
+          · rw [heval_eq]; cases rt <;> rfl)
+        (fun h => execInstPure_userVaMapped _ h)
+        (fun h => by rw [heval_eq]; cases rt <;> exact h)
+        (hinv := fun h => by rw [heval_eq]; cases rt <;> exact h)
+        (hmov := fun h => by rw [heval_eq]; cases rt <;> exact h)
+        (hzva := by rw [heval_eq]; cases rt <;> rfl)
+        (hcl := by rw [heval_eq]; cases rt <;> rfl)
+        (hcpu := by rw [heval_eq]; cases rt <;> rfl)
+    refine hupd.trans ((Iris.BIUpdate.mono ?_).trans Iris.BIUpdate.trans)
+    have hmint := stateInterpOomMon_mint_zvaGranule false
+      (arm64ExclMonNext Program.pureMem s (execInstPure (.sysReg true 0x5807#15 rt) s) mon)
+      (execInstPure (.sysReg true 0x5807#15 rt) s)
+    have hzva_eq : (execInstPure (.sysReg true 0x5807#15 rt) s).zvaGranule = s.zvaGranule := by
+      rw [heval_eq]; cases rt <;> rfl
+    rw [hzva_eq] at hmint
+    refine ((Iris.BI.sep_mono hmint .rfl).trans Iris.BIUpdate.frame_right).trans (Iris.BIUpdate.mono ?_)
+    refine Iris.BI.exists_intro_trans (pc + 4#64) ?_
+    have hst' : (execInstPure (.sysReg true 0x5807#15 rt) s).status = .Running := by
+      rw [heval_eq]; cases rt <;> exact hrun
+    have hpc' : (execInstPure (.sysReg true 0x5807#15 rt) s).pc = pc + 4#64 := by
+      rw [heval_eq]; cases rt <;> simp [CpuState.advancePC, CpuState.writeReg64, hpc]
+    refine pure_sep_intro_l ⟨hst', hpc'⟩ ?_
+    refine Iris.BI.sep_assoc.mp.trans (Iris.BI.sep_mono .rfl ?_)
+    refine pure_sep_intro_l rfl ?_
+    exact Iris.BI.exists_intro_trans s.zvaGranule .rfl
+
+/-- `MRS Xt, CTR_EL0` (`Instr.sysReg true 0x5801#15 rt`) step minting the persistent
+    `fragCacheLine c` token for the runtime `s.cacheLine` (`CacheLineSize.b64` or `.b128`). -/
+theorem step_mrs_ctr_raw {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {word : BitVec 32}
+    {rt : Reg} {rb : MachineRegs}
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some (.sysReg true 0x5801#15 rt)) :
+    iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+      ownFrag (fragRegs rb) ∗
+      (∀ c : AsmCore.CacheLineSize,
+        (ownFrag (fragCacheLine c) ∗ ownFrag (fragRegs (rb.writeReg64 rt (ctrEl0ValOf c)))) -∗
+          ExecAtRaw onExit (pc + 4#64))) ⊢
+      ExecAtRaw onExit pc := by
+  have h := step_exec_raw (onExit := onExit) (pc := pc) (word := word)
+    (inst := .sysReg true 0x5801#15 rt)
+    (P := ownFrag (fragRegs rb))
+    (Q := fun pc' => iprop(⌜pc' = pc + 4#64⌝ ∗
+      ∃ c : AsmCore.CacheLineSize,
+        ownFrag (fragCacheLine c) ∗ ownFrag (fragRegs (rb.writeReg64 rt (ctrEl0ValOf c)))))
+    halign hdec ?_
+  · refine (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl ?_)).trans h
+    refine Iris.BI.forall_intro fun pc' => Iris.BI.wand_intro ?_
+    refine Iris.BI.sep_symm.trans (Iris.BI.sep_assoc.mp.trans (pure_sep_elim_l fun hpc' => ?_))
+    subst hpc'
+    refine Iris.BI.sep_exists_right.mp.trans (Iris.BI.exists_elim fun c => ?_)
+    exact (Iris.BI.sep_mono .rfl (Iris.BI.forall_elim c)).trans (Iris.BI.sep_symm.trans (Iris.BI.wand_elim .rfl))
+  · intro mon s hrun hpc _
+    have hdrop :
+        iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ ownFrag (fragRegs rb)) ⊢
+        iprop(StateInterpMon mon s ∗ ownFrag (fragRegs rb)) :=
+      Iris.BI.sep_mono .rfl Iris.BI.sep_elim_right
+    refine hdrop.trans ?_
+    refine (assert_pure_l (stateInterpMon_ownFrag_rel mon s (fragRegs rb))).trans
+      (pure_sep_elim_l fun hrel0 => ?_)
+    have hrb : MachineRegs.ofState s = rb := hrel0.1
+    have heval_eq : execInstPure (.sysReg true 0x5801#15 rt) s =
+        (s.writeReg64 rt (ctrEl0ValOf s.cacheLine)).advancePC := rfl
+    have hupd :
+        iprop(StateInterpMon mon s ∗ ownFrag (fragRegs rb)) ⊢
+        iprop(|==> (StateInterpMon (arm64ExclMonNext Program.pureMem s (execInstPure (.sysReg true 0x5801#15 rt) s) mon)
+          (execInstPure (.sysReg true 0x5801#15 rt) s) ∗
+          ownFrag (fragRegs (rb.writeReg64 rt (ctrEl0ValOf s.cacheLine))))) :=
+      stateInterpMon_ownFrag_bupd_update_anyMon
+        (mon' := arm64ExclMonNext Program.pureMem s (execInstPure (.sysReg true 0x5801#15 rt) s) mon)
+        (s' := execInstPure (.sysReg true 0x5801#15 rt) s)
+        (fun bf hrel => by
+          refine machineRelProp_update_regs ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ hrel
+            (by rw [heval_eq]; cases rt <;> rfl) (by rw [heval_eq]; cases rt <;> rfl)
+            (fun _ => by rw [heval_eq]; cases rt <;> exact Nat.le_refl _)
+          · rw [heval_eq, MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64, hrb]
+          · rw [heval_eq]; rfl
+          · rw [heval_eq]; rfl
+          · rw [heval_eq]; exact ⟨rfl, rfl⟩
+          · rw [heval_eq]; rfl
+          · rw [heval_eq]; rfl
+          · rw [heval_eq]; rfl
+          · rw [heval_eq]; cases rt <;> rfl
+          · rw [heval_eq]; cases rt <;> rfl
+          · rw [heval_eq]; cases rt <;> rfl)
+        (fun h => execInstPure_userVaMapped _ h)
+        (fun h => by rw [heval_eq]; cases rt <;> exact h)
+        (hinv := fun h => by rw [heval_eq]; cases rt <;> exact h)
+        (hmov := fun h => by rw [heval_eq]; cases rt <;> exact h)
+        (hzva := by rw [heval_eq]; cases rt <;> rfl)
+        (hcl := by rw [heval_eq]; cases rt <;> rfl)
+        (hcpu := by rw [heval_eq]; cases rt <;> rfl)
+    refine hupd.trans ((Iris.BIUpdate.mono ?_).trans Iris.BIUpdate.trans)
+    have hmint := stateInterpOomMon_mint_cacheLine false
+      (arm64ExclMonNext Program.pureMem s (execInstPure (.sysReg true 0x5801#15 rt) s) mon)
+      (execInstPure (.sysReg true 0x5801#15 rt) s)
+    have hcl_eq : (execInstPure (.sysReg true 0x5801#15 rt) s).cacheLine = s.cacheLine := by
+      rw [heval_eq]; cases rt <;> rfl
+    rw [hcl_eq] at hmint
+    refine ((Iris.BI.sep_mono hmint .rfl).trans Iris.BIUpdate.frame_right).trans (Iris.BIUpdate.mono ?_)
+    refine Iris.BI.exists_intro_trans (pc + 4#64) ?_
+    have hst' : (execInstPure (.sysReg true 0x5801#15 rt) s).status = .Running := by
+      rw [heval_eq]; cases rt <;> exact hrun
+    have hpc' : (execInstPure (.sysReg true 0x5801#15 rt) s).pc = pc + 4#64 := by
+      rw [heval_eq]; cases rt <;> simp [CpuState.advancePC, CpuState.writeReg64, hpc]
+    refine pure_sep_intro_l ⟨hst', hpc'⟩ ?_
+    refine Iris.BI.sep_assoc.mp.trans (Iris.BI.sep_mono .rfl ?_)
+    refine pure_sep_intro_l rfl ?_
+    exact Iris.BI.exists_intro_trans s.cacheLine .rfl
+
+private theorem list_replicate_add {α : Type} (a b : Nat) (x : α) :
+    List.replicate (a + b) x = List.replicate a x ++ List.replicate b x := by
+  induction a with
+  | zero => simp
+  | succ a ih =>
+    rw [Nat.succ_add, List.replicate_succ, List.replicate_succ, List.cons_append, ih]
+
+private theorem simdStoreRegs_zero_quads_eq_writeBytes (k : Nat) (vt : BitVec 5)
+    (ea : BitVec 64) (m : Memory) :
+    simdStoreRegs .Q128 (fun _ => 0#128) k vt ea m =
+      m.writeBytes ea (List.replicate (k * 16) 0#8) := by
+  induction k generalizing vt ea m with
+  | zero => rfl
+  | succ k ih =>
+    dsimp only [simdStoreRegs]
+    have hq : m.writeSimdSized .Q128 ea 0#128 = m.writeBytes ea (List.replicate 16 0#8) := by
+      change m.write128 ea 0#128 = _
+      rw [write128_eq_writeBytes]
+      rfl
+    rw [hq, ih]
+    have hrep : List.replicate ((k + 1) * 16) (0#8 : BitVec 8) =
+        List.replicate 16 0#8 ++ List.replicate (k * 16) 0#8 := by
+      rw [show (k + 1) * 16 = 16 + k * 16 by omega, list_replicate_add]
+    rw [hrep]
+    have hstep : SimdMemSize.Q128.bytes = (List.replicate 16 (0#8 : BitVec 8)).length := rfl
+    rw [hstep, writeBytes_append]
+
+private theorem toNat_lt_2_48_of_and_alignMask_lt (x : BitVec 64) (g : AsmCore.CacheLineSize)
+    (h : (x &&& g.alignMask).toNat < 2 ^ 48) :
+    x.toNat < 2 ^ 48 := by
+  have hhi : (x &&& g.alignMask) >>> 48 = x >>> 48 := by
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    simp only [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_and]
+    by_cases hlt : 48 + i < 64
+    · have hm : g.alignMask.getLsbD (48 + i) = true := by
+        have hi16 : i < 16 := by omega
+        cases g with
+        | b64 => revert i hi16; decide
+        | b128 => revert i hi16; decide
+      rw [hm, Bool.and_true]
+    · have h1 : x.getLsbD (48 + i) = false := BitVec.getLsbD_of_ge x (48 + i) (by omega)
+      rw [h1, Bool.false_and]
+  have hdiv : x.toNat / 2 ^ 48 = (x &&& g.alignMask).toNat / 2 ^ 48 := by
+    have hnat := congrArg BitVec.toNat hhi
+    simp only [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow] at hnat
+    exact hnat.symm
+  have hzero : (x &&& g.alignMask).toNat / 2 ^ 48 = 0 := Nat.div_eq_of_lt h
+  rw [hzero] at hdiv
+  have := Nat.div_add_mod x.toNat (2 ^ 48)
+  have := Nat.mod_lt x.toNat (show 0 < 2 ^ 48 by decide)
+  omega
+
+/-- `DC ZVA, Xt` (`Instr.dcZva rt`) onto uninitialized writable bytes, parameterized by the
+    persistent `fragZvaGranule g` token (`64B` for `.b64` or `128B` for `.b128`). -/
+theorem step_dc_zva_uninit_raw {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {word : BitVec 32} {rt : Reg} {rb : MachineRegs} {g : AsmCore.CacheLineSize}
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some (.dcZva rt)) :
+    let ea := rb.readReg64 rt &&& g.alignMask
+    iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+      (ownFrag (fragZvaGranule g) ∗ ownFrag (fragRegs rb) ∗ ownFrag (fragPtsToUninit ea g.bytes)) ∗
+      ((ownFrag (fragZvaGranule g) ∗ ownFrag (fragRegs rb) ∗
+        ownFrag (fragPtsTo ea (.own 1) (List.replicate g.bytes 0#8))) -∗
+          ExecAtRaw onExit (pc + 4#64))) ⊢
+      ExecAtRaw onExit pc := by
+  intro ea
+  have h := step_exec_raw (onExit := onExit) (pc := pc) (word := word) (inst := .dcZva rt)
+    (P := iprop(ownFrag (fragZvaGranule g) ∗ ownFrag (fragRegs rb) ∗ ownFrag (fragPtsToUninit ea g.bytes)))
+    (Q := fun pc' => iprop(⌜pc' = pc + 4#64⌝ ∗
+      (ownFrag (fragZvaGranule g) ∗ ownFrag (fragRegs rb) ∗
+        ownFrag (fragPtsTo ea (.own 1) (List.replicate g.bytes 0#8)))))
+    halign hdec ?_
+  · exact (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl cont_eq_elim)).trans h
+  · intro mon s hrun hpc _
+    have hdrop :
+        iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+          (ownFrag (fragZvaGranule g) ∗ ownFrag (fragRegs rb) ∗ ownFrag (fragPtsToUninit ea g.bytes))) ⊢
+        iprop(StateInterpMon mon s ∗
+          ownFrag (fragZvaGranule g • (fragRegs rb • fragPtsToUninit ea g.bytes))) := by
+      rw [ownFrag_op, ownFrag_op]
+      exact Iris.BI.sep_mono .rfl Iris.BI.sep_elim_right
+    refine hdrop.trans ?_
+    refine (assert_pure_l (stateInterpOomMon_ownFrag_rel_va_sig_inv_mon_hw false mon s _)).trans
+      (pure_sep_elim_l fun ⟨hva, _, _, hrel0, _, hhw0⟩ => ?_)
+    have hg_eq : s.zvaGranule = g := by
+      have hag : (fragZvaGranule g • (fragRegs rb • fragPtsToUninit ea g.bytes)).hwMon.zvaGranule =
+          some (Iris.toAgree ⟨g⟩) := rfl
+      have heq := hhw0.2.1 _ hag
+      exact congrArg DiscreteVal.val (Iris.toAgree.inj (Iris.OFE.Dist.of_eq (n := 0) heq)).symm
+    have hrest1 : MachineRelProp s (fragRegs rb • fragPtsToUninit ea g.bytes) :=
+      machineRelProp_mono hrel0 ⟨_, Iris.ORA.comm⟩
+    have hrb : MachineRegs.ofState s = rb := (exclOptRel_op_some_frame_none hrest1.1).2
+    have hrel_uninit : MachineRelProp s (fragPtsToUninit ea g.bytes • fragRegs rb) := by
+      rw [Iris.ORA.comm]; exact hrest1
+    obtain ⟨_, hcw⟩ := canWrite_of_fragPtsToUninit hrel_uninit
+    have hpos : 0 < g.bytes := by cases g <;> decide
+    have hle64 : g.bytes ≤ 2 ^ 64 := by cases g <;> decide
+    have hea_va : ea.toNat + g.bytes ≤ USER_VA_LIMIT := va_bound_of_canWrite hva hpos hle64 hcw
+    have hea_lt : ea.toNat < 2 ^ 48 := by unfold USER_VA_LIMIT at hea_va; omega
+    have hrt_eq : s.readReg64 rt = rb.readReg64 rt := by rw [← hrb, MachineRegs.readReg64_ofState]
+    have hrt_lt : (s.readReg64 rt).toNat < 2 ^ 48 := by
+      rw [hrt_eq]; exact toNat_lt_2_48_of_and_alignMask_lt (rb.readReg64 rt) g hea_lt
+    have huntag : s.untagDataAddr (s.readReg64 rt) = rb.readReg64 rt := by
+      rw [untagDataAddr_eq_of_lt_2_48 s hrt_lt, hrt_eq]
+    have hbytes_eq : g.quads * 16 = g.bytes := by cases g <;> rfl
+    have heval_eq : execInstPure (.dcZva rt) s =
+        (s.storeMem (s.mem.writeBytes ea (List.replicate g.bytes 0#8))).advancePC := by
+      dsimp only [execInstPure]
+      rw [hg_eq, huntag]
+      change (if !s.mem.canWrite ea g.bytes then _ else _) = _
+      rw [hcw]
+      simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+      rw [simdStoreRegs_zero_quads_eq_writeBytes, hbytes_eq]
+    refine (stateInterpMon_ownFrag_bupd_update_anyMon (mon := mon)
+      (mon' := arm64ExclMonNext Program.pureMem s (execInstPure (.dcZva rt) s) mon)
+      (s := s) (s' := execInstPure (.dcZva rt) s)
+      (b := fragZvaGranule g • (fragRegs rb • fragPtsToUninit ea g.bytes))
+      (b' := fragZvaGranule g • (fragRegs rb • fragPtsTo ea (.own 1) (List.replicate g.bytes 0#8)))
+      (fun bf hrel => by
+        have hrel_comm : MachineRelProp s
+            (fragPtsToUninit ea g.bytes • (fragRegs rb • (fragZvaGranule g • bf))) := by
+          have heq : (fragZvaGranule g • (fragRegs rb • fragPtsToUninit ea g.bytes)) • bf =
+              fragPtsToUninit ea g.bytes • (fragRegs rb • (fragZvaGranule g • bf)) := by
+            calc
+              (fragZvaGranule g • (fragRegs rb • fragPtsToUninit ea g.bytes)) • bf
+                  = fragZvaGranule g • ((fragRegs rb • fragPtsToUninit ea g.bytes) • bf) :=
+                    Iris.ORA.assoc.symm
+              _ = fragZvaGranule g • (fragPtsToUninit ea g.bytes • (fragRegs rb • bf)) :=
+                    congrArg (fun t : MachineFrag => Iris.ORA.op (fragZvaGranule g) t)
+                      (by rw [Iris.ORA.comm (x := fragRegs rb) (y := fragPtsToUninit ea g.bytes)]
+                          exact Iris.ORA.assoc.symm)
+              _ = (fragZvaGranule g • fragPtsToUninit ea g.bytes) • (fragRegs rb • bf) :=
+                    Iris.ORA.assoc
+              _ = (fragPtsToUninit ea g.bytes • fragZvaGranule g) • (fragRegs rb • bf) := by
+                    rw [Iris.ORA.comm (x := fragZvaGranule g) (y := fragPtsToUninit ea g.bytes)]
+              _ = fragPtsToUninit ea g.bytes • (fragZvaGranule g • (fragRegs rb • bf)) :=
+                    Iris.ORA.assoc.symm
+              _ = fragPtsToUninit ea g.bytes • ((fragZvaGranule g • fragRegs rb) • bf) :=
+                    congrArg (fun t : MachineFrag => Iris.ORA.op (fragPtsToUninit ea g.bytes) t)
+                      Iris.ORA.assoc
+              _ = fragPtsToUninit ea g.bytes • ((fragRegs rb • fragZvaGranule g) • bf) := by
+                    rw [Iris.ORA.comm (x := fragZvaGranule g) (y := fragRegs rb)]
+              _ = fragPtsToUninit ea g.bytes • (fragRegs rb • (fragZvaGranule g • bf)) :=
+                    congrArg (fun t : MachineFrag => Iris.ORA.op (fragPtsToUninit ea g.bytes) t)
+                      Iris.ORA.assoc.symm
+          rw [← heq]; exact hrel
+        have hstep1 := machineRelProp_setMem_writeBytes_uninit
+          (newBs := List.replicate g.bytes 0#8) (by simpa [List.length_replicate] using hrel_comm)
+        have hstep1' : MachineRelProp (s.setMem (s.mem.writeBytes ea (List.replicate g.bytes 0#8)))
+            (fragRegs rb • (fragZvaGranule g • (fragPtsTo ea (.own 1) (List.replicate g.bytes 0#8) • bf))) := by
+          have heq : fragPtsTo ea (.own 1) (List.replicate g.bytes 0#8) • (fragRegs rb • (fragZvaGranule g • bf)) =
+              fragRegs rb • (fragZvaGranule g • (fragPtsTo ea (.own 1) (List.replicate g.bytes 0#8) • bf)) := by
+            calc
+              fragPtsTo ea (.own 1) (List.replicate g.bytes 0#8) • (fragRegs rb • (fragZvaGranule g • bf))
+                  = (fragPtsTo ea (.own 1) (List.replicate g.bytes 0#8) • fragRegs rb) • (fragZvaGranule g • bf) :=
+                    Iris.ORA.assoc
+              _ = (fragRegs rb • fragPtsTo ea (.own 1) (List.replicate g.bytes 0#8)) • (fragZvaGranule g • bf) := by
+                    rw [Iris.ORA.comm (x := fragPtsTo ea (.own 1) (List.replicate g.bytes 0#8)) (y := fragRegs rb)]
+              _ = fragRegs rb • (fragPtsTo ea (.own 1) (List.replicate g.bytes 0#8) • (fragZvaGranule g • bf)) :=
+                    Iris.ORA.assoc.symm
+              _ = fragRegs rb • ((fragPtsTo ea (.own 1) (List.replicate g.bytes 0#8) • fragZvaGranule g) • bf) :=
+                    congrArg (fun t : MachineFrag => Iris.ORA.op (fragRegs rb) t) Iris.ORA.assoc
+              _ = fragRegs rb • ((fragZvaGranule g • fragPtsTo ea (.own 1) (List.replicate g.bytes 0#8)) • bf) := by
+                    rw [Iris.ORA.comm (x := fragPtsTo ea (.own 1) (List.replicate g.bytes 0#8)) (y := fragZvaGranule g)]
+              _ = fragRegs rb • (fragZvaGranule g • (fragPtsTo ea (.own 1) (List.replicate g.bytes 0#8) • bf)) :=
+                    congrArg (fun t : MachineFrag => Iris.ORA.op (fragRegs rb) t) Iris.ORA.assoc.symm
+          rw [← heq]; exact hstep1
+        have hstep2 := machineRelProp_update_regs
+          (s := s.setMem (s.mem.writeBytes ea (List.replicate g.bytes 0#8)))
+          (s' := execInstPure (.dcZva rt) s) (rb := rb) (rb' := rb)
+          (by rw [heval_eq]; exact hrb) (by rw [heval_eq]; rfl) (by rw [heval_eq]; rfl)
+          (by rw [heval_eq]; exact ⟨rfl, rfl⟩) (by rw [heval_eq]; rfl) (by rw [heval_eq]; rfl)
+          (by rw [heval_eq]; rfl) (by rw [heval_eq]; rfl) (by rw [heval_eq]; rfl)
+          (by rw [heval_eq]; rfl) hstep1' (by rw [heval_eq]; rfl) (by rw [heval_eq]; rfl)
+          (execInstPure_icache_rank_mono (.dcZva rt) s)
+          (by rw [heval_eq]; rfl)
+        have heq_out : fragRegs rb • (fragZvaGranule g • (fragPtsTo ea (.own 1) (List.replicate g.bytes 0#8) • bf)) =
+            (fragZvaGranule g • (fragRegs rb • fragPtsTo ea (.own 1) (List.replicate g.bytes 0#8))) • bf := by
+          calc
+            fragRegs rb • (fragZvaGranule g • (fragPtsTo ea (.own 1) (List.replicate g.bytes 0#8) • bf))
+                = (fragRegs rb • fragZvaGranule g) • (fragPtsTo ea (.own 1) (List.replicate g.bytes 0#8) • bf) :=
+                  Iris.ORA.assoc
+            _ = (fragZvaGranule g • fragRegs rb) • (fragPtsTo ea (.own 1) (List.replicate g.bytes 0#8) • bf) := by
+                  rw [Iris.ORA.comm (x := fragRegs rb) (y := fragZvaGranule g)]
+            _ = fragZvaGranule g • (fragRegs rb • (fragPtsTo ea (.own 1) (List.replicate g.bytes 0#8) • bf)) :=
+                  Iris.ORA.assoc.symm
+            _ = fragZvaGranule g • ((fragRegs rb • fragPtsTo ea (.own 1) (List.replicate g.bytes 0#8)) • bf) :=
+                  congrArg (fun t : MachineFrag => Iris.ORA.op (fragZvaGranule g) t) Iris.ORA.assoc
+            _ = (fragZvaGranule g • (fragRegs rb • fragPtsTo ea (.own 1) (List.replicate g.bytes 0#8))) • bf :=
+                  Iris.ORA.assoc
+        rw [← heq_out]; exact hstep2)
+      (fun h => execInstPure_userVaMapped _ h)
+      (fun h => by rw [heval_eq]; exact h)
+      (hinv := fun h => by rw [heval_eq]; exact h)
+      (hmov := fun h => by rw [heval_eq]; exact h)
+      (hzva := by rw [heval_eq]; rfl)
+      (hcl := by rw [heval_eq]; rfl)
+      (hcpu := by rw [heval_eq]; rfl)).trans ?_
+    rw [ownFrag_op, ownFrag_op]
+    apply Iris.BIUpdate.mono
+    refine Iris.BI.exists_intro_trans (pc + 4#64) ?_
+    refine pure_sep_intro_l ⟨by rw [heval_eq]; exact hrun, by rw [heval_eq]; simp [CpuState.advancePC, CpuState.storeMem, hpc]⟩ ?_
+    exact Iris.BI.sep_mono .rfl (pure_sep_intro_l rfl .rfl)
+
+/-- `DC ZVA, Xt` (`Instr.dcZva rt`) overwriting initialized writable bytes (`ptsTo`), parameterized
+    by `fragZvaGranule g`. -/
+theorem step_dc_zva_ptsTo_raw {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {word : BitVec 32} {rt : Reg} {rb : MachineRegs} {g : AsmCore.CacheLineSize}
+    {oldBs : List (BitVec 8)}
+    (halign : pc.toNat % 4 = 0)
+    (hdec : Arm64.decode word = some (.dcZva rt))
+    (hlen : oldBs.length = g.bytes) :
+    let ea := rb.readReg64 rt &&& g.alignMask
+    iprop(ownFrag (fragCodeAt pc (leBytes32 word)) ∗
+      (ownFrag (fragZvaGranule g) ∗ ownFrag (fragRegs rb) ∗ ownFrag (fragPtsTo ea (.own 1) oldBs)) ∗
+      ((ownFrag (fragZvaGranule g) ∗ ownFrag (fragRegs rb) ∗
+        ownFrag (fragPtsTo ea (.own 1) (List.replicate g.bytes 0#8))) -∗
+          ExecAtRaw onExit (pc + 4#64))) ⊢
+      ExecAtRaw onExit pc := by
+  intro ea
+  have huninit :
+      ownFrag (fragPtsTo ea (.own 1) oldBs) ⊢ |==> ownFrag (fragPtsToUninit ea g.bytes) := by
+    rw [← hlen]
+    exact ownFrag_fragPtsTo_uninit_of_full ea oldBs
+  have hinner1 :
+      iprop(ownFrag (fragRegs rb) ∗ ownFrag (fragPtsTo ea (.own 1) oldBs)) ⊢
+      iprop(|==> (ownFrag (fragRegs rb) ∗ ownFrag (fragPtsToUninit ea g.bytes))) :=
+    (Iris.BI.sep_mono .rfl huninit).trans
+      (Iris.BI.sep_symm.trans (Iris.BIUpdate.frame_right.trans (Iris.BIUpdate.mono Iris.BI.sep_symm)))
+  have hinner :
+      iprop(ownFrag (fragZvaGranule g) ∗ ownFrag (fragRegs rb) ∗ ownFrag (fragPtsTo ea (.own 1) oldBs)) ⊢
+      iprop(|==> (ownFrag (fragZvaGranule g) ∗ ownFrag (fragRegs rb) ∗ ownFrag (fragPtsToUninit ea g.bytes))) :=
+    (Iris.BI.sep_mono .rfl hinner1).trans
+      (Iris.BI.sep_symm.trans (Iris.BIUpdate.frame_right.trans (Iris.BIUpdate.mono Iris.BI.sep_symm)))
+  have hmid :
+      iprop((ownFrag (fragZvaGranule g) ∗ ownFrag (fragRegs rb) ∗ ownFrag (fragPtsTo ea (.own 1) oldBs)) ∗
+        ((ownFrag (fragZvaGranule g) ∗ ownFrag (fragRegs rb) ∗
+          ownFrag (fragPtsTo ea (.own 1) (List.replicate g.bytes 0#8))) -∗
+            ExecAtRaw onExit (pc + 4#64))) ⊢
+      iprop(|==> ((ownFrag (fragZvaGranule g) ∗ ownFrag (fragRegs rb) ∗ ownFrag (fragPtsToUninit ea g.bytes)) ∗
+        ((ownFrag (fragZvaGranule g) ∗ ownFrag (fragRegs rb) ∗
+          ownFrag (fragPtsTo ea (.own 1) (List.replicate g.bytes 0#8))) -∗
+            ExecAtRaw onExit (pc + 4#64)))) :=
+    (Iris.BI.sep_mono hinner .rfl).trans Iris.BIUpdate.frame_right
+  refine ((Iris.BI.sep_mono .rfl hmid).trans
+    (Iris.BI.sep_symm.trans (Iris.BIUpdate.frame_right.trans (Iris.BIUpdate.mono Iris.BI.sep_symm)))).trans
+    ((Iris.BIUpdate.mono (step_dc_zva_uninit_raw halign hdec)).trans bupd_execAtRaw)
 
 
 theorem ownFrag_fragCodeAt_to_fragPtsTo_discard (addr : BitVec 64) (bs : List (BitVec 8)) :
@@ -5270,8 +8401,8 @@ theorem step_sys_exit {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {rb : 
       ownFrag (fragStderr errBytes) ∗
       ownFrag (fragFsEntries dq entries)) ⊢
       ExecAtRaw onExit pc := by
-  apply execAtRaw_of_safeRun
-  refine Iris.BI.forall_intro fun s => ?_
+  apply execAtRaw_of_safeRunMon
+  refine Iris.BI.forall_intro fun mon => Iris.BI.forall_intro fun s => ?_
   apply Iris.BI.wand_intro
   apply Iris.BI.wand_intro
   have hcomb :
@@ -5280,9 +8411,9 @@ theorem step_sys_exit {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {rb : 
         ownFrag (fragStdout outBytes) ∗
         ownFrag (fragStderr errBytes) ∗
         ownFrag (fragFsEntries dq entries)) ∗
-        ⌜s.status = .Running ∧ s.pc = pc⌝) ∗ StateInterp s) ⊢
+        ⌜s.status = .Running ∧ s.pc = pc⌝) ∗ StateInterpMon mon s) ⊢
       iprop(⌜s.status = .Running ∧ s.pc = pc⌝ ∗
-        (StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 svc0Word) •
+        (StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 svc0Word) •
           (fragRegs rb • (fragStdout outBytes • (fragStderr errBytes • fragFsEntries dq entries)))))) := by
     rw [ownFrag_op, ownFrag_op, ownFrag_op, ownFrag_op]
     refine (Iris.BI.sep_mono Iris.BI.sep_symm .rfl).trans ?_
@@ -5290,9 +8421,9 @@ theorem step_sys_exit {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {rb : 
     exact Iris.BI.sep_mono .rfl Iris.BI.sep_symm
   refine hcomb.trans ?_
   refine pure_sep_elim_l fun ⟨hrun, hpc⟩ => ?_
-  refine (stateInterp_ownFrag_rel s _).trans ?_
+  refine (stateInterpOomMon_ownFrag_rel_va_sig_inv_mon_hw false mon s _).trans ?_
   refine (Iris.BI.pure_mono (PROP := Iris.UPred WorldUR) ?_).trans Iris.BIUpdate.intro
-  intro hrel
+  rintro ⟨_, _, ⟨_, hmov⟩, hrel, _, _⟩
   -- Extract fetchMem, rb, outBytes, errBytes, entries
   have hr_code : MachineRelProp s (fragCodeAt pc (leBytes32 svc0Word)) :=
     machineRelProp_mono hrel ⟨_, rfl⟩
@@ -5327,17 +8458,17 @@ theorem step_sys_exit {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {rb : 
       unfold Syscall.standard Syscall.dispatch
       rcases hnr with h | h <;> (rw [hx8, h]; rfl)
     rw [hd.mp hrel, execExit, AsmCore.execExit]; dsimp only; rw [hx0]; rfl
-  refine SafeRun.step hrun (step_pureMem_exists_of_running hrun) fun s' hstep => ?_
-  obtain ⟨sRaw, sve', hsRaw, _, rfl⟩ := (step_pureMem_svc_iff hrun hfetch).mp hstep
+  refine SafeRunMonCore.step hrun (by simp [arm64ExclMonReady, hfetch]) (step_pureMem_exists_of_running hrun) fun s' hstep => ?_
+  obtain ⟨sRaw, sve', hsRaw, _, _, rfl⟩ := (step_pureMem_svc_iff hrun hfetch hmov).mp hstep
   have hsRaw_eq : sRaw = s.setStatus (.Exited (rb.x0 &&& 0xff#64)) := hstd sRaw hsRaw
-  have hwrap : wrapSvcState s sRaw = s.setStatus (.Exited (rb.x0 &&& 0xff#64)) := by
+  have hwrap : wrapSvcState s sRaw = { s.setStatus (.Exited (rb.x0 &&& 0xff#64)) with exclMon := none } := by
     rw [hsRaw_eq]
     exact wrapSvcState_eq_of_preserves_frozen (fun _ _ => rfl) rfl
   rw [hwrap]
-  refine SafeRun.exited rfl ?_
-  show onExit (ProcessOutcome.ofState (rb.x0 &&& 0xff#64) { s.setStatus (.Exited (rb.x0 &&& 0xff#64)) with sve := sve' })
-  have htr : ({ s.setStatus (.Exited (rb.x0 &&& 0xff#64)) with sve := sve' } : State).trace = s.trace := rfl
-  have hfs : ({ s.setStatus (.Exited (rb.x0 &&& 0xff#64)) with sve := sve' } : State).fs = s.fs := rfl
+  refine SafeRunMonCore.exited rfl ?_
+  show onExit (ProcessOutcome.ofState (rb.x0 &&& 0xff#64) { { s.setStatus (.Exited (rb.x0 &&& 0xff#64)) with exclMon := none } with sve := sve' })
+  have htr : ({ { s.setStatus (.Exited (rb.x0 &&& 0xff#64)) with exclMon := none } with sve := sve' } : State).trace = s.trace := rfl
+  have hfs : ({ { s.setStatus (.Exited (rb.x0 &&& 0xff#64)) with exclMon := none } with sve := sve' } : State).fs = s.fs := rfl
   simp only [ProcessOutcome.ofState, htr, hfs, hout, herr]
   exact hexit s.fs hent
 
@@ -5355,8 +8486,8 @@ theorem step_sys_exit_tree {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {
       ownFrag (fragStderr errBytes) ∗
       ownFrag (fragFsTree dq tree)) ⊢
       ExecAtRaw onExit pc := by
-  apply execAtRaw_of_safeRun
-  refine Iris.BI.forall_intro fun s => ?_
+  apply execAtRaw_of_safeRunMon
+  refine Iris.BI.forall_intro fun mon => Iris.BI.forall_intro fun s => ?_
   apply Iris.BI.wand_intro
   apply Iris.BI.wand_intro
   have hcomb :
@@ -5365,9 +8496,9 @@ theorem step_sys_exit_tree {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {
         ownFrag (fragStdout outBytes) ∗
         ownFrag (fragStderr errBytes) ∗
         ownFrag (fragFsTree dq tree)) ∗
-        ⌜s.status = .Running ∧ s.pc = pc⌝) ∗ StateInterp s) ⊢
+        ⌜s.status = .Running ∧ s.pc = pc⌝) ∗ StateInterpMon mon s) ⊢
       iprop(⌜s.status = .Running ∧ s.pc = pc⌝ ∗
-        (StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 svc0Word) •
+        (StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 svc0Word) •
           (fragRegs rb • (fragStdout outBytes • (fragStderr errBytes • fragFsTree dq tree)))))) := by
     rw [ownFrag_op, ownFrag_op, ownFrag_op, ownFrag_op]
     refine (Iris.BI.sep_mono Iris.BI.sep_symm .rfl).trans ?_
@@ -5375,9 +8506,9 @@ theorem step_sys_exit_tree {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {
     exact Iris.BI.sep_mono .rfl Iris.BI.sep_symm
   refine hcomb.trans ?_
   refine pure_sep_elim_l fun ⟨hrun, hpc⟩ => ?_
-  refine (stateInterp_ownFrag_rel s _).trans ?_
+  refine (stateInterpOomMon_ownFrag_rel_va_sig_inv_mon_hw false mon s _).trans ?_
   refine (Iris.BI.pure_mono (PROP := Iris.UPred WorldUR) ?_).trans Iris.BIUpdate.intro
-  intro hrel
+  rintro ⟨_, _, ⟨_, hmov⟩, hrel, _, _⟩
   have hr_code : MachineRelProp s (fragCodeAt pc (leBytes32 svc0Word)) :=
     machineRelProp_mono hrel ⟨_, rfl⟩
   have hrest1 : MachineRelProp s (fragRegs rb • (fragStdout outBytes • (fragStderr errBytes • fragFsTree dq tree))) :=
@@ -5411,17 +8542,17 @@ theorem step_sys_exit_tree {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {
       unfold Syscall.standard Syscall.dispatch
       rcases hnr with h | h <;> (rw [hx8, h]; rfl)
     rw [hd.mp hrel, execExit, AsmCore.execExit]; dsimp only; rw [hx0]; rfl
-  refine SafeRun.step hrun (step_pureMem_exists_of_running hrun) fun s' hstep => ?_
-  obtain ⟨sRaw, sve', hsRaw, _, rfl⟩ := (step_pureMem_svc_iff hrun hfetch).mp hstep
+  refine SafeRunMonCore.step hrun (by simp [arm64ExclMonReady, hfetch]) (step_pureMem_exists_of_running hrun) fun s' hstep => ?_
+  obtain ⟨sRaw, sve', hsRaw, _, _, rfl⟩ := (step_pureMem_svc_iff hrun hfetch hmov).mp hstep
   have hsRaw_eq : sRaw = s.setStatus (.Exited (rb.x0 &&& 0xff#64)) := hstd sRaw hsRaw
-  have hwrap : wrapSvcState s sRaw = s.setStatus (.Exited (rb.x0 &&& 0xff#64)) := by
+  have hwrap : wrapSvcState s sRaw = { s.setStatus (.Exited (rb.x0 &&& 0xff#64)) with exclMon := none } := by
     rw [hsRaw_eq]
     exact wrapSvcState_eq_of_preserves_frozen (fun _ _ => rfl) rfl
   rw [hwrap]
-  refine SafeRun.exited rfl ?_
-  show onExit (ProcessOutcome.ofState (rb.x0 &&& 0xff#64) { s.setStatus (.Exited (rb.x0 &&& 0xff#64)) with sve := sve' })
-  have htr : ({ s.setStatus (.Exited (rb.x0 &&& 0xff#64)) with sve := sve' } : State).trace = s.trace := rfl
-  have hfs : ({ s.setStatus (.Exited (rb.x0 &&& 0xff#64)) with sve := sve' } : State).fs = s.fs := rfl
+  refine SafeRunMonCore.exited rfl ?_
+  show onExit (ProcessOutcome.ofState (rb.x0 &&& 0xff#64) { { s.setStatus (.Exited (rb.x0 &&& 0xff#64)) with exclMon := none } with sve := sve' })
+  have htr : ({ { s.setStatus (.Exited (rb.x0 &&& 0xff#64)) with exclMon := none } with sve := sve' } : State).trace = s.trace := rfl
+  have hfs : ({ { s.setStatus (.Exited (rb.x0 &&& 0xff#64)) with exclMon := none } with sve := sve' } : State).fs = s.fs := rfl
   simp only [ProcessOutcome.ofState, htr, hfs, hout, herr]
   exact hexit s.fs htree
 
@@ -5448,8 +8579,8 @@ theorem step_sys_tkill_sigabrt_deliver {onExit : ProcessOutcome → Prop} {pc : 
       ownFrag (fragStderr errBytes) ∗
       ownFrag (fragFsEntries dq entries)) ⊢
       ExecAtRaw onExit pc := by
-  apply execAtRaw_of_safeRun
-  refine Iris.BI.forall_intro fun s => ?_
+  apply execAtRaw_of_safeRunMon
+  refine Iris.BI.forall_intro fun mon => Iris.BI.forall_intro fun s => ?_
   apply Iris.BI.wand_intro
   apply Iris.BI.wand_intro
   have hcomb :
@@ -5460,9 +8591,9 @@ theorem step_sys_tkill_sigabrt_deliver {onExit : ProcessOutcome → Prop} {pc : 
         ownFrag (fragStdout outBytes) ∗
         ownFrag (fragStderr errBytes) ∗
         ownFrag (fragFsEntries dq entries)) ∗
-        ⌜s.status = .Running ∧ s.pc = pc⌝) ∗ StateInterp s) ⊢
+        ⌜s.status = .Running ∧ s.pc = pc⌝) ∗ StateInterpMon mon s) ⊢
       iprop(⌜s.status = .Running ∧ s.pc = pc⌝ ∗
-        (StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 svc0Word) •
+        (StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 svc0Word) •
           (fragRegs rb • (fragSigActions acts • (fragSigMask mask •
             (fragStdout outBytes • (fragStderr errBytes • fragFsEntries dq entries)))))))) := by
     rw [ownFrag_op, ownFrag_op, ownFrag_op, ownFrag_op, ownFrag_op, ownFrag_op]
@@ -5471,9 +8602,9 @@ theorem step_sys_tkill_sigabrt_deliver {onExit : ProcessOutcome → Prop} {pc : 
     exact Iris.BI.sep_mono .rfl Iris.BI.sep_symm
   refine hcomb.trans ?_
   refine pure_sep_elim_l fun ⟨hrun, hpc⟩ => ?_
-  refine (stateInterp_ownFrag_rel s _).trans ?_
+  refine (stateInterpOomMon_ownFrag_rel_va_sig_inv_mon_hw false mon s _).trans ?_
   refine (Iris.BI.pure_mono (PROP := Iris.UPred WorldUR) ?_).trans Iris.BIUpdate.intro
-  intro hrel
+  rintro ⟨_, _, ⟨_, hmov⟩, hrel, _, _⟩
   have hr_code : MachineRelProp s (fragCodeAt pc (leBytes32 svc0Word)) :=
     machineRelProp_mono hrel ⟨_, rfl⟩
   have hrest1 := machineRelProp_mono hrel ⟨_, Iris.ORA.comm⟩
@@ -5540,17 +8671,17 @@ theorem step_sys_tkill_sigabrt_deliver {onExit : ProcessOutcome → Prop} {pc : 
       have hdisp' : (s.os.getSigAction LINUX_SIGABRT).handler = SIG_DFL := hdisp
       rw [hx0_32, hx1_32, hx2_32, htgid, htid, hsig, hmask, show SIGABRT_MASK = SIGABRT_BIT from rfl, hunblk, hdisp']
       rfl
-  refine SafeRun.step hrun (step_pureMem_exists_of_running hrun) fun s' hstep => ?_
-  obtain ⟨sRaw, sve', hsRaw, _, rfl⟩ := (step_pureMem_svc_iff hrun hfetch).mp hstep
+  refine SafeRunMonCore.step hrun (by simp [arm64ExclMonReady, hfetch]) (step_pureMem_exists_of_running hrun) fun s' hstep => ?_
+  obtain ⟨sRaw, sve', hsRaw, _, _, rfl⟩ := (step_pureMem_svc_iff hrun hfetch hmov).mp hstep
   have hsRaw_eq : sRaw = s.setStatus (.Signaled 6#7) := hstd sRaw hsRaw
-  have hwrap : wrapSvcState s sRaw = s.setStatus (.Signaled 6#7) := by
+  have hwrap : wrapSvcState s sRaw = { s.setStatus (.Signaled 6#7) with exclMon := none } := by
     rw [hsRaw_eq]
     exact wrapSvcState_eq_of_preserves_frozen (fun _ _ => rfl) rfl
   rw [hwrap]
-  refine SafeRun.signaled rfl ?_
-  show onExit (ProcessOutcome.ofSignal 6#7 { s.setStatus (.Signaled 6#7) with sve := sve' })
-  have htr : ({ s.setStatus (.Signaled 6#7) with sve := sve' } : State).trace = s.trace := rfl
-  have hfs : ({ s.setStatus (.Signaled 6#7) with sve := sve' } : State).fs = s.fs := rfl
+  refine SafeRunMonCore.signaled rfl ?_
+  show onExit (ProcessOutcome.ofSignal 6#7 { { s.setStatus (.Signaled 6#7) with exclMon := none } with sve := sve' })
+  have htr : ({ { s.setStatus (.Signaled 6#7) with exclMon := none } with sve := sve' } : State).trace = s.trace := rfl
+  have hfs : ({ { s.setStatus (.Signaled 6#7) with exclMon := none } with sve := sve' } : State).fs = s.fs := rfl
   simp only [ProcessOutcome.ofSignal, htr, hfs, hout, herr]
   exact hexit s.fs hent
 
@@ -5568,34 +8699,36 @@ theorem step_sys_tid {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {rb : M
     (Q := fun pc' => iprop(⌜pc' = pc + 4#64⌝ ∗ ownFrag (fragRegs { rb with x0 := SIM_TID })))
     halign ?_
   · exact (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl cont_eq_elim)).trans h
-  · intro s hrun hpc
+  · intro mon s hrun hpc
     have hdrop :
-        iprop(StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 svc0Word)) ∗ ownFrag (fragRegs rb)) ⊢
-        iprop(StateInterp s ∗ ownFrag (fragRegs rb)) :=
+        iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 svc0Word)) ∗ ownFrag (fragRegs rb)) ⊢
+        iprop(StateInterpMon mon s ∗ ownFrag (fragRegs rb)) :=
       Iris.BI.sep_mono .rfl Iris.BI.sep_elim_right
     refine hdrop.trans ?_
-    refine (assert_pure_l (stateInterp_ownFrag_rel s (fragRegs rb))).trans ?_
+    refine (assert_pure_l (stateInterpMon_ownFrag_rel mon s (fragRegs rb))).trans ?_
     refine pure_sep_elim_l fun hrel0 => ?_
     have hrb : MachineRegs.ofState s = rb := hrel0.1
     have hx8 : s.readReg64 Reg.x8 = rb.x8 := by rw [← hrb]; rfl
-    let s_post := (s.writeReg64 Reg.x0 SIM_TID).advancePC
+    let s_raw := (s.writeReg64 Reg.x0 SIM_TID).advancePC
+    let s_post := { s_raw with exclMon := none }
     have hdet : ∀ sRaw, Syscall.standard s sRaw → wrapSvcState s sRaw = s_post := by
       intro sRaw hsRaw
-      have hsRaw_eq : sRaw = s_post := by
+      have hsRaw_eq : sRaw = s_raw := by
         unfold Syscall.standard Syscall.dispatch at hsRaw
         rcases hnr with h | h | h <;> (rw [hx8, h] at hsRaw; exact hsRaw)
       rw [hsRaw_eq]
       exact wrapSvcState_eq_of_preserves_frozen (fun _ _ => rfl) rfl
     refine Iris.BI.exists_intro_trans s_post (pure_sep_intro_l hdet ?_)
-    refine (stateInterp_ownFrag_bupd_update (s := s) (s' := s_post)
+    refine (stateInterpMon_ownFrag_bupd_update_anyMon (mon := mon) (mon' := false) (s := s) (s' := s_post)
       (b := fragRegs rb) (b' := fragRegs { rb with x0 := SIM_TID }) (fun bf hrel => by
         refine machineRelProp_update_regs (s := s) (s' := s_post) ?_ rfl rfl ⟨rfl, rfl⟩ rfl rfl rfl rfl rfl rfl hrel rfl rfl
-        simp only [s_post, MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64, hrb]; rfl)
+        show MachineRegs.ofState s_raw = _
+        simp only [s_raw, MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64, hrb]; rfl)
       (fun h => h)
       (fun h => h)).trans ?_
     apply Iris.BIUpdate.mono
     refine Iris.BI.exists_intro_trans (pc + 4#64) ?_
-    refine pure_sep_intro_l ⟨hrun, by simp [s_post, CpuState.advancePC, CpuState.writeReg64, hpc]⟩ ?_
+    refine pure_sep_intro_l ⟨hrun, by simp [s_post, s_raw, CpuState.advancePC, CpuState.writeReg64, hpc]⟩ ?_
     exact Iris.BI.sep_mono .rfl (pure_sep_intro_l rfl .rfl)
 
 /-- `SYS_futex` (`98`) with `op = FUTEX_WAKE_PRIVATE` (`129 = FUTEX_WAKE ||| FUTEX_PRIVATE_FLAG`)
@@ -5617,44 +8750,46 @@ theorem step_sys_futex_wake_private {onExit : ProcessOutcome → Prop} {pc : Bit
     (Q := fun pc' => iprop(⌜pc' = pc + 4#64⌝ ∗ ownFrag (fragRegs { rb with x0 := 0#64 })))
     halign ?_
   · exact (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl cont_eq_elim)).trans h
-  · intro s hrun hpc
+  · intro mon s hrun hpc
     have hdrop :
-        iprop(StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 svc0Word)) ∗ ownFrag (fragRegs rb)) ⊢
-        iprop(StateInterp s ∗ ownFrag (fragRegs rb)) :=
+        iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 svc0Word)) ∗ ownFrag (fragRegs rb)) ⊢
+        iprop(StateInterpMon mon s ∗ ownFrag (fragRegs rb)) :=
       Iris.BI.sep_mono .rfl Iris.BI.sep_elim_right
     refine hdrop.trans ?_
-    refine (assert_pure_l (stateInterp_ownFrag_rel s (fragRegs rb))).trans ?_
+    refine (assert_pure_l (stateInterpMon_ownFrag_rel mon s (fragRegs rb))).trans ?_
     refine pure_sep_elim_l fun hrel0 => ?_
     have hrb : MachineRegs.ofState s = rb := hrel0.1
     have hx0 : s.readReg64 Reg.x0 = rb.x0 := by rw [← hrb]; rfl
     have hx1 : s.readReg64 Reg.x1 = rb.x1 := by rw [← hrb]; rfl
     have hx8 : s.readReg64 Reg.x8 = rb.x8 := by rw [← hrb]; rfl
-    let s_post := (s.writeReg64 Reg.x0 0#64).advancePC
+    let s_raw := (s.writeReg64 Reg.x0 0#64).advancePC
+    let s_post := { s_raw with exclMon := none }
     have hdet : ∀ sRaw, Syscall.standard s sRaw → wrapSvcState s sRaw = s_post := by
       intro sRaw hsRaw
       have hd : Syscall.standard s sRaw ↔ sRaw = execFutex s := by
         unfold Syscall.standard Syscall.dispatch
         rw [hx8, hnr]; rfl
-      have hsRaw_eq : sRaw = s_post := by
+      have hsRaw_eq : sRaw = s_raw := by
         rw [hd.mp hsRaw]
         have hva : ¬ (281474976710652 < rb.x0.toNat) := by
           unfold USER_VA_LIMIT at haddr_va; omega
-        unfold execFutex AsmCore.execFutex applySyscallResult arm64Abi arm64Args
-        simp [s_post, hx0, hx1, hop, FUTEX_WAKE_PRIVATE, FUTEX_WAKE, FUTEX_PRIVATE_FLAG,
+        unfold execFutex liftHandler AsmCore.execFutex applySyscallResult arm64Abi arm64Args
+        simp [s_raw, hx0, hx1, hop, FUTEX_WAKE_PRIVATE, FUTEX_WAKE, FUTEX_PRIVATE_FLAG,
           haddr_align, hva, AsmCore.SyscallResult.retVal, USER_VA_LIMIT,
           CpuState.writeReg64, CpuState.advancePC]
       rw [hsRaw_eq]
       exact wrapSvcState_eq_of_preserves_frozen (fun _ _ => rfl) rfl
     refine Iris.BI.exists_intro_trans s_post (pure_sep_intro_l hdet ?_)
-    refine (stateInterp_ownFrag_bupd_update (s := s) (s' := s_post)
+    refine (stateInterpMon_ownFrag_bupd_update_anyMon (mon := mon) (mon' := false) (s := s) (s' := s_post)
       (b := fragRegs rb) (b' := fragRegs { rb with x0 := 0#64 }) (fun bf hrel => by
         refine machineRelProp_update_regs (s := s) (s' := s_post) ?_ rfl rfl ⟨rfl, rfl⟩ rfl rfl rfl rfl rfl rfl hrel rfl rfl
-        simp only [s_post, MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64, hrb]; rfl)
+        show MachineRegs.ofState s_raw = { rb with x0 := 0#64 }
+        simp only [s_raw, MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64, hrb]; rfl)
       (fun h => h)
       (fun h => h)).trans ?_
     apply Iris.BIUpdate.mono
     refine Iris.BI.exists_intro_trans (pc + 4#64) ?_
-    refine pure_sep_intro_l ⟨hrun, by simp [s_post, CpuState.advancePC, CpuState.writeReg64, hpc]⟩ ?_
+    refine pure_sep_intro_l ⟨hrun, by simp [s_post, s_raw, CpuState.advancePC, CpuState.writeReg64, hpc]⟩ ?_
     exact Iris.BI.sep_mono .rfl (pure_sep_intro_l rfl .rfl)
 
 private theorem allPerm_prefix {m : Memory} {p : Option Perm → Bool} {addr : BitVec 64} {k n : Nat}
@@ -5700,6 +8835,7 @@ private theorem appendTrace_nil (s : State) : s.appendTrace [] = s := by
 
 private theorem execWrite_stdio_eq (s : State) (fd32 : BitVec 32) (stream : OutputStream)
     (bs : List (BitVec 8))
+    (hinv : FsOfdInv s.fs)
     (hstream : (fd32 = 1#32 ∧ stream = .stdout) ∨ (fd32 = 2#32 ∧ stream = .stderr))
     (hopen : s.fs.isStdioClosed (fd32.zeroExtend 64) = false)
     (hfd12 : ∃ d, s.fs.fds (fd32.zeroExtend 64) = some d ∧ d.kind = .stdio ∧ d.accMode.canWrite = true)
@@ -5716,7 +8852,7 @@ private theorem execWrite_stdio_eq (s : State) (fd32 : BitVec 32) (stream : Outp
   intro n
   unfold execWrite AsmCore.execWrite AsmCore.execWriteCommon
   dsimp only [arm64Abi, arm64Args]
-  dsimp only [CpuState.readReg32, CpuState.fs] at hx0_32 hopen hfd12
+  dsimp only [CpuState.readReg32, CpuState.fs] at hx0_32 hopen hfd12 hinv
   obtain ⟨d, hfd, hdk, hdw⟩ := hfd12
   rw [hx0_32]
   have hgt : decide ((s.readReg64 Reg.x1).toNat + (s.readReg64 Reg.x2).toNat > (BitVec.ofNat 64 USER_VA_LIMIT).toNat) = false :=
@@ -5724,12 +8860,13 @@ private theorem execWrite_stdio_eq (s : State) (fd32 : BitVec 32) (stream : Outp
   have hst : (FdKind.stdio == FdKind.stdio) = true := rfl
   have hop : (FdKind.stdio == FdKind.oPath) = false := rfl
   rcases hstream with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-  · rw [show ((1#32 : BitVec 32).zeroExtend 64) = 1#64 from rfl] at hfd hopen
-    simp only [FsState.lookupFd, show ((1#32 : BitVec 32).slt 0#32) = false from rfl,
+  · obtain ⟨slot, ofd, hlook, hproc, _, hof⟩ := fs_lookupFdSlot_eq_ok_of_fds (by rfl) hfd
+    rw [show ((1#32 : BitVec 32).zeroExtend 64) = 1#64 from rfl] at hopen hproc
+    have hst_out : s.os.fs.stdioOutputStream? 1#64 slot = some .stdout :=
+      fs_stdioOutputStream_one hinv hopen hproc
+    simp only [hlook, hof, hdk, hop, hst, hdw, hst_out,
       show ((1#32 : BitVec 32).zeroExtend 64) = 1#64 from rfl,
-      show ((1#64 : BitVec 64) == 1#64) = true from rfl,
-      hfd, hdk, hop, hst, hdw, hopen, Bool.true_or, Bool.false_and, Bool.not_true, hgt,
-      Bool.false_eq_true, ↓reduceIte]
+      Bool.not_true, hgt, Bool.false_eq_true, ↓reduceIte]
     by_cases hc0 : (s.readReg64 Reg.x2 == 0#64) = true
     · have hbs0 : bs.length = 0 := by rw [← hlen, eq_of_beq hc0]; rfl
       have hn0 : n = 0 := by dsimp only [n]; rw [hbs0]; exact Nat.zero_min _
@@ -5737,16 +8874,16 @@ private theorem execWrite_stdio_eq (s : State) (fd32 : BitVec 32) (stream : Outp
       change ((s.writeReg64 Reg.x0 0#64).advancePC) =
         (((s.appendTrace []).writeReg64 Reg.x0 0#64).advancePC)
       rw [appendTrace_nil]
-    · simp only [hc0, Bool.false_eq_true, ↓reduceIte, hlen, hcr_n, hrb_n, OutputStream.ofFd, n,
+    · simp only [hc0, Bool.false_eq_true, ↓reduceIte, hlen, hcr_n, hrb_n, n,
         AsmCore.SyscallResult.retVal]
       rfl
-  · rw [show ((2#32 : BitVec 32).zeroExtend 64) = 2#64 from rfl] at hfd hopen
-    simp only [FsState.lookupFd, show ((2#32 : BitVec 32).slt 0#32) = false from rfl,
+  · obtain ⟨slot, ofd, hlook, hproc, _, hof⟩ := fs_lookupFdSlot_eq_ok_of_fds (by rfl) hfd
+    rw [show ((2#32 : BitVec 32).zeroExtend 64) = 2#64 from rfl] at hopen hproc
+    have hst_out : s.os.fs.stdioOutputStream? 2#64 slot = some .stderr :=
+      fs_stdioOutputStream_two hinv hopen hproc
+    simp only [hlook, hof, hdk, hop, hst, hdw, hst_out,
       show ((2#32 : BitVec 32).zeroExtend 64) = 2#64 from rfl,
-      show ((2#64 : BitVec 64) == 1#64) = false from rfl,
-      show ((2#64 : BitVec 64) == 2#64) = true from rfl,
-      hfd, hdk, hop, hst, hdw, hopen, Bool.false_or, Bool.false_and, Bool.not_true, hgt,
-      Bool.false_eq_true, ↓reduceIte]
+      Bool.not_true, hgt, Bool.false_eq_true, ↓reduceIte]
     by_cases hc0 : (s.readReg64 Reg.x2 == 0#64) = true
     · have hbs0 : bs.length = 0 := by rw [← hlen, eq_of_beq hc0]; rfl
       have hn0 : n = 0 := by dsimp only [n]; rw [hbs0]; exact Nat.zero_min _
@@ -5754,7 +8891,7 @@ private theorem execWrite_stdio_eq (s : State) (fd32 : BitVec 32) (stream : Outp
       change ((s.writeReg64 Reg.x0 0#64).advancePC) =
         (((s.appendTrace []).writeReg64 Reg.x0 0#64).advancePC)
       rw [appendTrace_nil]
-    · simp only [hc0, Bool.false_eq_true, ↓reduceIte, hlen, hcr_n, hrb_n, OutputStream.ofFd, n,
+    · simp only [hc0, Bool.false_eq_true, ↓reduceIte, hlen, hcr_n, hrb_n, n,
         AsmCore.SyscallResult.retVal]
       rfl
 
@@ -5786,15 +8923,15 @@ private theorem step_sys_write_stdio_clamped {onExit : ProcessOutcome → Prop} 
        ownFrag (mkF (stBytes ++ bs.take n)))))
     halign ?_
   · exact (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl cont_eq_elim)).trans h
-  · intro s hrun hpc
+  · intro mon s hrun hpc
     have hdrop :
-        iprop(StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 svc0Word)) ∗
+        iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 svc0Word)) ∗
           (ownFrag (fragRegs rb) ∗ ownFrag (fragPtsTo rb.x1 dq bs) ∗ ownFrag (mkF stBytes))) ⊢
-        iprop(StateInterp s ∗ ownFrag (fragRegs rb • (fragPtsTo rb.x1 dq bs • mkF stBytes))) := by
+        iprop(StateInterpMon mon s ∗ ownFrag (fragRegs rb • (fragPtsTo rb.x1 dq bs • mkF stBytes))) := by
       rw [ownFrag_op, ownFrag_op]
       exact Iris.BI.sep_mono .rfl Iris.BI.sep_elim_right
     refine hdrop.trans ?_
-    refine (assert_pure_l (stateInterp_ownFrag_rel_va s _)).trans ?_
+    refine (assert_pure_l (stateInterpMon_ownFrag_rel_va mon s _)).trans ?_
     refine pure_sep_elim_l fun ⟨hva, hrel0⟩ => ?_
     have hrb : MachineRegs.ofState s = rb := (exclOptRel_op_some_frame_none hrel0.1).2
     have hr_pts_op : MachineRelProp s (fragPtsTo rb.x1 dq bs • mkF stBytes) :=
@@ -5816,6 +8953,11 @@ private theorem step_sys_write_stdio_clamped {onExit : ProcessOutcome → Prop} 
       rw [hx0]; exact hfd
     have hx1 : s.readReg64 Reg.x1 = rb.x1 := by rw [← hrb]; rfl
     have hx2 : s.readReg64 Reg.x2 = rb.x2 := by rw [← hrb]; rfl
+    have hinv : FsOfdInv s.fs := by
+      have hr_st : MachineRelProp s (mkF stBytes) := machineRelProp_mono hr_pts_op ⟨_, Iris.ORA.comm⟩
+      rcases hstream with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩
+      · exact hr_st.2.2.2.2.2.2.2.1.1 (Or.inr (Or.inr (Or.inl rfl)))
+      · exact hr_st.2.2.2.2.2.2.2.1.1 (Or.inr (Or.inr (Or.inr (Or.inl rfl))))
     have hopen : s.fs.isStdioClosed (fd32.zeroExtend 64) = false := by
       have hr_st : MachineRelProp s (mkF stBytes) := machineRelProp_mono hr_pts_op ⟨_, Iris.ORA.comm⟩
       rcases hstream with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩
@@ -5826,8 +8968,9 @@ private theorem step_sys_write_stdio_clamped {onExit : ProcessOutcome → Prop} 
       rcases hstream with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩
       · exact hr_st.2.2.2.2.2.2.2.2.2.2.1.2.1
       · exact hr_st.2.2.2.2.2.2.2.2.2.2.2.1.2.1
-    let s_post := ((s.appendTrace (TraceEvent.ofBytes stream (bs.take n))).writeReg64
+    let s_raw := ((s.appendTrace (TraceEvent.ofBytes stream (bs.take n))).writeReg64
       Reg.x0 (BitVec.ofNat 64 n)).advancePC
+    let s_post := { s_raw with exclMon := none }
     have hdet : ∀ sRaw, Syscall.standard s sRaw → wrapSvcState s sRaw = s_post := by
       intro sRaw hsRaw
       have hd : Syscall.standard s sRaw ↔ sRaw = execWrite s := by
@@ -5835,17 +8978,20 @@ private theorem step_sys_write_stdio_clamped {onExit : ProcessOutcome → Prop} 
         rw [hx8, hnr]; rfl
       have hst2 : (fd32 = 1#32 ∧ stream = .stdout) ∨ (fd32 = 2#32 ∧ stream = .stderr) :=
         hstream.imp (fun h => ⟨h.1, h.2.1⟩) (fun h => ⟨h.1, h.2.1⟩)
-      rw [hd.mp hsRaw, execWrite_stdio_eq s fd32 stream bs hst2 hopen hfd12 hx0_32
+      rw [hd.mp hsRaw, execWrite_stdio_eq s fd32 stream bs hinv hst2 hopen hfd12 hx0_32
         (by rw [hx2]; exact hlen) (by rw [hx1, hx2]; exact hva_le)
         (by rw [hx1]; exact hcr_n) (by rw [hx1]; exact hrb_n)]
       exact wrapSvcState_eq_of_preserves_frozen (fun _ _ => rfl) rfl
     have hregs_post : MachineRegs.ofState s_post = { rb with x0 := BitVec.ofNat 64 n } := by
-      simp only [s_post, MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64]
+      show MachineRegs.ofState s_raw = _
+      simp only [s_raw, MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64]
       have htr : MachineRegs.ofState (s.appendTrace (TraceEvent.ofBytes stream (bs.take n))) =
           MachineRegs.ofState s := rfl
       rw [htr, hrb]; rfl
+    have hmkF_mon : ∀ l, (mkF l).exclMon = none := fun l => by
+      rcases hstream with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> rfl
     refine Iris.BI.exists_intro_trans s_post (pure_sep_intro_l hdet ?_)
-    refine (stateInterp_ownFrag_bupd_update (s := s) (s' := s_post)
+    refine (stateInterpMon_ownFrag_bupd_update_anyMon (mon := mon) (mon' := false) (s := s) (s' := s_post)
       (b := fragRegs rb • (fragPtsTo rb.x1 dq bs • mkF stBytes))
       (b' := fragRegs { rb with x0 := BitVec.ofNat 64 n } •
         (fragPtsTo rb.x1 dq bs • mkF (stBytes ++ bs.take n))) (fun bf hrel => by
@@ -5856,7 +9002,7 @@ private theorem step_sys_write_stdio_clamped {onExit : ProcessOutcome → Prop} 
           obtain ⟨hbf_so, hso_open, hso_fd, hso_eq⟩ := exclOptRel_op_some_frame_none
             (show ExclOptRel (StdoutViewRel s.os bf.stderr)
               ((fragStdout stBytes).stdout • bf.stdout) from hr_so)
-          refine ⟨?_, hr_tp, hr_d, hr_c, hr_v, hr_b, hr_p, hr_f, hr_fc, ?_, ?_, ?_, hr_fs, hr_vas, hr_sa, hr_sas, hr_excl, hr_sm, hr_sp⟩
+          refine ⟨?_, hr_tp, hr_d, hr_c, hr_v, hr_b, hr_p, ⟨fun _ => hinv, hr_f.2⟩, hr_fc, ?_, ?_, ?_, hr_fs, hr_vas, hr_sa, hr_sas, hr_excl, hr_sm, hr_sp⟩
           · show ExclOptRel (fun r => MachineRegs.ofState s_post = r)
               ((fragRegs { rb with x0 := BitVec.ofNat 64 n }).regs • bf.regs)
             rw [hbf_r]; exact hregs_post
@@ -5904,7 +9050,7 @@ private theorem step_sys_write_stdio_clamped {onExit : ProcessOutcome → Prop} 
           obtain ⟨hbf_se, hse_open, hse_fd, hse_eq⟩ := exclOptRel_op_some_frame_none
             (show ExclOptRel (StderrViewRel s.os)
               ((fragStderr stBytes).stderr • bf.stderr) from hr_se)
-          refine ⟨?_, hr_tp, hr_d, hr_c, hr_v, hr_b, hr_p, hr_f, hr_fc, hr_si, ?_, ?_, hr_fs, hr_vas, hr_sa, hr_sas, hr_excl, hr_sm, hr_sp⟩
+          refine ⟨?_, hr_tp, hr_d, hr_c, hr_v, hr_b, hr_p, ⟨fun _ => hinv, hr_f.2⟩, hr_fc, hr_si, ?_, ?_, hr_fs, hr_vas, hr_sa, hr_sas, hr_excl, hr_sm, hr_sp⟩
           · show ExclOptRel (fun r => MachineRegs.ofState s_post = r)
               ((fragRegs { rb with x0 := BitVec.ofNat 64 n }).regs • bf.regs)
             rw [hbf_r]; exact hregs_post
@@ -5934,7 +9080,15 @@ private theorem step_sys_write_stdio_clamped {onExit : ProcessOutcome → Prop} 
               stBytes ++ bs.take n
             rw [traceStreamBytes_append, hse_eq, traceStreamBytes_ofBytes_self])
       (fun h => h)
-      (fun h => h)).trans ?_
+      (fun h => h)
+      (fun h => h)
+      (by simp [MachineFrag.op_exclMon, hmkF_mon]; rfl)
+      (by simp [MachineFrag.op_exclMon, hmkF_mon]; rfl)
+      (hhw_b := by rcases hstream with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> rfl)
+      (hhw_b' := by rcases hstream with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> rfl)
+      (hhw_zva := by rcases hstream with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> rfl)
+      (hhw_cl := by rcases hstream with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> rfl)
+      (hhw_cpu := by rcases hstream with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ <;> rfl)).trans ?_
     rw [ownFrag_op, ownFrag_op]
     apply Iris.BIUpdate.mono
     refine Iris.BI.exists_intro_trans (pc + 4#64) ?_
@@ -6036,7 +9190,8 @@ private theorem canWrite_prefix {m : Memory} {addr : BitVec 64} {k n : Nat}
       simp only [Mem.canWrite, Mem.allPerm, Bool.and_eq_true] at hcw ⊢
       exact ⟨hcw.1, ih (by omega) hcw.2⟩
 
-private theorem freeDynamicFds_setFd_zero (fs : FsState) (e : Option FdEntry) :
+private theorem freeDynamicFds_setFd_zero (fs : FsState) (e : Option FdEntry)
+    (hinv : FsOfdInv fs) (hinv' : FsOfdInv (fs.setFd 0#64 e)) :
     freeDynamicFds (fs.setFd 0#64 e) = freeDynamicFds fs := by
   unfold freeDynamicFds
   apply List.countP_congr
@@ -6048,7 +9203,7 @@ private theorem freeDynamicFds_setFd_zero (fs : FsState) (e : Option FdEntry) :
       congrArg BitVec.toNat heq
     simp only [BitVec.toNat_ofNat, FsState.maxOpenFds] at hlt hval
     omega
-  simp [FsState.setFd, hne]
+  rw [fs_fds_setFd_eq_none_iff_ne hinv hne e hinv']
 
 private theorem bupd_frame_left_raw {P Q : Iris.UPred WorldUR} :
     iprop(P ∗ |==> Q) ⊢ |==> iprop(P ∗ Q) :=
@@ -6076,7 +9231,7 @@ private theorem execRead_stdin_eq_nonempty (s : State) (pos : Nat) (rem : List (
     let chunk := rem.take (min (s.readReg64 Reg.x2).toNat MAX_RW_COUNT)
     let s1 := s.setMem (s.mem.writeBytes (s.readReg64 Reg.x1) chunk)
     execRead s =
-      ((((s1.setFs ({ s1.fs with stdinPos := pos + chunk.length }.setFd 0#64
+      ((((s1.setFs ((s1.fs.setStdinPos (pos + chunk.length)).setFd 0#64
         (some (stdioStdinFd (pos + chunk.length))))).appendTrace (TraceEvent.ofStdinBytes chunk)).writeReg64
         Reg.x0 (BitVec.ofNat 64 chunk.length))).advancePC := by
   intro chunk s1
@@ -6086,7 +9241,8 @@ private theorem execRead_stdin_eq_nonempty (s : State) (pos : Nat) (rem : List (
   rw [hx0_32]
   have hcond2 : ((0#32 : BitVec 32).slt 0#32) = false := rfl
   have hfd_zero : (0#32 : BitVec 32).zeroExtend 64 = 0#64 := rfl
-  simp only [FsState.lookupFd, hcond2, Bool.false_eq_true, ↓reduceIte, hfd_zero, hfd0]
+  obtain ⟨slot, ofd, hlook, _, _, hof⟩ := fs_lookupFdSlot_eq_ok_of_fds hcond2 (hfd_zero.symm ▸ hfd0)
+  simp only [FsState.lookupFd, hlook, hof, hfd_zero]
   have hgt : decide ((s.readReg64 Reg.x1).toNat + (s.readReg64 Reg.x2).toNat > (BitVec.ofNat 64 USER_VA_LIMIT).toNat) = false :=
     decide_eq_false (by rw [show (BitVec.ofNat 64 USER_VA_LIMIT).toNat = USER_VA_LIMIT from rfl]; omega)
   simp only [stdioStdinFd, FdAccessMode.canRead,
@@ -6114,7 +9270,8 @@ private theorem execRead_stdin_eq_empty (s : State) (pos : Nat) (rem : List (Bit
   rw [hx0_32]
   have hcond2 : ((0#32 : BitVec 32).slt 0#32) = false := rfl
   have hfd_zero : (0#32 : BitVec 32).zeroExtend 64 = 0#64 := rfl
-  simp only [FsState.lookupFd, hcond2, Bool.false_eq_true, ↓reduceIte, hfd_zero, hfd0]
+  obtain ⟨slot, ofd, hlook, _, _, hof⟩ := fs_lookupFdSlot_eq_ok_of_fds hcond2 (hfd_zero.symm ▸ hfd0)
+  simp only [FsState.lookupFd, hlook, hof, hfd_zero]
   have hgt : decide ((s.readReg64 Reg.x1).toNat + (s.readReg64 Reg.x2).toNat > (BitVec.ofNat 64 USER_VA_LIMIT).toNat) = false :=
     decide_eq_false (by rw [show (BitVec.ofNat 64 USER_VA_LIMIT).toNat = USER_VA_LIMIT from rfl]; omega)
   have hcw0 : s.mem.canWrite (s.readReg64 Reg.x1) 0 = true := rfl
@@ -6160,15 +9317,15 @@ theorem step_sys_read_stdin_clamped {onExit : ProcessOutcome → Prop} {pc : Bit
        ownFrag (fragStdin (rem.drop n)))))
     halign ?_
   · exact (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl cont_eq_elim)).trans h
-  · intro s hrun hpc
+  · intro mon s hrun hpc
     have hdrop :
-        iprop(StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 svc0Word)) ∗
+        iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 svc0Word)) ∗
           (ownFrag (fragRegs rb) ∗ ownFrag (fragPtsToUninit rb.x1 rb.x2.toNat) ∗ ownFrag (fragStdin rem))) ⊢
-        iprop(StateInterp s ∗ ownFrag (fragRegs rb • (fragPtsToUninit rb.x1 rb.x2.toNat • fragStdin rem))) := by
+        iprop(StateInterpMon mon s ∗ ownFrag (fragRegs rb • (fragPtsToUninit rb.x1 rb.x2.toNat • fragStdin rem))) := by
       rw [ownFrag_op, ownFrag_op]
       exact Iris.BI.sep_mono .rfl Iris.BI.sep_elim_right
     refine hdrop.trans ?_
-    refine (assert_pure_l (stateInterp_ownFrag_rel_va s _)).trans ?_
+    refine (assert_pure_l (stateInterpMon_ownFrag_rel_va mon s _)).trans ?_
     refine pure_sep_elim_l fun ⟨hva, hrel0⟩ => ?_
     have hrb : MachineRegs.ofState s = rb := (exclOptRel_op_some_frame_none hrel0.1).2
     have hr_uninit_op : MachineRelProp s (fragPtsToUninit rb.x1 rb.x2.toNat • fragStdin rem) :=
@@ -6181,6 +9338,7 @@ theorem step_sys_read_stdin_clamped {onExit : ProcessOutcome → Prop} {pc : Bit
           hlen_u64 hcw_full
     have hr_stdin : MachineRelProp s (fragStdin rem) :=
       machineRelProp_mono hr_uninit_op ⟨_, Iris.ORA.comm⟩
+    have hinv : FsOfdInv s.fs := hr_stdin.2.2.2.2.2.2.2.1.1 (Or.inr (Or.inl rfl))
     obtain ⟨hstd0, pos, hfd0, hposEq, hq, hdrop_pos⟩ :
         s.fs.stdioClosed = 0#3 ∧ ∃ pos : Nat, s.fs.fds 0#64 = some (stdioStdinFd pos) ∧
           s.fs.stdinPos = pos ∧ s.fs.stdinQueue = [] ∧ s.fs.stdin.drop pos = rem :=
@@ -6209,7 +9367,8 @@ theorem step_sys_read_stdin_clamped {onExit : ProcessOutcome → Prop} {pc : Bit
     by_cases hempty : (rem.isEmpty && decide (n > 0)) = true
     · have hremNil : rem = [] := List.isEmpty_iff.mp (Bool.and_eq_true _ _ |>.mp hempty).1
       have hchunkNil : chunk = [] := by simp [chunk, hremNil]
-      let s_post := (s.writeReg64 Reg.x0 0#64).advancePC
+      let s_raw := (s.writeReg64 Reg.x0 0#64).advancePC
+      let s_post := { s_raw with exclMon := none }
       have hdet : ∀ sRaw, Syscall.standard s sRaw → wrapSvcState s sRaw = s_post := by
         intro sRaw hsRaw
         have hd : Syscall.standard s sRaw ↔ sRaw = execRead s := by
@@ -6219,16 +9378,17 @@ theorem step_sys_read_stdin_clamped {onExit : ProcessOutcome → Prop} {pc : Bit
           unfold execReadRel AsmCore.execReadRel FsState.lookupFd
           have hx0t : (s.readReg64 Reg.x0).truncate 32 = 0#32 := hx0_32
           have hfd0' : s.os.fs.fds 0#64 = some (stdioStdinFd pos) := hfd0
-          simp [arm64Args, hx0t, hfd0', stdioStdinFd, execRead,
+          obtain ⟨slot, ofd, hlook, _, _, hof⟩ := fs_lookupFdSlot_eq_ok_of_fds (rawFd := 0#32) (by rfl) hfd0'
+          simp [arm64Args, hx0t, hlook, hof, stdioStdinFd, execRead,
             show (FdKind.stdio == .devUrandom) = false from rfl]
-        have hsRaw_eq : sRaw = s_post := by
+        have hsRaw_eq : sRaw = s_raw := by
           rw [hd.mp hsRaw]
           exact execRead_stdin_eq_empty s pos rem hx0_32 hfd0 hposEq hq hdrop_pos
             (by rw [hx1, hx2]; exact hva_le) (by rw [hx2]; exact hempty)
         rw [hsRaw_eq]
         exact wrapSvcState_eq_of_preserves_frozen (fun _ _ => rfl) rfl
       refine Iris.BI.exists_intro_trans s_post (pure_sep_intro_l hdet ?_)
-      refine (stateInterp_ownFrag_bupd_update (s := s) (s' := s_post)
+      refine (stateInterpMon_ownFrag_bupd_update_anyMon (mon := mon) (mon' := false) (s := s) (s' := s_post)
         (b := fragRegs rb • ((fragPtsToUninit rb.x1 chunk.length • remUninit) • fragStdin rem))
         (b' := fragRegs { rb with x0 := BitVec.ofNat 64 chunk.length } •
           (fragPtsTo rb.x1 (.own 1) chunk • (remUninit • fragStdin (rem.drop n)))) (fun bf hrel => by
@@ -6242,12 +9402,13 @@ theorem step_sys_read_stdin_clamped {onExit : ProcessOutcome → Prop} {pc : Bit
           rcases hmem_upd with ⟨hr_r, hr_tp, hr_d, hr_c, hr_v, hr_b, hr_p, hr_f, hr_fc, hr_si, hr_so, hr_se, hr_fs, hr_vas, hr_sa, hr_sas, hr_excl, hr_sm, hr_sp⟩
           obtain ⟨hbf_r, _⟩ := exclOptRel_op_some_frame_none
             (show ExclOptRel (fun r => MachineRegs.ofState s = r) ((fragRegs rb).regs • bf.regs) from hr_r)
-          refine ⟨?_, hr_tp, hr_d, hr_c, hr_v, hr_b, hr_p, hr_f, hr_fc, ?_,
+          refine ⟨?_, hr_tp, hr_d, hr_c, hr_v, hr_b, hr_p, ⟨fun _ => hinv, hr_f.2⟩, hr_fc, ?_,
             hr_so, hr_se, hr_fs, hr_vas, hr_sa, hr_sas, hr_excl, hr_sm, hr_sp⟩
           · show ExclOptRel (fun r => MachineRegs.ofState s_post = r)
               ((fragRegs { rb with x0 := BitVec.ofNat 64 [].length }).regs • bf.regs)
             rw [hbf_r]
-            simp only [s_post, MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64, hrb]; rfl
+            show MachineRegs.ofState s_raw = _
+            simp only [s_raw, MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64, hrb]; rfl
           · rw [List.drop_nil]; exact hr_si)
         (fun h => h)
         (fun h => h)).trans ?_
@@ -6257,9 +9418,11 @@ theorem step_sys_read_stdin_clamped {onExit : ProcessOutcome → Prop} {pc : Bit
       refine pure_sep_intro_l ⟨hrun, congrArg (· + 4#64) hpc⟩ ?_
       exact Iris.BI.sep_mono .rfl (pure_sep_intro_l rfl .rfl)
     · let s1 := s.setMem (s.mem.writeBytes rb.x1 chunk)
-      let s_post := ((((s1.setFs ({ s1.fs with stdinPos := pos + chunk.length }.setFd 0#64
+      let fs1 := s1.fs.setStdinPos (pos + chunk.length)
+      let s_raw := ((((s1.setFs (fs1.setFd 0#64
         (some (stdioStdinFd (pos + chunk.length))))).appendTrace (TraceEvent.ofStdinBytes chunk)).writeReg64
         Reg.x0 (BitVec.ofNat 64 chunk.length))).advancePC
+      let s_post := { s_raw with exclMon := none }
       have hdet : ∀ sRaw, Syscall.standard s sRaw → wrapSvcState s sRaw = s_post := by
         intro sRaw hsRaw
         have hd : Syscall.standard s sRaw ↔ sRaw = execRead s := by
@@ -6269,9 +9432,10 @@ theorem step_sys_read_stdin_clamped {onExit : ProcessOutcome → Prop} {pc : Bit
           unfold execReadRel AsmCore.execReadRel FsState.lookupFd
           have hx0t : (s.readReg64 Reg.x0).truncate 32 = 0#32 := hx0_32
           have hfd0' : s.os.fs.fds 0#64 = some (stdioStdinFd pos) := hfd0
-          simp [arm64Args, hx0t, hfd0', stdioStdinFd, execRead,
+          obtain ⟨slot, ofd, hlook, _, _, hof⟩ := fs_lookupFdSlot_eq_ok_of_fds (rawFd := 0#32) (by rfl) hfd0'
+          simp [arm64Args, hx0t, hlook, hof, stdioStdinFd, execRead,
             show (FdKind.stdio == .devUrandom) = false from rfl]
-        have hsRaw_eq : sRaw = s_post := by
+        have hsRaw_eq : sRaw = s_raw := by
           rw [hd.mp hsRaw]
           have h := execRead_stdin_eq_nonempty s pos rem hx0_32 hfd0 hposEq hdrop_pos
             (by rw [hx1, hx2]; exact hva_le) (by rw [hx2]; exact hempty) (by rw [hx1, hx2]; exact hcw_chunk)
@@ -6280,7 +9444,7 @@ theorem step_sys_read_stdin_clamped {onExit : ProcessOutcome → Prop} {pc : Bit
         rw [hsRaw_eq]
         exact wrapSvcState_eq_of_preserves_frozen (fun a hf => writeBytes_preserves_frozen hcw_chunk a hf) rfl
       refine Iris.BI.exists_intro_trans s_post (pure_sep_intro_l hdet ?_)
-      refine (stateInterp_ownFrag_bupd_update (s := s) (s' := s_post)
+      refine (stateInterpMon_ownFrag_bupd_update_anyMon (mon := mon) (mon' := false) (s := s) (s' := s_post)
         (b := fragRegs rb • ((fragPtsToUninit rb.x1 chunk.length • remUninit) • fragStdin rem))
         (b' := fragRegs { rb with x0 := BitVec.ofNat 64 chunk.length } •
           (fragPtsTo rb.x1 (.own 1) chunk • (remUninit • fragStdin (rem.drop n)))) (fun bf hrel => by
@@ -6294,6 +9458,10 @@ theorem step_sys_read_stdin_clamped {onExit : ProcessOutcome → Prop} {pc : Bit
           obtain ⟨hbf_si, hnoCh, _⟩ := exclOptRel_op_some_frame_none
             (show ExclOptRel (StdinViewRel s1.os bf.stdout)
               ((fragStdin rem).stdin • bf.stdin) from hr_si)
+          have hinv1 : FsOfdInv fs1 := fsOfdInv_setStdinPos hinv (pos + chunk.length)
+          have hfd0_1 : fs1.fds 0#64 = some (stdioStdinFd pos) := hfd0
+          have hinv' : FsOfdInv (fs1.setFd 0#64 (some (stdioStdinFd (pos + chunk.length)))) :=
+            fsOfdInv_setFd_existing hinv1 hfd0_1 (stdioStdinFd (pos + chunk.length)) (fun _ => ⟨rfl, rfl⟩)
           have hts : ∀ st : OutputStream,
               ProcessOutcome.traceStreamBytes st (s1.trace ++ TraceEvent.ofStdinBytes chunk) =
                 ProcessOutcome.traceStreamBytes st s1.trace := fun st => by
@@ -6303,28 +9471,27 @@ theorem step_sys_read_stdin_clamped {onExit : ProcessOutcome → Prop} {pc : Bit
               | cons _ _ ih => exact ih
             unfold ProcessOutcome.traceStreamBytes at hnil ⊢
             rw [List.filterMap_append, hnil, List.append_nil]
-          refine ⟨?_, hr_tp, hr_d, hr_c, hr_v, hr_b, hr_p, ?_, ?_, ?_, ?_, ?_, hr_fs, hr_vas, hr_sa, hr_sas, hr_excl, hr_sm, hr_sp⟩
+          refine ⟨?_, hr_tp, hr_d, hr_c, hr_v, hr_b, hr_p, ?_, ?_, ?_, ?_, ?_, ?_, hr_vas, hr_sa, hr_sas, hr_excl, hr_sm, hr_sp⟩
           · show ExclOptRel (fun r => MachineRegs.ofState s_post = r)
               ((fragRegs { rb with x0 := BitVec.ofNat 64 chunk.length }).regs • bf.regs)
             rw [hbf_r]
-            show MachineRegs.ofState s_post = { rb with x0 := BitVec.ofNat 64 chunk.length }
-            simp only [s_post, MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64]
-            have hs1_r : MachineRegs.ofState (((s1.setFs ({ s1.fs with stdinPos := pos + chunk.length }.setFd 0#64
+            show MachineRegs.ofState s_raw = { rb with x0 := BitVec.ofNat 64 chunk.length }
+            simp only [s_raw, MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64]
+            have hs1_r : MachineRegs.ofState (((s1.setFs (fs1.setFd 0#64
                 (some (stdioStdinFd (pos + chunk.length))))).appendTrace (TraceEvent.ofStdinBytes chunk))) = MachineRegs.ofState s := rfl
             rw [hs1_r, hrb]; rfl
-          · intro fd x hfd_x
-            obtain ⟨hne0, hdq_x, entry, hag_x, hsfd⟩ := hr_f fd x hfd_x
-            refine ⟨hne0, hdq_x, entry, hag_x, ?_⟩
-            have hbeq_f : (fd == 0#64) = false := Bool.eq_false_iff.mpr fun h => hne0.1 (eq_of_beq h)
-            change (if (fd == 0#64) = true then _ else s1.fs.fds fd) = some entry
-            simp only [hbeq_f, Bool.false_eq_true, ↓reduceIte]
-            exact hsfd
-          · exact (freeDynamicFds_setFd_zero { s1.fs with stdinPos := pos + chunk.length }
-              (some (stdioStdinFd (pos + chunk.length)))).symm ▸ hr_fc
+          · refine ⟨fun _ => hinv', fun fd x hfd_x => ?_⟩
+            obtain ⟨hne0, hdq_x, entry, hag_x, hsfd⟩ := hr_f.2 fd x hfd_x
+            exact ⟨hne0, hdq_x, entry, hag_x,
+              fs_fds_setFd_stdio_read_entryRel hinv1 hne0.1 hfd0_1 rfl hsfd⟩
+          · exact (freeDynamicFds_setFd_zero fs1 (some (stdioStdinFd (pos + chunk.length))) hinv1 hinv').symm ▸ hr_fc
           · show ExclOptRel (StdinViewRel s_post.os bf.stdout)
               ((fragStdin (rem.drop n)).stdin • bf.stdin)
             rw [hbf_si]
-            refine ⟨hnoCh, hstd0, pos + chunk.length, rfl, rfl, hq, ?_⟩
+            refine ⟨hnoCh, (fs_setFd_stdioClosed fs1 ..).trans hstd0, pos + chunk.length,
+              fs_fds_setFd_self fs1 .., fs_setFd_stdinPos fs1 .., (fs_setFd_stdinQueue fs1 ..).trans hq, ?_⟩
+            show (fs1.setFd 0#64 (some (stdioStdinFd (pos + chunk.length)))).stdin.drop (pos + chunk.length) = rem.drop n
+            rw [fs_setFd_stdin fs1]
             show s.fs.stdin.drop (pos + chunk.length) = rem.drop n
             rw [← List.drop_drop, hdrop_pos, List.length_take]
             by_cases hle : n ≤ rem.length
@@ -6342,9 +9509,11 @@ theorem step_sys_read_stdin_clamped {onExit : ProcessOutcome → Prop} {pc : Bit
                 rcases w with ⟨w⟩
                 cases w with
                 | batch _ =>
-                  refine ⟨hr_so.1, hr_so.2.1, ?_⟩
+                  obtain ⟨hso_cl, ⟨d1, hd1, hdk1, hdw1⟩, hso_eq⟩ := hr_so
+                  refine ⟨(fs_setFd_isStdioClosed fs1 ..).trans hso_cl,
+                    ⟨d1, fs_fds_setFd_zero_stdin_of_canWrite (by decide) hfd0_1 hd1 hdw1, hdk1, hdw1⟩, ?_⟩
                   show ProcessOutcome.traceStreamBytes .stdout (s1.trace ++ TraceEvent.ofStdinBytes chunk) = _
-                  rw [hts .stdout]; exact hr_so.2.2
+                  rw [hts .stdout]; exact hso_eq
                 | channel evs => exact False.elim (hnoCh evs hbfo)
           · show ExclOptRel (StderrViewRel s_post.os) bf.stderr
             change ExclOptRel (StderrViewRel s1.os) bf.stderr at hr_se
@@ -6359,9 +9528,29 @@ theorem step_sys_read_stdin_clamped {onExit : ProcessOutcome → Prop} {pc : Bit
                 cases w with
                 | inChannel => trivial
                 | batch _ =>
-                  refine ⟨hr_se.1, hr_se.2.1, ?_⟩
+                  obtain ⟨hse_cl, ⟨d2, hd2, hdk2, hdw2⟩, hse_eq⟩ := hr_se
+                  refine ⟨(fs_setFd_isStdioClosed fs1 ..).trans hse_cl,
+                    ⟨d2, fs_fds_setFd_zero_stdin_of_canWrite (by decide) hfd0_1 hd2 hdw2, hdk2, hdw2⟩, ?_⟩
                   show ProcessOutcome.traceStreamBytes .stderr (s1.trace ++ TraceEvent.ofStdinBytes chunk) = _
-                  rw [hts .stderr]; exact hr_se.2.2)
+                  rw [hts .stderr]; exact hse_eq
+          · show DfracAgreePredOptRel (FsViewRel s_post.os) bf.fsEntries
+            change DfracAgreePredOptRel (FsViewRel s1.os) bf.fsEntries at hr_fs
+            cases hbf_fs : bf.fsEntries with
+            | none => trivial
+            | some p =>
+              rw [hbf_fs] at hr_fs
+              obtain ⟨hdq, v, hag, hv⟩ := hr_fs
+              refine ⟨hdq, v, hag, ?_⟩
+              cases v with
+              | plain ents =>
+                exact ⟨by funext path; unfold FsState.entries
+                          change (fs1.setFd 0#64 (some (stdioStdinFd (pos + chunk.length)))).kernel.tree.entries path = ents path
+                          rw [show (fs1.setFd 0#64 (some (stdioStdinFd (pos + chunk.length)))).kernel.tree = s1.fs.kernel.tree from fs_setFd_tree fs1 ..]
+                          exact congrFun hv.1 path,
+                  (fs_setFd_cwd fs1 ..).trans hv.2.1, (fs_setFd_umask fs1 ..).trans hv.2.2⟩
+              | tree t =>
+                exact ⟨(fs_setFd_tree fs1 ..).trans hv.1,
+                  (fs_setFd_cwd fs1 ..).trans hv.2.1, (fs_setFd_umask fs1 ..).trans hv.2.2⟩)
         (fun h => (vaOk_writeBytes ⟨h⟩).ok)
         (fun h => h)).trans ?_
       rw [ownFrag_op, ownFrag_op, ownFrag_op]
@@ -6450,44 +9639,46 @@ theorem step_sys_rt_sigprocmask_null {onExit : ProcessOutcome → Prop} {pc : Bi
     (Q := fun pc' => iprop(⌜pc' = pc + 4#64⌝ ∗ ownFrag (fragRegs { rb with x0 := 0#64 })))
     halign ?_
   · exact (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl cont_eq_elim)).trans h
-  · intro s hrun hpc
+  · intro mon s hrun hpc
     have hdrop :
-        iprop(StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 svc0Word)) ∗ ownFrag (fragRegs rb)) ⊢
-        iprop(StateInterp s ∗ ownFrag (fragRegs rb)) :=
+        iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 svc0Word)) ∗ ownFrag (fragRegs rb)) ⊢
+        iprop(StateInterpMon mon s ∗ ownFrag (fragRegs rb)) :=
       Iris.BI.sep_mono .rfl Iris.BI.sep_elim_right
     refine hdrop.trans ?_
-    refine (assert_pure_l (stateInterp_ownFrag_rel_va_sig s _)).trans ?_
+    refine (assert_pure_l (stateInterpMon_ownFrag_rel_va_sig mon s _)).trans ?_
     refine pure_sep_elim_l fun ⟨_, hsig, hrel0⟩ => ?_
     have hrb : MachineRegs.ofState s = rb := hrel0.1
     have hx8 : s.readReg64 Reg.x8 = rb.x8 := by rw [← hrb]; rfl
     have hx1 : s.readReg64 Reg.x1 = 0#64 := by rw [← hset, ← hrb]; rfl
     have hx2 : s.readReg64 Reg.x2 = 0#64 := by rw [← hold, ← hrb]; rfl
     have hx3 : s.readReg64 Reg.x3 = 8#64 := by rw [← hsz, ← hrb]; rfl
-    let s_post := (s.writeReg64 Reg.x0 0#64).advancePC
+    let s_raw := (s.writeReg64 Reg.x0 0#64).advancePC
+    let s_post := { s_raw with exclMon := none }
     have hdet : ∀ sRaw, Syscall.standard s sRaw → wrapSvcState s sRaw = s_post := by
       intro sRaw hsRaw
       have hd : Syscall.standard s sRaw ↔ sRaw = execRtSigprocmask s := by
         unfold Syscall.standard Syscall.dispatch
         rw [hx8, hnr]; rfl
-      have hsRaw_eq : sRaw = s_post := by
+      have hsRaw_eq : sRaw = s_raw := by
         rw [hd.mp hsRaw]
         unfold execRtSigprocmask AsmCore.execRtSigprocmask
         dsimp only
         rw [hx1, hx2, hx3]
         have hsp : s.os.sigPending &&& ~~~s.os.sigMask = 0#64 := hsig.1
-        simp [s_post, hsp, AsmCore.SyscallResult.retVal, CpuState.advancePC, CpuState.writeReg64]
+        simp [s_raw, hsp, AsmCore.SyscallResult.retVal, CpuState.advancePC, CpuState.writeReg64]
       rw [hsRaw_eq]
       exact wrapSvcState_eq_of_preserves_frozen (fun _ _ => rfl) rfl
     refine Iris.BI.exists_intro_trans s_post (pure_sep_intro_l hdet ?_)
-    refine (stateInterp_ownFrag_bupd_update (s := s) (s' := s_post)
+    refine (stateInterpMon_ownFrag_bupd_update_anyMon (mon := mon) (mon' := false) (s := s) (s' := s_post)
       (b := fragRegs rb) (b' := fragRegs { rb with x0 := 0#64 }) (fun bf hrel => by
         refine machineRelProp_update_regs (s := s) (s' := s_post) ?_ rfl rfl ⟨rfl, rfl⟩ rfl rfl rfl rfl rfl rfl hrel rfl rfl
-        simp only [s_post, MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64, hrb]; rfl)
+        show MachineRegs.ofState s_raw = _
+        simp only [s_raw, MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64, hrb]; rfl)
       (fun h => h)
       (fun h => h)).trans ?_
     apply Iris.BIUpdate.mono
     refine Iris.BI.exists_intro_trans (pc + 4#64) ?_
-    refine pure_sep_intro_l ⟨hrun, by simp [s_post, CpuState.advancePC, CpuState.writeReg64, hpc]⟩ ?_
+    refine pure_sep_intro_l ⟨hrun, by simp [s_post, s_raw, CpuState.advancePC, CpuState.writeReg64, hpc]⟩ ?_
     exact Iris.BI.sep_mono .rfl (pure_sep_intro_l rfl .rfl)
 
 private theorem append32_4x8_eq_sig (hi32 : BitVec 32) (b3 b2 b1 b0 : BitVec 8) :
@@ -6570,11 +9761,12 @@ private theorem deliver_sigabrt_eq (s2 : State)
   rw [hdisp]; rfl
 
 private theorem rt_sigprocmask_deliver_sigabrt_core {onExit : ProcessOutcome → Prop}
-    {s : State} {rb : MachineRegs} {setBs : List (BitVec 8)}
+    {mon : Bool} {s : State} {rb : MachineRegs} {setBs : List (BitVec 8)}
     {acts : BitVec 32 → SigAction} {mask pend : BitVec 64}
     {outBytes errBytes : List (BitVec 8)} {entries : FsPath → Option FsEntry}
     (hrun : s.status = .Running)
     (hva : UserVaMapped s.mem)
+    (hmov : s.sve.pendingMovprfx = none)
     (hrb : MachineRegs.ofState s = rb)
     (hfetch : Program.pureMem.fetchState s = some (.system false 0#16))
     (hcanRead : s.mem.canRead rb.x1 setBs.length = true)
@@ -6592,12 +9784,13 @@ private theorem rt_sigprocmask_deliver_sigabrt_core {onExit : ProcessOutcome →
     (hdfl : (acts LINUX_SIGABRT).handler = SIG_DFL)
     (hexit : ∀ fs : FsState, fs.entries = entries →
       onExit { exitCode := 134#64, signal := some 6, stdout := outBytes, stderr := errBytes, fs := fs }) :
-    SafeRun onExit s := by
+    SafeRunMon onExit mon s := by
   have hcr8 : s.mem.canRead rb.x1 8 = true := by rwa [← hset_len]
   have hallR : s.mem.allPerm (·.r) rb.x1 8 = true := (Bool.and_eq_true _ _).mp hcr8 |>.1
   have hva_le1 : rb.x1.toNat + 8 ≤ USER_VA_LIMIT := va_bound_of_canRead hva (by decide) (by decide) hcr8
-  have hlim_u64 : USER_VA_LIMIT ≤ 2 ^ 64 := by decide
-  have hbound1 : decide (rb.x1.toNat + 8 ≤ 2 ^ 64) = true := decide_eq_true (by omega)
+  have hlim_eq : (BitVec.ofNat 64 USER_VA_LIMIT).toNat = USER_VA_LIMIT := by decide
+  have hbound1 : decide (rb.x1.toNat + 8 ≤ (BitVec.ofNat 64 USER_VA_LIMIT).toNat) = true :=
+    decide_eq_true (by omega)
   have hr64 : s.mem.read64 rb.x1 = word64OfBytesLE setBs 0 :=
     mem_read64_zero_eq_word64OfBytesLE s.mem rb.x1 setBs hset_len hr8
   have hx8 : s.readReg64 Reg.x8 = rb.x8 := by rw [← hrb]; rfl
@@ -6616,8 +9809,8 @@ private theorem rt_sigprocmask_deliver_sigabrt_core {onExit : ProcessOutcome →
   have hnm_eq : ((if rb.x0.truncate 32 == 0#32 then mask ||| word64OfBytesLE setBs 0
       else if rb.x0.truncate 32 == 1#32 then mask &&& ~~~word64OfBytesLE setBs 0
       else word64OfBytesLE setBs 0) &&& ~~~SIG_UNBLOCKABLE_MASK) = newMask := rfl
-  refine SafeRun.step hrun (step_pureMem_exists_of_running hrun) fun s' hstep => ?_
-  obtain ⟨sRaw, sve', hsRaw, _, rfl⟩ := (step_pureMem_svc_iff hrun hfetch).mp hstep
+  refine SafeRunMonCore.step hrun (by simp [arm64ExclMonReady, hfetch]) (step_pureMem_exists_of_running hrun) fun s' hstep => ?_
+  obtain ⟨sRaw, sve', hsRaw, _, _, rfl⟩ := (step_pureMem_svc_iff hrun hfetch hmov).mp hstep
   have hsRaw_eq : sRaw = execRtSigprocmask s := by
     have hd : Syscall.standard s sRaw ↔ sRaw = execRtSigprocmask s := by
       unfold Syscall.standard Syscall.dispatch
@@ -6647,18 +9840,19 @@ private theorem rt_sigprocmask_deliver_sigabrt_core {onExit : ProcessOutcome →
       dsimp only [s3]
       rw [hpend_eq]
       rfl
-    have hwrap : wrapSvcState s (execRtSigprocmask s) = s3.setStatus (.Signaled 6#7) := by
+    have hwrap : wrapSvcState s (execRtSigprocmask s) = { s3.setStatus (.Signaled 6#7) with exclMon := none } := by
       rw [hexec]
       exact wrapSvcState_eq_of_preserves_frozen (fun _ _ => rfl) rfl
     rw [hwrap]
-    refine SafeRun.signaled rfl ?_
-    show onExit (ProcessOutcome.ofSignal 6#7 { s3.setStatus (.Signaled 6#7) with sve := sve' })
-    have htr3 : ({ s3.setStatus (.Signaled 6#7) with sve := sve' } : State).trace = s.trace := rfl
-    have hfs3 : ({ s3.setStatus (.Signaled 6#7) with sve := sve' } : State).fs = s.fs := rfl
+    refine SafeRunMonCore.signaled rfl ?_
+    show onExit (ProcessOutcome.ofSignal 6#7 { { s3.setStatus (.Signaled 6#7) with exclMon := none } with sve := sve' })
+    have htr3 : ({ { s3.setStatus (.Signaled 6#7) with exclMon := none } with sve := sve' } : State).trace = s.trace := rfl
+    have hfs3 : ({ { s3.setStatus (.Signaled 6#7) with exclMon := none } with sve := sve' } : State).fs = s.fs := rfl
     simp only [ProcessOutcome.ofSignal, htr3, hfs3, hout, herr]
     exact hexit s.fs hent
   · have hva_le2 : rb.x2.toNat + 8 ≤ USER_VA_LIMIT := va_bound_of_canWrite hva (by decide) (by decide) hcw8
-    have hbound2 : decide (rb.x2.toNat + 8 ≤ 2 ^ 64) = true := decide_eq_true (by omega)
+    have hbound2 : decide (rb.x2.toNat + 8 ≤ (BitVec.ofNat 64 USER_VA_LIMIT).toNat) = true :=
+      decide_eq_true (by omega)
     have hold_beq : (rb.x2 == 0#64) = false := beq_eq_false_iff_ne.mpr hold_ne
     let s1 := s.setSigMask newMask
     let s2 := ((s1.setMem (s.mem.writeBytes rb.x2 (leBytes64 mask))).writeReg64 Reg.x0 0#64).advancePC
@@ -6683,15 +9877,15 @@ private theorem rt_sigprocmask_deliver_sigabrt_core {onExit : ProcessOutcome →
       dsimp only [s3]
       rw [hpend_eq]
       rfl
-    have hwrap : wrapSvcState s (execRtSigprocmask s) = s3.setStatus (.Signaled 6#7) := by
+    have hwrap : wrapSvcState s (execRtSigprocmask s) = { s3.setStatus (.Signaled 6#7) with exclMon := none } := by
       rw [hexec]
       exact wrapSvcState_eq_of_preserves_frozen
         (fun a hf => writeBytes_preserves_frozen (by simp only [leBytes64, List.length_cons, List.length_nil]; exact hcw8) a hf) rfl
     rw [hwrap]
-    refine SafeRun.signaled rfl ?_
-    show onExit (ProcessOutcome.ofSignal 6#7 { s3.setStatus (.Signaled 6#7) with sve := sve' })
-    have htr3 : ({ s3.setStatus (.Signaled 6#7) with sve := sve' } : State).trace = s.trace := rfl
-    have hfs3 : ({ s3.setStatus (.Signaled 6#7) with sve := sve' } : State).fs = s.fs := rfl
+    refine SafeRunMonCore.signaled rfl ?_
+    show onExit (ProcessOutcome.ofSignal 6#7 { { s3.setStatus (.Signaled 6#7) with exclMon := none } with sve := sve' })
+    have htr3 : ({ { s3.setStatus (.Signaled 6#7) with exclMon := none } with sve := sve' } : State).trace = s.trace := rfl
+    have hfs3 : ({ { s3.setStatus (.Signaled 6#7) with exclMon := none } with sve := sve' } : State).fs = s.fs := rfl
     simp only [ProcessOutcome.ofSignal, htr3, hfs3, hout, herr]
     exact hexit s.fs hent
 
@@ -6720,8 +9914,8 @@ theorem step_sys_rt_sigprocmask_deliver_sigabrt {onExit : ProcessOutcome → Pro
       ownFrag (fragStderr errBytes) ∗
       ownFrag (fragFsEntries dqFs entries)) ⊢
       ExecAtRaw onExit pc := by
-  apply execAtRaw_of_safeRun
-  refine Iris.BI.forall_intro fun s => ?_
+  apply execAtRaw_of_safeRunMon
+  refine Iris.BI.forall_intro fun mon => Iris.BI.forall_intro fun s => ?_
   apply Iris.BI.wand_intro
   apply Iris.BI.wand_intro
   let tail := fragSigActions acts • (fragSigMask mask • (fragSigPending pend •
@@ -6736,18 +9930,18 @@ theorem step_sys_rt_sigprocmask_deliver_sigabrt {onExit : ProcessOutcome → Pro
         ownFrag (fragStdout outBytes) ∗
         ownFrag (fragStderr errBytes) ∗
         ownFrag (fragFsEntries dqFs entries)) ∗
-        ⌜s.status = .Running ∧ s.pc = pc⌝) ∗ StateInterp s) ⊢
+        ⌜s.status = .Running ∧ s.pc = pc⌝) ∗ StateInterpMon mon s) ⊢
       iprop(⌜s.status = .Running ∧ s.pc = pc⌝ ∗
-        (StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 svc0Word) •
+        (StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 svc0Word) •
           (fragRegs rb • (fragPtsTo rb.x1 dqSet setBs • tail))))) := by
     simp only [tail, ownFrag_op]
     exact (Iris.BI.sep_mono Iris.BI.sep_symm .rfl).trans
       (Iris.BI.sep_assoc.mp.trans (Iris.BI.sep_mono .rfl Iris.BI.sep_symm))
   refine hcomb.trans ?_
   refine pure_sep_elim_l fun ⟨hrun, hpc⟩ => ?_
-  refine (stateInterp_ownFrag_rel_va s _).trans ?_
+  refine (stateInterpOomMon_ownFrag_rel_va_sig_inv_mon_hw false mon s _).trans ?_
   refine (Iris.BI.pure_mono (PROP := Iris.UPred WorldUR) ?_).trans Iris.BIUpdate.intro
-  rintro ⟨hva, hrel⟩
+  rintro ⟨hva, _, ⟨_, hmov⟩, hrel, _, _⟩
   have hr_code : MachineRelProp s (fragCodeAt pc (leBytes32 svc0Word)) :=
     machineRelProp_mono hrel ⟨_, rfl⟩
   have hrest1 := machineRelProp_mono hrel ⟨_, Iris.ORA.comm⟩
@@ -6759,7 +9953,7 @@ theorem step_sys_rt_sigprocmask_deliver_sigabrt {onExit : ProcessOutcome → Pro
   have hfetch : Program.pureMem.fetchState s = some (.system false 0#16) :=
     fetchState_of_fragCodeAt_word (bf := Iris.UORA.unit) hpc halign decode_svc0Word (by
       rw [Iris.ORA.comm, Iris.UORA.unit_left_id]; exact hr_code)
-  exact rt_sigprocmask_deliver_sigabrt_core hrun hva hrb hfetch hcanRead hr8
+  exact rt_sigprocmask_deliver_sigabrt_core hrun hva hmov hrb hfetch hcanRead hr8
     hacts hmask hpend hout herr hent hnr hhow hset_ne hset_len (Or.inl hold) hsz hdeliv hdfl hexit
 
 /-- `SYS_rt_sigprocmask` (`135`) with non-null writable `oldset` (`rb.x2 ≠ 0#64`,
@@ -6791,8 +9985,8 @@ theorem step_sys_rt_sigprocmask_deliver_sigabrt_old {onExit : ProcessOutcome →
       ownFrag (fragStderr errBytes) ∗
       ownFrag (fragFsEntries dqFs entries)) ⊢
       ExecAtRaw onExit pc := by
-  apply execAtRaw_of_safeRun
-  refine Iris.BI.forall_intro fun s => ?_
+  apply execAtRaw_of_safeRunMon
+  refine Iris.BI.forall_intro fun mon => Iris.BI.forall_intro fun s => ?_
   apply Iris.BI.wand_intro
   apply Iris.BI.wand_intro
   let tail := fragSigActions acts • (fragSigMask mask • (fragSigPending pend •
@@ -6808,18 +10002,18 @@ theorem step_sys_rt_sigprocmask_deliver_sigabrt_old {onExit : ProcessOutcome →
         ownFrag (fragStdout outBytes) ∗
         ownFrag (fragStderr errBytes) ∗
         ownFrag (fragFsEntries dqFs entries)) ∗
-        ⌜s.status = .Running ∧ s.pc = pc⌝) ∗ StateInterp s) ⊢
+        ⌜s.status = .Running ∧ s.pc = pc⌝) ∗ StateInterpMon mon s) ⊢
       iprop(⌜s.status = .Running ∧ s.pc = pc⌝ ∗
-        (StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 svc0Word) •
+        (StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 svc0Word) •
           (fragRegs rb • (fragPtsTo rb.x1 dqSet setBs • (fragPtsToUninit rb.x2 8 • tail)))))) := by
     simp only [tail, ownFrag_op]
     exact (Iris.BI.sep_mono Iris.BI.sep_symm .rfl).trans
       (Iris.BI.sep_assoc.mp.trans (Iris.BI.sep_mono .rfl Iris.BI.sep_symm))
   refine hcomb.trans ?_
   refine pure_sep_elim_l fun ⟨hrun, hpc⟩ => ?_
-  refine (stateInterp_ownFrag_rel_va s _).trans ?_
+  refine (stateInterpOomMon_ownFrag_rel_va_sig_inv_mon_hw false mon s _).trans ?_
   refine (Iris.BI.pure_mono (PROP := Iris.UPred WorldUR) ?_).trans Iris.BIUpdate.intro
-  rintro ⟨hva, hrel⟩
+  rintro ⟨hva, _, ⟨_, hmov⟩, hrel, _, _⟩
   have hr_code : MachineRelProp s (fragCodeAt pc (leBytes32 svc0Word)) :=
     machineRelProp_mono hrel ⟨_, rfl⟩
   have hrest1 := machineRelProp_mono hrel ⟨_, Iris.ORA.comm⟩
@@ -6833,7 +10027,7 @@ theorem step_sys_rt_sigprocmask_deliver_sigabrt_old {onExit : ProcessOutcome →
   have hfetch : Program.pureMem.fetchState s = some (.system false 0#16) :=
     fetchState_of_fragCodeAt_word (bf := Iris.UORA.unit) hpc halign decode_svc0Word (by
       rw [Iris.ORA.comm, Iris.UORA.unit_left_id]; exact hr_code)
-  exact rt_sigprocmask_deliver_sigabrt_core hrun hva hrb hfetch hcanRead hr8
+  exact rt_sigprocmask_deliver_sigabrt_core hrun hva hmov hrb hfetch hcanRead hr8
     hacts hmask hpend hout herr hent hnr hhow hset_ne hset_len (Or.inr ⟨hold_ne, hcw8⟩) hsz hdeliv hdfl hexit
 
 /-- `SYS_ioctl` (`29`) on an open `.localFile` descriptor (`fragFdOwn fd dq entry` for ANY `dq`)
@@ -6858,15 +10052,15 @@ theorem step_sys_ioctl_file {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
       (ownFrag (fragRegs { rb with x0 := -ENOTTY }) ∗ ownFrag (fragFdOwn fd dq entry))))
     halign ?_
   · exact (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl cont_eq_elim)).trans h
-  · intro s hrun hpc
+  · intro mon s hrun hpc
     have hdrop :
-        iprop(StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 svc0Word)) ∗
+        iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 svc0Word)) ∗
           (ownFrag (fragRegs rb) ∗ ownFrag (fragFdOwn fd dq entry))) ⊢
-        iprop(StateInterp s ∗ ownFrag (fragRegs rb • fragFdOwn fd dq entry)) := by
+        iprop(StateInterpMon mon s ∗ ownFrag (fragRegs rb • fragFdOwn fd dq entry)) := by
       rw [ownFrag_op]
       exact Iris.BI.sep_mono .rfl Iris.BI.sep_elim_right
     refine hdrop.trans ?_
-    refine (assert_pure_l (stateInterp_ownFrag_rel s _)).trans ?_
+    refine (assert_pure_l (stateInterpMon_ownFrag_rel mon s _)).trans ?_
     refine pure_sep_elim_l fun hrel0 => ?_
     have hrb : MachineRegs.ofState s = rb := (exclOptRel_op_some_frame_none hrel0.1).2
     have hr_fd : MachineRelProp s (fragFdOwn fd dq entry) :=
@@ -6876,13 +10070,14 @@ theorem step_sys_ioctl_file {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
       · exfalso
         have hf0 : (fragFdOwn fd dq entry).fds 0#64 = some (.discard, badAgreeFd) := by
           simp [fragFdOwn, h0]
-        exact (hr_fd.2.2.2.2.2.2.2.1 0#64 _ hf0).1.1 rfl
+        exact (hr_fd.2.2.2.2.2.2.2.1.2 0#64 _ hf0).1.1 rfl
       · have hf1 : (fragFdOwn fd dq entry).fds fd = some (dq, Iris.toAgree ⟨entry⟩) := by
           simp [fragFdOwn, h0]
-        obtain ⟨_, _, e0, he0, hs0⟩ := hr_fd.2.2.2.2.2.2.2.1 fd _ hf1
+        obtain ⟨_, _, e0, he0, hs0⟩ := hr_fd.2.2.2.2.2.2.2.1.2 fd _ hf1
         have heq : (⟨entry⟩ : DiscreteVal FdEntry) = ⟨e0⟩ :=
           Iris.toAgree.inj (Iris.OFE.Dist.of_eq (n := 0) he0)
-        cases heq; exact hs0
+        cases heq
+        exact fdsEntryRel_eq_of_ne_stdio (by rw [hkind]; intro h; cases h) hs0
     have hx8 : s.readReg64 Reg.x8 = rb.x8 := by rw [← hrb]; rfl
     have hx0_32 : s.readReg32 Reg.x0 = rb.x0.truncate 32 := by
       have hx0 : s.readReg64 Reg.x0 = rb.x0 := by rw [← hrb]; rfl
@@ -6896,36 +10091,39 @@ theorem step_sys_ioctl_file {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
       Bool.eq_false_iff.mpr fun h => by rw [eq_of_beq h] at hcmd; cases hcmd
     have hnot_fionread : (rb.x1.truncate 32 == FIONREAD_W32) = false :=
       Bool.eq_false_iff.mpr fun h => by rw [eq_of_beq h] at hcmd; cases hcmd
-    let s_post := (s.writeReg64 Reg.x0 (-ENOTTY)).advancePC
+    let s_raw := (s.writeReg64 Reg.x0 (-ENOTTY)).advancePC
+    let s_post := { s_raw with exclMon := none }
     have hdet : ∀ sRaw, Syscall.standard s sRaw → wrapSvcState s sRaw = s_post := by
       intro sRaw hsRaw
       have hd : Syscall.standard s sRaw ↔ sRaw = execIoctl s := by
         unfold Syscall.standard Syscall.dispatch
         rw [hx8, hnr]; rfl
-      have hsRaw_eq : sRaw = s_post := by
+      have hsRaw_eq : sRaw = s_raw := by
         rw [hd.mp hsRaw]
         unfold execIoctl AsmCore.execIoctl
         dsimp only []
         dsimp only [CpuState.readReg32, CpuState.fs] at hx0_32 hx1_32 hsfd
         rw [hx0_32, hx1_32]
-        simp only [FsState.lookupFd, hnonneg, Bool.false_eq_true, ↓reduceIte, hfd, hsfd]
+        obtain ⟨slot, ofd, hlook, _, _, hof⟩ := fs_lookupFdSlot_eq_ok_of_fds hnonneg (by rwa [hfd])
+        simp only [FsState.lookupFd, hlook, hof]
         rw [hkind, hnot_fioclex, hnot_fionclex, hnot_fionread, hcmd]
         rfl
       rw [hsRaw_eq]
       exact wrapSvcState_eq_of_preserves_frozen (fun _ _ => rfl) rfl
     refine Iris.BI.exists_intro_trans s_post (pure_sep_intro_l hdet ?_)
-    refine (stateInterp_ownFrag_bupd_update (s := s) (s' := s_post)
+    refine (stateInterpMon_ownFrag_bupd_update_anyMon (mon := mon) (mon' := false) (s := s) (s' := s_post)
       (b := fragRegs rb • fragFdOwn fd dq entry)
       (b' := fragRegs { rb with x0 := -ENOTTY } • fragFdOwn fd dq entry) (fun bf hrel => by
         rw [← Iris.ORA.assoc] at hrel ⊢
         refine machineRelProp_update_regs (s := s) (s' := s_post) ?_ rfl rfl ⟨rfl, rfl⟩ rfl rfl rfl rfl rfl rfl hrel rfl rfl
-        simp only [s_post, MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64, hrb]; rfl)
+        show MachineRegs.ofState s_raw = _
+        simp only [s_raw, MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64, hrb]; rfl)
       (fun h => h)
       (fun h => h)).trans ?_
     rw [ownFrag_op]
     apply Iris.BIUpdate.mono
     refine Iris.BI.exists_intro_trans (pc + 4#64) ?_
-    refine pure_sep_intro_l ⟨hrun, by simp [s_post, CpuState.advancePC, CpuState.writeReg64, hpc]⟩ ?_
+    refine pure_sep_intro_l ⟨hrun, by simp [s_post, s_raw, CpuState.advancePC, CpuState.writeReg64, hpc]⟩ ?_
     exact Iris.BI.sep_mono .rfl (pure_sep_intro_l rfl .rfl)
 
 private theorem countP_set_true_of_mem {l : List Nat} (hnd : l.Nodup) {p q : Nat → Bool}
@@ -6968,19 +10166,16 @@ private theorem freeDynamicFds_setFd_none (fs : FsState) (fd : BitVec 64) (entry
     (List.mem_range.mpr (by unfold FsState.maxOpenFds at hrange ⊢; omega))
     ?_ ?_ ?_
   · rw [hi0, hsfd]; rfl
-  · change ((if (BitVec.ofNat 64 (fd.toNat - 3 + 3) == fd) = true then none else fs.fds _) == none) = true
-    rw [hi0, beq_self_eq_true]; rfl
+  · rw [hi0, fs_fds_setFd_self fs fd none]; rfl
   · intro i hi hne
     have hlt : i < FsState.maxOpenFds - 3 := List.mem_range.mp hi
-    have hne_bv : (BitVec.ofNat 64 (i + 3) == fd) = false := by
-      apply beq_eq_false_iff_ne.mpr
+    have hne_bv : BitVec.ofNat 64 (i + 3) ≠ fd := by
       intro heq
       have hval : (BitVec.ofNat 64 (i + 3)).toNat = fd.toNat := congrArg BitVec.toNat heq
       rw [BitVec.toNat_ofNat] at hval
       unfold FsState.maxOpenFds at hlt hrange
       omega
-    change ((if (BitVec.ofNat 64 (i + 3) == fd) = true then none else fs.fds _) == none) = _
-    simp only [hne_bv, Bool.false_eq_true, ↓reduceIte]
+    rw [fs_fds_setFd_none_ne fs hne_bv]
 
 theorem step_sys_close {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {rb : MachineRegs} {fd : BitVec 64} {entry : FdEntry}
@@ -7001,15 +10196,15 @@ theorem step_sys_close {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
       (ownFrag (fragRegs { rb with x0 := 0#64 }) ∗ ownFrag (fragFdCredit 1))))
     halign ?_
   · exact (Iris.BI.sep_mono .rfl (Iris.BI.sep_mono .rfl cont_eq_elim)).trans h
-  · intro s hrun hpc
+  · intro mon s hrun hpc
     have hdrop :
-        iprop(StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 svc0Word)) ∗
+        iprop(StateInterpMon mon s ∗ ownFrag (fragCodeAt pc (leBytes32 svc0Word)) ∗
           (ownFrag (fragRegs rb) ∗ ownFrag (fragFdOwn fd (.own 1) entry))) ⊢
-        iprop(StateInterp s ∗ ownFrag (fragRegs rb • fragFdOwn fd (.own 1) entry)) := by
+        iprop(StateInterpMon mon s ∗ ownFrag (fragRegs rb • fragFdOwn fd (.own 1) entry)) := by
       rw [ownFrag_op]
       exact Iris.BI.sep_mono .rfl Iris.BI.sep_elim_right
     refine hdrop.trans ?_
-    refine (assert_pure_l (stateInterp_ownFrag_rel s _)).trans ?_
+    refine (assert_pure_l (stateInterpMon_ownFrag_rel mon s _)).trans ?_
     refine pure_sep_elim_l fun hrel0 => ?_
     have hrb : MachineRegs.ofState s = rb := (exclOptRel_op_some_frame_none hrel0.1).2
     have hr_fd : MachineRelProp s (fragFdOwn fd (.own 1) entry) :=
@@ -7021,33 +10216,41 @@ theorem step_sys_close {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
         some (.own 1, Iris.toAgree ⟨entry⟩) := by
       change (if (fd == 0#64) = true then _ else if (fd == fd) = true then _ else _) = _
       simp only [hfd_ne0, Bool.false_eq_true, beq_self_eq_true, ↓reduceIte]
+    have hinv : FsOfdInv s.fs :=
+      hr_fd.2.2.2.2.2.2.2.1.1 (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨fd, by
+        change ((fragFdOwn fd (.own 1) entry).fds fd).isSome = true; rw [hfrag_fd]; rfl⟩)))))
     have hsfd : s.fs.fds fd = some entry := by
-      obtain ⟨_, _, e0, he0, hs0⟩ := hr_fd.2.2.2.2.2.2.2.1 fd _ hfrag_fd
+      obtain ⟨_, _, e0, he0, hs0⟩ := hr_fd.2.2.2.2.2.2.2.1.2 fd _ hfrag_fd
       have heq : (⟨entry⟩ : DiscreteVal FdEntry) = ⟨e0⟩ :=
         Iris.toAgree.inj (Iris.OFE.Dist.of_eq (n := 0) he0)
-      cases heq; exact hs0
+      cases heq
+      exact fdsEntryRel_eq_of_ne_stdio (by rcases hkind with hk | hk <;> rw [hk] <;> intro h <;> cases h) hs0
     have hx8 : s.readReg64 Reg.x8 = rb.x8 := by rw [← hrb]; rfl
     have hx0_32 : s.readReg32 Reg.x0 = rb.x0.truncate 32 := by
       have hx0 : s.readReg64 Reg.x0 = rb.x0 := by rw [← hrb]; rfl
       change (s.readReg64 Reg.x0).truncate 32 = _; rw [hx0]
-    let s_post := ((s.setFs (s.fs.setFd fd none)).writeReg64 Reg.x0 0#64).advancePC
+    let s_raw := ((s.setFs (s.fs.setFd fd none)).writeReg64 Reg.x0 0#64).advancePC
+    let s_post := { s_raw with exclMon := none }
     have hdet : ∀ sRaw, Syscall.standard s sRaw → wrapSvcState s sRaw = s_post := by
       intro sRaw hsRaw
       have hd : Syscall.standard s sRaw ↔ sRaw = execClose s := by
         unfold Syscall.standard Syscall.dispatch
         rw [hx8, hnr]; rfl
-      have hsRaw_eq : sRaw = s_post := by
+      have hsRaw_eq : sRaw = s_raw := by
         rw [hd.mp hsRaw]
         unfold execClose AsmCore.execClose
         dsimp only []
         dsimp only [CpuState.readReg32, CpuState.fs] at hx0_32 hsfd
         rw [hx0_32]
-        simp only [FsState.lookupFd, hnonneg, Bool.false_eq_true, ↓reduceIte, hfd, hsfd]
-        rcases hkind with hk | hk <;> (rw [hk]; rfl)
+        obtain ⟨slot, ofd, hlook, _, _, hof⟩ := fs_lookupFdSlot_eq_ok_of_fds hnonneg (by rwa [hfd])
+        simp only [FsState.lookupFd, hlook, hof, hfd]
+        have hcl : (s.os.fs.setFd fd none).closeStdio fd = s.os.fs.setFd fd none := by
+          simp [FsState.closeStdio, AsmCore.ProcFsState.closeStdio, show ¬ fd.toNat < 3 by omega]
+        rcases hkind with hk | hk <;> (rw [hk]; simp only [hcl]; rfl)
       rw [hsRaw_eq]
       exact wrapSvcState_eq_of_preserves_frozen (fun _ _ => rfl) rfl
     refine Iris.BI.exists_intro_trans s_post (pure_sep_intro_l hdet ?_)
-    refine (stateInterp_ownFrag_bupd_update (s := s) (s' := s_post)
+    refine (stateInterpMon_ownFrag_bupd_update_anyMon (mon := mon) (mon' := false) (s := s) (s' := s_post)
       (b := fragRegs rb • fragFdOwn fd (.own 1) entry)
       (b' := fragRegs { rb with x0 := 0#64 } • fragFdCredit 1) (fun bf hrel => by
         rcases hrel with ⟨hr_r, hr_tp, hr_d, hr_c, hr_v, hr_b, hr_p, hr_f, hr_fc, hr_si, hr_so, hr_se, hr_fs, hr_vas, hr_sa, hr_sas, hr_excl, hr_sm, hr_sp⟩
@@ -7062,23 +10265,21 @@ theorem step_sys_close {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
                 some (Iris.DFrac.own 1 • dq2, Iris.ORA.op (Iris.toAgree ⟨entry⟩) ag2) := by
               change (fragFdOwn fd (.own 1) entry).fds fd • bf.fds fd = _
               rw [hfrag_fd, hbff]; rfl
-            obtain ⟨_, hdq_op, _⟩ := hr_f fd _ hl
+            obtain ⟨_, hdq_op, _⟩ := hr_f.2 fd _ hl
             exact False.elim (Iris.DFrac.own_whole_exclusive.exclusive0_l dq2 hdq_op.validN)
         have hfd_ne1 : (1#64 : BitVec 64) ≠ fd := fun h => by subst h; simp at hrange
         have hfd_ne2 : (2#64 : BitVec 64) ≠ fd := fun h => by subst h; simp at hrange
-        have hfd1_eq : (s.fs.setFd fd none).fds 1#64 = s.fs.fds 1#64 := by
-          simp only [FsState.setFd, beq_eq_false_iff_ne.mpr hfd_ne1, Bool.false_eq_true, ↓reduceIte]
-        have hfd2_eq : (s.fs.setFd fd none).fds 2#64 = s.fs.fds 2#64 := by
-          simp only [FsState.setFd, beq_eq_false_iff_ne.mpr hfd_ne2, Bool.false_eq_true, ↓reduceIte]
+        have hfd1_eq : (s.fs.setFd fd none).fds 1#64 = s.fs.fds 1#64 := fs_fds_setFd_none_ne s.fs hfd_ne1
+        have hfd2_eq : (s.fs.setFd fd none).fds 2#64 = s.fs.fds 2#64 := fs_fds_setFd_none_ne s.fs hfd_ne2
         refine ⟨?_, hr_tp, hr_d, hr_c, hr_v, hr_b, hr_p, ?_, ?_, ?_, ?_, ?_, hr_fs, hr_vas, hr_sa, hr_sas, hr_excl, hr_sm, hr_sp⟩
         · show ExclOptRel (fun r => MachineRegs.ofState s_post = r)
             ((fragRegs { rb with x0 := 0#64 }).regs • bf.regs)
           rw [hbf_r]
-          show MachineRegs.ofState s_post = { rb with x0 := 0#64 }
-          simp only [s_post, MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64]
+          show MachineRegs.ofState s_raw = { rb with x0 := 0#64 }
+          simp only [s_raw, MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64]
           have hfs_r : MachineRegs.ofState (s.setFs (s.fs.setFd fd none)) = MachineRegs.ofState s := rfl
           rw [hfs_r, hrb]; rfl
-        · intro k x hk_x
+        · refine ⟨fun _ => fsOfdInv_setFd_none hinv fd, fun k x hk_x => ?_⟩
           have hne_k : k ≠ fd := fun h => by
             subst h; change bf.fds k = some x at hk_x; rw [hbf_fd_none] at hk_x; cases hk_x
           have hprev : ((fragRegs rb • fragFdOwn fd (.own 1) entry) • bf).fds k = some x := by
@@ -7087,11 +10288,8 @@ theorem step_sys_close {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
               change (if (fd == 0#64) = true then _ else if (k == fd) = true then _ else _) = none
               simp only [hfd_ne0, beq_eq_false_iff_ne.mpr hne_k, Bool.false_eq_true, ↓reduceIte]
             rw [hown_none]; exact hk_x
-          obtain ⟨hne0, hdq_x, e0, hag_x, hs0⟩ := hr_f k x hprev
-          refine ⟨hne0, hdq_x, e0, hag_x, ?_⟩
-          change (if (k == fd) = true then none else s.fs.fds k) = some e0
-          simp only [beq_eq_false_iff_ne.mpr hne_k, Bool.false_eq_true, ↓reduceIte]
-          exact hs0
+          obtain ⟨hne0, hdq_x, e0, hag_x, hs0⟩ := hr_f.2 k x hprev
+          exact ⟨hne0, hdq_x, e0, hag_x, fdsEntryRel_congr (fs_fds_setFd_none_ne s.fs hne_k) hs0⟩
         · show 1 + bf.fdCredit.val ≤ freeDynamicFds (s.fs.setFd fd none)
           have hbf_fc : bf.fdCredit.val ≤ freeDynamicFds s.fs := by
             change 0 + bf.fdCredit.val ≤ freeDynamicFds s.fs at hr_fc; omega
@@ -7111,22 +10309,14 @@ theorem step_sys_close {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
               | batch _ =>
                 obtain ⟨hnoCh, hstd0, pos, h0, hposEq, hq, hdp⟩ := hr_si
                 refine ⟨hnoCh, hstd0, pos, ?_, hposEq, hq, hdp⟩
-                change (if ((0#64 : BitVec 64) == fd) = true then none else s.fs.fds 0#64) = _
-                simp only [beq_eq_false_iff_ne.mpr hfd_ne0_prop.symm, Bool.false_eq_true, ↓reduceIte]
-                exact h0
+                exact (fs_fds_setFd_none_ne s.fs hfd_ne0_prop.symm).trans h0
               | interactive _ _ _ _ _ _ _ =>
                 obtain ⟨hk1, hk2, hk3, hcl, h0, h0_cl, h1, h1_cl, h2, h2_cl, hpos, hplen, hdp, hq⟩ := hr_si
                 refine ⟨hk1, hk2, hk3, hcl,
                   (fun ho => by
                     obtain ⟨off0, hoff0, hget0⟩ := h0 ho
-                    exact ⟨off0, hoff0, by
-                      change (if ((0#64 : BitVec 64) == fd) = true then none else s.fs.fds 0#64) = _
-                      simp only [beq_eq_false_iff_ne.mpr hfd_ne0_prop.symm, Bool.false_eq_true, ↓reduceIte]
-                      exact hget0⟩),
-                  (fun hcl0 => by
-                    change (if ((0#64 : BitVec 64) == fd) = true then none else s.fs.fds 0#64) = _
-                    simp only [beq_eq_false_iff_ne.mpr hfd_ne0_prop.symm, Bool.false_eq_true, ↓reduceIte]
-                    exact h0_cl hcl0),
+                    exact ⟨off0, hoff0, (fs_fds_setFd_none_ne s.fs hfd_ne0_prop.symm).trans hget0⟩),
+                  (fun hcl0 => (fs_fds_setFd_none_ne s.fs hfd_ne0_prop.symm).trans (h0_cl hcl0)),
                   (fun ho1 => hfd1_eq.symm ▸ h1 ho1),
                   (fun hc1 => hfd1_eq.symm ▸ h1_cl hc1),
                   (fun ho2 => hfd2_eq.symm ▸ h2 ho2),
@@ -7236,6 +10426,23 @@ theorem memPoolFrag_range_rw (m : Memory) (addr : BitVec 64) (bs : List (BitVec 
     memPoolFrag m (rangeDom addr bs.length) = fragPtsTo addr (.own 1) bs :=
   memPoolFragCore_range_rw m addr bs hlen hrw
 
+/-- Exclusive-monitor-tracked trace adequacy theorem (`SafeRunTraceMon ... false [s0] s0`). -/
+theorem adequacy_safeRunTraceMon_raw {onExit : ProcessOutcome → Prop} {onStop : State → Prop}
+    {s0 : State} {entryPc : BitVec 64} {f0 : MachineFrag}
+    (hrun : s0.status = .Running)
+    (hpc : s0.pc = entryPc)
+    (hva : UserVaMapped s0.mem)
+    (hrel : MachineRelProp s0 f0)
+    (hexec : iprop(ownFrag f0 ∗ ownStopAllowed onStop) ⊢ ExecAtRaw onExit entryPc)
+    (hsig : SigStateInv s0 := by decide)
+    (hinv : s0.fpcr = 0#32 := by rfl)
+    (hmon : ExclMonOptRel false f0.exclMon := by first | assumption | trivial)
+    (hmov : s0.sve.pendingMovprfx = none := by rfl)
+    (hhw : HwMonRel arm64LinuxCpuView s0 f0.hwMon := by
+      first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
+    SafeRunTraceMon onExit (fun _ st => onStop st) false [s0] s0 :=
+  adequacy_safeRunTraceMon_raw_core arm64ModelArch hrun hpc hva hrel hexec hsig ⟨hinv, hmov⟩ hmon hhw
+
 theorem adequacy_safeRunOr_raw {onExit : ProcessOutcome → Prop} {onStop : State → Prop}
     {s0 : State} {entryPc : BitVec 64} {f0 : MachineFrag}
     (hrun : s0.status = .Running)
@@ -7244,9 +10451,13 @@ theorem adequacy_safeRunOr_raw {onExit : ProcessOutcome → Prop} {onStop : Stat
     (hrel : MachineRelProp s0 f0)
     (hexec : iprop(ownFrag f0 ∗ ownStopAllowed onStop) ⊢ ExecAtRaw onExit entryPc)
     (hsig : SigStateInv s0 := by decide)
-    (hinv : s0.fpcr = 0#32 := by rfl) :
+    (hinv : s0.fpcr = 0#32 := by rfl)
+    (hmon : ExclMonOptRel false f0.exclMon := by first | assumption | trivial)
+    (hmov : s0.sve.pendingMovprfx = none := by rfl)
+    (hhw : HwMonRel arm64LinuxCpuView s0 f0.hwMon := by
+      first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
     SafeRunOr onExit onStop s0 :=
-  adequacy_safeRunOr_raw_core arm64ModelArch hrun hpc hva hrel hexec hsig hinv
+  adequacy_safeRunOr_raw_core arm64ModelArch hrun hpc hva hrel hexec hsig ⟨hinv, hmov⟩ hmon hhw
 
 theorem adequacy_safeRun_raw {onExit : ProcessOutcome → Prop} {s0 : State} {entryPc : BitVec 64}
     {f0 : MachineFrag}
@@ -7256,14 +10467,18 @@ theorem adequacy_safeRun_raw {onExit : ProcessOutcome → Prop} {s0 : State} {en
     (hrel : MachineRelProp s0 f0)
     (hexec : ownFrag f0 ⊢ ExecAtRaw onExit entryPc)
     (hsig : SigStateInv s0 := by decide)
-    (hinv : s0.fpcr = 0#32 := by rfl) :
+    (hinv : s0.fpcr = 0#32 := by rfl)
+    (hmon : ExclMonOptRel false f0.exclMon := by first | assumption | trivial)
+    (hmov : s0.sve.pendingMovprfx = none := by rfl)
+    (hhw : HwMonRel arm64LinuxCpuView s0 f0.hwMon := by
+      first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
     SafeRun onExit s0 :=
-  adequacy_safeRun_raw_core arm64ModelArch hrun hpc hva hrel hexec hsig hinv
+  adequacy_safeRun_raw_core arm64ModelArch hrun hpc hva hrel hexec hsig ⟨hinv, hmov⟩ hmon hhw
 
 theorem processRunsTo_mono_oom {prog : Program} {s0 : State} {post : ProcessOutcome → Prop}
     {oom : State → Prop} {tracePost : ProcessOutcome → List Effect → Prop}
-    (h : ProcessRunsTo prog s0 post (fun _ => False) tracePost) :
-    ProcessRunsTo prog s0 post oom tracePost :=
+    (h : SingleProcessRunsTo prog s0 post (fun _ => False) tracePost) :
+    SingleProcessRunsTo prog s0 post oom tracePost :=
   processRunsTo_mono_oom_core arm64MachineOpLaws h
 
 theorem adequacy_processRunsTo_or_stop_raw {onExit : ProcessOutcome → Prop}
@@ -7275,10 +10490,14 @@ theorem adequacy_processRunsTo_or_stop_raw {onExit : ProcessOutcome → Prop}
     (hrel : MachineRelProp s0 f0)
     (hexec : iprop(ownFrag f0 ∗ ownStopAllowed onStop) ⊢ ExecAtRaw onExit entryPc)
     (hsig : SigStateInv s0 := by decide)
-    (hinv : s0.fpcr = 0#32 := by rfl) :
-    ProcessRunsTo Program.pureMem s0 onExit oom ∨
+    (hinv : s0.fpcr = 0#32 := by rfl)
+    (hmon : ExclMonOptRel false f0.exclMon := by first | assumption | trivial)
+    (hmov : s0.sve.pendingMovprfx = none := by rfl)
+    (hhw : HwMonRel arm64LinuxCpuView s0 f0.hwMon := by
+      first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
+    SingleProcessRunsTo Program.pureMem s0 onExit oom ∨
       (∃ u, Steps Program.pureMem s0 u ∧ u.status = .Running ∧ onStop u) :=
-  adequacy_processRunsTo_or_stop_raw_core arm64ModelArch hrun hpc hva hrel hexec hsig hinv
+  adequacy_processRunsTo_or_stop_raw_core arm64ModelArch hrun hpc hva hrel hexec hsig ⟨hinv, hmov⟩ hmon hhw
 
 theorem adequacy_processPartialRunsTo_or_stop_raw {onExit : ProcessOutcome → Prop}
     {onStop : State → Prop} {oom : State → Prop} {s0 : State} {entryPc : BitVec 64}
@@ -7289,11 +10508,15 @@ theorem adequacy_processPartialRunsTo_or_stop_raw {onExit : ProcessOutcome → P
     (hrel : MachineRelProp s0 f0)
     (hexec : iprop(ownFrag f0 ∗ ownStopAllowed onStop) ⊢ ExecAtRaw onExit entryPc)
     (hstop_part : ∀ u, u.status = .Running → onStop u →
-      ProcessPartialRunsTo Program.pureMem u onExit oom)
+      SingleProcessPartialRunsTo Program.pureMem u onExit oom)
     (hsig : SigStateInv s0 := by decide)
-    (hinv : s0.fpcr = 0#32 := by rfl) :
-    ProcessPartialRunsTo Program.pureMem s0 onExit oom :=
-  adequacy_processPartialRunsTo_or_stop_raw_core arm64ModelArch hrun hpc hva hrel hexec hstop_part hsig hinv
+    (hinv : s0.fpcr = 0#32 := by rfl)
+    (hmon : ExclMonOptRel false f0.exclMon := by first | assumption | trivial)
+    (hmov : s0.sve.pendingMovprfx = none := by rfl)
+    (hhw : HwMonRel arm64LinuxCpuView s0 f0.hwMon := by
+      first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
+    SingleProcessPartialRunsTo Program.pureMem s0 onExit oom :=
+  adequacy_processPartialRunsTo_or_stop_raw_core arm64ModelArch hrun hpc hva hrel hexec hstop_part hsig ⟨hinv, hmov⟩ hmon hhw
 
 theorem adequacy_processRunsTo_raw {onExit : ProcessOutcome → Prop}
     {oom : State → Prop} {s0 : State} {entryPc : BitVec 64} {f0 : MachineFrag}
@@ -7303,9 +10526,30 @@ theorem adequacy_processRunsTo_raw {onExit : ProcessOutcome → Prop}
     (hrel : MachineRelProp s0 f0)
     (hexec : ownFrag f0 ⊢ ExecAtRaw onExit entryPc)
     (hsig : SigStateInv s0 := by decide)
-    (hinv : s0.fpcr = 0#32 := by rfl) :
-    ProcessRunsTo Program.pureMem s0 onExit oom :=
-  adequacy_processRunsTo_raw_core arm64ModelArch hrun hpc hva hrel hexec hsig hinv
+    (hinv : s0.fpcr = 0#32 := by rfl)
+    (hmon : ExclMonOptRel false f0.exclMon := by first | assumption | trivial)
+    (hmov : s0.sve.pendingMovprfx = none := by rfl)
+    (hhw : HwMonRel arm64LinuxCpuView s0 f0.hwMon := by
+      first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
+    SingleProcessRunsTo Program.pureMem s0 onExit oom :=
+  adequacy_processRunsTo_raw_core arm64ModelArch hrun hpc hva hrel hexec hsig ⟨hinv, hmov⟩ hmon hhw
+
+/-- Exclusive-monitor-tracked OOM-tolerant adequacy theorem (`SafeRunOomOrMon ... false s0`). -/
+theorem adequacy_safeRunOomOrMon_raw {onExit : ProcessOutcome → Prop}
+    {s0 : State} {entryPc : BitVec 64} {f0 : MachineFrag}
+    (hrun : s0.status = .Running)
+    (hpc : s0.pc = entryPc)
+    (hva : UserVaMapped s0.mem)
+    (hrel : MachineRelPropOom true s0 f0)
+    (hexec : iprop(ownFrag fragOomAllowed ∗ ownFrag f0) ⊢ ExecAtRaw onExit entryPc)
+    (hsig : SigStateInv s0 := by decide)
+    (hinv : s0.fpcr = 0#32 := by rfl)
+    (hmon : ExclMonOptRel false f0.exclMon := by first | assumption | trivial)
+    (hmov : s0.sve.pendingMovprfx = none := by rfl)
+    (hhw : HwMonRel arm64LinuxCpuView s0 f0.hwMon := by
+      first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
+    SafeRunOomOrMon onExit (fun _ => False) false s0 :=
+  adequacy_safeRunOomOrMon_raw_core arm64ModelArch hrun hpc hva hrel hexec hsig ⟨hinv, hmov⟩ hmon hhw
 
 /-- Core OOM-tolerant adequacy theorem for `ExecAtRaw`: initializes the world with
     `allowOom = true` and persistent `ownFrag fragOomAllowed`, deriving
@@ -7318,11 +10562,15 @@ theorem adequacy_safeRunOom_raw {onExit : ProcessOutcome → Prop}
     (hrel : MachineRelPropOom true s0 f0)
     (hexec : iprop(ownFrag fragOomAllowed ∗ ownFrag f0) ⊢ ExecAtRaw onExit entryPc)
     (hsig : SigStateInv s0 := by decide)
-    (hinv : s0.fpcr = 0#32 := by rfl) :
+    (hinv : s0.fpcr = 0#32 := by rfl)
+    (hmon : ExclMonOptRel false f0.exclMon := by first | assumption | trivial)
+    (hmov : s0.sve.pendingMovprfx = none := by rfl)
+    (hhw : HwMonRel arm64LinuxCpuView s0 f0.hwMon := by
+      first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
     SafeRunOom onExit s0 :=
-  adequacy_safeRunOom_raw_core arm64ModelArch hrun hpc hva hrel hexec hsig hinv
+  adequacy_safeRunOom_raw_core arm64ModelArch hrun hpc hva hrel hexec hsig ⟨hinv, hmov⟩ hmon hhw
 
-/-- Direct OOM-tolerant process-level adequacy (`ProcessRunsTo Program.pureMem s0 onExit (fun _ => True)`)
+/-- Direct OOM-tolerant process-level adequacy (`SingleProcessRunsTo Program.pureMem s0 onExit (fun _ => True)`)
     requiring zero `physMemAvail` shifting and supporting arbitrary initial physical memory. -/
 theorem adequacy_processRunsTo_oom_raw {onExit : ProcessOutcome → Prop}
     {s0 : State} {entryPc : BitVec 64} {f0 : MachineFrag}
@@ -7332,9 +10580,250 @@ theorem adequacy_processRunsTo_oom_raw {onExit : ProcessOutcome → Prop}
     (hrel : MachineRelPropOom true s0 f0)
     (hexec : iprop(ownFrag fragOomAllowed ∗ ownFrag f0) ⊢ ExecAtRaw onExit entryPc)
     (hsig : SigStateInv s0 := by decide)
-    (hinv : s0.fpcr = 0#32 := by rfl) :
-    ProcessRunsTo Program.pureMem s0 onExit (fun _ => True) :=
-  adequacy_processRunsTo_oom_raw_core arm64ModelArch hrun hpc hva hrel hexec hsig hinv
+    (hinv : s0.fpcr = 0#32 := by rfl)
+    (hmon : ExclMonOptRel false f0.exclMon := by first | assumption | trivial)
+    (hmov : s0.sve.pendingMovprfx = none := by rfl)
+    (hhw : HwMonRel arm64LinuxCpuView s0 f0.hwMon := by
+      first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
+    SingleProcessRunsTo Program.pureMem s0 onExit (fun _ => True) :=
+  adequacy_processRunsTo_oom_raw_core arm64ModelArch hrun hpc hva hrel hexec hsig ⟨hinv, hmov⟩ hmon hhw
+
+/-- Unconditional multi-threaded adequacy (`ProcessRunsTo Program.pureMem (MtState.ofSingle s0)`)
+    with zero `ExclMonReady` side-condition. -/
+theorem adequacy_mt_processRunsTo_raw {onExit : ProcessOutcome → Prop}
+    {oom : MtState → Prop} {s0 : State} {entryPc : BitVec 64} {f0 : MachineFrag}
+    (hrun : s0.status = .Running)
+    (hpc : s0.pc = entryPc)
+    (hva : UserVaMapped s0.mem)
+    (hrel : MachineRelProp s0 f0)
+    (hexec : ownFrag f0 ⊢ ExecAtRaw onExit entryPc)
+    (hsig : SigStateInv s0 := by decide)
+    (hinv : s0.fpcr = 0#32 := by rfl)
+    (hmon : ExclMonOptRel false f0.exclMon := by first | assumption | trivial)
+    (hmov : s0.sve.pendingMovprfx = none := by rfl)
+    (hhw : HwMonRel arm64LinuxCpuView s0 f0.hwMon := by
+      first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
+    ProcessRunsTo Program.pureMem (MtState.ofSingle s0) onExit oom :=
+  (adequacy_safeRunTraceMon_raw (onStop := fun _ => False) hrun hpc hva hrel
+    (sep_elim_l.trans hexec) hsig hinv hmon hmov hhw).to_mt_processRunsTo_pureMem
+    (singleSigInv_of_sigStateInv hsig)
+
+/-- Unconditional multi-threaded OOM-tolerant adequacy
+    (`ProcessRunsTo Program.pureMem (MtState.ofSingle s0) onExit (fun _ => True)`) with zero
+    `ExclMonReady` side-condition. -/
+theorem adequacy_mt_processRunsTo_oom_raw {onExit : ProcessOutcome → Prop}
+    {s0 : State} {entryPc : BitVec 64} {f0 : MachineFrag}
+    (hrun : s0.status = .Running)
+    (hpc : s0.pc = entryPc)
+    (hva : UserVaMapped s0.mem)
+    (hrel : MachineRelPropOom true s0 f0)
+    (hexec : iprop(ownFrag fragOomAllowed ∗ ownFrag f0) ⊢ ExecAtRaw onExit entryPc)
+    (hsig : SigStateInv s0 := by decide)
+    (hinv : s0.fpcr = 0#32 := by rfl)
+    (hmon : ExclMonOptRel false f0.exclMon := by first | assumption | trivial)
+    (hmov : s0.sve.pendingMovprfx = none := by rfl)
+    (hhw : HwMonRel arm64LinuxCpuView s0 f0.hwMon := by
+      first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
+    ProcessRunsTo Program.pureMem (MtState.ofSingle s0) onExit (fun _ => True) :=
+  (adequacy_safeRunOomOrMon_raw hrun hpc hva hrel hexec hsig hinv hmon hmov hhw).to_mt_processRunsTo_oom_pureMem
+    (singleSigInv_of_sigStateInv hsig)
+
+/-- Monitor-aware trace-stop adequacy theorem for `ExecAtRaw`: initializes the world with
+    `mon = false` and `ownStopTraceMonCore (fun m _ st => onStop m st)`. -/
+theorem adequacy_safeRunTraceMon_mon_raw {onExit : ProcessOutcome → Prop}
+    {onStop : Bool → State → Prop} {s0 : State} {entryPc : BitVec 64} {f0 : MachineFrag}
+    (hrun : s0.status = .Running)
+    (hpc : s0.pc = entryPc)
+    (hva : UserVaMapped s0.mem)
+    (hrel : MachineRelProp s0 f0)
+    (hexec : iprop(ownFrag f0 ∗ ownStopTraceMonCore arm64LinuxCpuView RegWidth (fun m _ st => onStop m st)) ⊢
+      ExecAtRaw onExit entryPc)
+    (hsig : SigStateInv s0 := by decide)
+    (hinv : s0.fpcr = 0#32 := by rfl)
+    (hmon : ExclMonOptRel false f0.exclMon := by first | assumption | trivial)
+    (hmov : s0.sve.pendingMovprfx = none := by rfl)
+    (hhw : HwMonRel arm64LinuxCpuView s0 f0.hwMon := by
+      first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
+    SafeRunTraceMonCore (fun s : State => s.status) (fun s : State => s.os)
+      (Step Program.pureMem) (arm64ExclMonReady Program.pureMem) (arm64ExclMonNext Program.pureMem)
+      onExit (fun m _ st => onStop m st) false [s0] s0 := by
+  let onStopMon : StopPredMonCore State := fun m _ st => onStop m st
+  let Pre := iprop(ownFrag f0 ∗ ownStopTraceMonCore arm64LinuxCpuView RegWidth onStopMon)
+  have h1 : Pre ⊢
+      iprop(⌜s0.status = .Running ∧ s0.pc = entryPc ∧ ([s0] : List State).getLast? = some s0⌝ -∗
+        StateInterpTraceHMonCore arm64LinuxCpuView RegWidth onStopMon none [s0] false s0 -∗
+        |==> ⌜SafeRunTraceMonCore (fun s : State => s.status) (fun s : State => s.os)
+          (Step Program.pureMem) (arm64ExclMonReady Program.pureMem) (arm64ExclMonNext Program.pureMem)
+          onExit (addHorizonMonCore onStopMon none) false [s0] s0⌝) := by
+    have hs := hexec.trans Iris.BI.and_elim_l
+    unfold ExecAtStrictRawCore at hs
+    exact (((((hs.trans (Iris.BI.forall_elim (DiscreteVal.mk onStopMon))).trans
+      (Iris.BI.forall_elim (none : Option Nat))).trans
+      (Iris.BI.forall_elim [s0])).trans (Iris.BI.forall_elim false)).trans (Iris.BI.forall_elim s0))
+  have h2 :
+      iprop(StateInterpTraceHMonCore arm64LinuxCpuView RegWidth onStopMon none [s0] false s0 ∗ Pre) ⊢
+        |==> (⌜SafeRunTraceMonCore (fun s : State => s.status) (fun s : State => s.os)
+          (Step Program.pureMem) (arm64ExclMonReady Program.pureMem) (arm64ExclMonNext Program.pureMem)
+          onExit (addHorizonMonCore onStopMon none) false [s0] s0⌝ : Iris.UPred WorldUR) := by
+    have h1' : Pre ⊢
+        iprop(StateInterpTraceHMonCore arm64LinuxCpuView RegWidth onStopMon none [s0] false s0 -∗
+          |==> ⌜SafeRunTraceMonCore (fun s : State => s.status) (fun s : State => s.os)
+            (Step Program.pureMem) (arm64ExclMonReady Program.pureMem) (arm64ExclMonNext Program.pureMem)
+            onExit (addHorizonMonCore onStopMon none) false [s0] s0⌝) :=
+      (pure_sep_intro_l_core ⟨hrun, hpc, rfl⟩ h1).trans
+        (Iris.BI.sep_symm.trans (Iris.BI.wand_elim .rfl))
+    exact Iris.BI.sep_symm.trans ((Iris.BI.sep_mono h1' .rfl).trans (Iris.BI.wand_elim .rfl))
+  have h3 :
+      iprop(StateInterpTraceHMonCore arm64LinuxCpuView RegWidth onStopMon none [s0] false s0 ∗ Pre) ⊢
+        (⌜SafeRunTraceMonCore (fun s : State => s.status) (fun s : State => s.os)
+          (Step Program.pureMem) (arm64ExclMonReady Program.pureMem) (arm64ExclMonNext Program.pureMem)
+          onExit onStopMon false [s0] s0⌝ : Iris.UPred WorldUR) :=
+    (h2.trans bupd_pure_elim_core).trans
+      (Iris.BI.pure_mono fun h =>
+        h.mono_stop fun _ _ _ hs => hs.elim id fun ⟨_, hsome, _⟩ => nomatch hsome)
+  let x0 : WorldUR :=
+    (Iris.ORA.op (authStateMonCore arm64LinuxCpuView false s0) (◯V f0),
+      (Iris.ORA.op (authStopTraceMonCore (DivW := RegWidth) onStopMon [s0])
+        (fragStopTraceMonCore (DivW := RegWidth) onStopMon),
+        (Iris.UORA.unit : GhostUR)))
+  have hv0 : ✓{0} x0 := by
+    refine ⟨?_, ⟨?_, Iris.UORA.unit_valid.validN⟩⟩
+    · exact (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelCore arm64LinuxCpuView) (n := 0)).mpr
+        ⟨hva, hsig, ⟨hinv, hmov⟩, hrel, hmon, hhw⟩
+    · refine (Iris.View.auth_one_op_frag_validN_iff (R := StopTraceViewRelCore State RegWidth) (n := 0)).mpr
+        ⟨?_, ?_, ?_, EffFragCore.isErasedOnly_unit⟩
+      · intro ag hag; injection hag with heq; subst heq; exact .rfl
+      · intro _ h; exact nomatch h
+      · intro _ _ h; exact nomatch h
+  have hop_eq :
+      iprop(StateInterpTraceHMonCore arm64LinuxCpuView RegWidth onStopMon none [s0] false s0 ∗ Pre) =
+        UPred.ownM x0 := by
+    have hsi :
+        StateInterpTraceHMonCore arm64LinuxCpuView RegWidth onStopMon none [s0] false s0 =
+          UPred.ownM (authStateMonCore arm64LinuxCpuView false s0,
+            (authStopTraceMonCore (DivW := RegWidth) onStopMon [s0], (Iris.UORA.unit : GhostUR))) := by
+      unfold StateInterpTraceHMonCore StateInterpMonCore StateInterpOomMonCore StopTraceInterpHMonCore stopTraceWorldCore
+      rw [← (UPred.ownM_op _ _).to_eq]
+      exact congrArg UPred.ownM
+        (Prod.ext
+          (by change Iris.ORA.op (authStateMonCore arm64LinuxCpuView false s0) Iris.UORA.unit =
+                authStateMonCore arm64LinuxCpuView false s0
+              rw [Iris.ORA.comm, Iris.UORA.unit_left_id])
+          (Prod.ext Iris.UORA.unit_left_id Iris.UORA.unit_left_id))
+    have hfr :
+        Pre =
+          UPred.ownM (◯V f0,
+            (fragStopTraceMonCore (DivW := RegWidth) onStopMon, (Iris.UORA.unit : GhostUR))) := by
+      dsimp only [Pre]
+      change iprop(UPred.ownM (◯V f0,
+          (Iris.UORA.unit : StopTraceURCore State RegWidth), (Iris.UORA.unit : GhostUR)) ∗
+        UPred.ownM ((Iris.UORA.unit : MachineUR),
+          fragStopTraceMonCore (DivW := RegWidth) onStopMon, (Iris.UORA.unit : GhostUR))) = _
+      rw [← (UPred.ownM_op _ _).to_eq]
+      exact congrArg UPred.ownM
+        (Prod.ext
+          (by change Iris.ORA.op (◯V f0) Iris.UORA.unit = ◯V f0
+              rw [Iris.ORA.comm, Iris.UORA.unit_left_id])
+          (Prod.ext Iris.UORA.unit_left_id Iris.UORA.unit_left_id))
+    rw [hsi, hfr, ← (UPred.ownM_op _ _).to_eq]
+    exact congrArg UPred.ownM (Prod.ext rfl (Prod.ext rfl Iris.UORA.unit_left_id))
+  rw [hop_eq] at h3
+  exact h3 0 ⟨x0, hv0⟩ (Iris.ORA.ordN_refl _)
+
+/-- Unconditional multi-threaded partial-correctness adequacy with monitor-aware excused stop
+    (`ProcessPartialRunsTo Program.pureMem (MtState.ofSingle s0) onExit oom`) with zero
+    `ExclMonReady` side-condition. -/
+theorem adequacy_mt_processPartialRunsTo_or_stopMon_raw_sig {onExit : ProcessOutcome → Prop}
+    {onStop : Bool → State → Prop} {oom : MtState → Prop} {s0 : State} {entryPc : BitVec 64}
+    {f0 : MachineFrag}
+    (hrun : s0.status = .Running)
+    (hpc : s0.pc = entryPc)
+    (hva : UserVaMapped s0.mem)
+    (hrel : MachineRelProp s0 f0)
+    (hexec : iprop(ownFrag f0 ∗ ownStopTraceMonCore arm64LinuxCpuView RegWidth (fun m _ st => onStop m st)) ⊢
+      ExecAtRaw onExit entryPc)
+    (hstop_part : ∀ (u : State) (mu : MtState) (mon : Bool),
+      IsSingleThreadMonOf mu u mon → SingleSigInv u → u.status = .Running → onStop mon u →
+      ProcessPartialRunsTo Program.pureMem mu onExit oom)
+    (hsig : SigStateInv s0 := by decide)
+    (hinv : s0.fpcr = 0#32 := by rfl)
+    (hmon : ExclMonOptRel false f0.exclMon := by first | assumption | trivial)
+    (hmov : s0.sve.pendingMovprfx = none := by rfl)
+    (hhw : HwMonRel arm64LinuxCpuView s0 f0.hwMon := by
+      first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
+    ProcessPartialRunsTo Program.pureMem (MtState.ofSingle s0) onExit oom :=
+  SafeRunTraceMon.to_mt_processPartialRunsTo_mon_pureMem_sig
+    (adequacy_safeRunTraceMon_mon_raw hrun hpc hva hrel hexec hsig hinv hmon hmov hhw)
+    hstop_part (singleSigInv_of_sigStateInv hsig)
+
+theorem adequacy_mt_processPartialRunsTo_or_stopMon_raw {onExit : ProcessOutcome → Prop}
+    {onStop : Bool → State → Prop} {oom : MtState → Prop} {s0 : State} {entryPc : BitVec 64}
+    {f0 : MachineFrag}
+    (hrun : s0.status = .Running)
+    (hpc : s0.pc = entryPc)
+    (hva : UserVaMapped s0.mem)
+    (hrel : MachineRelProp s0 f0)
+    (hexec : iprop(ownFrag f0 ∗ ownStopTraceMonCore arm64LinuxCpuView RegWidth (fun m _ st => onStop m st)) ⊢
+      ExecAtRaw onExit entryPc)
+    (hstop_part : ∀ (u : State) (mu : MtState) (mon : Bool),
+      IsSingleThreadMonOf mu u mon → u.status = .Running → onStop mon u →
+      ProcessPartialRunsTo Program.pureMem mu onExit oom)
+    (hsig : SigStateInv s0 := by decide)
+    (hinv : s0.fpcr = 0#32 := by rfl)
+    (hmon : ExclMonOptRel false f0.exclMon := by first | assumption | trivial)
+    (hmov : s0.sve.pendingMovprfx = none := by rfl)
+    (hhw : HwMonRel arm64LinuxCpuView s0 f0.hwMon := by
+      first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
+    ProcessPartialRunsTo Program.pureMem (MtState.ofSingle s0) onExit oom :=
+  adequacy_mt_processPartialRunsTo_or_stopMon_raw_sig hrun hpc hva hrel hexec
+    (fun u mu mon his _ hrun hstop => hstop_part u mu mon his hrun hstop)
+    hsig hinv hmon hmov hhw
+
+theorem adequacy_mt_processPartialRunsTo_or_stop_raw_sig {onExit : ProcessOutcome → Prop}
+    {onStop : State → Prop} {oom : MtState → Prop} {s0 : State} {entryPc : BitVec 64}
+    {f0 : MachineFrag}
+    (hrun : s0.status = .Running)
+    (hpc : s0.pc = entryPc)
+    (hva : UserVaMapped s0.mem)
+    (hrel : MachineRelProp s0 f0)
+    (hexec : iprop(ownFrag f0 ∗ ownStopAllowed onStop) ⊢ ExecAtRaw onExit entryPc)
+    (hstop_part : ∀ (u : State) (mu : MtState) (mon : Bool),
+      IsSingleThreadMonOf mu u mon → SingleSigInv u → u.status = .Running → onStop u →
+      ProcessPartialRunsTo Program.pureMem mu onExit oom)
+    (hsig : SigStateInv s0 := by decide)
+    (hinv : s0.fpcr = 0#32 := by rfl)
+    (hmon : ExclMonOptRel false f0.exclMon := by first | assumption | trivial)
+    (hmov : s0.sve.pendingMovprfx = none := by rfl)
+    (hhw : HwMonRel arm64LinuxCpuView s0 f0.hwMon := by
+      first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
+    ProcessPartialRunsTo Program.pureMem (MtState.ofSingle s0) onExit oom :=
+  (adequacy_safeRunTraceMon_raw hrun hpc hva hrel hexec hsig hinv hmon hmov hhw).to_mt_processPartialRunsTo_pureMem_sig
+    hstop_part (singleSigInv_of_sigStateInv hsig)
+
+/-- Unconditional multi-threaded partial-correctness adequacy with excused stop
+    (`ProcessPartialRunsTo Program.pureMem (MtState.ofSingle s0) onExit oom`) with zero
+    `ExclMonReady` side-condition. -/
+theorem adequacy_mt_processPartialRunsTo_or_stop_raw {onExit : ProcessOutcome → Prop}
+    {onStop : State → Prop} {oom : MtState → Prop} {s0 : State} {entryPc : BitVec 64}
+    {f0 : MachineFrag}
+    (hrun : s0.status = .Running)
+    (hpc : s0.pc = entryPc)
+    (hva : UserVaMapped s0.mem)
+    (hrel : MachineRelProp s0 f0)
+    (hexec : iprop(ownFrag f0 ∗ ownStopAllowed onStop) ⊢ ExecAtRaw onExit entryPc)
+    (hstop_part : ∀ (u : State) (mu : MtState) (mon : Bool),
+      IsSingleThreadMonOf mu u mon → u.status = .Running → onStop u →
+      ProcessPartialRunsTo Program.pureMem mu onExit oom)
+    (hsig : SigStateInv s0 := by decide)
+    (hinv : s0.fpcr = 0#32 := by rfl)
+    (hmon : ExclMonOptRel false f0.exclMon := by first | assumption | trivial)
+    (hmov : s0.sve.pendingMovprfx = none := by rfl)
+    (hhw : HwMonRel arm64LinuxCpuView s0 f0.hwMon := by
+      first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
+    ProcessPartialRunsTo Program.pureMem (MtState.ofSingle s0) onExit oom :=
+  adequacy_mt_processPartialRunsTo_or_stop_raw_sig hrun hpc hva hrel hexec
+    (fun u mu mon his _ hrun hstop => hstop_part u mu mon his hrun hstop)
+    hsig hinv hmon hmov hhw
 
 /-- Core OOM-tolerant trace-stop adequacy theorem for `ExecAtRaw`: initializes the world
     with `allowOom = true`, persistent `ownFrag fragOomAllowed`, and `ownStopAllowed onStop`,
@@ -7348,17 +10837,189 @@ theorem adequacy_safeRunTraceOom_raw {onExit : ProcessOutcome → Prop}
     (hexec : iprop(ownFrag fragOomAllowed ∗ ownFrag f0 ∗ ownStopAllowed onStop) ⊢
       ExecAtRaw onExit entryPc)
     (hsig : SigStateInv s0 := by decide)
-    (hinv : s0.fpcr = 0#32 := by rfl) :
+    (hinv : s0.fpcr = 0#32 := by rfl)
+    (hmon : ExclMonOptRel false f0.exclMon := by first | assumption | trivial)
+    (hmov : s0.sve.pendingMovprfx = none := by rfl)
+    (hhw : HwMonRel arm64LinuxCpuView s0 f0.hwMon := by
+      first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
     SafeRunTraceOomCore (fun u : State => u.status) (fun u : State => u.os)
       (Step Program.pureMem) onExit
       (oomRelaxStopCore (fun u : State => u.status) (fun u : State => u.os)
         (Step Program.pureMem) onExit (fun _ u => onStop u))
       [s0] s0 :=
-  adequacy_safeRunTraceOom_raw_core arm64ModelArch hrun hpc hva hrel hexec hsig hinv
+  adequacy_safeRunTraceOom_raw_core arm64ModelArch hrun hpc hva hrel hexec hsig ⟨hinv, hmov⟩ hmon hhw
 
-/-- Direct OOM-tolerant partial process adequacy (`ProcessPartialRunsTo Program.pureMem s0
-    onExit (fun _ => True)`) supporting simultaneous `ownFrag fragOomAllowed` and
-    `ownStopAllowed onStop`. -/
+/-- Exclusive-monitor-tracked OOM-tolerant trace-stop adequacy theorem for `ExecAtRaw` with
+    monitor-aware `onStop : Bool → State → Prop`: initializes the world with `allowOom = true`,
+    `mon = false`, persistent `ownFrag fragOomAllowed`, and `ownStopTraceMonCore`, deriving
+    `SafeRunTraceOomMon`. -/
+theorem adequacy_safeRunTraceOomMon_mon_raw {onExit : ProcessOutcome → Prop}
+    {onStop : Bool → State → Prop} {s0 : State} {entryPc : BitVec 64} {f0 : MachineFrag}
+    (hrun : s0.status = .Running)
+    (hpc : s0.pc = entryPc)
+    (hva : UserVaMapped s0.mem)
+    (hrel : MachineRelPropOom true s0 f0)
+    (hexec : iprop(ownFrag fragOomAllowed ∗ ownFrag f0 ∗
+        ownStopTraceMonCore arm64LinuxCpuView RegWidth (fun m _ st => onStop m st)) ⊢
+      ExecAtRaw onExit entryPc)
+    (hsig : SigStateInv s0 := by decide)
+    (hinv : s0.fpcr = 0#32 := by rfl)
+    (hmon : ExclMonOptRel false f0.exclMon := by first | assumption | trivial)
+    (hmov : s0.sve.pendingMovprfx = none := by rfl)
+    (hhw : HwMonRel arm64LinuxCpuView s0 f0.hwMon := by
+      first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
+    SafeRunTraceOomMon onExit
+      (oomRelaxStopMonCore (fun u : State => u.status) (fun u : State => u.os)
+        (Step Program.pureMem) (arm64ExclMonReady Program.pureMem) (arm64ExclMonNext Program.pureMem)
+        onExit (fun m _ st => onStop m st))
+      false [s0] s0 := by
+  let onStopMon : StopPredMonCore State := fun m _ st => onStop m st
+  let Pre := iprop(ownFrag fragOomAllowed ∗ ownFrag f0 ∗
+    ownStopTraceMonCore arm64LinuxCpuView RegWidth onStopMon)
+  have h1 : Pre ⊢
+      iprop(⌜s0.status = .Running ∧ s0.pc = entryPc ∧ ([s0] : List State).getLast? = some s0⌝ -∗
+        StateInterpTraceHOomMonCore arm64LinuxCpuView RegWidth onStopMon none [s0] false s0 -∗
+        |==> ⌜SafeRunTraceOomMon onExit
+          (addHorizonMonCore (oomRelaxStopMonCore (fun u : State => u.status) (fun u : State => u.os)
+            (Step Program.pureMem) (arm64ExclMonReady Program.pureMem) (arm64ExclMonNext Program.pureMem)
+            onExit onStopMon) none)
+          false [s0] s0⌝) := by
+    have hs := hexec.trans (Iris.BI.and_elim_r.trans Iris.BI.and_elim_r)
+    unfold ExecAtOomPartialRawCore at hs
+    exact (((((hs.trans (Iris.BI.forall_elim (DiscreteVal.mk onStopMon))).trans
+      (Iris.BI.forall_elim (none : Option Nat))).trans
+      (Iris.BI.forall_elim [s0])).trans (Iris.BI.forall_elim false)).trans (Iris.BI.forall_elim s0))
+  have h2 :
+      iprop(StateInterpTraceHOomMonCore arm64LinuxCpuView RegWidth onStopMon none [s0] false s0 ∗ Pre) ⊢
+        |==> (⌜SafeRunTraceOomMon onExit
+          (addHorizonMonCore (oomRelaxStopMonCore (fun u : State => u.status) (fun u : State => u.os)
+            (Step Program.pureMem) (arm64ExclMonReady Program.pureMem) (arm64ExclMonNext Program.pureMem)
+            onExit onStopMon) none)
+          false [s0] s0⌝ : Iris.UPred WorldUR) := by
+    have h1' : Pre ⊢
+        iprop(StateInterpTraceHOomMonCore arm64LinuxCpuView RegWidth onStopMon none [s0] false s0 -∗
+          |==> ⌜SafeRunTraceOomMon onExit
+            (addHorizonMonCore (oomRelaxStopMonCore (fun u : State => u.status) (fun u : State => u.os)
+              (Step Program.pureMem) (arm64ExclMonReady Program.pureMem) (arm64ExclMonNext Program.pureMem)
+              onExit onStopMon) none)
+            false [s0] s0⌝) :=
+      (pure_sep_intro_l_core ⟨hrun, hpc, rfl⟩ h1).trans
+        (Iris.BI.sep_symm.trans (Iris.BI.wand_elim .rfl))
+    exact Iris.BI.sep_symm.trans ((Iris.BI.sep_mono h1' .rfl).trans (Iris.BI.wand_elim .rfl))
+  have h3 :
+      iprop(StateInterpTraceHOomMonCore arm64LinuxCpuView RegWidth onStopMon none [s0] false s0 ∗ Pre) ⊢
+        (⌜SafeRunTraceOomMon onExit
+          (oomRelaxStopMonCore (fun u : State => u.status) (fun u : State => u.os)
+            (Step Program.pureMem) (arm64ExclMonReady Program.pureMem) (arm64ExclMonNext Program.pureMem)
+            onExit onStopMon)
+          false [s0] s0⌝ : Iris.UPred WorldUR) :=
+    (h2.trans bupd_pure_elim_core).trans
+      (Iris.BI.pure_mono fun h =>
+        h.mono_stop fun _ _ _ hs => hs.elim id fun ⟨_, hsome, _⟩ => nomatch hsome)
+  have hrel_all : MachineRelPropOom true s0 (fragOomAllowed • f0) := by
+    change MachineRelPropOomCore arm64LinuxCpuView true s0 f0 at hrel
+    change MachineRelPropOomCore arm64LinuxCpuView true s0 (fragOomAllowedCore • f0)
+    rw [machineRelPropOomCore_iff_linux] at hrel ⊢
+    rcases hrel with ⟨hr, htp, hex, hic, hd, hc, han, hbrk, _, hfds, hfdc, hsi_, hso, hse, hfs, hva_, hsa, hsas, hsm, hsp, hoom, hmp⟩
+    refine ⟨hr, htp, hex, hic, hd, hc, han, hbrk, trivial,
+      fdsRel_op_left_no_fs rfl rfl rfl rfl rfl rfl hfds,
+      by show 0 + (toLinuxCore f0).os.fdCredit.val ≤ freeDynamicFds (arm64LinuxCpuView.stateOs s0).fs
+         exact Nat.zero_add _ ▸ hfdc,
+      hsi_, hso, hse, hfs, ?_, hsa, hsas, hsm, hsp, ?_, hmp⟩
+    · change VaSlotsRelOomCore arm64LinuxCpuView.vaCfg (arm64LinuxCpuView.stateMem s0)
+        (Iris.ORA.op (Iris.UORA.unit : VaAccount) (toLinuxCore f0).os.vaSlots)
+      rw [Iris.UORA.unit_left_id]; exact hva_
+    · intro ag hag
+      change Iris.ORA.op (some (Iris.toAgree (DiscreteVal.mk true))) (toLinuxCore f0).os.oomMode = some ag at hag
+      cases hf0 : (toLinuxCore f0).os.oomMode with
+      | none => rw [hf0] at hag; injection hag with h; exact h.symm
+      | some ag0 =>
+        have hag0 := hoom ag0 hf0
+        subst hag0
+        rw [hf0] at hag
+        injection hag with h
+        rw [← h]; exact Iris.Agree.idemp
+  let x0 : WorldUR :=
+    (Iris.ORA.op (authStateOomCore arm64LinuxCpuView true s0) (◯V (fragOomAllowed • f0)),
+      (Iris.ORA.op (authStopTraceMonCore (DivW := RegWidth) onStopMon [s0])
+        (fragStopTraceMonCore (DivW := RegWidth) onStopMon),
+        (Iris.UORA.unit : GhostUR)))
+  have hv0 : ✓{0} x0 := by
+    refine ⟨?_, ⟨?_, Iris.UORA.unit_valid.validN⟩⟩
+    · exact (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelCore arm64LinuxCpuView) (n := 0)).mpr
+        ⟨hva, hsig, ⟨hinv, hmov⟩, hrel_all,
+          by change ExclMonOptRel false (Iris.ORA.op (none : Option (Iris.Excl (DiscreteVal (Option Bool)))) f0.exclMon)
+             exact hmon,
+          hhw⟩
+    · refine (Iris.View.auth_one_op_frag_validN_iff (R := StopTraceViewRelCore State RegWidth) (n := 0)).mpr
+        ⟨?_, ?_, ?_, EffFragCore.isErasedOnly_unit⟩
+      · intro ag hag; injection hag with heq; subst heq; exact .rfl
+      · intro _ h; exact nomatch h
+      · intro _ _ h; exact nomatch h
+  have hop_eq :
+      iprop(StateInterpTraceHOomMonCore arm64LinuxCpuView RegWidth onStopMon none [s0] false s0 ∗ Pre) =
+        UPred.ownM x0 := by
+    have hsi :
+        StateInterpTraceHOomMonCore arm64LinuxCpuView RegWidth onStopMon none [s0] false s0 =
+          UPred.ownM (authStateOomCore arm64LinuxCpuView true s0,
+            (authStopTraceMonCore (DivW := RegWidth) onStopMon [s0], (Iris.UORA.unit : GhostUR))) := by
+      unfold StateInterpTraceHOomMonCore StateInterpOomMonCore StopTraceInterpHMonCore stopTraceWorldCore
+      rw [← (UPred.ownM_op _ _).to_eq]
+      exact congrArg UPred.ownM
+        (Prod.ext
+          (by change Iris.ORA.op (authStateOomCore arm64LinuxCpuView true s0) Iris.UORA.unit =
+                authStateOomCore arm64LinuxCpuView true s0
+              rw [Iris.ORA.comm, Iris.UORA.unit_left_id])
+          (Prod.ext Iris.UORA.unit_left_id Iris.UORA.unit_left_id))
+    have hfr :
+        Pre =
+          UPred.ownM (◯V (fragOomAllowed • f0),
+            (fragStopTraceMonCore (DivW := RegWidth) onStopMon, (Iris.UORA.unit : GhostUR))) := by
+      dsimp only [Pre]
+      rw [← (Iris.BI.sep_assoc (PROP := Iris.UPred WorldUR)).to_eq, ← ownFrag_op]
+      change iprop(UPred.ownM (◯V (fragOomAllowed • f0),
+          (Iris.UORA.unit : StopTraceURCore State RegWidth), (Iris.UORA.unit : GhostUR)) ∗
+        UPred.ownM ((Iris.UORA.unit : MachineUR),
+          fragStopTraceMonCore (DivW := RegWidth) onStopMon, (Iris.UORA.unit : GhostUR))) = _
+      rw [← (UPred.ownM_op _ _).to_eq]
+      exact congrArg UPred.ownM
+        (Prod.ext
+          (by change Iris.ORA.op (◯V (fragOomAllowed • f0)) Iris.UORA.unit = ◯V (fragOomAllowed • f0)
+              rw [Iris.ORA.comm, Iris.UORA.unit_left_id])
+          (Prod.ext Iris.UORA.unit_left_id Iris.UORA.unit_left_id))
+    rw [hsi, hfr, ← (UPred.ownM_op _ _).to_eq]
+    exact congrArg UPred.ownM (Prod.ext rfl (Prod.ext rfl Iris.UORA.unit_left_id))
+  rw [hop_eq] at h3
+  exact h3 0 ⟨x0, hv0⟩ (Iris.ORA.ordN_refl _)
+
+/-- Exclusive-monitor-tracked OOM-tolerant trace-stop adequacy theorem for `ExecAtRaw`:
+    initializes the world with `allowOom = true`, `mon = false`, persistent
+    `ownFrag fragOomAllowed`, and `ownStopAllowed onStop`, deriving `SafeRunTraceOomMon`. -/
+theorem adequacy_safeRunTraceOomMon_raw {onExit : ProcessOutcome → Prop}
+    {onStop : State → Prop} {s0 : State} {entryPc : BitVec 64} {f0 : MachineFrag}
+    (hrun : s0.status = .Running)
+    (hpc : s0.pc = entryPc)
+    (hva : UserVaMapped s0.mem)
+    (hrel : MachineRelPropOom true s0 f0)
+    (hexec : iprop(ownFrag fragOomAllowed ∗ ownFrag f0 ∗ ownStopAllowed onStop) ⊢
+      ExecAtRaw onExit entryPc)
+    (hsig : SigStateInv s0 := by decide)
+    (hinv : s0.fpcr = 0#32 := by rfl)
+    (hmon : ExclMonOptRel false f0.exclMon := by first | assumption | trivial)
+    (hmov : s0.sve.pendingMovprfx = none := by rfl)
+    (hhw : HwMonRel arm64LinuxCpuView s0 f0.hwMon := by
+      first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
+    SafeRunTraceOomMon onExit
+      (oomRelaxStopMonCore (fun u : State => u.status) (fun u : State => u.os)
+        (Step Program.pureMem) (arm64ExclMonReady Program.pureMem) (arm64ExclMonNext Program.pureMem)
+        onExit (fun _ _ st => onStop st))
+      false [s0] s0 :=
+  adequacy_safeRunTraceOomMon_mon_raw (onStop := fun _ st => onStop st) hrun hpc hva hrel hexec
+    hsig hinv hmon hmov hhw
+
+/-- Direct OOM-tolerant single-thread partial process adequacy (`SingleProcessPartialRunsTo
+    Program.pureMem s0 onExit (fun _ => True)`) supporting simultaneous `ownFrag fragOomAllowed`
+    and `ownStopAllowed onStop`. -/
 theorem adequacy_processPartialRunsTo_oom_or_stop_raw {onExit : ProcessOutcome → Prop}
     {onStop : State → Prop} {s0 : State} {entryPc : BitVec 64} {f0 : MachineFrag}
     (hrun : s0.status = .Running)
@@ -7368,12 +11029,114 @@ theorem adequacy_processPartialRunsTo_oom_or_stop_raw {onExit : ProcessOutcome �
     (hexec : iprop(ownFrag fragOomAllowed ∗ ownFrag f0 ∗ ownStopAllowed onStop) ⊢
       ExecAtRaw onExit entryPc)
     (hstop_part : ∀ u, u.status = .Running → onStop u →
-      ProcessPartialRunsTo Program.pureMem u onExit (fun _ => True))
+      SingleProcessPartialRunsTo Program.pureMem u onExit (fun _ => True))
     (hsig : SigStateInv s0 := by decide)
-    (hinv : s0.fpcr = 0#32 := by rfl) :
-    ProcessPartialRunsTo Program.pureMem s0 onExit (fun _ => True) :=
+    (hinv : s0.fpcr = 0#32 := by rfl)
+    (hmon : ExclMonOptRel false f0.exclMon := by first | assumption | trivial)
+    (hmov : s0.sve.pendingMovprfx = none := by rfl)
+    (hhw : HwMonRel arm64LinuxCpuView s0 f0.hwMon := by
+      first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
+    SingleProcessPartialRunsTo Program.pureMem s0 onExit (fun _ => True) :=
   adequacy_processPartialRunsTo_oom_or_stop_raw_core arm64ModelArch hrun hpc hva hrel hexec
-    hstop_part hsig hinv
+    hstop_part hsig ⟨hinv, hmov⟩ hmon hhw
+
+/-- Unconditional multi-threaded OOM-tolerant partial process adequacy
+    (`ProcessPartialRunsTo Program.pureMem (MtState.ofSingle s0) onExit (fun _ => True)`)
+    supporting simultaneous `ownFrag fragOomAllowed` and monitor-aware `ownStopTraceMonCore`
+    with zero `ExclMonReady` side-condition. -/
+theorem adequacy_mt_processPartialRunsTo_oom_or_stopMon_raw_sig {onExit : ProcessOutcome → Prop}
+    {onStop : Bool → State → Prop} {s0 : State} {entryPc : BitVec 64} {f0 : MachineFrag}
+    (hrun : s0.status = .Running)
+    (hpc : s0.pc = entryPc)
+    (hva : UserVaMapped s0.mem)
+    (hrel : MachineRelPropOom true s0 f0)
+    (hexec : iprop(ownFrag fragOomAllowed ∗ ownFrag f0 ∗
+        ownStopTraceMonCore arm64LinuxCpuView RegWidth (fun m _ st => onStop m st)) ⊢
+      ExecAtRaw onExit entryPc)
+    (hstop_part : ∀ (u : State) (mu : MtState) (mon : Bool),
+      IsSingleThreadMonOf mu u mon → SingleSigInv u → u.status = .Running → onStop mon u →
+      ProcessPartialRunsTo Program.pureMem mu onExit (fun _ => True))
+    (hsig : SigStateInv s0 := by decide)
+    (hinv : s0.fpcr = 0#32 := by rfl)
+    (hmon : ExclMonOptRel false f0.exclMon := by first | assumption | trivial)
+    (hmov : s0.sve.pendingMovprfx = none := by rfl)
+    (hhw : HwMonRel arm64LinuxCpuView s0 f0.hwMon := by
+      first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
+    ProcessPartialRunsTo Program.pureMem (MtState.ofSingle s0) onExit (fun _ => True) :=
+  SafeRunTraceOomMon.to_mt_processPartialRunsTo_oom_mon_pureMem_sig
+    (adequacy_safeRunTraceOomMon_mon_raw hrun hpc hva hrel hexec hsig hinv hmon hmov hhw)
+    hstop_part (singleSigInv_of_sigStateInv hsig)
+
+theorem adequacy_mt_processPartialRunsTo_oom_or_stopMon_raw {onExit : ProcessOutcome → Prop}
+    {onStop : Bool → State → Prop} {s0 : State} {entryPc : BitVec 64} {f0 : MachineFrag}
+    (hrun : s0.status = .Running)
+    (hpc : s0.pc = entryPc)
+    (hva : UserVaMapped s0.mem)
+    (hrel : MachineRelPropOom true s0 f0)
+    (hexec : iprop(ownFrag fragOomAllowed ∗ ownFrag f0 ∗
+        ownStopTraceMonCore arm64LinuxCpuView RegWidth (fun m _ st => onStop m st)) ⊢
+      ExecAtRaw onExit entryPc)
+    (hstop_part : ∀ (u : State) (mu : MtState) (mon : Bool),
+      IsSingleThreadMonOf mu u mon → u.status = .Running → onStop mon u →
+      ProcessPartialRunsTo Program.pureMem mu onExit (fun _ => True))
+    (hsig : SigStateInv s0 := by decide)
+    (hinv : s0.fpcr = 0#32 := by rfl)
+    (hmon : ExclMonOptRel false f0.exclMon := by first | assumption | trivial)
+    (hmov : s0.sve.pendingMovprfx = none := by rfl)
+    (hhw : HwMonRel arm64LinuxCpuView s0 f0.hwMon := by
+      first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
+    ProcessPartialRunsTo Program.pureMem (MtState.ofSingle s0) onExit (fun _ => True) :=
+  adequacy_mt_processPartialRunsTo_oom_or_stopMon_raw_sig hrun hpc hva hrel hexec
+    (fun u mu mon his _ hrun hstop => hstop_part u mu mon his hrun hstop)
+    hsig hinv hmon hmov hhw
+
+theorem adequacy_mt_processPartialRunsTo_oom_or_stop_raw_sig {onExit : ProcessOutcome → Prop}
+    {onStop : State → Prop} {s0 : State} {entryPc : BitVec 64} {f0 : MachineFrag}
+    (hrun : s0.status = .Running)
+    (hpc : s0.pc = entryPc)
+    (hva : UserVaMapped s0.mem)
+    (hrel : MachineRelPropOom true s0 f0)
+    (hexec : iprop(ownFrag fragOomAllowed ∗ ownFrag f0 ∗ ownStopAllowed onStop) ⊢
+      ExecAtRaw onExit entryPc)
+    (hstop_part : ∀ (u : State) (mu : MtState) (mon : Bool),
+      IsSingleThreadMonOf mu u mon → SingleSigInv u → u.status = .Running → onStop u →
+      ProcessPartialRunsTo Program.pureMem mu onExit (fun _ => True))
+    (hsig : SigStateInv s0 := by decide)
+    (hinv : s0.fpcr = 0#32 := by rfl)
+    (hmon : ExclMonOptRel false f0.exclMon := by first | assumption | trivial)
+    (hmov : s0.sve.pendingMovprfx = none := by rfl)
+    (hhw : HwMonRel arm64LinuxCpuView s0 f0.hwMon := by
+      first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
+    ProcessPartialRunsTo Program.pureMem (MtState.ofSingle s0) onExit (fun _ => True) :=
+  SafeRunTraceOomMon.to_mt_processPartialRunsTo_oom_pureMem_sig
+    (adequacy_safeRunTraceOomMon_raw hrun hpc hva hrel hexec hsig hinv hmon hmov hhw)
+    hstop_part (singleSigInv_of_sigStateInv hsig)
+
+/-- Unconditional multi-threaded OOM-tolerant partial process adequacy
+    (`ProcessPartialRunsTo Program.pureMem (MtState.ofSingle s0) onExit (fun _ => True)`)
+    supporting simultaneous `ownFrag fragOomAllowed` and `ownStopAllowed onStop` with zero
+    `ExclMonReady` side-condition. -/
+theorem adequacy_mt_processPartialRunsTo_oom_or_stop_raw {onExit : ProcessOutcome → Prop}
+    {onStop : State → Prop} {s0 : State} {entryPc : BitVec 64} {f0 : MachineFrag}
+    (hrun : s0.status = .Running)
+    (hpc : s0.pc = entryPc)
+    (hva : UserVaMapped s0.mem)
+    (hrel : MachineRelPropOom true s0 f0)
+    (hexec : iprop(ownFrag fragOomAllowed ∗ ownFrag f0 ∗ ownStopAllowed onStop) ⊢
+      ExecAtRaw onExit entryPc)
+    (hstop_part : ∀ (u : State) (mu : MtState) (mon : Bool),
+      IsSingleThreadMonOf mu u mon → u.status = .Running → onStop u →
+      ProcessPartialRunsTo Program.pureMem mu onExit (fun _ => True))
+    (hsig : SigStateInv s0 := by decide)
+    (hinv : s0.fpcr = 0#32 := by rfl)
+    (hmon : ExclMonOptRel false f0.exclMon := by first | assumption | trivial)
+    (hmov : s0.sve.pendingMovprfx = none := by rfl)
+    (hhw : HwMonRel arm64LinuxCpuView s0 f0.hwMon := by
+      first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
+    ProcessPartialRunsTo Program.pureMem (MtState.ofSingle s0) onExit (fun _ => True) :=
+  adequacy_mt_processPartialRunsTo_oom_or_stop_raw_sig hrun hpc hva hrel hexec
+    (fun u mu mon his _ hrun hstop => hstop_part u mu mon his hrun hstop)
+    hsig hinv hmon hmov hhw
 
 theorem memPoolFrag_dataCellRel (m : Memory) (a : BitVec 64) (c : DataCellUR)
     (hc : (memPoolFrag m (fun _ => true)).dataMem a = some c) :
@@ -7430,9 +11193,10 @@ theorem machineRelProp_stateBaseFragAt (g : VaGranularity) (s : State)
     (hcwd : s.fs.cwd = rootInodeId := by rfl)
     (humask : s.fs.umask = 0o022#16 := by rfl)
     (hicache : ∀ a, s.mem.perm a = some Perm.rx → 5 ≤ (s.icache a).rank := by
-      intro _ _; exact Nat.le_refl 5) :
+      intro _ _; exact Nat.le_refl 5)
+    (hofd : FsOfdInv s.fs := by first | exact fsOfdInv_initFsState _ | exact fsOfdInv_empty) :
     MachineRelProp s (stateBaseFragAt g s) :=
-  machineRelPropCore_stateBaseFragAt arm64LinuxCpuView g s hstd hfd1 hfd2 hcwd humask hicache
+  machineRelPropCore_stateBaseFragAt arm64LinuxCpuView g s hstd hfd1 hfd2 hcwd humask hicache hofd
 
 theorem machineRelProp_stateBaseFrag (s : State)
     (hstd : s.fs.stdioClosed = 0#3 := by rfl)
@@ -7443,9 +11207,10 @@ theorem machineRelProp_stateBaseFrag (s : State)
     (hcwd : s.fs.cwd = rootInodeId := by rfl)
     (humask : s.fs.umask = 0o022#16 := by rfl)
     (hicache : ∀ a, s.mem.perm a = some Perm.rx → 5 ≤ (s.icache a).rank := by
-      intro _ _; exact Nat.le_refl 5) :
+      intro _ _; exact Nat.le_refl 5)
+    (hofd : FsOfdInv s.fs := by first | exact fsOfdInv_initFsState _ | exact fsOfdInv_empty) :
     MachineRelProp s (stateBaseFrag s) :=
-  machineRelProp_stateBaseFragAt .gib64 s hstd hfd1 hfd2 hcwd humask hicache
+  machineRelProp_stateBaseFragAt .gib64 s hstd hfd1 hfd2 hcwd humask hicache hofd
 
 theorem initFsState_fds (inputs : ProcessInputs) (k : BitVec 64) :
     (initFsState inputs).fds k =
@@ -7516,9 +11281,10 @@ theorem machineRelProp_fullStateFragAt (g : VaGranularity) {s : State}
     (hcwd : s.fs.cwd = rootInodeId := by rfl)
     (humask : s.fs.umask = 0o022#16 := by rfl)
     (hicache : ∀ a, s.mem.perm a = some Perm.rx → 5 ≤ (s.icache a).rank := by
-      intro _ _; exact Nat.le_refl 5) :
+      intro _ _; exact Nat.le_refl 5)
+    (hofd : FsOfdInv s.fs := by first | exact fsOfdInv_initFsState _ | exact fsOfdInv_empty) :
     MachineRelProp s (fullStateFragAt g s) :=
-  machineRelPropCore_fullStateFragAt arm64LinuxCpuView g hfd0 hfd1 hfd2 hstd hpos hq hcwd humask hicache
+  machineRelPropCore_fullStateFragAt arm64LinuxCpuView g hfd0 hfd1 hfd2 hstd hpos hq hcwd humask hicache hofd
 
 theorem machineRelProp_fullStateFrag {s : State}
     (hfd0 : s.fs.fds 0#64 = some (stdioStdinFd 0))
@@ -7530,9 +11296,10 @@ theorem machineRelProp_fullStateFrag {s : State}
     (hcwd : s.fs.cwd = rootInodeId := by rfl)
     (humask : s.fs.umask = 0o022#16 := by rfl)
     (hicache : ∀ a, s.mem.perm a = some Perm.rx → 5 ≤ (s.icache a).rank := by
-      intro _ _; exact Nat.le_refl 5) :
+      intro _ _; exact Nat.le_refl 5)
+    (hofd : FsOfdInv s.fs := by first | exact fsOfdInv_initFsState _ | exact fsOfdInv_empty) :
     MachineRelProp s (fullStateFrag s) :=
-  machineRelProp_fullStateFragAt .gib64 hfd0 hfd1 hfd2 hstd hpos hq hcwd humask hicache
+  machineRelProp_fullStateFragAt .gib64 hfd0 hfd1 hfd2 hstd hpos hq hcwd humask hicache hofd
 
 noncomputable abbrev stateBaseFragTreeStructAt (g : VaGranularity) (s : State) : MachineFrag :=
   stateBaseFragTreeStructAtCore arm64LinuxCpuView g s
@@ -7563,9 +11330,10 @@ theorem machineRelProp_stateBaseFragTreeAt (g : VaGranularity) (s : State)
     (hcwd : s.fs.cwd = rootInodeId := by rfl)
     (humask : s.fs.umask = 0o022#16 := by rfl)
     (hicache : ∀ a, s.mem.perm a = some Perm.rx → 5 ≤ (s.icache a).rank := by
-      intro _ _; exact Nat.le_refl 5) :
+      intro _ _; exact Nat.le_refl 5)
+    (hofd : FsOfdInv s.fs := by first | exact fsOfdInv_initFsState _ | exact fsOfdInv_empty) :
     MachineRelProp s (stateBaseFragTreeAt g s) :=
-  machineRelPropCore_stateBaseFragTreeAt arm64LinuxCpuView g s hstd hfd1 hfd2 hcwd humask hicache
+  machineRelPropCore_stateBaseFragTreeAt arm64LinuxCpuView g s hstd hfd1 hfd2 hcwd humask hicache hofd
 
 theorem machineRelProp_stateBaseFragTree (s : State)
     (hstd : s.fs.stdioClosed = 0#3 := by rfl)
@@ -7576,9 +11344,10 @@ theorem machineRelProp_stateBaseFragTree (s : State)
     (hcwd : s.fs.cwd = rootInodeId := by rfl)
     (humask : s.fs.umask = 0o022#16 := by rfl)
     (hicache : ∀ a, s.mem.perm a = some Perm.rx → 5 ≤ (s.icache a).rank := by
-      intro _ _; exact Nat.le_refl 5) :
+      intro _ _; exact Nat.le_refl 5)
+    (hofd : FsOfdInv s.fs := by first | exact fsOfdInv_initFsState _ | exact fsOfdInv_empty) :
     MachineRelProp s (stateBaseFragTree s) :=
-  machineRelProp_stateBaseFragTreeAt .gib64 s hstd hfd1 hfd2 hcwd humask hicache
+  machineRelProp_stateBaseFragTreeAt .gib64 s hstd hfd1 hfd2 hcwd humask hicache hofd
 
 noncomputable abbrev fullStateFragTreeStructAt (g : VaGranularity) (s : State) : MachineFrag :=
   fullStateFragTreeStructAtCore arm64LinuxCpuView g s
@@ -7610,9 +11379,10 @@ theorem machineRelProp_fullStateFragTreeAt (g : VaGranularity) {s : State}
     (hcwd : s.fs.cwd = rootInodeId := by rfl)
     (humask : s.fs.umask = 0o022#16 := by rfl)
     (hicache : ∀ a, s.mem.perm a = some Perm.rx → 5 ≤ (s.icache a).rank := by
-      intro _ _; exact Nat.le_refl 5) :
+      intro _ _; exact Nat.le_refl 5)
+    (hofd : FsOfdInv s.fs := by first | exact fsOfdInv_initFsState _ | exact fsOfdInv_empty) :
     MachineRelProp s (fullStateFragTreeAt g s) :=
-  machineRelPropCore_fullStateFragTreeAt arm64LinuxCpuView g hfd0 hfd1 hfd2 hstd hpos hq hcwd humask hicache
+  machineRelPropCore_fullStateFragTreeAt arm64LinuxCpuView g hfd0 hfd1 hfd2 hstd hpos hq hcwd humask hicache hofd
 
 theorem machineRelProp_fullStateFragTree {s : State}
     (hfd0 : s.fs.fds 0#64 = some (stdioStdinFd 0))
@@ -7624,12 +11394,13 @@ theorem machineRelProp_fullStateFragTree {s : State}
     (hcwd : s.fs.cwd = rootInodeId := by rfl)
     (humask : s.fs.umask = 0o022#16 := by rfl)
     (hicache : ∀ a, s.mem.perm a = some Perm.rx → 5 ≤ (s.icache a).rank := by
-      intro _ _; exact Nat.le_refl 5) :
+      intro _ _; exact Nat.le_refl 5)
+    (hofd : FsOfdInv s.fs := by first | exact fsOfdInv_initFsState _ | exact fsOfdInv_empty) :
     MachineRelProp s (fullStateFragTree s) :=
-  machineRelProp_fullStateFragTreeAt .gib64 hfd0 hfd1 hfd2 hstd hpos hq hcwd humask hicache
+  machineRelProp_fullStateFragTreeAt .gib64 hfd0 hfd1 hfd2 hstd hpos hq hcwd humask hicache hofd
 
-theorem loadState_icache {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
-    (hload : img.loadState inputs = .ok s0) :
+theorem loadState_icache {img : ElfImage} {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
+    (hload : img.loadState inputs cpu = .ok s0) :
     s0.icache = fun _ => .synced := by
   unfold ElfImage.loadState at hload
   simp only [Bind.bind, Pure.pure, Except.bind, Except.pure] at hload
@@ -7656,8 +11427,36 @@ theorem loadState_icache {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
           subst hs0
           rfl
 
-theorem loadState_fpcr {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
-    (hload : img.loadState inputs = .ok s0) :
+theorem loadState_pendingMovprfx {img : ElfImage} {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
+    (hload : img.loadState inputs cpu = .ok s0) :
+    s0.sve.pendingMovprfx = none := by
+  unfold ElfImage.loadState at hload
+  simp only [Bind.bind, Pure.pure, Except.bind, Except.pure] at hload
+  by_cases hwf : (!img.WellFormed) = true
+  · simp [hwf] at hload
+  · simp only [hwf, Bool.false_eq_true, ↓reduceIte] at hload
+    by_cases hdirs : (inputs.dirs.any (fun d => hasLeadingSlash d || hasDotDot d)) = true
+    · simp [hdirs] at hload
+    · simp only [hdirs, Bool.false_eq_true, ↓reduceIte] at hload
+      by_cases hfiles : (inputs.files.any (fun (p, bs) =>
+          hasLeadingSlash p || hasDotDot p || !decide (bs.length ≤ MAX_LFS_FILESIZE))) = true
+      · simp [hfiles] at hload
+      · simp only [hfiles, Bool.false_eq_true, ↓reduceIte] at hload
+        cases hb : buildInitialStack img inputs with
+        | error _ => rw [hb] at hload; cases hload
+        | ok pair =>
+          rcases pair with ⟨sp, stackReg⟩
+          rw [hb] at hload
+          have hite : ∀ {α : Type} {c : Bool} {e : String} {x : Except String α} {y : α},
+              (if c = true then Except.error e else x) = Except.ok y → x = Except.ok y := by
+            intro _ c _ _ _ h; cases c <;> simp_all
+          replace hload := hite (hite hload)
+          injection hload with hs0
+          subst hs0
+          rfl
+
+theorem loadState_fpcr {img : ElfImage} {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
+    (hload : img.loadState inputs cpu = .ok s0) :
     s0.fpcr = 0#32 := by
   unfold ElfImage.loadState at hload
   simp only [Bind.bind, Pure.pure, Except.bind, Except.pure] at hload
@@ -7684,8 +11483,36 @@ theorem loadState_fpcr {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
           subst hs0
           rfl
 
-theorem loadState_status_and_fs {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
-    (hload : img.loadState inputs = .ok s0) :
+theorem loadState_cpu {img : ElfImage} {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
+    (hload : img.loadState inputs cpu = .ok s0) :
+    s0.cpu = cpu := by
+  unfold ElfImage.loadState at hload
+  simp only [Bind.bind, Pure.pure, Except.bind, Except.pure] at hload
+  by_cases hwf : (!img.WellFormed) = true
+  · simp [hwf] at hload
+  · simp only [hwf, Bool.false_eq_true, ↓reduceIte] at hload
+    by_cases hdirs : (inputs.dirs.any (fun d => hasLeadingSlash d || hasDotDot d)) = true
+    · simp [hdirs] at hload
+    · simp only [hdirs, Bool.false_eq_true, ↓reduceIte] at hload
+      by_cases hfiles : (inputs.files.any (fun (p, bs) =>
+          hasLeadingSlash p || hasDotDot p || !decide (bs.length ≤ MAX_LFS_FILESIZE))) = true
+      · simp [hfiles] at hload
+      · simp only [hfiles, Bool.false_eq_true, ↓reduceIte] at hload
+        cases hb : buildInitialStack img inputs with
+        | error _ => rw [hb] at hload; cases hload
+        | ok pair =>
+          rcases pair with ⟨sp, stackReg⟩
+          rw [hb] at hload
+          have hite : ∀ {α : Type} {c : Bool} {e : String} {x : Except String α} {y : α},
+              (if c = true then Except.error e else x) = Except.ok y → x = Except.ok y := by
+            intro _ c _ _ _ h; cases c <;> simp_all
+          replace hload := hite (hite hload)
+          injection hload with hs0
+          subst hs0
+          rfl
+
+theorem loadState_status_and_fs {img : ElfImage} {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
+    (hload : img.loadState inputs cpu = .ok s0) :
     s0.status = .Running ∧
     s0.pc = img.entry ∧
     s0.fs = initFsState inputs ∧
@@ -7715,9 +11542,11 @@ theorem loadState_status_and_fs {img : ElfImage} {inputs : ProcessInputs} {s0 : 
           subst hs0
           exact ⟨rfl, rfl, rfl, rfl⟩
 
-theorem loadState_sigMask_and_sigPending {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
-    (hload : img.loadState inputs = .ok s0) :
-    s0.sigMask = 0#64 ∧ s0.sigPending = 0#64 ∧ s0.os.rlimits = inputs.init.rlimits := by
+theorem loadState_sigMask_and_sigPending_raw {img : ElfImage} {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
+    (hload : img.loadState inputs cpu = .ok s0) :
+    s0.sigMask = (inputs.init.initSigMask &&& ~~~0x40100#64) ∧
+    s0.sigPending = 0#64 ∧
+    s0.os.rlimits = inputs.init.rlimits := by
   unfold ElfImage.loadState at hload
   simp only [Bind.bind, Pure.pure, Except.bind, Except.pure] at hload
   by_cases hwf : (!img.WellFormed) = true
@@ -7743,19 +11572,26 @@ theorem loadState_sigMask_and_sigPending {img : ElfImage} {inputs : ProcessInput
           subst hs0
           exact ⟨rfl, rfl, rfl⟩
 
-theorem loadState_sigStateInv {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
+theorem loadState_sigMask_and_sigPending {img : ElfImage} {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
+    (hload : img.loadState inputs cpu = .ok s0)
+    (hmask : inputs.init.initSigMask = 0#64 := by rfl) :
+    s0.sigMask = 0#64 ∧ s0.sigPending = 0#64 ∧ s0.os.rlimits = inputs.init.rlimits := by
+  obtain ⟨hm, hp, hr⟩ := loadState_sigMask_and_sigPending_raw hload
+  exact ⟨by rw [hm, hmask]; rfl, hp, hr⟩
+
+theorem loadState_sigStateInv {img : ElfImage} {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
     (hrlim : inputs.init.rlimits = {})
-    (hload : img.loadState inputs = .ok s0) :
+    (hload : img.loadState inputs cpu = .ok s0) :
     SigStateInv s0 := by
-  obtain ⟨hm, hp, hr⟩ := loadState_sigMask_and_sigPending hload
-  exact ⟨by rw [hm, hp]; rfl, by rw [hp]; rfl, by rw [hr, hrlim]⟩
+  obtain ⟨_, hp, hr⟩ := loadState_sigMask_and_sigPending_raw hload
+  exact ⟨by rw [hp, BitVec.zero_and], by rw [hp, BitVec.zero_and], by rw [hr, hrlim]⟩
 
 
 /-- Every initial state produced by `ElfImage.loadState` with `stackTop ≤ USER_VA_LIMIT`
     satisfies `UserVaMapped`. -/
-theorem loadState_userVaMapped {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
+theorem loadState_userVaMapped {img : ElfImage} {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
     (htop : inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
-    (hload : img.loadState inputs = .ok s0) :
+    (hload : img.loadState inputs cpu = .ok s0) :
     UserVaMapped s0.mem := by
   unfold ElfImage.loadState at hload
   simp only [Bind.bind, Pure.pure, Except.bind, Except.pure] at hload
@@ -7818,19 +11654,20 @@ theorem loadState_userVaMapped {img : ElfImage} {inputs : ProcessInputs} {s0 : S
             (userVaMappedCore_loadCellAt (by decide) hrs)
 
 theorem elf_loadState_adequacy_raw_at (g : VaGranularity) {img : ElfImage}
-    {inputs : ProcessInputs} {s0 : State} {onExit : ProcessOutcome → Prop} {oom : State → Prop}
+    {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State} {onExit : ProcessOutcome → Prop} {oom : State → Prop}
     (htop : inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
     (hrlim : inputs.init.rlimits = {})
-    (hload : img.loadState inputs = .ok s0)
+    (hload : img.loadState inputs cpu = .ok s0)
     (hexec : ownFrag (fullStateFragAt g s0) ⊢ ExecAtRaw onExit img.entry) :
-    ProcessRunsTo Program.pureMem s0 onExit oom := by
+    SingleProcessRunsTo Program.pureMem s0 onExit oom := by
   obtain ⟨hrun, hpc, hfs, _⟩ := loadState_status_and_fs hload
   refine adequacy_processRunsTo_raw hrun hpc (loadState_userVaMapped htop hload) ?_ hexec
-    (loadState_sigStateInv hrlim hload) (loadState_fpcr hload)
+    (loadState_sigStateInv hrlim hload) (loadState_fpcr hload) (hmov := loadState_pendingMovprfx hload)
   refine machineRelProp_fullStateFragAt g ?_ ?_ ?_ ?_ ?_ ?_
     (by rw [hfs]; exact initFsState_cwd inputs)
     (by rw [hfs]; exact initFsState_umask inputs)
     (by rw [loadState_icache hload]; intro _ _; exact Nat.le_refl 5)
+    (by rw [hfs]; exact fsOfdInv_initFsState inputs)
   · rw [hfs, initFsState_fds]; rfl
   · rw [hfs, initFsState_fds]; rfl
   · rw [hfs, initFsState_fds]; rfl
@@ -7838,29 +11675,32 @@ theorem elf_loadState_adequacy_raw_at (g : VaGranularity) {img : ElfImage}
   · rw [hfs]; rfl
   · rw [hfs]; rfl
 
-theorem elf_loadState_adequacy_raw {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
+theorem elf_loadState_adequacy_raw {img : ElfImage} {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
     {onExit : ProcessOutcome → Prop} {oom : State → Prop}
     (htop : inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
     (hrlim : inputs.init.rlimits = {})
-    (hload : img.loadState inputs = .ok s0)
+    (hload : img.loadState inputs cpu = .ok s0)
     (hexec : ownFrag (fullStateFrag s0) ⊢ ExecAtRaw onExit img.entry) :
-    ProcessRunsTo Program.pureMem s0 onExit oom :=
+    SingleProcessRunsTo Program.pureMem s0 onExit oom :=
   elf_loadState_adequacy_raw_at .gib64 htop hrlim hload hexec
 
 theorem elf_loadState_adequacy_fsTree_raw_at (g : VaGranularity) {img : ElfImage}
-    {inputs : ProcessInputs} {s0 : State} {onExit : ProcessOutcome → Prop} {oom : State → Prop}
+    {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State} {onExit : ProcessOutcome → Prop} {oom : State → Prop}
     (htop : inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
     (hrlim : inputs.init.rlimits = {})
-    (hload : img.loadState inputs = .ok s0)
+    (hload : img.loadState inputs cpu = .ok s0)
     (hexec : ownFrag (fullStateFragTreeAt g s0) ⊢ ExecAtRaw onExit img.entry) :
-    ProcessRunsTo Program.pureMem s0 onExit oom := by
+    SingleProcessRunsTo Program.pureMem s0 onExit oom := by
   obtain ⟨hrun, hpc, hfs, _⟩ := loadState_status_and_fs hload
   refine adequacy_processRunsTo_raw hrun hpc (loadState_userVaMapped htop hload) ?_ hexec
     (loadState_sigStateInv hrlim hload) (loadState_fpcr hload)
+    (by rw [fullStateFragTreeAt_eq_struct]; trivial) (hmov := loadState_pendingMovprfx hload)
+    (hhw := by rw [fullStateFragTreeAt_eq_struct]; exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h)⟩)
   refine machineRelProp_fullStateFragTreeAt g ?_ ?_ ?_ ?_ ?_ ?_
     (by rw [hfs]; exact initFsState_cwd inputs)
     (by rw [hfs]; exact initFsState_umask inputs)
     (by rw [loadState_icache hload]; intro _ _; exact Nat.le_refl 5)
+    (by rw [hfs]; exact fsOfdInv_initFsState inputs)
   · rw [hfs, initFsState_fds]; rfl
   · rw [hfs, initFsState_fds]; rfl
   · rw [hfs, initFsState_fds]; rfl
@@ -7868,13 +11708,13 @@ theorem elf_loadState_adequacy_fsTree_raw_at (g : VaGranularity) {img : ElfImage
   · rw [hfs]; rfl
   · rw [hfs]; rfl
 
-theorem elf_loadState_adequacy_fsTree_raw {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
+theorem elf_loadState_adequacy_fsTree_raw {img : ElfImage} {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
     {onExit : ProcessOutcome → Prop} {oom : State → Prop}
     (htop : inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
     (hrlim : inputs.init.rlimits = {})
-    (hload : img.loadState inputs = .ok s0)
+    (hload : img.loadState inputs cpu = .ok s0)
     (hexec : ownFrag (fullStateFragTree s0) ⊢ ExecAtRaw onExit img.entry) :
-    ProcessRunsTo Program.pureMem s0 onExit oom :=
+    SingleProcessRunsTo Program.pureMem s0 onExit oom :=
   elf_loadState_adequacy_fsTree_raw_at .gib64 htop hrlim hload hexec
 
 noncomputable abbrev stateBaseFragBrkStruct (lo hi : Nat) (s : State) : MachineFrag :=
@@ -7911,9 +11751,10 @@ theorem machineRelProp_stateBaseFragBrk {lo hi : Nat} {s : State}
     (hcwd : s.fs.cwd = rootInodeId := by rfl)
     (humask : s.fs.umask = 0o022#16 := by rfl)
     (hicache : ∀ a, s.mem.perm a = some Perm.rx → 5 ≤ (s.icache a).rank := by
-      intro _ _; exact Nat.le_refl 5) :
+      intro _ _; exact Nat.le_refl 5)
+    (hofd : FsOfdInv s.fs := by first | exact fsOfdInv_initFsState _ | exact fsOfdInv_empty) :
     MachineRelProp s (stateBaseFragBrk lo hi s) :=
-  machineRelPropCore_stateBaseFragBrk arm64LinuxCpuView hlo hhi hun hstd hfd1 hfd2 hcwd humask hicache
+  machineRelPropCore_stateBaseFragBrk arm64LinuxCpuView hlo hhi hun hstd hfd1 hfd2 hcwd humask hicache hofd
 
 noncomputable abbrev fullStateFragBrkStruct (lo hi : Nat) (s : State) : MachineFrag :=
   fullStateFragBrkStructCore arm64LinuxCpuView lo hi s
@@ -7940,26 +11781,28 @@ theorem machineRelProp_fullStateFragBrk {lo hi : Nat} {s : State}
     (hcwd : s.fs.cwd = rootInodeId := by rfl)
     (humask : s.fs.umask = 0o022#16 := by rfl)
     (hicache : ∀ a, s.mem.perm a = some Perm.rx → 5 ≤ (s.icache a).rank := by
-      intro _ _; exact Nat.le_refl 5) :
+      intro _ _; exact Nat.le_refl 5)
+    (hofd : FsOfdInv s.fs := by first | exact fsOfdInv_initFsState _ | exact fsOfdInv_empty) :
     MachineRelProp s (fullStateFragBrk lo hi s) :=
-  machineRelPropCore_fullStateFragBrk arm64LinuxCpuView hlo hhi hun hfd0 hfd1 hfd2 hstd hpos hq hcwd humask hicache
+  machineRelPropCore_fullStateFragBrk arm64LinuxCpuView hlo hhi hun hfd0 hfd1 hfd2 hstd hpos hq hcwd humask hicache hofd
 
 theorem elf_loadState_adequacy_raw_brk {lo hi : Nat} {img : ElfImage}
-    {inputs : ProcessInputs} {s0 : State} {onExit : ProcessOutcome → Prop} {oom : State → Prop}
+    {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State} {onExit : ProcessOutcome → Prop} {oom : State → Prop}
     (htop : inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
     (hrlim : inputs.init.rlimits = {})
-    (hload : img.loadState inputs = .ok s0)
+    (hload : img.loadState inputs cpu = .ok s0)
     (hlo : lo ≤ hi) (hhi : hi ≤ USER_VA_LIMIT)
     (hun : ∀ a : BitVec 64, lo ≤ a.toNat → a.toNat < hi → s0.mem.perm a = none)
     (hexec : ownFrag (fullStateFragBrk lo hi s0) ⊢ ExecAtRaw onExit img.entry) :
-    ProcessRunsTo Program.pureMem s0 onExit oom := by
+    SingleProcessRunsTo Program.pureMem s0 onExit oom := by
   obtain ⟨hrun, hpc, hfs, _⟩ := loadState_status_and_fs hload
   refine adequacy_processRunsTo_raw hrun hpc (loadState_userVaMapped htop hload) ?_ hexec
-    (loadState_sigStateInv hrlim hload) (loadState_fpcr hload)
+    (loadState_sigStateInv hrlim hload) (loadState_fpcr hload) (hmov := loadState_pendingMovprfx hload)
   refine machineRelProp_fullStateFragBrk hlo hhi hun ?_ ?_ ?_ ?_ ?_ ?_
     (by rw [hfs]; exact initFsState_cwd inputs)
     (by rw [hfs]; exact initFsState_umask inputs)
     (by rw [loadState_icache hload]; intro _ _; exact Nat.le_refl 5)
+    (by rw [hfs]; exact fsOfdInv_initFsState inputs)
   · rw [hfs, initFsState_fds]; rfl
   · rw [hfs, initFsState_fds]; rfl
   · rw [hfs, initFsState_fds]; rfl
@@ -7970,22 +11813,23 @@ theorem elf_loadState_adequacy_raw_brk {lo hi : Nat} {img : ElfImage}
 /-! ## Excused-Stop Rules, Non-Terminating Loop Divergence, & Stop Adequacy (`ExecAtRaw`) -/
 
 theorem elf_loadState_adequacy_or_stop_raw_at (g : VaGranularity) {img : ElfImage}
-    {inputs : ProcessInputs} {s0 : State} {onExit : ProcessOutcome → Prop}
+    {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State} {onExit : ProcessOutcome → Prop}
     {onStop : State → Prop} {oom : State → Prop}
     (htop : inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
     (hrlim : inputs.init.rlimits = {})
-    (hload : img.loadState inputs = .ok s0)
+    (hload : img.loadState inputs cpu = .ok s0)
     (hexec : iprop(ownFrag (fullStateFragAt g s0) ∗ ownStopAllowed onStop) ⊢
       ExecAtRaw onExit img.entry) :
-    ProcessRunsTo Program.pureMem s0 onExit oom ∨
+    SingleProcessRunsTo Program.pureMem s0 onExit oom ∨
       (∃ u, Steps Program.pureMem s0 u ∧ u.status = .Running ∧ onStop u) := by
   obtain ⟨hrun, hpc, hfs, _⟩ := loadState_status_and_fs hload
   refine adequacy_processRunsTo_or_stop_raw hrun hpc (loadState_userVaMapped htop hload) ?_ hexec
-    (loadState_sigStateInv hrlim hload) (loadState_fpcr hload)
+    (loadState_sigStateInv hrlim hload) (loadState_fpcr hload) (hmov := loadState_pendingMovprfx hload)
   refine machineRelProp_fullStateFragAt g ?_ ?_ ?_ ?_ ?_ ?_
     (by rw [hfs]; exact initFsState_cwd inputs)
     (by rw [hfs]; exact initFsState_umask inputs)
     (by rw [loadState_icache hload]; intro _ _; exact Nat.le_refl 5)
+    (by rw [hfs]; exact fsOfdInv_initFsState inputs)
   · rw [hfs, initFsState_fds]; rfl
   · rw [hfs, initFsState_fds]; rfl
   · rw [hfs, initFsState_fds]; rfl
@@ -7994,34 +11838,37 @@ theorem elf_loadState_adequacy_or_stop_raw_at (g : VaGranularity) {img : ElfImag
   · rw [hfs]; rfl
 
 theorem elf_loadState_adequacy_or_stop_raw {img : ElfImage}
-    {inputs : ProcessInputs} {s0 : State} {onExit : ProcessOutcome → Prop}
+    {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State} {onExit : ProcessOutcome → Prop}
     {onStop : State → Prop} {oom : State → Prop}
     (htop : inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
     (hrlim : inputs.init.rlimits = {})
-    (hload : img.loadState inputs = .ok s0)
+    (hload : img.loadState inputs cpu = .ok s0)
     (hexec : iprop(ownFrag (fullStateFrag s0) ∗ ownStopAllowed onStop) ⊢
       ExecAtRaw onExit img.entry) :
-    ProcessRunsTo Program.pureMem s0 onExit oom ∨
+    SingleProcessRunsTo Program.pureMem s0 onExit oom ∨
       (∃ u, Steps Program.pureMem s0 u ∧ u.status = .Running ∧ onStop u) :=
   elf_loadState_adequacy_or_stop_raw_at .gib64 htop hrlim hload hexec
 
 theorem elf_loadState_adequacy_or_stop_fsTree_raw_at (g : VaGranularity) {img : ElfImage}
-    {inputs : ProcessInputs} {s0 : State} {onExit : ProcessOutcome → Prop}
+    {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State} {onExit : ProcessOutcome → Prop}
     {onStop : State → Prop} {oom : State → Prop}
     (htop : inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
     (hrlim : inputs.init.rlimits = {})
-    (hload : img.loadState inputs = .ok s0)
+    (hload : img.loadState inputs cpu = .ok s0)
     (hexec : iprop(ownFrag (fullStateFragTreeAt g s0) ∗ ownStopAllowed onStop) ⊢
       ExecAtRaw onExit img.entry) :
-    ProcessRunsTo Program.pureMem s0 onExit oom ∨
+    SingleProcessRunsTo Program.pureMem s0 onExit oom ∨
       (∃ u, Steps Program.pureMem s0 u ∧ u.status = .Running ∧ onStop u) := by
   obtain ⟨hrun, hpc, hfs, _⟩ := loadState_status_and_fs hload
   refine adequacy_processRunsTo_or_stop_raw hrun hpc (loadState_userVaMapped htop hload) ?_ hexec
     (loadState_sigStateInv hrlim hload) (loadState_fpcr hload)
+    (by rw [fullStateFragTreeAt_eq_struct]; trivial) (hmov := loadState_pendingMovprfx hload)
+    (hhw := by rw [fullStateFragTreeAt_eq_struct]; exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h)⟩)
   refine machineRelProp_fullStateFragTreeAt g ?_ ?_ ?_ ?_ ?_ ?_
     (by rw [hfs]; exact initFsState_cwd inputs)
     (by rw [hfs]; exact initFsState_umask inputs)
     (by rw [loadState_icache hload]; intro _ _; exact Nat.le_refl 5)
+    (by rw [hfs]; exact fsOfdInv_initFsState inputs)
   · rw [hfs, initFsState_fds]; rfl
   · rw [hfs, initFsState_fds]; rfl
   · rw [hfs, initFsState_fds]; rfl
@@ -8030,22 +11877,22 @@ theorem elf_loadState_adequacy_or_stop_fsTree_raw_at (g : VaGranularity) {img : 
   · rw [hfs]; rfl
 
 theorem elf_loadState_adequacy_or_stop_fsTree_raw {img : ElfImage}
-    {inputs : ProcessInputs} {s0 : State} {onExit : ProcessOutcome → Prop}
+    {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State} {onExit : ProcessOutcome → Prop}
     {onStop : State → Prop} {oom : State → Prop}
     (htop : inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
     (hrlim : inputs.init.rlimits = {})
-    (hload : img.loadState inputs = .ok s0)
+    (hload : img.loadState inputs cpu = .ok s0)
     (hexec : iprop(ownFrag (fullStateFragTree s0) ∗ ownStopAllowed onStop) ⊢
       ExecAtRaw onExit img.entry) :
-    ProcessRunsTo Program.pureMem s0 onExit oom ∨
+    SingleProcessRunsTo Program.pureMem s0 onExit oom ∨
       (∃ u, Steps Program.pureMem s0 u ∧ u.status = .Running ∧ onStop u) :=
   elf_loadState_adequacy_or_stop_fsTree_raw_at .gib64 htop hrlim hload hexec
 
 theorem execAtRaw_stop_of_obs {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {onStop : State → Prop} {P : Iris.UPred WorldUR}
     [hP : NoOomUPredCore arm64LinuxCpuView RegWidth P]
-    (hobs : ∀ s : State, s.status = .Running → s.pc = pc →
-      iprop(StateInterp s ∗ P) ⊢ ⌜onStop s⌝) :
+    (hobs : ∀ (s : State) (mon : Bool), s.status = .Running → s.pc = pc →
+      iprop(StateInterpMon mon s ∗ P) ⊢ ⌜onStop s⌝) :
     iprop(ownStopAllowed onStop ∗ P) ⊢ ExecAtRaw onExit pc :=
   @execAtRawCore_stop_of_obs _ _ _ arm64ModelArch onExit pc onStop P hP hobs
 
@@ -8118,9 +11965,10 @@ theorem machineRelProp_fullStateInteractiveFragAt (g : VaGranularity) {s : State
     (hcwd : s.fs.cwd = rootInodeId := by rfl)
     (humask : s.fs.umask = 0o022#16 := by rfl)
     (hicache : ∀ a, s.mem.perm a = some Perm.rx → 5 ≤ (s.icache a).rank := by
-      intro _ _; exact Nat.le_refl 5) :
+      intro _ _; exact Nat.le_refl 5)
+    (hofd : FsOfdInv s.fs := by first | exact fsOfdInv_initFsState _ | exact fsOfdInv_empty) :
     MachineRelProp s (fullStateInteractiveFragAt g s) :=
-  machineRelPropCore_fullStateInteractiveFragAt arm64LinuxCpuView g hfd0 hfd1 hfd2 hpos hstd hcwd humask hicache
+  machineRelPropCore_fullStateInteractiveFragAt arm64LinuxCpuView g hfd0 hfd1 hfd2 hpos hstd hcwd humask hicache hofd
 
 theorem execAtRaw_stop_interactive_exit {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {onStop : State → Prop} {rb : MachineRegs} {word : BitVec 32}
@@ -8149,25 +11997,25 @@ theorem execAtRaw_stop_interactive_exit {onExit : ProcessOutcome → Prop} {pc :
 
 /-- Interactive-mode whole-ELF adequacy with a 1-step terminal continuation from `onStop`:
     for `img.loadState inputs = .ok s0` with queued interactive `stdin` chunks `queue`, derives
-    safe termination (`ProcessRunsTo Program.pureMem s0' (fun _ => True) (fun _ => False)`) and
+    safe termination (`SingleProcessRunsTo Program.pureMem s0' (fun _ => True) (fun _ => False)`) and
     any whole-state terminal postcondition `P sf out` over all reachable terminated states. -/
 theorem elf_loadState_setStdinQueue_adequacy_interactive_stop_raw_at (g : VaGranularity)
-    {img : ElfImage} {inputs : ProcessInputs} {s0 : State}
+    {img : ElfImage} {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State}
     {queue : List (List (BitVec 8))}
     {onStop : State → Prop} {P : State → ProcessOutcome → Prop}
     (htop : inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
     (hrlim : inputs.init.rlimits = {})
-    (hload : img.loadState inputs = .ok s0)
+    (hload : img.loadState inputs cpu = .ok s0)
     (hexec :
-      let s0' : State := { s0 with os := s0.os.setFs { s0.os.fs with stdinQueue := queue } }
+      let s0' : State := { s0 with os := s0.os.setFs (s0.os.fs.setStdinQueue queue) }
       iprop(ownFrag (fullStateInteractiveFragAt g s0') ∗ ownStopAllowed onStop) ⊢
         ExecAtRaw (fun _ => False) img.entry)
     (hstop_step : ∀ u, u.status = .Running → onStop u →
       (∃ s', Step Program.pureMem u s') ∧
-      (∀ s', Step Program.pureMem u s' → ∃ out, ProcessTerminatedOutcome s' out ∧ P s' out)) :
-    let s0' : State := { s0 with os := s0.os.setFs { s0.os.fs with stdinQueue := queue } }
-    ProcessRunsTo Program.pureMem s0' (fun _ => True) (fun _ => False) ∧
-      (∀ sf out, Steps Program.pureMem s0' sf → ProcessTerminatedOutcome sf out → P sf out) := by
+      (∀ s', Step Program.pureMem u s' → ∃ out, SingleProcessTerminatedOutcome s' out ∧ P s' out)) :
+    let s0' : State := { s0 with os := s0.os.setFs (s0.os.fs.setStdinQueue queue) }
+    SingleProcessRunsTo Program.pureMem s0' (fun _ => True) (fun _ => False) ∧
+      (∀ sf out, Steps Program.pureMem s0' sf → SingleProcessTerminatedOutcome sf out → P sf out) := by
   intro s0'
   obtain ⟨hrun, hpc, hfs, _⟩ := loadState_status_and_fs hload
   have hrel : MachineRelProp s0' (fullStateInteractiveFragAt g s0') := by
@@ -8175,6 +12023,7 @@ theorem elf_loadState_setStdinQueue_adequacy_interactive_stop_raw_at (g : VaGran
       (by change s0.fs.cwd = rootInodeId; rw [hfs]; exact initFsState_cwd inputs)
       (by change s0.fs.umask = 0o022#16; rw [hfs]; exact initFsState_umask inputs)
       (by change ∀ a, s0.mem.perm a = some Perm.rx → 5 ≤ (s0.icache a).rank; rw [loadState_icache hload]; intro _ _; exact Nat.le_refl 5)
+      (by change FsOfdInv (s0.fs.setStdinQueue queue); rw [hfs]; exact fsOfdInv_initFsState inputs)
     · change s0.fs.fds 0#64 = some (stdioStdinFd 0); rw [hfs, initFsState_fds]; rfl
     · change s0.fs.fds 1#64 = some stdioOutFd; rw [hfs, initFsState_fds]; rfl
     · change s0.fs.fds 2#64 = some stdioOutFd; rw [hfs, initFsState_fds]; rfl
@@ -8183,7 +12032,8 @@ theorem elf_loadState_setStdinQueue_adequacy_interactive_stop_raw_at (g : VaGran
   have hva0 : UserVaMapped s0.mem := loadState_userVaMapped htop hload
   have hsig0 : SigStateInv s0 := loadState_sigStateInv hrlim hload
   have hfpcr0 : s0.fpcr = 0#32 := loadState_fpcr hload
-  have hsafe := adequacy_safeRunOr_raw (s0 := s0') hrun hpc hva0 hrel hexec hsig0 hfpcr0
+  have hmov0 : s0.sve.pendingMovprfx = none := loadState_pendingMovprfx hload
+  have hsafe := adequacy_safeRunOr_raw (s0 := s0') hrun hpc hva0 hrel hexec hsig0 hfpcr0 (hmov := hmov0)
   exact hsafe.to_processRunsTo_and_terminated arm64MachineOpLaws hstop_step
 
 abbrev ReachesRaw (onExit : ProcessOutcome → Prop) (pc : BitVec 64)
@@ -8228,8 +12078,8 @@ theorem execAtRaw_stop_diverge_loop_step_of_obs {onExit : ProcessOutcome → Pro
     {pc_entry pc_hdr : BitVec 64} {pc_mid : Nat → BitVec 64}
     {P_entry : Iris.UPred WorldUR} {Inv Mid : Nat → Iris.UPred WorldUR}
     (hnoStop : NoStopUPred P_entry)
-    (hobs : ∀ u : State, u.status = .Running → u.pc = pc_entry →
-      iprop(StateInterp u ∗ P_entry) ⊢ ⌜onStopCore u⌝)
+    (hobs : ∀ (u : State) (mon : Bool), u.status = .Running → u.pc = pc_entry →
+      iprop(StateInterpMon mon u ∗ P_entry) ⊢ ⌜onStopCore u⌝)
     (hEntry : ReachesRaw (fun _ => False) pc_entry P_entry
       (fun pc => iprop(⌜pc = pc_hdr⌝ ∗ Inv 0)))
     (hMid : ∀ r, ReachesRaw (fun _ => False) pc_hdr (Inv r)
@@ -8249,8 +12099,8 @@ theorem execAtRaw_stop_diverge_loop_of_obs {onExit : ProcessOutcome → Prop}
     {pc_entry pc_hdr : BitVec 64} {pc_mid : Nat → BitVec 64}
     {P_entry : Iris.UPred WorldUR} {Inv Mid : Nat → Iris.UPred WorldUR}
     (hnoStop : NoStopUPred P_entry)
-    (hobs : ∀ u : State, u.status = .Running → u.pc = pc_entry →
-      iprop(StateInterp u ∗ P_entry) ⊢ ⌜onStopCore u⌝)
+    (hobs : ∀ (u : State) (mon : Bool), u.status = .Running → u.pc = pc_entry →
+      iprop(StateInterpMon mon u ∗ P_entry) ⊢ ⌜onStopCore u⌝)
     (hEntry : ReachesRaw (fun _ => False) pc_entry P_entry
       (fun pc => iprop(⌜pc = pc_hdr⌝ ∗ Inv 0)))
     (hMid : ∀ r, ReachesRaw (fun _ => False) pc_hdr (Inv r)
@@ -8275,9 +12125,9 @@ theorem reachesRaw_partial_loop_multi
       ReachesRaw onExit pc_mid (Mid pc_mid)
         (fun pc => iprop((⌜pc = pc_hdr⌝ ∗ Inv) ∨ post pc)))
     (hstop_elim : ∀ u : State, u.status = .Running → onStop u →
-      ProcessPartialRunsTo Program.pureMem u onExit (fun _ => False))
+      SingleProcessPartialRunsTo Program.pureMem u onExit (fun _ => False))
     (hstop_intro : ∀ u : State, u.status = .Running → u.pc = pc_hdr →
-      ProcessPartialRunsTo Program.pureMem u onExit (fun _ => False) → onStop u) :
+      SingleProcessPartialRunsTo Program.pureMem u onExit (fun _ => False) → onStop u) :
     ReachesRaw onExit pc_hdr iprop(ownStopAllowed onStop ∗ Inv) post :=
   reachesRawCore_partial_loop_multi arm64ModelArch hMid hBack hstop_elim hstop_intro
 
@@ -8292,30 +12142,32 @@ theorem reachesRaw_partial_loop_here
     (hBack : ReachesRaw onExit pc_mid Mid
       (fun pc => iprop((⌜pc = pc_hdr⌝ ∗ Inv) ∨ post pc)))
     (hstop_elim : ∀ u : State, u.status = .Running → onStop u →
-      ProcessPartialRunsTo Program.pureMem u onExit (fun _ => False))
+      SingleProcessPartialRunsTo Program.pureMem u onExit (fun _ => False))
     (hstop_intro : ∀ u : State, u.status = .Running → u.pc = pc_hdr →
-      ProcessPartialRunsTo Program.pureMem u onExit (fun _ => False) → onStop u) :
+      SingleProcessPartialRunsTo Program.pureMem u onExit (fun _ => False) → onStop u) :
     ReachesRaw onExit pc_hdr iprop(ownStopAllowed onStop ∗ Inv) post :=
   reachesRawCore_partial_loop_here arm64ModelArch hne hMid hBack hstop_elim hstop_intro
 
 theorem elf_loadState_partial_adequacy_raw_at (g : VaGranularity) {img : ElfImage}
-    {inputs : ProcessInputs} {s0 : State} {onExit : ProcessOutcome → Prop}
+    {inputs : ProcessInputs} {cpu : CpuProfile} {s0 : State} {onExit : ProcessOutcome → Prop}
     {onStop : State → Prop} {oom : State → Prop}
     (htop : inputs.init.stackTop.toNat ≤ USER_VA_LIMIT)
     (hrlim : inputs.init.rlimits = {})
-    (hload : img.loadState inputs = .ok s0)
+    (hload : img.loadState inputs cpu = .ok s0)
     (hexec : iprop(ownFrag (fullStateFragAt g s0) ∗ ownStopAllowed onStop) ⊢
       ExecAtRaw onExit img.entry)
     (hstop_part : ∀ u, u.status = .Running → onStop u →
-      ProcessPartialRunsTo Program.pureMem u onExit oom) :
-    ProcessPartialRunsTo Program.pureMem s0 onExit oom := by
+      SingleProcessPartialRunsTo Program.pureMem u onExit oom) :
+    SingleProcessPartialRunsTo Program.pureMem s0 onExit oom := by
   obtain ⟨hrun, hpc, hfs, _⟩ := loadState_status_and_fs hload
   refine adequacy_processPartialRunsTo_or_stop_raw hrun hpc (loadState_userVaMapped htop hload) ?_
     hexec hstop_part (loadState_sigStateInv hrlim hload) (loadState_fpcr hload)
+    (hmov := loadState_pendingMovprfx hload)
   refine machineRelProp_fullStateFragAt g ?_ ?_ ?_ ?_ ?_ ?_
     (by rw [hfs]; exact initFsState_cwd inputs)
     (by rw [hfs]; exact initFsState_umask inputs)
     (by rw [loadState_icache hload]; intro _ _; exact Nat.le_refl 5)
+    (by rw [hfs]; exact fsOfdInv_initFsState inputs)
   · rw [hfs, initFsState_fds]; rfl
   · rw [hfs, initFsState_fds]; rfl
   · rw [hfs, initFsState_fds]; rfl

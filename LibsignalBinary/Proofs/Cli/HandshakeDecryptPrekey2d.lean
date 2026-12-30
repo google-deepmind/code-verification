@@ -18,6 +18,7 @@ public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey1 -- proof-setup:
 public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2b -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2c -- proof-setup: allow-public-import
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # `HandshakeDecryptPrekey2d`: `SessionStructure::clone` Stage 2 (`b273 → b286 → b294`)
@@ -33,6 +34,7 @@ set_option maxRecDepth 200000
 namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2d
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open AtomSep (SepProp SepPersistent Entails emp ptsTo ptsToU32 ptsToU64 ptsToUninit
   emp_sepConj sepConj_emp sepConj_mono_left sepConj_mono_right pure_sepConj_elim_left

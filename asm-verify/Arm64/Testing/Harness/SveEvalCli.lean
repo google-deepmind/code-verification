@@ -190,7 +190,9 @@ private def stepLoop (rem : Nat) (st : CpuState Unit Unit) : CpuState Unit Unit 
           | none =>
             (st, some s!"decode_error(pc={hex64 st.pc}, word=0x{hex32Raw word})")
           | some inst =>
-            stepLoop k (execInstPure inst st)
+            match execInst inst st with
+            | .det st' => stepLoop k st'
+            | .nondet _ => (st, some s!"nondeterministic_insn(pc={hex64 st.pc}, word=0x{hex32Raw word})")
 
 private def errorResultJson (name : String) (vlBytes : Nat) (msg : String) : Json :=
   Json.mkObj [
@@ -250,6 +252,7 @@ public def evalSveTestCase (tc : Json) : Json := Id.run do
     pstate := PState.ofBits4 (BitVec.ofNat 4 nzcv)
     fpsr := 0#32
     mem := buildInitialMem words memInit
+    cpu := CpuProfile.neoverseV2
     sve := SveState.ofVlLen vlLen
     status := .Running
     os := ()

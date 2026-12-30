@@ -26,6 +26,7 @@ import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Arith
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Ntt
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.NttMul
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # ProofLib V5 Verification of `mlkem768::incremental::encapsulate1_serialized` Phase 5 (`b192..b230` -> `b231`)
@@ -47,6 +48,7 @@ set_option linter.unusedVariables false
 public section
 
 namespace LibsignalBinary.Proofs.Crypto.MlKem.Encaps1V5DotInvNtt
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64.Process (ProcessOutcome)
 open AsmCore (leBytes128 word32OfBytesLE word64OfBytesLE word128OfBytesLE)

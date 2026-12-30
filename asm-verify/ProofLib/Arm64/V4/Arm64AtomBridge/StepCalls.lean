@@ -107,7 +107,8 @@ private theorem arm64AtomFnSpecCall_core
         retAddrRes (arm64L0MachineOpt useTpidr) cc (fs.withSpOffset st.spOffset) st.retState s ∗
         arm64TpidrOwnOpt useTpidr tp ∗
         frameRes) ⊢
-      cont pc') :
+      cont pc')
+    (hcpu : AtomSep.instrSupportedBy .baseline insn = true := by rfl) :
     (l1Ctx (arm64L0MachineOpt useTpidr) .erased (effErased ∗ ctx) ∗
       effErased ∗ arm64ModeCtx .erased ∗ arm64DecodedAt pc insn ∗
       UnwindFnSpecAt ⟨onExit, callUnwind⟩ dest (V4CallSpec.toCallSpecAtSp sig (rb0.sp - BitVec.ofNat 64 hints.frameSize) spec) ∗
@@ -123,7 +124,7 @@ private theorem arm64AtomFnSpecCall_core
   let s1 : _root_.Arm64.State := arm64ApplyRegs rb1 s
   have hStepBl := arm64_step_pure_erased_wp_opt useTpidr (onExit := fun out _ => onExit out)
     (pc := pc) (nextPc := dest) (insn := insn) (s := s) (rb' := rb1) (tr := tr)
-    hEval hZero hDit
+    hEval hZero hDit (hcpu := hcpu)
   simp only [arm64L0MachineOpt_ditCtx_erased, arm64L0MachineOpt_leakRes_erased] at hStepBl
   have hSp1 : rb1.sp = rb0.sp - BitVec.ofNat 64 hints.frameSize := by
     have h1 : rb1.sp = s.sp := rfl
@@ -613,7 +614,8 @@ private theorem arm64AtomGoCall_core
           st'.locMap st'.savedMap st'.retState env' tr' s' ∗
         StackBelow (hints.stackRemBase rb0.sp) (cap - hints.frameSize) ∗
         k env') ⊢
-      WpAtEff (fun out _ => onExit out) (pc + 4#64) cont) :
+      WpAtEff (fun out _ => onExit out) (pc + 4#64) cont)
+    (hcpu : AtomSep.instrSupportedBy .baseline insn = true := by rfl) :
     (l1Ctx (arm64L0MachineOpt useTpidr) .erased (effErased ∗ ctx) ∗
       effErased ∗ arm64ModeCtx .erased ∗ arm64DecodedAt pc insn ∗
       ctx ∗
@@ -628,7 +630,7 @@ private theorem arm64AtomGoCall_core
   let s1 : _root_.Arm64.State := arm64ApplyRegs rb1 s
   have hStepBl := arm64_step_pure_erased_wp_opt useTpidr (onExit := fun out _ => onExit out)
     (pc := pc) (nextPc := dest) (insn := insn) (s := s) (rb' := rb1) (tr := tr)
-    hEval hZero hDit
+    hEval hZero hDit (hcpu := hcpu)
   simp only [arm64L0MachineOpt_ditCtx_erased, arm64L0MachineOpt_leakRes_erased] at hStepBl
   have hSp1 : rb1.sp = rb0.sp - BitVec.ofNat 64 hints.frameSize := by
     have h1 : rb1.sp = s.sp := rfl
@@ -1764,7 +1766,9 @@ theorem checkArm64AtomBlr_step
       ∃ (indStack : Nat) (sig : CallSig),
         indStack ≤ (if desc.isTail then hints.frameSize + maxCalleeStack else maxCalleeStack) ∧
         callConvToCallSig? calleeCc indStack desc.flavor = some sig ∧
-        (ctx ⊢ UnwindFnSpecAt ⟨onExit, callUnwind⟩ targetPc (V4CallSpec.toCallSpec sig spec)))
+        (ctx ⊢ UnwindFnSpecAt ⟨onExit, callUnwind⟩ targetPc
+          (if desc.isTail then V4CallSpec.toCallSpec sig spec
+           else V4CallSpec.toCallSpecAtSp sig (rb0.sp - BitVec.ofNat 64 hints.frameSize) spec)))
     (hCallsInd : hints.goFpRedZone = false →
       ∀ (desc : Arm64IndCallDesc) (calleeCc : CallConv Arm64Loc)
         (sig : CallSig) (fnPtr : BitVec 64) (spec : V4CallSpec SepProp),
@@ -1859,7 +1863,8 @@ theorem checkArm64AtomBlr_step
             ∃ (indStack : Nat) (sig : CallSig),
               indStack ≤ maxCalleeStack ∧
               callConvToCallSig? calleeCc indStack flavor = some sig ∧
-              (ctx ⊢ UnwindFnSpecAt ⟨onExit, callUnwind⟩ targetPc (V4CallSpec.toCallSpec sig spec))) := by
+              (ctx ⊢ UnwindFnSpecAt ⟨onExit, callUnwind⟩ targetPc
+                (V4CallSpec.toCallSpecAtSp sig (rb0.sp - BitVec.ofNat 64 hints.frameSize) spec))) := by
         cases hFind : hints.indCalls.find? (fun c => (c.offset == off) && (c.ccId == ccId) && !c.isTail) with
         | some desc =>
           simp only [hFind] at hChk
@@ -1882,7 +1887,7 @@ theorem checkArm64AtomBlr_step
               obtain ⟨indStack, sig, hNeedLe, hSig, hFnSpecDest⟩ :=
                 hIndCalls hGoRed desc calleeCc targetPc spec hDescMem (by rw [hCcIdEq]; exact hCc)
                   (by rw [hCcIdEq]; exact hEnvCall)
-              simp only [hNotTail, Bool.false_eq_true, ↓reduceIte] at hNeedLe
+              simp only [hNotTail, Bool.false_eq_true, ↓reduceIte] at hNeedLe hFnSpecDest
               exact ⟨indStack, sig, hNeedLe, hSig, hFnSpecDest⟩
             · cases hChk
         | none =>
@@ -1915,8 +1920,10 @@ theorem checkArm64AtomBlr_step
                     callConvToCallSig?_withStack hSig0
                   exact ⟨calleeCc, desc.flavor, rfl, hFnLu, hSpOff, hNoX30, hArgsChk, hRetDisj, hSavedOk, hSt'Eq,
                     fun targetPc spec hEnvCall => ⟨indCalleeExtStack desc, sig, hNeedLe, hSig,
-                      hCallsIndExt hGoRed desc calleeCc sig targetPc spec hDescMem (by rw [hCcIdEq]; exact hCc) hSig
-                        (by rw [hCcIdEq]; exact hEnvCall)⟩⟩
+                      Entails.trans
+                        (hCallsIndExt hGoRed desc calleeCc sig targetPc spec hDescMem (by rw [hCcIdEq]; exact hCc) hSig
+                          (by rw [hCcIdEq]; exact hEnvCall))
+                        UnwindFnSpecAt.toCallSpecAtSp_of_toCallSpec⟩⟩
                 · cases hChk
           | some desc =>
             simp only [hFind2] at hChk
@@ -1941,8 +1948,10 @@ theorem checkArm64AtomBlr_step
                   callConvToCallSig?_withStack hSig0
                 exact ⟨calleeCc, desc.flavor, rfl, hFnLu, hSpOff, hNoX30, hArgsChk, hRetDisj, hSavedOk, hSt'Eq,
                   fun targetPc spec hEnvCall => ⟨indCalleeStack desc, sig, hNeedLe, hSig,
-                    hCallsInd hGoRed desc calleeCc sig targetPc spec hDescMem (by rw [hCcIdEq]; exact hCc) hSig
-                      (by rw [hCcIdEq]; exact hEnvCall)⟩⟩
+                    Entails.trans
+                      (hCallsInd hGoRed desc calleeCc sig targetPc spec hDescMem (by rw [hCcIdEq]; exact hCc) hSig
+                        (by rw [hCcIdEq]; exact hEnvCall))
+                      UnwindFnSpecAt.toCallSpecAtSp_of_toCallSpec⟩⟩
               · cases hChk
       rcases hExtract with ⟨calleeCc, flavor, _hCc, hFnLu, hSpOff, hNoX30, hArgsChk, hRetDisj,
         hSavedOk, hSt'Eq, hGetSpec⟩
@@ -1964,7 +1973,8 @@ theorem checkArm64AtomBlr_step
       have hCtxExtract : l1Ctx (arm64L0MachineOpt useTpidr) .erased (effErased ∗ ctx) ⊢
           (l1Ctx (arm64L0MachineOpt useTpidr) .erased (effErased ∗ ctx) ∗
            effErased ∗ arm64ModeCtx .erased ∗ arm64DecodedAt pc (.blr rn) ∗
-           UnwindFnSpecAt ⟨onExit, callUnwind⟩ dest (V4CallSpec.toCallSpec sig spec)) := by
+           UnwindFnSpecAt ⟨onExit, callUnwind⟩ dest
+             (V4CallSpec.toCallSpecAtSp sig (rb0.sp - BitVec.ofNat 64 hints.frameSize) spec)) := by
         haveI : SepPersistent (l1Ctx (arm64L0MachineOpt useTpidr) .erased (effErased ∗ ctx)) :=
           l1Ctx_pers (arm64L0MachineOpt useTpidr) .erased (effErased ∗ ctx)
         have hEff : l1Ctx (arm64L0MachineOpt useTpidr) .erased (effErased ∗ ctx) ⊢ effErased := by
@@ -1990,7 +2000,8 @@ theorem checkArm64AtomBlr_step
             s.sp = (fs.withSpOffset st.spOffset).currentSp ∧ s.tpidrEl0 = tp⌝ ∗
           ((l1Ctx (arm64L0MachineOpt useTpidr) .erased (effErased ∗ ctx) ∗
             effErased ∗ arm64ModeCtx .erased ∗ arm64DecodedAt pc (.blr rn) ∗
-            UnwindFnSpecAt ⟨onExit, callUnwind⟩ dest (V4CallSpec.toCallSpec sig spec) ∗
+            UnwindFnSpecAt ⟨onExit, callUnwind⟩ dest
+              (V4CallSpec.toCallSpecAtSp sig (rb0.sp - BitVec.ofNat 64 hints.frameSize) spec) ∗
             arm64StateOwnOpt useTpidr s ∗
             PreservedMap.interp (arm64L0MachineOpt useTpidr) (fs.withSpOffset st.spOffset) st.savedMap s ∗
             retAddrRes (arm64L0MachineOpt useTpidr) cc (fs.withSpOffset st.spOffset) st.retState s ∗
@@ -2009,9 +2020,6 @@ theorem checkArm64AtomBlr_step
       have hEvalBlr : evalPureInstr? pc (.blr rn) (MachineRegs.ofState s) =
           some (dest, (MachineRegs.ofState s).writeReg64 Reg.lr (pc + 4#64)) := by
         rw [← hTgtEq]; rfl
-      refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
-        (sepConj_mono_right _ (sepConj_mono_left _
-          (UnwindFnSpecAt.toCallSpecAtSp_of_toCallSpec (callerSp := rb0.sp - BitVec.ofNat 64 hints.frameSize))))))) ?_
       exact arm64AtomFnSpecCall_core (useTpidr := useTpidr) (ctx := ctx) (cc := cc)
         (calleeCc := calleeCc) (hints := hints) (pc := pc) (dest := dest)
         (insn := .blr rn) (st := st) (st' := st') (argVars := argVars)
@@ -3554,7 +3562,7 @@ public theorem checkArm64AtomMovkUndef_soundOpt
                         [l] st st1 remOps opsU env tr s hUndef (fun envU => by
                           have hSimInsn := checkArm64Insn_soundOpt useTpidr .erased ctx cc
                             pc (.moveWide w .MOVK rd imm16 hw) st1 stM ops1
-                            hInsnPc (fun _ => rfl)
+                            hInsnPc (fun _ => rfl) (fun h => by cases h)
                             envCtx cfg fs onExit envU tr s
                             (fun env' => wpOps arm64V4Arch .erased envCtx cfg fs.ab onExit ops2' env' k)
                           have hWpEq :

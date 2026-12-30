@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+public import AsmCore.Syscalls.Stdio
 public import Arm64.Trusted.Syscalls.Include.Uapi
 public import Arm64.Trusted.Syscalls.Fs.ReadWrite
 public import Arm64.Trusted.Syscalls.Fs.ReadWritev
@@ -26,21 +27,25 @@ and [`Kernel/Exit.lean`](Kernel/Exit.lean), and defines the syscall dispatch tab
 
 namespace Arm64
 
+/-- Linux AArch64 syscall numbers for the `Stdio` family. -/
+def arm64StdioNrs : AsmCore.StdioNrs where
+  read      := SYS_READ
+  write     := SYS_WRITE
+  readv     := SYS_READV
+  writev    := SYS_WRITEV
+  exit      := SYS_EXIT
+  exitGroup := SYS_EXIT_GROUP
+
 namespace Syscall
 
 /-- Single-entry dispatch table for `write` (`64`) only. -/
 def stdioWriteTable : List (BitVec 64 × SyscallRel) :=
-  [(SYS_WRITE, SvcRel.ofFn execWrite)]
+  liftTable (AsmCore.Syscall.stdioWriteTable arm64StdioNrs)
 
 /-- Dispatch table for standard stream I/O and process termination (`read`, `write`, `readv`,
     `writev`, `exit`, `exit_group`). -/
 def stdioTable : List (BitVec 64 × SyscallRel) :=
-  [(SYS_READ, execReadRel),
-   (SYS_WRITE, SvcRel.ofFn execWrite),
-   (SYS_READV, SvcRel.ofFn execReadv),
-   (SYS_WRITEV, SvcRel.ofFn execWritev),
-   (SYS_EXIT, SvcRel.ofFn execExit),
-   (SYS_EXIT_GROUP, SvcRel.ofFn execExit)]
+  liftTable (AsmCore.Syscall.stdioTable arm64StdioNrs)
 
 /-- Bundle permitting only `write` (`64`). -/
 def stdioWrite : SyscallRel := dispatch stdioWriteTable

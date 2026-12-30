@@ -95,7 +95,7 @@ abbrev ownFragAfterSyscall (rb : X86Regs) (ret : BitVec 64) : UPred X86WorldUR :
     X86WorldRel s (fragCodeAt pc syscallBytes ⊙ (fragRegs rb ⊙ fExtra)) →
     (∃ sNext, evalSvcRel X86.Syscall.standard (syscallPreState s) sNext) ∧
     ∀ sNext, evalSvcRel X86.Syscall.standard (syscallPreState s) sNext →
-      (∃ out, ProcessTerminatedOutcome sNext out ∧ onExit out) ∨
+      (∃ out, SingleTerminatedOutcome sNext out ∧ onExit out) ∨
       (sNext.status = .OutOfMemory ∧ oom sNext) ∨
       (∃ msg, sNext.status = .Exception msg ∧ onFault msg) ∨
       (sNext.status = .Running ∧
@@ -177,7 +177,9 @@ private theorem applySyscallResult_fields (s : X86.State) (r : AsmCore.SyscallRe
     (applySyscallResult s r).os = r.os ∧
     (applySyscallResult s r).status = r.status ∧
     (applySyscallResult s r).fsBase = s.fsBase ∧
-    (applySyscallResult s r).gsBase = s.gsBase := by
+    (applySyscallResult s r).gsBase = s.gsBase ∧
+    (applySyscallResult s r).cpu = s.cpu ∧
+    (applySyscallResult s r).mxcsr = s.mxcsr := by
   unfold applySyscallResult
   cases r.writeRet <;> cases r.advancePc <;>
     simp [CpuState.writeReg64, CpuState.setRip]
@@ -231,7 +233,7 @@ theorem step_syscall_regs_only_prog {prog : X86.Program}
   let r := AsmCore.SyscallResult.retVal s.mem s.os ret
   let sDet := applySyscallResult (syscallPreState s) r
   have hdet := hsvc s hrun hrip hrb
-  obtain ⟨hmem, hos, hstat, hfs, hgs⟩ := applySyscallResult_fields (syscallPreState s) r
+  obtain ⟨hmem, hos, hstat, hfs, hgs, hcpu, hmx⟩ := applySyscallResult_fields (syscallPreState s) r
   have hsIff : ∀ sNext, evalSvcRel prog.svc (syscallPreState s) sNext ↔
       ∃ rcx' r11' : BitVec 64, sNext = (sDet.writeReg64 .rcx rcx').writeReg64 .r11 r11' :=
     fun sNext => evalSvcRel_iff_of_det hdet (fun _ _ => by rw [hmem]; rfl)
@@ -242,7 +244,8 @@ theorem step_syscall_regs_only_prog {prog : X86.Program}
   refine Or.inr (Or.inr (Or.inr ⟨hstat, fragRegs (afterSyscallRegs rb rcx' r11' ret), ?_, ?_⟩))
   · intro frame hfr
     have hupd := x86WorldRel_update_regs_only (s := s)
-      (s' := (sDet.writeReg64 .rcx rcx').writeReg64 .r11 r11') hmem hfs hgs hos rfl hfr
+      (s' := (sDet.writeReg64 .rcx rcx').writeReg64 .r11 r11') hmem hfs hgs hos rfl hfr hcpu
+      (by change sDet.mxcsr &&& _ = _; rw [hmx]; rfl)
     rw [hregs'] at hupd; exact hupd
   · rw [hrip']
     exact pure_sep_intro_l rfl (ownFragAfterSyscall_intro rb rcx' r11' ret)
@@ -267,7 +270,7 @@ theorem syscallStepObligation_of_linuxSyscallStep
     SyscallStepObligation onExit oom onFault pc rb (ofLinux fPre) post := by
   intro s _ hrip hrb hrel
   have hlinPre : AtomSep.LinuxMemRel x86VaSlotConfig s.mem s.os fPre := by
-    have hlinAll := hrel.2.2.2.2.2
+    have hlinAll := hrel.2.2.2.2.2.2.2
     simp only [X86MachineFrag.op_linux, fragCodeAt, fragRegs, ofLinux,
       AtomSep.LinuxMemFrag.empty_op] at hlinAll
     exact AtomSep.linuxMemRel_mono_right hlinAll
@@ -288,7 +291,7 @@ theorem syscallStepObligation_of_linuxSyscallStep
     unfold liftRel at hstd; rw [hargs] at hstd
     obtain ⟨r, rfl, hfr, hout⟩ :=
       hsafe (fun r => sRaw = applySyscallResult (syscallPreState s) r) hstd
-    obtain ⟨hmem, hos, hstat, hfs, hgs⟩ := applySyscallResult_fields (syscallPreState s) r
+    obtain ⟨hmem, hos, hstat, hfs, hgs, hcpu, hmx⟩ := applySyscallResult_fields (syscallPreState s) r
     have hwrap : wrapSvcState (syscallPreState s) (applySyscallResult (syscallPreState s) r) =
         applySyscallResult (syscallPreState s) r :=
       wrapSvcState_eq_of_keeps_frozen (fun a hf => by rw [hmem]; exact hfr a hf)
@@ -316,6 +319,8 @@ theorem syscallStepObligation_of_linuxSyscallStep
               rw [hmem]; exact hva')
           (by change AtomSep.SigStateInvCore (applySyscallResult (syscallPreState s) r).os
               rw [hos]; exact hsig')
+          hcpu
+          (by change (applySyscallResult (syscallPreState s) r).mxcsr &&& _ = _; rw [hmx]; rfl)
       · rw [hrip', ownFrag_op]
         exact (BI.sep_mono_left (ownFragAfterSyscall_intro rb rcx' r11' r.ret)).trans
           (hpost r.ret fPost hp)
@@ -364,6 +369,13 @@ theorem linuxSyscallStep_execReadRel_of_execRead {env : AtomSep.LinuxSyscallEnv}
   rw [hEq]
   exact hs m os hva hsig hrel
 
+private theorem fs_lookupFd_eq_ok_of_fds {fs : AsmCore.FsState} {rawFd : BitVec 32} {desc : AsmCore.FdEntry}
+    (hslt : rawFd.slt 0#32 = false) (hfds : fs.fds (rawFd.zeroExtend 64) = some desc) :
+    fs.lookupFd rawFd = .ok (rawFd.zeroExtend 64, desc) := by
+  obtain ⟨slot, ofd, hlook, _, _, hdesc⟩ := AtomSep.fs_lookupFdSlot_eq_ok_of_fds hslt hfds
+  unfold AsmCore.FsState.lookupFd
+  rw [hlook, ← hdesc]
+
 /-- Specialized `linuxSyscallStep_execReadRel_of_execRead` for `fd = 0` (`stdin`) with a
     `fragStdin` fragment on the right of a product. -/
 theorem linuxSyscallStep_execReadRel_of_stdin_right {env : AtomSep.LinuxSyscallEnv}
@@ -377,12 +389,10 @@ theorem linuxSyscallStep_execReadRel_of_stdin_right {env : AtomSep.LinuxSyscallE
     AtomSep.LinuxSyscallStep env AsmCore.execReadRel
       args (fBuf • AtomSep.LinuxMemFrag.fragStdin rem) onExit onOom post :=
   linuxSyscallStep_execReadRel_of_execRead (fun m os hrel => by
-    obtain ⟨_, hfd0, _, _, _⟩ := AtomSep.linuxMemRel_stdin_full (AtomSep.linuxMemRel_mono_right hrel)
-    unfold AsmCore.FsState.lookupFd
-    simp only [hfd, show (0#32 : BitVec 32).slt 0#32 = false from rfl,
-      show (0#32 : BitVec 32).zeroExtend 64 = 0#64 from rfl,
-      Bool.false_eq_true, ↓reduceIte, hfd0, AtomSep.stdioStdinFd]
-    rfl) hs
+    obtain ⟨pos, hfd0, _, _, _⟩ := AtomSep.linuxMemRel_stdin_full (AtomSep.linuxMemRel_mono_right hrel)
+    have hlook := fs_lookupFd_eq_ok_of_fds (rawFd := 0#32) (by decide)
+      (by simpa [show (0#32 : BitVec 32).zeroExtend 64 = 0#64 from rfl] using hfd0)
+    rw [hfd, hlook]; rfl) hs
 
 private local instance : Std.Associative (α := AtomSep.LinuxMemFrag) ORA.op :=
   ⟨fun _ _ _ => ORA.assoc.symm⟩
@@ -465,15 +475,16 @@ theorem step_syscall_read_stdin_raw
   have hdir : (AsmCore.FdKind.stdio == AsmCore.FdKind.localDir) = false := rfl
   have hlf : (AsmCore.FdKind.stdio == AsmCore.FdKind.localFile) = false := rfl
   have hst : (AsmCore.FdKind.stdio == AsmCore.FdKind.stdio) = true := rfl
+  have hlook0 : os.fs.lookupFd 0#32 = .ok (0#64, AtomSep.stdioStdinFd pos) := by
+    have h := fs_lookupFd_eq_ok_of_fds hslt (h0eq.symm ▸ hfd0)
+    rwa [h0eq] at h
   by_cases hempty : (rem.isEmpty && decide ((rb.regs.get .rdx).toNat > 0)) = true
   · have hremNil : rem = [] := List.isEmpty_iff.mp (Bool.and_eq_true _ _ |>.mp hempty).1
     have hchunkNil : chunk = [] := by simp [chunk, hremNil]
     have hres : AsmCore.execRead x86SyscallEnv.abi (x86ArgsOfRegs rb) m os =
         AsmCore.SyscallResult.retVal m os 0#64 := by
-      unfold AsmCore.execRead AsmCore.FsState.lookupFd
-      simp only [x86ArgsOfRegs, hfd, hslt, h0eq, Bool.false_eq_true, ↓reduceIte]
-      rw [hfd0]
-      simp only [AtomSep.stdioStdinFd, AsmCore.FdAccessMode.canRead,
+      unfold AsmCore.execRead
+      simp only [x86ArgsOfRegs, hfd, hlook0, AtomSep.stdioStdinFd, AsmCore.FdAccessMode.canRead,
         hdir, hlf, hst, show (AsmCore.FdKind.stdio == .oPath) = false from rfl,
         show (AsmCore.FdKind.stdio == .memfd) = false from rfl,
         hnotgt, decide_false, Bool.or_true, Bool.or_false,
@@ -494,14 +505,12 @@ theorem step_syscall_read_stdin_raw
   · have hres : AsmCore.execRead x86SyscallEnv.abi (x86ArgsOfRegs rb) m os =
         AsmCore.SyscallResult.retVal
           (m.writeBytes (rb.regs.get .rsi) chunk)
-          ((os.setFs ({ os.fs with stdinPos := pos + chunk.length }.setFd 0#64
+          ((os.setFs ((os.fs.setStdinPos (pos + chunk.length)).setFd 0#64
             (some (AtomSep.stdioStdinFd (pos + chunk.length))))).appendTrace
             (AsmCore.TraceEvent.ofStdinBytes chunk))
           (BitVec.ofNat 64 chunk.length) := by
-      unfold AsmCore.execRead AsmCore.FsState.lookupFd
-      simp only [x86ArgsOfRegs, hfd, hslt, h0eq, Bool.false_eq_true, ↓reduceIte]
-      rw [hfd0]
-      simp only [AtomSep.stdioStdinFd, AsmCore.FdAccessMode.canRead,
+      unfold AsmCore.execRead
+      simp only [x86ArgsOfRegs, hfd, hlook0, AtomSep.stdioStdinFd, AsmCore.FdAccessMode.canRead,
         hdir, hlf, hst, show (AsmCore.FdKind.stdio == .oPath) = false from rfl,
         show (AsmCore.FdKind.stdio == .memfd) = false from rfl,
         hnotgt, decide_false, Bool.or_true, Bool.or_false,
@@ -599,15 +608,16 @@ theorem step_syscall_read_stdin_eof_raw
     (h := AsmCore.execReadRel) hnr (fun _ _ h => syscall_standard_read h)
     (linuxSyscallStep_execReadRel_of_execRead (fun m os hrel => by
       obtain ⟨_, hfd0, _, _, _⟩ := AtomSep.linuxMemRel_stdin_full hrel
-      unfold AsmCore.FsState.lookupFd
-      simp only [x86ArgsOfRegs, hfd, show (0#32 : BitVec 32).slt 0#32 = false from rfl,
-        show (0#32 : BitVec 32).zeroExtend 64 = 0#64 from rfl,
-        Bool.false_eq_true, ↓reduceIte, hfd0, AtomSep.stdioStdinFd]
-      rfl) ?_)
+      have hlook := fs_lookupFd_eq_ok_of_fds (rawFd := 0#32) (by decide)
+        (by simpa [show (0#32 : BitVec 32).zeroExtend 64 = 0#64 from rfl] using hfd0)
+      simp only [x86ArgsOfRegs, hfd, hlook]; rfl) ?_)
   refine AtomSep.LinuxSyscallStep.ofDetRunning fun m os hvaM hsig hrel => ?_
   obtain ⟨pos, hfd0, hposEq, hq, hdrop⟩ := AtomSep.linuxMemRel_stdin_full hrel
   have hslt : (0#32 : BitVec 32).slt 0#32 = false := by decide
   have h0eq : ((0#32 : BitVec 32).zeroExtend 64) = 0#64 := by decide
+  have hlook0 : os.fs.lookupFd 0#32 = .ok (0#64, AtomSep.stdioStdinFd pos) := by
+    have h := fs_lookupFd_eq_ok_of_fds hslt (h0eq.symm ▸ hfd0)
+    rwa [h0eq] at h
   have hnotgt : ¬ (rb.regs.get .rsi).toNat + (rb.regs.get .rdx).toNat >
       x86SyscallEnv.abi.userVaLimit.toNat := by
     change ¬ (rb.regs.get .rsi).toNat + (rb.regs.get .rdx).toNat > X86_USER_VA_LIMIT.toNat
@@ -618,10 +628,8 @@ theorem step_syscall_read_stdin_eof_raw
   by_cases hposN : min (rb.regs.get .rdx).toNat AsmCore.MAX_RW_COUNT > 0
   · have hres : AsmCore.execRead x86SyscallEnv.abi (x86ArgsOfRegs rb) m os =
         AsmCore.SyscallResult.retVal m os 0#64 := by
-      unfold AsmCore.execRead AsmCore.FsState.lookupFd
-      simp only [x86ArgsOfRegs, hfd, hslt, h0eq, Bool.false_eq_true, ↓reduceIte]
-      rw [hfd0]
-      simp only [AtomSep.stdioStdinFd, AsmCore.FdAccessMode.canRead,
+      unfold AsmCore.execRead
+      simp only [x86ArgsOfRegs, hfd, hlook0, AtomSep.stdioStdinFd, AsmCore.FdAccessMode.canRead,
         hdir, hlf, hst, show (AsmCore.FdKind.stdio == .oPath) = false from rfl,
         show (AsmCore.FdKind.stdio == .memfd) = false from rfl,
         hnotgt, decide_false, Bool.or_true, Bool.or_false,
@@ -634,12 +642,10 @@ theorem step_syscall_read_stdin_eof_raw
       AtomSep.LinuxMemFrag.fragStdin [], fun _ hfr => hfr, rfl, rfl⟩
   · have hres : AsmCore.execRead x86SyscallEnv.abi (x86ArgsOfRegs rb) m os =
         AsmCore.SyscallResult.retVal m
-          ((os.setFs ({ os.fs with stdinPos := pos }.setFd 0#64
+          ((os.setFs ((os.fs.setStdinPos pos).setFd 0#64
             (some (AtomSep.stdioStdinFd pos)))).appendTrace (AsmCore.TraceEvent.ofStdinBytes [])) 0#64 := by
-      unfold AsmCore.execRead AsmCore.FsState.lookupFd
-      simp only [x86ArgsOfRegs, hfd, hslt, h0eq, Bool.false_eq_true, ↓reduceIte]
-      rw [hfd0]
-      simp only [AtomSep.stdioStdinFd, AsmCore.FdAccessMode.canRead,
+      unfold AsmCore.execRead
+      simp only [x86ArgsOfRegs, hfd, hlook0, AtomSep.stdioStdinFd, AsmCore.FdAccessMode.canRead,
         hdir, hlf, hst, show (AsmCore.FdKind.stdio == .oPath) = false from rfl,
         show (AsmCore.FdKind.stdio == .memfd) = false from rfl,
         hnotgt, decide_false, Bool.or_true, Bool.or_false, Bool.and_false,
@@ -706,7 +712,7 @@ theorem step_syscall_arch_prctl_set_fs_raw
   refine Or.inr (Or.inr (Or.inr ⟨hstat,
     fragRegs (afterSyscallRegs rb rcx' r11' 0#64) ⊙ fragFsBase (rb.regs.get .rsi), ?_, ?_⟩))
   · intro frame hfr
-    obtain ⟨hvaIn, hsigIn, hregIn, hfsIn, hgsIn, hlinIn⟩ := hfr
+    obtain ⟨hvaIn, hsigIn, hregIn, hfsIn, hgsIn, hcpuIn, hmxIn, hlinIn⟩ := hfr
     have hframeRegs : frame.regs = none := by
       cases hfrR : frame.regs with
       | none => rfl
@@ -732,7 +738,7 @@ theorem step_syscall_arch_prctl_set_fs_raw
         exact False.elim (Iris.DFrac.own_whole_exclusive.exclusive0_l dq2 hfsIn.1.validN)
     refine ⟨by change X86UserVaMapped sPost.mem; rw [hmemP]; exact hvaIn,
       by change AtomSep.SigStateInvCore sPost.os; rw [hosP]; exact hsigIn,
-      ?_, ?_, ?_, ?_⟩
+      ?_, ?_, ?_, ?_, ?_, ?_⟩
     · have hregsEq : ((fragRegs (afterSyscallRegs rb rcx' r11' 0#64) ⊙
           fragFsBase (rb.regs.get .rsi)) ⊙ frame).regs =
           some (.excl ⟨afterSyscallRegs rb rcx' r11' 0#64⟩) := by
@@ -759,6 +765,8 @@ theorem step_syscall_arch_prctl_set_fs_raw
       rw [hgsEq]
       change AtomSep.ExclOptRel (fun v => sPost.gsBase = v) _
       rw [hgsP]; rw [hgsEqIn] at hgsIn; exact hgsIn
+    · exact hcpuIn
+    · exact hmxIn
     · have hlinOut : ((fragRegs (afterSyscallRegs rb rcx' r11' 0#64) ⊙
           fragFsBase (rb.regs.get .rsi)) ⊙ frame).linux = frame.linux := by
         simp only [X86MachineFrag.op_linux, fragRegs, fragFsBase, fragFsBaseAt,
@@ -864,7 +872,7 @@ theorem step_syscall_brk_query_any_raw
     change t = applySyscallResult (syscallPreState s) (AsmCore.execBrk x86Abi (x86ArgsOfRegs rb) s.mem s.os) ↔ _
     simp only [AsmCore.execBrk, x86ArgsOfRegs, h0, beq_self_eq_true, Bool.true_or, ↓reduceIte]
     rfl
-  obtain ⟨hmem, hos, hstat, hfs, hgs⟩ := applySyscallResult_fields (syscallPreState s) r
+  obtain ⟨hmem, hos, hstat, hfs, hgs, hcpu, hmx⟩ := applySyscallResult_fields (syscallPreState s) r
   have hsIff : ∀ sNext, evalSvcRel X86.Syscall.standard (syscallPreState s) sNext ↔
       ∃ rcx' r11' : BitVec 64, sNext = (sDet.writeReg64 .rcx rcx').writeReg64 .r11 r11' :=
     fun sNext => evalSvcRel_iff_of_det hdet (fun _ _ => by rw [hmem]; rfl)
@@ -875,7 +883,8 @@ theorem step_syscall_brk_query_any_raw
   refine Or.inr (Or.inr (Or.inr ⟨hstat, fragRegs (afterSyscallRegs rb rcx' r11' s.os.brk), ?_, ?_⟩))
   · intro frame hfr
     have hupd := x86WorldRel_update_regs_only (s := s)
-      (s' := (sDet.writeReg64 .rcx rcx').writeReg64 .r11 r11') hmem hfs hgs hos rfl hfr
+      (s' := (sDet.writeReg64 .rcx rcx').writeReg64 .r11 r11') hmem hfs hgs hos rfl hfr hcpu
+      (by change sDet.mxcsr &&& _ = _; rw [hmx]; rfl)
     rw [hregs'] at hupd; exact hupd
   · rw [hrip']
     exact pure_sep_intro_l rfl
@@ -948,7 +957,7 @@ theorem syscall_standard_mmap {s s' : X86.State} (h : s.readReg64 .rax = __NR_mm
 theorem syscall_standard_mprotect {s s' : X86.State} (h : s.readReg64 .rax = __NR_mprotect) : X86.Syscall.standard s s' ↔ s' = liftHandler AsmCore.execMprotect s := by unfold X86.Syscall.standard X86.Syscall.dispatch; rw [h]; rfl
 theorem syscall_standard_munmap {s s' : X86.State} (h : s.readReg64 .rax = __NR_munmap) : X86.Syscall.standard s s' ↔ s' = liftHandler AsmCore.execMunmap s := by unfold X86.Syscall.standard X86.Syscall.dispatch; rw [h]; rfl
 theorem syscall_standard_mremap {s s' : X86.State} (h : s.readReg64 .rax = __NR_mremap) : X86.Syscall.standard s s' ↔ liftRel AsmCore.execMremapRel s s' := by unfold X86.Syscall.standard X86.Syscall.dispatch; rw [h]; rfl
-theorem syscall_standard_madvise {s s' : X86.State} (h : s.readReg64 .rax = __NR_madvise) : X86.Syscall.standard s s' ↔ s' = liftHandler AsmCore.execMadvise s := by unfold X86.Syscall.standard X86.Syscall.dispatch; rw [h]; rfl
+theorem syscall_standard_madvise {s s' : X86.State} (h : s.readReg64 .rax = __NR_madvise) : X86.Syscall.standard s s' ↔ liftRel AsmCore.execMadviseRel s s' := by unfold X86.Syscall.standard X86.Syscall.dispatch; rw [h]; rfl
 theorem syscall_standard_rt_sigaction {s s' : X86.State} (h : s.readReg64 .rax = __NR_rt_sigaction) : X86.Syscall.standard s s' ↔ s' = liftHandler AsmCore.execRtSigaction s := by unfold X86.Syscall.standard X86.Syscall.dispatch; rw [h]; rfl
 theorem syscall_standard_rt_sigprocmask {s s' : X86.State} (h : s.readReg64 .rax = __NR_rt_sigprocmask) : X86.Syscall.standard s s' ↔ s' = liftHandler AsmCore.execRtSigprocmask s := by unfold X86.Syscall.standard X86.Syscall.dispatch; rw [h]; rfl
 theorem syscall_standard_sigaltstack {s s' : X86.State} (h : s.readReg64 .rax = __NR_sigaltstack) : X86.Syscall.standard s s' ↔ s' = liftHandler AsmCore.execSigaltstack s := by unfold X86.Syscall.standard X86.Syscall.dispatch; rw [h]; rfl
@@ -979,7 +988,8 @@ theorem step_syscall_ioctl_neg_ebadf_raw
     (h := AsmCore.SyscallHandlerRel.ofFn AsmCore.execIoctl) hnr
     (fun _ _ h => syscall_standard_ioctl h)
     (AtomSep.LinuxSyscallStep.ofPureRet fun m os _ _ => by
-      unfold AsmCore.execIoctl AsmCore.FsState.lookupFd; simp only [x86ArgsOfRegs, hneg, ↓reduceIte]; rfl)
+      unfold AsmCore.execIoctl AsmCore.FsState.lookupFd AsmCore.FsState.lookupFdSlot
+      simp only [x86ArgsOfRegs, hneg, ↓reduceIte]; rfl)
 
 theorem step_syscall_ioctl_cloexec_raw
     {onExit : AsmCore.Process.ProcessOutcome → Prop} {oom : X86.State → Prop}
@@ -1001,24 +1011,28 @@ theorem step_syscall_ioctl_cloexec_raw
     (h := AsmCore.SyscallHandlerRel.ofFn AsmCore.execIoctl) hnr
     (fun _ _ h => syscall_standard_ioctl h) ?_
   refine AtomSep.LinuxSyscallStep.ofDetRunning fun m os hva hsig hrel => ?_
-  obtain ⟨_, _, hsfd⟩ := AtomSep.linuxMemRel_fd_eq hrel
+  have hsfd := (AtomSep.linuxMemRel_fd_eq_of_ne_stdio
+    (by rcases hkind with hk | hk <;> (rw [hk]; decide)) hrel).2.2
+  have hlook : os.fs.lookupFd ((rb.regs.get .rdi).truncate 32) = .ok (fd, desc) := by
+    have h := fs_lookupFd_eq_ok_of_fds hnonneg (hfd.symm ▸ hsfd)
+    rwa [hfd] at h
   have hc : ((rb.regs.get .rsi).truncate 32 == AsmCore.FIOCLEX_W32 ||
       (rb.regs.get .rsi).truncate 32 == AsmCore.FIONCLEX_W32) = true := by
     rcases hcmd with h | h <;> (rw [h]; decide)
   have heq : AsmCore.execIoctl x86SyscallEnv.abi (x86ArgsOfRegs rb) m os =
       AsmCore.SyscallResult.retVal m
-        (os.setFs (os.fs.setFd fd (some { desc with cloexec := (rb.regs.get .rsi).truncate 32 == AsmCore.FIOCLEX_W32 })))
+        (os.setFs (os.fs.setFdCloexec fd ((rb.regs.get .rsi).truncate 32 == AsmCore.FIOCLEX_W32)))
         0#64 := by
-    unfold AsmCore.execIoctl AsmCore.FsState.lookupFd
+    unfold AsmCore.execIoctl
     rcases hkind with hk | hk <;>
-      simp only [x86ArgsOfRegs, hnonneg, Bool.false_eq_true, ↓reduceIte, hfd, hsfd, hk, hc,
+      simp only [x86ArgsOfRegs, hlook, hk, hc, Bool.false_eq_true, ↓reduceIte,
         show (AsmCore.FdKind.localFile == .oPath) = false from rfl,
         show (AsmCore.FdKind.localDir == .oPath) = false from rfl]
   rw [heq]
   exact ⟨AtomSep.keepsFrozen_refl m, rfl, rfl, rfl, hva, hsig,
     AtomSep.LinuxMemFrag.fragFdOwn fd (.own 1)
       { desc with cloexec := (rb.regs.get .rsi).truncate 32 == AsmCore.FIOCLEX_W32 },
-    fun _ hfr => AtomSep.linuxMemRel_upd_fd hfr, rfl, rfl⟩
+    fun _ hfr => AtomSep.linuxMemRel_upd_fd_cloexec hfr, rfl, rfl⟩
 
 private theorem linuxStep_ioctl_fionread_uninit
     {onExit : AsmCore.Process.ProcessOutcome → Prop}
@@ -1042,21 +1056,28 @@ private theorem linuxStep_ioctl_fionread_uninit
             AtomSep.LinuxMemFrag.fragPtsTo (rb.regs.get .rdx) (.own 1) (AsmCore.leBytes32 avail))) := by
   intro avail
   refine AtomSep.LinuxSyscallStep.ofDetRunning fun m os hva hsig hrel => ?_
-  obtain ⟨_, _, hsfd⟩ := AtomSep.linuxMemRel_fd_eq (AtomSep.linuxMemRel_mono_left (AtomSep.linuxMemRel_mono_left hrel))
+  have hsfd := (AtomSep.linuxMemRel_fd_eq_of_ne_stdio (by rw [hkind]; decide)
+    (AtomSep.linuxMemRel_mono_left (AtomSep.linuxMemRel_mono_left hrel))).2.2
+  have hlook : os.fs.lookupFd ((rb.regs.get .rdi).truncate 32) = .ok (fd, desc) := by
+    have h := fs_lookupFd_eq_ok_of_fds hnonneg (hfd.symm ▸ hsfd)
+    rwa [hfd] at h
   have htree := (AtomSep.linuxMemRel_fsTree_eq (AtomSep.linuxMemRel_mono_right (AtomSep.linuxMemRel_mono_left hrel))).2
   have hcw4 := (AtomSep.linuxMemRel_ptsToUninit_canWrite (AtomSep.linuxMemRel_mono_right hrel)).2
   have hva4 := AtomSep.va_bound_of_canWriteCore x86VaSlotConfig.vaLimit_le hva (by decide) (by decide) hcw4
-  have hnowrap : (rb.regs.get .rdx).toNat + 4 ≤ 2 ^ 64 := by have := x86VaSlotConfig.vaLimit_le; omega
+  have hvaLim : (rb.regs.get .rdx).toNat + 4 ≤ x86SyscallEnv.abi.userVaLimit.toNat := by
+    rw [x86SyscallEnv.vaLimit_eq]; exact hva4
+  have hle32_len : ∀ x : BitVec 32, (AsmCore.leBytes32 x).length = 4 := fun _ => rfl
   have hne_clex : (AsmCore.FIONREAD_W32 == AsmCore.FIOCLEX_W32 ||
       AsmCore.FIONREAD_W32 == AsmCore.FIONCLEX_W32) = false := by decide
   have heq : AsmCore.execIoctl x86SyscallEnv.abi (x86ArgsOfRegs rb) m os =
       AsmCore.SyscallResult.retVal (m.writeBytes (rb.regs.get .rdx) (AsmCore.leBytes32 avail)) os 0#64 := by
-    unfold AsmCore.execIoctl AsmCore.FsState.lookupFd
-    simp only [x86ArgsOfRegs, hnonneg, Bool.false_eq_true, ↓reduceIte, hfd, hsfd, hcmd, hne_clex,
+    unfold AsmCore.execIoctl
+    simp only [x86ArgsOfRegs, hlook, hcmd, hne_clex,
       hkind, show (AsmCore.FdKind.localFile == .oPath) = false from rfl,
       show (AsmCore.FdKind.localFile == .stdio) = false from rfl,
       show (AsmCore.FdKind.localFile != .localFile) = false from rfl,
-      beq_self_eq_true, hnowrap, decide_true, Bool.not_true, hcw4, Bool.or_self, htree]
+      Bool.false_eq_true, ↓reduceIte,
+      beq_self_eq_true, hle32_len, hvaLim, decide_true, Bool.not_true, hcw4, htree]
     cases hi : tree.inodes desc.ino <;> simp only [avail, hi] <;> rfl
   rw [heq]
   have hlen4 : (AsmCore.leBytes32 avail).length = 4 := by simp [AsmCore.leBytes32]
@@ -1263,7 +1284,7 @@ theorem step_syscall_poll_stdio_streams_raw
           (AtomSep.LinuxMemFrag.fragFdOwn 1#64 (.own 1) d1 •
             AtomSep.LinuxMemFrag.fragFdOwn 2#64 (.own 1) d2))) := by
     refine ⟨?_, ?_, ?_, trivial, Nat.zero_le _, ?_, Nat.zero_le _, ?_, trivial, trivial,
-      trivial, ?_, trivial, trivial, trivial, trivial, fun _ h => nomatch h⟩
+      trivial, ?_, trivial, trivial, trivial, trivial, (fun _ h => nomatch h), fun _ => trivial⟩
     · intro a c hc
       have hdm : (AtomSep.LinuxMemFrag.fragPtsTo (rb.regs.get .rdi) (.own 1) ufdsBs).dataMem a = some c := by
         cases h : (AtomSep.LinuxMemFrag.fragPtsTo (rb.regs.get .rdi) (.own 1) ufdsBs).dataMem a with
@@ -1284,15 +1305,15 @@ theorem step_syscall_poll_stdio_streams_raw
       exact hbuf.1 a c hdm
     · intro a ag hag; exact nomatch hag
     · intro a ag hag; exact nomatch hag
-    · intro fd x hx
+    · refine ⟨fun _ => AtomSep.linuxMemRel_fsOfdInv_of_stdin hstdin, fun fd x hx => ?_⟩
       by_cases h1 : fd = 1#64
       · subst h1
         have hfx : x = (Iris.DFrac.own 1, Iris.toAgree ⟨d1⟩) := (Option.some.inj hx).symm
-        rw [hfx]; exact ⟨by decide, rfl, d1, rfl, hfd1⟩
+        rw [hfx]; exact ⟨by decide, rfl, d1, rfl, AtomSep.fdsEntryRel_of_eq hfd1⟩
       · by_cases h2 : fd = 2#64
         · subst h2
           have hfx : x = (Iris.DFrac.own 1, Iris.toAgree ⟨d2⟩) := (Option.some.inj hx).symm
-          rw [hfx]; exact ⟨by decide, rfl, d2, rfl, hfd2⟩
+          rw [hfx]; exact ⟨by decide, rfl, d2, rfl, AtomSep.fdsEntryRel_of_eq hfd2⟩
         · have h1b : (fd == 1#64) = false := beq_false_of_ne h1
           have h2b : (fd == 2#64) = false := beq_false_of_ne h2
           have hx' : ((none : Option (Iris.DFrac × Iris.Agree (AtomSep.DiscreteVal AsmCore.FdEntry))) ⊙

@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import ProofLib.Arm64
+import ProofLib.Arm64.V4.Arm64ShallowBridges
 import ProofLib.Arm64.V4.Arm64WpSteps
 import ProofLib.Arm64.V4.Arm64ErasedSteps
 public import LibsignalBinary.Proofs.Crypto.Spec
@@ -34,9 +35,10 @@ import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SampleNttLoop.PureS
 import GeneratedLean.VDec.MlKemV5KyberEncDecomp
 import GeneratedLean.CryptoAtoms
 import VerifiedLibraries.MuslRust
+import LibsignalBinary.Proofs.Common.FastSep
 
 open AsmCore.Process (ProcessOutcome)
-open AtomSep (AbiCallOk AbiFlavor AbiSpec Dfrac Entails ExecAt MachineRegs Reaches SepNoStop SepPersistent SepProp StackBelow applyOptPState bupd bupd_frame_r bupd_intro bupd_mono bupd_trans emp emp_sepConj evalLogicalPure partialStop pers_dup ptsTo ptsToUninit ptsToUninit_length_le ptsToUninit_split ptsToUninit_zero ptsTo_append ptsTo_length_le ptsTo_nil ptsTo_split3 ptsTo_va_bound pure_elim pure_sepConj_elim_left pure_sepConj_elim_right pure_sepConj_intro_left regsOwn sepConj sepConj_assoc sepConj_comm sepConj_elim_left sepConj_elim_right sepConj_emp sepConj_mono sepConj_mono_left sepConj_mono_right sepExists_elim sepExists_intro sepExists_sepConj_left sepForall_elim sepForall_intro sepImp sepImp_elim sepImp_intro sepImp_mono sepImp_pure_mp stopAllowed)
+open AtomSep (AbiCallOk AbiFlavor AbiSpec Dfrac Entails ExecAt MachineRegs Reaches SepNoStop SepPersistent SepProp StackBelow applyOptPState bupd bupd_frame_r bupd_intro bupd_mono bupd_trans emp emp_sepConj evalLogicalPure partialStopMon stopAllowedMon pers_dup ptsTo ptsToUninit ptsToUninit_length_le ptsToUninit_split ptsToUninit_zero ptsTo_append ptsTo_length_le ptsTo_nil ptsTo_split3 ptsTo_va_bound pure_elim pure_sepConj_elim_left pure_sepConj_elim_right pure_sepConj_intro_left regsOwn sepConj sepConj_assoc sepConj_comm sepConj_elim_left sepConj_elim_right sepConj_emp sepConj_mono sepConj_mono_left sepConj_mono_right sepExists_elim sepExists_intro sepExists_sepConj_left sepForall_elim sepForall_intro sepImp sepImp_elim sepImp_intro sepImp_mono sepImp_pure_mp stopAllowed)
 open AtomSep.ABI.V2 (CallSpec FnSpecAt)
 open AtomSep.ObjLink (CodeAtomLoaded LinkPlacement ObjDataAtom RODataAtomLoaded dataAtomRealizesSliceFor_noRelocs_eq dataAtomRealizesSlice_eq_for step_atom_pure_noReloc step_atom_tail_jump26)
 open CryptoGames.MLKEM (Kyber1024EncapsTerminates Shake128SeedTerminates mlkemQ parseRej12Candidates shake128FirstBlocks)
@@ -51,7 +53,7 @@ open LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonSpec (KeccakNeonContracts kec
 open LibsignalBinary.Proofs.Crypto.MlKem.KyberEncapsCtx (Kyber1024LoadedCtx Kyber1024Placement encapsNeonCallOffs kyberCtx_keccak2_136_06_single_ok kyberCtx_keccak2_72_06_single_ok kyberCtx_memcpy_ok kyberCtx_memcpy_uninit_ok kyberCtx_memset_ok kyberCtx_memset_uninit_ok)
 open LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5BufSim (lookupNat)
 open LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5RejKeccak (KeccakLoopCfg RVal bufReaches_rejLadderWith_flat_of_check checkKeccak24Flat checkRejLadderWith jump_keccak24_flat_of_check jump_of_bufReaches)
-open LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5SymEngine (ExtBuf ExtBufsMatch ExtVal StackSeg allocaMapOfBase allocaMapOfBase_sound bv64_add_ofNat_add extBufsMatch_cons extBufsMatch_cons_elim extBufsMatch_nil extBufsMatch_nil_elim extEnvAllExact interpBufMem_singleton_init interpStackSegs list_slice_eq_of_getElem? lookupNat_mem lookupSlot materializeStackSegs ptsTo_merge_slice ptsTo_split_slice stepExtOpsFast symMapOfBase symMapOfBase_sound updateBytes_length updateBytes_slice_disjoint updateBytes_slice_eq wpOps_of_stepExtOpsFast)
+open LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5SymEngine (ExtBuf ExtBufsMatch ExtVal NatTrie StackSeg allocaMapOfBase allocaMapOfBase_sound bv64_add_ofNat_add extBufsMatch_cons extBufsMatch_cons_elim extBufsMatch_nil extBufsMatch_nil_elim extEnvAllExact get?_idxTreeOfList idxTreeOfList interpBufMem_singleton_init interpStackSegs list_slice_eq_of_getElem? lookupNat_mem lookupSlot materializeStackSegs memWBeq memWBeq_eq_beq ptsTo_merge_slice ptsTo_split_slice stepExtOpsFast symMapOfBase symMapOfBase_sound updateBytes_length updateBytes_slice_disjoint updateBytes_slice_eq wpOps_of_stepExtOpsFast)
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Base (dup2x64 kyberEncapsAtom kyberEncapsNeonAtom lane64_dup2x64)
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Rodata (KyberDecapsRodataCtx KyberEncapsRodataCtx keccakRcAtom_bytes_len)
 open LibsignalBinary.Proofs.Crypto.MlKem.PortableDeserialize (Deserialize11Ctx)
@@ -62,8 +64,10 @@ open VerifiedLibraries.MuslRust (memcpySpec memcpyUninitSpec memsetSpec memsetUn
 
 namespace LibsignalBinary.Proofs.Crypto.MlKem.SampleNttDivKyberV5Encaps
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64
-open ProofLib.V4 ProofLib.Core.V5 ProofLib.Arm64.V4 ProofLib.Arm64.V5
+open ProofLib.Core.V5 ProofLib.Arm64.V4 ProofLib.Arm64.V5
+open ProofLib.V4 hiding IdxTree
 
 /-! ## Section 1: `SepNoStop` for `Kyber1024LoadedCtx` & Context Projections -/
 
@@ -106,11 +110,6 @@ private theorem kyberCtx_encaps_neon_code (pl : LinkPlacement) :
     Kyber1024LoadedCtx pl ⊢ CodeAtomLoaded kyberEncapsNeonAtom pl := by
   unfold Kyber1024LoadedCtx
   refine AtomSep.Entails.trans (sep_drop_left _ _) (sepConj_elim_left _ _)
-
-private theorem kyberCtx_rodata (pl : LinkPlacement) :
-    Kyber1024LoadedCtx pl ⊢ KyberEncapsRodataCtx pl := by
-  unfold Kyber1024LoadedCtx
-  refine AtomSep.Entails.trans (by sep_perm) (sepConj_elim_left _ _)
 
 private theorem kyberCtx_keccakRc (pl : LinkPlacement) :
     Kyber1024LoadedCtx pl ⊢ RODataAtomLoaded keccakRcAtom pl := by
@@ -274,7 +273,7 @@ private theorem kyberEncDiv_callee_ok {pl : LinkPlacement} {calleeCc : CallConv 
       (writeCallConvLocs {} (aapcs64CallConv 3 1 0 0 false).argLocs (readCallConvArgs (aapcs64CallConv 3 1 0 0 false) rb))
       (writeCallConvLocs {} (aapcs64CallConv 3 1 0 0 false).retLocs [.int .w64 rb'.x0]))
     (hCallOk : AbiCallOk (fun _ => False) entry (Kyber1024LoadedCtx pl) abi .sysv) :
-    (stopAllowed (partialStop (fun _ => False)) ∗ Kyber1024LoadedCtx pl) ⊢
+    (stopAllowedMon (partialStopMon (fun _ => False)) ∗ Kyber1024LoadedCtx pl) ⊢
       FnSpecAt (fun _ => False) entry
         (V4CallSpec.toCallSpec sig (ofAbiSpecRet1 1 (aapcs64CallConv 3 1 0 0 false) abi)) := by
   subst hcc
@@ -283,12 +282,12 @@ private theorem kyberEncDiv_callee_ok {pl : LinkPlacement} {calleeCc : CallConv 
 
 private theorem kyberEncDiv_lowerSoundPartial {pl : LinkPlacement}
     (hpl : Kyber1024Placement pl) (hk : KeccakNeonContracts pl) :
-    Arm64AbiLowerSoundPartialNoTpidrWith (fun _ => False)
+    Arm64AbiLowerSoundPartialMonNoTpidrWith (fun _ => False)
       (pl.atomAddr kyberEncapsNeonAtom.id) (Kyber1024LoadedCtx pl) (kyberEncDivEnvCtx pl)
       mlkemV5KyberEnc_cc (mlkemV5KyberEnc_hints.frameSize + 1136) .sysv
       (FrameChunksAbLayout mlkemV5KyberEnc_hints.frameSize mlkemV5KyberEnc_hints.chunks)
       mlkemV5KyberEnc_l1 := by
-  refine arm64AtomBridge_abiLowerSoundPartialNoTpidrWith_liveVeneers
+  refine arm64AtomBridge_abiLowerSoundPartialMonNoTpidrWith_liveVeneers
     (onExit := fun _ => False) (atom := kyberEncapsNeonAtom) (pl := pl)
     (ctx := Kyber1024LoadedCtx pl) (ccTable := mlkemV5KyberEnc_ccTable)
     (cc := mlkemV5KyberEnc_cc) (hints := mlkemV5KyberEnc_hints)
@@ -390,6 +389,274 @@ private theorem pure_sepConj_of_entails {P : SepProp} {φ : Prop} (h : P ⊢ ⌜
   · exact pure_sepConj_intro_left hφ (AtomSep.Entails.refl _)
   · exact AtomSep.Entails.trans h (pure_elim fun hp => False.elim (hφ hp))
 
+private def kyberEncBlocksTree : IdxTree V4Block :=
+  idxTreeOfList mlkemV5KyberEnc_l1.blocks
+
+private theorem kyberEncBlocksTree_get? (bid : BlockId) :
+    kyberEncBlocksTree.get? bid = mlkemV5KyberEnc_l1.blocks[bid]? :=
+  get?_idxTreeOfList mlkemV5KyberEnc_l1.blocks bid
+
+private theorem nat_add_eq (a b : Nat) : Nat.add a b = a + b := rfl
+private theorem nat_sub_eq (a b : Nat) : Nat.sub a b = a - b := rfl
+
+private structure Chunk8 (α : Type) where
+  v0 : α
+  v1 : α
+  v2 : α
+  v3 : α
+  v4 : α
+  v5 : α
+  v6 : α
+  v7 : α
+
+private theorem nat_blt_add_right_false (j k : Nat) : Nat.blt (j + k) k = false :=
+  Bool.eq_false_iff.mpr (by simp [Nat.blt_eq])
+
+private theorem nat_sub_add_right (j k : Nat) : Nat.sub (j + k) k = j :=
+  Nat.add_sub_cancel j k
+
+private def Chunk8.get {α : Type} (c : Chunk8 α) (r : Nat) : α :=
+  match r with
+  | 0 => c.v0
+  | r + 1 => match r with
+    | 0 => c.v1
+    | r + 1 => match r with
+      | 0 => c.v2
+      | r + 1 => match r with
+        | 0 => c.v3
+        | r + 1 => match r with
+          | 0 => c.v4
+          | r + 1 => match r with
+            | 0 => c.v5
+            | r + 1 => match r with
+              | 0 => c.v6
+              | _ => c.v7
+
+private def chunk8ListToList {α : Type} : List (Chunk8 α) → List α
+  | [] => []
+  | c :: rest => c.v0 :: c.v1 :: c.v2 :: c.v3 :: c.v4 :: c.v5 :: c.v6 :: c.v7 :: chunk8ListToList rest
+
+private def chunk8ListGet? {α : Type} : List (Chunk8 α) → Nat → Nat → Option α
+  | [], _, _ => none
+  | c :: _, 0, r => some (c.get r)
+  | _ :: rest, q + 1, r => chunk8ListGet? rest q r
+
+private theorem chunk8ListGet?_eq {α : Type} :
+    ∀ (cs : List (Chunk8 α)) (q r : Nat), r < 8 →
+      chunk8ListGet? cs q r = (chunk8ListToList cs)[8 * q + r]?
+  | [], _, _, _ => by simp [chunk8ListGet?, chunk8ListToList]
+  | c :: rest, 0, r, hr => by
+    simp only [chunk8ListGet?, chunk8ListToList, Nat.mul_zero, Nat.zero_add]
+    rcases r with _ | _ | _ | _ | _ | _ | _ | _ | r <;> first | rfl | omega
+  | c :: rest, q + 1, r, hr => by
+    simp only [chunk8ListGet?, chunk8ListToList]
+    have hEq : 8 * (q + 1) + r = (8 * q + r) + 8 := by omega
+    rw [hEq, chunk8ListGet?_eq rest q r hr]
+    rfl
+
+private theorem chunk8ListGet?_idx {α : Type} (cs : List (Chunk8 α)) (i : Nat) :
+    chunk8ListGet? cs (Nat.shiftRight i 3) (Nat.land i 7) = (chunk8ListToList cs)[i]? := by
+  have hS : Nat.shiftRight i 3 = i / 8 := by simp [Nat.shiftRight_eq_div_pow]
+  have hL : Nat.land i 7 = i % 8 := Nat.and_two_pow_sub_one_eq_mod i 3
+  rw [hS, hL, chunk8ListGet?_eq cs (i / 8) (i % 8) (Nat.mod_lt i (by decide)), Nat.div_add_mod]
+
+private theorem chunk8List_getElem?_toList {α : Type} (dflt : α) :
+    ∀ (cs : List (Chunk8 α)) (q r : Nat), r < 8 →
+      (match cs[q]? with | some c => c.get r | none => dflt) = (chunk8ListToList cs).getD (8 * q + r) dflt
+  | [], _, _, _ => by simp [chunk8ListToList]
+  | c :: rest, 0, r, hr => by
+    simp only [List.getElem?_cons_zero, chunk8ListToList, Nat.mul_zero, Nat.zero_add]
+    rcases r with _ | _ | _ | _ | _ | _ | _ | _ | r <;> first | rfl | omega
+  | c :: rest, q + 1, r, hr => by
+    simp only [List.getElem?_cons_succ, chunk8ListToList]
+    have hEq : 8 * (q + 1) + r = (8 * q + r) + 8 := by omega
+    rw [hEq, chunk8List_getElem?_toList dflt rest q r hr]
+    rfl
+
+private inductive Front8 (α R : Type) where
+  | c0 (r : R)
+  | c1 (a0 : α) (r : R)
+  | c2 (a0 a1 : α) (r : R)
+  | c3 (a0 a1 a2 : α) (r : R)
+  | c4 (a0 a1 a2 a3 : α) (r : R)
+  | c5 (a0 a1 a2 a3 a4 : α) (r : R)
+  | c6 (a0 a1 a2 a3 a4 a5 : α) (r : R)
+  | c7 (a0 a1 a2 a3 a4 a5 a6 : α) (r : R)
+
+private def chunkEnv1Push {α : Type} (e : Front8 α (List (Chunk8 α))) (v : α) : Front8 α (List (Chunk8 α)) :=
+  match e with
+  | .c0 r => .c1 v r
+  | .c1 a0 r => .c2 v a0 r
+  | .c2 a0 a1 r => .c3 v a0 a1 r
+  | .c3 a0 a1 a2 r => .c4 v a0 a1 a2 r
+  | .c4 a0 a1 a2 a3 r => .c5 v a0 a1 a2 a3 r
+  | .c5 a0 a1 a2 a3 a4 r => .c6 v a0 a1 a2 a3 a4 r
+  | .c6 a0 a1 a2 a3 a4 a5 r => .c7 v a0 a1 a2 a3 a4 a5 r
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => .c0 (⟨v, a0, a1, a2, a3, a4, a5, a6⟩ :: r)
+
+private def chunkEnv1Get? {α : Type} (e : Front8 α (List (Chunk8 α))) (i : Nat) : Option α :=
+  match e with
+  | .c0 r => chunk8ListGet? r (Nat.shiftRight i 3) (Nat.land i 7)
+  | .c1 a0 r => match i with
+    | 0 => some a0 | j + 1 => chunk8ListGet? r (Nat.shiftRight j 3) (Nat.land j 7)
+  | .c2 a0 a1 r => match Nat.blt i 2 with
+    | true => match i with | 0 => some a0 | _ => some a1
+    | false => let j := Nat.sub i 2; chunk8ListGet? r (Nat.shiftRight j 3) (Nat.land j 7)
+  | .c3 a0 a1 a2 r => match Nat.blt i 3 with
+    | true => match i with | 0 => some a0 | k + 1 => match k with | 0 => some a1 | _ => some a2
+    | false => let j := Nat.sub i 3; chunk8ListGet? r (Nat.shiftRight j 3) (Nat.land j 7)
+  | .c4 a0 a1 a2 a3 r => match Nat.blt i 4 with
+    | true => match i with | 0 => some a0 | k + 1 => match k with | 0 => some a1 | k + 1 => match k with | 0 => some a2 | _ => some a3
+    | false => let j := Nat.sub i 4; chunk8ListGet? r (Nat.shiftRight j 3) (Nat.land j 7)
+  | .c5 a0 a1 a2 a3 a4 r => match Nat.blt i 5 with
+    | true => match i with | 0 => some a0 | k + 1 => match k with | 0 => some a1 | k + 1 => match k with | 0 => some a2 | k + 1 => match k with | 0 => some a3 | _ => some a4
+    | false => let j := Nat.sub i 5; chunk8ListGet? r (Nat.shiftRight j 3) (Nat.land j 7)
+  | .c6 a0 a1 a2 a3 a4 a5 r => match Nat.blt i 6 with
+    | true => match i with | 0 => some a0 | k + 1 => match k with | 0 => some a1 | k + 1 => match k with | 0 => some a2 | k + 1 => match k with | 0 => some a3 | k + 1 => match k with | 0 => some a4 | _ => some a5
+    | false => let j := Nat.sub i 6; chunk8ListGet? r (Nat.shiftRight j 3) (Nat.land j 7)
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => match Nat.blt i 7 with
+    | true => match i with | 0 => some a0 | k + 1 => match k with | 0 => some a1 | k + 1 => match k with | 0 => some a2 | k + 1 => match k with | 0 => some a3 | k + 1 => match k with | 0 => some a4 | k + 1 => match k with | 0 => some a5 | _ => some a6
+    | false => let j := Nat.sub i 7; chunk8ListGet? r (Nat.shiftRight j 3) (Nat.land j 7)
+
+private def Front8.toListWith {α R : Type} (restToList : R → List α) : Front8 α R → List α
+  | .c0 r => restToList r
+  | .c1 a0 r => a0 :: restToList r
+  | .c2 a0 a1 r => a0 :: a1 :: restToList r
+  | .c3 a0 a1 a2 r => a0 :: a1 :: a2 :: restToList r
+  | .c4 a0 a1 a2 a3 r => a0 :: a1 :: a2 :: a3 :: restToList r
+  | .c5 a0 a1 a2 a3 a4 r => a0 :: a1 :: a2 :: a3 :: a4 :: restToList r
+  | .c6 a0 a1 a2 a3 a4 a5 r => a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: restToList r
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: restToList r
+
+private theorem chunkEnv1Push_toList {α : Type} (e : Front8 α (List (Chunk8 α))) (v : α) :
+    (chunkEnv1Push e v).toListWith chunk8ListToList = v :: e.toListWith chunk8ListToList := by
+  cases e <;> rfl
+
+private theorem chunkEnv1Get?_eq {α : Type} (e : Front8 α (List (Chunk8 α))) (i : Nat) :
+    chunkEnv1Get? e i = (e.toListWith chunk8ListToList)[i]? := by
+  cases e <;> dsimp only [chunkEnv1Get?, Front8.toListWith]
+  · exact chunk8ListGet?_idx _ i
+  · rcases i with _ | j <;> first | rfl | exact chunk8ListGet?_idx _ j
+  · rcases i with _ | _ | j <;> first | rfl | (rw [nat_blt_add_right_false j 2, nat_sub_add_right j 2]; exact chunk8ListGet?_idx _ j)
+  · rcases i with _ | _ | _ | j <;> first | rfl | (rw [nat_blt_add_right_false j 3, nat_sub_add_right j 3]; exact chunk8ListGet?_idx _ j)
+  · rcases i with _ | _ | _ | _ | j <;> first | rfl | (rw [nat_blt_add_right_false j 4, nat_sub_add_right j 4]; exact chunk8ListGet?_idx _ j)
+  · rcases i with _ | _ | _ | _ | _ | j <;> first | rfl | (rw [nat_blt_add_right_false j 5, nat_sub_add_right j 5]; exact chunk8ListGet?_idx _ j)
+  · rcases i with _ | _ | _ | _ | _ | _ | j <;> first | rfl | (rw [nat_blt_add_right_false j 6, nat_sub_add_right j 6]; exact chunk8ListGet?_idx _ j)
+  · rcases i with _ | _ | _ | _ | _ | _ | _ | j <;> first | rfl | (rw [nat_blt_add_right_false j 7, nat_sub_add_right j 7]; exact chunk8ListGet?_idx _ j)
+
+private def chunkEnv1GetD {α : Type} (dflt : α) (r : Front8 (Chunk8 α) (List (Chunk8 (Chunk8 α)))) (j : Nat) : α :=
+  match chunkEnv1Get? r (Nat.shiftRight j 3) with
+  | some c => c.get (Nat.land j 7)
+  | none => dflt
+
+private theorem chunkEnv1GetD_eq {α : Type} (dflt : α) (r : Front8 (Chunk8 α) (List (Chunk8 (Chunk8 α)))) (j : Nat) :
+    chunkEnv1GetD dflt r j = (chunk8ListToList (r.toListWith chunk8ListToList)).getD j dflt := by
+  dsimp only [chunkEnv1GetD]
+  have hS : Nat.shiftRight j 3 = j / 8 := by simp [Nat.shiftRight_eq_div_pow]
+  have hL : Nat.land j 7 = j % 8 := Nat.and_two_pow_sub_one_eq_mod j 3
+  rw [chunkEnv1Get?_eq, hS, hL, chunk8List_getElem?_toList dflt _ (j / 8) (j % 8) (Nat.mod_lt j (by decide)), Nat.div_add_mod]
+
+private def ChunkEnv (α : Type) : Type := Front8 α (Front8 (Chunk8 α) (List (Chunk8 (Chunk8 α))))
+
+private def ChunkEnv.empty {α : Type} : ChunkEnv α := Front8.c0 (Front8.c0 [])
+
+private def ChunkEnv.push {α : Type} (e : ChunkEnv α) (v : α) : ChunkEnv α :=
+  match e with
+  | .c0 r => .c1 v r
+  | .c1 a0 r => .c2 v a0 r
+  | .c2 a0 a1 r => .c3 v a0 a1 r
+  | .c3 a0 a1 a2 r => .c4 v a0 a1 a2 r
+  | .c4 a0 a1 a2 a3 r => .c5 v a0 a1 a2 a3 r
+  | .c5 a0 a1 a2 a3 a4 r => .c6 v a0 a1 a2 a3 a4 r
+  | .c6 a0 a1 a2 a3 a4 a5 r => .c7 v a0 a1 a2 a3 a4 a5 r
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => .c0 (chunkEnv1Push r ⟨v, a0, a1, a2, a3, a4, a5, a6⟩)
+
+private def ChunkEnv.pushList {α : Type} (e : ChunkEnv α) : List α → ChunkEnv α
+  | [] => e
+  | v :: vs => pushList (e.push v) vs
+
+private def ChunkEnv.ofArgs {α : Type} (args : List α) : ChunkEnv α :=
+  ChunkEnv.empty.pushList args
+
+private def ChunkEnv.getD {α : Type} (e : ChunkEnv α) (i : Nat) (dflt : α) : α :=
+  match e with
+  | .c0 r => chunkEnv1GetD dflt r i
+  | .c1 a0 r => match i with | 0 => a0 | j + 1 => chunkEnv1GetD dflt r j
+  | .c2 a0 a1 r => match Nat.blt i 2 with
+    | true => match i with | 0 => a0 | _ => a1
+    | false => chunkEnv1GetD dflt r (Nat.sub i 2)
+  | .c3 a0 a1 a2 r => match Nat.blt i 3 with
+    | true => match i with | 0 => a0 | k + 1 => match k with | 0 => a1 | _ => a2
+    | false => chunkEnv1GetD dflt r (Nat.sub i 3)
+  | .c4 a0 a1 a2 a3 r => match Nat.blt i 4 with
+    | true => match i with | 0 => a0 | k + 1 => match k with | 0 => a1 | k + 1 => match k with | 0 => a2 | _ => a3
+    | false => chunkEnv1GetD dflt r (Nat.sub i 4)
+  | .c5 a0 a1 a2 a3 a4 r => match Nat.blt i 5 with
+    | true => match i with | 0 => a0 | k + 1 => match k with | 0 => a1 | k + 1 => match k with | 0 => a2 | k + 1 => match k with | 0 => a3 | _ => a4
+    | false => chunkEnv1GetD dflt r (Nat.sub i 5)
+  | .c6 a0 a1 a2 a3 a4 a5 r => match Nat.blt i 6 with
+    | true => match i with | 0 => a0 | k + 1 => match k with | 0 => a1 | k + 1 => match k with | 0 => a2 | k + 1 => match k with | 0 => a3 | k + 1 => match k with | 0 => a4 | _ => a5
+    | false => chunkEnv1GetD dflt r (Nat.sub i 6)
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => match Nat.blt i 7 with
+    | true => match i with | 0 => a0 | k + 1 => match k with | 0 => a1 | k + 1 => match k with | 0 => a2 | k + 1 => match k with | 0 => a3 | k + 1 => match k with | 0 => a4 | k + 1 => match k with | 0 => a5 | _ => a6
+    | false => chunkEnv1GetD dflt r (Nat.sub i 7)
+
+private def ChunkEnv.getList {α : Type} (e : ChunkEnv α) (dflt : α) : List VarId → List α
+  | [] => []
+  | i :: rest => e.getD i dflt :: e.getList dflt rest
+
+private theorem ChunkEnv.getList_eq {α : Type} (e : ChunkEnv α) (dflt : α) :
+    ∀ xs : List VarId, e.getList dflt xs = xs.map fun i => e.getD i dflt
+  | [] => rfl
+  | _ :: rest => congrArg _ (e.getList_eq dflt rest)
+
+private def ChunkEnv.toList {α : Type} (e : ChunkEnv α) : List α :=
+  Front8.toListWith (fun r => chunk8ListToList (Front8.toListWith chunk8ListToList r)) e
+
+private def ChunkEnv.Equiv {α : Type} (e : ChunkEnv α) (senv : List α) : Prop :=
+  e.toList = senv
+
+private theorem ChunkEnv.equiv_empty {α : Type} : ChunkEnv.Equiv (ChunkEnv.empty : ChunkEnv α) [] := rfl
+
+private theorem ChunkEnv.equiv_push {α : Type} {e : ChunkEnv α} {senv : List α} (h : e.Equiv senv) (v : α) :
+    (e.push v).Equiv (v :: senv) := by
+  subst h
+  cases e with
+  | c7 _ _ _ _ _ _ _ r =>
+    change chunk8ListToList ((chunkEnv1Push r _).toListWith chunk8ListToList) = _
+    rw [chunkEnv1Push_toList]; rfl
+  | _ => rfl
+
+private theorem ChunkEnv.equiv_pushList {α : Type} : ∀ {e : ChunkEnv α} {senv : List α} (vs : List α),
+    e.Equiv senv → (e.pushList vs).Equiv (vs.reverse ++ senv)
+  | _, _, [], h => by simpa [pushList] using h
+  | e, senv, v :: vs, h => by simpa [pushList, List.reverse_cons, List.append_assoc] using equiv_pushList vs (equiv_push h v)
+
+private theorem ChunkEnv.equiv_ofArgs {α : Type} (args : List α) :
+    (ChunkEnv.ofArgs args).Equiv args.reverse := by
+  simpa [ofArgs] using equiv_pushList args (equiv_empty (α := α))
+
+private theorem ChunkEnv.toList_push {α : Type} (e : ChunkEnv α) (v : α) :
+    (e.push v).toList = v :: e.toList :=
+  ChunkEnv.equiv_push (rfl : e.Equiv e.toList) v
+
+private theorem ChunkEnv.toList_pushList {α : Type} (e : ChunkEnv α) (vs : List α) :
+    (e.pushList vs).toList = vs.reverse ++ e.toList :=
+  ChunkEnv.equiv_pushList vs (rfl : e.Equiv e.toList)
+
+private theorem ChunkEnv.equiv_getD {α : Type} {e : ChunkEnv α} {senv : List α} (h : e.Equiv senv) (i : Nat) (dflt : α) :
+    e.getD i dflt = senv.getD i dflt := by
+  subst h
+  cases e <;> dsimp only [ChunkEnv.getD, ChunkEnv.toList, Front8.toListWith]
+  · exact chunkEnv1GetD_eq dflt _ i
+  · rcases i with _ | j <;> first | rfl | exact chunkEnv1GetD_eq dflt _ j
+  · rcases i with _ | _ | j <;> first | rfl | (rw [nat_blt_add_right_false j 2, nat_sub_add_right j 2]; exact chunkEnv1GetD_eq dflt _ j)
+  · rcases i with _ | _ | _ | j <;> first | rfl | (rw [nat_blt_add_right_false j 3, nat_sub_add_right j 3]; exact chunkEnv1GetD_eq dflt _ j)
+  · rcases i with _ | _ | _ | _ | j <;> first | rfl | (rw [nat_blt_add_right_false j 4, nat_sub_add_right j 4]; exact chunkEnv1GetD_eq dflt _ j)
+  · rcases i with _ | _ | _ | _ | _ | j <;> first | rfl | (rw [nat_blt_add_right_false j 5, nat_sub_add_right j 5]; exact chunkEnv1GetD_eq dflt _ j)
+  · rcases i with _ | _ | _ | _ | _ | _ | j <;> first | rfl | (rw [nat_blt_add_right_false j 6, nat_sub_add_right j 6]; exact chunkEnv1GetD_eq dflt _ j)
+  · rcases i with _ | _ | _ | _ | _ | _ | _ | j <;> first | rfl | (rw [nat_blt_add_right_false j 7, nat_sub_add_right j 7]; exact chunkEnv1GetD_eq dflt _ j)
+
 private inductive MSVal where
   | ptr (b : Nat) (off : BitVec 64)
   | pageHi (b : Nat)
@@ -397,6 +664,56 @@ private inductive MSVal where
   | val (v : Val)
   | any
 deriving DecidableEq
+
+private theorem bv_toNat_eq_iff {n : Nat} {a b : BitVec n} : a.toNat = b.toNat ↔ a = b :=
+  ⟨BitVec.eq_of_toNat_eq, congrArg BitVec.toNat⟩
+
+private def valBeq : Val → Val → Bool
+  | .int .w8 a, .int .w8 b => Nat.beq a.toNat b.toNat
+  | .int .w16 a, .int .w16 b => Nat.beq a.toNat b.toNat
+  | .int .w32 a, .int .w32 b => Nat.beq a.toNat b.toNat
+  | .int .w64 a, .int .w64 b => Nat.beq a.toNat b.toNat
+  | .v128 a, .v128 b => Nat.beq a.toNat b.toNat
+  | .bool true, .bool true | .bool false, .bool false => true
+  | _, _ => false
+
+private theorem valBeq_iff (a b : Val) : valBeq a b = true ↔ a = b := by
+  cases a with
+  | int w1 x =>
+    cases w1 <;> cases b with
+    | int w2 y => cases w2 <;> simp [valBeq, Nat.beq_eq, bv_toNat_eq_iff]
+    | _ => simp [valBeq]
+  | v128 x => cases b <;> simp [valBeq, Nat.beq_eq, bv_toNat_eq_iff]
+  | bool x => cases x <;> cases b with | bool y => cases y <;> simp [valBeq] | _ => simp [valBeq]
+
+private def msValBeq : MSVal → MSVal → Bool
+  | .ptr b1 o1, .ptr b2 o2 => Nat.beq b1 b2 && Nat.beq o1.toNat o2.toNat
+  | .pageHi b1, .pageHi b2 => Nat.beq b1 b2
+  | .pageLo b1, .pageLo b2 => Nat.beq b1 b2
+  | .val v1, .val v2 => valBeq v1 v2
+  | .any, .any => true
+  | _, _ => false
+
+private theorem msValBeq_iff (a b : MSVal) : msValBeq a b = true ↔ a = b := by
+  cases a <;> cases b <;> simp [msValBeq, Nat.beq_eq, bv_toNat_eq_iff, valBeq_iff]
+
+private def optMsValBeq : Option MSVal → Option MSVal → Bool
+  | none, none => true
+  | some a, some b => msValBeq a b
+  | _, _ => false
+
+private theorem optMsValBeq_iff (a b : Option MSVal) : optMsValBeq a b = true ↔ a = b := by
+  cases a <;> cases b <;> simp [optMsValBeq, msValBeq_iff]
+
+private def msValListBeq : List MSVal → List MSVal → Bool
+  | [], [] => true
+  | a :: ar, b :: br => msValBeq a b && msValListBeq ar br
+  | _, _ => false
+
+private theorem msValListBeq_iff : ∀ a b : List MSVal, msValListBeq a b = true ↔ a = b
+  | [], [] => by simp [msValListBeq]
+  | [], _ :: _ | _ :: _, [] => by simp [msValListBeq]
+  | a :: ar, b :: br => by simp [msValListBeq, msValBeq_iff, msValListBeq_iff ar br]
 
 private def MSVal.isTrackable : MSVal → Bool
   | .ptr _ _ | .val (.int .w64 _) => true
@@ -440,52 +757,69 @@ private def msSymMap : SymId → Option MSVal
 
 private def evalMSPureSpecial (op : CorePureOp) (args : List MSVal) : Option MSVal :=
   match op, args with
+  | .allocaAddr 0 (.ofNat n), [] => some (.ptr 0 (BitVec.ofNat 64 n))
   | .allocaAddr 0 off, [] => some (.ptr 0 (BitVec.ofInt 64 off))
   | .symAddr s add, [] =>
       match msSymMap s with
-      | some (.ptr b o) => some (.ptr b (o + BitVec.ofInt 64 add))
+      | some (.ptr b o) => some (.ptr b (o + match add with | .ofNat n => BitVec.ofNat 64 n | _ => BitVec.ofInt 64 add))
       | _ => none
   | .bin .add .w64, [.ptr b o, .val (.int .w64 d)] => some (.ptr b (o + d))
   | .bin .add .w64, [.val (.int .w64 d), .ptr b o] => some (.ptr b (o + d))
   | .bin .and .w64, [.ptr b 0#64, .val (.int .w64 0xfffffffffffff000#64)] => some (.pageHi b)
   | .bin .and .w64, [.ptr b 0#64, .val (.int .w64 0x0000000000000fff#64)] => some (.pageLo b)
-  | .bin .add .w64, [.pageHi b1, .pageLo b2] => if b1 == b2 then some (.ptr b1 0#64) else none
-  | .bin .add .w64, [.pageLo b1, .pageHi b2] => if b1 == b2 then some (.ptr b1 0#64) else none
+  | .bin .add .w64, [.pageHi b1, .pageLo b2] => match Nat.beq b1 b2 with | true => some (.ptr b1 0#64) | false => none
+  | .bin .add .w64, [.pageLo b1, .pageHi b2] => match Nat.beq b1 b2 with | true => some (.ptr b1 0#64) | false => none
   | .bin .sub .w64, [.ptr b o, .val (.int .w64 d)] => some (.ptr b (o - d))
   | .bin .or .w64, [.val (.int .w64 0#64), .ptr b o] => some (.ptr b o)
   | .bin .or .w64, [.ptr b o, .val (.int .w64 0#64)] => some (.ptr b o)
-  | .cmp .eq .w64, [.ptr b1 o1, .ptr b2 o2] => if b1 == b2 then some (.val (.bool (o1 == o2))) else none
-  | .cmp .ne .w64, [.ptr b1 o1, .ptr b2 o2] => if b1 == b2 then some (.val (.bool (o1 != o2))) else none
+  | .cmp .eq .w64, [.ptr b1 o1, .ptr b2 o2] => match Nat.beq b1 b2 with | true => some (.val (.bool (Nat.beq o1.toNat o2.toNat))) | false => none
+  | .cmp .ne .w64, [.ptr b1 o1, .ptr b2 o2] => match Nat.beq b1 b2 with | true => some (.val (.bool (!Nat.beq o1.toNat o2.toNat))) | false => none
   | .select ty, [.val (.bool c), t, f] =>
       let r := if c then t else f
       match r with
       | .ptr _ _ | .pageHi _ | .pageLo _ => if ty == .int .w64 then some r else none
       | .val v => if v.ty == ty then some r else none
       | .any => some .any
+  | .const .w64 v, [] => some (.val (.int .w64 v))
+  | .const .w32 v, [] => some (.val (.int .w32 v))
+  | .ovf _ _, _ => some .any
+  | .cmp .slt _, _ => some .any
+  | .boolNot, [.val (.bool c)] => some (.val (.bool (!c)))
+  | .bin .add .w64, [.val (.int .w64 a), .val (.int .w64 b)] => some (.val (.int .w64 (a + b)))
+  | .bin .sub .w64, [.val (.int .w64 a), .val (.int .w64 b)] => some (.val (.int .w64 (a - b)))
+  | .cmp .eq .w64, [.val (.int .w64 a), .val (.int .w64 b)] => some (.val (.bool (Nat.beq a.toNat b.toNat)))
   | _, _ => none
+
+private def msExtractVals : List MSVal → Option (List Val)
+  | [] => some []
+  | .val v :: rest => match msExtractVals rest with | some vs => some (v :: vs) | none => none
+  | _ :: _ => none
 
 private def evalMSPure (op : CorePureOp) (args : List MSVal) : MSVal :=
   match evalMSPureSpecial op args with
   | some r => r
   | none =>
-      if isAddrFreeOp op then
-        match args.mapM (fun | .val v => some v | _ => none) with
+      match isAddrFreeOp op with
+      | true =>
+        match msExtractVals args with
         | some vs => .val (evalCorePureOp (fun _ => 0#64) (fun _ => 0#64) 0#64 op vs)
         | none => .any
-      else .any
+      | false => .any
 
-private theorem mapM_msVal_matches {bases : Nat → BitVec 64} :
+private theorem msExtractVals_matches {bases : Nat → BitVec 64} :
     ∀ {sargs : List MSVal} {args vs : List Val},
       List.Forall₂ (MSVal.Matches bases) sargs args →
-      sargs.mapM (fun | .val v => some v | _ => none) = some vs → args = vs
-  | [], [], _, _, h => by simp_all
+      msExtractVals sargs = some vs → args = vs
+  | [], [], _, _, h => by simp_all [msExtractVals]
   | .val _ :: _, _ :: _, _, .cons hm hr, h => by
-    simp only [List.mapM_cons, bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
-    rcases h with ⟨_, rfl, _, h1, rfl⟩
-    dsimp only [MSVal.Matches] at hm; subst hm
-    exact congrArg (_ :: ·) (mapM_msVal_matches hr h1)
+    dsimp only [msExtractVals] at h
+    cases h1 : msExtractVals _ with
+    | none => rw [h1] at h; cases h
+    | some vs' =>
+      rw [h1] at h; cases h; dsimp only [MSVal.Matches] at hm; subst hm
+      exact congrArg (_ :: ·) (msExtractVals_matches hr h1)
   | .ptr _ _ :: _, _ :: _, _, _, h | .pageHi _ :: _, _ :: _, _, _, h
-  | .pageLo _ :: _, _ :: _, _, _, h | .any :: _, _ :: _, _, _, h => by simp [List.mapM_cons] at h
+  | .pageLo _ :: _, _ :: _, _, _, h | .any :: _, _ :: _, _, _, h => by cases h
 
 private theorem evalMSPureSpecial_sound {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec 64}
     {tls : BitVec 64} {bases : Nat → BitVec 64} (hAb0 : bases 0 = ab 0)
@@ -497,13 +831,20 @@ private theorem evalMSPureSpecial_sound {symAddr : SymId → BitVec 64} {ab : Al
   unfold evalMSPureSpecial at hSpec
   split at hSpec
   · cases hSpec; cases hArgs; simp [MSVal.Matches, evalCorePureOp, hAb0]
+  · cases hSpec; cases hArgs; simp [MSVal.Matches, evalCorePureOp, hAb0]
   · rename_i s add; cases hArgs
     cases hS : msSymMap s with
     | none => simp [hS] at hSpec
     | some sv => cases sv with
       | ptr b o =>
         simp only [hS, Option.some.injEq] at hSpec; subst hSpec
-        simp only [MSVal.Matches, evalCorePureOp]; rw [← hSym s b o hS, BitVec.add_assoc]
+        cases add with
+        | ofNat n =>
+          simp only [MSVal.Matches, evalCorePureOp, AtomSep.BV.bv_ofInt_ofNat]
+          rw [← hSym s b o hS, BitVec.add_assoc]
+        | negSucc n =>
+          simp only [MSVal.Matches, evalCorePureOp]
+          rw [← hSym s b o hS, BitVec.add_assoc]
       | _ => simp [hS] at hSpec
   · cases hSpec; rcases hArgs with _ | ⟨h1, _ | ⟨h2, _⟩⟩
     dsimp only [MSVal.Matches] at h1 h2; subst h1; subst h2
@@ -520,7 +861,7 @@ private theorem evalMSPureSpecial_sound {symAddr : SymId → BitVec 64} {ab : Al
     dsimp only [MSVal.Matches] at h1 h2; subst h1; subst h2
     simp [MSVal.Matches, evalCorePureOp, evalBinOp, argAt, Val.asInt]
   · split at hSpec
-    · rename_i hEq; simp only [beq_iff_eq] at hEq; subst hEq
+    · rename_i hEq; simp only [Nat.beq_eq] at hEq; subst hEq
       simp only [Option.some.injEq] at hSpec; subst hSpec
       rcases hArgs with _ | ⟨h1, _ | ⟨h2, _⟩⟩
       dsimp only [MSVal.Matches] at h1 h2; subst h1; subst h2
@@ -529,7 +870,7 @@ private theorem evalMSPureSpecial_sound {symAddr : SymId → BitVec 64} {ab : Al
       exact congrArg (Val.int .w64) (by rw [BitVec.add_zero]; exact LibsignalBinary.Proofs.Crypto.MlKem.MlKemV5SymEngine.bv64_page_add_off _)
     · cases hSpec
   · split at hSpec
-    · rename_i hEq; simp only [beq_iff_eq] at hEq; subst hEq
+    · rename_i hEq; simp only [Nat.beq_eq] at hEq; subst hEq
       simp only [Option.some.injEq] at hSpec; subst hSpec
       rcases hArgs with _ | ⟨h1, _ | ⟨h2, _⟩⟩
       dsimp only [MSVal.Matches] at h1 h2; subst h1; subst h2
@@ -549,22 +890,27 @@ private theorem evalMSPureSpecial_sound {symAddr : SymId → BitVec 64} {ab : Al
     dsimp only [MSVal.Matches] at h1 h2; subst h1; subst h2
     simp [MSVal.Matches, evalCorePureOp, evalBinOp, argAt, Val.asInt]
   · rename_i b1 o1 b2 o2; split at hSpec
-    · rename_i hEq; simp only [beq_iff_eq] at hEq; subst hEq
+    · rename_i hEq; simp only [Nat.beq_eq] at hEq; subst hEq
       simp only [Option.some.injEq] at hSpec; subst hSpec
       rcases hArgs with _ | ⟨h1, _ | ⟨h2, _⟩⟩
       dsimp only [MSVal.Matches] at h1 h2; subst h1; subst h2
       simp only [MSVal.Matches, evalCorePureOp, evalCmpPred, argAt, Val.asInt, List.getD,
         List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, ↓reduceDIte]
-      exact congrArg Val.bool (Bool.eq_iff_iff.mpr (by simp only [beq_iff_eq]; constructor <;> intro h <;> bv_omega))
+      exact congrArg Val.bool (Bool.eq_iff_iff.mpr (by simp only [beq_iff_eq, Nat.beq_eq, bv_toNat_eq_iff]; constructor <;> intro h <;> bv_omega))
     · cases hSpec
   · rename_i b1 o1 b2 o2; split at hSpec
-    · rename_i hEq; simp only [beq_iff_eq] at hEq; subst hEq
+    · rename_i hEq; simp only [Nat.beq_eq] at hEq; subst hEq
       simp only [Option.some.injEq] at hSpec; subst hSpec
       rcases hArgs with _ | ⟨h1, _ | ⟨h2, _⟩⟩
       dsimp only [MSVal.Matches] at h1 h2; subst h1; subst h2
       simp only [MSVal.Matches, evalCorePureOp, evalCmpPred, argAt, Val.asInt, List.getD,
         List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, ↓reduceDIte]
-      exact congrArg Val.bool (Bool.eq_iff_iff.mpr (by simp only [bne_iff_ne]; constructor <;> intro h h' <;> apply h <;> bv_omega))
+      exact congrArg Val.bool (Bool.eq_iff_iff.mpr (by
+        by_cases h : o1 = o2
+        · subst h; simp
+        · have h1 : bases b1 + o1 ≠ bases b1 + o2 := fun he => h (by bv_omega)
+          have h2 : o1.toNat.beq o2.toNat = false := Bool.eq_false_iff.mpr (by simp [Nat.beq_eq, bv_toNat_eq_iff, h])
+          simp [h1, h2]))
     · cases hSpec
   · rename_i ty c t f
     rcases hArgs with _ | ⟨h1, _ | ⟨h2, _ | ⟨h3, _⟩⟩⟩
@@ -594,6 +940,17 @@ private theorem evalMSPureSpecial_sound {symAddr : SymId → BitVec 64} {ab : Al
       List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some] at hSpec ⊢
     · exact hSel f _ h3 hSpec
     · exact hSel t _ h2 hSpec
+  · cases hSpec; cases hArgs; rfl
+  · cases hSpec; cases hArgs; rfl
+  · cases hSpec; trivial
+  · cases hSpec; trivial
+  · cases hSpec; rcases hArgs with _ | ⟨h1, _⟩; dsimp only [MSVal.Matches] at h1; subst h1; rfl
+  · cases hSpec; rcases hArgs with _ | ⟨h1, _ | ⟨h2, _⟩⟩; dsimp only [MSVal.Matches] at h1 h2; subst h1; subst h2; rfl
+  · cases hSpec; rcases hArgs with _ | ⟨h1, _ | ⟨h2, _⟩⟩; dsimp only [MSVal.Matches] at h1 h2; subst h1; subst h2; rfl
+  · cases hSpec; rcases hArgs with _ | ⟨h1, _ | ⟨h2, _⟩⟩; dsimp only [MSVal.Matches] at h1 h2; subst h1; subst h2
+    simp only [MSVal.Matches, evalCorePureOp, evalCmpPred, argAt, Val.asInt, List.getD,
+      List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, ↓reduceDIte]
+    exact congrArg Val.bool (Bool.eq_iff_iff.mpr (by simp [Nat.beq_eq, bv_toNat_eq_iff]))
   · cases hSpec
 
 private theorem evalMSPure_sound {symAddr : SymId → BitVec 64} {ab : AllocaId → BitVec 64}
@@ -608,10 +965,10 @@ private theorem evalMSPure_sound {symAddr : SymId → BitVec 64} {ab : AllocaId 
   | none =>
     dsimp only []; split
     · rename_i hAF
-      cases hM : sargs.mapM (fun | MSVal.val v => some v | _ => none) with
+      cases hM : msExtractVals sargs with
       | none => trivial
       | some vs =>
-        have hEq := mapM_msVal_matches hArgs hM; subst hEq
+        have hEq := msExtractVals_matches hArgs hM; subst hEq
         exact evalCorePureOp_addrFree symAddr _ ab _ tls _ op args hAF
     · trivial
 
@@ -625,6 +982,35 @@ private inductive MSRegion where
   | rw (b off len : Nat) (slots : List (Nat × MSVal))
   | uninit (b off len : Nat)
 deriving DecidableEq
+
+private def msSlotsBeq : List (Nat × MSVal) → List (Nat × MSVal) → Bool
+  | [], [] => true
+  | (o1, v1) :: r1, (o2, v2) :: r2 => Nat.beq o1 o2 && msValBeq v1 v2 && msSlotsBeq r1 r2
+  | _, _ => false
+
+private theorem msSlotsBeq_iff : ∀ a b : List (Nat × MSVal), msSlotsBeq a b = true ↔ a = b
+  | [], [] => by simp [msSlotsBeq]
+  | [], _ :: _ | _ :: _, [] => by simp [msSlotsBeq]
+  | (o1, v1) :: r1, (o2, v2) :: r2 => by simp [msSlotsBeq, Nat.beq_eq, msValBeq_iff, msSlotsBeq_iff r1 r2]
+
+private def msRegionBeq : MSRegion → MSRegion → Bool
+  | .ro b1 o1 l1, .ro b2 o2 l2 => Nat.beq b1 b2 && Nat.beq o1 o2 && Nat.beq l1 l2
+  | .rw b1 o1 l1 s1, .rw b2 o2 l2 s2 => Nat.beq b1 b2 && Nat.beq o1 o2 && Nat.beq l1 l2 && msSlotsBeq s1 s2
+  | .uninit b1 o1 l1, .uninit b2 o2 l2 => Nat.beq b1 b2 && Nat.beq o1 o2 && Nat.beq l1 l2
+  | _, _ => false
+
+private theorem msRegionBeq_iff (a b : MSRegion) : msRegionBeq a b = true ↔ a = b := by
+  cases a <;> cases b <;> simp [msRegionBeq, Nat.beq_eq, msSlotsBeq_iff, and_assoc]
+
+private def msRegionListBeq : List MSRegion → List MSRegion → Bool
+  | [], [] => true
+  | a :: ar, b :: br => msRegionBeq a b && msRegionListBeq ar br
+  | _, _ => false
+
+private theorem msRegionListBeq_iff : ∀ a b : List MSRegion, msRegionListBeq a b = true ↔ a = b
+  | [], [] => by simp [msRegionListBeq]
+  | [], _ :: _ | _ :: _, [] => by simp [msRegionListBeq]
+  | a :: ar, b :: br => by simp [msRegionListBeq, msRegionBeq_iff, msRegionListBeq_iff ar br]
 
 private def MSSlotsMatch (bases : Nat → BitVec 64) (bs : List (BitVec 8))
     (slots : List (Nat × MSVal)) : Prop :=
@@ -659,16 +1045,17 @@ private def msSplitAt (b cut : Nat) : List MSRegion → List MSRegion
       let tail := msSplitAt b cut rest
       match r with
       | .rw b' ro len slots =>
-          if b' == b && ro < cut && cut < ro + len then
-            let leftLen := cut - ro
-            let leftSlots := slots.filter (fun p => p.1 + 8 ≤ leftLen)
-            let rightSlots := slots.filterMap (fun p => if leftLen ≤ p.1 then some (p.1 - leftLen, p.2) else none)
-            .rw b ro leftLen leftSlots :: .rw b cut (ro + len - cut) rightSlots :: tail
-          else r :: tail
+          match Nat.beq b' b && Nat.blt ro cut && Nat.blt cut (Nat.add ro len) with
+          | true =>
+            let leftLen := Nat.sub cut ro
+            let leftSlots := slots.filter (fun p => Nat.ble (Nat.add p.1 8) leftLen)
+            let rightSlots := slots.filterMap (fun p => match Nat.ble leftLen p.1 with | true => some (Nat.sub p.1 leftLen, p.2) | false => none)
+            .rw b ro leftLen leftSlots :: .rw b cut (Nat.sub (Nat.add ro len) cut) rightSlots :: tail
+          | false => r :: tail
       | .uninit b' ro len =>
-          if b' == b && ro < cut && cut < ro + len then
-            .uninit b ro (cut - ro) :: .uninit b cut (ro + len - cut) :: tail
-          else r :: tail
+          match Nat.beq b' b && Nat.blt ro cut && Nat.blt cut (Nat.add ro len) with
+          | true => .uninit b ro (Nat.sub cut ro) :: .uninit b cut (Nat.sub (Nat.add ro len) cut) :: tail
+          | false => r :: tail
       | .ro _ _ _ => r :: tail
 
 private theorem msSplitAt_sound (ctx : MSCtx) (b cut : Nat) (mem : List MSRegion) :
@@ -681,8 +1068,8 @@ private theorem msSplitAt_sound (ctx : MSCtx) (b cut : Nat) (mem : List MSRegion
     | ro _ _ _ => exact sepConj_mono (AtomSep.Entails.refl _) ih
     | uninit b' ro len =>
       dsimp only []; split
-      · rename_i hC; simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hC
-        rcases hC with ⟨⟨rfl, hLt1⟩, hLt2⟩; dsimp only [msMemInterp, msRegionInterp]
+      · rename_i hC; simp only [Bool.and_eq_true, Nat.beq_eq, Nat.blt_eq, nat_add_eq] at hC
+        rcases hC with ⟨⟨rfl, hLt1⟩, hLt2⟩; dsimp only [msMemInterp, msRegionInterp]; simp only [nat_add_eq, nat_sub_eq]
         refine AtomSep.Entails.trans (sepConj_mono (pure_sepConj_of_entails (ptsToUninit_length_le _ _)) ih) ?_
         refine pure_sepConj_elim_mid fun hLen64 => ?_
         have hSp : ptsToUninit (ctx.bases b' + BitVec.ofNat 64 ro) len =
@@ -694,24 +1081,24 @@ private theorem msSplitAt_sound (ctx : MSCtx) (b cut : Nat) (mem : List MSRegion
       · exact sepConj_mono (AtomSep.Entails.refl _) ih
     | rw b' ro len slots =>
       dsimp only []; split
-      · rename_i hC; simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hC
-        rcases hC with ⟨⟨rfl, hLt1⟩, hLt2⟩; dsimp only [msMemInterp, msRegionInterp]
+      · rename_i hC; simp only [Bool.and_eq_true, Nat.beq_eq, Nat.blt_eq, nat_add_eq] at hC
+        rcases hC with ⟨⟨rfl, hLt1⟩, hLt2⟩; dsimp only [msMemInterp, msRegionInterp]; simp only [nat_add_eq, nat_sub_eq]
         refine AtomSep.Entails.trans (sepConj_mono (AtomSep.Entails.refl _) ih) (sepExists_sepConj_elim_left fun bs => ?_)
         refine pure_sepConj_elim_mid fun ⟨hLen, hSlots⟩ => ?_
         refine AtomSep.Entails.trans (sepConj_mono_left _ (pure_sepConj_of_entails (ptsTo_length_le _ _ _))) ?_
         refine pure_sepConj_elim_mid fun hLen64 => ?_
         have hLenL : (bs.take (cut - ro)).length = cut - ro := by simp [hLen]; omega
         have hLenR : (bs.drop (cut - ro)).length = ro + len - cut := by simp [hLen]; omega
-        have hSlotsL : MSSlotsMatch ctx.bases (bs.take (cut - ro)) (slots.filter (fun p => p.1 + 8 ≤ cut - ro)) := by
-          intro p hp; simp only [List.mem_filter, decide_eq_true_eq] at hp
+        have hSlotsL : MSSlotsMatch ctx.bases (bs.take (cut - ro)) (slots.filter (fun p => Nat.ble (p.1 + 8) (cut - ro))) := by
+          intro p hp; simp only [List.mem_filter, Nat.ble_eq] at hp
           obtain ⟨hBnd, hTr, v, hMv, hSl⟩ := hSlots p hp.1
           refine ⟨by omega, hTr, v, hMv, ?_⟩
           rw [List.drop_take, List.take_take, Nat.min_eq_left (by omega)]; exact hSl
         have hSlotsR : MSSlotsMatch ctx.bases (bs.drop (cut - ro))
-            (slots.filterMap (fun p => if cut - ro ≤ p.1 then some (p.1 - (cut - ro), p.2) else none)) := by
+            (slots.filterMap (fun p => match Nat.ble (cut - ro) p.1 with | true => some (p.1 - (cut - ro), p.2) | false => none)) := by
           intro p hp; simp only [List.mem_filterMap] at hp; rcases hp with ⟨q, hqM, hqE⟩
           split at hqE
-          · simp only [Option.some.injEq] at hqE; subst hqE
+          · rename_i hLe; simp only [Nat.ble_eq] at hLe; simp only [Option.some.injEq] at hqE; subst hqE
             obtain ⟨hBnd, hTr, v, hMv, hSl⟩ := hSlots q hqM
             refine ⟨by omega, hTr, v, hMv, ?_⟩
             rw [List.drop_drop, show cut - ro + (q.1 - (cut - ro)) = q.1 by omega]; exact hSl
@@ -733,9 +1120,10 @@ private def msPopExact (b off : Nat) : List MSRegion → Option (Nat × List MSR
   | r :: rest =>
       match r with
       | .rw b' ro len _ | .uninit b' ro len =>
-          if b' == b && ro == off && 0 < len then some (len, rest)
-          else (msPopExact b off rest).map fun (l, rem) => (l, r :: rem)
-      | .ro _ _ _ => (msPopExact b off rest).map fun (l, rem) => (l, r :: rem)
+          match Nat.beq b' b && Nat.beq ro off && Nat.blt 0 len with
+          | true => some (len, rest)
+          | false => match msPopExact b off rest with | none => none | some (l, rem) => some (l, r :: rem)
+      | .ro _ _ _ => match msPopExact b off rest with | none => none | some (l, rem) => some (l, r :: rem)
 
 private theorem bupd_sepConj_pair (P Q : SepProp) : ((|==> P) ∗ (|==> Q)) ⊢ |==> (P ∗ Q) :=
   AtomSep.Entails.trans (bupd_frame_r _ _)
@@ -746,21 +1134,25 @@ private theorem msPopExact_sound (ctx : MSCtx) (b off : Nat) :
       0 < len ∧ (msMemInterp ctx mem ⊢ (|==> ptsToUninit (ctx.bases b + BitVec.ofNat 64 off) len) ∗ msMemInterp ctx rem)
   | [], _, _, h => by cases h
   | r :: rest, rem, len, h => by
-    have hTail : ((msPopExact b off rest).map fun p => (p.1, r :: p.2)) = some (len, rem) →
+    have hTail : (match msPopExact b off rest with | none => none | some (l, rm) => some (l, r :: rm)) = some (len, rem) →
         0 < len ∧ (msMemInterp ctx (r :: rest) ⊢ (|==> ptsToUninit (ctx.bases b + BitVec.ofNat 64 off) len) ∗ msMemInterp ctx rem) := by
-      intro hm; simp only [Option.map_eq_some_iff] at hm; rcases hm with ⟨⟨l, rm⟩, hR, hEq⟩
-      cases hEq; obtain ⟨hPos, hSub⟩ := msPopExact_sound ctx b off hR
-      exact ⟨hPos, AtomSep.Entails.trans (sepConj_mono_right _ hSub) (by dsimp only [msMemInterp]; sep_perm)⟩
+      intro hm
+      cases hR : msPopExact b off rest with
+      | none => rw [hR] at hm; cases hm
+      | some p =>
+        rcases p with ⟨l, rm⟩; rw [hR] at hm; cases hm
+        obtain ⟨hPos, hSub⟩ := msPopExact_sound ctx b off hR
+        exact ⟨hPos, AtomSep.Entails.trans (sepConj_mono_right _ hSub) (by dsimp only [msMemInterp]; sep_perm)⟩
     cases r with
     | ro _ _ _ => exact hTail h
     | uninit b' ro rLen =>
       dsimp only [msPopExact] at h; split at h
-      · rename_i hC; simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hC
+      · rename_i hC; simp only [Bool.and_eq_true, Nat.beq_eq, Nat.blt_eq] at hC
         rcases hC with ⟨⟨rfl, rfl⟩, hPos⟩; cases h; exact ⟨hPos, sepConj_mono_left _ (bupd_intro _)⟩
       · exact hTail h
     | rw b' ro rLen slots =>
       dsimp only [msPopExact] at h; split at h
-      · rename_i hC; simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hC
+      · rename_i hC; simp only [Bool.and_eq_true, Nat.beq_eq, Nat.blt_eq] at hC
         rcases hC with ⟨⟨rfl, rfl⟩, hPos⟩; cases h; refine ⟨hPos, ?_⟩
         dsimp only [msMemInterp, msRegionInterp]
         refine sepExists_sepConj_elim_left fun bs => pure_sepConj_elim_mid fun ⟨hLen, _⟩ =>
@@ -770,12 +1162,18 @@ private theorem msPopExact_sound (ctx : MSCtx) (b off : Nat) :
 private def msExtractSpan (b : Nat) : Nat → Nat → Nat → List MSRegion → Option (List MSRegion)
   | 0, _, _, _ => none
   | fuel + 1, cur, target, mem =>
-      if cur == target then some mem
-      else if cur < target then
-        match msPopExact b cur mem with
-        | some (len, rem) => if cur + len ≤ target then msExtractSpan b fuel (cur + len) target rem else none
-        | none => none
-      else none
+      match Nat.beq cur target with
+      | true => some mem
+      | false => match Nat.blt cur target with
+        | true =>
+          match msPopExact b cur mem with
+          | some (len, rem) =>
+              let nxt := Nat.add cur len
+              match Nat.ble nxt target with
+              | true => msExtractSpan b fuel nxt target rem
+              | false => none
+          | none => none
+        | false => none
 
 private theorem msExtractSpan_sound (ctx : MSCtx) (b : Nat) :
     ∀ (fuel cur target : Nat) {mem rem : List MSRegion}, msExtractSpan b fuel cur target mem = some rem →
@@ -783,15 +1181,17 @@ private theorem msExtractSpan_sound (ctx : MSCtx) (b : Nat) :
   | 0, _, _, _, _, h => by cases h
   | fuel + 1, cur, target, mem, rem, h => by
     dsimp only [msExtractSpan] at h; split at h
-    · rename_i hEq; simp only [beq_iff_eq] at hEq; subst hEq; cases h
+    · rename_i hEq; simp only [Nat.beq_eq] at hEq; subst hEq; cases h
       simp only [Nat.sub_self, ptsToUninit_zero]
       exact AtomSep.Entails.trans (AtomSep.Entails.of_eq (emp_sepConj _).symm) (sepConj_mono_left _ (bupd_intro _))
     · split at h
-      · cases hPop : msPopExact b cur mem with
+      · rename_i hLt; simp only [Nat.blt_eq] at hLt
+        cases hPop : msPopExact b cur mem with
         | none => rw [hPop] at h; cases h
         | some p =>
-          rcases p with ⟨l, rem'⟩; rw [hPop] at h; dsimp only [] at h; split at h
-          · obtain ⟨_, hHead⟩ := msPopExact_sound ctx b cur hPop
+          rcases p with ⟨l, rem'⟩; rw [hPop] at h; dsimp only [nat_add_eq] at h; split at h
+          · rename_i hLe; simp only [Nat.ble_eq] at hLe
+            obtain ⟨_, hHead⟩ := msPopExact_sound ctx b cur hPop
             have hTail := msExtractSpan_sound ctx b fuel (cur + l) target h
             refine AtomSep.Entails.trans hHead (AtomSep.Entails.trans (sepConj_mono_right _ hTail) ?_)
             refine AtomSep.Entails.trans (Q := ((|==> ptsToUninit (ctx.bases b + BitVec.ofNat 64 cur) l) ∗
@@ -803,13 +1203,14 @@ private theorem msExtractSpan_sound (ctx : MSCtx) (b : Nat) :
       · cases h
 
 private def msCarveUninit (b off len : Nat) (mem : List MSRegion) : Option (List MSRegion) :=
-  let m1 := msSplitAt b (off + len) (msSplitAt b off mem)
-  msExtractSpan b (m1.length + 1) off (off + len) m1
+  let endOff := Nat.add off len
+  let m1 := msSplitAt b endOff (msSplitAt b off mem)
+  msExtractSpan b (Nat.add m1.length 1) off endOff m1
 
 private theorem msCarveUninit_sound (ctx : MSCtx) (b off len : Nat)
     {mem rem : List MSRegion} (h : msCarveUninit b off len mem = some rem) :
     msMemInterp ctx mem ⊢ (|==> ptsToUninit (ctx.bases b + BitVec.ofNat 64 off) len) ∗ msMemInterp ctx rem := by
-  dsimp only [msCarveUninit] at h
+  dsimp only [msCarveUninit, nat_add_eq] at h
   simpa only [Nat.add_sub_cancel_left] using AtomSep.Entails.trans
     (AtomSep.Entails.trans (msSplitAt_sound ctx b off mem) (msSplitAt_sound ctx b (off + len) _))
     (msExtractSpan_sound ctx b _ off (off + len) h)
@@ -821,11 +1222,16 @@ private def msCoalescePair (b : Nat) : Nat → List MSRegion → List MSRegion
   | fuel + 1, r1 :: r2 :: rest =>
       match r1, r2 with
       | .rw b1 o1 l1 s1, .rw b2 o2 l2 s2 =>
-          if b1 == b && b2 == b && o1 + l1 == o2 then
-            msCoalescePair b fuel (.rw b o1 (l1 + l2) (s1 ++ s2.map (fun p => (p.1 + l1, p.2))) :: rest)
-          else if b1 == b && b2 == b && o2 + l2 == o1 then
-            msCoalescePair b fuel (.rw b o2 (l2 + l1) (s2 ++ s1.map (fun p => (p.1 + l2, p.2))) :: rest)
-          else r1 :: msCoalescePair b fuel (r2 :: rest)
+          match Nat.beq b1 b && Nat.beq b2 b && Nat.beq (Nat.add o1 l1) o2 with
+          | true =>
+            let s' := match s2 with | [] => s1 | _ => s1 ++ s2.map (fun p => (Nat.add p.1 l1, p.2))
+            msCoalescePair b fuel (.rw b o1 (Nat.add l1 l2) s' :: rest)
+          | false =>
+            match Nat.beq b1 b && Nat.beq b2 b && Nat.beq (Nat.add o2 l2) o1 with
+            | true =>
+              let s' := match s1 with | [] => s2 | _ => s2 ++ s1.map (fun p => (Nat.add p.1 l2, p.2))
+              msCoalescePair b fuel (.rw b o2 (Nat.add l2 l1) s' :: rest)
+            | false => r1 :: msCoalescePair b fuel (r2 :: rest)
       | _, _ => r1 :: msCoalescePair b fuel (r2 :: rest)
 
 private theorem ptsTo_len_le_userVa (a : BitVec 64) (bs : List (BitVec 8)) :
@@ -870,12 +1276,18 @@ private theorem msCoalescePair_sound (ctx : MSCtx) (b : Nat) :
   | 0, _ | _ + 1, [] | _ + 1, [_] => AtomSep.Entails.refl _
   | fuel + 1, .rw b1 o1 l1 s1 :: .rw b2 o2 l2 s2 :: rest => by
     dsimp only [msCoalescePair]; split
-    · rename_i hC; simp only [Bool.and_eq_true, beq_iff_eq] at hC; rcases hC with ⟨⟨rfl, rfl⟩, rfl⟩
+    · rename_i hC; simp only [Bool.and_eq_true, Nat.beq_eq, nat_add_eq] at hC; rcases hC with ⟨⟨rfl, rfl⟩, rfl⟩
+      have hS : (match s2 with | [] => s1 | _ => s1 ++ s2.map (fun p => (Nat.add p.1 l1, p.2))) = s1 ++ s2.map (fun p => (p.1 + l1, p.2)) := by
+        cases s2 <;> simp
+      rw [hS, nat_add_eq]
       exact AtomSep.Entails.trans (Q := msMemInterp ctx (.rw b2 o1 (l1 + l2) _ :: rest))
         (AtomSep.Entails.trans (AtomSep.Entails.of_eq (by dsimp only [msMemInterp]; rw [sepConj_assoc]))
           (sepConj_mono_left _ (msCoalesceTwo_sound ctx b2 o1 l1 l2 s1 s2))) (msCoalescePair_sound ctx b2 fuel _)
     · split
-      · rename_i hC; simp only [Bool.and_eq_true, beq_iff_eq] at hC; rcases hC with ⟨⟨rfl, rfl⟩, rfl⟩
+      · rename_i hC; simp only [Bool.and_eq_true, Nat.beq_eq, nat_add_eq] at hC; rcases hC with ⟨⟨rfl, rfl⟩, rfl⟩
+        have hS : (match s1 with | [] => s2 | _ => s2 ++ s1.map (fun p => (Nat.add p.1 l2, p.2))) = s2 ++ s1.map (fun p => (p.1 + l2, p.2)) := by
+          cases s1 <;> simp
+        rw [hS, nat_add_eq]
         exact AtomSep.Entails.trans (Q := msMemInterp ctx (.rw b2 o2 (l2 + l1) _ :: rest))
           (AtomSep.Entails.trans (Q := (msRegionInterp ctx (.rw b2 o2 l2 s2) ∗ msRegionInterp ctx (.rw b2 (o2 + l2) l1 s1)) ∗ msMemInterp ctx rest)
             (by dsimp only [msMemInterp]; sep_perm)
@@ -893,7 +1305,9 @@ private def msInsertSorted (r : MSRegion) : List MSRegion → List MSRegion
   | [] => [r]
   | h :: t =>
       let (rb, ro) := msRegionKey r; let (hb, ho) := msRegionKey h
-      if rb < hb || (rb == hb && ro ≤ ho) then r :: h :: t else h :: msInsertSorted r t
+      match Nat.blt rb hb || (Nat.beq rb hb && Nat.ble ro ho) with
+      | true => r :: h :: t
+      | false => h :: msInsertSorted r t
 
 private theorem msInsertSorted_sound (ctx : MSCtx) (r : MSRegion) :
     ∀ mem : List MSRegion, (msRegionInterp ctx r ∗ msMemInterp ctx mem) ⊢ msMemInterp ctx (msInsertSorted r mem)
@@ -906,7 +1320,7 @@ private theorem msInsertSorted_sound (ctx : MSCtx) (r : MSRegion) :
 
 private def msAddRw (b off len : Nat) (slots : List (Nat × MSVal)) (mem : List MSRegion) : List MSRegion :=
   let ins := msInsertSorted (.rw b off len slots) mem
-  msCoalescePair b (ins.length + 1) ins
+  msCoalescePair b (Nat.add ins.length 1) ins
 
 private theorem msAddRw_sound (ctx : MSCtx) (b off len : Nat) (slots : List (Nat × MSVal)) (mem : List MSRegion) :
     (msRegionInterp ctx (.rw b off len slots) ∗ msMemInterp ctx mem) ⊢ msMemInterp ctx (msAddRw b off len slots mem) :=
@@ -939,7 +1353,7 @@ private theorem msFocus_frame {a : BitVec 64} {P : Dfrac → List (BitVec 8) →
 private def msCheckReadable (b off len : Nat) : List MSRegion → Bool
   | [] => false
   | .ro b' ro rLen :: rest | .rw b' ro rLen _ :: rest =>
-      (b' == b && ro ≤ off && (off - ro) + len ≤ rLen) || msCheckReadable b off len rest
+      (Nat.beq b' b && Nat.ble ro off && Nat.ble (Nat.add (Nat.sub off ro) len) rLen) || msCheckReadable b off len rest
   | .uninit _ _ _ :: rest => msCheckReadable b off len rest
 
 private theorem msCheckReadable_sound (ctx : MSCtx) (b off len : Nat) :
@@ -951,7 +1365,7 @@ private theorem msCheckReadable_sound (ctx : MSCtx) (b off len : Nat) :
   | .uninit _ _ _ :: _, h => msFocus_frame (msCheckReadable_sound ctx b off len h)
   | .ro b' ro rLen :: rest, h => by
     dsimp only [msCheckReadable] at h; rcases Bool.or_eq_true_iff.mp h with hHit | hRest
-    · simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hHit; rcases hHit with ⟨⟨rfl, hLe⟩, hBnd⟩
+    · simp only [Bool.and_eq_true, Nat.beq_eq, Nat.ble_eq, nat_add_eq, nat_sub_eq] at hHit; rcases hHit with ⟨⟨rfl, hLe⟩, hBnd⟩
       dsimp only [msMemInterp, msRegionInterp]
       refine pure_sepConj_elim_mid fun hLen => ?_
       have hFoc := ptsTo_focus_slice (base := ctx.bases b' + BitVec.ofNat 64 ro) (dq := ctx.roDq b')
@@ -970,7 +1384,7 @@ private theorem msCheckReadable_sound (ctx : MSCtx) (b off len : Nat) :
     · exact msFocus_frame (msCheckReadable_sound ctx b off len hRest)
   | .rw b' ro rLen slots :: rest, h => by
     dsimp only [msCheckReadable] at h; rcases Bool.or_eq_true_iff.mp h with hHit | hRest
-    · simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hHit; rcases hHit with ⟨⟨rfl, hLe⟩, hBnd⟩
+    · simp only [Bool.and_eq_true, Nat.beq_eq, Nat.ble_eq, nat_add_eq, nat_sub_eq] at hHit; rcases hHit with ⟨⟨rfl, hLe⟩, hBnd⟩
       dsimp only [msMemInterp, msRegionInterp]
       refine sepExists_sepConj_elim_left fun bs => pure_sepConj_elim_mid fun ⟨hLen, hSlots⟩ => ?_
       have hFoc := ptsTo_focus_slice (base := ctx.bases b' + BitVec.ofNat 64 ro) (dq := .full)
@@ -1012,17 +1426,25 @@ private theorem leBytes128_take8_drop8 (v : BitVec 128) :
 private def msLookupLoad (b off : Nat) (w : MemW) : List MSRegion → Option MSVal
   | [] => none
   | .ro b' ro rLen :: rest =>
-      if b' == b && ro ≤ off && (off - ro) + w.bytes ≤ rLen then some .any else msLookupLoad b off w rest
+      match Nat.beq b' b && Nat.ble ro off && Nat.ble (Nat.add (Nat.sub off ro) w.bytes) rLen with
+      | true => some .any
+      | false => msLookupLoad b off w rest
   | .rw b' ro rLen slots :: rest =>
-      if b' == b && ro ≤ off && (off - ro) + w.bytes ≤ rLen then
-        if w == .w64 then some ((lookupNat slots (off - ro)).getD .any)
-        else if w == .w128 then
-          match lookupNat slots (off - ro), lookupNat slots (off - ro + 8) with
-          | some (.val (.int .w64 lo)), some (.val (.int .w64 hi)) =>
-              some (.val (.v128 (hi.zeroExtend 128 <<< 64 ||| lo.zeroExtend 128)))
-          | _, _ => some .any
-        else some .any
-      else msLookupLoad b off w rest
+      match Nat.beq b' b && Nat.ble ro off && Nat.ble (Nat.add (Nat.sub off ro) w.bytes) rLen with
+      | true =>
+        match slots with
+        | [] => some .any
+        | _ =>
+          let rel := Nat.sub off ro
+          match w with
+          | .w64 => some ((lookupNat slots rel).getD .any)
+          | .w128 =>
+            match lookupNat slots rel, lookupNat slots (Nat.add rel 8) with
+            | some (.val (.int .w64 lo)), some (.val (.int .w64 hi)) =>
+                some (.val (.v128 (hi.zeroExtend 128 <<< 64 ||| lo.zeroExtend 128)))
+            | _, _ => some .any
+          | _ => some .any
+      | false => msLookupLoad b off w rest
   | .uninit _ _ _ :: rest => msLookupLoad b off w rest
 
 private theorem msLookupLoad_sound (ctx : MSCtx) (b off : Nat) (w : MemW) :
@@ -1034,35 +1456,42 @@ private theorem msLookupLoad_sound (ctx : MSCtx) (b off : Nat) (w : MemW) :
   | [], _, h => by cases h
   | .uninit _ _ _ :: _, _, h => msFocus_frame (msLookupLoad_sound ctx b off w h)
   | .ro b' ro rLen :: rest, sv, h => by
-    dsimp only [msLookupLoad] at h; split at h
-    · rename_i hHit; cases h
-      refine AtomSep.Entails.trans (msCheckReadable_sound ctx b off w.bytes (by simp [msCheckReadable, hHit]))
+    dsimp only [msLookupLoad] at h
+    cases hHit : (Nat.beq b' b && Nat.ble ro off && Nat.ble (Nat.add (Nat.sub off ro) w.bytes) rLen) with
+    | true =>
+      rw [hHit] at h; cases h
+      refine AtomSep.Entails.trans (msCheckReadable_sound ctx b off w.bytes (by simp only [msCheckReadable, hHit, Bool.true_or]))
         (sepExists_elim fun dq => sepExists_elim fun bs => pure_sepConj_elim_left fun hLen => ?_)
       refine AtomSep.Entails.trans ?_ (sepExists_intro _ dq)
       refine AtomSep.Entails.trans ?_ (sepExists_intro _ bs)
       exact pure_sepConj_intro_left ⟨hLen, trivial⟩ (AtomSep.Entails.refl _)
-    · exact msFocus_frame (msLookupLoad_sound ctx b off w h)
+    | false =>
+      rw [hHit] at h; exact msFocus_frame (msLookupLoad_sound ctx b off w h)
   | .rw b' ro rLen slots :: rest, sv, h => by
     dsimp only [msLookupLoad] at h; split at h
-    · rename_i hHit; simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hHit
-      rcases hHit with ⟨⟨rfl, hLe⟩, hBnd⟩; dsimp only [msMemInterp, msRegionInterp]
+    · rename_i hHit; simp only [Bool.and_eq_true, Nat.beq_eq, Nat.ble_eq, nat_add_eq, nat_sub_eq] at hHit
+      rcases hHit with ⟨⟨rfl, hLe⟩, hBnd⟩; dsimp only [msMemInterp, msRegionInterp]; simp only [nat_add_eq, nat_sub_eq] at h
       refine sepExists_sepConj_elim_left fun bs => pure_sepConj_elim_mid fun ⟨hLen, hSlots⟩ => ?_
       have hFoc := ptsTo_focus_slice (base := ctx.bases b' + BitVec.ofNat 64 ro) (dq := .full)
         (bs := bs) (off := off - ro) (len := w.bytes) (by omega)
       rw [bv64_add_ofNat_add, show ro + (off - ro) = off by omega] at hFoc
       have hMatch : sv.Matches ctx.bases (Val.decodeLE w ((bs.drop (off - ro)).take w.bytes)) := by
-        split at h
-        · rename_i hw64; simp only [beq_iff_eq] at hw64; subst hw64; cases h
-          cases hLk : lookupNat slots (off - ro) with
-          | none => trivial
-          | some sv0 =>
-            obtain ⟨_, hTr, v, hMv, hSl⟩ := hSlots (off - ro, sv0) (lookupNat_mem hLk)
-            simpa only [Option.getD_some, MemW.bytes, hSl, Val.decodeLE_encodeLE .w64 (MSVal.matches_w64_ty hTr hMv)] using hMv
-        · split at h
-          · rename_i hw128; simp only [beq_iff_eq] at hw128; subst hw128
-            cases hLk0 : lookupNat slots (off - ro) with
+        cases slots with
+        | nil => cases h; trivial
+        | cons sp srest =>
+          cases w with
+          | w64 =>
+            cases h
+            cases hLk : lookupNat (sp :: srest) (off - ro) with
+            | none => trivial
+            | some sv0 =>
+              obtain ⟨_, hTr, v, hMv, hSl⟩ := hSlots (off - ro, sv0) (lookupNat_mem hLk)
+              simpa only [Option.getD_some, MemW.bytes, hSl, Val.decodeLE_encodeLE .w64 (MSVal.matches_w64_ty hTr hMv)] using hMv
+          | w128 =>
+            dsimp only [] at h
+            cases hLk0 : lookupNat (sp :: srest) (off - ro) with
             | none => simp [hLk0] at h; subst h; trivial
-            | some sv0 => cases hLk8 : lookupNat slots (off - ro + 8) with
+            | some sv0 => cases hLk8 : lookupNat (sp :: srest) (off - ro + 8) with
               | none => simp [hLk0, hLk8] at h; subst h; trivial
               | some sv8 =>
                 match sv0, sv8, h with
@@ -1083,7 +1512,7 @@ private theorem msLookupLoad_sound (ctx : MSCtx) (b off : Nat) (w : MemW) :
                 | .val (.int .w64 _), .val (.int .w8 _), h | .val (.int .w64 _), .val (.int .w16 _), h
                 | .val (.int .w64 _), .val (.int .w32 _), h =>
                   simp [hLk0, hLk8] at h; subst h; trivial
-          · cases h; trivial
+          | w8 | w16 | w32 => cases h; trivial
       refine AtomSep.Entails.trans (sepConj_mono_left _ hFoc) ?_
       refine AtomSep.Entails.trans ?_ (sepExists_intro _ AtomSep.Dfrac.full)
       refine AtomSep.Entails.trans ?_ (sepExists_intro _ ((bs.drop (off - ro)).take w.bytes))
@@ -1101,9 +1530,10 @@ private def msPopRwExact (b off len : Nat) : List MSRegion → Option (List (Nat
   | r :: rest =>
       match r with
       | .rw b' ro rLen slots =>
-          if b' == b && ro == off && rLen == len then some (slots, rest)
-          else (msPopRwExact b off len rest).map fun (s, rem) => (s, r :: rem)
-      | _ => (msPopRwExact b off len rest).map fun (s, rem) => (s, r :: rem)
+          match Nat.beq b' b && Nat.beq ro off && Nat.beq rLen len with
+          | true => some (slots, rest)
+          | false => match msPopRwExact b off len rest with | none => none | some (s, rem) => some (s, r :: rem)
+      | _ => match msPopRwExact b off len rest with | none => none | some (s, rem) => some (s, r :: rem)
 
 private theorem msPopRwExact_sound (ctx : MSCtx) (b off len : Nat) :
     ∀ {mem rem : List MSRegion} {slots : List (Nat × MSVal)}, msPopRwExact b off len mem = some (slots, rem) →
@@ -1111,18 +1541,22 @@ private theorem msPopRwExact_sound (ctx : MSCtx) (b off len : Nat) :
       ((msRegionInterp ctx (.rw b off len slots) ∗ msMemInterp ctx rem) ⊢ msMemInterp ctx mem)
   | [], _, _, h => by cases h
   | r :: rest, rem, slots, h => by
-    have hTail : ((msPopRwExact b off len rest).map fun p => (p.1, r :: p.2)) = some (slots, rem) →
+    have hTail : (match msPopRwExact b off len rest with | none => none | some (s, rm) => some (s, r :: rm)) = some (slots, rem) →
         (msMemInterp ctx (r :: rest) ⊢ msRegionInterp ctx (.rw b off len slots) ∗ msMemInterp ctx rem) ∧
         ((msRegionInterp ctx (.rw b off len slots) ∗ msMemInterp ctx rem) ⊢ msMemInterp ctx (r :: rest)) := by
-      intro hm; simp only [Option.map_eq_some_iff] at hm; rcases hm with ⟨⟨s, rm⟩, hR, hEq⟩; cases hEq
-      obtain ⟨h1, h2⟩ := msPopRwExact_sound ctx b off len hR
-      exact ⟨AtomSep.Entails.trans (sepConj_mono_right _ h1) (by dsimp only [msMemInterp]; sep_perm),
-             AtomSep.Entails.trans (Q := msRegionInterp ctx r ∗ (msRegionInterp ctx (.rw b off len s) ∗ msMemInterp ctx rm))
-               (by dsimp only [msMemInterp]; sep_perm) (sepConj_mono_right _ h2)⟩
+      intro hm
+      cases hR : msPopRwExact b off len rest with
+      | none => rw [hR] at hm; cases hm
+      | some p =>
+        rcases p with ⟨s, rm⟩; rw [hR] at hm; cases hm
+        obtain ⟨h1, h2⟩ := msPopRwExact_sound ctx b off len hR
+        exact ⟨AtomSep.Entails.trans (sepConj_mono_right _ h1) (by dsimp only [msMemInterp]; sep_perm),
+               AtomSep.Entails.trans (Q := msRegionInterp ctx r ∗ (msRegionInterp ctx (.rw b off len slots) ∗ msMemInterp ctx rm))
+                 (by dsimp only [msMemInterp]; sep_perm) (sepConj_mono_right _ h2)⟩
     cases r with
     | rw b' ro rLen s0 =>
       dsimp only [msPopRwExact] at h; split at h
-      · rename_i hC; simp only [Bool.and_eq_true, beq_iff_eq] at hC; rcases hC with ⟨⟨rfl, rfl⟩, rfl⟩
+      · rename_i hC; simp only [Bool.and_eq_true, Nat.beq_eq] at hC; rcases hC with ⟨⟨rfl, rfl⟩, rfl⟩
         cases h; exact ⟨AtomSep.Entails.refl _, AtomSep.Entails.refl _⟩
       · exact hTail h
     | ro _ _ _ | uninit _ _ _ => exact hTail h
@@ -1152,99 +1586,513 @@ private theorem keccakSlicePairBytes_of_4slots {bases : Nat → BitVec 64} {bs :
 private def msRawRetCount (id : RawId) : Option Nat :=
   (arm64RawTable id).map fun (_, _, retTys) => retTys.length
 
+private def natSetOfList : List Nat → NatTrie Unit
+  | [] => .empty
+  | k :: rest => (natSetOfList rest).set k (some ())
+
+private theorem natSetOfList_sound {P : Nat → Prop} :
+    ∀ {xs : List Nat}, (∀ k ∈ xs, P k) → ∀ k, (natSetOfList xs).get? k = some () → P k
+  | [], _, _, h => by cases h
+  | x :: rest, hAll, k, h => by
+    simp only [natSetOfList, NatTrie.get?_set] at h
+    split at h
+    · rename_i hEq; subst hEq; exact hAll _ List.mem_cons_self
+    · exact natSetOfList_sound (fun y hy => hAll y (List.mem_cons_of_mem _ hy)) k h
+
+private def msRawRet1Ids : List RawId :=
+  [259, 771, 816, 819, 822, 835, 848, 935, 936, 944, 2089, 2090, 2091, 2093, 2094, 2095,
+   2184, 2186, 2324, 2452, 2594, 2888, 2889, 2890, 2891, 5153, 5248, 5504, 5828, 6024, 6092,
+   25568, 25866, 26122, 26378, 29248, 29312, 29376, 29440, 29504, 29568, 29632, 30688,
+   47372, 47420, 47612, 47885, 48112]
+
+private def msRawRet1Trie : NatTrie Unit :=
+  natSetOfList msRawRet1Ids
+
+private theorem msRawRet1Trie_sound (id : RawId) (h : msRawRet1Trie.get? id = some ()) :
+    msRawRetCount id = some 1 :=
+  natSetOfList_sound (P := fun k => msRawRetCount k = some 1) (by decide) id h
+
+private def msDropSlots (off len : Nat) : List (Nat × MSVal) → List (Nat × MSVal)
+  | [] => []
+  | (so, sv) :: rest =>
+      match Nat.ble (Nat.add so 8) off || Nat.ble (Nat.add off len) so with
+      | true => (so, sv) :: msDropSlots off len rest
+      | false => msDropSlots off len rest
+
+private theorem msDropSlots_mem {off len : Nat} :
+    ∀ {slots : List (Nat × MSVal)} {p : Nat × MSVal},
+      p ∈ msDropSlots off len slots → p ∈ slots ∧ (p.1 + 8 ≤ off ∨ off + len ≤ p.1)
+  | [], _, h => by cases h
+  | (so, sv) :: rest, p, h => by
+    dsimp only [msDropSlots] at h; split at h
+    · rename_i hD
+      simp only [Bool.or_eq_true, Nat.ble_eq, nat_add_eq] at hD
+      rcases List.mem_cons.mp h with rfl | hp'
+      · exact ⟨List.mem_cons_self, hD⟩
+      · obtain ⟨hIn, hDisj⟩ := msDropSlots_mem hp'
+        exact ⟨List.mem_cons_of_mem _ hIn, hDisj⟩
+    · obtain ⟨hIn, hDisj⟩ := msDropSlots_mem h
+      exact ⟨List.mem_cons_of_mem _ hIn, hDisj⟩
+
+private def msInsertSlot (p : Nat × MSVal) : List (Nat × MSVal) → List (Nat × MSVal)
+  | [] => [p]
+  | q :: rest =>
+      match Nat.ble p.1 q.1 with
+      | true => p :: q :: rest
+      | false => q :: msInsertSlot p rest
+
+private theorem msInsertSlot_mem {p x : Nat × MSVal} :
+    ∀ {s : List (Nat × MSVal)}, x ∈ msInsertSlot p s → x = p ∨ x ∈ s
+  | [], h => by simp [msInsertSlot] at h; exact Or.inl h
+  | q :: rest, h => by
+    dsimp only [msInsertSlot] at h; split at h
+    · rcases List.mem_cons.mp h with rfl | h'
+      · exact Or.inl rfl
+      · exact Or.inr h'
+    · rcases List.mem_cons.mp h with rfl | h'
+      · exact Or.inr List.mem_cons_self
+      · exact (msInsertSlot_mem h').elim Or.inl (fun hm => Or.inr (List.mem_cons_of_mem _ hm))
+
+private def msInsertSlots : List (Nat × MSVal) → List (Nat × MSVal) → List (Nat × MSVal)
+  | [], acc => acc
+  | p :: rest, acc => msInsertSlots rest (msInsertSlot p acc)
+
+private theorem msInsertSlots_mem {x : Nat × MSVal} :
+    ∀ {ns acc : List (Nat × MSVal)}, x ∈ msInsertSlots ns acc → x ∈ ns ∨ x ∈ acc
+  | [], _, h => Or.inr h
+  | p :: rest, acc, h => by
+    dsimp only [msInsertSlots] at h
+    rcases msInsertSlots_mem h with hR | hAcc
+    · exact Or.inl (List.mem_cons_of_mem _ hR)
+    · rcases msInsertSlot_mem hAcc with rfl | hA
+      · exact Or.inl List.mem_cons_self
+      · exact Or.inr hA
+
+private def msUpdateSlots (rel len : Nat) (newSlots s0 : List (Nat × MSVal)) : List (Nat × MSVal) :=
+  let kept := match s0 with | [] => [] | _ => msDropSlots rel len s0
+  match newSlots with
+  | [] => kept
+  | _ => msInsertSlots (newSlots.map fun p => (Nat.add p.1 rel, p.2)) kept
+
+private theorem msUpdateSlots_mem {rel len : Nat} {newSlots s0 : List (Nat × MSVal)} {p : Nat × MSVal}
+    (h : p ∈ msUpdateSlots rel len newSlots s0) :
+    (p ∈ s0 ∧ (p.1 + 8 ≤ rel ∨ rel + len ≤ p.1)) ∨ ∃ q ∈ newSlots, p = (q.1 + rel, q.2) := by
+  have hKept : p ∈ (match s0 with | [] => [] | _ => msDropSlots rel len s0) →
+      p ∈ s0 ∧ (p.1 + 8 ≤ rel ∨ rel + len ≤ p.1) := by
+    cases s0 with | nil => intro h0; cases h0 | cons _ _ => exact msDropSlots_mem
+  unfold msUpdateSlots at h
+  cases newSlots with
+  | nil => exact Or.inl (hKept h)
+  | cons _ _ =>
+    rcases msInsertSlots_mem h with hN | hK
+    · simp only [List.mem_map, nat_add_eq] at hN
+      rcases hN with ⟨q, hq, rfl⟩; exact Or.inr ⟨q, hq, rfl⟩
+    · exact Or.inl (hKept hK)
+
+private def msFastStore (b off len : Nat) (newSlots : List (Nat × MSVal)) : List MSRegion → Option (List MSRegion)
+  | [] => none
+  | .rw b1 r0 l0 s0 :: rest =>
+      match Nat.beq b1 b && Nat.ble r0 off && Nat.ble (Nat.add (Nat.sub off r0) len) l0 with
+      | true => some (.rw b1 r0 l0 (msUpdateSlots (Nat.sub off r0) len newSlots s0) :: rest)
+      | false => match rest with
+        | .uninit b2 u0 uLen :: rest2 =>
+            match Nat.beq u0 off && Nat.beq b1 b && Nat.beq b2 b && Nat.beq (Nat.add r0 l0) u0 && Nat.blt len uLen with
+            | true =>
+                let s' := match newSlots with | [] => s0 | _ => s0 ++ newSlots.map (fun p => (Nat.add p.1 l0, p.2))
+                some (.rw b r0 (Nat.add l0 len) s' :: .uninit b (Nat.add u0 len) (Nat.sub uLen len) :: rest2)
+            | false => match msFastStore b off len newSlots rest with
+              | some rem => some (.rw b1 r0 l0 s0 :: rem)
+              | none => none
+        | _ =>
+            match msFastStore b off len newSlots rest with
+            | some rem => some (.rw b1 r0 l0 s0 :: rem)
+            | none => none
+  | .uninit b1 u0 uLen :: rest =>
+      let endOff := Nat.add off len
+      let uEnd := Nat.add u0 uLen
+      match Nat.beq b1 b && Nat.ble u0 off && Nat.ble endOff uEnd with
+      | false => match msFastStore b off len newSlots rest with
+        | some rem => some (.uninit b1 u0 uLen :: rem)
+        | none => none
+      | true =>
+        match Nat.blt u0 off && Nat.blt endOff uEnd with
+        | true =>
+            some (.uninit b u0 (Nat.sub off u0) :: .rw b off len newSlots ::
+              .uninit b endOff (Nat.sub uEnd endOff) :: rest)
+        | false =>
+          match Nat.beq u0 off && Nat.blt len uLen with
+          | true => some (.rw b u0 len newSlots :: .uninit b (Nat.add u0 len) (Nat.sub uLen len) :: rest)
+          | false =>
+            match rest with
+            | .rw b2 r0 l0 s0 :: rest2 =>
+                match Nat.beq b2 b && Nat.beq uEnd r0 && Nat.beq endOff r0 && Nat.blt len uLen with
+                | true =>
+                    let s' := match s0 with | [] => newSlots | _ => newSlots ++ s0.map (fun p => (Nat.add p.1 len, p.2))
+                    some (.uninit b u0 (Nat.sub uLen len) :: .rw b off (Nat.add len l0) s' :: rest2)
+                | false => none
+            | _ => none
+  | r :: rest =>
+      match msFastStore b off len newSlots rest with
+      | some rem => some (r :: rem)
+      | none => none
+
+private theorem msFastStore_sound (ctx : MSCtx) (b off len : Nat) (patch : List (BitVec 8))
+    (newSlots : List (Nat × MSVal)) (hPLen : patch.length = len) (hNew : MSSlotsMatch ctx.bases patch newSlots) :
+    ∀ {mem mem' : List MSRegion}, msFastStore b off len newSlots mem = some mem' →
+      msMemInterp ctx mem ⊢
+        (|==> ptsToUninit (ctx.bases b + BitVec.ofNat 64 off) len) ∗
+        (ptsTo (ctx.bases b + BitVec.ofNat 64 off) .full patch -∗ msMemInterp ctx mem')
+  | [], _, h => by cases h
+  | r :: rest, mem', h => by
+    have hSkip : (match msFastStore b off len newSlots rest with | some rem => some (r :: rem) | none => none) = some mem' →
+        msMemInterp ctx (r :: rest) ⊢
+          (|==> ptsToUninit (ctx.bases b + BitVec.ofNat 64 off) len) ∗
+          (ptsTo (ctx.bases b + BitVec.ofNat 64 off) .full patch -∗ msMemInterp ctx mem') := fun hRest => by
+      cases hSub : msFastStore b off len newSlots rest with
+      | none => rw [hSub] at hRest; cases hRest
+      | some rem =>
+        rw [hSub] at hRest; cases hRest
+        have ih := msFastStore_sound ctx b off len patch newSlots hPLen hNew hSub
+        dsimp only [msMemInterp]
+        refine AtomSep.Entails.trans (sepConj_mono_right _ ih) ?_
+        refine AtomSep.Entails.trans (Q := (|==> ptsToUninit (ctx.bases b + BitVec.ofNat 64 off) len) ∗
+            ((ptsTo (ctx.bases b + BitVec.ofNat 64 off) .full patch -∗ msMemInterp ctx rem) ∗ msRegionInterp ctx r))
+          (by sep_perm) (sepConj_mono_right _ (sepImp_intro ?_))
+        exact AtomSep.Entails.trans (Q := msRegionInterp ctx r ∗
+            ((ptsTo (ctx.bases b + BitVec.ofNat 64 off) .full patch -∗ msMemInterp ctx rem) ∗
+             ptsTo (ctx.bases b + BitVec.ofNat 64 off) .full patch))
+          (by sep_perm) (sepConj_mono_right _ (sepImp_elim (AtomSep.Entails.refl _)))
+    cases r with
+    | ro _ _ _ => exact hSkip h
+    | uninit b1 u0 uLen =>
+      dsimp only [msFastStore] at h; split at h
+      · exact hSkip h
+      · rename_i hIn
+        simp only [Bool.and_eq_true, Nat.beq_eq, Nat.ble_eq, nat_add_eq] at hIn
+        rcases hIn with ⟨⟨hB1, hLe1⟩, hLe2⟩; subst hB1
+        split at h
+        · rename_i hMid; cases h
+          simp only [Bool.and_eq_true, Nat.blt_eq, nat_add_eq] at hMid
+          rcases hMid with ⟨hLt1, hLt2⟩
+          dsimp only [msMemInterp, msRegionInterp]; simp only [nat_add_eq, nat_sub_eq]
+          refine AtomSep.Entails.trans (sepConj_mono_left _ (pure_sepConj_of_entails (ptsToUninit_length_le _ _))) ?_
+          refine pure_sepConj_elim_mid fun hLen64 => ?_
+          have hSp1 : ptsToUninit (ctx.bases b1 + BitVec.ofNat 64 u0) uLen =
+              (ptsToUninit (ctx.bases b1 + BitVec.ofNat 64 u0) (off - u0) ∗
+               ptsToUninit (ctx.bases b1 + BitVec.ofNat 64 off) (u0 + uLen - off)) := by
+            conv_lhs => rw [show uLen = (off - u0) + (u0 + uLen - off) by omega]
+            rw [ptsToUninit_split _ _ _ (by omega), bv64_add_ofNat_add, show u0 + (off - u0) = off by omega]
+          have hSp2 : ptsToUninit (ctx.bases b1 + BitVec.ofNat 64 off) (u0 + uLen - off) =
+              (ptsToUninit (ctx.bases b1 + BitVec.ofNat 64 off) len ∗
+               ptsToUninit (ctx.bases b1 + BitVec.ofNat 64 (off + len)) (u0 + uLen - (off + len))) := by
+            conv_lhs => rw [show u0 + uLen - off = len + (u0 + uLen - (off + len)) by omega]
+            rw [ptsToUninit_split _ _ _ (by omega), bv64_add_ofNat_add]
+          rw [hSp1, hSp2]
+          refine AtomSep.Entails.trans (Q := ptsToUninit (ctx.bases b1 + BitVec.ofNat 64 off) len ∗
+              (ptsToUninit (ctx.bases b1 + BitVec.ofNat 64 u0) (off - u0) ∗
+               ptsToUninit (ctx.bases b1 + BitVec.ofNat 64 (off + len)) (u0 + uLen - (off + len)) ∗ msMemInterp ctx rest))
+            (by sep_perm) (sepConj_mono (bupd_intro _) (sepImp_intro ?_))
+          refine AtomSep.Entails.trans (Q := ptsToUninit (ctx.bases b1 + BitVec.ofNat 64 u0) (off - u0) ∗
+              ptsTo (ctx.bases b1 + BitVec.ofNat 64 off) .full patch ∗
+              ptsToUninit (ctx.bases b1 + BitVec.ofNat 64 (off + len)) (u0 + uLen - (off + len)) ∗ msMemInterp ctx rest)
+            (by sep_perm) (sepConj_mono_right _ (sepConj_mono_left _ (msRw_intro patch hPLen hNew)))
+        · split at h
+          · rename_i hStart; cases h
+            simp only [Bool.and_eq_true, Nat.beq_eq, Nat.blt_eq] at hStart
+            rcases hStart with ⟨rfl, hLt⟩
+            dsimp only [msMemInterp, msRegionInterp]; simp only [nat_add_eq, nat_sub_eq]
+            refine AtomSep.Entails.trans (sepConj_mono_left _ (pure_sepConj_of_entails (ptsToUninit_length_le _ _))) ?_
+            refine pure_sepConj_elim_mid fun hLen64 => ?_
+            have hSp : ptsToUninit (ctx.bases b1 + BitVec.ofNat 64 u0) uLen =
+                (ptsToUninit (ctx.bases b1 + BitVec.ofNat 64 u0) len ∗
+                 ptsToUninit (ctx.bases b1 + BitVec.ofNat 64 (u0 + len)) (uLen - len)) := by
+              conv_lhs => rw [show uLen = len + (uLen - len) by omega]
+              rw [ptsToUninit_split _ _ _ (by omega), bv64_add_ofNat_add]
+            rw [hSp]
+            refine AtomSep.Entails.trans (Q := ptsToUninit (ctx.bases b1 + BitVec.ofNat 64 u0) len ∗
+                (ptsToUninit (ctx.bases b1 + BitVec.ofNat 64 (u0 + len)) (uLen - len) ∗ msMemInterp ctx rest))
+              (by sep_perm) (sepConj_mono (bupd_intro _) (sepImp_intro ?_))
+            refine AtomSep.Entails.trans (Q := ptsTo (ctx.bases b1 + BitVec.ofNat 64 u0) .full patch ∗
+                ptsToUninit (ctx.bases b1 + BitVec.ofNat 64 (u0 + len)) (uLen - len) ∗ msMemInterp ctx rest)
+              (by sep_perm) (sepConj_mono_left _ (msRw_intro patch hPLen hNew))
+          · cases rest with
+            | nil => cases h
+            | cons r2 rest2 =>
+              cases r2 with
+              | ro _ _ _ => cases h
+              | uninit _ _ _ => cases h
+              | rw b2 r0 l0 s0 =>
+                dsimp only [] at h; split at h
+                · rename_i hPre; cases h
+                  simp only [Bool.and_eq_true, Nat.beq_eq, Nat.blt_eq, nat_add_eq] at hPre
+                  rcases hPre with ⟨⟨⟨hB2, hAdj⟩, hOffEnd⟩, hLt⟩; subst b2
+                  dsimp only [msMemInterp]; simp only [nat_add_eq, nat_sub_eq]
+                  refine AtomSep.Entails.trans (sepConj_mono_left _ (pure_sepConj_of_entails (ptsToUninit_length_le _ _))) ?_
+                  refine pure_sepConj_elim_mid fun hLen64 => ?_
+                  have hSp : ptsToUninit (ctx.bases b1 + BitVec.ofNat 64 u0) uLen =
+                      (ptsToUninit (ctx.bases b1 + BitVec.ofNat 64 u0) (uLen - len) ∗
+                       ptsToUninit (ctx.bases b1 + BitVec.ofNat 64 off) len) := by
+                    conv_lhs => rw [show uLen = (uLen - len) + len by omega]
+                    rw [ptsToUninit_split _ _ _ (by omega), bv64_add_ofNat_add, show u0 + (uLen - len) = off by omega]
+                  rw [show msRegionInterp ctx (.uninit b1 u0 uLen) = ptsToUninit (ctx.bases b1 + BitVec.ofNat 64 u0) uLen from rfl, hSp]
+                  refine AtomSep.Entails.trans (Q := ptsToUninit (ctx.bases b1 + BitVec.ofNat 64 off) len ∗
+                      (ptsToUninit (ctx.bases b1 + BitVec.ofNat 64 u0) (uLen - len) ∗
+                       msRegionInterp ctx (.rw b1 r0 l0 s0) ∗ msMemInterp ctx rest2))
+                    (by sep_perm) (sepConj_mono (bupd_intro _) (sepImp_intro ?_))
+                  have hCoal := msCoalesceTwo_sound ctx b1 off len l0 newSlots s0
+                  rw [hOffEnd] at hCoal
+                  have hS' : ∀ s : List (Nat × MSVal),
+                      (match s with | [] => newSlots | _ => newSlots ++ s.map (fun p => (p.1 + len, p.2))) =
+                      newSlots ++ s.map (fun p => (p.1 + len, p.2)) := fun s => by cases s <;> simp
+                  rw [hS' s0]
+                  refine AtomSep.Entails.trans (Q := ptsToUninit (ctx.bases b1 + BitVec.ofNat 64 u0) (uLen - len) ∗
+                      (ptsTo (ctx.bases b1 + BitVec.ofNat 64 off) .full patch ∗ msRegionInterp ctx (.rw b1 r0 l0 s0)) ∗
+                      msMemInterp ctx rest2) (by sep_perm) ?_
+                  refine AtomSep.Entails.trans (sepConj_mono_right _ (sepConj_mono_left _ (AtomSep.Entails.trans
+                      (sepConj_mono_left _ (msRw_intro patch hPLen hNew)) hCoal))) ?_
+                  rw [show msRegionInterp ctx (.uninit b1 u0 (uLen - len)) =
+                        ptsToUninit (ctx.bases b1 + BitVec.ofNat 64 u0) (uLen - len) from rfl]
+                  sep_perm
+                · cases h
+    | rw b' ro rLen slots =>
+      dsimp only [msFastStore] at h; split at h
+      · rename_i hHit; cases h
+        simp only [Bool.and_eq_true, Nat.beq_eq, Nat.ble_eq, nat_add_eq, nat_sub_eq] at hHit
+        rcases hHit with ⟨⟨rfl, hLe⟩, hBnd⟩; dsimp only [msMemInterp, msRegionInterp]; simp only [nat_sub_eq]
+        refine sepExists_sepConj_elim_left fun bs => pure_sepConj_elim_mid fun ⟨hLen, hSlots⟩ => ?_
+        refine AtomSep.Entails.trans (sepConj_mono_left _ (pure_sepConj_of_entails (ptsTo_length_le _ _ _))) ?_
+        refine pure_sepConj_elim_mid fun hLen64 => ?_
+        have hSp := ptsTo_split_slice (base := ctx.bases b' + BitVec.ofNat 64 ro) (dq := .full)
+          (bs := bs) (off := off - ro) (len := len) (by omega) hLen64
+        rw [bv64_add_ofNat_add, show ro + (off - ro) = off by omega] at hSp
+        rw [hSp]
+        have hUnLen : ((bs.drop (off - ro)).take len).length = len := by
+          simp [List.length_take, List.length_drop, hLen]; omega
+        have hUn : ptsTo (ctx.bases b' + BitVec.ofNat 64 off) .full ((bs.drop (off - ro)).take len) ⊢
+            |==> ptsToUninit (ctx.bases b' + BitVec.ofNat 64 off) len := by
+          have h0 := AtomSep.IPM.ptsTo_to_uninit (ctx.bases b' + BitVec.ofNat 64 off) ((bs.drop (off - ro)).take len)
+          rw [hUnLen] at h0; exact h0
+        refine AtomSep.Entails.trans (Q := ptsTo (ctx.bases b' + BitVec.ofNat 64 off) .full ((bs.drop (off - ro)).take len) ∗
+            (ptsTo (ctx.bases b' + BitVec.ofNat 64 ro) .full (bs.take (off - ro)) ∗
+             ptsTo (ctx.bases b' + BitVec.ofNat 64 ro + BitVec.ofNat 64 (off - ro + len)) .full (bs.drop (off - ro + len)) ∗
+             msMemInterp ctx rest)) (by sep_perm) (sepConj_mono hUn (sepImp_intro ?_))
+        have hMg := ptsTo_merge_slice (base := ctx.bases b' + BitVec.ofNat 64 ro) (dq := .full)
+          (bs := bs) (patch := patch) (off := off - ro) (len := len) (by omega) hLen64 hPLen
+        rw [bv64_add_ofNat_add, show ro + (off - ro) = off by omega] at hMg
+        refine AtomSep.Entails.trans (Q := (ptsTo (ctx.bases b' + BitVec.ofNat 64 ro) .full (bs.take (off - ro)) ∗
+            ptsTo (ctx.bases b' + BitVec.ofNat 64 off) .full patch ∗
+            ptsTo (ctx.bases b' + BitVec.ofNat 64 ro + BitVec.ofNat 64 (off - ro + len)) .full (bs.drop (off - ro + len))) ∗
+            msMemInterp ctx rest) (by sep_perm) ?_
+        rw [hMg]
+        exact sepConj_mono_left _ (msRw_intro (updateBytes bs (off - ro) patch)
+          ((updateBytes_length (by omega)).trans hLen) fun p hp => by
+            rcases msUpdateSlots_mem hp with ⟨hpIn, hDisjP⟩ | ⟨q, hq, rfl⟩
+            · obtain ⟨hPLen', hTr, v, hMv, hSl⟩ := hSlots p hpIn
+              refine ⟨by rw [updateBytes_length (by omega)]; exact hPLen', hTr, v, hMv, ?_⟩
+              rw [updateBytes_slice_disjoint (by rw [hPLen]; omega) (by rw [hPLen]; exact hDisjP), hSl]
+            · obtain ⟨hQLen, hTr, v, hMv, hSl⟩ := hNew q hq
+              refine ⟨by rw [updateBytes_length (by omega)]; omega, hTr, v, hMv, ?_⟩
+              have hUp := updateBytes_slice_eq (bs := bs) (off := off - ro) (patch := patch) (by omega)
+              have hSlice := congrArg (fun l => (l.drop q.1).take 8) hUp
+              rw [List.drop_take, List.drop_drop, List.take_take, Nat.min_eq_left (by omega),
+                show off - ro + q.1 = q.1 + (off - ro) by omega] at hSlice
+              rw [hSlice, hSl])
+      · cases rest with
+        | nil => exact hSkip h
+        | cons r2 rest2 =>
+          cases r2 with
+          | ro _ _ _ => exact hSkip h
+          | rw _ _ _ _ => exact hSkip h
+          | uninit b2 u0 uLen =>
+            dsimp only [] at h; split at h
+            · rename_i hExt; cases h
+              simp only [Bool.and_eq_true, Nat.beq_eq, Nat.blt_eq, nat_add_eq] at hExt
+              rcases hExt with ⟨⟨⟨⟨hOff, hB1⟩, hB2⟩, hAdj⟩, hLt⟩
+              subst b' b2 u0 off
+              dsimp only [msMemInterp]; simp only [nat_add_eq, nat_sub_eq]
+              refine AtomSep.Entails.trans (sepConj_mono_right _
+                (sepConj_mono_left _ (pure_sepConj_of_entails (ptsToUninit_length_le _ _)))) ?_
+              refine AtomSep.Entails.trans (AtomSep.Entails.of_eq (sepConj_comm _ _)) ?_
+              refine AtomSep.Entails.trans (AtomSep.Entails.of_eq (sepConj_assoc _ _ _)) ?_
+              refine pure_sepConj_elim_mid fun hLen64 => ?_
+              have hSp : ptsToUninit (ctx.bases b + BitVec.ofNat 64 (ro + rLen)) uLen =
+                  (ptsToUninit (ctx.bases b + BitVec.ofNat 64 (ro + rLen)) len ∗
+                   ptsToUninit (ctx.bases b + BitVec.ofNat 64 (ro + rLen + len)) (uLen - len)) := by
+                conv_lhs => rw [show uLen = len + (uLen - len) by omega]
+                rw [ptsToUninit_split _ _ _ (by omega), bv64_add_ofNat_add]
+              rw [show msRegionInterp ctx (.uninit b (ro + rLen) uLen) =
+                    ptsToUninit (ctx.bases b + BitVec.ofNat 64 (ro + rLen)) uLen from rfl, hSp]
+              refine AtomSep.Entails.trans (Q := ptsToUninit (ctx.bases b + BitVec.ofNat 64 (ro + rLen)) len ∗
+                  (msRegionInterp ctx (.rw b ro rLen slots) ∗
+                   ptsToUninit (ctx.bases b + BitVec.ofNat 64 (ro + rLen + len)) (uLen - len) ∗
+                   msMemInterp ctx rest2)) (by sep_perm) (sepConj_mono (bupd_intro _) (sepImp_intro ?_))
+              have hCoal := msCoalesceTwo_sound ctx b ro rLen len slots newSlots
+              have hS' : ∀ ns : List (Nat × MSVal),
+                  (match ns with | [] => slots | _ => slots ++ ns.map (fun p => (p.1 + rLen, p.2))) =
+                  slots ++ ns.map (fun p => (p.1 + rLen, p.2)) := fun ns => by cases ns <;> simp
+              rw [hS' newSlots]
+              refine AtomSep.Entails.trans (Q := (msRegionInterp ctx (.rw b ro rLen slots) ∗
+                  ptsTo (ctx.bases b + BitVec.ofNat 64 (ro + rLen)) .full patch) ∗
+                  (ptsToUninit (ctx.bases b + BitVec.ofNat 64 (ro + rLen + len)) (uLen - len) ∗ msMemInterp ctx rest2))
+                (by sep_perm) ?_
+              refine AtomSep.Entails.trans (sepConj_mono_left _ (AtomSep.Entails.trans
+                  (sepConj_mono_right _ (msRw_intro patch hPLen hNew)) hCoal)) ?_
+              rw [show msRegionInterp ctx (.uninit b (ro + rLen + len) (uLen - len)) =
+                    ptsToUninit (ctx.bases b + BitVec.ofNat 64 (ro + rLen + len)) (uLen - len) from rfl]
+              sep_perm
+            · exact hSkip h
+
 private def msStepKeccakCall (outLen maxLen : Nat) (bDesc : Nat) (oDesc : BitVec 64)
     (bOut1 : Nat) (oOut1 : BitVec 64) (bOut2 : Nat) (oOut2 : BitVec 64) (mem : List MSRegion) :
     Option (List MSVal × List MSRegion) := do
   let rem1 ← msCarveUninit bOut1 oOut1.toNat outLen mem
   let rem2 ← msCarveUninit bOut2 oOut2.toNat outLen rem1
-  let (dSlots, rem3) ← msPopRwExact bDesc oDesc.toNat 32 (msSplitAt bDesc (oDesc.toNat + 32) (msSplitAt bDesc oDesc.toNat rem2))
+  let (dSlots, rem3) ← msPopRwExact bDesc oDesc.toNat 32 (msSplitAt bDesc (Nat.add oDesc.toNat 32) (msSplitAt bDesc oDesc.toNat rem2))
   match lookupNat dSlots 0, lookupNat dSlots 8, lookupNat dSlots 16, lookupNat dSlots 24 with
   | some (.ptr bSrc oSrc), some (.val (.int .w64 lenSrc)),
     some (.ptr bSrc2 oSrc2), some (.val (.int .w64 lenSrc2)) =>
-      if bSrc == bSrc2 && oSrc == oSrc2 && lenSrc == lenSrc2 &&
-          lenSrc.toNat < maxLen && msCheckReadable bSrc oSrc.toNat lenSrc.toNat rem3 then
+      match Nat.beq bSrc bSrc2 && Nat.beq oSrc.toNat oSrc2.toNat && Nat.beq lenSrc.toNat lenSrc2.toNat &&
+          Nat.blt lenSrc.toNat maxLen && msCheckReadable bSrc oSrc.toNat lenSrc.toNat rem3 with
+      | true =>
         let mBack := msAddRw bDesc oDesc.toNat 32 dSlots rem3
         some ([.any], msAddRw bOut2 oOut2.toNat outLen [] (msAddRw bOut1 oOut1.toNat outLen [] mBack))
-      else none
+      | false => none
   | _, _, _, _ => none
 
 private def msStepCall (sym cc : Nat) (args : List MSVal) (mem : List MSRegion) :
     Option (List MSVal × List MSRegion) :=
-  if cc != 1 then none
-  else match sym, args with
-  | 2, [.ptr bd od, _, .val (.int .w64 n)] =>
-      (msCarveUninit bd od.toNat n.toNat mem).map fun rem => ([.ptr bd od], msAddRw bd od.toNat n.toNat [] rem)
-  | 4, [.ptr bd od, .ptr bs os, .val (.int .w64 n)] =>
-      match msCarveUninit bd od.toNat n.toNat mem with
-      | some rem => if msCheckReadable bs os.toNat n.toNat rem then some ([.ptr bd od], msAddRw bd od.toNat n.toNat [] rem) else none
-      | none => none
-  | 0, [.ptr bDesc oDesc, .ptr bOut1 oOut1, .ptr bOut2 oOut2] =>
-      msStepKeccakCall 32 (2 ^ 32) bDesc oDesc bOut1 oOut1 bOut2 oOut2 mem
-  | 1, [.ptr bDesc oDesc, .ptr bOut1 oOut1, .ptr bOut2 oOut2] =>
-      msStepKeccakCall 64 72 bDesc oDesc bOut1 oOut1 bOut2 oOut2 mem
-  | _, _ => none
+  match Nat.beq cc 1 with
+  | false => none
+  | true => match sym, args with
+    | 2, [.ptr bd od, _, .val (.int .w64 n)] =>
+        (msCarveUninit bd od.toNat n.toNat mem).map fun rem => ([.ptr bd od], msAddRw bd od.toNat n.toNat [] rem)
+    | 4, [.ptr bd od, .ptr bs os, .val (.int .w64 n)] =>
+        match msCarveUninit bd od.toNat n.toNat mem with
+        | some rem => match msCheckReadable bs os.toNat n.toNat rem with
+          | true => some ([.ptr bd od], msAddRw bd od.toNat n.toNat [] rem)
+          | false => none
+        | none => none
+    | 0, [.ptr bDesc oDesc, .ptr bOut1 oOut1, .ptr bOut2 oOut2] =>
+        msStepKeccakCall 32 (2 ^ 32) bDesc oDesc bOut1 oOut1 bOut2 oOut2 mem
+    | 1, [.ptr bDesc oDesc, .ptr bOut1 oOut1, .ptr bOut2 oOut2] =>
+        msStepKeccakCall 64 72 bDesc oDesc bOut1 oOut1 bOut2 oOut2 mem
+    | _, _ => none
 
-private def msEnvGet (senv : List MSVal) (i : VarId) : MSVal := senv.getD i .any
-
-private theorem msEnvGet_matches {bases : Nat → BitVec 64} :
+private theorem list_getD_matches {bases : Nat → BitVec 64} :
     ∀ {senv : List MSVal} {env : List Val} (i : VarId),
-      List.Forall₂ (MSVal.Matches bases) senv env → (msEnvGet senv i).Matches bases (envGet env i)
+      List.Forall₂ (MSVal.Matches bases) senv env → (senv.getD i .any).Matches bases (envGet env i)
   | [], [], _, .nil => trivial
   | _ :: _, _ :: _, 0, .cons hm _ => hm
-  | _ :: _, _ :: _, i + 1, .cons _ hr => msEnvGet_matches i hr
+  | _ :: _, _ :: _, i + 1, .cons _ hr => list_getD_matches i hr
 
-private theorem msEnvGetList_matches {bases : Nat → BitVec 64} {senv : List MSVal} {env : List Val}
-    (hEnv : List.Forall₂ (MSVal.Matches bases) senv env) (vs : List VarId) :
-    List.Forall₂ (MSVal.Matches bases) (vs.map (msEnvGet senv)) (envGetList env vs) := by
+private theorem chunkEnv_getD_matches {bases : Nat → BitVec 64} {fe : ChunkEnv MSVal} {env : List Val}
+    (i : VarId) (hEnv : List.Forall₂ (MSVal.Matches bases) fe.toList env) :
+    (fe.getD i .any).Matches bases (envGet env i) := by
+  rw [ChunkEnv.equiv_getD (rfl : fe.Equiv fe.toList)]
+  exact list_getD_matches i hEnv
+
+private theorem chunkEnv_getDList_matches {bases : Nat → BitVec 64} {fe : ChunkEnv MSVal} {env : List Val}
+    (hEnv : List.Forall₂ (MSVal.Matches bases) fe.toList env) (vs : List VarId) :
+    List.Forall₂ (MSVal.Matches bases) (vs.map fun i => fe.getD i .any) (envGetList env vs) := by
   induction vs with
   | nil => exact .nil
-  | cons i _ ih => exact .cons (msEnvGet_matches i hEnv) ih
+  | cons i _ ih => exact .cons (chunkEnv_getD_matches i hEnv) ih
 
-private def msStepOps : List Op → List MSVal → List MSRegion → Option (List MSVal × List MSRegion)
-  | [], senv, mem => some (senv, mem)
-  | .pure pOp argVars :: rest, senv, mem =>
-      msStepOps rest (evalMSPure pOp (argVars.map (msEnvGet senv)) :: senv) mem
-  | .undef _ :: rest, senv, mem => msStepOps rest (.any :: senv) mem
-  | .load w addrVar :: rest, senv, mem =>
-      match msEnvGet senv addrVar with
-      | .ptr b off => (msLookupLoad b off.toNat w mem).bind fun sv => msStepOps rest (sv :: senv) mem
-      | _ => none
-  | .store w addrVar valVar :: rest, senv, mem =>
-      match msEnvGet senv addrVar with
+private def msStoreSlots (w : MemW) (sv : MSVal) : List (Nat × MSVal) :=
+  match w with
+  | .w64 => match sv.isTrackable with | true => [(0, sv)] | false => []
+  | .w128 =>
+      match sv with
+      | .val (.v128 v) => [(0, .val (.int .w64 (v.truncate 64))), (8, .val (.int .w64 ((v >>> 64).truncate 64)))]
+      | _ => []
+  | _ => []
+
+private def strictChunkEnv {α β : Type} (fe : ChunkEnv α) (k : ChunkEnv α → β) : β :=
+  match fe with
+  | .c0 r => k (.c0 r) | .c1 a0 r => k (.c1 a0 r)
+  | .c2 a0 a1 r => k (.c2 a0 a1 r) | .c3 a0 a1 a2 r => k (.c3 a0 a1 a2 r)
+  | .c4 a0 a1 a2 a3 r => k (.c4 a0 a1 a2 a3 r) | .c5 a0 a1 a2 a3 a4 r => k (.c5 a0 a1 a2 a3 a4 r)
+  | .c6 a0 a1 a2 a3 a4 a5 r => k (.c6 a0 a1 a2 a3 a4 a5 r)
+  | .c7 a0 a1 a2 a3 a4 a5 a6 r => k (.c7 a0 a1 a2 a3 a4 a5 a6 r)
+
+private theorem strictChunkEnv_eq {α β : Type} (fe : ChunkEnv α) (k : ChunkEnv α → β) :
+    strictChunkEnv fe k = k fe := by
+  cases fe <;> rfl
+
+private theorem encForceTrie_eq {α β : Type} (t : NatTrie α) (k : NatTrie α → β) :
+    MlKemV5RejKeccak.forceTrie t k = k t := by
+  cases t <;> rfl
+
+private theorem enc_land7_eq_mod8 (n : Nat) : Nat.land n 7 = n % 8 :=
+  Nat.and_two_pow_sub_one_eq_mod n 3
+
+private def msStepOpsFast (rawTrie : NatTrie Unit) :
+    List Op → ChunkEnv MSVal → List MSRegion → Option (ChunkEnv MSVal × List MSRegion)
+  | [], fe, mem => some (fe, mem)
+  | .pure pOp argVars :: rest, fe, mem =>
+      strictChunkEnv (fe.push (evalMSPure pOp (fe.getList .any argVars))) fun fe' =>
+        msStepOpsFast rawTrie rest fe' mem
+  | .undef _ :: rest, fe, mem =>
+      strictChunkEnv (fe.push .any) fun fe' =>
+        msStepOpsFast rawTrie rest fe' mem
+  | .load w addrVar :: rest, fe, mem =>
+      match fe.getD addrVar .any with
       | .ptr b off =>
-          let sv := msEnvGet senv valVar
-          (msCarveUninit b off.toNat w.bytes mem).bind fun rem =>
-            let slots :=
-              if w == .w64 && sv.isTrackable then [(0, sv)]
-              else if w == .w128 then
-                match sv with
-                | .val (.v128 v) => [(0, .val (.int .w64 (v.truncate 64))), (8, .val (.int .w64 ((v >>> 64).truncate 64)))]
-                | _ => []
-              else []
-            msStepOps rest senv (msAddRw b off.toNat w.bytes slots rem)
+          match msLookupLoad b off.toNat w mem with
+          | none => none
+          | some sv =>
+              strictChunkEnv (fe.push sv) fun fe' =>
+                msStepOpsFast rawTrie rest fe' mem
       | _ => none
-  | .isaRaw id _ :: rest, senv, mem =>
-      (msRawRetCount id).bind fun n => msStepOps rest (List.replicate n .any ++ senv) mem
-  | .call sym cc argVars :: rest, senv, mem =>
-      (msStepCall sym cc (argVars.map (msEnvGet senv)) mem).bind fun (rets, mem') =>
-        msStepOps rest (rets.reverse ++ senv) mem'
+  | .store w addrVar valVar :: rest, fe, mem =>
+      match fe.getD addrVar .any with
+      | .ptr b off =>
+          let slots := msStoreSlots w (fe.getD valVar .any)
+          match msFastStore b off.toNat w.bytes slots mem with
+          | some mem' => msStepOpsFast rawTrie rest fe mem'
+          | none =>
+              match msCarveUninit b off.toNat w.bytes mem with
+              | none => none
+              | some rem => msStepOpsFast rawTrie rest fe (msAddRw b off.toNat w.bytes slots rem)
+      | _ => none
+  | .isaRaw id _ :: rest, fe, mem =>
+      match rawTrie.get? id with
+      | some () =>
+          strictChunkEnv (fe.push .any) fun fe' =>
+            msStepOpsFast rawTrie rest fe' mem
+      | none =>
+          match msRawRetCount id with
+          | none => none
+          | some 1 =>
+              strictChunkEnv (fe.push .any) fun fe' =>
+                msStepOpsFast rawTrie rest fe' mem
+          | some n => msStepOpsFast rawTrie rest (fe.pushList (List.replicate n .any)) mem
+  | .call sym cc argVars :: rest, fe, mem =>
+      match msStepCall sym cc (fe.getList .any argVars) mem with
+      | none => none
+      | some (rets, mem') => msStepOpsFast rawTrie rest (fe.pushList rets) mem'
   | _ :: _, _, _ => none
 
-private def msRun (fn : V4Fn) (stopBlk : BlockId) :
+private def msRunFast (blkTree : IdxTree V4Block) (rawTrie : NatTrie Unit) (stopBlk : BlockId) :
     Nat → BlockId → List MSVal → List MSRegion → Option (List MSVal × List MSRegion)
   | 0, _, _, _ => none
   | fuel + 1, bid, sargs, mem =>
-      if bid == stopBlk then some (sargs, mem)
-      else (fn.blocks[bid]?).bind fun blk =>
-        (msStepOps blk.ops sargs.reverse mem).bind fun (senv', mem') =>
-          match blk.term with
-          | .br tgt argVars => msRun fn stopBlk fuel tgt (argVars.map (msEnvGet senv')) mem'
-          | .condBr cond tBlk tArgs fBlk fArgs =>
-              match msEnvGet senv' cond with
-              | .val (.bool true) => msRun fn stopBlk fuel tBlk (tArgs.map (msEnvGet senv')) mem'
-              | .val (.bool false) => msRun fn stopBlk fuel fBlk (fArgs.map (msEnvGet senv')) mem'
-              | _ => none
-          | _ => none
+      match Nat.beq bid stopBlk with
+      | true => some (sargs, mem)
+      | false => match blkTree.get? bid with
+        | none => none
+        | some blk =>
+            match msStepOpsFast rawTrie blk.ops (ChunkEnv.ofArgs sargs) mem with
+            | none => none
+            | some (fe', mem') =>
+                match blk.term with
+                | .br tgt argVars => msRunFast blkTree rawTrie stopBlk fuel tgt (fe'.getList .any argVars) mem'
+                | .condBr cond tBlk tArgs fBlk fArgs =>
+                    match fe'.getD cond .any with
+                    | .val (.bool true) => msRunFast blkTree rawTrie stopBlk fuel tBlk (fe'.getList .any tArgs) mem'
+                    | .val (.bool false) => msRunFast blkTree rawTrie stopBlk fuel fBlk (fe'.getList .any fArgs) mem'
+                    | _ => none
+                | _ => none
 
 private theorem sepConj_pure_false_right {P Q : SepProp} : (P ∗ ⌜False⌝) ⊢ Q :=
   AtomSep.Entails.trans (AtomSep.Entails.of_eq (sepConj_comm _ _)) (pure_sepConj_elim_left False.elim)
@@ -1325,11 +2173,11 @@ private theorem msStepKeccakCall_sound (pl : LinkPlacement) (ctx : MSCtx) (ab : 
                 cases wd24 with
                 | w64 =>
                   dsimp only [] at hStep; split at hStep
-                  · rename_i hCond; simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hCond
+                  · rename_i hCond; simp only [Bool.and_eq_true, Nat.beq_eq, Nat.blt_eq, bv_toNat_eq_iff] at hCond
                     rcases hCond with ⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hLenMax⟩, hRd⟩; cases hStep
                     have hP1 := msCarveUninit_sound ctx bOut1 oOut1.toNat outLen hC1
                     have hP2 := msCarveUninit_sound ctx bOut2 oOut2.toNat outLen hC2
-                    have hSp := AtomSep.Entails.trans (msSplitAt_sound ctx bDesc oDesc.toNat rem2) (msSplitAt_sound ctx bDesc (oDesc.toNat + 32) _)
+                    have hSp := AtomSep.Entails.trans (msSplitAt_sound ctx bDesc oDesc.toNat rem2) (msSplitAt_sound ctx bDesc (Nat.add oDesc.toNat 32) _)
                     obtain ⟨hPopL, _⟩ := msPopRwExact_sound ctx bDesc oDesc.toNat 32 hPop
                     have hRdS := msCheckReadable_sound ctx bSrc oSrc.toNat lenSrc.toNat hRd
                     simp only [BitVec.ofNat_toNat, BitVec.setWidth_eq] at hP1 hP2 hRdS
@@ -1398,20 +2246,20 @@ private theorem msStepKeccakCall_sound (pl : LinkPlacement) (ctx : MSCtx) (ab : 
 
 private theorem msStepCall_sound (pl : LinkPlacement) (ctx : MSCtx) (ab : AllocaId → BitVec 64)
     (sym cc : Nat) (argVars : List VarId) (rest : List Op)
-    {senv : List MSVal} {env : List Val} {mem mem' : List MSRegion} {rets : List MSVal} {k : List Val → SepProp}
-    (hEnv : List.Forall₂ (MSVal.Matches ctx.bases) senv env)
-    (hStep : msStepCall sym cc (argVars.map (msEnvGet senv)) mem = some (rets, mem'))
+    {fe : ChunkEnv MSVal} {env : List Val} {mem mem' : List MSRegion} {rets : List MSVal} {k : List Val → SepProp}
+    (hEnv : List.Forall₂ (MSVal.Matches ctx.bases) fe.toList env)
+    (hStep : msStepCall sym cc (argVars.map fun i => fe.getD i .any) mem = some (rets, mem'))
     (hCont : ∀ retVals : List Val, List.Forall₂ (MSVal.Matches ctx.bases) rets retVals →
       msMemInterp ctx mem' ⊢ wpOps arm64V4Arch .erased (kyberEncDivEnvCtx pl) { tlsBase := 0#64 } ab
         (fun _ _ => False) rest (retVals.reverse ++ env) k) :
     msMemInterp ctx mem ⊢ wpOps arm64V4Arch .erased (kyberEncDivEnvCtx pl) { tlsBase := 0#64 } ab
       (fun _ _ => False) (.call sym cc argVars :: rest) env k := by
-  have hArgs := msEnvGetList_matches hEnv argVars
+  have hArgs := chunkEnv_getDList_matches hEnv argVars
   dsimp only [msStepCall] at hStep
   split at hStep
   · cases hStep
-  rename_i hCcNe
-  have hCc : cc = 1 := by simpa using hCcNe
+  rename_i hCcEq
+  have hCc : cc = 1 := Nat.beq_eq.mp hCcEq
   subst hCc
   split at hStep
   · rename_i _ bd od _ n hEqArgs; rw [hEqArgs] at hArgs
@@ -1515,90 +2363,148 @@ private theorem forall2_reverse {α β : Type} {R : α → β → Prop} :
   | [], [], .nil => .nil
   | _ :: _, _ :: _, .cons h hs => by simpa only [List.reverse_cons] using forall2_append (forall2_reverse hs) (.cons h .nil)
 
-private theorem msStepOps_sound (pl : LinkPlacement) (ctx : MSCtx) (ab : AllocaId → BitVec 64)
+private theorem msStepOpsFast_sound (pl : LinkPlacement) (ctx : MSCtx) (ab : AllocaId → BitVec 64)
+    (rawTrie : NatTrie Unit) (hRaw : ∀ id, rawTrie.get? id = some () → msRawRetCount id = some 1)
     (hAb0 : ctx.bases 0 = ab 0)
     (hSym : ∀ s b o, msSymMap s = some (.ptr b o) → ctx.bases b + o = (kyberEncDivEnvCtx pl).symAddr s) :
-    ∀ (ops : List Op) {senv senv' : List MSVal} {env : List Val} {mem mem' : List MSRegion} {k : List Val → SepProp},
-      List.Forall₂ (MSVal.Matches ctx.bases) senv env → msStepOps ops senv mem = some (senv', mem') →
-      (∀ env' : List Val, List.Forall₂ (MSVal.Matches ctx.bases) senv' env' → msMemInterp ctx mem' ⊢ k env') →
-      msMemInterp ctx mem ⊢ wpOps arm64V4Arch .erased (kyberEncDivEnvCtx pl) { tlsBase := 0#64 } ab (fun _ _ => False) ops env k
-  | [], _, _, env, _, _, _, hEnv, hStep, hCont => by
+    ∀ (ops : List Op) {fe fe' : ChunkEnv MSVal} {env : List Val} {mem mem' : List MSRegion} {k : List Val → SepProp},
+      List.Forall₂ (MSVal.Matches ctx.bases) fe.toList env → msStepOpsFast rawTrie ops fe mem = some (fe', mem') →
+      (∀ env' : List Val, List.Forall₂ (MSVal.Matches ctx.bases) fe'.toList env' → msMemInterp ctx mem' ⊢ k env') →
+      msMemInterp ctx mem ⊢ wpOps arm64V4Arch .erased (kyberEncDivEnvCtx pl) { tlsBase := 0#64 } ab (fun _ _ => False) ops env k := by
+  intro ops
+  induction ops with
+  | nil =>
+    intro fe fe' env mem mem' k hEnv hStep hCont
     cases hStep; exact wpOps_nil_erased (hCont env hEnv)
-  | .pure pOp argVars :: rest, _, _, _, _, _, _, hEnv, hStep, hCont =>
-    wpOps_cons_pure_erased (msStepOps_sound pl ctx ab hAb0 hSym rest
-      (.cons (evalMSPure_sound (tls := 0#64) hAb0 hSym pOp (msEnvGetList_matches hEnv argVars)) hEnv) hStep hCont)
-  | .undef _ :: rest, _, _, _, _, _, _, hEnv, hStep, hCont =>
-    ProofLib.Arm64.V4.ErasedSteps.wpOps_cons_undef_erased _ _ _ _ _ _ _ _ _ fun _ _ =>
-      msStepOps_sound pl ctx ab hAb0 hSym rest (.cons (a := MSVal.any) trivial hEnv) hStep hCont
-  | .load w addrVar :: rest, senv, _, _, mem, _, _, hEnv, hStep, hCont => by
-    dsimp only [msStepOps, Option.bind] at hStep
-    cases hA : msEnvGet senv addrVar with
-    | ptr b off =>
-      rw [hA] at hStep; dsimp only [] at hStep; cases hLk : msLookupLoad b off.toNat w mem with
-      | none => rw [hLk] at hStep; cases hStep
-      | some sv =>
-        rw [hLk] at hStep
-        have hAddrM := msEnvGet_matches addrVar hEnv; rw [hA] at hAddrM; dsimp only [MSVal.Matches] at hAddrM
-        have hLkS := msLookupLoad_sound ctx b off.toNat w hLk; simp only [BitVec.ofNat_toNat, BitVec.setWidth_eq] at hLkS
-        refine AtomSep.Entails.trans hLkS (sepExists_elim fun _ => sepExists_elim fun _ => pure_sepConj_elim_left fun ⟨hLen, hValM⟩ => ?_)
-        refine ProofLib.Arm64.V4.ErasedSteps.wpOps_cons_load_erased _ _ _ _ _ _ _ _ _ _ _ _ _ (by rw [hAddrM]) hLen ?_
-        exact AtomSep.Entails.trans (sepImp_elim (AtomSep.Entails.refl _)) (msStepOps_sound pl ctx ab hAb0 hSym rest (.cons hValM hEnv) hStep hCont)
-    | _ => rw [hA] at hStep; cases hStep
-  | .store w addrVar valVar :: rest, senv, _, env, mem, _, _, hEnv, hStep, hCont => by
-    dsimp only [msStepOps, Option.bind] at hStep
-    cases hA : msEnvGet senv addrVar with
-    | ptr b off =>
-      rw [hA] at hStep; dsimp only [] at hStep; cases hC : msCarveUninit b off.toNat w.bytes mem with
-      | none => rw [hC] at hStep; cases hStep
-      | some rem =>
-        rw [hC] at hStep
-        have hAddrM := msEnvGet_matches addrVar hEnv; rw [hA] at hAddrM; dsimp only [MSVal.Matches] at hAddrM
-        have hCarve := msCarveUninit_sound ctx b off.toNat w.bytes hC; simp only [BitVec.ofNat_toNat, BitVec.setWidth_eq] at hCarve
-        refine wpOps_cons_store_bupd_uninit_erased (by rw [hAddrM]) (AtomSep.Entails.trans hCarve (bupd_frame_r _ _)) ?_
-        refine AtomSep.Entails.trans ?_ (msStepOps_sound pl ctx ab hAb0 hSym rest hEnv hStep hCont)
-        refine AtomSep.Entails.trans (AtomSep.Entails.of_eq (sepConj_comm _ _)) (AtomSep.Entails.trans (sepConj_mono_left _ ?_) (msAddRw_sound ctx b off.toNat w.bytes _ rem))
-        simpa only [BitVec.ofNat_toNat, BitVec.setWidth_eq] using
-          msRw_intro (ctx := ctx) (b := b) (off := off.toNat) (len := w.bytes) (Val.encodeLE w (envGet env valVar)) (Val.encodeLE_length w _) (by
-            split
-            · rename_i hTr; simp only [Bool.and_eq_true, beq_iff_eq] at hTr; obtain ⟨rfl, hTrack⟩ := hTr
+  | cons op rest ih =>
+    intro fe fe' env mem mem' k hEnv hStep hCont
+    cases op with
+    | pure pOp argVars =>
+      dsimp only [msStepOpsFast] at hStep; rw [ChunkEnv.getList_eq, strictChunkEnv_eq] at hStep
+      exact wpOps_cons_pure_erased (ih
+        ((ChunkEnv.toList_push fe _).symm ▸
+          .cons (evalMSPure_sound (tls := 0#64) hAb0 hSym pOp (chunkEnv_getDList_matches hEnv argVars)) hEnv) hStep hCont)
+    | undef _ =>
+      dsimp only [msStepOpsFast] at hStep; rw [strictChunkEnv_eq] at hStep
+      exact ProofLib.Arm64.V4.ErasedSteps.wpOps_cons_undef_erased _ _ _ _ _ _ _ _ _ fun _ _ =>
+        ih ((ChunkEnv.toList_push fe .any).symm ▸ .cons (a := MSVal.any) trivial hEnv) hStep hCont
+    | load w addrVar =>
+      dsimp only [msStepOpsFast] at hStep
+      cases hA : fe.getD addrVar .any with
+      | ptr b off =>
+        rw [hA] at hStep; dsimp only [] at hStep; cases hLk : msLookupLoad b off.toNat w mem with
+        | none => rw [hLk] at hStep; cases hStep
+        | some sv =>
+          rw [hLk] at hStep; dsimp only [] at hStep; rw [strictChunkEnv_eq] at hStep
+          have hAddrM := chunkEnv_getD_matches addrVar hEnv; rw [hA] at hAddrM; dsimp only [MSVal.Matches] at hAddrM
+          have hLkS := msLookupLoad_sound ctx b off.toNat w hLk; simp only [BitVec.ofNat_toNat, BitVec.setWidth_eq] at hLkS
+          refine AtomSep.Entails.trans hLkS (sepExists_elim fun _ => sepExists_elim fun _ => pure_sepConj_elim_left fun ⟨hLen, hValM⟩ => ?_)
+          refine ProofLib.Arm64.V4.ErasedSteps.wpOps_cons_load_erased _ _ _ _ _ _ _ _ _ _ _ _ _ (by rw [hAddrM]) hLen ?_
+          exact AtomSep.Entails.trans (sepImp_elim (AtomSep.Entails.refl _))
+            (ih ((ChunkEnv.toList_push fe sv).symm ▸ .cons hValM hEnv) hStep hCont)
+      | _ => rw [hA] at hStep; cases hStep
+    | store w addrVar valVar =>
+      dsimp only [msStepOpsFast] at hStep
+      cases hA : fe.getD addrVar .any with
+      | ptr b off =>
+        rw [hA] at hStep; dsimp only [] at hStep
+        have hAddrM := chunkEnv_getD_matches addrVar hEnv; rw [hA] at hAddrM; dsimp only [MSVal.Matches] at hAddrM
+        have hStoreSlots : MSSlotsMatch ctx.bases (Val.encodeLE w (envGet env valVar)) (msStoreSlots w (fe.getD valVar .any)) := by
+          dsimp only [msStoreSlots]
+          cases w with
+          | w64 =>
+            dsimp only []; split
+            · rename_i hTrack
               intro p hp; simp only [List.mem_singleton] at hp; subst hp
-              exact ⟨by simp [Val.encodeLE_length], hTrack, envGet env valVar, msEnvGet_matches valVar hEnv,
+              exact ⟨by simp [Val.encodeLE_length], hTrack, envGet env valVar, chunkEnv_getD_matches valVar hEnv,
                 by simp [List.take_of_length_le (Val.encodeLE_length .w64 _).le]⟩
-            · split
-              · rename_i hw128; simp only [beq_iff_eq] at hw128; subst hw128
-                cases hSv : msEnvGet senv valVar with
-                | val vv => cases vv with
-                  | v128 v =>
-                    have hVm := msEnvGet_matches valVar hEnv; rw [hSv] at hVm; dsimp only [MSVal.Matches] at hVm; rw [hVm]
-                    obtain ⟨hT, hD⟩ := leBytes128_take8_drop8 v
-                    intro p hp; simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
-                    rcases hp with rfl | rfl
-                    · exact ⟨by simp [Val.encodeLE_length, MemW.bytes], rfl, .int .w64 (v.truncate 64), rfl, hT⟩
-                    · exact ⟨by simp [Val.encodeLE_length, MemW.bytes], rfl, .int .w64 ((v >>> 64).truncate 64), rfl, hD⟩
-                  | _ => intro _ hp; cases hp
-                | _ => intro _ hp; cases hp
-              · intro _ hp; cases hp)
-    | _ => rw [hA] at hStep; cases hStep
-  | .isaRaw id _ :: rest, _, _, _, _, _, _, hEnv, hStep, hCont => by
-    dsimp only [msStepOps, msRawRetCount, Option.bind] at hStep
-    cases hTab : arm64RawTable id with
-    | none => simp [hTab] at hStep
-    | some triple =>
-      rcases triple with ⟨eff, timing, retTys⟩; simp only [hTab, Option.map_some] at hStep
-      exact wpOps_cons_isaRaw_erased hTab fun outs _ hOutLen =>
-        msStepOps_sound pl ctx ab hAb0 hSym rest (forall2_append (forall2_replicate_any (by simpa using hOutLen)) hEnv) hStep hCont
-  | .call sym cc argVars :: rest, senv, _, _, mem, _, _, hEnv, hStep, hCont => by
-    dsimp only [msStepOps, Option.bind] at hStep
-    cases hCall : msStepCall sym cc (argVars.map (msEnvGet senv)) mem with
-    | none => rw [hCall] at hStep; cases hStep
-    | some p =>
-      rcases p with ⟨rets, memMid⟩; rw [hCall] at hStep
-      exact msStepCall_sound pl ctx ab sym cc argVars rest hEnv hCall fun retVals hRetM =>
-        msStepOps_sound pl ctx ab hAb0 hSym rest (forall2_append (forall2_reverse hRetM) hEnv) hStep hCont
-  | .callInd _ _ _ :: _, _, _, _, _, _, _, _, hStep, _
-  | .syscall _ _ :: _, _, _, _, _, _, _, _, hStep, _ => by cases hStep
+            · intro _ hp; cases hp
+          | w128 =>
+            dsimp only []
+            cases hSv : fe.getD valVar .any with
+            | val vv => cases vv with
+              | v128 v =>
+                have hVm := chunkEnv_getD_matches valVar hEnv; rw [hSv] at hVm; dsimp only [MSVal.Matches] at hVm; rw [hVm]
+                obtain ⟨hT, hD⟩ := leBytes128_take8_drop8 v
+                intro p hp; simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+                rcases hp with rfl | rfl
+                · exact ⟨by simp [Val.encodeLE_length, MemW.bytes], rfl, .int .w64 (v.truncate 64), rfl, hT⟩
+                · exact ⟨by simp [Val.encodeLE_length, MemW.bytes], rfl, .int .w64 ((v >>> 64).truncate 64), rfl, hD⟩
+              | _ => intro _ hp; cases hp
+            | _ => intro _ hp; cases hp
+          | w8 | w16 | w32 => intro _ hp; cases hp
+        cases hFast : msFastStore b off.toNat w.bytes (msStoreSlots w (fe.getD valVar .any)) mem with
+        | some mem' =>
+          rw [hFast] at hStep
+          have hStore := msFastStore_sound ctx b off.toNat w.bytes (Val.encodeLE w (envGet env valVar))
+            (msStoreSlots w (fe.getD valVar .any)) (Val.encodeLE_length w _) hStoreSlots hFast
+          simp only [BitVec.ofNat_toNat, BitVec.setWidth_eq] at hStore
+          refine wpOps_cons_store_bupd_uninit_erased (by rw [hAddrM]) (AtomSep.Entails.trans hStore (bupd_frame_r _ _)) ?_
+          exact AtomSep.Entails.trans (sepImp_elim (AtomSep.Entails.refl _)) (ih hEnv hStep hCont)
+        | none =>
+          rw [hFast] at hStep
+          cases hC : msCarveUninit b off.toNat w.bytes mem with
+          | none => rw [hC] at hStep; cases hStep
+          | some rem =>
+            rw [hC] at hStep
+            have hCarve := msCarveUninit_sound ctx b off.toNat w.bytes hC; simp only [BitVec.ofNat_toNat, BitVec.setWidth_eq] at hCarve
+            refine wpOps_cons_store_bupd_uninit_erased (by rw [hAddrM]) (AtomSep.Entails.trans hCarve (bupd_frame_r _ _)) ?_
+            refine AtomSep.Entails.trans ?_ (ih hEnv hStep hCont)
+            refine AtomSep.Entails.trans (AtomSep.Entails.of_eq (sepConj_comm _ _)) (AtomSep.Entails.trans (sepConj_mono_left _ ?_) (msAddRw_sound ctx b off.toNat w.bytes _ rem))
+            simpa only [BitVec.ofNat_toNat, BitVec.setWidth_eq] using
+              msRw_intro (ctx := ctx) (b := b) (off := off.toNat) (len := w.bytes) (Val.encodeLE w (envGet env valVar)) (Val.encodeLE_length w _) hStoreSlots
+      | _ => rw [hA] at hStep; cases hStep
+    | isaRaw id _ =>
+      dsimp only [msStepOpsFast] at hStep
+      cases hRt : rawTrie.get? id with
+      | some u =>
+        cases u; rw [hRt] at hStep; dsimp only [] at hStep; rw [strictChunkEnv_eq] at hStep
+        have hRc := hRaw id hRt; dsimp only [msRawRetCount] at hRc
+        cases hTab : arm64RawTable id with
+        | none => simp [hTab] at hRc
+        | some triple =>
+          rcases triple with ⟨eff, timing, retTys⟩
+          simp only [hTab, Option.map_some, Option.some.injEq] at hRc
+          exact wpOps_cons_isaRaw_erased hTab fun outs _ hOutLen =>
+            ih ((ChunkEnv.toList_push fe .any).symm ▸
+              forall2_append (forall2_replicate_any (n := 1) (by simpa [hRc] using hOutLen)) hEnv) hStep hCont
+      | none =>
+        rw [hRt] at hStep; dsimp only [msRawRetCount] at hStep
+        cases hTab : arm64RawTable id with
+        | none => simp [hTab] at hStep
+        | some triple =>
+          rcases triple with ⟨eff, timing, retTys⟩; simp only [hTab, Option.map_some] at hStep
+          cases hL : retTys.length with
+          | zero =>
+            simp only [hL] at hStep
+            exact wpOps_cons_isaRaw_erased hTab fun outs _ hOutLen =>
+              ih (((ChunkEnv.toList_pushList fe (List.replicate 0 .any)).trans
+                (by rw [List.reverse_replicate])).symm ▸
+                forall2_append (forall2_replicate_any (n := 0) (by simpa [hL] using hOutLen)) hEnv) hStep hCont
+          | succ k => cases k with
+            | zero =>
+              simp only [hL] at hStep; rw [strictChunkEnv_eq] at hStep
+              exact wpOps_cons_isaRaw_erased hTab fun outs _ hOutLen =>
+                ih ((ChunkEnv.toList_push fe .any).symm ▸
+                  forall2_append (forall2_replicate_any (n := 1) (by simpa [hL] using hOutLen)) hEnv) hStep hCont
+            | succ m =>
+              simp only [hL] at hStep
+              exact wpOps_cons_isaRaw_erased hTab fun outs _ hOutLen =>
+                ih (((ChunkEnv.toList_pushList fe (List.replicate (m + 2) .any)).trans
+                  (by rw [List.reverse_replicate])).symm ▸
+                  forall2_append (forall2_replicate_any (by simpa [hL] using hOutLen)) hEnv) hStep hCont
+    | call sym cc argVars =>
+      dsimp only [msStepOpsFast] at hStep; rw [ChunkEnv.getList_eq] at hStep
+      cases hCall : msStepCall sym cc (argVars.map fun i => fe.getD i .any) mem with
+      | none => rw [hCall] at hStep; cases hStep
+      | some p =>
+        rcases p with ⟨rets, memMid⟩; rw [hCall] at hStep
+        exact msStepCall_sound pl ctx ab sym cc argVars rest hEnv hCall fun retVals hRetM =>
+          ih ((ChunkEnv.toList_pushList fe rets).symm ▸ forall2_append (forall2_reverse hRetM) hEnv) hStep hCont
+    | _ => cases hStep
 
-private theorem msRun_sound (pl : LinkPlacement) (ctx : MSCtx) (ab : AllocaId → BitVec 64)
+private theorem msRunFast_sound (pl : LinkPlacement) (ctx : MSCtx) (ab : AllocaId → BitVec 64)
+    (rawTrie : NatTrie Unit) (hRaw : ∀ id, rawTrie.get? id = some () → msRawRetCount id = some 1)
     (jump : BlockId → List Val → SepProp)
     (hStepJ : ∀ b vs, wpPStep (kyberEncDivEnvCtx pl) ab jump b vs ⊢ jump b vs)
     (hAb0 : ctx.bases 0 = ab 0)
@@ -1606,43 +2512,50 @@ private theorem msRun_sound (pl : LinkPlacement) (ctx : MSCtx) (ab : AllocaId �
     (stopBlk : BlockId) :
     ∀ (fuel : Nat) (bid : BlockId) {sargs sargs' : List MSVal} {args : List Val} {mem mem' : List MSRegion},
       List.Forall₂ (MSVal.Matches ctx.bases) sargs args →
-      msRun mlkemV5KyberEnc_l1 stopBlk fuel bid sargs mem = some (sargs', mem') →
+      msRunFast kyberEncBlocksTree rawTrie stopBlk fuel bid sargs mem = some (sargs', mem') →
       (∀ args' : List Val, List.Forall₂ (MSVal.Matches ctx.bases) sargs' args' → msMemInterp ctx mem' ⊢ jump stopBlk args') →
       msMemInterp ctx mem ⊢ jump bid args
   | 0, _, _, _, _, _, _, _, hRun, _ => by cases hRun
   | fuel + 1, bid, sargs, sargs', args, mem, mem', hArgs, hRun, hCont => by
-    dsimp only [msRun, Option.bind] at hRun; split at hRun
-    · rename_i hEq; simp only [beq_iff_eq] at hEq; subst hEq; cases hRun; exact hCont args hArgs
-    · cases hBlk : mlkemV5KyberEnc_l1.blocks[bid]? with
+    dsimp only [msRunFast] at hRun; split at hRun
+    · rename_i hEq; simp only [Nat.beq_eq] at hEq; subst hEq; cases hRun; exact hCont args hArgs
+    · rw [kyberEncBlocksTree_get?] at hRun
+      cases hBlk : mlkemV5KyberEnc_l1.blocks[bid]? with
       | none => rw [hBlk] at hRun; cases hRun
       | some blk =>
-        simp only [hBlk] at hRun
-        cases hOps : msStepOps blk.ops sargs.reverse mem with
+        rw [hBlk] at hRun; dsimp only [] at hRun
+        cases hOps : msStepOpsFast rawTrie blk.ops (ChunkEnv.ofArgs sargs) mem with
         | none => rw [hOps] at hRun; cases hRun
         | some p =>
-          rcases p with ⟨senv', memMid⟩; simp only [hOps] at hRun
+          rcases p with ⟨fe', memMid⟩; rw [hOps] at hRun; dsimp only [] at hRun
           refine AtomSep.Entails.trans ?_ (hStepJ bid args)
           dsimp only [wpPStep, wpBlockStep]; rw [hBlk]
           change msMemInterp ctx mem ⊢ emp ∗ wpOps arm64V4Arch .erased (kyberEncDivEnvCtx pl) { tlsBase := 0#64 } ab (fun _ _ => False) blk.ops args.reverse _
           rw [emp_sepConj]
-          refine msStepOps_sound pl ctx ab hAb0 hSym blk.ops (forall2_reverse hArgs) hOps fun env' hEnv' => ?_
+          refine msStepOpsFast_sound pl ctx ab rawTrie hRaw hAb0 hSym blk.ops
+            (by rw [ChunkEnv.equiv_ofArgs]; exact forall2_reverse hArgs) hOps fun env' hEnv' => ?_
           cases hTerm : blk.term with
           | br tgt argVars =>
-            simp only [hTerm] at hRun
-            exact wpTerm_br_erased (msRun_sound pl ctx ab jump hStepJ hAb0 hSym stopBlk fuel tgt (msEnvGetList_matches hEnv' argVars) hRun hCont)
+            rw [hTerm] at hRun; dsimp only [] at hRun; rw [ChunkEnv.getList_eq] at hRun
+            exact wpTerm_br_erased (msRunFast_sound pl ctx ab rawTrie hRaw jump hStepJ hAb0 hSym stopBlk fuel tgt
+              (chunkEnv_getDList_matches hEnv' argVars) hRun hCont)
           | condBr cond tBlk tArgs fBlk fArgs =>
-            simp only [hTerm] at hRun
-            cases hC : msEnvGet senv' cond with
+            rw [hTerm] at hRun; dsimp only [] at hRun
+            cases hC : fe'.getD cond .any with
             | val cv => cases cv with
               | bool b =>
-                simp only [hC] at hRun
-                have hCondM := msEnvGet_matches cond hEnv'; rw [hC] at hCondM; dsimp only [MSVal.Matches] at hCondM
+                rw [hC] at hRun
+                have hCondM := chunkEnv_getD_matches cond hEnv'; rw [hC] at hCondM; dsimp only [MSVal.Matches] at hCondM
                 cases b with
-                | true => exact wpTerm_condBr_true_erased (by rw [hCondM]) (msRun_sound pl ctx ab jump hStepJ hAb0 hSym stopBlk fuel tBlk (msEnvGetList_matches hEnv' tArgs) hRun hCont)
-                | false => exact wpTerm_condBr_false_erased (by rw [hCondM]) (msRun_sound pl ctx ab jump hStepJ hAb0 hSym stopBlk fuel fBlk (msEnvGetList_matches hEnv' fArgs) hRun hCont)
-              | _ => simp only [hC] at hRun; cases hRun
-            | _ => simp only [hC] at hRun; cases hRun
-          | _ => simp only [hTerm] at hRun; cases hRun
+                | true =>
+                  dsimp only [] at hRun; rw [ChunkEnv.getList_eq] at hRun
+                  exact wpTerm_condBr_true_erased (by rw [hCondM]) (msRunFast_sound pl ctx ab rawTrie hRaw jump hStepJ hAb0 hSym stopBlk fuel tBlk (chunkEnv_getDList_matches hEnv' tArgs) hRun hCont)
+                | false =>
+                  dsimp only [] at hRun; rw [ChunkEnv.getList_eq] at hRun
+                  exact wpTerm_condBr_false_erased (by rw [hCondM]) (msRunFast_sound pl ctx ab rawTrie hRaw jump hStepJ hAb0 hSym stopBlk fuel fBlk (chunkEnv_getDList_matches hEnv' fArgs) hRun hCont)
+              | _ => rw [hC] at hRun; cases hRun
+            | _ => rw [hC] at hRun; cases hRun
+          | _ => rw [hTerm] at hRun; cases hRun
 
 /-! ## Section 3D: Milestone 3 — Phase 1 (`b0 → b11 → b13`), `b12` Dispatch, & Row Epilogue (`b152 → b12`) -/
 
@@ -1867,99 +2780,95 @@ private def msB0ToB11Mem : List MSRegion :=
    .uninit 0 28928 4016, .rw 0 32944 32 [], .uninit 0 32976 16,
    .ro 1 0 1568, .ro 2 0 32, .ro 4 0 16]
 
-private def msB11Pre11Res : List MSVal × List MSRegion :=
-  (msStepOps (kdivBlk11.ops.take 11) ([.ptr 1 0#64, .ptr 0 26816#64, .ptr 0 27080#64, .ptr 0 33056#64] : List MSVal).reverse msB0ToB11Mem).getD ([], [])
+private def msB11Pre11Env : List MSVal :=
+  [.ptr 0 22608#64, .ptr 0 22608#64, .ptr 0 2608#64, .val (.int .w64 512#64),
+   .val (.int .w32 512#32), .ptr 0 12880#64, .val (.int .w64 592#64), .ptr 0 2608#64,
+   .val (.int .w64 9728#64), .val (.int .w32 9728#32), .ptr 0 12288#64,
+   .ptr 0 33056#64, .ptr 0 27080#64, .ptr 0 26816#64, .ptr 1 0#64]
 
-private def msArgsB7 : List MSVal :=
+private def msB11Pre11Res : List MSVal × List MSRegion :=
+  (msB11Pre11Env, msB0ToB11Mem)
+
+private def msCheckRunRes (wantSa : List MSVal) (wantMem : List MSRegion)
+    (res : Option (List MSVal × List MSRegion)) : Bool :=
+  match res with
+  | some (sa, mem) => msValListBeq sa wantSa && msRegionListBeq mem wantMem
+  | none => false
+
+private theorem msCheckRunRes_spec {wantSa : List MSVal} {wantMem : List MSRegion}
+    {res : Option (List MSVal × List MSRegion)} (h : msCheckRunRes wantSa wantMem res = true) :
+    res = some (wantSa, wantMem) := by
+  cases res with
+  | none => cases h
+  | some p =>
+    simp only [msCheckRunRes, Bool.and_eq_true, msValListBeq_iff, msRegionListBeq_iff] at h
+    rcases p with ⟨sa, mem⟩; rcases h with ⟨rfl, rfl⟩; rfl
+
+private def msB5Sargs : List MSVal :=
+  [.ptr 1 384#64, .ptr 1 0#64, .ptr 1 384#64, .ptr 0 26816#64,
+   .ptr 0 27080#64, .ptr 0 33056#64, .ptr 0 12880#64, .any]
+
+private def msB5Mem : List MSRegion :=
+  [.uninit 0 0 8, .rw 0 8 136 [(0, .ptr 3 0#64)], .uninit 0 144 80,
+   .rw 0 224 16 [(0, .val (.int .w64 0#64)), (8, .ptr 0 29160#64)],
+   .uninit 0 240 2240, .rw 0 2480 640 []] ++ msB0ToB11Mem.drop 6
+
+private def msB7Sargs : List MSVal :=
   [.ptr 1 384#64, .ptr 1 0#64, .ptr 0 26816#64, .ptr 1 768#64, .ptr 0 27080#64, .ptr 0 33056#64]
 
-private def msArgsB9 : List MSVal :=
+private def msB9Sargs : List MSVal :=
   [.ptr 1 1152#64, .ptr 1 0#64, .ptr 0 26816#64, .ptr 0 27080#64, .ptr 0 33056#64]
 
-private def msRunNoStop (fn : V4Fn) (stopBlk : BlockId) :
-    Nat → BlockId → List MSVal → List MSRegion → Option (BlockId × List MSVal × List MSRegion)
-  | 0, bid, sargs, mem => some (bid, sargs, mem)
-  | n + 1, bid, sargs, mem =>
-      if bid == stopBlk then none
-      else (fn.blocks[bid]?).bind fun blk =>
-        (msStepOps blk.ops sargs.reverse mem).bind fun (senv', mem') =>
-          match blk.term with
-          | .br tgt argVars => msRunNoStop fn stopBlk n tgt (argVars.map (msEnvGet senv')) mem'
-          | .condBr cond tBlk tArgs fBlk fArgs =>
-              match msEnvGet senv' cond with
-              | .val (.bool true) => msRunNoStop fn stopBlk n tBlk (tArgs.map (msEnvGet senv')) mem'
-              | .val (.bool false) => msRunNoStop fn stopBlk n fBlk (fArgs.map (msEnvGet senv')) mem'
-              | _ => none
-          | _ => none
+private def msB11Sargs : List MSVal :=
+  [.ptr 1 0#64, .ptr 0 26816#64, .ptr 0 27080#64, .ptr 0 33056#64]
 
-private theorem msRun_of_noStop (fn : V4Fn) (stopBlk : BlockId) (m : Nat) :
-    ∀ n bid sargs mem b1 a1 m1,
-      msRunNoStop fn stopBlk n bid sargs mem = some (b1, a1, m1) →
-      msRun fn stopBlk (n + m) bid sargs mem = msRun fn stopBlk m b1 a1 m1
-  | 0, _, _, _, _, _, _, h => by cases h; rw [Nat.zero_add]
-  | n + 1, bid, sargs, mem, b1, a1, m1, h => by
-      rw [Nat.succ_add]; dsimp only [msRun, msRunNoStop] at h ⊢
-      by_cases hEq : (bid == stopBlk) = true
-      · simp [hEq] at h
-      · simp only [hEq] at h ⊢
-        cases hBlk : fn.blocks[bid]? with
-        | none => simp [hBlk] at h
-        | some blk =>
-            simp only [hBlk, Option.bind_some] at h ⊢
-            cases hOps : msStepOps blk.ops sargs.reverse mem with
-            | none => simp [hOps] at h
-            | some res =>
-                simp only [hOps, Option.bind_some] at h ⊢
-                cases hT : blk.term with
-                | br tgt argVars => simp only [hT] at h ⊢; exact msRun_of_noStop fn stopBlk m n _ _ _ _ _ _ h
-                | condBr cond tBlk tArgs fBlk fArgs =>
-                    simp only [hT] at h ⊢
-                    cases hC : msEnvGet res.1 cond with
-                    | val cv =>
-                        simp only [hC] at h ⊢
-                        cases cv with
-                        | bool bv => cases bv <;> exact msRun_of_noStop fn stopBlk m n _ _ _ _ _ _ h
-                        | _ => cases h
-                    | _ => simp [hC] at h
-                | _ => simp [hT] at h
+private theorem ms_b0_to_b11_all :
+    msCheckRunRes msB5Sargs msB5Mem (msRunFast kyberEncBlocksTree msRawRet1Trie 5 30 0 [.ptr 3 0#64, .ptr 1 0#64, .ptr 2 0#64] msInitMemB0) = true ∧
+    msCheckRunRes msB7Sargs msB0ToB11Mem (msRunFast kyberEncBlocksTree msRawRet1Trie 7 25 5 msB5Sargs msB5Mem) = true ∧
+    msCheckRunRes msB9Sargs msB0ToB11Mem (msRunFast kyberEncBlocksTree msRawRet1Trie 9 25 7 msB7Sargs msB0ToB11Mem) = true ∧
+    msCheckRunRes msB11Sargs msB0ToB11Mem (msRunFast kyberEncBlocksTree msRawRet1Trie 11 25 9 msB9Sargs msB0ToB11Mem) = true :=
+  have hAll : (let bt := kyberEncBlocksTree; let rt := msRawRet1Trie
+      msCheckRunRes msB5Sargs msB5Mem (msRunFast bt rt 5 30 0 [.ptr 3 0#64, .ptr 1 0#64, .ptr 2 0#64] msInitMemB0) &&
+      msCheckRunRes msB7Sargs msB0ToB11Mem (msRunFast bt rt 7 25 5 msB5Sargs msB5Mem) &&
+      msCheckRunRes msB9Sargs msB0ToB11Mem (msRunFast bt rt 9 25 7 msB7Sargs msB0ToB11Mem) &&
+      msCheckRunRes msB11Sargs msB0ToB11Mem (msRunFast bt rt 11 25 9 msB9Sargs msB0ToB11Mem)) = true := by
+    decide +kernel
+  by
+    dsimp only [] at hAll
+    simp only [Bool.and_eq_true] at hAll
+    exact ⟨hAll.1.1.1, hAll.1.1.2, hAll.1.2, hAll.2⟩
 
-private def msArgsB4_19 : List MSVal :=
-  [.val (.int .w64 480#64), .ptr 1 360#64, .ptr 1 384#64, .ptr 1 0#64, .ptr 1 384#64, .ptr 0 26816#64, .ptr 0 2608#64, .ptr 0 27080#64, .ptr 0 33056#64, .any, .ptr 0 12880#64, .val (.v128 340261597812727650982291982701393870848#128), .any]
+private theorem ms_b0_to_b5_ok :
+    msRunFast kyberEncBlocksTree msRawRet1Trie 5 30 0 [.ptr 3 0#64, .ptr 1 0#64, .ptr 2 0#64] msInitMemB0 =
+      some (msB5Sargs, msB5Mem) :=
+  msCheckRunRes_spec ms_b0_to_b11_all.1
 
-private def msMemB4_19 : List MSRegion :=
-  [.uninit 0 0 8, .rw 0 8 136 [(0, .ptr 3 0#64)], .uninit 0 144 80, .rw 0 224 16 [(0, .val (.int .w64 0#64)), (8, .ptr 0 29160#64)], .uninit 0 240 2240, .rw 0 2480 640 [(608, .val (.int .w64 0#64)), (616, .val (.int .w64 0#64)), (624, .val (.int .w64 0#64)), (632, .val (.int .w64 0#64))], .uninit 0 3120 1200, .rw 0 4320 8 [(0, .val (.int .w64 0#64))], .uninit 0 4328 4088, .rw 0 8416 8 [(0, .val (.int .w64 0#64))], .uninit 0 8424 4088, .rw 0 12512 8 [(0, .val (.int .w64 0#64))], .uninit 0 12520 360, .rw 0 12880 10272 [(10240, .val (.int .w64 0#64)), (10248, .val (.int .w64 0#64)), (10256, .val (.int .w64 0#64)), (10264, .val (.int .w64 0#64))], .uninit 0 23152 1648, .rw 0 24800 8 [(0, .val (.int .w64 0#64))], .uninit 0 24808 4088, .rw 0 28896 32 [(0, .ptr 0 2480#64), (8, .val (.int .w64 64#64)), (16, .ptr 0 2480#64), (24, .val (.int .w64 64#64))], .uninit 0 28928 4016, .rw 0 32944 32 [], .uninit 0 32976 16, .ro 1 0 1568, .ro 2 0 32, .ro 4 0 16]
+private theorem ms_b5_to_b7_ok :
+    msRunFast kyberEncBlocksTree msRawRet1Trie 7 25 5 msB5Sargs msB5Mem = some (msB7Sargs, msB0ToB11Mem) :=
+  msCheckRunRes_spec ms_b0_to_b11_all.2.1
 
-set_option maxRecDepth 16000 in
-private theorem ms_b0_to_b4_19_ok :
-    msRunNoStop mlkemV5KyberEnc_l1 7 19 0 [.ptr 3 0#64, .ptr 1 0#64, .ptr 2 0#64] msInitMemB0 =
-      some (4, msArgsB4_19, msMemB4_19) := rfl
-
-set_option maxRecDepth 16000 in
-private theorem ms_b4_19_to_b7_ok :
-    msRun mlkemV5KyberEnc_l1 7 21 4 msArgsB4_19 msMemB4_19 =
-      some (msArgsB7, msB0ToB11Mem) := rfl
-
-private theorem ms_b0_to_b7_ok :
-    msRun mlkemV5KyberEnc_l1 7 40 0 [.ptr 3 0#64, .ptr 1 0#64, .ptr 2 0#64] msInitMemB0 =
-      some (msArgsB7, msB0ToB11Mem) := by
-  rw [show (40 : Nat) = 19 + 21 from rfl,
-      msRun_of_noStop mlkemV5KyberEnc_l1 7 21 19 _ _ _ _ _ _ ms_b0_to_b4_19_ok]
-  exact ms_b4_19_to_b7_ok
-
-set_option maxRecDepth 16000 in
 private theorem ms_b7_to_b9_ok :
-    msRun mlkemV5KyberEnc_l1 9 20 7 msArgsB7 msB0ToB11Mem =
-      some (msArgsB9, msB0ToB11Mem) := rfl
+    msRunFast kyberEncBlocksTree msRawRet1Trie 9 25 7 msB7Sargs msB0ToB11Mem = some (msB9Sargs, msB0ToB11Mem) :=
+  msCheckRunRes_spec ms_b0_to_b11_all.2.2.1
 
-set_option maxRecDepth 16000 in
 private theorem ms_b9_to_b11_ok :
-    msRun mlkemV5KyberEnc_l1 11 20 9 msArgsB9 msB0ToB11Mem =
-      some ([.ptr 1 0#64, .ptr 0 26816#64, .ptr 0 27080#64, .ptr 0 33056#64], msB0ToB11Mem) := rfl
+    msRunFast kyberEncBlocksTree msRawRet1Trie 11 25 9 msB9Sargs msB0ToB11Mem = some (msB11Sargs, msB0ToB11Mem) :=
+  msCheckRunRes_spec ms_b0_to_b11_all.2.2.2
 
-set_option maxRecDepth 8000 in
 private theorem ms_b11_take11_step :
-    msStepOps (kdivBlk11.ops.take 11) ([.ptr 1 0#64, .ptr 0 26816#64, .ptr 0 27080#64, .ptr 0 33056#64] : List MSVal).reverse msB0ToB11Mem =
-      some msB11Pre11Res := rfl
+    ∃ fe : ChunkEnv MSVal,
+      msStepOpsFast .empty (kdivBlk11.ops.take 11) (ChunkEnv.ofArgs msB11Sargs) msB0ToB11Mem = some (fe, msB0ToB11Mem) ∧
+      fe.toList = msB11Pre11Env := by
+  have h : msCheckRunRes msB11Pre11Env msB0ToB11Mem
+      ((msStepOpsFast .empty (kdivBlk11.ops.take 11) (ChunkEnv.ofArgs msB11Sargs) msB0ToB11Mem).map fun p => (p.1.toList, p.2)) = true := by
+    decide +kernel
+  have hEq := msCheckRunRes_spec h
+  cases hRes : msStepOpsFast .empty (kdivBlk11.ops.take 11) (ChunkEnv.ofArgs msB11Sargs) msB0ToB11Mem with
+  | none => rw [hRes] at hEq; cases hEq
+  | some p =>
+    rw [hRes] at hEq
+    obtain ⟨h1, h2⟩ := Prod.mk.inj (Option.some.inj hEq)
+    rw [← h2]; exact ⟨p.1, rfl, h1⟩
 
 private theorem ms_b11_take11_mem : msB11Pre11Res.2 = msB0ToB11Mem := rfl
 
@@ -2060,16 +2969,15 @@ private theorem kyberEncDiv_phase1_to_b13_ok {pl : LinkPlacement}
         (AtomSep.Entails.trans (AtomSep.Entails.of_eq (sepConj_emp _).symm) (sepConj_mono_left _ (pure_sepConj_intro_left (by decide) (AtomSep.Entails.refl _)))))
   have hMain : msMemInterp ctx msInitMemB0 ⊢
       Frame -∗ wpP (kyberEncDivEnvCtx pl) ab 0 [.int .w64 sretPtr, .int .w64 pkPtr, .int .w64 coinsPtr] := by
-    let stepJ := wpPStep_frame_wand Frame (fun b' vs' => wpBlockPartial_fold arm64V4Arch .erased
+    have hStepJ := wpPStep_frame_wand Frame (fun b' vs' => wpBlockPartial_fold arm64V4Arch .erased
       (kyberEncDivEnvCtx pl) { tlsBase := 0#64 } mlkemV5KyberEnc_l1 ab _ _ _ b' vs')
-    refine msRun_sound pl ctx ab (fun b vs => Frame -∗ wpP (kyberEncDivEnvCtx pl) ab b vs)
-      stepJ rfl hSymCtx 7 40 0 (sargs := [.ptr 3 0#64, .ptr 1 0#64, .ptr 2 0#64])
+    refine msRunFast_sound pl ctx ab msRawRet1Trie msRawRet1Trie_sound _ hStepJ rfl hSymCtx 5 30 0
+      (sargs := [.ptr 3 0#64, .ptr 1 0#64, .ptr 2 0#64])
       (.cons (by simp [MSVal.Matches, ctx]) (.cons (by simp [MSVal.Matches, ctx]) (.cons (by simp [MSVal.Matches, ctx]) .nil)))
-      ms_b0_to_b7_ok fun args7 hArgs7 => ?_
-    refine msRun_sound pl ctx ab (fun b vs => Frame -∗ wpP (kyberEncDivEnvCtx pl) ab b vs)
-      stepJ rfl hSymCtx 9 20 7 (sargs := msArgsB7) hArgs7 ms_b7_to_b9_ok fun args9 hArgs9 => ?_
-    refine msRun_sound pl ctx ab (fun b vs => Frame -∗ wpP (kyberEncDivEnvCtx pl) ab b vs)
-      stepJ rfl hSymCtx 11 20 9 (sargs := msArgsB9) hArgs9 ms_b9_to_b11_ok fun args11 hArgs11 => ?_
+      ms_b0_to_b5_ok fun args5 hArgs5 =>
+      msRunFast_sound pl ctx ab msRawRet1Trie msRawRet1Trie_sound _ hStepJ rfl hSymCtx 7 25 5 hArgs5 ms_b5_to_b7_ok fun args7 hArgs7 =>
+      msRunFast_sound pl ctx ab msRawRet1Trie msRawRet1Trie_sound _ hStepJ rfl hSymCtx 9 25 7 hArgs7 ms_b7_to_b9_ok fun args9 hArgs9 =>
+      msRunFast_sound pl ctx ab msRawRet1Trie msRawRet1Trie_sound _ hStepJ rfl hSymCtx 11 25 9 hArgs9 ms_b9_to_b11_ok fun args11 hArgs11 => ?_
     refine sepImp_intro (AtomSep.Entails.trans ?_ (wpBlockPartial_fold arm64V4Arch .erased (kyberEncDivEnvCtx pl)
       { tlsBase := 0#64 } mlkemV5KyberEnc_l1 ab _ _ _ 11 args11))
     dsimp only [wpBlockStep]; rw [kdivBlk11_eq]
@@ -2081,12 +2989,15 @@ private theorem kyberEncDiv_phase1_to_b13_ok {pl : LinkPlacement}
       { tlsBase := 0#64 } ab (fun _ _ => False) kdivBlk11.ops args11.reverse kTerm11
     rw [emp_sepConj, show kdivBlk11.ops = kdivBlk11.ops.take 11 ++ kdivBlk11.ops.drop 11 from (List.take_append_drop 11 _).symm,
       ProofLib.V4.wpOps_append arm64V4Arch .erased (kyberEncDivEnvCtx pl) { tlsBase := 0#64 } ab (fun _ _ => False)]
+    obtain ⟨fe11, hStep11, hFe11⟩ := ms_b11_take11_step
     refine AtomSep.Entails.trans (Q := Frame ∗ msMemInterp ctx msB0ToB11Mem) (by sep_perm)
-      (AtomSep.Entails.trans (sepConj_mono_right _ (msStepOps_sound pl ctx ab rfl hSymCtx (kdivBlk11.ops.take 11)
-        (senv' := msB11Pre11Res.1) (mem' := msB11Pre11Res.2) (forall2_reverse hArgs11) ms_b11_take11_step
+      (AtomSep.Entails.trans (sepConj_mono_right _ (msStepOpsFast_sound pl ctx ab .empty (fun _ h => by cases h) rfl hSymCtx (kdivBlk11.ops.take 11)
+        (fe' := fe11) (mem' := msB11Pre11Res.2) (by rw [ChunkEnv.equiv_ofArgs]; exact forall2_reverse hArgs11) hStep11
         (k := fun env11 => Frame -∗ wpOps arm64V4Arch .erased (kyberEncDivEnvCtx pl) { tlsBase := 0#64 } ab
           (fun _ _ => False) (kdivBlk11.ops.drop 11) env11 kTerm11) ?_)) ?_)
     · intro env11 hEnv11
+      rw [hFe11] at hEnv11
+      change List.Forall₂ (MSVal.Matches ctx.bases) msB11Pre11Res.1 env11 at hEnv11
       refine sepImp_intro (AtomSep.Entails.trans (sepConj_mono_left _ (msMem_partition_b0 ctx msB11Pre11Res.2)) ?_)
       have hDrop11 : kdivBlk11.ops.drop 11 =
           [.pure (.const .w64 0x600#64) [], .pure (.bin .add .w64) [15, 0]] ++ (.load .w128 0 :: kdivBlk11.ops.drop 14) := rfl
@@ -2388,17 +3299,41 @@ private def msB12Sargs (row : Nat) : List MSVal :=
   [.val (.int .w64 (BitVec.ofNat 64 row)), .ptr 0 2608#64, .ptr 7 0#64,
    .ptr 0 27080#64, .ptr 0 33056#64, .ptr 0 24768#64, .val (.int .w64 544#64)]
 
-private def msCheckB152Out (row : Nat) : Bool :=
-  match msRun mlkemV5KyberEnc_l1 12 100 152 (msB152Sargs row) msInitMemB152 with
+private def msCheckB152Res (row : Nat) (res : Option (List MSVal × List MSRegion)) : Bool :=
+  match res with
   | some (sargs', [.rw 0 144 16 s144, .rw 0 352 32640 _]) =>
-      sargs' == msB12Sargs (row + 1) && lookupNat s144 0 == some (.val (.int .w64 0#64)) &&
-      lookupNat s144 8 == some (.val (.int .w64 4#64))
+      msValListBeq sargs' (msB12Sargs (row + 1)) &&
+      optMsValBeq (lookupNat s144 0) (some (.val (.int .w64 0#64))) &&
+      optMsValBeq (lookupNat s144 8) (some (.val (.int .w64 4#64)))
   | _ => false
 
-set_option maxRecDepth 8000 in
+private theorem msCheckB152Res_spec {row : Nat} {res : Option (List MSVal × List MSRegion)}
+    (h : msCheckB152Res row res = true) :
+    ∃ s144 s352,
+      res = some (msB12Sargs (row + 1), [.rw 0 144 16 s144, .rw 0 352 32640 s352]) ∧
+      lookupNat s144 0 = some (.val (.int .w64 0#64)) ∧
+      lookupNat s144 8 = some (.val (.int .w64 4#64)) := by
+  unfold msCheckB152Res at h; split at h
+  · simp only [Bool.and_eq_true, msValListBeq_iff, optMsValBeq_iff] at h
+    obtain ⟨⟨rfl, h0⟩, h8⟩ := h
+    exact ⟨_, _, rfl, h0, h8⟩
+  · cases h
+
+private def msCheckB152Out (row : Nat) : Bool :=
+  msCheckB152Res row (msRunFast kyberEncBlocksTree msRawRet1Trie 12 100 152 (msB152Sargs row) msInitMemB152)
+
 private theorem msCheckB152Out_all :
     msCheckB152Out 0 = true ∧ msCheckB152Out 1 = true ∧ msCheckB152Out 2 = true ∧ msCheckB152Out 3 = true :=
-  ⟨rfl, rfl, rfl, rfl⟩
+  have hAll : (let bt := kyberEncBlocksTree; let rt := msRawRet1Trie
+      msCheckB152Res 0 (msRunFast bt rt 12 100 152 (msB152Sargs 0) msInitMemB152) &&
+      msCheckB152Res 1 (msRunFast bt rt 12 100 152 (msB152Sargs 1) msInitMemB152) &&
+      msCheckB152Res 2 (msRunFast bt rt 12 100 152 (msB152Sargs 2) msInitMemB152) &&
+      msCheckB152Res 3 (msRunFast bt rt 12 100 152 (msB152Sargs 3) msInitMemB152)) = true := by
+    decide +kernel
+  by
+    dsimp only [] at hAll
+    simp only [Bool.and_eq_true] at hAll
+    exact ⟨hAll.1.1.1, hAll.1.1.2, hAll.1.2, hAll.2⟩
 
 private theorem cst2590_eq_2u64 : cst16_off2590Atom.bytes = leBytes64 0#64 ++ leBytes64 4#64 := by decide
 
@@ -2421,13 +3356,7 @@ private theorem kyberEncDiv_rowEpilogue_ok {pl : LinkPlacement} {ab : AllocaId �
   have hSymCtx := msSymCtx_ok pl ctx.bases rfl rfl rfl rfl rfl rfl rfl
   have hChk : msCheckB152Out row = true := by
     interval_cases row; exact msCheckB152Out_all.1; exact msCheckB152Out_all.2.1; exact msCheckB152Out_all.2.2.1; exact msCheckB152Out_all.2.2.2
-  obtain ⟨s144, s352, hRun, hLk0, hLk8⟩ : ∃ s144 s352,
-      msRun mlkemV5KyberEnc_l1 12 100 152 (msB152Sargs row) msInitMemB152 =
-        some (msB12Sargs (row + 1), [.rw 0 144 16 s144, .rw 0 352 32640 s352]) ∧
-      lookupNat s144 0 = some (.val (.int .w64 0#64)) ∧ lookupNat s144 8 = some (.val (.int .w64 4#64)) := by
-    unfold msCheckB152Out at hChk; split at hChk
-    · simp only [Bool.and_eq_true, beq_iff_eq] at hChk; obtain ⟨⟨rfl, h0⟩, h8⟩ := hChk; exact ⟨_, _, ‹_›, h0, h8⟩
-    · cases hChk
+  obtain ⟨s144, s352, hRunF, hLk0, hLk8⟩ := msCheckB152Res_spec hChk
   let s0 := stack.take 144; let s1 := (stack.drop 144).take 16; let s2 := (stack.drop 160).take 192; let s3 := stack.drop 352
   have hL0 : s0.length = 144 := by simp [s0, hInv.1]
   have hL1 : s1.length = 16 := by simp [s1, hInv.1]
@@ -2451,11 +3380,11 @@ private theorem kyberEncDiv_rowEpilogue_ok {pl : LinkPlacement} {ab : AllocaId �
     have hS1 : s1 = leBytes64 0#64 ++ leBytes64 4#64 := by dsimp only [s1]; rw [hInv.2.1, cst2590_eq_2u64]
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
     rcases hp with rfl | rfl <;> exact ⟨by omega, rfl, _, rfl, by rw [hS1]; rfl⟩
-  have hMain := msRun_sound pl ctx ab (fun b vs => F' -∗ wpP (kyberEncDivEnvCtx pl) ab b vs)
+  have hMain := msRunFast_sound pl ctx ab msRawRet1Trie msRawRet1Trie_sound (fun b vs => F' -∗ wpP (kyberEncDivEnvCtx pl) ab b vs)
     (wpPStep_frame_wand F' (fun b' vs' => wpBlockPartial_fold arm64V4Arch .erased (kyberEncDivEnvCtx pl) { tlsBase := 0#64 } mlkemV5KyberEnc_l1 ab _ _ _ b' vs'))
     rfl hSymCtx 12 100 152 (args := kyberDivB152Args pl (ab 0) row)
     (by simp [kyberDivB152Args, msB152Sargs, MSVal.Matches, ctx])
-    hRun fun args12 hArgs12 => by
+    hRunF fun args12 hArgs12 => by
       rcases hArgs12 with _ | ⟨ha0, _ | ⟨ha1, _ | ⟨ha2, _ | ⟨ha3, _ | ⟨ha4, _ | ⟨ha5, _ | ⟨ha6, hN⟩⟩⟩⟩⟩⟩⟩; cases hN
       dsimp only [MSVal.Matches, ctx] at ha0 ha1 ha2 ha3 ha4 ha5 ha6; simp only [BitVec.add_zero] at ha2
       subst ha0; subst ha1; subst ha2; subst ha3; subst ha4; subst ha5; subst ha6
@@ -2542,14 +3471,14 @@ private def kdivK8Ext : KeccakLoopCfg := {
   slots := [(2176, some 1, some 1), (2112, some 2, some 2), (2256, some 3, some 3), (2288, none, none), (2416, some 9, some 9), (2272, some 5, some 5), (2160, some 10, some 10), (2336, none, none), (2432, some 4, some 4), (2320, none, none), (2304, none, none), (2368, none, none), (2096, none, none)],
   exitArgs := [.pass 0, .pass 1, .pass 2, .pass 3, .pass 4, .rcBase, .pass 5, .pass 6, .pass 7, .pass 8, .pass 9, .pass 10, .pass 11, .lane 14, .lane 21, .lane 18, .lane 7, .lane 16, .lane 23, .lane 24, .lane 0, .lane 12, .lane 22, .lane 15, .lane 19, .lane 13, .lane 11, .lane 6, .lane 17, .lane 8, .lane 20] }
 
-private theorem kdivK1_ok : checkKeccak24Flat mlkemV5KyberEnc_l1 14 18 32992 kdivK1Ext = true := by decide
-private theorem kdivK2_ok : checkKeccak24Flat mlkemV5KyberEnc_l1 19 22 32992 kdivK2Ext = true := by decide
-private theorem kdivK3_ok : checkKeccak24Flat mlkemV5KyberEnc_l1 23 27 32992 kdivK3Ext = true := by decide
-private theorem kdivK4_ok : checkKeccak24Flat mlkemV5KyberEnc_l1 28 32 32992 kdivK4Ext = true := by decide
-private theorem kdivK5_ok : checkKeccak24Flat mlkemV5KyberEnc_l1 33 37 32992 kdivK5Ext = true := by decide
-private theorem kdivK6_ok : checkKeccak24Flat mlkemV5KyberEnc_l1 38 42 32992 kdivK6Ext = true := by decide
-private theorem kdivK7_ok : checkKeccak24Flat mlkemV5KyberEnc_l1 97 101 32992 kdivK7Ext = true := by decide
-private theorem kdivK8_ok : checkKeccak24Flat mlkemV5KyberEnc_l1 103 107 32992 kdivK8Ext = true := by decide
+private theorem kdivK1_ok : checkKeccak24Flat mlkemV5KyberEnc_l1 14 18 32992 kdivK1Ext = true := by decide +kernel
+private theorem kdivK2_ok : checkKeccak24Flat mlkemV5KyberEnc_l1 19 22 32992 kdivK2Ext = true := by decide +kernel
+private theorem kdivK3_ok : checkKeccak24Flat mlkemV5KyberEnc_l1 23 27 32992 kdivK3Ext = true := by decide +kernel
+private theorem kdivK4_ok : checkKeccak24Flat mlkemV5KyberEnc_l1 28 32 32992 kdivK4Ext = true := by decide +kernel
+private theorem kdivK5_ok : checkKeccak24Flat mlkemV5KyberEnc_l1 33 37 32992 kdivK5Ext = true := by decide +kernel
+private theorem kdivK6_ok : checkKeccak24Flat mlkemV5KyberEnc_l1 38 42 32992 kdivK6Ext = true := by decide +kernel
+private theorem kdivK7_ok : checkKeccak24Flat mlkemV5KyberEnc_l1 97 101 32992 kdivK7Ext = true := by decide +kernel
+private theorem kdivK8_ok : checkKeccak24Flat mlkemV5KyberEnc_l1 103 107 32992 kdivK8Ext = true := by decide +kernel
 
 /-! ### Section 3E.2b: `GSim` Symbolic 8-Byte-Slot Evaluator for All Glue Blocks & `K1..K8` Pipeline -/
 
@@ -2559,6 +3488,35 @@ private inductive G64 where
   | subCnt (j : Nat) (c : BitVec 64) | subClampedCnt255 (j : Nat)
   | ins8_0 (d x : G64) | orr (a b : G64) | bsl (d n m : G64) | bit (d n m : G64) | fneg (a : G64)
   deriving DecidableEq
+
+private def g64Beq : G64 → G64 → Bool
+  | .const a, .const b => Nat.beq a.toNat b.toNat
+  | .ptr a, .ptr b => Nat.beq a b
+  | .rcBase, .rcBase | .row, .row | .rowPlus1, .rowPlus1 => true
+  | .rho a, .rho b => Nat.beq a b
+  | .lane s1 k1, .lane s2 k2 => Nat.beq s1 s2 && Nat.beq k1 k2
+  | .cnt a, .cnt b => Nat.beq a b
+  | .clampedCnt a, .clampedCnt b => Nat.beq a b
+  | .subCnt j1 c1, .subCnt j2 c2 => Nat.beq j1 j2 && Nat.beq c1.toNat c2.toNat
+  | .subClampedCnt255 a, .subClampedCnt255 b => Nat.beq a b
+  | .ins8_0 d1 x1, .ins8_0 d2 x2 => g64Beq d1 d2 && g64Beq x1 x2
+  | .orr a1 b1, .orr a2 b2 => g64Beq a1 a2 && g64Beq b1 b2
+  | .bsl d1 n1 m1, .bsl d2 n2 m2 => g64Beq d1 d2 && g64Beq n1 n2 && g64Beq m1 m2
+  | .bit d1 n1 m1, .bit d2 n2 m2 => g64Beq d1 d2 && g64Beq n1 n2 && g64Beq m1 m2
+  | .fneg a, .fneg b => g64Beq a b
+  | _, _ => false
+
+private theorem g64Beq_iff (a b : G64) : g64Beq a b = true ↔ a = b := by
+  induction a generalizing b with
+  | ins8_0 d1 x1 ih1 ih2 => cases b <;> simp [g64Beq, ih1, ih2]
+  | orr a1 b1 ih1 ih2 => cases b <;> simp [g64Beq, ih1, ih2]
+  | bsl d1 n1 m1 ih1 ih2 ih3 => cases b <;> simp [g64Beq, ih1, ih2, ih3, and_assoc]
+  | bit d1 n1 m1 ih1 ih2 ih3 => cases b <;> simp [g64Beq, ih1, ih2, ih3, and_assoc]
+  | fneg a1 ih1 => cases b <;> simp [g64Beq, ih1]
+  | _ => cases b <;> simp [g64Beq, Nat.beq_eq, bv_toNat_eq_iff]
+
+private theorem g64Beq_eq_beq (a b : G64) : g64Beq a b = (a == b) :=
+  Bool.eq_iff_iff.mpr ((g64Beq_iff a b).trans beq_iff_eq.symm)
 
 private structure GCtx where
   ab0 : BitVec 64
@@ -2587,7 +3545,7 @@ private def G64.eval (ctx : GCtx) : G64 → BitVec 64
   | .fneg a => a.eval ctx ^^^ 0x8000000000000000#64
 
 private def g64Orr (a b : G64) : G64 :=
-  if a = b then a
+  if g64Beq a b then a
   else match a, b with
   | .const 0#64, y => y | x, .const 0#64 => x | .const x, .const y => .const (x ||| y) | x, y => .orr x y
 
@@ -2609,7 +3567,7 @@ private def g64Ins8_0 : G64 → G64 → G64
 
 private theorem g64Orr_eval (ctx : GCtx) (a b : G64) : (g64Orr a b).eval ctx = a.eval ctx ||| b.eval ctx := by
   unfold g64Orr; split
-  · subst_vars; simp
+  · rename_i h; rw [(g64Beq_iff a b).mp h]; simp
   · split <;> simp [G64.eval]
 
 private theorem g64Bsl_eval (ctx : GCtx) (d n m : G64) :
@@ -2636,8 +3594,51 @@ private theorem g64Ins8_0_eval (ctx : GCtx) (d x : G64) :
 private inductive GVal where
   | i64 (e : G64) | i32 (v : BitVec 32) | bool (b : Bool) | v128 (lo : G64) (hi : Option G64)
   | cmpEqCnt (j : Nat) (c : BitVec 64) | cmpNeCnt (j : Nat) (c : BitVec 64) | cmpUgeCnt (j : Nat) (c : BitVec 64)
+  | geBit (j : Nat) | notGeBit (j : Nat)
   | any
   deriving DecidableEq
+
+private def optG64Beq : Option G64 → Option G64 → Bool
+  | none, none => true
+  | some a, some b => g64Beq a b
+  | _, _ => false
+
+private theorem optG64Beq_iff (a b : Option G64) : optG64Beq a b = true ↔ a = b := by
+  cases a <;> cases b <;> simp [optG64Beq, g64Beq_iff]
+
+private theorem optG64Beq_eq_beq (a b : Option G64) : optG64Beq a b = (a == b) :=
+  Bool.eq_iff_iff.mpr ((optG64Beq_iff a b).trans beq_iff_eq.symm)
+
+private def gValBeq : GVal → GVal → Bool
+  | .i64 a, .i64 b => g64Beq a b
+  | .i32 a, .i32 b => Nat.beq a.toNat b.toNat
+  | .bool true, .bool true | .bool false, .bool false => true
+  | .v128 l1 h1, .v128 l2 h2 => g64Beq l1 l2 && optG64Beq h1 h2
+  | .cmpEqCnt j1 c1, .cmpEqCnt j2 c2 => Nat.beq j1 j2 && Nat.beq c1.toNat c2.toNat
+  | .cmpNeCnt j1 c1, .cmpNeCnt j2 c2 => Nat.beq j1 j2 && Nat.beq c1.toNat c2.toNat
+  | .cmpUgeCnt j1 c1, .cmpUgeCnt j2 c2 => Nat.beq j1 j2 && Nat.beq c1.toNat c2.toNat
+  | .geBit j1, .geBit j2 => Nat.beq j1 j2
+  | .notGeBit j1, .notGeBit j2 => Nat.beq j1 j2
+  | .any, .any => true
+  | _, _ => false
+
+private theorem gValBeq_iff (a b : GVal) : gValBeq a b = true ↔ a = b := by
+  cases a with
+  | bool x => cases x <;> cases b with | bool y => cases y <;> simp [gValBeq] | _ => simp [gValBeq]
+  | _ => cases b <;> simp [gValBeq, g64Beq_iff, optG64Beq_iff, Nat.beq_eq, bv_toNat_eq_iff]
+
+private def gValListBeq : List GVal → List GVal → Bool
+  | [], [] => true
+  | a :: ar, b :: br => gValBeq a b && gValListBeq ar br
+  | _, _ => false
+
+private theorem gValListBeq_iff : ∀ a b : List GVal, gValListBeq a b = true ↔ a = b
+  | [], [] => by simp [gValListBeq]
+  | [], _ :: _ | _ :: _, [] => by simp [gValListBeq]
+  | a :: ar, b :: br => by simp [gValListBeq, gValBeq_iff, gValListBeq_iff ar br]
+
+private theorem gValListBeq_eq_beq (a b : List GVal) : gValListBeq a b = (a == b) :=
+  Bool.eq_iff_iff.mpr ((gValListBeq_iff a b).trans beq_iff_eq.symm)
 
 private def GVal.Matches (ctx : GCtx) : GVal → Val → Prop
   | .i64 e, .int .w64 x => x = e.eval ctx
@@ -2650,6 +3651,8 @@ private def GVal.Matches (ctx : GCtx) : GVal → Val → Prop
   | .cmpEqCnt j c, .bool x => x = (BitVec.ofNat 64 (ctx.cnts j) == c)
   | .cmpNeCnt j c, .bool x => x = (BitVec.ofNat 64 (ctx.cnts j) != c)
   | .cmpUgeCnt j c, .bool x => x = decide (c.toNat ≤ (BitVec.ofNat 64 (ctx.cnts j)).toNat)
+  | .geBit j, .bool x => j < 4 ∧ x = decide (256 ≤ ctx.cnts j)
+  | .notGeBit j, .bool x => j < 4 ∧ x = !decide (256 ≤ ctx.cnts j)
   | .any, _ => True
   | _, _ => False
 
@@ -2798,9 +3801,36 @@ private theorem gMemMatches_zeroRange {ctx : GCtx} {gm : GMem} {stack : List (Bi
 
 private def gEnvGet (env : List GVal) (i : Nat) : GVal := env.getD i .any
 
-private def gSimPure (ge : Fin 4 → Bool) (op : CorePureOp) (args : List GVal) : Option GVal :=
+private def gEvalCond (ge : Fin 4 → Bool) : GVal → Option Bool
+  | .bool b => some b
+  | .geBit j => if h : j < 4 then some (ge ⟨j, h⟩) else none
+  | .notGeBit j => if h : j < 4 then some (!ge ⟨j, h⟩) else none
+  | _ => none
+
+private theorem gEvalCond_matches {ctx : GCtx} {ge : Fin 4 → Bool}
+    (hGe : ∀ j : Fin 4, ge j = decide (256 ≤ ctx.cnts j.val))
+    {sv : GVal} {v : Val} {b : Bool} (hM : sv.Matches ctx v) (hE : gEvalCond ge sv = some b) :
+    v = .bool b := by
+  cases sv with
+  | bool b0 => simp only [gEvalCond, Option.some.injEq] at hE; subst hE; exact gM_bool hM
+  | geBit j =>
+    simp only [gEvalCond] at hE; split at hE
+    · rename_i hj; simp only [Option.some.injEq] at hE; subst hE
+      cases v with | bool x => simp only [GVal.Matches] at hM; rw [hM.2, hGe ⟨j, hj⟩] | _ => cases hM
+    · cases hE
+  | notGeBit j =>
+    simp only [gEvalCond] at hE; split at hE
+    · rename_i hj; simp only [Option.some.injEq] at hE; subst hE
+      cases v with | bool x => simp only [GVal.Matches] at hM; rw [hM.2, hGe ⟨j, hj⟩] | _ => cases hM
+    · cases hE
+  | _ => cases hE
+
+private def gSimPure (op : CorePureOp) (args : List GVal) : Option GVal :=
   match op, args with
-  | .allocaAddr 0 off, [] => if 0 ≤ off && off < 65536 then some (.i64 (.ptr off.toNat)) else none
+  | .allocaAddr 0 off, [] =>
+      match off with
+      | .ofNat n => if Nat.blt n 65536 then some (.i64 (.ptr n)) else none
+      | .negSucc _ => none
   | .const .w64 v, [] => some (.i64 (.const v))
   | .const .w32 v, [] => some (.i32 v)
   | .const128 v, [] =>
@@ -2808,7 +3838,7 @@ private def gSimPure (ge : Fin 4 → Bool) (op : CorePureOp) (args : List GVal) 
         (some (.const (LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16.lane64 v 1))))
   | .bin .add .w64, [.i64 (.ptr o), .i64 (.const c)]
   | .bin .add .w64, [.i64 (.const c), .i64 (.ptr o)] =>
-      if Nat.blt (o + c.toNat) 65536 then some (.i64 (.ptr (o + c.toNat))) else none
+      if Nat.blt (Nat.add o c.toNat) 65536 then some (.i64 (.ptr (Nat.add o c.toNat))) else none
   | .bin .add .w64, [.i64 (.const a), .i64 (.const b)] => some (.i64 (.const (a + b)))
   | .bin .add .w64, [.i64 .row, .i64 (.const 1#64)]
   | .bin .add .w64, [.i64 (.const 1#64), .i64 .row] => some (.i64 .rowPlus1)
@@ -2820,26 +3850,28 @@ private def gSimPure (ge : Fin 4 → Bool) (op : CorePureOp) (args : List GVal) 
   | .insertLane128 64 64, [.v128 lo _, .v128 hi _] => some (.v128 lo (some hi))
   | .bin .sub .w64, [.i64 (.cnt j), .i64 (.const c)] => some (.i64 (.subCnt j c))
   | .bin .sub .w64, [.i64 (.clampedCnt j), .i64 (.const c)] =>
-      if c == 256#64 then some .any else if c == 255#64 then some (.i64 (.subClampedCnt255 j)) else none
+      if Nat.beq c.toNat 256 then some .any else if Nat.beq c.toNat 255 then some (.i64 (.subClampedCnt255 j)) else none
   | .cmp .slt .w64, [_, _] | .ovf .subS .w64, [_, _] | .cmp .eq .w64, [.any, .i64 (.const 0#64)] => some .any
   | .cmp .eq .w64, [.i64 (.subCnt j c), .i64 (.const 0#64)]
   | .cmp .eq .w64, [.i64 (.const 0#64), .i64 (.subCnt j c)] => some (.cmpEqCnt j c)
   | .cmp .eq .w64, [.i64 (.subClampedCnt255 j), .i64 (.const 0#64)]
   | .cmp .eq .w64, [.i64 (.const 0#64), .i64 (.subClampedCnt255 j)] =>
-      if j < 4 then some (.cmpEqCnt j 255#64) else none
+      if Nat.blt j 4 then some (.cmpEqCnt j 255#64) else none
   | .cmp .uge .w64, [.i64 (.cnt j), .i64 (.const c)] =>
-      if c == 256#64 then (if h : j < 4 then some (.bool (ge ⟨j, h⟩)) else none) else some (.cmpUgeCnt j c)
+      if Nat.beq c.toNat 256 then (if Nat.blt j 4 then some (.geBit j) else none) else some (.cmpUgeCnt j c)
   | .cmp .uge .w64, [.i64 (.clampedCnt j), .i64 (.const c)] =>
-      if c == 256#64 then (if h : j < 4 then some (.bool (ge ⟨j, h⟩)) else none)
-      else if c == 255#64 then (if j < 4 then some (.cmpUgeCnt j 255#64) else none) else none
+      if Nat.beq c.toNat 256 then (if Nat.blt j 4 then some (.geBit j) else none)
+      else if Nat.beq c.toNat 255 then (if Nat.blt j 4 then some (.cmpUgeCnt j 255#64) else none) else none
   | .boolNot, [.cmpEqCnt j c] => some (.cmpNeCnt j c)
   | .boolNot, [.bool b] => some (.bool (!b))
+  | .boolNot, [.geBit j] => some (.notGeBit j)
+  | .boolNot, [.notGeBit j] => some (.geBit j)
   | .boolNot, [.any] => some .any
   | .boolAnd, [.cmpUgeCnt j 255#64, .cmpNeCnt j' 255#64]
   | .boolAnd, [.cmpNeCnt j' 255#64, .cmpUgeCnt j 255#64] =>
-      if j == j' then (if h : j < 4 then some (.bool (ge ⟨j, h⟩)) else none) else none
-  | .select (.int .w64), [.bool b, .i64 (.const 256#64), .i64 (.cnt j)] =>
-      if h : j < 4 then (if b == ge ⟨j, h⟩ then some (.i64 (.clampedCnt j)) else none) else none
+      if Nat.beq j j' && Nat.blt j 4 then some (.geBit j) else none
+  | .select (.int .w64), [.geBit j, .i64 (.const 256#64), .i64 (.cnt j')] =>
+      if Nat.beq j j' then some (.i64 (.clampedCnt j)) else none
   | _, _ => none
 
 private def gOpt2 (f : G64 → G64 → G64) : Option G64 → Option G64 → Option G64
@@ -2863,44 +3895,44 @@ private def gSimRaw (r : RawId) (args : List GVal) : Option GVal :=
   | 0x1587, [.v128 _ (some aHi)] => some (.i64 aHi)
   | _, _ => none
 
-private def gSimOps (ge : Fin 4 → Bool) : List Op → List GVal → GMem → Option (List GVal × GMem)
+private def gSimOps : List Op → List GVal → GMem → Option (List GVal × GMem)
   | [], env, gm => some (env, gm)
   | op :: rest, env, gm =>
     match op with
     | .pure pOp argIdxs =>
-        match gSimPure ge pOp (argIdxs.map (gEnvGet env)) with | some v => gSimOps ge rest (v :: env) gm | none => none
+        match gSimPure pOp (argIdxs.map (gEnvGet env)) with | some v => gSimOps rest (v :: env) gm | none => none
     | .isaRaw r argIdxs =>
-        match gSimRaw r (argIdxs.map (gEnvGet env)) with | some v => gSimOps ge rest (v :: env) gm | none => none
+        match gSimRaw r (argIdxs.map (gEnvGet env)) with | some v => gSimOps rest (v :: env) gm | none => none
     | .load .w64 addrIdx =>
         match gEnvGet env addrIdx with
         | .i64 (.ptr off) =>
             if off % 8 == 0 && Nat.ble (off + 8) 32992 then
-              match gLookup8 gm off with | some v => gSimOps ge rest (.i64 v :: env) gm | none => none
+              match gLookup8 gm off with | some v => gSimOps rest (.i64 v :: env) gm | none => none
             else none
         | _ => none
     | .load .w128 addrIdx =>
         match gEnvGet env addrIdx with
         | .i64 (.ptr off) =>
             if off % 8 == 0 && Nat.ble (off + 16) 32992 then
-              match gLookup8 gm off with | some lo => gSimOps ge rest (.v128 lo (gLookup8 gm (off + 8)) :: env) gm | none => none
+              match gLookup8 gm off with | some lo => gSimOps rest (.v128 lo (gLookup8 gm (off + 8)) :: env) gm | none => none
             else none
         | _ => none
     | .store .w64 addrIdx valIdx =>
         match gEnvGet env addrIdx, gEnvGet env valIdx with
         | .i64 (.ptr off), .i64 v =>
-            if off % 8 == 0 && Nat.ble (off + 8) 32992 then gSimOps ge rest env (gMemWrite8 gm off v) else none
+            if off % 8 == 0 && Nat.ble (off + 8) 32992 then gSimOps rest env (gMemWrite8 gm off v) else none
         | _, _ => none
     | .store .w128 addrIdx valIdx =>
         match gEnvGet env addrIdx, gEnvGet env valIdx with
         | .i64 (.ptr off), .v128 lo hi? =>
-            if off % 8 == 0 && Nat.ble (off + 16) 32992 then gSimOps ge rest env (gMemWrite16 gm off lo hi?) else none
+            if off % 8 == 0 && Nat.ble (off + 16) 32992 then gSimOps rest env (gMemWrite16 gm off lo hi?) else none
         | _, _ => none
     | .call 2 1 [dstIdx, byteIdx, lenIdx] =>
         match gEnvGet env dstIdx, gEnvGet env byteIdx, gEnvGet env lenIdx with
         | .i64 (.ptr dst), .i64 (.const bv), .i64 (.const lenBv) =>
             let len := lenBv.toNat
             if bv.truncate 8 == 0#8 && dst % 8 == 0 && len % 8 == 0 && Nat.ble (dst + len) 32992 then
-              gSimOps ge rest (.any :: env) (gMemZeroRange gm dst len)
+              gSimOps rest (.any :: env) (gMemZeroRange gm dst len)
             else none
         | _, _, _ => none
     | _ => none
@@ -2912,15 +3944,450 @@ private def gSimChain (fn : V4Fn) (ge : Fin 4 → Bool) (targetBid : BlockId) :
     if bid == targetBid then some (sargs, gm)
     else match fn.blocks[bid]? with
     | none => none
-    | some blk => match gSimOps ge blk.ops sargs.reverse gm with
+    | some blk => match gSimOps blk.ops sargs.reverse gm with
       | none => none
       | some (env', gm') => match blk.term with
         | .br tgt argIdxs => gSimChain fn ge targetBid fuel tgt (argIdxs.map (gEnvGet env')) gm'
-        | .condBr cIdx tBid tArgs fBid fArgs => match gEnvGet env' cIdx with
-          | .bool true => gSimChain fn ge targetBid fuel tBid (tArgs.map (gEnvGet env')) gm'
-          | .bool false => gSimChain fn ge targetBid fuel fBid (fArgs.map (gEnvGet env')) gm'
-          | _ => none
+        | .condBr cIdx tBid tArgs fBid fArgs => match gEvalCond ge (gEnvGet env' cIdx) with
+          | some true => gSimChain fn ge targetBid fuel tBid (tArgs.map (gEnvGet env')) gm'
+          | some false => gSimChain fn ge targetBid fuel fBid (fArgs.map (gEnvGet env')) gm'
+          | none => none
         | _ => none
+
+private abbrev GTrie := NatTrie G64
+
+private def GTrieEquiv (gt : GTrie) (gm : GMem) : Prop :=
+  (∀ p ∈ gm, p.1 % 8 = 0) ∧ ∀ off, off % 8 = 0 → gt.get? (off / 8) = gLookup8 gm off
+
+private inductive GTrieOptRel : Option (List GVal × GTrie) → Option (List GVal × GMem) → Prop where
+  | none : GTrieOptRel none none
+  | some {sa : List GVal} {gt : GTrie} {gm : GMem} : GTrieEquiv gt gm → GTrieOptRel (some (sa, gt)) (some (sa, gm))
+
+private inductive GTriePipeRel : Option (BlockId × List GVal × GTrie) → Option (BlockId × List GVal × GMem) → Prop where
+  | none : GTriePipeRel none none
+  | some {bid : BlockId} {sa : List GVal} {gt : GTrie} {gm : GMem} : GTrieEquiv gt gm → GTriePipeRel (some (bid, sa, gt)) (some (bid, sa, gm))
+
+private theorem nat_shr3_eq (a : Nat) : Nat.shiftRight a 3 = a / 8 := by
+  simp [Nat.shiftRight_eq_div_pow]
+
+private theorem gLookup8_filter (gm : GMem) (pred : Nat → Bool) (k : Nat) :
+    gLookup8 (gm.filter fun p => pred p.1) k = if pred k then gLookup8 gm k else none := by
+  induction gm with
+  | nil => simp [gLookup8]
+  | cons p rest ih =>
+    rcases p with ⟨o, v⟩; simp only [List.filter_cons]
+    cases hp : pred o with
+    | true =>
+      by_cases hEq : o = k
+      · subst hEq; simp [gLookup8, hp]
+      · have hNe : (o == k) = false := beq_eq_false_iff_ne.mpr hEq
+        simp only [gLookup8, hNe, Bool.false_eq_true, ↓reduceIte]; exact ih
+    | false =>
+      by_cases hEq : o = k
+      · subst hEq; simp only [hp, Bool.false_eq_true, ↓reduceIte]; exact ih.trans (by simp [hp])
+      · have hNe : (o == k) = false := beq_eq_false_iff_ne.mpr hEq
+        simp only [gLookup8, hNe, Bool.false_eq_true, ↓reduceIte]; exact ih
+
+private theorem gLookup8_append (a b : GMem) (k : Nat) :
+    gLookup8 (a ++ b) k = match gLookup8 a k with | some v => some v | none => gLookup8 b k := by
+  induction a with
+  | nil => rfl
+  | cons p rest ih =>
+    rcases p with ⟨o, v⟩; simp only [List.cons_append, gLookup8]
+    split <;> [rfl; exact ih]
+
+private theorem gLookup8_write8 (gm : GMem) (off : Nat) (v : G64) (k : Nat) :
+    gLookup8 (gMemWrite8 gm off v) k = if off = k then some v else gLookup8 gm k := by
+  unfold gMemWrite8; dsimp only [gLookup8]
+  by_cases h : off = k
+  · subst h; simp
+  · have hNe : (off == k) = false := beq_eq_false_iff_ne.mpr h
+    simp only [hNe, Bool.false_eq_true, ↓reduceIte, h]
+    rw [gLookup8_filter (pred := fun o => o != off)]
+    simp [bne_iff_ne, Ne.symm h]
+
+private theorem gLookup8_zeroRange_prefix (dst : Nat) (n k : Nat) (hDMod : dst % 8 = 0) (hKMod : k % 8 = 0) :
+    gLookup8 ((List.range n).map fun i => (dst + 8 * i, G64.const 0#64)) k =
+      if dst ≤ k ∧ k < dst + 8 * n then some (.const 0#64) else none := by
+  induction n with
+  | zero => simp [gLookup8]
+  | succ n ih =>
+    rw [List.range_succ, List.map_append, gLookup8_append, ih]
+    simp only [List.map_cons, List.map_nil, gLookup8]
+    by_cases h1 : dst ≤ k ∧ k < dst + 8 * n
+    · have h2 : dst ≤ k ∧ k < dst + 8 * (n + 1) := ⟨h1.1, by omega⟩
+      simp [h1, h2]
+    · by_cases hEq : dst + 8 * n = k
+      · have h2 : dst ≤ k ∧ k < dst + 8 * (n + 1) := by omega
+        simp [h2, hEq]
+      · have h2 : ¬(dst ≤ k ∧ k < dst + 8 * (n + 1)) := by omega
+        simp [h1, h2, beq_eq_false_iff_ne.mpr hEq]
+
+private def gTrieOfMem : GMem → GTrie
+  | [] => .empty
+  | (o, v) :: rest => (gTrieOfMem rest).set (Nat.shiftRight o 3) (some v)
+
+private theorem gTrieOfMem_equiv : ∀ {gm : GMem}, (∀ p ∈ gm, p.1 % 8 = 0) → GTrieEquiv (gTrieOfMem gm) gm
+  | [], _ => ⟨(fun _ h => by cases h), fun _ _ => rfl⟩
+  | (o, v) :: rest, hAl => by
+    have ho : o % 8 = 0 := hAl (o, v) (List.mem_cons_self ..)
+    have hRest := gTrieOfMem_equiv (fun p hp => hAl p (List.mem_cons_of_mem _ hp))
+    refine ⟨hAl, fun off hOff => ?_⟩
+    simp only [gTrieOfMem, NatTrie.get?_set, nat_shr3_eq, gLookup8]
+    by_cases hEq : o = off
+    · subst hEq; simp
+    · have hNe : off / 8 ≠ o / 8 := by omega
+      simp [hNe, beq_eq_false_iff_ne.mpr hEq, hRest.2 off hOff]
+
+private def gLookup8T (gt : GTrie) (off : Nat) : Option G64 := gt.get? (Nat.shiftRight off 3)
+
+private theorem gLookup8T_eq {gt : GTrie} {gm : GMem} (hEq : GTrieEquiv gt gm) {off : Nat} (hMod : off % 8 = 0) :
+    gLookup8T gt off = gLookup8 gm off := by
+  simp only [gLookup8T, nat_shr3_eq]; exact hEq.2 off hMod
+
+private def gMemWrite8T (gt : GTrie) (off : Nat) (v : G64) : GTrie :=
+  gt.set (Nat.shiftRight off 3) (some v)
+
+private theorem gMemWrite8T_equiv {gt : GTrie} {gm : GMem} (hEq : GTrieEquiv gt gm)
+    {off : Nat} (hMod : off % 8 = 0) (v : G64) :
+    GTrieEquiv (gMemWrite8T gt off v) (gMemWrite8 gm off v) := by
+  refine ⟨fun p hp => ?_, fun k hk => ?_⟩
+  · simp only [gMemWrite8, List.mem_cons, List.mem_filter] at hp
+    rcases hp with rfl | ⟨hpM, _⟩
+    · exact hMod
+    · exact hEq.1 p hpM
+  · simp only [gMemWrite8T, NatTrie.get?_set, nat_shr3_eq, gLookup8_write8]
+    by_cases h : off = k
+    · subst h; simp
+    · have hNe : k / 8 ≠ off / 8 := by omega
+      simp [hNe, h, hEq.2 k hk]
+
+private def gMemWrite16T (gt : GTrie) (off : Nat) (lo : G64) (hi? : Option G64) : GTrie :=
+  (gMemWrite8T gt off lo).set (Nat.add (Nat.shiftRight off 3) 1) hi?
+
+private theorem gMemWrite16T_equiv {gt : GTrie} {gm : GMem} (hEq : GTrieEquiv gt gm)
+    {off : Nat} (hMod : off % 8 = 0) (lo : G64) (hi? : Option G64) :
+    GTrieEquiv (gMemWrite16T gt off lo hi?) (gMemWrite16 gm off lo hi?) := by
+  have h1 := gMemWrite8T_equiv hEq hMod lo
+  have hMod8 : (off + 8) % 8 = 0 := by omega
+  have hDiv8 : (off + 8) / 8 = Nat.add (off / 8) 1 := by change (off + 8) / 8 = off / 8 + 1; omega
+  cases hi? with
+  | some hi =>
+    have h2 := gMemWrite8T_equiv h1 hMod8 hi
+    refine ⟨h2.1, fun k hk => ?_⟩
+    simpa only [gMemWrite16, gMemWrite16T, gMemWrite8T, NatTrie.get?_set, nat_shr3_eq, ← hDiv8] using h2.2 k hk
+  | none =>
+    refine ⟨fun p hp => h1.1 p (List.mem_filter.mp hp).1, fun k hk => ?_⟩
+    simp only [gMemWrite16T, gMemWrite16, NatTrie.get?_set, nat_shr3_eq, ← hDiv8]
+    rw [gLookup8_filter (pred := fun o => o != off + 8), h1.2 k hk]
+    by_cases h : k = off + 8
+    · subst h; simp
+    · have hNe : k / 8 ≠ off / 8 + 1 := by omega
+      have hBne : (k != off + 8) = true := bne_iff_ne.mpr h
+      simp [hNe, hBne]
+
+private def gMemDropRangeT (gt : GTrie) (lo hi : Nat) : GTrie :=
+  let loK := Nat.shiftRight lo 3
+  let hiK := Nat.shiftRight hi 3
+  gt.filterKey fun k => Nat.blt k loK || Nat.ble hiK k
+
+private theorem gMemDropRangeT_equiv {gt : GTrie} {gm : GMem} (hEq : GTrieEquiv gt gm)
+    {lo hi : Nat} (hLo : lo % 8 = 0) (hHi : hi % 8 = 0) :
+    GTrieEquiv (gMemDropRangeT gt lo hi) (gMemDropRange gm lo hi) := by
+  refine ⟨fun p hp => hEq.1 p (List.mem_filter.mp hp).1, fun k hk => ?_⟩
+  simp only [gMemDropRangeT, gMemDropRange, NatTrie.get?_filterKey, nat_shr3_eq, hEq.2 k hk]
+  rw [gLookup8_filter (pred := fun o => Nat.blt o lo || Nat.ble hi o)]
+  have hPred : (Nat.blt (k / 8) (lo / 8) || Nat.ble (hi / 8) (k / 8)) = (Nat.blt k lo || Nat.ble hi k) := by
+    apply Bool.eq_iff_iff.mpr; simp only [Bool.or_eq_true, Nat.blt_eq, Nat.ble_eq]; omega
+  rw [hPred]
+
+private def gSetZeroWordsT (base : Nat) : Nat → GTrie → GTrie
+  | 0, gt => gt
+  | n + 1, gt => gSetZeroWordsT base n (gt.set (Nat.add base n) (some (.const 0#64)))
+
+private theorem gSetZeroWordsT_get? (base : Nat) :
+    ∀ (n : Nat) (gt : GTrie) (k : Nat),
+      (gSetZeroWordsT base n gt).get? k = if base ≤ k ∧ k < base + n then some (.const 0#64) else gt.get? k
+  | 0, gt, k => by simp [gSetZeroWordsT]
+  | n + 1, gt, k => by
+    rw [gSetZeroWordsT, gSetZeroWordsT_get? base n _ k, NatTrie.get?_set]
+    change (if base ≤ k ∧ k < base + n then some (.const 0#64) else if k = base + n then some (.const 0#64) else gt.get? k) = _
+    by_cases h1 : base ≤ k ∧ k < base + n
+    · have h2 : base ≤ k ∧ k < base + (n + 1) := ⟨h1.1, by omega⟩
+      simp [h1, h2]
+    · by_cases hEq : k = base + n
+      · have h2 : base ≤ k ∧ k < base + (n + 1) := by omega
+        simp [hEq]
+      · have h2 : ¬(base ≤ k ∧ k < base + (n + 1)) := by omega
+        simp [h1, h2, hEq]
+
+private def gMemZeroRangeT (gt : GTrie) (dst len : Nat) : GTrie :=
+  let gt0 := gMemDropRangeT gt dst (Nat.add dst len)
+  if Nat.ble len 1024 then gSetZeroWordsT (Nat.shiftRight dst 3) (Nat.shiftRight len 3) gt0 else gt0
+
+private theorem gMemZeroRangeT_equiv {gt : GTrie} {gm : GMem} (hEq : GTrieEquiv gt gm)
+    {dst len : Nat} (hD : dst % 8 = 0) (hL : len % 8 = 0) :
+    GTrieEquiv (gMemZeroRangeT gt dst len) (gMemZeroRange gm dst len) := by
+  have hDrop := gMemDropRangeT_equiv hEq hD (show (dst + len) % 8 = 0 by omega)
+  dsimp only [gMemZeroRangeT, gMemZeroRange]
+  split
+  · refine ⟨fun p hp => ?_, fun k hk => ?_⟩
+    · simp only [List.mem_append, List.mem_map, List.mem_range] at hp
+      rcases hp with ⟨i, _, rfl⟩ | hM
+      · omega
+      · exact hDrop.1 p hM
+    · rw [gSetZeroWordsT_get?, nat_shr3_eq, nat_shr3_eq, gLookup8_append, gLookup8_zeroRange_prefix dst (len / 8) k hD hk]
+      have hRng : (dst / 8 ≤ k / 8 ∧ k / 8 < dst / 8 + len / 8) ↔ (dst ≤ k ∧ k < dst + 8 * (len / 8)) := by omega
+      by_cases hIn : dst ≤ k ∧ k < dst + 8 * (len / 8)
+      · simp [hRng.mpr hIn, hIn]
+      · simp [mt hRng.mp hIn, hIn, hDrop.2 k hk]
+  · exact hDrop
+
+private def gSimOpsT : List Op → ChunkEnv GVal → GTrie → Option (ChunkEnv GVal × GTrie)
+  | [], fe, gt => some (fe, gt)
+  | op :: rest, fe, gt =>
+    match op with
+    | .pure pOp argIdxs =>
+        match gSimPure pOp (fe.getList .any argIdxs) with
+        | some v => strictChunkEnv (fe.push v) fun fe' => gSimOpsT rest fe' gt
+        | none => none
+    | .isaRaw r argIdxs =>
+        match gSimRaw r (fe.getList .any argIdxs) with
+        | some v => strictChunkEnv (fe.push v) fun fe' => gSimOpsT rest fe' gt
+        | none => none
+    | .load .w64 addrIdx =>
+        match fe.getD addrIdx .any with
+        | .i64 (.ptr off) =>
+            match Nat.beq (Nat.land off 7) 0 && Nat.ble (Nat.add off 8) 32992 with
+            | true => match gLookup8T gt off with | some v => strictChunkEnv (fe.push (.i64 v)) fun fe' => gSimOpsT rest fe' gt | none => none
+            | false => none
+        | _ => none
+    | .load .w128 addrIdx =>
+        match fe.getD addrIdx .any with
+        | .i64 (.ptr off) =>
+            match Nat.beq (Nat.land off 7) 0 && Nat.ble (Nat.add off 16) 32992 with
+            | true => match gLookup8T gt off with | some lo => strictChunkEnv (fe.push (.v128 lo (gLookup8T gt (Nat.add off 8)))) fun fe' => gSimOpsT rest fe' gt | none => none
+            | false => none
+        | _ => none
+    | .store .w64 addrIdx valIdx =>
+        match fe.getD addrIdx .any, fe.getD valIdx .any with
+        | .i64 (.ptr off), .i64 v =>
+            match Nat.beq (Nat.land off 7) 0 && Nat.ble (Nat.add off 8) 32992 with
+            | true => MlKemV5RejKeccak.forceTrie (gMemWrite8T gt off v) fun gt' => gSimOpsT rest fe gt'
+            | false => none
+        | _, _ => none
+    | .store .w128 addrIdx valIdx =>
+        match fe.getD addrIdx .any, fe.getD valIdx .any with
+        | .i64 (.ptr off), .v128 lo hi? =>
+            match Nat.beq (Nat.land off 7) 0 && Nat.ble (Nat.add off 16) 32992 with
+            | true => MlKemV5RejKeccak.forceTrie (gMemWrite16T gt off lo hi?) fun gt' => gSimOpsT rest fe gt'
+            | false => none
+        | _, _ => none
+    | .call 2 1 [dstIdx, byteIdx, lenIdx] =>
+        match fe.getD dstIdx .any, fe.getD byteIdx .any, fe.getD lenIdx .any with
+        | .i64 (.ptr dst), .i64 (.const bv), .i64 (.const lenBv) =>
+            let len := lenBv.toNat
+            match Nat.beq (bv.truncate 8).toNat 0 && Nat.beq (Nat.land dst 7) 0 && Nat.beq (Nat.land len 7) 0 && Nat.ble (Nat.add dst len) 32992 with
+            | true =>
+                strictChunkEnv (fe.push .any) fun fe' =>
+                  MlKemV5RejKeccak.forceTrie (gMemZeroRangeT gt dst len) fun gt' =>
+                    gSimOpsT rest fe' gt'
+            | false => none
+        | _, _, _ => none
+    | _ => none
+
+private theorem gSimOpsT_sound :
+    ∀ (ops : List Op) {fe : ChunkEnv GVal} {env : List GVal} {gt : GTrie} {gm : GMem},
+      ChunkEnv.Equiv fe env → GTrieEquiv gt gm →
+      match gSimOpsT ops fe gt, gSimOps ops env gm with
+      | none, none => True
+      | some (fe', gt'), some (env', gm') => ChunkEnv.Equiv fe' env' ∧ GTrieEquiv gt' gm'
+      | _, _ => False
+  | [], _, _, _, _, hE, hM => ⟨hE, hM⟩
+  | op :: rest, fe, env, gt, gm, hE, hM => by
+    have hGet : ∀ i, fe.getD i .any = gEnvGet env i := fun i => ChunkEnv.equiv_getD hE i .any
+    have hMap : ∀ xs : List VarId, xs.map (fun i => fe.getD i .any) = xs.map (gEnvGet env) :=
+      fun xs => List.map_congr_left fun i _ => hGet i
+    cases op with
+    | pure pOp argIdxs =>
+      simp only [gSimOpsT, gSimOps, ChunkEnv.getList_eq, hMap]
+      cases gSimPure pOp (argIdxs.map (gEnvGet env)) with
+      | none => trivial
+      | some v => dsimp only; rw [strictChunkEnv_eq]; exact gSimOpsT_sound rest (ChunkEnv.equiv_push hE v) hM
+    | isaRaw r argIdxs =>
+      simp only [gSimOpsT, gSimOps, ChunkEnv.getList_eq, hMap]
+      cases gSimRaw r (argIdxs.map (gEnvGet env)) with
+      | none => trivial
+      | some v => dsimp only; rw [strictChunkEnv_eq]; exact gSimOpsT_sound rest (ChunkEnv.equiv_push hE v) hM
+    | load w addrIdx =>
+      cases w with
+      | w64 =>
+        simp only [gSimOpsT, gSimOps, hGet]
+        cases gEnvGet env addrIdx with
+        | i64 e => cases e with
+          | ptr off =>
+            dsimp only []
+            have hC : (Nat.beq (Nat.land off 7) 0 && Nat.ble (Nat.add off 8) 32992) = (off % 8 == 0 && Nat.ble (off + 8) 32992) := by
+              rw [enc_land7_eq_mod8]; rfl
+            rw [hC]; cases hc : (off % 8 == 0 && Nat.ble (off + 8) 32992) with
+            | true =>
+              simp only [↓reduceIte]
+              have hMod : off % 8 = 0 := beq_iff_eq.mp ((Bool.and_eq_true _ _).mp hc).1
+              rw [gLookup8T_eq hM hMod]
+              cases gLookup8 gm off with
+              | none => trivial
+              | some v => dsimp only []; rw [strictChunkEnv_eq]; exact gSimOpsT_sound rest (ChunkEnv.equiv_push hE (.i64 v)) hM
+            | false => simp only [Bool.false_eq_true, ↓reduceIte]
+          | _ => trivial
+        | _ => trivial
+      | w128 =>
+        simp only [gSimOpsT, gSimOps, hGet]
+        cases gEnvGet env addrIdx with
+        | i64 e => cases e with
+          | ptr off =>
+            dsimp only []
+            have hC : (Nat.beq (Nat.land off 7) 0 && Nat.ble (Nat.add off 16) 32992) = (off % 8 == 0 && Nat.ble (off + 16) 32992) := by
+              rw [enc_land7_eq_mod8]; rfl
+            rw [hC]; cases hc : (off % 8 == 0 && Nat.ble (off + 16) 32992) with
+            | true =>
+              simp only [↓reduceIte]
+              have hMod : off % 8 = 0 := beq_iff_eq.mp ((Bool.and_eq_true _ _).mp hc).1
+              rw [gLookup8T_eq hM hMod, gLookup8T_eq hM (show (off + 8) % 8 = 0 by omega)]
+              cases gLookup8 gm off with
+              | none => trivial
+              | some lo => dsimp only []; rw [strictChunkEnv_eq]; exact gSimOpsT_sound rest (ChunkEnv.equiv_push hE (.v128 lo (gLookup8 gm (off + 8)))) hM
+            | false => simp only [Bool.false_eq_true, ↓reduceIte]
+          | _ => trivial
+        | _ => trivial
+      | _ => trivial
+    | store w addrIdx valIdx =>
+      cases w with
+      | w64 =>
+        simp only [gSimOpsT, gSimOps, hGet]
+        cases gEnvGet env addrIdx with
+        | i64 e => cases e with
+          | ptr off => cases gEnvGet env valIdx with
+            | i64 v =>
+              dsimp only []
+              have hC : (Nat.beq (Nat.land off 7) 0 && Nat.ble (Nat.add off 8) 32992) = (off % 8 == 0 && Nat.ble (off + 8) 32992) := by
+                rw [enc_land7_eq_mod8]; rfl
+              rw [hC]; cases hc : (off % 8 == 0 && Nat.ble (off + 8) 32992) with
+              | true =>
+                simp only [↓reduceIte, encForceTrie_eq]
+                have hMod : off % 8 = 0 := beq_iff_eq.mp ((Bool.and_eq_true _ _).mp hc).1
+                exact gSimOpsT_sound rest hE (gMemWrite8T_equiv hM hMod v)
+              | false => simp only [Bool.false_eq_true, ↓reduceIte]
+            | _ => trivial
+          | _ => trivial
+        | _ => trivial
+      | w128 =>
+        simp only [gSimOpsT, gSimOps, hGet]
+        cases gEnvGet env addrIdx with
+        | i64 e => cases e with
+          | ptr off => cases gEnvGet env valIdx with
+            | v128 lo hi? =>
+              dsimp only []
+              have hC : (Nat.beq (Nat.land off 7) 0 && Nat.ble (Nat.add off 16) 32992) = (off % 8 == 0 && Nat.ble (off + 16) 32992) := by
+                rw [enc_land7_eq_mod8]; rfl
+              rw [hC]; cases hc : (off % 8 == 0 && Nat.ble (off + 16) 32992) with
+              | true =>
+                simp only [↓reduceIte, encForceTrie_eq]
+                have hMod : off % 8 = 0 := beq_iff_eq.mp ((Bool.and_eq_true _ _).mp hc).1
+                exact gSimOpsT_sound rest hE (gMemWrite16T_equiv hM hMod lo hi?)
+              | false => simp only [Bool.false_eq_true, ↓reduceIte]
+            | _ => trivial
+          | _ => trivial
+        | _ => trivial
+      | _ => trivial
+    | call sym ret args =>
+      cases sym with | zero => trivial | succ s1 => cases s1 with | zero => trivial | succ s2 => cases s2 with | succ _ => trivial | zero =>
+      cases ret with | zero => trivial | succ r1 => cases r1 with | succ _ => trivial | zero =>
+      rcases args with _ | ⟨dstIdx, _ | ⟨byteIdx, _ | ⟨lenIdx, _ | _⟩⟩⟩ <;> try trivial
+      simp only [gSimOpsT, gSimOps, hGet]
+      cases gEnvGet env dstIdx with
+      | i64 e1 => cases e1 with
+        | ptr dst => cases gEnvGet env byteIdx with
+          | i64 e2 => cases e2 with
+            | const bv => cases gEnvGet env lenIdx with
+              | i64 e3 => cases e3 with
+                | const lenBv =>
+                  dsimp only []
+                  have hBv0 : Nat.beq (bv.truncate 8).toNat 0 = (bv.truncate 8 == 0#8) :=
+                    Bool.eq_iff_iff.mpr (by simp [Nat.beq_eq, beq_iff_eq, ← bv_toNat_eq_iff])
+                  have hC : (Nat.beq (bv.truncate 8).toNat 0 && Nat.beq (Nat.land dst 7) 0 && Nat.beq (Nat.land lenBv.toNat 7) 0 && Nat.ble (Nat.add dst lenBv.toNat) 32992) =
+                      (bv.truncate 8 == 0#8 && dst % 8 == 0 && lenBv.toNat % 8 == 0 && Nat.ble (dst + lenBv.toNat) 32992) := by
+                    rw [hBv0, enc_land7_eq_mod8, enc_land7_eq_mod8]; rfl
+                  rw [hC]; cases hc : (bv.truncate 8 == 0#8 && dst % 8 == 0 && lenBv.toNat % 8 == 0 && Nat.ble (dst + lenBv.toNat) 32992) with
+                  | true =>
+                    simp only [↓reduceIte, strictChunkEnv_eq, encForceTrie_eq]
+                    simp only [Bool.and_eq_true, beq_iff_eq] at hc
+                    exact gSimOpsT_sound rest (ChunkEnv.equiv_push hE .any) (gMemZeroRangeT_equiv hM hc.1.1.2 hc.1.2)
+                  | false => simp only [Bool.false_eq_true, ↓reduceIte]
+                | _ => trivial
+              | _ => trivial
+            | _ => trivial
+          | _ => trivial
+        | _ => trivial
+      | _ => trivial
+    | _ => trivial
+
+private def gSimChainT (blkTree : IdxTree V4Block) (ge : Fin 4 → Bool) (targetBid : BlockId) :
+    Nat → BlockId → List GVal → GTrie → Option (List GVal × GTrie)
+  | 0, _, _, _ => none
+  | fuel + 1, bid, sargs, gt =>
+    match Nat.beq bid targetBid with
+    | true => some (sargs, gt)
+    | false => match blkTree.get? bid with
+      | none => none
+      | some blk => match gSimOpsT blk.ops (ChunkEnv.ofArgs sargs) gt with
+        | none => none
+        | some (fe', gt') => match blk.term with
+          | .br tgt argIdxs => gSimChainT blkTree ge targetBid fuel tgt (argIdxs.map fun i => fe'.getD i .any) gt'
+          | .condBr cIdx tBid tArgs fBid fArgs => match gEvalCond ge (fe'.getD cIdx .any) with
+            | some true => gSimChainT blkTree ge targetBid fuel tBid (tArgs.map fun i => fe'.getD i .any) gt'
+            | some false => gSimChainT blkTree ge targetBid fuel fBid (fArgs.map fun i => fe'.getD i .any) gt'
+            | none => none
+          | _ => none
+
+private theorem gSimChainT_sound (fn : V4Fn) (ge : Fin 4 → Bool) (targetBid : BlockId) :
+    ∀ (fuel : Nat) (bid : BlockId) (sargs : List GVal) {gt : GTrie} {gm : GMem},
+      GTrieEquiv gt gm →
+      GTrieOptRel (gSimChainT (idxTreeOfList fn.blocks) ge targetBid fuel bid sargs gt) (gSimChain fn ge targetBid fuel bid sargs gm)
+  | 0, _, _, _, _, _ => .none
+  | fuel + 1, bid, sargs, gt, gm, hM => by
+    simp only [gSimChainT, gSimChain, get?_idxTreeOfList]
+    by_cases hEq : bid = targetBid
+    · subst hEq; simp only [Nat.beq_refl, beq_self_eq_true, ↓reduceIte]; exact .some hM
+    · have hB : Nat.beq bid targetBid = false := Bool.eq_false_iff.mpr (by simp [Nat.beq_eq, hEq])
+      have hBeq : (bid == targetBid) = false := beq_eq_false_iff_ne.mpr hEq
+      simp only [hB, hBeq, Bool.false_eq_true, ↓reduceIte]
+      cases fn.blocks[bid]? with
+      | none => exact .none
+      | some blk =>
+        dsimp only []
+        have hOps := gSimOpsT_sound blk.ops (ChunkEnv.equiv_ofArgs sargs) hM
+        cases hT : gSimOpsT blk.ops (ChunkEnv.ofArgs sargs) gt with
+        | none =>
+          cases hL : gSimOps blk.ops sargs.reverse gm with
+          | none => exact .none
+          | some _ => rw [hT, hL] at hOps; exact False.elim hOps
+        | some pT =>
+          cases hL : gSimOps blk.ops sargs.reverse gm with
+          | none => rw [hT, hL] at hOps; exact False.elim hOps
+          | some pL =>
+            rw [hT, hL] at hOps; rcases pT with ⟨feT, gt'⟩; rcases pL with ⟨envL, gm'⟩
+            obtain ⟨hEqE, hEqM⟩ := hOps
+            have hGet : ∀ i, feT.getD i .any = gEnvGet envL i := fun i => ChunkEnv.equiv_getD hEqE i .any
+            have hMap : ∀ xs : List VarId, xs.map (fun i => feT.getD i .any) = xs.map (gEnvGet envL) :=
+              fun xs => List.map_congr_left fun i _ => hGet i
+            cases blk.term with
+            | br tgt argIdxs => simp only [hMap]; exact gSimChainT_sound fn ge targetBid fuel tgt _ hEqM
+            | condBr cIdx tBid tArgs fBid fArgs =>
+              simp only [hGet]
+              cases gEvalCond ge (gEnvGet envL cIdx) with
+              | some b => cases b <;> exact gSimChainT_sound fn ge targetBid fuel _ _ hEqM
+              | none => exact .none
+            | _ => exact .none
 
 private theorem gEnvGet_matches {ctx : GCtx} {senv : List GVal} {env : List Val}
     (hEnv : List.Forall₂ (GVal.Matches ctx) senv env) (i : Nat) : (gEnvGet senv i).Matches ctx (envGet env i) := by
@@ -2934,10 +4401,10 @@ private theorem gEnvGetList_matches {ctx : GCtx} {senv : List GVal} {env : List 
   induction idxs with | nil => exact .nil | cons i _ ih => exact .cons (gEnvGet_matches hEnv i) ih
 
 private theorem gSimPure_sound (symAddr : SymId → BitVec 64) (ab : AllocaId → BitVec 64) (tls : BitVec 64)
-    (ctx : GCtx) (ge : Fin 4 → Bool) (hAb0 : ab 0 = ctx.ab0)
-    (hCntBnd : ∀ j : Fin 4, ctx.cnts j.val ≤ 271) (hGe : ∀ j : Fin 4, ge j = decide (256 ≤ ctx.cnts j.val))
+    (ctx : GCtx) (hAb0 : ab 0 = ctx.ab0)
+    (hCntBnd : ∀ j : Fin 4, ctx.cnts j.val ≤ 271)
     {op : CorePureOp} {sargs : List GVal} {args : List Val} {res : GVal}
-    (hArgs : List.Forall₂ (GVal.Matches ctx) sargs args) (hSim : gSimPure ge op sargs = some res) :
+    (hArgs : List.Forall₂ (GVal.Matches ctx) sargs args) (hSim : gSimPure op sargs = some res) :
     res.Matches ctx (evalCorePureOp symAddr ab tls op args) := by
   have hSub0 : ∀ a c : BitVec 64, (a - c == 0#64) = (a == c) := fun a c => by
     by_cases he : a = c
@@ -2972,11 +4439,12 @@ private theorem gSimPure_sound (symAddr : SymId → BitVec 64) (ab : AllocaId �
       simp [h256, hNe]; omega
     · by_cases h255 : ctx.cnts j.val = 255 <;> simp [h256, h255]; omega
   unfold gSimPure at hSim; split at hSim
-  · rename_i off; split at hSim
-    · rename_i hC; cases hSim; cases hArgs; simp only [Bool.and_eq_true, decide_eq_true_eq] at hC
-      have hOfInt : BitVec.ofInt 64 off = BitVec.ofNat 64 off.toNat := by cases off with | ofNat _ => rfl | negSucc _ => omega
-      simp [GVal.Matches, G64.eval, evalCorePureOp, hAb0, hOfInt]
-    · cases hSim
+  · rename_i off; cases off with
+    | ofNat n =>
+      dsimp only [] at hSim; split at hSim
+      · cases hSim; cases hArgs; simp [GVal.Matches, G64.eval, evalCorePureOp, hAb0]
+      · cases hSim
+    | negSucc _ => cases hSim
   · cases hSim; cases hArgs; rfl
   · cases hSim; cases hArgs; rfl
   · cases hSim; cases hArgs; exact ⟨rfl, rfl⟩
@@ -3017,7 +4485,8 @@ private theorem gSimPure_sound (symAddr : SymId → BitVec 64) (ab : AllocaId �
   · rename_i j c; split at hSim
     · cases hSim; trivial
     · split at hSim
-      · rename_i h255; cases eq_of_beq h255; cases hSim; rcases hArgs with _ | ⟨hm0, _ | ⟨hm1, _ | _⟩⟩
+      · rename_i h255; have hc255 : c = 255#64 := bv_toNat_eq_iff.mp (Nat.eq_of_beq_eq_true h255)
+        subst hc255; cases hSim; rcases hArgs with _ | ⟨hm0, _ | ⟨hm1, _ | _⟩⟩
         obtain rfl := gM_i64 hm0; obtain rfl := gM_i64 hm1; rfl
       · cases hSim
   · cases hSim; trivial
@@ -3028,64 +4497,84 @@ private theorem gSimPure_sound (symAddr : SymId → BitVec 64) (ab : AllocaId �
   · cases hSim; rcases hArgs with _ | ⟨hm0, _ | ⟨hm1, _ | _⟩⟩; obtain rfl := gM_i64 hm0; obtain rfl := gM_i64 hm1
     simp [GVal.Matches, G64.eval, evalCorePureOp, evalCmpPred, argAt, Val.asInt, hSub0']
   · rename_i j; split at hSim
-    · rename_i hj; cases hSim; rcases hArgs with _ | ⟨hm0, _ | ⟨hm1, _ | _⟩⟩; obtain rfl := gM_i64 hm0; obtain rfl := gM_i64 hm1
+    · rename_i hj; have hj : j < 4 := Nat.blt_eq.mp hj; cases hSim; rcases hArgs with _ | ⟨hm0, _ | ⟨hm1, _ | _⟩⟩; obtain rfl := gM_i64 hm0; obtain rfl := gM_i64 hm1
       simp [GVal.Matches, G64.eval, evalCorePureOp, evalCmpPred, argAt, Val.asInt, hSub0, hClamped255 ⟨j, hj⟩]
     · cases hSim
   · rename_i j; split at hSim
-    · rename_i hj; cases hSim; rcases hArgs with _ | ⟨hm0, _ | ⟨hm1, _ | _⟩⟩; obtain rfl := gM_i64 hm0; obtain rfl := gM_i64 hm1
+    · rename_i hj; have hj : j < 4 := Nat.blt_eq.mp hj; cases hSim; rcases hArgs with _ | ⟨hm0, _ | ⟨hm1, _ | _⟩⟩; obtain rfl := gM_i64 hm0; obtain rfl := gM_i64 hm1
       simp [GVal.Matches, G64.eval, evalCorePureOp, evalCmpPred, argAt, Val.asInt, hSub0', hClamped255 ⟨j, hj⟩]
     · cases hSim
   · rename_i j c; split at hSim
-    · rename_i hc; cases eq_of_beq hc; split at hSim
-      · rename_i hj; cases hSim; rcases hArgs with _ | ⟨hm0, _ | ⟨hm1, _ | _⟩⟩; obtain rfl := gM_i64 hm0; obtain rfl := gM_i64 hm1
+    · rename_i hc; have hc256 : c = 256#64 := bv_toNat_eq_iff.mp (Nat.eq_of_beq_eq_true hc); subst hc256
+      split at hSim
+      · rename_i hj; have hj : j < 4 := Nat.blt_eq.mp hj; cases hSim; rcases hArgs with _ | ⟨hm0, _ | ⟨hm1, _ | _⟩⟩; obtain rfl := gM_i64 hm0; obtain rfl := gM_i64 hm1
         have hB : ctx.cnts j ≤ 271 := hCntBnd ⟨j, hj⟩
-        simp only [GVal.Matches, G64.eval, evalCorePureOp, evalCmpPred, argAt, Val.asInt, List.getD, List.getElem?_cons_zero,
-          List.getElem?_cons_succ, Option.getD_some, ↓reduceDIte, hGe ⟨j, hj⟩, BitVec.ule, BitVec.toNat_ofNat, W.bits,
-          show (256 : Nat) % 2 ^ 64 = 256 by decide, show ctx.cnts j % 2 ^ 64 = ctx.cnts j by omega]
+        simp only [GVal.Matches, G64.eval, evalCorePureOp, evalCmpPred, argAt, Val.asInt, List.getD,
+          List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, ↓reduceDIte, BitVec.ule,
+          show (256#64 : BitVec 64).toNat = 256 from rfl, BitVec.toNat_ofNat,
+          show ctx.cnts j % 2 ^ 64 = ctx.cnts j by omega]
+        exact ⟨hj, trivial⟩
       · cases hSim
     · cases hSim; rcases hArgs with _ | ⟨hm0, _ | ⟨hm1, _ | _⟩⟩; obtain rfl := gM_i64 hm0; obtain rfl := gM_i64 hm1
       simp only [GVal.Matches, G64.eval, evalCorePureOp, evalCmpPred, argAt, Val.asInt, List.getD, List.getElem?_cons_zero,
         List.getElem?_cons_succ, Option.getD_some, ↓reduceDIte, BitVec.ule]
   · rename_i j c; split at hSim
-    · rename_i hc; cases eq_of_beq hc; split at hSim
-      · rename_i hj; cases hSim; rcases hArgs with _ | ⟨hm0, _ | ⟨hm1, _ | _⟩⟩; obtain rfl := gM_i64 hm0; obtain rfl := gM_i64 hm1
-        have hB := hCntBnd ⟨j, hj⟩
-        simp only [GVal.Matches, G64.eval, evalCorePureOp, evalCmpPred, argAt, Val.asInt, List.getD, List.getElem?_cons_zero,
-          List.getElem?_cons_succ, Option.getD_some, ↓reduceDIte, hGe ⟨j, hj⟩, BitVec.ule]
+    · rename_i hc; have hc256 : c = 256#64 := bv_toNat_eq_iff.mp (Nat.eq_of_beq_eq_true hc); subst hc256
+      split at hSim
+      · rename_i hj; have hj : j < 4 := Nat.blt_eq.mp hj; cases hSim; rcases hArgs with _ | ⟨hm0, _ | ⟨hm1, _ | _⟩⟩; obtain rfl := gM_i64 hm0; obtain rfl := gM_i64 hm1
+        have hB : ctx.cnts j ≤ 271 := hCntBnd ⟨j, hj⟩
+        simp only [GVal.Matches, G64.eval, evalCorePureOp, evalCmpPred, argAt, Val.asInt, List.getD,
+          List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, ↓reduceDIte, BitVec.ule]
+        refine ⟨hj, ?_⟩
         by_cases h256 : 256 ≤ ctx.cnts j
         · simp [h256]
-        · simp only [h256, ↓reduceIte, decide_false, BitVec.toNat_ofNat, W.bits, decide_eq_false_iff_not]; omega
+        · simp only [h256, ↓reduceIte, decide_false, show (256#64 : BitVec 64).toNat = 256 from rfl,
+            BitVec.toNat_ofNat, W.bits, decide_eq_false_iff_not]; omega
       · cases hSim
     · split at hSim
-      · rename_i hc; cases eq_of_beq hc; split at hSim
-        · rename_i hj; cases hSim; rcases hArgs with _ | ⟨hm0, _ | ⟨hm1, _ | _⟩⟩; obtain rfl := gM_i64 hm0; obtain rfl := gM_i64 hm1
+      · rename_i hc; have hc255 : c = 255#64 := bv_toNat_eq_iff.mp (Nat.eq_of_beq_eq_true hc); subst hc255
+        split at hSim
+        · rename_i hj; have hj : j < 4 := Nat.blt_eq.mp hj; cases hSim; rcases hArgs with _ | ⟨hm0, _ | ⟨hm1, _ | _⟩⟩; obtain rfl := gM_i64 hm0; obtain rfl := gM_i64 hm1
           simpa only [GVal.Matches, G64.eval, evalCorePureOp, evalCmpPred, argAt, Val.asInt, List.getD, List.getElem?_cons_zero,
             List.getElem?_cons_succ, Option.getD_some, ↓reduceDIte, BitVec.ule, show (255#64 : BitVec 64).toNat = 255 from rfl] using hClampedUge255 ⟨j, hj⟩
         · cases hSim
       · cases hSim
   · cases hSim; rcases hArgs with _ | ⟨hm0, _ | _⟩; obtain rfl := gM_cmpEq hm0; simp [GVal.Matches, evalCorePureOp, argAt, Val.asBool, bne]
   · cases hSim; rcases hArgs with _ | ⟨hm0, _ | _⟩; obtain rfl := gM_bool hm0; rfl
+  · rename_i j; cases hSim
+    exact match args, hArgs with
+    | [v0], .cons hm0 .nil => by
+      cases v0 with
+      | bool b0 => simp only [GVal.Matches] at hm0; exact ⟨hm0.1, by simp [argAt, Val.asBool, hm0.2]⟩
+      | _ => cases hm0
+  · rename_i j; cases hSim
+    exact match args, hArgs with
+    | [v0], .cons hm0 .nil => by
+      cases v0 with
+      | bool b0 => simp only [GVal.Matches] at hm0; exact ⟨hm0.1, by simp [argAt, Val.asBool, hm0.2]⟩
+      | _ => cases hm0
   · cases hSim; trivial
   · rename_i j j'; split at hSim
-    · rename_i hjj; cases eq_of_beq hjj; split at hSim
-      · rename_i hj; cases hSim; rcases hArgs with _ | ⟨hm0, _ | ⟨hm1, _ | _⟩⟩; obtain rfl := gM_cmpUge hm0; obtain rfl := gM_cmpNe hm1
-        simpa [GVal.Matches, evalCorePureOp, argAt, Val.asBool, hGe ⟨j, hj⟩, bne] using hAnd255 ⟨j, hj⟩
-      · cases hSim
+    · rename_i hjj; simp only [Bool.and_eq_true, Nat.beq_eq, Nat.blt_eq] at hjj; obtain ⟨rfl, hj⟩ := hjj
+      cases hSim; rcases hArgs with _ | ⟨hm0, _ | ⟨hm1, _ | _⟩⟩; obtain rfl := gM_cmpUge hm0; obtain rfl := gM_cmpNe hm1
+      exact ⟨hj, by simpa [evalCorePureOp, argAt, Val.asBool, bne] using hAnd255 ⟨j, hj⟩⟩
     · cases hSim
   · rename_i j' j; split at hSim
-    · rename_i hjj; cases (eq_of_beq hjj).symm; split at hSim
-      · rename_i hj; cases hSim; rcases hArgs with _ | ⟨hm0, _ | ⟨hm1, _ | _⟩⟩; obtain rfl := gM_cmpNe hm0; obtain rfl := gM_cmpUge hm1
-        simpa [GVal.Matches, evalCorePureOp, argAt, Val.asBool, hGe ⟨j', hj⟩, bne, Bool.and_comm] using hAnd255 ⟨j', hj⟩
-      · cases hSim
+    · rename_i hjj; simp only [Bool.and_eq_true, Nat.beq_eq, Nat.blt_eq] at hjj; obtain ⟨rfl, hj⟩ := hjj
+      cases hSim; rcases hArgs with _ | ⟨hm0, _ | ⟨hm1, _ | _⟩⟩; obtain rfl := gM_cmpNe hm0; obtain rfl := gM_cmpUge hm1
+      exact ⟨hj, by simpa [evalCorePureOp, argAt, Val.asBool, bne, Bool.and_comm] using hAnd255 ⟨j, hj⟩⟩
     · cases hSim
-  · rename_i b j; split at hSim
-    · rename_i hj; split at hSim
-      · rename_i hb; cases eq_of_beq hb; cases hSim
-        rcases hArgs with _ | ⟨hm0, _ | ⟨hm1, _ | ⟨hm2, _ | _⟩⟩⟩
-        obtain rfl := gM_bool hm0; obtain rfl := gM_i64 hm1; obtain rfl := gM_i64 hm2
-        simp only [GVal.Matches, G64.eval, evalCorePureOp, argAt, Val.asBool, hGe ⟨j, hj⟩]
-        by_cases h256 : 256 ≤ ctx.cnts j <;> simp [h256, G64.eval]
-      · cases hSim
+  · rename_i j j'; split at hSim
+    · rename_i hjj; have hjj : j = j' := Nat.eq_of_beq_eq_true hjj; subst hjj; cases hSim
+      exact match args, hArgs with
+      | [v0, v1, v2], .cons hm0 (.cons hm1 (.cons hm2 .nil)) => by
+        cases v0 with
+        | bool b0 =>
+          simp only [GVal.Matches] at hm0
+          obtain rfl := gM_i64 hm1; obtain rfl := gM_i64 hm2
+          simp only [GVal.Matches, G64.eval, evalCorePureOp, argAt, Val.asBool, hm0.2]
+          by_cases h256 : 256 ≤ ctx.cnts j <;> simp [h256, G64.eval]
+        | _ => cases hm0
     · cases hSim
   · cases hSim
 
@@ -3311,10 +4800,10 @@ private theorem wpOps_memset0_flat {pl : LinkPlacement} {ab : AllocaId → BitVe
     exact AtomSep.Entails.trans (Q := ptsTo (ab 0) .full (updateBytes stack dst (List.replicate lenBv.toNat 0#8)) ∗ F) (by dsimp only [F2]; rw [← hMg]; sep_perm) (hCont x)
 
 private theorem gSimOps_sound (pl : LinkPlacement) (ab : AllocaId → BitVec 64)
-    (ctx : GCtx) (ge : Fin 4 → Bool) (hAb0 : ab 0 = ctx.ab0)
-    (hCntBnd : ∀ j : Fin 4, ctx.cnts j.val ≤ 271) (hGe : ∀ j : Fin 4, ge j = decide (256 ≤ ctx.cnts j.val))
+    (ctx : GCtx) (hAb0 : ab 0 = ctx.ab0)
+    (hCntBnd : ∀ j : Fin 4, ctx.cnts j.val ≤ 271)
     {ops : List Op} {senv senv' : List GVal} {gm gm' : GMem} {env : List Val} {stack : List (BitVec 8)} {F : SepProp} {k : List Val → SepProp}
-    (hSim : gSimOps ge ops senv gm = some (senv', gm'))
+    (hSim : gSimOps ops senv gm = some (senv', gm'))
     (hEnv : List.Forall₂ (GVal.Matches ctx) senv env) (hMem : GMemMatches ctx gm stack)
     (hCont : ∀ env' stack', List.Forall₂ (GVal.Matches ctx) senv' env' → GMemMatches ctx gm' stack' → (ptsTo (ab 0) .full stack' ∗ F) ⊢ k env') :
     (ptsTo (ab 0) .full stack ∗ F) ⊢ wpOps arm64V4Arch .erased (kyberEncDivEnvCtx pl) { tlsBase := 0#64 } ab (fun _ _ => False) ops env k := by
@@ -3324,11 +4813,11 @@ private theorem gSimOps_sound (pl : LinkPlacement) (ab : AllocaId → BitVec 64)
     cases op with
     | pure pOp argIdxs =>
       simp only [gSimOps] at hSim
-      cases hP : gSimPure ge pOp (argIdxs.map (gEnvGet senv)) with
+      cases hP : gSimPure pOp (argIdxs.map (gEnvGet senv)) with
       | none => rw [hP] at hSim; cases hSim
       | some sv =>
         rw [hP] at hSim; refine wpOps_cons_pure_erased ?_
-        exact ih hSim (.cons (gSimPure_sound (kyberEncDivEnvCtx pl).symAddr ab 0#64 ctx ge hAb0 hCntBnd hGe (gEnvGetList_matches hEnv argIdxs) hP) hEnv) hMem
+        exact ih hSim (.cons (gSimPure_sound (kyberEncDivEnvCtx pl).symAddr ab 0#64 ctx hAb0 hCntBnd (gEnvGetList_matches hEnv argIdxs) hP) hEnv) hMem
     | isaRaw r argIdxs =>
       simp only [gSimOps] at hSim
       cases hR : gSimRaw r (argIdxs.map (gEnvGet senv)) with
@@ -3471,26 +4960,27 @@ private theorem gSimChain_step (pl : LinkPlacement) (ab : AllocaId → BitVec 64
   | none => rw [hBlk] at hSim; cases hSim
   | some blk =>
     rw [hBlk] at hSim; dsimp only at hSim
-    cases hOps : gSimOps ge blk.ops sargs.reverse gm with
+    cases hOps : gSimOps blk.ops sargs.reverse gm with
     | none => rw [hOps] at hSim; cases hSim
     | some p =>
       rcases p with ⟨env', gmMid⟩; rw [hOps] at hSim; dsimp only at hSim
       dsimp only [wpPStep, wpBlockStep]; rw [hBlk]
       change _ ⊢ emp ∗ wpOps arm64V4Arch .erased (kyberEncDivEnvCtx pl) { tlsBase := 0#64 } ab (fun _ _ => False) blk.ops args.reverse _
       rw [emp_sepConj]
-      refine gSimOps_sound pl ab ctx ge hAb0 hCntBnd hGe hOps (forall2_reverse hArgs) hMem fun cenv' stackMid hEnv' hMemMid => ?_
+      refine gSimOps_sound pl ab ctx hAb0 hCntBnd hOps (forall2_reverse hArgs) hMem fun cenv' stackMid hEnv' hMemMid => ?_
       cases hTerm : blk.term with
       | br tgt argIdxs =>
         rw [hTerm] at hSim; exact wpTerm_br_erased (hNext tgt _ gmMid _ stackMid hSim (gEnvGetList_matches hEnv' argIdxs) hMemMid)
       | condBr cIdx tBid tArgs fBid fArgs =>
         rw [hTerm] at hSim; dsimp only at hSim
-        cases hC : gEnvGet env' cIdx with
-        | bool b =>
-          rw [hC] at hSim; have hCM := gEnvGet_matches hEnv' cIdx; rw [hC] at hCM; have hCEq := gM_bool hCM
+        cases hC : gEvalCond ge (gEnvGet env' cIdx) with
+        | none => rw [hC] at hSim; cases hSim
+        | some b =>
+          rw [hC] at hSim
+          have hCEq := gEvalCond_matches hGe (gEnvGet_matches hEnv' cIdx) hC
           cases b with
           | true => exact wpTerm_condBr_true_erased (by rw [hCEq]) (hNext tBid _ gmMid _ stackMid hSim (gEnvGetList_matches hEnv' tArgs) hMemMid)
           | false => exact wpTerm_condBr_false_erased (by rw [hCEq]) (hNext fBid _ gmMid _ stackMid hSim (gEnvGetList_matches hEnv' fArgs) hMemMid)
-        | _ => rw [hC] at hSim; cases hSim
       | _ => rw [hTerm] at hSim; cases hSim
 
 private theorem gSimChain_sound (pl : LinkPlacement) (ab : AllocaId → BitVec 64)
@@ -3595,6 +5085,190 @@ private def gStepKLoop (spec : KeccakLoopCfg) (inLanes : Nat → G64 × G64) (st
      spec.exitArgs.all (fun | .pass i => Nat.blt i maxPass | .abOff _ => false | _ => true) then
     some (gEvalKExitArgs passSargs st0 st1 spec.exitArgs, gApplyKSlotsOut spec.slots st0 st1 gm)
   else none
+
+private def gCheckKParamsFast (inLanes : Nat → G64 × G64) : List KParamDesc → List GVal → Bool
+  | [], [] => true
+  | .rcOff :: ps, .i64 (.const 0#64) :: vs => gCheckKParamsFast inLanes ps vs
+  | .rcBase :: ps, .i64 .rcBase :: vs => gCheckKParamsFast inLanes ps vs
+  | .lane k :: ps, .v128 lo (some hi) :: vs =>
+      g64Beq lo (inLanes k).1 && g64Beq hi (inLanes k).2 && Nat.blt k 25 && gCheckKParamsFast inLanes ps vs
+  | .pass _ :: ps, _ :: vs => gCheckKParamsFast inLanes ps vs
+  | _, _ => false
+
+private theorem gCheckKParamsFast_eq (inLanes : Nat → G64 × G64) :
+    ∀ (ps : List KParamDesc) (vs : List GVal), gCheckKParamsFast inLanes ps vs = gCheckKParams inLanes ps vs
+  | [], [] => rfl
+  | [], _ :: _ => rfl
+  | p :: _, [] => by cases p <;> rfl
+  | p :: ps, v :: vs => by
+    cases p with
+    | rcOff =>
+      cases v with
+      | i64 e =>
+        cases e with
+        | const c =>
+          by_cases hc : c = 0#64
+          · subst hc; exact gCheckKParamsFast_eq inLanes ps vs
+          · simp [gCheckKParamsFast, gCheckKParams, hc]
+        | _ => rfl
+      | _ => rfl
+    | rcBase =>
+      cases v with
+      | i64 e => cases e with | rcBase => exact gCheckKParamsFast_eq inLanes ps vs | _ => rfl
+      | _ => rfl
+    | lane k =>
+      cases v with
+      | v128 lo hi => cases hi with | none => rfl | some hi => simp only [gCheckKParamsFast, gCheckKParams, g64Beq_eq_beq, gCheckKParamsFast_eq inLanes ps vs]
+      | _ => rfl
+    | pass _ => exact gCheckKParamsFast_eq inLanes ps vs
+    | abOff _ => rfl
+
+private def gCheckKSlotsT (inLanes : Nat → G64 × G64) (gt : GTrie) :
+    List (Nat × Option Nat × Option Nat) → Bool
+  | [] => true
+  | (o, inL, _) :: rest =>
+      Nat.beq (Nat.mod o 8) 0 && Nat.ble (Nat.add o 16) 32992 &&
+      (match inL with
+       | none => true
+       | some k =>
+           Nat.blt k 25 &&
+           optG64Beq (gLookup8T gt o) (some (inLanes k).1) &&
+           optG64Beq (gLookup8T gt (Nat.add o 8)) (some (inLanes k).2)) &&
+      gCheckKSlotsT inLanes gt rest
+
+private theorem gCheckKSlotsT_eq (inLanes : Nat → G64 × G64) {gt : GTrie} {gm : GMem} (hM : GTrieEquiv gt gm) :
+    ∀ slots : List (Nat × Option Nat × Option Nat), gCheckKSlotsT inLanes gt slots = gCheckKSlots inLanes gm slots
+  | [] => rfl
+  | (o, inL, outL) :: rest => by
+    simp only [gCheckKSlotsT, gCheckKSlots, gCheckKSlotsT_eq inLanes hM rest]
+    have hModEq : Nat.beq (Nat.mod o 8) 0 = (o % 8 == 0) := rfl
+    rw [hModEq]
+    by_cases hMod : (o % 8 == 0) = true
+    · have hM8 : o % 8 = 0 := beq_iff_eq.mp hMod
+      have hM16 : (o + 8) % 8 = 0 := by omega
+      cases inL with
+      | none => simp [hMod]
+      | some k => simp only [hMod, Bool.true_and, optG64Beq_eq_beq, gLookup8T_eq hM hM8, gLookup8T_eq hM hM16]
+    · simp [hMod]
+
+private def gDropKSlotsT (gt : GTrie) : List (Nat × Option Nat × Option Nat) → GTrie
+  | [] => gt
+  | (o, _, _) :: rest =>
+      let k := Nat.shiftRight o 3
+      gDropKSlotsT ((gt.set k none).set (Nat.add k 1) none) rest
+
+private theorem gDropKSlotsT_get? :
+    ∀ (slots : List (Nat × Option Nat × Option Nat)) (gt : GTrie) (k : Nat),
+      (∀ s ∈ slots, s.1 % 8 = 0) →
+      (gDropKSlotsT gt slots).get? k =
+        if slots.all (fun s => Nat.ble (8 * k + 8) s.1 || Nat.ble (s.1 + 16) (8 * k)) then gt.get? k else none
+  | [], gt, _, _ => by simp [gDropKSlotsT]
+  | (o, inL, outL) :: rest, gt, k, hAl => by
+    have ho : o % 8 = 0 := hAl (o, inL, outL) (List.mem_cons_self ..)
+    have hRest := gDropKSlotsT_get? rest ((gt.set (Nat.shiftRight o 3) none).set (Nat.add (Nat.shiftRight o 3) 1) none) k
+      (fun s hs => hAl s (List.mem_cons_of_mem _ hs))
+    rw [gDropKSlotsT, hRest, NatTrie.get?_set, NatTrie.get?_set, nat_shr3_eq]
+    have hDisj : (Nat.ble (8 * k + 8) o || Nat.ble (o + 16) (8 * k)) = true ↔ (k ≠ o / 8 ∧ k ≠ o / 8 + 1) := by
+      simp only [Bool.or_eq_true, Nat.ble_eq]; omega
+    simp only [List.all_cons, show Nat.add (o / 8) 1 = o / 8 + 1 from rfl]
+    by_cases h1 : (Nat.ble (8 * k + 8) o || Nat.ble (o + 16) (8 * k)) = true
+    · obtain ⟨hNe0, hNe1⟩ := hDisj.mp h1
+      simp only [h1, Bool.true_and, hNe0, hNe1, ↓reduceIte]
+    · have hOr : k = o / 8 ∨ k = o / 8 + 1 := by
+        by_contra hN; push Not at hN; exact h1 (hDisj.mpr hN)
+      rcases hOr with rfl | rfl <;> simp [h1]
+
+private def gWriteKSlotsT (st0 st1 : Nat) (gt : GTrie) : List (Nat × Option Nat × Option Nat) → GTrie
+  | [] => gt
+  | (o, _, outL) :: rest =>
+      let gt' := gWriteKSlotsT st0 st1 gt rest
+      match outL with
+      | none => gt'
+      | some k =>
+          let ok := Nat.shiftRight o 3
+          (gt'.set (Nat.add ok 1) (some (.lane st1 k))).set ok (some (.lane st0 k))
+
+private theorem gWriteKSlotsT_get? (st0 st1 : Nat) (gt : GTrie) :
+    ∀ (slots : List (Nat × Option Nat × Option Nat)) (off : Nat),
+      (∀ s ∈ slots, s.1 % 8 = 0) → off % 8 = 0 →
+      (gWriteKSlotsT st0 st1 gt slots).get? (off / 8) =
+        match gLookup8 (slots.flatMap fun (o, _, outL) => match outL with | none => [] | some k => [(o, G64.lane st0 k), (o + 8, G64.lane st1 k)]) off with
+        | some v => some v
+        | none => gt.get? (off / 8)
+  | [], _, _, _ => rfl
+  | (o, inL, outL) :: rest, off, hAl, hOff => by
+    have ho : o % 8 = 0 := hAl (o, inL, outL) (List.mem_cons_self ..)
+    have hRest := gWriteKSlotsT_get? st0 st1 gt rest off (fun s hs => hAl s (List.mem_cons_of_mem _ hs)) hOff
+    cases outL with
+    | none => simpa only [gWriteKSlotsT, List.flatMap_cons, List.nil_append] using hRest
+    | some k =>
+      simp only [gWriteKSlotsT, List.flatMap_cons, List.cons_append, List.nil_append, gLookup8, NatTrie.get?_set, nat_shr3_eq]
+      by_cases h0 : o = off
+      · subst h0; simp
+      · have hNe0 : off / 8 ≠ o / 8 := by omega
+        by_cases h8 : o + 8 = off
+        · have hEq1 : off / 8 = Nat.add (o / 8) 1 := by change off / 8 = o / 8 + 1; omega
+          simp [hEq1, beq_eq_false_iff_ne.mpr h0, h8]
+        · have hNe1 : off / 8 ≠ Nat.add (o / 8) 1 := by change off / 8 ≠ o / 8 + 1; omega
+          simp [hNe0, hNe1, beq_eq_false_iff_ne.mpr h0, beq_eq_false_iff_ne.mpr h8, hRest]
+
+private def gApplyKSlotsOutT (slots : List (Nat × Option Nat × Option Nat)) (st0 st1 : Nat) (gt : GTrie) : GTrie :=
+  gWriteKSlotsT st0 st1 (gDropKSlotsT gt slots) slots
+
+private theorem gApplyKSlotsOutT_equiv {slots : List (Nat × Option Nat × Option Nat)}
+    (hAl : ∀ s ∈ slots, s.1 % 8 = 0) (st0 st1 : Nat) {gt : GTrie} {gm : GMem} (hM : GTrieEquiv gt gm) :
+    GTrieEquiv (gApplyKSlotsOutT slots st0 st1 gt) (gApplyKSlotsOut slots st0 st1 gm) := by
+  refine ⟨fun p hp => ?_, fun off hOff => ?_⟩
+  · simp only [gApplyKSlotsOut, List.mem_append, List.mem_flatMap, List.mem_filter] at hp
+    rcases hp with ⟨⟨o, inL, outL⟩, hs, hpS⟩ | ⟨hpM, _⟩
+    · have ho := hAl (o, inL, outL) hs
+      cases outL with
+      | none => cases hpS
+      | some k => simp only [List.mem_cons, List.not_mem_nil, or_false] at hpS; rcases hpS with rfl | rfl <;> omega
+    · exact hM.1 p hpM
+  · simp only [gApplyKSlotsOutT, gApplyKSlotsOut]
+    rw [gWriteKSlotsT_get? st0 st1 _ slots off hAl hOff, gDropKSlotsT_get? slots gt (off / 8) hAl,
+      gLookup8_append, gLookup8_filter (pred := fun o => slots.all fun s => Nat.ble (o + 8) s.1 || Nat.ble (s.1 + 16) o),
+      hM.2 off hOff, show 8 * (off / 8) = off by omega]
+
+private def gStepKLoopT (spec : KeccakLoopCfg) (inLanes : Nat → G64 × G64) (st0 st1 : Nat)
+    (sargs : List GVal) (gt : GTrie) : Option (List GVal × GTrie) :=
+  let pairs := spec.params.zip sargs
+  let maxPass := spec.params.foldl (fun m p => match p with | .pass i => max m (i + 1) | _ => m) 0
+  let passSargs := (List.range maxPass).map fun i => (gFindPass i pairs).getD .any
+  if gNoDupNat (gPassIdxList spec.params) &&
+     gCheckKParamsFast inLanes spec.params sargs &&
+     gCheckKSlotsT inLanes gt spec.slots &&
+     spec.params.all (fun | .pass i => Nat.blt i maxPass | _ => true) &&
+     spec.exitArgs.all (fun | .pass i => Nat.blt i maxPass | .abOff _ => false | _ => true) then
+    some (gEvalKExitArgs passSargs st0 st1 spec.exitArgs, gApplyKSlotsOutT spec.slots st0 st1 gt)
+  else none
+
+private theorem gCheckKSlots_align {inLanes : Nat → G64 × G64} {gm : GMem} :
+    ∀ {sl : List (Nat × Option Nat × Option Nat)}, gCheckKSlots inLanes gm sl = true → ∀ s ∈ sl, s.1 % 8 = 0
+  | [], _, _, h => by cases h
+  | (o, inL, outL) :: rest, hChk, s, hs => by
+    simp only [gCheckKSlots, Bool.and_eq_true, beq_iff_eq] at hChk
+    rcases List.mem_cons.mp hs with rfl | hs'
+    · exact hChk.1.1.1
+    · exact gCheckKSlots_align hChk.2 s hs'
+
+private theorem gStepKLoopT_sound (spec : KeccakLoopCfg) (inLanes : Nat → G64 × G64) (st0 st1 : Nat)
+    (sargs : List GVal) {gt : GTrie} {gm : GMem} (hM : GTrieEquiv gt gm) :
+    GTrieOptRel (gStepKLoopT spec inLanes st0 st1 sargs gt) (gStepKLoop spec inLanes st0 st1 sargs gm) := by
+  simp only [gStepKLoopT, gStepKLoop, gCheckKParamsFast_eq, gCheckKSlotsT_eq inLanes hM]
+  set maxPass := spec.params.foldl (fun m p => match p with | .pass i => max m (i + 1) | _ => m) 0
+  by_cases hCond : (gNoDupNat (gPassIdxList spec.params) &&
+     gCheckKParams inLanes spec.params sargs &&
+     gCheckKSlots inLanes gm spec.slots &&
+     spec.params.all (fun | .pass i => Nat.blt i maxPass | _ => true) &&
+     spec.exitArgs.all (fun | .pass i => Nat.blt i maxPass | .abOff _ => false | _ => true)) = true
+  · simp only [hCond, ↓reduceIte]
+    have hSlOk : gCheckKSlots inLanes gm spec.slots = true := by
+      simp only [Bool.and_eq_true] at hCond; exact hCond.1.1.2
+    exact .some (gApplyKSlotsOutT_equiv (gCheckKSlots_align hSlOk) st0 st1 hM)
+  · have hF := Bool.eq_false_iff.mpr hCond
+    simp only [hF, Bool.false_eq_true, ↓reduceIte]; exact .none
 
 private theorem gFindPass_not_mem {α : Type} (i : Nat) :
     ∀ (ps : List KParamDesc) (vs : List α),
@@ -3986,11 +5660,11 @@ private def encRejTopoOffs : List Nat :=
 
 private theorem rej1_ladder_ok :
     checkRejLadderWith mlkemV5KyberEnc_l1 55 52 rej1InitEnv (rej1InitEnv ++ [RVal.acc 0])
-      (encRejTopoOffs.map (55 + ·)) = true := by decide
+      (encRejTopoOffs.map (55 + ·)) = true := by decide +kernel
 
 private theorem rej2_ladder_ok :
     checkRejLadderWith mlkemV5KyberEnc_l1 114 111 rej2InitEnv (rej2InitEnv ++ [RVal.acc 0])
-      (encRejTopoOffs.map (114 + ·)) = true := by decide
+      (encRejTopoOffs.map (114 + ·)) = true := by decide +kernel
 
 private theorem jump_rejLadderWith_flat_of_check
     {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {fn : V4Fn}
@@ -4893,7 +6567,7 @@ private theorem gRemapVal_matches {ctx ctx' : GCtx} {stOk : Nat → Bool} {stMap
     | none => simp only [gRemapVal, Option.map_none, GVal.Matches, gRemap64_eval hAb hRc hRow hRho hSt hCnt hOk.1, hL0]
     | some hi => exact ⟨by rw [gRemap64_eval hAb hRc hRow hRho hSt hCnt hOk.1, hL0], by rw [gRemap64_eval hAb hRc hRow hRho hSt hCnt hOk.2, hH0 hi rfl]⟩
   | any => trivial
-  | i32 _ | bool _ | cmpEqCnt _ _ | cmpNeCnt _ _ | cmpUgeCnt _ _ => cases hOk
+  | i32 _ | bool _ | cmpEqCnt _ _ | cmpNeCnt _ _ | cmpUgeCnt _ _ | geBit _ | notGeBit _ => cases hOk
 
 private theorem gRemapVals_matches {ctx ctx' : GCtx} {stOk : Nat → Bool} {stMap : Nat → Nat}
     (hAb : ctx'.ab0 = ctx.ab0) (hRc : ctx'.rcBase = ctx.rcBase) (hRow : ctx'.row = ctx.row) (hRho : ctx'.rhoW = ctx.rhoW)
@@ -4956,7 +6630,7 @@ private theorem gValNoCnt_matches {ctx : GCtx} {cnts' : Nat → Nat} {sv : GVal}
     | some hi => exact ⟨by rw [g64NoCnt_eval hNo.1, hL0], by rw [g64NoCnt_eval hNo.2, hH0 hi rfl]⟩
   | any => trivial
   | i32 _ | bool _ => cases v with | int w _ => cases w <;> exact hM | _ => exact hM
-  | cmpEqCnt _ _ | cmpNeCnt _ _ | cmpUgeCnt _ _ => cases hNo
+  | cmpEqCnt _ _ | cmpNeCnt _ _ | cmpUgeCnt _ _ | geBit _ | notGeBit _ => cases hNo
 
 private theorem gValsNoCnt_matches {ctx : GCtx} {cnts' : Nat → Nat} :
     ∀ {sargs : List GVal} {args : List Val}, sargs.all gValNoCnt = true →
@@ -4964,102 +6638,6 @@ private theorem gValsNoCnt_matches {ctx : GCtx} {cnts' : Nat → Nat} :
   | [], [], _, _ => .nil
   | _ :: _, _ :: _, hA, .cons hm hr => by
       simp only [List.all_cons, Bool.and_eq_true] at hA; exact .cons (gValNoCnt_matches hA.1 hm) (gValsNoCnt_matches hA.2 hr)
-
-private def gPureNoGe : CorePureOp → Bool
-  | .cmp .uge .w64 | .boolAnd | .select (.int .w64) => false | _ => true
-
-private def gOpNoGe : Op → Bool
-  | .pure op _ => gPureNoGe op | _ => true
-
-private theorem gSimPure_ge_indep (ge1 ge2 : Fin 4 → Bool) {op : CorePureOp} {args : List GVal}
-    (hNo : gPureNoGe op = true) : gSimPure ge1 op args = gSimPure ge2 op args := by
-  unfold gSimPure; split <;> first | rfl | cases hNo
-
-private theorem gSimOps_ge_indep (ge1 ge2 : Fin 4 → Bool) :
-    ∀ {ops : List Op} {env : List GVal} {gm : GMem}, ops.all gOpNoGe = true → gSimOps ge1 ops env gm = gSimOps ge2 ops env gm
-  | [], _, _, _ => rfl
-  | op :: rest, env, gm, hAll => by
-      simp only [List.all_cons, Bool.and_eq_true] at hAll
-      cases op with
-      | pure pOp aIdxs =>
-        simp only [gSimOps, gSimPure_ge_indep ge1 ge2 hAll.1]
-        cases gSimPure ge2 pOp (aIdxs.map (gEnvGet env)) with | none => rfl | some _ => exact gSimOps_ge_indep ge1 ge2 hAll.2
-      | isaRaw r aIdxs =>
-        simp only [gSimOps]; cases gSimRaw r (aIdxs.map (gEnvGet env)) with | none => rfl | some _ => exact gSimOps_ge_indep ge1 ge2 hAll.2
-      | load w aIdx =>
-        cases w with
-        | w64 =>
-          simp only [gSimOps]
-          cases gEnvGet env aIdx with
-          | i64 e => cases e with
-            | ptr off =>
-              by_cases hC : (off % 8 == 0 && Nat.ble (off + 8) 32992) = true
-              · simp only [hC, ↓reduceIte]; cases gLookup8 gm off with | none => rfl | some _ => exact gSimOps_ge_indep ge1 ge2 hAll.2
-              · simp only [hC, Bool.false_eq_true, ↓reduceIte]
-            | _ => rfl
-          | _ => rfl
-        | w128 =>
-          simp only [gSimOps]
-          cases gEnvGet env aIdx with
-          | i64 e => cases e with
-            | ptr off =>
-              by_cases hC : (off % 8 == 0 && Nat.ble (off + 16) 32992) = true
-              · simp only [hC, ↓reduceIte]; cases gLookup8 gm off with | none => rfl | some _ => exact gSimOps_ge_indep ge1 ge2 hAll.2
-              · simp only [hC, Bool.false_eq_true, ↓reduceIte]
-            | _ => rfl
-          | _ => rfl
-        | _ => rfl
-      | store w aIdx vIdx =>
-        cases w with
-        | w64 =>
-          simp only [gSimOps]
-          cases gEnvGet env aIdx with
-          | i64 e => cases e with
-            | ptr off =>
-              cases gEnvGet env vIdx with
-              | i64 _ =>
-                by_cases hC : (off % 8 == 0 && Nat.ble (off + 8) 32992) = true
-                · simp only [hC, ↓reduceIte]; exact gSimOps_ge_indep ge1 ge2 hAll.2
-                · simp only [hC, Bool.false_eq_true, ↓reduceIte]
-              | _ => rfl
-            | _ => rfl
-          | _ => rfl
-        | w128 =>
-          simp only [gSimOps]
-          cases gEnvGet env aIdx with
-          | i64 e => cases e with
-            | ptr off =>
-              cases gEnvGet env vIdx with
-              | v128 _ _ =>
-                by_cases hC : (off % 8 == 0 && Nat.ble (off + 16) 32992) = true
-                · simp only [hC, ↓reduceIte]; exact gSimOps_ge_indep ge1 ge2 hAll.2
-                · simp only [hC, Bool.false_eq_true, ↓reduceIte]
-              | _ => rfl
-            | _ => rfl
-          | _ => rfl
-        | _ => rfl
-      | call sym ret args =>
-        cases sym with | zero => rfl | succ s1 => cases s1 with | zero => rfl | succ s2 => cases s2 with | succ _ => rfl | zero =>
-        cases ret with | zero => rfl | succ r1 => cases r1 with | succ _ => rfl | zero =>
-        rcases args with _ | ⟨dstIdx, _ | ⟨byteIdx, _ | ⟨lenIdx, _ | _⟩⟩⟩ <;> try rfl
-        simp only [gSimOps]
-        cases gEnvGet env dstIdx with
-        | i64 e1 => cases e1 with
-          | ptr dst => cases gEnvGet env byteIdx with
-            | i64 e2 => cases e2 with
-              | const bv => cases gEnvGet env lenIdx with
-                | i64 e3 => cases e3 with
-                  | const lenBv =>
-                    by_cases hC : (bv.truncate 8 == 0#8 && dst % 8 == 0 && lenBv.toNat % 8 == 0 && Nat.ble (dst + lenBv.toNat) 32992) = true
-                    · simp only [hC, ↓reduceIte]; exact gSimOps_ge_indep ge1 ge2 hAll.2
-                    · simp only [hC, Bool.false_eq_true, ↓reduceIte]
-                  | _ => rfl
-                | _ => rfl
-              | _ => rfl
-            | _ => rfl
-          | _ => rfl
-        | _ => rfl
-      | _ => rfl
 
 private def gSimChainNoGe (fn : V4Fn) (targetBid : BlockId) :
     Nat → BlockId → List GVal → GMem → Option (List GVal × GMem)
@@ -5069,8 +6647,7 @@ private def gSimChainNoGe (fn : V4Fn) (targetBid : BlockId) :
     else match fn.blocks[bid]? with
     | none => none
     | some blk =>
-      if blk.ops.all gOpNoGe then
-        match gSimOps gGe0 blk.ops sargs.reverse gm with
+        match gSimOps blk.ops sargs.reverse gm with
         | none => none
         | some (env', gm') => match blk.term with
           | .br tgt argIdxs => gSimChainNoGe fn targetBid fuel tgt (argIdxs.map (gEnvGet env')) gm'
@@ -5079,7 +6656,6 @@ private def gSimChainNoGe (fn : V4Fn) (targetBid : BlockId) :
             | .bool false => gSimChainNoGe fn targetBid fuel fBid (fArgs.map (gEnvGet env')) gm'
             | _ => none
           | _ => none
-      else none
 
 private theorem gSimChainNoGe_eq (fn : V4Fn) (targetBid : BlockId) (ge : Fin 4 → Bool) :
     ∀ {fuel : Nat} {bid : BlockId} {sargs : List GVal} {gm : GMem} {res : List GVal × GMem},
@@ -5092,9 +6668,8 @@ private theorem gSimChainNoGe_eq (fn : V4Fn) (targetBid : BlockId) (ge : Fin 4 �
         cases hBlk : fn.blocks[bid]? with
         | none => rw [hBlk] at h; cases h
         | some blk =>
-          rw [hBlk] at h; dsimp only at h ⊢; split at h; swap; · cases h
-          rename_i hNoGe; rw [gSimOps_ge_indep ge gGe0 hNoGe]
-          cases hOps : gSimOps gGe0 blk.ops sargs.reverse gm with
+          rw [hBlk] at h; dsimp only at h ⊢
+          cases hOps : gSimOps blk.ops sargs.reverse gm with
           | none => rw [hOps] at h; cases h
           | some p =>
             rcases p with ⟨env', gm'⟩; rw [hOps] at h; dsimp only at h ⊢
@@ -5106,6 +6681,65 @@ private theorem gSimChainNoGe_eq (fn : V4Fn) (targetBid : BlockId) (ge : Fin 4 �
               | bool b => rw [hC] at h; cases b <;> exact gSimChainNoGe_eq fn targetBid ge h
               | _ => rw [hC] at h; cases h
             | _ => rw [hTerm] at h; cases h
+
+private def gSimChainNoGeT (blkTree : IdxTree V4Block) (targetBid : BlockId) :
+    Nat → BlockId → List GVal → GTrie → Option (List GVal × GTrie)
+  | 0, _, _, _ => none
+  | fuel + 1, bid, sargs, gt =>
+    match Nat.beq bid targetBid with
+    | true => some (sargs, gt)
+    | false => match blkTree.get? bid with
+      | none => none
+      | some blk =>
+          match gSimOpsT blk.ops (ChunkEnv.ofArgs sargs) gt with
+          | none => none
+          | some (fe', gt') => match blk.term with
+            | .br tgt argIdxs => gSimChainNoGeT blkTree targetBid fuel tgt (argIdxs.map fun i => fe'.getD i .any) gt'
+            | .condBr cIdx tBid tArgs fBid fArgs => match fe'.getD cIdx .any with
+              | .bool true => gSimChainNoGeT blkTree targetBid fuel tBid (tArgs.map fun i => fe'.getD i .any) gt'
+              | .bool false => gSimChainNoGeT blkTree targetBid fuel fBid (fArgs.map fun i => fe'.getD i .any) gt'
+              | _ => none
+            | _ => none
+
+private theorem gSimChainNoGeT_sound (fn : V4Fn) (targetBid : BlockId) :
+    ∀ (fuel : Nat) (bid : BlockId) (sargs : List GVal) {gt : GTrie} {gm : GMem},
+      GTrieEquiv gt gm →
+      GTrieOptRel (gSimChainNoGeT (idxTreeOfList fn.blocks) targetBid fuel bid sargs gt) (gSimChainNoGe fn targetBid fuel bid sargs gm)
+  | 0, _, _, _, _, _ => .none
+  | fuel + 1, bid, sargs, gt, gm, hM => by
+    simp only [gSimChainNoGeT, gSimChainNoGe, get?_idxTreeOfList]
+    by_cases hEq : bid = targetBid
+    · subst hEq; simp only [Nat.beq_refl, beq_self_eq_true, ↓reduceIte]; exact .some hM
+    · have hB : Nat.beq bid targetBid = false := Bool.eq_false_iff.mpr (by simp [Nat.beq_eq, hEq])
+      have hBeq : (bid == targetBid) = false := beq_eq_false_iff_ne.mpr hEq
+      simp only [hB, hBeq, Bool.false_eq_true, ↓reduceIte]
+      cases fn.blocks[bid]? with
+      | none => exact .none
+      | some blk =>
+        dsimp only []
+        have hOps := gSimOpsT_sound blk.ops (ChunkEnv.equiv_ofArgs sargs) hM
+        cases hT : gSimOpsT blk.ops (ChunkEnv.ofArgs sargs) gt with
+        | none =>
+          cases hL : gSimOps blk.ops sargs.reverse gm with
+          | none => exact .none
+          | some _ => rw [hT, hL] at hOps; exact False.elim hOps
+        | some pT =>
+          cases hL : gSimOps blk.ops sargs.reverse gm with
+          | none => rw [hT, hL] at hOps; exact False.elim hOps
+          | some pL =>
+            rw [hT, hL] at hOps; rcases pT with ⟨feT, gt'⟩; rcases pL with ⟨envL, gm'⟩
+            obtain ⟨hEqE, hEqM⟩ := hOps
+            have hGet : ∀ i, feT.getD i .any = gEnvGet envL i := fun i => ChunkEnv.equiv_getD hEqE i .any
+            have hMap : ∀ xs : List VarId, xs.map (fun i => feT.getD i .any) = xs.map (gEnvGet envL) :=
+              fun xs => List.map_congr_left fun i _ => hGet i
+            cases blk.term with
+            | br tgt argIdxs => simp only [hMap]; exact gSimChainNoGeT_sound fn targetBid fuel tgt _ hEqM
+            | condBr cIdx tBid tArgs fBid fArgs =>
+              simp only [hGet]
+              cases gEnvGet envL cIdx with
+              | bool b => cases b <;> exact gSimChainNoGeT_sound fn targetBid fuel _ _ hEqM
+              | _ => exact .none
+            | _ => exact .none
 
 private theorem gMemMatches_afterRej_sub {ctx : GCtx} {cnts' : Nat → Nat} {sub gm : GMem} {stack stack' : List (BitVec 8)}
     (hSub : gMemSub sub (gMemAfterRej gm) = true) (hNoCnt : (sub.filter fun p => Nat.blt p.1 2608).all (fun p => g64NoCnt p.2) = true)
@@ -5226,27 +6860,139 @@ private def gCheckRefillBuf (gm : GMem) : Bool :=
     (gLookup8 gm (24768 + 8 * j) == some (.cnt j)) &&
     (List.range 21).all fun k => gLookup8 gm (26816 + 168 * j + 8 * k) == some (.lane (4 + j) k)
 
-private theorem gMemMatches_filter {ctx : GCtx} {gm : GMem} {stack : List (BitVec 8)}
-    (p : Nat × G64 → Bool) (hM : GMemMatches ctx gm stack) : GMemMatches ctx (gm.filter p) stack :=
-  ⟨hM.1, fun x hx => hM.2 x (List.mem_filter.mp hx).1⟩
+private def gMemSubAfterRejT (sub : GMem) (gt : GTrie) : Bool :=
+  sub.all fun p =>
+    match Nat.blt p.1 2608 with
+    | true => optG64Beq (gLookup8T gt p.1) (some p.2)
+    | false =>
+      match Nat.beq p.1 24768 with
+      | true => g64Beq (.cnt 0) p.2
+      | false => match Nat.beq p.1 24776 with
+        | true => g64Beq (.cnt 1) p.2
+        | false => match Nat.beq p.1 24784 with
+          | true => g64Beq (.cnt 2) p.2
+          | false => Nat.beq p.1 24792 && g64Beq (.cnt 3) p.2
 
-private def gKeep46 (p : Nat × G64) : Bool :=
-  !((Nat.ble 256 p.1 && Nat.blt p.1 272) || (Nat.ble 512 p.1 && Nat.blt p.1 720) ||
-    (Nat.ble 736 p.1 && Nat.blt p.1 832) || (Nat.ble 976 p.1 && Nat.blt p.1 1120) ||
-    (Nat.ble 1136 p.1 && Nat.blt p.1 1184) || (Nat.ble 1296 p.1 && Nat.blt p.1 1376) ||
-    (Nat.ble 1456 p.1 && Nat.blt p.1 1616) || (Nat.ble 1632 p.1 && Nat.blt p.1 1648) ||
-    (Nat.ble 1680 p.1 && Nat.blt p.1 1744) || (Nat.ble 1824 p.1 && Nat.blt p.1 1840) ||
-    (Nat.ble 1856 p.1 && Nat.blt p.1 1888) || (Nat.ble 1904 p.1 && Nat.blt p.1 1936) ||
-    (Nat.ble 2096 p.1 && Nat.blt p.1 2112) || (Nat.ble 2144 p.1 && Nat.blt p.1 2160) ||
-    (Nat.ble 2304 p.1 && Nat.blt p.1 2320) || (Nat.ble 2448 p.1 && Nat.blt p.1 2464))
+private theorem gMemSubAfterRejT_eq {sub sup : GMem} {gt : GTrie}
+    (hAl : ∀ p ∈ sub, p.1 % 8 = 0) (hM : GTrieEquiv gt sup) :
+    gMemSubAfterRejT sub gt = gMemSub sub (gMemAfterRej sup) := by
+  induction sub with
+  | nil => rfl
+  | cons p rest ih =>
+    rcases p with ⟨o, v⟩
+    dsimp only [gMemSubAfterRejT, gMemSub]
+    rw [List.all_cons, List.all_cons]
+    have hTail := ih (fun q hq => hAl q (List.mem_cons_of_mem _ hq))
+    dsimp only [gMemSubAfterRejT, gMemSub] at hTail
+    rw [hTail]; congr 1
+    have hpMod : o % 8 = 0 := hAl (o, v) List.mem_cons_self
+    dsimp only [gMemAfterRej, List.cons_append, List.nil_append, gLookup8]
+    cases hLt : Nat.blt o 2608 with
+    | true =>
+      have hpLt : o < 2608 := Nat.blt_eq.mp hLt
+      have h0 : (24768 == o) = false := beq_eq_false_iff_ne.mpr (by omega)
+      have h1 : (24776 == o) = false := beq_eq_false_iff_ne.mpr (by omega)
+      have h2 : (24784 == o) = false := beq_eq_false_iff_ne.mpr (by omega)
+      have h3 : (24792 == o) = false := beq_eq_false_iff_ne.mpr (by omega)
+      simp only [h0, h1, h2, h3, Bool.false_eq_true, ↓reduceIte,
+        gLookup8_filter (pred := fun k => Nat.blt k 2608), hLt, optG64Beq_eq_beq, gLookup8T_eq hM hpMod]
+    | false =>
+      rw [gLookup8_filter (pred := fun k => Nat.blt k 2608), hLt]
+      by_cases h0 : o = 24768
+      · subst h0; simp [g64Beq_eq_beq]
+      · have hb0 : Nat.beq o 24768 = false := Bool.eq_false_iff.mpr (by simp [Nat.beq_eq, h0])
+        have hc0 : (24768 == o) = false := beq_eq_false_iff_ne.mpr (Ne.symm h0)
+        by_cases h1 : o = 24776
+        · subst h1; simp [g64Beq_eq_beq]
+        · have hb1 : Nat.beq o 24776 = false := Bool.eq_false_iff.mpr (by simp [Nat.beq_eq, h1])
+          have hc1 : (24776 == o) = false := beq_eq_false_iff_ne.mpr (Ne.symm h1)
+          by_cases h2 : o = 24784
+          · subst h2; simp [g64Beq_eq_beq]
+          · have hb2 : Nat.beq o 24784 = false := Bool.eq_false_iff.mpr (by simp [Nat.beq_eq, h2])
+            have hc2 : (24784 == o) = false := beq_eq_false_iff_ne.mpr (Ne.symm h2)
+            by_cases h3 : o = 24792
+            · subst h3; simp [g64Beq_eq_beq]
+            · have hb3 : Nat.beq o 24792 = false := Bool.eq_false_iff.mpr (by simp [Nat.beq_eq, h3])
+              have hc3 : (24792 == o) = false := beq_eq_false_iff_ne.mpr (Ne.symm h3)
+              simp [hb0, hb1, hb2, hb3, hc0, hc1, hc2, hc3]
 
-private inductive GFilt where | none | lt28896 | keep46 deriving DecidableEq
+private def gMemSubT (sub : GMem) (gt : GTrie) : Bool :=
+  sub.all fun p => optG64Beq (gLookup8T gt p.1) (some p.2)
 
-private def GFilt.apply : GFilt → GMem → GMem
-  | .none, gm => gm | .lt28896, gm => gm.filter fun q => Nat.blt q.1 28896 | .keep46, gm => gm.filter gKeep46
+private theorem gMemSubT_eq {sub sup : GMem} {gt : GTrie} (hAl : ∀ p ∈ sub, p.1 % 8 = 0) (hM : GTrieEquiv gt sup) :
+    gMemSubT sub gt = gMemSub sub sup := by
+  induction sub with
+  | nil => rfl
+  | cons p rest ih =>
+    dsimp only [gMemSubT, gMemSub]
+    rw [List.all_cons, List.all_cons, optG64Beq_eq_beq, gLookup8T_eq hM (hAl p (List.mem_cons_self ..))]
+    exact congrArg _ (ih (fun q hq => hAl q (List.mem_cons_of_mem _ hq)))
+
+private def gMemSubRemapT (stOk : Nat → Bool) (stMap : Nat → Nat) (sub : GMem) (gt : GTrie) : Bool :=
+  sub.all fun p => match gLookup8T gt p.1 with | none => false | some v => g64Remappable stOk v && g64Beq (gRemap64 stMap v) p.2
+
+private theorem gMemSubRemapT_eq (stOk : Nat → Bool) (stMap : Nat → Nat) {sub sup : GMem} {gt : GTrie}
+    (hAl : ∀ p ∈ sub, p.1 % 8 = 0) (hM : GTrieEquiv gt sup) :
+    gMemSubRemapT stOk stMap sub gt = gMemSubRemap stOk stMap sub sup := by
+  induction sub with
+  | nil => rfl
+  | cons p rest ih =>
+    dsimp only [gMemSubRemapT, gMemSubRemap]
+    rw [List.all_cons, List.all_cons, gLookup8T_eq hM (hAl p (List.mem_cons_self ..))]
+    have hTail := ih (fun q hq => hAl q (List.mem_cons_of_mem _ hq))
+    dsimp only [gMemSubRemapT, gMemSubRemap] at hTail
+    rw [hTail]; cases gLookup8 sup p.1 <;> simp [g64Beq_eq_beq]
+
+private def gCheckInitBufT (gt : GTrie) : Bool :=
+  let stOf : Nat → Nat → Nat := fun
+    | 0, 0 => 0 | 0, 1 => 4 | 0, 2 => 6 | 1, 0 => 1 | 1, 1 => 5 | 1, 2 => 7
+    | 2, 0 => 2 | 2, 1 => 8 | 2, 2 => 10 | _, 0 => 3 | _, 1 => 9 | _, _ => 11
+  (List.range 4).all fun j =>
+    optG64Beq (gLookup8T gt (Nat.add 24768 (Nat.mul 8 j))) (some (.const 0#64)) &&
+    (List.range 3).all fun blk => (List.range 21).all fun k =>
+      optG64Beq (gLookup8T gt (Nat.add (Nat.add (Nat.add 28896 (Nat.mul 504 j)) (Nat.mul 168 blk)) (Nat.mul 8 k)))
+        (some (.lane (stOf j blk) k))
+
+private theorem gCheckInitBufT_eq {gt : GTrie} {gm : GMem} (hM : GTrieEquiv gt gm) :
+    gCheckInitBufT gt = gCheckInitBuf gm := by
+  dsimp only [gCheckInitBufT, gCheckInitBuf]
+  congr 1; funext j
+  have h1 : (Nat.add 24768 (Nat.mul 8 j)) % 8 = 0 := by change (24768 + 8 * j) % 8 = 0; omega
+  rw [optG64Beq_eq_beq, gLookup8T_eq hM h1]
+  congr 2; funext blk; congr 1; funext k
+  have h2 : (Nat.add (Nat.add (Nat.add 28896 (Nat.mul 504 j)) (Nat.mul 168 blk)) (Nat.mul 8 k)) % 8 = 0 := by
+    change (28896 + 504 * j + 168 * blk + 8 * k) % 8 = 0; omega
+  rw [optG64Beq_eq_beq, gLookup8T_eq hM h2]; rfl
+
+private def gCheckRefillBufT (gt : GTrie) : Bool :=
+  (List.range 4).all fun j =>
+    optG64Beq (gLookup8T gt (Nat.add 24768 (Nat.mul 8 j))) (some (.cnt j)) &&
+    (List.range 21).all fun k =>
+      optG64Beq (gLookup8T gt (Nat.add (Nat.add 26816 (Nat.mul 168 j)) (Nat.mul 8 k))) (some (.lane (Nat.add 4 j) k))
+
+private theorem gCheckRefillBufT_eq {gt : GTrie} {gm : GMem} (hM : GTrieEquiv gt gm) :
+    gCheckRefillBufT gt = gCheckRefillBuf gm := by
+  dsimp only [gCheckRefillBufT, gCheckRefillBuf]
+  congr 1; funext j
+  have h1 : (Nat.add 24768 (Nat.mul 8 j)) % 8 = 0 := by change (24768 + 8 * j) % 8 = 0; omega
+  rw [optG64Beq_eq_beq, gLookup8T_eq hM h1]
+  congr 2; funext k
+  have h2 : (Nat.add (Nat.add 26816 (Nat.mul 168 j)) (Nat.mul 8 k)) % 8 = 0 := by
+    change (26816 + 168 * j + 8 * k) % 8 = 0; omega
+  rw [optG64Beq_eq_beq, gLookup8T_eq hM h2]; rfl
+
+private def gMemAlign (gm : GMem) : Bool := gm.all fun p => Nat.beq (Nat.mod p.1 8) 0
+
+private theorem gMemAlign_sound {gm : GMem} (h : gMemAlign gm = true) : ∀ p ∈ gm, p.1 % 8 = 0 := by
+  intro p hp; exact Nat.eq_of_beq_eq_true (List.all_eq_true.mp h p hp)
+
+private theorem gInitRowGm_align : ∀ p ∈ gInitRowGm, p.1 % 8 = 0 := gMemAlign_sound (by decide)
+private theorem gB89Gm_align : ∀ p ∈ gB89Gm, p.1 % 8 = 0 := gMemAlign_sound (by decide)
+private theorem gB96Gm_align : ∀ p ∈ gB96Gm, p.1 % 8 = 0 := gMemAlign_sound (by decide)
+private theorem gB148Gm_align : ∀ p ∈ gB148Gm, p.1 % 8 = 0 := gMemAlign_sound (by decide)
 
 private inductive GPipeStep where
-  | chain (targetBid fuel : Nat) (noGe : Bool := false) (filt : GFilt := .none)
+  | chain (targetBid fuel : Nat) (noGe : Bool := false)
   | kloop (bid exitBid : BlockId) (kIdx st0 st1 : Nat)
 
 private def gKCfg : Nat → KeccakLoopCfg
@@ -5259,703 +7005,339 @@ private def gKInLanes : Nat → Nat → G64 × G64
 
 private def gRunPipe (ge : Fin 4 → Bool) : List GPipeStep → BlockId → List GVal → GMem → Option (BlockId × List GVal × GMem)
   | [], bid, sa, gm => some (bid, sa, gm)
-  | .chain targetBid fuel noGe filt :: rest, bid, sa, gm =>
+  | .chain targetBid fuel noGe :: rest, bid, sa, gm =>
       let r := if noGe then gSimChainNoGe mlkemV5KyberEnc_l1 targetBid fuel bid sa gm
                else gSimChain mlkemV5KyberEnc_l1 ge targetBid fuel bid sa gm
-      match r with | none => none | some (sa', gm') => gRunPipe ge rest targetBid sa' (filt.apply gm')
+      match r with | none => none | some (sa', gm') => gRunPipe ge rest targetBid sa' gm'
   | .kloop bid' exitBid kIdx st0 st1 :: rest, bid, sa, gm =>
       if bid != bid' then none
       else match gStepKLoop (gKCfg kIdx) (gKInLanes kIdx) st0 st1 sa gm with
       | none => none | some (sa', gm') => gRunPipe ge rest exitBid sa' gm'
 
-private def gInitSteps : List GPipeStep :=
+private def gInitSteps1 : List GPipeStep :=
   [.chain 14 5, .kloop 14 18 0 0 1, .chain 19 5, .kloop 19 22 1 2 3,
-   .chain 23 5 false .lt28896, .kloop 23 27 2 4 5, .chain 28 5, .kloop 28 32 3 6 7,
-   .chain 33 5, .kloop 33 37 4 8 9, .chain 38 5, .kloop 38 42 5 10 11,
-   .chain 44 5, .chain 46 5 false .keep46, .chain 48 5, .chain 51 5]
+   .chain 23 5, .kloop 23 27 2 4 5]
+
+private def gInitSteps2 : List GPipeStep :=
+  [.chain 28 5, .kloop 28 32 3 6 7, .chain 33 5, .kloop 33 37 4 8 9,
+   .chain 38 5, .kloop 38 42 5 10 11]
+
+private def gInitSteps3 : List GPipeStep :=
+  [.chain 44 5, .chain 46 5, .chain 48 5, .chain 51 5]
 
 private def gRefillSteps : List GPipeStep :=
   [.kloop 97 101 6 4 5, .chain 103 5 true, .kloop 103 107 7 6 7, .chain 110 5 true]
 
-private def g64Beq : G64 → G64 → Bool
-  | .const a, b => match b with | .const c => Nat.beq a.toNat c.toNat | _ => false
-  | .ptr a, b => match b with | .ptr c => Nat.beq a c | _ => false
-  | .rcBase, b => match b with | .rcBase => true | _ => false
-  | .row, b => match b with | .row => true | _ => false
-  | .rowPlus1, b => match b with | .rowPlus1 => true | _ => false
-  | .rho a, b => match b with | .rho c => Nat.beq a c | _ => false
-  | .lane s1 k1, b => match b with | .lane s2 k2 => Nat.beq s1 s2 && Nat.beq k1 k2 | _ => false
-  | .cnt a, b => match b with | .cnt c => Nat.beq a c | _ => false
-  | .clampedCnt a, b => match b with | .clampedCnt c => Nat.beq a c | _ => false
-  | .subCnt j1 c1, b => match b with | .subCnt j2 c2 => Nat.beq j1 j2 && Nat.beq c1.toNat c2.toNat | _ => false
-  | .subClampedCnt255 a, b => match b with | .subClampedCnt255 c => Nat.beq a c | _ => false
-  | .ins8_0 d1 x1, b => match b with | .ins8_0 d2 x2 => g64Beq d1 d2 && g64Beq x1 x2 | _ => false
-  | .orr a1 b1, b => match b with | .orr a2 b2 => g64Beq a1 a2 && g64Beq b1 b2 | _ => false
-  | .bsl d1 n1 m1, b => match b with | .bsl d2 n2 m2 => g64Beq d1 d2 && g64Beq n1 n2 && g64Beq m1 m2 | _ => false
-  | .bit d1 n1 m1, b => match b with | .bit d2 n2 m2 => g64Beq d1 d2 && g64Beq n1 n2 && g64Beq m1 m2 | _ => false
-  | .fneg a1, b => match b with | .fneg a2 => g64Beq a1 a2 | _ => false
-
-private theorem g64Beq_iff : ∀ a b : G64, g64Beq a b = true ↔ a = b := by
-  intro a
-  induction a with
-  | const a => intro b; cases b <;> simp [g64Beq, Nat.beq_eq, BitVec.toNat_eq]
-  | ptr a => intro b; cases b <;> simp [g64Beq, Nat.beq_eq]
-  | rcBase => intro b; cases b <;> simp [g64Beq]
-  | row => intro b; cases b <;> simp [g64Beq]
-  | rowPlus1 => intro b; cases b <;> simp [g64Beq]
-  | rho a => intro b; cases b <;> simp [g64Beq, Nat.beq_eq]
-  | lane s1 k1 => intro b; cases b <;> simp [g64Beq, Nat.beq_eq]
-  | cnt a => intro b; cases b <;> simp [g64Beq, Nat.beq_eq]
-  | clampedCnt a => intro b; cases b <;> simp [g64Beq, Nat.beq_eq]
-  | subCnt j1 c1 => intro b; cases b <;> simp [g64Beq, Nat.beq_eq, BitVec.toNat_eq]
-  | subClampedCnt255 a => intro b; cases b <;> simp [g64Beq, Nat.beq_eq]
-  | ins8_0 d1 x1 ihd ihx => intro b; cases b <;> simp [g64Beq, ihd, ihx]
-  | orr a1 b1 iha ihb => intro b; cases b <;> simp [g64Beq, iha, ihb]
-  | bsl d1 n1 m1 ihd ihn ihm => intro b; cases b <;> simp [g64Beq, ihd, ihn, ihm, and_assoc]
-  | bit d1 n1 m1 ihd ihn ihm => intro b; cases b <;> simp [g64Beq, ihd, ihn, ihm, and_assoc]
-  | fneg a1 iha => intro b; cases b <;> simp [g64Beq, iha]
-
-private theorem g64Beq_eq_beq (a b : G64) : g64Beq a b = (a == b) :=
-  Bool.eq_iff_iff.mpr ((g64Beq_iff a b).trans beq_iff_eq.symm)
-
-private def optG64Beq : Option G64 → Option G64 → Bool
-  | none, none => true
-  | some a, some b => g64Beq a b
-  | _, _ => false
-
-private theorem optG64Beq_eq_beq (a b : Option G64) : optG64Beq a b = (a == b) := by
-  cases a <;> cases b <;> simp [optG64Beq, g64Beq_eq_beq]
-
-private def gValBeq : GVal → GVal → Bool
-  | .i64 a, b => match b with | .i64 c => g64Beq a c | _ => false
-  | .i32 a, b => match b with | .i32 c => Nat.beq a.toNat c.toNat | _ => false
-  | .bool a, b => match b with | .bool c => a == c | _ => false
-  | .v128 l1 h1, b => match b with | .v128 l2 h2 => g64Beq l1 l2 && optG64Beq h1 h2 | _ => false
-  | .cmpEqCnt j1 c1, b => match b with | .cmpEqCnt j2 c2 => Nat.beq j1 j2 && Nat.beq c1.toNat c2.toNat | _ => false
-  | .cmpNeCnt j1 c1, b => match b with | .cmpNeCnt j2 c2 => Nat.beq j1 j2 && Nat.beq c1.toNat c2.toNat | _ => false
-  | .cmpUgeCnt j1 c1, b => match b with | .cmpUgeCnt j2 c2 => Nat.beq j1 j2 && Nat.beq c1.toNat c2.toNat | _ => false
-  | .any, b => match b with | .any => true | _ => false
-
-private theorem gValBeq_eq_beq (a b : GVal) : gValBeq a b = (a == b) := by
-  cases a <;> cases b <;> first | rfl | exact Bool.eq_iff_iff.mpr (by simp [gValBeq, g64Beq_eq_beq, optG64Beq_eq_beq, Nat.beq_eq, BitVec.toNat_eq])
-
-private def gValListBeq : List GVal → List GVal → Bool
-  | [], [] => true
-  | a :: xs, b :: ys => gValBeq a b && gValListBeq xs ys
-  | _, _ => false
-
-private theorem gValListBeq_eq_beq : ∀ xs ys : List GVal, gValListBeq xs ys = (xs == ys)
-  | [], [] | [], _ :: _ | _ :: _, [] => rfl
-  | a :: xs, b :: ys => by simp only [gValListBeq, gValBeq_eq_beq, gValListBeq_eq_beq xs ys]; rfl
-
-private def strictG64 {β : Type} (e : G64) (k : G64 → β) : β := k e
-private theorem strictG64_eq {β : Type} (e : G64) (k : G64 → β) : strictG64 e k = k e := rfl
-private def strictGVal {β : Type} (v : GVal) (k : GVal → β) : β := k v
-private theorem strictGVal_eq {β : Type} (v : GVal) (k : GVal → β) : strictGVal v k = k v := rfl
-private def strictGValList {β : Type} (vs : List GVal) (k : List GVal → β) : β := k vs
-private theorem strictGValList_eq {β : Type} (vs : List GVal) (k : List GVal → β) : strictGValList vs k = k vs := rfl
-private def strictGMem {β : Type} (gm : GMem) (k : GMem → β) : β := k gm
-private theorem strictGMem_eq {β : Type} (gm : GMem) (k : GMem → β) : strictGMem gm k = k gm := rfl
-
-private def gEnvGetFast : List GVal → Nat → GVal
-  | [], _ => .any
-  | v :: _, 0 => v
-  | _ :: rest, n + 1 => gEnvGetFast rest n
-
-private theorem gEnvGetFast_eq : ∀ env i, gEnvGetFast env i = gEnvGet env i
-  | [], _ => rfl
-  | _ :: _, 0 => rfl
-  | _ :: rest, n + 1 => by simpa [gEnvGetFast, gEnvGet, List.getD] using gEnvGetFast_eq rest n
-
-private def gLookup8Fast : GMem → Nat → Option G64
-  | [], _ => none
-  | (o, v) :: rest, k => if Nat.beq o k then some v else gLookup8Fast rest k
-
-private theorem gLookup8Fast_eq : ∀ gm k, gLookup8Fast gm k = gLookup8 gm k
-  | [], _ => rfl
-  | (o, v) :: rest, k => by
-      dsimp only [gLookup8Fast, gLookup8]
-      have h : Nat.beq o k = (o == k) := rfl
-      rw [h]; split <;> [rfl; exact gLookup8Fast_eq rest k]
-
-private def gMemFilterNe (off : Nat) : GMem → GMem
-  | [] => []
-  | p :: rest => if Nat.beq p.1 off then gMemFilterNe off rest else p :: gMemFilterNe off rest
-
-private theorem gMemFilterNe_eq (off : Nat) : ∀ gm : GMem, gMemFilterNe off gm = gm.filter (fun p => p.1 != off)
-  | [] => rfl
-  | p :: rest => by
-      dsimp only [gMemFilterNe, List.filter]
-      have h : (p.1 != off) = !Nat.beq p.1 off := rfl
-      rw [h]; cases Nat.beq p.1 off <;> simp [gMemFilterNe_eq off rest]
-
-private def gMemWrite8Fast (gm : GMem) (off : Nat) (v : G64) : GMem := (off, v) :: gMemFilterNe off gm
-
-private theorem gMemWrite8Fast_eq (gm : GMem) (off : Nat) (v : G64) : gMemWrite8Fast gm off v = gMemWrite8 gm off v := by
-  simp only [gMemWrite8Fast, gMemWrite8, gMemFilterNe_eq]
-
-private def gMemWrite16Fast (gm : GMem) (off : Nat) (lo : G64) (hi? : Option G64) : GMem :=
-  let gm1 := gMemWrite8Fast gm off lo
-  match hi? with | some hi => gMemWrite8Fast gm1 (off + 8) hi | none => gMemFilterNe (off + 8) gm1
-
-private theorem gMemWrite16Fast_eq (gm : GMem) (off : Nat) (lo : G64) (hi? : Option G64) :
-    gMemWrite16Fast gm off lo hi? = gMemWrite16 gm off lo hi? := by
-  cases hi? <;> simp only [gMemWrite16Fast, gMemWrite16, gMemWrite8Fast_eq, gMemFilterNe_eq]
-
-private def gSimOpsFast (ge : Fin 4 → Bool) : List Op → List GVal → GMem → Option (List GVal × GMem)
-  | [], env, gm => some (env, gm)
-  | op :: rest, env, gm =>
-    match op with
-    | .pure pOp argIdxs =>
-        match gSimPure ge pOp (argIdxs.map (gEnvGetFast env)) with
-        | some v => strictGVal v fun v' => gSimOpsFast ge rest (v' :: env) gm
-        | none => none
-    | .isaRaw r argIdxs =>
-        match gSimRaw r (argIdxs.map (gEnvGetFast env)) with
-        | some v => strictGVal v fun v' => gSimOpsFast ge rest (v' :: env) gm
-        | none => none
-    | .load .w64 addrIdx =>
-        match gEnvGetFast env addrIdx with
-        | .i64 (.ptr off) =>
-            if Nat.beq (off % 8) 0 && Nat.ble (off + 8) 32992 then
-              match gLookup8Fast gm off with
-              | some v => strictG64 v fun v' => gSimOpsFast ge rest (.i64 v' :: env) gm
-              | none => none
-            else none
-        | _ => none
-    | .load .w128 addrIdx =>
-        match gEnvGetFast env addrIdx with
-        | .i64 (.ptr off) =>
-            if Nat.beq (off % 8) 0 && Nat.ble (off + 16) 32992 then
-              match gLookup8Fast gm off with
-              | some lo => strictGVal (.v128 lo (gLookup8Fast gm (off + 8))) fun v' => gSimOpsFast ge rest (v' :: env) gm
-              | none => none
-            else none
-        | _ => none
-    | .store .w64 addrIdx valIdx =>
-        match gEnvGetFast env addrIdx, gEnvGetFast env valIdx with
-        | .i64 (.ptr off), .i64 v =>
-            if Nat.beq (off % 8) 0 && Nat.ble (off + 8) 32992 then
-              strictGMem (gMemWrite8Fast gm off v) fun gm' => gSimOpsFast ge rest env gm'
-            else none
-        | _, _ => none
-    | .store .w128 addrIdx valIdx =>
-        match gEnvGetFast env addrIdx, gEnvGetFast env valIdx with
-        | .i64 (.ptr off), .v128 lo hi? =>
-            if Nat.beq (off % 8) 0 && Nat.ble (off + 16) 32992 then
-              strictGMem (gMemWrite16Fast gm off lo hi?) fun gm' => gSimOpsFast ge rest env gm'
-            else none
-        | _, _ => none
-    | .call 2 1 [dstIdx, byteIdx, lenIdx] =>
-        match gEnvGetFast env dstIdx, gEnvGetFast env byteIdx, gEnvGetFast env lenIdx with
-        | .i64 (.ptr dst), .i64 (.const bv), .i64 (.const lenBv) =>
-            let len := lenBv.toNat
-            if Nat.beq (bv.truncate 8).toNat 0 && Nat.beq (dst % 8) 0 && Nat.beq (len % 8) 0 && Nat.ble (dst + len) 32992 then
-              strictGMem (gMemZeroRange gm dst len) fun gm' => gSimOpsFast ge rest (.any :: env) gm'
-            else none
-        | _, _, _ => none
-    | _ => none
-
-private theorem gSimOpsFast_eq (ge : Fin 4 → Bool) : ∀ ops env gm, gSimOpsFast ge ops env gm = gSimOps ge ops env gm
-  | [], _, _ => rfl
-  | op :: rest, env, gm => by
-      have hMap : ∀ idxs : List Nat, idxs.map (gEnvGetFast env) = idxs.map (gEnvGet env) := fun idxs =>
-        List.map_congr_left fun i _ => gEnvGetFast_eq env i
-      cases op with
-      | pure pOp argIdxs =>
-          dsimp only [gSimOpsFast, gSimOps]; rw [hMap]
-          cases gSimPure ge pOp (argIdxs.map (gEnvGet env)) with
-          | none => rfl | some v => dsimp only; rw [strictGVal_eq]; exact gSimOpsFast_eq ge rest _ gm
-      | isaRaw r argIdxs =>
-          dsimp only [gSimOpsFast, gSimOps]; rw [hMap]
-          cases gSimRaw r (argIdxs.map (gEnvGet env)) with
-          | none => rfl | some v => dsimp only; rw [strictGVal_eq]; exact gSimOpsFast_eq ge rest _ gm
-      | load w addrIdx =>
-          cases w <;> try rfl
-          · dsimp only [gSimOpsFast, gSimOps]; rw [gEnvGetFast_eq]
-            cases gEnvGet env addrIdx <;> try rfl
-            rename_i e; cases e <;> try rfl
-            rename_i off; dsimp only; rw [gLookup8Fast_eq]
-            have hC : (Nat.beq (off % 8) 0 && Nat.ble (off + 8) 32992) = (off % 8 == 0 && Nat.ble (off + 8) 32992) := rfl
-            rw [hC]; split
-            · cases gLookup8 gm off with | none => rfl | some v => dsimp only; rw [strictG64_eq]; exact gSimOpsFast_eq ge rest _ gm
-            · rfl
-          · dsimp only [gSimOpsFast, gSimOps]; rw [gEnvGetFast_eq]
-            cases gEnvGet env addrIdx <;> try rfl
-            rename_i e; cases e <;> try rfl
-            rename_i off; dsimp only; rw [gLookup8Fast_eq, gLookup8Fast_eq]
-            have hC : (Nat.beq (off % 8) 0 && Nat.ble (off + 16) 32992) = (off % 8 == 0 && Nat.ble (off + 16) 32992) := rfl
-            rw [hC]; split
-            · cases gLookup8 gm off with | none => rfl | some lo => dsimp only; rw [strictGVal_eq]; exact gSimOpsFast_eq ge rest _ gm
-            · rfl
-      | store w addrIdx valIdx =>
-          cases w <;> try rfl
-          · dsimp only [gSimOpsFast, gSimOps]; rw [gEnvGetFast_eq, gEnvGetFast_eq]
-            cases gEnvGet env addrIdx <;> try rfl
-            rename_i e; cases e <;> try rfl
-            cases gEnvGet env valIdx <;> try rfl
-            rename_i off v; dsimp only
-            have hC : (Nat.beq (off % 8) 0 && Nat.ble (off + 8) 32992) = (off % 8 == 0 && Nat.ble (off + 8) 32992) := rfl
-            rw [hC]; split
-            · rw [strictGMem_eq, gMemWrite8Fast_eq]; exact gSimOpsFast_eq ge rest env _
-            · rfl
-          · dsimp only [gSimOpsFast, gSimOps]; rw [gEnvGetFast_eq, gEnvGetFast_eq]
-            cases gEnvGet env addrIdx <;> try rfl
-            rename_i e; cases e <;> try rfl
-            cases gEnvGet env valIdx <;> try rfl
-            rename_i off lo hi?; dsimp only
-            have hC : (Nat.beq (off % 8) 0 && Nat.ble (off + 16) 32992) = (off % 8 == 0 && Nat.ble (off + 16) 32992) := rfl
-            rw [hC]; split
-            · rw [strictGMem_eq, gMemWrite16Fast_eq]; exact gSimOpsFast_eq ge rest env _
-            · rfl
-      | call sym cc args =>
-          by_cases h1 : sym = 2
-          · subst h1
-            by_cases h2 : cc = 1
-            · subst h2
-              rcases args with _ | ⟨dstIdx, _ | ⟨byteIdx, _ | ⟨lenIdx, _ | _⟩⟩⟩ <;> try (simp [gSimOpsFast, gSimOps]; done)
-              simp only [gSimOpsFast, gSimOps]; rw [gEnvGetFast_eq, gEnvGetFast_eq, gEnvGetFast_eq]
-              cases gEnvGet env dstIdx <;> try rfl
-              rename_i e1; cases e1 <;> try rfl
-              cases gEnvGet env byteIdx <;> try rfl
-              rename_i e2; cases e2 <;> try rfl
-              cases gEnvGet env lenIdx <;> try rfl
-              rename_i e3; cases e3 <;> try rfl
-              rename_i dst bv lenBv; dsimp only
-              have hB : Nat.beq (bv.truncate 8).toNat 0 = (bv.truncate 8 == 0#8) :=
-                Bool.eq_iff_iff.mpr (by simp [Nat.beq_eq, BitVec.toNat_eq])
-              rw [hB]
-              have hC : (bv.truncate 8 == 0#8 && Nat.beq (dst % 8) 0 && Nat.beq (lenBv.toNat % 8) 0 && Nat.ble (dst + lenBv.toNat) 32992) =
-                  (bv.truncate 8 == 0#8 && dst % 8 == 0 && lenBv.toNat % 8 == 0 && Nat.ble (dst + lenBv.toNat) 32992) := rfl
-              rw [hC]; split
-              · rw [strictGMem_eq]; exact gSimOpsFast_eq ge rest _ _
-              · rfl
-            · simp [gSimOpsFast, gSimOps, h2]
-          · simp [gSimOpsFast, gSimOps, h1]
-      | _ => rfl
-
-private def gSimChainFast (fn : V4Fn) (ge : Fin 4 → Bool) (targetBid : BlockId) :
-    Nat → BlockId → List GVal → GMem → Option (List GVal × GMem)
-  | 0, _, _, _ => none
-  | fuel + 1, bid, sargs, gm =>
-    if Nat.beq bid targetBid then some (sargs, gm)
-    else match fn.blocks[bid]? with
-    | none => none
-    | some blk => match gSimOpsFast ge blk.ops sargs.reverse gm with
-      | none => none
-      | some (env', gm') => match blk.term with
-        | .br tgt argIdxs =>
-            strictGValList (argIdxs.map (gEnvGetFast env')) fun nextArgs =>
-              gSimChainFast fn ge targetBid fuel tgt nextArgs gm'
-        | .condBr cIdx tBid tArgs fBid fArgs => match gEnvGetFast env' cIdx with
-          | .bool true =>
-              strictGValList (tArgs.map (gEnvGetFast env')) fun nextArgs =>
-                gSimChainFast fn ge targetBid fuel tBid nextArgs gm'
-          | .bool false =>
-              strictGValList (fArgs.map (gEnvGetFast env')) fun nextArgs =>
-                gSimChainFast fn ge targetBid fuel fBid nextArgs gm'
-          | _ => none
-        | _ => none
-
-private theorem gSimChainFast_eq (fn : V4Fn) (ge : Fin 4 → Bool) (targetBid : BlockId) :
-    ∀ fuel bid sargs gm, gSimChainFast fn ge targetBid fuel bid sargs gm = gSimChain fn ge targetBid fuel bid sargs gm
-  | 0, _, _, _ => rfl
-  | fuel + 1, bid, sargs, gm => by
-      dsimp only [gSimChainFast, gSimChain]
-      have hB : Nat.beq bid targetBid = (bid == targetBid) := rfl
-      rw [hB]; split
-      · rfl
-      · cases fn.blocks[bid]? with
-        | none => rfl
-        | some blk =>
-          dsimp only; rw [gSimOpsFast_eq]
-          cases gSimOps ge blk.ops sargs.reverse gm with
-          | none => rfl
-          | some p =>
-            rcases p with ⟨env', gm'⟩; dsimp only
-            have hMap : ∀ idxs : List Nat, idxs.map (gEnvGetFast env') = idxs.map (gEnvGet env') := fun idxs =>
-              List.map_congr_left fun i _ => gEnvGetFast_eq env' i
-            cases blk.term with
-            | br tgt argIdxs => dsimp only; rw [strictGValList_eq, hMap]; exact gSimChainFast_eq fn ge targetBid fuel tgt _ gm'
-            | condBr cIdx tBid tArgs fBid fArgs =>
-                dsimp only; rw [gEnvGetFast_eq]
-                cases gEnvGet env' cIdx with
-                | bool b => cases b <;> (dsimp only; rw [strictGValList_eq, hMap]; exact gSimChainFast_eq fn ge targetBid fuel _ _ gm')
-                | _ => rfl
-            | _ => rfl
-
-private def gSimChainNoGeFast (fn : V4Fn) (targetBid : BlockId) :
-    Nat → BlockId → List GVal → GMem → Option (List GVal × GMem)
-  | 0, _, _, _ => none
-  | fuel + 1, bid, sargs, gm =>
-    if Nat.beq bid targetBid then some (sargs, gm)
-    else match fn.blocks[bid]? with
-    | none => none
-    | some blk =>
-      if blk.ops.all gOpNoGe then
-        match gSimOpsFast gGe0 blk.ops sargs.reverse gm with
-        | none => none
-        | some (env', gm') => match blk.term with
-          | .br tgt argIdxs =>
-              strictGValList (argIdxs.map (gEnvGetFast env')) fun nextArgs =>
-                gSimChainNoGeFast fn targetBid fuel tgt nextArgs gm'
-          | .condBr cIdx tBid tArgs fBid fArgs => match gEnvGetFast env' cIdx with
-            | .bool true =>
-                strictGValList (tArgs.map (gEnvGetFast env')) fun nextArgs =>
-                  gSimChainNoGeFast fn targetBid fuel tBid nextArgs gm'
-            | .bool false =>
-                strictGValList (fArgs.map (gEnvGetFast env')) fun nextArgs =>
-                  gSimChainNoGeFast fn targetBid fuel fBid nextArgs gm'
-            | _ => none
-          | _ => none
-      else none
-
-private theorem gSimChainNoGeFast_eq (fn : V4Fn) (targetBid : BlockId) :
-    ∀ fuel bid sargs gm, gSimChainNoGeFast fn targetBid fuel bid sargs gm = gSimChainNoGe fn targetBid fuel bid sargs gm
-  | 0, _, _, _ => rfl
-  | fuel + 1, bid, sargs, gm => by
-      dsimp only [gSimChainNoGeFast, gSimChainNoGe]
-      have hB : Nat.beq bid targetBid = (bid == targetBid) := rfl
-      rw [hB]; split
-      · rfl
-      · cases fn.blocks[bid]? with
-        | none => rfl
-        | some blk =>
-          dsimp only; split
-          · rw [gSimOpsFast_eq]
-            cases gSimOps gGe0 blk.ops sargs.reverse gm with
-            | none => rfl
-            | some p =>
-              rcases p with ⟨env', gm'⟩; dsimp only
-              have hMap : ∀ idxs : List Nat, idxs.map (gEnvGetFast env') = idxs.map (gEnvGet env') := fun idxs =>
-                List.map_congr_left fun i _ => gEnvGetFast_eq env' i
-              cases blk.term with
-              | br tgt argIdxs => dsimp only; rw [strictGValList_eq, hMap]; exact gSimChainNoGeFast_eq fn targetBid fuel tgt _ gm'
-              | condBr cIdx tBid tArgs fBid fArgs =>
-                  dsimp only; rw [gEnvGetFast_eq]
-                  cases gEnvGet env' cIdx with
-                  | bool b => cases b <;> (dsimp only; rw [strictGValList_eq, hMap]; exact gSimChainNoGeFast_eq fn targetBid fuel _ _ gm')
-                  | _ => rfl
-              | _ => rfl
-          · rfl
-
-private def gRunPipeFast (ge : Fin 4 → Bool) : List GPipeStep → BlockId → List GVal → GMem → Option (BlockId × List GVal × GMem)
-  | [], bid, sa, gm => some (bid, sa, gm)
-  | .chain targetBid fuel noGe filt :: rest, bid, sa, gm =>
-      let r := if noGe then gSimChainNoGeFast mlkemV5KyberEnc_l1 targetBid fuel bid sa gm
-               else gSimChainFast mlkemV5KyberEnc_l1 ge targetBid fuel bid sa gm
-      match r with | none => none | some (sa', gm') => strictGValList sa' fun sa'' => strictGMem (filt.apply gm') fun gm'' => gRunPipeFast ge rest targetBid sa'' gm''
-  | .kloop bid' exitBid kIdx st0 st1 :: rest, bid, sa, gm =>
-      if !Nat.beq bid bid' then none
-      else match gStepKLoop (gKCfg kIdx) (gKInLanes kIdx) st0 st1 sa gm with
-      | none => none | some (sa', gm') => strictGValList sa' fun sa'' => strictGMem gm' fun gm'' => gRunPipeFast ge rest exitBid sa'' gm''
-
-private theorem gRunPipeFast_eq (ge : Fin 4 → Bool) :
-    ∀ (steps : List GPipeStep) (bid : BlockId) (sa : List GVal) (gm : GMem), gRunPipeFast ge steps bid sa gm = gRunPipe ge steps bid sa gm
-  | [], _, _, _ => rfl
-  | .chain targetBid fuel noGe filt :: rest, bid, sa, gm => by
-      dsimp only [gRunPipeFast, gRunPipe]
-      cases noGe with
-      | false =>
-          simp only [Bool.false_eq_true, ↓reduceIte, gSimChainFast_eq]
-          cases gSimChain mlkemV5KyberEnc_l1 ge targetBid fuel bid sa gm with
-          | none => rfl | some p => simp only [strictGValList_eq, strictGMem_eq]; exact gRunPipeFast_eq ge rest targetBid p.1 (filt.apply p.2)
+private def gRunPipeT (blkTree : IdxTree V4Block) (ge : Fin 4 → Bool) :
+    List GPipeStep → BlockId → List GVal → GTrie → Option (BlockId × List GVal × GTrie)
+  | [], bid, sa, gt => some (bid, sa, gt)
+  | .chain targetBid fuel noGe :: rest, bid, sa, gt =>
+      let r := match noGe with
+        | true => gSimChainNoGeT blkTree targetBid fuel bid sa gt
+        | false => gSimChainT blkTree ge targetBid fuel bid sa gt
+      match r with | none => none | some (sa', gt') => gRunPipeT blkTree ge rest targetBid sa' gt'
+  | .kloop bid' exitBid kIdx st0 st1 :: rest, bid, sa, gt =>
+      match Nat.beq bid bid' with
       | true =>
-          simp only [↓reduceIte, gSimChainNoGeFast_eq]
-          cases gSimChainNoGe mlkemV5KyberEnc_l1 targetBid fuel bid sa gm with
-          | none => rfl | some p => simp only [strictGValList_eq, strictGMem_eq]; exact gRunPipeFast_eq ge rest targetBid p.1 (filt.apply p.2)
-  | .kloop bid' exitBid kIdx st0 st1 :: rest, bid, sa, gm => by
-      dsimp only [gRunPipeFast, gRunPipe]
-      have hB : (!Nat.beq bid bid') = (bid != bid') := rfl
-      rw [hB]; split
-      · rfl
-      · cases gStepKLoop (gKCfg kIdx) (gKInLanes kIdx) st0 st1 sa gm with
-        | none => rfl | some p => simp only [strictGValList_eq, strictGMem_eq]; exact gRunPipeFast_eq ge rest exitBid p.1 p.2
+        match gStepKLoopT (gKCfg kIdx) (gKInLanes kIdx) st0 st1 sa gt with
+        | none => none | some (sa', gt') => gRunPipeT blkTree ge rest exitBid sa' gt'
+      | false => none
 
-private def gCheckInitBufFast (gm : GMem) : Bool :=
-  let stOf : Nat → Nat → Nat := fun
-    | 0, 0 => 0 | 0, 1 => 4 | 0, 2 => 6 | 1, 0 => 1 | 1, 1 => 5 | 1, 2 => 7
-    | 2, 0 => 2 | 2, 1 => 8 | 2, 2 => 10 | _, 0 => 3 | _, 1 => 9 | _, _ => 11
-  (List.range 4).all fun j =>
-    optG64Beq (gLookup8Fast gm (24768 + 8 * j)) (some (.const 0#64)) &&
-    (List.range 3).all fun blk => (List.range 21).all fun k =>
-      optG64Beq (gLookup8Fast gm (28896 + 504 * j + 168 * blk + 8 * k)) (some (.lane (stOf j blk) k))
-
-private theorem gCheckInitBufFast_eq (gm : GMem) : gCheckInitBufFast gm = gCheckInitBuf gm := by
-  dsimp only [gCheckInitBufFast, gCheckInitBuf]
-  simp only [gLookup8Fast_eq, optG64Beq_eq_beq]
-
-private def gCheckRefillBufFast (gm : GMem) : Bool :=
-  (List.range 4).all fun j =>
-    optG64Beq (gLookup8Fast gm (24768 + 8 * j)) (some (.cnt j)) &&
-    (List.range 21).all fun k => optG64Beq (gLookup8Fast gm (26816 + 168 * j + 8 * k)) (some (.lane (4 + j) k))
-
-private theorem gCheckRefillBufFast_eq (gm : GMem) : gCheckRefillBufFast gm = gCheckRefillBuf gm := by
-  unfold gCheckRefillBufFast gCheckRefillBuf
-  congr 1; funext j; simp only [gLookup8Fast_eq, optG64Beq_eq_beq]
-
-private def gMemSubFast (sub sup : GMem) : Bool := sub.all fun p => optG64Beq (gLookup8Fast sup p.1) (some p.2)
-
-private theorem gMemSubFast_eq (sub sup : GMem) : gMemSubFast sub sup = gMemSub sub sup := by
-  unfold gMemSubFast gMemSub; congr 1; funext p; rw [gLookup8Fast_eq, optG64Beq_eq_beq]
-
-private def gMemSubRemapFast (stOk : Nat → Bool) (stMap : Nat → Nat) (sub sup : GMem) : Bool :=
-  sub.all fun p => match gLookup8Fast sup p.1 with | none => false | some v => g64Remappable stOk v && g64Beq (gRemap64 stMap v) p.2
-
-private theorem gMemSubRemapFast_eq (stOk : Nat → Bool) (stMap : Nat → Nat) (sub sup : GMem) :
-    gMemSubRemapFast stOk stMap sub sup = gMemSubRemap stOk stMap sub sup := by
-  unfold gMemSubRemapFast gMemSubRemap
-  congr 1; funext p; rw [gLookup8Fast_eq]; cases gLookup8 sup p.1 <;> simp [g64Beq_eq_beq]
-
-private def gMemListBeq : GMem → GMem → Bool
-  | [], [] => true
-  | (o1, v1) :: xs, (o2, v2) :: ys => Nat.beq o1 o2 && g64Beq v1 v2 && gMemListBeq xs ys
-  | _, _ => false
-
-private theorem gMemListBeq_iff : ∀ xs ys : GMem, gMemListBeq xs ys = true ↔ xs = ys
-  | [], [] => by simp [gMemListBeq]
-  | [], _ :: _ => by simp [gMemListBeq]
-  | _ :: _, [] => by simp [gMemListBeq]
-  | (o1, v1) :: xs, (o2, v2) :: ys => by
-      simp only [gMemListBeq, Bool.and_eq_true, Nat.beq_eq, g64Beq_iff, gMemListBeq_iff xs ys, List.cons.injEq, Prod.mk.injEq, and_assoc]
-
-private theorem gRunPipe_append (ge : Fin 4 → Bool) :
-    ∀ (s1 s2 : List GPipeStep) (bid : BlockId) (sa : List GVal) (gm : GMem),
-      gRunPipe ge (s1 ++ s2) bid sa gm =
-        match gRunPipe ge s1 bid sa gm with
-        | none => none
-        | some (bid1, sa1, gm1) => gRunPipe ge s2 bid1 sa1 gm1
-  | [], _, _, _, _ => rfl
-  | .chain targetBid fuel noGe filt :: rest, s2, bid, sa, gm => by
-      dsimp only [List.cons_append, gRunPipe]
+private theorem gRunPipeT_sound (ge : Fin 4 → Bool) :
+    ∀ (steps : List GPipeStep) (bid : BlockId) (sa : List GVal) {gt : GTrie} {gm : GMem},
+      GTrieEquiv gt gm →
+      GTriePipeRel (gRunPipeT kyberEncBlocksTree ge steps bid sa gt) (gRunPipe ge steps bid sa gm)
+  | [], _, _, _, _, hM => .some hM
+  | .chain targetBid fuel noGe :: rest, bid, sa, gt, gm, hM => by
+      dsimp only [gRunPipeT, gRunPipe]
       cases noGe with
       | false =>
           simp only [Bool.false_eq_true, ↓reduceIte]
-          cases gSimChain mlkemV5KyberEnc_l1 ge targetBid fuel bid sa gm with
-          | none => rfl | some p => exact gRunPipe_append ge rest s2 targetBid p.1 (filt.apply p.2)
+          have hCh := gSimChainT_sound mlkemV5KyberEnc_l1 ge targetBid fuel bid sa hM
+          cases hT : gSimChainT kyberEncBlocksTree ge targetBid fuel bid sa gt with
+          | none =>
+            cases hL : gSimChain mlkemV5KyberEnc_l1 ge targetBid fuel bid sa gm with
+            | none => exact .none
+            | some _ => rw [kyberEncBlocksTree] at hT; rw [hT, hL] at hCh; cases hCh
+          | some pT =>
+            cases hL : gSimChain mlkemV5KyberEnc_l1 ge targetBid fuel bid sa gm with
+            | none => rw [kyberEncBlocksTree] at hT; rw [hT, hL] at hCh; cases hCh
+            | some pL =>
+              rw [kyberEncBlocksTree] at hT; rw [hT, hL] at hCh
+              cases hCh with
+              | some hEqM => exact gRunPipeT_sound ge rest targetBid _ hEqM
       | true =>
           simp only [↓reduceIte]
-          cases gSimChainNoGe mlkemV5KyberEnc_l1 targetBid fuel bid sa gm with
-          | none => rfl | some p => exact gRunPipe_append ge rest s2 targetBid p.1 (filt.apply p.2)
-  | .kloop bid' exitBid kIdx st0 st1 :: rest, s2, bid, sa, gm => by
-      dsimp only [List.cons_append, gRunPipe]
-      split
-      · rfl
-      · cases gStepKLoop (gKCfg kIdx) (gKInLanes kIdx) st0 st1 sa gm with
-        | none => rfl | some p => exact gRunPipe_append ge rest s2 exitBid p.1 p.2
+          have hCh := gSimChainNoGeT_sound mlkemV5KyberEnc_l1 targetBid fuel bid sa hM
+          cases hT : gSimChainNoGeT kyberEncBlocksTree targetBid fuel bid sa gt with
+          | none =>
+            cases hL : gSimChainNoGe mlkemV5KyberEnc_l1 targetBid fuel bid sa gm with
+            | none => exact .none
+            | some _ => rw [kyberEncBlocksTree] at hT; rw [hT, hL] at hCh; cases hCh
+          | some pT =>
+            cases hL : gSimChainNoGe mlkemV5KyberEnc_l1 targetBid fuel bid sa gm with
+            | none => rw [kyberEncBlocksTree] at hT; rw [hT, hL] at hCh; cases hCh
+            | some pL =>
+              rw [kyberEncBlocksTree] at hT; rw [hT, hL] at hCh
+              cases hCh with
+              | some hEqM => exact gRunPipeT_sound ge rest targetBid _ hEqM
+  | .kloop bid' exitBid kIdx st0 st1 :: rest, bid, sa, gt, gm, hM => by
+      dsimp only [gRunPipeT, gRunPipe]
+      by_cases hEq : bid = bid'
+      · subst hEq; simp only [Nat.beq_refl, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
+        have hK := gStepKLoopT_sound (gKCfg kIdx) (gKInLanes kIdx) st0 st1 sa hM
+        cases hT : gStepKLoopT (gKCfg kIdx) (gKInLanes kIdx) st0 st1 sa gt with
+        | none =>
+          cases hL : gStepKLoop (gKCfg kIdx) (gKInLanes kIdx) st0 st1 sa gm with
+          | none => exact .none
+          | some _ => rw [hT, hL] at hK; cases hK
+        | some pT =>
+          cases hL : gStepKLoop (gKCfg kIdx) (gKInLanes kIdx) st0 st1 sa gm with
+          | none => rw [hT, hL] at hK; cases hK
+          | some pL =>
+            rw [hT, hL] at hK
+            cases hK with
+            | some hEqM => exact gRunPipeT_sound ge rest exitBid _ hEqM
+      · have hB : Nat.beq bid bid' = false := Bool.eq_false_iff.mpr (by simp [Nat.beq_eq, hEq])
+        have hNe : (bid != bid') = true := bne_iff_ne.mpr hEq
+        simp only [hB, hNe, ↓reduceIte]; exact .none
 
-private theorem gRunPipe_prepend {s1 s2 : List GPipeStep} {b0 b1 b2 : BlockId} {sa0 sa1 sa2 : List GVal} {gm0 gm1 gm2 : GMem}
-    (h1 : gRunPipe gGe0 s1 b0 sa0 gm0 = some (b1, sa1, gm1))
-    (h2 : gRunPipe gGe0 s2 b1 sa1 gm1 = some (b2, sa2, gm2)) :
-    gRunPipe gGe0 (s1 ++ s2) b0 sa0 gm0 = some (b2, sa2, gm2) := by
-  rw [gRunPipe_append, h1]; exact h2
-
-private def gCheckPipeChunk (steps : List GPipeStep) (bid : BlockId) (sa : List GVal) (gm : GMem)
-    (bid' : BlockId) (sa' : List GVal) (gm' : GMem) : Bool :=
-  match gRunPipeFast gGe0 steps bid sa gm with
-  | some (b, s, m) => Nat.beq b bid' && gValListBeq s sa' && gMemListBeq m gm'
+private def gCheckInitPipeResT (res : Option (BlockId × List GVal × GTrie)) : Bool :=
+  match res with
+  | some (b, sa, gt) => Nat.beq b 51 && gValListBeq sa gB51Sargs && gCheckInitBufT gt && gMemSubAfterRejT gB89Gm gt
   | none => false
 
-private theorem gRunPipe_of_chunk {steps : List GPipeStep} {bid bid' : BlockId} {sa sa' : List GVal} {gm gm' : GMem}
-    (h : gCheckPipeChunk steps bid sa gm bid' sa' gm' = true) :
-    gRunPipe gGe0 steps bid sa gm = some (bid', sa', gm') := by
-  unfold gCheckPipeChunk at h; rw [gRunPipeFast_eq] at h
-  cases hR : gRunPipe gGe0 steps bid sa gm with
-  | none => rw [hR] at h; cases h
-  | some p =>
-      rcases p with ⟨b, s, m⟩; rw [hR] at h
-      simp only [Bool.and_eq_true, Nat.beq_eq, gValListBeq_eq_beq, beq_iff_eq, gMemListBeq_iff] at h
-      rcases h with ⟨⟨rfl, rfl⟩, rfl⟩; rfl
+private theorem gCheckInitPipeResT_extract
+    {resT : Option (BlockId × List GVal × GTrie)} {resL : Option (BlockId × List GVal × GMem)}
+    (hMatch : GTriePipeRel resT resL) (hChk : gCheckInitPipeResT resT = true) :
+    ∃ gm, resL = some (51, gB51Sargs, gm) ∧ gCheckInitBuf gm = true ∧ gMemSub gB89Gm (gMemAfterRej gm) = true := by
+  cases hMatch with
+  | none => cases hChk
+  | some hEqM =>
+    simp only [gCheckInitPipeResT, Bool.and_eq_true, Nat.beq_eq, gValListBeq_iff,
+      gCheckInitBufT_eq hEqM, gMemSubAfterRejT_eq gB89Gm_align hEqM] at hChk
+    obtain ⟨⟨⟨rfl, rfl⟩, hBuf⟩, hSub⟩ := hChk
+    exact ⟨_, rfl, hBuf, hSub⟩
 
-private def gInitSa2 : List GVal :=
-  [.i64 (.ptr 2608), .i64 (.row), .i64 (.rcBase), .i64 (.ptr 26816), .i64 (.ptr 26827), .i64 (.ptr 27080), .i64 (.ptr 33056), .v128 (.lane 0 0) (some (.lane 1 0)), .i64 (.ptr 24768), .i64 (.const 256#64), .i64 (.const 544#64), .v128 (.lane 0 19) (some (.lane 1 19)), .v128 (.lane 0 22) (some (.lane 1 22)), .v128 (.lane 0 13) (some (.lane 1 13)), .v128 (.lane 0 9) (some (.lane 1 9)), .v128 (.lane 0 8) (some (.lane 1 8)), .v128 (.lane 0 15) (some (.lane 1 15)), .v128 (.lane 0 4) (some (.lane 1 4)), .v128 (.lane 0 14) (some (.lane 1 14)), .v128 (.lane 0 23) (some (.lane 1 23)), .v128 (.lane 0 5) (some (.lane 1 5)), .v128 (.lane 0 24) (some (.lane 1 24)), .v128 (.lane 0 10) (some (.lane 1 10)), .v128 (.lane 0 11) (some (.lane 1 11)), .v128 (.lane 0 6) (some (.lane 1 6)), .v128 (.lane 0 20) (some (.lane 1 20)), .v128 (.lane 0 18) (some (.lane 1 18)), .v128 (.lane 0 12) (some (.lane 1 12)), .v128 (.lane 0 21) (some (.lane 1 21)), .v128 (.lane 0 17) (some (.lane 1 17)), .v128 (.lane 0 16) (some (.lane 1 16))]
-
-private def gInitGm2 : GMem :=
-  [(1680, .lane 0 7), (1688, .lane 1 7), (2096, .lane 0 3), (2104, .lane 1 3), (1552, .lane 0 1), (1560, .lane 1 1), (1568, .lane 0 2), (1576, .lane 1 2), (2456, .const 0#64), (2448, .ins8_0 (.const 0#64) (.row)), (24776, .const 0#64), (24768, .const 0#64), (24792, .const 0#64), (24784, .const 0#64), (144, .const 0#64), (152, .const 4#64), (160, .const 2032384#64), (168, .const 0#64), (176, .const 2032128#64), (184, .const 0#64), (192, .const 2031872#64), (200, .const 0#64), (216, .ptr 26827), (224, .ptr 28907), (232, .ptr 29160), (272, .const (~~~16776960#64)), (280, .const (~~~0#64)), (288, .rho 3), (296, .rho 3), (304, .rho 2), (312, .rho 2), (320, .rho 1), (328, .rho 1), (336, .rho 0), (344, .rho 0)]
-
-private def gInitSa4 : List GVal :=
-  [.i64 (.ptr 2608), .i64 (.row), .i64 (.rcBase), .i64 (.ptr 26816), .i64 (.ptr 26827), .i64 (.ptr 27080), .i64 (.ptr 33056), .i64 (.ptr 24768), .v128 (.lane 2 0) (some (.lane 3 0)), .i64 (.const 256#64), .i64 (.const 544#64), .v128 (.lane 2 3) (some (.lane 3 3)), .v128 (.lane 2 8) (some (.lane 3 8)), .v128 (.lane 2 18) (some (.lane 3 18)), .v128 (.lane 2 14) (some (.lane 3 14)), .v128 (.lane 2 11) (some (.lane 3 11)), .v128 (.lane 2 10) (some (.lane 3 10)), .v128 (.lane 2 19) (some (.lane 3 19)), .v128 (.lane 2 24) (some (.lane 3 24)), .v128 (.lane 2 5) (some (.lane 3 5)), .v128 (.lane 2 6) (some (.lane 3 6)), .v128 (.lane 2 15) (some (.lane 3 15)), .v128 (.lane 2 13) (some (.lane 3 13)), .v128 (.lane 2 21) (some (.lane 3 21)), .v128 (.lane 2 2) (some (.lane 3 2)), .v128 (.lane 2 16) (some (.lane 3 16)), .v128 (.lane 2 12) (some (.lane 3 12)), .v128 (.lane 2 22) (some (.lane 3 22)), .v128 (.lane 2 17) (some (.lane 3 17)), .v128 (.lane 2 20) (some (.lane 3 20)), .v128 (.lane 2 23) (some (.lane 3 23))]
-
-private def gInitGm4 : GMem :=
-  [(1504, .lane 2 7), (1512, .lane 3 7), (1536, .lane 2 9), (1544, .lane 3 9), (1920, .lane 2 4), (1928, .lane 3 4), (1488, .lane 2 1), (1496, .lane 3 1), (1720, .lane 1 19), (1712, .lane 0 19), (1000, .lane 1 10), (992, .lane 0 10), (984, .lane 1 15), (976, .lane 0 15), (2248, .lane 1 22), (2240, .lane 0 22), (1272, .lane 1 21), (1264, .lane 0 21), (1080, .lane 1 6), (1072, .lane 0 6), (2088, .lane 1 23), (2080, .lane 0 23), (2408, .lane 1 24), (2400, .lane 0 24), (840, .lane 1 20), (832, .lane 0 20), (1736, .lane 1 4), (1728, .lane 0 4), (1608, .lane 1 9), (1600, .lane 0 9), (1112, .lane 1 14), (1104, .lane 0 14), (1048, .lane 1 17), (1040, .lane 0 17), (1032, .lane 1 5), (1024, .lane 0 5), (1016, .lane 1 16), (1008, .lane 0 16), (1592, .lane 1 8), (1584, .lane 0 8), (1096, .lane 1 12), (1088, .lane 0 12), (1704, .lane 1 13), (1696, .lane 0 13), (1064, .lane 1 11), (1056, .lane 0 11), (824, .lane 1 18), (816, .lane 0 18), (808, .lane 1 0), (800, .lane 0 0), (1680, .lane 0 7), (1688, .lane 1 7), (2096, .lane 0 3), (2104, .lane 1 3), (1552, .lane 0 1), (1560, .lane 1 1), (1568, .lane 0 2), (1576, .lane 1 2), (2456, .const 0#64), (2448, .ins8_0 (.const 0#64) (.row)), (24776, .const 0#64), (24768, .const 0#64), (24792, .const 0#64), (24784, .const 0#64), (144, .const 0#64), (152, .const 4#64), (160, .const 2032384#64), (168, .const 0#64), (176, .const 2032128#64), (184, .const 0#64), (192, .const 2031872#64), (200, .const 0#64), (216, .ptr 26827), (224, .ptr 28907), (232, .ptr 29160), (272, .const (~~~16776960#64)), (280, .const (~~~0#64)), (288, .rho 3), (296, .rho 3), (304, .rho 2), (312, .rho 2), (320, .rho 1), (328, .rho 1), (336, .rho 0), (344, .rho 0)]
-
-private def gInitSa6 : List GVal :=
-  [.i64 (.ptr 2608), .i64 (.row), .i64 (.rcBase), .i64 (.ptr 26816), .i64 (.ptr 26827), .i64 (.ptr 27080), .i64 (.ptr 33056), .i64 (.ptr 24768), .v128 (.lane 4 1) (some (.lane 5 1)), .v128 (.lane 4 19) (some (.lane 5 19)), .i64 (.const 256#64), .i64 (.const 544#64), .v128 (.lane 4 2) (some (.lane 5 2)), .v128 (.lane 4 8) (some (.lane 5 8)), .v128 (.lane 4 9) (some (.lane 5 9)), .v128 (.lane 4 15) (some (.lane 5 15)), .v128 (.lane 4 14) (some (.lane 5 14)), .v128 (.lane 4 17) (some (.lane 5 17)), .v128 (.lane 4 0) (some (.lane 5 0)), .v128 (.lane 4 13) (some (.lane 5 13)), .v128 (.lane 4 24) (some (.lane 5 24)), .v128 (.lane 4 22) (some (.lane 5 22)), .v128 (.lane 4 10) (some (.lane 5 10)), .v128 (.lane 4 6) (some (.lane 5 6)), .v128 (.lane 4 20) (some (.lane 5 20)), .v128 (.lane 4 16) (some (.lane 5 16)), .v128 (.lane 4 11) (some (.lane 5 11)), .v128 (.lane 4 21) (some (.lane 5 21)), .v128 (.lane 4 7) (some (.lane 5 7)), .v128 (.lane 4 12) (some (.lane 5 12)), .v128 (.lane 4 3) (some (.lane 5 3)), .v128 (.lane 4 18) (some (.lane 5 18)), .v128 (.lane 4 23) (some (.lane 5 23)), .v128 (.lane 4 5) (some (.lane 5 5))]
-
-private def gInitGm6 : GMem :=
-  [(1632, .lane 4 4), (1640, .lane 5 4), (1312, .lane 4 2), (1320, .lane 5 2), (1296, .lane 4 1), (1304, .lane 5 1), (1328, .lane 4 3), (1336, .lane 5 3), (2072, .lane 3 23), (2064, .lane 2 23), (2376, .lane 3 24), (2368, .lane 2 24), (1752, .lane 3 22), (1744, .lane 2 22), (1256, .lane 3 21), (1248, .lane 2 21), (1672, .lane 3 14), (1664, .lane 2 14), (1528, .lane 3 8), (1520, .lane 2 8), (1656, .lane 3 19), (1648, .lane 2 19), (968, .lane 3 13), (960, .lane 2 13), (952, .lane 3 18), (944, .lane 2 18), (936, .lane 3 12), (928, .lane 2 12), (920, .lane 3 11), (912, .lane 2 11), (904, .lane 3 17), (896, .lane 2 17), (888, .lane 3 16), (880, .lane 2 16), (872, .lane 3 10), (864, .lane 2 10), (856, .lane 3 15), (848, .lane 2 15), (792, .lane 3 3), (784, .lane 2 3), (776, .lane 3 6), (768, .lane 2 6), (760, .lane 3 2), (752, .lane 2 2), (744, .lane 3 5), (736, .lane 2 5), (728, .lane 3 20), (720, .lane 2 20), (712, .lane 3 0), (704, .lane 2 0), (1504, .lane 2 7), (1512, .lane 3 7), (1536, .lane 2 9), (1544, .lane 3 9), (1920, .lane 2 4), (1928, .lane 3 4), (1488, .lane 2 1), (1496, .lane 3 1), (1720, .lane 1 19), (1712, .lane 0 19), (1000, .lane 1 10), (992, .lane 0 10), (984, .lane 1 15), (976, .lane 0 15), (2248, .lane 1 22), (2240, .lane 0 22), (1272, .lane 1 21), (1264, .lane 0 21), (1080, .lane 1 6), (1072, .lane 0 6), (840, .lane 1 20), (832, .lane 0 20), (1736, .lane 1 4), (1728, .lane 0 4), (1608, .lane 1 9), (1600, .lane 0 9), (1112, .lane 1 14), (1104, .lane 0 14), (1048, .lane 1 17), (1040, .lane 0 17), (1032, .lane 1 5), (1024, .lane 0 5), (1016, .lane 1 16), (1008, .lane 0 16), (1592, .lane 1 8), (1584, .lane 0 8), (1096, .lane 1 12), (1088, .lane 0 12), (1704, .lane 1 13), (1696, .lane 0 13), (1064, .lane 1 11), (1056, .lane 0 11), (824, .lane 1 18), (816, .lane 0 18), (808, .lane 1 0), (800, .lane 0 0), (1680, .lane 0 7), (1688, .lane 1 7), (2096, .lane 0 3), (2104, .lane 1 3), (1552, .lane 0 1), (1560, .lane 1 1), (1568, .lane 0 2), (1576, .lane 1 2), (2456, .const 0#64), (2448, .ins8_0 (.const 0#64) (.row)), (24776, .const 0#64), (24768, .const 0#64), (24792, .const 0#64), (24784, .const 0#64), (144, .const 0#64), (152, .const 4#64), (160, .const 2032384#64), (168, .const 0#64), (176, .const 2032128#64), (184, .const 0#64), (192, .const 2031872#64), (200, .const 0#64), (216, .ptr 26827), (224, .ptr 28907), (232, .ptr 29160), (272, .const (~~~16776960#64)), (280, .const (~~~0#64)), (288, .rho 3), (296, .rho 3), (304, .rho 2), (312, .rho 2), (320, .rho 1), (328, .rho 1), (336, .rho 0), (344, .rho 0)]
-
-private def gInitSa8 : List GVal :=
-  [.i64 (.ptr 2608), .i64 (.row), .i64 (.rcBase), .i64 (.ptr 26816), .i64 (.ptr 26827), .i64 (.ptr 27080), .i64 (.ptr 33056), .i64 (.ptr 24768), .v128 (.lane 6 0) (some (.lane 7 0)), .i64 (.const 256#64), .i64 (.const 544#64), .v128 (.lane 6 1) (some (.lane 7 1)), .v128 (.lane 6 9) (some (.lane 7 9)), .v128 (.lane 6 10) (some (.lane 7 10)), .v128 (.lane 6 14) (some (.lane 7 14)), .v128 (.lane 6 17) (some (.lane 7 17)), .v128 (.lane 6 13) (some (.lane 7 13)), .v128 (.lane 6 24) (some (.lane 7 24)), .v128 (.lane 6 22) (some (.lane 7 22)), .v128 (.lane 6 18) (some (.lane 7 18)), .v128 (.lane 6 7) (some (.lane 7 7)), .v128 (.lane 6 12) (some (.lane 7 12)), .v128 (.lane 6 16) (some (.lane 7 16)), .v128 (.lane 6 19) (some (.lane 7 19)), .v128 (.lane 6 21) (some (.lane 7 21)), .v128 (.lane 6 20) (some (.lane 7 20)), .v128 (.lane 6 8) (some (.lane 7 8)), .v128 (.lane 6 15) (some (.lane 7 15)), .v128 (.lane 6 11) (some (.lane 7 11)), .v128 (.lane 6 23) (some (.lane 7 23))]
-
-private def gInitGm8 : GMem :=
-  [(2384, .lane 6 3), (2392, .lane 7 3), (2448, .lane 6 2), (2456, .lane 7 2), (1760, .lane 6 5), (1768, .lane 7 5), (2464, .lane 6 4), (2472, .lane 7 4), (1840, .lane 6 6), (1848, .lane 7 6), (520, .lane 5 0), (512, .lane 4 0), (648, .lane 5 7), (640, .lane 4 7), (1368, .lane 5 9), (1360, .lane 4 9), (632, .lane 5 12), (624, .lane 4 12), (616, .lane 5 11), (608, .lane 4 11), (696, .lane 5 14), (688, .lane 4 14), (1464, .lane 5 17), (1456, .lane 4 17), (600, .lane 5 6), (592, .lane 4 6), (584, .lane 5 16), (576, .lane 4 16), (568, .lane 5 15), (560, .lane 4 15), (552, .lane 5 5), (544, .lane 4 5), (536, .lane 5 10), (528, .lane 4 10), (1352, .lane 5 8), (1344, .lane 4 8), (680, .lane 5 13), (672, .lane 4 13), (664, .lane 5 18), (656, .lane 4 18), (1480, .lane 5 19), (1472, .lane 4 19), (264, .lane 5 20), (256, .lane 4 20), (1632, .lane 4 4), (1640, .lane 5 4), (1312, .lane 4 2), (1320, .lane 5 2), (1296, .lane 4 1), (1304, .lane 5 1), (1328, .lane 4 3), (1336, .lane 5 3), (2072, .lane 3 23), (2064, .lane 2 23), (2376, .lane 3 24), (2368, .lane 2 24), (1752, .lane 3 22), (1744, .lane 2 22), (1256, .lane 3 21), (1248, .lane 2 21), (1672, .lane 3 14), (1664, .lane 2 14), (1528, .lane 3 8), (1520, .lane 2 8), (1656, .lane 3 19), (1648, .lane 2 19), (968, .lane 3 13), (960, .lane 2 13), (952, .lane 3 18), (944, .lane 2 18), (936, .lane 3 12), (928, .lane 2 12), (920, .lane 3 11), (912, .lane 2 11), (904, .lane 3 17), (896, .lane 2 17), (888, .lane 3 16), (880, .lane 2 16), (872, .lane 3 10), (864, .lane 2 10), (856, .lane 3 15), (848, .lane 2 15), (792, .lane 3 3), (784, .lane 2 3), (776, .lane 3 6), (768, .lane 2 6), (760, .lane 3 2), (752, .lane 2 2), (744, .lane 3 5), (736, .lane 2 5), (728, .lane 3 20), (720, .lane 2 20), (712, .lane 3 0), (704, .lane 2 0), (1504, .lane 2 7), (1512, .lane 3 7), (1536, .lane 2 9), (1544, .lane 3 9), (1920, .lane 2 4), (1928, .lane 3 4), (1488, .lane 2 1), (1496, .lane 3 1), (1720, .lane 1 19), (1712, .lane 0 19), (1000, .lane 1 10), (992, .lane 0 10), (984, .lane 1 15), (976, .lane 0 15), (2248, .lane 1 22), (2240, .lane 0 22), (1272, .lane 1 21), (1264, .lane 0 21), (1080, .lane 1 6), (1072, .lane 0 6), (840, .lane 1 20), (832, .lane 0 20), (1736, .lane 1 4), (1728, .lane 0 4), (1608, .lane 1 9), (1600, .lane 0 9), (1112, .lane 1 14), (1104, .lane 0 14), (1048, .lane 1 17), (1040, .lane 0 17), (1032, .lane 1 5), (1024, .lane 0 5), (1016, .lane 1 16), (1008, .lane 0 16), (1592, .lane 1 8), (1584, .lane 0 8), (1096, .lane 1 12), (1088, .lane 0 12), (1704, .lane 1 13), (1696, .lane 0 13), (1064, .lane 1 11), (1056, .lane 0 11), (824, .lane 1 18), (816, .lane 0 18), (808, .lane 1 0), (800, .lane 0 0), (1680, .lane 0 7), (1688, .lane 1 7), (2096, .lane 0 3), (2104, .lane 1 3), (1552, .lane 0 1), (1560, .lane 1 1), (1568, .lane 0 2), (1576, .lane 1 2), (24776, .const 0#64), (24768, .const 0#64), (24792, .const 0#64), (24784, .const 0#64), (144, .const 0#64), (152, .const 4#64), (160, .const 2032384#64), (168, .const 0#64), (176, .const 2032128#64), (184, .const 0#64), (192, .const 2031872#64), (200, .const 0#64), (216, .ptr 26827), (224, .ptr 28907), (232, .ptr 29160), (272, .const (~~~16776960#64)), (280, .const (~~~0#64)), (288, .rho 3), (296, .rho 3), (304, .rho 2), (312, .rho 2), (320, .rho 1), (328, .rho 1), (336, .rho 0), (344, .rho 0)]
-
-private def gInitSa10 : List GVal :=
-  [.i64 (.ptr 2608), .i64 (.row), .i64 (.rcBase), .i64 (.ptr 26816), .i64 (.ptr 26827), .i64 (.ptr 27080), .i64 (.ptr 33056), .i64 (.ptr 24768), .i64 (.const 256#64), .i64 (.const 544#64), .v128 (.lane 8 2) (some (.lane 9 2)), .v128 (.lane 8 7) (some (.lane 9 7)), .v128 (.lane 8 12) (some (.lane 9 12)), .v128 (.lane 8 11) (some (.lane 9 11)), .v128 (.lane 8 0) (some (.lane 9 0)), .v128 (.lane 8 1) (some (.lane 9 1)), .v128 (.lane 8 19) (some (.lane 9 19)), .v128 (.lane 8 16) (some (.lane 9 16)), .v128 (.lane 8 22) (some (.lane 9 22)), .v128 (.lane 8 6) (some (.lane 9 6)), .v128 (.lane 8 21) (some (.lane 9 21)), .v128 (.lane 8 13) (some (.lane 9 13)), .v128 (.lane 8 23) (some (.lane 9 23)), .v128 (.lane 8 18) (some (.lane 9 18)), .v128 (.lane 8 17) (some (.lane 9 17)), .v128 (.lane 8 10) (some (.lane 9 10)), .v128 (.lane 8 20) (some (.lane 9 20)), .v128 (.lane 8 15) (some (.lane 9 15)), .v128 (.lane 8 14) (some (.lane 9 14)), .v128 (.lane 8 24) (some (.lane 9 24)), .v128 (.lane 8 5) (some (.lane 9 5))]
-
-private def gInitGm10 : GMem :=
-  [(2000, .lane 8 9), (2008, .lane 9 9), (1616, .lane 8 3), (1624, .lane 9 3), (1904, .lane 8 8), (1912, .lane 9 8), (2032, .lane 8 4), (2040, .lane 9 4), (1280, .lane 8 1), (1288, .lane 9 1), (2248, .lane 7 22), (2240, .lane 6 22), (1864, .lane 7 12), (1856, .lane 6 12), (2152, .lane 7 1), (2144, .lane 6 1), (1160, .lane 7 0), (1152, .lane 6 0), (2088, .lane 7 23), (2080, .lane 6 23), (2408, .lane 7 24), (2400, .lane 6 24), (2360, .lane 7 9), (2352, .lane 6 9), (2200, .lane 7 19), (2192, .lane 6 19), (2232, .lane 7 13), (2224, .lane 6 13), (1880, .lane 7 18), (1872, .lane 6 18), (1224, .lane 7 11), (1216, .lane 6 11), (1208, .lane 7 10), (1200, .lane 6 10), (1272, .lane 7 21), (1264, .lane 6 21), (1896, .lane 7 14), (1888, .lane 6 14), (1240, .lane 7 8), (1232, .lane 6 8), (2216, .lane 7 7), (2208, .lane 6 7), (1832, .lane 7 17), (1824, .lane 6 17), (1176, .lane 7 16), (1168, .lane 6 16), (2136, .lane 7 15), (2128, .lane 6 15), (1144, .lane 7 20), (1136, .lane 6 20), (2384, .lane 6 3), (2392, .lane 7 3), (2448, .lane 6 2), (2456, .lane 7 2), (1760, .lane 6 5), (1768, .lane 7 5), (2464, .lane 6 4), (2472, .lane 7 4), (1840, .lane 6 6), (1848, .lane 7 6), (520, .lane 5 0), (512, .lane 4 0), (648, .lane 5 7), (640, .lane 4 7), (1368, .lane 5 9), (1360, .lane 4 9), (632, .lane 5 12), (624, .lane 4 12), (616, .lane 5 11), (608, .lane 4 11), (696, .lane 5 14), (688, .lane 4 14), (1464, .lane 5 17), (1456, .lane 4 17), (600, .lane 5 6), (592, .lane 4 6), (584, .lane 5 16), (576, .lane 4 16), (568, .lane 5 15), (560, .lane 4 15), (552, .lane 5 5), (544, .lane 4 5), (536, .lane 5 10), (528, .lane 4 10), (1352, .lane 5 8), (1344, .lane 4 8), (680, .lane 5 13), (672, .lane 4 13), (664, .lane 5 18), (656, .lane 4 18), (1480, .lane 5 19), (1472, .lane 4 19), (264, .lane 5 20), (256, .lane 4 20), (1632, .lane 4 4), (1640, .lane 5 4), (1312, .lane 4 2), (1320, .lane 5 2), (1296, .lane 4 1), (1304, .lane 5 1), (1328, .lane 4 3), (1336, .lane 5 3), (2072, .lane 3 23), (2064, .lane 2 23), (1752, .lane 3 22), (1744, .lane 2 22), (1256, .lane 3 21), (1248, .lane 2 21), (1672, .lane 3 14), (1664, .lane 2 14), (1528, .lane 3 8), (1520, .lane 2 8), (1656, .lane 3 19), (1648, .lane 2 19), (968, .lane 3 13), (960, .lane 2 13), (952, .lane 3 18), (944, .lane 2 18), (936, .lane 3 12), (928, .lane 2 12), (920, .lane 3 11), (912, .lane 2 11), (904, .lane 3 17), (896, .lane 2 17), (888, .lane 3 16), (880, .lane 2 16), (872, .lane 3 10), (864, .lane 2 10), (856, .lane 3 15), (848, .lane 2 15), (792, .lane 3 3), (784, .lane 2 3), (776, .lane 3 6), (768, .lane 2 6), (760, .lane 3 2), (752, .lane 2 2), (744, .lane 3 5), (736, .lane 2 5), (728, .lane 3 20), (720, .lane 2 20), (712, .lane 3 0), (704, .lane 2 0), (1504, .lane 2 7), (1512, .lane 3 7), (1536, .lane 2 9), (1544, .lane 3 9), (1920, .lane 2 4), (1928, .lane 3 4), (1488, .lane 2 1), (1496, .lane 3 1), (1720, .lane 1 19), (1712, .lane 0 19), (1000, .lane 1 10), (992, .lane 0 10), (984, .lane 1 15), (976, .lane 0 15), (1080, .lane 1 6), (1072, .lane 0 6), (840, .lane 1 20), (832, .lane 0 20), (1736, .lane 1 4), (1728, .lane 0 4), (1608, .lane 1 9), (1600, .lane 0 9), (1112, .lane 1 14), (1104, .lane 0 14), (1048, .lane 1 17), (1040, .lane 0 17), (1032, .lane 1 5), (1024, .lane 0 5), (1016, .lane 1 16), (1008, .lane 0 16), (1592, .lane 1 8), (1584, .lane 0 8), (1096, .lane 1 12), (1088, .lane 0 12), (1704, .lane 1 13), (1696, .lane 0 13), (1064, .lane 1 11), (1056, .lane 0 11), (824, .lane 1 18), (816, .lane 0 18), (808, .lane 1 0), (800, .lane 0 0), (1680, .lane 0 7), (1688, .lane 1 7), (2096, .lane 0 3), (2104, .lane 1 3), (1552, .lane 0 1), (1560, .lane 1 1), (1568, .lane 0 2), (1576, .lane 1 2), (24776, .const 0#64), (24768, .const 0#64), (24792, .const 0#64), (24784, .const 0#64), (144, .const 0#64), (152, .const 4#64), (160, .const 2032384#64), (168, .const 0#64), (176, .const 2032128#64), (184, .const 0#64), (192, .const 2031872#64), (200, .const 0#64), (216, .ptr 26827), (224, .ptr 28907), (232, .ptr 29160), (272, .const (~~~16776960#64)), (280, .const (~~~0#64)), (288, .rho 3), (296, .rho 3), (304, .rho 2), (312, .rho 2), (320, .rho 1), (328, .rho 1), (336, .rho 0), (344, .rho 0)]
-
-private def gInitSa12 : List GVal :=
-  [.i64 (.ptr 2608), .i64 (.row), .i64 (.rcBase), .i64 (.ptr 26816), .i64 (.ptr 26827), .i64 (.ptr 27080), .i64 (.ptr 33056), .i64 (.ptr 24768), .v128 (.lane 10 9) (some (.lane 11 9)), .v128 (.lane 10 0) (some (.lane 11 0)), .v128 (.lane 10 17) (some (.lane 11 17)), .i64 (.const 256#64), .i64 (.const 544#64), .v128 (.lane 10 1) (some (.lane 11 1)), .v128 (.lane 10 14) (some (.lane 11 14)), .v128 (.lane 10 8) (some (.lane 11 8)), .v128 (.lane 10 2) (some (.lane 11 2)), .v128 (.lane 10 10) (some (.lane 11 10)), .v128 (.lane 10 11) (some (.lane 11 11)), .v128 (.lane 10 21) (some (.lane 11 21)), .v128 (.lane 10 18) (some (.lane 11 18)), .v128 (.lane 10 23) (some (.lane 11 23)), .v128 (.lane 10 19) (some (.lane 11 19)), .v128 (.lane 10 20) (some (.lane 11 20)), .v128 (.lane 10 22) (some (.lane 11 22)), .v128 (.lane 10 24) (some (.lane 11 24)), .v128 (.lane 10 16) (some (.lane 11 16))]
-
-private def gInitGm12 : GMem :=
-  [(2320, .lane 10 6), (2328, .lane 11 6), (1968, .lane 10 7), (1976, .lane 11 7), (1792, .lane 10 12), (1800, .lane 11 12), (2256, .lane 10 3), (2264, .lane 11 3), (2288, .lane 10 13), (2296, .lane 11 13), (2432, .lane 10 4), (2440, .lane 11 4), (1936, .lane 10 15), (1944, .lane 11 15), (2272, .lane 10 5), (2280, .lane 11 5), (360, .lane 9 0), (352, .lane 8 0), (472, .lane 9 2), (464, .lane 8 2), (1448, .lane 9 14), (1440, .lane 8 14), (1400, .lane 9 12), (1392, .lane 8 12), (504, .lane 9 13), (496, .lane 8 13), (488, .lane 9 7), (480, .lane 8 7), (456, .lane 9 11), (448, .lane 8 11), (440, .lane 9 6), (432, .lane 8 6), (1384, .lane 9 17), (1376, .lane 8 17), (1416, .lane 9 18), (1408, .lane 8 18), (1432, .lane 9 19), (1424, .lane 8 19), (248, .lane 9 20), (240, .lane 8 20), (424, .lane 9 16), (416, .lane 8 16), (408, .lane 9 15), (400, .lane 8 15), (392, .lane 9 5), (384, .lane 8 5), (376, .lane 9 10), (368, .lane 8 10), (2000, .lane 8 9), (2008, .lane 9 9), (1616, .lane 8 3), (1624, .lane 9 3), (1904, .lane 8 8), (1912, .lane 9 8), (2032, .lane 8 4), (2040, .lane 9 4), (1280, .lane 8 1), (1288, .lane 9 1), (2248, .lane 7 22), (2240, .lane 6 22), (1864, .lane 7 12), (1856, .lane 6 12), (2152, .lane 7 1), (2144, .lane 6 1), (1160, .lane 7 0), (1152, .lane 6 0), (2088, .lane 7 23), (2080, .lane 6 23), (2408, .lane 7 24), (2400, .lane 6 24), (2360, .lane 7 9), (2352, .lane 6 9), (2200, .lane 7 19), (2192, .lane 6 19), (2232, .lane 7 13), (2224, .lane 6 13), (1880, .lane 7 18), (1872, .lane 6 18), (1224, .lane 7 11), (1216, .lane 6 11), (1208, .lane 7 10), (1200, .lane 6 10), (1272, .lane 7 21), (1264, .lane 6 21), (1896, .lane 7 14), (1888, .lane 6 14), (1240, .lane 7 8), (1232, .lane 6 8), (2216, .lane 7 7), (2208, .lane 6 7), (1832, .lane 7 17), (1824, .lane 6 17), (1176, .lane 7 16), (1168, .lane 6 16), (2136, .lane 7 15), (2128, .lane 6 15), (1144, .lane 7 20), (1136, .lane 6 20), (2384, .lane 6 3), (2392, .lane 7 3), (2448, .lane 6 2), (2456, .lane 7 2), (1760, .lane 6 5), (1768, .lane 7 5), (2464, .lane 6 4), (2472, .lane 7 4), (1840, .lane 6 6), (1848, .lane 7 6), (520, .lane 5 0), (512, .lane 4 0), (648, .lane 5 7), (640, .lane 4 7), (1368, .lane 5 9), (1360, .lane 4 9), (632, .lane 5 12), (624, .lane 4 12), (616, .lane 5 11), (608, .lane 4 11), (696, .lane 5 14), (688, .lane 4 14), (1464, .lane 5 17), (1456, .lane 4 17), (600, .lane 5 6), (592, .lane 4 6), (584, .lane 5 16), (576, .lane 4 16), (568, .lane 5 15), (560, .lane 4 15), (552, .lane 5 5), (544, .lane 4 5), (536, .lane 5 10), (528, .lane 4 10), (1352, .lane 5 8), (1344, .lane 4 8), (680, .lane 5 13), (672, .lane 4 13), (664, .lane 5 18), (656, .lane 4 18), (1480, .lane 5 19), (1472, .lane 4 19), (264, .lane 5 20), (256, .lane 4 20), (1632, .lane 4 4), (1640, .lane 5 4), (1312, .lane 4 2), (1320, .lane 5 2), (1296, .lane 4 1), (1304, .lane 5 1), (1328, .lane 4 3), (1336, .lane 5 3), (1752, .lane 3 22), (1744, .lane 2 22), (1256, .lane 3 21), (1248, .lane 2 21), (1672, .lane 3 14), (1664, .lane 2 14), (1528, .lane 3 8), (1520, .lane 2 8), (1656, .lane 3 19), (1648, .lane 2 19), (968, .lane 3 13), (960, .lane 2 13), (952, .lane 3 18), (944, .lane 2 18), (936, .lane 3 12), (928, .lane 2 12), (920, .lane 3 11), (912, .lane 2 11), (904, .lane 3 17), (896, .lane 2 17), (888, .lane 3 16), (880, .lane 2 16), (872, .lane 3 10), (864, .lane 2 10), (856, .lane 3 15), (848, .lane 2 15), (792, .lane 3 3), (784, .lane 2 3), (776, .lane 3 6), (768, .lane 2 6), (760, .lane 3 2), (752, .lane 2 2), (744, .lane 3 5), (736, .lane 2 5), (728, .lane 3 20), (720, .lane 2 20), (712, .lane 3 0), (704, .lane 2 0), (1504, .lane 2 7), (1512, .lane 3 7), (1536, .lane 2 9), (1544, .lane 3 9), (1920, .lane 2 4), (1928, .lane 3 4), (1488, .lane 2 1), (1496, .lane 3 1), (1720, .lane 1 19), (1712, .lane 0 19), (1000, .lane 1 10), (992, .lane 0 10), (984, .lane 1 15), (976, .lane 0 15), (1080, .lane 1 6), (1072, .lane 0 6), (840, .lane 1 20), (832, .lane 0 20), (1736, .lane 1 4), (1728, .lane 0 4), (1608, .lane 1 9), (1600, .lane 0 9), (1112, .lane 1 14), (1104, .lane 0 14), (1048, .lane 1 17), (1040, .lane 0 17), (1032, .lane 1 5), (1024, .lane 0 5), (1016, .lane 1 16), (1008, .lane 0 16), (1592, .lane 1 8), (1584, .lane 0 8), (1096, .lane 1 12), (1088, .lane 0 12), (1704, .lane 1 13), (1696, .lane 0 13), (1064, .lane 1 11), (1056, .lane 0 11), (824, .lane 1 18), (816, .lane 0 18), (808, .lane 1 0), (800, .lane 0 0), (1680, .lane 0 7), (1688, .lane 1 7), (2096, .lane 0 3), (2104, .lane 1 3), (1552, .lane 0 1), (1560, .lane 1 1), (1568, .lane 0 2), (1576, .lane 1 2), (24776, .const 0#64), (24768, .const 0#64), (24792, .const 0#64), (24784, .const 0#64), (144, .const 0#64), (152, .const 4#64), (160, .const 2032384#64), (168, .const 0#64), (176, .const 2032128#64), (184, .const 0#64), (192, .const 2031872#64), (200, .const 0#64), (216, .ptr 26827), (224, .ptr 28907), (232, .ptr 29160), (272, .const (~~~16776960#64)), (280, .const (~~~0#64)), (288, .rho 3), (296, .rho 3), (304, .rho 2), (312, .rho 2), (320, .rho 1), (328, .rho 1), (336, .rho 0), (344, .rho 0)]
-
-private def gInitSa16 : List GVal :=
-  [.i64 (.rowPlus1), .i64 (.const 0#64), .i64 (.ptr 28907), .i64 (.ptr 2608), .i64 (.row), .i64 (.rcBase), .i64 (.ptr 26816), .i64 (.ptr 26827), .i64 (.ptr 27080), .i64 (.ptr 33056), .v128 (.lane 6 22) (some (.lane 7 22)), .i64 (.ptr 24768), .v128 (.lane 6 0) (some (.lane 7 0)), .v128 (.lane 10 12) (some (.lane 11 12)), .i64 (.const 256#64), .i64 (.const 544#64), .v128 (.lane 6 20) (some (.lane 7 20)), .v128 (.lane 6 1) (some (.lane 7 1)), .v128 (.lane 6 2) (some (.lane 7 2)), .v128 (.lane 6 16) (some (.lane 7 16)), .v128 (.lane 10 13) (some (.lane 11 13)), .v128 (.lane 10 19) (some (.lane 11 19)), .v128 (.lane 6 12) (some (.lane 7 12)), .v128 (.lane 6 18) (some (.lane 7 18)), .v128 (.lane 10 6) (some (.lane 11 6)), .v128 (.lane 6 17) (some (.lane 7 17)), .v128 (.lane 10 20) (some (.lane 11 20))]
-
-private def gInitGm16 : GMem :=
-  [(30400, .lane 10 20), (30904, .lane 11 20), (29560, .lane 1 20), (30896, .lane 11 19), (30888, .lane 11 18), (30880, .lane 11 17), (30872, .lane 11 16), (29056, .lane 0 20), (30864, .lane 11 15), (30856, .lane 11 14), (30832, .lane 11 11), (30824, .lane 11 10), (30848, .lane 11 13), (30840, .lane 11 12), (30816, .lane 11 9), (30808, .lane 11 8), (30800, .lane 11 7), (30792, .lane 11 6), (30784, .lane 11 5), (30776, .lane 11 4), (30768, .lane 11 3), (30760, .lane 11 2), (30752, .lane 11 1), (30744, .lane 11 0), (30736, .lane 9 20), (30728, .lane 9 19), (30720, .lane 9 18), (30712, .lane 9 17), (30704, .lane 9 16), (30232, .lane 8 20), (30696, .lane 9 15), (30688, .lane 9 14), (30680, .lane 9 13), (30672, .lane 9 12), (30664, .lane 9 11), (30656, .lane 9 10), (30648, .lane 9 9), (30640, .lane 9 8), (30632, .lane 9 7), (30624, .lane 9 6), (30616, .lane 9 5), (30608, .lane 9 4), (30600, .lane 9 3), (30592, .lane 9 2), (2040, .lane 11 11), (2032, .lane 10 11), (30584, .lane 9 1), (30576, .lane 9 0), (30568, .lane 3 20), (30560, .lane 3 19), (30552, .lane 3 18), (30544, .lane 3 17), (30536, .lane 3 16), (30064, .lane 2 20), (30528, .lane 3 15), (30520, .lane 3 14), (30496, .lane 3 11), (30488, .lane 3 10), (30512, .lane 3 13), (30504, .lane 3 12), (30464, .lane 3 7), (30456, .lane 3 6), (30448, .lane 3 5), (30440, .lane 3 4), (30480, .lane 3 9), (30472, .lane 3 8), (30432, .lane 3 3), (30424, .lane 3 2), (30376, .lane 10 17), (30368, .lane 10 16), (30360, .lane 10 15), (30352, .lane 10 14), (30392, .lane 10 19), (30384, .lane 10 18), (30344, .lane 10 13), (30336, .lane 10 12), (30312, .lane 10 9), (30304, .lane 10 8), (30328, .lane 10 11), (30320, .lane 10 10), (30296, .lane 10 7), (30288, .lane 10 6), (30280, .lane 10 5), (30272, .lane 10 4), (30248, .lane 10 1), (30240, .lane 10 0), (30264, .lane 10 3), (30256, .lane 10 2), (30224, .lane 8 19), (30216, .lane 8 18), (30208, .lane 8 17), (30200, .lane 8 16), (30192, .lane 8 15), (30184, .lane 8 14), (30176, .lane 8 13), (30168, .lane 8 12), (30160, .lane 8 11), (30152, .lane 8 10), (30144, .lane 8 9), (30136, .lane 8 8), (30128, .lane 8 7), (30120, .lane 8 6), (30112, .lane 8 5), (30104, .lane 8 4), (30096, .lane 8 3), (30088, .lane 8 2), (30080, .lane 8 1), (30072, .lane 8 0), (30056, .lane 2 19), (30048, .lane 2 18), (30040, .lane 2 17), (30032, .lane 2 16), (30024, .lane 2 15), (30016, .lane 2 14), (30008, .lane 2 13), (30000, .lane 2 12), (29992, .lane 2 11), (29984, .lane 2 10), (29976, .lane 2 9), (29968, .lane 2 8), (30416, .lane 3 1), (30408, .lane 3 0), (29960, .lane 2 7), (29952, .lane 2 6), (29944, .lane 2 5), (29936, .lane 2 4), (29912, .lane 2 1), (29904, .lane 2 0), (29928, .lane 2 3), (29920, .lane 2 2), (29896, .lane 7 20), (29888, .lane 7 19), (29880, .lane 7 18), (29872, .lane 7 17), (29864, .lane 7 16), (29856, .lane 7 15), (29848, .lane 7 14), (29840, .lane 7 13), (29832, .lane 7 12), (29392, .lane 6 20), (29824, .lane 7 11), (29816, .lane 7 10), (29808, .lane 7 9), (29800, .lane 7 8), (29792, .lane 7 7), (29784, .lane 7 6), (29776, .lane 7 5), (29768, .lane 7 4), (29760, .lane 7 3), (29752, .lane 7 2), (29744, .lane 7 1), (29736, .lane 7 0), (29728, .lane 5 20), (29720, .lane 5 19), (29712, .lane 5 18), (29224, .lane 4 20), (29704, .lane 5 17), (29696, .lane 5 16), (29688, .lane 5 15), (29680, .lane 5 14), (29672, .lane 5 13), (29664, .lane 5 12), (29656, .lane 5 11), (29648, .lane 5 10), (29624, .lane 5 7), (29616, .lane 5 6), (29608, .lane 5 5), (29600, .lane 5 4), (29640, .lane 5 9), (29632, .lane 5 8), (29592, .lane 5 3), (29584, .lane 5 2), (29576, .lane 5 1), (29568, .lane 5 0), (29552, .lane 1 19), (29544, .lane 1 18), (29536, .lane 1 17), (29528, .lane 1 16), (29520, .lane 1 15), (29512, .lane 1 14), (29504, .lane 1 13), (29496, .lane 1 12), (29488, .lane 1 11), (29480, .lane 1 10), (29472, .lane 1 9), (29464, .lane 1 8), (29456, .lane 1 7), (29448, .lane 1 6), (29440, .lane 1 5), (29432, .lane 1 4), (29424, .lane 1 3), (29416, .lane 1 2), (29408, .lane 1 1), (29400, .lane 1 0), (29384, .lane 6 19), (29376, .lane 6 18), (29368, .lane 6 17), (29360, .lane 6 16), (29352, .lane 6 15), (29344, .lane 6 14), (29336, .lane 6 13), (29328, .lane 6 12), (29320, .lane 6 11), (29312, .lane 6 10), (29304, .lane 6 9), (29296, .lane 6 8), (29288, .lane 6 7), (29280, .lane 6 6), (29272, .lane 6 5), (29264, .lane 6 4), (2120, .lane 11 2), (2112, .lane 10 2), (29256, .lane 6 3), (29248, .lane 6 2), (29240, .lane 6 1), (29232, .lane 6 0), (29216, .lane 4 19), (29208, .lane 4 18), (29200, .lane 4 17), (29192, .lane 4 16), (1128, .lane 11 20), (1120, .lane 10 20), (2344, .lane 11 14), (2336, .lane 10 14), (29184, .lane 4 15), (29176, .lane 4 14), (29168, .lane 4 13), (29160, .lane 4 12), (1992, .lane 11 8), (1984, .lane 10 8), (29152, .lane 4 11), (29144, .lane 4 10), (29136, .lane 4 9), (29128, .lane 4 8), (2376, .lane 11 24), (2368, .lane 10 24), (29120, .lane 4 7), (29112, .lane 4 6), (29104, .lane 4 5), (29096, .lane 4 4), (2184, .lane 11 1), (2176, .lane 10 1), (1816, .lane 11 18), (1808, .lane 10 18), (29088, .lane 4 3), (29080, .lane 4 2), (1960, .lane 11 16), (1952, .lane 10 16), (29072, .lane 4 1), (29064, .lane 4 0), (2072, .lane 11 23), (2064, .lane 10 23), (29048, .lane 0 19), (29040, .lane 0 18), (29032, .lane 0 17), (29024, .lane 0 16), (2168, .lane 11 10), (2160, .lane 10 10), (29016, .lane 0 15), (29008, .lane 0 14), (1256, .lane 11 21), (1248, .lane 10 21), (2424, .lane 11 9), (2416, .lane 10 9), (29000, .lane 0 13), (28992, .lane 0 12), (28984, .lane 0 11), (28976, .lane 0 10), (28968, .lane 0 9), (28960, .lane 0 8), (28952, .lane 0 7), (28944, .lane 0 6), (28936, .lane 0 5), (28928, .lane 0 4), (28920, .lane 0 3), (28912, .lane 0 2), (28904, .lane 0 1), (28896, .lane 0 0), (1784, .lane 11 17), (1776, .lane 10 17), (1192, .lane 11 0), (1184, .lane 10 0), (1752, .lane 11 22), (1744, .lane 10 22), (2320, .lane 10 6), (2328, .lane 11 6), (1968, .lane 10 7), (1976, .lane 11 7), (1792, .lane 10 12), (1800, .lane 11 12), (2256, .lane 10 3), (2264, .lane 11 3), (2288, .lane 10 13), (2296, .lane 11 13), (2432, .lane 10 4), (2440, .lane 11 4), (1936, .lane 10 15), (1944, .lane 11 15), (2272, .lane 10 5), (2280, .lane 11 5), (360, .lane 9 0), (352, .lane 8 0), (472, .lane 9 2), (464, .lane 8 2), (1448, .lane 9 14), (1440, .lane 8 14), (1400, .lane 9 12), (1392, .lane 8 12), (504, .lane 9 13), (496, .lane 8 13), (488, .lane 9 7), (480, .lane 8 7), (456, .lane 9 11), (448, .lane 8 11), (440, .lane 9 6), (432, .lane 8 6), (1384, .lane 9 17), (1376, .lane 8 17), (1416, .lane 9 18), (1408, .lane 8 18), (1432, .lane 9 19), (1424, .lane 8 19), (248, .lane 9 20), (240, .lane 8 20), (424, .lane 9 16), (416, .lane 8 16), (408, .lane 9 15), (400, .lane 8 15), (392, .lane 9 5), (384, .lane 8 5), (376, .lane 9 10), (368, .lane 8 10), (2000, .lane 8 9), (2008, .lane 9 9), (1616, .lane 8 3), (1624, .lane 9 3), (1280, .lane 8 1), (1288, .lane 9 1), (2248, .lane 7 22), (2240, .lane 6 22), (2088, .lane 7 23), (2080, .lane 6 23), (2408, .lane 7 24), (2400, .lane 6 24), (2360, .lane 7 9), (2352, .lane 6 9), (2200, .lane 7 19), (2192, .lane 6 19), (2232, .lane 7 13), (2224, .lane 6 13), (1224, .lane 7 11), (1216, .lane 6 11), (1208, .lane 7 10), (1200, .lane 6 10), (1272, .lane 7 21), (1264, .lane 6 21), (1896, .lane 7 14), (1888, .lane 6 14), (1240, .lane 7 8), (1232, .lane 6 8), (2216, .lane 7 7), (2208, .lane 6 7), (2136, .lane 7 15), (2128, .lane 6 15), (2384, .lane 6 3), (2392, .lane 7 3), (1760, .lane 6 5), (1768, .lane 7 5), (2464, .lane 6 4), (2472, .lane 7 4), (1840, .lane 6 6), (1848, .lane 7 6), (1672, .lane 3 14), (1664, .lane 2 14), (1656, .lane 3 19), (1648, .lane 2 19), (968, .lane 3 13), (960, .lane 2 13), (952, .lane 3 18), (944, .lane 2 18), (936, .lane 3 12), (928, .lane 2 12), (920, .lane 3 11), (912, .lane 2 11), (904, .lane 3 17), (896, .lane 2 17), (888, .lane 3 16), (880, .lane 2 16), (872, .lane 3 10), (864, .lane 2 10), (856, .lane 3 15), (848, .lane 2 15), (728, .lane 3 20), (720, .lane 2 20), (840, .lane 1 20), (832, .lane 0 20), (24776, .const 0#64), (24768, .const 0#64), (24792, .const 0#64), (24784, .const 0#64), (144, .const 0#64), (152, .const 4#64), (160, .const 2032384#64), (168, .const 0#64), (176, .const 2032128#64), (184, .const 0#64), (192, .const 2031872#64), (200, .const 0#64), (216, .ptr 26827), (224, .ptr 28907), (232, .ptr 29160), (272, .const (~~~16776960#64)), (280, .const (~~~0#64)), (288, .rho 3), (296, .rho 3), (304, .rho 2), (312, .rho 2), (320, .rho 1), (328, .rho 1), (336, .rho 0), (344, .rho 0)]
-
-
-private theorem gInitPipe_c0_ok :
-    gCheckPipeChunk [.chain 14 5, .kloop 14 18 0 0 1] 13 gB13Sargs gInitRowGm 18 gInitSa2 gInitGm2 = true := by
-  set_option maxRecDepth 8000 in decide +kernel
-
-private theorem gInitPipe_c1_ok :
-    gCheckPipeChunk [.chain 19 5, .kloop 19 22 1 2 3] 18 gInitSa2 gInitGm2 22 gInitSa4 gInitGm4 = true := by
-  set_option maxRecDepth 8000 in decide +kernel
-
-private theorem gInitPipe_c2_ok :
-    gCheckPipeChunk [.chain 23 5 false .lt28896, .kloop 23 27 2 4 5] 22 gInitSa4 gInitGm4 27 gInitSa6 gInitGm6 = true := by
-  set_option maxRecDepth 8000 in decide +kernel
-
-private theorem gInitPipe_c3_ok :
-    gCheckPipeChunk [.chain 28 5, .kloop 28 32 3 6 7] 27 gInitSa6 gInitGm6 32 gInitSa8 gInitGm8 = true := by
-  set_option maxRecDepth 8000 in decide +kernel
-
-private theorem gInitPipe_c4_ok :
-    gCheckPipeChunk [.chain 33 5, .kloop 33 37 4 8 9] 32 gInitSa8 gInitGm8 37 gInitSa10 gInitGm10 = true := by
-  set_option maxRecDepth 8000 in decide +kernel
-
-private theorem gInitPipe_c5_ok :
-    gCheckPipeChunk [.chain 38 5, .kloop 38 42 5 10 11] 37 gInitSa10 gInitGm10 42 gInitSa12 gInitGm12 = true := by
-  set_option maxRecDepth 8000 in decide +kernel
-
-private def gInitSa13 : List GVal :=
-  [.i64 (.rowPlus1), .i64 (.const 0#64), .i64 (.ptr 29160), .i64 (.ptr 2608), .i64 (.row), .i64 (.rcBase), .i64 (.ptr 26816), .i64 (.ptr 26827), .i64 (.ptr 27080), .i64 (.ptr 33056), .v128 (.lane 6 8) (some (.lane 6 9)), .i64 (.ptr 24768), .v128 (.lane 6 0) (some (.lane 7 0)), .v128 (.lane 4 8) (some (.lane 5 8)), .v128 (.lane 6 8) (some (.lane 7 8)), .i64 (.const 256#64), .i64 (.const 544#64), .v128 (.lane 6 10) (some (.lane 7 10)), .v128 (.lane 6 16) (some (.lane 7 16)), .v128 (.lane 0 2) (some (.lane 1 2)), .v128 (.lane 6 1) (some (.lane 7 1)), .v128 (.lane 10 2) (some (.lane 11 2)), .v128 (.lane 6 3) (some (.lane 7 3)), .v128 (.lane 0 9) (some (.lane 1 9)), .v128 (.lane 10 11) (some (.lane 11 11)), .v128 (.lane 6 2) (some (.lane 7 2)), .v128 (.lane 0 18) (some (.lane 1 18)), .v128 (.lane 6 4) (some (.lane 6 5)), .v128 (.lane 6 6) (some (.lane 6 7)), .v128 (.lane 1 0) (some (.lane 1 1)), .v128 (.lane 6 13) (some (.lane 7 13)), .v128 (.lane 6 4) (some (.lane 7 4)), .v128 (.lane 6 11) (some (.lane 7 11)), .v128 (.lane 6 5) (some (.lane 7 5)), .v128 (.lane 6 12) (some (.lane 7 12)), .v128 (.lane 6 7) (some (.lane 7 7)), .v128 (.lane 6 18) (some (.lane 7 18)), .v128 (.lane 6 14) (some (.lane 7 14)), .v128 (.lane 0 8) (some (.lane 1 8)), .v128 (.lane 6 19) (some (.lane 7 19)), .v128 (.lane 6 15) (some (.lane 7 15)), .v128 (.lane 4 9) (some (.lane 5 9)), .v128 (.lane 6 17) (some (.lane 7 17)), .v128 (.lane 6 10) (some (.lane 6 11)), .v128 (.lane 6 9) (some (.lane 7 9))]
-
-private def gInitGm13 : GMem :=
-  [(29256, .lane 6 3), (29248, .lane 6 2), (29240, .lane 6 1), (29232, .lane 6 0), (29216, .lane 4 19), (29208, .lane 4 18), (29200, .lane 4 17), (29192, .lane 4 16), (1128, .lane 11 20), (1120, .lane 10 20), (2344, .lane 11 14), (2336, .lane 10 14), (29184, .lane 4 15), (29176, .lane 4 14), (29168, .lane 4 13), (29160, .lane 4 12), (1992, .lane 11 8), (1984, .lane 10 8), (29152, .lane 4 11), (29144, .lane 4 10), (29136, .lane 4 9), (29128, .lane 4 8), (2376, .lane 11 24), (2368, .lane 10 24), (29120, .lane 4 7), (29112, .lane 4 6), (29104, .lane 4 5), (29096, .lane 4 4), (2184, .lane 11 1), (2176, .lane 10 1), (1816, .lane 11 18), (1808, .lane 10 18), (2312, .lane 11 19), (2304, .lane 10 19), (29088, .lane 4 3), (29080, .lane 4 2), (1960, .lane 11 16), (1952, .lane 10 16), (29072, .lane 4 1), (29064, .lane 4 0), (2072, .lane 11 23), (2064, .lane 10 23), (29048, .lane 0 19), (29040, .lane 0 18), (29032, .lane 0 17), (29024, .lane 0 16), (2168, .lane 11 10), (2160, .lane 10 10), (29016, .lane 0 15), (29008, .lane 0 14), (1256, .lane 11 21), (1248, .lane 10 21), (2424, .lane 11 9), (2416, .lane 10 9), (29000, .lane 0 13), (28992, .lane 0 12), (28984, .lane 0 11), (28976, .lane 0 10), (28968, .lane 0 9), (28960, .lane 0 8), (28952, .lane 0 7), (28944, .lane 0 6), (28936, .lane 0 5), (28928, .lane 0 4), (28920, .lane 0 3), (28912, .lane 0 2), (28904, .lane 0 1), (28896, .lane 0 0), (1784, .lane 11 17), (1776, .lane 10 17), (1192, .lane 11 0), (1184, .lane 10 0), (1752, .lane 11 22), (1744, .lane 10 22), (2320, .lane 10 6), (2328, .lane 11 6), (1968, .lane 10 7), (1976, .lane 11 7), (1792, .lane 10 12), (1800, .lane 11 12), (2256, .lane 10 3), (2264, .lane 11 3), (2288, .lane 10 13), (2296, .lane 11 13), (2432, .lane 10 4), (2440, .lane 11 4), (1936, .lane 10 15), (1944, .lane 11 15), (2272, .lane 10 5), (2280, .lane 11 5), (360, .lane 9 0), (352, .lane 8 0), (472, .lane 9 2), (464, .lane 8 2), (1448, .lane 9 14), (1440, .lane 8 14), (1400, .lane 9 12), (1392, .lane 8 12), (504, .lane 9 13), (496, .lane 8 13), (488, .lane 9 7), (480, .lane 8 7), (456, .lane 9 11), (448, .lane 8 11), (440, .lane 9 6), (432, .lane 8 6), (1384, .lane 9 17), (1376, .lane 8 17), (1416, .lane 9 18), (1408, .lane 8 18), (1432, .lane 9 19), (1424, .lane 8 19), (248, .lane 9 20), (240, .lane 8 20), (424, .lane 9 16), (416, .lane 8 16), (408, .lane 9 15), (400, .lane 8 15), (392, .lane 9 5), (384, .lane 8 5), (376, .lane 9 10), (368, .lane 8 10), (2000, .lane 8 9), (2008, .lane 9 9), (1616, .lane 8 3), (1624, .lane 9 3), (1904, .lane 8 8), (1912, .lane 9 8), (2032, .lane 8 4), (2040, .lane 9 4), (1280, .lane 8 1), (1288, .lane 9 1), (2248, .lane 7 22), (2240, .lane 6 22), (1864, .lane 7 12), (1856, .lane 6 12), (2152, .lane 7 1), (2144, .lane 6 1), (1160, .lane 7 0), (1152, .lane 6 0), (2088, .lane 7 23), (2080, .lane 6 23), (2408, .lane 7 24), (2400, .lane 6 24), (2360, .lane 7 9), (2352, .lane 6 9), (2200, .lane 7 19), (2192, .lane 6 19), (2232, .lane 7 13), (2224, .lane 6 13), (1880, .lane 7 18), (1872, .lane 6 18), (1224, .lane 7 11), (1216, .lane 6 11), (1208, .lane 7 10), (1200, .lane 6 10), (1272, .lane 7 21), (1264, .lane 6 21), (1896, .lane 7 14), (1888, .lane 6 14), (1240, .lane 7 8), (1232, .lane 6 8), (2216, .lane 7 7), (2208, .lane 6 7), (1832, .lane 7 17), (1824, .lane 6 17), (1176, .lane 7 16), (1168, .lane 6 16), (2136, .lane 7 15), (2128, .lane 6 15), (1144, .lane 7 20), (1136, .lane 6 20), (2384, .lane 6 3), (2392, .lane 7 3), (2448, .lane 6 2), (2456, .lane 7 2), (1760, .lane 6 5), (1768, .lane 7 5), (2464, .lane 6 4), (2472, .lane 7 4), (1840, .lane 6 6), (1848, .lane 7 6), (520, .lane 5 0), (512, .lane 4 0), (648, .lane 5 7), (640, .lane 4 7), (1368, .lane 5 9), (1360, .lane 4 9), (632, .lane 5 12), (624, .lane 4 12), (616, .lane 5 11), (608, .lane 4 11), (696, .lane 5 14), (688, .lane 4 14), (1464, .lane 5 17), (1456, .lane 4 17), (600, .lane 5 6), (592, .lane 4 6), (584, .lane 5 16), (576, .lane 4 16), (568, .lane 5 15), (560, .lane 4 15), (552, .lane 5 5), (544, .lane 4 5), (536, .lane 5 10), (528, .lane 4 10), (1352, .lane 5 8), (1344, .lane 4 8), (680, .lane 5 13), (672, .lane 4 13), (664, .lane 5 18), (656, .lane 4 18), (1480, .lane 5 19), (1472, .lane 4 19), (264, .lane 5 20), (256, .lane 4 20), (1632, .lane 4 4), (1640, .lane 5 4), (1312, .lane 4 2), (1320, .lane 5 2), (1296, .lane 4 1), (1304, .lane 5 1), (1328, .lane 4 3), (1336, .lane 5 3), (1672, .lane 3 14), (1664, .lane 2 14), (1528, .lane 3 8), (1520, .lane 2 8), (1656, .lane 3 19), (1648, .lane 2 19), (968, .lane 3 13), (960, .lane 2 13), (952, .lane 3 18), (944, .lane 2 18), (936, .lane 3 12), (928, .lane 2 12), (920, .lane 3 11), (912, .lane 2 11), (904, .lane 3 17), (896, .lane 2 17), (888, .lane 3 16), (880, .lane 2 16), (872, .lane 3 10), (864, .lane 2 10), (856, .lane 3 15), (848, .lane 2 15), (792, .lane 3 3), (784, .lane 2 3), (776, .lane 3 6), (768, .lane 2 6), (760, .lane 3 2), (752, .lane 2 2), (744, .lane 3 5), (736, .lane 2 5), (728, .lane 3 20), (720, .lane 2 20), (712, .lane 3 0), (704, .lane 2 0), (1504, .lane 2 7), (1512, .lane 3 7), (1536, .lane 2 9), (1544, .lane 3 9), (1920, .lane 2 4), (1928, .lane 3 4), (1488, .lane 2 1), (1496, .lane 3 1), (1720, .lane 1 19), (1712, .lane 0 19), (1000, .lane 1 10), (992, .lane 0 10), (984, .lane 1 15), (976, .lane 0 15), (1080, .lane 1 6), (1072, .lane 0 6), (840, .lane 1 20), (832, .lane 0 20), (1736, .lane 1 4), (1728, .lane 0 4), (1608, .lane 1 9), (1600, .lane 0 9), (1112, .lane 1 14), (1104, .lane 0 14), (1048, .lane 1 17), (1040, .lane 0 17), (1032, .lane 1 5), (1024, .lane 0 5), (1016, .lane 1 16), (1008, .lane 0 16), (1592, .lane 1 8), (1584, .lane 0 8), (1096, .lane 1 12), (1088, .lane 0 12), (1704, .lane 1 13), (1696, .lane 0 13), (1064, .lane 1 11), (1056, .lane 0 11), (824, .lane 1 18), (816, .lane 0 18), (808, .lane 1 0), (800, .lane 0 0), (1680, .lane 0 7), (1688, .lane 1 7), (2096, .lane 0 3), (2104, .lane 1 3), (1552, .lane 0 1), (1560, .lane 1 1), (1568, .lane 0 2), (1576, .lane 1 2), (24776, .const 0#64), (24768, .const 0#64), (24792, .const 0#64), (24784, .const 0#64), (144, .const 0#64), (152, .const 4#64), (160, .const 2032384#64), (168, .const 0#64), (176, .const 2032128#64), (184, .const 0#64), (192, .const 2031872#64), (200, .const 0#64), (216, .ptr 26827), (224, .ptr 28907), (232, .ptr 29160), (272, .const (~~~16776960#64)), (280, .const (~~~0#64)), (288, .rho 3), (296, .rho 3), (304, .rho 2), (312, .rho 2), (320, .rho 1), (328, .rho 1), (336, .rho 0), (344, .rho 0)]
-
-private def gInitSa14 : List GVal :=
-  [.i64 (.rowPlus1), .i64 (.const 0#64), .i64 (.ptr 29160), .i64 (.ptr 2608), .i64 (.row), .i64 (.rcBase), .i64 (.ptr 26816), .i64 (.ptr 26827), .i64 (.ptr 27080), .i64 (.ptr 33056), .v128 (.lane 2 11) (some (.lane 3 11)), .i64 (.ptr 24768), .v128 (.lane 6 0) (some (.lane 7 0)), .v128 (.lane 2 9) (some (.lane 3 9)), .v128 (.lane 2 6) (some (.lane 3 6)), .i64 (.const 256#64), .i64 (.const 544#64), .v128 (.lane 6 20) (some (.lane 7 20)), .v128 (.lane 2 3) (some (.lane 3 3)), .v128 (.lane 6 1) (some (.lane 7 1)), .v128 (.lane 10 3) (some (.lane 11 3)), .v128 (.lane 10 2) (some (.lane 11 2)), .v128 (.lane 10 11) (some (.lane 11 11)), .v128 (.lane 2 7) (some (.lane 3 7)), .v128 (.lane 10 11) (some (.lane 11 11)), .v128 (.lane 6 2) (some (.lane 7 2)), .v128 (.lane 6 16) (some (.lane 7 16)), .v128 (.lane 2 8) (some (.lane 2 9)), .v128 (.lane 2 6) (some (.lane 2 7)), .v128 (.lane 3 0) (some (.lane 3 1)), .v128 (.lane 8 8) (some (.lane 9 8)), .v128 (.lane 2 8) (some (.lane 3 8)), .v128 (.lane 10 14) (some (.lane 11 14)), .v128 (.lane 10 19) (some (.lane 11 19)), .v128 (.lane 6 12) (some (.lane 7 12)), .v128 (.lane 2 5) (some (.lane 3 5)), .v128 (.lane 6 18) (some (.lane 7 18)), .v128 (.lane 2 4) (some (.lane 3 4)), .v128 (.lane 10 17) (some (.lane 11 17)), .v128 (.lane 2 10) (some (.lane 3 10)), .v128 (.lane 10 18) (some (.lane 11 18)), .v128 (.lane 6 17) (some (.lane 7 17)), .v128 (.lane 2 4) (some (.lane 2 5)), .v128 (.lane 2 2) (some (.lane 3 2))]
-
-private def gInitGm14 : GMem :=
-  [(29912, .lane 2 1), (29904, .lane 2 0), (29928, .lane 2 3), (29920, .lane 2 2), (29896, .lane 7 20), (29888, .lane 7 19), (29880, .lane 7 18), (29872, .lane 7 17), (29864, .lane 7 16), (29856, .lane 7 15), (29848, .lane 7 14), (29840, .lane 7 13), (29832, .lane 7 12), (29392, .lane 6 20), (29824, .lane 7 11), (29816, .lane 7 10), (29808, .lane 7 9), (29800, .lane 7 8), (29792, .lane 7 7), (29784, .lane 7 6), (29776, .lane 7 5), (29768, .lane 7 4), (29760, .lane 7 3), (29752, .lane 7 2), (29744, .lane 7 1), (29736, .lane 7 0), (29728, .lane 5 20), (29720, .lane 5 19), (29712, .lane 5 18), (29224, .lane 4 20), (29704, .lane 5 17), (29696, .lane 5 16), (29688, .lane 5 15), (29680, .lane 5 14), (29672, .lane 5 13), (29664, .lane 5 12), (29656, .lane 5 11), (29648, .lane 5 10), (29624, .lane 5 7), (29616, .lane 5 6), (29608, .lane 5 5), (29600, .lane 5 4), (29640, .lane 5 9), (29632, .lane 5 8), (29592, .lane 5 3), (29584, .lane 5 2), (29576, .lane 5 1), (29568, .lane 5 0), (29552, .lane 1 19), (29544, .lane 1 18), (29536, .lane 1 17), (29528, .lane 1 16), (29520, .lane 1 15), (29512, .lane 1 14), (29504, .lane 1 13), (29496, .lane 1 12), (29488, .lane 1 11), (29480, .lane 1 10), (29472, .lane 1 9), (29464, .lane 1 8), (29456, .lane 1 7), (29448, .lane 1 6), (29440, .lane 1 5), (29432, .lane 1 4), (29424, .lane 1 3), (29416, .lane 1 2), (29408, .lane 1 1), (29400, .lane 1 0), (29384, .lane 6 19), (29376, .lane 6 18), (29368, .lane 6 17), (29360, .lane 6 16), (29352, .lane 6 15), (29344, .lane 6 14), (29336, .lane 6 13), (29328, .lane 6 12), (29320, .lane 6 11), (29312, .lane 6 10), (29304, .lane 6 9), (29296, .lane 6 8), (29288, .lane 6 7), (29280, .lane 6 6), (29272, .lane 6 5), (29264, .lane 6 4), (2120, .lane 11 2), (2112, .lane 10 2), (29256, .lane 6 3), (29248, .lane 6 2), (29240, .lane 6 1), (29232, .lane 6 0), (29216, .lane 4 19), (29208, .lane 4 18), (29200, .lane 4 17), (29192, .lane 4 16), (1128, .lane 11 20), (1120, .lane 10 20), (2344, .lane 11 14), (2336, .lane 10 14), (29184, .lane 4 15), (29176, .lane 4 14), (29168, .lane 4 13), (29160, .lane 4 12), (1992, .lane 11 8), (1984, .lane 10 8), (29152, .lane 4 11), (29144, .lane 4 10), (29136, .lane 4 9), (29128, .lane 4 8), (2376, .lane 11 24), (2368, .lane 10 24), (29120, .lane 4 7), (29112, .lane 4 6), (29104, .lane 4 5), (29096, .lane 4 4), (2184, .lane 11 1), (2176, .lane 10 1), (1816, .lane 11 18), (1808, .lane 10 18), (29088, .lane 4 3), (29080, .lane 4 2), (1960, .lane 11 16), (1952, .lane 10 16), (29072, .lane 4 1), (29064, .lane 4 0), (2072, .lane 11 23), (2064, .lane 10 23), (29048, .lane 0 19), (29040, .lane 0 18), (29032, .lane 0 17), (29024, .lane 0 16), (2168, .lane 11 10), (2160, .lane 10 10), (29016, .lane 0 15), (29008, .lane 0 14), (1256, .lane 11 21), (1248, .lane 10 21), (2424, .lane 11 9), (2416, .lane 10 9), (29000, .lane 0 13), (28992, .lane 0 12), (28984, .lane 0 11), (28976, .lane 0 10), (28968, .lane 0 9), (28960, .lane 0 8), (28952, .lane 0 7), (28944, .lane 0 6), (28936, .lane 0 5), (28928, .lane 0 4), (28920, .lane 0 3), (28912, .lane 0 2), (28904, .lane 0 1), (28896, .lane 0 0), (1784, .lane 11 17), (1776, .lane 10 17), (1192, .lane 11 0), (1184, .lane 10 0), (1752, .lane 11 22), (1744, .lane 10 22), (2320, .lane 10 6), (2328, .lane 11 6), (1968, .lane 10 7), (1976, .lane 11 7), (1792, .lane 10 12), (1800, .lane 11 12), (2256, .lane 10 3), (2264, .lane 11 3), (2288, .lane 10 13), (2296, .lane 11 13), (2432, .lane 10 4), (2440, .lane 11 4), (1936, .lane 10 15), (1944, .lane 11 15), (2272, .lane 10 5), (2280, .lane 11 5), (360, .lane 9 0), (352, .lane 8 0), (472, .lane 9 2), (464, .lane 8 2), (1448, .lane 9 14), (1440, .lane 8 14), (1400, .lane 9 12), (1392, .lane 8 12), (504, .lane 9 13), (496, .lane 8 13), (488, .lane 9 7), (480, .lane 8 7), (456, .lane 9 11), (448, .lane 8 11), (440, .lane 9 6), (432, .lane 8 6), (1384, .lane 9 17), (1376, .lane 8 17), (1416, .lane 9 18), (1408, .lane 8 18), (1432, .lane 9 19), (1424, .lane 8 19), (248, .lane 9 20), (240, .lane 8 20), (424, .lane 9 16), (416, .lane 8 16), (408, .lane 9 15), (400, .lane 8 15), (392, .lane 9 5), (384, .lane 8 5), (376, .lane 9 10), (368, .lane 8 10), (2000, .lane 8 9), (2008, .lane 9 9), (1616, .lane 8 3), (1624, .lane 9 3), (2032, .lane 8 4), (2040, .lane 9 4), (1280, .lane 8 1), (1288, .lane 9 1), (2248, .lane 7 22), (2240, .lane 6 22), (2088, .lane 7 23), (2080, .lane 6 23), (2408, .lane 7 24), (2400, .lane 6 24), (2360, .lane 7 9), (2352, .lane 6 9), (2200, .lane 7 19), (2192, .lane 6 19), (2232, .lane 7 13), (2224, .lane 6 13), (1224, .lane 7 11), (1216, .lane 6 11), (1208, .lane 7 10), (1200, .lane 6 10), (1272, .lane 7 21), (1264, .lane 6 21), (1896, .lane 7 14), (1888, .lane 6 14), (1240, .lane 7 8), (1232, .lane 6 8), (2216, .lane 7 7), (2208, .lane 6 7), (2136, .lane 7 15), (2128, .lane 6 15), (2384, .lane 6 3), (2392, .lane 7 3), (1760, .lane 6 5), (1768, .lane 7 5), (2464, .lane 6 4), (2472, .lane 7 4), (1840, .lane 6 6), (1848, .lane 7 6), (1672, .lane 3 14), (1664, .lane 2 14), (1656, .lane 3 19), (1648, .lane 2 19), (968, .lane 3 13), (960, .lane 2 13), (952, .lane 3 18), (944, .lane 2 18), (936, .lane 3 12), (928, .lane 2 12), (920, .lane 3 11), (912, .lane 2 11), (904, .lane 3 17), (896, .lane 2 17), (888, .lane 3 16), (880, .lane 2 16), (872, .lane 3 10), (864, .lane 2 10), (856, .lane 3 15), (848, .lane 2 15), (728, .lane 3 20), (720, .lane 2 20), (840, .lane 1 20), (832, .lane 0 20), (24776, .const 0#64), (24768, .const 0#64), (24792, .const 0#64), (24784, .const 0#64), (144, .const 0#64), (152, .const 4#64), (160, .const 2032384#64), (168, .const 0#64), (176, .const 2032128#64), (184, .const 0#64), (192, .const 2031872#64), (200, .const 0#64), (216, .ptr 26827), (224, .ptr 28907), (232, .ptr 29160), (272, .const (~~~16776960#64)), (280, .const (~~~0#64)), (288, .rho 3), (296, .rho 3), (304, .rho 2), (312, .rho 2), (320, .rho 1), (328, .rho 1), (336, .rho 0), (344, .rho 0)]
-
-private def gInitSa15 : List GVal :=
-  [.i64 (.rowPlus1), .i64 (.const 0#64), .i64 (.ptr 29160), .i64 (.ptr 2608), .i64 (.row), .i64 (.rcBase), .i64 (.ptr 26816), .i64 (.ptr 26827), .i64 (.ptr 27080), .i64 (.ptr 33056), .v128 (.lane 8 5) (some (.lane 9 5)), .i64 (.ptr 24768), .v128 (.lane 6 0) (some (.lane 7 0)), .v128 (.lane 8 4) (some (.lane 9 4)), .i64 (.const 256#64), .i64 (.const 544#64), .v128 (.lane 6 20) (some (.lane 7 20)), .v128 (.lane 6 1) (some (.lane 7 1)), .v128 (.lane 10 3) (some (.lane 11 3)), .v128 (.lane 10 13) (some (.lane 11 13)), .v128 (.lane 10 11) (some (.lane 11 11)), .v128 (.lane 10 12) (some (.lane 11 12)), .v128 (.lane 6 2) (some (.lane 7 2)), .v128 (.lane 6 16) (some (.lane 7 16)), .v128 (.lane 9 2) (some (.lane 9 3)), .v128 (.lane 9 0) (some (.lane 9 1)), .v128 (.lane 8 8) (some (.lane 9 8)), .v128 (.lane 10 14) (some (.lane 11 14)), .v128 (.lane 10 19) (some (.lane 11 19)), .v128 (.lane 6 12) (some (.lane 7 12)), .v128 (.lane 6 18) (some (.lane 7 18)), .v128 (.lane 10 6) (some (.lane 11 6)), .v128 (.lane 10 17) (some (.lane 11 17)), .v128 (.lane 10 9) (some (.lane 11 9)), .v128 (.lane 10 18) (some (.lane 11 18)), .v128 (.lane 6 17) (some (.lane 7 17)), .v128 (.lane 3 20) (some (.const 0#64)), .v128 (.lane 8 7) (some (.lane 9 7))]
-
-private def gInitGm15 : GMem :=
-  [(30560, .lane 3 19), (30552, .lane 3 18), (30544, .lane 3 17), (30536, .lane 3 16), (30064, .lane 2 20), (30528, .lane 3 15), (30520, .lane 3 14), (30496, .lane 3 11), (30488, .lane 3 10), (30512, .lane 3 13), (30504, .lane 3 12), (30464, .lane 3 7), (30456, .lane 3 6), (30448, .lane 3 5), (30440, .lane 3 4), (30480, .lane 3 9), (30472, .lane 3 8), (30432, .lane 3 3), (30424, .lane 3 2), (30376, .lane 10 17), (30368, .lane 10 16), (30360, .lane 10 15), (30352, .lane 10 14), (30392, .lane 10 19), (30384, .lane 10 18), (30344, .lane 10 13), (30336, .lane 10 12), (30312, .lane 10 9), (30304, .lane 10 8), (30328, .lane 10 11), (30320, .lane 10 10), (30296, .lane 10 7), (30288, .lane 10 6), (30280, .lane 10 5), (30272, .lane 10 4), (30248, .lane 10 1), (30240, .lane 10 0), (30264, .lane 10 3), (30256, .lane 10 2), (30224, .lane 8 19), (30216, .lane 8 18), (30208, .lane 8 17), (30200, .lane 8 16), (30192, .lane 8 15), (30184, .lane 8 14), (30176, .lane 8 13), (30168, .lane 8 12), (30160, .lane 8 11), (30152, .lane 8 10), (30144, .lane 8 9), (30136, .lane 8 8), (30128, .lane 8 7), (30120, .lane 8 6), (30112, .lane 8 5), (30104, .lane 8 4), (30096, .lane 8 3), (30088, .lane 8 2), (30080, .lane 8 1), (30072, .lane 8 0), (30056, .lane 2 19), (30048, .lane 2 18), (30040, .lane 2 17), (30032, .lane 2 16), (30024, .lane 2 15), (30016, .lane 2 14), (30008, .lane 2 13), (30000, .lane 2 12), (29992, .lane 2 11), (29984, .lane 2 10), (29976, .lane 2 9), (29968, .lane 2 8), (30416, .lane 3 1), (30408, .lane 3 0), (29960, .lane 2 7), (29952, .lane 2 6), (29944, .lane 2 5), (29936, .lane 2 4), (29912, .lane 2 1), (29904, .lane 2 0), (29928, .lane 2 3), (29920, .lane 2 2), (29896, .lane 7 20), (29888, .lane 7 19), (29880, .lane 7 18), (29872, .lane 7 17), (29864, .lane 7 16), (29856, .lane 7 15), (29848, .lane 7 14), (29840, .lane 7 13), (29832, .lane 7 12), (29392, .lane 6 20), (29824, .lane 7 11), (29816, .lane 7 10), (29808, .lane 7 9), (29800, .lane 7 8), (29792, .lane 7 7), (29784, .lane 7 6), (29776, .lane 7 5), (29768, .lane 7 4), (29760, .lane 7 3), (29752, .lane 7 2), (29744, .lane 7 1), (29736, .lane 7 0), (29728, .lane 5 20), (29720, .lane 5 19), (29712, .lane 5 18), (29224, .lane 4 20), (29704, .lane 5 17), (29696, .lane 5 16), (29688, .lane 5 15), (29680, .lane 5 14), (29672, .lane 5 13), (29664, .lane 5 12), (29656, .lane 5 11), (29648, .lane 5 10), (29624, .lane 5 7), (29616, .lane 5 6), (29608, .lane 5 5), (29600, .lane 5 4), (29640, .lane 5 9), (29632, .lane 5 8), (29592, .lane 5 3), (29584, .lane 5 2), (29576, .lane 5 1), (29568, .lane 5 0), (29552, .lane 1 19), (29544, .lane 1 18), (29536, .lane 1 17), (29528, .lane 1 16), (29520, .lane 1 15), (29512, .lane 1 14), (29504, .lane 1 13), (29496, .lane 1 12), (29488, .lane 1 11), (29480, .lane 1 10), (29472, .lane 1 9), (29464, .lane 1 8), (29456, .lane 1 7), (29448, .lane 1 6), (29440, .lane 1 5), (29432, .lane 1 4), (29424, .lane 1 3), (29416, .lane 1 2), (29408, .lane 1 1), (29400, .lane 1 0), (29384, .lane 6 19), (29376, .lane 6 18), (29368, .lane 6 17), (29360, .lane 6 16), (29352, .lane 6 15), (29344, .lane 6 14), (29336, .lane 6 13), (29328, .lane 6 12), (29320, .lane 6 11), (29312, .lane 6 10), (29304, .lane 6 9), (29296, .lane 6 8), (29288, .lane 6 7), (29280, .lane 6 6), (29272, .lane 6 5), (29264, .lane 6 4), (2120, .lane 11 2), (2112, .lane 10 2), (29256, .lane 6 3), (29248, .lane 6 2), (29240, .lane 6 1), (29232, .lane 6 0), (29216, .lane 4 19), (29208, .lane 4 18), (29200, .lane 4 17), (29192, .lane 4 16), (1128, .lane 11 20), (1120, .lane 10 20), (2344, .lane 11 14), (2336, .lane 10 14), (29184, .lane 4 15), (29176, .lane 4 14), (29168, .lane 4 13), (29160, .lane 4 12), (1992, .lane 11 8), (1984, .lane 10 8), (29152, .lane 4 11), (29144, .lane 4 10), (29136, .lane 4 9), (29128, .lane 4 8), (2376, .lane 11 24), (2368, .lane 10 24), (29120, .lane 4 7), (29112, .lane 4 6), (29104, .lane 4 5), (29096, .lane 4 4), (2184, .lane 11 1), (2176, .lane 10 1), (1816, .lane 11 18), (1808, .lane 10 18), (29088, .lane 4 3), (29080, .lane 4 2), (1960, .lane 11 16), (1952, .lane 10 16), (29072, .lane 4 1), (29064, .lane 4 0), (2072, .lane 11 23), (2064, .lane 10 23), (29048, .lane 0 19), (29040, .lane 0 18), (29032, .lane 0 17), (29024, .lane 0 16), (2168, .lane 11 10), (2160, .lane 10 10), (29016, .lane 0 15), (29008, .lane 0 14), (1256, .lane 11 21), (1248, .lane 10 21), (2424, .lane 11 9), (2416, .lane 10 9), (29000, .lane 0 13), (28992, .lane 0 12), (28984, .lane 0 11), (28976, .lane 0 10), (28968, .lane 0 9), (28960, .lane 0 8), (28952, .lane 0 7), (28944, .lane 0 6), (28936, .lane 0 5), (28928, .lane 0 4), (28920, .lane 0 3), (28912, .lane 0 2), (28904, .lane 0 1), (28896, .lane 0 0), (1784, .lane 11 17), (1776, .lane 10 17), (1192, .lane 11 0), (1184, .lane 10 0), (1752, .lane 11 22), (1744, .lane 10 22), (2320, .lane 10 6), (2328, .lane 11 6), (1968, .lane 10 7), (1976, .lane 11 7), (1792, .lane 10 12), (1800, .lane 11 12), (2256, .lane 10 3), (2264, .lane 11 3), (2288, .lane 10 13), (2296, .lane 11 13), (2432, .lane 10 4), (2440, .lane 11 4), (1936, .lane 10 15), (1944, .lane 11 15), (2272, .lane 10 5), (2280, .lane 11 5), (360, .lane 9 0), (352, .lane 8 0), (472, .lane 9 2), (464, .lane 8 2), (1448, .lane 9 14), (1440, .lane 8 14), (1400, .lane 9 12), (1392, .lane 8 12), (504, .lane 9 13), (496, .lane 8 13), (488, .lane 9 7), (480, .lane 8 7), (456, .lane 9 11), (448, .lane 8 11), (440, .lane 9 6), (432, .lane 8 6), (1384, .lane 9 17), (1376, .lane 8 17), (1416, .lane 9 18), (1408, .lane 8 18), (1432, .lane 9 19), (1424, .lane 8 19), (248, .lane 9 20), (240, .lane 8 20), (424, .lane 9 16), (416, .lane 8 16), (408, .lane 9 15), (400, .lane 8 15), (392, .lane 9 5), (384, .lane 8 5), (376, .lane 9 10), (368, .lane 8 10), (2000, .lane 8 9), (2008, .lane 9 9), (1616, .lane 8 3), (1624, .lane 9 3), (2032, .lane 8 4), (2040, .lane 9 4), (1280, .lane 8 1), (1288, .lane 9 1), (2248, .lane 7 22), (2240, .lane 6 22), (2088, .lane 7 23), (2080, .lane 6 23), (2408, .lane 7 24), (2400, .lane 6 24), (2360, .lane 7 9), (2352, .lane 6 9), (2200, .lane 7 19), (2192, .lane 6 19), (2232, .lane 7 13), (2224, .lane 6 13), (1224, .lane 7 11), (1216, .lane 6 11), (1208, .lane 7 10), (1200, .lane 6 10), (1272, .lane 7 21), (1264, .lane 6 21), (1896, .lane 7 14), (1888, .lane 6 14), (1240, .lane 7 8), (1232, .lane 6 8), (2216, .lane 7 7), (2208, .lane 6 7), (2136, .lane 7 15), (2128, .lane 6 15), (2384, .lane 6 3), (2392, .lane 7 3), (1760, .lane 6 5), (1768, .lane 7 5), (2464, .lane 6 4), (2472, .lane 7 4), (1840, .lane 6 6), (1848, .lane 7 6), (1672, .lane 3 14), (1664, .lane 2 14), (1656, .lane 3 19), (1648, .lane 2 19), (968, .lane 3 13), (960, .lane 2 13), (952, .lane 3 18), (944, .lane 2 18), (936, .lane 3 12), (928, .lane 2 12), (920, .lane 3 11), (912, .lane 2 11), (904, .lane 3 17), (896, .lane 2 17), (888, .lane 3 16), (880, .lane 2 16), (872, .lane 3 10), (864, .lane 2 10), (856, .lane 3 15), (848, .lane 2 15), (728, .lane 3 20), (720, .lane 2 20), (840, .lane 1 20), (832, .lane 0 20), (24776, .const 0#64), (24768, .const 0#64), (24792, .const 0#64), (24784, .const 0#64), (144, .const 0#64), (152, .const 4#64), (160, .const 2032384#64), (168, .const 0#64), (176, .const 2032128#64), (184, .const 0#64), (192, .const 2031872#64), (200, .const 0#64), (216, .ptr 26827), (224, .ptr 28907), (232, .ptr 29160), (272, .const (~~~16776960#64)), (280, .const (~~~0#64)), (288, .rho 3), (296, .rho 3), (304, .rho 2), (312, .rho 2), (320, .rho 1), (328, .rho 1), (336, .rho 0), (344, .rho 0)]
-
-private theorem gInitPipe_c6a_ok :
-    gCheckPipeChunk [.chain 44 5] 42 gInitSa12 gInitGm12 44 gInitSa13 gInitGm13 = true := by
-  set_option maxRecDepth 8000 in decide +kernel
-
-private theorem gInitPipe_c6b_ok :
-    gCheckPipeChunk [.chain 46 5 false .keep46] 44 gInitSa13 gInitGm13 46 gInitSa14 gInitGm14 = true := by
-  set_option maxRecDepth 8000 in decide +kernel
-
-private theorem gInitPipe_c6c_ok :
-    gCheckPipeChunk [.chain 48 5] 46 gInitSa14 gInitGm14 48 gInitSa15 gInitGm15 = true := by
-  set_option maxRecDepth 8000 in decide +kernel
-
-private theorem gInitPipe_c6d_ok :
-    gCheckPipeChunk [.chain 51 5] 48 gInitSa15 gInitGm15 51 gInitSa16 gInitGm16 = true := by
-  set_option maxRecDepth 8000 in decide +kernel
-
-private theorem gInitPipe_end_ok :
-    (gValListBeq gInitSa16 gB51Sargs && gCheckInitBufFast gInitGm16 && gMemSubFast gB89Gm (gMemAfterRej gInitGm16)) = true := by
-  set_option maxRecDepth 8000 in decide +kernel
-
-private theorem gInitPipe_run_eq :
-    gRunPipe gGe0 gInitSteps 13 gB13Sargs gInitRowGm = some (51, gInitSa16, gInitGm16) := by
-  have h6d := gRunPipe_of_chunk gInitPipe_c6d_ok
-  have h6c := gRunPipe_prepend (gRunPipe_of_chunk gInitPipe_c6c_ok) h6d
-  have h6b := gRunPipe_prepend (gRunPipe_of_chunk gInitPipe_c6b_ok) h6c
-  have h6a := gRunPipe_prepend (gRunPipe_of_chunk gInitPipe_c6a_ok) h6b
-  have h5 := gRunPipe_prepend (gRunPipe_of_chunk gInitPipe_c5_ok) h6a
-  have h4 := gRunPipe_prepend (gRunPipe_of_chunk gInitPipe_c4_ok) h5
-  have h3 := gRunPipe_prepend (gRunPipe_of_chunk gInitPipe_c3_ok) h4
-  have h2 := gRunPipe_prepend (gRunPipe_of_chunk gInitPipe_c2_ok) h3
-  have h1 := gRunPipe_prepend (gRunPipe_of_chunk gInitPipe_c1_ok) h2
-  have h0 := gRunPipe_prepend (gRunPipe_of_chunk gInitPipe_c0_ok) h1
-  have hEq : ([.chain 14 5, .kloop 14 18 0 0 1] ++ ([.chain 19 5, .kloop 19 22 1 2 3] ++
-      ([.chain 23 5 false .lt28896, .kloop 23 27 2 4 5] ++ ([.chain 28 5, .kloop 28 32 3 6 7] ++
-      ([.chain 33 5, .kloop 33 37 4 8 9] ++ ([.chain 38 5, .kloop 38 42 5 10 11] ++
-      ([.chain 44 5] ++ ([.chain 46 5 false .keep46] ++ ([.chain 48 5] ++ [.chain 51 5]))))))))) = gInitSteps := rfl
-  rwa [hEq] at h0
-
-private def gCheckRefillPipe : Bool :=
-  match gSimChainNoGe mlkemV5KyberEnc_l1 97 5 96 gB96Sargs gB96Gm with
+private def gCheckRefillPipeResT (s1 : Option (List GVal × GTrie)) : Bool :=
+  match s1 with
   | none => false
-  | some (sa97, gm97) =>
-    strictGValList sa97 fun sa97' => strictGMem gm97 fun gm97' =>
-      match gRunPipeFast gGe0 gRefillSteps 97 sa97' gm97' with
-      | some (110, sa, gm) => sa == gB110Sargs && gCheckRefillBuf gm && gMemSub gB148Gm (gMemAfterRej gm)
-      | _ => false
+  | some (sa97, gt97) =>
+      match gRunPipeT kyberEncBlocksTree gGe0 gRefillSteps 97 sa97 gt97 with
+      | some (b, sa, gt) => Nat.beq b 110 && gValListBeq sa gB110Sargs && gCheckRefillBufT gt && gMemSubAfterRejT gB148Gm gt
+      | none => false
 
-private def gCheckRefillPipeFast : Bool :=
-  match gSimChainNoGeFast mlkemV5KyberEnc_l1 97 5 96 gB96Sargs gB96Gm with
+private theorem gCheckRefillPipeResT_extract
+    {s1T : Option (List GVal × GTrie)} {s1L : Option (List GVal × GMem)}
+    (hS1 : GTrieOptRel s1T s1L) (hChk : gCheckRefillPipeResT s1T = true) :
+    ∃ sa97 gm97 gm110,
+      s1L = some (sa97, gm97) ∧
+      gRunPipe gGe0 gRefillSteps 97 sa97 gm97 = some (110, gB110Sargs, gm110) ∧
+      gCheckRefillBuf gm110 = true ∧
+      gMemSub gB148Gm (gMemAfterRej gm110) = true := by
+  cases hS1 with
+  | none => cases hChk
+  | @some sa97 gt97 gm97 hEq97 =>
+    dsimp only [gCheckRefillPipeResT] at hChk
+    have hPipe := gRunPipeT_sound gGe0 gRefillSteps 97 sa97 hEq97
+    cases hPT : gRunPipeT kyberEncBlocksTree gGe0 gRefillSteps 97 sa97 gt97 with
+    | none => rw [hPT] at hChk; cases hChk
+    | some qT =>
+      cases hPL : gRunPipe gGe0 gRefillSteps 97 sa97 gm97 with
+      | none => rw [hPT, hPL] at hPipe; cases hPipe
+      | some qL =>
+        rw [hPT, hPL] at hPipe; rw [hPT] at hChk
+        cases hPipe with
+        | some hEq110 =>
+          simp only [Bool.and_eq_true, Nat.beq_eq, gValListBeq_iff,
+            gCheckRefillBufT_eq hEq110, gMemSubAfterRejT_eq gB148Gm_align hEq110] at hChk
+          obtain ⟨⟨⟨rfl, rfl⟩, hBuf⟩, hSub⟩ := hChk
+          exact ⟨sa97, gm97, _, rfl, hPL, hBuf, hSub⟩
+
+private def gCheckPipeMidResT (wantBid : BlockId) (wantSa : List GVal) (wantGm : GMem)
+    (res : Option (BlockId × List GVal × GTrie)) : Bool :=
+  match res with
+  | some (b, sa, gt) => Nat.beq b wantBid && gValListBeq sa wantSa && gMemSubT wantGm gt
   | none => false
-  | some (sa97, gm97) =>
-    strictGValList sa97 fun sa97' => strictGMem gm97 fun gm97' =>
-      match gRunPipeFast gGe0 gRefillSteps 97 sa97' gm97' with
-      | some (110, sa, gm) => gValListBeq sa gB110Sargs && gCheckRefillBufFast gm && gMemSubFast gB148Gm (gMemAfterRej gm)
-      | _ => false
 
-private theorem gCheckRefillPipeFast_eq : gCheckRefillPipeFast = gCheckRefillPipe := by
-  unfold gCheckRefillPipeFast gCheckRefillPipe
-  rw [gSimChainNoGeFast_eq]
-  cases gSimChainNoGe mlkemV5KyberEnc_l1 97 5 96 gB96Sargs gB96Gm with
-  | none => rfl
-  | some p97 =>
-      rcases p97 with ⟨sa97, gm97⟩; dsimp only; simp only [strictGValList_eq, strictGMem_eq]
-      cases gRunPipeFast gGe0 gRefillSteps 97 sa97 gm97 with
-      | none => rfl
-      | some p =>
-          rcases p with ⟨b, sa, gm⟩
-          by_cases hb : b = 110
-          · subst hb; simp only [gValListBeq_eq_beq, gCheckRefillBufFast_eq, gMemSubFast_eq]
-          · split
-            · rename_i _ _ h; cases h; exact absurd rfl hb
-            · rfl
+private theorem gCheckPipeMidResT_extract {wantBid : BlockId} {wantSa : List GVal} {wantGm : GMem}
+    (hAl : ∀ p ∈ wantGm, p.1 % 8 = 0)
+    {resT : Option (BlockId × List GVal × GTrie)} {resL : Option (BlockId × List GVal × GMem)}
+    (hMatch : GTriePipeRel resT resL) (hChk : gCheckPipeMidResT wantBid wantSa wantGm resT = true) :
+    ∃ gm, resL = some (wantBid, wantSa, gm) ∧ gMemSub wantGm gm = true := by
+  cases hMatch with
+  | none => cases hChk
+  | some hEqM =>
+    simp only [gCheckPipeMidResT, Bool.and_eq_true, Nat.beq_eq, gValListBeq_iff, gMemSubT_eq hAl hEqM] at hChk
+    obtain ⟨⟨rfl, rfl⟩, hSub⟩ := hChk
+    exact ⟨_, rfl, hSub⟩
 
-private theorem gRefillPipe_ok : gCheckRefillPipe = true := by
-  rw [← gCheckRefillPipeFast_eq]; set_option maxRecDepth 8000 in decide +kernel
+private def gB27Sargs : List GVal :=
+  [.i64 (.ptr 2608), .i64 .row, .i64 .rcBase,
+   .i64 (.ptr 26816), .i64 (.ptr 26827), .i64 (.ptr 27080),
+   .i64 (.ptr 33056), .i64 (.ptr 24768), .v128 (.lane 4 1) (some (.lane 5 1)),
+   .v128 (.lane 4 19) (some (.lane 5 19)), .i64 (.const 256#64), .i64 (.const 544#64),
+   .v128 (.lane 4 2) (some (.lane 5 2)), .v128 (.lane 4 8) (some (.lane 5 8)), .v128 (.lane 4 9) (some (.lane 5 9)),
+   .v128 (.lane 4 15) (some (.lane 5 15)), .v128 (.lane 4 14) (some (.lane 5 14)), .v128 (.lane 4 17) (some (.lane 5 17)),
+   .v128 (.lane 4 0) (some (.lane 5 0)), .v128 (.lane 4 13) (some (.lane 5 13)), .v128 (.lane 4 24) (some (.lane 5 24)),
+   .v128 (.lane 4 22) (some (.lane 5 22)), .v128 (.lane 4 10) (some (.lane 5 10)), .v128 (.lane 4 6) (some (.lane 5 6)),
+   .v128 (.lane 4 20) (some (.lane 5 20)), .v128 (.lane 4 16) (some (.lane 5 16)), .v128 (.lane 4 11) (some (.lane 5 11)),
+   .v128 (.lane 4 21) (some (.lane 5 21)), .v128 (.lane 4 7) (some (.lane 5 7)), .v128 (.lane 4 12) (some (.lane 5 12)),
+   .v128 (.lane 4 3) (some (.lane 5 3)), .v128 (.lane 4 18) (some (.lane 5 18)), .v128 (.lane 4 23) (some (.lane 5 23)),
+   .v128 (.lane 4 5) (some (.lane 5 5))]
+
+private def gB27Gm : GMem :=
+  [(144, .const 0#64), (152, .const 4#64), (160, .const 2032384#64), (168, .const 0#64), (176, .const 2032128#64),
+   (184, .const 0#64), (192, .const 2031872#64), (200, .const 0#64), (216, .ptr 26827), (224, .ptr 28907),
+   (232, .ptr 29160), (272, .const 0xffffffffff0000ff#64), (280, .const 0xffffffffffffffff#64), (288, .rho 3), (296, .rho 3),
+   (304, .rho 2), (312, .rho 2), (320, .rho 1), (328, .rho 1), (336, .rho 0),
+   (344, .rho 0), (704, .lane 2 0), (712, .lane 3 0), (720, .lane 2 20), (728, .lane 3 20),
+   (736, .lane 2 5), (744, .lane 3 5), (752, .lane 2 2), (760, .lane 3 2), (768, .lane 2 6),
+   (776, .lane 3 6), (784, .lane 2 3), (792, .lane 3 3), (800, .lane 0 0), (808, .lane 1 0),
+   (816, .lane 0 18), (824, .lane 1 18), (832, .lane 0 20), (840, .lane 1 20), (848, .lane 2 15),
+   (856, .lane 3 15), (864, .lane 2 10), (872, .lane 3 10), (880, .lane 2 16), (888, .lane 3 16),
+   (896, .lane 2 17), (904, .lane 3 17), (912, .lane 2 11), (920, .lane 3 11), (928, .lane 2 12),
+   (936, .lane 3 12), (944, .lane 2 18), (952, .lane 3 18), (960, .lane 2 13), (968, .lane 3 13),
+   (976, .lane 0 15), (984, .lane 1 15), (992, .lane 0 10), (1000, .lane 1 10), (1008, .lane 0 16),
+   (1016, .lane 1 16), (1024, .lane 0 5), (1032, .lane 1 5), (1040, .lane 0 17), (1048, .lane 1 17),
+   (1056, .lane 0 11), (1064, .lane 1 11), (1072, .lane 0 6), (1080, .lane 1 6), (1088, .lane 0 12),
+   (1096, .lane 1 12), (1104, .lane 0 14), (1112, .lane 1 14), (1248, .lane 2 21), (1256, .lane 3 21),
+   (1264, .lane 0 21), (1272, .lane 1 21), (1296, .lane 4 1), (1304, .lane 5 1), (1312, .lane 4 2),
+   (1320, .lane 5 2), (1328, .lane 4 3), (1336, .lane 5 3), (1488, .lane 2 1), (1496, .lane 3 1),
+   (1504, .lane 2 7), (1512, .lane 3 7), (1520, .lane 2 8), (1528, .lane 3 8), (1536, .lane 2 9),
+   (1544, .lane 3 9), (1552, .lane 0 1), (1560, .lane 1 1), (1568, .lane 0 2), (1576, .lane 1 2),
+   (1584, .lane 0 8), (1592, .lane 1 8), (1600, .lane 0 9), (1608, .lane 1 9), (1632, .lane 4 4),
+   (1640, .lane 5 4), (1648, .lane 2 19), (1656, .lane 3 19), (1664, .lane 2 14), (1672, .lane 3 14),
+   (1680, .lane 0 7), (1688, .lane 1 7), (1696, .lane 0 13), (1704, .lane 1 13), (1712, .lane 0 19),
+   (1720, .lane 1 19), (1728, .lane 0 4), (1736, .lane 1 4), (1744, .lane 2 22), (1752, .lane 3 22),
+   (1920, .lane 2 4), (1928, .lane 3 4), (2064, .lane 2 23), (2072, .lane 3 23), (2096, .lane 0 3),
+   (2104, .lane 1 3), (2240, .lane 0 22), (2248, .lane 1 22), (2368, .lane 2 24), (2376, .lane 3 24),
+   (2448, .ins8_0 (.const 0#64) .row), (2456, .const 0#64), (24768, .const 0#64), (24776, .const 0#64), (24784, .const 0#64),
+   (24792, .const 0#64)]
+
+private def gB42Sargs : List GVal :=
+  [.i64 (.ptr 2608), .i64 .row, .i64 .rcBase,
+   .i64 (.ptr 26816), .i64 (.ptr 26827), .i64 (.ptr 27080),
+   .i64 (.ptr 33056), .i64 (.ptr 24768), .v128 (.lane 10 9) (some (.lane 11 9)),
+   .v128 (.lane 10 0) (some (.lane 11 0)), .v128 (.lane 10 17) (some (.lane 11 17)), .i64 (.const 256#64),
+   .i64 (.const 544#64), .v128 (.lane 10 1) (some (.lane 11 1)), .v128 (.lane 10 14) (some (.lane 11 14)),
+   .v128 (.lane 10 8) (some (.lane 11 8)), .v128 (.lane 10 2) (some (.lane 11 2)), .v128 (.lane 10 10) (some (.lane 11 10)),
+   .v128 (.lane 10 11) (some (.lane 11 11)), .v128 (.lane 10 21) (some (.lane 11 21)), .v128 (.lane 10 18) (some (.lane 11 18)),
+   .v128 (.lane 10 23) (some (.lane 11 23)), .v128 (.lane 10 19) (some (.lane 11 19)), .v128 (.lane 10 20) (some (.lane 11 20)),
+   .v128 (.lane 10 22) (some (.lane 11 22)), .v128 (.lane 10 24) (some (.lane 11 24)), .v128 (.lane 10 16) (some (.lane 11 16))]
+
+private def gB42Gm : GMem :=
+  [(144, .const 0#64), (152, .const 4#64), (160, .const 2032384#64), (168, .const 0#64), (176, .const 2032128#64),
+   (184, .const 0#64), (192, .const 2031872#64), (200, .const 0#64), (216, .ptr 26827), (224, .ptr 28907),
+   (232, .ptr 29160), (240, .lane 8 20), (248, .lane 9 20), (256, .lane 4 20), (264, .lane 5 20),
+   (272, .const 0xffffffffff0000ff#64), (280, .const 0xffffffffffffffff#64), (288, .rho 3), (296, .rho 3), (304, .rho 2),
+   (312, .rho 2), (320, .rho 1), (328, .rho 1), (336, .rho 0), (344, .rho 0),
+   (352, .lane 8 0), (360, .lane 9 0), (368, .lane 8 10), (376, .lane 9 10), (384, .lane 8 5),
+   (392, .lane 9 5), (400, .lane 8 15), (408, .lane 9 15), (416, .lane 8 16), (424, .lane 9 16),
+   (432, .lane 8 6), (440, .lane 9 6), (448, .lane 8 11), (456, .lane 9 11), (464, .lane 8 2),
+   (472, .lane 9 2), (480, .lane 8 7), (488, .lane 9 7), (496, .lane 8 13), (504, .lane 9 13),
+   (512, .lane 4 0), (520, .lane 5 0), (528, .lane 4 10), (536, .lane 5 10), (544, .lane 4 5),
+   (552, .lane 5 5), (560, .lane 4 15), (568, .lane 5 15), (576, .lane 4 16), (584, .lane 5 16),
+   (592, .lane 4 6), (600, .lane 5 6), (608, .lane 4 11), (616, .lane 5 11), (624, .lane 4 12),
+   (632, .lane 5 12), (640, .lane 4 7), (648, .lane 5 7), (656, .lane 4 18), (664, .lane 5 18),
+   (672, .lane 4 13), (680, .lane 5 13), (688, .lane 4 14), (696, .lane 5 14), (704, .lane 2 0),
+   (712, .lane 3 0), (720, .lane 2 20), (728, .lane 3 20), (736, .lane 2 5), (744, .lane 3 5),
+   (752, .lane 2 2), (760, .lane 3 2), (768, .lane 2 6), (776, .lane 3 6), (784, .lane 2 3),
+   (792, .lane 3 3), (800, .lane 0 0), (808, .lane 1 0), (816, .lane 0 18), (824, .lane 1 18),
+   (832, .lane 0 20), (840, .lane 1 20), (848, .lane 2 15), (856, .lane 3 15), (864, .lane 2 10),
+   (872, .lane 3 10), (880, .lane 2 16), (888, .lane 3 16), (896, .lane 2 17), (904, .lane 3 17),
+   (912, .lane 2 11), (920, .lane 3 11), (928, .lane 2 12), (936, .lane 3 12), (944, .lane 2 18),
+   (952, .lane 3 18), (960, .lane 2 13), (968, .lane 3 13), (976, .lane 0 15), (984, .lane 1 15),
+   (992, .lane 0 10), (1000, .lane 1 10), (1008, .lane 0 16), (1016, .lane 1 16), (1024, .lane 0 5),
+   (1032, .lane 1 5), (1040, .lane 0 17), (1048, .lane 1 17), (1056, .lane 0 11), (1064, .lane 1 11),
+   (1072, .lane 0 6), (1080, .lane 1 6), (1088, .lane 0 12), (1096, .lane 1 12), (1104, .lane 0 14),
+   (1112, .lane 1 14), (1136, .lane 6 20), (1144, .lane 7 20), (1152, .lane 6 0), (1160, .lane 7 0),
+   (1168, .lane 6 16), (1176, .lane 7 16), (1200, .lane 6 10), (1208, .lane 7 10), (1216, .lane 6 11),
+   (1224, .lane 7 11), (1232, .lane 6 8), (1240, .lane 7 8), (1248, .lane 2 21), (1256, .lane 3 21),
+   (1264, .lane 6 21), (1272, .lane 7 21), (1280, .lane 8 1), (1288, .lane 9 1), (1296, .lane 4 1),
+   (1304, .lane 5 1), (1312, .lane 4 2), (1320, .lane 5 2), (1328, .lane 4 3), (1336, .lane 5 3),
+   (1344, .lane 4 8), (1352, .lane 5 8), (1360, .lane 4 9), (1368, .lane 5 9), (1376, .lane 8 17),
+   (1384, .lane 9 17), (1392, .lane 8 12), (1400, .lane 9 12), (1408, .lane 8 18), (1416, .lane 9 18),
+   (1424, .lane 8 19), (1432, .lane 9 19), (1440, .lane 8 14), (1448, .lane 9 14), (1456, .lane 4 17),
+   (1464, .lane 5 17), (1472, .lane 4 19), (1480, .lane 5 19), (1488, .lane 2 1), (1496, .lane 3 1),
+   (1504, .lane 2 7), (1512, .lane 3 7), (1520, .lane 2 8), (1528, .lane 3 8), (1536, .lane 2 9),
+   (1544, .lane 3 9), (1552, .lane 0 1), (1560, .lane 1 1), (1568, .lane 0 2), (1576, .lane 1 2),
+   (1584, .lane 0 8), (1592, .lane 1 8), (1600, .lane 0 9), (1608, .lane 1 9), (1616, .lane 8 3),
+   (1624, .lane 9 3), (1632, .lane 4 4), (1640, .lane 5 4), (1648, .lane 2 19), (1656, .lane 3 19),
+   (1664, .lane 2 14), (1672, .lane 3 14), (1680, .lane 0 7), (1688, .lane 1 7), (1696, .lane 0 13),
+   (1704, .lane 1 13), (1712, .lane 0 19), (1720, .lane 1 19), (1728, .lane 0 4), (1736, .lane 1 4),
+   (1744, .lane 2 22), (1752, .lane 3 22), (1760, .lane 6 5), (1768, .lane 7 5), (1792, .lane 10 12),
+   (1800, .lane 11 12), (1824, .lane 6 17), (1832, .lane 7 17), (1840, .lane 6 6), (1848, .lane 7 6),
+   (1856, .lane 6 12), (1864, .lane 7 12), (1872, .lane 6 18), (1880, .lane 7 18), (1888, .lane 6 14),
+   (1896, .lane 7 14), (1904, .lane 8 8), (1912, .lane 9 8), (1920, .lane 2 4), (1928, .lane 3 4),
+   (1936, .lane 10 15), (1944, .lane 11 15), (1968, .lane 10 7), (1976, .lane 11 7), (2000, .lane 8 9),
+   (2008, .lane 9 9), (2032, .lane 8 4), (2040, .lane 9 4), (2080, .lane 6 23), (2088, .lane 7 23),
+   (2096, .lane 0 3), (2104, .lane 1 3), (2128, .lane 6 15), (2136, .lane 7 15), (2144, .lane 6 1),
+   (2152, .lane 7 1), (2192, .lane 6 19), (2200, .lane 7 19), (2208, .lane 6 7), (2216, .lane 7 7),
+   (2224, .lane 6 13), (2232, .lane 7 13), (2240, .lane 6 22), (2248, .lane 7 22), (2256, .lane 10 3),
+   (2264, .lane 11 3), (2272, .lane 10 5), (2280, .lane 11 5), (2288, .lane 10 13), (2296, .lane 11 13),
+   (2320, .lane 10 6), (2328, .lane 11 6), (2352, .lane 6 9), (2360, .lane 7 9), (2384, .lane 6 3),
+   (2392, .lane 7 3), (2400, .lane 6 24), (2408, .lane 7 24), (2432, .lane 10 4), (2440, .lane 11 4),
+   (2448, .lane 6 2), (2456, .lane 7 2), (2464, .lane 6 4), (2472, .lane 7 4), (24768, .const 0#64),
+   (24776, .const 0#64), (24784, .const 0#64), (24792, .const 0#64)]
+
+private theorem gB27Gm_align : ∀ p ∈ gB27Gm, p.1 % 8 = 0 := gMemAlign_sound (by decide +kernel)
+private theorem gB42Gm_align : ∀ p ∈ gB42Gm, p.1 % 8 = 0 := gMemAlign_sound (by decide +kernel)
+
+private theorem gPipes_all_ok :
+    gCheckPipeMidResT 27 gB27Sargs gB27Gm (gRunPipeT kyberEncBlocksTree gGe0 gInitSteps1 13 gB13Sargs (gTrieOfMem gInitRowGm)) = true ∧
+    gCheckPipeMidResT 42 gB42Sargs gB42Gm (gRunPipeT kyberEncBlocksTree gGe0 gInitSteps2 27 gB27Sargs (gTrieOfMem gB27Gm)) = true ∧
+    gCheckInitPipeResT (gRunPipeT kyberEncBlocksTree gGe0 gInitSteps3 42 gB42Sargs (gTrieOfMem gB42Gm)) = true ∧
+    gCheckRefillPipeResT (gSimChainNoGeT kyberEncBlocksTree 97 5 96 gB96Sargs (gTrieOfMem gB96Gm)) = true :=
+  have hAll : (let bt := kyberEncBlocksTree
+      gCheckPipeMidResT 27 gB27Sargs gB27Gm (gRunPipeT bt gGe0 gInitSteps1 13 gB13Sargs (gTrieOfMem gInitRowGm)) &&
+      gCheckPipeMidResT 42 gB42Sargs gB42Gm (gRunPipeT bt gGe0 gInitSteps2 27 gB27Sargs (gTrieOfMem gB27Gm)) &&
+      gCheckInitPipeResT (gRunPipeT bt gGe0 gInitSteps3 42 gB42Sargs (gTrieOfMem gB42Gm)) &&
+      gCheckRefillPipeResT (gSimChainNoGeT bt 97 5 96 gB96Sargs (gTrieOfMem gB96Gm))) = true := by
+    decide +kernel
+  by
+    dsimp only [] at hAll
+    simp only [Bool.and_eq_true] at hAll
+    exact ⟨hAll.1.1.1, hAll.1.1.2, hAll.1.2, hAll.2⟩
+
+private theorem gInitPipe1_ok :
+    gCheckPipeMidResT 27 gB27Sargs gB27Gm (gRunPipeT kyberEncBlocksTree gGe0 gInitSteps1 13 gB13Sargs (gTrieOfMem gInitRowGm)) = true :=
+  gPipes_all_ok.1
+
+private theorem gInitPipe2_ok :
+    gCheckPipeMidResT 42 gB42Sargs gB42Gm (gRunPipeT kyberEncBlocksTree gGe0 gInitSteps2 27 gB27Sargs (gTrieOfMem gB27Gm)) = true :=
+  gPipes_all_ok.2.1
+
+private theorem gInitPipe3_ok :
+    gCheckInitPipeResT (gRunPipeT kyberEncBlocksTree gGe0 gInitSteps3 42 gB42Sargs (gTrieOfMem gB42Gm)) = true :=
+  gPipes_all_ok.2.2.1
+
+private theorem gRefillPipe_ok :
+    gCheckRefillPipeResT (gSimChainNoGeT kyberEncBlocksTree 97 5 96 gB96Sargs (gTrieOfMem gB96Gm)) = true :=
+  gPipes_all_ok.2.2.2
 
 private theorem gRunPipe_noGe_eq (ge : Fin 4 → Bool) :
     ∀ (steps : List GPipeStep) (bid : BlockId) (sa : List GVal) (gm : GMem),
-      steps.all (fun | .chain _ _ noGe _ => noGe | .kloop _ _ _ _ _ => true) = true →
+      steps.all (fun | .chain _ _ noGe => noGe | .kloop _ _ _ _ _ => true) = true →
       gRunPipe ge steps bid sa gm = gRunPipe gGe0 steps bid sa gm
   | [], _, _, _, _ => rfl
-  | .chain targetBid fuel noGe filt :: rest, bid, sa, gm, hAll => by
+  | .chain targetBid fuel noGe :: rest, bid, sa, gm, hAll => by
       simp only [List.all_cons, Bool.and_eq_true] at hAll; rcases hAll with ⟨rfl, hRest⟩
       simp only [gRunPipe, ↓reduceIte]
       cases gSimChainNoGe mlkemV5KyberEnc_l1 targetBid fuel bid sa gm with
-      | none => rfl | some res => exact gRunPipe_noGe_eq ge rest targetBid res.1 (filt.apply res.2) hRest
+      | none => rfl | some res => exact gRunPipe_noGe_eq ge rest targetBid res.1 res.2 hRest
   | .kloop bid' exitBid kIdx st0 st1 :: rest, bid, sa, gm, hAll => by
       simp only [List.all_cons, Bool.true_and] at hAll; simp only [gRunPipe]; split
       · rfl
       · cases gStepKLoop (gKCfg kIdx) (gKInLanes kIdx) st0 st1 sa gm with
         | none => rfl | some res => exact gRunPipe_noGe_eq ge rest exitBid res.1 res.2 hAll
 
-private theorem gFilt_apply_matches {ctx : GCtx} {gm : GMem} {st : List (BitVec 8)}
-    (f : GFilt) (hM : GMemMatches ctx gm st) : GMemMatches ctx (f.apply gm) st := by
-  cases f <;> simp only [GFilt.apply]
-  · exact hM
-  · exact gMemMatches_filter _ hM
-  · exact gMemMatches_filter _ hM
-
 private theorem wpGPipe_sound {pl : LinkPlacement} {ab : AllocaId → BitVec 64}
-    {ctx : GCtx} {ge : Fin 4 → Bool} {steps : List GPipeStep} {jump : BlockId → List Val → SepProp}
+    {ctx : GCtx} {ge : Fin 4 → Bool} {jump : BlockId → List Val → SepProp}
     (hAb0 : ab 0 = ctx.ab0) (hRcBase : pl.atomAddr keccakRcAtom.id = ctx.rcBase)
     (hCntBnd : ∀ j : Fin 4, ctx.cnts j.val ≤ 271) (hGe : ∀ j : Fin 4, ge j = decide (256 ≤ ctx.cnts j.val))
     (hStepJ : ∀ b vs, wpPStep (kyberEncDivEnvCtx pl) ab jump b vs ⊢ jump b vs) {F : SepProp}
+    {steps : List GPipeStep}
     (hKLoops : ∀ bid exitBid kIdx st0 st1, GPipeStep.kloop bid exitBid kIdx st0 st1 ∈ steps →
       ∃ s0 s1 : KeccakState, checkKeccak24Flat mlkemV5KyberEnc_l1 bid exitBid 32992 (gKCfg kIdx) = true ∧
         (∀ k < 25, (gKInLanes kIdx k).1.eval ctx = s0.getD k 0#64) ∧
@@ -5975,10 +7357,10 @@ private theorem wpGPipe_sound {pl : LinkPlacement} {ab : AllocaId → BitVec 64}
       intro bid bidEnd sa saEnd gm gmEnd args st hRun hA hM hCont
       have hKRest := fun b e k s0 s1 hMem => hKLoops b e k s0 s1 (List.mem_cons_of_mem _ hMem)
       cases step with
-      | chain targetBid fuel noGe filt =>
+      | chain targetBid fuel noGe =>
           dsimp only [gRunPipe] at hRun
           have hSim : ∃ sa1 gm1, gSimChain mlkemV5KyberEnc_l1 ge targetBid fuel bid sa gm = some (sa1, gm1) ∧
-              gRunPipe ge rest targetBid sa1 (filt.apply gm1) = some (bidEnd, saEnd, gmEnd) := by
+              gRunPipe ge rest targetBid sa1 gm1 = some (bidEnd, saEnd, gmEnd) := by
             cases noGe with
             | false =>
                 simp only [Bool.false_eq_true, ↓reduceIte] at hRun
@@ -5990,7 +7372,7 @@ private theorem wpGPipe_sound {pl : LinkPlacement} {ab : AllocaId → BitVec 64}
           refine AtomSep.Entails.trans (Q := ptsTo (ab 0) .full st ∗ (RODataAtomLoaded keccakRcAtom pl ∗ F)) (by sep_perm) ?_
           refine gSimChain_sound pl ab ctx ge hAb0 hCntBnd hGe hStepJ hS hA hM fun a1 st1 hA1 hM1 => ?_
           refine AtomSep.Entails.trans (Q := RODataAtomLoaded keccakRcAtom pl ∗ ptsTo (ab 0) .full st1 ∗ F) (by sep_perm) ?_
-          exact ih hKRest hNext hA1 (gFilt_apply_matches filt hM1) hCont
+          exact ih hKRest hNext hA1 hM1 hCont
       | kloop bid' exitBid kIdx st0 st1 =>
           simp only [gRunPipe] at hRun; split at hRun
           · cases hRun
@@ -6011,34 +7393,249 @@ private def gCheckExit96All (bid : BlockId) (sa : List GVal) (gm : GMem) (stOk :
     match gSimChain mlkemV5KyberEnc_l1 (gGeFromMask m) 96 20 bid sa gm with
     | none => false | some (sa', gm') => sa'.all (gValRemappable stOk) && (sa'.map (gRemapVal stMap) == gB96Sargs) && gMemSubRemap stOk stMap gB96Gm gm'
 
-private def gCheckExit152Fast (bid : BlockId) (sa : List GVal) (gm : GMem) : Bool :=
-  match gSimChainFast mlkemV5KyberEnc_l1 gGeAll 152 20 bid sa gm with
-  | none => false | some (sa', gm') => gValListBeq sa' gB152Sargs && gMemSubFast gInitRowGm gm'
+private def gCheckExitTreeT (blkTree : IdxTree V4Block) (stOk : Nat → Bool) (stMap : Nat → Nat) :
+    Nat → BlockId → List GVal → GTrie → Bool → Bool → Bool → Bool → Bool → Bool
+  | 0, _, _, _, _, _, _, _, _ => false
+  | fuel + 1, bid, sargs, gt, s0, s1, s2, s3, hasFalse =>
+      match Nat.beq bid 152 with
+      | true => s0 && s1 && s2 && s3 && !hasFalse && gValListBeq sargs gB152Sargs && gMemSubT gInitRowGm gt
+      | false => match Nat.beq bid 96 with
+        | true =>
+          hasFalse && sargs.all (gValRemappable stOk) &&
+          gValListBeq (sargs.map (gRemapVal stMap)) gB96Sargs &&
+          gMemSubRemapT stOk stMap gB96Gm gt
+        | false => match blkTree.get? bid with
+          | none => false
+          | some blk =>
+              match gSimOpsT blk.ops (ChunkEnv.ofArgs sargs) gt with
+              | none => false
+              | some (fe', gt') =>
+                  match blk.term with
+                  | .br tgt argIdxs =>
+                      gCheckExitTreeT blkTree stOk stMap fuel tgt (argIdxs.map fun i => fe'.getD i .any) gt' s0 s1 s2 s3 hasFalse
+                  | .condBr cIdx tBid tArgs fBid fArgs =>
+                      let tS := tArgs.map fun i => fe'.getD i .any
+                      let fS := fArgs.map fun i => fe'.getD i .any
+                      match fe'.getD cIdx .any with
+                      | .bool true => gCheckExitTreeT blkTree stOk stMap fuel tBid tS gt' s0 s1 s2 s3 hasFalse
+                      | .bool false => gCheckExitTreeT blkTree stOk stMap fuel fBid fS gt' s0 s1 s2 s3 hasFalse
+                      | .geBit 0 => gCheckExitTreeT blkTree stOk stMap fuel tBid tS gt' true s1 s2 s3 hasFalse &&
+                                    gCheckExitTreeT blkTree stOk stMap fuel fBid fS gt' s0 s1 s2 s3 true
+                      | .geBit 1 => gCheckExitTreeT blkTree stOk stMap fuel tBid tS gt' s0 true s2 s3 hasFalse &&
+                                    gCheckExitTreeT blkTree stOk stMap fuel fBid fS gt' s0 s1 s2 s3 true
+                      | .geBit 2 => gCheckExitTreeT blkTree stOk stMap fuel tBid tS gt' s0 s1 true s3 hasFalse &&
+                                    gCheckExitTreeT blkTree stOk stMap fuel fBid fS gt' s0 s1 s2 s3 true
+                      | .geBit 3 => gCheckExitTreeT blkTree stOk stMap fuel tBid tS gt' s0 s1 s2 true hasFalse &&
+                                    gCheckExitTreeT blkTree stOk stMap fuel fBid fS gt' s0 s1 s2 s3 true
+                      | .notGeBit 0 => gCheckExitTreeT blkTree stOk stMap fuel tBid tS gt' s0 s1 s2 s3 true &&
+                                       gCheckExitTreeT blkTree stOk stMap fuel fBid fS gt' true s1 s2 s3 hasFalse
+                      | .notGeBit 1 => gCheckExitTreeT blkTree stOk stMap fuel tBid tS gt' s0 s1 s2 s3 true &&
+                                       gCheckExitTreeT blkTree stOk stMap fuel fBid fS gt' s0 true s2 s3 hasFalse
+                      | .notGeBit 2 => gCheckExitTreeT blkTree stOk stMap fuel tBid tS gt' s0 s1 s2 s3 true &&
+                                       gCheckExitTreeT blkTree stOk stMap fuel fBid fS gt' s0 s1 true s3 hasFalse
+                      | .notGeBit 3 => gCheckExitTreeT blkTree stOk stMap fuel tBid tS gt' s0 s1 s2 s3 true &&
+                                       gCheckExitTreeT blkTree stOk stMap fuel fBid fS gt' s0 s1 s2 true hasFalse
+                      | _ => false
+                  | _ => false
 
-private theorem gCheckExit152Fast_eq (bid : BlockId) (sa : List GVal) (gm : GMem) :
-    gCheckExit152Fast bid sa gm = gCheckExit152 bid sa gm := by
-  unfold gCheckExit152Fast gCheckExit152; rw [gSimChainFast_eq]
-  cases gSimChain mlkemV5KyberEnc_l1 gGeAll 152 20 bid sa gm with
-  | none => rfl | some p => simp only [gValListBeq_eq_beq, gMemSubFast_eq]
+private theorem gCheckExitTreeT_sound (stOk : Nat → Bool) (stMap : Nat → Nat) :
+    ∀ (fuel : Nat) (bid : BlockId) (sa : List GVal) {gt : GTrie} {gm : GMem}
+      (s0 s1 s2 s3 hasFalse : Bool) (ge : Fin 4 → Bool),
+      GTrieEquiv gt gm →
+      (s0 = true → ge 0 = true) → (s1 = true → ge 1 = true) →
+      (s2 = true → ge 2 = true) → (s3 = true → ge 3 = true) →
+      (hasFalse = true → ge ≠ gGeAll) →
+      gCheckExitTreeT kyberEncBlocksTree stOk stMap fuel bid sa gt s0 s1 s2 s3 hasFalse = true →
+      (ge = gGeAll →
+        match gSimChain mlkemV5KyberEnc_l1 ge 152 fuel bid sa gm with
+        | none => False
+        | some (sa', gm') => (sa' == gB152Sargs) = true ∧ gMemSub gInitRowGm gm' = true) ∧
+      (ge ≠ gGeAll →
+        match gSimChain mlkemV5KyberEnc_l1 ge 96 fuel bid sa gm with
+        | none => False
+        | some (sa', gm') =>
+          sa'.all (gValRemappable stOk) = true ∧
+          (sa'.map (gRemapVal stMap) == gB96Sargs) = true ∧
+          gMemSubRemap stOk stMap gB96Gm gm' = true)
+  | 0, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, h => by cases h
+  | fuel + 1, bid, sa, gt, gm, s0, s1, s2, s3, hasFalse, ge, hM, h0, h1, h2, h3, hF, hTree => by
+    unfold gCheckExitTreeT at hTree
+    by_cases hB152 : bid = 152
+    · subst hB152
+      simp only [Bool.and_eq_true, Bool.not_eq_true',
+        gValListBeq_eq_beq, gMemSubT_eq gInitRowGm_align hM] at hTree
+      obtain ⟨⟨⟨⟨⟨⟨hs0, hs1⟩, hs2⟩, hs3⟩, _⟩, hSa⟩, hSub⟩ := hTree
+      have hGeAll : ge = gGeAll := funext fun j => by
+        fin_cases j <;> [exact h0 hs0; exact h1 hs1; exact h2 hs2; exact h3 hs3]
+      refine ⟨fun _ => by simp only [gSimChain, beq_self_eq_true, ↓reduceIte]; exact ⟨hSa, hSub⟩,
+        fun hNe => absurd hGeAll hNe⟩
+    · have hB152F : Nat.beq bid 152 = false := Bool.eq_false_iff.mpr (by simp [Nat.beq_eq, hB152])
+      simp only [hB152F] at hTree
+      by_cases hB96 : bid = 96
+      · subst hB96
+        simp only [Bool.and_eq_true, gValListBeq_eq_beq,
+          gMemSubRemapT_eq stOk stMap gB96Gm_align hM] at hTree
+        obtain ⟨⟨⟨hHf, hRem⟩, hSa⟩, hSub⟩ := hTree
+        refine ⟨fun hEq => absurd hEq (hF hHf),
+          fun _ => by simp only [gSimChain, beq_self_eq_true, ↓reduceIte]; exact ⟨hRem, hSa, hSub⟩⟩
+      · have hB96F : Nat.beq bid 96 = false := Bool.eq_false_iff.mpr (by simp [Nat.beq_eq, hB96])
+        simp only [hB96F, kyberEncBlocksTree_get?] at hTree
+        have hBeq152 : (bid == 152) = false := beq_eq_false_iff_ne.mpr hB152
+        have hBeq96 : (bid == 96) = false := beq_eq_false_iff_ne.mpr hB96
+        cases hBlk : mlkemV5KyberEnc_l1.blocks[bid]? with
+        | none => rw [hBlk] at hTree; cases hTree
+        | some blk =>
+          rw [hBlk] at hTree; dsimp only [] at hTree
+          have hOps := gSimOpsT_sound blk.ops (ChunkEnv.equiv_ofArgs sa) hM
+          cases hT : gSimOpsT blk.ops (ChunkEnv.ofArgs sa) gt with
+          | none => rw [hT] at hTree; cases hTree
+          | some pT =>
+            cases hL : gSimOps blk.ops sa.reverse gm with
+            | none => rw [hT, hL] at hOps; exact False.elim hOps
+            | some pL =>
+              rw [hT, hL] at hOps; rw [hT] at hTree
+              rcases pT with ⟨feT, gt'⟩; rcases pL with ⟨envL, gm'⟩
+              obtain ⟨hEqE, hEqM⟩ := hOps
+              have hGet : ∀ i, feT.getD i .any = gEnvGet envL i := fun i => ChunkEnv.equiv_getD hEqE i .any
+              have hMap : ∀ xs : List VarId, xs.map (fun i => feT.getD i .any) = xs.map (gEnvGet envL) :=
+                fun xs => List.map_congr_left fun i _ => hGet i
+              cases hTm : blk.term with
+              | br tgt argIdxs =>
+                rw [hTm] at hTree; simp only [hMap] at hTree
+                have ih := gCheckExitTreeT_sound stOk stMap fuel tgt (argIdxs.map (gEnvGet envL)) s0 s1 s2 s3 hasFalse ge hEqM h0 h1 h2 h3 hF hTree
+                simpa only [gSimChain, hBeq152, hBeq96, Bool.false_eq_true, ↓reduceIte, hBlk, hL, hTm] using ih
+              | condBr cIdx tBid tArgs fBid fArgs =>
+                rw [hTm] at hTree; dsimp only [] at hTree
+                simp only [hGet] at hTree
+                have hGoalRewrite : ∀ (b : Bool), gEvalCond ge (gEnvGet envL cIdx) = some b →
+                    ∀ (s0' s1' s2' s3' hf' : Bool),
+                    (s0' = true → ge 0 = true) → (s1' = true → ge 1 = true) →
+                    (s2' = true → ge 2 = true) → (s3' = true → ge 3 = true) →
+                    (hf' = true → ge ≠ gGeAll) →
+                    gCheckExitTreeT kyberEncBlocksTree stOk stMap fuel
+                      (if b then tBid else fBid) ((if b then tArgs else fArgs).map fun i => gEnvGet envL i) gt' s0' s1' s2' s3' hf' = true →
+                    (ge = gGeAll →
+                      match gSimChain mlkemV5KyberEnc_l1 ge 152 (fuel + 1) bid sa gm with
+                      | none => False
+                      | some (sa', gm') => (sa' == gB152Sargs) = true ∧ gMemSub gInitRowGm gm' = true) ∧
+                    (ge ≠ gGeAll →
+                      match gSimChain mlkemV5KyberEnc_l1 ge 96 (fuel + 1) bid sa gm with
+                      | none => False
+                      | some (sa', gm') =>
+                        sa'.all (gValRemappable stOk) = true ∧
+                        (sa'.map (gRemapVal stMap) == gB96Sargs) = true ∧
+                        gMemSubRemap stOk stMap gB96Gm gm' = true) :=
+                  fun b hEv s0' s1' s2' s3' hf' h0' h1' h2' h3' hfP hNext => by
+                    have ih := gCheckExitTreeT_sound stOk stMap fuel _ _ s0' s1' s2' s3' hf' ge hEqM h0' h1' h2' h3' hfP hNext
+                    cases b <;> simpa only [gSimChain, hBeq152, hBeq96, Bool.false_eq_true, ↓reduceIte, hBlk, hL, hTm, hEv] using ih
+                have hNeOf : ∀ j : Fin 4, ge j = false → ge ≠ gGeAll := fun j hj hEq => by
+                  have := congrFun hEq j; simp [gGeAll, hj] at this
+                cases hCv : gEnvGet envL cIdx with
+                | bool b =>
+                  rw [hCv] at hTree
+                  cases b with
+                  | true => exact hGoalRewrite true (by simp [hCv, gEvalCond]) s0 s1 s2 s3 hasFalse h0 h1 h2 h3 hF hTree
+                  | false => exact hGoalRewrite false (by simp [hCv, gEvalCond]) s0 s1 s2 s3 hasFalse h0 h1 h2 h3 hF hTree
+                | geBit j =>
+                  rw [hCv] at hTree
+                  rcases j with _ | _ | _ | _ | j
+                  · simp only [Bool.and_eq_true] at hTree
+                    cases hg : ge 0 with
+                    | true => exact hGoalRewrite true (by simp [hCv, gEvalCond, hg]) true s1 s2 s3 hasFalse (fun _ => hg) h1 h2 h3 hF hTree.1
+                    | false => exact hGoalRewrite false (by simp [hCv, gEvalCond, hg]) s0 s1 s2 s3 true h0 h1 h2 h3 (fun _ => hNeOf 0 hg) hTree.2
+                  · simp only [Bool.and_eq_true] at hTree
+                    cases hg : ge 1 with
+                    | true => exact hGoalRewrite true (by simp [hCv, gEvalCond, hg]) s0 true s2 s3 hasFalse h0 (fun _ => hg) h2 h3 hF hTree.1
+                    | false => exact hGoalRewrite false (by simp [hCv, gEvalCond, hg]) s0 s1 s2 s3 true h0 h1 h2 h3 (fun _ => hNeOf 1 hg) hTree.2
+                  · simp only [Bool.and_eq_true] at hTree
+                    cases hg : ge 2 with
+                    | true => exact hGoalRewrite true (by simp [hCv, gEvalCond, hg]) s0 s1 true s3 hasFalse h0 h1 (fun _ => hg) h3 hF hTree.1
+                    | false => exact hGoalRewrite false (by simp [hCv, gEvalCond, hg]) s0 s1 s2 s3 true h0 h1 h2 h3 (fun _ => hNeOf 2 hg) hTree.2
+                  · simp only [Bool.and_eq_true] at hTree
+                    cases hg : ge 3 with
+                    | true => exact hGoalRewrite true (by simp [hCv, gEvalCond, hg]) s0 s1 s2 true hasFalse h0 h1 h2 (fun _ => hg) hF hTree.1
+                    | false => exact hGoalRewrite false (by simp [hCv, gEvalCond, hg]) s0 s1 s2 s3 true h0 h1 h2 h3 (fun _ => hNeOf 3 hg) hTree.2
+                  · cases hTree
+                | notGeBit j =>
+                  rw [hCv] at hTree
+                  rcases j with _ | _ | _ | _ | j
+                  · simp only [Bool.and_eq_true] at hTree
+                    cases hg : ge 0 with
+                    | false => exact hGoalRewrite true (by simp [hCv, gEvalCond, hg]) s0 s1 s2 s3 true h0 h1 h2 h3 (fun _ => hNeOf 0 hg) hTree.1
+                    | true => exact hGoalRewrite false (by simp [hCv, gEvalCond, hg]) true s1 s2 s3 hasFalse (fun _ => hg) h1 h2 h3 hF hTree.2
+                  · simp only [Bool.and_eq_true] at hTree
+                    cases hg : ge 1 with
+                    | false => exact hGoalRewrite true (by simp [hCv, gEvalCond, hg]) s0 s1 s2 s3 true h0 h1 h2 h3 (fun _ => hNeOf 1 hg) hTree.1
+                    | true => exact hGoalRewrite false (by simp [hCv, gEvalCond, hg]) s0 true s2 s3 hasFalse h0 (fun _ => hg) h2 h3 hF hTree.2
+                  · simp only [Bool.and_eq_true] at hTree
+                    cases hg : ge 2 with
+                    | false => exact hGoalRewrite true (by simp [hCv, gEvalCond, hg]) s0 s1 s2 s3 true h0 h1 h2 h3 (fun _ => hNeOf 2 hg) hTree.1
+                    | true => exact hGoalRewrite false (by simp [hCv, gEvalCond, hg]) s0 s1 true s3 hasFalse h0 h1 (fun _ => hg) h3 hF hTree.2
+                  · simp only [Bool.and_eq_true] at hTree
+                    cases hg : ge 3 with
+                    | false => exact hGoalRewrite true (by simp [hCv, gEvalCond, hg]) s0 s1 s2 s3 true h0 h1 h2 h3 (fun _ => hNeOf 3 hg) hTree.1
+                    | true => exact hGoalRewrite false (by simp [hCv, gEvalCond, hg]) s0 s1 s2 true hasFalse h0 h1 h2 (fun _ => hg) hF hTree.2
+                  · cases hTree
+                | _ => rw [hCv] at hTree; cases hTree
+              | _ => rw [hTm] at hTree; cases hTree
 
-private def gCheckExit96AllFast (bid : BlockId) (sa : List GVal) (gm : GMem) (stOk : Nat → Bool) (stMap : Nat → Nat) : Bool :=
-  (List.range 15).all fun m =>
-    match gSimChainFast mlkemV5KyberEnc_l1 (gGeFromMask m) 96 20 bid sa gm with
-    | none => false | some (sa', gm') => sa'.all (gValRemappable stOk) && gValListBeq (sa'.map (gRemapVal stMap)) gB96Sargs && gMemSubRemapFast stOk stMap gB96Gm gm'
+private theorem gGeFromMask_ne_all (m : Nat) (hm : m < 15) : gGeFromMask m ≠ gGeAll := by
+  interval_cases m <;> intro h <;> first
+    | exact absurd (congrFun h 0) (by decide)
+    | exact absurd (congrFun h 1) (by decide)
+    | exact absurd (congrFun h 2) (by decide)
+    | exact absurd (congrFun h 3) (by decide)
 
-private theorem gCheckExit96AllFast_eq (bid : BlockId) (sa : List GVal) (gm : GMem) (stOk : Nat → Bool) (stMap : Nat → Nat) :
-    gCheckExit96AllFast bid sa gm stOk stMap = gCheckExit96All bid sa gm stOk stMap := by
-  unfold gCheckExit96AllFast gCheckExit96All
-  congr 1; funext m; rw [gSimChainFast_eq]
-  cases gSimChain mlkemV5KyberEnc_l1 (gGeFromMask m) 96 20 bid sa gm with
-  | none => rfl | some p => simp only [gValListBeq_eq_beq, gMemSubRemapFast_eq]
+private theorem gCheckExit_of_tree {bid : BlockId} {sa : List GVal} {gm : GMem}
+    {stOk : Nat → Bool} {stMap : Nat → Nat} (hAl : ∀ p ∈ gm, p.1 % 8 = 0)
+    (hTree : gCheckExitTreeT kyberEncBlocksTree stOk stMap 20 bid sa (gTrieOfMem gm) false false false false false = true) :
+    gCheckExit152 bid sa gm = true ∧ gCheckExit96All bid sa gm stOk stMap = true := by
+  have hM := gTrieOfMem_equiv hAl
+  constructor
+  · have h152 := (gCheckExitTreeT_sound stOk stMap 20 bid sa false false false false false gGeAll hM
+      (by simp) (by simp) (by simp) (by simp) (by simp) hTree).1 rfl
+    dsimp only [gCheckExit152]
+    cases hS : gSimChain mlkemV5KyberEnc_l1 gGeAll 152 20 bid sa gm with
+    | none => rw [hS] at h152; exact False.elim h152
+    | some p => rw [hS] at h152; simp [h152.1, h152.2]
+  · refine List.all_eq_true.mpr fun m hm => ?_
+    have hLt : m < 15 := List.mem_range.mp hm
+    have h96 := (gCheckExitTreeT_sound stOk stMap 20 bid sa false false false false false (gGeFromMask m) hM
+      (by simp) (by simp) (by simp) (by simp) (by simp) hTree).2 (gGeFromMask_ne_all m hLt)
+    cases hS : gSimChain mlkemV5KyberEnc_l1 (gGeFromMask m) 96 20 bid sa gm with
+    | none => rw [hS] at h96; exact False.elim h96
+    | some p => rw [hS] at h96; simp [h96.1, h96.2.1, h96.2.2]
 
-private theorem gB89_nocnt_ok : (gB89Sargs.all gValNoCnt && (gB89Gm.filter fun p => Nat.blt p.1 2608).all (fun p => g64NoCnt p.2)) = true := by decide
-private theorem gB89_exit152_ok : gCheckExit152 89 gB89Sargs gB89Gm = true := by rw [← gCheckExit152Fast_eq]; decide +kernel
-private theorem gB89_exit96_ok : gCheckExit96All 89 gB89Sargs gB89Gm gInitStOk gInitStMap = true := by rw [← gCheckExit96AllFast_eq]; decide +kernel
-private theorem gB148_nocnt_ok : (gB148Sargs.all gValNoCnt && (gB148Gm.filter fun p => Nat.blt p.1 2608).all (fun p => g64NoCnt p.2)) = true := by decide
-private theorem gB148_exit152_ok : gCheckExit152 148 gB148Sargs gB148Gm = true := by rw [← gCheckExit152Fast_eq]; decide +kernel
-private theorem gB148_exit96_ok : gCheckExit96All 148 gB148Sargs gB148Gm gRefillStOk gRefillStMap = true := by rw [← gCheckExit96AllFast_eq]; decide +kernel
+private theorem gExitTrees_all_ok :
+    gCheckExitTreeT kyberEncBlocksTree gInitStOk gInitStMap 20 89 gB89Sargs (gTrieOfMem gB89Gm) false false false false false = true ∧
+    gCheckExitTreeT kyberEncBlocksTree gRefillStOk gRefillStMap 20 148 gB148Sargs (gTrieOfMem gB148Gm) false false false false false = true :=
+  have hAll : (let bt := kyberEncBlocksTree
+      gCheckExitTreeT bt gInitStOk gInitStMap 20 89 gB89Sargs (gTrieOfMem gB89Gm) false false false false false &&
+      gCheckExitTreeT bt gRefillStOk gRefillStMap 20 148 gB148Sargs (gTrieOfMem gB148Gm) false false false false false) = true := by
+    decide +kernel
+  by
+    dsimp only [] at hAll
+    simp only [Bool.and_eq_true] at hAll
+    exact hAll
+
+private theorem gB89_exitTree_ok :
+    gCheckExitTreeT kyberEncBlocksTree gInitStOk gInitStMap 20 89 gB89Sargs (gTrieOfMem gB89Gm) false false false false false = true :=
+  gExitTrees_all_ok.1
+
+private theorem gB148_exitTree_ok :
+    gCheckExitTreeT kyberEncBlocksTree gRefillStOk gRefillStMap 20 148 gB148Sargs (gTrieOfMem gB148Gm) false false false false false = true :=
+  gExitTrees_all_ok.2
+
+private theorem gB89_nocnt_ok : (gB89Sargs.all gValNoCnt && (gB89Gm.filter fun p => Nat.blt p.1 2608).all (fun p => g64NoCnt p.2)) = true := by decide +kernel
+private theorem gB89_exit152_ok : gCheckExit152 89 gB89Sargs gB89Gm = true :=
+  (gCheckExit_of_tree gB89Gm_align gB89_exitTree_ok).1
+private theorem gB89_exit96_ok : gCheckExit96All 89 gB89Sargs gB89Gm gInitStOk gInitStMap = true :=
+  (gCheckExit_of_tree gB89Gm_align gB89_exitTree_ok).2
+private theorem gB148_nocnt_ok : (gB148Sargs.all gValNoCnt && (gB148Gm.filter fun p => Nat.blt p.1 2608).all (fun p => g64NoCnt p.2)) = true := by decide +kernel
+private theorem gB148_exit152_ok : gCheckExit152 148 gB148Sargs gB148Gm = true :=
+  (gCheckExit_of_tree gB148Gm_align gB148_exitTree_ok).1
+private theorem gB148_exit96_ok : gCheckExit96All 148 gB148Sargs gB148Gm gRefillStOk gRefillStMap = true :=
+  (gCheckExit_of_tree gB148Gm_align gB148_exitTree_ok).2
 
 private def initRowCtx (pl : LinkPlacement) (ab0 : BitVec 64) (pkBs : List (BitVec 8)) (row : Nat) : GCtx where
   ab0 := ab0; rcBase := pl.atomAddr keccakRcAtom.id; row := row; rhoW := rowRhoW pkBs
@@ -6084,26 +7681,33 @@ private theorem wpRowInit_to_b89 {pl : LinkPlacement} {ab : AllocaId → BitVec 
       (RODataAtomLoaded keccakRcAtom pl ∗ ptsTo (ab 0) .full stack' ∗ F) ⊢ jump 89 args89) :
     (RODataAtomLoaded keccakRcAtom pl ∗ ptsTo (ab 0) .full stack ∗ F) ⊢ jump 13 (kyberDivB13Args pl (ab 0) row) := by
   let ctx := initRowCtx pl (ab 0) pkBs row
-  have hPipe : ∃ sa51 gm51, gRunPipe gGe0 gInitSteps 13 gB13Sargs gInitRowGm = some (51, sa51, gm51) ∧
-      sa51 = gB51Sargs ∧ gCheckInitBuf gm51 = true ∧ gMemSub gB89Gm (gMemAfterRej gm51) = true := by
-    have hEnd := gInitPipe_end_ok
-    simp only [Bool.and_eq_true, gValListBeq_eq_beq, beq_iff_eq, gCheckInitBufFast_eq, gMemSubFast_eq] at hEnd
-    exact ⟨gInitSa16, gInitGm16, gInitPipe_run_eq, hEnd.1.1, hEnd.1.2, hEnd.2⟩
-  rcases hPipe with ⟨sa51, gm51, hRun, rfl, hBufOk, hSub89⟩
+  obtain ⟨gm27, hRun1, hSub27⟩ :=
+    gCheckPipeMidResT_extract gB27Gm_align (gRunPipeT_sound gGe0 gInitSteps1 13 gB13Sargs (gTrieOfMem_equiv gInitRowGm_align)) gInitPipe1_ok
+  obtain ⟨gm42, hRun2, hSub42⟩ :=
+    gCheckPipeMidResT_extract gB42Gm_align (gRunPipeT_sound gGe0 gInitSteps2 27 gB27Sargs (gTrieOfMem_equiv gB27Gm_align)) gInitPipe2_ok
+  obtain ⟨gm51, hRun3, hBufOk, hSub89⟩ :=
+    gCheckInitPipeResT_extract (gRunPipeT_sound gGe0 gInitSteps3 42 gB42Sargs (gTrieOfMem_equiv gB42Gm_align)) gInitPipe3_ok
   have hK1In := k1InLanes_eval (ctx := ctx) (pkBs := pkBs) hRow (fun _ _ => rfl)
   have hK2In := k2InLanes_eval (ctx := ctx) (pkBs := pkBs) hRow (fun _ _ => rfl)
   refine wpGPipe_sound (ctx := ctx) (ge := gGe0) rfl rfl (fun _ => Nat.zero_le _) (fun _ => rfl) hStepJ
     (fun bid exitBid kIdx st0 st1 hMem => by
-      simp only [gInitSteps, List.mem_cons, List.not_mem_nil, or_false, reduceCtorEq, false_or] at hMem
-      rcases hMem with ⟨rfl, rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl, rfl⟩ |
-        ⟨rfl, rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl, rfl⟩
+      simp only [gInitSteps1, List.mem_cons, List.not_mem_nil, or_false, reduceCtorEq, false_or] at hMem
+      rcases hMem with ⟨rfl, rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl, rfl⟩
       · exact ⟨_, _, kdivK1_ok, hK1In.1, hK1In.2, keccakAbsorb_rowSeed_eq hpk hRow (by decide), keccakAbsorb_rowSeed_eq hpk hRow (by decide)⟩
       · exact ⟨_, _, kdivK2_ok, hK2In.1, hK2In.2, keccakAbsorb_rowSeed_eq hpk hRow (by decide), keccakAbsorb_rowSeed_eq hpk hRow (by decide)⟩
-      · exact ⟨ctx.states 0, ctx.states 1, kdivK3_ok, fun _ _ => rfl, fun _ _ => rfl, rfl, rfl⟩
-      · exact ⟨ctx.states 4, ctx.states 5, kdivK4_ok, fun _ _ => rfl, fun _ _ => rfl, keccakPermuteN_succ_right 1 _, keccakPermuteN_succ_right 1 _⟩
-      · exact ⟨ctx.states 2, ctx.states 3, kdivK5_ok, fun _ _ => rfl, fun _ _ => rfl, rfl, rfl⟩
-      · exact ⟨ctx.states 8, ctx.states 9, kdivK6_ok, fun _ _ => rfl, fun _ _ => rfl, keccakPermuteN_succ_right 1 _, keccakPermuteN_succ_right 1 _⟩)
-    hRun (gB13Sargs_matches ctx pl (ab 0) row rfl rfl rfl) (gMemMatches_initRowGm (fun _ _ => rfl) hInv232) fun a51 st51 hA51 hM51 => ?_
+      · exact ⟨ctx.states 0, ctx.states 1, kdivK3_ok, fun _ _ => rfl, fun _ _ => rfl, rfl, rfl⟩)
+    hRun1 (gB13Sargs_matches ctx pl (ab 0) row rfl rfl rfl) (gMemMatches_initRowGm (fun _ _ => rfl) hInv232) fun a27 st27 hA27 hM27 =>
+    wpGPipe_sound (ctx := ctx) (ge := gGe0) rfl rfl (fun _ => Nat.zero_le _) (fun _ => rfl) hStepJ
+      (fun bid exitBid kIdx st0 st1 hMem => by
+        simp only [gInitSteps2, List.mem_cons, List.not_mem_nil, or_false, reduceCtorEq, false_or] at hMem
+        rcases hMem with ⟨rfl, rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl, rfl⟩
+        · exact ⟨ctx.states 4, ctx.states 5, kdivK4_ok, fun _ _ => rfl, fun _ _ => rfl, keccakPermuteN_succ_right 1 _, keccakPermuteN_succ_right 1 _⟩
+        · exact ⟨ctx.states 2, ctx.states 3, kdivK5_ok, fun _ _ => rfl, fun _ _ => rfl, rfl, rfl⟩
+        · exact ⟨ctx.states 8, ctx.states 9, kdivK6_ok, fun _ _ => rfl, fun _ _ => rfl, keccakPermuteN_succ_right 1 _, keccakPermuteN_succ_right 1 _⟩)
+      hRun2 hA27 (gMemMatches_of_sub hSub27 hM27) fun a42 st42 hA42 hM42 =>
+      wpGPipe_sound (ctx := ctx) (ge := gGe0) rfl rfl (fun _ => Nat.zero_le _) (fun _ => rfl) hStepJ
+        (fun _ _ _ _ _ hMem => by simp only [gInitSteps3, List.mem_cons, List.not_mem_nil, or_false, reduceCtorEq] at hMem)
+        hRun3 hA42 (gMemMatches_of_sub hSub42 hM42) fun a51 st51 hA51 hM51 => ?_
   have hALen : a51.length = 27 := by rw [← hA51.length_eq]; rfl
   rcases hA51 with _ | ⟨hM0, _ | ⟨hM1, _ | ⟨hM2, hMRest⟩⟩⟩; rename_i v0 v1 v2 vrest
   have hv1 : v1 = .int .w64 0#64 := by simpa [G64.eval, ctx, initRowCtx] using gM_i64 hM1
@@ -6159,60 +7763,50 @@ private theorem wpRefillStep_step1 {pl : LinkPlacement} {ab : AllocaId → BitVe
   let ctx := b96Ctx pl (ab 0) pkBs row extra cnts
   let ge : Fin 4 → Bool := fun j => decide (256 ≤ ctx.cnts j.val)
   have hCntBnd : ∀ j : Fin 4, ctx.cnts j.val ≤ 271 := fun j => by simp only [ctx, b96Ctx, j.isLt, ↓reduceDIte, Fin.eta]; have := hCntLe256 j; omega
-  have hRPipe := gRefillPipe_ok; unfold gCheckRefillPipe at hRPipe
-  cases hS97 : gSimChainNoGe mlkemV5KyberEnc_l1 97 5 96 gB96Sargs gB96Gm with
-  | none => rw [hS97] at hRPipe; cases hRPipe
-  | some p97 =>
-    rcases p97 with ⟨sa97, gm97⟩; rw [hS97] at hRPipe; simp only [strictGValList_eq, strictGMem_eq, gRunPipeFast_eq] at hRPipe
-    cases hRun : gRunPipe gGe0 gRefillSteps 97 sa97 gm97 with
-    | none => rw [hRun] at hRPipe; cases hRPipe
-    | some p110 =>
-      rcases p110 with ⟨bid110, sa110, gm110⟩; rw [hRun] at hRPipe
-      match bid110, hRPipe with
-      | 110, hRPipe =>
-        simp only [Bool.and_eq_true, beq_iff_eq] at hRPipe; obtain ⟨⟨rfl, hBufOk⟩, hSub148⟩ := hRPipe
-        refine AtomSep.Entails.trans (Q := ptsTo (ab 0) .full stack ∗ (RODataAtomLoaded keccakRcAtom pl ∗ F)) (by sep_perm) ?_
-        refine gSimChain_step1_sound pl ab ctx ge rfl hCntBnd (fun _ => rfl) hStepJ (by decide) (gSimChainNoGe_eq _ _ ge hS97) hArgs96 hMem96 fun a1 st1 hA1 hM1 => ?_
-        refine AtomSep.Entails.trans (Q := RODataAtomLoaded keccakRcAtom pl ∗ ptsTo (ab 0) .full st1 ∗ F) (by sep_perm) ?_
-        refine wpGPipe_sound (steps := gRefillSteps) (ctx := ctx) (ge := ge) rfl rfl hCntBnd (fun _ => rfl) hStepJ
-          (fun bid exitBid kIdx st0 st1 hMem => by
-            simp only [gRefillSteps, List.mem_cons, List.not_mem_nil, or_false, reduceCtorEq, false_or] at hMem
-            rcases hMem with ⟨rfl, rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl, rfl⟩
-            · exact ⟨ctx.states 0, ctx.states 1, kdivK7_ok, fun _ _ => rfl, fun _ _ => rfl, keccakPermuteN_succ_right (extra + 2) _, keccakPermuteN_succ_right (extra + 2) _⟩
-            · exact ⟨ctx.states 2, ctx.states 3, kdivK8_ok, fun _ _ => rfl, fun _ _ => rfl, keccakPermuteN_succ_right (extra + 2) _, keccakPermuteN_succ_right (extra + 2) _⟩)
-          (by rw [gRunPipe_noGe_eq ge gRefillSteps 97 sa97 gm97 rfl]; exact hRun) hA1 hM1 fun a110 st110 hA110 hM110 => ?_
-        have hALen : a110.length = 28 := by rw [← hA110.length_eq]; rfl
-        rcases hA110 with _ | ⟨hM0, _ | ⟨hM1, _ | ⟨hM2, hMRest⟩⟩⟩; rename_i v0 v1 v2 vrest
-        have hv1 : v1 = .int .w64 (ab 0 + 26827#64) := by simpa [G64.eval, ctx, b96Ctx] using gM_i64 hM1
-        have hv2 : v2 = .int .w64 0#64 := by simpa [G64.eval, ctx, b96Ctx] using gM_i64 hM2
-        subst hv1; subst hv2
-        have hBufAll := List.all_eq_true.mp hBufOk
-        have hCntsMem : ∀ j : Fin 4, (st110.drop (24768 + 8 * j.val)).take 8 = leBytes64 (BitVec.ofNat 64 (cnts j)) := fun j => by
-          have hj := hBufAll j.val (List.mem_range.mpr j.isLt); simp only [Bool.and_eq_true, beq_iff_eq] at hj
-          simpa [G64.eval, ctx, b96Ctx, j.isLt] using (hM110.2 _ (gLookup8_mem hj.1)).2.2
-        have hShake168 : ∀ j : Fin 4, (st110.drop (26816 + 168 * j.val)).take 168 = shake128BlockAt (rowSeed pkBs row j.val) (extra + 3) := fun j => by
-          have hj := hBufAll j.val (List.mem_range.mpr j.isLt); simp only [Bool.and_eq_true, beq_iff_eq] at hj
-          refine keccakExtractRate_21_of_words (by rw [List.length_take, List.length_drop, hM110.1]; omega) fun k hk => ?_
-          have hSl := (hM110.2 _ (gLookup8_mem (beq_iff_eq.mp (List.all_eq_true.mp hj.2 k (List.mem_range.mpr hk))))).2.2
-          rw [List.drop_take, List.drop_drop, List.take_take, Nat.min_eq_left (by omega)]
-          have hStEq : ctx.states (4 + j.val) = keccakPermuteN (extra + 3) (keccakAbsorb 21 0x1f#8 (rowSeed pkBs row j.val)) := by
-            rcases j with ⟨jv, hjv⟩; interval_cases jv <;> rfl
-          simpa [G64.eval, hStEq] using hSl
-        refine AtomSep.Entails.trans (Q := ptsTo (ab 0) .full st110 ∗ (RODataAtomLoaded keccakRcAtom pl ∗ F)) (by sep_perm) ?_
-        refine wpRejLoop2_sound hStepJ (by simp at hALen; omega)
-          (gVals_get_i64 hMRest (i := 0) (e := .ptr 2608) rfl) (gVals_get_i64 hMRest (i := 7) (e := .ptr 24768) rfl)
-          (gVals_get_i64 hMRest (i := 11) (e := .const 544#64) rfl)
-          hM110.1 hCntLe256 hCntsMem fun st148 hLen148 hTakeLo _ _ hCnts148 => ?_
-        let cnts' : Fin 4 → Nat := fun j => rejCountFold (shake128BlockAt (rowSeed pkBs row j.val) (extra + 3)) 7 (cnts j)
-        have hInvC : ∀ j : Fin 4, RejCountInv (parseRej12Candidates (shake128FirstBlocks (rowSeed pkBs row j.val) (extra + 4))).length (cnts' j) := fun j => by
-          have hL : (shake128BlockAt (rowSeed pkBs row j.val) (extra + 3)).length = 168 := shake128BlockAt_length _ _
-          have hFold := rejCountInv_fold (shake128BlockAt (rowSeed pkBs row j.val) (extra + 3)) 7 _ (cnts j) (hCntInv j) (by omega)
-          rw [show (24 : Nat) * 7 = 168 by decide, List.take_of_length_le (by omega)] at hFold
-          rwa [show extra + 4 = (extra + 3) + 1 by omega, parseRej12Candidates_shake128FirstBlocks_succ, List.length_append]
-        have hNoCntBoth := (Bool.and_eq_true _ _).mp gB148_nocnt_ok
-        refine AtomSep.Entails.trans (Q := RODataAtomLoaded keccakRcAtom pl ∗ ptsTo (ab 0) .full st148 ∗ F) (by sep_perm) ?_
-        exact hCont (v0 :: vrest) st148 cnts' hInvC (fun j => (hInvC j).1) (gValsNoCnt_matches hNoCntBoth.1 (.cons hM0 hMRest))
-          (gMemMatches_afterRej_sub hSub148 hNoCntBoth.2 hM110 hLen148 hTakeLo fun j => by simpa [j.isLt, cnts', hShake168 j] using hCnts148 j)
+  obtain ⟨sa97, gm97, gm110, hS97, hRun, hBufOk, hSub148⟩ :=
+    gCheckRefillPipeResT_extract (gSimChainNoGeT_sound mlkemV5KyberEnc_l1 97 5 96 gB96Sargs (gTrieOfMem_equiv gB96Gm_align)) gRefillPipe_ok
+  refine AtomSep.Entails.trans (Q := ptsTo (ab 0) .full stack ∗ (RODataAtomLoaded keccakRcAtom pl ∗ F)) (by sep_perm) ?_
+  refine gSimChain_step1_sound pl ab ctx ge rfl hCntBnd (fun _ => rfl) hStepJ (by decide) (gSimChainNoGe_eq _ _ ge hS97) hArgs96 hMem96 fun a1 st1 hA1 hM1 => ?_
+  refine AtomSep.Entails.trans (Q := RODataAtomLoaded keccakRcAtom pl ∗ ptsTo (ab 0) .full st1 ∗ F) (by sep_perm) ?_
+  refine wpGPipe_sound (steps := gRefillSteps) (ctx := ctx) (ge := ge) rfl rfl hCntBnd (fun _ => rfl) hStepJ
+    (fun bid exitBid kIdx st0 st1 hMem => by
+      simp only [gRefillSteps, List.mem_cons, List.not_mem_nil, or_false, reduceCtorEq, false_or] at hMem
+      rcases hMem with ⟨rfl, rfl, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, rfl, rfl⟩
+      · exact ⟨ctx.states 0, ctx.states 1, kdivK7_ok, fun _ _ => rfl, fun _ _ => rfl, keccakPermuteN_succ_right (extra + 2) _, keccakPermuteN_succ_right (extra + 2) _⟩
+      · exact ⟨ctx.states 2, ctx.states 3, kdivK8_ok, fun _ _ => rfl, fun _ _ => rfl, keccakPermuteN_succ_right (extra + 2) _, keccakPermuteN_succ_right (extra + 2) _⟩)
+    (by rw [gRunPipe_noGe_eq ge gRefillSteps 97 sa97 gm97 rfl]; exact hRun) hA1 hM1 fun a110 st110 hA110 hM110 => ?_
+  have hALen : a110.length = 28 := by rw [← hA110.length_eq]; rfl
+  rcases hA110 with _ | ⟨hM0, _ | ⟨hM1, _ | ⟨hM2, hMRest⟩⟩⟩; rename_i v0 v1 v2 vrest
+  have hv1 : v1 = .int .w64 (ab 0 + 26827#64) := by simpa [G64.eval, ctx, b96Ctx] using gM_i64 hM1
+  have hv2 : v2 = .int .w64 0#64 := by simpa [G64.eval, ctx, b96Ctx] using gM_i64 hM2
+  subst hv1; subst hv2
+  have hBufAll := List.all_eq_true.mp hBufOk
+  have hCntsMem : ∀ j : Fin 4, (st110.drop (24768 + 8 * j.val)).take 8 = leBytes64 (BitVec.ofNat 64 (cnts j)) := fun j => by
+    have hj := hBufAll j.val (List.mem_range.mpr j.isLt); simp only [Bool.and_eq_true, beq_iff_eq] at hj
+    simpa [G64.eval, ctx, b96Ctx, j.isLt] using (hM110.2 _ (gLookup8_mem hj.1)).2.2
+  have hShake168 : ∀ j : Fin 4, (st110.drop (26816 + 168 * j.val)).take 168 = shake128BlockAt (rowSeed pkBs row j.val) (extra + 3) := fun j => by
+    have hj := hBufAll j.val (List.mem_range.mpr j.isLt); simp only [Bool.and_eq_true, beq_iff_eq] at hj
+    refine keccakExtractRate_21_of_words (by rw [List.length_take, List.length_drop, hM110.1]; omega) fun k hk => ?_
+    have hSl := (hM110.2 _ (gLookup8_mem (beq_iff_eq.mp (List.all_eq_true.mp hj.2 k (List.mem_range.mpr hk))))).2.2
+    rw [List.drop_take, List.drop_drop, List.take_take, Nat.min_eq_left (by omega)]
+    have hStEq : ctx.states (4 + j.val) = keccakPermuteN (extra + 3) (keccakAbsorb 21 0x1f#8 (rowSeed pkBs row j.val)) := by
+      rcases j with ⟨jv, hjv⟩; interval_cases jv <;> rfl
+    simpa [G64.eval, hStEq] using hSl
+  refine AtomSep.Entails.trans (Q := ptsTo (ab 0) .full st110 ∗ (RODataAtomLoaded keccakRcAtom pl ∗ F)) (by sep_perm) ?_
+  refine wpRejLoop2_sound hStepJ (by simp at hALen; omega)
+    (gVals_get_i64 hMRest (i := 0) (e := .ptr 2608) rfl) (gVals_get_i64 hMRest (i := 7) (e := .ptr 24768) rfl)
+    (gVals_get_i64 hMRest (i := 11) (e := .const 544#64) rfl)
+    hM110.1 hCntLe256 hCntsMem fun st148 hLen148 hTakeLo _ _ hCnts148 => ?_
+  let cnts' : Fin 4 → Nat := fun j => rejCountFold (shake128BlockAt (rowSeed pkBs row j.val) (extra + 3)) 7 (cnts j)
+  have hInvC : ∀ j : Fin 4, RejCountInv (parseRej12Candidates (shake128FirstBlocks (rowSeed pkBs row j.val) (extra + 4))).length (cnts' j) := fun j => by
+    have hL : (shake128BlockAt (rowSeed pkBs row j.val) (extra + 3)).length = 168 := shake128BlockAt_length _ _
+    have hFold := rejCountInv_fold (shake128BlockAt (rowSeed pkBs row j.val) (extra + 3)) 7 _ (cnts j) (hCntInv j) (by omega)
+    rw [show (24 : Nat) * 7 = 168 by decide, List.take_of_length_le (by omega)] at hFold
+    rwa [show extra + 4 = (extra + 3) + 1 by omega, parseRej12Candidates_shake128FirstBlocks_succ, List.length_append]
+  have hNoCntBoth := (Bool.and_eq_true _ _).mp gB148_nocnt_ok
+  refine AtomSep.Entails.trans (Q := RODataAtomLoaded keccakRcAtom pl ∗ ptsTo (ab 0) .full st148 ∗ F) (by sep_perm) ?_
+  exact hCont (v0 :: vrest) st148 cnts' hInvC (fun j => (hInvC j).1) (gValsNoCnt_matches hNoCntBoth.1 (.cons hM0 hMRest))
+    (gMemMatches_afterRej_sub hSub148 hNoCntBoth.2 hM110 hLen148 hTakeLo fun j => by simpa [j.isLt, cnts', hShake168 j] using hCnts148 j)
 
 private theorem wpExitToB152 {pl : LinkPlacement} {ab : AllocaId → BitVec 64} {jump : BlockId → List Val → SepProp}
     (hStepJ : ∀ b vs, wpPStep (kyberEncDivEnvCtx pl) ab jump b vs ⊢ jump b vs)
@@ -6424,7 +8018,7 @@ private theorem kyber1024_encaps_partial_execAt {pl : LinkPlacement}
     (hsp : rb.sp.toNat % 16 = 0) (hstack : 34288 ≤ stackNeed)
     (hpk_len : pkBs.length = 1568) (hcoins_len : coinsBs.length = 32)
     (hdiv : ¬ Kyber1024EncapsTerminates pkBs) :
-    (stopAllowed (partialStop (fun _ => False)) ∗
+    (stopAllowedMon (partialStopMon (fun _ => False)) ∗
       (Kyber1024LoadedCtx pl ∗ regsOwn rb ∗ StackBelow rb.sp stackNeed ∗
        ptsTo rb.x0 dqPk pkBs ∗ ptsTo rb.x1 dqCoins coinsBs ∗ ptsToUninit rb.x8 1600)) ⊢
       ExecAt (fun _ => False) (pl.symAddr kyberEncapsSym) := by
@@ -6439,22 +8033,22 @@ private theorem kyber1024_encaps_partial_execAt {pl : LinkPlacement}
     post := fun _ _ => ⌜False⌝
   }
   have hCallOk : AbiCallOk (fun _ => False) (pl.atomAddr kyberEncapsNeonAtom.id)
-      (stopAllowed (partialStop (fun _ => False)) ∗ Kyber1024LoadedCtx pl)
+      (stopAllowedMon (partialStopMon (fun _ => False)) ∗ Kyber1024LoadedCtx pl)
       (V4CallSpec.toAbiSpec mlkemV5KyberEnc_cc 34288 v4Spec) .sysv := by
-    refine abiCallOk_of_abiLowerSoundPartialNoTpidrWith hLower ?_
+    refine abiCallOk_of_abiLowerSoundPartialMonNoTpidrWith hLower ?_
     intro args ab hAb
     dsimp only [v4Spec, wpFnPartial]
-    change (stopAllowed (partialStop (fun _ => False)) ∗
+    change (stopAllowedMon (partialStopMon (fun _ => False)) ∗
       (⌜args = [.int .w64 rb.x8, .int .w64 rb.x0, .int .w64 rb.x1]⌝ ∗
         Kyber1024LoadedCtx pl ∗ ptsTo rb.x0 dqPk pkBs ∗ ptsTo rb.x1 dqCoins coinsBs) ∗
       allocaRes mlkemV5KyberEnc_l1.allocas ab) ⊢ wpP (kyberEncDivEnvCtx pl) ab 0 args
     refine AtomSep.Entails.trans (sep_drop_left _ _) ?_
-    refine AtomSep.Entails.trans (by sep_perm) ?_
+    rw [sepConj_assoc]
     refine pure_sepConj_elim_left fun hArgs => ?_
     subst hArgs
-    refine AtomSep.Entails.trans (by sep_perm) ?_
+    simp only [sepConj_assoc]
     exact kyberEncDiv_wp_main hpl hk hpk_len hcoins_len hdiv ab hAb
-  let ctxFull := stopAllowed (partialStop (fun _ => False)) ∗ Kyber1024LoadedCtx pl
+  let ctxFull := stopAllowedMon (partialStopMon (fun _ => False)) ∗ Kyber1024LoadedCtx pl
   have hCtxCode : ctxFull ⊢ CodeAtomLoaded kyberEncapsAtom pl :=
     AtomSep.Entails.trans (sep_drop_left _ _) (kyberCtx_encaps_code pl)
   have hReachWrap : Reaches (fun _ => False) (pl.atomAddr kyberEncapsAtom.id)
@@ -6520,7 +8114,7 @@ theorem kyber1024_encaps_execAt_of_stop
       (Kyber1024LoadedCtx pl ∗ regsOwn rb ∗ StackBelow rb.sp stackNeed ∗
        ptsTo rb.x0 dqPk pkBs ∗ ptsTo rb.x1 dqCoins coinsBs ∗ ptsToUninit rb.x8 1600)) ⊢
       ExecAt onExit (pl.symAddr kyberEncapsSym) := by
-  refine AtomSep.ExecAt.stop_of_partial_false
+  refine AtomSep.ExecAt.stop_of_partial_false_mt
     (rb := rb) (ptr := rb.x0) (dq := dqPk) (bs := pkBs)
     (hobs := by
       refine AtomSep.Entails.trans (Q := (regsOwn rb ∗ ptsTo rb.x0 dqPk pkBs) ∗

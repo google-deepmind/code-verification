@@ -28,7 +28,6 @@ Placement-generic `AtomSep` specifications for the core musl I/O syscall wrapper
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 600000
 
 namespace VerifiedLibraries.MuslRust
 

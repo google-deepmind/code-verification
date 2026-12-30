@@ -173,10 +173,10 @@ theorem machineRelPropCore_groundPhysFragCore {State Regs : Type} (V : LinuxCpuV
     (hm : GroundHeap.PhysMatches phys (V.stateMem s)) :
     MachineRelPropCore V s (groundPhysFragCore phys) := by
   refine ⟨trivial, trivial, ?_, (fun _ _ h => nomatch h), (fun _ _ h => nomatch h),
-    trivial, Nat.zero_le _, (fun _ _ h => nomatch h), Nat.zero_le _,
+    trivial, Nat.zero_le _, fdsRel_unit (V.stateOs s).fs, Nat.zero_le _,
     trivial, trivial, trivial, trivial, ?_, trivial, trivial,
     (fun _ h => nomatch h), trivial, trivial, (fun _ h => nomatch h),
-    icacheRelCore_unit V s⟩
+    icacheRelCore_unit V s, (fun _ => trivial)⟩
   · intro a c hc
     dsimp only [groundPhysFragCore] at hc
     cases hpa : phys a with
@@ -405,10 +405,38 @@ theorem worldURCore_validN_of_rel_ghost {State Regs : Type}
     (hva : UserVaMappedCore V.vaCfg.vaLimit (V.stateMem s))
     (hsig : SigStateInvCore (V.stateOs s))
     (hrel : MachineRelPropCore V s f) (hg : ✓{0} g)
-    (hinv : V.stateInv s := by trivial) :
-    ✓{0} ((◯V f, ((Iris.UORA.unit : StopTraceURCore State DivW), g)) : WorldURCore V DivW) :=
-  ⟨(Iris.View.frag_validN_iff (R := MachineViewRelCore V) (n := 0)).mpr ⟨⟨(s, false)⟩, hva, hsig, hinv, hrel⟩,
-   ⟨Iris.UORA.unit_valid.validN, hg⟩⟩
+    (hinv : V.stateInv s := by trivial)
+    (hmon : ✓ f.exclMon := by first | assumption | trivial)
+    (hhw : HwMonRel V s f.hwMon := by first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
+    ✓{0} ((◯V f, ((Iris.UORA.unit : StopTraceURCore State DivW), g)) : WorldURCore V DivW) := by
+  refine ⟨(Iris.View.frag_validN_iff (R := MachineViewRelCore V) (n := 0)).mpr ?_,
+    ⟨Iris.UORA.unit_valid.validN, hg⟩⟩
+  cases h : f.exclMon with
+  | none => exact ⟨⟨(s, false, false)⟩, hva, hsig, hinv, hrel, (by rw [h]; trivial), hhw⟩
+  | some e =>
+    cases e with
+    | excl v =>
+      cases hv : v.val with
+      | none => exact ⟨⟨(s, false, false)⟩, hva, hsig, hinv, hrel, (by rw [h]; cases v; cases hv; trivial), hhw⟩
+      | some b => exact ⟨⟨(s, false, b)⟩, hva, hsig, hinv, hrel, (by rw [h]; cases v; cases hv; rfl), hhw⟩
+    | invalid => rw [h] at hmon; exact False.elim hmon
+
+private theorem hwMonRel_op_fragRegsCore {State Regs : Type} (V : LinuxCpuView State Regs)
+    {s : State} {rb : Regs} {f : MachineFragCore Regs LinuxUR}
+    (hmon : f.hwMon.exclMonAddr = none) (hhw : HwMonRel V s f.hwMon) :
+    HwMonRel V s (fragRegsCore rb • f).hwMon := by
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · change ExclMonAddrRel (V.stateExclMon s) (some (Iris.Excl.excl ⟨none⟩) • f.hwMon.exclMonAddr)
+    rw [hmon, opt_op_none_id]; trivial
+  · intro ag hag
+    change (none : Option (Iris.Agree (DiscreteVal AsmCore.CacheLineSize))) • f.hwMon.zvaGranule = some ag at hag
+    rw [opt_none_op_id] at hag; exact hhw.2.1 ag hag
+  · intro ag hag
+    change (none : Option (Iris.Agree (DiscreteVal AsmCore.CacheLineSize))) • f.hwMon.cacheLine = some ag at hag
+    rw [opt_none_op_id] at hag; exact hhw.2.2.1 ag hag
+  · intro ag hag
+    change (none : Option (Iris.Agree (DiscreteVal (BitVec 64)))) • f.hwMon.cpuBits = some ag at hag
+    rw [opt_none_op_id] at hag; exact hhw.2.2.2 ag hag
 
 theorem groundWorldCore_validN_of_matches {State Regs : Type}
     (V : LinuxCpuView State Regs) (DivW : Type) {s : State} {h : GroundHeap}
@@ -428,6 +456,7 @@ theorem groundWorldCore_validN_of_matches {State Regs : Type}
   | none => none
   | some (.inl (.excl ⟨.uninit⟩)) => some (.rw (m.read8 a))
   | some (.inl (.excl ⟨.protNone⟩)) => some .protNone
+  | some (.inl (.excl ⟨.protNoneZero⟩)) => some .protNone
   | some (.inl (.excl ⟨.lazyFree⟩)) => some .lazy
   | some (.inr (.own q, _)) => if q.val = 1 then some (.rw (m.read8 a)) else some (.ro (m.read8 a))
   | some (.inr (.discard, _)) => some (.ro (m.read8 a))
@@ -480,6 +509,9 @@ theorem physOfDataMem_matches_core {State Regs : Type} (V : LinuxCpuView State R
       | protNone =>
         injection hc with heq; subst heq
         exact hcell
+      | protNoneZero =>
+        injection hc with heq; subst heq
+        exact ⟨hcell.1, hcell.2.2⟩
       | lazyFree =>
         injection hc with heq; subst heq
         exact hcell
@@ -675,9 +707,7 @@ theorem machineRelPropCore_op_groundPhys {State Regs : Type} (V : LinuxCpuView S
     rw [opt_op_none_id] at hag; exact hanon a ag hag
   · change ExclOptRel _ (f.brk • none); rwa [opt_op_none_id]
   · change f.physBudget.val + 0 ≤ (V.stateOs s).physMemAvail; simpa using hphys
-  · intro fd x hx
-    change Iris.ORA.op (f.fds fd) (none : Option (Iris.DFrac × Iris.Agree (DiscreteVal FdEntry))) = some x at hx
-    rw [opt_op_none_id] at hx; exact hfds fd x hx
+  · exact fdsRel_op_right_no_fs rfl rfl rfl rfl rfl rfl hfds
   · change f.fdCredit.val + 0 ≤ freeDynamicFds (V.stateOs s).fs; simpa using hfdc
   · change ExclOptRel (StdinViewRel (V.stateOs s) (f.stdout • none)) (f.stdin • none)
     rw [opt_op_none_id, opt_op_none_id]; exact hstdin
@@ -700,10 +730,13 @@ theorem machineRelPropCore_op_groundPhys {State Regs : Type} (V : LinuxCpuView S
         rw [opt_op_none_id] at hag; exact hsp.2.1 ag hag),
       ⟨fun a ag hag => by
         change Iris.ORA.op (f.codeMem a) (none : Option CodeCellUR) = some ag at hag
-        rw [opt_op_none_id] at hag; exact hsp.2.2.1 a ag hag,
+        rw [opt_op_none_id] at hag; exact hsp.2.2.1.1 a ag hag,
        fun a r hr => by
         change Iris.ORA.op (f.rxStage a) (none : Option RxStageUR) = some r at hr
-        rw [opt_op_none_id] at hr; exact hsp.2.2.2 a r hr⟩⟩
+        rw [opt_op_none_id] at hr; exact hsp.2.2.1.2 a r hr⟩,
+      fun p => by
+        change MappedPageOptRel (V.stateMem s) p (f.mappedPages p • none)
+        rw [opt_op_none_id]; exact hsp.2.2.2 p⟩
 
 /-- Frozen read-only/read-execute pool fragment over `frozenDom` (identical to `memPoolFrag`
     whenever `frozenDom` contains only non-`lazyFree` `Perm.rx` / `Perm.ro` bytes). -/
@@ -837,9 +870,7 @@ theorem machineRelPropCore_op_frozenPool {State Regs : Type} (V : LinuxCpuView S
     rw [opt_none_op_id] at hag; exact hanon a ag hag
   · change ExclOptRel _ (none • f.brk); rwa [opt_none_op_id]
   · change 0 + f.physBudget.val ≤ (V.stateOs s).physMemAvail; simpa using hphys
-  · intro fd x hx
-    change Iris.ORA.op (none : Option (Iris.DFrac × Iris.Agree (DiscreteVal FdEntry))) (f.fds fd) = some x at hx
-    rw [opt_none_op_id] at hx; exact hfds fd x hx
+  · exact fdsRel_op_left_no_fs rfl rfl rfl rfl rfl rfl hfds
   · change 0 + f.fdCredit.val ≤ freeDynamicFds (V.stateOs s).fs; simpa using hfdc
   · change ExclOptRel _ (none • f.stdin); rwa [opt_none_op_id]
   · change ExclOptRel _ (none • f.stdout); rwa [opt_none_op_id]
@@ -868,14 +899,17 @@ theorem machineRelPropCore_op_frozenPool {State Regs : Type} (V : LinuxCpuView S
                 Bool.eq_false_iff.mpr fun h => hrx (beq_iff_eq.mp h)
               simp [hne]
             rw [hmp, opt_none_op_id] at hag
-            exact hsp.2.2.1 a ag hag
+            exact hsp.2.2.1.1 a ag hag
         · have hmp : (frozenPoolFragCore (Regs := Regs) (V.stateMem s) frozenDom).codeMem a = none := by
             dsimp only [frozenPoolFragCore]; simp [hdom]
           rw [hmp, opt_none_op_id] at hag
-          exact hsp.2.2.1 a ag hag,
+          exact hsp.2.2.1.1 a ag hag,
        fun a r hr => by
         change Iris.ORA.op (none : Option RxStageUR) (f.rxStage a) = some r at hr
-        rw [opt_none_op_id] at hr; exact hsp.2.2.2 a r hr⟩⟩
+        rw [opt_none_op_id] at hr; exact hsp.2.2.1.2 a r hr⟩,
+      fun p => by
+        change MappedPageOptRel (V.stateMem s) p (none • f.mappedPages p)
+        rw [opt_none_op_id]; exact hsp.2.2.2 p⟩
 
 theorem machineRelPropCore_op_regs {State Regs : Type} (V : LinuxCpuView State Regs)
     {s : State} {f : MachineFragCore Regs LinuxUR}
@@ -895,8 +929,7 @@ theorem machineRelPropCore_op_regs {State Regs : Type} (V : LinuxCpuView State R
     rw [opt_none_op_id] at hag; exact hanon a ag hag
   · change ExclOptRel _ (none • f.brk); rwa [opt_none_op_id]
   · change 0 + f.physBudget.val ≤ (V.stateOs s).physMemAvail; simpa using hphys
-  · intro fd x hx; change Iris.ORA.op (none : Option (Iris.DFrac × Iris.Agree (DiscreteVal FdEntry))) (f.fds fd) = some x at hx
-    rw [opt_none_op_id] at hx; exact hfds fd x hx
+  · exact fdsRel_op_left_no_fs rfl rfl rfl rfl rfl rfl hfds
   · change 0 + f.fdCredit.val ≤ freeDynamicFds (V.stateOs s).fs; simpa using hfdc
   · change ExclOptRel _ (none • f.stdin); rwa [opt_none_op_id]
   · change ExclOptRel _ (none • f.stdout); rwa [opt_none_op_id]
@@ -915,10 +948,13 @@ theorem machineRelPropCore_op_regs {State Regs : Type} (V : LinuxCpuView State R
         rw [opt_none_op_id] at hag; exact hsp.2.1 ag hag),
       ⟨fun a ag hag => by
         change Iris.ORA.op (none : Option CodeCellUR) (f.codeMem a) = some ag at hag
-        rw [opt_none_op_id] at hag; exact hsp.2.2.1 a ag hag,
+        rw [opt_none_op_id] at hag; exact hsp.2.2.1.1 a ag hag,
        fun a r hr => by
         change Iris.ORA.op (none : Option RxStageUR) (f.rxStage a) = some r at hr
-        rw [opt_none_op_id] at hr; exact hsp.2.2.2 a r hr⟩⟩
+        rw [opt_none_op_id] at hr; exact hsp.2.2.1.2 a r hr⟩,
+      fun p => by
+        change MappedPageOptRel (V.stateMem s) p (none • f.mappedPages p)
+        rw [opt_none_op_id]; exact hsp.2.2.2 p⟩
 
 theorem ghostUR_validN_op_groundGhost {g : GhostUR} {h : GroundHeap}
     (hg : ✓{0} g) (hv : h.GhostValid)
@@ -1458,17 +1494,19 @@ theorem extractGroundHeapCore_sub_op_groundWorld {State Regs : Type}
     ∀ (hw : ✓{0} (groundWorldCore V DivW h hv)), P 0 ⟨groundWorldCore V DivW h hv, hw⟩
 
 /-- State-indexed holding predicate: `P` holds at some valid `(◯V f, ε, g)` matching `s` and
-    projecting to `h` with `f.regs = none`. -/
+    projecting to `h` with `f.regs = none` and `f.exclMon = none`. -/
 @[expose] def GroundHoldsAtRawCore {State Regs : Type}
     (V : LinuxCpuView State Regs) (DivW : Type)
     (s : State) (h : GroundHeap) (P : Iris.UPred (WorldURCore V DivW)) : Prop :=
   ∃ (f : MachineFragCore Regs LinuxUR) (g : GhostUR) (hv : ✓{0} g)
     (hva : UserVaMappedCore V.vaCfg.vaLimit (V.stateMem s))
-    (hsig : SigStateInvCore (V.stateOs s)) (hinv : V.stateInv s) (_hregs : f.regs = none)
+    (hsig : SigStateInvCore (V.stateOs s)) (hinv : V.stateInv s)
+    (_hregs : f.regs = none) (_hmon : f.exclMon = none)
+    (_hhw_mon : f.hwMon.exclMonAddr = none) (hhw : HwMonRel V s f.hwMon)
     (hrel : MachineRelPropCore V s f),
     h = extractGroundHeapCore (V.stateMem s) f g ∧
     P 0 ⟨(◯V f, ((Iris.UORA.unit : StopTraceURCore State DivW), g)),
-      worldURCore_validN_of_rel_ghost V DivW hva hsig hrel hv hinv⟩
+      worldURCore_validN_of_rel_ghost V DivW hva hsig hrel hv hinv (by rw [_hmon]; trivial) hhw⟩
 
 namespace GroundHoldsExactCore
 
@@ -1529,7 +1567,7 @@ theorem to_holdsAt {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Typ
     GroundHoldsAtRawCore V DivW s h P := by
   obtain ⟨hv, hp'⟩ := hp
   refine ⟨groundPhysFragCore h.phys, groundGhostUR h hv, groundGhostUR_validN h hv,
-    hva, hsig, hinv, rfl, machineRelPropCore_groundPhysFragCore V hm.1,
+    hva, hsig, hinv, rfl, rfl, rfl, hwMonRel_unit V s, machineRelPropCore_groundPhysFragCore V hm.1,
     (extractGroundHeapCore_groundWorld hm).symm,
     hp' (groundWorldCore_validN_of_matches V DivW hva hsig hm hinv)⟩
 
@@ -1539,7 +1577,7 @@ theorem sep_holdsAt {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Ty
     (hp1 : GroundHoldsExactCore V DivW h1 P1) (hp2 : GroundHoldsAtRawCore V DivW s h2 P2) :
     GroundHoldsAtRawCore V DivW s (h1.union h2) iprop(P1 ∗ P2) := by
   obtain ⟨hv1, hp1'⟩ := hp1
-  obtain ⟨f2, g2, hvg2, hva, hsig, hinv, hregs2, hrel2, hh2, hp2'⟩ := hp2
+  obtain ⟨f2, g2, hvg2, hva, hsig, hinv, hregs2, hmon2, hhw_mon2, hhw2, hrel2, hh2, hp2'⟩ := hp2
   have hd_sym : h2.Disjoint h1 := GroundHeap.disjoint_symm hd
   have hrel_comb : MachineRelPropCore V s (groundPhysFragCore h1.phys • f2) := by
     rw [Iris.ORA.comm]
@@ -1554,6 +1592,15 @@ theorem sep_holdsAt {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Ty
   have hregs_comb : (groundPhysFragCore (Regs := Regs) h1.phys • f2).regs = none := by
     change Iris.ORA.op (none : Option (Iris.Excl (DiscreteVal Regs))) f2.regs = none
     rw [hregs2]; rfl
+  have hmon_comb : (groundPhysFragCore (Regs := Regs) h1.phys • f2).exclMon = none := by
+    change Iris.ORA.op (none : Option (Iris.Excl (DiscreteVal (Option Bool)))) f2.exclMon = none
+    rw [hmon2]; rfl
+  have hhw_eq_comb : (groundPhysFragCore (Regs := Regs) h1.phys • f2).hwMon = f2.hwMon :=
+    Iris.UORA.unit_left_id
+  have hhw_mon_comb : (groundPhysFragCore (Regs := Regs) h1.phys • f2).hwMon.exclMonAddr = none := by
+    rw [hhw_eq_comb]; exact hhw_mon2
+  have hhw_comb : HwMonRel V s (groundPhysFragCore (Regs := Regs) h1.phys • f2).hwMon :=
+    hhw_eq_comb.symm ▸ hhw2
   have hextract_eq :
       extractGroundHeapCore (V.stateMem s) (groundPhysFragCore h1.phys • f2)
         (groundGhostUR h1 hv1 • g2) =
@@ -1691,8 +1738,8 @@ theorem sep_holdsAt {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Ty
               | some (_, ag) => agreeValOpt ag | none => none) = _
             have hv1f : (groundNatMapView h1 hv1 γ).frag.car k = none := by simp [groundNatMapView, h1f]
             rw [hv1f, opt_none_op_id]
-  refine ⟨Iris.ORA.op (groundPhysFragCore h1.phys) f2, groundGhostUR h1 hv1 • g2, hg_comb,
-    hva, hsig, hinv, hregs_comb, hrel_comb, hextract_eq.symm, ?_⟩
+  refine ⟨groundPhysFragCore h1.phys • f2, groundGhostUR h1 hv1 • g2, hg_comb,
+    hva, hsig, hinv, hregs_comb, hmon_comb, hhw_mon_comb, hhw_comb, hrel_comb, hextract_eq.symm, ?_⟩
   refine ⟨groundWorldCore V DivW h1 hv1, (◯V f2, ((Iris.UORA.unit : StopTraceURCore State DivW), g2)), ?_,
     hp1' (groundWorldCore_validN_of_matches V DivW hva hsig hm1 hinv), hp2'⟩
   exact Iris.ORA.ordN_of_dist (Iris.OFE.Dist.of_eq (Prod.ext rfl (Prod.ext Iris.UORA.unit_left_id rfl)))
@@ -1717,46 +1764,46 @@ theorem or_elim {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
     {s : State} {h : GroundHeap} {P Q : Iris.UPred (WorldURCore V DivW)}
     (hp : GroundHoldsAtRawCore V DivW s h iprop(P ∨ Q)) :
     GroundHoldsAtRawCore V DivW s h P ∨ GroundHoldsAtRawCore V DivW s h Q := by
-  obtain ⟨f, g, hvg, hva, hsig, hinv, hregs, hrel, hh, hPQ⟩ := hp
+  obtain ⟨f, g, hvg, hva, hsig, hinv, hregs, hmon, hhw_mon, hhw, hrel, hh, hPQ⟩ := hp
   rcases hPQ with hP | hQ
-  · exact Or.inl ⟨f, g, hvg, hva, hsig, hinv, hregs, hrel, hh, hP⟩
-  · exact Or.inr ⟨f, g, hvg, hva, hsig, hinv, hregs, hrel, hh, hQ⟩
+  · exact Or.inl ⟨f, g, hvg, hva, hsig, hinv, hregs, hmon, hhw_mon, hhw, hrel, hh, hP⟩
+  · exact Or.inr ⟨f, g, hvg, hva, hsig, hinv, hregs, hmon, hhw_mon, hhw, hrel, hh, hQ⟩
 
 theorem matches_mem {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
     {s : State} {h : GroundHeap} {P : Iris.UPred (WorldURCore V DivW)}
     (hp : GroundHoldsAtRawCore V DivW s h P) : h.Matches (V.stateMem s) := by
-  obtain ⟨f, g, hvg, _, _, _, _, hrel, rfl, _⟩ := hp
+  obtain ⟨f, g, hvg, _, _, _, _, _, _, _, hrel, rfl, _⟩ := hp
   exact extractGroundHeapCore_matches V hrel hvg
 
 theorem entails {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
     {s : State} {h : GroundHeap} {P Q : Iris.UPred (WorldURCore V DivW)}
     (hent : P ⊢ Q) (hp : GroundHoldsAtRawCore V DivW s h P) :
     GroundHoldsAtRawCore V DivW s h Q := by
-  obtain ⟨f, g, hvg, hva, hsig, hinv, hregs, hrel, hh, hP⟩ := hp
-  exact ⟨f, g, hvg, hva, hsig, hinv, hregs, hrel, hh, hent 0 _ hP⟩
+  obtain ⟨f, g, hvg, hva, hsig, hinv, hregs, hmon, hhw_mon, hhw, hrel, hh, hP⟩ := hp
+  exact ⟨f, g, hvg, hva, hsig, hinv, hregs, hmon, hhw_mon, hhw, hrel, hh, hent 0 _ hP⟩
 
 theorem exists_elim {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
     {α : Sort _} {s : State} {h : GroundHeap} {Φ : α → Iris.UPred (WorldURCore V DivW)}
     (hp : GroundHoldsAtRawCore V DivW s h iprop(∃ x, Φ x)) :
     ∃ x : α, GroundHoldsAtRawCore V DivW s h (Φ x) := by
-  obtain ⟨f, g, hvg, hva, hsig, hinv, hregs, hrel, hh, Q, ⟨x, hQ⟩, hPx⟩ := hp
+  obtain ⟨f, g, hvg, hva, hsig, hinv, hregs, hmon, hhw_mon, hhw, hrel, hh, Q, ⟨x, hQ⟩, hPx⟩ := hp
   subst hQ
-  exact ⟨x, f, g, hvg, hva, hsig, hinv, hregs, hrel, hh, hPx⟩
+  exact ⟨x, f, g, hvg, hva, hsig, hinv, hregs, hmon, hhw_mon, hhw, hrel, hh, hPx⟩
 
 theorem pure_elim {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
     {s : State} {h : GroundHeap} {φ : Prop}
     (hp : GroundHoldsAtRawCore V DivW s h iprop(⌜φ⌝)) : φ := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, hφ⟩ := hp
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, hφ⟩ := hp
   exact hφ
 
 theorem pure_sep_elim {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
     {s : State} {h : GroundHeap} {φ : Prop} {P : Iris.UPred (WorldURCore V DivW)}
     (hp : GroundHoldsAtRawCore V DivW s h iprop(⌜φ⌝ ∗ P)) :
     φ ∧ GroundHoldsAtRawCore V DivW s h P := by
-  obtain ⟨f, g, hvg, hva, hsig, hinv, hregs, hrel, hh, w1, w2, hdist, hφ, hP⟩ := hp
+  obtain ⟨f, g, hvg, hva, hsig, hinv, hregs, hmon, hhw_mon, hhw, hrel, hh, w1, w2, hdist, hφ, hP⟩ := hp
   have hle : w2 ≼ₒ{0} (◯V f, ((Iris.UORA.unit : StopTraceURCore State DivW), g)) :=
     (Iris.IncOrd.incN_ordN (Iris.ORA.incN_op_right 0 w1 w2)).trans hdist
-  exact ⟨hφ, f, g, hvg, hva, hsig, hinv, hregs, hrel, hh, Iris.UPred.mono P hP hle (Nat.le_refl 0)⟩
+  exact ⟨hφ, f, g, hvg, hva, hsig, hinv, hregs, hmon, hhw_mon, hhw, hrel, hh, Iris.UPred.mono P hP hle (Nat.le_refl 0)⟩
 
 /-- Exact peeling of an `ownM (groundWorldCore V DivW h1 hv1)` left conjunct with zero excess junk. -/
 theorem peel_ownM {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
@@ -1764,7 +1811,7 @@ theorem peel_ownM {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type
     {P2 : Iris.UPred (WorldURCore V DivW)}
     (hp : GroundHoldsAtRawCore V DivW s h iprop(UPred.ownM (groundWorldCore V DivW h1 hv1) ∗ P2)) :
     ∃ h2, h1.Disjoint h2 ∧ (h1.union h2).Sub h ∧ GroundHoldsAtRawCore V DivW s h2 P2 := by
-  obtain ⟨f, g, hvg, hva, hsig, hinv, hregs, hrel, hh, w1, w2, hord, hinc_ord, hP2⟩ := hp
+  obtain ⟨f, g, hvg, hva, hsig, hinv, hregs, hmon, hhw_mon, hhw, hrel, hh, w1, w2, hord, hinc_ord, hP2⟩ := hp
   obtain ⟨r0, hdist⟩ := Iris.OrdIncN.ordN_incN hord
   obtain ⟨r1, hinc⟩ := Iris.OrdIncN.ordN_incN hinc_ord
   let r := r1 • r0
@@ -1800,10 +1847,19 @@ theorem peel_ownM {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type
     rw [hregs] at hr
     change none = Iris.ORA.op none f2.regs at hr
     rw [opt_none_op_id] at hr; exact hr.symm
+  have hmon2 : f2.exclMon = none := by
+    have hm := congrArg MachineFragCore.exclMon hf_eq
+    rw [hmon] at hm
+    change none = Iris.ORA.op none f2.exclMon at hm
+    rw [opt_none_op_id] at hm; exact hm.symm
+  have hhw_eq : f.hwMon = f2.hwMon :=
+    (congrArg MachineFragCore.hwMon hf_eq).trans Iris.UORA.unit_left_id
+  have hhw_mon2 : f2.hwMon.exclMonAddr = none := hhw_eq ▸ hhw_mon
+  have hhw2 : HwMonRel V s f2.hwMon := hhw_eq ▸ hhw
   have hg_op : ✓{0} (groundGhostUR h1 hv1 • gr) := hgr_eq ▸ hvg
   have hgr_v : ✓{0} gr := cmra_validN_op_right hg_op
   have hP2' : P2 0 ⟨(◯V f2, ((Iris.UORA.unit : StopTraceURCore State DivW), gr)),
-      worldURCore_validN_of_rel_ghost V DivW hva hsig hrel2 hgr_v hinv⟩ :=
+      worldURCore_validN_of_rel_ghost V DivW hva hsig hrel2 hgr_v hinv (by rw [hmon2]; trivial) hhw2⟩ :=
     Iris.UPred.mono P2 hP2 (Iris.IncOrd.incN_ordN ⟨r, Iris.OFE.Dist.of_eq (h_rw2.symm.trans Iris.ORA.comm)⟩) (Nat.le_refl 0)
   have hd : h1.Disjoint (extractGroundHeapCore (V.stateMem s) f2 gr) :=
     GroundHeap.disjoint_symm
@@ -1814,7 +1870,7 @@ theorem peel_ownM {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type
     rw [hh, hf_eq, hgr_eq]
     exact extractGroundHeapCore_sub_op_groundWorld V hrel_op hg_op
   exact ⟨extractGroundHeapCore (V.stateMem s) f2 gr, hd, hsub,
-    f2, gr, hgr_v, hva, hsig, hinv, hregs2, hrel2, rfl, hP2'⟩
+    f2, gr, hgr_v, hva, hsig, hinv, hregs2, hmon2, hhw_mon2, hhw2, hrel2, rfl, hP2'⟩
 
 /-- Peel a `ptsToUninit` / `fragPtsToUninitCore` left conjunct cleanly with zero excess junk. -/
 theorem peel_fragPtsToUninit {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
@@ -1826,7 +1882,7 @@ theorem peel_fragPtsToUninit {State Regs : Type} {V : LinuxCpuView State Regs} {
       { phys := fun a => if (a - addr).toNat < len then some (.rw ((V.stateMem s).read8 a)) else none }
     ∃ h2, h1.Disjoint h2 ∧ (h1.union h2).Sub h ∧ GroundHoldsAtRawCore V DivW s h2 P2 := by
   intro h1
-  obtain ⟨f, g, hvg, hva, hsig, hinv, hregs, hrel, hh, w1, w2, hord, hinc_ord, hP2⟩ := hp
+  obtain ⟨f, g, hvg, hva, hsig, hinv, hregs, hmon, hhw_mon, hhw, hrel, hh, w1, w2, hord, hinc_ord, hP2⟩ := hp
   obtain ⟨r0, hdist⟩ := Iris.OrdIncN.ordN_incN hord
   obtain ⟨r1, hinc⟩ := Iris.OrdIncN.ordN_incN hinc_ord
   let r := r1 • r0
@@ -1862,6 +1918,14 @@ theorem peel_fragPtsToUninit {State Regs : Type} {V : LinuxCpuView State Regs} {
     have hr := congrArg MachineFragCore.regs hf_eq
     rw [hregs] at hr; change none = Iris.ORA.op none f2.regs at hr
     rw [opt_none_op_id] at hr; exact hr.symm
+  have hmon2 : f2.exclMon = none := by
+    have hm := congrArg MachineFragCore.exclMon hf_eq
+    rw [hmon] at hm; change none = Iris.ORA.op none f2.exclMon at hm
+    rw [opt_none_op_id] at hm; exact hm.symm
+  have hhw_eq : f.hwMon = f2.hwMon :=
+    (congrArg MachineFragCore.hwMon hf_eq).trans Iris.UORA.unit_left_id
+  have hhw_mon2 : f2.hwMon.exclMonAddr = none := hhw_eq ▸ hhw_mon
+  have hhw2 : HwMonRel V s f2.hwMon := hhw_eq ▸ hhw
   have hf2_disj : ∀ a, (a - addr).toNat < len → f2.dataMem a = none := by
     intro a ha
     cases hfa : f2.dataMem a with
@@ -1874,7 +1938,7 @@ theorem peel_fragPtsToUninit {State Regs : Type} {V : LinuxCpuView State Regs} {
       have hcell := hrel_op.2.2.1 a _ hcomb
       rcases c2 with (⟨⟨_⟩⟩ | _) | ⟨_, _⟩ | _ <;> exact False.elim hcell
   have hP2' : P2 0 ⟨(◯V f2, ((Iris.UORA.unit : StopTraceURCore State DivW), g)),
-      worldURCore_validN_of_rel_ghost V DivW hva hsig hrel2 hvg hinv⟩ :=
+      worldURCore_validN_of_rel_ghost V DivW hva hsig hrel2 hvg hinv (by rw [hmon2]; trivial) hhw2⟩ :=
     Iris.UPred.mono P2 hP2 (Iris.IncOrd.incN_ordN ⟨r, Iris.OFE.Dist.of_eq (h_rw2.symm.trans Iris.ORA.comm)⟩) (Nat.le_refl 0)
   have hd : h1.Disjoint (extractGroundHeapCore (V.stateMem s) f2 g) := by
     refine ⟨fun a => ?_, fun _ => .inl rfl, fun _ _ => .inl rfl, fun _ _ _ _ hp => ?_⟩
@@ -1901,7 +1965,7 @@ theorem peel_fragPtsToUninit {State Regs : Type} {V : LinuxCpuView State Regs} {
         simp only [fragPtsToUninitCore, hlen, ↓reduceIte, ha]; exact opt_none_op_id _
       rw [hcomb]; exact .inl hc
   exact ⟨extractGroundHeapCore (V.stateMem s) f2 g, hd, hsub,
-    f2, g, hvg, hva, hsig, hinv, hregs2, hrel2, rfl, hP2'⟩
+    f2, g, hvg, hva, hsig, hinv, hregs2, hmon2, hhw_mon2, hhw2, hrel2, rfl, hP2'⟩
 
 private theorem machineRelPropCore_of_ownFrag_sep {State Regs : Type}
     {V : LinuxCpuView State Regs} {DivW : Type}
@@ -1909,7 +1973,7 @@ private theorem machineRelPropCore_of_ownFrag_sep {State Regs : Type}
     {P2 : Iris.UPred (WorldURCore V DivW)}
     (hp : GroundHoldsAtRawCore V DivW s h iprop(ownFragCore V DivW f1 ∗ P2)) :
     MachineRelPropCore V s f1 := by
-  obtain ⟨f, g, _, _, _, _, _, hrel, _, w1, w2, hord, hinc_ord, _⟩ := hp
+  obtain ⟨f, g, _, _, _, _, _, _, _, _, hrel, _, w1, w2, hord, hinc_ord, _⟩ := hp
   obtain ⟨r0, hdist⟩ := Iris.OrdIncN.ordN_incN hord
   obtain ⟨r1, hinc⟩ := Iris.OrdIncN.ordN_incN hinc_ord
   have h1 := Iris.OFE.Discrete.discrete_0 hdist
@@ -1978,7 +2042,7 @@ private theorem machineRelPropCore_of_ownFrag {State Regs : Type}
     {s : State} {h : GroundHeap} {f1 : MachineFragCore Regs LinuxUR}
     (hp : GroundHoldsAtRawCore V DivW s h (ownFragCore V DivW f1)) :
     MachineRelPropCore V s f1 := by
-  obtain ⟨f, _, _, _, _, _, _, hrel, _, hinc_ord⟩ := hp
+  obtain ⟨f, _, _, _, _, _, _, _, _, _, hrel, _, hinc_ord⟩ := hp
   obtain ⟨r1, hinc⟩ := Iris.OrdIncN.ordN_incN hinc_ord
   have h1 := Iris.OFE.Discrete.discrete_0 hinc
   dsimp only at h1
@@ -2058,12 +2122,12 @@ theorem tpidrOwn_full_holdsAt {State Regs : Type} (V : LinuxCpuView State Regs) 
   have hrel : MachineRelPropCore V s (fragTpidrCore (.own 1) (V.stateTpidr s)) := by
     refine ⟨trivial, ⟨Iris.DFrac.valid_own_one, rfl⟩,
       (fun _ _ h => nomatch h), (fun _ _ h => nomatch h),
-      (fun _ _ h => nomatch h), trivial, Nat.zero_le _, (fun _ _ h => nomatch h), Nat.zero_le _,
+      (fun _ _ h => nomatch h), trivial, Nat.zero_le _, fdsRel_unit (V.stateOs s).fs, Nat.zero_le _,
       trivial, trivial, trivial, trivial, ?_, trivial, trivial, (fun _ h => nomatch h),
-      trivial, trivial, (fun _ h => nomatch h), icacheRelCore_unit V s⟩
+      trivial, trivial, (fun _ h => nomatch h), icacheRelCore_unit V s, (fun _ => trivial)⟩
     exact ⟨.gib64, fun g' _ => by cases g' <;> exact VaPool.empty_unit, Or.inl VaPool.empty_unit⟩
   refine ⟨fragTpidrCore (.own 1) (V.stateTpidr s), Iris.UORA.unit, Iris.UORA.unit_valid.validN,
-    hva, hsig, hinv, rfl, hrel, ?_, Iris.ORA.ordN_refl _⟩
+    hva, hsig, hinv, rfl, rfl, rfl, hwMonRel_unit V s, hrel, ?_, Iris.ORA.ordN_refl _⟩
   exact GroundHeap.ext (funext fun _ => rfl) (funext fun _ => rfl) (funext fun _ => funext fun _ => rfl)
 
 /-- Mint full physical-memory budget and initial VA-slot credits for state `s` on the empty
@@ -2082,16 +2146,19 @@ theorem physMem_vaSlotsAt_holdsAt {State Regs : Type} (V : LinuxCpuView State Re
   have hrel : MachineRelPropCore V s f := by
     refine ⟨trivial, trivial,
       (fun _ _ h => nomatch h), (fun _ _ h => nomatch h),
-      (fun _ _ h => nomatch h), trivial, ?_, (fun _ _ h => nomatch h), Nat.zero_le _,
+      (fun _ _ h => nomatch h), trivial, ?_,
+      fdsRel_op_left_no_fs rfl rfl rfl rfl rfl rfl
+        (fdsRel_of_fs_fields_eq rfl rfl rfl rfl rfl rfl (fdsRel_unit (V.stateOs s).fs)),
+      Nat.zero_le _,
       trivial, trivial, trivial, trivial, ?_, trivial, trivial, (fun _ h => nomatch h),
-      trivial, trivial, (fun _ h => nomatch h), icacheRelCore_unit V s⟩
+      trivial, trivial, (fun _ h => nomatch h), icacheRelCore_unit V s, (fun _ => trivial)⟩
     · change (V.stateOs s).physMemAvail + 0 ≤ (V.stateOs s).physMemAvail
       exact Nat.le_refl _
     · have hva_eq : f.vaSlots = VaAccount.ofPool g { val := freeVaSlotsAtCore V.vaCfg g (V.stateMem s) } := by
         cases g <;> (change ({} : VaAccount) • _ = _; exact Iris.UORA.unit_left_id)
       rw [hva_eq]
       exact vaSlotsRelCore_freeVaSlots_at V.vaCfg g (V.stateMem s)
-  refine ⟨f, Iris.UORA.unit, Iris.UORA.unit_valid.validN, hva, hsig, hinv, rfl, hrel, ?_, ?_⟩
+  refine ⟨f, Iris.UORA.unit, Iris.UORA.unit_valid.validN, hva, hsig, hinv, rfl, rfl, rfl, hwMonRel_unit V s, hrel, ?_, ?_⟩
   · exact GroundHeap.ext (funext fun _ => rfl) (funext fun _ => rfl) (funext fun _ => funext fun _ => rfl)
   · rw [← ownFragCore_op V DivW]
     exact Iris.ORA.ordN_refl _
@@ -2104,19 +2171,36 @@ theorem of_frag_bupd {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : T
     (hsig : SigStateInvCore (V.stateOs s0))
     (hrel0 : MachineRelPropCore V s0 f0)
     (hupd : ownFragCore V DivW f0 ⊢ |==> iprop(ownFragCore V DivW (fragRegsCore rb) ∗ P))
-    (hinv : V.stateInv s0 := by trivial) :
+    (hinv : V.stateInv s0 := by trivial)
+    (hmon0 : ✓ f0.exclMon := by first | assumption | trivial)
+    (hhw0 : HwMonRel V s0 f0.hwMon := by first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
     rb = V.stateRegs s0 ∧
       ∃ h, h.Matches (V.stateMem s0) ∧ GroundHoldsAtRawCore V DivW s0 h P := by
+  let mon0 : Bool :=
+    match f0.exclMon with
+    | some (.excl ⟨some b⟩) => b
+    | _ => false
+  have hmon0_rel : ExclMonOptRel mon0 f0.exclMon := by
+    dsimp only [mon0]
+    cases h : f0.exclMon with
+    | none => trivial
+    | some e =>
+      cases e with
+      | excl v =>
+        cases hv : v.val with
+        | none => cases v; cases hv; trivial
+        | some b => cases v; cases hv; rfl
+      | invalid => rw [h] at hmon0; exact False.elim hmon0
   let x0 : WorldURCore V DivW :=
     (◯V f0, ((Iris.UORA.unit : StopTraceURCore State DivW), Iris.UORA.unit))
   let xf : WorldURCore V DivW :=
-    (authStateCore V s0, ((Iris.UORA.unit : StopTraceURCore State DivW), Iris.UORA.unit))
+    (authStateMonCore V mon0 s0, ((Iris.UORA.unit : StopTraceURCore State DivW), Iris.UORA.unit))
   have hv0 : ✓{0} x0 :=
-    worldURCore_validN_of_rel_ghost V DivW hva hsig hrel0 Iris.UORA.unit_valid.validN hinv
+    worldURCore_validN_of_rel_ghost V DivW hva hsig hrel0 Iris.UORA.unit_valid.validN hinv hmon0 hhw0
   have hvf : ✓{0} (x0 • xf) := by
     refine ⟨?_, ⟨Iris.UORA.unit_valid.validN, Iris.UORA.unit_valid.validN⟩⟩
     rw [Iris.ORA.comm]
-    exact (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelCore V) (n := 0)).mpr ⟨hva, hsig, hinv, hrel0⟩
+    exact (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelCore V) (n := 0)).mpr ⟨hva, hsig, hinv, hrel0, hmon0_rel, hhw0⟩
   have hown0 : ownFragCore V DivW f0 0 ⟨x0, hv0⟩ := Iris.ORA.ordN_refl _
   have hbupd := hupd 0 ⟨x0, hv0⟩ hown0
   rcases hbupd 0 xf (Nat.le_refl 0) hvf with ⟨y, hvy, w1, w2, hord, hinc_ord, hP⟩
@@ -2132,7 +2216,7 @@ theorem of_frag_bupd {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : T
   rcases h_rw2 : r • w2 with ⟨mr, str, gr⟩
   have hvy_op : ✓{0} ((machineFragWorldCore V DivW (fragRegsCore rb) • (mr, (str, gr))) • xf) := by
     rw [← h_rw2, ← heq]; exact hvy
-  have hmr_v : ✓{0} (((◯V (fragRegsCore rb) : MachineURCore V) • mr) • authStateCore V s0) := hvy_op.1
+  have hmr_v : ✓{0} (((◯V (fragRegsCore rb) : MachineURCore V) • mr) • authStateMonCore V mon0 s0) := hvy_op.1
   rcases mr with ⟨ma, f2⟩
   have hma_none : ma = none := by
     cases ma with
@@ -2142,18 +2226,28 @@ theorem of_frag_bupd {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : T
       have hcomm : ✓{0} (Iris.ORA.op
           (Iris.ORA.op (◯V (fragRegsCore rb) : MachineURCore V)
             (Iris.View.mk (some (dq, ag)) f2 : MachineURCore V))
-          (authStateCore V s0)) := hmr_v
-      dsimp only [Iris.ORA.ValidN, Iris.View.ValidN, Iris.ORA.op, Iris.View.Op, authStateCore, Iris.optionOp] at hcomm
+          (authStateMonCore V mon0 s0)) := hmr_v
+      dsimp only [Iris.ORA.ValidN, Iris.View.ValidN, Iris.ORA.op, Iris.View.Op, authStateMonCore,
+        authStateOomMonCore, Iris.optionOp] at hcomm
       exact False.elim (dfrac_not_validN_op_own_one dq hcomm.1)
   subst hma_none
   have hauth_rel : UserVaMappedCore V.vaCfg.vaLimit (V.stateMem s0) ∧
       SigStateInvCore (V.stateOs s0) ∧
       V.stateInv s0 ∧
-      MachineRelPropCore V s0 (fragRegsCore rb • f2) := by
-    have hcomm : ✓{0} (Iris.ORA.op (authStateCore V s0) (◯V (fragRegsCore rb • f2))) :=
-      Iris.ORA.comm (x := (◯V (fragRegsCore rb • f2) : MachineURCore V)) (y := authStateCore V s0) ▸ hmr_v
+      MachineRelPropCore V s0 (fragRegsCore rb • f2) ∧
+      ExclMonOptRel mon0 (fragRegsCore rb • f2).exclMon ∧
+      HwMonRel V s0 (fragRegsCore rb • f2).hwMon := by
+    have hcomm : ✓{0} (Iris.ORA.op (authStateMonCore V mon0 s0) (◯V (fragRegsCore rb • f2))) :=
+      Iris.ORA.comm (x := (◯V (fragRegsCore rb • f2) : MachineURCore V)) (y := authStateMonCore V mon0 s0) ▸ hmr_v
     exact (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelCore V) (n := 0)).mp hcomm
-  have hrel_op : MachineRelPropCore V s0 (fragRegsCore rb • f2) := hauth_rel.2.2.2
+  have hrel_op : MachineRelPropCore V s0 (fragRegsCore rb • f2) := hauth_rel.2.2.2.1
+  have hmon_f2 : f2.exclMon = none :=
+    (exclMonOptRel_op_some_frame_none hauth_rel.2.2.2.2.1).1
+  have hhw_all : HwMonRel V s0 ((fragRegsCore rb).hwMon • f2.hwMon) := hauth_rel.2.2.2.2.2
+  have hhw_mon_f2 : f2.hwMon.exclMonAddr = none :=
+    (exclMonAddrRel_op_some_frame_none hhw_all.1).1
+  have hhw_f2 : HwMonRel V s0 f2.hwMon :=
+    hwMonRel_mono_left V (Iris.ORA.comm (x := (fragRegsCore rb).hwMon) (y := f2.hwMon) ▸ hhw_all)
   have hregs_f2 : f2.regs = none := by
     cases hrf : f2.regs with
     | none => rfl
@@ -2178,11 +2272,11 @@ theorem of_frag_bupd {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : T
   have hP_rw2 : P 0 ⟨((◯V f2 : MachineURCore V), (str, gr)), hvy_rw2⟩ :=
     Iris.UPred.mono P hP (Iris.IncOrd.incN_ordN ⟨r, Iris.OFE.Dist.of_eq (h_rw2.symm.trans Iris.ORA.comm)⟩) (Nat.le_refl 0)
   have hP_clean : P 0 ⟨((◯V f2 : MachineURCore V), ((Iris.UORA.unit : StopTraceURCore State DivW), gr)),
-      worldURCore_validN_of_rel_ghost V DivW hva hsig hrel2 hgr_v hinv⟩ :=
+      worldURCore_validN_of_rel_ghost V DivW hva hsig hrel2 hgr_v hinv (by rw [hmon_f2]; trivial) hhw_f2⟩ :=
     hns 0 _ hvy_rw2 hP_rw2
   exact ⟨hrb_eq, extractGroundHeapCore (V.stateMem s0) f2 gr,
     extractGroundHeapCore_matches V hrel2 hgr_v,
-    f2, gr, hgr_v, hva, hsig, hinv, hregs_f2, hrel2, rfl, hP_clean⟩
+    f2, gr, hgr_v, hva, hsig, hinv, hregs_f2, hmon_f2, hhw_mon_f2, hhw_f2, hrel2, rfl, hP_clean⟩
 
 end GroundHoldsAtRawCore
 
@@ -2300,16 +2394,16 @@ theorem groundGhostUR_singletonAuth (γ : Nat) (m : Nat → Option (List (BitVec
 
 /-! ## World-Level Helpers for Ground Adequacy (Model-Independent) -/
 
-/-- Step-0 world extraction for a ground continuation over any `LinuxCpuView State Regs` and
-    program-counter projection `statePc : State → BitVec 64`. -/
-theorem ground_continuation_extract_core {State Regs : Type}
+/-- Exclusive-monitor-aware step-0 world extraction for a ground continuation over any
+    `LinuxCpuView State Regs` and program-counter projection `statePc : State → BitVec 64`. -/
+theorem ground_continuation_extract_mon_core {State Regs : Type}
     (V : LinuxCpuView State Regs) (DivW : Type) (statePc : State → BitVec 64)
     {h_frame : GroundHeap} {hm_frame_ghost : h_frame.GhostValid}
     {P_reg : BitVec 64 → Regs → Prop}
     {R_post : BitVec 64 → Regs → Iris.UPred (WorldURCore V DivW)}
     (hns : ∀ pc' rb', NoStopUPredCore V DivW (R_post pc' rb'))
-    {pc' : BitVec 64} {box : DiscreteVal (StopPredCore State)} {horizon : Option Nat}
-    {tr : List State} {sf : State} :
+    {pc' : BitVec 64} {box : DiscreteVal (StopPredMonCore State)} {horizon : Option Nat}
+    {tr : List State} {mon : Bool} {sf : State} :
     let onStop : State → Prop := fun st =>
       ∃ h_post : GroundHeap,
         P_reg (statePc st) (V.stateRegs st) ∧
@@ -2320,8 +2414,8 @@ theorem ground_continuation_extract_core {State Regs : Type}
           UPred.ownM (groundWorldCore V DivW h_frame hm_frame_ghost)) ∗
         (∃ rb', ⌜P_reg pc' rb'⌝ ∗ ownFragCore V DivW (fragRegsCore rb') ∗ R_post pc' rb')) ∗
         ⌜V.stateStatus sf = .Running ∧ statePc sf = pc' ∧ tr.getLast? = some sf⌝) ∗
-        (StateInterpCore V DivW sf ∗ StopTraceInterpHCore V DivW box.val horizon tr)) ⊢
-      (⌜V.stateStatus sf = .Running ∧ box.val tr sf⌝ : Iris.UPred (WorldURCore V DivW)) := by
+        (StateInterpCore V DivW sf ∗ StopTraceInterpHMonCore V DivW box.val horizon tr)) ⊢
+      (⌜V.stateStatus sf = .Running ∧ box.val mon tr sf⌝ : Iris.UPred (WorldURCore V DivW)) := by
   intro onStop n ⟨w, hw⟩ hsat
   have hw0_valid : ✓{0} w := Iris.ORA.validN_of_le (Nat.zero_le n) hw
   have hsat0 :
@@ -2329,7 +2423,7 @@ theorem ground_continuation_extract_core {State Regs : Type}
             UPred.ownM (groundWorldCore V DivW h_frame hm_frame_ghost)) ∗
           (∃ rb', ⌜P_reg pc' rb'⌝ ∗ ownFragCore V DivW (fragRegsCore rb') ∗ R_post pc' rb')) ∗
           ⌜V.stateStatus sf = .Running ∧ statePc sf = pc' ∧ tr.getLast? = some sf⌝) ∗
-          (StateInterpCore V DivW sf ∗ StopTraceInterpHCore V DivW box.val horizon tr)) 0 ⟨w, hw0_valid⟩ :=
+          (StateInterpCore V DivW sf ∗ StopTraceInterpHMonCore V DivW box.val horizon tr)) 0 ⟨w, hw0_valid⟩ :=
     Iris.UPred.mono _ hsat (Iris.ORA.ordN_refl w) (Nat.zero_le n)
   rcases hsat0 with ⟨wA, wSI, hdw_ord, hA, hSI⟩
   rcases hA with ⟨wB, wPure, hdwA_ord, hB, hrun_pc⟩
@@ -2357,7 +2451,7 @@ theorem ground_continuation_extract_core {State Regs : Type}
       (Iris.ORA.op r5 (Iris.ORA.op r6 (Iris.ORA.op rState (Iris.ORA.op rTrace
         (Iris.ORA.op rStop (Iris.ORA.op rFr (Iris.ORA.op rRegs (Iris.ORA.op wPure wPReg))))))))))))
   have hw_eq : w =
-      Iris.ORA.op (authStateCore V sf, (authStopTraceHCore box.val horizon tr, (Iris.UORA.unit : GhostUR)))
+      Iris.ORA.op (authStateCore V sf, (authStopTraceHMonCore box.val horizon tr, (Iris.UORA.unit : GhostUR)))
         (Iris.ORA.op (Iris.UORA.unit, (fragStopAllowedCore onStop, (Iris.UORA.unit : GhostUR)))
           (Iris.ORA.op (groundWorldCore V DivW h_frame hm_frame_ghost)
             (Iris.ORA.op (machineFragWorldCore V DivW (fragRegsCore rb'))
@@ -2376,32 +2470,32 @@ theorem ground_continuation_extract_core {State Regs : Type}
     have e11 := Iris.OFE.Discrete.discrete_0 hincRegs
     dsimp only at e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11
     have hsi_eq :
-        (authStateCore V sf, (authStopTraceHCore box.val horizon tr, (Iris.UORA.unit : GhostUR))) =
+        (authStateCore V sf, (authStopTraceHMonCore box.val horizon tr, (Iris.UORA.unit : GhostUR))) =
         Iris.ORA.op
           (authStateCore V sf, ((Iris.UORA.unit : StopTraceURCore State DivW), (Iris.UORA.unit : GhostUR)))
-          ((Iris.UORA.unit : MachineURCore V), (authStopTraceHCore box.val horizon tr, (Iris.UORA.unit : GhostUR))) :=
+          ((Iris.UORA.unit : MachineURCore V), (authStopTraceHMonCore box.val horizon tr, (Iris.UORA.unit : GhostUR))) :=
       Prod.ext ucmra_unit_right_id.symm
         (Prod.ext Iris.UORA.unit_left_id.symm Iris.UORA.unit_left_id.symm)
     rw [e0, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, hsi_eq]
-    dsimp only [rRest, StateInterpCore, StopTraceInterpHCore, ownStopAllowedCore, ownStopTraceCore,
-      ownFragCore, stopTraceWorldCore, fragStopAllowedCore]
+    dsimp only [rRest, StateInterpCore, StopTraceInterpHMonCore, ownStopAllowedCore, ownStopTraceCore,
+      ownStopTraceMonCore, ownFragCore, stopTraceWorldCore, fragStopAllowedCore, fragStopTraceCore]
     ac_rfl
   have hw0 : ✓{0} w := hw0_valid
   rw [hw_eq] at hw0
-  have hstop_v : ✓{0} (Iris.ORA.op (authStopTraceHCore (DivW := DivW) box.val horizon tr)
+  have hstop_v : ✓{0} (Iris.ORA.op (authStopTraceHMonCore (DivW := DivW) box.val horizon tr)
       (fragStopAllowedCore onStop)) := by
-    have hv_st : ✓{0} (Iris.ORA.op (authStopTraceHCore (DivW := DivW) box.val horizon tr)
+    have hv_st : ✓{0} (Iris.ORA.op (authStopTraceHMonCore (DivW := DivW) box.val horizon tr)
         (Iris.ORA.op (fragStopAllowedCore onStop)
           (Iris.ORA.op (groundWorldCore V DivW h_frame hm_frame_ghost).2.1
             (Iris.ORA.op (machineFragWorldCore V DivW (fragRegsCore rb')).2.1
               (Iris.ORA.op wRPost.2.1 rRest.2.1))))) := hw0.2.1
     exact Iris.ORA.validN_op_left
-      (Iris.ORA.assoc (x := authStopTraceHCore (DivW := DivW) box.val horizon tr)
+      (Iris.ORA.assoc (x := authStopTraceHMonCore (DivW := DivW) box.val horizon tr)
         (y := fragStopAllowedCore onStop) ▸ hv_st)
-  have hbox_eq : box.val = fun _ st => onStop st := by
+  have hbox_eq : box.val = fun _ _ st => onStop st := by
     have hrel_st := (Iris.View.auth_one_op_frag_validN_iff (R := StopTraceViewRelCore State DivW) (n := 0)).mp hstop_v
-    have hag := hrel_st.1 (Iris.toAgree (DiscreteVal.mk (Sum.inl (fun (_ : List State) (st : State) => onStop st) : Sum (StopPredCore State) (State → Prop)))) rfl
-    have heq : Sum.inl box.val = (Sum.inl (fun (_ : List State) (st : State) => onStop st) : Sum (StopPredCore State) (State → Prop)) :=
+    have hag := hrel_st.1 (Iris.toAgree (DiscreteVal.mk (Sum.inl (fun (_ : Bool) (_ : List State) (st : State) => onStop st) : Sum (StopPredMonCore State) (Bool → State → Prop)))) rfl
+    have heq : Sum.inl box.val = (Sum.inl (fun (_ : Bool) (_ : List State) (st : State) => onStop st) : Sum (StopPredMonCore State) (Bool → State → Prop)) :=
       congrArg DiscreteVal.val (Iris.toAgree.inj hag.symm)
     injection heq
   rcases wRPost with ⟨mPost, stPost, gPost⟩
@@ -2438,9 +2532,25 @@ theorem ground_continuation_extract_core {State Regs : Type}
       SigStateInvCore (V.stateOs sf) ∧
       V.stateInv sf ∧
       MachineRelPropCore V sf
-        (Iris.ORA.op (groundPhysFragCore h_frame.phys) (Iris.ORA.op (fragRegsCore rb') fPost)) :=
+        (Iris.ORA.op (groundPhysFragCore h_frame.phys) (Iris.ORA.op (fragRegsCore rb') fPost)) ∧
+      ExclMonOptRel false
+        (Iris.ORA.op (groundPhysFragCore h_frame.phys) (Iris.ORA.op (fragRegsCore rb') fPost)).exclMon ∧
+      HwMonRel V sf
+        (Iris.ORA.op (groundPhysFragCore h_frame.phys) (Iris.ORA.op (fragRegsCore rb') fPost)).hwMon :=
     (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelCore V) (n := 0)).mp hm_tot
-  obtain ⟨hsf_va, hsf_sig, hsf_inv, hrel_all⟩ := hmach
+  obtain ⟨hsf_va, hsf_sig, hsf_inv, hrel_all, hmon_all, hhw_all⟩ := hmach
+  have hmon_post : fPost.exclMon = none := by
+    change ExclMonOptRel false
+      (Iris.ORA.op (none : Option (Iris.Excl (DiscreteVal (Option Bool))))
+        (Iris.ORA.op (some (Iris.Excl.excl ⟨none⟩)) fPost.exclMon)) at hmon_all
+    rw [opt_none_op_id] at hmon_all
+    exact (exclMonOptRel_op_some_frame_none hmon_all).1
+  have hhw_regs_post : HwMonRel V sf ((fragRegsCore rb').hwMon • fPost.hwMon) :=
+    Iris.UORA.unit_left_id (x := (fragRegsCore rb').hwMon • fPost.hwMon) ▸ hhw_all
+  have hhw_mon_post : fPost.hwMon.exclMonAddr = none :=
+    (exclMonAddrRel_op_some_frame_none hhw_regs_post.1).1
+  have hhw_post : HwMonRel V sf fPost.hwMon :=
+    hwMonRel_mono_left V (Iris.ORA.comm (x := (fragRegsCore rb').hwMon) (y := fPost.hwMon) ▸ hhw_regs_post)
   have hrel_regs_post : MachineRelPropCore V sf (Iris.ORA.op (fragRegsCore rb') fPost) :=
     machineRelPropCore_mono V hrel_all ⟨groundPhysFragCore h_frame.phys, Iris.ORA.comm⟩
   have hregs_post : fPost.regs = none := by
@@ -2472,20 +2582,20 @@ theorem ground_continuation_extract_core {State Regs : Type}
   have hg_post : ✓{0} gPost := Iris.ORA.validN_op_left hg_post_fr
   have hwRPost_v : ✓{0} ((◯V fPost : MachineURCore V), (stPost, gPost)) := by
     have hperm :
-        Iris.ORA.op (authStateCore V sf, (authStopTraceHCore box.val horizon tr, (Iris.UORA.unit : GhostUR)))
+        Iris.ORA.op (authStateCore V sf, (authStopTraceHMonCore box.val horizon tr, (Iris.UORA.unit : GhostUR)))
           (Iris.ORA.op (Iris.UORA.unit, (fragStopAllowedCore onStop, (Iris.UORA.unit : GhostUR)))
             (Iris.ORA.op (groundWorldCore V DivW h_frame hm_frame_ghost)
               (Iris.ORA.op (machineFragWorldCore V DivW (fragRegsCore rb'))
                 (Iris.ORA.op ((◯V fPost : MachineURCore V), (stPost, gPost)) rRest)))) =
         Iris.ORA.op ((◯V fPost : MachineURCore V), (stPost, gPost))
-          (Iris.ORA.op (authStateCore V sf, (authStopTraceHCore box.val horizon tr, (Iris.UORA.unit : GhostUR)))
+          (Iris.ORA.op (authStateCore V sf, (authStopTraceHMonCore box.val horizon tr, (Iris.UORA.unit : GhostUR)))
             (Iris.ORA.op (Iris.UORA.unit, (fragStopAllowedCore onStop, (Iris.UORA.unit : GhostUR)))
               (Iris.ORA.op (groundWorldCore V DivW h_frame hm_frame_ghost)
                 (Iris.ORA.op (machineFragWorldCore V DivW (fragRegsCore rb')) rRest)))) := by ac_rfl
     exact Iris.ORA.validN_op_left (hperm ▸ hw0)
   have hRPost_clean : R_post pc' rb' 0
       ⟨(◯V fPost, ((Iris.UORA.unit : StopTraceURCore State DivW), gPost)),
-       worldURCore_validN_of_rel_ghost V DivW hsf_va hsf_sig hrel_post hg_post hsf_inv⟩ :=
+       worldURCore_validN_of_rel_ghost V DivW hsf_va hsf_sig hrel_post hg_post hsf_inv (by rw [hmon_post]; trivial) hhw_post⟩ :=
     hns pc' rb' 0 _ hwRPost_v hRPost
   let h_post : GroundHeap := extractGroundHeapCore (V.stateMem sf) fPost gPost
   have hd_post : h_post.Disjoint h_frame :=
@@ -2516,7 +2626,31 @@ theorem ground_continuation_extract_core {State Regs : Type}
   refine ⟨h_post, ?_, hd_post, hm_union_sf, ?_⟩
   · rw [hsf_pc, ← hrb'_eq]; exact hPreg
   · rw [hsf_pc, ← hrb'_eq]
-    exact ⟨fPost, gPost, hg_post, hsf_va, hsf_sig, hsf_inv, hregs_post, hrel_post, rfl, hRPost_clean⟩
+    exact ⟨fPost, gPost, hg_post, hsf_va, hsf_sig, hsf_inv, hregs_post, hmon_post, hhw_mon_post, hhw_post, hrel_post, rfl, hRPost_clean⟩
+
+/-- Step-0 world extraction for a ground continuation over any `LinuxCpuView State Regs` and
+    program-counter projection `statePc : State → BitVec 64`. -/
+theorem ground_continuation_extract_core {State Regs : Type}
+    (V : LinuxCpuView State Regs) (DivW : Type) (statePc : State → BitVec 64)
+    {h_frame : GroundHeap} {hm_frame_ghost : h_frame.GhostValid}
+    {P_reg : BitVec 64 → Regs → Prop}
+    {R_post : BitVec 64 → Regs → Iris.UPred (WorldURCore V DivW)}
+    (hns : ∀ pc' rb', NoStopUPredCore V DivW (R_post pc' rb'))
+    {pc' : BitVec 64} {box : DiscreteVal (StopPredCore State)} {horizon : Option Nat}
+    {tr : List State} {sf : State} :
+    let onStop : State → Prop := fun st =>
+      ∃ h_post : GroundHeap,
+        P_reg (statePc st) (V.stateRegs st) ∧
+        h_post.Disjoint h_frame ∧
+        (h_post.union h_frame).Matches (V.stateMem st) ∧
+        GroundHoldsAtRawCore V DivW st h_post (R_post (statePc st) (V.stateRegs st))
+    iprop((((ownStopAllowedCore V DivW onStop ∗
+          UPred.ownM (groundWorldCore V DivW h_frame hm_frame_ghost)) ∗
+        (∃ rb', ⌜P_reg pc' rb'⌝ ∗ ownFragCore V DivW (fragRegsCore rb') ∗ R_post pc' rb')) ∗
+        ⌜V.stateStatus sf = .Running ∧ statePc sf = pc' ∧ tr.getLast? = some sf⌝) ∗
+        (StateInterpCore V DivW sf ∗ StopTraceInterpHCore V DivW box.val horizon tr)) ⊢
+      (⌜V.stateStatus sf = .Running ∧ box.val tr sf⌝ : Iris.UPred (WorldURCore V DivW)) :=
+  ground_continuation_extract_mon_core V DivW statePc hns (box := ⟨fun _ => box.val⟩) (mon := false)
 
 /-- Construct an initial step-0 valid `WorldURCore V DivW` witnessing `StateInterpCore` and
     `StopTraceInterpCore` together with the frozen pool, entry registers, `P_pre`,
@@ -2543,7 +2677,7 @@ theorem ground_initial_sat_core {State Regs : Type}
           UPred.ownM (groundWorldCore V DivW h_frame (GroundHeap.matches_union_right hd hm).2))))
         0 ⟨x0, hv0⟩ := by
   have hm_frame : h_frame.Matches (V.stateMem s0) := GroundHeap.matches_union_right hd hm
-  obtain ⟨f_pre, g_pre, hvg_pre, _, _, hinv, hregs_pre, hrel_pre, hh_pre, hP_pre⟩ := hpre
+  obtain ⟨f_pre, g_pre, hvg_pre, _, _, hinv, hregs_pre, hmon_pre, hhw_mon_pre, hhw_pre, hrel_pre, hh_pre, hP_pre⟩ := hpre
   let f_pre_fr : MachineFragCore Regs LinuxUR := f_pre • groundPhysFragCore h_frame.phys
   have hrel_pre_fr : MachineRelPropCore V s0 f_pre_fr := by
     refine machineRelPropCore_op_groundPhys V hrel_pre hm_frame.1 (fun a => ?_)
@@ -2575,7 +2709,13 @@ theorem ground_initial_sat_core {State Regs : Type}
       (Iris.ORA.op (authStopTraceCore onStopFull [s0]) (fragStopAllowedCore onStop), g0))
   have hv0 : ✓{0} x0 := by
     refine ⟨?_, ⟨?_, hg0⟩⟩
-    · exact (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelCore V) (n := 0)).mpr ⟨hva, hsig, hinv, hrel0⟩
+    · refine (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelCore V) (n := 0)).mpr ⟨hva, hsig, hinv, hrel0, ?_, ?_⟩
+      · change ExclMonOptRel false (none • (some (.excl ⟨none⟩) • (f_pre.exclMon • none)))
+        rw [hmon_pre]; trivial
+      · have hfr_hw : f_pre_fr.hwMon = f_pre.hwMon := ucmra_unit_right_id
+        have hregs_hw : HwMonRel V s0 f_regs_pre_fr.hwMon :=
+          hwMonRel_op_fragRegsCore V (hfr_hw ▸ hhw_mon_pre) (hfr_hw ▸ hhw_pre)
+        exact Iris.UORA.unit_left_id (x := f_regs_pre_fr.hwMon).symm ▸ hregs_hw
     · refine (Iris.View.auth_one_op_frag_validN_iff (R := StopTraceViewRelCore State DivW) (n := 0)).mpr ⟨?_, ?_, ?_, EffFragCore.isErasedOnly_unit⟩
       · intro ag hag; injection hag with heq; subst heq; exact .rfl
       · intro _ h; exact nomatch h
@@ -2617,7 +2757,8 @@ theorem ground_initial_sat_core {State Regs : Type}
       Iris.ORA.validN_op_left (hx0_eq ▸ hv0)⟩ := by
     have hsi_eq :
         iprop(StateInterpCore V DivW s0 ∗ StopTraceInterpCore V DivW onStopFull [s0]) = UPred.ownM wSI := by
-      unfold StateInterpCore StateInterpOomCore StopTraceInterpCore StopTraceInterpHCore stopTraceWorldCore
+      unfold StateInterpCore StateInterpOomMonCore StopTraceInterpCore StopTraceInterpHCore
+        StopTraceInterpHMonCore stopTraceWorldCore
       rw [← (UPred.ownM_op _ _).to_eq]
       exact congrArg UPred.ownM
         (Prod.ext ucmra_unit_right_id (Prod.ext Iris.UORA.unit_left_id Iris.UORA.unit_left_id))
@@ -2629,10 +2770,14 @@ theorem ground_initial_sat_core {State Regs : Type}
     exact ⟨wRegs, wPre, Iris.ORA.ordN_refl _, hown_self wRegs _, hP_pre⟩
   · exact ⟨wStop, wFr, Iris.ORA.ordN_refl _, hown_self wStop _, hown_self wFr _⟩
 
-/-- State-invariant-coupled traced world-level continuation extraction for `ReachesEffHistInv`
-    ground adequacy: extends `ground_continuation_extract_eff_core` with an exit state invariant
-    `P_inv pc' sf` carried directly into `onStop tr sf`. -/
-theorem ground_continuation_extract_eff_inv_core {State Regs : Type}
+/-- Exclusive-monitor-aware and state-invariant-coupled traced world-level continuation extraction
+    for `ReachesEffHistInv` / `ReachesEff` ground adequacy: given `ownEffSyncedCore true`,
+    `ownMemCapCore memCap0`, `ownStopTraceCore onStop`, `frameW`, the traced postcondition
+    (`P_reg`, `regsOwn`, `R_post`, `ownEffFragCore fEffPost`), an exit state invariant
+    `P_inv pc' sf`, and the current state/effect interpreters, proves
+    `sf.status = .Running ∧ box.val mon tr sf` where `onStop tr sf` records both `P_inv` and the
+    exact `EffFragRelCore` witness on `traceEff tr`. -/
+theorem ground_continuation_extract_eff_inv_mon_core {State Regs : Type}
     (V : LinuxCpuView State Regs) (DivW : Type)
     (statePc : State → BitVec 64) (stateDit : State → Bool)
     (traceEff : List State → List (Effect DivW))
@@ -2643,9 +2788,9 @@ theorem ground_continuation_extract_eff_inv_core {State Regs : Type}
     {R_post : BitVec 64 → Regs → Iris.UPred (WorldURCore V DivW)}
     {fEffPost : BitVec 64 → Regs → EffFragCore DivW}
     (hns : ∀ pc' rb', NoStopUPredCore V DivW (R_post pc' rb'))
-    {pc' : BitVec 64} {box : DiscreteVal (StopPredCore State)} {horizon : Option Nat}
+    {pc' : BitVec 64} {box : DiscreteVal (StopPredMonCore State)} {horizon : Option Nat}
     {tr : List State} {eff : List (Effect DivW)} {memCap : Option Nat} {synced : Bool}
-    {sf : State} :
+    {mon : Bool} {sf : State} :
     let onStop : StopPredCore State := fun tr' st =>
       P_inv (statePc st) st ∧
       ∃ h_post : GroundHeap,
@@ -2663,8 +2808,8 @@ theorem ground_continuation_extract_eff_inv_core {State Regs : Type}
         ⌜V.stateStatus sf = .Running ∧ statePc sf = pc' ∧ P_inv pc' sf ∧ tr.getLast? = some sf ∧
           (synced = true → eff = traceEff tr)⌝) ∗
         (StateInterpCore V DivW sf ∗
-          StopTraceEffInterpCore V DivW box.val tr true eff (stateDit sf) memCap horizon synced)) ⊢
-      (⌜V.stateStatus sf = .Running ∧ box.val tr sf⌝ : Iris.UPred (WorldURCore V DivW)) := by
+          StopTraceEffInterpMonCore V DivW box.val tr true eff (stateDit sf) memCap horizon synced)) ⊢
+      (⌜V.stateStatus sf = .Running ∧ box.val mon tr sf⌝ : Iris.UPred (WorldURCore V DivW)) := by
   intro onStop n ⟨w, hw⟩ hsat
   have hw0_valid : ✓{0} w := Iris.ORA.validN_of_le (Nat.zero_le n) hw
   have hsat0 :
@@ -2676,7 +2821,7 @@ theorem ground_continuation_extract_eff_inv_core {State Regs : Type}
           ⌜V.stateStatus sf = .Running ∧ statePc sf = pc' ∧ P_inv pc' sf ∧ tr.getLast? = some sf ∧
             (synced = true → eff = traceEff tr)⌝) ∗
           (StateInterpCore V DivW sf ∗
-            StopTraceEffInterpCore V DivW box.val tr true eff (stateDit sf) memCap horizon synced))
+            StopTraceEffInterpMonCore V DivW box.val tr true eff (stateDit sf) memCap horizon synced))
         0 ⟨w, hw0_valid⟩ :=
     Iris.UPred.mono _ hsat (Iris.ORA.ordN_refl w) (Nat.zero_le n)
   rcases hsat0 with ⟨wA, wSI, hdw_ord, hA, hSI⟩
@@ -2717,7 +2862,7 @@ theorem ground_continuation_extract_eff_inv_core {State Regs : Type}
             (Iris.ORA.op wPure wPReg))))))))))))))))))
   have hw_eq : w =
       Iris.ORA.op (authStateCore V sf,
-          (authStopTraceEffCore box.val tr true eff (stateDit sf) memCap horizon synced,
+          (authStopTraceEffMonCore box.val tr true eff (stateDit sf) memCap horizon synced,
             (Iris.UORA.unit : GhostUR)))
         (Iris.ORA.op (Iris.UORA.unit, (fragMemCapCore memCap0, (Iris.UORA.unit : GhostUR)))
           (Iris.ORA.op (Iris.UORA.unit, (fragEffSyncedCore true, (Iris.UORA.unit : GhostUR)))
@@ -2749,29 +2894,30 @@ theorem ground_continuation_extract_eff_inv_core {State Regs : Type}
     simp only at e0 e1 e2 eFA eCS e3 e4 e5 eRPA e6 e7 e8 eCap eSync e9 e10 e11 eEff
     have hsi_eq :
         (authStateCore V sf,
-          (authStopTraceEffCore box.val tr true eff (stateDit sf) memCap horizon synced,
+          (authStopTraceEffMonCore box.val tr true eff (stateDit sf) memCap horizon synced,
             (Iris.UORA.unit : GhostUR))) =
         Iris.ORA.op
           (authStateCore V sf, ((Iris.UORA.unit : StopTraceURCore State DivW), (Iris.UORA.unit : GhostUR)))
           ((Iris.UORA.unit : MachineURCore V),
-            (authStopTraceEffCore box.val tr true eff (stateDit sf) memCap horizon synced,
+            (authStopTraceEffMonCore box.val tr true eff (stateDit sf) memCap horizon synced,
               (Iris.UORA.unit : GhostUR))) :=
       Prod.ext ucmra_unit_right_id.symm
         (Prod.ext Iris.UORA.unit_left_id.symm Iris.UORA.unit_left_id.symm)
     rw [e0, e1, e2, eFA, eCS, e3, e4, e5, eRPA, e6, e7, e8, eCap, eSync, e9, e10, e11, eEff, hsi_eq]
-    dsimp only [rRest, StateInterpCore, StopTraceEffInterpCore, ownMemCapCore, ownEffSyncedCore,
-      ownStopTraceCore, ownEffFragCore, ownFragCore, stopTraceWorldCore]
+    dsimp only [rRest, StateInterpCore, StopTraceEffInterpMonCore, ownMemCapCore, ownEffSyncedCore,
+      ownStopTraceCore, ownStopTraceMonCore, fragStopTraceCore, ownEffFragCore, ownFragCore,
+      stopTraceWorldCore]
     ac_rfl
   have hw0 : ✓{0} w := hw0_valid
   rw [hw_eq] at hw0
   have hst_all : ✓{0} (Iris.ORA.op
-      (authStopTraceEffCore box.val tr true eff (stateDit sf) memCap horizon synced)
+      (authStopTraceEffMonCore box.val tr true eff (stateDit sf) memCap horizon synced)
       (Iris.ORA.op (fragMemCapCore memCap0)
         (Iris.ORA.op (fragEffSyncedCore true)
           (Iris.ORA.op (fragStopTraceCore onStop)
             (fragEffCore (fEffPost pc' rb')))))) := by
     have hv_st : ✓{0} (Iris.ORA.op
-        (authStopTraceEffCore box.val tr true eff (stateDit sf) memCap horizon synced)
+        (authStopTraceEffMonCore box.val tr true eff (stateDit sf) memCap horizon synced)
         (Iris.ORA.op (fragMemCapCore memCap0)
           (Iris.ORA.op (fragEffSyncedCore true)
             (Iris.ORA.op (fragStopTraceCore onStop)
@@ -2780,7 +2926,7 @@ theorem ground_continuation_extract_eff_inv_core {State Regs : Type}
                   (Iris.ORA.op (machineFragWorldCore V DivW (fragRegsCore rb')).2.1
                     (Iris.ORA.op wRPost.2.1 rRest.2.1)))))))) := hw0.2.1
     have hperm :
-        Iris.ORA.op (authStopTraceEffCore box.val tr true eff (stateDit sf) memCap horizon synced)
+        Iris.ORA.op (authStopTraceEffMonCore box.val tr true eff (stateDit sf) memCap horizon synced)
           (Iris.ORA.op (fragMemCapCore memCap0)
             (Iris.ORA.op (fragEffSyncedCore true)
               (Iris.ORA.op (fragStopTraceCore onStop)
@@ -2789,7 +2935,7 @@ theorem ground_continuation_extract_eff_inv_core {State Regs : Type}
                     (Iris.ORA.op (machineFragWorldCore V DivW (fragRegsCore rb')).2.1
                       (Iris.ORA.op wRPost.2.1 rRest.2.1))))))) =
         Iris.ORA.op
-          (Iris.ORA.op (authStopTraceEffCore box.val tr true eff (stateDit sf) memCap horizon synced)
+          (Iris.ORA.op (authStopTraceEffMonCore box.val tr true eff (stateDit sf) memCap horizon synced)
             (Iris.ORA.op (fragMemCapCore memCap0)
               (Iris.ORA.op (fragEffSyncedCore true)
                 (Iris.ORA.op (fragStopTraceCore onStop) (fragEffCore (fEffPost pc' rb'))))))
@@ -2798,35 +2944,37 @@ theorem ground_continuation_extract_eff_inv_core {State Regs : Type}
               (Iris.ORA.op wRPost.2.1 rRest.2.1))) := by ac_rfl
     exact Iris.ORA.validN_op_left (hperm ▸ hv_st)
   have hstop_v : ✓{0} (Iris.ORA.op
-      (authStopTraceEffCore box.val tr true eff (stateDit sf) memCap horizon synced)
+      (authStopTraceEffMonCore box.val tr true eff (stateDit sf) memCap horizon synced)
       (fragStopTraceCore onStop)) := by
     have hperm :
-        Iris.ORA.op (authStopTraceEffCore box.val tr true eff (stateDit sf) memCap horizon synced)
+        Iris.ORA.op (authStopTraceEffMonCore box.val tr true eff (stateDit sf) memCap horizon synced)
           (Iris.ORA.op (fragMemCapCore memCap0)
             (Iris.ORA.op (fragEffSyncedCore true)
               (Iris.ORA.op (fragStopTraceCore onStop) (fragEffCore (fEffPost pc' rb'))))) =
         Iris.ORA.op
-          (Iris.ORA.op (authStopTraceEffCore box.val tr true eff (stateDit sf) memCap horizon synced)
+          (Iris.ORA.op (authStopTraceEffMonCore box.val tr true eff (stateDit sf) memCap horizon synced)
             (fragStopTraceCore onStop))
           (Iris.ORA.op (fragMemCapCore memCap0)
             (Iris.ORA.op (fragEffSyncedCore true) (fragEffCore (fEffPost pc' rb')))) := by ac_rfl
     exact Iris.ORA.validN_op_left (hperm ▸ hst_all)
-  have hbox_eq : box.val = onStop := by
+  have hbox_eq : box.val = fun _ => onStop := by
     have hrel_st := (Iris.View.auth_one_op_frag_validN_iff (R := StopTraceViewRelCore State DivW) (n := 0)).mp hstop_v
-    have hag := hrel_st.1 (Iris.toAgree (DiscreteVal.mk (Sum.inl onStop : Sum (StopPredCore State) (State → Prop)))) rfl
-    have heq : Sum.inl box.val = (Sum.inl onStop : Sum (StopPredCore State) (State → Prop)) :=
+    have hag := hrel_st.1
+      (Iris.toAgree (DiscreteVal.mk (Sum.inl (fun _ => onStop) : Sum (StopPredMonCore State) (Bool → State → Prop)))) rfl
+    have heq : Sum.inl box.val =
+        (Sum.inl (fun _ => onStop) : Sum (StopPredMonCore State) (Bool → State → Prop)) :=
       congrArg DiscreteVal.val (Iris.toAgree.inj hag.symm)
     injection heq
   have hcap_v : ✓{0} (Iris.ORA.op
-      (authStopTraceEffCore box.val tr true eff (stateDit sf) memCap horizon synced)
+      (authStopTraceEffMonCore box.val tr true eff (stateDit sf) memCap horizon synced)
       (fragMemCapCore memCap0)) := by
     have hperm :
-        Iris.ORA.op (authStopTraceEffCore box.val tr true eff (stateDit sf) memCap horizon synced)
+        Iris.ORA.op (authStopTraceEffMonCore box.val tr true eff (stateDit sf) memCap horizon synced)
           (Iris.ORA.op (fragMemCapCore memCap0)
             (Iris.ORA.op (fragEffSyncedCore true)
               (Iris.ORA.op (fragStopTraceCore onStop) (fragEffCore (fEffPost pc' rb'))))) =
         Iris.ORA.op
-          (Iris.ORA.op (authStopTraceEffCore box.val tr true eff (stateDit sf) memCap horizon synced)
+          (Iris.ORA.op (authStopTraceEffMonCore box.val tr true eff (stateDit sf) memCap horizon synced)
             (fragMemCapCore memCap0))
           (Iris.ORA.op (fragEffSyncedCore true)
             (Iris.ORA.op (fragStopTraceCore onStop) (fragEffCore (fEffPost pc' rb')))) := by ac_rfl
@@ -2837,15 +2985,15 @@ theorem ground_continuation_extract_eff_inv_core {State Regs : Type}
     have heq : (⟨memCap0⟩ : DiscreteVal (Option Nat)) = ⟨memCap⟩ := Iris.Agree.toAgree_injN hdist
     exact (congrArg DiscreteVal.val heq).symm
   have hsync_v : ✓{0} (Iris.ORA.op
-      (authStopTraceEffCore box.val tr true eff (stateDit sf) memCap horizon synced)
+      (authStopTraceEffMonCore box.val tr true eff (stateDit sf) memCap horizon synced)
       (fragEffSyncedCore true)) := by
     have hperm :
-        Iris.ORA.op (authStopTraceEffCore box.val tr true eff (stateDit sf) memCap horizon synced)
+        Iris.ORA.op (authStopTraceEffMonCore box.val tr true eff (stateDit sf) memCap horizon synced)
           (Iris.ORA.op (fragMemCapCore memCap0)
             (Iris.ORA.op (fragEffSyncedCore true)
               (Iris.ORA.op (fragStopTraceCore onStop) (fragEffCore (fEffPost pc' rb'))))) =
         Iris.ORA.op
-          (Iris.ORA.op (authStopTraceEffCore box.val tr true eff (stateDit sf) memCap horizon synced)
+          (Iris.ORA.op (authStopTraceEffMonCore box.val tr true eff (stateDit sf) memCap horizon synced)
             (fragEffSyncedCore true))
           (Iris.ORA.op (fragMemCapCore memCap0)
             (Iris.ORA.op (fragStopTraceCore onStop) (fragEffCore (fEffPost pc' rb')))) := by ac_rfl
@@ -2857,15 +3005,15 @@ theorem ground_continuation_extract_eff_inv_core {State Regs : Type}
     exact (congrArg DiscreteVal.val heq).symm
   have heff_eq : eff = traceEff tr := hsync hsync_eq
   have heff_v : ✓{0} (Iris.ORA.op
-      (authStopTraceEffCore box.val tr true eff (stateDit sf) memCap horizon synced)
+      (authStopTraceEffMonCore box.val tr true eff (stateDit sf) memCap horizon synced)
       (fragEffCore (fEffPost pc' rb'))) := by
     have hperm :
-        Iris.ORA.op (authStopTraceEffCore box.val tr true eff (stateDit sf) memCap horizon synced)
+        Iris.ORA.op (authStopTraceEffMonCore box.val tr true eff (stateDit sf) memCap horizon synced)
           (Iris.ORA.op (fragMemCapCore memCap0)
             (Iris.ORA.op (fragEffSyncedCore true)
               (Iris.ORA.op (fragStopTraceCore onStop) (fragEffCore (fEffPost pc' rb'))))) =
         Iris.ORA.op
-          (Iris.ORA.op (authStopTraceEffCore box.val tr true eff (stateDit sf) memCap horizon synced)
+          (Iris.ORA.op (authStopTraceEffMonCore box.val tr true eff (stateDit sf) memCap horizon synced)
             (fragEffCore (fEffPost pc' rb')))
           (Iris.ORA.op (fragMemCapCore memCap0)
             (Iris.ORA.op (fragEffSyncedCore true) (fragStopTraceCore onStop))) := by ac_rfl
@@ -2912,9 +3060,25 @@ theorem ground_continuation_extract_eff_inv_core {State Regs : Type}
       SigStateInvCore (V.stateOs sf) ∧
       V.stateInv sf ∧
       MachineRelPropCore V sf
-        (Iris.ORA.op (groundPhysFragCore h_frame.phys) (Iris.ORA.op (fragRegsCore rb') fPost)) :=
+        (Iris.ORA.op (groundPhysFragCore h_frame.phys) (Iris.ORA.op (fragRegsCore rb') fPost)) ∧
+      ExclMonOptRel false
+        (Iris.ORA.op (groundPhysFragCore h_frame.phys) (Iris.ORA.op (fragRegsCore rb') fPost)).exclMon ∧
+      HwMonRel V sf
+        (Iris.ORA.op (groundPhysFragCore h_frame.phys) (Iris.ORA.op (fragRegsCore rb') fPost)).hwMon :=
     (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelCore V) (n := 0)).mp hm_tot
-  obtain ⟨hsf_va, hsf_sig, hsf_inv, hrel_all⟩ := hmach
+  obtain ⟨hsf_va, hsf_sig, hsf_inv, hrel_all, hmon_all, hhw_all⟩ := hmach
+  have hmon_post : fPost.exclMon = none := by
+    change ExclMonOptRel false
+      (Iris.ORA.op (none : Option (Iris.Excl (DiscreteVal (Option Bool))))
+        (Iris.ORA.op (some (Iris.Excl.excl ⟨none⟩)) fPost.exclMon)) at hmon_all
+    rw [opt_none_op_id] at hmon_all
+    exact (exclMonOptRel_op_some_frame_none hmon_all).1
+  have hhw_regs_post : HwMonRel V sf ((fragRegsCore rb').hwMon • fPost.hwMon) :=
+    Iris.UORA.unit_left_id (x := (fragRegsCore rb').hwMon • fPost.hwMon) ▸ hhw_all
+  have hhw_mon_post : fPost.hwMon.exclMonAddr = none :=
+    (exclMonAddrRel_op_some_frame_none hhw_regs_post.1).1
+  have hhw_post : HwMonRel V sf fPost.hwMon :=
+    hwMonRel_mono_left V (Iris.ORA.comm (x := (fragRegsCore rb').hwMon) (y := fPost.hwMon) ▸ hhw_regs_post)
   have hrel_regs_post : MachineRelPropCore V sf (Iris.ORA.op (fragRegsCore rb') fPost) :=
     machineRelPropCore_mono V hrel_all ⟨groundPhysFragCore h_frame.phys, Iris.ORA.comm⟩
   have hregs_post : fPost.regs = none := by
@@ -2951,7 +3115,7 @@ theorem ground_continuation_extract_eff_inv_core {State Regs : Type}
   have hwRPost_v : ✓{0} ((◯V fPost : MachineURCore V), (stPost, gPost)) := by
     have hperm :
         Iris.ORA.op (authStateCore V sf,
-            (authStopTraceEffCore box.val tr true eff (stateDit sf) memCap horizon synced,
+            (authStopTraceEffMonCore box.val tr true eff (stateDit sf) memCap horizon synced,
               (Iris.UORA.unit : GhostUR)))
           (Iris.ORA.op (Iris.UORA.unit, (fragMemCapCore memCap0, (Iris.UORA.unit : GhostUR)))
             (Iris.ORA.op (Iris.UORA.unit, (fragEffSyncedCore true, (Iris.UORA.unit : GhostUR)))
@@ -2962,7 +3126,7 @@ theorem ground_continuation_extract_eff_inv_core {State Regs : Type}
                       (Iris.ORA.op ((◯V fPost : MachineURCore V), (stPost, gPost)) rRest))))))) =
         Iris.ORA.op ((◯V fPost : MachineURCore V), (stPost, gPost))
           (Iris.ORA.op (authStateCore V sf,
-              (authStopTraceEffCore box.val tr true eff (stateDit sf) memCap horizon synced,
+              (authStopTraceEffMonCore box.val tr true eff (stateDit sf) memCap horizon synced,
                 (Iris.UORA.unit : GhostUR)))
             (Iris.ORA.op (Iris.UORA.unit, (fragMemCapCore memCap0, (Iris.UORA.unit : GhostUR)))
               (Iris.ORA.op (Iris.UORA.unit, (fragEffSyncedCore true, (Iris.UORA.unit : GhostUR)))
@@ -2973,7 +3137,7 @@ theorem ground_continuation_extract_eff_inv_core {State Regs : Type}
     exact Iris.ORA.validN_op_left (hperm ▸ hw0)
   have hRPost_clean : R_post pc' rb' 0
       ⟨(◯V fPost, ((Iris.UORA.unit : StopTraceURCore State DivW), gPost)),
-       worldURCore_validN_of_rel_ghost V DivW hsf_va hsf_sig hrel_post hg_post hsf_inv⟩ :=
+       worldURCore_validN_of_rel_ghost V DivW hsf_va hsf_sig hrel_post hg_post hsf_inv (by rw [hmon_post]; trivial) hhw_post⟩ :=
     hns pc' rb' 0 _ hwRPost_v hRPost
   let h_post : GroundHeap := extractGroundHeapCore (V.stateMem sf) fPost gPost
   have hd_post : h_post.Disjoint h_frame :=
@@ -3004,8 +3168,105 @@ theorem ground_continuation_extract_eff_inv_core {State Regs : Type}
   refine ⟨hsf_pc ▸ hPinv, h_post, ?_, hd_post, hm_union_sf, ?_, ?_⟩
   · rw [hsf_pc, ← hrb'_eq]; exact hPreg
   · rw [hsf_pc, ← hrb'_eq]
-    exact ⟨fPost, gPost, hg_post, hsf_va, hsf_sig, hsf_inv, hregs_post, hrel_post, rfl, hRPost_clean⟩
+    exact ⟨fPost, gPost, hg_post, hsf_va, hsf_sig, hsf_inv, hregs_post, hmon_post, hhw_mon_post, hhw_post, hrel_post, rfl, hRPost_clean⟩
   · rw [hsf_pc, ← hrb'_eq]; exact heff_rel
+
+/-- State-invariant-coupled traced world-level continuation extraction for `ReachesEffHistInv`
+    ground adequacy: extends `ground_continuation_extract_eff_core` with an exit state invariant
+    `P_inv pc' sf` carried directly into `onStop tr sf`. -/
+theorem ground_continuation_extract_eff_inv_core {State Regs : Type}
+    (V : LinuxCpuView State Regs) (DivW : Type)
+    (statePc : State → BitVec 64) (stateDit : State → Bool)
+    (traceEff : List State → List (Effect DivW))
+    {h_frame : GroundHeap} {hm_frame_ghost : h_frame.GhostValid}
+    (memCap0 : Option Nat)
+    {P_inv : BitVec 64 → State → Prop}
+    {P_reg : BitVec 64 → Regs → Prop}
+    {R_post : BitVec 64 → Regs → Iris.UPred (WorldURCore V DivW)}
+    {fEffPost : BitVec 64 → Regs → EffFragCore DivW}
+    (hns : ∀ pc' rb', NoStopUPredCore V DivW (R_post pc' rb'))
+    {pc' : BitVec 64} {box : DiscreteVal (StopPredCore State)} {horizon : Option Nat}
+    {tr : List State} {eff : List (Effect DivW)} {memCap : Option Nat} {synced : Bool}
+    {sf : State} :
+    let onStop : StopPredCore State := fun tr' st =>
+      P_inv (statePc st) st ∧
+      ∃ h_post : GroundHeap,
+        P_reg (statePc st) (V.stateRegs st) ∧
+        h_post.Disjoint h_frame ∧
+        (h_post.union h_frame).Matches (V.stateMem st) ∧
+        GroundHoldsAtRawCore V DivW st h_post (R_post (statePc st) (V.stateRegs st)) ∧
+        EffFragRelCore ⟨traceEff tr', stateDit st, memCap0, true⟩
+          (fEffPost (statePc st) (V.stateRegs st))
+    iprop(((((ownMemCapCore V DivW memCap0 ∗ ownEffSyncedCore V DivW true) ∗
+          (ownStopTraceCore V DivW onStop ∗
+            UPred.ownM (groundWorldCore V DivW h_frame hm_frame_ghost))) ∗
+        (∃ rb', ⌜P_reg pc' rb'⌝ ∗ ownFragCore V DivW (fragRegsCore rb') ∗
+          R_post pc' rb' ∗ ownEffFragCore V DivW (fEffPost pc' rb'))) ∗
+        ⌜V.stateStatus sf = .Running ∧ statePc sf = pc' ∧ P_inv pc' sf ∧ tr.getLast? = some sf ∧
+          (synced = true → eff = traceEff tr)⌝) ∗
+        (StateInterpCore V DivW sf ∗
+          StopTraceEffInterpCore V DivW box.val tr true eff (stateDit sf) memCap horizon synced)) ⊢
+      (⌜V.stateStatus sf = .Running ∧ box.val tr sf⌝ : Iris.UPred (WorldURCore V DivW)) :=
+  ground_continuation_extract_eff_inv_mon_core V DivW statePc stateDit traceEff memCap0 hns
+    (box := ⟨fun _ => box.val⟩) (mon := false)
+
+/-- Exclusive-monitor-aware traced world-level continuation extraction for `ReachesEff` ground
+    adequacy: given `ownEffSyncedCore true`, `ownMemCapCore memCap0`, `ownStopTraceCore onStop`,
+    `frameW`, the traced postcondition (`P_reg`, `regsOwn`, `R_post`, `ownEffFragCore fEffPost`),
+    and the current state/effect interpreters, proves `sf.status = .Running ∧ box.val mon tr sf`
+    where `onStop tr sf` records the exact `EffFragRelCore` witness on `traceEff tr`. -/
+theorem ground_continuation_extract_eff_mon_core {State Regs : Type}
+    (V : LinuxCpuView State Regs) (DivW : Type)
+    (statePc : State → BitVec 64) (stateDit : State → Bool)
+    (traceEff : List State → List (Effect DivW))
+    {h_frame : GroundHeap} {hm_frame_ghost : h_frame.GhostValid}
+    (memCap0 : Option Nat)
+    {P_reg : BitVec 64 → Regs → Prop}
+    {R_post : BitVec 64 → Regs → Iris.UPred (WorldURCore V DivW)}
+    {fEffPost : BitVec 64 → Regs → EffFragCore DivW}
+    (hns : ∀ pc' rb', NoStopUPredCore V DivW (R_post pc' rb'))
+    {pc' : BitVec 64} {box : DiscreteVal (StopPredMonCore State)} {horizon : Option Nat}
+    {tr : List State} {eff : List (Effect DivW)} {memCap : Option Nat} {synced : Bool}
+    {mon : Bool} {sf : State} :
+    let onStop : StopPredCore State := fun tr' st =>
+      ∃ h_post : GroundHeap,
+        P_reg (statePc st) (V.stateRegs st) ∧
+        h_post.Disjoint h_frame ∧
+        (h_post.union h_frame).Matches (V.stateMem st) ∧
+        GroundHoldsAtRawCore V DivW st h_post (R_post (statePc st) (V.stateRegs st)) ∧
+        EffFragRelCore ⟨traceEff tr', stateDit st, memCap0, true⟩
+          (fEffPost (statePc st) (V.stateRegs st))
+    iprop(((((ownMemCapCore V DivW memCap0 ∗ ownEffSyncedCore V DivW true) ∗
+          (ownStopTraceCore V DivW onStop ∗
+            UPred.ownM (groundWorldCore V DivW h_frame hm_frame_ghost))) ∗
+        (∃ rb', ⌜P_reg pc' rb'⌝ ∗ ownFragCore V DivW (fragRegsCore rb') ∗
+          R_post pc' rb' ∗ ownEffFragCore V DivW (fEffPost pc' rb'))) ∗
+        ⌜V.stateStatus sf = .Running ∧ statePc sf = pc' ∧ tr.getLast? = some sf ∧
+          (synced = true → eff = traceEff tr)⌝) ∗
+        (StateInterpCore V DivW sf ∗
+          StopTraceEffInterpMonCore V DivW box.val tr true eff (stateDit sf) memCap horizon synced)) ⊢
+      (⌜V.stateStatus sf = .Running ∧ box.val mon tr sf⌝ : Iris.UPred (WorldURCore V DivW)) := by
+  intro onStop
+  have heq :
+      (fun tr' st =>
+        True ∧
+        ∃ h_post : GroundHeap,
+          P_reg (statePc st) (V.stateRegs st) ∧
+          h_post.Disjoint h_frame ∧
+          (h_post.union h_frame).Matches (V.stateMem st) ∧
+          GroundHoldsAtRawCore V DivW st h_post (R_post (statePc st) (V.stateRegs st)) ∧
+          EffFragRelCore ⟨traceEff tr', stateDit st, memCap0, true⟩
+            (fEffPost (statePc st) (V.stateRegs st))) = onStop := by
+    funext tr' st; exact true_and _
+  have hinv := ground_continuation_extract_eff_inv_mon_core V DivW statePc stateDit traceEff
+    (h_frame := h_frame) (hm_frame_ghost := hm_frame_ghost) memCap0
+    (P_inv := fun _ _ => True) (P_reg := P_reg) (R_post := R_post) (fEffPost := fEffPost)
+    hns (pc' := pc') (box := box) (horizon := horizon) (tr := tr) (eff := eff)
+    (memCap := memCap) (synced := synced) (mon := mon) (sf := sf)
+  dsimp only [] at hinv
+  rw [heq] at hinv
+  refine (Iris.BI.sep_mono (Iris.BI.sep_mono .rfl ?_) .rfl).trans hinv
+  exact Iris.BI.pure_mono fun ⟨h1, h2, h3, h4⟩ => ⟨h1, h2, trivial, h3, h4⟩
 
 /-- Traced world-level continuation extraction for `ReachesEff` ground adequacy: given
     `ownEffSyncedCore true`, `ownMemCapCore memCap0`, `ownStopTraceCore onStop`, `frameW`, the
@@ -3042,28 +3303,9 @@ theorem ground_continuation_extract_eff_core {State Regs : Type}
           (synced = true → eff = traceEff tr)⌝) ∗
         (StateInterpCore V DivW sf ∗
           StopTraceEffInterpCore V DivW box.val tr true eff (stateDit sf) memCap horizon synced)) ⊢
-      (⌜V.stateStatus sf = .Running ∧ box.val tr sf⌝ : Iris.UPred (WorldURCore V DivW)) := by
-  intro onStop
-  have heq :
-      (fun tr' st =>
-        True ∧
-        ∃ h_post : GroundHeap,
-          P_reg (statePc st) (V.stateRegs st) ∧
-          h_post.Disjoint h_frame ∧
-          (h_post.union h_frame).Matches (V.stateMem st) ∧
-          GroundHoldsAtRawCore V DivW st h_post (R_post (statePc st) (V.stateRegs st)) ∧
-          EffFragRelCore ⟨traceEff tr', stateDit st, memCap0, true⟩
-            (fEffPost (statePc st) (V.stateRegs st))) = onStop := by
-    funext tr' st; exact true_and _
-  have hinv := ground_continuation_extract_eff_inv_core V DivW statePc stateDit traceEff
-    (h_frame := h_frame) (hm_frame_ghost := hm_frame_ghost) memCap0
-    (P_inv := fun _ _ => True) (P_reg := P_reg) (R_post := R_post) (fEffPost := fEffPost)
-    hns (pc' := pc') (box := box) (horizon := horizon) (tr := tr) (eff := eff)
-    (memCap := memCap) (synced := synced) (sf := sf)
-  dsimp only [] at hinv
-  rw [heq] at hinv
-  refine (Iris.BI.sep_mono (Iris.BI.sep_mono .rfl ?_) .rfl).trans hinv
-  exact Iris.BI.pure_mono fun ⟨h1, h2, h3, h4⟩ => ⟨h1, h2, trivial, h3, h4⟩
+      (⌜V.stateStatus sf = .Running ∧ box.val tr sf⌝ : Iris.UPred (WorldURCore V DivW)) :=
+  ground_continuation_extract_eff_mon_core V DivW statePc stateDit traceEff memCap0 hns
+    (box := ⟨fun _ => box.val⟩) (mon := false)
 
 /-- Construct an initial step-0 valid `WorldURCore V DivW` witnessing `StateInterpCore` and
     synced `StopTraceEffInterpCore` together with the frozen pool, entry registers, `P_pre`,
@@ -3099,7 +3341,7 @@ theorem ground_initial_sat_eff_core {State Regs : Type}
            UPred.ownM (groundWorldCore V DivW h_frame (GroundHeap.matches_union_right hd hm).2)))))
         0 ⟨x0, hv0⟩ := by
   have hm_frame : h_frame.Matches (V.stateMem s0) := GroundHeap.matches_union_right hd hm
-  obtain ⟨f_pre, g_pre, hvg_pre, _, _, hinv, hregs_pre, hrel_pre, hh_pre, hP_pre⟩ := hpre
+  obtain ⟨f_pre, g_pre, hvg_pre, _, _, hinv, hregs_pre, hmon_pre, hhw_mon_pre, hhw_pre, hrel_pre, hh_pre, hP_pre⟩ := hpre
   let f_pre_fr : MachineFragCore Regs LinuxUR := Iris.ORA.op f_pre (groundPhysFragCore h_frame.phys)
   have hrel_pre_fr : MachineRelPropCore V s0 f_pre_fr := by
     refine machineRelPropCore_op_groundPhys V hrel_pre hm_frame.1 (fun a => ?_)
@@ -3130,7 +3372,7 @@ theorem ground_initial_sat_eff_core {State Regs : Type}
   let wStop : WorldURCore V DivW := stopTraceWorldCore V DivW (fragStopTraceCore onStop)
   let wFr : WorldURCore V DivW := groundWorldCore V DivW h_frame hm_frame.2
   let stFrag0 : StopTraceFragURCore State DivW :=
-    (((some (Iris.toAgree ⟨Sum.inl onStop⟩), none), fun _ => none),
+    (((some (Iris.toAgree ⟨Sum.inl (fun _ => onStop)⟩), none), fun _ => none),
       Iris.ORA.op fEff0
         (Iris.ORA.op ({ memCap := some (Iris.toAgree ⟨memCap0⟩) } : EffFragCore DivW)
           ({ synced := some (Iris.toAgree ⟨true⟩) } : EffFragCore DivW)))
@@ -3140,7 +3382,13 @@ theorem ground_initial_sat_eff_core {State Regs : Type}
         g0))
   have hv0 : ✓{0} x0 := by
     refine ⟨?_, ⟨?_, hg0⟩⟩
-    · exact (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelCore V) (n := 0)).mpr ⟨hva, hsig, hinv, hrel0⟩
+    · refine (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelCore V) (n := 0)).mpr ⟨hva, hsig, hinv, hrel0, ?_, ?_⟩
+      · change ExclMonOptRel false (none • (some (.excl ⟨none⟩) • (f_pre.exclMon • none)))
+        rw [hmon_pre]; trivial
+      · have hfr_hw : f_pre_fr.hwMon = f_pre.hwMon := ucmra_unit_right_id
+        have hregs_hw : HwMonRel V s0 f_regs_pre_fr.hwMon :=
+          hwMonRel_op_fragRegsCore V (hfr_hw ▸ hhw_mon_pre) (hfr_hw ▸ hhw_pre)
+        exact Iris.UORA.unit_left_id (x := f_regs_pre_fr.hwMon).symm ▸ hregs_hw
     · refine (Iris.View.auth_one_op_frag_validN_iff (R := StopTraceViewRelCore State DivW) (n := 0)).mpr
         ⟨?_, ?_, ?_, hEff0⟩
       · intro ag hag; injection hag with heq; subst heq; exact .rfl
@@ -3151,13 +3399,13 @@ theorem ground_initial_sat_eff_core {State Regs : Type}
         Iris.ORA.op (fragEffCore fEff0)
           (Iris.ORA.op (Iris.ORA.op (fragMemCapCore memCap0) (fragEffSyncedCore true))
             (fragStopTraceCore onStop)) := by
-    unfold fragEffCore fragMemCapCore fragEffSyncedCore fragStopTraceCore stFrag0
+    unfold fragEffCore fragMemCapCore fragEffSyncedCore fragStopTraceCore fragStopTraceMonCore stFrag0
     change (◯V _ : StopTraceURCore State DivW) =
       ◯V (Iris.ORA.op ((((none, none), fun _ => none), fEff0) : StopTraceFragURCore State DivW)
         (Iris.ORA.op
           (Iris.ORA.op ((((none, none), fun _ => none), { memCap := some (Iris.toAgree ⟨memCap0⟩) }) : StopTraceFragURCore State DivW)
             ((((none, none), fun _ => none), { synced := some (Iris.toAgree ⟨true⟩) }) : StopTraceFragURCore State DivW))
-          ((((some (Iris.toAgree ⟨Sum.inl onStop⟩), none), fun _ => none), {}) : StopTraceFragURCore State DivW)))
+          ((((some (Iris.toAgree ⟨Sum.inl (fun _ => onStop)⟩), none), fun _ => none), {}) : StopTraceFragURCore State DivW)))
     congr 1
   have hx0_eq : x0 = Iris.ORA.op wSI
       (Iris.ORA.op (Iris.ORA.op wPool (Iris.ORA.op wRegs (Iris.ORA.op wPre wEff0)))
@@ -3210,7 +3458,8 @@ theorem ground_initial_sat_eff_core {State Regs : Type}
     have hsi_eq :
         iprop(StateInterpCore V DivW s0 ∗
           StopTraceEffInterpCore V DivW onStop [s0] true [] (stateDit s0) memCap0 none true) = UPred.ownM wSI := by
-      unfold StateInterpCore StateInterpOomCore StopTraceEffInterpCore stopTraceWorldCore
+      unfold StateInterpCore StateInterpOomMonCore StopTraceEffInterpCore StopTraceEffInterpMonCore
+        stopTraceWorldCore
       rw [← (UPred.ownM_op _ _).to_eq]
       exact congrArg UPred.ownM
         (Prod.ext ucmra_unit_right_id (Prod.ext Iris.UORA.unit_left_id Iris.UORA.unit_left_id))
@@ -3239,9 +3488,21 @@ theorem worldURCore_validN_of_oom_rel_ghost {State Regs : Type}
     (hsig : SigStateInvCore (V.stateOs s))
     (hrel : MachineRelPropOomCore V allowOom s f)
     (hg : ✓{0} g)
-    (hinv : V.stateInv s := by trivial) :
-    ✓{0} ((◯V f : MachineURCore V), ((Iris.UORA.unit : StopTraceURCore State DivW), g)) :=
-  ⟨⟨⟨(s, allowOom)⟩, hva, hsig, hinv, hrel⟩, Iris.UORA.unit_valid.validN, hg⟩
+    (hinv : V.stateInv s := by trivial)
+    (hmon : ✓ f.exclMon := by first | assumption | trivial)
+    (hhw : HwMonRel V s f.hwMon := by first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
+    ✓{0} ((◯V f : MachineURCore V), ((Iris.UORA.unit : StopTraceURCore State DivW), g)) := by
+  refine ⟨(Iris.View.frag_validN_iff (R := MachineViewRelCore V) (n := 0)).mpr ?_,
+    ⟨Iris.UORA.unit_valid.validN, hg⟩⟩
+  cases h : f.exclMon with
+  | none => exact ⟨⟨(s, allowOom, false)⟩, hva, hsig, hinv, hrel, (by rw [h]; trivial), hhw⟩
+  | some e =>
+    cases e with
+    | excl v =>
+      cases hv : v.val with
+      | none => exact ⟨⟨(s, allowOom, false)⟩, hva, hsig, hinv, hrel, (by rw [h]; cases v; cases hv; trivial), hhw⟩
+      | some b => exact ⟨⟨(s, allowOom, b)⟩, hva, hsig, hinv, hrel, (by rw [h]; cases v; cases hv; rfl), hhw⟩
+    | invalid => rw [h] at hmon; exact False.elim hmon
 
 private theorem stripOom_groundPhysFragCore {Regs : Type} (p : BitVec 64 → Option GroundCell) :
     (groundPhysFragCore (Regs := Regs) p).stripOom = groundPhysFragCore p :=
@@ -3368,8 +3629,7 @@ theorem machineRelPropOomCore_op_oomAllowed {State Regs : Type} (V : LinuxCpuVie
   · intro a ag hag; change Iris.ORA.op (none : Option (Iris.Agree (DiscreteVal Bool))) (f.anonMem a) = some ag at hag
     rw [opt_none_op_id] at hag; exact h5 a ag hag
   · change ExclOptRel _ (none • f.brk); rwa [opt_none_op_id]
-  · intro fd x hx; change Iris.ORA.op (none : Option (Iris.DFrac × Iris.Agree (DiscreteVal FdEntry))) (f.fds fd) = some x at hx
-    rw [opt_none_op_id] at hx; exact h8 fd x hx
+  · exact fdsRel_op_left_no_fs rfl rfl rfl rfl rfl rfl h8
   · change 0 + f.fdCredit.val ≤ freeDynamicFds (V.stateOs s).fs; simpa using h9
   · change ExclOptRel _ (none • f.stdin); rwa [opt_none_op_id]
   · change ExclOptRel _ (none • f.stdout); rwa [opt_none_op_id]
@@ -3392,12 +3652,15 @@ theorem machineRelPropOomCore_op_oomAllowed {State Regs : Type} (V : LinuxCpuVie
       change some (Iris.toAgree (DiscreteVal.mk true) • Iris.toAgree (DiscreteVal.mk true)) = some ag at hag
       rw [Iris.Agree.idemp] at hag
       exact (Option.some.inj hag).symm
-  · exact ⟨fun a ag hag => h21.1 a ag (by
+  · exact ⟨⟨fun a ag hag => h21.1.1 a ag (by
         change Iris.ORA.op (none : Option CodeCellUR) (f.codeMem a) = some ag at hag
         rwa [opt_none_op_id] at hag),
-      fun a r hr => h21.2 a r (by
+      fun a r hr => h21.1.2 a r (by
         change Iris.ORA.op (none : Option _) (f.rxStage a) = some r at hr
-        rwa [opt_none_op_id] at hr)⟩
+        rwa [opt_none_op_id] at hr)⟩,
+      fun p => by
+        change MappedPageOptRel (V.stateMem s) p (none • f.mappedPages p)
+        rw [opt_none_op_id]; exact h21.2 p⟩
 
 theorem machineRelPropOomCore_op_physMem {State Regs : Type} (V : LinuxCpuView State Regs)
     {s : State} {f : MachineFragCore Regs LinuxUR} (n : Nat)
@@ -3414,8 +3677,7 @@ theorem machineRelPropOomCore_op_physMem {State Regs : Type} (V : LinuxCpuView S
   · intro a ag hag; change Iris.ORA.op (none : Option (Iris.Agree (DiscreteVal Bool))) (f.anonMem a) = some ag at hag
     rw [opt_none_op_id] at hag; exact h5 a ag hag
   · change ExclOptRel _ (none • f.brk); rwa [opt_none_op_id]
-  · intro fd x hx; change Iris.ORA.op (none : Option (Iris.DFrac × Iris.Agree (DiscreteVal FdEntry))) (f.fds fd) = some x at hx
-    rw [opt_none_op_id] at hx; exact h8 fd x hx
+  · exact fdsRel_op_left_no_fs rfl rfl rfl rfl rfl rfl h8
   · change 0 + f.fdCredit.val ≤ freeDynamicFds (V.stateOs s).fs; simpa using h9
   · change ExclOptRel _ (none • f.stdin); rwa [opt_none_op_id]
   · change ExclOptRel _ (none • f.stdout); rwa [opt_none_op_id]
@@ -3429,12 +3691,15 @@ theorem machineRelPropOomCore_op_physMem {State Regs : Type} (V : LinuxCpuView S
   · change ExclOptRel _ (none • f.sigPending); rwa [opt_none_op_id]
   · intro ag hag; change Iris.ORA.op (none : Option (Iris.Agree (DiscreteVal Bool))) f.oomMode = some ag at hag
     rw [opt_none_op_id] at hag; exact h20 ag hag
-  · exact ⟨fun a ag hag => h21.1 a ag (by
+  · exact ⟨⟨fun a ag hag => h21.1.1 a ag (by
         change Iris.ORA.op (none : Option CodeCellUR) (f.codeMem a) = some ag at hag
         rwa [opt_none_op_id] at hag),
-      fun a r hr => h21.2 a r (by
+      fun a r hr => h21.1.2 a r (by
         change Iris.ORA.op (none : Option _) (f.rxStage a) = some r at hr
-        rwa [opt_none_op_id] at hr)⟩
+        rwa [opt_none_op_id] at hr)⟩,
+      fun p => by
+        change MappedPageOptRel (V.stateMem s) p (none • f.mappedPages p)
+        rw [opt_none_op_id]; exact h21.2 p⟩
 
 private theorem machineRelPropOomCore_op_gib64_pool {State Regs : Type} (V : LinuxCpuView State Regs)
     {s : State} {f : MachineFragCore Regs LinuxUR} (p : VaPool)
@@ -3454,8 +3719,7 @@ private theorem machineRelPropOomCore_op_gib64_pool {State Regs : Type} (V : Lin
   · intro a ag hag; change Iris.ORA.op (none : Option (Iris.Agree (DiscreteVal Bool))) (f.anonMem a) = some ag at hag
     rw [opt_none_op_id] at hag; exact h5 a ag hag
   · change ExclOptRel _ (none • f.brk); rwa [opt_none_op_id]
-  · intro fd x hx; change Iris.ORA.op (none : Option (Iris.DFrac × Iris.Agree (DiscreteVal FdEntry))) (f.fds fd) = some x at hx
-    rw [opt_none_op_id] at hx; exact h8 fd x hx
+  · exact fdsRel_op_left_no_fs rfl rfl rfl rfl rfl rfl h8
   · change 0 + f.fdCredit.val ≤ freeDynamicFds (V.stateOs s).fs; simpa using h9
   · change ExclOptRel _ (none • f.stdin); rwa [opt_none_op_id]
   · change ExclOptRel _ (none • f.stdout); rwa [opt_none_op_id]
@@ -3480,12 +3744,15 @@ private theorem machineRelPropOomCore_op_gib64_pool {State Regs : Type} (V : Lin
   · change ExclOptRel _ (Iris.ORA.op (none : Option _) f.sigPending); rwa [opt_none_op_id]
   · intro ag hag; change Iris.ORA.op (none : Option (Iris.Agree (DiscreteVal Bool))) f.oomMode = some ag at hag
     rw [opt_none_op_id] at hag; exact h20 ag hag
-  · exact ⟨fun a ag hag => h21.1 a ag (by
+  · exact ⟨⟨fun a ag hag => h21.1.1 a ag (by
         change Iris.ORA.op (none : Option CodeCellUR) (f.codeMem a) = some ag at hag
         rwa [opt_none_op_id] at hag),
-      fun a r hr => h21.2 a r (by
+      fun a r hr => h21.1.2 a r (by
         change Iris.ORA.op (none : Option _) (f.rxStage a) = some r at hr
-        rwa [opt_none_op_id] at hr)⟩
+        rwa [opt_none_op_id] at hr)⟩,
+      fun p => by
+        change MappedPageOptRel (V.stateMem s) p (none • f.mappedPages p)
+        rw [opt_none_op_id]; exact h21.2 p⟩
 
 /-- Bridge from `DataMemRel m (groundPhysFragCore h.phys).dataMem` (preserved across `.OutOfMemory`
     transitions by `SafeRunOomInvOrCore`) back to `h.Matches m`. -/
@@ -3515,11 +3782,13 @@ theorem dataMemRel_groundPhysFrag_matches {m : Memory} {h : GroundHeap}
     (s : State) (h : GroundHeap) (P : Iris.UPred (WorldURCore V DivW)) : Prop :=
   ∃ (f : MachineFragCore Regs LinuxUR) (g : GhostUR) (hv : ✓{0} g)
     (hva : UserVaMappedCore V.vaCfg.vaLimit (V.stateMem s))
-    (hsig : SigStateInvCore (V.stateOs s)) (hinv : V.stateInv s) (_hregs : f.regs = none)
+    (hsig : SigStateInvCore (V.stateOs s)) (hinv : V.stateInv s)
+    (_hregs : f.regs = none) (_hmon : f.exclMon = none)
+    (_hhw_mon : f.hwMon.exclMonAddr = none) (hhw : HwMonRel V s f.hwMon)
     (hrel : MachineRelPropOomCore V true s f),
     h = extractGroundHeapCore (V.stateMem s) f g ∧
     P 0 ⟨(◯V f, ((Iris.UORA.unit : StopTraceURCore State DivW), g)),
-      worldURCore_validN_of_oom_rel_ghost V DivW hva hsig hrel hv hinv⟩
+      worldURCore_validN_of_oom_rel_ghost V DivW hva hsig hrel hv hinv (by rw [_hmon]; trivial) hhw⟩
 
 theorem GroundHoldsAtRawCore.to_oom {State Regs : Type}
     {V : LinuxCpuView State Regs} {DivW : Type}
@@ -3527,10 +3796,10 @@ theorem GroundHoldsAtRawCore.to_oom {State Regs : Type}
     [hno : NoOomUPredCore V DivW P]
     (hp : GroundHoldsAtRawCore V DivW s h P) :
     GroundHoldsAtOomRawCore V DivW s h P := by
-  obtain ⟨f, g, hv, hva, hsig, hinv, hregs, hrel, hh, hP⟩ := hp
+  obtain ⟨f, g, hv, hva, hsig, hinv, hregs, hmon, hhw_mon, hhw, hrel, hh, hP⟩ := hp
   have hrel' : MachineRelPropOomCore V true s f.stripOom :=
     machineRelPropCore_to_oom_true V (machineRelPropOomCore_stripOom V hrel) rfl
-  exact ⟨f.stripOom, g, hv, hva, hsig, hinv, hregs, hrel', hh, hno.strip 0 _ _ hP⟩
+  exact ⟨f.stripOom, g, hv, hva, hsig, hinv, hregs, hmon, hhw_mon, hhw, hrel', hh, hno.strip 0 _ _ hP⟩
 
 /-- Clear only `oomMode` (preserving `physBudget`, `vaSlots`, and every other field) on a
     `MachineFragCore Regs LinuxUR`. -/
@@ -3587,12 +3856,12 @@ theorem clearOomModeMachineURCore_validN {State Regs : Type} {V : LinuxCpuView S
   rcases m with ⟨auth, frag⟩
   cases auth with
   | none =>
-    rcases hv with ⟨⟨s, allowOom⟩, hrel⟩
-    exact ⟨DiscreteVal.mk (s, allowOom), hrel.1, hrel.2.1, hrel.2.2.1, machineRelPropOomCore_clearOomMode V hrel.2.2.2⟩
+    rcases hv with ⟨⟨s, allowOom, mon⟩, hrel⟩
+    exact ⟨DiscreteVal.mk (s, allowOom, mon), hrel.1, hrel.2.1, hrel.2.2.1, machineRelPropOomCore_clearOomMode V hrel.2.2.2.1, hrel.2.2.2.2⟩
   | some p =>
     rcases p with ⟨dq, ag⟩
-    rcases hv with ⟨_, ⟨⟨s, allowOom⟩, _, hrel⟩⟩
-    exact ⟨DiscreteVal.mk (s, allowOom), hrel.1, hrel.2.1, hrel.2.2.1, machineRelPropOomCore_clearOomMode V hrel.2.2.2⟩
+    rcases hv with ⟨_, ⟨⟨s, allowOom, mon⟩, _, hrel⟩⟩
+    exact ⟨DiscreteVal.mk (s, allowOom, mon), hrel.1, hrel.2.1, hrel.2.2.1, machineRelPropOomCore_clearOomMode V hrel.2.2.2.1, hrel.2.2.2.2⟩
 
 theorem clearOomModeWorldCore_validN {State Regs : Type} (V : LinuxCpuView State Regs) (DivW : Type)
     {n : Nat} {w : WorldURCore V DivW} (hv : ✓{n} w) :
@@ -3697,7 +3966,7 @@ theorem GroundHoldsAtRawCore.to_oom_with_oomAllowed {State Regs : Type}
     [hno : NoStrictOomModeCore V DivW P]
     (hp : GroundHoldsAtRawCore V DivW s h P) :
     GroundHoldsAtOomRawCore V DivW s h iprop(ownFragCore V DivW fragOomAllowedCore ∗ P) := by
-  obtain ⟨f, g, hv, hva, hsig, hinv, hregs, hrel, hh, hP⟩ := hp
+  obtain ⟨f, g, hv, hva, hsig, hinv, hregs, hmon, hhw_mon, hhw, hrel, hh, hP⟩ := hp
   have hrel_st : MachineRelPropCore V s f.clearOomMode :=
     machineRelPropOomCore_clearOomMode V hrel
   have hrel_oom : MachineRelPropOomCore V true s f.clearOomMode :=
@@ -3708,15 +3977,21 @@ theorem GroundHoldsAtRawCore.to_oom_with_oomAllowed {State Regs : Type}
   have hregs_comb : f_comb.regs = none := by
     change Iris.ORA.op (none : Option (Iris.Excl (DiscreteVal Regs))) f.regs = none
     rw [hregs]; rfl
+  have hmon_comb : f_comb.exclMon = none := by
+    change Iris.ORA.op (none : Option (Iris.Excl (DiscreteVal (Option Bool)))) f.exclMon = none
+    rw [hmon]; rfl
+  have hhw_eq_comb : f_comb.hwMon = f.hwMon := Iris.UORA.unit_left_id
+  have hhw_mon_comb : f_comb.hwMon.exclMonAddr = none := hhw_eq_comb.symm ▸ hhw_mon
+  have hhw_comb : HwMonRel V s f_comb.hwMon := hhw_eq_comb.symm ▸ hhw
   have hdm_eq : f_comb.dataMem = f.dataMem := funext fun a => by
     change Iris.ORA.op (none : Option DataCellUR) (f.dataMem a) = f.dataMem a
     exact opt_none_op_id _
   have hh_comb : h = extractGroundHeapCore (V.stateMem s) f_comb g := by
     rw [hh]; unfold extractGroundHeapCore; rw [hdm_eq]
   have hP_cl : P 0 ⟨(◯V f.clearOomMode, ((Iris.UORA.unit : StopTraceURCore State DivW), g)),
-      worldURCore_validN_of_oom_rel_ghost V DivW hva hsig hrel_oom hv hinv⟩ :=
+      worldURCore_validN_of_oom_rel_ghost V DivW hva hsig hrel_oom hv hinv (by change ✓ f.exclMon; rw [hmon]; trivial) hhw⟩ :=
     hno.clear 0 _ _ hP
-  refine ⟨f_comb, g, hv, hva, hsig, hinv, hregs_comb, hrel_comb, hh_comb, ?_⟩
+  refine ⟨f_comb, g, hv, hva, hsig, hinv, hregs_comb, hmon_comb, hhw_mon_comb, hhw_comb, hrel_comb, hh_comb, ?_⟩
   refine ⟨machineFragWorldCore V DivW fragOomAllowedCore,
     (◯V f.clearOomMode, ((Iris.UORA.unit : StopTraceURCore State DivW), g)), ?_,
     Iris.ORA.ordN_refl _, hP_cl⟩
@@ -3733,7 +4008,7 @@ theorem GroundHoldsAtRawCore.to_oom_with_oomAllowed_vaSlots1 {State Regs : Type}
     GroundHoldsAtOomRawCore V DivW s h
       iprop(ownFragCore V DivW fragOomAllowedCore ∗
             ownFragCore V DivW (fragVaSlotsCore 1) ∗ P) := by
-  obtain ⟨f, g, hv, hva, hsig, hinv, hregs, hrel, hh, hP⟩ := hp
+  obtain ⟨f, g, hv, hva, hsig, hinv, hregs, hmon, hhw_mon, hhw, hrel, hh, hP⟩ := hp
   have hrel_strip : MachineRelPropOomCore V true s f.stripOom :=
     machineRelPropCore_to_oom_true V (machineRelPropOomCore_stripOom V hrel) rfl
   have hrel_va : MachineRelPropOomCore V true s (fragVaSlotsCore 1 • f.stripOom) := by
@@ -3748,6 +4023,14 @@ theorem GroundHoldsAtRawCore.to_oom_with_oomAllowed_vaSlots1 {State Regs : Type}
     change Iris.ORA.op (none : Option (Iris.Excl (DiscreteVal Regs)))
       (Iris.ORA.op (none : Option (Iris.Excl (DiscreteVal Regs))) f.regs) = none
     rw [hregs]; rfl
+  have hmon_comb : f_comb.exclMon = none := by
+    change Iris.ORA.op (none : Option (Iris.Excl (DiscreteVal (Option Bool))))
+      (Iris.ORA.op (none : Option (Iris.Excl (DiscreteVal (Option Bool)))) f.exclMon) = none
+    rw [hmon]; rfl
+  have hhw_eq_comb : f_comb.hwMon = f.hwMon :=
+    (Iris.UORA.unit_left_id (x := (fragVaSlotsCore (Regs := Regs) 1 • f.stripOom).hwMon)).trans Iris.UORA.unit_left_id
+  have hhw_mon_comb : f_comb.hwMon.exclMonAddr = none := hhw_eq_comb.symm ▸ hhw_mon
+  have hhw_comb : HwMonRel V s f_comb.hwMon := hhw_eq_comb.symm ▸ hhw
   have hdm_eq : f_comb.dataMem = f.dataMem := funext fun a => by
     change Iris.ORA.op (none : Option DataCellUR)
       (Iris.ORA.op (none : Option DataCellUR) (f.dataMem a)) = f.dataMem a
@@ -3755,22 +4038,22 @@ theorem GroundHoldsAtRawCore.to_oom_with_oomAllowed_vaSlots1 {State Regs : Type}
   have hh_comb : h = extractGroundHeapCore (V.stateMem s) f_comb g := by
     rw [hh]; unfold extractGroundHeapCore; rw [hdm_eq]
   have hP_strip : P 0 ⟨(◯V f.stripOom, ((Iris.UORA.unit : StopTraceURCore State DivW), g)),
-      worldURCore_validN_of_oom_rel_ghost V DivW hva hsig hrel_strip hv hinv⟩ :=
+      worldURCore_validN_of_oom_rel_ghost V DivW hva hsig hrel_strip hv hinv (by change ✓ f.exclMon; rw [hmon]; trivial) hhw⟩ :=
     hno.strip 0 _ _ hP
-  refine ⟨f_comb, g, hv, hva, hsig, hinv, hregs_comb, hrel_comb, hh_comb, ?_⟩
-  refine ⟨machineFragWorldCore V DivW fragOomAllowedCore,
-    machineFragWorldCore V DivW (fragVaSlotsCore 1) •
-      (◯V f.stripOom, ((Iris.UORA.unit : StopTraceURCore State DivW), g)), ?_,
-    Iris.ORA.ordN_refl _, ?_⟩
+  refine ⟨f_comb, g, hv, hva, hsig, hinv, hregs_comb, hmon_comb, hhw_mon_comb, hhw_comb, hrel_comb, hh_comb, ?_⟩
+  let rStrip : WorldURCore V DivW := (◯V f.stripOom, ((Iris.UORA.unit : StopTraceURCore State DivW), g))
+  let rVa : WorldURCore V DivW := machineFragWorldCore V DivW (fragVaSlotsCore 1)
+  let rOom : WorldURCore V DivW := machineFragWorldCore V DivW fragOomAllowedCore
+  refine ⟨rOom, Iris.ORA.op rVa rStrip, ?_, Iris.ORA.ordN_refl _, ?_⟩
   · exact Iris.ORA.ordN_of_dist (Iris.OFE.Dist.of_eq
       (Prod.ext rfl (Prod.ext
-        (by change Iris.UORA.unit • (Iris.UORA.unit • (Iris.UORA.unit : StopTraceURCore State DivW)) = _
+        (by show Iris.ORA.op (Iris.UORA.unit : StopTraceURCore State DivW)
+              (Iris.ORA.op (Iris.UORA.unit : StopTraceURCore State DivW) (Iris.UORA.unit : StopTraceURCore State DivW)) =
+              (Iris.UORA.unit : StopTraceURCore State DivW)
             rw [Iris.UORA.unit_left_id, Iris.UORA.unit_left_id])
-        (by change Iris.UORA.unit • (Iris.UORA.unit • g) = g
+        (by show Iris.ORA.op (Iris.UORA.unit : GhostUR) (Iris.ORA.op (Iris.UORA.unit : GhostUR) g) = g
             rw [Iris.UORA.unit_left_id, Iris.UORA.unit_left_id]))))
-  · exact ⟨machineFragWorldCore V DivW (fragVaSlotsCore 1),
-      (◯V f.stripOom, ((Iris.UORA.unit : StopTraceURCore State DivW), g)),
-      Iris.ORA.ordN_refl _, Iris.ORA.ordN_refl _, hP_strip⟩
+  · exact ⟨rVa, rStrip, Iris.ORA.ordN_refl _, Iris.ORA.ordN_refl _, hP_strip⟩
 
 theorem GroundHoldsExactCore.to_holdsAtOom {State Regs : Type}
     {V : LinuxCpuView State Regs} {DivW : Type}
@@ -3785,7 +4068,7 @@ theorem GroundHoldsExactCore.to_holdsAtOom {State Regs : Type}
   have hrel : MachineRelPropOomCore V true s (groundPhysFragCore h.phys) :=
     machineRelPropCore_to_oom_true V (machineRelPropCore_groundPhysFragCore V hm.1) rfl
   exact ⟨groundPhysFragCore h.phys, groundGhostUR h hv, groundGhostUR_validN h hv,
-    hva, hsig, hinv, rfl, hrel, (extractGroundHeapCore_groundWorld hm).symm,
+    hva, hsig, hinv, rfl, rfl, rfl, hwMonRel_unit V s, hrel, (extractGroundHeapCore_groundWorld hm).symm,
     hP (worldURCore_validN_of_oom_rel_ghost V DivW hva hsig hrel (groundGhostUR_validN h hv) hinv)⟩
 
 theorem GroundHoldsExactCore.sep_holdsAtOom {State Regs : Type}
@@ -3795,7 +4078,7 @@ theorem GroundHoldsExactCore.sep_holdsAtOom {State Regs : Type}
     (hp1 : GroundHoldsExactCore V DivW h1 P1) (hp2 : GroundHoldsAtOomRawCore V DivW s h2 P2) :
     GroundHoldsAtOomRawCore V DivW s (h1.union h2) iprop(P1 ∗ P2) := by
   obtain ⟨hv1, hp1'⟩ := hp1
-  obtain ⟨f2, g2, hvg2, hva, hsig, hinv, hregs2, hrel2, hh2, hp2'⟩ := hp2
+  obtain ⟨f2, g2, hvg2, hva, hsig, hinv, hregs2, hmon2, hhw_mon2, hhw2, hrel2, hh2, hp2'⟩ := hp2
   have hd_sym : h2.Disjoint h1 := GroundHeap.disjoint_symm hd
   have hrel_comb : MachineRelPropOomCore V true s (groundPhysFragCore h1.phys • f2) := by
     rw [Iris.ORA.comm]
@@ -3810,12 +4093,21 @@ theorem GroundHoldsExactCore.sep_holdsAtOom {State Regs : Type}
   have hregs_comb : (groundPhysFragCore (Regs := Regs) h1.phys • f2).regs = none := by
     change Iris.ORA.op (none : Option (Iris.Excl (DiscreteVal Regs))) f2.regs = none
     rw [hregs2]; rfl
+  have hmon_comb : (groundPhysFragCore (Regs := Regs) h1.phys • f2).exclMon = none := by
+    change Iris.ORA.op (none : Option (Iris.Excl (DiscreteVal (Option Bool)))) f2.exclMon = none
+    rw [hmon2]; rfl
+  have hhw_eq_comb : (groundPhysFragCore (Regs := Regs) h1.phys • f2).hwMon = f2.hwMon :=
+    Iris.UORA.unit_left_id
+  have hhw_mon_comb : (groundPhysFragCore (Regs := Regs) h1.phys • f2).hwMon.exclMonAddr = none := by
+    rw [hhw_eq_comb]; exact hhw_mon2
+  have hhw_comb : HwMonRel V s (groundPhysFragCore (Regs := Regs) h1.phys • f2).hwMon :=
+    hhw_eq_comb.symm ▸ hhw2
   have hextract_eq :
       extractGroundHeapCore (V.stateMem s) (groundPhysFragCore h1.phys • f2)
         (groundGhostUR h1 hv1 • g2) =
         h1.union h2 := by
     have hp2_st : GroundHoldsAtRawCore V DivW s h2 iprop(emp) :=
-      ⟨f2.stripOom, g2, hvg2, hva, hsig, hinv, hregs2, machineRelPropOomCore_stripOom V hrel2, hh2,
+      ⟨f2.stripOom, g2, hvg2, hva, hsig, hinv, hregs2, hmon2, hhw_mon2, hhw2, machineRelPropOomCore_stripOom V hrel2, hh2,
         Iris.IncOrd.incN_ordN ⟨_, Iris.OFE.Dist.of_eq Iris.UORA.unit_left_id.symm⟩⟩
     have hsep := GroundHoldsExactCore.sep_holdsAt hd hm1 (GroundHoldsExactCore.ownM V DivW hv1) hp2_st
     -- Directly compare via `extractGroundHeapCore` on `stripOom` since `stripOom` preserves `dataMem`.
@@ -3962,7 +4254,7 @@ theorem GroundHoldsExactCore.sep_holdsAtOom {State Regs : Type}
             have hv1f : (groundNatMapView h1 hv1 γ).frag.car k = none := by simp [groundNatMapView, h1f]
             rw [hv1f, opt_none_op_id]
   refine ⟨Iris.ORA.op (groundPhysFragCore h1.phys) f2, groundGhostUR h1 hv1 • g2, hg_comb,
-    hva, hsig, hinv, hregs_comb, hrel_comb, hextract_eq.symm, ?_⟩
+    hva, hsig, hinv, hregs_comb, hmon_comb, hhw_mon_comb, hhw_comb, hrel_comb, hextract_eq.symm, ?_⟩
   refine ⟨groundWorldCore V DivW h1 hv1, (◯V f2, ((Iris.UORA.unit : StopTraceURCore State DivW), g2)), ?_,
     hp1' (groundWorldCore_validN_of_matches V DivW hva hsig hm1 hinv), hp2'⟩
   exact Iris.ORA.ordN_of_dist (Iris.OFE.Dist.of_eq (Prod.ext rfl (Prod.ext Iris.UORA.unit_left_id rfl)))
@@ -3975,9 +4267,14 @@ theorem GroundHoldsAtRawCore.congr_state {State Regs : Type} {V : LinuxCpuView S
     (hexcl : V.stateExclFails s2 = V.stateExclFails s1)
     (hp : GroundHoldsAtRawCore V DivW s1 h P)
     (hicache : ∀ a, V.stateIcacheRank s1 a ≤ V.stateIcacheRank s2 a := by intro _; exact Nat.le_refl _)
-    (hinv : V.stateInv s1 → V.stateInv s2 := by intro h; exact h) :
+    (hinv : V.stateInv s1 → V.stateInv s2 := by intro h; exact h)
+    (hzva : V.stateZvaGranule s2 = V.stateZvaGranule s1 := by rfl)
+    (hcl : V.stateCacheLine s2 = V.stateCacheLine s1 := by rfl)
+    (hcpu : V.stateCpuBits s2 = V.stateCpuBits s1 := by rfl) :
     GroundHoldsAtRawCore V DivW s2 h P := by
-  obtain ⟨f, g, hvg, hva, hsig, hinv1, hregs, hrel, hh, hP⟩ := hp
+  obtain ⟨f, g, hvg, hva, hsig, hinv1, hregs, hmon, hhw_mon, hhw, hrel, hh, hP⟩ := hp
+  have hhw2 : HwMonRel V s2 f.hwMon :=
+    ⟨by rw [hhw_mon]; trivial, hzva ▸ hhw.2.1, hcl ▸ hhw.2.2.1, hcpu ▸ hhw.2.2.2⟩
   have hrel2 : MachineRelPropCore V s2 f := by
     unfold MachineRelPropCore at hrel ⊢
     rw [machineRelPropOomCore_iff_linux] at hrel ⊢
@@ -3988,7 +4285,7 @@ theorem GroundHoldsAtRawCore.congr_state {State Regs : Type} {V : LinuxCpuView S
          obtain ⟨b, hag, hperm, hnlf, hr8, hrk⟩ := hic_rel.2 a r hr
          exact ⟨b, hag, hmem ▸ hperm, hmem ▸ hnlf, hmem ▸ hr8, Nat.le_trans hrk (hicache a)⟩⟩,
       hmem ▸ hos ▸ hlin_rel⟩
-  exact ⟨f, g, hvg, hmem ▸ hva, hos ▸ hsig, hinv hinv1, hregs, hrel2, hmem ▸ hh, hP⟩
+  exact ⟨f, g, hvg, hmem ▸ hva, hos ▸ hsig, hinv hinv1, hregs, hmon, hhw_mon, hhw2, hrel2, hmem ▸ hh, hP⟩
 
 namespace GroundHoldsAtOomRawCore
 
@@ -4000,9 +4297,14 @@ theorem congr_state {State Regs : Type} {V : LinuxCpuView State Regs}
     (hexcl : V.stateExclFails s2 = V.stateExclFails s1)
     (hp : GroundHoldsAtOomRawCore V DivW s1 h P)
     (hicache : ∀ a, V.stateIcacheRank s1 a ≤ V.stateIcacheRank s2 a := by intro _; exact Nat.le_refl _)
-    (hinv : V.stateInv s1 → V.stateInv s2 := by intro h; exact h) :
+    (hinv : V.stateInv s1 → V.stateInv s2 := by intro h; exact h)
+    (hzva : V.stateZvaGranule s2 = V.stateZvaGranule s1 := by rfl)
+    (hcl : V.stateCacheLine s2 = V.stateCacheLine s1 := by rfl)
+    (hcpu : V.stateCpuBits s2 = V.stateCpuBits s1 := by rfl) :
     GroundHoldsAtOomRawCore V DivW s2 h P := by
-  obtain ⟨f, g, hvg, hva, hsig, hinv1, hregs, hrel, hh, hP⟩ := hp
+  obtain ⟨f, g, hvg, hva, hsig, hinv1, hregs, hmon, hhw_mon, hhw, hrel, hh, hP⟩ := hp
+  have hhw2 : HwMonRel V s2 f.hwMon :=
+    ⟨by rw [hhw_mon]; trivial, hzva ▸ hhw.2.1, hcl ▸ hhw.2.2.1, hcpu ▸ hhw.2.2.2⟩
   have hrel2 : MachineRelPropOomCore V true s2 f := by
     rw [machineRelPropOomCore_iff_linux] at hrel ⊢
     rcases hrel with ⟨_, htp_rel, hexcl_rel, hic_rel, hlin_rel⟩
@@ -4012,52 +4314,52 @@ theorem congr_state {State Regs : Type} {V : LinuxCpuView State Regs}
          obtain ⟨b, hag, hperm, hnlf, hr8, hrk⟩ := hic_rel.2 a r hr
          exact ⟨b, hag, hmem ▸ hperm, hmem ▸ hnlf, hmem ▸ hr8, Nat.le_trans hrk (hicache a)⟩⟩,
       hmem ▸ hos ▸ hlin_rel⟩
-  exact ⟨f, g, hvg, hmem ▸ hva, hos ▸ hsig, hinv hinv1, hregs, hrel2, hmem ▸ hh, hP⟩
+  exact ⟨f, g, hvg, hmem ▸ hva, hos ▸ hsig, hinv hinv1, hregs, hmon, hhw_mon, hhw2, hrel2, hmem ▸ hh, hP⟩
 
 theorem or_elim {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
     {s : State} {h : GroundHeap} {P Q : Iris.UPred (WorldURCore V DivW)}
     (hp : GroundHoldsAtOomRawCore V DivW s h iprop(P ∨ Q)) :
     GroundHoldsAtOomRawCore V DivW s h P ∨ GroundHoldsAtOomRawCore V DivW s h Q := by
-  obtain ⟨f, g, hvg, hva, hsig, hinv, hregs, hrel, hh, hPQ⟩ := hp
+  obtain ⟨f, g, hvg, hva, hsig, hinv, hregs, hmon, hhw_mon, hhw, hrel, hh, hPQ⟩ := hp
   rcases hPQ with hP | hQ
-  · exact Or.inl ⟨f, g, hvg, hva, hsig, hinv, hregs, hrel, hh, hP⟩
-  · exact Or.inr ⟨f, g, hvg, hva, hsig, hinv, hregs, hrel, hh, hQ⟩
+  · exact Or.inl ⟨f, g, hvg, hva, hsig, hinv, hregs, hmon, hhw_mon, hhw, hrel, hh, hP⟩
+  · exact Or.inr ⟨f, g, hvg, hva, hsig, hinv, hregs, hmon, hhw_mon, hhw, hrel, hh, hQ⟩
 
 theorem matches_mem {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
     {s : State} {h : GroundHeap} {P : Iris.UPred (WorldURCore V DivW)}
     (hp : GroundHoldsAtOomRawCore V DivW s h P) : h.Matches (V.stateMem s) := by
-  obtain ⟨f, g, hvg, _, _, _, _, hrel, rfl, _⟩ := hp
+  obtain ⟨f, g, hvg, _, _, _, _, _, _, _, hrel, rfl, _⟩ := hp
   exact extractGroundHeapCore_matches_oom V hrel hvg
 
 theorem entails {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
     {s : State} {h : GroundHeap} {P Q : Iris.UPred (WorldURCore V DivW)}
     (hent : P ⊢ Q) (hp : GroundHoldsAtOomRawCore V DivW s h P) :
     GroundHoldsAtOomRawCore V DivW s h Q := by
-  obtain ⟨f, g, hvg, hva, hsig, hinv, hregs, hrel, hh, hP⟩ := hp
-  exact ⟨f, g, hvg, hva, hsig, hinv, hregs, hrel, hh, hent 0 _ hP⟩
+  obtain ⟨f, g, hvg, hva, hsig, hinv, hregs, hmon, hhw_mon, hhw, hrel, hh, hP⟩ := hp
+  exact ⟨f, g, hvg, hva, hsig, hinv, hregs, hmon, hhw_mon, hhw, hrel, hh, hent 0 _ hP⟩
 
 theorem exists_elim {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
     {α : Sort _} {s : State} {h : GroundHeap} {Φ : α → Iris.UPred (WorldURCore V DivW)}
     (hp : GroundHoldsAtOomRawCore V DivW s h iprop(∃ x, Φ x)) :
     ∃ x : α, GroundHoldsAtOomRawCore V DivW s h (Φ x) := by
-  obtain ⟨f, g, hvg, hva, hsig, hinv, hregs, hrel, hh, Q, ⟨x, hQ⟩, hPx⟩ := hp
+  obtain ⟨f, g, hvg, hva, hsig, hinv, hregs, hmon, hhw_mon, hhw, hrel, hh, Q, ⟨x, hQ⟩, hPx⟩ := hp
   subst hQ
-  exact ⟨x, f, g, hvg, hva, hsig, hinv, hregs, hrel, hh, hPx⟩
+  exact ⟨x, f, g, hvg, hva, hsig, hinv, hregs, hmon, hhw_mon, hhw, hrel, hh, hPx⟩
 
 theorem pure_elim {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
     {s : State} {h : GroundHeap} {φ : Prop}
     (hp : GroundHoldsAtOomRawCore V DivW s h iprop(⌜φ⌝)) : φ := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, hφ⟩ := hp
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, hφ⟩ := hp
   exact hφ
 
 theorem pure_sep_elim {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
     {s : State} {h : GroundHeap} {φ : Prop} {P : Iris.UPred (WorldURCore V DivW)}
     (hp : GroundHoldsAtOomRawCore V DivW s h iprop(⌜φ⌝ ∗ P)) :
     φ ∧ GroundHoldsAtOomRawCore V DivW s h P := by
-  obtain ⟨f, g, hvg, hva, hsig, hinv, hregs, hrel, hh, w1, w2, hdist, hφ, hP⟩ := hp
+  obtain ⟨f, g, hvg, hva, hsig, hinv, hregs, hmon, hhw_mon, hhw, hrel, hh, w1, w2, hdist, hφ, hP⟩ := hp
   have hle : w2 ≼ₒ{0} (◯V f, ((Iris.UORA.unit : StopTraceURCore State DivW), g)) :=
     (Iris.IncOrd.incN_ordN (Iris.ORA.incN_op_right 0 w1 w2)).trans hdist
-  exact ⟨hφ, f, g, hvg, hva, hsig, hinv, hregs, hrel, hh, Iris.UPred.mono P hP hle (Nat.le_refl 0)⟩
+  exact ⟨hφ, f, g, hvg, hva, hsig, hinv, hregs, hmon, hhw_mon, hhw, hrel, hh, Iris.UPred.mono P hP hle (Nat.le_refl 0)⟩
 
 /-- Project any OOM-neutral predicate from `GroundHoldsAtOomRawCore` back to strict
     `GroundHoldsAtRawCore`. -/
@@ -4066,9 +4368,9 @@ theorem to_strict_of_noOom {State Regs : Type} {V : LinuxCpuView State Regs} {Di
     [hno : NoOomUPredCore V DivW P]
     (hp : GroundHoldsAtOomRawCore V DivW s h P) :
     GroundHoldsAtRawCore V DivW s h P := by
-  obtain ⟨f, g, hvg, hva, hsig, hinv, hregs, hrel, hh, hP⟩ := hp
-  have hstrip := hno.strip 0 _ (worldURCore_validN_of_oom_rel_ghost V DivW hva hsig hrel hvg hinv) hP
-  exact ⟨f.stripOom, g, hvg, hva, hsig, hinv, hregs, machineRelPropOomCore_stripOom V hrel, hh, hstrip⟩
+  obtain ⟨f, g, hvg, hva, hsig, hinv, hregs, hmon, hhw_mon, hhw, hrel, hh, hP⟩ := hp
+  have hstrip := hno.strip 0 _ (worldURCore_validN_of_oom_rel_ghost V DivW hva hsig hrel hvg hinv (by rw [hmon]; trivial) hhw) hP
+  exact ⟨f.stripOom, g, hvg, hva, hsig, hinv, hregs, hmon, hhw_mon, hhw, machineRelPropOomCore_stripOom V hrel, hh, hstrip⟩
 
 /-- Exact peeling of an `ownM (groundWorldCore V DivW h1 hv1)` left conjunct in OOM mode. -/
 theorem peel_ownM {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
@@ -4076,7 +4378,7 @@ theorem peel_ownM {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type
     {P2 : Iris.UPred (WorldURCore V DivW)}
     (hp : GroundHoldsAtOomRawCore V DivW s h iprop(UPred.ownM (groundWorldCore V DivW h1 hv1) ∗ P2)) :
     ∃ h2, h1.Disjoint h2 ∧ (h1.union h2).Sub h ∧ GroundHoldsAtOomRawCore V DivW s h2 P2 := by
-  obtain ⟨f, g, hvg, hva, hsig, hinv, hregs, hrel, hh, w1, w2, hord, hinc_ord, hP2⟩ := hp
+  obtain ⟨f, g, hvg, hva, hsig, hinv, hregs, hmon, hhw_mon, hhw, hrel, hh, w1, w2, hord, hinc_ord, hP2⟩ := hp
   obtain ⟨r0, hdist⟩ := Iris.OrdIncN.ordN_incN hord
   obtain ⟨r1, hinc⟩ := Iris.OrdIncN.ordN_incN hinc_ord
   let r := r1 • r0
@@ -4112,10 +4414,19 @@ theorem peel_ownM {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type
     rw [hregs] at hr
     change none = Iris.ORA.op none f2.regs at hr
     rw [opt_none_op_id] at hr; exact hr.symm
+  have hmon2 : f2.exclMon = none := by
+    have hm := congrArg MachineFragCore.exclMon hf_eq
+    rw [hmon] at hm
+    change none = Iris.ORA.op none f2.exclMon at hm
+    rw [opt_none_op_id] at hm; exact hm.symm
+  have hhw_eq : f.hwMon = f2.hwMon :=
+    (congrArg MachineFragCore.hwMon hf_eq).trans Iris.UORA.unit_left_id
+  have hhw_mon2 : f2.hwMon.exclMonAddr = none := hhw_eq ▸ hhw_mon
+  have hhw2 : HwMonRel V s f2.hwMon := hhw_eq ▸ hhw
   have hg_op : ✓{0} (groundGhostUR h1 hv1 • gr) := hgr_eq ▸ hvg
   have hgr_v : ✓{0} gr := cmra_validN_op_right hg_op
   have hP2' : P2 0 ⟨(◯V f2, ((Iris.UORA.unit : StopTraceURCore State DivW), gr)),
-      worldURCore_validN_of_oom_rel_ghost V DivW hva hsig hrel2 hgr_v hinv⟩ :=
+      worldURCore_validN_of_oom_rel_ghost V DivW hva hsig hrel2 hgr_v hinv (by rw [hmon2]; trivial) hhw2⟩ :=
     Iris.UPred.mono P2 hP2 (Iris.IncOrd.incN_ordN ⟨r, Iris.OFE.Dist.of_eq (h_rw2.symm.trans Iris.ORA.comm)⟩) (Nat.le_refl 0)
   have hd : h1.Disjoint (extractGroundHeapCore (V.stateMem s) f2 gr) :=
     GroundHeap.disjoint_symm
@@ -4126,7 +4437,7 @@ theorem peel_ownM {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type
     rw [hh, hf_eq, hgr_eq]
     exact extractGroundHeapCore_sub_op_groundWorld_oom V hrel_op hg_op
   exact ⟨extractGroundHeapCore (V.stateMem s) f2 gr, hd, hsub,
-    f2, gr, hgr_v, hva, hsig, hinv, hregs2, hrel2, rfl, hP2'⟩
+    f2, gr, hgr_v, hva, hsig, hinv, hregs2, hmon2, hhw_mon2, hhw2, hrel2, rfl, hP2'⟩
 
 /-- Peel a `ptsToUninit` / `fragPtsToUninitCore` left conjunct cleanly in OOM mode. -/
 theorem peel_fragPtsToUninit {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
@@ -4138,7 +4449,7 @@ theorem peel_fragPtsToUninit {State Regs : Type} {V : LinuxCpuView State Regs} {
       { phys := fun a => if (a - addr).toNat < len then some (.rw ((V.stateMem s).read8 a)) else none }
     ∃ h2, h1.Disjoint h2 ∧ (h1.union h2).Sub h ∧ GroundHoldsAtOomRawCore V DivW s h2 P2 := by
   intro h1
-  obtain ⟨f, g, hvg, hva, hsig, hinv, hregs, hrel, hh, w1, w2, hord, hinc_ord, hP2⟩ := hp
+  obtain ⟨f, g, hvg, hva, hsig, hinv, hregs, hmon, hhw_mon, hhw, hrel, hh, w1, w2, hord, hinc_ord, hP2⟩ := hp
   obtain ⟨r0, hdist⟩ := Iris.OrdIncN.ordN_incN hord
   obtain ⟨r1, hinc⟩ := Iris.OrdIncN.ordN_incN hinc_ord
   let r := r1 • r0
@@ -4174,6 +4485,14 @@ theorem peel_fragPtsToUninit {State Regs : Type} {V : LinuxCpuView State Regs} {
     have hr := congrArg MachineFragCore.regs hf_eq
     rw [hregs] at hr; change none = Iris.ORA.op none f2.regs at hr
     rw [opt_none_op_id] at hr; exact hr.symm
+  have hmon2 : f2.exclMon = none := by
+    have hm := congrArg MachineFragCore.exclMon hf_eq
+    rw [hmon] at hm; change none = Iris.ORA.op none f2.exclMon at hm
+    rw [opt_none_op_id] at hm; exact hm.symm
+  have hhw_eq : f.hwMon = f2.hwMon :=
+    (congrArg MachineFragCore.hwMon hf_eq).trans Iris.UORA.unit_left_id
+  have hhw_mon2 : f2.hwMon.exclMonAddr = none := hhw_eq ▸ hhw_mon
+  have hhw2 : HwMonRel V s f2.hwMon := hhw_eq ▸ hhw
   have hf2_disj : ∀ a, (a - addr).toNat < len → f2.dataMem a = none := by
     intro a ha
     cases hfa : f2.dataMem a with
@@ -4186,7 +4505,7 @@ theorem peel_fragPtsToUninit {State Regs : Type} {V : LinuxCpuView State Regs} {
       have hcell := hrel_op.2.2.1 a _ hcomb
       rcases c2 with (⟨⟨_⟩⟩ | _) | ⟨_, _⟩ | _ <;> exact False.elim hcell
   have hP2' : P2 0 ⟨(◯V f2, ((Iris.UORA.unit : StopTraceURCore State DivW), g)),
-      worldURCore_validN_of_oom_rel_ghost V DivW hva hsig hrel2 hvg hinv⟩ :=
+      worldURCore_validN_of_oom_rel_ghost V DivW hva hsig hrel2 hvg hinv (by rw [hmon2]; trivial) hhw2⟩ :=
     Iris.UPred.mono P2 hP2 (Iris.IncOrd.incN_ordN ⟨r, Iris.OFE.Dist.of_eq (h_rw2.symm.trans Iris.ORA.comm)⟩) (Nat.le_refl 0)
   have hd : h1.Disjoint (extractGroundHeapCore (V.stateMem s) f2 g) := by
     refine ⟨fun a => ?_, fun _ => .inl rfl, fun _ _ => .inl rfl, fun _ _ _ _ hp => ?_⟩
@@ -4213,7 +4532,7 @@ theorem peel_fragPtsToUninit {State Regs : Type} {V : LinuxCpuView State Regs} {
         simp only [fragPtsToUninitCore, hlen, ↓reduceIte, ha]; exact opt_none_op_id _
       rw [hcomb]; exact .inl hc
   exact ⟨extractGroundHeapCore (V.stateMem s) f2 g, hd, hsub,
-    f2, g, hvg, hva, hsig, hinv, hregs2, hrel2, rfl, hP2'⟩
+    f2, g, hvg, hva, hsig, hinv, hregs2, hmon2, hhw_mon2, hhw2, hrel2, rfl, hP2'⟩
 
 private theorem machineRelPropOomCore_of_ownFrag_sep {State Regs : Type}
     {V : LinuxCpuView State Regs} {DivW : Type}
@@ -4221,7 +4540,7 @@ private theorem machineRelPropOomCore_of_ownFrag_sep {State Regs : Type}
     {P2 : Iris.UPred (WorldURCore V DivW)}
     (hp : GroundHoldsAtOomRawCore V DivW s h iprop(ownFragCore V DivW f1 ∗ P2)) :
     MachineRelPropOomCore V true s f1 := by
-  obtain ⟨f, g, _, _, _, _, _, hrel, _, w1, w2, hord, hinc_ord, _⟩ := hp
+  obtain ⟨f, g, _, _, _, _, _, _, _, _, hrel, _, w1, w2, hord, hinc_ord, _⟩ := hp
   obtain ⟨r0, hdist⟩ := Iris.OrdIncN.ordN_incN hord
   obtain ⟨r1, hinc⟩ := Iris.OrdIncN.ordN_incN hinc_ord
   have h1 := Iris.OFE.Discrete.discrete_0 hdist
@@ -4248,7 +4567,7 @@ private theorem machineRelPropOomCore_of_ownFrag {State Regs : Type}
     {s : State} {h : GroundHeap} {f1 : MachineFragCore Regs LinuxUR}
     (hp : GroundHoldsAtOomRawCore V DivW s h (ownFragCore V DivW f1)) :
     MachineRelPropOomCore V true s f1 := by
-  obtain ⟨f, _, _, _, _, _, _, hrel, _, hinc_ord⟩ := hp
+  obtain ⟨f, _, _, _, _, _, _, _, _, _, hrel, _, hinc_ord⟩ := hp
   obtain ⟨r1, hinc⟩ := Iris.OrdIncN.ordN_incN hinc_ord
   have h1 := Iris.OFE.Discrete.discrete_0 hinc
   dsimp only at h1
@@ -4385,19 +4704,25 @@ theorem mint_physMem {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : T
     {s : State} {h : GroundHeap} {P : Iris.UPred (WorldURCore V DivW)} (n : Nat)
     (hp : GroundHoldsAtOomRawCore V DivW s h P) :
     GroundHoldsAtOomRawCore V DivW s h iprop(ownFragCore V DivW (fragPhysMemCore n) ∗ P) := by
-  obtain ⟨f, g, hv, hva, hsig, hinv, hregs, hrel, hh, hP⟩ := hp
+  obtain ⟨f, g, hv, hva, hsig, hinv, hregs, hmon, hhw_mon, hhw, hrel, hh, hP⟩ := hp
   let f_comb : MachineFragCore Regs LinuxUR := fragPhysMemCore n • f
   have hrel_comb : MachineRelPropOomCore V true s f_comb :=
     machineRelPropOomCore_op_physMem V n hrel
   have hregs_comb : f_comb.regs = none := by
     change Iris.ORA.op (none : Option (Iris.Excl (DiscreteVal Regs))) f.regs = none
     rw [hregs]; rfl
+  have hmon_comb : f_comb.exclMon = none := by
+    change Iris.ORA.op (none : Option (Iris.Excl (DiscreteVal (Option Bool)))) f.exclMon = none
+    rw [hmon]; rfl
+  have hhw_eq_comb : f_comb.hwMon = f.hwMon := Iris.UORA.unit_left_id
+  have hhw_mon_comb : f_comb.hwMon.exclMonAddr = none := hhw_eq_comb.symm ▸ hhw_mon
+  have hhw_comb : HwMonRel V s f_comb.hwMon := hhw_eq_comb.symm ▸ hhw
   have hdm_eq : f_comb.dataMem = f.dataMem := funext fun a => by
     change Iris.ORA.op (none : Option DataCellUR) (f.dataMem a) = f.dataMem a
     exact opt_none_op_id _
   have hh_comb : h = extractGroundHeapCore (V.stateMem s) f_comb g := by
     rw [hh]; unfold extractGroundHeapCore; rw [hdm_eq]
-  refine ⟨f_comb, g, hv, hva, hsig, hinv, hregs_comb, hrel_comb, hh_comb, ?_⟩
+  refine ⟨f_comb, g, hv, hva, hsig, hinv, hregs_comb, hmon_comb, hhw_mon_comb, hhw_comb, hrel_comb, hh_comb, ?_⟩
   refine ⟨machineFragWorldCore V DivW (fragPhysMemCore n),
     (◯V f, ((Iris.UORA.unit : StopTraceURCore State DivW), g)), ?_,
     Iris.ORA.ordN_refl _, hP⟩
@@ -4410,7 +4735,7 @@ private theorem mint_gib64_pool {State Regs : Type} {V : LinuxCpuView State Regs
     GroundHoldsAtOomRawCore V DivW s h
       iprop(ownFragCore V DivW ({ os := { vaSlots := VaAccount.ofPool .gib64 p } }) ∗
             ownFragCore V DivW (fragVaSlotsCore 1) ∗ P) := by
-  obtain ⟨f, g, hv, hva, hsig, hinv, hregs, hrel, hh, hP⟩ := hp
+  obtain ⟨f, g, hv, hva, hsig, hinv, hregs, hmon, hhw_mon, hhw, hrel, hh, hP⟩ := hp
   have ⟨w1, w2, hord, hinc_ord, _⟩ := hP
   obtain ⟨r0, hdist⟩ := Iris.OrdIncN.ordN_incN hord
   obtain ⟨r1, hinc⟩ := Iris.OrdIncN.ordN_incN hinc_ord
@@ -4459,12 +4784,18 @@ private theorem mint_gib64_pool {State Regs : Type} {V : LinuxCpuView State Regs
   have hregs_comb : f_comb.regs = none := by
     change Iris.ORA.op (none : Option (Iris.Excl (DiscreteVal Regs))) f.regs = none
     rw [hregs]; rfl
+  have hmon_comb : f_comb.exclMon = none := by
+    change Iris.ORA.op (none : Option (Iris.Excl (DiscreteVal (Option Bool)))) f.exclMon = none
+    rw [hmon]; rfl
+  have hhw_eq_comb : f_comb.hwMon = f.hwMon := Iris.UORA.unit_left_id
+  have hhw_mon_comb : f_comb.hwMon.exclMonAddr = none := hhw_eq_comb.symm ▸ hhw_mon
+  have hhw_comb : HwMonRel V s f_comb.hwMon := hhw_eq_comb.symm ▸ hhw
   have hdm_eq : f_comb.dataMem = f.dataMem := funext fun a => by
     change Iris.ORA.op (none : Option DataCellUR) (f.dataMem a) = f.dataMem a
     exact opt_none_op_id _
   have hh_comb : h = extractGroundHeapCore (V.stateMem s) f_comb g := by
     rw [hh]; unfold extractGroundHeapCore; rw [hdm_eq]
-  refine ⟨f_comb, g, hv, hva, hsig, hinv, hregs_comb, hrel_comb, hh_comb, ?_⟩
+  refine ⟨f_comb, g, hv, hva, hsig, hinv, hregs_comb, hmon_comb, hhw_mon_comb, hhw_comb, hrel_comb, hh_comb, ?_⟩
   refine ⟨machineFragWorldCore V DivW fAdd,
     (◯V f, ((Iris.UORA.unit : StopTraceURCore State DivW), g)), ?_,
     Iris.ORA.ordN_refl _, hP⟩
@@ -4512,7 +4843,29 @@ theorem anonRange_sound {State Regs : Type} {V : LinuxCpuView State Regs} {DivW 
     rw [hbv, BitVec.toNat_ofNat]
     exact Nat.mod_eq_of_lt (by omega)
   exact (hrel.2.2.2.2.1 (addr + BitVec.ofNat 64 i) (Iris.toAgree (DiscreteVal.mk true))
-    (by dsimp only [fragAnonRangeCore]; simp [hlen, hsub, hi])).2
+    (by dsimp only [fragAnonRangeCore]; simp [hlen, hsub, hi])).2.1
+
+theorem mappedPageTok_sound {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
+    {s : State} {h : GroundHeap} {p : Nat}
+    (hp : GroundHoldsAtOomRawCore V DivW s h (ownFragCore V DivW (fragMappedPageTokCore p))) :
+    p * 4096 + 4096 ≤ 2 ^ 64 ∧
+    ∀ i < 4096, ((V.stateMem s).perm (BitVec.ofNat 64 (p * 4096 + i))).mapped = true := by
+  have hrel := machineRelPropOomCore_of_ownFrag hp
+  have hmp := hrel.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 p
+  simpa [fragMappedPageTokCore, ofLinuxCore, LinuxMemFrag.fragMappedPageTok, MappedPageOptRel] using hmp
+
+theorem mappedPageRange_sound {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
+    {s : State} {h : GroundHeap} {basePage count : Nat}
+    (hp : GroundHoldsAtOomRawCore V DivW s h
+      (ownFragCore V DivW (fragMappedPageRangeCore basePage count))) :
+    ∀ q, basePage ≤ q → q < basePage + count →
+      q * 4096 + 4096 ≤ 2 ^ 64 ∧
+      ∀ i < 4096, ((V.stateMem s).perm (BitVec.ofNat 64 (q * 4096 + i))).mapped = true := by
+  have hrel := machineRelPropOomCore_of_ownFrag hp
+  intro q hlo hhi
+  have hmp := hrel.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 q
+  simpa [fragMappedPageRangeCore, ofLinuxCore, LinuxMemFrag.fragMappedPageRange,
+    MappedPageOptRel, hlo, hhi] using hmp
 
 /-- Mint persistent `oomAllowed` directly on `GroundHeap.empty` in OOM mode. -/
 theorem oomAllowed_holdsAtOom {State Regs : Type} (V : LinuxCpuView State Regs) (DivW : Type)
@@ -4523,12 +4876,13 @@ theorem oomAllowed_holdsAtOom {State Regs : Type} (V : LinuxCpuView State Regs) 
     GroundHoldsAtOomRawCore V DivW s GroundHeap.empty (ownFragCore V DivW fragOomAllowedCore) := by
   have hrel : MachineRelPropOomCore V true s fragOomAllowedCore := by
     refine ⟨trivial, trivial, (fun _ _ h => nomatch h), (fun _ _ h => nomatch h),
-      (fun _ _ h => nomatch h), trivial, trivial, (fun _ _ h => nomatch h), Nat.zero_le _,
+      (fun _ _ h => nomatch h), trivial, trivial,
+      fdsRel_of_fs_fields_eq rfl rfl rfl rfl rfl rfl (fdsRel_unit (V.stateOs s).fs), Nat.zero_le _,
       trivial, trivial, trivial, trivial, ?_, trivial, trivial, (fun _ h => nomatch h),
-      trivial, trivial, (fun ag hag => (Option.some.inj hag).symm), icacheRelCore_unit V s⟩
+      trivial, trivial, (fun ag hag => (Option.some.inj hag).symm), icacheRelCore_unit V s, (fun _ => trivial)⟩
     exact ⟨.gib64, fun g' _ => by cases g' <;> exact VaPool.empty_unit, trivial⟩
   refine ⟨fragOomAllowedCore, Iris.UORA.unit, Iris.UORA.unit_valid.validN,
-    hva, hsig, hinv, rfl, hrel, ?_, Iris.ORA.ordN_refl _⟩
+    hva, hsig, hinv, rfl, rfl, rfl, hwMonRel_unit V s, hrel, ?_, Iris.ORA.ordN_refl _⟩
   exact GroundHeap.ext (funext fun _ => rfl) (funext fun _ => rfl) (funext fun _ => funext fun _ => rfl)
 
 /-- Eliminate `bupd` from any OOM-valid initial fragment `f0` into a `GroundHoldsAtOomRawCore`
@@ -4540,19 +4894,36 @@ theorem of_frag_bupd_oom {State Regs : Type} {V : LinuxCpuView State Regs} {DivW
     (hsig : SigStateInvCore (V.stateOs s0))
     (hrel0 : MachineRelPropOomCore V true s0 f0)
     (hupd : ownFragCore V DivW f0 ⊢ |==> iprop(ownFragCore V DivW (fragRegsCore rb) ∗ P))
-    (hinv : V.stateInv s0 := by trivial) :
+    (hinv : V.stateInv s0 := by trivial)
+    (hmon0 : ✓ f0.exclMon := by first | assumption | trivial)
+    (hhw0 : HwMonRel V s0 f0.hwMon := by first | assumption | exact ⟨trivial, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h)⟩) :
     rb = V.stateRegs s0 ∧
       ∃ h, h.Matches (V.stateMem s0) ∧ GroundHoldsAtOomRawCore V DivW s0 h P := by
+  let mon0 : Bool :=
+    match f0.exclMon with
+    | some (.excl ⟨some b⟩) => b
+    | _ => false
+  have hmon0_rel : ExclMonOptRel mon0 f0.exclMon := by
+    dsimp only [mon0]
+    cases h : f0.exclMon with
+    | none => trivial
+    | some e =>
+      cases e with
+      | excl v =>
+        cases hv : v.val with
+        | none => cases v; cases hv; trivial
+        | some b => cases v; cases hv; rfl
+      | invalid => rw [h] at hmon0; exact False.elim hmon0
   let x0 : WorldURCore V DivW :=
     (◯V f0, ((Iris.UORA.unit : StopTraceURCore State DivW), Iris.UORA.unit))
   let xf : WorldURCore V DivW :=
-    (authStateOomCore V true s0, ((Iris.UORA.unit : StopTraceURCore State DivW), Iris.UORA.unit))
+    (authStateOomMonCore V true mon0 s0, ((Iris.UORA.unit : StopTraceURCore State DivW), Iris.UORA.unit))
   have hv0 : ✓{0} x0 :=
-    worldURCore_validN_of_oom_rel_ghost V DivW hva hsig hrel0 Iris.UORA.unit_valid.validN hinv
+    worldURCore_validN_of_oom_rel_ghost V DivW hva hsig hrel0 Iris.UORA.unit_valid.validN hinv hmon0 hhw0
   have hvf : ✓{0} (x0 • xf) := by
     refine ⟨?_, ⟨Iris.UORA.unit_valid.validN, Iris.UORA.unit_valid.validN⟩⟩
     rw [Iris.ORA.comm]
-    exact (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelCore V) (n := 0)).mpr ⟨hva, hsig, hinv, hrel0⟩
+    exact (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelCore V) (n := 0)).mpr ⟨hva, hsig, hinv, hrel0, hmon0_rel, hhw0⟩
   have hown0 : ownFragCore V DivW f0 0 ⟨x0, hv0⟩ := Iris.ORA.ordN_refl _
   have hbupd := hupd 0 ⟨x0, hv0⟩ hown0
   rcases hbupd 0 xf (Nat.le_refl 0) hvf with ⟨y, hvy, w1, w2, hord, hinc_ord, hP⟩
@@ -4568,7 +4939,7 @@ theorem of_frag_bupd_oom {State Regs : Type} {V : LinuxCpuView State Regs} {DivW
   rcases h_rw2 : r • w2 with ⟨mr, str, gr⟩
   have hvy_op : ✓{0} ((machineFragWorldCore V DivW (fragRegsCore rb) • (mr, (str, gr))) • xf) := by
     rw [← h_rw2, ← heq]; exact hvy
-  have hmr_v : ✓{0} (((◯V (fragRegsCore rb) : MachineURCore V) • mr) • authStateOomCore V true s0) := hvy_op.1
+  have hmr_v : ✓{0} (((◯V (fragRegsCore rb) : MachineURCore V) • mr) • authStateOomMonCore V true mon0 s0) := hvy_op.1
   rcases mr with ⟨ma, f2⟩
   have hma_none : ma = none := by
     cases ma with
@@ -4578,18 +4949,27 @@ theorem of_frag_bupd_oom {State Regs : Type} {V : LinuxCpuView State Regs} {DivW
       have hcomm : ✓{0} (Iris.ORA.op
           (Iris.ORA.op (◯V (fragRegsCore rb) : MachineURCore V)
             (Iris.View.mk (some (dq, ag)) f2 : MachineURCore V))
-          (authStateOomCore V true s0)) := hmr_v
-      dsimp only [Iris.ORA.ValidN, Iris.View.ValidN, Iris.ORA.op, Iris.View.Op, authStateOomCore, Iris.optionOp] at hcomm
+          (authStateOomMonCore V true mon0 s0)) := hmr_v
+      dsimp only [Iris.ORA.ValidN, Iris.View.ValidN, Iris.ORA.op, Iris.View.Op, authStateOomMonCore, Iris.optionOp] at hcomm
       exact False.elim (dfrac_not_validN_op_own_one dq hcomm.1)
   subst hma_none
   have hauth_rel : UserVaMappedCore V.vaCfg.vaLimit (V.stateMem s0) ∧
       SigStateInvCore (V.stateOs s0) ∧
       V.stateInv s0 ∧
-      MachineRelPropOomCore V true s0 (fragRegsCore rb • f2) := by
-    have hcomm : ✓{0} (Iris.ORA.op (authStateOomCore V true s0) (◯V (fragRegsCore rb • f2))) :=
-      Iris.ORA.comm (x := (◯V (fragRegsCore rb • f2) : MachineURCore V)) (y := authStateOomCore V true s0) ▸ hmr_v
+      MachineRelPropOomCore V true s0 (fragRegsCore rb • f2) ∧
+      ExclMonOptRel mon0 (fragRegsCore rb • f2).exclMon ∧
+      HwMonRel V s0 (fragRegsCore rb • f2).hwMon := by
+    have hcomm : ✓{0} (Iris.ORA.op (authStateOomMonCore V true mon0 s0) (◯V (fragRegsCore rb • f2))) :=
+      Iris.ORA.comm (x := (◯V (fragRegsCore rb • f2) : MachineURCore V)) (y := authStateOomMonCore V true mon0 s0) ▸ hmr_v
     exact (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelCore V) (n := 0)).mp hcomm
-  have hrel_op : MachineRelPropOomCore V true s0 (fragRegsCore rb • f2) := hauth_rel.2.2.2
+  have hrel_op : MachineRelPropOomCore V true s0 (fragRegsCore rb • f2) := hauth_rel.2.2.2.1
+  have hmon_f2 : f2.exclMon = none :=
+    (exclMonOptRel_op_some_frame_none hauth_rel.2.2.2.2.1).1
+  have hhw_all : HwMonRel V s0 ((fragRegsCore rb).hwMon • f2.hwMon) := hauth_rel.2.2.2.2.2
+  have hhw_mon_f2 : f2.hwMon.exclMonAddr = none :=
+    (exclMonAddrRel_op_some_frame_none hhw_all.1).1
+  have hhw_f2 : HwMonRel V s0 f2.hwMon :=
+    hwMonRel_mono_left V (Iris.ORA.comm (x := (fragRegsCore rb).hwMon) (y := f2.hwMon) ▸ hhw_all)
   have hregs_f2 : f2.regs = none := by
     cases hrf : f2.regs with
     | none => rfl
@@ -4614,11 +4994,11 @@ theorem of_frag_bupd_oom {State Regs : Type} {V : LinuxCpuView State Regs} {DivW
   have hP_rw2 : P 0 ⟨((◯V f2 : MachineURCore V), (str, gr)), hvy_rw2⟩ :=
     Iris.UPred.mono P hP (Iris.IncOrd.incN_ordN ⟨r, Iris.OFE.Dist.of_eq (h_rw2.symm.trans Iris.ORA.comm)⟩) (Nat.le_refl 0)
   have hP_clean : P 0 ⟨((◯V f2 : MachineURCore V), ((Iris.UORA.unit : StopTraceURCore State DivW), gr)),
-      worldURCore_validN_of_oom_rel_ghost V DivW hva hsig hrel2 hgr_v hinv⟩ :=
+      worldURCore_validN_of_oom_rel_ghost V DivW hva hsig hrel2 hgr_v hinv (by rw [hmon_f2]; trivial) hhw_f2⟩ :=
     hns 0 _ hvy_rw2 hP_rw2
   exact ⟨hrb_eq, extractGroundHeapCore (V.stateMem s0) f2 gr,
     extractGroundHeapCore_matches_oom V hrel2 hgr_v,
-    f2, gr, hgr_v, hva, hsig, hinv, hregs_f2, hrel2, rfl, hP_clean⟩
+    f2, gr, hgr_v, hva, hsig, hinv, hregs_f2, hmon_f2, hhw_mon_f2, hhw_f2, hrel2, rfl, hP_clean⟩
 
 end GroundHoldsAtOomRawCore
 
@@ -4656,6 +5036,8 @@ theorem dataCellRel_of_matches_groundCell {m : Memory} {a : BitVec 64}
         cases gc with
         | protNone => exact hgc
         | rw _ | ro _ | lazy => exact False.elim hcm
+      | protNoneZero =>
+        cases gc <;> exact False.elim hcm
       | lazyFree =>
         cases gc with
         | lazy => exact hgc
@@ -4714,6 +5096,8 @@ theorem physOfDataMem_of_matches_groundCell {m : Memory} {a : BitVec 64}
             cases gc with
             | protNone => rfl
             | rw _ | ro _ | lazy => exact False.elim ha
+          | protNoneZero =>
+            cases gc <;> exact False.elim ha
           | lazyFree =>
             cases gc with
             | lazy => rfl
@@ -4747,19 +5131,23 @@ theorem physOfDataMem_of_matches_groundCell {m : Memory} {a : BitVec 64}
   f.vaSlots.brkWin = none ∧
   (gib64Only = true → ∀ g' : VaGranularity, g' ≠ .gib64 → VaPool.Empty (f.vaSlots.pool g')) ∧
   (∀ a dq ag, f.dataMem a = some (.inr (dq, ag)) → dq = .own 1 ∨ dq = .discard) ∧
-  f.rxStage = (fun _ => none)
+  f.rxStage = (fun _ => none) ∧
+  f.exclMon = none ∧
+  f.hwMon = {} ∧
+  f.mappedPages = (fun _ => none) ∧
+  (∀ a, f.dataMem a ≠ some (.inl (.excl ⟨.protNoneZero⟩)))
 
 theorem allocEnvFragCore_unit {Regs : Type} {gib64Only : Bool} :
     AllocEnvFragCore gib64Only ({} : MachineFragCore Regs LinuxUR) :=
   ⟨rfl, rfl, rfl, rfl, fun _ g' _ => by cases g' <;> exact VaPool.empty_unit,
-   (fun _ _ _ h => nomatch h), rfl⟩
+   (fun _ _ _ h => nomatch h), rfl, rfl, rfl, rfl, fun _ h => nomatch h⟩
 
 theorem allocEnvFragCore_op_of_rel {State Regs : Type} {V : LinuxCpuView State Regs} {s : State}
     {gib64Only : Bool} {f1 f2 : MachineFragCore Regs LinuxUR}
     (h1 : AllocEnvFragCore gib64Only f1) (h2 : AllocEnvFragCore gib64Only f2)
     (hrel : MachineRelPropOomCore V true s (f1 • f2)) :
     AllocEnvFragCore gib64Only (f1 • f2) := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · change f1.regs • f2.regs = none; rw [h1.1, h2.1]; rfl
   · funext a; change f1.codeMem a • f2.codeMem a = none
     rw [h1.2.1, h2.2.1]; rfl
@@ -4813,97 +5201,267 @@ theorem allocEnvFragCore_op_of_rel {State Regs : Type} {V : LinuxCpuView State R
             · exact False.elim (dfrac_not_valid_op_own_one .discard (hpair ▸ hcell.1))
             · exact Or.inr (by rw [← hpair]; exact Iris.DFrac.op_discard)
   · funext a; change f1.rxStage a • f2.rxStage a = none
-    rw [h1.2.2.2.2.2.2, h2.2.2.2.2.2.2]; rfl
+    rw [h1.2.2.2.2.2.2.1, h2.2.2.2.2.2.2.1]; rfl
+  · change f1.exclMon • f2.exclMon = none
+    rw [h1.2.2.2.2.2.2.2.1, h2.2.2.2.2.2.2.2.1]; rfl
+  · change f1.hwMon • f2.hwMon = {}
+    rw [h1.2.2.2.2.2.2.2.2.1, h2.2.2.2.2.2.2.2.2.1]; rfl
+  · funext p; change f1.mappedPages p • f2.mappedPages p = none
+    rw [h1.2.2.2.2.2.2.2.2.2.1, h2.2.2.2.2.2.2.2.2.2.1]; rfl
+  · intro a hda
+    change f1.dataMem a • f2.dataMem a = some (.inl (.excl ⟨.protNoneZero⟩)) at hda
+    cases hf1 : f1.dataMem a with
+    | none =>
+      rw [hf1, opt_none_op_id] at hda
+      exact h2.2.2.2.2.2.2.2.2.2.2 a hda
+    | some c1 =>
+      cases hf2 : f2.dataMem a with
+      | none =>
+        rw [hf2, opt_op_none_id] at hda
+        exact h1.2.2.2.2.2.2.2.2.2.2 a (hf1 ▸ hda)
+      | some c2 =>
+        rw [hf1, hf2] at hda
+        rcases c1 with (_ | _) | ⟨_, _⟩ | _ <;> rcases c2 with (_ | _) | ⟨_, _⟩ | _ <;> cases hda
 
 theorem allocEnvFragCore_fragPtsTo_full {Regs : Type} {gib64Only : Bool}
     (addr : BitVec 64) (bs : List (BitVec 8)) :
     AllocEnvFragCore gib64Only (fragPtsToCore (Regs := Regs) addr (.own 1) bs) := by
-  refine ⟨rfl, rfl, rfl, rfl, fun _ g' _ => by cases g' <;> exact VaPool.empty_unit, fun a dq ag h => ?_, rfl⟩
-  dsimp only [fragPtsToCore] at h
-  split at h
-  · split at h
-    · injection h with h1; injection h1 with h2; exact Or.inl (Prod.mk.inj h2).1.symm
-    · cases h
-  · split at h
-    · injection h with h1; injection h1 with h2; exact Or.inr (Prod.mk.inj h2).1.symm
-    · cases h
+  refine ⟨rfl, rfl, rfl, rfl, fun _ g' _ => by cases g' <;> exact VaPool.empty_unit, fun a dq ag h => ?_, rfl, rfl, rfl, rfl, ?_⟩
+  · dsimp only [fragPtsToCore] at h
+    split at h
+    · split at h
+      · injection h with h1; injection h1 with h2; exact Or.inl (Prod.mk.inj h2).1.symm
+      · cases h
+    · split at h
+      · injection h with h1; injection h1 with h2; exact Or.inr (Prod.mk.inj h2).1.symm
+      · cases h
+  · intro a h; dsimp only [fragPtsToCore] at h
+    split at h <;> first | (split at h <;> cases h) | cases h
 
 theorem allocEnvFragCore_fragPtsTo_discard {Regs : Type} {gib64Only : Bool}
     (addr : BitVec 64) (bs : List (BitVec 8)) :
     AllocEnvFragCore gib64Only (fragPtsToCore (Regs := Regs) addr .discard bs) := by
-  refine ⟨rfl, rfl, rfl, rfl, fun _ g' _ => by cases g' <;> exact VaPool.empty_unit, fun a dq ag h => ?_, rfl⟩
-  dsimp only [fragPtsToCore] at h
-  split at h
-  · split at h
-    · injection h with h1; injection h1 with h2; exact Or.inr (Prod.mk.inj h2).1.symm
-    · cases h
-  · split at h
-    · injection h with h1; injection h1 with h2; exact Or.inr (Prod.mk.inj h2).1.symm
-    · cases h
+  refine ⟨rfl, rfl, rfl, rfl, fun _ g' _ => by cases g' <;> exact VaPool.empty_unit, fun a dq ag h => ?_, rfl, rfl, rfl, rfl, ?_⟩
+  · dsimp only [fragPtsToCore] at h
+    split at h
+    · split at h
+      · injection h with h1; injection h1 with h2; exact Or.inr (Prod.mk.inj h2).1.symm
+      · cases h
+    · split at h
+      · injection h with h1; injection h1 with h2; exact Or.inr (Prod.mk.inj h2).1.symm
+      · cases h
+  · intro a h; dsimp only [fragPtsToCore] at h
+    split at h <;> first | (split at h <;> cases h) | cases h
 
 theorem allocEnvFragCore_fragPtsToUninit {Regs : Type} {gib64Only : Bool}
     (addr : BitVec 64) (len : Nat) :
     AllocEnvFragCore gib64Only (fragPtsToUninitCore (Regs := Regs) addr len) := by
-  refine ⟨rfl, rfl, rfl, rfl, fun _ g' _ => by cases g' <;> exact VaPool.empty_unit, fun a dq ag h => ?_, rfl⟩
-  dsimp only [fragPtsToUninitCore] at h
-  split at h <;> first | (split at h <;> cases h) | cases h
+  refine ⟨rfl, rfl, rfl, rfl, fun _ g' _ => by cases g' <;> exact VaPool.empty_unit, fun a dq ag h => ?_, rfl, rfl, rfl, rfl, ?_⟩
+  · dsimp only [fragPtsToUninitCore] at h
+    split at h <;> first | (split at h <;> cases h) | cases h
+  · intro a h; dsimp only [fragPtsToUninitCore] at h
+    split at h <;> first | (split at h <;> cases h) | cases h
 
 theorem allocEnvFragCore_fragProtNone {Regs : Type} {gib64Only : Bool}
     (addr : BitVec 64) (len : Nat) :
     AllocEnvFragCore gib64Only (fragProtNoneCore (Regs := Regs) addr len) := by
-  refine ⟨rfl, rfl, rfl, rfl, fun _ g' _ => by cases g' <;> exact VaPool.empty_unit, fun a dq ag h => ?_, rfl⟩
-  dsimp only [fragProtNoneCore] at h
-  split at h <;> first | (split at h <;> cases h) | cases h
+  refine ⟨rfl, rfl, rfl, rfl, fun _ g' _ => by cases g' <;> exact VaPool.empty_unit, fun a dq ag h => ?_, rfl, rfl, rfl, rfl, ?_⟩
+  · dsimp only [fragProtNoneCore] at h
+    split at h <;> first | (split at h <;> cases h) | cases h
+  · intro a h; dsimp only [fragProtNoneCore] at h
+    split at h <;> first | (split at h <;> cases h) | cases h
 
 theorem allocEnvFragCore_fragLazyFree {Regs : Type} {gib64Only : Bool}
     (addr : BitVec 64) (len : Nat) :
     AllocEnvFragCore gib64Only (fragLazyFreeCore (Regs := Regs) addr len) := by
-  refine ⟨rfl, rfl, rfl, rfl, fun _ g' _ => by cases g' <;> exact VaPool.empty_unit, fun a dq ag h => ?_, rfl⟩
-  dsimp only [fragLazyFreeCore] at h
-  split at h <;> first | (split at h <;> cases h) | cases h
+  refine ⟨rfl, rfl, rfl, rfl, fun _ g' _ => by cases g' <;> exact VaPool.empty_unit, fun a dq ag h => ?_, rfl, rfl, rfl, rfl, ?_⟩
+  · dsimp only [fragLazyFreeCore] at h
+    split at h <;> first | (split at h <;> cases h) | cases h
+  · intro a h; dsimp only [fragLazyFreeCore] at h
+    split at h <;> first | (split at h <;> cases h) | cases h
 
 theorem allocEnvFragCore_fragAnonRange {Regs : Type} {gib64Only : Bool}
     (addr : BitVec 64) (len : Nat) :
     AllocEnvFragCore gib64Only (fragAnonRangeCore (Regs := Regs) addr len) :=
-  ⟨rfl, rfl, rfl, rfl, fun _ g' _ => by cases g' <;> exact VaPool.empty_unit, (fun _ _ _ h => nomatch h), rfl⟩
+  ⟨rfl, rfl, rfl, rfl, fun _ g' _ => by cases g' <;> exact VaPool.empty_unit, (fun _ _ _ h => nomatch h), rfl, rfl, rfl, rfl, fun _ h => nomatch h⟩
 
 theorem allocEnvFragCore_fragBrk {Regs : Type} {gib64Only : Bool}
     (brkStart curBrk : BitVec 64) :
     AllocEnvFragCore gib64Only (fragBrkCore (Regs := Regs) brkStart curBrk) :=
-  ⟨rfl, rfl, rfl, rfl, fun _ g' _ => by cases g' <;> exact VaPool.empty_unit, (fun _ _ _ h => nomatch h), rfl⟩
+  ⟨rfl, rfl, rfl, rfl, fun _ g' _ => by cases g' <;> exact VaPool.empty_unit, (fun _ _ _ h => nomatch h), rfl, rfl, rfl, rfl, fun _ h => nomatch h⟩
 
 theorem allocEnvFragCore_fragTpidr {Regs : Type} {gib64Only : Bool}
     (dq : Iris.DFrac) (tp : BitVec 64) :
     AllocEnvFragCore gib64Only (fragTpidrCore (Regs := Regs) dq tp) :=
-  ⟨rfl, rfl, rfl, rfl, fun _ g' _ => by cases g' <;> exact VaPool.empty_unit, (fun _ _ _ h => nomatch h), rfl⟩
+  ⟨rfl, rfl, rfl, rfl, fun _ g' _ => by cases g' <;> exact VaPool.empty_unit, (fun _ _ _ h => nomatch h), rfl, rfl, rfl, rfl, fun _ h => nomatch h⟩
 
 theorem allocEnvFragCore_fragPhysMem {Regs : Type} {gib64Only : Bool} (n : Nat) :
     AllocEnvFragCore gib64Only (fragPhysMemCore (Regs := Regs) n) :=
-  ⟨rfl, rfl, rfl, rfl, fun _ g' _ => by cases g' <;> exact VaPool.empty_unit, (fun _ _ _ h => nomatch h), rfl⟩
+  ⟨rfl, rfl, rfl, rfl, fun _ g' _ => by cases g' <;> exact VaPool.empty_unit, (fun _ _ _ h => nomatch h), rfl, rfl, rfl, rfl, fun _ h => nomatch h⟩
 
 theorem allocEnvFragCore_fragVaSlots {Regs : Type} {gib64Only : Bool} (k : Nat) :
     AllocEnvFragCore gib64Only (fragVaSlotsCore (Regs := Regs) k) :=
   ⟨rfl, rfl, rfl, rfl, fun _ g' hg' => by cases g' with | gib64 => exact absurd rfl hg' | _ => exact VaPool.empty_unit,
-   (fun _ _ _ h => nomatch h), rfl⟩
+   (fun _ _ _ h => nomatch h), rfl, rfl, rfl, rfl, fun _ h => nomatch h⟩
 
 theorem allocEnvFragCore_fragVmaToken {Regs : Type} {gib64Only : Bool}
     (base : BitVec 64) (size : Nat) :
     AllocEnvFragCore gib64Only (fragVmaTokenCore (Regs := Regs) base size) :=
   ⟨rfl, rfl, rfl, rfl, fun _ g' hg' => by cases g' with | gib64 => exact absurd rfl hg' | _ => exact VaPool.empty_unit,
-   (fun _ _ _ h => nomatch h), rfl⟩
+   (fun _ _ _ h => nomatch h), rfl, rfl, rfl, rfl, fun _ h => nomatch h⟩
 
 theorem allocEnvFragCore_fragVaSlotsAt {Regs : Type} (g : VaGranularity) (k : Nat) :
     AllocEnvFragCore false (fragVaSlotsAtCore (Regs := Regs) g k) :=
-  ⟨rfl, rfl, rfl, by cases g <;> rfl, (fun h => Bool.false_ne_true h |>.elim), (fun _ _ _ h => nomatch h), rfl⟩
+  ⟨rfl, rfl, rfl, by cases g <;> rfl, (fun h => Bool.false_ne_true h |>.elim), (fun _ _ _ h => nomatch h), rfl, rfl, rfl, rfl, fun _ h => nomatch h⟩
 
 theorem allocEnvFragCore_fragVmaTokenAt {Regs : Type} (g : VaGranularity)
     (base : BitVec 64) (size : Nat) :
     AllocEnvFragCore false (fragVmaTokenAtCore (Regs := Regs) g base size) :=
-  ⟨rfl, rfl, rfl, by cases g <;> rfl, (fun h => Bool.false_ne_true h |>.elim), (fun _ _ _ h => nomatch h), rfl⟩
+  ⟨rfl, rfl, rfl, by cases g <;> rfl, (fun h => Bool.false_ne_true h |>.elim), (fun _ _ _ h => nomatch h), rfl, rfl, rfl, rfl, fun _ h => nomatch h⟩
 
 theorem allocEnvFragCore_fragOomAllowed {Regs : Type} {gib64Only : Bool} :
     AllocEnvFragCore gib64Only (fragOomAllowedCore (Regs := Regs)) :=
-  ⟨rfl, rfl, rfl, rfl, fun _ g' _ => by cases g' <;> exact VaPool.empty_unit, (fun _ _ _ h => nomatch h), rfl⟩
+  ⟨rfl, rfl, rfl, rfl, fun _ g' _ => by cases g' <;> exact VaPool.empty_unit, (fun _ _ _ h => nomatch h), rfl, rfl, rfl, rfl, fun _ h => nomatch h⟩
+
+/-- Per-4KiB-page mapped-page predicate parameterized solely by a per-byte boolean indicator
+    `mappedOk : BitVec 64 → Bool` (matching `MappedPageOptRel m` when
+    `mappedOk := fun a => (m.perm a).mapped`). -/
+@[expose] def MappedPageOptRelPred (mappedOk : BitVec 64 → Bool) (p : Nat)
+    (o : Option (Iris.Excl Unit)) : Prop :=
+  match o with
+  | none => True
+  | some .invalid => False
+  | some (.excl ()) =>
+    p * 4096 + 4096 ≤ 2 ^ 64 ∧
+    ∀ i < 4096, mappedOk (BitVec.ofNat 64 (p * 4096 + i)) = true
+
+theorem mappedPageOptRel_of_pred {m : Memory} {mappedOk : BitVec 64 → Bool}
+    {p : Nat} {o : Option (Iris.Excl Unit)}
+    (hmapped : ∀ a, mappedOk a = true → (m.perm a).mapped = true)
+    (h : MappedPageOptRelPred mappedOk p o) :
+    MappedPageOptRel m p o := by
+  cases o with
+  | none => trivial
+  | some e => cases e with
+    | invalid => exact False.elim h
+    | excl u => exact ⟨h.1, fun i hi => hmapped _ (h.2 i hi)⟩
+
+/-- Structural characterization of `MachineFragCore` fragments valid in a VM-aware OOM allocator
+    environment (like `AllocEnvFragCore`, but admitting non-empty `f.mappedPages` VMA-page tokens
+    tracked via `mappedOk`). -/
+@[expose] def AllocEnvVmFragCore {Regs : Type} (gib64Only : Bool)
+    (f : MachineFragCore Regs LinuxUR) : Prop :=
+  f.regs = none ∧
+  f.codeMem = (fun _ => none) ∧
+  f.exclBound = {} ∧
+  f.vaSlots.brkWin = none ∧
+  (gib64Only = true → ∀ g' : VaGranularity, g' ≠ .gib64 → VaPool.Empty (f.vaSlots.pool g')) ∧
+  (∀ a dq ag, f.dataMem a = some (.inr (dq, ag)) → dq = .own 1 ∨ dq = .discard) ∧
+  f.rxStage = (fun _ => none) ∧
+  f.exclMon = none ∧
+  f.hwMon = {} ∧
+  (∀ a, f.dataMem a ≠ some (.inl (.excl ⟨.protNoneZero⟩)))
+
+theorem AllocEnvFragCore.toVm {Regs : Type} {gib64Only : Bool}
+    {f : MachineFragCore Regs LinuxUR} (h : AllocEnvFragCore gib64Only f) :
+    AllocEnvVmFragCore gib64Only f :=
+  ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1,
+   h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.1,
+   h.2.2.2.2.2.2.2.2.2.2⟩
+
+theorem allocEnvVmFragCore_unit {Regs : Type} {gib64Only : Bool} :
+    AllocEnvVmFragCore gib64Only ({} : MachineFragCore Regs LinuxUR) :=
+  allocEnvFragCore_unit.toVm
+
+theorem allocEnvVmFragCore_op_of_rel {State Regs : Type} {V : LinuxCpuView State Regs} {s : State}
+    {gib64Only : Bool} {f1 f2 : MachineFragCore Regs LinuxUR}
+    (h1 : AllocEnvVmFragCore gib64Only f1) (h2 : AllocEnvVmFragCore gib64Only f2)
+    (hrel : MachineRelPropOomCore V true s (f1 • f2)) :
+    AllocEnvVmFragCore gib64Only (f1 • f2) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · change f1.regs • f2.regs = none; rw [h1.1, h2.1]; rfl
+  · funext a; change f1.codeMem a • f2.codeMem a = none
+    rw [h1.2.1, h2.2.1]; rfl
+  · change f1.exclBound • f2.exclBound = {}; rw [h1.2.2.1, h2.2.2.1]; rfl
+  · change f1.vaSlots.brkWin • f2.vaSlots.brkWin = none
+    rw [h1.2.2.2.1, h2.2.2.2.1]; rfl
+  · intro hg64 g' hg'
+    change VaPool.Empty ((f1.vaSlots • f2.vaSlots).pool g')
+    rw [VaAccount.pool_op]
+    have he1 := h1.2.2.2.2.1 hg64 g' hg'
+    have he2 := h2.2.2.2.2.1 hg64 g' hg'
+    refine ⟨?_, fun addr sz => ?_⟩
+    · change (f1.vaSlots.pool g').val + (f2.vaSlots.pool g').val = 0
+      rw [he1.1, he2.1]
+    · change (f1.vaSlots.pool g').tokens addr sz + (f2.vaSlots.pool g').tokens addr sz = 0
+      rw [he1.2 addr sz, he2.2 addr sz]
+  · intro a dq ag hda
+    change f1.dataMem a • f2.dataMem a = some (.inr (dq, ag)) at hda
+    cases hf1 : f1.dataMem a with
+    | none =>
+      rw [hf1, opt_none_op_id] at hda
+      exact h2.2.2.2.2.2.1 a dq ag hda
+    | some c1 =>
+      cases hf2 : f2.dataMem a with
+      | none =>
+        rw [hf2, opt_op_none_id] at hda
+        exact h1.2.2.2.2.2.1 a dq ag (hf1 ▸ hda)
+      | some c2 =>
+        rw [hf1, hf2] at hda
+        have hcell := hrel.2.2.1 a (.inr (dq, ag)) (by
+          change f1.dataMem a • f2.dataMem a = _; rw [hf1, hf2]; exact hda)
+        cases c1 with
+        | inl _ => cases c2 <;> cases hda
+        | invalid => cases c2 <;> cases hda
+        | inr p1 =>
+          rcases p1 with ⟨dq1, ag1⟩
+          cases c2 with
+          | inl _ => cases hda
+          | invalid => cases hda
+          | inr p2 =>
+            rcases p2 with ⟨dq2, ag2⟩
+            have h1d := h1.2.2.2.2.2.1 a dq1 ag1 hf1
+            have h2d := h2.2.2.2.2.2.1 a dq2 ag2 hf2
+            have hpair : dq1 • dq2 = dq := by
+              change some (Iris.Csum.inr (dq1 • dq2, ag1 • ag2)) = some (.inr (dq, ag)) at hda
+              injection hda with hc; cases hc; rfl
+            rcases h1d with rfl | rfl <;> rcases h2d with rfl | rfl
+            · exact False.elim (dfrac_not_valid_op_own_one (.own 1) (hpair ▸ hcell.1))
+            · exact False.elim (dfrac_not_valid_op_own_one .discard
+                (Iris.ORA.comm (x := Iris.DFrac.own 1) (y := .discard) ▸ (hpair ▸ hcell.1)))
+            · exact False.elim (dfrac_not_valid_op_own_one .discard (hpair ▸ hcell.1))
+            · exact Or.inr (by rw [← hpair]; exact Iris.DFrac.op_discard)
+  · funext a; change f1.rxStage a • f2.rxStage a = none
+    rw [h1.2.2.2.2.2.2.1, h2.2.2.2.2.2.2.1]; rfl
+  · change f1.exclMon • f2.exclMon = none
+    rw [h1.2.2.2.2.2.2.2.1, h2.2.2.2.2.2.2.2.1]; rfl
+  · change f1.hwMon • f2.hwMon = {}
+    rw [h1.2.2.2.2.2.2.2.2.1, h2.2.2.2.2.2.2.2.2.1]; rfl
+  · intro a hda
+    change f1.dataMem a • f2.dataMem a = some (.inl (.excl ⟨.protNoneZero⟩)) at hda
+    cases hf1 : f1.dataMem a with
+    | none =>
+      rw [hf1, opt_none_op_id] at hda
+      exact h2.2.2.2.2.2.2.2.2.2 a hda
+    | some c1 =>
+      cases hf2 : f2.dataMem a with
+      | none =>
+        rw [hf2, opt_op_none_id] at hda
+        exact h1.2.2.2.2.2.2.2.2.2 a (hf1 ▸ hda)
+      | some c2 =>
+        rw [hf1, hf2] at hda
+        rcases c1 with (_ | _) | ⟨_, _⟩ | _ <;> rcases c2 with (_ | _) | ⟨_, _⟩ | _ <;> cases hda
+
+theorem allocEnvVmFragCore_fragMappedPageTok {Regs : Type} {gib64Only : Bool} (p : Nat) :
+    AllocEnvVmFragCore gib64Only (fragMappedPageTokCore (Regs := Regs) p) :=
+  ⟨rfl, rfl, rfl, rfl, fun _ g' _ => by cases g' <;> exact VaPool.empty_unit,
+   (fun _ _ _ h => nomatch h), rfl, rfl, rfl, fun _ h => nomatch h⟩
+
+theorem allocEnvVmFragCore_fragMappedPageRange {Regs : Type} {gib64Only : Bool}
+    (basePage count : Nat) :
+    AllocEnvVmFragCore gib64Only (fragMappedPageRangeCore (Regs := Regs) basePage count) :=
+  ⟨rfl, rfl, rfl, rfl, fun _ g' _ => by cases g' <;> exact VaPool.empty_unit,
+   (fun _ _ _ h => nomatch h), rfl, rfl, rfl, fun _ h => nomatch h⟩
 
 /-- Environment-indexed OOM-mode ground holding predicate parameterized solely by
     `(os : LinuxOsState)`, `(tp : BitVec 64)`, `(anonOk : BitVec 64 → Bool)`, and `(h : GroundHeap)`,
@@ -4916,6 +5474,8 @@ theorem allocEnvFragCore_fragOomAllowed {Regs : Type} {gib64Only : Bool} :
   ∃ (f : MachineFragCore Regs LinuxUR) (g : GhostUR)
     (hvf : ✓{0} (◯V f : MachineURCore V)) (hvg : ✓{0} g),
     f.regs = none ∧
+    f.exclMon = none ∧
+    f.hwMon = {} ∧
     f.codeMem = (fun _ => none) ∧
     f.rxStage = (fun _ => none) ∧
     f.exclBound = {} ∧
@@ -4926,11 +5486,10 @@ theorem allocEnvFragCore_fragOomAllowed {Regs : Type} {gib64Only : Bool} :
       | none, none => True
       | some c, some gc => DataCellMatchesGroundCell c gc
       | _, _ => False) ∧
-    (∀ a ag, f.anonMem a = some ag → ag = Iris.toAgree ⟨true⟩ ∧ anonOk a = true) ∧
+    (∀ a ag, f.anonMem a = some ag →
+      ag = Iris.toAgree ⟨true⟩ ∧ anonOk a = true ∧ os.isStackByte a = false) ∧
     ExclOptRel (fun p => os.brkStart = p.1 ∧ os.brk = p.2) f.brk ∧
-    (∀ fd x, f.fds fd = some x →
-      (fd ≠ 0#64 ∧ fd.toNat < FsState.maxOpenFds) ∧ ✓ x.1 ∧
-      ∃ entry : FdEntry, x.2 = Iris.toAgree ⟨entry⟩ ∧ os.fs.fds fd = some entry) ∧
+    FdsRel os.fs f.os ∧
     f.fdCredit.val ≤ freeDynamicFds os.fs ∧
     ExclOptRel (StdinViewRel os f.stdout) f.stdin ∧
     ExclOptRel (StdoutViewRel os f.stderr) f.stdout ∧
@@ -4941,6 +5500,7 @@ theorem allocEnvFragCore_fragOomAllowed {Regs : Type} {gib64Only : Bool} :
     ExclOptRel (fun mask => os.sigMask = mask) f.sigMask ∧
     ExclOptRel (fun pend => os.sigPending = pend) f.sigPending ∧
     (∀ ag, f.oomMode = some ag → ag = Iris.toAgree (DiscreteVal.mk true)) ∧
+    f.mappedPages = (fun _ => none) ∧
     h.auth = authOfGhost g ∧
     h.frag = fragOfGhost g ∧
     P 0 ⟨(◯V f, ((Iris.UORA.unit : StopTraceURCore State DivW), g)),
@@ -4953,9 +5513,9 @@ theorem GroundHoldsAtOomEnvCore.entails {State Regs : Type}
     (hent : P ⊢ Q) (hp : GroundHoldsAtOomEnvCore V DivW os tp anonOk h P) :
     GroundHoldsAtOomEnvCore V DivW os tp anonOk h Q := by
   obtain ⟨f, g, hvf, hvg, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15,
-    h16, h17, h18, h19, h20, h21, h22, h23, hP⟩ := hp
+    h16, h17, h18, h19, h20, h21, h22, h23, h24, h25, h26, hP⟩ := hp
   exact ⟨f, g, hvf, hvg, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15,
-    h16, h17, h18, h19, h20, h21, h22, h23, hent 0 _ hP⟩
+    h16, h17, h18, h19, h20, h21, h22, h23, h24, h25, h26, hent 0 _ hP⟩
 
 /-- `GroundHoldsAtOomEnvCore` is completely invariant under changing `os.physMemAvail`. -/
 theorem GroundHoldsAtOomEnvCore.with_physMemAvail {State Regs : Type}
@@ -4965,9 +5525,9 @@ theorem GroundHoldsAtOomEnvCore.with_physMemAvail {State Regs : Type}
     (hp : GroundHoldsAtOomEnvCore V DivW os tp anonOk h P) :
     GroundHoldsAtOomEnvCore V DivW { os with physMemAvail := p } tp anonOk h P := by
   obtain ⟨f, g, hvf, hvg, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15,
-    h16, h17, h18, h19, h20, h21, h22, h23, hP⟩ := hp
+    h16, h17, h18, h19, h20, h21, h22, h23, h24, h25, h26, hP⟩ := hp
   exact ⟨f, g, hvf, hvg, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15,
-    h16, h17, h18, h19, h20, h21, h22, h23, hP⟩
+    h16, h17, h18, h19, h20, h21, h22, h23, h24, h25, h26, hP⟩
 
 /-- Lift any `GroundHoldsAtOomEnvCore` witness into `GroundHoldsAtOomRawCore` at a concrete
     machine state `s` matching `(os, tp, anonOk, h)`. -/
@@ -4984,12 +5544,12 @@ theorem GroundHoldsAtOomEnvCore.to_holdsAtOom {State Regs : Type}
     (hp : GroundHoldsAtOomEnvCore V DivW os tp anonOk h P)
     (hinv : V.stateInv s := by trivial) :
     GroundHoldsAtOomRawCore V DivW s h P := by
-  obtain ⟨f, g, hvf, hvg, hregs, hcode, hrx, hexcl, hbw, hpool, htpidr, hdata, hanon_f, hbrk,
-    hfds, hfdc, hstdin, hstdout, hstderr, hfs, hsa, hsas, hsm, hsp, hoom, hauth, hfrag, hP⟩ := hp
+  obtain ⟨f, g, hvf, hvg, hregs, hmon, hhw, hcode, hrx, hexcl, hbw, hpool, htpidr, hdata, hanon_f, hbrk,
+    hfds, hfdc, hstdin, hstdout, hstderr, hfs, hsa, hsas, hsm, hsp, hoom, hmp, hauth, hfrag, hP⟩ := hp
   subst hos; subst htp
   have hrel : MachineRelPropOomCore V true s f := by
     refine ⟨?_, htpidr, ?_, ?_, ?_, hbrk, trivial, hfds, hfdc, hstdin, hstdout, hstderr, hfs, ?_,
-      hsa, hsas, ?_, hsm, hsp, hoom, ?_⟩
+      hsa, hsas, ?_, hsm, hsp, hoom, ?_, ?_⟩
     · rw [hregs]; trivial
     · intro a c hc
       have ha := hdata a
@@ -5002,8 +5562,8 @@ theorem GroundHoldsAtOomEnvCore.to_holdsAtOom {State Regs : Type}
     · intro a ag hag
       rw [hcode] at hag; cases hag
     · intro a ag hag
-      obtain ⟨hag_eq, hok⟩ := hanon_f a ag hag
-      exact ⟨hag_eq, hanon a hok⟩
+      obtain ⟨hag_eq, hok, hns⟩ := hanon_f a ag hag
+      exact ⟨hag_eq, hanon a hok, hns⟩
     · unfold VaSlotsRelOomCore
       rw [hbw]
       exact ⟨.gib64, hpool, trivial⟩
@@ -5011,13 +5571,14 @@ theorem GroundHoldsAtOomEnvCore.to_holdsAtOom {State Regs : Type}
       rw [hexcl] at hk; cases hk
     · exact ⟨(fun a ag hag => by rw [hcode] at hag; cases hag),
         (fun a r hr => by rw [hrx] at hr; cases hr)⟩
+    · intro p; rw [hmp]; trivial
   have hh : h = extractGroundHeapCore (V.stateMem s) f g := by
     apply GroundHeap.ext
     · funext a
       exact (physOfDataMem_of_matches_groundCell hm.1 hdata).symm
     · exact hauth
     · exact hfrag
-  exact ⟨f, g, hvg, hva, hsig, hinv, hregs, hrel, hh, hP⟩
+  exact ⟨f, g, hvg, hva, hsig, hinv, hregs, hmon, (by rw [hhw]), hhw.symm ▸ hwMonRel_unit V s, hrel, hh, hP⟩
 
 /-- Typeclass asserting that `P` can be refined inside any OOM-valid `(f, g)` to a sub-fragment
     `(f', g')` satisfying `AllocEnvFragCore gib64Only f'`. With `gib64Only = true`, this enables
@@ -5029,22 +5590,26 @@ class SepAllocEnvCore {State Regs : Type} (V : LinuxCpuView State Regs) (DivW : 
     (hva : UserVaMappedCore V.vaCfg.vaLimit (V.stateMem s))
     (hsig : SigStateInvCore (V.stateOs s))
     (hinv : V.stateInv s)
+    (hmon : f.exclMon = none)
+    (hhw : HwMonRel V s f.hwMon)
     (hrel : MachineRelPropOomCore V true s f) (hvg : ✓{0} g),
     P 0 ⟨(◯V f, ((Iris.UORA.unit : StopTraceURCore State DivW), g)),
-      worldURCore_validN_of_oom_rel_ghost V DivW hva hsig hrel hvg hinv⟩ →
+      worldURCore_validN_of_oom_rel_ghost V DivW hva hsig hrel hvg hinv (by rw [hmon]; trivial) hhw⟩ →
     ∃ (f' : MachineFragCore Regs LinuxUR) (g' : GhostUR)
-      (hf_le : f' ≼ f) (hg_le : g' ≼ g),
-      AllocEnvFragCore gib64Only f' ∧
+      (hf_le : f' ≼ f) (hg_le : g' ≼ g)
+      (haef : AllocEnvFragCore gib64Only f'),
       P 0 ⟨(◯V f', ((Iris.UORA.unit : StopTraceURCore State DivW), g')),
         worldURCore_validN_of_oom_rel_ghost V DivW hva hsig
           (machineRelPropOomCore_mono V hrel hf_le)
-          (Iris.ORA.validN_of_inc hg_le hvg) hinv⟩
+          (Iris.ORA.validN_of_inc hg_le hvg) hinv
+          (by rw [haef.2.2.2.2.2.2.2.1]; trivial)
+          (haef.2.2.2.2.2.2.2.2.1.symm ▸ hwMonRel_unit V s)⟩
 
-private theorem extractGroundHeapCore_sub_of_allocEnv_inc {State Regs : Type}
+private theorem extractGroundHeapCore_sub_of_allocEnvVm_inc {State Regs : Type}
     (V : LinuxCpuView State Regs) {s : State} {gib64Only : Bool}
     {f' f : MachineFragCore Regs LinuxUR} {g' g : GhostUR}
     (hrel : MachineRelPropOomCore V true s f) (hvg : ✓{0} g)
-    (hf_le : f' ≼ f) (hg_le : g' ≼ g) (henv : AllocEnvFragCore gib64Only f') :
+    (hf_le : f' ≼ f) (hg_le : g' ≼ g) (henv : AllocEnvVmFragCore gib64Only f') :
     (extractGroundHeapCore (V.stateMem s) f' g').Sub (extractGroundHeapCore (V.stateMem s) f g) := by
   obtain ⟨fr, rfl⟩ := hf_le
   obtain ⟨gr, rfl⟩ := hg_le
@@ -5181,22 +5746,26 @@ theorem GroundHoldsAtOomRawCore.to_oomEnv {State Regs : Type}
     ∃ h' : GroundHeap, h'.Sub h ∧
       GroundHoldsAtOomEnvCore V DivW (V.stateOs s) (V.stateTpidr s)
         (fun a => (V.stateMem s).metaAnon a) h' P := by
-  obtain ⟨f, g, hvg, hva, hsig, hinv, _, hrel, hh, hP⟩ := hp
-  obtain ⟨f', g', hf_le, hg_le, haef, hP'⟩ := henv.refine_frag s f g hva hsig hinv hrel hvg hP
+  obtain ⟨f, g, hvg, hva, hsig, hinv, _, hmon, _, hhw, hrel, hh, hP⟩ := hp
+  obtain ⟨f', g', hf_le, hg_le, haef, hP'⟩ := henv.refine_frag s f g hva hsig hinv hmon hhw hrel hvg hP
   have hrel' : MachineRelPropOomCore V true s f' := machineRelPropOomCore_mono V hrel hf_le
   have hvg' : ✓{0} g' := Iris.ORA.validN_of_inc hg_le hvg
-  have hvf' : ✓{0} (◯V f' : MachineURCore V) := ⟨⟨(s, true)⟩, hva, hsig, hinv, hrel'⟩
+  have hvf' : ✓{0} (◯V f' : MachineURCore V) :=
+    ⟨⟨(s, true, false)⟩, hva, hsig, hinv, hrel', (by rw [haef.2.2.2.2.2.2.2.1]; trivial),
+      haef.2.2.2.2.2.2.2.2.1.symm ▸ hwMonRel_unit V s⟩
   let h' : GroundHeap := extractGroundHeapCore (V.stateMem s) f' g'
   have hsub : h'.Sub h := by
     rw [hh]
-    exact extractGroundHeapCore_sub_of_allocEnv_inc V hrel hvg hf_le hg_le haef
-  refine ⟨h', hsub, f', g', hvf', hvg', haef.1, haef.2.1, haef.2.2.2.2.2.2, haef.2.2.1, haef.2.2.2.1,
+    exact extractGroundHeapCore_sub_of_allocEnvVm_inc V hrel hvg hf_le hg_le haef.toVm
+  refine ⟨h', hsub, f', g', hvf', hvg', haef.1, haef.2.2.2.2.2.2.2.1, haef.2.2.2.2.2.2.2.2.1,
+    haef.2.1, haef.2.2.2.2.2.2.1, haef.2.2.1, haef.2.2.2.1,
     haef.2.2.2.2.1 rfl,
     hrel'.2.1, ?_, ?_, hrel'.2.2.2.2.2.1, hrel'.2.2.2.2.2.2.2.1, hrel'.2.2.2.2.2.2.2.2.1,
     hrel'.2.2.2.2.2.2.2.2.2.1, hrel'.2.2.2.2.2.2.2.2.2.2.1, hrel'.2.2.2.2.2.2.2.2.2.2.2.1,
     hrel'.2.2.2.2.2.2.2.2.2.2.2.2.1, hrel'.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
     hrel'.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hrel'.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
     hrel'.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hrel'.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    haef.2.2.2.2.2.2.2.2.2.1,
     rfl, rfl, hP'⟩
   · intro a
     dsimp only [h', extractGroundHeapCore, physOfDataMem]
@@ -5207,7 +5776,11 @@ theorem GroundHoldsAtOomRawCore.to_oomEnv {State Regs : Type}
       cases c with
       | inl e =>
         cases e with
-        | excl t => rcases t with ⟨tag⟩; cases tag <;> trivial
+        | excl t =>
+          rcases t with ⟨tag⟩
+          cases tag with
+          | protNoneZero => exact False.elim (haef.2.2.2.2.2.2.2.2.2.2 a hc)
+          | uninit | protNone | lazyFree => trivial
         | invalid => exact False.elim hcell
       | inr p =>
         rcases p with ⟨dq, ag⟩
@@ -5221,8 +5794,8 @@ theorem GroundHoldsAtOomRawCore.to_oomEnv {State Regs : Type}
           exact hr8.symm ▸ hag
       | invalid => exact False.elim hcell
   · intro a ag hag
-    obtain ⟨hag_eq, han⟩ := hrel'.2.2.2.2.1 a ag hag
-    exact ⟨hag_eq, (memory_metaAnon_iff (V.stateMem s) a).mp han⟩
+    obtain ⟨hag_eq, han, hns⟩ := hrel'.2.2.2.2.1 a ag hag
+    exact ⟨hag_eq, (memory_metaAnon_iff (V.stateMem s) a).mp han, hns⟩
 
 /-- Convert any `GroundHoldsAtOomRawCore` satisfying `[SepAllocEnvCore V DivW true P]` into a
     memory/register-independent `GroundHoldsAtOomEnvCore` witness on the **exact** ground heap `h`
@@ -5234,8 +5807,8 @@ theorem GroundHoldsAtOomRawCore.to_oomEnv_exact {State Regs : Type}
     (hp : GroundHoldsAtOomRawCore V DivW s h P) :
     GroundHoldsAtOomEnvCore V DivW (V.stateOs s) (V.stateTpidr s)
       (fun a => (V.stateMem s).metaAnon a) h P := by
-  obtain ⟨f, g, hvg, hva, hsig, hinv_s, _, hrel, hh, hP⟩ := hp
-  obtain ⟨f', g', hf_le, hg_le, haef, hP'⟩ := henv.refine_frag s f g hva hsig hinv_s hrel hvg hP
+  obtain ⟨f, g, hvg, hva, hsig, hinv_s, _, hmon, _, hhw, hrel, hh, hP⟩ := hp
+  obtain ⟨f', g', hf_le, hg_le, haef, hP'⟩ := henv.refine_frag s f g hva hsig hinv_s hmon hhw hrel hvg hP
   have hrel' : MachineRelPropOomCore V true s f' := machineRelPropOomCore_mono V hrel hf_le
   have hm_h : h.Matches (V.stateMem s) := hh ▸ extractGroundHeapCore_matches_oom V hrel hvg
   let p_pad : BitVec 64 → Option GroundCell := fun a =>
@@ -5256,7 +5829,19 @@ theorem GroundHoldsAtOomRawCore.to_oomEnv_exact {State Regs : Type}
     | some _ => right; left; simp [p_pad, hf'a]
   have hrel_pad : MachineRelPropOomCore V true s f_pad :=
     machineRelPropOomCore_op_groundPhys V hrel' hm_pad hdisj_pad
-  have hvf_pad : ✓{0} (◯V f_pad : MachineURCore V) := ⟨⟨(s, true)⟩, hva, hsig, hinv_s, hrel_pad⟩
+  have hmon_pad : f_pad.exclMon = none := by
+    change Iris.ORA.op f'.exclMon (none : Option (Iris.Excl (DiscreteVal (Option Bool)))) = none
+    rw [haef.2.2.2.2.2.2.2.1, opt_op_none_id]
+  have hhw_pad : f_pad.hwMon = {} := by
+    change f'.hwMon • ({} : HwMonFrag) = {}
+    rw [haef.2.2.2.2.2.2.2.2.1]; rfl
+  have hmp_pad : f_pad.mappedPages = fun _ => none := by
+    funext p
+    change Iris.ORA.op (f'.mappedPages p) (none : Option (Iris.Excl Unit)) = none
+    rw [haef.2.2.2.2.2.2.2.2.2.1, opt_op_none_id]
+  have hvf_pad : ✓{0} (◯V f_pad : MachineURCore V) :=
+    ⟨⟨(s, true, false)⟩, hva, hsig, hinv_s, hrel_pad, (by rw [hmon_pad]; trivial),
+      hhw_pad.symm ▸ hwMonRel_unit V s⟩
   have hregs_pad : f_pad.regs = none := by
     change Iris.ORA.op f'.regs (none : Option (Iris.Excl (DiscreteVal Regs))) = none
     rw [haef.1, opt_op_none_id]
@@ -5267,7 +5852,7 @@ theorem GroundHoldsAtOomRawCore.to_oomEnv_exact {State Regs : Type}
   have hrx_pad : f_pad.rxStage = fun _ => none := by
     funext a
     change Iris.ORA.op (f'.rxStage a) (none : Option _) = none
-    rw [haef.2.2.2.2.2.2, opt_op_none_id]
+    rw [haef.2.2.2.2.2.2.1, opt_op_none_id]
   have hexcl_pad : f_pad.exclBound = {} := by
     change f'.exclBound • ({} : ExclBound) = {}
     rw [haef.2.2.1]; rfl
@@ -5283,14 +5868,14 @@ theorem GroundHoldsAtOomRawCore.to_oomEnv_exact {State Regs : Type}
     refine Prod.ext rfl (Prod.ext Iris.UORA.unit_left_id.symm hgr)
   have hsub_h' : (extractGroundHeapCore (V.stateMem s) f' g').Sub h := by
     rw [hh]
-    exact extractGroundHeapCore_sub_of_allocEnv_inc V hrel hvg hf_le hg_le haef
+    exact extractGroundHeapCore_sub_of_allocEnvVm_inc V hrel hvg hf_le hg_le haef.toVm
   obtain ⟨fr, hfr⟩ := hf_le
   rcases hrel_pad with ⟨_, htp_p, _, _, han_p, hbrk_p, _, hfds_p, hfdc_p, hsi_p, hso_p, hse_p,
     hfs_p, _, hsa_p, hsas_p, _, hsm_p, hsp_p, hoom_p, _⟩
-  refine ⟨f_pad, g, hvf_pad, hvg, hregs_pad, hcode_pad, hrx_pad, hexcl_pad,
+  refine ⟨f_pad, g, hvf_pad, hvg, hregs_pad, hmon_pad, hhw_pad, hcode_pad, hrx_pad, hexcl_pad,
     hva_pad ▸ haef.2.2.2.1, hva_pad ▸ haef.2.2.2.2.1 rfl,
     htp_p, ?_, ?_, hbrk_p, hfds_p, hfdc_p, hsi_p, hso_p, hse_p, hfs_p,
-    hsa_p, hsas_p, hsm_p, hsp_p, hoom_p,
+    hsa_p, hsas_p, hsm_p, hsp_p, hoom_p, hmp_pad,
     congrArg GroundHeap.auth hh, congrArg GroundHeap.frag hh, hP_pad⟩
   · intro a
     have hdm : f_pad.dataMem a = f'.dataMem a • (p_pad a).map groundCellToDataCell := rfl
@@ -5328,7 +5913,11 @@ theorem GroundHoldsAtOomRawCore.to_oomEnv_exact {State Regs : Type}
         | excl t =>
           rcases t with ⟨tag⟩
           cases hfr_a : fr.dataMem a with
-          | none => rw [opt_op_none_id]; cases tag <;> trivial
+          | none =>
+            rw [opt_op_none_id]
+            cases tag with
+            | protNoneZero => exact False.elim (haef.2.2.2.2.2.2.2.2.2.2 a hf'a)
+            | uninit | protNone | lazyFree => trivial
           | some c2 =>
             have hinv := hcomb_a c2 hfr_a
             rcases c2 with (⟨⟨_⟩⟩ | _) | ⟨_, _⟩ | _ <;> exact False.elim hinv
@@ -5363,8 +5952,8 @@ theorem GroundHoldsAtOomRawCore.to_oomEnv_exact {State Regs : Type}
             · exact False.elim hinv
       | invalid => exact False.elim hcell
   · intro a ag hag
-    obtain ⟨hag_eq, han⟩ := han_p a ag hag
-    exact ⟨hag_eq, (memory_metaAnon_iff (V.stateMem s) a).mp han⟩
+    obtain ⟨hag_eq, han, hns⟩ := han_p a ag hag
+    exact ⟨hag_eq, (memory_metaAnon_iff (V.stateMem s) a).mp han, hns⟩
 
 private theorem opt_op_eq_none {α : Type} [Iris.CMRA α] {a b : Option α}
     (h : a • b = none) : a = none ∧ b = none := by
@@ -5431,17 +6020,17 @@ namespace SepAllocEnvCore
 theorem of_entails_iff {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
     {gib64Only : Bool} {P Q : Iris.UPred (WorldURCore V DivW)} (hPQ : P ⊢ Q) (hQP : Q ⊢ P)
     [hq : SepAllocEnvCore V DivW gib64Only Q] : SepAllocEnvCore V DivW gib64Only P where
-  refine_frag s f g hva hsig hinv hrel hvg hP := by
-    obtain ⟨f', g', hf_le, hg_le, haef, hQ'⟩ := hq.refine_frag s f g hva hsig hinv hrel hvg (hPQ 0 _ hP)
+  refine_frag s f g hva hsig hinv hmon hhw hrel hvg hP := by
+    obtain ⟨f', g', hf_le, hg_le, haef, hQ'⟩ := hq.refine_frag s f g hva hsig hinv hmon hhw hrel hvg (hPQ 0 _ hP)
     exact ⟨f', g', hf_le, hg_le, haef, hQP 0 _ hQ'⟩
 
 theorem of_true {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
     {P : Iris.UPred (WorldURCore V DivW)}
     [h : SepAllocEnvCore V DivW true P] : SepAllocEnvCore V DivW false P where
-  refine_frag s f g hva hsig hinv hrel hvg hP := by
-    obtain ⟨f', g', hf_le, hg_le, haef, hP'⟩ := h.refine_frag s f g hva hsig hinv hrel hvg hP
+  refine_frag s f g hva hsig hinv hmon hhw hrel hvg hP := by
+    obtain ⟨f', g', hf_le, hg_le, haef, hP'⟩ := h.refine_frag s f g hva hsig hinv hmon hhw hrel hvg hP
     exact ⟨f', g', hf_le, hg_le,
-      ⟨haef.1, haef.2.1, haef.2.2.1, haef.2.2.2.1, (fun hc => (Bool.false_ne_true hc).elim), haef.2.2.2.2.2.1, haef.2.2.2.2.2.2⟩, hP'⟩
+      ⟨haef.1, haef.2.1, haef.2.2.1, haef.2.2.2.1, (fun hc => (Bool.false_ne_true hc).elim), haef.2.2.2.2.2.1, haef.2.2.2.2.2.2.1, haef.2.2.2.2.2.2.2.1, haef.2.2.2.2.2.2.2.2⟩, hP'⟩
 
 /-- Upgrade any `SepAllocEnvCore V DivW false P` (which may contain dynamic `vaSlotsAt g` terms,
     such as `mallocng`'s `metaAreaSep`) to `SepAllocEnvCore V DivW true P` whenever `P` owns at
@@ -5451,8 +6040,8 @@ theorem of_vaSlots1 {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Ty
     [h : SepAllocEnvCore V DivW false P]
     (hva1 : P ⊢ ownFragCore V DivW (fragVaSlotsCore 1)) :
     SepAllocEnvCore V DivW true P where
-  refine_frag s f g hva hsig hinv hrel hvg hP := by
-    obtain ⟨f', g', hf_le, hg_le, haef, hP'⟩ := h.refine_frag s f g hva hsig hinv hrel hvg hP
+  refine_frag s f g hva hsig hinv hmon hhw hrel hvg hP := by
+    obtain ⟨f', g', hf_le, hg_le, haef, hP'⟩ := h.refine_frag s f g hva hsig hinv hmon hhw hrel hvg hP
     have hrel' : MachineRelPropOomCore V true s f' := machineRelPropOomCore_mono V hrel hf_le
     have hown := hva1 0 _ hP'
     obtain ⟨r1, hr1⟩ := Iris.OrdIncN.ordN_incN hown
@@ -5477,12 +6066,12 @@ theorem of_vaSlots1 {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Ty
         have hemp := (hother .gib64 (Ne.symm hg0)).1
         omega
     exact ⟨f', g', hf_le, hg_le,
-      ⟨haef.1, haef.2.1, haef.2.2.1, haef.2.2.2.1, fun _ => hgib_only, haef.2.2.2.2.2.1, haef.2.2.2.2.2.2⟩, hP'⟩
+      ⟨haef.1, haef.2.1, haef.2.2.1, haef.2.2.2.1, fun _ => hgib_only, haef.2.2.2.2.2.1, haef.2.2.2.2.2.2.1, haef.2.2.2.2.2.2.2.1, haef.2.2.2.2.2.2.2.2⟩, hP'⟩
 
 instance instEmp {State Regs : Type} (V : LinuxCpuView State Regs) (DivW : Type)
     (gib64Only : Bool) :
     SepAllocEnvCore V DivW gib64Only (iprop(emp) : Iris.UPred (WorldURCore V DivW)) where
-  refine_frag _ f g _ _ _ _ _ _ :=
+  refine_frag _ f g _ _ _ _ _ _ _ _ :=
     ⟨{}, Iris.UORA.unit, ⟨f, Iris.UORA.unit_left_id.symm⟩, ⟨g, Iris.UORA.unit_left_id.symm⟩,
      allocEnvFragCore_unit,
      Iris.IncOrd.incN_ordN ⟨Iris.UORA.unit, Iris.OFE.Dist.of_eq Iris.UORA.unit_left_id.symm⟩⟩
@@ -5490,14 +6079,14 @@ instance instEmp {State Regs : Type} (V : LinuxCpuView State Regs) (DivW : Type)
 instance instPure {State Regs : Type} (V : LinuxCpuView State Regs) (DivW : Type)
     (gib64Only : Bool) (φ : Prop) :
     SepAllocEnvCore V DivW gib64Only (iprop(⌜φ⌝) : Iris.UPred (WorldURCore V DivW)) where
-  refine_frag _ f g _ _ _ _ _ hφ :=
+  refine_frag _ f g _ _ _ _ _ _ _ hφ :=
     ⟨{}, Iris.UORA.unit, ⟨f, Iris.UORA.unit_left_id.symm⟩, ⟨g, Iris.UORA.unit_left_id.symm⟩,
      allocEnvFragCore_unit, hφ⟩
 
 theorem of_ownFrag {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
     {gib64Only : Bool} {f0 : MachineFragCore Regs LinuxUR} (haef : AllocEnvFragCore gib64Only f0) :
     SepAllocEnvCore V DivW gib64Only (ownFragCore V DivW f0) where
-  refine_frag _ f g _ _ _ _ _ hown := by
+  refine_frag _ f g _ _ _ _ _ _ _ hown := by
     obtain ⟨r, hr⟩ := Iris.OrdIncN.ordN_incN hown
     have h1 := Iris.OFE.Discrete.discrete_0 hr
     dsimp only at h1
@@ -5514,7 +6103,7 @@ theorem of_ownFrag {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Typ
 theorem of_ownGhost {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
     {gib64Only : Bool} (g0 : GhostUR) :
     SepAllocEnvCore V DivW gib64Only (UPred.ownM (ghostWorldCore V DivW g0)) where
-  refine_frag _ f g _ _ _ _ _ hown := by
+  refine_frag _ f g _ _ _ _ _ _ _ hown := by
     obtain ⟨r, hr⟩ := Iris.OrdIncN.ordN_incN hown
     have h1 := Iris.OFE.Discrete.discrete_0 hr
     dsimp only at h1
@@ -5525,7 +6114,7 @@ instance instSep {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
     {gib64Only : Bool} {P1 P2 : Iris.UPred (WorldURCore V DivW)}
     [h1 : SepAllocEnvCore V DivW gib64Only P1] [h2 : SepAllocEnvCore V DivW gib64Only P2] :
     SepAllocEnvCore V DivW gib64Only iprop(P1 ∗ P2) where
-  refine_frag s f g hva hsig hinv hrel hvg hsep := by
+  refine_frag s f g hva hsig hinv hmon hhw hrel hvg hsep := by
     rcases hsep with ⟨w1, w2, hord, hp1, hp2⟩
     obtain ⟨r, hr⟩ := Iris.OrdIncN.ordN_incN hord
     have heq := Iris.OFE.Discrete.discrete_0 hr
@@ -5543,6 +6132,14 @@ instance instSep {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
     have ⟨hst1, hst2⟩ := stopTraceURCore_op_eq_unit (stopTraceURCore_op_eq_unit hst_all).1
     subst hst1; subst hst2
     have hf_eq : f = (f1 • f2) • fr := congrArg Iris.View.frag hm_eq
+    have hmon_all : (f1.exclMon • f2.exclMon) • fr.exclMon = none :=
+      (congrArg MachineFragCore.exclMon hf_eq).symm.trans hmon
+    have ⟨hmon1, hmon2⟩ := opt_op_eq_none (opt_op_eq_none hmon_all).1
+    have hhw12 : HwMonRel V s (f1.hwMon • f2.hwMon) :=
+      hwMonRel_mono_left V (congrArg MachineFragCore.hwMon hf_eq ▸ hhw)
+    have hhw1 : HwMonRel V s f1.hwMon := hwMonRel_mono_left V hhw12
+    have hhw2 : HwMonRel V s f2.hwMon :=
+      hwMonRel_mono_left V (Iris.ORA.comm (x := f1.hwMon) (y := f2.hwMon) ▸ hhw12)
     have hf1_le : f1 ≼ f := ⟨f2 • fr, by rw [hf_eq]; ac_rfl⟩
     have hf2_le : f2 ≼ f := ⟨f1 • fr, by rw [hf_eq]; ac_rfl⟩
     have hg1_le : g1 ≼ g := ⟨g2 • gr, by rw [hg_eq]; ac_rfl⟩
@@ -5551,8 +6148,8 @@ instance instSep {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
     have hrel2 : MachineRelPropOomCore V true s f2 := machineRelPropOomCore_mono V hrel hf2_le
     have hvg1 : ✓{0} g1 := Iris.ORA.validN_of_inc hg1_le hvg
     have hvg2 : ✓{0} g2 := Iris.ORA.validN_of_inc hg2_le hvg
-    obtain ⟨f1', g1', hf1', hg1', haef1, hp1'⟩ := h1.refine_frag s f1 g1 hva hsig hinv hrel1 hvg1 hp1
-    obtain ⟨f2', g2', hf2', hg2', haef2, hp2'⟩ := h2.refine_frag s f2 g2 hva hsig hinv hrel2 hvg2 hp2
+    obtain ⟨f1', g1', hf1', hg1', haef1, hp1'⟩ := h1.refine_frag s f1 g1 hva hsig hinv hmon1 hhw1 hrel1 hvg1 hp1
+    obtain ⟨f2', g2', hf2', hg2', haef2, hp2'⟩ := h2.refine_frag s f2 g2 hva hsig hinv hmon2 hhw2 hrel2 hvg2 hp2
     obtain ⟨rf1, hrf1⟩ := hf1'
     obtain ⟨rf2, hrf2⟩ := hf2'
     obtain ⟨rg1, hrg1⟩ := hg1'
@@ -5569,20 +6166,20 @@ instance instExists {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Ty
     {gib64Only : Bool} {α : Sort _} {Φ : α → Iris.UPred (WorldURCore V DivW)}
     [hΦ : ∀ x, SepAllocEnvCore V DivW gib64Only (Φ x)] :
     SepAllocEnvCore V DivW gib64Only iprop(∃ x, Φ x) where
-  refine_frag s f g hva hsig hinv hrel hvg hEx := by
+  refine_frag s f g hva hsig hinv hmon hhw hrel hvg hEx := by
     rcases hEx with ⟨Q, ⟨x, rfl⟩, hPx⟩
-    obtain ⟨f', g', hf_le, hg_le, haef, hPx'⟩ := (hΦ x).refine_frag s f g hva hsig hinv hrel hvg hPx
+    obtain ⟨f', g', hf_le, hg_le, haef, hPx'⟩ := (hΦ x).refine_frag s f g hva hsig hinv hmon hhw hrel hvg hPx
     exact ⟨f', g', hf_le, hg_le, haef, ⟨Φ x, ⟨x, rfl⟩, hPx'⟩⟩
 
 instance instOr {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
     {gib64Only : Bool} {P1 P2 : Iris.UPred (WorldURCore V DivW)}
     [h1 : SepAllocEnvCore V DivW gib64Only P1] [h2 : SepAllocEnvCore V DivW gib64Only P2] :
     SepAllocEnvCore V DivW gib64Only iprop(P1 ∨ P2) where
-  refine_frag s f g hva hsig hinv hrel hvg hOr := by
+  refine_frag s f g hva hsig hinv hmon hhw hrel hvg hOr := by
     rcases hOr with hp1 | hp2
-    · obtain ⟨f', g', hf_le, hg_le, haef, hp1'⟩ := h1.refine_frag s f g hva hsig hinv hrel hvg hp1
+    · obtain ⟨f', g', hf_le, hg_le, haef, hp1'⟩ := h1.refine_frag s f g hva hsig hinv hmon hhw hrel hvg hp1
       exact ⟨f', g', hf_le, hg_le, haef, Or.inl hp1'⟩
-    · obtain ⟨f', g', hf_le, hg_le, haef, hp2'⟩ := h2.refine_frag s f g hva hsig hinv hrel hvg hp2
+    · obtain ⟨f', g', hf_le, hg_le, haef, hp2'⟩ := h2.refine_frag s f g hva hsig hinv hmon hhw hrel hvg hp2
       exact ⟨f', g', hf_le, hg_le, haef, Or.inr hp2'⟩
 
 instance instCond {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
@@ -5601,21 +6198,590 @@ theorem of_pure_sep {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Ty
     {gib64Only : Bool} {φ : Prop} {P : Iris.UPred (WorldURCore V DivW)}
     (hP : φ → SepAllocEnvCore V DivW gib64Only P) :
     SepAllocEnvCore V DivW gib64Only iprop(⌜φ⌝ ∗ P) where
-  refine_frag s f g hva hsig hinv hrel hvg hsep := by
+  refine_frag s f g hva hsig hinv hmon hhw hrel hvg hsep := by
     rcases hsep with ⟨w1, w2, hord, hφ, hp2⟩
     obtain ⟨r, hr⟩ := Iris.OrdIncN.ordN_incN hord
     have hp : P 0 ⟨(◯V f, ((Iris.UORA.unit : StopTraceURCore State DivW), g)),
-        worldURCore_validN_of_oom_rel_ghost V DivW hva hsig hrel hvg hinv⟩ :=
+        worldURCore_validN_of_oom_rel_ghost V DivW hva hsig hrel hvg hinv (by rw [hmon]; trivial) hhw⟩ :=
       Iris.UPred.mono _ hp2
         (Iris.IncOrd.incN_ordN ⟨w1 • r, Iris.OFE.Dist.of_eq (by
           have heq := Iris.OFE.Discrete.discrete_0 hr; dsimp only at heq ⊢; rw [heq]; ac_rfl)⟩)
         (Nat.le_refl 0)
-    obtain ⟨f', g', hf_le, hg_le, haef, hp'⟩ := (hP hφ).refine_frag s f g hva hsig hinv hrel hvg hp
+    obtain ⟨f', g', hf_le, hg_le, haef, hp'⟩ := (hP hφ).refine_frag s f g hva hsig hinv hmon hhw hrel hvg hp
     exact ⟨f', g', hf_le, hg_le, haef,
       ⟨Iris.UORA.unit, (◯V f', (Iris.UORA.unit, g')),
         Iris.ORA.ordN_of_dist (Iris.OFE.Dist.of_eq Iris.UORA.unit_left_id), hφ, hp'⟩⟩
 
 end SepAllocEnvCore
+
+/-! ## VM-Aware Environment-Indexed OOM Ground Bridge (`GroundHoldsAtOomEnvVmCore`, `SepAllocEnvVmCore`) -/
+
+/-- VM-aware environment-indexed OOM-mode ground holding predicate parameterized solely by
+    `(os : LinuxOsState)`, `(tp : BitVec 64)`, `(anonOk mappedOk : BitVec 64 → Bool)`, and
+    `(h : GroundHeap)`, matching `Specs.Dsl.AllocIfaceFor.heapEnvVm` with zero dependence on
+    registers, data byte contents, or `physMemAvail`, while faithfully tracking Slot-2
+    `mappedPages` (`mappedPageTok` / `mappedPageRange`) ownership via `mappedOk`. -/
+@[expose] def GroundHoldsAtOomEnvVmCore {State Regs : Type}
+    (V : LinuxCpuView State Regs) (DivW : Type)
+    (os : LinuxOsState) (tp : BitVec 64)
+    (anonOk mappedOk : BitVec 64 → Bool)
+    (h : GroundHeap) (P : Iris.UPred (WorldURCore V DivW)) : Prop :=
+  ∃ (f : MachineFragCore Regs LinuxUR) (g : GhostUR)
+    (hvf : ✓{0} (◯V f : MachineURCore V)) (hvg : ✓{0} g),
+    f.regs = none ∧
+    f.exclMon = none ∧
+    f.hwMon = {} ∧
+    f.codeMem = (fun _ => none) ∧
+    f.rxStage = (fun _ => none) ∧
+    f.exclBound = {} ∧
+    f.vaSlots.brkWin = none ∧
+    (∀ g' : VaGranularity, g' ≠ .gib64 → VaPool.Empty (f.vaSlots.pool g')) ∧
+    DfracAgreeOptRel tp f.tpidr ∧
+    (∀ a, match f.dataMem a, h.phys a with
+      | none, none => True
+      | some c, some gc => DataCellMatchesGroundCell c gc
+      | _, _ => False) ∧
+    (∀ a ag, f.anonMem a = some ag →
+      ag = Iris.toAgree ⟨true⟩ ∧ anonOk a = true ∧ os.isStackByte a = false) ∧
+    ExclOptRel (fun p => os.brkStart = p.1 ∧ os.brk = p.2) f.brk ∧
+    FdsRel os.fs f.os ∧
+    f.fdCredit.val ≤ freeDynamicFds os.fs ∧
+    ExclOptRel (StdinViewRel os f.stdout) f.stdin ∧
+    ExclOptRel (StdoutViewRel os f.stderr) f.stdout ∧
+    ExclOptRel (StderrViewRel os) f.stderr ∧
+    DfracAgreePredOptRel (FsViewRel os) f.fsEntries ∧
+    ExclOptRel (fun acts => os.sigActions = acts) f.sigActions ∧
+    ExclOptRel (fun sas => os.sigAltStack = sas) f.sigAltStack ∧
+    ExclOptRel (fun mask => os.sigMask = mask) f.sigMask ∧
+    ExclOptRel (fun pend => os.sigPending = pend) f.sigPending ∧
+    (∀ ag, f.oomMode = some ag → ag = Iris.toAgree (DiscreteVal.mk true)) ∧
+    (∀ p : Nat, MappedPageOptRelPred mappedOk p (f.mappedPages p)) ∧
+    h.auth = authOfGhost g ∧
+    h.frag = fragOfGhost g ∧
+    P 0 ⟨(◯V f, ((Iris.UORA.unit : StopTraceURCore State DivW), g)),
+      ⟨hvf, Iris.UORA.unit_valid.validN, hvg⟩⟩
+
+/-- Any legacy `GroundHoldsAtOomEnvCore` witness lifts directly to `GroundHoldsAtOomEnvVmCore`
+    for arbitrary `mappedOk`. -/
+theorem GroundHoldsAtOomEnvCore.toVm {State Regs : Type}
+    {V : LinuxCpuView State Regs} {DivW : Type}
+    {os : LinuxOsState} {tp : BitVec 64} {anonOk mappedOk : BitVec 64 → Bool}
+    {h : GroundHeap} {P : Iris.UPred (WorldURCore V DivW)}
+    (hp : GroundHoldsAtOomEnvCore V DivW os tp anonOk h P) :
+    GroundHoldsAtOomEnvVmCore V DivW os tp anonOk mappedOk h P := by
+  obtain ⟨f, g, hvf, hvg, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15,
+    h16, h17, h18, h19, h20, h21, h22, h23, hmp, h25, h26, hP⟩ := hp
+  exact ⟨f, g, hvf, hvg, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15,
+    h16, h17, h18, h19, h20, h21, h22, h23, (fun p => by rw [hmp]; trivial), h25, h26, hP⟩
+
+theorem GroundHoldsAtOomEnvVmCore.entails {State Regs : Type}
+    {V : LinuxCpuView State Regs} {DivW : Type}
+    {os : LinuxOsState} {tp : BitVec 64} {anonOk mappedOk : BitVec 64 → Bool}
+    {h : GroundHeap} {P Q : Iris.UPred (WorldURCore V DivW)}
+    (hent : P ⊢ Q) (hp : GroundHoldsAtOomEnvVmCore V DivW os tp anonOk mappedOk h P) :
+    GroundHoldsAtOomEnvVmCore V DivW os tp anonOk mappedOk h Q := by
+  obtain ⟨f, g, hvf, hvg, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15,
+    h16, h17, h18, h19, h20, h21, h22, h23, h24, h25, h26, hP⟩ := hp
+  exact ⟨f, g, hvf, hvg, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15,
+    h16, h17, h18, h19, h20, h21, h22, h23, h24, h25, h26, hent 0 _ hP⟩
+
+/-- `GroundHoldsAtOomEnvVmCore` is completely invariant under changing `os.physMemAvail`. -/
+theorem GroundHoldsAtOomEnvVmCore.with_physMemAvail {State Regs : Type}
+    {V : LinuxCpuView State Regs} {DivW : Type}
+    {os : LinuxOsState} {tp : BitVec 64} {anonOk mappedOk : BitVec 64 → Bool}
+    {h : GroundHeap} {P : Iris.UPred (WorldURCore V DivW)} (p : Nat)
+    (hp : GroundHoldsAtOomEnvVmCore V DivW os tp anonOk mappedOk h P) :
+    GroundHoldsAtOomEnvVmCore V DivW { os with physMemAvail := p } tp anonOk mappedOk h P := by
+  obtain ⟨f, g, hvf, hvg, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15,
+    h16, h17, h18, h19, h20, h21, h22, h23, h24, h25, h26, hP⟩ := hp
+  exact ⟨f, g, hvf, hvg, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15,
+    h16, h17, h18, h19, h20, h21, h22, h23, h24, h25, h26, hP⟩
+
+/-- Lift any `GroundHoldsAtOomEnvVmCore` witness into `GroundHoldsAtOomRawCore` at a concrete
+    machine state `s` matching `(os, tp, anonOk, mappedOk, h)`. -/
+theorem GroundHoldsAtOomEnvVmCore.to_holdsAtOom {State Regs : Type}
+    {V : LinuxCpuView State Regs} {DivW : Type}
+    {s : State} {os : LinuxOsState} {tp : BitVec 64} {anonOk mappedOk : BitVec 64 → Bool}
+    {h : GroundHeap} {P : Iris.UPred (WorldURCore V DivW)}
+    (hos : V.stateOs s = os)
+    (htp : V.stateTpidr s = tp)
+    (hanon : ∀ a, anonOk a = true → ((V.stateMem s).perm a).mapped = true → (V.stateMem s).isAnon a = true)
+    (hmapped : ∀ a, mappedOk a = true → ((V.stateMem s).perm a).mapped = true)
+    (hva : UserVaMappedCore V.vaCfg.vaLimit (V.stateMem s))
+    (hsig : SigStateInvCore (V.stateOs s))
+    (hm : h.Matches (V.stateMem s))
+    (hp : GroundHoldsAtOomEnvVmCore V DivW os tp anonOk mappedOk h P)
+    (hinv : V.stateInv s := by trivial) :
+    GroundHoldsAtOomRawCore V DivW s h P := by
+  obtain ⟨f, g, hvf, hvg, hregs, hmon, hhw, hcode, hrx, hexcl, hbw, hpool, htpidr, hdata, hanon_f, hbrk,
+    hfds, hfdc, hstdin, hstdout, hstderr, hfs, hsa, hsas, hsm, hsp, hoom, hmp, hauth, hfrag, hP⟩ := hp
+  subst hos; subst htp
+  have hrel : MachineRelPropOomCore V true s f := by
+    refine ⟨?_, htpidr, ?_, ?_, ?_, hbrk, trivial, hfds, hfdc, hstdin, hstdout, hstderr, hfs, ?_,
+      hsa, hsas, ?_, hsm, hsp, hoom, ?_, ?_⟩
+    · rw [hregs]; trivial
+    · intro a c hc
+      have ha := hdata a
+      rw [hc] at ha
+      cases hpa : h.phys a with
+      | none => rw [hpa] at ha; exact False.elim ha
+      | some gc =>
+        rw [hpa] at ha
+        exact dataCellRel_of_matches_groundCell (hm.1 a gc hpa) ha
+    · intro a ag hag
+      rw [hcode] at hag; cases hag
+    · intro a ag hag
+      obtain ⟨hag_eq, hok, hns⟩ := hanon_f a ag hag
+      exact ⟨hag_eq, hanon a hok, hns⟩
+    · unfold VaSlotsRelOomCore
+      rw [hbw]
+      exact ⟨.gib64, hpool, trivial⟩
+    · intro k hk
+      rw [hexcl] at hk; cases hk
+    · exact ⟨(fun a ag hag => by rw [hcode] at hag; cases hag),
+        (fun a r hr => by rw [hrx] at hr; cases hr)⟩
+    · intro p; exact mappedPageOptRel_of_pred hmapped (hmp p)
+  have hh : h = extractGroundHeapCore (V.stateMem s) f g := by
+    apply GroundHeap.ext
+    · funext a
+      exact (physOfDataMem_of_matches_groundCell hm.1 hdata).symm
+    · exact hauth
+    · exact hfrag
+  exact ⟨f, g, hvg, hva, hsig, hinv, hregs, hmon, (by rw [hhw]), hhw.symm ▸ hwMonRel_unit V s, hrel, hh, hP⟩
+
+/-- Typeclass asserting that `P` can be refined inside any OOM-valid `(f, g)` to a sub-fragment
+    `(f', g')` satisfying `AllocEnvVmFragCore gib64Only f'` (admitting Slot-2 `mappedPages`
+    tokens in addition to all `SepAllocEnvCore` resources). -/
+class SepAllocEnvVmCore {State Regs : Type} (V : LinuxCpuView State Regs) (DivW : Type)
+    (gib64Only : Bool) (P : Iris.UPred (WorldURCore V DivW)) : Prop where
+  refine_frag : ∀ (s : State) (f : MachineFragCore Regs LinuxUR) (g : GhostUR)
+    (hva : UserVaMappedCore V.vaCfg.vaLimit (V.stateMem s))
+    (hsig : SigStateInvCore (V.stateOs s))
+    (hinv : V.stateInv s)
+    (hmon : f.exclMon = none)
+    (hhw : HwMonRel V s f.hwMon)
+    (hrel : MachineRelPropOomCore V true s f) (hvg : ✓{0} g),
+    P 0 ⟨(◯V f, ((Iris.UORA.unit : StopTraceURCore State DivW), g)),
+      worldURCore_validN_of_oom_rel_ghost V DivW hva hsig hrel hvg hinv (by rw [hmon]; trivial) hhw⟩ →
+    ∃ (f' : MachineFragCore Regs LinuxUR) (g' : GhostUR)
+      (hf_le : f' ≼ f) (hg_le : g' ≼ g)
+      (haef : AllocEnvVmFragCore gib64Only f'),
+      P 0 ⟨(◯V f', ((Iris.UORA.unit : StopTraceURCore State DivW), g')),
+        worldURCore_validN_of_oom_rel_ghost V DivW hva hsig
+          (machineRelPropOomCore_mono V hrel hf_le)
+          (Iris.ORA.validN_of_inc hg_le hvg) hinv
+          (by rw [haef.2.2.2.2.2.2.2.1]; trivial)
+          (haef.2.2.2.2.2.2.2.2.1.symm ▸ hwMonRel_unit V s)⟩
+
+/-- Convert any `GroundHoldsAtOomRawCore` satisfying `[SepAllocEnvVmCore V DivW true P]` into a
+    VM-aware `GroundHoldsAtOomEnvVmCore` witness on a sub-heap `h'.Sub h`. -/
+theorem GroundHoldsAtOomRawCore.to_oomEnvVm {State Regs : Type}
+    {V : LinuxCpuView State Regs} {DivW : Type}
+    {s : State} {h : GroundHeap} {P : Iris.UPred (WorldURCore V DivW)}
+    [henv : SepAllocEnvVmCore V DivW true P]
+    (hp : GroundHoldsAtOomRawCore V DivW s h P) :
+    ∃ h' : GroundHeap, h'.Sub h ∧
+      GroundHoldsAtOomEnvVmCore V DivW (V.stateOs s) (V.stateTpidr s)
+        (fun a => (V.stateMem s).metaAnon a) (fun a => ((V.stateMem s).perm a).mapped) h' P := by
+  obtain ⟨f, g, hvg, hva, hsig, hinv, _, hmon, _, hhw, hrel, hh, hP⟩ := hp
+  obtain ⟨f', g', hf_le, hg_le, haef, hP'⟩ := henv.refine_frag s f g hva hsig hinv hmon hhw hrel hvg hP
+  have hrel' : MachineRelPropOomCore V true s f' := machineRelPropOomCore_mono V hrel hf_le
+  have hvg' : ✓{0} g' := Iris.ORA.validN_of_inc hg_le hvg
+  have hvf' : ✓{0} (◯V f' : MachineURCore V) :=
+    ⟨⟨(s, true, false)⟩, hva, hsig, hinv, hrel', (by rw [haef.2.2.2.2.2.2.2.1]; trivial),
+      haef.2.2.2.2.2.2.2.2.1.symm ▸ hwMonRel_unit V s⟩
+  let h' : GroundHeap := extractGroundHeapCore (V.stateMem s) f' g'
+  have hsub : h'.Sub h := by
+    rw [hh]
+    exact extractGroundHeapCore_sub_of_allocEnvVm_inc V hrel hvg hf_le hg_le haef
+  rcases hrel' with ⟨_, htp', hdata', _, han', hbrk', _, hfds', hfdc', hsi', hso', hse', hfs',
+    _, hsa', hsas', _, hsm', hsp', hoom', _, hmp'⟩
+  refine ⟨h', hsub, f', g', hvf', hvg', haef.1, haef.2.2.2.2.2.2.2.1, haef.2.2.2.2.2.2.2.2.1,
+    haef.2.1, haef.2.2.2.2.2.2.1, haef.2.2.1, haef.2.2.2.1,
+    haef.2.2.2.2.1 rfl,
+    htp', ?_, ?_, hbrk', hfds', hfdc', hsi', hso', hse', hfs',
+    hsa', hsas', hsm', hsp', hoom', hmp',
+    rfl, rfl, hP'⟩
+  · intro a
+    dsimp only [h', extractGroundHeapCore, physOfDataMem]
+    cases hc : f'.dataMem a with
+    | none => trivial
+    | some c =>
+      have hcell := hdata' a c hc
+      cases c with
+      | inl e =>
+        cases e with
+        | excl t =>
+          rcases t with ⟨tag⟩
+          cases tag with
+          | protNoneZero => exact False.elim (haef.2.2.2.2.2.2.2.2.2 a hc)
+          | uninit | protNone | lazyFree => trivial
+        | invalid => exact False.elim hcell
+      | inr p =>
+        rcases p with ⟨dq, ag⟩
+        rcases haef.2.2.2.2.2.1 a dq ag hc with rfl | rfl
+        · obtain ⟨_, b, hag, _, hr8, _⟩ := hcell
+          change DataCellMatchesGroundCell (.inr (.own 1, ag))
+            (GroundCell.rw ((V.stateMem s).read8 a))
+          exact ⟨rfl, hr8.symm ▸ hag⟩
+        · obtain ⟨_, b, hag, _, hr8, _⟩ := hcell
+          change ag = Iris.toAgree ⟨(V.stateMem s).read8 a⟩
+          exact hr8.symm ▸ hag
+      | invalid => exact False.elim hcell
+  · intro a ag hag
+    obtain ⟨hag_eq, han, hns⟩ := han' a ag hag
+    exact ⟨hag_eq, (memory_metaAnon_iff (V.stateMem s) a).mp han, hns⟩
+
+/-- Exact-heap variant of `to_oomEnvVm`: projects `GroundHoldsAtOomRawCore` into
+    `GroundHoldsAtOomEnvVmCore` on the **exact** ground heap `h` (padding `f'` with
+    `groundPhysFragCore p_pad`, which leaves `f'.mappedPages` unchanged). -/
+theorem GroundHoldsAtOomRawCore.to_oomEnvVm_exact {State Regs : Type}
+    {V : LinuxCpuView State Regs} {DivW : Type}
+    {s : State} {h : GroundHeap} {P : Iris.UPred (WorldURCore V DivW)}
+    [henv : SepAllocEnvVmCore V DivW true P]
+    (hp : GroundHoldsAtOomRawCore V DivW s h P) :
+    GroundHoldsAtOomEnvVmCore V DivW (V.stateOs s) (V.stateTpidr s)
+      (fun a => (V.stateMem s).metaAnon a) (fun a => ((V.stateMem s).perm a).mapped) h P := by
+  obtain ⟨f, g, hvg, hva, hsig, hinv_s, _, hmon, _, hhw, hrel, hh, hP⟩ := hp
+  obtain ⟨f', g', hf_le, hg_le, haef, hP'⟩ := henv.refine_frag s f g hva hsig hinv_s hmon hhw hrel hvg hP
+  have hrel' : MachineRelPropOomCore V true s f' := machineRelPropOomCore_mono V hrel hf_le
+  have hm_h : h.Matches (V.stateMem s) := hh ▸ extractGroundHeapCore_matches_oom V hrel hvg
+  let p_pad : BitVec 64 → Option GroundCell := fun a =>
+    match f'.dataMem a with
+    | none => h.phys a
+    | some _ => none
+  let f_pad : MachineFragCore Regs LinuxUR := f' • groundPhysFragCore p_pad
+  have hm_pad : GroundHeap.PhysMatches p_pad (V.stateMem s) := fun a gc hpa => by
+    dsimp only [p_pad] at hpa
+    cases hf'a : f'.dataMem a with
+    | none => rw [hf'a] at hpa; exact hm_h.1 a gc hpa
+    | some _ => rw [hf'a] at hpa; cases hpa
+  have hdisj_pad : ∀ a, physOfDataMem (V.stateMem s) f'.dataMem a = none ∨ p_pad a = none ∨
+      ∃ b, physOfDataMem (V.stateMem s) f'.dataMem a = some (.ro b) ∧ p_pad a = some (.ro b) := by
+    intro a
+    cases hf'a : f'.dataMem a with
+    | none => left; simp [physOfDataMem, hf'a]
+    | some _ => right; left; simp [p_pad, hf'a]
+  have hrel_pad : MachineRelPropOomCore V true s f_pad :=
+    machineRelPropOomCore_op_groundPhys V hrel' hm_pad hdisj_pad
+  have hmon_pad : f_pad.exclMon = none := by
+    change Iris.ORA.op f'.exclMon (none : Option (Iris.Excl (DiscreteVal (Option Bool)))) = none
+    rw [haef.2.2.2.2.2.2.2.1, opt_op_none_id]
+  have hhw_pad : f_pad.hwMon = {} := by
+    change f'.hwMon • ({} : HwMonFrag) = {}
+    rw [haef.2.2.2.2.2.2.2.2.1]; rfl
+  have hvf_pad : ✓{0} (◯V f_pad : MachineURCore V) :=
+    ⟨⟨(s, true, false)⟩, hva, hsig, hinv_s, hrel_pad, (by rw [hmon_pad]; trivial),
+      hhw_pad.symm ▸ hwMonRel_unit V s⟩
+  have hregs_pad : f_pad.regs = none := by
+    change Iris.ORA.op f'.regs (none : Option (Iris.Excl (DiscreteVal Regs))) = none
+    rw [haef.1, opt_op_none_id]
+  have hcode_pad : f_pad.codeMem = fun _ => none := by
+    funext a
+    change Iris.ORA.op (f'.codeMem a) (none : Option CodeCellUR) = none
+    rw [haef.2.1, opt_op_none_id]
+  have hrx_pad : f_pad.rxStage = fun _ => none := by
+    funext a
+    change Iris.ORA.op (f'.rxStage a) (none : Option _) = none
+    rw [haef.2.2.2.2.2.2.1, opt_op_none_id]
+  have hexcl_pad : f_pad.exclBound = {} := by
+    change f'.exclBound • ({} : ExclBound) = {}
+    rw [haef.2.2.1]; rfl
+  have hva_pad : f_pad.vaSlots = f'.vaSlots := by
+    change f'.vaSlots • ({} : VaAccount) = f'.vaSlots
+    exact vaAccount_unit_right_id f'.vaSlots
+  have hP_pad : P 0 ⟨(◯V f_pad, ((Iris.UORA.unit : StopTraceURCore State DivW), g)),
+      ⟨hvf_pad, Iris.UORA.unit_valid.validN, hvg⟩⟩ := by
+    obtain ⟨gr, hgr⟩ := hg_le
+    refine Iris.UPred.mono P hP'
+      (Iris.IncOrd.incN_ordN ⟨(◯V (groundPhysFragCore p_pad), (Iris.UORA.unit, gr)),
+        Iris.OFE.Dist.of_eq ?_⟩) (Nat.le_refl 0)
+    refine Prod.ext rfl (Prod.ext Iris.UORA.unit_left_id.symm hgr)
+  obtain ⟨fr, hfr⟩ := hf_le
+  rcases hrel_pad with ⟨_, htp_p, _, _, han_p, hbrk_p, _, hfds_p, hfdc_p, hsi_p, hso_p, hse_p,
+    hfs_p, _, hsa_p, hsas_p, _, hsm_p, hsp_p, hoom_p, _, hmp_p⟩
+  refine ⟨f_pad, g, hvf_pad, hvg, hregs_pad, hmon_pad, hhw_pad, hcode_pad, hrx_pad, hexcl_pad,
+    hva_pad ▸ haef.2.2.2.1, hva_pad ▸ haef.2.2.2.2.1 rfl,
+    htp_p, ?_, ?_, hbrk_p, hfds_p, hfdc_p, hsi_p, hso_p, hse_p, hfs_p,
+    hsa_p, hsas_p, hsm_p, hsp_p, hoom_p, hmp_p,
+    congrArg GroundHeap.auth hh, congrArg GroundHeap.frag hh, hP_pad⟩
+  · intro a
+    have hdm : f_pad.dataMem a = f'.dataMem a • (p_pad a).map groundCellToDataCell := rfl
+    rw [hdm]
+    cases hf'a : f'.dataMem a with
+    | none =>
+      rw [opt_none_op_id]
+      dsimp only [p_pad]
+      rw [hf'a]
+      cases hpa : h.phys a with
+      | none => trivial
+      | some gc =>
+        cases gc with
+        | rw b => exact ⟨rfl, rfl⟩
+        | ro b => exact rfl
+        | protNone => trivial
+        | lazy => trivial
+    | some c =>
+      have hp0 : p_pad a = none := by simp [p_pad, hf'a]
+      rw [hp0, Option.map_none, opt_op_none_id]
+      have hcell := hrel'.2.2.1 a c hf'a
+      have hcomb_a : ∀ c2, fr.dataMem a = some c2 → DataCellRel (V.stateMem s) a (c • c2) := by
+        intro c2 hc2
+        exact hrel.2.2.1 a (c • c2) (by
+          rw [hfr]; change f'.dataMem a • fr.dataMem a = _; rw [hf'a, hc2]; rfl)
+      have hha : h.phys a = physOfDataMem (V.stateMem s) f.dataMem a := by
+        rw [hh]; rfl
+      rw [hha, hfr]
+      have hfdm : (f' • fr).dataMem a = f'.dataMem a • fr.dataMem a := rfl
+      dsimp only [physOfDataMem]
+      rw [hfdm, hf'a]
+      cases c with
+      | inl e =>
+        cases e with
+        | excl t =>
+          rcases t with ⟨tag⟩
+          cases hfr_a : fr.dataMem a with
+          | none =>
+            rw [opt_op_none_id]
+            cases tag with
+            | protNoneZero => exact False.elim (haef.2.2.2.2.2.2.2.2.2 a hf'a)
+            | uninit | protNone | lazyFree => trivial
+          | some c2 =>
+            have hinv := hcomb_a c2 hfr_a
+            rcases c2 with (⟨⟨_⟩⟩ | _) | ⟨_, _⟩ | _ <;> exact False.elim hinv
+        | invalid => exact False.elim hcell
+      | inr p =>
+        rcases p with ⟨dq, ag⟩
+        rcases haef.2.2.2.2.2.1 a dq ag hf'a with rfl | rfl
+        · cases hfr_a : fr.dataMem a with
+          | none =>
+            rw [opt_op_none_id]
+            obtain ⟨_, b, hag, _, hr8, _⟩ := hcell
+            exact ⟨rfl, hr8.symm ▸ hag⟩
+          | some c2 =>
+            have hinv := hcomb_a c2 hfr_a
+            rcases c2 with (⟨⟨_⟩⟩ | _) | ⟨dq2, _⟩ | _
+            · exact False.elim hinv
+            · exact False.elim hinv
+            · exact False.elim (dfrac_not_valid_op_own_one dq2
+                (Iris.ORA.comm (x := Iris.DFrac.own 1) (y := dq2) ▸ hinv.1))
+            · exact False.elim hinv
+        · obtain ⟨_, b, hag, _, hr8, _⟩ := hcell
+          cases hfr_a : fr.dataMem a with
+          | none =>
+            rw [opt_op_none_id]
+            exact hr8.symm ▸ hag
+          | some c2 =>
+            have hinv := hcomb_a c2 hfr_a
+            rcases c2 with (⟨⟨_⟩⟩ | _) | ⟨dq2, _⟩ | _
+            · exact False.elim hinv
+            · exact False.elim hinv
+            · cases dq2 <;> exact hr8.symm ▸ hag
+            · exact False.elim hinv
+      | invalid => exact False.elim hcell
+  · intro a ag hag
+    obtain ⟨hag_eq, han, hns⟩ := han_p a ag hag
+    exact ⟨hag_eq, (memory_metaAnon_iff (V.stateMem s) a).mp han, hns⟩
+
+namespace SepAllocEnvVmCore
+
+theorem of_allocEnvCore {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
+    {gib64Only : Bool} {P : Iris.UPred (WorldURCore V DivW)}
+    [h : SepAllocEnvCore V DivW gib64Only P] : SepAllocEnvVmCore V DivW gib64Only P where
+  refine_frag s f g hva hsig hinv hmon hhw hrel hvg hP := by
+    obtain ⟨f', g', hf_le, hg_le, haef, hP'⟩ := h.refine_frag s f g hva hsig hinv hmon hhw hrel hvg hP
+    exact ⟨f', g', hf_le, hg_le, haef.toVm, hP'⟩
+
+theorem of_entails_iff {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
+    {gib64Only : Bool} {P Q : Iris.UPred (WorldURCore V DivW)} (hPQ : P ⊢ Q) (hQP : Q ⊢ P)
+    [hq : SepAllocEnvVmCore V DivW gib64Only Q] : SepAllocEnvVmCore V DivW gib64Only P where
+  refine_frag s f g hva hsig hinv hmon hhw hrel hvg hP := by
+    obtain ⟨f', g', hf_le, hg_le, haef, hQ'⟩ := hq.refine_frag s f g hva hsig hinv hmon hhw hrel hvg (hPQ 0 _ hP)
+    exact ⟨f', g', hf_le, hg_le, haef, hQP 0 _ hQ'⟩
+
+theorem of_true {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
+    {P : Iris.UPred (WorldURCore V DivW)}
+    [h : SepAllocEnvVmCore V DivW true P] : SepAllocEnvVmCore V DivW false P where
+  refine_frag s f g hva hsig hinv hmon hhw hrel hvg hP := by
+    obtain ⟨f', g', hf_le, hg_le, haef, hP'⟩ := h.refine_frag s f g hva hsig hinv hmon hhw hrel hvg hP
+    exact ⟨f', g', hf_le, hg_le,
+      ⟨haef.1, haef.2.1, haef.2.2.1, haef.2.2.2.1, (fun hc => (Bool.false_ne_true hc).elim),
+       haef.2.2.2.2.2.1, haef.2.2.2.2.2.2.1, haef.2.2.2.2.2.2.2.1, haef.2.2.2.2.2.2.2.2.1,
+       haef.2.2.2.2.2.2.2.2.2⟩, hP'⟩
+
+/-- Upgrade any `SepAllocEnvVmCore V DivW false P` (which may contain dynamic `vaSlotsAt g` terms,
+    such as `mallocng`'s `metaAreaSep`) to `SepAllocEnvVmCore V DivW true P` whenever `P` owns at
+    least one `.gib64` VA slot (`P ⊢ ownFragCore (fragVaSlotsCore 1)`). -/
+theorem of_vaSlots1 {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
+    {P : Iris.UPred (WorldURCore V DivW)}
+    [h : SepAllocEnvVmCore V DivW false P]
+    (hva1 : P ⊢ ownFragCore V DivW (fragVaSlotsCore 1)) :
+    SepAllocEnvVmCore V DivW true P where
+  refine_frag s f g hva hsig hinv hmon hhw hrel hvg hP := by
+    obtain ⟨f', g', hf_le, hg_le, haef, hP'⟩ := h.refine_frag s f g hva hsig hinv hmon hhw hrel hvg hP
+    have hrel' : MachineRelPropOomCore V true s f' := machineRelPropOomCore_mono V hrel hf_le
+    have hown := hva1 0 _ hP'
+    obtain ⟨r1, hr1⟩ := Iris.OrdIncN.ordN_incN hown
+    have heq1 := Iris.OFE.Discrete.discrete_0 hr1
+    dsimp only at heq1
+    have hf_inc : (fragVaSlotsCore (Regs := Regs) 1) ≼ f' := by
+      have hfr' := congrArg (fun x : WorldURCore V DivW => x.1.frag) heq1
+      exact ⟨r1.1.frag, hfr'⟩
+    obtain ⟨fr, hfr⟩ := hf_inc
+    have hgib_pos : 1 ≤ (f'.vaSlots.pool .gib64).val := by
+      have hp := congrArg (fun x : MachineFragCore Regs LinuxUR => (x.vaSlots.pool .gib64).val) hfr
+      change (f'.vaSlots.pool .gib64).val = 1 + (fr.vaSlots.pool .gib64).val at hp
+      omega
+    have hgib_only : ∀ g' : VaGranularity, g' ≠ .gib64 → VaPool.Empty (f'.vaSlots.pool g') := by
+      have hva_rel := hrel'.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+      unfold VaSlotsRelOomCore at hva_rel
+      rw [haef.2.2.2.1] at hva_rel
+      obtain ⟨g0, hother, _⟩ := hva_rel
+      by_cases hg0 : g0 = .gib64
+      · subst hg0; exact hother
+      · exfalso
+        have hemp := (hother .gib64 (Ne.symm hg0)).1
+        omega
+    exact ⟨f', g', hf_le, hg_le,
+      ⟨haef.1, haef.2.1, haef.2.2.1, haef.2.2.2.1, fun _ => hgib_only,
+       haef.2.2.2.2.2.1, haef.2.2.2.2.2.2.1, haef.2.2.2.2.2.2.2.1, haef.2.2.2.2.2.2.2.2.1,
+       haef.2.2.2.2.2.2.2.2.2⟩, hP'⟩
+
+instance instEmp {State Regs : Type} (V : LinuxCpuView State Regs) (DivW : Type)
+    (gib64Only : Bool) :
+    SepAllocEnvVmCore V DivW gib64Only (iprop(emp) : Iris.UPred (WorldURCore V DivW)) :=
+  of_allocEnvCore (h := SepAllocEnvCore.instEmp V DivW gib64Only)
+
+instance instPure {State Regs : Type} (V : LinuxCpuView State Regs) (DivW : Type)
+    (gib64Only : Bool) (φ : Prop) :
+    SepAllocEnvVmCore V DivW gib64Only (iprop(⌜φ⌝) : Iris.UPred (WorldURCore V DivW)) :=
+  of_allocEnvCore (h := SepAllocEnvCore.instPure V DivW gib64Only φ)
+
+theorem of_ownFrag {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
+    {gib64Only : Bool} {f0 : MachineFragCore Regs LinuxUR} (haef : AllocEnvVmFragCore gib64Only f0) :
+    SepAllocEnvVmCore V DivW gib64Only (ownFragCore V DivW f0) where
+  refine_frag _ f g _ _ _ _ _ _ _ hown := by
+    obtain ⟨r, hr⟩ := Iris.OrdIncN.ordN_incN hown
+    have h1 := Iris.OFE.Discrete.discrete_0 hr
+    dsimp only at h1
+    have hm : (◯V f : MachineURCore V) = (◯V f0 : MachineURCore V) • r.1 := congrArg Prod.fst h1
+    rcases hr1 : r.1 with ⟨ma, f2⟩
+    rw [hr1] at hm
+    have hma : ma = none := by
+      have := congrArg Iris.View.auth hm
+      cases ma with | none => rfl | some _ => exact nomatch this
+    subst hma
+    have hf_le : f0 ≼ f := ⟨f2, congrArg Iris.View.frag hm⟩
+    exact ⟨f0, Iris.UORA.unit, hf_le, ⟨g, Iris.UORA.unit_left_id.symm⟩, haef, Iris.ORA.ordN_refl _⟩
+
+theorem of_ownGhost {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
+    {gib64Only : Bool} (g0 : GhostUR) :
+    SepAllocEnvVmCore V DivW gib64Only (UPred.ownM (ghostWorldCore V DivW g0)) :=
+  of_allocEnvCore (h := SepAllocEnvCore.of_ownGhost g0)
+
+instance instSep {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
+    {gib64Only : Bool} {P1 P2 : Iris.UPred (WorldURCore V DivW)}
+    [h1 : SepAllocEnvVmCore V DivW gib64Only P1] [h2 : SepAllocEnvVmCore V DivW gib64Only P2] :
+    SepAllocEnvVmCore V DivW gib64Only iprop(P1 ∗ P2) where
+  refine_frag s f g hva hsig hinv hmon hhw hrel hvg hsep := by
+    rcases hsep with ⟨w1, w2, hord, hp1, hp2⟩
+    obtain ⟨r, hr⟩ := Iris.OrdIncN.ordN_incN hord
+    have heq := Iris.OFE.Discrete.discrete_0 hr
+    dsimp only at heq
+    rcases w1 with ⟨⟨ma1, f1⟩, st1, g1⟩
+    rcases w2 with ⟨⟨ma2, f2⟩, st2, g2⟩
+    rcases r with ⟨⟨mar, fr⟩, str, gr⟩
+    have hm_eq := congrArg Prod.fst heq
+    have hst_eq := congrArg (fun p => p.2.1) heq
+    have hg_eq : g = (g1 • g2) • gr := congrArg (fun p => p.2.2) heq
+    have hma_all : (ma1 • ma2) • mar = none := (congrArg Iris.View.auth hm_eq).symm
+    have ⟨hma1, hma2⟩ := opt_op_eq_none (opt_op_eq_none hma_all).1
+    subst hma1; subst hma2
+    have hst_all : (st1 • st2) • str = (Iris.UORA.unit : StopTraceURCore State DivW) := hst_eq.symm
+    have ⟨hst1, hst2⟩ := stopTraceURCore_op_eq_unit (stopTraceURCore_op_eq_unit hst_all).1
+    subst hst1; subst hst2
+    have hf_eq : f = (f1 • f2) • fr := congrArg Iris.View.frag hm_eq
+    have hmon_all : (f1.exclMon • f2.exclMon) • fr.exclMon = none :=
+      (congrArg MachineFragCore.exclMon hf_eq).symm.trans hmon
+    have ⟨hmon1, hmon2⟩ := opt_op_eq_none (opt_op_eq_none hmon_all).1
+    have hhw12 : HwMonRel V s (f1.hwMon • f2.hwMon) :=
+      hwMonRel_mono_left V (congrArg MachineFragCore.hwMon hf_eq ▸ hhw)
+    have hhw1 : HwMonRel V s f1.hwMon := hwMonRel_mono_left V hhw12
+    have hhw2 : HwMonRel V s f2.hwMon :=
+      hwMonRel_mono_left V (Iris.ORA.comm (x := f1.hwMon) (y := f2.hwMon) ▸ hhw12)
+    have hf1_le : f1 ≼ f := ⟨f2 • fr, by rw [hf_eq]; ac_rfl⟩
+    have hf2_le : f2 ≼ f := ⟨f1 • fr, by rw [hf_eq]; ac_rfl⟩
+    have hg1_le : g1 ≼ g := ⟨g2 • gr, by rw [hg_eq]; ac_rfl⟩
+    have hg2_le : g2 ≼ g := ⟨g1 • gr, by rw [hg_eq]; ac_rfl⟩
+    have hrel1 : MachineRelPropOomCore V true s f1 := machineRelPropOomCore_mono V hrel hf1_le
+    have hrel2 : MachineRelPropOomCore V true s f2 := machineRelPropOomCore_mono V hrel hf2_le
+    have hvg1 : ✓{0} g1 := Iris.ORA.validN_of_inc hg1_le hvg
+    have hvg2 : ✓{0} g2 := Iris.ORA.validN_of_inc hg2_le hvg
+    obtain ⟨f1', g1', hf1', hg1', haef1, hp1'⟩ := h1.refine_frag s f1 g1 hva hsig hinv hmon1 hhw1 hrel1 hvg1 hp1
+    obtain ⟨f2', g2', hf2', hg2', haef2, hp2'⟩ := h2.refine_frag s f2 g2 hva hsig hinv hmon2 hhw2 hrel2 hvg2 hp2
+    obtain ⟨rf1, hrf1⟩ := hf1'
+    obtain ⟨rf2, hrf2⟩ := hf2'
+    obtain ⟨rg1, hrg1⟩ := hg1'
+    obtain ⟨rg2, hrg2⟩ := hg2'
+    have hf12_le : (f1' • f2') ≼ f := ⟨(rf1 • rf2) • fr, by rw [hf_eq, hrf1, hrf2]; ac_rfl⟩
+    have hg12_le : (g1' • g2') ≼ g := ⟨(rg1 • rg2) • gr, by rw [hg_eq, hrg1, hrg2]; ac_rfl⟩
+    have hrel12 : MachineRelPropOomCore V true s (f1' • f2') := machineRelPropOomCore_mono V hrel hf12_le
+    refine ⟨f1' • f2', g1' • g2', hf12_le, hg12_le,
+      allocEnvVmFragCore_op_of_rel haef1 haef2 hrel12, ?_⟩
+    refine ⟨(◯V f1', (Iris.UORA.unit, g1')), (◯V f2', (Iris.UORA.unit, g2')), ?_, hp1', hp2'⟩
+    exact Iris.ORA.ordN_of_dist (Iris.OFE.Dist.of_eq (Prod.ext rfl (Prod.ext Iris.UORA.unit_left_id rfl)))
+
+instance instExists {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
+    {gib64Only : Bool} {α : Sort _} {Φ : α → Iris.UPred (WorldURCore V DivW)}
+    [hΦ : ∀ x, SepAllocEnvVmCore V DivW gib64Only (Φ x)] :
+    SepAllocEnvVmCore V DivW gib64Only iprop(∃ x, Φ x) where
+  refine_frag s f g hva hsig hinv hmon hhw hrel hvg hEx := by
+    rcases hEx with ⟨Q, ⟨x, rfl⟩, hPx⟩
+    obtain ⟨f', g', hf_le, hg_le, haef, hPx'⟩ := (hΦ x).refine_frag s f g hva hsig hinv hmon hhw hrel hvg hPx
+    exact ⟨f', g', hf_le, hg_le, haef, ⟨Φ x, ⟨x, rfl⟩, hPx'⟩⟩
+
+instance instOr {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
+    {gib64Only : Bool} {P1 P2 : Iris.UPred (WorldURCore V DivW)}
+    [h1 : SepAllocEnvVmCore V DivW gib64Only P1] [h2 : SepAllocEnvVmCore V DivW gib64Only P2] :
+    SepAllocEnvVmCore V DivW gib64Only iprop(P1 ∨ P2) where
+  refine_frag s f g hva hsig hinv hmon hhw hrel hvg hOr := by
+    rcases hOr with hp1 | hp2
+    · obtain ⟨f', g', hf_le, hg_le, haef, hp1'⟩ := h1.refine_frag s f g hva hsig hinv hmon hhw hrel hvg hp1
+      exact ⟨f', g', hf_le, hg_le, haef, Or.inl hp1'⟩
+    · obtain ⟨f', g', hf_le, hg_le, haef, hp2'⟩ := h2.refine_frag s f g hva hsig hinv hmon hhw hrel hvg hp2
+      exact ⟨f', g', hf_le, hg_le, haef, Or.inr hp2'⟩
+
+instance instCond {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
+    {gib64Only : Bool} (b : Bool) {P1 P2 : Iris.UPred (WorldURCore V DivW)}
+    [h1 : SepAllocEnvVmCore V DivW gib64Only P1] [h2 : SepAllocEnvVmCore V DivW gib64Only P2] :
+    SepAllocEnvVmCore V DivW gib64Only (if b then P1 else P2) := by
+  cases b <;> assumption
+
+instance instIte {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
+    {gib64Only : Bool} (p : Prop) [Decidable p] {P1 P2 : Iris.UPred (WorldURCore V DivW)}
+    [h1 : SepAllocEnvVmCore V DivW gib64Only P1] [h2 : SepAllocEnvVmCore V DivW gib64Only P2] :
+    SepAllocEnvVmCore V DivW gib64Only (if p then P1 else P2) := by
+  by_cases hp : p <;> simp [hp] <;> assumption
+
+theorem of_pure_sep {State Regs : Type} {V : LinuxCpuView State Regs} {DivW : Type}
+    {gib64Only : Bool} {φ : Prop} {P : Iris.UPred (WorldURCore V DivW)}
+    (hP : φ → SepAllocEnvVmCore V DivW gib64Only P) :
+    SepAllocEnvVmCore V DivW gib64Only iprop(⌜φ⌝ ∗ P) where
+  refine_frag s f g hva hsig hinv hmon hhw hrel hvg hsep := by
+    rcases hsep with ⟨w1, w2, hord, hφ, hp2⟩
+    obtain ⟨r, hr⟩ := Iris.OrdIncN.ordN_incN hord
+    have hp : P 0 ⟨(◯V f, ((Iris.UORA.unit : StopTraceURCore State DivW), g)),
+        worldURCore_validN_of_oom_rel_ghost V DivW hva hsig hrel hvg hinv (by rw [hmon]; trivial) hhw⟩ :=
+      Iris.UPred.mono _ hp2
+        (Iris.IncOrd.incN_ordN ⟨w1 • r, Iris.OFE.Dist.of_eq (by
+          have heq := Iris.OFE.Discrete.discrete_0 hr; dsimp only at heq ⊢; rw [heq]; ac_rfl)⟩)
+        (Nat.le_refl 0)
+    obtain ⟨f', g', hf_le, hg_le, haef, hp'⟩ := (hP hφ).refine_frag s f g hva hsig hinv hmon hhw hrel hvg hp
+    exact ⟨f', g', hf_le, hg_le, haef,
+      ⟨Iris.UORA.unit, (◯V f', (Iris.UORA.unit, g')),
+        Iris.ORA.ordN_of_dist (Iris.OFE.Dist.of_eq Iris.UORA.unit_left_id), hφ, hp'⟩⟩
+
+end SepAllocEnvVmCore
 
 /-! ## World-Level Helpers for OOM Ground Adequacy (`ground_continuation_extract_oom_core`) -/
 
@@ -5753,15 +6919,16 @@ theorem ground_continuation_extract_oom_core {State Regs : Type}
       rw [Iris.UORA.unit_left_id, Iris.UORA.unit_left_id, Iris.UORA.unit_left_id]; ac_rfl
     exact Iris.ORA.validN_op_left (hperm ▸ hv_st)
   have hrel_st : StopTraceViewRelCore State DivW 0
-      ⟨(((Sum.inr oomBox.val, some (Sum.inr dmBox.val)), []), (false, {}))⟩
-      (((some (Iris.toAgree ⟨Sum.inr onStop⟩), some (Iris.toAgree ⟨Sum.inr dmFrame⟩)), fun _ => none), {}) := by
+      ⟨(((Sum.inr (fun _ => oomBox.val), some (Sum.inr dmBox.val)), []), (false, {}))⟩
+      (((some (Iris.toAgree ⟨Sum.inr (fun _ => onStop)⟩), some (Iris.toAgree ⟨Sum.inr dmFrame⟩)), fun _ => none), {}) := by
     have h := (Iris.View.auth_one_op_frag_validN_iff (R := StopTraceViewRelCore State DivW) (n := 0)).mp hst_valid
     exact h
   have hbox_eq : oomBox.val = onStop := by
-    have hag := hrel_st.1 (Iris.toAgree ⟨Sum.inr onStop⟩) rfl
-    have heq : (Sum.inr oomBox.val : Sum (StopPredCore State) (State → Prop)) = Sum.inr onStop :=
+    have hag := hrel_st.1 (Iris.toAgree ⟨Sum.inr (fun _ => onStop)⟩) rfl
+    have heq : (Sum.inr (fun _ => oomBox.val) : Sum (StopPredMonCore State) (Bool → State → Prop)) = Sum.inr (fun _ => onStop) :=
       congrArg DiscreteVal.val (Iris.toAgree.inj hag.symm)
-    injection heq
+    injection heq with hf
+    exact congrFun hf false
   have hdm_eq : dmBox.val = dmFrame := by
     obtain ⟨v, hv_eq, hag⟩ := hrel_st.2.1 (Iris.toAgree ⟨Sum.inr dmFrame⟩) rfl
     injection hv_eq with hveq; subst hveq
@@ -5799,16 +6966,32 @@ theorem ground_continuation_extract_oom_core {State Regs : Type}
     | none => rfl
     | some pa =>
       rcases pa with ⟨dq, _⟩
-      dsimp only [Iris.ORA.ValidN, Iris.View.ValidN, Iris.ORA.op, Iris.View.Op, authStateOomCore, Iris.optionOp] at hm_tot
+      dsimp only [Iris.ORA.ValidN, Iris.View.ValidN, Iris.ORA.op, Iris.View.Op, authStateOomCore, authStateOomMonCore, Iris.optionOp] at hm_tot
       exact False.elim (dfrac_not_validN_own_one_op dq hm_tot.1)
   subst hmaPost_none
   have hmach : UserVaMappedCore V.vaCfg.vaLimit (V.stateMem sf) ∧
       SigStateInvCore (V.stateOs sf) ∧
       V.stateInv sf ∧
       MachineRelPropOomCore V true sf
-        (Iris.ORA.op (groundPhysFragCore h_frame.phys) (Iris.ORA.op (fragRegsCore rb') fPost)) :=
+        (Iris.ORA.op (groundPhysFragCore h_frame.phys) (Iris.ORA.op (fragRegsCore rb') fPost)) ∧
+      ExclMonOptRel false
+        (Iris.ORA.op (groundPhysFragCore h_frame.phys) (Iris.ORA.op (fragRegsCore rb') fPost)).exclMon ∧
+      HwMonRel V sf
+        (Iris.ORA.op (groundPhysFragCore h_frame.phys) (Iris.ORA.op (fragRegsCore rb') fPost)).hwMon :=
     (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelCore V) (n := 0)).mp hm_tot
-  obtain ⟨hsf_va, hsf_sig, hsf_inv, hrel_all⟩ := hmach
+  obtain ⟨hsf_va, hsf_sig, hsf_inv, hrel_all, hmon_all, hhw_all⟩ := hmach
+  have hmon_post : fPost.exclMon = none := by
+    change ExclMonOptRel false
+      (Iris.ORA.op (none : Option (Iris.Excl (DiscreteVal (Option Bool))))
+        (Iris.ORA.op (some (Iris.Excl.excl ⟨none⟩)) fPost.exclMon)) at hmon_all
+    rw [opt_none_op_id] at hmon_all
+    exact (exclMonOptRel_op_some_frame_none hmon_all).1
+  have hhw_regs_post : HwMonRel V sf ((fragRegsCore rb').hwMon • fPost.hwMon) :=
+    Iris.UORA.unit_left_id (x := (fragRegsCore rb').hwMon • fPost.hwMon) ▸ hhw_all
+  have hhw_mon_post : fPost.hwMon.exclMonAddr = none :=
+    (exclMonAddrRel_op_some_frame_none hhw_regs_post.1).1
+  have hhw_post : HwMonRel V sf fPost.hwMon :=
+    hwMonRel_mono_left V (Iris.ORA.comm (x := (fragRegsCore rb').hwMon) (y := fPost.hwMon) ▸ hhw_regs_post)
   have hrel_regs_post : MachineRelPropOomCore V true sf (Iris.ORA.op (fragRegsCore rb') fPost) :=
     machineRelPropOomCore_mono V hrel_all ⟨groundPhysFragCore h_frame.phys, Iris.ORA.comm⟩
   have hregs_post : fPost.regs = none := by
@@ -5860,7 +7043,7 @@ theorem ground_continuation_extract_oom_core {State Regs : Type}
     exact Iris.ORA.validN_op_left (hperm ▸ hw0)
   have hRPost_clean : R_post pc' rb' 0
       ⟨(◯V fPost, ((Iris.UORA.unit : StopTraceURCore State DivW), gPost)),
-       worldURCore_validN_of_oom_rel_ghost V DivW hsf_va hsf_sig hrel_post hg_post hsf_inv⟩ :=
+       worldURCore_validN_of_oom_rel_ghost V DivW hsf_va hsf_sig hrel_post hg_post hsf_inv (by rw [hmon_post]; trivial) hhw_post⟩ :=
     hns pc' rb' 0 _ hwRPost_v hRPost
   let h_post : GroundHeap := extractGroundHeapCore (V.stateMem sf) fPost gPost
   have hd_post : h_post.Disjoint h_frame :=
@@ -5878,7 +7061,7 @@ theorem ground_continuation_extract_oom_core {State Regs : Type}
   refine ⟨h_post, ?_, hd_post, hm_union_sf, ?_⟩
   · rw [hsf_pc, ← hrb'_eq]; exact hPreg
   · rw [hsf_pc, ← hrb'_eq]
-    exact ⟨fPost, gPost, hg_post, hsf_va, hsf_sig, hsf_inv, hregs_post, hrel_post, rfl, hRPost_clean⟩
+    exact ⟨fPost, gPost, hg_post, hsf_va, hsf_sig, hsf_inv, hregs_post, hmon_post, hhw_mon_post, hhw_post, hrel_post, rfl, hRPost_clean⟩
 
 /-- Construct an initial step-0 valid `WorldURCore V DivW` for OOM ground adequacy: puts
     `fragDataMemCore dmFrame` alongside `StopTraceInterpOomCore onStop dmFrame` (for OOM frame
@@ -5912,7 +7095,7 @@ theorem ground_initial_sat_oom_core {State Regs : Type}
         0 ⟨x0, hv0⟩ := by
   intro dmFrame
   have hm_frame : h_frame.Matches (V.stateMem s0) := GroundHeap.matches_union_right hd hm
-  obtain ⟨f_pre, g_pre, hvg_pre, _, _, hinv, hregs_pre, hrel_pre, hh_pre, hP_pre⟩ := hpre
+  obtain ⟨f_pre, g_pre, hvg_pre, _, _, hinv, hregs_pre, hmon_pre, hhw_mon_pre, hhw_pre, hrel_pre, hh_pre, hP_pre⟩ := hpre
   let f_pre_fr : MachineFragCore Regs LinuxUR := f_pre • groundPhysFragCore h_frame.phys
   have hrel_pre_fr : MachineRelPropOomCore V true s0 f_pre_fr := by
     refine machineRelPropOomCore_op_groundPhys V hrel_pre hm_frame.1 (fun a => ?_)
@@ -5952,7 +7135,15 @@ theorem ground_initial_sat_oom_core {State Regs : Type}
       (Iris.ORA.op (authStopTraceOomCore onStop dmFrame) stFrag0, g0))
   have hv0 : ✓{0} x0 := by
     refine ⟨?_, ⟨?_, hg0⟩⟩
-    · exact (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelCore V) (n := 0)).mpr ⟨hva, hsig, hinv, hrel0⟩
+    · refine (Iris.View.auth_one_op_frag_validN_iff (R := MachineViewRelCore V) (n := 0)).mpr ⟨hva, hsig, hinv, hrel0, ?_, ?_⟩
+      · change ExclMonOptRel false (none • (none • (some (.excl ⟨none⟩) • (f_pre.exclMon • none))))
+        rw [hmon_pre]; trivial
+      · have hfr_hw : f_pre_fr.hwMon = f_pre.hwMon := ucmra_unit_right_id
+        have hregs_hw : HwMonRel V s0 f_regs_pre_fr.hwMon :=
+          hwMonRel_op_fragRegsCore V (hfr_hw ▸ hhw_mon_pre) (hfr_hw ▸ hhw_pre)
+        have hpool_hw : HwMonRel V s0 f_pool.hwMon :=
+          Iris.UORA.unit_left_id (x := f_regs_pre_fr.hwMon).symm ▸ hregs_hw
+        exact Iris.UORA.unit_left_id (x := f_pool.hwMon).symm ▸ hpool_hw
     · refine (Iris.View.auth_one_op_frag_validN_iff (R := StopTraceViewRelCore State DivW) (n := 0)).mpr
         ⟨?_, ?_, ?_, EffFragCore.isErasedOnly_unit⟩
       · intro ag hag; injection hag with heq; subst heq; exact .rfl

@@ -463,10 +463,11 @@ def gf2p8Mul128 (src1 src2 : BitVec 128) : BitVec 128 :=
   | .clflushopt => cpu.clflushopt
   | .clwb       => cpu.clwb
 
-/-- True for hardware-nondeterministic instructions (`RDRAND`, `RDSEED`, `RDTSC`, `RDTSCP`)
-    whose enabled transitions step relationally via `NondetHwStep` (`Step.exec_nondet`). -/
+/-- True for hardware-nondeterministic instructions (`RDRAND`, `RDSEED`, `RDTSC`, `RDTSCP`,
+    `CPUID`, `XGETBV`) whose enabled transitions step relationally via `NondetHwStep`
+    (`Step.exec_nondet`). -/
 def Instr.isNondetHw : Instr → Bool
-  | .rdrand .. | .rdseed .. | .rdtsc | .rdtscp => true
+  | .rdrand .. | .rdseed .. | .rdtsc | .rdtscp | .cpuid | .xgetbv => true
   | _ => false
 
 /-! ## Instruction Evaluators -/
@@ -566,12 +567,13 @@ def evalVpclmulqdq {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (w : VexWidth)
       EvalResult.pure ((writeVexWidth w dst res s).setRip (s.rip + BitVec.ofNat 64 insnLen))
 
 /-- Execute two-operand SHA-NI instructions (`SHA1NEXTE`, `SHA1MSG1`, `SHA1MSG2`, `SHA256RNDS2`,
-    `SHA256MSG1`, `SHA256MSG2`; `cpu.sha`, 16B unaligned). -/
+    `SHA256MSG1`, `SHA256MSG2`; `cpu.sha`, 16B aligned per Intel SDM Table 2-21 Type 4 and
+    `sail-x86`). -/
 def evalShaOp {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (op : ShaOp) (dst : XmmReg)
     (src : XmmRm) (insnLen : Nat) (s : CpuState OsExt VmExt) : EvalResult OsExt VmExt :=
   if !s.cpu.sha then EvalResult.fault s "#UD: SHA-NI requires SHA"
   else
-    match readXmmRm128 s src insnLen false with
+    match readXmmRm128 s src insnLen true with
     | .error msg => EvalResult.fault s msg
     | .ok v2 =>
       let v1 := s.readXmm dst
@@ -585,13 +587,13 @@ def evalShaOp {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (op : ShaOp) (dst : Xm
         | .sha256Msg2  => sha256Msg2_128 v1 v2
       EvalResult.pure ((s.writeXmm dst res).setRip (s.rip + BitVec.ofNat 64 insnLen))
 
-/-- Execute `SHA1RNDS4` (`cpu.sha`, 16B unaligned). -/
+/-- Execute `SHA1RNDS4` (`cpu.sha`, 16B aligned per Intel SDM Table 2-21 Type 4 and `sail-x86`). -/
 def evalSha1Rnds4 {OsExt VmExt : Type} [AsmCore.VmMeta VmExt] (dst : XmmReg)
     (src : XmmRm) (imm : BitVec 8) (insnLen : Nat) (s : CpuState OsExt VmExt) :
     EvalResult OsExt VmExt :=
   if !s.cpu.sha then EvalResult.fault s "#UD: sha1rnds4 requires SHA"
   else
-    match readXmmRm128 s src insnLen false with
+    match readXmmRm128 s src insnLen true with
     | .error msg => EvalResult.fault s msg
     | .ok v2 =>
       let res := sha1Rnds4_128 (s.readXmm dst) v2 imm

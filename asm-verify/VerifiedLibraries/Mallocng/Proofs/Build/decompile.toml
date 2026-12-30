@@ -114,14 +114,6 @@ ret = "x0"
 call_sigs = ["__libc_malloc_impl:1:1"]
 
 [[fn]]
-atom = "libc_malloc"
-fn_name = "libcMalloc"
-out = "LibcMallocDecomp.lean"
-args = "x0"
-ret = "x0"
-call_sigs = ["__libc_malloc_impl:1:1"]
-
-[[fn]]
 atom = "realloc"
 fn_name = "realloc"
 out = "ReallocDecomp.lean"

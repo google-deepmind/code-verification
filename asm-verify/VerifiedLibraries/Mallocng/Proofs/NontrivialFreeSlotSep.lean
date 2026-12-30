@@ -66,7 +66,9 @@ def groupTailSepOpt (ovg : Option VaGranularity) (g : Pure.GroupDesc) : SepProp 
   let endAll := g.groupAddr + BitVec.ofNat 64 (12 + cnt * g.stride)
   if 0 < g.mapPages then
     ptsTo endAll .full [0#8] ∗ ptsToUninit (endAll + 1#64) (g.mapPages * 4096 - (13 + cnt * g.stride)) ∗
-    anonRange g.groupAddr (g.mapPages * 4096) ∗ optVmaToken ovg g.groupAddr (g.mapPages * 4096)
+    anonRange g.groupAddr (g.mapPages * 4096) ∗
+    mappedPageRange (g.groupAddr.toNat / PAGE_SIZE) (g.mapPages * 4096 / PAGE_SIZE) ∗
+    optVmaToken ovg g.groupAddr (g.mapPages * 4096)
   else if 12 + cnt * g.stride < g.nestedBytes then
     ptsTo endAll .full [0#8] ∗ ptsToUninit (endAll + 1#64) (g.nestedBytes - (13 + cnt * g.stride))
   else emp
@@ -76,7 +78,9 @@ def groupTailSepAt (vg : VaGranularity) (g : Pure.GroupDesc) : SepProp :=
   let endAll := g.groupAddr + BitVec.ofNat 64 (12 + cnt * g.stride)
   if 0 < g.mapPages then
     ptsTo endAll .full [0#8] ∗ ptsToUninit (endAll + 1#64) (g.mapPages * 4096 - (13 + cnt * g.stride)) ∗
-    anonRange g.groupAddr (g.mapPages * 4096) ∗ vmaTokenAt vg g.groupAddr (g.mapPages * 4096)
+    anonRange g.groupAddr (g.mapPages * 4096) ∗
+    mappedPageRange (g.groupAddr.toNat / PAGE_SIZE) (g.mapPages * 4096 / PAGE_SIZE) ∗
+    vmaTokenAt vg g.groupAddr (g.mapPages * 4096)
   else if 12 + cnt * g.stride < g.nestedBytes then
     ptsTo endAll .full [0#8] ∗ ptsToUninit (endAll + 1#64) (g.nestedBytes - (13 + cnt * g.stride))
   else emp
@@ -530,6 +534,7 @@ theorem collapseAllFreeMmapGroup_sep_opt {ovg : Option VaGranularity} (g : Pure.
     groupSepOpt ovg g ⊢
       |==> (groupMetaOnlySep g ∗ ptsToUninit g.groupAddr (g.mapPages * 4096) ∗
             anonRange g.groupAddr (g.mapPages * 4096) ∗
+            mappedPageRange (g.groupAddr.toNat / PAGE_SIZE) (g.mapPages * 4096 / PAGE_SIZE) ∗
             optVmaToken ovg g.groupAddr (g.mapPages * 4096)) := by
   have hstr64 : g.stride ≤ 2 ^ 64 := by
     have hm : (g.lastIdx + 1) * g.stride = g.lastIdx * g.stride + g.stride := by rw [Nat.add_mul, Nat.one_mul]
@@ -565,6 +570,7 @@ theorem collapseAllFreeMmapGroup_sep {vg : VaGranularity} (g : Pure.GroupDesc)
     groupSepAt vg g ⊢
       |==> (groupMetaOnlySep g ∗ ptsToUninit g.groupAddr (g.mapPages * 4096) ∗
             anonRange g.groupAddr (g.mapPages * 4096) ∗
+            mappedPageRange (g.groupAddr.toNat / PAGE_SIZE) (g.mapPages * 4096 / PAGE_SIZE) ∗
             vmaTokenAt vg g.groupAddr (g.mapPages * 4096)) :=
   collapseAllFreeMmapGroup_sep_opt (ovg := some vg) g hmap hfit h4 h64 hsl_len hfree
 

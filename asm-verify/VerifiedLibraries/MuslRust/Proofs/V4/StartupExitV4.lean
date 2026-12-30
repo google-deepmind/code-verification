@@ -14,9 +14,8 @@ public import VerifiedLibraries.MuslRust.Generated.StartupExitV4
 public import VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomBridge
 public import VerifiedLibraries.MuslRust.Proofs.V4.CcTable
 import VerifiedLibraries.MuslRust.Proofs.V4.MuslAtomViews
-import VerifiedLibraries.MuslRust.Proofs.V4.ShallowHelpers
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import VerifiedLibraries.MuslRust.Proofs.V4.V5Helpers
+import ProofLib.Arm64.V5
 import ProofLib.Core.V4.L2.Raise
 import ProofLib.Arm64.V4.Arm64RulesAlu
 import ProofLib.Arm64.V4.Arm64RulesCtrl
@@ -44,8 +43,8 @@ set_option autoImplicit false
 namespace VerifiedLibraries.MuslRust.V4
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.V2 AtomSep.Effects
-open ProofLib.V4 ProofLib.V4.L1 ProofLib.V4.L2 ProofLib.V4.Shallow ProofLib.V4.Tactics
-open ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.V4.L1 ProofLib.V4.L2 ProofLib.Core.V5
+open ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Arm64.V5
 open VerifiedLibraries.MuslRust
 
 /-! ## 1. Shared Private Saved-Register Maps -/
@@ -1177,7 +1176,7 @@ theorem startup_prolog5_reaches_v4 {onExit : ProcessOutcome → Prop}
   let k1 : List Val → SepProp := fun env1 => ⌜env1 = [.int .w64 (rb.sp + intToBv64 (-32))]⌝
   have hWp1 : emp ⊢ wpOps arm64V4Arch .erased envCtx cfg0 fs0.ab (fun out _ => onExit out)
       [.pure (.allocaAddr 0 0) []] [] k1 := by
-    wp_erased_steps
+    prog_steps
     exact pure_intro rfl
   have hStep1 := checkArm64MemExtInsn_sound .erased ctxEff cc0_0 (some (-32)) (base + 4#64)
     insn1 st1 st2 [.pure (.allocaAddr 0 0) []] hChk1 envCtx cfg0 fs0 (fun out _ => onExit out)
@@ -1255,7 +1254,7 @@ theorem startup_prolog5_reaches_v4 {onExit : ProcessOutcome → Prop}
       wpOps arm64V4Arch .erased envCtx cfg0 fs0.ab (fun out _ => onExit out)
         [.pure (.symAddr 11 0) [], .pure (.symAddr 13 0) []]
         [.int .w64 (rb.sp + intToBv64 (-32))] k4 := by
-    wp_erased_steps
+    prog_steps
     exact pure_sepConj_intro_left ⟨rfl, rfl⟩ (Entails.refl _)
   refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ hWp34)) ?_
   refine checkMuslAtomSingleAdrpGot_step (atom := atom) (pl := pl) (ctx := ctx0) (cc := cc0_0)
@@ -1423,18 +1422,11 @@ theorem startup_got_pair_ldr_reaches_v4 {onExit : ProcessOutcome → Prop}
        .pure (.symAddr 13 0) [], .pure (.cmp .eq .w64) [4, 0], .assert 0, .pure (.symAddr 12 0) []]
       env0 k2 := by
     dsimp only [env0]
-    wp_erased_pure
-    change emp ⊢ wpOp arm64V4Arch .erased envCtx cfg0 fs0.ab (fun out _ => onExit out) (.assert 0) _ _
-    simp only [wpOp, envGet, List.getD, List.getElem?_cons_zero, Option.getD_some,
-      Val.asBool, arm64V4Arch, envCtx, hX19, beq_self_eq_true]
-    refine pure_sepConj_intro_left trivial ?_
-    wp_erased_pure
-    change emp ⊢ wpOp arm64V4Arch .erased envCtx cfg0 fs0.ab (fun out _ => onExit out) (.assert 0) _ _
-    simp only [wpOp, envGet, List.getD, List.getElem?_cons_zero, Option.getD_some,
-      Val.asBool, hX20, beq_self_eq_true]
-    refine pure_sepConj_intro_left trivial ?_
-    wp_erased_steps
-    exact pure_intro ⟨rfl, rfl⟩
+    simp only [wpOps, wpOp, evalCorePureOp, evalCmpPred, Val.asInt, envGet, envGetList, List.map,
+      List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
+      Val.asBool, arm64V4Arch, envCtx, hX19, hX20, BitVec.ofInt_ofNat, BitVec.add_zero,
+      beq_self_eq_true]
+    exact pure_sepConj_intro_left trivial (pure_sepConj_intro_left trivial (pure_intro ⟨rfl, rfl⟩))
   refine Entails.trans (Q := ctxEff ∗ (regsOwn rb ∗ tpidrOwn .discarded tp) ∗ emp)
     (by dsimp only [ctxEff, ctx0]; sep_perm) ?_
   refine Entails.trans (sepConj_mono (l1Ctx_of_pers ctxEff) (sepConj_mono hEntryRel hWp)) ?_
@@ -1927,7 +1919,7 @@ theorem libc_start_init_loop_step_reaches_v4 {onExit : ProcessOutcome → Prop}
   have hWp0 : emp ⊢ wpOps arm64V4Arch .erased envCtx cfg0 fs0.ab (fun out _ => onExit out)
       opsCmp env0 k0 := by
     dsimp only [opsCmp, env0]
-    wp_erased_steps
+    prog_steps
     have hF : rb.x20.ule rb.x19 = false := by
       cases h : rb.x20.ule rb.x19
       · rfl
@@ -1972,7 +1964,7 @@ theorem libc_start_init_loop_step_reaches_v4 {onExit : ProcessOutcome → Prop}
             wpOps arm64V4Arch .erased envCtx cfg0 fs0.ab (fun out _ => onExit out)
               opsLdr [.int .w64 rb.x20, .int .w64 rb.x19] k2 := by
           dsimp only [opsLdr]
-          wp_erased_steps
+          prog_steps
           exact Entails.trans (sepConj_elim_left _ emp) (pure_sepConj_intro_left ⟨rfl, rfl, rfl⟩ (Entails.refl _))
         have hExtSlot : l1Ctx arm64L0Machine .erased ctxEff ⊢
             l1Ctx arm64L0Machine .erased ctxEff ∗ ptsToU64 rb.x19 .discarded fnPtr :=
@@ -2149,7 +2141,7 @@ theorem libc_exit_fini_loop_step_reaches_v4 {onExit : ProcessOutcome → Prop}
   have hWp0 : emp ⊢ wpOps arm64V4Arch .erased envCtx cfg0 fs0.ab (fun out _ => onExit out)
       opsCmp env0 k0 := by
     dsimp only [opsCmp, env0]
-    wp_erased_steps
+    prog_steps
     have h1 : rb.x20.ule rb.x19 = true := by
       rw [BitVec.ule_iff_le]
       have hnot : ¬ (rb.x19.toNat ≤ rb.x20.toNat) := fun h => hGt (BitVec.le_def.mpr h)
@@ -2161,7 +2153,7 @@ theorem libc_exit_fini_loop_step_reaches_v4 {onExit : ProcessOutcome → Prop}
       exact hGt (by rw [this]; exact BitVec.le_refl _)
     rw [h1, h2]
     dsimp only [k0, opsBls]
-    wp_erased_steps
+    prog_steps
     exact pure_intro rfl
   have hEntryRel := entryRel_mid_intro hRb0 hTp0 hSp0
   refine Entails.trans (Q := ctxEff ∗ (regsOwn rb ∗ tpidrOwn .discarded tp) ∗ emp ∗ emp)
@@ -2202,18 +2194,10 @@ theorem libc_exit_fini_loop_step_reaches_v4 {onExit : ProcessOutcome → Prop}
             wpOps arm64V4Arch .erased envCtx cfg0 fs0.ab (fun out _ => onExit out)
               opsLdr [.int .w64 rb.x20, .int .w64 rb.x19] k2 := by
           dsimp only [opsLdr]
-          wp_erased_pure
-          refine wpOps_load_ptsTo_erased (A := arm64V4Arch) (a := rb.x19 - 8#64) (dq := .discarded)
-            (bs := Arm64.leBytes64 fnPtr) (F := emp)
-            (by dsimp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some,
-                  Val.as64, evalBinOp]
-                exact hSub8)
-            (AtomSep.Pure.leBytes64_length fnPtr) ?_
-          rw [val_decodeLE_w64]
-          dsimp only [wpOps, k2, envGet, List.getD, List.getElem?_cons_zero,
-            List.getElem?_cons_succ, Option.getD_some, evalBinOp]
-          rw [hSub8]
-          exact Entails.trans (sepConj_elim_left _ emp) (pure_sepConj_intro_left ⟨rfl, rfl, rfl⟩ (Entails.refl _))
+          prog_steps
+          dsimp only [k2]
+          exact Entails.trans (sepConj_elim_left _ emp)
+            (pure_sepConj_intro_left ⟨rfl, by simp [envGet, hSub8], rfl⟩ (Entails.refl _))
         have hExtSlot : l1Ctx arm64L0Machine .erased ctxEff ⊢
             l1Ctx arm64L0Machine .erased ctxEff ∗ ptsToU64 (rb.x19 - 8#64) .discarded fnPtr :=
           l1Ctx_dup_extract_local (Entails.trans (sepConj_elim_right _ _) hSlot)
@@ -2392,14 +2376,14 @@ theorem startup_cmp_exit_reaches_v4 {onExit : ProcessOutcome → Prop}
     cases isLs
     · dsimp only [k0, opsBr, termBr]
       simp only [Bool.false_eq_true, ↓reduceIte]
-      wp_erased_steps
+      prog_steps
       have hT : rb.x20.ule rb.x19 = true := by
         rw [hEq]; exact BitVec.ule_iff_le.mpr (BitVec.le_refl _)
       rw [hT]
       exact Entails.refl emp
     · dsimp only [k0, opsBr, termBr]
       simp only [↓reduceIte]
-      wp_erased_steps
+      prog_steps
       rw [hEq]
       simp [jump]
       exact Entails.refl emp

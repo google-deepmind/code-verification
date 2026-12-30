@@ -30,6 +30,7 @@ import LibsignalBinary.Proofs.Cli.StoresSessionPreKey2
 import GeneratedLean.CliAtoms
 import ProofLib.Arm64.V5
 import GeneratedLean.VDec.CliV5StoresMarkKpkPollDecomp
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `KyberPreKeyFiles::mark_kyber_pre_key_used::{closure#0}` Branches 1–4 (`Cli.StoresKyber3`)
@@ -44,6 +45,7 @@ set_option autoImplicit false
 public section
 
 namespace LibsignalBinary.Proofs.Cli.StoresKyber3
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64
 open Arm64.Process (ProcessOutcome)

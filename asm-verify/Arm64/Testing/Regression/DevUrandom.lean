@@ -131,16 +131,11 @@ private def devUrandomDetResult (buf count : BitVec 64) (pos : Nat)
 
 private theorem standard_read (s s' : State) (hnr : s.readReg64 .x8 = SYS_READ) :
     Syscall.standard s s' ↔ execReadRel s s' := by
-  unfold Syscall.standard Syscall.standardTable Syscall.stdioTable Syscall.dispatch; simp [hnr]
+  dsimp only [Syscall.standard, Syscall.dispatch]; rw [hnr]; exact Iff.rfl
 
 private theorem standard_pread64 (s s' : State) (hnr : s.readReg64 .x8 = SYS_PREAD64) :
     Syscall.standard s s' ↔ execPread64Rel s s' := by
-  unfold Syscall.standard Syscall.standardTable Syscall.stdioTable Syscall.fileIoOnlyTable Syscall.dispatch
-  simp [hnr, SYS_PREAD64, SYS_READ, SYS_WRITE, SYS_READV, SYS_WRITEV, SYS_EXIT, SYS_EXIT_GROUP,
-    SYS_OPENAT, SYS_OPENAT2, SYS_CLOSE, SYS_FSTAT, SYS_STATX, SYS_LSEEK, SYS_PWRITE64,
-    SYS_FTRUNCATE, SYS_FALLOCATE, SYS_FSYNC, SYS_FCNTL, SYS_IOCTL, SYS_GETDENTS64, SYS_MKDIRAT,
-    SYS_UNLINKAT, SYS_SYMLINKAT, SYS_READLINKAT, SYS_RENAMEAT, SYS_RENAMEAT2, SYS_FCHMOD,
-    SYS_FCHMODAT, SYS_UTIMENSAT, SYS_FCHDIR, SYS_UMASK]
+  dsimp only [Syscall.standard, Syscall.dispatch]; rw [hnr]; exact Iff.rfl
 
 private theorem execReadRel_urandom3 {s s' : State}
     (hfd : s.os.fs.lookupFd ((arm64Args s).a0.truncate 32) = .ok (3#64, urandomEntry)) :
@@ -259,12 +254,15 @@ theorem openat_dev_urandom_normalized_and_errors : checkOpenatNormalizedAndError
   decide +kernel
 
 theorem openat_dev_urandom_emfile :
-    let fullFs : FsState := { fds := fun _ => some { accMode := .rdonly, kind := .stdio } }
+    let fullFs : FsState := {
+      proc := { fds := fun _ => some { ofd := 0 } }
+      kernel := { ofds := fun _ => some { accMode := .rdonly, kind := .stdio } }
+    }
     openatPure fullFs AT_FDCWD_W32 "/dev/urandom" oRdonly 0#32 = .errno EMFILE := by
   intro fullFs
   have hchk : AsmCore.checkOpenFlags arm64Abi oRdonly = none := by decide
   have halloc : fullFs.allocFdFrom 0 = none := by
-    unfold FsState.allocFdFrom; simp [FsState.maxOpenFds, fullFs]
+    dsimp only [fullFs]; decide +kernel
   unfold openatPure AsmCore.openatPure; simp [hchk, halloc]
 
 private def checkOpenat2AndRelative : Bool :=

@@ -14,19 +14,16 @@ public import VerifiedLibraries.Mallocng.Proofs.NontrivialFree
 public import VerifiedLibraries.Mallocng.Proofs.ReallocBase
 public import VerifiedLibraries.Mallocng.Proofs.Pure.OpenPoolPure
 public import VerifiedLibraries.Mallocng.Proofs.CcTable
-import VerifiedLibraries.Mallocng.Proofs.ShallowHelpers
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Arm64.V4.Arm64ErasedSteps
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
 
 /-!
 # `__libc_free` Slow-Path Verification & `nontrivial_free` Call Lift (`FreeBase`)
 
 Provides the pure physical-refund and open-pool conservation lemmas, the `AbiCallOk` wrapper
-`nontrivial_free_call_ok` around `nontrivial_free_sym_ok` (`stackNeed := 1568`), ProofLib V4
+`nontrivial_free_call_ok` around `nontrivial_free_sym_ok` (`stackNeed := 1568`), ProofLib V5
 callee specifications (`nontrivialFreeBupdV4Spec`, `unlockNoopV4Spec`, `errnoLocationV4Spec`,
-`munmapVmaExactV4Spec`), and the ProofLib V4 slow-path proof `wp_libc_free_slow_50_at`
+`munmapVmaExactV4Spec`), and the ProofLib V5 `MidProg` slow-path proofs `wp_libc_free_slow_50_{at,opt,noVma}`
 (blocks `50 -> 51 -> (47 | 52 -> 47)` of `libcFreeV4Fn`: `__libc.need_locks == 0`,
 `nontrivial_free`, `__unlock`, conditional `___errno_location` + `munmap` + `errno` save/restore).
 -/
@@ -43,7 +40,10 @@ open AtomSep
 open AtomSep.ObjLink
 open VerifiedLibraries.MuslRust
 open ProofLib.V4
+open ProofLib.V4.Tactics
 open ProofLib.Arm64.V4
+open ProofLib.Core.V5
+open ProofLib.Arm64.V5
 open AtomSep.ABI.V2
 
 private theorem pageAlignUp_mul_4096_free (k : Nat) : Arm64.pageAlignUp (k * 4096) = k * 4096 := by
@@ -836,7 +836,9 @@ theorem FreeBlockOpenPost.openPoolConservation
     ⌜args = [.int .w64 uPtr, .int .w64 (BitVec.ofNat 64 len)] ∧
       uPtr.toNat % PAGE_SIZE = 0 ∧ 0 < len ∧ uPtr.toNat + len ≤ USER_VA_LIMIT ∧
       Arm64.pageAlignUp len = len⌝ ∗
-    ptsToUninit uPtr len ∗ anonRange uPtr len ∗ vmaTokenAt vg uPtr len
+    ptsToUninit uPtr len ∗ anonRange uPtr len ∗
+    mappedPageRange (uPtr.toNat / PAGE_SIZE) (len / PAGE_SIZE) ∗
+    vmaTokenAt vg uPtr len
   post := fun args rets =>
     ⌜rets = [.int .w64 0#64]⌝ ∗
     physMem len ∗
@@ -893,7 +895,7 @@ theorem fnSpecAt_nontrivialFreeBupdV4Spec {vg : VaGranularity} {onExit : Process
       sep_perm
   have hArgs22 : ∀ rb : MachineRegs, readCallConvArgs cc2_2 rb = [.int .w64 rb.x0, .int .w64 rb.x1] := fun _ => rfl
   have hRets22 : ∀ rb : MachineRegs, readCallConvRets cc2_2 rb = [.int .w64 rb.x0, .int .w64 rb.x1] := fun _ => rfl
-  refine ShallowHelpers.fnSpecAt_of_abiCallOk_v4_cc (callConvToCallSig?_cc2_2 1568) rfl (Nat.le_refl 1568) ?_ ?_ hOkWrap
+  refine fnSpecAt_of_abiCallOk_seam (callConvToCallSig?_cc2_2 1568) (Nat.le_refl 1568) ?_ ?_ hOkWrap
   · intro rb
     rw [hArgs22]
     dsimp only [nontrivialFreeBupdV4Spec, abiWrap]
@@ -907,7 +909,7 @@ theorem fnSpecAt_nontrivialFreeBupdV4Spec {vg : VaGranularity} {onExit : Process
     have hx1_tr : rb.x1.truncate 32 = BitVec.ofNat 32 idx := by
       rw [hx1]; ext i hi; simp
     exact pure_sepConj_intro_left ⟨hx0, hx1_tr⟩ Entails.rfl
-  · intro rb rb'
+  · intro rb rb' _
     rw [hRets22]
     dsimp only [nontrivialFreeBupdV4Spec, abiWrap, spec0, nontrivialFreeSpecAt]
     rw [sepConj_comm, sepExists_sepConj_left]
@@ -932,14 +934,14 @@ theorem fnSpecAt_unlockNoopV4Spec {vg : VaGranularity} {onExit : ProcessOutcome 
     AbiCallOk.mono_ctx hdeps_ctx (deps.unlock_ok .full)
   have hArgs10 : ∀ rb : MachineRegs, readCallConvArgs cc1_0 rb = [.int .w64 rb.x0] := fun _ => rfl
   have hRets10 : ∀ rb : MachineRegs, readCallConvRets cc1_0 rb = [] := fun _ => rfl
-  refine ShallowHelpers.fnSpecAt_of_abiCallOk_v4_cc (callConvToCallSig?_cc1_0 1632) rfl
+  refine fnSpecAt_of_abiCallOk_seam (callConvToCallSig?_cc1_0 1632)
     (by dsimp [unlockNoopSpec]; decide) ?_ ?_ hOk
   · intro rb
     rw [hArgs10]
     dsimp only [unlockNoopV4Spec, unlockNoopSpec, argAt,
       List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64]
     exact Entails.rfl
-  · intro rb rb'
+  · intro rb rb' _
     rw [hArgs10, hRets10]
     dsimp only [unlockNoopV4Spec, unlockNoopSpec, argAt,
       List.getD, List.getElem?_cons_zero, Option.getD_some, Val.as64]
@@ -955,12 +957,12 @@ theorem fnSpecAt_errnoLocationV4Spec {vg : VaGranularity} {onExit : ProcessOutco
   have hOk : AbiCallOk onExit (pl.symAddr "__errno_location") ctx (errnoLocationSpec tp) :=
     AbiCallOk.mono_ctx hdeps_ctx (deps.errno_location_ok tp)
   have hRets01 : ∀ rb : MachineRegs, readCallConvRets cc0_1 rb = [.int .w64 rb.x0] := fun _ => rfl
-  refine ShallowHelpers.fnSpecAt_of_abiCallOk_v4_cc (callConvToCallSig?_cc0_1 1632) rfl
+  refine fnSpecAt_of_abiCallOk_seam (callConvToCallSig?_cc0_1 1632)
     (by dsimp [errnoLocationSpec]; decide) ?_ ?_ hOk
   · intro rb
     dsimp only [errnoLocationV4Spec, errnoLocationSpec]
     exact Entails.rfl
-  · intro rb rb'
+  · intro rb rb' _
     rw [hRets01]
     dsimp only [errnoLocationV4Spec, errnoLocationSpec]
     rw [sepConj_comm]
@@ -979,7 +981,7 @@ theorem fnSpecAt_munmapVmaExactV4Spec {vg : VaGranularity} {onExit : ProcessOutc
     AbiCallOk.mono_ctx hdeps_ctx (deps.munmap_vma_exact_ok (ptsToUninit uPtr len) len)
   have hArgs21 : ∀ rb : MachineRegs, readCallConvArgs cc2_1 rb = [.int .w64 rb.x0, .int .w64 rb.x1] := fun _ => rfl
   have hRets21 : ∀ rb : MachineRegs, readCallConvRets cc2_1 rb = [.int .w64 rb.x0] := fun _ => rfl
-  refine ShallowHelpers.fnSpecAt_of_abiCallOk_v4_cc (callConvToCallSig?_cc2_1 1632) rfl
+  refine fnSpecAt_of_abiCallOk_seam (callConvToCallSig?_cc2_1 1632)
     (by dsimp [munmapVmaExactSpecAt]; decide) ?_ ?_ hOk
   · intro rb
     rw [hArgs21]
@@ -994,8 +996,8 @@ theorem fnSpecAt_munmapVmaExactV4Spec {vg : VaGranularity} {onExit : ProcessOutc
     have hx1_nat : rb.x1.toNat = len := by
       rw [hx1, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : len < 2 ^ 64)]
     rw [hx0, hx1_nat, hAlign]
-    exact pure_sepConj_intro_left ⟨hAl, hPos, hVa, MunmapRegion.uninit uPtr len (by omega)⟩ (by sep_perm)
-  · intro rb rb'
+    exact pure_sepConj_intro_left ⟨hAl, hPos, hVa, MunmapRegion.uninit uPtr len (by omega)⟩ (by sep_frame)
+  · intro rb rb' _
     rw [hArgs21, hRets21]
     dsimp only [munmapVmaExactV4Spec, munmapVmaExactSpecAt, argAt, List.getD,
       List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, Val.as64]
@@ -1073,7 +1075,7 @@ theorem fnSpecAt_nontrivialFreeBupdV4SpecOpt {ovg : Option VaGranularity}
       sep_perm
   have hArgs22 : ∀ rb : MachineRegs, readCallConvArgs cc2_2 rb = [.int .w64 rb.x0, .int .w64 rb.x1] := fun _ => rfl
   have hRets22 : ∀ rb : MachineRegs, readCallConvRets cc2_2 rb = [.int .w64 rb.x0, .int .w64 rb.x1] := fun _ => rfl
-  refine ShallowHelpers.fnSpecAt_of_abiCallOk_v4_cc (callConvToCallSig?_cc2_2 1568) rfl (Nat.le_refl 1568) ?_ ?_ hOkWrap
+  refine fnSpecAt_of_abiCallOk_seam (callConvToCallSig?_cc2_2 1568) (Nat.le_refl 1568) ?_ ?_ hOkWrap
   · intro rb
     rw [hArgs22]
     dsimp only [nontrivialFreeBupdV4SpecOpt, abiWrap]
@@ -1087,7 +1089,7 @@ theorem fnSpecAt_nontrivialFreeBupdV4SpecOpt {ovg : Option VaGranularity}
     have hx1_tr : rb.x1.truncate 32 = BitVec.ofNat 32 idx := by
       rw [hx1]; ext i hi; simp
     exact pure_sepConj_intro_left ⟨hx0, hx1_tr⟩ Entails.rfl
-  · intro rb rb'
+  · intro rb rb' _
     rw [hRets22]
     dsimp only [nontrivialFreeBupdV4SpecOpt, abiWrap, spec0, nontrivialFreeSpecOpt]
     rw [sepConj_comm, sepExists_sepConj_left]
@@ -1110,7 +1112,8 @@ theorem fnSpecAt_nontrivialFreeBupdV4SpecOpt {ovg : Option VaGranularity}
     ⌜args = [.int .w64 uPtr, .int .w64 (BitVec.ofNat 64 len)] ∧
       uPtr.toNat % PAGE_SIZE = 0 ∧ 0 < len ∧ uPtr.toNat + len ≤ USER_VA_LIMIT ∧
       Arm64.pageAlignUp len = len⌝ ∗
-    ptsToUninit uPtr len ∗ anonRange uPtr len
+    ptsToUninit uPtr len ∗ anonRange uPtr len ∗
+    mappedPageRange (uPtr.toNat / PAGE_SIZE) (len / PAGE_SIZE)
   post := fun _ rets =>
     ⌜rets = [.int .w64 0#64]⌝
 
@@ -1124,7 +1127,7 @@ theorem fnSpecAt_munmapNoVmaV4Spec {onExit : ProcessOutcome → Prop}
       (V4CallSpec.toCallSpec (CallSig.c 2 1 1632 .sysv) (munmapNoVmaV4Spec uPtr len)) := by
   have hArgs21 : ∀ rb : MachineRegs, readCallConvArgs cc2_1 rb = [.int .w64 rb.x0, .int .w64 rb.x1] := fun _ => rfl
   have hRets21 : ∀ rb : MachineRegs, readCallConvRets cc2_1 rb = [.int .w64 rb.x0] := fun _ => rfl
-  refine ShallowHelpers.fnSpecAt_of_abiCallOk_v4_cc (callConvToCallSig?_cc2_1 1632) rfl
+  refine fnSpecAt_of_abiCallOk_seam (callConvToCallSig?_cc2_1 1632)
     (by dsimp [munmapSpec]; decide) ?_ ?_ hMunmap
   · intro rb
     rw [hArgs21]
@@ -1140,8 +1143,8 @@ theorem fnSpecAt_munmapNoVmaV4Spec {onExit : ProcessOutcome → Prop}
       rw [hx1, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : len < 2 ^ 64)]
     rw [hx0, hx1_nat, hAlign]
     exact pure_sepConj_intro_left ⟨hAl, hPos, hVa, MunmapRegion.uninit uPtr len (by omega)⟩
-      (sepConj_elim_left _ _)
-  · intro rb rb'
+      (by sep_frame)
+  · intro rb rb' _
     rw [hRets21]
     dsimp only [munmapNoVmaV4Spec, munmapSpec]
     apply pure_sepConj_elim_left; intro hx0
@@ -1167,7 +1170,75 @@ theorem fnSpecAt_munmapOptV4Spec {vg : VaGranularity} {onExit : ProcessOutcome �
   ⟨fnSpecAt_munmapVmaExactV4Spec deps hdeps_ctx uPtr len,
    fnSpecAt_munmapNoVmaV4Spec uPtr len (AbiCallOk.mono_ctx hdeps_ctx (deps.munmap_ok (ptsToUninit uPtr len) len))⟩
 
-/-- ProofLib V4 slow-path proof for `__libc_free` (blocks `50 -> 51 -> 47 | 52 -> 47`):
+private theorem lfProg_call_ext_0
+    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {sym : SymId} {cc : CallConvId} {argVars : List VarId}
+    {rest : List Op} {env : List Val} {k : List Val → SepProp}
+    {spec : V4CallSpec SepProp} {P QPost : SepProp}
+    (hNone : libcFreeProg.fns sym = none := by rfl)
+    (hCall : envCtx.calls sym cc spec)
+    (hPost : spec.post (envGetList env argVars) [] ⊢ QPost)
+    (hPostOther : ∀ rets : List Val, rets ≠ [] → spec.post (envGetList env argVars) rets ⊢ ⌜False⌝)
+    (hCont : (QPost ∗ P) ⊢ wpOps (libcFreeArch envCtx cfg onExit) .erased envCtx cfg ab onExit rest env k) :
+    (spec.pre (envGetList env argVars) ∗ P) ⊢
+      wpOps (libcFreeArch envCtx cfg onExit) .erased envCtx cfg ab onExit (.call sym cc argVars :: rest) env k := by
+  refine wpProgOps_call_ext (A := arm64V4Arch) (lm := .erased) (P := libcFreeProg) (F := P)
+    hNone hCall (Entails.refl _) fun rets => ?_
+  cases rets with
+  | nil => exact Entails.trans (sepConj_mono_left P hPost) hCont
+  | cons r rs =>
+    exact Entails.trans (sepConj_mono_left P (hPostOther (r :: rs) (List.cons_ne_nil r rs)))
+      (pure_sepConj_elim_left False.elim)
+
+private theorem lfProg_call_ext_1
+    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {sym : SymId} {cc : CallConvId} {argVars : List VarId}
+    {rest : List Op} {env : List Val} {k : List Val → SepProp}
+    {spec : V4CallSpec SepProp} {P : SepProp} {QPost : BitVec 64 → SepProp}
+    (hNone : libcFreeProg.fns sym = none := by rfl)
+    (hCall : envCtx.calls sym cc spec)
+    (hPost : ∀ rv : BitVec 64, spec.post (envGetList env argVars) [.int .w64 rv] ⊢ QPost rv)
+    (hPostOther : ∀ rets : List Val, (∀ rv : BitVec 64, rets ≠ [.int .w64 rv]) →
+      spec.post (envGetList env argVars) rets ⊢ ⌜False⌝)
+    (hCont : ∀ rv : BitVec 64, (QPost rv ∗ P) ⊢
+      wpOps (libcFreeArch envCtx cfg onExit) .erased envCtx cfg ab onExit rest (.int .w64 rv :: env) k) :
+    (spec.pre (envGetList env argVars) ∗ P) ⊢
+      wpOps (libcFreeArch envCtx cfg onExit) .erased envCtx cfg ab onExit (.call sym cc argVars :: rest) env k := by
+  refine wpProgOps_call_ext (A := arm64V4Arch) (lm := .erased) (P := libcFreeProg) (F := P)
+    hNone hCall (Entails.refl _) fun rets => ?_
+  by_cases h1 : ∃ rv : BitVec 64, rets = [.int .w64 rv]
+  · rcases h1 with ⟨rv, rfl⟩
+    exact Entails.trans (sepConj_mono_left P (hPost rv)) (hCont rv)
+  · exact Entails.trans (sepConj_mono_left P (hPostOther rets (fun rv heq => h1 ⟨rv, heq⟩)))
+      (pure_sepConj_elim_left False.elim)
+
+private theorem lfProg_call_ext_2
+    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
+    {onExit : ProcessOutcome → List (AsmCore.Effect RegWidth) → Prop}
+    {sym : SymId} {cc : CallConvId} {argVars : List VarId}
+    {rest : List Op} {env : List Val} {k : List Val → SepProp}
+    {spec : V4CallSpec SepProp} {P : SepProp} {QPost : BitVec 64 → BitVec 64 → SepProp}
+    (hNone : libcFreeProg.fns sym = none := by rfl)
+    (hCall : envCtx.calls sym cc spec)
+    (hPost : ∀ r0 r1 : BitVec 64, spec.post (envGetList env argVars) [.int .w64 r0, .int .w64 r1] ⊢ QPost r0 r1)
+    (hPostOther : ∀ rets : List Val, (∀ r0 r1 : BitVec 64, rets ≠ [.int .w64 r0, .int .w64 r1]) →
+      spec.post (envGetList env argVars) rets ⊢ ⌜False⌝)
+    (hCont : ∀ r0 r1 : BitVec 64, (QPost r0 r1 ∗ P) ⊢
+      wpOps (libcFreeArch envCtx cfg onExit) .erased envCtx cfg ab onExit rest
+        (.int .w64 r1 :: .int .w64 r0 :: env) k) :
+    (spec.pre (envGetList env argVars) ∗ P) ⊢
+      wpOps (libcFreeArch envCtx cfg onExit) .erased envCtx cfg ab onExit (.call sym cc argVars :: rest) env k := by
+  refine wpProgOps_call_ext (A := arm64V4Arch) (lm := .erased) (P := libcFreeProg) (F := P)
+    hNone hCall (Entails.refl _) fun rets => ?_
+  by_cases h2 : ∃ r0 r1 : BitVec 64, rets = [.int .w64 r0, .int .w64 r1]
+  · rcases h2 with ⟨r0, r1, rfl⟩
+    exact Entails.trans (sepConj_mono_left P (hPost r0 r1)) (hCont r0 r1)
+  · exact Entails.trans (sepConj_mono_left P (hPostOther rets (fun r0 r1 heq => h2 ⟨r0, r1, heq⟩)))
+      (pure_sepConj_elim_left False.elim)
+
+/-- ProofLib V5 `MidProg` slow-path proof for `__libc_free` (blocks `50 -> 51 -> 47 | 52 -> 47`):
     checks `__libc.need_locks == 0`, fires `vacateSlot_state_bupd` into `nontrivial_free`,
     calls `__unlock`, and conditionally saves `errno`, calls `munmap`, and restores `errno`. -/
 theorem wp_libc_free_slow_50_at {vg : VaGranularity} {γ : GName} {pl : LinkPlacement}
@@ -1212,7 +1283,7 @@ theorem wp_libc_free_slow_50_at {vg : VaGranularity} {γ : GName} {pl : LinkPlac
       groupMetaOnlySep g ∗ groupHdrOnlySep g ∗
       sepList (slotSep g) (Pure.eraseAt g.slots.zipIdx idx) ∗ groupTailSepAt vg g ∗
       sepList (groupSepAt vg) (Pure.eraseAt st.groups gPos) ∗ F) ⊢
-    wpBlockTerm arm64V4Arch .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 50
+    wpBlockTerm (libcFreeArch envCtx cfg onExit) .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 50
       [.int .w64 g.metaAddr, .int .w64 (BitVec.ofNat 64 idx)] := by
   intro g remSlack
   dsimp only [lfSymLibc] at hSymLibc
@@ -1239,24 +1310,27 @@ theorem wp_libc_free_slow_50_at {vg : VaGranularity} {γ : GName} {pl : LinkPlac
       exact (hget hgrps hvac.1 hlen).trans (List.getElem_set_self hlen)
     rw [hg1]
   -- Block 50 (`+0x2a0 .. +0x2b4`): check `[__libc + 3] == 0` -> Block 51
-  wp_erased_enter
-  wp_erased_pure
+  prog_enter
+  repeat prog_pure
   refine Entails.trans (by sep_perm)
-    (ShallowHelpers.wpOps_load_u8_erased (addr := pl.symAddr "__libc" + 3#64) (dq := .discarded) (v := 0#8)
+    (wpMidOps_load_u8 (addr := pl.symAddr "__libc" + 3#64) (dq := .discarded) (v := 0#8)
       (by
-        dsimp only [envGet, Val.as64, List.getD, List.getElem?_cons_zero, Option.getD_some, arm64V4Arch]
+        dsimp only [envGet, Val.as64, List.getD, List.getElem?_cons_zero, Option.getD_some, libcFreeArch, progArch, midArch, arm64V4Arch]
         rw [hSymLibc]) ?_)
-  wp_erased_pure
+  repeat prog_pure
   let lockPage : BitVec 64 := pl.atomAddr malloc_lockAtom.id &&& 0xfffffffffffff000#64
-  wp_erased_term
+  prog_term
+  refine wpTerm_condBr_false_erased (A := libcFreeArch envCtx cfg onExit) rfl ?_
+  dsimp only [envGetList, envGet, List.map, List.getD,
+    List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
   refine wpBlockTerm_args_eq
     (args2 := [.int .w64 g.metaAddr, .int .w64 (BitVec.ofNat 64 idx), .int .w64 lockPage])
     (by
-      dsimp only [arm64V4Arch, lockPage]
+      dsimp only [libcFreeArch, progArch, midArch, arm64V4Arch, lockPage]
       rw [hSymLock]) ?_
   -- Block 51 (`+0x2b8 .. +0x2d4`): call `nontrivial_free`, call `__unlock`, branch `uLen == 0`
-  wp_erased_enter
-  wp_erased_pure
+  prog_enter
+  repeat prog_pure
   let FGhost : SepProp :=
     ghostNatMapAuth γ st1.allocTable ∗
     sepList (fun aid => ghostNatMapFrag γ aid .full []) (allocId :: retiredIds)
@@ -1265,12 +1339,12 @@ theorem wp_libc_free_slow_50_at {vg : VaGranularity} {γ : GName} {pl : LinkPlac
     hgPos hidx hsf.fit_stride hstr64 hptr htbl1
   dsimp only at hbupd
   have hnf_args :
-      [Val.int .w64 (0#64 ||| g.metaAddr),
+      [Val.int .w64 g.metaAddr,
        Val.int .w64 (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 idx)))] =
       [Val.int .w64 (st1.groups[gPos]'hvac.1).metaAddr, Val.int .w64 (BitVec.ofNat 64 idx)] := by
-    rw [zero_or_bv64, zext64_trunc32_ofNat (by omega : idx < 2 ^ 32), hg1_meta]
+    rw [zext64_trunc32_ofNat (by omega : idx < 2 ^ 32), hg1_meta]
   refine Entails.trans ?_
-    (ShallowHelpers.wpOps_cons_call_2_erased (hCall := hCallNf hvac)
+    (lfProg_call_ext_2 (hCall := hCallNf hvac)
       (P := ptsTo (pl.symAddr "__libc" + 3#64) .discarded [0#8] ∗
         ptsToU32 (pl.atomAddr malloc_lockAtom.id) .full 0#32 ∗
         ptsToU32 (pl.atomAddr malloc_replacedAtom.id) .full 0#32 ∗ F)
@@ -1330,14 +1404,14 @@ theorem wp_libc_free_slow_50_at {vg : VaGranularity} {γ : GName} {pl : LinkPlac
   have hpost' : FreeBlockOpenPost st gPos idx allocId req off st' unmapPages :=
     freeBlockOpenPost_of_nontrivialFree hinv hgPos hidx hsl hvac htbl1 hphys1 hma1 hnf
   have htbl' : st'.allocTable = st1.allocTable := hnf.allocTable_eq
-  wp_erased_pure
+  repeat prog_pure
   -- Call `__unlock(&__malloc_lock)`:
   have hlock_eq : lockPage + (envCtx.symAddr 3 &&& 0xfff#64) =
       pl.atomAddr malloc_lockAtom.id := by
     dsimp only [lockPage]; rw [hSymLock]
     exact page_mask_add_lo12_fb (pl.atomAddr malloc_lockAtom.id)
   refine Entails.trans ?_
-    (ShallowHelpers.wpOps_cons_call_0_erased (hCall := hCallUnlock)
+    (lfProg_call_ext_0 (hCall := hCallUnlock)
       (P := FGhost ∗ nontrivialFreeUnmapPayloadAt vg unmapPages uPtr uLen ∗
         allocMetaStateSepAt vg pl st' physB slotsB ∗ sepList (groupSepAt vg) st'.groups ∗
         ptsTo (pl.symAddr "__libc" + 3#64) .discarded [0#8] ∗
@@ -1345,7 +1419,7 @@ theorem wp_libc_free_slow_50_at {vg : VaGranularity} {γ : GName} {pl : LinkPlac
       (QPost := ptsToU32 (pl.atomAddr malloc_lockAtom.id) .full 0#32)
       (hPost := by
         dsimp only [unlockNoopV4Spec, envGetList, envGet, List.map, List.getD, argAt,
-          List.getElem?_cons_zero, Option.getD_some, Val.as64, arm64V4Arch]
+          List.getElem?_cons_zero, Option.getD_some, Val.as64, libcFreeArch, progArch, midArch, arm64V4Arch]
         rw [hlock_eq]
         apply pure_sepConj_elim_left; intro _; exact Entails.rfl)
       (hPostOther := fun r hne => by
@@ -1353,9 +1427,9 @@ theorem wp_libc_free_slow_50_at {vg : VaGranularity} {γ : GName} {pl : LinkPlac
         apply pure_sepConj_elim_left; intro h; exact absurd h hne)
       (hCont := ?_))
   · dsimp only [unlockNoopV4Spec, envGetList, envGet, List.map, List.getD, argAt,
-      List.getElem?_cons_zero, Option.getD_some, Val.as64, arm64V4Arch]
+      List.getElem?_cons_zero, Option.getD_some, Val.as64, libcFreeArch, progArch, midArch, arm64V4Arch]
     rw [hlock_eq]; sep_perm
-  wp_erased_pure
+  repeat prog_pure
   -- Branch on `unmapPages = 0` (`uLen == 0#64`):
   by_cases hunm0 : unmapPages = 0
   · subst hunm0
@@ -1369,11 +1443,15 @@ theorem wp_libc_free_slow_50_at {vg : VaGranularity} {γ : GName} {pl : LinkPlac
           ptsToU32 (pl.atomAddr malloc_replacedAtom.id) .full 0#32 ∗ F))
       (by sep_perm) ?_
     apply pure_sepConj_elim_left; rintro ⟨_huPtr0, huLen0⟩
-    wp_erased_term
-    simp only [zero_or_bv64, huLen0, beq_self_eq_true, ↓reduceIte]
+    prog_term
+    refine wpTerm_condBr_erased (A := libcFreeArch envCtx cfg onExit) ?_
+    dsimp only [envGetList, envGet, Val.asBool, List.map, List.getD,
+      List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+    simp only [huLen0, beq_self_eq_true, ↓reduceIte]
     -- Block 47 (`ret []`):
-    wp_erased_enter
-    wp_erased_term
+    prog_enter
+    refine wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit)
+      (wpTerm_ret_erased (A := libcFreeArch envCtx cfg onExit) ?_)
     refine Entails.trans ?_ hRet
     have hout' :
         (ghostNatMapAuth γ st'.allocTable ∗
@@ -1409,6 +1487,7 @@ theorem wp_libc_free_slow_50_at {vg : VaGranularity} {γ : GName} {pl : LinkPlac
         (ptsToU32 (pl.atomAddr malloc_lockAtom.id) .full 0#32 ∗ FGhost ∗
           ptsToUninit uPtr (unmapPages * 4096) ∗
           anonRange uPtr (unmapPages * 4096) ∗
+          mappedPageRange (uPtr.toNat / PAGE_SIZE) (unmapPages * 4096 / PAGE_SIZE) ∗
           vmaTokenAt vg uPtr (unmapPages * 4096) ∗
           allocMetaStateSepAt vg pl st' physB slotsB ∗ sepList (groupSepAt vg) st'.groups ∗
           ptsTo (pl.symAddr "__libc" + 3#64) .discarded [0#8] ∗
@@ -1421,13 +1500,17 @@ theorem wp_libc_free_slow_50_at {vg : VaGranularity} {γ : GName} {pl : LinkPlac
       rw [huLen_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : unmapPages * 4096 < 2 ^ 64)]
     have huLen_nz : uLen ≠ 0#64 := by
       intro hz; rw [hz] at huLen_nat; change 0 = unmapPages * 4096 at huLen_nat; omega
-    wp_erased_term
-    simp only [zero_or_bv64, beq_false_of_ne huLen_nz, Bool.false_eq_true, ↓reduceIte]
+    prog_term
+    refine wpTerm_condBr_erased (A := libcFreeArch envCtx cfg onExit) ?_
+    dsimp only [envGetList, envGet, Val.asBool, List.map, List.getD,
+      List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+    simp only [beq_false_of_ne huLen_nz, Bool.false_eq_true, ↓reduceIte]
     -- Block 52 (`+0x2d8 .. +0x2f4`): open `ErrnoOwn`, call `___errno_location`, save `errno`, call `munmap`, restore `errno`
     unfold allocMetaStateSepAt ErrnoOwn
     refine Entails.trans
       (Q := (∃ₛ tp errnoVal, tpidrOwn .discarded tp ∗ ptsToU32 (tp - 0xa4#64) .full errnoVal) ∗
         (ptsToUninit uPtr (unmapPages * 4096) ∗ anonRange uPtr (unmapPages * 4096) ∗
+          mappedPageRange (uPtr.toNat / PAGE_SIZE) (unmapPages * 4096 / PAGE_SIZE) ∗
           vmaTokenAt vg uPtr (unmapPages * 4096) ∗ FGhost ∗
           ptsToU32 (pl.atomAddr malloc_lockAtom.id) .full 0#32 ∗
           ptsToU32 (pl.atomAddr malloc_replacedAtom.id) .full 0#32 ∗
@@ -1442,12 +1525,13 @@ theorem wp_libc_free_slow_50_at {vg : VaGranularity} {γ : GName} {pl : LinkPlac
     refine sepExists_elim fun tp => ?_
     rw [sepExists_sepConj_left]
     refine sepExists_elim fun errnoVal => ?_
-    wp_erased_enter
+    prog_enter
     -- Call `___errno_location()`:
     refine Entails.trans ?_
-      (ShallowHelpers.wpOps_cons_call_1_erased (hCall := hCallErrno tp)
+      (lfProg_call_ext_1 (hCall := hCallErrno tp)
         (P := ptsToU32 (tp - 0xa4#64) .full errnoVal ∗
           ptsToUninit uPtr (unmapPages * 4096) ∗ anonRange uPtr (unmapPages * 4096) ∗
+          mappedPageRange (uPtr.toNat / PAGE_SIZE) (unmapPages * 4096 / PAGE_SIZE) ∗
           vmaTokenAt vg uPtr (unmapPages * 4096) ∗
           FGhost ∗
           ptsToU32 (pl.atomAddr malloc_lockAtom.id) .full 0#32 ∗
@@ -1473,18 +1557,14 @@ theorem wp_libc_free_slow_50_at {vg : VaGranularity} {γ : GName} {pl : LinkPlac
     · dsimp only [errnoLocationV4Spec]; sep_perm
     rw [sepConj_assoc]
     apply pure_sepConj_elim_left; intro herrPtr; subst herrPtr
-    wp_erased_pure
+    repeat prog_pure
     -- Load `errnoVal` (`w32`) at `[tp - 0xa4]`:
     refine Entails.trans (by sep_perm)
-      (ShallowHelpers.wpOps_load_u32_erased (addr := tp - 0xa4#64) (dq := .full) (v := errnoVal)
-        (by
-          dsimp only [envGet, Val.as64, List.getD, List.getElem?_cons_zero,
-            List.getElem?_cons_succ, Option.getD_some]
-          exact zero_or_bv64 (tp - 0xa4#64)) ?_)
-    wp_erased_pure
+      (wpMidOps_load_u32 (addr := tp - 0xa4#64) (dq := .full) (v := errnoVal) rfl ?_)
+    repeat prog_pure
     -- Call `munmap(uPtr, uLen)`:
     refine Entails.trans ?_
-      (ShallowHelpers.wpOps_cons_call_1_erased (hCall := hCallMunmap uPtr (unmapPages * 4096))
+      (lfProg_call_ext_1 (hCall := hCallMunmap uPtr (unmapPages * 4096))
         (P := tpidrOwn .discarded tp ∗ ptsToU32 (tp - 0xa4#64) .full errnoVal ∗
           FGhost ∗
           ptsToU32 (pl.atomAddr malloc_lockAtom.id) .full 0#32 ∗
@@ -1500,7 +1580,7 @@ theorem wp_libc_free_slow_50_at {vg : VaGranularity} {γ : GName} {pl : LinkPlac
         (hPost := fun rv => by
           dsimp only [munmapVmaExactV4Spec, envGetList, envGet, List.map, List.getD, argAt,
             List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, Val.as64]
-          rw [zero_or_bv64, huLen_nat, pageAlignUp_mul_4096_free]
+          rw [huLen_nat, pageAlignUp_mul_4096_free]
           apply pure_sepConj_elim_left; intro _; exact Entails.rfl)
         (hPostOther := fun rets hNe => by
           dsimp only [munmapVmaExactV4Spec]
@@ -1511,23 +1591,18 @@ theorem wp_libc_free_slow_50_at {vg : VaGranularity} {γ : GName} {pl : LinkPlac
         List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
       refine Entails.trans (by sep_perm)
         (sepConj_mono_left _ (pure_sepConj_intro_left
-          ⟨by rw [zero_or_bv64, zero_or_bv64, huLen_eq], huPtr_al, by omega, huPtr_va,
+          ⟨by rw [huLen_eq], huPtr_al, by omega, huPtr_va,
             pageAlignUp_mul_4096_free unmapPages⟩ Entails.rfl))
-    wp_erased_pure
+    repeat prog_pure
     -- Store saved `errnoVal` (`w32`) back to `[tp - 0xa4]`:
     refine Entails.trans (by sep_perm)
-      (ShallowHelpers.wpOps_store_u32_erased (addr := tp - 0xa4#64) (oldV := errnoVal) (newV := errnoVal)
-        (by
-          dsimp only [envGet, Val.as64, List.getD, List.getElem?_cons_zero,
-            List.getElem?_cons_succ, Option.getD_some]
-          exact zero_or_bv64 (tp - 0xa4#64))
-        (by
-          dsimp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some]
-          rw [trunc32_zext64_fb]) ?_)
-    wp_erased_term
+      (wpMidOps_store_u32 (addr := tp - 0xa4#64) (oldV := errnoVal) (newV := errnoVal) rfl rfl ?_)
+    refine wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit)
+      (wpTerm_br_erased (A := libcFreeArch envCtx cfg onExit) ?_)
     -- Block 47 (`ret []`):
-    wp_erased_enter
-    wp_erased_term
+    prog_enter
+    refine wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit)
+      (wpTerm_ret_erased (A := libcFreeArch envCtx cfg onExit) ?_)
     refine Entails.trans ?_ hRet
     have hphys_merge :
         (physMem physB ∗ physMem (unmapPages * 4096)) =
@@ -1619,7 +1694,7 @@ theorem wp_libc_free_slow_50_opt {ovg : Option VaGranularity} {γ : GName} {pl :
       groupMetaOnlySep g ∗ groupHdrOnlySep g ∗
       sepList (slotSep g) (Pure.eraseAt g.slots.zipIdx idx) ∗ groupTailSepOpt ovg g ∗
       sepList (groupSepOpt ovg) (Pure.eraseAt st.groups gPos) ∗ F) ⊢
-    wpBlockTerm arm64V4Arch .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 50
+    wpBlockTerm (libcFreeArch envCtx cfg onExit) .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 50
       [.int .w64 g.metaAddr, .int .w64 (BitVec.ofNat 64 idx)] := by
   intro g remSlack
   dsimp only [lfSymLibc] at hSymLibc
@@ -1646,24 +1721,27 @@ theorem wp_libc_free_slow_50_opt {ovg : Option VaGranularity} {γ : GName} {pl :
       exact (hget hgrps hvac.1 hlen).trans (List.getElem_set_self hlen)
     rw [hg1]
   -- Block 50 (`+0x2a0 .. +0x2b4`): check `[__libc + 3] == 0` -> Block 51
-  wp_erased_enter
-  wp_erased_pure
+  prog_enter
+  repeat prog_pure
   refine Entails.trans (by sep_perm)
-    (ShallowHelpers.wpOps_load_u8_erased (addr := pl.symAddr "__libc" + 3#64) (dq := .discarded) (v := 0#8)
+    (wpMidOps_load_u8 (addr := pl.symAddr "__libc" + 3#64) (dq := .discarded) (v := 0#8)
       (by
-        dsimp only [envGet, Val.as64, List.getD, List.getElem?_cons_zero, Option.getD_some, arm64V4Arch]
+        dsimp only [envGet, Val.as64, List.getD, List.getElem?_cons_zero, Option.getD_some, libcFreeArch, progArch, midArch, arm64V4Arch]
         rw [hSymLibc]) ?_)
-  wp_erased_pure
+  repeat prog_pure
   let lockPage : BitVec 64 := pl.atomAddr malloc_lockAtom.id &&& 0xfffffffffffff000#64
-  wp_erased_term
+  prog_term
+  refine wpTerm_condBr_false_erased (A := libcFreeArch envCtx cfg onExit) rfl ?_
+  dsimp only [envGetList, envGet, List.map, List.getD,
+    List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
   refine wpBlockTerm_args_eq
     (args2 := [.int .w64 g.metaAddr, .int .w64 (BitVec.ofNat 64 idx), .int .w64 lockPage])
     (by
-      dsimp only [arm64V4Arch, lockPage]
+      dsimp only [libcFreeArch, progArch, midArch, arm64V4Arch, lockPage]
       rw [hSymLock]) ?_
   -- Block 51 (`+0x2b8 .. +0x2d4`): call `nontrivial_free`, call `__unlock`, branch `uLen == 0`
-  wp_erased_enter
-  wp_erased_pure
+  prog_enter
+  repeat prog_pure
   let FGhost : SepProp :=
     ghostNatMapAuth γ st1.allocTable ∗
     sepList (fun aid => ghostNatMapFrag γ aid .full []) (allocId :: retiredIds)
@@ -1672,12 +1750,12 @@ theorem wp_libc_free_slow_50_opt {ovg : Option VaGranularity} {γ : GName} {pl :
     hgPos hidx hsf.fit_stride hstr64 hptr htbl1
   dsimp only at hbupd
   have hnf_args :
-      [Val.int .w64 (0#64 ||| g.metaAddr),
+      [Val.int .w64 g.metaAddr,
        Val.int .w64 (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 idx)))] =
       [Val.int .w64 (st1.groups[gPos]'hvac.1).metaAddr, Val.int .w64 (BitVec.ofNat 64 idx)] := by
-    rw [zero_or_bv64, zext64_trunc32_ofNat (by omega : idx < 2 ^ 32), hg1_meta]
+    rw [zext64_trunc32_ofNat (by omega : idx < 2 ^ 32), hg1_meta]
   refine Entails.trans ?_
-    (ShallowHelpers.wpOps_cons_call_2_erased (hCall := hCallNf hvac)
+    (lfProg_call_ext_2 (hCall := hCallNf hvac)
       (P := ptsTo (pl.symAddr "__libc" + 3#64) .discarded [0#8] ∗
         ptsToU32 (pl.atomAddr malloc_lockAtom.id) .full 0#32 ∗
         ptsToU32 (pl.atomAddr malloc_replacedAtom.id) .full 0#32 ∗ F)
@@ -1739,14 +1817,14 @@ theorem wp_libc_free_slow_50_opt {ovg : Option VaGranularity} {γ : GName} {pl :
     freeBlockOpenPost_of_nontrivialFree hinv hgPos hidx hsl hvac htbl1 hphys1 hma1 hnf
   have hma_eq : st'.metaAreas = st.metaAreas := hma'.trans hma1
   have htbl' : st'.allocTable = st1.allocTable := hnf.allocTable_eq
-  wp_erased_pure
+  repeat prog_pure
   -- Call `__unlock(&__malloc_lock)`:
   have hlock_eq : lockPage + (envCtx.symAddr 3 &&& 0xfff#64) =
       pl.atomAddr malloc_lockAtom.id := by
     dsimp only [lockPage]; rw [hSymLock]
     exact page_mask_add_lo12_fb (pl.atomAddr malloc_lockAtom.id)
   refine Entails.trans ?_
-    (ShallowHelpers.wpOps_cons_call_0_erased (hCall := hCallUnlock)
+    (lfProg_call_ext_0 (hCall := hCallUnlock)
       (P := FGhost ∗ nontrivialFreeUnmapPayloadOpt ovg unmapPages uPtr uLen ∗
         allocMetaStateSepOpt ovg pl st' physB slotsB ∗ sepList (groupSepOpt ovg) st'.groups ∗
         ptsTo (pl.symAddr "__libc" + 3#64) .discarded [0#8] ∗
@@ -1754,7 +1832,7 @@ theorem wp_libc_free_slow_50_opt {ovg : Option VaGranularity} {γ : GName} {pl :
       (QPost := ptsToU32 (pl.atomAddr malloc_lockAtom.id) .full 0#32)
       (hPost := by
         dsimp only [unlockNoopV4Spec, envGetList, envGet, List.map, List.getD, argAt,
-          List.getElem?_cons_zero, Option.getD_some, Val.as64, arm64V4Arch]
+          List.getElem?_cons_zero, Option.getD_some, Val.as64, libcFreeArch, progArch, midArch, arm64V4Arch]
         rw [hlock_eq]
         apply pure_sepConj_elim_left; intro _; exact Entails.rfl)
       (hPostOther := fun r hne => by
@@ -1762,9 +1840,9 @@ theorem wp_libc_free_slow_50_opt {ovg : Option VaGranularity} {γ : GName} {pl :
         apply pure_sepConj_elim_left; intro h; exact absurd h hne)
       (hCont := ?_))
   · dsimp only [unlockNoopV4Spec, envGetList, envGet, List.map, List.getD, argAt,
-      List.getElem?_cons_zero, Option.getD_some, Val.as64, arm64V4Arch]
+      List.getElem?_cons_zero, Option.getD_some, Val.as64, libcFreeArch, progArch, midArch, arm64V4Arch]
     rw [hlock_eq]; sep_perm
-  wp_erased_pure
+  repeat prog_pure
   -- Branch on `unmapPages = 0` (`uLen == 0#64`):
   by_cases hunm0 : unmapPages = 0
   · subst hunm0
@@ -1778,11 +1856,15 @@ theorem wp_libc_free_slow_50_opt {ovg : Option VaGranularity} {γ : GName} {pl :
           ptsToU32 (pl.atomAddr malloc_replacedAtom.id) .full 0#32 ∗ F))
       (by sep_perm) ?_
     apply pure_sepConj_elim_left; rintro ⟨_huPtr0, huLen0⟩
-    wp_erased_term
-    simp only [zero_or_bv64, huLen0, beq_self_eq_true, ↓reduceIte]
+    prog_term
+    refine wpTerm_condBr_erased (A := libcFreeArch envCtx cfg onExit) ?_
+    dsimp only [envGetList, envGet, Val.asBool, List.map, List.getD,
+      List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+    simp only [huLen0, beq_self_eq_true, ↓reduceIte]
     -- Block 47 (`ret []`):
-    wp_erased_enter
-    wp_erased_term
+    prog_enter
+    refine wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit)
+      (wpTerm_ret_erased (A := libcFreeArch envCtx cfg onExit) ?_)
     refine Entails.trans ?_ hRet
     have hout' :
         (ghostNatMapAuth γ st'.allocTable ∗
@@ -1824,6 +1906,7 @@ theorem wp_libc_free_slow_50_opt {ovg : Option VaGranularity} {γ : GName} {pl :
         (ptsToU32 (pl.atomAddr malloc_lockAtom.id) .full 0#32 ∗ FGhost ∗
           ptsToUninit uPtr (unmapPages * 4096) ∗
           anonRange uPtr (unmapPages * 4096) ∗
+          mappedPageRange (uPtr.toNat / PAGE_SIZE) (unmapPages * 4096 / PAGE_SIZE) ∗
           optVmaToken ovg uPtr (unmapPages * 4096) ∗
           allocMetaStateSepOpt ovg pl st' physB slotsB ∗ sepList (groupSepOpt ovg) st'.groups ∗
           ptsTo (pl.symAddr "__libc" + 3#64) .discarded [0#8] ∗
@@ -1836,8 +1919,11 @@ theorem wp_libc_free_slow_50_opt {ovg : Option VaGranularity} {γ : GName} {pl :
       rw [huLen_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : unmapPages * 4096 < 2 ^ 64)]
     have huLen_nz : uLen ≠ 0#64 := by
       intro hz; rw [hz] at huLen_nat; change 0 = unmapPages * 4096 at huLen_nat; omega
-    wp_erased_term
-    simp only [zero_or_bv64, beq_false_of_ne huLen_nz, Bool.false_eq_true, ↓reduceIte]
+    prog_term
+    refine wpTerm_condBr_erased (A := libcFreeArch envCtx cfg onExit) ?_
+    dsimp only [envGetList, envGet, Val.asBool, List.map, List.getD,
+      List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+    simp only [beq_false_of_ne huLen_nz, Bool.false_eq_true, ↓reduceIte]
     -- Block 52 (`+0x2d8 .. +0x2f4`): open `ErrnoOwn`, call `___errno_location`, save `errno`, call `munmap`, restore `errno`
     let optBudget : SepProp :=
       match ovg with
@@ -1859,6 +1945,7 @@ theorem wp_libc_free_slow_50_opt {ovg : Option VaGranularity} {γ : GName} {pl :
     refine Entails.trans
       (Q := (∃ₛ tp errnoVal, tpidrOwn .discarded tp ∗ ptsToU32 (tp - 0xa4#64) .full errnoVal) ∗
         (ptsToUninit uPtr (unmapPages * 4096) ∗ anonRange uPtr (unmapPages * 4096) ∗
+          mappedPageRange (uPtr.toNat / PAGE_SIZE) (unmapPages * 4096 / PAGE_SIZE) ∗
           optVmaToken ovg uPtr (unmapPages * 4096) ∗ FGhost ∗
           ptsToU32 (pl.atomAddr malloc_lockAtom.id) .full 0#32 ∗
           ptsToU32 (pl.atomAddr malloc_replacedAtom.id) .full 0#32 ∗
@@ -1873,12 +1960,13 @@ theorem wp_libc_free_slow_50_opt {ovg : Option VaGranularity} {γ : GName} {pl :
     refine sepExists_elim fun tp => ?_
     rw [sepExists_sepConj_left]
     refine sepExists_elim fun errnoVal => ?_
-    wp_erased_enter
+    prog_enter
     -- Call `___errno_location()`:
     refine Entails.trans ?_
-      (ShallowHelpers.wpOps_cons_call_1_erased (hCall := hCallErrno tp)
+      (lfProg_call_ext_1 (hCall := hCallErrno tp)
         (P := ptsToU32 (tp - 0xa4#64) .full errnoVal ∗
           ptsToUninit uPtr (unmapPages * 4096) ∗ anonRange uPtr (unmapPages * 4096) ∗
+          mappedPageRange (uPtr.toNat / PAGE_SIZE) (unmapPages * 4096 / PAGE_SIZE) ∗
           optVmaToken ovg uPtr (unmapPages * 4096) ∗
           FGhost ∗
           ptsToU32 (pl.atomAddr malloc_lockAtom.id) .full 0#32 ∗
@@ -1904,22 +1992,18 @@ theorem wp_libc_free_slow_50_opt {ovg : Option VaGranularity} {γ : GName} {pl :
     · dsimp only [errnoLocationV4Spec]; sep_perm
     rw [sepConj_assoc]
     apply pure_sepConj_elim_left; intro herrPtr; subst herrPtr
-    wp_erased_pure
+    repeat prog_pure
     -- Load `errnoVal` (`w32`) at `[tp - 0xa4]`:
     refine Entails.trans (by sep_perm)
-      (ShallowHelpers.wpOps_load_u32_erased (addr := tp - 0xa4#64) (dq := .full) (v := errnoVal)
-        (by
-          dsimp only [envGet, Val.as64, List.getD, List.getElem?_cons_zero,
-            List.getElem?_cons_succ, Option.getD_some]
-          exact zero_or_bv64 (tp - 0xa4#64)) ?_)
-    wp_erased_pure
+      (wpMidOps_load_u32 (addr := tp - 0xa4#64) (dq := .full) (v := errnoVal) rfl ?_)
+    repeat prog_pure
     -- Call `munmap(uPtr, uLen)`:
     let optMunmapPost : SepProp :=
       match ovg with
       | some vg => physMem (unmapPages * 4096) ∗ vaSlotsAt vg (vmaTokenSlotCost vg (unmapPages * 4096))
       | none => emp
     refine Entails.trans ?_
-      (ShallowHelpers.wpOps_cons_call_1_erased (hCall := hCallMunmap uPtr (unmapPages * 4096))
+      (lfProg_call_ext_1 (hCall := hCallMunmap uPtr (unmapPages * 4096))
         (P := tpidrOwn .discarded tp ∗ ptsToU32 (tp - 0xa4#64) .full errnoVal ∗
           FGhost ∗
           ptsToU32 (pl.atomAddr malloc_lockAtom.id) .full 0#32 ∗
@@ -1937,7 +2021,7 @@ theorem wp_libc_free_slow_50_opt {ovg : Option VaGranularity} {γ : GName} {pl :
           | some vg =>
             dsimp only [munmapOptV4Spec, munmapVmaExactV4Spec, envGetList, envGet, List.map, List.getD,
               argAt, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, Val.as64]
-            rw [zero_or_bv64, huLen_nat, pageAlignUp_mul_4096_free]
+            rw [huLen_nat, pageAlignUp_mul_4096_free]
             apply pure_sepConj_elim_left; intro _; exact Entails.rfl
           | none =>
             dsimp only [munmapOptV4Spec, munmapNoVmaV4Spec]
@@ -1960,30 +2044,25 @@ theorem wp_libc_free_slow_50_opt {ovg : Option VaGranularity} {γ : GName} {pl :
           List.map, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
         refine Entails.trans (by sep_perm)
           (sepConj_mono_left _ (pure_sepConj_intro_left
-            ⟨by rw [zero_or_bv64, zero_or_bv64, huLen_eq], huPtr_al, by omega, huPtr_va,
+            ⟨by rw [huLen_eq], huPtr_al, by omega, huPtr_va,
               pageAlignUp_mul_4096_free unmapPages⟩ Entails.rfl))
       | none =>
         dsimp only [munmapOptV4Spec, munmapNoVmaV4Spec, optVmaToken, envGetList, envGet,
           List.map, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
         refine Entails.trans (by sep_perm)
           (sepConj_mono_left _ (pure_sepConj_intro_left
-            ⟨by rw [zero_or_bv64, zero_or_bv64, huLen_eq], huPtr_al, by omega, huPtr_va,
+            ⟨by rw [huLen_eq], huPtr_al, by omega, huPtr_va,
               pageAlignUp_mul_4096_free unmapPages⟩ Entails.rfl))
-    wp_erased_pure
+    repeat prog_pure
     -- Store saved `errnoVal` (`w32`) back to `[tp - 0xa4]`:
     refine Entails.trans (by sep_perm)
-      (ShallowHelpers.wpOps_store_u32_erased (addr := tp - 0xa4#64) (oldV := errnoVal) (newV := errnoVal)
-        (by
-          dsimp only [envGet, Val.as64, List.getD, List.getElem?_cons_zero,
-            List.getElem?_cons_succ, Option.getD_some]
-          exact zero_or_bv64 (tp - 0xa4#64))
-        (by
-          dsimp only [envGet, List.getD, List.getElem?_cons_zero, Option.getD_some]
-          rw [trunc32_zext64_fb]) ?_)
-    wp_erased_term
+      (wpMidOps_store_u32 (addr := tp - 0xa4#64) (oldV := errnoVal) (newV := errnoVal) rfl rfl ?_)
+    refine wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit)
+      (wpTerm_br_erased (A := libcFreeArch envCtx cfg onExit) ?_)
     -- Block 47 (`ret []`):
-    wp_erased_enter
-    wp_erased_term
+    prog_enter
+    refine wpOps_nil_erased (A := libcFreeArch envCtx cfg onExit)
+      (wpTerm_ret_erased (A := libcFreeArch envCtx cfg onExit) ?_)
     refine Entails.trans ?_ hRet
     have hbudget_merge :
         (optBudget ∗ optMunmapPost) =
@@ -2082,7 +2161,7 @@ theorem wp_libc_free_slow_50_noVma {γ : GName} {pl : LinkPlacement}
       groupMetaOnlySep g ∗ groupHdrOnlySep g ∗
       sepList (slotSep g) (Pure.eraseAt g.slots.zipIdx idx) ∗ groupTailSepOpt none g ∗
       sepList (groupSepOpt none) (Pure.eraseAt st.groups gPos) ∗ F) ⊢
-    wpBlockTerm arm64V4Arch .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 50
+    wpBlockTerm (libcFreeArch envCtx cfg onExit) .erased envCtx cfg libcFreeV4Fn ab post tailPost onExit 50
       [.int .w64 g.metaAddr, .int .w64 (BitVec.ofNat 64 idx)] :=
   wp_libc_free_slow_50_opt (ovg := none) hSymLibc hSymLock hinv hgPos hidx hsl hptr
     hCallNf hCallUnlock hCallErrno hCallMunmap hRet

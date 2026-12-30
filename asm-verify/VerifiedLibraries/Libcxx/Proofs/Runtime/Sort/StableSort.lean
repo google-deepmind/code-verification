@@ -18,7 +18,6 @@ public import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.StableSortDefs
 
 import ProofLib.Arm64.V5
 import ProofLib.Arm64.V5.Arm64Bridge
-import ProofLib.Arm64.IPM
 import VerifiedLibraries.Libcxx.Generated.StdStableSortMov64Sp3Decomp
 import VerifiedLibraries.Libcxx.Proofs.Runtime.Sort.StableSortCore
 

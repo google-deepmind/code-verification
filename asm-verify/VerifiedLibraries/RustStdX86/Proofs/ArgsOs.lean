@@ -15,8 +15,7 @@ public import VerifiedLibraries.RustStdX86.Proofs.Spec
 import ProofLib.X86.Sep.Tactics
 import ProofLib.X86.SymExec.StepShapes
 import VerifiedLibraries.RustStdX86.Proofs.StepHelpers
-import VerifiedLibraries.RustStdX86.Proofs.OnceCallTail
-import VerifiedLibraries.RustStdX86.Proofs.LangStartCleanupBase
+import VerifiedLibraries.RustStdX86.Proofs.StepCommon
 
 /-!
 # Placement-Generic Proof of `std::env::args_os` (`VerifiedLibraries.RustStdX86.Proofs.ArgsOs`)
@@ -488,30 +487,7 @@ private theorem elim_agreeExcept_zero {P Q : X86.SepProp} {rb : X86Regs} :
   refine X86.sepExists_elim fun rbFinal => ?_
   rw [sepConj_pure_left_assoc]
   refine X86.pure_sepConj_elim_left fun hAg => ?_
-  have hEq : rb = rbFinal := by
-    rcases rb with ⟨regs1, xmms1, rf1, mx1⟩
-    rcases rbFinal with ⟨regs2, xmms2, rf2, mx2⟩
-    rcases hAg with ⟨hregs, hxmms, hrf, hmx⟩
-    have hregsEq : regs1 = regs2 := by
-      rcases regs1 with ⟨a1, c1, d1, b1, sp1, bp1, si1, di1, r81, r91, r101, r111, r121, r131, r141, r151⟩
-      rcases regs2 with ⟨a2, c2, d2, b2, sp2, bp2, si2, di2, r82, r92, r102, r112, r122, r132, r142, r152⟩
-      have h0 := hregs .rax (by decide); have h1 := hregs .rcx (by decide)
-      have h2 := hregs .rdx (by decide); have h3 := hregs .rbx (by decide)
-      have h4 := hregs .rsp (by decide); have h5 := hregs .rbp (by decide)
-      have h6 := hregs .rsi (by decide); have h7 := hregs .rdi (by decide)
-      have h8 := hregs .r8 (by decide); have h9 := hregs .r9 (by decide)
-      have h10 := hregs .r10 (by decide); have h11 := hregs .r11 (by decide)
-      have h12 := hregs .r12 (by decide); have h13 := hregs .r13 (by decide)
-      have h14 := hregs .r14 (by decide); have h15 := hregs .r15 (by decide)
-      simp only [RegFile.get] at h0 h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15
-      subst h0 h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15; rfl
-    have hrfEq : rf1 = rf2 := by
-      rcases rf1 with ⟨cf1, pf1, af1, zf1, sf1, of1, df1⟩
-      rcases rf2 with ⟨cf2, pf2, af2, zf2, sf2, of2, df2⟩
-      rcases hrf with ⟨hcf, hpf, haf, hzf, hsf, hof, hdf⟩
-      simp only [RFlagsMask.none, forall_const] at hcf hpf haf hzf hsf hof hdf
-      subst hcf hpf haf hzf hsf hof hdf; rfl
-    subst hregsEq hxmms hrfEq hmx; rfl
+  have hEq : rbFinal = rb := X86Regs.agreeExcept_zero_iff.mp hAg
   subst hEq; sep_perm
 
 private theorem zero16_getLsbD (r : Reg64) : (0#16 : BitVec 16).getLsbD r.toNat = false := by
@@ -1129,7 +1105,7 @@ private theorem argsOs_epilogue_write_sret {runCfg : RunCfg} {pl : LinkPlacement
   have hS0 := step_mov_reg64_reg64 (cfg := runCfg) (pc := base + 0x1b1#64) (dst := .rbx) (src := .r12)
     (rb := rb) (bs := [0x4c#8, 0x89#8, 0xe3#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, hR12] at hS0
-  rw [show base + 0x1b1#64 + BitVec.ofNat 64 3 = base + 0x1b4#64 by bv_omega] at hS0
+  rw [bv64_add_ofNat_const base 0x1b1#64 3 0x1b4#64] at hS0
   refine step_bind (codeAt_from_block hB1 (relOff := 0) (len := 3) (by decide) (by decide)) hS0 (by sep_perm) ?_
   let rb1 := rb.writeReg64 .rbx (BitVec.ofNat 64 n)
   -- 0x1b4: mov rax, [rbp - 0x40]
@@ -1137,7 +1113,7 @@ private theorem argsOs_epilogue_write_sret {runCfg : RunCfg} {pl : LinkPlacement
     (dst := .rax) (base := .rbp) (rb := rb1) (q := .full) (v := BitVec.ofNat 64 n)
     (bs := [0x48#8, 0x8b#8, 0x45#8, 0xc0#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, rb1, readReg64_writeReg64_of_ne _ (by decide : Reg64.rbx ≠ .rbp), hRbp] at hS1
-  rw [show base + 0x1b4#64 + BitVec.ofNat 64 4 = base + 0x1b8#64 by bv_omega] at hS1
+  rw [bv64_add_ofNat_const base 0x1b4#64 4 0x1b8#64] at hS1
   refine step_bind (codeAt_from_block hB1 (relOff := 3) (len := 4) (by decide) (by decide)) hS1 (by sep_perm) ?_
   let rb2 := rb1.writeReg64 .rax (BitVec.ofNat 64 n)
   -- 0x1b8: mov rdx, [rbp - 0x38]
@@ -1146,7 +1122,7 @@ private theorem argsOs_epilogue_write_sret {runCfg : RunCfg} {pl : LinkPlacement
     (bs := [0x48#8, 0x8b#8, 0x55#8, 0xc8#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, rb2, rb1, readReg64_writeReg64_of_ne _ (by decide : Reg64.rax ≠ .rbp),
     readReg64_writeReg64_of_ne _ (by decide : Reg64.rbx ≠ .rbp), hRbp] at hS2
-  rw [show base + 0x1b8#64 + BitVec.ofNat 64 4 = base + 0x1bc#64 by bv_omega] at hS2
+  rw [bv64_add_ofNat_const base 0x1b8#64 4 0x1bc#64] at hS2
   refine step_bind (codeAt_from_block hB1 (relOff := 7) (len := 4) (by decide) (by decide)) hS2 (by sep_perm) ?_
   let rb3 := rb2.writeReg64 .rdx bufPtr
   -- 0x1bc: mov rdi, [rbp - 0x48]
@@ -1157,7 +1133,7 @@ private theorem argsOs_epilogue_write_sret {runCfg : RunCfg} {pl : LinkPlacement
     readReg64_writeReg64_of_ne _ (by decide : Reg64.rdx ≠ .rbp),
     readReg64_writeReg64_of_ne _ (by decide : Reg64.rax ≠ .rbp),
     readReg64_writeReg64_of_ne _ (by decide : Reg64.rbx ≠ .rbp), hRbp] at hS3
-  rw [show base + 0x1bc#64 + BitVec.ofNat 64 4 = base + 0x1c0#64 by bv_omega] at hS3
+  rw [bv64_add_ofNat_const base 0x1bc#64 4 0x1c0#64] at hS3
   refine step_bind (codeAt_from_block hB1 (relOff := 11) (len := 4) (by decide) (by decide)) hS3 (by sep_perm) ?_
   let rb4 := rb3.writeReg64 .rdi sretPtr
   -- 0x1c0: jmp 0x54 (-0x171)
@@ -1165,7 +1141,7 @@ private theorem argsOs_epilogue_write_sret {runCfg : RunCfg} {pl : LinkPlacement
     (rb := rb4) (bs := [0xe9#8, 0x8f#8, 0xfe#8, 0xff#8, 0xff#8])
     (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length] at hS4
-  rw [show base + 0x1c0#64 + BitVec.ofNat 64 5 + (-0x171#64) = base + 0x54#64 by bv_omega] at hS4
+  rw [show base + 0x1c0#64 + BitVec.ofNat 64 5 + (-0x171#64) = base + 0x54#64 from by rw [bv64_add_ofNat_const base 0x1c0#64 5 (0x1c0#64 + BitVec.ofNat 64 5) rfl, bv64_add_add_const base _ (-0x171#64) 0x54#64]] at hS4
   refine step_bind (codeAt_from_block hB1 (relOff := 15) (len := 5) (by decide) (by decide)) hS4 (by sep_perm) ?_
   -- 0x54: lea rcx, [rbx + rbx*2]
   have hS5 := step_lea_mem64 (cfg := runCfg) (pc := base + 0x54#64)
@@ -1179,7 +1155,7 @@ private theorem argsOs_epilogue_write_sret {runCfg : RunCfg} {pl : LinkPlacement
       simp only [evalEffectiveOffset, Scale.shift, Bool.false_eq_true, ↓reduceIte,
         BitVec.add_zero, hrbx, BitVec.ofNat_mul]; bv_omega)
   simp only [List.length] at hS5
-  rw [show base + 0x54#64 + BitVec.ofNat 64 4 = base + 0x58#64 by bv_omega] at hS5
+  rw [bv64_add_ofNat_const base 0x54#64 4 0x58#64] at hS5
   refine step_bind (codeAt_from_block hB2 (relOff := 0) (len := 4) (by decide) (by decide)) hS5 (by sep_perm) ?_
   let rb5 := rb4.writeReg64 .rcx (BitVec.ofNat 64 (3 * n))
   -- 0x58: lea rcx, [rdx + rcx*8]
@@ -1197,7 +1173,7 @@ private theorem argsOs_epilogue_write_sret {runCfg : RunCfg} {pl : LinkPlacement
       simp only [evalEffectiveOffset, Scale.shift, Bool.false_eq_true, ↓reduceIte,
         BitVec.add_zero, hrdx, hrcx, BitVec.ofNat_mul]; bv_omega)
   simp only [List.length] at hS6
-  rw [show base + 0x58#64 + BitVec.ofNat 64 4 = base + 0x5c#64 by bv_omega] at hS6
+  rw [bv64_add_ofNat_const base 0x58#64 4 0x5c#64] at hS6
   refine step_bind (codeAt_from_block hB2 (relOff := 4) (len := 4) (by decide) (by decide)) hS6 (by sep_perm) ?_
   let rb6 := rb5.writeReg64 .rcx (bufPtr + BitVec.ofNat 64 (24 * n))
   have hrb6_rdi : rb6.readReg64 .rdi = sretPtr := by
@@ -1213,30 +1189,30 @@ private theorem argsOs_epilogue_write_sret {runCfg : RunCfg} {pl : LinkPlacement
     (base := .rdi) (src := .rdx) (rb := rb6) (bs := [0x48#8, 0x89#8, 0x17#8])
     (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, hrb6_rdi, hrb6_rdx, BitVec.add_zero] at hS7
-  rw [show base + 0x5c#64 + BitVec.ofNat 64 3 = base + 0x5f#64 by bv_omega] at hS7
+  rw [bv64_add_ofNat_const base 0x5c#64 3 0x5f#64] at hS7
   refine step_bind (codeAt_from_block hB2 (relOff := 8) (len := 3) (by decide) (by decide)) hS7 (by sep_perm) ?_
   have hS8 := step_mov_mem64_reg64_uninit (cfg := runCfg) (pc := base + 0x5f#64) (disp := 8#64)
     (base := .rdi) (src := .rdx) (rb := rb6) (bs := [0x48#8, 0x89#8, 0x57#8, 0x08#8])
     (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, hrb6_rdi, hrb6_rdx] at hS8
-  rw [show base + 0x5f#64 + BitVec.ofNat 64 4 = base + 0x63#64 by bv_omega] at hS8
+  rw [bv64_add_ofNat_const base 0x5f#64 4 0x63#64] at hS8
   refine step_bind (codeAt_from_block hB2 (relOff := 11) (len := 4) (by decide) (by decide)) hS8 (by sep_perm) ?_
   have hS9 := step_mov_mem64_reg64_uninit (cfg := runCfg) (pc := base + 0x63#64) (disp := 16#64)
     (base := .rdi) (src := .rax) (rb := rb6) (bs := [0x48#8, 0x89#8, 0x47#8, 0x10#8])
     (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, hrb6_rdi, hrb6_rax] at hS9
-  rw [show base + 0x63#64 + BitVec.ofNat 64 4 = base + 0x67#64 by bv_omega] at hS9
+  rw [bv64_add_ofNat_const base 0x63#64 4 0x67#64] at hS9
   refine step_bind (codeAt_from_block hB2 (relOff := 15) (len := 4) (by decide) (by decide)) hS9 (by sep_perm) ?_
   have hS10 := step_mov_mem64_reg64_uninit (cfg := runCfg) (pc := base + 0x67#64) (disp := 24#64)
     (base := .rdi) (src := .rcx) (rb := rb6) (bs := [0x48#8, 0x89#8, 0x4f#8, 0x18#8])
     (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, hrb6_rdi, hrb6_rcx] at hS10
-  rw [show base + 0x67#64 + BitVec.ofNat 64 4 = base + 0x6b#64 by bv_omega] at hS10
+  rw [bv64_add_ofNat_const base 0x67#64 4 0x6b#64] at hS10
   refine step_bind (codeAt_from_block hB2 (relOff := 19) (len := 4) (by decide) (by decide)) hS10 (by sep_perm) ?_
   have hS11 := step_mov_reg64_reg64 (cfg := runCfg) (pc := base + 0x6b#64) (dst := .rax) (src := .rdi)
     (rb := rb6) (bs := [0x48#8, 0x89#8, 0xf8#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, hrb6_rdi] at hS11
-  rw [show base + 0x6b#64 + BitVec.ofNat 64 3 = base + 0x6e#64 by bv_omega] at hS11
+  rw [bv64_add_ofNat_const base 0x6b#64 3 0x6e#64] at hS11
   have hWith := step_with_code (C := X86.codeAt base slice)
     (codeAt_from_block hB2 (relOff := 23) (len := 3) (by decide) (by decide)) hS11
   let rb7 := rb6.writeReg64 .rax sretPtr
@@ -1810,7 +1786,7 @@ private theorem argsOs_latch_reaches {runCfg : RunCfg} {pl : LinkPlacement}
       X86.ptsToUninit slot 8 ∗ X86.ptsToUninit (slot + 8#64) 8 ∗ X86.ptsToUninit (slot + 16#64) 8 := by
     have s1 := uninit_split (a := slot) (n := 8) (m := 16) (by omega)
     have s2 := uninit_split (a := slot + 8#64) (n := 8) (m := 8) (by omega)
-    rw [show slot + 8#64 + 8#64 = slot + 16#64 by bv_omega] at s2
+    rw [bv64_add_add_const slot 8#64 8#64 16#64] at s2
     refine X86.Entails.trans s1 (X86.Entails.trans (X86.sepConj_mono_right _ s2) (by sep_perm))
   refine X86.Reaches.mono_pre (X86.sepConj_mono_right _ (X86.sepConj_mono_right _
     (X86.sepConj_mono_left _ hslot))) ?_
@@ -1818,7 +1794,7 @@ private theorem argsOs_latch_reaches {runCfg : RunCfg} {pl : LinkPlacement}
   have hS0 := step_inc_reg (cfg := runCfg) (pc := base + 0xf0#64) (sz := .Q64) (dst := .rbx)
     (rb := rb) (bs := [0x48#8, 0xff#8, 0xc3#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length] at hS0
-  rw [show base + 0xf0#64 + BitVec.ofNat 64 3 = base + 0xf3#64 by bv_omega] at hS0
+  rw [bv64_add_ofNat_const base 0xf0#64 3 0xf3#64] at hS0
   refine step_bind (codeAt_from_block hBF (relOff := 0) (len := 3) (by decide) (by decide)) hS0 (by sep_perm) ?_
   let rb1 := (rb.writeRegSize .Q64 .rbx
     (computeAdd .Q64 (rb.readRegSize .Q64 .rbx) 1#64 false rb.rflags.df).1).setRFlags
@@ -1847,7 +1823,7 @@ private theorem argsOs_latch_reaches {runCfg : RunCfg} {pl : LinkPlacement}
       simp only [evalAddr, evalEffectiveOffset, Scale.shift, Bool.false_eq_true, ↓reduceIte,
         hrdx, hr14, slot, BitVec.ofNat_add, BitVec.ofNat_mul]; bv_omega)
   simp only [List.length, hrb1_other .r12 (by decide), hR12] at hS1
-  rw [show base + 0xf3#64 + BitVec.ofNat 64 5 = base + 0xf8#64 by bv_omega] at hS1
+  rw [bv64_add_ofNat_const base 0xf3#64 5 0xf8#64] at hS1
   refine step_bind (codeAt_from_block hBF (relOff := 3) (len := 5) (by decide) (by decide)) hS1 (by sep_perm) ?_
   have hS2 := step_mov_mem64_addr_reg64_uninit (cfg := runCfg) (pc := base + 0xf8#64) (addr := slot + 8#64)
     (m := { base := some .rdx, index := some (.r14, .s8), disp := (-0x08#64) })
@@ -1861,7 +1837,7 @@ private theorem argsOs_latch_reaches {runCfg : RunCfg} {pl : LinkPlacement}
       simp only [evalAddr, evalEffectiveOffset, Scale.shift, Bool.false_eq_true, ↓reduceIte,
         hrdx, hr14, slot, BitVec.ofNat_add, BitVec.ofNat_mul]; bv_omega)
   simp only [List.length, hrb1_other .r13 (by decide), hR13] at hS2
-  rw [show base + 0xf8#64 + BitVec.ofNat 64 5 = base + 0xfd#64 by bv_omega] at hS2
+  rw [bv64_add_ofNat_const base 0xf8#64 5 0xfd#64] at hS2
   refine step_bind (codeAt_from_block hBF (relOff := 8) (len := 5) (by decide) (by decide)) hS2 (by sep_perm) ?_
   have hS3 := step_mov_mem64_addr_reg64_uninit (cfg := runCfg) (pc := base + 0xfd#64) (addr := slot + 16#64)
     (m := { base := some .rdx, index := some (.r14, .s8), disp := 0#64 })
@@ -1875,14 +1851,14 @@ private theorem argsOs_latch_reaches {runCfg : RunCfg} {pl : LinkPlacement}
       simp only [evalAddr, evalEffectiveOffset, Scale.shift, Bool.false_eq_true, ↓reduceIte,
         BitVec.add_zero, hrdx, hr14, slot, BitVec.ofNat_add, BitVec.ofNat_mul]; bv_omega)
   simp only [List.length, hrb1_other .r12 (by decide), hR12] at hS3
-  rw [show base + 0xfd#64 + BitVec.ofNat 64 4 = base + 0x101#64 by bv_omega] at hS3
+  rw [bv64_add_ofNat_const base 0xfd#64 4 0x101#64] at hS3
   refine step_bind (codeAt_from_block hBF (relOff := 13) (len := 4) (by decide) (by decide)) hS3 (by sep_perm) ?_
   -- 0x101: mov [rbp - 0x30], rbx
   have hS4 := step_mov_mem64_reg64_ptsTo (cfg := runCfg) (pc := base + 0x101#64) (disp := -0x30#64)
     (base := .rbp) (src := .rbx) (rb := rb1) (vOld := BitVec.ofNat 64 i)
     (bs := [0x48#8, 0x89#8, 0x5d#8, 0xd0#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, hrb1_other .rbp (by decide), hRbp, hrb1_rbx] at hS4
-  rw [show base + 0x101#64 + BitVec.ofNat 64 4 = base + 0x105#64 by bv_omega] at hS4
+  rw [bv64_add_ofNat_const base 0x101#64 4 0x105#64] at hS4
   refine step_bind (codeAt_from_block hBF (relOff := 17) (len := 4) (by decide) (by decide)) hS4 (by sep_perm) ?_
   -- 0x105: add r14, 3
   have hS5 := step_add_reg64_imm (cfg := runCfg) (pc := base + 0x105#64) (imm := 3#64)
@@ -1891,7 +1867,7 @@ private theorem argsOs_latch_reaches {runCfg : RunCfg} {pl : LinkPlacement}
   simp only [List.length, hrb1_other .r14 (by decide), hR14] at hS5
   rw [show BitVec.ofNat 64 (2 + 3 * i) + 3#64 = BitVec.ofNat 64 (2 + 3 * (i + 1)) by
       simp only [BitVec.ofNat_add, BitVec.ofNat_mul]; bv_omega,
-    show base + 0x105#64 + BitVec.ofNat 64 4 = base + 0x109#64 by bv_omega] at hS5
+    bv64_add_ofNat_const base 0x105#64 4 0x109#64] at hS5
   refine step_bind (codeAt_from_block hBF (relOff := 21) (len := 4) (by decide) (by decide)) hS5 (by sep_perm) ?_
   let rb2 := (rb1.writeReg64 .r14 (BitVec.ofNat 64 (2 + 3 * (i + 1)))).setRFlags
     (computeAdd .Q64 (BitVec.ofNat 64 (2 + 3 * i)) 3#64 false rb1.rflags.df).2
@@ -1902,7 +1878,7 @@ private theorem argsOs_latch_reaches {runCfg : RunCfg} {pl : LinkPlacement}
     (dst := .r12) (base := .rbp) (rb := rb2) (q := .full) (v := BitVec.ofNat 64 n)
     (bs := [0x4c#8, 0x8b#8, 0x65#8, 0xb0#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, hrb2_rbp] at hS6
-  rw [show base + 0x109#64 + BitVec.ofNat 64 4 = base + 0x10d#64 by bv_omega] at hS6
+  rw [bv64_add_ofNat_const base 0x109#64 4 0x10d#64] at hS6
   refine step_bind (codeAt_from_block hBF (relOff := 25) (len := 4) (by decide) (by decide)) hS6 (by sep_perm) ?_
   let rb3 := rb2.writeReg64 .r12 (BitVec.ofNat 64 n)
   have hrb3_r12 : rb3.readReg64 .r12 = BitVec.ofNat 64 n := by simp [rb3, readReg64_writeReg64_self]
@@ -1912,7 +1888,7 @@ private theorem argsOs_latch_reaches {runCfg : RunCfg} {pl : LinkPlacement}
   have hS7 := step_cmp_reg64_reg64 (cfg := runCfg) (pc := base + 0x10d#64) (r1 := .r12) (r2 := .rbx)
     (rb := rb3) (bs := [0x49#8, 0x39#8, 0xdc#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, hrb3_r12, hrb3_rbx] at hS7
-  rw [show base + 0x10d#64 + BitVec.ofNat 64 3 = base + 0x110#64 by bv_omega] at hS7
+  rw [bv64_add_ofNat_const base 0x10d#64 3 0x110#64] at hS7
   refine step_bind (codeAt_from_block hBF (relOff := 29) (len := 3) (by decide) (by decide)) hS7 (by sep_perm) ?_
   let rb4 := rb3.setRFlags (computeSub .Q64 (BitVec.ofNat 64 n) (BitVec.ofNat 64 (i + 1)) false rb3.rflags.df).2
   -- 0x110: je +0x9b
@@ -2017,7 +1993,7 @@ private theorem argsOs_iter_head {runCfg : RunCfg} {tls : Option (BitVec 64)}
     (dst := .rax) (base := .rbp) (rb := rb) (q := .full) (v := argvPtr)
     (bs := [0x48#8, 0x8b#8, 0x45#8, 0xa8#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, hRbp] at hS0
-  rw [show base + 0x116#64 + BitVec.ofNat 64 4 = base + 0x11a#64 by bv_omega] at hS0
+  rw [bv64_add_ofNat_const base 0x116#64 4 0x11a#64] at hS0
   refine step_bind (codeAt_from_block hBF (relOff := 38) (len := 4) (by decide) (by decide)) hS0 (by sep_perm) ?_
   let rb1 := rb.writeReg64 .rax argvPtr
   -- 0x11a: mov r15, [rax + rbx*8]
@@ -2035,14 +2011,14 @@ private theorem argsOs_iter_head {runCfg : RunCfg} {tls : Option (BitVec 64)}
       simp only [evalAddr, evalEffectiveOffset, Scale.shift, Bool.false_eq_true, ↓reduceIte,
         BitVec.add_zero, hrax, hrbx, BitVec.ofNat_mul]; bv_omega)
   simp only [List.length] at hS1
-  rw [show base + 0x11a#64 + BitVec.ofNat 64 4 = base + 0x11e#64 by bv_omega] at hS1
+  rw [bv64_add_ofNat_const base 0x11a#64 4 0x11e#64] at hS1
   refine step_bind (codeAt_from_block hBF (relOff := 42) (len := 4) (by decide) (by decide)) hS1 (by sep_perm) ?_
   let rb2 := rb1.writeReg64 .r15 argPtr
   -- 0x11e: test r15, r15
   have hS2 := step_test_reg64_reg64 (cfg := runCfg) (pc := base + 0x11e#64) (r1 := .r15) (r2 := .r15)
     (rb := rb2) (bs := [0x4d#8, 0x85#8, 0xff#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, rb2, readReg64_writeReg64_self] at hS2
-  rw [show base + 0x11e#64 + BitVec.ofNat 64 3 = base + 0x121#64 by bv_omega] at hS2
+  rw [bv64_add_ofNat_const base 0x11e#64 3 0x121#64] at hS2
   refine step_bind_exists_pure (codeAt_from_block hBF (relOff := 46) (len := 3) (by decide) (by decide))
     hS2 (by sep_perm) fun rb3 hAg3 => ?_
   have hrb3_reg : ∀ r : Reg64, rb3.readReg64 r = rb2.readReg64 r := fun r =>
@@ -2059,7 +2035,7 @@ private theorem argsOs_iter_head {runCfg : RunCfg} {tls : Option (BitVec 64)}
     (rb := rb3) (bs := [0x0f#8, 0x84#8, 0x8d#8, 0x00#8, 0x00#8, 0x00#8])
     (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, X86.evalCond, hrb3_zf, Bool.false_eq_true, ↓reduceIte] at hS3
-  rw [show base + 0x121#64 + BitVec.ofNat 64 6 = base + 0x127#64 by bv_omega] at hS3
+  rw [bv64_add_ofNat_const base 0x121#64 6 0x127#64] at hS3
   refine step_bind (codeAt_from_block hBF (relOff := 49) (len := 6) (by decide) (by decide)) hS3 (by sep_perm) ?_
   have hrb3_rbp : rb3.readReg64 .rbp = rbp := by
     rw [hrb3_reg]; simp [rb2, rb1, readReg64_writeReg64_of_ne, hRbp]
@@ -2078,7 +2054,7 @@ private theorem argsOs_iter_head {runCfg : RunCfg} {tls : Option (BitVec 64)}
     (base := .rbp) (src := .rdx) (rb := rb3) (bs := [0x48#8, 0x89#8, 0x55#8, 0xa0#8])
     (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, hrb3_rbp, hrb3_rdx] at hS4
-  rw [show base + 0x127#64 + BitVec.ofNat 64 4 = base + 0x12b#64 by bv_omega] at hS4
+  rw [bv64_add_ofNat_const base 0x127#64 4 0x12b#64] at hS4
   refine step_bind (codeAt_from_block hBF (relOff := 55) (len := 4) (by decide) (by decide)) hS4 (by sep_perm) ?_
   -- 0x12b: mov rdi, r15 (pre-GOT before reloc[5] at 304)
   have hPre5 : X86.codeAt base slice ⊢ X86.codeAt (base + 0x12b#64) [0x4c#8, 0x89#8, 0xff#8] :=
@@ -2087,7 +2063,7 @@ private theorem argsOs_iter_head {runCfg : RunCfg} {tls : Option (BitVec 64)}
   have hS5 := step_mov_reg64_reg64 (cfg := runCfg) (pc := base + 0x12b#64) (dst := .rdi) (src := .r15)
     (rb := rb3) (bs := [0x4c#8, 0x89#8, 0xff#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, hrb3_r15] at hS5
-  rw [show base + 0x12b#64 + BitVec.ofNat 64 3 = base + 0x12e#64 by bv_omega] at hS5
+  rw [bv64_add_ofNat_const base 0x12b#64 3 0x12e#64] at hS5
   refine step_bind hPre5 hS5 (by sep_perm) ?_
   let rb4 := rb3.writeReg64 .rdi argPtr
   have hrb4_rsp : rb4.readReg64 .rsp = rsp0 - 104#64 := by
@@ -2130,7 +2106,7 @@ private theorem argsOs_iter_head {runCfg : RunCfg} {tls : Option (BitVec 64)}
   have hS6 := step_mov_reg64_reg64 (cfg := runCfg) (pc := base + 0x134#64) (dst := .r12) (src := .rax)
     (rb := rb5) (bs := [0x49#8, 0x89#8, 0xc4#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, hrb5_rax] at hS6
-  rw [show base + 0x134#64 + BitVec.ofNat 64 3 = base + 0x137#64 by bv_omega] at hS6
+  rw [bv64_add_ofNat_const base 0x134#64 3 0x137#64] at hS6
   refine step_bind (codeAt_from_block hB134 (relOff := 0) (len := 3) (by decide) (by decide)) hS6 (by sep_perm) ?_
   let rb6 := rb5.writeReg64 .r12 (BitVec.ofNat 64 arg.length)
   have hrb6_rax : rb6.readReg64 .rax = BitVec.ofNat 64 arg.length := by
@@ -2139,7 +2115,7 @@ private theorem argsOs_iter_head {runCfg : RunCfg} {tls : Option (BitVec 64)}
   have hS7 := step_test_reg64_reg64 (cfg := runCfg) (pc := base + 0x137#64) (r1 := .rax) (r2 := .rax)
     (rb := rb6) (bs := [0x48#8, 0x85#8, 0xc0#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, hrb6_rax] at hS7
-  rw [show base + 0x137#64 + BitVec.ofNat 64 3 = base + 0x13a#64 by bv_omega] at hS7
+  rw [bv64_add_ofNat_const base 0x137#64 3 0x13a#64] at hS7
   refine step_bind_exists_pure (codeAt_from_block hB134 (relOff := 3) (len := 3) (by decide) (by decide))
     hS7 (by sep_perm) fun rb7 hAg7 => ?_
   have hrb7_reg : ∀ r : Reg64, rb7.readReg64 r = rb6.readReg64 r := fun r =>
@@ -2232,7 +2208,7 @@ private theorem argsOs_iter_zero {runCfg : RunCfg} {pl : LinkPlacement}
     (dst := .r13) (rb := rb) (bs := [0x41#8, 0xbd#8, 0x01#8, 0x00#8, 0x00#8, 0x00#8])
     (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length] at hZ0
-  rw [show base + 0x180#64 + BitVec.ofNat 64 6 = base + 0x186#64 by bv_omega] at hZ0
+  rw [bv64_add_ofNat_const base 0x180#64 6 0x186#64] at hZ0
   refine step_bind (codeAt_from_block hB (relOff := 0) (len := 6) (by decide) (by decide)) hZ0 (by sep_perm) ?_
   let rb1 := rb.writeReg64 .r13 (((1#64 : BitVec 64).truncate 32).zeroExtend 64)
   have hrb1_rbp : rb1.readReg64 .rbp = rbp := by simp [rb1, readReg64_writeReg64_of_ne, hRbp]
@@ -2242,7 +2218,7 @@ private theorem argsOs_iter_zero {runCfg : RunCfg} {pl : LinkPlacement}
     (lhs := .rbx) (base := .rbp) (rb := rb1) (q := .full) (v := BitVec.ofNat 64 n)
     (bs := [0x48#8, 0x3b#8, 0x5d#8, 0xc0#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, hrb1_rbp, hrb1_rbx] at hZ1
-  rw [show base + 0x186#64 + BitVec.ofNat 64 4 = base + 0x18a#64 by bv_omega] at hZ1
+  rw [bv64_add_ofNat_const base 0x186#64 4 0x18a#64] at hZ1
   refine step_bind (codeAt_from_block hB (relOff := 6) (len := 4) (by decide) (by decide)) hZ1 (by sep_perm) ?_
   let rb2 := rb1.setRFlags (computeSub .Q64 (BitVec.ofNat 64 i) (BitVec.ofNat 64 n) false rb1.rflags.df).2
   -- 0x18a: mov rdx, [rbp - 0x60]
@@ -2250,7 +2226,7 @@ private theorem argsOs_iter_zero {runCfg : RunCfg} {pl : LinkPlacement}
     (dst := .rdx) (base := .rbp) (rb := rb2) (q := .full) (v := bufPtr)
     (bs := [0x48#8, 0x8b#8, 0x55#8, 0xa0#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, rb2, readReg64_setRFlags, hrb1_rbp] at hZ2
-  rw [show base + 0x18a#64 + BitVec.ofNat 64 4 = base + 0x18e#64 by bv_omega] at hZ2
+  rw [bv64_add_ofNat_const base 0x18a#64 4 0x18e#64] at hZ2
   refine step_bind (codeAt_from_block hB (relOff := 10) (len := 4) (by decide) (by decide)) hZ2 (by sep_perm) ?_
   let rb3 := rb2.writeReg64 .rdx bufPtr
   refine X86.Reaches.mono_pre (by sep_perm : _ ⊢ (X86.ptsToU64 (rbp + (-0x60#64)) .full bufPtr ∗ _)) ?_
@@ -2265,7 +2241,7 @@ private theorem argsOs_iter_zero {runCfg : RunCfg} {pl : LinkPlacement}
     change X86.evalCond .ne (computeSub .Q64 (BitVec.ofNat 64 i) (BitVec.ofNat 64 n) false rb1.rflags.df).2 = true
     rw [evalCond_ne_cmp64, beq_eq_false_iff_ne.mpr hNe]; rfl
   simp only [List.length, hCondNe, ↓reduceIte] at hZ3
-  rw [show base + 0x18e#64 + BitVec.ofNat 64 6 + (-0xa4#64) = base + 0xf0#64 by bv_omega] at hZ3
+  rw [show base + 0x18e#64 + BitVec.ofNat 64 6 + (-0xa4#64) = base + 0xf0#64 from by rw [bv64_add_ofNat_const base 0x18e#64 6 (0x18e#64 + BitVec.ofNat 64 6) rfl, bv64_add_add_const base _ (-0xa4#64) 0xf0#64]] at hZ3
   have hWith := step_with_code (C := X86.codeAt base slice)
     (codeAt_from_block hB (relOff := 14) (len := 6) (by decide) (by decide)) hZ3
   have hInv : rb3.readReg64 .rbp = rbp ∧ rb3.readReg64 .rsp = rsp0 - 104#64 ∧
@@ -2371,7 +2347,7 @@ private theorem argsOs_iter_nonzero {runCfg : RunCfg} {tls : Option (BitVec 64)}
     (dst := .rsi) (rb := rb1) (bs := [0xbe#8, 0x01#8, 0x00#8, 0x00#8, 0x00#8])
     (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length] at hA0
-  rw [show base + 0x142#64 + BitVec.ofNat 64 5 = base + 0x147#64 by bv_omega] at hA0
+  rw [bv64_add_ofNat_const base 0x142#64 5 0x147#64] at hA0
   refine step_bind (codeAt_from_block hB142 (relOff := 0) (len := 5) (by decide) (by decide)) hA0 (by sep_perm) ?_
   let rb2 := rb1.writeReg64 .rsi (((1#64 : BitVec 64).truncate 32).zeroExtend 64)
   have hPre7 : X86.codeAt base slice ⊢ X86.codeAt (base + 0x147#64) [0x4c#8, 0x89#8, 0xe7#8] :=
@@ -2382,7 +2358,7 @@ private theorem argsOs_iter_nonzero {runCfg : RunCfg} {tls : Option (BitVec 64)}
   have hrb2_r12 : rb2.readReg64 .r12 = BitVec.ofNat 64 arg.length := by
     simp [rb2, readReg64_writeReg64_of_ne _ (by decide : Reg64.rsi ≠ .r12), hrb1_r12]
   simp only [List.length, hrb2_r12] at hA1
-  rw [show base + 0x147#64 + BitVec.ofNat 64 3 = base + 0x14a#64 by bv_omega] at hA1
+  rw [bv64_add_ofNat_const base 0x147#64 3 0x14a#64] at hA1
   refine step_bind hPre7 hA1 (by sep_perm) ?_
   let rb3 := rb2.writeReg64 .rdi (BitVec.ofNat 64 arg.length)
   have hrb3_rsp : rb3.readReg64 .rsp = rsp0 - 104#64 := by
@@ -2441,7 +2417,7 @@ private theorem argsOs_iter_nonzero {runCfg : RunCfg} {tls : Option (BitVec 64)}
   have hA2 := step_test_reg64_reg64 (cfg := runCfg) (pc := base + 0x150#64) (r1 := .rax) (r2 := .rax)
     (rb := rb4) (bs := [0x48#8, 0x85#8, 0xc0#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, hrb4_rax] at hA2
-  rw [show base + 0x150#64 + BitVec.ofNat 64 3 = base + 0x153#64 by bv_omega] at hA2
+  rw [bv64_add_ofNat_const base 0x150#64 3 0x153#64] at hA2
   refine step_bind_exists_pure (codeAt_from_block hB150 (relOff := 0) (len := 3) (by decide) (by decide))
     hA2 (by sep_perm) fun rb5 hAg5 => ?_
   have hrb5_reg : ∀ r : Reg64, rb5.readReg64 r = rb4.readReg64 r := fun r =>
@@ -2455,27 +2431,27 @@ private theorem argsOs_iter_nonzero {runCfg : RunCfg} {tls : Option (BitVec 64)}
   have hA3 := step_jcc_rel (cfg := runCfg) (pc := base + 0x153#64) (disp := 0x70#64) (cc := .e)
     (rb := rb5) (bs := [0x74#8, 0x70#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, X86.evalCond, hrb5_zf, Bool.false_eq_true, ↓reduceIte] at hA3
-  rw [show base + 0x153#64 + BitVec.ofNat 64 2 = base + 0x155#64 by bv_omega] at hA3
+  rw [bv64_add_ofNat_const base 0x153#64 2 0x155#64] at hA3
   refine step_bind (codeAt_from_block hB150 (relOff := 3) (len := 2) (by decide) (by decide)) hA3 (by sep_perm) ?_
   -- 0x155..0x15e: mov r13, rax; mov rdi, rax; mov rsi, r15; mov rdx, r12 (pre-GOT)
   have hA4 := step_mov_reg64_reg64 (cfg := runCfg) (pc := base + 0x155#64) (dst := .r13) (src := .rax)
     (rb := rb5) (bs := [0x49#8, 0x89#8, 0xc5#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, hrb5_reg, hrb4_rax] at hA4
-  rw [show base + 0x155#64 + BitVec.ofNat 64 3 = base + 0x158#64 by bv_omega] at hA4
+  rw [bv64_add_ofNat_const base 0x155#64 3 0x158#64] at hA4
   refine step_bind (codeAt_from_block hB150 (relOff := 5) (len := 3) (by decide) (by decide)) hA4 (by sep_perm) ?_
   let rb6 := rb5.writeReg64 .r13 dstPtr
   have hA5 := step_mov_reg64_reg64 (cfg := runCfg) (pc := base + 0x158#64) (dst := .rdi) (src := .rax)
     (rb := rb6) (bs := [0x48#8, 0x89#8, 0xc7#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, rb6, readReg64_writeReg64_of_ne _ (by decide : Reg64.r13 ≠ .rax),
     hrb5_reg, hrb4_rax] at hA5
-  rw [show base + 0x158#64 + BitVec.ofNat 64 3 = base + 0x15b#64 by bv_omega] at hA5
+  rw [bv64_add_ofNat_const base 0x158#64 3 0x15b#64] at hA5
   refine step_bind (codeAt_from_block hB150 (relOff := 8) (len := 3) (by decide) (by decide)) hA5 (by sep_perm) ?_
   let rb7 := rb6.writeReg64 .rdi dstPtr
   have hA6 := step_mov_reg64_reg64 (cfg := runCfg) (pc := base + 0x15b#64) (dst := .rsi) (src := .r15)
     (rb := rb7) (bs := [0x4c#8, 0x89#8, 0xfe#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, rb7, rb6, readReg64_writeReg64_of_ne _ (by decide : Reg64.rdi ≠ .r15),
     readReg64_writeReg64_of_ne _ (by decide : Reg64.r13 ≠ .r15), hrb5_reg, hrb4_r15] at hA6
-  rw [show base + 0x15b#64 + BitVec.ofNat 64 3 = base + 0x15e#64 by bv_omega] at hA6
+  rw [bv64_add_ofNat_const base 0x15b#64 3 0x15e#64] at hA6
   refine step_bind (codeAt_from_block hB150 (relOff := 11) (len := 3) (by decide) (by decide)) hA6 (by sep_perm) ?_
   let rb8 := rb7.writeReg64 .rsi argPtr
   have hPre8 : X86.codeAt base slice ⊢ X86.codeAt (base + 0x15e#64) [0x4c#8, 0x89#8, 0xe2#8] :=
@@ -2487,7 +2463,7 @@ private theorem argsOs_iter_nonzero {runCfg : RunCfg} {tls : Option (BitVec 64)}
     readReg64_writeReg64_of_ne _ (by decide : Reg64.rsi ≠ .r12),
     readReg64_writeReg64_of_ne _ (by decide : Reg64.rdi ≠ .r12),
     readReg64_writeReg64_of_ne _ (by decide : Reg64.r13 ≠ .r12), hrb5_reg, hrb4_r12] at hA7
-  rw [show base + 0x15e#64 + BitVec.ofNat 64 3 = base + 0x161#64 by bv_omega] at hA7
+  rw [bv64_add_ofNat_const base 0x15e#64 3 0x161#64] at hA7
   refine step_bind hPre8 hA7 (by sep_perm) ?_
   let rb9 := rb8.writeReg64 .rdx (BitVec.ofNat 64 arg.length)
   have hrb9_rsp : rb9.readReg64 .rsp = rsp0 - 104#64 := by
@@ -2548,14 +2524,14 @@ private theorem argsOs_iter_nonzero {runCfg : RunCfg} {tls : Option (BitVec 64)}
     (lhs := .rbx) (base := .rbp) (rb := rb10) (q := .full) (v := BitVec.ofNat 64 n)
     (bs := [0x48#8, 0x3b#8, 0x5d#8, 0xc0#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, hrb10_rbp, hrb10_rbx] at hA8
-  rw [show base + 0x167#64 + BitVec.ofNat 64 4 = base + 0x16b#64 by bv_omega] at hA8
+  rw [bv64_add_ofNat_const base 0x167#64 4 0x16b#64] at hA8
   refine step_bind (codeAt_from_block hB167 (relOff := 0) (len := 4) (by decide) (by decide)) hA8 (by sep_perm) ?_
   let rb11 := rb10.setRFlags (computeSub .Q64 (BitVec.ofNat 64 i) (BitVec.ofNat 64 n) false rb10.rflags.df).2
   have hA9 := step_mov_reg64_mem64 (cfg := runCfg) (pc := base + 0x16b#64) (disp := -0x60#64)
     (dst := .rdx) (base := .rbp) (rb := rb11) (q := .full) (v := bufPtr)
     (bs := [0x48#8, 0x8b#8, 0x55#8, 0xa0#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, rb11, readReg64_setRFlags, hrb10_rbp] at hA9
-  rw [show base + 0x16b#64 + BitVec.ofNat 64 4 = base + 0x16f#64 by bv_omega] at hA9
+  rw [bv64_add_ofNat_const base 0x16b#64 4 0x16f#64] at hA9
   refine step_bind (codeAt_from_block hB167 (relOff := 4) (len := 4) (by decide) (by decide)) hA9 (by sep_perm) ?_
   let rb12 := rb11.writeReg64 .rdx bufPtr
   refine X86.Reaches.mono_pre (by sep_perm : _ ⊢ (X86.ptsToU64 (rbp + (-0x60#64)) .full bufPtr ∗ _)) ?_
@@ -2569,7 +2545,7 @@ private theorem argsOs_iter_nonzero {runCfg : RunCfg} {tls : Option (BitVec 64)}
     change X86.evalCond .ne (computeSub .Q64 (BitVec.ofNat 64 i) (BitVec.ofNat 64 n) false rb10.rflags.df).2 = true
     rw [evalCond_ne_cmp64, beq_eq_false_iff_ne.mpr hNe]; rfl
   simp only [List.length, hCondNe, ↓reduceIte] at hA10
-  rw [show base + 0x16f#64 + BitVec.ofNat 64 6 + (-0x85#64) = base + 0xf0#64 by bv_omega] at hA10
+  rw [show base + 0x16f#64 + BitVec.ofNat 64 6 + (-0x85#64) = base + 0xf0#64 from by rw [bv64_add_ofNat_const base 0x16f#64 6 (0x16f#64 + BitVec.ofNat 64 6) rfl, bv64_add_add_const base _ (-0x85#64) 0xf0#64]] at hA10
   have hWith := step_with_code (C := X86.codeAt base slice)
     (codeAt_from_block hB167 (relOff := 8) (len := 6) (by decide) (by decide)) hA10
   have hInv : dstPtr ≠ 0#64 ∧ dstPtr.toNat + arg.length ≤ 2 ^ 64 ∧
@@ -3244,12 +3220,12 @@ private theorem argsOs_prologue_load_alloc {runCfg : RunCfg} {tls : Option (BitV
     (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, rb9, readReg64_writeReg64_of_ne _ (by decide : Reg64.rax ≠ .rbp),
     readReg64_writeReg64_self, hrb8_rbp] at hP9
-  rw [show base + 0x18#64 + BitVec.ofNat 64 4 = base + 0x1c#64 by bv_omega] at hP9
+  rw [bv64_add_ofNat_const base 0x18#64 4 0x1c#64] at hP9
   refine step_bind (codeAt_from_block hB18 (relOff := 0) (len := 4) (by decide) (by decide)) hP9 (by sep_perm) ?_
   have hP10 := step_test_reg64_reg64 (cfg := runCfg) (pc := base + 0x1c#64) (r1 := .rax) (r2 := .rax)
     (rb := rb9) (bs := [0x48#8, 0x85#8, 0xc0#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, rb9, readReg64_writeReg64_self] at hP10
-  rw [show base + 0x1c#64 + BitVec.ofNat 64 3 = base + 0x1f#64 by bv_omega] at hP10
+  rw [bv64_add_ofNat_const base 0x1c#64 3 0x1f#64] at hP10
   refine step_bind_exists_pure (codeAt_from_block hB18 (relOff := 4) (len := 3) (by decide) (by decide))
     hP10 (by sep_perm) fun rb10 hAg10 => ?_
   have hrb10_reg : ∀ r : Reg64, rb10.readReg64 r = rb9.readReg64 r := fun r =>
@@ -3263,14 +3239,14 @@ private theorem argsOs_prologue_load_alloc {runCfg : RunCfg} {tls : Option (BitV
   have hP11 := step_jcc_rel (cfg := runCfg) (pc := base + 0x1f#64) (disp := 0x2a#64) (cc := .e)
     (rb := rb10) (bs := [0x74#8, 0x2a#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, X86.evalCond, hrb10_zf, Bool.false_eq_true, ↓reduceIte] at hP11
-  rw [show base + 0x1f#64 + BitVec.ofNat 64 2 = base + 0x21#64 by bv_omega] at hP11
+  rw [bv64_add_ofNat_const base 0x1f#64 2 0x21#64] at hP11
   refine step_bind (codeAt_from_block hB18 (relOff := 7) (len := 2) (by decide) (by decide)) hP11 (by sep_perm) ?_
   have hP12 := step_movabs_reg64 (cfg := runCfg) (pc := base + 0x21#64) (imm := 0x0555555555555555#64)
     (dst := .rax) (rb := rb10)
     (bs := [0x48#8, 0xb8#8, 0x55#8, 0x55#8, 0x55#8, 0x55#8, 0x55#8, 0x55#8, 0x55#8, 0x05#8])
     (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length] at hP12
-  rw [show base + 0x21#64 + BitVec.ofNat 64 10 = base + 0x2b#64 by bv_omega] at hP12
+  rw [bv64_add_ofNat_const base 0x21#64 10 0x2b#64] at hP12
   refine step_bind (codeAt_from_block hB18 (relOff := 9) (len := 10) (by decide) (by decide)) hP12 (by sep_perm) ?_
   let rb11 := rb10.writeReg64 .rax 0x0555555555555555#64
   -- 0x2b: mov r12, [ARGC] (PC32)
@@ -3290,7 +3266,7 @@ private theorem argsOs_prologue_load_alloc {runCfg : RunCfg} {tls : Option (BitV
       simp only [evalEffectiveOffset, Scale.shift, Bool.false_eq_true, ↓reduceIte,
         BitVec.zero_add, BitVec.add_zero, hr12, BitVec.ofNat_mul]; bv_omega)
   simp only [List.length] at hP14
-  rw [show base + 0x32#64 + BitVec.ofNat 64 8 = base + 0x3a#64 by bv_omega] at hP14
+  rw [bv64_add_ofNat_const base 0x32#64 8 0x3a#64] at hP14
   refine step_bind (codeAt_from_block hB32 (relOff := 0) (len := 8) (by decide) (by decide)) hP14 (by sep_perm) ?_
   let rb13 := rb12.writeReg64 .rcx (BitVec.ofNat 64 (8 * n))
   have hP15 := step_lea_mem64 (cfg := runCfg) (pc := base + 0x3a#64)
@@ -3303,7 +3279,7 @@ private theorem argsOs_prologue_load_alloc {runCfg : RunCfg} {tls : Option (BitV
       simp only [evalEffectiveOffset, Scale.shift, Bool.false_eq_true, ↓reduceIte,
         BitVec.add_zero, hrcx, BitVec.ofNat_mul]; bv_omega)
   simp only [List.length] at hP15
-  rw [show base + 0x3a#64 + BitVec.ofNat 64 4 = base + 0x3e#64 by bv_omega] at hP15
+  rw [bv64_add_ofNat_const base 0x3a#64 4 0x3e#64] at hP15
   refine step_bind (codeAt_from_block hB32 (relOff := 8) (len := 4) (by decide) (by decide)) hP15 (by sep_perm) ?_
   let rb14 := rb13.writeReg64 .rsi (BitVec.ofNat 64 (24 * n))
   have hrb14_r12 : rb14.readReg64 .r12 = BitVec.ofNat 64 n := by
@@ -3313,7 +3289,7 @@ private theorem argsOs_prologue_load_alloc {runCfg : RunCfg} {tls : Option (BitV
   have hP16 := step_cmp_reg64_reg64 (cfg := runCfg) (pc := base + 0x3e#64) (r1 := .r12) (r2 := .rax)
     (rb := rb14) (bs := [0x49#8, 0x39#8, 0xc4#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, hrb14_r12, hrb14_rax] at hP16
-  rw [show base + 0x3e#64 + BitVec.ofNat 64 3 = base + 0x41#64 by bv_omega] at hP16
+  rw [bv64_add_ofNat_const base 0x3e#64 3 0x41#64] at hP16
   refine step_bind (codeAt_from_block hB32 (relOff := 12) (len := 3) (by decide) (by decide)) hP16 (by sep_perm) ?_
   let rb15 := rb14.setRFlags (computeSub .Q64 (BitVec.ofNat 64 n) 0x0555555555555555#64 false rb14.rflags.df).2
   have hP17 := step_jcc_rel (cfg := runCfg) (pc := base + 0x41#64) (disp := 0x3a#64) (cc := .be)
@@ -3323,7 +3299,7 @@ private theorem argsOs_prologue_load_alloc {runCfg : RunCfg} {tls : Option (BitV
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     change n ≤ 0x0555555555555555; omega
   simp only [List.length, hBe, ↓reduceIte] at hP17
-  rw [show base + 0x41#64 + BitVec.ofNat 64 2 + 0x3a#64 = base + 0x7d#64 by bv_omega] at hP17
+  rw [show base + 0x41#64 + BitVec.ofNat 64 2 + 0x3a#64 = base + 0x7d#64 from by rw [bv64_add_ofNat_const base 0x41#64 2 (0x41#64 + BitVec.ofNat 64 2) rfl, bv64_add_add_const base _ 0x3a#64 0x7d#64]] at hP17
   refine step_bind (codeAt_from_block hB32 (relOff := 15) (len := 2) (by decide) (by decide)) hP17 (by sep_perm) ?_
   -- 0x7d: test rsi, rsi; 0x80: je +0x32 (not taken); 0x82: mov rbx, rdi; 0x85: mov r14, rsi (pre-GOT)
   have hrb15_rsi : rb15.readReg64 .rsi = BitVec.ofNat 64 (24 * n) := by
@@ -3333,7 +3309,7 @@ private theorem argsOs_prologue_load_alloc {runCfg : RunCfg} {tls : Option (BitV
   have hP18 := step_test_reg64_reg64 (cfg := runCfg) (pc := base + 0x7d#64) (r1 := .rsi) (r2 := .rsi)
     (rb := rb15) (bs := [0x48#8, 0x85#8, 0xf6#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, hrb15_rsi] at hP18
-  rw [show base + 0x7d#64 + BitVec.ofNat 64 3 = base + 0x80#64 by bv_omega] at hP18
+  rw [bv64_add_ofNat_const base 0x7d#64 3 0x80#64] at hP18
   refine step_bind_exists_pure (codeAt_from_block hB7d (relOff := 0) (len := 3) (by decide) (by decide))
     hP18 (by sep_perm) fun rb16 hAg16 => ?_
   have hrb16_reg : ∀ r : Reg64, rb16.readReg64 r = rb15.readReg64 r := fun r =>
@@ -3349,7 +3325,7 @@ private theorem argsOs_prologue_load_alloc {runCfg : RunCfg} {tls : Option (BitV
   have hP19 := step_jcc_rel (cfg := runCfg) (pc := base + 0x80#64) (disp := 0x32#64) (cc := .e)
     (rb := rb16) (bs := [0x74#8, 0x32#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, X86.evalCond, hrb16_zf, Bool.false_eq_true, ↓reduceIte] at hP19
-  rw [show base + 0x80#64 + BitVec.ofNat 64 2 = base + 0x82#64 by bv_omega] at hP19
+  rw [bv64_add_ofNat_const base 0x80#64 2 0x82#64] at hP19
   refine step_bind (codeAt_from_block hB7d (relOff := 3) (len := 2) (by decide) (by decide)) hP19 (by sep_perm) ?_
   have hrb16_rdi : rb16.readReg64 .rdi = sretPtr := by
     rw [hrb16_reg]; simp [rb15, rb14, rb13, rb12, rb11, readReg64_setRFlags,
@@ -3366,7 +3342,7 @@ private theorem argsOs_prologue_load_alloc {runCfg : RunCfg} {tls : Option (BitV
   have hP20 := step_mov_reg64_reg64 (cfg := runCfg) (pc := base + 0x82#64) (dst := .rbx) (src := .rdi)
     (rb := rb16) (bs := [0x48#8, 0x89#8, 0xfb#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, hrb16_rdi] at hP20
-  rw [show base + 0x82#64 + BitVec.ofNat 64 3 = base + 0x85#64 by bv_omega] at hP20
+  rw [bv64_add_ofNat_const base 0x82#64 3 0x85#64] at hP20
   refine step_bind (codeAt_from_block hB7d (relOff := 5) (len := 3) (by decide) (by decide)) hP20 (by sep_perm) ?_
   let rb17 := rb16.writeReg64 .rbx sretPtr
   have hPre3 : X86.codeAt base slice ⊢ X86.codeAt (base + 0x85#64) [0x49#8, 0x89#8, 0xf6#8] :=
@@ -3376,7 +3352,7 @@ private theorem argsOs_prologue_load_alloc {runCfg : RunCfg} {tls : Option (BitV
     (rb := rb17) (bs := [0x49#8, 0x89#8, 0xf6#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, rb17, readReg64_writeReg64_of_ne _ (by decide : Reg64.rbx ≠ .rsi),
     hrb16_rsi] at hP21
-  rw [show base + 0x85#64 + BitVec.ofNat 64 3 = base + 0x88#64 by bv_omega] at hP21
+  rw [bv64_add_ofNat_const base 0x85#64 3 0x88#64] at hP21
   refine step_bind hPre3 hP21 (by sep_perm) ?_
   let rb18 := rb17.writeReg64 .r14 (BitVec.ofNat 64 (24 * n))
   have hrb18_rsp : rb18.readReg64 .rsp = rsp0 - 104#64 := by
@@ -3406,7 +3382,7 @@ private theorem argsOs_prologue_load_alloc {runCfg : RunCfg} {tls : Option (BitV
     (dst := .rsi) (rb := rb19) (bs := [0xbe#8, 0x08#8, 0x00#8, 0x00#8, 0x00#8])
     (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length] at hP22
-  rw [show base + 0x8e#64 + BitVec.ofNat 64 5 = base + 0x93#64 by bv_omega] at hP22
+  rw [bv64_add_ofNat_const base 0x8e#64 5 0x93#64] at hP22
   refine step_bind (codeAt_from_block hB8e (relOff := 0) (len := 5) (by decide) (by decide)) hP22 (by sep_perm) ?_
   let rb20 := rb19.writeReg64 .rsi (((8#64 : BitVec 64).truncate 32).zeroExtend 64)
   have hPre4 : X86.codeAt base slice ⊢ X86.codeAt (base + 0x93#64) [0x4c#8, 0x89#8, 0xf7#8] :=
@@ -3416,7 +3392,7 @@ private theorem argsOs_prologue_load_alloc {runCfg : RunCfg} {tls : Option (BitV
     (rb := rb20) (bs := [0x4c#8, 0x89#8, 0xf7#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, rb20, readReg64_writeReg64_of_ne _ (by decide : Reg64.rsi ≠ .r14),
     hrb19_r14] at hP23
-  rw [show base + 0x93#64 + BitVec.ofNat 64 3 = base + 0x96#64 by bv_omega] at hP23
+  rw [bv64_add_ofNat_const base 0x93#64 3 0x96#64] at hP23
   refine step_bind hPre4 hP23 (by sep_perm) ?_
   let rb21 := rb20.writeReg64 .rdi (BitVec.ofNat 64 (24 * n))
   have hrb21_rsp : rb21.readReg64 .rsp = rsp0 - 104#64 := by
@@ -3532,14 +3508,14 @@ private theorem argsOs_prologue_init_vec {runCfg : RunCfg} {pl : LinkPlacement}
     (dst := .rdi) (rb := rb22) (bs := [0xbf#8, 0x08#8, 0x00#8, 0x00#8, 0x00#8])
     (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length] at hP24
-  rw [show base + 0x9c#64 + BitVec.ofNat 64 5 = base + 0xa1#64 by bv_omega] at hP24
+  rw [bv64_add_ofNat_const base 0x9c#64 5 0xa1#64] at hP24
   refine step_bind (codeAt_from_block hB9c (relOff := 0) (len := 5) (by decide) (by decide)) hP24 (by sep_perm) ?_
   let rb23 := rb22.writeReg64 .rdi (((8#64 : BitVec 64).truncate 32).zeroExtend 64)
   have hP25 := step_mov_reg64_reg64 (cfg := runCfg) (pc := base + 0xa1#64) (dst := .rsi) (src := .r14)
     (rb := rb23) (bs := [0x4c#8, 0x89#8, 0xf6#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, rb23, readReg64_writeReg64_of_ne _ (by decide : Reg64.rdi ≠ .r14),
     hrb22_r14] at hP25
-  rw [show base + 0xa1#64 + BitVec.ofNat 64 3 = base + 0xa4#64 by bv_omega] at hP25
+  rw [bv64_add_ofNat_const base 0xa1#64 3 0xa4#64] at hP25
   refine step_bind (codeAt_from_block hB9c (relOff := 5) (len := 3) (by decide) (by decide)) hP25 (by sep_perm) ?_
   let rb24 := rb23.writeReg64 .rsi (BitVec.ofNat 64 (24 * n))
   have hP26 := step_mov_reg64_reg64 (cfg := runCfg) (pc := base + 0xa4#64) (dst := .rcx) (src := .rbx)
@@ -3547,7 +3523,7 @@ private theorem argsOs_prologue_init_vec {runCfg : RunCfg} {pl : LinkPlacement}
   simp only [List.length, rb24, rb23,
     readReg64_writeReg64_of_ne _ (by decide : Reg64.rsi ≠ .rbx),
     readReg64_writeReg64_of_ne _ (by decide : Reg64.rdi ≠ .rbx), hrb22_rbx] at hP26
-  rw [show base + 0xa4#64 + BitVec.ofNat 64 3 = base + 0xa7#64 by bv_omega] at hP26
+  rw [bv64_add_ofNat_const base 0xa4#64 3 0xa7#64] at hP26
   refine step_bind (codeAt_from_block hB9c (relOff := 8) (len := 3) (by decide) (by decide)) hP26 (by sep_perm) ?_
   let rb25 := rb24.writeReg64 .rcx sretPtr
   have hP27 := step_mov_reg64_reg64 (cfg := runCfg) (pc := base + 0xa7#64) (dst := .rdx) (src := .rax)
@@ -3556,7 +3532,7 @@ private theorem argsOs_prologue_init_vec {runCfg : RunCfg} {pl : LinkPlacement}
     readReg64_writeReg64_of_ne _ (by decide : Reg64.rcx ≠ .rax),
     readReg64_writeReg64_of_ne _ (by decide : Reg64.rsi ≠ .rax),
     readReg64_writeReg64_of_ne _ (by decide : Reg64.rdi ≠ .rax), hrb22_rax] at hP27
-  rw [show base + 0xa7#64 + BitVec.ofNat 64 3 = base + 0xaa#64 by bv_omega] at hP27
+  rw [bv64_add_ofNat_const base 0xa7#64 3 0xaa#64] at hP27
   refine step_bind (codeAt_from_block hB9c (relOff := 11) (len := 3) (by decide) (by decide)) hP27 (by sep_perm) ?_
   let rb26 := rb25.writeReg64 .rdx bufPtr
   have hP28 := step_mov_reg64_reg64 (cfg := runCfg) (pc := base + 0xaa#64) (dst := .rax) (src := .r12)
@@ -3566,14 +3542,14 @@ private theorem argsOs_prologue_init_vec {runCfg : RunCfg} {pl : LinkPlacement}
     readReg64_writeReg64_of_ne _ (by decide : Reg64.rcx ≠ .r12),
     readReg64_writeReg64_of_ne _ (by decide : Reg64.rsi ≠ .r12),
     readReg64_writeReg64_of_ne _ (by decide : Reg64.rdi ≠ .r12), hrb22_r12] at hP28
-  rw [show base + 0xaa#64 + BitVec.ofNat 64 3 = base + 0xad#64 by bv_omega] at hP28
+  rw [bv64_add_ofNat_const base 0xaa#64 3 0xad#64] at hP28
   refine step_bind (codeAt_from_block hB9c (relOff := 14) (len := 3) (by decide) (by decide)) hP28 (by sep_perm) ?_
   let rb27 := rb26.writeReg64 .rax (BitVec.ofNat 64 n)
   have hP29 := step_test_reg64_reg64 (cfg := runCfg) (pc := base + 0xad#64) (r1 := .rdx) (r2 := .rdx)
     (rb := rb27) (bs := [0x48#8, 0x85#8, 0xd2#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, rb27, rb26,
     readReg64_writeReg64_of_ne _ (by decide : Reg64.rax ≠ .rdx), readReg64_writeReg64_self] at hP29
-  rw [show base + 0xad#64 + BitVec.ofNat 64 3 = base + 0xb0#64 by bv_omega] at hP29
+  rw [bv64_add_ofNat_const base 0xad#64 3 0xb0#64] at hP29
   refine step_bind_exists_pure (codeAt_from_block hB9c (relOff := 17) (len := 3) (by decide) (by decide))
     hP29 (by sep_perm) fun rb28 hAg28 => ?_
   have hrb28_reg : ∀ r : Reg64, rb28.readReg64 r = rb27.readReg64 r := fun r =>
@@ -3587,7 +3563,7 @@ private theorem argsOs_prologue_init_vec {runCfg : RunCfg} {pl : LinkPlacement}
   have hP30 := step_jcc_rel (cfg := runCfg) (pc := base + 0xb0#64) (disp := 0x0c#64) (cc := .ne)
     (rb := rb28) (bs := [0x75#8, 0x0c#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, X86.evalCond, hrb28_zf, Bool.not_false, ↓reduceIte] at hP30
-  rw [show base + 0xb0#64 + BitVec.ofNat 64 2 + 0x0c#64 = base + 0xbe#64 by bv_omega] at hP30
+  rw [show base + 0xb0#64 + BitVec.ofNat 64 2 + 0x0c#64 = base + 0xbe#64 from by rw [bv64_add_ofNat_const base 0xb0#64 2 (0xb0#64 + BitVec.ofNat 64 2) rfl, bv64_add_add_const base _ 0x0c#64 0xbe#64]] at hP30
   refine step_bind (codeAt_from_block hB9c (relOff := 20) (len := 2) (by decide) (by decide)) hP30 (by sep_perm) ?_
   -- 0xbe..0xe7: init stack Vec header (cap, ptr, len=0), test r12, save sretPtr, r14:=2, rbx:=0, save argc, jmp 0x116
   have hrb28_rbp : rb28.readReg64 .rbp = rbp := by
@@ -3606,25 +3582,25 @@ private theorem argsOs_prologue_init_vec {runCfg : RunCfg} {pl : LinkPlacement}
     (base := .rbp) (src := .rax) (rb := rb28) (bs := [0x48#8, 0x89#8, 0x45#8, 0xc0#8])
     (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, hrb28_rbp, hrb28_rax] at hP31
-  rw [show base + 0xbe#64 + BitVec.ofNat 64 4 = base + 0xc2#64 by bv_omega] at hP31
+  rw [bv64_add_ofNat_const base 0xbe#64 4 0xc2#64] at hP31
   refine step_bind (codeAt_from_block hBbe (relOff := 0) (len := 4) (by decide) (by decide)) hP31 (by sep_perm) ?_
   have hP32 := step_mov_mem64_reg64_uninit (cfg := runCfg) (pc := base + 0xc2#64) (disp := -0x38#64)
     (base := .rbp) (src := .rdx) (rb := rb28) (bs := [0x48#8, 0x89#8, 0x55#8, 0xc8#8])
     (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, hrb28_rbp, hrb28_rdx] at hP32
-  rw [show base + 0xc2#64 + BitVec.ofNat 64 4 = base + 0xc6#64 by bv_omega] at hP32
+  rw [bv64_add_ofNat_const base 0xc2#64 4 0xc6#64] at hP32
   refine step_bind (codeAt_from_block hBbe (relOff := 4) (len := 4) (by decide) (by decide)) hP32 (by sep_perm) ?_
   have hP33 := step_mov_mem64_imm_uninit (cfg := runCfg) (pc := base + 0xc6#64) (disp := -0x30#64)
     (imm := 0#64) (base := .rbp) (rb := rb28)
     (bs := [0x48#8, 0xc7#8, 0x45#8, 0xd0#8, 0x00#8, 0x00#8, 0x00#8, 0x00#8])
     (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, hrb28_rbp] at hP33
-  rw [show base + 0xc6#64 + BitVec.ofNat 64 8 = base + 0xce#64 by bv_omega] at hP33
+  rw [bv64_add_ofNat_const base 0xc6#64 8 0xce#64] at hP33
   refine step_bind (codeAt_from_block hBbe (relOff := 8) (len := 8) (by decide) (by decide)) hP33 (by sep_perm) ?_
   have hP34 := step_test_reg64_reg64 (cfg := runCfg) (pc := base + 0xce#64) (r1 := .r12) (r2 := .r12)
     (rb := rb28) (bs := [0x4d#8, 0x85#8, 0xe4#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, hrb28_r12] at hP34
-  rw [show base + 0xce#64 + BitVec.ofNat 64 3 = base + 0xd1#64 by bv_omega] at hP34
+  rw [bv64_add_ofNat_const base 0xce#64 3 0xd1#64] at hP34
   refine step_bind_exists_pure (codeAt_from_block hBbe (relOff := 16) (len := 3) (by decide) (by decide))
     hP34 (by sep_perm) fun rb29 hAg29 => ?_
   have hrb29_reg : ∀ r : Reg64, rb29.readReg64 r = rb28.readReg64 r := fun r =>
@@ -3641,25 +3617,25 @@ private theorem argsOs_prologue_init_vec {runCfg : RunCfg} {pl : LinkPlacement}
     (rb := rb29) (bs := [0x0f#8, 0x84#8, 0xd0#8, 0x00#8, 0x00#8, 0x00#8])
     (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, X86.evalCond, hrb29_zf, Bool.false_eq_true, ↓reduceIte] at hP35
-  rw [show base + 0xd1#64 + BitVec.ofNat 64 6 = base + 0xd7#64 by bv_omega] at hP35
+  rw [bv64_add_ofNat_const base 0xd1#64 6 0xd7#64] at hP35
   refine step_bind (codeAt_from_block hBbe (relOff := 19) (len := 6) (by decide) (by decide)) hP35 (by sep_perm) ?_
   have hP36 := step_mov_mem64_reg64_uninit (cfg := runCfg) (pc := base + 0xd7#64) (disp := -0x48#64)
     (base := .rbp) (src := .rcx) (rb := rb29) (bs := [0x48#8, 0x89#8, 0x4d#8, 0xb8#8])
     (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length, hrb29_reg, hrb28_rbp, hrb28_rcx] at hP36
-  rw [show base + 0xd7#64 + BitVec.ofNat 64 4 = base + 0xdb#64 by bv_omega] at hP36
+  rw [bv64_add_ofNat_const base 0xd7#64 4 0xdb#64] at hP36
   refine step_bind (codeAt_from_block hBbe (relOff := 25) (len := 4) (by decide) (by decide)) hP36 (by sep_perm) ?_
   have hP37 := step_mov_reg32_imm (cfg := runCfg) (pc := base + 0xdb#64) (imm := 2#64)
     (dst := .r14) (rb := rb29) (bs := [0x41#8, 0xbe#8, 0x02#8, 0x00#8, 0x00#8, 0x00#8])
     (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length] at hP37
-  rw [show base + 0xdb#64 + BitVec.ofNat 64 6 = base + 0xe1#64 by bv_omega] at hP37
+  rw [bv64_add_ofNat_const base 0xdb#64 6 0xe1#64] at hP37
   refine step_bind (codeAt_from_block hBbe (relOff := 29) (len := 6) (by decide) (by decide)) hP37 (by sep_perm) ?_
   let rb30 := rb29.writeReg64 .r14 (((2#64 : BitVec 64).truncate 32).zeroExtend 64)
   have hP38 := step_xor_reg32_self (cfg := runCfg) (pc := base + 0xe1#64) (r := .rbx) (rb := rb30)
     (bs := [0x31#8, 0xdb#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length] at hP38
-  rw [show base + 0xe1#64 + BitVec.ofNat 64 2 = base + 0xe3#64 by bv_omega] at hP38
+  rw [bv64_add_ofNat_const base 0xe1#64 2 0xe3#64] at hP38
   refine step_bind_exists_pure (codeAt_from_block hBbe (relOff := 35) (len := 2) (by decide) (by decide))
     hP38 (by sep_perm) fun rb31 hAg31 => ?_
   have hrb31_reg : ∀ r : Reg64, rb31.readReg64 r = (rb30.writeReg64 .rbx 0#64).readReg64 r := fun r =>
@@ -3675,13 +3651,13 @@ private theorem argsOs_prologue_init_vec {runCfg : RunCfg} {pl : LinkPlacement}
   have hrb31_r12 : rb31.readReg64 .r12 = BitVec.ofNat 64 n := by
     rw [hrb31_reg]; simp [rb30, readReg64_writeReg64_of_ne, hrb29_reg, hrb28_r12]
   simp only [List.length, hrb31_rbp, hrb31_r12] at hP39
-  rw [show base + 0xe3#64 + BitVec.ofNat 64 4 = base + 0xe7#64 by bv_omega] at hP39
+  rw [bv64_add_ofNat_const base 0xe3#64 4 0xe7#64] at hP39
   refine step_bind (codeAt_from_block hBbe (relOff := 37) (len := 4) (by decide) (by decide)) hP39 (by sep_perm) ?_
   -- 0xe7: jmp +0x2d → 0x116
   have hP40 := step_jmp_rel (cfg := runCfg) (pc := base + 0xe7#64) (disp := 0x2d#64)
     (rb := rb31) (bs := [0xeb#8, 0x2d#8]) (hNoExt _) (by decide) (by decide) (by decide)
   simp only [List.length] at hP40
-  rw [show base + 0xe7#64 + BitVec.ofNat 64 2 + 0x2d#64 = base + 0x116#64 by bv_omega] at hP40
+  rw [show base + 0xe7#64 + BitVec.ofNat 64 2 + 0x2d#64 = base + 0x116#64 from by rw [bv64_add_ofNat_const base 0xe7#64 2 (0xe7#64 + BitVec.ofNat 64 2) rfl, bv64_add_add_const base _ 0x2d#64 0x116#64]] at hP40
   have hWith := step_with_code (C := X86.codeAt base slice)
     (codeAt_from_block hBbe (relOff := 41) (len := 2) (by decide) (by decide)) hP40
   have hInv : rb31.readReg64 .rbp = rbp ∧ rb31.readReg64 .rsp = rsp0 - 104#64 ∧

@@ -20,8 +20,8 @@ The repository is organized as layered, single-ISA-isolable standalone Lake pack
   loaders (`Arm64`), AArch64 CLI codec spec (`Specs`), and opt-in subroutine DSL (`SpecsDsl`).
 - `X86/lakefile.toml` (`x86`, requires `asm-core`): trusted x86-64 ISA semantics, ELF/object
   loaders (`X86`), and opt-in subroutine DSL (`SpecsX86`).
-- `ProofLib/Core/lakefile.toml` (`prooflib-core`, requires `asm-core`): ISA-agnostic shared proof
-  foundation (`Iris`, `ProofLibSolversCore`, `ProofLibBVCore`, `ProofLibCore`, plus opt-in
+- `ProofLib/Core/lakefile.toml` (`prooflib-core`, requires `asm-core` and upstream `iris`): ISA-agnostic shared proof
+  foundation (`ProofLibSolversCore`, `ProofLibBVCore`, `ProofLibCore`, plus opt-in
   `ProofLibCoreV4`, `ProofLibCoreV5`, `ProofLibFastExecCore`, and `ProofLibCoreTesting`).
 - `ProofLib/Arm64/lakefile.toml` (`prooflib-arm64`, requires `arm64` and `prooflib-core`): AArch64
   verification tactics, symbolic execution, separation logic (`ProofLib`, plus opt-in
@@ -35,7 +35,7 @@ The repository is organized as layered, single-ISA-isolable standalone Lake pack
 - `VerifiedLibraries/`: split into pure-TOML `VerifiedLibraries/Core` (`verified-libraries-core`,
   zero ISA deps), `VerifiedLibraries/Arm64` (`verified-libraries-arm64`, public AArch64 runtime
   libraries: `Musl`, `MuslRust`, `Mallocng`, `RustStd`, `CxxAbi`, `Libcxx`),
-  `VerifiedLibraries/Arm64Internal` (`verified-libraries-arm64-internal`), `VerifiedLibraries/X86`
+  `VerifiedLibraries/X86`
   (`verified-libraries-x86`, zero Arm64 deps), and
   `VerifiedLibraries/Alloc` (`verified-alloc`).
 - `Equivalence/lakefile.toml` (`equivalence`, requires `prooflib-arm64`): program-equivalence
@@ -93,7 +93,6 @@ def workspaceSubpackageDirs (dir : FilePath) : Array FilePath := #[
   dir / "ProofLib" / "X86",
   dir / "VerifiedLibraries" / "Core",
   dir / "VerifiedLibraries" / "Arm64",
-  dir / "VerifiedLibraries" / "Arm64Internal",
   dir / "VerifiedLibraries" / "X86",
   dir / "VerifiedLibraries" / "Alloc",
   dir / "VerifiedLibraries",
@@ -104,7 +103,6 @@ def workspaceSubpackageDirs (dir : FilePath) : Array FilePath := #[
 def lakeExportsSubpackageDirs (dir : FilePath) : Array FilePath := #[
   dir,
   dir / "VerifiedLibraries" / "Arm64",
-  dir / "VerifiedLibraries" / "Arm64Internal",
   dir / "VerifiedLibraries" / "X86",
   dir / "VerifiedLibraries" / "Alloc",
   dir / "VerifiedLibraries"
@@ -121,7 +119,6 @@ def sanitizeSubpackageBuilds (dir : FilePath) : IO Unit := do
   for ext in #["olean", "olean.hash", "ilean", "ilean.hash", "trace"] do
     removeFileIfExists ((rootLibLean / "AsmCore").withExtension ext)
     removeFileIfExists ((rootLibLean / "Arm64").withExtension ext)
-    removeFileIfExists ((rootLibLean / "Arm64" / "Legacy").withExtension ext)
     removeFileIfExists ((rootLibLean / "X86").withExtension ext)
     removeFileIfExists ((rootLibLean / "Specs").withExtension ext)
     removeFileIfExists ((rootLibLean / "Specs" / "Codec").withExtension ext)
@@ -135,7 +132,6 @@ def sanitizeSubpackageBuilds (dir : FilePath) : IO Unit := do
   for ext in #["c", "setup.json"] do
     removeFileIfExists ((rootIr / "AsmCore").withExtension ext)
     removeFileIfExists ((rootIr / "Arm64").withExtension ext)
-    removeFileIfExists ((rootIr / "Arm64" / "Legacy").withExtension ext)
     removeFileIfExists ((rootIr / "X86").withExtension ext)
     removeFileIfExists ((rootIr / "Specs").withExtension ext)
     removeFileIfExists ((rootIr / "Specs" / "Codec").withExtension ext)
@@ -150,8 +146,6 @@ def sanitizeSubpackageBuilds (dir : FilePath) : IO Unit := do
   removeDirAllIfExists (rootIr / "AsmCore")
   removeDirAllIfExists (rootLibLean / "Arm64" / "Trusted")
   removeDirAllIfExists (rootIr / "Arm64" / "Trusted")
-  removeDirAllIfExists (rootLibLean / "Arm64" / "Legacy")
-  removeDirAllIfExists (rootIr / "Arm64" / "Legacy")
   removeDirAllIfExists (rootLibLean / "X86")
   removeDirAllIfExists (rootIr / "X86")
   removeDirAllIfExists (rootLibLean / "Specs")
@@ -229,7 +223,7 @@ def checkNoActiveLakeBuild (dir : FilePath) : IO (Option String) := do
   return none
 
 /-- Scan all workspace package build directories (`AsmCore`, `Arm64`, `Arm64/Testing`, `X86`,
-`X86/Testing`, `ProofLib/{Core,Arm64,X86}`, `VerifiedLibraries/{Core,Arm64,Arm64Internal,X86,Alloc}`,
+`X86/Testing`, `ProofLib/{Core,Arm64,X86}`, `VerifiedLibraries/{Core,Arm64,X86,Alloc}`,
 `Equivalence`, `.lake/build`, and `CaseStudies/*/.lake/build`), remove stray subpackage artifacts
 from root `.lake/build`, and evict any module whose `.olean`, `.olean.hash`, `.ilean`,
 `.ilean.hash`, `.trace`, or `ir/*.c` artifacts are missing or out of sync.
@@ -264,9 +258,3 @@ require «prooflib-arm64» from "ProofLib/Arm64"
 meta if get_config? env = some "dev" then
 require «doc-gen4» from git
   "https://github.com/leanprover/doc-gen4" @ "v4.37.0"
-
-/-- No-op root `rustExports` target for backward compatibility (`VerifiedLibraries` and each
-`CaseStudies/<Lib>` package own their own `rustExports` target). -/
-target rustExports _pkg : Array FilePath := Job.async do
-  setTraceCaption "rustExports"
-  return #[]

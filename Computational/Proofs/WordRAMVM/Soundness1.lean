@@ -1582,6 +1582,124 @@ private theorem wordsFor_eq_div {w n : Nat} (hw : 0 < w) :
 
 /-- Exact deterministic `BlockSpec` for `initInputCopy1`: establishes `VMStateRel` at
 `stage1InitVMState` with zeroed Bank 0 and preserved adversary registers `≥ 16`. -/
+private theorem initInputCopy1_vmStateRel {r : Nat}
+    {w vmBase : Nat} {layout : VMLayout} {prog : VMProg}
+    (entryFnId fp₀ hp₀ : Nat) (bs : List Bool)
+    (hWF : layout.WellFormed prog)
+    (hFrame16 : 16 ≤ layout.frameBase)
+    (hWsLen : (packBits w bs).length = wordsFor w bs.length)
+    (hInSmall : wordsFor w bs.length + 1 ≤ vmBase)
+    {c0 c2 c4 c5 : RAMCfg r} (hQ0 : c0.queries = 0) (hq5 : c5.queries = c0.queries)
+    (hRel0 : VMStateRel vmBase layout prog
+      (initVMState hp₀ (writeWords (fun _ => 0) 0 (bs.length :: packBits w bs)) c0.queries vmBase layout.frameBase) c0)
+    (hPost2_mem : c2.data.mem = memCopyRange c0.data.mem c0.data.mem (vmBase + layout.frameBase + hp₀) 1 (wordsFor w bs.length))
+    (hPost4_mem : c4.data.mem = zeroRangeMem c2.data.mem 0 (wordsFor w bs.length + 1))
+    (hmem5 : c5.data.mem = Function.update
+      (Function.update
+        (Function.update
+          (Function.update
+            (Function.update c4.data.mem (vmBase + 0) entryFnId)
+            (vmBase + 2) fp₀)
+          (vmBase + 3) (hp₀ + wordsFor w bs.length))
+        (vmBase + layout.frameBase + fp₀ + 1) hp₀)
+      (vmBase + layout.frameBase + fp₀ + 2) bs.length) :
+    VMStateRel vmBase layout prog (stage1InitVMState w entryFnId fp₀ hp₀ bs) c5 := by
+  set nw := wordsFor w bs.length
+  have hMemAbove : ∀ a, vmBase ≤ a → c4.data.mem a = c2.data.mem a := by
+    intro a ha; rw [hPost4_mem]
+    simp [zeroRangeMem, show ¬ (a < nw + 1) by clear * - ha hInSmall; omega]
+  have hMemLowVm : ∀ a, vmBase ≤ a → a < vmBase + layout.frameBase → c4.data.mem a = c0.data.mem a := by
+    intro a ha1 ha2
+    rw [hMemAbove a ha1, hPost2_mem]
+    simp [memCopyRange, show ¬ (vmBase + layout.frameBase + hp₀ ≤ a ∧ a < vmBase + layout.frameBase + hp₀ + nw) by
+      clear * - ha2; omega]
+  have hLowOther : ∀ a, vmBase ≤ a → a < vmBase + layout.frameBase →
+      a ≠ vmBase + 0 → a ≠ vmBase + 2 → a ≠ vmBase + 3 → c5.data.mem a = c0.data.mem a := by
+    intro a ha1 ha2 hne0 hne2 hne3
+    rw [hmem5]; simp only [Function.update_apply]
+    split_ifs <;> try omega
+    exact hMemLowVm a ha1 ha2
+  have hLowSlot : ∀ k, k < 14 → k ≠ 0 → k ≠ 2 → k ≠ 3 → c5.data.mem (vmBase + k) = c0.data.mem (vmBase + k) :=
+    fun k hk h0 h2 h3 => hLowOther (vmBase + k) (Nat.le_add_right _ _)
+      (by clear * - hFrame16 hk; omega) (by clear * - h0; omega) (by clear * - h2; omega) (by clear * - h3; omega)
+  refine
+    { curFn := by
+        rw [hmem5]; simp only [stage1InitVMState, Function.update_apply]
+        split_ifs <;> first | rfl | omega
+      pc := by rw [hLowSlot 1 (by decide) (by decide) (by decide) (by decide), hRel0.pc]; rfl
+      fp := by
+        rw [hmem5]; simp only [stage1InitVMState, Function.update_apply]
+        split_ifs <;> first | rfl | omega
+      hp := by
+        rw [hmem5]; simp only [stage1InitVMState, Function.update_apply, hWsLen]
+        split_ifs <;> first | rfl | omega
+      advSite := by rw [hLowSlot 4 (by decide) (by decide) (by decide) (by decide), hRel0.advSite]; rfl
+      qPtr := by rw [hLowSlot 5 (by decide) (by decide) (by decide) (by decide), hRel0.qPtr]; rfl
+      qLen := by rw [hLowSlot 6 (by decide) (by decide) (by decide) (by decide), hRel0.qLen]; rfl
+      outPtr := by rw [hLowSlot 7 (by decide) (by decide) (by decide) (by decide), hRel0.outPtr]; rfl
+      outLen := by rw [hLowSlot 8 (by decide) (by decide) (by decide) (by decide), hRel0.outLen]; rfl
+      csp := by rw [hLowSlot 9 (by decide) (by decide) (by decide) (by decide), hRel0.csp]; rfl
+      fnTableSlot := by rw [hLowSlot 10 (by decide) (by decide) (by decide) (by decide), hRel0.fnTableSlot]
+      codeSlot := by rw [hLowSlot 11 (by decide) (by decide) (by decide) (by decide), hRel0.codeSlot]
+      callStackSlot := by rw [hLowSlot 12 (by decide) (by decide) (by decide) (by decide), hRel0.callStackSlot]
+      frameSlot := by rw [hLowSlot 13 (by decide) (by decide) (by decide) (by decide), hRel0.frameSlot]
+      progLoaded := by
+        refine programLoaded_congr hWF hRel0.progLoaded fun a ha1 ha2 => ?_
+        have h16 := hWF.fnTable_ge; have hfr := hWF.frame_ge
+        exact hLowOther a (by clear * - ha1; omega) (by clear * - ha2 hfr; omega)
+          (by clear * - ha1 h16; omega) (by clear * - ha1 h16; omega) (by clear * - ha1 h16; omega)
+      stackLoaded := by simp [stage1InitVMState, InterpreterBulk.CallStackLoaded]
+      dataMem := fun a => by
+        rw [hmem5]; simp only [stage1InitVMState]
+        by_cases ha2 : a = fp₀ + 2
+        · subst ha2; simp [show vmBase + layout.frameBase + (fp₀ + 2) = vmBase + layout.frameBase + fp₀ + 2 by clear * -; omega]
+        · rw [Function.update_of_ne (by clear * - ha2; omega), Function.update_of_ne ha2]
+          by_cases ha1 : a = fp₀ + 1
+          · subst ha1; simp [show vmBase + layout.frameBase + (fp₀ + 1) = vmBase + layout.frameBase + fp₀ + 1 by clear * -; omega]
+          · rw [Function.update_of_ne (by clear * - ha1; omega), Function.update_of_ne ha1]
+            simp only [
+              Function.update_of_ne (show vmBase + layout.frameBase + a ≠ vmBase + 3 by clear * - hFrame16; omega),
+              Function.update_of_ne (show vmBase + layout.frameBase + a ≠ vmBase + 2 by clear * - hFrame16; omega),
+              Function.update_of_ne (show vmBase + layout.frameBase + a ≠ vmBase + 0 by clear * - hFrame16; omega)]
+            rw [hMemAbove _ (by clear * -; omega), hPost2_mem]
+            unfold memCopyRange
+            by_cases hin : hp₀ ≤ a ∧ a < hp₀ + nw
+            · have hcond : vmBase + layout.frameBase + hp₀ ≤ vmBase + layout.frameBase + a ∧
+                  vmBase + layout.frameBase + a < vmBase + layout.frameBase + hp₀ + nw := by clear * - hin; omega
+              simp only [hcond, and_self, ↓reduceIte]
+              have hidx : 1 + (vmBase + layout.frameBase + a - (vmBase + layout.frameBase + hp₀)) =
+                  0 + (1 + (a - hp₀)) := by clear * - hin; omega
+              rw [hidx, hRel0.bank0Mem _ (by clear * - hin hInSmall; omega)]; dsimp only [initVMState]
+              have hget1 := writeWords_get_in (fun _ => 0) 0 (bs.length :: packBits w bs)
+                (i := 1 + (a - hp₀)) (by simp [hWsLen]; clear * - hin; omega)
+              rw [hget1]
+              have hget2 := writeWords_get_in (fun _ => 0) hp₀ (packBits w bs)
+                (i := a - hp₀) (by rw [hWsLen]; clear * - hin; omega)
+              rw [show hp₀ + (a - hp₀) = a by clear * - hin; omega] at hget2
+              rw [hget2]; simp [Nat.add_comm]
+            · have hcond : ¬ (vmBase + layout.frameBase + hp₀ ≤ vmBase + layout.frameBase + a ∧
+                  vmBase + layout.frameBase + a < vmBase + layout.frameBase + hp₀ + nw) := by clear * - hin; omega
+              simp only [hcond, ↓reduceIte]
+              rw [hRel0.dataMem a]; dsimp only [initVMState]
+              have h0 := writeWords_get_out (fun _ => 0) 0 (bs.length :: packBits w bs)
+                (x := vmBase + layout.frameBase + a) (by simp [hWsLen]; clear * - hInSmall; omega)
+              have h1 := writeWords_get_out (fun _ => 0) hp₀ (packBits w bs)
+                (x := a) (by rw [hWsLen]; clear * - hin; omega)
+              rw [h0, h1]
+      bank0Mem := fun a ha => by
+        rw [hmem5]; simp only [stage1InitVMState, Function.update_apply]
+        split_ifs <;> try omega
+        rw [hPost4_mem]; unfold zeroRangeMem
+        by_cases hlt : a < nw + 1
+        · simp [hlt]
+        · simp only [show ¬ (0 ≤ a ∧ a < 0 + (nw + 1)) by clear * - hlt; omega, ↓reduceIte]
+          rw [hPost2_mem]; unfold memCopyRange
+          simp only [show ¬ (vmBase + layout.frameBase + hp₀ ≤ a ∧ a < vmBase + layout.frameBase + hp₀ + nw) by
+            clear * - ha; omega, ↓reduceIte]
+          rw [hRel0.bank0Mem a ha]; dsimp only [initVMState]
+          exact writeWords_get_out (fun _ => 0) 0 (bs.length :: packBits w bs) (by simp [hWsLen]; clear * - hlt; omega)
+      queriesEq := by rw [hq5, hQ0]; rfl }
+
 theorem initInputCopy1_spec {ι : Type} {spec : OracleSpec ι}
     [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
     {r : Nat} (hr : 16 ≤ r) {w vmBase : Nat} (hw64 : 64 ≤ w) {M : RAMMacros}
@@ -1604,46 +1722,44 @@ theorem initInputCopy1_spec {ι : Type} {spec : OracleSpec ι}
         c'.queries = c0.queries ∧
         (∀ i : Fin r, 16 ≤ i.val → c'.data.regs i = c0.data.regs i))
       (12 * wordsFor w bs.length + 39) (fun _ => pure (some cEnd)) := by
-  have hwPos : 0 < w := by omega
-  have hw2 : 2 ≤ w := by omega
+  have hwPos : 0 < w := by clear * - hw64; omega
+  have hw2 : 2 ≤ w := by clear * - hw64; omega
   let nw := wordsFor w bs.length
   have hWsLen : (packBits w bs).length = nw := packBits_length hwPos bs
   have hFrame16 : 16 ≤ layout.frameBase := by
-    have := hWF.fnTable_ge; have := hWF.code_ge; have := hWF.callStack_ge; have := hWF.frame_ge; omega
-  have hFitsW : Fits w w := by unfold Fits; have := Nat.lt_two_pow_self (n := w); omega
+    have h1 := hWF.fnTable_ge; have h2 := hWF.code_ge; have h3 := hWF.callStack_ge; have h4 := hWF.frame_ge
+    clear * - h1 h2 h3 h4; omega
+  have hFitsW : Fits w w := by unfold Fits; have h := Nat.lt_two_pow_self (n := w); clear * - h; omega
   have hFits0 : Fits w 0 := fits_le (Nat.zero_le _) hFitsW
-  have hFits1 : Fits w 1 := fits_le (by omega) hFitsW
-  have hFitsW1 : Fits w (w - 1) := fits_le (by omega) hFitsW
+  have hFits1 : Fits w 1 := fits_le (by clear * - hw64; omega) hFitsW
+  have hFitsW1 : Fits w (w - 1) := fits_le (Nat.sub_le _ _) hFitsW
   have hFitsDiv : Fits w ((bs.length + (w - 1)) / w) :=
     fits_le (Nat.div_le_self _ _) hFitLen
   have hDivEq : (bs.length + (w - 1)) / w = nw := (wordsFor_eq_div hwPos).symm
-  have hFitsDst : Fits w (vmBase + layout.frameBase + hp₀) := fits_le (by omega) hFitFrameHP
+  have hFitsDst : Fits w (vmBase + layout.frameBase + hp₀) := fits_le (Nat.le_add_right _ _) hFitFrameHP
   have hMem0 : c0.data.mem 0 = bs.length := by
-    rw [hRel0.bank0Mem 0 (by omega)]
+    rw [hRel0.bank0Mem 0 (by clear * - hInSmall; omega)]
     exact writeWords_get_in (fun _ => 0) 0 (bs.length :: packBits w bs) (i := 0) (by simp)
+  let r0 := vmReg hr 0 (by decide); let r1 := vmReg hr 1 (by decide)
+  let r2 := vmReg hr 2 (by decide); let r3 := vmReg hr 3 (by decide)
+  let r6 := vmReg hr 6 (by decide); let r7 := vmReg hr 7 (by decide)
+  let r8 := vmReg hr 8 (by decide)
   let blk1 : RAMProgram r :=
-    [ .const (vmReg hr 0 (by omega)) 0, .load (vmReg hr 1 (by omega)) (vmReg hr 0 (by omega)),
-      .const (vmReg hr 2 (by omega)) (w - 1), .bin .add (vmReg hr 8 (by omega)) (vmReg hr 1 (by omega)) (vmReg hr 2 (by omega)),
-      .const (vmReg hr 2 (by omega)) w, .bin .div (vmReg hr 8 (by omega)) (vmReg hr 8 (by omega)) (vmReg hr 2 (by omega)),
-      .copy (vmReg hr 3 (by omega)) (vmReg hr 8 (by omega)),
-      .const (vmReg hr 6 (by omega)) (vmBase + layout.frameBase + hp₀),
-      .const (vmReg hr 7 (by omega)) 1 ]
+    [ .const r0 0, .load r1 r0,
+      .const r2 (w - 1), .bin .add r8 r1 r2,
+      .const r2 w, .bin .div r8 r8 r2,
+      .copy r3 r8,
+      .const r6 (vmBase + layout.frameBase + hp₀),
+      .const r7 1 ]
   let blk3 : RAMProgram r :=
-    [ .const (vmReg hr 6 (by omega)) 0, .const (vmReg hr 2 (by omega)) 1,
-      .bin .add (vmReg hr 8 (by omega)) (vmReg hr 3 (by omega)) (vmReg hr 2 (by omega)) ]
+    [ .const r6 0, .const r2 1,
+      .bin .add r8 r3 r2 ]
   let blk5 : RAMProgram r :=
-    [ .const (vmReg hr 0 (by omega)) (vmBase + 0), .const (vmReg hr 2 (by omega)) entryFnId,
-      .store (vmReg hr 0 (by omega)) (vmReg hr 2 (by omega)),
-      .const (vmReg hr 0 (by omega)) (vmBase + 2), .const (vmReg hr 2 (by omega)) fp₀,
-      .store (vmReg hr 0 (by omega)) (vmReg hr 2 (by omega)),
-      .const (vmReg hr 0 (by omega)) (vmBase + 3), .const (vmReg hr 2 (by omega)) hp₀,
-      .bin .add (vmReg hr 2 (by omega)) (vmReg hr 2 (by omega)) (vmReg hr 3 (by omega)),
-      .store (vmReg hr 0 (by omega)) (vmReg hr 2 (by omega)),
-      .const (vmReg hr 0 (by omega)) (vmBase + layout.frameBase + fp₀ + 1),
-      .const (vmReg hr 2 (by omega)) hp₀,
-      .store (vmReg hr 0 (by omega)) (vmReg hr 2 (by omega)),
-      .const (vmReg hr 0 (by omega)) (vmBase + layout.frameBase + fp₀ + 2),
-      .store (vmReg hr 0 (by omega)) (vmReg hr 1 (by omega)) ]
+    [ .const r0 (vmBase + 0), .const r2 entryFnId, .store r0 r2,
+      .const r0 (vmBase + 2), .const r2 fp₀, .store r0 r2,
+      .const r0 (vmBase + 3), .const r2 hp₀, .bin .add r2 r2 r3, .store r0 r2,
+      .const r0 (vmBase + layout.frameBase + fp₀ + 1), .const r2 hp₀, .store r0 r2,
+      .const r0 (vmBase + layout.frameBase + fp₀ + 2), .store r0 r1 ]
   have hBlk1 : BlockAt p o blk1 := hBlk.left.left.left.left
   have hBlkCopy : BlockAt p (o + 9) (copyFwdProg hr (o + 9)) := by
     have h := hBlk.left.left.left.right
@@ -1664,30 +1780,28 @@ theorem initInputCopy1_spec {ι : Type} {spec : OracleSpec ι}
   -- Step 1: straight-line prefix (9 insns)
   have hExec1 : ∃ c1, straightExec w blk1 c0 = some c1 ∧
       c1.pc = o + 9 ∧ c1.data.mem = c0.data.mem ∧ c1.queries = c0.queries ∧
-      c1.data.regs (vmReg hr 1 (by omega)) = bs.length ∧
-      c1.data.regs (vmReg hr 3 (by omega)) = nw ∧
-      c1.data.regs (vmReg hr 6 (by omega)) = vmBase + layout.frameBase + hp₀ ∧
-      c1.data.regs (vmReg hr 7 (by omega)) = 1 ∧
-      c1.data.regs (vmReg hr 8 (by omega)) = nw ∧
+      c1.data.regs r1 = bs.length ∧ c1.data.regs r3 = nw ∧
+      c1.data.regs r6 = vmBase + layout.frameBase + hp₀ ∧
+      c1.data.regs r7 = 1 ∧ c1.data.regs r8 = nw ∧
       (∀ i : Fin r, 16 ≤ i.val → c1.data.regs i = c0.data.regs i) := by
     have hE : ∃ c1, straightExec w blk1 c0 = some c1 := by
       simp [blk1, straightExec, straightStep, adv, RAMData.set, RAMBinOp.eval,
-        vmReg, hFits0, hFitsW1, hFitsW, hFitsDst, hFits1,
+        r0, r1, r2, r3, r6, r7, r8, vmReg, hFits0, hFitsW1, hFitsW, hFitsDst, hFits1,
         hMem0, hFitLen, hFitsDiv]
     obtain ⟨c1, hc1⟩ := hE
     have hEq : c1 = _ := Option.some.inj (by
       simpa [blk1, straightExec, straightStep, adv, RAMData.set, RAMBinOp.eval,
-        Function.update_apply, vmReg, hFits0, hFitsW1, hFitsW, hFitsDst, hFits1,
+        Function.update_apply, r0, r1, r2, r3, r6, r7, r8, vmReg, hFits0, hFitsW1, hFitsW, hFitsDst, hFits1,
         hMem0, hFitLen, hFitsDiv] using hc1.symm)
     refine ⟨c1, hc1, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · rw [hEq]; simp [hpc0]
     · rw [hEq]
     · rw [hEq]
-    · rw [hEq]; simp [vmReg]
-    · rw [hEq]; simp [vmReg, hDivEq]
-    · rw [hEq]; simp [vmReg]
-    · rw [hEq]; simp [vmReg]
-    · rw [hEq]; simp [vmReg, hDivEq]
+    · rw [hEq]; simp [r1, vmReg]
+    · rw [hEq]; simp [r3, vmReg, hDivEq]
+    · rw [hEq]; simp [r6, vmReg]
+    · rw [hEq]; simp [r7, vmReg]
+    · rw [hEq]; simp [r8, vmReg, hDivEq]
     · intro i hi; rw [hEq]; dsimp only
       repeat rw [update_fin_lt16 (by simp) hi]
   obtain ⟨c1, hE1, hpc1, hmem1, hq1, hr1_1, hr3_1, hr6_1, hr7_1, hr8_1, hregs1⟩ := hExec1
@@ -1695,7 +1809,7 @@ theorem initInputCopy1_spec {ι : Type} {spec : OracleSpec ι}
   -- Step 2: copyFwdProg (9 insns, 7*nw + 3 steps)
   obtain ⟨gCopy, hCopy⟩ := copyFwdProg_spec (spec := spec) hr hw2 (M := M) hBlkCopy
     c1.data.mem c1.data.regs (vmBase + layout.frameBase + hp₀) 1 nw
-    hFitFrameHP (fits_le (by omega) hFitFrameHP) (Or.inr (by omega))
+    hFitFrameHP (fits_le (by dsimp only [nw]; clear * - hInSmall; omega) hFitFrameHP) (Or.inr (by dsimp only [nw]; clear * - hInSmall; omega))
   let c2 := gCopy c1
   have hCopy' : BlockSpec (spec := spec) w M p (o + 9) 9
       (fun c => c = c1) (fun _ c' => c' = c2) (7 * nw + 3) (fun _ => pure (some c2)) := by
@@ -1710,42 +1824,39 @@ theorem initInputCopy1_spec {ι : Type} {spec : OracleSpec ι}
   have hPost2 : c2.pc = o + 18 ∧
       c2.data.mem = memCopyRange c0.data.mem c0.data.mem (vmBase + layout.frameBase + hp₀) 1 nw ∧
       c2.queries = c0.queries ∧
-      c2.data.regs (vmReg hr 1 (by omega)) = bs.length ∧
-      c2.data.regs (vmReg hr 3 (by omega)) = nw ∧
+      c2.data.regs r1 = bs.length ∧ c2.data.regs r3 = nw ∧
       (∀ i : Fin r, 16 ≤ i.val → c2.data.regs i = c0.data.regs i) := by
     have hP := hCopy.post c1 ⟨hpc1, rfl, rfl, hr6_1, hr7_1, hr8_1⟩ c2 (by simp [c2])
     rcases hP.1 with ⟨hpc2, _, hmem2, hq2, hregs2⟩
-    refine ⟨by omega, hmem1 ▸ hmem2, hq1 ▸ hq2, ?_, ?_, ?_⟩
-    · rw [hregs2 _ (Or.inl (by simp [vmReg])), hr1_1]
-    · rw [hregs2 _ (Or.inl (by simp [vmReg])), hr3_1]
-    · intro i hi; rw [hregs2 i (Or.inr (by omega)), hregs1 i hi]
+    refine ⟨by clear * - hpc2; omega, hmem1 ▸ hmem2, hq1 ▸ hq2, ?_, ?_, ?_⟩
+    · rw [hregs2 _ (Or.inl (by simp [r1, vmReg])), hr1_1]
+    · rw [hregs2 _ (Or.inl (by simp [r3, vmReg])), hr3_1]
+    · intro i hi; rw [hregs2 i (Or.inr (by clear * - hi; omega)), hregs1 i hi]
   -- Step 3: setup zeroRangeProg (3 insns)
-  have hFitsNw1 : Fits w (nw + 1) := fits_le (by omega) hFitFrameHP
+  have hFitsNw1 : Fits w (nw + 1) := fits_le (by dsimp only [nw]; clear * - hInSmall; omega) hFitFrameHP
   have hExec3 : ∃ c3, straightExec w blk3 c2 = some c3 ∧
       c3.pc = o + 21 ∧ c3.data.mem = c2.data.mem ∧ c3.queries = c0.queries ∧
-      c3.data.regs (vmReg hr 1 (by omega)) = bs.length ∧
-      c3.data.regs (vmReg hr 3 (by omega)) = nw ∧
-      c3.data.regs (vmReg hr 6 (by omega)) = 0 ∧
-      c3.data.regs (vmReg hr 8 (by omega)) = nw + 1 ∧
+      c3.data.regs r1 = bs.length ∧ c3.data.regs r3 = nw ∧
+      c3.data.regs r6 = 0 ∧ c3.data.regs r8 = nw + 1 ∧
       (∀ i : Fin r, 16 ≤ i.val → c3.data.regs i = c0.data.regs i) := by
     have hr1_2 := hPost2.2.2.2.1
     have hr3_2 := hPost2.2.2.2.2.1
-    simp only [vmReg] at hr1_2 hr3_2
+    simp only [r1, r3, vmReg] at hr1_2 hr3_2
     have hE : ∃ c3, straightExec w blk3 c2 = some c3 := by
       simp [blk3, straightExec, straightStep, adv, RAMData.set, RAMBinOp.eval,
-        vmReg, hFits0, hFits1, hr3_2, hFitsNw1]
+        r2, r3, r6, r8, vmReg, hFits0, hFits1, hr3_2, hFitsNw1]
     obtain ⟨c3, hc3⟩ := hE
     have hEq : c3 = _ := Option.some.inj (by
       simpa [blk3, straightExec, straightStep, adv, RAMData.set, RAMBinOp.eval,
-        Function.update_apply, vmReg, hFits0, hFits1, hr3_2, hFitsNw1] using hc3.symm)
+        Function.update_apply, r2, r3, r6, r8, vmReg, hFits0, hFits1, hr3_2, hFitsNw1] using hc3.symm)
     refine ⟨c3, hc3, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · rw [hEq]; simp [hPost2.1]
     · rw [hEq]
     · rw [hEq]; exact hPost2.2.2.1
-    · rw [hEq]; simp [vmReg, hr1_2]
-    · rw [hEq]; simp [vmReg, hr3_2]
-    · rw [hEq]; simp [vmReg]
-    · rw [hEq]; simp [vmReg]
+    · rw [hEq]; simp [r1, vmReg, hr1_2]
+    · rw [hEq]; simp [r3, vmReg, hr3_2]
+    · rw [hEq]; simp [r6, vmReg]
+    · rw [hEq]; simp [r8, vmReg]
     · intro i hi; rw [hEq]; dsimp only
       repeat rw [update_fin_lt16 (by simp) hi]
       exact hPost2.2.2.2.2.2 i hi
@@ -1758,24 +1869,23 @@ theorem initInputCopy1_spec {ι : Type} {spec : OracleSpec ι}
   have hPost4 : c4.pc = o + 29 ∧
       c4.data.mem = zeroRangeMem c2.data.mem 0 (nw + 1) ∧
       c4.queries = c0.queries ∧
-      c4.data.regs (vmReg hr 1 (by omega)) = bs.length ∧
-      c4.data.regs (vmReg hr 3 (by omega)) = nw ∧
+      c4.data.regs r1 = bs.length ∧ c4.data.regs r3 = nw ∧
       (∀ i : Fin r, 16 ≤ i.val → c4.data.regs i = c0.data.regs i) := by
     have hP := hZero.post c3 ⟨hpc3, rfl, rfl, hr6_3, hr8_3⟩ c4 (by simp [c4])
     rcases hP.1 with ⟨hpc4, _, hmem4, hq4, hregs4⟩
-    refine ⟨by omega, hmem3 ▸ hmem4, hq3 ▸ hq4, ?_, ?_, ?_⟩
-    · rw [hregs4 _ (Or.inl (by simp [vmReg])), hr1_3]
-    · rw [hregs4 _ (Or.inl (by simp [vmReg])), hr3_3]
-    · intro i hi; rw [hregs4 i (Or.inr (by omega)), hregs3 i hi]
+    refine ⟨by clear * - hpc4; omega, hmem3 ▸ hmem4, hq3 ▸ hq4, ?_, ?_, ?_⟩
+    · rw [hregs4 _ (Or.inl (by simp [r1, vmReg])), hr1_3]
+    · rw [hregs4 _ (Or.inl (by simp [r3, vmReg])), hr3_3]
+    · intro i hi; rw [hregs4 i (Or.inr (by clear * - hi; omega)), hregs3 i hi]
   -- Step 5: suffix storing control slots & entry regs (15 insns)
-  have hFitsVm0 : Fits w vmBase := fits_le (by omega) hFitFrameHP
-  have hFitsVm2 : Fits w (vmBase + 2) := fits_le (by omega) hFitFrameHP
-  have hFitsVm3 : Fits w (vmBase + 3) := fits_le (by omega) hFitFrameHP
-  have hFitsFp0 : Fits w fp₀ := fits_le (by omega) hFitFrameHP
-  have hFitsHp0 : Fits w hp₀ := fits_le (by omega) hFitFrameHP
-  have hFitsHp1 : Fits w (hp₀ + nw) := fits_le (by omega) hFitFrameHP
-  have hFitsR1Addr : Fits w (vmBase + layout.frameBase + fp₀ + 1) := fits_le (by omega) hFitFrameHP
-  have hFitsR2Addr : Fits w (vmBase + layout.frameBase + fp₀ + 2) := fits_le (by omega) hFitFrameHP
+  have hFitsVm0 : Fits w vmBase := fits_le (by clear * -; omega) hFitFrameHP
+  have hFitsVm2 : Fits w (vmBase + 2) := fits_le (by clear * - hFrame16; omega) hFitFrameHP
+  have hFitsVm3 : Fits w (vmBase + 3) := fits_le (by clear * - hFrame16; omega) hFitFrameHP
+  have hFitsFp0 : Fits w fp₀ := fits_le (by clear * - hFpLt; omega) hFitFrameHP
+  have hFitsHp0 : Fits w hp₀ := fits_le (by clear * -; omega) hFitFrameHP
+  have hFitsHp1 : Fits w (hp₀ + nw) := fits_le (by clear * -; omega) hFitFrameHP
+  have hFitsR1Addr : Fits w (vmBase + layout.frameBase + fp₀ + 1) := fits_le (by clear * - hFpLt; omega) hFitFrameHP
+  have hFitsR2Addr : Fits w (vmBase + layout.frameBase + fp₀ + 2) := fits_le (by clear * - hFpLt; omega) hFitFrameHP
   have hExec5 : ∃ c5, straightExec w blk5 c4 = some c5 ∧
       c5.pc = o + 44 ∧ c5.queries = c0.queries ∧
       c5.data.mem = Function.update
@@ -1790,15 +1900,15 @@ theorem initInputCopy1_spec {ι : Type} {spec : OracleSpec ι}
       (∀ i : Fin r, 16 ≤ i.val → c5.data.regs i = c0.data.regs i) := by
     have hr1_4 := hPost4.2.2.2.1
     have hr3_4 := hPost4.2.2.2.2.1
-    simp only [vmReg] at hr1_4 hr3_4
+    simp only [r1, r3, vmReg] at hr1_4 hr3_4
     have hE : ∃ c5, straightExec w blk5 c4 = some c5 := by
       simp [blk5, straightExec, straightStep, adv, RAMData.set, RAMBinOp.eval,
-        vmReg, hFitsVm0, hFitEntry, hFitsVm2, hFitsFp0, hFitsVm3,
+        r0, r1, r2, r3, vmReg, hFitsVm0, hFitEntry, hFitsVm2, hFitsFp0, hFitsVm3,
         hFitsHp0, hFitsHp1, hFitsR1Addr, hFitsR2Addr, hr3_4]
     obtain ⟨c5, hc5⟩ := hE
     have hEq : c5 = _ := Option.some.inj (by
       simpa [blk5, straightExec, straightStep, adv, RAMData.set, RAMBinOp.eval,
-        Function.update_apply, vmReg, hFitsVm0, hFitEntry, hFitsVm2, hFitsFp0, hFitsVm3,
+        Function.update_apply, r0, r1, r2, r3, vmReg, hFitsVm0, hFitEntry, hFitsVm2, hFitsFp0, hFitsVm3,
         hFitsHp0, hFitsHp1, hFitsR1Addr, hFitsR2Addr, hr3_4] using hc5.symm)
     refine ⟨c5, hc5, ?_, ?_, ?_, ?_⟩
     · rw [hEq]; simp [hPost4.1]
@@ -1828,110 +1938,9 @@ theorem initInputCopy1_spec {ι : Type} {spec : OracleSpec ι}
     (show BlockSpec (spec := spec) w M p (o + (9 + 9 + 3 + 8)) 15 (fun c => c = c4) (fun _ c' => c' = c5) 15
       (fun _ => pure (some c5)) from by simpa [blk5, Nat.add_assoc] using hS5)
     (fun _ _ _ _ => rfl)
-  -- Verify VMStateRel for c5
-  have hMemAbove : ∀ a, vmBase ≤ a → c4.data.mem a = c2.data.mem a := by
-    intro a ha; rw [hPost4.2.1]; simp [zeroRangeMem, show ¬ (a < nw + 1) by omega]
-  have hMemLowVm : ∀ a, vmBase ≤ a → a < vmBase + layout.frameBase → c4.data.mem a = c0.data.mem a := by
-    intro a ha1 ha2
-    rw [hMemAbove a ha1, hPost2.2.1]
-    simp [memCopyRange, show ¬ (vmBase + layout.frameBase + hp₀ ≤ a ∧ a < vmBase + layout.frameBase + hp₀ + nw) by omega]
-  have hRel5 : VMStateRel vmBase layout prog (stage1InitVMState w entryFnId fp₀ hp₀ bs) c5 := by
-    have hLowOther : ∀ a, vmBase ≤ a → a < vmBase + layout.frameBase →
-        a ≠ vmBase + 0 → a ≠ vmBase + 2 → a ≠ vmBase + 3 → c5.data.mem a = c0.data.mem a := by
-      intro a ha1 ha2 hne0 hne2 hne3
-      rw [hmem5]
-      simp only [Function.update_apply]
-      split_ifs <;> try omega
-      exact hMemLowVm a ha1 ha2
-    refine
-      { curFn := by
-          rw [hmem5]; simp only [stage1InitVMState, Function.update_apply]
-          split_ifs <;> first | rfl | omega
-        pc := by
-          rw [hLowOther (vmBase + 1) (by omega) (by omega) (by omega) (by omega) (by omega), hRel0.pc]; rfl
-        fp := by
-          rw [hmem5]; simp only [stage1InitVMState, Function.update_apply]
-          split_ifs <;> first | rfl | omega
-        hp := by
-          rw [hmem5]; simp only [stage1InitVMState, Function.update_apply, hWsLen]
-          split_ifs <;> first | rfl | omega
-        advSite := by
-          rw [hLowOther (vmBase + 4) (by omega) (by omega) (by omega) (by omega) (by omega), hRel0.advSite]; rfl
-        qPtr := by
-          rw [hLowOther (vmBase + 5) (by omega) (by omega) (by omega) (by omega) (by omega), hRel0.qPtr]; rfl
-        qLen := by
-          rw [hLowOther (vmBase + 6) (by omega) (by omega) (by omega) (by omega) (by omega), hRel0.qLen]; rfl
-        outPtr := by
-          rw [hLowOther (vmBase + 7) (by omega) (by omega) (by omega) (by omega) (by omega), hRel0.outPtr]; rfl
-        outLen := by
-          rw [hLowOther (vmBase + 8) (by omega) (by omega) (by omega) (by omega) (by omega), hRel0.outLen]; rfl
-        csp := by
-          rw [hLowOther (vmBase + 9) (by omega) (by omega) (by omega) (by omega) (by omega), hRel0.csp]; rfl
-        fnTableSlot := by
-          rw [hLowOther (vmBase + 10) (by omega) (by omega) (by omega) (by omega) (by omega), hRel0.fnTableSlot]
-        codeSlot := by
-          rw [hLowOther (vmBase + 11) (by omega) (by omega) (by omega) (by omega) (by omega), hRel0.codeSlot]
-        callStackSlot := by
-          rw [hLowOther (vmBase + 12) (by omega) (by omega) (by omega) (by omega) (by omega), hRel0.callStackSlot]
-        frameSlot := by
-          rw [hLowOther (vmBase + 13) (by omega) (by omega) (by omega) (by omega) (by omega), hRel0.frameSlot]
-        progLoaded := by
-          refine programLoaded_congr hWF hRel0.progLoaded fun a ha1 ha2 => ?_
-          have h16 := hWF.fnTable_ge; have hfr := hWF.frame_ge
-          exact hLowOther a (by omega) (by omega) (by omega) (by omega) (by omega)
-        stackLoaded := by simp [stage1InitVMState, InterpreterBulk.CallStackLoaded]
-        dataMem := fun a => by
-          rw [hmem5]
-          simp only [stage1InitVMState]
-          by_cases ha2 : a = fp₀ + 2
-          · subst ha2; simp [show vmBase + layout.frameBase + (fp₀ + 2) = vmBase + layout.frameBase + fp₀ + 2 by omega]
-          · rw [Function.update_of_ne (by omega), Function.update_of_ne ha2]
-            by_cases ha1 : a = fp₀ + 1
-            · subst ha1; simp [show vmBase + layout.frameBase + (fp₀ + 1) = vmBase + layout.frameBase + fp₀ + 1 by omega]
-            · rw [Function.update_of_ne (by omega), Function.update_of_ne ha1]
-              simp only [Function.update_of_ne (show vmBase + layout.frameBase + a ≠ vmBase + 3 by omega),
-                Function.update_of_ne (show vmBase + layout.frameBase + a ≠ vmBase + 2 by omega),
-                Function.update_of_ne (show vmBase + layout.frameBase + a ≠ vmBase + 0 by omega)]
-              rw [hMemAbove _ (by omega), hPost2.2.1]
-              unfold memCopyRange
-              by_cases hin : hp₀ ≤ a ∧ a < hp₀ + nw
-              · have hcond : vmBase + layout.frameBase + hp₀ ≤ vmBase + layout.frameBase + a ∧
-                    vmBase + layout.frameBase + a < vmBase + layout.frameBase + hp₀ + nw := by omega
-                simp only [hcond, and_self, ↓reduceIte]
-                have hidx : 1 + (vmBase + layout.frameBase + a - (vmBase + layout.frameBase + hp₀)) =
-                    0 + (1 + (a - hp₀)) := by omega
-                rw [hidx, hRel0.bank0Mem _ (by omega)]; dsimp only [initVMState]
-                have hget1 := writeWords_get_in (fun _ => 0) 0 (bs.length :: packBits w bs)
-                  (i := 1 + (a - hp₀)) (by simp [hWsLen]; omega)
-                rw [hget1]
-                have hget2 := writeWords_get_in (fun _ => 0) hp₀ (packBits w bs)
-                  (i := a - hp₀) (by rw [hWsLen]; omega)
-                rw [show hp₀ + (a - hp₀) = a by omega] at hget2
-                rw [hget2]
-                simp [Nat.add_comm]
-              · have hcond : ¬ (vmBase + layout.frameBase + hp₀ ≤ vmBase + layout.frameBase + a ∧
-                    vmBase + layout.frameBase + a < vmBase + layout.frameBase + hp₀ + nw) := by omega
-                simp only [hcond, ↓reduceIte]
-                rw [hRel0.dataMem a]; dsimp only [initVMState]
-                have h0 := writeWords_get_out (fun _ => 0) 0 (bs.length :: packBits w bs)
-                  (x := vmBase + layout.frameBase + a) (by simp [hWsLen]; omega)
-                have h1 := writeWords_get_out (fun _ => 0) hp₀ (packBits w bs)
-                  (x := a) (by rw [hWsLen]; omega)
-                rw [h0, h1]
-        bank0Mem := fun a ha => by
-          rw [hmem5]
-          simp only [stage1InitVMState, Function.update_apply]
-          split_ifs <;> try omega
-          rw [hPost4.2.1]; unfold zeroRangeMem
-          by_cases hlt : a < nw + 1
-          · simp [hlt]
-          · simp only [show ¬ (0 ≤ a ∧ a < 0 + (nw + 1)) by omega, ↓reduceIte]
-            rw [hPost2.2.1]; unfold memCopyRange
-            simp only [show ¬ (vmBase + layout.frameBase + hp₀ ≤ a ∧ a < vmBase + layout.frameBase + hp₀ + nw) by omega, ↓reduceIte]
-            rw [hRel0.bank0Mem a ha]; dsimp only [initVMState]
-            exact writeWords_get_out (fun _ => 0) 0 (bs.length :: packBits w bs) (by simp [hWsLen]; omega)
-        queriesEq := by rw [hq5, hQ0]; rfl }
-  refine ⟨c5, hS12345.mono (fun _ h => h) ?_ (by simp [nw]; omega)⟩
+  have hRel5 := initInputCopy1_vmStateRel entryFnId fp₀ hp₀ bs hWF hFrame16 hWsLen hInSmall
+    hQ0 hq5 hRel0 hPost2.2.1 hPost4.2.1 hmem5
+  refine ⟨c5, hS12345.mono (fun _ h => h) ?_ (by dsimp only [nw]; clear * -; omega)⟩
   rintro _ c' ⟨_, rfl⟩ ⟨hpc', rfl⟩
   exact ⟨hpc', rfl, hRel5, hq5, hregs5⟩
 
@@ -1950,6 +1959,167 @@ private theorem unpackWords_congr_shift {w base ptr len : Nat} {m1 m2 : Nat → 
 into VM frame `r0..r3`, zeroes `vmBase + 8` and frame `r4` (and on `site = 0` zeroes `vmBase + 7`
 & frame `r3`, optionally clamping `vmBase + 6` & frame `r2` to `hLen`), and jumps to `loopPC`
 in `≤ 36` steps while preserving adversary registers `≥ 16`. -/
+private theorem vmYieldReturn_vmStateRel {r : Nat}
+    {vmBase : Nat} {layout : VMLayout} {prog : VMProg}
+    (hWF : layout.WellFormed prog) (hFrame16 : 16 ≤ layout.frameBase)
+    (stY : VMState) (site qPtr qLen outPtr : Nat) (b0' : Nat → Nat)
+    (hStackCap : 3 * stY.callStack.length ≤ layout.frameBase - layout.callStackBase)
+    (c0 cEnd : RAMCfg r)
+    (hRel0 : VMStateRel vmBase layout prog
+      { stY with advSite := site, qPtr := qPtr, qLen := qLen, outPtr := outPtr,
+                 outLen := c0.data.mem (vmBase + 8), bank0 := b0' } c0)
+    (qLen' outPtr' : Nat) (hqEnd : cEnd.queries = c0.queries)
+    (hmEnd : ∀ a, cEnd.data.mem a =
+      if a = vmBase + layout.frameBase + stY.fp + 4 then 0
+      else if a = vmBase + layout.frameBase + stY.fp + 3 then outPtr'
+      else if a = vmBase + layout.frameBase + stY.fp + 2 then qLen'
+      else if a = vmBase + layout.frameBase + stY.fp + 1 then qPtr
+      else if a = vmBase + layout.frameBase + stY.fp then site
+      else if a = vmBase + 8 then 0
+      else if a = vmBase + 7 then outPtr'
+      else if a = vmBase + 6 then qLen'
+      else c0.data.mem a) :
+    VMStateRel vmBase layout prog (setYieldRegs stY site qPtr qLen' outPtr' 0 b0') cEnd := by
+  set physFP := vmBase + layout.frameBase + stY.fp
+  have hLowOther : ∀ a, vmBase ≤ a → a < vmBase + layout.frameBase →
+      a ≠ vmBase + 6 → a ≠ vmBase + 7 → a ≠ vmBase + 8 → cEnd.data.mem a = c0.data.mem a := by
+    intro a ha1 ha2 h6 h7 h8
+    rw [hmEnd]
+    simp only [
+      show a ≠ physFP + 4 by clear * - physFP ha2; omega,
+      show a ≠ physFP + 3 by clear * - physFP ha2; omega,
+      show a ≠ physFP + 2 by clear * - physFP ha2; omega,
+      show a ≠ physFP + 1 by clear * - physFP ha2; omega,
+      show a ≠ physFP by clear * - physFP ha2; omega,
+      h8, h7, h6, ↓reduceIte]
+  have hLowSlot : ∀ k, k < 14 → k ≠ 6 → k ≠ 7 → k ≠ 8 → cEnd.data.mem (vmBase + k) = c0.data.mem (vmBase + k) :=
+    fun k hk h6 h7 h8 => hLowOther (vmBase + k) (Nat.le_add_right _ _)
+      (by clear * - physFP hFrame16 hk; omega) (by clear * - h6; omega) (by clear * - h7; omega) (by clear * - h8; omega)
+  have hSlotNeFP : ∀ k d, k < 16 → vmBase + k ≠ physFP + d := fun k d hk => by
+    clear * - physFP hFrame16 hk; omega
+  refine
+    { curFn := by rw [hLowSlot 0 (by decide) (by decide) (by decide) (by decide), hRel0.curFn]; rfl
+      pc := by rw [hLowSlot 1 (by decide) (by decide) (by decide) (by decide), hRel0.pc]; rfl
+      fp := by rw [hLowSlot 2 (by decide) (by decide) (by decide) (by decide), hRel0.fp]; rfl
+      hp := by rw [hLowSlot 3 (by decide) (by decide) (by decide) (by decide), hRel0.hp]; rfl
+      advSite := by rw [hLowSlot 4 (by decide) (by decide) (by decide) (by decide), hRel0.advSite]; rfl
+      qPtr := by rw [hLowSlot 5 (by decide) (by decide) (by decide) (by decide), hRel0.qPtr]; rfl
+      qLen := by
+        rw [hmEnd]
+        simp only [hSlotNeFP 6 4 (by decide), hSlotNeFP 6 3 (by decide), hSlotNeFP 6 2 (by decide),
+          hSlotNeFP 6 1 (by decide), show vmBase + 6 ≠ physFP from by simpa using hSlotNeFP 6 0 (by decide),
+          show vmBase + 6 ≠ vmBase + 8 by clear * -; omega,
+          show vmBase + 6 ≠ vmBase + 7 by clear * -; omega, ↓reduceIte]; rfl
+      outPtr := by
+        rw [hmEnd]
+        simp only [hSlotNeFP 7 4 (by decide), hSlotNeFP 7 3 (by decide), hSlotNeFP 7 2 (by decide),
+          hSlotNeFP 7 1 (by decide), show vmBase + 7 ≠ physFP from by simpa using hSlotNeFP 7 0 (by decide),
+          show vmBase + 7 ≠ vmBase + 8 by clear * -; omega, ↓reduceIte]; rfl
+      outLen := by
+        rw [hmEnd]
+        simp only [hSlotNeFP 8 4 (by decide), hSlotNeFP 8 3 (by decide), hSlotNeFP 8 2 (by decide),
+          hSlotNeFP 8 1 (by decide), show vmBase + 8 ≠ physFP from by simpa using hSlotNeFP 8 0 (by decide),
+          ↓reduceIte]; rfl
+      csp := by rw [hLowSlot 9 (by decide) (by decide) (by decide) (by decide), hRel0.csp]; rfl
+      fnTableSlot := by rw [hLowSlot 10 (by decide) (by decide) (by decide) (by decide), hRel0.fnTableSlot]
+      codeSlot := by rw [hLowSlot 11 (by decide) (by decide) (by decide) (by decide), hRel0.codeSlot]
+      callStackSlot := by rw [hLowSlot 12 (by decide) (by decide) (by decide) (by decide), hRel0.callStackSlot]
+      frameSlot := by rw [hLowSlot 13 (by decide) (by decide) (by decide) (by decide), hRel0.frameSlot]
+      progLoaded := by
+        refine programLoaded_congr hWF hRel0.progLoaded fun a ha1 ha2 => ?_
+        have h16 := hWF.fnTable_ge; have hfr := hWF.frame_ge
+        exact hLowOther a (by clear * - ha1; omega) (by clear * - ha2 hfr; omega)
+          (by clear * - ha1 h16; omega) (by clear * - ha1 h16; omega) (by clear * - ha1 h16; omega)
+      stackLoaded := by
+        have hcs := hWF.callStack_ge; have hfr := hWF.frame_ge
+        have hfn := hWF.fnTable_ge; have hcd := hWF.code_ge
+        exact callStackLoaded_congr hRel0.stackLoaded fun a ha1 ha2 => by
+          dsimp only [setYieldRegs, VMState.setReg] at ha2
+          exact hLowOther a (by clear * - ha1; omega) (by clear * - ha2 hStackCap hfr; omega)
+            (by clear * - ha1 hfn hcd hcs; omega) (by clear * - ha1 hfn hcd hcs; omega)
+            (by clear * - ha1 hfn hcd hcs; omega)
+      dataMem := fun a => by
+        rw [hmEnd]; simp only [setYieldRegs, VMState.setReg]
+        by_cases h4 : a = stY.fp + 4
+        · subst h4; simp [physFP, Nat.add_assoc]
+        · simp only [show vmBase + layout.frameBase + a ≠ physFP + 4 by clear * - physFP h4; omega,
+            ↓reduceIte, Function.update_of_ne h4]
+          by_cases h3 : a = stY.fp + 3
+          · subst h3; simp [physFP, Nat.add_assoc]
+          · simp only [show vmBase + layout.frameBase + a ≠ physFP + 3 by clear * - physFP h3; omega,
+              ↓reduceIte, Function.update_of_ne h3]
+            by_cases h2 : a = stY.fp + 2
+            · subst h2; simp [physFP, Nat.add_assoc]
+            · simp only [show vmBase + layout.frameBase + a ≠ physFP + 2 by clear * - physFP h2; omega,
+                ↓reduceIte, Function.update_of_ne h2]
+              by_cases h1 : a = stY.fp + 1
+              · subst h1; simp [physFP, Nat.add_assoc]
+              · simp only [show vmBase + layout.frameBase + a ≠ physFP + 1 by clear * - physFP h1; omega,
+                  ↓reduceIte, Function.update_of_ne h1]
+                by_cases h0 : a = stY.fp + 0
+                · subst h0; simp [physFP]
+                · simp only [show vmBase + layout.frameBase + a ≠ physFP by clear * - physFP h0; omega,
+                    show vmBase + layout.frameBase + a ≠ vmBase + 8 by clear * - hFrame16; omega,
+                    show vmBase + layout.frameBase + a ≠ vmBase + 7 by clear * - hFrame16; omega,
+                    show vmBase + layout.frameBase + a ≠ vmBase + 6 by clear * - hFrame16; omega, ↓reduceIte,
+                    Function.update_of_ne h0]
+                  exact hRel0.dataMem a
+      bank0Mem := fun a ha => by
+        rw [hmEnd]
+        simp only [
+          show a ≠ physFP + 4 by clear * - physFP ha; omega,
+          show a ≠ physFP + 3 by clear * - physFP ha; omega,
+          show a ≠ physFP + 2 by clear * - physFP ha; omega,
+          show a ≠ physFP + 1 by clear * - physFP ha; omega,
+          show a ≠ physFP by clear * - physFP ha; omega,
+          show a ≠ vmBase + 8 by clear * - physFP ha; omega,
+          show a ≠ vmBase + 7 by clear * - physFP ha; omega,
+          show a ≠ vmBase + 6 by clear * - physFP ha; omega, ↓reduceIte]
+        exact hRel0.bank0Mem a ha
+      queriesEq := by rw [hqEnd, hRel0.queriesEq]; rfl }
+
+private theorem vmYieldReturn_mem_none {vmBase frameBase fp site qPtr qLen : Nat}
+    (hFrame16 : 16 ≤ frameBase) (m0 : Nat → Nat) (hm6 : m0 (vmBase + 6) = qLen) (a : Nat) :
+    let physFP := vmBase + frameBase + fp
+    let mPre := Function.update (Function.update (Function.update (Function.update m0 physFP site)
+      (physFP + 1) qPtr) (physFP + 2) qLen) (vmBase + 8) 0
+    Function.update (Function.update (Function.update mPre (vmBase + 7) 0) (physFP + 3) 0) (physFP + 4) 0 a =
+      if a = physFP + 4 then 0 else if a = physFP + 3 then 0 else if a = physFP + 2 then qLen
+      else if a = physFP + 1 then qPtr else if a = physFP then site
+      else if a = vmBase + 8 then 0 else if a = vmBase + 7 then 0 else if a = vmBase + 6 then qLen
+      else m0 a := by
+  dsimp only; simp only [Function.update_apply]
+  split_ifs <;> first | rfl | (simp only [*]) | omega
+
+private theorem vmYieldReturn_mem_some {vmBase frameBase fp site qPtr qLen hLen : Nat}
+    (hFrame16 : 16 ≤ frameBase) (m0 : Nat → Nat) (a : Nat) :
+    let physFP := vmBase + frameBase + fp
+    let mPre := Function.update (Function.update (Function.update (Function.update m0 physFP site)
+      (physFP + 1) qPtr) (physFP + 2) qLen) (vmBase + 8) 0
+    Function.update (Function.update
+      (Function.update (Function.update (Function.update mPre (vmBase + 7) 0) (vmBase + 6) hLen) (physFP + 2) hLen)
+      (physFP + 3) 0) (physFP + 4) 0 a =
+      if a = physFP + 4 then 0 else if a = physFP + 3 then 0 else if a = physFP + 2 then hLen
+      else if a = physFP + 1 then qPtr else if a = physFP then site
+      else if a = vmBase + 8 then 0 else if a = vmBase + 7 then 0 else if a = vmBase + 6 then hLen
+      else m0 a := by
+  dsimp only; simp only [Function.update_apply]
+  split_ifs <;> first | rfl | omega
+
+private theorem vmYieldReturn_mem_skip {vmBase frameBase fp site qPtr qLen outPtr : Nat}
+    (hFrame16 : 16 ≤ frameBase) (m0 : Nat → Nat)
+    (hm6 : m0 (vmBase + 6) = qLen) (hm7 : m0 (vmBase + 7) = outPtr) (a : Nat) :
+    let physFP := vmBase + frameBase + fp
+    let mPre := Function.update (Function.update (Function.update (Function.update m0 physFP site)
+      (physFP + 1) qPtr) (physFP + 2) qLen) (vmBase + 8) 0
+    Function.update (Function.update mPre (physFP + 3) outPtr) (physFP + 4) 0 a =
+      if a = physFP + 4 then 0 else if a = physFP + 3 then outPtr else if a = physFP + 2 then qLen
+      else if a = physFP + 1 then qPtr else if a = physFP then site
+      else if a = vmBase + 8 then 0 else if a = vmBase + 7 then outPtr else if a = vmBase + 6 then qLen
+      else m0 a := by
+  dsimp only; simp only [Function.update_apply]
+  split_ifs <;> first | rfl | (simp only [*]) | omega
+
 theorem vmYieldReturnBlock_spec {ι : Type} {spec : OracleSpec ι}
     [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
     {r : Nat} (hr : 16 ≤ r) {w vmBase loopPC : Nat} (_hw64 : 64 ≤ w) {M : RAMMacros}
@@ -1979,12 +2149,13 @@ theorem vmYieldReturnBlock_spec {ι : Type} {spec : OracleSpec ι}
       (∀ i : Fin r, 16 ≤ i.val → cEnd.data.regs i = c0.data.regs i) := by
   dsimp only
   have hFrame16 : 16 ≤ layout.frameBase := by
-    have := hWF.fnTable_ge; have := hWF.code_ge; have := hWF.callStack_ge; have := hWF.frame_ge; omega
+    have h1 := hWF.fnTable_ge; have h2 := hWF.code_ge; have h3 := hWF.callStack_ge; have h4 := hWF.frame_ge
+    clear * - h1 h2 h3 h4; omega
   let physFP := vmBase + layout.frameBase + stY.fp
-  let r0 := vmReg hr 0 (by omega);  let r1 := vmReg hr 1 (by omega)
-  let r2 := vmReg hr 2 (by omega);  let r3 := vmReg hr 3 (by omega)
-  let r4 := vmReg hr 4 (by omega);  let r5 := vmReg hr 5 (by omega)
-  let r6 := vmReg hr 6 (by omega);  let r7 := vmReg hr 7 (by omega)
+  let r0 := vmReg hr 0 (by decide);  let r1 := vmReg hr 1 (by decide)
+  let r2 := vmReg hr 2 (by decide);  let r3 := vmReg hr 3 (by decide)
+  let r4 := vmReg hr 4 (by decide);  let r5 := vmReg hr 5 (by decide)
+  let r6 := vmReg hr 6 (by decide);  let r7 := vmReg hr 7 (by decide)
   let thenBlk : RAMProgram r := match clampHaltLen? with
     | none => [.const r5 0, .store r3 r6]
     | some hLen => [.const r5 0, .store r3 r6, .const r7 hLen,
@@ -2026,20 +2197,20 @@ theorem vmYieldReturnBlock_spec {ι : Type} {spec : OracleSpec ι}
     simpa using hr'.get (i := 0) (by simp)
   -- Fits helpers
   have hFits0 : Fits w 0 := fits_le (Nat.zero_le _) hFitFrameFP
-  have hFits1 : Fits w 1 := fits_le (by omega) hFitFrameFP
-  have hFitsVm : Fits w vmBase := fits_le (by omega) hFitFrameFP
-  have hFitsVm2 : Fits w (vmBase + 2) := fits_le (by omega) hFitFrameFP
-  have hFitsVm4 : Fits w (vmBase + 4) := fits_le (by omega) hFitFrameFP
-  have hFitsVm5 : Fits w (vmBase + 5) := fits_le (by omega) hFitFrameFP
-  have hFitsVm6 : Fits w (vmBase + 6) := fits_le (by omega) hFitFrameFP
-  have hFitsVm7 : Fits w (vmBase + 7) := fits_le (by omega) hFitFrameFP
-  have hFitsVm8 : Fits w (vmBase + 8) := fits_le (by omega) hFitFrameFP
-  have hFitsVm13 : Fits w (vmBase + 13) := fits_le (by omega) hFitFrameFP
-  have hFitsFB : Fits w (vmBase + layout.frameBase) := fits_le (by omega) hFitFrameFP
-  have hFitsFP0 : Fits w physFP := fits_le (by omega) hFitFrameFP
-  have hFitsFP1 : Fits w (physFP + 1) := fits_le (by omega) hFitFrameFP
-  have hFitsFP2 : Fits w (physFP + 2) := fits_le (by omega) hFitFrameFP
-  have hFitsFP3 : Fits w (physFP + 3) := fits_le (by omega) hFitFrameFP
+  have hFits1 : Fits w 1 := fits_le (by clear * -; omega) hFitFrameFP
+  have hFitsVm : Fits w vmBase := fits_le (by clear * -; omega) hFitFrameFP
+  have hFitsVm2 : Fits w (vmBase + 2) := fits_le (by clear * - hFrame16; omega) hFitFrameFP
+  have hFitsVm4 : Fits w (vmBase + 4) := fits_le (by clear * - hFrame16; omega) hFitFrameFP
+  have hFitsVm5 : Fits w (vmBase + 5) := fits_le (by clear * - hFrame16; omega) hFitFrameFP
+  have hFitsVm6 : Fits w (vmBase + 6) := fits_le (by clear * - hFrame16; omega) hFitFrameFP
+  have hFitsVm7 : Fits w (vmBase + 7) := fits_le (by clear * - hFrame16; omega) hFitFrameFP
+  have hFitsVm8 : Fits w (vmBase + 8) := fits_le (by clear * - hFrame16; omega) hFitFrameFP
+  have hFitsVm13 : Fits w (vmBase + 13) := fits_le (by clear * - hFrame16; omega) hFitFrameFP
+  have hFitsFB : Fits w (vmBase + layout.frameBase) := fits_le (by clear * -; omega) hFitFrameFP
+  have hFitsFP0 : Fits w physFP := fits_le (by clear * -; dsimp only [physFP]; omega) hFitFrameFP
+  have hFitsFP1 : Fits w (physFP + 1) := fits_le (by clear * -; dsimp only [physFP]; omega) hFitFrameFP
+  have hFitsFP2 : Fits w (physFP + 2) := fits_le (by clear * -; dsimp only [physFP]; omega) hFitFrameFP
+  have hFitsFP3 : Fits w (physFP + 3) := fits_le (by clear * -; dsimp only [physFP]; omega) hFitFrameFP
   have hFitsFP4 : Fits w (physFP + 4) := hFitFrameFP
   -- Memory lookups from hRel0
   have hm13 : c0.data.mem (vmBase + 13) = layout.frameBase := hRel0.frameSlot
@@ -2049,13 +2220,13 @@ theorem vmYieldReturnBlock_spec {ι : Type} {spec : OracleSpec ι}
   have hm6 : c0.data.mem (vmBase + 6) = qLen := hRel0.qLen
   have hm7 : c0.data.mem (vmBase + 7) = outPtr := hRel0.outPtr
   -- Address non-aliasing for blkPre loads
-  have hne5_0 : vmBase + 5 ≠ physFP := by omega
-  have hne6_1 : vmBase + 6 ≠ physFP + 1 := by omega
-  have hne6_0 : vmBase + 6 ≠ physFP := by omega
-  have hne7_8 : vmBase + 7 ≠ vmBase + 8 := by omega
-  have hne7_2 : vmBase + 7 ≠ physFP + 2 := by omega
-  have hne7_1 : vmBase + 7 ≠ physFP + 1 := by omega
-  have hne7_0 : vmBase + 7 ≠ physFP := by omega
+  have hne5_0 : vmBase + 5 ≠ physFP := by dsimp only [physFP]; clear * - hFrame16; omega
+  have hne6_1 : vmBase + 6 ≠ physFP + 1 := by dsimp only [physFP]; clear * - hFrame16; omega
+  have hne6_0 : vmBase + 6 ≠ physFP := by dsimp only [physFP]; clear * - hFrame16; omega
+  have hne7_8 : vmBase + 7 ≠ vmBase + 8 := by clear * -; omega
+  have hne7_2 : vmBase + 7 ≠ physFP + 2 := by dsimp only [physFP]; clear * - hFrame16; omega
+  have hne7_1 : vmBase + 7 ≠ physFP + 1 := by dsimp only [physFP]; clear * - hFrame16; omega
+  have hne7_0 : vmBase + 7 ≠ physFP := by dsimp only [physFP]; clear * - hFrame16; omega
   -- Execute blkPre (24 straight-line insns)
   let mPre : Nat → Nat :=
     Function.update
@@ -2125,19 +2296,15 @@ theorem vmYieldReturnBlock_spec {ι : Type} {spec : OracleSpec ι}
         c3.pc = o + 26 + thenBlk.length + 4 ∧ c3.time = c2.time + 4 ∧ c3.queries = c0.queries ∧
         c3.data.mem = Function.update (Function.update m2 (physFP + 3) outV) (physFP + 4) 0 ∧
         (∀ i : Fin r, 16 ≤ i.val → c3.data.regs i = c0.data.regs i) := by
+      have hFP23 : physFP + 2 + 1 = physFP + 3 := by clear * -; omega
+      have hFP34 : physFP + 3 + 1 = physFP + 4 := by clear * -; omega
       have hE : ∃ c3, straightExec w blkSuf c2 = some c3 := by
         simp [blkSuf, straightExec, straightStep, adv, RAMData.set, RAMBinOp.eval,
-          r1, r2, r5, r6, vmReg, hr1_2, hr2_2, hr5_2, hr6_2,
-          show physFP + 2 + 1 = physFP + 3 by omega,
-          show physFP + 3 + 1 = physFP + 4 by omega,
-          hFitsFP3, hFitsFP4]
+          r1, r2, r5, r6, vmReg, hr1_2, hr2_2, hr5_2, hr6_2, hFP23, hFP34, hFitsFP3, hFitsFP4]
       obtain ⟨c3, hc3⟩ := hE
       have hEq : c3 = _ := Option.some.inj (by
         simpa [blkSuf, straightExec, straightStep, adv, RAMData.set, RAMBinOp.eval,
-          r1, r2, r5, r6, vmReg, hr1_2, hr2_2, hr5_2, hr6_2,
-          show physFP + 2 + 1 = physFP + 3 by omega,
-          show physFP + 3 + 1 = physFP + 4 by omega,
-          hFitsFP3, hFitsFP4] using hc3.symm)
+          r1, r2, r5, r6, vmReg, hr1_2, hr2_2, hr5_2, hr6_2, hFP23, hFP34, hFitsFP3, hFitsFP4] using hc3.symm)
       refine ⟨c3, hc3, ?_, ?_, ?_, ?_, ?_⟩
       · rw [hEq]; simp [hpc2]
       · rw [hEq]
@@ -2150,115 +2317,20 @@ theorem vmYieldReturnBlock_spec {ι : Type} {spec : OracleSpec ι}
     have hSSuf := straightExec_blockSpec (spec := spec) (w := w) (M := M)
       (o + 26 + thenBlk.length) blkSuf c2 c3 hBlkSuf hpc2 hE3
     let cEnd : RAMCfg r := { c3 with pc := loopPC, time := c3.time + 1 }
-    refine ⟨cEnd, ?_, rfl, by simp [cEnd]; omega, hq3, hm3, hregs3⟩
+    refine ⟨cEnd, ?_, rfl, by dsimp only [cEnd]; clear * - ht2 ht3; omega, hq3, hm3, hregs3⟩
     intro T hT
     rw [runIn_sub w M p (a := o + 26 + thenBlk.length) (b := o + 26 + thenBlk.length + 4) T
-      (by rw [hLenTot]; omega)]
-    have hRun3 := hSSuf.run c2 ⟨hpc2, rfl⟩ T (by simp [blkSuf]; omega)
+      (by rw [hLenTot]; clear * -; omega)]
+    have hRun3 := hSSuf.run c2 ⟨hpc2, rfl⟩ T (by simp [blkSuf]; clear * - ht2 hT; omega)
     simp only [blkSuf, List.length_cons, List.length_nil] at hRun3
     rw [hRun3, obind_pure_some]
-    rw [runIn_step _ _ _ _ _ _ _ (by simp [InR, hLenTot, hpc3]; omega) (by omega)]
+    rw [runIn_step _ _ _ _ _ _ _ (by simp [InR, hLenTot, hpc3]; clear * -; omega) (by clear * - ht2 ht3 hT; omega)]
     have hStepJ : ramStepWithin (spec := spec) w M T p c3 = pure (.next cEnd) := by
-      simp [ramStepWithin, ramStep, ramInstrPreCost, hpc3, hpJmpLoop, show c3.time + 1 ≤ T by omega, cEnd]
+      simp [ramStepWithin, ramStep, ramInstrPreCost, hpc3, hpJmpLoop,
+        show c3.time + 1 ≤ T by clear * - ht2 ht3 hT; omega, cEnd]
     rw [hStepJ, pure_bind]
     simp only [runInK, show c3.time < cEnd.time by simp [cEnd], ↓reduceIte]
     exact runIn_out _ _ _ _ _ _ _ hLoopOut
-  -- Helper: build VMStateRel from final memory update
-  have mkRel : ∀ (cEnd : RAMCfg r) (qLen' outPtr' : Nat),
-      cEnd.queries = c0.queries →
-      (∀ a, cEnd.data.mem a =
-        if a = physFP + 4 then 0
-        else if a = physFP + 3 then outPtr'
-        else if a = physFP + 2 then qLen'
-        else if a = physFP + 1 then qPtr
-        else if a = physFP then site
-        else if a = vmBase + 8 then 0
-        else if a = vmBase + 7 then outPtr'
-        else if a = vmBase + 6 then qLen'
-        else c0.data.mem a) →
-      VMStateRel vmBase layout prog (setYieldRegs stY site qPtr qLen' outPtr' 0 b0') cEnd := by
-    intro cEnd qLen' outPtr' hqEnd hmEnd
-    have hLowOther : ∀ a, vmBase ≤ a → a < vmBase + layout.frameBase →
-        a ≠ vmBase + 6 → a ≠ vmBase + 7 → a ≠ vmBase + 8 → cEnd.data.mem a = c0.data.mem a := by
-      intro a ha1 ha2 h6 h7 h8
-      rw [hmEnd]
-      simp only [show a ≠ physFP + 4 by omega, show a ≠ physFP + 3 by omega,
-        show a ≠ physFP + 2 by omega, show a ≠ physFP + 1 by omega,
-        show a ≠ physFP by omega, h8, h7, h6, ↓reduceIte]
-    refine
-      { curFn := by rw [hLowOther (vmBase + 0) (by omega) (by omega) (by omega) (by omega) (by omega), hRel0.curFn]; rfl
-        pc := by rw [hLowOther (vmBase + 1) (by omega) (by omega) (by omega) (by omega) (by omega), hRel0.pc]; rfl
-        fp := by rw [hLowOther (vmBase + 2) (by omega) (by omega) (by omega) (by omega) (by omega), hRel0.fp]; rfl
-        hp := by rw [hLowOther (vmBase + 3) (by omega) (by omega) (by omega) (by omega) (by omega), hRel0.hp]; rfl
-        advSite := by rw [hLowOther (vmBase + 4) (by omega) (by omega) (by omega) (by omega) (by omega), hRel0.advSite]; rfl
-        qPtr := by rw [hLowOther (vmBase + 5) (by omega) (by omega) (by omega) (by omega) (by omega), hRel0.qPtr]; rfl
-        qLen := by
-          rw [hmEnd]
-          simp only [show vmBase + 6 ≠ physFP + 4 by omega, show vmBase + 6 ≠ physFP + 3 by omega,
-            show vmBase + 6 ≠ physFP + 2 by omega, show vmBase + 6 ≠ physFP + 1 by omega,
-            show vmBase + 6 ≠ physFP by omega, show vmBase + 6 ≠ vmBase + 8 by omega,
-            show vmBase + 6 ≠ vmBase + 7 by omega, ↓reduceIte]; rfl
-        outPtr := by
-          rw [hmEnd]
-          simp only [show vmBase + 7 ≠ physFP + 4 by omega, show vmBase + 7 ≠ physFP + 3 by omega,
-            show vmBase + 7 ≠ physFP + 2 by omega, show vmBase + 7 ≠ physFP + 1 by omega,
-            show vmBase + 7 ≠ physFP by omega, show vmBase + 7 ≠ vmBase + 8 by omega, ↓reduceIte]; rfl
-        outLen := by
-          rw [hmEnd]
-          simp only [show vmBase + 8 ≠ physFP + 4 by omega, show vmBase + 8 ≠ physFP + 3 by omega,
-            show vmBase + 8 ≠ physFP + 2 by omega, show vmBase + 8 ≠ physFP + 1 by omega,
-            show vmBase + 8 ≠ physFP by omega, ↓reduceIte]; rfl
-        csp := by rw [hLowOther (vmBase + 9) (by omega) (by omega) (by omega) (by omega) (by omega), hRel0.csp]; rfl
-        fnTableSlot := by rw [hLowOther (vmBase + 10) (by omega) (by omega) (by omega) (by omega) (by omega), hRel0.fnTableSlot]
-        codeSlot := by rw [hLowOther (vmBase + 11) (by omega) (by omega) (by omega) (by omega) (by omega), hRel0.codeSlot]
-        callStackSlot := by rw [hLowOther (vmBase + 12) (by omega) (by omega) (by omega) (by omega) (by omega), hRel0.callStackSlot]
-        frameSlot := by rw [hLowOther (vmBase + 13) (by omega) (by omega) (by omega) (by omega) (by omega), hRel0.frameSlot]
-        progLoaded := by
-          refine programLoaded_congr hWF hRel0.progLoaded fun a ha1 ha2 => ?_
-          have h16 := hWF.fnTable_ge; have hfr := hWF.frame_ge
-          exact hLowOther a (by omega) (by omega) (by omega) (by omega) (by omega)
-        stackLoaded := by
-          have hcs := hWF.callStack_ge; have hfr := hWF.frame_ge
-          have hfn := hWF.fnTable_ge; have hcd := hWF.code_ge
-          have hS := callStackLoaded_congr hRel0.stackLoaded fun a ha1 ha2 => by
-            dsimp only at ha2
-            exact hLowOther a (by omega) (by omega) (by omega) (by omega) (by omega)
-          exact hS
-        dataMem := fun a => by
-          rw [hmEnd]
-          simp only [setYieldRegs, VMState.setReg]
-          by_cases h4 : a = stY.fp + 4
-          · subst h4; simp [physFP, Nat.add_assoc]
-          · simp only [show vmBase + layout.frameBase + a ≠ physFP + 4 by omega, ↓reduceIte,
-              Function.update_of_ne h4]
-            by_cases h3 : a = stY.fp + 3
-            · subst h3; simp [physFP, Nat.add_assoc]
-            · simp only [show vmBase + layout.frameBase + a ≠ physFP + 3 by omega, ↓reduceIte,
-                Function.update_of_ne h3]
-              by_cases h2 : a = stY.fp + 2
-              · subst h2; simp [physFP, Nat.add_assoc]
-              · simp only [show vmBase + layout.frameBase + a ≠ physFP + 2 by omega, ↓reduceIte,
-                  Function.update_of_ne h2]
-                by_cases h1 : a = stY.fp + 1
-                · subst h1; simp [physFP, Nat.add_assoc]
-                · simp only [show vmBase + layout.frameBase + a ≠ physFP + 1 by omega, ↓reduceIte,
-                    Function.update_of_ne h1]
-                  by_cases h0 : a = stY.fp + 0
-                  · subst h0; simp [physFP]
-                  · simp only [show vmBase + layout.frameBase + a ≠ physFP by omega,
-                      show vmBase + layout.frameBase + a ≠ vmBase + 8 by omega,
-                      show vmBase + layout.frameBase + a ≠ vmBase + 7 by omega,
-                      show vmBase + layout.frameBase + a ≠ vmBase + 6 by omega, ↓reduceIte,
-                      Function.update_of_ne h0]
-                    exact hRel0.dataMem a
-        bank0Mem := fun a ha => by
-          rw [hmEnd]
-          simp only [show a ≠ physFP + 4 by omega, show a ≠ physFP + 3 by omega,
-            show a ≠ physFP + 2 by omega, show a ≠ physFP + 1 by omega,
-            show a ≠ physFP by omega, show a ≠ vmBase + 8 by omega,
-            show a ≠ vmBase + 7 by omega, show a ≠ vmBase + 6 by omega, ↓reduceIte]
-          exact hRel0.bank0Mem a ha
-        queriesEq := by rw [hqEnd, hRel0.queriesEq]; rfl }
   -- Case split on site = 0
   by_cases hSite : site = 0
   · -- Branch taken to o + 26, execute thenBlk, then suffix + jump loopPC
@@ -2267,14 +2339,14 @@ theorem vmYieldReturnBlock_spec {ι : Type} {spec : OracleSpec ι}
         runIn (spec := spec) w M p o (o + (vmYieldReturnBlock hr vmBase loopPC clampHaltLen? o).length) T c0 =
           runIn (spec := spec) w M p o (o + (vmYieldReturnBlock hr vmBase loopPC clampHaltLen? o).length) T cBr := by
       intro T hT
-      rw [runIn_sub w M p (a := o) (b := o + 24) T (by rw [hLenTot]; omega)]
-      have hRun1 := hSPre.run c0 ⟨hpc0, rfl⟩ T (by simp [blkPre]; omega)
+      rw [runIn_sub w M p (a := o) (b := o + 24) T (by rw [hLenTot]; clear * -; omega)]
+      have hRun1 := hSPre.run c0 ⟨hpc0, rfl⟩ T (by simp [blkPre]; clear * - hT; omega)
       simp only [blkPre, List.length_cons, List.length_nil] at hRun1
       rw [hRun1, obind_pure_some]
-      rw [runIn_step _ _ _ _ _ _ _ (by simp [InR, hLenTot, hpc1]; omega) (by omega)]
+      rw [runIn_step _ _ _ _ _ _ _ (by simp [InR, hLenTot, hpc1]; clear * -; omega) (by clear * - ht1 hT; omega)]
       have hStepB : ramStepWithin (spec := spec) w M T p c1 = pure (.next cBr) := by
         simp [ramStepWithin, ramStep, ramInstrPreCost, hpc1, hpBr, hr4_1, hr6_1, hSite,
-          show c1.time + 1 ≤ T by omega, cBr]
+          show c1.time + 1 ≤ T by clear * - ht1 hT; omega, cBr]
       rw [hStepB, pure_bind]
       simp only [runInK, show c1.time < cBr.time by simp [cBr], ↓reduceIte]
     cases clampHaltLen? with
@@ -2311,46 +2383,20 @@ theorem vmYieldReturnBlock_spec {ι : Type} {spec : OracleSpec ι}
         obtain ⟨c2, hE2, hpc2, ht2, hq2, hm2_, hr1_2, hr2_2, hr5_2, hr6_2, hregs2⟩ := hEThen
         have hSThen := straightExec_blockSpec (spec := spec) (w := w) (M := M) (o + 26) thenBlk cBr c2 hBlkThen rfl hE2
         obtain ⟨cEnd, hRunEnd, hpcEnd, htEnd, hqEnd, hmEnd, hregsEnd⟩ :=
-          hFinish c2 0 (Function.update mPre (vmBase + 7) 0) hpc2 (by simp only [cBr] at ht2; omega) hq2 hm2_ hr1_2 hr2_2 hr5_2 hr6_2 hregs2
+          hFinish c2 0 (Function.update mPre (vmBase + 7) 0) hpc2
+            (by simp only [cBr] at ht2; clear * - ht1 ht2; omega) hq2 hm2_ hr1_2 hr2_2 hr5_2 hr6_2 hregs2
         refine ⟨cEnd, ?_, hpcEnd, htEnd, hqEnd, ?_, hregsEnd⟩
         · intro T hT
           rw [hRunPreBr T hT]
-          rw [runIn_sub w M p (a := o + 26) (b := o + 26 + thenBlk.length) T (by rw [hLenTot]; omega)]
-          have hRunT := hSThen.run cBr ⟨rfl, rfl⟩ T (by simp [thenBlk, cBr]; omega)
+          rw [runIn_sub w M p (a := o + 26) (b := o + 26 + thenBlk.length) T (by rw [hLenTot]; clear * -; omega)]
+          have hRunT := hSThen.run cBr ⟨rfl, rfl⟩ T (by simp [thenBlk, cBr]; clear * - ht1 hT; omega)
           rw [hRunT, obind_pure_some]
           exact hRunEnd T hT
         · have hQ1 : (if site = 0 then (none : Option Nat).getD qLen else qLen) = qLen := by simp [hSite]
           have hO1 : (if site = 0 then 0 else outPtr) = 0 := by simp [hSite]
           rw [hQ1, hO1]
-          refine mkRel cEnd qLen 0 hqEnd fun a => ?_
-          rw [hmEnd]; dsimp only [mPre]
-          by_cases h4 : a = physFP + 4; · subst h4; simp
-          simp only [h4, ↓reduceIte, Function.update_of_ne h4]
-          by_cases h3 : a = physFP + 3; · subst h3; simp
-          simp only [h3, ↓reduceIte, Function.update_of_ne h3]
-          by_cases h2 : a = physFP + 2
-          · subst h2; simp only [↓reduceIte]
-            rw [Function.update_of_ne (by omega), Function.update_of_ne (by omega), Function.update_self]
-          simp only [h2, ↓reduceIte]
-          by_cases h1 : a = physFP + 1
-          · subst h1; simp only [↓reduceIte]
-            rw [Function.update_of_ne (by omega), Function.update_of_ne (by omega),
-              Function.update_of_ne (by omega), Function.update_self]
-          simp only [h1, ↓reduceIte]
-          by_cases h0 : a = physFP
-          · subst h0; simp only [↓reduceIte]
-            rw [Function.update_of_ne (by omega), Function.update_of_ne (by omega),
-              Function.update_of_ne (by omega), Function.update_of_ne (by omega), Function.update_self]
-          simp only [h0, ↓reduceIte]
-          by_cases h8 : a = vmBase + 8
-          · subst h8; simp only [↓reduceIte]
-            rw [Function.update_of_ne (by omega), Function.update_self]
-          simp only [h8, ↓reduceIte]
-          by_cases h7 : a = vmBase + 7; · subst h7; simp
-          simp only [h7, ↓reduceIte, Function.update_of_ne h7, Function.update_of_ne h8,
-            Function.update_of_ne h2, Function.update_of_ne h1, Function.update_of_ne h0]
-          by_cases h6 : a = vmBase + 6; · subst h6; simp [hm6]
-          simp only [h6, ↓reduceIte]
+          exact vmYieldReturn_vmStateRel hWF hFrame16 stY site qPtr qLen outPtr b0' hStackCap c0 cEnd hRel0 qLen 0 hqEnd
+            (fun a => by rw [hmEnd]; exact vmYieldReturn_mem_none hFrame16 c0.data.mem hm6 a)
     | some hLen =>
         have hr1_b : cBr.data.regs r1 = 1 := hr1_1
         have hr2_b : cBr.data.regs r2 = physFP + 2 := hr2_1
@@ -2386,102 +2432,88 @@ theorem vmYieldReturnBlock_spec {ι : Type} {spec : OracleSpec ι}
         have hSThen := straightExec_blockSpec (spec := spec) (w := w) (M := M) (o + 26) thenBlk cBr c2 hBlkThen rfl hE2
         obtain ⟨cEnd, hRunEnd, hpcEnd, htEnd, hqEnd, hmEnd, hregsEnd⟩ :=
           hFinish c2 0 (Function.update (Function.update (Function.update mPre (vmBase + 7) 0) (vmBase + 6) hLen) (physFP + 2) hLen)
-            hpc2 (by simp only [cBr] at ht2; omega) hq2 hm2_ hr1_2 hr2_2 hr5_2 hr6_2 hregs2
+            hpc2 (by simp only [cBr] at ht2; clear * - ht1 ht2; omega) hq2 hm2_ hr1_2 hr2_2 hr5_2 hr6_2 hregs2
         refine ⟨cEnd, ?_, hpcEnd, htEnd, hqEnd, ?_, hregsEnd⟩
         · intro T hT
           rw [hRunPreBr T hT]
-          rw [runIn_sub w M p (a := o + 26) (b := o + 26 + thenBlk.length) T (by rw [hLenTot]; omega)]
-          have hRunT := hSThen.run cBr ⟨rfl, rfl⟩ T (by simp [thenBlk, cBr]; omega)
+          rw [runIn_sub w M p (a := o + 26) (b := o + 26 + thenBlk.length) T (by rw [hLenTot]; clear * -; omega)]
+          have hRunT := hSThen.run cBr ⟨rfl, rfl⟩ T (by simp [thenBlk, cBr]; clear * - ht1 hT; omega)
           rw [hRunT, obind_pure_some]
           exact hRunEnd T hT
         · have hQ1 : (if site = 0 then (some hLen).getD qLen else qLen) = hLen := by simp [hSite]
           have hO1 : (if site = 0 then 0 else outPtr) = 0 := by simp [hSite]
           rw [hQ1, hO1]
-          refine mkRel cEnd hLen 0 hqEnd fun a => ?_
-          rw [hmEnd]; dsimp only [mPre]
-          by_cases h4 : a = physFP + 4; · subst h4; simp
-          simp only [h4, ↓reduceIte, Function.update_of_ne h4]
-          by_cases h3 : a = physFP + 3; · subst h3; simp
-          simp only [h3, ↓reduceIte, Function.update_of_ne h3]
-          by_cases h2 : a = physFP + 2; · subst h2; simp
-          simp only [h2, ↓reduceIte, Function.update_of_ne h2]
-          by_cases h1 : a = physFP + 1
-          · subst h1; simp only [↓reduceIte]
-            rw [Function.update_of_ne (by omega), Function.update_of_ne (by omega),
-              Function.update_of_ne (by omega), Function.update_of_ne (by omega), Function.update_self]
-          simp only [h1, ↓reduceIte]
-          by_cases h0 : a = physFP
-          · subst h0; simp only [↓reduceIte]
-            rw [Function.update_of_ne (by omega), Function.update_of_ne (by omega),
-              Function.update_of_ne (by omega), Function.update_of_ne (by omega),
-              Function.update_of_ne (by omega), Function.update_self]
-          simp only [h0, ↓reduceIte]
-          by_cases h8 : a = vmBase + 8
-          · subst h8; simp only [↓reduceIte]
-            rw [Function.update_of_ne (by omega), Function.update_of_ne (by omega), Function.update_self]
-          simp only [h8, ↓reduceIte]
-          by_cases h7 : a = vmBase + 7
-          · subst h7; simp only [↓reduceIte]
-            rw [Function.update_of_ne (by omega), Function.update_self]
-          simp only [h7, ↓reduceIte]
-          by_cases h6 : a = vmBase + 6; · subst h6; simp
-          simp only [h6, ↓reduceIte, Function.update_of_ne h6, Function.update_of_ne h7, Function.update_of_ne h8,
-            Function.update_of_ne h2, Function.update_of_ne h1, Function.update_of_ne h0]
+          exact vmYieldReturn_vmStateRel hWF hFrame16 stY site qPtr qLen outPtr b0' hStackCap c0 cEnd hRel0 hLen 0 hqEnd
+            (fun a => by rw [hmEnd]; exact vmYieldReturn_mem_some hFrame16 c0.data.mem a)
   · -- Branch not taken (site ≠ 0): fall through to o + 25, jump to o + 26 + thenBlk.length
     let cFall : RAMCfg r := { c1 with pc := o + 25, time := c1.time + 1 }
     let cSkip : RAMCfg r := { cFall with pc := o + 26 + thenBlk.length, time := cFall.time + 1 }
     obtain ⟨cEnd, hRunEnd, hpcEnd, htEnd, hqEnd, hmEnd, hregsEnd⟩ :=
-      hFinish cSkip outPtr mPre rfl (by simp [cSkip, cFall]; omega) hq1 hmPre hr1_1 hr2_1 hr5_1 hr6_1 hregs1
+      hFinish cSkip outPtr mPre rfl (by simp only [cSkip, cFall]; clear * - ht1; omega) hq1 hmPre hr1_1 hr2_1 hr5_1 hr6_1 hregs1
     refine ⟨cEnd, ?_, hpcEnd, htEnd, hqEnd, ?_, hregsEnd⟩
     · intro T hT
-      rw [runIn_sub w M p (a := o) (b := o + 24) T (by rw [hLenTot]; omega)]
-      have hRun1 := hSPre.run c0 ⟨hpc0, rfl⟩ T (by simp [blkPre]; omega)
+      rw [runIn_sub w M p (a := o) (b := o + 24) T (by rw [hLenTot]; clear * -; omega)]
+      have hRun1 := hSPre.run c0 ⟨hpc0, rfl⟩ T (by simp [blkPre]; clear * - hT; omega)
       simp only [blkPre, List.length_cons, List.length_nil] at hRun1
       rw [hRun1, obind_pure_some]
-      rw [runIn_step _ _ _ _ _ _ _ (by simp [InR, hLenTot, hpc1]; omega) (by omega)]
+      rw [runIn_step _ _ _ _ _ _ _ (by simp [InR, hLenTot, hpc1]; clear * -; omega) (by clear * - ht1 hT; omega)]
       have hStepB : ramStepWithin (spec := spec) w M T p c1 = pure (.next cFall) := by
         simp [ramStepWithin, ramStep, ramInstrPreCost, hpc1, hpBr, hr4_1, hr6_1, hSite,
-          show c1.time + 1 ≤ T by omega, cFall]
+          show c1.time + 1 ≤ T by clear * - ht1 hT; omega, cFall]
       rw [hStepB, pure_bind]
       simp only [runInK, show c1.time < cFall.time by simp [cFall], ↓reduceIte]
-      rw [runIn_step _ _ _ _ _ _ _ (by simp [InR, hLenTot, cFall]; omega) (by simp [cFall]; omega)]
+      rw [runIn_step _ _ _ _ _ _ _ (by simp [InR, hLenTot, cFall]; clear * -; omega) (by simp only [cFall]; clear * - ht1 hT; omega)]
       have hStepJ : ramStepWithin (spec := spec) w M T p cFall = pure (.next cSkip) := by
         simp [ramStepWithin, ramStep, ramInstrPreCost, hpJmpSkip, cFall, cSkip,
-          show c1.time + 1 + 1 ≤ T by omega]
+          show c1.time + 1 + 1 ≤ T by clear * - ht1 hT; omega]
       rw [hStepJ, pure_bind]
       simp only [runInK, show cFall.time < cSkip.time by simp [cSkip], ↓reduceIte]
       exact hRunEnd T hT
     · simp only [hSite, ↓reduceIte]
-      refine mkRel cEnd qLen outPtr hqEnd fun a => ?_
-      rw [hmEnd]; dsimp only [mPre]
-      by_cases h4 : a = physFP + 4; · subst h4; simp
-      simp only [h4, ↓reduceIte, Function.update_of_ne h4]
-      by_cases h3 : a = physFP + 3; · subst h3; simp
-      simp only [h3, ↓reduceIte, Function.update_of_ne h3]
-      by_cases h2 : a = physFP + 2
-      · subst h2; simp only [↓reduceIte]
-        rw [Function.update_of_ne (by omega), Function.update_self]
-      simp only [h2, ↓reduceIte]
-      by_cases h1 : a = physFP + 1
-      · subst h1; simp only [↓reduceIte]
-        rw [Function.update_of_ne (by omega), Function.update_of_ne (by omega), Function.update_self]
-      simp only [h1, ↓reduceIte]
-      by_cases h0 : a = physFP
-      · subst h0; simp only [↓reduceIte]
-        rw [Function.update_of_ne (by omega), Function.update_of_ne (by omega),
-          Function.update_of_ne (by omega), Function.update_self]
-      simp only [h0, ↓reduceIte]
-      by_cases h8 : a = vmBase + 8; · subst h8; simp
-      simp only [h8, ↓reduceIte, Function.update_of_ne h8, Function.update_of_ne h2, Function.update_of_ne h1,
-        Function.update_of_ne h0]
-      by_cases h7 : a = vmBase + 7; · subst h7; simp [hm7]
-      simp only [h7, ↓reduceIte]
-      by_cases h6 : a = vmBase + 6; · subst h6; simp [hm6]
-      simp only [h6, ↓reduceIte]
+      exact vmYieldReturn_vmStateRel hWF hFrame16 stY site qPtr qLen outPtr b0' hStackCap c0 cEnd hRel0 qLen outPtr hqEnd
+        (fun a => by rw [hmEnd]; exact vmYieldReturn_mem_skip hFrame16 c0.data.mem hm6 hm7 a)
 
 /-- Exact deterministic simulation of `vmPauseHaltBlock`: backs up Bank 0 `[0 .. backupLen)`
 into `[vmBase + 16 .. vmBase + 16 + backupLen)` and halts with `unpackWords w stP.mem ptr len`
 while preserving `VMStateRel` and adversary registers `≥ 16`. -/
+private theorem vmPauseHalt_vmStateRel {r : Nat}
+    {vmBase backupLen : Nat} {layout : VMLayout} {prog : VMProg}
+    (hWF : layout.WellFormed prog) (hBkFits : 16 + backupLen ≤ layout.fnTableBase)
+    {stP : VMState} {c0 cEnd : RAMCfg r}
+    (hRel0 : VMStateRel vmBase layout prog stP c0)
+    (hqEnd : cEnd.queries = c0.queries)
+    (hMemOut : ∀ a, (a < vmBase + 16 ∨ vmBase + 16 + backupLen ≤ a) → cEnd.data.mem a = c0.data.mem a) :
+    VMStateRel vmBase layout prog stP cEnd := by
+  have hfn := hWF.fnTable_ge; have hcd := hWF.code_ge; have hcs := hWF.callStack_ge; have hfr := hWF.frame_ge
+  have hSlot : ∀ k, k < 16 → cEnd.data.mem (vmBase + k) = c0.data.mem (vmBase + k) := fun k hk =>
+    hMemOut (vmBase + k) (Or.inl (Nat.add_lt_add_left hk vmBase))
+  refine
+    { curFn := by rw [hSlot 0 (by decide)]; exact hRel0.curFn
+      pc := by rw [hSlot 1 (by decide)]; exact hRel0.pc
+      fp := by rw [hSlot 2 (by decide)]; exact hRel0.fp
+      hp := by rw [hSlot 3 (by decide)]; exact hRel0.hp
+      advSite := by rw [hSlot 4 (by decide)]; exact hRel0.advSite
+      qPtr := by rw [hSlot 5 (by decide)]; exact hRel0.qPtr
+      qLen := by rw [hSlot 6 (by decide)]; exact hRel0.qLen
+      outPtr := by rw [hSlot 7 (by decide)]; exact hRel0.outPtr
+      outLen := by rw [hSlot 8 (by decide)]; exact hRel0.outLen
+      csp := by rw [hSlot 9 (by decide)]; exact hRel0.csp
+      fnTableSlot := by rw [hSlot 10 (by decide)]; exact hRel0.fnTableSlot
+      codeSlot := by rw [hSlot 11 (by decide)]; exact hRel0.codeSlot
+      callStackSlot := by rw [hSlot 12 (by decide)]; exact hRel0.callStackSlot
+      frameSlot := by rw [hSlot 13 (by decide)]; exact hRel0.frameSlot
+      progLoaded := programLoaded_congr hWF hRel0.progLoaded
+        (fun a ha1 _ => hMemOut a (Or.inr (by clear * - ha1 hBkFits; omega)))
+      stackLoaded := callStackLoaded_congr hRel0.stackLoaded
+        (fun a ha1 _ => hMemOut a (Or.inr (by clear * - ha1 hBkFits hcd hcs; omega)))
+      dataMem := fun a => by
+        rw [hMemOut (vmBase + layout.frameBase + a) (Or.inr (by clear * - hBkFits hcd hcs hfr; omega))]
+        exact hRel0.dataMem a
+      bank0Mem := fun a ha => by
+        rw [hMemOut a (Or.inl (by clear * - ha; omega))]
+        exact hRel0.bank0Mem a ha
+      queriesEq := by rw [hqEnd]; exact hRel0.queriesEq }
+
 theorem vmPauseHaltBlock_spec {ι : Type} {spec : OracleSpec ι}
     [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
     {r : Nat} (hr : 16 ≤ r) {w vmBase backupLen haltPC : Nat}
@@ -2508,12 +2540,13 @@ theorem vmPauseHaltBlock_spec {ι : Type} {spec : OracleSpec ι}
       VMStateRel vmBase layout prog stP cEnd ∧
       (∀ i < backupLen, cEnd.data.mem (vmBase + 16 + i) = stP.bank0 i) ∧
       (∀ i : Fin r, 16 ≤ i.val → cEnd.data.regs i = c0.data.regs i) := by
-  have hw2 : 2 ≤ w := by omega
+  have hw2 : 2 ≤ w := by clear * - hw64; omega
   have hFrame16 : 16 ≤ layout.frameBase := by
-    have := hWF.fnTable_ge; have := hWF.code_ge; have := hWF.callStack_ge; have := hWF.frame_ge; omega
-  let r1 := vmReg hr 1 (by omega);  let r2 := vmReg hr 2 (by omega)
-  let r6 := vmReg hr 6 (by omega);  let r7 := vmReg hr 7 (by omega)
-  let r8 := vmReg hr 8 (by omega)
+    have h1 := hWF.fnTable_ge; have h2 := hWF.code_ge; have h3 := hWF.callStack_ge; have h4 := hWF.frame_ge
+    clear * - h1 h2 h3 h4; omega
+  let r1 := vmReg hr 1 (by decide);  let r2 := vmReg hr 2 (by decide)
+  let r6 := vmReg hr 6 (by decide);  let r7 := vmReg hr 7 (by decide)
+  let r8 := vmReg hr 8 (by decide)
   let blkPre : RAMProgram r := [.const r6 (vmBase + 16), .const r7 0, .const r8 backupLen]
   have hBlkPre : BlockAt p haltPC blkPre := hBlk.left.left
   have hBlkCopy : BlockAt p (haltPC + 3) (copyFwdProg hr (haltPC + 3)) := by
@@ -2525,8 +2558,8 @@ theorem vmPauseHaltBlock_spec {ι : Type} {spec : OracleSpec ι}
     have h0 := h.get (i := 0) (by simp)
     simpa [Nat.add_assoc] using h0
   have hFits0 : Fits w 0 := fits_le (Nat.zero_le _) hFitBk
-  have hFitsDst : Fits w (vmBase + 16) := fits_le (by omega) hFitBk
-  have hFitsBk : Fits w backupLen := fits_le (by omega) hFitBk
+  have hFitsDst : Fits w (vmBase + 16) := fits_le (Nat.le_add_right _ _) hFitBk
+  have hFitsBk : Fits w backupLen := fits_le (Nat.le_add_left _ _) hFitBk
   have hExecPre : ∃ c1, straightExec w blkPre c0 = some c1 ∧
       c1.pc = haltPC + 3 ∧ c1.time = c0.time + 3 ∧ c1.queries = c0.queries ∧
       c1.data.mem = c0.data.mem ∧
@@ -2556,7 +2589,8 @@ theorem vmPauseHaltBlock_spec {ι : Type} {spec : OracleSpec ι}
   obtain ⟨c1, hE1, hpc1, ht1, hq1, hm1, hr1_1, hr2_1, hr6_1, hr7_1, hr8_1, hregs1⟩ := hExecPre
   have hSPre := straightExec_blockSpec (spec := spec) (w := w) (M := RAMMacros.none) haltPC blkPre c0 c1 hBlkPre hpc0 hE1
   obtain ⟨gCopy, hCopy⟩ := copyFwdProg_spec (spec := spec) hr hw2 (M := RAMMacros.none) hBlkCopy
-    c1.data.mem c1.data.regs (vmBase + 16) 0 backupLen hFitBk (by simpa using hFitsBk) (Or.inr (by omega))
+    c1.data.mem c1.data.regs (vmBase + 16) 0 backupLen hFitBk (by simpa using hFitsBk)
+    (Or.inr (by clear * - hBkVm; omega))
   let c2 := gCopy c1
   have hPost2 : c2.pc = haltPC + 12 ∧ c2.time ≤ c0.time + 7 * backupLen + 6 ∧
       c2.data.mem = memCopyRange c0.data.mem c0.data.mem (vmBase + 16) 0 backupLen ∧
@@ -2565,18 +2599,18 @@ theorem vmPauseHaltBlock_spec {ι : Type} {spec : OracleSpec ι}
       (∀ i : Fin r, 16 ≤ i.val → c2.data.regs i = c0.data.regs i) := by
     have hP := hCopy.post c1 ⟨hpc1, rfl, rfl, hr6_1, hr7_1, hr8_1⟩ c2 (by simp [c2])
     rcases hP with ⟨⟨hpc2, _, hmem2, hq2, hregs2⟩, ht2⟩
-    refine ⟨by omega, by omega, hm1 ▸ hmem2, hq1 ▸ hq2, ?_, ?_, ?_⟩
+    refine ⟨by clear * - hpc2; omega, by clear * - ht1 ht2; omega, hm1 ▸ hmem2, hq1 ▸ hq2, ?_, ?_, ?_⟩
     · rw [hregs2 r1 (Or.inl (by simp [r1, vmReg])), hr1_1]
     · rw [hregs2 r2 (Or.inl (by simp [r2, vmReg])), hr2_1]
-    · intro i hi; rw [hregs2 i (Or.inr (by omega)), hregs1 i hi]
+    · intro i hi; rw [hregs2 i (Or.inr (by clear * - hi; omega)), hregs1 i hi]
   have hRun12 : runIn (spec := spec) w RAMMacros.none p haltPC (haltPC + 12) (c0.time + 7 * backupLen + 6) c0 =
       pure (some c2) := by
-    rw [runIn_sub w RAMMacros.none p (a := haltPC) (b := haltPC + 3) (c0.time + 7 * backupLen + 6) (by omega)]
-    have hR1 := hSPre.run c0 ⟨hpc0, rfl⟩ (c0.time + 7 * backupLen + 6) (by simp [blkPre]; omega)
+    rw [runIn_sub w RAMMacros.none p (a := haltPC) (b := haltPC + 3) (c0.time + 7 * backupLen + 6) (by clear * -; omega)]
+    have hR1 := hSPre.run c0 ⟨hpc0, rfl⟩ (c0.time + 7 * backupLen + 6) (by simp [blkPre]; clear * -; omega)
     simp only [blkPre, List.length_cons, List.length_nil] at hR1
     rw [hR1, obind_pure_some]
-    rw [runIn_sub w RAMMacros.none p (a := haltPC + 3) (b := haltPC + 12) (c0.time + 7 * backupLen + 6) (by omega)]
-    have hR2 := hCopy.run c1 ⟨hpc1, rfl, rfl, hr6_1, hr7_1, hr8_1⟩ (c0.time + 7 * backupLen + 6) (by omega)
+    rw [runIn_sub w RAMMacros.none p (a := haltPC + 3) (b := haltPC + 12) (c0.time + 7 * backupLen + 6) (by clear * -; omega)]
+    have hR2 := hCopy.run c1 ⟨hpc1, rfl, rfl, hr6_1, hr7_1, hr8_1⟩ (c0.time + 7 * backupLen + 6) (by clear * - ht1; omega)
     rw [hR2, obind_pure_some]
     exact runIn_out _ _ _ _ _ _ _ (by show ¬ InR haltPC (haltPC + 12) c2.pc; simp [InR, hPost2.1])
   let cEnd : RAMCfg r :=
@@ -2585,29 +2619,10 @@ theorem vmPauseHaltBlock_spec {ι : Type} {spec : OracleSpec ι}
       touched := c2.touched ∪ Finset.Ico (vmBase + layout.frameBase + ptr)
         (vmBase + layout.frameBase + ptr + wordsFor w len) }
   have hMemOut : ∀ a, (a < vmBase + 16 ∨ vmBase + 16 + backupLen ≤ a) → c2.data.mem a = c0.data.mem a := by
-    intro a ha; rw [hPost2.2.2.1]; simp [memCopyRange, show ¬ (vmBase + 16 ≤ a ∧ a < vmBase + 16 + backupLen) by omega]
-  have hRelEnd : VMStateRel vmBase layout prog stP cEnd := by
-    have hfn := hWF.fnTable_ge; have hcd := hWF.code_ge; have hcs := hWF.callStack_ge; have hfr := hWF.frame_ge
-    refine
-      { curFn := by dsimp only [cEnd]; rw [hMemOut (vmBase + 0) (by omega)]; exact hRel0.curFn
-        pc := by dsimp only [cEnd]; rw [hMemOut (vmBase + 1) (by omega)]; exact hRel0.pc
-        fp := by dsimp only [cEnd]; rw [hMemOut (vmBase + 2) (by omega)]; exact hRel0.fp
-        hp := by dsimp only [cEnd]; rw [hMemOut (vmBase + 3) (by omega)]; exact hRel0.hp
-        advSite := by dsimp only [cEnd]; rw [hMemOut (vmBase + 4) (by omega)]; exact hRel0.advSite
-        qPtr := by dsimp only [cEnd]; rw [hMemOut (vmBase + 5) (by omega)]; exact hRel0.qPtr
-        qLen := by dsimp only [cEnd]; rw [hMemOut (vmBase + 6) (by omega)]; exact hRel0.qLen
-        outPtr := by dsimp only [cEnd]; rw [hMemOut (vmBase + 7) (by omega)]; exact hRel0.outPtr
-        outLen := by dsimp only [cEnd]; rw [hMemOut (vmBase + 8) (by omega)]; exact hRel0.outLen
-        csp := by dsimp only [cEnd]; rw [hMemOut (vmBase + 9) (by omega)]; exact hRel0.csp
-        fnTableSlot := by dsimp only [cEnd]; rw [hMemOut (vmBase + 10) (by omega)]; exact hRel0.fnTableSlot
-        codeSlot := by dsimp only [cEnd]; rw [hMemOut (vmBase + 11) (by omega)]; exact hRel0.codeSlot
-        callStackSlot := by dsimp only [cEnd]; rw [hMemOut (vmBase + 12) (by omega)]; exact hRel0.callStackSlot
-        frameSlot := by dsimp only [cEnd]; rw [hMemOut (vmBase + 13) (by omega)]; exact hRel0.frameSlot
-        progLoaded := programLoaded_congr hWF hRel0.progLoaded (fun a ha1 _ => hMemOut a (by omega))
-        stackLoaded := callStackLoaded_congr hRel0.stackLoaded (fun a ha1 _ => hMemOut a (by omega))
-        dataMem := fun a => by dsimp only [cEnd]; rw [hMemOut (vmBase + layout.frameBase + a) (by omega)]; exact hRel0.dataMem a
-        bank0Mem := fun a ha => by dsimp only [cEnd]; rw [hMemOut a (by omega)]; exact hRel0.bank0Mem a ha
-        queriesEq := by dsimp only [cEnd]; rw [hPost2.2.2.2.1]; exact hRel0.queriesEq }
+    intro a ha; rw [hPost2.2.2.1]
+    simp [memCopyRange, show ¬ (vmBase + 16 ≤ a ∧ a < vmBase + 16 + backupLen) by clear * - ha; omega]
+  have hRelEnd : VMStateRel vmBase layout prog stP cEnd :=
+    vmPauseHalt_vmStateRel hWF hBkFits hRel0 hPost2.2.2.2.1 hMemOut
   have hBkEnd : ∀ i < backupLen, cEnd.data.mem (vmBase + 16 + i) = stP.bank0 i := by
     intro i hi
     show c2.data.mem (vmBase + 16 + i) = stP.bank0 i
@@ -2649,6 +2664,139 @@ set_option maxHeartbeats 400000 in
 /-- Exact deterministic `BlockSpec` for `stage2Prelude`: copies Stage-2 `ramLoad` input onto the
 live VM heap at `stP.hp`, restores Bank 0 `[0 .. backupLen)` from `[vmBase + 16 ..)`, and
 establishes `VMStateRel` at `mkStage2VMState` while preserving adversary registers `≥ 16`. -/
+private theorem stage2Prelude_vmStateRel {r : Nat}
+    {w vmBase : Nat} {layout : VMLayout} {prog : VMProg}
+    (fn2Id fp₀ backupLen : Nat) (stP : VMState) (bs₂ : List Bool)
+    (hWF : layout.WellFormed prog)
+    (hFrame16 : 16 ≤ layout.frameBase)
+    (hWsLen : (packBits w bs₂).length = wordsFor w bs₂.length)
+    (hBkFits : 16 + backupLen ≤ layout.fnTableBase)
+    (hBkIn : wordsFor w bs₂.length + 1 ≤ backupLen)
+    (hBkVm : backupLen ≤ vmBase)
+    {cSnap c0 c2 c4 c5 : RAMCfg r}
+    (hMem0 : c0.data.mem = writeWords cSnap.data.mem 0 (bs₂.length :: packBits w bs₂))
+    (hRelSnap : VMStateRel vmBase layout prog stP cSnap)
+    (hBkSnap : ∀ i < backupLen, cSnap.data.mem (vmBase + 16 + i) = stP.bank0 i)
+    (hm0_above : ∀ a, wordsFor w bs₂.length + 1 ≤ a → c0.data.mem a = cSnap.data.mem a)
+    (hPost2_mem : c2.data.mem = memCopyRange c0.data.mem c0.data.mem (vmBase + layout.frameBase + stP.hp) 1 (wordsFor w bs₂.length))
+    (hPost4_mem : c4.data.mem = memCopyRange c2.data.mem c2.data.mem 0 (vmBase + 16) backupLen)
+    (hmem5 : c5.data.mem = Function.update
+      (Function.update
+        (Function.update
+          (Function.update
+            (Function.update
+              (Function.update
+                (Function.update c4.data.mem (vmBase + 0) fn2Id)
+                (vmBase + 1) 0)
+              (vmBase + 2) fp₀)
+            (vmBase + 3) (stP.hp + wordsFor w bs₂.length))
+          (vmBase + 9) 0)
+        (vmBase + layout.frameBase + fp₀ + 1) stP.hp)
+      (vmBase + layout.frameBase + fp₀ + 2) bs₂.length)
+    (hq5 : c5.queries = 0) :
+    VMStateRel vmBase layout prog (mkStage2VMState w fn2Id fp₀ stP bs₂) c5 := by
+  set nw := wordsFor w bs₂.length
+  have hMemAbove : ∀ a, vmBase ≤ a → c4.data.mem a = c2.data.mem a := by
+    intro a ha; rw [hPost4_mem]
+    simp [memCopyRange, show ¬ (a < backupLen) by clear * - ha hBkVm; omega]
+  have hMemLowVm : ∀ a, vmBase ≤ a → a < vmBase + layout.frameBase → c4.data.mem a = cSnap.data.mem a := by
+    intro a ha1 ha2
+    rw [hMemAbove a ha1, hPost2_mem]
+    simp only [memCopyRange, show ¬ (vmBase + layout.frameBase + stP.hp ≤ a ∧
+      a < vmBase + layout.frameBase + stP.hp + nw) by clear * - ha2; omega, ↓reduceIte]
+    exact hm0_above a (by clear * - ha1 hBkIn hBkVm; omega)
+  have hLowOther : ∀ a, vmBase ≤ a → a < vmBase + layout.frameBase →
+      a ≠ vmBase + 0 → a ≠ vmBase + 1 → a ≠ vmBase + 2 → a ≠ vmBase + 3 → a ≠ vmBase + 9 →
+      c5.data.mem a = cSnap.data.mem a := by
+    intro a ha1 ha2 h0 h1 h2 h3 h9
+    rw [hmem5]; simp only [Function.update_apply]
+    split_ifs <;> try omega
+    exact hMemLowVm a ha1 ha2
+  have hLowSlot : ∀ k, k < 14 → k ≠ 0 → k ≠ 1 → k ≠ 2 → k ≠ 3 → k ≠ 9 →
+      c5.data.mem (vmBase + k) = cSnap.data.mem (vmBase + k) :=
+    fun k hk h0 h1 h2 h3 h9 => hLowOther (vmBase + k) (Nat.le_add_right _ _)
+      (by clear * - hFrame16 hk; omega)
+      (by clear * - h0; omega) (by clear * - h1; omega) (by clear * - h2; omega)
+      (by clear * - h3; omega) (by clear * - h9; omega)
+  refine
+    { curFn := by rw [hmem5]; simp only [mkStage2VMState, Function.update_apply]; split_ifs <;> first | rfl | omega
+      pc := by rw [hmem5]; simp only [mkStage2VMState, Function.update_apply]; split_ifs <;> first | rfl | omega
+      fp := by rw [hmem5]; simp only [mkStage2VMState, Function.update_apply]; split_ifs <;> first | rfl | omega
+      hp := by rw [hmem5]; simp only [mkStage2VMState, Function.update_apply, hWsLen]; split_ifs <;> first | rfl | omega
+      advSite := by rw [hLowSlot 4 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), hRelSnap.advSite]; rfl
+      qPtr := by rw [hLowSlot 5 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), hRelSnap.qPtr]; rfl
+      qLen := by rw [hLowSlot 6 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), hRelSnap.qLen]; rfl
+      outPtr := by rw [hLowSlot 7 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), hRelSnap.outPtr]; rfl
+      outLen := by rw [hLowSlot 8 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), hRelSnap.outLen]; rfl
+      csp := by rw [hmem5]; simp only [mkStage2VMState, Function.update_apply]; split_ifs <;> first | rfl | omega
+      fnTableSlot := by rw [hLowSlot 10 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), hRelSnap.fnTableSlot]
+      codeSlot := by rw [hLowSlot 11 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), hRelSnap.codeSlot]
+      callStackSlot := by rw [hLowSlot 12 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), hRelSnap.callStackSlot]
+      frameSlot := by rw [hLowSlot 13 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), hRelSnap.frameSlot]
+      progLoaded := by
+        refine programLoaded_congr hWF hRelSnap.progLoaded fun a ha1 ha2 => ?_
+        have h16 := hWF.fnTable_ge; have hfr := hWF.frame_ge
+        exact hLowOther a (by clear * - ha1; omega) (by clear * - ha2 hfr; omega)
+          (by clear * - ha1 h16; omega) (by clear * - ha1 h16; omega) (by clear * - ha1 h16; omega)
+          (by clear * - ha1 h16; omega) (by clear * - ha1 h16; omega)
+      stackLoaded := by simp [mkStage2VMState, InterpreterBulk.CallStackLoaded]
+      dataMem := fun a => by
+        rw [hmem5]; simp only [mkStage2VMState]
+        by_cases ha2 : a = fp₀ + 2
+        · subst ha2; simp [show vmBase + layout.frameBase + (fp₀ + 2) = vmBase + layout.frameBase + fp₀ + 2 by clear * -; omega]
+        · rw [Function.update_of_ne (by clear * - ha2; omega), Function.update_of_ne ha2]
+          by_cases ha1 : a = fp₀ + 1
+          · subst ha1; simp [show vmBase + layout.frameBase + (fp₀ + 1) = vmBase + layout.frameBase + fp₀ + 1 by clear * -; omega]
+          · rw [Function.update_of_ne (by clear * - ha1; omega), Function.update_of_ne ha1]
+            rw [Function.update_of_ne (by clear * - hFrame16; omega),
+              Function.update_of_ne (by clear * - hFrame16; omega),
+              Function.update_of_ne (by clear * - hFrame16; omega),
+              Function.update_of_ne (by clear * - hFrame16; omega),
+              Function.update_of_ne (by clear * - hFrame16; omega)]
+            rw [hMemAbove _ (by clear * -; omega), hPost2_mem]; unfold memCopyRange
+            by_cases hin : stP.hp ≤ a ∧ a < stP.hp + nw
+            · have hcond : vmBase + layout.frameBase + stP.hp ≤ vmBase + layout.frameBase + a ∧
+                  vmBase + layout.frameBase + a < vmBase + layout.frameBase + stP.hp + nw := by clear * - hin; omega
+              simp only [hcond, and_self, ↓reduceIte]
+              have hidx : 1 + (vmBase + layout.frameBase + a - (vmBase + layout.frameBase + stP.hp)) =
+                  0 + ((a - stP.hp) + 1) := by clear * - hin; omega
+              rw [hidx, hMem0]
+              have hget1 := writeWords_get_in cSnap.data.mem 0 (bs₂.length :: packBits w bs₂)
+                (i := (a - stP.hp) + 1) (by simp [hWsLen]; clear * - hin; omega)
+              rw [hget1]
+              have hget2 := writeWords_get_in stP.mem stP.hp (packBits w bs₂)
+                (i := a - stP.hp) (by rw [hWsLen]; clear * - hin; omega)
+              rw [show stP.hp + (a - stP.hp) = a by clear * - hin; omega] at hget2
+              rw [hget2]; rfl
+            · have hcond : ¬ (vmBase + layout.frameBase + stP.hp ≤ vmBase + layout.frameBase + a ∧
+                  vmBase + layout.frameBase + a < vmBase + layout.frameBase + stP.hp + nw) := by clear * - hin; omega
+              simp only [hcond, ↓reduceIte]
+              rw [hm0_above _ (by clear * - hBkIn hBkVm; omega), hRelSnap.dataMem a]
+              exact (writeWords_get_out stP.mem stP.hp (packBits w bs₂) (by rw [hWsLen]; clear * - hin; omega)).symm
+      bank0Mem := fun a ha => by
+        rw [hmem5]; simp only [mkStage2VMState]
+        rw [Function.update_of_ne (by clear * - ha; omega), Function.update_of_ne (by clear * - ha; omega),
+          Function.update_of_ne (by clear * - ha; omega), Function.update_of_ne (by clear * - ha; omega),
+          Function.update_of_ne (by clear * - ha; omega), Function.update_of_ne (by clear * - ha; omega),
+          Function.update_of_ne (by clear * - ha; omega)]
+        rw [hPost4_mem]; unfold memCopyRange
+        by_cases hlt : a < backupLen
+        · have hfrBk : 16 + backupLen ≤ layout.frameBase := by
+            have h1 := hWF.code_ge; have h2 := hWF.callStack_ge; have h3 := hWF.frame_ge
+            clear * - hBkFits h1 h2 h3; omega
+          simp only [show 0 ≤ a ∧ a < 0 + backupLen by clear * - hlt; omega, and_self, ↓reduceIte]
+          have hidx : vmBase + 16 + (a - 0) = vmBase + 16 + a := by clear * -; omega
+          rw [hidx, hPost2_mem]
+          simp only [memCopyRange, show ¬ (vmBase + layout.frameBase + stP.hp ≤ vmBase + 16 + a ∧
+            vmBase + 16 + a < vmBase + layout.frameBase + stP.hp + nw) by clear * - hlt hfrBk; omega, ↓reduceIte]
+          rw [hm0_above (vmBase + 16 + a) (by clear * - hBkIn hBkVm; omega), hBkSnap a hlt]
+        · simp only [show ¬ (0 ≤ a ∧ a < 0 + backupLen) by clear * - hlt; omega, ↓reduceIte]
+          rw [hPost2_mem]; unfold memCopyRange
+          simp only [show ¬ (vmBase + layout.frameBase + stP.hp ≤ a ∧
+            a < vmBase + layout.frameBase + stP.hp + nw) by clear * - ha; omega, ↓reduceIte]
+          rw [hm0_above a (by clear * - hlt hBkIn; omega), hRelSnap.bank0Mem a ha]
+      queriesEq := by rw [hq5]; rfl }
+
 theorem stage2Prelude_spec {ι : Type} {spec : OracleSpec ι}
     [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
     {r : Nat} (hr : 16 ≤ r) {w vmBase : Nat} (hw64 : 64 ≤ w) {M : RAMMacros}
@@ -2674,46 +2822,47 @@ theorem stage2Prelude_spec {ι : Type} {spec : OracleSpec ι}
         c'.queries = 0 ∧
         (∀ i : Fin r, 16 ≤ i.val → c'.data.regs i = c0.data.regs i))
       (7 * wordsFor w bs₂.length + 7 * backupLen + 40) (fun _ => pure (some cEnd)) := by
-  have hwPos : 0 < w := by omega
-  have hw2 : 2 ≤ w := by omega
+  have hwPos : 0 < w := by clear * - hw64; omega
+  have hw2 : 2 ≤ w := by clear * - hw64; omega
   let nw := wordsFor w bs₂.length
   have hWsLen : (packBits w bs₂).length = nw := packBits_length hwPos bs₂
   have hFrame16 : 16 ≤ layout.frameBase := by
-    have := hWF.fnTable_ge; have := hWF.code_ge; have := hWF.callStack_ge; have := hWF.frame_ge; omega
-  have hFitsW : Fits w w := by unfold Fits; have := Nat.lt_two_pow_self (n := w); omega
+    have h1 := hWF.fnTable_ge; have h2 := hWF.code_ge; have h3 := hWF.callStack_ge; have h4 := hWF.frame_ge
+    clear * - h1 h2 h3 h4; omega
+  have hFitsW : Fits w w := by unfold Fits; have h := Nat.lt_two_pow_self (n := w); clear * - h; omega
   have hFits0 : Fits w 0 := fits_le (Nat.zero_le _) hFitsW
-  have hFits1 : Fits w 1 := fits_le (by omega) hFitsW
-  have hFitsW1 : Fits w (w - 1) := fits_le (by omega) hFitsW
+  have hFits1 : Fits w 1 := fits_le (by clear * - hw64; omega) hFitsW
+  have hFitsW1 : Fits w (w - 1) := fits_le (Nat.sub_le _ _) hFitsW
   have hFitsDiv : Fits w ((bs₂.length + (w - 1)) / w) := fits_le (Nat.div_le_self _ _) hFitLen
   have hDivEq : (bs₂.length + (w - 1)) / w = nw := (wordsFor_eq_div hwPos).symm
-  have hFitsVm : Fits w vmBase := fits_le (by omega) hFitFrameHP
-  have hFitsVm1 : Fits w (vmBase + 1) := fits_le (by omega) hFitFrameHP
-  have hFitsVm2 : Fits w (vmBase + 2) := fits_le (by omega) hFitFrameHP
-  have hFitsVm3 : Fits w (vmBase + 3) := fits_le (by omega) hFitFrameHP
-  have hFitsVm9 : Fits w (vmBase + 9) := fits_le (by omega) hFitFrameHP
-  have hFitsVm16 : Fits w (vmBase + 16) := fits_le (by omega) hFitFrameHP
-  have hFitsBk : Fits w backupLen := fits_le (by omega) hFitFrameHP
+  have hFitsVm : Fits w vmBase := fits_le (by clear * -; omega) hFitFrameHP
+  have hFitsVm1 : Fits w (vmBase + 1) := fits_le (by clear * - hFrame16; omega) hFitFrameHP
+  have hFitsVm2 : Fits w (vmBase + 2) := fits_le (by clear * - hFrame16; omega) hFitFrameHP
+  have hFitsVm3 : Fits w (vmBase + 3) := fits_le (by clear * - hFrame16; omega) hFitFrameHP
+  have hFitsVm9 : Fits w (vmBase + 9) := fits_le (by clear * - hFrame16; omega) hFitFrameHP
+  have hFitsVm16 : Fits w (vmBase + 16) := fits_le (by clear * - hFrame16; omega) hFitFrameHP
+  have hFitsBk : Fits w backupLen := fits_le (by clear * - hBkVm; omega) hFitFrameHP
   have hFitsBkEnd : Fits w (vmBase + 16 + backupLen) := by
-    have := hWF.code_ge; have := hWF.callStack_ge; have := hWF.frame_ge
-    exact fits_le (by omega) hFitFrameHP
-  have hFitsFB : Fits w (vmBase + layout.frameBase) := fits_le (by omega) hFitFrameHP
-  have hFitsDst : Fits w (vmBase + layout.frameBase + stP.hp) := fits_le (by omega) hFitFrameHP
-  have hFitsFp0 : Fits w fp₀ := fits_le (by omega) hFitFrameHP
-  have hFitsHp1 : Fits w (stP.hp + nw) := fits_le (by omega) hFitFrameHP
-  have hFitsR1Addr : Fits w (vmBase + layout.frameBase + fp₀ + 1) := fits_le (by omega) hFitFrameHP
-  have hFitsR2Addr : Fits w (vmBase + layout.frameBase + fp₀ + 2) := fits_le (by omega) hFitFrameHP
+    have h1 := hWF.code_ge; have h2 := hWF.callStack_ge; have h3 := hWF.frame_ge
+    exact fits_le (by clear * - hBkFits h1 h2 h3; omega) hFitFrameHP
+  have hFitsFB : Fits w (vmBase + layout.frameBase) := fits_le (by clear * -; omega) hFitFrameHP
+  have hFitsDst : Fits w (vmBase + layout.frameBase + stP.hp) := fits_le (Nat.le_add_right _ _) hFitFrameHP
+  have hFitsFp0 : Fits w fp₀ := fits_le (by clear * - hFpLt; omega) hFitFrameHP
+  have hFitsHp1 : Fits w (stP.hp + nw) := fits_le (by clear * -; omega) hFitFrameHP
+  have hFitsR1Addr : Fits w (vmBase + layout.frameBase + fp₀ + 1) := fits_le (by clear * - hFpLt; omega) hFitFrameHP
+  have hFitsR2Addr : Fits w (vmBase + layout.frameBase + fp₀ + 2) := fits_le (by clear * - hFpLt; omega) hFitFrameHP
   have hm0_0 : c0.data.mem 0 = bs₂.length := by
     rw [hMem0]; exact writeWords_get_in cSnap.data.mem 0 (bs₂.length :: packBits w bs₂) (i := 0) (by simp)
   have hm0_above : ∀ a, nw + 1 ≤ a → c0.data.mem a = cSnap.data.mem a := by
     intro a ha; rw [hMem0]
-    exact writeWords_get_out cSnap.data.mem 0 (bs₂.length :: packBits w bs₂) (by simp [hWsLen]; omega)
+    exact writeWords_get_out cSnap.data.mem 0 (bs₂.length :: packBits w bs₂) (by simp [hWsLen]; clear * - ha; omega)
   have hm0_hp : c0.data.mem (vmBase + 3) = stP.hp := by
-    rw [hm0_above (vmBase + 3) (by omega), hRelSnap.hp]
-  let r0 := vmReg hr 0 (by omega);  let r1 := vmReg hr 1 (by omega)
-  let r2 := vmReg hr 2 (by omega);  let r3 := vmReg hr 3 (by omega)
-  let r4 := vmReg hr 4 (by omega);  let r5 := vmReg hr 5 (by omega)
-  let r6 := vmReg hr 6 (by omega);  let r7 := vmReg hr 7 (by omega)
-  let r8 := vmReg hr 8 (by omega)
+    rw [hm0_above (vmBase + 3) (by dsimp only [nw]; clear * - hBkIn hBkVm; omega), hRelSnap.hp]
+  let r0 := vmReg hr 0 (by decide);  let r1 := vmReg hr 1 (by decide)
+  let r2 := vmReg hr 2 (by decide);  let r3 := vmReg hr 3 (by decide)
+  let r4 := vmReg hr 4 (by decide);  let r5 := vmReg hr 5 (by decide)
+  let r6 := vmReg hr 6 (by decide);  let r7 := vmReg hr 7 (by decide)
+  let r8 := vmReg hr 8 (by decide)
   let blk1 : RAMProgram r :=
     [ .const r0 0, .load r1 r0, .const r2 (w - 1), .bin .add r8 r1 r2,
       .const r2 w, .bin .div r8 r8 r2, .const r0 (vmBase + 3), .load r3 r0,
@@ -2778,7 +2927,8 @@ theorem stage2Prelude_spec {ι : Type} {spec : OracleSpec ι}
   -- Step 2: copyFwdProg Stage-2 input to heap (9 insns, 7*nw + 3 steps)
   obtain ⟨gC1, hC1⟩ := copyFwdProg_spec (spec := spec) hr hw2 (M := M) hBlkC1
     c1.data.mem c1.data.regs (vmBase + layout.frameBase + stP.hp) 1 nw
-    hFitFrameHP (fits_le (by omega) hFitFrameHP) (Or.inr (by omega))
+    hFitFrameHP (fits_le (by dsimp only [nw]; clear * - hBkIn hBkVm; omega) hFitFrameHP)
+    (Or.inr (by dsimp only [nw]; clear * - hBkIn hBkVm; omega))
   let c2 := gC1 c1
   have hC1' : BlockSpec (spec := spec) w M p (o + 11) 9
       (fun c => c = c1) (fun _ c' => c' = c2) (7 * nw + 3) (fun _ => pure (some c2)) :=
@@ -2793,11 +2943,11 @@ theorem stage2Prelude_spec {ι : Type} {spec : OracleSpec ι}
       (∀ i : Fin r, 16 ≤ i.val → c2.data.regs i = c0.data.regs i) := by
     have hP := hC1.post c1 ⟨hpc1, rfl, rfl, hr6_1, hr7_1, hr8_1⟩ c2 (by simp [c2])
     rcases hP.1 with ⟨hpc2, _, hmem2, hq2, hregs2⟩
-    refine ⟨by omega, hm1 ▸ hmem2, hq1 ▸ hq2, ?_, ?_, ?_, ?_⟩
+    refine ⟨by clear * - hpc2; omega, hm1 ▸ hmem2, hq1 ▸ hq2, ?_, ?_, ?_, ?_⟩
     · rw [hregs2 r1 (Or.inl (by simp [r1, vmReg])), hr1_1]
     · rw [hregs2 r3 (Or.inl (by simp [r3, vmReg])), hr3_1]
     · rw [hregs2 r8 (Or.inl (by simp [r8, vmReg])), hr8_1]
-    · intro i hi; rw [hregs2 i (Or.inr (by omega)), hregs1 i hi]
+    · intro i hi; rw [hregs2 i (Or.inr (by clear * - hi; omega)), hregs1 i hi]
   -- Step 3: blk3 (4 insns)
   have hExec3 : ∃ c3, straightExec w blk3 c2 = some c3 ∧
       c3.pc = o + 24 ∧ c3.data.mem = c2.data.mem ∧ c3.queries = 0 ∧
@@ -2831,7 +2981,7 @@ theorem stage2Prelude_spec {ι : Type} {spec : OracleSpec ι}
   -- Step 4: copyFwdProg restore Bank 0 [0..backupLen) from [vmBase+16..) (9 insns, 7*backupLen + 3 steps)
   obtain ⟨gC2, hC2⟩ := copyFwdProg_spec (spec := spec) hr hw2 (M := M) hBlkC2
     c3.data.mem c3.data.regs 0 (vmBase + 16) backupLen
-    (by simpa using hFitsBk) hFitsBkEnd (Or.inl (by omega))
+    (by simpa using hFitsBk) hFitsBkEnd (Or.inl (by clear * - hBkVm; omega))
   let c4 := gC2 c3
   have hC2' : BlockSpec (spec := spec) w M p (o + 24) 9
       (fun c => c = c3) (fun _ c' => c' = c4) (7 * backupLen + 3) (fun _ => pure (some c4)) :=
@@ -2846,11 +2996,11 @@ theorem stage2Prelude_spec {ι : Type} {spec : OracleSpec ι}
       (∀ i : Fin r, 16 ≤ i.val → c4.data.regs i = c0.data.regs i) := by
     have hP := hC2.post c3 ⟨hpc3, rfl, rfl, hr6_3, hr7_3, hr8_3⟩ c4 (by simp [c4])
     rcases hP.1 with ⟨hpc4, _, hmem4, hq4, hregs4⟩
-    refine ⟨by omega, hm3 ▸ hmem4, hq3 ▸ hq4, ?_, ?_, ?_, ?_⟩
+    refine ⟨by clear * - hpc4; omega, hm3 ▸ hmem4, hq3 ▸ hq4, ?_, ?_, ?_, ?_⟩
     · rw [hregs4 r1 (Or.inl (by simp [r1, vmReg])), hr1_3]
     · rw [hregs4 r3 (Or.inl (by simp [r3, vmReg])), hr3_3]
     · rw [hregs4 r5 (Or.inl (by simp [r5, vmReg])), hr5_3]
-    · intro i hi; rw [hregs4 i (Or.inr (by omega)), hregs3 i hi]
+    · intro i hi; rw [hregs4 i (Or.inr (by clear * - hi; omega)), hregs3 i hi]
   -- Step 5: blk5 (19 insns)
   have hExec5 : ∃ c5, straightExec w blk5 c4 = some c5 ∧
       c5.pc = o + 52 ∧ c5.queries = 0 ∧
@@ -2907,98 +3057,9 @@ theorem stage2Prelude_spec {ι : Type} {spec : OracleSpec ι}
     (show BlockSpec (spec := spec) w M p (o + (11 + 9 + 4 + 9)) 19 (fun c => c = c4) (fun _ c' => c' = c5) 19
       (fun _ => pure (some c5)) from by simpa [blk5, Nat.add_assoc] using hS5)
     (fun _ _ _ _ => rfl)
-  -- Verify VMStateRel for c5 at mkStage2VMState
-  have hMemAbove : ∀ a, vmBase ≤ a → c4.data.mem a = c2.data.mem a := by
-    intro a ha; rw [hPost4.2.1]; simp [memCopyRange, show ¬ (a < backupLen) by omega]
-  have hMemLowVm : ∀ a, vmBase ≤ a → a < vmBase + layout.frameBase → c4.data.mem a = cSnap.data.mem a := by
-    intro a ha1 ha2
-    rw [hMemAbove a ha1, hPost2.2.1]
-    simp only [memCopyRange, show ¬ (vmBase + layout.frameBase + stP.hp ≤ a ∧
-      a < vmBase + layout.frameBase + stP.hp + nw) by omega, ↓reduceIte]
-    exact hm0_above a (by omega)
-  have hLowOther : ∀ a, vmBase ≤ a → a < vmBase + layout.frameBase →
-      a ≠ vmBase + 0 → a ≠ vmBase + 1 → a ≠ vmBase + 2 → a ≠ vmBase + 3 → a ≠ vmBase + 9 →
-      c5.data.mem a = cSnap.data.mem a := by
-    intro a ha1 ha2 h0 h1 h2 h3 h9
-    rw [hmem5]; simp only [Function.update_apply]; split_ifs <;> try omega
-    exact hMemLowVm a ha1 ha2
-  have hRel5 : VMStateRel vmBase layout prog (mkStage2VMState w fn2Id fp₀ stP bs₂) c5 := by
-    refine
-      { curFn := by rw [hmem5]; simp only [mkStage2VMState, Function.update_apply]; split_ifs <;> first | rfl | omega
-        pc := by rw [hmem5]; simp only [mkStage2VMState, Function.update_apply]; split_ifs <;> first | rfl | omega
-        fp := by rw [hmem5]; simp only [mkStage2VMState, Function.update_apply]; split_ifs <;> first | rfl | omega
-        hp := by rw [hmem5]; simp only [mkStage2VMState, Function.update_apply, hWsLen]; split_ifs <;> first | rfl | omega
-        advSite := by rw [hLowOther (vmBase + 4) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega), hRelSnap.advSite]; rfl
-        qPtr := by rw [hLowOther (vmBase + 5) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega), hRelSnap.qPtr]; rfl
-        qLen := by rw [hLowOther (vmBase + 6) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega), hRelSnap.qLen]; rfl
-        outPtr := by rw [hLowOther (vmBase + 7) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega), hRelSnap.outPtr]; rfl
-        outLen := by rw [hLowOther (vmBase + 8) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega), hRelSnap.outLen]; rfl
-        csp := by rw [hmem5]; simp only [mkStage2VMState, Function.update_apply]; split_ifs <;> first | rfl | omega
-        fnTableSlot := by rw [hLowOther (vmBase + 10) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega), hRelSnap.fnTableSlot]
-        codeSlot := by rw [hLowOther (vmBase + 11) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega), hRelSnap.codeSlot]
-        callStackSlot := by rw [hLowOther (vmBase + 12) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega), hRelSnap.callStackSlot]
-        frameSlot := by rw [hLowOther (vmBase + 13) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega), hRelSnap.frameSlot]
-        progLoaded := by
-          refine programLoaded_congr hWF hRelSnap.progLoaded fun a ha1 ha2 => ?_
-          have h16 := hWF.fnTable_ge; have hfr := hWF.frame_ge
-          exact hLowOther a (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-        stackLoaded := by simp [mkStage2VMState, InterpreterBulk.CallStackLoaded]
-        dataMem := fun a => by
-          rw [hmem5]; simp only [mkStage2VMState]
-          by_cases ha2 : a = fp₀ + 2
-          · subst ha2; simp [show vmBase + layout.frameBase + (fp₀ + 2) = vmBase + layout.frameBase + fp₀ + 2 by omega]
-          · rw [Function.update_of_ne (by omega), Function.update_of_ne ha2]
-            by_cases ha1 : a = fp₀ + 1
-            · subst ha1; simp [show vmBase + layout.frameBase + (fp₀ + 1) = vmBase + layout.frameBase + fp₀ + 1 by omega]
-            · rw [Function.update_of_ne (by omega), Function.update_of_ne ha1]
-              have hfr16 : 16 ≤ layout.frameBase := by
-                have := hWF.fnTable_ge; have := hWF.code_ge; have := hWF.callStack_ge; have := hWF.frame_ge; omega
-              rw [Function.update_of_ne (by omega), Function.update_of_ne (by omega),
-                Function.update_of_ne (by omega), Function.update_of_ne (by omega),
-                Function.update_of_ne (by omega)]
-              rw [hMemAbove _ (by omega), hPost2.2.1]; unfold memCopyRange
-              by_cases hin : stP.hp ≤ a ∧ a < stP.hp + nw
-              · have hcond : vmBase + layout.frameBase + stP.hp ≤ vmBase + layout.frameBase + a ∧
-                    vmBase + layout.frameBase + a < vmBase + layout.frameBase + stP.hp + nw := by omega
-                simp only [hcond, and_self, ↓reduceIte]
-                have hidx : 1 + (vmBase + layout.frameBase + a - (vmBase + layout.frameBase + stP.hp)) =
-                    0 + ((a - stP.hp) + 1) := by omega
-                rw [hidx, hMem0]
-                have hget1 := writeWords_get_in cSnap.data.mem 0 (bs₂.length :: packBits w bs₂)
-                  (i := (a - stP.hp) + 1) (by simp [hWsLen]; omega)
-                rw [hget1]
-                have hget2 := writeWords_get_in stP.mem stP.hp (packBits w bs₂)
-                  (i := a - stP.hp) (by rw [hWsLen]; omega)
-                rw [show stP.hp + (a - stP.hp) = a by omega] at hget2
-                rw [hget2]; rfl
-              · have hcond : ¬ (vmBase + layout.frameBase + stP.hp ≤ vmBase + layout.frameBase + a ∧
-                    vmBase + layout.frameBase + a < vmBase + layout.frameBase + stP.hp + nw) := by omega
-                simp only [hcond, ↓reduceIte]
-                rw [hm0_above _ (by omega), hRelSnap.dataMem a]
-                exact (writeWords_get_out stP.mem stP.hp (packBits w bs₂) (by rw [hWsLen]; omega)).symm
-        bank0Mem := fun a ha => by
-          rw [hmem5]; simp only [mkStage2VMState]
-          rw [Function.update_of_ne (by omega), Function.update_of_ne (by omega),
-            Function.update_of_ne (by omega), Function.update_of_ne (by omega),
-            Function.update_of_ne (by omega), Function.update_of_ne (by omega),
-            Function.update_of_ne (by omega)]
-          rw [hPost4.2.1]; unfold memCopyRange
-          by_cases hlt : a < backupLen
-          · have hfrBk : 16 + backupLen ≤ layout.frameBase := by
-              have := hWF.code_ge; have := hWF.callStack_ge; have := hWF.frame_ge; omega
-            simp only [show 0 ≤ a ∧ a < 0 + backupLen by omega, and_self, ↓reduceIte]
-            have hidx : vmBase + 16 + (a - 0) = vmBase + 16 + a := by omega
-            rw [hidx, hPost2.2.1]
-            simp only [memCopyRange, show ¬ (vmBase + layout.frameBase + stP.hp ≤ vmBase + 16 + a ∧
-              vmBase + 16 + a < vmBase + layout.frameBase + stP.hp + nw) by omega, ↓reduceIte]
-            rw [hm0_above (vmBase + 16 + a) (by omega), hBkSnap a hlt]
-          · simp only [show ¬ (0 ≤ a ∧ a < 0 + backupLen) by omega, ↓reduceIte]
-            rw [hPost2.2.1]; unfold memCopyRange
-            simp only [show ¬ (vmBase + layout.frameBase + stP.hp ≤ a ∧
-              a < vmBase + layout.frameBase + stP.hp + nw) by omega, ↓reduceIte]
-            rw [hm0_above a (by omega), hRelSnap.bank0Mem a ha]
-        queriesEq := by rw [hq5]; rfl }
-  refine ⟨c5, hS12345.mono (fun _ h => h) ?_ (by simp [nw]; omega)⟩
+  have hRel5 := stage2Prelude_vmStateRel fn2Id fp₀ backupLen stP bs₂ hWF hFrame16 hWsLen
+    hBkFits hBkIn hBkVm hMem0 hRelSnap hBkSnap hm0_above hPost2.2.1 hPost4.2.1 hmem5 hq5
+  refine ⟨c5, hS12345.mono (fun _ h => h) ?_ (by dsimp only [nw]; clear * -; omega)⟩
   rintro _ c' ⟨_, rfl⟩ ⟨hpc', rfl⟩
   exact ⟨hpc', rfl, hRel5, hq5, hregs5⟩
 

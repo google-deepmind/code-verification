@@ -158,7 +158,7 @@ for mod in "${audit_imports[@]}"; do
     fi
   elif [[ "$mod" == ProofLib || "$mod" == ProofLib.* || "$mod" == Iris || "$mod" == Iris.* ]]; then
     mod_rel="${mod//.//}.olean"
-    if [[ ! -f "$PWD/ProofLib/Core/.lake/build/lib/lean/$mod_rel" && ! -f "$PWD/ProofLib/Arm64/.lake/build/lib/lean/$mod_rel" ]]; then
+    if [[ ! -f "$PWD/ProofLib/Core/.lake/build/lib/lean/$mod_rel" && ! -f "$PWD/ProofLib/Arm64/.lake/build/lib/lean/$mod_rel" && ! -f "$PWD/.lake/packages/iris/Iris/.lake/build/lib/lean/$mod_rel" ]]; then
       pkg="."
     fi
   elif [[ "$mod" == VerifiedLibraries || "$mod" == VerifiedLibraries.* ]]; then
@@ -166,9 +166,7 @@ for mod in "${audit_imports[@]}"; do
     vl_pkg="VerifiedLibraries/Arm64"
     vl_rest="${mod#VerifiedLibraries.}"
     vl_lib="${vl_rest%%.*}"
-    if [[ -n "$vl_lib" && -f "$PWD/VerifiedLibraries/Arm64Internal/lakefile.lean" ]] && grep -qE "VerifiedLibraries\.${vl_lib}([^A-Za-z0-9_]|$)" "$PWD/VerifiedLibraries/Arm64Internal/lakefile.lean"; then
-      vl_pkg="VerifiedLibraries/Arm64Internal"
-    elif [[ "$vl_lib" == *X86 ]]; then
+    if [[ "$vl_lib" == *X86 ]]; then
       vl_pkg="VerifiedLibraries/X86"
     elif [[ "$vl_rest" == *.Proofs.Pure || "$vl_rest" == *.Proofs.Pure.* || ( "$vl_lib" == "Mallocng" && "$vl_rest" == Mallocng.Proofs.NontrivialFree*Pure ) ]]; then
       vl_pkg="VerifiedLibraries/Core"
@@ -308,9 +306,7 @@ module_pkg_bucket() {
   elif [[ "$top" == "ProofLib" || "$top" == "Iris" ]]; then
     echo "."
   elif [[ "$top" == "VerifiedLibraries" ]]; then
-    if [[ -n "$sub" && -f "$PWD/VerifiedLibraries/Arm64Internal/lakefile.lean" ]] && grep -qE "VerifiedLibraries\.${sub}([^A-Za-z0-9_]|$)" "$PWD/VerifiedLibraries/Arm64Internal/lakefile.lean"; then
-      echo "VerifiedLibraries/Arm64Internal"
-    elif [[ "$sub" == *X86 ]]; then
+    if [[ "$sub" == *X86 ]]; then
       echo "VerifiedLibraries/X86"
     elif [[ "$rest" == *.Proofs.Pure || "$rest" == *.Proofs.Pure.* || ( "$sub" == "Mallocng" && "$rest" == Mallocng.Proofs.NontrivialFree*Pure ) ]]; then
       echo "VerifiedLibraries/Core"

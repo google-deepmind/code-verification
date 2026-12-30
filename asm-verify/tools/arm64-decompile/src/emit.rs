@@ -2496,13 +2496,18 @@ fn emit_fn_hints_def(s: &mut String, fn_name: &str, hints: &FnHints) {
             } else {
                 format!(", dSaved := 0x{:02x}#8", bin.d_saved)
             };
+            let excl_mon_str = match bin.excl_mon {
+                None => String::new(),
+                Some((idx, w)) => format!(", exclMon := some ({}, {})", idx, fmt_mem_width(w)),
+            };
             format!(
-                "{{ spOff := {}, symLocs := [{}], ssaLocs := [{}], hasFlags := {}{} }}",
+                "{{ spOff := {}, symLocs := [{}], ssaLocs := [{}], hasFlags := {}{}{} }}",
                 fmt_int(bin.sp_off),
                 sym_str,
                 ssa_str,
                 bin.has_flags,
-                d_saved_str
+                d_saved_str,
+                excl_mon_str
             )
         })
         .collect();
@@ -3347,6 +3352,7 @@ mod tests {
                     ssa_locs: vec![(Loc::Gpr(0), IrTy::I64)],
                     has_flags: false,
                     d_saved: 0xff,
+                    excl_mon: None,
                 },
                 FnBlockInHint {
                     sp_off: 0,
@@ -3354,6 +3360,7 @@ mod tests {
                     ssa_locs: vec![(Loc::Gpr(0), IrTy::I64)],
                     has_flags: false,
                     d_saved: 0xff,
+                    excl_mon: None,
                 },
             ],
             ret_regs: vec![(Reg::Gpr(0), IrTy::I64)],
@@ -3481,6 +3488,7 @@ mod tests {
                 ssa_locs: vec![(Loc::Gpr(0), IrTy::I64)],
                 has_flags: false,
                 d_saved: 0xff,
+                excl_mon: None,
             }],
             ret_regs: vec![(Reg::Gpr(0), IrTy::I64)],
             ret_vregs: Vec::new(),
@@ -3617,6 +3625,7 @@ mod tests {
             ssa_locs: vec![],
             has_flags: false,
             d_saved: 0xff,
+            excl_mon: None,
         };
         let hints = FnHints {
             layout: FrameLayout {
@@ -3755,6 +3764,7 @@ mod tests {
             ssa_locs: vec![],
             has_flags: false,
             d_saved: 0xff,
+            excl_mon: None,
         };
         let mach = FnMachCfg {
             entry: 0,
@@ -3932,6 +3942,7 @@ mod tests {
                 ssa_locs: vec![],
                 has_flags: false,
                 d_saved: 0xff,
+                excl_mon: None,
             }],
             ret_regs: vec![],
             ret_vregs: Vec::new(),
@@ -4061,6 +4072,7 @@ mod tests {
                     ssa_locs: vec![],
                     has_flags: false,
                     d_saved: 0xff,
+                    excl_mon: None,
                 },
                 FnBlockInHint {
                     sp_off: 0,
@@ -4068,6 +4080,7 @@ mod tests {
                     ssa_locs: vec![],
                     has_flags: false,
                     d_saved: 0xff,
+                    excl_mon: None,
                 },
             ],
             ret_regs: vec![],

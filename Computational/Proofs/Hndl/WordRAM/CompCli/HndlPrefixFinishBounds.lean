@@ -1058,11 +1058,11 @@ theorem hndlPrefixRedRaw_finish_cost_le {Pt : Type}
         iePeerOpk, iePeerPq, reHdr, reIk, reSpk, reOpk, rePq, hdrIkA, hdrEkA, hdrKemCt,
         Computational.Proofs.E2E.Dsl.PqxdhSimTypes.v,
         Computational.Proofs.E2E.Dsl.PqxdhSimTypes.Ext.wk, e2eCryptoOp, e2ePureOp, Expr.cost]
-      omega
+      clear * -; omega
     have hM := Nat.mul_le_mul_left nRecv (Nat.add_le_add_right (Nat.add_le_add_right
       (Nat.add_le_add_right (Nat.add_le_add_right (Nat.add_le_add_right
         (Nat.add_le_add_right (Nat.add_le_add_right hKP 1) 1) 22) 1) 1) 1) 1)
-    omega
+    clear * - hM; omega
   dsimp only [Expr.cost, testedInitSessionsFreshHndlE,
     Computational.Proofs.E2E.Dsl.FreshnessSim.testedInitSessionsFreshE,
     eLet, eAny, Computational.Proofs.E2E.Dsl.PqxdhSimTypes.v,
@@ -1071,7 +1071,7 @@ theorem hndlPrefixRedRaw_finish_cost_le {Pt : Type}
     Computational.Proofs.E2E.Dsl.PqxdhSimTypes.Ext.step, stSess, ieTested]
   have hMul := Nat.mul_le_mul_left nInst (Nat.add_le_add_right (Nat.add_le_add_right hBody 1) 1)
   dsimp only [nInst, nSend, nId, nSpk, nRecv, nAdv] at hMul
-  omega
+  clear * - hMul; omega
 
 theorem hndlPrefixRedGuarded_finish_cost_le {Pt : Type} [BitCodec Pt]
     (S : Setup) (ℓ : ℕ) (MP : ModelPrimArgs ℓ Pt) (qep w : ℕ) (hw0 : 0 < w)
@@ -1341,7 +1341,7 @@ private theorem espec_pow8Eq32 {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero 
         (espec_pow8_32 ℓ w MP hWin qcs hPow8 e2 ρ (Ba := 0) (espec_qFree (B := 0) e2 ρ hq2 hl2 hw2))
         (fun _ _ hu _ => (Nat.min_le_left _ _).trans hu))
       (by decide))
-    (fun _ _ => trivial) (by omega)
+    (fun _ _ => trivial) (by decide)
 
 private theorem espec_optPow8EqE {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] [Inhabited Pt]
@@ -1369,22 +1369,22 @@ private theorem espec_optPow8EqE {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zer
     (WSpec.mono (espec_pair
       (espec_qFree (Q := fun (o : Option SignalPqxdh.Bytes) => ∀ pk ∈ o, pk.length ≤ 32) (B := 0) _ ρ hqf_a ha hwk_a.le)
       (espec_qFree (Q := fun (o : Option SignalPqxdh.Bytes) => ∀ pk ∈ o, pk.length ≤ 32) (B := 0) _ ρ hqf_b hb hwk_b.le)
-      (fun _ _ h1 h2 => ⟨h1, h2⟩)) (fun _ h => h) (by omega))
+      (fun _ _ h1 h2 => ⟨h1, h2⟩)) (fun _ h => h) le_rfl)
     fun ab hab => WSpec.mono (espec_caseOpt
       (Qe := fun (o : Option SignalPqxdh.Bytes) => ∀ pk ∈ o, pk.length ≤ 32) (Be := 0) (B := 4003500)
       (espec_qFree (B := 0) (.fst (.var .zero)) (.cons ab ρ) rfl hab.1 le_rfl)
       (fun _ => WSpec.mono (espec_qFree (Q := fun _ => True) (B := 0) _ (.cons ab ρ) rfl trivial
-        (by rcases ab with ⟨_, _ | _⟩ <;> exact le_rfl)) (fun _ _ => trivial) (by omega))
+        (by rcases ab with ⟨_, _ | _⟩ <;> exact le_rfl)) (fun _ _ => trivial) (Nat.zero_le _))
       fun va hva => WSpec.mono (espec_caseOpt
         (Qe := fun (o : Option SignalPqxdh.Bytes) => ∀ pk ∈ o, pk.length ≤ 32) (Be := 0) (B := 4003500)
         (espec_qFree (B := 0) (.snd (.var (.succ .zero))) (.cons va (.cons ab ρ)) rfl hab.2 le_rfl)
         (fun _ => WSpec.mono (espec_qFree (Q := fun _ => True) (B := 0) (.bool false) (.cons va (.cons ab ρ)) rfl trivial le_rfl)
-          (fun _ _ => trivial) (by omega))
+          (fun _ _ => trivial) (Nat.zero_le _))
         fun vb hvb => espec_pow8Eq32 ℓ w MP hWin qcs hPow8 (.cons vb (.cons va (.cons ab ρ)))
           (.var (.succ .zero)) (.var .zero) rfl (hva va (by simp)) le_rfl rfl (hvb vb (by simp)) le_rfl)
-        (fun _ _ => trivial) (by omega))
-      (fun _ _ => trivial) (by omega))
-    (fun _ _ => trivial) (by omega)
+        (fun _ _ => trivial) (by decide))
+      (fun _ _ => trivial) (by decide))
+    (fun _ _ => trivial) (by decide)
 
 private theorem espec_keyIndPartnerE {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] [Inhabited Pt]
@@ -1415,8 +1415,8 @@ private theorem espec_keyIndPartnerE {Pt : Type} [BitCodec Pt] [DecidableEq Pt] 
     (WSpec.mono (espec_pair
       (espec_qFree (Q := fun v => InitEntryShort (S := S) (ℓ := ℓ) (Pt := Pt) v) (B := 0) _ ρ hqf_s hs hwk_s.le)
       (espec_qFree (Q := fun v => RespEntryShort (S := S) (ℓ := ℓ) (Pt := Pt) v) (B := 0) _ ρ hqf_r hr hwk_r.le)
-      (fun _ _ h1 h2 => ⟨h1, h2⟩)) (fun _ h => h) (by omega))
-    fun sr ⟨hsr1, hsr2⟩ => ?_) (fun _ _ => trivial) (by omega)
+      (fun _ _ h1 h2 => ⟨h1, h2⟩)) (fun _ h => h) le_rfl)
+    fun sr ⟨hsr1, hsr2⟩ => ?_) (fun _ _ => trivial) (by decide)
   let ρ1 : Env (tIE.prod tRE :: liftCtx (Pt := Pt) Γ) := .cons sr ρ
   have qfPair : ∀ {k : ℕ+}
       (e : Expr (atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT)
@@ -1455,7 +1455,7 @@ private theorem espec_keyIndPartnerE {Pt : Type} [BitCodec Pt] [DecidableEq Pt] 
       (espec_pbytesEq_short ℓ w MP hWin qcs 1568 1568 _ ρ1 (Ba := 0) (cap := 1568)
         (qfPair _ 1568 rfl ((Nat.min_le_left _ _).trans hsr1.2.2.2.2.2.2.2.2) le_rfl) le_rfl)
       (fun _ _ _ _ => trivial))
-    (fun _ _ => trivial) (by omega)
+    (fun _ _ => trivial) (by decide)
 
 private theorem foldr_ieTested_mem {α : Type} (step : α → List α → List α)
     (hstep : ∀ x acc, step x acc = x :: acc ∨ step x acc = acc)
@@ -1526,7 +1526,7 @@ private theorem cspec_finishPrefixHndlHaltedClampedC {Pt : Type} [BitCodec Pt] [
       (.fst (.var .zero)) (.fst (.snd (.var .zero))) (.snd (.snd (.var .zero))))
     (.cons s (.cons bOut (.cons y .nil)))
     (Qa := fun v0 => v0 = (s.1, (bOut, y))) (Q := fun _ => True) (Ba := 0) (Bb := B_fresh + 6)
-    (espec_qFree (B := 0) _ _ rfl rfl (Nat.zero_le _)) fun v0 hv0 => ?_) (fun _ _ => trivial) (by omega)
+    (espec_qFree (B := 0) _ _ rfl rfl (Nat.zero_le _)) fun v0 hv0 => ?_) (fun _ _ => trivial) (Nat.zero_add _).le
   subst hv0
   let τarg : Ty (e2eSig ℓ) := .prod (e2eDrvStateTy S ℓ) (.prod .bool .bool)
   let ρf0 : Env (liftCtx (Pt := Pt) [τarg]) := .cons (s.1, (bOut, y)) .nil
@@ -1535,14 +1535,14 @@ private theorem cspec_finishPrefixHndlHaltedClampedC {Pt : Type} [BitCodec Pt] [
   refine WSpec.mono (cspec_bind (Qa := fun v1 => v1 = (s.1, (bOut, y))) (Q := fun _ => True)
     (Bc := 0) (Bk := B_fresh + 6)
     (cspec_ret (espec_qFree (B := 0) _ ρf0 rfl rfl (Nat.zero_le _))) fun v1 hv1 => ?_)
-    (fun _ _ => trivial) (by omega)
+    (fun _ _ => trivial) (Nat.zero_add _).le
   subst hv1
   refine WSpec.mono (cspec_ite (Qb := fun _ => True) (Q := fun _ => True) (Bb := 0) (B := B_fresh + 6)
     (espec_qFree (B := 0) _ ρf rfl trivial (Nat.zero_le _))
     (fun _ => WSpec.mono (cspec_ret (espec_qFree (Q := fun _ => True) (B := 0) _ ρf rfl trivial (Nat.zero_le _)))
-      (fun _ _ => trivial) (by omega))
+      (fun _ _ => trivial) (Nat.zero_le _))
     fun _ => cspec_ite (Qb := fun _ => True) (Q := fun _ => True) (Bb := B_fresh) (B := 6) ?_ ?_ ?_)
-    (fun _ _ => trivial) (by omega)
+    (fun _ _ => trivial) (Nat.zero_add _).le
   · refine espec_not (Qa := fun _ => True) (Q := fun _ => True) ?_ (fun _ _ => trivial)
     let tST := liftTy (ℓ := ℓ) (Pt := Pt) (e2eKeyIndStateTy ℓ S)
     let tIE := liftTy (ℓ := ℓ) (Pt := Pt) (e2eInitiatorEntryTy ℓ S)
@@ -1561,7 +1561,7 @@ private theorem cspec_finishPrefixHndlHaltedClampedC {Pt : Type} [BitCodec Pt] [
         refine espec_not (Qa := fun _ => True) (Q := fun _ => True) ?_ (fun _ _ => trivial)
         refine WSpec.mono (espec_anyB nInst
           (Ql := fun (xs : List tIE.denote) => ∀ ie ∈ xs, InitEntryShort (S := S) (ℓ := ℓ) (Pt := Pt) ie)
-          (Bl := 0) (Bp := 16150000 * nRecv) ?_ ?_) (fun _ _ => trivial) (by dsimp only [B_fresh]; omega)
+          (Bl := 0) (Bp := 16150000 * nRecv) ?_ ?_) (fun _ _ => trivial) (Nat.zero_add _).le
         · refine espec_qFree (B := 0) _ (.cons st ρf) rfl ?_ ?_
           · intro ie hie
             refine foldr_ieTested_mem _ (fun x acc => ?_) (st.2.2.2.2.1.take nSend)
@@ -1603,22 +1603,22 @@ private theorem cspec_finishPrefixHndlHaltedClampedC {Pt : Type} [BitCodec Pt] [
                           rfl rfl hie1 rfl rfl (hrxs re (List.mem_of_mem_take hre)))
                         (fun _ _ => trivial))
                       (espec_qFree (B := 0) _ (.cons re (.cons p (.cons ie (.cons st ρf)))) rfl trivial le_rfl))
-                      (fun _ _ => trivial) (by omega))
+                      (fun _ _ => trivial) le_rfl)
                     (fun _ _ => trivial))
-                  (fun _ _ => trivial) (by omega))
+                  (fun _ _ => trivial) ((Nat.zero_add _).trans_le (Nat.mul_comm _ _).le))
                 (fun _ _ => trivial))
-              (fun _ _ _ _ => trivial)) (fun _ _ => trivial) (by omega))
-            (fun _ _ => trivial) (by omega))
-      (fun _ _ => trivial) (by omega)
+              (fun _ _ _ _ => trivial)) (fun _ _ => trivial) (Nat.zero_add _).le)
+            (fun _ _ => trivial) (Nat.zero_add _).le)
+      (fun _ _ => trivial) (Nat.zero_add _).le
   · exact fun _ => WSpec.mono (cspec_bind (Qa := fun _ => True) (Q := fun _ => True) (Bc := 6) (Bk := 0)
       (WSpec.mono (cspec_sample_noStbl (I := e2eSessionTargetIfaceR ℓ Pt w (hwPos hWin))
         (E := modelE ℓ Pt (SessG ℓ)) (tbl := modelRawTbl ℓ Pt (SessG ℓ) MP)
         (A := fun g x y => qcs.A (.inl g) x y) (W := tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs)
         _root_.ReductionDsl.UniformSamplerTag.bool (Qe := fun _ => True) (Q := fun _ => True) (Be := 0) (Bs := 6)
         (espec_qFree (B := 0) _ ρf (by rw [castExpr]; rfl) trivial (Nat.zero_le _))
-        (fun _ _ => ⟨le_rfl, fun _ _ => trivial⟩)) (fun _ _ => trivial) (by omega))
+        (fun _ _ => ⟨le_rfl, fun _ _ => trivial⟩)) (fun _ _ => trivial) le_rfl)
       (fun bRnd _ => cspec_ret (espec_qFree (Q := fun _ => True) (B := 0) _ (.cons bRnd ρf) rfl trivial (Nat.zero_le _))))
-      (fun _ _ => trivial) (by omega)
+      (fun _ _ => trivial) le_rfl
   · intro _
     have hT := drvWonE_qFree_and_work (Pt := Pt) (modelRawTbl ℓ Pt (SessG ℓ) MP)
       (tightLiftSiteD0 ℓ w MP (hwPos hWin) qcs).f nInst (Γ := [τarg, τarg]) (.fst (.var .zero)) (.bool true) ρf rfl rfl rfl rfl
@@ -1627,7 +1627,18 @@ private theorem cspec_finishPrefixHndlHaltedClampedC {Pt : Type} [BitCodec Pt] [
     exact WSpec.mono (cspec_ret (espec_qFree (Q := fun _ => True) (B := 0) _ ρf
       (by dsimp only [boolXorE, liftE2EExpr, Expr.v0, qFree]; exact Bool.and_eq_true_iff.2 ⟨hT.1, hF.1⟩)
       trivial (by dsimp only [boolXorE, liftE2EExpr, Expr.v0, exprWork]; rw [hT.2, hF.2]; exact le_rfl)))
-      (fun _ _ => trivial) (by omega)
+      (fun _ _ => trivial) (Nat.zero_le _)
+
+private theorem prefix_XF_hOnBase_nat (qTot qStart qDR nId nSpk nRecv nInst F : ℕ) (hF : 1 ≤ F) :
+    nInst * (16150000 * nRecv) + 6 ≤
+      2000 * (2 ^ 10 * (qTot + qStart + qDR + 1) * F + 2 ^ 13 * nInst * (nId + nSpk + nRecv + 1)) := by
+  have h2 : 1024 ≤ 2 ^ 10 * (qTot + qStart + qDR + 1) * F := by nlinarith
+  have hMul := Nat.mul_le_mul_left nInst (show 16150000 * nRecv ≤ 16384000 * (nId + nSpk + nRecv + 1) by omega)
+  have hW : 6 ≤ 2000 * (2 ^ 10 * (qTot + qStart + qDR + 1) * F) := by omega
+  calc nInst * (16150000 * nRecv) + 6
+      ≤ nInst * (16384000 * (nId + nSpk + nRecv + 1)) +
+        2000 * (2 ^ 10 * (qTot + qStart + qDR + 1) * F) := Nat.add_le_add hMul hW
+    _ = 2000 * (2 ^ 10 * (qTot + qStart + qDR + 1) * F + 2 ^ 13 * nInst * (nId + nSpk + nRecv + 1)) := by ring
 
 theorem prefix_XF_hndl_of_tables_le {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] [Inhabited Pt]
@@ -1665,24 +1676,9 @@ theorem prefix_XF_hndl_of_tables_le {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [
   have hOnBase : nInst * (16150000 * nRecv) + 6 ≤ 2000 * bhE2ECostBudget S b_on qStart qDR qInst qep ℓ := by
     rw [Computational.Proofs.E2E.Dsl.CompositionHaltedWitness.bhE2ECostBudget_eq_factors]
     have h1 : 1 ≤ Computational.Proofs.E2E.Dsl.CompositionHaltedWitness.e2ePerStepWeightedFactor
-        S b_on qStart qInst qep ℓ := by
-      unfold Computational.Proofs.E2E.Dsl.CompositionHaltedWitness.e2ePerStepWeightedFactor; omega
-    have h2 : 1024 ≤ 2 ^ 10 * (b_on.q_total + qStart + qDR + 1) *
-        Computational.Proofs.E2E.Dsl.CompositionHaltedWitness.e2ePerStepWeightedFactor
-          S b_on qStart qInst qep ℓ := by nlinarith
+        S b_on qStart qInst qep ℓ := Nat.le_add_left 1 _
     unfold Computational.Proofs.E2E.Dsl.CompositionHaltedWitness.e2eFreshScanInnerFactor
-    have hMul := Nat.mul_le_mul_left nInst (show 16150000 * nRecv ≤ 16384000 * (nId + nSpk + nRecv + 1) by omega)
-    have hW : 6 ≤ 2000 * (2 ^ 10 * (b_on.q_total + qStart + qDR + 1) *
-        Computational.Proofs.E2E.Dsl.CompositionHaltedWitness.e2ePerStepWeightedFactor
-          S b_on qStart qInst qep ℓ) := by omega
-    calc nInst * (16150000 * nRecv) + 6
-        ≤ nInst * (16384000 * (nId + nSpk + nRecv + 1)) +
-          2000 * (2 ^ 10 * (b_on.q_total + qStart + qDR + 1) *
-            Computational.Proofs.E2E.Dsl.CompositionHaltedWitness.e2ePerStepWeightedFactor
-              S b_on qStart qInst qep ℓ) := Nat.add_le_add hMul hW
-      _ = 2000 * (2 ^ 10 * (b_on.q_total + qStart + qDR + 1) *
-            Computational.Proofs.E2E.Dsl.CompositionHaltedWitness.e2ePerStepWeightedFactor
-              S b_on qStart qInst qep ℓ + 2 ^ 13 * nInst * (nId + nSpk + nRecv + 1)) := by ring
+    exact prefix_XF_hOnBase_nat b_on.q_total qStart qDR nId nSpk nRecv nInst _ h1
   have hByKind : bhE2ECostBudget S b_on qStart qDR qInst qep ℓ ≤
       bhE2ECostBudgetByKindN S b qStart qDR qInst qep ℓ := by
     change _ ≤ CryptoVerification.E2E.bhE2ECostBudgetByKind S b qStart qDR qInst qep ℓ
@@ -1695,7 +1691,8 @@ theorem prefix_XF_hndl_of_tables_le {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [
       bhE2ECostBudgetSplit S b qStart qDR qInst qep ℓ := by
     unfold bhE2ECostBudget bhE2ECostBudgetSplit; dsimp only [b_on, onlineClampedBudget]
     exact Nat.add_le_add_right
-      (Nat.mul_le_mul_right _ (Nat.mul_le_mul (by decide) (by have := Nat.min_le_right b.q_on b.q_total; omega))) _
+      (Nat.mul_le_mul_right _ (Nat.mul_le_mul (by decide)
+        (Nat.add_le_add_right (Nat.add_le_add_right (Nat.add_le_add_right (Nat.min_le_right _ _) _) _) _))) _
   exact hDyn.trans (hOnBase.trans (Nat.mul_le_mul_left 2000 (le_min hByKind (le_min hMono hSplit))))
 
 end FinishExactX
@@ -1926,6 +1923,73 @@ private theorem compLitW_compUnInl {S₀ : Sig} {O₁ O₂ : Ops S₀} {ι : Typ
   | consumeFirstM _ _ _ _ ih => intro hp; simp only [compUnInl, compLitW, hE _ hp.1, ih hp.2.1, hE _ hp.2.2]
   | foldM _ _ _ _ ih => intro hp; simp only [compUnInl, compLitW, hE _ hp.1, hE _ hp.2.1, ih hp.2.2]
 
+private theorem hndlFin_pureExpr_step1 {en0 en el0 ew0 p dl : ℕ}
+    (h : en0 = en ∧ el0 ≤ 52 * en + 350 * p ∧ ew0 ≤ 500 * p) (hdl : dl ≤ 52) :
+    1 + en0 = 1 + en ∧ el0 + dl ≤ 52 * (1 + en) + 350 * p ∧ ew0 ≤ 500 * p :=
+  ⟨congrArg (1 + ·) h.1, by have h1 := h.2.1; clear * - h1 hdl; omega, h.2.2⟩
+
+private theorem hndlFin_pureExpr_step2 {en10 en1 el10 ew10 p1 en20 en2 el20 ew20 p2 dl : ℕ}
+    (h1 : en10 = en1 ∧ el10 ≤ 52 * en1 + 350 * p1 ∧ ew10 ≤ 500 * p1)
+    (h2 : en20 = en2 ∧ el20 ≤ 52 * en2 + 350 * p2 ∧ ew20 ≤ 500 * p2) (hdl : dl ≤ 52) :
+    1 + en10 + en20 = 1 + en1 + en2 ∧
+    el10 + el20 + dl ≤ 52 * (1 + en1 + en2) + 350 * (p1 + p2) ∧
+    ew10 + ew20 ≤ 500 * (p1 + p2) :=
+  ⟨by have a := h1.1; have b := h2.1; clear * - a b; omega,
+   by have a := h1.2.1; have b := h2.2.1; clear * - a b hdl; omega,
+   by have a := h1.2.2; have b := h2.2.2; clear * - a b; omega⟩
+
+private theorem hndlFin_pureExpr_step_ite {en10 en1 el10 ew10 p1 en20 en2 el20 ew20 p2 en30 en3 el30 ew30 p3 : ℕ}
+    (h1 : en10 = en1 ∧ el10 ≤ 52 * en1 + 350 * p1 ∧ ew10 ≤ 500 * p1)
+    (h2 : en20 = en2 ∧ el20 ≤ 52 * en2 + 350 * p2 ∧ ew20 ≤ 500 * p2)
+    (h3 : en30 = en3 ∧ el30 ≤ 52 * en3 + 350 * p3 ∧ ew30 ≤ 500 * p3) :
+    1 + en10 + en20 + en30 = 1 + en1 + en2 + en3 ∧
+    el10 + 4 + (el30 + 2 + el20) ≤ 52 * (1 + en1 + en2 + en3) + 350 * (p1 + p2 + p3) ∧
+    ew10 + ew20 + ew30 ≤ 500 * (p1 + p2 + p3) :=
+  ⟨by have a := h1.1; have b := h2.1; have c := h3.1; clear * - a b c; omega,
+   by have a := h1.2.1; have b := h2.2.1; have c := h3.2.1; clear * - a b c; omega,
+   by have a := h1.2.2; have b := h2.2.2; have c := h3.2.2; clear * - a b c; omega⟩
+
+private theorem hndlFin_pureExpr_step_caseOpt {en10 en1 el10 ew10 p1 en20 en2 el20 ew20 p2 en30 en3 el30 ew30 p3 : ℕ}
+    (h1 : en10 = en1 ∧ el10 ≤ 52 * en1 + 350 * p1 ∧ ew10 ≤ 500 * p1)
+    (h2 : en20 = en2 ∧ el20 ≤ 52 * en2 + 350 * p2 ∧ ew20 ≤ 500 * p2)
+    (h3 : en30 = en3 ∧ el30 ≤ 52 * en3 + 350 * p3 ∧ ew30 ≤ 500 * p3) :
+    1 + en10 + en20 + en30 = 1 + en1 + en2 + en3 ∧
+    el10 + 4 + (el20 + 2 + (9 + el30 + 6)) ≤ 52 * (1 + en1 + en2 + en3) + 350 * (p1 + p2 + p3) ∧
+    ew10 + ew20 + ew30 ≤ 500 * (p1 + p2 + p3) :=
+  ⟨by have a := h1.1; have b := h2.1; have c := h3.1; clear * - a b c; omega,
+   by have a := h1.2.1; have b := h2.2.1; have c := h3.2.1; clear * - a b c; omega,
+   by have a := h1.2.2; have b := h2.2.2; have c := h3.2.2; clear * - a b c; omega⟩
+
+private theorem hndlFin_pureExpr_step_caseSum {en10 en1 el10 ew10 p1 en20 en2 el20 ew20 p2 en30 en3 el30 ew30 p3 : ℕ}
+    (h1 : en10 = en1 ∧ el10 ≤ 52 * en1 + 350 * p1 ∧ ew10 ≤ 500 * p1)
+    (h2 : en20 = en2 ∧ el20 ≤ 52 * en2 + 350 * p2 ∧ ew20 ≤ 500 * p2)
+    (h3 : en30 = en3 ∧ el30 ≤ 52 * en3 + 350 * p3 ∧ ew30 ≤ 500 * p3) :
+    1 + en10 + en20 + en30 = 1 + en1 + en2 + en3 ∧
+    el10 + 7 + ((9 + el20 + 6) + 2 + (9 + el30 + 6)) ≤ 52 * (1 + en1 + en2 + en3) + 350 * (p1 + p2 + p3) ∧
+    ew10 + ew20 + ew30 ≤ 500 * (p1 + p2 + p3) :=
+  ⟨by have a := h1.1; have b := h2.1; have c := h3.1; clear * - a b c; omega,
+   by have a := h1.2.1; have b := h2.2.1; have c := h3.2.1; clear * - a b c; omega,
+   by have a := h1.2.2; have b := h2.2.2; have c := h3.2.2; clear * - a b c; omega⟩
+
+private theorem hndlFin_pureExpr_step3 {en10 en1 el10 ew10 p1 en20 en2 el20 ew20 p2 en30 en3 el30 ew30 p3 dl : ℕ}
+    (h1 : en10 = en1 ∧ el10 ≤ 52 * en1 + 350 * p1 ∧ ew10 ≤ 500 * p1)
+    (h2 : en20 = en2 ∧ el20 ≤ 52 * en2 + 350 * p2 ∧ ew20 ≤ 500 * p2)
+    (h3 : en30 = en3 ∧ el30 ≤ 52 * en3 + 350 * p3 ∧ ew30 ≤ 500 * p3) (hdl : dl ≤ 52) :
+    1 + en10 + en20 + en30 = 1 + en1 + en2 + en3 ∧
+    el10 + el20 + el30 + dl ≤ 52 * (1 + en1 + en2 + en3) + 350 * (p1 + p2 + p3) ∧
+    ew10 + ew20 + ew30 ≤ 500 * (p1 + p2 + p3) :=
+  ⟨by have a := h1.1; have b := h2.1; have c := h3.1; clear * - a b c; omega,
+   by have a := h1.2.1; have b := h2.2.1; have c := h3.2.1; clear * - a b c hdl; omega,
+   by have a := h1.2.2; have b := h2.2.2; have c := h3.2.2; clear * - a b c; omega⟩
+
+private theorem hndlFin_pureExpr_stepOp {en0 en el0 ew0 p opL copL opW : ℕ}
+    (h1 : en0 = en ∧ el0 ≤ 52 * en + 350 * p ∧ ew0 ≤ 500 * p)
+    (hL : opL ≤ el0 + copL) (hOpL : copL ≤ 350) (hOpW : opW ≤ 500) :
+    1 + en0 = 1 + en ∧ opL ≤ 52 * (1 + en) + 350 * (1 + p) ∧ opW + ew0 ≤ 500 * (1 + p) :=
+  ⟨congrArg (1 + ·) h1.1,
+   by have a := h1.2.1; clear * - a hL hOpL; omega,
+   by have a := h1.2.2; clear * - a hOpW; omega⟩
+
 private theorem hndlFin_pureExpr_stats {Pt : Type} [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] [BitCodec Pt] [Inhabited Pt]
     (ℓ : ℕ) (MP : ModelPrimArgs ℓ Pt) (w : ℕ) (hWin : RAMWordWindow w) (hℓ : 9 * ℓ + 2 ≤ 2 ^ 193)
@@ -1945,30 +2009,48 @@ private theorem hndlFin_pureExpr_stats {Pt : Type} [DecidableEq Pt] [Zero Pt]
   | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
   | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih =>
       have h1 := ih he hqf hp
-      simp only [exprUnInl, exprNodes, exprLen, exprOpW, pow8CountE] at h1 ⊢; omega
+      simp only [exprUnInl, exprNodes, exprLen, exprOpW, pow8CountE] at h1 ⊢
+      exact hndlFin_pureExpr_step1 h1 (by decide)
   | add _ _ ih1 ih2 | sub _ _ ih1 ih2 | lt _ _ ih1 ih2 | eqN _ _ ih1 ih2
   | and _ _ ih1 ih2 | pair _ _ ih1 ih2 | cons _ _ ih1 ih2 | take _ _ ih1 ih2
   | appendL _ _ _ ih1 ih2 | tget _ _ ih1 ih2 | letE _ _ ih1 ih2 =>
       simp only [qFree, Bool.and_eq_true] at hqf
       have h1 := ih1 he.1 hqf.1 hp.1; have h2 := ih2 he.2 hqf.2 hp.2
-      simp only [exprUnInl, exprNodes, exprLen, exprOpW, pow8CountE] at h1 h2 ⊢; omega
+      simp only [exprUnInl, exprNodes, exprLen, exprOpW, pow8CountE] at h1 h2 ⊢
+      exact hndlFin_pureExpr_step2 h1 h2 (by decide)
   | findB _ _ _ ih1 ih2 | anyB _ _ _ ih1 ih2 | mapB _ _ _ ih1 ih2 =>
       simp only [qFree, Bool.and_eq_true] at hqf
       have h1 := ih1 he.1 hqf.1 hp.1; have h2 := ih2 he.2 hqf.2 hp.2
       simp only [exprUnInl, exprNodes, exprLen, exprOpW, pow8CountE] at h1 h2 ⊢
       change _ ∧ _ + _ + _ ≤ _ ∧ _
       dsimp only [E, compFullEMF, inlineE, withInlineE, loopBase, findBLen, anyBLen, mapBLen] at h1 h2 ⊢
-      omega
-  | ite _ _ _ ih1 ih2 ih3 | caseOpt _ _ _ ih1 ih2 ih3 | caseSum _ _ _ ih1 ih2 ih3
+      exact hndlFin_pureExpr_step2 h1 h2 (by decide)
+  | ite _ _ _ ih1 ih2 ih3 =>
+      simp only [qFree, Bool.and_eq_true] at hqf
+      have h1 := ih1 he.1 hqf.1.1 hp.1; have h2 := ih2 he.2.1 hqf.1.2 hp.2.1; have h3 := ih3 he.2.2 hqf.2 hp.2.2
+      simp only [exprUnInl, exprNodes, exprLen, exprOpW, pow8CountE] at h1 h2 h3 ⊢
+      exact hndlFin_pureExpr_step_ite h1 h2 h3
+  | caseOpt _ _ _ ih1 ih2 ih3 =>
+      simp only [qFree, Bool.and_eq_true] at hqf
+      have h1 := ih1 he.1 hqf.1.1 hp.1; have h2 := ih2 he.2.1 hqf.1.2 hp.2.1; have h3 := ih3 he.2.2 hqf.2 hp.2.2
+      simp only [exprUnInl, exprNodes, exprLen, exprOpW, pow8CountE] at h1 h2 h3 ⊢
+      exact hndlFin_pureExpr_step_caseOpt h1 h2 h3
+  | caseSum _ _ _ ih1 ih2 ih3 =>
+      simp only [qFree, Bool.and_eq_true] at hqf
+      have h1 := ih1 he.1 hqf.1.1 hp.1; have h2 := ih2 he.2.1 hqf.1.2 hp.2.1; have h3 := ih3 he.2.2 hqf.2 hp.2.2
+      simp only [exprUnInl, exprNodes, exprLen, exprOpW, pow8CountE] at h1 h2 h3 ⊢
+      exact hndlFin_pureExpr_step_caseSum h1 h2 h3
   | tset _ _ _ ih1 ih2 ih3 =>
       simp only [qFree, Bool.and_eq_true] at hqf
       have h1 := ih1 he.1 hqf.1.1 hp.1; have h2 := ih2 he.2.1 hqf.1.2 hp.2.1; have h3 := ih3 he.2.2 hqf.2 hp.2.2
-      simp only [exprUnInl, exprNodes, exprLen, exprOpW, pow8CountE] at h1 h2 h3 ⊢; omega
+      simp only [exprUnInl, exprNodes, exprLen, exprOpW, pow8CountE] at h1 h2 h3 ⊢
+      exact hndlFin_pureExpr_step3 h1 h2 h3 (by decide)
   | foldrB _ _ _ _ ih1 ih2 ih3 =>
       simp only [qFree, Bool.and_eq_true] at hqf
       have h1 := ih1 he.1 hqf.1.1 hp.1; have h2 := ih2 he.2.1 hqf.1.2 hp.2.1; have h3 := ih3 he.2.2 hqf.2 hp.2.2
       simp only [exprUnInl, exprNodes, exprLen, exprOpW, pow8CountE] at h1 h2 h3 ⊢
-      dsimp only [E, compFullEMF, inlineE, withInlineE, loopBase, foldrBLen] at h1 h2 h3 ⊢; omega
+      dsimp only [E, compFullEMF, inlineE, withInlineE, loopBase, foldrBLen] at h1 h2 h3 ⊢
+      exact hndlFin_pureExpr_step3 h1 h2 h3 (by decide)
   | op o a ih =>
       simp only [qFree, Bool.and_eq_true] at hqf
       have h1 := ih he.2 hqf.2 hp.2
@@ -1977,13 +2059,14 @@ private theorem hndlFin_pureExpr_stats {Pt : Type} [DecidableEq Pt] [Zero Pt]
         let ea := exprUnInl (exprUnInl a (exprOps_isInl_of_pure a hp.2).1)
           (exprOps_exprUnInl a (exprOps_isInl_of_pure a hp.2).1 (exprOps_isInl_of_pure a hp.2).2)
         have hL := compFullEMFInst_opLen_tight ℓ Pt w hWin hℓ (.pbytesEq m n) (exprLen E ea)
-        have hOpL : compOpLen (.pbytesEq m n) ≤ 350 := by dsimp only [compOpLen]; split <;> omega
-        have hOpW : compOpW25 (.pbytesEq m n) ≤ 500 := by dsimp only [compOpW25]; split <;> omega
+        have hOpL : compOpLen (.pbytesEq m n) ≤ 350 := by dsimp only [compOpLen]; split <;> clear * - <;> omega
+        have hOpW : compOpW25 (.pbytesEq m n) ≤ 500 := by dsimp only [compOpW25]; split <;> clear * - <;> omega
         simp only [exprUnInl, exprNodes, exprLen, exprOpW, pow8CountE, isPbEqA, ↓reduceIte] at h1 ⊢
         change exprNodes ea = _ ∧ exprLen E ea ≤ _ ∧ exprOpW compOpW25 ea ≤ _ at h1
         change 1 + exprNodes ea = _ ∧ E.opLen (.pbytesEq m n) (exprLen E ea) ≤ _ ∧
           compOpW25 (.pbytesEq m n) + exprOpW compOpW25 ea ≤ _
-        dsimp only [ea, E, compFullEMFInst, compExtraTblInst] at h1 hL ⊢; omega
+        dsimp only [ea, E, compFullEMFInst, compExtraTblInst] at h1 hL ⊢
+        exact hndlFin_pureExpr_stepOp h1 hL hOpL hOpW
       · obtain rfl := isPow8A_eq o hPw
         simp [modelRawTbl, e2eRawTbl] at hqf
 
@@ -2044,6 +2127,384 @@ private theorem hndlFin_liftCPure {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
   (compOps_inlR _ _ _).2 (compOps_liftC_of_untabled (tblPostOps_isPureE2EOp ℓ Pt (SessG ℓ) MP)
     (untabled_isPure_modelRawTbl MP) c')
 
+private theorem hndlFin_liftE_eq_trans {cn' cl' cw' cs' cq' ch' cm' cqw' cn cl cw cs cq ch cm cqw n lE p1 p2 : ℕ}
+    (hR : cn' = cn ∧ cl' = cl ∧ cw' = cw ∧ cs' = cs ∧ cq' = cq ∧ ch' = ch ∧ cm' = cm ∧ cqw' = cqw)
+    (h : cn ≤ 14 * n ∧ cl ≤ 90 * n + 220 * lE + 370 * p1 + 1400 * p2 ∧
+      cw ≤ 500 * p1 + 500 * p2 ∧ cs = 0 ∧ cq ≤ p2 ∧ ch ≤ p2 ∧ cm = 0 ∧ cqw ≤ 250000 * p2) :
+    cn' ≤ 14 * n ∧ cl' ≤ 90 * n + 220 * lE + 370 * p1 + 1400 * p2 ∧
+      cw' ≤ 500 * p1 + 500 * p2 ∧ cs' = 0 ∧ cq' ≤ p2 ∧ ch' ≤ p2 ∧ cm' = 0 ∧ cqw' ≤ 250000 * p2 := by
+  rcases hR with ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩; exact h
+
+local macro "split8_1" h1:ident : tactic => `(tactic| (
+  have ⟨h1n, h1l, h1w, h1s, h1q, h1h, h1m, h1qw⟩ := $h1
+  exact ⟨by clear * - h1n; omega, by clear * - h1l; omega, by clear * - h1w; omega, by clear * - h1s; omega,
+    by clear * - h1q; omega, by clear * - h1h; omega, by clear * - h1m; omega, by clear * - h1qw; omega⟩))
+
+local macro "split8_2" h1:ident h2:ident : tactic => `(tactic| (
+  have ⟨h1n, h1l, h1w, h1s, h1q, h1h, h1m, h1qw⟩ := $h1
+  have ⟨h2n, h2l, h2w, h2s, h2q, h2h, h2m, h2qw⟩ := $h2
+  exact ⟨by clear * - h1n h2n; omega, by clear * - h1l h2l; omega, by clear * - h1w h2w; omega, by clear * - h1s h2s; omega,
+    by clear * - h1q h2q; omega, by clear * - h1h h2h; omega, by clear * - h1m h2m; omega, by clear * - h1qw h2qw; omega⟩))
+
+local macro "split8_3" h1:ident h2:ident h3:ident : tactic => `(tactic| (
+  have ⟨h1n, h1l, h1w, h1s, h1q, h1h, h1m, h1qw⟩ := $h1
+  have ⟨h2n, h2l, h2w, h2s, h2q, h2h, h2m, h2qw⟩ := $h2
+  have ⟨h3n, h3l, h3w, h3s, h3q, h3h, h3m, h3qw⟩ := $h3
+  exact ⟨by clear * - h1n h2n h3n; omega, by clear * - h1l h2l h3l; omega, by clear * - h1w h2w h3w; omega, by clear * - h1s h2s h3s; omega,
+    by clear * - h1q h2q h3q; omega, by clear * - h1h h2h h3h; omega, by clear * - h1m h2m h3m; omega, by clear * - h1qw h2qw h3qw; omega⟩))
+
+private theorem hndlFin_liftE_qf_nat {en0 en el0 ew0 lE p1 p2 : ℕ}
+    (h1 : en0 = en ∧ el0 ≤ 52 * en + 350 * p1 ∧ ew0 ≤ 500 * p1) (hnPos : 1 ≤ en) :
+    1 + en0 ≤ 14 * en ∧ el0 ≤ 90 * en + 220 * lE + 370 * p1 + 1400 * p2 ∧
+      ew0 ≤ 500 * p1 + 500 * p2 ∧ True ∧ 0 ≤ p2 ∧ 0 ≤ p2 ∧ True ∧ 0 ≤ 250000 * p2 :=
+  ⟨by have a := h1.1; clear * - a hnPos; omega,
+   by have a := h1.2.1; clear * - a; omega,
+   by have a := h1.2.2; clear * - a; omega,
+   trivial, Nat.zero_le _, Nat.zero_le _, trivial, Nat.zero_le _⟩
+
+private theorem hndlFin_liftE_unary_nat {cn1 cl1 cw1 cs1 cq1 ch1 cm1 cqw1 en0 el0 n lE p1 p2 : ℕ}
+    (h1 : cn1 ≤ 14 * n ∧ cl1 ≤ 90 * n + 220 * lE + 370 * p1 + 1400 * p2 ∧
+      cw1 ≤ 500 * p1 + 500 * p2 ∧ cs1 = 0 ∧ cq1 ≤ p2 ∧ ch1 ≤ p2 ∧ cm1 = 0 ∧ cqw1 ≤ 250000 * p2)
+    (hn0 : en0 ≤ 2) (hl0 : el0 ≤ 25) :
+    1 + cn1 + (1 + en0) ≤ 14 * (1 + n) ∧
+    cl1 + el0 + 6 ≤ 90 * (1 + n) + 220 * lE + 370 * p1 + 1400 * p2 ∧
+    cw1 + 0 ≤ 500 * p1 + 500 * p2 ∧ cs1 + 0 = 0 ∧
+    cq1 + 0 ≤ p2 ∧ ch1 + 0 ≤ p2 ∧ cm1 + 0 = 0 ∧ cqw1 + 0 ≤ 250000 * p2 := by
+  rcases h1 with ⟨h1n, h1l, h1w, h1s, h1q, h1h, h1m, h1qw⟩
+  exact ⟨by clear * - h1n hn0; omega, by clear * - h1l hl0; omega, by clear * - h1w; omega, by clear * - h1s; omega,
+    by clear * - h1q; omega, by clear * - h1h; omega, by clear * - h1m; omega, by clear * - h1qw; omega⟩
+
+private theorem hndlFin_liftE_binary_nat
+    {cn1 cl1 cw1 cs1 cq1 ch1 cm1 cqw1 cn2 cl2 cw2 cs2 cq2 ch2 cm2 cqw2
+     en0 el0 n1 n2 l1 l2 p11 p12 p21 p22 : ℕ}
+    (h1 : cn1 ≤ 14 * n1 ∧ cl1 ≤ 90 * n1 + 220 * l1 + 370 * p11 + 1400 * p21 ∧
+      cw1 ≤ 500 * p11 + 500 * p21 ∧ cs1 = 0 ∧ cq1 ≤ p21 ∧ ch1 ≤ p21 ∧ cm1 = 0 ∧ cqw1 ≤ 250000 * p21)
+    (h2 : cn2 ≤ 14 * n2 ∧ cl2 ≤ 90 * n2 + 220 * l2 + 370 * p12 + 1400 * p22 ∧
+      cw2 ≤ 500 * p12 + 500 * p22 ∧ cs2 = 0 ∧ cq2 ≤ p22 ∧ ch2 ≤ p22 ∧ cm2 = 0 ∧ cqw2 ≤ 250000 * p22)
+    (hn0 : en0 ≤ 3) (hl0 : el0 ≤ 50) :
+    1 + cn1 + (1 + cn2 + (1 + en0)) ≤ 14 * (1 + n1 + n2) ∧
+    cl1 + (cl2 + el0 + 6) + 6 ≤ 90 * (1 + n1 + n2) + 220 * (l1 + l2) + 370 * (p11 + p12) + 1400 * (p21 + p22) ∧
+    cw1 + (cw2 + 0) ≤ 500 * (p11 + p12) + 500 * (p21 + p22) ∧ cs1 + (cs2 + 0) = 0 ∧
+    cq1 + (cq2 + 0) ≤ p21 + p22 ∧ ch1 + (ch2 + 0) ≤ p21 + p22 ∧ cm1 + (cm2 + 0) = 0 ∧
+    cqw1 + (cqw2 + 0) ≤ 250000 * (p21 + p22) := by
+  rcases h1 with ⟨h1n, h1l, h1w, h1s, h1q, h1h, h1m, h1qw⟩
+  rcases h2 with ⟨h2n, h2l, h2w, h2s, h2q, h2h, h2m, h2qw⟩
+  exact ⟨by clear * - h1n h2n hn0; omega, by clear * - h1l h2l hl0; omega, by clear * - h1w h2w; omega, by clear * - h1s h2s; omega,
+    by clear * - h1q h2q; omega, by clear * - h1h h2h; omega, by clear * - h1m h2m; omega, by clear * - h1qw h2qw; omega⟩
+
+private theorem hndlFin_lin2_add2 {k1 k2 a1 a2 b1 b2 c1 c2 : ℕ}
+    (h1 : a1 ≤ k1 * b1 + k2 * c1) (h2 : a2 ≤ k1 * b2 + k2 * c2) :
+    a1 + a2 ≤ k1 * (b1 + b2) + k2 * (c1 + c2) := by
+  rw [Nat.mul_add, Nat.mul_add]; have h := Nat.add_le_add h1 h2
+  exact le_trans h (le_of_eq (by ac_rfl))
+
+private theorem hndlFin_lin2_add3 {k1 k2 a1 a2 a3 b1 b2 b3 c1 c2 c3 : ℕ}
+    (h1 : a1 ≤ k1 * b1 + k2 * c1) (h2 : a2 ≤ k1 * b2 + k2 * c2) (h3 : a3 ≤ k1 * b3 + k2 * c3) :
+    a1 + a2 + a3 ≤ k1 * (b1 + b2 + b3) + k2 * (c1 + c2 + c3) :=
+  hndlFin_lin2_add2 (hndlFin_lin2_add2 h1 h2) h3
+
+private theorem hndlFin_mul_add2 {k a1 a2 b1 b2 : ℕ} (h1 : a1 ≤ k * b1) (h2 : a2 ≤ k * b2) :
+    a1 + a2 ≤ k * (b1 + b2) := by
+  rw [Nat.mul_add]; exact Nat.add_le_add h1 h2
+
+private theorem hndlFin_mul_add3 {k a1 a2 a3 b1 b2 b3 : ℕ}
+    (h1 : a1 ≤ k * b1) (h2 : a2 ≤ k * b2) (h3 : a3 ≤ k * b3) :
+    a1 + a2 + a3 ≤ k * (b1 + b2 + b3) :=
+  hndlFin_mul_add2 (hndlFin_mul_add2 h1 h2) h3
+
+private theorem hndlFin_mul_add2_d {k a1 a2 b1 b2 d : ℕ} (h1 : a1 ≤ k * b1) (h2 : a2 ≤ k * b2) (hd : d ≤ k) :
+    a1 + a2 + d ≤ k * (1 + b1 + b2) := by
+  rw [Nat.mul_add, Nat.mul_add, Nat.mul_one]
+  exact le_trans (Nat.add_le_add (Nat.add_le_add h1 h2) hd) (le_of_eq (by ac_rfl))
+
+private theorem hndlFin_mul_add3_d {k a1 a2 a3 b1 b2 b3 d : ℕ}
+    (h1 : a1 ≤ k * b1) (h2 : a2 ≤ k * b2) (h3 : a3 ≤ k * b3) (hd : d ≤ k) :
+    a1 + a2 + a3 + d ≤ k * (1 + b1 + b2 + b3) := by
+  rw [Nat.mul_add, Nat.mul_add, Nat.mul_add, Nat.mul_one]
+  exact le_trans (Nat.add_le_add (Nat.add_le_add (Nat.add_le_add h1 h2) h3) hd) (le_of_eq (by ac_rfl))
+
+private theorem hndlFin_lin4_add2 {L a1 a2 n1 n2 l1 l2 p11 p12 p21 p22 d dl : ℕ}
+    (h1 : a1 ≤ 90 * n1 + L * l1 + 370 * p11 + 1400 * p21)
+    (h2 : a2 ≤ 90 * n2 + L * l2 + 370 * p12 + 1400 * p22)
+    (hd : d ≤ 90 + L * dl) :
+    a1 + a2 + d ≤ 90 * (1 + n1 + n2) + L * (dl + l1 + l2) + 370 * (p11 + p12) + 1400 * (p21 + p22) := by
+  rw [Nat.mul_add, Nat.mul_add, Nat.mul_one, Nat.mul_add, Nat.mul_add, Nat.mul_add, Nat.mul_add]
+  exact le_trans (Nat.add_le_add (Nat.add_le_add h1 h2) hd) (le_of_eq (by ac_rfl))
+
+private theorem hndlFin_lin4_add3 {L a1 a2 a3 n1 n2 n3 l1 l2 l3 p11 p12 p13 p21 p22 p23 d dl : ℕ}
+    (h1 : a1 ≤ 90 * n1 + L * l1 + 370 * p11 + 1400 * p21)
+    (h2 : a2 ≤ 90 * n2 + L * l2 + 370 * p12 + 1400 * p22)
+    (h3 : a3 ≤ 90 * n3 + L * l3 + 370 * p13 + 1400 * p23)
+    (hd : d ≤ 90 + L * dl) :
+    a1 + a2 + a3 + d ≤ 90 * (1 + n1 + n2 + n3) + L * (dl + l1 + l2 + l3) + 370 * (p11 + p12 + p13) + 1400 * (p21 + p22 + p23) := by
+  have h12 : a1 + a2 ≤ 90 * (n1 + n2) + L * (l1 + l2) + 370 * (p11 + p12) + 1400 * (p21 + p22) := by
+    rw [Nat.mul_add, Nat.mul_add, Nat.mul_add, Nat.mul_add]
+    exact le_trans (Nat.add_le_add h1 h2) (le_of_eq (by ac_rfl))
+  have h123 := hndlFin_lin4_add2 h12 h3 hd
+  exact le_trans h123 (le_of_eq (by simp only [Nat.add_assoc]))
+
+private theorem hndlFin_lin5_add2 {L a1 a2 n1 n2 l1 l2 p11 p12 p21 p22 s1 s2 d dl : ℕ}
+    (h1 : a1 ≤ 90 * n1 + L * l1 + 370 * p11 + 1400 * p21 + 81 * s1)
+    (h2 : a2 ≤ 90 * n2 + L * l2 + 370 * p12 + 1400 * p22 + 81 * s2)
+    (hd : d ≤ 90 + L * dl) :
+    a1 + a2 + d ≤ 90 * (1 + n1 + n2) + L * (dl + l1 + l2) + 370 * (p11 + p12) + 1400 * (p21 + p22) + 81 * (s1 + s2) := by
+  rw [Nat.mul_add, Nat.mul_add, Nat.mul_one, Nat.mul_add, Nat.mul_add, Nat.mul_add, Nat.mul_add, Nat.mul_add]
+  exact le_trans (Nat.add_le_add (Nat.add_le_add h1 h2) hd) (le_of_eq (by ac_rfl))
+
+private theorem hndlFin_lin5_add3 {L a1 a2 a3 n1 n2 n3 l1 l2 l3 p11 p12 p13 p21 p22 p23 s1 s2 s3 d dl : ℕ}
+    (h1 : a1 ≤ 90 * n1 + L * l1 + 370 * p11 + 1400 * p21 + 81 * s1)
+    (h2 : a2 ≤ 90 * n2 + L * l2 + 370 * p12 + 1400 * p22 + 81 * s2)
+    (h3 : a3 ≤ 90 * n3 + L * l3 + 370 * p13 + 1400 * p23 + 81 * s3)
+    (hd : d ≤ 90 + L * dl) :
+    a1 + a2 + a3 + d ≤ 90 * (1 + n1 + n2 + n3) + L * (dl + l1 + l2 + l3) + 370 * (p11 + p12 + p13) +
+      1400 * (p21 + p22 + p23) + 81 * (s1 + s2 + s3) := by
+  have h12 : a1 + a2 ≤ 90 * (n1 + n2) + L * (l1 + l2) + 370 * (p11 + p12) + 1400 * (p21 + p22) + 81 * (s1 + s2) := by
+    rw [Nat.mul_add, Nat.mul_add, Nat.mul_add, Nat.mul_add, Nat.mul_add]
+    exact le_trans (Nat.add_le_add h1 h2) (le_of_eq (by ac_rfl))
+  have h123 := hndlFin_lin5_add2 h12 h3 hd
+  exact le_trans h123 (le_of_eq (by simp only [Nat.add_assoc]))
+
+private theorem hndlFin_liftE_to_lin5 {a n l p1 p2 : ℕ}
+    (h : a ≤ 90 * n + 220 * l + 370 * p1 + 1400 * p2) :
+    a ≤ 90 * n + 460 * l + 370 * p1 + 1400 * p2 + 81 * 0 := by
+  have hL : 220 * l ≤ 460 * l := Nat.mul_le_mul_right l (by decide)
+  exact le_trans h (Nat.le_trans (Nat.add_le_add_right (Nat.add_le_add_right (Nat.add_le_add_left hL _) _) _) (Nat.le_add_right _ _))
+
+private theorem hndlFin_qf_to_lin5 {a n l p1 p2 : ℕ}
+    (h : a ≤ 52 * n + 350 * p1) :
+    a ≤ 90 * n + 460 * l + 370 * p1 + 1400 * p2 + 81 * 0 := by
+  have hN : 52 * n ≤ 90 * n := Nat.mul_le_mul_right n (by decide)
+  have hP : 350 * p1 ≤ 370 * p1 := Nat.mul_le_mul_right p1 (by decide)
+  have h1 : a ≤ 90 * n + 370 * p1 := le_trans h (Nat.add_le_add hN hP)
+  have h2 : 90 * n + 370 * p1 ≤ 90 * n + 460 * l + 370 * p1 := Nat.add_le_add_right (Nat.le_add_right _ _) _
+  exact le_trans h1 (le_trans h2 (le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _)))
+
+private theorem hndlFin_n14_to_n30 {a n : ℕ} (h : a ≤ 14 * n) : a ≤ 30 * n :=
+  le_trans h (Nat.mul_le_mul_right n (by decide))
+
+private theorem hndlFin_eq_to_n30 {a n : ℕ} (h : a = n) : a ≤ 30 * n := by
+  rw [h]; exact Nat.le_mul_of_pos_left n (by decide)
+
+private theorem hndlFin_qf_to_w {a p1 p2 : ℕ} (h : a ≤ 500 * p1) : a ≤ 500 * p1 + 500 * p2 :=
+  le_trans h (Nat.le_add_right _ _)
+
+private theorem hndlFin_zero_eq2 {a b : ℕ} (ha : a = 0) (hb : b = 0) : a + b = 0 := by rw [ha, hb]
+private theorem hndlFin_zero_eq3 {a b c : ℕ} (ha : a = 0) (hb : b = 0) (hc : c = 0) : a + (b + c) = 0 := by rw [ha, hb, hc]
+
+private theorem hndlFin_liftE_letE_nat
+    {cn1 cl1 cw1 cs1 cq1 ch1 cm1 cqw1 cn2 cl2 cw2 cs2 cq2 ch2 cm2 cqw2
+     n1 n2 l1 l2 p11 p12 p21 p22 : ℕ}
+    (h1 : cn1 ≤ 14 * n1 ∧ cl1 ≤ 90 * n1 + 220 * l1 + 370 * p11 + 1400 * p21 ∧
+      cw1 ≤ 500 * p11 + 500 * p21 ∧ cs1 = 0 ∧ cq1 ≤ p21 ∧ ch1 ≤ p21 ∧ cm1 = 0 ∧ cqw1 ≤ 250000 * p21)
+    (h2 : cn2 ≤ 14 * n2 ∧ cl2 ≤ 90 * n2 + 220 * l2 + 370 * p12 + 1400 * p22 ∧
+      cw2 ≤ 500 * p12 + 500 * p22 ∧ cs2 = 0 ∧ cq2 ≤ p22 ∧ ch2 ≤ p22 ∧ cm2 = 0 ∧ cqw2 ≤ 250000 * p22) :
+    1 + cn1 + cn2 ≤ 14 * (1 + n1 + n2) ∧
+    cl1 + cl2 + 6 ≤ 90 * (1 + n1 + n2) + 220 * (l1 + l2) + 370 * (p11 + p12) + 1400 * (p21 + p22) ∧
+    cw1 + cw2 ≤ 500 * (p11 + p12) + 500 * (p21 + p22) ∧ cs1 + cs2 = 0 ∧
+    cq1 + cq2 ≤ p21 + p22 ∧ ch1 + ch2 ≤ p21 + p22 ∧ cm1 + cm2 = 0 ∧
+    cqw1 + cqw2 ≤ 250000 * (p21 + p22) := by
+  rcases h1 with ⟨h1n, h1l, h1w, h1s, h1q, h1h, h1m, h1qw⟩
+  rcases h2 with ⟨h2n, h2l, h2w, h2s, h2q, h2h, h2m, h2qw⟩
+  refine ⟨le_trans (le_of_eq (by ac_rfl)) (hndlFin_mul_add2_d h1n h2n (d := 1) (by decide)),
+    le_trans (hndlFin_lin4_add2 h1l h2l (dl := 0) (by decide)) (le_of_eq (by simp only [Nat.zero_add])),
+    hndlFin_lin2_add2 h1w h2w, hndlFin_zero_eq2 h1s h2s,
+    Nat.add_le_add h1q h2q, Nat.add_le_add h1h h2h, hndlFin_zero_eq2 h1m h2m,
+    hndlFin_mul_add2 h1qw h2qw⟩
+
+private theorem hndlFin_liftE_ite_nat
+    {cn1 cl1 cw1 cs1 cq1 ch1 cm1 cqw1 cn2 cl2 cw2 cs2 cq2 ch2 cm2 cqw2 cn3 cl3 cw3 cs3 cq3 ch3 cm3 cqw3
+     n1 n2 n3 l1 l2 l3 p11 p12 p13 p21 p22 p23 : ℕ}
+    (h1 : cn1 ≤ 14 * n1 ∧ cl1 ≤ 90 * n1 + 220 * l1 + 370 * p11 + 1400 * p21 ∧
+      cw1 ≤ 500 * p11 + 500 * p21 ∧ cs1 = 0 ∧ cq1 ≤ p21 ∧ ch1 ≤ p21 ∧ cm1 = 0 ∧ cqw1 ≤ 250000 * p21)
+    (h2 : cn2 ≤ 14 * n2 ∧ cl2 ≤ 90 * n2 + 220 * l2 + 370 * p12 + 1400 * p22 ∧
+      cw2 ≤ 500 * p12 + 500 * p22 ∧ cs2 = 0 ∧ cq2 ≤ p22 ∧ ch2 ≤ p22 ∧ cm2 = 0 ∧ cqw2 ≤ 250000 * p22)
+    (h3 : cn3 ≤ 14 * n3 ∧ cl3 ≤ 90 * n3 + 220 * l3 + 370 * p13 + 1400 * p23 ∧
+      cw3 ≤ 500 * p13 + 500 * p23 ∧ cs3 = 0 ∧ cq3 ≤ p23 ∧ ch3 ≤ p23 ∧ cm3 = 0 ∧ cqw3 ≤ 250000 * p23) :
+    1 + cn1 + (1 + 1 + cn2 + cn3) ≤ 14 * (1 + n1 + n2 + n3) ∧
+    cl1 + (6 + 4 + (cl3 + 2 + cl2)) + 6 ≤
+      90 * (1 + n1 + n2 + n3) + 220 * (l1 + l2 + l3) + 370 * (p11 + p12 + p13) + 1400 * (p21 + p22 + p23) ∧
+    cw1 + (0 + cw2 + cw3) ≤ 500 * (p11 + p12 + p13) + 500 * (p21 + p22 + p23) ∧ cs1 + (cs2 + cs3) = 0 ∧
+    cq1 + (cq2 + cq3) ≤ p21 + p22 + p23 ∧ ch1 + (ch2 + ch3) ≤ p21 + p22 + p23 ∧ cm1 + (cm2 + cm3) = 0 ∧
+    cqw1 + (cqw2 + cqw3) ≤ 250000 * (p21 + p22 + p23) := by
+  rcases h1 with ⟨h1n, h1l, h1w, h1s, h1q, h1h, h1m, h1qw⟩
+  rcases h2 with ⟨h2n, h2l, h2w, h2s, h2q, h2h, h2m, h2qw⟩
+  rcases h3 with ⟨h3n, h3l, h3w, h3s, h3q, h3h, h3m, h3qw⟩
+  refine ⟨le_trans (le_of_eq (by ac_rfl)) (hndlFin_mul_add3_d h1n h2n h3n (d := 3) (by decide)),
+    le_trans (le_of_eq (show cl1 + (6 + 4 + (cl3 + 2 + cl2)) + 6 = cl1 + cl2 + cl3 + 18 by ac_rfl))
+      (le_trans (hndlFin_lin4_add3 h1l h2l h3l (dl := 0) (by decide)) (le_of_eq (by simp only [Nat.zero_add]))),
+    le_trans (le_of_eq (by simp only [Nat.zero_add, Nat.add_assoc])) (hndlFin_lin2_add3 h1w h2w h3w),
+    hndlFin_zero_eq3 h1s h2s h3s,
+    le_trans (le_of_eq (Nat.add_assoc _ _ _).symm) (Nat.add_le_add (Nat.add_le_add h1q h2q) h3q),
+    le_trans (le_of_eq (Nat.add_assoc _ _ _).symm) (Nat.add_le_add (Nat.add_le_add h1h h2h) h3h),
+    hndlFin_zero_eq3 h1m h2m h3m,
+    le_trans (le_of_eq (Nat.add_assoc _ _ _).symm) (hndlFin_mul_add3 h1qw h2qw h3qw)⟩
+
+private theorem hndlFin_liftE_caseOpt_nat
+    {cn1 cl1 cw1 cs1 cq1 ch1 cm1 cqw1 cn2 cl2 cw2 cs2 cq2 ch2 cm2 cqw2 cn3 cl3 cw3 cs3 cq3 ch3 cm3 cqw3
+     n1 n2 n3 l1 l2 l3 p11 p12 p13 p21 p22 p23 : ℕ}
+    (h1 : cn1 ≤ 14 * n1 ∧ cl1 ≤ 90 * n1 + 220 * l1 + 370 * p11 + 1400 * p21 ∧
+      cw1 ≤ 500 * p11 + 500 * p21 ∧ cs1 = 0 ∧ cq1 ≤ p21 ∧ ch1 ≤ p21 ∧ cm1 = 0 ∧ cqw1 ≤ 250000 * p21)
+    (h2 : cn2 ≤ 14 * n2 ∧ cl2 ≤ 90 * n2 + 220 * l2 + 370 * p12 + 1400 * p22 ∧
+      cw2 ≤ 500 * p12 + 500 * p22 ∧ cs2 = 0 ∧ cq2 ≤ p22 ∧ ch2 ≤ p22 ∧ cm2 = 0 ∧ cqw2 ≤ 250000 * p22)
+    (h3 : cn3 ≤ 14 * n3 ∧ cl3 ≤ 90 * n3 + 220 * l3 + 370 * p13 + 1400 * p23 ∧
+      cw3 ≤ 500 * p13 + 500 * p23 ∧ cs3 = 0 ∧ cq3 ≤ p23 ∧ ch3 ≤ p23 ∧ cm3 = 0 ∧ cqw3 ≤ 250000 * p23) :
+    1 + cn1 + (1 + 1 + cn2 + cn3) ≤ 14 * (1 + n1 + n2 + n3) ∧
+    cl1 + (6 + 4 + (cl2 + 2 + (9 + cl3 + 6))) + 6 ≤
+      90 * (1 + n1 + n2 + n3) + 220 * (l1 + l2 + l3) + 370 * (p11 + p12 + p13) + 1400 * (p21 + p22 + p23) ∧
+    cw1 + (0 + cw2 + cw3) ≤ 500 * (p11 + p12 + p13) + 500 * (p21 + p22 + p23) ∧ cs1 + (cs2 + cs3) = 0 ∧
+    cq1 + (cq2 + cq3) ≤ p21 + p22 + p23 ∧ ch1 + (ch2 + ch3) ≤ p21 + p22 + p23 ∧ cm1 + (cm2 + cm3) = 0 ∧
+    cqw1 + (cqw2 + cqw3) ≤ 250000 * (p21 + p22 + p23) := by
+  rcases h1 with ⟨h1n, h1l, h1w, h1s, h1q, h1h, h1m, h1qw⟩
+  rcases h2 with ⟨h2n, h2l, h2w, h2s, h2q, h2h, h2m, h2qw⟩
+  rcases h3 with ⟨h3n, h3l, h3w, h3s, h3q, h3h, h3m, h3qw⟩
+  refine ⟨le_trans (le_of_eq (by ac_rfl)) (hndlFin_mul_add3_d h1n h2n h3n (d := 3) (by decide)),
+    le_trans (le_of_eq (show cl1 + (6 + 4 + (cl2 + 2 + (9 + cl3 + 6))) + 6 = cl1 + cl2 + cl3 + 33 by ac_rfl))
+      (le_trans (hndlFin_lin4_add3 h1l h2l h3l (dl := 0) (by decide)) (le_of_eq (by simp only [Nat.zero_add]))),
+    le_trans (le_of_eq (by simp only [Nat.zero_add, Nat.add_assoc])) (hndlFin_lin2_add3 h1w h2w h3w),
+    hndlFin_zero_eq3 h1s h2s h3s,
+    le_trans (le_of_eq (Nat.add_assoc _ _ _).symm) (Nat.add_le_add (Nat.add_le_add h1q h2q) h3q),
+    le_trans (le_of_eq (Nat.add_assoc _ _ _).symm) (Nat.add_le_add (Nat.add_le_add h1h h2h) h3h),
+    hndlFin_zero_eq3 h1m h2m h3m,
+    le_trans (le_of_eq (Nat.add_assoc _ _ _).symm) (hndlFin_mul_add3 h1qw h2qw h3qw)⟩
+
+private theorem hndlFin_liftE_caseSum_nat
+    {cn1 cl1 cw1 cs1 cq1 ch1 cm1 cqw1 cn2 cl2 cw2 cs2 cq2 ch2 cm2 cqw2 cn3 cl3 cw3 cs3 cq3 ch3 cm3 cqw3
+     n1 n2 n3 l1 l2 l3 p11 p12 p13 p21 p22 p23 : ℕ}
+    (h1 : cn1 ≤ 14 * n1 ∧ cl1 ≤ 90 * n1 + 220 * l1 + 370 * p11 + 1400 * p21 ∧
+      cw1 ≤ 500 * p11 + 500 * p21 ∧ cs1 = 0 ∧ cq1 ≤ p21 ∧ ch1 ≤ p21 ∧ cm1 = 0 ∧ cqw1 ≤ 250000 * p21)
+    (h2 : cn2 ≤ 14 * n2 ∧ cl2 ≤ 90 * n2 + 220 * l2 + 370 * p12 + 1400 * p22 ∧
+      cw2 ≤ 500 * p12 + 500 * p22 ∧ cs2 = 0 ∧ cq2 ≤ p22 ∧ ch2 ≤ p22 ∧ cm2 = 0 ∧ cqw2 ≤ 250000 * p22)
+    (h3 : cn3 ≤ 14 * n3 ∧ cl3 ≤ 90 * n3 + 220 * l3 + 370 * p13 + 1400 * p23 ∧
+      cw3 ≤ 500 * p13 + 500 * p23 ∧ cs3 = 0 ∧ cq3 ≤ p23 ∧ ch3 ≤ p23 ∧ cm3 = 0 ∧ cqw3 ≤ 250000 * p23) :
+    1 + cn1 + (1 + 1 + cn2 + cn3) ≤ 14 * (1 + n1 + n2 + n3) ∧
+    cl1 + (6 + 7 + ((9 + cl2 + 6) + 2 + (9 + cl3 + 6))) + 6 ≤
+      90 * (1 + n1 + n2 + n3) + 220 * (l1 + l2 + l3) + 370 * (p11 + p12 + p13) + 1400 * (p21 + p22 + p23) ∧
+    cw1 + (0 + cw2 + cw3) ≤ 500 * (p11 + p12 + p13) + 500 * (p21 + p22 + p23) ∧ cs1 + (cs2 + cs3) = 0 ∧
+    cq1 + (cq2 + cq3) ≤ p21 + p22 + p23 ∧ ch1 + (ch2 + ch3) ≤ p21 + p22 + p23 ∧ cm1 + (cm2 + cm3) = 0 ∧
+    cqw1 + (cqw2 + cqw3) ≤ 250000 * (p21 + p22 + p23) := by
+  rcases h1 with ⟨h1n, h1l, h1w, h1s, h1q, h1h, h1m, h1qw⟩
+  rcases h2 with ⟨h2n, h2l, h2w, h2s, h2q, h2h, h2m, h2qw⟩
+  rcases h3 with ⟨h3n, h3l, h3w, h3s, h3q, h3h, h3m, h3qw⟩
+  refine ⟨le_trans (le_of_eq (by ac_rfl)) (hndlFin_mul_add3_d h1n h2n h3n (d := 3) (by decide)),
+    le_trans (le_of_eq (show cl1 + (6 + 7 + ((9 + cl2 + 6) + 2 + (9 + cl3 + 6))) + 6 = cl1 + cl2 + cl3 + 51 by ac_rfl))
+      (le_trans (hndlFin_lin4_add3 h1l h2l h3l (dl := 0) (by decide)) (le_of_eq (by simp only [Nat.zero_add]))),
+    le_trans (le_of_eq (by simp only [Nat.zero_add, Nat.add_assoc])) (hndlFin_lin2_add3 h1w h2w h3w),
+    hndlFin_zero_eq3 h1s h2s h3s,
+    le_trans (le_of_eq (Nat.add_assoc _ _ _).symm) (Nat.add_le_add (Nat.add_le_add h1q h2q) h3q),
+    le_trans (le_of_eq (Nat.add_assoc _ _ _).symm) (Nat.add_le_add (Nat.add_le_add h1h h2h) h3h),
+    hndlFin_zero_eq3 h1m h2m h3m,
+    le_trans (le_of_eq (Nat.add_assoc _ _ _).symm) (hndlFin_mul_add3 h1qw h2qw h3qw)⟩
+
+private theorem hndlFin_liftE_tset_nat
+    {cn1 cl1 cw1 cs1 cq1 ch1 cm1 cqw1 cn2 cl2 cw2 cs2 cq2 ch2 cm2 cqw2 cn3 cl3 cw3 cs3 cq3 ch3 cm3 cqw3
+     n1 n2 n3 l1 l2 l3 p11 p12 p13 p21 p22 p23 : ℕ}
+    (h1 : cn1 ≤ 14 * n1 ∧ cl1 ≤ 90 * n1 + 220 * l1 + 370 * p11 + 1400 * p21 ∧
+      cw1 ≤ 500 * p11 + 500 * p21 ∧ cs1 = 0 ∧ cq1 ≤ p21 ∧ ch1 ≤ p21 ∧ cm1 = 0 ∧ cqw1 ≤ 250000 * p21)
+    (h2 : cn2 ≤ 14 * n2 ∧ cl2 ≤ 90 * n2 + 220 * l2 + 370 * p12 + 1400 * p22 ∧
+      cw2 ≤ 500 * p12 + 500 * p22 ∧ cs2 = 0 ∧ cq2 ≤ p22 ∧ ch2 ≤ p22 ∧ cm2 = 0 ∧ cqw2 ≤ 250000 * p22)
+    (h3 : cn3 ≤ 14 * n3 ∧ cl3 ≤ 90 * n3 + 220 * l3 + 370 * p13 + 1400 * p23 ∧
+      cw3 ≤ 500 * p13 + 500 * p23 ∧ cs3 = 0 ∧ cq3 ≤ p23 ∧ ch3 ≤ p23 ∧ cm3 = 0 ∧ cqw3 ≤ 250000 * p23) :
+    1 + cn1 + (1 + cn2 + (1 + cn3 + (1 + (1 + 1 + 1 + 1)))) ≤ 14 * (1 + n1 + n2 + n3) ∧
+    cl1 + (cl2 + (cl3 + (6 + 6 + 6 + 52) + 6) + 6) + 6 ≤
+      90 * (1 + n1 + n2 + n3) + 220 * (l1 + l2 + l3) + 370 * (p11 + p12 + p13) + 1400 * (p21 + p22 + p23) ∧
+    cw1 + (cw2 + (cw3 + (0 + 0 + 0))) ≤ 500 * (p11 + p12 + p13) + 500 * (p21 + p22 + p23) ∧
+    cs1 + (cs2 + (cs3 + 0)) = 0 ∧
+    cq1 + (cq2 + (cq3 + 0)) ≤ p21 + p22 + p23 ∧ ch1 + (ch2 + (ch3 + 0)) ≤ p21 + p22 + p23 ∧
+    cm1 + (cm2 + (cm3 + 0)) = 0 ∧ cqw1 + (cqw2 + (cqw3 + 0)) ≤ 250000 * (p21 + p22 + p23) := by
+  rcases h1 with ⟨h1n, h1l, h1w, h1s, h1q, h1h, h1m, h1qw⟩
+  rcases h2 with ⟨h2n, h2l, h2w, h2s, h2q, h2h, h2m, h2qw⟩
+  rcases h3 with ⟨h3n, h3l, h3w, h3s, h3q, h3h, h3m, h3qw⟩
+  refine ⟨le_trans (le_of_eq (show 1 + cn1 + (1 + cn2 + (1 + cn3 + (1 + (1 + 1 + 1 + 1)))) = cn1 + cn2 + cn3 + 8 by ac_rfl))
+      (hndlFin_mul_add3_d h1n h2n h3n (d := 8) (by decide)),
+    le_trans (le_of_eq (show cl1 + (cl2 + (cl3 + (6 + 6 + 6 + 52) + 6) + 6) + 6 = cl1 + cl2 + cl3 + 88 by ac_rfl))
+      (le_trans (hndlFin_lin4_add3 h1l h2l h3l (dl := 0) (by decide)) (le_of_eq (by simp only [Nat.zero_add]))),
+    le_trans (le_of_eq (by simp only [Nat.add_zero, Nat.add_assoc])) (hndlFin_lin2_add3 h1w h2w h3w),
+    by rw [h1s, h2s, h3s],
+    le_trans (le_of_eq (by simp only [Nat.add_zero, Nat.add_assoc])) (Nat.add_le_add (Nat.add_le_add h1q h2q) h3q),
+    le_trans (le_of_eq (by simp only [Nat.add_zero, Nat.add_assoc])) (Nat.add_le_add (Nat.add_le_add h1h h2h) h3h),
+    by rw [h1m, h2m, h3m],
+    le_trans (le_of_eq (by simp only [Nat.add_zero, Nat.add_assoc])) (hndlFin_mul_add3 h1qw h2qw h3qw)⟩
+
+private theorem hndlFin_liftE_loop2_nat
+    {cn1 cl1 cw1 cs1 cq1 ch1 cm1 cqw1 cn2 cl2 cw2 cs2 cq2 ch2 cm2 cqw2
+     n1 n2 l1 l2 p11 p12 p21 p22 dl : ℕ}
+    (h1 : cn1 ≤ 14 * n1 ∧ cl1 ≤ 90 * n1 + 220 * l1 + 370 * p11 + 1400 * p21 ∧
+      cw1 ≤ 500 * p11 + 500 * p21 ∧ cs1 = 0 ∧ cq1 ≤ p21 ∧ ch1 ≤ p21 ∧ cm1 = 0 ∧ cqw1 ≤ 250000 * p21)
+    (h2 : cn2 ≤ 14 * n2 ∧ cl2 ≤ 90 * n2 + 220 * l2 + 370 * p12 + 1400 * p22 ∧
+      cw2 ≤ 500 * p12 + 500 * p22 ∧ cs2 = 0 ∧ cq2 ≤ p22 ∧ ch2 ≤ p22 ∧ cm2 = 0 ∧ cqw2 ≤ 250000 * p22)
+    (hdl : dl ≤ 52) :
+    1 + cn1 + (1 + 1 + cn2) ≤ 14 * (1 + n1 + n2) ∧
+    cl1 + (6 + cl2 + dl) + 6 ≤ 90 * (1 + n1 + n2) + 220 * (1 + l1 + l2) + 370 * (p11 + p12) + 1400 * (p21 + p22) ∧
+    cw1 + (0 + cw2) ≤ 500 * (p11 + p12) + 500 * (p21 + p22) ∧ cs1 + cs2 = 0 ∧
+    cq1 + cq2 ≤ p21 + p22 ∧ ch1 + ch2 ≤ p21 + p22 ∧ cm1 + cm2 = 0 ∧
+    cqw1 + cqw2 ≤ 250000 * (p21 + p22) := by
+  rcases h1 with ⟨h1n, h1l, h1w, h1s, h1q, h1h, h1m, h1qw⟩
+  rcases h2 with ⟨h2n, h2l, h2w, h2s, h2q, h2h, h2m, h2qw⟩
+  refine ⟨le_trans (le_of_eq (show 1 + cn1 + (1 + 1 + cn2) = cn1 + cn2 + 3 by ac_rfl))
+      (hndlFin_mul_add2_d h1n h2n (d := 3) (by decide)),
+    le_trans (le_of_eq (show cl1 + (6 + cl2 + dl) + 6 = cl1 + cl2 + (dl + 12) by ac_rfl))
+      (hndlFin_lin4_add2 h1l h2l (dl := 1) (le_trans (Nat.add_le_add_right hdl 12) (by decide))),
+    le_trans (le_of_eq (by simp only [Nat.zero_add])) (hndlFin_lin2_add2 h1w h2w),
+    hndlFin_zero_eq2 h1s h2s, Nat.add_le_add h1q h2q, Nat.add_le_add h1h h2h,
+    hndlFin_zero_eq2 h1m h2m, hndlFin_mul_add2 h1qw h2qw⟩
+
+private theorem hndlFin_liftE_foldrB_nat
+    {cn1 cl1 cw1 cs1 cq1 ch1 cm1 cqw1 cn2 cl2 cw2 cs2 cq2 ch2 cm2 cqw2 cn3 cl3 cw3 cs3 cq3 ch3 cm3 cqw3
+     n1 n2 n3 l1 l2 l3 p11 p12 p13 p21 p22 p23 : ℕ}
+    (h1 : cn1 ≤ 14 * n1 ∧ cl1 ≤ 90 * n1 + 220 * l1 + 370 * p11 + 1400 * p21 ∧
+      cw1 ≤ 500 * p11 + 500 * p21 ∧ cs1 = 0 ∧ cq1 ≤ p21 ∧ ch1 ≤ p21 ∧ cm1 = 0 ∧ cqw1 ≤ 250000 * p21)
+    (h2 : cn2 ≤ 14 * n2 ∧ cl2 ≤ 90 * n2 + 220 * l2 + 370 * p12 + 1400 * p22 ∧
+      cw2 ≤ 500 * p12 + 500 * p22 ∧ cs2 = 0 ∧ cq2 ≤ p22 ∧ ch2 ≤ p22 ∧ cm2 = 0 ∧ cqw2 ≤ 250000 * p22)
+    (h3 : cn3 ≤ 14 * n3 ∧ cl3 ≤ 90 * n3 + 220 * l3 + 370 * p13 + 1400 * p23 ∧
+      cw3 ≤ 500 * p13 + 500 * p23 ∧ cs3 = 0 ∧ cq3 ≤ p23 ∧ ch3 ≤ p23 ∧ cm3 = 0 ∧ cqw3 ≤ 250000 * p23) :
+    1 + cn1 + (1 + (1 + 1 + 1 + (1 + (1 + 1 + 1))) + (1 + cn2 + (1 + 1 + 1 + cn3))) ≤ 14 * (1 + n1 + n2 + n3) ∧
+    cl1 + ((6 + 11 + (6 + 6 + 28) + 47) + (cl2 + (6 + 6 + cl3 + 47) + 6) + 6) + 6 ≤
+      90 * (1 + n1 + n2 + n3) + 220 * (1 + l1 + l2 + l3) + 370 * (p11 + p12 + p13) + 1400 * (p21 + p22 + p23) ∧
+    cw1 + (0 + 0 + (0 + 0) + (cw2 + (0 + 0 + cw3))) ≤ 500 * (p11 + p12 + p13) + 500 * (p21 + p22 + p23) ∧
+    cs1 + (0 + (cs2 + cs3)) = 0 ∧
+    cq1 + (0 + (cq2 + cq3)) ≤ p21 + p22 + p23 ∧ ch1 + (0 + (ch2 + ch3)) ≤ p21 + p22 + p23 ∧
+    cm1 + (0 + (cm2 + cm3)) = 0 ∧ cqw1 + (0 + (cqw2 + cqw3)) ≤ 250000 * (p21 + p22 + p23) := by
+  rcases h1 with ⟨h1n, h1l, h1w, h1s, h1q, h1h, h1m, h1qw⟩
+  rcases h2 with ⟨h2n, h2l, h2w, h2s, h2q, h2h, h2m, h2qw⟩
+  rcases h3 with ⟨h3n, h3l, h3w, h3s, h3q, h3h, h3m, h3qw⟩
+  refine ⟨le_trans (le_of_eq (show 1 + cn1 + (1 + (1 + 1 + 1 + (1 + (1 + 1 + 1))) + (1 + cn2 + (1 + 1 + 1 + cn3))) = cn1 + cn2 + cn3 + 13 by ac_rfl))
+      (hndlFin_mul_add3_d h1n h2n h3n (d := 13) (by decide)),
+    le_trans (le_of_eq (show cl1 + ((6 + 11 + (6 + 6 + 28) + 47) + (cl2 + (6 + 6 + cl3 + 47) + 6) + 6) + 6 = cl1 + cl2 + cl3 + 181 by ac_rfl))
+      (hndlFin_lin4_add3 h1l h2l h3l (dl := 1) (by decide)),
+    le_trans (le_of_eq (by simp only [Nat.zero_add, Nat.add_assoc])) (hndlFin_lin2_add3 h1w h2w h3w),
+    by rw [h1s, h2s, h3s],
+    le_trans (le_of_eq (by simp only [Nat.zero_add, Nat.add_assoc])) (Nat.add_le_add (Nat.add_le_add h1q h2q) h3q),
+    le_trans (le_of_eq (by simp only [Nat.zero_add, Nat.add_assoc])) (Nat.add_le_add (Nat.add_le_add h1h h2h) h3h),
+    by rw [h1m, h2m, h3m],
+    le_trans (le_of_eq (by simp only [Nat.zero_add, Nat.add_assoc])) (hndlFin_mul_add3 h1qw h2qw h3qw)⟩
+
+private theorem hndlFin_liftE_opPbEq_nat
+    {cn1 cl1 cw1 cs1 cq1 ch1 cm1 cqw1 n lE p1 p2 opL copL opW : ℕ}
+    (h1 : cn1 ≤ 14 * n ∧ cl1 ≤ 90 * n + 220 * lE + 370 * p1 + 1400 * p2 ∧
+      cw1 ≤ 500 * p1 + 500 * p2 ∧ cs1 = 0 ∧ cq1 ≤ p2 ∧ ch1 ≤ p2 ∧ cm1 = 0 ∧ cqw1 ≤ 250000 * p2)
+    (hL : opL ≤ 6 + copL) (hOpL : copL ≤ 350) (hOpW : opW ≤ 500) :
+    1 + cn1 + (1 + (1 + 1)) ≤ 14 * (1 + n) ∧
+    cl1 + opL + 6 ≤ 90 * (1 + n) + 220 * lE + 370 * (1 + p1) + 1400 * (0 + p2) ∧
+    cw1 + (opW + 0) ≤ 500 * (1 + p1) + 500 * (0 + p2) ∧ cs1 + 0 = 0 ∧
+    cq1 + 0 ≤ 0 + p2 ∧ ch1 + 0 ≤ 0 + p2 ∧ cm1 + 0 = 0 ∧ cqw1 + 0 ≤ 250000 * (0 + p2) := by
+  rcases h1 with ⟨h1n, h1l, h1w, h1s, h1q, h1h, h1m, h1qw⟩
+  exact ⟨by clear * - h1n; omega, by clear * - h1l hL hOpL; omega, by clear * - h1w hOpW; omega, by clear * - h1s; omega,
+    by clear * - h1q; omega, by clear * - h1h; omega, by clear * - h1m; omega, by clear * - h1qw; omega⟩
+
+private theorem hndlFin_liftE_opPow8_nat
+    {cn1 cl1 cw1 cs1 cq1 ch1 cm1 cqw1 n lE p1 p2 ql qw postL postW : ℕ}
+    (h1 : cn1 ≤ 14 * n ∧ cl1 ≤ 90 * n + 220 * lE + 370 * p1 + 1400 * p2 ∧
+      cw1 ≤ 500 * p1 + 500 * p2 ∧ cs1 = 0 ∧ cq1 ≤ p2 ∧ ch1 ≤ p2 ∧ cm1 = 0 ∧ cqw1 ≤ 250000 * p2)
+    (hql : ql ≤ 1100) (hqw : qw ≤ 250000) (hPostL : postL ≤ 200) (hPostW : postW ≤ 500) :
+    1 + cn1 + (1 + (1 + 1) + (1 + (1 + 1))) ≤ 14 * (1 + n) ∧
+    cl1 + (6 + ql + 6 + postL + 6) + 6 ≤ 90 * (1 + n) + 220 * lE + 370 * (0 + p1) + 1400 * (1 + p2) ∧
+    cw1 + (0 + (postW + 0)) ≤ 500 * (0 + p1) + 500 * (1 + p2) ∧ cs1 + (0 + 0) = 0 ∧
+    cq1 + (1 + 0) ≤ 1 + p2 ∧ ch1 + (1 + 0) ≤ 1 + p2 ∧ cm1 + (0 + 0) = 0 ∧
+    cqw1 + (qw + 0) ≤ 250000 * (1 + p2) := by
+  rcases h1 with ⟨h1n, h1l, h1w, h1s, h1q, h1h, h1m, h1qw⟩
+  exact ⟨by clear * - h1n; omega, by clear * - h1l hql hPostL; omega, by clear * - h1w hPostW; omega, by clear * - h1s; omega,
+    by clear * - h1q; omega, by clear * - h1h; omega, by clear * - h1m; omega, by clear * - h1qw hqw; omega⟩
+
 private theorem hndlFin_liftE_unary_step {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι}
     {I₀ : Iface S₀ T} (E : ExtCode O) (EC : ExtCodeC O I₀) (opW : O.Op → ℕ)
     (q1 q2 q3 q4 : I₀.Tag → ℕ) {Γ : List (Ty S₀)} {t u : Ty S₀}
@@ -2057,8 +2518,8 @@ private theorem hndlFin_liftE_unary_step {S₀ : Sig} {O : Ops S₀} {ι : Type}
     compOpW opW (.bind c1 (.ret e0)) ≤ 500 * p1 + 500 * p2 ∧ compSamps (.bind c1 (.ret e0)) = 0 ∧
     compQW q1 (.bind c1 (.ret e0)) ≤ p2 ∧ compQW q2 (.bind c1 (.ret e0)) ≤ p2 ∧
     compQW q3 (.bind c1 (.ret e0)) = 0 ∧ compQW q4 (.bind c1 (.ret e0)) ≤ 250000 * p2 := by
-  simp only [compNodes, compLen, compileComp.compLen, compOpW, compSamps, compQW] at h1 ⊢
-  exact ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega⟩
+  simp only [compNodes, compLen, compileComp.compLen, compOpW, compSamps, compQW, hw0] at h1 ⊢
+  exact hndlFin_liftE_unary_nat h1 hn0 hl0
 
 private theorem hndlFin_liftE_binary_step {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι}
     {I₀ : Iface S₀ T} (E : ExtCode O) (EC : ExtCodeC O I₀) (opW : O.Op → ℕ)
@@ -2085,8 +2546,9 @@ private theorem hndlFin_liftE_binary_step {S₀ : Sig} {O : Ops S₀} {ι : Type
     compQW q2 (.bind c1 (.bind c2' (.ret e0))) ≤ p21 + p22 ∧
     compQW q3 (.bind c1 (.bind c2' (.ret e0))) = 0 ∧
     compQW q4 (.bind c1 (.bind c2' (.ret e0))) ≤ 250000 * (p21 + p22) := by
-  simp only [compNodes, compLen, compileComp.compLen, compOpW, compSamps, compQW] at h1 h2 hR ⊢
-  exact ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega⟩
+  have h2' := hndlFin_liftE_eq_trans hR h2
+  simp only [compNodes, compLen, compileComp.compLen, compOpW, compSamps, compQW, hw0] at h1 h2' ⊢
+  exact hndlFin_liftE_binary_nat h1 h2' hn0 hl0
 
 private theorem hndlFin_liftE_stats {Pt : Type} [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] [BitCodec Pt] [Inhabited Pt]
@@ -2147,11 +2609,11 @@ private theorem hndlFin_liftE_stats {Pt : Type} [DecidableEq Pt] [Zero Pt]
       compQW (prefixTagQW MP w (hwPos hWin)) c' ≤ 250000 * pow8CountE isPow8A e' := by
     intro Γ' t' e' he' hqf hp'
     have h1 := hndlFin_pureExpr_stats ℓ MP w hWin hℓ e' he' hqf hp'
-    have hnPos : 1 ≤ exprNodes e' := by cases e' <;> simp [exprNodes] <;> omega
+    have hnPos : 1 ≤ exprNodes e' := by cases e' <;> simp [exprNodes] <;> clear * - <;> omega
     simp only [pureC, Comp.inlR, compUnInl, compNodes, compLen, compileComp.compLen,
       compOpW, compSamps, compQW]
     dsimp only [E] at h1 ⊢
-    exact ⟨by omega, by omega, by omega, trivial, Nat.zero_le _, Nat.zero_le _, trivial, Nat.zero_le _⟩
+    exact hndlFin_liftE_qf_nat h1 hnPos
   induction e with
   | var _ | unit | bool _ | nat _ | none | nil => exact hQF _ he rfl hp
   | mulK _ a ih | divK _ a ih | modK _ a ih | not a ih | fst a ih | snd a ih
@@ -2182,26 +2644,48 @@ private theorem hndlFin_liftE_stats {Pt : Type} [DecidableEq Pt] [Zero Pt]
       · simp only [hqf, ↓reduceIte] at hp ⊢; exact hQF _ he hqf hp
       · simp only [Bool.not_eq_true] at hqf; simp only [hqf, Bool.false_eq_true, ↓reduceIte] at hp ⊢
         have h1 := ih1 he.1 hp.1; have h2 := ih2 he.2 hp.2
-        clear hPow8Q hPow8QW hLiftEPure hQF hQLm
         simp only [Comp.inlR, pureC, compUnInl, compNodes, exprNodes, compLen, compileComp.compLen,
           compOpW, compSamps, compQW, loopCntE, pow8CountE] at h1 h2 ⊢
-        refine ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega⟩
-  | ite c a b ih1 ih2 ih3 | caseOpt c a b ih1 ih2 ih3 | caseSum c a b ih1 ih2 ih3 =>
+        exact hndlFin_liftE_letE_nat h1 h2
+  | ite c a b ih1 ih2 ih3 =>
       simp only [liftE, guardQ, qFree] at hp ⊢
       by_cases hqf : (qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) c && qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) a &&
           qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) b) = true
       · simp only [hqf, ↓reduceIte] at hp ⊢; exact hQF _ he hqf hp
       · simp only [Bool.not_eq_true] at hqf; simp only [hqf, Bool.false_eq_true, ↓reduceIte] at hp ⊢
         have h1 := ih1 he.1 hp.1; have hAp := hLiftEPure a; have hBp := hLiftEPure b
-        have h2 := ih2 he.2.1 hAp; have h3 := ih3 he.2.2 hBp
-        have hRa := hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hAp hp.2.2.1
-        have hRb := hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hBp hp.2.2.2
-        clear hPow8Q hPow8QW hLiftEPure hQF hQLm
+        have h2 := hndlFin_liftE_eq_trans (hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hAp hp.2.2.1) (ih2 he.2.1 hAp)
+        have h3 := hndlFin_liftE_eq_trans (hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hBp hp.2.2.2) (ih3 he.2.2 hBp)
         simp only [Comp.inlR, pureC, compUnInl, Comp.wk1, exprUnInl, compNodes, exprNodes, compLen,
           compileComp.compLen, exprLen, compOpW, exprOpW, compSamps, compQW, loopCntE, pow8CountE,
-          EC, concreteExtCodeC, asmExtCodeC, mkExtCodeC] at h1 h2 h3 hRa hRb ⊢
-        dsimp only [E, qcs] at h1 h2 h3 hRa hRb ⊢
-        refine ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega⟩
+          EC, concreteExtCodeC, asmExtCodeC, mkExtCodeC] at h1 h2 h3 ⊢
+        exact hndlFin_liftE_ite_nat h1 h2 h3
+  | caseOpt c a b ih1 ih2 ih3 =>
+      simp only [liftE, guardQ, qFree] at hp ⊢
+      by_cases hqf : (qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) c && qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) a &&
+          qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) b) = true
+      · simp only [hqf, ↓reduceIte] at hp ⊢; exact hQF _ he hqf hp
+      · simp only [Bool.not_eq_true] at hqf; simp only [hqf, Bool.false_eq_true, ↓reduceIte] at hp ⊢
+        have h1 := ih1 he.1 hp.1; have hAp := hLiftEPure a; have hBp := hLiftEPure b
+        have h2 := hndlFin_liftE_eq_trans (hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hAp hp.2.2.1) (ih2 he.2.1 hAp)
+        have h3 := hndlFin_liftE_eq_trans (hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hBp hp.2.2.2) (ih3 he.2.2 hBp)
+        simp only [Comp.inlR, pureC, compUnInl, Comp.wk1, exprUnInl, compNodes, exprNodes, compLen,
+          compileComp.compLen, exprLen, compOpW, exprOpW, compSamps, compQW, loopCntE, pow8CountE,
+          EC, concreteExtCodeC, asmExtCodeC, mkExtCodeC] at h1 h2 h3 ⊢
+        exact hndlFin_liftE_caseOpt_nat h1 h2 h3
+  | caseSum c a b ih1 ih2 ih3 =>
+      simp only [liftE, guardQ, qFree] at hp ⊢
+      by_cases hqf : (qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) c && qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) a &&
+          qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) b) = true
+      · simp only [hqf, ↓reduceIte] at hp ⊢; exact hQF _ he hqf hp
+      · simp only [Bool.not_eq_true] at hqf; simp only [hqf, Bool.false_eq_true, ↓reduceIte] at hp ⊢
+        have h1 := ih1 he.1 hp.1; have hAp := hLiftEPure a; have hBp := hLiftEPure b
+        have h2 := hndlFin_liftE_eq_trans (hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hAp hp.2.2.1) (ih2 he.2.1 hAp)
+        have h3 := hndlFin_liftE_eq_trans (hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hBp hp.2.2.2) (ih3 he.2.2 hBp)
+        simp only [Comp.inlR, pureC, compUnInl, exprUnInl, compNodes, exprNodes, compLen,
+          compileComp.compLen, exprLen, compOpW, exprOpW, compSamps, compQW, loopCntE, pow8CountE,
+          EC, concreteExtCodeC, asmExtCodeC, mkExtCodeC] at h1 h2 h3 ⊢
+        exact hndlFin_liftE_caseSum_nat h1 h2 h3
   | tset m i a ih1 ih2 ih3 =>
       simp only [liftE, guardQ, qFree] at hp ⊢
       by_cases hqf : (qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) m && qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) i &&
@@ -2209,30 +2693,24 @@ private theorem hndlFin_liftE_stats {Pt : Type} [DecidableEq Pt] [Zero Pt]
       · simp only [hqf, ↓reduceIte] at hp ⊢; exact hQF _ he hqf hp
       · simp only [Bool.not_eq_true] at hqf; simp only [hqf, Bool.false_eq_true, ↓reduceIte] at hp ⊢
         have h1 := ih1 he.1 hp.1; have hIp := hLiftEPure i; have hAp := hLiftEPure a
-        have h2 := ih2 he.2.1 hIp; have h3 := ih3 he.2.2 hAp
-        have hRi := hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hIp hp.2.1
-        have hRa := hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hAp hp.2.2.1
-        clear hPow8Q hPow8QW hLiftEPure hQF hQLm
+        have h2 := hndlFin_liftE_eq_trans (hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hIp hp.2.1) (ih2 he.2.1 hIp)
+        have h3 := hndlFin_liftE_eq_trans (hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hAp hp.2.2.1) (ih3 he.2.2 hAp)
         simp only [Comp.inlR, pureC, compUnInl, Comp.wk1, Comp.wk2, exprUnInl, compNodes, exprNodes,
           compLen, compileComp.compLen, exprLen, compOpW, exprOpW, compSamps, compQW, loopCntE,
-          pow8CountE] at h1 h2 h3 hRi hRa ⊢
-        dsimp only [E, qcs, EC] at h1 h2 h3 hRi hRa ⊢
-        refine ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega⟩
+          pow8CountE] at h1 h2 h3 ⊢
+        exact hndlFin_liftE_tset_nat h1 h2 h3
   | findB K l p ih1 ih2 | anyB K l p ih1 ih2 | mapB K l p ih1 ih2 =>
       simp only [liftE, guardQ, qFree] at hp ⊢
       by_cases hqf : (qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) l && qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) p) = true
       · simp only [hqf, ↓reduceIte] at hp ⊢; exact hQF _ he hqf hp
       · simp only [Bool.not_eq_true] at hqf; simp only [hqf, Bool.false_eq_true, ↓reduceIte] at hp ⊢
-        have h1 := ih1 he.1 hp.1; have hPp := hLiftEPure p; have h2 := ih2 he.2 hPp
-        have hRp := hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hPp hp.2.2
-        clear hPow8Q hPow8QW hLiftEPure hQF hQLm
-        dsimp only at h1 h2 hRp
+        have h1 := ih1 he.1 hp.1; have hPp := hLiftEPure p
+        have h2 := hndlFin_liftE_eq_trans (hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hPp hp.2.2) (ih2 he.2 hPp)
         simp only [Comp.inlR, pureC, compUnInl, exprUnInl, compNodes, exprNodes, compLen,
           compileComp.compLen, exprLen, compOpW, exprOpW, compSamps, compQW, loopCntE, pow8CountE,
           EC, concreteExtCodeC, asmExtCodeC, mkExtCodeC, mkCompListHoles, findMLen, anyMLen,
-          concreteCompMapCfmCode, mapMLen] at h1 h2 hRp ⊢
-        dsimp only [E, qcs] at h1 h2 hRp ⊢
-        refine ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega⟩
+          concreteCompMapCfmCode, mapMLen] at h1 h2 ⊢
+        exact hndlFin_liftE_loop2_nat h1 h2 (by decide)
   | foldrB K l z f ih1 ih2 ih3 =>
       simp only [liftE, guardQ, qFree] at hp ⊢
       by_cases hqf : (qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) l && qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) z &&
@@ -2240,16 +2718,12 @@ private theorem hndlFin_liftE_stats {Pt : Type} [DecidableEq Pt] [Zero Pt]
       · simp only [hqf, ↓reduceIte] at hp ⊢; exact hQF _ he hqf hp
       · simp only [Bool.not_eq_true] at hqf; simp only [hqf, Bool.false_eq_true, ↓reduceIte] at hp ⊢
         have h1 := ih1 he.1 hp.1; have hZp := hLiftEPure z; have hFp := hLiftEPure f
-        have h2 := ih2 he.2.1 hZp; have h3 := ih3 he.2.2 hFp
-        have hRz := hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hZp hp.2.2.1
-        have hRf := hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hFp hp.2.2.2.2.2
-        clear hPow8Q hPow8QW hLiftEPure hQF hQLm
-        dsimp only at h1 h2 h3 hRz hRf
+        have h2 := hndlFin_liftE_eq_trans (hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hZp hp.2.2.1) (ih2 he.2.1 hZp)
+        have h3 := hndlFin_liftE_eq_trans (hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hFp hp.2.2.2.2.2) (ih3 he.2.2 hFp)
         simp only [Comp.inlR, pureC, compUnInl, Comp.wk2, exprUnInl, compNodes, exprNodes, compLen,
           compileComp.compLen, exprLen, compOpW, exprOpW, compSamps, compQW, loopCntE, pow8CountE,
-          EC, concreteExtCodeC, asmExtCodeC, mkExtCodeC, mkCompListHoles, foldMLen] at h1 h2 h3 hRz hRf ⊢
-        dsimp only [E, qcs] at h1 h2 h3 hRz hRf ⊢
-        refine ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega⟩
+          EC, concreteExtCodeC, asmExtCodeC, mkExtCodeC, mkCompListHoles, foldMLen] at h1 h2 h3 ⊢
+        exact hndlFin_liftE_foldrB_nat h1 h2 h3
   | op o a ih =>
       rcases he.1 with hPb | hPw
       · obtain ⟨m, n, rfl⟩ := isPbEqA_eq o hPb
@@ -2261,15 +2735,14 @@ private theorem hndlFin_liftE_stats {Pt : Type} [DecidableEq Pt] [Zero Pt]
         · simp only [Bool.not_eq_true] at hqf; simp only [hqf, Bool.false_eq_true, ↓reduceIte] at hp ⊢
           have h1 := ih he.2 hp.1
           have hL := compFullEMFInst_opLen_tight ℓ Pt w hWin hℓ (.pbytesEq m n) 6
-          have hOpL : compOpLen (.pbytesEq m n) ≤ 350 := by dsimp only [compOpLen]; split <;> omega
-          have hOpW : compOpW25 (.pbytesEq m n) ≤ 500 := by dsimp only [compOpW25]; split <;> omega
-          clear hPow8Q hPow8QW hLiftEPure hQF hQLm
+          have hOpL : compOpLen (.pbytesEq m n) ≤ 350 := by dsimp only [compOpLen]; split <;> clear * - <;> omega
+          have hOpW : compOpW25 (.pbytesEq m n) ≤ 500 := by dsimp only [compOpW25]; split <;> clear * - <;> omega
           simp only [Comp.inlR, pureC, compUnInl, exprUnInl, compNodes, exprNodes, compLen,
             compileComp.compLen, exprLen, compOpW, exprOpW, compSamps, compQW, loopCntE, pow8CountE,
             isPbEqA, isPow8A, ↓reduceIte, Bool.false_eq_true] at h1 ⊢
           change _ ∧ _ + E.opLen (.pbytesEq m n) 6 + 6 ≤ _ ∧ _
           dsimp only [E, compFullEMFInst, compExtraTblInst] at h1 hL ⊢
-          refine ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega⟩
+          exact hndlFin_liftE_opPbEq_nat h1 hL hOpL hOpW
       · obtain rfl := isPow8A_eq o hPw
         have hT : (modelRawTbl ℓ Pt (SessG ℓ) MP (Sum.inr (Sum.inr (Sum.inr (Sum.inr .pow8))))).isSome = true := rfl
         simp only [liftE, hT, ↓reduceDIte] at hp ⊢
@@ -2278,19 +2751,427 @@ private theorem hndlFin_liftE_stats {Pt : Type} [DecidableEq Pt] [Zero Pt]
         have hqtH : ∀ ho, prefHTag ℓ Pt MP w (hwPos hWin) (.inl (.inl ⟨.inr (.inr (.inr (.inr .pow8))), ho⟩)) = 1 := fun _ => rfl
         have hqtM : ∀ ho, prefMTag ℓ Pt MP w (hwPos hWin) (.inl (.inl ⟨.inr (.inr (.inr (.inr .pow8))), ho⟩)) = 0 := fun _ => rfl
         have hPostL_raw := compFullEMFInst_opLen_tight ℓ Pt w hWin hℓ (.pbytesTakeK 32 32) 6
-        have hPostOpL : compOpLen (.pbytesTakeK 32 32) ≤ 100 := by dsimp only [compOpLen]; split <;> omega
-        have hPostOpW : compOpW25 (.pbytesTakeK 32 32) ≤ 500 := by dsimp only [compOpW25]; split <;> omega
+        have hPostOpL : compOpLen (.pbytesTakeK 32 32) ≤ 100 := by dsimp only [compOpLen]; split <;> clear * - <;> omega
+        have hPostOpW : compOpW25 (.pbytesTakeK 32 32) ≤ 500 := by dsimp only [compOpW25]; split <;> clear * - <;> omega
         have hPostEq : ∀ h Γ', ((modelRawTbl ℓ Pt (SessG ℓ) MP (.inr (.inr (.inr (.inr .pow8))))).get h).postE Γ' =
             .op (O := atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT)
               (Sum.inl (Sum.inl (.pbytesTakeK 32 32))) (.var .zero) := fun _ _ => rfl
         have hPostL_bd : E.opLen (.pbytesTakeK 32 32) 6 ≤ 200 := by
-          dsimp only [E, compFullEMFInst, compExtraTblInst] at hPostL_raw ⊢; omega
-        clear hPow8Q hPow8QW hLiftEPure hQF hQLm hPostL_raw hPostOpL
+          dsimp only [E, compFullEMFInst, compExtraTblInst] at hPostL_raw ⊢; clear * - hPostL_raw hPostOpL; omega
         simp only [Comp.inlR, pureC, compUnInl, hPostEq, exprUnInl, compNodes, exprNodes, compLen,
           compileComp.compLen, exprLen, compOpW, exprOpW, compSamps, compQW, loopCntE, pow8CountE,
           isPbEqA, isPow8A, ↓reduceIte, Bool.false_eq_true, hqtQ, hqtH, hqtM, EC, concreteExtCodeC,
           asmExtCodeC, mkExtCodeC] at h1 ⊢
-        refine ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega⟩
+        exact hndlFin_liftE_opPow8_nat h1 hql hqw hPostL_bd hPostOpW
+
+private theorem hndlFin_liftC_eq_trans {cn' cl' cw' cs' cq' ch' cm' cqw' cn cl cw cs cq ch cm cqw n lC p1 p2 s : ℕ}
+    (hR : cn' = cn ∧ cl' = cl ∧ cw' = cw ∧ cs' = cs ∧ cq' = cq ∧ ch' = ch ∧ cm' = cm ∧ cqw' = cqw)
+    (h : cn ≤ 30 * n ∧ cl ≤ 90 * n + 460 * lC + 370 * p1 + 1400 * p2 + 81 * s ∧
+      cw ≤ 500 * p1 + 500 * p2 ∧ cs = s ∧ cq ≤ p2 ∧ ch ≤ p2 ∧ cm = 0 ∧ cqw ≤ 250000 * p2) :
+    cn' ≤ 30 * n ∧ cl' ≤ 90 * n + 460 * lC + 370 * p1 + 1400 * p2 + 81 * s ∧
+      cw' ≤ 500 * p1 + 500 * p2 ∧ cs' = s ∧ cq' ≤ p2 ∧ ch' ≤ p2 ∧ cm' = 0 ∧ cqw' ≤ 250000 * p2 := by
+  rcases hR with ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩; exact h
+
+private theorem hndlFin_liftC_ret_nat {cn cl cw cs cq ch cm cqw n lE p1 p2 : ℕ}
+    (h : cn ≤ 14 * n ∧ cl ≤ 90 * n + 220 * lE + 370 * p1 + 1400 * p2 ∧
+      cw ≤ 500 * p1 + 500 * p2 ∧ cs = 0 ∧ cq ≤ p2 ∧ ch ≤ p2 ∧ cm = 0 ∧ cqw ≤ 250000 * p2) :
+    cn ≤ 30 * (1 + n) ∧ cl ≤ 90 * (1 + n) + 460 * lE + 370 * p1 + 1400 * p2 + 81 * 0 ∧
+      cw ≤ 500 * p1 + 500 * p2 ∧ cs = 0 ∧ cq ≤ p2 ∧ ch ≤ p2 ∧ cm = 0 ∧ cqw ≤ 250000 * p2 := by split8_1 h
+
+private theorem hndlFin_liftC_sample_qf_nat {en0 en el0 ew0 lE p1 p2 lS : ℕ}
+    (h1 : en0 = en ∧ el0 ≤ 52 * en + 350 * p1 ∧ ew0 ≤ 500 * p1) (hS : lS ≤ 75) :
+    1 + en0 ≤ 30 * (1 + en) ∧ el0 + lS + 6 ≤ 90 * (1 + en) + 460 * lE + 370 * p1 + 1400 * p2 + 81 * 1 ∧
+      ew0 ≤ 500 * p1 + 500 * p2 ∧ True ∧ 0 ≤ p2 ∧ 0 ≤ p2 ∧ True ∧ 0 ≤ 250000 * p2 :=
+  ⟨by have a := h1.1; clear * - a; omega,
+   by have a := h1.2.1; clear * - a hS; omega,
+   by have a := h1.2.2; clear * - a; omega,
+   trivial, Nat.zero_le _, Nat.zero_le _, trivial, Nat.zero_le _⟩
+
+private theorem hndlFin_liftC_sample_lift_nat {cn1 cl1 cw1 cs1 cq1 ch1 cm1 cqw1 n lE p1 p2 lS : ℕ}
+    (h1 : cn1 ≤ 14 * n ∧ cl1 ≤ 90 * n + 220 * lE + 370 * p1 + 1400 * p2 ∧
+      cw1 ≤ 500 * p1 + 500 * p2 ∧ cs1 = 0 ∧ cq1 ≤ p2 ∧ ch1 ≤ p2 ∧ cm1 = 0 ∧ cqw1 ≤ 250000 * p2)
+    (hS : lS ≤ 75) :
+    1 + cn1 + (1 + 1) ≤ 30 * (1 + n) ∧
+    cl1 + (6 + lS + 6) + 6 ≤ 90 * (1 + n) + 460 * lE + 370 * p1 + 1400 * p2 + 81 * 1 ∧
+    cw1 + 0 ≤ 500 * p1 + 500 * p2 ∧ cs1 + 1 = 1 ∧
+    cq1 + 0 ≤ p2 ∧ ch1 + 0 ≤ p2 ∧ cm1 + 0 = 0 ∧ cqw1 + 0 ≤ 250000 * p2 := by
+  rcases h1 with ⟨h1n, h1l, h1w, h1s, h1q, h1h, h1m, h1qw⟩
+  exact ⟨by clear * - h1n; omega, by clear * - h1l hS; omega, by clear * - h1w; omega, by clear * - h1s; omega,
+    by clear * - h1q; omega, by clear * - h1h; omega, by clear * - h1m; omega, by clear * - h1qw; omega⟩
+
+private theorem hndlFin_liftC_bind_nat
+    {cn1 cl1 cw1 cs1 cq1 ch1 cm1 cqw1 n1 l1 p11 p21 s1
+     cn2 cl2 cw2 cs2 cq2 ch2 cm2 cqw2 n2 l2 p12 p22 s2 : ℕ}
+    (h1 : cn1 ≤ 30 * n1 ∧ cl1 ≤ 90 * n1 + 460 * l1 + 370 * p11 + 1400 * p21 + 81 * s1 ∧
+      cw1 ≤ 500 * p11 + 500 * p21 ∧ cs1 = s1 ∧ cq1 ≤ p21 ∧ ch1 ≤ p21 ∧ cm1 = 0 ∧ cqw1 ≤ 250000 * p21)
+    (h2 : cn2 ≤ 30 * n2 ∧ cl2 ≤ 90 * n2 + 460 * l2 + 370 * p12 + 1400 * p22 + 81 * s2 ∧
+      cw2 ≤ 500 * p12 + 500 * p22 ∧ cs2 = s2 ∧ cq2 ≤ p22 ∧ ch2 ≤ p22 ∧ cm2 = 0 ∧ cqw2 ≤ 250000 * p22) :
+    1 + cn1 + cn2 ≤ 30 * (1 + n1 + n2) ∧
+    cl1 + cl2 + 6 ≤ 90 * (1 + n1 + n2) + 460 * (l1 + l2) + 370 * (p11 + p12) + 1400 * (p21 + p22) + 81 * (s1 + s2) ∧
+    cw1 + cw2 ≤ 500 * (p11 + p12) + 500 * (p21 + p22) ∧ cs1 + cs2 = s1 + s2 ∧
+    cq1 + cq2 ≤ p21 + p22 ∧ ch1 + ch2 ≤ p21 + p22 ∧ cm1 + cm2 = 0 ∧
+    cqw1 + cqw2 ≤ 250000 * (p21 + p22) := by
+  rcases h1 with ⟨h1n, h1l, h1w, h1s, h1q, h1h, h1m, h1qw⟩
+  rcases h2 with ⟨h2n, h2l, h2w, h2s, h2q, h2h, h2m, h2qw⟩
+  refine ⟨le_trans (le_of_eq (by ac_rfl)) (hndlFin_mul_add2_d h1n h2n (d := 1) (by decide)),
+    le_trans (hndlFin_lin5_add2 h1l h2l (dl := 0) (by decide)) (le_of_eq (by simp only [Nat.zero_add])),
+    hndlFin_lin2_add2 h1w h2w, congrArg₂ (· + ·) h1s h2s,
+    Nat.add_le_add h1q h2q, Nat.add_le_add h1h h2h, hndlFin_zero_eq2 h1m h2m,
+    hndlFin_mul_add2 h1qw h2qw⟩
+
+private theorem hndlFin_liftC_ite_qf_nat
+    {eb0 eb elb ewb lb pb1 pb2
+     cn1 cl1 cw1 cs1 cq1 ch1 cm1 cqw1 n1 l1 p11 p21 s1
+     cn2 cl2 cw2 cs2 cq2 ch2 cm2 cqw2 n2 l2 p12 p22 s2 : ℕ}
+    (hb : eb0 = eb ∧ elb ≤ 52 * eb + 350 * pb1 ∧ ewb ≤ 500 * pb1)
+    (h1 : cn1 ≤ 30 * n1 ∧ cl1 ≤ 90 * n1 + 460 * l1 + 370 * p11 + 1400 * p21 + 81 * s1 ∧
+      cw1 ≤ 500 * p11 + 500 * p21 ∧ cs1 = s1 ∧ cq1 ≤ p21 ∧ ch1 ≤ p21 ∧ cm1 = 0 ∧ cqw1 ≤ 250000 * p21)
+    (h2 : cn2 ≤ 30 * n2 ∧ cl2 ≤ 90 * n2 + 460 * l2 + 370 * p12 + 1400 * p22 + 81 * s2 ∧
+      cw2 ≤ 500 * p12 + 500 * p22 ∧ cs2 = s2 ∧ cq2 ≤ p22 ∧ ch2 ≤ p22 ∧ cm2 = 0 ∧ cqw2 ≤ 250000 * p22) :
+    1 + eb0 + cn1 + cn2 ≤ 30 * (1 + eb + n1 + n2) ∧
+    elb + 4 + (cl2 + 2 + cl1) ≤
+      90 * (1 + eb + n1 + n2) + 460 * (lb + l1 + l2) + 370 * (pb1 + p11 + p12) + 1400 * (pb2 + p21 + p22) + 81 * (s1 + s2) ∧
+    ewb + cw1 + cw2 ≤ 500 * (pb1 + p11 + p12) + 500 * (pb2 + p21 + p22) ∧ cs1 + cs2 = s1 + s2 ∧
+    cq1 + cq2 ≤ pb2 + p21 + p22 ∧ ch1 + ch2 ≤ pb2 + p21 + p22 ∧ cm1 + cm2 = 0 ∧
+    cqw1 + cqw2 ≤ 250000 * (pb2 + p21 + p22) := by
+  rcases hb with ⟨hbn, hbl, hbw⟩
+  rcases h1 with ⟨h1n, h1l, h1w, h1s, h1q, h1h, h1m, h1qw⟩
+  rcases h2 with ⟨h2n, h2l, h2w, h2s, h2q, h2h, h2m, h2qw⟩
+  refine ⟨le_trans (le_of_eq (by ac_rfl)) (hndlFin_mul_add3_d (hndlFin_eq_to_n30 hbn) h1n h2n (d := 1) (by decide)),
+    le_trans (le_of_eq (show elb + 4 + (cl2 + 2 + cl1) = elb + cl1 + cl2 + 6 by ac_rfl))
+      (le_trans (hndlFin_lin5_add3 (hndlFin_qf_to_lin5 (l := lb) (p2 := pb2) hbl) h1l h2l (dl := 0) (by decide))
+        (le_of_eq (by simp only [Nat.zero_add]))),
+    hndlFin_lin2_add3 (hndlFin_qf_to_w hbw) h1w h2w, congrArg₂ (· + ·) h1s h2s,
+    le_trans (Nat.add_le_add h1q h2q) (le_trans (Nat.le_add_left _ pb2) (le_of_eq (Nat.add_assoc _ _ _).symm)),
+    le_trans (Nat.add_le_add h1h h2h) (le_trans (Nat.le_add_left _ pb2) (le_of_eq (Nat.add_assoc _ _ _).symm)),
+    hndlFin_zero_eq2 h1m h2m,
+    le_trans (le_of_eq (Nat.zero_add _).symm) (le_trans (le_of_eq (Nat.add_assoc _ _ _).symm)
+      (hndlFin_mul_add3 (Nat.zero_le _) h1qw h2qw))⟩
+
+private theorem hndlFin_liftC_caseOpt_qf_nat
+    {eb0 eb elb ewb lb pb1 pb2
+     cn1 cl1 cw1 cs1 cq1 ch1 cm1 cqw1 n1 l1 p11 p21 s1
+     cn2 cl2 cw2 cs2 cq2 ch2 cm2 cqw2 n2 l2 p12 p22 s2 : ℕ}
+    (hb : eb0 = eb ∧ elb ≤ 52 * eb + 350 * pb1 ∧ ewb ≤ 500 * pb1)
+    (h1 : cn1 ≤ 30 * n1 ∧ cl1 ≤ 90 * n1 + 460 * l1 + 370 * p11 + 1400 * p21 + 81 * s1 ∧
+      cw1 ≤ 500 * p11 + 500 * p21 ∧ cs1 = s1 ∧ cq1 ≤ p21 ∧ ch1 ≤ p21 ∧ cm1 = 0 ∧ cqw1 ≤ 250000 * p21)
+    (h2 : cn2 ≤ 30 * n2 ∧ cl2 ≤ 90 * n2 + 460 * l2 + 370 * p12 + 1400 * p22 + 81 * s2 ∧
+      cw2 ≤ 500 * p12 + 500 * p22 ∧ cs2 = s2 ∧ cq2 ≤ p22 ∧ ch2 ≤ p22 ∧ cm2 = 0 ∧ cqw2 ≤ 250000 * p22) :
+    1 + eb0 + cn1 + cn2 ≤ 30 * (1 + eb + n1 + n2) ∧
+    elb + 4 + (cl1 + 2 + (9 + cl2 + 6)) ≤
+      90 * (1 + eb + n1 + n2) + 460 * (lb + l1 + l2) + 370 * (pb1 + p11 + p12) + 1400 * (pb2 + p21 + p22) + 81 * (s1 + s2) ∧
+    ewb + cw1 + cw2 ≤ 500 * (pb1 + p11 + p12) + 500 * (pb2 + p21 + p22) ∧ cs1 + cs2 = s1 + s2 ∧
+    cq1 + cq2 ≤ pb2 + p21 + p22 ∧ ch1 + ch2 ≤ pb2 + p21 + p22 ∧ cm1 + cm2 = 0 ∧
+    cqw1 + cqw2 ≤ 250000 * (pb2 + p21 + p22) := by
+  rcases hb with ⟨hbn, hbl, hbw⟩
+  rcases h1 with ⟨h1n, h1l, h1w, h1s, h1q, h1h, h1m, h1qw⟩
+  rcases h2 with ⟨h2n, h2l, h2w, h2s, h2q, h2h, h2m, h2qw⟩
+  refine ⟨le_trans (le_of_eq (by ac_rfl)) (hndlFin_mul_add3_d (hndlFin_eq_to_n30 hbn) h1n h2n (d := 1) (by decide)),
+    le_trans (le_of_eq (show elb + 4 + (cl1 + 2 + (9 + cl2 + 6)) = elb + cl1 + cl2 + 21 by ac_rfl))
+      (le_trans (hndlFin_lin5_add3 (hndlFin_qf_to_lin5 (l := lb) (p2 := pb2) hbl) h1l h2l (dl := 0) (by decide))
+        (le_of_eq (by simp only [Nat.zero_add]))),
+    hndlFin_lin2_add3 (hndlFin_qf_to_w hbw) h1w h2w, congrArg₂ (· + ·) h1s h2s,
+    le_trans (Nat.add_le_add h1q h2q) (le_trans (Nat.le_add_left _ pb2) (le_of_eq (Nat.add_assoc _ _ _).symm)),
+    le_trans (Nat.add_le_add h1h h2h) (le_trans (Nat.le_add_left _ pb2) (le_of_eq (Nat.add_assoc _ _ _).symm)),
+    hndlFin_zero_eq2 h1m h2m,
+    le_trans (le_of_eq (Nat.zero_add _).symm) (le_trans (le_of_eq (Nat.add_assoc _ _ _).symm)
+      (hndlFin_mul_add3 (Nat.zero_le _) h1qw h2qw))⟩
+
+private theorem hndlFin_liftC_caseSum_qf_nat
+    {eb0 eb elb ewb lb pb1 pb2
+     cn1 cl1 cw1 cs1 cq1 ch1 cm1 cqw1 n1 l1 p11 p21 s1
+     cn2 cl2 cw2 cs2 cq2 ch2 cm2 cqw2 n2 l2 p12 p22 s2 : ℕ}
+    (hb : eb0 = eb ∧ elb ≤ 52 * eb + 350 * pb1 ∧ ewb ≤ 500 * pb1)
+    (h1 : cn1 ≤ 30 * n1 ∧ cl1 ≤ 90 * n1 + 460 * l1 + 370 * p11 + 1400 * p21 + 81 * s1 ∧
+      cw1 ≤ 500 * p11 + 500 * p21 ∧ cs1 = s1 ∧ cq1 ≤ p21 ∧ ch1 ≤ p21 ∧ cm1 = 0 ∧ cqw1 ≤ 250000 * p21)
+    (h2 : cn2 ≤ 30 * n2 ∧ cl2 ≤ 90 * n2 + 460 * l2 + 370 * p12 + 1400 * p22 + 81 * s2 ∧
+      cw2 ≤ 500 * p12 + 500 * p22 ∧ cs2 = s2 ∧ cq2 ≤ p22 ∧ ch2 ≤ p22 ∧ cm2 = 0 ∧ cqw2 ≤ 250000 * p22) :
+    1 + eb0 + cn1 + cn2 ≤ 30 * (1 + eb + n1 + n2) ∧
+    elb + 7 + ((9 + cl1 + 6) + 2 + (9 + cl2 + 6)) ≤
+      90 * (1 + eb + n1 + n2) + 460 * (lb + l1 + l2) + 370 * (pb1 + p11 + p12) + 1400 * (pb2 + p21 + p22) + 81 * (s1 + s2) ∧
+    ewb + cw1 + cw2 ≤ 500 * (pb1 + p11 + p12) + 500 * (pb2 + p21 + p22) ∧ cs1 + cs2 = s1 + s2 ∧
+    cq1 + cq2 ≤ pb2 + p21 + p22 ∧ ch1 + ch2 ≤ pb2 + p21 + p22 ∧ cm1 + cm2 = 0 ∧
+    cqw1 + cqw2 ≤ 250000 * (pb2 + p21 + p22) := by
+  rcases hb with ⟨hbn, hbl, hbw⟩
+  rcases h1 with ⟨h1n, h1l, h1w, h1s, h1q, h1h, h1m, h1qw⟩
+  rcases h2 with ⟨h2n, h2l, h2w, h2s, h2q, h2h, h2m, h2qw⟩
+  refine ⟨le_trans (le_of_eq (by ac_rfl)) (hndlFin_mul_add3_d (hndlFin_eq_to_n30 hbn) h1n h2n (d := 1) (by decide)),
+    le_trans (le_of_eq (show elb + 7 + ((9 + cl1 + 6) + 2 + (9 + cl2 + 6)) = elb + cl1 + cl2 + 39 by ac_rfl))
+      (le_trans (hndlFin_lin5_add3 (hndlFin_qf_to_lin5 (l := lb) (p2 := pb2) hbl) h1l h2l (dl := 0) (by decide))
+        (le_of_eq (by simp only [Nat.zero_add]))),
+    hndlFin_lin2_add3 (hndlFin_qf_to_w hbw) h1w h2w, congrArg₂ (· + ·) h1s h2s,
+    le_trans (Nat.add_le_add h1q h2q) (le_trans (Nat.le_add_left _ pb2) (le_of_eq (Nat.add_assoc _ _ _).symm)),
+    le_trans (Nat.add_le_add h1h h2h) (le_trans (Nat.le_add_left _ pb2) (le_of_eq (Nat.add_assoc _ _ _).symm)),
+    hndlFin_zero_eq2 h1m h2m,
+    le_trans (le_of_eq (Nat.zero_add _).symm) (le_trans (le_of_eq (Nat.add_assoc _ _ _).symm)
+      (hndlFin_mul_add3 (Nat.zero_le _) h1qw h2qw))⟩
+
+private theorem hndlFin_liftC_ite_lift_nat
+    {cnb clb cwb csb cqb chb cmb cqwb nb lb pb1 pb2
+     cn1 cl1 cw1 cs1 cq1 ch1 cm1 cqw1 n1 l1 p11 p21 s1
+     cn2 cl2 cw2 cs2 cq2 ch2 cm2 cqw2 n2 l2 p12 p22 s2 : ℕ}
+    (hb : cnb ≤ 14 * nb ∧ clb ≤ 90 * nb + 220 * lb + 370 * pb1 + 1400 * pb2 ∧
+      cwb ≤ 500 * pb1 + 500 * pb2 ∧ csb = 0 ∧ cqb ≤ pb2 ∧ chb ≤ pb2 ∧ cmb = 0 ∧ cqwb ≤ 250000 * pb2)
+    (h1 : cn1 ≤ 30 * n1 ∧ cl1 ≤ 90 * n1 + 460 * l1 + 370 * p11 + 1400 * p21 + 81 * s1 ∧
+      cw1 ≤ 500 * p11 + 500 * p21 ∧ cs1 = s1 ∧ cq1 ≤ p21 ∧ ch1 ≤ p21 ∧ cm1 = 0 ∧ cqw1 ≤ 250000 * p21)
+    (h2 : cn2 ≤ 30 * n2 ∧ cl2 ≤ 90 * n2 + 460 * l2 + 370 * p12 + 1400 * p22 + 81 * s2 ∧
+      cw2 ≤ 500 * p12 + 500 * p22 ∧ cs2 = s2 ∧ cq2 ≤ p22 ∧ ch2 ≤ p22 ∧ cm2 = 0 ∧ cqw2 ≤ 250000 * p22) :
+    1 + cnb + (1 + 1 + cn1 + cn2) ≤ 30 * (1 + nb + n1 + n2) ∧
+    clb + (6 + 4 + (cl2 + 2 + cl1)) + 6 ≤
+      90 * (1 + nb + n1 + n2) + 460 * (lb + l1 + l2) + 370 * (pb1 + p11 + p12) + 1400 * (pb2 + p21 + p22) + 81 * (s1 + s2) ∧
+    cwb + (0 + cw1 + cw2) ≤ 500 * (pb1 + p11 + p12) + 500 * (pb2 + p21 + p22) ∧ csb + (cs1 + cs2) = s1 + s2 ∧
+    cqb + (cq1 + cq2) ≤ pb2 + p21 + p22 ∧ chb + (ch1 + ch2) ≤ pb2 + p21 + p22 ∧ cmb + (cm1 + cm2) = 0 ∧
+    cqwb + (cqw1 + cqw2) ≤ 250000 * (pb2 + p21 + p22) := by
+  rcases hb with ⟨hbn, hbl, hbw, hbs, hbq, hbh, hbm, hbqw⟩
+  rcases h1 with ⟨h1n, h1l, h1w, h1s, h1q, h1h, h1m, h1qw⟩
+  rcases h2 with ⟨h2n, h2l, h2w, h2s, h2q, h2h, h2m, h2qw⟩
+  refine ⟨le_trans (le_of_eq (show 1 + cnb + (1 + 1 + cn1 + cn2) = cnb + cn1 + cn2 + 3 by ac_rfl))
+      (hndlFin_mul_add3_d (hndlFin_n14_to_n30 hbn) h1n h2n (d := 3) (by decide)),
+    le_trans (le_of_eq (show clb + (6 + 4 + (cl2 + 2 + cl1)) + 6 = clb + cl1 + cl2 + 18 by ac_rfl))
+      (le_trans (hndlFin_lin5_add3 (hndlFin_liftE_to_lin5 hbl) h1l h2l (dl := 0) (by decide))
+        (le_of_eq (by simp only [Nat.zero_add]))),
+    le_trans (le_of_eq (by simp only [Nat.zero_add, Nat.add_assoc])) (hndlFin_lin2_add3 hbw h1w h2w),
+    by rw [hbs, h1s, h2s, Nat.zero_add],
+    le_trans (le_of_eq (Nat.add_assoc _ _ _).symm) (Nat.add_le_add (Nat.add_le_add hbq h1q) h2q),
+    le_trans (le_of_eq (Nat.add_assoc _ _ _).symm) (Nat.add_le_add (Nat.add_le_add hbh h1h) h2h),
+    hndlFin_zero_eq3 hbm h1m h2m,
+    le_trans (le_of_eq (Nat.add_assoc _ _ _).symm) (hndlFin_mul_add3 hbqw h1qw h2qw)⟩
+
+private theorem hndlFin_liftC_caseOpt_lift_nat
+    {cnb clb cwb csb cqb chb cmb cqwb nb lb pb1 pb2
+     cn1 cl1 cw1 cs1 cq1 ch1 cm1 cqw1 n1 l1 p11 p21 s1
+     cn2 cl2 cw2 cs2 cq2 ch2 cm2 cqw2 n2 l2 p12 p22 s2 : ℕ}
+    (hb : cnb ≤ 14 * nb ∧ clb ≤ 90 * nb + 220 * lb + 370 * pb1 + 1400 * pb2 ∧
+      cwb ≤ 500 * pb1 + 500 * pb2 ∧ csb = 0 ∧ cqb ≤ pb2 ∧ chb ≤ pb2 ∧ cmb = 0 ∧ cqwb ≤ 250000 * pb2)
+    (h1 : cn1 ≤ 30 * n1 ∧ cl1 ≤ 90 * n1 + 460 * l1 + 370 * p11 + 1400 * p21 + 81 * s1 ∧
+      cw1 ≤ 500 * p11 + 500 * p21 ∧ cs1 = s1 ∧ cq1 ≤ p21 ∧ ch1 ≤ p21 ∧ cm1 = 0 ∧ cqw1 ≤ 250000 * p21)
+    (h2 : cn2 ≤ 30 * n2 ∧ cl2 ≤ 90 * n2 + 460 * l2 + 370 * p12 + 1400 * p22 + 81 * s2 ∧
+      cw2 ≤ 500 * p12 + 500 * p22 ∧ cs2 = s2 ∧ cq2 ≤ p22 ∧ ch2 ≤ p22 ∧ cm2 = 0 ∧ cqw2 ≤ 250000 * p22) :
+    1 + cnb + (1 + 1 + cn1 + cn2) ≤ 30 * (1 + nb + n1 + n2) ∧
+    clb + (6 + 4 + (cl1 + 2 + (9 + cl2 + 6))) + 6 ≤
+      90 * (1 + nb + n1 + n2) + 460 * (lb + l1 + l2) + 370 * (pb1 + p11 + p12) + 1400 * (pb2 + p21 + p22) + 81 * (s1 + s2) ∧
+    cwb + (0 + cw1 + cw2) ≤ 500 * (pb1 + p11 + p12) + 500 * (pb2 + p21 + p22) ∧ csb + (cs1 + cs2) = s1 + s2 ∧
+    cqb + (cq1 + cq2) ≤ pb2 + p21 + p22 ∧ chb + (ch1 + ch2) ≤ pb2 + p21 + p22 ∧ cmb + (cm1 + cm2) = 0 ∧
+    cqwb + (cqw1 + cqw2) ≤ 250000 * (pb2 + p21 + p22) := by
+  rcases hb with ⟨hbn, hbl, hbw, hbs, hbq, hbh, hbm, hbqw⟩
+  rcases h1 with ⟨h1n, h1l, h1w, h1s, h1q, h1h, h1m, h1qw⟩
+  rcases h2 with ⟨h2n, h2l, h2w, h2s, h2q, h2h, h2m, h2qw⟩
+  refine ⟨le_trans (le_of_eq (show 1 + cnb + (1 + 1 + cn1 + cn2) = cnb + cn1 + cn2 + 3 by ac_rfl))
+      (hndlFin_mul_add3_d (hndlFin_n14_to_n30 hbn) h1n h2n (d := 3) (by decide)),
+    le_trans (le_of_eq (show clb + (6 + 4 + (cl1 + 2 + (9 + cl2 + 6))) + 6 = clb + cl1 + cl2 + 33 by ac_rfl))
+      (le_trans (hndlFin_lin5_add3 (hndlFin_liftE_to_lin5 hbl) h1l h2l (dl := 0) (by decide))
+        (le_of_eq (by simp only [Nat.zero_add]))),
+    le_trans (le_of_eq (by simp only [Nat.zero_add, Nat.add_assoc])) (hndlFin_lin2_add3 hbw h1w h2w),
+    by rw [hbs, h1s, h2s, Nat.zero_add],
+    le_trans (le_of_eq (Nat.add_assoc _ _ _).symm) (Nat.add_le_add (Nat.add_le_add hbq h1q) h2q),
+    le_trans (le_of_eq (Nat.add_assoc _ _ _).symm) (Nat.add_le_add (Nat.add_le_add hbh h1h) h2h),
+    hndlFin_zero_eq3 hbm h1m h2m,
+    le_trans (le_of_eq (Nat.add_assoc _ _ _).symm) (hndlFin_mul_add3 hbqw h1qw h2qw)⟩
+
+private theorem hndlFin_liftC_caseSum_lift_nat
+    {cnb clb cwb csb cqb chb cmb cqwb nb lb pb1 pb2
+     cn1 cl1 cw1 cs1 cq1 ch1 cm1 cqw1 n1 l1 p11 p21 s1
+     cn2 cl2 cw2 cs2 cq2 ch2 cm2 cqw2 n2 l2 p12 p22 s2 : ℕ}
+    (hb : cnb ≤ 14 * nb ∧ clb ≤ 90 * nb + 220 * lb + 370 * pb1 + 1400 * pb2 ∧
+      cwb ≤ 500 * pb1 + 500 * pb2 ∧ csb = 0 ∧ cqb ≤ pb2 ∧ chb ≤ pb2 ∧ cmb = 0 ∧ cqwb ≤ 250000 * pb2)
+    (h1 : cn1 ≤ 30 * n1 ∧ cl1 ≤ 90 * n1 + 460 * l1 + 370 * p11 + 1400 * p21 + 81 * s1 ∧
+      cw1 ≤ 500 * p11 + 500 * p21 ∧ cs1 = s1 ∧ cq1 ≤ p21 ∧ ch1 ≤ p21 ∧ cm1 = 0 ∧ cqw1 ≤ 250000 * p21)
+    (h2 : cn2 ≤ 30 * n2 ∧ cl2 ≤ 90 * n2 + 460 * l2 + 370 * p12 + 1400 * p22 + 81 * s2 ∧
+      cw2 ≤ 500 * p12 + 500 * p22 ∧ cs2 = s2 ∧ cq2 ≤ p22 ∧ ch2 ≤ p22 ∧ cm2 = 0 ∧ cqw2 ≤ 250000 * p22) :
+    1 + cnb + (1 + 1 + cn1 + cn2) ≤ 30 * (1 + nb + n1 + n2) ∧
+    clb + (6 + 7 + ((9 + cl1 + 6) + 2 + (9 + cl2 + 6))) + 6 ≤
+      90 * (1 + nb + n1 + n2) + 460 * (lb + l1 + l2) + 370 * (pb1 + p11 + p12) + 1400 * (pb2 + p21 + p22) + 81 * (s1 + s2) ∧
+    cwb + (0 + cw1 + cw2) ≤ 500 * (pb1 + p11 + p12) + 500 * (pb2 + p21 + p22) ∧ csb + (cs1 + cs2) = s1 + s2 ∧
+    cqb + (cq1 + cq2) ≤ pb2 + p21 + p22 ∧ chb + (ch1 + ch2) ≤ pb2 + p21 + p22 ∧ cmb + (cm1 + cm2) = 0 ∧
+    cqwb + (cqw1 + cqw2) ≤ 250000 * (pb2 + p21 + p22) := by
+  rcases hb with ⟨hbn, hbl, hbw, hbs, hbq, hbh, hbm, hbqw⟩
+  rcases h1 with ⟨h1n, h1l, h1w, h1s, h1q, h1h, h1m, h1qw⟩
+  rcases h2 with ⟨h2n, h2l, h2w, h2s, h2q, h2h, h2m, h2qw⟩
+  refine ⟨le_trans (le_of_eq (show 1 + cnb + (1 + 1 + cn1 + cn2) = cnb + cn1 + cn2 + 3 by ac_rfl))
+      (hndlFin_mul_add3_d (hndlFin_n14_to_n30 hbn) h1n h2n (d := 3) (by decide)),
+    le_trans (le_of_eq (show clb + (6 + 7 + ((9 + cl1 + 6) + 2 + (9 + cl2 + 6))) + 6 = clb + cl1 + cl2 + 51 by ac_rfl))
+      (le_trans (hndlFin_lin5_add3 (hndlFin_liftE_to_lin5 hbl) h1l h2l (dl := 0) (by decide))
+        (le_of_eq (by simp only [Nat.zero_add]))),
+    le_trans (le_of_eq (by simp only [Nat.zero_add, Nat.add_assoc])) (hndlFin_lin2_add3 hbw h1w h2w),
+    by rw [hbs, h1s, h2s, Nat.zero_add],
+    le_trans (le_of_eq (Nat.add_assoc _ _ _).symm) (Nat.add_le_add (Nat.add_le_add hbq h1q) h2q),
+    le_trans (le_of_eq (Nat.add_assoc _ _ _).symm) (Nat.add_le_add (Nat.add_le_add hbh h1h) h2h),
+    hndlFin_zero_eq3 hbm h1m h2m,
+    le_trans (le_of_eq (Nat.add_assoc _ _ _).symm) (hndlFin_mul_add3 hbqw h1qw h2qw)⟩
+
+private theorem hndlFin_liftC_loop1_qf_nat
+    {ee0 ee ele ewe le pe1 pe2
+     cn1 cl1 cw1 cs1 cq1 ch1 cm1 cqw1 n1 l1 p11 p21 s1 dl : ℕ}
+    (he : ee0 = ee ∧ ele ≤ 52 * ee + 350 * pe1 ∧ ewe ≤ 500 * pe1)
+    (h1 : cn1 ≤ 30 * n1 ∧ cl1 ≤ 90 * n1 + 460 * l1 + 370 * p11 + 1400 * p21 + 81 * s1 ∧
+      cw1 ≤ 500 * p11 + 500 * p21 ∧ cs1 = s1 ∧ cq1 ≤ p21 ∧ ch1 ≤ p21 ∧ cm1 = 0 ∧ cqw1 ≤ 250000 * p21)
+    (hdl : dl ≤ 52) :
+    1 + ee0 + cn1 ≤ 30 * (1 + ee + n1) ∧
+    ele + cl1 + dl ≤ 90 * (1 + ee + n1) + 460 * (1 + le + l1) + 370 * (pe1 + p11) + 1400 * (pe2 + p21) + 81 * s1 ∧
+    ewe + cw1 ≤ 500 * (pe1 + p11) + 500 * (pe2 + p21) ∧ cs1 = s1 ∧
+    cq1 ≤ pe2 + p21 ∧ ch1 ≤ pe2 + p21 ∧ cm1 = 0 ∧ cqw1 ≤ 250000 * (pe2 + p21) := by
+  rcases he with ⟨hen, hel, hew⟩
+  rcases h1 with ⟨h1n, h1l, h1w, h1s, h1q, h1h, h1m, h1qw⟩
+  refine ⟨le_trans (le_of_eq (by ac_rfl)) (hndlFin_mul_add2_d (hndlFin_eq_to_n30 hen) h1n (d := 1) (by decide)),
+    le_trans (hndlFin_lin5_add2 (hndlFin_qf_to_lin5 (l := le) (p2 := pe2) hel) h1l (dl := 1) (le_trans hdl (by decide)))
+      (le_of_eq (by simp only [Nat.zero_add])),
+    hndlFin_lin2_add2 (hndlFin_qf_to_w hew) h1w, h1s,
+    le_trans h1q (Nat.le_add_left _ _), le_trans h1h (Nat.le_add_left _ _), h1m,
+    le_trans (le_of_eq (Nat.zero_add _).symm) (hndlFin_mul_add2 (Nat.zero_le _) h1qw)⟩
+
+private theorem hndlFin_liftC_loop1_lift_nat
+    {cne cle cwe cse cqe che cme cqwe ne le pe1 pe2
+     cn1 cl1 cw1 cs1 cq1 ch1 cm1 cqw1 n1 l1 p11 p21 s1 dl : ℕ}
+    (he : cne ≤ 14 * ne ∧ cle ≤ 90 * ne + 220 * le + 370 * pe1 + 1400 * pe2 ∧
+      cwe ≤ 500 * pe1 + 500 * pe2 ∧ cse = 0 ∧ cqe ≤ pe2 ∧ che ≤ pe2 ∧ cme = 0 ∧ cqwe ≤ 250000 * pe2)
+    (h1 : cn1 ≤ 30 * n1 ∧ cl1 ≤ 90 * n1 + 460 * l1 + 370 * p11 + 1400 * p21 + 81 * s1 ∧
+      cw1 ≤ 500 * p11 + 500 * p21 ∧ cs1 = s1 ∧ cq1 ≤ p21 ∧ ch1 ≤ p21 ∧ cm1 = 0 ∧ cqw1 ≤ 250000 * p21)
+    (hdl : dl ≤ 52) :
+    1 + cne + (1 + 1 + cn1) ≤ 30 * (1 + ne + n1) ∧
+    cle + (6 + cl1 + dl) + 6 ≤ 90 * (1 + ne + n1) + 460 * (1 + le + l1) + 370 * (pe1 + p11) + 1400 * (pe2 + p21) + 81 * s1 ∧
+    cwe + (0 + cw1) ≤ 500 * (pe1 + p11) + 500 * (pe2 + p21) ∧ cse + cs1 = s1 ∧
+    cqe + cq1 ≤ pe2 + p21 ∧ che + ch1 ≤ pe2 + p21 ∧ cme + cm1 = 0 ∧
+    cqwe + cqw1 ≤ 250000 * (pe2 + p21) := by
+  rcases he with ⟨h1n, h1l, h1w, h1s, h1q, h1h, h1m, h1qw⟩
+  rcases h1 with ⟨h2n, h2l, h2w, h2s, h2q, h2h, h2m, h2qw⟩
+  refine ⟨le_trans (le_of_eq (show 1 + cne + (1 + 1 + cn1) = cne + cn1 + 3 by ac_rfl))
+      (hndlFin_mul_add2_d (hndlFin_n14_to_n30 h1n) h2n (d := 3) (by decide)),
+    le_trans (le_of_eq (show cle + (6 + cl1 + dl) + 6 = cle + cl1 + (dl + 12) by ac_rfl))
+      (le_trans (hndlFin_lin5_add2 (hndlFin_liftE_to_lin5 h1l) h2l (dl := 1) (le_trans (Nat.add_le_add_right hdl 12) (by decide)))
+        (le_of_eq (by simp only [Nat.zero_add]))),
+    le_trans (le_of_eq (by simp only [Nat.zero_add])) (hndlFin_lin2_add2 h1w h2w),
+    by rw [h1s, h2s, Nat.zero_add], Nat.add_le_add h1q h2q, Nat.add_le_add h1h h2h,
+    hndlFin_zero_eq2 h1m h2m, hndlFin_mul_add2 h1qw h2qw⟩
+
+private theorem hndlFin_liftC_cfm_qf_nat
+    {el0 el ell elw ll pl1 pl2
+     cn1 cl1 cw1 cs1 cq1 ch1 cm1 cqw1 n1 l1 p11 p21 s1
+     em0 em eml emw lm pm1 pm2 : ℕ}
+    (hl : el0 = el ∧ ell ≤ 52 * el + 350 * pl1 ∧ elw ≤ 500 * pl1)
+    (h1 : cn1 ≤ 30 * n1 ∧ cl1 ≤ 90 * n1 + 460 * l1 + 370 * p11 + 1400 * p21 + 81 * s1 ∧
+      cw1 ≤ 500 * p11 + 500 * p21 ∧ cs1 = s1 ∧ cq1 ≤ p21 ∧ ch1 ≤ p21 ∧ cm1 = 0 ∧ cqw1 ≤ 250000 * p21)
+    (hmk : em0 = em ∧ eml ≤ 52 * em + 350 * pm1 ∧ emw ≤ 500 * pm1) :
+    1 + el0 + cn1 + em0 ≤ 30 * (1 + el + n1 + em) ∧
+    ell + cl1 + eml + 104 ≤
+      90 * (1 + el + n1 + em) + 460 * (1 + ll + l1 + lm) + 370 * (pl1 + p11 + pm1) + 1400 * (pl2 + p21 + pm2) + 81 * s1 ∧
+    elw + cw1 + emw ≤ 500 * (pl1 + p11 + pm1) + 500 * (pl2 + p21 + pm2) ∧ cs1 = s1 ∧
+    cq1 ≤ pl2 + p21 + pm2 ∧ ch1 ≤ pl2 + p21 + pm2 ∧ cm1 = 0 ∧ cqw1 ≤ 250000 * (pl2 + p21 + pm2) := by
+  rcases hl with ⟨hln, hll, hlw⟩
+  rcases h1 with ⟨h1n, h1l, h1w, h1s, h1q, h1h, h1m, h1qw⟩
+  rcases hmk with ⟨hmn, hml, hmw⟩
+  refine ⟨le_trans (le_of_eq (by ac_rfl))
+      (hndlFin_mul_add3_d (hndlFin_eq_to_n30 hln) h1n (hndlFin_eq_to_n30 hmn) (d := 1) (by decide)),
+    le_trans (hndlFin_lin5_add3 (hndlFin_qf_to_lin5 (l := ll) (p2 := pl2) hll) h1l
+      (hndlFin_qf_to_lin5 (l := lm) (p2 := pm2) hml) (dl := 1) (by decide))
+      (le_of_eq (by simp only [Nat.zero_add, Nat.add_zero])),
+    hndlFin_lin2_add3 (hndlFin_qf_to_w hlw) h1w (hndlFin_qf_to_w hmw), h1s,
+    le_trans h1q (le_trans (Nat.le_add_left _ pl2) (Nat.le_add_right _ pm2)),
+    le_trans h1h (le_trans (Nat.le_add_left _ pl2) (Nat.le_add_right _ pm2)), h1m,
+    le_trans (le_of_eq (by simp only [Nat.zero_add, Nat.add_zero]))
+      (hndlFin_mul_add3 (Nat.zero_le _) h1qw (Nat.zero_le _))⟩
+
+private theorem hndlFin_liftC_cfm_lift_nat
+    {cnl cll cwl csl cql chl cml cqwl nl ll pl1 pl2
+     cn1 cl1 cw1 cs1 cq1 ch1 cm1 cqw1 n1 l1 p11 p21 s1
+     cnm clm cwm csm cqm chm cmm cqwm nm lm pm1 pm2 : ℕ}
+    (hl : cnl ≤ 14 * nl ∧ cll ≤ 90 * nl + 220 * ll + 370 * pl1 + 1400 * pl2 ∧
+      cwl ≤ 500 * pl1 + 500 * pl2 ∧ csl = 0 ∧ cql ≤ pl2 ∧ chl ≤ pl2 ∧ cml = 0 ∧ cqwl ≤ 250000 * pl2)
+    (h1 : cn1 ≤ 30 * n1 ∧ cl1 ≤ 90 * n1 + 460 * l1 + 370 * p11 + 1400 * p21 + 81 * s1 ∧
+      cw1 ≤ 500 * p11 + 500 * p21 ∧ cs1 = s1 ∧ cq1 ≤ p21 ∧ ch1 ≤ p21 ∧ cm1 = 0 ∧ cqw1 ≤ 250000 * p21)
+    (hmk : cnm ≤ 14 * nm ∧ clm ≤ 90 * nm + 220 * lm + 370 * pm1 + 1400 * pm2 ∧
+      cwm ≤ 500 * pm1 + 500 * pm2 ∧ csm = 0 ∧ cqm ≤ pm2 ∧ chm ≤ pm2 ∧ cmm = 0 ∧ cqwm ≤ 250000 * pm2) :
+    1 + cnl + (1 + (1 + 1 + (1 + cnm + (1 + (1 + 1 + 1)))) +
+      (1 + (1 + 1 + (1 + (1 + (1 + 1)) + cn1) + (1 + (1 + 1) + (1 + 1))) +
+        (1 + (1 + (1 + 1) + (1 + (1 + 1) + (1 + 1)))))) ≤ 30 * (1 + nl + n1 + nm) ∧
+    cll + ((6 + (clm + (6 + 6 + 18) + 6) + 52) +
+      ((6 + ((6 + 9) + cl1 + 6) + (6 + 9 + (6 + 9) + 18) + 104) +
+        ((6 + 9) + ((6 + 9) + (6 + 9) + 52) + 18) + 6) + 6) + 6 ≤
+      90 * (1 + nl + n1 + nm) + 460 * (1 + ll + l1 + lm) + 370 * (pl1 + p11 + pm1) + 1400 * (pl2 + p21 + pm2) + 81 * s1 ∧
+    cwl + (0 + (cwm + (0 + 0)) + (0 + (0 + cw1) + (0 + 0) + (0 + (0 + 0)))) ≤
+      500 * (pl1 + p11 + pm1) + 500 * (pl2 + p21 + pm2) ∧
+    csl + (csm + 0 + (0 + cs1 + 0)) = s1 ∧
+    cql + (cqm + 0 + (0 + cq1 + 0)) ≤ pl2 + p21 + pm2 ∧
+    chl + (chm + 0 + (0 + ch1 + 0)) ≤ pl2 + p21 + pm2 ∧
+    cml + (cmm + 0 + (0 + cm1 + 0)) = 0 ∧
+    cqwl + (cqwm + 0 + (0 + cqw1 + 0)) ≤ 250000 * (pl2 + p21 + pm2) := by
+  rcases hl with ⟨hln, hll, hlw, hls, hlq, hlh, hlm, hlqw⟩
+  rcases h1 with ⟨h1n, h1l, h1w, h1s, h1q, h1h, h1m, h1qw⟩
+  rcases hmk with ⟨hmn, hml, hmw, hms, hmq, hmh, hmm, hmqw⟩
+  refine ⟨le_trans (le_of_eq (show 1 + cnl + (1 + (1 + 1 + (1 + cnm + (1 + (1 + 1 + 1)))) +
+        (1 + (1 + 1 + (1 + (1 + (1 + 1)) + cn1) + (1 + (1 + 1) + (1 + 1))) +
+          (1 + (1 + (1 + 1) + (1 + (1 + 1) + (1 + 1)))))) = cnl + cn1 + cnm + 30 by clear * -; omega))
+      (hndlFin_mul_add3_d (hndlFin_n14_to_n30 hln) h1n (hndlFin_n14_to_n30 hmn) (d := 30) (by decide)),
+    le_trans (le_of_eq (show cll + ((6 + (clm + (6 + 6 + 18) + 6) + 52) +
+        ((6 + ((6 + 9) + cl1 + 6) + (6 + 9 + (6 + 9) + 18) + 104) +
+          ((6 + 9) + ((6 + 9) + (6 + 9) + 52) + 18) + 6) + 6) + 6 = cll + cl1 + clm + 406 by clear * -; omega))
+      (le_trans (hndlFin_lin5_add3 (hndlFin_liftE_to_lin5 hll) h1l (hndlFin_liftE_to_lin5 hml) (dl := 1) (by decide))
+        (le_of_eq (by simp only [Nat.zero_add, Nat.add_zero]))),
+    le_trans (le_of_eq (show cwl + (0 + (cwm + (0 + 0)) + (0 + (0 + cw1) + (0 + 0) + (0 + (0 + 0)))) = cwl + cw1 + cwm by ac_rfl))
+      (hndlFin_lin2_add3 hlw h1w hmw),
+    by rw [hls, h1s, hms]; simp only [Nat.zero_add, Nat.add_zero],
+    le_trans (le_of_eq (show cql + (cqm + 0 + (0 + cq1 + 0)) = cql + cq1 + cqm by ac_rfl)) (Nat.add_le_add (Nat.add_le_add hlq h1q) hmq),
+    le_trans (le_of_eq (show chl + (chm + 0 + (0 + ch1 + 0)) = chl + ch1 + chm by ac_rfl)) (Nat.add_le_add (Nat.add_le_add hlh h1h) hmh),
+    by rw [hlm, h1m, hmm],
+    le_trans (le_of_eq (show cqwl + (cqwm + 0 + (0 + cqw1 + 0)) = cqwl + cqw1 + cqwm by ac_rfl))
+      (hndlFin_mul_add3 hlqw h1qw hmqw)⟩
+
+private theorem hndlFin_liftC_foldM_qf_nat
+    {el0 el ell elw ll pl1 pl2
+     ez0 ez ezl ezw lz pz1 pz2
+     cn1 cl1 cw1 cs1 cq1 ch1 cm1 cqw1 n1 l1 p11 p21 s1 : ℕ}
+    (hl : el0 = el ∧ ell ≤ 52 * el + 350 * pl1 ∧ elw ≤ 500 * pl1)
+    (hz : ez0 = ez ∧ ezl ≤ 52 * ez + 350 * pz1 ∧ ezw ≤ 500 * pz1)
+    (h1 : cn1 ≤ 30 * n1 ∧ cl1 ≤ 90 * n1 + 460 * l1 + 370 * p11 + 1400 * p21 + 81 * s1 ∧
+      cw1 ≤ 500 * p11 + 500 * p21 ∧ cs1 = s1 ∧ cq1 ≤ p21 ∧ ch1 ≤ p21 ∧ cm1 = 0 ∧ cqw1 ≤ 250000 * p21) :
+    1 + el0 + ez0 + cn1 ≤ 30 * (1 + el + ez + n1) ∧
+    ell + ezl + cl1 + 47 ≤
+      90 * (1 + el + ez + n1) + 460 * (1 + ll + lz + l1) + 370 * (pl1 + pz1 + p11) + 1400 * (pl2 + pz2 + p21) + 81 * s1 ∧
+    elw + ezw + cw1 ≤ 500 * (pl1 + pz1 + p11) + 500 * (pl2 + pz2 + p21) ∧ cs1 = s1 ∧
+    cq1 ≤ pl2 + pz2 + p21 ∧ ch1 ≤ pl2 + pz2 + p21 ∧ cm1 = 0 ∧ cqw1 ≤ 250000 * (pl2 + pz2 + p21) := by
+  rcases hl with ⟨hln, hll, hlw⟩
+  rcases hz with ⟨hzn, hzl, hzw⟩
+  rcases h1 with ⟨h1n, h1l, h1w, h1s, h1q, h1h, h1m, h1qw⟩
+  refine ⟨le_trans (le_of_eq (by ac_rfl))
+      (hndlFin_mul_add3_d (hndlFin_eq_to_n30 hln) (hndlFin_eq_to_n30 hzn) h1n (d := 1) (by decide)),
+    le_trans (hndlFin_lin5_add3 (hndlFin_qf_to_lin5 (l := ll) (p2 := pl2) hll)
+      (hndlFin_qf_to_lin5 (l := lz) (p2 := pz2) hzl) h1l (dl := 1) (by decide))
+      (le_of_eq (by simp only [Nat.zero_add])),
+    hndlFin_lin2_add3 (hndlFin_qf_to_w hlw) (hndlFin_qf_to_w hzw) h1w, h1s,
+    le_trans h1q (Nat.le_add_left _ _), le_trans h1h (Nat.le_add_left _ _), h1m,
+    le_trans (le_of_eq (by simp only [Nat.zero_add]))
+      (hndlFin_mul_add3 (Nat.zero_le _) (Nat.zero_le _) h1qw)⟩
+
+private theorem hndlFin_liftC_foldM_lift_nat
+    {cnl cll cwl csl cql chl cml cqwl nl ll pl1 pl2
+     cnz clz cwz csz cqz chz cmz cqwz nz lz pz1 pz2
+     cn1 cl1 cw1 cs1 cq1 ch1 cm1 cqw1 n1 l1 p11 p21 s1 : ℕ}
+    (hl : cnl ≤ 14 * nl ∧ cll ≤ 90 * nl + 220 * ll + 370 * pl1 + 1400 * pl2 ∧
+      cwl ≤ 500 * pl1 + 500 * pl2 ∧ csl = 0 ∧ cql ≤ pl2 ∧ chl ≤ pl2 ∧ cml = 0 ∧ cqwl ≤ 250000 * pl2)
+    (hz : cnz ≤ 14 * nz ∧ clz ≤ 90 * nz + 220 * lz + 370 * pz1 + 1400 * pz2 ∧
+      cwz ≤ 500 * pz1 + 500 * pz2 ∧ csz = 0 ∧ cqz ≤ pz2 ∧ chz ≤ pz2 ∧ cmz = 0 ∧ cqwz ≤ 250000 * pz2)
+    (h1 : cn1 ≤ 30 * n1 ∧ cl1 ≤ 90 * n1 + 460 * l1 + 370 * p11 + 1400 * p21 + 81 * s1 ∧
+      cw1 ≤ 500 * p11 + 500 * p21 ∧ cs1 = s1 ∧ cq1 ≤ p21 ∧ ch1 ≤ p21 ∧ cm1 = 0 ∧ cqw1 ≤ 250000 * p21) :
+    1 + cnl + (1 + cnz + (1 + 1 + 1 + cn1)) ≤ 30 * (1 + nl + nz + n1) ∧
+    cll + (clz + (6 + 6 + cl1 + 47) + 6) + 6 ≤
+      90 * (1 + nl + nz + n1) + 460 * (1 + ll + lz + l1) + 370 * (pl1 + pz1 + p11) + 1400 * (pl2 + pz2 + p21) + 81 * s1 ∧
+    cwl + (cwz + (0 + 0 + cw1)) ≤ 500 * (pl1 + pz1 + p11) + 500 * (pl2 + pz2 + p21) ∧
+    csl + (csz + cs1) = s1 ∧
+    cql + (cqz + cq1) ≤ pl2 + pz2 + p21 ∧ chl + (chz + ch1) ≤ pl2 + pz2 + p21 ∧
+    cml + (cmz + cm1) = 0 ∧ cqwl + (cqwz + cqw1) ≤ 250000 * (pl2 + pz2 + p21) := by
+  rcases hl with ⟨hln, hll, hlw, hls, hlq, hlh, hlm, hlqw⟩
+  rcases hz with ⟨hzn, hzl, hzw, hzs, hzq, hzh, hzm, hzqw⟩
+  rcases h1 with ⟨h1n, h1l, h1w, h1s, h1q, h1h, h1m, h1qw⟩
+  refine ⟨le_trans (le_of_eq (show 1 + cnl + (1 + cnz + (1 + 1 + 1 + cn1)) = cnl + cnz + cn1 + 5 by ac_rfl))
+      (hndlFin_mul_add3_d (hndlFin_n14_to_n30 hln) (hndlFin_n14_to_n30 hzn) h1n (d := 5) (by decide)),
+    le_trans (le_of_eq (show cll + (clz + (6 + 6 + cl1 + 47) + 6) + 6 = cll + clz + cl1 + 71 by ac_rfl))
+      (le_trans (hndlFin_lin5_add3 (hndlFin_liftE_to_lin5 hll) (hndlFin_liftE_to_lin5 hzl) h1l (dl := 1) (by decide))
+        (le_of_eq (by simp only [Nat.zero_add]))),
+    le_trans (le_of_eq (by simp only [Nat.zero_add, Nat.add_assoc])) (hndlFin_lin2_add3 hlw hzw h1w),
+    by rw [hls, hzs, h1s, Nat.zero_add, Nat.zero_add],
+    le_trans (le_of_eq (Nat.add_assoc _ _ _).symm) (Nat.add_le_add (Nat.add_le_add hlq hzq) h1q),
+    le_trans (le_of_eq (Nat.add_assoc _ _ _).symm) (Nat.add_le_add (Nat.add_le_add hlh hzh) h1h),
+    hndlFin_zero_eq3 hlm hzm h1m,
+    le_trans (le_of_eq (Nat.add_assoc _ _ _).symm) (hndlFin_mul_add3 hlqw hzqw h1qw)⟩
 
 private theorem hndlFin_liftC_stats {Pt : Type} [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] [BitCodec Pt] [Inhabited Pt]
@@ -2323,7 +3204,7 @@ private theorem hndlFin_liftC_stats {Pt : Type} [DecidableEq Pt] [Zero Pt]
   have hSmpL75 : ∀ s, (prefixSampCode ℓ Pt MP w (hwPos hWin)).lS s ≤ 75 := fun s =>
     Nat.le_of_add_right_le
       ((Computational.Proofs.WordRAM.Compile.UnifSampRandAtomic.atomicSampCodeR_L
-        (I := prefixLiftIface ℓ Pt MP w (hwPos hWin)) (C := 75) (by have := hWin.1; omega) le_rfl rfl).len_le s)
+        (I := prefixLiftIface ℓ Pt MP w (hwPos hWin)) (C := 75) (by have := hWin.1; clear * - this; omega) le_rfl rfl).len_le s)
   have hLiftEPure : ∀ {Γ' t'} (e' : Expr (atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ' t'),
       CompOps IsPureE2EOp (Comp.inlR _ (e2eRest ℓ Pt (SessG ℓ))
         (liftE (e2eSessionTargetIfaceR ℓ Pt w (hwPos hWin)) (modelE ℓ Pt (SessG ℓ))
@@ -2333,36 +3214,32 @@ private theorem hndlFin_liftC_stats {Pt : Type} [DecidableEq Pt] [Zero Pt]
   | ret e =>
       have h1 := hndlFin_liftE_stats ℓ MP qep w n hWin hℓ hLaw hPtW hP hSpqr e hc hp
       simp only [liftC, compNodes, loopCntC, pow8CountC, compSamps] at h1 ⊢
-      dsimp only [E, qcs, EC] at h1 ⊢
-      refine ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega⟩
+      exact hndlFin_liftC_ret_nat h1
   | query _ _ => exact hq.elim
   | sample s e =>
       have hS := hSmpL75 s
       simp only [liftC, noStbl, Option.isSome_none, Bool.false_eq_true, ↓reduceDIte] at hp ⊢
       by_cases hqf : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) e = true
       · simp only [hqf, ↓reduceIte] at hp ⊢
-        obtain ⟨h1n, h1l, h1w⟩ := hndlFin_pureExpr_stats ℓ MP w hWin hℓ e hc hqf hp
+        have h1 := hndlFin_pureExpr_stats ℓ MP w hWin hℓ e hc hqf hp
+        dsimp only [E] at h1 ⊢
         simp only [Comp.inlR, pureC, compUnInl, compNodes, compLen, compileComp.compLen,
           compOpW, compSamps, compQW, loopCntC, pow8CountC, EC, concreteExtCodeC, asmExtCodeC,
-          mkExtCodeC] at h1n h1l h1w ⊢
-        dsimp only [E] at h1l ⊢
-        exact ⟨(Nat.add_le_add_left h1n.le 1).trans (by omega),
-          (Nat.add_le_add_right (Nat.add_le_add_right h1l _) _).trans (by omega),
-          h1w.trans (by omega), trivial, Nat.zero_le _, Nat.zero_le _, trivial, Nat.zero_le _⟩
+          mkExtCodeC] at h1 ⊢
+        exact hndlFin_liftC_sample_qf_nat h1 hS
       · simp only [Bool.not_eq_true] at hqf; simp only [hqf, Bool.false_eq_true, ↓reduceIte] at hp ⊢
         have h1 := hndlFin_liftE_stats ℓ MP qep w n hWin hℓ hLaw hPtW hP hSpqr e hc hp.1
         dsimp only at h1
         simp only [Comp.inlR, pureC, compUnInl, exprUnInl, compNodes, exprNodes, compLen,
           compileComp.compLen, exprLen, compOpW, exprOpW, compSamps, compQW, loopCntC, pow8CountC,
           EC, concreteExtCodeC, asmExtCodeC, mkExtCodeC] at h1 ⊢
-        dsimp only [E, qcs] at h1 ⊢
-        refine ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega⟩
+        exact hndlFin_liftC_sample_lift_nat h1 hS
   | bind c k ih1 ih2 =>
       have h1 := ih1 hc.1 hq.1 hp.1; have h2 := ih2 hc.2 hq.2 hp.2
       simp only [liftC, Comp.inlR, pureC, compUnInl, compNodes, compLen, compileComp.compLen,
         compOpW, compSamps, compQW, loopCntC, pow8CountC] at h1 h2 ⊢
-      refine ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega⟩
-  | ite b c d ih1 ih2 | caseOpt b c d ih1 ih2 | caseSum b c d ih1 ih2 =>
+      exact hndlFin_liftC_bind_nat h1 h2
+  | ite b c d ih1 ih2 =>
       simp only [liftC] at hp ⊢
       by_cases hqf : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) b = true
       · simp only [hqf, ↓reduceIte] at hp ⊢
@@ -2370,20 +3247,55 @@ private theorem hndlFin_liftC_stats {Pt : Type} [DecidableEq Pt] [Zero Pt]
         have h1 := ih1 hc.2.1 hq.1 hp.2.1; have h2 := ih2 hc.2.2 hq.2 hp.2.2
         simp only [Comp.inlR, pureC, compUnInl, compNodes, compLen, compileComp.compLen, compOpW,
           compSamps, compQW, loopCntC, pow8CountC, EC, concreteExtCodeC, asmExtCodeC, mkExtCodeC] at hb h1 h2 ⊢
-        dsimp only [E] at hb h1 h2 ⊢
-        refine ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega⟩
+        exact hndlFin_liftC_ite_qf_nat hb h1 h2
       · simp only [Bool.not_eq_true] at hqf; simp only [hqf, Bool.false_eq_true, ↓reduceIte] at hp ⊢
         have hb := hndlFin_liftE_stats ℓ MP qep w n hWin hℓ hLaw hPtW hP hSpqr b hc.1 hp.1
         have hCp := hndlFin_liftCPure MP w (hwPos hWin) c; have hDp := hndlFin_liftCPure MP w (hwPos hWin) d
-        have h1 := ih1 hc.2.1 hq.1 hCp; have h2 := ih2 hc.2.2 hq.2 hDp
-        have hRc := hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hCp hp.2.2.1
-        have hRd := hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hDp hp.2.2.2
-        dsimp only at hb hRc hRd
+        have h1 := hndlFin_liftC_eq_trans (hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hCp hp.2.2.1) (ih1 hc.2.1 hq.1 hCp)
+        have h2 := hndlFin_liftC_eq_trans (hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hDp hp.2.2.2) (ih2 hc.2.2 hq.2 hDp)
+        dsimp only at hb h1 h2
         simp only [Comp.inlR, pureC, compUnInl, Comp.wk1, exprUnInl, compNodes, exprNodes, compLen,
           compileComp.compLen, exprLen, compOpW, exprOpW, compSamps, compQW, loopCntC, pow8CountC,
-          EC, concreteExtCodeC, asmExtCodeC, mkExtCodeC] at hb h1 h2 hRc hRd ⊢
-        dsimp only [E, qcs] at hb h1 h2 hRc hRd ⊢
-        refine ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega⟩
+          EC, concreteExtCodeC, asmExtCodeC, mkExtCodeC] at hb h1 h2 ⊢
+        exact hndlFin_liftC_ite_lift_nat hb h1 h2
+  | caseOpt b c d ih1 ih2 =>
+      simp only [liftC] at hp ⊢
+      by_cases hqf : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) b = true
+      · simp only [hqf, ↓reduceIte] at hp ⊢
+        have hb := hndlFin_pureExpr_stats ℓ MP w hWin hℓ b hc.1 hqf hp.1; dsimp only at hb
+        have h1 := ih1 hc.2.1 hq.1 hp.2.1; have h2 := ih2 hc.2.2 hq.2 hp.2.2
+        simp only [Comp.inlR, pureC, compUnInl, compNodes, compLen, compileComp.compLen, compOpW,
+          compSamps, compQW, loopCntC, pow8CountC, EC, concreteExtCodeC, asmExtCodeC, mkExtCodeC] at hb h1 h2 ⊢
+        exact hndlFin_liftC_caseOpt_qf_nat hb h1 h2
+      · simp only [Bool.not_eq_true] at hqf; simp only [hqf, Bool.false_eq_true, ↓reduceIte] at hp ⊢
+        have hb := hndlFin_liftE_stats ℓ MP qep w n hWin hℓ hLaw hPtW hP hSpqr b hc.1 hp.1
+        have hCp := hndlFin_liftCPure MP w (hwPos hWin) c; have hDp := hndlFin_liftCPure MP w (hwPos hWin) d
+        have h1 := hndlFin_liftC_eq_trans (hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hCp hp.2.2.1) (ih1 hc.2.1 hq.1 hCp)
+        have h2 := hndlFin_liftC_eq_trans (hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hDp hp.2.2.2) (ih2 hc.2.2 hq.2 hDp)
+        dsimp only at hb h1 h2
+        simp only [Comp.inlR, pureC, compUnInl, Comp.wk1, exprUnInl, compNodes, exprNodes, compLen,
+          compileComp.compLen, exprLen, compOpW, exprOpW, compSamps, compQW, loopCntC, pow8CountC,
+          EC, concreteExtCodeC, asmExtCodeC, mkExtCodeC] at hb h1 h2 ⊢
+        exact hndlFin_liftC_caseOpt_lift_nat hb h1 h2
+  | caseSum b c d ih1 ih2 =>
+      simp only [liftC] at hp ⊢
+      by_cases hqf : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) b = true
+      · simp only [hqf, ↓reduceIte] at hp ⊢
+        have hb := hndlFin_pureExpr_stats ℓ MP w hWin hℓ b hc.1 hqf hp.1; dsimp only at hb
+        have h1 := ih1 hc.2.1 hq.1 hp.2.1; have h2 := ih2 hc.2.2 hq.2 hp.2.2
+        simp only [Comp.inlR, pureC, compUnInl, compNodes, compLen, compileComp.compLen, compOpW,
+          compSamps, compQW, loopCntC, pow8CountC, EC, concreteExtCodeC, asmExtCodeC, mkExtCodeC] at hb h1 h2 ⊢
+        exact hndlFin_liftC_caseSum_qf_nat hb h1 h2
+      · simp only [Bool.not_eq_true] at hqf; simp only [hqf, Bool.false_eq_true, ↓reduceIte] at hp ⊢
+        have hb := hndlFin_liftE_stats ℓ MP qep w n hWin hℓ hLaw hPtW hP hSpqr b hc.1 hp.1
+        have hCp := hndlFin_liftCPure MP w (hwPos hWin) c; have hDp := hndlFin_liftCPure MP w (hwPos hWin) d
+        have h1 := hndlFin_liftC_eq_trans (hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hCp hp.2.2.1) (ih1 hc.2.1 hq.1 hCp)
+        have h2 := hndlFin_liftC_eq_trans (hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hDp hp.2.2.2) (ih2 hc.2.2 hq.2 hDp)
+        dsimp only at hb h1 h2
+        simp only [Comp.inlR, pureC, compUnInl, exprUnInl, compNodes, exprNodes, compLen,
+          compileComp.compLen, exprLen, compOpW, exprOpW, compSamps, compQW, loopCntC, pow8CountC,
+          EC, concreteExtCodeC, asmExtCodeC, mkExtCodeC] at hb h1 h2 ⊢
+        exact hndlFin_liftC_caseSum_lift_nat hb h1 h2
   | iter K e b ih | findM K e b ih | anyM K e b ih | mapM K e b ih =>
       simp only [liftC] at hp ⊢
       by_cases hqf : qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) e = true
@@ -2393,19 +3305,17 @@ private theorem hndlFin_liftC_stats {Pt : Type} [DecidableEq Pt] [Zero Pt]
         simp only [Comp.inlR, pureC, compUnInl, compNodes, compLen, compileComp.compLen, compOpW,
           compSamps, compQW, loopCntC, pow8CountC, EC, concreteExtCodeC, asmExtCodeC, mkExtCodeC,
           mkCompListHoles, findMLen, anyMLen, concreteCompMapCfmCode, mapMLen] at he h1 ⊢
-        dsimp only [E, modelE] at he h1 ⊢
-        refine ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega⟩
+        exact hndlFin_liftC_loop1_qf_nat he h1 (by decide)
       · simp only [Bool.not_eq_true] at hqf; simp only [hqf, Bool.false_eq_true, ↓reduceIte] at hp ⊢
         have he := hndlFin_liftE_stats ℓ MP qep w n hWin hℓ hLaw hPtW hP hSpqr e hc.1 hp.1
-        have hBp := hndlFin_liftCPure MP w (hwPos hWin) b; have h1 := ih hc.2 hq hBp
-        have hRb := hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hBp hp.2.2
-        dsimp only at he hRb
+        have hBp := hndlFin_liftCPure MP w (hwPos hWin) b
+        have h1 := hndlFin_liftC_eq_trans (hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hBp hp.2.2) (ih hc.2 hq hBp)
+        dsimp only at he h1
         simp only [Comp.inlR, pureC, compUnInl, exprUnInl, compNodes, exprNodes, compLen,
           compileComp.compLen, exprLen, compOpW, exprOpW, compSamps, compQW, loopCntC, pow8CountC,
           EC, concreteExtCodeC, asmExtCodeC, mkExtCodeC, mkCompListHoles, findMLen, anyMLen,
-          concreteCompMapCfmCode, mapMLen] at he h1 hRb ⊢
-        dsimp only [E, qcs, modelE] at he h1 hRb ⊢
-        refine ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega⟩
+          concreteCompMapCfmCode, mapMLen] at he h1 ⊢
+        exact hndlFin_liftC_loop1_lift_nat he h1 (by decide)
   | consumeFirstM K l p mk ih =>
       simp only [liftC] at hp ⊢
       by_cases hqf : (qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) l && qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) mk) = true
@@ -2416,23 +3326,20 @@ private theorem hndlFin_liftC_stats {Pt : Type} [DecidableEq Pt] [Zero Pt]
         simp only [Comp.inlR, pureC, compUnInl, compNodes, compLen, compileComp.compLen, compOpW,
           compSamps, compQW, loopCntC, pow8CountC, EC, concreteExtCodeC, asmExtCodeC, mkExtCodeC,
           mkCompListHoles, concreteCompMapCfmCode, consumeFirstMLen] at hl h1 hmk ⊢
-        dsimp only [E, modelE] at hl h1 hmk ⊢
-        refine ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega⟩
+        exact hndlFin_liftC_cfm_qf_nat hl h1 hmk
       · simp only [Bool.not_eq_true] at hqf; simp only [hqf, Bool.false_eq_true, ↓reduceIte] at hp ⊢
         have hl := hndlFin_liftE_stats ℓ MP qep w n hWin hℓ hLaw hPtW hP hSpqr l hc.1 hp.1
         have hPp := hndlFin_liftCPure MP w (hwPos hWin) p; have hMkp := hLiftEPure mk
-        have h1 := ih hc.2.1 hq hPp
-        have hmk := hndlFin_liftE_stats ℓ MP qep w n hWin hℓ hLaw hPtW hP hSpqr mk hc.2.2 hMkp
-        have hRmk := hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hMkp hp.2.1.2.1
-        have hRp := hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hPp hp.2.2.1.2.1.2
-        dsimp only at hl hmk hRmk hRp
+        have h1 := hndlFin_liftC_eq_trans (hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hPp hp.2.2.1.2.1.2) (ih hc.2.1 hq hPp)
+        have hmk := hndlFin_liftE_eq_trans (hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hMkp hp.2.1.2.1)
+          (hndlFin_liftE_stats ℓ MP qep w n hWin hℓ hLaw hPtW hP hSpqr mk hc.2.2 hMkp)
+        dsimp only at hl h1 hmk
         simp only [Comp.inlR, pureC, compUnInl, exprUnInl, compNodes, exprNodes, compLen,
           compileComp.compLen, exprLen, compOpW, exprOpW, compSamps, compQW, loopCntC, pow8CountC,
           EC, concreteExtCodeC, asmExtCodeC, mkExtCodeC, mkCompListHoles, concreteCompMapCfmCode,
           mapMLen, consumeFirstMLen, E, compFullEMF, inlineE, withInlineE, loopBase,
-          mapBLen] at hl h1 hmk hRmk hRp ⊢
-        dsimp only [qcs, modelE] at hl h1 hmk hRmk hRp ⊢
-        refine ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega⟩
+          mapBLen] at hl h1 hmk ⊢
+        exact hndlFin_liftC_cfm_lift_nat hl h1 hmk
   | foldM K l z f ih =>
       simp only [liftC] at hp ⊢
       by_cases hqf : (qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) l && qFree (modelRawTbl ℓ Pt (SessG ℓ) MP) z) = true
@@ -2443,21 +3350,18 @@ private theorem hndlFin_liftC_stats {Pt : Type} [DecidableEq Pt] [Zero Pt]
         simp only [Comp.inlR, pureC, compUnInl, compNodes, compLen, compileComp.compLen, compOpW,
           compSamps, compQW, loopCntC, pow8CountC, EC, concreteExtCodeC, asmExtCodeC, mkExtCodeC,
           mkCompListHoles, foldMLen] at hl hz h1 ⊢
-        dsimp only [E, modelE] at hl hz h1 ⊢
-        refine ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega⟩
+        exact hndlFin_liftC_foldM_qf_nat hl hz h1
       · simp only [Bool.not_eq_true] at hqf; simp only [hqf, Bool.false_eq_true, ↓reduceIte] at hp ⊢
         have hl := hndlFin_liftE_stats ℓ MP qep w n hWin hℓ hLaw hPtW hP hSpqr l hc.1 hp.1
         have hZp := hLiftEPure z; have hFp := hndlFin_liftCPure MP w (hwPos hWin) f
-        have hz := hndlFin_liftE_stats ℓ MP qep w n hWin hℓ hLaw hPtW hP hSpqr z hc.2.1 hZp
-        have h1 := ih hc.2.2 hq hFp
-        have hRz := hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hZp hp.2.1
-        have hRf := hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hFp hp.2.2.2.2
-        dsimp only at hl hz hRz hRf
+        have hz := hndlFin_liftE_eq_trans (hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hZp hp.2.1)
+          (hndlFin_liftE_stats ℓ MP qep w n hWin hℓ hLaw hPtW hP hSpqr z hc.2.1 hZp)
+        have h1 := hndlFin_liftC_eq_trans (hndlFin_pureRen_stats ℓ MP qep w n hWin hLaw hPtW hP hSpqr _ _ hFp hp.2.2.2.2) (ih hc.2.2 hq hFp)
+        dsimp only at hl hz h1
         simp only [Comp.inlR, pureC, compUnInl, Comp.wk1, exprUnInl, compNodes, exprNodes, compLen,
           compileComp.compLen, exprLen, compOpW, exprOpW, compSamps, compQW, loopCntC, pow8CountC,
-          EC, concreteExtCodeC, asmExtCodeC, mkExtCodeC, mkCompListHoles, foldMLen] at hl hz h1 hRz hRf ⊢
-        dsimp only [E, qcs, modelE] at hl hz h1 hRz hRf ⊢
-        refine ⟨by omega, by omega, by omega, by omega, by omega, by omega, by omega, by omega⟩
+          EC, concreteExtCodeC, asmExtCodeC, mkExtCodeC, mkCompListHoles, foldMLen] at hl hz h1 ⊢
+        exact hndlFin_liftC_foldM_lift_nat hl hz h1
 
 private theorem castRed2Finish_guardedCompile_15_eq {Pt : Type} [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] [BitCodec Pt] [Inhabited Pt]
@@ -2814,7 +3718,13 @@ theorem hndlPrefixFinishP_raw_stats {Pt : Type} [DecidableEq Pt] [Zero Pt]
       (9 * ℓ + 2 ^ 23) (sessionIOBound ℓ qep n)) rc.fin (hRcFin ▸ hP6.1) (hRcFin ▸ hP6.2) Rp'.finish
   clear hWr6 hER hscR hG6 hP6 hRcFin hFB193 hGuard193 hFitsIO hio193 hℓ
   dsimp only [finP, EC, prefixSampCode] at hLenTight hPL6 hPW6 hPB6 hQ6 hH6 hM6 ⊢
-  exact ⟨hN, hLenTight, by omega, by omega, by omega, by omega, by omega, by omega⟩
+  exact ⟨hN, hLenTight,
+    by clear * - hPL6 hLenTight; omega,
+    by clear * - hPW6 hOpW hTagQW hSmp hLenTight hLitW; omega,
+    by clear * - hPB6 hPL6 hPW6 hOpW hTagQW hSmp hLenTight hLitW; omega,
+    by clear * - hQ6 hQ; omega,
+    by clear * - hH6 hH hQ; omega,
+    by clear * - hM6 hM; omega⟩
 
 /-- Complete static relocation bounds on `R_hndlFin` and `wrapHaltCap2 ℓ R_hndlFin`. -/
 theorem hndlPrefixWrap0_static_bounds {Pt : Type} [DecidableEq Pt] [Zero Pt]
@@ -2871,22 +3781,26 @@ theorem hndlPrefixWrap0_static_bounds {Pt : Type} [DecidableEq Pt] [Zero Pt]
       R.resumeP.length + R.handlePostP.length + R.finishP.length ≤ 2268506 := by
     dsimp only [R, withKindFuels2, compileRed2B, Computational.Proofs.WordRAM.Compile.TwoStage.mkTwoStage]
     rw [hP1Eq, hP2Eq, hP3Eq, hP4Eq, hP5Eq]
-    dsimp only [MP, Rp', rc, E, EC, twoOps, qcs, qDR, qInst] at hLenC hFinLen ⊢; omega
+    dsimp only [MP, Rp', rc, E, EC, twoOps, qcs, qDR, qInst] at hLenC hFinLen ⊢
+    clear * - hLenC hFinLen; omega
   have hSumDesc : R.descBits ≤ 240000000 := by
     unfold TwoStageRAMTransducer.descBits
     dsimp only [R, withKindFuels2, compileRed2B, Computational.Proofs.WordRAM.Compile.TwoStage.mkTwoStage]
     rw [hP1Eq, hP2Eq, hP3Eq, hP4Eq, hP5Eq]
-    dsimp only [MP, Rp', rc, E, EC, twoOps, qcs, qDR, qInst] at hDescC hFinBits ⊢; omega
+    dsimp only [MP, Rp', rc, E, EC, twoOps, qcs, qDR, qInst] at hDescC hFinBits ⊢
+    clear * - hDescC hFinBits; omega
   have hSumQ : progQueryCount R.initP + progQueryCount R.handlePreP + progQueryCount R.chDoneP +
       progQueryCount R.resumeP + progQueryCount R.handlePostP + progQueryCount R.finishP ≤ 2012 := by
     dsimp only [R, withKindFuels2, compileRed2B, Computational.Proofs.WordRAM.Compile.TwoStage.mkTwoStage]
     rw [hP1Eq, hP2Eq, hP3Eq, hP4Eq, hP5Eq]
-    dsimp only [MP, Rp', rc, E, EC, twoOps, qcs, qDR, qInst] at hQSumC hFinQ ⊢; omega
+    dsimp only [MP, Rp', rc, E, EC, twoOps, qcs, qDR, qInst] at hQSumC hFinQ ⊢
+    clear * - hQSumC hFinQ; omega
   have hSumH : progHaltCount R.initP + progHaltCount R.handlePreP + progHaltCount R.chDoneP +
       progHaltCount R.resumeP + progHaltCount R.handlePostP + progHaltCount R.finishP ≤ 2013 := by
     dsimp only [R, withKindFuels2, compileRed2B, Computational.Proofs.WordRAM.Compile.TwoStage.mkTwoStage]
     rw [hP1Eq, hP2Eq, hP3Eq, hP4Eq, hP5Eq]
-    dsimp only [MP, Rp', rc, E, EC, twoOps, qcs, qDR, qInst] at hHSumC hFinH ⊢; omega
+    dsimp only [MP, Rp', rc, E, EC, twoOps, qcs, qDR, qInst] at hHSumC hFinH ⊢
+    clear * - hHSumC hFinH; omega
   have hBase : relocTransducer2BitsTight R ≤ 1265000000 := by
     unfold relocTransducer2BitsTight relocPhaseBitsTight
     rw [hQS 0 R.initP, hQS 0 R.handlePreP, hQS 0 R.chDoneP, hQS 0 R.resumeP, hQS 0 R.handlePostP, hQS 0 R.finishP,
@@ -2902,21 +3816,22 @@ theorem hndlPrefixWrap0_static_bounds {Pt : Type} [DecidableEq Pt] [Zero Pt]
   have hC := liftRegs4_relocPhaseBitsTight_le hr252 R.chDoneP
   have hF := liftRegs4_relocPhaseBitsTight_le hr252 R.finishP
   have hP := wrapHaltCapByTag_relocPhaseBitsTight_le hr252 (2 ^ 17 + 1) (18 * ℓ + 2 ^ 26 + 1)
-    (by omega) (by omega) R.handlePreP (by rw [haltCountAux_eq_progHaltCount]; omega)
+    (by clear * -; omega) (by clear * - hℓ; omega) R.handlePreP (by rw [haltCountAux_eq_progHaltCount]; clear * - hSumH hSumLen; omega)
   have hR := wrapHaltCapConst_relocPhaseBitsTight_le hr252 (2 ^ 17) (by decide) R.resumeP
-    (by rw [haltCountAux_eq_progHaltCount]; omega)
+    (by rw [haltCountAux_eq_progHaltCount]; clear * - hSumH hSumLen; omega)
   have hO := wrapHaltCapByTag_relocPhaseBitsTight_le hr252 (2 ^ 17) (18 * ℓ + 2 ^ 26)
-    (by omega) (by omega) R.handlePostP (by rw [haltCountAux_eq_progHaltCount]; omega)
+    (by clear * -; omega) (by clear * - hℓ; omega) R.handlePostP (by rw [haltCountAux_eq_progHaltCount]; clear * - hSumH hSumLen; omega)
   have hRelocRw0 : relocTransducer2BitsTight Rw0 ≤ 1400000000 := by
     dsimp only [Rw0, wrapHaltCap2, relocTransducer2BitsTight] at hBase ⊢
-    rw [haltCountAux_eq_progHaltCount] at hP hR hO; omega
+    rw [haltCountAux_eq_progHaltCount] at hP hR hO
+    clear * - hBase hI hC hF hP hR hO hSumH hSumLen; omega
   have hLenRw0 : Rw0.initP.length + Rw0.handlePreP.length + Rw0.chDoneP.length +
       Rw0.resumeP.length + Rw0.handlePostP.length + Rw0.finishP.length ≤ 2320000 := by
     dsimp only [Rw0, wrapHaltCap2]
     rw [liftRegs4_length, liftRegs4_length, liftRegs4_length, wrapHaltCapByTag_length,
       wrapHaltCapConst_length, wrapHaltCapByTag_length,
       haltCountAux_eq_progHaltCount, haltCountAux_eq_progHaltCount, haltCountAux_eq_progHaltCount]
-    omega
+    clear * - hSumLen hSumH; omega
   exact ⟨hr252, hr256, hSumDesc, hRelocRw0, hLenRw0⟩
 
 end FinishStaticBounds

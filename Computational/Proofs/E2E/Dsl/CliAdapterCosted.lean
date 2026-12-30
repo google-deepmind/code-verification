@@ -224,10 +224,14 @@ private theorem e2ePureOp_eval_finEq {ℓ n : ℕ} (p : Fin n × Fin n) :
 theorem eval_sidEqExpr {Γ : List (Ty (e2eSig ℓ))}
     (s₁ s₂ : Expr (e2eAdapterOps ℓ decT encT) Γ (sidT S)) (ρ : Env Γ) :
     (sidEqExpr s₁ s₂).eval ρ = (sidOfV (ℓ := ℓ) (s₁.eval ρ) == sidOfV (ℓ := ℓ) (s₂.eval ρ)) := by
-  rcases h₁ : s₁.eval ρ with ⟨u₁, i₁⟩ | (⟨u₁, i₁⟩ | (⟨k₁, j₁, o₁⟩ | ⟨k₁, j₁, l₁⟩)) <;>
-    rcases h₂ : s₂.eval ρ with ⟨u₂, i₂⟩ | (⟨u₂, i₂⟩ | (⟨k₂, j₂, o₂⟩ | ⟨k₂, j₂, l₂⟩)) <;>
-    simp [sidEqExpr, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
-      h₁, h₂, eval_adapterPureOp, e2ePureOp_eval_finEq, sidOfV, BEq.beq]
+  unfold sidEqExpr
+  change Expr.eval _ (Env.cons (t := .prod (sidT S) (sidT S)) (s₁.eval ρ, s₂.eval ρ) ρ) = _
+  generalize s₁.eval ρ = v₁; generalize s₂.eval ρ = v₂
+  rcases v₁ with ⟨u₁, i₁⟩ | (⟨u₁, i₁⟩ | (⟨k₁, j₁, o₁⟩ | ⟨k₁, j₁, l₁⟩)) <;>
+    (rcases v₂ with ⟨u₂, i₂⟩ | (⟨u₂, i₂⟩ | (⟨k₂, j₂, o₂⟩ | ⟨k₂, j₂, l₂⟩)) <;>
+      first | rfl |
+        (simp [Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
+          eval_adapterPureOp, e2ePureOp_eval_finEq, sidOfV, BEq.beq]))
 
 theorem eval_initRegIdExpr {Γ : List (Ty (e2eSig ℓ))}
     (s : Expr (e2eAdapterOps ℓ decT encT) Γ (sidT S)) (ρ : Env Γ) :
@@ -331,6 +335,55 @@ theorem eval_initRegIdExpr {Γ : List (Ty (e2eSig ℓ))}
                             (.fst (.var (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ (.succ .zero))))))))))))))))))))
                 (.fst .v6)))))))
 
+private theorem bhBaseMirror_corruptIK {S : SignalPqxdh.Setup} (d : ModelDriverBase S)
+    (u : Fin S.N_id) (r : SignalPqxdh.KeyIndResponse) :
+    bhBaseMirror d (.corruptIK u) r = d := by
+  cases r <;> rfl
+
+private theorem bhBaseMirror_initPrin_inr2 {S : SignalPqxdh.Setup} {ℓ : ℕ} (d : ModelDriverBase S)
+    (u : Fin S.N_id) (r) :
+    bhBaseMirror d (.initPrin u) (keyIndRdec (ℓ := ℓ) (.inr (.inr r))) = d := by
+  rcases r with _ | (_ | (_ | (_ | (_ | (_ | (_ | (_ | _))))))) <;> rfl
+
+private theorem bhBaseMirror_genSPK_inr5 {S : SignalPqxdh.Setup} {ℓ : ℕ} (d : ModelDriverBase S)
+    (u : Fin S.N_id) (j : Fin S.N_recv) (r) :
+    bhBaseMirror d (.genSPK u j) (keyIndRdec (ℓ := ℓ) (.inr (.inr (.inr (.inr (.inr r)))))) = d := by
+  rcases r with _ | (_ | (_ | (_ | (_ | _)))) <;> rfl
+
+private theorem bhBaseMirror_genOPK_inr3 {S : SignalPqxdh.Setup} {ℓ : ℕ} (d : ModelDriverBase S)
+    (u : Fin S.N_id) (j : Fin S.N_recv) (o : Fin S.N_opk) (r) :
+    bhBaseMirror d (.genOPK u j o) (keyIndRdec (ℓ := ℓ) (.inr (.inr (.inr r)))) = d := by
+  rcases r with _ | (_ | (_ | (_ | (_ | (_ | (_ | _)))))) <;> rfl
+
+private theorem bhBaseMirror_initiateOPK_inr6 {S : SignalPqxdh.Setup} {ℓ : ℕ} (d : ModelDriverBase S)
+    (u : Fin S.N_id) (i : Fin S.N_send_opk) (bnd : SignalPqxdh.PreKeyBundleInput) (r) :
+    bhBaseMirror d (.initiateOPK u i bnd)
+      (keyIndRdec (ℓ := ℓ) (.inr (.inr (.inr (.inr (.inr (.inr r))))))) = d := by
+  rcases r with _ | (_ | (_ | (_ | _))) <;> rfl
+
+private theorem bhBaseMirror_initiateNoOPK_inr6 {S : SignalPqxdh.Setup} {ℓ : ℕ} (d : ModelDriverBase S)
+    (u : Fin S.N_id) (i : Fin S.N_send_no_opk) (bnd : SignalPqxdh.PreKeyBundleInput) (r) :
+    bhBaseMirror d (.initiateNoOPK u i bnd)
+      (keyIndRdec (ℓ := ℓ) (.inr (.inr (.inr (.inr (.inr (.inr r))))))) = d := by
+  rcases r with _ | (_ | (_ | (_ | _))) <;> rfl
+
+private theorem bhBaseMirror_other_q {S : SignalPqxdh.Setup} {ℓ : ℕ} (d : ModelDriverBase S)
+    (rest) (r : SignalPqxdh.KeyIndResponse) :
+    bhBaseMirror d (keyIndQdec (ℓ := ℓ) (.inr (.inr (.inr (.inr (.inr (.inr rest))))))) r = d := by
+  rcases rest with _ | (_ | (_ | (_ | (_ | (_ | (_ | _)))))) <;> cases r <;> rfl
+
+private theorem eval_caseSum_inl {S : Sig} {O : Ops S} {Γ : List (Ty S)} {a b t : Ty S}
+    {e : Expr O Γ (.sum a b)} {l : Expr O (a :: Γ) t} {r : Expr O (b :: Γ) t}
+    {ρ : Env Γ} {x : a.denote} (he : e.eval ρ = .inl x) :
+    (Expr.caseSum e l r).eval ρ = l.eval (Env.cons x ρ) := by
+  simp only [Expr.eval, he]
+
+private theorem eval_caseSum_inr {S : Sig} {O : Ops S} {Γ : List (Ty S)} {a b t : Ty S}
+    {e : Expr O Γ (.sum a b)} {l : Expr O (a :: Γ) t} {r : Expr O (b :: Γ) t}
+    {ρ : Env Γ} {y : b.denote} (he : e.eval ρ = .inr y) :
+    (Expr.caseSum e l r).eval ρ = r.eval (Env.cons y ρ) := by
+  simp only [Expr.eval, he]
+
 theorem eval_stepBaseMirrorExpr {Γ : List (Ty (e2eSig ℓ))}
     (drv : Expr (e2eAdapterOps ℓ decT encT) Γ (drvMirrorTy S ℓ))
     (kq : Expr (e2eAdapterOps ℓ decT encT) Γ (keyIndQT S))
@@ -341,19 +394,56 @@ theorem eval_stepBaseMirrorExpr {Γ : List (Ty (e2eSig ℓ))}
       drvMirrorToV (ℓ := ℓ)
         (bhBaseMirror d (keyIndQdec (ℓ := ℓ) (kq.eval ρ)) (keyIndRdec (ℓ := ℓ) (kr.eval ρ))) := by
   unfold stepBaseMirrorExpr
-  dsimp only [Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6]
-  rw [hdrv]
-  rcases kq.eval ρ with
-      u | (u | (⟨u, j⟩ | (⟨u, j, o⟩ | (⟨u, i, bnd⟩ | (⟨u, i, bnd⟩ | rest)))))
-  · rcases kr.eval ρ with _ | (⟨ik, _⟩ | (pk | (_ | (b | (h | (_ | (_ | (_ | (_ | _))))))))) <;> rfl
-  · rcases kr.eval ρ with _ | (⟨ik, _⟩ | (pk | (_ | (b | (h | (_ | (_ | (_ | (_ | _))))))))) <;> rfl
-  · rcases kr.eval ρ with _ | (⟨ik, _⟩ | (pk | (_ | (b | (h | (_ | (_ | (_ | (_ | _))))))))) <;> rfl
-  · rcases kr.eval ρ with _ | (⟨ik, _⟩ | (pk | (_ | (b | (h | (_ | (_ | (_ | (_ | _))))))))) <;> rfl
-  · rcases kr.eval ρ with _ | (⟨ik, _⟩ | (pk | (_ | (b | (h | (_ | (_ | (_ | (_ | _))))))))) <;> rfl
-  · rcases kr.eval ρ with _ | (⟨ik, _⟩ | (pk | (_ | (b | (h | (_ | (_ | (_ | (_ | _))))))))) <;> rfl
-  · rcases rest with _ | (_ | (_ | (_ | (_ | (_ | (_ | _)))))) <;>
-      rcases kr.eval ρ with _ | (⟨ik, _⟩ | (pk | (_ | (b | (h | (_ | (_ | (_ | (_ | _))))))))) <;>
-      rfl
+  change Expr.eval _ (Env.cons (t := .prod (drvMirrorTy S ℓ) (.prod (keyIndQT S) keyIndRT))
+    (drv.eval ρ, (kq.eval ρ, kr.eval ρ)) ρ) = _
+  rw [hdrv]; generalize kq.eval ρ = qv; generalize kr.eval ρ = rv
+  rcases qv with u | (u | (⟨u, j⟩ | (⟨u, j, o⟩ | (⟨u, i, bnd⟩ | (⟨u, i, bnd⟩ | rest)))))
+  · rw [eval_caseSum_inl rfl]
+    rcases rv with _ | (⟨ik, _⟩ | r)
+    · rfl
+    · rfl
+    · exact congrArg (drvMirrorToV (ℓ := ℓ)) (bhBaseMirror_initPrin_inr2 d u r).symm
+  · rw [eval_caseSum_inr rfl, eval_caseSum_inl rfl]
+    exact congrArg (drvMirrorToV (ℓ := ℓ)) (bhBaseMirror_corruptIK d u _).symm
+  · rw [eval_caseSum_inr rfl, eval_caseSum_inr rfl, eval_caseSum_inl rfl]
+    rcases rv with _ | rv; · rfl
+    rw [eval_caseSum_inr rfl]; rcases rv with _ | rv; · rfl
+    rw [eval_caseSum_inr rfl]; rcases rv with _ | rv; · rfl
+    rw [eval_caseSum_inr rfl]; rcases rv with _ | rv; · rfl
+    rw [eval_caseSum_inr rfl]; rcases rv with b | r; · rfl
+    rw [eval_caseSum_inr rfl]
+    exact congrArg (drvMirrorToV (ℓ := ℓ)) (bhBaseMirror_genSPK_inr5 d u j r).symm
+  · rw [eval_caseSum_inr rfl, eval_caseSum_inr rfl, eval_caseSum_inr rfl, eval_caseSum_inl rfl]
+    rcases rv with _ | rv; · rfl
+    rw [eval_caseSum_inr rfl]; rcases rv with _ | rv; · rfl
+    rw [eval_caseSum_inr rfl]; rcases rv with pk | r; · rfl
+    rw [eval_caseSum_inr rfl]
+    exact congrArg (drvMirrorToV (ℓ := ℓ)) (bhBaseMirror_genOPK_inr3 d u j o r).symm
+  · rw [eval_caseSum_inr rfl, eval_caseSum_inr rfl, eval_caseSum_inr rfl, eval_caseSum_inr rfl,
+      eval_caseSum_inl rfl]
+    rcases rv with _ | rv; · rfl
+    rw [eval_caseSum_inr rfl]; rcases rv with _ | rv; · rfl
+    rw [eval_caseSum_inr rfl]; rcases rv with _ | rv; · rfl
+    rw [eval_caseSum_inr rfl]; rcases rv with _ | rv; · rfl
+    rw [eval_caseSum_inr rfl]; rcases rv with _ | rv; · rfl
+    rw [eval_caseSum_inr rfl]; rcases rv with h | r; · rfl
+    rw [eval_caseSum_inr rfl]
+    exact congrArg (drvMirrorToV (ℓ := ℓ))
+      (bhBaseMirror_initiateOPK_inr6 d u i (bundleOfV (ℓ := ℓ) bnd) r).symm
+  · rw [eval_caseSum_inr rfl, eval_caseSum_inr rfl, eval_caseSum_inr rfl, eval_caseSum_inr rfl,
+      eval_caseSum_inr rfl, eval_caseSum_inl rfl]
+    rcases rv with _ | rv; · rfl
+    rw [eval_caseSum_inr rfl]; rcases rv with _ | rv; · rfl
+    rw [eval_caseSum_inr rfl]; rcases rv with _ | rv; · rfl
+    rw [eval_caseSum_inr rfl]; rcases rv with _ | rv; · rfl
+    rw [eval_caseSum_inr rfl]; rcases rv with _ | rv; · rfl
+    rw [eval_caseSum_inr rfl]; rcases rv with h | r; · rfl
+    rw [eval_caseSum_inr rfl]
+    exact congrArg (drvMirrorToV (ℓ := ℓ))
+      (bhBaseMirror_initiateNoOPK_inr6 d u i (bundleOfV (ℓ := ℓ) bnd) r).symm
+  · rw [eval_caseSum_inr rfl, eval_caseSum_inr rfl, eval_caseSum_inr rfl, eval_caseSum_inr rfl,
+      eval_caseSum_inr rfl, eval_caseSum_inr rfl]
+    exact congrArg (drvMirrorToV (ℓ := ℓ)) (bhBaseMirror_other_q d rest _).symm
 
 @[local simp] private theorem env_get_zero {S0 : Sig} {Γ0 : List (Ty S0)} {t0 : Ty S0}
     (v : t0.denote) (ρ : Env Γ0) :
@@ -817,6 +907,85 @@ end Helpers
 
 /-! ## Cost, size, and query bounds -/
 
+private theorem cost_lin_const {c k m x : ℕ} (h : c ≤ k) : c ≤ k + m * x :=
+  h.trans (Nat.le_add_right k (m * x))
+
+private theorem cost_lin_var {k m x : ℕ} (hm : 1 ≤ m) : x ≤ k + m * x := by
+  calc x = 1 * x := (Nat.one_mul x).symm
+    _ ≤ m * x := Nat.mul_le_mul_right x hm
+    _ ≤ k + m * x := Nat.le_add_left _ _
+
+private theorem cost_lin_mul {a k m x : ℕ} (hm : a ≤ m) : a * x ≤ k + m * x :=
+  (Nat.mul_le_mul_right x hm).trans (Nat.le_add_left _ _)
+
+private theorem cost_lin_max {c a b k m x : ℕ}
+    (hc : c + 1 ≤ k) (ha : a ≤ (k - c - 1) + m * x) (hb : b ≤ (k - c - 1) + m * x) :
+    c + max a b + 1 ≤ k + m * x := by
+  have := Nat.max_le.mpr ⟨ha, hb⟩; omega
+
+private theorem cost_lin_add_const_r {a b k m x : ℕ}
+    (hb : b ≤ k) (ha : a ≤ (k - b) + m * x) : a + b ≤ k + m * x := by omega
+
+private theorem cost_lin_add_const_l {a b k m x : ℕ}
+    (ha : a ≤ k) (hb : b ≤ (k - a) + m * x) : a + b ≤ k + m * x := by omega
+
+private theorem cost_lin_add_var_r {a k m x : ℕ}
+    (hm : 1 ≤ m) (ha : a ≤ k + (m - 1) * x) : a + x ≤ k + m * x := by
+  rcases m with _ | m; · omega
+  simp only [Nat.add_sub_cancel, Nat.add_mul, Nat.one_mul] at ha ⊢; omega
+
+private theorem cost_lin_add_var_l {b k m x : ℕ}
+    (hm : 1 ≤ m) (hb : b ≤ k + (m - 1) * x) : x + b ≤ k + m * x := by
+  rcases m with _ | m; · omega
+  simp only [Nat.add_sub_cancel, Nat.add_mul, Nat.one_mul] at hb ⊢; omega
+
+private theorem cost_lin_add_lin_r {a c k m x : ℕ}
+    (hc : c ≤ k) (hm : 1 ≤ m) (ha : a ≤ (k - c) + (m - 1) * x) :
+    a + (x + c) ≤ k + m * x := by
+  rcases m with _ | m; · omega
+  simp only [Nat.add_sub_cancel, Nat.add_mul, Nat.one_mul] at ha ⊢; omega
+
+private theorem cost_lin_add_lin_r' {a c k m x : ℕ}
+    (hc : c ≤ k) (hm : 1 ≤ m) (ha : a ≤ (k - c) + (m - 1) * x) :
+    a + (c + x) ≤ k + m * x := by
+  rcases m with _ | m; · omega
+  simp only [Nat.add_sub_cancel, Nat.add_mul, Nat.one_mul] at ha ⊢; omega
+
+private theorem cost_max0 {c a b k : ℕ}
+    (hc : c + 1 ≤ k) (ha : a ≤ k - c - 1) (hb : b ≤ k - c - 1) :
+    c + max a b + 1 ≤ k := by
+  have := Nat.max_le.mpr ⟨ha, hb⟩; omega
+
+private theorem cost_add0_r {a b k : ℕ} (hb : b ≤ k) (ha : a ≤ k - b) : a + b ≤ k := by omega
+
+private theorem cost_add0_l {a b k : ℕ} (ha : a ≤ k) (hb : b ≤ k - a) : a + b ≤ k := by omega
+
+private theorem cost_add0_mono {a a' b b' k : ℕ}
+    (hk : a' + b' ≤ k) (ha : a ≤ a') (hb : b ≤ b') : a + b ≤ k :=
+  (Nat.add_le_add ha hb).trans hk
+
+local macro "solve_cost_lin4" : tactic =>
+  `(tactic| (
+    repeat' (first
+      | (refine cost_lin_const ?_; decide)
+      | (refine cost_lin_var ?_; decide)
+      | (refine cost_lin_mul ?_; decide)
+      | (with_reducible refine cost_lin_max ?_ ?_ ?_; decide)
+      | (with_reducible refine cost_lin_add_const_r ?_ ?_; decide)
+      | (with_reducible refine cost_lin_add_const_l ?_ ?_; decide)
+      | (with_reducible refine cost_lin_add_var_r ?_ ?_; decide)
+      | (with_reducible refine cost_lin_add_var_l ?_ ?_; decide)
+      | (with_reducible refine cost_lin_add_lin_r ?_ ?_ ?_; decide; decide)
+      | (with_reducible refine cost_lin_add_lin_r' ?_ ?_ ?_; decide; decide))))
+
+local macro "peel_cost0" : tactic =>
+  `(tactic| (
+    repeat' (first
+      | decide
+      | (with_reducible refine cost_max0 ?_ ?_ ?_; decide)
+      | (with_reducible refine cost_add0_r ?_ ?_; decide)
+      | (with_reducible refine cost_add0_l ?_ ?_; decide))))
+
 section CostAndQueryBounds
 attribute [local simp] env_get_zero env_get_succ
 
@@ -834,19 +1003,25 @@ theorem finish_cost_cliToModelAdapterProg :
 private theorem sidEqExpr_cost_le {Γ : List (Ty (e2eSig ℓ))}
     (s₁ s₂ : Expr (e2eAdapterOps ℓ decT encT) Γ (sidT S)) :
     (sidEqExpr s₁ s₂).cost ≤ s₁.cost + s₂.cost + 48 := by
-  dsimp [sidEqExpr, Expr.cost, cost_adapterPureOp, E2EPureOp.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3]; omega
+  dsimp only [sidEqExpr, Expr.cost, cost_adapterPureOp, E2EPureOp.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3]
+  refine (Nat.add_le_add_right (Nat.add_le_add_left (by decide : _ ≤ 45) _) 1).trans ?_
+  omega
 
 private theorem initRegIdExpr_cost_le {Γ : List (Ty (e2eSig ℓ))}
     (s : Expr (e2eAdapterOps ℓ decT encT) Γ (sidT S)) :
     (initRegIdExpr s).cost ≤ s.cost + 16 := by
-  dsimp [initRegIdExpr, Expr.cost, cost_adapterPureOp, E2EPureOp.cost, Expr.v0]; omega
+  dsimp only [initRegIdExpr, Expr.cost, cost_adapterPureOp, E2EPureOp.cost, Expr.v0]
+  refine (Nat.add_le_add_right (Nat.add_le_add_left (by decide : _ ≤ 13) _) 1).trans ?_
+  omega
 
 private theorem stepBaseMirrorExpr_cost_le {Γ : List (Ty (e2eSig ℓ))}
     (drv : Expr (e2eAdapterOps ℓ decT encT) Γ (drvMirrorTy S ℓ))
     (kq : Expr (e2eAdapterOps ℓ decT encT) Γ (keyIndQT S))
     (kr : Expr (e2eAdapterOps ℓ decT encT) Γ keyIndRT) :
     (stepBaseMirrorExpr drv kq kr).cost ≤ drv.cost + kq.cost + kr.cost + 256 := by
-  dsimp [stepBaseMirrorExpr, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6]; omega
+  dsimp only [stepBaseMirrorExpr, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6]
+  refine (Nat.add_le_add_right (Nat.add_le_add_left (by decide : _ ≤ 250) _) 1).trans ?_
+  omega
 
 private theorem guardPromoteExpr_cost_le {Γ : List (Ty (e2eSig ℓ))}
     (drv : Expr (e2eAdapterOps ℓ decT encT) Γ (drvMirrorTy S ℓ))
@@ -892,7 +1067,8 @@ private theorem cliAdapterDlArm_cost_le : (cliAdapterDlArm S ℓ decT encT).cost
   dsimp only [cliAdapterDlArm, cliBobUpdateStateExpr, cliAliceUpdateStateExpr, isEmptyBytesExpr,
     cliQuery, e2eBhAdapterIface, e2eAdapterIface, adapterNoneSmRespExpr, Comp.cost, Expr.cost,
     cost_adapterPureOp, E2EPureOp.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6]
-  rw [hB32, hB0, show ((32 : ℕ+) : ℕ) = 32 from rfl]; omega
+  rw [hB32, hB0, show ((32 : ℕ+) : ℕ) = 32 from rfl]
+  solve_cost_lin4
 
 private theorem cliAdapterIjArm_cost_le : (cliAdapterIjArm S ℓ decT encT).cost ≤ 1024 + 4 * (ℓ / 32) := by
   have hB32 : bits (32 : ℕ+) = 6 := by decide
@@ -901,7 +1077,8 @@ private theorem cliAdapterIjArm_cost_le : (cliAdapterIjArm S ℓ decT encT).cost
   dsimp only [cliAdapterIjArm, cliAliceUpdateStateExpr, isEmptyBytesExpr, capOkBytesExpr,
     cliQuery, e2eBhAdapterIface, e2eAdapterIface, adapterNoneSmRespExpr, Comp.cost, Expr.cost,
     cost_adapterPureOp, E2EPureOp.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6]
-  rw [hB32, hB0, hBCap, show ((32 : ℕ+) : ℕ) = 32 from rfl]; omega
+  rw [hB32, hB0, hBCap, show ((32 : ℕ+) : ℕ) = 32 from rfl]
+  solve_cost_lin4
 
 theorem handle_only_cost_cliToModelAdapterProg_le :
     (cliToModelAdapterProg (S := S) (ℓ := ℓ) decT encT).handle.cost ≤
@@ -913,7 +1090,14 @@ theorem handle_only_cost_cliToModelAdapterProg_le :
   have h4 := cliAdapterDlArm_cost_le (S := S) (ℓ := ℓ) (decT := decT) (encT := encT)
   have h5 := cliAdapterIjArm_cost_le (S := S) (ℓ := ℓ) (decT := decT) (encT := encT)
   have h6 := adapterCrArm_cost S ℓ BHDRCtlQuery.startDR (bhCtlUnStart (S := S)) decT encT (drvMirrorTy S ℓ)
-  dsimp only [cliToModelAdapterProg, cliAdapterHandle, Comp.cost, Expr.cost, Expr.v0]; omega
+  dsimp only [cliToModelAdapterProg, cliAdapterHandle, Comp.cost, Expr.cost, Expr.v0]
+  generalize (cliAdapterKiOrCtlArm S ℓ decT encT).cost = c1 at h1 ⊢
+  generalize (cliAdapterTrArm S ℓ decT encT).cost = c2 at h2 ⊢
+  generalize (cliAdapterChArm S ℓ decT encT).cost = c3 at h3 ⊢
+  generalize (cliAdapterDlArm S ℓ decT encT).cost = c4 at h4 ⊢
+  generalize (cliAdapterIjArm S ℓ decT encT).cost = c5 at h5 ⊢
+  generalize (adapterCrArm S ℓ BHDRCtlQuery.startDR (bhCtlUnStart (S := S)) decT encT (drvMirrorTy S ℓ)).cost = c6 at h6 ⊢
+  omega
 
 theorem handle_cost_cliToModelAdapterProg_of_codecCost_le
     {c : ℕ} (hc : c ≤ 64) :
@@ -1359,6 +1543,47 @@ private theorem stateT_run_monadLift_mem_support {σ α β : Type} {m : ProbComp
   rcases h with ⟨⟨a, s'⟩, ⟨a', ha', hpair⟩, hk⟩
   rcases Prod.mk.inj hpair with ⟨rfl, rfl⟩; exact ⟨a, ha', hk⟩
 
+private theorem stateT_get_mem {σ α : Type} {k : σ → StateT σ ProbComp α} {st : σ} {out : α × σ}
+    (h : out ∈ support ((get >>= k).run st)) : out ∈ support ((k st).run st) := by
+  simpa only [StateT.run_bind, StateT.run_get, pure_bind] using h
+
+private theorem stateT_set_bind_mem {σ α : Type} {s1 : σ} {k : PUnit → StateT σ ProbComp α}
+    {st : σ} {out : α × σ}
+    (h : out ∈ support (((set s1 : StateT σ ProbComp PUnit) >>= k).run st)) :
+    out ∈ support ((k ()).run s1) := by
+  simpa only [StateT.run_bind, StateT.run_set, pure_bind] using h
+
+private theorem stateT_pure_mem {σ α : Type} {a : α} {st : σ} {out : α × σ}
+    (h : out ∈ support ((pure a : StateT σ ProbComp α).run st)) : out = (a, st) := by
+  simpa only [StateT.run_pure, support_pure, Set.mem_singleton_iff] using h
+
+private theorem stateT_set_pure_mem {σ α : Type} {s1 : σ} {a : α} {st : σ} {out : α × σ}
+    (h : out ∈ support (((set s1 : StateT σ ProbComp PUnit) >>= fun _ => pure a).run st)) :
+    out = (a, s1) :=
+  stateT_pure_mem (stateT_set_bind_mem h)
+
+private theorem stateT_pure_bind_mem {σ α β : Type} {a : α} {k : α → StateT σ ProbComp β}
+    {st : σ} {out : β × σ}
+    (h : out ∈ support (((pure a : StateT σ ProbComp α) >>= k).run st)) :
+    out ∈ support ((k a).run st) := by
+  simpa only [StateT.run_bind, StateT.run_pure, pure_bind] using h
+
+private theorem stateT_ite_pure_mem {σ α : Type} {c : Prop} [Decidable c] {a : α}
+    {k : StateT σ ProbComp α} {st : σ} {out : α × σ}
+    (h : out ∈ support ((if c then pure a else k).run st)) :
+    (c ∧ out = (a, st)) ∨ (¬ c ∧ out ∈ support (k.run st)) := by
+  by_cases hc : c
+  · simp only [hc, ↓reduceIte] at h; exact Or.inl ⟨hc, stateT_pure_mem h⟩
+  · simp only [hc, ↓reduceIte] at h; exact Or.inr ⟨hc, h⟩
+
+private theorem stateT_ite_mem {σ α : Type} {c : Prop} [Decidable c]
+    {k1 k2 : StateT σ ProbComp α} {st : σ} {out : α × σ}
+    (h : out ∈ support ((if c then k1 else k2).run st)) :
+    (c ∧ out ∈ support (k1.run st)) ∨ (¬ c ∧ out ∈ support (k2.run st)) := by
+  by_cases hc : c
+  · simp only [hc, ↓reduceIte] at h; exact Or.inl ⟨hc, h⟩
+  · simp only [hc, ↓reduceIte] at h; exact Or.inr ⟨hc, h⟩
+
 private theorem e2eReadProstVarint_eq : ∀ bs : List (BitVec 8),
     CryptoVerification.E2E.Costed.e2eReadProstVarint bs = CryptoVerification.E2E.bhReadProstVarint bs
   | [] => rfl
@@ -1652,48 +1877,53 @@ private theorem noWhisper_oracleImplR (C : Crypto) (K : MlKem) (idA idB : Identi
     fun P st' pos rec_ hrec => h rec_ (by simp only [CryptoGames.SM.GameState.accept, CryptoGames.SM.GameState.delete, List.mem_filter] at hrec; exact hrec.1)
   rcases qry with (((⟨P, m, optR⟩ | ⟨P, m0, m1, optR⟩) | ⟨P, c⟩) | ⟨P, c⟩) | P
   · change out ∈ support ((CryptoGames.SM.transmitR sm Δ qep cfg (P, m, optR)).run gs) at hout
-    unfold CryptoGames.SM.transmitR CryptoGames.SM.transmitImpl at hout; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hout
-    by_cases hok : !(cfg.sendOK gs P)
-    · simp only [hok, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hout; subst hout; exact h
-    simp only [hok, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get, pure_bind] at hout
-    by_cases hwin : gs.win
-    · simp only [hwin, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hout; subst hout; exact h
-    simp only [hwin, Bool.false_eq_true, ↓reduceIte] at hout
+    unfold CryptoGames.SM.transmitR CryptoGames.SM.transmitImpl at hout
+    have hout := stateT_get_mem hout
+    rcases stateT_ite_pure_mem hout with ⟨_, rfl⟩ | ⟨_, hout⟩; · exact h
+    have hout := stateT_get_mem hout
+    rcases stateT_ite_pure_mem hout with ⟨_, rfl⟩ | ⟨_, hout⟩; · exact h
     obtain ⟨⟨coins, bad⟩, -, hout⟩ := stateT_run_monadLift_mem_support hout
+    dsimp only at hout
     rcases hep : gs.epMgmt Δ qep P bad with _ | s1
-    · simp only [hep, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hout; subst hout; exact h
-    · simp only [hep, StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at hout; subst hout
+    · rw [hep] at hout; rcases stateT_pure_mem hout with rfl; exact h
+    · rw [hep] at hout; dsimp only at hout; rcases stateT_set_pure_mem hout with rfl
       intro rec_ hrec; simp only [CryptoGames.SM.GameState.record, epMgmt_trans_eq hep, List.mem_cons] at hrec
       rcases hrec with rfl | hmem
       · exact (fixedSpk_send_wire_props C K idA idB ℓ s (s1.st P) m coins).2
       · exact h rec_ hmem
   · change out ∈ support ((CryptoGames.SM.challR sm Δ qep cfg (P, m0, m1, optR)).run gs) at hout
-    unfold CryptoGames.SM.challR CryptoGames.SM.challImpl at hout; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hout
-    by_cases hok : !(cfg.sendOK gs P)
-    · simp only [hok, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hout; subst hout; exact h
-    simp only [hok, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get, pure_bind] at hout
-    by_cases hwin : gs.win
-    · simp only [hwin, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hout; subst hout; exact h
-    simp only [hwin, Bool.false_eq_true, ↓reduceIte] at hout
+    unfold CryptoGames.SM.challR CryptoGames.SM.challImpl at hout
+    have hout := stateT_get_mem hout
+    rcases stateT_ite_pure_mem hout with ⟨_, rfl⟩ | ⟨_, hout⟩; · exact h
+    have hout := stateT_get_mem hout
+    rcases stateT_ite_pure_mem hout with ⟨_, rfl⟩ | ⟨_, hout⟩; · exact h
     obtain ⟨⟨coins, bad⟩, -, hout⟩ := stateT_run_monadLift_mem_support hout
+    dsimp only at hout
     rcases hep : gs.epMgmt Δ qep P bad with _ | s1
-    · simp only [hep, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hout; subst hout; exact h
+    · rw [hep] at hout; rcases stateT_pure_mem hout with rfl; exact h
     · rw [hep] at hout; dsimp only at hout
-      by_cases hch : (!s1.safeCh Δ P || !cfg.base.challAllowedIn (s1.epoch P))
-      · simp only [hch, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hout; subst hout; exact h
-      · simp only [hch, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at hout; subst hout
-        intro rec_ hrec; simp only [CryptoGames.SM.GameState.record, epMgmt_trans_eq hep, List.mem_cons] at hrec
-        rcases hrec with rfl | hmem
-        · exact (fixedSpk_send_wire_props C K idA idB ℓ s (s1.st P) _ coins).2
-        · exact h rec_ hmem
+      rcases stateT_ite_pure_mem hout with ⟨_, rfl⟩ | ⟨_, hout⟩; · exact h
+      rcases stateT_set_pure_mem hout with rfl
+      intro rec_ hrec; simp only [CryptoGames.SM.GameState.record, epMgmt_trans_eq hep, List.mem_cons] at hrec
+      rcases hrec with rfl | hmem
+      · exact (fixedSpk_send_wire_props C K idA idB ℓ s (s1.st P) _ coins).2
+      · exact h rec_ hmem
   · change out ∈ support ((CryptoGames.SM.deliverR sm cfg (P, c)).run gs) at hout
-    unfold CryptoGames.SM.deliverR at hout; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hout
-    split_ifs at hout; · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hout; subst hout; exact h
+    unfold CryptoGames.SM.deliverR at hout
+    have hout := stateT_get_mem hout
+    rcases stateT_ite_pure_mem hout with ⟨_, rfl⟩ | ⟨_, hout⟩; · exact h
     rcases htr : gs.inTransit P.other c with _ | rec0
-    · simp only [htr, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hout; subst hout; exact h
-    · rw [htr] at hout; dsimp only at hout; obtain ⟨rc, -, hout⟩ := stateT_run_monadLift_mem_support hout
-      rcases hrecv : sm.receive (gs.st P) c rc with _ | ⟨st', t', i', m'⟩ <;> rw [hrecv] at hout <;> dsimp only at hout <;> split_ifs at hout
-      all_goals (simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at hout; subst hout; first | exact h | exact hAcc P st' rec0.pos)
+    · rw [htr] at hout; rcases stateT_pure_mem hout with rfl; exact h
+    · rw [htr] at hout; dsimp only at hout
+      obtain ⟨rc, -, hout⟩ := stateT_run_monadLift_mem_support hout
+      rcases hrecv : sm.receive (gs.st P) c rc with _ | ⟨st', t', i', m'⟩ <;>
+        rw [hrecv] at hout <;> dsimp only at hout
+      · rcases stateT_ite_mem hout with ⟨_, hout⟩ | ⟨_, hout⟩
+        · rcases stateT_set_pure_mem hout with rfl; exact h
+        · rcases stateT_pure_mem hout with rfl; exact h
+      · rcases stateT_ite_mem hout with ⟨_, hout⟩ | ⟨_, hout⟩
+        · rcases stateT_set_pure_mem hout with rfl; exact hAcc P st' rec0.pos
+        · rcases stateT_set_pure_mem hout with rfl; exact hAcc P st' rec0.pos
   · change out ∈ support ((CryptoGames.SM.injectR sm Δ qep cfg (P, c)).run gs) at hout
     rw [CryptoVerification.E2E.BhAdapterIjHelpersV1.injectR_run] at hout
     split_ifs at hout; · simp only [support_pure, Set.mem_singleton_iff] at hout; subst hout; exact h
@@ -1702,8 +1932,10 @@ private theorem noWhisper_oracleImplR (C : Crypto) (K : MlKem) (idA idB : Identi
     rcases sm.receive (gs.st P) c rc with _ | ⟨st', t', i', m'⟩; · exact h
     dsimp only; split_ifs <;> first | exact h | exact hAcc P st' ⟨P.other, t', i'⟩
   · change out ∈ support ((CryptoGames.SM.corrR cfg P).run gs) at hout
-    unfold CryptoGames.SM.corrR at hout; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hout
-    split_ifs at hout <;> (simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at hout; subst hout; exact h)
+    unfold CryptoGames.SM.corrR at hout
+    have hout := stateT_get_mem hout
+    rcases stateT_ite_pure_mem hout with ⟨_, rfl⟩ | ⟨_, hout⟩; · exact h
+    rcases stateT_set_pure_mem hout with rfl; exact h
 
 private theorem mem_list_set_or {α : Type} : ∀ (l : List α) (i : ℕ) (x y : α), y ∈ l.set i x → y = x ∨ y ∈ l
   | [], _, _, _, hy => nomatch hy
@@ -1741,33 +1973,34 @@ private theorem bhE2EStepLocalSm_send_len_le {S : SignalPqxdh.Setup} {ℓ : ℕ}
     · simp only [Bool.false_eq_true, ↓reduceIte] at htr hEq; have hqEq := htr p m0 optR rfl; subst hqEq
       have hr : r = some ct := (Prod.mk.inj (Prod.mk.inj hEq).1).1.symm; subst r
       change (some ct, gs') ∈ support ((CryptoGames.SM.transmitR _ (2 + 1) qep _ (p, m0, optR)).run gs) at hstep
-      unfold CryptoGames.SM.transmitR CryptoGames.SM.transmitImpl at hstep; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hstep
-      split_ifs at hstep; · simp [StateT.run_pure] at hstep
-      simp only [StateT.run_bind, StateT.run_get, pure_bind] at hstep
-      split_ifs at hstep; · simp [StateT.run_pure] at hstep
+      unfold CryptoGames.SM.transmitR CryptoGames.SM.transmitImpl at hstep
+      have hstep := stateT_get_mem hstep
+      rcases stateT_ite_pure_mem hstep with ⟨_, hEq0⟩ | ⟨_, hstep⟩; · exact nomatch (Prod.mk.inj hEq0).1
+      have hstep := stateT_get_mem hstep
+      rcases stateT_ite_pure_mem hstep with ⟨_, hEq0⟩ | ⟨_, hstep⟩; · exact nomatch (Prod.mk.inj hEq0).1
       obtain ⟨⟨coins, bad⟩, -, hstep⟩ := stateT_run_monadLift_mem_support hstep
+      dsimp only at hstep
       rcases hep : gs.epMgmt (2 + 1) qep p bad with _ | s1
-      · simp [hep, StateT.run_pure] at hstep
-      · simp only [hep, StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq, Option.some.injEq] at hstep
-        rcases hstep with ⟨rfl, _⟩; exact (fixedSpk_send_wire_props C K d.idA d.idB ℓ d.spkCoins (s1.st p) m0 coins).1
+      · rw [hep] at hstep; exact nomatch (Prod.mk.inj (stateT_pure_mem hstep)).1
+      · rw [hep] at hstep; dsimp only at hstep
+        have hEq1 := Option.some.inj (Prod.mk.inj (stateT_set_pure_mem hstep)).1; subst hEq1
+        exact (fixedSpk_send_wire_props C K d.idA d.idB ℓ d.spkCoins (s1.st p) m0 coins).1
     · simp only [↓reduceIte] at hch hEq; have hqEq := hch p m0 m1 optR rfl; subst hqEq
       have hr : r = some ct := (Prod.mk.inj (Prod.mk.inj hEq).1).1.symm; subst r
       change (some ct, gs') ∈ support ((CryptoGames.SM.challR _ (2 + 1) qep _ (p, m0, m1, optR)).run gs) at hstep
-      unfold CryptoGames.SM.challR CryptoGames.SM.challImpl at hstep; simp only [StateT.run_bind, StateT.run_get, pure_bind] at hstep
-      by_cases hok : !((CryptoVerification.E2E.configRefuseEarlyBobCorr (St := GhostState Bytes) (Msg := Plain ℓ) decT encT).sendOK gs p)
-      · simp [hok, StateT.run_pure] at hstep
-      simp only [hok, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get, pure_bind] at hstep
-      by_cases hwin : gs.win
-      · simp [hwin, StateT.run_pure] at hstep
-      simp only [hwin, Bool.false_eq_true, ↓reduceIte] at hstep
+      unfold CryptoGames.SM.challR CryptoGames.SM.challImpl at hstep
+      have hstep := stateT_get_mem hstep
+      rcases stateT_ite_pure_mem hstep with ⟨_, hEq0⟩ | ⟨_, hstep⟩; · exact nomatch (Prod.mk.inj hEq0).1
+      have hstep := stateT_get_mem hstep
+      rcases stateT_ite_pure_mem hstep with ⟨_, hEq0⟩ | ⟨_, hstep⟩; · exact nomatch (Prod.mk.inj hEq0).1
       obtain ⟨⟨coins, bad⟩, -, hstep⟩ := stateT_run_monadLift_mem_support hstep
+      dsimp only at hstep
       rcases hep : gs.epMgmt (2 + 1) qep p bad with _ | s1
-      · simp [hep, StateT.run_pure] at hstep
+      · rw [hep] at hstep; exact nomatch (Prod.mk.inj (stateT_pure_mem hstep)).1
       · rw [hep] at hstep; dsimp only at hstep
-        by_cases hca : (!s1.safeCh (2 + 1) p || !(CryptoVerification.E2E.configRefuseEarlyBobCorr (St := GhostState Bytes) (Msg := Plain ℓ) decT encT).base.challAllowedIn (s1.epoch p))
-        · simp [hca, StateT.run_pure] at hstep
-        · simp only [hca, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff, Prod.mk.injEq, Option.some.injEq] at hstep
-          rcases hstep with ⟨rfl, _⟩; exact (fixedSpk_send_wire_props C K d.idA d.idB ℓ d.spkCoins (s1.st p) _ coins).1
+        rcases stateT_ite_pure_mem hstep with ⟨_, hEq0⟩ | ⟨_, hstep⟩; · exact nomatch (Prod.mk.inj hEq0).1
+        have hEq1 := Option.some.inj (Prod.mk.inj (stateT_set_pure_mem hstep)).1; subst hEq1
+        exact (fixedSpk_send_wire_props C K d.idA d.idB ℓ d.spkCoins (s1.st p) _ coins).1
 
 private theorem bhDecodePreKeyMsgE_wireWhisper_cons (r : Bytes) :
     CryptoVerification.E2E.bhDecodePreKeyMsgE (wireWhisper :: r) = none := by
@@ -1908,220 +2141,237 @@ private theorem recordKeyIndResp_preserves {S : SignalPqxdh.Setup} (P : SignalPq
   · rw [hpart] at h; simp only [StateT.run_set, support_pure, Set.mem_singleton_iff] at h
     rcases Prod.mk.inj h with ⟨_, rfl⟩; exact ⟨rfl, rfl, rfl, rfl⟩
 
+private abbrev KiMono {S : SignalPqxdh.Setup} (st st' : SignalPqxdh.KeyIndState S) : Prop :=
+  st.principals.map Prod.fst ⊆ st'.principals.map Prod.fst ∧
+  st.spkBundles.map Prod.fst ⊆ st'.spkBundles.map Prod.fst ∧
+  st.opkEntries.map Prod.fst ⊆ st'.opkEntries.map Prod.fst ∧
+  st.sessions.map SignalPqxdh.KeyIndInitiatorEntry.sid ⊆
+    st'.sessions.map SignalPqxdh.KeyIndInitiatorEntry.sid
+
+private theorem kiMono_refl {S : SignalPqxdh.Setup} (st : SignalPqxdh.KeyIndState S) :
+    KiMono st st :=
+  ⟨List.Subset.refl _, List.Subset.refl _, List.Subset.refl _, List.Subset.refl _⟩
+
 private theorem runKeyIndInitiate_props (useRo : Bool) (S : SignalPqxdh.Setup) (P : SignalPqxdh.Primitives)
     (sid : SignalPqxdh.SessionId S) (u : Fin S.N_id) (bundle : SignalPqxdh.PreKeyBundleInput)
     (st st' : SignalPqxdh.KeyIndState S) (kr : SignalPqxdh.KeyIndResponse)
     (h : (kr, st') ∈ support ((SignalPqxdh.runKeyIndInitiate useRo S P sid u bundle).run st)) :
-    (st.principals.map Prod.fst ⊆ st'.principals.map Prod.fst ∧
-     st.spkBundles.map Prod.fst ⊆ st'.spkBundles.map Prod.fst ∧
-     st.opkEntries.map Prod.fst ⊆ st'.opkEntries.map Prod.fst ∧
-     st.sessions.map SignalPqxdh.KeyIndInitiatorEntry.sid ⊆ st'.sessions.map SignalPqxdh.KeyIndInitiatorEntry.sid) ∧
+    KiMono st st' ∧
     (∀ hdr, kr = .hdrResp hdr →
       sid ∉ st.sessions.map SignalPqxdh.KeyIndInitiatorEntry.sid ∧
         sid ∈ st'.sessions.map SignalPqxdh.KeyIndInitiatorEntry.sid) := by
   have hNone : (kr, st') = (.noneResp, st) →
-      (st.principals.map Prod.fst ⊆ st'.principals.map Prod.fst ∧
-       st.spkBundles.map Prod.fst ⊆ st'.spkBundles.map Prod.fst ∧
-       st.opkEntries.map Prod.fst ⊆ st'.opkEntries.map Prod.fst ∧
-       st.sessions.map SignalPqxdh.KeyIndInitiatorEntry.sid ⊆ st'.sessions.map SignalPqxdh.KeyIndInitiatorEntry.sid) ∧
+      KiMono st st' ∧
       (∀ hdr, kr = .hdrResp hdr →
         sid ∉ st.sessions.map SignalPqxdh.KeyIndInitiatorEntry.sid ∧
           sid ∈ st'.sessions.map SignalPqxdh.KeyIndInitiatorEntry.sid) := fun hEq => by
     rcases Prod.mk.inj hEq with ⟨rfl, rfl⟩
-    exact ⟨⟨List.Subset.refl _, List.Subset.refl _, List.Subset.refl _, List.Subset.refl _⟩, fun _ hkr => nomatch hkr⟩
-  unfold SignalPqxdh.runKeyIndInitiate at h; simp only [StateT.run_bind, StateT.run_get, pure_bind] at h
-  by_cases hdup : (st.sessions.any fun e => e.sid == sid) = true
-  · simp only [hdup, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at h; exact hNone h
-  simp only [hdup, Bool.false_eq_true, ↓reduceIte] at h
+    exact ⟨kiMono_refl _, fun _ hkr => nomatch hkr⟩
+  unfold SignalPqxdh.runKeyIndInitiate at h
+  have h := stateT_get_mem h
+  rcases stateT_ite_pure_mem h with ⟨_, hEq⟩ | ⟨hdup, h⟩; · exact hNone hEq
   have hnotMem := not_mem_map_of_any_false hdup
   rcases hprin : st.principals.find? (fun (idx, _) => idx == u.val) with _ | ⟨_, uEntry⟩
-  · simp only [hprin, StateT.run_pure, support_pure, Set.mem_singleton_iff] at h; exact hNone h
+  · rw [hprin] at h; exact hNone (stateT_pure_mem h)
   rw [hprin] at h; dsimp only at h
-  by_cases hkosk : (!SignalPqxdh.koskBundleOk P st.principals st.spkBundles st.opkEntries st.advKeys bundle) = true
-  · simp only [hkosk, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at h; exact hNone h
-  simp only [hkosk, Bool.false_eq_true, ↓reduceIte] at h
+  rcases stateT_ite_pure_mem h with ⟨_, hEq⟩ | ⟨_, h⟩; · exact hNone hEq
   obtain ⟨ekASk, -, h⟩ := stateT_run_monadLift_mem_support h
   obtain ⟨kemCoins, -, h⟩ := stateT_run_monadLift_mem_support h
-  by_cases hsig : (!(P.sigVerify (SignalPqxdh.resolveSigPk P st.principals bundle.ikB)
-      (SignalPqxdh.encodeEC bundle.spkB) bundle.spkSig &&
-      P.sigVerify (SignalPqxdh.resolveSigPk P st.principals bundle.ikB)
-        (SignalPqxdh.encodeKEM bundle.pqspkB) bundle.pqspkSig)) = true
-  · simp only [hsig, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at h; exact hNone h
-  simp only [hsig, Bool.false_eq_true, ↓reduceIte] at h
+  rcases stateT_ite_pure_mem h with ⟨_, hEq⟩ | ⟨_, h⟩; · exact hNone hEq
   rcases hkem : P.kemEncaps bundle.pqspkB kemCoins with _ | ⟨ss, kemCt⟩
-  · simp only [hkem, StateT.run_pure, support_pure, Set.mem_singleton_iff] at h; exact hNone h
+  · rw [hkem] at h; exact hNone (stateT_pure_mem h)
   rw [hkem] at h; dsimp only at h
   obtain ⟨⟨drKeyReal, roCache'⟩, -, h⟩ := stateT_run_monadLift_mem_support h
-  have hst' : st'.principals = st.principals ∧ st'.spkBundles = st.spkBundles ∧ st'.opkEntries = st.opkEntries ∧
-      st'.sessions.map SignalPqxdh.KeyIndInitiatorEntry.sid = sid :: st.sessions.map SignalPqxdh.KeyIndInitiatorEntry.sid := by
-    cases hpart : SignalPqxdh.keyIndPartnerRandKey? P st.respSessions _ with
-    | some drKeyRand =>
-      rw [hpart] at h; dsimp only at h; simp only [StateT.run_bind, StateT.run_set, pure_bind] at h
-      cases hfp : SignalPqxdh.findHonestPrincipal P st.principals bundle.ikB <;>
-        rw [hfp] at h <;> dsimp only at h <;> simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at h <;>
-        rcases Prod.mk.inj h with ⟨_, rfl⟩ <;> exact ⟨rfl, rfl, rfl, rfl⟩
-    | none =>
-      rw [hpart] at h; dsimp only at h; obtain ⟨drKeyRand, -, h⟩ := stateT_run_monadLift_mem_support h
-      simp only [StateT.run_bind, StateT.run_set, pure_bind] at h
-      cases hfp : SignalPqxdh.findHonestPrincipal P st.principals bundle.ikB <;>
-        rw [hfp] at h <;> dsimp only at h <;> simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at h <;>
-        rcases Prod.mk.inj h with ⟨_, rfl⟩ <;> exact ⟨rfl, rfl, rfl, rfl⟩
-  rcases hst' with ⟨hP, hB, hO, hS⟩
-  exact ⟨⟨by rw [hP], by rw [hB], by rw [hO], by rw [hS]; exact List.subset_cons_self _ _⟩, fun _ _ => ⟨hnotMem, by rw [hS]; exact List.mem_cons_self⟩⟩
+  dsimp only at h
+  cases hpart : SignalPqxdh.keyIndPartnerRandKey? P st.respSessions _ with
+  | some drKeyRand =>
+    rw [hpart] at h; dsimp only at h
+    have h := stateT_set_bind_mem (stateT_pure_bind_mem h)
+    cases hfp : SignalPqxdh.findHonestPrincipal P st.principals bundle.ikB <;>
+      (rw [hfp] at h; dsimp only at h; rcases Prod.mk.inj (stateT_pure_mem h) with ⟨_, rfl⟩;
+       exact ⟨⟨List.Subset.refl _, List.Subset.refl _, List.Subset.refl _, List.subset_cons_self _ _⟩,
+         fun _ _ => ⟨hnotMem, List.mem_cons_self⟩⟩)
+  | none =>
+    rw [hpart] at h; dsimp only at h
+    obtain ⟨drKeyRand, -, h⟩ := stateT_run_monadLift_mem_support h
+    have h := stateT_set_bind_mem h
+    cases hfp : SignalPqxdh.findHonestPrincipal P st.principals bundle.ikB <;>
+      (rw [hfp] at h; dsimp only at h; rcases Prod.mk.inj (stateT_pure_mem h) with ⟨_, rfl⟩;
+       exact ⟨⟨List.Subset.refl _, List.Subset.refl _, List.Subset.refl _, List.subset_cons_self _ _⟩,
+         fun _ _ => ⟨hnotMem, List.mem_cons_self⟩⟩)
 
 theorem kiFreshKeys_pqxdhKeyIndImpl (useRo : Bool) (S : SignalPqxdh.Setup)
     (P : SignalPqxdh.Primitives) :
     KiFreshKeys S (SignalPqxdh.pqxdhKeyIndImpl useRo S P) where
   mono := by
     intro kq st kr st' h
-    have hrefl : st.principals.map Prod.fst ⊆ st.principals.map Prod.fst ∧
-        st.spkBundles.map Prod.fst ⊆ st.spkBundles.map Prod.fst ∧
-        st.opkEntries.map Prod.fst ⊆ st.opkEntries.map Prod.fst ∧
-        st.sessions.map SignalPqxdh.KeyIndInitiatorEntry.sid ⊆ st.sessions.map SignalPqxdh.KeyIndInitiatorEntry.sid :=
-      ⟨List.Subset.refl _, List.Subset.refl _, List.Subset.refl _, List.Subset.refl _⟩
-    have hPure : ∀ r, (kr, st') ∈ support ((pure r : StateT (SignalPqxdh.KeyIndState S) ProbComp _).run st) →
-        st.principals.map Prod.fst ⊆ st'.principals.map Prod.fst ∧
-        st.spkBundles.map Prod.fst ⊆ st'.spkBundles.map Prod.fst ∧
-        st.opkEntries.map Prod.fst ⊆ st'.opkEntries.map Prod.fst ∧
-        st.sessions.map SignalPqxdh.KeyIndInitiatorEntry.sid ⊆ st'.sessions.map SignalPqxdh.KeyIndInitiatorEntry.sid := fun r hp => by
-      simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hp; rcases Prod.mk.inj hp with ⟨_, rfl⟩; exact hrefl
-    unfold SignalPqxdh.pqxdhKeyIndImpl at h
+    have hEqMono : ∀ {a : SignalPqxdh.KeyIndResponse}, (kr, st') = (a, st) → KiMono st st' :=
+      fun hEq => by rcases Prod.mk.inj hEq with ⟨_, rfl⟩; exact kiMono_refl _
     rcases kq with u | u | ⟨u, j⟩ | ⟨u, j, o⟩ | ⟨u, i, bnd⟩ | ⟨u, i, bnd⟩ |
-        ⟨k, j, o, hdr⟩ | ⟨k, j, l, hdr⟩ | sid | secrets | _ | sid | sk | ⟨u, j⟩ <;>
-      simp only [StateT.run_bind, StateT.run_get, pure_bind] at h
-    · split_ifs at h; · exact hPure _ h
-      obtain ⟨_, -, h⟩ := stateT_run_monadLift_mem_support h; obtain ⟨_, -, h⟩ := stateT_run_monadLift_mem_support h
-      simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at h
-      rcases Prod.mk.inj h with ⟨_, rfl⟩; exact ⟨List.subset_cons_self _ _, List.Subset.refl _, List.Subset.refl _, List.Subset.refl _⟩
-    · rcases hfind : st.principals.find? _ with _ | ⟨_, _⟩ <;> rw [hfind] at h <;> dsimp only at h
-      · exact hPure _ h
-      · simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at h
-        rcases Prod.mk.inj h with ⟨_, rfl⟩; refine ⟨?_, List.Subset.refl _, List.Subset.refl _, List.Subset.refl _⟩
-        dsimp only; rw [map_proj_preserve Prod.fst st.principals _ fun ⟨_, _⟩ => by dsimp only; split_ifs <;> rfl]
-    · split_ifs at h; · exact hPure _ h
-      rcases hp : st.principals.find? _ with _ | ⟨_, _⟩ <;> rw [hp] at h <;> dsimp only at h
-      · exact hPure _ h
-      · obtain ⟨_, -, h⟩ := stateT_run_monadLift_mem_support h; obtain ⟨_, -, h⟩ := stateT_run_monadLift_mem_support h
-        obtain ⟨⟨_, _⟩, -, h⟩ := stateT_run_monadLift_mem_support h; obtain ⟨_, -, h⟩ := stateT_run_monadLift_mem_support h
-        simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at h
-        rcases Prod.mk.inj h with ⟨_, rfl⟩; exact ⟨List.Subset.refl _, List.subset_cons_self _ _, List.Subset.refl _, List.Subset.refl _⟩
-    · split_ifs at h; · exact hPure _ h
+        ⟨k, j, o, hdr⟩ | ⟨k, j, l, hdr⟩ | sid | secrets | _ | sid | sk | ⟨u, j⟩
+    · dsimp only [SignalPqxdh.pqxdhKeyIndImpl] at h; have h := stateT_get_mem h
+      rcases stateT_ite_pure_mem h with ⟨_, hEq⟩ | ⟨_, h⟩; · exact hEqMono hEq
       obtain ⟨_, -, h⟩ := stateT_run_monadLift_mem_support h
-      simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at h
-      rcases Prod.mk.inj h with ⟨_, rfl⟩; exact ⟨List.Subset.refl _, List.Subset.refl _, List.subset_cons_self _ _, List.Subset.refl _⟩
-    · split_ifs at h; · exact hPure _ h
+      obtain ⟨_, -, h⟩ := stateT_run_monadLift_mem_support h
+      rcases Prod.mk.inj (stateT_set_pure_mem h) with ⟨_, rfl⟩
+      exact ⟨List.subset_cons_self _ _, List.Subset.refl _, List.Subset.refl _, List.Subset.refl _⟩
+    · dsimp only [SignalPqxdh.pqxdhKeyIndImpl] at h; have h := stateT_get_mem h
+      rcases hfind : st.principals.find? _ with _ | ⟨_, _⟩ <;> rw [hfind] at h <;> dsimp only at h
+      · exact hEqMono (stateT_pure_mem h)
+      · rcases Prod.mk.inj (stateT_set_pure_mem h) with ⟨_, rfl⟩
+        refine ⟨?_, List.Subset.refl _, List.Subset.refl _, List.Subset.refl _⟩
+        dsimp only; rw [map_proj_preserve Prod.fst st.principals _ fun ⟨_, _⟩ => by dsimp only; split_ifs <;> rfl]
+    · dsimp only [SignalPqxdh.pqxdhKeyIndImpl] at h; have h := stateT_get_mem h
+      rcases stateT_ite_pure_mem h with ⟨_, hEq⟩ | ⟨_, h⟩; · exact hEqMono hEq
+      rcases hp : st.principals.find? _ with _ | ⟨_, _⟩ <;> rw [hp] at h <;> dsimp only at h
+      · exact hEqMono (stateT_pure_mem h)
+      · obtain ⟨_, -, h⟩ := stateT_run_monadLift_mem_support h
+        obtain ⟨_, -, h⟩ := stateT_run_monadLift_mem_support h
+        obtain ⟨⟨_, _⟩, -, h⟩ := stateT_run_monadLift_mem_support h
+        dsimp only at h
+        obtain ⟨_, -, h⟩ := stateT_run_monadLift_mem_support h
+        rcases Prod.mk.inj (stateT_set_pure_mem h) with ⟨_, rfl⟩
+        exact ⟨List.Subset.refl _, List.subset_cons_self _ _, List.Subset.refl _, List.Subset.refl _⟩
+    · dsimp only [SignalPqxdh.pqxdhKeyIndImpl] at h; have h := stateT_get_mem h
+      rcases stateT_ite_pure_mem h with ⟨_, hEq⟩ | ⟨_, h⟩; · exact hEqMono hEq
+      obtain ⟨_, -, h⟩ := stateT_run_monadLift_mem_support h
+      rcases Prod.mk.inj (stateT_set_pure_mem h) with ⟨_, rfl⟩
+      exact ⟨List.Subset.refl _, List.Subset.refl _, List.subset_cons_self _ _, List.Subset.refl _⟩
+    · dsimp only [SignalPqxdh.pqxdhKeyIndImpl] at h
+      rcases stateT_ite_pure_mem h with ⟨_, hEq⟩ | ⟨_, h⟩; · exact hEqMono hEq
       exact (runKeyIndInitiate_props useRo S P (.sendOPK u i) u bnd st st' kr h).1
-    · split_ifs at h; · exact hPure _ h
+    · dsimp only [SignalPqxdh.pqxdhKeyIndImpl] at h
+      rcases stateT_ite_pure_mem h with ⟨_, hEq⟩ | ⟨_, h⟩; · exact hEqMono hEq
       exact (runKeyIndInitiate_props useRo S P (.sendNoOPK u i) u bnd st st' kr h).1
-    · split_ifs at h
-      · exact hPure _ h
-      · exact hPure _ h
-      · exact hPure _ h
-      rcases h1 : st.principals.find? _ with _ | ⟨_, kEntry⟩; · rw [h1] at h; exact hPure _ h
+    · dsimp only [SignalPqxdh.pqxdhKeyIndImpl] at h; have h := stateT_get_mem h
+      rcases stateT_ite_pure_mem h with ⟨_, hEq⟩ | ⟨_, h⟩; · exact hEqMono hEq
+      rcases stateT_ite_pure_mem h with ⟨_, hEq⟩ | ⟨_, h⟩; · exact hEqMono hEq
+      rcases stateT_ite_pure_mem h with ⟨_, hEq⟩ | ⟨_, h⟩; · exact hEqMono hEq
+      rcases h1 : st.principals.find? _ with _ | ⟨_, kEntry⟩; · rw [h1] at h; exact hEqMono (stateT_pure_mem h)
       rw [h1] at h; dsimp only at h
-      rcases h2 : st.spkBundles.find? _ with _ | ⟨_, bEntry⟩; · rw [h2] at h; exact hPure _ h
+      rcases h2 : st.spkBundles.find? _ with _ | ⟨_, bEntry⟩; · rw [h2] at h; exact hEqMono (stateT_pure_mem h)
       rw [h2] at h; dsimp only at h
-      rcases h3 : st.opkEntries.find? _ with _ | ⟨_, oEntry⟩; · rw [h3] at h; exact hPure _ h
-      rw [h3] at h; dsimp only at h; split_ifs at h; · exact hPure _ h
-      rcases h4 : SignalPqxdh.Model.acceptKeys P _ with _ | _; · rw [h4] at h; exact hPure _ h
+      rcases h3 : st.opkEntries.find? _ with _ | ⟨_, oEntry⟩; · rw [h3] at h; exact hEqMono (stateT_pure_mem h)
+      rw [h3] at h; dsimp only at h
+      rcases stateT_ite_pure_mem h with ⟨_, hEq⟩ | ⟨_, h⟩; · exact hEqMono hEq
+      rcases h4 : SignalPqxdh.Model.acceptKeys P _ with _ | _; · rw [h4] at h; exact hEqMono (stateT_pure_mem h)
       rw [h4] at h; dsimp only at h
-      rcases h5 : P.kemDecaps bEntry.pqspkSk hdr.kemCt with _ | ss; · rw [h5] at h; exact hPure _ h
-      rw [h5] at h; dsimp only at h; obtain ⟨⟨drKey, roCache'⟩, -, h⟩ := stateT_run_monadLift_mem_support h
-      simp only [StateT.run_bind, StateT.run_set, pure_bind, mem_support_bind_iff] at h
+      rcases h5 : P.kemDecaps bEntry.pqspkSk hdr.kemCt with _ | ss; · rw [h5] at h; exact hEqMono (stateT_pure_mem h)
+      rw [h5] at h; dsimp only at h
+      obtain ⟨⟨drKey, roCache'⟩, -, h⟩ := stateT_run_monadLift_mem_support h
+      dsimp only at h
+      have h := stateT_set_bind_mem h
+      simp only [StateT.run_bind, mem_support_bind_iff] at h
       rcases h with ⟨⟨u0, s2⟩, hrec, h⟩
       have ⟨hP, hB, hO, hS⟩ := recordKeyIndResp_preserves P _ hrec
       have hopk : s2.opkEntries.map Prod.fst = st.opkEntries.map Prod.fst :=
         hO ▸ map_proj_preserve Prod.fst st.opkEntries _ fun ⟨_, _⟩ => by dsimp only; split_ifs <;> rfl
-      cases hfp : SignalPqxdh.findHonestPrincipal P st.principals hdr.ikAPk <;>
-      · rw [hfp] at h; simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at h
-        rcases Prod.mk.inj h with ⟨_, rfl⟩; rw [hP, hB, hopk, hS]; exact hrefl
-    · split_ifs at h
-      · exact hPure _ h
-      · exact hPure _ h
-      · exact hPure _ h
-      rcases h1 : st.principals.find? _ with _ | ⟨_, kEntry⟩; · rw [h1] at h; exact hPure _ h
+      have hst' : st' = s2 := by
+        cases hfp : SignalPqxdh.findHonestPrincipal P st.principals hdr.ikAPk <;>
+          (rw [hfp] at h; dsimp only at h; exact (Prod.mk.inj (stateT_pure_mem h)).2)
+      subst hst'; rw [hP, hB, hopk, hS]; exact kiMono_refl st
+    · dsimp only [SignalPqxdh.pqxdhKeyIndImpl] at h; have h := stateT_get_mem h
+      rcases stateT_ite_pure_mem h with ⟨_, hEq⟩ | ⟨_, h⟩; · exact hEqMono hEq
+      rcases stateT_ite_pure_mem h with ⟨_, hEq⟩ | ⟨_, h⟩; · exact hEqMono hEq
+      rcases stateT_ite_pure_mem h with ⟨_, hEq⟩ | ⟨_, h⟩; · exact hEqMono hEq
+      rcases h1 : st.principals.find? _ with _ | ⟨_, kEntry⟩; · rw [h1] at h; exact hEqMono (stateT_pure_mem h)
       rw [h1] at h; dsimp only at h
-      rcases h2 : st.spkBundles.find? _ with _ | ⟨_, bEntry⟩; · rw [h2] at h; exact hPure _ h
+      rcases h2 : st.spkBundles.find? _ with _ | ⟨_, bEntry⟩; · rw [h2] at h; exact hEqMono (stateT_pure_mem h)
       rw [h2] at h; dsimp only at h
-      rcases h4 : SignalPqxdh.Model.acceptKeys P _ with _ | _; · rw [h4] at h; exact hPure _ h
+      rcases h4 : SignalPqxdh.Model.acceptKeys P _ with _ | _; · rw [h4] at h; exact hEqMono (stateT_pure_mem h)
       rw [h4] at h; dsimp only at h
-      rcases h5 : P.kemDecaps bEntry.pqspkSk hdr.kemCt with _ | ss; · rw [h5] at h; exact hPure _ h
-      rw [h5] at h; dsimp only at h; obtain ⟨⟨drKey, roCache'⟩, -, h⟩ := stateT_run_monadLift_mem_support h
-      simp only [StateT.run_bind, StateT.run_set, pure_bind, mem_support_bind_iff] at h
+      rcases h5 : P.kemDecaps bEntry.pqspkSk hdr.kemCt with _ | ss; · rw [h5] at h; exact hEqMono (stateT_pure_mem h)
+      rw [h5] at h; dsimp only at h
+      obtain ⟨⟨drKey, roCache'⟩, -, h⟩ := stateT_run_monadLift_mem_support h
+      dsimp only at h
+      have h := stateT_set_bind_mem h
+      simp only [StateT.run_bind, mem_support_bind_iff] at h
       rcases h with ⟨⟨u0, s2⟩, hrec, h⟩
       have ⟨hP, hB, hO, hS⟩ := recordKeyIndResp_preserves P _ hrec
-      cases hfp : SignalPqxdh.findHonestPrincipal P st.principals hdr.ikAPk <;>
-      · rw [hfp] at h; simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at h
-        rcases Prod.mk.inj h with ⟨_, rfl⟩; rw [hP, hB, hO, hS]; exact hrefl
-    · by_cases hT : (!SignalPqxdh.isKeyIndSessionTestable st sid) = true
-      · simp only [hT, ↓reduceIte] at h; exact hPure _ h
-      simp only [hT, Bool.false_eq_true, ↓reduceIte] at h
+      have hst' : st' = s2 := by
+        cases hfp : SignalPqxdh.findHonestPrincipal P st.principals hdr.ikAPk <;>
+          (rw [hfp] at h; dsimp only at h; exact (Prod.mk.inj (stateT_pure_mem h)).2)
+      subst hst'; rw [hP, hB, hO, hS]; exact kiMono_refl st
+    · dsimp only [SignalPqxdh.pqxdhKeyIndImpl] at h; have h := stateT_get_mem h
+      rcases stateT_ite_pure_mem h with ⟨_, hEq⟩ | ⟨_, h⟩; · exact hEqMono hEq
       cases hs : st.sessions.find? _ with
       | some _ =>
-        rw [hs] at h; simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at h
-        rcases Prod.mk.inj h with ⟨_, rfl⟩; refine ⟨List.Subset.refl _, List.Subset.refl _, List.Subset.refl _, ?_⟩
+        rw [hs] at h; dsimp only at h
+        rcases Prod.mk.inj (stateT_set_pure_mem h) with ⟨_, rfl⟩
+        refine ⟨List.Subset.refl _, List.Subset.refl _, List.Subset.refl _, ?_⟩
         dsimp only; rw [map_proj_preserve SignalPqxdh.KeyIndInitiatorEntry.sid st.sessions _ fun _ => by split_ifs <;> rfl]
       | none =>
-        rw [hs] at h; cases hr : st.respSessions.find? _ with
-        | none => rw [hr] at h; exact hPure _ h
-        | some _ => rw [hr] at h; simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at h; rcases Prod.mk.inj h with ⟨_, rfl⟩; exact hrefl
-    · split_ifs at h; · exact hPure _ h
+        rw [hs] at h; dsimp only at h
+        cases hr : st.respSessions.find? _ with
+        | none => rw [hr] at h; exact hEqMono (stateT_pure_mem h)
+        | some _ => rw [hr] at h; dsimp only at h; rcases Prod.mk.inj (stateT_set_pure_mem h) with ⟨_, rfl⟩; exact kiMono_refl _
+    · dsimp only [SignalPqxdh.pqxdhKeyIndImpl] at h; have h := stateT_get_mem h
+      rcases stateT_ite_pure_mem h with ⟨_, hEq⟩ | ⟨_, h⟩; · exact hEqMono hEq
       obtain ⟨⟨_, _⟩, -, h⟩ := stateT_run_monadLift_mem_support h
-      simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at h; rcases Prod.mk.inj h with ⟨_, rfl⟩; exact hrefl
-    · split_ifs at h <;> exact hPure _ h
-    · cases hs : st.sessions.find? _ with
+      dsimp only at h
+      rcases Prod.mk.inj (stateT_set_pure_mem h) with ⟨_, rfl⟩; exact kiMono_refl _
+    · dsimp only [SignalPqxdh.pqxdhKeyIndImpl] at h; have h := stateT_get_mem h
+      rcases stateT_ite_pure_mem h with ⟨_, hEq⟩ | ⟨_, h⟩; · exact hEqMono hEq
+      exact hEqMono (stateT_pure_mem h)
+    · dsimp only [SignalPqxdh.pqxdhKeyIndImpl] at h; have h := stateT_get_mem h
+      cases hs : st.sessions.find? _ with
       | some e =>
-        rw [hs] at h; dsimp only at h; split_ifs at h; · exact hPure _ h
-        simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at h
-        rcases Prod.mk.inj h with ⟨_, rfl⟩; refine ⟨List.Subset.refl _, List.Subset.refl _, List.Subset.refl _, ?_⟩
+        rw [hs] at h; dsimp only at h
+        rcases stateT_ite_pure_mem h with ⟨_, hEq⟩ | ⟨_, h⟩; · exact hEqMono hEq
+        rcases Prod.mk.inj (stateT_set_pure_mem h) with ⟨_, rfl⟩
+        refine ⟨List.Subset.refl _, List.Subset.refl _, List.Subset.refl _, ?_⟩
         dsimp only; rw [map_proj_preserve SignalPqxdh.KeyIndInitiatorEntry.sid st.sessions _ fun _ => by split_ifs <;> rfl]
       | none =>
-        rw [hs] at h; cases hr : st.respSessions.find? _ with
-        | none => rw [hr] at h; exact hPure _ h
+        rw [hs] at h; dsimp only at h
+        cases hr : st.respSessions.find? _ with
+        | none => rw [hr] at h; exact hEqMono (stateT_pure_mem h)
         | some r =>
-          rw [hr] at h; dsimp only at h; split_ifs at h; · exact hPure _ h
-          simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at h; rcases Prod.mk.inj h with ⟨_, rfl⟩; exact hrefl
-    · rcases hreg : SignalPqxdh.registerAdvKey P st.advKeys sk with _ | ⟨_, _⟩ <;> rw [hreg] at h <;> dsimp only at h
-      · exact hPure _ h
-      · simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at h; rcases Prod.mk.inj h with ⟨_, rfl⟩; exact hrefl
-    · rcases hspk : st.spkBundles.find? _ with _ | ⟨_, _⟩ <;> rw [hspk] at h <;> dsimp only at h
-      · exact hPure _ h
-      · simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at h
-        rcases Prod.mk.inj h with ⟨_, rfl⟩; refine ⟨List.Subset.refl _, ?_, List.Subset.refl _, List.Subset.refl _⟩
+          rw [hr] at h; dsimp only at h
+          rcases stateT_ite_pure_mem h with ⟨_, hEq⟩ | ⟨_, h⟩; · exact hEqMono hEq
+          rcases Prod.mk.inj (stateT_set_pure_mem h) with ⟨_, rfl⟩; exact kiMono_refl _
+    · dsimp only [SignalPqxdh.pqxdhKeyIndImpl] at h; have h := stateT_get_mem h
+      rcases hreg : SignalPqxdh.registerAdvKey P st.advKeys sk with _ | ⟨_, _⟩ <;> rw [hreg] at h <;> dsimp only at h
+      · exact hEqMono (stateT_pure_mem h)
+      · rcases Prod.mk.inj (stateT_set_pure_mem h) with ⟨_, rfl⟩; exact kiMono_refl _
+    · dsimp only [SignalPqxdh.pqxdhKeyIndImpl] at h; have h := stateT_get_mem h
+      rcases hspk : st.spkBundles.find? _ with _ | ⟨_, _⟩ <;> rw [hspk] at h <;> dsimp only at h
+      · exact hEqMono (stateT_pure_mem h)
+      · rcases Prod.mk.inj (stateT_set_pure_mem h) with ⟨_, rfl⟩
+        refine ⟨List.Subset.refl _, ?_, List.Subset.refl _, List.Subset.refl _⟩
         dsimp only; rw [map_proj_preserve Prod.fst st.spkBundles _ fun ⟨_, _⟩ => by dsimp only; split_ifs <;> rfl]
   initPrin_fresh := fun u st ikPk sPk st' h => by
-    unfold SignalPqxdh.pqxdhKeyIndImpl at h; simp only [StateT.run_bind, StateT.run_get, pure_bind] at h
-    by_cases hdup : (st.principals.any fun (idx, _) => idx == u.val) = true; · simp [hdup, StateT.run_pure] at h
-    simp only [hdup, Bool.false_eq_true, ↓reduceIte] at h
-    obtain ⟨_, -, h⟩ := stateT_run_monadLift_mem_support h; obtain ⟨_, -, h⟩ := stateT_run_monadLift_mem_support h
-    simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at h
-    rcases Prod.mk.inj h with ⟨_, rfl⟩; exact ⟨not_mem_map_of_any_false hdup, List.mem_cons_self⟩
+    dsimp only [SignalPqxdh.pqxdhKeyIndImpl] at h; have h := stateT_get_mem h
+    rcases stateT_ite_pure_mem h with ⟨_, hEq⟩ | ⟨hdup, h⟩; · exact nomatch (Prod.mk.inj hEq).1
+    obtain ⟨_, -, h⟩ := stateT_run_monadLift_mem_support h
+    obtain ⟨_, -, h⟩ := stateT_run_monadLift_mem_support h
+    rcases Prod.mk.inj (stateT_set_pure_mem h) with ⟨_, rfl⟩
+    exact ⟨not_mem_map_of_any_false hdup, List.mem_cons_self⟩
   genSPK_fresh := fun u j st bnd st' h => by
-    unfold SignalPqxdh.pqxdhKeyIndImpl at h; simp only [StateT.run_bind, StateT.run_get, pure_bind] at h
-    by_cases hdup : (st.spkBundles.any fun (k, _) => k == (u.val, j.val)) = true; · simp [hdup, StateT.run_pure] at h
-    simp only [hdup, Bool.false_eq_true, ↓reduceIte] at h
+    dsimp only [SignalPqxdh.pqxdhKeyIndImpl] at h; have h := stateT_get_mem h
+    rcases stateT_ite_pure_mem h with ⟨_, hEq⟩ | ⟨hdup, h⟩; · exact nomatch (Prod.mk.inj hEq).1
     rcases hp : st.principals.find? (fun (idx, _) => idx == u.val) with _ | ⟨_, _⟩
-    · rw [hp] at h; simp [StateT.run_pure] at h
+    · rw [hp] at h; exact nomatch (Prod.mk.inj (stateT_pure_mem h)).1
     rw [hp] at h; dsimp only at h
-    obtain ⟨_, -, h⟩ := stateT_run_monadLift_mem_support h; obtain ⟨_, -, h⟩ := stateT_run_monadLift_mem_support h
-    obtain ⟨⟨_, _⟩, -, h⟩ := stateT_run_monadLift_mem_support h; obtain ⟨_, -, h⟩ := stateT_run_monadLift_mem_support h
-    simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at h
-    rcases Prod.mk.inj h with ⟨_, rfl⟩; exact ⟨not_mem_map_of_any_false hdup, List.mem_cons_self⟩
+    obtain ⟨_, -, h⟩ := stateT_run_monadLift_mem_support h
+    obtain ⟨_, -, h⟩ := stateT_run_monadLift_mem_support h
+    obtain ⟨⟨_, _⟩, -, h⟩ := stateT_run_monadLift_mem_support h
+    dsimp only at h
+    obtain ⟨_, -, h⟩ := stateT_run_monadLift_mem_support h
+    rcases Prod.mk.inj (stateT_set_pure_mem h) with ⟨_, rfl⟩
+    exact ⟨not_mem_map_of_any_false hdup, List.mem_cons_self⟩
   genOPK_fresh := fun u j o st pk st' h => by
-    unfold SignalPqxdh.pqxdhKeyIndImpl at h; simp only [StateT.run_bind, StateT.run_get, pure_bind] at h
-    by_cases hdup : (st.opkEntries.any fun (k, _) => k == (u.val, j.val, o.val)) = true; · simp [hdup, StateT.run_pure] at h
-    simp only [hdup, Bool.false_eq_true, ↓reduceIte] at h; obtain ⟨_, -, h⟩ := stateT_run_monadLift_mem_support h
-    simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at h
-    rcases Prod.mk.inj h with ⟨_, rfl⟩; exact ⟨not_mem_map_of_any_false hdup, List.mem_cons_self⟩
+    dsimp only [SignalPqxdh.pqxdhKeyIndImpl] at h; have h := stateT_get_mem h
+    rcases stateT_ite_pure_mem h with ⟨_, hEq⟩ | ⟨hdup, h⟩; · exact nomatch (Prod.mk.inj hEq).1
+    obtain ⟨_, -, h⟩ := stateT_run_monadLift_mem_support h
+    rcases Prod.mk.inj (stateT_set_pure_mem h) with ⟨_, rfl⟩
+    exact ⟨not_mem_map_of_any_false hdup, List.mem_cons_self⟩
   initiateOPK_fresh := fun u i bnd st hdr st' h => by
-    unfold SignalPqxdh.pqxdhKeyIndImpl at h; simp only [StateT.run_bind, StateT.run_get, pure_bind] at h
-    by_cases hopk : bnd.opkB?.isNone = true; · simp [hopk, StateT.run_pure] at h
-    simp only [hopk, Bool.false_eq_true, ↓reduceIte] at h
+    dsimp only [SignalPqxdh.pqxdhKeyIndImpl] at h
+    rcases stateT_ite_pure_mem h with ⟨_, hEq⟩ | ⟨_, h⟩; · exact nomatch (Prod.mk.inj hEq).1
     exact (runKeyIndInitiate_props useRo S P (.sendOPK u i) u bnd st st' _ h).2 hdr rfl
   initiateNoOPK_fresh := fun u i bnd st hdr st' h => by
-    unfold SignalPqxdh.pqxdhKeyIndImpl at h; simp only [StateT.run_bind, StateT.run_get, pure_bind] at h
-    by_cases hopk : bnd.opkB?.isSome = true; · simp [hopk, StateT.run_pure] at h
-    simp only [hopk, Bool.false_eq_true, ↓reduceIte] at h
+    dsimp only [SignalPqxdh.pqxdhKeyIndImpl] at h
+    rcases stateT_ite_pure_mem h with ⟨_, hEq⟩ | ⟨_, h⟩; · exact nomatch (Prod.mk.inj hEq).1
     exact (runKeyIndInitiate_props useRo S P (.sendNoOPK u i) u bnd st st' _ h).2 hdr rfl
 
 theorem kiFreshKeys_pqxdhKeyIndImpl1KeyReal (S : SignalPqxdh.Setup)
@@ -3502,14 +3752,29 @@ private theorem cliAdapterKiOrCtlArmTbl_cost_le {S : SignalPqxdh.Setup} {ℓ : �
       (Γ := [keyIndRT, keyIndQT S, .sum (keyIndQT S) (sidT S), cliAdapterTblStateTy S ℓ, (e2eBhAdapterCodec S ℓ).Q])
       (.snd (.snd .v3)) .v1 .v0).cost ≤ 260030 := by
     dsimp only [stepBaseMirrorTblExpr, tset6E, tset3E, tset2E, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6]
-    rw [h1568, h32]; dsimp only [adapterPureOp, e2eAdapterOps, ReductionDsl.Ops.sum, Sum.elim, e2ePureOps, Expr.cost, E2EPureOp.cost, Expr.v0, Expr.v1]; omega
+    rw [h1568, h32]; dsimp only [adapterPureOp, e2eAdapterOps, ReductionDsl.Ops.sum, Sum.elim, e2ePureOps, Expr.cost, E2EPureOp.cost, Expr.v0, Expr.v1]
+    peel_cost0
+    refine cost_add0_mono (a' := 254250) (b' := 5500) (by decide) ?_ ?_
+    · peel_cost0; exact hc1568.trans (by decide)
+    · peel_cost0; exact hc32.trans (by decide)
   have hGrd : (guardPromoteTblExpr (S := S) (ℓ := ℓ) (decT := decT) (encT := encT)
       (Γ := [.nat, .opt .nat, sidT S, .sum (keyIndQT S) (sidT S), cliAdapterTblStateTy S ℓ, (e2eBhAdapterCodec S ℓ).Q])
       (.snd (.snd .v4)) .v2).cost ≤ 261030 := by
     dsimp only [guardPromoteTblExpr, initRegIdExpr, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4]
     rw [h1568, h32]; dsimp only [adapterPureOp, e2eAdapterOps, ReductionDsl.Ops.sum, Sum.elim, e2ePureOps, Expr.cost, E2EPureOp.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4]
-    simp only [PNat.val_ofNat, hB32, hB1568]; omega
-  dsimp only [cliAdapterKiOrCtlArmTbl, cliQuery, e2eBhAdapterIface, e2eAdapterIface, Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5] at hMir hGrd ⊢; omega
+    simp only [PNat.val_ofNat, hB32, hB1568]
+    peel_cost0
+    refine cost_add0_mono (a' := 254210) (b' := 6400) (by decide) ?_ ?_
+    · peel_cost0; exact hc1568.trans (by decide)
+    · peel_cost0; exact hc32.trans (by decide)
+  dsimp only [cliAdapterKiOrCtlArmTbl, cliQuery, e2eBhAdapterIface, e2eAdapterIface, Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5] at hMir hGrd ⊢
+  generalize (stepBaseMirrorTblExpr (S := S) (ℓ := ℓ) (decT := decT) (encT := encT)
+      (Γ := [keyIndRT, keyIndQT S, .sum (keyIndQT S) (sidT S), cliAdapterTblStateTy S ℓ, (e2eBhAdapterCodec S ℓ).Q])
+      (.snd (.snd .v3)) .v1 .v0).cost = cMir at hMir ⊢
+  generalize (guardPromoteTblExpr (S := S) (ℓ := ℓ) (decT := decT) (encT := encT)
+      (Γ := [.nat, .opt .nat, sidT S, .sum (keyIndQT S) (sidT S), cliAdapterTblStateTy S ℓ, (e2eBhAdapterCodec S ℓ).Q])
+      (.snd (.snd .v4)) .v2).cost = cGrd at hGrd ⊢
+  omega
 
 theorem totalCost_cliToModelAdapterProgTbl_le_bhAdapterCostBudget
     {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
@@ -3531,12 +3796,21 @@ theorem totalCost_cliToModelAdapterProgTbl_le_bhAdapterCostBudget
       dsimp only [cliAdapterChArmTbl, cliQuery, e2eBhAdapterIface, e2eAdapterIface, adapterNoneSmRespExpr, Comp.cost, Expr.cost, cost_adapterPureOp, E2EPureOp.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6]; omega
     have h4 : (cliAdapterDlArmTbl S ℓ decT encT).cost ≤ 1024 + 4 * (ℓ / 32) := by
       dsimp only [cliAdapterDlArmTbl, cliBobUpdateStateTblExpr, cliAliceUpdateStateTblExpr, isEmptyBytesExpr, cliQuery, e2eBhAdapterIface, e2eAdapterIface, adapterNoneSmRespExpr, Comp.cost, Expr.cost, cost_adapterPureOp, E2EPureOp.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6]
-      rw [hB32, hB0, show ((32 : ℕ+) : ℕ) = 32 from rfl]; omega
+      rw [hB32, hB0, show ((32 : ℕ+) : ℕ) = 32 from rfl]
+      solve_cost_lin4
     have h5 : (cliAdapterIjArmTbl S ℓ decT encT).cost ≤ 1024 + 4 * (ℓ / 32) := by
       dsimp only [cliAdapterIjArmTbl, cliAliceUpdateStateTblExpr, isEmptyBytesExpr, capOkBytesExpr, cliQuery, e2eBhAdapterIface, e2eAdapterIface, adapterNoneSmRespExpr, Comp.cost, Expr.cost, cost_adapterPureOp, E2EPureOp.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6]
-      rw [hB32, hB0, hBCap, show ((32 : ℕ+) : ℕ) = 32 from rfl]; omega
+      rw [hB32, hB0, hBCap, show ((32 : ℕ+) : ℕ) = 32 from rfl]
+      solve_cost_lin4
     have h6 := adapterCrArm_cost S ℓ BHDRCtlQuery.startDR (bhCtlUnStart (S := S)) decT encT (drvMirrorTblTy S ℓ)
-    dsimp only [R, cliToModelAdapterProgTbl, cliAdapterHandleTbl, Comp.cost, Expr.cost, Expr.v0]; omega
+    dsimp only [R, cliToModelAdapterProgTbl, cliAdapterHandleTbl, Comp.cost, Expr.cost, Expr.v0]
+    generalize (cliAdapterKiOrCtlArmTbl S ℓ decT encT).cost = c1 at h1 ⊢
+    generalize (cliAdapterTrArmTbl S ℓ decT encT).cost = c2 at h2 ⊢
+    generalize (cliAdapterChArmTbl S ℓ decT encT).cost = c3 at h3 ⊢
+    generalize (cliAdapterDlArmTbl S ℓ decT encT).cost = c4 at h4 ⊢
+    generalize (cliAdapterIjArmTbl S ℓ decT encT).cost = c5 at h5 ⊢
+    generalize (adapterCrArm S ℓ BHDRCtlQuery.startDR (bhCtlUnStart (S := S)) decT encT (drvMirrorTblTy S ℓ)).cost = c6 at h6 ⊢
+    omega
   have hCodec : (e2eBhAdapterCodec S ℓ).codecCost ≤ 64 := by dsimp [e2eBhAdapterCodec, e2eAdapterCodec]; omega
   have hStep : max (e2eBhAdapterIface S ℓ).uCost (R.handle.cost + (e2eBhAdapterCodec S ℓ).codecCost) ≤ P := by dsimp only [e2eBhAdapterIface, e2eAdapterIface, P]; omega
   calc R.totalCost qTot
@@ -3976,47 +4250,89 @@ private theorem eval_stepBaseMirrorTblExpr {S : SignalPqxdh.Setup} {ℓ : ℕ} {
   unfold stepBaseMirrorTblExpr
   change Expr.eval _ (Env.cons (t := .prod (drvMirrorTblTy S ℓ) (.prod (keyIndQT S) keyIndRT)) (drv.eval ρ, (kq.eval ρ, kr.eval ρ)) ρ) = _
   rw [hdrv]; generalize kq.eval ρ = qv at *; generalize kr.eval ρ = rv at *
-  dsimp only [Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6, env_get_zero, env_get_succ]
   rcases qv with u | (u | (⟨u, j⟩ | (⟨u, j, o⟩ | (⟨u, i, bnd⟩ | (⟨u, i, bnd⟩ | rest)))))
-  · rcases rv with _ | (⟨ik, info⟩ | (pk | (_ | (b | (h | (_ | (_ | (_ | (_ | _))))))))) <;> rfl
-  · rcases rv with _ | (⟨ik, _⟩ | (pk | (_ | (b | (h | (_ | (_ | (_ | (_ | _))))))))) <;> rfl
-  · rcases rv with _ | (⟨ik, _⟩ | (pk | (_ | (b | (h | (_ | (_ | (_ | (_ | _)))))))))
-    all_goals try rfl
-    rcases b with ⟨ikB, idSig, spkB, spkSig, opkB?, pqspk, pqspkB, pqspkSig⟩; have ⟨hSpk, hPq⟩ := hBndLen u j _ rfl rfl
-    dsimp only [bhBaseMirror, keyIndQdec, keyIndRdec, CryptoVerification.E2E.Costed.bundleOfV, drvMirrorTblToV] at hSpk hPq ⊢
-    congr 1; congr 1; funext i0 i1 i2 i3 i4 i5; rw [eval_tset6E]
-    simp only [Expr.eval, Expr.v0, Expr.v1, Expr.v6, _root_.ReductionDsl.Env.get, eval_adapterPureOp,
-      e2ePureOp_eval_pu32ToNat, e2ePureOp_eval_pu32OfNat, e2ePureOp_eval_finVal]
-    rw [eval_pack1568Key4E _ _ pqspkB (by simp [Expr.eval, Expr.v0, _root_.ReductionDsl.Env.get]) hPq,
-      eval_pack32PbytesE _ _ spkB (by simp [Expr.eval, Expr.v0, Expr.v1, _root_.ReductionDsl.Env.get]) hSpk]
-    simp only [Expr.eval, _root_.ReductionDsl.Env.get, bundlesTblOfList, List.foldr_cons]
-  · rcases rv with _ | (⟨ik, _⟩ | (pk | (_ | (b | (h | (_ | (_ | (_ | (_ | _)))))))))
-    all_goals try rfl
-    dsimp only [bhBaseMirror, keyIndQdec, keyIndRdec, drvMirrorTblToV]
-    congr 1; congr 1; congr 1; funext i0 i1 i2; rw [eval_tset3E]
-    simp only [Expr.eval, Expr.v0, Expr.v3, _root_.ReductionDsl.Env.get, eval_adapterPureOp]
-    dsimp only [E2EPureOp.eval]
-    simp [opksTblOfList]
-    by_cases hcond : i0 = u.val ∧ i1 = j.val ∧ i2 = o.val <;> simp only [hcond, ↓reduceIte]
-  · rcases rv with _ | (⟨ik, _⟩ | (pk | (_ | (b | (h | (_ | (_ | (_ | (_ | _)))))))))
-    all_goals try rfl
-    dsimp only [bhBaseMirror, keyIndQdec, keyIndRdec, drvMirrorTblToV]
-    congr 1; congr 1; congr 1; congr 1; funext i0 i1; rw [eval_tset2E]
-    simp only [Expr.eval, Expr.v0, Expr.v6, _root_.ReductionDsl.Env.get, eval_adapterPureOp]
-    dsimp only [E2EPureOp.eval]
-    simp [sendsOpkTblOfList,
-      Computational.Proofs.E2E.Dsl.TablesHonest.bundleV_bundleOfV, Computational.Proofs.E2E.Dsl.TablesHonest.hdrV_hdrOfV]
-    by_cases hcond : i0 = u.val ∧ i1 = i.val <;> simp only [hcond, ↓reduceIte]
-  · rcases rv with _ | (⟨ik, _⟩ | (pk | (_ | (b | (h | (_ | (_ | (_ | (_ | _)))))))))
-    all_goals try rfl
-    dsimp only [bhBaseMirror, keyIndQdec, keyIndRdec, drvMirrorTblToV]
-    congr 1; congr 1; congr 1; congr 1; funext i0 i1; rw [eval_tset2E]
-    simp only [Expr.eval, Expr.v0, Expr.v6, _root_.ReductionDsl.Env.get, eval_adapterPureOp]
-    dsimp only [E2EPureOp.eval]
-    simp [sendsNoOpkTblOfList,
-      Computational.Proofs.E2E.Dsl.TablesHonest.bundleV_bundleOfV, Computational.Proofs.E2E.Dsl.TablesHonest.hdrV_hdrOfV]
-    by_cases hcond : i0 = u.val ∧ i1 = i.val <;> simp only [hcond, ↓reduceIte]
-  · rcases rest with _ | (_ | (_ | (_ | (_ | (_ | (_ | _)))))) <;> rcases rv with _ | (⟨ik, _⟩ | (pk | (_ | (b | (h | (_ | (_ | (_ | (_ | _))))))))) <;> rfl
+  · rw [eval_caseSum_inl rfl]
+    rcases rv with _ | (⟨ik, info⟩ | r)
+    · rfl
+    · rfl
+    · exact congrArg (drvMirrorTblToV (ℓ := ℓ)) (bhBaseMirror_initPrin_inr2 d u r).symm
+  · rw [eval_caseSum_inr rfl, eval_caseSum_inl rfl]
+    exact congrArg (drvMirrorTblToV (ℓ := ℓ)) (bhBaseMirror_corruptIK d u _).symm
+  · rw [eval_caseSum_inr rfl, eval_caseSum_inr rfl, eval_caseSum_inl rfl]
+    rcases rv with _ | rv; · rfl
+    rw [eval_caseSum_inr rfl]; rcases rv with _ | rv; · rfl
+    rw [eval_caseSum_inr rfl]; rcases rv with _ | rv; · rfl
+    rw [eval_caseSum_inr rfl]; rcases rv with _ | rv; · rfl
+    rw [eval_caseSum_inr rfl]; rcases rv with b | r
+    · rw [eval_caseSum_inl rfl]
+      rcases b with ⟨ikB, idSig, spkB, spkSig, opkB?, pqspk, pqspkB, pqspkSig⟩; have ⟨hSpk, hPq⟩ := hBndLen u j _ rfl rfl
+      dsimp only [Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6, env_get_zero, env_get_succ,
+        bhBaseMirror, keyIndQdec, keyIndRdec, CryptoVerification.E2E.Costed.bundleOfV, drvMirrorTblToV] at hSpk hPq ⊢
+      congr 1; congr 1; funext i0 i1 i2 i3 i4 i5; rw [eval_tset6E]
+      simp only [Expr.eval, Expr.v0, Expr.v1, Expr.v6, _root_.ReductionDsl.Env.get, eval_adapterPureOp,
+        e2ePureOp_eval_pu32ToNat, e2ePureOp_eval_pu32OfNat, e2ePureOp_eval_finVal]
+      rw [eval_pack1568Key4E _ _ pqspkB (by simp [Expr.eval, Expr.v0, _root_.ReductionDsl.Env.get]) hPq,
+        eval_pack32PbytesE _ _ spkB (by simp [Expr.eval, Expr.v0, Expr.v1, _root_.ReductionDsl.Env.get]) hSpk]
+      simp only [Expr.eval, _root_.ReductionDsl.Env.get, bundlesTblOfList, List.foldr_cons]
+    · rw [eval_caseSum_inr rfl]
+      exact congrArg (drvMirrorTblToV (ℓ := ℓ)) (bhBaseMirror_genSPK_inr5 d u j r).symm
+  · rw [eval_caseSum_inr rfl, eval_caseSum_inr rfl, eval_caseSum_inr rfl, eval_caseSum_inl rfl]
+    rcases rv with _ | rv; · rfl
+    rw [eval_caseSum_inr rfl]; rcases rv with _ | rv; · rfl
+    rw [eval_caseSum_inr rfl]; rcases rv with pk | r
+    · rw [eval_caseSum_inl rfl]
+      dsimp only [Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6, env_get_zero, env_get_succ,
+        bhBaseMirror, keyIndQdec, keyIndRdec, drvMirrorTblToV]
+      congr 1; congr 1; congr 1; funext i0 i1 i2; rw [eval_tset3E]
+      simp only [Expr.eval, Expr.v0, Expr.v3, _root_.ReductionDsl.Env.get, eval_adapterPureOp]
+      dsimp only [E2EPureOp.eval]
+      simp [opksTblOfList]
+      by_cases hcond : i0 = u.val ∧ i1 = j.val ∧ i2 = o.val <;> simp only [hcond, ↓reduceIte]
+    · rw [eval_caseSum_inr rfl]
+      exact congrArg (drvMirrorTblToV (ℓ := ℓ)) (bhBaseMirror_genOPK_inr3 d u j o r).symm
+  · rw [eval_caseSum_inr rfl, eval_caseSum_inr rfl, eval_caseSum_inr rfl, eval_caseSum_inr rfl,
+      eval_caseSum_inl rfl]
+    rcases rv with _ | rv; · rfl
+    rw [eval_caseSum_inr rfl]; rcases rv with _ | rv; · rfl
+    rw [eval_caseSum_inr rfl]; rcases rv with _ | rv; · rfl
+    rw [eval_caseSum_inr rfl]; rcases rv with _ | rv; · rfl
+    rw [eval_caseSum_inr rfl]; rcases rv with _ | rv; · rfl
+    rw [eval_caseSum_inr rfl]; rcases rv with h | r
+    · rw [eval_caseSum_inl rfl]
+      dsimp only [Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6, env_get_zero, env_get_succ,
+        bhBaseMirror, keyIndQdec, keyIndRdec, drvMirrorTblToV]
+      congr 1; congr 1; congr 1; congr 1; funext i0 i1; rw [eval_tset2E]
+      simp only [Expr.eval, Expr.v0, Expr.v6, _root_.ReductionDsl.Env.get, eval_adapterPureOp]
+      dsimp only [E2EPureOp.eval]
+      simp [sendsOpkTblOfList,
+        Computational.Proofs.E2E.Dsl.TablesHonest.bundleV_bundleOfV, Computational.Proofs.E2E.Dsl.TablesHonest.hdrV_hdrOfV]
+      by_cases hcond : i0 = u.val ∧ i1 = i.val <;> simp only [hcond, ↓reduceIte]
+    · rw [eval_caseSum_inr rfl]
+      exact congrArg (drvMirrorTblToV (ℓ := ℓ))
+        (bhBaseMirror_initiateOPK_inr6 d u i (bundleOfV (ℓ := ℓ) bnd) r).symm
+  · rw [eval_caseSum_inr rfl, eval_caseSum_inr rfl, eval_caseSum_inr rfl, eval_caseSum_inr rfl,
+      eval_caseSum_inr rfl, eval_caseSum_inl rfl]
+    rcases rv with _ | rv; · rfl
+    rw [eval_caseSum_inr rfl]; rcases rv with _ | rv; · rfl
+    rw [eval_caseSum_inr rfl]; rcases rv with _ | rv; · rfl
+    rw [eval_caseSum_inr rfl]; rcases rv with _ | rv; · rfl
+    rw [eval_caseSum_inr rfl]; rcases rv with _ | rv; · rfl
+    rw [eval_caseSum_inr rfl]; rcases rv with h | r
+    · rw [eval_caseSum_inl rfl]
+      dsimp only [Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6, env_get_zero, env_get_succ,
+        bhBaseMirror, keyIndQdec, keyIndRdec, drvMirrorTblToV]
+      congr 1; congr 1; congr 1; congr 1; funext i0 i1; rw [eval_tset2E]
+      simp only [Expr.eval, Expr.v0, Expr.v6, _root_.ReductionDsl.Env.get, eval_adapterPureOp]
+      dsimp only [E2EPureOp.eval]
+      simp [sendsNoOpkTblOfList,
+        Computational.Proofs.E2E.Dsl.TablesHonest.bundleV_bundleOfV, Computational.Proofs.E2E.Dsl.TablesHonest.hdrV_hdrOfV]
+      by_cases hcond : i0 = u.val ∧ i1 = i.val <;> simp only [hcond, ↓reduceIte]
+    · rw [eval_caseSum_inr rfl]
+      exact congrArg (drvMirrorTblToV (ℓ := ℓ))
+        (bhBaseMirror_initiateNoOPK_inr6 d u i (bundleOfV (ℓ := ℓ) bnd) r).symm
+  · rw [eval_caseSum_inr rfl, eval_caseSum_inr rfl, eval_caseSum_inr rfl, eval_caseSum_inr rfl,
+      eval_caseSum_inr rfl, eval_caseSum_inr rfl]
+    exact congrArg (drvMirrorTblToV (ℓ := ℓ)) (bhBaseMirror_other_q d rest _).symm
 
 private theorem eval_guardPromoteTblExpr {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}
     {decT : PublicKey → Option Pt} {encT : Pt → PublicKey} {Γ : List (Ty (e2eSig ℓ))}

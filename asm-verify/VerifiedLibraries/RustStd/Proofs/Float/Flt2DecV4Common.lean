@@ -10,19 +10,16 @@ limitations under the License.
 module
 
 public import ProofLib.Arm64
-public import ProofLib.Arm64.V4.Upper
-public import ProofLib.Core.V4.Tactics
-public import ProofLib.Core.V4.L2
-public import VerifiedLibraries.RustStd.Proofs.ShallowHelpers
+public import ProofLib.Arm64.V5
 public import VerifiedLibraries.RustStd.Proofs.Float.Flt2DecBignumModel
 
 /-!
-# Shared ProofLib V4 Shallow Helpers for `Float/Flt2Dec`
+# Shared ProofLib V5 Helpers for `Float/Flt2Dec`
 (`VerifiedLibraries.RustStd.Proofs.Float.Flt2DecV4Common`)
 
-Placement-generic live-prefix code-atom slicing, `ProofLib.V4.Shallow` &
-`ProofLib.Core.V4.Tactics.ErasedStep`-backed `wpBlockTerm`/`wpOps`/`wpTerm` stepping helpers,
-and pure `readSlice`/`writeSlice` lemmas for `Big32x40` buffers.
+Placement-generic live-prefix code-atom slicing, `ProofLib.Arm64.V5`-backed
+`wpBlockTerm`/`wpOps`/`wpTerm` stepping helpers, and pure `readSlice`/`writeSlice` lemmas
+for `Big32x40` buffers.
 -/
 
 set_option autoImplicit false
@@ -32,7 +29,7 @@ public section
 namespace VerifiedLibraries.RustStd.FloatV4
 
 open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
 open VerifiedLibraries.RustStd
 
 /-! ## 1. Live-Prefix CodeAtom Slicing -/
@@ -141,7 +138,7 @@ theorem bv32_zext64_toNat_eq (x : BitVec 32) : (x.zeroExtend 64).toNat = x.toNat
 theorem bv32_zext64_toNat_lt (x : BitVec 32) : (x.zeroExtend 64).toNat < 2 ^ 32 := by
   rw [bv32_zext64_toNat_eq]; exact x.isLt
 
-/-! ## 2b. `ProofLib.Core.V4.Tactics` & `ProofLib.V4.Shallow`-Backed Erased Steppers -/
+/-! ## 2b. `ProofLib.Arm64.V5`-Backed Erased Steppers -/
 
 theorem wpBlockTerm_step_erased (envCtx : Arm64EnvCtx) (cfg : Arm64CallCfg)
     (fn : V4Fn) (ab : AllocaId → BitVec 64) (post tailPost : List Val → SepProp)
@@ -313,14 +310,14 @@ theorem wpTerm_condBr_erased (envCtx : Arm64EnvCtx) (bid : BlockId)
       (Term.condBr cVar tId tArgs fId fArgs) env :=
   ProofLib.V4.Tactics.wpTerm_condBr_erased (A := arm64V4Arch) h
 
-/-- Step a `Shallow.interp` load on a single mutable/immutable `ptsTo` buffer via `ShallowHelpers`. -/
+/-- Step a load on a single mutable/immutable `ptsTo` buffer. -/
 theorem wpOps_load_shallow_single_erased {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     {ab : AllocaId → BitVec 64}
     {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
     {w : MemW} {addrVar : VarId} {rest : List Op} {env : List Val}
     {k : List Val → SepProp} {F : SepProp}
     {base : BitVec 64} {dq : Dfrac} {fullBs : List (BitVec 8)} {off : Nat}
-    (hNw : base.toNat + fullBs.length ≤ 2 ^ 64)
+    (_hNw : base.toNat + fullBs.length ≤ 2 ^ 64)
     (hAddr : (envGet env addrVar).as64 = base + BitVec.ofNat 64 off)
     (hBnd : off + w.bytes ≤ fullBs.length)
     (hCont :
@@ -328,25 +325,18 @@ theorem wpOps_load_shallow_single_erased {envCtx : Arm64EnvCtx} {cfg : Arm64Call
         wpOps arm64V4Arch .erased envCtx cfg ab onExit rest
           (Val.decodeLE w (AtomSep.Pure.readSlice fullBs off w.bytes) :: env) k) :
     (ptsTo base dq fullBs ∗ F) ⊢
-      wpOps arm64V4Arch .erased envCtx cfg ab onExit (.load w addrVar :: rest) env k := by
-  let st := memStateSingleImmut dq base fullBs
-  have hInterp : Shallow.interp (L := arm64V4Arch.logic) st = ptsTo base dq fullBs :=
-    memStateSingleImmut_interp_eq dq base fullBs
-  rw [← hInterp]
-  refine wpOps_cons_load_shallow_off_erased (st := st) (oid := 0)
-    (o := ⟨.immut dq, ⟨base, fullBs.length⟩⟩) (off := off)
-    rfl hNw (memStateSingleImmut_wellSized dq base fullBs) hAddr hBnd ?_
-  rw [hInterp]
-  exact hCont
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit (.load w addrVar :: rest) env k :=
+  wpOps_cons_load_ro_erased envCtx cfg ab onExit w addrVar rest env k F base dq fullBs off
+    (AtomSep.Pure.readSlice fullBs off w.bytes) hAddr hBnd rfl hCont
 
-/-- Step a `Shallow.interp` store on a single mutable `ptsTo` buffer via `ShallowHelpers`. -/
+/-- Step a store on a single mutable `ptsTo` buffer. -/
 theorem wpOps_store_shallow_single_erased {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg}
     {ab : AllocaId → BitVec 64}
     {onExit : AsmCore.Process.ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
     {w : MemW} {addrVar valVar : VarId} {rest : List Op} {env : List Val}
     {k : List Val → SepProp} {F : SepProp}
     {base : BitVec 64} {fullBs : List (BitVec 8)} {off : Nat}
-    (hNw : base.toNat + fullBs.length ≤ 2 ^ 64)
+    (_hNw : base.toNat + fullBs.length ≤ 2 ^ 64)
     (hAddr : (envGet env addrVar).as64 = base + BitVec.ofNat 64 off)
     (hBnd : off + w.bytes ≤ fullBs.length)
     (hCont :
@@ -354,26 +344,9 @@ theorem wpOps_store_shallow_single_erased {envCtx : Arm64EnvCtx} {cfg : Arm64Cal
           (Val.encodeLE w (envGet env valVar))) ∗ F) ⊢
         wpOps arm64V4Arch .erased envCtx cfg ab onExit rest env k) :
     (ptsTo base .full fullBs ∗ F) ⊢
-      wpOps arm64V4Arch .erased envCtx cfg ab onExit (.store w addrVar valVar :: rest) env k := by
-  let st := memStateSingleMut base fullBs
-  have hInterp : Shallow.interp (L := arm64V4Arch.logic) st = ptsTo base .full fullBs :=
-    memStateSingleMut_interp_eq base fullBs
-  rw [← hInterp]
-  refine wpOps_cons_store_shallow_off_erased (st := st) (oid := 0)
-    (o := ⟨.mut, ⟨base, fullBs.length⟩⟩) (off := off)
-    rfl rfl hNw (memStateSingleMut_wellSized base fullBs) hAddr hBnd ?_
-  have hPostEq :
-      Shallow.interp (L := arm64V4Arch.logic)
-        (st.storeVal w ⟨0, off, w.bytes⟩ (envGet env valVar)) =
-      ptsTo base .full (AtomSep.Pure.writeSlice fullBs off (Val.encodeLE w (envGet env valVar))) := by
-    change (ptsTo base .full _ ∗ emp) = _
-    rw [sepConj_emp]
-    congr 1
-    simp [st, memStateSingleMut, memStateOfEntries, MemState.storeVal, MemState.writeSlice,
-      MemState.writeOrigin, spliceBytes, AtomSep.Pure.writeSlice, Val.encodeLE_length,
-      List.append_assoc]
-  rw [hPostEq]
-  exact hCont
+      wpOps arm64V4Arch .erased envCtx cfg ab onExit (.store w addrVar valVar :: rest) env k :=
+  wpOps_cons_store_slice_erased envCtx cfg ab onExit w addrVar valVar rest env k F base fullBs off
+    hAddr hBnd hCont
 
 theorem wpTerm_condBr_eval_erased (envCtx : Arm64EnvCtx) (bid : BlockId)
     (jump : BlockId → List Val → SepProp) (post tailPost : List Val → SepProp)

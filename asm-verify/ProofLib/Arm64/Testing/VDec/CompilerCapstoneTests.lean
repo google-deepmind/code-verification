@@ -947,10 +947,9 @@ private def bump_atomic_metricIR : IRFn :=
     blocks := [{ params := [.i64, .i64], ops := [.atomicRmw .ADD .X64 true 1 0], term := .ret [0] }] }
 
 private theorem bump_atomic_metric_decompiled :
-    checkFnDecompiled bump_atomic_metricAtom bump_atomic_metricMachCFG
-      bump_atomic_metricHints bump_atomic_metricIR = true :=
-  checkFnDecompiled_of_perBlock [([], bump_atomic_metricAtom.bytes)] [] [0]
-    (by decide +kernel) (.cons (by decide +kernel) .nil) (.cons (by decide +kernel) .nil)
+    checkFnDecompiledLse bump_atomic_metricAtom bump_atomic_metricMachCFG
+      bump_atomic_metricHints bump_atomic_metricIR = true := by
+  decide +kernel
 
 private theorem bump_atomic_metric_monadic_eq (symAddr : SymId → BitVec 64)
     (ab : AllocaId → BitVec 64) (p0 p1 : BitVec 64) :
@@ -960,15 +959,17 @@ private theorem bump_atomic_metric_monadic_eq (symAddr : SymId → BitVec 64)
 /-- End-to-end `AtomSep.AbiCallOk` for real Clang `-O2` `bump_atomic_metricAtom` (`ldaddal`). -/
 theorem bump_atomic_metric_abiCallOk {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (hctx : ctx ⊢ CodeAtomLoaded bump_atomic_metricAtom pl)
-    (v : BitVec 64) :
+    (hlse : ctx ⊢ cpuLse) (v : BitVec 64) :
     AbiCallOk onExit (pl.atomAddr bump_atomic_metricAtom.id) ctx (bumpAtomicMetricAbiSpec v) := by
-  refine liftFnAtom_monadic_sound bump_atomic_metricAtom bump_atomic_metricMachCFG
+  refine liftFnAtom_abi_sound_lse bump_atomic_metricAtom bump_atomic_metricMachCFG
     bump_atomic_metricHints bump_atomic_metricIR (calleeEnvEmpty pl [])
     (bumpAtomicMetricAbiSpec v) 2 1
-    (fun _ => []) (fun rb => [RWRegion.init rb.x0 (Arm64.leBytes64 v)])
-    (fun rb => ⌜MemWidth.X64.isAligned rb.x0 = true⌝ ∗ emp) (fun _ => 1)
-    hctx bump_atomic_metric_decompiled (by decide +kernel) rfl rfl rfl rfl {}
-    calleeAbiEnv_empty ?_ ?_
+    hctx hlse bump_atomic_metric_decompiled (by decide +kernel) rfl rfl rfl rfl {}
+    calleeAbiEnv_empty ?_
+  refine irFnOk_of_evalMonadicFuel (argCount := 2)
+    (roOf := fun _ => []) (rwIn := fun rb => [RWRegion.init rb.x0 (Arm64.leBytes64 v)])
+    (frameIn := fun rb => ⌜MemWidth.X64.isAligned rb.x0 = true⌝ ∗ emp) (fuelOf := fun _ => 1)
+    (by decide) ?_ ?_
   · intro rb; dsimp only [bumpAtomicMetricAbiSpec]
     refine pure_sepConj_elim_left fun hal => Entails.trans ?_ (bupd_intro _)
     simp only [rwRegionsOwn, regionsOwn, RWRegion.init, sepConj_emp]
@@ -1696,6 +1697,7 @@ theorem ir_pipeline_capstone_abiCallOk {onExit : ProcessOutcome → Prop} {pl : 
     (hctxTable : ctx ⊢ RODataAtomLoaded eval_opcode_switchTableAtom pl)
     (hctxClone : ctx ⊢ CodeAtomLoaded fold_lane_i64Atom pl)
     (hctxAtomic : ctx ⊢ CodeAtomLoaded bump_atomic_metricAtom pl)
+    (hlse : ctx ⊢ cpuLse)
     (hSymSwitch : pl.symAddr "eval_opcode_switch" = pl.atomAddr eval_opcode_switchAtom.id)
     (hSymClone : pl.symAddr "fold_lane_i64" = pl.atomAddr fold_lane_i64Atom.id)
     (hSymAtomic : pl.symAddr "bump_atomic_metric" = pl.atomAddr bump_atomic_metricAtom.id)
@@ -1705,7 +1707,7 @@ theorem ir_pipeline_capstone_abiCallOk {onExit : ProcessOutcome → Prop} {pl : 
     AbiCallOk onExit (pl.atomAddr run_ir_core_stageAtom.id) ctx (irPipelineCoreAbiSpec v) := by
   have hOkSwitch := eval_opcode_switch_abiCallOk (onExit := onExit) hctxSwitch hctxTable
   have hOkClone := fold_lane_i64_transfer_abiCallOk (onExit := onExit) hctxClone
-  have hOkAtomic := fun w => bump_atomic_metric_abiCallOk (onExit := onExit) hctxAtomic w
+  have hOkAtomic := fun w => bump_atomic_metric_abiCallOk (onExit := onExit) hctxAtomic hlse w
   have hcallees : CalleeAbiEnv onExit run_ir_core_stageAtom pl ctx 0
       run_ir_core_stageMachCFG.symSigs (irPipelineCallees pl) := by
     refine calleeAbiEnv_3

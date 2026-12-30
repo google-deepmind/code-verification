@@ -92,14 +92,14 @@ private theorem x86LocEnv_writeReg64_ne (rb : X86Regs) (r : Reg64) (v : BitVec 6
   cases l with
   | gpr r' => simp [x86LocEnv, X86Regs.readReg64, X86Regs.writeReg64,
       regFile_get_set_ne _ (fun h => hne (congrArg X86Loc.gpr h))]
-  | xmm _ => rfl
+  | xmm _ | ymmHi _ => rfl
   | flag f => cases f <;> rfl
 
 private theorem x86LocEnv_writeXmm_ne (rb : X86Regs) (x : XmmReg) (v : BitVec 128)
     {l : X86Loc} (hne : l ≠ .xmm x) :
     x86LocEnv (rb.writeXmm x v) l = x86LocEnv rb l := by
   cases l with
-  | gpr _ => rfl
+  | gpr _ | ymmHi _ => rfl
   | flag f => cases f <;> rfl
   | xmm x' => simp [x86LocEnv, X86Regs.readXmm, X86Regs.writeXmm,
       xmmFile_get_set_ne _ (fun h => hne (congrArg X86Loc.xmm h))]
@@ -209,7 +209,9 @@ private theorem step_mem_write_uninit_det {cfg : X86.RunCfg} {pc nextPc addr : B
        res.state.mem = s.mem.writeBytes addr bsNew ∧ res.state.fsBase = s.fsBase ∧
        res.state.gsBase = s.gsBase ∧ res.state.os = s.os ∧ res.undefGpr = 0#16 ∧
        res.undefFlags = X86.RFlagsMask.none))
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : X86.isLdmxcsr inst = false := by rfl) :
     X86.Reaches cfg pc (X86.codeAt pc bs ∗ X86.regsOwn rb ∗ X86.ptsToUninit addr n)
       (fun pc' => ⌜pc' = nextPc⌝ ∗ X86.regsOwn rb' ∗ X86.ptsTo addr .full bsNew) := by
   subst hn
@@ -219,7 +221,7 @@ private theorem step_mem_write_uninit_det {cfg : X86.RunCfg} {pc nextPc addr : B
       fun a => am ▸ X86.mem_writeBytes_anon s.mem addr bsNew a,
       fun i hi => am ▸ X86.mem_writeBytes_in s.mem addr bsNew hbound i hi,
       fun a ho => am ▸ X86.mem_writeBytes_cells_out s.mem addr bsNew hbound ho,
-      a4, a5, a6, a7, a8⟩) hdet)
+      a4, a5, a6, a7, a8⟩) hdet hnoHi32 hnoLdmxcsr)
 
 private theorem step_mem_read_det {cfg : X86.RunCfg} {pc nextPc addr : BitVec 64}
     {bs memBs : List (BitVec 8)} {inst : X86.Instr} {rb rb' : X86Regs} {q : Dfrac}
@@ -232,10 +234,12 @@ private theorem step_mem_read_det {cfg : X86.RunCfg} {pc nextPc addr : BitVec 64
        res.state.status = .Running ∧ res.state.rip = nextPc ∧ X86Regs.ofState res.state = rb' ∧
        res.state.mem = s.mem ∧ res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
        res.state.os = s.os ∧ res.undefGpr = 0#16 ∧ res.undefFlags = X86.RFlagsMask.none))
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl)
+    (hnoLdmxcsr : X86.isLdmxcsr inst = false := by rfl) :
     X86.Reaches cfg pc (X86.codeAt pc bs ∗ X86.regsOwn rb ∗ X86.ptsTo addr q memBs)
       (fun pc' => ⌜pc' = nextPc⌝ ∗ X86.regsOwn rb' ∗ X86.ptsTo addr q memBs) :=
-  reaches_strip_agreeExcept (X86.Reaches.step_mem_read hext hpos hle15 hdec heval hdet)
+  reaches_strip_agreeExcept (X86.Reaches.step_mem_read hext hpos hle15 hdec heval hdet hnoHi32 hnoLdmxcsr)
 
 /-! ## 2. Machine Single-Step Rules (`X86.Reaches`): SSE2 & Scalar FP -/
 
@@ -456,14 +460,16 @@ theorem step_movss_store {cfg : X86.RunCfg} {pc disp : BitVec 64} {bs : List (Bi
 theorem step_sse_fpBin_f64_reg {cfg : X86.RunCfg} {pc : BitVec 64} {bs : List (BitVec 8)}
     {op : SseFpBinOp} {dst src : XmmReg} {rb : X86Regs}
     (hext : cfg.prog.externAt? pc = none) (hpos : 1 ≤ bs.length) (hle15 : bs.length ≤ 15)
-    (hdec : X86.decode bs = some (.sseFpBin op .f64 dst (.xmm src), bs.length)) :
+    (hdec : X86.decode bs = some (.sseFpBin op .f64 dst (.xmm src), bs.length))
+    (hmx : X86.mxcsrModeSupported rb.mxcsr = true) :
     let old := rb.readXmm dst
     let (res, fl) := evalSseFpBin64 op (old.extractLsb' 0 64) ((rb.readXmm src).extractLsb' 0 64) (FpRoundMode.ofMxcsr rb.mxcsr)
     let rb' : X86Regs := { rb.writeXmm dst (X86.mergeLow64 old res) with mxcsr := rb.mxcsr ||| fl }
     X86.Reaches cfg pc (X86.codeAt pc bs ∗ X86.regsOwn rb)
       (fun pc' => ⌜pc' = pc + BitVec.ofNat 64 bs.length⌝ ∗ X86.regsOwn rb') :=
   X86.reaches_step_pure_det hext hpos hle15 hdec fun s hrun hrip hrb => by
-    subst hrb; cases op <;> (dsimp only [X86.execInstPure, X86.execInstWithSvc]; simp [X86.evalSseFpBin, X86.readXmmRm64,
+    subst hrb; dsimp only [X86Regs.ofState] at hmx
+    cases op <;> (dsimp only [X86.execInstPure, X86.execInstWithSvc]; simp [X86.evalSseFpBin, hmx, X86.readXmmRm64,
       X86.EvalResult.pure, X86.CpuState.writeXmm, X86.CpuState.readXmm, X86.CpuState.setMxcsr, X86.CpuState.setRip,
       X86Regs.ofState, X86Regs.writeXmm, X86Regs.readXmm, hrun, hrip])
 
@@ -471,7 +477,8 @@ theorem step_sse_fpBin_f64_reg {cfg : X86.RunCfg} {pc : BitVec 64} {bs : List (B
 theorem step_sse_fpCmp_f64_reg {cfg : X86.RunCfg} {pc : BitVec 64} {bs : List (BitVec 8)}
     {ordered : Bool} {lhs rhs : XmmReg} {rb : X86Regs}
     (hext : cfg.prog.externAt? pc = none) (hpos : 1 ≤ bs.length) (hle15 : bs.length ≤ 15)
-    (hdec : X86.decode bs = some (.sseFpCmp ordered .f64 lhs (.xmm rhs), bs.length)) :
+    (hdec : X86.decode bs = some (.sseFpCmp ordered .f64 lhs (.xmm rhs), bs.length))
+    (hmx : X86.mxcsrModeSupported rb.mxcsr = true) :
     let a := (rb.readXmm lhs).extractLsb' 0 64; let b := (rb.readXmm rhs).extractLsb' 0 64
     let r := if ordered then X86.comisd a b else X86.ucomisd a b
     let rf : X86.RFlags := { cf := r.cf, pf := r.pf, af := false, zf := r.zf, sf := false, of := false, df := rb.rflags.df }
@@ -479,22 +486,26 @@ theorem step_sse_fpCmp_f64_reg {cfg : X86.RunCfg} {pc : BitVec 64} {bs : List (B
     X86.Reaches cfg pc (X86.codeAt pc bs ∗ X86.regsOwn rb)
       (fun pc' => ⌜pc' = pc + BitVec.ofNat 64 bs.length⌝ ∗ X86.regsOwn rb') :=
   X86.reaches_step_pure_det hext hpos hle15 hdec fun s hrun hrip hrb => by
-    subst hrb; (dsimp only [X86.execInstPure, X86.execInstWithSvc]; simp [X86.evalSseFpCmp, X86.readXmmRm64, X86.EvalResult.pure,
+    subst hrb; dsimp only [X86Regs.ofState] at hmx
+    dsimp only [X86.execInstPure, X86.execInstWithSvc]
+    simp [X86.evalSseFpCmp, hmx, X86.readXmmRm64, X86.EvalResult.pure,
       X86.CpuState.readXmm, X86.CpuState.setRFlags, X86.CpuState.setMxcsr, X86.CpuState.setRip,
-      X86Regs.ofState, X86Regs.setRFlags, X86Regs.readXmm, hrun, hrip])
+      X86Regs.ofState, X86Regs.setRFlags, X86Regs.readXmm, hrun, hrip]
 
 /-- `cvtsi2sd xmm, r64/r32` single step. -/
 theorem step_cvtsi2sd_reg {cfg : X86.RunCfg} {pc : BitVec 64} {bs : List (BitVec 8)}
     {srcSz : OpSize} {dst : XmmReg} {src : Reg64} {rb : X86Regs}
     (hext : cfg.prog.externAt? pc = none) (hpos : 1 ≤ bs.length) (hle15 : bs.length ≤ 15)
-    (hdec : X86.decode bs = some (.cvtsi2s .f64 srcSz dst (.reg src), bs.length)) :
+    (hdec : X86.decode bs = some (.cvtsi2s .f64 srcSz dst (.reg src), bs.length))
+    (hmx : X86.mxcsrModeSupported rb.mxcsr = true) :
     let rm := FpRoundMode.ofMxcsr rb.mxcsr; let v := rb.readRegSize srcSz src
     let (res, fl) := if srcSz == .Q64 then X86.cvtsi2sd64 v rm else X86.cvtsi2sd32 (v.truncate 32) rm
     let rb' : X86Regs := { rb.writeXmm dst (X86.mergeLow64 (rb.readXmm dst) res) with mxcsr := rb.mxcsr ||| fl }
     X86.Reaches cfg pc (X86.codeAt pc bs ∗ X86.regsOwn rb)
       (fun pc' => ⌜pc' = pc + BitVec.ofNat 64 bs.length⌝ ∗ X86.regsOwn rb') :=
   X86.reaches_step_pure_det hext hpos hle15 hdec fun s hrun hrip hrb => by
-    subst hrb; cases srcSz <;> ((dsimp only [X86.execInstPure, X86.execInstWithSvc]; simp [X86.evalCvtSi2S, X86.readRmOperand,
+    subst hrb; dsimp only [X86Regs.ofState] at hmx
+    cases srcSz <;> ((dsimp only [X86.execInstPure, X86.execInstWithSvc]; simp [X86.evalCvtSi2S, hmx, X86.readRmOperand,
       X86.EvalResult.pure, X86.CpuState.readRegSize, X86.CpuState.readReg64, X86.CpuState.readReg32, X86.CpuState.readReg16, X86.CpuState.readReg8,
       X86.CpuState.writeXmm, X86.CpuState.readXmm, X86.CpuState.setMxcsr, X86.CpuState.setRip,
       X86Regs.ofState, X86Regs.readRegSize, X86Regs.readReg64, X86Regs.readReg32, X86Regs.readReg8, X86Regs.writeXmm, X86Regs.readXmm,
@@ -505,7 +516,8 @@ theorem step_cvtsi2sd_reg {cfg : X86.RunCfg} {pc : BitVec 64} {bs : List (BitVec
 theorem step_cvttsd2si_reg {cfg : X86.RunCfg} {pc : BitVec 64} {bs : List (BitVec 8)}
     {dstSz : OpSize} {dst : Reg64} {src : XmmReg} {rb : X86Regs}
     (hext : cfg.prog.externAt? pc = none) (hpos : 1 ≤ bs.length) (hle15 : bs.length ≤ 15)
-    (hdec : X86.decode bs = some (.cvtts2si .f64 dstSz dst (.xmm src), bs.length)) :
+    (hdec : X86.decode bs = some (.cvtts2si .f64 dstSz dst (.xmm src), bs.length))
+    (hmx : X86.mxcsrModeSupported rb.mxcsr = true) :
     let v := (rb.readXmm src).extractLsb' 0 64
     let (out64, fl) :=
       if dstSz == .Q64 then X86.cvtsd2si64 v .RTZ
@@ -514,9 +526,16 @@ theorem step_cvttsd2si_reg {cfg : X86.RunCfg} {pc : BitVec 64} {bs : List (BitVe
     X86.Reaches cfg pc (X86.codeAt pc bs ∗ X86.regsOwn rb)
       (fun pc' => ⌜pc' = pc + BitVec.ofNat 64 bs.length⌝ ∗ X86.regsOwn rb') :=
   X86.reaches_step_pure_det hext hpos hle15 hdec fun s hrun hrip hrb => by
-    cases dstSz <;> (refine ⟨hrun, by (dsimp only [X86.execInstPure, X86.execInstWithSvc]; simp [X86.evalCvtS2Si, X86.readXmmRm64, X86.EvalResult.pure,
-      X86.CpuState.writeRegSize, X86.CpuState.writeReg64, X86.CpuState.writeReg32, X86.CpuState.writeReg16, X86.CpuState.writeReg8,
-      X86.CpuState.setMxcsr, X86.CpuState.setRip, hrip]), ?_, rfl, rfl, rfl, rfl, rfl, rfl⟩; rw [← hrb]; apply X86Regs.ext <;> rfl)
+    subst hrb; dsimp only [X86Regs.ofState] at hmx
+    cases dstSz <;> (
+      dsimp only [X86.execInstPure, X86.execInstWithSvc]
+      simp [X86.evalCvtS2Si, hmx, X86.readXmmRm64, X86.EvalResult.pure,
+        X86.CpuState.writeRegSize, X86.CpuState.writeReg64, X86.CpuState.writeReg32,
+        X86.CpuState.writeReg16, X86.CpuState.writeReg8, X86.CpuState.setMxcsr,
+        X86.CpuState.setRip, X86.CpuState.readXmm, X86Regs.ofState, X86Regs.readXmm,
+        X86Regs.writeRegSize, X86Regs.writeReg64, X86Regs.writeReg32, X86Regs.writeReg8,
+        hrun, hrip]
+      exact ⟨rfl, rfl⟩)
 
 /-! ## 3. `.classicCt` Constant-Time Effect Soundness & `.varTime` Fail-Closed Proofs -/
 
@@ -1156,9 +1175,10 @@ theorem l1_rule_sse_fpBin_f64_reg_erased (ctx : X86L1Ctx x86SimdV4Arch)
     (hext : ctx.runCfg.prog.externAt? pc = none) (hpos : 1 ≤ bs.length) (hle15 : bs.length ≤ 15)
     (hdec : X86.decode bs = some (.sseFpBin op .f64 dst (.xmm src), bs.length))
     (hrid : sseFpBin64RawId? op = some rid) (hDst : locMap (.xmm dst) = some vDst) (hSrc : locMap (.xmm src) = some vSrc) :
-    X86L1StepSimG ctx (X86.codeAt pc bs) pc (fun rb _ => FpRoundMode.ofMxcsr rb.mxcsr = FpRoundMode.ofMxcsr ctx.v4Cfg.mxcsr)
+    X86L1StepSimG ctx (X86.codeAt pc bs) pc
+      (fun rb _ => X86.mxcsrModeSupported rb.mxcsr = true ∧ FpRoundMode.ofMxcsr rb.mxcsr = FpRoundMode.ofMxcsr ctx.v4Cfg.mxcsr)
       (fun pc' _ _ => pc' = pc + BitVec.ofNat 64 bs.length) locMap (pushBindLoc locMap (.xmm dst)) [.isaRaw rid [vDst, vSrc]] := by
-  intro rb env k hrm; refine l1_start fun hag => ?_
+  intro rb env k ⟨hmx, hrm⟩; refine l1_start fun hag => ?_
   let old := rb.readXmm dst; let pair := evalSseFpBin64 op (old.extractLsb' 0 64) ((rb.readXmm src).extractLsb' 0 64) (FpRoundMode.ofMxcsr rb.mxcsr)
   have hTabRel : x86SimdRawTable rid = some (.pureDet, .varTime, [.v128]) ∧
       x86SimdRawRel ctx.v4Cfg rid (envGetList env [vDst, vSrc]) [.v128 (X86.mergeLow64 old pair.1)] := by
@@ -1167,9 +1187,9 @@ theorem l1_rule_sse_fpBin_f64_reg_erased (ctx : X86L1Ctx x86SimdV4Arch)
       x86EnvAgrees_lookup_xmm hag hDst, x86EnvAgrees_lookup_xmm hag hSrc, argAt, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, Val.as128, old, pair, hrm]⟩
   refine X86.Reaches.mono_pre (X86.sepConj_mono_right _ (X86.sepConj_mono_right _ (X86.sepConj_mono_right _
     (wpOp_isaRaw_erased_elim ctx hlm rid [.v128] [vDst, vSrc] env k _ hTabRel.1 hTabRel.2 rfl))))
-    (reaches_lift_det (step_sse_fpBin_f64_reg hext hpos hle15 hdec) (x86EnvAgrees_pushBind hag
+    (reaches_lift_det (step_sse_fpBin_f64_reg hext hpos hle15 hdec hmx) (x86EnvAgrees_pushBind hag
       (by simp [x86LocEnv, X86Regs.readXmm, X86Regs.writeXmm, xmmFile_get_set_eq, old, pair, evalSseFpBin64])
-      (fun l' hne _ => by cases l' with | gpr _ => rfl | flag f => cases f <;> rfl | xmm x => simp [x86LocEnv, X86Regs.readXmm, X86Regs.writeXmm, xmmFile_get_set_ne _ (fun h => hne (congrArg X86Loc.xmm h))])) rfl)
+      (fun l' hne _ => by cases l' with | gpr _ | ymmHi _ => rfl | flag f => cases f <;> rfl | xmm x => simp [x86LocEnv, X86Regs.readXmm, X86Regs.writeXmm, xmmFile_get_set_ne _ (fun h => hne (congrArg X86Loc.xmm h))])) rfl)
 
 /-- Clean `.erased`-mode L0 → L1 rule for `ucomisd xmm, xmm` (updates `cf, pf, af, zf, sf, of`). -/
 theorem l1_rule_ucomisd_reg_erased (ctx : X86L1Ctx x86SimdV4Arch) (hlm : ctx.lm = .erased)
@@ -1179,9 +1199,10 @@ theorem l1_rule_ucomisd_reg_erased (ctx : X86L1Ctx x86SimdV4Arch) (hlm : ctx.lm 
     (hLhs : locMap (.xmm lhs) = some vLhs) (hRhs : locMap (.xmm rhs) = some vRhs) :
     let locMap' := setLocsMap (shiftLocMap 6 locMap)
       [(.flag .of, 0), (.flag .sf, 1), (.flag .zf, 2), (.flag .af, 3), (.flag .pf, 4), (.flag .cf, 5)]
-    X86L1StepSim ctx (X86.codeAt pc bs) pc (fun pc' _ _ => pc' = pc + BitVec.ofNat 64 bs.length)
+    X86L1StepSimG ctx (X86.codeAt pc bs) pc (fun rb _ => X86.mxcsrModeSupported rb.mxcsr = true)
+      (fun pc' _ _ => pc' = pc + BitVec.ofNat 64 bs.length)
       locMap locMap' [.isaRaw rawUcomisd [vLhs, vRhs]] := by
-  dsimp only; intro rb env k _; refine l1_start fun hag => ?_
+  dsimp only; intro rb env k hmx; refine l1_start fun hag => ?_
   let c := X86.ucomisd ((rb.readXmm lhs).extractLsb' 0 64) ((rb.readXmm rhs).extractLsb' 0 64)
   let outs : List Val := [.bool c.cf, .bool c.pf, .bool false, .bool c.zf, .bool false, .bool false]
   have hRel : x86SimdRawRel ctx.v4Cfg rawUcomisd (envGetList env [vLhs, vRhs]) outs := by
@@ -1189,12 +1210,12 @@ theorem l1_rule_ucomisd_reg_erased (ctx : X86L1Ctx x86SimdV4Arch) (hlm : ctx.lm 
       argAt, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, Val.as128, outs, c]
   refine X86.Reaches.mono_pre (X86.sepConj_mono_right _ (X86.sepConj_mono_right _ (X86.sepConj_mono_right _
     (wpOp_isaRaw_erased_elim ctx hlm rawUcomisd _ [vLhs, vRhs] env k outs rfl hRel rfl))))
-    (reaches_lift_det (step_sse_fpCmp_f64_reg hext hpos hle15 hdec) (x86EnvAgrees_update hag (xs := outs.reverse)
+    (reaches_lift_det (step_sse_fpCmp_f64_reg hext hpos hle15 hdec hmx) (x86EnvAgrees_update hag (xs := outs.reverse)
       (us := [(.flag .of, 0), (.flag .sf, 1), (.flag .zf, 2), (.flag .af, 3), (.flag .pf, 4), (.flag .cf, 5)])
       (fun l w hm => by
         simp only [List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hm
         rcases hm with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> simp [outs, x86LocEnv, X86Regs.setRFlags, envGet, c])
-      (fun l hn _ => by cases l with | gpr _ => rfl | xmm _ => rfl | flag f => cases f <;> first | rfl | (exfalso; first | (apply hn 5; simp; done) | (apply hn 4; simp; done) | (apply hn 3; simp; done) | (apply hn 2; simp; done) | (apply hn 1; simp; done) | (apply hn 0; simp; done)))) rfl)
+      (fun l hn _ => by cases l with | gpr _ | xmm _ | ymmHi _ => rfl | flag f => cases f <;> first | rfl | (exfalso; first | (apply hn 5; simp; done) | (apply hn 4; simp; done) | (apply hn 3; simp; done) | (apply hn 2; simp; done) | (apply hn 1; simp; done) | (apply hn 0; simp; done)))) rfl)
 
 /-- Clean `.erased`-mode L0 → L1 rule for `cvtsi2sd xmm, r64` (under matching MXCSR rounding mode). -/
 theorem l1_rule_cvtsi2sd64_reg_erased (ctx : X86L1Ctx x86SimdV4Arch) (hlm : ctx.lm = .erased)
@@ -1202,10 +1223,11 @@ theorem l1_rule_cvtsi2sd64_reg_erased (ctx : X86L1Ctx x86SimdV4Arch) (hlm : ctx.
     (hext : ctx.runCfg.prog.externAt? pc = none) (hpos : 1 ≤ bs.length) (hle15 : bs.length ≤ 15)
     (hdec : X86.decode bs = some (.cvtsi2s .f64 .Q64 dst (.reg src), bs.length))
     (hDst : locMap (.xmm dst) = some vDst) (hSrc : locMap (.gpr src) = some vSrc) :
-    X86L1StepSimG ctx (X86.codeAt pc bs) pc (fun rb _ => FpRoundMode.ofMxcsr rb.mxcsr = FpRoundMode.ofMxcsr ctx.v4Cfg.mxcsr)
+    X86L1StepSimG ctx (X86.codeAt pc bs) pc
+      (fun rb _ => X86.mxcsrModeSupported rb.mxcsr = true ∧ FpRoundMode.ofMxcsr rb.mxcsr = FpRoundMode.ofMxcsr ctx.v4Cfg.mxcsr)
       (fun pc' _ _ => pc' = pc + BitVec.ofNat 64 bs.length) locMap (pushBindLoc locMap (.xmm dst)) [.isaRaw rawCvtsi2sd64 [vDst, vSrc]] := by
-  intro rb env k hrm; refine l1_start fun hag => ?_
-  have hStep := step_cvtsi2sd_reg (cfg := ctx.runCfg) (rb := rb) hext hpos hle15 hdec
+  intro rb env k ⟨hmx, hrm⟩; refine l1_start fun hag => ?_
+  have hStep := step_cvtsi2sd_reg (cfg := ctx.runCfg) (rb := rb) hext hpos hle15 hdec hmx
   simp only [show (OpSize.Q64 == OpSize.Q64) = true from rfl, ↓reduceIte] at hStep
   let pair := X86.cvtsi2sd64 (rb.readReg64 src) (FpRoundMode.ofMxcsr rb.mxcsr)
   have hRel : x86SimdRawRel ctx.v4Cfg rawCvtsi2sd64 (envGetList env [vDst, vSrc]) [.v128 (X86.mergeLow64 (rb.readXmm dst) pair.1)] := by
@@ -1215,17 +1237,18 @@ theorem l1_rule_cvtsi2sd64_reg_erased (ctx : X86L1Ctx x86SimdV4Arch) (hlm : ctx.
     (wpOp_isaRaw_erased_elim ctx hlm rawCvtsi2sd64 [.v128] [vDst, vSrc] env k _ rfl hRel rfl))))
     (reaches_lift_det hStep (x86EnvAgrees_pushBind hag
       (by simp [x86LocEnv, X86Regs.readXmm, X86Regs.writeXmm, X86Regs.readRegSize, xmmFile_get_set_eq, pair])
-      (fun l' hne _ => by cases l' with | gpr _ => rfl | flag f => cases f <;> rfl | xmm x => simp [x86LocEnv, X86Regs.readXmm, X86Regs.writeXmm, xmmFile_get_set_ne _ (fun h => hne (congrArg X86Loc.xmm h))])) rfl)
+      (fun l' hne _ => by cases l' with | gpr _ | ymmHi _ => rfl | flag f => cases f <;> rfl | xmm x => simp [x86LocEnv, X86Regs.readXmm, X86Regs.writeXmm, xmmFile_get_set_ne _ (fun h => hne (congrArg X86Loc.xmm h))])) rfl)
 
 /-- Clean `.erased`-mode L0 → L1 rule for `cvttsd2si r64, xmm` (always RTZ, independent of MXCSR). -/
 theorem l1_rule_cvttsd2si64_reg_erased (ctx : X86L1Ctx x86SimdV4Arch) (hlm : ctx.lm = .erased)
     {pc : BitVec 64} {bs : List (BitVec 8)} {dst : Reg64} {src : XmmReg} {locMap : X86LocMap} {vSrc : VarId}
     (hext : ctx.runCfg.prog.externAt? pc = none) (hpos : 1 ≤ bs.length) (hle15 : bs.length ≤ 15)
     (hdec : X86.decode bs = some (.cvtts2si .f64 .Q64 dst (.xmm src), bs.length)) (hSrc : locMap (.xmm src) = some vSrc) :
-    X86L1StepSim ctx (X86.codeAt pc bs) pc (fun pc' _ _ => pc' = pc + BitVec.ofNat 64 bs.length)
+    X86L1StepSimG ctx (X86.codeAt pc bs) pc (fun rb _ => X86.mxcsrModeSupported rb.mxcsr = true)
+      (fun pc' _ _ => pc' = pc + BitVec.ofNat 64 bs.length)
       locMap (pushBindLoc locMap (.gpr dst)) [.isaRaw rawCvttsd2si64 [vSrc]] := by
-  intro rb env k _; refine l1_start fun hag => ?_
-  have hStep := step_cvttsd2si_reg (cfg := ctx.runCfg) (rb := rb) hext hpos hle15 hdec
+  intro rb env k hmx; refine l1_start fun hag => ?_
+  have hStep := step_cvttsd2si_reg (cfg := ctx.runCfg) (rb := rb) hext hpos hle15 hdec hmx
   simp only [show (OpSize.Q64 == OpSize.Q64) = true from rfl, ↓reduceIte] at hStep
   let pair := X86.cvtsd2si64 ((rb.readXmm src).extractLsb' 0 64) .RTZ
   have hRel : x86SimdRawRel ctx.v4Cfg rawCvttsd2si64 (envGetList env [vSrc]) [.int .w64 pair.1] := by
@@ -1234,7 +1257,7 @@ theorem l1_rule_cvttsd2si64_reg_erased (ctx : X86L1Ctx x86SimdV4Arch) (hlm : ctx
     (wpOp_isaRaw_erased_elim ctx hlm rawCvttsd2si64 [.int .w64] [vSrc] env k _ rfl hRel rfl))))
     (reaches_lift_det hStep (x86EnvAgrees_pushBind hag
       (by simp [x86LocEnv, X86Regs.readReg64, X86Regs.writeRegSize, X86Regs.writeReg64, regFile_get_set_eq, pair])
-      (fun l' hne _ => by cases l' with | xmm _ => rfl | flag f => cases f <;> rfl | gpr r => simp [x86LocEnv, X86Regs.readReg64, X86Regs.writeRegSize, X86Regs.writeReg64, regFile_get_set_ne _ (fun h => hne (congrArg X86Loc.gpr h))])) rfl)
+      (fun l' hne _ => by cases l' with | xmm _ | ymmHi _ => rfl | flag f => cases f <;> rfl | gpr r => simp [x86LocEnv, X86Regs.readReg64, X86Regs.writeRegSize, X86Regs.writeReg64, regFile_get_set_ne _ (fun h => hne (congrArg X86Loc.gpr h))])) rfl)
 
 /-- Under `x86SimdV4Arch` in `.traced` CT mode, every `.varTime` scalar FP `RawId` fails closed
     to `X86.pure False`. -/

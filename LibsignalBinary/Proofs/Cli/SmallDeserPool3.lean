@@ -24,9 +24,7 @@ public import LibsignalBinary.Proofs.Cli.HandshakeBase -- proof-setup: allow-pub
 public import LibsignalBinary.Proofs.Common.PoolPotentialCoreRatchet -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Common.PoolPotentialCore
 import LibsignalBinary.Proofs.Common.PoolPotentialCoreWire
-import ProofLib.Arm64.V5
-import GeneratedLean.VDec.CliV5SmallDeserPool31Decomp
-import GeneratedLean.VDec.CliV5SmallDeserPool32Decomp
+import ProofLib.Arm64.Object.PlacementTransport
 
 /-! # Spatial `DeserPoolHeap`, `mkDeserPoolIface`, & Small-64 Allocators (`Cli.SmallDeserPool3`)
 
@@ -39,19 +37,11 @@ set_option autoImplicit false
 public section
 namespace LibsignalBinary.Proofs.Cli.SmallDeserPool3
 
-open Arm64 (BitfieldOp USER_VA_LIMIT)
+open Arm64 (USER_VA_LIMIT)
 open Arm64.Process (ProcessOutcome)
-open ProofLib.V4 ProofLib.Core.V5 ProofLib.Arm64.V4 ProofLib.Arm64.V5
-open GeneratedLean.VDec.CliV5SmallDeserPool31Decomp (
-  cliSmallDeserPool31_ccTable cliSmallDeserPool31_hints cliSmallDeserPool31_l2
-  cliSmallDeserPool31_lowerSoundWith_liveVeneers)
-open GeneratedLean.VDec.CliV5SmallDeserPool32Decomp (
-  cliSmallDeserPool32_ccTable cliSmallDeserPool32_hints cliSmallDeserPool32_l2
-  cliSmallDeserPool32_lowerSoundWith)
 open AtomSep (SepProp SepPersistent Entails Dfrac GName AbiSpec AbiCallOk Reaches
   StackBelow ptsTo ptsToU64 ptsToUninit regsOwn
-  sepExists_intro sepExists_elim pure_sepConj_elim_left pure_sepConj_intro_left
-  sepConj_mono_right)
+  sepExists_intro sepExists_elim pure_sepConj_elim_left pure_sepConj_intro_left)
 open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.MuslRust (MuslAllocVmaDepsIfaceAt)
 open VerifiedLibraries.Mallocng (Gib2IfacePred MallocngPlacement MallocngDepsIfaceAt MallocngIface
@@ -60,8 +50,10 @@ open VerifiedLibraries.Mallocng (Gib2IfacePred MallocngPlacement MallocngDepsIfa
   mallocOpenPoolStepSpecAt reallocAtom libc_reallocAtom freeAtom libc_freeAtom nontrivial_freeAtom
   malloc_size_classesAtom debruijn32_5048Atom)
 open VerifiedLibraries.Mallocng.Pure (GroupDesc mallocPhysCost mallocSlotsCost)
-open VerifiedLibraries.RustStd (rustAllocSym rustNoAllocShimSpec_frameX16 rustNoAllocShimSpec_frameX30)
-open VerifiedLibraries.RustStd.Pure (rawVecGrowCap rawVecGrowCap_ge_req rawVecGrowCap_ge_eight)
+open VerifiedLibraries.RustStd (rustAllocSym rustAllocPoolSpec
+  allocFinishGrowFreshPoolSpec allocDoReserveFreshPoolSpec
+  alloc_finish_grow_fresh_pool_atom_ok alloc_do_reserve_fresh_pool_atom_ok)
+open VerifiedLibraries.RustStd.Pure (rawVecGrowCap)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimePlacement RuntimeLoadedCtx RuntimeSatisfiesModule)
 open LibsignalBinary.Proofs.Wire.Spec (WireSatisfiesModule WireLoadedCtx)
 open LibsignalBinary.Proofs.Spqr.Varint (decodeVarintSlowAtom spqrDecodeVarintSlowSym)
@@ -70,8 +62,7 @@ open LibsignalBinary.Proofs.Protocol.DefsLayout (ProstDecodeErrorInnerOwn)
 open LibsignalBinary.Proofs.Protocol.DefsSpecsWire (ProtocolExtWire decodeVarintSlowCallSpec)
 open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (CliHrmPlacement CliHrmLoadedCtx)
 open LibsignalBinary.Proofs.Cli.HandshakeBase (handshakeFinishGrowAtom handshakeDoReserveAtom
-  hrm_ctx_finish_grow hrm_ctx_do_reserve getLsbD_63_false_of_toNat_lt
-  reaches_contradict_false reaches_pure_4th ptsToU64_pair_eq)
+  hrm_ctx_finish_grow hrm_ctx_do_reserve)
 open LibsignalBinary.Proofs.Common.PoolPotentialCore (mallocngHeapP_rebudget gib2PoolCtx
   gib2Pool_ctx_atoms gib2Pool_libc_malloc_ok gib2Pool_malloc_ok gib2Pool_libc_free_blk_ok
   mkGib2PoolIface rust_alloc_of_malloc_open_ok)
@@ -287,9 +278,6 @@ theorem rust_alloc_small64_deserPool_ok {onExit : ProcessOutcome → Prop} {pl :
 
 /-! ## 3. Generic Small-64 `finish_grow` & `do_reserve_and_handle` Contracts -/
 
-attribute [local simp] rustNoAllocShimSpec_frameX16 rustNoAllocShimSpec_frameX30
-  rdlAllocSmall64Spec_frameX16 rdlAllocSmall64Spec_frameX30
-
 @[expose] def finishGrowU8Small64Spec (heap : Nat → Nat → SepProp)
     (block : BitVec 64 → Nat → SepProp) (outPtr : BitVec 64)
     (physAvail slotsAvail allocStackNeed : Nat) : AbiSpec where
@@ -335,35 +323,76 @@ theorem rawVecGrowCap_zero_le_64 {req : Nat} (h : req ≤ 64) : rawVecGrowCap 0 
   unfold rawVecGrowCap VerifiedLibraries.RustStd.Pure.MIN_NON_ZERO_CAP_U8
   simp only [Nat.max_def]; split <;> split <;> omega
 
-private theorem entails_ctx_pure {ctx R Q : SepProp} {φ : Prop}
-    (h : φ → (ctx ∗ R) ⊢ Q) : (ctx ∗ ⌜φ⌝ ∗ R) ⊢ Q :=
-  Entails.trans (by sep_perm) (pure_sepConj_elim_left h)
+private abbrev allocFgAtom :=
+  VerifiedLibraries.RustStd.rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growB7Atom
+private abbrev allocDrAtom :=
+  VerifiedLibraries.RustStd.rINvNvMs2_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalEBaAtom
 
-private theorem abiCallOk_false {onExit : ProcessOutcome → Prop} (addr : BitVec 64) (ctx : SepProp) :
-    AbiCallOk onExit addr ctx { stackNeed := 0, pre := fun _ => ⌜False⌝, post := fun _ _ => ⌜False⌝ } := by
-  apply AbiCallOk.of_exact_stack; intro rb _
-  exact Reaches.mono_pre (by sep_perm) (Reaches.pure_left False.elim)
+private def hrmTwinIdMap (id : AtomSep.ObjLink.AtomId) : AtomSep.ObjLink.AtomId :=
+  if id == allocFgAtom.id then handshakeFinishGrowAtom.id
+  else if id == allocDrAtom.id then handshakeDoReserveAtom.id
+  else id
 
-private theorem ab_plus8_props {a : BitVec 64} (hal : a.toNat % 16 = 0) (h32 : a.toNat + 32 ≤ 2 ^ 64) :
-    (a + 8#64) ≠ 0#64 ∧ (a + 8#64).toNat % 8 = 0 ∧ (a + 8#64).toNat + 24 ≤ 2 ^ 64 := by
-  have hadd : (a + 8#64).toNat = a.toNat + 8 := by
-    rw [BitVec.toNat_add]; change (a.toNat + 8) % 2 ^ 64 = a.toNat + 8
-    exact Nat.mod_eq_of_lt (by omega)
-  refine ⟨fun heq => ?_, by omega, by omega⟩
-  have hz : (a + 8#64).toNat = 0 := by rw [heq]; rfl
-  omega
+private abbrev hrmTwinPl (pl : LinkPlacement) : LinkPlacement :=
+  AtomSep.ObjLink.pullPlacement0 pl hrmTwinIdMap id
 
-private theorem frameChunksAbLayout_align16_64 {chunks : List FrameChunk}
-    {ab : AllocaId → BitVec 64} (h : FrameChunksAbLayout 64 chunks ab)
-    (hoff : frameChunkAllocaOff 64 chunks 0 = -64) : (ab 0).toNat % 16 = 0 := by
-  rcases h with ⟨sp0, hsp_al, hrel⟩
-  have heq : ab 0 = sp0 + (-64#64 : BitVec 64) := by
-    have := congrFun hrel 0
-    dsimp only [frameChunksAb] at this
-    dsimp only [frameChunkAllocaOff] at hoff
-    rw [hoff] at this
-    exact this
-  rw [heq]; bv_omega
+private theorem hrmTwinPl_addr_fg (pl : LinkPlacement) :
+    (hrmTwinPl pl).atomAddr allocFgAtom.id = pl.atomAddr handshakeFinishGrowAtom.id := by
+  simp [hrmTwinPl, hrmTwinIdMap]
+
+private theorem hrmTwinPl_addr_dr (pl : LinkPlacement) :
+    (hrmTwinPl pl).atomAddr allocDrAtom.id = pl.atomAddr handshakeDoReserveAtom.id := by
+  have hne : (allocDrAtom.id == allocFgAtom.id) = false := by decide +kernel
+  simp [hrmTwinPl, hrmTwinIdMap, hne]
+
+private theorem hrmTwinPl_ven_fg (pl : LinkPlacement) (off : Nat) :
+    (hrmTwinPl pl).veneerAt allocFgAtom.id off = pl.veneerAt handshakeFinishGrowAtom.id off := by
+  simp [hrmTwinPl, hrmTwinIdMap]
+
+private theorem hrmTwinPl_ven_dr (pl : LinkPlacement) (off : Nat) :
+    (hrmTwinPl pl).veneerAt allocDrAtom.id off = pl.veneerAt handshakeDoReserveAtom.id off := by
+  have hne : (allocDrAtom.id == allocFgAtom.id) = false := by decide +kernel
+  simp [hrmTwinPl, hrmTwinIdMap, hne]
+
+private theorem hrm_fg_twin_loaded (pl : LinkPlacement) :
+    CodeAtomLoaded handshakeFinishGrowAtom pl ⊢ CodeAtomLoaded allocFgAtom (hrmTwinPl pl) := by
+  rw [AtomSep.ObjLink.CodeAtomLoaded.retag0_eq (canon := allocFgAtom) (idMap := hrmTwinIdMap) (symMap := id)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)]
+  exact Entails.rfl
+
+private theorem hrm_dr_twin_loaded (pl : LinkPlacement) :
+    CodeAtomLoaded handshakeDoReserveAtom pl ⊢ CodeAtomLoaded allocDrAtom (hrmTwinPl pl) := by
+  rw [AtomSep.ObjLink.CodeAtomLoaded.retag0_eq (canon := allocDrAtom) (idMap := hrmTwinIdMap) (symMap := id)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)]
+  exact Entails.rfl
+
+private theorem abiConseq {onExit : ProcessOutcome → Prop} {entry : BitVec 64} {ctx : SepProp}
+    {spec spec' : AbiSpec} (hok : AbiCallOk onExit entry ctx spec)
+    (hpre : ∀ rb, spec'.pre rb ⊢ spec.pre rb)
+    (hpost : ∀ rb rb', spec.post rb rb' ⊢ spec'.post rb rb')
+    (hneed : spec.stackNeed ≤ spec'.stackNeed := by exact Nat.le_refl _) :
+    AbiCallOk onExit entry ctx spec' :=
+  AbiCallOk.conseq hneed hpre hpost hok
+
+private theorem rdlAllocSmall64_to_pool {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp}
+    {heap : Nat → Nat → SepProp} {block : BitVec 64 → Nat → SepProp}
+    {physAvail slotsAvail allocStackNeed : Nat}
+    (halloc : AbiCallOk onExit (pl.symAddr rustAllocSym) ctx
+      (rdlAllocSmall64Spec heap block physAvail slotsAvail allocStackNeed)) :
+    AbiCallOk onExit ((hrmTwinPl pl).symAddr rustAllocSym) ctx
+      (rustAllocPoolSpec (heap physAvail slotsAvail)
+        (fun _ => heap (physAvail - DESER_SMALL_ALLOC_PHYS) (slotsAvail - DESER_SMALL_ALLOC_SLOTS))
+        block (fun req align => req ≤ 64 ∧ align = 1 ∧
+          DESER_SMALL_ALLOC_PHYS ≤ physAvail ∧ DESER_SMALL_ALLOC_SLOTS ≤ slotsAvail)
+        allocStackNeed) :=
+  abiConseq halloc
+    (fun rb => by
+      dsimp only [rustAllocPoolSpec, rdlAllocSmall64Spec]
+      refine pure_sepConj_elim_left fun ⟨h1, _, _, _, h64, hal1, hp, hs⟩ => ?_
+      have hx1 : rb.x1 = 1#64 := by apply BitVec.eq_of_toNat_eq; exact hal1
+      exact pure_sepConj_intro_left ⟨h1, h64, hx1, hp, hs⟩ Entails.rfl)
+    (fun _ _ => Entails.rfl)
 
 theorem handshake_finish_grow_small64_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -375,138 +404,33 @@ theorem handshake_finish_grow_small64_ok {onExit : ProcessOutcome → Prop} {pl 
       (rdlAllocSmall64Spec heap block physAvail slotsAvail allocStackNeed)) :
     AbiCallOk onExit (pl.atomAddr handshakeFinishGrowAtom.id) ctx
       (finishGrowU8Small64Spec heap block outPtr physAvail slotsAvail allocStackNeed) := by
-  have hcode : ctx ⊢ CodeAtomLoaded handshakeFinishGrowAtom pl := hrm_ctx_finish_grow hctx
-  have hven : ctx ⊢ AtomSep.ABI.V2.AtomVeneersLoaded handshakeFinishGrowAtom pl :=
-    Entails.trans (by sep_cancel : ctx ⊢ AtomSep.emp)
-      (AtomSep.ABI.V2.atomVeneersLoaded_of_noVeneers (hpl.no_veneers handshakeFinishGrowAtom.id))
-  have hshim := hrt.rust_no_alloc_shim_ok (onExit := onExit) hrt_ctx
-  let preFalse : List (BitVec 64) → SepProp := fun _ => ⌜False⌝
-  let postFalse : List (BitVec 64) → List (BitVec 64) → SepProp := fun _ _ => ⌜False⌝
-  let preShim : List (BitVec 64) → SepProp := fun _ => AtomSep.emp
-  let postShim : List (BitVec 64) → List (BitVec 64) → SepProp := fun _ _ => AtomSep.emp
-  let preAlloc : List (BitVec 64) → SepProp := fun xs =>
-    match xs with
-    | [x0, x1] =>
-      ⌜1 ≤ x0.toNat ∧ x0.toNat ≤ 64 ∧ x1 = 1#64 ∧
-        DESER_SMALL_ALLOC_PHYS ≤ physAvail ∧ DESER_SMALL_ALLOC_SLOTS ≤ slotsAvail⌝ ∗
-      heap physAvail slotsAvail
-    | _ => ⌜False⌝
-  let postAlloc : List (BitVec 64) → List (BitVec 64) → SepProp := fun xs rs =>
-    match xs, rs with
-    | [x0, _], [r0] =>
-      ⌜r0 ≠ 0#64 ∧ r0.toNat % 16 = 0 ∧
-        r0.toNat + x0.toNat ≤ USER_VA_LIMIT ∧ r0.toNat + x0.toNat ≤ 2 ^ 64⌝ ∗
-      ptsToUninit r0 x0.toNat ∗ block r0 x0.toNat ∗
-      heap (physAvail - DESER_SMALL_ALLOC_PHYS) (slotsAvail - DESER_SMALL_ALLOC_SLOTS)
-    | _, _ => ⌜False⌝
-  let callees : List (Arm64ExtCallee onExit ctx cliSmallDeserPool32_ccTable .sysv) :=
-    [ Arm64ExtCallee.ofAbiCallOk 0 1 4 1 (pl.symAddr VerifiedLibraries.RustStd.rustReallocSym)
-        preFalse postFalse (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) (abiCallOk_false _ ctx),
-      Arm64ExtCallee.ofAbiCallOk 1 2 0 0 (pl.symAddr VerifiedLibraries.RustStd.rustNoAllocShimSym)
-        preShim postShim (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) hshim,
-      Arm64ExtCallee.ofAbiCallOk 2 3 2 1 (pl.symAddr rustAllocSym)
-        preAlloc postAlloc
-        (fun rb => by dsimp only [preAlloc, aapcs64GprVals, rdlAllocSmall64Spec]; exact Entails.rfl)
-        (fun rb rb' => by dsimp only [postAlloc, aapcs64GprVals, rdlAllocSmall64Spec]; exact Entails.rfl)
-        halloc ]
-  let preFn : List (BitVec 64) → SepProp := fun xs =>
-    match xs with
-    | [x0, x1, _, x3] =>
-      ⌜x0 = outPtr ∧ outPtr ≠ 0#64 ∧ outPtr.toNat % 8 = 0 ∧ outPtr.toNat + 24 ≤ 2 ^ 64 ∧
-        x1 = 0#64 ∧ 1 ≤ x3.toNat ∧ x3.toNat ≤ 64 ∧
-        DESER_SMALL_ALLOC_PHYS ≤ physAvail ∧ DESER_SMALL_ALLOC_SLOTS ≤ slotsAvail⌝ ∗
-      ptsToUninit outPtr 24 ∗ heap physAvail slotsAvail
-    | _ => ⌜False⌝
-  let postFn : List (BitVec 64) → List (BitVec 64) → SepProp := fun xs _ =>
-    match xs with
-    | [_, _, _, x3] =>
-      let newCap := x3.toNat
-      ∃ₛ newPtr : BitVec 64,
+  rw [← hrmTwinPl_addr_fg pl]
+  have hbase := alloc_finish_grow_fresh_pool_atom_ok
+    (heap physAvail slotsAvail)
+    (fun _ => heap (physAvail - DESER_SMALL_ALLOC_PHYS) (slotsAvail - DESER_SMALL_ALLOC_SLOTS))
+    block (fun req align => req ≤ 64 ∧ align = 1 ∧
+      DESER_SMALL_ALLOC_PHYS ≤ physAvail ∧ DESER_SMALL_ALLOC_SLOTS ≤ slotsAvail)
+    outPtr allocStackNeed
+    (Entails.trans (hrm_ctx_finish_grow hctx) (hrm_fg_twin_loaded pl))
+    (by rw [hrmTwinPl_ven_fg]; exact hpl.no_veneers handshakeFinishGrowAtom.id 0x54)
+    (by rw [hrmTwinPl_ven_fg]; exact hpl.no_veneers handshakeFinishGrowAtom.id 0x60)
+    (hrt.rust_no_alloc_shim_ok (onExit := onExit) hrt_ctx)
+    (rdlAllocSmall64_to_pool halloc)
+  exact abiConseq hbase
+    (fun _ => by
+      dsimp only [allocFinishGrowFreshPoolSpec, finishGrowU8Small64Spec]
+      exact pure_sepConj_elim_left fun ⟨hx0, _, _, hbnd, hx1, h1, h64, hp, hs⟩ =>
+        pure_sepConj_intro_left ⟨hx0, hbnd, hx1, h1, by omega, h64, rfl, hp, hs⟩ Entails.rfl)
+    (fun rb rb' => by
+      dsimp only [allocFinishGrowFreshPoolSpec, finishGrowU8Small64Spec]
+      exact sepExists_intro (fun newPtr : BitVec 64 =>
         ⌜newPtr ≠ 0#64 ∧ newPtr.toNat % 16 = 0 ∧
-          newPtr.toNat + newCap ≤ USER_VA_LIMIT ∧ newPtr.toNat + newCap ≤ 2 ^ 64⌝ ∗
+          newPtr.toNat + rb.x3.toNat ≤ USER_VA_LIMIT ∧ newPtr.toNat + rb.x3.toNat ≤ 2 ^ 64⌝ ∗
         ptsToU64 outPtr .full 0#64 ∗ ptsToU64 (outPtr + 8#64) .full newPtr ∗
-        ptsToU64 (outPtr + 16#64) .full (BitVec.ofNat 64 newCap) ∗
-        ptsToUninit newPtr newCap ∗ block newPtr newCap ∗
-        heap (physAvail - DESER_SMALL_ALLOC_PHYS) (slotsAvail - DESER_SMALL_ALLOC_SLOTS)
-    | _ => ⌜False⌝
-  refine abiCallOk_of_midFn_ext 10 0 4 1 cliSmallDeserPool32_l2 callees (32 + allocStackNeed)
-    preFn postFn
-    (fun rb => by dsimp only [finishGrowU8Small64Spec, preFn, aapcs64GprVals]; exact Entails.rfl)
-    (fun rb rb' => by dsimp only [finishGrowU8Small64Spec, postFn, aapcs64GprVals]; exact Entails.rfl)
-    (fun envCtx _ _ _ hEnvCalls =>
-      cliSmallDeserPool32_lowerSoundWith onExit pl ctx envCtx allocStackNeed
-        (fun d => Arm64ExtCallee.stackOf 10 (32 + allocStackNeed) callees d.sym)
-        hcode hven
-        (by
-          intro d hd
-          simp only [cliSmallDeserPool32_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
-          rcases hd with rfl | rfl | rfl <;>
-            simp [Arm64ExtCallee.stackOf, callees, Arm64ExtCallee.ofAbiCallOk,
-              VerifiedLibraries.RustStd.rustNoAllocShimSpec, rdlAllocSmall64Spec])
-        (Arm64ExtCallee.lowerCallsBridge hEnvCalls (by
-          intro d hd
-          simp only [cliSmallDeserPool32_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
-          rcases hd with rfl | rfl | rfl <;>
-            simp [Arm64ExtCallee.symAddrOf, callees, Arm64ExtCallee.ofAbiCallOk,
-              LinkPlacement.isUndefWeakTarget,
-              VerifiedLibraries.RustStd.rustReallocSym,
-              VerifiedLibraries.RustStd.rustNoAllocShimSym, rustAllocSym])))
-    (fun xs hLen => by
-      match xs, hLen with
-      | [x0, x1, x2, x3], _ =>
-        dsimp only [preFn]
-        refine entails_ctx_pure fun ⟨hx0, hout_nz, hout_al, hout_bnd, hx1, hnew1, hnew64, hphys, hslots⟩ => ?_
-        subst hx0 hx1
-        have hlt63 : x3.toNat < 2 ^ 63 := by omega
-        have hx3_ofNat : BitVec.ofNat 64 x3.toNat = x3 := by simp
-        prog_inline; intro ab _; prog_steps_block
-        have htbz : (x3 &&& 0x8000000000000000#64 != 0#64) = false := by
-          rw [bne_eq_false_iff_eq]; apply BitVec.eq_of_getLsbD_eq; intro i hi_lt
-          simp only [BitVec.getLsbD_and, BitVec.getLsbD_zero]
-          by_cases hi : i = 63
-          · rw [hi, getLsbD_63_false_of_toNat_lt hlt63]; rfl
-          · have hzero : (0x8000000000000000#64 : BitVec 64).getLsbD i = false := by
-              rw [BitVec.getLsbD_ofNat]; simp only [hi_lt, decide_true, Bool.true_and]
-              change Nat.testBit (2 ^ 63) i = false
-              rw [Nat.testBit_two_pow]; simp [Ne.symm hi]
-            rw [hzero, Bool.and_false]
-        have hx3_ne0 : (x3 == 0#64) = false := by
-          rw [beq_eq_false_iff_ne]; intro heq; have : x3.toNat = 0 := by rw [heq]; rfl
-          omega
-        rw [htbz]; simp only [Bool.false_eq_true, ↓reduceIte]
-        prog_steps_block
-        prog_steps_block
-        rw [hx3_ne0]; simp only [Bool.false_eq_true, ↓reduceIte]
-        prog_steps_block
-        prog_ext_call! => _
-        prog_steps_block
-        prog_ext_call! => newPtr
-        rw [AtomSep.sepConj_assoc]
-        refine pure_sepConj_elim_left fun ⟨hnew_nz, hnew_al, hnew_va, hnew_bnd⟩ => ?_
-        prog_steps_block
-        rw [show (newPtr != 0#64) = true from bne_iff_ne.mpr hnew_nz]
-        simp only [↓reduceIte]
-        have hsplit24 : ptsToUninit x0 24 =
-            (ptsToUninit x0 8 ∗ ptsToUninit (x0 + 8#64) 8 ∗ ptsToUninit (x0 + 16#64) 8) := by
-          have h1 : ptsToUninit x0 24 = (ptsToUninit x0 8 ∗ ptsToUninit (x0 + 8#64) 16) :=
-            AtomSep.ptsToUninit_add (addr := x0) (m := 8) (n := 16) (by omega)
-          have h2 : ptsToUninit (x0 + 8#64) 16 =
-              (ptsToUninit (x0 + 8#64) 8 ∗ ptsToUninit ((x0 + 8#64) + 8#64) 8) :=
-            AtomSep.ptsToUninit_add (addr := x0 + 8#64) (m := 8) (n := 8) (by bv_omega)
-          rw [h1, h2, show (x0 + 8#64) + 8#64 = x0 + 16#64 by bv_omega]
-        sep_rw [Entails.of_eq hsplit24]
-        prog_steps
-        dsimp only [matchGprList, postFn]
-        rw [hx3_ofNat]
-        refine Entails.trans ?_ (sepExists_intro _ newPtr)
-        refine Entails.trans (pure_sepConj_intro_left
-          (φ := newPtr ≠ 0#64 ∧ newPtr.toNat % 16 = 0 ∧
-            newPtr.toNat + x3.toNat ≤ USER_VA_LIMIT ∧ newPtr.toNat + x3.toNat ≤ 2 ^ 64)
-          ⟨hnew_nz, hnew_al, hnew_va, hnew_bnd⟩ Entails.rfl) ?_
-        sep_cancel)
-    (hStack := by dsimp only [finishGrowU8Small64Spec]; omega)
-    (hNodup := by simp [callees, Arm64ExtCallee.ofAbiCallOk])
-    (hSelfNotIn := by simp [callees, Arm64ExtCallee.ofAbiCallOk])
+        ptsToU64 (outPtr + 16#64) .full (BitVec.ofNat 64 rb.x3.toNat) ∗
+        ptsToUninit newPtr rb.x3.toNat ∗ block newPtr rb.x3.toNat ∗
+        heap (physAvail - DESER_SMALL_ALLOC_PHYS) (slotsAvail - DESER_SMALL_ALLOC_SLOTS)) rb'.x0)
+    (by dsimp only [allocFinishGrowFreshPoolSpec, finishGrowU8Small64Spec]; omega)
 
 theorem handshake_do_reserve_small64_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -518,181 +442,27 @@ theorem handshake_do_reserve_small64_ok {onExit : ProcessOutcome → Prop} {pl :
       (rdlAllocSmall64Spec heap block physAvail slotsAvail allocStackNeed)) :
     AbiCallOk onExit (pl.atomAddr handshakeDoReserveAtom.id) ctx
       (handshakeDoReserveSmall64Spec heap block selfPtr oldPtr physAvail slotsAvail allocStackNeed) := by
-  have hcode : ctx ⊢ CodeAtomLoaded handshakeDoReserveAtom pl := hrm_ctx_do_reserve hctx
-  have hven : ctx ⊢ AtomLiveVeneersLoaded handshakeDoReserveAtom cliSmallDeserPool31_hints pl :=
-    Entails.trans (by sep_cancel : ctx ⊢ AtomSep.emp)
-      (atomLiveVeneersLoaded_of_noVeneers (hpl.no_veneers handshakeDoReserveAtom.id))
-  let fgAllSpec : AbiSpec :=
-    { stackNeed := 48 + allocStackNeed
-      pre := fun rb =>
-        ⌜rb.x0 ≠ 0#64 ∧ rb.x0.toNat % 8 = 0 ∧ rb.x0.toNat + 24 ≤ 2 ^ 64 ∧
-          rb.x1 = 0#64 ∧ 1 ≤ rb.x3.toNat ∧ rb.x3.toNat ≤ 64 ∧
-          DESER_SMALL_ALLOC_PHYS ≤ physAvail ∧ DESER_SMALL_ALLOC_SLOTS ≤ slotsAvail⌝ ∗
-        ptsToUninit rb.x0 24 ∗ heap physAvail slotsAvail
-      post := fun rb _ =>
-        let newCap := rb.x3.toNat
-        ∃ₛ newPtr : BitVec 64,
-          ⌜newPtr ≠ 0#64 ∧ newPtr.toNat % 16 = 0 ∧
-            newPtr.toNat + newCap ≤ USER_VA_LIMIT ∧ newPtr.toNat + newCap ≤ 2 ^ 64⌝ ∗
-          ptsToU64 rb.x0 .full 0#64 ∗ ptsToU64 (rb.x0 + 8#64) .full newPtr ∗
-          ptsToU64 (rb.x0 + 16#64) .full (BitVec.ofNat 64 newCap) ∗
-          ptsToUninit newPtr newCap ∗ block newPtr newCap ∗
-          heap (physAvail - DESER_SMALL_ALLOC_PHYS) (slotsAvail - DESER_SMALL_ALLOC_SLOTS) }
-  have hfg_all : AbiCallOk onExit (pl.atomAddr handshakeFinishGrowAtom.id) ctx fgAllSpec := by
-    apply AbiCallOk.of_exact_stack; intro rb hsp
-    have h1 := handshake_finish_grow_small64_ok heap block rb.x0 physAvail slotsAvail allocStackNeed
-      hpl hctx hrt_ctx hrt halloc rb (48 + allocStackNeed) hsp (Nat.le_refl _)
-    refine Reaches.mono_pre ?_ (Reaches.mono_post (fun _ => Entails.rfl) h1)
-    dsimp only [fgAllSpec, finishGrowU8Small64Spec]
-    refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_))
-    exact pure_sepConj_elim_left fun hp => pure_sepConj_intro_left ⟨rfl, hp⟩ Entails.rfl
-  let preFalse : List (BitVec 64) → SepProp := fun _ => ⌜False⌝
-  let postFalse : List (BitVec 64) → List (BitVec 64) → SepProp := fun _ _ => ⌜False⌝
-  let preFg : List (BitVec 64) → SepProp := fun xs =>
-    match xs with
-    | [x0, x1, _, x3] =>
-      ⌜x0 ≠ 0#64 ∧ x0.toNat % 8 = 0 ∧ x0.toNat + 24 ≤ 2 ^ 64 ∧
-        x1 = 0#64 ∧ 1 ≤ x3.toNat ∧ x3.toNat ≤ 64 ∧
-        DESER_SMALL_ALLOC_PHYS ≤ physAvail ∧ DESER_SMALL_ALLOC_SLOTS ≤ slotsAvail⌝ ∗
-      ptsToUninit x0 24 ∗ heap physAvail slotsAvail
-    | _ => ⌜False⌝
-  let postFg : List (BitVec 64) → List (BitVec 64) → SepProp := fun xs _ =>
-    match xs with
-    | [x0, _, _, x3] =>
-      let newCap := x3.toNat
-      ∃ₛ newPtr : BitVec 64,
-        ⌜newPtr ≠ 0#64 ∧ newPtr.toNat % 16 = 0 ∧
-          newPtr.toNat + newCap ≤ USER_VA_LIMIT ∧ newPtr.toNat + newCap ≤ 2 ^ 64⌝ ∗
-        ptsToU64 x0 .full 0#64 ∗ ptsToU64 (x0 + 8#64) .full newPtr ∗
-        ptsToU64 (x0 + 16#64) .full (BitVec.ofNat 64 newCap) ∗
-        ptsToUninit newPtr newCap ∗ block newPtr newCap ∗
-        heap (physAvail - DESER_SMALL_ALLOC_PHYS) (slotsAvail - DESER_SMALL_ALLOC_SLOTS)
-    | _ => ⌜False⌝
-  let callees : List (Arm64ExtCallee onExit ctx cliSmallDeserPool31_ccTable .sysv) :=
-    [ Arm64ExtCallee.ofAbiCallOk 0 1 4 1 (pl.atomAddr handshakeFinishGrowAtom.id)
-        preFg postFg
-        (fun rb => by dsimp only [preFg, aapcs64GprVals, fgAllSpec]; exact Entails.rfl)
-        (fun rb rb' => by dsimp only [postFg, aapcs64GprVals, fgAllSpec]; exact Entails.rfl)
-        hfg_all,
-      Arm64ExtCallee.ofAbiCallOk 1 2 2 1 (pl.symAddr "_RNvNtCshlmZ2E5RoO1_5alloc7raw_vec12handle_error")
-        preFalse postFalse (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) (abiCallOk_false _ ctx) ]
-  let preFn : List (BitVec 64) → SepProp := fun xs =>
-    match xs with
-    | [x0, x1, x2] =>
-      let newCap := rawVecGrowCap 0 (x1.toNat + x2.toNat)
-      ⌜x0 = selfPtr ∧ selfPtr.toNat + 16 ≤ 2 ^ 64 ∧ newCap ≤ 64 ∧
-        DESER_SMALL_ALLOC_PHYS ≤ physAvail ∧ DESER_SMALL_ALLOC_SLOTS ≤ slotsAvail⌝ ∗
-      ptsToU64 selfPtr .full 0#64 ∗ ptsToU64 (selfPtr + 8#64) .full oldPtr ∗ heap physAvail slotsAvail
-    | _ => ⌜False⌝
-  let postFn : List (BitVec 64) → List (BitVec 64) → SepProp := fun xs _ =>
-    match xs with
-    | [_, x1, x2] =>
-      let newCap := rawVecGrowCap 0 (x1.toNat + x2.toNat)
-      ∃ₛ newPtr : BitVec 64,
-        ⌜newPtr ≠ 0#64 ∧ newPtr.toNat % 16 = 0 ∧
-          newPtr.toNat + newCap ≤ USER_VA_LIMIT ∧ newPtr.toNat + newCap ≤ 2 ^ 64⌝ ∗
-        ptsToU64 selfPtr .full (BitVec.ofNat 64 newCap) ∗ ptsToU64 (selfPtr + 8#64) .full newPtr ∗
-        ptsToUninit newPtr newCap ∗ block newPtr newCap ∗
-        heap (physAvail - DESER_SMALL_ALLOC_PHYS) (slotsAvail - DESER_SMALL_ALLOC_SLOTS)
-    | _ => ⌜False⌝
-  refine abiCallOk_of_midFn_ext 10 0 3 1 cliSmallDeserPool31_l2 callees (64 + (48 + allocStackNeed))
-    preFn postFn
-    (fun rb => by dsimp only [handshakeDoReserveSmall64Spec, preFn, aapcs64GprVals]; exact Entails.rfl)
-    (fun rb rb' => by dsimp only [handshakeDoReserveSmall64Spec, postFn, aapcs64GprVals]; exact Entails.rfl)
-    (fun envCtx _ _ _ hEnvCalls =>
-      cliSmallDeserPool31_lowerSoundWith_liveVeneers onExit pl ctx envCtx (48 + allocStackNeed)
-        (fun d => Arm64ExtCallee.stackOf 10 (64 + (48 + allocStackNeed)) callees d.sym)
-        hcode hven
-        (by
-          intro d hd
-          simp only [cliSmallDeserPool31_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
-          rcases hd with rfl | rfl <;>
-            simp [Arm64ExtCallee.stackOf, callees, Arm64ExtCallee.ofAbiCallOk, fgAllSpec])
-        (Arm64ExtCallee.lowerCallsBridge hEnvCalls (by
-          intro d hd
-          simp only [cliSmallDeserPool31_hints, List.mem_cons, List.not_mem_nil, or_false] at hd
-          rcases hd with rfl | rfl <;>
-            simp [Arm64ExtCallee.symAddrOf, callees, Arm64ExtCallee.ofAbiCallOk,
-              LinkPlacement.isUndefWeakTarget, handshakeFinishGrowAtom,
-              LibsignalBinary.Generated.Cli.rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growCsluRIhIFoUaA_23libsignal_cli_handshakeAtom])))
-    (fun xs hLen => by
-      match xs, hLen with
-      | [x0, x1, x2], _ =>
-        dsimp only [preFn]
-        refine entails_ctx_pure fun ⟨hx0, hself16, hcap64, hphys, hslots⟩ => ?_
-        subst hx0
-        let newCap := rawVecGrowCap 0 (x1.toNat + x2.toNat)
-        have hreq_le := rawVecGrowCap_ge_req 0 (x1.toNat + x2.toNat)
-        have hsum_lt : x1.toNat + x2.toNat < 2 ^ 64 := by omega
-        have hcap_lt64 : newCap < 2 ^ 64 := by dsimp [newCap]; omega
-        have hcap_ge8 : 8 ≤ newCap := rawVecGrowCap_ge_eight 0 (x1.toNat + x2.toNat)
-        have hcap_toNat : (BitVec.ofNat 64 newCap).toNat = newCap := by
-          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcap_lt64]
-        prog_inline; intro ab hLay
-        have hab_al : (ab 0).toNat % 16 = 0 :=
-          frameChunksAbLayout_align16_64 hLay (by decide +kernel)
-        prog_alloca_split (ab 0) into [8, 24]
-        prog_steps_block
-        refine Entails.trans (by sep_perm) (pure_sepConj_elim_left fun (hab32 : (ab 0).toNat + 32 ≤ 2 ^ 64) => ?_)
-        obtain ⟨hout_nz, hout_al, hout_bnd⟩ := ab_plus8_props hab_al hab32
-        have hovf : evalOvfPred OvfPred.addU W.w64 x2 x1 = false := by
-          dsimp only [evalOvfPred]
-          rw [decide_eq_false_iff_not]; dsimp only [W.bits]; omega
-        rw [hovf]; simp only [Bool.false_eq_true, ↓reduceIte]
-        prog_steps_block
-        have hcap_v5 : (if (8#64).ult (if (0#64 <<< 1).ult (x2 + x1) = true then x2 + x1 else 0#64 <<< 1) = true then
-            if (0#64 <<< 1).ult (x2 + x1) = true then x2 + x1 else 0#64 <<< 1
-          else 8#64) = BitVec.ofNat 64 newCap := by
-          have hsum_eq : x2 + x1 = BitVec.ofNat 64 (x1.toNat + x2.toNat) := by
-            apply BitVec.eq_of_toNat_eq
-            rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.add_comm x2.toNat x1.toNat, Nat.mod_eq_of_lt hsum_lt]
-          rw [show (0#64 : BitVec 64) <<< 1 = 0#64 from rfl, hsum_eq]
-          apply BitVec.eq_of_toNat_eq
-          rw [hcap_toNat]
-          dsimp only [newCap, rawVecGrowCap, VerifiedLibraries.RustStd.Pure.MIN_NON_ZERO_CAP_U8]
-          have h0 : (0#64 : BitVec 64).ult (BitVec.ofNat 64 (x1.toNat + x2.toNat)) =
-              decide (0 < x1.toNat + x2.toNat) := by
-            simp only [BitVec.ult, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hsum_lt]
-          rw [h0]
-          by_cases hz : 0 < x1.toNat + x2.toNat
-          · simp only [hz, decide_true, ↓reduceIte]
-            have h8 : (8#64 : BitVec 64).ult (BitVec.ofNat 64 (x1.toNat + x2.toNat)) =
-                decide (8 < x1.toNat + x2.toNat) := by
-              simp only [BitVec.ult, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hsum_lt]
-            rw [h8]
-            by_cases hgt : 8 < x1.toNat + x2.toNat
-            · simp only [hgt, decide_true, ↓reduceIte, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hsum_lt, Nat.max_def]
-              split <;> split <;> omega
-            · simp only [hgt, decide_false, Bool.false_eq_true, ↓reduceIte, Nat.max_def]
-              change 8 = _; split <;> split <;> omega
-          · simp only [hz, decide_false, Bool.false_eq_true, ↓reduceIte, Nat.max_def]
-            change (if (8#64 : BitVec 64).ult 0#64 = true then 0#64 else 8#64).toNat = _
-            rw [show ((8#64 : BitVec 64).ult 0#64) = false from rfl]
-            simp only [Bool.false_eq_true, ↓reduceIte]; change 8 = _; split <;> split <;> omega
-        rw [hcap_v5]
-        prog_ext_call! => rFg
-        · rw [hcap_toNat]; exact ⟨hout_nz, hout_al, hout_bnd, rfl, by omega, hcap64, hphys, hslots⟩
-        rw [hcap_toNat, AtomSep.sepExists_sepConj_left]
-        refine sepExists_elim fun newPtr => ?_
-        rw [AtomSep.sepConj_assoc]
-        refine pure_sepConj_elim_left fun ⟨hnew_nz, hnew_al, hnew_va, hnew_bnd⟩ => ?_
-        sep_rw [Entails.of_eq (show ptsToU64 (ab 0 + 8#64 + 8#64) .full newPtr =
-            ptsToU64 (ab 0 + 16#64) .full newPtr by rw [show ab 0 + 8#64 + 8#64 = ab 0 + 16#64 by bv_omega])]
-        sep_rw [Entails.of_eq (show ptsToU64 (ab 0 + 8#64 + 16#64) .full (BitVec.ofNat 64 newCap) =
-            ptsToU64 (ab 0 + 24#64) .full (BitVec.ofNat 64 newCap) by rw [show ab 0 + 8#64 + 16#64 = ab 0 + 24#64 by bv_omega])]
-        prog_steps
-        prog_reclaim
-        dsimp only [matchGprList, postFn, newCap]
-        refine Entails.trans ?_ (sepExists_intro _ newPtr)
-        refine Entails.trans (pure_sepConj_intro_left
-          (φ := newPtr ≠ 0#64 ∧ newPtr.toNat % 16 = 0 ∧
-            newPtr.toNat + rawVecGrowCap 0 (x1.toNat + x2.toNat) ≤ USER_VA_LIMIT ∧
-            newPtr.toNat + rawVecGrowCap 0 (x1.toNat + x2.toNat) ≤ 2 ^ 64)
-          ⟨hnew_nz, hnew_al, hnew_va, hnew_bnd⟩ Entails.rfl) ?_
-        sep_cancel)
-    (hStack := by dsimp only [handshakeDoReserveSmall64Spec]; omega)
-    (hNodup := by simp [callees, Arm64ExtCallee.ofAbiCallOk])
-    (hSelfNotIn := by simp [callees, Arm64ExtCallee.ofAbiCallOk])
+  rw [← hrmTwinPl_addr_dr pl]
+  have hbase := alloc_do_reserve_fresh_pool_atom_ok
+    (heap physAvail slotsAvail)
+    (fun _ => heap (physAvail - DESER_SMALL_ALLOC_PHYS) (slotsAvail - DESER_SMALL_ALLOC_SLOTS))
+    block (fun req align => req ≤ 64 ∧ align = 1 ∧
+      DESER_SMALL_ALLOC_PHYS ≤ physAvail ∧ DESER_SMALL_ALLOC_SLOTS ≤ slotsAvail)
+    selfPtr oldPtr allocStackNeed
+    (Entails.trans (hrm_ctx_do_reserve hctx) (hrm_dr_twin_loaded pl))
+    (Entails.trans (hrm_ctx_finish_grow hctx) (hrm_fg_twin_loaded pl))
+    (by rw [hrmTwinPl_ven_dr]; exact hpl.no_veneers handshakeDoReserveAtom.id 0x40)
+    (by rw [hrmTwinPl_ven_fg]; exact hpl.no_veneers handshakeFinishGrowAtom.id 0x54)
+    (by rw [hrmTwinPl_ven_fg]; exact hpl.no_veneers handshakeFinishGrowAtom.id 0x60)
+    (hrt.rust_no_alloc_shim_ok (onExit := onExit) hrt_ctx)
+    (rdlAllocSmall64_to_pool halloc)
+  exact abiConseq hbase
+    (fun _ => by
+      dsimp only [allocDoReserveFreshPoolSpec, handshakeDoReserveSmall64Spec]
+      exact pure_sepConj_elim_left fun ⟨hx0, hbnd, h64, hp, hs⟩ =>
+        pure_sepConj_intro_left ⟨hx0, hbnd, by omega, h64, rfl, hp, hs⟩ Entails.rfl)
+    (fun _ _ => Entails.rfl)
+    (by dsimp only [allocDoReserveFreshPoolSpec, handshakeDoReserveSmall64Spec]; omega)
 
 /-! ## 4. External `Wire` & `Spqr` Lifting to Arbitrary `MallocngIface` -/
 

@@ -216,13 +216,13 @@ impl Elf {
         let mut secs = Vec::new();
         for s in elf.sections() {
             let flags = match s.flags() {
-                SectionFlags::Elf { sh_flags } => sh_flags,
+                SectionFlags::Elf { sh_flags, .. } => sh_flags.0,
                 _ => 0,
             };
             if flags & SHF_ALLOC == 0 {
                 continue;
             }
-            let nobits = s.elf_section_header().sh_type(e) == SHT_NOBITS;
+            let nobits = s.elf_section_header().sh_type(e) == object::elf::SectionType(SHT_NOBITS);
             secs.push(OutSec {
                 name: s.name().unwrap_or("").to_string(),
                 addr: s.address(),
@@ -254,8 +254,8 @@ impl Elf {
                 name,
                 addr: s.address(),
                 size: s.size(),
-                typ: st_info & 0xf,
-                global: st_info >> 4 != 0,
+                typ: st_info.0 & 0xf,
+                global: st_info.0 >> 4 != 0,
             });
         }
         Ok(Elf {

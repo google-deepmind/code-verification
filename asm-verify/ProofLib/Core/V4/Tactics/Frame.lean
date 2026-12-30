@@ -15,7 +15,6 @@ public import ProofLib.Core.V4.Shallow.CallSite
 public import ProofLib.Core.V4.Shallow.ShallowState
 public import ProofLib.Core.V4.Shallow.FlatFallback
 public import ProofLib.Core.V4.Shallow.CtCallSite
-public import ProofLib.Core.V4.Shallow.OriginsBudget
 
 /-!
 # ProofLib V4 Single-Pass Framing & Origin Rewrite Tactics (`ProofLib.V4.Tactics`)
@@ -266,19 +265,7 @@ private def originRwConsts : Array Name := #[
   ``ProofLib.V4.Shallow.closeFd_eq, ``ProofLib.V4.Shallow.closeFd_ne,
   ``ProofLib.V4.Shallow.readFd_ne, ``ProofLib.V4.Shallow.writeFd_ne,
   ``ProofLib.V4.Shallow.seekFd_eq, ``ProofLib.V4.Shallow.seekFd_ne,
-  ``ProofLib.V4.Shallow.writeFd_append_eq,
-  ``ProofLib.V4.Shallow.MemState.liveBytes_writeOrigin,
-  ``ProofLib.V4.Shallow.MemState.liveBytes_writeSlice,
-  ``ProofLib.V4.Shallow.MemState.liveBytes_storeVal,
-  ``ProofLib.V4.Shallow.MemState.liveBytes_applyWrites,
-  ``ProofLib.V4.Shallow.MemState.liveBytes_alloc,
-  ``ProofLib.V4.Shallow.MemState.liveBytes_alloc_free_cancel,
-  ``ProofLib.V4.Shallow.MemState.liveCount_writeOrigin,
-  ``ProofLib.V4.Shallow.MemState.liveCount_writeSlice,
-  ``ProofLib.V4.Shallow.MemState.liveCount_storeVal,
-  ``ProofLib.V4.Shallow.MemState.liveCount_applyWrites,
-  ``ProofLib.V4.Shallow.MemState.liveCount_alloc,
-  ``ProofLib.V4.Shallow.MemState.liveCount_alloc_free_cancel
+  ``ProofLib.V4.Shallow.writeFd_append_eq
 ]
 
 private def lengthNormConsts : Array Name := #[

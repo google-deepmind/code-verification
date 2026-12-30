@@ -77,6 +77,7 @@ abbrev groupSepPopped (g : Pure.GroupDesc) : SepProp := groupSepPoppedAt .gib64 
     (ptsTo endAll .full [0#8] ∗
      ptsToUninit (endAll + 1#64) (gPop.mapPages * 4096 - (13 + cnt * gPop.stride)) ∗
      anonRange gPop.groupAddr (gPop.mapPages * 4096) ∗
+     mappedPageRange (gPop.groupAddr.toNat / PAGE_SIZE) (gPop.mapPages * 4096 / PAGE_SIZE) ∗
      vmaTokenAt vg gPop.groupAddr (gPop.mapPages * 4096))
   else
     groupSepPoppedAt vg g

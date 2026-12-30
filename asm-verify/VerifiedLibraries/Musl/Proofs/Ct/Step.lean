@@ -99,6 +99,8 @@ public theorem step_pure_ct_w {onExit : ProcessOutcome → List Effect → Prop}
           · simp [AtomSep.Effects.isMsrDitInstr, h]
         · rfl
       | _ => rfl))
+    (hcpu := by
+      cases inst <;> simp_all [isCtPureNoEff, isMsrDitInstr, instrSupportedBy])
   exact ReachesEffAt.conseq (by unfold ctCodeCtx; sep_perm)
     (hs.frame memCreditsUnbounded) (by unfold ctCodeCtx; sep_perm)
 
@@ -205,55 +207,42 @@ public theorem step_condBr_ct_w {onExit : ProcessOutcome → List Effect → Pro
   exact ReachesEffAt.conseq (by unfold ctCodeCtx; sep_perm)
     (hs.frame memCreditsUnbounded) (by unfold ctCodeCtx; sep_perm)
 
-/-- Single `MRS Xt, DCZID_EL0` CT step at word `idx`, writing constant `4#64` (`BS=4`, 64-byte
-    `DC ZVA` block) and emitting `[.pc pc, .nonDit [4#64]]`. -/
+/-- Single `MRS Xt, DCZID_EL0` CT step at word `idx` parameterized by `zvaGranuleOwn g`,
+    writing `dczidVal g` (`4#64` for 64 B / `5#64` for 128 B) and emitting
+    `[.pc pc, .nonDit [dczidVal g]]`. -/
 public theorem step_mrs_dczid_ct_w {onExit : ProcessOutcome → List Effect → Prop}
     {base : BitVec 64} {ws : List (BitVec 32)} {idx : Nat}
-    {rt : Reg} {rb : MachineRegs} {ct0 : List Effect}
+    {rt : Reg} {rb : MachineRegs} {g : AsmCore.CacheLineSize} {ct0 : List Effect}
     (hbase : base.toNat % 4 = 0) (hlen : 4 * ws.length ≤ 2 ^ 64) (hidx : idx < ws.length)
     (hdec : Arm64.decode (ws[idx]'hidx) = some (.sysReg true 0x5807#15 rt)) :
     ReachesEffAt onExit (base + BitVec.ofNat 64 (4 * idx))
-      (ctCodeCtx base ws ∗ ctTraceOwn ct0 ∗ regsOwn rb)
+      (ctCodeCtx base ws ∗ zvaGranuleOwn g ∗ ctTraceOwn ct0 ∗ regsOwn rb)
       (base + BitVec.ofNat 64 (4 * (idx + 1)))
-      (ctCodeCtx base ws ∗
-        ctTraceOwn (ct0 ++ [.pc (base + BitVec.ofNat 64 (4 * idx)), .nonDit [4#64]]) ∗
-        regsOwn (rb.writeReg64 rt 4#64)) := by
+      (ctCodeCtx base ws ∗ zvaGranuleOwn g ∗
+        ctTraceOwn (ct0 ++ [.pc (base + BitVec.ofNat 64 (4 * idx)), .nonDit [dczidVal g]]) ∗
+        regsOwn (rb.writeReg64 rt (dczidVal g))) := by
   let pc := base + BitVec.ofNat 64 (4 * idx)
   have hs0 : ReachesEffAt onExit pc
       (codeAt pc (leBytes32 (ws[idx]'hidx)) ∗
-        (effectsIgnored ∗ ctTraceOwn ct0 ∗ ditOwn .discarded true) ∗ regsOwn rb)
+        (effectsIgnored ∗ ctTraceOwn ct0 ∗ ditOwn .discarded true) ∗
+        (zvaGranuleOwn g ∗ regsOwn rb))
       (pc + 4#64)
-      ((effectsIgnored ∗ ctTraceOwn (ct0 ++ [.pc pc, .nonDit [4#64]]) ∗ ditOwn .discarded true) ∗
-        regsOwn (rb.writeReg64 rt 4#64)) := by
-    refine ReachesEff.step_pure_instr_eff (pc_add_4_idx_align hbase idx) hdec
-      (EffStep.ct_zero (Pdelta := fun d => d = [.pc pc, .nonDit [4#64]])
+      ((effectsIgnored ∗ ctTraceOwn (ct0 ++ [.pc pc, .nonDit [dczidVal g]]) ∗
+          ditOwn .discarded true) ∗
+        (zvaGranuleOwn g ∗ regsOwn (rb.writeReg64 rt (dczidVal g)))) :=
+    ReachesEff.step_mrs_dczid_at_eff (pc_add_4_idx_align hbase idx) hdec
+      (EffStep.ct_zero (Pdelta := fun d => d = [.pc pc, .nonDit [dczidVal g]])
         (fun _ h => by subst h; rfl) (fun _ h => by subst h; rfl) (fun _ h => by subst h; rfl))
-      ?_ (by intro h; cases h)
-    intro s hrun hpc hrb _hdit
-    have hst : execInstPure (.sysReg true 0x5807#15 rt) s = (s.writeReg64 rt 4#64).advancePC := by
-      simp [execInstPure]
-    have hie : instEffects s (execInstPure (.sysReg true 0x5807#15 rt) s)
-        (.sysReg true 0x5807#15 rt) = [.nonDit [4#64]] := by
-      simp [instEffects, instEffectsBase, isDitCovered, nonDitDataVals, sysRegReadVal?]
-    have hrb' : MachineRegs.ofState ((s.writeReg64 rt 4#64).advancePC) = rb.writeReg64 rt 4#64 := by
-      rw [← hrb]
-      exact MachineRegs.ofState_writeReg64 s rt 4#64
-    have hpc' : ((s.writeReg64 rt 4#64).advancePC).pc = pc + 4#64 := by
-      rw [← hpc]; cases rt <;> rfl
-    dsimp only
-    rw [hie, hst]
-    refine ⟨by cases rt <;> exact hrun, hpc', hrb', rfl,
-      by cases rt <;> rfl, by cases rt <;> rfl, by cases rt <;> rfl, by cases rt <;> rfl,
-      by cases rt <;> rfl, by cases rt <;> rfl, by cases rt <;> rfl, by cases rt <;> rfl,
-      by cases rt <;> rfl, by cases rt <;> rfl, by cases rt <;> rfl, by cases rt <;> rfl,
-      by cases rt <;> rfl⟩
+      (fun _ _ => rfl)
   have hs : ReachesEffAt onExit pc
       (codeAt base (codeWords ws) ∗
-        (effectsIgnored ∗ ctTraceOwn ct0 ∗ ditOwn .discarded true) ∗ regsOwn rb)
+        (effectsIgnored ∗ ctTraceOwn ct0 ∗ ditOwn .discarded true) ∗
+        (zvaGranuleOwn g ∗ regsOwn rb))
       (pc + 4#64)
       (codeAt base (codeWords ws) ∗
-        (effectsIgnored ∗ ctTraceOwn (ct0 ++ [.pc pc, .nonDit [4#64]]) ∗ ditOwn .discarded true) ∗
-        regsOwn (rb.writeReg64 rt 4#64)) :=
+        (effectsIgnored ∗ ctTraceOwn (ct0 ++ [.pc pc, .nonDit [dczidVal g]]) ∗
+          ditOwn .discarded true) ∗
+        (zvaGranuleOwn g ∗ regsOwn (rb.writeReg64 rt (dczidVal g)))) :=
     reachesEffAtG_with_codeWord (A := arm64EffHoareArch) arm64CodeSliceArch
       (base := base) (pc := pc) (nextPc := pc + 4#64)
       (codeBs := codeWords ws) (off := 4 * idx) (w := ws[idx]'hidx)
@@ -353,129 +342,49 @@ public theorem step_memWrite_ct_w {onExit : ProcessOutcome → List Effect → P
       sep_perm
     exact Entails.trans hperm (sepConj_elim_right _ _)
 
-private theorem writeBytes_append_local (m : Memory) (ea : BitVec 64) (bs1 bs2 : List (BitVec 8)) :
-    Mem.writeBytes m ea (bs1 ++ bs2) =
-      Mem.writeBytes (Mem.writeBytes m ea bs1) (ea + BitVec.ofNat 64 bs1.length) bs2 := by
-  induction bs1 generalizing m ea with
-  | nil => simp [Mem.writeBytes]
-  | cons b rest ih =>
-    simp only [List.cons_append, Mem.writeBytes, List.length_cons]
-    rw [ih (m.write8 ea b) (ea + 1#64)]
-    have hadd : (ea + 1#64) + BitVec.ofNat 64 rest.length = ea + BitVec.ofNat 64 (rest.length + 1) := by
-      rw [BitVec.add_assoc, show (1#64 : BitVec 64) + BitVec.ofNat 64 rest.length =
-        BitVec.ofNat 64 (rest.length + 1) by rw [BitVec.add_comm]; exact (BitVec.ofNat_add rest.length 1).symm]
-    rw [hadd]
-
-private theorem simdStoreRegs_zero_eq_writeBytes (ea : BitVec 64) (m : Memory) :
-    simdStoreRegs .Q128 (fun _ => 0#128) 4 0#5 ea m =
-      Mem.writeBytes m ea (List.replicate 64 0#8) := by
-  have h64 : ∀ (a : BitVec 64) (mm : Memory),
-      mm.write64 a 0#64 = Mem.writeBytes mm a (List.replicate 8 0#8) := by
-    intro a mm
-    simp only [Mem.write64, List.replicate, Mem.writeBytes]
-    have h0 : a + 0#64 = a := by bv_omega
-    have h2 : a + 1#64 + 1#64 = a + 2#64 := by bv_omega
-    have h3 : a + 2#64 + 1#64 = a + 3#64 := by bv_omega
-    have h4 : a + 3#64 + 1#64 = a + 4#64 := by bv_omega
-    have h5 : a + 4#64 + 1#64 = a + 5#64 := by bv_omega
-    have h6 : a + 5#64 + 1#64 = a + 6#64 := by bv_omega
-    have h7 : a + 6#64 + 1#64 = a + 7#64 := by bv_omega
-    rw [h0, h2, h3, h4, h5, h6, h7]
-    rfl
-  have hz0 : (0#128 : BitVec 128).extractLsb' 0 64 = 0#64 := rfl
-  have hz1 : (0#128 : BitVec 128).extractLsb' 64 64 = 0#64 := rfl
-  have h16 : ∀ (addr : BitVec 64) (mem : Memory),
-      mem.write128 addr 0#128 = Mem.writeBytes mem addr (List.replicate 16 0#8) := by
-    intro addr mem
-    have hrep : List.replicate 16 (0#8 : BitVec 8) = List.replicate 8 0#8 ++ List.replicate 8 0#8 := rfl
-    rw [hrep, writeBytes_append_local]
-    simp only [Mem.write128, hz0, hz1, List.length_replicate, h64]
-  have hrep64 : List.replicate 64 (0#8 : BitVec 8) =
-      List.replicate 16 0#8 ++ (List.replicate 16 0#8 ++ (List.replicate 16 0#8 ++ List.replicate 16 0#8)) := rfl
-  rw [hrep64, writeBytes_append_local, writeBytes_append_local, writeBytes_append_local]
-  simp only [simdStoreRegs, Mem.writeSimdSized, SimdMemSize.bytes, h16, List.length_replicate]
-
-/-- Single `DC ZVA, Xt` CT step at word `idx` zeroing a 64-byte block at `ea = rb.readReg64 rt &&& ~~~63#64`
-    and emitting `[.pc pc, .memWrite ea 64, .nonDit [rb.readReg64 rt]]`. -/
+/-- Single `DC ZVA, Xt` CT step at word `idx` zeroing a `g.bytes`-byte aligned block at
+    `ea = rb.readReg64 rt &&& g.alignMask` (authorized by persistent `zvaGranuleOwn g`)
+    and emitting `[.pc pc, .memWrite ea g.bytes, .nonDit [rb.readReg64 rt]]`. -/
 public theorem step_dcZva_ct_w {onExit : ProcessOutcome → List Effect → Prop}
     {base ea : BitVec 64} {ws : List (BitVec 32)} {idx : Nat}
-    {rt : Reg} {rb : MachineRegs} {oldBs : List (BitVec 8)} {ct0 : List Effect}
+    {rt : Reg} {rb : MachineRegs} {g : AsmCore.CacheLineSize}
+    {oldBs : List (BitVec 8)} {ct0 : List Effect}
     (hbase : base.toNat % 4 = 0) (hlen : 4 * ws.length ≤ 2 ^ 64) (hidx : idx < ws.length)
     (hdec : Arm64.decode (ws[idx]'hidx) = some (.dcZva rt))
-    (hea : ea = rb.readReg64 rt &&& ~~~63#64)
-    (hold : oldBs.length = 64) :
+    (hea : ea = rb.readReg64 rt &&& g.alignMask)
+    (hold : oldBs.length = g.bytes) :
     ReachesEffAt onExit (base + BitVec.ofNat 64 (4 * idx))
-      (ctCodeCtx base ws ∗ ctTraceOwn ct0 ∗ regsOwn rb ∗ ptsTo ea .full oldBs)
+      (ctCodeCtx base ws ∗ zvaGranuleOwn g ∗ ctTraceOwn ct0 ∗ regsOwn rb ∗ ptsTo ea .full oldBs)
       (base + BitVec.ofNat 64 (4 * (idx + 1)))
-      (ctCodeCtx base ws ∗
-        ctTraceOwn (ct0 ++ [.pc (base + BitVec.ofNat 64 (4 * idx)), .memWrite ea 64,
+      (ctCodeCtx base ws ∗ zvaGranuleOwn g ∗
+        ctTraceOwn (ct0 ++ [.pc (base + BitVec.ofNat 64 (4 * idx)), .memWrite ea g.bytes,
           .nonDit [rb.readReg64 rt]]) ∗
-        regsOwn rb ∗ ptsTo ea .full (List.replicate 64 0#8)) := by
+        regsOwn rb ∗ ptsTo ea .full (List.replicate g.bytes 0#8)) := by
   let pc := base + BitVec.ofNat 64 (4 * idx)
-  have hlen64 : oldBs.length = (List.replicate 64 (0#8 : BitVec 8)).length := by simp [hold]
   have hs0 : ReachesEffAt onExit pc
       (codeAt pc (leBytes32 (ws[idx]'hidx)) ∗
-        (effectsIgnored ∗ ctTraceOwn ct0 ∗ ditOwn .discarded true ∗ memCredits 64) ∗
-        (regsOwn rb ∗ ptsTo ea .full oldBs))
+        (effectsIgnored ∗ ctTraceOwn ct0 ∗ ditOwn .discarded true ∗ memCredits g.bytes) ∗
+        (zvaGranuleOwn g ∗ regsOwn rb ∗ ptsTo ea .full oldBs))
       (pc + 4#64)
       ((effectsIgnored ∗
-          ctTraceOwn (ct0 ++ [.pc pc, .memWrite ea 64, .nonDit [rb.readReg64 rt]]) ∗
-          ditOwn .discarded true ∗ memSpent 64) ∗
-        (regsOwn rb ∗ ptsTo ea .full (List.replicate 64 0#8))) := by
-    refine ReachesEff.step_mem_write_eff_va (pc_add_4_idx_align hbase idx) hdec hlen64
-      (EffStep.ct_spend (Pdelta := fun d => d = [.pc pc, .memWrite ea 64, .nonDit [rb.readReg64 rt]])
+          ctTraceOwn (ct0 ++ [.pc pc, .memWrite ea g.bytes, .nonDit [rb.readReg64 rt]]) ∗
+          ditOwn .discarded true ∗ memSpent g.bytes) ∗
+        (zvaGranuleOwn g ∗ regsOwn rb ∗ ptsTo ea .full (List.replicate g.bytes 0#8))) :=
+    ReachesEff.step_dc_zva_ptsTo_eff (pc_add_4_idx_align hbase idx) hdec hold
+      (EffStep.ct_spend (Pdelta := fun d => d = [.pc pc, .memWrite ea g.bytes, .nonDit [rb.readReg64 rt]])
         (fun _ h => by subst h; rfl) (fun _ h => by subst h; rfl)
         (fun _ h => by subst h; simp [memAccessBytes]))
-      ?_ (by intro h; cases h)
-    intro s hrun hpc hrb _hdit hva _hfpcr hcan
-    have hrt : s.readReg64 rt = rb.readReg64 rt := by
-      rw [← hrb]; exact (MachineRegs.readReg64_ofState s rt).symm
-    have hea_s : s.readReg64 rt &&& ~~~63#64 = ea := by rw [hrt, hea]
-    have hcan64 : s.mem.canWrite ea 64 = true := by simpa using hcan
-    have huntag_rt : s.untagDataAddr (s.readReg64 rt) &&& ~~~63#64 = ea := by
-      have hmap : (s.mem.perm ea).mapped = true := by
-        have h0 : (s.mem.perm ea).w = true := by
-          have := hcan64
-          simp only [Mem.canWrite, Mem.allPerm, Bool.and_eq_true] at this
-          exact this.1.1
-        cases hp : s.mem.perm ea <;> simp [hp, Option.w, Option.mapped] at h0 ⊢
-      have hlt56 : ea.toNat < 2 ^ 56 := by
-        have := hva ea hmap
-        have hlim : USER_VA_LIMIT = 2 ^ 48 := rfl
-        omega
-      unfold CpuState.untagDataAddr
-      split
-      · rw [BitVec.and_assoc, BitVec.and_comm 0x00ffffffffffffff#64 (~~~63#64),
-          ← BitVec.and_assoc, hea_s]
-        apply BitVec.eq_of_toNat_eq
-        rw [BitVec.toNat_and]
-        have hmask : (0x00ffffffffffffff#64 : BitVec 64).toNat = 2 ^ 56 - 1 := by decide
-        rw [hmask, Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt hlt56]
-      · exact hea_s
-    have hst : execInstPure (.dcZva rt) s =
-        (s.setMem (Mem.writeBytes s.mem ea (List.replicate 64 0#8))).advancePC := by
-      simp only [execInstPure, huntag_rt, hcan64, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-        simdStoreRegs_zero_eq_writeBytes]
-    have hie : instEffects s (execInstPure (.dcZva rt) s) (.dcZva rt) =
-        [.memWrite ea 64, .nonDit [rb.readReg64 rt]] := by
-      simp only [instEffects, instEffectsBase, isDitCovered, Bool.and_false, Bool.false_eq_true,
-        ↓reduceIte, nonDitDataVals]
-      rw [huntag_rt, hcan64, hrt]
-      rfl
-    dsimp only
-    rw [hie, hst]
-    refine ⟨hrun, by rw [← hpc]; rfl, by rw [← hrb]; rfl, rfl,
-      rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      (fun _ _ => rfl) hea.symm
   have hs : ReachesEffAt onExit pc
       (codeAt base (codeWords ws) ∗
-        (effectsIgnored ∗ ctTraceOwn ct0 ∗ ditOwn .discarded true ∗ memCredits 64) ∗
-        (regsOwn rb ∗ ptsTo ea .full oldBs))
+        (effectsIgnored ∗ ctTraceOwn ct0 ∗ ditOwn .discarded true ∗ memCredits g.bytes) ∗
+        (zvaGranuleOwn g ∗ regsOwn rb ∗ ptsTo ea .full oldBs))
       (pc + 4#64)
       (codeAt base (codeWords ws) ∗
         (effectsIgnored ∗
-          ctTraceOwn (ct0 ++ [.pc pc, .memWrite ea 64, .nonDit [rb.readReg64 rt]]) ∗
-          ditOwn .discarded true ∗ memSpent 64) ∗
-        (regsOwn rb ∗ ptsTo ea .full (List.replicate 64 0#8))) :=
+          ctTraceOwn (ct0 ++ [.pc pc, .memWrite ea g.bytes, .nonDit [rb.readReg64 rt]]) ∗
+          ditOwn .discarded true ∗ memSpent g.bytes) ∗
+        (zvaGranuleOwn g ∗ regsOwn rb ∗ ptsTo ea .full (List.replicate g.bytes 0#8))) :=
     reachesEffAtG_with_codeWord (A := arm64EffHoareArch) arm64CodeSliceArch
       (base := base) (pc := pc) (nextPc := pc + 4#64)
       (codeBs := codeWords ws) (off := 4 * idx) (w := ws[idx]'hidx)
@@ -484,20 +393,21 @@ public theorem step_dcZva_ct_w {onExit : ProcessOutcome → List Effect → Prop
   rw [← pc_add_4_succ base idx]
   refine ReachesEffAt.conseq ?_ (hs.frame memCreditsUnbounded) ?_
   · unfold ctCodeCtx
-    conv => lhs; rw [memCreditsUnbounded_split 64]
+    conv => lhs; rw [memCreditsUnbounded_split g.bytes]
     sep_perm
   · unfold ctCodeCtx
     have hperm :
         ((codeAt base (codeWords ws) ∗
             (effectsIgnored ∗
-              ctTraceOwn (ct0 ++ [.pc pc, .memWrite ea 64, .nonDit [rb.readReg64 rt]]) ∗
-              ditOwn .discarded true ∗ memSpent 64) ∗
-            (regsOwn rb ∗ ptsTo ea .full (List.replicate 64 0#8))) ∗
+              ctTraceOwn (ct0 ++ [.pc pc, .memWrite ea g.bytes, .nonDit [rb.readReg64 rt]]) ∗
+              ditOwn .discarded true ∗ memSpent g.bytes) ∗
+            (zvaGranuleOwn g ∗ regsOwn rb ∗ ptsTo ea .full (List.replicate g.bytes 0#8))) ∗
           memCreditsUnbounded) ⊢
-        (memSpent 64 ∗
+        (memSpent g.bytes ∗
           ((codeAt base (codeWords ws) ∗ effectsIgnored ∗ ditOwn .discarded true ∗ memCreditsUnbounded) ∗
-            ctTraceOwn (ct0 ++ [.pc pc, .memWrite ea 64, .nonDit [rb.readReg64 rt]]) ∗
-            regsOwn rb ∗ ptsTo ea .full (List.replicate 64 0#8))) := by
+            zvaGranuleOwn g ∗
+            ctTraceOwn (ct0 ++ [.pc pc, .memWrite ea g.bytes, .nonDit [rb.readReg64 rt]]) ∗
+            regsOwn rb ∗ ptsTo ea .full (List.replicate g.bytes 0#8))) := by
       sep_perm
     exact Entails.trans hperm (sepConj_elim_right _ _)
 
@@ -724,69 +634,70 @@ public theorem step_memWrite_anySlice_ct_w {onExit : ProcessOutcome → List Eff
       rw [← hlen_ws]
       exact ptsTo_to_ptsToAny bufBase (AtomSep.Pure.writeSlice bs off newBs)
 
-/-- Data-oblivious `DC ZVA, Xt` zeroing subslice `[off, off + 64)` of `ptsToAny bufBase totalLen`. -/
+/-- Data-oblivious `DC ZVA, Xt` zeroing subslice `[off, off + g.bytes)` of `ptsToAny bufBase totalLen`,
+    authorized by persistent `zvaGranuleOwn g`. -/
 public theorem step_dcZva_anySlice_ct_w {onExit : ProcessOutcome → List Effect → Prop}
     {base bufBase ea : BitVec 64} {ws : List (BitVec 32)} {idx off totalLen : Nat}
-    {rt : Reg} {rb : MachineRegs} {ct0 : List Effect}
+    {rt : Reg} {rb : MachineRegs} {g : AsmCore.CacheLineSize} {ct0 : List Effect}
     (hbase : base.toNat % 4 = 0) (hlen : 4 * ws.length ≤ 2 ^ 64) (hidx : idx < ws.length)
     (hdec : Arm64.decode (ws[idx]'hidx) = some (.dcZva rt))
-    (hea : ea = rb.readReg64 rt &&& ~~~63#64)
+    (hea : ea = rb.readReg64 rt &&& g.alignMask)
     (hea_off : ea = bufBase + BitVec.ofNat 64 off)
-    (hbnd : off + 64 ≤ totalLen) (h64 : totalLen ≤ 2 ^ 64) :
+    (hbnd : off + g.bytes ≤ totalLen) (h64 : totalLen ≤ 2 ^ 64) :
     ReachesEffAt onExit (base + BitVec.ofNat 64 (4 * idx))
-      (ctCodeCtx base ws ∗ ctTraceOwn ct0 ∗ regsOwn rb ∗ ptsToAny bufBase totalLen)
+      (ctCodeCtx base ws ∗ zvaGranuleOwn g ∗ ctTraceOwn ct0 ∗ regsOwn rb ∗ ptsToAny bufBase totalLen)
       (base + BitVec.ofNat 64 (4 * (idx + 1)))
-      (ctCodeCtx base ws ∗
-        ctTraceOwn (ct0 ++ [.pc (base + BitVec.ofNat 64 (4 * idx)), .memWrite ea 64,
+      (ctCodeCtx base ws ∗ zvaGranuleOwn g ∗
+        ctTraceOwn (ct0 ++ [.pc (base + BitVec.ofNat 64 (4 * idx)), .memWrite ea g.bytes,
           .nonDit [rb.readReg64 rt]]) ∗
         regsOwn rb ∗ ptsToAny bufBase totalLen) := by
   subst hea_off
   refine ReachesEffAt.conseq (P := ∃ₛ bs : List (BitVec 8), ⌜bs.length = totalLen⌝ ∗
-      (ctCodeCtx base ws ∗ ctTraceOwn ct0 ∗ regsOwn rb ∗ ptsTo bufBase .full bs)) ?_ ?_ Entails.rfl
+      (ctCodeCtx base ws ∗ zvaGranuleOwn g ∗ ctTraceOwn ct0 ∗ regsOwn rb ∗ ptsTo bufBase .full bs)) ?_ ?_ Entails.rfl
   · unfold ptsToAny
-    rw [sepExists_sepConj_right, sepExists_sepConj_right, sepExists_sepConj_right]
+    rw [sepExists_sepConj_right, sepExists_sepConj_right, sepExists_sepConj_right, sepExists_sepConj_right]
     refine sepExists_elim fun bs => ?_
     exact Entails.trans (by sep_perm)
       (sepExists_intro (Φ := fun b : List (BitVec 8) => ⌜b.length = totalLen⌝ ∗
-        (ctCodeCtx base ws ∗ ctTraceOwn ct0 ∗ regsOwn rb ∗ ptsTo bufBase .full b)) bs)
+        (ctCodeCtx base ws ∗ zvaGranuleOwn g ∗ ctTraceOwn ct0 ∗ regsOwn rb ∗ ptsTo bufBase .full b)) bs)
   · refine ReachesEffAt.exists_left fun bs => ReachesEffAt.pure_left fun hbs => ?_
     have hsplit := ptsTo_split_three_local (base := bufBase) (dq := .full) (bs := bs)
-      (off := off) (len := 64) (by omega) (by omega)
-    have hsub_len : ((bs.drop off).take 64).length = 64 := by simp; omega
+      (off := off) (len := g.bytes) (by omega) (by omega)
+    have hsub_len : ((bs.drop off).take g.bytes).length = g.bytes := by simp; omega
     have hs := step_dcZva_ct_w (onExit := onExit) (base := base) (ws := ws) (idx := idx)
-      (rt := rt) (rb := rb) (oldBs := (bs.drop off).take 64) (ct0 := ct0)
+      (rt := rt) (rb := rb) (g := g) (oldBs := (bs.drop off).take g.bytes) (ct0 := ct0)
       hbase hlen hidx hdec hea hsub_len
     refine ReachesEffAt.conseq ?_
       (hs.frame (ptsTo bufBase .full (bs.take off) ∗
-        ptsTo (bufBase + BitVec.ofNat 64 (off + 64)) .full (bs.drop (off + 64)))) ?_
+        ptsTo (bufBase + BitVec.ofNat 64 (off + g.bytes)) .full (bs.drop (off + g.bytes)))) ?_
     · rw [hsplit]; sep_perm
     · have hrec := ptsTo_writeSlice_recombine (base := bufBase) (dq := .full)
-        (fullBs := bs) (newBs := List.replicate 64 0#8) (off := off) (by simp; omega) (by omega)
-      have hlen_ws : (AtomSep.Pure.writeSlice bs off (List.replicate 64 0#8)).length = totalLen := by
+        (fullBs := bs) (newBs := List.replicate g.bytes 0#8) (off := off) (by simp; omega) (by omega)
+      have hlen_ws : (AtomSep.Pure.writeSlice bs off (List.replicate g.bytes 0#8)).length = totalLen := by
         simp [AtomSep.Pure.writeSlice]; omega
       simp only [List.length_replicate] at hrec
       have hperm :
-          ((ctCodeCtx base ws ∗
+          ((ctCodeCtx base ws ∗ zvaGranuleOwn g ∗
               ctTraceOwn (ct0 ++ [.pc (base + BitVec.ofNat 64 (4 * idx)),
-                .memWrite (bufBase + BitVec.ofNat 64 off) 64,
+                .memWrite (bufBase + BitVec.ofNat 64 off) g.bytes,
                 .nonDit [rb.readReg64 rt]]) ∗
-              regsOwn rb ∗ ptsTo (bufBase + BitVec.ofNat 64 off) .full (List.replicate 64 0#8)) ∗
+              regsOwn rb ∗ ptsTo (bufBase + BitVec.ofNat 64 off) .full (List.replicate g.bytes 0#8)) ∗
             (ptsTo bufBase .full (bs.take off) ∗
-              ptsTo (bufBase + BitVec.ofNat 64 (off + 64)) .full (bs.drop (off + 64)))) ⊢
-          (ctCodeCtx base ws ∗
+              ptsTo (bufBase + BitVec.ofNat 64 (off + g.bytes)) .full (bs.drop (off + g.bytes)))) ⊢
+          (ctCodeCtx base ws ∗ zvaGranuleOwn g ∗
             ctTraceOwn (ct0 ++ [.pc (base + BitVec.ofNat 64 (4 * idx)),
-              .memWrite (bufBase + BitVec.ofNat 64 off) 64,
+              .memWrite (bufBase + BitVec.ofNat 64 off) g.bytes,
               .nonDit [rb.readReg64 rt]]) ∗
             regsOwn rb ∗
             (ptsTo bufBase .full (bs.take off) ∗
-              ptsTo (bufBase + BitVec.ofNat 64 off) .full (List.replicate 64 0#8) ∗
-              ptsTo (bufBase + BitVec.ofNat 64 (off + 64)) .full (bs.drop (off + 64)))) := by
+              ptsTo (bufBase + BitVec.ofNat 64 off) .full (List.replicate g.bytes 0#8) ∗
+              ptsTo (bufBase + BitVec.ofNat 64 (off + g.bytes)) .full (bs.drop (off + g.bytes)))) := by
         sep_perm
       refine Entails.trans hperm ?_
       rw [hrec]
-      refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_))
+      refine sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_)))
       rw [← hlen_ws]
-      exact ptsTo_to_ptsToAny bufBase (AtomSep.Pure.writeSlice bs off (List.replicate 64 0#8))
+      exact ptsTo_to_ptsToAny bufBase (AtomSep.Pure.writeSlice bs off (List.replicate g.bytes 0#8))
 
 /-! ## 4. Condition-Code, Register, & Composition Helpers -/
 

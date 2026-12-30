@@ -41,7 +41,9 @@ use crate::compare::{
     compare_fpgen_result, compare_softfloat_batch, is_fpgen_trapped_underflow_or_overflow,
 };
 use crate::fuzz::{FuzzConfig, FuzzReport};
-use crate::fuzz_gen::{SplitMix64, sample_fp32_edge, sample_fp64_edge, sample_int64_edge};
+use crate::fuzz_gen::{
+    SplitMix64, sample_fp16_edge, sample_fp32_edge, sample_fp64_edge, sample_int64_edge,
+};
 
 static SOFTFLOAT_LOCK: Mutex<()> = Mutex::new(());
 
@@ -309,7 +311,7 @@ const TESTFLOAT_SPECS: &[TestFloatSpec] = &[
     TestFloatSpec { tf_name: "f64_sqrt", op_code: 36, arity: 1, all_rm: true },
     TestFloatSpec { tf_name: "f64_mulAdd", op_code: 37, arity: 3, all_rm: true },
     TestFloatSpec { tf_name: "f64_roundToInt", op_code: 38, arity: 1, all_rm: true },
-    TestFloatSpec { tf_name: "f64_to_f32", op_code: 39, arity: 1, all_rm: false },
+    TestFloatSpec { tf_name: "f64_to_f32", op_code: 39, arity: 1, all_rm: true },
     TestFloatSpec { tf_name: "f64_to_i32", op_code: 40, arity: 1, all_rm: true },
     TestFloatSpec { tf_name: "f64_to_ui32", op_code: 41, arity: 1, all_rm: true },
     TestFloatSpec { tf_name: "f64_to_i64", op_code: 42, arity: 1, all_rm: true },
@@ -318,6 +320,25 @@ const TESTFLOAT_SPECS: &[TestFloatSpec] = &[
     TestFloatSpec { tf_name: "ui32_to_f64", op_code: 45, arity: 1, all_rm: false },
     TestFloatSpec { tf_name: "i64_to_f64", op_code: 46, arity: 1, all_rm: true },
     TestFloatSpec { tf_name: "ui64_to_f64", op_code: 47, arity: 1, all_rm: true },
+    TestFloatSpec { tf_name: "f16_add", op_code: 64, arity: 2, all_rm: true },
+    TestFloatSpec { tf_name: "f16_sub", op_code: 65, arity: 2, all_rm: true },
+    TestFloatSpec { tf_name: "f16_mul", op_code: 66, arity: 2, all_rm: true },
+    TestFloatSpec { tf_name: "f16_div", op_code: 67, arity: 2, all_rm: true },
+    TestFloatSpec { tf_name: "f16_sqrt", op_code: 68, arity: 1, all_rm: true },
+    TestFloatSpec { tf_name: "f16_mulAdd", op_code: 69, arity: 3, all_rm: true },
+    TestFloatSpec { tf_name: "f16_roundToInt", op_code: 70, arity: 1, all_rm: true },
+    TestFloatSpec { tf_name: "f16_to_f32", op_code: 71, arity: 1, all_rm: false },
+    TestFloatSpec { tf_name: "f16_to_i32", op_code: 72, arity: 1, all_rm: true },
+    TestFloatSpec { tf_name: "f16_to_ui32", op_code: 73, arity: 1, all_rm: true },
+    TestFloatSpec { tf_name: "f16_to_i64", op_code: 74, arity: 1, all_rm: true },
+    TestFloatSpec { tf_name: "f16_to_ui64", op_code: 75, arity: 1, all_rm: true },
+    TestFloatSpec { tf_name: "i32_to_f16", op_code: 76, arity: 1, all_rm: true },
+    TestFloatSpec { tf_name: "ui32_to_f16", op_code: 77, arity: 1, all_rm: true },
+    TestFloatSpec { tf_name: "i64_to_f16", op_code: 78, arity: 1, all_rm: true },
+    TestFloatSpec { tf_name: "ui64_to_f16", op_code: 79, arity: 1, all_rm: true },
+    TestFloatSpec { tf_name: "f16_to_f64", op_code: 87, arity: 1, all_rm: false },
+    TestFloatSpec { tf_name: "f32_to_f16", op_code: 88, arity: 1, all_rm: true },
+    TestFloatSpec { tf_name: "f64_to_f16", op_code: 89, arity: 1, all_rm: true },
 ];
 
 const RM_FLAGS: &[(u64, &str)] = &[
@@ -442,6 +463,7 @@ pub fn run_stratified_fp_batch(
         (20, "f32_cmp"),
         (21, "f32_roundToInt_exact"),
         (22, "f32_cmpe"),
+        (23, "f32_nmul"),
         (32, "f64_add"),
         (33, "f64_sub"),
         (34, "f64_mul"),
@@ -465,14 +487,43 @@ pub fn run_stratified_fp_batch(
         (52, "f64_cmp"),
         (53, "f64_roundToInt_exact"),
         (54, "f64_cmpe"),
+        (55, "f64_nmul"),
+        (64, "f16_add"),
+        (65, "f16_sub"),
+        (66, "f16_mul"),
+        (67, "f16_div"),
+        (68, "f16_sqrt"),
+        (69, "f16_mulAdd"),
+        (70, "f16_roundToInt"),
+        (71, "f16_to_f32"),
+        (72, "f16_to_i32"),
+        (73, "f16_to_ui32"),
+        (74, "f16_to_i64"),
+        (75, "f16_to_ui64"),
+        (76, "i32_to_f16"),
+        (77, "ui32_to_f16"),
+        (78, "i64_to_f16"),
+        (79, "ui64_to_f16"),
+        (80, "f16_min"),
+        (81, "f16_max"),
+        (82, "f16_minnm"),
+        (83, "f16_maxnm"),
+        (84, "f16_cmp"),
+        (85, "f16_roundToInt_exact"),
+        (86, "f16_cmpe"),
+        (87, "f16_to_f64"),
+        (88, "f32_to_f16"),
+        (89, "f64_to_f16"),
+        (90, "f64_to_f32_odd"),
     ];
     let mut records = Vec::with_capacity(ops.len() * batch_per_op * 4);
     for &(op, name) in ops {
-        let is_f32 = op < 32;
-        let is_int_in = matches!(op, 12..=15 | 44..=47);
+        let is_f16 = matches!(op, 64..=75 | 80..=87);
+        let is_f32 = op < 32 || op == 88;
+        let is_int_in = matches!(op, 12..=15 | 44..=47 | 76..=79);
         for batch_idx in 0..batch_per_op {
             let rm_code = if batch_idx < batch_per_op / 2
-                || matches!(op, 7 | 20..=22 | 39 | 44 | 45 | 52..=54)
+                || matches!(op, 7 | 20 | 22 | 44 | 45 | 52 | 54 | 71 | 84 | 86 | 87 | 90)
             {
                 0
             } else {
@@ -481,6 +532,12 @@ pub fn run_stratified_fp_batch(
             let meta = op | (rm_code << 8);
             let (a, b, c) = if is_int_in {
                 (sample_int64_edge(rng), 0, 0)
+            } else if is_f16 {
+                (
+                    sample_fp16_edge(rng) as u64,
+                    sample_fp16_edge(rng) as u64,
+                    sample_fp16_edge(rng) as u64,
+                )
             } else if is_f32 {
                 (
                     sample_fp32_edge(rng) as u64,

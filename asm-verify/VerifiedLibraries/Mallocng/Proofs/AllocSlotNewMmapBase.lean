@@ -15,10 +15,7 @@ public import VerifiedLibraries.Mallocng.Proofs.AllocSlotActivateBase
 public import VerifiedLibraries.Mallocng.Proofs.AllocSlotRingBase
 public import VerifiedLibraries.Mallocng.Proofs.Pure.AllocSlotNewPure
 public import VerifiedLibraries.Mallocng.Proofs.Pure.AllocSlotTrimPure
-import VerifiedLibraries.Mallocng.Proofs.ShallowHelpers
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Arm64.V4.Arm64ErasedSteps
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
 
 /-!
@@ -40,7 +37,7 @@ public section
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process AtomSep AtomSep.ObjLink ProofLib.V4 ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Core.V5 ProofLib.Arm64.V5 VerifiedLibraries.MuslRust
 
 /-! ## 1. Consolidation Invariant Preservation Lemmas -/
 
@@ -121,6 +118,7 @@ theorem insertRootMmapGroupState_sc48_stride {st : Pure.MallocngState}
     ptsTo endAll .full [0#8] ∗
     ptsToUninit (endAll + 1#64) (mapBytes - (13 + cnt * newG.stride)) ∗
     anonRange newG.groupAddr mapBytes ∗
+    mappedPageRange (newG.groupAddr.toNat / PAGE_SIZE) (mapBytes / PAGE_SIZE) ∗
     vmaTokenAt vg newG.groupAddr mapBytes
   else if 12 + cnt * newG.stride < newG.nestedBytes then
     ptsTo endAll .full [0#8] ∗
@@ -268,7 +266,7 @@ private theorem insertBits_active_byte {activeIdx : Nat} (hact : activeIdx < 32)
 /-- Shared V4 group-init & empty-ring enqueue tail (`alloc_slot+0x4a4 .. 0x524` +
     `0x8cc .. 0x924` -> `allocSlot_epilogue_v4`), used by both root `mmap` (`AllocSlotNewMmap`)
     and nested child group creation (`AllocSlotNewNested`). -/
-theorem allocSlot_group_init_v4 {vg : VaGranularity} {fastSmall : Bool}
+theorem allocSlot_group_init_v4 {vg : VaGranularity} {fastSmall : Bool} {Φ : CallHandler SepProp}
     {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
     {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
     {ctx F : SepProp} [SepPersistent ctx] {pl : LinkPlacement}
@@ -302,14 +300,14 @@ theorem allocSlot_group_init_v4 {vg : VaGranularity} {fastSmall : Bool}
     (hphys_cap : 4096 * st'.metaAreas.length +
       (st'.groups.map Pure.GroupDesc.physBytes).sum + physBudget' ≤ maxHeapPhysInit vg) :
     let m := newG.metaAddr
-    (ctx ∗ allocaRes allocSlotFn.allocas ab ∗
+    (ctx ∗ midAllocaRes arm64V4Arch.logic allocSlotFn.allocas ab ∗
       allocMetaStateSepAt vg pl st_in physBudget' slotsBudget' ∗ sepList (groupSepAt vg) prevGroups ∗
       ptsToU64 m .full 0#64 ∗ ptsToU64 (m + 8#64) .full 0#64 ∗
       ptsToUninit (m + 16#64) 8 ∗ ptsToUninit (m + 24#64) 4 ∗ ptsToUninit (m + 28#64) 4 ∗
       ptsToU64 (m + 32#64) .full w_flags0 ∗
       ptsToUninit newG.groupAddr 8 ∗ ptsToUninit (newG.groupAddr + 8#64) 1 ∗
       ptsToUninit (newG.groupAddr + 9#64) 3 ∗ newGroupBodyTailSepAt vg newG ∗ F) ⊢
-      wpBlockTerm arm64V4Arch .erased envCtx cfg allocSlotFn ab
+      wpBlockTerm (midArch arm64V4Arch Φ) .erased envCtx cfg allocSlotFn ab
         (allocSlotWpPostAt vg pl sc req st0 physBudget slotsBudget fastSmall ab)
         (allocSlotWpPostAt vg pl sc req st0 physBudget slotsBudget fastSmall ab)
         onExit 65
@@ -323,9 +321,6 @@ theorem allocSlot_group_init_v4 {vg : VaGranularity} {fastSmall : Bool}
   intro m
   have hmca : malloc_contextAtom.id = malloc_contextAtomId := rfl
   let ctxAddr := pl.atomAddr malloc_contextAtomId
-  have hsymCtx : arm64V4Arch.symAddr envCtx 10 = ctxAddr := hSym.symCtx
-  have htz : ∀ x : BitVec 32, BitVec.truncate 32 (BitVec.zeroExtend 64 x) = x :=
-    fun x => by ext i hi; simp [BitVec.truncate, BitVec.zeroExtend]
   have husg_off : (BitVec.ofNat 64 sc + 0x3a#64) <<< 3 = BitVec.ofNat 64 (0x1d0 + 8 * sc) :=
     (by decide : ∀ s : Fin 48, (BitVec.ofNat 64 s.val + 0x3a#64) <<< 3 = BitVec.ofNat 64 (0x1d0 + 8 * s.val)) ⟨sc, hsc⟩
   have hsh1 : (BitVec.truncate 32 (BitVec.ofNat 64 newG.activeIdx)).toNat % 32 = (BitVec.ofNat 32 newG.activeIdx).toNat :=
@@ -338,177 +333,127 @@ theorem allocSlot_group_init_v4 {vg : VaGranularity} {fastSmall : Bool}
   rw [allocMetaStateSep_eq_usage_split pl st_in hsc physBudget' slotsBudget', hmca]
   rw [ptsToU64_eq_u16_rest (m + 32#64) .full w_flags0, show (m + 32#64) + 2#64 = m + 34#64 by bv_omega]
   -- `blk 65`: initialize `m` & `group` fields, update `usage_by_class[sc]`, uninit-load byte 8
-  wp_erased_enter
-  wp_erased_pure
-  rw [hsymCtx, bv64_pageOf_add_lo12', husg_off, hx21]
-  simp only [htz]
-  rw [hsh1, hav_bv]
-  wp_erased_load
-  wp_erased_pure
-  simp only [htz]
-  rw [husg_off, hsh2]
-  wp_erased_store
-  wp_erased_pure
-  simp only [htz]
-  wp_erased_store
-  wp_erased_pure
-  simp only [htz]
-  wp_erased_store
-  wp_erased_pure
-  simp only [htz]
-  rw [hlo_bv]
-  wp_erased_load
-  wp_erased_pure
-  simp only [htz]
-  rw [BitVec.zero_or, hfm_bv]
-  wp_erased_store
-  wp_erased_store
-  wp_erased_pure
-  wp_erased_load
-  wp_erased_pure
-  -- Uninit-load bitfield RMW at `group + 8` (`op[77]`):
-  refine Entails.trans (by sep_frame; exact Entails.rfl)
-    (ShallowHelpers.wpOps_cons_load_uninit_w8_erased rfl fun b0 => ?_)
-  wp_erased_pure
-  wp_erased_store
-  wp_erased_pure
-  wp_erased_load
-  wp_erased_pure
-  wp_erased_load
-  wp_erased_pure
-  wp_erased_load
-  wp_erased_pure
-  simp only [htz]
-  rw [hpop_bv]
-  wp_erased_store
-  wp_erased_pure
-  wp_erased_store
-  wp_erased_pure
-  wp_erased_term
-  simp only [beq_self_eq_true, ↓reduceIte]
-  -- `blk 113`: check `m->prev == 0` -> `blk 115`
-  wp_erased_enter
-  wp_erased_load
-  wp_erased_pure
-  wp_erased_term
-  simp only [beq_self_eq_true, ↓reduceIte]
-  -- Fold `st₁` usage & switch to active-ring split for `blk 115`
-  have husg_set_self : st₁.usageByClass.getD sc 0#64 =
-      st_in.usageByClass.getD sc 0#64 + BitVec.ofNat 64 (newG.lastIdx + 1) := by
-    dsimp only [st₁]; rw [List.getD_eq_getElem?_getD, List.getElem?_set_self (by omega)]; rfl
-  have hnon_usg : mallocCtxNonUsageSepAt vg pl st₁ sc physBudget' slotsBudget' =
-      mallocCtxNonUsageSepAt vg pl st_in sc physBudget' slotsBudget' := by
-    unfold mallocCtxNonUsageSepAt; dsimp only; let ca := pl.atomAddr malloc_contextAtom.id
-    rw [mallocCtxHeadSep_congr (st := st_in) (st' := st₁) ca rfl rfl,
-        mallocCtxMidSep_congr (st := st_in) (st' := st₁) ca rfl rfl rfl rfl rfl rfl rfl rfl,
-        mallocCtxActiveSep_congr (st := st_in) (st' := st₁) ca rfl rfl,
-        mallocCtxUnmapSep_congr (st := st_in) (st' := st₁) ca rfl,
-        mallocCtxBouncesSep_congr (st := st_in) (st' := st₁) ca rfl,
-        mallocCtxTailSep_congr (st := st_in) (st' := st₁) ca rfl rfl rfl rfl rfl rfl rfl rfl,
-        mallocCtxUsageRestSep_congr (st := st_in) (st' := st₁) ca fun j hj => by
-          simp only [st₁, List.getD_eq_getElem?_getD, List.getElem?_set_ne (Ne.symm hj)]]
-  -- `blk 115`: load `ctx.active[sc] = 0` -> `blk 118`
-  wp_erased_enter
-  wp_erased_pure
-  rw [active_addr_lsl3 ctxAddr hsc]
-  have hst1_switch :
-      (ptsToU64 (pl.atomAddr malloc_contextAtomId + BitVec.ofNat 64 (0x1d0 + 8 * sc)) .full
-          (st_in.usageByClass.getD sc 0#64 + BitVec.ofNat 64 (newG.lastIdx + 1)) ∗
-        mallocCtxNonUsageSepAt vg pl st_in sc physBudget' slotsBudget') ⊢
-      (ptsToU64 (ctxAddr + BitVec.ofNat 64 (80 + 8 * sc)) .full 0#64 ∗
-        mallocCtxNonActiveSepAt vg ctxAddr st₁ sc physBudget' slotsBudget') := by
-    rw [← husg_set_self, ← hnon_usg, ← hmca,
-      ← allocMetaStateSep_eq_usage_split pl st₁ hsc physBudget' slotsBudget',
-      allocMetaStateSepAt_eq_active_split pl st₁ hsc physBudget' slotsBudget',
-      activeHeadMetaAddr_of_nil (st := st₁) hring_in]
-    exact Entails.rfl
-  refine Entails.trans (Entails.trans (by sep_frame; exact Entails.rfl) (sepConj_mono_left _ hst1_switch)) ?_
-  wp_erased_load
-  wp_erased_pure
-  wp_erased_term
-  simp only [beq_self_eq_true, ↓reduceIte]
-  -- `blk 118`: enqueue `m` into empty active ring, jump to `blk 31` with `x0 = 0`
-  wp_erased_enter
-  wp_erased_store
-  wp_erased_pure
-  wp_erased_store
-  wp_erased_pure
-  rw [active_addr_lsl3 ctxAddr hsc]
-  wp_erased_store
-  wp_erased_term
-  -- Reassemble `groupSepPoppedForSlotAt vg newG` and `allocMetaStateSepAt vg pl st'`
-  have hflags_bytes : ptsToU16 (m + 32#64) .full
-      (BitVec.truncate 16 (BitVec.zeroExtend 64
-        (((BitVec.ofNat 32 newG.lastIdx &&& 0x1f#32) ||| 0x20#32 ||| (BitVec.ofNat 32 sc <<< 6)) |||
-          (BitVec.zeroExtend 32 (BitVec.truncate 16 w_flags0) &&& 0xfffff000#32)))) ∗
-      ptsTo (m + 34#64) .full ((leBytes64 w_flags0).drop 2) =
-      ptsToU64 (m + 32#64) .full (Pure.packMetaFlags newG.lastIdx true sc newG.mapPages) := by
-    unfold ptsToU16 ptsToU64
-    rw [← show (m + 32#64) + BitVec.ofNat 64 (leBytes16 _).length = m + 34#64 by simp,
-        ← ptsTo_append (by simp)]
-    congr 1
-    have htr16 : ∀ x : BitVec 32, BitVec.truncate 16 (BitVec.zeroExtend 64 x) = BitVec.truncate 16 x :=
-      fun x => by ext i hi; simp [BitVec.truncate, BitVec.zeroExtend]
-    rw [htr16]
-    exact packMetaFlags_merge_u16 hlast hsc hmp52 hw_flags
-  have htr32_u16 : BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 16 w_flags0)) =
-      BitVec.zeroExtend 32 (BitVec.truncate 16 w_flags0) := by
-    ext i hi; simp [BitVec.truncate, BitVec.zeroExtend]
-  let abOut : BitVec 8 := BitVec.truncate 8 (BitVec.zeroExtend 64
-    (bvInsertBits 0 5 (BitVec.truncate 32 (BitVec.zeroExtend 64 b0))
-      (BitVec.truncate 32 (BitVec.ofNat 64 newG.activeIdx))))
-  have hex_ab : ptsToU8 (newG.groupAddr + 8#64) .full abOut ⊢
-      (∃ₛ activeByte : BitVec 8,
-        ⌜activeByte &&& 0x1f#8 = BitVec.ofNat 8 (newG.activeIdx % 32)⌝ ∗
-        ptsTo (newG.groupAddr + 8#64) .full [activeByte]) :=
-    Entails.trans (pure_sepConj_intro_left (insertBits_active_byte (by omega) b0) (Entails.refl _))
-      (sepExists_intro (fun activeByte : BitVec 8 =>
-        ⌜activeByte &&& 0x1f#8 = BitVec.ofNat 8 (newG.activeIdx % 32)⌝ ∗
-        ptsTo (newG.groupAddr + 8#64) .full [activeByte]) abOut)
-  have hgPos : prevGroups.length < st'.groups.length := by rw [hgrps', List.length_append]; simp
-  have hg_at : st'.groups[prevGroups.length]'hgPos = newG := by simp [hgrps']
-  have hpost_grps : allocSlotGroupsPostSepAt vg st' prevGroups.length =
-      (sepList (groupSepAt vg) prevGroups ∗ groupSepPoppedForSlotAt vg newG) :=
-    allocSlotGroupsPostSepAt_eq_append_singleton vg st' prevGroups newG hgrps'
-  have hnewG_pop : groupSepPoppedForSlotAt vg newG =
-      (ptsToU64 m .full m ∗ ptsToU64 (m + 8#64) .full m ∗
-        ptsToU64 (m + 16#64) .full newG.groupAddr ∗
-        ptsToU32 (m + 24#64) .full (Pure.popLowestBit32 (Pure.fullSlotMask32 newG.activeIdx)) ∗
-        ptsToU32 (m + 28#64) .full (Pure.fullSlotMask32 newG.lastIdx &&& ~~~Pure.fullSlotMask32 newG.activeIdx) ∗
-        ptsToU64 (m + 32#64) .full (Pure.packMetaFlags newG.lastIdx true sc newG.mapPages) ∗
-        ptsToU64 newG.groupAddr .full m ∗
+  prog_steps_block
+  rw [hSym.midSymCtx, bv64_pageOf_add_lo12', husg_off, hx21, hsh1, hav_bv]
+  prog_steps_block
+  rename_i bs _hbs
+  rcases bs with _ | ⟨b0, _ | _⟩
+  · simp at _hbs
+  · dsimp only [Val.decodeLE, ↓reduceDIte]
+    rw [hsh2, hlo_bv, hfm_bv, hpop_bv]
+    -- `blk 113`: check `m->prev == 0` -> `blk 115`
+    prog_steps_block
+    -- Fold `st₁` usage & switch to active-ring split for `blk 115`
+    have husg_set_self : st₁.usageByClass.getD sc 0#64 =
+        st_in.usageByClass.getD sc 0#64 + BitVec.ofNat 64 (newG.lastIdx + 1) := by
+      dsimp only [st₁]; rw [List.getD_eq_getElem?_getD, List.getElem?_set_self (by omega)]; rfl
+    have hnon_usg : mallocCtxNonUsageSepAt vg pl st₁ sc physBudget' slotsBudget' =
+        mallocCtxNonUsageSepAt vg pl st_in sc physBudget' slotsBudget' := by
+      unfold mallocCtxNonUsageSepAt; dsimp only; let ca := pl.atomAddr malloc_contextAtom.id
+      rw [mallocCtxHeadSep_congr (st := st_in) (st' := st₁) ca rfl rfl,
+          mallocCtxMidSep_congr (st := st_in) (st' := st₁) ca rfl rfl rfl rfl rfl rfl rfl rfl,
+          mallocCtxActiveSep_congr (st := st_in) (st' := st₁) ca rfl rfl,
+          mallocCtxUnmapSep_congr (st := st_in) (st' := st₁) ca rfl,
+          mallocCtxBouncesSep_congr (st := st_in) (st' := st₁) ca rfl,
+          mallocCtxTailSep_congr (st := st_in) (st' := st₁) ca rfl rfl rfl rfl rfl rfl rfl rfl,
+          mallocCtxUsageRestSep_congr (st := st_in) (st' := st₁) ca fun j hj => by
+            simp only [st₁, List.getD_eq_getElem?_getD, List.getElem?_set_ne (Ne.symm hj)]]
+    -- `blk 115`: load `ctx.active[sc] = 0` -> `blk 118`
+    prog_steps_block
+    rw [active_addr_lsl3 ctxAddr hsc]
+    simp only [ptsTo_encodeLE_w16, ptsTo_encodeLE_w32]
+    have hst1_switch :
+        (ptsToU64 (pl.atomAddr malloc_contextAtomId + BitVec.ofNat 64 (0x1d0 + 8 * sc)) .full
+            (st_in.usageByClass.getD sc 0#64 + BitVec.ofNat 64 (newG.lastIdx + 1)) ∗
+          mallocCtxNonUsageSepAt vg pl st_in sc physBudget' slotsBudget') ⊢
+        (ptsToU64 (ctxAddr + BitVec.ofNat 64 (80 + 8 * sc)) .full 0#64 ∗
+          mallocCtxNonActiveSepAt vg ctxAddr st₁ sc physBudget' slotsBudget') := by
+      rw [← husg_set_self, ← hnon_usg, ← hmca,
+        ← allocMetaStateSep_eq_usage_split pl st₁ hsc physBudget' slotsBudget',
+        allocMetaStateSepAt_eq_active_split pl st₁ hsc physBudget' slotsBudget',
+        activeHeadMetaAddr_of_nil (st := st₁) hring_in]
+      exact Entails.rfl
+    refine Entails.trans (Entails.trans (by sep_frame; exact Entails.rfl) (sepConj_mono_left _ hst1_switch)) ?_
+    prog_steps_block
+    -- `blk 118`: enqueue `m` into empty active ring, jump to `blk 31` with `x0 = 0`
+    prog_steps_block
+    rw [active_addr_lsl3 ctxAddr hsc]
+    prog_steps_block
+    simp only [ptsTo_encodeLE_w64]
+    -- Reassemble `groupSepPoppedForSlotAt vg newG` and `allocMetaStateSepAt vg pl st'`
+    have hflags_bytes : ptsToU16 (m + 32#64) .full
+        (BitVec.truncate 16 (BitVec.zeroExtend 64
+          (((BitVec.ofNat 32 newG.lastIdx &&& 0x1f#32) ||| 0x20#32 ||| (BitVec.ofNat 32 sc <<< 6)) |||
+            (BitVec.zeroExtend 32 (BitVec.truncate 16 w_flags0) &&& 0xfffff000#32)))) ∗
+        ptsTo (m + 34#64) .full ((leBytes64 w_flags0).drop 2) =
+        ptsToU64 (m + 32#64) .full (Pure.packMetaFlags newG.lastIdx true sc newG.mapPages) := by
+      unfold ptsToU16 ptsToU64
+      rw [← show (m + 32#64) + BitVec.ofNat 64 (leBytes16 _).length = m + 34#64 by simp,
+          ← ptsTo_append (by simp)]
+      congr 1
+      have htr16 : ∀ x : BitVec 32, BitVec.truncate 16 (BitVec.zeroExtend 64 x) = BitVec.truncate 16 x :=
+        fun x => by ext i hi; simp [BitVec.truncate, BitVec.zeroExtend]
+      rw [htr16]
+      exact packMetaFlags_merge_u16 hlast hsc hmp52 hw_flags
+    have htr32_u16 : BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 16 w_flags0)) =
+        BitVec.zeroExtend 32 (BitVec.truncate 16 w_flags0) := by
+      ext i hi; simp [BitVec.truncate, BitVec.zeroExtend]
+    let abOut : BitVec 8 := BitVec.truncate 8 (BitVec.zeroExtend 64
+      (bvInsertBits 0 5 (BitVec.truncate 32 (BitVec.zeroExtend 64 b0))
+        (BitVec.truncate 32 (BitVec.ofNat 64 newG.activeIdx))))
+    have hex_ab : ptsToU8 (newG.groupAddr + 8#64) .full abOut ⊢
         (∃ₛ activeByte : BitVec 8,
           ⌜activeByte &&& 0x1f#8 = BitVec.ofNat 8 (newG.activeIdx % 32)⌝ ∗
-          ptsTo (newG.groupAddr + 8#64) .full [activeByte]) ∗
-        ptsToUninit (newG.groupAddr + 9#64) 3 ∗ newGroupBodyTailSepAt vg newG) := by
-    unfold groupSepPoppedForSlotAt groupSepPoppedAt groupSepAt newGroupBodyTailSepAt
-    by_cases htr : isTrimmedSingleMmapGroup newG = true
-    · have hmp_pos : 0 < newG.mapPages := (by simpa [isTrimmedSingleMmapGroup] using htr :
-        newG.sc < 48 ∧ newG.lastIdx = 0 ∧ 0 < newG.mapPages ∧ _).2.2.1
-      simp only [htr, ↓reduceIte, hmp_pos]
-      have hstr_eq : ({ newG with availMask := Pure.popLowestBit32 newG.availMask }).stride = newG.stride := rfl
-      rw [hstr_eq]
-      dsimp only [m]
-      rw [hprev, hnext, hfreeable, hg_sc, hav_eq, hfm_eq]
-      sep_perm
-    · simp only [htr, Bool.false_eq_true, ↓reduceIte]
-      rw [slotSep_with_availMask]
-      have hstr_eq : ({ newG with availMask := Pure.popLowestBit32 newG.availMask }).stride = newG.stride := rfl
-      rw [hstr_eq]
-      dsimp only [m]
-      rw [hprev, hnext, hfreeable, hg_sc, hav_eq, hfm_eq]
-  obtain ⟨_, hmask_ne, hctz0, _⟩ := Pure.newGroupMask_props hact_le hlast
-  refine Entails.trans ?_
-    (allocSlot_epilogue_v4 (vg := vg) (pl := pl) (sc := sc) (req := req) (st := st0)
-      (st' := st') (gPos := prevGroups.length) (physBudget := physBudget) (slotsBudget := slotsBudget)
-      (physBudget' := physBudget') (slotsBudget' := slotsBudget') (fastSmall := fastSmall)
-      (F := ctx ∗ F) hgPos hok hmono (by rw [hg_at]; exact hring') hring_lt htbl
-      (by rw [hg_at, hav_eq]; exact hmask_ne)
-      (by rw [hg_at, hav_eq, hctz0]; rfl)
-      hextra hphys_hi hslots_hi hphys_cap)
-  rw [allocMetaStateSepAt_eq_active_split pl st' hsc physBudget' slotsBudget',
-    hact_head, hnon_act, hpost_grps, hnewG_pop, htr32_u16, ← hflags_bytes]
-  refine Entails.trans (Entails.trans (by sep_frame; exact Entails.rfl) (sepConj_mono_left _ hex_ab)) (by sep_frame)
+          ptsTo (newG.groupAddr + 8#64) .full [activeByte]) :=
+      Entails.trans (pure_sepConj_intro_left (insertBits_active_byte (by omega) b0) (Entails.refl _))
+        (sepExists_intro (fun activeByte : BitVec 8 =>
+          ⌜activeByte &&& 0x1f#8 = BitVec.ofNat 8 (newG.activeIdx % 32)⌝ ∗
+          ptsTo (newG.groupAddr + 8#64) .full [activeByte]) abOut)
+    have hgPos : prevGroups.length < st'.groups.length := by rw [hgrps', List.length_append]; simp
+    have hg_at : st'.groups[prevGroups.length]'hgPos = newG := by simp [hgrps']
+    have hpost_grps : allocSlotGroupsPostSepAt vg st' prevGroups.length =
+        (sepList (groupSepAt vg) prevGroups ∗ groupSepPoppedForSlotAt vg newG) :=
+      allocSlotGroupsPostSepAt_eq_append_singleton vg st' prevGroups newG hgrps'
+    have hnewG_pop : groupSepPoppedForSlotAt vg newG =
+        (ptsToU64 m .full m ∗ ptsToU64 (m + 8#64) .full m ∗
+          ptsToU64 (m + 16#64) .full newG.groupAddr ∗
+          ptsToU32 (m + 24#64) .full (Pure.popLowestBit32 (Pure.fullSlotMask32 newG.activeIdx)) ∗
+          ptsToU32 (m + 28#64) .full (Pure.fullSlotMask32 newG.lastIdx &&& ~~~Pure.fullSlotMask32 newG.activeIdx) ∗
+          ptsToU64 (m + 32#64) .full (Pure.packMetaFlags newG.lastIdx true sc newG.mapPages) ∗
+          ptsToU64 newG.groupAddr .full m ∗
+          (∃ₛ activeByte : BitVec 8,
+            ⌜activeByte &&& 0x1f#8 = BitVec.ofNat 8 (newG.activeIdx % 32)⌝ ∗
+            ptsTo (newG.groupAddr + 8#64) .full [activeByte]) ∗
+          ptsToUninit (newG.groupAddr + 9#64) 3 ∗ newGroupBodyTailSepAt vg newG) := by
+      unfold groupSepPoppedForSlotAt groupSepPoppedAt groupSepAt newGroupBodyTailSepAt
+      by_cases htr : isTrimmedSingleMmapGroup newG = true
+      · have hmp_pos : 0 < newG.mapPages := (by simpa [isTrimmedSingleMmapGroup] using htr :
+          newG.sc < 48 ∧ newG.lastIdx = 0 ∧ 0 < newG.mapPages ∧ _).2.2.1
+        simp only [htr, ↓reduceIte, hmp_pos]
+        have hstr_eq : ({ newG with availMask := Pure.popLowestBit32 newG.availMask }).stride = newG.stride := rfl
+        rw [hstr_eq]
+        dsimp only [m]
+        rw [hprev, hnext, hfreeable, hg_sc, hav_eq, hfm_eq]
+        sep_perm
+      · simp only [htr, Bool.false_eq_true, ↓reduceIte]
+        rw [slotSep_with_availMask]
+        have hstr_eq : ({ newG with availMask := Pure.popLowestBit32 newG.availMask }).stride = newG.stride := rfl
+        rw [hstr_eq]
+        dsimp only [m]
+        rw [hprev, hnext, hfreeable, hg_sc, hav_eq, hfm_eq]
+    obtain ⟨_, hmask_ne, hctz0, _⟩ := Pure.newGroupMask_props hact_le hlast
+    refine Entails.trans ?_
+      (allocSlot_epilogue_v4 (vg := vg) (pl := pl) (sc := sc) (req := req) (st := st0)
+        (st' := st') (gPos := prevGroups.length) (physBudget := physBudget) (slotsBudget := slotsBudget)
+        (physBudget' := physBudget') (slotsBudget' := slotsBudget') (fastSmall := fastSmall)
+        (F := ctx ∗ F) hgPos hok hmono (by rw [hg_at]; exact hring') hring_lt htbl
+        (by rw [hg_at, hav_eq]; exact hmask_ne)
+        (by rw [hg_at, hav_eq, hctz0])
+        hextra hphys_hi hslots_hi hphys_cap)
+    rw [allocMetaStateSepAt_eq_active_split pl st' hsc physBudget' slotsBudget',
+      hact_head, hnon_act, hpost_grps, hnewG_pop, htr32_u16, ← hflags_bytes]
+    refine Entails.trans (Entails.trans (by sep_frame; exact Entails.rfl) (sepConj_mono_left _ hex_ab)) (by sep_frame)
+  · simp at _hbs
 
 end VerifiedLibraries.Mallocng
 

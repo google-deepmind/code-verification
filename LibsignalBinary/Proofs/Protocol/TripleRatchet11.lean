@@ -32,6 +32,7 @@ import LibsignalBinary.Proofs.Protocol.SessionBuild3
 import LibsignalBinary.Proofs.Protocol.SessionMerge2a
 import LibsignalBinary.Proofs.Protocol.TripleRatchetV1Common
 import GeneratedLean.VDec.ProtoV5TripleRatchetFromSessDecomp
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `TripleRatchet::from_session_state` ProofLib V5 Proof (`Protocol.TripleRatchet11`, `P117`)
@@ -49,6 +50,7 @@ set_option maxHeartbeats 400000
 
 namespace LibsignalBinary.Proofs.Protocol.TripleRatchet11
 
+open scoped LibsignalBinary.Proofs.Common.FastSep
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open AtomSep (

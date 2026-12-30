@@ -26,101 +26,101 @@ use crate::untrusted_driver::{
 
 #[test]
 fn classifies_sections_by_type_and_flags() {
-    let a = elf::SHF_ALLOC as u64;
-    let w = elf::SHF_WRITE as u64;
-    let x = elf::SHF_EXECINSTR as u64;
-    let t = elf::SHF_TLS as u64;
-    let ms = (elf::SHF_MERGE | elf::SHF_STRINGS) as u64;
+    let a = elf::SHF_ALLOC.0;
+    let w = elf::SHF_WRITE.0;
+    let x = elf::SHF_EXECINSTR.0;
+    let t = elf::SHF_TLS.0;
+    let ms = elf::SHF_MERGE.0 | elf::SHF_STRINGS.0;
     assert_eq!(
-        SecKind::classify(".s", elf::SHT_PROGBITS, a | x),
+        SecKind::classify(".s", elf::SHT_PROGBITS.0, a | x),
         Some(SecKind::Text)
     );
     assert_eq!(
-        SecKind::classify(".s", elf::SHT_PROGBITS, a),
+        SecKind::classify(".s", elf::SHT_PROGBITS.0, a),
         Some(SecKind::Rodata)
     );
     assert_eq!(
-        SecKind::classify(".s", elf::SHT_PROGBITS, a | ms),
+        SecKind::classify(".s", elf::SHT_PROGBITS.0, a | ms),
         Some(SecKind::Rodata)
     );
     assert_eq!(
-        SecKind::classify(".s", elf::SHT_PROGBITS, a | w),
+        SecKind::classify(".s", elf::SHT_PROGBITS.0, a | w),
         Some(SecKind::Data)
     );
     assert_eq!(
-        SecKind::classify(".s", elf::SHT_NOBITS, a | w),
+        SecKind::classify(".s", elf::SHT_NOBITS.0, a | w),
         Some(SecKind::Bss)
     );
-    let relro = |n| SecKind::classify(n, elf::SHT_PROGBITS, a | w);
+    let relro = |n| SecKind::classify(n, elf::SHT_PROGBITS.0, a | w);
     assert_eq!(relro(".data.rel.ro"), Some(SecKind::Rodata));
     assert_eq!(relro(".data.rel.ro.local"), Some(SecKind::Rodata));
     assert_eq!(relro(".data.rel.ro._ZN3foo3barE"), Some(SecKind::Rodata));
     assert_eq!(relro(".data.rel"), Some(SecKind::Data));
     assert_eq!(relro(".data.rel.rodata"), Some(SecKind::Data));
-    let retain = elf::SHF_GNU_RETAIN as u64;
+    let retain = elf::SHF_GNU_RETAIN.0;
     assert_eq!(
-        SecKind::classify(".init_array", elf::SHT_INIT_ARRAY, a | w),
+        SecKind::classify(".init_array", elf::SHT_INIT_ARRAY.0, a | w),
         Some(SecKind::Rodata)
     );
     assert_eq!(
-        SecKind::classify(".init_array", elf::SHT_INIT_ARRAY, a | w | retain),
+        SecKind::classify(".init_array", elf::SHT_INIT_ARRAY.0, a | w | retain),
         Some(SecKind::Rodata)
     );
     assert_eq!(
-        SecKind::classify(".fini_array", elf::SHT_FINI_ARRAY, a | w),
+        SecKind::classify(".fini_array", elf::SHT_FINI_ARRAY.0, a | w),
         Some(SecKind::Rodata)
     );
     assert_eq!(
-        SecKind::classify(".s", elf::SHT_PROGBITS, a | w | t),
+        SecKind::classify(".s", elf::SHT_PROGBITS.0, a | w | t),
         Some(SecKind::Tdata)
     );
     assert_eq!(
-        SecKind::classify(".s", elf::SHT_NOBITS, a | w | t),
+        SecKind::classify(".s", elf::SHT_NOBITS.0, a | w | t),
         Some(SecKind::Tbss)
     );
     // Not allocated, COMDAT group flag, writable code, unsupported types.
-    assert_eq!(SecKind::classify(".s", elf::SHT_PROGBITS, x), None);
+    assert_eq!(SecKind::classify(".s", elf::SHT_PROGBITS.0, x), None);
     assert_eq!(
-        SecKind::classify(".s", elf::SHT_PROGBITS, a | elf::SHF_GROUP as u64),
+        SecKind::classify(".s", elf::SHT_PROGBITS.0, a | elf::SHF_GROUP.0),
         None
     );
-    assert_eq!(SecKind::classify(".s", elf::SHT_PROGBITS, a | w | x), None);
-    assert_eq!(SecKind::classify(".s", elf::SHT_INIT_ARRAY, a), None);
+    assert_eq!(SecKind::classify(".s", elf::SHT_PROGBITS.0, a | w | x), None);
+    assert_eq!(SecKind::classify(".s", elf::SHT_INIT_ARRAY.0, a), None);
     assert_eq!(
-        SecKind::classify(".s", elf::SHT_INIT_ARRAY, a | w | x),
+        SecKind::classify(".s", elf::SHT_INIT_ARRAY.0, a | w | x),
         None
     );
     assert_eq!(
-        SecKind::classify(".s", elf::SHT_INIT_ARRAY, a | w | t),
+        SecKind::classify(".s", elf::SHT_INIT_ARRAY.0, a | w | t),
         None
     );
-    assert_eq!(SecKind::classify(".s", elf::SHT_NOBITS, a), None);
+    assert_eq!(SecKind::classify(".s", elf::SHT_NOBITS.0, a), None);
     assert_eq!(
-        SecKind::classify(".note.gnu.property", elf::SHT_NOTE, a),
+        SecKind::classify(".note.gnu.property", elf::SHT_NOTE.0, a),
         Some(SecKind::Rodata)
     );
     assert_eq!(
-        SecKind::classify(".note.gnu.property", elf::SHT_NOTE, a | retain),
+        SecKind::classify(".note.gnu.property", elf::SHT_NOTE.0, a | retain),
         Some(SecKind::Rodata)
     );
-    assert_eq!(SecKind::classify(".note.nonalloc", elf::SHT_NOTE, 0), None);
+    assert_eq!(SecKind::classify(".note.nonalloc", elf::SHT_NOTE.0, 0), None);
     assert_eq!(
-        SecKind::classify(".note.writable", elf::SHT_NOTE, a | w),
+        SecKind::classify(".note.writable", elf::SHT_NOTE.0, a | w),
         None
     );
-    assert_eq!(SecKind::classify(".note.exec", elf::SHT_NOTE, a | x), None);
-    assert_eq!(SecKind::classify(".note.tls", elf::SHT_NOTE, a | t), None);
-    let link_order = elf::SHF_LINK_ORDER as u64;
+    assert_eq!(SecKind::classify(".note.exec", elf::SHT_NOTE.0, a | x), None);
+    assert_eq!(SecKind::classify(".note.tls", elf::SHT_NOTE.0, a | t), None);
+    let link_order = elf::SHF_LINK_ORDER.0;
     assert_eq!(
-        SecKind::classify(".kcfi_traps", elf::SHT_PROGBITS, a | link_order),
+        SecKind::classify(".kcfi_traps", elf::SHT_PROGBITS.0, a | link_order),
         Some(SecKind::Rodata)
     );
     assert_eq!(
-        SecKind::classify("__patchable_function_entries", elf::SHT_PROGBITS, a | w | link_order),
+        SecKind::classify("__patchable_function_entries", elf::SHT_PROGBITS.0, a | w | link_order),
         Some(SecKind::Data)
     );
     assert_eq!(
-        SecKind::classify(".rodata.ordered", elf::SHT_PROGBITS, a | link_order),
+        SecKind::classify(".rodata.ordered", elf::SHT_PROGBITS.0, a | link_order),
         Some(SecKind::Rodata)
     );
 }
@@ -302,8 +302,8 @@ fn sym(name: &str, kind: SymKind, bind: SymBind, sec: SymSection) -> ObjSymbol {
 fn tiny_object() -> ObjObject {
     let text = ObjSection {
         name: ".text.f".into(),
-        sh_type: elf::SHT_PROGBITS,
-        sh_flags: (elf::SHF_ALLOC | elf::SHF_EXECINSTR) as u64,
+        sh_type: elf::SHT_PROGBITS.0,
+        sh_flags: elf::SHF_ALLOC.0 | elf::SHF_EXECINSTR.0,
         addr: 0,
         align: 4,
         entsize: 0,
@@ -320,8 +320,8 @@ fn tiny_object() -> ObjObject {
     };
     let bss = ObjSection {
         name: ".bss.x".into(),
-        sh_type: elf::SHT_NOBITS,
-        sh_flags: (elf::SHF_ALLOC | elf::SHF_WRITE) as u64,
+        sh_type: elf::SHT_NOBITS.0,
+        sh_flags: elf::SHF_ALLOC.0 | elf::SHF_WRITE.0,
         addr: 0,
         align: 8,
         entsize: 0,
@@ -424,8 +424,8 @@ fn disambiguates_local_v0_global_and_multiversion_extern_collisions() {
         sections: vec![ObjSection {
             elf_index: 1,
             name: ".text".into(),
-            sh_type: elf::SHT_PROGBITS,
-            sh_flags: (elf::SHF_ALLOC | elf::SHF_EXECINSTR) as u64,
+            sh_type: elf::SHT_PROGBITS.0,
+            sh_flags: elf::SHF_ALLOC.0 | elf::SHF_EXECINSTR.0,
             addr: 0,
             align: 4,
             entsize: 0,
@@ -513,8 +513,8 @@ fn disambiguates_local_v0_global_and_multiversion_extern_collisions() {
         sections: vec![ObjSection {
             elf_index: 1,
             name: ".text".into(),
-            sh_type: elf::SHT_PROGBITS,
-            sh_flags: (elf::SHF_ALLOC | elf::SHF_EXECINSTR) as u64,
+            sh_type: elf::SHT_PROGBITS.0,
+            sh_flags: elf::SHF_ALLOC.0 | elf::SHF_EXECINSTR.0,
             addr: 0,
             align: 4,
             entsize: 0,
@@ -607,8 +607,8 @@ fn extracted_obj_emits_raw_names_sections_relocs_and_nobits() {
         sections: vec![
             ObjSection {
                 name: ".text._ZN6sample3run17h111E".into(),
-                sh_type: elf::SHT_PROGBITS,
-                sh_flags: (elf::SHF_ALLOC | elf::SHF_EXECINSTR) as u64,
+                sh_type: elf::SHT_PROGBITS.0,
+                sh_flags: elf::SHF_ALLOC.0 | elf::SHF_EXECINSTR.0,
                 addr: 0,
                 align: 4,
                 entsize: 0,
@@ -639,8 +639,8 @@ fn extracted_obj_emits_raw_names_sections_relocs_and_nobits() {
             },
             ObjSection {
                 name: ".data.rel.ro..Lanon.1".into(),
-                sh_type: elf::SHT_PROGBITS,
-                sh_flags: (elf::SHF_ALLOC | elf::SHF_WRITE) as u64,
+                sh_type: elf::SHT_PROGBITS.0,
+                sh_flags: elf::SHF_ALLOC.0 | elf::SHF_WRITE.0,
                 addr: 0,
                 align: 8,
                 entsize: 0,
@@ -652,8 +652,8 @@ fn extracted_obj_emits_raw_names_sections_relocs_and_nobits() {
             },
             ObjSection {
                 name: ".bss..LSTORAGE".into(),
-                sh_type: elf::SHT_NOBITS,
-                sh_flags: (elf::SHF_ALLOC | elf::SHF_WRITE) as u64,
+                sh_type: elf::SHT_NOBITS.0,
+                sh_flags: elf::SHF_ALLOC.0 | elf::SHF_WRITE.0,
                 addr: 0,
                 align: 16,
                 entsize: 0,
@@ -1041,7 +1041,7 @@ fn parses_x86_64_object_and_rejects_mixed_arch_bundles() {
                 offset: 1,
                 symbol: ext,
                 addend,
-                flags: RelocationFlags::Elf { r_type },
+                flags: RelocationFlags::Elf { r_type: elf::RelocationType(r_type) },
             },
         )
         .unwrap();
@@ -1125,7 +1125,8 @@ fn parse_object_keeps_alloc_note_and_skips_non_alloc_note() {
         SectionKind::Note,
     );
     obj.section_mut(note_sec).flags = SectionFlags::Elf {
-        sh_flags: elf::SHF_ALLOC as u64,
+        sh_type: elf::SHT_NOTE,
+        sh_flags: elf::SHF_ALLOC,
     };
     obj.append_section_data(note_sec, &note, 8);
     let non_alloc_note = obj.add_section(
@@ -1133,7 +1134,10 @@ fn parse_object_keeps_alloc_note_and_skips_non_alloc_note() {
         b".note.nonalloc".to_vec(),
         SectionKind::Note,
     );
-    obj.section_mut(non_alloc_note).flags = SectionFlags::Elf { sh_flags: 0 };
+    obj.section_mut(non_alloc_note).flags = SectionFlags::Elf {
+        sh_type: elf::SHT_NOTE,
+        sh_flags: elf::SectionFlags(0),
+    };
     obj.append_section_data(non_alloc_note, &[1, 2, 3, 4], 4);
     let elf_bytes = obj.write().unwrap();
 
@@ -1143,7 +1147,7 @@ fn parse_object_keeps_alloc_note_and_skips_non_alloc_note() {
         raw.sections.iter().any(|sh| {
             section_name(&raw, sh).unwrap() == ".note.gnu.property"
                 && sh.sh_type(raw.endian) == elf::SHT_NOTE
-                && (sh.sh_flags(raw.endian) & elf::SHF_ALLOC as u64) != 0
+                && (sh.sh_flags(raw.endian).0 & elf::SHF_ALLOC.0) != 0
         }),
         "fixture must carry an SHF_ALLOC SHT_NOTE .note.gnu.property section"
     );
@@ -1151,7 +1155,7 @@ fn parse_object_keeps_alloc_note_and_skips_non_alloc_note() {
         raw.sections.iter().any(|sh| {
             section_name(&raw, sh).unwrap() == ".note.nonalloc"
                 && sh.sh_type(raw.endian) == elf::SHT_NOTE
-                && (sh.sh_flags(raw.endian) & elf::SHF_ALLOC as u64) == 0
+                && (sh.sh_flags(raw.endian).0 & elf::SHF_ALLOC.0) == 0
         }),
         "fixture must carry a non-alloc SHT_NOTE .note.nonalloc section"
     );
@@ -1161,7 +1165,7 @@ fn parse_object_keeps_alloc_note_and_skips_non_alloc_note() {
     assert_eq!(o.sections[0].name, ".text.entry");
     assert_eq!(o.sections[0].bytes, code);
     assert_eq!(o.sections[1].name, ".note.gnu.property");
-    assert_eq!(o.sections[1].sh_type, elf::SHT_NOTE);
+    assert_eq!(o.sections[1].sh_type, elf::SHT_NOTE.0);
     assert_eq!(o.sections[1].kind(), Some(SecKind::Rodata));
     assert_eq!(o.sections[1].align, 8);
     assert_eq!(o.sections[1].bytes, note);
@@ -1208,7 +1212,8 @@ fn parse_object_keeps_alloc_link_order_sections() {
     });
     let traps = obj.add_section(Vec::new(), b".kcfi_traps".to_vec(), SectionKind::ReadOnlyData);
     obj.section_mut(traps).flags = SectionFlags::Elf {
-        sh_flags: (elf::SHF_ALLOC | elf::SHF_LINK_ORDER) as u64,
+        sh_type: elf::SHT_PROGBITS,
+        sh_flags: elf::SHF_ALLOC | elf::SHF_LINK_ORDER,
     };
     let trap_bytes: [u8; 4] = [0x00, 0x00, 0x00, 0x00];
     obj.append_section_data(traps, &trap_bytes, 4);
@@ -1219,7 +1224,8 @@ fn parse_object_keeps_alloc_link_order_sections() {
         SectionKind::Data,
     );
     obj.section_mut(pfe).flags = SectionFlags::Elf {
-        sh_flags: (elf::SHF_ALLOC | elf::SHF_WRITE | elf::SHF_LINK_ORDER) as u64,
+        sh_type: elf::SHT_PROGBITS,
+        sh_flags: elf::SHF_ALLOC | elf::SHF_WRITE | elf::SHF_LINK_ORDER,
     };
     let pfe_bytes: [u8; 8] = [0; 8];
     obj.append_section_data(pfe, &pfe_bytes, 8);
@@ -1262,7 +1268,10 @@ fn parse_object_skips_gcc_except_table_only_when_allow_exceptions_is_set() {
         b".gcc_except_table.fn".to_vec(),
         SectionKind::ReadOnlyData,
     );
-    obj.section_mut(lsda).flags = SectionFlags::Elf { sh_flags: elf::SHF_ALLOC as u64 };
+    obj.section_mut(lsda).flags = SectionFlags::Elf {
+        sh_type: elf::SHT_PROGBITS,
+        sh_flags: elf::SHF_ALLOC,
+    };
     obj.append_section_data(lsda, &[0xff, 0xff, 0x01, 0x00], 4);
     let elf_bytes = obj.write().unwrap();
 
@@ -1407,13 +1416,13 @@ fn synthetic_reloc_elf(
     w.reserve_symbol_index(Some(text_idx));
     w.reserve_symbol_index(None);
 
-    let text_off = w.reserve(text_bytes.len(), 4);
-    let ro_off = w.reserve(rodata_bytes.len(), 8);
-    let dbg_off = w.reserve(debug_bytes.len(), 1);
-    let rel_off = w.reserve(rel_bytes.len(), 8);
+    let text_off = w.reserve(text_bytes.len() as u64, 4);
+    let ro_off = w.reserve(rodata_bytes.len() as u64, 8);
+    let dbg_off = w.reserve(debug_bytes.len() as u64, 1);
+    let rel_off = w.reserve(rel_bytes.len() as u64, 8);
     w.reserve_symtab();
-    w.reserve_strtab();
-    w.reserve_shstrtab();
+    w.reserve_strtab().unwrap();
+    w.reserve_shstrtab().unwrap();
     w.reserve_section_headers();
 
     w.write_file_header(&FileHeader {
@@ -1422,7 +1431,7 @@ fn synthetic_reloc_elf(
         e_type: elf::ET_REL,
         e_machine: elf::EM_AARCH64,
         e_entry: 0,
-        e_flags: 0,
+        e_flags: elf::FileFlags(0),
     })
     .unwrap();
     w.write_align(4);
@@ -1436,30 +1445,30 @@ fn synthetic_reloc_elf(
     w.write_null_symbol();
     // sym 1: local `tbl` in `.rodata.tbl`
     w.write_symbol(&Sym {
-        name: Some(tbl_sym_name),
-        section: Some(ro_idx),
-        st_info: (elf::STB_LOCAL << 4) | elf::STT_OBJECT,
-        st_other: elf::STV_DEFAULT,
-        st_shndx: 0,
+        st_name: w.string_offset(Some(tbl_sym_name)),
+        section: Some(ro_idx.0),
+        st_info: elf::SymbolInfo((elf::STB_LOCAL.0 << 4) | elf::STT_OBJECT.0),
+        st_other: elf::SymbolOther(elf::STV_DEFAULT.0),
+        st_shndx: elf::SymbolSection(0),
         st_value: 0,
         st_size: rodata_bytes.len() as u64,
     });
     // sym 2: global `entry` in `.text.entry`
     w.write_symbol(&Sym {
-        name: Some(entry_sym_name),
-        section: Some(text_idx),
-        st_info: (elf::STB_GLOBAL << 4) | elf::STT_FUNC,
-        st_other: elf::STV_DEFAULT,
-        st_shndx: 0,
+        st_name: w.string_offset(Some(entry_sym_name)),
+        section: Some(text_idx.0),
+        st_info: elf::SymbolInfo((elf::STB_GLOBAL.0 << 4) | elf::STT_FUNC.0),
+        st_other: elf::SymbolOther(elf::STV_DEFAULT.0),
+        st_shndx: elf::SymbolSection(0),
         st_value: 0,
         st_size: text_bytes.len() as u64,
     });
     // sym 3: undef global `ext_fn`
     w.write_symbol(&Sym {
-        name: Some(ext_sym_name),
+        st_name: w.string_offset(Some(ext_sym_name)),
         section: None,
-        st_info: (elf::STB_GLOBAL << 4) | elf::STT_NOTYPE,
-        st_other: elf::STV_DEFAULT,
+        st_info: elf::SymbolInfo((elf::STB_GLOBAL.0 << 4) | elf::STT_NOTYPE.0),
+        st_other: elf::SymbolOther(elf::STV_DEFAULT.0),
         st_shndx: elf::SHN_UNDEF,
         st_value: 0,
         st_size: 0,
@@ -1469,11 +1478,11 @@ fn synthetic_reloc_elf(
 
     w.write_null_section_header();
     w.write_section_header(&SectionHeader {
-        name: Some(text_name),
+        sh_name: w.section_name_offset(Some(text_name)),
         sh_type: elf::SHT_PROGBITS,
-        sh_flags: (elf::SHF_ALLOC | elf::SHF_EXECINSTR) as u64,
+        sh_flags: elf::SHF_ALLOC | elf::SHF_EXECINSTR,
         sh_addr: 0,
-        sh_offset: text_off as u64,
+        sh_offset: text_off,
         sh_size: text_bytes.len() as u64,
         sh_link: 0,
         sh_info: 0,
@@ -1481,11 +1490,11 @@ fn synthetic_reloc_elf(
         sh_entsize: 0,
     });
     w.write_section_header(&SectionHeader {
-        name: Some(ro_name),
+        sh_name: w.section_name_offset(Some(ro_name)),
         sh_type: elf::SHT_PROGBITS,
-        sh_flags: elf::SHF_ALLOC as u64,
+        sh_flags: elf::SHF_ALLOC,
         sh_addr: 0,
-        sh_offset: ro_off as u64,
+        sh_offset: ro_off,
         sh_size: rodata_bytes.len() as u64,
         sh_link: 0,
         sh_info: 0,
@@ -1493,11 +1502,11 @@ fn synthetic_reloc_elf(
         sh_entsize: 0,
     });
     w.write_section_header(&SectionHeader {
-        name: Some(dbg_name),
+        sh_name: w.section_name_offset(Some(dbg_name)),
         sh_type: elf::SHT_PROGBITS,
-        sh_flags: 0,
+        sh_flags: elf::SectionFlags(0),
         sh_addr: 0,
-        sh_offset: dbg_off as u64,
+        sh_offset: dbg_off,
         sh_size: debug_bytes.len() as u64,
         sh_link: 0,
         sh_info: 0,
@@ -1505,11 +1514,11 @@ fn synthetic_reloc_elf(
         sh_entsize: 0,
     });
     w.write_section_header(&SectionHeader {
-        name: Some(rel_name),
-        sh_type: rel_sh_type,
-        sh_flags: rel_sh_flags,
+        sh_name: w.section_name_offset(Some(rel_name)),
+        sh_type: elf::SectionType(rel_sh_type),
+        sh_flags: elf::SectionFlags(rel_sh_flags),
         sh_addr: 0,
-        sh_offset: rel_off as u64,
+        sh_offset: rel_off,
         sh_size: rel_bytes.len() as u64,
         sh_link: symtab_idx.0,
         sh_info: if target_text { text_idx.0 } else { dbg_idx.0 },
@@ -1549,22 +1558,22 @@ fn parse_object_and_closure_decode_sht_crel_explicit_addends() {
     use crate::untrusted_driver::root_section_closure;
 
     let entries = [
-        (0u64, 1u32, elf::R_AARCH64_ADR_PREL_PG_HI21, 16i64),
-        (4u64, 1u32, elf::R_AARCH64_ADD_ABS_LO12_NC, -4i64),
-        (12u64, 3u32, elf::R_AARCH64_CALL26, 0i64),
+        (0u64, 1u32, elf::R_AARCH64_ADR_PREL_PG_HI21.0, 16i64),
+        (4u64, 1u32, elf::R_AARCH64_ADD_ABS_LO12_NC.0, -4i64),
+        (12u64, 3u32, elf::R_AARCH64_CALL26.0, 0i64),
     ];
     let rela_elf = synthetic_reloc_elf(
         b".rela.text.entry",
-        elf::SHT_RELA,
-        elf::SHF_INFO_LINK as u64,
+        elf::SHT_RELA.0,
+        elf::SHF_INFO_LINK.0,
         24,
         &encode_rela64(&entries),
         true,
     );
     let crel_elf = synthetic_reloc_elf(
         b".crel.text.entry",
-        elf::SHT_CREL,
-        elf::SHF_INFO_LINK as u64,
+        elf::SHT_CREL.0,
+        elf::SHF_INFO_LINK.0,
         1,
         &encode_crel(&entries, 2, true),
         true,
@@ -1608,8 +1617,8 @@ fn parse_object_and_closure_decode_sht_crel_explicit_addends() {
     // Empty explicit-addend `SHT_CREL` (header `0x04`) decodes cleanly with zero relocs.
     let empty_crel = synthetic_reloc_elf(
         b".crel.text.entry",
-        elf::SHT_CREL,
-        elf::SHF_INFO_LINK as u64,
+        elf::SHT_CREL.0,
+        elf::SHF_INFO_LINK.0,
         1,
         &encode_crel(&[], 0, true),
         true,
@@ -1625,11 +1634,11 @@ fn rejects_sht_rel_implicit_addends_fail_closed() {
     // Regression test for implicit `SHT_REL` addends (e.g. `8` stored in `.text.entry[0..8]`):
     // both `parse_object` and `root_section_closure` must fail closed instead of dropping the
     // addend to `0`.
-    let rel_bytes = encode_rel64(&[(0, 1, elf::R_AARCH64_ABS64)]);
+    let rel_bytes = encode_rel64(&[(0, 1, elf::R_AARCH64_ABS64.0)]);
     let elf_text = synthetic_reloc_elf(
         b".rel.text.entry",
-        elf::SHT_REL,
-        elf::SHF_INFO_LINK as u64,
+        elf::SHT_REL.0,
+        elf::SHF_INFO_LINK.0,
         16,
         &rel_bytes,
         true,
@@ -1644,7 +1653,7 @@ fn rejects_sht_rel_implicit_addends_fail_closed() {
     // Also fail closed even when `SHF_INFO_LINK` is omitted on `SHT_REL`.
     let elf_no_flag = synthetic_reloc_elf(
         b".rel.text.entry",
-        elf::SHT_REL,
+        elf::SHT_REL.0,
         0,
         16,
         &rel_bytes,
@@ -1655,8 +1664,8 @@ fn rejects_sht_rel_implicit_addends_fail_closed() {
     // An `SHT_REL` targeting a non-extracted section (`.debug_info`) is still ignored.
     let elf_debug = synthetic_reloc_elf(
         b".rel.debug_info",
-        elf::SHT_REL,
-        elf::SHF_INFO_LINK as u64,
+        elf::SHT_REL.0,
+        elf::SHF_INFO_LINK.0,
         16,
         &rel_bytes,
         false,
@@ -1670,11 +1679,11 @@ fn rejects_sht_crel_implicit_addends_and_malformed_crel_fail_closed() {
     use crate::untrusted_driver::root_section_closure;
 
     // Implicit-addend `SHT_CREL` (`is_rela == false`) must fail closed.
-    let implicit_crel = encode_crel(&[(0, 1, elf::R_AARCH64_ABS64, 0)], 0, false);
+    let implicit_crel = encode_crel(&[(0, 1, elf::R_AARCH64_ABS64.0, 0)], 0, false);
     let elf = synthetic_reloc_elf(
         b".crel.text.entry",
-        elf::SHT_CREL,
-        elf::SHF_INFO_LINK as u64,
+        elf::SHT_CREL.0,
+        elf::SHF_INFO_LINK.0,
         1,
         &implicit_crel,
         true,
@@ -1686,8 +1695,8 @@ fn rejects_sht_crel_implicit_addends_and_malformed_crel_fail_closed() {
     // 0-byte `SHT_CREL` fails closed.
     let empty_bytes = synthetic_reloc_elf(
         b".crel.text.entry",
-        elf::SHT_CREL,
-        elf::SHF_INFO_LINK as u64,
+        elf::SHT_CREL.0,
+        elf::SHF_INFO_LINK.0,
         1,
         &[],
         true,
@@ -1700,8 +1709,8 @@ fn rejects_sht_crel_implicit_addends_and_malformed_crel_fail_closed() {
     bogus_header.extend_from_slice(&[0u8; 4]);
     let bogus_elf = synthetic_reloc_elf(
         b".crel.text.entry",
-        elf::SHT_CREL,
-        elf::SHF_INFO_LINK as u64,
+        elf::SHT_CREL.0,
+        elf::SHF_INFO_LINK.0,
         1,
         &bogus_header,
         true,
@@ -1715,16 +1724,16 @@ fn rejects_unrecognized_relocation_and_info_link_sections_fail_closed() {
     use crate::untrusted_driver::root_section_closure;
 
     for (sec_name, sh_type, sh_flags) in [
-        (b".relr.text.entry".as_slice(), elf::SHT_RELR, 0u64),
+        (b".relr.text.entry".as_slice(), elf::SHT_RELR.0, 0u64),
         (
             b".rela.android".as_slice(),
-            elf::SHT_ANDROID_RELA,
-            elf::SHF_INFO_LINK as u64,
+            elf::SHT_ANDROID_RELA.0,
+            elf::SHF_INFO_LINK.0,
         ),
         (
             b".xrel.text.entry".as_slice(),
             0x4000_0099u32,
-            elf::SHF_INFO_LINK as u64,
+            elf::SHF_INFO_LINK.0,
         ),
     ] {
         let elf = synthetic_reloc_elf(sec_name, sh_type, sh_flags, 1, &[0u8; 8], true);
@@ -1740,7 +1749,7 @@ fn rejects_unrecognized_relocation_and_info_link_sections_fail_closed() {
     let elf_dbg = synthetic_reloc_elf(
         b".xrel.debug_info",
         0x4000_0099,
-        elf::SHF_INFO_LINK as u64,
+        elf::SHF_INFO_LINK.0,
         1,
         &[0u8; 8],
         false,
@@ -1881,23 +1890,23 @@ fn clang_aarch64_sht_crel_matches_sht_rela_end_to_end() {
 fn x86_64_sht_crel_dispatches_x86_reloc_types() {
     let crel = encode_crel(
         &[
-            (0, 1, elf::R_X86_64_PC32, -4),
-            (8, 3, elf::R_X86_64_PLT32, -4),
-            (16, 1, elf::R_X86_64_64, 12),
+            (0, 1, elf::R_X86_64_PC32.0, -4),
+            (8, 3, elf::R_X86_64_PLT32.0, -4),
+            (16, 1, elf::R_X86_64_64.0, 12),
         ],
         0,
         true,
     );
     let mut elf_bytes = synthetic_reloc_elf(
         b".crel.text.entry",
-        elf::SHT_CREL,
-        elf::SHF_INFO_LINK as u64,
+        elf::SHT_CREL.0,
+        elf::SHF_INFO_LINK.0,
         0,
         &crel,
         true,
     );
     // Patch ELF64 `e_machine` (offset 18..20) from `EM_AARCH64` to `EM_X86_64`.
-    elf_bytes[18..20].copy_from_slice(&elf::EM_X86_64.to_le_bytes());
+    elf_bytes[18..20].copy_from_slice(&elf::EM_X86_64.0.to_le_bytes());
 
     let obj = parse_object("x86_crel", elf_bytes).unwrap();
     assert_eq!(obj.arch, crate::trusted_common::Arch::X86_64);

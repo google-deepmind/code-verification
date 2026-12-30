@@ -44,8 +44,8 @@ theorem default_svc_traps :
     let s0 : CpuState Unit Unit := { os := () }
     (∃ s1, evalSvcRel prog.svc s0 s1 ∧ s1.status = .Exception "unhandled SVC") ∧
     (∀ s1, evalSvcRel prog.svc s0 s1 → s1.status = .Exception "unhandled SVC") := by
-  refine ⟨⟨_, ⟨_, SveState.empty, rfl, rfl, rfl⟩, rfl⟩, ?_⟩
-  rintro s1 ⟨sRaw, sve', rfl, _, rfl⟩
+  refine ⟨⟨_, ⟨_, SveState.empty, rfl, rfl, rfl, rfl⟩, rfl⟩, ?_⟩
+  rintro s1 ⟨sRaw, sve', rfl, _, _, rfl⟩
   rfl
 
 /-- Custom `OsExt` and `CpuProgram.svc` handler work without Linux types. -/
@@ -61,8 +61,8 @@ theorem custom_os_svc_handler :
       s1.os.svcCount = 42 ∧ s1.pc = 0x1004#64 ∧ s1.status = .Running) ∧
     (∀ s1, evalSvcRel prog.svc s0 s1 →
       s1.os.svcCount = 42 ∧ s1.pc = 0x1004#64 ∧ s1.status = .Running) := by
-  refine ⟨⟨_, ⟨_, SveState.empty, rfl, rfl, rfl⟩, by decide⟩, ?_⟩
-  rintro s1 ⟨sRaw, sve', rfl, _, rfl⟩
+  refine ⟨⟨_, ⟨_, SveState.empty, rfl, rfl, rfl, rfl⟩, by decide⟩, ?_⟩
+  rintro s1 ⟨sRaw, sve', rfl, _, _, rfl⟩
   exact ⟨rfl, rfl, rfl⟩
 
 /-! ## 2. OS-Free `Specs.Dsl.subroutine_ok_with` Under `AbiPolicy.fixedX18PreserveTpidr` -/
@@ -83,7 +83,7 @@ private def retSpec : SpecFor Unit Unit (BitVec 64) where
 theorem ret_subroutine_ok_fixedX18PreserveTpidr (entry_pc : BitVec 64) :
     subroutine_ok_with AbiPolicy.fixedX18PreserveTpidr ({} : CpuProgram Unit Unit)
       (retCode entry_pc) entry_pc retSpec := by
-  intro x R s0 ⟨hpc, hrun, _hsp⟩ _hinv ⟨halign, hrx, hword⟩ hic hpre
+  intro x R s0 ⟨hpc, hrun, _hsp, hmp⟩ _ ⟨halign, hrx, hword⟩ hic hpre
   have hdec : Arm64.decode 0xd65f03c0#32 = some (.ret Reg.lr) := by decide
   have hrx4 : s0.mem.perm entry_pc = some Perm.rx ∧
       s0.mem.perm (entry_pc + 1#64) = some Perm.rx ∧
@@ -108,19 +108,52 @@ theorem ret_subroutine_ok_fixedX18PreserveTpidr (entry_pc : BitVec 64) :
   have hfetch : ({} : CpuProgram Unit Unit).fetchState s0 = some (.ret Reg.lr) := by
     simp [CpuProgram.fetchState, hpc, hic_all, CpuProgram.fetchMem,
       halign, hexec, hword, hdec]
+  have hexec_det : execInst (.ret Reg.lr) s0 = .det (execInstPure (.ret Reg.lr) s0) := by
+    simp [execInst, execInstCore, hmp]
   have hstep : Step ({} : CpuProgram Unit Unit) s0 (execInstPure (.ret Reg.lr) s0) :=
-    Step.exec hrun hfetch (by intro h; cases h)
+    Step.exec hrun hfetch (by intro h; cases h) (by rw [hexec_det]; rfl)
   have heval : execInstPure (.ret Reg.lr) s0 = s0.setPC (s0.readReg64 Reg.lr) := by
     simp [execInstPure, CpuState.setPC]
   refine StepReaches.step hrun ⟨_, hstep⟩ fun s1 hs1 => ?_
   have hs1_eq : s1 = s0.setPC (s0.readReg64 Reg.lr) := by
     cases hs1 with
-    | exec _ hf _ => rw [hfetch] at hf; injection hf with hi; subst hi; exact heval
-    | exec_svc _ hf _ => rw [hfetch] at hf; cases hf
+    | exec _ hf _ hexec =>
+      rw [hfetch] at hf; injection hf with hi; subst hi
+      rw [hexec_det] at hexec; exact hexec.trans heval
+    | exec_svc _ hf _ _ => rw [hfetch] at hf; cases hf
+    | exec_svc_movprfx _ hf _ => rw [hfetch] at hf; cases hf
     | halt_unmapped _ hf => rw [hfetch] at hf; cases hf
   rw [hs1_eq]
   refine StepReaches.here (Or.inl ⟨⟨rfl, rfl, hrun⟩, ?_, hpre⟩)
   refine ⟨⟨rfl, ?_⟩, rfl, rfl⟩
-  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-! ## 3. Callee-Saved `FPCR` & Explicit OS-State Framing (`SpecFor.preserveOs`) -/
+
+/-- Clobbering `FPCR` violates `CalleeSavedPreserved`. -/
+theorem fpcr_clobber_refutes_calleeSavedPreserved :
+    let s0 : CpuState Unit Unit := { os := (), fpcr := 0#32 }
+    let sf : CpuState Unit Unit := { os := (), fpcr := 0x00400000#32 }
+    ¬ CalleeSavedPreserved s0 sf := by
+  intro s0 sf h
+  have hfpcr : sf.fpcr = s0.fpcr := h.2.2.2.2.2.2.2.2.2.2.2.2
+  exact absurd hfpcr (by decide)
+
+/-- `SpecFor.preserveOs` requires `sf.os = s0.os` in `post`, rejecting an OS-mutating exit state
+    while accepting an OS-preserving `RET` state. -/
+theorem preserveOs_rejects_os_mutation :
+    let spec : SpecFor MiniOs Unit Unit :=
+      SpecFor.preserveOs { pre := fun _ _ => ⌜True⌝, post := fun _ _ _ => ⌜True⌝ }
+    let s0 : CpuState MiniOs Unit := { os := { svcCount := 1 } }
+    let sfMut : CpuState MiniOs Unit := { os := { svcCount := 2 } }
+    let sfSame : CpuState MiniOs Unit := { os := { svcCount := 1 } }
+    (¬ (spec.post () s0 sfMut).holds Specs.Dsl.Heap.empty) ∧
+    (spec.post () s0 sfSame).holds Specs.Dsl.Heap.empty := by
+  constructor
+  · rintro ⟨h1, h2, _, _, _, _, hos⟩
+    cases hos
+  · refine ⟨Specs.Dsl.Heap.empty, Specs.Dsl.Heap.empty, ?_, rfl, ⟨rfl, trivial⟩, ⟨rfl, rfl⟩⟩
+    exact ⟨fun _ => Or.inl rfl, fun _ => Or.inl rfl, fun _ _ => Or.inl rfl,
+      by rintro _ _ _ _ (⟨h, _⟩ | ⟨h, _⟩) <;> cases h⟩
 
 end Arm64.Testing.Regression.IsaCoreDecoupling

@@ -611,6 +611,7 @@ pub enum Op {
     StoreAtm(MemW, AtomOrd, VarId, VarId),
     RmwAtm(RmwOp, MemW, AtomOrd, VarId, VarId),
     CasAtm(MemW, AtomOrd, AtomOrd, VarId, VarId, VarId),
+    LoadExcl(MemW, AtomOrd, VarId),
     StoreExcl(MemW, AtomOrd, VarId, VarId),
     Call(SymId, CallConvId, Vec<VarId>),
     CallInd(VarId, CallConvId, Vec<VarId>),
@@ -650,6 +651,9 @@ impl Op {
                 ord_s.fmt_lean(),
                 ord_f.fmt_lean()
             ),
+            Op::LoadExcl(w, ord, addr) => {
+                format!(".loadExcl {} {} {addr}", w.fmt_lean(), ord.fmt_lean())
+            }
             Op::StoreExcl(w, ord, addr, val) => format!(
                 ".storeExcl {} {} {addr} {val}",
                 w.fmt_lean(),

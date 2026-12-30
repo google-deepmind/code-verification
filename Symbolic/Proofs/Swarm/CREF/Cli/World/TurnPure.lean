@@ -171,7 +171,7 @@ private theorem entries_foldl_anc_of_head_ne {target : Arm64.FsPath} {d : String
   | pref :: prefs, fs, hwf, hne => by
     have hne0 : target ≠ pref := fun heq => hne pref (List.mem_cons_self ..) (heq ▸ ht)
     rw [List.foldl_cons,
-      entries_foldl_anc_of_head_ne ht prefs _
+      entries_foldl_anc_of_head_ne ht prefs (fs.setEntry pref (some .dir))
         (LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry hwf pref (some .dir))
         (fun q hq => hne q (List.mem_cons_of_mem _ hq)),
       LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.state_entries_setEntry hwf pref target
@@ -200,7 +200,8 @@ private theorem entries_foldl_files_of_head_ne {target : Arm64.FsPath} {d : Stri
         LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.foldl_dir hwf _
       have hwf_next : CryptoVerification.SignalSession.FsTreeWf
           (withAnc.setEntry (Arm64.normalizePath p) (some (.file bs))).tree :=
-        LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry hwf_anc _ _
+        LibsignalBinary.UntrustedSpecs.SignalSession.FsTreeWf.setEntry hwf_anc
+          (Arm64.normalizePath p) (some (.file bs))
       change (CryptoVerification.SignalSession.filesFold rest
           (withAnc.setEntry (Arm64.normalizePath p) (some (.file bs)))).entries target =
         fs.entries target

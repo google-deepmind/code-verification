@@ -76,7 +76,9 @@ private def mkTestElf
     (eShentsize : Nat := 64)
     (eShnum : Nat := 3)
     (symFlags : Nat := 0)
-    (strFlags : Nat := 0) : List (BitVec 8) :=
+    (strFlags : Nat := 0)
+    (pFilesz : Nat := 0x80)
+    (pMemsz : Nat := 0x80) : List (BitVec 8) :=
   let ehdr : List (BitVec 8) :=
     [0x7f#8, 0x45#8, 0x4c#8, 0x46#8, 2#8, 1#8, 1#8, 0#8,
      0#8, 0#8, 0#8, 0#8, 0#8, 0#8, 0#8, 0#8] ++
@@ -84,7 +86,7 @@ private def mkTestElf
     u64le 0x400078 ++ u64le ePhoff ++ u64le eShoff ++
     u32le 0 ++ u16le 64 ++ u16le 56 ++ u16le ePhnum ++
     u16le eShentsize ++ u16le eShnum ++ u16le 0
-  let phdr := mkPhdr 1 5 0 0x400000 0x80 0x80 0x1000
+  let phdr := mkPhdr 1 5 0 0x400000 pFilesz pMemsz 0x1000
   let code := u32le 0xd65f03c0 ++ u32le 0xd503201f
   let strtab : List (BitVec 8) := [0x00#8, 0x66#8, 0x6f#8, 0x6f#8, 0x00#8, 0x00#8, 0x00#8, 0x00#8]
   let symtab :=
@@ -186,5 +188,15 @@ theorem reject_extended_eShnum :
 
 theorem extended_eShnum_dsl_none :
     Specs.Dsl.findUniqueSymAddr? (mkTestElf (eShoff := 0xb8) (eShnum := 0)) "foo" = none := rfl
+
+/-! ## Guard 7: Fail-Closed Rejection of Zero-Size `PT_LOAD` (`p_memsz == 0`) -/
+
+theorem reject_zero_memsz_pt_load :
+    ElfImage.parse (mkTestElf (pFilesz := 0) (pMemsz := 0)) =
+      .error "ElfImage.parse: zero-size PT_LOAD segment is not supported" := rfl
+
+theorem reject_zero_memsz_nonzero_filesz_pt_load :
+    ElfImage.parse (mkTestElf (pFilesz := 0x80) (pMemsz := 0)) =
+      .error "ElfImage.parse: zero-size PT_LOAD segment is not supported" := rfl
 
 end Arm64.Testing.Regression.Elf64Hardening

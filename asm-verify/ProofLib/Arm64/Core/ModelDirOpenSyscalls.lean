@@ -61,14 +61,15 @@ private theorem execRead_dir_eq {env : LinuxSyscallEnv} {args : AsmCore.SyscallA
     rw [BitVec.toInt_eq_toNat_of_lt (by omega)]
     omega
   have hnotva : ¬ (args.a1.toNat + args.a2.toNat > env.abi.userVaLimit.toNat) := by omega
+  obtain ⟨slot, ofd, hlook, _, _, hof⟩ := fs_lookupFdSlot_eq_ok_of_fds hnotneg (by rwa [hfd])
   unfold AsmCore.execRead FsState.lookupFd
   dsimp only []
   by_cases hlfs : desc.offset + args.a2.toNat > MAX_LFS_FILESIZE
-  · simp only [Bool.false_eq_true, ↓reduceIte, hnotneg, hfd, hsfd, hkind, hread,
+  · simp only [Bool.false_eq_true, ↓reduceIte, hlook, hof, hkind, hread,
       show (FdKind.localDir == FdKind.oPath) = false from rfl,
       show (FdKind.localDir == FdKind.localDir) = true from rfl, Bool.not_true,
       hnotva, decide_false, hlfs, decide_true]
-  · simp only [Bool.false_eq_true, ↓reduceIte, hnotneg, hfd, hsfd, hkind, hread,
+  · simp only [Bool.false_eq_true, ↓reduceIte, hlook, hof, hkind, hread,
       show (FdKind.localDir == FdKind.oPath) = false from rfl,
       show (FdKind.localDir == FdKind.localDir) = true from rfl, Bool.not_true,
       hnotva, hlfs, decide_false]
@@ -87,7 +88,8 @@ theorem linuxStep_read_dir {env : LinuxSyscallEnv} {args : AsmCore.SyscallArgs}
       (fun ret fPost => ret = retVal ∧ fPost = LinuxMemFrag.fragFdOwn fd dq desc) := by
   intro retVal
   refine LinuxSyscallStep.ofDetRunning fun m os hvaM hsig hrel => ?_
-  have hsfd : os.fs.fds fd = some desc := (linuxMemRel_fd_eq hrel).2.2
+  have hsfd : os.fs.fds fd = some desc :=
+    (linuxMemRel_fd_eq_of_ne_stdio (by rw [hkind]; intro h; cases h) hrel).2.2
   have hva' : args.a1.toNat + args.a2.toNat ≤ env.abi.userVaLimit.toNat := by
     rw [env.vaLimit_eq]; exact hva
   rw [execRead_dir_eq (env := env) m hfd hfd_3 hfd_lt hsfd hkind hread hva']
@@ -110,10 +112,13 @@ theorem step_sys_read_dir_raw {pc : BitVec 64} {rb : MachineRegs}
   refine rawStepAt4_of_linuxSyscallStep_eq halign (by rw [ofLinux_fragFdOwn, ownFrag_op]) hnr
     syscall_standard_read_dispatch
     (linuxSyscallStep_execReadRel_of_execRead (fun m os hrel => by
-      obtain ⟨_, _, hsfd⟩ := linuxMemRel_fd_eq hrel
+      obtain ⟨_, _, hsfd⟩ := linuxMemRel_fd_eq_of_ne_stdio (by rw [hkind]; intro h; cases h) hrel
       unfold FsState.lookupFd
-      by_cases hneg : (rb.x0.truncate 32).slt 0#32 = true <;>
-        simp [arm64ArgsOfRegs, hneg, hfd, hsfd, hkind]; rfl)
+      by_cases hneg : (rb.x0.truncate 32).slt 0#32 = true
+      · simp [arm64ArgsOfRegs, FsState.lookupFdSlot, hneg]
+      · have hnotneg : (rb.x0.truncate 32).slt 0#32 = false := Bool.eq_false_iff.mpr hneg
+        obtain ⟨slot, ofd, hlook, _, _, hof⟩ := fs_lookupFdSlot_eq_ok_of_fds hnotneg (by rwa [hfd])
+        simp [arm64ArgsOfRegs, hlook, hof, hkind]; rfl)
       (linuxStep_read_dir (env := arm64SyscallEnv) (args := arm64ArgsOfRegs rb) hfd hfd_3 hfd_lt hkind hread hva)) ?_
   rintro ret fPost ⟨rfl, rfl⟩; rw [ofLinux_fragFdOwn, ownFrag_op]; rfl
 
@@ -136,7 +141,8 @@ theorem linuxStep_readv2_dir {env : LinuxSyscallEnv} {args : AsmCore.SyscallArgs
       (fun ret fPost => ret = retVal ∧ fPost = fPre) := by
   intro fPre retVal
   refine LinuxSyscallStep.ofDetRunning fun m os hvaM hsig hrel => ?_
-  have hsfd : os.fs.fds fd = some desc := (linuxMemRel_fd_eq (linuxMemRel_mono_right hrel)).2.2
+  have hsfd : os.fs.fds fd = some desc :=
+    (linuxMemRel_fd_eq_of_ne_stdio (by rw [hkind]; intro h; cases h) (linuxMemRel_mono_right hrel)).2.2
   have hl0_le : l0 ≤ MAX_RW_COUNT := by omega
   have hl1_le : l1 ≤ MAX_RW_COUNT := by omega
   have hiov : AsmCore.readIovecs m os args.a1 2 = .ok [(b0, BitVec.ofNat 64 l0), (b1, BitVec.ofNat 64 l1)] := by
@@ -168,12 +174,13 @@ theorem linuxStep_readv2_dir {env : LinuxSyscallEnv} {args : AsmCore.SyscallArgs
         rw [← hze, hfd]; simp only [FsState.maxOpenFds] at hfd_lt; omega
       simp only [BitVec.slt, BitVec.toInt_zero, decide_eq_false_iff_not]
       rw [BitVec.toInt_eq_toNat_of_lt (by omega)]; omega
-    simp only [AsmCore.SyscallResult.retVal, FsState.lookupFd, hnotneg,
+    obtain ⟨slot, ofd, hlook, _, _, hof⟩ := fs_lookupFdSlot_eq_ok_of_fds hnotneg (by rwa [hfd])
+    simp only [AsmCore.SyscallResult.retVal, FsState.lookupFd, hlook, hof,
       show ((-EISDIR).slt 0#64 && !(true && (-EISDIR == -EISDIR))) = false by decide,
       show ¬ (2 > UIO_MAXIOV) by decide, show ¬ (2 = 0) by decide, hnotvec, hiov,
       List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, hl0_nat, hl1_nat, Nat.add_zero,
       show ¬ (l0 + l1 > MAX_RW_COUNT) by omega, hnotany, show ¬ (l0 + l1 = 0) by omega,
-      hfd, hsfd, hkind, Bool.false_eq_true, ↓reduceIte, Bool.not_true,
+      hkind, Bool.false_eq_true, ↓reduceIte, Bool.not_true,
       show (FdKind.localDir == FdKind.localFile) = false from rfl,
       show (FdKind.localDir == FdKind.memfd) = false from rfl,
       show (FdKind.localDir == FdKind.localDir) = true from rfl,
@@ -488,9 +495,9 @@ private theorem openatRdonlyLookup_ok_unpack {tree : FsTree}
     Nat.lt_of_not_le fun hge => by simp [hge] at hopen
   have hnotge : ¬ (pathBytes.length ≥ PATH_MAX) := Nat.not_le.mpr hplen
   simp only [hnotge, ↓reduceIte] at hopen
-  cases hres : AsmCore.resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+  cases hres : AsmCore.resolveAtPath (({} : FsState).setTree tree) AT_FDCWD_W32
       (cStringOfBytes pathBytes) (followLast := false) with
-  | trap msg => simp [hres] at hopen
+  | trap msg => rw [hres] at hopen; cases hopen
   | errno err =>
     simp only [hres] at hopen
     split at hopen <;> cases hopen
@@ -506,17 +513,17 @@ private theorem openatRdonlyLookup_ok_unpack {tree : FsTree}
       | some inode =>
         simp only [hin] at hopen
         have hresolve :
-            NotSymlinkOk tree (AsmCore.resolveAtPath ({ tree := tree } : FsState)
+            NotSymlinkOk tree (AsmCore.resolveAtPath (({} : FsState).setTree tree)
               AT_FDCWD_W32 (cStringOfBytes pathBytes) (followLast := false)) →
             ∀ (followLast : Bool),
               AsmCore.resolveAtPath fs AT_FDCWD_W32 (cStringOfBytes pathBytes)
                 (followLast := followLast) = .ok (pp, tp, some targetIno) := by
           intro hns followLast
           have hfl := resolveAtPath_followLast_eq hns followLast
-          have hflEq : AsmCore.resolveAtPath ({ tree := tree } : FsState)
+          have hflEq : AsmCore.resolveAtPath (({} : FsState).setTree tree)
               AT_FDCWD_W32 (cStringOfBytes pathBytes) (followLast := followLast) =
               .ok (pp, tp, some targetIno) := hfl.trans hres
-          rw [resolveAtPath_atFdcwd_congr (fs2 := { tree := tree }) htree hcwd _ _]
+          rw [resolveAtPath_atFdcwd_congr (fs2 := ({} : FsState).setTree tree) htree hcwd _ _]
           exact hflEq
         cases hc : inode.content with
         | dir =>
@@ -729,11 +736,11 @@ private theorem linuxStep_openat_rdonly_gen_err_aux {env : LinuxSyscallEnv} {arg
         · exfalso
           by_cases he : cStringOfBytes pathBytes = ""
           · simp [he, AsmCore.hasLeadingSlash] at hl
-          · have htr : AsmCore.resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+          · have htr : AsmCore.resolveAtPath (({} : FsState).setTree tree) AT_FDCWD_W32
                 (cStringOfBytes pathBytes) (followLast := false) =
                 .trap "unmodeled absolute path" := by
               unfold AsmCore.resolveAtPath; simp [hl, he]
-            simp [htr] at hopen
+            rw [htr] at hopen; cases hopen
         · simp [hl]
       unfold AsmCore.execOpenat; dsimp only []
       rw [hdfd, hflags_ok, readCString_of_linuxMemRel hrelPath hnul (by omega)]
@@ -745,28 +752,28 @@ private theorem linuxStep_openat_rdonly_gen_err_aux {env : LinuxSyscallEnv} {arg
         show (0#64 &&& RESOLVE_BENEATH != 0#64) = false from rfl,
         show (0#64 &&& RESOLVE_IN_ROOT != 0#64) = false from rfl,
         show (0#64 &&& RESOLVE_NO_XDEV != 0#64) = false from rfl]
-      cases hres : AsmCore.resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+      cases hres : AsmCore.resolveAtPath (({} : FsState).setTree tree) AT_FDCWD_W32
           (cStringOfBytes pathBytes) (followLast := false) with
-      | trap msg => simp [hres] at hopen
+      | trap msg => rw [hres] at hopen; cases hopen
       | errno e =>
         simp only [hres] at hopen
         by_cases he : (e == EACCES) = true
         · simp [he] at hopen
         · simp only [he, Bool.false_eq_true, ↓reduceIte, AsmCore.FsResolve.errno.injEq] at hopen
           subst hopen
-          have hns : NotSymlinkOk tree (AsmCore.resolveAtPath ({ tree := tree } : FsState)
+          have hns : NotSymlinkOk tree (AsmCore.resolveAtPath (({} : FsState).setTree tree)
               AT_FDCWD_W32 (cStringOfBytes pathBytes) false) := by
             simp only [hres, NotSymlinkOk]
           have hfl := resolveAtPath_followLast_eq hns
             (!((args.a2.truncate 32 &&& env.abi.oNofollow.truncate 32) != 0#32))
-          have hflEq : AsmCore.resolveAtPath ({ tree := tree } : FsState)
+          have hflEq : AsmCore.resolveAtPath (({} : FsState).setTree tree)
               AT_FDCWD_W32 (cStringOfBytes pathBytes)
               (followLast := !((args.a2.truncate 32 &&& env.abi.oNofollow.truncate 32) != 0#32)) =
               .errno e := hfl.trans hres
           have hresOs : AsmCore.resolveAtPath os.fs AT_FDCWD_W32 (cStringOfBytes pathBytes)
               (followLast := !((args.a2.truncate 32 &&& env.abi.oNofollow.truncate 32) != 0#32)) =
               .errno e := by
-            rw [resolveAtPath_atFdcwd_congr (fs2 := { tree := tree }) htree hcwd _ _]
+            rw [resolveAtPath_atFdcwd_congr (fs2 := ({} : FsState).setTree tree) htree hcwd _ _]
             exact hflEq
           rw [hresOs]; rfl
       | ok triple =>
@@ -775,19 +782,19 @@ private theorem linuxStep_openat_rdonly_gen_err_aux {env : LinuxSyscallEnv} {arg
         cases targetIno? with
         | none =>
           simp only [AsmCore.FsResolve.errno.injEq] at hopen; subst hopen
-          have hns : NotSymlinkOk tree (AsmCore.resolveAtPath ({ tree := tree } : FsState)
+          have hns : NotSymlinkOk tree (AsmCore.resolveAtPath (({} : FsState).setTree tree)
               AT_FDCWD_W32 (cStringOfBytes pathBytes) false) := by
             simp only [hres, NotSymlinkOk]
           have hfl := resolveAtPath_followLast_eq hns
             (!((args.a2.truncate 32 &&& env.abi.oNofollow.truncate 32) != 0#32))
-          have hflEq : AsmCore.resolveAtPath ({ tree := tree } : FsState)
+          have hflEq : AsmCore.resolveAtPath (({} : FsState).setTree tree)
               AT_FDCWD_W32 (cStringOfBytes pathBytes)
               (followLast := !((args.a2.truncate 32 &&& env.abi.oNofollow.truncate 32) != 0#32)) =
               .ok (pp, tp, none) := hfl.trans hres
           have hresOs : AsmCore.resolveAtPath os.fs AT_FDCWD_W32 (cStringOfBytes pathBytes)
               (followLast := !((args.a2.truncate 32 &&& env.abi.oNofollow.truncate 32) != 0#32)) =
               .ok (pp, tp, none) := by
-            rw [resolveAtPath_atFdcwd_congr (fs2 := { tree := tree }) htree hcwd _ _]
+            rw [resolveAtPath_atFdcwd_congr (fs2 := ({} : FsState).setTree tree) htree hcwd _ _]
             exact hflEq
           rw [hresOs]; rfl
         | some targetIno =>
@@ -795,19 +802,19 @@ private theorem linuxStep_openat_rdonly_gen_err_aux {env : LinuxSyscallEnv} {arg
           cases hin : tree.inodes targetIno with
           | none =>
             simp only [hin, AsmCore.FsResolve.errno.injEq] at hopen; subst hopen
-            have hns : NotSymlinkOk tree (AsmCore.resolveAtPath ({ tree := tree } : FsState)
+            have hns : NotSymlinkOk tree (AsmCore.resolveAtPath (({} : FsState).setTree tree)
                 AT_FDCWD_W32 (cStringOfBytes pathBytes) false) := by
               simp only [hres, NotSymlinkOk, hin]
             have hfl := resolveAtPath_followLast_eq hns
               (!((args.a2.truncate 32 &&& env.abi.oNofollow.truncate 32) != 0#32))
-            have hflEq : AsmCore.resolveAtPath ({ tree := tree } : FsState)
+            have hflEq : AsmCore.resolveAtPath (({} : FsState).setTree tree)
                 AT_FDCWD_W32 (cStringOfBytes pathBytes)
                 (followLast := !((args.a2.truncate 32 &&& env.abi.oNofollow.truncate 32) != 0#32)) =
                 .ok (pp, tp, some targetIno) := hfl.trans hres
             have hresOs : AsmCore.resolveAtPath os.fs AT_FDCWD_W32 (cStringOfBytes pathBytes)
                 (followLast := !((args.a2.truncate 32 &&& env.abi.oNofollow.truncate 32) != 0#32)) =
                 .ok (pp, tp, some targetIno) := by
-              rw [resolveAtPath_atFdcwd_congr (fs2 := { tree := tree }) htree hcwd _ _]
+              rw [resolveAtPath_atFdcwd_congr (fs2 := ({} : FsState).setTree tree) htree hcwd _ _]
               exact hflEq
             rw [hresOs]; dsimp only []; rw [htree, hin]; rfl
           | some inode =>

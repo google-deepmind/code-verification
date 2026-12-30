@@ -1215,12 +1215,13 @@ private theorem dirGet_step_pure {onExit : ProcessOutcome → Prop} {pl : LinkPl
     (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ R) post)
     (hoff_al : off % 4 = 0 := by decide) (hoff_le : off + 4 ≤ 528 := by omega)
     (hnone : AtomSep.ObjLink.relocSiteAt dirGetAtom.relocs off = none := by decide)
-    (hdec : Arm64.decode (Arm64.word32OfBytesLE dirGetAtom.bytes off) = some inst := by decide) :
+    (hdec : Arm64.decode (Arm64.word32OfBytesLE dirGetAtom.bytes off) = some inst := by decide)
+    (hcpu : AtomSep.instrSupportedBy .baseline inst = true := by rfl) :
     Reaches onExit (pl.atomAddr dirGetAtom.id + BitVec.ofNat 64 off) (ctx ∗ regsOwn rb ∗ R) post := by
   have hcode' := dirGet_code_noReloc hcode hoff_al hoff_le hnone
   refine reaches_conseq_pre (dirGet_ctx_with_align hcode') (AtomSep.Reaches.pure_left fun halign => ?_)
   exact AtomSep.Reaches.step_pure_in_ctx
-    (Entails.trans hcode' (AtomSep.sepConj_elim_right _ _)) halign hdec heval hcont
+    (Entails.trans hcode' (AtomSep.sepConj_elim_right _ _)) halign hdec heval hcont hcpu
 
 private theorem decodeMemSizedPure_x64_leBytes64 (v : BitVec 64) :
     AtomSep.decodeMemSizedPure .X64 false (Arm64.leBytes64 v) 0 = v := by

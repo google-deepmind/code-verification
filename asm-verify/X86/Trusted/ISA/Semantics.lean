@@ -110,10 +110,11 @@ def fetchInst {VmExt : Type} (mem : AsmCore.Mem VmExt) (rip : BitVec 64) :
 /-- Post-state agreement relation for `EvalResult`: `s'` equals `res.state` on every architectural
     component except that:
     - `s'.rflags` may take arbitrary values on status flags set in `res.undefFlags`;
-    - `s'.regs` may take arbitrary 64-bit values on registers whose bit is set in `res.undefGpr`. -/
+    - `s'.regs` may take arbitrary 64-bit values on registers in `res.undefGpr`, and arbitrary upper
+      32-bit values (`[63:32]`, preserving `[31:0]`) on registers in `res.undefGprHi32`. -/
 def EvalResult.Agrees {OsExt VmExt : Type} (res : EvalResult OsExt VmExt)
     (s' : CpuState OsExt VmExt) : Prop :=
-  RegFile.agreeExcept res.undefGpr res.state.regs s'.regs ∧
+  RegFile.agreeExceptMask res.undefGpr res.undefGprHi32 res.state.regs s'.regs ∧
   s'.xmms = res.state.xmms ∧
   s'.vecHi = res.state.vecHi ∧
   s'.kmasks = res.state.kmasks ∧
@@ -127,6 +128,15 @@ def EvalResult.Agrees {OsExt VmExt : Type} (res : EvalResult OsExt VmExt)
   s'.cpu = res.state.cpu ∧
   s'.os = res.state.os
 
+/-- Whether `SYSCALL` threading syscalls (`clone`, `futex`, thread-local `exit`, `exit_group`,
+    `gettid`, `set_tid_address`, `sched_yield`) are handled natively on `MtState` (`.multiThread`,
+    default for `Program.pureMem`) or delegated directly to the single-thread `svc` table
+    (`.singleThread`, for restricted minimal syscall bundles). -/
+inductive ThreadingMode where
+  | singleThread
+  | multiThread
+  deriving DecidableEq, Repr, Inhabited
+
 /-- A read-only x86-64 code image parameterized by OS state extension `OsExt` and per-byte VM
     metadata `VmExt`. -/
 structure CpuProgram (OsExt : Type := Unit) (VmExt : Type := Unit) where
@@ -137,6 +147,7 @@ structure CpuProgram (OsExt : Type := Unit) (VmExt : Type := Unit) where
   externs   : String → Option (CpuState OsExt VmExt → CpuState OsExt VmExt) := fun _ => none
   overrides : String → Option (CpuState OsExt VmExt → CpuState OsExt VmExt) := fun _ => none
   svc       : SvcRel OsExt VmExt := SvcRel.ofFn noSyscalls
+  threading : ThreadingMode := .singleThread
 
 namespace CpuProgram
 
@@ -144,9 +155,10 @@ instance {OsExt VmExt : Type} : Inhabited (CpuProgram OsExt VmExt) := ⟨{}⟩
 
 /-- Empty code/hook `CpuProgram` configured with explicit supervisor-call relation `svc`. -/
 def ofSvc {OsExt VmExt : Type}
-    (svc : SvcRel OsExt VmExt) : CpuProgram OsExt VmExt :=
+    (svc : SvcRel OsExt VmExt) (threading : ThreadingMode := .singleThread) :
+    CpuProgram OsExt VmExt :=
   { base := 0#64, code := [], symbols := [], stubs := [],
-    externs := fun _ => none, overrides := fun _ => none, svc := svc }
+    externs := fun _ => none, overrides := fun _ => none, svc := svc, threading := threading }
 
 /-- Replace the supervisor-call relation of `prog` with `svc`. -/
 def withSvc {OsExt VmExt : Type} (prog : CpuProgram OsExt VmExt)
@@ -222,13 +234,18 @@ instance {OsExt VmExt : Type} (prog : CpuProgram OsExt VmExt) (off len : Nat) :
 end CpuProgram
 
 /-- Relational post-state transition for enabled hardware-nondeterministic instructions
-    (`RDRAND`, `RDSEED`, `RDTSC`, `RDTSCP`):
+    (`RDRAND`, `RDSEED`, `RDTSC`, `RDTSCP`, `CPUID`, `XGETBV`):
     - `RDRAND`/`RDSEED`: either retry (`CF = false`, destination zeroed at width `sz`) or valid
       hardware sample (`∃ v, CF = true`, destination set to `v &&& opSizeMask sz`), clearing
       `OF/SF/ZF/AF/PF` and preserving `DF`.
     - `RDTSC`: arbitrary 64-bit counter written to zero-extended `EDX:EAX`.
     - `RDTSCP`: arbitrary 64-bit counter and 32-bit `IA32_TSC_AUX` written to zero-extended
-      `EDX:EAX` and `ECX`. -/
+      `EDX:EAX` and `ECX`.
+    - `CPUID`: any `(EAX, EBX, ECX, EDX)` satisfying `s.cpu.cpuidAgrees` for `(EAX, ECX)`, written
+      zero-extended to `RAX..RDX` (leaf `0` assumes max basic leaf `≥ 7` and leaf `0x80000000`
+      assumes max extended leaf `≥ 0x80000001`).
+    - `XGETBV` (`ECX = 0` with `xsave && osxsave`): any 64-bit `xcr0` satisfying `s.cpu.xcr0Agrees`,
+      written zero-extended to `EDX:EAX`. -/
 def NondetHwStep {OsExt VmExt : Type} (inst : Instr) (insnLen : Nat)
     (s s' : CpuState OsExt VmExt) : Prop :=
   let nextRip := s.rip + BitVec.ofNat 64 insnLen
@@ -258,6 +275,15 @@ def NondetHwStep {OsExt VmExt : Type} (inst : Instr) (insnLen : Nat)
     s.cpu.rdtscp = true ∧
     ∃ lo hi aux : BitVec 32,
       s' = (((s.writeReg32 .rax lo).writeReg32 .rdx hi).writeReg32 .rcx aux).setRip nextRip
+  | .cpuid =>
+    ∃ eax ebx ecx edx : BitVec 32,
+      s.cpu.cpuidAgrees (s.readReg32 .rax) (s.readReg32 .rcx) eax ebx ecx edx ∧
+      s' = ((((s.writeReg32 .rax eax).writeReg32 .rbx ebx).writeReg32 .rcx ecx).writeReg32 .rdx edx).setRip nextRip
+  | .xgetbv =>
+    s.cpu.xsave = true ∧ s.cpu.osxsave = true ∧ s.readReg32 .rcx = 0#32 ∧
+    ∃ xcr0 : BitVec 64,
+      s.cpu.xcr0Agrees xcr0 ∧
+      s' = ((s.writeReg32 .rax (xcr0.extractLsb' 0 32)).writeReg32 .rdx (xcr0.extractLsb' 32 32)).setRip nextRip
   | _ => False
 
 /-- Trusted small-step operational semantics relation `Step prog s s'`.

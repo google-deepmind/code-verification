@@ -28,7 +28,6 @@ Placement-generic `AtomSep` specifications for modeled musl filesystem syscall w
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 600000
 
 namespace VerifiedLibraries.MuslRust
 
@@ -291,6 +290,45 @@ private theorem tr32_mask_7fc000 :
     BitVec.setWidth 32 35958428283158528#64 = 0x7fc000#32 := by
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
+
+private theorem bv64_add_assoc_eq {a b c d : BitVec 64} (h : b + c = d := by rfl) :
+    a + b + c = a + d := by
+  rw [BitVec.add_assoc, h]
+
+private theorem trunc32_zero_or_eq (x : BitVec 64) :
+    BitVec.truncate 32
+      (BitVec.zeroExtend 64
+        (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 0#64) |||
+          BitVec.zeroExtend 64 (BitVec.truncate 32 x)))) = x.truncate 32 := by
+  bv_solve
+
+private theorem stk_va_uninit_56 (sp' x2 a1 a2 a3 : BitVec 64) (b1 b2 : BitVec 32) :
+    ptsToUninit (sp' + 24#64) 8 ∗
+    ptsTo (sp' + 32#64) .full (leBytes64 a1 ++ leBytes64 a2) ∗
+    ptsToU64 (sp' + 48#64) .full a3 ∗
+    ptsTo (sp' + 56#64) .full (leBytes32 b1 ++ leBytes32 b2) ∗
+    ptsToUninit (sp' + 64#64) 8 ∗
+    ptsToU64 (sp' + 72#64) .full x2 ⊢
+    |==> ptsToUninit (sp' + 24#64) 56 := by
+  have sp_step : ∀ (k k' : BitVec 64) (m a b : Nat), k + BitVec.ofNat 64 a = k' → m = a + b → m ≤ 56 →
+      ptsToUninit (sp' + k) m = ptsToUninit (sp' + k) a ∗ ptsToUninit (sp' + k') b :=
+    fun k k' m a b hk hm h => by
+      subst hm; rw [ptsToUninit_split _ a b (by omega), BitVec.add_assoc, hk]
+  rw [sp_step 24#64 32#64 56 8 48 rfl rfl (by omega)]
+  rw [sp_step 32#64 48#64 48 16 32 rfl rfl (by omega)]
+  rw [sp_step 48#64 56#64 32 8 24 rfl rfl (by omega)]
+  rw [sp_step 56#64 64#64 24 8 16 rfl rfl (by omega)]
+  rw [sp_step 64#64 72#64 16 8 8 rfl rfl (by omega)]
+  have u64 : ∀ p v, ptsToU64 p .full v ⊢ |==> ptsToUninit p 8 := fun p v =>
+    ptsTo_uninit_of_full p (leBytes64 v)
+  have u16 : ∀ p v1 v2, ptsTo p .full (leBytes64 v1 ++ leBytes64 v2) ⊢ |==> ptsToUninit p 16 := fun p v1 v2 =>
+    ptsTo_uninit_of_full p (leBytes64 v1 ++ leBytes64 v2)
+  have u8p : ∀ p v1 v2, ptsTo p .full (leBytes32 v1 ++ leBytes32 v2) ⊢ |==> ptsToUninit p 8 := fun p v1 v2 =>
+    ptsTo_uninit_of_full p (leBytes32 v1 ++ leBytes32 v2)
+  have comb : ∀ {A B C D : SepProp}, (A ⊢ |==> C) → (B ⊢ |==> D) → (A ∗ B ⊢ |==> (C ∗ D)) := fun hA hB =>
+    Entails.trans (sepConj_mono hA hB) (Entails.trans (bupd_frame_r _ _)
+      (Entails.trans (bupd_mono (bupd_frame_l _ _)) (Entails.of_eq (bupd_trans _))))
+  exact comb (bupd_intro _) (comb (u16 _ _ _) (comb (u64 _ _) (comb (u8p _ _ _) (comb (bupd_intro _) (u64 _ _)))))
 
 private theorem tr32_mask_ffc07fff :
     BitVec.setWidth 32 18428870412684263423#64 = 0xffc07fff#32 := by
@@ -566,7 +604,7 @@ theorem musl_open_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
             (hfd_lt := hfd_lt)
             (hcmd := rfl)
             (hkind := hkind) ?_)
-        have haddr88 : pl.atomAddr openAtom.id + 0x84#64 + 4#64 = pl.atomAddr openAtom.id + 0x88#64 := by bv_omega
+        have haddr88 : pl.atomAddr openAtom.id + 0x84#64 + 4#64 = pl.atomAddr openAtom.id + 0x88#64 := bv64_add_assoc_eq
         rw [haddr88]
         have hclo_true : ((1#64 &&& 1#64) != 0#64) = true := rfl
         rw [hclo_true]
@@ -579,46 +617,17 @@ theorem musl_open_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       ptsToUninit (rb0.sp - 80#64 + 24#64) 48 ∗ ptsToU64 (rb0.sp - 80#64 + 72#64) .full rb0.x2 ⊢
       |==> ptsToUninit (rb0.sp - 80#64 + 24#64) 56 := by
     have h := ptsToUninit_split (rb0.sp - 80#64 + 24#64) 48 8 (by omega)
-    have ha72 : rb0.sp - 80#64 + 24#64 + 48#64 = rb0.sp - 80#64 + 72#64 := by bv_omega
+    have ha72 : rb0.sp - 80#64 + 24#64 + 48#64 = rb0.sp - 80#64 + 72#64 := bv64_add_assoc_eq
     rw [ha72] at h
     have hu : ptsToU64 (rb0.sp - 80#64 + 72#64) .full rb0.x2 ⊢ |==> ptsToUninit (rb0.sp - 80#64 + 72#64) 8 :=
       ptsTo_uninit_of_full _ (leBytes64 rb0.x2)
     refine Entails.trans (sepConj_mono Entails.rfl hu)
       (Entails.trans (bupd_frame_l _ _) (bupd_mono (Entails.of_eq h.symm)))
-  have hstk_va_uninit : ∀ (a1 a2 a3 : BitVec 64) (b1 b2 : BitVec 32),
-      ptsToUninit (rb0.sp - 80#64 + 24#64) 8 ∗
-      ptsTo (rb0.sp - 80#64 + 32#64) .full (leBytes64 a1 ++ leBytes64 a2) ∗
-      ptsToU64 (rb0.sp - 80#64 + 48#64) .full a3 ∗
-      ptsTo (rb0.sp - 80#64 + 56#64) .full (leBytes32 b1 ++ leBytes32 b2) ∗
-      ptsToUninit (rb0.sp - 80#64 + 64#64) 8 ∗
-      ptsToU64 (rb0.sp - 80#64 + 72#64) .full rb0.x2 ⊢
-      |==> ptsToUninit (rb0.sp - 80#64 + 24#64) 56 := by
-    intro a1 a2 a3 b1 b2
-    have sp_step : ∀ (k k' : BitVec 64) (m a b : Nat), k + BitVec.ofNat 64 a = k' → m = a + b → m ≤ 56 →
-        ptsToUninit ((rb0.sp - 80#64) + k) m =
-          ptsToUninit ((rb0.sp - 80#64) + k) a ∗ ptsToUninit ((rb0.sp - 80#64) + k') b :=
-      fun k k' m a b hk hm h => by
-        subst hm; rw [ptsToUninit_split _ a b (by omega), BitVec.add_assoc, hk]
-    rw [sp_step 24#64 32#64 56 8 48 (by decide) rfl (by omega)]
-    rw [sp_step 32#64 48#64 48 16 32 (by decide) rfl (by omega)]
-    rw [sp_step 48#64 56#64 32 8 24 (by decide) rfl (by omega)]
-    rw [sp_step 56#64 64#64 24 8 16 (by decide) rfl (by omega)]
-    rw [sp_step 64#64 72#64 16 8 8 (by decide) rfl (by omega)]
-    have u64 : ∀ p v, ptsToU64 p .full v ⊢ |==> ptsToUninit p 8 := fun p v =>
-      ptsTo_uninit_of_full p (leBytes64 v)
-    have u16 : ∀ p v1 v2, ptsTo p .full (leBytes64 v1 ++ leBytes64 v2) ⊢ |==> ptsToUninit p 16 := fun p v1 v2 =>
-      ptsTo_uninit_of_full p (leBytes64 v1 ++ leBytes64 v2)
-    have u8p : ∀ p v1 v2, ptsTo p .full (leBytes32 v1 ++ leBytes32 v2) ⊢ |==> ptsToUninit p 8 := fun p v1 v2 =>
-      ptsTo_uninit_of_full p (leBytes32 v1 ++ leBytes32 v2)
-    have comb : ∀ {A B C D : SepProp}, (A ⊢ |==> C) → (B ⊢ |==> D) → (A ∗ B ⊢ |==> (C ∗ D)) := fun hA hB =>
-      Entails.trans (sepConj_mono hA hB) (Entails.trans (bupd_frame_r _ _)
-        (Entails.trans (bupd_mono (bupd_frame_l _ _)) (Entails.of_eq (bupd_trans _))))
-    exact comb (bupd_intro _) (comb (u16 _ _ _) (comb (u64 _ _) (comb (u8p _ _ _) (comb (bupd_intro _) (u64 _ _)))))
   have hsub80 : 80 + max sccpStack 32 - 80 = max sccpStack 32 := by omega
-  have ha24 : rb0.sp - 80#64 + 16#64 + 8#64 = rb0.sp - 80#64 + 24#64 := by bv_omega
-  have ha48 : rb0.sp - 80#64 + 24#64 + 24#64 = rb0.sp - 80#64 + 48#64 := by bv_omega
-  have ha56 : rb0.sp - 80#64 + 48#64 + 8#64 = rb0.sp - 80#64 + 56#64 := by bv_omega
-  have ha64 : rb0.sp - 80#64 + 56#64 + 8#64 = rb0.sp - 80#64 + 64#64 := by bv_omega
+  have ha24 : rb0.sp - 80#64 + 16#64 + 8#64 = rb0.sp - 80#64 + 24#64 := bv64_add_assoc_eq
+  have ha48 : rb0.sp - 80#64 + 24#64 + 24#64 = rb0.sp - 80#64 + 48#64 := bv64_add_assoc_eq
+  have ha56 : rb0.sp - 80#64 + 48#64 + 8#64 = rb0.sp - 80#64 + 56#64 := bv64_add_assoc_eq
+  have ha64 : rb0.sp - 80#64 + 56#64 + 8#64 = rb0.sp - 80#64 + 64#64 := bv64_add_assoc_eq
   sym_branch hcreat
   · -- `O_CREAT` (bit 6) set: load mode from `[sp + 0x48]` and store va_list
     have hbit6 : flags32.getLsbD 6 = true := by
@@ -645,8 +654,8 @@ theorem musl_open_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       ptsToUninit (sp' + 64#64) 8 ∗
       ptsToU64 (sp' + 72#64) .full rb0.x2
     refine Reaches.mono_pre (by simp only [R_va, ptsToU64_eq_leBytes64]; sep_perm)
-      (hafter_mode rb_m1 R_va hpath (by dsimp only [rb_m1]; rw [← hflags]; bv_solve) hmod_arg rfl
-        (by constructor <;> rfl) (hstk_va_uninit rb0.sp rb0.sp (sp' + 64#64)
+      (hafter_mode rb_m1 R_va hpath (by dsimp only [rb_m1]; rw [trunc32_zero_or_eq, hflags]) hmod_arg rfl
+        (by constructor <;> rfl) (stk_va_uninit_56 sp' rb0.x2 rb0.sp rb0.sp (sp' + 64#64)
           (BitVec.truncate 32 18446744073709551608#64) (BitVec.truncate 32 0#64)))
   · -- `O_CREAT` clear: test `O_TMPFILE` (`0x404000`)
     have hbit6 : flags32.getLsbD 6 = false := by
@@ -687,7 +696,7 @@ theorem musl_open_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         pstate := subPState w0v (BitVec.truncate 32 4210688#64) }
       let R_z : SepProp := ptsToUninit (sp' + 24#64) 48 ∗ ptsToU64 (sp' + 72#64) .full rb0.x2
       refine Reaches.mono_pre (by simp only [R_z, ptsToU64_eq_leBytes64]; sep_perm)
-        (hafter_mode rb_m2 R_z hpath (by dsimp only [rb_m2]; rw [← hflags]; bv_solve) hmod_arg rfl
+        (hafter_mode rb_m2 R_z hpath (by dsimp only [rb_m2]; rw [trunc32_zero_or_eq, hflags]) hmod_arg rfl
           (by constructor <;> rfl) hstk_mode_zero)
     · -- `O_TMPFILE`: load mode from `[sp + 0x48]`
       have histmp : ((flags32 &&& 0x404000#32) == 0x404000#32) = true := by
@@ -715,8 +724,8 @@ theorem musl_open_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         ptsToUninit (sp' + 64#64) 8 ∗
         ptsToU64 (sp' + 72#64) .full rb0.x2
       refine Reaches.mono_pre (by simp only [R_va, ptsToU64_eq_leBytes64]; sep_perm)
-        (hafter_mode rb_m3 R_va hpath (by dsimp only [rb_m3]; rw [← hflags]; bv_solve) hmod_arg rfl
-          (by constructor <;> rfl) (hstk_va_uninit rb0.sp rb0.sp (sp' + 64#64)
+        (hafter_mode rb_m3 R_va hpath (by dsimp only [rb_m3]; rw [trunc32_zero_or_eq, hflags]) hmod_arg rfl
+          (by constructor <;> rfl) (stk_va_uninit_56 sp' rb0.x2 rb0.sp rb0.sp (sp' + 64#64)
             (BitVec.truncate 32 18446744073709551608#64) (BitVec.truncate 32 0#64)))
 
 /-! ## 2. `fcntl` (`376 B`) -/
@@ -887,7 +896,7 @@ theorem musl_fcntl_getfd_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
       (hfd := by rw [hx0]; simpa [BitVec.truncate] using (by rw [← hfd]; bv_solve))
       (hfd_pos := hpos) (hfd_lt := hlt)
       (hcmd := by rw [hx1]; decide) (hkind := hkind) ?_)
-  have haddr : pl.atomAddr fcntlAtom.id + 0xa8#64 + 4#64 = pl.atomAddr fcntlAtom.id + 0xac#64 := by bv_omega
+  have haddr : pl.atomAddr fcntlAtom.id + 0xa8#64 + 4#64 = pl.atomAddr fcntlAtom.id + 0xac#64 := bv64_add_assoc_eq
   rw [haddr]; exact Reaches.mono_pre (by sep_perm) hcont
 
 @[fn_spec "fcntl"]
@@ -921,7 +930,7 @@ theorem musl_fcntl_setfd_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
       (hfd := by rw [hx0]; simpa [BitVec.truncate] using (by rw [← hfd]; bv_solve))
       (hfd_pos := hpos) (hfd_lt := hlt)
       (hcmd := by rw [hx1]; decide) (hkind := hkind) ?_)
-  have haddr : pl.atomAddr fcntlAtom.id + 0xa8#64 + 4#64 = pl.atomAddr fcntlAtom.id + 0xac#64 := by bv_omega
+  have haddr : pl.atomAddr fcntlAtom.id + 0xa8#64 + 4#64 = pl.atomAddr fcntlAtom.id + 0xac#64 := bv64_add_assoc_eq
   have hclo_eq : ((rb_svc.x2 &&& 1#64) != 0#64) = ((rb0.x2 &&& 1#64) != 0#64) := by rw [hx2]
   rw [haddr, hclo_eq]; exact Reaches.mono_pre (by sep_perm) hcont
 
@@ -961,7 +970,7 @@ theorem musl_fcntl_getfl_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
       (hfd := by rw [hx0]; simpa [BitVec.truncate] using (by rw [← hfd]; bv_solve))
       (hfd_lt := hlt)
       (hcmd := by rw [hx1]; decide) (hkind := by rcases hkind with h | h <;> simp [h]) ?_)
-  have haddr : pl.atomAddr fcntlAtom.id + 0xa8#64 + 4#64 = pl.atomAddr fcntlAtom.id + 0xac#64 := by bv_omega
+  have haddr : pl.atomAddr fcntlAtom.id + 0xa8#64 + 4#64 = pl.atomAddr fcntlAtom.id + 0xac#64 := bv64_add_assoc_eq
   rw [haddr]; exact Reaches.mono_pre (by sep_perm) hcont
 
 /-! ## 3. `__fstatat` (`348 B`, `AT_EMPTY_PATH` / `SYS_fstat` fast path) -/
@@ -1044,7 +1053,7 @@ theorem musl_fstatat_empty_path_sym_ok {onExit : ProcessOutcome → Prop} {pl : 
     have hstk_split : ptsToUninit (sp' + 32#64) 176 =
         ptsToUninit (sp' + 32#64) 48 ∗ ptsToUninit (sp' + 80#64) 128 := by
       have h := ptsToUninit_split (sp' + 32#64) 48 128 (by omega)
-      have ha80 : sp' + 32#64 + 48#64 = sp' + 80#64 := by bv_omega
+      have ha80 : sp' + 32#64 + 48#64 = sp' + 80#64 := bv64_add_assoc_eq
       rw [ha80] at h; exact h
     refine Reaches.mono_pre
       (Entails.trans (by sep_perm : _ ⊢ ptsToUninit (sp' + 32#64) 176 ∗ _)
@@ -1072,7 +1081,7 @@ theorem musl_fstatat_empty_path_sym_ok {onExit : ProcessOutcome → Prop} {pl : 
         (hcode := sepConj_elim_right _ _) (halign := halign) (hnr := rfl)
         (hfd := by dsimp only [rb_svc, x0v]; rw [sxtw64_truncate32_ex, hfd])
         (hfd_pos := hfd_pos) (hfd_lt := hfd_lt) (hkind := hkind) ?_)
-    have haddr40 : pl.atomAddr fstatatAtom.id + 0x3c#64 + 4#64 = pl.atomAddr fstatatAtom.id + 0x40#64 := by bv_omega
+    have haddr40 : pl.atomAddr fstatatAtom.id + 0x3c#64 + 4#64 = pl.atomAddr fstatatAtom.id + 0x40#64 := bv64_add_assoc_eq
     rw [haddr40]
     dsimp only
     sym_steps 1
@@ -1104,19 +1113,19 @@ theorem musl_fstatat_empty_path_sym_ok {onExit : ProcessOutcome → Prop} {pl : 
     -- Split `ptsTo (statbuf + 0x20#64) .full (leBytes64 0 ++ leBytes64 0)` into `+0x20` and `+0x28`
     refine Reaches.mono_pre
       (Entails.trans (by sep_perm : _ ⊢ ptsTo (statbuf + 0x20#64) .full (leBytes64 0#64 ++ leBytes64 0#64) ∗ _)
-        (Entails.trans (sepConj_mono (Entails.of_eq (ptsTo_pair0_split64 _ (statbuf + 0x28#64) (by bv_omega))) Entails.rfl)
+        (Entails.trans (sepConj_mono (Entails.of_eq (ptsTo_pair0_split64 _ (statbuf + 0x28#64) bv64_add_assoc_eq)) Entails.rfl)
           (by sep_perm))) ?_
     sym_steps 5
     -- Split `ptsTo (statbuf + 0x30#64) .full (leBytes64 0 ++ leBytes64 0)` into `+0x30`, `+0x38` (4B), `+0x3c` (4B)
     refine Reaches.mono_pre
       (Entails.trans (by sep_perm : _ ⊢ ptsTo (statbuf + 0x30#64) .full (leBytes64 0#64 ++ leBytes64 0#64) ∗ _)
-        (Entails.trans (sepConj_mono (Entails.of_eq (ptsTo_pair0_split64_32 _ (statbuf + 0x38#64) (statbuf + 0x3c#64) (by bv_omega) (by bv_omega))) Entails.rfl)
+        (Entails.trans (sepConj_mono (Entails.of_eq (ptsTo_pair0_split64_32 _ (statbuf + 0x38#64) (statbuf + 0x3c#64) bv64_add_assoc_eq bv64_add_assoc_eq)) Entails.rfl)
           (by sep_perm))) ?_
     sym_steps 14
     -- Split `ptsTo (statbuf + 0x70#64) .full (leBytes64 0 ++ leBytes64 0)` into `+0x70` and `+0x78`
     refine Reaches.mono_pre
       (Entails.trans (by sep_perm : _ ⊢ ptsTo (statbuf + 0x70#64) .full (leBytes64 0#64 ++ leBytes64 0#64) ∗ _)
-        (Entails.trans (sepConj_mono (Entails.of_eq (ptsTo_pair0_split64 _ (statbuf + 0x78#64) (by bv_omega))) Entails.rfl)
+        (Entails.trans (sepConj_mono (Entails.of_eq (ptsTo_pair0_split64 _ (statbuf + 0x78#64) bv64_add_assoc_eq)) Entails.rfl)
           (by sep_perm))) ?_
     sym_steps 5
     -- Reassemble `ptsTo statbuf .full (encodeLinuxStat desc.ino inode nlink)` and stack buffer

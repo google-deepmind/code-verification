@@ -347,11 +347,11 @@ theorem evalPpollEntries_stdio_core {cfg : VaSlotConfig} {m : Memory} {os : Linu
     obtain ⟨pos, h0, _⟩ := linuxMemRel_stdin_eq hstdinRel
     exact ⟨stdioStdinFd pos, h0, rfl⟩
   have hfd1 : ∃ d1, os.fs.fds 1#64 = some d1 ∧ (d1.kind == .stdio || d1.kind == .localFile) = true := by
-    obtain ⟨_, _, hs1⟩ := linuxMemRel_fd_eq hfd1Rel
-    exact ⟨e1, hs1, by rcases he1 with hk | hk <;> (rw [hk]; decide)⟩
+    obtain ⟨off1, hs1⟩ := fdsEntryRel_exists_offset (linuxMemRel_fd_eq hfd1Rel).2.2
+    exact ⟨{ e1 with offset := off1 }, hs1, by rcases he1 with hk | hk <;> (dsimp only; rw [hk]; decide)⟩
   have hfd2 : ∃ d2, os.fs.fds 2#64 = some d2 ∧ (d2.kind == .stdio || d2.kind == .localFile) = true := by
-    obtain ⟨_, _, hs2⟩ := linuxMemRel_fd_eq hfd2Rel
-    exact ⟨e2, hs2, by rcases he2 with hk | hk <;> (rw [hk]; decide)⟩
+    obtain ⟨off2, hs2⟩ := fdsEntryRel_exists_offset (linuxMemRel_fd_eq hfd2Rel).2.2
+    exact ⟨{ e2 with offset := off2 }, hs2, by rcases he2 with hk | hk <;> (dsimp only; rw [hk]; decide)⟩
   obtain ⟨hufds_len, hufds_entries⟩ := hufds_valid
   have hlen64 := linuxMemRel_ptsTo_len_le hbufRel
   have hbytes := linuxMemRel_ptsTo_bytes hbufRel
@@ -540,7 +540,9 @@ theorem linuxStep_ppoll_stdio {env : LinuxSyscallEnv} {args : SyscallArgs}
       fun _ hframe => linuxMemRel_ppoll_stdio_upd hframe, rfl, rfl⟩)⟩⟩
 
 private theorem evalPpollEntries_fds_eq {fs1 fs2 : FsState} {ufds : BitVec 64}
-    (hfds : fs1.fds = fs2.fds) :
+    (hfds : fs1.fds = fs2.fds)
+    (hclosed : ∀ fd : BitVec 32, fs1.fds (fd.zeroExtend 64) = none →
+      fs1.isStdioClosed fd.toNat = fs2.isStdioClosed fd.toNat) :
     ∀ rem m idx count,
       evalPpollEntries fs1 m ufds rem idx count = evalPpollEntries fs2 m ufds rem idx count
   | 0, _, _, _ => rfl
@@ -548,13 +550,18 @@ private theorem evalPpollEntries_fds_eq {fs1 fs2 : FsState} {ufds : BitVec 64}
     unfold evalPpollEntries
     simp only [hfds]
     split
-    · exact evalPpollEntries_fds_eq hfds rem _ (idx + 1) count
+    · exact evalPpollEntries_fds_eq hfds hclosed rem _ (idx + 1) count
     · split
       · rfl
       · split
-        · exact evalPpollEntries_fds_eq hfds rem _ (idx + 1) (count + 1)
+        · rename_i hnone
+          have hcl := hclosed (m.read32 (ufds + BitVec.ofNat 64 (idx * 8))) (by rwa [hfds])
+          rw [hcl]
+          split
+          · exact evalPpollEntries_fds_eq hfds hclosed rem _ (idx + 1) (count + 1)
+          · rfl
         · split
-          · exact evalPpollEntries_fds_eq hfds rem _ (idx + 1) count
+          · exact evalPpollEntries_fds_eq hfds hclosed rem _ (idx + 1) count
           · rfl
 
 private theorem linuxMemRel_stdinInteractive_to_stdin {cfg : VaSlotConfig} {m : Memory}
@@ -568,7 +575,8 @@ private theorem linuxMemRel_stdinInteractive_to_stdin {cfg : VaSlotConfig} {m : 
         (LinuxMemFrag.fragStdinInteractive pos avail queue kIn kOut kErr closed allBytes •
           (LinuxMemFrag.fragFdOwn 1#64 dq1 e1 • LinuxMemFrag.fragFdOwn 2#64 dq2 e2)))) :
     ∃ (off0 : Nat),
-      let os' : LinuxOsState := { os with fs := { os.fs with stdinPos := off0, stdinQueue := [], stdioClosed := 0#3 } }
+      let os' : LinuxOsState :=
+        { os with fs := ((os.fs.setStdinPos off0).setStdinQueue []).setStdioClosed 0#3 }
       os'.fs.fds = os.fs.fds ∧
       LinuxMemRel cfg m os'
         (LinuxMemFrag.fragPtsTo ufds (.own 1) ufdsBs •
@@ -577,7 +585,8 @@ private theorem linuxMemRel_stdinInteractive_to_stdin {cfg : VaSlotConfig} {m : 
   have hsiRel := linuxMemRel_mono_left (linuxMemRel_mono_right hrel)
   obtain ⟨_, _, _, hcl, hfd0_imp, _, _, _, _, _⟩ := linuxMemRel_stdinInteractive_full hsiRel
   have hisOpen : os.fs.isStdioClosed 0#64 = false := by
-    unfold FsState.isStdioClosed
+    unfold FsState.isStdioClosed ProcFsState.isStdioClosed
+    unfold FsState.stdioClosed at hcl
     rw [hcl]
     have h0 : (closed &&& 1#3).toNat = 0 := congrArg BitVec.toNat hopen0
     simp only [BitVec.toNat_and, BitVec.toNat_ofNat] at h0
@@ -587,7 +596,7 @@ private theorem linuxMemRel_stdinInteractive_to_stdin {cfg : VaSlotConfig} {m : 
   rcases hrel with ⟨h1, h2, h3, h4, h5, h6, h7, _, h9, h10, h11, h12, h13, h14, h15, h16⟩
   refine ⟨h1, h2, h3, h4, h5, h6, h7, ?_, h9, h10, h11, h12, h13, h14, h15, h16⟩
   show StdinViewRel
-    { os with fs := { os.fs with stdinPos := off0, stdinQueue := [], stdioClosed := 0#3 } }
+    { os with fs := ((os.fs.setStdinPos off0).setStdinQueue []).setStdioClosed 0#3 }
     none (.batch (os.fs.stdin.drop off0))
   exact ⟨(fun _ h => by cases h), rfl, off0, hfd0, rfl, rfl, rfl⟩
 
@@ -663,9 +672,44 @@ theorem linuxStep_ppoll_stdio_interactive {env : LinuxSyscallEnv} {args : Syscal
     exact linuxMemRel_mono_left hrel
   obtain ⟨off0, hfds_eq, hrelStdio⟩ := linuxMemRel_stdinInteractive_to_stdin hopen0 hrelStdioInt
   have heval' := evalPpollEntries_stdio_core hufds_nowrap hufds_valid he1 he2 hrelStdio
+  have hclosed_eq : ∀ fd : BitVec 32,
+      (((os.fs.setStdinPos off0).setStdinQueue []).setStdioClosed 0#3).fds
+        (fd.zeroExtend 64) = none →
+      (((os.fs.setStdinPos off0).setStdinQueue []).setStdioClosed 0#3).isStdioClosed fd.toNat =
+        os.fs.isStdioClosed fd.toNat := by
+    intro fd hnone
+    have hfd0 := linuxMemRel_stdin_eq (linuxMemRel_mono_left (linuxMemRel_mono_right hrelStdio))
+    have hfd1 := (linuxMemRel_fd_eq (linuxMemRel_mono_left (linuxMemRel_mono_right (linuxMemRel_mono_right hrelStdio)))).2.2
+    have hfd2 := (linuxMemRel_fd_eq (linuxMemRel_mono_right (linuxMemRel_mono_right (linuxMemRel_mono_right hrelStdio)))).2.2
+    by_cases hlt : fd.toNat < 3
+    · have hcases : fd.zeroExtend 64 = 0#64 ∨ fd.zeroExtend 64 = 1#64 ∨ fd.zeroExtend 64 = 2#64 := by
+        have hto : (fd.zeroExtend 64).toNat = fd.toNat := by
+          simp only [BitVec.zeroExtend, BitVec.toNat_setWidth]
+          exact Nat.mod_eq_of_lt (by omega)
+        rcases (show fd.toNat = 0 ∨ fd.toNat = 1 ∨ fd.toNat = 2 by omega) with h | h | h
+        · exact Or.inl (BitVec.eq_of_toNat_eq (by rw [hto, h]; rfl))
+        · exact Or.inr (Or.inl (BitVec.eq_of_toNat_eq (by rw [hto, h]; rfl)))
+        · exact Or.inr (Or.inr (BitVec.eq_of_toNat_eq (by rw [hto, h]; rfl)))
+      rcases hcases with hz | hz | hz
+      · rw [hz] at hnone; obtain ⟨_, h0, _⟩ := hfd0; rw [h0] at hnone; cases hnone
+      · rw [hz] at hnone
+        obtain ⟨off1, h1⟩ := fdsEntryRel_exists_offset hfd1
+        rw [h1] at hnone; cases hnone
+      · rw [hz] at hnone
+        obtain ⟨off2, h2⟩ := fdsEntryRel_exists_offset hfd2
+        rw [h2] at hnone; cases hnone
+    · unfold FsState.isStdioClosed ProcFsState.isStdioClosed
+      have hlt_false : decide ((BitVec.ofNat 64 fd.toNat).toNat < 3) = false := by
+        apply decide_eq_false
+        have hfd32 := fd.isLt
+        simp only [BitVec.toNat_ofNat]
+        omega
+      change (decide ((BitVec.ofNat 64 fd.toNat).toNat < 3) && _) =
+        (decide ((BitVec.ofNat 64 fd.toNat).toNat < 3) && _)
+      rw [hlt_false]; rfl
   have heval : evalPpollEntries os.fs m args.a0 nfds 0 0 =
       some (m.writeBytes args.a0 (ppollClearRevents ufdsBs), 0) := by
-    rw [← evalPpollEntries_fds_eq hfds_eq]
+    rw [← evalPpollEntries_fds_eq hfds_eq hclosed_eq]
     exact heval'
   let rDet := SyscallResult.retVal (m.writeBytes args.a0 (ppollClearRevents ufdsBs)) os 0#64
   have hres : ∀ P, execPpollRel env.abi args m os P = P rDet := by

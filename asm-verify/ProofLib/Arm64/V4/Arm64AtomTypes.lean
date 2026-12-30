@@ -249,6 +249,10 @@ structure Arm64AtomHints where
   /-- True when the function uses Go's AArch64 `-8(sp)` frame-pointer red zone
       (`STR x30, [sp, #-N]!; STUR x29, [sp, #-8]`), shifting frame-relative offsets down by 8 bytes. -/
   goFpRedZone : Bool := false
+  /-- Required AArch64 hardware feature profile for optional-ISA instructions in this atom
+      (defaults to `.baseline` ARMv8.0-A). Non-baseline atoms are checked by `checkArm64Atom*Cpu`
+      and lowered by `arm64AtomBridge_*_cpu` with `cpuProp (fun c => cpuProfileSupports hints.reqCpu c = true)`. -/
+  reqCpu : _root_.Arm64.CpuProfile := .baseline
   deriving Repr
 
 /-- Red-zone byte shift (`8` when `hints.goFpRedZone = true`, `0` otherwise). -/

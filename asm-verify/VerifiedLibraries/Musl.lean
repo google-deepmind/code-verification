@@ -56,6 +56,8 @@ public import VerifiedLibraries.Musl.Proofs.StdioExit.Top
 public import VerifiedLibraries.Musl.Proofs.Syscalls.Top
 public import VerifiedLibraries.Musl.Proofs.StartupStandalone
 
+import VerifiedLibraries.Musl.Proofs.ConcurrentStrCaseCmp
+
 /-!
 # Verified Musl Static Runtime Umbrella (`VerifiedLibraries.Musl`)
 

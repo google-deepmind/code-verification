@@ -233,6 +233,166 @@ theorem sigActionLookup_set (sig q : BitVec 32) (act : AsmCore.SigAction)
       · have hqkb : (q == k) = false := beq_eq_false_iff_ne.mpr hqk
         simp [hqkb]
 
+/-- Agreement of two `CpuProfile`s on all 16 `AT_HWCAP`/`AT_HWCAP2`-governed ISA extensions
+    (independent of `zvaGranule`, `cacheLine`, `fpcrTrap*`, and `sveVl`). -/
+structure CpuProfileFeatEq (c1 c2 : Arm64.CpuProfile) : Prop where
+  lse           : c1.lse = c2.lse
+  crc32         : c1.crc32 = c2.crc32
+  rdm           : c1.rdm = c2.rdm
+  aes           : c1.aes = c2.aes
+  pmullEnabled  : c1.pmullEnabled = c2.pmullEnabled
+  sha1          : c1.sha1 = c2.sha1
+  sha256        : c1.sha256 = c2.sha256
+  sha512Enabled : c1.sha512Enabled = c2.sha512Enabled
+  sha3          : c1.sha3 = c2.sha3
+  fp16          : c1.fp16 = c2.fp16
+  dotprod       : c1.dotprod = c2.dotprod
+  lrcpc         : c1.lrcpc = c2.lrcpc
+  lrcpc2Enabled : c1.lrcpc2Enabled = c2.lrcpc2Enabled
+  dit           : c1.dit = c2.dit
+  sve           : c1.sve = c2.sve
+  sve2Enabled   : c1.sve2Enabled = c2.sve2Enabled
+
+namespace CpuProfileFeatEq
+
+theorem refl (c : Arm64.CpuProfile) : CpuProfileFeatEq c c :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem symm {c1 c2 : Arm64.CpuProfile} (h : CpuProfileFeatEq c1 c2) :
+    CpuProfileFeatEq c2 c1 :=
+  ⟨h.lse.symm, h.crc32.symm, h.rdm.symm, h.aes.symm, h.pmullEnabled.symm, h.sha1.symm,
+   h.sha256.symm, h.sha512Enabled.symm, h.sha3.symm, h.fp16.symm, h.dotprod.symm, h.lrcpc.symm,
+   h.lrcpc2Enabled.symm, h.dit.symm, h.sve.symm, h.sve2Enabled.symm⟩
+
+theorem trans {c1 c2 c3 : Arm64.CpuProfile}
+    (h12 : CpuProfileFeatEq c1 c2) (h23 : CpuProfileFeatEq c2 c3) :
+    CpuProfileFeatEq c1 c3 :=
+  ⟨h12.lse.trans h23.lse, h12.crc32.trans h23.crc32, h12.rdm.trans h23.rdm,
+   h12.aes.trans h23.aes, h12.pmullEnabled.trans h23.pmullEnabled, h12.sha1.trans h23.sha1,
+   h12.sha256.trans h23.sha256, h12.sha512Enabled.trans h23.sha512Enabled,
+   h12.sha3.trans h23.sha3, h12.fp16.trans h23.fp16, h12.dotprod.trans h23.dotprod,
+   h12.lrcpc.trans h23.lrcpc, h12.lrcpc2Enabled.trans h23.lrcpc2Enabled, h12.dit.trans h23.dit,
+   h12.sve.trans h23.sve, h12.sve2Enabled.trans h23.sve2Enabled⟩
+
+theorem of_eq {c1 c2 : Arm64.CpuProfile} (h : c1 = c2) : CpuProfileFeatEq c1 c2 :=
+  h ▸ refl c1
+
+end CpuProfileFeatEq
+
+/-- Extract the 16 ISA extension flags governed by `AT_HWCAP` / `AT_HWCAP2` into a `CpuProfile`
+    (with baseline cache/ZVA granules and untrapped `FPCR`). Any `cpu` satisfying
+    `cpu.AuxvConsistent a` satisfies `CpuProfileFeatEq cpu (cpuProfileOfAuxv a)`. -/
+@[expose] def cpuProfileOfAuxv (a : AsmCore.Process.AuxvConfig) : Arm64.CpuProfile :=
+  { lse     := a.hwcap.getLsbD 8
+    crc32   := a.hwcap.getLsbD 7
+    rdm     := a.hwcap.getLsbD 12
+    aes     := a.hwcap.getLsbD 3
+    pmull   := a.hwcap.getLsbD 3 && a.hwcap.getLsbD 4
+    sha1    := a.hwcap.getLsbD 5
+    sha256  := a.hwcap.getLsbD 6
+    sha512  := a.hwcap.getLsbD 6 && a.hwcap.getLsbD 21
+    sha3    := a.hwcap.getLsbD 17
+    fp16    := a.hwcap.getLsbD 9
+    dotprod := a.hwcap.getLsbD 20
+    lrcpc   := a.hwcap.getLsbD 15
+    lrcpc2  := a.hwcap.getLsbD 15 && a.hwcap.getLsbD 26
+    dit     := a.hwcap.getLsbD 24
+    sve     := a.hwcap.getLsbD 22
+    sve2    := a.hwcap.getLsbD 22 && a.hwcap2.getLsbD 1 }
+
+private theorem bit64_getLsbD (b : Bool) (n k : Nat) :
+    (Arm64.CpuProfile.bit64 b n).getLsbD k = (b && decide (k = n ∧ k < 64)) := by
+  cases b with
+  | false => simp [Arm64.CpuProfile.bit64]
+  | true =>
+    simp only [Arm64.CpuProfile.bit64, ↓reduceIte, Bool.true_and, BitVec.getLsbD_shiftLeft]
+    by_cases hlt : k < 64
+    · by_cases hk : k = n
+      · subst hk; simp [hlt]
+      · simp only [hlt, hk, false_and, decide_false, decide_true, Bool.true_and]
+        by_cases hle : n ≤ k
+        · have hne : k - n ≠ 0 := by omega
+          simp [hne]
+        · simp [hle]
+    · simp [hlt]
+
+theorem cpuProfileFeatEq_of_auxvConsistent {cpu : Arm64.CpuProfile}
+    {a : AsmCore.Process.AuxvConfig} (h : cpu.AuxvConsistent a) :
+    CpuProfileFeatEq cpu (cpuProfileOfAuxv a) := by
+  obtain ⟨h1, h2⟩ := h
+  have hbit1 : ∀ k, (Arm64.CpuProfile.hwcapMask.getLsbD k = true) →
+      a.hwcap.getLsbD k = cpu.hwcap.getLsbD k := by
+    intro k hm
+    have heq := congrArg (fun v : BitVec 64 => v.getLsbD k) h1
+    simp only [BitVec.getLsbD_and, hm, Bool.and_true] at heq
+    exact heq
+  have hbit2 : a.hwcap2.getLsbD 1 = cpu.hwcap2.getLsbD 1 := by
+    have heq := congrArg (fun v : BitVec 64 => v.getLsbD 1) h2
+    have hm : Arm64.CpuProfile.hwcap2Mask.getLsbD 1 = true := by decide
+    simp only [BitVec.getLsbD_and, hm, Bool.and_true] at heq
+    exact heq
+  have haes : a.hwcap.getLsbD 3 = cpu.aes := by
+    rw [hbit1 3 (by decide)]; simp only [Arm64.CpuProfile.hwcap, BitVec.getLsbD_or, bit64_getLsbD]; simp
+  have hpmull : a.hwcap.getLsbD 4 = cpu.pmullEnabled := by
+    rw [hbit1 4 (by decide)]; simp only [Arm64.CpuProfile.hwcap, BitVec.getLsbD_or, bit64_getLsbD]; simp
+  have hsha1 : a.hwcap.getLsbD 5 = cpu.sha1 := by
+    rw [hbit1 5 (by decide)]; simp only [Arm64.CpuProfile.hwcap, BitVec.getLsbD_or, bit64_getLsbD]; simp
+  have hsha256 : a.hwcap.getLsbD 6 = cpu.sha256 := by
+    rw [hbit1 6 (by decide)]; simp only [Arm64.CpuProfile.hwcap, BitVec.getLsbD_or, bit64_getLsbD]; simp
+  have hcrc32 : a.hwcap.getLsbD 7 = cpu.crc32 := by
+    rw [hbit1 7 (by decide)]; simp only [Arm64.CpuProfile.hwcap, BitVec.getLsbD_or, bit64_getLsbD]; simp
+  have hlse : a.hwcap.getLsbD 8 = cpu.lse := by
+    rw [hbit1 8 (by decide)]; simp only [Arm64.CpuProfile.hwcap, BitVec.getLsbD_or, bit64_getLsbD]; simp
+  have hfp16 : a.hwcap.getLsbD 9 = cpu.fp16 := by
+    rw [hbit1 9 (by decide)]; simp only [Arm64.CpuProfile.hwcap, BitVec.getLsbD_or, bit64_getLsbD]; simp
+  have hrdm : a.hwcap.getLsbD 12 = cpu.rdm := by
+    rw [hbit1 12 (by decide)]; simp only [Arm64.CpuProfile.hwcap, BitVec.getLsbD_or, bit64_getLsbD]; simp
+  have hlrcpc : a.hwcap.getLsbD 15 = cpu.lrcpc := by
+    rw [hbit1 15 (by decide)]; simp only [Arm64.CpuProfile.hwcap, BitVec.getLsbD_or, bit64_getLsbD]; simp
+  have hsha3 : a.hwcap.getLsbD 17 = cpu.sha3 := by
+    rw [hbit1 17 (by decide)]; simp only [Arm64.CpuProfile.hwcap, BitVec.getLsbD_or, bit64_getLsbD]; simp
+  have hdp : a.hwcap.getLsbD 20 = cpu.dotprod := by
+    rw [hbit1 20 (by decide)]; simp only [Arm64.CpuProfile.hwcap, BitVec.getLsbD_or, bit64_getLsbD]; simp
+  have hsha512 : a.hwcap.getLsbD 21 = cpu.sha512Enabled := by
+    rw [hbit1 21 (by decide)]; simp only [Arm64.CpuProfile.hwcap, BitVec.getLsbD_or, bit64_getLsbD]; simp
+  have hsve : a.hwcap.getLsbD 22 = cpu.sve := by
+    rw [hbit1 22 (by decide)]; simp only [Arm64.CpuProfile.hwcap, BitVec.getLsbD_or, bit64_getLsbD]; simp
+  have hdit : a.hwcap.getLsbD 24 = cpu.dit := by
+    rw [hbit1 24 (by decide)]; simp only [Arm64.CpuProfile.hwcap, BitVec.getLsbD_or, bit64_getLsbD]; simp
+  have hlrcpc2 : a.hwcap.getLsbD 26 = cpu.lrcpc2Enabled := by
+    rw [hbit1 26 (by decide)]; simp only [Arm64.CpuProfile.hwcap, BitVec.getLsbD_or, bit64_getLsbD]; simp
+  have hsve2 : a.hwcap2.getLsbD 1 = cpu.sve2Enabled := by
+    rw [hbit2]; simp only [Arm64.CpuProfile.hwcap2, bit64_getLsbD]; simp
+  refine
+    { lse := hlse.symm
+      crc32 := hcrc32.symm
+      rdm := hrdm.symm
+      aes := haes.symm
+      pmullEnabled := by
+        dsimp only [cpuProfileOfAuxv]
+        rw [Arm64.CpuProfile.pmullEnabled, Arm64.CpuProfile.pmullEnabled, haes, hpmull]
+        unfold Arm64.CpuProfile.pmullEnabled; cases cpu.aes <;> cases cpu.pmull <;> rfl
+      sha1 := hsha1.symm
+      sha256 := hsha256.symm
+      sha512Enabled := by
+        dsimp only [cpuProfileOfAuxv]
+        rw [Arm64.CpuProfile.sha512Enabled, Arm64.CpuProfile.sha512Enabled, hsha256, hsha512]
+        unfold Arm64.CpuProfile.sha512Enabled; cases cpu.sha256 <;> cases cpu.sha512 <;> rfl
+      sha3 := hsha3.symm
+      fp16 := hfp16.symm
+      dotprod := hdp.symm
+      lrcpc := hlrcpc.symm
+      lrcpc2Enabled := by
+        dsimp only [cpuProfileOfAuxv]
+        rw [Arm64.CpuProfile.lrcpc2Enabled, Arm64.CpuProfile.lrcpc2Enabled, hlrcpc, hlrcpc2]
+        unfold Arm64.CpuProfile.lrcpc2Enabled; cases cpu.lrcpc <;> cases cpu.lrcpc2 <;> rfl
+      dit := hdit.symm
+      sve := hsve.symm
+      sve2Enabled := by
+        dsimp only [cpuProfileOfAuxv]
+        rw [Arm64.CpuProfile.sve2Enabled, Arm64.CpuProfile.sve2Enabled, hsve, hsve2]
+        unfold Arm64.CpuProfile.sve2Enabled; cases cpu.sve <;> cases cpu.sve2 <;> rfl }
+
 /-- Closure-free concrete AArch64 + Linux process state backed by `R32`, `FastMem`, `FastFs`, and
     `DecCache`. Reconstructs `Arm64.State` exactly via `toState`. -/
 structure Arm64FastState where
@@ -246,6 +406,7 @@ structure Arm64FastState where
   tpidrEl0     : BitVec 64 := 0#64
   dit          : Bool := false
   exclFails    : List Bool := []
+  cpu          : Arm64.CpuProfile := Arm64.CpuProfile.baseline
   status       : AsmCore.ExecStatus := .Running
   mem          : FastMem := FastMem.empty
   fs           : FastFs := FastFs.empty
@@ -262,6 +423,14 @@ structure Arm64FastState where
   ctTrace?     : Option (List Arm64.Effect) := some []
 
 namespace Arm64FastState
+
+/-- Hardware `DC ZVA` zero-block granule from `s.cpu`. -/
+@[expose, inline] def zvaGranule (s : Arm64FastState) : AsmCore.CacheLineSize :=
+  s.cpu.zvaGranule
+
+/-- Hardware minimum cache-line granule from `s.cpu`. -/
+@[expose, inline] def cacheLine (s : Arm64FastState) : AsmCore.CacheLineSize :=
+  s.cpu.cacheLine
 
 /-- Read the recorded kernel signal disposition for signal `sig`. -/
 @[expose, inline] def getSigAction (s : Arm64FastState) (sig : BitVec 32) : AsmCore.SigAction :=
@@ -296,8 +465,9 @@ namespace Arm64FastState
     fpsr      := s.fpsr
     fpcr      := s.fpcr
     dit       := s.dit
-    exclFails := s.exclFails
-    status    := s.status
+    exclFails  := s.exclFails
+    cpu        := s.cpu
+    status     := s.status
     os        := s.toOsState }
 
 /-- Read a 64-bit register (`X0..X30`, `SP`, or `XZR`). -/
@@ -448,7 +618,7 @@ namespace Arm64FastState
 /-- Force hot fields of `Arm64FastState` to WHNF before passing the state to continuation `k`. -/
 @[expose] def force {α : Type} (s : Arm64FastState) (k : Arm64FastState → α) : α :=
   Arm64FastState.casesOn (motive := fun _ => α) s
-    fun regs vregs sp pc pstate fpsr fpcr tpidrEl0 dit exclFails status mem fs decCache
+    fun regs vregs sp pc pstate fpsr fpcr tpidrEl0 dit exclFails cpu status mem fs decCache
         brkStart brk physMemAvail trace sigActions sigAltStack sigMask sigPending
         trackCt ctTrace? =>
       forceR32 regs fun regs =>
@@ -465,9 +635,9 @@ namespace Arm64FastState
       decCache.force fun decCache =>
       forceBv64 brk fun brk =>
       forceNat physMemAvail fun physMemAvail =>
-        k ⟨regs, vregs, sp, pc, pstate, fpsr, fpcr, tpidrEl0, dit, exclFails, status, mem, fs,
-           decCache, brkStart, brk, physMemAvail, trace, sigActions, sigAltStack, sigMask,
-           sigPending, trackCt, ctTrace?⟩
+        k ⟨regs, vregs, sp, pc, pstate, fpsr, fpcr, tpidrEl0, dit, exclFails, cpu,
+           status, mem, fs, decCache, brkStart, brk, physMemAvail, trace, sigActions,
+           sigAltStack, sigMask, sigPending, trackCt, ctTrace?⟩
 
 @[simp] theorem force_eq {α : Type} (s : Arm64FastState) (k : Arm64FastState → α) :
     s.force k = k s := by
@@ -599,6 +769,52 @@ end Arm64FastState
 
 /-! ## 2. `Arm64PartialFastState`, Accessors, & Semantic Agreement (`Agrees`) -/
 
+/-- Partial abstract state of the architectural local exclusive reservation monitor
+    `Arm64.CpuState.exclMon`:
+    - `cleared`: architectural `s.exclMon = none`.
+    - `active addr size`: architectural `s.exclMon = some ⟨addr.realEa ρ, size⟩`.
+    - `unknown`: architectural `s.exclMon` is unconstrained (e.g., after an opaque Hoare hook);
+      `STXR`/`STXP` fail closed until a store, `CLREX`, `LDXR`/`LDXP`, or `SVC #0` resets it. -/
+inductive PartialExclMon where
+  | cleared
+  | active (addr : ResolvedAddr) (size : Nat)
+  | unknown
+  deriving DecidableEq, Repr, Inhabited
+
+namespace PartialExclMon
+
+/-- All `mmap` region IDs referenced by a `PartialExclMon` are `< n`. -/
+@[expose] def idsLt (n : Nat) : PartialExclMon → Prop
+  | .cleared => True
+  | .active (.static _) _ => True
+  | .active (.rel id _ _) _ => id < n
+  | .unknown => True
+
+/-- Semantic agreement between `PartialExclMon` and architectural `Option Arm64.ExclMonitor`
+    under relocatable `mmap` placement `ρ`. -/
+@[expose] def agrees (ρ : Nat → BitVec 64) :
+    PartialExclMon → Option Arm64.ExclMonitor → Prop
+  | .cleared, arch => arch = none
+  | .active ra sz, arch => arch = some ⟨ra.realEa ρ, sz⟩
+  | .unknown, _ => True
+
+theorem agrees_of_env_eq {ρ ρ' : Nat → BitVec 64} {n : Nat} {m : PartialExclMon}
+    {arch : Option Arm64.ExclMonitor}
+    (hids : m.idsLt n) (henv : ∀ id < n, ρ' id = ρ id)
+    (hag : m.agrees ρ arch) : m.agrees ρ' arch := by
+  cases m with
+  | cleared => exact hag
+  | unknown => trivial
+  | active ra sz =>
+    cases ra with
+    | static a => exact hag
+    | rel id off sa =>
+      simp only [agrees, ResolvedAddr.realEa] at hag ⊢
+      rw [henv id hids]
+      exact hag
+
+end PartialExclMon
+
 /-- Unified concrete + relocatable-`mmap` + byte-granular partial AArch64 execution state.
     Layers sparse provenance overlays (`gprTags`, `vregTags`, `pstatePoison`, `fpsrPoison`,
     `ditPoison`, `memTags`), a relocatable `mmap` table (`mmaps`, `nextMmapId`, `staticLoEnd`,
@@ -618,6 +834,9 @@ structure Arm64PartialFastState where
   staticLoEnd   : Nat := 0
   staticHiStart : Nat := 0
   guardedStatic : List (BitVec 64 × Nat) := []
+  exclMon       : Bool := false
+  exclMonState  : PartialExclMon := .cleared
+  cpuExact      : Bool := true
 
 /-- Returns `true` iff `[addr, addr + len)` overlaps any guarded static range in `gs`.
     Short-circuits to `false` in $O(1)$ when `gs = []`. -/
@@ -723,9 +942,9 @@ namespace Arm64PartialFastState
 
 /-- Lift a concrete `Arm64FastState` into a zero-overlay `Arm64PartialFastState` with static gap
     bounds `[staticLoEnd, staticHiStart)`. -/
-@[expose] def ofConcrete (fs : Arm64FastState) (staticLoEnd staticHiStart : Nat) :
-    Arm64PartialFastState :=
-  { fs := fs, staticLoEnd := staticLoEnd, staticHiStart := staticHiStart }
+@[expose] def ofConcrete (fs : Arm64FastState) (staticLoEnd staticHiStart : Nat)
+    (cpuExact : Bool := true) : Arm64PartialFastState :=
+  { fs := fs, staticLoEnd := staticLoEnd, staticHiStart := staticHiStart, cpuExact := cpuExact }
 
 /-- `O(1)` check that no dynamic `mmap` regions, memory tags, or flag poisons are active. -/
 @[expose, inline] def isMemFlagsConcrete (ps : Arm64PartialFastState) : Bool :=
@@ -738,14 +957,15 @@ namespace Arm64PartialFastState
   ps.mmaps.isEmpty && ps.memTags.isEmpty && !ps.pstatePoison && !ps.fpsrPoison && !ps.fpcrPoison &&
     !ps.ditPoison && r32All RegTag.isConc ps.gprTags && r32All VRegTag.isConc ps.vregTags
 
-@[simp] theorem isPureConcrete_ofConcrete (fs : Arm64FastState) (lo hi : Nat) :
-    (ofConcrete fs lo hi).isPureConcrete = true := rfl
+@[simp] theorem isPureConcrete_ofConcrete (fs : Arm64FastState) (lo hi : Nat)
+    (cpuExact : Bool := true) :
+    (ofConcrete fs lo hi cpuExact).isPureConcrete = true := rfl
 
 /-- Force hot fields of `Arm64PartialFastState` to WHNF before invoking continuation `k`. -/
 @[expose] def force {α : Type} (ps : Arm64PartialFastState) (k : Arm64PartialFastState → α) : α :=
   Arm64PartialFastState.casesOn (motive := fun _ => α) ps
     fun fs gprTags vregTags pstatePoison fpsrPoison fpcrPoison ditPoison memTags mmaps nextMmapId
-        staticLoEnd staticHiStart guardedStatic =>
+        staticLoEnd staticHiStart guardedStatic exclMon exclMonState cpuExact =>
       fs.force fun fs =>
       forceR32 gprTags fun gprTags =>
       forceR32 vregTags fun vregTags =>
@@ -755,8 +975,9 @@ namespace Arm64PartialFastState
       forceBool ditPoison fun ditPoison =>
       memTags.force fun memTags =>
       forceNat nextMmapId fun nextMmapId =>
+      forceBool exclMon fun exclMon =>
         k ⟨fs, gprTags, vregTags, pstatePoison, fpsrPoison, fpcrPoison, ditPoison, memTags, mmaps,
-           nextMmapId, staticLoEnd, staticHiStart, guardedStatic⟩
+           nextMmapId, staticLoEnd, staticHiStart, guardedStatic, exclMon, exclMonState, cpuExact⟩
 
 @[simp] theorem force_eq {α : Type} (ps : Arm64PartialFastState)
     (k : Arm64PartialFastState → α) : ps.force k = k ps := by
@@ -866,6 +1087,141 @@ namespace Arm64PartialFastState
 @[expose, inline] def withGuardedStatic (ps : Arm64PartialFastState)
     (gs : List (BitVec 64 × Nat)) : Arm64PartialFastState :=
   { ps with guardedStatic := gs }
+
+/-- Update the tracked thread-local LL/SC exclusive-monitor occupancy bit, avoiding a record copy
+    when the monitor bit is unchanged. -/
+@[expose, inline] def withExclMon (ps : Arm64PartialFastState) (mon : Bool) :
+    Arm64PartialFastState :=
+  forceBool mon fun m =>
+    if m == ps.exclMon then ps else { ps with exclMon := m }
+
+@[simp] theorem withExclMon_eq (ps : Arm64PartialFastState) (mon : Bool) :
+    ps.withExclMon mon = { ps with exclMon := mon } := by
+  cases ps with
+  | mk _ _ _ _ _ _ _ _ _ _ _ _ _ em _ =>
+    cases mon <;> cases em <;> rfl
+
+/-- Update the partial architectural exclusive reservation monitor state. -/
+@[expose, inline] def setExclMonState (ps : Arm64PartialFastState) (m : PartialExclMon) :
+    Arm64PartialFastState :=
+  { ps with exclMonState := m }
+
+/-- Clear the partial architectural exclusive reservation monitor state (`s.exclMon = none`). -/
+@[expose, inline] def clearExclMonState (ps : Arm64PartialFastState) :
+    Arm64PartialFastState :=
+  { ps with exclMonState := .cleared }
+
+/-- Mark the partial architectural exclusive reservation monitor state as unconstrained. -/
+@[expose, inline] def poisonExclMonState (ps : Arm64PartialFastState) :
+    Arm64PartialFastState :=
+  { ps with exclMonState := .unknown }
+
+@[simp] theorem setExclMonState_fs (ps : Arm64PartialFastState) (m : PartialExclMon) :
+    (ps.setExclMonState m).fs = ps.fs := rfl
+
+@[simp] theorem setExclMonState_guardedStatic (ps : Arm64PartialFastState) (m : PartialExclMon) :
+    (ps.setExclMonState m).guardedStatic = ps.guardedStatic := rfl
+
+@[simp] theorem setExclMonState_exclMon (ps : Arm64PartialFastState) (m : PartialExclMon) :
+    (ps.setExclMonState m).exclMon = ps.exclMon := rfl
+
+@[simp] theorem setExclMonState_exclMonState (ps : Arm64PartialFastState) (m : PartialExclMon) :
+    (ps.setExclMonState m).exclMonState = m := rfl
+
+@[simp] theorem clearExclMonState_fs (ps : Arm64PartialFastState) :
+    ps.clearExclMonState.fs = ps.fs := rfl
+
+@[simp] theorem clearExclMonState_guardedStatic (ps : Arm64PartialFastState) :
+    ps.clearExclMonState.guardedStatic = ps.guardedStatic := rfl
+
+@[simp] theorem clearExclMonState_exclMon (ps : Arm64PartialFastState) :
+    ps.clearExclMonState.exclMon = ps.exclMon := rfl
+
+@[simp] theorem clearExclMonState_exclMonState (ps : Arm64PartialFastState) :
+    ps.clearExclMonState.exclMonState = .cleared := rfl
+
+theorem guardedStaticMapped_setExclMonState {ps : Arm64PartialFastState} (m : PartialExclMon)
+    (h : GuardedStaticMapped ps) : GuardedStaticMapped (ps.setExclMonState m) := h
+
+theorem guardedStaticMapped_clearExclMonState {ps : Arm64PartialFastState}
+    (h : GuardedStaticMapped ps) : GuardedStaticMapped ps.clearExclMonState := h
+
+@[simp] theorem withExclMon_fs (ps : Arm64PartialFastState) (mon : Bool) :
+    (ps.withExclMon mon).fs = ps.fs := by
+  rw [withExclMon_eq]
+
+@[simp] theorem withExclMon_guardedStatic (ps : Arm64PartialFastState) (mon : Bool) :
+    (ps.withExclMon mon).guardedStatic = ps.guardedStatic := by
+  rw [withExclMon_eq]
+
+@[simp] theorem withExclMon_exclMon (ps : Arm64PartialFastState) (mon : Bool) :
+    (ps.withExclMon mon).exclMon = mon := by
+  rw [withExclMon_eq]
+
+@[simp] theorem setDecCache_exclMon (ps : Arm64PartialFastState) (dc : DecCache) :
+    (ps.setDecCache dc).exclMon = ps.exclMon := rfl
+
+@[simp] theorem withGuardedStatic_exclMon (ps : Arm64PartialFastState)
+    (gs : List (BitVec 64 × Nat)) :
+    (ps.withGuardedStatic gs).exclMon = ps.exclMon := rfl
+
+@[simp] theorem setReg64_exclMon (ps : Arm64PartialFastState) (r : Arm64.Reg)
+    (val : BitVec 64) (tag : RegTag) :
+    (ps.setReg64 r val tag).exclMon = ps.exclMon := by
+  cases r with
+  | gpr idx =>
+    simp only [setReg64, RegTag.force_eq, forceR32_eq]
+    cases (idx == 31#5) <;> rfl
+  | sp | xzr => rfl
+
+@[simp] theorem setReg64Conc_exclMon (ps : Arm64PartialFastState) (r : Arm64.Reg)
+    (val : BitVec 64) :
+    (ps.setReg64Conc r val).exclMon = ps.exclMon :=
+  setReg64_exclMon ps r val .conc
+
+@[simp] theorem poisonPState_exclMon (ps : Arm64PartialFastState) :
+    ps.poisonPState.exclMon = ps.exclMon := rfl
+
+@[simp] theorem setPc_exclMon (ps : Arm64PartialFastState) (newPc : BitVec 64) :
+    (ps.setPc newPc).exclMon = ps.exclMon := rfl
+
+@[simp] theorem setReg32_exclMon (ps : Arm64PartialFastState) (r : Arm64.Reg)
+    (val : BitVec 32) (tag : RegTag) :
+    (ps.setReg32 r val tag).exclMon = ps.exclMon :=
+  setReg64_exclMon ps r (val.zeroExtend 64) tag.trunc32
+
+@[simp] theorem setVReg_exclMon (ps : Arm64PartialFastState) (i : BitVec 5)
+    (val : BitVec 128) (tag : VRegTag) :
+    (ps.setVReg i val tag).exclMon = ps.exclMon := by
+  simp [setVReg]
+
+@[simp] theorem setPState_exclMon (ps : Arm64PartialFastState) (p : Arm64.PState) :
+    (ps.setPState p).exclMon = ps.exclMon := rfl
+
+@[simp] theorem setFpsr_exclMon (ps : Arm64PartialFastState) (f : BitVec 32) :
+    (ps.setFpsr f).exclMon = ps.exclMon := rfl
+
+@[simp] theorem poisonFpsr_exclMon (ps : Arm64PartialFastState) :
+    ps.poisonFpsr.exclMon = ps.exclMon := rfl
+
+@[simp] theorem advancePc_exclMon (ps : Arm64PartialFastState) :
+    ps.advancePc.exclMon = ps.exclMon := rfl
+
+@[simp] theorem setSp_exclMon (ps : Arm64PartialFastState) (newSp : BitVec 64) :
+    (ps.setSp newSp).exclMon = ps.exclMon := rfl
+
+@[simp] theorem setDit_exclMon (ps : Arm64PartialFastState) (d : Bool) :
+    (ps.setDit d).exclMon = ps.exclMon := rfl
+
+@[simp] theorem poisonDit_exclMon (ps : Arm64PartialFastState) :
+    ps.poisonDit.exclMon = ps.exclMon := rfl
+
+@[simp] theorem setStatus_exclMon (ps : Arm64PartialFastState) (st : AsmCore.ExecStatus) :
+    (ps.setStatus st).exclMon = ps.exclMon := rfl
+
+theorem guardedStaticMapped_withExclMon {ps : Arm64PartialFastState} (mon : Bool)
+    (h : GuardedStaticMapped ps) : GuardedStaticMapped (ps.withExclMon mon) := by
+  rw [withExclMon_eq]; exact h
 
 /-- Check whether `ra` is a static address overlapping `ps.guardedStatic` for `len` bytes.
     Short-circuits to `false` in $O(1)$ when `ps.guardedStatic = []`. -/
@@ -1080,12 +1436,50 @@ structure Agrees (ρ : Nat → BitVec 64) (ps : Arm64PartialFastState) (s : Arm6
   brkBounds         : ps.fs.brkStart.toNat ≤ ps.fs.brk.toNat ∧
                         ps.fs.brk.toNat ≤ ps.staticLoEnd
   icacheSynced      : ∀ a : BitVec 64, s.icache a = .synced
+  exclMonArch       : ps.exclMonState.agrees ρ s.exclMon
+  exclMonIdsLt      : ps.exclMonState.idsLt ps.nextMmapId
+  cpuFeat           : CpuProfileFeatEq s.cpu ps.fs.cpu
+  cpuExact          : ps.cpuExact = true → s.cpu = ps.fs.cpu
+  pendingMovprfx    : s.sve.pendingMovprfx = none
+  noStackBelowHi    : (∀ a : BitVec 64, a.toNat < ps.staticHiStart → s.os.isStackByte a = false) ∧
+                      (∀ r ∈ ps.mmaps, r.active = true → ∀ off < r.len,
+                        s.os.isStackByte (ρ r.id + BitVec.ofNat 64 off) = false)
 
-/-- `Arm64PartialFastState.Agrees` is invariant under updates to `s.sve`. -/
+/-- `DC ZVA` zero-block granule agrees between concrete state `s` and `ps.fs` when `ps.cpuExact = true`. -/
+theorem Agrees.zvaGranule {ρ : Nat → BitVec 64} {ps : Arm64PartialFastState} {s : Arm64.State}
+    (h : ps.Agrees ρ s) (hex : ps.cpuExact = true) : s.zvaGranule = ps.fs.zvaGranule :=
+  congrArg Arm64.CpuProfile.zvaGranule (h.cpuExact hex)
+
+/-- Minimum cache-line granule agrees between concrete state `s` and `ps.fs` when `ps.cpuExact = true`. -/
+theorem Agrees.cacheLine {ρ : Nat → BitVec 64} {ps : Arm64PartialFastState} {s : Arm64.State}
+    (h : ps.Agrees ρ s) (hex : ps.cpuExact = true) : s.cacheLine = ps.fs.cacheLine :=
+  congrArg Arm64.CpuProfile.cacheLine (h.cpuExact hex)
+
+/-- `Arm64PartialFastState.Agrees` is invariant under updates to `s.sve` that preserve
+    `pendingMovprfx = none`. -/
 theorem Agrees.setSve {ρ : Nat → BitVec 64} {ps : Arm64PartialFastState} {s : Arm64.State}
-    (h : ps.Agrees ρ s) (sve' : Arm64.SveState) :
+    (h : ps.Agrees ρ s) (sve' : Arm64.SveState) (hmp : sve'.pendingMovprfx = none) :
     ps.Agrees ρ { s with sve := sve' } :=
-  { h with }
+  { h with pendingMovprfx := hmp }
+
+/-- Clearing `exclMonState` matches `s.clearExclMon`. -/
+theorem Agrees.clearExclMonState {ρ : Nat → BitVec 64} {ps : Arm64PartialFastState}
+    {s : Arm64.State} (h : ps.Agrees ρ s) :
+    ps.clearExclMonState.Agrees ρ s.clearExclMon :=
+  { h with exclMonArch := rfl, exclMonIdsLt := trivial }
+
+/-- Clearing `exclMonState` matches `{ s with exclMon := none }`. -/
+theorem Agrees.clearExclMonState_none {ρ : Nat → BitVec 64} {ps : Arm64PartialFastState}
+    {s : Arm64.State} (h : ps.Agrees ρ s) :
+    ps.clearExclMonState.Agrees ρ { s with exclMon := none } :=
+  { h with exclMonArch := rfl, exclMonIdsLt := trivial }
+
+/-- `Arm64PartialFastState.Agrees` is invariant under updates to `ps.exclMon`. -/
+theorem Agrees.withExclMon {ρ : Nat → BitVec 64} {ps : Arm64PartialFastState} {s : Arm64.State}
+    (h : ps.Agrees ρ s) (mon : Bool) :
+    (ps.withExclMon mon).Agrees ρ s := by
+  rw [Arm64PartialFastState.withExclMon_eq]
+  exact { h with }
 
 /-- Any non-empty readable address in a user-VA-mapped state is fixed by `s.untagDataAddr`. -/
 theorem Agrees.untagDataAddr_of_canRead {ρ : Nat → BitVec 64} {ps : Arm64PartialFastState}
@@ -1109,6 +1503,55 @@ theorem Agrees.untagDataAddr_of_and_not63_canWrite {ρ : Nat → BitVec 64}
     s.untagDataAddr addr = addr :=
   untagDataAddr_eq_of_and_not63_lt_userVa s
     (h.userVa (addr &&& ~~~63#64) (mapped_of_canWrite_pos (by decide) hcw))
+
+/-- Any address whose `g`-aligned cache line (`64B` or `128B`) is writable in a user-VA-mapped
+    state is fixed by `s.untagDataAddr`. -/
+theorem Agrees.untagDataAddr_of_alignMask_canWrite {ρ : Nat → BitVec 64}
+    {ps : Arm64PartialFastState} {s : Arm64.State} (h : ps.Agrees ρ s)
+    {g : AsmCore.CacheLineSize} {addr : BitVec 64}
+    (hcw : s.mem.canWrite (addr &&& g.alignMask) g.bytes = true) :
+    s.untagDataAddr addr = addr := by
+  cases g with
+  | b64 => exact h.untagDataAddr_of_and_not63_canWrite hcw
+  | b128 =>
+    have hlt : (addr &&& ~~~127#64).toNat < 2 ^ 48 :=
+      h.userVa (addr &&& ~~~127#64) (mapped_of_canWrite_pos (by decide) hcw)
+    have hbit : ∀ i, 48 ≤ i → i < 64 → addr.getLsbD i = false := by
+      intro i hi48 hi64
+      have hm : (addr &&& ~~~127#64).getLsbD i = false := by
+        change (addr &&& ~~~127#64).toNat.testBit i = false
+        simp only [Nat.testBit, Nat.shiftRight_eq_div_pow,
+          Nat.div_eq_of_lt (Nat.lt_of_lt_of_le hlt (Nat.pow_le_pow_right (by omega) hi48))]
+        rfl
+      have h127 : (127#64 : BitVec 64).getLsbD i = false := by
+        change (127#64 : BitVec 64).toNat.testBit i = false
+        simp only [Nat.testBit, Nat.shiftRight_eq_div_pow,
+          Nat.div_eq_of_lt (Nat.lt_of_lt_of_le (by decide : (127#64 : BitVec 64).toNat < 2 ^ 48)
+            (Nat.pow_le_pow_right (by omega) hi48))]
+        rfl
+      simp only [BitVec.getLsbD_and, BitVec.getLsbD_not, hi64, decide_true,
+        h127, Bool.not_false, Bool.and_true] at hm
+      exact hm
+    have hlt63 : (addr &&& ~~~63#64).toNat < Arm64.USER_VA_LIMIT := by
+      have heq : (addr &&& ~~~63#64) &&& 0x0000ffffffffffff#64 = addr &&& ~~~63#64 := by
+        apply BitVec.eq_of_getLsbD_eq
+        intro i hi
+        rw [BitVec.getLsbD_and]
+        by_cases hlt48 : i < 48
+        · have h1 : (0x0000ffffffffffff#64 : BitVec 64).getLsbD i = true := by
+            change (0x0000ffffffffffff#64 : BitVec 64).toNat.testBit i = true
+            rw [show (0x0000ffffffffffff#64 : BitVec 64).toNat = 2 ^ 48 - 1 by decide,
+                Nat.testBit_two_pow_sub_one]
+            exact decide_eq_true hlt48
+          simp [h1]
+        · have ha : addr.getLsbD i = false := hbit i (by omega) hi
+          simp [BitVec.getLsbD_and, ha]
+      rw [← heq, BitVec.toNat_and]
+      unfold Arm64.USER_VA_LIMIT
+      have hle := Nat.and_le_right (n := (addr &&& ~~~63#64).toNat) (m := (0x0000ffffffffffff#64 : BitVec 64).toNat)
+      have hmask : (0x0000ffffffffffff#64 : BitVec 64).toNat = 2 ^ 48 - 1 := by decide
+      omega
+    exact untagDataAddr_eq_of_and_not63_lt_userVa s hlt63
 
 /-- `Arm64PartialFastState.Agrees` is preserved by `DC CVAU` on an already-synced I-cache. -/
 theorem Agrees.dcCvauLine {ρ : Nat → BitVec 64} {ps : Arm64PartialFastState} {s : Arm64.State}
@@ -1468,7 +1911,15 @@ theorem Agrees.of_env_eq {ρ ρ' : Nat → BitVec 64} {ps : Arm64PartialFastStat
       noLazyFree := h.noLazyFree
       decCacheInv := h.decCacheInv
       brkBounds := h.brkBounds
-      icacheSynced := h.icacheSynced }
+      icacheSynced := h.icacheSynced
+      exclMonArch := PartialExclMon.agrees_of_env_eq h.exclMonIdsLt henv h.exclMonArch
+      exclMonIdsLt := h.exclMonIdsLt
+      cpuFeat := h.cpuFeat
+      cpuExact := h.cpuExact
+      pendingMovprfx := h.pendingMovprfx
+      noStackBelowHi := ⟨h.noStackBelowHi.1, fun r hr hact off hoff => by
+        rw [henv r.id (h.mmapIdsLt r hr)]
+        exact h.noStackBelowHi.2 r hr hact off hoff⟩ }
   · obtain ⟨h1, h2, h3, h4, h5, h6⟩ := h.placementOk
     refine ⟨h1, h2, h3, h4, ?_, ?_⟩
     · intro r hr hact
@@ -1531,7 +1982,7 @@ theorem Agrees.of_isPureConcrete {ρ : Nat → BitVec 64} {ps : Arm64PartialFast
 
 /-- Construct `Agrees` for `ofConcrete fs lo hi` from a concrete state `s` matching `fs`. -/
 theorem agrees_ofConcrete {ρ : Nat → BitVec 64} {fs : Arm64FastState} {s : Arm64.State}
-    {lo hi : Nat}
+    {lo hi : Nat} {cpuExact : Bool}
     (hstatus : s.status = fs.status)
     (hpc : s.pc = fs.pc)
     (hsp : s.sp = fs.sp)
@@ -1564,8 +2015,14 @@ theorem agrees_ofConcrete {ρ : Nat → BitVec 64} {fs : Arm64FastState} {s : Ar
     (hbrkBounds : fs.brkStart.toNat ≤ fs.brk.toNat ∧ fs.brk.toNat ≤ lo)
     (hicache : ∀ a : BitVec 64, s.icache a = .synced := by
       first | (intro _; rfl) | assumption)
-    (hfpcr : s.fpcr = fs.fpcr := by first | rfl | assumption) :
-    (ofConcrete fs lo hi).Agrees ρ s := by
+    (hfpcr : s.fpcr = fs.fpcr := by first | rfl | assumption)
+    (hexclMon : s.exclMon = none := by first | rfl | assumption)
+    (hcpuFeat : CpuProfileFeatEq s.cpu fs.cpu := by first | exact CpuProfileFeatEq.refl _ | assumption)
+    (hcpuExact : cpuExact = true → s.cpu = fs.cpu := by first | (intro _; rfl) | (intro h; cases h) | assumption)
+    (hmp : s.sve.pendingMovprfx = none := by first | rfl | assumption)
+    (hnoStack : ∀ a : BitVec 64, a.toNat < hi → s.os.isStackByte a = false := by
+      intro _ _; rfl) :
+    (ofConcrete fs lo hi cpuExact).Agrees ρ s := by
   have htoMem : fs.mem.toMem = s.mem := FastMem.toMem_eq_of_agrees hmem
   refine
     { status := hstatus
@@ -1624,7 +2081,13 @@ theorem agrees_ofConcrete {ρ : Nat → BitVec 64} {fs : Arm64FastState} {s : Ar
       noLazyFree := hnoLazy
       decCacheInv := hdc
       brkBounds := hbrkBounds
-      icacheSynced := hicache }
+      icacheSynced := hicache
+      exclMonArch := hexclMon
+      exclMonIdsLt := trivial
+      cpuFeat := hcpuFeat
+      cpuExact := hcpuExact
+      pendingMovprfx := hmp
+      noStackBelowHi := ⟨hnoStack, fun _ hm => nomatch hm⟩ }
 
 theorem setReg64_agrees {ρ : Nat → BitVec 64} {ps : Arm64PartialFastState} {s : Arm64.State}
     (h : ps.Agrees ρ s) (r : Arm64.Reg) {val aval : BitVec 64} {tag : RegTag}
@@ -2235,7 +2698,8 @@ theorem readMemPartial16_sound {ρ : Nat → BitVec 64} {ps : Arm64PartialFastSt
   if !ps.resolvedOverlapsGuarded ra 1 && ps.fs.mem.fastCanWrite sa 1 then
     let fm' := ps.fs.mem.write8 sa val
     let mt' := ps.memTags.set sa tag
-    some (mt'.force fun mt'' => { ps with fs := ps.fs.withMem fm', memTags := mt'' })
+    some (mt'.force fun mt'' =>
+      { ps with fs := ps.fs.withMem fm', memTags := mt'', exclMonState := .cleared })
   else none
 
 /-- Checked 2-byte little-endian partial memory store to a resolved address. -/
@@ -2245,7 +2709,8 @@ theorem readMemPartial16_sound {ρ : Nat → BitVec 64} {ps : Arm64PartialFastSt
   if !ps.resolvedOverlapsGuarded ra 2 && ps.fs.mem.fastCanWrite sa 2 then
     let fm' := ps.fs.mem.write16 sa val
     let mt' := ps.memTags.set2 sa tag.toByteTag8
-    some (mt'.force fun mt'' => { ps with fs := ps.fs.withMem fm', memTags := mt'' })
+    some (mt'.force fun mt'' =>
+      { ps with fs := ps.fs.withMem fm', memTags := mt'', exclMonState := .cleared })
   else none
 
 /-- Checked 4-byte little-endian partial memory store to a resolved address. -/
@@ -2255,7 +2720,8 @@ theorem readMemPartial16_sound {ρ : Nat → BitVec 64} {ps : Arm64PartialFastSt
   if !ps.resolvedOverlapsGuarded ra 4 && ps.fs.mem.fastCanWrite sa 4 then
     let fm' := ps.fs.mem.write32 sa val
     let mt' := ps.memTags.set4 sa tag.toByteTag8
-    some (mt'.force fun mt'' => { ps with fs := ps.fs.withMem fm', memTags := mt'' })
+    some (mt'.force fun mt'' =>
+      { ps with fs := ps.fs.withMem fm', memTags := mt'', exclMonState := .cleared })
   else none
 
 /-- Checked 8-byte little-endian partial memory store to a resolved address. -/
@@ -2265,7 +2731,8 @@ theorem readMemPartial16_sound {ρ : Nat → BitVec 64} {ps : Arm64PartialFastSt
   if !ps.resolvedOverlapsGuarded ra 8 && ps.fs.mem.fastCanWrite sa 8 then
     let fm' := ps.fs.mem.write64 sa val
     let mt' := ps.memTags.set8 sa tag.toByteTag8
-    some (mt'.force fun mt'' => { ps with fs := ps.fs.withMem fm', memTags := mt'' })
+    some (mt'.force fun mt'' =>
+      { ps with fs := ps.fs.withMem fm', memTags := mt'', exclMonState := .cleared })
   else none
 
 /-- Checked 16-byte little-endian partial vector store to a resolved address. -/
@@ -2275,8 +2742,49 @@ theorem readMemPartial16_sound {ρ : Nat → BitVec 64} {ps : Arm64PartialFastSt
   if !ps.resolvedOverlapsGuarded ra 16 && ps.fs.mem.fastCanWrite sa 16 then
     let fm' := ps.fs.mem.write128 sa val
     let mt' := ps.memTags.set16 sa vt
-    some (mt'.force fun mt'' => { ps with fs := ps.fs.withMem fm', memTags := mt'' })
+    some (mt'.force fun mt'' =>
+      { ps with fs := ps.fs.withMem fm', memTags := mt'', exclMonState := .cleared })
   else none
+
+theorem writeMemPartial1_exclMon {ps ps' : Arm64PartialFastState} {ra : ResolvedAddr}
+    {val : BitVec 8} {tag : ByteTag} (hw : ps.writeMemPartial1 ra val tag = some ps') :
+    ps'.exclMon = ps.exclMon := by
+  unfold writeMemPartial1 at hw; dsimp only at hw
+  split at hw
+  · injection hw with h; subst h; simp [PartialMemTags.force_eq]
+  · cases hw
+
+theorem writeMemPartial2_exclMon {ps ps' : Arm64PartialFastState} {ra : ResolvedAddr}
+    {val : BitVec 16} {tag : RegTag} (hw : ps.writeMemPartial2 ra val tag = some ps') :
+    ps'.exclMon = ps.exclMon := by
+  unfold writeMemPartial2 at hw; dsimp only at hw
+  split at hw
+  · injection hw with h; subst h; simp [PartialMemTags.force_eq]
+  · cases hw
+
+theorem writeMemPartial4_exclMon {ps ps' : Arm64PartialFastState} {ra : ResolvedAddr}
+    {val : BitVec 32} {tag : RegTag} (hw : ps.writeMemPartial4 ra val tag = some ps') :
+    ps'.exclMon = ps.exclMon := by
+  unfold writeMemPartial4 at hw; dsimp only at hw
+  split at hw
+  · injection hw with h; subst h; simp [PartialMemTags.force_eq]
+  · cases hw
+
+theorem writeMemPartial8_exclMon {ps ps' : Arm64PartialFastState} {ra : ResolvedAddr}
+    {val : BitVec 64} {tag : RegTag} (hw : ps.writeMemPartial8 ra val tag = some ps') :
+    ps'.exclMon = ps.exclMon := by
+  unfold writeMemPartial8 at hw; dsimp only at hw
+  split at hw
+  · injection hw with h; subst h; simp [PartialMemTags.force_eq]
+  · cases hw
+
+theorem writeMemPartial16_exclMon {ps ps' : Arm64PartialFastState} {ra : ResolvedAddr}
+    {val : BitVec 128} {vt : VRegTag} (hw : ps.writeMemPartial16 ra val vt = some ps') :
+    ps'.exclMon = ps.exclMon := by
+  unfold writeMemPartial16 at hw; dsimp only at hw
+  split at hw
+  · injection hw with h; subst h; simp [PartialMemTags.force_eq]
+  · cases hw
 
 private theorem mem_write8_perm (m : AsmCore.Memory) (a0 a : BitVec 64) (v : BitVec 8) :
     (m.write8 a0 v).perm a = m.perm a := by
@@ -2607,7 +3115,13 @@ private theorem agrees_of_mem_write {ρ : Nat → BitVec 64} {ps : Arm64PartialF
       noLazyFree := hnlf
       decCacheInv := DecCache.inv_of_keepsFrozen hkf h.decCacheInv
       brkBounds := h.brkBounds
-      icacheSynced := h.icacheSynced }
+      icacheSynced := h.icacheSynced
+      exclMonArch := h.exclMonArch
+      exclMonIdsLt := h.exclMonIdsLt
+      cpuFeat := h.cpuFeat
+      cpuExact := h.cpuExact
+      pendingMovprfx := h.pendingMovprfx
+      noStackBelowHi := h.noStackBelowHi }
   · intro a hva hno
     dsimp only
     obtain ⟨hp, hv, hb⟩ := h.staticMem a hva hno
@@ -2695,6 +3209,21 @@ private theorem resolvedOverlapsGuarded_false_disjoint {ρ : Nat → BitVec 64}
     rw [← ha_eq, hnone] at hmap_a
     cases hmap_a
 
+/-- Establishing an active exclusive reservation at resolved address `ra` of size `sz`
+    matches `s.setExclMon (some ⟨ra.realEa ρ, sz⟩)`. -/
+theorem Agrees.setExclMonActive {ρ : Nat → BitVec 64} {ps : Arm64PartialFastState}
+    {s : Arm64.State} (h : ps.Agrees ρ s) {len : Nat} {ra : ResolvedAddr}
+    (hval : ps.ResolvedAddrValid len ra) (sz : Nat) :
+    (ps.setExclMonState (.active ra sz)).Agrees ρ (s.setExclMon (some ⟨ra.realEa ρ, sz⟩)) := by
+  refine { h with exclMonArch := rfl, exclMonIdsLt := ?_ }
+  cases ra with
+  | static a => trivial
+  | rel id off sa =>
+    rcases hval with ⟨_, r, hlu, _, _⟩
+    have ⟨hmem, hid⟩ := lookupMmapRegion_mem hlu
+    rw [← hid]
+    exact h.mmapIdsLt r hmem
+
 theorem writeMemPartial1_sound {ρ : Nat → BitVec 64} {ps ps' : Arm64PartialFastState}
     {s : Arm64.State} (h : ps.Agrees ρ s) {ra : ResolvedAddr}
     (hval : ps.ResolvedAddrValid 1 ra) {val aval : BitVec 8} {tag : ByteTag}
@@ -2702,7 +3231,7 @@ theorem writeMemPartial1_sound {ρ : Nat → BitVec 64} {ps ps' : Arm64PartialFa
     (hw : ps.writeMemPartial1 ra val tag = some ps') :
     s.mem.canWrite (ra.realEa ρ) 1 = true ∧
     s.mem.KeepsFrozen (s.mem.write8 (ra.realEa ρ) aval) ∧
-    ps'.Agrees ρ (s.setMem (s.mem.write8 (ra.realEa ρ) aval)) := by
+    ps'.Agrees ρ (s.storeMem (s.mem.write8 (ra.realEa ρ) aval)) := by
   unfold writeMemPartial1 at hw
   dsimp only at hw
   split at hw
@@ -2714,7 +3243,7 @@ theorem writeMemPartial1_sound {ρ : Nat → BitVec 64} {ps ps' : Arm64PartialFa
     have hscw := h.resolvedAddr_canWrite hval hcw
     have hkf := keepsFrozen_write8_of_canWrite aval hscw
     refine ⟨hscw, hkf, ?_⟩
-    refine agrees_of_mem_write h hval
+    exact (agrees_of_mem_write h hval
       (fun _ => fastCanWrite_mapped h.permSound hcw)
       (fun a => by simp [FastMem.perm_eq, FastMem.toMem_write8, mem_write8_perm])
       (fun a => by simp [FastMem.vmMeta_eq, FastMem.toMem_write8,
@@ -2734,7 +3263,7 @@ theorem writeMemPartial1_sound {ρ : Nat → BitVec 64} {ps ps' : Arm64PartialFa
       (fun sa' ra' hsa hra hold => by
         simp only [FastMem.read8_eq, FastMem.toMem_write8] at hold ⊢
         exact PartialMemTags.write1_agrees_out (by simpa using hsa 0 (by omega))
-          (by simpa using hra 0 (by omega)) hold)
+          (by simpa using hra 0 (by omega)) hold)).clearExclMonState
   · cases hw
 
 theorem writeMemPartial1_guarded {ρ : Nat → BitVec 64} {ps ps' : Arm64PartialFastState}
@@ -2768,7 +3297,7 @@ theorem writeMemPartial2_sound {ρ : Nat → BitVec 64} {ps ps' : Arm64PartialFa
     (hw : ps.writeMemPartial2 ra (sv.truncate 16) tag = some ps') :
     s.mem.canWrite (ra.realEa ρ) 2 = true ∧
     s.mem.KeepsFrozen (s.mem.write16 (ra.realEa ρ) (av.truncate 16)) ∧
-    ps'.Agrees ρ (s.setMem (s.mem.write16 (ra.realEa ρ) (av.truncate 16))) := by
+    ps'.Agrees ρ (s.storeMem (s.mem.write16 (ra.realEa ρ) (av.truncate 16))) := by
   unfold writeMemPartial2 at hw
   dsimp only at hw
   split at hw
@@ -2781,7 +3310,7 @@ theorem writeMemPartial2_sound {ρ : Nat → BitVec 64} {ps ps' : Arm64PartialFa
     have hkf := keepsFrozen_write16_of_canWrite (av.truncate 16) hscw
     have hbs := RegTag.agrees_toByteTag8 htag
     refine ⟨hscw, hkf, ?_⟩
-    refine agrees_of_mem_write h hval
+    exact (agrees_of_mem_write h hval
       (fun _ => fastCanWrite_mapped h.permSound hcw)
       (fun a => by simp [FastMem.perm_eq, FastMem.toMem_write16, mem_write16_perm])
       (fun a => by simp [FastMem.vmMeta_eq, FastMem.toMem_write16,
@@ -2797,7 +3326,7 @@ theorem writeMemPartial2_sound {ρ : Nat → BitVec 64} {ps ps' : Arm64PartialFa
         exact PartialMemTags.write2_agrees_at hbs hi)
       (fun sa' ra' hsa hra hold => by
         simp only [FastMem.read8_eq, FastMem.toMem_write16] at hold ⊢
-        exact PartialMemTags.write2_agrees_out hsa hra hold)
+        exact PartialMemTags.write2_agrees_out hsa hra hold)).clearExclMonState
   · cases hw
 
 theorem writeMemPartial2_guarded {ρ : Nat → BitVec 64} {ps ps' : Arm64PartialFastState}
@@ -2831,7 +3360,7 @@ theorem writeMemPartial4_sound {ρ : Nat → BitVec 64} {ps ps' : Arm64PartialFa
     (hw : ps.writeMemPartial4 ra (sv.truncate 32) tag = some ps') :
     s.mem.canWrite (ra.realEa ρ) 4 = true ∧
     s.mem.KeepsFrozen (s.mem.write32 (ra.realEa ρ) (av.truncate 32)) ∧
-    ps'.Agrees ρ (s.setMem (s.mem.write32 (ra.realEa ρ) (av.truncate 32))) := by
+    ps'.Agrees ρ (s.storeMem (s.mem.write32 (ra.realEa ρ) (av.truncate 32))) := by
   unfold writeMemPartial4 at hw
   dsimp only at hw
   split at hw
@@ -2844,7 +3373,7 @@ theorem writeMemPartial4_sound {ρ : Nat → BitVec 64} {ps ps' : Arm64PartialFa
     have hkf := keepsFrozen_write32_of_canWrite (av.truncate 32) hscw
     have hbs := RegTag.agrees_toByteTag8 htag
     refine ⟨hscw, hkf, ?_⟩
-    refine agrees_of_mem_write h hval
+    exact (agrees_of_mem_write h hval
       (fun _ => fastCanWrite_mapped h.permSound hcw)
       (fun a => by simp [FastMem.perm_eq, FastMem.toMem_write32, mem_write32_perm])
       (fun a => by simp [FastMem.vmMeta_eq, FastMem.toMem_write32,
@@ -2860,7 +3389,7 @@ theorem writeMemPartial4_sound {ρ : Nat → BitVec 64} {ps ps' : Arm64PartialFa
         exact PartialMemTags.write4_agrees_at hbs hi)
       (fun sa' ra' hsa hra hold => by
         simp only [FastMem.read8_eq, FastMem.toMem_write32] at hold ⊢
-        exact PartialMemTags.write4_agrees_out hsa hra hold)
+        exact PartialMemTags.write4_agrees_out hsa hra hold)).clearExclMonState
   · cases hw
 
 theorem writeMemPartial4_guarded {ρ : Nat → BitVec 64} {ps ps' : Arm64PartialFastState}
@@ -2894,7 +3423,7 @@ theorem writeMemPartial8_sound {ρ : Nat → BitVec 64} {ps ps' : Arm64PartialFa
     (hw : ps.writeMemPartial8 ra sv tag = some ps') :
     s.mem.canWrite (ra.realEa ρ) 8 = true ∧
     s.mem.KeepsFrozen (s.mem.write64 (ra.realEa ρ) av) ∧
-    ps'.Agrees ρ (s.setMem (s.mem.write64 (ra.realEa ρ) av)) := by
+    ps'.Agrees ρ (s.storeMem (s.mem.write64 (ra.realEa ρ) av)) := by
   unfold writeMemPartial8 at hw
   dsimp only at hw
   split at hw
@@ -2907,7 +3436,7 @@ theorem writeMemPartial8_sound {ρ : Nat → BitVec 64} {ps ps' : Arm64PartialFa
     have hkf := keepsFrozen_write64_of_canWrite av hscw
     have hbs := RegTag.agrees_toByteTag8 htag
     refine ⟨hscw, hkf, ?_⟩
-    refine agrees_of_mem_write h hval
+    exact (agrees_of_mem_write h hval
       (fun _ => fastCanWrite_mapped h.permSound hcw)
       (fun a => by simp [FastMem.perm_eq, FastMem.toMem_write64, mem_write64_perm])
       (fun a => by simp [FastMem.vmMeta_eq, FastMem.toMem_write64,
@@ -2923,7 +3452,7 @@ theorem writeMemPartial8_sound {ρ : Nat → BitVec 64} {ps ps' : Arm64PartialFa
         exact PartialMemTags.write8_agrees_at hbs hi)
       (fun sa' ra' hsa hra hold => by
         simp only [FastMem.read8_eq, FastMem.toMem_write64] at hold ⊢
-        exact PartialMemTags.write8_agrees_out hsa hra hold)
+        exact PartialMemTags.write8_agrees_out hsa hra hold)).clearExclMonState
   · cases hw
 
 theorem writeMemPartial8_guarded {ρ : Nat → BitVec 64} {ps ps' : Arm64PartialFastState}
@@ -2957,7 +3486,7 @@ theorem writeMemPartial16_sound {ρ : Nat → BitVec 64} {ps ps' : Arm64PartialF
     (hw : ps.writeMemPartial16 ra sv vt = some ps') :
     s.mem.canWrite (ra.realEa ρ) 16 = true ∧
     s.mem.KeepsFrozen (s.mem.write128 (ra.realEa ρ) av) ∧
-    ps'.Agrees ρ (s.setMem (s.mem.write128 (ra.realEa ρ) av)) := by
+    ps'.Agrees ρ (s.storeMem (s.mem.write128 (ra.realEa ρ) av)) := by
   unfold writeMemPartial16 at hw
   dsimp only at hw
   split at hw
@@ -2969,7 +3498,7 @@ theorem writeMemPartial16_sound {ρ : Nat → BitVec 64} {ps ps' : Arm64PartialF
     have hscw := h.resolvedAddr_canWrite hval hcw
     have hkf := keepsFrozen_write128_of_canWrite av hscw
     refine ⟨hscw, hkf, ?_⟩
-    refine agrees_of_mem_write h hval
+    exact (agrees_of_mem_write h hval
       (fun _ => fastCanWrite_mapped h.permSound hcw)
       (fun a => by simp [FastMem.perm_eq, FastMem.toMem_write128, mem_write128_perm])
       (fun a => by simp [FastMem.vmMeta_eq, FastMem.toMem_write128,
@@ -2985,7 +3514,7 @@ theorem writeMemPartial16_sound {ρ : Nat → BitVec 64} {ps ps' : Arm64PartialF
         exact PartialMemTags.write16_agrees_at hvt hi)
       (fun sa' ra' hsa hra hold => by
         simp only [FastMem.read8_eq, FastMem.toMem_write128] at hold ⊢
-        exact PartialMemTags.write16_agrees_out hsa hra hold)
+        exact PartialMemTags.write16_agrees_out hsa hra hold)).clearExclMonState
   · cases hw
 
 theorem writeMemPartial16_guarded {ρ : Nat → BitVec 64} {ps ps' : Arm64PartialFastState}
@@ -3365,7 +3894,9 @@ end
         fpsrPoison := true
         fpcrPoison := true
         ditPoison := true
-        memTags := mt' }
+        memTags := mt'
+        exclMon := false
+        exclMonState := .unknown }
   let ps2 := applyHookRegWrites ps1 regWrites
   applyHookMemWrites ps2 memWrites
 
@@ -3689,7 +4220,9 @@ theorem applyHookReturn_agrees {ρ : Nat → BitVec 64} {ps : Arm64PartialFastSt
       memWrites.any (fun w => inAddrRange w.shadowAddr w.bytes.length sa) = false →
       sf.mem.read8 ra = s0.mem.read8 ra)
     (hicache : ∀ a : BitVec 64, sf.icache a = .synced := by
-      first | (intro _; rfl) | assumption) :
+      first | (intro _; rfl) | assumption)
+    (hcpu : sf.cpu = s0.cpu := by first | rfl | assumption)
+    (hmp : sf.sve.pendingMovprfx = none := by first | rfl | assumption) :
     (ps.applyHookReturn nextPc regWrites memWrites uninitShadowRanges).Agrees ρ sf := by
   unfold applyHookReturn
   simp only [PartialMemTags.force_eq, Arm64FastState.withPc, forceBv64_eq]
@@ -3702,7 +4235,9 @@ theorem applyHookReturn_agrees {ρ : Nat → BitVec 64} {ps : Arm64PartialFastSt
       fpsrPoison := true
       fpcrPoison := true
       ditPoison := true
-      memTags := ps.memTags.markUninitRanges uninitShadowRanges }
+      memTags := ps.memTags.markUninitRanges uninitShadowRanges
+      exclMon := false
+      exclMonState := .unknown }
   have hps1_gprs : ∀ i : BitVec 5, i ≠ 31#5 →
       (ps1.gprTags.get i).agrees ρ (ps1.fs.regs.get i) (sf.regs.read i) ∧
       (ps1.gprTags.get i).idsLt ps1.nextMmapId := by
@@ -3805,7 +4340,13 @@ theorem applyHookReturn_agrees {ρ : Nat → BitVec 64} {ps : Arm64PartialFastSt
       noLazyFree := mnlf
       decCacheInv := DecCache.inv_of_keepsFrozen hkf h0.decCacheInv
       brkBounds := h0.brkBounds
-      icacheSynced := hicache }
+      icacheSynced := hicache
+      exclMonArch := trivial
+      exclMonIdsLt := trivial
+      cpuFeat := hcpu ▸ h0.cpuFeat
+      cpuExact := fun hex => hcpu.trans (h0.cpuExact hex)
+      pendingMovprfx := hmp
+      noStackBelowHi := by rw [hos]; exact h0.noStackBelowHi }
 
 private theorem applyHookRegWrites_guardedStatic (ws : List HookRegWrite) :
     ∀ (ps : Arm64PartialFastState),
@@ -3854,6 +4395,32 @@ theorem applyHookReturn_perm_eq (ps : Arm64PartialFastState) (nextPc : BitVec 64
   rw [(applyHookMemWrites_guardedStatic memWrites _).2 a,
       (applyHookRegWrites_guardedStatic regWrites _).2]
   simp [Arm64FastState.withPc]
+
+private theorem applyHookRegWrites_exclMon (ws : List HookRegWrite) :
+    ∀ (ps : Arm64PartialFastState), (applyHookRegWrites ps ws).exclMon = ps.exclMon := by
+  induction ws with
+  | nil => intro ps; rfl
+  | cons w rest ih =>
+    intro ps
+    simp only [applyHookRegWrites, ih, setReg64_exclMon]
+
+private theorem applyHookMemWrites_exclMon (ws : List HookMemWrite) :
+    ∀ (ps : Arm64PartialFastState), (applyHookMemWrites ps ws).exclMon = ps.exclMon := by
+  induction ws with
+  | nil => intro ps; rfl
+  | cons w rest ih =>
+    intro ps
+    dsimp only [applyHookMemWrites]
+    simp only [PartialMemTags.force_eq]
+    exact ih _
+
+theorem applyHookReturn_exclMon (ps : Arm64PartialFastState) (nextPc : BitVec 64)
+    (regWrites : List HookRegWrite) (memWrites : List HookMemWrite)
+    (uninitShadowRanges : List (BitVec 64 × Nat)) :
+    (ps.applyHookReturn nextPc regWrites memWrites uninitShadowRanges).exclMon = false := by
+  unfold applyHookReturn
+  simp only [PartialMemTags.force_eq]
+  rw [applyHookMemWrites_exclMon, applyHookRegWrites_exclMon]
 
 theorem applyHookReturn_guardedStaticMapped {ps : Arm64PartialFastState} (nextPc : BitVec 64)
     (regWrites : List HookRegWrite) (memWrites : List HookMemWrite)
@@ -3925,41 +4492,43 @@ theorem stepReachesTrace_bind_stepReaches {prog : Arm64.Program} {Q done : Arm64
   | here hq => exact stepReachesTrace_of_ignore_trace (h2 _ hq)
   | step hrun hprog _ ih => exact .step hrun hprog (fun s' hs' => ih s' hs')
 
-/-- Compose a `StepReaches` prefix with a `ProcessRunsTo` continuation into a single
-    `ProcessRunsTo` derivation (default trace-independent `tracePost := fun _ _ => True`). -/
+/-- Compose a `StepReaches` prefix with a `SingleProcessRunsTo` continuation into a single
+    `SingleProcessRunsTo` derivation (default trace-independent `tracePost := fun _ _ => True`). -/
 theorem processRunsTo_bind_stepReaches {prog : Arm64.Program} {Q : Arm64.State → Prop}
     {s0 : Arm64.State} {post : AsmCore.Process.ProcessOutcome → Prop} {oom : Arm64.State → Prop}
     (h1 : Arm64.StepReaches prog Q s0)
-    (h2 : ∀ sf, Q sf → Arm64.Process.ProcessRunsTo prog sf post oom) :
-    Arm64.Process.ProcessRunsTo prog s0 post oom :=
+    (h2 : ∀ sf, Q sf → Arm64.Process.SingleProcessRunsTo prog sf post oom) :
+    Arm64.Process.SingleProcessRunsTo prog s0 post oom :=
   stepReachesTrace_bind_stepReaches h1 h2
 
-/-- Turn a `StepReaches` derivation terminating at a state satisfying `ProcessTerminatedOutcome`
-    and `post` (or `.OutOfMemory` with `oom`) directly into `ProcessRunsTo`. -/
+/-- Turn a `StepReaches` derivation terminating at a state satisfying
+    `SingleProcessTerminatedOutcome` and `post` (or `.OutOfMemory` with `oom`) directly into
+    `SingleProcessRunsTo`. -/
 theorem processRunsTo_of_stepReaches_terminated {prog : Arm64.Program} {s0 : Arm64.State}
     {post : AsmCore.Process.ProcessOutcome → Prop} {oom : Arm64.State → Prop}
     (h : Arm64.StepReaches prog (fun sf =>
-      (∃ out, Arm64.Process.ProcessTerminatedOutcome sf out ∧ post out) ∨
+      (∃ out, Arm64.Process.SingleProcessTerminatedOutcome sf out ∧ post out) ∨
       (sf.status = .OutOfMemory ∧ oom sf)) s0) :
-    Arm64.Process.ProcessRunsTo prog s0 post oom :=
+    Arm64.Process.SingleProcessRunsTo prog s0 post oom :=
   processRunsTo_bind_stepReaches h fun _ hd => by
     rcases hd with ⟨out, hterm, hpost⟩ | ⟨hoom_st, hoom⟩
     · exact Arm64.StepReachesTrace.here (Or.inl ⟨out, hterm, hpost, trivial⟩)
     · exact Arm64.StepReachesTrace.here (Or.inr ⟨hoom_st, hoom⟩)
 
-/-- Assemble a whole-binary `ElfRunsTo` theorem directly from `ElfImage.parse`, `loadState`
+/-- Assemble a whole-binary `SingleElfRunsTo` theorem directly from `ElfImage.parse`, `loadState`
     existence, and a `StepReaches` derivation from each loaded initial state `s0`. -/
 theorem elfRunsTo_of_stepReaches {elfBytes : List (BitVec 8)} {img : AsmCore.Process.ElfImage}
     {pre : AsmCore.Process.ProcessInputs → Prop}
     {post : AsmCore.Process.ProcessInputs → AsmCore.Process.ProcessOutcome → Prop}
     {oom : AsmCore.Process.ProcessInputs → Arm64.State → Prop} {prog : Arm64.Program}
+    {cpuPre : Arm64.CpuProfile → Prop}
     (hparse : Arm64.Process.ElfImage.parse elfBytes = Except.ok img)
-    (hrun : ∀ inputs, pre inputs →
-      ∃ s0, img.loadState inputs = Except.ok s0 ∧
-        Arm64.StepReaches prog (fun sf => Arm64.Process.ProcessRunsTo prog sf (post inputs) (oom inputs)) s0) :
-    Arm64.Process.ElfRunsTo elfBytes pre post oom prog := by
-  refine ⟨img, hparse, fun inputs hpre => ?_⟩
-  obtain ⟨s0, hload, hreach⟩ := hrun inputs hpre
+    (hrun : ∀ cpu, cpuPre cpu → ∀ inputs, pre inputs → cpu.AuxvConsistent inputs.init.auxv →
+      ∃ s0, img.loadState inputs cpu = Except.ok s0 ∧
+        Arm64.StepReaches prog (fun sf => Arm64.Process.SingleProcessRunsTo prog sf (post inputs) (oom inputs)) s0) :
+    Arm64.Process.SingleElfRunsTo elfBytes pre post oom prog (cpuPre := cpuPre) := by
+  refine ⟨img, hparse, fun cpu hcpu inputs hpre hauxv => ?_⟩
+  obtain ⟨s0, hload, hreach⟩ := hrun cpu hcpu inputs hpre hauxv
   exact ⟨s0, hload, processRunsTo_bind_stepReaches hreach (fun _ h => h)⟩
 
 end ProofLib.Arm64.FastExec

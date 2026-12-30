@@ -808,6 +808,7 @@ fn concrete_op_push_count(cc_table: &[(u32, CallConvSpec)], op: &Op) -> usize {
         | Op::LoadAtm(..)
         | Op::RmwAtm(..)
         | Op::CasAtm(..)
+        | Op::LoadExcl(..)
         | Op::StoreExcl(..)
         | Op::Syscall(..) => 1,
         Op::IsaRaw(r, _) => super::arm64_synth::arm64_raw_table(*r)

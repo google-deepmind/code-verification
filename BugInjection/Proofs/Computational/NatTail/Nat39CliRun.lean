@@ -26,7 +26,7 @@ import LibsignalBinary.Specifications.LibsignalTripleRatchetRepr
 import LibsignalBinary.Proofs.Common.AtomSepHoareBase
 import LibsignalBinary.Proofs.LinkBase
 import LibsignalBinary.Proofs.Runtime.Defs
-import LibsignalBinary.Proofs.Runtime.Utf8Step
+import LibsignalBinary.Proofs.Runtime.Utf8Time
 import LibsignalBinary.Proofs.Runtime.AllocShims
 import LibsignalBinary.Proofs.Protocol.DefsLayout
 import LibsignalBinary.Proofs.Cli.Coins
@@ -95,7 +95,7 @@ open LibsignalBinary.Proofs.Runtime.Defs (
   openatCap
 )
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
-open LibsignalBinary.Proofs.Runtime.Utf8Step (from_utf8_sym_ok)
+open LibsignalBinary.Proofs.Runtime.Utf8Time (from_utf8_sym_ok)
 open LibsignalBinary.Proofs.Runtime.AllocShims (
   rust_no_alloc_shim_in_runtime_ctx rust_alloc_in_runtime_ctx
 )
@@ -465,7 +465,7 @@ private theorem nat39_dir_get_existing_ok {onExit : ProcessOutcome → Prop} {pl
         nameBytes.length < 4096 ∧ 0#8 ∉ nameBytes ∧ effPtr.toNat + nameBytes.length ≤ 2 ^ 64 ∧
         ValidRelFilePath (cStringOfBytes nameBytes) ∧
         tree.entries (normalizePath (cStringOfBytes nameBytes)) = some (.file content) ∧
-        fsResolveTargetIno? (resolveAtPath ({ tree := tree } : FsState) AT_FDCWD_W32
+        fsResolveTargetIno? (resolveAtPath (FsState.ofTree tree) AT_FDCWD_W32
           (cStringOfBytes nameBytes) (followLast := true)) =
           some (tree.lookupName (normalizePath (cStringOfBytes nameBytes))) ∧
         fsTreePathHasMode tree (normalizePath (cStringOfBytes nameBytes)) S_IRUSR = true ∧
@@ -1123,7 +1123,7 @@ private theorem nat39_b0_entry_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
     ⟨rfl, rfl, rfl, ha_ne, ha_sl_bnd,
       LibsignalBinary.Proofs.Cli.MainRun1a.run_ab0_add_ne_zero hAb (by omega) 1232#64 (by decide),
       ab_off_al8 (ab 0) 1232 hAb.2.2.1 hAbBnd (by decide) (by decide),
-      h1232Bnd24⟩
+      h1232Bnd24, by omega⟩
     (by sep_frame; exact Entails.rfl) ?_
   rw [hutf_addr]; dsimp only [FromUtf8ResultOwn]
   rw [ptsToU64_eq_u32_pair (ab 0 + 1232#64) .full 0#64]

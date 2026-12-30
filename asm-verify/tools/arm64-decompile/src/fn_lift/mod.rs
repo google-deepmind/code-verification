@@ -39,7 +39,7 @@ pub use mach_cfg::{
 
 use crate::atoms::{RelocKind, TargetRef};
 use crate::cfg::IrTy;
-use crate::decode::{Instr, Reg};
+use crate::decode::{Instr, MemWidth, Reg};
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -585,6 +585,31 @@ pub struct FnBlockInHint {
     pub ssa_locs: Vec<(Loc, IrTy)>,
     pub has_flags: bool,
     pub d_saved: u8,
+    pub excl_mon: Option<(usize, MemWidth)>,
+}
+
+/// Returns `true` iff `mi` clears the local exclusive monitor (`exclMon := none`) in `FnLift.lean`
+/// before/without checking an active reservation (all non-`Stxr` monitor-clearing instructions).
+pub(super) fn inst_clears_excl_mon_before(mi: &FnMachInst) -> bool {
+    if !matches!(mi.reloc, RelocExpect::None) {
+        return true;
+    }
+    matches!(
+        mi.inst,
+        Instr::Barrier { op2: 2, .. }
+            | Instr::Str { .. }
+            | Instr::Stp { .. }
+            | Instr::StrSimd { .. }
+            | Instr::StpSimd { .. }
+            | Instr::St1SinglePost { .. }
+            | Instr::SimdLdSt1Single { is_load: false, .. }
+            | Instr::SimdLdStSingle { is_load: false, .. }
+            | Instr::SimdLdSt1Multi { is_load: false, .. }
+            | Instr::SimdLdStMulti { is_load: false, .. }
+            | Instr::LdarStlr { is_load: false, .. }
+            | Instr::AtomicRmw { .. }
+            | Instr::Cas { .. }
+    )
 }
 
 #[derive(Debug, Clone)]

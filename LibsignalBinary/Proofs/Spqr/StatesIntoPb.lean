@@ -1005,6 +1005,59 @@ local instance instElimBupdProgWpTermRet
       (wpTerm A .erased ext bid jump post tailPost (.ret retVars) env) :=
   ⟨by dsimp only [wpTerm]; exact hPost.elim_bupd⟩
 
+/-! ### Fast O(depth) Separation-Logic Tree Pulling & Reassociation (Zero `SepTree`) -/
+
+private theorem sep_pull_here_r {x a : SepProp} : x ∗ a = a ∗ x :=
+  AtomSep.sepConj_comm x a
+
+private theorem sep_pull_right {x Q a R : SepProp} (h : Q = a ∗ R) : x ∗ Q = a ∗ (x ∗ R) := by
+  rw [h, ← sepConj_assoc, AtomSep.sepConj_comm x a, sepConj_assoc]
+
+private theorem sep_pull_left {Q y a R : SepProp} (h : Q = a ∗ R) : Q ∗ y = a ∗ (R ∗ y) := by
+  rw [h, sepConj_assoc]
+
+private theorem sep_congr_r {a P Q : SepProp} (h : P = Q) : a ∗ P = a ∗ Q :=
+  congrArg (AtomSep.sepConj a) h
+
+private inductive FastSepTree where
+  | leaf (p : SepProp)
+  | node (l r : FastSepTree)
+
+private def FastSepTree.eval : FastSepTree → SepProp
+  | .leaf p => p
+  | .node l r => l.eval ∗ r.eval
+
+private def FastSepTree.flatAcc : FastSepTree → List SepProp → List SepProp
+  | .leaf p, acc => p :: acc
+  | .node l r, acc => l.flatAcc (r.flatAcc acc)
+
+private def fastSepListEval : List SepProp → SepProp
+  | [] => emp
+  | [p] => p
+  | p :: ps => p ∗ fastSepListEval ps
+
+private theorem fastSepListEval_cons (p : SepProp) (ps : List SepProp) :
+    fastSepListEval (p :: ps) = p ∗ fastSepListEval ps := by
+  cases ps with
+  | nil => exact (sepConj_emp p).symm
+  | cons _ _ => rfl
+
+private theorem fastSepTree_eval_flatAcc (t : FastSepTree) (acc : List SepProp) :
+    fastSepListEval (t.flatAcc acc) = t.eval ∗ fastSepListEval acc := by
+  induction t generalizing acc with
+  | leaf p => exact fastSepListEval_cons p acc
+  | node l r ihl ihr =>
+    dsimp only [FastSepTree.flatAcc, FastSepTree.eval]
+    rw [ihl, ihr, sepConj_assoc]
+
+private theorem fastSepTree_reassoc {t1 t2 : FastSepTree}
+    (h : t1.flatAcc [] = t2.flatAcc []) : t1.eval = t2.eval := by
+  have h1 := fastSepTree_eval_flatAcc t1 []
+  have h2 := fastSepTree_eval_flatAcc t2 []
+  rw [h] at h1
+  have h3 : t1.eval ∗ emp = t2.eval ∗ emp := h1.symm.trans h2
+  rwa [sepConj_emp, sepConj_emp] at h3
+
 /-! ### Compact V5 Mixed-Width (`ptsToU64` + `ptsToUninit` + `w128`) Stepper -/
 
 section V5Stepper
@@ -1132,10 +1185,219 @@ private meta def proveBv64Eq (lhs rhs : Expr) : MetaM Expr := do
 private meta def proveAddOff (base target : Expr) (k : Nat) : MetaM Expr := do
   proveBv64Eq (← mkAppM ``HAdd.hAdd #[base, mkBv64OfNat k]) target
 
+private meta partial def sepDepth (e : Expr) : Nat :=
+  let e := e.cleanupAnnotations
+  if e.isAppOfArity ``AtomSep.sepConj 2 then
+    1 + Nat.max (sepDepth (e.getArg! 0)) (sepDepth (e.getArg! 1))
+  else 0
+
+private meta partial def rawFastSepTree (e : Expr) : Expr :=
+  let e := e.cleanupAnnotations
+  if e.isAppOfArity ``AtomSep.sepConj 2 then
+    mkApp2 (mkConst ``FastSepTree.node) (rawFastSepTree (e.getArg! 0)) (rawFastSepTree (e.getArg! 1))
+  else mkApp (mkConst ``FastSepTree.leaf) e
+
+private meta partial def balFastSepTree (atoms : Array Expr) (lo hi : Nat) : Expr × Expr :=
+  if lo + 1 ≥ hi then
+    let a := atoms[lo]!
+    (mkApp (mkConst ``FastSepTree.leaf) a, a)
+  else
+    let mid := (lo + hi) / 2
+    let (tl, el) := balFastSepTree atoms lo mid
+    let (tr, er) := balFastSepTree atoms mid hi
+    (mkApp2 (mkConst ``FastSepTree.node) tl tr, mkSepConj el er)
+
+private meta def mkSepListExpr (atoms : Array Expr) : Expr :=
+  atoms.foldr (fun a acc => mkApp3 (mkConst ``List.cons [Level.zero]) sepPropTy a acc)
+    (mkApp (mkConst ``List.nil [Level.zero]) sepPropTy)
+
+private meta def balanceSepTree (P : Expr) : Expr × Expr :=
+  let atoms := collectSepAtoms P
+  if atoms.size ≤ 1 then (P, mkEqRefl sepPropTy P)
+  else
+    let t1 := rawFastSepTree P
+    let (t2, Pbal) := balFastSepTree atoms 0 atoms.size
+    let listSepTy := mkApp (mkConst ``List [Level.zero]) sepPropTy
+    let hEq := mkApp3 (mkConst ``fastSepTree_reassoc) t1 t2 (mkEqRefl listSepTy (mkSepListExpr atoms))
+    (Pbal, hEq)
+
+private meta partial def pullSingleAtomEqAux (useDefEq : Bool) (P target : Expr) :
+    MetaM (Option (Option Expr × Expr)) := do
+  let P := P.cleanupAnnotations
+  if P == target then
+    return some (none, mkEqRefl sepPropTy P)
+  if P.isAppOfArity ``AtomSep.sepConj 2 then
+    let l := P.getArg! 0; let r := P.getArg! 1
+    match ← pullSingleAtomEqAux useDefEq l target with
+    | some (none, _) => return some (some r, mkEqRefl sepPropTy P)
+    | some (some lRem, hL) =>
+      return some (some (mkSepConj lRem r),
+        mkApp5 (mkConst ``sep_pull_left) l r target lRem hL)
+    | none =>
+      match ← pullSingleAtomEqAux useDefEq r target with
+      | some (none, _) => return some (some l, mkApp2 (mkConst ``sep_pull_here_r) l r)
+      | some (some rRem, hR) =>
+        return some (some (mkSepConj l rRem),
+          mkApp5 (mkConst ``sep_pull_right) l r target rRem hR)
+      | none => return none
+  else if useDefEq then
+    if ← withReducible (isDefEq P target) then
+      return some (none, mkEqRefl sepPropTy P)
+    else return none
+  else return none
+
+private meta def pullSingleAtomEq (P target : Expr) : MetaM (Option (Option Expr × Expr)) := do
+  if let some res ← pullSingleAtomEqAux false P target then return some res
+  pullSingleAtomEqAux true P target
+
+private meta def eqTransOpt (a b c : Expr) (hab? : Option Expr) (hbc : Expr) : Expr :=
+  match hab? with
+  | none => hbc
+  | some hab =>
+    if hbc.isAppOfArity ``Eq.refl 2 then hab
+    else mkEqTrans sepPropTy a b c hab hbc
+
 private meta def pullAtomFront (P a : Expr) : MetaM (Expr × Expr) := do
+  let (P0, hBal?) := if sepDepth P > 12 then
+    let (Pb, hb) := balanceSepTree P; (Pb, some hb)
+  else (P, none)
+  if let some (rem?, hPull) ← pullSingleAtomEq P0 a then
+    match rem? with
+    | some R =>
+      let hFull := eqTransOpt P P0 (mkSepConj a R) hBal? hPull
+      return (R, mkApp3 (mkConst ``AtomSep.Entails.of_eq) P (mkSepConj a R) hFull)
+    | none =>
+      let hFull := eqTransOpt P P0 a hBal? hPull
+      let empE := mkConst ``AtomSep.emp
+      let hEmp := mkApp (mkConst ``AtomSep.sepConj_emp) a
+      let hEq := mkEqTrans sepPropTy P a (mkSepConj a empE) hFull
+        (mkApp4 (mkConst ``Eq.symm [Level.one]) sepPropTy (mkSepConj a empE) a hEmp)
+      return (empE, mkApp3 (mkConst ``AtomSep.Entails.of_eq) P (mkSepConj a empE) hEq)
   let pullRes ← AtomSep.pullAtomsToFront P a (dupPersistent := false)
   let R := pullRes.frameExpr
   return (R, mkApp3 (mkConst ``AtomSep.Entails.of_eq) P (mkSepConj a R) pullRes.eqProof)
+
+private meta def pullPairFront (P a1 a2 : Expr) : MetaM (Expr × Expr) := do
+  let (P0, hBal?) := if sepDepth P > 12 then
+    let (Pb, hb) := balanceSepTree P; (Pb, some hb)
+  else (P, none)
+  if let some (some R1, h1) ← pullSingleAtomEq P0 a1 then
+    if let some (some R2, h2) ← pullSingleAtomEq R1 a2 then
+      let rhsP := mkSepConj a1 (mkSepConj a2 R2)
+      let hStep := if h2.isAppOfArity ``Eq.refl 2 then h1
+        else mkEqTrans sepPropTy P0 (mkSepConj a1 R1) rhsP h1
+          (mkApp4 (mkConst ``sep_congr_r) a1 R1 (mkSepConj a2 R2) h2)
+      let hFull := eqTransOpt P P0 rhsP hBal? hStep
+      return (R2, mkApp3 (mkConst ``AtomSep.Entails.of_eq) P rhsP hFull)
+  let pair := mkSepConj a1 a2
+  let pullRes ← AtomSep.pullAtomsToFront P pair (dupPersistent := false)
+  let frameR := pullRes.frameExpr; let rhsP := mkSepConj a1 (mkSepConj a2 frameR)
+  let eqFull := mkEqTrans sepPropTy P (mkSepConj pair frameR) rhsP pullRes.eqProof
+    (mkApp3 (mkConst ``AtomSep.sepConj_assoc) a1 a2 frameR)
+  return (frameR, mkApp3 (mkConst ``AtomSep.Entails.of_eq) P rhsP eqFull)
+
+private meta partial def collectQTargets (e : Expr) (acc : Array Expr := #[]) :
+    MetaM (Option (Array Expr × Option Expr)) := do
+  let e := (← instantiateMVars e).cleanupAnnotations
+  if e.isMVar then
+    return some (acc, some e)
+  if e.isAppOfArity ``AtomSep.sepConj 2 then
+    let l := e.getArg! 0; let r := e.getArg! 1
+    let some (acc1, mvL) ← collectQTargets l acc | return none
+    if mvL.isSome then return none
+    collectQTargets r acc1
+  else
+    return some (acc.push e, none)
+
+private meta partial def rawFastSepTreeWithStop (e : Expr) (stopLeaf? : Option Expr) : Expr :=
+  let e := e.cleanupAnnotations
+  match stopLeaf? with
+  | some s =>
+    if e == s then mkApp (mkConst ``FastSepTree.leaf) e
+    else if e.isAppOfArity ``AtomSep.sepConj 2 then
+      mkApp2 (mkConst ``FastSepTree.node)
+        (rawFastSepTreeWithStop (e.getArg! 0) stopLeaf?)
+        (rawFastSepTreeWithStop (e.getArg! 1) stopLeaf?)
+    else mkApp (mkConst ``FastSepTree.leaf) e
+  | none => rawFastSepTree e
+
+private meta partial def mkRightAssocSep (xs : List Expr) : Expr :=
+  match xs with
+  | [] => mkConst ``AtomSep.emp
+  | [a] => a
+  | a :: rest => mkSepConj a (mkRightAssocSep rest)
+
+private meta partial def pullSeqEq (cur : Expr) (targets : List Expr) (tailMv? : Option Expr) :
+    MetaM (Option (Expr × Expr × Option Expr)) := do
+  match targets with
+  | [] =>
+    match tailMv? with
+    | some mv =>
+      if ← isDefEq mv cur then
+        return some (cur, mkEqRefl sepPropTy cur, some cur)
+      else return none
+    | none => return none
+  | [t] =>
+    match tailMv? with
+    | none =>
+      let some (none, hEq) ← pullSingleAtomEq cur t | return none
+      return some (t, hEq, none)
+    | some mv =>
+      let some (some rem, hEq) ← pullSingleAtomEq cur t | return none
+      if ← isDefEq mv rem then
+        return some (mkSepConj t rem, hEq, some rem)
+      else return none
+  | t :: rest =>
+    let some (some rem, h1) ← pullSingleAtomEq cur t | return none
+    let some (rhsRest, h2, remLeaf?) ← pullSeqEq rem rest tailMv? | return none
+    let rhs := mkSepConj t rhsRest
+    let hFull := if h2.isAppOfArity ``Eq.refl 2 then h1
+      else mkEqTrans sepPropTy cur (mkSepConj t rem) rhs h1
+        (mkApp4 (mkConst ``sep_congr_r) t rem rhsRest h2)
+    return some (rhs, hFull, remLeaf?)
+
+private meta def proveFastSepPermEq? (P Q : Expr) : MetaM (Option Expr) := do
+  let P := (← instantiateMVars P).cleanupAnnotations
+  let Q := (← instantiateMVars Q).cleanupAnnotations
+  if P == Q then return some (mkEqRefl sepPropTy P)
+  let some (qTargets, tailMv?) ← collectQTargets Q | return none
+  if tailMv?.isNone then
+    let pAtoms := collectSepAtoms P
+    if pAtoms == qTargets && pAtoms.size > 0 then
+      let listSepTy := mkApp (mkConst ``List [Level.zero]) sepPropTy
+      return some (mkApp3 (mkConst ``fastSepTree_reassoc) (rawFastSepTree P) (rawFastSepTree Q)
+        (mkEqRefl listSepTy (mkSepListExpr pAtoms)))
+  let (P0, hBal?) := if sepDepth P > 12 && qTargets.size ≥ 2 then
+    let (Pb, hb) := balanceSepTree P; (Pb, some hb)
+  else (P, none)
+  let some (rhsRA, hSeq, remLeaf?) ← pullSeqEq P0 qTargets.toList tailMv? | return none
+  let h1 := eqTransOpt P P0 rhsRA hBal? hSeq
+  let Q' := (← instantiateMVars Q).cleanupAnnotations
+  if rhsRA == Q' then return some h1
+  let flatArr := match remLeaf? with | some r => qTargets.push r | none => qTargets
+  let listSepTy := mkApp (mkConst ``List [Level.zero]) sepPropTy
+  let t1 := rawFastSepTreeWithStop rhsRA remLeaf?
+  let t2 := rawFastSepTreeWithStop Q' remLeaf?
+  let hRe := mkApp3 (mkConst ``fastSepTree_reassoc) t1 t2 (mkEqRefl listSepTy (mkSepListExpr flatArr))
+  return some (mkEqTrans sepPropTy P rhsRA Q' h1 hRe)
+
+private meta def fastSepPermTac : TacticM Unit := withMainContext do
+  let mvarId ← getMainGoal
+  let ty := (← instantiateMVars (← mvarId.getType)).cleanupAnnotations
+  if ty.isAppOfArity ``AtomSep.Entails 2 then
+    let P := ty.getArg! 0; let Q := ty.getArg! 1
+    if let some hEq ← proveFastSepPermEq? P Q then
+      let Q' ← instantiateMVars Q
+      mvarId.assign (mkApp3 (mkConst ``AtomSep.Entails.of_eq) P Q' hEq)
+      setGoals []
+      return
+  else if ty.isAppOfArity ``Eq 3 then
+    let P := ty.getArg! 1; let Q := ty.getArg! 2
+    if let some hEq ← proveFastSepPermEq? P Q then
+      mvarId.assign hEq
+      setGoals []
+      return
+  evalTactic (← `(tactic| first | (sep_frame; exact Entails.rfl) | sep_perm))
 
 private meta def mkPureSimpCtx : MetaM Simp.Context := do
   let mut thms : SimpTheorems := {}
@@ -1364,12 +1626,8 @@ private meta def stepW64Core : TacticM Unit := do
       let some (a2, c2, _, v2) ← findU64Cell atoms root (off + 8)
         | throwError "v5_w64_step: no u64 (2/2)"
       let h1 ← proveBv64Eq targetAddr c1; let h2 ← proveAddOff c1 c2 8
-      let pair := mkSepConj a1 a2
-      let pullRes ← AtomSep.pullAtomsToFront P pair (dupPersistent := false)
-      let frameR := pullRes.frameExpr; let rhsP := mkSepConj a1 (mkSepConj a2 frameR)
-      let eqFull := mkEqTrans sepPropTy P (mkSepConj pair frameR) rhsP pullRes.eqProof
-        (mkApp3 (mkConst ``AtomSep.sepConj_assoc) a1 a2 frameR)
-      let hent := mkApp3 (mkConst ``AtomSep.Entails.of_eq) P rhsP eqFull
+      let (frameR, hent) ← pullPairFront P a1 a2
+      let rhsP := mkSepConj a1 (mkSepConj a2 frameR)
       let newEnv := mkValCons (mkApp (mkConst ``ProofLib.V4.Val.v128) (← mkAppM ``HAppend.hAppend #[v2, v1])) env
       commit newEnv rhsP fun nextMVar =>
         mkAppN (mkConst ``v5_wpOps_load128_u64)
@@ -1594,6 +1852,7 @@ local elab "v5_carve_uninit" r:term:max o:term:max l:term:max : tactic => carveU
 local elab "v5_drop_pures" : tactic => dropPuresTac
 local elab "v5_step_nil_term" : tactic => stepNilTerm
 local elab "v5_have_elim_bupd" : tactic => haveElimBupdTac
+local elab "v5_fast_perm" : tactic => fastSepPermTac
 
 local macro "v5_enter" : tactic =>
   `(tactic| (prog_enter; repeat prog_pure; v5_step_nil_term))
@@ -2194,7 +2453,7 @@ private abbrev ArmPre (m : MallocngIface onExit pl) (ab : AllocaId → BitVec 64
   ptsToUninit (ab 0 + 0xa0#64) 1264 ∗ m.Heap physAvail slotsAvail
 
 local macro "v5_go" e:term : tactic =>
-  `(tactic| refine v5_conseq (by simp only [u64sOff, Nat.reduceAdd, BitVec.add_zero]; sep_perm) ($e))
+  `(tactic| refine v5_conseq (by simp only [u64sOff, Nat.reduceAdd, BitVec.add_zero]; v5_fast_perm) ($e))
 
 private theorem epilogue_b18_ok
     (selfPtr sretPtr : BitVec 64) (st : States spqrPolyApi (spqrAuthApi F))
@@ -2233,7 +2492,7 @@ private theorem epilogue_b18_ok
   refine Entails.trans (Q := u64sOff sretPtr 0
       [w0, w1, w2, w3, w4, w5, w6, w7, w8, w9, w10, w11, w12, w13,
        w14, w15, w16, w17, w18, w19, w20, w21, w22, w23, w24, w25, w26, w27] ∗ tailF)
-    (by simp only [u64sOff, Nat.reduceAdd, BitVec.add_zero, tailF]; sep_perm) ?_
+    (by simp only [u64sOff, Nat.reduceAdd, BitVec.add_zero, tailF]; v5_fast_perm) ?_
   refine Entails.trans (sepConj_mono_left tailF (Entails.of_eq hmerge)) ?_
   dsimp only [tailF]
   rw [← sepConj_assoc (ptsTo sretPtr _ _)]
@@ -2314,7 +2573,7 @@ local macro "focus_u64_auth" bnd:term "," k:term "," auth:term ","
     a0:ident "," a1:ident "," a2:ident "," a3:ident "," a4:ident "," a5:ident : tactic =>
   `(tactic| (
     refine v5_reloc_focus (relocatable_authenticatorOwn m.Block $auth)
-      (add_bound_le $bnd (k := $k) (m := 48)) (by sep_perm) fun $bs $H $hlen $hrec => ?_
+      (add_bound_le $bnd (k := $k) (m := 48)) (by v5_fast_perm) fun $bs $H $hlen $hrec => ?_
     rcases bs_words6 $hlen with ⟨$a0, $a1, $a2, $a3, $a4, $a5, $heq⟩))
 
 set_option hygiene false in
@@ -2323,7 +2582,7 @@ local macro "focus_u64_vec" bnd:term "," k:term "," vec:term ","
     w0:ident "," w1:ident "," w2:ident : tactic =>
   `(tactic| (
     refine v5_reloc_focus (relocatable_spqrByteVecOwn m.Block $vec)
-      (add_bound_le $bnd (k := $k) (m := 24)) (by sep_perm) fun $bs $H $hlen $hrec => ?_
+      (add_bound_le $bnd (k := $k) (m := 24)) (by v5_fast_perm) fun $bs $H $hlen $hrec => ?_
     rcases bs_words3 $hlen with ⟨$w0, $w1, $w2, $heq⟩))
 
 set_option hygiene false in
@@ -2332,7 +2591,7 @@ local macro "focus_u64_encPb" bnd:term "," k:term "," encPb:term ","
     e0:ident "," e1:ident "," e2:ident "," e3:ident "," e4:ident "," e5:ident "," e6:ident : tactic =>
   `(tactic| (
     refine v5_reloc_focus (relocatable_protoPolyEncoderOwn m.Block $encPb)
-      (add_bound_le $bnd (k := $k) (m := 0x38)) (by sep_perm) fun $bs $H $hlen $hrec => ?_
+      (add_bound_le $bnd (k := $k) (m := 0x38)) (by v5_fast_perm) fun $bs $H $hlen $hrec => ?_
     rcases bs_words7 $hlen with ⟨$e0, $e1, $e2, $e3, $e4, $e5, $e6, $heq⟩
     rw [$heq:term, ptsTo_split_u64_7]
     simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd]))
@@ -2343,7 +2602,7 @@ local macro "focus_u64_decPb" bnd:term "," k:term "," decPb:term ","
     d0:ident "," d1:ident "," d2:ident "," d3:ident "," d4:ident : tactic =>
   `(tactic| (
     refine v5_reloc_focus (relocatable_protoPolyDecoderOwn m.Block $decPb)
-      (add_bound_le $bnd (k := $k) (m := 0x28)) (by sep_perm) fun $bs $H $hlen $hrec => ?_
+      (add_bound_le $bnd (k := $k) (m := 0x28)) (by v5_fast_perm) fun $bs $H $hlen $hrec => ?_
     rcases bs_words5 $hlen with ⟨$d0, $d1, $d2, $d3, $d4, $heq⟩
     rw [$heq:term, ptsTo_split_u64_5]
     simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd]))
@@ -2351,20 +2610,20 @@ local macro "focus_u64_decPb" bnd:term "," k:term "," decPb:term ","
 set_option hygiene false in
 local macro "pack_rec_at" heq:term "," hbnd:term "," hrec:term : tactic =>
   `(tactic| (
-    refine pack_rec $heq $hrec (by sep_frame; exact Entails.rfl) (by simp) (by simp) $hbnd ?_
+    refine pack_rec $heq $hrec (by v5_fast_perm) (by simp) (by simp) $hbnd ?_
     try simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd]))
 
 set_option hygiene false in
 local macro "pack_ct1_at" ct1:term "," newPtr:term "," hbnd:term "," hrec:term : tactic =>
   `(tactic| (
     refine pack_rec (xs := [BitVec.ofNat 64 ($ct1).length, $newPtr, BitVec.ofNat 64 ($ct1).length])
-      rfl $hrec (by sep_frame; exact Entails.rfl) (by simp) (by simp) $hbnd ?_
+      rfl $hrec (by v5_fast_perm) (by simp) (by simp) $hbnd ?_
     try simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd]))
 
 set_option hygiene false in
 local macro "pack_u64_step" : tactic =>
   `(tactic| (
-    refine pack_u64 (by sep_frame; exact Entails.rfl) (by simp) ?_
+    refine pack_u64 (by v5_fast_perm) (by simp) ?_
     try simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd]))
 
 set_option hygiene false in
@@ -2396,7 +2655,7 @@ local macro "v5_ptsTo_uninit_tail" : tactic =>
   `(tactic| (
     v5_have_elim_bupd
     have := _elimBupd
-    refine v5_bupd_ptsTo_uninit htail (by sep_frame; exact Entails.rfl) ?_))
+    refine v5_bupd_ptsTo_uninit htail (by v5_fast_perm) ?_))
 
 set_option hygiene false in
 local macro "carve_epilogue_std" : tactic =>
@@ -2422,7 +2681,7 @@ local macro "step_memcpy_move_dec" preBs:term "," preLen:term "," totalLen:term 
       (by rfl) (by $hlenTac) (by omega)
       (add_bound_le hab_bnd (k := 160) (m := $totalLen))
       (add_bound_le hself_bnd (k := 8) (m := $totalLen))
-      (by rw [← $hmerge:term]; sep_frame; exact Entails.rfl) ?_
+      (by rw [← $hmerge:term]; v5_fast_perm) ?_
     have hsplit_dst :
         ptsTo (ab 0 + 160#64) .full ($preBs ++ leBytes64 s.uc.epoch ++ decBs) =
         (ptsTo (ab 0 + 160#64) .full $preBs ∗
@@ -2442,12 +2701,12 @@ local macro "step_memcpy_move_dec" preBs:term "," preLen:term "," totalLen:term 
     v5_have_elim_bupd
     have := _elimBupd
     refine v5_bupd_ptsTo_uninit (a := ab 0 + 160#64) (bs := $preBs) (n := $preLen)
-      (by $hlenTac) (by sep_frame; exact Entails.rfl) ?_
+      (by $hlenTac) (by v5_fast_perm) ?_
     refine v5_bupd_ptsTo_uninit (a := selfPtr + $decSrcOff) hdec_len
-      (by sep_frame; exact Entails.rfl) ?_
+      (by v5_fast_perm) ?_
     refine v5_reloc_reconstruct
       (hdec_rec (ab 0 + $decDstOff) (add_bound_le hab_bnd (k := $decDstOff) (m := 0x190)))
-      (by sep_frame; exact Entails.rfl) ?_))
+      (by v5_fast_perm) ?_))
 
 set_option hygiene false in
 local macro "call_enc_pb" outOff:term "," encExpr:term "," paIn:term "," saIn:term ","
@@ -2457,7 +2716,7 @@ local macro "call_enc_pb" outOff:term "," encExpr:term "," paIn:term "," saIn:te
     v5_carve_uninit (ab 0) $outOff 0x38
     refine v5_call_enc_into_pb deps (enc := $encExpr) (pa := $paIn) (sa := $saIn) (by rfl)
       (add_bound_le hab_bnd (k := $outOff) (m := 0x38)) (add_align8_le hab_al hab_bnd (k := $outOff))
-      (by $srcBndTac) (by $srcAlTac) (by $hpaTac) (by $hsaTac) (by sep_perm)
+      (by $srcBndTac) (by $srcAlTac) (by $hpaTac) (by $hsaTac) (by v5_fast_perm)
       fun $paOut $saOut $hpaOut $hsaOut => ?_))
 
 set_option hygiene false in
@@ -2468,7 +2727,7 @@ local macro "call_dec_pb" outOff:term "," decExpr:term "," paIn:term "," saIn:te
     v5_carve_uninit (ab 0) $outOff 0x28
     refine v5_call_dec_into_pb deps (dec := $decExpr) (pa := $paIn) (sa := $saIn) (by rfl)
       (add_bound_le hab_bnd (k := $outOff) (m := 0x28)) (add_align8_le hab_al hab_bnd (k := $outOff))
-      (by $srcBndTac) (by $srcAlTac) (by $hpaTac) (by $hsaTac) (by sep_perm)
+      (by $srcBndTac) (by $srcAlTac) (by $hpaTac) (by $hsaTac) (by v5_fast_perm)
       fun $paOut $saOut $hpaOut $hsaOut => ?_))
 
 set_option hygiene false in
@@ -2481,7 +2740,7 @@ local macro "open_ct1_vec" off:term "," ct1:term : tactic =>
     apply sepExists_elim; intro bufPtr
     refine v5_conseq (P' := ⌜(selfPtr + $off).toNat + 24 ≤ 2 ^ 64 ∧
         ($ct1).length ≤ cap ∧ cap < 2 ^ 63 ∧ bufPtr ≠ 0#64 ∧ bufPtr.toNat + cap ≤ 2 ^ 64⌝ ∗ _)
-      (by sep_perm) (pure_sepConj_elim_left fun ⟨_, hcap_le, hcap63, hbuf_ne, hbuf_bnd⟩ => ?_)))
+      (by v5_fast_perm) (pure_sepConj_elim_left fun ⟨_, hcap_le, hcap63, hbuf_ne, hbuf_bnd⟩ => ?_)))
 
 private theorem arm_keysUnsampled_ok
     (selfPtr sretPtr : BitVec 64) (physAvail slotsAvail : Nat)

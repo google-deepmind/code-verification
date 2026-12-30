@@ -14,18 +14,16 @@ public import VerifiedLibraries.Musl.Proofs.Pure.Bsearch
 public import VerifiedLibraries.Musl.Proofs.BsearchAtoms
 public import VerifiedLibraries.Musl.Proofs.NoRelocTemplate
 import ProofLib.Arm64.ABI.FrameAuto
-import ProofLib.Arm64.V4.Upper
-import ProofLib.Core.V4.Tactics
+import ProofLib.Arm64.V5
 import ProofLib.Arm64.Sep.Tactics
 import VerifiedLibraries.Musl.Generated.BsearchV4
-import VerifiedLibraries.Musl.Proofs.ShallowHelpers
 
 /-!
-# ProofLib V4 Shallow `bsearch` Proof (`VerifiedLibraries.Musl.Proofs.Bsearch`)
+# ProofLib V5 `bsearch` Proof (`VerifiedLibraries.Musl.Proofs.Bsearch`)
 
-Canonical zero-relocation `ProofLib.V4.Shallow` proof for stock Zig/musl `bsearch`
+Canonical zero-relocation ProofLib V5 Tier-0 `MidProg` proof for stock Zig/musl `bsearch`
 (`stackNeed = 96 + cmpStack`, `0` relocations, indirect comparator call via `BLR`) backed by
-the out-of-source generated `NoTpidr` V4 certificate (`Generated/BsearchV4`):
+the out-of-source generated `NoTpidr` certificate (`Generated/BsearchV4`):
 - `bsearchCmpSpec`: higher-order comparator ABI specification (`compar(key, base + idx * size)`)
 - `bsearchSpec`: full `bsearch(key, base, nmemb, size, compar)` ABI specification
 - `bsearch_codeAtom_ok`, `bsearch_atom_ok`, `bsearch_codeAtom_sym_ok`, `bsearch_sym_ok`
@@ -36,8 +34,8 @@ set_option autoImplicit false
 namespace VerifiedLibraries.Musl
 
 open Arm64 Arm64.Process AtomSep AtomSep.Pure AtomSep.ObjLink AtomSep.ABI.V2
-open ProofLib.V4 ProofLib.V4.Shallow ProofLib.V4.Tactics ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges
-open VerifiedLibraries.Musl.Pure VerifiedLibraries.Musl.Proofs
+open ProofLib.V4 ProofLib.Arm64.V4 ProofLib.Arm64.V4.Bridges ProofLib.Core.V5 ProofLib.Arm64.V5
+open VerifiedLibraries.Musl.Pure
 open VerifiedLibraries.Musl.Generated.BsearchV4
 
 public section
@@ -66,58 +64,32 @@ public section
 
 end
 
-/-! ## 1. Local Stepping Macros, Bitvector Identities & Shallow State -/
-
-local macro "v4_br" : tactic =>
-  `(tactic| (rw [← arm64_logic_entails]; refine ProofLib.V4.Tactics.wpTerm_br_erased ?_;
-             rw [arm64_logic_entails];
-             simp only [ProofLib.V4.envGetList, ProofLib.V4.envGet, List.reverse, List.reverseAux,
-               List.map, List.getD_cons_zero, List.getD_cons_succ]))
-
-local macro "v4_step_all" : tactic =>
-  `(tactic| repeat (first
-    | wp_erased_steps
-    | v4_br
-    | (rw [← arm64_logic_entails]; refine ProofLib.V4.Tactics.wpTerm_ret_erased ?_;
-       rw [arm64_logic_entails];
-       simp only [ProofLib.V4.envGetList, ProofLib.V4.envGet, List.reverse, List.reverseAux,
-         List.map, List.getD_cons_zero, List.getD_cons_succ])))
-
-private def invShallowState (Inv : SepProp) : ShallowState Unit SepProp where
-  interpState := fun _ => Inv
-
-private def emptyWorld : WorldState Unit := ⟨⟨[], fun _ => []⟩, ()⟩
-
-private theorem interpWorld_invShallowState (Inv : SepProp) :
-    interpWorld (L := AtomSep.IPM.instIpmLogicAtomSep) (invShallowState Inv) emptyWorld = Inv := by
-  simp only [interpWorld, invShallowState, emptyWorld, interp, interpFrom,
-    ipm_atomsep_sepConj, ipm_atomsep_emp, emp_sepConj]
-
-private theorem interpWorld_invShallowState_arch (Inv : SepProp) :
-    interpWorld (L := arm64V4Arch.logic) (invShallowState Inv) emptyWorld = Inv :=
-  interpWorld_invShallowState Inv
+/-! ## 1. Comparator `V4CallSpec`, `MidProg`, & Bitvector Identities -/
 
 private def cmpV4Spec (key base : BitVec 64) (size : Nat)
-    (Inv : SepProp) (cmpOrd : Nat → Ordering) (idx : Nat) : V4CallSpec SepProp where
-  cc := 1
-  pre := fun args =>
-    ⌜args = [.int .w64 key, .int .w64 (base + BitVec.ofNat 64 (idx * size))]⌝ ∗ Inv
-  post := fun _ rets =>
-    ∃ₛ ret : BitVec 64,
-      ⌜rets = [.int .w64 ret] ∧
-        (ret.truncate 32 == 0#32) = decide (cmpOrd idx = .eq) ∧
-        (ret.truncate 32).slt 0#32 = decide (cmpOrd idx = .lt)⌝ ∗ Inv
+    (Inv : SepProp) (cmpOrd : Nat → Ordering) (idx : Nat) : V4CallSpec SepProp :=
+  mkV4GprSpec 1 2 1
+    (fun xs => ⌜xs[0]! = key ∧ xs[1]! = base + BitVec.ofNat 64 (idx * size)⌝ ∗ Inv)
+    (fun _ rs =>
+      ⌜(rs[0]!.truncate 32 == 0#32) = decide (cmpOrd idx = .eq) ∧
+        (rs[0]!.truncate 32).slt 0#32 = decide (cmpOrd idx = .lt)⌝ ∗ Inv)
 
-private def bsearchV4Spec (key base compar : BitVec 64) (nmemb size : Nat)
-    (Inv : SepProp) (cmpOrd : Nat → Ordering) : V4CallSpec SepProp where
-  cc := 0
-  pre := fun args =>
-    ⌜∃ x2 x3 : BitVec 64, x2.toNat = nmemb ∧ x3.toNat = size ∧
-      args = [.int .w64 key, .int .w64 base, .int .w64 x2, .int .w64 x3, .int .w64 compar]⌝ ∗ Inv
-  post := fun _ rets =>
-    ⌜rets = [.int .w64 (bsearchResPtr base size (pureBsearchOrd cmpOrd 0 nmemb))]⌝ ∗ Inv
+private theorem cmp_fnSpecAt
+    {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
+    (key base compar : BitVec 64) (size cmpStack : Nat)
+    (Inv : SepProp) (cmpOrd : Nat → Ordering) (idx : Nat)
+    (hCmp : AbiCallOk onExit compar ctx (bsearchCmpSpec key base size cmpStack Inv cmpOrd idx)) :
+    ctx ⊢ FnSpecAt onExit compar
+      (V4CallSpec.toCallSpec (CallSig.c 2 1 cmpStack .sysv)
+        (cmpV4Spec key base size Inv cmpOrd idx)) := by
+  refine fnSpecAt_of_abiCallOk_gpr (Nat.le_refl cmpStack) ?_ ?_ hCmp
+  · intro rb; simp [aapcs64GprVals, bsearchCmpSpec]; exact Entails.refl _
+  · intro rb rb'; simp [aapcs64GprVals, bsearchCmpSpec]; exact Entails.refl _
 
-private theorem bv64_sub_ofNat {lo hi : Nat} (hle : lo ≤ hi) :
+private def bsearchProg : MidProg :=
+  MidProg.add MidProg.empty 0 { fn := bsearch_l1, cc := 0 }
+
+private theorem bv64_sub_ofNat_le {lo hi : Nat} (hle : lo ≤ hi) :
     BitVec.ofNat 64 hi - BitVec.ofNat 64 lo = BitVec.ofNat 64 (hi - lo) := by
   have h : hi = (hi - lo) + lo := by omega
   conv => lhs; lhs; rw [h, BitVec.ofNat_add]
@@ -133,7 +105,7 @@ private theorem bv64_ushiftRight_one_ofNat {n : Nat} (hlt : n < 2 ^ 64) :
 private theorem bv64_mid_eq {lo hi : Nat} (hle : lo ≤ hi) (hhi : hi < 2 ^ 64) :
     BitVec.ofNat 64 lo + ((BitVec.ofNat 64 hi - BitVec.ofNat 64 lo) >>> 1) =
       BitVec.ofNat 64 (lo + (hi - lo) / 2) := by
-  rw [bv64_sub_ofNat hle, bv64_ushiftRight_one_ofNat (by omega), ← BitVec.ofNat_add]
+  rw [bv64_sub_ofNat_le hle, bv64_ushiftRight_one_ofNat (by omega), ← BitVec.ofNat_add]
 
 private theorem bv64_mul_size_eq (mid : Nat) {x3 : BitVec 64} {size : Nat} (hx3 : x3.toNat = size) :
     BitVec.ofNat 64 mid * x3 = BitVec.ofNat 64 (mid * size) := by
@@ -154,98 +126,58 @@ private theorem matches_bsearchAtomOf (id : AtomId) :
     matchesNoRelocAtom bsearchCanonAtom (bsearchAtomOf id) = true := by
   simp [matchesNoRelocAtom, bsearchCanonAtom, bsearchAtomOf]
 
-/-! ## 2. V4 Shallow `RegionLiftTerm` Proof of `bsearch_l1` -/
+/-! ## 2. ProofLib V5 Tier-0 `MidProg` Proof of `bsearch_l1` -/
 
-private theorem bsearch_regionLift
-    {envCtx : Arm64EnvCtx} {cfg : Arm64CallCfg} {ab : AllocaId → BitVec 64}
-    {onExit : ProcessOutcome → List (AsmCore.Effect Arm64.RegWidth) → Prop}
-    {key base compar : BitVec 64} {nmemb size : Nat}
-    {Inv : SepProp} {cmpOrd : Nat → Ordering}
-    (hInd : ∀ idx < nmemb,
-      envCtx.callsInd compar 1 (cmpV4Spec key base size Inv cmpOrd idx)) :
-    RegionLiftTerm arm64V4Arch .erased envCtx cfg bsearch_l1 ab
-      ((bsearchV4Spec key base compar nmemb size Inv cmpOrd).post [])
-      ((bsearchV4Spec key base compar nmemb size Inv cmpOrd).post [])
-      onExit (invShallowState Inv)
-      { entry := 0, bodyBlocks := [0, 1, 2, 3, 4, 5, 6, 7, 8], exits := [] }
-      (fun args w => w = emptyWorld ∧ ∃ x2 x3 : BitVec 64,
-        x2.toNat = nmemb ∧ x3.toNat = size ∧
-        args = [.int .w64 key, .int .w64 base, .int .w64 x2, .int .w64 x3, .int .w64 compar])
-      (fun _ _ _ => False) := by
-  let post := (bsearchV4Spec key base compar nmemb size Inv cmpOrd).post []
-  let stSpec := invShallowState Inv
-  let loopInv : List Val → WorldState Unit → Prop := fun largs w =>
-    w = emptyWorld ∧ nmemb < 2 ^ 64 ∧ ∃ (x3 : BitVec 64) (lo hi : Nat),
-      x3.toNat = size ∧ lo < hi ∧ hi ≤ nmemb ∧
-      pureBsearchOrd cmpOrd lo hi = pureBsearchOrd cmpOrd 0 nmemb ∧
-      largs = [.int .w64 compar, .int .w64 x3, .int .w64 base, .int .w64 key,
-               .int .w64 (BitVec.ofNat 64 hi), .int .w64 (BitVec.ofNat 64 lo),
-               .int .w64 2#64]
-  let loopMeas : List Val → WorldState Unit → Nat := fun largs _ =>
-    match largs with
-    | [_, _, _, _, .int .w64 hiv, .int .w64 lov, _] => hiv.toNat - lov.toNat
-    | _ => 0
-  have hRetZero : ∀ (w : WorldState Unit) (F : SepProp),
-      w = emptyWorld → pureBsearchOrd cmpOrd 0 nmemb = none →
-      (interpWorld (L := arm64V4Arch.logic) stSpec w ∗ F) ⊢ post [.int .w64 0#64] := by
-    intro w F hw hnone
-    subst hw
-    refine Entails.trans (sepConj_elim_left _ F) ?_
-    rw [interpWorld_invShallowState_arch]
-    exact pure_sepConj_intro_left (by simp [bsearchResPtr, hnone]) (Entails.refl _)
-  have hRetSome : ∀ (w : WorldState Unit) (F : SepProp) (mid : Nat),
-      w = emptyWorld → pureBsearchOrd cmpOrd 0 nmemb = some mid →
-      (interpWorld (L := arm64V4Arch.logic) stSpec w ∗ F) ⊢
-        post [.int .w64 (base + BitVec.ofNat 64 (mid * size))] := by
-    intro w F mid hw hsome
-    subst hw
-    refine Entails.trans (sepConj_elim_left _ F) ?_
-    rw [interpWorld_invShallowState_arch]
-    exact pure_sepConj_intro_left (by simp [bsearchResPtr, hsome]) (Entails.refl _)
-  have hLoop : RegionLiftTerm arm64V4Arch .erased envCtx cfg bsearch_l1 ab post post onExit
-      stSpec { entry := 4, bodyBlocks := [4, 2, 5, 3, 6, 7, 8], exits := [] }
-      loopInv (fun _ _ _ => False) := by
-    refine regionLiftTerm_loop loopInv loopMeas (fun _ _ _ => False) fun m args w F
-      ⟨⟨hw, hnm_lt, x3, lo, hi, hx3, hlt, hhi, hResEq, hargs⟩, hmeas⟩ hExit => ?_
-    simp only [arm64_logic_entails, arm64_logic_sepConj] at hExit ⊢
-    subst hw; subst hargs
-    have hmEq : hi - lo = m := by
-      simp only [loopMeas, BitVec.toNat_ofNat,
-        Nat.mod_eq_of_lt (by omega : hi < 2 ^ 64),
-        Nat.mod_eq_of_lt (by omega : lo < 2 ^ 64)] at hmeas
-      exact hmeas
-    let mid := lo + (hi - lo) / 2
-    have hmid_lt : mid < nmemb := by omega
-    have hmid_bv : BitVec.ofNat 64 lo +
-        ((BitVec.ofNat 64 hi - BitVec.ofNat 64 lo) >>> 1) =
-        BitVec.ofNat 64 mid := bv64_mid_eq (by omega) (by omega)
-    have helem_bv : base + BitVec.ofNat 64 mid * x3 = base + BitVec.ofNat 64 (mid * size) := by
-      rw [bv64_mul_size_eq mid hx3]
-    wp_erased_enter
-    wp_erased_steps
-    rw [← arm64_logic_entails]
-    refine ProofLib.V4.Tactics.wpOps_callInd_erased_rule_args (A := arm64V4Arch)
-      (envCtx := envCtx) (cfg := cfg) (ab := ab) (onExit := onExit)
-      (tgt := compar)
-      (argVals := [.int .w64 key, .int .w64 (base + BitVec.ofNat 64 (mid * size))])
-      (spec := cmpV4Spec key base size Inv cmpOrd mid) (F := F)
-      rfl
-      (by simp only [ProofLib.V4.envGetList, ProofLib.V4.envGet, List.map,
-            List.getD_cons_zero, List.getD_cons_succ, BitVec.zero_or, hmid_bv, helem_bv])
-      (hInd mid hmid_lt)
-      (by rw [arm64_logic_entails, arm64_logic_sepConj, interpWorld_invShallowState_arch]
-          exact sepConj_mono_left F (pure_sepConj_intro_left rfl (Entails.refl _)))
-      fun rets => ?_
-    simp only [arm64_logic_entails, arm64_logic_sepConj, cmpV4Spec]
-    rw [sepExists_sepConj_left]
-    refine sepExists_elim fun ret => ?_
-    rw [sepConj_assoc]
-    refine pure_sepConj_elim_left fun ⟨hRets, hEq, hLt⟩ => ?_
-    subst hRets
-    rw [← interpWorld_invShallowState_arch Inv]
-    wp_erased_steps
+private def bsearchExt (entry key base compar : BitVec 64) (nmemb size : Nat)
+    (Inv : SepProp) (cmpOrd : Nat → Ordering) : Arm64EnvCtx where
+  symAddr := fun _ => entry
+  calls := fun _ _ _ => False
+  callsInd := fun tgt ccId sp =>
+    tgt = compar ∧ ccId = 1 ∧ ∃ idx, idx < nmemb ∧ sp = cmpV4Spec key base size Inv cmpOrd idx
+  callConvs := bsearch_ccTable
+
+private theorem bsearch_loop_wp
+    {onExit : ProcessOutcome → Prop} (entry key base compar x3 : BitVec 64)
+    (nmemb size : Nat) (Inv : SepProp) (cmpOrd : Nat → Ordering)
+    (hnm_lt : nmemb < 2 ^ 64) (hx3 : x3.toNat = size)
+    (ab : AllocaId → BitVec 64) :
+    let ext := bsearchExt entry key base compar nmemb size Inv cmpOrd
+    let post : List Val → SepProp := fun rets =>
+      matchGprList 1 rets (fun rs =>
+        ⌜rs[0]! = bsearchResPtr base size (pureBsearchOrd cmpOrd 0 nmemb)⌝ ∗ Inv)
+    ∀ (m : Nat) (args : List Val),
+      (∃ₛ lo hi : Nat, ⌜lo < hi ∧ hi ≤ nmemb ∧ hi - lo = m ∧
+        pureBsearchOrd cmpOrd lo hi = pureBsearchOrd cmpOrd 0 nmemb ∧
+        args = [.int .w64 compar, .int .w64 x3, .int .w64 base, .int .w64 key,
+                .int .w64 (BitVec.ofNat 64 hi), .int .w64 (BitVec.ofNat 64 lo),
+                .int .w64 2#64]⌝ ∗ Inv) ⊢
+      wpBlockTerm (progArch arm64V4Arch .erased bsearchProg ext { tlsBase := 0#64 } (fun o _ => onExit o))
+        .erased ext { tlsBase := 0#64 } bsearch_l1 ab post post (fun o _ => onExit o) 4 args := by
+  intro ext post
+  refine wpBlockTerm_loop_gen
+    (A := progArch arm64V4Arch .erased bsearchProg ext { tlsBase := 0#64 } (fun o _ => onExit o))
+    4 _ (fun m args ih => ?_)
+  refine sepExists_elim fun lo => sepExists_elim fun hi => ?_
+  refine pure_sepConj_elim_left fun ⟨hlt, hhi, hmEq, hResEq, hArgs⟩ => ?_
+  subst hArgs
+  let mid := lo + (hi - lo) / 2
+  have hmid_lt : mid < nmemb := by omega
+  have hmid_bv : BitVec.ofNat 64 lo +
+      ((BitVec.ofNat 64 hi - BitVec.ofNat 64 lo) >>> 1) =
+      BitVec.ofNat 64 mid := bv64_mid_eq (by omega) (by omega)
+  have helem_bv : base + BitVec.ofNat 64 mid * x3 = base + BitVec.ofNat 64 (mid * size) := by
+    rw [bv64_mul_size_eq mid hx3]
+  prog_steps_block
+  have hIndMid : (progArch arm64V4Arch .erased bsearchProg ext { tlsBase := 0#64 } (fun o _ => onExit o)).hasCallInd
+      ext compar 1 (cmpV4Spec key base size Inv cmpOrd mid) :=
+    ⟨rfl, rfl, mid, hmid_lt, rfl⟩
+  prog_ind_call! hIndMid => ret
+  · simp only [List.getElem!_cons_zero, List.getElem!_cons_succ, hmid_bv, helem_bv, and_self]
+  · rw [sepConj_emp]
+    refine pure_sepConj_elim_left fun ⟨hEq, hLt⟩ => ?_
+    simp only [List.getElem!_cons_zero] at hEq hLt
     have hShift := bv32_ushiftRight31_eq_slt (ret.truncate 32)
-    have hMod31 : (31#32 : BitVec 32).toNat % 32 = 31 := by decide
+    prog_steps_block
     rcases hOrd : cmpOrd mid with _ | _ | _
     · -- Case `.lt`: recurse on `[lo, mid)` via block 5 → block 3 → (block 7 | block 4)
       rw [hOrd] at hEq hLt
@@ -253,93 +185,112 @@ private theorem bsearch_regionLift
       have hLtT : (ret.truncate 32).slt 0#32 = true := by simpa using hLt
       have hResNext : pureBsearchOrd cmpOrd lo mid = pureBsearchOrd cmpOrd 0 nmemb := by
         rw [← hResEq, pureBsearchOrd_step_lt cmpOrd hlt hOrd]
-      simp only [W.bits, BitVec.sub_zero, hEqF, Bool.false_eq_true, ↓reduceIte, Val.ty,
-        ↓reduceDIte, hMod31, hShift, hLtT, bv32_zext64_trunc32]
+      simp only [hEqF, Bool.false_eq_true, ↓reduceIte, hShift, hLtT]
       rw [ite_eq_right (by decide)]
-      wp_erased_enter; wp_erased_steps
-      rw [ite_eq_left (by decide)]
-      wp_erased_enter; wp_erased_steps
-      rw [hmid_bv, BitVec.zero_or, bv64_ule_ofNat_eq (by omega) (by omega)]
+      prog_steps_block
+      prog_steps_block
+      rw [hmid_bv, bv64_ule_ofNat_eq (by omega) (by omega)]
       by_cases hNext : lo < mid
       · rw [ite_eq_right (by simp [show ¬(mid ≤ lo) by omega])]
-        refine hExit 4 _ emptyWorld (by simp) (Or.inl ⟨rfl, ⟨rfl, hnm_lt, x3, lo, mid,
-          hx3, hNext, by omega, hResNext, rfl⟩, ?_⟩)
-        simp only [loopMeas, BitVec.toNat_ofNat,
-          Nat.mod_eq_of_lt (by omega : mid < 2 ^ 64),
-          Nat.mod_eq_of_lt (by omega : lo < 2 ^ 64)]
-        omega
+        refine Entails.trans ?_ (ih (mid - lo) _ (by omega))
+        refine Entails.trans ?_ (sepExists_intro _ lo)
+        refine Entails.trans ?_ (sepExists_intro _ mid)
+        exact pure_sepConj_intro_left ⟨hNext, by omega, rfl, hResNext, rfl⟩ (Entails.refl _)
       · rw [ite_eq_left (by simp [show mid ≤ lo by omega])]
-        v4_step_all
-        exact hRetZero emptyWorld F rfl (by rw [← hResNext, pureBsearchOrd_of_ge cmpOrd (by omega)])
+        prog_steps
+        have hNone : pureBsearchOrd cmpOrd 0 nmemb = none := by
+          rw [← hResNext, pureBsearchOrd_of_ge cmpOrd (by omega)]
+        simp only [post, matchGprList, hNone, bsearchResPtr, List.getElem!_cons_zero]
+        exact pure_sepConj_intro_left trivial (Entails.refl _)
     · -- Case `.eq`: found at `mid` via block 5 → block 6 → block 8
       rw [hOrd] at hEq
       have hEqT : (ret.truncate 32 == 0#32) = true := by simpa using hEq
       have hResHit : pureBsearchOrd cmpOrd 0 nmemb = some mid := by
         rw [← hResEq, pureBsearchOrd_step_eq cmpOrd hlt hOrd]
-      simp only [W.bits, BitVec.sub_zero, hEqT, ↓reduceIte, Val.ty, ↓reduceDIte]
+      simp only [hEqT, ↓reduceIte]
       rw [ite_eq_right (by decide)]
-      wp_erased_enter; wp_erased_steps
-      rw [ite_eq_right (by decide)]
-      v4_step_all
-      rw [hmid_bv, helem_bv, BitVec.zero_or]
-      exact hRetSome emptyWorld F mid rfl hResHit
+      prog_steps_block
+      prog_steps
+      simp only [post, matchGprList, hResHit, bsearchResPtr, List.getElem!_cons_zero]
+      rw [hmid_bv, helem_bv]
+      exact pure_sepConj_intro_left rfl (Entails.refl _)
     · -- Case `.gt`: recurse on `[mid + 1, hi)` via block 2 → block 3 → (block 7 | block 4)
       rw [hOrd] at hEq hLt
       have hEqF : (ret.truncate 32 == 0#32) = false := by simpa using hEq
       have hLtF : (ret.truncate 32).slt 0#32 = false := by simpa using hLt
       have hResNext : pureBsearchOrd cmpOrd (mid + 1) hi = pureBsearchOrd cmpOrd 0 nmemb := by
         rw [← hResEq, pureBsearchOrd_step_gt cmpOrd hlt hOrd]
-      simp only [W.bits, BitVec.sub_zero, hEqF, Bool.false_eq_true, ↓reduceIte, Val.ty,
-        ↓reduceDIte, hMod31, hShift, hLtF, bv32_zext64_trunc32]
+      simp only [hEqF, Bool.false_eq_true, ↓reduceIte, hShift, hLtF]
       rw [ite_eq_left (by decide)]
-      wp_erased_enter; wp_erased_steps
-      wp_erased_enter; wp_erased_steps
+      prog_steps_block
+      prog_steps_block
       have hmid1 : BitVec.ofNat 64 mid + 1#64 = BitVec.ofNat 64 (mid + 1) :=
         (BitVec.ofNat_add mid 1).symm
       rw [hmid_bv, hmid1, bv64_ule_ofNat_eq (by omega) (by omega)]
       by_cases hNext : mid + 1 < hi
       · rw [ite_eq_right (by simp [show ¬(hi ≤ mid + 1) by omega])]
-        refine hExit 4 _ emptyWorld (by simp) (Or.inl ⟨rfl, ⟨rfl, hnm_lt, x3, mid + 1, hi,
-          hx3, hNext, hhi, hResNext, rfl⟩, ?_⟩)
-        simp only [loopMeas, BitVec.toNat_ofNat,
-          Nat.mod_eq_of_lt (by omega : hi < 2 ^ 64),
-          Nat.mod_eq_of_lt (by omega : mid + 1 < 2 ^ 64)]
-        omega
+        refine Entails.trans ?_ (ih (hi - (mid + 1)) _ (by omega))
+        refine Entails.trans ?_ (sepExists_intro _ (mid + 1))
+        refine Entails.trans ?_ (sepExists_intro _ hi)
+        exact pure_sepConj_intro_left ⟨hNext, hhi, rfl, hResNext, rfl⟩ (Entails.refl _)
       · rw [ite_eq_left (by simp [show hi ≤ mid + 1 by omega])]
-        v4_step_all
-        exact hRetZero emptyWorld F rfl (by rw [← hResNext, pureBsearchOrd_of_ge cmpOrd (by omega)])
-  refine regionLiftTerm_seq
-    (rv₁ := { entry := 0, bodyBlocks := [0, 1, 7, 8], exits := [4] })
-    (midPost := fun b largs w => b = 4 ∧ loopInv largs w) rfl ?_ ?_
-  · intro args w F ⟨hw, x2, x3, hx2, hx3, hargs⟩ hExit
-    simp only [arm64_logic_entails, arm64_logic_sepConj] at hExit ⊢
-    subst hw; subst hargs
-    have hnm_lt : nmemb < 2 ^ 64 := by rw [← hx2]; exact x2.isLt
-    wp_erased_steps
-    by_cases hz : x2 = 0#64
-    · subst hz; rw [ite_eq_left (by decide)]; v4_step_all
-      have hnm0 : nmemb = 0 := by simpa using hx2.symm
-      exact hRetZero emptyWorld F rfl (by rw [hnm0, pureBsearchOrd_of_ge cmpOrd (Nat.le_refl 0)])
-    · have hcond : (x2 == 0#64) = false := beq_eq_false_iff_ne.mpr hz
-      have hpos : 0 < nmemb := by
-        rcases Nat.eq_zero_or_pos nmemb with h0 | hp
-        · exfalso; apply hz; apply BitVec.eq_of_toNat_eq; simp [hx2, h0]
-        · exact hp
-      have hx2_eq : x2 = BitVec.ofNat 64 nmemb := by
-        apply BitVec.eq_of_toNat_eq; simp [hx2, Nat.mod_eq_of_lt hnm_lt]
-      rw [ite_eq_right (by simp [hcond])]
-      wp_erased_enter; wp_erased_steps
-      exact hExit 4 _ emptyWorld (by simp)
-        ⟨rfl, rfl, hnm_lt, x3, 0, nmemb, hx3, hpos, Nat.le_refl _, rfl,
-          by simp [hx2_eq]⟩
-  · intro b hb; simp only [List.mem_singleton] at hb; subst hb
-    exact regionLiftTerm_weaken hLoop (fun _ _ h => h.2) (fun _ _ _ h => nomatch h)
+        prog_steps
+        have hNone : pureBsearchOrd cmpOrd 0 nmemb = none := by
+          rw [← hResNext, pureBsearchOrd_of_ge cmpOrd (by omega)]
+        simp only [post, matchGprList, hNone, bsearchResPtr, List.getElem!_cons_zero]
+        exact pure_sepConj_intro_left trivial (Entails.refl _)
+
+private theorem bsearch_wp
+    {onExit : ProcessOutcome → Prop} (entry key base compar : BitVec 64)
+    (nmemb size : Nat) (Inv : SepProp) (cmpOrd : Nat → Ordering) :
+    let ext := bsearchExt entry key base compar nmemb size Inv cmpOrd
+    ∀ xs : List (BitVec 64), xs.length = 5 →
+      (⌜xs[0]! = key ∧ xs[1]! = base ∧ xs[2]!.toNat = nmemb ∧ xs[3]!.toNat = size ∧
+        xs[4]! = compar⌝ ∗ Inv) ⊢
+      wpProgCall arm64V4Arch .erased bsearchProg ext { tlsBase := 0#64 } (fun o _ => onExit o)
+        0 0 (xs.map (Val.int .w64))
+        (fun rets => matchGprList 1 rets (fun rs =>
+          ⌜rs[0]! = bsearchResPtr base size (pureBsearchOrd cmpOrd 0 nmemb)⌝ ∗ Inv)) := by
+  intro ext xs hLen
+  rcases xs with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | ⟨x4, _ | _⟩⟩⟩⟩⟩ <;>
+    simp at hLen
+  refine pure_sepConj_elim_left fun ⟨hx0, hx1, hx2, hx3, hx4⟩ => ?_
+  simp only [List.getElem!_cons_zero, List.getElem!_cons_succ] at hx0 hx1 hx2 hx3 hx4
+  subst x0 x1 x4
+  have hnm_lt : nmemb < 2 ^ 64 := by rw [← hx2]; exact x2.isLt
+  prog_inline
+  intro ab _
+  prog_steps_block
+  by_cases hz : x2 = 0#64
+  · subst hz
+    rw [ite_eq_left (by decide)]
+    prog_steps
+    have hnm0 : nmemb = 0 := by simpa using hx2.symm
+    have hNone : pureBsearchOrd cmpOrd 0 nmemb = none := by
+      rw [hnm0, pureBsearchOrd_of_ge cmpOrd (Nat.le_refl 0)]
+    simp only [matchGprList, hNone, bsearchResPtr, List.getElem!_cons_zero]
+    exact pure_sepConj_intro_left trivial (Entails.refl _)
+  · have hcond : (x2 == 0#64) = false := beq_eq_false_iff_ne.mpr hz
+    have hpos : 0 < nmemb := by
+      rcases Nat.eq_zero_or_pos nmemb with h0 | hp
+      · exfalso; apply hz; apply BitVec.eq_of_toNat_eq; simp [hx2, h0]
+      · exact hp
+    have hx2_eq : x2 = BitVec.ofNat 64 nmemb := by
+      apply BitVec.eq_of_toNat_eq; simp [hx2, Nat.mod_eq_of_lt hnm_lt]
+    rw [ite_eq_right (by simp [hcond])]
+    prog_steps_block
+    refine Entails.trans ?_
+      (bsearch_loop_wp entry key base compar x3 nmemb size Inv cmpOrd hnm_lt hx3 ab nmemb _)
+    refine Entails.trans ?_ (sepExists_intro _ 0)
+    refine Entails.trans ?_ (sepExists_intro _ nmemb)
+    exact pure_sepConj_intro_left ⟨hpos, Nat.le_refl _, by omega, rfl, by simp [hx2_eq]⟩
+      (Entails.refl _)
 
 /-! ## 3. Public Template Theorems -/
 
 public section
 
-/-- Arbitrary-`CodeAtom` V4 Shallow proof for `bsearch` (`0` relocations, `NoTpidr`,
+/-- Arbitrary-`CodeAtom` ProofLib V5 proof for `bsearch` (`0` relocations, `NoTpidr`,
     symbolic comparator stack `cmpStack` with total `stackNeed := 96 + cmpStack`). -/
 theorem bsearch_codeAtom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {atom : CodeAtom}
@@ -351,85 +302,50 @@ theorem bsearch_codeAtom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
     (hMatch : matchesNoRelocAtom bsearchCanonAtom atom = true := by decide) :
     AbiCallOk onExit (pl.atomAddr atom.id) ctx
       (bsearchSpec key base compar nmemb size cmpStack Inv cmpOrd) := by
-  let envCtx : Arm64EnvCtx := {
-    symAddr := fun _ => 0#64
-    calls := fun _ _ _ => False
-    callsInd := fun tgt ccId sp =>
-      tgt = compar ∧ ccId = 1 ∧ ∃ idx, idx < nmemb ∧ sp = cmpV4Spec key base size Inv cmpOrd idx
-    callConvs := bsearch_ccTable
-  }
-  have hLower : Arm64AbiLowerSoundTermNoTpidr onExit (pl.atomAddr atom.id) ctx envCtx
-      bsearch_cc (96 + cmpStack) .sysv bsearch_l1 :=
-    (arm64AtomBridge_abiLowerSoundTermNoTpidrWith onExit bsearchCanonAtom
-      (constAtomAddrPlacement atom.id pl) ctx bsearch_ccTable bsearch_cc bsearch_hints bsearch_l1
-      envCtx cmpStack (fun _ => 0)
-      (by rfl)
-      (by intro l hl; exact hl)
-      (Entails.trans hcode (codeAtomLoaded_of_matchesNoRelocAtom rfl rfl hMatch))
-      (Entails.trans (affine_elim _) (atomVeneersLoaded_of_noRelocs rfl))
-      bsearch_atom_ok
-      bsearch_no_tpidr
-      (by intro _ h; cases h)
-      (by intro _ _ _ _ h; cases h)
-      (hIndCalls := fun desc calleeCc targetPc spec hDesc hLookup hCall => by
-        simp only [bsearch_hints, List.mem_singleton] at hDesc
-        subst hDesc
-        have hCc : calleeCc = tplCc2_1 := by
-          have : bsearch_ccTable.lookup 1 = some tplCc2_1 := rfl
-          rw [this] at hLookup; exact (Option.some.inj hLookup).symm
-        subst hCc
-        rcases hCall with ⟨rfl, _, idx, hIdx, rfl⟩
-        refine ⟨cmpStack, CallSig.c 2 1 cmpStack .sysv, Nat.le_refl _,
-          callConvToCallSig?_tplCc2_1 cmpStack, ?_⟩
-        refine fnSpecAt_of_abiCallOk_v4 (callConvToCallSig?_tplCc2_1 cmpStack)
-          (Nat.le_refl _) (fun rb => ?_) (fun _ rb' => ?_) (hcmp idx hIdx)
-        · change (⌜[Val.int .w64 rb.x0, Val.int .w64 rb.x1] =
-              [Val.int .w64 key, Val.int .w64 (base + BitVec.ofNat 64 (idx * size))]⌝ ∗ Inv) ⊢
-            (⌜rb.x0 = key ∧ rb.x1 = base + BitVec.ofNat 64 (idx * size)⌝ ∗ Inv)
-          refine pure_sepConj_elim_left fun hEq => pure_sepConj_intro_left ?_ (Entails.refl _)
-          simp only [List.cons.injEq, Val.int.injEq, heq_eq_eq, true_and, and_true] at hEq
-          exact ⟨hEq.1, hEq.2⟩
-        · change (⌜(rb'.x0.truncate 32 == 0#32) = decide (cmpOrd idx = .eq) ∧
-              (rb'.x0.truncate 32).slt 0#32 = decide (cmpOrd idx = .lt)⌝ ∗ Inv) ⊢
-            (∃ₛ ret : BitVec 64,
-              ⌜[Val.int .w64 rb'.x0] = [Val.int .w64 ret] ∧
-                (ret.truncate 32 == 0#32) = decide (cmpOrd idx = .eq) ∧
-                (ret.truncate 32).slt 0#32 = decide (cmpOrd idx = .lt)⌝ ∗ Inv)
-          refine pure_sepConj_elim_left fun ⟨hE, hL⟩ => ?_
-          refine Entails.trans ?_ (sepExists_intro _ rb'.x0)
-          exact pure_sepConj_intro_left ⟨rfl, hE, hL⟩ (Entails.refl _))).forget
-  have hAbi := abiCallOk_of_regionLiftTerm_noTpidr_noAllocas
-    (stSpec := invShallowState Inv)
-    (callSpec := bsearchV4Spec key base compar nmemb size Inv cmpOrd)
-    rfl rfl rfl hLower
-    (fun args => by
-      dsimp only [bsearchV4Spec]
-      refine pure_sepConj_elim_left fun hArgs => ?_
-      refine Entails.trans ?_ (sepExists_intro _ emptyWorld)
-      rw [interpWorld_invShallowState]
-      exact pure_sepConj_intro_left ⟨rfl, hArgs⟩ (Entails.refl _))
-    (fun _ _ => bsearch_regionLift (fun idx hIdx => ⟨rfl, rfl, idx, hIdx, rfl⟩))
-  refine AbiCallOk.conseq
-    (spec := V4CallSpec.toAbiSpec bsearch_cc (96 + cmpStack)
-      (bsearchV4Spec key base compar nmemb size Inv cmpOrd))
-    (Nat.le_refl _) (fun rb => ?_) (fun _ rb' => ?_) hAbi
-  · change (⌜rb.x0 = key ∧ rb.x1 = base ∧ rb.x2.toNat = nmemb ∧ rb.x3.toNat = size ∧
-        rb.x4 = compar⌝ ∗ Inv) ⊢
-      (⌜∃ x2 x3 : BitVec 64, x2.toNat = nmemb ∧ x3.toNat = size ∧
-        [Val.int .w64 rb.x0, Val.int .w64 rb.x1, Val.int .w64 rb.x2, Val.int .w64 rb.x3,
-          Val.int .w64 rb.x4] =
-        [Val.int .w64 key, Val.int .w64 base, Val.int .w64 x2, Val.int .w64 x3,
-          Val.int .w64 compar]⌝ ∗ Inv)
-    refine pure_sepConj_elim_left fun ⟨h0, h1, h2, h3, h4⟩ =>
-      pure_sepConj_intro_left ⟨rb.x2, rb.x3, h2, h3, by simp [h0, h1, h4]⟩ (Entails.refl _)
-  · change (⌜[Val.int .w64 rb'.x0] =
-        [Val.int .w64 (bsearchResPtr base size (pureBsearchOrd cmpOrd 0 nmemb))]⌝ ∗ Inv) ⊢
-      (⌜rb'.x0 = bsearchResPtr base size (pureBsearchOrd cmpOrd 0 nmemb)⌝ ∗ Inv)
-    refine pure_sepConj_elim_left fun hRet => pure_sepConj_intro_left ?_ (Entails.refl _)
-    simp only [List.cons.injEq, Val.int.injEq, heq_eq_eq, true_and, and_true] at hRet
-    exact hRet
+  let ext := bsearchExt (pl.atomAddr atom.id) key base compar nmemb size Inv cmpOrd
+  have hCc0 : bsearch_ccTable.lookup 0 = some bsearch_cc := by decide
+  have hCc0' : bsearch_ccTable.lookup 0 = some (aapcs64CallConv 5 1 0 0 false) := by decide
+  have hLinked : Arm64ProgLinked onExit ctx bsearchProg ext (fun _ => 96 + cmpStack) .sysv :=
+    arm64ProgLinked_single
+      (by intro _ _ _ _ _ hCall; cases hCall)
+      hCc0
+      (fun envCtx _ hInd _ _ =>
+        (arm64AtomBridge_abiLowerSoundTermNoTpidrWith onExit bsearchCanonAtom
+          (constAtomAddrPlacement atom.id pl) ctx bsearch_ccTable bsearch_cc bsearch_hints bsearch_l1
+          envCtx cmpStack (fun _ => 0)
+          (by decide)
+          (by intro l hl; exact hl)
+          (Entails.trans hcode (codeAtomLoaded_of_matchesNoRelocAtom rfl rfl hMatch))
+          (Entails.trans (by sep_cancel) (atomVeneersLoaded_of_noRelocs rfl))
+          bsearch_atom_ok
+          bsearch_no_tpidr
+          (by intro _ h; cases h)
+          (by intro _ _ _ _ h; cases h)
+          (hIndCalls := fun desc calleeCc targetPc spec hDesc hLookup hCall => by
+            simp only [bsearch_hints, List.mem_singleton] at hDesc
+            subst hDesc
+            have hCc : calleeCc = aapcs64CallConv 2 1 0 0 false := by
+              have : bsearch_ccTable.lookup 1 = some (aapcs64CallConv 2 1 0 0 false) := by decide
+              rw [this] at hLookup; exact (Option.some.inj hLookup).symm
+            subst hCc
+            rw [hInd] at hCall
+            rcases hCall with ⟨hTgt, _, idx, hIdx, rfl⟩
+            subst hTgt
+            exact ⟨cmpStack, CallSig.c 2 1 cmpStack .sysv, Nat.le_refl _,
+              callConvToCallSig?_aapcs64C 2 1 cmpStack .sysv (by omega) (by omega),
+              cmp_fnSpecAt key base targetPc size cmpStack Inv cmpOrd idx (hcmp idx hIdx)⟩)).forget)
+  exact abiCallOk_of_wpProgCall_gpr (tp := 0#64) hLinked
+    hCc0'
+    (Nat.le_refl _)
+    (fun xs => ⌜xs[0]! = key ∧ xs[1]! = base ∧ xs[2]!.toNat = nmemb ∧ xs[3]!.toNat = size ∧
+      xs[4]! = compar⌝ ∗ Inv)
+    (fun _ rs => ⌜rs[0]! = bsearchResPtr base size (pureBsearchOrd cmpOrd 0 nmemb)⌝ ∗ Inv)
+    (fun rb => by simp [aapcs64GprVals, bsearchSpec]; exact Entails.refl _)
+    (fun rb rb' => by simp [aapcs64GprVals, bsearchSpec]; exact Entails.refl _)
+    (fun xs hLen => Entails.trans (by sep_cancel)
+      (bsearch_wp (pl.atomAddr atom.id) key base compar nmemb size Inv cmpOrd xs hLen))
 
-/-- `AtomId`-parametric V4 proof for `bsearch` over `bsearchAtomOf id`. -/
+/-- `AtomId`-parametric ProofLib V5 proof for `bsearch` over `bsearchAtomOf id`. -/
 theorem bsearch_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {id : AtomId}
     (hcode : ctx ⊢ CodeAtomLoaded (bsearchAtomOf id) pl)
@@ -442,7 +358,7 @@ theorem bsearch_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   bsearch_codeAtom_ok hcode key base compar nmemb size cmpStack Inv cmpOrd hcmp
     (matches_bsearchAtomOf id)
 
-/-- Symbol-address V4 proof for `bsearch` over any matching `CodeAtom`. -/
+/-- Symbol-address ProofLib V5 proof for `bsearch` over any matching `CodeAtom`. -/
 theorem bsearch_codeAtom_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {atom : CodeAtom}
     (hsym : pl.symAddr "bsearch" = pl.atomAddr atom.id)
@@ -457,7 +373,7 @@ theorem bsearch_codeAtom_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
   rw [hsym]
   exact bsearch_codeAtom_ok hcode key base compar nmemb size cmpStack Inv cmpOrd hcmp hMatch
 
-/-- Symbol-address V4 proof for `bsearch` over `bsearchAtomOf id`. -/
+/-- Symbol-address ProofLib V5 proof for `bsearch` over `bsearchAtomOf id`. -/
 theorem bsearch_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {id : AtomId}
     (hsym : pl.symAddr "bsearch" = pl.atomAddr id)

@@ -376,6 +376,126 @@ private example : ∃ P : SepProp, smokeLoadedCtx ⊢ P := by
 
 end ExtractLoadedCtxCacheTests
 
+/-! ## 8. Concurrent Async Multi-Theorem `extract_loaded_ctx` Cache Regression Tests -/
+
+section ExtractLoadedCtxAsyncCacheTests
+
+private def smokeAsyncLeaf (i : Nat) : SepProp :=
+  ptsTo (0x300000#64 + BitVec.ofNat 64 (8 * i)) .discarded (u64le i)
+
+private def smokeAsyncTree (off : Nat) : Nat → SepProp
+  | 0 => smokeAsyncLeaf off
+  | d + 1 => smokeAsyncTree off d ∗ smokeAsyncTree (off + 2 ^ d) d
+
+private theorem smokeAsyncTree_pers (off : Nat) : ∀ d, SepPersistent (smokeAsyncTree off d)
+  | 0 => by unfold smokeAsyncTree smokeAsyncLeaf; infer_instance
+  | d + 1 => by
+    unfold smokeAsyncTree
+    haveI := smokeAsyncTree_pers off d
+    haveI := smokeAsyncTree_pers (off + 2 ^ d) d
+    infer_instance
+
+-- 64-leaf balanced persistent context shared across 8 independent async theorems.
+private def smokeAsyncCtx : SepProp :=
+  smokeAsyncTree 0 6
+
+private theorem smokeAsyncCtx_pers : SepPersistent smokeAsyncCtx := by
+  unfold smokeAsyncCtx
+  exact smokeAsyncTree_pers 0 6
+attribute [local instance] smokeAsyncCtx_pers
+
+-- Unfolded 64-leaf balanced context (mirrors `elab_static_carve`'s generated `LoadedCtx` shape).
+private def smokeAsyncFlatCtx : SepProp :=
+  (((smokeAsyncLeaf 0 ∗ smokeAsyncLeaf 1) ∗ (smokeAsyncLeaf 2 ∗ smokeAsyncLeaf 3)) ∗
+   ((smokeAsyncLeaf 4 ∗ smokeAsyncLeaf 5) ∗ (smokeAsyncLeaf 6 ∗ smokeAsyncLeaf 7))) ∗
+  (((smokeAsyncLeaf 8 ∗ smokeAsyncLeaf 9) ∗ (smokeAsyncLeaf 10 ∗ smokeAsyncLeaf 11)) ∗
+   ((smokeAsyncLeaf 12 ∗ smokeAsyncLeaf 13) ∗ (smokeAsyncLeaf 14 ∗ smokeAsyncLeaf 15))) ∗
+  (((smokeAsyncLeaf 16 ∗ smokeAsyncLeaf 17) ∗ (smokeAsyncLeaf 18 ∗ smokeAsyncLeaf 19)) ∗
+   ((smokeAsyncLeaf 20 ∗ smokeAsyncLeaf 21) ∗ (smokeAsyncLeaf 22 ∗ smokeAsyncLeaf 23))) ∗
+  (((smokeAsyncLeaf 24 ∗ smokeAsyncLeaf 25) ∗ (smokeAsyncLeaf 26 ∗ smokeAsyncLeaf 27)) ∗
+   ((smokeAsyncLeaf 28 ∗ smokeAsyncLeaf 29) ∗ (smokeAsyncLeaf 30 ∗ smokeAsyncLeaf 31))) ∗
+  (((smokeAsyncLeaf 32 ∗ smokeAsyncLeaf 33) ∗ (smokeAsyncLeaf 34 ∗ smokeAsyncLeaf 35)) ∗
+   ((smokeAsyncLeaf 36 ∗ smokeAsyncLeaf 37) ∗ (smokeAsyncLeaf 38 ∗ smokeAsyncLeaf 39))) ∗
+  (((smokeAsyncLeaf 40 ∗ smokeAsyncLeaf 41) ∗ (smokeAsyncLeaf 42 ∗ smokeAsyncLeaf 43)) ∗
+   ((smokeAsyncLeaf 44 ∗ smokeAsyncLeaf 45) ∗ (smokeAsyncLeaf 46 ∗ smokeAsyncLeaf 47))) ∗
+  (((smokeAsyncLeaf 48 ∗ smokeAsyncLeaf 49) ∗ (smokeAsyncLeaf 50 ∗ smokeAsyncLeaf 51)) ∗
+   ((smokeAsyncLeaf 52 ∗ smokeAsyncLeaf 53) ∗ (smokeAsyncLeaf 54 ∗ smokeAsyncLeaf 55))) ∗
+  (((smokeAsyncLeaf 56 ∗ smokeAsyncLeaf 57) ∗ (smokeAsyncLeaf 58 ∗ smokeAsyncLeaf 59)) ∗
+   ((smokeAsyncLeaf 60 ∗ smokeAsyncLeaf 61) ∗ (smokeAsyncLeaf 62 ∗ smokeAsyncLeaf 63)))
+
+private theorem smokeAsyncFlatCtx_pers : SepPersistent smokeAsyncFlatCtx := by
+  unfold smokeAsyncFlatCtx smokeAsyncLeaf
+  infer_instance
+attribute [local instance] smokeAsyncFlatCtx_pers
+
+private theorem smoke_async_extract_0 : smokeAsyncFlatCtx ⊢ smokeAsyncLeaf 0 := by extract_loaded_ctx
+private theorem smoke_async_extract_1 : smokeAsyncFlatCtx ⊢ smokeAsyncLeaf 9 := by extract_loaded_ctx
+private theorem smoke_async_extract_2 : smokeAsyncFlatCtx ⊢ smokeAsyncLeaf 18 := by extract_loaded_ctx
+private theorem smoke_async_extract_3 : smokeAsyncFlatCtx ⊢ smokeAsyncLeaf 27 := by extract_loaded_ctx
+private theorem smoke_async_extract_4 : smokeAsyncFlatCtx ⊢ smokeAsyncLeaf 36 := by extract_loaded_ctx
+private theorem smoke_async_extract_5 : smokeAsyncFlatCtx ⊢ smokeAsyncLeaf 45 := by extract_loaded_ctx
+private theorem smoke_async_extract_6 : smokeAsyncFlatCtx ⊢ smokeAsyncLeaf 54 := by extract_loaded_ctx
+private theorem smoke_async_extract_7 : smokeAsyncFlatCtx ⊢ smokeAsyncLeaf 63 := by extract_loaded_ctx
+
+-- Concurrent single-flight cache verification: spawn 8 parallel `IO.asTask` threads calling
+-- `extractLoadedCtxCore` on a fresh 64-leaf context (`smokeAsyncRaceCtx`) and assert that the
+-- persistent-tree index is built exactly once across all racing tasks.
+private def smokeAsyncRaceCtx : SepProp :=
+  (((smokeAsyncLeaf 0 ∗ smokeAsyncLeaf 1) ∗ (smokeAsyncLeaf 2 ∗ smokeAsyncLeaf 3)) ∗
+   ((smokeAsyncLeaf 4 ∗ smokeAsyncLeaf 5) ∗ (smokeAsyncLeaf 6 ∗ smokeAsyncLeaf 7))) ∗
+  (((smokeAsyncLeaf 8 ∗ smokeAsyncLeaf 9) ∗ (smokeAsyncLeaf 10 ∗ smokeAsyncLeaf 11)) ∗
+   ((smokeAsyncLeaf 12 ∗ smokeAsyncLeaf 13) ∗ (smokeAsyncLeaf 14 ∗ smokeAsyncLeaf 15))) ∗
+  (((smokeAsyncLeaf 16 ∗ smokeAsyncLeaf 17) ∗ (smokeAsyncLeaf 18 ∗ smokeAsyncLeaf 19)) ∗
+   ((smokeAsyncLeaf 20 ∗ smokeAsyncLeaf 21) ∗ (smokeAsyncLeaf 22 ∗ smokeAsyncLeaf 23))) ∗
+  (((smokeAsyncLeaf 24 ∗ smokeAsyncLeaf 25) ∗ (smokeAsyncLeaf 26 ∗ smokeAsyncLeaf 27)) ∗
+   ((smokeAsyncLeaf 28 ∗ smokeAsyncLeaf 29) ∗ (smokeAsyncLeaf 30 ∗ smokeAsyncLeaf 31))) ∗
+  (((smokeAsyncLeaf 32 ∗ smokeAsyncLeaf 33) ∗ (smokeAsyncLeaf 34 ∗ smokeAsyncLeaf 35)) ∗
+   ((smokeAsyncLeaf 36 ∗ smokeAsyncLeaf 37) ∗ (smokeAsyncLeaf 38 ∗ smokeAsyncLeaf 39))) ∗
+  (((smokeAsyncLeaf 40 ∗ smokeAsyncLeaf 41) ∗ (smokeAsyncLeaf 42 ∗ smokeAsyncLeaf 43)) ∗
+   ((smokeAsyncLeaf 44 ∗ smokeAsyncLeaf 45) ∗ (smokeAsyncLeaf 46 ∗ smokeAsyncLeaf 47))) ∗
+  (((smokeAsyncLeaf 48 ∗ smokeAsyncLeaf 49) ∗ (smokeAsyncLeaf 50 ∗ smokeAsyncLeaf 51)) ∗
+   ((smokeAsyncLeaf 52 ∗ smokeAsyncLeaf 53) ∗ (smokeAsyncLeaf 54 ∗ smokeAsyncLeaf 55))) ∗
+  (((smokeAsyncLeaf 56 ∗ smokeAsyncLeaf 57) ∗ (smokeAsyncLeaf 58 ∗ smokeAsyncLeaf 59)) ∗
+   ((smokeAsyncLeaf 60 ∗ smokeAsyncLeaf 61) ∗ (smokeAsyncLeaf 62 ∗ smokeAsyncLeaf 63)))
+
+private theorem smokeAsyncRaceCtx_pers : SepPersistent smokeAsyncRaceCtx := by
+  unfold smokeAsyncRaceCtx smokeAsyncLeaf
+  infer_instance
+attribute [local instance] smokeAsyncRaceCtx_pers
+
+open Lean Meta Elab Command in
+run_cmd liftTermElabM do
+  let coreCtx ← readThe Lean.Core.Context
+  let coreSt ← getThe Lean.Core.State
+  let metaCtx ← readThe Lean.Meta.Context
+  let metaSt ← getThe Lean.Meta.State
+  let beforeBuilds ← StaticCarveCore.getPersistentTreeIndexBuildCount
+  let mut tasks : Array (Task (Except IO.Error Unit)) := #[]
+  for i in [0:8] do
+    let leafIdx := i * 8 + i
+    let goalTy := mkApp2 (mkConst ``AtomSep.Entails)
+      (mkConst ``smokeAsyncRaceCtx)
+      (mkApp (mkConst ``smokeAsyncLeaf) (mkNatLit leafIdx))
+    let t ← IO.asTask (prio := .dedicated) do
+      let act : MetaM Unit := do
+        let mv ← mkFreshExprMVar goalTy
+        AtomSep.Process.extractLoadedCtxCore mv.mvarId!
+        unless ← mv.mvarId!.isAssigned do
+          throwError "concurrent extract_loaded_ctx did not assign goal"
+      let ((_, _), _) ← (act.run metaCtx metaSt).toIO coreCtx coreSt
+      Pure.pure ()
+    tasks := tasks.push t
+  for t in tasks do
+    match t.get with
+    | .ok () => Pure.pure ()
+    | .error err => throwError "concurrent extract_loaded_ctx task failed: {err}"
+  let afterBuilds ← StaticCarveCore.getPersistentTreeIndexBuildCount
+  let delta := afterBuilds - beforeBuilds
+  if delta != 1 then
+    throwError "expected single-flight cache to build PersistentTreeIndex exactly once across 8 concurrent tasks, got {delta} builds"
+
+end ExtractLoadedCtxAsyncCacheTests
+
 end AtomSep.Process.StaticCarveSmoke
 
 end SmokeTest

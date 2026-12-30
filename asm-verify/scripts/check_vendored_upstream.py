@@ -39,22 +39,7 @@ class VendoredLibSpec:
     required_readme_substrings: tuple[str, ...]
 
 
-SPECS: tuple[VendoredLibSpec, ...] = (
-    VendoredLibSpec(
-        name="iris-lean",
-        vendor_rel_dir="third_party/iris-lean-077ececc",
-        upstream_url="https://github.com/leanprover-community/iris-lean.git",
-        upstream_sha="077ececcc1b7b3afb2d88b3b7f9f13119863fd59",
-        upstream_lean_subdir="Iris",
-        verbatim_files=("LICENSE", "NOTICE"),
-        required_readme_substrings=(
-            "https://github.com/leanprover-community/iris-lean",
-            "077ececcc1b7b3afb2d88b3b7f9f13119863fd59",
-            "Apache",
-            "https://gitlab.mpi-sws.org/iris/iris/",
-        ),
-    ),
-)
+SPECS: tuple[VendoredLibSpec, ...] = ()
 
 MOD_TABLE_ROW_RE = re.compile(r"^\|\s*`([^`]+\.lean)`\s*\|")
 GOOGLE_MARKER_PREFIX = "-- Modified by Google LLC: "
@@ -282,6 +267,8 @@ def main() -> int:
             print(f"ERROR: {err}", file=sys.stderr)
         return 1
 
+    if not summaries:
+        print("OK: no vendored Lean libraries configured")
     for s in summaries:
         print(f"OK: {s}")
     return 0

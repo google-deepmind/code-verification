@@ -570,8 +570,7 @@ private theorem handshakeDecPrekey_matchingPathB_for {pops : CliProtocolModelOps
          evalRes = .ok (pt, stStores.identityOwn, stStores.identityPeers,
            stStores.kyberOneTime, stStores.kyberLastResort, stStores.oneTime, stStores.sessions) ∧
          CommitStoresValid tree stStores ∧
-         fsView { initFsState (cliProcessInputs inp) with
-           tree := commitStoresTree tree stStores } =
+         fsView ((initFsState (cliProcessInputs inp)).setTree (commitStoresTree tree stStores)) =
            filesOf (inp.files ++ encodeDirFor realPEParams aA aB st')) := by
   intro peerAddr myAddr inp tree entries rName rDev lName lDev evalRes
   obtain ⟨⟨g₀, hR, hp_party, hsess⟩, hg_party, _⟩ := hdom.1 x g hs
@@ -699,16 +698,13 @@ private theorem handshakeDecPrekey_nonMatching_typed_for {pops : CliProtocolMode
            stStores.kyberOneTime, stStores.kyberLastResort, stStores.oneTime, stStores.sessions) ∧
          CommitStoresValid tree stStores ∧
          (st.session = none →
-           fsView { initFsState (cliProcessInputs inp) with
-             tree := commitStoresTree tree stStores } =
+           fsView ((initFsState (cliProcessInputs inp)).setTree (commitStoresTree tree stStores)) =
              filesOf (inp.files ++ encodeDirFor realPEParams aA aB st')) ∧
          (∀ x g, st.session = some (x, g) →
-           fsView { initFsState (cliProcessInputs inp) with
-             tree := commitStoresTree tree stStores }
+           fsView ((initFsState (cliProcessInputs inp)).setTree (commitStoresTree tree stStores))
              (sessionFile peerAddr) = some (noMatchRecordBytes x g x' g') ∧
            ∀ q, normalizePath q ≠ normalizePath (sessionFile peerAddr) →
-             fsView { initFsState (cliProcessInputs inp) with
-               tree := commitStoresTree tree stStores } q =
+             fsView ((initFsState (cliProcessInputs inp)).setTree (commitStoresTree tree stStores)) q =
                filesOf (inp.files ++ encodeDirFor realPEParams aA aB st') q)) := by
   intro peerAddr myAddr inp tree entries rName rDev lName lDev evalRes
   set curr := st.session.map fun (x, g) => ProtoSessionData.ofSession (pqSessionOf x g)
@@ -896,8 +892,7 @@ private theorem handshakeDecPrekey_validMatch_for {pops : CliProtocolModelOps} {
          evalRes = .ok (pt, stStores.identityOwn, stStores.identityPeers,
            stStores.kyberOneTime, stStores.kyberLastResort, stStores.oneTime, stStores.sessions) ∧
          CommitStoresValid tree stStores ∧
-         fsView { initFsState (cliProcessInputs inp) with
-           tree := commitStoresTree tree stStores } =
+         fsView ((initFsState (cliProcessInputs inp)).setTree (commitStoresTree tree stStores)) =
            filesOf (inp.files ++ encodeDirFor realPEParams aA aB st')) := by
   cases hs : st.session with
   | none =>
@@ -957,8 +952,7 @@ private theorem cliExec_prekey_model_for {pops : CliProtocolModelOps} {sops : Cl
            evalRes = .ok (pt, stStores.identityOwn, stStores.identityPeers,
              stStores.kyberOneTime, stStores.kyberLastResort, stStores.oneTime, stStores.sessions) ∧
            CommitStoresValid tree stStores ∧
-           fsView { initFsState (cliProcessInputs inp) with
-             tree := commitStoresTree tree stStores } =
+           fsView ((initFsState (cliProcessInputs inp)).setTree (commitStoresTree tree stStores)) =
              filesOf (inp.files ++ encodeDirFor realPEParams aA aB st'))) :
     let hops := concreteHrmModelOps pops sops initPhys initSlots hrmPhys hrmSlots hrmStack
     let inp := pqRecvInputsFor realPEParams aA aB st (wirePrekey :: body) rc
@@ -1056,7 +1050,7 @@ private theorem cliExec_validOver_for {pops : CliProtocolModelOps} {sops : CliSt
     obtain ⟨stS, x', g', hs0, hs_m, hev, _, _, hover⟩ := hbr
     obtain ⟨hsess_at, hexcept⟩ := hover x g hs
     let fs0 := initFsState (cliProcessInputs (pqRecvInputsFor realPEParams aA aB st (wirePrekey :: body) rc))
-    have ho : o = .exited 0 pt (fsView { fs0 with tree := commitStoresTree fs0.tree stS }) := by
+    have ho : o = .exited 0 pt (fsView (fs0.setTree (commitStoresTree fs0.tree stS))) := by
       rw [h.2, hev]; dsimp only; rw [stores_rebuild_eq stS hs0]
     rw [ho]; constructor
     · unfold OutcomeMatchesModelExceptPathFor pqxdhExpectedOutcomeFor observe; dsimp only [Option.map]
@@ -1924,7 +1918,7 @@ private def KeygenCommitEntryOk (dirBytes k v : List (BitVec 8)) : Prop :=
   1 ≤ k.length ∧ k.length ≤ 250 ∧ dirBytes.length ≤ 32 ∧ 0#8 ∉ dirBytes ∧ 0#8 ∉ k ∧
   v.length ≤ FS_SAFE_MAX_FILESIZE ∧ ValidRelFilePath s ∧ IsKeygenFilePath q ∧
   (∀ t : FsTree, StdFsTree t → (∀ d ∈ keygenDirPaths, t.entries d = some .dir) → t.entries q ≠ some .dir →
-    resolveAtPath ({ tree := t } : FsState) AT_FDCWD_W32 s (followLast := true) =
+    resolveAtPath (FsState.ofTree t) AT_FDCWD_W32 s (followLast := true) =
       .ok (some (AtomSep.parentDir q), some q, t.lookupName q) ∧
     t.entries (AtomSep.parentDir q) = some .dir) ∧
   (∀ pref ∈ (FsPath.nonEmptyPrefixes q).dropLast, pref ∈ keygenDirPaths)
@@ -2222,7 +2216,7 @@ private theorem keygenStoresFinal_commit_and_fsView (P : Party) (addr : Address)
     let kgSt := keygenStoresFinal (bytesOfString addr.name) (BitVec.ofNat 8 addr.device) n t.toList
     let (st, pub) := pqKeygenModel realPEParams realXeddsaSignVec P n t
     CommitStoresValidBounded KEYGEN_MAX_COMMIT_ENTRIES fs0.tree kgSt ∧
-    fsView { fs0 with tree := commitStoresTree fs0.tree kgSt } =
+    fsView (fs0.setTree (commitStoresTree fs0.tree kgSt)) =
       filesOf (encodeKeygenOutFor realPEParams addr st pub t.toList) := by
   intro kgSt; dsimp only
   let st := (pqKeygenModel realPEParams realXeddsaSignVec P n t).1
@@ -2447,7 +2441,7 @@ theorem cli_bridge_keygen_for_ok {elf : ElfImage}
         CommitStoresValidBounded KEYGEN_MAX_COMMIT_ENTRIES fs0.tree
           (keygenStoresFinal (bytesOfString addr.name) (BitVec.ofNat 8 addr.device) n t.toList) →
         OutcomeOrExcusedAbort (CliReachesSampleNttStuckKeygen elf) (cliRun elf) inp
-          (· = .exited 0 [] (fsView { fs0 with tree := tree' }))) :
+          (· = .exited 0 [] (fsView (fs0.setTree tree')))) :
     CliSpecPqxdhKeygenForOrExcusedAbort (CliReachesSampleNttStuckKeygen elf) (cliRun elf) realPEParams := by
   intro P addr n haddr hn t
   obtain ⟨hcv, hfs⟩ := keygenStoresFinal_commit_and_fsView P addr haddr n hn t _
@@ -2471,7 +2465,7 @@ theorem cli_bridge_keygen_for_inputsEquiv_ok {elf : ElfImage}
         CommitStoresValidBounded KEYGEN_MAX_COMMIT_ENTRIES fs0.tree
           (keygenStoresFinal (bytesOfString addr.name) (BitVec.ofNat 8 addr.device) n t.toList) →
         OutcomeOrExcusedAbort (CliReachesSampleNttStuckKeygen elf) (cliRun elf) i
-          (· = .exited 0 [] (fsView { fs0 with tree := tree' }))) :
+          (· = .exited 0 [] (fsView (fs0.setTree tree')))) :
     ∀ (P : Party) (addr : Address) (n : Nat),
       ValidCliAddress addr → n ≤ 100 →
       ∀ (t : List.Vector (BitVec 8) (keygenTapeLen n)) (i : Inputs),

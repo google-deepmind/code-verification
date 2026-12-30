@@ -27,11 +27,11 @@ open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecDirect (
   ElfFullValidElf elfFullValidElf_of_desc_ok
 )
 open Symbolic.BugInjection.Disproofs.Impl.MutantParse (
-  mutantCliElfDesc_ok mutantCliElf_parse
+  mutantCliElfDesc_ok mutantCliElf_parse mutantCliElfBaseSegs_lookup
 )
 
 theorem skrSpec_valid : ElfFullValidElf mutantCliElfAddrs mutantCliElfImage BaseFull.skrSpec :=
-  elfFullValidElf_of_desc_ok mutantCliElf_parse mutantCliElfDesc_ok
+  elfFullValidElf_of_desc_ok mutantCliElf_parse mutantCliElfDesc_ok mutantCliElfBaseSegs_lookup
 
 end
 

@@ -9,9 +9,9 @@
 //!
 //! - **Role**: developer proof tooling `[OUTSIDE TCB]`.
 //! - **Subcommands**:
-//!   - `lean-sig bv-extract <FILE> [--out-dir <DIR>] [--json] [--timeout <S>] [--overlay <DIR>] [--from-diag <PATH>]`
-//!   - `lean-sig bv-discharge <FILE> [--out-dir <DIR>] [--workers <N>] [--tactics <csv>] [--vdec] [--dry-run] [--apply] [--timeout <S>] [--overlay <DIR>]`
-//!   - `lean-sig bv-patch <FILE> --solutions <SOLUTIONS_JSON> [--dry-run]`
+//!   - `bv-smt bv-extract <FILE> [--out-dir <DIR>] [--json] [--timeout <S>] [--overlay <DIR>] [--from-diag <PATH>]`
+//!   - `bv-smt bv-discharge <FILE> [--out-dir <DIR>] [--workers <N>] [--tactics <csv>] [--vdec] [--dry-run] [--apply] [--timeout <S>] [--overlay <DIR>]`
+//!   - `bv-smt bv-patch <FILE> --solutions <SOLUTIONS_JSON> [--dry-run]`
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
@@ -120,7 +120,7 @@ fn format_unified_diff(name: &str, old: &str, new: &str) -> String {
         .to_string()
 }
 
-/// Default ordered portfolio of zero-TCB Lean tactics tried by `lean-sig bv-discharge`.
+/// Default ordered portfolio of zero-TCB Lean tactics tried by `bv-smt bv-discharge`.
 pub const DEFAULT_TACTICS: &[&str] = &[
     "bv_solve",
     "bv_smt",
@@ -130,7 +130,7 @@ pub const DEFAULT_TACTICS: &[&str] = &[
     "decide +kernel",
 ];
 
-/// Default ordered portfolio of zero-TCB Lean tactics tried by `lean-sig bv-discharge --vdec`.
+/// Default ordered portfolio of zero-TCB Lean tactics tried by `bv-smt bv-discharge --vdec`.
 pub const VDEC_DEFAULT_TACTICS: &[&str] = &[
     "vdec_bv_solve_fast",
     "vdec_tv_pure",
@@ -144,7 +144,7 @@ pub const VDEC_DEFAULT_TACTICS: &[&str] = &[
 /// Default per-tactic check timeout in seconds for standalone obligation discharge.
 pub const DEFAULT_PER_TACTIC_TIMEOUT_SECS: u64 = 60;
 
-/// Default worker thread count for `lean-sig bv-discharge`.
+/// Default worker thread count for `bv-smt bv-discharge`.
 pub const DEFAULT_WORKERS: usize = 4;
 
 const LEAN_APACHE_HEADER: &str = "\
@@ -160,7 +160,7 @@ limitations under the License.
 
 static ATOMIC_TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-static RE_LEANSIG_INFO_BV_ORACLE: LazyLock<Regex> = LazyLock::new(|| {
+static RE_LEAN_IDE_INFO_BV_ORACLE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"^L(\d+):(\d+)(?:-L?\d+:\d+)?\s+info:\s+\[bv_oracle\]\s+VALIDATED\s*\((\d+)\s*ms\)\s*(?:\|\s*)?JSON:(.*)$",
     )
@@ -182,12 +182,12 @@ static RE_BV_ORACLE_BODY: LazyLock<Regex> = LazyLock::new(|| {
         .expect("valid regex")
 });
 
-/// CLI arguments for `lean-sig bv-extract`.
+/// CLI arguments for `bv-smt bv-extract`.
 #[derive(Parser, Debug)]
 #[command(
-    name = "lean-sig bv-extract",
+    name = "bv-smt bv-extract",
     about = "Extract validated `[bv_oracle]` obligations into standalone minimal Lean files",
-    after_help = "Examples:\n  tools/dev/lean-sig/lean-sig bv-extract Proofs/BitOps.lean\n  tools/dev/lean-sig/lean-sig bv-extract Proofs/BitOps.lean --out-dir .lake/bv_discharge/BitOps --json\n  tools/dev/lean-sig/lean-sig bv-extract Proofs/BitOps.lean --from-diag diag.log"
+    after_help = "Examples:\n  tools/target/release/bv-smt bv-extract Proofs/BitOps.lean\n  tools/target/release/bv-smt bv-extract Proofs/BitOps.lean --out-dir .lake/bv_discharge/BitOps --json\n  tools/target/release/bv-smt bv-extract Proofs/BitOps.lean --from-diag diag.log"
 )]
 pub struct BvExtractCli {
     /// Target Lean source file containing `bv_oracle` calls.
@@ -202,25 +202,25 @@ pub struct BvExtractCli {
     #[arg(long)]
     pub json: bool,
 
-    /// Timeout in seconds forwarded to `lean-sig check`.
+    /// Timeout in seconds forwarded to `lean-ide check`.
     #[arg(long = "timeout")]
     pub timeout: Option<u64>,
 
-    /// Overlay `.olean` directory forwarded to `lean-sig check`.
+    /// Overlay `.olean` directory forwarded to `lean-ide check`.
     #[arg(long = "overlay")]
     pub overlay: Option<PathBuf>,
 
-    /// Read diagnostic output from `<PATH>` (or `-` for stdin) instead of running `lean-sig check`.
+    /// Read diagnostic output from `<PATH>` (or `-` for stdin) instead of running `lean-ide check`.
     #[arg(long = "from-diag")]
     pub from_diag: Option<PathBuf>,
 }
 
-/// CLI arguments for `lean-sig bv-discharge`.
+/// CLI arguments for `bv-smt bv-discharge`.
 #[derive(Parser, Debug)]
 #[command(
-    name = "lean-sig bv-discharge",
+    name = "bv-smt bv-discharge",
     about = "Extract `[bv_oracle]` obligations and discharge them in parallel with zero-TCB tactics",
-    after_help = "Examples:\n  tools/dev/lean-sig/lean-sig bv-discharge Proofs/BitOps.lean\n  tools/dev/lean-sig/lean-sig bv-discharge Proofs/BitOps.lean --workers 4 --apply\n  tools/dev/lean-sig/lean-sig bv-discharge Proofs/BitOps.lean --vdec --workers 4 --apply\n  tools/dev/lean-sig/lean-sig bv-discharge Proofs/BitOps.lean --tactics bv_solve,bv_smt,bv_omega --dry-run --apply"
+    after_help = "Examples:\n  tools/target/release/bv-smt bv-discharge Proofs/BitOps.lean\n  tools/target/release/bv-smt bv-discharge Proofs/BitOps.lean --workers 4 --apply\n  tools/target/release/bv-smt bv-discharge Proofs/BitOps.lean --vdec --workers 4 --apply\n  tools/target/release/bv-smt bv-discharge Proofs/BitOps.lean --tactics bv_solve,bv_smt,bv_omega --dry-run --apply"
 )]
 pub struct BvDischargeCli {
     /// Target Lean source file containing `bv_oracle` calls.
@@ -259,11 +259,11 @@ pub struct BvDischargeCli {
     #[arg(long = "timeout")]
     pub timeout: Option<u64>,
 
-    /// Overlay `.olean` directory forwarded to `lean-sig check`.
+    /// Overlay `.olean` directory forwarded to `lean-ide check`.
     #[arg(long = "overlay")]
     pub overlay: Option<PathBuf>,
 
-    /// Read extraction diagnostics from `<PATH>` (or `-` for stdin) instead of running `lean-sig check`.
+    /// Read extraction diagnostics from `<PATH>` (or `-` for stdin) instead of running `lean-ide check`.
     #[arg(long = "from-diag")]
     pub from_diag: Option<PathBuf>,
 
@@ -272,12 +272,12 @@ pub struct BvDischargeCli {
     pub json: bool,
 }
 
-/// CLI arguments for `lean-sig bv-patch`.
+/// CLI arguments for `bv-smt bv-patch`.
 #[derive(Parser, Debug)]
 #[command(
-    name = "lean-sig bv-patch",
+    name = "bv-smt bv-patch",
     about = "Splice solved zero-TCB tactics back into `bv_oracle` sites in a Lean file",
-    after_help = "Examples:\n  tools/dev/lean-sig/lean-sig bv-patch Proofs/BitOps.lean --solutions .lake/bv_discharge/BitOps/solutions.json --dry-run\n  tools/dev/lean-sig/lean-sig bv-patch Proofs/BitOps.lean --solutions .lake/bv_discharge/BitOps/solutions.json"
+    after_help = "Examples:\n  tools/target/release/bv-smt bv-patch Proofs/BitOps.lean --solutions .lake/bv_discharge/BitOps/solutions.json --dry-run\n  tools/target/release/bv-smt bv-patch Proofs/BitOps.lean --solutions .lake/bv_discharge/BitOps/solutions.json"
 )]
 pub struct BvPatchCli {
     /// Target Lean source file to patch.
@@ -343,7 +343,7 @@ pub struct BvSolution {
     pub helper_decl: Option<String>,
 }
 
-/// Machine-readable summary emitted by `lean-sig bv-extract --json`.
+/// Machine-readable summary emitted by `bv-smt bv-extract --json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BvExtractSummary {
     pub file: String,
@@ -353,7 +353,7 @@ pub struct BvExtractSummary {
     pub obligations: Vec<BvObligation>,
 }
 
-/// Machine-readable summary emitted by `lean-sig bv-discharge --json`.
+/// Machine-readable summary emitted by `bv-smt bv-discharge --json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BvDischargeSummary {
     pub file: String,
@@ -439,7 +439,7 @@ fn parse_raw_json_prefix(tail: &str) -> Result<RawBvOracleJson> {
 /// - Raw Lean CLI format: `<file>:<line1>:<col0>: info: [bv_oracle] VALIDATED (<ms>ms) JSON:<obj>`
 ///   (normalizing 0-based `col0` to 1-based `col = col0 + 1`, matching `fix-simp-args`), including
 ///   two-line diagnostics where the `[bv_oracle]` body appears on the following line.
-/// - `lean-sig check` format: `L<line1>:<col1> info: [bv_oracle] VALIDATED (<ms>ms) JSON:<obj>`
+/// - `lean-ide check` format: `L<line1>:<col1> info: [bv_oracle] VALIDATED (<ms>ms) JSON:<obj>`
 ///   (where `col1` is already 1-based and `default_file` supplies `file`).
 pub fn parse_bv_oracle_diagnostics(
     output: &str,
@@ -455,7 +455,7 @@ pub fn parse_bv_oracle_diagnostics(
     while i < lines.len() {
         let trimmed = lines[i].trim();
         let parsed_hit: Option<(String, usize, usize, u64, &str)> =
-            if let Some(caps) = RE_LEANSIG_INFO_BV_ORACLE.captures(trimmed) {
+            if let Some(caps) = RE_LEAN_IDE_INFO_BV_ORACLE.captures(trimmed) {
                 let line1: usize = caps[1].parse().unwrap_or(0);
                 let col1: usize = caps[2].parse().unwrap_or(0);
                 let header_ms: u64 = caps[3].parse().unwrap_or(0);
@@ -949,15 +949,12 @@ pub fn apply_bv_solutions(source: &str, solutions: &[BvSolution]) -> Result<BvPa
 }
 
 fn resolve_check_binary() -> Result<PathBuf> {
-    for var in ["LEAN_IDE_BV_CHECK_BIN", "LEAN_SIG_BV_CHECK_BIN"] {
-        if let Ok(explicit) = std::env::var(var) {
-            let trimmed = explicit.trim();
-            if !trimmed.is_empty() {
-                return Ok(PathBuf::from(trimmed));
-            }
+    if let Ok(explicit) = std::env::var("LEAN_IDE_BV_CHECK_BIN") {
+        let trimmed = explicit.trim();
+        if !trimmed.is_empty() {
+            return Ok(PathBuf::from(trimmed));
         }
     }
-    // Prefer `lean-ide` (Layer 2 single binary); fall back to legacy `lean-sig` if not yet built.
     if let Ok(cwd) = std::env::current_dir() {
         let root = find_repo_root_above(&cwd).unwrap_or_else(|| find_lake_root(&cwd));
         for rel in [
@@ -965,7 +962,6 @@ fn resolve_check_binary() -> Result<PathBuf> {
             "tools/dev/target/debug/lean-ide",
             "asm-verify/tools/dev/target/release/lean-ide",
             "arm64-semantics/tools/dev/target/release/lean-ide",
-            "tools/dev/target/release/lean-sig",
         ] {
             let cand = root.join(rel);
             if cand.is_file() {
@@ -974,12 +970,6 @@ fn resolve_check_binary() -> Result<PathBuf> {
         }
     }
     Ok(PathBuf::from("lean-ide"))
-}
-
-fn is_lean_ide_bin(bin: &Path) -> bool {
-    bin.file_name()
-        .and_then(|s| s.to_str())
-        .is_some_and(|n| n.starts_with("lean-ide"))
 }
 
 struct CheckCapture {
@@ -994,28 +984,14 @@ fn run_check_for_extract(
 ) -> Result<CheckCapture> {
     let bin = resolve_check_binary()?;
     let mut cmd = Command::new(&bin);
-    if is_lean_ide_bin(&bin) {
-        cmd.arg("check");
-        if let Some(t) = timeout {
-            cmd.arg("--timeout").arg(t.to_string());
-        }
-        if let Some(ov) = overlay {
-            cmd.arg("--overlay").arg(ov);
-        }
-        cmd.arg(file);
-    } else {
-        cmd.arg("check")
-            .arg("--allow-sorry")
-            .arg("--allow-warnings")
-            .arg("--full-diag");
-        if let Some(t) = timeout {
-            cmd.arg("--timeout").arg(t.to_string());
-        }
-        if let Some(ov) = overlay {
-            cmd.arg("--overlay").arg(ov);
-        }
-        cmd.arg(file);
+    cmd.arg("check");
+    if let Some(t) = timeout {
+        cmd.arg("--timeout").arg(t.to_string());
     }
+    if let Some(ov) = overlay {
+        cmd.arg("--overlay").arg(ov);
+    }
+    cmd.arg(file);
     let out = cmd
         .output()
         .with_context(|| format!("failed to execute `{}`", bin.display()))?;
@@ -1115,7 +1091,7 @@ pub fn resolve_bv_smt_in_repo_root(repo_root: &Path) -> Option<PathBuf> {
 /// Resolve a `LEAN_BV_SMT` value for a standalone check from `search_paths`.
 ///
 /// Returns `None` when `existing_env` already specifies a non-empty `LEAN_BV_SMT` path so the
-/// spawned `lean-sig check` process inherits the caller's value unchanged. Otherwise inspects
+/// spawned `lean-ide check` process inherits the caller's value unchanged. Otherwise inspects
 /// candidate repository roots derived from `search_paths` (lifting split sub-packages to the
 /// enclosing repository root) for `.lake/build/bin/bv-smt`, falling back to
 /// `tools/target/release/bv-smt`.
@@ -1141,16 +1117,9 @@ fn resolve_bv_smt_for_standalone(
 ) -> Option<PathBuf> {
     let existing = std::env::var("LEAN_BV_SMT").ok();
     let cwd = std::env::current_dir().ok();
-    let env_root = std::env::var("LEAN_SIG_ROOT")
-        .ok()
-        .map(|s| PathBuf::from(s.trim()))
-        .filter(|p| !p.as_os_str().is_empty() && p.is_dir());
     let mut hints: Vec<&Path> = vec![standalone_file];
     if let Some(src) = source_file {
         hints.push(src);
-    }
-    if let Some(ref root) = env_root {
-        hints.push(root.as_path());
     }
     if let Some(ref dir) = cwd {
         hints.push(dir.as_path());
@@ -1167,20 +1136,10 @@ fn build_standalone_check_command(
     bv_smt_bin: Option<&Path>,
 ) -> Command {
     let mut cmd = Command::new(bin);
-    if is_lean_ide_bin(bin) {
-        cmd.arg("check")
-            .arg("--json")
-            .arg("--timeout")
-            .arg(timeout_secs.to_string());
-    } else {
-        cmd.arg("check")
-            .arg("--no-lsp")
-            .arg("--no-build-stale-deps")
-            .arg("--fail-on-sorry")
-            .arg("--force-streak")
-            .arg("--timeout")
-            .arg(timeout_secs.to_string());
-    }
+    cmd.arg("check")
+        .arg("--json")
+        .arg("--timeout")
+        .arg(timeout_secs.to_string());
     if let Some(ov) = overlay {
         cmd.arg("--overlay").arg(ov);
     }
@@ -1212,9 +1171,7 @@ fn run_check_for_standalone(
     if !out.status.success() {
         return Ok(false);
     }
-    if is_lean_ide_bin(&bin)
-        && let Ok(val) = serde_json::from_slice::<serde_json::Value>(&out.stdout)
-    {
+    if let Ok(val) = serde_json::from_slice::<serde_json::Value>(&out.stdout) {
         let ok = val.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
         let errs = val.get("errors").and_then(|v| v.as_u64()).unwrap_or(1);
         let sorries = val.get("sorries").and_then(|v| v.as_u64()).unwrap_or(1);
@@ -1245,7 +1202,7 @@ pub fn execute_bv_extract(
     from_diag: Option<&Path>,
 ) -> Result<BvExtractSummary> {
     if from_diag.is_none() && !file.exists() {
-        bail!("lean-sig bv-extract: no such file: {}", file.display());
+        bail!("bv-smt bv-extract: no such file: {}", file.display());
     }
     let resolved_out_dir = out_dir
         .map(Path::to_path_buf)
@@ -1259,7 +1216,7 @@ pub fn execute_bv_extract(
             parse_bv_oracle_diagnostics(&cap.combined, &file.display().to_string(), &resolved_out_dir)?;
         if preview.is_empty() && cap.exit_code != 0 {
             bail!(
-                "lean-sig bv-extract: `lean-sig check` failed (exit {}) with no `[bv_oracle]` diagnostics:\n{}",
+                "bv-smt bv-extract: `lean-ide check` failed (exit {}) with no `[bv_oracle]` diagnostics:\n{}",
                 cap.exit_code,
                 cap.combined
             );
@@ -1280,10 +1237,10 @@ pub fn execute_bv_extract(
     })
 }
 
-/// Dispatch `lean-sig bv-extract`.
+/// Dispatch `bv-smt bv-extract`.
 pub fn dispatch_bv_extract(raw_args: Vec<String>) -> Result<ExitCode> {
     let cli = BvExtractCli::parse_from(
-        std::iter::once("lean-sig bv-extract".to_string()).chain(raw_args),
+        std::iter::once("bv-smt bv-extract".to_string()).chain(raw_args),
     );
     let summary = execute_bv_extract(
         &cli.file,
@@ -1491,11 +1448,11 @@ fn patch_file_with_solutions_with_diff_dest(
     diff_to_stderr: bool,
 ) -> Result<BvPatchResult> {
     if !file_path.exists() {
-        bail!("lean-sig bv-patch: no such file: {}", file_path.display());
+        bail!("bv-smt bv-patch: no such file: {}", file_path.display());
     }
     if is_protected_spec_or_theorems_path(file_path) {
         bail!(
-            "lean-sig bv-patch: refusing to modify trusted Spec/Theorems file `{}`",
+            "bv-smt bv-patch: refusing to modify trusted Spec/Theorems file `{}`",
             file_path.display()
         );
     }
@@ -1516,10 +1473,10 @@ fn patch_file_with_solutions_with_diff_dest(
     Ok(result)
 }
 
-/// Dispatch `lean-sig bv-discharge`.
+/// Dispatch `bv-smt bv-discharge`.
 pub fn dispatch_bv_discharge(raw_args: Vec<String>) -> Result<ExitCode> {
     let cli = BvDischargeCli::parse_from(
-        std::iter::once("lean-sig bv-discharge".to_string()).chain(raw_args),
+        std::iter::once("bv-smt bv-discharge".to_string()).chain(raw_args),
     );
     let tactics = parse_tactic_portfolio_with_vdec(cli.tactics.as_deref(), cli.vdec)?;
     let per_tactic_timeout = cli.timeout.unwrap_or(DEFAULT_PER_TACTIC_TIMEOUT_SECS);
@@ -1603,10 +1560,10 @@ pub fn dispatch_bv_discharge(raw_args: Vec<String>) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// Dispatch `lean-sig bv-patch`.
+/// Dispatch `bv-smt bv-patch`.
 pub fn dispatch_bv_patch(raw_args: Vec<String>) -> Result<ExitCode> {
     let cli = BvPatchCli::parse_from(
-        std::iter::once("lean-sig bv-patch".to_string()).chain(raw_args),
+        std::iter::once("bv-smt bv-patch".to_string()).chain(raw_args),
     );
     let sol_text = fs::read_to_string(&cli.solutions).with_context(|| {
         format!(
@@ -1671,7 +1628,7 @@ Proofs/BitOps.lean:30:0: info:
             ".lake/bv_discharge/BitOps/bv_obl_obl_01.lean"
         );
 
-        // `lean-sig check` `L25:5` is already 1-based col 5, with trailing flattened note ignored.
+        // `lean-ide check` `L25:5` is already 1-based col 5, with trailing flattened note ignored.
         assert_eq!(obls[1].id, "obl_02");
         assert_eq!(obls[1].line, 25);
         assert_eq!(obls[1].col, 5);
@@ -2004,7 +1961,7 @@ Proofs/Test.lean:4:2: info: [bv_oracle] VALIDATED (8ms) JSON:{\"id\":\"hard\",\"
     #[test]
     fn bv_discharge_vdec_cli_and_portfolio_selection() {
         let cli = BvDischargeCli::parse_from([
-            "lean-sig bv-discharge",
+            "bv-smt bv-discharge",
             "Proofs/BitOps.lean",
             "--vdec",
             "--workers",
@@ -2142,7 +2099,7 @@ Proofs/Test.lean:4:2: info: [bv_oracle] VALIDATED (8ms) JSON:{\"id\":\"hard\",\"
 
         // `build_standalone_check_command` forwards `LEAN_BV_SMT` only when resolved.
         let cmd_with = build_standalone_check_command(
-            Path::new("/bin/lean-sig"),
+            Path::new("/bin/lean-ide"),
             &scratch_standalone,
             60,
             None,
@@ -2155,7 +2112,7 @@ Proofs/Test.lean:4:2: info: [bv_oracle] VALIDATED (8ms) JSON:{\"id\":\"hard\",\"
         assert_eq!(smt_env_with.as_deref(), Some(expected_release.as_path()));
 
         let cmd_without = build_standalone_check_command(
-            Path::new("/bin/lean-sig"),
+            Path::new("/bin/lean-ide"),
             &scratch_standalone,
             60,
             None,

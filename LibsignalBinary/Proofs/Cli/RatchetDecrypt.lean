@@ -34,6 +34,8 @@ import LibsignalBinary.Proofs.Cli.RatchetDecrypt3a
 import LibsignalBinary.Proofs.Cli.RatchetDecrypt4a
 import GeneratedLean.CliAtoms
 import GeneratedLean.VDec.CliV5RatchetDecryptDecomp
+import LibsignalBinary.Proofs.Common.IpmBalance
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # `libsignal_cli_ratchet::decrypt_signal` End-to-End Proof (`Cli.RatchetDecrypt`)
@@ -47,8 +49,10 @@ set_option autoImplicit false
 set_option synthInstance.maxSize 2048
 
 namespace LibsignalBinary.Proofs.Cli.RatchetDecrypt
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open LibsignalBinary.Proofs.Runtime.Defs (openatCap)
 open AtomSep (AbiCallOk CodeAtomLoaded Dfrac Entails MachineRegs Reaches SepPersistent SepProp
@@ -565,7 +569,7 @@ public theorem ratchet_decrypt_signal_of_try_ok {onExit : ProcessOutcome → Pro
       v5_ipm_do (dsimp only [ProofLib.V4.wpOps]; prog_term)
       rd_br_true decide
       ipm exit
-      refine Entails.trans (sepConj_mono_left _ (Entails.trans (AtomSep.pers_elim _) (by sep_cancel : _ ⊢ ctx))) ?_
+      refine Entails.trans (AtomSep.sepConj_elim_right _ _) ?_
       dsimp only [Val.encodeLE, Val.asInt, Val.as64, Val.as128]; simp only [↓reduceDIte]
       rw [hsym0, hres_err, show HrmEval.err.isPanic = false from rfl]; simp only [Bool.false_eq_true, ↓reduceIte, sepConj_emp]
       refine Entails.trans ?_ rd_bupd_elim
@@ -703,7 +707,7 @@ public theorem ratchet_decrypt_signal_of_try_ok {onExit : ProcessOutcome → Pro
         v5_ipm_do (dsimp only [ProofLib.V4.wpOps]; prog_term)
         rd_br_true decide
         ipm exit
-        refine Entails.trans (sepConj_mono_left _ (Entails.trans (AtomSep.pers_elim _) (by sep_cancel : _ ⊢ ctx))) ?_
+        refine Entails.trans (AtomSep.sepConj_elim_right _ _) ?_
         dsimp only [Val.encodeLE, Val.asInt, Val.as64, Val.as128]; simp only [↓reduceDIte]
         rw [hsym0, hres_err, show HrmEval.err.isPanic = false from rfl]; simp only [Bool.false_eq_true, ↓reduceIte, sepConj_emp]
         refine Entails.trans ?_ rd_bupd_elim
@@ -876,7 +880,7 @@ public theorem ratchet_decrypt_signal_of_try_ok {onExit : ProcessOutcome → Pro
         v5_ipm_do (dsimp only [ProofLib.V4.wpOps]; prog_term)
         rd_br_true (simp only [Bool.not_eq_true', beq_eq_false_iff_ne]; exact hpv_ne3)
         ipm exit
-        refine Entails.trans (sepConj_mono_left _ (Entails.trans (AtomSep.pers_elim _) (by sep_cancel : _ ⊢ ctx))) ?_
+        refine Entails.trans (AtomSep.sepConj_elim_right _ _) ?_
         dsimp only [Val.encodeLE, Val.asInt, Val.as64, Val.as128]; simp only [↓reduceDIte]
         rw [hsym0]
         refine Entails.trans ?_ rd_bupd_elim

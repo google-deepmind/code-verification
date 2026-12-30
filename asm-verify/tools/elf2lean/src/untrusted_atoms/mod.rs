@@ -29,9 +29,14 @@ pub mod cxx_demangle;
 pub mod elf_placement;
 pub mod emit;
 pub mod extract;
+pub mod extract_elf;
+pub mod go_data;
+pub mod go_placement;
 pub mod gopclntab;
 pub mod x86_64_reloc;
 
+#[cfg(test)]
+mod go_tests;
 #[cfg(test)]
 mod tests;
 
@@ -48,10 +53,22 @@ pub use elf_placement::{
     ElfRawRoSliceWitness, ElfTlsInitWitness, STATIC_ENTRIES_CHUNK_SIZE,
     SplitElfPlacementEmission, emit_base_placement_module, emit_elf_placement_module,
     emit_elf_placement_module_with_base, emit_split_elf_placement_modules, match_elf_placement,
-    match_elf_placement_with_opts,
+    match_elf_placement_with_opts, match_elf_placement_with_sym_elf,
 };
 pub use emit::{AtomsEmission, EmitAtomsOptions, RELOC_CHUNK_SIZE, emit_atoms_module};
 pub use extract::{ExtractOptions, extract_atoms, extract_atoms_from_objects};
+pub use extract_elf::{
+    DifferentialVerifyReport, ElfExtractReport, ExtractElfOptions, GO_ANON_SYM_PREFIX,
+    GO_FUNCDESC_SYM_PREFIX, GO_ITAB_SYM_PREFIX, GO_TYPE_SYM_PREFIX, extract_atoms_from_elf,
+    is_synthetic_go_sym, verify_extracted_atoms_against_elf,
+};
+pub use go_data::{
+    ExtractGoDataOptions, GoDataExtractOutput, GoInitTaskInfo, GoModuleDataInfo,
+    extract_go_data_atoms, gcprog_encoded_len, parse_go_moduledata,
+};
+pub use go_placement::{
+    GoElfPlacementResult, GoPlacementOptions, emit_go_elf_placement_module, place_go_elf,
+};
 
 /// Collision-free section atom identifier (`AtomSep.ObjLink.AtomId`).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

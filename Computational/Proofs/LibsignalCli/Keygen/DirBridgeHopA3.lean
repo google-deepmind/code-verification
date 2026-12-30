@@ -2513,6 +2513,38 @@ private theorem kgModDrvGuard_eq_bhDrvGuard_a3 (hSetup : SetupMatchesKeygen S)
 
 end HopA3RelHelpers
 
+private theorem wkgWithInst_run_some_a3 {S : Setup} {ℓ : ℕ} {α : Type}
+    {qStart i : ℕ} {d : α} {f : WkgState S → WkgInstMeta → StateT (WkgState S) (OracleComp (CliSpec S ℓ)) α}
+    {σ : WkgState S} {wm : WkgInstMeta} (hi : i < qStart) (hwm : σ.insts i = some wm) :
+    (wkgWithInst qStart i d f).run σ = (f σ wm).run σ := by
+  unfold wkgWithInst
+  simp only [hi, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
+    StateT.run_get, pure_bind, hwm]
+
+private theorem rhs_sim_lift_query_bind_const_a3 {S : Setup} {ℓ : ℕ} {β : Type}
+    (impl : QueryImpl (CliSpec S ℓ) (BHDrvMCoinLogged S ℓ))
+    (σ : WkgState S) (ds₂ ds₂' : ModelDriverState S ℓ) (kst₂ : KeyIndState S)
+    {q : (CliSpec S ℓ).Domain} {r : (CliSpec S ℓ).Range q}
+    (hcli : (((impl q).run ds₂).run kst₂).run = pure (((r, ds₂'), kst₂), []))
+    (k : (CliSpec S ℓ).Range q → StateT (WkgState S) (OracleComp (CliSpec S ℓ)) β)
+    (b : β) (hk : (k r).run σ = pure (b, σ)) :
+    (((simulateQ impl ((StateT.lift (query (spec := CliSpec S ℓ) q) >>= k).run σ)).run ds₂).run kst₂).run >>=
+      (fun ((((x, σ'), ds'), kst'), w) => pure (((x, (σ', ds')), kst'), w)) =
+    pure (((b, (σ, ds₂')), kst₂), []) := by
+  rw [StateT.run_bind, StateT.run_lift, rhs_sim_bind_a3, rhs_sim_bind_a3, rhs_sim_query_a3, hcli, bind_assoc]
+  simp only [pure_bind, rhs_sim_pure_a3, hk, List.append_nil]
+
+private theorem rhs_sim_lift_query_const_a3 {S : Setup} {ℓ : ℕ}
+    (impl : QueryImpl (CliSpec S ℓ) (BHDrvMCoinLogged S ℓ))
+    (σ : WkgState S) (ds₂ ds₂' : ModelDriverState S ℓ) (kst₂ : KeyIndState S)
+    {q : (CliSpec S ℓ).Domain} {r : (CliSpec S ℓ).Range q}
+    (hcli : (((impl q).run ds₂).run kst₂).run = pure (((r, ds₂'), kst₂), [])) :
+    (((simulateQ impl ((StateT.lift (query (spec := CliSpec S ℓ) q)).run σ)).run ds₂).run kst₂).run >>=
+      (fun ((((x, σ'), ds'), kst'), w) => pure (((x, (σ', ds')), kst'), w)) =
+    pure (((r, (σ, ds₂')), kst₂), []) := by
+  rw [StateT.run_lift, rhs_sim_bind_a3, rhs_sim_query_a3, hcli, bind_assoc]
+  simp only [pure_bind, rhs_sim_pure_a3, List.append_nil]
+
 private theorem rhsFused_sm_const_a3 {S : Setup} {ℓ qep qStart : ℕ} {Pt : Type}
     (P : Primitives) (run₀ : CliRun) (W : PEParams) (decT : PublicKey → Option Pt)
     (encT : Pt → PublicKey) (b : Bool)
@@ -2526,56 +2558,53 @@ private theorem rhsFused_sm_const_a3 {S : Setup} {ℓ qep qStart : ℕ} {Pt : Ty
       pure (((bhSmDefaultWithSpqr sq, (σ, ds₂')), kst₂), []) := by
   rw [rhsFusedImpl_run_a3]
   have h1 := hcli_same sq (fun h => h) (Or.inl rfl)
-  let runB (m : StateT (WkgState S) (OracleComp (CliSpec S ℓ)) (Option (RecvResult (Plain ℓ)))) :=
-    (((simulateQ (cliDrvImplCoinLogged S ℓ P run₀ W qep decT encT bhNoExtWithSpqr (fun _ _ _ _ _ => some b))
-      (m.run σ)).run ds₂).run kst₂).run >>=
-        fun ((((r, σ'), ds₂'), kst₂'), w) => pure (((r, (σ', ds₂')), kst₂'), w)
-  have hrunB_ite : ∀ (p : Prop) [Decidable p] m₁ m₂, runB (if p then m₁ else m₂) = if p then runB m₁ else runB m₂ :=
-    fun p _ m₁ m₂ => apply_ite runB p m₁ m₂
-  unfold wkgHandle wkgWithInst
+  unfold wkgHandle
   rcases sq with (((⟨p, m, r⟩ | ⟨p, m0, m1, r⟩) | ⟨p, c⟩) | ⟨p, c⟩) | p
-  · simp [hi_lt, hwm, h1, bhSmDefaultWithSpqr]
-  · simp [hi_lt, hwm, h1, bhSmDefaultWithSpqr]
+  · dsimp only; rw [wkgWithInst_run_some_a3 hi_lt hwm]
+    exact rhs_sim_lift_query_bind_const_a3 _ _ _ _ _ h1 _ _ rfl
+  · dsimp only; rw [wkgWithInst_run_some_a3 hi_lt hwm]
+    exact rhs_sim_lift_query_bind_const_a3 _ _ _ _ _ h1 _ _ rfl
   · cases p with
-    | A => simp [hi_lt, hwm, h1, bhSmDefaultWithSpqr]
+    | A =>
+        dsimp only; rw [wkgWithInst_run_some_a3 hi_lt hwm]
+        exact rhs_sim_lift_query_bind_const_a3 _ _ _ _ _ h1 _ _ rfl
     | B =>
         have hdel : ∀ c', (((cliDrvImplCoinLogged S ℓ P run₀ W qep decT encT bhNoExtWithSpqr (fun _ _ _ _ _ => some b)
             (.inr ⟨i, .inl (.inl (.inr (.B, c')))⟩)).run ds₂).run kst₂).run = pure (((none, ds₂'), kst₂), []) :=
           fun c' => hcli_same _ (fun _ => rfl) (Or.inr (Or.inl ⟨c', rfl⟩))
-        simp only [hi_lt, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
-          StateT.run_get, pure_bind, hwm]
+        dsimp only; rw [wkgWithInst_run_some_a3 hi_lt hwm]
         cases bhDecodePreKeyMsgE c with
-        | none => simp [hdel, bhSmDefaultWithSpqr]
+        | none => exact rhs_sim_lift_query_const_a3 _ _ _ _ _ (hdel c)
         | some _ =>
             cases bhPartneredInnerBytes wm.bobAcc wm.randRegIdA wm.hdr1 c with
-            | none => simp [hdel, bhSmDefaultWithSpqr]
+            | none => exact rhs_sim_lift_query_bind_const_a3 _ _ _ _ _ (hdel []) _ _ rfl
             | some inner =>
-                change runB _ = _
-                simp only [hrunB_ite]
-                simp [runB, hdel, bhSmDefaultWithSpqr]
+                dsimp only; split_ifs
+                · exact rhs_sim_lift_query_bind_const_a3 _ _ _ _ _ (hdel []) _ _ rfl
+                · exact rhs_sim_lift_query_bind_const_a3 _ _ _ _ _ (hdel _) _ _ rfl
+                · exact rhs_sim_lift_query_bind_const_a3 _ _ _ _ _ (hdel []) _ _ rfl
+                · exact rhs_sim_lift_query_const_a3 _ _ _ _ _ (hdel _)
   · cases p with
-    | A => simp [hi_lt, hwm, h1, bhSmDefaultWithSpqr]
+    | A =>
+        dsimp only; rw [wkgWithInst_run_some_a3 hi_lt hwm]
+        exact rhs_sim_lift_query_bind_const_a3 _ _ _ _ _ h1 _ _ rfl
     | B =>
         have hinj : ∀ c', (((cliDrvImplCoinLogged S ℓ P run₀ W qep decT encT bhNoExtWithSpqr (fun _ _ _ _ _ => some b)
             (.inr ⟨i, .inl (.inr (.B, c'))⟩)).run ds₂).run kst₂).run = pure (((none, ds₂'), kst₂), []) :=
           fun c' => hcli_same _ (fun _ => rfl) (Or.inr (Or.inr ⟨c', rfl⟩))
-        simp only [hi_lt, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
-          StateT.run_get, pure_bind, hwm]
+        dsimp only; rw [wkgWithInst_run_some_a3 hi_lt hwm]
         cases bhDecodePreKeyMsgE c with
-        | none => simp [hinj, bhSmDefaultWithSpqr]
+        | none => exact rhs_sim_lift_query_const_a3 _ _ _ _ _ (hinj c)
         | some _ =>
-            change runB _ = _
-            rw [hrunB_ite]
-            cases wm.bobAcc with
-            | false => simp [runB, hinj, bhSmDefaultWithSpqr]
-            | true =>
-                simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-                cases bhPartneredInnerBytes true wm.randRegIdA wm.hdr1 c with
-                | none => simp [runB, hinj, bhSmDefaultWithSpqr]
-                | some _ =>
-                    simp only [hrunB_ite]
-                    simp [runB, hinj, bhSmDefaultWithSpqr]
-  · simp [hi_lt, hwm, h1, bhSmDefaultWithSpqr]
+            dsimp only
+            split_ifs
+            · exact rhs_sim_lift_query_bind_const_a3 _ _ _ _ _ (hinj []) _ _ rfl
+            · cases bhPartneredInnerBytes true wm.randRegIdA wm.hdr1 c with
+              | none => exact rhs_sim_lift_query_bind_const_a3 _ _ _ _ _ (hinj []) _ _ rfl
+              | some _ => exact rhs_sim_lift_query_const_a3 _ _ _ _ _ (hinj _)
+            · exact rhs_sim_lift_query_bind_const_a3 _ _ _ _ _ (hinj []) _ _ rfl
+  · dsimp only; rw [wkgWithInst_run_some_a3 hi_lt hwm]
+    exact rhs_sim_lift_query_bind_const_a3 _ _ _ _ _ h1 _ _ rfl
 
 private noncomputable abbrev lhsRunA3 {S : Setup} {ℓ qep : ℕ} {Pt : Type}
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) (b : Bool)
@@ -5239,7 +5268,478 @@ private theorem hopA3_ki_step (hSetup : SetupMatchesKeygen S) (hP : CryptoWellFo
             (by dsimp only [pqxdhKeyIndImpl]; simp only [StateT.run_bind, StateT.run_get, StateT.run_set,
               StateT.run_pure, pure_bind, hrk]) (hRel_kst rfl rfl rfl rfl)
 
+end KiSteps
+
 /-! ### 4.5b (Part 2) `startDR` step (`hopA3_start_step`) -/
+
+private def wkgStartDRPost {S : Setup} (σ : WkgState S) (sid : SessionId S) (optIdx : Option ℕ) : WkgState S :=
+  match optIdx with
+  | none => σ
+  | some idx => match guardPromoteWkg σ sid with
+      | none => σ
+      | some im => { σ with insts := fun j => if j = idx then some im else σ.insts j }
+
+private theorem wkgHandle_startDR_run_a3 {S : Setup} {ℓ qStart : ℕ} (σ : WkgState S) (sid : SessionId S) :
+    (wkgHandle S ℓ qStart (.inl (.inr (.startDR sid)))).run σ =
+      query (spec := CliSpec S ℓ) (.inl (.inr (.startDR sid))) >>= fun optIdx =>
+        pure (optIdx, wkgStartDRPost σ sid optIdx) := by
+  unfold wkgHandle
+  simp only [StateT.run_bind, StateT.run_lift, bind_assoc]
+  refine bind_congr fun optIdx => ?_
+  cases optIdx with
+  | none => simp [wkgStartDRPost]
+  | some _ =>
+      simp only [StateT.run_bind, StateT.run_get, pure_bind, wkgStartDRPost]
+      cases guardPromoteWkg σ sid with
+      | none => simp
+      | some _ => simp
+
+private theorem kgModDrvKeygenStartM_run_none_guard {S : Setup} {ℓ : ℕ}
+    (b : Bool) (sid : SessionId S) (ds₁ : KgModDriverState S ℓ) (kst₁ : KeyIndState S)
+    (hg : kgModDrvGuard ds₁ sid = none) :
+    (((kgModDrvKeygenStartM S ℓ X_a3 realPEParams P_a3 (fun _ _ _ _ _ => some b) sid).run ds₁).run kst₁).run =
+      pure (((none, ds₁), kst₁), []) := by
+  unfold kgModDrvKeygenStartM
+  rw [st2_run_get_bind, hg]
+  simp only [StateT.run_pure, kgWriterT_run_pure]
+
+private theorem cliDrvStart_run_none_guard {S : Setup} {ℓ : ℕ}
+    (run₀ : CliRun) (b : Bool) (sid : SessionId S) (ds₂ : ModelDriverState S ℓ) (kst₂ : KeyIndState S)
+    (hg : bhDrvGuard ds₂ sid = none) :
+    ((cliDrvStart S ℓ P_a3 run₀ realPEParams (fun _ _ _ _ _ => some b) sid).run ds₂).run kst₂ =
+      pure ((none, ds₂), kst₂) := by
+  unfold cliDrvStart
+  simp only [StateT.run_bind, StateT.run_get, pure_bind, hg, StateT.run_pure]
+
+private theorem kgModDrvKeygenStartM_run_none_test {S : Setup} {ℓ : ℕ}
+    (b : Bool) (sid : SessionId S) (ds₁ : KgModDriverState S ℓ) (kst₁ : KeyIndState S)
+    (hdr : HandshakeHdr) (bnd : PreKeyBundleInput) (u_resp : Fin S.N_id) (j_resp : Fin S.N_recv)
+    (hg : kgModDrvGuard ds₁ sid = some (hdr, bnd, (u_resp, j_resp)))
+    (ht : (pqxdhKeyIndImpl false S P_a3 (.testSession sid)).run kst₁ = pure (.noneResp, kst₁)) :
+    (((kgModDrvKeygenStartM S ℓ X_a3 realPEParams P_a3 (fun _ _ _ _ _ => some b) sid).run ds₁).run kst₁).run =
+      pure (((none, ds₁), kst₁), []) := by
+  unfold kgModDrvKeygenStartM
+  rw [st2_run_get_bind, hg, st2_run_lift_get_bind, st2_run_lift_prob_bind, ht]
+  simp only [pure_bind, StateT.run_pure, kgWriterT_run_pure]
+
+private theorem cliDrvStart_run_none_test {S : Setup} {ℓ : ℕ}
+    (run₀ : CliRun) (b : Bool) (sid : SessionId S) (ds₂ : ModelDriverState S ℓ) (kst₂ : KeyIndState S)
+    (hdr : HandshakeHdr) (bnd : PreKeyBundleInput) (u_resp : Fin S.N_id) (j_resp : Fin S.N_recv)
+    (hg : bhDrvGuard ds₂ sid = some (hdr, bnd, (u_resp, j_resp)))
+    (ht : (pqxdhKeyIndImpl false S P_a3 (.testSession sid)).run kst₂ = pure (.noneResp, kst₂)) :
+    ((cliDrvStart S ℓ P_a3 run₀ realPEParams (fun _ _ _ _ _ => some b) sid).run ds₂).run kst₂ =
+      pure ((none, ds₂), kst₂) := by
+  unfold cliDrvStart
+  simp only [StateT.run_bind, StateT.run_get, StateT.run_lift, stateT_lift_prob_run, pure_bind, bind_assoc,
+    hg, ht, StateT.run_pure]
+
+private theorem list_find?_fst_eq {α β : Type} (l : List (α × β)) (p : α → Bool) :
+    l.find? (fun x => p x.1) = l.find? (fun (a, _) => p a) :=
+  congrArg (· l) (congrArg List.find? (funext fun ⟨_, _⟩ => rfl))
+
+private theorem kgModDrvKeygenStartM_run_consumed {S : Setup} {ℓ : ℕ}
+    (b : Bool) (sid : SessionId S) (ds₁ : KgModDriverState S ℓ) (kst₁ st1 st : KeyIndState S)
+    (hdr : HandshakeHdr) (bnd : PreKeyBundleInput) (u_resp : Fin S.N_id) (j_resp : Fin S.N_recv)
+    (dk : DRKey) (spkSk : SignalPqxdh.Bytes) (u_init : Fin S.N_id) (bndT : PreKeyBundleInput) (t_init : List.Vector (BitVec 8) 160)
+    (initPE respPE : PrincipalEntry) (respSpk : SpkBundleEntry) (regIdA regIdB : BitVec 32)
+    (opkId : UInt32) (oe : OpkEntry)
+    (hg : kgModDrvGuard ds₁ sid = some (hdr, bnd, (u_resp, j_resp)))
+    (ht : (pqxdhKeyIndImpl false S P_a3 (.testSession sid)).run kst₁ = pure (.drKeyResp dk, st1))
+    (hr : (pqxdhKeyIndImpl false S P_a3 (.revealSpkSk u_resp j_resp)).run st1 = pure (.spkSkResp spkSk, st))
+    (htape : ds₁.initTapes.find? (fun (s, _, _, _) => s == sid) = some (sid, u_init, bndT, t_init))
+    (hinit : st.principals.find? (fun (idx, _) => idx == u_init.val) = some (u_init.val, initPE))
+    (hresp : st.principals.find? (fun (idx, _) => idx == u_resp.val) = some (u_resp.val, respPE))
+    (hspk : st.spkBundles.find? (fun (idx, _) => idx == (u_resp.val, j_resp.val)) = some ((u_resp.val, j_resp.val), respSpk))
+    (hregA : ds₁.prinRegIds.find? (fun (u', _) => u' == u_init) = some (u_init, regIdA))
+    (hregB : ds₁.prinRegIds.find? (fun (u', _) => u' == u_resp) = some (u_resp, regIdB))
+    (hoid : hdr.opkId? = some opkId) (hnz : (opkId.toNat == 0) = false)
+    (hopk : st.opkEntries.find? (fun (idx, _) => idx == (u_resp.val, j_resp.val, opkId.toNat - 1)) =
+      some ((u_resp.val, j_resp.val, opkId.toNat - 1), oe))
+    (hcons : oe.consumed = true) :
+    (((kgModDrvKeygenStartM S ℓ X_a3 realPEParams P_a3 (fun _ _ _ _ _ => some b) sid).run ds₁).run kst₁).run =
+      ($ᵗ List.Vector (BitVec 8) 32) >>= fun _ => pure (((none, ds₁), kst₁), []) := by
+  unfold kgModDrvKeygenStartM
+  rw [st2_run_get_bind, hg, st2_run_lift_get_bind, st2_run_lift_prob_bind, ht]
+  dsimp only
+  rw [pure_bind, st2_run_lift_prob_bind, hr]
+  rw [pure_bind, st2_run_lift_prob_bind]
+  refine bind_congr fun t_dr => ?_
+  rw [htape]; dsimp only
+  rw [list_find?_fst_eq (p := (· == u_init.val)), hinit]; dsimp only
+  rw [list_find?_fst_eq (p := (· == u_resp.val)), hresp]; dsimp only
+  rw [list_find?_fst_eq (p := (· == (u_resp.val, j_resp.val))), hspk]; dsimp only
+  rw [list_find?_fst_eq (p := (· == u_init)), hregA]; dsimp only
+  rw [list_find?_fst_eq (p := (· == u_resp)), hregB]; dsimp only
+  rw [hoid]; dsimp only
+  simp only [hnz, Bool.false_eq_true, ↓reduceIte]
+  rw [list_find?_fst_eq (p := (· == (u_resp.val, j_resp.val, opkId.toNat - 1))), hopk]
+  simp only [hcons, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+    StateT.run_pure, kgWriterT_run_pure, pure_bind]
+
+private theorem cliDrvStart_run_consumed {S : Setup} {ℓ : ℕ}
+    (run₀ : CliRun) (b : Bool) (sid : SessionId S) (ds₂ : ModelDriverState S ℓ) (kst₂ st1 st : KeyIndState S)
+    (hdr : HandshakeHdr) (bnd : PreKeyBundleInput) (u_resp : Fin S.N_id) (j_resp : Fin S.N_recv)
+    (dk : DRKey) (spkSk : SignalPqxdh.Bytes) (u_init : Fin S.N_id) (bndT : PreKeyBundleInput) (t_init : List.Vector (BitVec 8) 160)
+    (initPE respPE : PrincipalEntry) (respSpk : SpkBundleEntry)
+    (opkId : UInt32) (oe : OpkEntry)
+    (hg : bhDrvGuard ds₂ sid = some (hdr, bnd, (u_resp, j_resp)))
+    (ht : (pqxdhKeyIndImpl false S P_a3 (.testSession sid)).run kst₂ = pure (.drKeyResp dk, st1))
+    (hr : (pqxdhKeyIndImpl false S P_a3 (.revealSpkSk u_resp j_resp)).run st1 = pure (.spkSkResp spkSk, st))
+    (htape : ds₂.initTapes.find? (fun (s, _, _, _) => s == sid) = some (sid, u_init, bndT, t_init))
+    (hinit : st.principals.find? (fun (idx, _) => idx == u_init.val) = some (u_init.val, initPE))
+    (hresp : st.principals.find? (fun (idx, _) => idx == u_resp.val) = some (u_resp.val, respPE))
+    (hspk : st.spkBundles.find? (fun (idx, _) => idx == (u_resp.val, j_resp.val)) = some ((u_resp.val, j_resp.val), respSpk))
+    (hoid : hdr.opkId? = some opkId)
+    (hopk : st.opkEntries.find? (fun (idx, _) => idx == (u_resp.val, j_resp.val, opkId.toNat)) =
+      some ((u_resp.val, j_resp.val, opkId.toNat), oe))
+    (hcons : oe.consumed = true) :
+    ((cliDrvStart S ℓ P_a3 run₀ realPEParams (fun _ _ _ _ _ => some b) sid).run ds₂).run kst₂ =
+      ($ᵗ List.Vector (BitVec 8) 32) >>= fun _ => pure ((none, ds₂), kst₂) := by
+  unfold cliDrvStart
+  simp only [StateT.run_bind, StateT.run_get, StateT.run_lift, stateT_lift_prob_run, pure_bind, bind_assoc,
+    hg, ht, hr]
+  refine bind_congr fun t_dr => ?_
+  rw [htape]; dsimp only
+  rw [list_find?_fst_eq (p := (· == u_init.val)), hinit]; dsimp only
+  rw [list_find?_fst_eq (p := (· == u_resp.val)), hresp]; dsimp only
+  rw [list_find?_fst_eq (p := (· == (u_resp.val, j_resp.val))), hspk]; dsimp only
+  rw [hoid]; dsimp only
+  rw [list_find?_fst_eq (p := (· == (u_resp.val, j_resp.val, opkId.toNat))), hopk]
+  simp only [hcons, Bool.not_true, Bool.false_eq_true, ↓reduceIte, StateT.run_pure]
+
+private theorem kgModDrvKeygenStartM_run_eval {S : Setup} {ℓ : ℕ}
+    (b : Bool) (sid : SessionId S) (ds₁ : KgModDriverState S ℓ) (kst₁ st1 st st' : KeyIndState S)
+    (hdr : HandshakeHdr) (bnd : PreKeyBundleInput) (u_resp : Fin S.N_id) (j_resp : Fin S.N_recv)
+    (dk : DRKey) (spkSk : SignalPqxdh.Bytes) (u_init : Fin S.N_id) (bndT : PreKeyBundleInput) (t_init : List.Vector (BitVec 8) 160)
+    (initPE respPE : PrincipalEntry) (respSpk : SpkBundleEntry) (regIdA regIdB : BitVec 32)
+    (opkOpt : Option (UInt32 × OpkEntry))
+    (hg : kgModDrvGuard ds₁ sid = some (hdr, bnd, (u_resp, j_resp)))
+    (ht : (pqxdhKeyIndImpl false S P_a3 (.testSession sid)).run kst₁ = pure (.drKeyResp dk, st1))
+    (hr : (pqxdhKeyIndImpl false S P_a3 (.revealSpkSk u_resp j_resp)).run st1 = pure (.spkSkResp spkSk, st))
+    (htape : ds₁.initTapes.find? (fun (s, _, _, _) => s == sid) = some (sid, u_init, bndT, t_init))
+    (hinit : st.principals.find? (fun (idx, _) => idx == u_init.val) = some (u_init.val, initPE))
+    (hresp : st.principals.find? (fun (idx, _) => idx == u_resp.val) = some (u_resp.val, respPE))
+    (hspk : st.spkBundles.find? (fun (idx, _) => idx == (u_resp.val, j_resp.val)) = some ((u_resp.val, j_resp.val), respSpk))
+    (hregA : ds₁.prinRegIds.find? (fun (u', _) => u' == u_init) = some (u_init, regIdA))
+    (hregB : ds₁.prinRegIds.find? (fun (u', _) => u' == u_resp) = some (u_resp, regIdB))
+    (hopk : (hdr.opkId? = none ∧ opkOpt = none ∧ st' = st) ∨
+      ∃ opkId oe, hdr.opkId? = some opkId ∧ (opkId.toNat == 0) = false ∧
+        st.opkEntries.find? (fun (idx, _) => idx == (u_resp.val, j_resp.val, opkId.toNat - 1)) =
+          some ((u_resp.val, j_resp.val, opkId.toNat - 1), oe) ∧
+        oe.consumed = false ∧ opkOpt = some (opkId, oe) ∧
+        st' = { st with opkEntries := st.opkEntries.map fun (idx, (e : OpkEntry)) =>
+          if idx == (u_resp.val, j_resp.val, opkId.toNat - 1) then (idx, { e with consumed := true }) else (idx, e) }) :
+    let stA_min : PqParty :=
+      { party := .A, me := ⟨u8Vec 32 initPE.secIKA0, regIdA⟩, peerId := some ⟨⟨u8Vec 32 respPE.ikAPk⟩⟩,
+        session := none, signed := [], oneTime := [], kyberOneTime := [], kyberLastResort := [] }
+    let b_copy : PreKeyBundleFields :=
+      { idPub := u8Vec 32 respPE.ikAPk, regId := regIdB, spkId := 1#32, spkPub := u8Vec 32 respSpk.spkPk,
+        spkSig := u8Vec 64 respSpk.spkSig, kpkId := 1#32, kpkPub := u8Vec 1568 respSpk.pqspkPk,
+        kpkSig := u8Vec 64 respSpk.pqspkSig,
+        opk := opkOpt.map fun (id, oe) => (id.toBitVec, u8Vec 32 oe.opkPk) }
+    let stB0 : KgModPartyState :=
+      { bin := { party := .B, bytes := [], epochs := { epoch := 0, chains := [] } },
+        pq :=
+          { party := .B, me := ⟨u8Vec 32 respPE.secIKA0, regIdB⟩, peerId := some ⟨⟨u8Vec 32 initPE.ikAPk⟩⟩,
+            session := none, signed := [(1#32, ⟨u8Vec 32 respSpk.spkSk, u8Vec 64 respSpk.spkSig, 0#64⟩)],
+            oneTime := (match (generalizing := false) opkOpt with
+              | some (id, oe) => [(id.toBitVec, some (u8Vec 32 oe.opkSk))]
+              | none => []),
+            kyberOneTime := [],
+            kyberLastResort := [(1#32, ⟨u8Vec 1568 respSpk.pqspkPk, u8Vec 3168 respSpk.pqspkSk,
+              u8Vec 64 respSpk.pqspkSig, 0#64⟩, [])] } }
+    let im0 : ModelDriverInstanceMeta S :=
+      { respPrin := some u_resp, respSpkIdx := some j_resp, instOpkId? := bnd.opkB?.map Prod.fst }
+    (((kgModDrvKeygenStartM S ℓ X_a3 realPEParams P_a3 (fun _ _ _ _ _ => some b) sid).run ds₁).run kst₁).run =
+      ($ᵗ List.Vector (BitVec 8) 32) >>= fun t_dr =>
+        match kgModInit X_a3 realPEParams stA_min b_copy (appendInitiateTape t_init t_dr) with
+        | none => pure (((none, ds₁), kst₁), [])
+        | some stA0 =>
+            let bi : KgModInst S ℓ :=
+              { sid := sid, hdr := hdr, idBBytes := bnd.ikB, respSlot := (u_resp, j_resp),
+                regIdA := regIdA, regIdB := regIdB,
+                gs := some ((smSchemeCoinLogged (kgModScheme X_a3 realPEParams ℓ regIdA hdr stA0 stB0)).initState () b) }
+            pure (((some ds₁.insts.length, { ds₁ with insts := ds₁.insts ++ [bi], instMeta := ds₁.instMeta ++ [im0] }), st'), []) := by
+  intro stA_min b_copy stB0 im0
+  unfold kgModDrvKeygenStartM
+  rw [st2_run_get_bind, hg, st2_run_lift_get_bind, st2_run_lift_prob_bind, ht]
+  dsimp only
+  rw [pure_bind, st2_run_lift_prob_bind, hr]
+  rw [pure_bind, st2_run_lift_prob_bind]
+  refine bind_congr fun t_dr => ?_
+  rw [htape]; dsimp only
+  rw [list_find?_fst_eq (p := (· == u_init.val)), hinit]; dsimp only
+  rw [list_find?_fst_eq (p := (· == u_resp.val)), hresp]; dsimp only
+  rw [list_find?_fst_eq (p := (· == (u_resp.val, j_resp.val))), hspk]; dsimp only
+  rw [list_find?_fst_eq (p := (· == u_init)), hregA]; dsimp only
+  rw [list_find?_fst_eq (p := (· == u_resp)), hregB]; dsimp only
+  rcases hopk with ⟨hoid, rfl, rfl⟩ | ⟨opkId, oe, hoid, hnz, hfind, hcons, rfl, rfl⟩
+  · rw [hoid]
+    simp only [pure_bind]
+    cases kgModInit X_a3 realPEParams stA_min b_copy (appendInitiateTape t_init t_dr) with
+    | none => simp only [StateT.run_pure, kgWriterT_run_pure]
+    | some stA0 =>
+        simp only [Option.map_some, StateT.run_bind, StateT.run_lift, StateT.run_set, StateT.run_pure,
+          kgWriterT_run_pure, pure_bind]; rfl
+  · rw [hoid]; dsimp only
+    simp only [hnz, Bool.false_eq_true, ↓reduceIte]
+    rw [list_find?_fst_eq (p := (· == (u_resp.val, j_resp.val, opkId.toNat - 1))), hfind]
+    simp only [hcons, Bool.not_false, ↓reduceIte, pure_bind]
+    cases kgModInit X_a3 realPEParams stA_min b_copy (appendInitiateTape t_init t_dr) with
+    | none => simp only [StateT.run_pure, kgWriterT_run_pure]
+    | some stA0 =>
+        simp only [Option.map_some, StateT.run_bind, StateT.run_lift, StateT.run_set, StateT.run_pure,
+          kgWriterT_run_pure, pure_bind]; rfl
+
+private theorem cliDrvStart_run_eval {S : Setup} {ℓ : ℕ}
+    (run₀ : CliRun) (b : Bool) (sid : SessionId S) (ds₂ : ModelDriverState S ℓ) (kst₂ st1 st st' : KeyIndState S)
+    (hdr : HandshakeHdr) (bnd : PreKeyBundleInput) (u_resp : Fin S.N_id) (j_resp : Fin S.N_recv)
+    (dk : DRKey) (spkSk : SignalPqxdh.Bytes) (u_init : Fin S.N_id) (bndT : PreKeyBundleInput) (t_init : List.Vector (BitVec 8) 160)
+    (initPE respPE : PrincipalEntry) (respSpk : SpkBundleEntry)
+    (opkOpt : Option (ℕ × SignalPqxdh.Bytes)) (meA meB : LocalIdentity) (keysB : ResponderPreKeySecrets)
+    (bundleE : PreKeyBundleFields)
+    (hg : bhDrvGuard ds₂ sid = some (hdr, bnd, (u_resp, j_resp)))
+    (ht : (pqxdhKeyIndImpl false S P_a3 (.testSession sid)).run kst₂ = pure (.drKeyResp dk, st1))
+    (hr : (pqxdhKeyIndImpl false S P_a3 (.revealSpkSk u_resp j_resp)).run st1 = pure (.spkSkResp spkSk, st))
+    (htape : ds₂.initTapes.find? (fun (s, _, _, _) => s == sid) = some (sid, u_init, bndT, t_init))
+    (hinit : st.principals.find? (fun (idx, _) => idx == u_init.val) = some (u_init.val, initPE))
+    (hresp : st.principals.find? (fun (idx, _) => idx == u_resp.val) = some (u_resp.val, respPE))
+    (hspk : st.spkBundles.find? (fun (idx, _) => idx == (u_resp.val, j_resp.val)) = some ((u_resp.val, j_resp.val), respSpk))
+    (hopk : (hdr.opkId? = none ∧ opkOpt = none ∧ st' = st) ∨
+      ∃ opkId oe, hdr.opkId? = some opkId ∧
+        st.opkEntries.find? (fun (idx, _) => idx == (u_resp.val, j_resp.val, opkId.toNat)) =
+          some ((u_resp.val, j_resp.val, opkId.toNat), oe) ∧
+        oe.consumed = false ∧ opkOpt = some (opkId.toNat, oe.opkSk) ∧
+        st' = { st with opkEntries := st.opkEntries.map fun (idx, (e : OpkEntry)) =>
+          if idx == (u_resp.val, j_resp.val, opkId.toNat) then (idx, { e with consumed := true }) else (idx, e) })
+    (hmeA : mkMeEStrict u_init.val initPE.secIKA0 = some meA)
+    (hmeB : mkMeEStrict u_resp.val respPE.secIKA0 = some meB)
+    (hkeysB : mkKeysEStrict j_resp.val respSpk opkOpt = some keysB)
+    (hbundleE : mkBundleEStrict u_resp.val bnd = some bundleE) :
+    let dA : PqParty :=
+      { party := .A, me := meA, peerId := some (bhIdKeyOf bnd.ikB), session := none,
+        signed := [], oneTime := [], kyberOneTime := [], kyberLastResort := [] }
+    let stB0 : BinState := { party := .B, bytes := [], epochs := { epoch := 0, chains := [] } }
+    let im0 : ModelDriverInstanceMeta S :=
+      { respPrin := some u_resp, respSpkIdx := some j_resp, instOpkId? := bnd.opkB?.map Prod.fst }
+    ((cliDrvStart S ℓ P_a3 run₀ realPEParams (fun _ _ _ _ _ => some b) sid).run ds₂).run kst₂ =
+      ($ᵗ List.Vector (BitVec 8) 32) >>= fun t_dr =>
+        match CryptoVerification.E2E.cliPqInit run₀ realPEParams dA bundleE (appendInitiateTape t_init t_dr) with
+        | none => pure ((none, ds₂), kst₂)
+        | some stA0 =>
+            let bi0 : ModelDriverInstance S ℓ :=
+              { sid := sid, hdr := hdr, idBBytes := bnd.ikB, respSlot := (u_resp, j_resp),
+                meA := meA, meB := meB, keysB := keysB, stA0 := stA0, stB0 := stB0, gs := none }
+            let bi : ModelDriverInstance S ℓ :=
+              { bi0 with gs := some (initState (cliPqScheme run₀ realPEParams ℓ bi0 (cliPqSigsOf st bi0) stA0 stB0).sendPart () b) }
+            pure ((some ds₂.bhInsts.length, { ds₂ with bhInsts := ds₂.bhInsts ++ [bi], instMeta := ds₂.instMeta ++ [im0] }), st') := by
+  intro dA stB0 im0
+  unfold cliDrvStart
+  simp only [StateT.run_bind, StateT.run_get, StateT.run_lift, stateT_lift_prob_run, pure_bind, bind_assoc,
+    hg, ht, hr]
+  refine bind_congr fun t_dr => ?_
+  rw [htape]; dsimp only
+  rw [list_find?_fst_eq (p := (· == u_init.val)), hinit]; dsimp only
+  rw [list_find?_fst_eq (p := (· == u_resp.val)), hresp]; dsimp only
+  rw [list_find?_fst_eq (p := (· == (u_resp.val, j_resp.val))), hspk]; dsimp only
+  rcases hopk with ⟨hoid, rfl, rfl⟩ | ⟨opkId, oe, hoid, hfind, hcons, rfl, rfl⟩
+  · rw [hoid]
+    simp only [hmeA, hmeB, hkeysB, hbundleE]
+    cases CryptoVerification.E2E.cliPqInit run₀ realPEParams dA bundleE (appendInitiateTape t_init t_dr) with
+    | none => simp only [StateT.run_pure]
+    | some stA0 => simp only [Option.map_some, StateT.run_bind, StateT.run_lift, StateT.run_set, StateT.run_pure, pure_bind]; rfl
+  · rw [hoid]; dsimp only
+    rw [list_find?_fst_eq (p := (· == (u_resp.val, j_resp.val, opkId.toNat))), hfind]
+    simp only [hcons, Bool.not_false, ↓reduceIte, hmeA, hmeB, hkeysB, hbundleE]
+    cases CryptoVerification.E2E.cliPqInit run₀ realPEParams dA bundleE (appendInitiateTape t_init t_dr) with
+    | none => simp only [StateT.run_pure]
+    | some stA0 => simp only [Option.map_some, StateT.run_bind, StateT.run_lift, StateT.run_set, StateT.run_pure, pure_bind]; rfl
+
+private theorem bhDrvGuard_props_a3 {S : Setup} {ℓ : ℕ} (hSetup : SetupMatchesKeygen S)
+    {ds₂ : ModelDriverState S ℓ} {sid : SessionId S} {hdr : HandshakeHdr} {bnd : PreKeyBundleInput}
+    {u_resp : Fin S.N_id} {j_resp : Fin S.N_recv}
+    (hg : bhDrvGuard ds₂ sid = some (hdr, bnd, (u_resp, j_resp))) :
+    ds₂.sends.find? (fun (s, _, _) => s == sid) = some (sid, bnd, hdr) ∧
+    ds₂.bundles.find? (fun ((_, j), (spkB, pqspkB)) => spkB == bnd.spkB && pqspkB == bnd.pqspkB &&
+      hdr.spkId == UInt32.ofNat j.val && hdr.pqspkId == UInt32.ofNat j.val) =
+      some ((u_resp, j_resp), (bnd.spkB, bnd.pqspkB)) ∧
+    ds₂.prins.any (fun (u'', pk) => u'' == u_resp && pk == bnd.ikB) = true ∧
+    bhBaseOpkOk ds₂.toModelDriverBase u_resp j_resp bnd = true ∧ hdr.spkId = 0 ∧ hdr.pqspkId = 0 := by
+  have hj0 : j_resp.val = 0 := Nat.lt_one_iff.mp (hSetup.2.1 ▸ j_resp.isLt)
+  unfold bhDrvGuard at hg
+  split_ifs at hg
+  cases hs : ds₂.sends.find? (fun (s, _, _) => s == sid) with
+  | none => simp [hs] at hg
+  | some sb =>
+      rcases sb with ⟨s', bnd', hdr'⟩
+      simp only [hs] at hg
+      split_ifs at hg
+      cases hb : ds₂.bundles.find? (fun ((_, j), (spkB, pqspkB)) => spkB == bnd'.spkB && pqspkB == bnd'.pqspkB &&
+          hdr'.spkId == UInt32.ofNat j.val && hdr'.pqspkId == UInt32.ofNat j.val) with
+      | none => simp [hb] at hg
+      | some ub =>
+          rcases ub with ⟨⟨u', j'⟩, ⟨sB, pB⟩⟩
+          simp only [hb] at hg
+          split_ifs at hg with h3
+          rcases Option.some.inj hg with ⟨rfl, rfl, rfl, rfl⟩
+          obtain rfl : s' = sid := by simpa using List.find?_some hs
+          have hb_pred := List.find?_some hb
+          simp only [Bool.and_eq_true, beq_iff_eq] at hb_pred h3
+          rcases hb_pred with ⟨⟨⟨rfl, rfl⟩, hsp0⟩, hpq0⟩
+          exact ⟨rfl, hb, h3.1.1.1, h3.1.1.2, by simpa [hj0] using hsp0, by simpa [hj0] using hpq0⟩
+
+private theorem hopA3_start_hRel_new {S : Setup} {ℓ qStart qRem : ℕ}
+    {run₀ : CliRun} {b : Bool} {ds₁ : KgModDriverState S ℓ} {σ : WkgState S}
+    {ds₂ : ModelDriverState S ℓ} {kst₂ st2 st2' : KeyIndState S}
+    (hRel : HopA3Rel S ℓ qStart qRem ds₁ (liftKst kst₂) σ ds₂ kst₂) (hqPos : 0 < qRem)
+    {sid : SessionId S} {hdr : HandshakeHdr} {bnd : PreKeyBundleInput}
+    {u_init u_resp : Fin S.N_id} {j_resp : Fin S.N_recv} (hj0 : j_resp.val = 0)
+    {regIdA regIdB : BitVec 32} {t_init : List.Vector (BitVec 8) 160} {t_dr : List.Vector (BitVec 8) 32}
+    {initPE0 respPE0 : PrincipalEntry} {respSpk0 : SpkBundleEntry}
+    (hinit_prin : bhDrvSessionInitPrin? sid = some u_init)
+    (hhdr_ik : hdr.ikAPk = initPE0.ikAPk) (hhdr_spk0 : hdr.spkId = 0) (hhdr_pq0 : hdr.pqspkId = 0)
+    (hrespPE_len : respPE0.secIKA0.length = 32) (hrespSpk_len : respSpk0.spkSk.length = 32)
+    (hrespSpk_sig1 : respSpk0.spkSig.length = 64) (hrespSpk_sig2 : respSpk0.pqspkSig.length = 64)
+    (hst2_spk_find : st2.spkBundles.find? (fun (idx, _) => idx == (u_resp.val, j_resp.val)) =
+      some ((u_resp.val, j_resp.val), { respSpk0 with revealed := true }))
+    (hst2'_spk : st2'.spkBundles = kst₂.spkBundles.map fun (idx, e) =>
+      if idx == (u_resp.val, j_resp.val) then (idx, { e with revealed := true }) else (idx, e))
+    (hst2'_spk_eq : st2'.spkBundles = st2.spkBundles)
+    (hopk_lt_bnd : ∀ id pk, bnd.opkB? = some (id, pk) → id.toNat < 100)
+    {xA₀ : RecordExtras} {gA : GhostState Bytes}
+    {opkV : Option (BitVec 32 × List.Vector (BitVec 8) 32)}
+    (hopk_match : hdr.opkId?.map (fun id => BitVec.ofNat 32 id.toNat) = opkV.map Prod.fst)
+    (hopk_lt : ∀ i sk, opkV = some (i, sk) → i.toNat < 100)
+    (hdata3 : KeyIndDataInv S ℓ ds₂ st2')
+    (hs0 : initiateState X_a3 realPEParams .A
+      ⟨u8Vec 32 initPE0.secIKA0, BitVec.ofNat 32 u_init.val⟩
+      { regId := BitVec.ofNat 32 u_resp.val,
+        opk := bnd.opkB?.map fun (id, pk) => (BitVec.ofNat 32 id.toNat, u8Vec 32 pk),
+        spkId := 0#32, spkPub := u8Vec 32 bnd.spkB, spkSig := u8Vec 64 bnd.spkSig,
+        kpkId := 0#32, kpkPub := u8Vec 1568 bnd.pqspkB, kpkSig := u8Vec 64 bnd.pqspkSig,
+        idPub := u8Vec 32 bnd.ikB } (appendInitiateTape t_init t_dr) = some (xA₀, gA))
+    (hA_props : InitAProps hdr bnd.ikB (BitVec.ofNat 32 u_init.val) false xA₀ gA) :
+    let meA₀ : LocalIdentity := { regId := BitVec.ofNat 32 u_init.val, idPriv := u8Vec 32 initPE0.secIKA0 }
+    let meB₀ : LocalIdentity := { regId := BitVec.ofNat 32 u_resp.val, idPriv := u8Vec 32 respPE0.secIKA0 }
+    let keysB : ResponderPreKeySecrets :=
+      { spkId := BitVec.ofNat 32 j_resp.val, spkPriv := u8Vec 32 respSpk0.spkSk, opk := opkV,
+        kpkId := BitVec.ofNat 32 j_resp.val, kpkPub := u8Vec 1568 bnd.pqspkB,
+        kpkSec := u8Vec 3168 respSpk0.pqspkSk }
+    let stB0₂ : BinState := { party := .B, bytes := [], epochs := { epoch := 0, chains := [] } }
+    let stA0₁ : KgModPartyState :=
+      { bin := { party := .A, bytes := encodeRecordUnderExtras (fun _ => keygenExtrasA regIdA regIdB (shiftHdrUp hdr)) gA,
+                 epochs := { epoch := 0, chains := [(⟨u8Vec 32 bnd.spkB⟩, 0)] } },
+        pq := { party := .A, me := ⟨u8Vec 32 (clampScalar25519_32 initPE0.secIKA0), regIdA⟩,
+                peerId := some ⟨⟨u8Vec 32 bnd.ikB⟩⟩, session := some (keygenExtrasA regIdA regIdB (shiftHdrUp hdr), gA),
+                signed := [], oneTime := [], kyberOneTime := [], kyberLastResort := [] } }
+    let stB0₁ : KgModPartyState :=
+      { bin := stB0₂,
+        pq := { party := .B, me := ⟨u8Vec 32 (clampScalar25519_32 respPE0.secIKA0), regIdB⟩,
+                peerId := some ⟨⟨u8Vec 32 initPE0.ikAPk⟩⟩, session := none,
+                signed := [(1#32, ⟨u8Vec 32 (clampScalar25519_32 respSpk0.spkSk), u8Vec 64 respSpk0.spkSig, 0#64⟩)],
+                oneTime := match (generalizing := false) opkV with
+                  | some (i, sk) => [(BitVec.ofNat 32 (i.toNat + 1), some (clampScalar sk))]
+                  | none => [],
+                kyberOneTime := [],
+                kyberLastResort := [(1#32, ⟨u8Vec 1568 bnd.pqspkB, u8Vec 3168 respSpk0.pqspkSk,
+                  u8Vec 64 respSpk0.pqspkSig, 0#64⟩, [])] } }
+    let stA0₂ := binStateOfUnderExtras (fun _ => xA₀) gA
+    let wm_new : WkgInstMeta :=
+      { randRegIdA := regIdA, randRegIdB := regIdB, bobRemoteRegId := regIdA,
+        hdr1 := shiftHdrUp hdr, origRegIdA := bhInitRegId sid, hdr0 := hdr,
+        bobAcc := false, aliceAcked := false }
+    let im₁_new : ModelDriverInstanceMeta S :=
+      { respPrin := some u_resp, respSpkIdx := some j_resp, instOpkId? := (shiftBundleUp bnd).opkB?.map Prod.fst }
+    let im₂_new : ModelDriverInstanceMeta S :=
+      { respPrin := some u_resp, respSpkIdx := some j_resp, instOpkId? := bnd.opkB?.map Prod.fst }
+    let bi₁ : KgModInst S ℓ :=
+      { sid := sid, hdr := shiftHdrUp hdr, idBBytes := (shiftBundleUp bnd).ikB,
+        respSlot := (u_resp, j_resp), regIdA := regIdA, regIdB := regIdB,
+        gs := some ((smSchemeCoinLogged (kgModScheme X_a3 realPEParams ℓ regIdA
+          (shiftHdrUp hdr) stA0₁ stB0₁)).initState () b) }
+    let bi0 : ModelDriverInstance S ℓ :=
+      { sid := sid, hdr := hdr, idBBytes := bnd.ikB, respSlot := (u_resp, j_resp),
+        meA := meA₀, meB := meB₀, keysB := keysB, stA0 := stA0₂, stB0 := stB0₂, gs := none }
+    let bi₂ : ModelDriverInstance S ℓ :=
+      { bi0 with gs := some (initState (cliPqScheme run₀ realPEParams ℓ bi0 (cliPqSigsOf st2 bi0) stA0₂ stB0₂).sendPart () b) }
+    HopA3Rel S ℓ qStart (qRem - 1)
+      { ds₁ with insts := ds₁.insts ++ [bi₁], instMeta := ds₁.instMeta ++ [im₁_new] }
+      (liftKst st2')
+      { σ with insts := fun j => if j = ds₂.bhInsts.length then some wm_new else σ.insts j }
+      { ds₂ with bhInsts := ds₂.bhInsts ++ [bi₂], instMeta := ds₂.instMeta ++ [im₂_new] }
+      st2' := by
+  intro meA₀ meB₀ keysB stB0₂ stA0₁ stB0₁ stA0₂ wm_new im₁_new im₂_new bi₁ bi0 bi₂
+  let dA : PqParty :=
+    { party := .A, me := meA₀, peerId := some (bhIdKeyOf bnd.ikB), session := none,
+      signed := [], oneTime := [], kyberOneTime := [], kyberLastResort := [] }
+  have hwf_A : PqxdhPartyInSpecDomain realPEParams { cliPqDirA bi₂ with session := some (xA₀, gA) } :=
+    (wfPq_step_r3 (wfPq_cliPqDirA realPEParams bi₂)
+      (pqStep_of_initiateState_eq_some dA rfl rfl _ (by simp [dA, PqParty.trusts, bhIdKeyOf])
+        (appendInitiateTape t_init t_dr) xA₀ gA hs0).1
+      (by simp [dA, lastResortUses])).1
+  have hsigs_new : cliPqSigsOf st2' bi₂ = (u8Vec 64 respSpk0.spkSig, u8Vec 64 respSpk0.pqspkSig) := by
+    simp [cliPqSigsOf, cliPqSig64, bi₂, bi0, hst2'_spk_eq, hst2_spk_find,
+      fitU8VecStrict_of_len_a3 hrespSpk_sig1, fitU8VecStrict_of_len_a3 hrespSpk_sig2]
+  have hA_init : PartyInvA bi₂ wm_new stA0₁ stA0₂ :=
+    ⟨rfl, hA_props.1, by
+      simp [stA0₁, stA0₂, binStateOfUnderExtras, (initiateState_aligned_and_epochs hs0).2.2.2],
+      ⟨xA₀, gA, rfl, rfl, rfl, rfl, rfl, hwf_A, hA_props⟩⟩
+  have hB_init : PartyInvB bi₂ (cliPqSigsOf st2' bi₂) wm_new false stB0₁ stB0₂ :=
+    ⟨rfl, rfl, rfl, Or.inl ⟨rfl, rfl, rfl, rfl, rfl,
+      by simp [bi₂, bi0, wm_new, stB0₁, meB₀, u8Vec_clampScalar25519_32_a3 respPE0.secIKA0 hrespPE_len],
+      congrArg (some ∘ bhIdKeyOf) hhdr_ik.symm, rfl,
+      by simp [bi₂, bi0, stB0₁, keysB, hsigs_new, u8Vec_clampScalar25519_32_a3 respSpk0.spkSk hrespSpk_len],
+      rfl, rfl, by simp [bi₂, bi0, stB0₁, keysB, hsigs_new]⟩⟩
+  have hinst_new : InstRel st2' bi₁ im₁_new bi₂ im₂_new wm_new := {
+    hsid := rfl, hhdr := rfl, hidB := rfl, hrespSlot := rfl, hregA := rfl, hregB := rfl,
+    horigRegA := by simp [wm_new, bi₂, bi0, meA₀, bhInitRegId, hinit_prin],
+    hhdr0 := rfl, hhdr1 := rfl, hrespPrin := rfl, hrespSpkIdx := rfl,
+    hbobAcc_im := rfl, hikACorr := rfl,
+    hopkId_im := by simp [im₁_new, im₂_new, shiftBundleUp, Option.map_map, Function.comp_def],
+    hopkId_lt := fun id h => by
+      obtain ⟨⟨id', pk'⟩, hbo, rfl⟩ := Option.map_eq_some_iff.mp h
+      exact hopk_lt_bnd id' pk' hbo,
+    hspk0 := hhdr_spk0, hpq0 := hhdr_pq0,
+    hkeysSpk0 := by simp [bi₂, bi0, keysB, hj0],
+    hkeysKpk0 := by simp [bi₂, bi0, keysB, hj0],
+    hopkMatch := hopk_match, hopkLt := hopk_lt,
+    hrespSpkSome := by simp [bi₂, bi0, hst2'_spk_eq, hst2_spk_find],
+    hgs := ⟨_, _, rfl, rfl, rfl, rfl, fun _ => ⟨rfl, {
+      hepoch := rfl, hidx := rfl, htL := rfl, htrans := .nil, hchall := rfl,
+      hcomp := rfl, hmaxAcc := rfl, hb := rfl, hwin := rfl, hleaks := rfl, hcorrs := rfl,
+      hA := hA_init, hB := hB_init, hepochB0 := fun _ => rfl }⟩⟩ }
+  exact { hRel with
+    hkst := rfl, hinsts_len := by simp [hRel.hinsts_len],
+    hmeta1_len := by simp [hRel.hmeta1_len], hmeta2_len := by simp [hRel.hmeta2_len],
+    hqStart_le := by
+      simp only [List.length_append, List.length_singleton]
+      have := hRel.hqStart_le; omega
+    hσ_none := fun j hj => by
+      simp only [List.length_append, List.length_singleton] at hj
+      simp [show j ≠ ds₂.bhInsts.length by omega, hRel.hσ_none j (by omega)]
+    hinstRel := fun idx hidx => by
+      simp only [List.length_append, List.length_singleton] at hidx
+      by_cases hlt : idx < ds₂.bhInsts.length
+      · obtain ⟨wm, hwm, hI⟩ := hRel.hinstRel idx hlt
+        refine ⟨wm, by simp [show idx ≠ ds₂.bhInsts.length by omega, hwm], ?_⟩
+        simp only [List.getElem_append_left (hRel.hinsts_len.symm ▸ hlt),
+          List.getElem_append_left (hRel.hmeta1_len.symm ▸ hlt),
+          List.getElem_append_left hlt, List.getElem_append_left (hRel.hmeta2_len.symm ▸ hlt)]
+        exact instRel_of_spkBundles_reveal_a3 (kst₂ := kst₂) (u := u_resp) (j := j_resp) hst2'_spk hI
+      · obtain rfl : idx = ds₂.bhInsts.length := by omega
+        exact ⟨wm_new, by simp, by
+          simpa [hRel.hinsts_len, hRel.hmeta1_len, hRel.hmeta2_len] using hinst_new⟩
+    hdata := { hdata3 with } }
+
+section StartStep
+
+variable {S : Setup} {ℓ qep qStart qRem : ℕ} {Pt : Type}
+  (run₀ : CliRun) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) (b : Bool)
+  (ds₁ : KgModDriverState S ℓ) (kst₁ : KeyIndState S)
+  (σ : WkgState S) (ds₂ : ModelDriverState S ℓ) (kst₂ : KeyIndState S)
+  (hRel : HopA3Rel S ℓ qStart qRem ds₁ kst₁ σ ds₂ kst₂)
+
+include hRel
 
 private theorem hopA3_start_step (hSetup : SetupMatchesKeygen S) (hP : CryptoWellFormedPrimitivesδ P_a3)
     (hSpec : CliSpecPqxdh run₀ X_a3 realPEParams) (hqPos : 0 < qRem) (sid : SessionId S) :
@@ -5249,25 +5749,8 @@ private theorem hopA3_start_step (hSetup : SetupMatchesKeygen S) (hP : CryptoWel
   subst hkst
   have hRel_dec : HopA3Rel S ℓ qStart (qRem - 1) ds₁ (liftKst kst₂) σ ds₂ kst₂ :=
     { hRel with hqStart_le := Nat.le_trans (Nat.add_le_add_left (Nat.sub_le _ _) _) hRel.hqStart_le }
-  have hw_start : (wkgHandle S ℓ qStart (.inl (.inr (.startDR sid)))).run σ =
-      query (spec := CliSpec S ℓ) (.inl (.inr (.startDR sid))) >>= fun optIdx =>
-        pure (optIdx, match optIdx with
-          | none => σ
-          | some idx => match guardPromoteWkg σ sid with
-              | none => σ
-              | some im => { σ with insts := fun j => if j = idx then some im else σ.insts j }) := by
-    unfold wkgHandle
-    simp only [StateT.run_bind, StateT.run_lift, bind_assoc]
-    refine bind_congr fun optIdx => ?_
-    cases optIdx with
-    | none => simp
-    | some _ =>
-        simp only [StateT.run_bind, StateT.run_get, pure_bind]
-        cases guardPromoteWkg σ sid with
-        | none => simp
-        | some _ => simp
   unfold HopStepRel
-  rw [rhsRunA3_of_wkg_post run₀ decT encT b σ ds₂ kst₂ _ hw_start]
+  rw [rhsRunA3_of_wkg_post run₀ decT encT b σ ds₂ kst₂ _ (wkgHandle_startDR_run_a3 σ sid)]
   change ProbRel _
     ((((kgModDrvKeygenStartM S ℓ X_a3 realPEParams P_a3 (fun _ _ _ _ _ => some b) sid).run ds₁).run
       (liftKst kst₂)).run)
@@ -5276,46 +5759,20 @@ private theorem hopA3_start_step (hSetup : SetupMatchesKeygen S) (hP : CryptoWel
       (.startDR sid)).run ds₂).run kst₂).run) >>= _)
   rw [liftQueryImplStateT2_run_a3]
   dsimp only [cliDrvCtl]
-  simp only [bind_assoc, pure_bind]
-  unfold kgModDrvKeygenStartM cliDrvStart
-  rw [st2_run_get_bind, kgModDrvGuard_eq_bhDrvGuard_a3 hSetup hRel sid]
-  simp only [StateT.run_bind, StateT.run_get, pure_bind]
+  rw [bind_assoc]
+  have hguard_eq := kgModDrvGuard_eq_bhDrvGuard_a3 hSetup hRel sid
   cases hg : bhDrvGuard ds₂ sid with
   | none =>
-      simp only [Option.map_none, StateT.run_pure, kgWriterT_run_pure, pure_bind]
+      rw [kgModDrvKeygenStartM_run_none_guard b sid ds₁ (liftKst kst₂) (by rw [hguard_eq, hg]; rfl),
+        cliDrvStart_run_none_guard run₀ b sid ds₂ kst₂ hg, pure_bind, pure_bind]
       exact .pure ⟨rfl, rfl, hRel_dec⟩
   | some g =>
       rcases g with ⟨hdr, bnd, ⟨u_resp, j_resp⟩⟩
       have hj0 : j_resp.val = 0 := Nat.lt_one_iff.mp (hSetup.2.1 ▸ j_resp.isLt)
-      let findBund (bnd' : PreKeyBundleInput) (hdr' : HandshakeHdr) :=
-        ds₂.bundles.find? fun ((_, j), (spkB, pqspkB)) => spkB == bnd'.spkB && pqspkB == bnd'.pqspkB &&
-          hdr'.spkId == UInt32.ofNat j.val && hdr'.pqspkId == UInt32.ofNat j.val
-      have hguard_props : ds₂.sends.find? (fun (s, _, _) => s == sid) = some (sid, bnd, hdr) ∧
-          findBund bnd hdr = some ((u_resp, j_resp), (bnd.spkB, bnd.pqspkB)) ∧
-          ds₂.prins.any (fun (u'', pk) => u'' == u_resp && pk == bnd.ikB) = true ∧
-          bhBaseOpkOk ds₂.toModelDriverBase u_resp j_resp bnd = true ∧ hdr.spkId = 0 ∧ hdr.pqspkId = 0 := by
-        unfold bhDrvGuard at hg
-        split_ifs at hg
-        cases hs : ds₂.sends.find? (fun (s, _, _) => s == sid) with
-        | none => simp [hs] at hg
-        | some sb =>
-            rcases sb with ⟨s', bnd', hdr'⟩
-            simp only [hs] at hg
-            split_ifs at hg
-            cases hb : findBund bnd' hdr' with
-            | none => simp [findBund, hb] at hg
-            | some ub =>
-                rcases ub with ⟨⟨u', j'⟩, ⟨sB, pB⟩⟩
-                simp only [show ds₂.bundles.find? _ = some ((u', j'), (sB, pB)) from hb] at hg
-                split_ifs at hg with h3
-                rcases Option.some.inj hg with ⟨rfl, rfl, rfl, rfl⟩
-                obtain rfl : s' = sid := by simpa using List.find?_some hs
-                have hb_pred := List.find?_some hb
-                simp only [Bool.and_eq_true, beq_iff_eq] at hb_pred h3
-                rcases hb_pred with ⟨⟨⟨rfl, rfl⟩, hsp0⟩, hpq0⟩
-                exact ⟨rfl, hb, h3.1.1.1, h3.1.1.2, by simpa [hj0] using hsp0, by simpa [hj0] using hpq0⟩
-      obtain ⟨hsend_find, hbund_find, hprin_resp_any, hopk_ok, hhdr_spk0, hhdr_pq0⟩ := hguard_props
-      dsimp only [findBund] at hbund_find
+      have hg1 : kgModDrvGuard ds₁ sid = some (shiftHdrUp hdr, shiftBundleUp bnd, (u_resp, j_resp)) := by
+        rw [hguard_eq, hg]; rfl
+      obtain ⟨hsend_find, hbund_find, hprin_resp_any, hopk_ok, hhdr_spk0, hhdr_pq0⟩ :=
+        bhDrvGuard_props_a3 hSetup hg
       obtain ⟨u_init, t_init, htape_find, hinit_prin, ⟨initPE0, hinitPE_find, hhdr_ik⟩, hhdr_ek,
         hhdr_spk_eq, hhdr_pq_eq, hhdr_opk_eq, hhdr_ct, hsig0_spk, hsig0_kpk⟩ :=
         hRel.hdata.hsends_wf (sid, bnd, hdr) (List.mem_of_find?_eq_some hsend_find)
@@ -5328,8 +5785,7 @@ private theorem hopA3_start_step (hSetup : SetupMatchesKeygen S) (hP : CryptoWel
         simpa [← hRel.hprins_σ, List.map_map, Function.comp_def] using hRel.hdata.hprins_nodup
       have hregId_of : ∀ {u pk r}, σ.prins.find? (fun x => x.1 == u) = some (u, pk, r) →
           ds₁.prinRegIds.find? (fun (u', _) => u' == u) = some (u, r) := fun {u _ _} hf => by
-        rw [hRel.hregIds, list_find?_map_pred _ _ (fun x => x.1 == u) (fun ⟨_, _, _⟩ => rfl), hf]
-        rfl
+        rw [hRel.hregIds, list_find?_map_pred _ _ (fun x => x.1 == u) (fun ⟨_, _, _⟩ => rfl), hf]; rfl
       obtain ⟨⟨uA', pkA', regIdA⟩, hmemA_σ, huA_eq⟩ := List.any_eq_true.mp (by
         have h1 : kst₂.principals.any (fun (idx, _) => idx == u_init.val) = true :=
           List.any_eq_true.mpr ⟨(u_init.val, initPE0), List.mem_of_find?_eq_some hinitPE_find, beq_self_eq_true _⟩
@@ -5338,67 +5794,62 @@ private theorem hopA3_start_step (hSetup : SetupMatchesKeygen S) (hP : CryptoWel
       have hfindA_σ := (list_find?_pair_eq_of_nodup_a3 σ.prins hσ_nd u_init pkA' regIdA
         (beq_iff_eq.mp huA_eq ▸ hmemA_σ)).1
       obtain ⟨⟨uB', pkB', regIdB⟩, hmemB_σ, hheqB⟩ := List.mem_map.mp (hRel.hprins_σ ▸ hprin_resp_mem)
-      rcases Prod.mk.inj hheqB with ⟨huB, hpkB⟩
-      subst uB' pkB'
+      rcases Prod.mk.inj hheqB with ⟨huB, hpkB⟩; subst uB' pkB'
       obtain ⟨hfindB_σ, hfindB_pair_σ⟩ :=
         list_find?_pair_eq_of_nodup_a3 σ.prins hσ_nd u_resp bnd.ikB regIdB hmemB_σ
-      set wm_new : WkgInstMeta :=
-        { randRegIdA := regIdA, randRegIdB := regIdB, bobRemoteRegId := regIdA,
-          hdr1 := shiftHdrUp hdr, origRegIdA := bhInitRegId sid, hdr0 := hdr,
-          bobAcc := false, aliceAcked := false }
-      have hguard_wkg : guardPromoteWkg σ sid = some wm_new := by
+      have hguard_wkg : guardPromoteWkg σ sid = some
+          { randRegIdA := regIdA, randRegIdB := regIdB, bobRemoteRegId := regIdA,
+            hdr1 := shiftHdrUp hdr, origRegIdA := bhInitRegId sid, hdr0 := hdr,
+            bobAcc := false, aliceAcked := false } := by
         unfold guardPromoteWkg
         cases hopkB : bnd.opkB? with
-        | none =>
-            simp [wm_new, hRel.hsends_σ, hsend_find, hRel.hbundles_σ, hbund_find, hfindB_pair_σ,
-              hopkB, hinit_prin, hfindA_σ]
+        | none => simp [hRel.hsends_σ, hsend_find, hRel.hbundles_σ, hbund_find, hfindB_pair_σ, hopkB, hinit_prin, hfindA_σ]
         | some _ =>
             simp only [bhBaseOpkOk, hopkB] at hopk_ok
-            simp [wm_new, hRel.hsends_σ, hsend_find, hRel.hbundles_σ, hbund_find, hfindB_pair_σ,
-              hRel.hopks_σ, hopkB, hopk_ok, hinit_prin, hfindA_σ]
-      simp only [Option.map_some]
-      rw [st2_run_lift_get_bind, st2_run_lift_prob_bind,
-        pqxdhKeyIndImpl_liftKst P_a3 (.testSession sid) kst₂ rfl]
-      simp only [StateT.run_bind, StateT.run_lift, StateT.run_get, stateT_lift_prob_run, pure_bind, bind_assoc]
+            simp [hRel.hsends_σ, hsend_find, hRel.hbundles_σ, hbund_find, hfindB_pair_σ, hRel.hopks_σ, hopkB, hopk_ok, hinit_prin, hfindA_σ]
       cases hsf : kst₂.sessions.find? (fun e => e.sid == sid) with
       | none =>
           obtain ⟨e, hm, he⟩ :=
             List.any_eq_true.mp (hRel.hdata.htapes_sess _ (List.mem_of_find?_eq_some htape_find))
           exact absurd (List.find?_eq_none.mp hsf e hm) (by simp [he])
       | some e =>
-          set st1 : KeyIndState S :=
-            { kst₂ with
-              sessions := kst₂.sessions.map fun s => if s.sid == sid then { s with tested := true } else s }
           by_cases htestable : (!isKeyIndSessionTestable kst₂ sid) = true
-          · rw [show (pqxdhKeyIndImpl false S P_a3 (.testSession sid)).run kst₂ = pure (.noneResp, kst₂) by
-              simp only [pqxdhKeyIndImpl, StateT.run_bind, StateT.run_get, pure_bind, htestable, ↓reduceIte,
-                StateT.run_pure]]
-            simp only [map_pure, pure_bind, StateT.run_pure]
+          · have ht2 : (pqxdhKeyIndImpl false S P_a3 (.testSession sid)).run kst₂ = pure (.noneResp, kst₂) := by
+              simp only [pqxdhKeyIndImpl, StateT.run_bind, StateT.run_get, pure_bind, htestable, ↓reduceIte, StateT.run_pure]
+            have ht1 : (pqxdhKeyIndImpl false S P_a3 (.testSession sid)).run (liftKst kst₂) = pure (.noneResp, liftKst kst₂) := by
+              rw [pqxdhKeyIndImpl_liftKst P_a3 (.testSession sid) kst₂ rfl, ht2]; rfl
+            rw [kgModDrvKeygenStartM_run_none_test b sid ds₁ (liftKst kst₂) _ _ _ _ hg1 ht1,
+              cliDrvStart_run_none_test run₀ b sid ds₂ kst₂ _ _ _ _ hg ht2, pure_bind, pure_bind]
             exact .pure ⟨rfl, rfl, hRel_dec⟩
-          · rw [show (pqxdhKeyIndImpl false S P_a3 (.testSession sid)).run kst₂ =
-                pure (.drKeyResp (if kst₂.secb then e.drKeyReal else e.drKeyRand), st1) by
-              simp only [pqxdhKeyIndImpl, StateT.run_bind, StateT.run_get, pure_bind, htestable, Bool.false_eq_true,
-                ↓reduceIte, hsf, StateT.run_set, StateT.run_pure, st1]]
-            simp only [map_pure, pure_bind, translateKeyIndRUp]
+          · set st1 : KeyIndState S :=
+              { kst₂ with sessions := kst₂.sessions.map fun s => if s.sid == sid then { s with tested := true } else s }
             set st2 : KeyIndState S :=
-              { st1 with
-                spkBundles := st1.spkBundles.map fun (idx, e) =>
+              { st1 with spkBundles := st1.spkBundles.map fun (idx, e) =>
                   if idx == (u_resp.val, j_resp.val) then (idx, { e with revealed := true }) else (idx, e) }
+            have ht2 : (pqxdhKeyIndImpl false S P_a3 (.testSession sid)).run kst₂ =
+                pure (.drKeyResp (if kst₂.secb then e.drKeyReal else e.drKeyRand), st1) := by
+              simp only [pqxdhKeyIndImpl, StateT.run_bind, StateT.run_get, pure_bind, htestable, Bool.false_eq_true,
+                ↓reduceIte, hsf, StateT.run_set, StateT.run_pure, st1]
+            have ht1 : (pqxdhKeyIndImpl false S P_a3 (.testSession sid)).run (liftKst kst₂) =
+                pure (.drKeyResp (if kst₂.secb then e.drKeyReal else e.drKeyRand), liftKst st1) := by
+              rw [pqxdhKeyIndImpl_liftKst P_a3 (.testSession sid) kst₂ rfl, ht2]; rfl
+            have hr2 : (pqxdhKeyIndImpl false S P_a3 (.revealSpkSk u_resp j_resp)).run st1 =
+                pure (.spkSkResp respSpk0.spkSk, st2) := by
+              simp [pqxdhKeyIndImpl, st1, hrespSpk_find, st2]
+            have hr1 : (pqxdhKeyIndImpl false S P_a3 (.revealSpkSk u_resp j_resp)).run (liftKst st1) =
+                pure (.spkSkResp (clampScalar25519_32 respSpk0.spkSk), liftKst st2) := by
+              rw [pqxdhKeyIndImpl_liftKst P_a3 (.revealSpkSk u_resp j_resp) st1 rfl, hr2]; rfl
             have hst2_spk_find : st2.spkBundles.find? (fun (idx, _) => idx == (u_resp.val, j_resp.val)) =
                 some ((u_resp.val, j_resp.val), { respSpk0 with revealed := true }) := by
               dsimp only [st2, st1]
-              rw [list_find?_map_key_upd (upd := fun e : SpkBundleEntry => { e with revealed := true }),
-                hrespSpk_find]
-              simp
+              rw [list_find?_map_key_upd (upd := fun e : SpkBundleEntry => { e with revealed := true }), hrespSpk_find]; simp
             have htape1_find : ds₁.initTapes.find? (fun (s, _, _, _) => s == sid) =
                 some (sid, u_init, shiftBundleUp bnd, t_init) := by
               rw [hRel.hinitTapes,
-                list_find?_map_pred _ _ (fun (s, _, _, _) => s == sid) (fun ⟨_, _, _, _⟩ => rfl), htape_find]
-              rfl
+                list_find?_map_pred _ _ (fun (s, _, _, _) => s == sid) (fun ⟨_, _, _, _⟩ => rfl), htape_find]; rfl
             have hinitPE_wf := hRel.hdata.hprin_wf (u_init.val, initPE0) (List.mem_of_find?_eq_some hinitPE_find)
             have hrespPE_wf := hRel.hdata.hprin_wf (u_resp.val, respPE0) (List.mem_of_find?_eq_some hrespPE_find)
-            have hrespSpk_wf := hRel.hdata.hspk_wf ((u_resp.val, j_resp.val), respSpk0)
-              (List.mem_of_find?_eq_some hrespSpk_find)
+            have hrespSpk_wf := hRel.hdata.hspk_wf ((u_resp.val, j_resp.val), respSpk0) (List.mem_of_find?_eq_some hrespSpk_find)
             obtain ⟨pe_resp, hpe_find, hpe_sig1, hpe_sig2⟩ := hrespSpk_wf.2.2.2.2.2.2
             dsimp only at hpe_find hpe_sig1 hpe_sig2
             have hpe_eq : pe_resp = respPE0 := (Prod.mk.inj (Option.some.inj (hrespPE_find ▸ hpe_find))).2.symm
@@ -5408,24 +5859,19 @@ private theorem hopA3_start_step (hSetup : SetupMatchesKeygen S) (hP : CryptoWel
             have hpqB_len : bnd.pqspkB.length = 1568 := hrespSpk_pq ▸ hrespSpk_wf.2.2.1
             have hsig0_spk_len := sigVerify_len64_a3 hP hsig0_spk
             have hsig0_kpk_len := sigVerify_len64_a3 hP hsig0_kpk
-            rw [st2_run_lift_prob_bind,
-              pqxdhKeyIndImpl_liftKst P_a3 (.revealSpkSk u_resp j_resp) st1 rfl,
-              show (pqxdhKeyIndImpl false S P_a3 (.revealSpkSk u_resp j_resp)).run st1 =
-                pure (.spkSkResp respSpk0.spkSk, st2) by simp [pqxdhKeyIndImpl, st1, hrespSpk_find, st2]]
-            simp only [StateT.run_bind, StateT.run_lift, stateT_lift_prob_run, map_pure, bind_assoc, pure_bind]
-            dsimp only [translateKeyIndRUp]
-            rw [st2_run_lift_prob_bind]
-            refine .sample ($ᵗ List.Vector (BitVec 8) 32) fun t_dr => ?_
-            rw [htape1_find, htape_find]
-            dsimp only
-            rw [liftKst_find?_principals, liftKst_find?_principals, liftKst_find?_spkBundles,
-              hinitPE_find, hrespPE_find, hst2_spk_find, hregId_of hfindA_σ, hregId_of hfindB_σ]
-            dsimp only [Option.map_some, Option.map_none]
+            have hinit1 : (liftKst st2).principals.find? (fun (idx, _) => idx == u_init.val) =
+                some (u_init.val, liftPrinEntry initPE0) := by
+              rw [liftKst_find?_principals, show st2.principals = kst₂.principals from rfl, hinitPE_find]; rfl
+            have hresp1 : (liftKst st2).principals.find? (fun (idx, _) => idx == u_resp.val) =
+                some (u_resp.val, liftPrinEntry respPE0) := by
+              rw [liftKst_find?_principals, show st2.principals = kst₂.principals from rfl, hrespPE_find]; rfl
+            have hspk1 : (liftKst st2).spkBundles.find? (fun (idx, _) => idx == (u_resp.val, j_resp.val)) =
+                some ((u_resp.val, j_resp.val), liftSpkEntry { respSpk0 with revealed := true }) := by
+              rw [liftKst_find?_spkBundles, hst2_spk_find]; rfl
             have hopk_find : ∀ opkId0 opkPk0, bnd.opkB? = some (opkId0, opkPk0) →
                 ∃ oe : OpkEntry,
                   ((opkId0 + 1).toNat == 0) = false ∧ (opkId0 + 1).toNat - 1 = opkId0.toNat ∧
-                  st2.opkEntries.find?
-                    (fun x : (ℕ × ℕ × ℕ) × OpkEntry => x.1 == (u_resp.val, j_resp.val, opkId0.toNat)) =
+                  st2.opkEntries.find? (fun x : (ℕ × ℕ × ℕ) × OpkEntry => x.1 == (u_resp.val, j_resp.val, opkId0.toNat)) =
                     some ((u_resp.val, j_resp.val, opkId0.toNat), oe) ∧
                   oe.opkPk = opkPk0 ∧ oe.opkSk.length = 32 ∧ opkPk0.length = 32 ∧ opkId0.toNat < 100 ∧
                   (opkId0 + 1).toBitVec = BitVec.ofNat 32 ((BitVec.ofNat 32 opkId0.toNat).toNat + 1) := by
@@ -5437,260 +5883,181 @@ private theorem hopA3_start_step (hSetup : SetupMatchesKeygen S) (hP : CryptoWel
               have hadd1 := u32_add_one_toNat_a3 ho_lt
               exact ⟨oe, beq_eq_false_iff_ne.mpr (by omega), by omega, honat_eq ▸ hoe_find, hoe_pk, hoe_wf.1,
                 hoe_pk ▸ hoe_wf.2 ▸ hP.x25519Base_len _, ho_lt, BitVec.eq_of_toNat_eq (by
-                  simp only [BitVec.toNat_ofNat]
-                  change (opkId0 + 1).toNat = _
-                  omega)⟩
-            set meA₀ : LocalIdentity := { regId := BitVec.ofNat 32 u_init.val, idPriv := u8Vec 32 initPE0.secIKA0 }
-            set meB₀ : LocalIdentity := { regId := BitVec.ofNat 32 u_resp.val, idPriv := u8Vec 32 respPE0.secIKA0 }
-            set b₀ : PreKeyBundleFields :=
-              { regId := BitVec.ofNat 32 u_resp.val,
-                opk := bnd.opkB?.map fun (id, pk) => (BitVec.ofNat 32 id.toNat, u8Vec 32 pk),
-                spkId := 0#32, spkPub := u8Vec 32 bnd.spkB, spkSig := u8Vec 64 bnd.spkSig,
-                kpkId := 0#32, kpkPub := u8Vec 1568 bnd.pqspkB, kpkSig := u8Vec 64 bnd.pqspkSig,
-                idPub := u8Vec 32 bnd.ikB }
-            set b₁Of : Option (BitVec 32 × List.Vector (BitVec 8) 32) → PreKeyBundleFields := fun opk =>
-              { idPub := u8Vec 32 bnd.ikB, regId := regIdB, spkId := 1#32, spkPub := u8Vec 32 bnd.spkB,
-                spkSig := u8Vec 64 respSpk0.spkSig, kpkId := 1#32, kpkPub := u8Vec 1568 bnd.pqspkB,
-                kpkSig := u8Vec 64 respSpk0.pqspkSig, opk := opk }
-            set keysBOf : Option (BitVec 32 × List.Vector (BitVec 8) 32) → ResponderPreKeySecrets := fun opkV =>
-              { spkId := BitVec.ofNat 32 j_resp.val, spkPriv := u8Vec 32 respSpk0.spkSk, opk := opkV,
-                kpkId := BitVec.ofNat 32 j_resp.val, kpkPub := u8Vec 1568 bnd.pqspkB,
-                kpkSec := u8Vec 3168 respSpk0.pqspkSk }
-            set stB0₂ : BinState := { party := .B, bytes := [], epochs := { epoch := 0, chains := [] } }
-            set dA : PqParty :=
-              { party := .A, me := meA₀, peerId := some (bhIdKeyOf bnd.ikB), session := none,
-                signed := [], oneTime := [], kyberOneTime := [], kyberLastResort := [] }
-            set stA_min : PqParty :=
-              { party := .A, me := ⟨u8Vec 32 (clampScalar25519_32 initPE0.secIKA0), regIdA⟩,
-                peerId := some ⟨⟨u8Vec 32 bnd.ikB⟩⟩, session := none, signed := [], oneTime := [],
-                kyberOneTime := [], kyberLastResort := [] }
-            have hbundleE : mkBundleEStrict u_resp.val bnd = some b₀ := by
-              unfold mkBundleEStrict
-              rw [fitU8VecStrict_of_len_a3 hspkB_len, fitU8VecStrict_of_len_a3 hsig0_spk_len,
-                fitU8VecStrict_of_len_a3 hpqB_len, fitU8VecStrict_of_len_a3 hsig0_kpk_len,
-                fitU8VecStrict_of_len_a3 hidB_len]
-              cases hbo : bnd.opkB? with
-              | none => simp [b₀, hbo, ← hhdr_spk_eq, hhdr_spk0, ← hhdr_pq_eq, hhdr_pq0]
-              | some p =>
-                  obtain ⟨_, _, _, _, _, _, hpk_len, _, _⟩ := hopk_find p.1 p.2 hbo
-                  dsimp only [Bind.bind, Option.bind]
-                  rw [fitU8VecStrict_of_len_a3 hpk_len]
-                  simp [b₀, hbo, ← hhdr_spk_eq, hhdr_spk0, ← hhdr_pq_eq, hhdr_pq0]
-            have hmkKeys : ∀ (opkSk₀ : Option (ℕ × SignalPqxdh.Bytes))
-                (opkV : Option (BitVec 32 × List.Vector (BitVec 8) 32)),
-                (opkSk₀ = none ∧ opkV = none ∨
-                  ∃ id sk, opkSk₀ = some (id, sk) ∧ sk.length = 32 ∧ opkV = some (BitVec.ofNat 32 id, u8Vec 32 sk)) →
-                mkKeysEStrict j_resp.val { respSpk0 with spkPk := bnd.spkB, pqspkPk := bnd.pqspkB, revealed := true }
-                  opkSk₀ = some (keysBOf opkV) := fun opkSk₀ opkV hcase => by
-              unfold mkKeysEStrict
-              rw [fitU8VecStrict_of_len_a3 hrespSpk_wf.1, fitU8VecStrict_of_len_a3 hpqB_len,
-                fitU8VecStrict_of_len_a3 hrespSpk_wf.2.2.2.1]
-              rcases hcase with ⟨rfl, rfl⟩ | ⟨_, _, rfl, hsk_len, rfl⟩
-              · rfl
-              · dsimp only [Bind.bind, Option.bind]
-                rw [fitU8VecStrict_of_len_a3 hsk_len]
-            have hinit_eq := initiateState_keygen_equiv_a3 hP initPE0.secIKA0 hinitPE_wf.1
-              regIdA (BitVec.ofNat 32 u_init.val) regIdB (BitVec.ofNat 32 u_resp.val)
-              bnd.ikB bnd.spkB bnd.pqspkB hidB_len hspkB_len hpqB_len
-              (u8Vec 64 respSpk0.spkSig) (u8Vec 64 respSpk0.pqspkSig)
-              (u8Vec 64 bnd.spkSig) (u8Vec 64 bnd.pqspkSig)
-              (by simpa [vecU8_u8Vec_of_len hrespSpk_wf.2.2.2.2.1, ← hrespPE_ik, ← hrespSpk_pk] using hpe_sig1)
-              (by simpa [vecU8_u8Vec_of_len hrespSpk_wf.2.2.2.2.2.1, ← hrespPE_ik, ← hrespSpk_pq] using hpe_sig2)
-              (by rwa [vecU8_u8Vec_of_len hsig0_spk_len]) (by rwa [vecU8_u8Vec_of_len hsig0_kpk_len])
-              bnd.opkB? t_init t_dr hdr
-              (by rw [hhdr_ik, hinitPE_wf.2.1]) hhdr_ek hhdr_spk0 hhdr_pq0 hhdr_opk_eq hhdr_ct
-            have hcli_init := cliPqInit_eq_initiateState_map hSpec dA
-              (wfPq_cliPqDirA realPEParams
-                ({ sid := sid, hdr := hdr, idBBytes := bnd.ikB, respSlot := (u_resp, j_resp),
-                   meA := meA₀, meB := meB₀, keysB := keysBOf none, stA0 := stB0₂, stB0 := stB0₂, gs := none } :
-                  ModelDriverInstance S ℓ))
-              rfl rfl b₀ (by simp [dA, b₀, PqParty.trusts, bhIdKeyOf]) (appendInitiateTape t_init t_dr)
-            let mkStA₁ (x : RecordExtras) (g : GhostState Bytes) : KgModPartyState :=
-              { bin := { party := .A, bytes := encodeRecordUnderExtras (fun _ => x) g,
-                         epochs := { epoch := 0, chains := [(⟨u8Vec 32 bnd.spkB⟩, 0)] } },
-                pq := { stA_min with peerId := some ⟨⟨u8Vec 32 bnd.ikB⟩⟩, session := some (x, g) } }
-            have hkg_eq : ∀ b₁_opk (res : Option _),
-                initiateState X_a3 realPEParams .A ⟨u8Vec 32 (clampScalar25519_32 initPE0.secIKA0), regIdA⟩
-                  (b₁Of b₁_opk) (appendInitiateTape t_init t_dr) = res →
-                kgModInit X_a3 realPEParams stA_min (b₁Of b₁_opk) (appendInitiateTape t_init t_dr) =
-                  res.map fun (x, g) => mkStA₁ x g := by
-              intro b₁_opk res h
-              unfold kgModInit pqInitModel
-              simp only [stA_min, PqParty.trusts, b₁Of, h]
-              cases res with
-              | none => rfl
-              | some _ => rfl
+                  simp only [BitVec.toNat_ofNat]; change (opkId0 + 1).toNat = _; omega)⟩
             have hdata2 := keyIndDataInv_markSpkRevealed
               (keyIndDataInv_updSessions hRel.hdata
                 (fun s => if s.sid == sid then { s with tested := true } else s)
                 (fun s => by simp [apply_ite KeyIndInitiatorEntry.sid])) u_resp j_resp
-            set im₁_new : ModelDriverInstanceMeta S :=
-              { respPrin := some u_resp, respSpkIdx := some j_resp,
-                instOpkId? := (shiftBundleUp bnd).opkB?.map Prod.fst }
-            set im₂_new : ModelDriverInstanceMeta S :=
-              { respPrin := some u_resp, respSpkIdx := some j_resp, instOpkId? := bnd.opkB?.map Prod.fst }
-            set stB0₁Of : Option (BitVec 32 × List.Vector (BitVec 8) 32) → KgModPartyState := fun opkV =>
-              { bin := stB0₂,
-                pq :=
-                  { party := .B, me := ⟨u8Vec 32 (clampScalar25519_32 respPE0.secIKA0), regIdB⟩,
-                    peerId := some ⟨⟨u8Vec 32 initPE0.ikAPk⟩⟩, session := none,
-                    signed := [(1#32, ⟨u8Vec 32 (clampScalar25519_32 respSpk0.spkSk),
-                      u8Vec 64 respSpk0.spkSig, 0#64⟩)],
-                    oneTime := match opkV with
-                      | some (i, sk) => [(BitVec.ofNat 32 (i.toNat + 1), some (clampScalar sk))]
-                      | none => [],
-                    kyberOneTime := [],
-                    kyberLastResort := [(1#32, ⟨u8Vec 1568 bnd.pqspkB, u8Vec 3168 respSpk0.pqspkSk,
-                      u8Vec 64 respSpk0.pqspkSig, 0#64⟩, [])] } }
-            have hRel_new : ∀ (xA₀ : RecordExtras) (gA : GhostState Bytes),
-                initiateState X_a3 realPEParams .A meA₀ b₀ (appendInitiateTape t_init t_dr) = some (xA₀, gA) →
-                InitAProps hdr bnd.ikB (BitVec.ofNat 32 u_init.val) false xA₀ gA →
-                ∀ (opkV : Option (BitVec 32 × List.Vector (BitVec 8) 32)) (st2' : KeyIndState S),
+            have hfinish_some : ∀ (opkOpt1 : Option (UInt32 × OpkEntry)) (opkOpt2 : Option (ℕ × SignalPqxdh.Bytes))
+                (opkV : Option (BitVec 32 × List.Vector (BitVec 8) 32)) (st2' : KeyIndState S),
                 st2'.spkBundles = st2.spkBundles →
                 hdr.opkId?.map (fun id => BitVec.ofNat 32 id.toNat) = opkV.map Prod.fst →
-                (∀ i sk, opkV = some (i, sk) → i.toNat < 100) → KeyIndDataInv S ℓ ds₂ st2' →
-                let stA0₁ := mkStA₁ (keygenExtrasA regIdA regIdB (shiftHdrUp hdr)) gA
-                let stA0₂ := binStateOfUnderExtras (fun _ => xA₀) gA
-                let bi₁ : KgModInst S ℓ :=
-                  { sid := sid, hdr := shiftHdrUp hdr, idBBytes := (shiftBundleUp bnd).ikB,
-                    respSlot := (u_resp, j_resp), regIdA := regIdA, regIdB := regIdB,
-                    gs := some ((smSchemeCoinLogged (kgModScheme X_a3 realPEParams ℓ regIdA
-                      (shiftHdrUp hdr) stA0₁ (stB0₁Of opkV))).initState () b) }
-                let bi0 : ModelDriverInstance S ℓ :=
-                  { sid := sid, hdr := hdr, idBBytes := bnd.ikB, respSlot := (u_resp, j_resp),
-                    meA := meA₀, meB := meB₀, keysB := keysBOf opkV, stA0 := stA0₂, stB0 := stB0₂, gs := none }
-                let bi₂ : ModelDriverInstance S ℓ :=
-                  { bi0 with
-                    gs := some (initState (cliPqScheme run₀ realPEParams ℓ bi0
-                      (cliPqSigsOf st2 bi0) stA0₂ stB0₂).sendPart () b) }
-                HopA3Rel S ℓ qStart (qRem - 1)
-                  { ds₁ with insts := ds₁.insts ++ [bi₁], instMeta := ds₁.instMeta ++ [im₁_new] }
-                  (liftKst st2')
-                  { σ with insts := fun j => if j = ds₂.bhInsts.length then some wm_new else σ.insts j }
-                  { ds₂ with bhInsts := ds₂.bhInsts ++ [bi₂], instMeta := ds₂.instMeta ++ [im₂_new] }
-                  st2' := by
-              intro xA₀ gA hs0 hA_props opkV st2' hst2'_spk hopk_match hopk_lt hdata3 stA0₁ stA0₂ bi₁ bi0 bi₂
-              have hwf_A : PqxdhPartyInSpecDomain realPEParams { cliPqDirA bi₂ with session := some (xA₀, gA) } :=
-                (wfPq_step_r3 (wfPq_cliPqDirA realPEParams bi₂)
-                  (pqStep_of_initiateState_eq_some dA rfl rfl b₀ (by simp [dA, b₀, PqParty.trusts, bhIdKeyOf])
-                    (appendInitiateTape t_init t_dr) xA₀ gA hs0).1
-                  (by simp [dA, lastResortUses])).1
-              have hsigs_new : cliPqSigsOf st2' bi₂ =
-                  (u8Vec 64 respSpk0.spkSig, u8Vec 64 respSpk0.pqspkSig) := by
-                simp [cliPqSigsOf, cliPqSig64, bi₂, bi0, hst2'_spk, hst2_spk_find,
-                  fitU8VecStrict_of_len_a3 hrespSpk_wf.2.2.2.2.1, fitU8VecStrict_of_len_a3 hrespSpk_wf.2.2.2.2.2.1]
-              have hA_init : PartyInvA bi₂ wm_new stA0₁ stA0₂ :=
-                ⟨rfl, hA_props.1, by
-                  simp [stA0₁, mkStA₁, stA0₂, b₀, binStateOfUnderExtras, (initiateState_aligned_and_epochs hs0).2.2.2],
-                  ⟨xA₀, gA, rfl, rfl, rfl, rfl, rfl, hwf_A, hA_props⟩⟩
-              have hB_init : PartyInvB bi₂ (cliPqSigsOf st2' bi₂) wm_new false (stB0₁Of opkV) stB0₂ :=
-                ⟨rfl, rfl, rfl, Or.inl ⟨rfl, rfl, rfl, rfl, rfl,
-                  by simp [bi₂, bi0, wm_new, stB0₁Of, meB₀, u8Vec_clampScalar25519_32_a3 respPE0.secIKA0 hrespPE_wf.1],
-                  congrArg (some ∘ bhIdKeyOf) hhdr_ik.symm, rfl,
-                  by simp [bi₂, bi0, stB0₁Of, keysBOf, hsigs_new,
-                    u8Vec_clampScalar25519_32_a3 respSpk0.spkSk hrespSpk_wf.1],
-                  rfl, rfl, by simp [bi₂, bi0, stB0₁Of, keysBOf, hsigs_new]⟩⟩
-              have hinst_new : InstRel st2' bi₁ im₁_new bi₂ im₂_new wm_new := {
-                hsid := rfl, hhdr := rfl, hidB := rfl, hrespSlot := rfl, hregA := rfl, hregB := rfl,
-                horigRegA := by simp [wm_new, bi₂, bi0, meA₀, bhInitRegId, hinit_prin],
-                hhdr0 := rfl, hhdr1 := rfl, hrespPrin := rfl, hrespSpkIdx := rfl,
-                hbobAcc_im := rfl, hikACorr := rfl,
-                hopkId_im := by simp [im₁_new, im₂_new, shiftBundleUp, Option.map_map, Function.comp_def],
-                hopkId_lt := fun id h => by
-                  obtain ⟨⟨id', pk'⟩, hbo, rfl⟩ := Option.map_eq_some_iff.mp h
-                  exact (hopk_find id' pk' hbo).choose_spec.2.2.2.2.2.2.1,
-                hspk0 := hhdr_spk0, hpq0 := hhdr_pq0,
-                hkeysSpk0 := by simp [bi₂, bi0, keysBOf, hj0],
-                hkeysKpk0 := by simp [bi₂, bi0, keysBOf, hj0],
-                hopkMatch := hopk_match, hopkLt := hopk_lt,
-                hrespSpkSome := by simp [bi₂, bi0, hst2'_spk, hst2_spk_find],
-                hgs := ⟨_, _, rfl, rfl, rfl, rfl, fun _ => ⟨rfl, {
-                  hepoch := rfl, hidx := rfl, htL := rfl, htrans := .nil, hchall := rfl,
-                  hcomp := rfl, hmaxAcc := rfl, hb := rfl, hwin := rfl, hleaks := rfl, hcorrs := rfl,
-                  hA := hA_init, hB := hB_init, hepochB0 := fun _ => rfl }⟩⟩ }
-              exact { hRel with
-                hkst := rfl, hinsts_len := by simp [hRel.hinsts_len],
-                hmeta1_len := by simp [hRel.hmeta1_len], hmeta2_len := by simp [hRel.hmeta2_len],
-                hqStart_le := by
-                  simp only [List.length_append, List.length_singleton]
-                  have := hRel.hqStart_le
-                  omega
-                hσ_none := fun j hj => by
-                  simp only [List.length_append, List.length_singleton] at hj
-                  simp [show j ≠ ds₂.bhInsts.length by omega, hRel.hσ_none j (by omega)]
-                hinstRel := fun idx hidx => by
-                  simp only [List.length_append, List.length_singleton] at hidx
-                  by_cases hlt : idx < ds₂.bhInsts.length
-                  · obtain ⟨wm, hwm, hI⟩ := hRel.hinstRel idx hlt
-                    refine ⟨wm, by simp [show idx ≠ ds₂.bhInsts.length by omega, hwm], ?_⟩
-                    simp only [List.getElem_append_left (hRel.hinsts_len.symm ▸ hlt),
-                      List.getElem_append_left (hRel.hmeta1_len.symm ▸ hlt),
-                      List.getElem_append_left hlt, List.getElem_append_left (hRel.hmeta2_len.symm ▸ hlt)]
-                    exact instRel_of_spkBundles_reveal_a3 (kst₂ := kst₂) (u := u_resp) (j := j_resp) hst2'_spk hI
-                  · obtain rfl : idx = ds₂.bhInsts.length := by omega
-                    exact ⟨wm_new, by simp, by
-                      simpa [hRel.hinsts_len, hRel.hmeta1_len, hRel.hmeta2_len] using hinst_new⟩
-                hdata := { hdata3 with } }
-            simp only [liftPrinEntry, liftSpkEntry,
-              show mkMeEStrict u_init.val initPE0.secIKA0 = some meA₀ by
-                simp [mkMeEStrict, meA₀, fitU8VecStrict_of_len_a3 hinitPE_wf.1],
-              show mkMeEStrict u_resp.val respPE0.secIKA0 = some meB₀ by
-                simp [mkMeEStrict, meB₀, fitU8VecStrict_of_len_a3 hrespPE_wf.1],
-              hbundleE, hrespPE_ik, hrespSpk_pk, hrespSpk_pq]
+                (∀ i sk, opkV = some (i, sk) → i.toNat < 100) →
+                KeyIndDataInv S ℓ ds₂ st2' →
+                opkOpt1.map (fun (id, oe) => (id.toBitVec, u8Vec 32 oe.opkPk)) =
+                  bnd.opkB?.map (fun (id, pk) => ((id + 1).toBitVec, u8Vec 32 pk)) →
+                (match opkOpt1 with
+                  | some (id, oe) => [(id.toBitVec, some (u8Vec 32 oe.opkSk))]
+                  | none => []) =
+                (match opkV with
+                  | some (i, sk) => [(BitVec.ofNat 32 (i.toNat + 1), some (clampScalar sk))]
+                  | none => []) →
+                mkKeysEStrict j_resp.val { respSpk0 with revealed := true } opkOpt2 =
+                  some { spkId := BitVec.ofNat 32 j_resp.val, spkPriv := u8Vec 32 respSpk0.spkSk, opk := opkV,
+                         kpkId := BitVec.ofNat 32 j_resp.val, kpkPub := u8Vec 1568 bnd.pqspkB,
+                         kpkSec := u8Vec 3168 respSpk0.pqspkSk } →
+                (((shiftHdrUp hdr).opkId? = none ∧ opkOpt1 = none ∧ liftKst st2' = liftKst st2) ∨
+                  ∃ opkId oe, (shiftHdrUp hdr).opkId? = some opkId ∧ (opkId.toNat == 0) = false ∧
+                    (liftKst st2).opkEntries.find? (fun (idx, _) => idx == (u_resp.val, j_resp.val, opkId.toNat - 1)) =
+                      some ((u_resp.val, j_resp.val, opkId.toNat - 1), oe) ∧
+                    oe.consumed = false ∧ opkOpt1 = some (opkId, oe) ∧
+                    liftKst st2' = { liftKst st2 with opkEntries := (liftKst st2).opkEntries.map fun (idx, (e : OpkEntry)) =>
+                      if idx == (u_resp.val, j_resp.val, opkId.toNat - 1) then (idx, { e with consumed := true }) else (idx, e) }) →
+                ((hdr.opkId? = none ∧ opkOpt2 = none ∧ st2' = st2) ∨
+                  ∃ opkId oe, hdr.opkId? = some opkId ∧
+                    st2.opkEntries.find? (fun (idx, _) => idx == (u_resp.val, j_resp.val, opkId.toNat)) =
+                      some ((u_resp.val, j_resp.val, opkId.toNat), oe) ∧
+                    oe.consumed = false ∧ opkOpt2 = some (opkId.toNat, oe.opkSk) ∧
+                    st2' = { st2 with opkEntries := st2.opkEntries.map fun (idx, (e : OpkEntry)) =>
+                      if idx == (u_resp.val, j_resp.val, opkId.toNat) then (idx, { e with consumed := true }) else (idx, e) }) →
+                ProbRel (StepOutRel S ℓ qStart (qRem - 1) (.inl (.inr (.startDR sid))))
+                  ((((kgModDrvKeygenStartM S ℓ X_a3 realPEParams P_a3 (fun _ _ _ _ _ => some b) sid).run ds₁).run (liftKst kst₂)).run)
+                  ((((cliDrvStart S ℓ P_a3 run₀ realPEParams (fun _ _ _ _ _ => some b) sid).run ds₂).run kst₂) >>= fun x =>
+                    pure (x, []) >>= fun y =>
+                      pure (((y.1.1.1, (wkgStartDRPost σ sid y.1.1.1, y.1.1.2)), y.1.2), y.2)) := by
+              intro opkOpt1 opkOpt2 opkV st2' hst2'_spk_eq hopk_match hopk_lt hdata3 hopk_bcopy hopk_ot hkeysB hopk1 hopk2
+              have hmeA : mkMeEStrict u_init.val initPE0.secIKA0 =
+                  some { regId := BitVec.ofNat 32 u_init.val, idPriv := u8Vec 32 initPE0.secIKA0 } := by
+                simp [mkMeEStrict, fitU8VecStrict_of_len_a3 hinitPE_wf.1]
+              have hmeB : mkMeEStrict u_resp.val respPE0.secIKA0 =
+                  some { regId := BitVec.ofNat 32 u_resp.val, idPriv := u8Vec 32 respPE0.secIKA0 } := by
+                simp [mkMeEStrict, fitU8VecStrict_of_len_a3 hrespPE_wf.1]
+              let bundleE : PreKeyBundleFields := {
+                regId := BitVec.ofNat 32 u_resp.val,
+                opk := bnd.opkB?.map fun (id, pk) => (BitVec.ofNat 32 id.toNat, u8Vec 32 pk),
+                spkId := 0#32, spkPub := u8Vec 32 bnd.spkB, spkSig := u8Vec 64 bnd.spkSig,
+                kpkId := 0#32, kpkPub := u8Vec 1568 bnd.pqspkB, kpkSig := u8Vec 64 bnd.pqspkSig,
+                idPub := u8Vec 32 bnd.ikB }
+              have hbundleE : mkBundleEStrict u_resp.val bnd = some bundleE := by
+                unfold mkBundleEStrict
+                rw [fitU8VecStrict_of_len_a3 hspkB_len, fitU8VecStrict_of_len_a3 hsig0_spk_len,
+                  fitU8VecStrict_of_len_a3 hpqB_len, fitU8VecStrict_of_len_a3 hsig0_kpk_len,
+                  fitU8VecStrict_of_len_a3 hidB_len]
+                cases hbo : bnd.opkB? with
+                | none => simp [bundleE, hbo, ← hhdr_spk_eq, hhdr_spk0, ← hhdr_pq_eq, hhdr_pq0]
+                | some p =>
+                    obtain ⟨_, _, _, _, _, _, hpk_len, _, _⟩ := hopk_find p.1 p.2 hbo
+                    dsimp only [Bind.bind, Option.bind]; rw [fitU8VecStrict_of_len_a3 hpk_len]
+                    simp [bundleE, hbo, ← hhdr_spk_eq, hhdr_spk0, ← hhdr_pq_eq, hhdr_pq0]
+              rw [kgModDrvKeygenStartM_run_eval b sid ds₁ (liftKst kst₂) (liftKst st1) (liftKst st2) (liftKst st2')
+                    (shiftHdrUp hdr) (shiftBundleUp bnd) u_resp j_resp _ _ u_init _ t_init
+                    (liftPrinEntry initPE0) (liftPrinEntry respPE0) (liftSpkEntry { respSpk0 with revealed := true })
+                    regIdA regIdB opkOpt1 hg1 ht1 hr1 htape1_find hinit1 hresp1 hspk1 (hregId_of hfindA_σ) (hregId_of hfindB_σ) hopk1,
+                  cliDrvStart_run_eval run₀ b sid ds₂ kst₂ st1 st2 st2' hdr bnd u_resp j_resp _ respSpk0.spkSk
+                    u_init _ t_init initPE0 respPE0 { respSpk0 with revealed := true } opkOpt2 _ _ _ _
+                    hg ht2 hr2 htape_find hinitPE_find hrespPE_find hst2_spk_find hopk2 hmeA hmeB hkeysB hbundleE,
+                  bind_assoc]
+              refine .sample ($ᵗ List.Vector (BitVec 8) 32) fun t_dr => ?_
+              have hinit_eq := initiateState_keygen_equiv_a3 hP initPE0.secIKA0 hinitPE_wf.1
+                regIdA (BitVec.ofNat 32 u_init.val) regIdB (BitVec.ofNat 32 u_resp.val)
+                bnd.ikB bnd.spkB bnd.pqspkB hidB_len hspkB_len hpqB_len
+                (u8Vec 64 respSpk0.spkSig) (u8Vec 64 respSpk0.pqspkSig)
+                (u8Vec 64 bnd.spkSig) (u8Vec 64 bnd.pqspkSig)
+                (by simpa [vecU8_u8Vec_of_len hrespSpk_wf.2.2.2.2.1, ← hrespPE_ik, ← hrespSpk_pk] using hpe_sig1)
+                (by simpa [vecU8_u8Vec_of_len hrespSpk_wf.2.2.2.2.2.1, ← hrespPE_ik, ← hrespSpk_pq] using hpe_sig2)
+                (by rwa [vecU8_u8Vec_of_len hsig0_spk_len]) (by rwa [vecU8_u8Vec_of_len hsig0_kpk_len])
+                bnd.opkB? t_init t_dr hdr
+                (by rw [hhdr_ik, hinitPE_wf.2.1]) hhdr_ek hhdr_spk0 hhdr_pq0 hhdr_opk_eq hhdr_ct
+              have hcli_init := cliPqInit_eq_initiateState_map hSpec
+                { party := .A, me := ⟨u8Vec 32 initPE0.secIKA0, BitVec.ofNat 32 u_init.val⟩,
+                  peerId := some (bhIdKeyOf bnd.ikB), session := none,
+                  signed := [], oneTime := [], kyberOneTime := [], kyberLastResort := [] }
+                (wfPq_cliPqDirA realPEParams
+                  ({ sid := sid, hdr := hdr, idBBytes := bnd.ikB, respSlot := (u_resp, j_resp),
+                     meA := ⟨u8Vec 32 initPE0.secIKA0, BitVec.ofNat 32 u_init.val⟩,
+                     meB := ⟨u8Vec 32 respPE0.secIKA0, BitVec.ofNat 32 u_resp.val⟩,
+                     keysB := { spkId := BitVec.ofNat 32 j_resp.val, spkPriv := u8Vec 32 respSpk0.spkSk, opk := none,
+                                kpkId := BitVec.ofNat 32 j_resp.val, kpkPub := u8Vec 1568 bnd.pqspkB,
+                                kpkSec := u8Vec 3168 respSpk0.pqspkSk },
+                     stA0 := { party := .B, bytes := [], epochs := { epoch := 0, chains := [] } },
+                     stB0 := { party := .B, bytes := [], epochs := { epoch := 0, chains := [] } }, gs := none } :
+                    ModelDriverInstance S ℓ))
+                rfl rfl bundleE (by simp [PqParty.trusts, bhIdKeyOf, bundleE]) (appendInitiateTape t_init t_dr)
+              dsimp only [liftPrinEntry, liftSpkEntry]
+              rw [hrespPE_ik, hrespSpk_pk, hrespSpk_pq, hopk_bcopy, hopk_ot, hcli_init]
+              rcases hinit_eq with ⟨hn1, hn0⟩ | ⟨xA₀, gA, hs1, hs0, hA_props⟩
+              · rw [show kgModInit X_a3 realPEParams _ _ (appendInitiateTape t_init t_dr) = none by
+                  unfold kgModInit pqInitModel; simp only [PqParty.trusts, hn1]; rfl, hn0]
+                simp only [Option.map_none, pure_bind]
+                exact .pure ⟨rfl, rfl, hRel_dec⟩
+              · rw [show kgModInit X_a3 realPEParams _ _ (appendInitiateTape t_init t_dr) =
+                    some { bin := { party := .A, bytes := encodeRecordUnderExtras (fun _ => keygenExtrasA regIdA regIdB (shiftHdrUp hdr)) gA,
+                                    epochs := { epoch := 0, chains := [(⟨u8Vec 32 bnd.spkB⟩, 0)] } },
+                           pq := { party := .A, me := ⟨u8Vec 32 (clampScalar25519_32 initPE0.secIKA0), regIdA⟩,
+                                   peerId := some ⟨⟨u8Vec 32 bnd.ikB⟩⟩,
+                                   session := some (keygenExtrasA regIdA regIdB (shiftHdrUp hdr), gA),
+                                   signed := [], oneTime := [], kyberOneTime := [], kyberLastResort := [] } } by
+                  unfold kgModInit pqInitModel; simp only [PqParty.trusts, hs1]; rfl, hs0]
+                simp only [Option.map_some, pure_bind, wkgStartDRPost, hRel.hinsts_len, hguard_wkg]
+                exact .pure ⟨rfl, rfl, hopA3_start_hRel_new hRel hqPos hj0 hinit_prin hhdr_ik hhdr_spk0 hhdr_pq0
+                  hrespPE_wf.1 hrespSpk_wf.1 hrespSpk_wf.2.2.2.2.1 hrespSpk_wf.2.2.2.2.2.1 hst2_spk_find
+                  hst2'_spk_eq hst2'_spk_eq (fun id pk hbo => (hopk_find id pk hbo).choose_spec.2.2.2.2.2.2.1)
+                  hopk_match hopk_lt hdata3 hs0 hA_props⟩
             cases hopkB : bnd.opkB? with
             | none =>
                 have hoid : hdr.opkId? = none := by simp [hhdr_opk_eq, hopkB]
-                rw [show (shiftHdrUp hdr).opkId? = none by simp [shiftHdrUp, hoid], hoid]
-                dsimp only
-                rw [hmkKeys none none (Or.inl ⟨rfl, rfl⟩)]
-                dsimp only
-                rcases hinit_eq with ⟨hn1, hn0⟩ | ⟨xA₀, gA, hs1, hs0, hA_props⟩
-                · simp only [hopkB, Option.map_none] at hn1
-                  rw [hkg_eq none none hn1, hcli_init, hn0]
-                  exact .pure ⟨rfl, rfl, hRel_dec⟩
-                · simp only [hopkB, Option.map_none] at hs1
-                  rw [hkg_eq none _ hs1, hcli_init, hs0]
-                  simp only [Option.map_some, StateT.run_bind, StateT.run_lift, StateT.run_set, StateT.run_pure,
-                    kgWriterT_run_pure, pure_bind, hRel.hinsts_len, hguard_wkg]
-                  exact .pure ⟨rfl, rfl,
-                    hRel_new xA₀ gA hs0 hA_props none st2 rfl (by simp [hoid]) (fun _ _ h => by cases h) hdata2⟩
+                exact hfinish_some none none none st2 rfl (by simp [hoid]) (fun _ _ h => by cases h) hdata2
+                  (by simp [hopkB]) rfl
+                  (by unfold mkKeysEStrict; rw [fitU8VecStrict_of_len_a3 hrespSpk_wf.1, hrespSpk_pq,
+                    fitU8VecStrict_of_len_a3 hpqB_len, fitU8VecStrict_of_len_a3 hrespSpk_wf.2.2.2.1]; rfl)
+                  (Or.inl ⟨by simp [shiftHdrUp, hoid], rfl, rfl⟩) (Or.inl ⟨hoid, rfl, rfl⟩)
             | some p =>
                 rcases p with ⟨opkId0, opkPk0⟩
                 have hoid : hdr.opkId? = some opkId0 := by simp [hhdr_opk_eq, hopkB]
+                have hoid1 : (shiftHdrUp hdr).opkId? = some (opkId0 + 1) := by simp [shiftHdrUp, hoid]
                 obtain ⟨oe, hnz, hsub, hfind_R, hoe_pk, hoe_len, _, hopk_lt0, hadd1_bv⟩ :=
                   hopk_find opkId0 opkPk0 hopkB
-                rw [show (shiftHdrUp hdr).opkId? = some (opkId0 + 1) by simp [shiftHdrUp, hoid], hoid]
-                simp only [hnz, Bool.false_eq_true, ↓reduceIte, hsub, liftKst_find?_opkEntries,
-                  hfind_R, Option.map_some, liftOpkEntry]
-                cases oe.consumed with
+                have hfind1 : (liftKst st2).opkEntries.find?
+                    (fun (idx, _) => idx == (u_resp.val, j_resp.val, (opkId0 + 1).toNat - 1)) =
+                    some ((u_resp.val, j_resp.val, (opkId0 + 1).toNat - 1), liftOpkEntry oe) := by
+                  rw [hsub, liftKst_find?_opkEntries, hfind_R]; rfl
+                cases hcons : oe.consumed with
                 | true =>
-                    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, StateT.run_pure,
-                      kgWriterT_run_pure, pure_bind]
+                    rw [kgModDrvKeygenStartM_run_consumed b sid ds₁ (liftKst kst₂) (liftKst st1) (liftKst st2)
+                          (shiftHdrUp hdr) (shiftBundleUp bnd) u_resp j_resp _ _ u_init _ t_init
+                          (liftPrinEntry initPE0) (liftPrinEntry respPE0) (liftSpkEntry { respSpk0 with revealed := true })
+                          regIdA regIdB (opkId0 + 1) (liftOpkEntry oe) hg1 ht1 hr1 htape1_find hinit1 hresp1 hspk1
+                          (hregId_of hfindA_σ) (hregId_of hfindB_σ) hoid1 hnz hfind1 hcons,
+                        cliDrvStart_run_consumed run₀ b sid ds₂ kst₂ st1 st2 hdr bnd u_resp j_resp _ respSpk0.spkSk
+                          u_init _ t_init initPE0 respPE0 { respSpk0 with revealed := true } opkId0 oe
+                          hg ht2 hr2 htape_find hinitPE_find hrespPE_find hst2_spk_find hoid hfind_R hcons,
+                        bind_assoc]
+                    refine .sample ($ᵗ List.Vector (BitVec 8) 32) fun _ => ?_
+                    simp only [pure_bind]
                     exact .pure ⟨rfl, rfl, hRel_dec⟩
                 | false =>
-                    set opkV_s : Option (BitVec 32 × List.Vector (BitVec 8) 32) :=
-                      some (BitVec.ofNat 32 opkId0.toNat, u8Vec 32 oe.opkSk)
-                    simp only [Bool.not_false, eq_self, ↓reduceIte, hoe_pk]
-                    rw [hmkKeys _ opkV_s (Or.inr ⟨opkId0.toNat, oe.opkSk, rfl, hoe_len, rfl⟩)]
-                    dsimp only
-                    rcases hinit_eq with ⟨hn1, hn0⟩ | ⟨xA₀, gA, hs1, hs0, hA_props⟩
-                    · simp only [hopkB, Option.map_some] at hn1
-                      rw [hkg_eq _ none hn1, hcli_init, hn0]
-                      exact .pure ⟨rfl, rfl, hRel_dec⟩
-                    · simp only [hopkB, Option.map_some] at hs1
-                      rw [hkg_eq _ _ hs1, hcli_init, hs0]
-                      simp only [Option.map_some, StateT.run_bind, StateT.run_lift, StateT.run_set, StateT.run_pure,
-                        kgWriterT_run_pure, pure_bind, hRel.hinsts_len, hguard_wkg, hadd1_bv,
-                        u8Vec_clampScalar25519_32_a3 oe.opkSk hoe_len,
-                        liftKst_markOpkConsumed st2 (u_resp.val, j_resp.val, opkId0.toNat)]
-                      exact .pure ⟨rfl, rfl, hRel_new xA₀ gA hs0 hA_props opkV_s _ rfl (by simp [hoid, opkV_s])
-                        (fun i sk h => by
-                          rcases Prod.mk.inj (Option.some.inj h) with ⟨rfl, rfl⟩
-                          rw [BitVec.toNat_ofNat]
-                          omega)
-                        (keyIndDataInv_markOpkConsumed hdata2 (u_resp.val, j_resp.val, opkId0.toNat))⟩
+                    exact hfinish_some (some (opkId0 + 1, liftOpkEntry oe)) (some (opkId0.toNat, oe.opkSk))
+                      (some (BitVec.ofNat 32 opkId0.toNat, u8Vec 32 oe.opkSk))
+                      { st2 with opkEntries := st2.opkEntries.map fun (idx, e) =>
+                          if idx == (u_resp.val, j_resp.val, opkId0.toNat) then (idx, { e with consumed := true }) else (idx, e) }
+                      rfl (by simp [hoid])
+                      (fun i sk h => by
+                        rcases Prod.mk.inj (Option.some.inj h) with ⟨rfl, rfl⟩
+                        rw [BitVec.toNat_ofNat]; omega)
+                      (keyIndDataInv_markOpkConsumed hdata2 (u_resp.val, j_resp.val, opkId0.toNat))
+                      (by simp [hopkB, liftOpkEntry, hoe_pk])
+                      (by simp [liftOpkEntry, hadd1_bv, u8Vec_clampScalar25519_32_a3 oe.opkSk hoe_len])
+                      (by
+                        unfold mkKeysEStrict
+                        rw [fitU8VecStrict_of_len_a3 hrespSpk_wf.1, hrespSpk_pq,
+                          fitU8VecStrict_of_len_a3 hpqB_len, fitU8VecStrict_of_len_a3 hrespSpk_wf.2.2.2.1]
+                        dsimp only [Bind.bind, Option.bind]
+                        rw [fitU8VecStrict_of_len_a3 hoe_len])
+                      (Or.inr ⟨opkId0 + 1, liftOpkEntry oe, hoid1, hnz, hfind1, hcons, rfl,
+                        by rw [hsub, ← liftKst_markOpkConsumed]⟩)
+                      (Or.inr ⟨opkId0, oe, hoid, hfind_R, hcons, rfl, rfl⟩)
 
-end KiSteps
+end StartStep
 
 /-! ### 4.6 Driver induction (`simulateQ_hopA3_cps`), `hopA3`, and composed `hopA_keygen_to_projCoinLogged` -/
 
@@ -5798,6 +6165,72 @@ private theorem rhsFusedImplFlag_eq_base (hndl : Bool) {S : Setup} {ℓ qStart :
       simp only [rhsFusedImplFlag, ↓reduceIte, rhsFusedImplOf, rhsFusedImpl,
         (hnonRev q hne).2.1, simulateQ_wkgHandle_query, hsim_eq _ hnoRev]
 
+private theorem kgLazyDrvImplFlag_revDh_run_a3 {S : Setup} {ℓ qep : ℕ} {Pt : Type}
+    (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) (b : Bool)
+    (ds₁ : KgModDriverState S ℓ) (kst₂ : KeyIndState S) :
+    (((kgLazyDrvImplFlag true S ℓ X_a3 realPEParams P_a3 qep decT encT
+        (fun _ _ _ _ _ => some b) (.inl (.inl (.inr .revealDhSecrets)))).run ds₁).run
+        (liftKst kst₂)).run =
+      pure (((.dhSecretsResp
+        (kst₂.principals.map fun (_, e) => clampScalar25519_32 e.secIKA0)
+        (kst₂.spkBundles.map fun (_, b) => clampScalar25519_32 b.spkSk)
+        (kst₂.opkEntries.map fun (_, o) => clampScalar25519_32 o.opkSk)
+        (kst₂.sessions.map fun s => s.ekASk), ds₁), liftKst kst₂), []) := by
+  change (((kgLazyDrvKeygenKiMFlag true S ℓ P_a3 .revealDhSecrets).run ds₁).run (liftKst kst₂)).run = _
+  simp only [kgLazyDrvKeygenKiMFlag, ↓reduceIte]
+  rw [← bind_pure (StateT.lift (liftStateT (pqxdhKeyIndImpl false S P_a3 .revealDhSecrets))),
+    st2_run_lift_liftStateT_bind]
+  simp only [pqxdhKeyIndImpl, StateT.run_bind, StateT.run_get, Bool.false_eq_true, ↓reduceIte,
+    StateT.run_pure, kgWriterT_run_pure, pure_bind, liftKst, liftPrinEntry, liftSpkEntry,
+    liftOpkEntry, List.map_map]
+  rfl
+
+private theorem rhsFusedImplFlag_revDh_run_a3 {S : Setup} {ℓ qep qStart : ℕ} {Pt : Type}
+    (run₀ : CliRun) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) (b : Bool)
+    (σ : WkgState S) (ds₂ : ModelDriverState S ℓ) (kst₂ : KeyIndState S) :
+    (((rhsFusedImplFlag true S ℓ qStart P_a3 run₀ realPEParams qep decT encT b
+        (.inl (.inl (.inr .revealDhSecrets)))).run (σ, ds₂)).run kst₂).run =
+      pure (((.dhSecretsResp
+        (kst₂.principals.map fun (_, e) => clampScalar25519_32 e.secIKA0)
+        (kst₂.spkBundles.map fun (_, b) => clampScalar25519_32 b.spkSk)
+        (kst₂.opkEntries.map fun (_, o) => clampScalar25519_32 o.opkSk)
+        (kst₂.sessions.map fun s => s.ekASk), (σ, ds₂)), kst₂), []) := by
+  simp only [rhsFusedImplFlag, ↓reduceIte]
+  rw [rhsFusedImplOf_run_a3]
+  unfold clampRevDhCliStep
+  simp only [simulateQ_map, StateT.run_map]
+  rw [simulateQ_wkgHandle_query]
+  unfold wkgHandle
+  simp only [translateKeyIndQDown, StateT.run_bind, StateT.run_lift, StateT.run_modify,
+    StateT.run_pure, map_eq_bind_pure_comp, Function.comp_def, kgWriterT_run_bind,
+    kgWriterT_run_pure, rhs_sim_bind_a3, rhs_sim_query_a3, rhs_sim_pure_a3, bind_assoc, pure_bind,
+    show (((cliHndlDrvImplCoinLogged S ℓ P_a3 run₀ realPEParams qep decT encT bhNoExtWithSpqr
+        (fun _ _ _ _ _ => some b) (.inl (.inl (.inr .revealDhSecrets)))).run ds₂).run kst₂).run =
+      pure (((.dhSecretsResp
+        (kst₂.principals.map fun (_, e) => e.secIKA0) (kst₂.spkBundles.map fun (_, b) => b.spkSk)
+        (kst₂.opkEntries.map fun (_, o) => o.opkSk) (kst₂.sessions.map fun s => s.ekASk), ds₂), kst₂), []) by
+      change (liftM (((bhHndlDrvKeyInd S ℓ P_a3 false .revealDhSecrets).run ds₂).run kst₂) : CoinLogM _).run = _
+      simp [bhHndlDrvKeyInd, pqxdhKeyIndImpl],
+    List.append_nil, stepWkgMirrorNonInit, translateKeyIndRUp, clampDhSecretsResp, List.map_map]
+
+private theorem hopA3_unif_step {S : Setup} {ℓ qep qStart qRem : ℕ} {Pt : Type}
+    (run₀ : CliRun) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey) (b : Bool)
+    (ds₁ : KgModDriverState S ℓ) (kst₁ : KeyIndState S) (σ : WkgState S)
+    (ds₂ : ModelDriverState S ℓ) (kst₂ : KeyIndState S)
+    (hRel : HopA3Rel S ℓ qStart qRem ds₁ kst₁ σ ds₂ kst₂) (n : ℕ) :
+    HopStepRel S ℓ qep qStart qRem run₀ decT encT b (.inl (.inl (.inl n))) ds₁ kst₁ σ ds₂ kst₂ := by
+  unfold HopStepRel
+  rw [show lhsRunA3 (qep := qep) decT encT b (.inl (.inl (.inl n))) ds₁ kst₁ =
+      (QueryImpl.ofLift unifSpec ProbComp n) >>= fun r => pure (((r, ds₁), kst₁), []) by
+      change (((StateT.lift (liftM
+        (QueryImpl.ofLift unifSpec ProbComp n)) : KgModDrvM S ℓ _).run ds₁).run kst₁).run = _
+      rw [st2_run_lift_prob, map_eq_bind_pure_comp]; rfl,
+    rhsRunA3_of_wkg_post run₀ decT encT b σ ds₂ kst₂ (fun r => (r, σ)) (by simp [wkgHandle])]
+  unfold cliRunA3
+  rw [cliRunA3_unif_a3 run₀ decT encT b n ds₂ kst₂, bind_assoc]
+  simp only [pure_bind]
+  exact .sample _ fun r => .pure ⟨rfl, rfl, hRel⟩
+
 private theorem simulateQ_hopA3_cps_flag (hndl : Bool) {S : Setup} {ℓ qep qStart : ℕ} {Pt α β : Type}
     (hSetup : SetupMatchesKeygen S) (hP : CryptoWellFormedPrimitivesδ P_a3) (hℓ : ℓ < 10 ^ 6)
     (run₀ : CliRun) (hSpec : CliSpecPqxdh run₀ X_a3 realPEParams)
@@ -5829,50 +6262,11 @@ private theorem simulateQ_hopA3_cps_flag (hndl : Bool) {S : Setup} {ℓ qep qSta
         map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
       by_cases hRev : hndl = true ∧ q = .inl (.inl (.inr .revealDhSecrets))
       · rcases hRev with ⟨rfl, rfl⟩
-        have hkst := hRel.hkst
-        subst hkst
-        let rExpected : KeyIndResponse :=
-          .dhSecretsResp
-            (kst₂.principals.map fun (_, e) => clampScalar25519_32 e.secIKA0)
-            (kst₂.spkBundles.map fun (_, b) => clampScalar25519_32 b.spkSk)
-            (kst₂.opkEntries.map fun (_, o) => clampScalar25519_32 o.opkSk)
-            (kst₂.sessions.map fun s => s.ekASk)
-        have hL : (((kgLazyDrvImplFlag true S ℓ X_a3 realPEParams P_a3 qep decT encT
-            (fun _ _ _ _ _ => some b) (.inl (.inl (.inr .revealDhSecrets)))).run ds₁).run
-            (liftKst kst₂)).run = pure (((rExpected, ds₁), liftKst kst₂), []) := by
-          change (((kgLazyDrvKeygenKiMFlag true S ℓ P_a3 .revealDhSecrets).run ds₁).run (liftKst kst₂)).run = _
-          simp only [kgLazyDrvKeygenKiMFlag, ↓reduceIte]
-          rw [← bind_pure (StateT.lift (liftStateT (pqxdhKeyIndImpl false S P_a3 .revealDhSecrets))),
-            st2_run_lift_liftStateT_bind]
-          simp only [pqxdhKeyIndImpl, StateT.run_bind, StateT.run_get, Bool.false_eq_true, ↓reduceIte,
-            StateT.run_pure, kgWriterT_run_pure, pure_bind, liftKst, liftPrinEntry, liftSpkEntry,
-            liftOpkEntry, List.map_map]
-          rfl
-        have hR : (((rhsFusedImplFlag true S ℓ qStart P_a3 run₀ realPEParams qep decT encT b
-            (.inl (.inl (.inr .revealDhSecrets)))).run (σ, ds₂)).run kst₂).run =
-            pure (((rExpected, (σ, ds₂)), kst₂), []) := by
-          simp only [rhsFusedImplFlag, ↓reduceIte]
-          rw [rhsFusedImplOf_run_a3]
-          unfold clampRevDhCliStep
-          simp only [simulateQ_map, StateT.run_map]
-          rw [simulateQ_wkgHandle_query]
-          unfold wkgHandle
-          simp only [translateKeyIndQDown, StateT.run_bind, StateT.run_lift, StateT.run_modify,
-            StateT.run_pure, map_eq_bind_pure_comp, Function.comp_def, kgWriterT_run_bind,
-            kgWriterT_run_pure, rhs_sim_bind_a3, rhs_sim_query_a3, rhs_sim_pure_a3, bind_assoc, pure_bind,
-            show (((cliHndlDrvImplCoinLogged S ℓ P_a3 run₀ realPEParams qep decT encT bhNoExtWithSpqr
-                (fun _ _ _ _ _ => some b) (.inl (.inl (.inr .revealDhSecrets)))).run ds₂).run kst₂).run =
-              pure (((.dhSecretsResp
-                (kst₂.principals.map fun (_, e) => e.secIKA0) (kst₂.spkBundles.map fun (_, b) => b.spkSk)
-                (kst₂.opkEntries.map fun (_, o) => o.opkSk) (kst₂.sessions.map fun s => s.ekASk), ds₂), kst₂), []) by
-              change (liftM (((bhHndlDrvKeyInd S ℓ P_a3 false .revealDhSecrets).run ds₂).run kst₂) : CoinLogM _).run = _
-              simp [bhHndlDrvKeyInd, pqxdhKeyIndImpl],
-            List.append_nil, stepWkgMirrorNonInit, translateKeyIndRUp, clampDhSecretsResp, List.map_map]
-          rfl
-        rw [hL, hR]
+        have hkst := hRel.hkst; subst hkst
+        rw [kgLazyDrvImplFlag_revDh_run_a3 decT encT b ds₁ kst₂,
+            rhsFusedImplFlag_revDh_run_a3 run₀ decT encT b σ ds₂ kst₂]
         simp only [pure_bind, List.nil_append]
-        exact ih rExpected qRem (by simpa using hBound.2 rExpected) ds₁ (liftKst kst₂) σ ds₂ kst₂
-          hRel cont₁ cont₂ hcont
+        exact ih _ qRem (by simpa using hBound.2 _) ds₁ (liftKst kst₂) σ ds₂ kst₂ hRel cont₁ cont₂ hcont
       · have hBase : hndl = false ∨ q ≠ .inl (.inl (.inr .revealDhSecrets)) :=
           (Bool.eq_false_or_eq_true hndl).symm.imp_right fun ht hq => hRev ⟨ht, hq⟩
         rw [kgLazyDrvImplFlag_eq_base hndl decT encT _ q hBase,
@@ -5890,27 +6284,14 @@ private theorem simulateQ_hopA3_cps_flag (hndl : Bool) {S : Setup} {ℓ qep qSta
                   (cont r)).run s2).run k2).run >>=
                   fun (((a, s2'), k2'), w₂) => cont₂ a s2' k2' (w₁ ++ w₂)) :=
           fun hstep hb => hstep.run _ _ fun ⟨⟨⟨r₁, d1⟩, k1⟩, w₁⟩ ⟨⟨⟨r₂, ⟨σ', d2⟩⟩, k2⟩, w₂⟩ ⟨hr, hw, hR⟩ => by
-            dsimp only at hr hw hR ⊢
-            subst hr hw
+            dsimp only at hr hw hR ⊢; subst hr hw
             exact ih r₁ _ (hb r₁) d1 k1 σ' d2 k2 hR
               (fun a d1' k1' w₂ => cont₁ a d1' k1' (w₁ ++ w₂))
               (fun a s2' k2' w₂ => cont₂ a s2' k2' (w₁ ++ w₂))
               (fun a d1' k1' σ'' d2' k2' w₂ qRem' hRel'' =>
                 hcont a d1' k1' σ'' d2' k2' (w₁ ++ w₂) qRem' hRel'')
         rcases q with ((n | kq) | cq) | ⟨i, sq⟩
-        · refine hstep_run ?_ fun r => by simpa using hBound.2 r
-          unfold HopStepRel
-          rw [show lhsRunA3 (qep := qep) decT encT b (.inl (.inl (.inl n))) ds₁ kst₁ =
-              (QueryImpl.ofLift unifSpec ProbComp n) >>= fun r => pure (((r, ds₁), kst₁), []) by
-              change (((StateT.lift (liftM
-                (QueryImpl.ofLift unifSpec ProbComp n)) : KgModDrvM S ℓ _).run ds₁).run kst₁).run = _
-              rw [st2_run_lift_prob, map_eq_bind_pure_comp]
-              rfl,
-            rhsRunA3_of_wkg_post run₀ decT encT b σ ds₂ kst₂ (fun r => (r, σ)) (by simp [wkgHandle])]
-          unfold cliRunA3
-          rw [cliRunA3_unif_a3 run₀ decT encT b n ds₂ kst₂, bind_assoc]
-          simp only [pure_bind]
-          exact .sample _ fun r => .pure ⟨rfl, rfl, hRel⟩
+        · exact hstep_run (hopA3_unif_step run₀ decT encT b ds₁ kst₁ σ ds₂ kst₂ hRel n) fun r => by simpa using hBound.2 r
         · exact hstep_run (hopA3_ki_step run₀ decT encT b ds₁ kst₁ σ ds₂ kst₂ hRel hSetup hP kq)
             fun r => by simpa using hBound.2 r
         · cases cq with

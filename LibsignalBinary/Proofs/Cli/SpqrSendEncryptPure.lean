@@ -91,17 +91,17 @@ theorem length_encodeVarintLoop_le : ∀ (fuel : Nat) (a : BitVec 64),
     · simp only [List.length_cons]
       exact Nat.succ_le_succ (length_encodeVarintLoop_le fuel (a >>> 7))
 
-theorem length_encode_varint_le (a : BitVec 64) (into : List (BitVec 8)) :
-    (encode_varint a into).length ≤ into.length + 10 := by
+theorem length_encode_varint_le (a : BitVec 64) (dst : List (BitVec 8)) :
+    (encode_varint a dst).length ≤ dst.length + 10 := by
   unfold encode_varint MAX_VARINT_BYTES_LEN
   rw [List.length_append]
-  exact Nat.add_le_add_left (length_encodeVarintLoop_le 10 a) into.length
+  exact Nat.add_le_add_left (length_encodeVarintLoop_le 10 a) dst.length
 
-private theorem encode_chunk_len_le (c : spqrPolyApi.Chunk) (into : List (BitVec 8)) :
-    (CryptoVerification.LibsignalSpqrV1.encode_chunk c into).length ≤ into.length + 42 := by
+private theorem encode_chunk_len_le (c : spqrPolyApi.Chunk) (dst : List (BitVec 8)) :
+    (CryptoVerification.LibsignalSpqrV1.encode_chunk c dst).length ≤ dst.length + 42 := by
   unfold CryptoVerification.LibsignalSpqrV1.encode_chunk
   rw [List.length_append]
-  have hc := length_encode_varint_le ((spqrPolyApi.chunkIndex c).zeroExtend 64) into
+  have hc := length_encode_varint_le ((spqrPolyApi.chunkIndex c).zeroExtend 64) dst
   have hd : (spqrPolyApi.chunkData c).toList.length = 32 := (spqrPolyApi.chunkData c).2
   omega
 

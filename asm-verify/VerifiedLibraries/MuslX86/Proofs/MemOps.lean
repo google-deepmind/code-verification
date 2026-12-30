@@ -461,6 +461,33 @@ private theorem agreeExcept_df {rb rb' : X86Regs} {uf : RFlagsMask}
     (hag : X86Regs.agreeExcept 0#16 uf rb rb') :
     rb'.rflags.df = rb.rflags.df := hag.2.2.1.2.2.2.2.2.2.symm
 
+private theorem computeAdd_df (sz : OpSize) (a b : BitVec 64) (cin df : Bool) :
+    (computeAdd sz a b cin df).2.df = df := rfl
+
+private theorem computeSub_df (sz : OpSize) (a b : BitVec 64) (bin df : Bool) :
+    (computeSub sz a b bin df).2.df = df := rfl
+
+private theorem computeLogicFlags_df (sz : OpSize) (res : BitVec 64) (df : Bool) :
+    (computeLogicFlags sz res df).1.df = df := rfl
+
+private theorem setRFlags_rflags (rb : X86Regs) (rf : RFlags) :
+    (rb.setRFlags rf).rflags = rf := rfl
+
+private theorem writeReg64_rflags (rb : X86Regs) (r : Reg64) (v : BitVec 64) :
+    (rb.writeReg64 r v).rflags = rb.rflags := by cases r <;> rfl
+
+private theorem readXmm_setRFlags (rb : X86Regs) (rf : RFlags) (x : XmmReg) :
+    (rb.setRFlags rf).readXmm x = rb.readXmm x := rfl
+
+private theorem readXmm_writeReg64 (rb : X86Regs) (r : Reg64) (v : BitVec 64) (x : XmmReg) :
+    (rb.writeReg64 r v).readXmm x = rb.readXmm x := by cases r <;> rfl
+
+private theorem readXmm_writeXmm_self (rb : X86Regs) (x : XmmReg) (v : BitVec 128) :
+    (rb.writeXmm x v).readXmm x = v := by cases x <;> rfl
+
+private theorem writeXmm_rflags (rb : X86Regs) (x : XmmReg) (v : BitVec 128) :
+    (rb.writeXmm x v).rflags = rb.rflags := by cases x <;> rfl
+
 private theorem codeAt_noReloc_sub {base : BitVec 64} {atom : CodeAtom}
     {off len : Nat} {sub : List (BitVec 8)}
     (hoff : off + len ≤ atom.bytes.length) (h264 : atom.bytes.length ≤ 2 ^ 64)
@@ -484,9 +511,10 @@ private theorem step_det {cfg : RunCfg} {base : BitVec 64} {atom : CodeAtom}
       res.state.fsBase = s.fsBase ∧ res.state.gsBase = s.gsBase ∧
       res.state.os = s.os ∧ res.undefGpr = 0#16 ∧ res.undefFlags = RFlagsMask.none)
     (hk : X86.Reaches cfg nextPc (X86.codeAt base atom.bytes ∗ X86.regsOwn rb' ∗ F) post)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl) :
     X86.Reaches cfg (base + BitVec.ofNat 64 off) (X86.codeAt base atom.bytes ∗ X86.regsOwn rb ∗ F) post :=
-  X86.Reaches.step_pure_det_in_ctx (hext _) (codeAt_noReloc_sub hoff h264 hsub) hpos hle15 hdec heval hk hdet
+  X86.Reaches.step_pure_det_in_ctx (hext _) (codeAt_noReloc_sub hoff h264 hsub) hpos hle15 hdec heval hk hdet hnoHi32
 
 private theorem step_uf {cfg : RunCfg} {base : BitVec 64} {atom : CodeAtom}
     {off len : Nat} {sub : List (BitVec 8)} {inst : Instr}
@@ -506,9 +534,10 @@ private theorem step_uf {cfg : RunCfg} {base : BitVec 64} {atom : CodeAtom}
       res.state.os = s.os ∧ res.undefGpr = 0#16 ∧ res.undefFlags = uf)
     (hk : ∀ rbF : X86Regs, X86Regs.agreeExcept 0#16 uf rb' rbF →
       X86.Reaches cfg nextPc (X86.codeAt base atom.bytes ∗ X86.regsOwn rbF ∗ F) post)
-    (hdet : inst.isNondetHw = false := by rfl) :
+    (hdet : inst.isNondetHw = false := by rfl)
+    (hnoHi32 : inst.mayUndefGprHi32 = false := by rfl) :
     X86.Reaches cfg (base + BitVec.ofNat 64 off) (X86.codeAt base atom.bytes ∗ X86.regsOwn rb ∗ F) post :=
-  X86.Reaches.step_pure_in_ctx (hext _) (codeAt_noReloc_sub hoff h264 hsub) hpos hle15 hdec heval hk hdet
+  X86.Reaches.step_pure_in_ctx (hext _) (codeAt_noReloc_sub hoff h264 hsub) hpos hle15 hdec heval hk hdet hnoHi32
 
 private theorem step_nop_atom {cfg : RunCfg} {base : BitVec 64} {atom : CodeAtom}
     {off len : Nat} {sub : List (BitVec 8)} {rb : X86Regs} {F : X86.SepProp}
@@ -1611,7 +1640,13 @@ private theorem memset_large_tail {cfg : RunCfg} {base dst retAddr : BitVec 64} 
       have hcond : X86.evalCond .ne rbC.rflags = !decide (k = 0) := by simp [X86.evalCond, hzf]
       simp only [hcond]
       have hdfC : rbC.rflags.df = rb0.rflags.df := by
-        simpa [rbC, rbA, computeSub, computeAdd, X86Regs.setRFlags, X86Regs.writeReg64] using hdfL
+        dsimp only [rbC]; rw [setRFlags_rflags, computeSub_df]
+        dsimp only [rbA]; rw [setRFlags_rflags, computeAdd_df]
+        exact hdfL
+      have hxmmC : rbC.readXmm .xmm0 = bcast16 c := by
+        dsimp only [rbC]; rw [readXmm_setRFlags]
+        dsimp only [rbA]; rw [readXmm_setRFlags, readXmm_writeReg64]
+        exact hxmmL
       by_cases hk0 : k = 0
       · subst hk0
         have hpc : base + BitVec.ofNat 64 0x10c + BitVec.ofNat 64 2 = base + BitVec.ofNat 64 0x10e := bv64_add_ofNat _ _ _
@@ -1621,7 +1656,7 @@ private theorem memset_large_tail {cfg : RunCfg} {base dst retAddr : BitVec 64} 
           (by simpa using hpreN)
           (by simpa [rbC, rbA, readReg64_setRFlags, readReg64_writeReg64_of_ne] using hraxL)
           (by simpa [rbC, rbA, readReg64_setRFlags, readReg64_writeReg64_of_ne] using hrdxL)
-          hxmmL
+          hxmmC
           (by simpa [rbC, rbA, readReg64_setRFlags, readReg64_writeReg64_of_ne] using hrspL) hdfC
           ⟨by simpa [rbC, rbA, readReg64_setRFlags, readReg64_writeReg64_of_ne] using hcsL.1,
            by simpa [rbC, rbA, readReg64_setRFlags, readReg64_writeReg64_of_ne] using hcsL.2.1,
@@ -1639,8 +1674,8 @@ private theorem memset_large_tail {cfg : RunCfg} {base dst retAddr : BitVec 64} 
           (by simpa [rbC, rbA, readReg64_setRFlags, readReg64_writeReg64_of_ne] using hrdxL)
           (by simpa [rbC, rbA, readReg64_setRFlags, readReg64_writeReg64_of_ne] using hrcxL)
           (by simpa [rbC, rbA, readReg64_setRFlags, readReg64_writeReg64_of_ne] using hrsiL)
-          hrdiA
-          hxmmL
+          (by dsimp only [rbC]; rw [readReg64_setRFlags]; exact hrdiA)
+          hxmmC
           (by simpa [rbC, rbA, readReg64_setRFlags, readReg64_writeReg64_of_ne] using hrspL) hdfC
           ⟨by simpa [rbC, rbA, readReg64_setRFlags, readReg64_writeReg64_of_ne] using hcsL.1,
            by simpa [rbC, rbA, readReg64_setRFlags, readReg64_writeReg64_of_ne] using hcsL.2.1,
@@ -1757,8 +1792,10 @@ private theorem memset_at_0xf1 {cfg : RunCfg} {base dst retAddr : BitVec 64} {c 
     change rb1.readXmm .xmm0 = _
     rw [agreeExcept_readXmm hag1]; exact hxmm
   have hdf4 : rb4.rflags.df = rb0.rflags.df := by
-    simpa [computeAdd, X86Regs.setRFlags, X86Regs.writeReg64] using
-      (agreeExcept_df hag4).trans ((agreeExcept_df hag3).trans ((agreeExcept_df hag1).trans hdf))
+    rw [agreeExcept_df hag4, writeReg64_rflags, agreeExcept_df hag3, writeReg64_rflags, setRFlags_rflags]
+    simp only [show (AluOp.add == AluOp.add) = true from rfl, ↓reduceIte]
+    rw [computeAdd_df, agreeExcept_df hag1, writeReg64_rflags]
+    exact hdf
   have hne0 : rem ≠ 0 := by omega
   have htail := memset_large_tail (cfg := cfg) (base := base) (dst := dst) (retAddr := retAddr) (c := c)
     (rb0 := rb0) (rb := rb4) (cap := cap) (n := n) (done := lead + 16 * done8) (rem := rem) (curBs := curBs)
@@ -1991,7 +2028,15 @@ private theorem memset_8x_loop {cfg : RunCfg} {base dst retAddr : BitVec 64} {c 
       rw [readReg64_setRFlags, readReg64_setRFlags, readReg64_writeReg64_of_ne _ _ h2.symm,
         readReg64_setRFlags, readReg64_writeReg64_of_ne _ _ h1.symm]
     have hdfC : rbC.rflags.df = rb0.rflags.df := by
-      simpa [rbC, rbB, rbA, computeSub, computeAdd, X86Regs.setRFlags, X86Regs.writeReg64] using hdfL
+      dsimp only [rbC]; rw [setRFlags_rflags, computeSub_df]
+      dsimp only [rbB]; rw [setRFlags_rflags, computeSub_df]
+      dsimp only [rbA]; rw [setRFlags_rflags, computeAdd_df]
+      exact hdfL
+    have hxmmC : rbC.readXmm .xmm0 = bcast16 c := by
+      dsimp only [rbC]; rw [readXmm_setRFlags]
+      dsimp only [rbB]; rw [readXmm_setRFlags, readXmm_writeReg64]
+      dsimp only [rbA]; rw [readXmm_setRFlags, readXmm_writeReg64]
+      exact hxmmL
     by_cases hk0 : k = 0
     · subst hk0
       have hpc : base + BitVec.ofNat 64 0xea + BitVec.ofNat 64 2 = base + BitVec.ofNat 64 0xec := bv64_add_ofNat _ _ _
@@ -2020,9 +2065,9 @@ private theorem memset_8x_loop {cfg : RunCfg} {base dst retAddr : BitVec 64} {c 
       have hkeepT : ∀ r : Reg64, r ≠ .r8 → r ≠ .r9 → rbT.readReg64 r = rbL.readReg64 r := by
         intro r h1 h2; rw [agreeExcept_readReg64 hagT r, readReg64_setRFlags]; exact hkeepC r h1 h2
       have hdfT : rbT.rflags.df = rb0.rflags.df := by
-        simpa [computeLogicFlags, X86Regs.setRFlags] using (agreeExcept_df hagT).trans hdfC
+        rw [agreeExcept_df hagT, setRFlags_rflags, computeLogicFlags_df]; exact hdfC
       have hxmmT : rbT.readXmm .xmm0 = bcast16 c := by
-        rw [agreeExcept_readXmm hagT]; exact hxmmL
+        rw [agreeExcept_readXmm hagT, readXmm_setRFlags]; exact hxmmC
       have hpreDone : bs8.take (lead + 16 * (8 * q8)) = List.replicate (lead + 16 * (8 * q8)) c := by
         have hEq : p + 128 = lead + 16 * (8 * q8) := by dsimp [p]; omega
         rwa [hEq] at hpre8
@@ -2055,7 +2100,7 @@ private theorem memset_8x_loop {cfg : RunCfg} {base dst retAddr : BitVec 64} {c 
           ((hkeepT .rax (by decide) (by decide)).trans hraxL)
           ((hkeepT .rdx (by decide) (by decide)).trans hrdxL)
           ((hkeepT .rcx (by decide) (by decide)).trans hrcxL)
-          (by rw [agreeExcept_readReg64 hagT .r8, readReg64_setRFlags]; exact hr8B)
+          (by rw [agreeExcept_readReg64 hagT .r8, readReg64_setRFlags]; dsimp only [rbC]; rw [readReg64_setRFlags]; exact hr8B)
           ((hkeepT .rsi (by decide) (by decide)).trans hrsiL) hxmmT
           ((hkeepT .rsp (by decide) (by decide)).trans hrspL) hdfT
           ⟨(hkeepT .rbx (by decide) (by decide)).trans hcsL.1,
@@ -2077,9 +2122,9 @@ private theorem memset_8x_loop {cfg : RunCfg} {base dst retAddr : BitVec 64} {c 
         ((hkeepC .rcx (by decide) (by decide)).trans hrcxL)
         ((hkeepC .rdi (by decide) (by decide)).trans hrdiL)
         ((hkeepC .rsi (by decide) (by decide)).trans hrsiL)
-        (by simpa [rbC, readReg64_setRFlags] using hr8B)
-        (by simp [rbC, rbB, readReg64_setRFlags, readReg64_writeReg64_self])
-        hxmmL ((hkeepC .rsp (by decide) (by decide)).trans hrspL) hdfC
+        (by dsimp only [rbC]; rw [readReg64_setRFlags]; exact hr8B)
+        (by dsimp only [rbC, rbB]; rw [readReg64_setRFlags, readReg64_setRFlags, readReg64_writeReg64_self])
+        hxmmC ((hkeepC .rsp (by decide) (by decide)).trans hrspL) hdfC
         ⟨(hkeepC .rbx (by decide) (by decide)).trans hcsL.1,
          (hkeepC .r12 (by decide) (by decide)).trans hcsL.2.1,
          (hkeepC .r13 (by decide) (by decide)).trans hcsL.2.2.1,
@@ -2192,7 +2237,7 @@ private theorem memset_cmp_jb {cfg : RunCfg} {base dst retAddr : BitVec 64} {c :
   have hpcN : base + BitVec.ofNat 64 offJ + BitVec.ofNat 64 subJ.length = base + BitVec.ofNat 64 offNext := by
     rw [bv64_add_ofNat, hJN]
   simp only [hcond, hpcN]
-  have hres := hk rbOut (fun _ => rfl) (by simp [rbOut, computeSub, X86Regs.setRFlags])
+  have hres := hk rbOut (fun _ => rfl) (by dsimp only [rbOut]; rw [setRFlags_rflags, computeSub_df])
   by_cases hlt : n < k <;> simp only [hlt, decide_true, decide_false, Bool.false_eq_true, ↓reduceIte] at hres ⊢ <;> exact hres
 
 private theorem memset_3_4 {cfg : RunCfg} {base dst retAddr : BitVec 64} {c : BitVec 8}
@@ -2255,7 +2300,8 @@ private theorem memset_3_4 {cfg : RunCfg} {base dst retAddr : BitVec 64} {c : Bi
     (by decide) rfl (by decide) (by decide) (by decide) (by decide) rfl (by decide) (by decide) (by decide) (by decide)
     ((hk5 .rax (by decide) (by decide)).trans hrax) ((hk5 .rdx (by decide) (by decide)).trans hrdx)
     ((hk5 .rsp (by decide) (by decide)).trans hrsp)
-    (by simpa [computeLogicFlags, X86Regs.setRFlags, X86Regs.writeReg64] using (agreeExcept_df hag5).trans ((agreeExcept_df hag4).trans hdf))
+    (by rw [agreeExcept_df hag5, setRFlags_rflags, computeLogicFlags_df,
+            agreeExcept_df hag4, writeReg64_rflags, writeReg64_rflags]; exact hdf)
     ⟨(hk5 .rbx (by decide) (by decide)).trans hcs.1, (hk5 .rbp (by decide) (by decide)).trans hcs.2.1,
      (hk5 .r12 (by decide) (by decide)).trans hcs.2.2.1, (hk5 .r13 (by decide) (by decide)).trans hcs.2.2.2.1,
      (hk5 .r14 (by decide) (by decide)).trans hcs.2.2.2.2.1, (hk5 .r15 (by decide) (by decide)).trans hcs.2.2.2.2.2⟩
@@ -2733,8 +2779,9 @@ private theorem memset_large_setup {cfg : RunCfg} {base dst retAddr : BitVec 64}
   rw [hrdi8, h17] at hAddDi
   refine X86.Reaches.step_code_in_ctx (codeAt_noReloc_sub (off := 0x39) (len := 4) (sub := [0x48#8, 0x83#8, 0xc7#8, 0xef#8]) (by rw [h355]; omega) h264 (by decide)) hAddDi ?_
   generalize hrf9 : (computeAdd .Q64 (BitVec.ofNat 64 (n + dst.toNat % 16)) 0xffffffffffffffef#64 false rb8.rflags.df).2 = rf9
-  have hcomputeAdd_df : ∀ (a b : BitVec 64) (df : Bool), (computeAdd .Q64 a b false df).2.df = df := fun _ _ _ => rfl
-  have hdf9 : rf9.df = rb5.rflags.df := by rw [← hrf9, hcomputeAdd_df]; exact hdf8
+  have hdf9 : rf9.df = rb5.rflags.df := by
+    rw [← hrf9, computeAdd_df]
+    dsimp only [rb8]; rw [setRFlags_rflags]; exact hdf8
   -- 0x3d: shr rdi, 4
   refine step_shift_imm (off := 0x3d) (len := 4) (sub := [0x48#8, 0xc1#8, 0xef#8, 0x04#8]) (op := .shr) (sz := .Q64)
     (r := .rdi) (sc := .imm 4#8) (k := 4) hext (by rw [h355]; omega) h264 (by decide) (by decide) (by decide) (Or.inr rfl) (Or.inr rfl)
@@ -2835,19 +2882,22 @@ private theorem memset_large_setup {cfg : RunCfg} {base dst retAddr : BitVec 64}
       Nat.mod_mod_of_dvd _ (by decide : 2 ^ 3 ∣ 2 ^ 32), BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt (by omega : cnt % 2 ^ 3 < 2 ^ 64)]
   have hxmm14 : rb14.readXmm .xmm0 = bcast16 c := by
-    change rb13.readXmm .xmm0 = _; rw [agreeExcept_readXmm hag13]
-    change rb10.readXmm .xmm0 = _; rw [agreeExcept_readXmm hag10]
-    change rb5.readXmm .xmm0 = _; rw [agreeExcept_readXmm hag5]; rfl
+    dsimp only [rb14]; rw [readXmm_setRFlags, agreeExcept_readXmm hag13, readXmm_setRFlags,
+      readXmm_writeReg64, readXmm_writeReg64]
+    dsimp only [rb11]; rw [readXmm_writeReg64, agreeExcept_readXmm hag10, readXmm_writeReg64,
+      readXmm_setRFlags, readXmm_writeReg64]
+    dsimp only [rb8, rb7]; rw [readXmm_setRFlags, readXmm_writeReg64, readXmm_setRFlags,
+      readXmm_writeReg64, readXmm_writeReg64, agreeExcept_readXmm hag5, readXmm_setRFlags,
+      readXmm_writeReg64]
+    dsimp only [rb4, rb3]; rw [readXmm_writeReg64, readXmm_writeXmm_self]
   have hdf14 : rb14.rflags.df = rb0.rflags.df := by
-    have h13 := agreeExcept_df hag13
-    have h10 := agreeExcept_df hag10
-    have h5 := agreeExcept_df hag5
-    change (computeSub .Q64 _ _ _ rb13.rflags.df).2.df = _
-    change rb13.rflags.df = _
-    rw [h13]; change rb11.rflags.df = _
-    change rb10.rflags.df = _
-    rw [h10]; change rf9.df = _
-    rw [hdf9, h5]; exact hdf
+    dsimp only [rb14]; rw [setRFlags_rflags, computeSub_df, agreeExcept_df hag13, setRFlags_rflags,
+      computeLogicFlags_df, writeReg64_rflags]
+    dsimp only [rb11]; rw [writeReg64_rflags, agreeExcept_df hag10, writeReg64_rflags,
+      setRFlags_rflags, hdf9, agreeExcept_df hag5, setRFlags_rflags, computeLogicFlags_df]
+    dsimp only [rb4, rb3, rb2, rb1]
+    rw [writeReg64_rflags, writeXmm_rflags, writeReg64_rflags, writeReg64_rflags, writeReg64_rflags]
+    exact hdf
   by_cases h8 : 8 ≤ cnt
   · -- cnt ≥ 8: jump to 0xa0 (8x loop)
     simp only [h8, decide_true, ↓reduceIte]
@@ -2902,7 +2952,8 @@ private theorem memset_large_setup {cfg : RunCfg} {base dst retAddr : BitVec 64}
       (by rw [agreeExcept_readReg64 hag17 .r9, readReg64_writeReg64_of_ne _ _ (by decide), readReg64_writeReg64_self])
       (by rw [agreeExcept_readXmm hag17]; change rb15.readXmm .xmm0 = _; rw [agreeExcept_readXmm hag15]; exact hxmm14)
       ((hk17 .rsp (by decide) (by decide) (by decide)).trans hrsp14)
-      (by simpa [computeLogicFlags, X86Regs.setRFlags, X86Regs.writeReg64] using (agreeExcept_df hag17).trans ((agreeExcept_df hag15).trans hdf14))
+      (by rw [agreeExcept_df hag17, writeReg64_rflags, writeReg64_rflags,
+              agreeExcept_df hag15, setRFlags_rflags, computeLogicFlags_df]; exact hdf14)
       ⟨(hk17 .rbx (by decide) (by decide) (by decide)).trans ((hkeep14 .rbx (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)).trans hcs.1),
        (hk17 .r12 (by decide) (by decide) (by decide)).trans ((hkeep14 .r12 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)).trans hcs.2.2.1),
        (hk17 .r13 (by decide) (by decide) (by decide)).trans ((hkeep14 .r13 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)).trans hcs.2.2.2.1),
@@ -3005,7 +3056,8 @@ public theorem memset_fnSpecAt {onExit : AsmCore.Process.ProcessOutcome → Prop
   have hrsi2 : (rb2.readReg64 .rsi).truncate 8 = c := by simp [rb2, rb1, readReg64_setRFlags, readReg64_writeReg64_of_ne, hrsi]
   have hrdx2 : rb2.readReg64 .rdx = BitVec.ofNat 64 oldBs.length := by simp [rb2, rb1, readReg64_setRFlags, readReg64_writeReg64_of_ne, hrdx]
   have hrsp2 : rb2.readReg64 .rsp = rb.readReg64 .rsp := by simp [rb2, rb1, readReg64_setRFlags, readReg64_writeReg64_of_ne]
-  have hdf2 : rb2.rflags.df = rb.rflags.df := by simp [rb2, rb1, computeSub, X86Regs.setRFlags, X86Regs.writeReg64]
+  have hdf2 : rb2.rflags.df = rb.rflags.df := by
+    dsimp only [rb2, rb1]; rw [setRFlags_rflags, computeSub_df, writeReg64_rflags]
   have hcs2 : rb2.readReg64 .rbx = rb.readReg64 .rbx ∧ rb2.readReg64 .rbp = rb.readReg64 .rbp ∧
       rb2.readReg64 .r12 = rb.readReg64 .r12 ∧ rb2.readReg64 .r13 = rb.readReg64 .r13 ∧
       rb2.readReg64 .r14 = rb.readReg64 .r14 ∧ rb2.readReg64 .r15 = rb.readReg64 .r15 :=
@@ -3794,7 +3846,7 @@ private theorem step_add64_imm_atom {cfg : RunCfg} {base : BitVec 64} {atom : Co
   rw [hl, bv64_add_ofNat] at h
   refine X86.Reaches.step_code_in_ctx (codeAt_noReloc_sub hoff h264 hsub) h ?_
   exact hk _ (fun q hne => by simp [readReg64_setRFlags, readReg64_writeReg64_of_ne _ _ hne.symm])
-    (by simp [readReg64_setRFlags, readReg64_writeReg64_self]) (by simp [computeAdd, X86Regs.setRFlags, X86Regs.writeReg64])
+    (by simp [readReg64_setRFlags, readReg64_writeReg64_self]) (by rw [setRFlags_rflags, computeAdd_df])
 
 /-- Generic `cmp r, imm; jcc` step inside a no-reloc atom. -/
 private theorem step_cmp64_imm_jcc {cfg : RunCfg} {base : BitVec 64} {atom : CodeAtom}
@@ -3820,7 +3872,7 @@ private theorem step_cmp64_imm_jcc {cfg : RunCfg} {base : BitVec 64} {atom : Cod
     (hext _) hpJ h15J hdecJ
   rw [hlJ, bv64_add_ofNat] at hJ
   refine X86.Reaches.step_code_in_ctx (codeAt_noReloc_sub hoffJ h264 hsubJ) hJ ?_
-  exact hk rb1 (fun _ => rfl) (by simp [rb1, computeSub, X86Regs.setRFlags])
+  exact hk rb1 (fun _ => rfl) (by dsimp only [rb1]; rw [setRFlags_rflags, computeSub_df])
 
 /-- Generic `mov r32d, imm32` step inside a no-reloc atom. -/
 private theorem step_mov32_imm_atom {cfg : RunCfg} {base : BitVec 64} {atom : CodeAtom}

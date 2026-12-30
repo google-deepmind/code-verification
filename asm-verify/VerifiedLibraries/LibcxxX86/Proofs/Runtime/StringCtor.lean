@@ -494,12 +494,8 @@ public theorem libcxx_string_init_copy_ctor_external_fnSpecAt {cfg : RunCfg}
     dsimp only at h63; rw [hJrdx, add64_compute_val] at h63
     refine k_step_reg (atom := atom) (off := 0x63) hreal (by decide) (by decide +kernel) (by decide +kernel) h63 ?_
     rw [show 0x63 + ([0x48#8, 0x83#8, 0xc2#8, 0x01#8] : List (BitVec 8)).length = 0x67 from rfl]
-    let rb67 : X86Regs := {
-      regs := (rbJ.writeReg64 .rdx (BitVec.ofNat 64 bs.length + 1#64)).regs
-      xmms := (rbJ.writeReg64 .rdx (BitVec.ofNat 64 bs.length + 1#64)).xmms
-      rflags := (computeAdd .Q64 (BitVec.ofNat 64 bs.length) 1#64 false rbJ.rflags.df).2
-      mxcsr := (rbJ.writeReg64 .rdx (BitVec.ofNat 64 bs.length + 1#64)).mxcsr
-    }
+    let rb67 : X86Regs := { (rbJ.writeReg64 .rdx (BitVec.ofNat 64 bs.length + 1#64)) with
+      rflags := (computeAdd .Q64 (BitVec.ofNat 64 bs.length) 1#64 false rbJ.rflags.df).2 }
     refine X86.Reaches.mono_pre ?_
       (epilogue5_unwind (atom := atom) (off := 0x67) (rb := rb67) (rbOrig := rb) (cap := cap)
         (R := ctx ∗ X86.retSlot rsp retAddr ∗ heapPost ∗

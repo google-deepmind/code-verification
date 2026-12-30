@@ -15,7 +15,6 @@ public import VerifiedLibraries.MuslRust.Proofs.Leaves.Memmove
 public import VerifiedLibraries.CxxAbi.Proofs.Iface
 
 import ProofLib.Arm64.V5
-import ProofLib.Arm64.IPM
 import ProofLib.Arm64.Sep.Tactics
 import ProofLib.Arm64.SymExec.InvFrame
 import VerifiedLibraries.Libcxx.Generated.SplitBufPtrEmplaceFrontDecomp

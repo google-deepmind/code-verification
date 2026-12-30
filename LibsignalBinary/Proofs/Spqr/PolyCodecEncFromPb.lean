@@ -26,6 +26,7 @@ import LibsignalBinary.Proofs.Common.AllocIfaceDefs
 import LibsignalBinary.Proofs.Spqr.PolyDrop16
 import LibsignalBinary.Proofs.Spqr.PolyDrop
 import GeneratedLean.VDec.SpqrV5PolyEncFromPbDecomp
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # SPQR v1.6.0 `PolyEncoder::from_pb` (`LibsignalBinary.Proofs.Spqr.PolyCodecEncFromPb`)
@@ -105,9 +106,7 @@ open ProofLib.V4 (
 open ProofLib.Arm64.V4 (
   Arm64Loc Arm64EnvCtx Arm64AtomHints Arm64AtomCalleeDesc Arm64AtomBlockHint
   arm64V4Arch allocaRes allocaRes_singleton callConvToCallSig?
-  checkArm64Atom checkArm64AtomHeader
-  checkArm64AtomBlocksSliceNoTpidr checkArm64AtomBlocksSliceNoTpidr_append
-  checkArm64Atom_of_header_and_blocksNoTpidr
+  checkArm64Atom checkArm64AtomNoTpidrFast checkArm64Atom_of_noTpidrFast
   fnUsesTlsBase isLiveAtomOffset
   AtomLiveVeneersLoaded atomLiveVeneersLoaded_of_relocs
   FrameChunksAbLayout
@@ -120,6 +119,7 @@ open ProofLib.Core.V5
 open GeneratedLean.VDec.SpqrV5PolyEncFromPbDecomp (
   spqrPolyEncFromPb_cc spqrPolyEncFromPb_ccTable spqrPolyEncFromPb_hints spqrPolyEncFromPb_l1
 )
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 public section
 
@@ -212,82 +212,35 @@ end
 private def isDeadBlockId (i : Nat) : Bool :=
   i == 55 || i == 60 || i == 61 || i == 62 || i == 63 || i == 64
 
+private def encPatchHintBlocks : Nat → List Arm64AtomBlockHint → List Arm64AtomBlockHint
+  | _, [] => []
+  | i, b :: rest => (if isDeadBlockId i then { b with dead := true } else b) :: encPatchHintBlocks (i + 1) rest
+
+private def encPatchFnBlocks : Nat → List ProofLib.V4.V4Block → List ProofLib.V4.V4Block
+  | _, [] => []
+  | i, b :: rest => (if isDeadBlockId i then { b with ops := [], term := .unreachable } else b) :: encPatchFnBlocks (i + 1) rest
+
 private def spqrPolyEncFromPb_hints_dead : Arm64AtomHints :=
   { spqrPolyEncFromPb_hints with
     callees := spqrPolyEncFromPb_hints.callees.map fun (d : Arm64AtomCalleeDesc) =>
       if d.sym == 5 then { d with stackNeed := 48 } else d,
-    blocks := spqrPolyEncFromPb_hints.blocks.zipIdx.map fun ((b : Arm64AtomBlockHint), i) =>
-      if isDeadBlockId i then { b with dead := true } else b }
+    blocks := encPatchHintBlocks 0 spqrPolyEncFromPb_hints.blocks }
 
 private def spqrPolyEncFromPb_l1_dead : V4Fn :=
   { spqrPolyEncFromPb_l1 with
-    blocks := spqrPolyEncFromPb_l1.blocks.zipIdx.map fun (b, i) =>
-      if isDeadBlockId i then { b with ops := [], term := .unreachable } else b }
+    blocks := encPatchFnBlocks 0 spqrPolyEncFromPb_l1.blocks }
 
-private def spqrPolyEncFromPb_l2_dead : V4Fn :=
-  ProofLib.V4.L2.raiseFn .erased spqrPolyEncFromPb_l1_dead {}
-
-private theorem spqrPolyEncFromPb_dead_cc_eq :
-    spqrPolyEncFromPb_ccTable.lookup spqrPolyEncFromPb_l1_dead.cc = some spqrPolyEncFromPb_cc := by
-  decide
-
-private theorem spqrPolyEncFromPb_dead_hdr_ok :
-    checkArm64AtomHeader polyEncoderFromPbAtom spqrPolyEncFromPb_ccTable
+private theorem spqrPolyEncFromPb_dead_atom_noTpidr_fast_ok :
+    checkArm64AtomNoTpidrFast polyEncoderFromPbAtom spqrPolyEncFromPb_ccTable
       spqrPolyEncFromPb_hints_dead spqrPolyEncFromPb_l1_dead = true := by
-  decide +kernel
-
-private theorem spqrPolyEncFromPb_dead_blk_s0 :
-    checkArm64AtomBlocksSliceNoTpidr polyEncoderFromPbAtom spqrPolyEncFromPb_ccTable spqrPolyEncFromPb_cc
-      spqrPolyEncFromPb_hints_dead spqrPolyEncFromPb_l1_dead 0 8 = true := by
-  decide +kernel
-
-private theorem spqrPolyEncFromPb_dead_blk_s1 :
-    checkArm64AtomBlocksSliceNoTpidr polyEncoderFromPbAtom spqrPolyEncFromPb_ccTable spqrPolyEncFromPb_cc
-      spqrPolyEncFromPb_hints_dead spqrPolyEncFromPb_l1_dead 8 8 = true := by
-  decide +kernel
-
-private theorem spqrPolyEncFromPb_dead_blk_s2 :
-    checkArm64AtomBlocksSliceNoTpidr polyEncoderFromPbAtom spqrPolyEncFromPb_ccTable spqrPolyEncFromPb_cc
-      spqrPolyEncFromPb_hints_dead spqrPolyEncFromPb_l1_dead 16 8 = true := by
-  decide +kernel
-
-private theorem spqrPolyEncFromPb_dead_blk_s3 :
-    checkArm64AtomBlocksSliceNoTpidr polyEncoderFromPbAtom spqrPolyEncFromPb_ccTable spqrPolyEncFromPb_cc
-      spqrPolyEncFromPb_hints_dead spqrPolyEncFromPb_l1_dead 24 8 = true := by
-  decide +kernel
-
-private theorem spqrPolyEncFromPb_dead_blk_s4 :
-    checkArm64AtomBlocksSliceNoTpidr polyEncoderFromPbAtom spqrPolyEncFromPb_ccTable spqrPolyEncFromPb_cc
-      spqrPolyEncFromPb_hints_dead spqrPolyEncFromPb_l1_dead 32 8 = true := by
-  decide +kernel
-
-private theorem spqrPolyEncFromPb_dead_blk_s5 :
-    checkArm64AtomBlocksSliceNoTpidr polyEncoderFromPbAtom spqrPolyEncFromPb_ccTable spqrPolyEncFromPb_cc
-      spqrPolyEncFromPb_hints_dead spqrPolyEncFromPb_l1_dead 40 8 = true := by
-  decide +kernel
-
-private theorem spqrPolyEncFromPb_dead_blk_s6 :
-    checkArm64AtomBlocksSliceNoTpidr polyEncoderFromPbAtom spqrPolyEncFromPb_ccTable spqrPolyEncFromPb_cc
-      spqrPolyEncFromPb_hints_dead spqrPolyEncFromPb_l1_dead 48 8 = true := by
-  decide +kernel
-
-private theorem spqrPolyEncFromPb_dead_blk_s7 :
-    checkArm64AtomBlocksSliceNoTpidr polyEncoderFromPbAtom spqrPolyEncFromPb_ccTable spqrPolyEncFromPb_cc
-      spqrPolyEncFromPb_hints_dead spqrPolyEncFromPb_l1_dead 56 9 = true := by
   decide +kernel
 
 private theorem spqrPolyEncFromPb_dead_atom_ok :
     checkArm64Atom polyEncoderFromPbAtom spqrPolyEncFromPb_ccTable
-      spqrPolyEncFromPb_hints_dead spqrPolyEncFromPb_l1_dead = true := by
-  have hlen : spqrPolyEncFromPb_hints_dead.blocks.length = 65 := by decide
-  have h01 := checkArm64AtomBlocksSliceNoTpidr_append polyEncoderFromPbAtom spqrPolyEncFromPb_ccTable spqrPolyEncFromPb_cc spqrPolyEncFromPb_hints_dead spqrPolyEncFromPb_l1_dead 0 8 8 spqrPolyEncFromPb_dead_blk_s0 spqrPolyEncFromPb_dead_blk_s1
-  have h02 := checkArm64AtomBlocksSliceNoTpidr_append polyEncoderFromPbAtom spqrPolyEncFromPb_ccTable spqrPolyEncFromPb_cc spqrPolyEncFromPb_hints_dead spqrPolyEncFromPb_l1_dead 0 16 8 h01 spqrPolyEncFromPb_dead_blk_s2
-  have h03 := checkArm64AtomBlocksSliceNoTpidr_append polyEncoderFromPbAtom spqrPolyEncFromPb_ccTable spqrPolyEncFromPb_cc spqrPolyEncFromPb_hints_dead spqrPolyEncFromPb_l1_dead 0 24 8 h02 spqrPolyEncFromPb_dead_blk_s3
-  have h04 := checkArm64AtomBlocksSliceNoTpidr_append polyEncoderFromPbAtom spqrPolyEncFromPb_ccTable spqrPolyEncFromPb_cc spqrPolyEncFromPb_hints_dead spqrPolyEncFromPb_l1_dead 0 32 8 h03 spqrPolyEncFromPb_dead_blk_s4
-  have h05 := checkArm64AtomBlocksSliceNoTpidr_append polyEncoderFromPbAtom spqrPolyEncFromPb_ccTable spqrPolyEncFromPb_cc spqrPolyEncFromPb_hints_dead spqrPolyEncFromPb_l1_dead 0 40 8 h04 spqrPolyEncFromPb_dead_blk_s5
-  have h06 := checkArm64AtomBlocksSliceNoTpidr_append polyEncoderFromPbAtom spqrPolyEncFromPb_ccTable spqrPolyEncFromPb_cc spqrPolyEncFromPb_hints_dead spqrPolyEncFromPb_l1_dead 0 48 8 h05 spqrPolyEncFromPb_dead_blk_s6
-  have h07 := checkArm64AtomBlocksSliceNoTpidr_append polyEncoderFromPbAtom spqrPolyEncFromPb_ccTable spqrPolyEncFromPb_cc spqrPolyEncFromPb_hints_dead spqrPolyEncFromPb_l1_dead 0 56 9 h06 spqrPolyEncFromPb_dead_blk_s7
-  exact checkArm64Atom_of_header_and_blocksNoTpidr polyEncoderFromPbAtom spqrPolyEncFromPb_ccTable spqrPolyEncFromPb_cc spqrPolyEncFromPb_hints_dead spqrPolyEncFromPb_l1_dead spqrPolyEncFromPb_dead_cc_eq spqrPolyEncFromPb_dead_hdr_ok (hlen.symm ▸ h07)
+      spqrPolyEncFromPb_hints_dead spqrPolyEncFromPb_l1_dead = true :=
+  checkArm64Atom_of_noTpidrFast polyEncoderFromPbAtom spqrPolyEncFromPb_ccTable
+    spqrPolyEncFromPb_hints_dead spqrPolyEncFromPb_l1_dead
+    spqrPolyEncFromPb_dead_atom_noTpidr_fast_ok
 
 private theorem spqrPolyEncFromPb_dead_no_tls :
     fnUsesTlsBase spqrPolyEncFromPb_l1_dead = false := by
@@ -455,7 +408,7 @@ private theorem encFromPb_lowerSound {onExit : ProcessOutcome → Prop} {pl : Li
     Arm64AbiLowerSoundTermNoTpidrWithTailAlloca onExit (pl.atomAddr polyEncoderFromPbAtom.id) ctx
       (encFromPbEnvCtx pl D.A.Heap D.A.Block D.A.maxReq D.A.allocPhys D.A.allocSlots)
       spqrPolyEncFromPb_cc (polyEncoderFromPbStackNeed D.A.allocStackNeed D.A.freeStackNeed) .sysv
-      (FrameChunksAbLayout 1024 spqrPolyEncFromPb_hints_dead.chunks) spqrPolyEncFromPb_l2_dead := by
+      (FrameChunksAbLayout 1024 spqrPolyEncFromPb_hints_dead.chunks) spqrPolyEncFromPb_l1_dead := by
   have hcode : ctx ⊢ CodeAtomLoaded polyEncoderFromPbAtom pl :=
     Entails.trans hctx (by unfold SpqrPolyFromPbCodeCtx; sep_cancel)
   have hcode_p16 : ctx ⊢ CodeAtomLoaded dropGluePoly16Atom pl :=
@@ -469,11 +422,7 @@ private theorem encFromPb_lowerSound {onExit : ProcessOutcome → Prop} {pl : Li
     simp only [Arm64Loc.aapcs64Preserved, spqrPolyEncFromPb_cc, List.mem_cons, List.not_mem_nil, or_false] at hl ⊢
     rcases hl with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
       rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp
-  have hL1 : Arm64AbiLowerSoundTermNoTpidrWithTailAlloca onExit (pl.atomAddr polyEncoderFromPbAtom.id) ctx
-      (encFromPbEnvCtx pl D.A.Heap D.A.Block D.A.maxReq D.A.allocPhys D.A.allocSlots)
-      spqrPolyEncFromPb_cc (polyEncoderFromPbStackNeed D.A.allocStackNeed D.A.freeStackNeed) .sysv
-      (FrameChunksAbLayout 1024 spqrPolyEncFromPb_hints_dead.chunks) spqrPolyEncFromPb_l1_dead := by
-    refine arm64AtomBridge_abiLowerSoundTermNoTpidrWithTailAlloca_liveVeneers
+  refine arm64AtomBridge_abiLowerSoundTermNoTpidrWithTailAlloca_liveVeneers
       onExit polyEncoderFromPbAtom pl ctx spqrPolyEncFromPb_ccTable spqrPolyEncFromPb_cc
       spqrPolyEncFromPb_hints_dead spqrPolyEncFromPb_l1_dead
       (encFromPbEnvCtx pl D.A.Heap D.A.Block D.A.maxReq D.A.allocPhys D.A.allocSlots)
@@ -483,195 +432,186 @@ private theorem encFromPb_lowerSound {onExit : ProcessOutcome → Prop} {pl : Li
       (hCode := hcode) (hVen := hven) (hChk := spqrPolyEncFromPb_dead_atom_ok)
       (hStackLe := ?_) (hTailStackLe := ?_) (hCalls := ?_) (hTailCalls := ?_)
       (hDataRefs := ?_) (hSyms := ?_)
-    · intro d hd hle
-      have hmax0 : spqrPolyEncFromPb_hints_dead.maxCalleeStack = 0 := rfl
-      rw [hmax0] at hle
-      rw [spqrPolyEncFromPb_hints_dead_callees_eq] at hd
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
-      rcases hd with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-        (simp only [encFromPbCalleeStack, Nat.max_def] at hle ⊢; split <;> omega)
-    · intro d hd hle
-      have hfs : spqrPolyEncFromPb_hints_dead.frameSize = 1024 := rfl
-      have hmax0 : spqrPolyEncFromPb_hints_dead.maxCalleeStack = 0 := rfl
-      rw [hfs] at hle ⊢; rw [hmax0] at hle
-      rw [spqrPolyEncFromPb_hints_dead_callees_eq] at hd
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
-      rcases hd with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-        (simp only [encFromPbCalleeStack, Nat.max_def] at hle ⊢; split <;> omega)
-    · intro ab desc calleeCc sig spec _ _ hdesc hcc hsig hcall
-      rw [spqrPolyEncFromPb_hints_dead_callees_eq] at hdesc
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hdesc
-      rcases hdesc with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-      · -- sym 0: rustNoAllocShimSym
-        rcases hcall with ⟨_, _, rfl⟩ | h | h | h | h | h
-        · refine ⟨rfl, ?_⟩
-          simp only [spqrPolyEncFromPb_ccTable] at hcc
-          cases hcc
-          dsimp only [encFromPbCalleeStack] at hsig
-          have hsigEq : sig = CallSig.c 0 0 0 .sysv := Option.some.inj hsig.symm
-          subst hsigEq
-          have hres : pl.resolveTarget (.sym rustNoAllocShimSym false) 0 = pl.symAddr rustNoAllocShimSym := by
-            simp [LinkPlacement.resolveTarget, LinkPlacement.targetBase]
-          rw [hres]
-          exact fnSpecAt_of_abiCallOk_conseq (Nat.le_refl _)
-            (fun _ => Entails.rfl) (fun _ _ _ => Entails.rfl) D.shim_ok
-        all_goals rcases h with ⟨h0, _⟩; cases h0
-      · -- sym 1: rustAllocSym
-        rcases hcall with h | ⟨_, _, pa, sa, rfl⟩ | h | h | h | h
-        · rcases h with ⟨h0, _⟩; cases h0
-        · refine ⟨rfl, ?_⟩
-          simp only [spqrPolyEncFromPb_ccTable] at hcc
-          cases hcc
-          dsimp only [encFromPbCalleeStack] at hsig
-          have hsigEq : sig = CallSig.c 2 1 D.A.allocStackNeed .sysv := Option.some.inj hsig.symm
-          subst hsigEq
-          have hres : pl.resolveTarget (.sym rustAllocSym false) 0 = pl.symAddr rustAllocSym := by
-            simp [LinkPlacement.resolveTarget, LinkPlacement.targetBase]
-          rw [hres]
-          exact fnSpecAt_of_abiCallOk_conseq (Nat.le_refl _)
-            (fun _ => Entails.rfl) (fun _ _ _ =>
-              pure_sepConj_elim_left fun ⟨h1, h2, _, h4⟩ =>
-                pure_sepConj_intro_left ⟨h1, h2, h4⟩ Entails.rfl)
-            (D.A.alloc_ok pa sa)
-        all_goals rcases h with ⟨h0, _⟩; cases h0
-      · -- sym 2: grow_one (never called)
-        rcases hcall with ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ <;> cases h0
-      · -- sym 3: rustDeallocSym
-        rcases hcall with h | h | ⟨_, _, ptr, req, pa, sa, rfl⟩ | h | h | h
-        · rcases h with ⟨h0, _⟩; cases h0
-        · rcases h with ⟨h0, _⟩; cases h0
-        · refine ⟨rfl, ?_⟩
-          simp only [spqrPolyEncFromPb_ccTable] at hcc
-          cases hcc
-          dsimp only [encFromPbCalleeStack] at hsig
-          have hsigEq : sig = CallSig.c 3 0 D.A.freeStackNeed .sysv := Option.some.inj hsig.symm
-          subst hsigEq
-          have hres : pl.resolveTarget (.sym rustDeallocSym false) 0 = pl.symAddr rustDeallocSym := by
-            simp [LinkPlacement.resolveTarget, LinkPlacement.targetBase]
-          rw [hres]
-          exact fnSpecAt_of_abiCallOk_conseq (Nat.le_refl _)
-            (fun _ => Entails.rfl) (fun _ _ _ => Entails.rfl)
-            (D.A.dealloc_noRefund_ok ptr req pa sa)
-        all_goals rcases h with ⟨h0, _⟩; cases h0
-      · -- sym 5: dropGlueProtoPolyEncoderAtom (only tail-called, never Op.call!)
-        exfalso
-        rename_i hex
-        have hno : ∀ b ∈ spqrPolyEncFromPb_l1_dead.blocks, ∀ op ∈ b.ops,
-            match op with | .call 5 _ _ => False | _ => True := by
-          have : spqrPolyEncFromPb_l1_dead.blocks.all (fun b =>
-              b.ops.all (fun op => match op with | .call 5 _ _ => false | _ => true)) = true := by
-            decide +kernel
-          rw [List.all_eq_true] at this
-          intro b hb op hop
-          have h1 := List.all_eq_true.mp (this b hb) op hop
-          cases op <;> simp_all
-          case call sym cc args =>
-            by_cases h5 : sym = 5
-            · subst h5; simp at h1
-            · simp [h5]
-        rcases hex with ⟨b, hb, argVars, hop⟩
-        exact hno b hb _ hop
-      · -- sym 6: dropGluePoly16Atom
-        rcases hcall with h | h | h | h | ⟨_, _, basePtr, bss, pa, sa, rfl⟩ | h
-        · rcases h with ⟨h0, _⟩; cases h0
-        · rcases h with ⟨h0, _⟩; cases h0
-        · rcases h with ⟨h0, _⟩; cases h0
-        · rcases h with ⟨h0, _⟩; cases h0
-        · refine ⟨rfl, ?_⟩
-          simp only [spqrPolyEncFromPb_ccTable] at hcc
-          cases hcc
-          dsimp only [encFromPbCalleeStack] at hsig
-          have hsigEq : sig = CallSig.c 1 0 (32 + D.A.freeStackNeed) .sysv := Option.some.inj hsig.symm
-          subst hsigEq
-          have hres : pl.resolveTarget (.atom { unit := "spqr", idx := 2 } 0) 0 =
-              pl.atomAddr dropGluePoly16Atom.id := by
-            simp [LinkPlacement.resolveTarget, LinkPlacement.targetBase]; rfl
-          rw [hres]
-          exact fnSpecAt_of_abiCallOk_conseq (Nat.le_refl _)
-            (fun _ => Entails.rfl) (fun _ _ _ => Entails.rfl)
-            (drop_glue_poly16_unified_atom_ok D.A.Heap D.A.Block basePtr bss pa sa D.A.freeStackNeed
-              hpl.drop_pl hcode_p16 D.A.dealloc_noRefund_ok)
-        · rcases h with ⟨h0, _⟩; cases h0
-      · -- sym 7: handle_error (never called)
-        rcases hcall with ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ <;> cases h0
-      · -- sym 8: memcpy
-        rcases hcall with h | h | h | h | h | ⟨_, _, dq, srcBs, rfl⟩
-        · rcases h with ⟨h0, _⟩; cases h0
-        · rcases h with ⟨h0, _⟩; cases h0
-        · rcases h with ⟨h0, _⟩; cases h0
-        · rcases h with ⟨h0, _⟩; cases h0
-        · rcases h with ⟨h0, _⟩; cases h0
-        · refine ⟨rfl, ?_⟩
-          simp only [spqrPolyEncFromPb_ccTable] at hcc
-          cases hcc
-          dsimp only [encFromPbCalleeStack] at hsig
-          have hsigEq : sig = CallSig.c 3 1 0 .sysv := Option.some.inj hsig.symm
-          subst hsigEq
-          have hres : pl.resolveTarget (.sym "memcpy" false) 0 = pl.symAddr "memcpy" := by
-            simp [LinkPlacement.resolveTarget, LinkPlacement.targetBase]
-          rw [hres]
-          exact fnSpecAt_of_abiCallOk_conseq (Nat.le_refl _)
-            (fun _ => Entails.rfl) (fun _ _ _ => Entails.rfl)
-            (D.memcpy_ok dq srcBs)
-      · -- sym 10: panic_bounds_check (never called)
-        rcases hcall with ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ <;> cases h0
-    · -- hTailCalls: only sym 5 is ever tail-called!
-      intro ab desc calleeCc sig spec _ htail hdesc hcc hsig hcall
-      have hsym5 : desc.sym = 5 := by
-        have honly5 : spqrPolyEncFromPb_l1_dead.blocks.all (fun b =>
-            match b.term with | .tailCall s _ _ => s == 5 | _ => true) = true := by
-          decide +kernel
-        rw [List.all_eq_true] at honly5
-        rcases htail with ⟨b, hb, argVars, ht⟩
-        have h1 := honly5 b hb
-        rw [ht] at h1
-        simpa using h1
-      rw [spqrPolyEncFromPb_hints_dead_callees_eq] at hdesc
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hdesc
-      rcases hdesc with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-        try (exfalso; revert hsym5; decide)
-      rcases hcall with h | h | h | ⟨_, _, pbPtr, pb, pa, sa, rfl⟩ | h | h
-      · rcases h with ⟨h0, _⟩; cases h0
-      · rcases h with ⟨h0, _⟩; cases h0
-      · rcases h with ⟨h0, _⟩; cases h0
-      · refine ⟨dropProtoPbRealV4Spec D.A.Heap D.A.Block pbPtr pb pa sa,
-          fun _ => Entails.rfl, fun _ _ => Entails.rfl, rfl, ?_⟩
+  · intro d hd hle
+    have hmax0 : spqrPolyEncFromPb_hints_dead.maxCalleeStack = 0 := rfl
+    rw [hmax0] at hle
+    rw [spqrPolyEncFromPb_hints_dead_callees_eq] at hd
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
+    rcases hd with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+      (simp only [encFromPbCalleeStack, Nat.max_def] at hle ⊢; split <;> omega)
+  · intro d hd hle
+    have hfs : spqrPolyEncFromPb_hints_dead.frameSize = 1024 := rfl
+    have hmax0 : spqrPolyEncFromPb_hints_dead.maxCalleeStack = 0 := rfl
+    rw [hfs] at hle ⊢; rw [hmax0] at hle
+    rw [spqrPolyEncFromPb_hints_dead_callees_eq] at hd
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
+    rcases hd with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+      (simp only [encFromPbCalleeStack, Nat.max_def] at hle ⊢; split <;> omega)
+  · intro ab desc calleeCc sig spec _ _ hdesc hcc hsig hcall
+    rw [spqrPolyEncFromPb_hints_dead_callees_eq] at hdesc
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hdesc
+    rcases hdesc with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    · -- sym 0: rustNoAllocShimSym
+      rcases hcall with ⟨_, _, rfl⟩ | h | h | h | h | h
+      · refine ⟨rfl, ?_⟩
         simp only [spqrPolyEncFromPb_ccTable] at hcc
         cases hcc
         dsimp only [encFromPbCalleeStack] at hsig
-        have hsigEq : sig = CallSig.c 1 0 (48 + D.A.freeStackNeed) .sysv := Option.some.inj hsig.symm
+        have hsigEq : sig = CallSig.c 0 0 0 .sysv := Option.some.inj hsig.symm
         subst hsigEq
-        have hres : pl.resolveTarget (.atom { unit := "spqr", idx := 9 } 0) 0 =
-            pl.atomAddr dropGlueProtoPolyEncoderAtom.id := by
+        have hres : pl.resolveTarget (.sym rustNoAllocShimSym false) 0 = pl.symAddr rustNoAllocShimSym := by
+          simp [LinkPlacement.resolveTarget, LinkPlacement.targetBase]
+        rw [hres]
+        exact fnSpecAt_of_abiCallOk_conseq (Nat.le_refl _)
+          (fun _ => Entails.rfl) (fun _ _ _ => Entails.rfl) D.shim_ok
+      all_goals rcases h with ⟨h0, _⟩; cases h0
+    · -- sym 1: rustAllocSym
+      rcases hcall with h | ⟨_, _, pa, sa, rfl⟩ | h | h | h | h
+      · rcases h with ⟨h0, _⟩; cases h0
+      · refine ⟨rfl, ?_⟩
+        simp only [spqrPolyEncFromPb_ccTable] at hcc
+        cases hcc
+        dsimp only [encFromPbCalleeStack] at hsig
+        have hsigEq : sig = CallSig.c 2 1 D.A.allocStackNeed .sysv := Option.some.inj hsig.symm
+        subst hsigEq
+        have hres : pl.resolveTarget (.sym rustAllocSym false) 0 = pl.symAddr rustAllocSym := by
+          simp [LinkPlacement.resolveTarget, LinkPlacement.targetBase]
+        rw [hres]
+        exact fnSpecAt_of_abiCallOk_conseq (Nat.le_refl _)
+          (fun _ => Entails.rfl) (fun _ _ _ =>
+            pure_sepConj_elim_left fun ⟨h1, h2, _, h4⟩ =>
+              pure_sepConj_intro_left ⟨h1, h2, h4⟩ Entails.rfl)
+          (D.A.alloc_ok pa sa)
+      all_goals rcases h with ⟨h0, _⟩; cases h0
+    · -- sym 2: grow_one (never called)
+      rcases hcall with ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ <;> cases h0
+    · -- sym 3: rustDeallocSym
+      rcases hcall with h | h | ⟨_, _, ptr, req, pa, sa, rfl⟩ | h | h | h
+      · rcases h with ⟨h0, _⟩; cases h0
+      · rcases h with ⟨h0, _⟩; cases h0
+      · refine ⟨rfl, ?_⟩
+        simp only [spqrPolyEncFromPb_ccTable] at hcc
+        cases hcc
+        dsimp only [encFromPbCalleeStack] at hsig
+        have hsigEq : sig = CallSig.c 3 0 D.A.freeStackNeed .sysv := Option.some.inj hsig.symm
+        subst hsigEq
+        have hres : pl.resolveTarget (.sym rustDeallocSym false) 0 = pl.symAddr rustDeallocSym := by
+          simp [LinkPlacement.resolveTarget, LinkPlacement.targetBase]
+        rw [hres]
+        exact fnSpecAt_of_abiCallOk_conseq (Nat.le_refl _)
+          (fun _ => Entails.rfl) (fun _ _ _ => Entails.rfl)
+          (D.A.dealloc_noRefund_ok ptr req pa sa)
+      all_goals rcases h with ⟨h0, _⟩; cases h0
+    · -- sym 5: dropGlueProtoPolyEncoderAtom (only tail-called, never Op.call!)
+      exfalso
+      rename_i hex
+      have hno : ∀ b ∈ spqrPolyEncFromPb_l1_dead.blocks, ∀ op ∈ b.ops,
+          match op with | .call 5 _ _ => False | _ => True := by
+        have : spqrPolyEncFromPb_l1_dead.blocks.all (fun b =>
+            b.ops.all (fun op => match op with | .call 5 _ _ => false | _ => true)) = true := by
+          decide +kernel
+        rw [List.all_eq_true] at this
+        intro b hb op hop
+        have h1 := List.all_eq_true.mp (this b hb) op hop
+        cases op <;> simp_all
+        case call sym cc args =>
+          by_cases h5 : sym = 5
+          · subst h5; simp at h1
+          · simp [h5]
+      rcases hex with ⟨b, hb, argVars, hop⟩
+      exact hno b hb _ hop
+    · -- sym 6: dropGluePoly16Atom
+      rcases hcall with h | h | h | h | ⟨_, _, basePtr, bss, pa, sa, rfl⟩ | h
+      · rcases h with ⟨h0, _⟩; cases h0
+      · rcases h with ⟨h0, _⟩; cases h0
+      · rcases h with ⟨h0, _⟩; cases h0
+      · rcases h with ⟨h0, _⟩; cases h0
+      · refine ⟨rfl, ?_⟩
+        simp only [spqrPolyEncFromPb_ccTable] at hcc
+        cases hcc
+        dsimp only [encFromPbCalleeStack] at hsig
+        have hsigEq : sig = CallSig.c 1 0 (32 + D.A.freeStackNeed) .sysv := Option.some.inj hsig.symm
+        subst hsigEq
+        have hres : pl.resolveTarget (.atom { unit := "spqr", idx := 2 } 0) 0 =
+            pl.atomAddr dropGluePoly16Atom.id := by
           simp [LinkPlacement.resolveTarget, LinkPlacement.targetBase]; rfl
         rw [hres]
         exact fnSpecAt_of_abiCallOk_conseq (Nat.le_refl _)
           (fun _ => Entails.rfl) (fun _ _ _ => Entails.rfl)
-          (drop_glue_proto_poly_encoder_unified_atom_ok D.A.Heap D.A.Block pbPtr pb pa sa
-            D.A.freeStackNeed hpl.drop_pl hcode_drop_pb D.A.dealloc_noRefund_ok)
+          (drop_glue_poly16_unified_atom_ok D.A.Heap D.A.Block basePtr bss pa sa D.A.freeStackNeed
+            hpl.drop_pl hcode_p16 D.A.dealloc_noRefund_ok)
+      · rcases h with ⟨h0, _⟩; cases h0
+    · -- sym 7: handle_error (never called)
+      rcases hcall with ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ <;> cases h0
+    · -- sym 8: memcpy
+      rcases hcall with h | h | h | h | h | ⟨_, _, dq, srcBs, rfl⟩
       · rcases h with ⟨h0, _⟩; cases h0
       · rcases h with ⟨h0, _⟩; cases h0
-    · -- hDataRefs
-      intro ab desc _ hdesc
-      dsimp only [spqrPolyEncFromPb_hints_dead, spqrPolyEncFromPb_hints] at hdesc
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hdesc
-      subst hdesc
-      dsimp only [encFromPbEnvCtx, encFromPbSymAddr]
-      simp [LinkPlacement.resolveTarget, LinkPlacement.targetBase]; rfl
-    · -- hSyms
-      intro ab desc _ hdesc
-      dsimp only [spqrPolyEncFromPb_hints_dead, spqrPolyEncFromPb_hints] at hdesc
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hdesc
-      rcases hdesc with rfl | rfl | rfl <;> rfl
-  exact hL1.of_refines
-    (fnHi := spqrPolyEncFromPb_l2_dead) (ctxRef := emp)
-    (hPers := ProofLib.V4.pers_emp_persistent arm64V4Arch.logic)
-    (hAlloc := (ProofLib.V4.L2.raiseFn_meta .erased spqrPolyEncFromPb_l1_dead {}).2.2)
-    (hCtx := by rw [← sepConj_emp ctx]; exact AtomSep.sepConj_elim_right _ _)
-    (hRef := ProofLib.V4.L2.raiseFn_refines_term arm64V4Arch .erased emp
-      (ProofLib.V4.pers_emp_persistent arm64V4Arch.logic)
-      spqrPolyEncFromPb_l1_dead {} (by intro _ _ h; cases h)
-      (ProofLib.V4.L2.rawTableConsistent_empty arm64V4Arch))
+      · rcases h with ⟨h0, _⟩; cases h0
+      · rcases h with ⟨h0, _⟩; cases h0
+      · rcases h with ⟨h0, _⟩; cases h0
+      · refine ⟨rfl, ?_⟩
+        simp only [spqrPolyEncFromPb_ccTable] at hcc
+        cases hcc
+        dsimp only [encFromPbCalleeStack] at hsig
+        have hsigEq : sig = CallSig.c 3 1 0 .sysv := Option.some.inj hsig.symm
+        subst hsigEq
+        have hres : pl.resolveTarget (.sym "memcpy" false) 0 = pl.symAddr "memcpy" := by
+          simp [LinkPlacement.resolveTarget, LinkPlacement.targetBase]
+        rw [hres]
+        exact fnSpecAt_of_abiCallOk_conseq (Nat.le_refl _)
+          (fun _ => Entails.rfl) (fun _ _ _ => Entails.rfl)
+          (D.memcpy_ok dq srcBs)
+    · -- sym 10: panic_bounds_check (never called)
+      rcases hcall with ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ | ⟨h0, _⟩ <;> cases h0
+  · -- hTailCalls: only sym 5 is ever tail-called!
+    intro ab desc calleeCc sig spec _ htail hdesc hcc hsig hcall
+    have hsym5 : desc.sym = 5 := by
+      have honly5 : spqrPolyEncFromPb_l1_dead.blocks.all (fun b =>
+          match b.term with | .tailCall s _ _ => s == 5 | _ => true) = true := by
+        decide +kernel
+      rw [List.all_eq_true] at honly5
+      rcases htail with ⟨b, hb, argVars, ht⟩
+      have h1 := honly5 b hb
+      rw [ht] at h1
+      simpa using h1
+    rw [spqrPolyEncFromPb_hints_dead_callees_eq] at hdesc
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hdesc
+    rcases hdesc with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+      try (exfalso; revert hsym5; decide)
+    rcases hcall with h | h | h | ⟨_, _, pbPtr, pb, pa, sa, rfl⟩ | h | h
+    · rcases h with ⟨h0, _⟩; cases h0
+    · rcases h with ⟨h0, _⟩; cases h0
+    · rcases h with ⟨h0, _⟩; cases h0
+    · refine ⟨dropProtoPbRealV4Spec D.A.Heap D.A.Block pbPtr pb pa sa,
+        fun _ => Entails.rfl, fun _ _ => Entails.rfl, rfl, ?_⟩
+      simp only [spqrPolyEncFromPb_ccTable] at hcc
+      cases hcc
+      dsimp only [encFromPbCalleeStack] at hsig
+      have hsigEq : sig = CallSig.c 1 0 (48 + D.A.freeStackNeed) .sysv := Option.some.inj hsig.symm
+      subst hsigEq
+      have hres : pl.resolveTarget (.atom { unit := "spqr", idx := 9 } 0) 0 =
+          pl.atomAddr dropGlueProtoPolyEncoderAtom.id := by
+        simp [LinkPlacement.resolveTarget, LinkPlacement.targetBase]; rfl
+      rw [hres]
+      exact fnSpecAt_of_abiCallOk_conseq (Nat.le_refl _)
+        (fun _ => Entails.rfl) (fun _ _ _ => Entails.rfl)
+        (drop_glue_proto_poly_encoder_unified_atom_ok D.A.Heap D.A.Block pbPtr pb pa sa
+          D.A.freeStackNeed hpl.drop_pl hcode_drop_pb D.A.dealloc_noRefund_ok)
+    · rcases h with ⟨h0, _⟩; cases h0
+    · rcases h with ⟨h0, _⟩; cases h0
+  · -- hDataRefs
+    intro ab desc _ hdesc
+    dsimp only [spqrPolyEncFromPb_hints_dead, spqrPolyEncFromPb_hints] at hdesc
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hdesc
+    subst hdesc
+    dsimp only [encFromPbEnvCtx, encFromPbSymAddr]
+    simp [LinkPlacement.resolveTarget, LinkPlacement.targetBase]; rfl
+  · -- hSyms
+    intro ab desc _ hdesc
+    dsimp only [spqrPolyEncFromPb_hints_dead, spqrPolyEncFromPb_hints] at hdesc
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hdesc
+    rcases hdesc with rfl | rfl | rfl <;> rfl
 
 /-! ## 3. Pure Helpers & V5 Block/Call Combinators -/
 
@@ -681,7 +621,7 @@ private abbrev encWpBlk {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
     (ab : AllocaId → BitVec 64) (post tailPost : List Val → SepProp)
     (bid : BlockId) (args : List Val) : SepProp :=
   wpBlockTerm arm64V4Arch .erased (encFromPbEnvCtx pl Heap Block maxReq allocPhys allocSlots ab)
-    {} spqrPolyEncFromPb_l2_dead ab post tailPost (fun out _ => onExit out) bid args
+    {} spqrPolyEncFromPb_l1_dead ab post tailPost (fun out _ => onExit out) bid args
 
 private def UninitSizes (p : BitVec 64) : List Nat → SepProp
   | [] => emp
@@ -734,6 +674,24 @@ private theorem take_succ_split_enc {α : Type} {xs : List α} {i : Nat} {x : α
     rw [show i + 1 = (xs.take i).length + 1 by omega, List.take_append,
       List.take_of_length_le (Nat.le_succ _), Nat.add_sub_cancel_left]; rfl
   rw [htk, List.append_assoc]; exact h
+
+private theorem bv_sub_eq_zero_iff {n : Nat} (a b : BitVec n) :
+    (a - b == 0#n) = (a == b) := by
+  by_cases h : a = b
+  · subst h; simp
+  · rw [beq_false_of_ne h, beq_eq_false_iff_ne]
+    intro hs
+    have h' := congrArg (· + b) hs
+    rw [BitVec.sub_add_cancel, BitVec.zero_add] at h'
+    exact h h'
+
+private theorem bv_sub_ne_zero_iff {n : Nat} (a b : BitVec n) :
+    (!(a - b == 0#n)) = (a != b) := by
+  rw [bv_sub_eq_zero_iff]; rfl
+
+private theorem tr16_ze64_u32 (x : BitVec 32) :
+    BitVec.truncate 16 (BitVec.zeroExtend 64 x) = BitVec.truncate 16 x := by
+  apply BitVec.eq_of_toNat_eq; simp [BitVec.truncate_eq_setWidth]
 
 private theorem rev16_v5_be16 (b0 b1 : BitVec 8) :
     let x := BitVec.truncate 32 (BitVec.zeroExtend 64 (b1 ++ b0))
@@ -881,15 +839,15 @@ private theorem reclaim_ab_all (ab0 : BitVec 64) :
       ptsToUninit (ab0 + 72#64) 384 ∗ ptsToUninit (ab0 + 456#64) 24 ∗
       ptsToUninit (ab0 + 480#64) 384 ∗ ptsToUninit (ab0 + 864#64) 64) =
       ptsToUninit ab0 928 := by
-  rw [show ab0 + 864#64 = (ab0 + 480#64) + 384#64 by bv_solve,
+  rw [show ab0 + 864#64 = (ab0 + 480#64) + 384#64 by bv_omega,
     ← ptsToUninit_add (by decide : 384 + 64 ≤ 2 ^ 64),
-    show ab0 + 480#64 = (ab0 + 456#64) + 24#64 by bv_solve,
+    show ab0 + 480#64 = (ab0 + 456#64) + 24#64 by bv_omega,
     ← ptsToUninit_add (by decide : 24 + 448 ≤ 2 ^ 64),
-    show ab0 + 456#64 = (ab0 + 72#64) + 384#64 by bv_solve,
+    show ab0 + 456#64 = (ab0 + 72#64) + 384#64 by bv_omega,
     ← ptsToUninit_add (by decide : 384 + 472 ≤ 2 ^ 64),
-    show ab0 + 72#64 = (ab0 + 64#64) + 8#64 by bv_solve,
+    show ab0 + 72#64 = (ab0 + 64#64) + 8#64 by bv_omega,
     ← ptsToUninit_add (by decide : 8 + 856 ≤ 2 ^ 64),
-    show ab0 + 64#64 = (ab0 + 56#64) + 8#64 by bv_solve,
+    show ab0 + 64#64 = (ab0 + 56#64) + 8#64 by bv_omega,
     ← ptsToUninit_add (by decide : 8 + 864 ≤ 2 ^ 64),
     ← ptsToUninit_add (by decide : 56 + 872 ≤ 2 ^ 64)]
 
@@ -1214,7 +1172,7 @@ private theorem enc_b51 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       (ptsToUninit outPtr 8 ∗ ptsToUninit (outPtr + 8#64) 1 ∗ ptsToUninit (outPtr + 9#64) (0x190 - 9)) := by
     change ptsToUninit outPtr (8 + (1 + (0x190 - 9))) = _
     rw [ptsToUninit_add (by decide), ptsToUninit_add (by decide),
-      show outPtr + 8#64 + 1#64 = outPtr + 9#64 by bv_solve]
+      show outPtr + 8#64 + 1#64 = outPtr + 9#64 by bv_omega]
   rw [hout_split]
   prog_enter; prog_steps_block
   refine Entails.trans ?_ (enc_b52 Heap Block maxReq allocPhys allocSlots ab post
@@ -1248,7 +1206,7 @@ private theorem enc_b53 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       (ptsToUninit outPtr 8 ∗ ptsToUninit (outPtr + 8#64) 1 ∗ ptsToUninit (outPtr + 9#64) (0x190 - 9)) := by
     change ptsToUninit outPtr (8 + (1 + (0x190 - 9))) = _
     rw [ptsToUninit_add (by decide), ptsToUninit_add (by decide),
-      show outPtr + 8#64 + 1#64 = outPtr + 9#64 by bv_solve]
+      show outPtr + 8#64 + 1#64 = outPtr + 9#64 by bv_omega]
   rw [hout_split]
   prog_enter; prog_steps_block
   refine enc_call_dropPoly16 (pa := remP) (sa := remS) rfl
@@ -1298,7 +1256,7 @@ private theorem enc_b58 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       (ptsToUninit outPtr 8 ∗ ptsToUninit (outPtr + 8#64) 1 ∗ ptsToUninit (outPtr + 9#64) (0x190 - 9)) := by
     change ptsToUninit outPtr (8 + (1 + (0x190 - 9))) = _
     rw [ptsToUninit_add (by decide), ptsToUninit_add (by decide),
-      show outPtr + 8#64 + 1#64 = outPtr + 9#64 by bv_solve]
+      show outPtr + 8#64 + 1#64 = outPtr + 9#64 by bv_omega]
   rw [hout_split]
   prog_enter; prog_steps_block
   refine enc_call_dropPoly16 (pa := remP) (sa := remS) rfl
@@ -1351,8 +1309,8 @@ private theorem enc_b57 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         ptsToUninit (outPtr + 0x188#64) 4 ∗ ptsToUninit (outPtr + 0x18c#64) 4) := by
     change ptsToUninit outPtr (8 + (384 + (4 + 4))) = _
     rw [ptsToUninit_add (by decide), ptsToUninit_add (by decide), ptsToUninit_add (by decide),
-      show outPtr + 8#64 + 384#64 = outPtr + 0x188#64 by bv_solve,
-      show outPtr + 0x188#64 + 4#64 = outPtr + 0x18c#64 by bv_solve]
+      show outPtr + 8#64 + 384#64 = outPtr + 0x188#64 by bv_omega,
+      show outPtr + 0x188#64 + 4#64 = outPtr + 0x18c#64 by bv_omega]
   rw [hout_split]
   prog_enter; prog_steps_block 1
   refine elim_bupd_ent ?_
@@ -1372,11 +1330,11 @@ private theorem enc_b57 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   have hmerge : (ptsToUninit (ab 0) 56 ∗ ptsToUninit (ab 0 + 56#64) 8 ∗
       ptsToUninit (ab 0 + 64#64) 8 ∗ ptsToUninit (ab 0 + 72#64) 384 ∗
       ptsToUninit (ab 0 + 456#64) 472) = ptsToUninit (ab 0) 928 := by
-    rw [show ab 0 + 456#64 = (ab 0 + 72#64) + 384#64 by bv_solve,
+    rw [show ab 0 + 456#64 = (ab 0 + 72#64) + 384#64 by bv_omega,
       ← ptsToUninit_add (by decide : 384 + 472 ≤ 2 ^ 64),
-      show ab 0 + 72#64 = (ab 0 + 64#64) + 8#64 by bv_solve,
+      show ab 0 + 72#64 = (ab 0 + 64#64) + 8#64 by bv_omega,
       ← ptsToUninit_add (by decide : 8 + 856 ≤ 2 ^ 64),
-      show ab 0 + 64#64 = (ab 0 + 56#64) + 8#64 by bv_solve,
+      show ab 0 + 64#64 = (ab 0 + 56#64) + 8#64 by bv_omega,
       ← ptsToUninit_add (by decide : 8 + 864 ≤ 2 ^ 64),
       ← ptsToUninit_add (by decide : 56 + 872 ≤ 2 ^ 64)]
   have hpb_enc : (ptsToU32 (pbPtr + 0x30#64) .full pb.idx ∗ pbRest ∗
@@ -1446,9 +1404,9 @@ private theorem enc_b56 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     simpa [hhdr_len] using ptsTo_uninit_of_full (ab 0 + 480#64) hdrBs
   have hmerge472 : (ptsToUninit (ab 0 + 456#64) 24 ∗ ptsToUninit (ab 0 + 480#64) 384 ∗
       ptsToUninit (ab 0 + 864#64) 64) = ptsToUninit (ab 0 + 456#64) 472 := by
-    rw [show ab 0 + 864#64 = (ab 0 + 480#64) + 384#64 by bv_solve,
+    rw [show ab 0 + 864#64 = (ab 0 + 480#64) + 384#64 by bv_omega,
       ← ptsToUninit_add (by decide : 384 + 64 ≤ 2 ^ 64),
-      show ab 0 + 480#64 = (ab 0 + 456#64) + 24#64 by bv_solve,
+      show ab 0 + 480#64 = (ab 0 + 456#64) + 24#64 by bv_omega,
       ← ptsToUninit_add (by decide : 24 + 448 ≤ 2 ^ 64)]
   refine Entails.trans ?_ (enc_b57 Heap Block maxReq allocPhys allocSlots ab post outPtr pbPtr 1#64 pb
       { idx := pb.idx, s := .polys polys } hdrBs H pbRest physAvail slotsAvail remP remS
@@ -1519,9 +1477,9 @@ private theorem enc_b59 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     simpa [hhdr_len] using ptsTo_uninit_of_full (ab 0 + 480#64) hdrBs
   have hmerge472 : (ptsToUninit (ab 0 + 456#64) 24 ∗ ptsToUninit (ab 0 + 480#64) 384 ∗
       ptsToUninit (ab 0 + 864#64) 64) = ptsToUninit (ab 0 + 456#64) 472 := by
-    rw [show ab 0 + 864#64 = (ab 0 + 480#64) + 384#64 by bv_solve,
+    rw [show ab 0 + 864#64 = (ab 0 + 480#64) + 384#64 by bv_omega,
       ← ptsToUninit_add (by decide : 384 + 64 ≤ 2 ^ 64),
-      show ab 0 + 480#64 = (ab 0 + 456#64) + 24#64 by bv_solve,
+      show ab 0 + 480#64 = (ab 0 + 456#64) + 24#64 by bv_omega,
       ← ptsToUninit_add (by decide : 24 + 448 ≤ 2 ^ 64)]
   refine Entails.trans ?_ (enc_b57 Heap Block maxReq allocPhys allocSlots ab post outPtr pbPtr 0#64 pb
       { idx := pb.idx, s := .points pts } hdrBs H pbRest physAvail slotsAvail remP remS
@@ -1630,18 +1588,6 @@ private theorem enc_b3_init {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
     | w64 =>
       prog_steps_block
       refine Entails.trans ?_ (hnext u)
-      have hv0 : ∀ a : BitVec 64, ptsTo a .full (Val.encodeLE .w128 (.v128 0#128)) =
-          (ptsToU64 a .full 0#64 ∗ ptsToU64 (a + 8#64) .full 0#64) := fun a =>
-        ptsTo_v128_split a 0#64 0#64 0#128 (by decide)
-      have hv02 : ∀ a : BitVec 64,
-          ptsTo a .full (Val.encodeLE .w128 (.v128 0x20000000000000000#128)) =
-          (ptsToU64 a .full 0#64 ∗ ptsToU64 (a + 8#64) .full 2#64) := fun a =>
-        ptsTo_v128_split a 0#64 2#64 0x20000000000000000#128 (by decide)
-      have hv20 : ∀ a : BitVec 64, ptsTo a .full (Val.encodeLE .w128 (.v128 2#128)) =
-          (ptsToU64 a .full 2#64 ∗ ptsToU64 (a + 8#64) .full 0#64) := fun a =>
-        ptsTo_v128_split a 2#64 0#64 2#128 (by decide)
-      rw [hv0, hv0, hv0, hv0, hv0, hv02, hv02, hv02, hv02, hv02, hv02, hv02, hv02, hv20]
-      dsimp only [Val.encodeLE, Val.as64]
       simp only [BitVec.add_assoc,
         show (480#64 : BitVec 64) + 8#64 = 488#64 from rfl,
         show (496#64 : BitVec 64) + 8#64 = 504#64 from rfl,
@@ -1775,7 +1721,7 @@ private theorem enc_pts_inner {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     prog_branch_true by
       have hsub : BitVec.ofNat 64 (k + 1) - 1#64 = BitVec.ofNat 64 k := by
         rw [BitVec.ofNat_add, BitVec.add_sub_cancel]
-      rw [hsub]
+      rw [hsub, bv_sub_ne_zero_iff]
       simp only [bne_iff_ne, ne_eq]
       intro heq
       have ht := congrArg BitVec.toNat heq
@@ -1790,7 +1736,7 @@ private theorem enc_pts_inner {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     rw [hadd2, hadd1]
     dsimp only [Val.encodeLE, Val.as64, Val.asInt]
     simp only [↓reduceDIte]
-    rw [show BitVec.truncate 16
+    rw [tr16_ze64_u32, show BitVec.truncate 16
         ((BitVec.truncate 32 (BitVec.zeroExtend 64 (b1 ++ b0)) &&& 16711935#32) <<< 8 |||
           BitVec.truncate 32 (BitVec.zeroExtend 64 (b1 ++ b0)) >>> 8 &&& 16711935#32) =
         u16FromBeBytes b0 b1 from rev16_v5_be16 b0 b1]
@@ -1864,8 +1810,8 @@ private theorem enc_pts_b17 {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
       ptsToU64 (ab 0 + 480#64 + BitVec.ofNat 64 (i * 24) + 8#64) .full 2#64) =
       ptsTo (ab 0 + 480#64 + BitVec.ofNat 64 (i * 24)) .full (leBytes64 0#64 ++ leBytes64 2#64) := by
     unfold ptsToU64; rw [ptsTo_append (by simp), AtomSep.Pure.leBytes64_length]
-  have hlen_off : ab 0 + 456#64 + 16#64 = ab 0 + 472#64 := by bv_solve
-  have h201 : ab 0 + 201#64 + 0xff#64 = ab 0 + 456#64 := by bv_solve
+  have hlen_off : ab 0 + 456#64 + 16#64 = ab 0 + 472#64 := by bv_omega
+  have h201 : ab 0 + 201#64 + 0xff#64 = ab 0 + 456#64 := by bv_omega
   rw [hlen_off]
   refine Entails.trans (by sep_rw [Entails.of_eq hpair_src, Entails.of_eq hpair_dst]; sep_perm :
     _ ⊢ ptsTo (ab 0 + 456#64) .full (leBytes64 (BitVec.ofNat 64 pCap) ++ leBytes64 pBuf) ∗
@@ -1890,7 +1836,7 @@ private theorem enc_pts_b17 {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
     have h2 := bupd_u64_to_uninit (ab 0 + 472#64)
       (BitVec.ofNat 64 ((gf16ListLeBytes (bytesToGF16Val pts_i)).length / 2))
     refine Entails.trans (sepConj_mono h1 h2) (Entails.trans (bupd_sepConj _ _) (bupd_mono ?_))
-    rw [show ab 0 + 472#64 = ab 0 + 456#64 + 16#64 by bv_solve,
+    rw [show ab 0 + 472#64 = ab 0 + 456#64 + 16#64 by bv_omega,
       ← ptsToUninit_add (by decide : 16 + 8 ≤ 2 ^ 64)]
     exact Entails.rfl
   refine Entails.trans (by sep_perm : _ ⊢
@@ -1928,12 +1874,14 @@ private theorem enc_pts_b17 {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
   cases rem with
   | zero =>
     prog_branch_false by
+      rw [bv_sub_ne_zero_iff]
       simp only [bne_eq_false_iff_eq]; exact congrArg (BitVec.ofNat 64) (by omega)
     prog_enter; prog_steps_block 1
     refine Entails.trans ?_ (hdone rfl)
     sep_rw [hrepack_slot]; sep_perm
   | succ r' =>
     prog_branch_true by
+      rw [bv_sub_ne_zero_iff]
       simp only [bne_iff_ne, ne_eq]
       intro h; have ht := congrArg BitVec.toNat h
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at ht
@@ -2230,7 +2178,7 @@ private theorem enc_pts_outer {onExit : ProcessOutcome → Prop} {pl : LinkPlace
               ptsToUninit (ab 0 + 472#64) 8) := by
           change ptsToUninit (ab 0 + 456#64) (8 + (8 + 8)) = _
           rw [ptsToUninit_add (by decide), ptsToUninit_add (by decide),
-            show ab 0 + 456#64 + 8#64 + 8#64 = ab 0 + 472#64 by bv_solve]
+            show ab 0 + 456#64 + 8#64 + 8#64 = ab 0 + 472#64 by bv_omega]
         rw [hsplit24]
         prog_enter; prog_steps_block
         rw [hmul24]
@@ -2246,7 +2194,7 @@ private theorem enc_pts_outer {onExit : ProcessOutcome → Prop} {pl : LinkPlace
           refine pure_sepConj_intro_left ⟨add_ofNat_bound (n1 := 456) (n2 := 24) (by omega),
             trivial, Nat.le_refl 0, by decide, by decide, by decide, by decide,
             by have := (2#64 : BitVec 64).isLt; omega⟩ ?_
-          rw [show ab 0 + 456#64 + 16#64 = ab 0 + 472#64 by bv_solve]; sep_cancel
+          rw [show ab 0 + 456#64 + 16#64 = ab 0 + 472#64 by bv_omega]; sep_cancel
         refine Entails.trans ?_
           (hpt_step 2#64 remP remS (by simp [hopt0.1] at hp_le; omega) (by simp [hopt0.2] at hs_le; omega)
             (by simp [hopt0.1] at hp_ge; omega) (by simp [hopt0.2] at hs_ge; omega))
@@ -2290,7 +2238,7 @@ private theorem enc_pts_outer {onExit : ProcessOutcome → Prop} {pl : LinkPlace
               ptsToUninit (ab 0 + 472#64) 8) := by
           change ptsToUninit (ab 0 + 456#64) (8 + (8 + 8)) = _
           rw [ptsToUninit_add (by decide), ptsToUninit_add (by decide),
-            show ab 0 + 456#64 + 8#64 + 8#64 = ab 0 + 472#64 by bv_solve]
+            show ab 0 + 456#64 + 8#64 + 8#64 = ab 0 + 472#64 by bv_omega]
         rw [hsplit24]
         prog_enter; prog_steps_block
         prog_branch_false by
@@ -2357,7 +2305,7 @@ private theorem enc_pts_outer {onExit : ProcessOutcome → Prop} {pl : LinkPlace
               show 2 * (pts_i.length / 2) = pts_i.length by omega]
             refine pure_sepConj_intro_left ⟨add_ofNat_bound (n1 := 456) (n2 := 24) (by omega),
               trivial, by omega, by omega, by omega, hnew_ne, by omega, by omega⟩ ?_
-            rw [show ab 0 + 456#64 + 16#64 = ab 0 + 472#64 by bv_solve]
+            rw [show ab 0 + 456#64 + 16#64 = ab 0 + 472#64 by bv_omega]
             sep_cancel
           refine Entails.trans ?_
             (hpt_step newBuf (remP - allocPhys (2 * pts_i.length)) (remS - allocSlots (2 * pts_i.length))
@@ -2717,7 +2665,7 @@ private theorem enc_polys_inner {onExit : ProcessOutcome → Prop} {pl : LinkPla
     prog_branch_true by
       have hsub : BitVec.ofNat 64 (k + 1) - 1#64 = BitVec.ofNat 64 k := by
         rw [BitVec.ofNat_add, BitVec.add_sub_cancel]
-      rw [hsub]
+      rw [hsub, bv_sub_ne_zero_iff]
       simp only [bne_iff_ne, ne_eq]
       intro heq
       have ht := congrArg BitVec.toNat heq
@@ -2732,7 +2680,7 @@ private theorem enc_polys_inner {onExit : ProcessOutcome → Prop} {pl : LinkPla
     rw [hadd2, hadd1]
     dsimp only [Val.encodeLE, Val.as64, Val.asInt]
     simp only [↓reduceDIte]
-    rw [show BitVec.truncate 16
+    rw [tr16_ze64_u32, show BitVec.truncate 16
         ((BitVec.truncate 32 (BitVec.zeroExtend 64 (b1 ++ b0)) &&& 16711935#32) <<< 8 |||
           BitVec.truncate 32 (BitVec.zeroExtend 64 (b1 ++ b0)) >>> 8 &&& 16711935#32) =
         u16FromBeBytes b0 b1 from rev16_v5_be16 b0 b1]
@@ -2839,17 +2787,13 @@ private theorem enc_polys_b48_b49 {onExit : ProcessOutcome → Prop} {pl : LinkP
   have hs3_len : s3.length = 32 := (writeSlice_length (by rw [hs2_len]; simp)).trans hs2_len
   -- B48 [2..20]: 4 slice loads from hdrBs + pure ops, stopping right before [21] store w64 scr32[0..8]
   prog_steps_block
-  rw [hcap_dec]
-  have hsp_h8 := ptsTo_slice_split_w8 (ab 0 + 896#64) .full hdrBs 8 (by omega) (by omega)
-  rw [show ab 0 + 896#64 + BitVec.ofNat 64 8 = ab 0 + 904#64 by bv_solve] at hsp_h8
-  rw [hsp_h8]; prog_steps_block 1; rw [← hsp_h8]
-  prog_steps_block
+  rw [hcap_dec, show hdrBs[8] = b8 from by simp [b8, readSlice]]
   have hsp_h9 := ptsTo_slice_split_w64 (ab 0 + 896#64) .full hdrBs 9 (by omega) (by omega)
-  rw [show ab 0 + 896#64 + BitVec.ofNat 64 9 = ab 0 + 905#64 by bv_solve] at hsp_h9
+  rw [show ab 0 + 896#64 + BitVec.ofNat 64 9 = ab 0 + 905#64 by bv_omega] at hsp_h9
   rw [hsp_h9]; prog_steps_block 1; rw [← hsp_h9]
   prog_steps_block
   have hsp_h16 := ptsTo_slice_split_w64 (ab 0 + 896#64) .full hdrBs 16 (by omega) (by omega)
-  rw [show ab 0 + 896#64 + BitVec.ofNat 64 16 = ab 0 + 912#64 by bv_solve] at hsp_h16
+  rw [show ab 0 + 896#64 + BitVec.ofNat 64 16 = ab 0 + 912#64 by bv_omega] at hsp_h16
   rw [hsp_h16]; prog_steps_block 1; rw [← hsp_h16]
   prog_steps_block
   -- B48 [21]: store w64 scr32[0..8] := w9 -> s1 (already stepped by prog_steps_block above)
@@ -2858,13 +2802,13 @@ private theorem enc_polys_b48_b49 {onExit : ProcessOutcome → Prop} {pl : LinkP
     dsimp only [s1, writeSlice, w9]; rw [AtomSep.Pure.leBytes64_length]
   rw [hs1_eq]
   have hsp_s7 := ptsTo_slice_split_w64 (ab 0 + 864#64) .full s1 7 (by omega) (by omega)
-  rw [show ab 0 + 864#64 + BitVec.ofNat 64 7 = ab 0 + 871#64 by bv_solve] at hsp_s7
+  rw [show ab 0 + 864#64 + BitVec.ofNat 64 7 = ab 0 + 871#64 by bv_omega] at hsp_s7
   rw [hsp_s7]
   prog_steps_block 1
   dsimp only [Val.encodeLE, Val.as64]
   have hmg_s2 := ptsTo_slice_merge (ab 0 + 864#64) s1 (leBytes64 w16) 7 (by simp [hs1_len]) (by omega)
   simp only [AtomSep.Pure.leBytes64_length,
-    show ab 0 + 864#64 + 7#64 = ab 0 + 871#64 by bv_solve] at hmg_s2
+    show ab 0 + 864#64 + 7#64 = ab 0 + 871#64 by bv_omega] at hmg_s2
   refine Entails.trans (by sep_rw [Entails.of_eq hmg_s2]; sep_perm) ?_
   -- B48 term: cap + 1 != 0 -> B49
   prog_steps_block
@@ -2878,31 +2822,31 @@ private theorem enc_polys_b48_b49 {onExit : ProcessOutcome → Prop} {pl : LinkP
   prog_enter
   prog_steps_block
   have hsp_s2_7 := ptsTo_slice_split_w64 (ab 0 + 864#64) .full s2 7 (by omega) (by omega)
-  rw [show ab 0 + 864#64 + BitVec.ofNat 64 7 = ab 0 + 871#64 by bv_solve] at hsp_s2_7
+  rw [show ab 0 + 864#64 + BitVec.ofNat 64 7 = ab 0 + 871#64 by bv_omega] at hsp_s2_7
   rw [hsp_s2_7]; prog_steps_block 1; rw [← hsp_s2_7]
   prog_steps_block
   have hws2_0_dec : Val.decodeLE .w64 (List.take ProofLib.V4.MemW.w64.bytes (List.drop 0 s2)) = .int .w64 ws2_0 := rfl
   rw [hws2_0_dec]
   -- B49 [12]: store w64 s2[16..24] := ws2_0 -> s3
   have hsp_s2_16 := ptsTo_slice_split_w64 (ab 0 + 864#64) .full s2 16 (by omega) (by omega)
-  rw [show ab 0 + 864#64 + BitVec.ofNat 64 16 = ab 0 + 880#64 by bv_solve] at hsp_s2_16
+  rw [show ab 0 + 864#64 + BitVec.ofNat 64 16 = ab 0 + 880#64 by bv_omega] at hsp_s2_16
   rw [hsp_s2_16]
   prog_steps_block 1
   dsimp only [Val.encodeLE, Val.as64]
   have hmg_s3 := ptsTo_slice_merge (ab 0 + 864#64) s2 (leBytes64 ws2_0) 16 (by simp [hs2_len]) (by omega)
   simp only [AtomSep.Pure.leBytes64_length,
-    show ab 0 + 864#64 + 16#64 = ab 0 + 880#64 by bv_solve] at hmg_s3
+    show ab 0 + 864#64 + 16#64 = ab 0 + 880#64 by bv_omega] at hmg_s3
   refine Entails.trans (by sep_rw [Entails.of_eq hmg_s3]; sep_perm) ?_
   -- B49 [13..15]: store w64 s3[23..31] := ws2_7 -> s4
   prog_steps_block
   have hsp_s3_23 := ptsTo_slice_split_w64 (ab 0 + 864#64) .full s3 23 (by omega) (by omega)
-  rw [show ab 0 + 864#64 + BitVec.ofNat 64 23 = ab 0 + 887#64 by bv_solve] at hsp_s3_23
+  rw [show ab 0 + 864#64 + BitVec.ofNat 64 23 = ab 0 + 887#64 by bv_omega] at hsp_s3_23
   rw [hsp_s3_23]
   prog_steps_block 1
   dsimp only [Val.encodeLE, Val.as64]
   have hmg_s4 := ptsTo_slice_merge (ab 0 + 864#64) s3 (leBytes64 ws2_7) 23 (by simp [hs3_len]) (by omega)
   simp only [AtomSep.Pure.leBytes64_length,
-    show ab 0 + 864#64 + 23#64 = ab 0 + 887#64 by bv_solve] at hmg_s4
+    show ab 0 + 864#64 + 23#64 = ab 0 + 887#64 by bv_omega] at hmg_s4
   refine Entails.trans (by sep_rw [Entails.of_eq hmg_s4]; sep_perm) ?_
   -- B49 [16..term]: load oldCap at ab+480+i*24, condBr (oldCap == 0) 39 50
   rw [show ab 0 + 480#64 + BitVec.ofNat 64 i * 24#64 = ab 0 + 480#64 + BitVec.ofNat 64 (i * 24) by
@@ -2972,11 +2916,11 @@ private theorem enc_polys_b39_write {onExit : ProcessOutcome → Prop} {pl : Lin
   prog_enter
   prog_steps_block
   have hsp_s4_16 := ptsTo_slice_split_w64 (ab 0 + 864#64) .full s4 16 (by omega) (by omega)
-  rw [show ab 0 + 864#64 + BitVec.ofNat 64 16 = ab 0 + 880#64 by bv_solve] at hsp_s4_16
+  rw [show ab 0 + 864#64 + BitVec.ofNat 64 16 = ab 0 + 880#64 by bv_omega] at hsp_s4_16
   rw [hsp_s4_16]; prog_steps_block 1; rw [← hsp_s4_16]
   prog_steps_block
   have hsp_s4_23 := ptsTo_slice_split_w64 (ab 0 + 864#64) .full s4 23 (by omega) (by omega)
-  rw [show ab 0 + 864#64 + BitVec.ofNat 64 23 = ab 0 + 887#64 by bv_solve] at hsp_s4_23
+  rw [show ab 0 + 864#64 + BitVec.ofNat 64 23 = ab 0 + 887#64 by bv_omega] at hsp_s4_23
   rw [hsp_s4_23]; prog_steps_block 1; rw [← hsp_s4_23]
   prog_steps_block
   -- B39 [10]: store w64 slot[0..8] := capLen -> d1 (already stepped by prog_steps_block above)
@@ -3015,9 +2959,9 @@ private theorem enc_polys_b39_write {onExit : ProcessOutcome → Prop} {pl : Lin
     refine Entails.trans (sepConj_mono hu32 (sepConj_mono hu24 (bupd_intro _)))
       (Entails.trans (sepConj_mono_right _ (bupd_sepConj _ _))
         (Entails.trans (bupd_sepConj _ _) (bupd_mono ?_)))
-    rw [show ab 0 + 920#64 = ab 0 + 896#64 + 24#64 by bv_solve,
+    rw [show ab 0 + 920#64 = ab 0 + 896#64 + 24#64 by bv_omega,
       ← ptsToUninit_add (by decide : 24 + 8 ≤ 2 ^ 64),
-      show ab 0 + 896#64 = ab 0 + 864#64 + 32#64 by bv_solve,
+      show ab 0 + 896#64 = ab 0 + 864#64 + 32#64 by bv_omega,
       ← ptsToUninit_add (by decide : 32 + 32 ≤ 2 ^ 64)]
     exact Entails.rfl
   refine Entails.trans (by
@@ -3032,6 +2976,7 @@ private theorem enc_polys_b39_write {onExit : ProcessOutcome → Prop} {pl : Lin
   have hmg_d4 := ptsTo_slice_merge (ab 0 + 480#64 + BitVec.ofNat 64 (i * 24)) d3 (leBytes64 ws4_23) 16
     (by simp [hd3_len]) (by omega)
   simp only [AtomSep.Pure.leBytes64_length] at hmg_d4
+  rw [bv_sub_eq_zero_iff]
   by_cases heq384 : (BitVec.ofNat 64 (i * 24) + 24#64 == 0x180#64) = true
   · simp only [heq384, ↓reduceIte]
     refine Entails.trans ?_ (hdone heq384)
@@ -3231,10 +3176,10 @@ private theorem enc_polys_outer {onExit : ProcessOutcome → Prop} {pl : LinkPla
           change ptsToUninit (ab 0 + 864#64) (32 + (8 + (8 + (8 + 8)))) = _
           rw [ptsToUninit_add (by decide), ptsToUninit_add (by decide),
             ptsToUninit_add (by decide), ptsToUninit_add (by decide),
-            show ab 0 + 864#64 + 32#64 = ab 0 + 896#64 by bv_solve,
-            show ab 0 + 896#64 + 8#64 = ab 0 + 904#64 by bv_solve,
-            show ab 0 + 904#64 + 8#64 = ab 0 + 912#64 by bv_solve,
-            show ab 0 + 912#64 + 8#64 = ab 0 + 920#64 by bv_solve]
+            show ab 0 + 864#64 + 32#64 = ab 0 + 896#64 by bv_omega,
+            show ab 0 + 896#64 + 8#64 = ab 0 + 904#64 by bv_omega,
+            show ab 0 + 904#64 + 8#64 = ab 0 + 912#64 by bv_omega,
+            show ab 0 + 912#64 + 8#64 = ab 0 + 920#64 by bv_omega]
         have hlsr : (BitVec.ofNat 64 poly_i.length) >>> 1 = BitVec.ofNat 64 (poly_i.length / 2) := by
           conv_lhs => rw [hlen_eq]
           exact lsr1_eq_half (by omega)
@@ -3290,8 +3235,8 @@ private theorem enc_polys_outer {onExit : ProcessOutcome → Prop} {pl : LinkPla
             dsimp only [hdrBs]; unfold ptsToU64
             rw [List.append_assoc, ptsTo_append (by simp), AtomSep.Pure.leBytes64_length,
               ptsTo_append (by simp), AtomSep.Pure.leBytes64_length,
-              show ab 0 + 896#64 + 8#64 = ab 0 + 904#64 by bv_solve,
-              show ab 0 + 904#64 + 8#64 = ab 0 + 912#64 by bv_solve]
+              show ab 0 + 896#64 + 8#64 = ab 0 + 904#64 by bv_omega,
+              show ab 0 + 904#64 + 8#64 = ab 0 + 912#64 by bv_omega]
           -- Unpack old PolyOwn at slot i
           dsimp only [List.replicate_succ, PolySliceOwn]
           rw [bv_add_ofNat_add (ab 0 + 480#64) (i * 24) 24, show i * 24 + 24 = (i + 1) * 24 by omega]
@@ -3315,7 +3260,7 @@ private theorem enc_polys_outer {onExit : ProcessOutcome → Prop} {pl : LinkPla
             rw [List.append_assoc, ptsTo_append (by simp), AtomSep.Pure.leBytes64_length,
               ptsTo_append (by simp), AtomSep.Pure.leBytes64_length,
               show ab 0 + 480#64 + BitVec.ofNat 64 (i * 24) + 8#64 + 8#64 =
-                ab 0 + 480#64 + BitVec.ofNat 64 (i * 24) + 16#64 by bv_solve]
+                ab 0 + 480#64 + BitVec.ofNat 64 (i * 24) + 16#64 by bv_omega]
           have hrepack_new : (ptsTo (ab 0 + 480#64 + BitVec.ofNat 64 (i * 24)) .full hdrBs ∗
               ptsTo newBuf .full (gf16ListLeBytes (bytesToGF16Val poly_i)) ∗
               Block newBuf poly_i.length) ⊢
@@ -3332,7 +3277,7 @@ private theorem enc_polys_outer {onExit : ProcessOutcome → Prop} {pl : LinkPla
               rw [List.append_assoc, ptsTo_append (by simp), AtomSep.Pure.leBytes64_length,
                 ptsTo_append (by simp), AtomSep.Pure.leBytes64_length,
                 show ab 0 + 480#64 + BitVec.ofNat 64 (i * 24) + 8#64 + 8#64 =
-                  ab 0 + 480#64 + BitVec.ofNat 64 (i * 24) + 16#64 by bv_solve]
+                  ab 0 + 480#64 + BitVec.ofNat 64 (i * 24) + 16#64 by bv_omega]
             rw [hsplit_h]; unfold PolyOwn SpqrFlatVecOwn
             refine Entails.trans ?_ (sepExists_intro _ (poly_i.length / 2))
             refine Entails.trans ?_ (sepExists_intro _ newBuf)
@@ -3527,7 +3472,7 @@ theorem poly_encoder_from_pb_tag64_unified_atom_ok {onExit : ProcessOutcome → 
           | int w1 a1 =>
             cases w1 with
             | w64 =>
-              have hall : spqrPolyEncFromPb_l2_dead.allocas = [{ size := 928, align := 16 }] := rfl
+              have hall : spqrPolyEncFromPb_l1_dead.allocas = [{ size := 928, align := 16 }] := rfl
               dsimp only [v4Spec]
               rw [hall, allocaRes_singleton]
               dsimp only
@@ -3611,11 +3556,11 @@ theorem poly_encoder_from_pb_tag64_unified_atom_ok {onExit : ProcessOutcome → 
                 unfold ProtoPolyEncoderOwn
                 refine Entails.trans ?_ (sepExists_intro _ pad4)
                 exact pure_sepConj_intro_left ⟨hpb_bnd, hpad4⟩ (by sep_cancel)
-              have ha1_28 : a1 + 0x18#64 + 16#64 = a1 + 0x28#64 := by bv_solve
-              have ha1_20 : a1 + 0x18#64 + 8#64 = a1 + 0x20#64 := by bv_solve
+              have ha1_28 : a1 + 0x18#64 + 16#64 = a1 + 0x28#64 := by bv_omega
+              have ha1_20 : a1 + 0x18#64 + 8#64 = a1 + 0x20#64 := by bv_omega
               rw [ha1_28, ha1_20] at hrepack_polys_nested ⊢
               let fnPost : List Val → SepProp := fun rets =>
-                |==> (allocaRes spqrPolyEncFromPb_l2_dead.allocas ab ∗ v4Spec.post [.int .w64 a0, .int .w64 a1] rets)
+                |==> (allocaRes spqrPolyEncFromPb_l1_dead.allocas ab ∗ v4Spec.post [.int .w64 a0, .int .w64 a1] rets)
               change _ ⊢ encWpBlk (onExit := onExit) pl D.A.Heap D.A.Block D.A.maxReq
                 D.A.allocPhys D.A.allocSlots ab fnPost
                 (fun _ => |==> (PolyEncoderResTag64Own D.A.Block a0 res ∗ ptsToUninit a1 0x38 ∗
@@ -3633,6 +3578,7 @@ theorem poly_encoder_from_pb_tag64_unified_atom_ok {onExit : ProcessOutcome → 
                 have hpts_empty : pb.pts.isEmpty = true := by
                   cases h : pb.pts with | nil => rfl | cons _ _ => simp [h] at hpts_len0
                 prog_enter; prog_steps_block
+                rw [bv_sub_ne_zero_iff]
                 by_cases hpolys_ne16 : (BitVec.ofNat 64 pb.polys.length != 16#64) = true
                 · -- pb.polys.length ≠ 16 -> B51 early error
                   simp only [hpolys_ne16, ↓reduceIte]
@@ -3722,6 +3668,7 @@ theorem poly_encoder_from_pb_tag64_unified_atom_ok {onExit : ProcessOutcome → 
                   have hpolys_empty : pb.polys.isEmpty = true := by
                     cases h : pb.polys with | nil => rfl | cons _ _ => simp [h] at hpolys0
                   prog_enter; prog_steps_block
+                  rw [bv_sub_ne_zero_iff]
                   by_cases hpts_ne16 : (BitVec.ofNat 64 pb.pts.length != 16#64) = true
                   · -- pb.pts.length ≠ 16 -> B51 early error
                     simp only [hpts_ne16, ↓reduceIte]

@@ -27,6 +27,7 @@ import LibsignalBinary.Proofs.Spqr.StatesFromPbPack
 import LibsignalBinary.Proofs.Spqr.StatesFromPbReloc
 import LibsignalBinary.Proofs.Spqr.StatesFromPbUnchunked
 import LibsignalBinary.Proofs.Spqr.StatesFromPbV2Defs
+import LibsignalBinary.Proofs.Common.FastSep
 
 /-!
 # SPQR v1.6.0 `States::from_pb` V5 Group 1 (`none`, Arm 0 `KeysUnsampled`, Arm 3 `Ct1Received`, Arm 10 `Ct2Sampled`)
@@ -39,6 +40,7 @@ set_option autoImplicit false
 set_option maxRecDepth 4000
 
 namespace LibsignalBinary.Proofs.Spqr.StatesFromPbV2Group1
+open scoped LibsignalBinary.Proofs.Common.FastSep
 
 open Arm64
 open Arm64.Process (ProcessOutcome)

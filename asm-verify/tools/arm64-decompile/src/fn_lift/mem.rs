@@ -729,6 +729,27 @@ impl FnLiftState {
         }
     }
 
+    pub(super) fn lift_ldxr(
+        &mut self,
+        lay: &FrameLayout,
+        sz: MemWidth,
+        rn: Reg,
+        rt: Reg,
+    ) -> Result<()> {
+        let addr_id = self.read_reg64(lay, rn)?;
+        let out64 = matches!(sz, MemWidth::X64);
+        let d_addr = to_db(self.next_id, addr_id);
+        let val_id = self.push_op(Op::LoadAtomic {
+            width: sz,
+            out64,
+            addr: d_addr,
+        });
+        let rw = if out64 { RegWidth::W64 } else { RegWidth::W32 };
+        self.write_gpr(rt, SymVal::Ssa(val_id, ty_of_width(rw)))?;
+        self.excl_mon = Some((addr_id, sz));
+        Ok(())
+    }
+
     pub(super) fn lift_stxr(
         &mut self,
         lay: &FrameLayout,
@@ -737,7 +758,20 @@ impl FnLiftState {
         rn: Reg,
         rt: Reg,
     ) -> Result<()> {
+        let Some((mon_addr_id, mon_w)) = self.excl_mon else {
+            bail!("stxr without active local exclusive monitor");
+        };
+        if mon_w != sz {
+            bail!("stxr width mismatch: monitor {:?}, store {:?}", mon_w, sz);
+        }
         let addr_id = self.read_reg64(lay, rn)?;
+        if addr_id != mon_addr_id {
+            bail!(
+                "stxr address SSA mismatch: monitor %{}, store %{}",
+                mon_addr_id,
+                addr_id
+            );
+        }
         let val_id = match sz {
             MemWidth::X64 => self.read_reg64(lay, rt)?,
             _ => self.read_reg32(rt)?,
@@ -749,7 +783,9 @@ impl FnLiftState {
             addr: d_addr,
             val: d_val,
         });
-        self.write_gpr(rs, SymVal::Ssa(status_id, IrTy::I32))
+        self.write_gpr(rs, SymVal::Ssa(status_id, IrTy::I32))?;
+        self.excl_mon = None;
+        Ok(())
     }
 
     pub(super) fn lift_atomic_rmw(

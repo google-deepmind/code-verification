@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import CaseStudies.Ryu.Proofs.Math.F2DModel
+public import CaseStudies.Ryu.Proofs.Math.D2DTableGap
 
 /-!
 # Exactness of the `f2d` table multiplications (`CaseStudies.Ryu.Proofs.F2DTable`)
@@ -218,45 +219,65 @@ theorem sb_gap_upper (B C U up kp uq kq u : Nat) (hB : 0 < B)
 @[expose] def sbSearch : Nat → Nat → Nat → Nat → Nat → Nat → Nat → Nat → Nat × Nat × Nat × Nat
   | 0, _, _, _, up, kp, uq, kq => (up, kp, uq, kq)
   | fuel + 1, B, C, U, up, kp, uq, kq =>
-    if U < up + uq then (up, kp, uq, kq)
+    if Nat.blt U (up + uq) then (up, kp, uq, kq)
     else
-      let p := up * C - kp * B
-      let q := kq * B - uq * C
-      if q ≤ p then
-        let t := max 1 (min (p / q) ((U - up) / uq))
-        sbSearch fuel B C U (up + t * uq) (kp + t * kq) uq kq
+      withNat (up * C - kp * B) fun p =>
+      withNat (kq * B - uq * C) fun q =>
+      if Nat.ble q p then
+        withNat (p / q) fun d1 =>
+        withNat ((U - up) / uq) fun d2 =>
+        withNat (if Nat.ble d1 d2 then d1 else d2) fun t0 =>
+        withNat (if Nat.beq t0 0 then 1 else t0) fun t =>
+        withNat (up + t * uq) fun up' =>
+        withNat (kp + t * kq) fun kp' =>
+        sbSearch fuel B C U up' kp' uq kq
       else
-        let t1 := if p = 0 then U else (q - 1) / p
-        let t := max 1 (min t1 ((U - uq) / up))
-        sbSearch fuel B C U up kp (uq + t * up) (kq + t * kp)
+        withNat (if Nat.beq p 0 then U else (q - 1) / p) fun d1 =>
+        withNat ((U - uq) / up) fun d2 =>
+        withNat (if Nat.ble d1 d2 then d1 else d2) fun t0 =>
+        withNat (if Nat.beq t0 0 then 1 else t0) fun t =>
+        withNat (uq + t * up) fun uq' =>
+        withNat (kq + t * kp) fun kq' =>
+        sbSearch fuel B C U up kp uq' kq'
 
 /-- Certificate that `m * f / 2 ^ j = m * c / D` for all `m ≤ U`. -/
 @[expose] def exactCheck (U f c D j : Nat) : Bool :=
-  let (up, kp, uq, kq) := sbSearch 1000 D c U 1 (c / D) 0 1
-  decide (0 < D) && decide (up * kq = uq * kp + 1) && decide (U < up + uq) &&
-  if c * 2 ^ j ≤ f * D then
-    let δ := f * D - c * 2 ^ j
-    decide (U * δ < 2 ^ j) ||
-      (decide (0 < uq) && decide (kp * D < up * c) && decide (uq * c ≤ kq * D) &&
-        decide (δ * uq < (kq * D - uq * c) * 2 ^ j))
-  else
-    let δ := c * 2 ^ j - f * D
-    decide (0 < up) && decide (kp * D ≤ up * c) && decide (uq * c < kq * D) &&
-      decide (δ * up ≤ (up * c - kp * D) * 2 ^ j)
+  withNat U fun U =>
+  withNat f fun f =>
+  withNat c fun c =>
+  withNat D fun D =>
+  withNat j fun j =>
+  withNat (2 ^ j) fun p2j =>
+  withNat (c * p2j) fun cp2j =>
+  withNat (f * D) fun fD =>
+  match sbSearch 1000 D c U 1 (c / D) 0 1 with
+  | (up, kp, uq, kq) =>
+    Nat.blt 0 D && Nat.beq (up * kq) (uq * kp + 1) && Nat.blt U (up + uq) &&
+    if Nat.ble cp2j fD then
+      withNat (fD - cp2j) fun δ =>
+      Nat.blt (U * δ) p2j ||
+        (Nat.blt 0 uq && Nat.blt (kp * D) (up * c) && Nat.ble (uq * c) (kq * D) &&
+          Nat.blt (δ * uq) ((kq * D - uq * c) * p2j))
+    else
+      withNat (cp2j - fD) fun δ =>
+      Nat.blt 0 up && Nat.ble (kp * D) (up * c) && Nat.blt (uq * c) (kq * D) &&
+        Nat.ble (δ * up) ((up * c - kp * D) * p2j)
 
 theorem exactCheck_spec {U f c D j : Nat} (h : exactCheck U f c D j = true) {m : Nat}
     (hm : m ≤ U) : m * f / 2 ^ j = m * c / D := by
   unfold exactCheck at h
+  simp only [withNat_eq] at h
   generalize sbSearch 1000 D c U 1 (c / D) 0 1 = r at h
   obtain ⟨up, kp, uq, kq⟩ := r
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  simp only [Bool.and_eq_true, Nat.blt_eq, Nat.beq_eq] at h
   obtain ⟨⟨⟨hD, hdet⟩, hU⟩, h⟩ := h
   have hP := Nat.two_pow_pos j
   split at h
   · rename_i hle
+    rw [Nat.ble_eq] at hle
     apply div_eq_of_over m f c D j (f * D - c * 2 ^ j) hD (by omega)
     have hrD := Nat.mod_lt (m * c) hD
-    simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+    simp only [Bool.or_eq_true, Bool.and_eq_true, Nat.blt_eq, Nat.ble_eq] at h
     rcases h with h | ⟨⟨⟨⟨huq, hp⟩, hq⟩, hδ⟩⟩
     · calc m * (f * D - c * 2 ^ j) ≤ U * (f * D - c * 2 ^ j) := Nat.mul_le_mul_right _ hm
         _ < 2 ^ j := h
@@ -273,8 +294,9 @@ theorem exactCheck_spec {U f c D j : Nat} (h : exactCheck U f c D j = true) {m :
         _ = (D - m * c % D) * 2 ^ j * uq := by
             rw [Nat.mul_assoc, Nat.mul_comm uq, ← Nat.mul_assoc]
   · rename_i hle
+    rw [Nat.ble_eq] at hle
     apply div_eq_of_under m f c D j (c * 2 ^ j - f * D) hD (by omega)
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    simp only [Bool.and_eq_true, Nat.blt_eq, Nat.ble_eq] at h
     obtain ⟨⟨⟨hup, hp⟩, hq⟩, hδ⟩ := h
     have hg := sb_gap_lower D c U up kp uq kq m hdet hp hq hU hm
     refine Nat.le_of_mul_le_mul_right ?_ hup
@@ -301,6 +323,27 @@ theorem allBelow_spec {p : Nat → Bool} {n : Nat} (h : allBelow p n = true) {k 
     · exact ih h.2 hk
     · exact h.1
 
+theorem checkRange_add (f : Nat → Bool) (lo n1 n2 : Nat)
+    (h1 : checkRange f lo n1 = true) (h2 : checkRange f (lo + n1) n2 = true) :
+    checkRange f lo (n1 + n2) = true := by
+  induction n1 generalizing lo with
+  | zero => simpa [Nat.zero_add] using h2
+  | succ n1 ih =>
+    have heq : (n1 + 1) + n2 = (n1 + n2) + 1 := by omega
+    rw [heq, checkRange, withNat_eq]
+    simp only [checkRange, withNat_eq, Bool.and_eq_true] at h1
+    exact Bool.and_eq_true_iff.mpr ⟨h1.1, ih (lo + 1) h1.2 (by rwa [Nat.add_right_comm])⟩
+
+theorem allBelow_of_checkRange {p : Nat → Bool} {n : Nat} (h : checkRange p 0 n = true) :
+    allBelow p n = true := by
+  suffices ∀ m, m ≤ n → allBelow p m = true from this n (Nat.le_refl _)
+  intro m hm
+  induction m with
+  | zero => rfl
+  | succ m ih =>
+    simp only [allBelow, Bool.and_eq_true]
+    exact ⟨checkRange_spec h (Nat.zero_le _) (by omega), ih (Nat.le_of_lt hm)⟩
+
 /-! ## 5. Per-exponent checks -/
 
 /-- Bound on the scaled mantissa endpoints `u ≤ 4 m2 + 2 < 2 ^ 26`. -/
@@ -308,38 +351,53 @@ abbrev f2dU : Nat := 2 ^ 26
 
 /-- Exactness of Step 3 for `e2 ≥ 0` (main and `lrd` computations). -/
 @[expose] def f2dPosCheck (e2 : Nat) : Bool :=
-  let q := log10Pow2 e2
-  let i := 61 + pow5bits q - 1 + q - e2
-  let f := (pow5InvSplit q).2 + 1
-  decide (q ≤ e2) && decide (32 ≤ i) &&
-    decide (f2dU * 2 ^ e2 < 2 ^ 32 * 10 ^ q) &&
+  withNat (log10Pow2 e2) fun q =>
+  withNat (61 + pow5bits q - 1 + q - e2) fun i =>
+  withNat ((pow5InvSplit q).2 + 1) fun f =>
+  Nat.ble q e2 && Nat.ble 32 i &&
+    Nat.blt (f2dU * 2 ^ e2) (2 ^ 32 * 10 ^ q) &&
     exactCheck f2dU f (2 ^ (e2 - q)) (5 ^ q) i &&
-    (decide (q = 0) ||
-      (let l := 61 + pow5bits (q - 1) - 1 + q - 1 - e2
-       decide (32 ≤ l) &&
+    (Nat.beq q 0 ||
+      (withNat (61 + pow5bits (q - 1) - 1 + q - 1 - e2) fun l =>
+       Nat.ble 32 l &&
         exactCheck f2dU ((pow5InvSplit (q - 1)).2 + 1) (2 ^ (e2 - (q - 1))) (5 ^ (q - 1)) l))
 
 /-- Exactness of Step 3 for `e2 < 0`, `me2 = -e2` (main and `lrd` computations). The `lrd`
     product only sees `mv = 4 m2`, which allows the finer check over `m2 ≤ 2 ^ 24`. -/
 @[expose] def f2dNegCheck (me2 : Nat) : Bool :=
-  let q := log10Pow5 me2
-  let i := me2 - q
-  let j := q + 61 - pow5bits i
-  decide (q ≤ me2) && decide (32 ≤ j) &&
-    decide (f2dU * 5 ^ me2 < 2 ^ 32 * 10 ^ q) &&
+  withNat (log10Pow5 me2) fun q =>
+  withNat (me2 - q) fun i =>
+  withNat (q + 61 - pow5bits i) fun j =>
+  Nat.ble q me2 && Nat.ble 32 j &&
+    Nat.blt (f2dU * 5 ^ me2) (2 ^ 32 * 10 ^ q) &&
     exactCheck f2dU (pow5Split i).2 (5 ^ i) (2 ^ q) j &&
-    (decide (q = 0) ||
-      (let j' := q + 60 - pow5bits (i + 1)
-       decide (32 ≤ j') &&
+    (Nat.beq q 0 ||
+      (withNat (q + 60 - pow5bits (i + 1)) fun j' =>
+       Nat.ble 32 j' &&
         (exactCheck f2dU (pow5Split (i + 1)).2 (5 ^ (i + 1)) (2 ^ (q - 1)) j' ||
-          (decide (3 ≤ q) &&
+          (Nat.ble 3 q &&
             exactCheck (2 ^ 24) (pow5Split (i + 1)).2 (5 ^ (i + 1)) (2 ^ (q - 3)) (j' - 2)))))
 
-set_option maxRecDepth 100000 in
-theorem f2dPosCheck_all : allBelow f2dPosCheck 103 = true := by decide +kernel
+private theorem f2dPosCheck_c1 : checkRange f2dPosCheck 0 35 = true := by decide +kernel
+private theorem f2dPosCheck_c2 : checkRange f2dPosCheck 35 35 = true := by decide +kernel
+private theorem f2dPosCheck_c3 : checkRange f2dPosCheck 70 33 = true := by decide +kernel
 
-set_option maxRecDepth 100000 in
-theorem f2dNegCheck_all : allBelow f2dNegCheck 152 = true := by decide +kernel
+theorem f2dPosCheck_all : allBelow f2dPosCheck 103 = true :=
+  allBelow_of_checkRange <|
+    checkRange_add f2dPosCheck 0 70 33
+      (checkRange_add f2dPosCheck 0 35 35 f2dPosCheck_c1 f2dPosCheck_c2)
+      f2dPosCheck_c3
+
+private theorem f2dNegCheck_c1 : checkRange f2dNegCheck 0 38 = true := by decide +kernel
+private theorem f2dNegCheck_c2 : checkRange f2dNegCheck 38 38 = true := by decide +kernel
+private theorem f2dNegCheck_c3 : checkRange f2dNegCheck 76 38 = true := by decide +kernel
+private theorem f2dNegCheck_c4 : checkRange f2dNegCheck 114 38 = true := by decide +kernel
+
+theorem f2dNegCheck_all : allBelow f2dNegCheck 152 = true :=
+  allBelow_of_checkRange <|
+    checkRange_add f2dNegCheck 0 76 76
+      (checkRange_add f2dNegCheck 0 38 38 f2dNegCheck_c1 f2dNegCheck_c2)
+      (checkRange_add f2dNegCheck 76 38 38 f2dNegCheck_c3 f2dNegCheck_c4)
 
 /-! ## 6. Exactness theorems -/
 
@@ -362,7 +420,7 @@ theorem f2d_pos_exact (e2 m : Nat) (he2 : e2 < 103) (hm : m ≤ 2 ^ 26) :
     mulPow5InvDivPow2 m (log10Pow2 e2) (61 + pow5bits (log10Pow2 e2) - 1 + log10Pow2 e2 - e2) =
       m * 2 ^ e2 / 10 ^ log10Pow2 e2 := by
   have h := allBelow_spec f2dPosCheck_all he2
-  simp only [f2dPosCheck, Bool.and_eq_true, decide_eq_true_eq] at h
+  simp only [f2dPosCheck, withNat_eq, Bool.and_eq_true, Nat.ble_eq, Nat.blt_eq] at h
   obtain ⟨⟨⟨⟨hq, hi⟩, hb⟩, hx⟩, _⟩ := h
   unfold mulPow5InvDivPow2
   rw [mulShift32_eq_div _ _ _ hi, exactCheck_spec hx hm]
@@ -378,7 +436,8 @@ theorem f2d_pos_lrd_exact (e2 m : Nat) (he2 : e2 < 103) (hm : m ≤ 2 ^ 26)
         (61 + pow5bits (log10Pow2 e2 - 1) - 1 + log10Pow2 e2 - 1 - e2) =
       m * 2 ^ e2 / 10 ^ (log10Pow2 e2 - 1) % 2 ^ 32 := by
   have h := allBelow_spec f2dPosCheck_all he2
-  simp only [f2dPosCheck, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h
+  simp only [f2dPosCheck, withNat_eq, Bool.and_eq_true, Bool.or_eq_true, Nat.ble_eq, Nat.blt_eq,
+    Nat.beq_eq] at h
   obtain ⟨⟨⟨⟨hq, _⟩, _⟩, _⟩, h⟩ := h
   rcases h with h | ⟨hl, hx⟩
   · exact absurd h hq0
@@ -393,7 +452,7 @@ theorem f2d_neg_exact (me2 m : Nat) (h2 : me2 < 152) (hm : m ≤ 2 ^ 26) :
         (log10Pow5 me2 + 61 - pow5bits (me2 - log10Pow5 me2)) =
       m * 5 ^ me2 / 10 ^ log10Pow5 me2 := by
   have h := allBelow_spec f2dNegCheck_all h2
-  simp only [f2dNegCheck, Bool.and_eq_true, decide_eq_true_eq] at h
+  simp only [f2dNegCheck, withNat_eq, Bool.and_eq_true, Nat.ble_eq, Nat.blt_eq] at h
   obtain ⟨⟨⟨⟨hq, hj⟩, hb⟩, hx⟩, _⟩ := h
   unfold mulPow5DivPow2
   rw [mulShift32_eq_div _ _ _ hj, exactCheck_spec hx hm]
@@ -410,7 +469,8 @@ theorem f2d_neg_lrd_exact (me2 m2 : Nat) (h2 : me2 < 152) (hm : m2 < 2 ^ 24)
         (log10Pow5 me2 + 60 - pow5bits (me2 - log10Pow5 me2 + 1)) =
       4 * m2 * 5 ^ me2 / 10 ^ (log10Pow5 me2 - 1) % 2 ^ 32 := by
   have h := allBelow_spec f2dNegCheck_all h2
-  simp only [f2dNegCheck, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h
+  simp only [f2dNegCheck, withNat_eq, Bool.and_eq_true, Bool.or_eq_true, Nat.ble_eq, Nat.blt_eq,
+    Nat.beq_eq] at h
   obtain ⟨⟨⟨⟨hq, _⟩, _⟩, _⟩, h⟩ := h
   rcases h with h | ⟨hj, hx⟩
   · exact absurd h hq0

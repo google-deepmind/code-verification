@@ -1192,7 +1192,9 @@ theorem mmap_anon_rw_fnSpecAt (g : AtomSep.VaGranularity) {onExit : AsmCore.Proc
     (mmap_generic (cfg := ⟨X86.Program.pureMem, onExit, oom, onFault⟩) (pl := pl)
       (rb := rb) (retAddr := retAddr) (cap := cap)
       (Ppre := X86.physMemOwn (AsmCore.pageAlignUp len) ∗ X86.vaSlotsAt g 2)
-      (Q := fun b => X86.ptsToUninit b (AsmCore.pageAlignUp len) ∗ X86.anonRange b (AsmCore.pageAlignUp len))
+      (Q := fun b => X86.ptsToUninit b (AsmCore.pageAlignUp len) ∗
+        X86.anonRange b (AsmCore.pageAlignUp len) ∗
+        X86.mappedPageRange (b.toNat / AsmCore.PAGE_SIZE) (AsmCore.pageAlignUp len / AsmCore.PAGE_SIZE))
       (prot64 := AsmCore.MMAP_PROT_RW) (flags64 := ((rb.readReg64 .rcx).truncate 32).signExtend 64)
       (size := AsmCore.pageAlignUp len)
       rfl hpl halign hdf hcap hoff0 hlen_le (signExtend_prot_rw hprot) rfl
@@ -1231,7 +1233,8 @@ theorem mmap_anon_rw_zero_fnSpecAt (g : AtomSep.VaGranularity) {onExit : AsmCore
       (rb := rb) (retAddr := retAddr) (cap := cap)
       (Ppre := X86.physMemOwn (AsmCore.pageAlignUp len) ∗ X86.vaSlotsAt g 2)
       (Q := fun b => X86.ptsTo b .full (List.replicate (AsmCore.pageAlignUp len) 0#8) ∗
-        X86.anonRange b (AsmCore.pageAlignUp len))
+        X86.anonRange b (AsmCore.pageAlignUp len) ∗
+        X86.mappedPageRange (b.toNat / AsmCore.PAGE_SIZE) (AsmCore.pageAlignUp len / AsmCore.PAGE_SIZE))
       (prot64 := AsmCore.MMAP_PROT_RW) (flags64 := ((rb.readReg64 .rcx).truncate 32).signExtend 64)
       (size := AsmCore.pageAlignUp len)
       rfl hpl halign hdf hcap hoff0 hlen_le (signExtend_prot_rw hprot) rfl
@@ -1270,7 +1273,8 @@ theorem mmap_anon_protNone_fnSpecAt (g : AtomSep.VaGranularity) {onExit : AsmCor
       (rb := rb) (retAddr := retAddr) (cap := cap)
       (Ppre := X86.vaSlotsAt g 2)
       (Q := fun b => X86.protNoneRange b (AsmCore.pageAlignUp len) ∗
-        X86.anonRange b (AsmCore.pageAlignUp len))
+        X86.anonRange b (AsmCore.pageAlignUp len) ∗
+        X86.mappedPageRange (b.toNat / AsmCore.PAGE_SIZE) (AsmCore.pageAlignUp len / AsmCore.PAGE_SIZE))
       (prot64 := AsmCore.MMAP_PROT_NONE) (flags64 := ((rb.readReg64 .rcx).truncate 32).signExtend 64)
       (size := AsmCore.pageAlignUp len)
       rfl hpl halign hdf hcap hoff0 hlen_le (signExtend_prot_none hprot) rfl
@@ -1308,7 +1312,9 @@ theorem mmap_anon_rw_vma_fnSpecAt (g : AtomSep.VaGranularity) {onExit : AsmCore.
       (rb := rb) (retAddr := retAddr) (cap := cap)
       (Ppre := X86.physMemOwn (AsmCore.pageAlignUp len) ∗ X86.vaSlotsAt g 2)
       (Q := fun b => X86.ptsToUninit b (AsmCore.pageAlignUp len) ∗
-        X86.anonRange b (AsmCore.pageAlignUp len) ∗ X86.vmaTokenAt g b (AsmCore.pageAlignUp len))
+        X86.anonRange b (AsmCore.pageAlignUp len) ∗
+        X86.mappedPageRange (b.toNat / AsmCore.PAGE_SIZE) (AsmCore.pageAlignUp len / AsmCore.PAGE_SIZE) ∗
+        X86.vmaTokenAt g b (AsmCore.pageAlignUp len))
       (prot64 := AsmCore.MMAP_PROT_RW) (flags64 := ((rb.readReg64 .rcx).truncate 32).signExtend 64)
       (size := AsmCore.pageAlignUp len)
       rfl hpl halign hdf hcap hoff0 hlen_le (signExtend_prot_rw hprot) rfl
@@ -1347,7 +1353,9 @@ theorem mmap_anon_rw_zero_vma_fnSpecAt (g : AtomSep.VaGranularity) {onExit : Asm
       (rb := rb) (retAddr := retAddr) (cap := cap)
       (Ppre := X86.physMemOwn (AsmCore.pageAlignUp len) ∗ X86.vaSlotsAt g 2)
       (Q := fun b => X86.ptsTo b .full (List.replicate (AsmCore.pageAlignUp len) 0#8) ∗
-        X86.anonRange b (AsmCore.pageAlignUp len) ∗ X86.vmaTokenAt g b (AsmCore.pageAlignUp len))
+        X86.anonRange b (AsmCore.pageAlignUp len) ∗
+        X86.mappedPageRange (b.toNat / AsmCore.PAGE_SIZE) (AsmCore.pageAlignUp len / AsmCore.PAGE_SIZE) ∗
+        X86.vmaTokenAt g b (AsmCore.pageAlignUp len))
       (prot64 := AsmCore.MMAP_PROT_RW) (flags64 := ((rb.readReg64 .rcx).truncate 32).signExtend 64)
       (size := AsmCore.pageAlignUp len)
       rfl hpl halign hdf hcap hoff0 hlen_le (signExtend_prot_rw hprot) rfl
@@ -2123,12 +2131,14 @@ theorem mremap_maymove_fnSpecAt (g : AtomSep.VaGranularity) {onExit : AsmCore.Pr
     X86.ptsTo oldAddr .full bs ∗
     X86.ptsToUninit (oldAddr + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
     X86.anonRange oldAddr oldAligned ∗
+    X86.mappedPageRange (oldAddr.toNat / AsmCore.PAGE_SIZE) (oldAligned / AsmCore.PAGE_SIZE) ∗
     X86.vaSlotsAt g 2 ∗
     X86.physMemOwn (newAligned - oldAligned)
   let Qok := fun newBase : BitVec 64 =>
     X86.ptsTo newBase .full (bs.take newAligned) ∗
     X86.ptsToUninit (newBase + BitVec.ofNat 64 keepLen) (newAligned - keepLen) ∗
     X86.anonRange newBase newAligned ∗
+    X86.mappedPageRange (newBase.toNat / AsmCore.PAGE_SIZE) (newAligned / AsmCore.PAGE_SIZE) ∗
     X86.physMemOwn (oldAligned - newAligned)
   refine X86.Reaches.conseq (by dsimp only [Ppre]; sep_perm) (fun pc' => ?_)
     (mremap_generic (cfg := ⟨X86.Program.pureMem, onExit, oom, onFault⟩) (pl := pl)
@@ -2179,6 +2189,7 @@ theorem mremap_maymove_vma_fnSpecAt (g : AtomSep.VaGranularity) {onExit : AsmCor
     X86.ptsTo oldAddr .full bs ∗
     X86.ptsToUninit (oldAddr + BitVec.ofNat 64 bs.length) (oldAligned - bs.length) ∗
     X86.anonRange oldAddr oldAligned ∗
+    X86.mappedPageRange (oldAddr.toNat / AsmCore.PAGE_SIZE) (oldAligned / AsmCore.PAGE_SIZE) ∗
     X86.vmaTokenAt g oldAddr oldAligned ∗
     X86.vaSlotsAt g 2 ∗
     X86.physMemOwn (newAligned - oldAligned)
@@ -2186,6 +2197,7 @@ theorem mremap_maymove_vma_fnSpecAt (g : AtomSep.VaGranularity) {onExit : AsmCor
     X86.ptsTo newBase .full (bs.take newAligned) ∗
     X86.ptsToUninit (newBase + BitVec.ofNat 64 keepLen) (newAligned - keepLen) ∗
     X86.anonRange newBase newAligned ∗
+    X86.mappedPageRange (newBase.toNat / AsmCore.PAGE_SIZE) (newAligned / AsmCore.PAGE_SIZE) ∗
     X86.vmaTokenAt g newBase newAligned ∗
     X86.vaSlotsAt g 2 ∗
     X86.physMemOwn (oldAligned - newAligned)

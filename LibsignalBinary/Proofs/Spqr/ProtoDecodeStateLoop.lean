@@ -29,6 +29,7 @@ import LibsignalBinary.Proofs.Spqr.ProtoDecodeStateChainEpoch
 import LibsignalBinary.Proofs.Spqr.ProtoDecodeStateChain
 import GeneratedLean.SpqrAtoms
 import GeneratedLean.VDec.SpqrV5DecodeStateDecomp
+import LibsignalBinary.Proofs.Common.IpmBalance
 
 /-!
 # SPQR v1.6.0 `spqr::decode_state` V5 Entry, Top-Level Loop, & `AbiCallOk` (`ProtoDecodeStateLoop`)
@@ -45,6 +46,7 @@ set_option autoImplicit false
 namespace LibsignalBinary.Proofs.Spqr.ProtoDecodeStateLoop
 
 open Arm64
+open scoped LibsignalBinary.Proofs.Common.IpmBalance
 open Arm64.Process (ProcessOutcome)
 open AtomSep (
   AbiCallOk SepProp SepPersistent Dfrac Entails emp
@@ -904,7 +906,7 @@ private theorem wp_ds_0 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
             (ptsTo (ab 0 + 0x168#64) .full t1 ∗ ptsTo (ab 0 + 0x198#64) .full t2 ∗ R_b1)
             fun t3 ht3 => ?_)))
       · dsimp only [R_b1]
-        refine Entails.trans (sepConj_mono_left _ (Entails.trans (AtomSep.pers_elim _) (AtomSep.sepConj_elim_right _ _))) ?_
+        refine Entails.trans (AtomSep.sepConj_elim_right _ _) ?_
         sep_perm
       · sep_perm
       · sep_perm

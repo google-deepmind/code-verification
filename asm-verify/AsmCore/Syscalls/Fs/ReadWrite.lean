@@ -54,6 +54,67 @@ def truncateFileBytes (old : List (BitVec 8)) (newLen : Nat) : List (BitVec 8) :
     host filesystems. -/
 def FS_SAFE_MAX_FILESIZE : Nat := 0xffffffff
 
+/-- `eventfd` 8-byte counter read (`fs/eventfd.c:214` `eventfd_read`, `fs/read_write.c:554`
+    `vfs_read`):
+    - returns `-EBADF` if `!desc.accMode.canRead`, `-EFAULT` if `buf + count > abi.userVaLimit`,
+      `-EINVAL` if `count < 8`, and `-EAGAIN` if `efd.count == 0` with `O_NONBLOCK`;
+    - on `efd.count > 0` with writable 8-byte `buf`, consumes `1` (`EFD_SEMAPHORE`) or `efd.count`
+      (resetting counter to `0`), writes little-endian 8-byte value to `buf`, and returns `8`.
+    - `[INTENTIONAL_SCOPE]`: Fails closed on blocking reads with `efd.count == 0` or unwritable
+      user buffer when `efd.count > 0` (where Linux consumes `ctx->count` prior to `copy_to_iter`). -/
+def execEventfdRead (abi : SyscallAbi) (buf count fd : BitVec 64) (desc : FdEntry)
+    (efd : EventfdDesc) (mem : Memory) (os : LinuxOsState) : SyscallResult :=
+  if !desc.accMode.canRead then
+    SyscallResult.retVal mem os (-EBADF)
+  else if decide (buf.toNat + count.toNat > abi.userVaLimit.toNat) then
+    SyscallResult.retVal mem os EFAULT_RET
+  else if decide (count.toNat < 8) then
+    SyscallResult.retVal mem os (-EINVAL)
+  else if efd.count == 0#64 then
+    if desc.nonblock then SyscallResult.retVal mem os (-EAGAIN)
+    else SyscallResult.trap mem os "unmodeled blocking eventfd read"
+  else
+    let ucnt := if efd.semaphore then 1#64 else efd.count
+    let newEfd : EventfdDesc := { efd with count := efd.count - ucnt }
+    if mem.canWrite buf 8 then
+      let mem1 := mem.writeBytes buf (leBytes64 ucnt)
+      let os1 := os.setFs (os.fs.setFd fd (some { desc with kind := .eventfd newEfd }))
+      SyscallResult.retVal mem1 os1 8#64
+    else
+      SyscallResult.trap mem os "unmodeled eventfd read to unwritable buffer"
+
+/-- `eventfd` 8-byte counter write (`fs/eventfd.c:247` `eventfd_write`, `fs/read_write.c:665`
+    `vfs_write`):
+    - returns `-EBADF` if `!desc.accMode.canWrite`, `-EFAULT` if `buf + count > abi.userVaLimit` or
+      `buf` is unreadable (trapping on lazy-free), `-EINVAL` if `count ≠ 8` or `*buf == ULLONG_MAX`,
+      and `-EAGAIN` if `ULLONG_MAX - efd.count ≤ ucnt` with `O_NONBLOCK`;
+    - otherwise adds `ucnt` to `efd.count` and returns `8`.
+    - `[INTENTIONAL_SCOPE]`: Fails closed on blocking writes when `ULLONG_MAX - efd.count ≤ ucnt`. -/
+def execEventfdWrite (abi : SyscallAbi) (buf count fd : BitVec 64) (desc : FdEntry)
+    (efd : EventfdDesc) (mem : Memory) (os : LinuxOsState) : SyscallResult :=
+  if !desc.accMode.canWrite then
+    SyscallResult.retVal mem os (-EBADF)
+  else if decide (buf.toNat + count.toNat > abi.userVaLimit.toNat) then
+    SyscallResult.retVal mem os EFAULT_RET
+  else if count != 8#64 then
+    SyscallResult.retVal mem os (-EINVAL)
+  else if !decide (buf.toNat + 8 ≤ 2 ^ 64) || !mem.allPerm (·.r) buf 8 then
+    SyscallResult.retVal mem os EFAULT_RET
+  else if !mem.canRead buf 8 then
+    SyscallResult.trap mem os "write from lazy-free memory"
+  else
+    let ucnt := mem.read64 buf
+    if ucnt == 0xffffffffffffffff#64 then
+      SyscallResult.retVal mem os (-EINVAL)
+    else if decide (0xffffffffffffffff - efd.count.toNat > ucnt.toNat) then
+      let newEfd : EventfdDesc := { efd with count := efd.count + ucnt }
+      let os1 := os.setFs (os.fs.setFd fd (some { desc with kind := .eventfd newEfd }))
+      SyscallResult.retVal mem os1 8#64
+    else if desc.nonblock then
+      SyscallResult.retVal mem os (-EAGAIN)
+    else
+      SyscallResult.trap mem os "unmodeled blocking eventfd write"
+
 /-- Cooperative full-slice `read(fd, buf, count)` (`fs/read_write.c:709` `SYSCALL_DEFINE3(read)` ->
     `ksys_read` -> `vfs_read`):
     - `[INTENTIONAL_SCOPE]`: Models complete reads clamped to `MAX_RW_COUNT = 0x7ffff000`
@@ -88,7 +149,10 @@ def execRead (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : LinuxO
         SyscallResult.retVal mem os (-EINVAL)
       else SyscallResult.retVal mem os (-EISDIR)
     else if !(desc.kind == .localFile || desc.kind == .memfd || desc.kind == .stdio) then
-      SyscallResult.trap mem os "unmodeled non-file fd"
+      match desc.kind with
+      | .eventfd efd => execEventfdRead abi buf count fd desc efd mem os
+      | .epoll _     => SyscallResult.retVal mem os (-EINVAL)
+      | _            => SyscallResult.trap mem os "unmodeled non-file fd"
     else if !desc.accMode.canRead then SyscallResult.retVal mem os (-EBADF)
     else if decide (buf.toNat + count.toNat > vaLim) then
       SyscallResult.retVal mem os EFAULT_RET
@@ -103,7 +167,7 @@ def execRead (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : LinuxO
           if mem.canWrite buf chunk.length then
             let mem1 := mem.writeBytes buf chunk
             let newPos := pos + chunk.length
-            let fs1 := { os.fs with stdin := os.fs.stdin ++ nextChunk, stdinQueue := rest, stdinPos := newPos }
+            let fs1 := os.fs.setStdinState (os.fs.stdin ++ nextChunk) rest newPos
             let fs2 := fs1.setFd fd (some { desc with offset := newPos })
             let os1 := (os.setFs fs2).appendTrace (TraceEvent.ofStdinBytes chunk)
             SyscallResult.retVal mem1 os1 (BitVec.ofNat 64 chunk.length)
@@ -121,7 +185,7 @@ def execRead (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : LinuxO
         if mem.canWrite buf chunk.length then
           let mem1 := mem.writeBytes buf chunk
           let newPos := pos + chunk.length
-          let fs1 := { os.fs with stdinPos := newPos }
+          let fs1 := os.fs.setStdinPos newPos
           let os1 := (os.setFs (fs1.setFd fd (some { desc with offset := newPos }))).appendTrace
             (TraceEvent.ofStdinBytes chunk)
           SyscallResult.retVal mem1 os1 (BitVec.ofNat 64 chunk.length)
@@ -233,43 +297,48 @@ def execWriteCommon (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os :
   if useExplicitPos && posR.slt 0#64 then
     SyscallResult.retVal mem os (-EINVAL)
   else
-    match os.fs.lookupFd rawFd with
+    match os.fs.lookupFdSlot rawFd with
     | .errno err => SyscallResult.retVal mem os (-err)
     | .trap msg  => SyscallResult.trap mem os msg
-    | .ok (fd32, desc) =>
+    | .ok (fd32, slot, ofd) =>
+      let desc := FdEntry.ofSlotOfd slot ofd
       if desc.kind == .oPath then
         SyscallResult.retVal mem os (-EBADF)
       else if desc.kind == .stdio then
         if useExplicitPos then
-          match os.fs.stdioKindOf fd32 desc with
+          match os.fs.stdioKindOfSlot fd32 slot ofd with
           | .pipe | .tty => SyscallResult.retVal mem os (-ESPIPE)
           | .regFile =>
             if !desc.accMode.canWrite then SyscallResult.retVal mem os (-EBADF)
             else SyscallResult.trap mem os "unmodeled pwrite64 on regFile stdio fd"
-        else if (fd32 == 1#64 || fd32 == 2#64) then
-          if !desc.accMode.canWrite then
-            SyscallResult.retVal mem os (-EBADF)
-          else if os.fs.isStdioClosed fd32 then
-            SyscallResult.trap mem os "unmodeled redirected stdio fd"
-          else if decide (buf.toNat + count.toNat > vaLim) then
-            SyscallResult.retVal mem os EFAULT_RET
-          else if count == 0#64 then
-            SyscallResult.retVal mem os 0#64
-          else
-            let count' := min count.toNat MAX_RW_COUNT
-            if mem.canRead buf count' then
-              let events := TraceEvent.ofBytes (OutputStream.ofFd fd32) (mem.readBytes buf count')
-              SyscallResult.retVal mem (os.appendTrace events) (BitVec.ofNat 64 count')
-            else if !mem.allPerm (·.r) buf 1 then
-              SyscallResult.retVal mem os EFAULT_RET
-            else if !mem.allPerm (·.r) buf count' then
-              SyscallResult.trap mem os "unmodeled partial-fault short write"
-            else
-              SyscallResult.trap mem os "write from lazy-free memory"
+        else if !desc.accMode.canWrite then
+          SyscallResult.retVal mem os (-EBADF)
         else
-          SyscallResult.trap mem os "unmodeled non-file fd"
-      else if match desc.kind with | .socket _ => true | _ => false then
+          match os.fs.stdioOutputStream? fd32 slot with
+          | none =>
+            if (fd32 == 1#64 || fd32 == 2#64) && os.fs.isStdioClosed fd32 then
+              SyscallResult.trap mem os "unmodeled redirected stdio fd"
+            else
+              SyscallResult.trap mem os "unmodeled non-file fd"
+          | some outStream =>
+            if decide (buf.toNat + count.toNat > vaLim) then
+              SyscallResult.retVal mem os EFAULT_RET
+            else if count == 0#64 then
+              SyscallResult.retVal mem os 0#64
+            else
+              let count' := min count.toNat MAX_RW_COUNT
+              if mem.canRead buf count' then
+                let events := TraceEvent.ofBytes outStream (mem.readBytes buf count')
+                SyscallResult.retVal mem (os.appendTrace events) (BitVec.ofNat 64 count')
+              else if !mem.allPerm (·.r) buf 1 then
+                SyscallResult.retVal mem os EFAULT_RET
+              else if !mem.allPerm (·.r) buf count' then
+                SyscallResult.trap mem os "unmodeled partial-fault short write"
+              else
+                SyscallResult.trap mem os "write from lazy-free memory"
+      else if match desc.kind with | .socket _ | .pipeEnd _ _ => true | _ => false then
         if useExplicitPos then SyscallResult.retVal mem os (-ESPIPE)
+        else if !desc.accMode.canWrite then SyscallResult.retVal mem os (-EBADF)
         else SyscallResult.trap mem os "unmodeled non-file fd"
       else if desc.kind == .localDir then
         SyscallResult.retVal mem os (-EBADF)
@@ -277,7 +346,14 @@ def execWriteCommon (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os :
         if !desc.accMode.canWrite then SyscallResult.retVal mem os (-EBADF)
         else SyscallResult.trap mem os "unmodeled write to /dev/urandom"
       else if !(desc.kind == .localFile || desc.kind == .memfd) then
-        SyscallResult.trap mem os "unmodeled non-file fd"
+        match desc.kind with
+        | .eventfd efd =>
+          if useExplicitPos then SyscallResult.trap mem os "unmodeled pwrite64 on eventfd"
+          else execEventfdWrite abi buf count fd32 desc efd mem os
+        | .epoll _ =>
+          if useExplicitPos then SyscallResult.retVal mem os (-ESPIPE)
+          else SyscallResult.retVal mem os (-EINVAL)
+        | _        => SyscallResult.trap mem os "unmodeled non-file fd"
       else if !desc.accMode.canWrite then
         SyscallResult.retVal mem os (-EBADF)
       else if decide (buf.toNat + count.toNat > vaLim) then
@@ -317,9 +393,9 @@ def execWriteCommon (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os :
                     | .opaqueFile sz => .opaqueFile (max sz (pos + count''))
                     | .file bs => .file (writeFileBytes bs pos data)
                     | _ => .file (writeFileBytes [] pos data)
-                  { os.fs with tree := os.fs.tree.setInode desc.ino (some { inode with content := newContent }) }
+                  os.fs.setTree (os.fs.tree.setInode desc.ino (some { inode with content := newContent }))
                 | none =>
-                  { os.fs with tree := os.fs.tree.setInode desc.ino (some (FsInode.ofFsEntry (.file (writeFileBytes [] pos data)))) }
+                  os.fs.setTree (os.fs.tree.setInode desc.ino (some (FsInode.ofFsEntry (.file (writeFileBytes [] pos data)))))
               let fs' := if useExplicitPos then fs1
                 else fs1.setFd fd32 (some { desc with offset := pos + count'' })
               let events := TraceEvent.ofBytes (OutputStream.fd fd32) data
@@ -387,12 +463,12 @@ def execLseek (_abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : Linu
               SyscallResult.trap mem os "unmodeled lseek offset >= FS_SAFE_MAX_FILESIZE"
             else
               let n := newOff.toNat
-              let fs1 := { os.fs with stdin := allBytes, stdinQueue := [], stdinPos := n }
+              let fs1 := os.fs.setStdinState allBytes [] n
               let fs' := fs1.setFd fd (some { desc with offset := n })
               SyscallResult.retVal mem (os.setFs fs') (BitVec.ofNat 64 n)
     else if desc.kind == .oPath then
       SyscallResult.retVal mem os (-EBADF)
-    else if match desc.kind with | .socket _ => true | _ => false then
+    else if match desc.kind with | .socket _ | .pipeEnd _ _ => true | _ => false then
       SyscallResult.retVal mem os (-ESPIPE)
     else if desc.kind == .devUrandom then
       if decide (whence.toNat ≤ 4) then
@@ -469,7 +545,7 @@ def execPread64Rel (abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : 
     | .ok (fd, desc) =>
       if desc.kind == .oPath then
         post (SyscallResult.retVal mem os (-EBADF))
-      else if match desc.kind with | .socket _ => true | _ => false then
+      else if match desc.kind with | .socket _ | .pipeEnd _ _ => true | _ => false then
         post (SyscallResult.retVal mem os (-ESPIPE))
       else if desc.kind == .stdio then
         match os.fs.stdioKindOf fd desc with
@@ -571,6 +647,8 @@ def execFallocate (_abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : 
         | .regFile => SyscallResult.trap mem os "unmodeled fallocate on regFile stdio fd"
       else if desc.kind == .localDir then
         SyscallResult.retVal mem os (-EISDIR)
+      else if match desc.kind with | .pipeEnd _ _ => true | _ => false then
+        SyscallResult.retVal mem os (-ESPIPE)
       else if match desc.kind with | .socket _ => true | _ => false then
         SyscallResult.retVal mem os (-ENODEV)
       else if desc.kind == .devUrandom then
@@ -607,14 +685,14 @@ def execFallocate (_abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : 
                 | some inode =>
                   match inode.content with
                   | .opaqueFile _ =>
-                    let fs' := { os.fs with tree := os.fs.tree.setInode desc.ino (some { inode with content := .opaqueFile endOff }) }
+                    let fs' := os.fs.setTree (os.fs.tree.setInode desc.ino (some { inode with content := .opaqueFile endOff }))
                     let os1 := os.setFs fs'
                     let os' := match path? with
                       | some p => os1.appendTrace [.fileChanged p.toPathString]
                       | none => os1
                     SyscallResult.retVal mem os' 0#64
                   | .file bs =>
-                    let fs' := { os.fs with tree := os.fs.tree.setInode desc.ino (some { inode with content := .file (truncateFileBytes bs endOff) }) }
+                    let fs' := os.fs.setTree (os.fs.tree.setInode desc.ino (some { inode with content := .file (truncateFileBytes bs endOff) }))
                     let os1 := os.setFs fs'
                     let os' := match path? with
                       | some p => os1.appendTrace [.fileChanged p.toPathString]
@@ -623,7 +701,7 @@ def execFallocate (_abi : SyscallAbi) (args : SyscallArgs) (mem : Memory) (os : 
                   | _ =>
                     SyscallResult.retVal mem os 0#64
                 | none =>
-                  let fs' := { os.fs with tree := os.fs.tree.setInode desc.ino (some (FsInode.ofFsEntry (.file (List.replicate endOff 0#8)))) }
+                  let fs' := os.fs.setTree (os.fs.tree.setInode desc.ino (some (FsInode.ofFsEntry (.file (List.replicate endOff 0#8)))))
                   let os1 := os.setFs fs'
                   let os' := match path? with
                     | some p => os1.appendTrace [.fileChanged p.toPathString]
